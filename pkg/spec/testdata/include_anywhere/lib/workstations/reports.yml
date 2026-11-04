@@ -1,0 +1,8 @@
+- name: OS version
+  query: SELECT * FROM os_version;
+  interval: 3600
+  platform: darwin
+- name: Users
+  query: SELECT * FROM users;
+  interval: 7200
+  logging: snapshot

@@ -1,0 +1,11 @@
+- name: FileVault on
+  query: SELECT 1 FROM filevault_status WHERE status = 'on';
+  platform: darwin
+  critical: true
+  labels_include_any:
+    - Label A
+- name: Firewall on
+  query: SELECT 1 FROM alf WHERE global_state >= 1;
+  platform: darwin
+  install_software:
+    package_path: ./packages.yml

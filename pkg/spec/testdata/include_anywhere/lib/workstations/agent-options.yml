@@ -1,0 +1,11 @@
+config:
+  options:
+    distributed_interval: 15
+    pack_delimiter: /
+  decorators:
+    load:
+      - SELECT uuid AS host_uuid FROM system_info;
+update_channels:
+  orbit: stable
+  osqueryd: stable
+  desktop: stable

@@ -1393,7 +1393,7 @@ func buildSoftwarePackagesPayload(specs []fleet.SoftwarePackageSpec, installDuri
 
 		if si.PreInstallQuery.Path != "" {
 			queryFile := si.PreInstallQuery.Path
-			rawSpec, err := os.ReadFile(queryFile)
+			rawSpec, err := spec.ReadGitOpsYAMLFile(queryFile, nil)
 			if err != nil {
 				return nil, fmt.Errorf("reading pre-install query: %w", err)
 			}

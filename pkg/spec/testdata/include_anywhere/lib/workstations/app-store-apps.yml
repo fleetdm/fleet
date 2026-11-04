@@ -1,0 +1,5 @@
+- app_store_id: "1111222233"
+  platform: darwin
+  self_service: true
+- app_store_id: "4444555566"
+  platform: ios

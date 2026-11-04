@@ -1,0 +1,21 @@
+name: Workstations
+settings:
+  path: ../lib/workstations/settings.yml
+agent_options:
+  path: ../lib/workstations/agent-options.yml
+controls:
+  path: ../lib/workstations/controls.yml
+policies:
+  - path: ../lib/workstations/policies.yml
+  - name: Inline policy
+    query: SELECT 1;
+    platform: darwin
+reports:
+  - path: ../lib/workstations/reports.yml
+software:
+  packages:
+    - path: ../lib/workstations/packages.yml
+  app_store_apps:
+    - path: ../lib/workstations/app-store-apps.yml
+  fleet_maintained_apps:
+    - path: ../lib/workstations/fleet-maintained-apps.yml

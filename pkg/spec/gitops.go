@@ -536,6 +536,11 @@ func GitOpsFromFile(filePath, baseDir string, appConfig *fleet.EnrichedAppConfig
 		return nil, fmt.Errorf("failed to unmarshal file %w: \n", err)
 	}
 
+	rawData, err = expandIncludes(rawData, filePath)
+	if err != nil {
+		return nil, fmt.Errorf("failed to expand includes in file %s: %w", filePath, err)
+	}
+
 	// Apply deprecated key mappings (e.g., team_settings -> settings, queries -> reports)
 	if err := ApplyDeprecatedKeyMappings(rawData, logFn); err != nil {
 		return nil, fmt.Errorf("failed to process deprecated keys in file %s: %w", filePath, err)
@@ -734,7 +739,7 @@ func parseOrgSettings(raw json.RawMessage, result *GitOps, baseDir string, fileP
 	settingsFilePath := filePath
 	if orgSettingsTop.Path != nil {
 		settingsFilePath = *orgSettingsTop.Path
-		fileBytes, err := os.ReadFile(resolveApplyRelativePath(baseDir, *orgSettingsTop.Path))
+		fileBytes, err := ReadGitOpsYAMLFile(resolveApplyRelativePath(baseDir, *orgSettingsTop.Path), reflect.TypeFor[GitOpsFileOrgSettings]())
 		if err != nil {
 			noError = false
 			multiError = multierror.Append(multiError, fmt.Errorf("failed to read org settings file %s: %v", *orgSettingsTop.Path, err))
@@ -1000,7 +1005,7 @@ func parseTeamSettings(raw json.RawMessage, result *GitOps, baseDir string, file
 	settingsFilePath := filePath
 	if teamSettingsTop.Path != nil {
 		settingsFilePath = *teamSettingsTop.Path
-		fileBytes, err := os.ReadFile(resolveApplyRelativePath(baseDir, *teamSettingsTop.Path))
+		fileBytes, err := ReadGitOpsYAMLFile(resolveApplyRelativePath(baseDir, *teamSettingsTop.Path), reflect.TypeFor[GitOpsFileFleetSettings]())
 		if err != nil {
 			noError = false
 			multiError = multierror.Append(multiError, fmt.Errorf("failed to read team settings file %s: %v", *teamSettingsTop.Path, err))
@@ -1292,7 +1297,7 @@ func parseAgentOptions(top map[string]json.RawMessage, result *GitOps, baseDir s
 		if agentOptionsTop.Path == nil {
 			result.AgentOptions = &agentOptionsRaw
 		} else {
-			fileBytes, err := os.ReadFile(resolveApplyRelativePath(baseDir, *agentOptionsTop.Path))
+			fileBytes, err := ReadGitOpsYAMLFile(resolveApplyRelativePath(baseDir, *agentOptionsTop.Path), reflect.TypeFor[GitOpsFileAgentOptions]())
 			if err != nil {
 				return multierror.Append(multiError, fmt.Errorf("failed to read agent options file %s: %v", *agentOptionsTop.Path, err))
 			}
@@ -1678,7 +1683,7 @@ func processControlsPathIfNeeded(controlsTop GitOpsControls, result *GitOps, con
 
 	// There is a path attribute which points to the real controls section in a separate file, so we need to process that.
 	controlsFilePath = ptr.String(resolveApplyRelativePath(filepath.Dir(*controlsFilePath), *controlsTop.Path))
-	fileBytes, err := os.ReadFile(*controlsFilePath)
+	fileBytes, err := ReadGitOpsYAMLFile(*controlsFilePath, reflect.TypeFor[GitOpsFileControls]())
 	if err != nil {
 		return []error{fmt.Errorf("failed to read controls file %s: %v", *controlsTop.Path, err)}
 	}
@@ -1988,7 +1993,7 @@ func parseLabels(top map[string]json.RawMessage, result *GitOps, baseDir string,
 		if item.Path == nil {
 			result.Labels = append(result.Labels, &item.LabelSpec)
 		} else {
-			fileBytes, err := os.ReadFile(*item.Path)
+			fileBytes, err := ReadGitOpsYAMLFile(*item.Path, reflect.TypeFor[[]GitOpsFileLabel]())
 			if err != nil {
 				multiError = multierror.Append(multiError, fmt.Errorf("failed to read labels file %s: %v", *item.Path, err))
 				continue
@@ -2198,7 +2203,7 @@ func parsePolicies(top map[string]json.RawMessage, result *GitOps, baseDir strin
 			}
 			result.Policies = append(result.Policies, &item.GitOpsPolicySpec)
 		} else {
-			fileBytes, err := os.ReadFile(*item.Path)
+			fileBytes, err := ReadGitOpsYAMLFile(*item.Path, reflect.TypeFor[[]GitOpsFilePolicy]())
 			if err != nil {
 				multiError = multierror.Append(multiError, fmt.Errorf("failed to read policies file %s: %v", *item.Path, err))
 				continue
@@ -2437,7 +2442,7 @@ func parsePolicyInstallSoftware(baseDir string, teamName *string, policy *Policy
 
 	var errs []error
 	if installSoftwareObj.PackagePath != "" {
-		fileBytes, err := os.ReadFile(resolveApplyRelativePath(baseDir, installSoftwareObj.PackagePath))
+		fileBytes, err := ReadGitOpsYAMLFile(resolveApplyRelativePath(baseDir, installSoftwareObj.PackagePath), reflect.TypeFor[[]fleet.SoftwarePackageSpec]())
 		if err != nil {
 			return wrapErrs(fmt.Errorf("failed to read install_software.package_path file %q: %v", installSoftwareObj.PackagePath, err))
 		}
@@ -2568,7 +2573,7 @@ func parseReports(top map[string]json.RawMessage, result *GitOps, baseDir string
 			item.QuerySpec.TeamName = ptr.ValOrZero(result.TeamName)
 			result.Queries = append(result.Queries, &item.QuerySpec)
 		} else {
-			fileBytes, err := os.ReadFile(*item.Path)
+			fileBytes, err := ReadGitOpsYAMLFile(*item.Path, reflect.TypeFor[[]Query]())
 			if err != nil {
 				multiError = multierror.Append(multiError, fmt.Errorf("failed to read reports file %s: %v", *item.Path, err))
 				continue
@@ -2820,7 +2825,7 @@ func parseSoftware(top map[string]json.RawMessage, result *GitOps, baseDir strin
 			continue
 		}
 
-		fileBytes, err := os.ReadFile(*item.Path)
+		fileBytes, err := ReadGitOpsYAMLFile(*item.Path, reflect.TypeFor[[]fleet.TeamSpecAppStoreApp]())
 		if err != nil {
 			multiError = multierror.Append(multiError, fmt.Errorf("failed to read app_store_apps file %s: %v", *item.Path, err))
 			continue
@@ -2874,7 +2879,7 @@ func parseSoftware(top map[string]json.RawMessage, result *GitOps, baseDir strin
 			continue
 		}
 
-		fileBytes, err := os.ReadFile(*item.Path)
+		fileBytes, err := ReadGitOpsYAMLFile(*item.Path, reflect.TypeFor[[]fleet.MaintainedAppSpec]())
 		if err != nil {
 			multiError = multierror.Append(multiError, fmt.Errorf("failed to read fleet_maintained_apps file %s: %v", *item.Path, err))
 			continue
@@ -2916,7 +2921,7 @@ func parseSoftware(top map[string]json.RawMessage, result *GitOps, baseDir strin
 		var softwarePackageSpecs []*fleet.SoftwarePackageSpec
 		if teamLevelPackage.Path != nil {
 			resolvedPath := resolveApplyRelativePath(baseDir, *teamLevelPackage.Path)
-			fileBytes, err := os.ReadFile(resolvedPath)
+			fileBytes, err := ReadGitOpsYAMLFile(resolvedPath, reflect.TypeFor[[]fleet.SoftwarePackageSpec]())
 			if err != nil {
 				multiError = multierror.Append(multiError, fmt.Errorf("failed to read software package file %s: %w", *teamLevelPackage.Path, err))
 				continue

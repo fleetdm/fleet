@@ -1,0 +1,11 @@
+features:
+  enable_host_users: true
+  enable_software_inventory: false
+  historical_data:
+    uptime: true
+    vulnerabilities: false
+host_expiry_settings:
+  host_expiry_enabled: true
+  host_expiry_window: 30
+secrets:
+  - secret: workstations-enroll-secret

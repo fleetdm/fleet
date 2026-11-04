@@ -1,0 +1,5 @@
+macos_updates:
+  deadline: "2026-12-31"
+  minimum_version: "15.1"
+scripts:
+  - path: ../lib/workstations/scripts/hello.sh
