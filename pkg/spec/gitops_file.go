@@ -41,13 +41,18 @@ type GitOpsFile struct {
 
 // --- org_settings ---
 
+// GitOpsFileOrgSettings lists every fleet.AppConfig key instead of embedding it, because
+// fleet.AppConfig has its own UnmarshalJSON that would hide the fields below.
 type GitOpsFileOrgSettings struct {
 	OrgInfo                   GitOpsFileOrgInfo                    `json:"org_info"`
 	ServerSettings            fleet.ServerSettings                 `json:"server_settings"`
 	SMTPSettings              *fleet.SMTPSettings                  `json:"smtp_settings,omitempty"`
+	SMTPTest                  bool                                 `json:"smtp_test,omitempty"`
 	HostExpirySettings        fleet.HostExpirySettings             `json:"host_expiry_settings" gitops:"keep=unless_empty"`
 	ActivityExpirySettings    fleet.ActivityExpirySettings         `json:"activity_expiry_settings"`
 	Features                  GitOpsFileFeatures                   `json:"features"`
+	DeprecatedHostSettings    *GitOpsFileFeatures                  `json:"host_settings,omitempty"`
+	AgentOptions              *GitOpsFileAgentOptions              `json:"agent_options,omitempty"`
 	SSOSettings               *fleet.SSOSettings                   `json:"sso_settings,omitempty"`
 	FleetDesktop              fleet.FleetDesktopSettings           `json:"fleet_desktop"`
 	VulnerabilitySettings     fleet.VulnerabilitySettings          `json:"vulnerability_settings"`
@@ -55,6 +60,7 @@ type GitOpsFileOrgSettings struct {
 	Integrations              GitOpsFileIntegrations               `json:"integrations"`
 	MDM                       GitOpsFileMDM                        `json:"mdm"`
 	GitOpsConfig              fleet.GitOpsConfig                   `json:"gitops" gitops:"keep=always"`
+	Scripts                   []string                             `json:"scripts"`
 	YaraRules                 []fleet.YaraRule                     `json:"yara_rules,omitempty" gitops:"require=path"`
 	ConditionalAccess         *fleet.ConditionalAccessSettings     `json:"conditional_access,omitempty"`
 	Secrets                   []GitOpsFileEnrollSecret             `json:"secrets"`
@@ -77,20 +83,58 @@ type GitOpsFileFeatures struct {
 // GitOpsFileIntegrations shadows the Google integrations so their api_key_json can be tagged.
 type GitOpsFileIntegrations struct {
 	fleet.Integrations
-	GoogleCalendar  []*GitOpsFileGoogleIntegration `json:"google_calendar"`
-	GoogleWorkspace []*GitOpsFileGoogleIntegration `json:"google_workspace,omitempty"`
+	GoogleCalendar  []*GitOpsFileGoogleCalendar  `json:"google_calendar"`
+	GoogleWorkspace []*GitOpsFileGoogleWorkspace `json:"google_workspace,omitempty"`
 }
 
-type GitOpsFileGoogleIntegration struct {
-	Domain               string            `json:"domain"`
-	ImpersonatedUserMail string            `json:"impersonated_user_email,omitempty"`
-	APIKeyJSON           map[string]string `json:"api_key_json" gitops:"keep=always"`
+type GitOpsFileGoogleCalendar struct {
+	fleet.GoogleCalendarIntegration
+	APIKey GitOpsFileGoogleAPIKey `json:"api_key_json" gitops:"keep=always"`
+}
+
+type GitOpsFileGoogleWorkspace struct {
+	fleet.GoogleWorkspaceIntegration
+	APIKey GitOpsFileGoogleAPIKey `json:"api_key_json" gitops:"keep=always"`
+}
+
+// GitOpsFileGoogleAPIKey is a service account key as an object, or a string: empty to clear
+// the key, or the masked value.
+type GitOpsFileGoogleAPIKey struct {
+	Values map[string]string
+	String string
+}
+
+func (k *GitOpsFileGoogleAPIKey) UnmarshalJSON(data []byte) error {
+	err := json.Unmarshal(data, &k.Values)
+	if err == nil {
+		return nil
+	}
+	err = json.Unmarshal(data, &k.String)
+	if err != nil {
+		return errors.New("api_key_json must be a JSON object or a string")
+	}
+	return nil
 }
 
 type GitOpsFileMDM struct {
 	fleet.MDM
-	EndUserLicenseAgreement string `json:"end_user_license_agreement,omitempty" gitops:"file"`
-	WindowsEULA             string `json:"windows_eula,omitempty" gitops:"file"`
+	EndUserLicenseAgreement string                 `json:"end_user_license_agreement,omitempty" gitops:"file"`
+	WindowsEULA             GitOpsFileMarkdownPath `json:"windows_eula,omitempty" gitops:"file"`
+}
+
+// GitOpsFileMarkdownPath is the path to the Windows EULA markdown file.
+type GitOpsFileMarkdownPath string
+
+func (p *GitOpsFileMarkdownPath) UnmarshalJSON(data []byte) error {
+	var pathString *string
+	err := json.Unmarshal(data, &pathString)
+	if err != nil {
+		return errors.New("windows_eula: must be the path to a markdown file")
+	}
+	if pathString != nil {
+		*p = GitOpsFileMarkdownPath(*pathString)
+	}
+	return nil
 }
 
 type GitOpsFileEnrollSecret struct {
@@ -99,22 +143,25 @@ type GitOpsFileEnrollSecret struct {
 
 // --- settings (fleet-level) ---
 
+// GitOpsFileFleetSettings accepts every fleet.TeamConfig key, the same as the server.
 type GitOpsFileFleetSettings struct {
-	Features           GitOpsFileFeatures        `json:"features"`
-	HostExpirySettings fleet.HostExpirySettings  `json:"host_expiry_settings" gitops:"keep=unless_empty"`
-	WebhookSettings    fleet.TeamWebhookSettings `json:"webhook_settings"`
-	Integrations       fleet.TeamIntegrations    `json:"integrations"`
-	Secrets            []GitOpsFileEnrollSecret  `json:"secrets"`
+	fleet.TeamConfig
+	AgentOptions       *GitOpsFileAgentOptions  `json:"agent_options,omitempty"`
+	Features           GitOpsFileFeatures       `json:"features"`
+	HostExpirySettings fleet.HostExpirySettings `json:"host_expiry_settings" gitops:"keep=unless_empty"`
+	Secrets            []GitOpsFileEnrollSecret `json:"secrets"`
 }
 
 // --- agent_options ---
 
+// GitOpsFileAgentOptions uses the same osquery structs the server validates agent options
+// against, so the keys and value types match what the server accepts.
 type GitOpsFileAgentOptions struct {
 	ScriptExecutionTimeout int                              `json:"script_execution_timeout,omitempty"`
 	Config                 *GitOpsFileOsqueryConfig         `json:"config"`
 	Overrides              *GitOpsFileAgentOptionsOverrides `json:"overrides,omitempty"`
-	CommandLineFlags       map[string]GitOpsFileScalar      `json:"command_line_flags,omitempty"`
-	Extensions             map[string]GitOpsFileExtension   `json:"extensions,omitempty"`
+	CommandLineFlags       *fleet.OsqueryCommandLineFlags   `json:"command_line_flags,omitempty"`
+	Extensions             fleet.Extensions                 `json:"extensions,omitempty"`
 	UpdateChannels         *fleet.OrbitUpdateChannels       `json:"update_channels,omitempty"`
 }
 
@@ -122,75 +169,39 @@ type GitOpsFileAgentOptionsOverrides struct {
 	Platforms map[string]GitOpsFileOsqueryConfig `json:"platforms,omitempty"`
 }
 
-// GitOpsFileOsqueryConfig is the osquery config Fleet sends to osqueryd. Its option names
-// are osquery's own, so they're kept as a map of names to scalar values.
+// GitOpsFileOsqueryConfig shadows schedule and packs, which the server passes to osquery
+// without checking them.
 type GitOpsFileOsqueryConfig struct {
-	Options    map[string]GitOpsFileScalar    `json:"options,omitempty"`
-	Decorators *GitOpsFileOsqueryDecorators   `json:"decorators,omitempty"`
-	Schedule   map[string]GitOpsFileScheduled `json:"schedule,omitempty"`
-	Packs      map[string]string              `json:"packs,omitempty"`
-	FilePaths  map[string][]string            `json:"file_paths,omitempty"`
-	YARA       *GitOpsFileOsqueryYARA         `json:"yara,omitempty"`
+	fleet.OsqueryAgentOptions
+	Schedule map[string]GitOpsFileScheduledQuery                `json:"schedule"`
+	Packs    map[string]optjson.StringOr[GitOpsFileOsqueryPack] `json:"packs"`
 }
 
-type GitOpsFileOsqueryDecorators struct {
-	Load     []string            `json:"load,omitempty"`
-	Always   []string            `json:"always,omitempty"`
-	Interval map[string][]string `json:"interval,omitempty"`
+// GitOpsFileOsqueryPack is a pack written inline. A pack can also be a path to a pack file
+// on the host.
+type GitOpsFileOsqueryPack struct {
+	Queries   map[string]GitOpsFileScheduledQuery `json:"queries"`
+	Discovery []string                            `json:"discovery,omitempty"`
+	Platform  string                              `json:"platform,omitempty"`
+	Version   string                              `json:"version,omitempty"`
+	Shard     int                                 `json:"shard,omitempty"`
 }
 
-type GitOpsFileScheduled struct {
+type GitOpsFileScheduledQuery struct {
 	Query    string `json:"query"`
 	Interval int    `json:"interval"`
 	Platform string `json:"platform,omitempty"`
+	Version  string `json:"version,omitempty"`
 	Snapshot bool   `json:"snapshot,omitempty"`
-}
-
-type GitOpsFileOsqueryYARA struct {
-	Signatures     map[string][]string `json:"signatures,omitempty"`
-	FilePaths      map[string][]string `json:"file_paths,omitempty"`
-	SignatureURLs  []string            `json:"signature_urls,omitempty"`
-	ExcludePaths   []string            `json:"exclude_paths,omitempty"`
-	FilePathsQuery map[string][]string `json:"file_paths_query,omitempty"`
-}
-
-type GitOpsFileExtension struct {
-	Channel  string `json:"channel"`
-	Platform string `json:"platform"`
-}
-
-// GitOpsFileScalar is a single osquery option or flag value: a bool, a number, or a string.
-type GitOpsFileScalar struct {
-	Bool   *bool
-	Number *float64
-	String *string
-}
-
-func (s *GitOpsFileScalar) UnmarshalJSON(data []byte) error {
-	var boolValue bool
-	err := json.Unmarshal(data, &boolValue)
-	if err == nil {
-		s.Bool = &boolValue
-		return nil
-	}
-	var numberValue float64
-	err = json.Unmarshal(data, &numberValue)
-	if err == nil {
-		s.Number = &numberValue
-		return nil
-	}
-	var stringValue string
-	err = json.Unmarshal(data, &stringValue)
-	if err == nil {
-		s.String = &stringValue
-		return nil
-	}
-	return errors.New("expected a bool, a number, or a string")
+	Removed  bool   `json:"removed,omitempty"`
+	Shard    int    `json:"shard,omitempty"`
+	Denylist bool   `json:"denylist,omitempty"`
 }
 
 // --- controls ---
 
 type GitOpsFileControls struct {
+	fleet.BaseItem
 	AndroidEnabledAndConfigured bool   `json:"android_enabled_and_configured"`
 	WindowsEnabledAndConfigured bool   `json:"windows_enabled_and_configured"`
 	EnableDiskEncryption        bool   `json:"enable_disk_encryption"`
@@ -256,20 +267,31 @@ type GitOpsFilePolicyInstallSoftware struct {
 type GitOpsFileLabel struct {
 	fleet.BaseItem
 	fleet.LabelSpec
-	Hosts              []string                 `json:"hosts" gitops:"keep=on_omit"`
+	Hosts              fleet.HostsSlice         `json:"hosts" gitops:"keep=on_omit"`
 	HostVitalsCriteria *fleet.HostVitalCriteria `json:"criteria,omitempty"`
 }
 
 // --- software ---
 
 type GitOpsFileSoftware struct {
-	Packages              []*fleet.SoftwarePackageSpec `json:"packages" gitops:"path,require=url|hash_sha256|path,strict=url+hash_sha256"`
-	AppStoreApps          []*fleet.TeamSpecAppStoreApp `json:"app_store_apps" gitops:"paths,require=app_store_id|path|paths,strict=app_store_id"`
-	FleetMaintainedApps   []*fleet.MaintainedAppSpec   `json:"fleet_maintained_apps" gitops:"paths,require=slug|path|paths,strict=slug"`
+	Packages              []*SoftwarePackage           `json:"packages" gitops:"path,require=url|hash_sha256|path,strict=url+hash_sha256"`
+	AppStoreApps          []*AppStoreApp               `json:"app_store_apps" gitops:"paths,require=app_store_id|path|paths,strict=app_store_id"`
+	FleetMaintainedApps   []*FleetMaintainedApp        `json:"fleet_maintained_apps" gitops:"paths,require=slug|path|paths,strict=slug"`
 	PatchDeadlineSettings *GitOpsPatchDeadlineSettings `json:"patch_deadline_settings" gitops:"require=days+time"`
 }
 
 // --- reading the tags ---
+
+// GitOpsFileTopLevelKeys returns the keys a GitOps file can have at the top level.
+func GitOpsFileTopLevelKeys() []string {
+	fileType := reflect.TypeFor[GitOpsFile]()
+	topLevelKeys := make([]string, 0, fileType.NumField())
+	for index := range fileType.NumField() {
+		jsonName, _, _ := strings.Cut(fileType.Field(index).Tag.Get("json"), ",")
+		topLevelKeys = append(topLevelKeys, jsonName)
+	}
+	return topLevelKeys
+}
 
 // GitOpsTag is a parsed `gitops` struct tag.
 type GitOpsTag struct {

@@ -565,7 +565,7 @@ func GitOpsFromFile(filePath, baseDir string, appConfig *fleet.EnrichedAppConfig
 	result := &GitOps{}
 	result.FleetSecrets = make(map[string]string)
 
-	topKeys := []string{"name", "settings", "org_settings", "agent_options", "controls", "policies", "reports", "software", "labels", "custom_host_vitals"}
+	topKeys := GitOpsFileTopLevelKeys()
 	for k := range top {
 		if !slices.Contains(topKeys, k) {
 			multiError = multierror.Append(multiError, fmt.Errorf("unknown top-level field: %s", k))
@@ -677,6 +677,24 @@ func GitOpsFromFile(filePath, baseDir string, appConfig *fleet.EnrichedAppConfig
 
 	// Policies can reference software installers and scripts, thus we parse them after parseSoftware and parseControls.
 	multiError = parsePolicies(top, result, baseDir, logFn, filePath, multiError)
+
+	// Check the value types of the sections parsed above as untyped maps. Only when nothing
+	// else failed, so a wrong type isn't reported twice.
+	if multiError.ErrorOrNil() == nil {
+		gitOpsFileType := reflect.TypeFor[GitOpsFile]()
+		for index := range gitOpsFileType.NumField() {
+			field := gitOpsFileType.Field(index)
+			topKey, _, _ := strings.Cut(field.Tag.Get("json"), ",")
+			sectionRaw, sectionPresent := top[topKey]
+			if !sectionPresent {
+				continue
+			}
+			err = json.Unmarshal(sectionRaw, reflect.New(field.Type).Interface())
+			if err != nil {
+				multiError = multierror.Append(multiError, MaybeParseTypeError(filePath, []string{topKey}, err))
+			}
+		}
+	}
 
 	// If AllowUnknownKeys is set, filter out ParseUnknownKeyError and log them as warnings.
 	if options.AllowUnknownKeys {
@@ -791,7 +809,7 @@ func parseOrgSettings(raw json.RawMessage, result *GitOps, baseDir string, fileP
 			multiError = normalizeMDMSSOConfig(result.OrgSettings, multiError)
 		}
 		// Validate unknown keys in org_settings section.
-		multiError = multierror.Append(multiError, validateYAMLKeys(raw, reflect.TypeFor[GitOpsOrgSettings](), settingsFilePath, []string{"org_settings"})...)
+		multiError = multierror.Append(multiError, validateYAMLKeys(raw, reflect.TypeFor[GitOpsFileOrgSettings](), settingsFilePath, []string{"org_settings"})...)
 		// TODO: Validate that integrations.(jira|zendesk)[].api_token is not empty or fleet.MaskedPassword
 	}
 	return multiError
@@ -1048,7 +1066,7 @@ func parseTeamSettings(raw json.RawMessage, result *GitOps, baseDir string, file
 			multiError = validateTeamWebhookSettings(result.TeamSettings, multiError)
 		}
 		// Validate unknown keys in team settings section.
-		multiError = multierror.Append(multiError, validateYAMLKeys(raw, reflect.TypeFor[GitOpsFleetSettings](), settingsFilePath, []string{"settings"})...)
+		multiError = multierror.Append(multiError, validateYAMLKeys(raw, reflect.TypeFor[GitOpsFileFleetSettings](), settingsFilePath, []string{"settings"})...)
 	}
 	return multiError
 }
@@ -1351,7 +1369,7 @@ func parseControls(top map[string]json.RawMessage, result *GitOps, logFn Logf, y
 		return multierror.Append(multiError, MaybeParseTypeError(yamlFilename, []string{"controls"}, err))
 	}
 	// Validate unknown keys in controls section.
-	multiError = multierror.Append(multiError, validateRawKeys(controlsRaw, reflect.TypeFor[GitOpsControls](), yamlFilename, []string{"controls"})...)
+	multiError = multierror.Append(multiError, validateRawKeys(controlsRaw, reflect.TypeFor[GitOpsFileControls](), yamlFilename, []string{"controls"})...)
 	controlsTop.Defined = true
 
 	controlsFilePath := yamlFilename
@@ -1708,7 +1726,7 @@ func processControlsPathIfNeeded(controlsTop GitOpsControls, result *GitOps, con
 		return []error{MaybeParseTypeError(*controlsTop.Path, []string{"controls"}, err)}
 	}
 	// Validate unknown keys in path-referenced controls file.
-	errs = append(errs, validateYAMLKeys(fileBytes, reflect.TypeFor[GitOpsControls](), *controlsTop.Path, []string{"controls"})...)
+	errs = append(errs, validateYAMLKeys(fileBytes, reflect.TypeFor[GitOpsFileControls](), *controlsTop.Path, []string{"controls"})...)
 	if pathControls.Path != nil {
 		return append(errs, fmt.Errorf("nested paths are not supported: %s in %s", *pathControls.Path, *controlsTop.Path))
 	}
@@ -1988,7 +2006,7 @@ func parseLabels(top map[string]json.RawMessage, result *GitOps, baseDir string,
 		multiError = multierror.Append(multiError, errs...)
 	}
 	// Validate unknown keys in labels section.
-	multiError = multierror.Append(multiError, validateRawKeys(labelsRaw, reflect.TypeFor[[]Label](), filePath, []string{"labels"})...)
+	multiError = multierror.Append(multiError, validateRawKeys(labelsRaw, reflect.TypeFor[[]*GitOpsFileLabel](), filePath, []string{"labels"})...)
 	for _, item := range labels {
 		if item.Path == nil {
 			result.Labels = append(result.Labels, &item.LabelSpec)
@@ -2011,7 +2029,7 @@ func parseLabels(top map[string]json.RawMessage, result *GitOps, baseDir string,
 					continue
 				}
 				// Validate unknown keys in path-referenced labels file.
-				multiError = multierror.Append(multiError, validateYAMLKeys(fileBytes, reflect.TypeFor[[]Label](), *item.Path, []string{"labels"})...)
+				multiError = multierror.Append(multiError, validateYAMLKeys(fileBytes, reflect.TypeFor[[]*GitOpsFileLabel](), *item.Path, []string{"labels"})...)
 				for _, pq := range pathLabels {
 					pq := pq
 					if pq != nil {
@@ -2186,7 +2204,7 @@ func parsePolicies(top map[string]json.RawMessage, result *GitOps, baseDir strin
 	}
 
 	// Validate unknown keys in policies section.
-	multiError = multierror.Append(multiError, validateRawKeys(policiesRaw, reflect.TypeFor[[]Policy](), filePath, []string{"policies"})...)
+	multiError = multierror.Append(multiError, validateRawKeys(policiesRaw, reflect.TypeFor[[]*GitOpsFilePolicy](), filePath, []string{"policies"})...)
 	for _, item := range policies {
 		if item.Path == nil {
 			if errs := parsePolicyInstallSoftware(baseDir, result.TeamName, &item, result.Software.Packages, result.Software.AppStoreApps, fmasBySlug); errs != nil {
@@ -2221,7 +2239,7 @@ func parsePolicies(top map[string]json.RawMessage, result *GitOps, baseDir strin
 					continue
 				}
 				// Validate unknown keys in path-referenced policies file.
-				multiError = multierror.Append(multiError, validateYAMLKeys(fileBytes, reflect.TypeFor[[]Policy](), *item.Path, []string{"policies"})...)
+				multiError = multierror.Append(multiError, validateYAMLKeys(fileBytes, reflect.TypeFor[[]*GitOpsFilePolicy](), *item.Path, []string{"policies"})...)
 				for _, pp := range pathPolicies {
 					if pp != nil {
 						if pp.Path != nil {
@@ -2795,7 +2813,7 @@ func parseSoftware(top map[string]json.RawMessage, result *GitOps, baseDir strin
 		// Cannot fail: the typed unmarshal above already rejected any shape this would.
 		_ = json.Unmarshal(softwareRaw, &rawSoftware)
 		// Validate unknown keys in software section.
-		multiError = multierror.Append(multiError, validateRawKeys(softwareRaw, reflect.TypeFor[Software](), filePath, []string{"software"})...)
+		multiError = multierror.Append(multiError, validateRawKeys(softwareRaw, reflect.TypeFor[GitOpsFileSoftware](), filePath, []string{"software"})...)
 		multiError = multierror.Append(multiError, fieldsBesideFileReference(rawSoftware.AppStoreApps, "app_store_app")...)
 		multiError = multierror.Append(multiError, fieldsBesideFileReference(rawSoftware.FleetMaintainedApps, "fleet_maintained_app")...)
 	}
