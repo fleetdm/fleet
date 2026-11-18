@@ -3340,7 +3340,6 @@ In responses, `conditional_access.google` is a read-only object with the Google 
 
 > Note: If `mdm.apple_scep_static_challenge_enabled` is `false` (the default), the [Get manual enrollment profile](#get-manual-enrollment-profile) endpoint returns an error.
 
-> Note: If `only_allow_android_zero_touch_enrollment` is enabled, the enroll page doesn't create QR codes or work profile links for Android hosts. Instead, it shows an error: "Only company-owned hosts enrolled through zero-touch can enroll. Please contact your IT administrator."
 
 <br/>
 
