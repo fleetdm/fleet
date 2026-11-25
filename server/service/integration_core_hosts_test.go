@@ -2385,6 +2385,7 @@ func (s *integrationTestSuite) TestHostDeviceURL() {
 		s.DoJSON("GET", fmt.Sprintf("/api/latest/fleet/hosts/%d/device_url", host.ID), nil, http.StatusForbidden, &resp)
 	})
 }
+
 func (s *integrationTestSuite) TestAndroidHostRefetchNotSupported() {
 	t := s.T()
 
