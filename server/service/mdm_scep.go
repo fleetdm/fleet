@@ -9,6 +9,7 @@ import (
 	"github.com/fleetdm/fleet/v4/server/contexts/ctxerr"
 	"github.com/fleetdm/fleet/v4/server/fleet"
 	"github.com/fleetdm/fleet/v4/server/mdm/assets"
+	mdmcrypto "github.com/fleetdm/fleet/v4/server/mdm/crypto"
 	"github.com/fleetdm/fleet/v4/server/mdm/nanomdm/cryptoutil"
 	"github.com/fleetdm/fleet/v4/server/mdm/scep/envelope"
 	"github.com/fleetdm/fleet/v4/server/mdm/scep/kitlogadapter"
@@ -39,6 +40,9 @@ func (svc *service) GetCACert(ctx context.Context, _ string) ([]byte, int, error
 	cert, err := assets.CAKeyPair(ctx, svc.ds)
 	if err != nil {
 		return nil, 0, ctxerr.Wrap(ctx, err, "parsing SCEP certificate")
+	}
+	if _, ok := cert.PrivateKey.(*rsa.PrivateKey); !ok {
+		return nil, 0, &mdmcrypto.SCEPUnsupportedCAError{}
 	}
 	return cert.Leaf.Raw, 1, nil
 }
@@ -75,7 +79,7 @@ func (svc *service) PKIOperation(ctx context.Context, data []byte) ([]byte, erro
 
 	pk, ok := cert.PrivateKey.(*rsa.PrivateKey)
 	if !ok {
-		return nil, errors.New("private key not in RSA format")
+		return nil, &mdmcrypto.SCEPUnsupportedCAError{}
 	}
 
 	if err := envelope.Decrypt(msg, cert.Leaf, pk); err != nil {
