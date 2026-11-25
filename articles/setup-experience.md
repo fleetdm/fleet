@@ -287,6 +287,12 @@ Add setup experience software:
 
 To see the end user experience on iOS/iPadOS, check out the [iOS video](https://www.youtube.com/shorts/_XXNGrQPqys) and [iPadOS video](https://www.youtube.com/shorts/IIzo4NyUolM)
 
+### Android apps that end users can't uninstall
+
+By default, end users can uninstall Android apps after they're installed during setup experience. To prevent this, check **Options > Required** when you add the app in **Software > Add software > App store**, or when you add or edit one of the app's versions. Learn more in the [app store apps guide](https://fleetdm.com/guides/install-app-store-apps#google-play-android).
+
+**Required** applies on company-owned hosts and in the work profile on personally-owned hosts. On personally-owned hosts, the end user can still remove the whole work profile.
+
 ### Retries
 
 For macOS, Windows, and Linux hosts, custom packages and Fleet-maintained app installs are automatically attempted up to 3 times (1 initial attempt + 2 retries) to handle intermittent network issues or temporary failures. When Fleet retries, IT admins can see error messages for all attempts in the **Host details > Activity** card. The end user only sees an error message if the third, and final, attempt fails.
