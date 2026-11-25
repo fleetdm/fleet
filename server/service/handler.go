@@ -1332,6 +1332,11 @@ func registerAppleMDMSCEP(
 	e := scepserver.MakeServerEndpoints(scepService)
 	e.GetEndpoint = scepserver.ACMEOnlyEnrollmentMiddleware(appCfgGetter)(e.GetEndpoint)
 	e.PostEndpoint = scepserver.ACMEOnlyEnrollmentMiddleware(appCfgGetter)(e.PostEndpoint)
+	if !scepConfig.IsAppleCAInDatabase() {
+		// A CA whose key Fleet doesn't hold can't decrypt SCEP requests, see mdmcrypto.SupportsSCEP.
+		e.GetEndpoint = scepserver.RefuseEnrollmentMiddleware(&mdmcrypto.SCEPUnsupportedCAError{})(e.GetEndpoint)
+		e.PostEndpoint = scepserver.RefuseEnrollmentMiddleware(&mdmcrypto.SCEPUnsupportedCAError{})(e.PostEndpoint)
+	}
 	e.GetEndpoint = scepserver.EndpointLoggingMiddleware(scepSlogLogger)(e.GetEndpoint)
 	e.PostEndpoint = scepserver.EndpointLoggingMiddleware(scepSlogLogger)(e.PostEndpoint)
 
@@ -1403,7 +1408,11 @@ func registerMDM(
 	fleetConfig config.FleetConfig,
 	ds fleet.Datastore,
 ) error {
-	certVerifier := mdmcrypto.NewSCEPVerifier(mdmStorage)
+	trustedCAs, err := fleetConfig.MDM.AppleTrustedCACertificates()
+	if err != nil {
+		return fmt.Errorf("loading trusted Apple MDM CA certificates: %w", err)
+	}
+	certVerifier := mdmcrypto.NewSCEPVerifier(mdmStorage, trustedCAs...)
 	mdmLogger := NewNanoMDMLogger(logger.With("component", "http-mdm-apple-mdm"))
 
 	// As usual, handlers are applied from bottom to top:

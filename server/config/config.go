@@ -1278,6 +1278,30 @@ type MDMConfig struct {
 	// AppleSCEPSignerValidityDays are the days signed client certificates will
 	// be valid.
 	AppleSCEPSignerValidityDays int `yaml:"apple_scep_signer_validity_days"`
+	// AppleCASigner selects the private key of the CA that issues Apple MDM device identity certificates (over ACME and SCEP): "database" (the default, also used when empty) is the CA stored in the database, "aws_kms" is the AWS KMS asymmetric key AppleCAKMSKeyARN, whose CA certificate is AppleCACert or AppleCACertBytes.
+	AppleCASigner string `yaml:"apple_ca_signer"`
+	// AppleCAKMSKeyARN is the ARN of the AWS KMS key of the CA, when AppleCASigner is "aws_kms".
+	AppleCAKMSKeyARN string `yaml:"apple_ca_kms_key_arn"`
+	// AppleCACert is the path to the PEM-encoded CA certificate, when AppleCASigner is "aws_kms".
+	AppleCACert string `yaml:"apple_ca_cert"`
+	// AppleCACertBytes is the PEM-encoded CA certificate, when AppleCASigner is "aws_kms".
+	AppleCACertBytes string `yaml:"apple_ca_cert_bytes"`
+	// AppleProfileSigner selects the key that signs configuration profiles, with the same values as AppleCASigner. When empty, profiles are signed by the CA selected by AppleCASigner. It exists for OS versions that might not accept profiles signed with an ECDSA key.
+	AppleProfileSigner string `yaml:"apple_profile_signer"`
+	// AppleProfileSignerKMSKeyARN is the ARN of the AWS KMS key that signs profiles, when AppleProfileSigner is "aws_kms".
+	AppleProfileSignerKMSKeyARN string `yaml:"apple_profile_signer_kms_key_arn"`
+	// AppleProfileSignerCert is the path to the PEM-encoded profile signing certificate, when AppleProfileSigner is "aws_kms".
+	AppleProfileSignerCert string `yaml:"apple_profile_signer_cert"`
+	// AppleProfileSignerCertBytes is the PEM-encoded profile signing certificate, when AppleProfileSigner is "aws_kms".
+	AppleProfileSignerCertBytes string `yaml:"apple_profile_signer_cert_bytes"`
+	// AppleKMSSTSAssumeRoleARN is the ARN of an AWS IAM role to assume to use the AWS KMS keys of AppleCASigner and AppleProfileSigner.
+	AppleKMSSTSAssumeRoleARN string `yaml:"apple_kms_sts_assume_role_arn"`
+	// AppleKMSSTSExternalID is the external ID to use when assuming AppleKMSSTSAssumeRoleARN.
+	AppleKMSSTSExternalID string `yaml:"apple_kms_sts_external_id"`
+	// AppleAdditionalTrustedCACerts is the path to PEM-encoded CA certificates that are trusted, in addition to the CA stored in the database and the AppleCASigner CA, to have issued the identity certificates of Apple MDM devices checking in.
+	AppleAdditionalTrustedCACerts string `yaml:"apple_additional_trusted_ca_certs"`
+	// AppleAdditionalTrustedCACertsBytes is the content of AppleAdditionalTrustedCACerts.
+	AppleAdditionalTrustedCACertsBytes string `yaml:"apple_additional_trusted_ca_certs_bytes"`
 	// AppleConnectJWT is the Apple Connect JWT used to access VPP app metadata.
 	// If supplied, Fleet will contact the Apple API directly rather than checking the Fleet proxy
 	AppleConnectJWT string `yaml:"apple_vpp_app_metadata_api_bearer_token"`
@@ -2315,6 +2339,18 @@ func (man Manager) addConfigs() {
 	man.addConfigBool("mdm.apple_enable", false, "Enable MDM Apple functionality")
 	man.addConfigBool("mdm.apple_machineinfo_verify", true, "Verify the signature on Apple's x-apple-aspen-deviceinfo (MachineInfo) blob during enrollment")
 	man.addConfigInt("mdm.apple_scep_signer_validity_days", 365, "Days signed client certificates will be valid")
+	man.addConfigString("mdm.apple_ca_signer", "", "Private key of the CA that issues Apple MDM identity certificates: database (default) or aws_kms")
+	man.addConfigString("mdm.apple_ca_kms_key_arn", "", "ARN of the AWS KMS key of the Apple MDM CA, when apple_ca_signer is aws_kms")
+	man.addConfigString("mdm.apple_ca_cert", "", "Apple MDM CA PEM-encoded certificate path, when apple_ca_signer is aws_kms")
+	man.addConfigString("mdm.apple_ca_cert_bytes", "", "Apple MDM CA PEM-encoded certificate bytes, when apple_ca_signer is aws_kms")
+	man.addConfigString("mdm.apple_profile_signer", "", "Private key that signs Apple configuration profiles: database or aws_kms (default is the apple_ca_signer CA)")
+	man.addConfigString("mdm.apple_profile_signer_kms_key_arn", "", "ARN of the AWS KMS key that signs Apple configuration profiles, when apple_profile_signer is aws_kms")
+	man.addConfigString("mdm.apple_profile_signer_cert", "", "Apple configuration profile signing PEM-encoded certificate path, when apple_profile_signer is aws_kms")
+	man.addConfigString("mdm.apple_profile_signer_cert_bytes", "", "Apple configuration profile signing PEM-encoded certificate bytes, when apple_profile_signer is aws_kms")
+	man.addConfigString("mdm.apple_kms_sts_assume_role_arn", "", "ARN of role to assume to use the AWS KMS keys of apple_ca_signer and apple_profile_signer")
+	man.addConfigString("mdm.apple_kms_sts_external_id", "", "Optional unique identifier that can be used by the principal assuming the role to assert its identity.")
+	man.addConfigString("mdm.apple_additional_trusted_ca_certs", "", "Path to PEM-encoded CA certificates also trusted to have issued Apple MDM identity certificates")
+	man.addConfigString("mdm.apple_additional_trusted_ca_certs_bytes", "", "PEM-encoded CA certificates also trusted to have issued Apple MDM identity certificates")
 	man.addConfigString("mdm.apple_vpp_app_metadata_api_bearer_token", "", "Apple Connect JWT, used for accessing VPP app metadata directly from Apple")
 	man.addConfigString("mdm.apple_scep_challenge", "", "SCEP static challenge for enrollment")
 	man.addConfigDuration("mdm.apple_dep_sync_periodicity", 1*time.Minute, "How much time to wait for DEP profile assignment")
@@ -2797,6 +2833,18 @@ func (man Manager) LoadConfig() (FleetConfig, error) {
 			AppleCommandCleanupStandardRetention:     man.getConfigDuration("mdm.apple_command_cleanup_standard_retention"),
 			AppleCommandCleanupMaxRowDeletionsPerRun: man.getConfigInt("mdm.apple_command_cleanup_max_row_deletions_per_run"),
 			AppleCommandCleanupMaxCmdDeletionsPerRun: man.getConfigInt("mdm.apple_command_cleanup_max_command_deletions_per_run"),
+			AppleCASigner:                            man.getConfigString("mdm.apple_ca_signer"),
+			AppleCAKMSKeyARN:                         man.getConfigString("mdm.apple_ca_kms_key_arn"),
+			AppleCACert:                              man.getConfigString("mdm.apple_ca_cert"),
+			AppleCACertBytes:                         man.getConfigString("mdm.apple_ca_cert_bytes"),
+			AppleProfileSigner:                       man.getConfigString("mdm.apple_profile_signer"),
+			AppleProfileSignerKMSKeyARN:              man.getConfigString("mdm.apple_profile_signer_kms_key_arn"),
+			AppleProfileSignerCert:                   man.getConfigString("mdm.apple_profile_signer_cert"),
+			AppleProfileSignerCertBytes:              man.getConfigString("mdm.apple_profile_signer_cert_bytes"),
+			AppleKMSSTSAssumeRoleARN:                 man.getConfigString("mdm.apple_kms_sts_assume_role_arn"),
+			AppleKMSSTSExternalID:                    man.getConfigString("mdm.apple_kms_sts_external_id"),
+			AppleAdditionalTrustedCACerts:            man.getConfigString("mdm.apple_additional_trusted_ca_certs"),
+			AppleAdditionalTrustedCACertsBytes:       man.getConfigString("mdm.apple_additional_trusted_ca_certs_bytes"),
 		},
 		Calendar: CalendarConfig{
 			Periodicity: man.getConfigDuration("calendar.periodicity"),
