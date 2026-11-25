@@ -1,0 +1,1 @@
+- Added the `redis_serverless` server configuration option (`FLEET_REDIS_SERVERLESS`) so that IAM authentication works with ElastiCache Serverless caches. Fleet also turns it on automatically when `redis_address` is an ElastiCache Serverless endpoint.
