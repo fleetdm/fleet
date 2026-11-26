@@ -86,6 +86,8 @@ func TestAndroid(t *testing.T) {
 		{"UpdateAndroidAppConfigurationSetsConfigurationUpdatedAt", testUpdateAndroidAppConfigurationSetsConfigurationUpdatedAt},
 		{"GetAndroidAppStoreAppVersionsByID", testGetAndroidAppStoreAppVersionsByID},
 		{"AndroidFleetDefaultPolicies", testAndroidFleetDefaultPolicies},
+		{"BulkSetPendingMDMHostProfilesManyAndroidHosts", testBulkSetPendingMDMHostProfilesManyAndroidHosts},
+		{"BulkSetPendingMDMHostProfilesAndroidPaging", testBulkSetPendingMDMHostProfilesAndroidPaging},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -1525,7 +1527,7 @@ func testMDMAndroidProfilesSummary(t *testing.T, ds *Datastore) {
 			// upsert five profiles for hosts[2] with verifying statuses
 			upsertHostProfileStatus(t, hosts[2].UUID, fmt.Sprintf("some-android-profile-%d", i), &fleet.MDMDeliveryVerifying)
 			// upsert five profiles for hosts[3] with verified statuses
-			upsertHostProfileStatus(t, hosts[3].UUID, fmt.Sprintf("some-android-profile-%d", i), &fleet.MDMDeliveryVerified)
+			upsertHostProfileStatus(t, hosts[3].UUID, fmt.Sprintf("some-android-profile-%d", i), new(fleet.MDMDeliveryVerified))
 			// upsert five profiles for hosts[4] with failed statuses
 			upsertHostProfileStatus(t, hosts[4].UUID, fmt.Sprintf("some-android-profile-%d", i), &fleet.MDMDeliveryFailed)
 		}
@@ -1586,7 +1588,7 @@ func testMDMAndroidProfilesSummary(t *testing.T, ds *Datastore) {
 
 		// upsert some-profile-0 to verified status for hosts[0:4]
 		for i := 0; i < 5; i++ {
-			upsertHostProfileStatus(t, hosts[i].UUID, "some-android-profile-0", &fleet.MDMDeliveryVerified)
+			upsertHostProfileStatus(t, hosts[i].UUID, "some-android-profile-0", new(fleet.MDMDeliveryVerified))
 		}
 		expected = hostIDsByProfileStatus{
 			fleet.MDMDeliveryPending:   []uint{hosts[0].ID, hosts[1].ID},
@@ -1664,7 +1666,7 @@ func testGetHostMDMAndroidProfiles(t *testing.T, ds *Datastore) {
 	require.NotNil(t, profile3)
 
 	// Assign profiles to host with different statuses
-	upsertAndroidHostProfileStatus(t, ds, newHost.UUID, profile1.ProfileUUID, &fleet.MDMDeliveryVerified)
+	upsertAndroidHostProfileStatus(t, ds, newHost.UUID, profile1.ProfileUUID, new(fleet.MDMDeliveryVerified))
 	upsertAndroidHostProfileStatus(t, ds, newHost.UUID, profile2.ProfileUUID, &fleet.MDMDeliveryPending)
 	upsertAndroidHostProfileStatus(t, ds, newHost.UUID, profile3.ProfileUUID, nil)
 
@@ -5652,4 +5654,189 @@ func testAndroidFleetDefaultPolicies(t *testing.T, ds *Datastore) {
 	checksums, err = ds.GetAndroidFleetDefaultPolicyChecksums(ctx)
 	require.NoError(t, err)
 	assert.Empty(t, checksums)
+}
+
+// seedEnrolledAndroidHostsInTeam inserts count enrolled Android hosts with SQL only, so that
+// thousands of hosts can be created quickly. Host UUIDs are returned in sorted order.
+func seedEnrolledAndroidHostsInTeam(t *testing.T, ds *Datastore, teamID uint, count int) []string {
+	ctx := t.Context()
+	const numbers = `
+		SELECT ones.n + tens.n * 10 + hundreds.n * 100 + thousands.n * 1000 + tenThousands.n * 10000 AS n
+		FROM
+			(SELECT 0 n UNION SELECT 1 UNION SELECT 2 UNION SELECT 3 UNION SELECT 4 UNION SELECT 5 UNION SELECT 6 UNION SELECT 7 UNION SELECT 8 UNION SELECT 9) ones,
+			(SELECT 0 n UNION SELECT 1 UNION SELECT 2 UNION SELECT 3 UNION SELECT 4 UNION SELECT 5 UNION SELECT 6 UNION SELECT 7 UNION SELECT 8 UNION SELECT 9) tens,
+			(SELECT 0 n UNION SELECT 1 UNION SELECT 2 UNION SELECT 3 UNION SELECT 4 UNION SELECT 5 UNION SELECT 6 UNION SELECT 7 UNION SELECT 8 UNION SELECT 9) hundreds,
+			(SELECT 0 n UNION SELECT 1 UNION SELECT 2 UNION SELECT 3 UNION SELECT 4 UNION SELECT 5 UNION SELECT 6 UNION SELECT 7 UNION SELECT 8 UNION SELECT 9) thousands,
+			(SELECT 0 n UNION SELECT 1 UNION SELECT 2 UNION SELECT 3 UNION SELECT 4 UNION SELECT 5 UNION SELECT 6 UNION SELECT 7 UNION SELECT 8 UNION SELECT 9) tenThousands`
+	require.Less(t, count, 100000)
+
+	var hostUUIDs []string
+	ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+		if _, err := q.ExecContext(ctx, fmt.Sprintf(`
+			INSERT INTO hosts (osquery_host_id, node_key, uuid, hostname, platform, team_id)
+			SELECT CONCAT('seeded-android-', n), CONCAT('seeded-android-', n), CONCAT('seeded-android-', LPAD(n, 6, '0')),
+				CONCAT('seeded-android-', n), 'android', ?
+			FROM (%s) numbers WHERE n < ?`, numbers), teamID, count); err != nil {
+			return err
+		}
+		if _, err := q.ExecContext(ctx, `
+			INSERT INTO android_devices (host_id, device_id, enterprise_specific_id, team_id)
+			SELECT id, CONCAT('dev-', id), CONCAT('esid-', id), team_id
+			FROM hosts WHERE uuid LIKE 'seeded-android-%'`); err != nil {
+			return err
+		}
+		if _, err := q.ExecContext(ctx, `
+			INSERT INTO host_mdm (host_id, enrolled)
+			SELECT id, 1 FROM hosts WHERE uuid LIKE 'seeded-android-%'`); err != nil {
+			return err
+		}
+		return sqlx.SelectContext(ctx, q, &hostUUIDs,
+			`SELECT uuid FROM hosts WHERE uuid LIKE 'seeded-android-%' ORDER BY uuid`)
+	})
+	require.Len(t, hostUUIDs, count)
+	return hostUUIDs
+}
+
+func countAndroidHostProfilesPending(t *testing.T, ds *Datastore, operationType fleet.MDMOperationType) int {
+	var count int
+	ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+		return sqlx.GetContext(t.Context(), q, &count,
+			`SELECT COUNT(*) FROM host_mdm_android_profiles WHERE status IS NULL AND operation_type = ?`, operationType)
+	})
+	return count
+}
+
+func testBulkSetPendingMDMHostProfilesManyAndroidHosts(t *testing.T, ds *Datastore) {
+	ctx := t.Context()
+
+	// One host past the 65,535 / 7 placeholder limit of listing every host with changes at once.
+	const hostCount = 9363
+
+	team, err := ds.NewTeam(ctx, &fleet.Team{Name: "many android hosts"})
+	require.NoError(t, err)
+	hostUUIDs := seedEnrolledAndroidHostsInTeam(t, ds, team.ID, hostCount)
+
+	profile := androidProfileForTest("many-hosts-profile")
+	profile.TeamID = &team.ID
+	profile, err = ds.NewMDMAndroidConfigProfile(ctx, *profile, nil)
+	require.NoError(t, err)
+
+	setAllVerified := func() {
+		ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+			_, err := q.ExecContext(ctx, `
+				UPDATE host_mdm_android_profiles hmap
+				JOIN mdm_android_configuration_profiles macp ON macp.profile_uuid = hmap.profile_uuid
+				SET hmap.status = ?, hmap.checksum = macp.checksum`, fleet.MDMDeliveryVerified)
+			return err
+		})
+	}
+
+	t.Run("by profile UUID", func(t *testing.T) {
+		updates, err := ds.BulkSetPendingMDMHostProfiles(ctx, nil, nil, []string{profile.ProfileUUID}, nil)
+		require.NoError(t, err)
+		require.True(t, updates.AndroidConfigProfile)
+		require.Equal(t, hostCount, countAndroidHostProfilesPending(t, ds, fleet.MDMOperationTypeInstall))
+	})
+
+	t.Run("by team ID", func(t *testing.T) {
+		setAllVerified()
+		updates, err := ds.BulkSetPendingMDMHostProfiles(ctx, nil, []uint{team.ID}, nil, nil)
+		require.NoError(t, err)
+		require.False(t, updates.AndroidConfigProfile, "no host has changes once all are verified")
+
+		// Rows reset to NULL, as a GitOps run does, make every host count as having changes.
+		ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+			_, err := q.ExecContext(ctx, `UPDATE host_mdm_android_profiles SET status = NULL`)
+			return err
+		})
+		updates, err = ds.BulkSetPendingMDMHostProfiles(ctx, nil, []uint{team.ID}, nil, nil)
+		require.NoError(t, err)
+		require.True(t, updates.AndroidConfigProfile)
+		require.Equal(t, hostCount, countAndroidHostProfilesPending(t, ds, fleet.MDMOperationTypeInstall))
+	})
+
+	t.Run("single host while all hosts have unsent changes", func(t *testing.T) {
+		updates, err := ds.BulkSetPendingMDMHostProfiles(ctx, nil, nil, nil, []string{hostUUIDs[0]})
+		require.NoError(t, err)
+		require.True(t, updates.AndroidConfigProfile)
+		require.Equal(t, hostCount, countAndroidHostProfilesPending(t, ds, fleet.MDMOperationTypeInstall))
+	})
+}
+
+func testBulkSetPendingMDMHostProfilesAndroidPaging(t *testing.T, ds *Datastore) {
+	ctx := t.Context()
+
+	team, err := ds.NewTeam(ctx, &fleet.Team{Name: "android paging"})
+	require.NoError(t, err)
+	hostUUIDs := seedEnrolledAndroidHostsInTeam(t, ds, team.ID, 5)
+
+	profile := androidProfileForTest("paging-profile")
+	profile.TeamID = &team.ID
+	profile, err = ds.NewMDMAndroidConfigProfile(ctx, *profile, nil)
+	require.NoError(t, err)
+
+	originalPageSize := bulkSetPendingAndroidHostsPageSize
+	t.Cleanup(func() { bulkSetPendingAndroidHostsPageSize = originalPageSize })
+
+	cases := []struct {
+		name     string
+		pageSize int
+	}{
+		{"exact multiple of the page size", 2},
+		{"partial last page", 3},
+		{"single page", 10},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			bulkSetPendingAndroidHostsPageSize = c.pageSize
+
+			// Every host has its profile verified, and the last host also has a delivered
+			// profile that no longer applies, so it needs a removal. Four hosts end up with
+			// changes: two full pages at page size 2, one full and one partial at 3, and a
+			// single partial page at 10.
+			ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+				_, err := q.ExecContext(ctx, `DELETE FROM host_mdm_android_profiles`)
+				return err
+			})
+			for _, hostUUID := range hostUUIDs {
+				upsertAndroidHostProfileStatus(t, ds, hostUUID, profile.ProfileUUID, new(fleet.MDMDeliveryVerified))
+			}
+			upsertAndroidHostProfileStatus(t, ds, hostUUIDs[4], "g-no-longer-applies", new(fleet.MDMDeliveryVerified))
+			ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+				_, err := q.ExecContext(ctx, `
+					UPDATE host_mdm_android_profiles hmap
+					JOIN mdm_android_configuration_profiles macp ON macp.profile_uuid = hmap.profile_uuid
+					SET hmap.checksum = macp.checksum`)
+				return err
+			})
+
+			// Content changes on all but the first host make the remaining hosts need a re-send.
+			ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+				_, err := q.ExecContext(ctx, `UPDATE host_mdm_android_profiles SET status = NULL WHERE host_uuid <> ?`, hostUUIDs[0])
+				return err
+			})
+
+			updates, err := ds.BulkSetPendingMDMHostProfiles(ctx, nil, nil, nil, []string{hostUUIDs[0]})
+			require.NoError(t, err)
+			require.True(t, updates.AndroidConfigProfile)
+
+			var pendingInstallHosts []string
+			ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+				return sqlx.SelectContext(ctx, q, &pendingInstallHosts, `
+					SELECT host_uuid FROM host_mdm_android_profiles
+					WHERE status IS NULL AND operation_type = ? AND profile_uuid = ?
+					ORDER BY host_uuid`, fleet.MDMOperationTypeInstall, profile.ProfileUUID)
+			})
+			assert.Equal(t, hostUUIDs[1:], pendingInstallHosts)
+
+			var removal fleet.MDMAndroidProfilePayload
+			ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+				return sqlx.GetContext(ctx, q, &removal, `
+					SELECT host_uuid, profile_uuid, operation_type, status FROM host_mdm_android_profiles
+					WHERE profile_uuid = 'g-no-longer-applies'`)
+			})
+			assert.Equal(t, fleet.MDMOperationTypeRemove, removal.OperationType)
+			assert.Nil(t, removal.Status)
+		})
+	}
 }

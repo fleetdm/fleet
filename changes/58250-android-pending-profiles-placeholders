@@ -1,0 +1,1 @@
+- Fixed adding an Android configuration profile and transferring Android hosts between fleets failing with a 422 error when more than 9,362 Android hosts had configuration profile changes waiting to be sent.

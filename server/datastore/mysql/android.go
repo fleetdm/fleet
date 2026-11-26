@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -2669,44 +2670,58 @@ func (ds *Datastore) bulkSetPendingMDMAndroidHostProfilesDB(
 		return false, nil
 	}
 
-	profilesToInstall, profilesToRemove, err := ds.ListMDMAndroidProfilesToSend(ctx, "", 0)
-	if err != nil {
-		return false, ctxerr.Wrap(ctx, err, "list android profiles to send")
-	}
-
-	if len(profilesToInstall) == 0 && len(profilesToRemove) == 0 {
-		return false, nil
-	}
-
-	var profilesToUpsert []*fleet.MDMAndroidProfilePayload
-	for setIndex, profiles := range [][]*fleet.MDMAndroidProfilePayload{profilesToInstall, profilesToRemove} {
-		operationType := fleet.MDMOperationTypeInstall
-		if setIndex == 1 {
-			operationType = fleet.MDMOperationTypeRemove
+	// Paged because listing repeats each host UUID up to 7 times in one statement,
+	// which exceeds MySQL's placeholder limit once ~9.3K hosts have changes.
+	var cursor string
+	for {
+		profilesToInstall, profilesToRemove, err := ds.ListMDMAndroidProfilesToSend(ctx, cursor, bulkSetPendingAndroidHostsPageSize)
+		if err != nil {
+			return updatedDB, ctxerr.Wrap(ctx, err, "list android profiles to send")
 		}
 
-		for _, p := range profiles {
-			profilesToUpsert = append(profilesToUpsert, &fleet.MDMAndroidProfilePayload{
-				ProfileUUID:             p.ProfileUUID,
-				ProfileName:             p.ProfileName,
-				HostUUID:                p.HostUUID,
-				OperationType:           operationType,
-				Status:                  nil,
-				Detail:                  "",
-				PolicyRequestUUID:       nil,
-				DeviceRequestUUID:       nil,
-				RequestFailCount:        0,
-				IncludedInPolicyVersion: nil,
-			})
+		if len(profilesToInstall) == 0 && len(profilesToRemove) == 0 {
+			return updatedDB, nil
 		}
-	}
 
-	if err := ds.bulkUpsertMDMAndroidHostProfiles(ctx, profilesToUpsert, true, nil); err != nil {
-		return false, ctxerr.Wrap(ctx, err, "bulk reset android host profiles to pending")
-	}
+		pageHostUUIDs := make(map[string]struct{})
+		var profilesToUpsert []*fleet.MDMAndroidProfilePayload
+		for setIndex, profiles := range [][]*fleet.MDMAndroidProfilePayload{profilesToInstall, profilesToRemove} {
+			operationType := fleet.MDMOperationTypeInstall
+			if setIndex == 1 {
+				operationType = fleet.MDMOperationTypeRemove
+			}
 
-	return true, nil
+			for _, p := range profiles {
+				pageHostUUIDs[p.HostUUID] = struct{}{}
+				profilesToUpsert = append(profilesToUpsert, &fleet.MDMAndroidProfilePayload{
+					ProfileUUID:             p.ProfileUUID,
+					ProfileName:             p.ProfileName,
+					HostUUID:                p.HostUUID,
+					OperationType:           operationType,
+					Status:                  nil,
+					Detail:                  "",
+					PolicyRequestUUID:       nil,
+					DeviceRequestUUID:       nil,
+					RequestFailCount:        0,
+					IncludedInPolicyVersion: nil,
+				})
+			}
+		}
+
+		if err := ds.bulkUpsertMDMAndroidHostProfiles(ctx, profilesToUpsert, true, nil); err != nil {
+			return updatedDB, ctxerr.Wrap(ctx, err, "bulk reset android host profiles to pending")
+		}
+		updatedDB = true
+
+		if len(pageHostUUIDs) < bulkSetPendingAndroidHostsPageSize {
+			return updatedDB, nil
+		}
+		cursor = slices.Max(slices.Collect(maps.Keys(pageHostUUIDs)))
+	}
 }
+
+// bulkSetPendingAndroidHostsPageSize is a var so tests can exercise paging with few hosts.
+var bulkSetPendingAndroidHostsPageSize = 1000
 
 // ListAndroidEnrolledDevicesForReconcile returns Android devices currently marked as enrolled in Fleet.
 func (ds *Datastore) ListAndroidEnrolledDevicesForReconcile(ctx context.Context) ([]*android.Device, error) {
