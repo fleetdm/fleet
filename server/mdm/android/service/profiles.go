@@ -37,7 +37,7 @@ func WithReconcileOneTimeEnrollSecrets(enabled bool) ReconcileOption {
 // ReconcileProfilesWithClient is like ReconcileProfiles but allows injecting a custom client for testing.
 // If client is nil, a new AMAPI client will be created.
 func ReconcileProfilesWithClient(ctx context.Context, ds fleet.Datastore, logger *slog.Logger, licenseKey string, client androidmgmt.Client, androidAgentConfig config.AndroidAgentConfig, batchSize int, retryCounter fleet.SoftwareInstallAttemptCounter, opts ...ReconcileOption) (err error) {
-	// Hosts whose AMAPI call hits the quota are recorded as failed and picked up on a later run; waiting out
+	// A quota error stops the run and the hosts not sent yet are picked up on a later run; waiting out
 	// the quota here would stall every other host in the batch.
 	ctx = androidmgmt.WithoutRetry(ctx)
 
@@ -96,9 +96,9 @@ func ReconcileProfilesWithClient(ctx context.Context, ds fleet.Datastore, logger
 		nextCursor = reconciler.lastHostUUID
 	}
 
-	// On success, advance the cursor. On failure, leave it where it was
-	// so the next tick retries the same host window.
-	if err == nil && cursor != nextCursor {
+	// On success, advance the cursor. On failure or a quota stop, leave it where
+	// it was so the next tick retries the same host window.
+	if err == nil && !reconciler.stoppedByQuota && cursor != nextCursor {
 		if cerr := ds.SetMDMAndroidReconcileCursor(ctx, nextCursor); cerr != nil {
 			logger.WarnContext(ctx, "failed to advance android MDM reconcile cursor", "err", cerr)
 		}
@@ -134,10 +134,13 @@ type profileReconciler struct {
 
 	// appInstallsToUpsert and appInstallsToRemove collect the changed app
 	// installs of every host during the run, saved together at the end
-	appInstallsToUpsert    []fleet.HostAndroidSoftwareInstall
-	appInstallsToRemove    []fleet.HostAndroidSoftwareInstall
-	appSendsStoppedByQuota bool
-	appSentHostIDs         []uint
+	appInstallsToUpsert []fleet.HostAndroidSoftwareInstall
+	appInstallsToRemove []fleet.HostAndroidSoftwareInstall
+	appSentHostIDs      []uint
+
+	// stoppedByQuota is set once AMAPI returns a 429 during the run. The hosts
+	// not sent yet are left untouched, so a later run sends them.
+	stoppedByQuota bool
 }
 
 func getClientAuthenticationSecret(ctx context.Context, ds fleet.Datastore) (string, error) {
@@ -152,6 +155,7 @@ func getClientAuthenticationSecret(ctx context.Context, ds fleet.Datastore) (str
 }
 
 func (r *profileReconciler) ReconcileProfiles(ctx context.Context, cursor string, batchSize int) (int, error) {
+	r.stoppedByQuota = false
 	if err := r.reconcileCertificateTemplates(ctx); err != nil {
 		return 0, ctxerr.Wrap(ctx, err, "reconcile certificate templates")
 	}
@@ -285,6 +289,11 @@ func (r *profileReconciler) sendHostProfiles(
 	appListsByHostUUID map[string]*androidAppList,
 ) ([]*fleet.MDMAndroidProfilePayload, error) {
 	const maxRequestFailures = 3
+
+	// Return no rows, so the host's profiles keep their state and fail count and the next run sends them again
+	if r.stoppedByQuota {
+		return nil, nil
+	}
 
 	// We need a deterministic order to merge the profiles, and I opted to go by
 	// name, alphabetically ascending, as it's simple, deterministic (names are
@@ -515,6 +524,12 @@ func (r *profileReconciler) sendHostProfiles(
 	if err != nil {
 		return nil, ctxerr.Wrapf(ctx, err, "patch policy for host %s", hostUUID)
 	}
+	// A quota error doesn't count toward maxRequestFailures; it stops the run
+	// and leaves this host's profiles and app list for the next one.
+	if policyReq.StatusCode == http.StatusTooManyRequests {
+		r.stoppedByQuota = true
+		return nil, nil
+	}
 
 	// set the policy request information on every profile that was part of it
 	patchPolicyReqFailed := !skip && policyReq.StatusCode != http.StatusOK
@@ -582,6 +597,10 @@ func (r *profileReconciler) sendHostProfiles(
 		deviceReq, skip, err := r.patchDevice(ctx, hostUUID, deviceName, device)
 		if err != nil {
 			return nil, ctxerr.Wrapf(ctx, err, "patch device for host %s", hostUUID)
+		}
+		if deviceReq.StatusCode == http.StatusTooManyRequests {
+			r.stoppedByQuota = true
+			return nil, nil
 		}
 
 		// set the device request information on every profile that was part of it

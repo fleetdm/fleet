@@ -1,0 +1,1 @@
+- Fixed Android configuration profiles being marked failed on every host after Google's Android Management API returned 3 quota errors (429). Quota errors no longer count toward the failure limit: Fleet stops sending for that run and sends the profiles on a later run. Hosts that were already marked failed this way need the profile re-added.

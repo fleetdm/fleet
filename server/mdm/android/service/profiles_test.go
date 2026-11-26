@@ -82,6 +82,9 @@ func TestReconcileProfiles(t *testing.T) {
 		{"HostsWithConflictProfile", testHostsWithConflictProfile},
 		{"HostsWithMultiOverrideProfile", testHostsWithMultiOverrideProfile},
 		{"HostsWithAPIFailures", testHostsWithAPIFailures},
+		{"PolicyPatchQuotaErrorsAreRetried", testPolicyPatchQuotaErrorsAreRetried},
+		{"DevicePatchQuotaErrorsAreRetried", testDevicePatchQuotaErrorsAreRetried},
+		{"QuotaErrorKeepsReconcileCursor", testQuotaErrorKeepsReconcileCursor},
 		{"HostsWithAddRemoveUpdateProfiles", testHostsWithAddRemoveUpdateProfiles},
 		{"HostsWithLabelProfiles", testHostsWithLabelProfiles},
 		{"CertificateTemplates", testCertificateTemplates},
@@ -431,6 +434,184 @@ func testHostsWithAPIFailures(t *testing.T, ds fleet.Datastore, client *mock.Cli
 		{HostUUID: h2.UUID, ProfileUUID: p1.ProfileUUID, ProfileName: p1.Name, Status: &fleet.MDMDeliveryPending, OperationType: fleet.MDMOperationTypeInstall, IncludedInPolicyVersion: ptr.Int(1), RequestFailCount: 0, PolicyRequestUUID: ptr.String(""), DeviceRequestUUID: ptr.String("")},
 		{HostUUID: h2.UUID, ProfileUUID: p2.ProfileUUID, ProfileName: p2.Name, Status: &fleet.MDMDeliveryPending, OperationType: fleet.MDMOperationTypeInstall, IncludedInPolicyVersion: ptr.Int(1), RequestFailCount: 0, PolicyRequestUUID: ptr.String(""), DeviceRequestUUID: ptr.String("")},
 	})
+}
+
+func testPolicyPatchQuotaErrorsAreRetried(t *testing.T, ds fleet.Datastore, client *mock.Client, reconciler *profileReconciler) {
+	ctx := t.Context()
+
+	var policyPatchCalls int
+	quotaExceeded := false
+	policyVersion := int64(1)
+	client.EnterprisesPoliciesPatchFunc = func(ctx context.Context, _ string, policy *androidmanagement.Policy, _ androidmgmt.PoliciesPatchOpts) (*androidmanagement.Policy, error) {
+		policyPatchCalls++
+		if quotaExceeded {
+			return nil, &googleapi.Error{Code: http.StatusTooManyRequests, Message: "Quota exceeded"}
+		}
+		policy.Version = policyVersion
+		return policy, nil
+	}
+	client.EnterprisesDevicesPatchFunc = func(ctx context.Context, _ string, device *androidmanagement.Device) (*androidmanagement.Device, error) {
+		return device, nil
+	}
+
+	h1 := createAndroidHost(t, ds, 1)
+	h2 := createAndroidHost(t, ds, 2)
+
+	p1, err := ds.NewMDMAndroidConfigProfile(ctx, *androidProfileForTest("p1"), nil)
+	require.NoError(t, err)
+	p1Checksum := getAndroidProfileChecksum(t, ds, p1.ProfileUUID)
+
+	_, err = reconciler.ReconcileProfiles(ctx, "", 0)
+	require.NoError(t, err)
+	require.Equal(t, 2, policyPatchCalls)
+	err = ds.BulkUpsertMDMAndroidHostProfiles(ctx, []*fleet.MDMAndroidProfilePayload{
+		{HostUUID: h1.UUID, ProfileUUID: p1.ProfileUUID, ProfileName: p1.Name, Status: &fleet.MDMDeliveryVerified, OperationType: fleet.MDMOperationTypeInstall, IncludedInPolicyVersion: new(1), Checksum: p1Checksum},
+		{HostUUID: h2.UUID, ProfileUUID: p1.ProfileUUID, ProfileName: p1.Name, Status: &fleet.MDMDeliveryVerified, OperationType: fleet.MDMOperationTypeInstall, IncludedInPolicyVersion: new(1), Checksum: p1Checksum},
+	})
+	require.NoError(t, err)
+	verifiedRows := []*fleet.MDMAndroidProfilePayload{
+		{HostUUID: h1.UUID, ProfileUUID: p1.ProfileUUID, ProfileName: p1.Name, Status: &fleet.MDMDeliveryVerified, OperationType: fleet.MDMOperationTypeInstall, IncludedInPolicyVersion: new(1)},
+		{HostUUID: h2.UUID, ProfileUUID: p1.ProfileUUID, ProfileName: p1.Name, Status: &fleet.MDMDeliveryVerified, OperationType: fleet.MDMOperationTypeInstall, IncludedInPolicyVersion: new(1)},
+	}
+	assertHostProfiles(t, ds, verifiedRows)
+
+	// a new profile is added while AMAPI returns quota errors
+	p2, err := ds.NewMDMAndroidConfigProfile(ctx, *androidProfileWithPayloadForTest("p2", `{"key1": "b"}`), nil)
+	require.NoError(t, err)
+	quotaExceeded = true
+
+	// more runs than maxRequestFailures: each run stops at its first 429 and
+	// leaves every row as it was
+	for range 5 {
+		policyPatchCalls = 0
+		_, err = reconciler.ReconcileProfiles(ctx, "", 0)
+		require.NoError(t, err)
+		require.Equal(t, 1, policyPatchCalls)
+		assertHostProfiles(t, ds, verifiedRows)
+	}
+
+	// once the quota recovers, both hosts get both profiles
+	quotaExceeded = false
+	policyVersion = 2
+	policyPatchCalls = 0
+	_, err = reconciler.ReconcileProfiles(ctx, "", 0)
+	require.NoError(t, err)
+	require.Equal(t, 2, policyPatchCalls)
+	assertHostProfiles(t, ds, []*fleet.MDMAndroidProfilePayload{
+		{HostUUID: h1.UUID, ProfileUUID: p1.ProfileUUID, ProfileName: p1.Name, Status: &fleet.MDMDeliveryPending, OperationType: fleet.MDMOperationTypeInstall, IncludedInPolicyVersion: new(2), PolicyRequestUUID: new(""), DeviceRequestUUID: new("")},
+		{HostUUID: h1.UUID, ProfileUUID: p2.ProfileUUID, ProfileName: p2.Name, Status: &fleet.MDMDeliveryPending, OperationType: fleet.MDMOperationTypeInstall, IncludedInPolicyVersion: new(2), PolicyRequestUUID: new(""), DeviceRequestUUID: new("")},
+		{HostUUID: h2.UUID, ProfileUUID: p1.ProfileUUID, ProfileName: p1.Name, Status: &fleet.MDMDeliveryPending, OperationType: fleet.MDMOperationTypeInstall, IncludedInPolicyVersion: new(2), PolicyRequestUUID: new(""), DeviceRequestUUID: new("")},
+		{HostUUID: h2.UUID, ProfileUUID: p2.ProfileUUID, ProfileName: p2.Name, Status: &fleet.MDMDeliveryPending, OperationType: fleet.MDMOperationTypeInstall, IncludedInPolicyVersion: new(2), PolicyRequestUUID: new(""), DeviceRequestUUID: new("")},
+	})
+}
+
+func testDevicePatchQuotaErrorsAreRetried(t *testing.T, ds fleet.Datastore, client *mock.Client, reconciler *profileReconciler) {
+	ctx := t.Context()
+
+	var policyPatchCalls, devicePatchCalls int
+	quotaExceeded := true
+	client.EnterprisesPoliciesPatchFunc = func(ctx context.Context, _ string, policy *androidmanagement.Policy, _ androidmgmt.PoliciesPatchOpts) (*androidmanagement.Policy, error) {
+		policyPatchCalls++
+		policy.Version = 1
+		return policy, nil
+	}
+	client.EnterprisesDevicesPatchFunc = func(ctx context.Context, _ string, device *androidmanagement.Device) (*androidmanagement.Device, error) {
+		devicePatchCalls++
+		if quotaExceeded {
+			return nil, &googleapi.Error{Code: http.StatusTooManyRequests, Message: "Quota exceeded"}
+		}
+		return device, nil
+	}
+
+	h1 := createAndroidHost(t, ds, 1)
+	h2 := createAndroidHost(t, ds, 2)
+	p1, err := ds.NewMDMAndroidConfigProfile(ctx, *androidProfileForTest("p1"), nil)
+	require.NoError(t, err)
+
+	for range 5 {
+		policyPatchCalls, devicePatchCalls = 0, 0
+		_, err = reconciler.ReconcileProfiles(ctx, "", 0)
+		require.NoError(t, err)
+		require.Equal(t, 1, policyPatchCalls)
+		require.Equal(t, 1, devicePatchCalls)
+		assertHostProfiles(t, ds, nil)
+	}
+
+	quotaExceeded = false
+	policyPatchCalls, devicePatchCalls = 0, 0
+	_, err = reconciler.ReconcileProfiles(ctx, "", 0)
+	require.NoError(t, err)
+	require.Equal(t, 2, policyPatchCalls)
+	require.Equal(t, 2, devicePatchCalls)
+	assertHostProfiles(t, ds, []*fleet.MDMAndroidProfilePayload{
+		{HostUUID: h1.UUID, ProfileUUID: p1.ProfileUUID, ProfileName: p1.Name, Status: &fleet.MDMDeliveryPending, OperationType: fleet.MDMOperationTypeInstall, IncludedInPolicyVersion: new(1), PolicyRequestUUID: new(""), DeviceRequestUUID: new("")},
+		{HostUUID: h2.UUID, ProfileUUID: p1.ProfileUUID, ProfileName: p1.Name, Status: &fleet.MDMDeliveryPending, OperationType: fleet.MDMOperationTypeInstall, IncludedInPolicyVersion: new(1), PolicyRequestUUID: new(""), DeviceRequestUUID: new("")},
+	})
+}
+
+func testQuotaErrorKeepsReconcileCursor(t *testing.T, ds fleet.Datastore, client *mock.Client, _ *profileReconciler) {
+	ctx := t.Context()
+
+	appConfig, err := ds.AppConfig(ctx)
+	require.NoError(t, err)
+	origAndroidEnabled := appConfig.MDM.AndroidEnabledAndConfigured
+	appConfig.MDM.AndroidEnabledAndConfigured = true
+	require.NoError(t, ds.SaveAppConfig(ctx, appConfig))
+	t.Cleanup(func() {
+		appConfig.MDM.AndroidEnabledAndConfigured = origAndroidEnabled
+		require.NoError(t, ds.SaveAppConfig(context.WithoutCancel(ctx), appConfig))
+	})
+
+	quotaExceeded := true
+	client.EnterprisesPoliciesPatchFunc = func(ctx context.Context, _ string, policy *androidmanagement.Policy, _ androidmgmt.PoliciesPatchOpts) (*androidmanagement.Policy, error) {
+		if quotaExceeded {
+			return nil, &googleapi.Error{Code: http.StatusTooManyRequests, Message: "Quota exceeded"}
+		}
+		policy.Version = 1
+		return policy, nil
+	}
+	client.EnterprisesDevicesPatchFunc = func(ctx context.Context, _ string, device *androidmanagement.Device) (*androidmanagement.Device, error) {
+		return device, nil
+	}
+
+	h1 := createAndroidHost(t, ds, 1)
+	h2 := createAndroidHost(t, ds, 2)
+	_, err = ds.NewMDMAndroidConfigProfile(ctx, *androidProfileForTest("p1"), nil)
+	require.NoError(t, err)
+
+	cursorDS := &reconcileCursorDatastore{Datastore: ds}
+	reconcile := func() {
+		err := ReconcileProfilesWithClient(ctx, cursorDS, slog.New(slog.DiscardHandler), "", client, config.AndroidAgentConfig{
+			Package:       "com.fleetdm.agent",
+			SigningSHA256: "abc123def456",
+		}, 1, nil)
+		require.NoError(t, err)
+	}
+
+	// the stopped batch is retried from the same cursor
+	reconcile()
+	require.Empty(t, cursorDS.cursor)
+
+	// once sent, the cursor moves past the batch
+	quotaExceeded = false
+	reconcile()
+	require.Equal(t, min(h1.UUID, h2.UUID), cursorDS.cursor)
+}
+
+// reconcileCursorDatastore keeps the reconcile cursor in memory, since the
+// MySQL datastore leaves it to the Redis wrapper.
+type reconcileCursorDatastore struct {
+	fleet.Datastore
+	cursor string
+}
+
+func (d *reconcileCursorDatastore) GetMDMAndroidReconcileCursor(context.Context) (string, error) {
+	return d.cursor, nil
+}
+
+func (d *reconcileCursorDatastore) SetMDMAndroidReconcileCursor(_ context.Context, cursor string) error {
+	d.cursor = cursor
+	return nil
 }
 
 func testRejectedProfileRedeliveredAfterFixAndPolicyReset(t *testing.T, ds fleet.Datastore, client *mock.Client, reconciler *profileReconciler) {

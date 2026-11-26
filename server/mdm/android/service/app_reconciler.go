@@ -311,7 +311,7 @@ func (r *profileReconciler) sendHostApps(ctx context.Context, appListsByHostUUID
 		return cmp.Compare(a.host.ID, b.host.ID)
 	})
 	for _, appList := range appLists {
-		if r.appSendsStoppedByQuota {
+		if r.stoppedByQuota {
 			return nil
 		}
 
@@ -388,7 +388,7 @@ func (r *profileReconciler) removeAppsAndRecordAppListRequest(
 
 		switch {
 		case removeRequest.StatusCode == http.StatusTooManyRequests:
-			r.appSendsStoppedByQuota = true
+			r.stoppedByQuota = true
 			appList.installsToRemove = nil
 			appList.isFailedRequestRetry = false
 		case !removeNotModified && removeRequest.StatusCode != http.StatusOK:
@@ -404,7 +404,7 @@ func (r *profileReconciler) removeAppsAndRecordAppListRequest(
 	// Stop sending app lists on a quota error and don't save this list, so the
 	// next run will send it again without waiting to retry
 	if policyRequest.StatusCode == http.StatusTooManyRequests {
-		r.appSendsStoppedByQuota = true
+		r.stoppedByQuota = true
 		return nil
 	}
 
