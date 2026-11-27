@@ -27,8 +27,12 @@ class DeviceVitalsWorker(context: Context, workerParams: WorkerParameters) : Cor
         }
 
         return ApiClient.reportVitals(vitals).fold(
-            onSuccess = { Result.success() },
+            onSuccess = {
+                VitalsReportStatus.recordSent(applicationContext, vitals)
+                Result.success()
+            },
             onFailure = { error ->
+                VitalsReportStatus.recordFailed(applicationContext, error.message ?: error.javaClass.simpleName)
                 when {
                     // A Fleet server older than this agent has no vitals endpoint; retrying won't help.
                     error is ApiClient.NotFoundException -> Result.success()
@@ -73,7 +77,8 @@ class DeviceVitalsWorker(context: Context, workerParams: WorkerParameters) : Cor
             )
         }
 
-        private fun enqueueReport(context: Context) {
+        /** Reports now, replacing a pending change-triggered report. Used by the debug screen's send button. */
+        fun enqueueReport(context: Context) {
             val workRequest = OneTimeWorkRequestBuilder<DeviceVitalsWorker>()
                 .setConstraints(
                     Constraints.Builder()

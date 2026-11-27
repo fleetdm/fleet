@@ -11,6 +11,8 @@ import androidx.work.ListenableWorker
 import androidx.work.testing.TestListenableWorkerBuilder
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -18,6 +20,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 
 @RunWith(RobolectricTestRunner::class)
@@ -104,5 +107,38 @@ class DeviceVitalsWorkerTest {
         mockWebServer.enqueue(MockResponse().setResponseCode(422).setBody("""{"message": "invalid"}"""))
 
         assertEquals(ListenableWorker.Result.success(), runWorker(runAttemptCount = 2))
+    }
+
+    @Test
+    fun `records the vitals it sent for the debug screen`() = runTest {
+        assertNull(VitalsReportStatus.flow(context).first().lastSent)
+        mockWebServer.enqueue(MockResponse().setResponseCode(200).setBody("{}"))
+
+        runWorker()
+
+        val status = VitalsReportStatus.flow(context).first()
+        assertEquals(DeviceVitals(roaming = true), status.lastSent)
+        assertNotNull(status.lastSentAt)
+        assertNull(status.lastFailure)
+    }
+
+    @Test
+    fun `records a failed report and keeps the last vitals sent`() = runTest {
+        mockWebServer.enqueue(MockResponse().setResponseCode(200).setBody("{}"))
+        runWorker()
+        val sentAt = VitalsReportStatus.flow(context).first().lastSentAt
+
+        mockWebServer.enqueue(MockResponse().setResponseCode(500).setBody("""{"message": "boom"}"""))
+        runWorker()
+
+        val status = VitalsReportStatus.flow(context).first()
+        assertEquals(DeviceVitals(roaming = true), status.lastSent)
+        assertEquals(sentAt, status.lastSentAt)
+        assertNotNull(status.lastFailedAt)
+        assertNotNull(status.lastFailure)
+
+        mockWebServer.enqueue(MockResponse().setResponseCode(200).setBody("{}"))
+        runWorker()
+        assertNull("a later successful report clears the failure", VitalsReportStatus.flow(context).first().lastFailure)
     }
 }
