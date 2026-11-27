@@ -43,6 +43,7 @@ func TestMDMWindows(t *testing.T) {
 	}{
 		{"TestDeleteMDMWindowsConfigProfileWithPolicyAutomation", testDeleteMDMWindowsConfigProfileWithPolicyAutomation},
 		{"TestMDMWindowsEnrolledDevices", testMDMWindowsEnrolledDevice},
+		{"TestMDMWindowsUnlinkedEnrollmentHardwareSerial", testMDMWindowsUnlinkedEnrollmentHardwareSerial},
 		{"TestMDMWindowsEnrollmentZTDRegistrationID", testMDMWindowsEnrollmentZTDRegistrationID},
 		{"TestMDMWindowsInsertCommandForHosts", testMDMWindowsInsertCommandForHosts},
 		{"TestMDMWindowsBulkInsertCommands", testMDMWindowsBulkInsertCommands},
@@ -104,8 +105,6 @@ func TestMDMWindows(t *testing.T) {
 		{"TestMDMWindowsConflictingEnrollmentHardwareID", testMDMWindowsConflictingEnrollmentHardwareID},
 		{"TestWindowsHostLiteByHardwareSerial", testWindowsHostLiteByHardwareSerial},
 		{"TestWindowsHostLiteByUUID", testWindowsHostLiteByUUID},
-		{"TestMDMWindowsUnlinkedEnrollmentHardwareSerial", testMDMWindowsUnlinkedEnrollmentHardwareSerial},
-		{"TestMDMWindowsUnlinkedEnrollmentZTDRegistrationID", testMDMWindowsUnlinkedEnrollmentZTDRegistrationID},
 		{"TestMDMWindowsClaimEnrolledActivity", testMDMWindowsClaimEnrolledActivity},
 		{"TestMDMWindowsSetEnrollmentFleetdPresent", testMDMWindowsSetEnrollmentFleetdPresent},
 		{"TestUpdateMDMWindowsEnrollmentsHostUUIDLiveHostGuard", testUpdateMDMWindowsEnrollmentsHostUUIDLiveHostGuard},
@@ -10385,37 +10384,6 @@ func testMDMWindowsClaimEnrolledActivity(t *testing.T, ds *Datastore) {
 	})
 }
 
-// The lookup shares its implementation with the serial one, which testMDMWindowsUnlinkedEnrollmentHardwareSerial covers in
-// full, so this only checks that the Autopilot device ID column is the one matched.
-func testMDMWindowsUnlinkedEnrollmentZTDRegistrationID(t *testing.T, ds *Datastore) {
-	ctx := t.Context()
-
-	newEnrollment := func(hostUUID, ztdRegistrationID string) *fleet.MDMWindowsEnrolledDevice {
-		d := &fleet.MDMWindowsEnrolledDevice{
-			MDMDeviceID:            uuid.New().String(),
-			MDMHardwareID:          uuid.New().String() + uuid.New().String(),
-			MDMDeviceState:         microsoft_mdm.MDMDeviceStateEnrolled,
-			MDMDeviceType:          "CIMClient_Windows",
-			MDMEnrollType:          "AzureADJoin",
-			MDMEnrollProtoVersion:  "5.0",
-			MDMEnrollClientVersion: "10.0.26100.1",
-			ZTDRegistrationID:      ztdRegistrationID,
-			HostUUID:               hostUUID,
-		}
-		require.NoError(t, ds.MDMWindowsInsertEnrolledDevice(ctx, d))
-		return d
-	}
-
-	unlinked := newEnrollment("", "ztd-1")
-	got, err := ds.MDMWindowsGetUnlinkedEnrolledDeviceWithZTDRegistrationID(ctx, "ztd-1")
-	require.NoError(t, err)
-	require.Equal(t, unlinked.MDMDeviceID, got.MDMDeviceID)
-
-	newEnrollment("11111111-1111-1111-1111-111111111111", "ztd-2")
-	_, err = ds.MDMWindowsGetUnlinkedEnrolledDeviceWithZTDRegistrationID(ctx, "ztd-2")
-	require.True(t, fleet.IsNotFound(err), "a linked enrollment is not returned, got %v", err)
-}
-
 func testMDMWindowsUnlinkedEnrollmentHardwareSerial(t *testing.T, ds *Datastore) {
 	ctx := t.Context()
 
@@ -10435,57 +10403,21 @@ func testMDMWindowsUnlinkedEnrollmentHardwareSerial(t *testing.T, ds *Datastore)
 		require.NoError(t, ds.MDMWindowsInsertEnrolledDevice(ctx, d))
 		return d
 	}
+	serialOf := func(mdmDeviceID string) *string {
+		got, err := ds.MDMWindowsGetEnrolledDeviceWithDeviceID(ctx, mdmDeviceID)
+		require.NoError(t, err)
+		return got.HardwareSerial
+	}
 
-	// Empty serial → NotFound.
-	_, err := ds.MDMWindowsGetUnlinkedEnrolledDeviceWithHardwareSerial(ctx, "")
-	require.Error(t, err)
-	require.True(t, fleet.IsNotFound(err))
-
-	// No row with the serial yet → NotFound.
-	_, err = ds.MDMWindowsGetUnlinkedEnrolledDeviceWithHardwareSerial(ctx, "SER-1")
-	require.Error(t, err)
-	require.True(t, fleet.IsNotFound(err))
-
-	// Save the serial on an unlinked enrollment, then fetch it by serial.
 	unlinked := newEnrollment("")
 	require.NoError(t, ds.MDMWindowsSaveUnlinkedEnrollmentHardwareSerial(ctx, unlinked.MDMDeviceID, "SER-1"))
-	got, err := ds.MDMWindowsGetUnlinkedEnrolledDeviceWithHardwareSerial(ctx, "SER-1")
-	require.NoError(t, err)
-	require.Equal(t, unlinked.MDMDeviceID, got.MDMDeviceID)
-	require.NotNil(t, got.HardwareSerial)
-	require.Equal(t, "SER-1", *got.HardwareSerial)
+	require.NotNil(t, serialOf(unlinked.MDMDeviceID))
+	require.Equal(t, "SER-1", *serialOf(unlinked.MDMDeviceID))
 
 	// Saving against a linked enrollment is a no-op: the serial stays nil.
 	linked := newEnrollment("11111111-1111-1111-1111-111111111111")
 	require.NoError(t, ds.MDMWindowsSaveUnlinkedEnrollmentHardwareSerial(ctx, linked.MDMDeviceID, "SER-2"))
-	_, err = ds.MDMWindowsGetUnlinkedEnrolledDeviceWithHardwareSerial(ctx, "SER-2")
-	require.Error(t, err)
-	require.True(t, fleet.IsNotFound(err))
-
-	// Once the enrollment is linked, the serial lookup no longer returns it.
-	updated, err := ds.UpdateMDMWindowsEnrollmentsHostUUID(ctx, 0, "22222222-2222-2222-2222-222222222222", unlinked.MDMDeviceID)
-	require.NoError(t, err)
-	require.True(t, updated)
-	_, err = ds.MDMWindowsGetUnlinkedEnrolledDeviceWithHardwareSerial(ctx, "SER-1")
-	require.Error(t, err)
-	require.True(t, fleet.IsNotFound(err))
-
-	// Two unlinked enrollments sharing a serial is ambiguous, so the lookup refuses rather than picking one.
-	firstTwin := newEnrollment("")
-	secondTwin := newEnrollment("")
-	require.NoError(t, ds.MDMWindowsSaveUnlinkedEnrollmentHardwareSerial(ctx, firstTwin.MDMDeviceID, "SER-3"))
-	require.NoError(t, ds.MDMWindowsSaveUnlinkedEnrollmentHardwareSerial(ctx, secondTwin.MDMDeviceID, "SER-3"))
-	_, err = ds.MDMWindowsGetUnlinkedEnrolledDeviceWithHardwareSerial(ctx, "SER-3")
-	require.Error(t, err)
-	require.True(t, fleet.IsNotFound(err))
-
-	// Linking one of them resolves the ambiguity: a single unlinked row is left, so the lookup returns it again.
-	updated, err = ds.UpdateMDMWindowsEnrollmentsHostUUID(ctx, 0, "33333333-3333-3333-3333-333333333333", secondTwin.MDMDeviceID)
-	require.NoError(t, err)
-	require.True(t, updated)
-	got, err = ds.MDMWindowsGetUnlinkedEnrolledDeviceWithHardwareSerial(ctx, "SER-3")
-	require.NoError(t, err)
-	require.Equal(t, firstTwin.MDMDeviceID, got.MDMDeviceID)
+	require.Nil(t, serialOf(linked.MDMDeviceID))
 }
 
 func testWindowsEnrollmentDefaultFleet(t *testing.T, ds *Datastore) {
@@ -10545,12 +10477,10 @@ func testMDMWindowsEnrollmentZTDRegistrationID(t *testing.T, ds *Datastore) {
 		ztdRegistrationID: ztdID,
 	})
 
-	unlinkedDeviceID := insertWindowsEnrolledDevice(t, ctx, ds, windowsEnrollmentFixture{
+	insertWindowsEnrolledDevice(t, ctx, ds, windowsEnrollmentFixture{
 		deviceNameSuffix:  "ZTD-UNLINKED",
 		ztdRegistrationID: ztdID,
 	})
-	const serial = "ZTD-SERIAL-1"
-	require.NoError(t, ds.MDMWindowsSaveUnlinkedEnrollmentHardwareSerial(ctx, unlinkedDeviceID, serial))
 
 	cases := []struct {
 		name string
@@ -10564,9 +10494,6 @@ func testMDMWindowsEnrollmentZTDRegistrationID(t *testing.T, ds *Datastore) {
 		}},
 		{"unlinked by device name", func() (*fleet.MDMWindowsEnrolledDevice, error) {
 			return ds.MDMWindowsGetUnlinkedEnrolledDeviceWithDeviceName(ctx, "DESKTOP-ZTD-UNLINKED")
-		}},
-		{"unlinked by hardware serial", func() (*fleet.MDMWindowsEnrolledDevice, error) {
-			return ds.MDMWindowsGetUnlinkedEnrolledDeviceWithHardwareSerial(ctx, serial)
 		}},
 	}
 	for _, c := range cases {

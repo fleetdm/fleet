@@ -427,7 +427,7 @@ func (ds *Datastore) WindowsHostLiteByUUID(ctx context.Context, hostUUID string)
 
 // MDMWindowsSaveUnlinkedEnrollmentHardwareSerial stores the SMBIOS serial reported over OMA-DM (DevDetail) on the most
 // recent still-unlinked (host_uuid = "") enrollment row for the device. Written when the DevDetail linking path gets a
-// serial but no matching hosts row exists yet, so the orbit enrollment path can reverse-link by serial later.
+// serial but no matching hosts row exists yet, so a one-time enroll secret minted for the enrollment captures it.
 func (ds *Datastore) MDMWindowsSaveUnlinkedEnrollmentHardwareSerial(ctx context.Context, mdmDeviceID string, hardwareSerial string) error {
 	if _, err := ds.writer(ctx).ExecContext(ctx,
 		`UPDATE mdm_windows_enrollments SET hardware_serial = ?
@@ -506,61 +506,6 @@ func (ds *Datastore) MDMWindowsEnrollSecretPolicySentSinceDelete(ctx context.Con
 		return false, ctxerr.Wrap(ctx, err, "check windows mdm enroll secret policy sent")
 	}
 	return sent, nil
-}
-
-// MDMWindowsGetUnlinkedEnrolledDeviceWithHardwareSerial returns the unlinked (host_uuid = "") Windows MDM enrollment whose
-// device-reported SMBIOS serial matches. If more than one unlinked enrollment shares the serial the caller cannot pick
-// safely, so we return NotFound rather than guess, matching WindowsHostLiteByHardwareSerial.
-func (ds *Datastore) MDMWindowsGetUnlinkedEnrolledDeviceWithHardwareSerial(ctx context.Context, hardwareSerial string) (*fleet.MDMWindowsEnrolledDevice, error) {
-	return ds.getUnlinkedWindowsEnrolledDeviceBy(ctx, "hardware_serial", hardwareSerial)
-}
-
-// MDMWindowsGetUnlinkedEnrolledDeviceWithZTDRegistrationID is MDMWindowsGetUnlinkedEnrolledDeviceWithHardwareSerial keyed on
-// the Autopilot device ID the device supplied at enrollment.
-func (ds *Datastore) MDMWindowsGetUnlinkedEnrolledDeviceWithZTDRegistrationID(ctx context.Context, ztdRegistrationID string) (*fleet.MDMWindowsEnrolledDevice, error) {
-	return ds.getUnlinkedWindowsEnrolledDeviceBy(ctx, "ztd_registration_id", ztdRegistrationID)
-}
-
-// getUnlinkedWindowsEnrolledDeviceBy looks up the single unlinked enrollment whose column equals value. column is always a
-// constant from the callers above, and each is indexed.
-func (ds *Datastore) getUnlinkedWindowsEnrolledDeviceBy(ctx context.Context, column, value string) (*fleet.MDMWindowsEnrolledDevice, error) {
-	if value == "" {
-		return nil, ctxerr.Wrap(ctx, notFound("MDMWindowsEnrolledDevice").WithMessage("empty "+column))
-	}
-	stmt := `SELECT
-		id,
-		mdm_device_id,
-		mdm_hardware_id,
-		device_state,
-		device_type,
-		device_name,
-		enroll_type,
-		enroll_user_id,
-		enroll_proto_version,
-		enroll_client_version,
-		not_in_oobe,
-		awaiting_configuration,
-		awaiting_configuration_at,
-		credentials_hash,
-		credentials_acknowledged,
-		hardware_serial,
-		ztd_registration_id,
-		enrolled_activity_at,
-		created_at,
-		updated_at,
-		host_uuid
-		FROM mdm_windows_enrollments
-		WHERE ` + column + ` = ? AND host_uuid = ''
-		LIMIT 2`
-
-	var devices []fleet.MDMWindowsEnrolledDevice
-	if err := sqlx.SelectContext(ctx, ds.reader(ctx), &devices, stmt, value); err != nil {
-		return nil, ctxerr.Wrap(ctx, err, "get unlinked windows enrolled device by "+column)
-	}
-	if len(devices) != 1 {
-		return nil, ctxerr.Wrap(ctx, notFound("MDMWindowsEnrolledDevice").WithMessage(value))
-	}
-	return &devices[0], nil
 }
 
 // MDMWindowsConflictingEnrollmentHardwareID reports whether hostUUID is already claimed by an enrollment belonging to

@@ -2982,9 +2982,12 @@ func (ds *Datastore) EnrollOrbit(ctx context.Context, opts ...fleet.DatastoreEnr
 			return ctxerr.Wrap(ctx, err, "orbit enroll error selecting host details")
 		}
 
+		// enrolledHostInfo is nil when the enrollment inserted a new row, and it holds the row's state from before the update.
+		agentEnrolled := enrolledHostInfo != nil && enrolledHostInfo.AgentEnrolled
+		if enrollConfig.AgentEnrolledBefore != nil {
+			*enrollConfig.AgentEnrolledBefore = agentEnrolled
+		}
 		if enrollConfig.OneTimeEnrollSecretID != nil {
-			// enrolledHostInfo is nil when the enrollment inserted a new row, and it holds the row's state from before the update.
-			agentEnrolled := enrolledHostInfo != nil && enrolledHostInfo.AgentEnrolled
 			if err := consumeHostOneTimeEnrollSecret(ctx, tx, *enrollConfig.OneTimeEnrollSecretID, fleet.EnrollmentPlaneOrbit, host.ID,
 				agentEnrolled); err != nil {
 				return err
