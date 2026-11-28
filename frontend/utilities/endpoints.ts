@@ -117,6 +117,8 @@ export default {
     `/${API_VERSION}/fleet/hosts/${hostId}/commands/${commandUUID}`,
   HOST_LOCK: (id: number) => `/${API_VERSION}/fleet/hosts/${id}/lock`,
   HOST_UNLOCK: (id: number) => `/${API_VERSION}/fleet/hosts/${id}/unlock`,
+  HOST_WINDOWS_ZERO_TOUCH_CANCEL: (id: number) =>
+    `/${API_VERSION}/fleet/hosts/${id}/windows_zero_touch/cancel`,
   HOST_WIPE: (id: number) => `/${API_VERSION}/fleet/hosts/${id}/wipe`,
   HOST_RESET: (id: number) => `/${API_VERSION}/fleet/hosts/${id}/reset`,
   HOST_CLEAR_PASSCODE: (id: number) =>

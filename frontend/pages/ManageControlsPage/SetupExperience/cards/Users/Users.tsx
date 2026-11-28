@@ -70,6 +70,19 @@ const getEnabledManagedLocalAccountWindows = (
   );
 };
 
+const getEnabledWindowsZeroTouch = (
+  currentTeamId: number,
+  globalConfig?: IConfig,
+  teamConfig?: ITeamConfig
+): boolean => {
+  if (currentTeamId === APP_CONTEXT_NO_TEAM_ID) {
+    return (
+      globalConfig?.mdm?.setup_experience?.windows_zero_touch_enabled ?? false
+    );
+  }
+  return teamConfig?.mdm?.setup_experience?.windows_zero_touch_enabled ?? false;
+};
+
 const getEnabledEndUserAuth = (
   currentTeamId: number,
   globalConfig?: IConfig,
@@ -153,6 +166,12 @@ const Users = ({ currentTeamId }: ISetupExperienceCardProps) => {
     teamConfig
   );
 
+  const enableWindowsZeroTouch = getEnabledWindowsZeroTouch(
+    currentTeamId,
+    globalConfig,
+    teamConfig
+  );
+
   const renderContent = () => {
     if (!globalConfig || isLoadingGlobalConfig || isLoadingTeamConfig) {
       return <Spinner />;
@@ -169,6 +188,7 @@ const Users = ({ currentTeamId }: ISetupExperienceCardProps) => {
         defaultEnableManagedLocalAccountWindows={
           enableManagedLocalAccountWindows
         }
+        defaultEnableWindowsZeroTouch={enableWindowsZeroTouch}
         isIdPConfigured={isEndUserIdPConfigured(globalConfig)}
       />
     );

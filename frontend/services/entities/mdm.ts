@@ -104,6 +104,7 @@ interface IUpdateSetupExperienceFormData {
   macos_managed_local_account_enabled?: boolean;
   macos_end_user_local_account_type?: EndUserLocalAccountType;
   windows_managed_local_account_enabled?: boolean;
+  windows_zero_touch_enabled?: boolean;
 }
 
 export interface IAppleSetupEnrollmentProfileResponse {

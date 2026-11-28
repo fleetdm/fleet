@@ -44,6 +44,8 @@ interface IHostActionsDropdownProps {
   lockAllowed?: boolean;
   clearPasscodeAllowed?: boolean;
   unlockPinAvailable?: boolean;
+  /** The host's Windows zero-touch setup status, when it has one. */
+  windowsZeroTouchStatus?: string;
 }
 
 const HostActionsDropdown = ({
@@ -71,6 +73,7 @@ const HostActionsDropdown = ({
   lockAllowed,
   clearPasscodeAllowed,
   unlockPinAvailable,
+  windowsZeroTouchStatus,
 }: IHostActionsDropdownProps) => {
   const {
     isPremiumTier = false,
@@ -137,6 +140,7 @@ const HostActionsDropdown = ({
     lockAllowed,
     clearPasscodeAllowed,
     unlockPinAvailable,
+    windowsZeroTouchStatus,
   });
 
   // No options to render. Exit early

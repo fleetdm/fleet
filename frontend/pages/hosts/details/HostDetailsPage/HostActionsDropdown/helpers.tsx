@@ -64,6 +64,11 @@ const DEFAULT_OPTIONS = [
     disabled: false,
   },
   {
+    label: "Cancel sign-in screen setup",
+    value: "cancelWindowsZeroTouch",
+    disabled: false,
+  },
+  {
     label: "Turn off MDM",
     value: "mdmOff",
     disabled: false,
@@ -148,6 +153,7 @@ interface IHostActionConfigOptions {
   lockAllowed?: boolean;
   clearPasscodeAllowed?: boolean;
   unlockPinAvailable?: boolean;
+  windowsZeroTouchStatus?: string;
 }
 
 const canTransferTeam = (config: IHostActionConfigOptions) => {
@@ -440,6 +446,26 @@ const canShowManagedAccount = (config: IHostActionConfigOptions) => {
   return true;
 };
 
+/** Lets the end user past the Windows sign-in screen without the IdP, while zero-touch setup hasn't finished. */
+const canCancelWindowsZeroTouch = (config: IHostActionConfigOptions) => {
+  const {
+    isPremiumTier,
+    hostPlatform,
+    windowsZeroTouchStatus,
+    isGlobalAdmin,
+    isGlobalMaintainer,
+    isTeamAdmin,
+    isTeamMaintainer,
+  } = config;
+  return (
+    isPremiumTier &&
+    hostPlatform === "windows" &&
+    (windowsZeroTouchStatus === "awaiting_sign_in" ||
+      windowsZeroTouchStatus === "released") &&
+    (isGlobalAdmin || isGlobalMaintainer || isTeamAdmin || isTeamMaintainer)
+  );
+};
+
 const canReleaseFromAB = (config: IHostActionConfigOptions) => {
   const {
     isPremiumTier,
@@ -604,6 +630,12 @@ const removeUnavailableOptions = (
 
   if (!canReleaseFromAB(config)) {
     options = options.filter((option) => option.value !== "releaseFromAB");
+  }
+
+  if (!canCancelWindowsZeroTouch(config)) {
+    options = options.filter(
+      (option) => option.value !== "cancelWindowsZeroTouch"
+    );
   }
 
   if (!canClearPasscode(config)) {
