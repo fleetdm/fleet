@@ -56,8 +56,12 @@ type WindowsSystem struct {
 var _ System = (*WindowsSystem)(nil)
 
 func (s *WindowsSystem) SetupInProgress() (bool, error) {
-	// Windows records how far setup got in the image state: it reaches IMAGE_STATE_COMPLETE when OOBE finishes. The
-	// OOBEInProgress and SystemSetupInProgress flags aren't enough: both are 0 while Windows 11 shows its OOBE pages.
+	// No single Windows signal covers all of setup. Specialize sets SystemSetupInProgress. During OOBE, Windows 11 has both
+	// setup flags at 0 and can already report IMAGE_STATE_COMPLETE, but OOBE runs as its own account, defaultuser0,
+	// which Windows disables when OOBE finishes.
+	if localAccountEnabled(oobeAccountName) {
+		return true, nil
+	}
 	if sk, err := registry.OpenKey(registry.LOCAL_MACHINE, imageStateKey, registry.QUERY_VALUE); err == nil {
 		state, _, err := sk.GetStringValue("ImageState")
 		sk.Close()
