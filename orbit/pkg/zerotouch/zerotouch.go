@@ -173,7 +173,9 @@ type Runner struct {
 
 	mu      sync.Mutex
 	config  *fleet.OrbitWindowsZeroTouch
-	started bool
+	// configReceived is set once Fleet answered: from then on, no zero-touch config means Fleet doesn't hold this host.
+	configReceived bool
+	started        bool
 
 	// Only used by the loop goroutine.
 	state           State
@@ -263,14 +265,15 @@ func (r *Runner) Run(cfg *fleet.OrbitConfig) error {
 	defer r.mu.Unlock()
 	if cfg != nil {
 		r.config = cfg.WindowsZeroTouch
+		r.configReceived = true
 	}
 	return nil
 }
 
-func (r *Runner) currentConfig() *fleet.OrbitWindowsZeroTouch {
+func (r *Runner) currentConfig() (*fleet.OrbitWindowsZeroTouch, bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	return r.config
+	return r.config, r.configReceived
 }
 
 func (r *Runner) loop() {
@@ -289,9 +292,18 @@ func (r *Runner) loop() {
 
 // step advances setup by one phase at most. It returns true once there's nothing left to do.
 func (r *Runner) step(now time.Time) (bool, error) {
-	cfg := r.currentConfig()
-	if cfg != nil && cfg.Status == fleet.WindowsZeroTouchCanceled && r.state.Phase != PhaseDone {
-		return false, r.cancel()
+	cfg, received := r.currentConfig()
+	if r.state.Phase != PhaseDone {
+		switch {
+		case cfg != nil && cfg.Status == fleet.WindowsZeroTouchCanceled:
+			log.Info().Msg("windows zero-touch: canceled in Fleet")
+			return false, r.cancel()
+		case received && cfg == nil:
+			// The fleet doesn't have zero-touch on (or Fleet is too old for it), so Fleet doesn't hold the host and no
+			// sign-in will come. Keeping the gate would lock everyone out.
+			log.Info().Msg("windows zero-touch: Fleet doesn't set this host up at the sign-in screen")
+			return false, r.cancel()
+		}
 	}
 
 	switch r.state.Phase {
@@ -458,7 +470,6 @@ func (r *Runner) ready() error {
 }
 
 func (r *Runner) cancel() error {
-	log.Info().Str("phase", string(r.state.Phase)).Msg("windows zero-touch: canceled in Fleet")
 	r.state.Canceled = true
 	if err := r.writeViewConfig(ViewConfig{Close: true}); err != nil {
 		return err

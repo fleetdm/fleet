@@ -336,6 +336,21 @@ func TestRunnerCanceled(t *testing.T) {
 	require.Nil(t, h.newRunner())
 }
 
+func TestRunnerFleetDoesNotHoldHost(t *testing.T) {
+	h := newHarness(t)
+	h.toSignIn()
+	h.step()
+	require.Equal(t, PhaseSignIn, h.phase(), "no answer from Fleet yet: the gate stays")
+
+	// Fleet answered without zero-touch config: the fleet doesn't have it on, so the gate comes down.
+	require.NoError(t, h.runner.Run(&fleet.OrbitConfig{}))
+	h.step()
+	require.Equal(t, PhaseDone, h.phase())
+	h.step()
+	require.True(t, h.sys.removed)
+	require.Equal(t, 0, h.client.completedCalls)
+}
+
 func TestRunnerRequiredInstallFailed(t *testing.T) {
 	h := newHarness(t)
 	h.toSignIn()
