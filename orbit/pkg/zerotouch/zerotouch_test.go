@@ -1,0 +1,406 @@
+package zerotouch
+
+import (
+	"encoding/json"
+	"errors"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+
+	setupexperience "github.com/fleetdm/fleet/v4/orbit/pkg/setup_experience"
+	"github.com/fleetdm/fleet/v4/server/fleet"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+type fakeProcess struct{ exited bool }
+
+func (p *fakeProcess) Exited() bool { return p.exited }
+func (p *fakeProcess) Stop() error  { p.exited = true; return nil }
+
+type fakeSystem struct {
+	inSetup          bool
+	signInScreenUp   bool
+	consoleUser      string
+	accounts         map[string]bool
+	enrollmentID     string
+	installed        bool
+	installedFrom    string
+	removed          bool
+	viewAccount      bool
+	viewAccountGone  bool
+	shiftF10Allowed  bool
+	brokers          []*fakeProcess
+	prewarms         int
+	bindCalls        int
+	installErr       error
+	removeErr        error
+	setupInProgressE error
+}
+
+func (s *fakeSystem) SetupInProgress() (bool, error) { return s.inSetup, s.setupInProgressE }
+func (s *fakeSystem) SignInScreenUp() bool           { return s.signInScreenUp }
+func (s *fakeSystem) ConsoleUser() string            { return s.consoleUser }
+func (s *fakeSystem) InstallCredentialProvider(componentsDir, dir string) error {
+	if s.installErr != nil {
+		return s.installErr
+	}
+	s.installed, s.installedFrom = true, componentsDir
+	return nil
+}
+
+func (s *fakeSystem) RemoveCredentialProvider() error {
+	if s.removeErr != nil {
+		return s.removeErr
+	}
+	s.installed, s.removed = false, true
+	return nil
+}
+func (s *fakeSystem) PrepareViewAccount() error { s.viewAccount = true; return nil }
+func (s *fakeSystem) DeleteViewAccount() error {
+	s.viewAccount, s.viewAccountGone = false, true
+	return nil
+}
+
+func (s *fakeSystem) StartBroker(prewarm bool) (Process, error) {
+	p := &fakeProcess{exited: prewarm}
+	if prewarm {
+		s.prewarms++
+	} else {
+		s.brokers = append(s.brokers, p)
+	}
+	return p, nil
+}
+func (s *fakeSystem) AccountExists(name string) (bool, error) { return s.accounts[name], nil }
+func (s *fakeSystem) BindMDMEnrollmentToSystem() (string, error) {
+	s.bindCalls++
+	return s.enrollmentID, nil
+}
+func (s *fakeSystem) AllowShiftF10() error { s.shiftF10Allowed = true; return nil }
+
+type fakeClient struct {
+	initCalls      int
+	status         *fleet.SetupExperienceStatusPayload
+	boundReports   int
+	completedCalls int
+}
+
+func (c *fakeClient) InitiateSetupExperience() (fleet.SetupExperienceInitResult, error) {
+	c.initCalls++
+	return fleet.SetupExperienceInitResult{Enabled: true}, nil
+}
+
+func (c *fakeClient) GetSetupExperienceStatus(bool) (*fleet.SetupExperienceStatusPayload, error) {
+	return c.status, nil
+}
+func (c *fakeClient) ReportWindowsMDMBoundToSystem() error   { c.boundReports++; return nil }
+func (c *fakeClient) ReportWindowsZeroTouchCompleted() error { c.completedCalls++; return nil }
+
+type harness struct {
+	t          *testing.T
+	root       string
+	components string
+	sys        *fakeSystem
+	client     *fakeClient
+	runner     *Runner
+	now        time.Time
+}
+
+func newHarness(t *testing.T) *harness {
+	root := t.TempDir()
+	components := filepath.Join(root, "bin", "windows-sign-in")
+	sys := &fakeSystem{inSetup: true, accounts: map[string]bool{}}
+	active, err := Decide(root, true, sys)
+	require.NoError(t, err)
+	require.True(t, active)
+	h := &harness{t: t, root: root, components: components, sys: sys, client: &fakeClient{}, now: time.Now()}
+	h.runner = h.newRunner()
+	require.NotNil(t, h.runner)
+	return h
+}
+
+func (h *harness) newRunner() *Runner {
+	r, err := NewRunner(Options{
+		RootDir:  h.root,
+		FleetURL: "https://fleet.example.com",
+		ComponentsDir: func() (string, error) {
+			if _, err := os.Stat(h.components); err != nil {
+				return "", err
+			}
+			return h.components, nil
+		},
+		SetupPageURL: func() (string, error) { return "https://fleet.example.com/device/token?setup_only=1", nil },
+	}, h.client, h.sys)
+	require.NoError(h.t, err)
+	return r
+}
+
+// step runs one step, with the status check interval behind it.
+func (h *harness) step() bool {
+	h.now = h.now.Add(statusCheckInterval)
+	done, err := h.runner.step(h.now)
+	require.NoError(h.t, err)
+	return done
+}
+
+func (h *harness) config(cfg *fleet.OrbitWindowsZeroTouch) {
+	require.NoError(h.t, h.runner.Run(&fleet.OrbitConfig{WindowsZeroTouch: cfg}))
+}
+
+func (h *harness) phase() Phase {
+	st, err := readState(filepath.Join(h.root, dirName))
+	require.NoError(h.t, err)
+	return st.Phase
+}
+
+func (h *harness) signInState() SignInState {
+	var st SignInState
+	b, err := os.ReadFile(filepath.Join(h.root, dirName, SignInStateFile))
+	require.NoError(h.t, err)
+	require.NoError(h.t, json.Unmarshal(b, &st))
+	return st
+}
+
+func (h *harness) viewConfig() ViewConfig {
+	var c ViewConfig
+	b, err := os.ReadFile(filepath.Join(h.root, dirName, ViewDir, ViewConfigFile))
+	require.NoError(h.t, err)
+	require.NoError(h.t, json.Unmarshal(b, &c))
+	return c
+}
+
+func (h *harness) toSignIn() {
+	require.NoError(h.t, os.MkdirAll(h.components, 0o700))
+	h.step()
+	require.True(h.t, h.sys.installed)
+	require.Equal(h.t, h.components, h.sys.installedFrom)
+	require.True(h.t, h.sys.viewAccount)
+	require.Equal(h.t, 1, h.sys.prewarms)
+	require.Equal(h.t, PhasePreparing, h.phase(), "still in Windows setup")
+	require.Equal(h.t, PhasePreparing, h.signInState().Phase, "the password fields stay hidden")
+
+	h.sys.inSetup, h.sys.signInScreenUp = false, true
+	h.step()
+	require.Equal(h.t, PhaseSignIn, h.phase())
+}
+
+func TestDecide(t *testing.T) {
+	t.Run("not requested", func(t *testing.T) {
+		root := t.TempDir()
+		active, err := Decide(root, false, &fakeSystem{inSetup: true})
+		require.NoError(t, err)
+		require.False(t, active)
+		r, err := NewRunner(Options{RootDir: root}, &fakeClient{}, &fakeSystem{})
+		require.NoError(t, err)
+		require.Nil(t, r)
+	})
+
+	t.Run("installed after windows setup", func(t *testing.T) {
+		root := t.TempDir()
+		active, err := Decide(root, true, &fakeSystem{inSetup: false})
+		require.NoError(t, err)
+		require.False(t, active)
+		// The decision sticks, even if a later start sees Windows setup (it can't, but the flag could change).
+		active, err = Decide(root, true, &fakeSystem{inSetup: true})
+		require.NoError(t, err)
+		require.False(t, active)
+	})
+
+	t.Run("windows setup check fails", func(t *testing.T) {
+		_, err := Decide(t.TempDir(), true, &fakeSystem{setupInProgressE: errors.New("registry")})
+		require.Error(t, err)
+	})
+
+	t.Run("during windows setup", func(t *testing.T) {
+		root := t.TempDir()
+		active, err := Decide(root, true, &fakeSystem{inSetup: true})
+		require.NoError(t, err)
+		require.True(t, active)
+		active, err = Decide(root, false, &fakeSystem{})
+		require.NoError(t, err)
+		require.True(t, active, "a started setup continues")
+	})
+}
+
+func TestRunnerFullSetup(t *testing.T) {
+	h := newHarness(t)
+
+	// Components not downloaded yet: nothing is installed, and it's retried.
+	_, err := h.runner.step(h.now)
+	require.Error(t, err)
+	require.False(t, h.sys.installed)
+
+	h.toSignIn()
+
+	// Fleet's config isn't there yet: the view waits on Fleet's origin, and the gate is up.
+	h.step()
+	require.Equal(t, PhaseSignIn, h.signInState().Phase)
+	require.Len(t, h.sys.brokers, 1)
+
+	// The MDM enrollment shows up: it's moved to SYSTEM and Fleet is told once.
+	h.sys.enrollmentID = "ENROLLMENT-1"
+	h.config(&fleet.OrbitWindowsZeroTouch{
+		Status:         fleet.WindowsZeroTouchAwaitingSignIn,
+		SignInURL:      "https://fleet.example.com/mdm/sso?initiator=setup_experience&host_uuid=abc",
+		AllowedOrigins: []string{"https://fleet.example.com", "https://idp.example.com"},
+	})
+	h.step()
+	h.step()
+	require.Equal(t, 1, h.client.boundReports)
+	view := h.viewConfig()
+	require.Equal(t, "https://fleet.example.com/mdm/sso?initiator=setup_experience&host_uuid=abc", view.URL)
+	require.Equal(t, []string{"https://fleet.example.com", "https://idp.example.com"}, view.AllowedOrigins)
+	require.Len(t, h.sys.brokers, 1, "a running view isn't started again")
+
+	// The view crashed: it's started again.
+	h.sys.brokers[0].exited = true
+	h.step()
+	require.Len(t, h.sys.brokers, 2)
+
+	// The end user signed in with the IdP. A local account with the same name exists, so another name is used.
+	h.sys.accounts["jane.doe"] = true
+	h.config(&fleet.OrbitWindowsZeroTouch{
+		Status:  fleet.WindowsZeroTouchReleased,
+		EndUser: &fleet.OrbitWindowsZeroTouchEndUser{IdPUsername: "Jane.Doe@acme.example", FullName: "Jane Doe"},
+	})
+	h.step()
+	require.Equal(t, PhaseSetup, h.phase())
+
+	h.client.status = &fleet.SetupExperienceStatusPayload{Software: []*fleet.SetupExperienceStatusResult{
+		{Name: "7-Zip", Status: fleet.SetupExperienceStatusRunning},
+	}}
+	h.step()
+	h.step()
+	require.Equal(t, 1, h.client.initCalls, "the setup experience starts once")
+	require.Equal(t, "https://fleet.example.com/device/token?setup_only=1", h.viewConfig().URL)
+	require.Equal(t, PhaseSetup, h.signInState().Phase)
+	require.Equal(t, PhaseSetup, h.phase())
+	exp, err := setupexperience.ReadSetupExperienceStatusFile(h.root)
+	require.NoError(t, err)
+	require.NotNil(t, exp, "fleetd's regular setup experience start must not run it again")
+	require.NotNil(t, exp.TimeFinished)
+
+	// Setup finished, with an optional install failed: the password step comes up.
+	h.client.status = &fleet.SetupExperienceStatusPayload{Software: []*fleet.SetupExperienceStatusResult{
+		{Name: "7-Zip", Status: fleet.SetupExperienceStatusSuccess},
+		{Name: "Chrome", Status: fleet.SetupExperienceStatusFailure},
+	}}
+	h.step()
+	require.Equal(t, PhaseReady, h.phase())
+	h.step()
+	require.True(t, h.viewConfig().Close)
+	require.Equal(t, SignInState{Phase: PhaseReady, FullName: "Jane Doe", Username: "jane.doe2"}, h.signInState())
+
+	// The view closes, then the end user chooses a password and signs in.
+	h.sys.brokers[1].exited = true
+	h.step()
+	require.Equal(t, PhaseReady, h.phase())
+	h.sys.consoleUser = `DESKTOP-1\jane.doe2`
+	h.step()
+	require.Equal(t, PhaseDone, h.phase())
+
+	done := h.step()
+	require.True(t, done)
+	require.True(t, h.sys.removed)
+	require.True(t, h.sys.viewAccountGone)
+	require.True(t, h.sys.shiftF10Allowed)
+	require.Equal(t, 1, h.client.completedCalls)
+	require.Equal(t, PhaseDone, h.signInState().Phase)
+
+	// Nothing is left for a later start.
+	active, err := Decide(h.root, true, h.sys)
+	require.NoError(t, err)
+	require.False(t, active)
+	require.Nil(t, h.newRunner())
+}
+
+func TestRunnerCanceled(t *testing.T) {
+	h := newHarness(t)
+	h.toSignIn()
+	h.config(&fleet.OrbitWindowsZeroTouch{Status: fleet.WindowsZeroTouchAwaitingSignIn, SignInURL: "https://fleet.example.com/mdm/sso"})
+	h.step()
+
+	h.config(&fleet.OrbitWindowsZeroTouch{Status: fleet.WindowsZeroTouchCanceled})
+	h.step()
+	require.Equal(t, PhaseDone, h.phase())
+	require.True(t, h.viewConfig().Close)
+
+	// The gate comes down. With no MDM enrollment yet, fleetd keeps checking so it can move one to SYSTEM later.
+	require.False(t, h.step())
+	require.True(t, h.sys.removed)
+	require.Equal(t, 0, h.client.completedCalls, "a canceled setup isn't reported as completed")
+	h.sys.enrollmentID = "ENROLLMENT-2"
+	require.True(t, h.step())
+	require.Equal(t, 1, h.client.boundReports)
+	require.Nil(t, h.newRunner())
+}
+
+func TestRunnerRequiredInstallFailed(t *testing.T) {
+	h := newHarness(t)
+	h.toSignIn()
+	h.config(&fleet.OrbitWindowsZeroTouch{
+		Status:  fleet.WindowsZeroTouchReleased,
+		EndUser: &fleet.OrbitWindowsZeroTouchEndUser{IdPUsername: "bob@acme.example"},
+	})
+	h.step()
+	h.client.status = &fleet.SetupExperienceStatusPayload{
+		RequireAllSoftware: true,
+		Software: []*fleet.SetupExperienceStatusResult{
+			{Name: "7-Zip", Status: fleet.SetupExperienceStatusFailure},
+			{Name: "Chrome", Status: fleet.SetupExperienceStatusCancelled},
+		},
+	}
+	h.step()
+	require.Equal(t, PhaseSetupFailed, h.phase())
+	require.Equal(t, PhaseSetupFailed, h.signInState().Phase)
+	require.Empty(t, h.signInState().Username, "no password step")
+
+	// A restart resumes where it was.
+	h.runner = h.newRunner()
+	h.step()
+	require.Equal(t, PhaseSetupFailed, h.phase())
+
+	h.config(&fleet.OrbitWindowsZeroTouch{Status: fleet.WindowsZeroTouchCanceled})
+	h.step()
+	require.Equal(t, PhaseDone, h.phase())
+}
+
+func TestUsernameFromIdPUsername(t *testing.T) {
+	for in, want := range map[string]string{
+		"jane.doe@acme.example":                "jane.doe",
+		"Jane.Doe@Acme.Example":                "jane.doe",
+		"bob":                                  "bob",
+		"o'brien+fleet@acme.example":           "obrienfleet",
+		"averyveryverylongusername@acme.com":   "averyveryverylonguse",
+		"a.very.very.long.dotted.name@acme.co": "a.very.very.long.dot",
+		"name.@acme.example":                   "name",
+		"...@acme.example":                     "user",
+		"ünïcödé@acme.example":                 "ncd",
+	} {
+		assert.Equal(t, want, UsernameFromIdPUsername(in), in)
+	}
+}
+
+func TestFullNameFromIdPUsername(t *testing.T) {
+	assert.Equal(t, "Jane Doe", FullNameFromIdPUsername("jane.doe@acme.example"))
+	assert.Equal(t, "Bob", FullNameFromIdPUsername("bob"))
+	assert.Equal(t, "Mary Ann Smith", FullNameFromIdPUsername("mary-ann_smith@acme.example"))
+}
+
+func TestSetupResult(t *testing.T) {
+	result := func(require bool, statuses ...fleet.SetupExperienceStatusResultStatus) setupResult {
+		p := &fleet.SetupExperienceStatusPayload{RequireAllSoftware: require}
+		for _, s := range statuses {
+			p.Software = append(p.Software, &fleet.SetupExperienceStatusResult{Status: s})
+		}
+		return SetupResult(p)
+	}
+	assert.Equal(t, setupFinished, SetupResult(nil))
+	assert.Equal(t, setupFinished, result(false))
+	assert.Equal(t, setupRunning, result(false, fleet.SetupExperienceStatusSuccess, fleet.SetupExperienceStatusPending))
+	assert.Equal(t, setupRunning, result(true, fleet.SetupExperienceStatusFailure, fleet.SetupExperienceStatusRunning))
+	assert.Equal(t, setupFinished, result(false, fleet.SetupExperienceStatusSuccess, fleet.SetupExperienceStatusFailure))
+	assert.Equal(t, setupFailed, result(true, fleet.SetupExperienceStatusSuccess, fleet.SetupExperienceStatusFailure))
+	assert.Equal(t, setupFinished, result(true, fleet.SetupExperienceStatusSuccess))
+}

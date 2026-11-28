@@ -59,6 +59,7 @@ import (
 	"github.com/fleetdm/fleet/v4/orbit/pkg/table/orbit_info"
 	"github.com/fleetdm/fleet/v4/orbit/pkg/token"
 	"github.com/fleetdm/fleet/v4/orbit/pkg/update"
+	"github.com/fleetdm/fleet/v4/orbit/pkg/zerotouch"
 	"github.com/fleetdm/fleet/v4/orbit/pkg/update/filestore"
 	"github.com/fleetdm/fleet/v4/orbit/pkg/user"
 	"github.com/fleetdm/fleet/v4/orbit/pkg/wstransport"
@@ -96,6 +97,7 @@ func main() {
 		versionCommand,
 		shellCommand,
 		entraDeviceTokenCommand,
+		windowsSignInBrokerCommand,
 	}
 	app.Flags = []cli.Flag{
 		&cli.StringFlag{
@@ -280,6 +282,11 @@ func main() {
 			Name:    "bypass-end-user-auth",
 			Usage:   "Bypasses end-user authentication during fleetd enrollment on Linux and Windows",
 			EnvVars: []string{"ORBIT_BYPASS_END_USER_AUTH"},
+		},
+		&cli.BoolFlag{
+			Name:    "windows-zero-touch",
+			Usage:   "Sets up a new Windows device at the Windows sign-in screen, when installed before or during Windows setup",
+			EnvVars: []string{"ORBIT_WINDOWS_ZERO_TOUCH"},
 		},
 	}
 	app.Before = func(c *cli.Context) error {
@@ -1036,6 +1043,9 @@ func orbitAction(c *cli.Context) error {
 		ComputerName:   osqueryHostInfo.ComputerName,
 		HardwareModel:  osqueryHostInfo.HardwareModel,
 	}
+	// A zero-touch device asks Fleet to hold it until its end user signs in at the Windows sign-in screen.
+	windowsZeroTouch := runtime.GOOS == "windows" && decideWindowsZeroTouch(c.String("root-dir"), c.Bool("windows-zero-touch"))
+	orbitHostInfo.WindowsZeroTouch = windowsZeroTouch
 	// Lets Fleet match the device to its pending Autopilot host exactly, which the serial cannot do reliably.
 	if autopilotDeviceID, err := autopilot.RegistrationID(); err != nil {
 		log.Debug().Err(err).Msg("read autopilot device id")
@@ -1543,6 +1553,19 @@ func orbitAction(c *cli.Context) error {
 			registerFleetDesktopAppID(c.String("root-dir"))
 		}
 		orbitClient.RegisterConfigReceiver(managedaccount.New(orbitClient, windowsManagedAccountRetryFrequency))
+		if windowsZeroTouch {
+			setupPageURL := func() (string, error) {
+				token, err := trw.Read()
+				if err != nil {
+					return "", fmt.Errorf("read device token: %w", err)
+				}
+				return deviceClient.BrowserDeviceURL(token) + "?setup_only=1", nil
+			}
+			if err := startWindowsZeroTouch(c.String("root-dir"), fleetURL, orbitClient, updateRunner,
+				func(r *zerotouch.Runner) { orbitClient.RegisterConfigReceiver(r) }, setupPageURL); err != nil {
+				log.Error().Err(err).Msg("start windows zero-touch")
+			}
+		}
 	case "linux":
 		orbitClient.RegisterConfigReceiver(luks.New(orbitClient))
 	}
@@ -1937,7 +1960,8 @@ func orbitAction(c *cli.Context) error {
 
 	setupExperienceOS := runtime.GOOS == "linux" || runtime.GOOS == "windows"
 	setupExperienceNotDisabled := !c.Bool("disable-setup-experience")
-	runSetupExperience := setupExperienceOS && setupExperienceNotDisabled
+	// Windows zero-touch starts the setup experience itself, at the sign-in screen, once the end user signed in.
+	runSetupExperience := setupExperienceOS && setupExperienceNotDisabled && !windowsZeroTouch
 	log.Debug().
 		Bool("setupExperienceOS", setupExperienceOS).
 		Bool("notDisabled", setupExperienceNotDisabled).

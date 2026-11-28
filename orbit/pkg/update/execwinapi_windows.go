@@ -279,5 +279,49 @@ func fleetMDMEnrollmentGUID() (string, error) {
 			return name, nil
 		}
 	}
-	return "", errors.New("no active Fleet MDM enrollment found in registry")
+	return "", errNoFleetMDMEnrollment
+}
+
+var errNoFleetMDMEnrollment = errors.New("no active Fleet MDM enrollment found in registry")
+
+// windowsSystemSID is the SYSTEM account.
+const windowsSystemSID = "S-1-5-18"
+
+// BindFleetMDMEnrollmentToSystem moves Fleet's Windows MDM enrollment to the SYSTEM account and returns its ID, or "" if
+// the device has no Fleet MDM enrollment.
+//
+// Without Microsoft Entra ID, Windows binds an MDM enrollment to the account signed in when it was made, and deletes
+// the enrollment (rolling back its policies) when that account's profile is deleted. SYSTEM's profile can't be deleted.
+// Windows reads the binding from these two values; changing them moves the enrollment without unenrolling or resending
+// anything. Microsoft doesn't document this. Windows then reports LoginStatus "user" for SYSTEM, which Fleet must not
+// take for a person, so the caller reports the move.
+func BindFleetMDMEnrollmentToSystem() (string, error) {
+	guid, err := fleetMDMEnrollmentGUID()
+	switch {
+	case errors.Is(err, errNoFleetMDMEnrollment):
+		return "", nil
+	case err != nil:
+		return "", err
+	}
+	for _, v := range []struct{ path, name string }{
+		{`SOFTWARE\Microsoft\Enrollments\` + guid, "SID"},
+		{`SOFTWARE\Microsoft\Provisioning\OMADM\Accounts\` + guid + `\Protected`, "AcctSid"},
+	} {
+		k, err := registry.OpenKey(registry.LOCAL_MACHINE, v.path, registry.QUERY_VALUE|registry.SET_VALUE)
+		if err != nil {
+			return "", fmt.Errorf("open %s: %w", v.path, err)
+		}
+		current, _, err := k.GetStringValue(v.name)
+		if err == nil && strings.EqualFold(current, windowsSystemSID) {
+			k.Close()
+			continue
+		}
+		err = k.SetStringValue(v.name, windowsSystemSID)
+		k.Close()
+		if err != nil {
+			return "", fmt.Errorf("set %s\\%s: %w", v.path, v.name, err)
+		}
+		log.Info().Str("enrollment_id", guid).Str("value", v.name).Str("previous", current).Msg("moved windows mdm enrollment to SYSTEM")
+	}
+	return guid, nil
 }
