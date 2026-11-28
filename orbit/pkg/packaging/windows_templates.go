@@ -130,6 +130,7 @@ var windowsWixTemplate = template.Must(template.New("").Option("missingkey=error
                   {{ if .OsqueryDB }}<MultiStringValue>ORBIT_OSQUERY_DB={{ .OsqueryDB }}</MultiStringValue>{{ end }}
                   {{ if .DisableSetupExperience }}<MultiStringValue>ORBIT_DISABLE_SETUP_EXPERIENCE=true</MultiStringValue>{{ end }}
                   <MultiStringValue>ORBIT_BYPASS_END_USER_AUTH=[BYPASS_END_USER_AUTH]</MultiStringValue>
+                  {{ if .WindowsZeroTouch }}<MultiStringValue>ORBIT_WINDOWS_ZERO_TOUCH=true</MultiStringValue>{{ end }}
                 </RegistryValue>
                 <!--
                   ##############################################################################################
@@ -164,6 +165,21 @@ var windowsWixTemplate = template.Must(template.New("").Option("missingkey=error
           </Directory>
         </Directory>
       </Directory>
+      {{ if .WindowsZeroTouch }}
+      <!--
+        Windows zero-touch: while this file exists, Windows setup doesn't open a command prompt for Shift+F10, which
+        would get around the sign-in screen. fleetd deletes it once setup is done; uninstalling removes it too.
+        -->
+      <Directory Id="WindowsFolder">
+        <Directory Id="WINDOWSSETUP" Name="Setup">
+          <Directory Id="WINDOWSSETUPSCRIPTS" Name="Scripts">
+            <Component Id="C_DISABLE_CMD_REQUEST" Guid="18468C1A-72BE-4123-8D09-600F7B64AFB7">
+              <File Id="DisableCMDRequestTag" Name="DisableCMDRequest.TAG" Source="zero-touch\DisableCMDRequest.TAG" KeyPath="yes" />
+            </Component>
+          </Directory>
+        </Directory>
+      </Directory>
+      {{ end }}
     </Directory>
 
     <SetProperty Id="CA_UninstallOsquery"
@@ -239,6 +255,7 @@ var windowsWixTemplate = template.Must(template.New("").Option("missingkey=error
       <ComponentGroupRef Id="OrbitFiles" />
       <ComponentRef Id="C_ORBITBIN" />
       <ComponentRef Id="C_ORBITROOT" />
+      {{ if .WindowsZeroTouch }}<ComponentRef Id="C_DISABLE_CMD_REQUEST" />{{ end }}
     </Feature>
 
   </Product>

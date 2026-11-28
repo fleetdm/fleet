@@ -81,6 +81,14 @@ func BuildMSI(opt Options) (string, error) {
 		updateOpt.Targets.SetTargetChannel(constant.DesktopTUFTargetName, opt.DesktopChannel)
 	}
 
+	if opt.WindowsZeroTouch {
+		if opt.Architecture == ArchArm64 {
+			updateOpt.Targets[update.WindowsSignInTargetName] = update.WindowsSignInArm64Target
+		} else {
+			updateOpt.Targets[update.WindowsSignInTargetName] = update.WindowsSignInTarget
+		}
+	}
+
 	// Override default channels with the provided values.
 	updateOpt.Targets.SetTargetChannel(constant.OrbitTUFTargetName, opt.OrbitChannel)
 	updateOpt.Targets.SetTargetChannel(constant.OsqueryTUFTargetName, opt.OsquerydChannel)
@@ -120,6 +128,17 @@ func BuildMSI(opt Options) (string, error) {
 	if opt.EnrollSecret != constant.UnusedFlagKeyword {
 		if err := writeSecret(opt, orbitRoot); err != nil {
 			return "", fmt.Errorf("write enroll secret: %w", err)
+		}
+	}
+
+	if opt.WindowsZeroTouch {
+		// Outside root, which is harvested into fleetd's directory: the template installs it in Windows' Setup\Scripts.
+		tagDir := filepath.Join(tmpDir, "zero-touch")
+		if err := secure.MkdirAll(tagDir, constant.DefaultDirMode); err != nil {
+			return "", fmt.Errorf("create zero-touch dir: %w", err)
+		}
+		if err := os.WriteFile(filepath.Join(tagDir, "DisableCMDRequest.TAG"), nil, constant.DefaultFileMode); err != nil {
+			return "", fmt.Errorf("write DisableCMDRequest.TAG: %w", err)
 		}
 	}
 

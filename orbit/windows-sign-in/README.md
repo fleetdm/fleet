@@ -1,0 +1,23 @@
+# Windows sign-in screen components
+
+What fleetd puts on the Windows sign-in screen for Windows zero-touch setup (`orbit/pkg/zerotouch`). Shipped together as the `windows-sign-in` TUF target (`windows-sign-in.tar.gz`, extracted to `windows-sign-in/`).
+
+- `credential-provider`: `fleet_credential_provider.dll`, a credential provider and credential provider filter (one COM class, `{1432F3C6-8A31-4495-B9CB-18FF99EBC971}`). While setup runs it's the only thing offered at the sign-in screen and keeps its password fields hidden. When fleetd says setup is done, it asks the end user to choose a password, creates their local account and signs them in. fleetd registers and unregisters it, and talks to it through `sign-in.json` next to the DLL.
+- `sign-in-view`: `fleet-sign-in-view.exe`, a WebView2 window that fleetd's broker runs as a hidden low-privilege account on the sign-in desktop. It shows Fleet's sign-in page, then the setup page, from the configuration fleetd writes, and nothing else.
+
+## Build
+
+Release builds use the MSVC toolchain, so the view links Microsoft's WebView2 loader statically and ships as one file:
+
+```
+cargo build --release --target x86_64-pc-windows-msvc
+cargo build --release --target aarch64-pc-windows-msvc
+```
+
+For a quick check from Linux or macOS, `cargo check --target x86_64-pc-windows-gnu` and `cargo clippy --target x86_64-pc-windows-gnu --all-targets`. A GNU build of the view needs `WebView2Loader.dll` next to it at runtime, so it's only for development.
+
+Unit tests run on Windows: `cargo test`.
+
+## Release
+
+`.github/workflows/build-windows-sign-in.yml` builds both architectures, signs the DLL and the executable, and packages `windows-sign-in.tar.gz` for TUF.

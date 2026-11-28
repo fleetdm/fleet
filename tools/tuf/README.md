@@ -281,6 +281,30 @@ SWIFT_DIALOG_PATH=/path/to/swiftDialog.app.tar.gz \
 ACTION=release-to-production ./tools/tuf/releaser.sh
 ``` 
 
+#### Releasing `windows-sign-in` to `stable`
+
+> Windows only component: the sign-in screen components for Windows zero-touch setup (`orbit/windows-sign-in`).
+
+1. Push a `windows-sign-in-v<version>` tag (for example `windows-sign-in-v1.0.0`) to run https://github.com/fleetdm/fleet/actions/workflows/build-windows-sign-in.yml, which builds and signs both binaries.
+2. From that run, download `windows-sign-in-amd64.tar.gz` and `windows-sign-in-arm64.tar.gz`, and extract each `.zip` to get its `windows-sign-in.tar.gz`.
+3. Push to staging:
+```sh
+TUF_DIRECTORY=/Users/foobar/updates-staging.fleetdm.com \
+ACTION=release-windows-sign-in-to-stable \
+VERSION=1.0.0 \
+KEYS_SOURCE_DIRECTORY=/Volumes/FLEET-UPD/keys \
+TARGETS_PASSPHRASE_1PASSWORD_PATH="Private/UPDATES TARGETS/password" \
+SNAPSHOT_PASSPHRASE_1PASSWORD_PATH="Private/UPDATES SNAPSHOT/password" \
+TIMESTAMP_PASSPHRASE_1PASSWORD_PATH="Private/UPDATES TIMESTAMP/password" \
+WINDOWS_SIGN_IN_PATH=/path/to/amd64/windows-sign-in.tar.gz \
+WINDOWS_SIGN_IN_ARM64_PATH=/path/to/arm64/windows-sign-in.tar.gz \
+./tools/tuf/releaser.sh
+```
+4. Push to production:
+```sh
+ACTION=release-to-production ./tools/tuf/releaser.sh
+```
+
 #### Releasing `Escrow Buddy` to `stable`
 
 > `releaser.sh` doesn't support `Escrow Buddy` yet.
