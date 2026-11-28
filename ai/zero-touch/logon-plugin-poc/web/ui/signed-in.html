@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Getting your device ready</title>
+<!-- Shown after the IdP sign-in, instead of Fleet's "You may now close this window", until orbit enrolls (seconds). -->
+<style>
+  @font-face { font-family: Inter; font-weight: 400; src: url(Inter-Regular.ttf); }
+  @font-face { font-family: Inter; font-weight: 600; src: url(Inter-Semibold.ttf); }
+  html, body { margin: 0; height: 100%; }
+  body {
+    font-family: Inter, "Segoe UI", sans-serif; color: #192147;
+    background: linear-gradient(#f1f5fa, #fff 320px) no-repeat, #fff;
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    user-select: none; cursor: default;
+  }
+  .logo { width: 80px; height: 32px; margin-bottom: 32px; }
+  .card { width: 576px; padding: 32px; background: #fff; border: 1px solid #e2e4ea; border-radius: 8px; box-shadow: 0 4px 16px rgba(25, 33, 71, .06);
+          display: flex; gap: 20px; align-items: center; }
+  h1 { font-size: 22px; font-weight: 600; line-height: 1.5; margin: 0 0 4px; }
+  p { font-size: 15px; line-height: 1.5; color: #515774; margin: 0; }
+  .spinner { flex: none; width: 32px; height: 32px; border: 4px solid #e2e4ea; border-top-color: #6a67fe; border-radius: 50%; animation: spin 1s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+</style>
+</head>
+<body>
+  <img class="logo" src="fleet-logo.png" alt="Fleet">
+  <div class="card">
+    <div class="spinner"></div>
+    <div>
+      <h1>You're signed in</h1>
+      <p>Getting your device ready. Setup starts in a moment.</p>
+    </div>
+  </div>
+</body>
+</html>

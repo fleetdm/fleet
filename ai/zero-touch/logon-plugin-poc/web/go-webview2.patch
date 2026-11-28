@@ -1,0 +1,30 @@
+diff -ru a/pkg/edge/chromium.go b/pkg/edge/chromium.go
+--- a/pkg/edge/chromium.go	2026-11-25 21:29:22.231849445 +0000
++++ b/pkg/edge/chromium.go	2026-11-25 23:20:16.898464978 +0000
+@@ -169,7 +169,7 @@
+ }
+ 
+ func (e *Chromium) EnvironmentCompleted(res uintptr, env *ICoreWebView2Environment) uintptr {
+-	if int64(res) < 0 {
++	if int32(res) < 0 {
+ 		log.Fatalf("Creating environment failed with %08x", res)
+ 	}
+ 	_, _, _ = env.vtbl.AddRef.Call(uintptr(unsafe.Pointer(env)))
+@@ -184,7 +184,7 @@
+ }
+ 
+ func (e *Chromium) CreateCoreWebView2ControllerCompleted(res uintptr, controller *ICoreWebView2Controller) uintptr {
+-	if int64(res) < 0 {
++	if int32(res) < 0 {
+ 		log.Fatalf("Creating controller failed with %08x", res)
+ 	}
+ 	_, _, _ = controller.vtbl.AddRef.Call(uintptr(unsafe.Pointer(controller)))
+@@ -359,3 +359,8 @@
+ 	}
+ 	_ = e.controller.MoveFocus(COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC)
+ }
++
++// WebView returns the ICoreWebView2, for event handlers this package doesn't wrap. (Local POC addition.)
++func (e *Chromium) WebView() *ICoreWebView2 {
++	return e.webview
++}

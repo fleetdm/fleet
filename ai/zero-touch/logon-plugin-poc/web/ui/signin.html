@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Sign in to set up your device</title>
+<!-- Stand-in for a page Fleet would serve: before the IdP sign-in there's no device page to show. Same look as the native window. -->
+<style>
+  @font-face { font-family: Inter; font-weight: 400; src: url(Inter-Regular.ttf); }
+  @font-face { font-family: Inter; font-weight: 600; src: url(Inter-Semibold.ttf); }
+  html, body { margin: 0; height: 100%; }
+  body {
+    font-family: Inter, "Segoe UI", sans-serif; color: #192147;
+    background: linear-gradient(#f1f5fa, #fff 320px) no-repeat, #fff;
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    user-select: none; cursor: default;
+  }
+  .logo { width: 80px; height: 32px; margin-bottom: 32px; }
+  .card { width: 576px; padding: 32px; background: #fff; border: 1px solid #e2e4ea; border-radius: 8px; box-shadow: 0 4px 16px rgba(25, 33, 71, .06); }
+  h1 { font-size: 22px; font-weight: 600; line-height: 1.5; margin: 0 0 4px; }
+  p { font-size: 15px; line-height: 1.5; color: #515774; margin: 0; }
+  .qr { width: 224px; height: 224px; margin: 24px auto 12px; border: 1px solid #e2e4ea; border-radius: 8px; display: flex;
+        align-items: center; justify-content: center; }
+  .qr img { width: 200px; height: 200px; image-rendering: pixelated; }
+  .hint { text-align: center; font-size: 13px; color: #8b8fa2; }
+</style>
+</head>
+<body>
+  <img class="logo" src="fleet-logo.png" alt="Fleet">
+  <div class="card">
+    <h1>Sign in to set up your device</h1>
+    <p>Scan the code with your phone's camera and sign in with your work account. Fleet will then set up this computer for you.</p>
+    <div class="qr"><img src="qr.png" alt="QR code"></div>
+    <p class="hint">Open your phone's camera and point it at the code.</p>
+  </div>
+  <script>window.addEventListener('load', () => window.chrome.webview.postMessage('sign-in page rendered'));</script>
+</body>
+</html>
