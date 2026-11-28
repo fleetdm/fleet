@@ -23,6 +23,7 @@ import (
 	"github.com/fleetdm/fleet/v4/server/mock"
 	mockredis "github.com/fleetdm/fleet/v4/server/mock/redis"
 	svcmock "github.com/fleetdm/fleet/v4/server/mock/service"
+	common_mysql "github.com/fleetdm/fleet/v4/server/platform/mysql"
 	"github.com/fleetdm/fleet/v4/server/sso"
 	"github.com/stretchr/testify/require"
 )
@@ -78,6 +79,9 @@ func newMDMSSOTestService(t *testing.T, appConfig *fleet.AppConfig, cfg config.F
 
 	ds := new(mock.Store)
 	ds.AppConfigFunc = func(_ context.Context) (*fleet.AppConfig, error) { return appConfig, nil }
+	ds.GetWindowsZeroTouchHostByHostUUIDFunc = func(_ context.Context, hostUUID string) (*fleet.WindowsZeroTouchHost, error) {
+		return nil, common_mysql.NotFound("WindowsZeroTouchHost").WithName(hostUUID)
+	}
 
 	svcMock := &svcmock.Service{}
 	svcMock.NewActivityFunc = func(_ context.Context, _ *fleet.User, _ fleet.ActivityDetails) error { return nil }

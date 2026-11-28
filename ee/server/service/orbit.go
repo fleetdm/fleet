@@ -374,6 +374,17 @@ func (svc *Service) SetupExperienceInit(ctx context.Context) (*fleet.SetupExperi
 		return nil, ctxerr.Wrap(ctx, err, "failed to get host's UUID for the setup experience")
 	}
 
+	// A host held for Windows zero-touch setup starts its setup experience when its end user signs in, not before.
+	if host.Platform == "windows" {
+		zt, err := svc.ds.GetWindowsZeroTouchHost(ctx, host.ID)
+		if err != nil && !fleet.IsNotFound(err) {
+			return nil, ctxerr.Wrap(ctx, err, "get windows zero-touch host")
+		}
+		if zt.Held() {
+			return &fleet.SetupExperienceInitResult{Enabled: false}, nil
+		}
+	}
+
 	enabled, err := svc.ds.EnqueueSetupExperienceItems(ctx, host.Platform, host.PlatformLike, hostUUID, teamID)
 	if err != nil {
 		return nil, ctxerr.Wrap(ctx, err, "check for software titles for setup experience")

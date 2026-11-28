@@ -786,6 +786,9 @@ type MDMHostData struct {
 	//
 	// It is not filled in by all host-returning datastore methods.
 	MacOSSetup *HostMDMMacOSSetup `json:"setup_experience,omitempty" db:"-" csv:"-"`
+	// WindowsZeroTouch is set for a Windows host set up with zero-touch: held at the sign-in screen until its end user
+	// signs in with the IdP, released, or canceled by an admin.
+	WindowsZeroTouch *WindowsZeroTouchHost `json:"windows_zero_touch,omitempty" db:"-" csv:"-"`
 
 	// The DeviceStatus and PendingAction fields are not stored in the database
 	// directly, they are read from the GetHostLockWipeStatus datastore method

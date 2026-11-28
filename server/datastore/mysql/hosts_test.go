@@ -10697,6 +10697,9 @@ func testHostsDeleteHosts(t *testing.T, ds *Datastore) {
 	err = ds.IncrementHostPolicyAutomationRunCount(ctx, policy.ID, host.ID, fleet.ActivityTypeRanScript{}, true)
 	require.NoError(t, err)
 
+	// Insert into windows_zero_touch_hosts table (no host FK, cleaned up via hostRefs).
+	require.NoError(t, ds.HoldWindowsZeroTouchHost(ctx, host.ID, true))
+
 	// Check there's an entry for the host in all the associated tables.
 	for _, hostRef := range hostRefs {
 		var ok bool

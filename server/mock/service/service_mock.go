@@ -281,6 +281,10 @@ type EscrowLUKSDataFunc func(ctx context.Context, passphrase string, salt string
 
 type EscrowWindowsManagedLocalAccountPasswordFunc func(ctx context.Context, password string, clientError string) error
 
+type SetOrbitWindowsMDMBoundToSystemFunc func(ctx context.Context) error
+
+type SetOrbitWindowsZeroTouchCompletedFunc func(ctx context.Context) error
+
 type AddLabelsToHostFunc func(ctx context.Context, id uint, labels []string) error
 
 type RemoveLabelsFromHostFunc func(ctx context.Context, id uint, labels []string) error
@@ -796,6 +800,8 @@ type BatchScriptExecutionHostResultsFunc func(ctx context.Context, batchExecutio
 type BatchScriptExecutionListFunc func(ctx context.Context, filter fleet.BatchExecutionStatusFilter) ([]fleet.BatchActivity, int64, error)
 
 type BatchScriptCancelFunc func(ctx context.Context, batchExecutionID string) error
+
+type CancelWindowsZeroTouchFunc func(ctx context.Context, hostID uint) error
 
 type LockHostFunc func(ctx context.Context, hostID uint, viewPIN bool) (unlockPIN string, err error)
 
@@ -1391,6 +1397,12 @@ type Service struct {
 
 	EscrowWindowsManagedLocalAccountPasswordFunc        EscrowWindowsManagedLocalAccountPasswordFunc
 	EscrowWindowsManagedLocalAccountPasswordFuncInvoked bool
+
+	SetOrbitWindowsMDMBoundToSystemFunc        SetOrbitWindowsMDMBoundToSystemFunc
+	SetOrbitWindowsMDMBoundToSystemFuncInvoked bool
+
+	SetOrbitWindowsZeroTouchCompletedFunc        SetOrbitWindowsZeroTouchCompletedFunc
+	SetOrbitWindowsZeroTouchCompletedFuncInvoked bool
 
 	AddLabelsToHostFunc        AddLabelsToHostFunc
 	AddLabelsToHostFuncInvoked bool
@@ -2165,6 +2177,9 @@ type Service struct {
 
 	BatchScriptCancelFunc        BatchScriptCancelFunc
 	BatchScriptCancelFuncInvoked bool
+
+	CancelWindowsZeroTouchFunc        CancelWindowsZeroTouchFunc
+	CancelWindowsZeroTouchFuncInvoked bool
 
 	LockHostFunc        LockHostFunc
 	LockHostFuncInvoked bool
@@ -3383,6 +3398,20 @@ func (s *Service) EscrowWindowsManagedLocalAccountPassword(ctx context.Context, 
 	s.EscrowWindowsManagedLocalAccountPasswordFuncInvoked = true
 	s.mu.Unlock()
 	return s.EscrowWindowsManagedLocalAccountPasswordFunc(ctx, password, clientError)
+}
+
+func (s *Service) SetOrbitWindowsMDMBoundToSystem(ctx context.Context) error {
+	s.mu.Lock()
+	s.SetOrbitWindowsMDMBoundToSystemFuncInvoked = true
+	s.mu.Unlock()
+	return s.SetOrbitWindowsMDMBoundToSystemFunc(ctx)
+}
+
+func (s *Service) SetOrbitWindowsZeroTouchCompleted(ctx context.Context) error {
+	s.mu.Lock()
+	s.SetOrbitWindowsZeroTouchCompletedFuncInvoked = true
+	s.mu.Unlock()
+	return s.SetOrbitWindowsZeroTouchCompletedFunc(ctx)
 }
 
 func (s *Service) AddLabelsToHost(ctx context.Context, id uint, labels []string) error {
@@ -5189,6 +5218,13 @@ func (s *Service) BatchScriptCancel(ctx context.Context, batchExecutionID string
 	s.BatchScriptCancelFuncInvoked = true
 	s.mu.Unlock()
 	return s.BatchScriptCancelFunc(ctx, batchExecutionID)
+}
+
+func (s *Service) CancelWindowsZeroTouch(ctx context.Context, hostID uint) error {
+	s.mu.Lock()
+	s.CancelWindowsZeroTouchFuncInvoked = true
+	s.mu.Unlock()
+	return s.CancelWindowsZeroTouchFunc(ctx, hostID)
 }
 
 func (s *Service) LockHost(ctx context.Context, hostID uint, viewPIN bool) (unlockPIN string, err error) {

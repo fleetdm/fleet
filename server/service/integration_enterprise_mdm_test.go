@@ -104,6 +104,7 @@ func (s *integrationEnterpriseTestSuite) TestWindowsUpdatesTeamConfig() {
 			EnableManagedLocalAccount:        optjson.SetBool(false),
 			EndUserLocalAccountType:          optjson.SetString("admin"),
 			EnableManagedLocalAccountWindows: optjson.SetBool(false),
+			EnableWindowsZeroTouch:           optjson.SetBool(false),
 		},
 		WindowsSettings: defaultExpectedWindowsSettings(),
 		AndroidSettings: fleet.AndroidSettings{

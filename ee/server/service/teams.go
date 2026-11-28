@@ -243,7 +243,7 @@ func (svc *Service) ModifyTeam(ctx context.Context, teamID uint, payload fleet.T
 		conditionalAccessUpdated        bool
 		nameTemplateUpdated             bool
 	)
-	var windowsManagedLocalAccountUpdated bool
+	var windowsManagedLocalAccountUpdated, windowsZeroTouchUpdated bool
 	if payload.MDM != nil {
 		if payload.MDM.MacOSUpdates != nil {
 			if err := payload.MDM.MacOSUpdates.Validate(); err != nil {
@@ -537,6 +537,17 @@ func (svc *Service) ModifyTeam(ctx context.Context, teamID uint, payload fleet.T
 			}
 			team.Config.MDM.MacOSSetup.EnableManagedLocalAccountWindows = newEnabled
 		}
+
+		if payload.MDM.MacOSSetup != nil && payload.MDM.MacOSSetup.EnableWindowsZeroTouch.Valid {
+			newEnabled := payload.MDM.MacOSSetup.EnableWindowsZeroTouch
+			windowsZeroTouchUpdated = team.Config.MDM.MacOSSetup.EnableWindowsZeroTouch.Value != newEnabled.Value
+			if windowsZeroTouchUpdated && newEnabled.Value {
+				if err := validateEnableWindowsZeroTouch(appCfg, appCfg.MDM.WindowsEnabledAndConfigured); err != nil {
+					return nil, err
+				}
+			}
+			team.Config.MDM.MacOSSetup.EnableWindowsZeroTouch = newEnabled
+		}
 	}
 
 	if payload.Integrations != nil {
@@ -818,6 +829,11 @@ func (svc *Service) ModifyTeam(ctx context.Context, teamID uint, payload fleet.T
 			ctx, team.Config.MDM.MacOSSetup.EnableManagedLocalAccountWindows.Value, "windows", &team.ID, &team.Name,
 		); err != nil {
 			return nil, ctxerr.Wrap(ctx, err, "update windows enable managed local account")
+		}
+	}
+	if windowsZeroTouchUpdated {
+		if err := svc.logWindowsZeroTouchActivity(ctx, team.Config.MDM.MacOSSetup.EnableWindowsZeroTouch.Value, &team.ID, &team.Name); err != nil {
+			return nil, ctxerr.Wrap(ctx, err, "update windows zero-touch")
 		}
 	}
 	// Create activity if conditional access was enabled or disabled for the team.
@@ -1778,6 +1794,9 @@ func (svc *Service) createTeamFromSpec(
 	if !macOSSetup.EnableManagedLocalAccountWindows.Valid {
 		macOSSetup.EnableManagedLocalAccountWindows = optjson.SetBool(false)
 	}
+	if !macOSSetup.EnableWindowsZeroTouch.Valid {
+		macOSSetup.EnableWindowsZeroTouch = optjson.SetBool(false)
+	}
 
 	if macOSSetup.BootstrapPackage.Value != "" ||
 		macOSSetup.EnableReleaseDeviceManually.Value || macOSSetup.ManualAgentInstall.Value ||
@@ -1804,6 +1823,11 @@ func (svc *Service) createTeamFromSpec(
 	if macOSSetup.EnableManagedLocalAccountWindows.Value && !windowsEnabledAndConfigured {
 		return nil, ctxerr.Wrap(ctx, fleet.NewInvalidArgumentError("setup_experience.windows_managed_local_account_enabled",
 			`Couldn't enable setup_experience.windows_managed_local_account_enabled. `+fleet.ErrWindowsMDMNotConfigured.Error()))
+	}
+	if macOSSetup.EnableWindowsZeroTouch.Value {
+		if err := validateEnableWindowsZeroTouch(appCfg, windowsEnabledAndConfigured); err != nil {
+			return nil, ctxerr.Wrap(ctx, err)
+		}
 	}
 
 	// Default the value of "lock_end_user_info" to the value of "enable_end_user_authentication" if not explicitly set in the spec to keep prior
@@ -2279,6 +2303,9 @@ func (svc *Service) editTeamFromSpec(
 	if !team.Config.MDM.MacOSSetup.EnableManagedLocalAccountWindows.Valid {
 		team.Config.MDM.MacOSSetup.EnableManagedLocalAccountWindows = optjson.SetBool(false)
 	}
+	if !team.Config.MDM.MacOSSetup.EnableWindowsZeroTouch.Valid {
+		team.Config.MDM.MacOSSetup.EnableWindowsZeroTouch = optjson.SetBool(false)
+	}
 
 	oldMacOSSetup := team.Config.MDM.MacOSSetup
 	var didUpdateEnableReleaseManually, didUpdateManualAgentInstall, didUpdateEnableManagedLocalAccount, didUpdateEndUserLocalAccountType bool
@@ -2391,6 +2418,18 @@ func (svc *Service) editTeamFromSpec(
 				"Couldn't enable setup_experience.windows_managed_local_account_enabled. "+fleet.ErrWindowsMDMNotConfigured.Error()))
 		}
 		team.Config.MDM.MacOSSetup.EnableManagedLocalAccountWindows = newWindowsManagedLocalAccount
+	}
+
+	var didUpdateWindowsZeroTouch bool
+	if spec.MDM.MacOSSetup.EnableWindowsZeroTouch.Valid {
+		newWindowsZeroTouch := spec.MDM.MacOSSetup.EnableWindowsZeroTouch
+		didUpdateWindowsZeroTouch = team.Config.MDM.MacOSSetup.EnableWindowsZeroTouch.Value != newWindowsZeroTouch.Value
+		if didUpdateWindowsZeroTouch && newWindowsZeroTouch.Value {
+			if err := validateEnableWindowsZeroTouch(appCfg, windowsEnabledAndConfigured); err != nil {
+				return ctxerr.Wrap(ctx, err)
+			}
+		}
+		team.Config.MDM.MacOSSetup.EnableWindowsZeroTouch = newWindowsZeroTouch
 	}
 	if spec.Software != nil {
 		if team.Config.Software == nil {
@@ -2583,6 +2622,11 @@ func (svc *Service) editTeamFromSpec(
 		if err := svc.logEnableManagedLocalAccountActivity(
 			ctx, team.Config.MDM.MacOSSetup.EnableManagedLocalAccountWindows.Value, "windows", &team.ID, &team.Name,
 		); err != nil {
+			return err
+		}
+	}
+	if didUpdateWindowsZeroTouch {
+		if err := svc.logWindowsZeroTouchActivity(ctx, team.Config.MDM.MacOSSetup.EnableWindowsZeroTouch.Value, &team.ID, &team.Name); err != nil {
 			return err
 		}
 	}
@@ -2938,6 +2982,13 @@ func (svc *Service) updateTeamMDMAppleSetup(ctx context.Context, tm *fleet.Team,
 		didUpdate = true
 	}
 
+	var didUpdateWindowsZeroTouch bool
+	if payload.EnableWindowsZeroTouch != nil && tm.Config.MDM.MacOSSetup.EnableWindowsZeroTouch.Value != *payload.EnableWindowsZeroTouch {
+		tm.Config.MDM.MacOSSetup.EnableWindowsZeroTouch = optjson.SetBool(*payload.EnableWindowsZeroTouch)
+		didUpdateWindowsZeroTouch = true
+		didUpdate = true
+	}
+
 	if didUpdateFromValidation, err := payload.Validate(&tm.Config.MDM.MacOSSetup); err != nil {
 		return err
 	} else if didUpdateFromValidation {
@@ -2960,6 +3011,11 @@ func (svc *Service) updateTeamMDMAppleSetup(ctx context.Context, tm *fleet.Team,
 		}
 		if didUpdateWindowsManagedLocalAccount {
 			if err := svc.logEnableManagedLocalAccountActivity(ctx, tm.Config.MDM.MacOSSetup.EnableManagedLocalAccountWindows.Value, "windows", &tm.ID, &tm.Name); err != nil {
+				return err
+			}
+		}
+		if didUpdateWindowsZeroTouch {
+			if err := svc.logWindowsZeroTouchActivity(ctx, tm.Config.MDM.MacOSSetup.EnableWindowsZeroTouch.Value, &tm.ID, &tm.Name); err != nil {
 				return err
 			}
 		}

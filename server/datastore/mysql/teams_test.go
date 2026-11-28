@@ -1003,6 +1003,7 @@ func testTeamsMDMConfig(t *testing.T, ds *Datastore) {
 				EnableManagedLocalAccount:        optjson.SetBool(false),
 				EndUserLocalAccountType:          optjson.SetString("admin"),
 				EnableManagedLocalAccountWindows: optjson.SetBool(false),
+				EnableWindowsZeroTouch:           optjson.SetBool(false),
 			},
 			WindowsSettings: fleet.WindowsSettings{
 				EnableDiskEncryption: optjson.SetBool(false),

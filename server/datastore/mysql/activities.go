@@ -1488,6 +1488,18 @@ WHERE
 		}
 	}
 
+	// A host held for Windows zero-touch setup runs nothing until its end user signs in; releasing it activates its next
+	// activity.
+	var zeroTouchHeld bool
+	if err := sqlx.GetContext(ctx, tx, &zeroTouchHeld,
+		`SELECT EXISTS(SELECT 1 FROM windows_zero_touch_hosts WHERE host_id = ? AND status = ?)`,
+		hostID, fleet.WindowsZeroTouchAwaitingSignIn); err != nil {
+		return nil, ctxerr.Wrap(ctx, err, "check windows zero-touch hold")
+	}
+	if zeroTouchHeld {
+		return nil, nil
+	}
+
 	// next we look for an upcoming activity to activate
 	type nextActivity struct {
 		ExecutionID  string     `db:"execution_id"`

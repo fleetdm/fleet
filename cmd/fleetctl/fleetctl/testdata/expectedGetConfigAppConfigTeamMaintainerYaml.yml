@@ -96,6 +96,7 @@ spec:
       macos_manual_agent_install:
       macos_require_all_software: false
       windows_require_all_software: false
+      windows_zero_touch_enabled: false
       software:
     windows_automatic_enrollment: null
     windows_settings:

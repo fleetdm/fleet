@@ -36,6 +36,9 @@ type EnrollOrbitRequest struct {
 	EUAToken string `json:"eua_token,omitempty"`
 	// AutopilotDeviceID is the Windows Autopilot device ID (ZTDID), if the device has one.
 	AutopilotDeviceID string `json:"autopilot_device_id,omitempty"`
+	// WindowsZeroTouch is set by fleetd built for Windows zero-touch setup when it enrolls during Windows setup. In a fleet
+	// with zero-touch on, the host is then held at the Windows sign-in screen until the end user signs in with the IdP.
+	WindowsZeroTouch bool `json:"windows_zero_touch,omitempty"`
 }
 
 // SetOrbitNodeKeyer is the interface implemented by orbit request types that
@@ -391,6 +394,48 @@ const (
 /////////////////////////////////////////////////////////////////////////////////
 // Post Orbit Windows managed local account password
 /////////////////////////////////////////////////////////////////////////////////
+
+// OrbitPostWindowsMDMBoundToSystemRequest is sent by fleetd after it moved the host's Fleet MDM enrollment to the SYSTEM
+// account.
+type OrbitPostWindowsMDMBoundToSystemRequest struct {
+	OrbitNodeKey string `json:"orbit_node_key"`
+}
+
+func (r *OrbitPostWindowsMDMBoundToSystemRequest) SetOrbitNodeKey(nodeKey string) {
+	r.OrbitNodeKey = nodeKey
+}
+
+func (r *OrbitPostWindowsMDMBoundToSystemRequest) OrbitHostNodeKey() string {
+	return r.OrbitNodeKey
+}
+
+type OrbitPostWindowsMDMBoundToSystemResponse struct {
+	Err error `json:"error,omitempty"`
+}
+
+func (r OrbitPostWindowsMDMBoundToSystemResponse) Error() error { return r.Err }
+func (r OrbitPostWindowsMDMBoundToSystemResponse) Status() int  { return http.StatusNoContent }
+
+// OrbitPostWindowsZeroTouchCompletedRequest is sent by fleetd once Windows zero-touch setup finished: the end user
+// chose a password at the sign-in screen and signed in.
+type OrbitPostWindowsZeroTouchCompletedRequest struct {
+	OrbitNodeKey string `json:"orbit_node_key"`
+}
+
+func (r *OrbitPostWindowsZeroTouchCompletedRequest) SetOrbitNodeKey(nodeKey string) {
+	r.OrbitNodeKey = nodeKey
+}
+
+func (r *OrbitPostWindowsZeroTouchCompletedRequest) OrbitHostNodeKey() string {
+	return r.OrbitNodeKey
+}
+
+type OrbitPostWindowsZeroTouchCompletedResponse struct {
+	Err error `json:"error,omitempty"`
+}
+
+func (r OrbitPostWindowsZeroTouchCompletedResponse) Error() error { return r.Err }
+func (r OrbitPostWindowsZeroTouchCompletedResponse) Status() int  { return http.StatusNoContent }
 
 // OrbitPostManagedLocalAccountRequest carries the device-generated password that Windows fleetd escrows after creating
 // the managed local admin account. ClientError, when set, reports a device-side failure so the server can log it without

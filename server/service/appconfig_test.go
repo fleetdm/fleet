@@ -1517,6 +1517,7 @@ func TestMDMConfig(t *testing.T) {
 				Software:                         optjson.Slice[*fleet.MacOSSetupSoftware]{Set: true, Value: []*fleet.MacOSSetupSoftware{}},
 				ManualAgentInstall:               optjson.Bool{Set: true},
 				EnableManagedLocalAccountWindows: optjson.SetBool(false),
+				EnableWindowsZeroTouch:           optjson.SetBool(false),
 			},
 			MacOSUpdates:   fleet.AppleOSUpdateSettings{MinimumVersion: optjson.String{Set: true}, Deadline: optjson.String{Set: true}, DeadlineDays: optjson.Int{Set: true}, UpdateNewHosts: optjson.Bool{Set: true}},
 			IOSUpdates:     fleet.AppleOSUpdateSettings{MinimumVersion: optjson.String{Set: true}, Deadline: optjson.String{Set: true}, DeadlineDays: optjson.Int{Set: true}},

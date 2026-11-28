@@ -1827,9 +1827,10 @@ func (cmd *GenerateGitopsCommand) generateControls(teamId *uint, teamName string
 			linuxSettings[jsonFieldName(linuxSettingsT, "EnableEscrowDiskEncryptionKey")] = cmd.AppConfig.MDM.LinuxSettings.EnableEscrowDiskEncryptionKey.Value
 		}
 
-		// The Windows managed local account setting lives in setup_experience too, so a server with only Windows MDM
-		// still needs the placeholder.
-		needsSetupExperience := teamId != nil && teamMdm != nil && teamMdm.MacOSSetup.EnableManagedLocalAccountWindows.Value
+		// The Windows managed local account and zero-touch settings live in setup_experience too, so a server with only
+		// Windows MDM still needs the placeholder.
+		needsSetupExperience := teamId != nil && teamMdm != nil &&
+			(teamMdm.MacOSSetup.EnableManagedLocalAccountWindows.Value || teamMdm.MacOSSetup.EnableWindowsZeroTouch.Value)
 		if teamId != nil && cmd.AppConfig.MDM.EnabledAndConfigured {
 			// See if the team has macOS bootstrap package configured.
 			bootstrapPackage, err := cmd.Client.GetBootstrapPackageMetadata(*teamId, false)

@@ -435,6 +435,7 @@ var hostRefs = []string{
 	"host_one_time_enroll_secrets",
 	"notifications_end_user",
 	"host_policy_automation_run_counts",
+	"windows_zero_touch_hosts",
 }
 
 // NOTE: The following tables are explicity excluded from hostRefs list and accordingly are not

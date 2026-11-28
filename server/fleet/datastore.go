@@ -2711,6 +2711,26 @@ type Datastore interface {
 	// SetMDMWindowsEnrollmentLoginStatus records the com.microsoft/MDM/LoginStatus value the device reported for this enrollment.
 	SetMDMWindowsEnrollmentLoginStatus(ctx context.Context, enrollmentID uint, status *WindowsMDMLoginStatus) error
 
+	// SetMDMWindowsEnrollmentBoundToSystem records that fleetd moved the host's Fleet MDM enrollment to the SYSTEM account.
+	// It applies to the host's current enrollment; a later enrollment starts unbound.
+	SetMDMWindowsEnrollmentBoundToSystem(ctx context.Context, hostUUID string) error
+
+	// HoldWindowsZeroTouchHost holds a host for Windows zero-touch setup. An existing row is kept as is unless restart is
+	// set (a first enrollment or a reset), which holds the host again.
+	HoldWindowsZeroTouchHost(ctx context.Context, hostID uint, restart bool) error
+
+	// GetWindowsZeroTouchHost returns the host's zero-touch setup row, or a not found error.
+	GetWindowsZeroTouchHost(ctx context.Context, hostID uint) (*WindowsZeroTouchHost, error)
+
+	// GetWindowsZeroTouchHostByHostUUID is GetWindowsZeroTouchHost for a host UUID, preferring a held host when hosts
+	// share the UUID.
+	GetWindowsZeroTouchHostByHostUUID(ctx context.Context, hostUUID string) (*WindowsZeroTouchHost, error)
+
+	// SetWindowsZeroTouchHostStatus moves a zero-touch host to released, completed or canceled, if its current status
+	// allows it (see WindowsZeroTouchTransitionFrom), activates its next upcoming activity and wakes fleetd. It reports
+	// false if the status didn't change.
+	SetWindowsZeroTouchHostStatus(ctx context.Context, hostID uint, status WindowsZeroTouchStatus) (bool, error)
+
 	// GetMDMWindowsUserContextByHostUUID returns the enrollment facts the user-scoped profile gate needs, keyed by host UUID.
 	GetMDMWindowsUserContextByHostUUID(ctx context.Context, hostUUIDs []string) (map[string]WindowsEnrollmentUserContext, error)
 

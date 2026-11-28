@@ -4749,7 +4749,7 @@ func applyWindowsUserScopeGate(
 		if !ok {
 			return false
 		}
-		return microsoft_mdm.WindowsUserContextStateFor(uc.EnrollUserID, uc.LastLoginStatus) == fleet.WindowsUserContextCanArrive
+		return microsoft_mdm.WindowsUserContextStateFor(uc.EnrollUserID, uc.LastLoginStatus, uc.BoundToSystem) == fleet.WindowsUserContextCanArrive
 	}
 
 	var held, unchanged int
@@ -4769,7 +4769,7 @@ func applyWindowsUserScopeGate(
 			payload.CommandUUID = ""
 			payload.Status = nil
 			payload.Detail = fleet.WindowsUserScopeHoldDetailFor(fleet.MDMOperationTypeInstall,
-				microsoft_mdm.IsValidUPN(userContexts[hostUUID].EnrollUserID))
+				microsoft_mdm.IsValidUPN(userContexts[hostUUID].EnrollUserID), userContexts[hostUUID].BoundToSystem)
 
 			// A held row must keep recording the version the device actually has, not the version that was never sent.
 			current := currentProfileRow(currentByHost, hostUUID, profUUID)
@@ -4843,7 +4843,7 @@ func applyWindowsUserScopeGate(
 				OperationType: fleet.MDMOperationTypeRemove,
 				Status:        nil,
 				Detail: fleet.WindowsUserScopeHoldDetailFor(fleet.MDMOperationTypeRemove,
-					microsoft_mdm.IsValidUPN(userContexts[hostUUID].EnrollUserID)),
+					microsoft_mdm.IsValidUPN(userContexts[hostUUID].EnrollUserID), userContexts[hostUUID].BoundToSystem),
 				Checksum:           row.Checksum,
 				CommandUUID:        "", // no command is enqueued for this host, so the row must not point at one
 				HeldForUserContext: true,

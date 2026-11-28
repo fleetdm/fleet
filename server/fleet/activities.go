@@ -843,6 +843,39 @@ func (a ActivityTypeDisabledManagedLocalAccount) ActivityName() string {
 	return "disabled_managed_local_account"
 }
 
+type ActivityTypeEnabledWindowsZeroTouch struct {
+	TeamID   *uint   `json:"fleet_id"`
+	TeamName *string `json:"fleet_name"`
+}
+
+func (a ActivityTypeEnabledWindowsZeroTouch) ActivityName() string {
+	return "enabled_windows_zero_touch"
+}
+
+type ActivityTypeDisabledWindowsZeroTouch struct {
+	TeamID   *uint   `json:"fleet_id"`
+	TeamName *string `json:"fleet_name"`
+}
+
+func (a ActivityTypeDisabledWindowsZeroTouch) ActivityName() string {
+	return "disabled_windows_zero_touch"
+}
+
+// ActivityTypeCanceledWindowsZeroTouch is logged when an admin lets a host held at the Windows sign-in screen go without
+// the end user's IdP sign-in.
+type ActivityTypeCanceledWindowsZeroTouch struct {
+	HostID          uint   `json:"host_id"`
+	HostDisplayName string `json:"host_display_name"`
+}
+
+func (a ActivityTypeCanceledWindowsZeroTouch) ActivityName() string {
+	return "canceled_windows_zero_touch"
+}
+
+func (a ActivityTypeCanceledWindowsZeroTouch) HostIDs() []uint {
+	return []uint{a.HostID}
+}
+
 type ActivityTypeEnabledGitOpsMode struct{}
 
 func (a ActivityTypeEnabledGitOpsMode) ActivityName() string {

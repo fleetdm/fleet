@@ -522,6 +522,12 @@ type Service interface {
 	// and the device-reported reason is recorded on it.
 	EscrowWindowsManagedLocalAccountPassword(ctx context.Context, password string, clientError string) error
 
+	// SetOrbitWindowsMDMBoundToSystem records that fleetd moved the host's Fleet MDM enrollment to the SYSTEM account.
+	SetOrbitWindowsMDMBoundToSystem(ctx context.Context) error
+
+	// SetOrbitWindowsZeroTouchCompleted records that fleetd finished Windows zero-touch setup on the host.
+	SetOrbitWindowsZeroTouchCompleted(ctx context.Context) error
+
 	// AddLabelsToHost adds the given label names to the host's label membership.
 	//
 	// If a host is already a member of one of the labels then this operation will only
@@ -1429,6 +1435,10 @@ type Service interface {
 	BatchScriptCancel(ctx context.Context, batchExecutionID string) error
 
 	// Script-based methods (at least for some platforms, MDM-based for others)
+	// CancelWindowsZeroTouch lets a host held at the Windows sign-in screen go without its end user's IdP sign-in: fleetd
+	// removes the sign-in screen's gate and what was held is released.
+	CancelWindowsZeroTouch(ctx context.Context, hostID uint) error
+
 	LockHost(ctx context.Context, hostID uint, viewPIN bool) (unlockPIN string, err error)
 	UnlockHost(ctx context.Context, hostID uint) (*HostUnlockResult, error)
 	WipeHost(ctx context.Context, hostID uint) error

@@ -158,7 +158,7 @@ func testWindowsSCEPProfileVerification(t *testing.T, ds *Datastore) {
 		verified := fleet.MDMDeliveryVerified
 		_, err := updateMDMWindowsHostProfileStatusFromResponseDB(ctx, ds.writer(ctx),
 			[]*fleet.MDMWindowsProfilePayload{{HostUUID: h.UUID, CommandUUID: cmdUUID, Status: &verified}},
-			fleet.WindowsUserContextPresent, true)
+			fleet.WindowsUserContextPresent, true, false)
 		require.NoError(t, err)
 	}
 
