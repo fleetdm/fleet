@@ -31,6 +31,7 @@ const (
 	oobeAccountName = "defaultuser0"
 	// Windows doesn't offer a command prompt with Shift+F10 in setup while this file exists.
 	disableCmdRequestTag = `Setup\Scripts\DisableCMDRequest.TAG`
+	imageStateKey        = `SOFTWARE\Microsoft\Windows\CurrentVersion\Setup\State`
 )
 
 var (
@@ -55,6 +56,15 @@ type WindowsSystem struct {
 var _ System = (*WindowsSystem)(nil)
 
 func (s *WindowsSystem) SetupInProgress() (bool, error) {
+	// Windows records how far setup got in the image state: it reaches IMAGE_STATE_COMPLETE when OOBE finishes. The
+	// OOBEInProgress and SystemSetupInProgress flags aren't enough: both are 0 while Windows 11 shows its OOBE pages.
+	if sk, err := registry.OpenKey(registry.LOCAL_MACHINE, imageStateKey, registry.QUERY_VALUE); err == nil {
+		state, _, err := sk.GetStringValue("ImageState")
+		sk.Close()
+		if err == nil && ImageStateInSetup(state) {
+			return true, nil
+		}
+	}
 	k, err := registry.OpenKey(registry.LOCAL_MACHINE, `SYSTEM\Setup`, registry.QUERY_VALUE)
 	if err != nil {
 		return false, err

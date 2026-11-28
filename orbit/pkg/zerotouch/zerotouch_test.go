@@ -419,3 +419,14 @@ func TestSetupResult(t *testing.T) {
 	assert.Equal(t, setupFailed, result(true, fleet.SetupExperienceStatusSuccess, fleet.SetupExperienceStatusFailure))
 	assert.Equal(t, setupFinished, result(true, fleet.SetupExperienceStatusSuccess))
 }
+
+func TestImageStateInSetup(t *testing.T) {
+	for _, s := range []string{"IMAGE_STATE_GENERALIZE_RESEAL_TO_OOBE", "IMAGE_STATE_SPECIALIZE_RESEAL_TO_OOBE"} {
+		assert.True(t, ImageStateInSetup(s), s)
+	}
+	for _, s := range []string{
+		"IMAGE_STATE_COMPLETE", "IMAGE_STATE_UNDEPLOYABLE", "IMAGE_STATE_SPECIALIZE_RESEAL_TO_AUDIT", "", "something new",
+	} {
+		assert.False(t, ImageStateInSetup(s), s)
+	}
+}

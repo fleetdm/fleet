@@ -24,7 +24,7 @@ use windows::Win32::System::Com::*;
 use windows::Win32::System::LibraryLoader::{
     GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS, GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, GetModuleFileNameW, GetModuleHandleExW,
 };
-use windows::Win32::System::Registry::{HKEY_LOCAL_MACHINE, RRF_RT_REG_DWORD, RegGetValueW};
+use windows::Win32::System::Registry::{HKEY_LOCAL_MACHINE, RRF_RT_REG_DWORD, RRF_RT_REG_SZ, RegGetValueW};
 use windows::Win32::System::WindowsProgramming::GetComputerNameW;
 use windows::Win32::UI::Shell::*;
 use windows::Win32::UI::WindowsAndMessaging::{KillTimer, SetTimer};
@@ -617,8 +617,40 @@ impl ICredentialProvider_Impl for Provider_Impl {
     }
 }
 
-/// Windows setup (OOBE included) is still running: its own sign-ins must keep every provider.
+/// Windows' image state, which reaches IMAGE_STATE_COMPLETE when OOBE finishes.
+fn image_state() -> String {
+    let (key, value) = (wide(r"SOFTWARE\Microsoft\Windows\CurrentVersion\Setup\State"), wide("ImageState"));
+    let mut buf = [0u16; 128];
+    let mut size = std::mem::size_of_val(&buf) as u32;
+    let rc = unsafe {
+        RegGetValueW(
+            HKEY_LOCAL_MACHINE,
+            PCWSTR(key.as_ptr()),
+            PCWSTR(value.as_ptr()),
+            RRF_RT_REG_SZ,
+            None,
+            Some(buf.as_mut_ptr() as *mut c_void),
+            Some(&mut size),
+        )
+    };
+    if rc != ERROR_SUCCESS {
+        return String::new();
+    }
+    let len = (size as usize / 2).saturating_sub(1).min(buf.len());
+    String::from_utf16_lossy(&buf[..len])
+}
+
+/// The end user's Windows setup is in progress (same rule as fleetd's ImageStateInSetup).
+fn image_state_in_setup(state: &str) -> bool {
+    state == "IMAGE_STATE_GENERALIZE_RESEAL_TO_OOBE" || state == "IMAGE_STATE_SPECIALIZE_RESEAL_TO_OOBE"
+}
+
+/// Windows setup (OOBE included) is still running: its own sign-ins must keep every provider. The OOBEInProgress and
+/// SystemSetupInProgress flags are 0 while Windows 11 shows its OOBE pages, so the image state decides first.
 fn setup_in_progress() -> bool {
+    if image_state_in_setup(&image_state()) {
+        return true;
+    }
     ["SystemSetupInProgress", "OOBEInProgress"].iter().any(|name| {
         let (key, value) = (wide(r"SYSTEM\Setup"), wide(name));
         let mut data: u32 = 0;
@@ -797,6 +829,14 @@ mod tests {
             .status_text(),
             "Setting up."
         );
+    }
+
+    #[test]
+    fn image_states() {
+        assert!(image_state_in_setup("IMAGE_STATE_SPECIALIZE_RESEAL_TO_OOBE"));
+        assert!(!image_state_in_setup("IMAGE_STATE_COMPLETE"));
+        assert!(!image_state_in_setup("IMAGE_STATE_SPECIALIZE_RESEAL_TO_AUDIT"));
+        assert!(!image_state_in_setup(""));
     }
 
     #[test]

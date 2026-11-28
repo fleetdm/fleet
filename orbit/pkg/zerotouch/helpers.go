@@ -103,3 +103,11 @@ func SetupResult(status *fleet.SetupExperienceStatusPayload) setupResult {
 	}
 	return setupFinished
 }
+
+// ImageStateInSetup reports whether Windows' image state (HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Setup\State
+// ImageState) means the end user's Windows setup hasn't finished: generalized and waiting for specialize, or specialized
+// and in OOBE. It becomes IMAGE_STATE_COMPLETE when OOBE finishes. Audit mode doesn't count: that's IT building an image
+// on a reference machine. An unknown or missing state isn't taken for setup.
+func ImageStateInSetup(state string) bool {
+	return state == "IMAGE_STATE_GENERALIZE_RESEAL_TO_OOBE" || state == "IMAGE_STATE_SPECIALIZE_RESEAL_TO_OOBE"
+}
