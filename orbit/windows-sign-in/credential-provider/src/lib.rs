@@ -27,7 +27,7 @@ use windows::Win32::System::LibraryLoader::{
 use windows::Win32::System::Registry::{HKEY_LOCAL_MACHINE, RRF_RT_REG_DWORD, RRF_RT_REG_SZ, RegGetValueW};
 use windows::Win32::System::WindowsProgramming::GetComputerNameW;
 use windows::Win32::UI::Shell::*;
-use windows::Win32::UI::WindowsAndMessaging::{KillTimer, SetTimer};
+use windows::Win32::UI::WindowsAndMessaging::{GetSystemMetrics, KillTimer, SM_CLEANBOOT, SetTimer};
 use windows_core::{BOOL, GUID, HRESULT, IUnknown, IUnknownImpl, Interface, PCWSTR, PSTR, PWSTR, Ref, implement};
 
 /// The class of the provider and its filter. fleetd registers this CLSID (orbit/pkg/zerotouch).
@@ -177,6 +177,12 @@ fn field_visibility(ready: bool) -> CREDENTIAL_PROVIDER_FIELD_STATE {
     if ready { CPFS_DISPLAY_IN_SELECTED_TILE } else { CPFS_HIDDEN }
 }
 
+/// The advised credential and its events, copied out so no RefCell borrow is held while LogonUI is called: it may call
+/// back into this provider (UnAdvise, GetFieldState) before returning.
+fn live_events() -> Option<(ICredentialProviderCredentialEvents, ICredentialProviderCredential)> {
+    LIVE.with(|l| l.try_borrow().ok()?.as_ref().map(|live| (live.events.clone(), live.cred.clone())))
+}
+
 // Runs on LogonUI's UI thread through its message loop (a thread timer, no window).
 unsafe extern "system" fn on_timer(_: HWND, _: u32, _: usize, _: u32) {
     let _ = std::panic::catch_unwind(|| {
@@ -185,25 +191,31 @@ unsafe extern "system" fn on_timer(_: HWND, _: u32, _: usize, _: u32) {
             return;
         }
         let was_ready = SHOWN.with(|s| s.borrow().ready());
-        LIVE.with(|l| {
-            if let Some(live) = l.borrow().as_ref() {
-                unsafe {
-                    let text = wide(&now.status_text());
-                    let _ = live.events.SetFieldString(&live.cred, FID_STATUS, PCWSTR(text.as_ptr()));
-                    if now.ready() != was_ready {
-                        for id in [FID_PASSWORD, FID_CONFIRM, FID_SUBMIT] {
-                            let _ = live.events.SetFieldState(&live.cred, id, field_visibility(now.ready()));
-                        }
-                        if now.ready() {
-                            let _ = live.events.SetFieldInteractiveState(&live.cred, FID_PASSWORD, CPFIS_FOCUSED);
-                        }
+        let ready = now.ready();
+        let text = wide(&now.status_text());
+        log(&format!("state: phase {}", now.phase));
+        // Updated first: LogonUI reads the fields back through GetFieldState while it handles the events.
+        SHOWN.with(|s| *s.borrow_mut() = now);
+        if let Some((events, cred)) = live_events() {
+            unsafe {
+                let _ = events.SetFieldString(&cred, FID_STATUS, PCWSTR(text.as_ptr()));
+                if ready != was_ready {
+                    for id in [FID_PASSWORD, FID_CONFIRM, FID_SUBMIT] {
+                        let _ = events.SetFieldState(&cred, id, field_visibility(ready));
+                    }
+                    if ready {
+                        let _ = events.SetFieldInteractiveState(&cred, FID_PASSWORD, CPFIS_FOCUSED);
                     }
                 }
             }
-        });
-        log(&format!("state: phase {}", now.phase));
-        SHOWN.with(|s| *s.borrow_mut() = now);
+        }
     });
+}
+
+/// Overwrites a password before it's dropped or replaced, so it doesn't linger in freed memory.
+fn wipe(s: &mut String) {
+    unsafe { s.as_bytes_mut().fill(0) };
+    s.clear();
 }
 
 #[implement(ICredentialProviderCredential)]
@@ -214,11 +226,25 @@ struct Credential {
 
 impl Credential {
     fn clear_passwords(&self) {
-        // Overwrite before dropping, so the password doesn't linger in freed memory.
         for field in [&self.password, &self.confirm] {
-            let mut s = field.borrow_mut();
-            unsafe { s.as_bytes_mut().fill(0) };
-            s.clear();
+            if let Ok(mut s) = field.try_borrow_mut() {
+                wipe(&mut s);
+            }
+        }
+    }
+
+    /// Empties both password boxes on screen too, after a refused attempt: LogonUI only reports a box that changes, so
+    /// a box left showing text would no longer match what the provider has.
+    fn clear_password_fields(&self) {
+        self.clear_passwords();
+        if let Some((events, cred)) = live_events() {
+            let empty = wide("");
+            unsafe {
+                for id in [FID_PASSWORD, FID_CONFIRM] {
+                    let _ = events.SetFieldString(&cred, id, PCWSTR(empty.as_ptr()));
+                }
+                let _ = events.SetFieldInteractiveState(&cred, FID_PASSWORD, CPFIS_FOCUSED);
+            }
         }
     }
 }
@@ -236,10 +262,10 @@ fn password_error(rc: u32) -> String {
 /// failed after the account was created). Any other existing account is refused: fleetd picked a free name.
 fn create_account(username: &str, fullname: &str, password: &str) -> Result<(), String> {
     let name = wide(username);
-    let pass = wide(password);
+    let pass = Zeroed(wide(password));
     let info = USER_INFO_1 {
         usri1_name: PWSTR(name.as_ptr() as *mut u16),
-        usri1_password: PWSTR(pass.as_ptr() as *mut u16),
+        usri1_password: PWSTR(pass.0.as_ptr() as *mut u16),
         usri1_password_age: 0,
         usri1_priv: USER_PRIV_USER,
         usri1_home_dir: PWSTR::null(),
@@ -266,7 +292,7 @@ fn create_account(username: &str, fullname: &str, password: &str) -> Result<(), 
         }
         NERR_USER_EXISTS if created_account().as_deref() == Some(username) => {
             let pw = USER_INFO_1003 {
-                usri1003_password: PWSTR(pass.as_ptr() as *mut u16),
+                usri1003_password: PWSTR(pass.0.as_ptr() as *mut u16),
             };
             let rc = unsafe { NetUserSetInfo(PCWSTR::null(), PCWSTR(name.as_ptr()), 1003, &pw as *const _ as *const u8, None) };
             if rc != 0 {
@@ -288,6 +314,15 @@ fn create_account(username: &str, fullname: &str, password: &str) -> Result<(), 
         unsafe { NetUserSetInfo(PCWSTR::null(), PCWSTR(name.as_ptr()), 1011, &fi as *const _ as *const u8, None) };
     }
     Ok(())
+}
+
+/// A UTF-16 password buffer that's overwritten when dropped.
+struct Zeroed(Vec<u16>);
+
+impl Drop for Zeroed {
+    fn drop(&mut self) {
+        self.0.fill(0);
+    }
 }
 
 fn computer_name() -> Vec<u16> {
@@ -417,8 +452,8 @@ impl ICredentialProviderCredential_Impl for Credential_Impl {
         match id {
             FID_TITLE => co_str(TITLE),
             FID_STATUS => co_str(&SHOWN.with(|s| s.borrow().status_text())),
-            FID_PASSWORD => co_str(&self.password.borrow()),
-            FID_CONFIRM => co_str(&self.confirm.borrow()),
+            // LogonUI keeps what's typed; handing passwords back would only make more copies.
+            FID_PASSWORD | FID_CONFIRM => co_str(""),
             _ => Err(E_INVALIDARG.into()),
         }
     }
@@ -448,16 +483,19 @@ impl ICredentialProviderCredential_Impl for Credential_Impl {
     }
 
     fn SetStringValue(&self, id: u32, psz: &PCWSTR) -> windows_core::Result<()> {
+        let field = match id {
+            FID_PASSWORD => &self.password,
+            FID_CONFIRM => &self.confirm,
+            _ => return Err(E_INVALIDARG.into()),
+        };
         let v = if psz.is_null() {
             String::new()
         } else {
             unsafe { psz.to_string() }.unwrap_or_default()
         };
-        match id {
-            FID_PASSWORD => *self.password.borrow_mut() = v,
-            FID_CONFIRM => *self.confirm.borrow_mut() = v,
-            _ => return Err(E_INVALIDARG.into()),
-        }
+        let mut s = field.try_borrow_mut().map_err(|_| windows_core::Error::from(E_UNEXPECTED))?;
+        wipe(&mut s);
+        *s = v;
         Ok(())
     }
 
@@ -498,11 +536,12 @@ impl ICredentialProviderCredential_Impl for Credential_Impl {
             if !state.ready() {
                 return Err("Setup isn't finished yet.".into());
             }
-            let (password, confirm) = (self.password.borrow().clone(), self.confirm.borrow().clone());
+            let password = self.password.try_borrow().map_err(|_| "Try again.".to_string())?;
+            let confirm = self.confirm.try_borrow().map_err(|_| "Try again.".to_string())?;
             if password.is_empty() {
                 return Err("Choose a password.".into());
             }
-            if password != confirm {
+            if *password != *confirm {
                 return Err("The passwords don't match.".into());
             }
             create_account(&state.username, &state.name, &password)?;
@@ -524,17 +563,21 @@ impl ICredentialProviderCredential_Impl for Credential_Impl {
             }
             Ok(())
         }));
-        self.clear_passwords();
         match result {
             Ok(Ok(())) => {
+                self.clear_passwords();
                 log("signing the end user in");
                 Ok(())
             }
             Ok(Err(msg)) => {
+                self.clear_password_fields();
                 log(&format!("sign-in refused: {msg}"));
                 fail(&msg)
             }
-            Err(_) => fail("Something went wrong. Try again."),
+            Err(_) => {
+                self.clear_password_fields();
+                fail("Something went wrong. Try again.")
+            }
         }
     }
 
@@ -712,8 +755,11 @@ impl ICredentialProviderFilter_Impl for Filter_Impl {
             unsafe { std::slice::from_raw_parts(rgclsidproviders, cproviders as usize) }
         };
         // Only the sign-in screen, and only between the end of Windows setup and the end of zero-touch setup. If Fleet's
-        // own provider isn't offered (its registration is incomplete), hiding the others would leave no tile at all.
-        let gate = cpus == CPUS_LOGON && providers.contains(&CLSID_FLEET_SIGN_IN) && !setup_in_progress() && !State::read().done();
+        // own provider isn't offered (its registration is incomplete), hiding the others would leave no tile at all. Safe
+        // Mode stays a way in for IT.
+        let safe_mode = unsafe { GetSystemMetrics(SM_CLEANBOOT) } != 0;
+        let gate =
+            cpus == CPUS_LOGON && providers.contains(&CLSID_FLEET_SIGN_IN) && !safe_mode && !setup_in_progress() && !State::read().done();
         let mut hidden = 0;
         if gate {
             for (i, clsid) in providers.iter().enumerate() {

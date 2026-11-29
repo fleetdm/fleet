@@ -34,13 +34,6 @@ func startWindowsZeroTouch(rootDir, fleetURL string, client zerotouch.Client, up
 		target = update.WindowsSignInArm64Target
 	}
 	_, _, componentsDir := update.LocalTargetPaths(rootDir, update.WindowsSignInTargetName, target)
-	if updateRunner != nil && !updateRunner.HasRunnerOptTarget(update.WindowsSignInTargetName) {
-		updateRunner.AddRunnerOptTarget(update.WindowsSignInTargetName)
-		updateRunner.SetTargetInfo(update.WindowsSignInTargetName, target)
-		if err := updateRunner.StoreLocalHash(update.WindowsSignInTargetName); err != nil {
-			log.Info().Err(err).Msg("windows zero-touch: sign-in components not downloaded yet")
-		}
-	}
 
 	orbitPath, err := os.Executable()
 	if err != nil {
@@ -70,6 +63,14 @@ func startWindowsZeroTouch(rootDir, fleetURL string, client zerotouch.Client, up
 	}
 	if r == nil {
 		return nil
+	}
+	// Only while setup runs: a finished device doesn't need the components updated.
+	if updateRunner != nil && !updateRunner.HasRunnerOptTarget(update.WindowsSignInTargetName) {
+		updateRunner.AddRunnerOptTarget(update.WindowsSignInTargetName)
+		updateRunner.SetTargetInfo(update.WindowsSignInTargetName, target)
+		if err := updateRunner.StoreLocalHash(update.WindowsSignInTargetName); err != nil {
+			log.Info().Err(err).Msg("windows zero-touch: sign-in components not downloaded yet")
+		}
 	}
 	registerReceiver(r)
 	r.Start()

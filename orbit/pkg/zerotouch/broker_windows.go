@@ -43,6 +43,7 @@ const (
 	prewarmDesktopName = "FleetSignIn"
 	maxViewLaunches    = 5
 	prewarmTimeout     = 4 * time.Minute
+	maxViewLogSize     = 1 << 20
 )
 
 // RunBroker runs the sign-in screen's web view as the hidden view account, on the sign-in desktop of the session it was
@@ -53,6 +54,14 @@ func RunBroker(opts BrokerOptions) error {
 	enablePrivileges("SeAssignPrimaryTokenPrivilege", "SeIncreaseQuotaPrivilege", "SeBackupPrivilege", "SeRestorePrivilege",
 		"SeTcbPrivilege")
 	dir := filepath.Join(opts.RootDir, dirName)
+
+	// A broker left from before fleetd restarted may still run the view; the new one waits for it rather than showing a
+	// second view and resetting the view account's password under it.
+	unlock, err := lockBroker(func() bool { return opts.Prewarm || brokerShowsView(dir) })
+	if err != nil || unlock == nil {
+		return err
+	}
+	defer unlock()
 
 	var session uint32
 	if err := windows.ProcessIdToSessionId(windows.GetCurrentProcessId(), &session); err != nil {
@@ -124,6 +133,9 @@ func RunBroker(opts BrokerOptions) error {
 	defer windows.CloseHandle(job) //nolint:errcheck // closing it ends every process of the view
 
 	stderr := filepath.Join(dir, "view.log")
+	if fi, err := os.Stat(stderr); err == nil && fi.Size() > maxViewLogSize {
+		_ = os.Remove(stderr)
+	}
 	if opts.Prewarm {
 		desktop, err := createPrewarmDesktop(logonSID)
 		if err != nil {
@@ -198,6 +210,36 @@ func RunBroker(opts BrokerOptions) error {
 		}
 	}
 	return nil
+}
+
+// lockBroker takes the machine-wide broker lock, waiting while wait returns true. It returns a nil unlock function if
+// it stopped waiting. It must be called on a locked OS thread: a mutex belongs to the thread that took it.
+func lockBroker(wait func() bool) (func(), error) {
+	name, err := windows.UTF16PtrFromString(`Global\FleetWindowsSignInBroker`)
+	if err != nil {
+		return nil, err
+	}
+	m, err := windows.CreateMutex(nil, false, name)
+	if err != nil && !errors.Is(err, windows.ERROR_ALREADY_EXISTS) {
+		return nil, fmt.Errorf("create broker lock: %w", err)
+	}
+	for {
+		ev, err := windows.WaitForSingleObject(m, 1000)
+		switch {
+		case err != nil:
+			windows.CloseHandle(m) //nolint:errcheck
+			return nil, fmt.Errorf("wait for broker lock: %w", err)
+		case ev == windows.WAIT_OBJECT_0 || ev == windows.WAIT_ABANDONED:
+			return func() {
+				windows.ReleaseMutex(m) //nolint:errcheck
+				windows.CloseHandle(m)  //nolint:errcheck
+			}, nil
+		case !wait():
+			windows.CloseHandle(m) //nolint:errcheck
+			return nil, nil
+		}
+		log.Debug().Msg("windows zero-touch: waiting for the previous sign-in broker")
+	}
 }
 
 // brokerShowsView reports whether fleetd still wants the view on the sign-in screen.

@@ -10,7 +10,9 @@ import (
 
 	"github.com/fleetdm/fleet/v4/server/contexts/ctxerr"
 	hostctx "github.com/fleetdm/fleet/v4/server/contexts/host"
+	"github.com/fleetdm/fleet/v4/server/contexts/license"
 	"github.com/fleetdm/fleet/v4/server/fleet"
+	"github.com/fleetdm/fleet/v4/server/ptr"
 	"github.com/fleetdm/fleet/v4/server/sso"
 )
 
@@ -52,7 +54,11 @@ func (svc *Service) windowsZeroTouchOrbitConfig(ctx context.Context, host *fleet
 			return nil, ctxerr.Wrap(ctx, err, "parse server url")
 		}
 		signIn := serverURL.JoinPath("/mdm/sso")
-		signIn.RawQuery = url.Values{"initiator": {fleet.SSOInitiatorOrbitSetupExperience}, "host_uuid": {host.UUID}}.Encode()
+		signIn.RawQuery = url.Values{
+			"initiator":     {fleet.SSOInitiatorOrbitSetupExperience},
+			"host_uuid":     {host.UUID},
+			"sign_in_token": {ptr.ValOrZero(zt.SignInToken)},
+		}.Encode()
 		cfg.SignInURL = signIn.String()
 		cfg.AllowedOrigins = append([]string{originOf(serverURL)}, idpOrigins(ctx, svc, &appConfig.MDM.EndUserAuthentication.SSOProviderSettings)...)
 	case fleet.WindowsZeroTouchReleased:
@@ -67,9 +73,11 @@ func (svc *Service) windowsZeroTouchOrbitConfig(ctx context.Context, host *fleet
 	return cfg, nil
 }
 
-// windowsZeroTouchEnabledForHost reports whether the host's current fleet has zero-touch on, with Windows MDM on.
+// windowsZeroTouchEnabledForHost reports whether the host's current fleet has zero-touch on, with Windows MDM on and
+// Premium.
 func (svc *Service) windowsZeroTouchEnabledForHost(ctx context.Context, host *fleet.Host, appConfig *fleet.AppConfig) (bool, error) {
-	if !appConfig.MDM.WindowsEnabledAndConfigured {
+	// Without Premium nobody can sign in for a held host or cancel it, so held hosts are let go.
+	if !appConfig.MDM.WindowsEnabledAndConfigured || !license.IsPremium(ctx) {
 		return false, nil
 	}
 	if host.TeamID == nil {
@@ -152,6 +160,13 @@ func (svc *Service) SetOrbitWindowsMDMBoundToSystem(ctx context.Context) error {
 	}
 	if host.Platform != "windows" {
 		return &fleet.BadRequestError{Message: "only Windows hosts can report a Windows MDM enrollment binding"}
+	}
+	// Only zero-touch setup moves the binding; for another host it would hold user-scoped profiles for good.
+	if _, err := svc.ds.GetWindowsZeroTouchHost(ctx, host.ID); err != nil {
+		if fleet.IsNotFound(err) {
+			return &fleet.BadRequestError{Message: "the host isn't set up with Windows zero-touch"}
+		}
+		return ctxerr.Wrap(ctx, err, "get windows zero-touch host")
 	}
 	if err := svc.ds.SetMDMWindowsEnrollmentBoundToSystem(ctx, host.UUID); err != nil {
 		return ctxerr.Wrap(ctx, err, "set windows mdm enrollment bound to system")

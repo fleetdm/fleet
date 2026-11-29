@@ -18,7 +18,7 @@ const DEPSSOLoginPage = ({
   location: { pathname, query },
   params,
 }: WithRouterProps<Params, IMDMSSOParams>) => {
-  const [clickedLogin, setClickedLogin] = useState(false);
+  const [redirecting, setRedirecting] = useState(false);
   localStorage.setItem("deviceinfo", query.deviceinfo || "");
   let initiator = query.initiator;
   if (!initiator) {
@@ -34,14 +34,17 @@ const DEPSSOLoginPage = ({
       initiator = "mdm_sso";
     }
   }
-  const { error } = useQuery<IMdmSSOResponse, AxiosError>(
+  // The setup_experience page waits for the Sign in button, which also retries a failed attempt: on the Windows sign-in
+  // screen there's no way to reload the page.
+  const { error, refetch, isFetching } = useQuery<IMdmSSOResponse, AxiosError>(
     ["dep_sso"],
     () => mdmAPI.initiateMDMAppleSSO({ ...query, initiator }),
     {
-      enabled: clickedLogin || initiator !== "setup_experience",
+      enabled: initiator !== "setup_experience",
       retry: false,
       refetchOnWindowFocus: false,
       onSuccess: ({ url }) => {
+        setRedirecting(true);
         window.location.href = url;
       },
     }
@@ -59,11 +62,17 @@ const DEPSSOLoginPage = ({
             className={`${baseClass}__sso-btn`}
             type="button"
             title="Single sign-on"
-            onClick={() => setClickedLogin(true)}
-            isLoading={clickedLogin}
+            onClick={() => refetch()}
+            isLoading={isFetching || redirecting}
           >
             <div>Sign in</div>
           </Button>
+          {error && !isFetching && (
+            <p className={`${baseClass}__error`} role="alert">
+              Couldn&apos;t start signing in. Try again. If this keeps
+              happening, contact your IT team.
+            </p>
+          )}
           <p className={`${baseClass}__transparency-link`}>
             <CustomLink
               text="Why am I seeing this?"

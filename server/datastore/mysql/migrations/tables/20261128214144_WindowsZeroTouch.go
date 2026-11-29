@@ -11,11 +11,13 @@ func init() {
 
 func Up_20261128214144(tx *sql.Tx) error {
 	// One row per host that fleetd enrolled during Windows setup into a fleet with zero-touch on. The host is held (no
-	// profiles, scripts or installs) while status is awaiting_sign_in.
+	// profiles, scripts or installs) while status is awaiting_sign_in. sign_in_token is sent only to the host's fleetd
+	// and must come with the sign-in that releases it, so the host UUID alone can't.
 	if _, err := tx.Exec(`
 CREATE TABLE IF NOT EXISTS windows_zero_touch_hosts (
 	host_id int unsigned NOT NULL,
 	status varchar(20) COLLATE utf8mb4_unicode_ci NOT NULL,
+	sign_in_token varchar(64) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
 	released_at datetime(6) DEFAULT NULL,
 	created_at datetime(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
 	updated_at datetime(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),

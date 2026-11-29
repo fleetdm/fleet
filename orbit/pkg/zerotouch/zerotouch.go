@@ -66,6 +66,15 @@ const (
 
 	loopInterval        = 2 * time.Second
 	statusCheckInterval = 5 * time.Second
+
+	// A broker that exits soon after it started (the view keeps crashing) is started again after a growing delay.
+	brokerQuickExit     = time.Minute
+	brokerRetryMinDelay = 5 * time.Second
+	brokerRetryMaxDelay = 5 * time.Minute
+
+	// phaseUnreadable stands for a state file that can't be parsed (cut short by a power loss): like an unknown phase,
+	// setup can't resume, and the sign-in screen gate is taken down.
+	phaseUnreadable Phase = "unreadable"
 )
 
 // State is fleetd's persisted zero-touch state.
@@ -114,6 +123,8 @@ type Client interface {
 type System interface {
 	// SetupInProgress reports whether Windows setup (OOBE) is still running.
 	SetupInProgress() (bool, error)
+	// WebViewRuntimeInstalled reports whether the WebView2 runtime the view needs is installed.
+	WebViewRuntimeInstalled() bool
 	// SignInScreenUp reports whether Windows setup finished and the sign-in screen is up with nobody signed in.
 	SignInScreenUp() bool
 	// ConsoleUser is the user signed in at the console, or "".
@@ -181,6 +192,9 @@ type Runner struct {
 	// Only used by the loop goroutine.
 	state           State
 	broker          Process
+	brokerStarted   time.Time
+	brokerDelay     time.Duration
+	brokerNextStart time.Time
 	prewarmed       bool
 	prewarm         Process
 	lastStatusCheck time.Time
@@ -225,7 +239,9 @@ func Decide(rootDir string, requested bool, sys System) (bool, error) {
 		}
 		log.Info().Str("phase", string(st.Phase)).Bool("requested", requested).Msg("windows zero-touch: first start")
 	}
-	return st.Phase != PhaseInactive && st.Phase != PhaseDone, nil
+	// After setup, and with a state that can't be read, the host isn't to be held again: a runner may still have cleanup
+	// to do (see NewRunner), but fleetd enrolls as a regular install.
+	return st.Phase != PhaseInactive && st.Phase != PhaseDone && st.Phase != phaseUnreadable, nil
 }
 
 // NewRunner returns a Runner, or nil if there's nothing left to do: not a zero-touch device, or setup finished and was
@@ -337,6 +353,12 @@ func (r *Runner) prepare() error {
 	componentsDir, err := r.componentsDir()
 	if err != nil {
 		return fmt.Errorf("sign-in screen components not available yet: %w", err)
+	}
+	if !r.sys.WebViewRuntimeInstalled() {
+		// The sign-in page can't show, and the gate would lock everyone out. Fleet keeps the host held until an admin
+		// cancels it there.
+		log.Error().Msg("windows zero-touch: the WebView2 runtime isn't installed, setting up without the sign-in screen")
+		return r.cancel()
 	}
 	// Until the sign-in state says otherwise, the credential provider keeps the password fields hidden.
 	if err := r.writeSignInState(SignInState{Phase: PhasePreparing}); err != nil {
@@ -499,17 +521,25 @@ func (r *Runner) cancel() error {
 
 // finish removes the sign-in screen components and tells Fleet. Once the enrollment is on SYSTEM too, it's done.
 func (r *Runner) finish() (bool, error) {
+	var errs []error
+	// The broker closes the view and gives back what it borrowed (desktop access, the view account's profile) when it
+	// sees this; it's only stopped if it doesn't.
+	if err := r.writeSignInState(SignInState{Phase: PhaseDone}); err != nil {
+		errs = append(errs, err)
+	}
 	// Both hold the view account's profile, which is deleted below.
 	for _, p := range []Process{r.broker, r.prewarm} {
-		if p != nil && !p.Exited() {
+		if p == nil {
+			continue
+		}
+		for deadline := time.Now().Add(brokerExitWait); !p.Exited() && time.Now().Before(deadline); {
+			time.Sleep(250 * time.Millisecond)
+		}
+		if !p.Exited() {
 			if err := p.Stop(); err != nil {
 				return false, fmt.Errorf("stop sign-in view: %w", err)
 			}
 		}
-	}
-	var errs []error
-	if err := r.writeSignInState(SignInState{Phase: PhaseDone}); err != nil {
-		errs = append(errs, err)
 	}
 	if err := r.sys.RemoveCredentialProvider(); err != nil {
 		errs = append(errs, fmt.Errorf("remove credential provider: %w", err))
@@ -545,11 +575,28 @@ func (r *Runner) keepView() error {
 	if r.broker != nil && !r.broker.Exited() {
 		return nil
 	}
+	now := time.Now()
+	if r.broker != nil {
+		// It exited on its own while it should show the view.
+		r.broker = nil
+		if now.Sub(r.brokerStarted) < brokerQuickExit {
+			r.brokerDelay = min(max(2*r.brokerDelay, brokerRetryMinDelay), brokerRetryMaxDelay)
+		} else {
+			r.brokerDelay = 0
+		}
+		r.brokerNextStart = now.Add(r.brokerDelay)
+		log.Error().Dur("retry_in", r.brokerDelay).Msg("windows zero-touch: sign-in view exited")
+	}
+	if now.Before(r.brokerNextStart) {
+		return nil
+	}
 	p, err := r.sys.StartBroker(false)
 	if err != nil {
+		r.brokerDelay = min(max(2*r.brokerDelay, brokerRetryMinDelay), brokerRetryMaxDelay)
+		r.brokerNextStart = now.Add(r.brokerDelay)
 		return fmt.Errorf("start sign-in view: %w", err)
 	}
-	r.broker = p
+	r.broker, r.brokerStarted = p, now
 	return nil
 }
 
@@ -629,7 +676,8 @@ func readState(dir string) (State, error) {
 		return st, fmt.Errorf("read zero-touch state: %w", err)
 	}
 	if err := json.Unmarshal(b, &st); err != nil {
-		return st, fmt.Errorf("parse zero-touch state: %w", err)
+		log.Error().Err(err).Msg("windows zero-touch: state file can't be read")
+		return State{Phase: phaseUnreadable}, nil
 	}
 	return st, nil
 }
@@ -659,7 +707,19 @@ func writeJSON(path string, v any) error {
 		return fmt.Errorf("create %s: %w", filepath.Dir(path), err)
 	}
 	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, b, 0o600); err != nil {
+	// Flushed before the rename, so a power loss leaves the old file or the new one, not an empty one.
+	f, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
+	if err != nil {
+		return fmt.Errorf("write %s: %w", tmp, err)
+	}
+	_, err = f.Write(b)
+	if err == nil {
+		err = f.Sync()
+	}
+	if closeErr := f.Close(); err == nil {
+		err = closeErr
+	}
+	if err != nil {
 		return fmt.Errorf("write %s: %w", tmp, err)
 	}
 	if err := os.Rename(tmp, path); err != nil {
@@ -667,6 +727,9 @@ func writeJSON(path string, v any) error {
 	}
 	return nil
 }
+
+// brokerExitWait is how long the broker gets to close the view on its own once the sign-in state says so.
+var brokerExitWait = 15 * time.Second
 
 // Status texts the credential provider shows under Fleet's tile while the password fields are hidden.
 const (

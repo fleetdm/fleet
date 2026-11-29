@@ -94,6 +94,37 @@ describe("MDMAppleSSOPage", () => {
     expect(postSpy).not.toHaveBeenCalled();
   });
 
+  it("lets the setup_experience sign-in be tried again after it fails", async () => {
+    let calls = 0;
+    mockServer.use(
+      http.post(mdmSSOUrl, () => {
+        calls += 1;
+        return HttpResponse.json({ message: "nope" }, { status: 500 });
+      })
+    );
+
+    const { user } = render(
+      <DEPSSOLoginPage
+        location={createMockLocation({
+          pathname: "/mdm/sso",
+          query: { initiator: "setup_experience", deviceinfo: "" },
+        })}
+        params={{}}
+        router={createMockRouter()}
+        routes={[]}
+      />
+    );
+
+    await user.click(screen.getByRole("button", { name: /sign in/i }));
+    await waitFor(() => {
+      expect(screen.getByRole("alert")).toHaveTextContent(
+        "Couldn't start signing in"
+      );
+    });
+    await user.click(screen.getByRole("button", { name: /sign in/i }));
+    await waitFor(() => expect(calls).toBe(2));
+  });
+
   it("fallbacks to mdm_sso initiator when no initiator is provided", async () => {
     let requestBody: Record<string, unknown> = {};
 

@@ -89,6 +89,8 @@ func (s *integrationMDMTestSuite) TestWindowsZeroTouch() {
 		require.Equal(t, "/mdm/sso", signIn.Path)
 		require.Equal(t, fleet.SSOInitiatorOrbitSetupExperience, signIn.Query().Get("initiator"))
 		require.Equal(t, hostUUID, signIn.Query().Get("host_uuid"))
+		signInToken := signIn.Query().Get("sign_in_token")
+		require.NotEmpty(t, signInToken)
 		require.Contains(t, cfg.WindowsZeroTouch.AllowedOrigins, "https://localhost:8080")
 		idpURL, err := url.Parse(testSAMLIDPBaseURL)
 		require.NoError(t, err)
@@ -106,9 +108,20 @@ func (s *integrationMDMTestSuite) TestWindowsZeroTouch() {
 		require.NotNil(t, hostResp.Host.MDM.WindowsZeroTouch)
 		require.Equal(t, fleet.WindowsZeroTouchAwaitingSignIn, hostResp.Host.MDM.WindowsZeroTouch.Status)
 
+		// Knowing the host UUID isn't enough to sign in for the host: the sign-in needs the token only fleetd got.
+		for _, token := range []string{"", "not-the-token"} {
+			body, err := json.Marshal(initiateMDMSSORequest{
+				Initiator: fleet.SSOInitiatorOrbitSetupExperience, HostUUID: hostUUID, SignInToken: token,
+			})
+			require.NoError(t, err)
+			s.DoRawNoAuth("POST", "/api/v1/fleet/mdm/sso", body, http.StatusUnauthorized)
+		}
+
 		// The end user signs in on Fleet's page. No END_USER_AUTH_REQUIRED prompt was recorded for this enrolled host:
 		// the hold is what allows it.
-		body, err := json.Marshal(initiateMDMSSORequest{Initiator: fleet.SSOInitiatorOrbitSetupExperience, HostUUID: hostUUID})
+		body, err := json.Marshal(initiateMDMSSORequest{
+			Initiator: fleet.SSOInitiatorOrbitSetupExperience, HostUUID: hostUUID, SignInToken: signInToken,
+		})
 		require.NoError(t, err)
 		res := s.loginSSOUserWithBody("sso_user", "user123#", "/api/v1/fleet/mdm/sso", http.StatusSeeOther, body)
 		loc, err := url.Parse(res.Header.Get("Location"))
@@ -139,6 +152,15 @@ func (s *integrationMDMTestSuite) TestWindowsZeroTouch() {
 		require.Equal(t, fleet.WindowsZeroTouchCompleted, cfg.WindowsZeroTouch.Status)
 		res = s.Do("POST", fmt.Sprintf("/api/latest/fleet/hosts/%d/windows_zero_touch/cancel", id), nil, http.StatusBadRequest)
 		require.Contains(t, extractServerErrorText(res.Body), "isn't being set up")
+
+		// Reimaged: fleetd enrolls from Windows setup again, so the host is held for its next end user with a new token.
+		nodeKey = enroll(t, hostUUID, true, http.StatusOK)
+		cfg = orbitConfig(t, nodeKey)
+		require.Equal(t, fleet.WindowsZeroTouchAwaitingSignIn, cfg.WindowsZeroTouch.Status)
+		signIn, err = url.Parse(cfg.WindowsZeroTouch.SignInURL)
+		require.NoError(t, err)
+		require.NotEmpty(t, signIn.Query().Get("sign_in_token"))
+		require.NotEqual(t, signInToken, signIn.Query().Get("sign_in_token"))
 	})
 
 	t.Run("an admin cancels the hold", func(t *testing.T) {
@@ -154,7 +176,10 @@ func (s *integrationMDMTestSuite) TestWindowsZeroTouch() {
 		require.NotNil(t, cfg.WindowsZeroTouch)
 		require.Equal(t, fleet.WindowsZeroTouchCanceled, cfg.WindowsZeroTouch.Status)
 
-		// A canceled host isn't waiting for a sign-in anymore.
+		// A canceled host isn't waiting for a sign-in anymore, and its token is gone.
+		zt, err := s.ds.GetWindowsZeroTouchHost(ctx, id)
+		require.NoError(t, err)
+		require.Nil(t, zt.SignInToken)
 		body, err := json.Marshal(initiateMDMSSORequest{Initiator: fleet.SSOInitiatorOrbitSetupExperience, HostUUID: hostUUID})
 		require.NoError(t, err)
 		s.DoRawNoAuth("POST", "/api/v1/fleet/mdm/sso", body, http.StatusUnauthorized)

@@ -468,6 +468,19 @@ func (svc *Service) EnrollOrbit(ctx context.Context, hostInfo fleet.OrbitHostInf
 			return "", fleet.OrbitError{Message: "failed to check for prior orbit enrollment"}
 		}
 		restartWindowsZeroTouch = !previouslyEnrolled || windowsResetDone
+		if !restartWindowsZeroTouch {
+			// fleetd asks for zero-touch only from its first start in Windows setup, so a host whose last setup already
+			// ended was reinstalled (reimaged, or reset from Windows): it's set up again for its new end user.
+			zt, err := svc.ds.GetWindowsZeroTouchHostByHostUUID(ctx, hostInfo.HardwareUUID)
+			switch {
+			case fleet.IsNotFound(err):
+			case err != nil:
+				recordErrorDetail(ctx, err)
+				return "", fleet.OrbitError{Message: "failed to get windows zero-touch host"}
+			default:
+				restartWindowsZeroTouch = zt.Status == fleet.WindowsZeroTouchCompleted || zt.Status == fleet.WindowsZeroTouchCanceled
+			}
+		}
 		enrollOpts = append(enrollOpts, fleet.WithEnrollOrbitWindowsZeroTouchHold(restartWindowsZeroTouch))
 	}
 

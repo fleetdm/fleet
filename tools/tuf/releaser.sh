@@ -473,6 +473,10 @@ elif [[ $ACTION == "release-swiftDialog-to-stable" ]]; then
     release_swiftDialog_to_stable
     push_to_staging
 elif [[ $ACTION == "release-windows-sign-in-to-stable" ]]; then
+    if [[ -z $VERSION ]]; then
+        echo "Missing VERSION"
+        exit 1
+    fi
     for path_var in WINDOWS_SIGN_IN_PATH WINDOWS_SIGN_IN_ARM64_PATH; do
         if [[ -z ${!path_var} ]]; then
             echo "Missing $path_var"

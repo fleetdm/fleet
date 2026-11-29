@@ -1553,7 +1553,8 @@ func orbitAction(c *cli.Context) error {
 			registerFleetDesktopAppID(c.String("root-dir"))
 		}
 		orbitClient.RegisterConfigReceiver(managedaccount.New(orbitClient, windowsManagedAccountRetryFrequency))
-		if windowsZeroTouch {
+		// Also after setup finished or was canceled: the runner resumes cleanup that a restart interrupted.
+		if windowsZeroTouch || c.Bool("windows-zero-touch") {
 			setupPageURL := func() (string, error) {
 				token, err := trw.Read()
 				if err != nil {

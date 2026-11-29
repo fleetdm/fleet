@@ -591,6 +591,7 @@ function Stop-Orbit {
   Get-Process -Name "orbit" -ErrorAction "SilentlyContinue" | Stop-Process -Force
   Get-Process -Name "osqueryd" -ErrorAction "SilentlyContinue" | Stop-Process -Force
   Get-Process -Name "fleet-desktop" -ErrorAction "SilentlyContinue" | Stop-Process -Force
+  Get-Process -Name "fleet-sign-in-view" -ErrorAction "SilentlyContinue" | Stop-Process -Force
   Start-Sleep -Milliseconds 1000
 }
 
@@ -633,6 +634,13 @@ function Force-Remove-Orbit {
       "HKLM:\SOFTWARE\Classes\CLSID\$signInCLSID"
     )) {
       Remove-Item -LiteralPath $key -Recurse -Force -ErrorAction "SilentlyContinue"
+    }
+    #The hidden account that runs the sign-in page, only if fleetd created it (its comment says so)
+    $viewAccount = Get-LocalUser -Name "_fleetsignin" -ErrorAction "SilentlyContinue"
+    if ($viewAccount -and $viewAccount.Description -eq "Fleet: shows the sign-in page at the Windows sign-in screen during setup") {
+      Get-CimInstance -ClassName Win32_UserProfile -Filter "SID = '$($viewAccount.SID.Value)'" -ErrorAction "SilentlyContinue" | Remove-CimInstance -ErrorAction "SilentlyContinue"
+      Remove-LocalUser -SID $viewAccount.SID -ErrorAction "SilentlyContinue"
+      Remove-ItemProperty -LiteralPath "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon\SpecialAccounts\UserList" -Name "_fleetsignin" -ErrorAction "SilentlyContinue"
     }
 
     #Removing Program files entries

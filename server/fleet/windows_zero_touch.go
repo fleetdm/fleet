@@ -1,6 +1,9 @@
 package fleet
 
-import "time"
+import (
+	"crypto/subtle"
+	"time"
+)
 
 // WindowsZeroTouchStatus is where a host is in Windows zero-touch setup: held at the Windows sign-in screen until the
 // end user signs in with the IdP there, then released, or canceled by an admin.
@@ -30,11 +33,21 @@ func WindowsZeroTouchTransitionFrom(status WindowsZeroTouchStatus) []WindowsZero
 
 // WindowsZeroTouchHost is a host that fleetd enrolled during Windows setup into a fleet with zero-touch on.
 type WindowsZeroTouchHost struct {
-	HostID     uint                   `db:"host_id" json:"-"`
-	Status     WindowsZeroTouchStatus `db:"status" json:"status"`
-	ReleasedAt *time.Time             `db:"released_at" json:"released_at"`
-	CreatedAt  time.Time              `db:"created_at" json:"created_at"`
-	UpdatedAt  time.Time              `db:"updated_at" json:"-"`
+	HostID uint                   `db:"host_id" json:"-"`
+	Status WindowsZeroTouchStatus `db:"status" json:"status"`
+	// SignInToken is set while the host is held. Only the host's fleetd gets it, in the sign-in URL.
+	SignInToken *string    `db:"sign_in_token" json:"-"`
+	ReleasedAt  *time.Time `db:"released_at" json:"released_at"`
+	CreatedAt   time.Time  `db:"created_at" json:"created_at"`
+	UpdatedAt   time.Time  `db:"updated_at" json:"-"`
+}
+
+// SignInTokenMatches reports whether token is the held host's sign-in token.
+func (h *WindowsZeroTouchHost) SignInTokenMatches(token string) bool {
+	if !h.Held() || h.SignInToken == nil || *h.SignInToken == "" || token == "" {
+		return false
+	}
+	return subtle.ConstantTimeCompare([]byte(*h.SignInToken), []byte(token)) == 1
 }
 
 // Held reports whether Fleet holds everything for the host until the end user signs in.

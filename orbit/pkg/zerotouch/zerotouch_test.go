@@ -20,6 +20,7 @@ func (p *fakeProcess) Exited() bool { return p.exited }
 func (p *fakeProcess) Stop() error  { p.exited = true; return nil }
 
 type fakeSystem struct {
+	noWebView        bool
 	inSetup          bool
 	signInScreenUp   bool
 	consoleUser      string
@@ -107,7 +108,13 @@ type harness struct {
 	now        time.Time
 }
 
+func (s *fakeSystem) WebViewRuntimeInstalled() bool { return !s.noWebView }
+
 func newHarness(t *testing.T) *harness {
+	// The fake broker doesn't exit on its own when setup ends.
+	exitWait := brokerExitWait
+	brokerExitWait = 0
+	t.Cleanup(func() { brokerExitWait = exitWait })
 	root := t.TempDir()
 	components := filepath.Join(root, "bin", "windows-sign-in")
 	sys := &fakeSystem{inSetup: true, accounts: map[string]bool{}}
@@ -253,8 +260,12 @@ func TestRunnerFullSetup(t *testing.T) {
 	require.Equal(t, []string{"https://fleet.example.com", "https://idp.example.com"}, view.AllowedOrigins)
 	require.Len(t, h.sys.brokers, 1, "a running view isn't started again")
 
-	// The view crashed: it's started again.
+	// The view crashed: it's started again, after a delay since it ran only briefly.
 	h.sys.brokers[0].exited = true
+	h.step()
+	require.Len(t, h.sys.brokers, 1)
+	require.Equal(t, brokerRetryMinDelay, h.runner.brokerDelay)
+	h.runner.brokerNextStart = time.Time{}
 	h.step()
 	require.Len(t, h.sys.brokers, 2)
 
@@ -368,6 +379,32 @@ func TestRunnerUnknownPhase(t *testing.T) {
 	require.Equal(t, PhaseDone, h.signInState().Phase)
 	h.step()
 	require.True(t, h.sys.removed, "the gate comes down")
+}
+
+func TestRunnerUnreadableState(t *testing.T) {
+	h := newHarness(t)
+	h.toSignIn()
+
+	// A power loss cut the state file short.
+	require.NoError(t, os.WriteFile(filepath.Join(h.root, dirName, stateFile), []byte(`{"phase":"sig`), 0o600))
+	active, err := Decide(h.root, true, h.sys)
+	require.NoError(t, err)
+	require.False(t, active, "fleetd doesn't ask Fleet to hold the host again")
+	h.runner = h.newRunner()
+	require.NotNil(t, h.runner, "but it takes the gate down")
+	h.step()
+	require.Equal(t, PhaseDone, h.phase())
+	h.step()
+	require.True(t, h.sys.removed)
+}
+
+func TestRunnerNoWebViewRuntime(t *testing.T) {
+	h := newHarness(t)
+	h.sys.noWebView = true
+	require.NoError(t, os.MkdirAll(h.components, 0o700))
+	h.step()
+	require.Equal(t, PhaseDone, h.phase(), "no gate without a sign-in page")
+	require.Empty(t, h.sys.brokers)
 }
 
 func TestRunnerRequiredInstallFailed(t *testing.T) {

@@ -195,4 +195,7 @@ func TestWindowsUninstallRemovesSignInCredentialProvider(t *testing.T) {
 	// Unregistered before Program Files\Orbit, which holds the DLL, is removed.
 	assert.Less(t, strings.Index(removeOrbit, "$signInCLSID"), strings.Index(removeOrbit, `$Env:Programfiles + "\\Orbit"`))
 	assert.Contains(t, removeOrbit, `"{1432F3C6-8A31-4495-B9CB-18FF99EBC971}"`)
+	// The hidden view account goes too, only if fleetd's comment marks it (account_windows.go viewAccountComment).
+	assert.Contains(t, removeOrbit, `Get-LocalUser -Name "_fleetsignin"`)
+	assert.Contains(t, removeOrbit, `"Fleet: shows the sign-in page at the Windows sign-in screen during setup"`)
 }

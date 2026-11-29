@@ -1091,7 +1091,7 @@ func (svc *Service) DeleteMDMAppleSetupAssistant(ctx context.Context, teamID *ui
 	return nil
 }
 
-func (svc *Service) InitiateMDMSSO(ctx context.Context, initiator, customOriginalURL string, hostUUID string, deviceInfo *fleet.MDMAppleMachineInfo) (sessionID string, sessionDurationSeconds int, idpURL string, err error) {
+func (svc *Service) InitiateMDMSSO(ctx context.Context, initiator, customOriginalURL string, hostUUID, signInToken string, deviceInfo *fleet.MDMAppleMachineInfo) (sessionID string, sessionDurationSeconds int, idpURL string, err error) {
 	// skipauth: User context does not yet exist. Unauthenticated users may
 	// initiate MDM SSO.
 	svc.authz.SkipAuthorization(ctx)
@@ -1107,7 +1107,7 @@ func (svc *Service) InitiateMDMSSO(ctx context.Context, initiator, customOrigina
 	}
 
 	if initiator == fleet.SSOInitiatorOrbitSetupExperience {
-		if err := svc.checkOrbitSetupExperienceSSO(ctx, hostUUID); err != nil {
+		if err := svc.checkOrbitSetupExperienceSSO(ctx, hostUUID, signInToken); err != nil {
 			return "", 0, "", ctxerr.Wrap(ctx, err, "initiate mdm sso")
 		}
 	}
@@ -1115,6 +1115,9 @@ func (svc *Service) InitiateMDMSSO(ctx context.Context, initiator, customOrigina
 	requestData := sso.SSORequestData{
 		HostUUID:  hostUUID,
 		Initiator: initiator,
+	}
+	if initiator == fleet.SSOInitiatorOrbitSetupExperience {
+		requestData.WindowsZeroTouchSignInToken = signInToken
 	}
 	if initiator == fleet.SSOInitiatorAppleMDMSSO {
 		// The callback binds the one-time enrollment token to this device.
@@ -1203,14 +1206,15 @@ func (svc *Service) InitiateMDMSSO(ctx context.Context, initiator, customOrigina
 }
 
 // checkOrbitSetupExperienceSSO refuses a setup_experience SSO request that does
-// not name a device Fleet just answered with END_USER_AUTH_REQUIRED.
-func (svc *Service) checkOrbitSetupExperienceSSO(ctx context.Context, hostUUID string) error {
+// not name a device Fleet just answered with END_USER_AUTH_REQUIRED, or a host
+// held for Windows zero-touch setup with its sign-in token.
+func (svc *Service) checkOrbitSetupExperienceSSO(ctx context.Context, hostUUID, signInToken string) error {
 	pending, err := shared_mdm.HasEndUserAuthPrompt(ctx, svc.keyValueStore, hostUUID, svc.clock.Now())
 	if err != nil {
 		return ctxerr.Wrap(ctx, err, "get pending end user auth prompt")
 	}
 	if !pending {
-		zeroTouch, err := svc.heldWindowsZeroTouchHost(ctx, hostUUID)
+		zeroTouch, err := svc.heldWindowsZeroTouchHost(ctx, hostUUID, signInToken)
 		if err != nil {
 			return err
 		}
@@ -1232,14 +1236,14 @@ func (svc *Service) checkOrbitSetupExperienceSSO(ctx context.Context, hostUUID s
 // started earlier may fill in a missing link but must not take one over. A
 // legitimate flow never needs to overwrite, because the prompt only fires when
 // the host has no link.
-func (svc *Service) bindHostToIdPAccountFromSSO(ctx context.Context, hostUUID string, acct *fleet.MDMIdPAccount) error {
+func (svc *Service) bindHostToIdPAccountFromSSO(ctx context.Context, hostUUID, signInToken string, acct *fleet.MDMIdPAccount) error {
 	replaceExisting, err := shared_mdm.HasEndUserAuthPrompt(ctx, svc.keyValueStore, hostUUID, svc.clock.Now())
 	if err != nil {
 		return ctxerr.Wrap(ctx, err, "get pending end user auth prompt")
 	}
 	// A host held for Windows zero-touch setup is enrolled, but Fleet is still waiting on its end user, whose sign-in
-	// decides who the device belongs to.
-	zeroTouch, err := svc.heldWindowsZeroTouchHost(ctx, hostUUID)
+	// decides who the device belongs to. Only a sign-in started with the host's token counts.
+	zeroTouch, err := svc.heldWindowsZeroTouchHost(ctx, hostUUID, signInToken)
 	if err != nil {
 		return err
 	}
@@ -1283,9 +1287,10 @@ func (svc *Service) bindHostToIdPAccountFromSSO(ctx context.Context, hostUUID st
 	return nil
 }
 
-// heldWindowsZeroTouchHost returns the host with this UUID if it's held for Windows zero-touch setup, or nil.
-func (svc *Service) heldWindowsZeroTouchHost(ctx context.Context, hostUUID string) (*fleet.WindowsZeroTouchHost, error) {
-	if hostUUID == "" {
+// heldWindowsZeroTouchHost returns the host with this UUID if it's held for Windows zero-touch setup and signInToken is
+// its sign-in token, or nil.
+func (svc *Service) heldWindowsZeroTouchHost(ctx context.Context, hostUUID, signInToken string) (*fleet.WindowsZeroTouchHost, error) {
+	if hostUUID == "" || signInToken == "" {
 		return nil, nil
 	}
 	zt, err := svc.ds.GetWindowsZeroTouchHostByHostUUID(ctx, hostUUID)
@@ -1294,7 +1299,7 @@ func (svc *Service) heldWindowsZeroTouchHost(ctx context.Context, hostUUID strin
 		return nil, nil
 	case err != nil:
 		return nil, ctxerr.Wrap(ctx, err, "get windows zero-touch host")
-	case !zt.Held():
+	case !zt.SignInTokenMatches(signInToken):
 		return nil, nil
 	}
 	return zt, nil
@@ -1601,7 +1606,7 @@ func (svc *Service) mdmSSOHandleCallbackAuth(
 	// If the initiator is setup_experience, we can insert the host idp account record
 	// right away, as the host uuid is provided in the SSO request data.
 	if ssoRequestData.Initiator == fleet.SSOInitiatorOrbitSetupExperience && ssoRequestData.HostUUID != "" {
-		if err := svc.bindHostToIdPAccountFromSSO(ctx, ssoRequestData.HostUUID, idpAcc); err != nil {
+		if err := svc.bindHostToIdPAccountFromSSO(ctx, ssoRequestData.HostUUID, ssoRequestData.WindowsZeroTouchSignInToken, idpAcc); err != nil {
 			return "", "", "", "", sso.SSORequestData{}, err
 		}
 	}

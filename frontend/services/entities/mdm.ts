@@ -127,6 +127,8 @@ export interface IMDMSSOParams {
   // optional host_uuid to link SSO to a specific host; used in Orbit-initiated
   // enrollments with end-user authentication.
   host_uuid?: string;
+  // Windows zero-touch: the token fleetd got with the sign-in URL for a held host.
+  sign_in_token?: string;
 }
 
 export interface IMDMAppleEnrollmentProfileParams {

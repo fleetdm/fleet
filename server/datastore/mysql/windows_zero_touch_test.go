@@ -21,6 +21,7 @@ func TestWindowsZeroTouch(t *testing.T) {
 		{"HoldAndFinish", testWindowsZeroTouchHoldAndFinish},
 		{"HoldsUpcomingActivities", testWindowsZeroTouchHoldsUpcomingActivities},
 		{"HoldsProfileReconcile", testWindowsZeroTouchHoldsProfileReconcile},
+		{"HeldHostCanBeLocked", testWindowsZeroTouchHeldHostCanBeLocked},
 		{"BoundToSystem", testWindowsZeroTouchBoundToSystem},
 		{"TeamIDsWithWindowsZeroTouchEnabled", testTeamIDsWithWindowsZeroTouchEnabled},
 	}
@@ -51,6 +52,17 @@ func testWindowsZeroTouchHoldAndFinish(t *testing.T, ds *Datastore) {
 	require.Equal(t, fleet.WindowsZeroTouchAwaitingSignIn, zt.Status)
 	require.True(t, zt.Held())
 	require.Nil(t, zt.ReleasedAt)
+	require.NotNil(t, zt.SignInToken)
+	token := *zt.SignInToken
+	require.True(t, zt.SignInTokenMatches(token))
+	require.False(t, zt.SignInTokenMatches(""))
+	require.False(t, zt.SignInTokenMatches(token+"x"))
+
+	// A re-enroll while held keeps the token fleetd already shows.
+	require.NoError(t, ds.HoldWindowsZeroTouchHost(ctx, host.ID, false))
+	zt, err = ds.GetWindowsZeroTouchHost(ctx, host.ID)
+	require.NoError(t, err)
+	require.Equal(t, token, *zt.SignInToken)
 
 	byUUID, err := ds.GetWindowsZeroTouchHostByHostUUID(ctx, host.UUID)
 	require.NoError(t, err)
@@ -70,6 +82,8 @@ func testWindowsZeroTouchHoldAndFinish(t *testing.T, ds *Datastore) {
 	require.Equal(t, fleet.WindowsZeroTouchReleased, zt.Status)
 	require.False(t, zt.Held())
 	require.NotNil(t, zt.ReleasedAt)
+	require.Nil(t, zt.SignInToken, "the token is used up")
+	require.False(t, zt.SignInTokenMatches(token))
 
 	releasedAt := *zt.ReleasedAt
 
@@ -99,6 +113,8 @@ func testWindowsZeroTouchHoldAndFinish(t *testing.T, ds *Datastore) {
 	require.NoError(t, err)
 	require.True(t, zt.Held())
 	require.Nil(t, zt.ReleasedAt)
+	require.NotNil(t, zt.SignInToken)
+	require.NotEqual(t, token, *zt.SignInToken, "a reset gets a new token")
 
 	// An admin can let a held or released host go.
 	finished, err = ds.SetWindowsZeroTouchHostStatus(ctx, host.ID, fleet.WindowsZeroTouchCanceled)
@@ -152,6 +168,29 @@ func testWindowsZeroTouchHoldsUpcomingActivities(t *testing.T, ds *Datastore) {
 	require.NoError(t, err)
 	require.Len(t, ready, 1)
 	require.Equal(t, script.ExecutionID, ready[0].ExecutionID)
+}
+
+func testWindowsZeroTouchHeldHostCanBeLocked(t *testing.T, ds *Datastore) {
+	ctx := t.Context()
+	host := newZeroTouchTestHost(t, ds, "zt-lock")
+	require.NoError(t, ds.HoldWindowsZeroTouchHost(ctx, host.ID, true))
+	script, err := ds.NewHostScriptExecutionRequest(ctx, &fleet.HostScriptRequestPayload{HostID: host.ID, ScriptContents: "echo held"})
+	require.NoError(t, err)
+
+	// A device lost before anyone signed in can still be locked: only the lock script runs.
+	lock := &fleet.HostScriptRequestPayload{HostID: host.ID, ScriptContents: "lock"}
+	require.NoError(t, ds.LockHostViaScript(ctx, lock, "windows"))
+	ready, err := ds.ListReadyToExecuteScriptsForHost(ctx, host.ID)
+	require.NoError(t, err)
+	require.Len(t, ready, 1)
+	require.NotEqual(t, script.ExecutionID, ready[0].ExecutionID)
+	_, _, err = ds.SetHostScriptExecutionResult(ctx, &fleet.HostScriptResultPayload{
+		HostID: host.ID, ExecutionID: ready[0].ExecutionID, ExitCode: 0,
+	}, nil)
+	require.NoError(t, err)
+	ready, err = ds.ListReadyToExecuteScriptsForHost(ctx, host.ID)
+	require.NoError(t, err)
+	require.Empty(t, ready)
 }
 
 func testWindowsZeroTouchHoldsProfileReconcile(t *testing.T, ds *Datastore) {
