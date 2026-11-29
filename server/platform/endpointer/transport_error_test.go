@@ -308,18 +308,54 @@ func TestEncodeErrorUUIDMatchesLoggedError(t *testing.T) {
 func TestEncodeErrorSetsJSONContentType(t *testing.T) {
 	t.Parallel()
 
-	for name, err := range map[string]error{
-		"unauthorized": platform_http.NewUserMessageError(errors.New("auth required"), http.StatusUnauthorized),
-		"bad request":  platform_http.NewUserMessageError(errors.New("bad input"), http.StatusBadRequest),
-		"generic":      errors.New("boom"),
+	for _, tt := range []struct {
+		name          string
+		err           error
+		domainEncoder DomainErrorEncoder
+		status        int
+	}{
+		{
+			name:   "unauthorized",
+			err:    platform_http.NewUserMessageError(errors.New("auth required"), http.StatusUnauthorized),
+			status: http.StatusUnauthorized,
+		},
+		{
+			name:   "bad request status coder",
+			err:    platform_http.NewUserMessageError(errors.New("bad input"), http.StatusBadRequest),
+			status: http.StatusBadRequest,
+		},
+		{
+			name:   "bad request",
+			err:    &platform_http.BadRequestError{Message: "bad input"},
+			status: http.StatusBadRequest,
+		},
+		{
+			name: "domain encoder",
+			err:  errors.New("domain error"),
+			domainEncoder: func(_ context.Context, err error, w http.ResponseWriter, enc *json.Encoder, jsonErr *JsonError) bool {
+				jsonErr.Message = err.Error()
+				w.WriteHeader(http.StatusConflict)
+				enc.Encode(jsonErr) //nolint:errcheck
+				return true
+			},
+			status: http.StatusConflict,
+		},
+		{
+			name:   "generic",
+			err:    errors.New("boom"),
+			status: http.StatusInternalServerError,
+		},
 	} {
-		t.Run(name, func(t *testing.T) {
+		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
 			recorder := httptest.NewRecorder()
-			EncodeError(t.Context(), err, recorder, nil)
+			EncodeError(t.Context(), tt.err, recorder, tt.domainEncoder)
 
-			require.Equal(t, "application/json; charset=utf-8", recorder.Header().Get("Content-Type"))
+			res := recorder.Result()
+			defer res.Body.Close()
+			require.Equal(t, tt.status, res.StatusCode)
+			require.Equal(t, "application/json; charset=utf-8", res.Header.Get("Content-Type"))
 		})
 	}
 }
