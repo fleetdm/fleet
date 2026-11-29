@@ -10,7 +10,7 @@
 #![windows_subsystem = "windows"]
 
 use std::cell::RefCell;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
@@ -28,6 +28,11 @@ const POLL_MS: u32 = 500;
 const PREWARM_TIMEOUT: Duration = Duration::from_secs(150);
 const EXIT_BROWSER_FAILED: i32 = 3;
 const EXIT_PREWARM_TIMEOUT: i32 = 4;
+const EXIT_NO_TIMER: i32 = 5;
+const EXIT_PREWARM_PAGE_FAILED: i32 = 6;
+/// How long a page that failed to load (no network yet, Fleet or the IdP unreachable) stays on the error page before the
+/// view loads it again. The end user has no reload key.
+const RETRY_DELAY: Duration = Duration::from_secs(10);
 
 /// Runs before any page script in every frame: no print dialog and no file pickers, either of which opens a file dialog,
 /// a way out of the sign-in screen.
@@ -65,6 +70,7 @@ struct View {
     allowed: Vec<String>,
     current: String,
     started: Instant,
+    failed_at: Option<Instant>,
 }
 
 thread_local! {
@@ -107,7 +113,7 @@ fn key_allowed(vk: u32, ctrl_or_alt: bool) -> bool {
     !ctrl_or_alt && ALLOWED.contains(&vk)
 }
 
-fn read_config(path: &PathBuf) -> Option<ViewConfig> {
+fn read_config(path: &Path) -> Option<ViewConfig> {
     std::fs::read(path).ok().and_then(|b| serde_json::from_slice(&b).ok())
 }
 
@@ -199,6 +205,7 @@ fn run(mode: Mode) -> webview2_com::Result<i32> {
             allowed,
             current: String::new(),
             started: Instant::now(),
+            failed_at: None,
         })
     });
     if let Some(url) = VIEW.with(|v| match &v.borrow().as_ref().unwrap().mode {
@@ -210,7 +217,12 @@ fn run(mode: Mode) -> webview2_com::Result<i32> {
         poll();
     }
     unsafe {
-        SetTimer(Some(hwnd), 1, POLL_MS, None);
+        // Without the timer the view never follows fleetd's configuration, not even to close. Exiting lets the broker
+        // start it again.
+        if SetTimer(Some(hwnd), 1, POLL_MS, None) == 0 {
+            log("couldn't start the poll timer");
+            return Ok(EXIT_NO_TIMER);
+        }
         let _ = controller.MoveFocus(COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC);
     }
 
@@ -320,8 +332,12 @@ fn lock_down(webview: &ICoreWebView2, controller: &ICoreWebView2Controller) -> w
                     let mut kind = COREWEBVIEW2_PROCESS_FAILED_KIND::default();
                     args.ProcessFailedKind(&mut kind)?;
                     log(&format!("WebView2 process failed: {}", kind.0));
-                    if kind == COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED {
-                        // The broker starts the view again.
+                    // Without its browser or its page's renderer the view shows nothing the end user can use, and they
+                    // can't reload it. The broker starts the view again. A frame's renderer only takes that frame.
+                    if kind == COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED
+                        || kind == COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED
+                        || kind == COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_UNRESPONSIVE
+                    {
                         PostQuitMessage(EXIT_BROWSER_FAILED);
                     }
                 }
@@ -330,12 +346,36 @@ fn lock_down(webview: &ICoreWebView2, controller: &ICoreWebView2Controller) -> w
             &mut token,
         )?;
         webview.add_NavigationCompleted(
-            &NavigationCompletedEventHandler::create(Box::new(|_, _| {
+            &NavigationCompletedEventHandler::create(Box::new(|_, args| {
+                let Some(args) = args else { return Ok(()) };
+                let mut success = windows_core::BOOL(0);
+                args.IsSuccess(&mut success)?;
+                let mut status = COREWEBVIEW2_WEB_ERROR_STATUS::default();
+                args.WebErrorStatus(&mut status)?;
                 let prewarm = VIEW.with(|v| matches!(v.borrow().as_ref().map(|v| &v.mode), Some(Mode::Prewarm(_))));
                 if prewarm {
-                    log("prewarm done");
-                    PostQuitMessage(0);
+                    // WebView2 started either way, which is what the prewarm is for; the exit code tells the broker how
+                    // the page did.
+                    if success.as_bool() {
+                        log("prewarm done");
+                        PostQuitMessage(0);
+                    } else {
+                        log(&format!("prewarm page failed to load: {}", status.0));
+                        PostQuitMessage(EXIT_PREWARM_PAGE_FAILED);
+                    }
+                    return Ok(());
                 }
+                // A canceled navigation is one the view blocked, or a page replacing its own navigation: the page
+                // shown is still fine.
+                let failed = !success.as_bool() && status != COREWEBVIEW2_WEB_ERROR_STATUS_OPERATION_CANCELED;
+                if failed {
+                    log(&format!("page failed to load: {}", status.0));
+                }
+                VIEW.with(|v| {
+                    if let Some(view) = v.borrow_mut().as_mut() {
+                        view.failed_at = failed.then(Instant::now);
+                    }
+                });
                 Ok(())
             })),
             &mut token,
@@ -354,12 +394,24 @@ fn lock_down(webview: &ICoreWebView2, controller: &ICoreWebView2Controller) -> w
             })),
             &mut token,
         )?;
-        let script = HSTRING::from(GUARD_SCRIPT);
-        webview.AddScriptToExecuteOnDocumentCreated(
-            &script,
-            &AddScriptToExecuteOnDocumentCreatedCompletedHandler::create(Box::new(|_, _| Ok(()))),
-        )?;
     }
+    // The guard must be in place before the first page loads, so this waits for WebView2 to register it. A failure ends
+    // the view without loading anything.
+    let (tx, rx) = mpsc::channel();
+    let guarded = webview.clone();
+    AddScriptToExecuteOnDocumentCreatedCompletedHandler::wait_for_async_operation(
+        Box::new(move |handler| unsafe {
+            guarded
+                .AddScriptToExecuteOnDocumentCreated(&HSTRING::from(GUARD_SCRIPT), &handler)
+                .map_err(webview2_com::Error::WindowsError)
+        }),
+        Box::new(move |error, _| {
+            error?;
+            tx.send(()).expect("send guard registration");
+            Ok(())
+        }),
+    )?;
+    rx.recv().map_err(|_| webview2_com::Error::SendError)?;
     Ok(())
 }
 
@@ -392,6 +444,15 @@ fn poll() {
                 }
                 view.allowed = config.allowed_origins.clone();
                 if config.url.is_empty() || config.url == view.current {
+                    // Reload, rather than navigate to the configured page again, so a failure partway through the IdP's
+                    // sign-in doesn't send the end user back to its start.
+                    if view.failed_at.is_some_and(|t| t.elapsed() >= RETRY_DELAY) {
+                        view.failed_at = None;
+                        log("loading the page again");
+                        if let Err(e) = unsafe { view.webview.Reload() } {
+                            log(&format!("reload: {e}"));
+                        }
+                    }
                     return;
                 }
                 if !is_allowed(&view.allowed, &config.url) {
@@ -399,6 +460,7 @@ fn poll() {
                     return;
                 }
                 view.current = config.url.clone();
+                view.failed_at = None;
                 if let Err(e) = unsafe { view.webview.Navigate(&HSTRING::from(config.url.as_str())) } {
                     log(&format!("navigate: {e}"));
                 }

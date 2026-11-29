@@ -130,8 +130,9 @@ type System interface {
 	// StartBroker starts the process that runs the view on the sign-in desktop. With prewarm it runs the view once on a
 	// hidden desktop and exits, so the sign-in screen doesn't wait for WebView2's first start.
 	StartBroker(prewarm bool) (Process, error)
-	// AccountExists reports whether a local account with this name exists.
-	AccountExists(name string) (bool, error)
+	// NameTaken reports whether a local user, group or well-known account has this name: Windows refuses a new user
+	// with any of those names.
+	NameTaken(name string) (bool, error)
 	// BindMDMEnrollmentToSystem moves Fleet's Windows MDM enrollment to the SYSTEM account. It returns the enrollment's
 	// ID, or "" if the device has no Fleet MDM enrollment yet.
 	BindMDMEnrollmentToSystem() (enrollmentID string, err error)
@@ -171,8 +172,8 @@ type Runner struct {
 	setupPageURL  func() (string, error)
 	fleetURL      string
 
-	mu      sync.Mutex
-	config  *fleet.OrbitWindowsZeroTouch
+	mu     sync.Mutex
+	config *fleet.OrbitWindowsZeroTouch
 	// configReceived is set once Fleet answered: from then on, no zero-touch config means Fleet doesn't hold this host.
 	configReceived bool
 	started        bool
@@ -183,6 +184,8 @@ type Runner struct {
 	prewarmed       bool
 	prewarm         Process
 	lastStatusCheck time.Time
+	// setupInit is Fleet's answer to starting the setup experience, kept until it's saved.
+	setupInit *fleet.SetupExperienceInitResult
 }
 
 // Options configure a Runner.
@@ -320,8 +323,13 @@ func (r *Runner) step(now time.Time) (bool, error) {
 		return false, r.ready()
 	case PhaseDone:
 		return r.finish()
-	default:
+	case PhaseInactive:
 		return true, nil
+	default:
+		// A phase this fleetd doesn't know, saved by a newer one before a downgrade: it can't resume setup, and leaving
+		// the sign-in screen components in place would lock everyone out.
+		log.Error().Str("phase", string(r.state.Phase)).Msg("windows zero-touch: unknown phase, taking the sign-in screen gate down")
+		return false, r.cancel()
 	}
 }
 
@@ -396,14 +404,19 @@ func (r *Runner) signIn(cfg *fleet.OrbitWindowsZeroTouch) error {
 func (r *Runner) setup(now time.Time) error {
 	r.bindMDMEnrollment()
 	if !r.state.SetupStarted {
-		res, err := r.client.InitiateSetupExperience()
-		if err != nil {
-			return fmt.Errorf("start setup experience: %w", err)
+		// Started once per run: starting it again makes Fleet queue every step again, so a failed local write below only
+		// retries the write.
+		if r.setupInit == nil {
+			res, err := r.client.InitiateSetupExperience()
+			if err != nil {
+				return fmt.Errorf("start setup experience: %w", err)
+			}
+			log.Info().Bool("enabled", res.Enabled).Msg("windows zero-touch: setup experience started")
+			r.setupInit = &res
 		}
-		log.Info().Bool("enabled", res.Enabled).Msg("windows zero-touch: setup experience started")
 		// fleetd's regular setup experience start must not run it again once zero-touch is over.
 		if err := setupexperience.WriteSetupExperienceStatusFile(r.rootDir, &setupexperience.SetupExperienceInfo{
-			TimeInitiated: now, Enabled: res.Enabled, TimeFinished: &now,
+			TimeInitiated: now, Enabled: r.setupInit.Enabled, TimeFinished: &now,
 		}); err != nil {
 			return fmt.Errorf("write setup experience status: %w", err)
 		}
@@ -422,8 +435,9 @@ func (r *Runner) setup(now time.Time) error {
 	if err := r.writeSignInState(SignInState{Phase: PhaseSetup, Status: statusSetup, FullName: r.state.FullName}); err != nil {
 		return err
 	}
+	// The progress page is for the end user; setup goes on without it, and the password step comes when it's done.
 	if err := r.keepView(); err != nil {
-		return err
+		log.Error().Err(err).Msg("windows zero-touch: show setup progress")
 	}
 
 	if now.Sub(r.lastStatusCheck) < statusCheckInterval {
@@ -449,13 +463,14 @@ func (r *Runner) setup(now time.Time) error {
 }
 
 func (r *Runner) ready() error {
-	// The view closes, and the broker lifts the lock screen so the end user lands on the password fields.
-	if err := r.writeViewConfig(ViewConfig{Close: true}); err != nil {
-		return err
-	}
+	// The view closes, and the broker lifts the lock screen so the end user lands on the password fields. The broker
+	// only lifts it once it reads the ready phase after the view closed, so the phase goes first.
 	if err := r.writeSignInState(SignInState{
 		Phase: PhaseReady, FullName: r.state.FullName, Username: r.state.Username,
 	}); err != nil {
+		return err
+	}
+	if err := r.writeViewConfig(ViewConfig{Close: true}); err != nil {
 		return err
 	}
 	if r.broker != nil && !r.broker.Exited() {
@@ -471,8 +486,9 @@ func (r *Runner) ready() error {
 
 func (r *Runner) cancel() error {
 	r.state.Canceled = true
+	// Best effort: finish stops the broker, and the gate must come down even if the view can't be told to close.
 	if err := r.writeViewConfig(ViewConfig{Close: true}); err != nil {
-		return err
+		log.Error().Err(err).Msg("windows zero-touch: close the sign-in view")
 	}
 	// Without a ready state the credential provider has nothing to offer, and its filter lets every other provider back.
 	if err := r.writeSignInState(SignInState{Phase: PhaseDone}); err != nil {
@@ -483,9 +499,12 @@ func (r *Runner) cancel() error {
 
 // finish removes the sign-in screen components and tells Fleet. Once the enrollment is on SYSTEM too, it's done.
 func (r *Runner) finish() (bool, error) {
-	if r.broker != nil && !r.broker.Exited() {
-		if err := r.broker.Stop(); err != nil {
-			return false, fmt.Errorf("stop sign-in view: %w", err)
+	// Both hold the view account's profile, which is deleted below.
+	for _, p := range []Process{r.broker, r.prewarm} {
+		if p != nil && !p.Exited() {
+			if err := p.Stop(); err != nil {
+				return false, fmt.Errorf("stop sign-in view: %w", err)
+			}
 		}
 	}
 	var errs []error
@@ -557,10 +576,10 @@ func (r *Runner) bindMDMEnrollment() {
 }
 
 func (r *Runner) allowedOrigins(cfg *fleet.OrbitWindowsZeroTouch) []string {
-	origins := []string{r.fleetURL}
+	origins := []string{canonicalOrigin(r.fleetURL)}
 	if cfg != nil {
 		for _, o := range cfg.AllowedOrigins {
-			if !slices.Contains(origins, o) {
+			if o = canonicalOrigin(o); !slices.Contains(origins, o) {
 				origins = append(origins, o)
 			}
 		}
@@ -577,21 +596,27 @@ func (r *Runner) chooseUsername(idpUsername string) (string, error) {
 			name = truncate(base, maxUsernameLength-len(suffix)) + suffix
 		}
 		// The credential provider creates the account; a name taken by anyone else isn't used.
-		exists, err := r.sys.AccountExists(name)
+		taken, err := r.sys.NameTaken(name)
 		if err != nil {
 			return "", fmt.Errorf("check local account %q: %w", name, err)
 		}
-		if !exists && !reservedUsernames[name] {
+		if !taken && !reservedUsernames[name] {
 			return name, nil
 		}
 	}
 	return "", fmt.Errorf("no free local account name for %q", idpUsername)
 }
 
+// setPhase moves to phase p once it's saved, so a restart never resumes a phase the runner didn't act in.
 func (r *Runner) setPhase(p Phase) error {
+	st := r.state
+	st.Phase = p
+	if err := r.writeState(st); err != nil {
+		return err
+	}
 	log.Info().Str("from", string(r.state.Phase)).Str("to", string(p)).Msg("windows zero-touch: phase")
-	r.state.Phase = p
-	return r.writeState(r.state)
+	r.state = st
+	return nil
 }
 
 func readState(dir string) (State, error) {

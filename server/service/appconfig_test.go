@@ -1169,6 +1169,7 @@ func TestModifyAppConfigFleetDesktopSSOActivities(t *testing.T) {
 		ds.ListVPPTokensFunc = func(ctx context.Context) ([]*fleet.VPPTokenDB, error) { return []*fleet.VPPTokenDB{}, nil }
 		ds.ListABMTokensFunc = func(ctx context.Context) ([]*fleet.ABMToken, error) { return []*fleet.ABMToken{}, nil }
 		ds.TeamIDsWithSetupExperienceIdPEnabledFunc = func(ctx context.Context) ([]uint, error) { return nil, nil }
+		ds.TeamIDsWithWindowsZeroTouchEnabledFunc = func(ctx context.Context) ([]uint, error) { return nil, nil }
 		// Changing MDM.EndUserAuthentication triggers a DEP profile re-sync job.
 		ds.NewJobFunc = func(ctx context.Context, job *fleet.Job) (*fleet.Job, error) { return job, nil }
 
@@ -2698,6 +2699,7 @@ func TestValidateMDMEndUserAuthScope(t *testing.T) {
 	svc := &Service{ds: ds}
 	ctx := t.Context()
 	premium := &fleet.LicenseInfo{Tier: fleet.TierPremium}
+	ds.TeamIDsWithWindowsZeroTouchEnabledFunc = func(ctx context.Context) ([]uint, error) { return nil, nil }
 
 	completeIdP := fleet.SSOProviderSettings{EntityID: "fleet", IDPName: "Okta", MetadataURL: "https://idp.example.com/metadata"}
 	// errFields renders all (name: reason) pairs since Error() only summarizes.
@@ -2742,10 +2744,26 @@ func TestValidateMDMEndUserAuthScope(t *testing.T) {
 		ds.TeamIDsWithSetupExperienceIdPEnabledFunc = func(ctx context.Context) ([]uint, error) {
 			return []uint{}, nil
 		}
+		ds.TeamIDsWithWindowsZeroTouchEnabledFunc = func(ctx context.Context) ([]uint, error) {
+			return nil, nil
+		}
 		invalid := &fleet.InvalidArgumentError{}
 		err := svc.validateMDM(ctx, premium, mkMDM(completeIdP, false), mkMDM(fleet.SSOProviderSettings{}, false), optjson.String{}, invalid, true)
 		require.NoError(t, err)
 		require.False(t, invalid.HasErrors())
+	})
+
+	t.Run("clearing the IdP while a fleet has Windows zero-touch on: rejected", func(t *testing.T) {
+		ds.TeamIDsWithSetupExperienceIdPEnabledFunc = func(ctx context.Context) ([]uint, error) {
+			return []uint{}, nil
+		}
+		ds.TeamIDsWithWindowsZeroTouchEnabledFunc = func(ctx context.Context) ([]uint, error) {
+			return []uint{1}, nil
+		}
+		invalid := &fleet.InvalidArgumentError{}
+		err := svc.validateMDM(ctx, premium, mkMDM(completeIdP, false), mkMDM(fleet.SSOProviderSettings{}, false), optjson.String{}, invalid, true)
+		require.NoError(t, err)
+		require.ErrorContains(t, invalid, fleet.WindowsZeroTouchKeepsIdPMessage)
 	})
 }
 

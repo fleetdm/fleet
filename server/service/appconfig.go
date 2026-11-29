@@ -2669,6 +2669,14 @@ func (svc *Service) validateMDM(
 			invalid.Append("end_user_authentication",
 				`End user authentication is enabled. Please disable end user authentication in Controls > Setup experience and try again`)
 		}
+		// Windows zero-touch hosts sign in with the IdP at the sign-in screen, so it needs the IdP as much as EUA does.
+		zeroTouchTeamIDs, err := svc.ds.TeamIDsWithWindowsZeroTouchEnabled(ctx)
+		if err != nil {
+			return ctxerr.Wrap(ctx, err, "checking fleets with windows zero-touch enabled")
+		}
+		if len(zeroTouchTeamIDs) > 0 || mdm.MacOSSetup.EnableWindowsZeroTouch.Value {
+			invalid.Append("end_user_authentication", fleet.WindowsZeroTouchKeepsIdPMessage)
+		}
 	} else if mdm.MacOSSetup.EnableEndUserAuthentication && mdm.EndUserAuthentication.IsEmpty() {
 		// TODO: update this error message to include steps to resolve the issue once docs for IdP
 		// config are available

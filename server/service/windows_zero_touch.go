@@ -28,6 +28,22 @@ func (svc *Service) windowsZeroTouchOrbitConfig(ctx context.Context, host *fleet
 		return nil, ctxerr.Wrap(ctx, err, "get windows zero-touch host")
 	}
 
+	if zt.Status == fleet.WindowsZeroTouchAwaitingSignIn {
+		enabled, err := svc.windowsZeroTouchEnabledForHost(ctx, host, appConfig)
+		if err != nil {
+			return nil, err
+		}
+		if !enabled {
+			// Zero-touch was turned off for the host's fleet, or the host moved to a fleet without it: nobody signs in at
+			// the sign-in screen for this fleet, so the host is let go as if an admin canceled it.
+			if _, err := svc.ds.SetWindowsZeroTouchHostStatus(ctx, host.ID, fleet.WindowsZeroTouchCanceled); err != nil {
+				return nil, ctxerr.Wrap(ctx, err, "cancel windows zero-touch host")
+			}
+			svc.logger.InfoContext(ctx, "windows zero-touch turned off for the host's fleet, canceled the host's setup", "host_id", host.ID)
+			zt.Status = fleet.WindowsZeroTouchCanceled
+		}
+	}
+
 	cfg := &fleet.OrbitWindowsZeroTouch{Status: zt.Status}
 	switch zt.Status {
 	case fleet.WindowsZeroTouchAwaitingSignIn:
@@ -51,6 +67,21 @@ func (svc *Service) windowsZeroTouchOrbitConfig(ctx context.Context, host *fleet
 	return cfg, nil
 }
 
+// windowsZeroTouchEnabledForHost reports whether the host's current fleet has zero-touch on, with Windows MDM on.
+func (svc *Service) windowsZeroTouchEnabledForHost(ctx context.Context, host *fleet.Host, appConfig *fleet.AppConfig) (bool, error) {
+	if !appConfig.MDM.WindowsEnabledAndConfigured {
+		return false, nil
+	}
+	if host.TeamID == nil {
+		return appConfig.MDM.MacOSSetup.EnableWindowsZeroTouch.Value, nil
+	}
+	team, err := svc.ds.TeamLite(ctx, *host.TeamID)
+	if err != nil {
+		return false, ctxerr.Wrap(ctx, err, "get host's fleet for windows zero-touch")
+	}
+	return team.Config.MDM.MacOSSetup.EnableWindowsZeroTouch.Value, nil
+}
+
 func originOf(u *url.URL) string {
 	return u.Scheme + "://" + u.Host
 }
@@ -64,7 +95,12 @@ var idpOriginsCache struct {
 	expires  time.Time
 }
 
-const idpOriginsCacheTTL = 10 * time.Minute
+const (
+	idpOriginsCacheTTL = 10 * time.Minute
+	// idpOriginsFailureTTL keeps a failed metadata download for a short while, so an IdP that's down or slow doesn't
+	// make every held host's config request wait on its own download.
+	idpOriginsFailureTTL = time.Minute
+)
 
 // idpOrigins returns the origins of the IdP's single sign-on endpoints, where the end user signs in. Errors are logged:
 // without them the view still loads Fleet's page, and the IdP page is refused, which the end user and IT can see.
@@ -80,6 +116,7 @@ func idpOrigins(ctx context.Context, svc *Service, settings *fleet.SSOProviderSe
 	metadata, err := sso.GetMetadata(settings)
 	if err != nil {
 		svc.logger.ErrorContext(ctx, "get idp metadata for windows zero-touch", "err", err)
+		idpOriginsCache.settings, idpOriginsCache.origins, idpOriginsCache.expires = *settings, nil, time.Now().Add(idpOriginsFailureTTL)
 		return nil
 	}
 	var origins []string

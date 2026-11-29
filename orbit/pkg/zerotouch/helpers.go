@@ -1,6 +1,7 @@
 package zerotouch
 
 import (
+	"net/url"
 	"strings"
 	"unicode"
 
@@ -56,6 +57,23 @@ func FullNameFromIdPUsername(idpUsername string) string {
 	return strings.Join(parts, " ")
 }
 
+// canonicalOrigin returns u's origin as WebView2 reports page URLs: lowercase, and without the scheme's default port, so
+// https://fleet.example.com:443 allows https://fleet.example.com/... An unparsable value is returned as it is.
+func canonicalOrigin(u string) string {
+	parsed, err := url.Parse(strings.TrimSpace(u))
+	if err != nil || parsed.Scheme == "" || parsed.Host == "" {
+		return u
+	}
+	scheme, host, port := strings.ToLower(parsed.Scheme), strings.ToLower(parsed.Hostname()), parsed.Port()
+	if strings.Contains(host, ":") {
+		host = "[" + host + "]"
+	}
+	if port != "" && !(scheme == "https" && port == "443") && !(scheme == "http" && port == "80") {
+		host += ":" + port
+	}
+	return scheme + "://" + host
+}
+
 func truncate(s string, n int) string {
 	if len(s) <= n {
 		return s
@@ -79,22 +97,25 @@ const (
 	setupFailed
 )
 
-// SetupResult reads the setup experience status: running while any step is pending or running, failed if a step failed
-// and the fleet requires every software install to succeed (Fleet then cancels the rest), finished otherwise.
+// SetupResult reads the setup experience status: running while any step is pending or running, failed if a software
+// install failed and the fleet requires every one to succeed (Fleet then cancels the rest), finished otherwise. A failed
+// script doesn't block setup, as on macOS.
 func SetupResult(status *fleet.SetupExperienceStatusPayload) setupResult {
 	if status == nil {
 		return setupFinished
 	}
-	steps := append([]*fleet.SetupExperienceStatusResult{}, status.Software...)
+	scripts := status.Scripts
 	if status.Script != nil {
-		steps = append(steps, status.Script)
+		scripts = append([]*fleet.SetupExperienceStatusResult{status.Script}, scripts...)
 	}
 	failed := false
-	for _, s := range steps {
-		switch s.Status {
-		case fleet.SetupExperienceStatusPending, fleet.SetupExperienceStatusRunning:
+	for _, s := range append(append([]*fleet.SetupExperienceStatusResult{}, status.Software...), scripts...) {
+		if s.Status == fleet.SetupExperienceStatusPending || s.Status == fleet.SetupExperienceStatusRunning {
 			return setupRunning
-		case fleet.SetupExperienceStatusFailure, fleet.SetupExperienceStatusCancelled:
+		}
+	}
+	for _, s := range status.Software {
+		if s.Status == fleet.SetupExperienceStatusFailure || s.Status == fleet.SetupExperienceStatusCancelled {
 			failed = true
 		}
 	}

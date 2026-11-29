@@ -225,6 +225,11 @@ type DatastoreEnrollOrbitConfig struct {
 
 	// Created, when non-nil, is set to true if enrollment inserted a new hosts row.
 	Created *bool
+
+	// WindowsZeroTouchHold, when non-nil, holds the host for Windows zero-touch setup in the same transaction, so the
+	// node key (and a one-time secret it spends) is never saved without the hold. Its value is the restart flag of
+	// HoldWindowsZeroTouchHost.
+	WindowsZeroTouchHold *bool
 }
 
 // DatastoreEnrollOrbitOption is a functional option for configuring datastore Orbit enrollment
@@ -235,6 +240,14 @@ type DatastoreEnrollOrbitOption func(*DatastoreEnrollOrbitConfig)
 func WithEnrollOrbitCreated(created *bool) DatastoreEnrollOrbitOption {
 	return func(c *DatastoreEnrollOrbitConfig) {
 		c.Created = created
+	}
+}
+
+// WithEnrollOrbitWindowsZeroTouchHold holds the host for Windows zero-touch setup as part of the enrollment. With
+// restart, a host held or set up before is held again from the start.
+func WithEnrollOrbitWindowsZeroTouchHold(restart bool) DatastoreEnrollOrbitOption {
+	return func(c *DatastoreEnrollOrbitConfig) {
+		c.WindowsZeroTouchHold = &restart
 	}
 }
 

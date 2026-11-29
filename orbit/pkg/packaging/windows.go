@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"os"
 	"os/exec"
@@ -56,10 +57,11 @@ func BuildMSI(opt Options) (string, error) {
 	updateOpt := update.DefaultOptions
 
 	updateOpt.RootDirectory = orbitRoot
+	// A copy: the optional targets and channels set below must not leak into the next package built by this process.
 	if opt.Architecture == ArchAmd64 {
-		updateOpt.Targets = update.WindowsTargets
+		updateOpt.Targets = maps.Clone(update.WindowsTargets)
 	} else {
-		updateOpt.Targets = update.WindowsArm64Targets
+		updateOpt.Targets = maps.Clone(update.WindowsArm64Targets)
 	}
 	updateOpt.ServerCertificatePath = opt.UpdateTLSServerCertificate
 

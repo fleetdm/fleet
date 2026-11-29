@@ -388,6 +388,11 @@ const HostDetailsPage = ({
   const [windowsZeroTouchCanceled, setWindowsZeroTouchCanceled] = useState(
     false
   );
+  // Both belong to the host they were set for: navigating to another host (e.g. with browser history) starts over.
+  useEffect(() => {
+    setShowCancelWindowsZeroTouchModal(false);
+    setWindowsZeroTouchCanceled(false);
+  }, [host_id]);
   const [showReleaseFromABModal, setShowReleaseFromABModal] = useState(false);
 
   const [

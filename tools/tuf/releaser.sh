@@ -429,9 +429,13 @@ release_swiftDialog_to_stable () {
 }
 
 release_windows_sign_in_to_stable () {
+    # Absolute, because fleetctl runs from the TUF directory.
+    local amd64_path arm64_path
+    amd64_path="$(cd "$(dirname "$WINDOWS_SIGN_IN_PATH")" && pwd)/$(basename "$WINDOWS_SIGN_IN_PATH")"
+    arm64_path="$(cd "$(dirname "$WINDOWS_SIGN_IN_ARM64_PATH")" && pwd)/$(basename "$WINDOWS_SIGN_IN_ARM64_PATH")"
     pushd "$TUF_DIRECTORY"
-    "$GIT_REPOSITORY_DIRECTORY/build/fleetctl" updates add --target "$WINDOWS_SIGN_IN_PATH" --platform windows --name windows-sign-in --version "$VERSION" -t stable
-    "$GIT_REPOSITORY_DIRECTORY/build/fleetctl" updates add --target "$WINDOWS_SIGN_IN_ARM64_PATH" --platform windows-arm64 --name windows-sign-in --version "$VERSION" -t stable
+    "$GIT_REPOSITORY_DIRECTORY/build/fleetctl" updates add --target "$amd64_path" --platform windows --name windows-sign-in --version "$VERSION" -t stable
+    "$GIT_REPOSITORY_DIRECTORY/build/fleetctl" updates add --target "$arm64_path" --platform windows-arm64 --name windows-sign-in --version "$VERSION" -t stable
     popd
 }
 

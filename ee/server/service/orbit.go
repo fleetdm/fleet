@@ -22,14 +22,22 @@ func (svc *Service) GetOrbitSetupExperienceStatus(ctx context.Context, orbitNode
 	}
 
 	if fleet.IsLinux(host.Platform) || host.Platform == "windows" {
-		// Windows and Linux setup experience only have software.
 		status, err := svc.getHostSetupExperienceStatus(ctx, host)
 		if err != nil {
 			return nil, ctxerr.Wrap(ctx, err, "get host setup experience status")
 		}
-		return &fleet.SetupExperienceStatusPayload{
+		payload := &fleet.SetupExperienceStatusPayload{
 			Software: status.Software,
-		}, nil
+		}
+		if host.Platform == "windows" {
+			// Windows zero-touch keeps the sign-in screen locked until every step finished, and while a required install
+			// failed.
+			payload.Scripts = status.Scripts
+			if payload.RequireAllSoftware, err = svc.IsAllSetupExperienceSoftwareRequired(ctx, host); err != nil {
+				return nil, ctxerr.Wrap(ctx, err, "check whether all setup experience software is required")
+			}
+		}
+		return payload, nil
 	}
 
 	appCfg, err := svc.ds.AppConfig(ctx)

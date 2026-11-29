@@ -119,6 +119,9 @@ func TestServeEndUserEnrollOTA(t *testing.T) {
 	ds.TeamIDsWithSetupExperienceIdPEnabledFunc = func(ctx context.Context) ([]uint, error) {
 		return nil, nil
 	}
+	ds.TeamIDsWithWindowsZeroTouchEnabledFunc = func(ctx context.Context) ([]uint, error) {
+		return nil, nil
+	}
 
 	svc, _ := newTestService(t, ds, nil, nil)
 

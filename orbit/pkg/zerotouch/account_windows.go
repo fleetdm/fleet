@@ -44,11 +44,14 @@ const (
 	nerrUserExists   = 2224
 	errMemberInAlias = 1378
 
-	logon32LogonBatch    = 4
-	logon32ProviderDflt  = 0
-	piNoUI               = 1
-	userPrivUser         = 1
-	specialAccountsKey   = `SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon\SpecialAccounts\UserList`
+	logon32LogonBatch   = 4
+	logon32ProviderDflt = 0
+	piNoUI              = 1
+	userPrivUser        = 1
+	specialAccountsKey  = `SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon\SpecialAccounts\UserList`
+	// viewAccountComment marks the view account as fleetd's: an existing account with the same name and another comment
+	// isn't touched.
+	viewAccountComment   = "Fleet: shows the sign-in page at the Windows sign-in screen during setup"
 	profileListKeyPrefix = `SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList\`
 )
 
@@ -69,8 +72,6 @@ func utf16Ptr(s string) *uint16 {
 	}
 	return p
 }
-
-func ptr[T any](p *T) uintptr { return uintptr(unsafe.Pointer(p)) }
 
 // newViewPassword returns a random password that meets Windows' complexity rules. It's set at every logon and never
 // stored: only the broker that just set it can use it.
@@ -96,35 +97,56 @@ func localAccountExists(name string) (bool, error) {
 	return false, err
 }
 
-// localAccountEnabled reports whether a local account exists and is enabled.
-func localAccountEnabled(name string) bool {
+// isViewAccount reports whether the existing account named ViewAccountName is the one fleetd created.
+func isViewAccount() (bool, error) {
 	var buf *byte
-	if err := windows.NetUserGetInfo(nil, utf16Ptr(name), 1, &buf); err != nil {
-		return false
+	if err := windows.NetUserGetInfo(nil, utf16Ptr(ViewAccountName), 1, &buf); err != nil {
+		return false, fmt.Errorf("NetUserGetInfo: %w", err)
 	}
 	defer windows.NetApiBufferFree(buf)
-	return (*userInfo1)(unsafe.Pointer(buf)).flags&ufAccountDisable == 0
+	comment := (*userInfo1)(unsafe.Pointer(buf)).comment
+	return comment != nil && windows.UTF16PtrToString(comment) == viewAccountComment, nil
 }
 
-// ensureViewAccount creates the view's account, or resets its password if it exists. The account is a member of Users,
+// localAccountEnabled reports whether a local account exists and is enabled.
+func localAccountEnabled(name string) (bool, error) {
+	var buf *byte
+	if err := windows.NetUserGetInfo(nil, utf16Ptr(name), 1, &buf); err != nil {
+		if errors.Is(err, windows.Errno(nerrUserNotFound)) {
+			return false, nil
+		}
+		return false, fmt.Errorf("NetUserGetInfo %s: %w", name, err)
+	}
+	defer windows.NetApiBufferFree(buf)
+	return (*userInfo1)(unsafe.Pointer(buf)).flags&ufAccountDisable == 0, nil
+}
+
+// ensureViewAccount creates the view's account, or resets its password if fleetd created it before. The account is a member of Users,
 // hidden from the sign-in screen, and can only log on as a batch job: not at the console, over RDP or over the network.
 func ensureViewAccount(password string) error {
 	flags := uint32(ufScript | ufPasswdCantChange | ufDontExpirePasswd)
 	info := userInfo1{
 		name: utf16Ptr(ViewAccountName), password: utf16Ptr(password), priv: userPrivUser,
-		comment: utf16Ptr("Fleet: shows the sign-in page at the Windows sign-in screen during setup"), flags: flags,
+		comment: utf16Ptr(viewAccountComment), flags: flags,
 	}
-	switch r, _, _ := procNetUserAdd.Call(0, 1, ptr(&info), 0); r {
+	switch r, _, _ := procNetUserAdd.Call(0, 1, uintptr(unsafe.Pointer(&info)), 0); r {
 	case nerrSuccess:
 		log.Info().Msg("windows zero-touch: view account created")
 	case nerrUserExists:
+		ours, err := isViewAccount()
+		if err != nil {
+			return err
+		}
+		if !ours {
+			return fmt.Errorf("a local account named %s exists and fleetd didn't create it", ViewAccountName)
+		}
 		pw := struct{ password *uint16 }{utf16Ptr(password)}
-		if r, _, _ := procNetUserSetInfo.Call(0, uintptr(unsafe.Pointer(utf16Ptr(ViewAccountName))), 1003, ptr(&pw), 0); r != 0 {
+		if r, _, _ := procNetUserSetInfo.Call(0, uintptr(unsafe.Pointer(utf16Ptr(ViewAccountName))), 1003, uintptr(unsafe.Pointer(&pw)), 0); r != 0 {
 			return fmt.Errorf("NetUserSetInfo(1003): %d", r)
 		}
 		// This also enables it again.
 		fl := struct{ flags uint32 }{flags}
-		if r, _, _ := procNetUserSetInfo.Call(0, uintptr(unsafe.Pointer(utf16Ptr(ViewAccountName))), 1008, ptr(&fl), 0); r != 0 {
+		if r, _, _ := procNetUserSetInfo.Call(0, uintptr(unsafe.Pointer(utf16Ptr(ViewAccountName))), 1008, uintptr(unsafe.Pointer(&fl)), 0); r != 0 {
 			return fmt.Errorf("NetUserSetInfo(1008): %d", r)
 		}
 	default:
@@ -140,7 +162,7 @@ func ensureViewAccount(password string) error {
 		return fmt.Errorf("look up Users group: %w", err)
 	}
 	member := struct{ domainAndName *uint16 }{utf16Ptr(ViewAccountName)}
-	if r, _, _ := procNetLocalGroupAddMembers.Call(0, uintptr(unsafe.Pointer(utf16Ptr(usersGroup))), 3, ptr(&member), 1); r != 0 && r != errMemberInAlias {
+	if r, _, _ := procNetLocalGroupAddMembers.Call(0, uintptr(unsafe.Pointer(utf16Ptr(usersGroup))), 3, uintptr(unsafe.Pointer(&member)), 1); r != 0 && r != errMemberInAlias {
 		return fmt.Errorf("add view account to Users: %d", r)
 	}
 
@@ -176,7 +198,7 @@ func restrictLogonRights(sid *windows.SID) error {
 	*(*uint32)(unsafe.Pointer(&attrs[0])) = uint32(len(attrs))
 	var policy uintptr
 	const policyAllAccess = 0x00F0FFF
-	if st, _, _ := procLsaOpenPolicy.Call(0, ptr(&attrs), policyAllAccess, ptr(&policy)); st != 0 {
+	if st, _, _ := procLsaOpenPolicy.Call(0, uintptr(unsafe.Pointer(&attrs)), policyAllAccess, uintptr(unsafe.Pointer(&policy))); st != 0 {
 		return fmt.Errorf("LsaOpenPolicy: 0x%x", st)
 	}
 	defer procLsaClose.Call(policy) //nolint:errcheck
@@ -185,7 +207,7 @@ func restrictLogonRights(sid *windows.SID) error {
 	for i, n := range names {
 		rights[i] = newLsaUnicodeString(n)
 	}
-	if st, _, _ := procLsaAddAccountRights.Call(policy, uintptr(unsafe.Pointer(sid)), ptr(&rights[0]), uintptr(len(rights))); st != 0 {
+	if st, _, _ := procLsaAddAccountRights.Call(policy, uintptr(unsafe.Pointer(sid)), uintptr(unsafe.Pointer(&rights[0])), uintptr(len(rights))); st != 0 {
 		return fmt.Errorf("LsaAddAccountRights: 0x%x", st)
 	}
 	return nil
@@ -194,7 +216,7 @@ func restrictLogonRights(sid *windows.SID) error {
 func logonViewAccount(password string) (windows.Token, error) {
 	var t windows.Token
 	r, _, e := procLogonUserW.Call(uintptr(unsafe.Pointer(utf16Ptr(ViewAccountName))), uintptr(unsafe.Pointer(utf16Ptr("."))),
-		uintptr(unsafe.Pointer(utf16Ptr(password))), logon32LogonBatch, logon32ProviderDflt, ptr(&t))
+		uintptr(unsafe.Pointer(utf16Ptr(password))), logon32LogonBatch, logon32ProviderDflt, uintptr(unsafe.Pointer(&t)))
 	if r == 0 {
 		return 0, fmt.Errorf("LogonUser: %w", e)
 	}
@@ -210,7 +232,7 @@ type profileInfo struct {
 func loadViewProfile(t windows.Token) (windows.Handle, error) {
 	pi := profileInfo{flags: piNoUI, userName: utf16Ptr(ViewAccountName)}
 	pi.size = uint32(unsafe.Sizeof(pi))
-	if r, _, e := procLoadUserProfileW.Call(uintptr(t), ptr(&pi)); r == 0 {
+	if r, _, e := procLoadUserProfileW.Call(uintptr(t), uintptr(unsafe.Pointer(&pi))); r == 0 {
 		return 0, fmt.Errorf("LoadUserProfile: %w", e)
 	}
 	return pi.profile, nil
@@ -243,23 +265,36 @@ func prepareViewAccount() error {
 	return nil
 }
 
-// deleteViewAccount deletes the account, its profile and its hiding entry. A missing account is fine.
+// deleteViewAccount deletes the account, its profile and its hiding entry. A missing account is fine, and an account of
+// the same name that fleetd didn't create is left alone.
 func deleteViewAccount() error {
 	exists, err := localAccountExists(ViewAccountName)
 	if err != nil {
 		return err
 	}
 	if exists {
+		ours, err := isViewAccount()
+		if err != nil {
+			return err
+		}
+		if !ours {
+			log.Info().Msg("windows zero-touch: leaving a local account fleetd didn't create")
+			return nil
+		}
 		enablePrivileges("SeBackupPrivilege", "SeRestorePrivilege")
 		sid, _, _, err := windows.LookupSID("", ViewAccountName)
 		if err != nil {
 			return fmt.Errorf("look up view account: %w", err)
 		}
-		if pk, err := registry.OpenKey(registry.LOCAL_MACHINE, profileListKeyPrefix+sid.String(), registry.QUERY_VALUE); err == nil {
+		// The account goes only once its profile is gone: afterwards nothing tells which profile was its.
+		switch pk, err := registry.OpenKey(registry.LOCAL_MACHINE, profileListKeyPrefix+sid.String(), registry.QUERY_VALUE); {
+		case err == nil:
 			pk.Close()
 			if r, _, e := procDeleteProfileW.Call(uintptr(unsafe.Pointer(utf16Ptr(sid.String()))), 0, 0); r == 0 {
 				return fmt.Errorf("DeleteProfile: %w", e)
 			}
+		case !errors.Is(err, registry.ErrNotExist):
+			return fmt.Errorf("look up view account profile: %w", err)
 		}
 		if r, _, _ := procNetUserDel.Call(0, uintptr(unsafe.Pointer(utf16Ptr(ViewAccountName)))); r != 0 && r != nerrUserNotFound {
 			return fmt.Errorf("NetUserDel: %d", r)

@@ -3890,6 +3890,9 @@ type Datastore interface {
 	// id 0 to represent "No team", should IdP be enabled for that team.
 	TeamIDsWithSetupExperienceIdPEnabled(ctx context.Context) ([]uint, error)
 
+	// TeamIDsWithWindowsZeroTouchEnabled returns the IDs of the fleets (not "No team") that have Windows zero-touch on.
+	TeamIDsWithWindowsZeroTouchEnabled(ctx context.Context) ([]uint, error)
+
 	// ListSetupExperienceResultsByHostUUID lists the setup experience results for a host by its UUID.
 	ListSetupExperienceResultsByHostUUID(ctx context.Context, hostUUID string, teamID uint) ([]*SetupExperienceStatusResult, error)
 

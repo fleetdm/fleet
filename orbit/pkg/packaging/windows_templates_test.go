@@ -182,3 +182,17 @@ func TestWindowsWixTemplateZeroTouch(t *testing.T) {
 		assert.Nil(t, root.find("ComponentRef", tagRef))
 	})
 }
+
+func TestWindowsUninstallRemovesSignInCredentialProvider(t *testing.T) {
+	var buf bytes.Buffer
+	require.NoError(t, windowsPSInstallerUtils.Execute(&buf, Options{}))
+	script := buf.String()
+	removeOrbit := script[strings.Index(script, "function Force-Remove-Orbit"):]
+	removeOrbit = removeOrbit[:strings.Index(removeOrbit, "function Force-Remove-Osquery")]
+	for _, key := range []string{`Credential Provider Filters\$signInCLSID`, `Credential Providers\$signInCLSID`, `Classes\CLSID\$signInCLSID`} {
+		assert.Contains(t, removeOrbit, key)
+	}
+	// Unregistered before Program Files\Orbit, which holds the DLL, is removed.
+	assert.Less(t, strings.Index(removeOrbit, "$signInCLSID"), strings.Index(removeOrbit, `$Env:Programfiles + "\\Orbit"`))
+	assert.Contains(t, removeOrbit, `"{1432F3C6-8A31-4495-B9CB-18FF99EBC971}"`)
+}

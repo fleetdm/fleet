@@ -136,7 +136,10 @@ func RunBroker(opts BrokerOptions) error {
 		}
 		defer windows.CloseHandle(proc) //nolint:errcheck
 		ev, _ := windows.WaitForSingleObject(proc, uint32(prewarmTimeout.Milliseconds()))
-		log.Info().Uint32("wait_result", ev).Msg("windows zero-touch: view prewarmed")
+		var code uint32
+		_ = windows.GetExitCodeProcess(proc, &code)
+		// Best effort: a failed prewarm only makes the sign-in page show up later.
+		log.Info().Uint32("wait_result", ev).Uint32("exit_code", code).Msg("windows zero-touch: view prewarmed")
 		return nil
 	}
 
@@ -167,6 +170,11 @@ func RunBroker(opts BrokerOptions) error {
 		var code uint32
 		_ = windows.GetExitCodeProcess(proc, &code)
 		windows.CloseHandle(proc) //nolint:errcheck
+		proc = 0
+		// It exited because fleetd asked it to close: not a failure to restart from.
+		if !brokerShowsView(dir) {
+			break
+		}
 		if launches >= maxViewLaunches {
 			return fmt.Errorf("view exited with %d, giving up", code)
 		}
@@ -177,8 +185,10 @@ func RunBroker(opts BrokerOptions) error {
 		launches++
 	}
 	_ = windows.TerminateJobObject(job, 0)
-	_, _ = windows.WaitForSingleObject(proc, 5000)
-	windows.CloseHandle(proc) //nolint:errcheck
+	if proc != 0 {
+		_, _ = windows.WaitForSingleObject(proc, 5000)
+		windows.CloseHandle(proc) //nolint:errcheck
+	}
 
 	// LogonUI goes back to its lock screen while the view covers it. Lift it, so the end user lands on the password
 	// fields rather than on a clock.
@@ -303,7 +313,7 @@ func openSessionObjects(session uint32) (windows.Handle, error) {
 	oa := windows.OBJECT_ATTRIBUTES{ObjectName: name}
 	oa.Length = uint32(unsafe.Sizeof(oa))
 	var h windows.Handle
-	if st, _, _ := procNtOpenDirectoryObject.Call(ptr(&h), windows.READ_CONTROL|windows.WRITE_DAC, ptr(&oa)); st != 0 {
+	if st, _, _ := procNtOpenDirectoryObject.Call(uintptr(unsafe.Pointer(&h)), windows.READ_CONTROL|windows.WRITE_DAC, uintptr(unsafe.Pointer(&oa))); st != 0 {
 		return 0, fmt.Errorf("NtOpenDirectoryObject: 0x%x", st)
 	}
 	return h, nil
@@ -315,7 +325,7 @@ func createPrewarmDesktop(sid *windows.SID) (windows.Handle, error) {
 		return 0, err
 	}
 	sa := windows.SecurityAttributes{Length: uint32(unsafe.Sizeof(windows.SecurityAttributes{})), SecurityDescriptor: sd}
-	r, _, e := procCreateDesktopW.Call(uintptr(unsafe.Pointer(utf16Ptr(prewarmDesktopName))), 0, 0, 0, windows.GENERIC_ALL, ptr(&sa))
+	r, _, e := procCreateDesktopW.Call(uintptr(unsafe.Pointer(utf16Ptr(prewarmDesktopName))), 0, 0, 0, windows.GENERIC_ALL, uintptr(unsafe.Pointer(&sa)))
 	if r == 0 {
 		return 0, fmt.Errorf("CreateDesktop: %w", e)
 	}
@@ -336,7 +346,7 @@ func newViewJob(belowNormal bool) (windows.Handle, error) {
 		ext.BasicLimitInformation.LimitFlags |= windows.JOB_OBJECT_LIMIT_PRIORITY_CLASS
 		ext.BasicLimitInformation.PriorityClass = windows.BELOW_NORMAL_PRIORITY_CLASS
 	}
-	if _, err := windows.SetInformationJobObject(j, windows.JobObjectExtendedLimitInformation, ptr(&ext), uint32(unsafe.Sizeof(ext))); err != nil {
+	if _, err := windows.SetInformationJobObject(j, windows.JobObjectExtendedLimitInformation, uintptr(unsafe.Pointer(&ext)), uint32(unsafe.Sizeof(ext))); err != nil {
 		windows.CloseHandle(j) //nolint:errcheck
 		return 0, fmt.Errorf("view job limits: %w", err)
 	}
@@ -394,7 +404,7 @@ type keybdInput struct {
 func pressCtrl() error {
 	const vkControl, inputKeyboard, keyEventKeyUp = 0x11, 1, 0x2
 	in := []keybdInput{{typ: inputKeyboard, vk: vkControl}, {typ: inputKeyboard, vk: vkControl, flags: keyEventKeyUp}}
-	n, _, e := procSendInput.Call(uintptr(len(in)), ptr(&in[0]), unsafe.Sizeof(in[0]))
+	n, _, e := procSendInput.Call(uintptr(len(in)), uintptr(unsafe.Pointer(&in[0])), unsafe.Sizeof(in[0]))
 	if n == 0 {
 		return fmt.Errorf("SendInput: %w", e)
 	}

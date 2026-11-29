@@ -181,9 +181,32 @@ func (s *integrationMDMTestSuite) TestWindowsZeroTouch() {
 		require.True(t, uc[hostUUID].BoundToSystem)
 	})
 
+	t.Run("a held host moved to a fleet without zero-touch is let go", func(t *testing.T) {
+		hostUUID := uuid.NewString()
+		nodeKey := enroll(t, hostUUID, true, http.StatusOK)
+		id := hostID(t, hostUUID)
+		otherTeam, err := s.ds.NewTeam(ctx, &fleet.Team{Name: t.Name()})
+		require.NoError(t, err)
+		require.NoError(t, s.ds.AddHostsToTeam(ctx, fleet.NewAddHostsToTeamParams(&otherTeam.ID, []uint{id})))
+
+		cfg := orbitConfig(t, nodeKey)
+		require.NotNil(t, cfg.WindowsZeroTouch)
+		require.Equal(t, fleet.WindowsZeroTouchCanceled, cfg.WindowsZeroTouch.Status)
+		zt, err := s.ds.GetWindowsZeroTouchHost(ctx, id)
+		require.NoError(t, err)
+		require.Equal(t, fleet.WindowsZeroTouchCanceled, zt.Status)
+	})
+
 	t.Run("a fleet without zero-touch ignores the flag", func(t *testing.T) {
+		// Held before zero-touch is turned off: let go at its next check-in.
+		heldUUID := uuid.NewString()
+		heldNodeKey := enroll(t, heldUUID, true, http.StatusOK)
+		require.Equal(t, fleet.WindowsZeroTouchAwaitingSignIn, orbitConfig(t, heldNodeKey).WindowsZeroTouch.Status)
+
 		s.Do("PATCH", "/api/latest/fleet/setup_experience",
 			json.RawMessage(fmt.Sprintf(`{"fleet_id": %d, "windows_zero_touch_enabled": false}`, team.ID)), http.StatusNoContent)
+		require.Equal(t, fleet.WindowsZeroTouchCanceled, orbitConfig(t, heldNodeKey).WindowsZeroTouch.Status)
+
 		s.lastActivityOfTypeMatches(fleet.ActivityTypeDisabledWindowsZeroTouch{}.ActivityName(),
 			fmt.Sprintf(`{"fleet_id": %d, "fleet_name": %q}`, team.ID, team.Name), 0)
 		enroll(t, uuid.NewString(), true, http.StatusUnauthorized)

@@ -623,6 +623,18 @@ function Force-Remove-Orbit {
       $service.delete() | Out-Null
     }
 
+    #Unregister the Windows zero-touch credential provider and its filter (orbit/pkg/zerotouch), before its files go: if
+    #LogonUI holds the DLL, the DLL stays while its state file is deleted, and a registered filter would then hide every
+    #other way to sign in.
+    $signInCLSID = "{1432F3C6-8A31-4495-B9CB-18FF99EBC971}"
+    foreach ($key in @(
+      "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Authentication\Credential Provider Filters\$signInCLSID",
+      "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Authentication\Credential Providers\$signInCLSID",
+      "HKLM:\SOFTWARE\Classes\CLSID\$signInCLSID"
+    )) {
+      Remove-Item -LiteralPath $key -Recurse -Force -ErrorAction "SilentlyContinue"
+    }
+
     #Removing Program files entries
     $targetPath = $Env:Programfiles + "\\Orbit"
     Remove-Item -LiteralPath $targetPath -Force -Recurse -ErrorAction "Continue"

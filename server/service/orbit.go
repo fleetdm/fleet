@@ -468,6 +468,7 @@ func (svc *Service) EnrollOrbit(ctx context.Context, hostInfo fleet.OrbitHostInf
 			return "", fleet.OrbitError{Message: "failed to check for prior orbit enrollment"}
 		}
 		restartWindowsZeroTouch = !previouslyEnrolled || windowsResetDone
+		enrollOpts = append(enrollOpts, fleet.WithEnrollOrbitWindowsZeroTouchHold(restartWindowsZeroTouch))
 	}
 
 	if isEndUserAuthRequired && !windowsZeroTouch {
@@ -563,13 +564,6 @@ func (svc *Service) EnrollOrbit(ctx context.Context, hostInfo fleet.OrbitHostInf
 	}
 
 	platform := host.FleetPlatform()
-
-	if windowsZeroTouch {
-		if err := svc.ds.HoldWindowsZeroTouchHost(ctx, host.ID, restartWindowsZeroTouch); err != nil {
-			recordErrorDetail(ctx, err)
-			return "", fleet.OrbitError{Message: "failed to hold host for windows zero-touch setup"}
-		}
-	}
 
 	// Now that EnrollOrbit has created the hosts row, reconcile host_emails with
 	// any IdP association that was written before this point — either by

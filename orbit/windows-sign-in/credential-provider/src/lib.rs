@@ -125,7 +125,11 @@ impl State {
     }
 
     fn status_text(&self) -> String {
-        if self.ready() {
+        if self.done() {
+            // Setup was canceled while this tile was shown: LogonUI offers the other sign-in options again only once it
+            // enumerates providers again.
+            "This computer's setup was canceled. Restart it to sign in.".to_string()
+        } else if self.ready() {
             let who = if self.name.is_empty() { &self.username } else { &self.name };
             format!("Welcome, {who}. Choose a password for this computer.")
         } else if self.status.is_empty() {
@@ -246,12 +250,17 @@ fn create_account(username: &str, fullname: &str, password: &str) -> Result<(), 
     let rc = unsafe { NetUserAdd(PCWSTR::null(), 1, &info as *const _ as *const u8, None) };
     match rc {
         0 => {
-            let record = serde_json::to_vec(&CreatedAccount {
+            // Without the record a retry would refuse this account as someone else's, so an unrecorded account goes.
+            let saved = serde_json::to_vec(&CreatedAccount {
                 username: username.to_string(),
             })
-            .unwrap_or_default();
-            if let Some(path) = shared_file(ACCOUNT_FILE) {
-                let _ = std::fs::write(path, record);
+            .ok()
+            .zip(shared_file(ACCOUNT_FILE))
+            .is_some_and(|(record, path)| std::fs::write(path, record).is_ok());
+            if !saved {
+                unsafe { NetUserDel(PCWSTR::null(), PCWSTR(name.as_ptr())) };
+                log(&format!("couldn't record account {username}, removed it"));
+                return Err("Couldn't set up your account. Try again, or contact your IT team.".into());
             }
             log(&format!("account created: {username}"));
         }
@@ -352,7 +361,13 @@ impl ICredentialProviderCredential_Impl for Credential_Impl {
     fn Advise(&self, pcpce: Ref<ICredentialProviderCredentialEvents>) -> windows_core::Result<()> {
         let events = pcpce.ok()?.clone();
         let cred: ICredentialProviderCredential = self.to_interface();
+        // The timer is the tile's only way to learn that setup finished; without it the tile would never show the password
+        // fields. Failing tells LogonUI to drop this credential and ask again.
         let timer = unsafe { SetTimer(None, 0, 1000, Some(on_timer)) };
+        if timer == 0 {
+            log("couldn't start the state timer");
+            return Err(windows_core::Error::from_thread());
+        }
         LIVE.with(|l| *l.borrow_mut() = Some(Live { events, cred, timer }));
         Ok(())
     }
@@ -527,10 +542,19 @@ impl ICredentialProviderCredential_Impl for Credential_Impl {
         &self,
         ntsstatus: NTSTATUS,
         ntssubstatus: NTSTATUS,
-        _: *mut PWSTR,
-        _: *mut CREDENTIAL_PROVIDER_STATUS_ICON,
+        ppszoptionalstatustext: *mut PWSTR,
+        pcpsioptionalstatusicon: *mut CREDENTIAL_PROVIDER_STATUS_ICON,
     ) -> windows_core::Result<()> {
         log(&format!("sign-in result {:#x}/{:#x}", ntsstatus.0, ntssubstatus.0));
+        // No status of its own: LogonUI shows Windows' message for a failed sign-in.
+        unsafe {
+            if !ppszoptionalstatustext.is_null() {
+                *ppszoptionalstatustext = PWSTR::null();
+            }
+            if !pcpsioptionalstatusicon.is_null() {
+                *pcpsioptionalstatusicon = CPSI_NONE;
+            }
+        }
         Ok(())
     }
 }
@@ -682,13 +706,19 @@ impl ICredentialProviderFilter_Impl for Filter_Impl {
         rgballow: *mut BOOL,
         cproviders: u32,
     ) -> windows_core::Result<()> {
-        // Only the sign-in screen, and only between the end of Windows setup and the end of zero-touch setup.
-        let gate = cpus == CPUS_LOGON && !setup_in_progress() && !State::read().done();
+        let providers: &[GUID] = if rgclsidproviders.is_null() || rgballow.is_null() {
+            &[]
+        } else {
+            unsafe { std::slice::from_raw_parts(rgclsidproviders, cproviders as usize) }
+        };
+        // Only the sign-in screen, and only between the end of Windows setup and the end of zero-touch setup. If Fleet's
+        // own provider isn't offered (its registration is incomplete), hiding the others would leave no tile at all.
+        let gate = cpus == CPUS_LOGON && providers.contains(&CLSID_FLEET_SIGN_IN) && !setup_in_progress() && !State::read().done();
         let mut hidden = 0;
         if gate {
-            for i in 0..cproviders as usize {
+            for (i, clsid) in providers.iter().enumerate() {
                 unsafe {
-                    if *rgclsidproviders.add(i) != CLSID_FLEET_SIGN_IN && (*rgballow.add(i)).as_bool() {
+                    if *clsid != CLSID_FLEET_SIGN_IN && (*rgballow.add(i)).as_bool() {
                         *rgballow.add(i) = BOOL(0);
                         hidden += 1;
                     }
@@ -828,6 +858,14 @@ mod tests {
             }
             .status_text(),
             "Setting up."
+        );
+        assert_eq!(
+            State {
+                phase: "done".into(),
+                ..Default::default()
+            }
+            .status_text(),
+            "This computer's setup was canceled. Restart it to sign in."
         );
     }
 

@@ -72,7 +72,7 @@ func (s *fakeSystem) StartBroker(prewarm bool) (Process, error) {
 	}
 	return p, nil
 }
-func (s *fakeSystem) AccountExists(name string) (bool, error) { return s.accounts[name], nil }
+func (s *fakeSystem) NameTaken(name string) (bool, error) { return s.accounts[name], nil }
 func (s *fakeSystem) BindMDMEnrollmentToSystem() (string, error) {
 	s.bindCalls++
 	return s.enrollmentID, nil
@@ -351,6 +351,25 @@ func TestRunnerFleetDoesNotHoldHost(t *testing.T) {
 	require.Equal(t, 0, h.client.completedCalls)
 }
 
+func TestRunnerUnknownPhase(t *testing.T) {
+	h := newHarness(t)
+	h.toSignIn()
+
+	// A newer fleetd saved a phase this one doesn't know, then fleetd was downgraded.
+	st, err := readState(filepath.Join(h.root, dirName))
+	require.NoError(t, err)
+	st.Phase = "from_the_future"
+	require.NoError(t, h.runner.writeState(st))
+	h.runner = h.newRunner()
+	require.NotNil(t, h.runner)
+
+	require.False(t, h.step())
+	require.Equal(t, PhaseDone, h.phase())
+	require.Equal(t, PhaseDone, h.signInState().Phase)
+	h.step()
+	require.True(t, h.sys.removed, "the gate comes down")
+}
+
 func TestRunnerRequiredInstallFailed(t *testing.T) {
 	h := newHarness(t)
 	h.toSignIn()
@@ -418,6 +437,22 @@ func TestSetupResult(t *testing.T) {
 	assert.Equal(t, setupFinished, result(false, fleet.SetupExperienceStatusSuccess, fleet.SetupExperienceStatusFailure))
 	assert.Equal(t, setupFailed, result(true, fleet.SetupExperienceStatusSuccess, fleet.SetupExperienceStatusFailure))
 	assert.Equal(t, setupFinished, result(true, fleet.SetupExperienceStatusSuccess))
+
+	t.Run("scripts", func(t *testing.T) {
+		withScript := func(require bool, script fleet.SetupExperienceStatusResultStatus) setupResult {
+			return SetupResult(&fleet.SetupExperienceStatusPayload{
+				RequireAllSoftware: require,
+				Software:           []*fleet.SetupExperienceStatusResult{{Status: fleet.SetupExperienceStatusSuccess}},
+				Scripts: []*fleet.SetupExperienceStatusResult{
+					{Status: fleet.SetupExperienceStatusSuccess}, {Status: script},
+				},
+			})
+		}
+		assert.Equal(t, setupRunning, withScript(false, fleet.SetupExperienceStatusPending))
+		assert.Equal(t, setupRunning, withScript(true, fleet.SetupExperienceStatusRunning))
+		assert.Equal(t, setupFinished, withScript(true, fleet.SetupExperienceStatusFailure))
+		assert.Equal(t, setupFinished, withScript(false, fleet.SetupExperienceStatusSuccess))
+	})
 }
 
 func TestImageStateInSetup(t *testing.T) {
@@ -428,5 +463,19 @@ func TestImageStateInSetup(t *testing.T) {
 		"IMAGE_STATE_COMPLETE", "IMAGE_STATE_UNDEPLOYABLE", "IMAGE_STATE_SPECIALIZE_RESEAL_TO_AUDIT", "", "something new",
 	} {
 		assert.False(t, ImageStateInSetup(s), s)
+	}
+}
+
+func TestCanonicalOrigin(t *testing.T) {
+	for in, want := range map[string]string{
+		"https://fleet.example.com":       "https://fleet.example.com",
+		"https://Fleet.Example.com:443/":  "https://fleet.example.com",
+		"https://fleet.example.com:8443":  "https://fleet.example.com:8443",
+		"http://idp.example.com:80/sso":   "http://idp.example.com",
+		"https://[::1]:443":               "https://[::1]",
+		"not a url":                       "not a url",
+		" https://fleet.example.com/path": "https://fleet.example.com",
+	} {
+		assert.Equal(t, want, canonicalOrigin(in), in)
 	}
 }

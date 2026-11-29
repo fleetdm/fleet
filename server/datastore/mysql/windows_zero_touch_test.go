@@ -4,6 +4,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/fleetdm/fleet/v4/pkg/optjson"
 	"github.com/fleetdm/fleet/v4/server/fleet"
 	"github.com/fleetdm/fleet/v4/server/test"
 	"github.com/google/uuid"
@@ -21,6 +22,7 @@ func TestWindowsZeroTouch(t *testing.T) {
 		{"HoldsUpcomingActivities", testWindowsZeroTouchHoldsUpcomingActivities},
 		{"HoldsProfileReconcile", testWindowsZeroTouchHoldsProfileReconcile},
 		{"BoundToSystem", testWindowsZeroTouchBoundToSystem},
+		{"TeamIDsWithWindowsZeroTouchEnabled", testTeamIDsWithWindowsZeroTouchEnabled},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -131,6 +133,17 @@ func testWindowsZeroTouchHoldsUpcomingActivities(t *testing.T, ds *Datastore) {
 	require.NoError(t, err)
 	require.Len(t, pending, 1)
 
+	// The queue crons skip it, so held hosts don't take their batches.
+	unblocked, err := ds.UnblockHostsUpcomingActivityQueue(ctx, 10, false)
+	require.NoError(t, err)
+	require.Zero(t, unblocked)
+	released, err := ds.ReleaseFleetInitiatedUpcomingActivities(ctx, 10)
+	require.NoError(t, err)
+	require.Zero(t, released)
+	ready, err = ds.ListReadyToExecuteScriptsForHost(ctx, host.ID)
+	require.NoError(t, err)
+	require.Empty(t, ready)
+
 	finished, err := ds.SetWindowsZeroTouchHostStatus(ctx, host.ID, fleet.WindowsZeroTouchReleased)
 	require.NoError(t, err)
 	require.True(t, finished)
@@ -187,4 +200,23 @@ func testWindowsZeroTouchBoundToSystem(t *testing.T, ds *Datastore) {
 	uc, err = ds.GetMDMWindowsUserContextByHostUUID(ctx, []string{host.UUID})
 	require.NoError(t, err)
 	require.False(t, uc[host.UUID].BoundToSystem)
+}
+
+func testTeamIDsWithWindowsZeroTouchEnabled(t *testing.T, ds *Datastore) {
+	ctx := t.Context()
+	on, err := ds.NewTeam(ctx, &fleet.Team{Name: "zero-touch on"})
+	require.NoError(t, err)
+	_, err = ds.NewTeam(ctx, &fleet.Team{Name: "zero-touch off"})
+	require.NoError(t, err)
+
+	ids, err := ds.TeamIDsWithWindowsZeroTouchEnabled(ctx)
+	require.NoError(t, err)
+	require.Empty(t, ids)
+
+	on.Config.MDM.MacOSSetup.EnableWindowsZeroTouch = optjson.SetBool(true)
+	_, err = ds.SaveTeam(ctx, on)
+	require.NoError(t, err)
+	ids, err = ds.TeamIDsWithWindowsZeroTouchEnabled(ctx)
+	require.NoError(t, err)
+	require.Equal(t, []uint{on.ID}, ids)
 }

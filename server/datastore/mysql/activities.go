@@ -1038,6 +1038,11 @@ func (ds *Datastore) UnblockHostsUpcomingActivityQueue(ctx context.Context, maxH
 				SELECT 1 FROM software_install_upcoming_activities siua
 				JOIN software_installers si ON si.id = siua.software_installer_id
 				WHERE siua.upcoming_activity_id = inactive_ua.id AND si.is_active = 0 AND si.fleet_maintained_app_id IS NULL
+			) AND
+			-- activation skips hosts held for Windows zero-touch setup; leaving them in would take the batch every time
+			NOT EXISTS (
+				SELECT 1 FROM windows_zero_touch_hosts wzth
+				WHERE wzth.host_id = inactive_ua.host_id AND wzth.status = ?
 			)
 		%s
 		LIMIT ?`
@@ -1049,7 +1054,7 @@ func (ds *Datastore) UnblockHostsUpcomingActivityQueue(ctx context.Context, maxH
 	stmt := fmt.Sprintf(findBlockedHostsStmt, fleetInitiatedFilter)
 
 	var blockedHostIDs []uint
-	if err := sqlx.SelectContext(ctx, ds.reader(ctx), &blockedHostIDs, stmt, maxHosts); err != nil {
+	if err := sqlx.SelectContext(ctx, ds.reader(ctx), &blockedHostIDs, stmt, fleet.WindowsZeroTouchAwaitingSignIn, maxHosts); err != nil {
 		return 0, ctxerr.Wrap(ctx, err, "select blocked hosts")
 	}
 	return ds.activateNextUpcomingActivityForBatchOfHosts(ctx, blockedHostIDs)
@@ -1082,6 +1087,11 @@ func (ds *Datastore) ReleaseFleetInitiatedUpcomingActivities(ctx context.Context
 				SELECT 1 FROM software_install_upcoming_activities siua
 				JOIN software_installers si ON si.id = siua.software_installer_id
 				WHERE siua.upcoming_activity_id = gated_ua.id AND si.is_active = 0 AND si.fleet_maintained_app_id IS NULL
+			) AND
+			-- activation skips hosts held for Windows zero-touch setup; leaving them in would take the batch every time
+			NOT EXISTS (
+				SELECT 1 FROM windows_zero_touch_hosts wzth
+				WHERE wzth.host_id = gated_ua.host_id AND wzth.status = ?
 			)
 		GROUP BY
 			gated_ua.host_id
@@ -1090,7 +1100,7 @@ func (ds *Datastore) ReleaseFleetInitiatedUpcomingActivities(ctx context.Context
 		LIMIT ?`
 
 	var gatedHostIDs []uint
-	if err := sqlx.SelectContext(ctx, ds.reader(ctx), &gatedHostIDs, findGatedHostsStmt, maxHosts); err != nil {
+	if err := sqlx.SelectContext(ctx, ds.reader(ctx), &gatedHostIDs, findGatedHostsStmt, fleet.WindowsZeroTouchAwaitingSignIn, maxHosts); err != nil {
 		return 0, ctxerr.Wrap(ctx, err, "select gated hosts")
 	}
 	return ds.activateNextUpcomingActivityForBatchOfHosts(ctx, gatedHostIDs)

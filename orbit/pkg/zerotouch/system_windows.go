@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 	"unsafe"
 
 	"github.com/fleetdm/fleet/v4/orbit/pkg/update"
@@ -59,8 +60,9 @@ func (s *WindowsSystem) SetupInProgress() (bool, error) {
 	// No single Windows signal covers all of setup. Specialize sets SystemSetupInProgress. During OOBE, Windows 11 has both
 	// setup flags at 0 and can already report IMAGE_STATE_COMPLETE, but OOBE runs as its own account, defaultuser0,
 	// which Windows disables when OOBE finishes.
-	if localAccountEnabled(oobeAccountName) {
-		return true, nil
+	// A failed lookup isn't a no: Decide saves its answer for good, so it waits for one it can trust.
+	if enabled, err := localAccountEnabled(oobeAccountName); err != nil || enabled {
+		return enabled, err
 	}
 	if sk, err := registry.OpenKey(registry.LOCAL_MACHINE, imageStateKey, registry.QUERY_VALUE); err == nil {
 		state, _, err := sk.GetStringValue("ImageState")
@@ -92,7 +94,7 @@ func (s *WindowsSystem) SignInScreenUp() bool {
 	if inSetup, err := s.SetupInProgress(); err != nil || inSetup {
 		return false
 	}
-	if localAccountEnabled(oobeAccountName) {
+	if enabled, err := localAccountEnabled(oobeAccountName); err != nil || enabled {
 		return false
 	}
 	session := activeConsoleSession()
@@ -169,7 +171,15 @@ func (s *WindowsSystem) PrepareViewAccount() error { return prepareViewAccount()
 
 func (s *WindowsSystem) DeleteViewAccount() error { return deleteViewAccount() }
 
-func (s *WindowsSystem) AccountExists(name string) (bool, error) { return localAccountExists(name) }
+func (s *WindowsSystem) NameTaken(name string) (bool, error) {
+	if _, _, _, err := windows.LookupSID("", name); err != nil {
+		if errors.Is(err, windows.ERROR_NONE_MAPPED) {
+			return false, nil
+		}
+		return false, err
+	}
+	return true, nil
+}
 
 func (s *WindowsSystem) BindMDMEnrollmentToSystem() (string, error) {
 	return update.BindFleetMDMEnrollmentToSystem()
@@ -202,20 +212,38 @@ func (s *WindowsSystem) StartBroker(prewarm bool) (Process, error) {
 	return &windowsProcess{h: h}, nil
 }
 
+// windowsProcess is a broker process. Its handle is closed once the process is seen to have exited.
 type windowsProcess struct {
 	h windows.Handle
 }
 
 func (p *windowsProcess) Exited() bool {
-	ev, err := windows.WaitForSingleObject(p.h, 0)
-	return err != nil || ev != uint32(windows.WAIT_TIMEOUT)
+	if p.h == 0 {
+		return true
+	}
+	if ev, err := windows.WaitForSingleObject(p.h, 0); err == nil && ev == uint32(windows.WAIT_TIMEOUT) {
+		return false
+	}
+	windows.CloseHandle(p.h) //nolint:errcheck
+	p.h = 0
+	return true
 }
+
+// brokerStopTimeout is how long Stop waits for a terminated broker to exit, so the view account's profile is free.
+const brokerStopTimeout = 10 * time.Second
 
 func (p *windowsProcess) Stop() error {
 	if p.Exited() {
 		return nil
 	}
-	return windows.TerminateProcess(p.h, 1)
+	if err := windows.TerminateProcess(p.h, 1); err != nil {
+		return err
+	}
+	if ev, err := windows.WaitForSingleObject(p.h, uint32(brokerStopTimeout.Milliseconds())); err != nil || ev != windows.WAIT_OBJECT_0 {
+		return fmt.Errorf("broker didn't exit: %v %w", ev, err)
+	}
+	p.Exited()
+	return nil
 }
 
 // startOnSignInDesktop starts cmdline as SYSTEM in the console session, on the sign-in desktop (winsta0\Winlogon),

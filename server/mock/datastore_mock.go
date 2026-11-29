@@ -2086,6 +2086,8 @@ type GetInstallerByTeamAndURLFunc func(ctx context.Context, teamID *uint, url st
 
 type TeamIDsWithSetupExperienceIdPEnabledFunc func(ctx context.Context) ([]uint, error)
 
+type TeamIDsWithWindowsZeroTouchEnabledFunc func(ctx context.Context) ([]uint, error)
+
 type ListSetupExperienceResultsByHostUUIDFunc func(ctx context.Context, hostUUID string, teamID uint) ([]*fleet.SetupExperienceStatusResult, error)
 
 type GetSetupExperiencePolicyIDsForHostFunc func(ctx context.Context, hostUUID string) ([]uint, error)
@@ -5765,6 +5767,9 @@ type DataStore struct {
 
 	TeamIDsWithSetupExperienceIdPEnabledFunc        TeamIDsWithSetupExperienceIdPEnabledFunc
 	TeamIDsWithSetupExperienceIdPEnabledFuncInvoked bool
+
+	TeamIDsWithWindowsZeroTouchEnabledFunc        TeamIDsWithWindowsZeroTouchEnabledFunc
+	TeamIDsWithWindowsZeroTouchEnabledFuncInvoked bool
 
 	ListSetupExperienceResultsByHostUUIDFunc        ListSetupExperienceResultsByHostUUIDFunc
 	ListSetupExperienceResultsByHostUUIDFuncInvoked bool
@@ -13863,6 +13868,13 @@ func (s *DataStore) TeamIDsWithSetupExperienceIdPEnabled(ctx context.Context) ([
 	s.TeamIDsWithSetupExperienceIdPEnabledFuncInvoked = true
 	s.mu.Unlock()
 	return s.TeamIDsWithSetupExperienceIdPEnabledFunc(ctx)
+}
+
+func (s *DataStore) TeamIDsWithWindowsZeroTouchEnabled(ctx context.Context) ([]uint, error) {
+	s.mu.Lock()
+	s.TeamIDsWithWindowsZeroTouchEnabledFuncInvoked = true
+	s.mu.Unlock()
+	return s.TeamIDsWithWindowsZeroTouchEnabledFunc(ctx)
 }
 
 func (s *DataStore) ListSetupExperienceResultsByHostUUID(ctx context.Context, hostUUID string, teamID uint) ([]*fleet.SetupExperienceStatusResult, error) {

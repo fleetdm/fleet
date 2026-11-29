@@ -11,12 +11,16 @@ import (
 )
 
 func (ds *Datastore) HoldWindowsZeroTouchHost(ctx context.Context, hostID uint, restart bool) error {
+	return holdWindowsZeroTouchHostDB(ctx, ds.writer(ctx), hostID, restart)
+}
+
+func holdWindowsZeroTouchHostDB(ctx context.Context, exec sqlx.ExecerContext, hostID uint, restart bool) error {
 	stmt := `INSERT IGNORE INTO windows_zero_touch_hosts (host_id, status) VALUES (?, ?)`
 	if restart {
 		stmt = `INSERT INTO windows_zero_touch_hosts (host_id, status) VALUES (?, ?)
 			ON DUPLICATE KEY UPDATE status = VALUES(status), released_at = NULL, created_at = NOW(6)`
 	}
-	if _, err := ds.writer(ctx).ExecContext(ctx, stmt, hostID, fleet.WindowsZeroTouchAwaitingSignIn); err != nil {
+	if _, err := exec.ExecContext(ctx, stmt, hostID, fleet.WindowsZeroTouchAwaitingSignIn); err != nil {
 		return ctxerr.Wrap(ctx, err, "hold windows zero-touch host")
 	}
 	return nil

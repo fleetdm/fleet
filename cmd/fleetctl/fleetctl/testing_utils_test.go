@@ -321,6 +321,9 @@ func setupEmptyGitOpsMocks(ds *mock.Store) {
 	ds.TeamIDsWithSetupExperienceIdPEnabledFunc = func(ctx context.Context) ([]uint, error) {
 		return nil, nil
 	}
+	ds.TeamIDsWithWindowsZeroTouchEnabledFunc = func(ctx context.Context) ([]uint, error) {
+		return nil, nil
+	}
 
 	// Jobs
 	ds.NewJobFunc = func(ctx context.Context, job *fleet.Job) (*fleet.Job, error) {

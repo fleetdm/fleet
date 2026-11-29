@@ -23,6 +23,12 @@ const CancelWindowsZeroTouchModal = ({
   onSuccess,
 }: ICancelWindowsZeroTouchModalProps) => {
   const [isCanceling, setIsCanceling] = useState(false);
+  // The dialog stays open until the request settles, so its result is never reported to a dialog opened after it.
+  const onExitUnlessCanceling = () => {
+    if (!isCanceling) {
+      onExit();
+    }
+  };
 
   const onCancelSetup = async () => {
     setIsCanceling(true);
@@ -47,7 +53,7 @@ const CancelWindowsZeroTouchModal = ({
     <Modal
       className={baseClass}
       title="Cancel sign-in screen setup"
-      onExit={onExit}
+      onExit={onExitUnlessCanceling}
     >
       <div className={`${baseClass}__modal-content`}>
         <p>
@@ -70,7 +76,11 @@ const CancelWindowsZeroTouchModal = ({
         >
           Cancel setup
         </Button>
-        <Button onClick={onExit} variant="secondary">
+        <Button
+          onClick={onExitUnlessCanceling}
+          variant="secondary"
+          disabled={isCanceling}
+        >
           Back
         </Button>
       </div>
