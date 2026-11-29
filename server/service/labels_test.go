@@ -1922,6 +1922,9 @@ func TestLabelActivities(t *testing.T) {
 			}
 			return &fleet.LabelWithTeamName{Label: lbl}, nil, nil
 		}
+		ds.ListLabelsForHostFunc = func(ctx context.Context, hid uint) ([]*fleet.Label, error) {
+			return nil, nil
+		}
 		ds.AddLabelsToHostFunc = func(ctx context.Context, h uint, ids []uint) error {
 			require.Equal(t, hostID, h)
 			require.ElementsMatch(t, []uint{600, 601}, ids)
@@ -1981,6 +1984,9 @@ func TestLabelActivities(t *testing.T) {
 		ds.LabelFunc = func(ctx context.Context, lid uint, filter fleet.TeamFilter) (*fleet.LabelWithTeamName, []uint, error) {
 			return &fleet.LabelWithTeamName{Label: fleet.Label{ID: lid, LabelMembershipType: fleet.LabelMembershipTypeManual}}, nil, nil
 		}
+		ds.ListLabelsForHostFunc = func(ctx context.Context, hid uint) ([]*fleet.Label, error) {
+			return nil, nil
+		}
 		ds.AddLabelsToHostFunc = func(ctx context.Context, h uint, ids []uint) error {
 			require.Equal(t, []uint{800}, ids)
 			return nil
@@ -2012,6 +2018,9 @@ func TestLabelActivities(t *testing.T) {
 		ds.LabelFunc = func(ctx context.Context, lid uint, filter fleet.TeamFilter) (*fleet.LabelWithTeamName, []uint, error) {
 			return &fleet.LabelWithTeamName{Label: fleet.Label{ID: lid, LabelMembershipType: fleet.LabelMembershipTypeManual}}, nil, nil
 		}
+		ds.ListLabelsForHostFunc = func(ctx context.Context, hid uint) ([]*fleet.Label, error) {
+			return []*fleet.Label{{ID: 700, Name: "global-manual"}}, nil
+		}
 		ds.RemoveLabelsFromHostFunc = func(ctx context.Context, h uint, ids []uint) error {
 			require.Equal(t, hostID, h)
 			require.Equal(t, []uint{700}, ids)
@@ -2032,6 +2041,66 @@ func TestLabelActivities(t *testing.T) {
 		require.Equal(t, fleet.ActivityTypeRemovedLabelFromHost{
 			HostID: hostID, HostDisplayName: "Anna's MacBook Pro", LabelID: 700, LabelName: "global-manual",
 		}, activities[1])
+	})
+
+	t.Run("host label activities are skipped for labels whose membership does not change", func(t *testing.T) {
+		const hostID = uint(7200)
+		host := &fleet.Host{ID: hostID, Platform: "darwin", ComputerName: "Anna's MacBook Pro"}
+		ds.HostLiteFunc = func(ctx context.Context, id uint) (*fleet.Host, error) {
+			return host, nil
+		}
+		ds.LabelIDsByNameFunc = func(ctx context.Context, names []string, filter fleet.TeamFilter) (map[string]uint, error) {
+			return map[string]uint{"already-on": 900, "not-on": 901}, nil
+		}
+		ds.LabelFunc = func(ctx context.Context, lid uint, filter fleet.TeamFilter) (*fleet.LabelWithTeamName, []uint, error) {
+			lbl := &fleet.LabelWithTeamName{}
+			lbl.ID = lid
+			lbl.LabelMembershipType = fleet.LabelMembershipTypeManual
+			return lbl, nil, nil
+		}
+		ds.LabelsByNameFunc = func(ctx context.Context, names []string, filter fleet.TeamFilter) (map[string]*fleet.Label, error) {
+			return map[string]*fleet.Label{
+				"already-on": {ID: 900, Name: "already-on"},
+				"not-on":     {ID: 901, Name: "not-on"},
+			}, nil
+		}
+		// The host is only in "already-on".
+		ds.ListLabelsForHostFunc = func(ctx context.Context, hid uint) ([]*fleet.Label, error) {
+			return []*fleet.Label{{ID: 900, Name: "already-on"}}, nil
+		}
+		ds.AddLabelsToHostFunc = func(ctx context.Context, h uint, ids []uint) error { return nil }
+		ds.RemoveLabelsFromHostFunc = func(ctx context.Context, h uint, ids []uint) error { return nil }
+
+		// Adding both: the host is only added to "not-on".
+		activities = activities[:0]
+		require.NoError(t, svc.AddLabelsToHost(ctx, hostID, []string{"already-on", "not-on"}))
+		require.Len(t, activities, 3)
+		var addedNames []string
+		var editedNames []string
+		for _, a := range activities {
+			switch e := a.(type) {
+			case fleet.ActivityTypeAddedLabelToHost:
+				addedNames = append(addedNames, e.LabelName)
+			case fleet.ActivityTypeEditedLabel:
+				editedNames = append(editedNames, e.Name)
+			default:
+				t.Fatalf("unexpected activity %T", a)
+			}
+		}
+		require.Equal(t, []string{"not-on"}, addedNames)
+		require.ElementsMatch(t, []string{"already-on", "not-on"}, editedNames)
+
+		// Removing both: the host is only removed from "already-on".
+		activities = activities[:0]
+		require.NoError(t, svc.RemoveLabelsFromHost(ctx, hostID, []string{"already-on", "not-on"}))
+		require.Len(t, activities, 3)
+		var removedNames []string
+		for _, a := range activities {
+			if e, ok := a.(fleet.ActivityTypeRemovedLabelFromHost); ok {
+				removedNames = append(removedNames, e.LabelName)
+			}
+		}
+		require.Equal(t, []string{"already-on"}, removedNames)
 	})
 }
 
