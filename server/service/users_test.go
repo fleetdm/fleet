@@ -2133,7 +2133,7 @@ func TestCreateUserTeamRoleActivityHasTeamName(t *testing.T) {
 
 	ms := new(mock.Store)
 	ms.TeamsSummaryFunc = func(ctx context.Context) ([]*fleet.TeamSummary, error) {
-		return []*fleet.TeamSummary{{ID: 7, Name: "Workstations"}}, nil
+		return []*fleet.TeamSummary{{ID: 7, Name: "Workstations"}, {ID: 9, Name: "Servers"}}, nil
 	}
 	ms.InviteByEmailFunc = func(ctx context.Context, email string) (*fleet.Invite, error) {
 		return nil, &notFoundErr{}
@@ -2146,22 +2146,28 @@ func TestCreateUserTeamRoleActivityHasTeamName(t *testing.T) {
 	svc, ctx := newTestService(t, ms, nil, nil, opts)
 	ctx = viewer.NewContext(ctx, viewer.Viewer{User: admin})
 
-	var teamRole *fleet.ActivityTypeChangedUserTeamRole
+	teamNames := make(map[uint]string)
 	opts.ActivityMock.NewActivityFunc = func(_ context.Context, _ *activity_api.User, act activity_api.ActivityDetails) error {
 		if a, ok := act.(fleet.ActivityTypeChangedUserTeamRole); ok {
-			teamRole = &a
+			teamNames[a.TeamID] = a.TeamName
 		}
 		return nil
 	}
 
+	// The fleets are requested in the reverse order of the summary.
+	teams := []fleet.UserTeam{
+		{Team: fleet.Team{ID: 9}, Role: fleet.RoleMaintainer},
+		{Team: fleet.Team{ID: 7}, Role: fleet.RoleObserver},
+	}
 	_, _, err := svc.CreateUser(ctx, fleet.UserPayload{
 		Email:    new("new@example.com"),
 		Name:     new("New User"),
 		Password: new(test.GoodPassword),
-		Teams:    &[]fleet.UserTeam{{ID: 7, Role: fleet.RoleObserver}},
+		Teams:    &teams,
 	})
 	require.NoError(t, err)
-	require.NotNil(t, teamRole)
-	require.Equal(t, uint(7), teamRole.TeamID)
-	require.Equal(t, "Workstations", teamRole.TeamName)
+	require.Equal(t, map[uint]string{7: "Workstations", 9: "Servers"}, teamNames)
+	// the caller's payload is left as it was
+	require.Empty(t, teams[0].Name)
+	require.Empty(t, teams[1].Name)
 }
