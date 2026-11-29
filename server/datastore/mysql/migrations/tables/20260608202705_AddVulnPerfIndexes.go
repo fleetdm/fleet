@@ -54,7 +54,7 @@ func Up_20260608202705(tx *sql.Tx) error {
 	}
 
 	for _, s := range stmts {
-		if _, err := tx.Exec(s.sql); err != nil {
+		if err := execOnlineDDL(tx, s.sql); err != nil {
 			return fmt.Errorf("failed to add %s: %w", s.name, err)
 		}
 	}

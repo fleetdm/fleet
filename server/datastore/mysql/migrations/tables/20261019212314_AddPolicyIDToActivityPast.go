@@ -20,7 +20,7 @@ func Up_20261019212314(tx *sql.Tx) error {
 		}
 	}
 	if !indexExistsTx(tx, "activity_past", "idx_activity_past_policy_type_created") {
-		_, err := tx.Exec(`ALTER TABLE activity_past
+		err := execOnlineDDL(tx, `ALTER TABLE activity_past
 			ADD INDEX idx_activity_past_policy_type_created (policy_id, activity_type, created_at DESC),
 			ALGORITHM=INPLACE, LOCK=NONE`)
 		if err != nil {

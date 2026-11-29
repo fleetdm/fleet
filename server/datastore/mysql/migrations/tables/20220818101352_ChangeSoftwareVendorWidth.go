@@ -15,7 +15,7 @@ func Up_20220818101352(tx *sql.Tx) error {
 	// Add temp column.
 	//-----------------
 	if !columnExists(tx, "software", "vendor_wide") {
-		if _, err := tx.Exec(
+		if err := execOnlineDDL(tx,
 			`ALTER TABLE software ADD COLUMN vendor_wide varchar(114) DEFAULT '' NOT NULL, ALGORITHM=INPLACE, LOCK=NONE`); err != nil {
 			return errors.Wrapf(err, "creating temp column for vendor")
 		}
@@ -48,14 +48,14 @@ func Up_20220818101352(tx *sql.Tx) error {
 	//------------------
 	// Rename old column
 	//------------------
-	if _, err := tx.Exec(`ALTER TABLE software CHANGE vendor vendor_old varchar(32) DEFAULT '' NOT NULL, ALGORITHM=INPLACE, LOCK=NONE`); err != nil {
+	if err := execOnlineDDL(tx, `ALTER TABLE software CHANGE vendor vendor_old varchar(32) DEFAULT '' NOT NULL, ALGORITHM=INPLACE, LOCK=NONE`); err != nil {
 		return errors.Wrapf(err, "renaming old column")
 	}
 
 	// ---------------
 	// Rename new column
 	// ---------------
-	if _, err := tx.Exec(
+	if err := execOnlineDDL(tx,
 		`ALTER TABLE software CHANGE vendor_wide vendor varchar(114) DEFAULT '' NOT NULL, ALGORITHM=INPLACE, LOCK=NONE`); err != nil {
 		return errors.Wrapf(err, "renaming new column")
 	}

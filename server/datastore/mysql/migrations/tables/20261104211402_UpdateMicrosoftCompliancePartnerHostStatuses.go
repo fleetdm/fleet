@@ -45,7 +45,7 @@ func Up_20261104211402(tx *sql.Tx) error {
 		}
 	}
 	if !indexExistsTx(tx, "microsoft_compliance_partner_host_statuses", "idx_microsoft_compliance_partner_host_statuses_device_id") {
-		if _, err := tx.Exec(`ALTER TABLE microsoft_compliance_partner_host_statuses
+		if err := execOnlineDDL(tx, `ALTER TABLE microsoft_compliance_partner_host_statuses
 			ADD INDEX idx_microsoft_compliance_partner_host_statuses_device_id (device_id),
 			ALGORITHM=INPLACE, LOCK=NONE`); err != nil {
 			return fmt.Errorf("add device_id index to microsoft_compliance_partner_host_statuses: %w", err)

@@ -35,7 +35,7 @@ FROM software_cpe sc
 }
 
 func _20230329161600_add_unq_constraint(tx *sql.Tx) error {
-	_, err := tx.Exec(`
+	err := execOnlineDDL(tx, `
 	ALTER TABLE software_cpe ADD CONSTRAINT unq_software_id UNIQUE (software_id), ALGORITHM=INPLACE, LOCK=NONE;
 `)
 	if err != nil {

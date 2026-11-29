@@ -1,0 +1,1 @@
+- Retried nonblocking schema changes with a shared lock when Percona XtraDB Cluster rejects the nonblocking lock.

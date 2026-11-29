@@ -40,7 +40,7 @@ func Up_20220831100036(tx *sql.Tx) error {
 			removeFkStmt := fmt.Sprintf(`
 				ALTER TABLE software_cve DROP FOREIGN KEY %s, ALGORITHM=INPLACE, LOCK=NONE;
 			`, fkName)
-			_, err := tx.Exec(removeFkStmt)
+			err := execOnlineDDL(tx, removeFkStmt)
 			if err != nil {
 				return errors.Wrapf(err, "removing cpe_id FK from software_cve")
 			}
@@ -51,7 +51,7 @@ func Up_20220831100036(tx *sql.Tx) error {
 	const removeUnqStmt = `
 ALTER TABLE software_cve DROP INDEX unique_cpe_cve, ALGORITHM=INPLACE, LOCK=NONE;
 `
-	_, err := tx.Exec(removeUnqStmt)
+	err := execOnlineDDL(tx, removeUnqStmt)
 	if err != nil {
 		return errors.Wrapf(err, "removing uniq cpe_id constraint from software_cve")
 	}
@@ -59,7 +59,7 @@ ALTER TABLE software_cve DROP INDEX unique_cpe_cve, ALGORITHM=INPLACE, LOCK=NONE
 	const removeColStmt = `
 ALTER TABLE software_cve DROP COLUMN cpe_id, ALGORITHM=INPLACE, LOCK=NONE;
 `
-	_, err = tx.Exec(removeColStmt)
+	err = execOnlineDDL(tx, removeColStmt)
 	if err != nil {
 		return errors.Wrapf(err, "removing cpe_id column from software_cve")
 	}
