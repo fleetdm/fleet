@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "3.1.1",
+      "version": "3.1.2",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'eu.exelban.Stats';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'eu.exelban.Stats' AND version_compare(bundle_short_version, '3.1.1') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'eu.exelban.Stats' AND version_compare(bundle_short_version, '3.1.2') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'eu.exelban.Stats' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://github.com/exelban/stats/releases/download/v3.1.1/Stats.dmg",
+      "installer_url": "https://github.com/exelban/stats/releases/download/v3.1.2/Stats.dmg",
       "install_script_ref": "f1fb486e",
       "uninstall_script_ref": "e3b82701",
-      "sha256": "2fbe64690251e5c92102a2091052c76f440561397fcb7e0246821c331386bdd9",
+      "sha256": "9fb5b95bc5dbe28767e88aff3c54e033cb25d5ca14332ac40e24f03a82f2bc44",
       "default_categories": [
         "Productivity"
       ]
