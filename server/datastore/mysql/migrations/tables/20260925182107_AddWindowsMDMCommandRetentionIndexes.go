@@ -16,7 +16,7 @@ func Up_20260925182107(tx *sql.Tx) error {
 	// INPLACE/NONE so a server that cannot build it online fails instead of
 	// silently copying a table that can hold hundreds of millions of rows.
 	if !indexExistsTx(tx, "windows_mdm_responses", "idx_windows_mdm_responses_created_at") {
-		if err := execOnlineDDL(tx, `
+		if _, err := tx.Exec(`
 			ALTER TABLE windows_mdm_responses
 			ALGORITHM=INPLACE, LOCK=NONE,
 			ADD KEY idx_windows_mdm_responses_created_at (created_at)
@@ -26,7 +26,7 @@ func Up_20260925182107(tx *sql.Tx) error {
 	}
 
 	if !indexExistsTx(tx, "windows_mdm_commands", "idx_windows_mdm_commands_created_at") {
-		if err := execOnlineDDL(tx, `
+		if _, err := tx.Exec(`
 			ALTER TABLE windows_mdm_commands
 			ALGORITHM=INPLACE, LOCK=NONE,
 			ADD KEY idx_windows_mdm_commands_created_at (created_at)

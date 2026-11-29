@@ -14,7 +14,7 @@ func init() {
 func Up_20220704101843(tx *sql.Tx) error {
 	if !columnExists(tx, "software_cve", "software_id") {
 
-		err := execOnlineDDL(tx, `
+		_, err := tx.Exec(`
 	ALTER TABLE software_cve ADD COLUMN software_id bigint(20) UNSIGNED NULL, ALGORITHM=INPLACE, LOCK=NONE;
 `)
 		if err != nil {
@@ -66,7 +66,7 @@ WHERE cve.software_id IS NULL AND cve.id >= ? AND cve.id < ?;`
 
 	const indexStmt = `
 ALTER TABLE software_cve ADD INDEX software_cve_software_id (software_id), ALGORITHM=INPLACE, LOCK=NONE;`
-	err := execOnlineDDL(tx, indexStmt)
+	_, err := tx.Exec(indexStmt)
 	if err != nil {
 		return errors.Wrapf(err, "adding index to software_id on software_cve table")
 	}

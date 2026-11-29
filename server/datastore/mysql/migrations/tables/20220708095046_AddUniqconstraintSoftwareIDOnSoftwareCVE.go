@@ -41,7 +41,7 @@ where
 }
 
 func addUniqConstraint(tx *sql.Tx) error {
-	err := execOnlineDDL(tx, `
+	_, err := tx.Exec(`
 	ALTER TABLE software_cve ADD CONSTRAINT unq_software_id_cve UNIQUE (software_id, cve), ALGORITHM=INPLACE, LOCK=NONE;
 `)
 	if err != nil {

@@ -10,10 +10,8 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/VividCortex/mysqlerr"
 	"github.com/fleetdm/fleet/v4/server/fleet"
 	"github.com/fleetdm/fleet/v4/server/goose"
-	"github.com/go-sql-driver/mysql"
 	"github.com/jmoiron/sqlx"
 	"github.com/pkg/errors"
 )
@@ -268,7 +266,7 @@ func addIndexesTx(tx *sql.Tx, table string, indexes ...indexDef) error {
 		return nil
 	}
 	stmt := fmt.Sprintf("ALTER TABLE %s %s, ALGORITHM=INPLACE, LOCK=NONE", table, strings.Join(clauses, ", "))
-	if err := execOnlineDDL(tx, stmt); err != nil {
+	if _, err := tx.Exec(stmt); err != nil {
 		return fmt.Errorf("failed to add indexes to %s: %w", table, err)
 	}
 	return nil
@@ -276,26 +274,6 @@ func addIndexesTx(tx *sql.Tx, table string, indexes ...indexDef) error {
 
 // updateAppConfigJSON updates the `json_value` stored in the `app_config_json` after applying the
 // supplied callback to the current config object.
-// execOnlineDDL preserves nonblocking DDL on MySQL. Percona XtraDB Cluster
-// requires a shared lock for in-place ALTER TABLE to avoid a Galera deadlock.
-func execOnlineDDL(tx *sql.Tx, statement string) error {
-	_, err := tx.Exec(statement)
-	var mysqlErr *mysql.MySQLError
-	if !errors.As(err, &mysqlErr) || mysqlErr.Number != mysqlerr.ER_ALTER_OPERATION_NOT_SUPPORTED ||
-		!strings.HasPrefix(mysqlErr.Message, "LOCK=NONE is not supported") {
-		return err
-	}
-
-	var versionComment string
-	if versionErr := tx.QueryRow("SELECT @@version_comment").Scan(&versionComment); versionErr != nil ||
-		!strings.HasPrefix(versionComment, "Percona XtraDB Cluster") {
-		return err
-	}
-
-	_, err = tx.Exec(strings.Replace(statement, "LOCK=NONE", "LOCK=SHARED", 1))
-	return err
-}
-
 func updateAppConfigJSON(tx *sql.Tx, fn func(config *fleet.AppConfig) error) error {
 	var raw []byte
 	row := tx.QueryRow(`SELECT json_value FROM app_config_json LIMIT 1`)

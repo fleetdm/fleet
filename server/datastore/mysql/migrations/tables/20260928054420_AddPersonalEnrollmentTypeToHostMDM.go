@@ -60,7 +60,7 @@ ALTER TABLE host_mdm
 		return err
 	}
 	if indexExistsTx(tx, "host_mdm", "host_mdm_enrolled_installed_from_dep_is_personal_enrollment_idx") {
-		if err := execOnlineDDL(tx, `ALTER TABLE host_mdm DROP INDEX host_mdm_enrolled_installed_from_dep_is_personal_enrollment_idx, ALGORITHM=INPLACE, LOCK=NONE`); err != nil {
+		if _, err := tx.Exec(`ALTER TABLE host_mdm DROP INDEX host_mdm_enrolled_installed_from_dep_is_personal_enrollment_idx, ALGORITHM=INPLACE, LOCK=NONE`); err != nil {
 			return fmt.Errorf("drop host_mdm enrollment index: %w", err)
 		}
 	}

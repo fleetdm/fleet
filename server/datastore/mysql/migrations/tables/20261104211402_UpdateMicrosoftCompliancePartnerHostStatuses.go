@@ -2,7 +2,12 @@ package tables
 
 import (
 	"database/sql"
+	"errors"
 	"fmt"
+	"strings"
+
+	"github.com/VividCortex/mysqlerr"
+	"github.com/go-sql-driver/mysql"
 )
 
 func init() {
@@ -45,9 +50,22 @@ func Up_20261104211402(tx *sql.Tx) error {
 		}
 	}
 	if !indexExistsTx(tx, "microsoft_compliance_partner_host_statuses", "idx_microsoft_compliance_partner_host_statuses_device_id") {
-		if err := execOnlineDDL(tx, `ALTER TABLE microsoft_compliance_partner_host_statuses
+		const addDeviceIDIndex = `ALTER TABLE microsoft_compliance_partner_host_statuses
 			ADD INDEX idx_microsoft_compliance_partner_host_statuses_device_id (device_id),
-			ALGORITHM=INPLACE, LOCK=NONE`); err != nil {
+			ALGORITHM=INPLACE, LOCK=`
+		_, err := tx.Exec(addDeviceIDIndex + "NONE")
+		var mysqlErr *mysql.MySQLError
+		if errors.As(err, &mysqlErr) &&
+			mysqlErr.Number == mysqlerr.ER_ALTER_OPERATION_NOT_SUPPORTED &&
+			strings.HasPrefix(mysqlErr.Message, "LOCK=NONE is not supported") {
+			// Percona XtraDB Cluster requires a shared lock for this in-place ALTER.
+			var versionComment string
+			if versionErr := tx.QueryRow("SELECT @@version_comment").Scan(&versionComment); versionErr == nil &&
+				strings.HasPrefix(versionComment, "Percona XtraDB Cluster") {
+				_, err = tx.Exec(addDeviceIDIndex + "SHARED")
+			}
+		}
+		if err != nil {
 			return fmt.Errorf("add device_id index to microsoft_compliance_partner_host_statuses: %w", err)
 		}
 	}

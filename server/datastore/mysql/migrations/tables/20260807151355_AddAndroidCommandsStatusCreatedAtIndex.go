@@ -28,7 +28,7 @@ func Up_20260807151355(tx *sql.Tx) error {
 	stmt := `ALTER TABLE mdm_android_commands
 		ADD INDEX idx_mdm_android_commands_status_created_at (status, created_at),
 		ALGORITHM=INPLACE, LOCK=NONE`
-	if err := execOnlineDDL(tx, stmt); err != nil {
+	if _, err := tx.Exec(stmt); err != nil {
 		return fmt.Errorf("failed to add idx_mdm_android_commands_status_created_at: %w", err)
 	}
 	return nil

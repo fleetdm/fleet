@@ -18,7 +18,7 @@ func Up_20261021123036(tx *sql.Tx) error {
 		}
 	}
 	if !indexExistsTx(tx, "software", "idx_software_ai_tool_title_id") {
-		if err := execOnlineDDL(tx, `ALTER TABLE software ADD INDEX idx_software_ai_tool_title_id (ai_tool, title_id), ALGORITHM=INPLACE, LOCK=NONE`); err != nil {
+		if _, err := tx.Exec(`ALTER TABLE software ADD INDEX idx_software_ai_tool_title_id (ai_tool, title_id), ALGORITHM=INPLACE, LOCK=NONE`); err != nil {
 			return fmt.Errorf("adding idx_software_ai_tool_title_id to software: %w", err)
 		}
 	}

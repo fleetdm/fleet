@@ -1,1 +1,1 @@
-- Retried nonblocking schema changes with a shared lock when Percona XtraDB Cluster rejects the nonblocking lock.
+- Fixed the device ID index migration on Percona XtraDB Cluster by retrying it with a shared lock.

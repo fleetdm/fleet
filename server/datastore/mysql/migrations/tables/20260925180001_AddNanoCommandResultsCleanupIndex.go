@@ -27,7 +27,7 @@ func Up_20260925180001(tx *sql.Tx) error {
 	}
 
 	stmt := fmt.Sprintf("ALTER TABLE %s %s, ALGORITHM=INPLACE, LOCK=NONE", table, strings.Join(clauses, ", "))
-	if err := execOnlineDDL(tx, stmt); err != nil {
+	if _, err := tx.Exec(stmt); err != nil {
 		return fmt.Errorf("failed to replace status index on %s: %w", table, err)
 	}
 	return nil

@@ -26,7 +26,7 @@ func Up_20260902083032(tx *sql.Tx) error {
 	stmt := `ALTER TABLE nano_enrollments
 		ADD INDEX idx_nano_enrollments_enabled (enabled),
 		ALGORITHM=INPLACE, LOCK=NONE`
-	if err := execOnlineDDL(tx, stmt); err != nil {
+	if _, err := tx.Exec(stmt); err != nil {
 		return fmt.Errorf("failed to add idx_nano_enrollments_enabled: %w", err)
 	}
 	return nil
