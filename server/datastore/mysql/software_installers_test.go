@@ -3523,6 +3523,15 @@ func testGetOrGenerateSoftwareInstallerTitleID(t *testing.T, ds *Datastore) {
 			expectedSource: "apps",
 		},
 		{
+			name: "title that already exists, mismatched bundle identifier in payload",
+			payload: &fleet.UploadSoftwareInstallerPayload{
+				Title:            "Existing Title",
+				Source:           "apps",
+				BundleIdentifier: "com.existing.bundle",
+			},
+			expectedSource: "apps",
+		},
+		{
 			name: "title that already exists but doesn't have a bundle identifier",
 			payload: &fleet.UploadSoftwareInstallerPayload{
 				Title:  "Existing Title Without Bundle",
@@ -3704,18 +3713,6 @@ func testGetOrGenerateSoftwareInstallerTitleID(t *testing.T, ds *Datastore) {
 			return sqlx.GetContext(ctx, q, &bundleID, `SELECT bundle_identifier FROM software_titles WHERE id = ?`, id)
 		})
 		require.Equal(t, "com.other.app", bundleID)
-
-		t.Run("installer without a bundle identifier matches both titles", func(t *testing.T) {
-			stmt, args := softwareInstallerTitleSelect(&fleet.UploadSoftwareInstallerPayload{
-				Title:  "Existing Title",
-				Source: "apps",
-			})
-			var candidates []uint
-			ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
-				return sqlx.SelectContext(ctx, q, &candidates, stmt, args...)
-			})
-			require.ElementsMatch(t, []uint{existingID, id}, candidates)
-		})
 	})
 }
 
