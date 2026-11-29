@@ -2760,6 +2760,10 @@ func (a ActivityTypeAddedLabelToHost) ActivityName() string {
 	return "added_label_to_host"
 }
 
+func (a ActivityTypeAddedLabelToHost) HostIDs() []uint {
+	return []uint{a.HostID}
+}
+
 type ActivityTypeRemovedLabelFromHost struct {
 	HostID          uint   `json:"host_id"`
 	HostDisplayName string `json:"host_display_name"`
@@ -2769,6 +2773,10 @@ type ActivityTypeRemovedLabelFromHost struct {
 
 func (a ActivityTypeRemovedLabelFromHost) ActivityName() string {
 	return "removed_label_from_host"
+}
+
+func (a ActivityTypeRemovedLabelFromHost) HostIDs() []uint {
+	return []uint{a.HostID}
 }
 
 type ActivityTypeAddedSelfServiceCategory struct {

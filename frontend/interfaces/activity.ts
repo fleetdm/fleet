@@ -314,7 +314,9 @@ export type IHostPastActivityType =
   | ActivityType.InstalledOptInConfigurationProfile
   | ActivityType.UninstalledOptInConfigurationProfile
   | ActivityType.ResetPolicy
-  | ActivityType.HostEnrollmentRejected;
+  | ActivityType.HostEnrollmentRejected
+  | ActivityType.AddedLabelToHost
+  | ActivityType.RemovedLabelFromHost;
 
 /** This is a subset of ActivityType that are shown only for the host upcoming activities */
 export type IHostUpcomingActivityType =
