@@ -13,12 +13,16 @@ on:
       - prepare-*
     paths:
       - "orbit/**.go"
+      - "ee/orbit/**.go"
+      - "pkg/**.go"
       - "client/**.go"
       - "tools/tuf/test/**"
       - ".github/workflows/fleet-and-orbit.yml"
   pull_request:
     paths:
       - "orbit/**.go"
+      - "ee/orbit/**.go"
+      - "pkg/**.go"
       - "client/**.go"
       - "tools/tuf/test/**"
       - ".github/workflows/fleet-and-orbit.yml"
