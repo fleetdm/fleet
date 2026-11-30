@@ -85,6 +85,7 @@ func TestReconcileProfiles(t *testing.T) {
 		{"PolicyPatchQuotaErrorsAreRetried", testPolicyPatchQuotaErrorsAreRetried},
 		{"DevicePatchQuotaErrorsAreRetried", testDevicePatchQuotaErrorsAreRetried},
 		{"QuotaErrorKeepsReconcileCursor", testQuotaErrorKeepsReconcileCursor},
+		{"QuotaErrorResumesAfterSentHosts", testQuotaErrorResumesAfterSentHosts},
 		{"HostsWithAddRemoveUpdateProfiles", testHostsWithAddRemoveUpdateProfiles},
 		{"HostsWithLabelProfiles", testHostsWithLabelProfiles},
 		{"CertificateTemplates", testCertificateTemplates},
@@ -596,6 +597,74 @@ func testQuotaErrorKeepsReconcileCursor(t *testing.T, ds fleet.Datastore, client
 	quotaExceeded = false
 	reconcile()
 	require.Equal(t, min(h1.UUID, h2.UUID), cursorDS.cursor)
+}
+
+func testQuotaErrorResumesAfterSentHosts(t *testing.T, ds fleet.Datastore, client *mock.Client, _ *profileReconciler) {
+	ctx := t.Context()
+
+	appConfig, err := ds.AppConfig(ctx)
+	require.NoError(t, err)
+	origAndroidEnabled := appConfig.MDM.AndroidEnabledAndConfigured
+	appConfig.MDM.AndroidEnabledAndConfigured = true
+	require.NoError(t, ds.SaveAppConfig(ctx, appConfig))
+	t.Cleanup(func() {
+		appConfig.MDM.AndroidEnabledAndConfigured = origAndroidEnabled
+		require.NoError(t, ds.SaveAppConfig(context.WithoutCancel(ctx), appConfig))
+	})
+
+	h1 := createAndroidHost(t, ds, 1)
+	h2 := createAndroidHost(t, ds, 2)
+	firstHost, secondHost := h1, h2
+	if secondHost.UUID < firstHost.UUID {
+		firstHost, secondHost = secondHost, firstHost
+	}
+
+	// only the second host in cursor order hits the quota
+	quotaExceeded := true
+	var patchedPolicyNames []string
+	client.EnterprisesPoliciesPatchFunc = func(ctx context.Context, policyName string, policy *androidmanagement.Policy, _ androidmgmt.PoliciesPatchOpts) (*androidmanagement.Policy, error) {
+		patchedPolicyNames = append(patchedPolicyNames, policyName)
+		if quotaExceeded && strings.HasSuffix(policyName, secondHost.UUID) {
+			return nil, &googleapi.Error{Code: http.StatusTooManyRequests, Message: "Quota exceeded"}
+		}
+		policy.Version = 1
+		return policy, nil
+	}
+	client.EnterprisesDevicesPatchFunc = func(ctx context.Context, _ string, device *androidmanagement.Device) (*androidmanagement.Device, error) {
+		return device, nil
+	}
+
+	p1, err := ds.NewMDMAndroidConfigProfile(ctx, *androidProfileForTest("p1"), nil)
+	require.NoError(t, err)
+
+	cursorDS := &reconcileCursorDatastore{Datastore: ds}
+	reconcile := func() {
+		err := ReconcileProfilesWithClient(ctx, cursorDS, slog.New(slog.DiscardHandler), "", client, config.AndroidAgentConfig{
+			Package:       "com.fleetdm.agent",
+			SigningSHA256: "abc123def456",
+		}, 0, nil)
+		require.NoError(t, err)
+	}
+
+	// the first host is sent and saved, the second is left as it was, and the
+	// next run resumes after the first host
+	reconcile()
+	require.Len(t, patchedPolicyNames, 2)
+	require.Equal(t, firstHost.UUID, cursorDS.cursor)
+	assertHostProfiles(t, ds, []*fleet.MDMAndroidProfilePayload{
+		{HostUUID: firstHost.UUID, ProfileUUID: p1.ProfileUUID, ProfileName: p1.Name, Status: &fleet.MDMDeliveryPending, OperationType: fleet.MDMOperationTypeInstall, IncludedInPolicyVersion: new(1), PolicyRequestUUID: new(""), DeviceRequestUUID: new("")},
+	})
+
+	quotaExceeded = false
+	patchedPolicyNames = nil
+	reconcile()
+	require.Len(t, patchedPolicyNames, 1)
+	require.True(t, strings.HasSuffix(patchedPolicyNames[0], secondHost.UUID))
+	require.Empty(t, cursorDS.cursor)
+	assertHostProfiles(t, ds, []*fleet.MDMAndroidProfilePayload{
+		{HostUUID: firstHost.UUID, ProfileUUID: p1.ProfileUUID, ProfileName: p1.Name, Status: &fleet.MDMDeliveryPending, OperationType: fleet.MDMOperationTypeInstall, IncludedInPolicyVersion: new(1), PolicyRequestUUID: new(""), DeviceRequestUUID: new("")},
+		{HostUUID: secondHost.UUID, ProfileUUID: p1.ProfileUUID, ProfileName: p1.Name, Status: &fleet.MDMDeliveryPending, OperationType: fleet.MDMOperationTypeInstall, IncludedInPolicyVersion: new(1), PolicyRequestUUID: new(""), DeviceRequestUUID: new("")},
+	})
 }
 
 // reconcileCursorDatastore keeps the reconcile cursor in memory, since the

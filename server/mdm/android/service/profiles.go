@@ -90,15 +90,20 @@ func ReconcileProfilesWithClient(ctx context.Context, ds fleet.Datastore, logger
 	hostCount, err := reconciler.ReconcileProfiles(ctx, cursor, batchSize)
 
 	var nextCursor string
-	if batchSize > 0 && hostCount >= batchSize {
+	switch {
+	case reconciler.profileSendsStoppedByQuota:
+		// Resume after the hosts sent before the quota error, so a window that
+		// keeps hitting the quota doesn't hold back the hosts after it.
+		nextCursor = cmp.Or(reconciler.lastSentHostUUID, cursor)
+	case batchSize > 0 && hostCount >= batchSize:
 		// reconciler returns hostCount matching the number of distinct
 		// host UUIDs it processed; advance past them.
 		nextCursor = reconciler.lastHostUUID
 	}
 
-	// On success, advance the cursor. On failure or a quota stop, leave it where
-	// it was so the next tick retries the same host window.
-	if err == nil && !reconciler.stoppedByQuota && cursor != nextCursor {
+	// On success, advance the cursor. On failure, leave it where it was
+	// so the next tick retries the same host window.
+	if err == nil && cursor != nextCursor {
 		if cerr := ds.SetMDMAndroidReconcileCursor(ctx, nextCursor); cerr != nil {
 			logger.WarnContext(ctx, "failed to advance android MDM reconcile cursor", "err", cerr)
 		}
@@ -134,13 +139,16 @@ type profileReconciler struct {
 
 	// appInstallsToUpsert and appInstallsToRemove collect the changed app
 	// installs of every host during the run, saved together at the end
-	appInstallsToUpsert []fleet.HostAndroidSoftwareInstall
-	appInstallsToRemove []fleet.HostAndroidSoftwareInstall
-	appSentHostIDs      []uint
+	appInstallsToUpsert    []fleet.HostAndroidSoftwareInstall
+	appInstallsToRemove    []fleet.HostAndroidSoftwareInstall
+	appSendsStoppedByQuota bool
+	appSentHostIDs         []uint
 
-	// stoppedByQuota is set once AMAPI returns a 429 during the run. The hosts
-	// not sent yet are left untouched, so a later run sends them.
-	stoppedByQuota bool
+	// profileSendsStoppedByQuota is set when a host's profile send gets a 429.
+	// The hosts after it are left untouched and the next run resumes after
+	// lastSentHostUUID, the last host sent before it.
+	profileSendsStoppedByQuota bool
+	lastSentHostUUID           string
 }
 
 func getClientAuthenticationSecret(ctx context.Context, ds fleet.Datastore) (string, error) {
@@ -155,7 +163,9 @@ func getClientAuthenticationSecret(ctx context.Context, ds fleet.Datastore) (str
 }
 
 func (r *profileReconciler) ReconcileProfiles(ctx context.Context, cursor string, batchSize int) (int, error) {
-	r.stoppedByQuota = false
+	r.profileSendsStoppedByQuota = false
+	r.appSendsStoppedByQuota = false
+	r.lastSentHostUUID = ""
 	if err := r.reconcileCertificateTemplates(ctx); err != nil {
 		return 0, ctxerr.Wrap(ctx, err, "reconcile certificate templates")
 	}
@@ -231,23 +241,24 @@ func (r *profileReconciler) ReconcileProfiles(ctx context.Context, cursor string
 		return 0, ctxerr.Wrap(ctx, err, "build android app lists to send")
 	}
 
+	// Hosts are sent in cursor order, so a quota error stops the run at a point the next run can resume from
 	var bulkHostProfs []*fleet.MDMAndroidProfilePayload
-	for hostUUID, toInstallProfs := range profilesByHostUUID {
+	for _, hostUUID := range slices.Sorted(maps.Keys(allHostUUIDs)) {
 		toRemove := toRemoveByHostUUID[hostUUID]
-		bulkProfs, err := r.sendHostProfiles(ctx, hostUUID, toInstallProfs, toRemove, profilesContents, certAliases, allCertStatuses[hostUUID], appListsByHostUUID)
+		var bulkProfs []*fleet.MDMAndroidProfilePayload
+		if toInstallProfs := profilesByHostUUID[hostUUID]; len(toInstallProfs) > 0 {
+			bulkProfs, err = r.sendHostProfiles(ctx, hostUUID, toInstallProfs, toRemove, profilesContents, certAliases, allCertStatuses[hostUUID], appListsByHostUUID)
+		} else {
+			// the host only has profiles to remove
+			bulkProfs, err = r.sendHostProfiles(ctx, hostUUID, nil, toRemove, nil, nil, nil, appListsByHostUUID)
+		}
 		if err != nil {
 			return 0, ctxerr.Wrapf(ctx, err, "send profiles for host %s", hostUUID)
 		}
-		bulkHostProfs = append(bulkHostProfs, bulkProfs...)
-		delete(toRemoveByHostUUID, hostUUID)
-	}
-
-	// if there are hosts with only profiles to remove, process them too
-	for hostUUID, toRemove := range toRemoveByHostUUID {
-		bulkProfs, err := r.sendHostProfiles(ctx, hostUUID, nil, toRemove, nil, nil, nil, appListsByHostUUID)
-		if err != nil {
-			return 0, ctxerr.Wrapf(ctx, err, "send profiles for host %s", hostUUID)
+		if r.profileSendsStoppedByQuota {
+			break
 		}
+		r.lastSentHostUUID = hostUUID
 		bulkHostProfs = append(bulkHostProfs, bulkProfs...)
 	}
 
@@ -289,11 +300,6 @@ func (r *profileReconciler) sendHostProfiles(
 	appListsByHostUUID map[string]*androidAppList,
 ) ([]*fleet.MDMAndroidProfilePayload, error) {
 	const maxRequestFailures = 3
-
-	// Return no rows, so the host's profiles keep their state and fail count and the next run sends them again
-	if r.stoppedByQuota {
-		return nil, nil
-	}
 
 	// We need a deterministic order to merge the profiles, and I opted to go by
 	// name, alphabetically ascending, as it's simple, deterministic (names are
@@ -527,7 +533,8 @@ func (r *profileReconciler) sendHostProfiles(
 	// A quota error doesn't count toward maxRequestFailures; it stops the run
 	// and leaves this host's profiles and app list for the next one.
 	if policyReq.StatusCode == http.StatusTooManyRequests {
-		r.stoppedByQuota = true
+		r.profileSendsStoppedByQuota = true
+		r.appSendsStoppedByQuota = true
 		return nil, nil
 	}
 
@@ -598,8 +605,10 @@ func (r *profileReconciler) sendHostProfiles(
 		if err != nil {
 			return nil, ctxerr.Wrapf(ctx, err, "patch device for host %s", hostUUID)
 		}
+		// The app list was saved above, because the policy patch that sent it succeeded
 		if deviceReq.StatusCode == http.StatusTooManyRequests {
-			r.stoppedByQuota = true
+			r.profileSendsStoppedByQuota = true
+			r.appSendsStoppedByQuota = true
 			return nil, nil
 		}
 
