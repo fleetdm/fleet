@@ -421,13 +421,7 @@ jobs:
 
       - name: Stop TUF tunnel connector
         if: always()
-        run: |
-          pkill cloudflared || true
-          # run-server deletes the tunnels; if this job fails, run-server never runs, so delete them here.
-          if [ "${{ job.status }}" != "success" ] && [ -f cert.pem ]; then
-            cloudflared tunnel --origincert cert.pem delete --force ${{ needs.gen.outputs.tuf_subdomain }} || true
-            cloudflared tunnel --origincert cert.pem delete --force ${{ needs.gen.outputs.subdomain }} || true
-          fi
+        run: pkill cloudflared || true
 
       - name: Build orbit N+1
         env:
@@ -470,6 +464,16 @@ jobs:
           name: fleet-windows-amd64.msi
           path: |
             fleet-windows-amd64.msi
+
+      # Last step so it covers failures in any earlier step: run-server deletes the tunnels,
+      # but it is skipped when this job fails.
+      - name: Delete tunnels on failure
+        if: failure() || cancelled()
+        run: |
+          if [ -f cert.pem ]; then
+            cloudflared tunnel --origincert cert.pem delete --force ${{ needs.gen.outputs.tuf_subdomain }} || true
+            cloudflared tunnel --origincert cert.pem delete --force ${{ needs.gen.outputs.subdomain }} || true
+          fi
 
   orbit-macos:
     permissions:
