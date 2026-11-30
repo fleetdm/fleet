@@ -380,7 +380,7 @@ To make a change to Fleet:
 
 Occasionally, a contributor outside of the [product groups](https://fleetdm.com/handbook/product-groups#current-product-groups) (open source contributor, member of the Customer Success team, etc.) will implement a change that was prioritized and drafted. On the user story for these changes, add the relevant [product group label](https://fleetdm.com/handbook/company/product-groups#current-product-groups) and notify the product group's Engineering Manager to make sure the changes go through testing (QA) before release.
 
-When an [open source contributor](https://fleetdm.com/handbook/company#open-source) proposes a change in the form of a pull request (PR), the PR will be [reviewed](https://fleetdm.com/handbook/engineering#review-a-community-pull-request) and then merged or closed.
+When an [open source contributor](https://fleetdm.com/handbook/company#open-source) proposes a change in the form of a pull request (PR), the PR will be [reviewed](https://fleetdm.com/handbook/company/product-groups#review-a-community-pull-request) and then merged or closed.
 
 ### Planned and unplanned changes
 
@@ -844,7 +844,7 @@ New engineers are added to the on-call rotation by their manager after they have
 **First-line response**
 - Community pull requests
 
-All PRs from the community are routed through the on-call engineer. Follow the process to [review a community pull request](https://fleetdm.com/handbook/engineering#review-a-community-pull-request).
+All PRs from the community are routed through the on-call engineer. Follow the process to [review a community pull request](https://fleetdm.com/handbook/company/product-groups#review-a-community-pull-request).
 
 > There is a small script to help show community PRs and issues in [oncall/oncall.sh](https://github.com/fleetdm/fleet/blob/main/tools/oncall/oncall.sh).
 
@@ -1211,6 +1211,18 @@ When selecting which bug to work on next, prioritize in the following order:
 Many open source contributions that start as a small, seemingly innocuous pull request come with lots of additional [unplanned work](https://fleetdm.com/handbook/company/development-groups#planned-and-unplanned-changes) down the road: unforeseen side effects, documentation, testing, potential breaking changes, database migrations, [and more](https://fleetdm.com/handbook/company/development-groups#defining-done).
 
 Thus, to ensure consistency, completeness, and secure development practices, no matter where a contribution comes from, Fleet will still follow the standard process for [drafting](https://fleetdm.com/handbook/company/development-groups#drafting) a feature when it comes from the community.
+
+
+### Review a community pull request
+
+Community pull requests (PRs) come from anyone outside the owning product group, including open source contributors, customers, and Fleeties. The goal is to never go more than one business day without responding to the contributor and routing the PR to the right person.
+
+1. **On-call triage**: The on-call engineer reviews every community PR first and assigns it to the owning product group's Engineering Manager (EM). Fleeties who already know the owning group can assign the EM directly.
+2. **Classification**: The EM decides what type of change it is: bug fix, reliability improvement, product change, or something else. A product change is anything that changes the UI, user-facing behavior, REST API responses or endpoints, configuration options, CLI commands, or the meaning of the documentation. The EM assigns product changes to the product group's Product Designer (PD) and keeps everything else.
+3. **Decision**: The PD decides whether to pursue product changes, using the same [criteria for prioritization](https://fleetdm.com/handbook/company/product-groups#criteria-for-prioritization) as any other request. The EM decides on bug fixes, typo fixes, minor documentation improvements, and reliability improvements. If the problem the contributor is solving isn't clear, ask them in a PR comment.
+4. **If we're not going to pursue it**: Thank the contributor, explain why, invite them to file a [feature request](https://github.com/fleetdm/fleet/issues/new?assignees=&labels=%3Aproduct&projects=&template=feature-request.md&title=) if they haven't already, and close the PR.
+5. **If we're going to pursue it**: Create an issue using the relevant [work item](https://fleetdm.com/handbook/company/product-groups#work-items) template and link it to the PR. The issue moves across the product group's board following the [standard process](https://fleetdm.com/handbook/company/product-groups#how-issues-move). For product changes, the PD [drafts](https://fleetdm.com/handbook/company/product-groups#drafting) the change like any other story, including wireframes for UI changes and updates to the reference docs. Then the PD comments on the PR with the expected behavior so the contributor can update their changes, and assigns the PR back to the EM for code review.
+6. **Code review and testing**: Reviewers complete code review first, then check out the PR locally, run it, and verify the expected behavior.
 
 
 #### Stubs
