@@ -4,9 +4,12 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"math"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -380,4 +383,26 @@ func TestFileMarker(t *testing.T) {
 	require.NoError(t, err)
 	assert.True(t, ok)
 	assert.Equal(t, "first", line)
+}
+
+func TestNetProbeAndOfflineActions(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusForbidden) }))
+	defer srv.Close()
+	assert.False(t, newNetProbe(srv.URL).offline(t.Context()), "any HTTP answer means online")
+	dead := newNetProbe("http://127.0.0.1:1/")
+	assert.True(t, dead.offline(t.Context()))
+	assert.False(t, (*netProbe)(nil).offline(t.Context()))
+
+	var buf bytes.Buffer
+	events := newEventLog("test", &buf)
+	g := &guard{events: events, logger: slog.New(slog.DiscardHandler), api: &api{}}
+	s := &spec{ID: "X", Verb: "x", verb: fixedVerb{r: result{err: errors.New("dial tcp: no route to host")}}}
+	for range brokenTrip {
+		g.record(t.Context(), runOne(t.Context(), s, &env{net: dead}, events))
+	}
+	assert.Empty(t, g.tripped, "no-response failures while offline don't trip")
+	var e event
+	require.NoError(t, json.Unmarshal(bytes.SplitN(buf.Bytes(), []byte("\n"), 2)[0], &e))
+	assert.Equal(t, "skipped", e.Verdict)
+	assert.Contains(t, e.Error, "driver offline")
 }

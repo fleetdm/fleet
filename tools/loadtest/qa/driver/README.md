@@ -151,5 +151,10 @@ Fleet's own symptoms:
 - 10 of the last 20 actions getting a 5xx or no response;
 - a check metric with `trip: true` whose breach holds.
 
+A request that gets no response at all counts against Fleet only while `-net_probe_url` (a non-Fleet URL) answers:
+when the driver's own machine has no network (a laptop asleep or off the network), healthz readings aren't counted and
+failed actions are logged as skipped ("driver offline"). A gap of more than three healthz intervals (the machine slept)
+resets the healthz streak, and both are `warn` events.
+
 Database load alone doesn't trip it. Watch that separately: a busy reader during a vulnerabilities run is normal at
 a large population.

@@ -79,7 +79,7 @@ func summarize(w io.Writer, paths []string, from, to time.Time) error {
 						}
 					}
 				}
-			case "trip", "pause", "resume", "setup":
+			case "trip", "pause", "resume", "setup", "warn":
 				notes = append(notes, fmt.Sprintf("%s %s %s %s", e.Start, e.Kind, e.ID, e.Error))
 			}
 		}
@@ -137,7 +137,7 @@ func summarize(w io.Writer, paths []string, from, to time.Time) error {
 		_ = tw.Flush()
 	}
 	if len(notes) > 0 {
-		fmt.Fprintln(w, "\nTrips, pauses and setup failures:")
+		fmt.Fprintln(w, "\nTrips, pauses, warnings and setup failures:")
 		for _, n := range notes {
 			fmt.Fprintln(w, " ", n)
 		}

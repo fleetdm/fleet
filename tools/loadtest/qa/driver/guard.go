@@ -26,6 +26,7 @@ type guard struct {
 	onTrip    string     // shell command run once per trip
 	notifyURL string     // webhook (Slack incoming-webhook shape) told about each trip
 	api       *api
+	net       *netProbe
 	events    *eventLog
 	logger    *slog.Logger
 
@@ -109,6 +110,9 @@ func (g *guard) paused(ctx context.Context) (bool, string) {
 
 // record counts an action's outcome toward the broken-actions wire.
 func (g *guard) record(ctx context.Context, r result) {
+	if r.offline {
+		return
+	}
 	broken := r.err != nil && (r.status == 0 || r.status >= 500) && ctx.Err() == nil
 	g.mu.Lock()
 	g.recent = append(g.recent, broken)
@@ -127,16 +131,26 @@ func (g *guard) record(ctx context.Context, r result) {
 	}
 }
 
-// watchHealthz trips after healthzTrip readings in a row that fail or take healthzSlow or longer.
+// watchHealthz trips after healthzTrip readings in a row that fail or take healthzSlow or longer. A reading that got
+// no response while this machine has no network doesn't count, and neither does the streak from before a sleep.
 func (g *guard) watchHealthz(ctx context.Context) {
 	t := time.NewTicker(healthzEvery)
 	defer t.Stop()
+	last := time.Now()
+	offline := false
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-t.C:
 		}
+		if gap := wallSince(last); gap > 3*healthzEvery {
+			g.mu.Lock()
+			g.hzFails = 0
+			g.mu.Unlock()
+			g.events.write(event{Kind: "warn", Error: fmt.Sprintf("driver was suspended for %s (the machine slept?)", gap.Round(time.Second))})
+		}
+		last = time.Now()
 		hctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 		start := time.Now()
 		status, err := g.api.doAs(hctx, "", http.MethodGet, "/healthz", nil, nil, nil)
@@ -144,6 +158,17 @@ func (g *guard) watchHealthz(ctx context.Context) {
 		cancel()
 		if ctx.Err() != nil {
 			return
+		}
+		if err != nil && status == 0 && g.net.offline(ctx) {
+			if !offline {
+				g.events.write(event{Kind: "warn", Error: "driver offline: no network, healthz not counted: " + err.Error()})
+			}
+			offline = true
+			continue
+		}
+		if offline {
+			g.events.write(event{Kind: "warn", Error: "driver back online"})
+			offline = false
 		}
 		g.mu.Lock()
 		g.hz = append(g.hz, healthzReading{at: start, took: took, ok: err == nil && status == http.StatusOK})

@@ -176,6 +176,9 @@ func runOne(ctx context.Context, s *spec, e *env, events *eventLog) result {
 		ev.Verdict, ev.Error = "skipped", r.skip
 	case r.err != nil && ctx.Err() != nil: // cut short by the driver stopping, not by Fleet
 		ev.Verdict, ev.Error = "skipped", "driver stopped: "+r.err.Error()
+	case r.err != nil && r.status == 0 && e.net.offline(ctx):
+		r.offline = true
+		ev.Verdict, ev.Error = "skipped", "driver offline: "+r.err.Error()
 	case r.err != nil:
 		ev.Verdict, ev.Error = "broken", r.err.Error()
 	case r.slow || (s.budget > 0 && took > s.budget):

@@ -55,6 +55,7 @@ func run() error {
 		flLT         = flag.String("lt", "", "load-test instance, fleet-<terraform workspace>: its ECS cluster, Aurora cluster and log group carry this name; enables the checks that read AWS")
 		flRegion     = flag.String("aws_region", "us-east-2", "AWS region of the load test")
 		flLogJSON    = flag.Bool("log_json", false, "log as JSON lines on stderr (for CloudWatch Logs Insights)")
+		flNetProbe   = flag.String("net_probe_url", "https://sts.amazonaws.com/", "a non-Fleet URL that tells a lost network from Fleet not answering (empty: off)")
 	)
 	flag.Parse()
 	if *flSummary != "" {
@@ -156,9 +157,10 @@ func run() error {
 		api: a, url: *flURL, insecure: *flInsecure, stateDir: stateDir, logger: logger,
 		hosts:      &hostCache{api: a, every: 30 * time.Minute, logger: logger},
 		userPrefix: *flUserPrefix, userCount: *flUsers,
+		net: newNetProbe(*flNetProbe),
 	}
 
-	g := &guard{onTrip: *flOnTrip, api: a, events: events, logger: logger}
+	g := &guard{onTrip: *flOnTrip, api: a, net: e.net, events: events, logger: logger}
 	if *flStopFile != "" {
 		if g.stop, err = newStopMarker(ctx, *flStopFile, *flRegion); err != nil {
 			return err

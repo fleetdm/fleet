@@ -18,7 +18,9 @@ type result struct {
 	skip   string
 	slow   bool
 	took   time.Duration
-	detail map[string]any
+	// offline is set by runOne when the request got no response while this machine had no network: not Fleet's fault.
+	offline bool
+	detail  map[string]any
 }
 
 // verb is one kind of admin operation. A spec builds its own verb from its `with` block; setup runs once before
@@ -50,6 +52,7 @@ type env struct {
 	stateDir string
 	hosts    *hostCache
 	logger   *slog.Logger
+	net      *netProbe
 
 	userPrefix  string
 	userCount   int
