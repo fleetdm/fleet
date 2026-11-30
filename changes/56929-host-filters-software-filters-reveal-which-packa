@@ -1,0 +1,1 @@
+- Fixed `GET /hosts`, `GET /hosts/count`, and `GET /hosts/report` so the `software_installer_id`, `app_store_app_version_id`, and `software_status` filters no longer reveal through 400-vs-200 responses which packages or App Store apps exist in a fleet the user can't access.

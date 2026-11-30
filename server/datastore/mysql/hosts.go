@@ -1298,6 +1298,14 @@ func (ds *Datastore) applyHostFilters(
 		policyMembershipJoin = "LEFT " + policyMembershipJoin
 	}
 
+	// A viewer without access to opt.TeamFilter must not learn what's installed
+	// in it: the title/installer/vpp/status cross-checks below probe the target
+	// fleet's inventory and expose the result as 400 vs 200. whereFilterHostsByTeams
+	// already clamps their result to 0 hosts, so we skip the probes and let the
+	// query return the same empty result as policy_id or software_title_id would.
+	canAccessTeamFilter := opt.TeamFilter == nil ||
+		(filter.User != nil && (filter.User.HasAnyGlobalRole() || filter.User.HasAnyRoleInTeam(*opt.TeamFilter)))
+
 	softwareStatusJoin := ""
 	softwareFilter := "TRUE"
 	if opt.SoftwareVersionIDFilter != nil {
@@ -1305,7 +1313,7 @@ func (ds *Datastore) applyHostFilters(
 		whereParams = append(whereParams, *opt.SoftwareVersionIDFilter)
 	} else if opt.SoftwareTitleIDFilter != nil {
 		// Reject a version or package filter that isn't one of the title's in the fleet
-		if opt.AppStoreAppVersionIDFilter != nil {
+		if opt.AppStoreAppVersionIDFilter != nil && canAccessTeamFilter {
 			_, err := ds.GetVPPAppByTeamAndTitleID(ctx, opt.TeamFilter, *opt.SoftwareTitleIDFilter, *opt.AppStoreAppVersionIDFilter)
 			if err != nil {
 				if fleet.IsNotFound(err) {
@@ -1316,7 +1324,7 @@ func (ds *Datastore) applyHostFilters(
 				return "", nil, ctxerr.Wrap(ctx, err, "get app store app version for title")
 			}
 		}
-		if opt.SoftwareInstallerIDFilter != nil {
+		if opt.SoftwareInstallerIDFilter != nil && canAccessTeamFilter {
 			_, err := ds.GetSoftwareInstallerMetadataByTeamTitleAndInstallerID(ctx, opt.TeamFilter, *opt.SoftwareTitleIDFilter, *opt.SoftwareInstallerIDFilter, false)
 			if err != nil {
 				if fleet.IsNotFound(err) {
@@ -1330,7 +1338,7 @@ func (ds *Datastore) applyHostFilters(
 
 		// software (version) ID filter is mutually exclusive with software title ID
 		// so we're reusing the same filter to avoid adding unnecessary conditions.
-		if opt.SoftwareStatusFilter != nil {
+		if opt.SoftwareStatusFilter != nil && canAccessTeamFilter {
 			installerID, vppID, inHouseID, err := ds.installerAvailableForInstallForTeamAndTitleID(ctx, opt.TeamFilter, *opt.SoftwareTitleIDFilter)
 			switch {
 			case err != nil:
