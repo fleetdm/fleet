@@ -68,6 +68,7 @@ func TestSoftware(t *testing.T) {
 		{"UpdateHostBundleIDRenameOnlyNoNewSoftware", testUpdateHostBundleIDRenameOnlyNoNewSoftware},
 		{"UpdateHostBundleIDRenameWithNewSoftware", testUpdateHostBundleIDRenameWithNewSoftware},
 		{"UpdateHostBrowserExtensions", testUpdateHostBrowserExtensions},
+		{"UpdateHostSoftwareAfterMaintainedAppRename", testUpdateHostSoftwareAfterMaintainedAppRename},
 		{"ListSoftwareByHostIDShort", testListSoftwareByHostIDShort},
 		{"ListSoftwareVulnerabilitiesByHostIDsSource", testListSoftwareVulnerabilitiesByHostIDsSource},
 		{"InsertSoftwareVulnerability", testInsertSoftwareVulnerability},
@@ -2844,6 +2845,14 @@ func testListSoftwareByHostIDShort(t *testing.T, ds *Datastore) {
 	require.NoError(t, err)
 	require.NoError(t, ds.LoadHostSoftware(context.Background(), host1, false))
 	require.NoError(t, ds.LoadHostSoftware(context.Background(), host2, false))
+
+	for _, list := range [][]fleet.Software{software1, software2} {
+		for i := range list {
+			checksum, err := list[i].ComputeRawChecksum()
+			require.NoError(t, err)
+			list[i].Checksum = string(checksum)
+		}
+	}
 
 	software, err := ds.ListSoftwareByHostIDShort(context.Background(), host1.ID)
 	require.NoError(t, err)
@@ -12078,6 +12087,126 @@ func testUpdateHostBrowserExtensions(t *testing.T, ds *Datastore) {
 			require.Equal(t, "browser_plugins", s.Source)
 		}
 	}
+}
+
+// testUpdateHostSoftwareAfterMaintainedAppRename covers software stored under its
+// Fleet-maintained app name while hosts report it under another one.
+func testUpdateHostSoftwareAfterMaintainedAppRename(t *testing.T, ds *Datastore) {
+	ctx := t.Context()
+
+	type pathRow struct {
+		ID            uint   `db:"id"`
+		SoftwareID    uint   `db:"software_id"`
+		InstalledPath string `db:"installed_path"`
+	}
+	installedPaths := func(t *testing.T, host *fleet.Host) []pathRow {
+		var rows []pathRow
+		require.NoError(t, sqlx.SelectContext(ctx, ds.writer(ctx), &rows,
+			`SELECT id, software_id, installed_path FROM host_software_installed_paths WHERE host_id = ? ORDER BY installed_path`, host.ID))
+		return rows
+	}
+	ingest := func(t *testing.T, host *fleet.Host, paths map[string]string, report ...fleet.Software) *fleet.UpdateHostSoftwareDBResult {
+		reported := make(map[string]fleet.ExecutableHashes, len(report))
+		for _, sw := range report {
+			key := fleet.HostSoftwareInstalledPathKey{InstalledPath: paths[sw.Name], TeamIdentifier: "TEAMID", SoftwareUniqueStr: sw.ToUniqueStr()}
+			reported[key.String()] = nil
+		}
+		res, err := ds.UpdateHostSoftware(ctx, host.ID, report)
+		require.NoError(t, err)
+		require.NoError(t, ds.UpdateHostSoftwareInstalledPaths(ctx, host.ID, reported, res))
+		return res
+	}
+	// software_updated_at has one-second precision, so it is backdated rather than waited on.
+	past := time.Date(2020, 1, 1, 0, 0, 0, 0, time.UTC)
+	requireUnchanged := func(t *testing.T, host *fleet.Host, paths map[string]string, report ...fleet.Software) {
+		before := installedPaths(t, host)
+		ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+			_, err := q.ExecContext(ctx, `UPDATE host_updates SET software_updated_at = ? WHERE host_id = ?`, past, host.ID)
+			return err
+		})
+
+		res := ingest(t, host, paths, report...)
+		require.Empty(t, res.Deleted)
+		require.Empty(t, res.Inserted)
+		require.Equal(t, before, installedPaths(t, host))
+		var updatedAt time.Time
+		require.NoError(t, sqlx.GetContext(ctx, ds.writer(ctx), &updatedAt,
+			`SELECT software_updated_at FROM host_updates WHERE host_id = ?`, host.ID))
+		require.True(t, past.Equal(updatedAt), "software_updated_at changed to %s", updatedAt)
+	}
+
+	t.Run("renamed by the reconcile job", func(t *testing.T) {
+		host := test.NewHost(t, ds, "reconciled-host", "", "reconciled-host-key", "reconciled-host-uuid", time.Now())
+		zoom := func(name string) fleet.Software {
+			return fleet.Software{Name: name, Version: "6.0.0", Source: "apps", BundleIdentifier: "us.zoom.xos"}
+		}
+		chrome := fleet.Software{Name: "Google Chrome", Version: "130.0", Source: "apps", BundleIdentifier: "com.google.Chrome"}
+		paths := map[string]string{
+			"zoom.us":       "/Applications/zoom.us.app",
+			"Zoom Copy":     "/Applications/Zoom Copy.app",
+			"Google Chrome": "/Applications/Google Chrome.app",
+		}
+
+		res := ingest(t, host, paths, zoom("zoom.us"), chrome)
+		require.Len(t, res.Inserted, 2)
+		_, err := ds.UpsertMaintainedApp(ctx, &fleet.MaintainedApp{
+			Name: "Zoom", Slug: "zoom/darwin", Platform: "darwin", UniqueIdentifier: "us.zoom.xos",
+		})
+		require.NoError(t, err)
+		require.NoError(t, ds.ReconcileMaintainedAppSoftwareNames(ctx))
+		require.Equal(t, []string{"Zoom"}, softwareNames(t, ds, "us.zoom.xos"))
+
+		requireUnchanged(t, host, paths, zoom("zoom.us"), chrome)
+
+		// The app moves on disk: its path is replaced and the host stays linked to the same row.
+		before := installedPaths(t, host)
+		require.Len(t, before, 2)
+		zoomID := before[1].SoftwareID
+		moved := map[string]string{"zoom.us": "/Applications/Video/zoom.us.app", "Google Chrome": paths["Google Chrome"]}
+		res = ingest(t, host, moved, zoom("zoom.us"), chrome)
+		require.Empty(t, res.Deleted)
+		require.Empty(t, res.Inserted)
+		after := installedPaths(t, host)
+		require.Len(t, after, 2)
+		require.Equal(t, before[0], after[0])
+		require.Equal(t, "/Applications/Video/zoom.us.app", after[1].InstalledPath)
+		require.Equal(t, zoomID, after[1].SoftwareID)
+
+		// A later last opened time is saved on the same row.
+		opened := time.Date(2025, 6, 1, 12, 0, 0, 0, time.UTC)
+		used := zoom("zoom.us")
+		used.LastOpenedAt = &opened
+		res = ingest(t, host, moved, used, chrome)
+		require.Empty(t, res.Deleted)
+		require.Empty(t, res.Inserted)
+		var lastOpenedAt time.Time
+		require.NoError(t, sqlx.GetContext(ctx, ds.writer(ctx), &lastOpenedAt,
+			`SELECT last_opened_at FROM host_software WHERE host_id = ? AND software_id = ?`, host.ID, zoomID))
+		require.True(t, opened.Equal(lastOpenedAt), "last_opened_at is %s", lastOpenedAt)
+
+		// Another app with the same bundle identifier and version is not the same software.
+		res = ingest(t, host, paths, zoom("Zoom Copy"), chrome)
+		require.Len(t, res.Deleted, 1)
+		require.Equal(t, zoomID, res.Deleted[0].ID)
+		require.Len(t, res.Inserted, 1)
+		require.NotEqual(t, zoomID, res.Inserted[0].ID)
+	})
+
+	t.Run("named after the catalog when first reported", func(t *testing.T) {
+		host := test.NewHost(t, ds, "catalog-host", "", "catalog-host-key", "catalog-host-uuid", time.Now())
+		_, err := ds.UpsertMaintainedApp(ctx, &fleet.MaintainedApp{
+			Name: "Microsoft Visual Studio Code", Slug: "visual-studio-code/darwin", Platform: "darwin", UniqueIdentifier: "com.microsoft.VSCode",
+		})
+		require.NoError(t, err)
+		code := fleet.Software{Name: "Code", Version: "1.85.0", Source: "apps", BundleIdentifier: "com.microsoft.VSCode"}
+		paths := map[string]string{"Code": "/Applications/Visual Studio Code.app"}
+
+		res := ingest(t, host, paths, code)
+		require.Len(t, res.Inserted, 1)
+		require.Equal(t, []string{"Microsoft Visual Studio Code"}, softwareNames(t, ds, "com.microsoft.VSCode"))
+
+		requireUnchanged(t, host, paths, code)
+	})
 }
 
 func testListHostSoftwareWithExtensionFor(t *testing.T, ds *Datastore) {

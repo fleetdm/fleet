@@ -693,6 +693,41 @@ func nothingChanged(current, incoming []fleet.Software) (
 	return currentMap, incomingMap, true
 }
 
+// restoreReportedNames gives the host's current software the name the host reports it under,
+// where the names differ but the report resolves to that same row. Software on Apple hosts can be
+// stored under its Fleet-maintained app name while its checksum stays on the reported name, and
+// the stored name alone would make an unchanged row look uninstalled and installed again. The
+// installed paths and AI tool steps after this match on reported names too.
+func restoreReportedNames(current, incoming []fleet.Software) error {
+	if len(current) == 0 {
+		return nil
+	}
+	stored := make(map[string]struct{}, len(current))
+	for _, s := range current {
+		stored[s.ToUniqueStr()] = struct{}{}
+	}
+	var byChecksum map[string]int
+	for _, s := range incoming {
+		if _, ok := stored[s.ToUniqueStr()]; ok {
+			continue
+		}
+		if byChecksum == nil {
+			byChecksum = make(map[string]int, len(current))
+			for i, c := range current {
+				byChecksum[c.Checksum] = i
+			}
+		}
+		checksum, err := s.ComputeRawChecksum()
+		if err != nil {
+			return err
+		}
+		if i, ok := byChecksum[string(checksum)]; ok {
+			current[i].Name = s.Name
+		}
+	}
+	return nil
+}
+
 func (ds *Datastore) ListSoftwareByHostIDShort(ctx context.Context, hostID uint) ([]fleet.Software, error) {
 	return listSoftwareByHostIDShort(ctx, ds.reader(ctx), hostID)
 }
@@ -716,6 +751,7 @@ SELECT
     s.extension_id,
     s.upgrade_code,
     s.ai_tool,
+    s.checksum,
     hs.last_opened_at,
     sm.epoch
 FROM
@@ -768,6 +804,9 @@ func (ds *Datastore) applyChangesForNewSoftwareDB(
 	currentSoftware, err := listSoftwareByHostIDShort(ctx, ds.reader(ctx), hostID)
 	if err != nil {
 		return nil, ctxerr.Wrap(ctx, err, "loading current software for host")
+	}
+	if err := restoreReportedNames(currentSoftware, incomingSoftware); err != nil {
+		return nil, ctxerr.Wrap(ctx, err, "restore reported software names")
 	}
 	r.WasCurrInstalled = currentSoftware
 
