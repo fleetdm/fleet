@@ -320,7 +320,7 @@ func (svc *Service) ModifyTeam(ctx context.Context, teamID uint, payload fleet.T
 			return nil, fleet.NewInvalidArgumentError("tvos_updates.minimum_version", v)
 		}
 
-		if payload.MDM != nil && (payload.MDM.MacOSUpdates != nil && payload.MDM.MacOSUpdates.Configured()) || (payload.MDM.IOSUpdates != nil && payload.MDM.IOSUpdates.Configured()) || (payload.MDM.IPadOSUpdates != nil && payload.MDM.IPadOSUpdates.Configured()) || (payload.MDM.TvOSUpdates != nil && payload.MDM.TvOSUpdates.Configured()) {
+		if payload.MDM.AppleOSUpdatesConfigured() {
 			// Verify that we don't have a custom OS updates declaration
 			hasProfile, err := svc.ds.HasAppleUpdateConfigProfileConfigured(ctx, teamID)
 			if err != nil {

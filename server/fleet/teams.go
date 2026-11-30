@@ -194,6 +194,19 @@ type TeamPayloadMDM struct {
 	LinuxSettings   *TeamPayloadLinuxSettings   `json:"linux_settings"`
 }
 
+// AppleOSUpdatesConfigured reports whether the payload configures OS updates for any Apple platform.
+func (m *TeamPayloadMDM) AppleOSUpdatesConfigured() bool {
+	if m == nil {
+		return false
+	}
+	for _, s := range []*AppleOSUpdateSettings{m.MacOSUpdates, m.IOSUpdates, m.IPadOSUpdates, m.TvOSUpdates} {
+		if s != nil && s.Configured() {
+			return true
+		}
+	}
+	return false
+}
+
 // TeamPayloadMacOSSetup is setup_experience on the team PATCH endpoint. EnableEndUserAuthentication shadows the plain
 // bool of MacOSSetup, so a PATCH that leaves it out keeps the stored value.
 type TeamPayloadMacOSSetup struct {

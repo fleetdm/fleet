@@ -332,8 +332,9 @@ type Service interface {
 	// GetLabelSpecs returns either all labels a user can see (no team ID), global labels only (team ID 0),
 	// or team-specific labels
 	GetLabelSpecs(ctx context.Context, teamID *uint) ([]*LabelSpec, error)
-	// GetLabelSpec gets the spec for the label with the given name.
-	GetLabelSpec(ctx context.Context, name string) (*LabelSpec, error)
+	// GetLabelSpec gets the spec for the label with the given name. A non-nil fleetID limits the lookup to the
+	// global labels and that fleet's labels.
+	GetLabelSpec(ctx context.Context, name string, fleetID *uint) (*LabelSpec, error)
 
 	NewLabel(ctx context.Context, p LabelPayload) (label *Label, hostIDs []uint, err error)
 	ModifyLabel(ctx context.Context, id uint, payload ModifyLabelPayload) (*LabelWithTeamName, []uint, error)
@@ -1049,8 +1050,8 @@ type Service interface {
 	// CountABMTokens counts the ABM tokens in Fleet.
 	CountABMTokens(ctx context.Context) (int, error)
 
-	// UpdateABMTokenTeams updates the per-platform default team IDs for a given ABM token.
-	UpdateABMTokenTeams(ctx context.Context, tokenID uint, teamIDs ABMTokenTeamIDs) (*ABMToken, error)
+	// UpdateABMTokenTeams updates the per-platform default team IDs for a given Apple Business token.
+	UpdateABMTokenTeams(ctx context.Context, tokenID uint, teamIDs ABTokenTeamIDs) (*ABMToken, error)
 
 	// SetABMTokenDefault marks the given ABM token as the default one used to
 	// sign GetToken responses for devices not enrolled through ABM, or unsets
@@ -1064,6 +1065,10 @@ type Service interface {
 	RenewABMToken(ctx context.Context, token io.Reader, tokenID uint) (*ABMToken, error)
 
 	// MDMListHostConfigurationProfiles returns configuration profiles for a given host
+	//
+	// Deprecated: This returns a list of all known Apple configuration profiles on the fleet the host is assigned to, not the individual host profiles
+	// to get that, use the platform respective datastore method.
+	// To list config profiles on a given fleet use ListMDMConfigProfiles
 	MDMListHostConfigurationProfiles(ctx context.Context, hostID uint) ([]*MDMAppleConfigProfile, error)
 
 	// MDMAppleReconcileFileVaultProfile brings the FileVault configuration
@@ -1186,6 +1191,10 @@ type Service interface {
 
 	// TriggerCronSchedule attempts to trigger an ad-hoc run of the named cron schedule.
 	TriggerCronSchedule(ctx context.Context, name string) error
+
+	// TriggerPolicyMembershipCleanup starts the cleanup of the policy results that a policy change invalidated. It
+	// is for internal use after such a change, so it does no authorization, and only logs a failure.
+	TriggerPolicyMembershipCleanup(ctx context.Context)
 
 	// ResetAutomation sets the policies and all policies of the listed teams to fire again
 	// for all hosts that are already marked as failing.

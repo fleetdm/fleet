@@ -625,7 +625,7 @@ func TestDEPService_AppleTVProfile(t *testing.T) {
 	}
 
 	// the mocked fetch and sync both return the devices, so each one is assigned twice
-	run := func(t *testing.T, endUserAuth bool) (definedProfiles []godep.Profile, assigned map[string][]string) {
+	run := func(t *testing.T, endUserAuth, rejectTvOSProfile bool) (definedProfiles []godep.Profile, assigned map[string][]string) {
 		t.Cleanup(func() { mysqltest.TruncateTables(t, ds) })
 
 		appCfg, err := ds.AppConfig(ctx)
@@ -636,7 +636,6 @@ func TestDEPService_AppleTVProfile(t *testing.T) {
 
 		assigned = map[string][]string{}
 		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			w.WriteHeader(http.StatusOK)
 			encoder := json.NewEncoder(w)
 			switch r.URL.Path {
 			case "/session":
@@ -647,6 +646,11 @@ func TestDEPService_AppleTVProfile(t *testing.T) {
 				var prof godep.Profile
 				assert.NoError(t, json.NewDecoder(r.Body).Decode(&prof))
 				definedProfiles = append(definedProfiles, prof)
+				if rejectTvOSProfile && prof.ConfigurationWebURL == "" {
+					w.WriteHeader(http.StatusBadRequest)
+					_, _ = w.Write([]byte(`{"code": "INVALID_PROFILE"}`))
+					return
+				}
 				profUUID := "profile-main"
 				if endUserAuth && prof.ConfigurationWebURL == "" {
 					profUUID = "profile-tvos"
@@ -686,7 +690,7 @@ func TestDEPService_AppleTVProfile(t *testing.T) {
 	}
 
 	t.Run("end user authentication", func(t *testing.T) {
-		definedProfiles, assigned := run(t, true)
+		definedProfiles, assigned := run(t, true, false)
 
 		require.Equal(t, map[string][]string{"profile-main": {"mac1", "mac1"}, "profile-tvos": {"tv1", "tv1"}}, assigned)
 
@@ -716,7 +720,7 @@ func TestDEPService_AppleTVProfile(t *testing.T) {
 	})
 
 	t.Run("no end user authentication", func(t *testing.T) {
-		definedProfiles, assigned := run(t, false)
+		definedProfiles, assigned := run(t, false, false)
 
 		require.Len(t, definedProfiles, 1)
 		require.Len(t, assigned, 1)
@@ -725,5 +729,23 @@ func TestDEPService_AppleTVProfile(t *testing.T) {
 		stored, err := ds.GetMDMAppleSetupAssistantTvOSProfileUUID(ctx, nil, false, abmTokenOrgName)
 		require.NoError(t, err)
 		require.Equal(t, new(""), stored)
+	})
+
+	t.Run("tvOS profile rejected", func(t *testing.T) {
+		_, assigned := run(t, true, true)
+
+		// the Mac is still assigned, and the Apple TV is left for the cooldown retry
+		require.Equal(t, map[string][]string{"profile-main": {"mac1", "mac1"}}, assigned)
+		assignments, err := ds.GetHostDEPAssignmentsBySerial(ctx, "tv1")
+		require.NoError(t, err)
+		require.Len(t, assignments, 1)
+		tvAssignment, err := ds.GetHostDEPAssignment(ctx, assignments[0].HostID)
+		require.NoError(t, err)
+		require.NotNil(t, tvAssignment.AssignProfileResponse)
+		require.Equal(t, fleet.DEPAssignProfileResponseFailed, *tvAssignment.AssignProfileResponse)
+
+		stored, err := ds.GetMDMAppleSetupAssistantTvOSProfileUUID(ctx, nil, false, abmTokenOrgName)
+		require.NoError(t, err)
+		require.Nil(t, stored)
 	})
 }

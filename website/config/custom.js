@@ -230,8 +230,9 @@ module.exports.custom = {
   ***************************************************************************/
   confidentialGithubRepoDRIByPath: {// fleetdm/confidential
     '.github/ISSUE_TEMPLATE/fasttrack.md': 'zayhanlon',
-    '.github/workflows/market-research-check.yml': 'lukeheath',// « rebuilds and checks the market research explorer, DMs the build on Slack
-    '.github/workflows/market-research-revenue.yml': 'lukeheath',// « weekly Fleet revenue pull from Salesforce for the market research
+    '.github/workflows': 'lukeheath',
+    '.github/workflows/market-research-check.yml': 'mikermcneil',// « rebuilds and checks the market research explorer, DMs the build on Slack
+    '.github/workflows/market-research-revenue.yml': 'mikermcneil',// « weekly Fleet revenue pull from Salesforce for the market research
   },
 
 
@@ -266,7 +267,7 @@ module.exports.custom = {
     'server/api_endpoints/api_endpoints.yml': ['rachaelshaw', 'noahtalerman'],// « API endpoint display names in the Fleet UI (API-only users)
 
     // Fleet's internal IT and security (+dogfooding)
-    'it-and-security': ['allenhouchins'],
+    'it-and-security': ['allenhouchins', 'lukeheath'],
 
     // Articles and release notes
     'CHANGELOG.md': ['mikermcneil', 'noahtalerman', 'lukeheath'],
@@ -368,17 +369,21 @@ module.exports.custom = {
     'mdm_profiles': ['lukeheath'],//« for dogfood.fleetdm.com, this is the required OS settings applied to contributor Macs
     'vpn': ['rfairburn', 'lukeheath'],// « for managing VPN rules for accessing customer and Fleet Sandbox infrastructure
     '.github/workflows': ['lukeheath'],//« CI/CD workflows
-    '.claude': ['lukeheath'],//« Claude Code skills and settings
+    '.github/workflows/market-research-check.yml': 'mikermcneil',// « rebuilds and checks the market research explorer, DMs the build on Slack
+    '.github/workflows/market-research-revenue.yml': 'mikermcneil',// « weekly Fleet revenue pull from Salesforce for the market research
+    '.github/workflows/market-research-*': 'mikermcneil',// « weekly Fleet revenue pull from Salesforce for the market research
+    '.claude': ['lukeheath','allenhouchins','mikermcneil'],//« Claude Code skills and settings
+    '.claude-plugin': ['lukeheath','allenhouchins','mikermcneil'],
 
     // Issue templates
-    '.github/ISSUE_TEMPLATE/3-sale.md': ['sampfluger88'],
-    '.github/ISSUE_TEMPLATE/2-expansion.md': ['sampfluger88'],
-    '.github/ISSUE_TEMPLATE/9-renewal.md': ['sampfluger88'],
-    '.github/ISSUE_TEMPLATE/prepare-event.md': ['sampfluger88'],
-    '.github/ISSUE_TEMPLATE/technical-evaluation.md': ['allenhouchins', 'sampfluger88'],
-    '.github/ISSUE_TEMPLATE/solutions-consulting-task.md': ['allenhouchins'],
-    '.github/ISSUE_TEMPLATE/new-nfr-request.yml': ['allenhouchins'],
-    '.github/ISSUE_TEMPLATE/fasttrack.md': ['zayhanlon', 'ireedy', 'sampfluger88', 'ddribeiro', 'mikermcneil'],
+    '.github/ISSUE_TEMPLATE/3-sale.md': ['zayhanlon','sampfluger88','ireedy'],
+    '.github/ISSUE_TEMPLATE/2-expansion.md': ['zayhanlon', 'sampfluger88'],
+    '.github/ISSUE_TEMPLATE/9-renewal.md': ['zayhanlon', 'sampfluger88'],
+    '.github/ISSUE_TEMPLATE/prepare-event.md': ['allenhouchins', 'sampfluger88'],
+    '.github/ISSUE_TEMPLATE/technical-evaluation.md': ['harrisonravazzolo', 'allenhouchins', 'sampfluger88'],
+    '.github/ISSUE_TEMPLATE/solutions-consulting-task.md': ['harrisonravazzolo'],
+    '.github/ISSUE_TEMPLATE/new-nfr-request.yml': ['harrisonravazzolo','allenhouchins'],
+    '.github/ISSUE_TEMPLATE/fasttrack.md': ['zayhanlon', 'ireedy', 'ddribeiro', 'mikermcneil'],
 
     // GTM
     'go-to-market': ['sampfluger88'],

@@ -1566,6 +1566,7 @@ var HostLinuxOSs = []string{
 	"cachyos",
 	"omarchy",
 	"amd-ryzen-ai-developer-platform",
+	"chainguard",
 }
 
 // HostNeitherDebNorRpmPackageOSs are the list of known Linux platforms that support neither DEB nor RPM packages
@@ -1582,6 +1583,7 @@ var HostNeitherDebNorRpmPackageOSs = map[string]struct{}{
 	"coreos":      {},
 	"cachyos":     {},
 	"omarchy":     {},
+	"chainguard":  {},
 }
 
 // HostDebPackageOSs are the list of known Linux platforms that support DEB packages
@@ -1631,9 +1633,8 @@ func IsAppleTVPlatform(hostPlatform string) bool {
 	return hostPlatform == "tvos"
 }
 
-// IsAppleMDMOnlyPlatform reports whether Fleet manages the platform exclusively over MDM (no osquery/fleetd): iOS,
-// iPadOS or tvOS. IsAppleMobilePlatform stays narrow for what Apple TV lacks: passcodes, lost mode, location and
-// battery.
+// IsAppleMDMOnlyPlatform reports whether Fleet manages the platform exclusively over MDM (no osquery/fleetd).
+// IsAppleMobilePlatform stays narrow for what Apple TV lacks: passcodes, lost mode, location and battery.
 func IsAppleMDMOnlyPlatform(hostPlatform string) bool {
 	return IsAppleMobilePlatform(hostPlatform) || IsAppleTVPlatform(hostPlatform)
 }

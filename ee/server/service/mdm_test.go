@@ -909,7 +909,7 @@ func TestUpdateABMTokenTeams(t *testing.T) {
 	})
 
 	t.Run("invalid team id returns error", func(t *testing.T) {
-		for _, teamIDs := range []fleet.ABMTokenTeamIDs{
+		for _, teamIDs := range []fleet.ABTokenTeamIDs{
 			{MacOS: validTeamID, IOS: validTeamID, IPadOS: validTeamID, TvOS: validTeamID, BYOD: invalidTeamID},
 			{MacOS: validTeamID, IOS: validTeamID, IPadOS: validTeamID, TvOS: invalidTeamID, BYOD: validTeamID},
 		} {
@@ -943,7 +943,7 @@ func TestUpdateABMTokenTeams(t *testing.T) {
 		abmToken.TvOSTeam.ID = *validTeamID
 		abmToken.BYODTeam.Name = validTeamName
 		abmToken.BYODTeam.ID = *validTeamID
-		token, err := svc.UpdateABMTokenTeams(ctx, tokenID, fleet.ABMTokenTeamIDs{})
+		token, err := svc.UpdateABMTokenTeams(ctx, tokenID, fleet.ABTokenTeamIDs{})
 		require.NoError(t, err)
 
 		assert.Nil(t, token.BYODDefaultTeamID)
@@ -1143,8 +1143,8 @@ func TestSetABMTokenDefault(t *testing.T) {
 }
 
 // allTeams assigns the same fleet to every platform.
-func allTeams(teamID *uint) fleet.ABMTokenTeamIDs {
-	return fleet.ABMTokenTeamIDs{MacOS: teamID, IOS: teamID, IPadOS: teamID, TvOS: teamID, BYOD: teamID}
+func allTeams(teamID *uint) fleet.ABTokenTeamIDs {
+	return fleet.ABTokenTeamIDs{MacOS: teamID, IOS: teamID, IPadOS: teamID, TvOS: teamID, BYOD: teamID}
 }
 
 func TestMDMAppleEditedAppleOSUpdatesDeclaration(t *testing.T) {
