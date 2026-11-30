@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "20.1.0",
+      "version": "20.2.0",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'com.super-productivity.app';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.super-productivity.app' AND version_compare(bundle_short_version, '20.1.0') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.super-productivity.app' AND version_compare(bundle_short_version, '20.2.0') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'com.super-productivity.app' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://github.com/super-productivity/super-productivity/releases/download/v20.1.0/superProductivity-arm64.dmg",
+      "installer_url": "https://github.com/super-productivity/super-productivity/releases/download/v20.2.0/superProductivity-arm64.dmg",
       "install_script_ref": "5d9ea49a",
       "uninstall_script_ref": "6a3bda3d",
-      "sha256": "fdfb1625603537f0935209b609ba18fba587057ab01139dfe7098968c9a9748c",
+      "sha256": "a7903af515c1edffdaf03e1a34b7c79c5580b460a986b47fe0f7c67f2f981de3",
       "default_categories": [
         "Productivity"
       ]
