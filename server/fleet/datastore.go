@@ -5067,7 +5067,7 @@ func (c *SecretUsedError) Error() string {
 	}
 	if c.Entity.Type == "software_package" {
 		return fmt.Sprintf(
-			"%s is used by the %q software package in the %q fleet. Please edit or delete the software package and try again.",
+			"%s is used by the %q software in the %q fleet. Please edit or delete the software and try again.",
 			c.SecretName, c.Entity.Name, c.Entity.TeamName,
 		)
 	}
