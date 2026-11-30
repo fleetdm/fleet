@@ -693,11 +693,15 @@ func nothingChanged(current, incoming []fleet.Software) (
 	return currentMap, incomingMap, true
 }
 
-// restoreReportedNames gives the host's current software the name the host reports it under,
-// where the names differ but the report resolves to that same row. Software on Apple hosts can be
-// stored under its Fleet-maintained app name while its checksum stays on the reported name, and
-// the stored name alone would make an unchanged row look uninstalled and installed again. The
-// installed paths and AI tool steps after this match on reported names too.
+// restoreReportedNames renames the host's stored software, in memory only, to the name the host
+// reports it under. An app can be stored under its Fleet-maintained app name ("Zoom") while the
+// host reports it as "zoom.us" and the row's checksum is still the one for "zoom.us". The diff
+// of stored against reported software includes the name, so without this the app would look
+// uninstalled and installed again on every report.
+//
+// A stored row takes a reported name only when that software's checksum is the row's, which is
+// how a report is linked to a row. The stored side is the one renamed because the installed
+// paths and AI tool steps that follow match on reported names too.
 func restoreReportedNames(current, incoming []fleet.Software) error {
 	if len(current) == 0 {
 		return nil
