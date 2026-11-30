@@ -25,4 +25,19 @@ describe("CanceledWindowsZeroTouchActivityItem", () => {
     ).toBeVisible();
     expect(screen.queryByTestId("close-icon")).not.toBeInTheDocument();
   });
+
+  it("names Fleet when Fleet canceled because zero-touch no longer applies", () => {
+    render(
+      <CanceledWindowsZeroTouchActivityItem
+        activity={createMockHostPastActivity({
+          actor_full_name: undefined,
+          type: ActivityType.CanceledWindowsZeroTouch,
+          details: { host_display_name: "DESKTOP-1" },
+        })}
+        tab="past"
+      />
+    );
+
+    expect(screen.getByText("Fleet")).toBeVisible();
+  });
 });

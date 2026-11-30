@@ -23,6 +23,7 @@ func TestWindowsZeroTouch(t *testing.T) {
 		{"HoldsProfileReconcile", testWindowsZeroTouchHoldsProfileReconcile},
 		{"HeldHostCanBeLocked", testWindowsZeroTouchHeldHostCanBeLocked},
 		{"BoundToSystem", testWindowsZeroTouchBoundToSystem},
+		{"ReimagedToAnotherPlatform", testWindowsZeroTouchReimagedToAnotherPlatform},
 		{"TeamIDsWithWindowsZeroTouchEnabled", testTeamIDsWithWindowsZeroTouchEnabled},
 	}
 	for _, c := range cases {
@@ -258,4 +259,25 @@ func testTeamIDsWithWindowsZeroTouchEnabled(t *testing.T, ds *Datastore) {
 	ids, err = ds.TeamIDsWithWindowsZeroTouchEnabled(ctx)
 	require.NoError(t, err)
 	require.Equal(t, []uint{on.ID}, ids)
+}
+
+func testWindowsZeroTouchReimagedToAnotherPlatform(t *testing.T, ds *Datastore) {
+	ctx := t.Context()
+	hardwareUUID := uuid.NewString()
+	enroll := func(platform string) *fleet.Host {
+		h, err := ds.EnrollOrbit(ctx,
+			fleet.WithEnrollOrbitHostInfo(fleet.OrbitHostInfo{HardwareUUID: hardwareUUID, HardwareSerial: "zt-reimage", Platform: platform}),
+			fleet.WithEnrollOrbitNodeKey(uuid.NewString()),
+		)
+		require.NoError(t, err)
+		return h
+	}
+	host := enroll("windows")
+	require.NoError(t, ds.HoldWindowsZeroTouchHost(ctx, host.ID, true))
+
+	// Its work would stay blocked behind a Windows sign-in that no longer exists.
+	reimaged := enroll("ubuntu")
+	require.Equal(t, host.ID, reimaged.ID)
+	_, err := ds.GetWindowsZeroTouchHost(ctx, host.ID)
+	require.True(t, fleet.IsNotFound(err))
 }

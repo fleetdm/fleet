@@ -321,7 +321,8 @@ func BindFleetMDMEnrollmentToSystem() (string, error) {
 		if err != nil {
 			return "", fmt.Errorf("set %s\\%s: %w", v.path, v.name, err)
 		}
-		log.Info().Str("enrollment_id", guid).Str("value", v.name).Str("previous", current).Msg("moved windows mdm enrollment to SYSTEM")
+		log.Info().Str("value", v.name).Msg("moved windows mdm enrollment to SYSTEM")
+		log.Debug().Str("enrollment_id", guid).Str("previous", current).Msg("moved windows mdm enrollment to SYSTEM")
 	}
 	return guid, nil
 }

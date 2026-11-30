@@ -384,14 +384,14 @@ const HostDetailsPage = ({
     showCancelWindowsZeroTouchModal,
     setShowCancelWindowsZeroTouchModal,
   ] = useState(false);
-  // Set from a successful cancel, which says what the status is now; the host's next fetch agrees.
-  const [windowsZeroTouchCanceled, setWindowsZeroTouchCanceled] = useState(
-    false
-  );
-  // Both belong to the host they were set for: navigating to another host (e.g. with browser history) starts over.
+  // Set from a successful cancel, which says what the status is now; the host's next fetch agrees. Keyed by host ID so a
+  // cancel that finishes after navigating to another host (e.g. with browser history) doesn't mark that host canceled.
+  const [
+    windowsZeroTouchCanceledHostId,
+    setWindowsZeroTouchCanceledHostId,
+  ] = useState<number | null>(null);
   useEffect(() => {
     setShowCancelWindowsZeroTouchModal(false);
-    setWindowsZeroTouchCanceled(false);
   }, [host_id]);
   const [showReleaseFromABModal, setShowReleaseFromABModal] = useState(false);
 
@@ -1446,9 +1446,10 @@ const HostDetailsPage = ({
     : config?.mdm;
   const fleetDiskEncryptionSettings = getDiskEncryptionSettings(hostFleetMdm);
 
-  const windowsZeroTouchStatus = windowsZeroTouchCanceled
-    ? "canceled"
-    : host?.mdm?.windows_zero_touch?.status;
+  const windowsZeroTouchStatus =
+    host && windowsZeroTouchCanceledHostId === host.id
+      ? "canceled"
+      : host?.mdm?.windows_zero_touch?.status;
 
   const onSelectHostAction = (action: string) => {
     switch (action) {
@@ -2755,7 +2756,7 @@ const HostDetailsPage = ({
             hostName={host.display_name}
             onExit={() => setShowCancelWindowsZeroTouchModal(false)}
             onSuccess={() => {
-              setWindowsZeroTouchCanceled(true);
+              setWindowsZeroTouchCanceledHostId(host.id);
               refetchPastActivities();
             }}
           />

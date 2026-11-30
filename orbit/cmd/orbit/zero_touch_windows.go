@@ -27,7 +27,7 @@ func decideWindowsZeroTouch(rootDir string, requested bool) bool {
 // startWindowsZeroTouch starts zero-touch setup and registers it for the orbit config. The sign-in screen components come
 // from their TUF target, which zero-touch packages also bundle, so they're there before the device is online.
 func startWindowsZeroTouch(rootDir, fleetURL string, client zerotouch.Client, updateRunner *update.Runner,
-	registerReceiver func(*zerotouch.Runner), setupPageURL func() (string, error),
+	registerReceiver func(*zerotouch.Runner), setupPageURL func() (string, error), restart func(reason string),
 ) error {
 	target := update.WindowsSignInTarget
 	if runtime.GOARCH == "arm64" {
@@ -57,6 +57,7 @@ func startWindowsZeroTouch(rootDir, fleetURL string, client zerotouch.Client, up
 		FleetURL:      fleetURL,
 		ComponentsDir: sys.ComponentsDir,
 		SetupPageURL:  setupPageURL,
+		Restart:       restart,
 	}, client, sys)
 	if err != nil {
 		return err

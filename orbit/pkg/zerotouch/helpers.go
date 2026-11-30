@@ -13,15 +13,15 @@ const maxUsernameLength = 20
 
 // reservedUsernames are names fleetd never gives the end user, even if no such account exists yet: built-in accounts
 // and the accounts Fleet itself creates.
-var reservedUsernames = map[string]bool{
-	"administrator":      true,
-	"guest":              true,
-	"defaultaccount":     true,
-	"defaultuser0":       true,
-	"wdagutilityaccount": true,
-	"system":             true,
-	"_fleetadmin":        true,
-	ViewAccountName:      true,
+var reservedUsernames = map[string]struct{}{
+	"administrator":      {},
+	"guest":              {},
+	"defaultaccount":     {},
+	"defaultuser0":       {},
+	"wdagutilityaccount": {},
+	"system":             {},
+	"_fleetadmin":        {},
+	ViewAccountName:      {},
 }
 
 // ViewAccountName is the hidden low-privilege account that runs the sign-in screen's web view.
@@ -96,6 +96,11 @@ const (
 	setupFinished
 	setupFailed
 )
+
+// SetupHasSteps reports whether the setup experience status lists any software or script.
+func SetupHasSteps(status *fleet.SetupExperienceStatusPayload) bool {
+	return status != nil && (len(status.Software) > 0 || len(status.Scripts) > 0 || status.Script != nil)
+}
 
 // SetupResult reads the setup experience status: running while any step is pending or running, failed if a software
 // install failed and the fleet requires every one to succeed (Fleet then cancels the rest), finished otherwise. A failed

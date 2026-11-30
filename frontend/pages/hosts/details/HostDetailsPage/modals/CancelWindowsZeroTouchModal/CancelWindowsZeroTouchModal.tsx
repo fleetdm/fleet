@@ -31,6 +31,9 @@ const CancelWindowsZeroTouchModal = ({
   };
 
   const onCancelSetup = async () => {
+    if (isCanceling) {
+      return;
+    }
     setIsCanceling(true);
     try {
       await hostAPI.cancelWindowsZeroTouch(hostId);
@@ -73,6 +76,7 @@ const CancelWindowsZeroTouchModal = ({
           onClick={onCancelSetup}
           variant="alert"
           isLoading={isCanceling}
+          disabled={isCanceling}
         >
           Cancel setup
         </Button>

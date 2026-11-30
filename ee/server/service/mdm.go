@@ -320,13 +320,15 @@ func (svc *Service) updateAppConfigMDMAppleSetup(ctx context.Context, payload fl
 
 // validateEnableWindowsZeroTouch checks what turning on Windows zero-touch needs: Windows MDM and an IdP for end
 // user authentication, since the end user signs in with it at the Windows sign-in screen.
-func validateEnableWindowsZeroTouch(appCfg *fleet.AppConfig, windowsEnabledAndConfigured bool) error {
+// validateEnableWindowsZeroTouch checks what turning zero-touch on needs. A dry run skips the IdP check, because the same
+// GitOps run can configure the IdP.
+func validateEnableWindowsZeroTouch(appCfg *fleet.AppConfig, windowsEnabledAndConfigured, dryRun bool) error {
 	invalid := &fleet.InvalidArgumentError{}
 	if !windowsEnabledAndConfigured {
 		invalid.Append("setup_experience.windows_zero_touch_enabled",
 			"Couldn't enable setup_experience.windows_zero_touch_enabled. "+fleet.ErrWindowsMDMNotConfigured.Error())
 	}
-	if appCfg.MDM.EndUserAuthentication.IsEmpty() {
+	if !dryRun && appCfg.MDM.EndUserAuthentication.IsEmpty() {
 		invalid.Append("setup_experience.windows_zero_touch_enabled", fleet.WindowsZeroTouchNoIdPMessage)
 	}
 	if invalid.HasErrors() {
@@ -420,7 +422,7 @@ func (svc *Service) validateMDMAppleSetupPayload(ctx context.Context, payload fl
 	}
 
 	if payload.EnableWindowsZeroTouch != nil && *payload.EnableWindowsZeroTouch {
-		if err := validateEnableWindowsZeroTouch(ac, ac.MDM.WindowsEnabledAndConfigured); err != nil {
+		if err := validateEnableWindowsZeroTouch(ac, ac.MDM.WindowsEnabledAndConfigured, false); err != nil {
 			return err
 		}
 	}

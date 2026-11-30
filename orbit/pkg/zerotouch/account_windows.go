@@ -239,7 +239,9 @@ func loadViewProfile(t windows.Token) (windows.Handle, error) {
 }
 
 func unloadViewProfile(t windows.Token, profile windows.Handle) {
-	_, _, _ = procUnloadUserProfile.Call(uintptr(t), uintptr(profile))
+	if r, _, e := procUnloadUserProfile.Call(uintptr(t), uintptr(profile)); r == 0 {
+		log.Error().Err(e).Msg("windows zero-touch: unload the view account's profile")
+	}
 }
 
 // prepareViewAccount creates the account and its profile, so the sign-in screen doesn't wait for Windows to build one.
@@ -301,11 +303,15 @@ func deleteViewAccount() error {
 		}
 	}
 	k, err := registry.OpenKey(registry.LOCAL_MACHINE, specialAccountsKey, registry.SET_VALUE)
-	if err == nil {
-		defer k.Close()
-		if err := k.DeleteValue(ViewAccountName); err != nil && !errors.Is(err, registry.ErrNotExist) {
-			return fmt.Errorf("remove view account hiding entry: %w", err)
-		}
+	switch {
+	case errors.Is(err, registry.ErrNotExist):
+		return nil
+	case err != nil:
+		return fmt.Errorf("open view account hiding entry: %w", err)
+	}
+	defer k.Close()
+	if err := k.DeleteValue(ViewAccountName); err != nil && !errors.Is(err, registry.ErrNotExist) {
+		return fmt.Errorf("remove view account hiding entry: %w", err)
 	}
 	return nil
 }

@@ -62,10 +62,13 @@ const (
 
 	// ViewExecutable and CredentialProviderDLL are the files in the TUF target's directory (update.WindowsSignInTarget).
 	ViewExecutable        = "fleet-sign-in-view.exe"
-	CredentialProviderDLL = "fleet_credential_provider.dll"
+	CredentialProviderDLL = "fleet_credential_provider.dll" //nolint:gosec // G101 false positive: a file name, not a credential
 
 	loopInterval        = 2 * time.Second
 	statusCheckInterval = 5 * time.Second
+	// setupItemsWait is how long after starting the setup experience an empty status still means its steps aren't visible
+	// yet (a read replica behind the write that queued them), not that there's nothing to do.
+	setupItemsWait = time.Minute
 
 	// A broker that exits soon after it started (the view keeps crashing) is started again after a growing delay.
 	brokerQuickExit     = time.Minute
@@ -182,6 +185,7 @@ type Runner struct {
 	componentsDir func() (string, error)
 	setupPageURL  func() (string, error)
 	fleetURL      string
+	restart       func(reason string)
 
 	mu     sync.Mutex
 	config *fleet.OrbitWindowsZeroTouch
@@ -200,6 +204,8 @@ type Runner struct {
 	lastStatusCheck time.Time
 	// setupInit is Fleet's answer to starting the setup experience, kept until it's saved.
 	setupInit *fleet.SetupExperienceInitResult
+	// setupInitAt is when this run started the setup experience.
+	setupInitAt time.Time
 }
 
 // Options configure a Runner.
@@ -212,6 +218,9 @@ type Options struct {
 	ComponentsDir func() (string, error)
 	// SetupPageURL returns the device's setup page URL (My device with setup_only).
 	SetupPageURL func() (string, error)
+	// Restart restarts fleetd. Zero-touch asks for it when it ends before starting the setup experience: fleetd's
+	// regular setup experience only starts at fleetd's start, once zero-touch is no longer on.
+	Restart func(reason string)
 }
 
 // Decide reports whether zero-touch setup runs on this device: fleetd was built for it (requested) and Windows setup
@@ -255,6 +264,7 @@ func NewRunner(opts Options, client Client, sys System) (*Runner, error) {
 		componentsDir: opts.ComponentsDir,
 		setupPageURL:  opts.SetupPageURL,
 		fleetURL:      opts.FleetURL,
+		restart:       opts.Restart,
 	}
 	st, err := readState(r.dir)
 	if err != nil {
@@ -435,6 +445,7 @@ func (r *Runner) setup(now time.Time) error {
 			}
 			log.Info().Bool("enabled", res.Enabled).Msg("windows zero-touch: setup experience started")
 			r.setupInit = &res
+			r.setupInitAt = now
 		}
 		// fleetd's regular setup experience start must not run it again once zero-touch is over.
 		if err := setupexperience.WriteSetupExperienceStatusFile(r.rootDir, &setupexperience.SetupExperienceInfo{
@@ -470,7 +481,13 @@ func (r *Runner) setup(now time.Time) error {
 	if err != nil {
 		return fmt.Errorf("get setup experience status: %w", err)
 	}
-	switch SetupResult(status) {
+	result := SetupResult(status)
+	if result == setupFinished && r.setupInit != nil && r.setupInit.Enabled && !SetupHasSteps(status) &&
+		now.Sub(r.setupInitAt) < setupItemsWait {
+		// Fleet queued steps, so an empty status this soon is a stale read: the gate stays until the steps show up.
+		return nil
+	}
+	switch result {
 	case setupRunning:
 		return nil
 	case setupFailed:
@@ -516,7 +533,14 @@ func (r *Runner) cancel() error {
 	if err := r.writeSignInState(SignInState{Phase: PhaseDone}); err != nil {
 		return err
 	}
-	return r.setPhase(PhaseDone)
+	if err := r.setPhase(PhaseDone); err != nil {
+		return err
+	}
+	// Once only: the saved phase keeps cancel from running again. The next fleetd start finishes the cleanup.
+	if !r.state.SetupStarted && r.restart != nil {
+		r.restart("windows zero-touch ended before the setup experience started")
+	}
+	return nil
 }
 
 // finish removes the sign-in screen components and tells Fleet. Once the enrollment is on SYSTEM too, it's done.
@@ -647,7 +671,7 @@ func (r *Runner) chooseUsername(idpUsername string) (string, error) {
 		if err != nil {
 			return "", fmt.Errorf("check local account %q: %w", name, err)
 		}
-		if !taken && !reservedUsernames[name] {
+		if _, reserved := reservedUsernames[name]; !taken && !reserved {
 			return name, nil
 		}
 	}

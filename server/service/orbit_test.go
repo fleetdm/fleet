@@ -1638,6 +1638,9 @@ func TestGetOrbitConfigWindowsSetupExperience(t *testing.T) {
 		ds.SetMDMWindowsEnrollmentFleetdSyncCapableFunc = func(ctx context.Context, hostUUID string, capable bool) error {
 			return nil
 		}
+		ds.GetWindowsZeroTouchHostFunc = func(ctx context.Context, hostID uint) (*fleet.WindowsZeroTouchHost, error) {
+			return nil, newNotFoundError()
+		}
 
 		ctx = test.HostContext(ctx, host)
 		return ds, svc, ctx, host
@@ -2087,6 +2090,9 @@ func TestGetOrbitConfigWindowsManagedLocalAccount(t *testing.T) {
 			return &fleet.HostMDM{Enrolled: true, Name: fleet.WellKnownMDMFleet, ConnectedToFleet: true}, nil
 		}
 		ds.SetMDMWindowsEnrollmentFleetdSyncCapableFunc = func(ctx context.Context, hostUUID string, capable bool) error { return nil }
+		ds.GetWindowsZeroTouchHostFunc = func(ctx context.Context, hostID uint) (*fleet.WindowsZeroTouchHost, error) {
+			return nil, newNotFoundError()
+		}
 		ds.GetMDMWindowsHostConfigStateFunc = func(ctx context.Context, hostUUID string) (*fleet.MDMWindowsHostConfigState, error) {
 			return &fleet.MDMWindowsHostConfigState{
 				AwaitingConfiguration:       awaiting,

@@ -148,6 +148,11 @@ func RunBroker(opts BrokerOptions) error {
 		}
 		defer windows.CloseHandle(proc) //nolint:errcheck
 		ev, _ := windows.WaitForSingleObject(proc, uint32(prewarmTimeout.Milliseconds()))
+		if ev != windows.WAIT_OBJECT_0 {
+			// Its browser processes hold the view's profile, which is unloaded on return.
+			_ = windows.TerminateJobObject(job, 0)
+			_, _ = windows.WaitForSingleObject(proc, 5000)
+		}
 		var code uint32
 		_ = windows.GetExitCodeProcess(proc, &code)
 		// Best effort: a failed prewarm only makes the sign-in page show up later.

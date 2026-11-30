@@ -106,6 +106,7 @@ type harness struct {
 	client     *fakeClient
 	runner     *Runner
 	now        time.Time
+	restarts   int
 }
 
 func (s *fakeSystem) WebViewRuntimeInstalled() bool { return !s.noWebView }
@@ -138,6 +139,7 @@ func (h *harness) newRunner() *Runner {
 			return h.components, nil
 		},
 		SetupPageURL: func() (string, error) { return "https://fleet.example.com/device/token?setup_only=1", nil },
+		Restart:      func(string) { h.restarts++ },
 	}, h.client, h.sys)
 	require.NoError(h.t, err)
 	return r
@@ -324,6 +326,7 @@ func TestRunnerFullSetup(t *testing.T) {
 	require.NoError(t, err)
 	require.False(t, active)
 	require.Nil(t, h.newRunner())
+	require.Zero(t, h.restarts, "zero-touch ran the setup experience itself")
 }
 
 func TestRunnerCanceled(t *testing.T) {
@@ -360,6 +363,12 @@ func TestRunnerFleetDoesNotHoldHost(t *testing.T) {
 	h.step()
 	require.True(t, h.sys.removed)
 	require.Equal(t, 0, h.client.completedCalls)
+	// Its regular setup experience runs after the restart, now that Decide says no.
+	require.Equal(t, 1, h.restarts)
+	require.Equal(t, 0, h.client.initCalls)
+	active, err := Decide(h.root, true, h.sys)
+	require.NoError(t, err)
+	require.False(t, active)
 }
 
 func TestRunnerUnknownPhase(t *testing.T) {
@@ -515,4 +524,25 @@ func TestCanonicalOrigin(t *testing.T) {
 	} {
 		assert.Equal(t, want, canonicalOrigin(in), in)
 	}
+}
+
+func TestRunnerSetupStepsNotVisibleYet(t *testing.T) {
+	h := newHarness(t)
+	h.toSignIn()
+	h.config(&fleet.OrbitWindowsZeroTouch{
+		Status:  fleet.WindowsZeroTouchReleased,
+		EndUser: &fleet.OrbitWindowsZeroTouchEndUser{IdPUsername: "jane@acme.example"},
+	})
+	h.step()
+	require.Equal(t, PhaseSetup, h.phase())
+
+	// Fleet queued steps, but the status read doesn't see them yet: the gate stays.
+	h.client.status = &fleet.SetupExperienceStatusPayload{}
+	h.step()
+	require.Equal(t, PhaseSetup, h.phase())
+
+	// Steps that never show up (an admin removed them) don't keep the gate up for good.
+	h.now = h.now.Add(setupItemsWait)
+	h.step()
+	require.Equal(t, PhaseReady, h.phase())
 }

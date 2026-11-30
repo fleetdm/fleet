@@ -32,6 +32,14 @@ func (s *integrationMDMTestSuite) TestWindowsZeroTouch() {
 	res := s.Do("PATCH", "/api/latest/fleet/setup_experience",
 		json.RawMessage(fmt.Sprintf(`{"fleet_id": %d, "windows_zero_touch_enabled": true}`, team.ID)), http.StatusUnprocessableEntity)
 	require.Contains(t, extractServerErrorText(res.Body), "no IdP is configured")
+	// A GitOps dry run doesn't know whether the same run configures the IdP, so it doesn't require one.
+	teamSpecs := map[string]any{"specs": []any{map[string]any{
+		"name": team.Name,
+		"mdm":  map[string]any{"setup_experience": map[string]any{"windows_zero_touch_enabled": true}},
+	}}}
+	s.Do("POST", "/api/latest/fleet/spec/fleets", teamSpecs, http.StatusOK, "dry_run", "true")
+	res = s.Do("POST", "/api/latest/fleet/spec/fleets", teamSpecs, http.StatusUnprocessableEntity)
+	require.Contains(t, extractServerErrorText(res.Body), "no IdP is configured")
 
 	s.setUpMDMSSO(t, false)
 	s.Do("PATCH", "/api/latest/fleet/setup_experience",
@@ -220,6 +228,10 @@ func (s *integrationMDMTestSuite) TestWindowsZeroTouch() {
 		zt, err := s.ds.GetWindowsZeroTouchHost(ctx, id)
 		require.NoError(t, err)
 		require.Equal(t, fleet.WindowsZeroTouchCanceled, zt.Status)
+		host, err := s.ds.Host(ctx, id)
+		require.NoError(t, err)
+		s.lastActivityOfTypeMatches(fleet.ActivityTypeCanceledWindowsZeroTouch{}.ActivityName(),
+			fmt.Sprintf(`{"host_id": %d, "host_display_name": %q}`, id, host.DisplayName()), 0)
 	})
 
 	t.Run("a fleet without zero-touch ignores the flag", func(t *testing.T) {

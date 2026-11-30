@@ -187,8 +187,10 @@ func TestWindowsUninstallRemovesSignInCredentialProvider(t *testing.T) {
 	var buf bytes.Buffer
 	require.NoError(t, windowsPSInstallerUtils.Execute(&buf, Options{}))
 	script := buf.String()
-	removeOrbit := script[strings.Index(script, "function Force-Remove-Orbit"):]
-	removeOrbit = removeOrbit[:strings.Index(removeOrbit, "function Force-Remove-Osquery")]
+	_, removeOrbit, found := strings.Cut(script, "function Force-Remove-Orbit")
+	require.True(t, found)
+	removeOrbit, _, found = strings.Cut(removeOrbit, "function Force-Remove-Osquery")
+	require.True(t, found)
 	for _, key := range []string{`Credential Provider Filters\$signInCLSID`, `Credential Providers\$signInCLSID`, `Classes\CLSID\$signInCLSID`} {
 		assert.Contains(t, removeOrbit, key)
 	}

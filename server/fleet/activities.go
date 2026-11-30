@@ -861,8 +861,8 @@ func (a ActivityTypeDisabledWindowsZeroTouch) ActivityName() string {
 	return "disabled_windows_zero_touch"
 }
 
-// ActivityTypeCanceledWindowsZeroTouch is logged when an admin lets a host held at the Windows sign-in screen go without
-// the end user's IdP sign-in.
+// ActivityTypeCanceledWindowsZeroTouch is logged when a host held at the Windows sign-in screen is let go without the end
+// user's IdP sign-in: by an admin, or by Fleet when zero-touch no longer applies to the host's fleet.
 type ActivityTypeCanceledWindowsZeroTouch struct {
 	HostID          uint   `json:"host_id"`
 	HostDisplayName string `json:"host_display_name"`

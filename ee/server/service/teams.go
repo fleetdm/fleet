@@ -542,7 +542,7 @@ func (svc *Service) ModifyTeam(ctx context.Context, teamID uint, payload fleet.T
 			newEnabled := payload.MDM.MacOSSetup.EnableWindowsZeroTouch
 			windowsZeroTouchUpdated = team.Config.MDM.MacOSSetup.EnableWindowsZeroTouch.Value != newEnabled.Value
 			if windowsZeroTouchUpdated && newEnabled.Value {
-				if err := validateEnableWindowsZeroTouch(appCfg, appCfg.MDM.WindowsEnabledAndConfigured); err != nil {
+				if err := validateEnableWindowsZeroTouch(appCfg, appCfg.MDM.WindowsEnabledAndConfigured, false); err != nil {
 					return nil, err
 				}
 			}
@@ -1825,7 +1825,7 @@ func (svc *Service) createTeamFromSpec(
 			`Couldn't enable setup_experience.windows_managed_local_account_enabled. `+fleet.ErrWindowsMDMNotConfigured.Error()))
 	}
 	if macOSSetup.EnableWindowsZeroTouch.Value {
-		if err := validateEnableWindowsZeroTouch(appCfg, windowsEnabledAndConfigured); err != nil {
+		if err := validateEnableWindowsZeroTouch(appCfg, windowsEnabledAndConfigured, opts.DryRun); err != nil {
 			return nil, ctxerr.Wrap(ctx, err)
 		}
 	}
@@ -2425,7 +2425,7 @@ func (svc *Service) editTeamFromSpec(
 		newWindowsZeroTouch := spec.MDM.MacOSSetup.EnableWindowsZeroTouch
 		didUpdateWindowsZeroTouch = team.Config.MDM.MacOSSetup.EnableWindowsZeroTouch.Value != newWindowsZeroTouch.Value
 		if didUpdateWindowsZeroTouch && newWindowsZeroTouch.Value {
-			if err := validateEnableWindowsZeroTouch(appCfg, windowsEnabledAndConfigured); err != nil {
+			if err := validateEnableWindowsZeroTouch(appCfg, windowsEnabledAndConfigured, opts.DryRun); err != nil {
 				return ctxerr.Wrap(ctx, err)
 			}
 		}

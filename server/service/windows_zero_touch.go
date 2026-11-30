@@ -38,10 +38,19 @@ func (svc *Service) windowsZeroTouchOrbitConfig(ctx context.Context, host *fleet
 		if !enabled {
 			// Zero-touch was turned off for the host's fleet, or the host moved to a fleet without it: nobody signs in at
 			// the sign-in screen for this fleet, so the host is let go as if an admin canceled it.
-			if _, err := svc.ds.SetWindowsZeroTouchHostStatus(ctx, host.ID, fleet.WindowsZeroTouchCanceled); err != nil {
+			canceled, err := svc.ds.SetWindowsZeroTouchHostStatus(ctx, host.ID, fleet.WindowsZeroTouchCanceled)
+			if err != nil {
 				return nil, ctxerr.Wrap(ctx, err, "cancel windows zero-touch host")
 			}
 			svc.logger.InfoContext(ctx, "windows zero-touch turned off for the host's fleet, canceled the host's setup", "host_id", host.ID)
+			if canceled {
+				if err := svc.NewActivity(ctx, nil, fleet.ActivityTypeCanceledWindowsZeroTouch{
+					HostID:          host.ID,
+					HostDisplayName: host.DisplayName(),
+				}); err != nil {
+					return nil, ctxerr.Wrap(ctx, err, "create activity for automatically canceled windows zero-touch")
+				}
+			}
 			zt.Status = fleet.WindowsZeroTouchCanceled
 		}
 	}

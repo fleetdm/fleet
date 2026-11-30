@@ -1563,7 +1563,7 @@ func orbitAction(c *cli.Context) error {
 				return deviceClient.BrowserDeviceURL(token) + "?setup_only=1", nil
 			}
 			if err := startWindowsZeroTouch(c.String("root-dir"), fleetURL, orbitClient, updateRunner,
-				func(r *zerotouch.Runner) { orbitClient.RegisterConfigReceiver(r) }, setupPageURL); err != nil {
+				func(r *zerotouch.Runner) { orbitClient.RegisterConfigReceiver(r) }, setupPageURL, orbitClient.TriggerOrbitRestart); err != nil {
 				log.Error().Err(err).Msg("start windows zero-touch")
 			}
 		}

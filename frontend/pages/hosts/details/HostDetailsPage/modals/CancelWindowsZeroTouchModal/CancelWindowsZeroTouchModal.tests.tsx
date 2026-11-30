@@ -72,4 +72,25 @@ describe("CancelWindowsZeroTouchModal", () => {
     expect(cancel).not.toHaveBeenCalled();
     expect(onExit).toHaveBeenCalled();
   });
+
+  it("sends one cancel while the first is still running", async () => {
+    const cancel = jest
+      .spyOn(hostAPI, "cancelWindowsZeroTouch")
+      .mockReturnValue(new Promise(() => undefined));
+    const { user } = renderWithSetup(
+      <CancelWindowsZeroTouchModal
+        hostId={42}
+        hostName="DESKTOP-1"
+        onExit={jest.fn()}
+        onSuccess={jest.fn()}
+      />
+    );
+
+    const button = screen.getByRole("button", { name: "Cancel setup" });
+    await user.click(button);
+    await user.click(button);
+
+    expect(cancel).toHaveBeenCalledTimes(1);
+    expect(button).toBeDisabled();
+  });
 });

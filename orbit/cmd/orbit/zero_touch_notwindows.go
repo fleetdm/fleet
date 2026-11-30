@@ -9,6 +9,8 @@ import (
 
 func decideWindowsZeroTouch(string, bool) bool { return false }
 
-func startWindowsZeroTouch(string, string, zerotouch.Client, *update.Runner, func(*zerotouch.Runner), func() (string, error)) error {
+func startWindowsZeroTouch(string, string, zerotouch.Client, *update.Runner, func(*zerotouch.Runner), func() (string, error),
+	func(string),
+) error {
 	return nil
 }
