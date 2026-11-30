@@ -27,8 +27,8 @@ const hostIsWindowsMDMOwner = `EXISTS (
 // windowsHostIDOfUUIDOwnerFirst selects the host with the UUID bound to its placeholder: its Windows MDM owner, else the lowest id.
 const windowsHostIDOfUUIDOwnerFirst = `SELECT h.id FROM hosts h WHERE h.uuid = ? ORDER BY ` + hostIsWindowsMDMOwner + ` DESC, h.id LIMIT 1`
 
-// windowsMDMOwnerIsLive is true while the owner row aliased hmuo's host exists with that UUID. Losing its enrollment, as on
-// re-enrollment, doesn't end ownership: only deleting the host hands the device to another.
+// windowsMDMOwnerIsLive is true while the owner row aliased hmuo's host exists. Losing its enrollment, as on re-enrollment, doesn't
+// end ownership: only deleting the host hands the device to another. Host UUIDs don't change, so the UUID match is only a guard.
 const windowsMDMOwnerIsLive = `EXISTS (SELECT 1 FROM hosts ho WHERE ho.id = hmuo.host_id AND ho.uuid = hmuo.host_uuid)`
 
 // claimWindowsMDMUUIDOwnerDB makes hostID the owner of hostUUID's Windows MDM state, or returns a
@@ -59,10 +59,6 @@ func claimWindowsMDMUUIDOwnerDB(ctx context.Context, tx sqlx.ExtContext, hostUUI
 			"claim windows mdm owner of uuid")
 	}
 
-	// A host owns one UUID, so drop its claim on any other (its UUID changed before UUIDs became immutable).
-	if _, err := tx.ExecContext(ctx, `DELETE FROM host_mdm_uuid_owners WHERE host_id = ?`, hostID); err != nil {
-		return ctxerr.Wrap(ctx, err, "release previous windows mdm owner claim of host")
-	}
 	if _, err := tx.ExecContext(ctx, `
 		INSERT INTO host_mdm_uuid_owners (host_uuid, mdm_platform, host_id, claimed_by) VALUES (?, 'windows', ?, ?)
 		ON DUPLICATE KEY UPDATE host_id = VALUES(host_id), claimed_at = CURRENT_TIMESTAMP(6), claimed_by = VALUES(claimed_by)`,

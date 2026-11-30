@@ -136,25 +136,6 @@ func testWindowsMDMUUIDOwners(t *testing.T, ds *Datastore) {
 		assert.Equal(t, replacement.ID, ownerOf(t, goneUUID))
 	})
 
-	t.Run("a host releases the UUID it no longer has", func(t *testing.T) {
-		oldUUID, newUUID := uuid.NewString(), uuid.NewString()
-		h := newHost(oldUUID)
-		_, err := link(h, insertWindowsEnrollment(t, ds, uuid.NewString(), ""))
-		require.NoError(t, err)
-		ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
-			_, err := q.ExecContext(ctx, `UPDATE hosts SET uuid = ? WHERE id = ?`, newUUID, h.ID)
-			return err
-		})
-		h.UUID = newUUID
-		_, err = link(h, insertWindowsEnrollment(t, ds, uuid.NewString(), ""))
-		require.NoError(t, err)
-		assert.Equal(t, h.ID, ownerOf(t, newUUID))
-		var oldOwners int
-		require.NoError(t, sqlx.GetContext(ctx, ds.reader(ctx), &oldOwners,
-			`SELECT COUNT(*) FROM host_mdm_uuid_owners WHERE host_uuid = ?`, oldUUID))
-		assert.Zero(t, oldOwners)
-	})
-
 	t.Run("only the owner is the device's MDM host", func(t *testing.T) {
 		teamA, err := ds.NewTeam(ctx, &fleet.Team{Name: "uuid-owner-a-" + uuid.NewString()})
 		require.NoError(t, err)
