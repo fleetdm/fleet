@@ -451,6 +451,10 @@ func (svc *Service) RunMDMCommand(ctx context.Context, rawBase64Cmd string, host
 	if err != nil {
 		return nil, err
 	}
+	// An unlinked Windows enrollment has host_uuid = '', so an empty UUID would reach another device.
+	if slices.Contains(hostUUIDs, "") {
+		return nil, ctxerr.Wrap(ctx, fleet.NewInvalidArgumentError("host_uuids", "Host UUIDs can't be empty."))
+	}
 	if len(hosts) == 0 {
 		err := fleet.NewInvalidArgumentError("host_uuids", "No hosts targeted. Make sure you provide a valid UUID.").WithStatus(http.StatusNotFound)
 		return nil, ctxerr.Wrap(ctx, err, "no host received")
@@ -862,9 +866,13 @@ func (svc *Service) GetMDMCommandResults(ctx context.Context, commandUUID string
 	// now we can load the hosts (lite) corresponding to those command results,
 	// and do the final authorization check with the proper team(s). Include observers,
 	// as they are able to view command results for their teams' hosts.
-	hostUUIDs := make([]string, len(results))
-	for i, res := range results {
-		hostUUIDs[i] = res.HostUUID
+	// A result with no host UUID comes from an unlinked Windows enrollment; matching it on '' would attribute it to an unrelated
+	// host whose UUID is empty.
+	hostUUIDs := make([]string, 0, len(results))
+	for _, res := range results {
+		if res.HostUUID != "" {
+			hostUUIDs = append(hostUUIDs, res.HostUUID)
+		}
 	}
 
 	// build team filter for the user from context

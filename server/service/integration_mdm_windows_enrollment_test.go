@@ -43,6 +43,7 @@ import (
 	"github.com/fleetdm/fleet/v4/server/mdm/microsoft/syncml"
 	"github.com/fleetdm/fleet/v4/server/platform/endpointer"
 	"github.com/fleetdm/fleet/v4/server/ptr"
+	"github.com/fleetdm/fleet/v4/server/test"
 	"github.com/google/uuid"
 	"github.com/jmoiron/sqlx"
 	"github.com/stretchr/testify/assert"
@@ -2714,4 +2715,87 @@ func (s *integrationMDMTestSuite) TestWindowsESPHostRowsSharingUUID() {
 			assert.True(t, released, "the ESP release check should use the same row as the profile reconciler")
 		})
 	}
+}
+
+// An unlinked Windows enrollment has an empty host_uuid, so a host that reported an empty hardware UUID must not match it.
+func (s *integrationMDMTestSuite) TestWindowsEmptyHostUUIDDoesNotMatchUnlinkedEnrollment() {
+	t := s.T()
+	ctx := t.Context()
+
+	team, err := s.ds.NewTeam(ctx, &fleet.Team{Name: t.Name()})
+	require.NoError(t, err)
+	emptyUUIDHost, err := s.ds.NewHost(ctx, &fleet.Host{
+		DetailUpdatedAt: time.Now(),
+		LabelUpdatedAt:  time.Now(),
+		PolicyUpdatedAt: time.Now(),
+		SeenTime:        time.Now(),
+		OsqueryHostID:   new(t.Name() + uuid.NewString()),
+		NodeKey:         new(t.Name() + uuid.NewString()),
+		Hostname:        "empty-uuid-" + uuid.NewString() + ".local",
+		Platform:        "windows",
+		TeamID:          &team.ID,
+	})
+	require.NoError(t, err)
+	require.NoError(t, s.ds.SetOrUpdateMDMData(ctx, emptyUUIDHost.ID, false, true, s.server.URL, false, fleet.WellKnownMDMFleet, "",
+		fleet.PersonalEnrollmentTypeNone))
+
+	tenantID := uuid.NewString()
+	acResp := appConfigResponse{}
+	s.DoJSON("PATCH", "/api/latest/fleet/config", json.RawMessage(`{"mdm": {"windows_entra_tenant_ids": ["`+tenantID+`"]}}`),
+		http.StatusOK, &acResp)
+	t.Cleanup(func() {
+		s.DoJSON("PATCH", "/api/latest/fleet/config", json.RawMessage(`{"mdm": {"windows_entra_tenant_ids": []}}`), http.StatusOK, &acResp)
+	})
+	unrelatedDevice := s.enrollWindowsMDMViaSettingsApp(s.server.URL, "empty-uuid@example.com", tenantID)
+	enrollment, err := s.ds.MDMWindowsGetEnrolledDeviceWithDeviceID(ctx, unrelatedDevice.DeviceID)
+	require.NoError(t, err)
+	require.Empty(t, enrollment.HostUUID, "the enrollment must still be unlinked")
+
+	newTeamUser := func(role string) fleet.User {
+		u := fleet.User{
+			Name:  role,
+			Email: role + "+" + uuid.NewString() + "@example.com",
+			Teams: []fleet.UserTeam{{Team: *team, Role: role}},
+		}
+		require.NoError(t, u.SetPassword(test.GoodPassword, 10, 10))
+		_, err := s.ds.NewUser(ctx, &u)
+		require.NoError(t, err)
+		return u
+	}
+	maintainer, observer := newTeamUser(fleet.RoleMaintainer), newTeamUser(fleet.RoleObserver)
+
+	t.Run("wipe and MDM commands need a host UUID", func(t *testing.T) {
+		s.setTokenForTest(t, maintainer.Email, test.GoodPassword)
+		s.Do("POST", fmt.Sprintf("/api/latest/fleet/hosts/%d/wipe", emptyUUIDHost.ID), nil, http.StatusUnprocessableEntity)
+
+		wipeCmd := base64.StdEncoding.EncodeToString([]byte(fmt.Sprintf(`<Exec><CmdID>%s</CmdID><Item><Target>
+			<LocURI>./Device/Vendor/MSFT/RemoteWipe/doWipeProtected</LocURI></Target><Data>1</Data></Item></Exec>`, uuid.NewString())))
+		s.Do("POST", "/api/latest/fleet/commands/run", runMDMCommandRequest{Command: wipeCmd, HostUUIDs: []string{""}},
+			http.StatusUnprocessableEntity)
+
+		cmds, err := unrelatedDevice.StartManagementSession()
+		require.NoError(t, err)
+		for _, cmd := range cmds {
+			assert.NotContains(t, cmd.Cmd.GetTargetURI(), "RemoteWipe")
+		}
+	})
+
+	t.Run("command list and results exclude the unlinked enrollment", func(t *testing.T) {
+		// Queued by device ID, as Fleet does for an enrollment that isn't linked yet.
+		deviceCmd := &fleet.MDMWindowsCommand{
+			CommandUUID:  uuid.NewString(),
+			RawCommand:   []byte(`<Get><CmdID>1</CmdID><Item><Target><LocURI>./DevDetail/SwV</LocURI></Target></Item></Get>`),
+			TargetLocURI: "./DevDetail/SwV",
+		}
+		require.NoError(t, s.ds.MDMWindowsInsertCommandForHosts(ctx, []string{unrelatedDevice.DeviceID}, deviceCmd))
+
+		s.setTokenForTest(t, observer.Email, test.GoodPassword)
+		var listResp listMDMCommandsResponse
+		s.DoJSON("GET", "/api/latest/fleet/commands", nil, http.StatusOK, &listResp, "host_identifier", emptyUUIDHost.Hostname)
+		assert.Empty(t, listResp.Results)
+
+		var resultsResp getMDMCommandResultsResponse
+		s.DoJSON("GET", "/api/latest/fleet/commands/results", nil, http.StatusOK, &resultsResp, "command_uuid", deviceCmd.CommandUUID)
+		assert.Empty(t, resultsResp.Results)
+	})
 }
