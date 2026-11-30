@@ -15,6 +15,7 @@ func TestUp_20261123220227(t *testing.T) {
 
 	execNoErr(t, db, `INSERT INTO host_android_agent_vitals (host_uuid, reported_at) VALUES ('host-without-roaming', NOW(6))`)
 	execNoErr(t, db, `INSERT INTO host_android_agent_vitals (host_uuid, roaming, reported_at) VALUES ('roaming-host', 1, NOW(6))`)
+	execNoErr(t, db, `INSERT INTO host_android_agent_vitals (host_uuid, carrier, reported_at) VALUES ('carrier-host', 'Fleet Mobile', NOW(6))`)
 
 	var row struct {
 		Roaming    sql.NullBool `db:"roaming"`
@@ -27,6 +28,10 @@ func TestUp_20261123220227(t *testing.T) {
 	require.NoError(t, db.Get(&row, `SELECT roaming, reported_at FROM host_android_agent_vitals WHERE host_uuid = 'roaming-host'`))
 	require.True(t, row.Roaming.Valid)
 	require.True(t, row.Roaming.Bool)
+
+	var carrier sql.NullString
+	require.NoError(t, db.Get(&carrier, `SELECT carrier FROM host_android_agent_vitals WHERE host_uuid = 'carrier-host'`))
+	require.Equal(t, "Fleet Mobile", carrier.String)
 
 	// Retrying after a partial run is a no-op.
 	tx, err := db.Begin()

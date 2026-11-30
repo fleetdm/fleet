@@ -64,7 +64,7 @@ class AgentApplication : Application() {
         refreshEnrollmentCredentials()
         schedulePeriodicCertificateEnrollment()
         schedulePeriodicDeviceVitals()
-        DeviceVitalsWorker.registerRoamingChangeCallback(this)
+        DeviceVitalsWorker.registerVitalsChangeCallback(this)
     }
 
     private fun refreshEnrollmentCredentials() {

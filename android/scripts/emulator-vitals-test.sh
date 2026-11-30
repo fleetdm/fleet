@@ -121,6 +121,16 @@ host_roaming() {
 	fleet_api GET "/api/latest/fleet/hosts/$HOST_ID" | jq -r 'if .host | has("roaming") then .host.roaming | tostring else "unreported" end'
 }
 
+check_carrier() {
+	local want got
+	# The SIM's service provider name, which TelephonyManager.getSimOperatorName returns.
+	want="$(adb shell getprop gsm.sim.operator.alpha | tr -d '\r')"
+	got="$(fleet_api GET "/api/latest/fleet/hosts/$HOST_ID" | jq -r '.host.carrier // "unreported"')"
+	[ -n "$want" ] || die "the emulator's SIM reports no carrier"
+	[ "$got" = "$want" ] || die "Fleet shows carrier=$got, expected $want"
+	log "Fleet shows carrier=$got"
+}
+
 wait_for_roaming() {
 	local want="$1"
 	for _ in $(seq 1 60); do
@@ -191,6 +201,7 @@ main() {
 	create_host
 	enroll_and_report false
 	wait_for_roaming false
+	check_carrier
 
 	log "launching the app"
 	adb shell am start -n "$APP_ID/.MainActivity" >/dev/null

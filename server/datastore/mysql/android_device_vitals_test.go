@@ -26,6 +26,7 @@ func TestHostMDMAndroidDeviceVitals(t *testing.T) {
 		{"AgentVitalsBeforeStatusReport", testHostAndroidAgentVitalsBeforeStatusReport},
 		{"AgentVitalsAfterStatusReport", testHostAndroidAgentVitalsAfterStatusReport},
 		{"AgentVitalsEmptyReport", testHostAndroidAgentVitalsEmptyReport},
+		{"AgentVitalsCarrier", testHostAndroidAgentVitalsCarrier},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -304,4 +305,28 @@ func testHostAndroidAgentVitalsEmptyReport(t *testing.T, ds *Datastore) {
 	require.Error(t, ds.SetHostAndroidAgentVitals(ctx, host.UUID, fleet.AndroidAgentVitals{}))
 	require.NoError(t, ds.LoadHostMDMAndroidDeviceVitals(ctx, host))
 	require.Nil(t, host.HostAndroidAgentVitals.ReportedAt)
+}
+
+func testHostAndroidAgentVitalsCarrier(t *testing.T, ds *Datastore) {
+	ctx := t.Context()
+	host := test.NewHost(t, ds, "android-agent-carrier", "1.1.1.11", "android-agent-carrier-key", "android-agent-carrier-uuid", time.Now(),
+		test.WithPlatform("android"))
+
+	require.NoError(t, ds.SetHostAndroidAgentVitals(ctx, host.UUID, fleet.AndroidAgentVitals{Roaming: new(true), Carrier: new("Fleet Mobile")}))
+	require.NoError(t, ds.LoadHostMDMAndroidDeviceVitals(ctx, host))
+	require.Equal(t, new("Fleet Mobile"), host.Carrier)
+	require.Equal(t, new(true), host.Roaming)
+
+	// A report without the carrier keeps it, and one without roaming keeps roaming.
+	require.NoError(t, ds.SetHostAndroidAgentVitals(ctx, host.UUID, fleet.AndroidAgentVitals{Roaming: new(false)}))
+	require.NoError(t, ds.SetHostAndroidAgentVitals(ctx, host.UUID, fleet.AndroidAgentVitals{Carrier: new("Other Mobile")}))
+	require.NoError(t, ds.LoadHostMDMAndroidDeviceVitals(ctx, host))
+	require.Equal(t, new("Other Mobile"), host.Carrier)
+	require.Equal(t, new(false), host.Roaming)
+
+	// An empty carrier (the SIM was removed) is stored as empty, not NULL.
+	require.NoError(t, ds.SetHostAndroidAgentVitals(ctx, host.UUID, fleet.AndroidAgentVitals{Carrier: new("")}))
+	require.NoError(t, ds.LoadHostMDMAndroidDeviceVitals(ctx, host))
+	require.NotNil(t, host.Carrier)
+	require.Empty(t, *host.Carrier)
 }

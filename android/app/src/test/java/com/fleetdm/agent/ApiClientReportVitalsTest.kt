@@ -83,11 +83,24 @@ class ApiClientReportVitalsTest {
     }
 
     @Test
+    fun `reportVitals sends an empty carrier for a device with no SIM`() = runTest {
+        enqueueEnrollment("vitals-node-key")
+        mockWebServer.enqueue(MockResponse().setResponseCode(200).setBody("{}"))
+
+        assertTrue(ApiClient.reportVitals(DeviceVitals(carrier = CarrierReader.NO_SIM)).isSuccess)
+
+        mockWebServer.takeRequest()
+        val body = JSONObject(mockWebServer.takeRequest().body.readUtf8())
+        assertTrue("an empty carrier must be sent so the server clears the last one", body.has("carrier"))
+        assertEquals("", body.getString("carrier"))
+    }
+
+    @Test
     fun `reportVitals leaves out vitals the device couldn't read`() = runTest {
         enqueueEnrollment("vitals-node-key")
         mockWebServer.enqueue(MockResponse().setResponseCode(200).setBody("{}"))
 
-        ApiClient.reportVitals(DeviceVitals(roaming = null))
+        ApiClient.reportVitals(DeviceVitals(roaming = null, carrier = null))
 
         mockWebServer.takeRequest()
         assertEquals("a missing vital must be omitted, not sent as null", "{}", mockWebServer.takeRequest().body.readUtf8())

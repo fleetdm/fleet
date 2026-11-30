@@ -19,6 +19,7 @@ func Up_20261123220227(tx *sql.Tx) error {
 CREATE TABLE IF NOT EXISTS host_android_agent_vitals (
 	host_uuid   VARCHAR(255) COLLATE utf8mb4_unicode_ci NOT NULL,
 	roaming     TINYINT(1) DEFAULT NULL,
+	carrier     VARCHAR(255) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
 	reported_at DATETIME(6) NOT NULL,
 	created_at  DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
 	updated_at  DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),

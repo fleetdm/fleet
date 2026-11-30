@@ -1,1 +1,1 @@
-- Added the `roaming` Android host vital and `agent_vitals_reported_at`, reported by the Fleet Android agent through the new `PUT /api/fleetd/vitals` endpoint and returned by the host details and My device endpoints.
+- Added the `roaming` and `carrier` Android host vitals and `agent_vitals_reported_at`, reported by the Fleet Android agent through the new `PUT /api/fleetd/vitals` endpoint and returned by the host details and My device endpoints. `carrier` is also returned for personally owned hosts.

@@ -1238,6 +1238,7 @@ func newAgentVitalsTestAgent(t *testing.T, fleet *fakeAgentVitalsFleet) *android
 	agent.stats = &osquery_perf.Stats{}
 	agent.orbitNodeKey = "node-key"
 	agent.agentVitalsInterval = 15 * time.Minute
+	agent.telephonyInfos = []*androidmanagement.TelephonyInfo{{CarrierName: "Verizon"}, {CarrierName: "T-Mobile"}}
 	return agent
 }
 
@@ -1255,7 +1256,17 @@ func TestReportAgentVitals(t *testing.T) {
 
 	agent.reportAgentVitals()
 
-	require.Equal(t, []agentVitalsReport{{authorization: "Node key node-key", body: `{"roaming":true}`}}, fleet.received())
+	require.Equal(t, []agentVitalsReport{{authorization: "Node key node-key", body: `{"roaming":true,"carrier":"Verizon"}`}}, fleet.received())
+}
+
+func TestReportAgentVitalsWithoutSIM(t *testing.T) {
+	fleet := &fakeAgentVitalsFleet{}
+	agent := newAgentVitalsTestAgent(t, fleet)
+	agent.telephonyInfos = nil
+
+	agent.reportAgentVitals()
+
+	require.Equal(t, []agentVitalsReport{{authorization: "Node key node-key", body: `{"roaming":false,"carrier":""}`}}, fleet.received())
 }
 
 func TestReportAgentVitalsWaitsForOrbitEnrollment(t *testing.T) {
@@ -1310,7 +1321,7 @@ func TestAgentVitalsTick(t *testing.T) {
 
 		agent.agentVitalsTick()
 
-		assert.Equal(t, []agentVitalsReport{{authorization: "Node key node-key", body: `{"roaming":false}`}}, fleet.received())
+		assert.Equal(t, []agentVitalsReport{{authorization: "Node key node-key", body: `{"roaming":false,"carrier":"Verizon"}`}}, fleet.received())
 	})
 
 	t.Run("a roaming change sends an extra report", func(t *testing.T) {
@@ -1322,8 +1333,8 @@ func TestAgentVitalsTick(t *testing.T) {
 
 		assert.True(t, agent.roaming)
 		assert.Equal(t, []agentVitalsReport{
-			{authorization: "Node key node-key", body: `{"roaming":true}`},
-			{authorization: "Node key node-key", body: `{"roaming":true}`},
+			{authorization: "Node key node-key", body: `{"roaming":true,"carrier":"Verizon"}`},
+			{authorization: "Node key node-key", body: `{"roaming":true,"carrier":"Verizon"}`},
 		}, fleet.received())
 	})
 }

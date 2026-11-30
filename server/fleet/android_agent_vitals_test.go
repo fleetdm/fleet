@@ -74,6 +74,10 @@ func TestClearPersonalVitals(t *testing.T) {
 	roaming := AndroidAgentVitals{Roaming: new(true)}
 	roaming.ClearPersonal()
 	require.Nil(t, roaming.Roaming, "roaming reveals the owner's travel")
+
+	carrier := AndroidAgentVitals{Roaming: new(true), Carrier: new("Fleet Mobile")}
+	carrier.ClearPersonal()
+	require.Equal(t, new("Fleet Mobile"), carrier.Carrier, "the carrier is shown for personally owned hosts")
 }
 
 func TestAndroidAgentVitalsJSON(t *testing.T) {
@@ -86,5 +90,12 @@ func TestAndroidAgentVitalsJSON(t *testing.T) {
 	vitals = AndroidAgentVitals{}
 	require.NoError(t, json.Unmarshal([]byte(`{"roaming": null}`), &vitals))
 	require.True(t, vitals.IsEmpty(), "null is treated as not reported")
-	require.Equal(t, []string{"roaming"}, AndroidAgentVitalColumns())
+	require.Equal(t, []string{"roaming", "carrier"}, AndroidAgentVitalColumns())
+
+	vitals = AndroidAgentVitals{}
+	require.NoError(t, json.Unmarshal([]byte(`{"carrier": ""}`), &vitals))
+	require.False(t, vitals.IsEmpty(), "an empty carrier means no SIM, not unreported")
+	columns, values := vitals.ReportedColumns()
+	require.Equal(t, []string{"carrier"}, columns)
+	require.Equal(t, []any{""}, values)
 }

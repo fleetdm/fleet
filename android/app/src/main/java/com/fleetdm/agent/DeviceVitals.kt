@@ -14,12 +14,15 @@ import kotlinx.serialization.Serializable
 data class DeviceVitals(
     @SerialName("roaming")
     val roaming: Boolean? = null,
+    @SerialName("carrier")
+    val carrier: String? = null,
 ) {
     fun isEmpty(): Boolean = this == DeviceVitals()
 
     companion object {
         fun collect(context: Context): DeviceVitals = DeviceVitals(
             roaming = RoamingReader.read(context),
+            carrier = CarrierReader.read(context),
         )
     }
 }

@@ -823,9 +823,15 @@ var (
 
 // sendAgentVitals reports the vitals to PUT /api/fleetd/vitals, authenticated with the orbit node key.
 func (a *androidAgent) sendAgentVitals() error {
+	// The real agent reports the default SIM's carrier, and an empty one for a device without a SIM.
+	var carrier string
+	if len(a.telephonyInfos) > 0 {
+		carrier = a.telephonyInfos[0].CarrierName
+	}
 	data, err := json.Marshal(struct {
-		Roaming bool `json:"roaming"`
-	}{Roaming: a.roaming})
+		Roaming bool   `json:"roaming"`
+		Carrier string `json:"carrier"`
+	}{Roaming: a.roaming, Carrier: carrier})
 	if err != nil {
 		return fmt.Errorf("marshal agent vitals: %w", err)
 	}

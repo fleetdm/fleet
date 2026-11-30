@@ -53,12 +53,12 @@ class DeviceVitalsWorker(context: Context, workerParams: WorkerParameters) : Cor
         private const val MAX_RETRY_ATTEMPTS = 3
 
         /**
-         * Reports as soon as the roaming state RoamingReader reads changes, rather than waiting for the next
-         * periodic run. Watching the phone's service state rather than the cellular data network catches changes
-         * while data goes over Wi-Fi too. It only lives as long as the process does; the periodic work is the
-         * backstop.
+         * Reports as soon as roaming or the SIM's carrier changes, rather than waiting for the next periodic run.
+         * Watching the phone's service state rather than the cellular data network catches changes while data goes
+         * over Wi-Fi too, and a SIM being inserted, removed or switched changes the service state. It only lives as
+         * long as the process does; the periodic work is the backstop.
          */
-        fun registerRoamingChangeCallback(context: Context) {
+        fun registerVitalsChangeCallback(context: Context) {
             val appContext = context.applicationContext
             if (!appContext.packageManager.hasSystemFeature(PackageManager.FEATURE_TELEPHONY)) return
             val telephonyManager = appContext.getSystemService(TelephonyManager::class.java) ?: return
@@ -66,11 +66,15 @@ class DeviceVitalsWorker(context: Context, workerParams: WorkerParameters) : Cor
                 appContext.mainExecutor,
                 object : TelephonyCallback(), TelephonyCallback.ServiceStateListener {
                     private var lastRoaming: Boolean? = null
+                    private var lastCarrier: String? = null
 
                     override fun onServiceStateChanged(serviceState: ServiceState) {
                         val roaming = serviceState.roaming
-                        if (roaming == lastRoaming) return
+                        // A SIM that isn't ready yet reads as null; the change is reported once it is.
+                        val carrier = CarrierReader.read(appContext) ?: lastCarrier
+                        if (roaming == lastRoaming && carrier == lastCarrier) return
                         lastRoaming = roaming
+                        lastCarrier = carrier
                         enqueueReport(appContext)
                     }
                 },

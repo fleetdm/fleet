@@ -316,6 +316,43 @@ func (s *integrationTestSuite) TestAndroidAgentVitals() {
 		require.NotNil(t, getHost(personalHost.ID).Roaming)
 	})
 
+	t.Run("carrier is shown for personally-owned hosts", func(t *testing.T) {
+		personalHost := createOrbitEnrolledHost(t, "android", "-personal-carrier", s.ds)
+		require.NoError(t, s.ds.SetOrUpdateMDMData(t.Context(), personalHost.ID, false, true, "https://fleetdm.com", false,
+			fleet.WellKnownMDMFleet, "", fleet.PersonalEnrollmentTypeWorkProfile))
+		require.NoError(t, s.ds.SetOrUpdateHostMDMAndroidDeviceVitals(t.Context(), personalHost.UUID, fleet.MDMAndroidDeviceVitals{
+			IMEI: new("A1000031212"),
+			MEID: new("A00000292788E1"),
+			TelephonyInfos: []fleet.MDMAndroidTelephonyInfo{
+				{PhoneNumber: "+15555550100", CarrierName: "Fleet Mobile", ICCID: "8901410321111111111"},
+			},
+		}))
+		putVitals(*personalHost.OrbitNodeKey, map[string]any{"roaming": true, "carrier": "Fleet Mobile"}, http.StatusOK)
+
+		host := getHost(personalHost.ID)
+		require.Equal(t, new("Fleet Mobile"), host.Carrier)
+		require.Nil(t, host.Roaming)
+		require.Nil(t, host.TelephonyInfos, "phone number and ICCID stay hidden")
+		require.Nil(t, host.IMEI)
+		require.Nil(t, host.MEID)
+
+		deviceToken := "android-carrier-device-token"
+		require.NoError(t, s.ds.SetOrUpdateDeviceAuthToken(t.Context(), personalHost.ID, deviceToken))
+		deviceRes := s.DoRawNoAuth("GET", "/api/latest/fleet/device/"+deviceToken, nil, http.StatusOK)
+		var deviceResp getDeviceHostResponse
+		require.NoError(t, json.NewDecoder(deviceRes.Body).Decode(&deviceResp))
+		require.NoError(t, deviceRes.Body.Close())
+		require.Equal(t, new("Fleet Mobile"), deviceResp.Host.Carrier)
+
+		// Removing the SIM reports an empty carrier, which replaces the old one.
+		putVitals(*personalHost.OrbitNodeKey, map[string]any{"carrier": ""}, http.StatusOK)
+		rawResp := s.Do("GET", fmt.Sprintf("/api/latest/fleet/hosts/%d", personalHost.ID), nil, http.StatusOK)
+		var raw map[string]map[string]any
+		require.NoError(t, json.NewDecoder(rawResp.Body).Decode(&raw))
+		require.NoError(t, rawResp.Body.Close())
+		require.Equal(t, "", raw["host"]["carrier"], "an empty carrier is returned, telling no SIM apart from unreported")
+	})
+
 	t.Run("an empty report is rejected", func(t *testing.T) {
 		before := getHost(androidHost.ID).HostAndroidAgentVitals.ReportedAt
 		putVitals(*androidHost.OrbitNodeKey, map[string]any{}, http.StatusUnprocessableEntity)

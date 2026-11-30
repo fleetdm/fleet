@@ -22,7 +22,7 @@ import java.util.UUID
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [33])
-class RoamingChangeCallbackTest {
+class VitalsChangeCallbackTest {
 
     private lateinit var context: Context
 
@@ -31,6 +31,12 @@ class RoamingChangeCallbackTest {
         context = RuntimeEnvironment.getApplication()
         WorkManagerTestInitHelper.initializeTestWorkManager(context)
         shadowOf(context.packageManager).setSystemFeature(PackageManager.FEATURE_TELEPHONY, true)
+    }
+
+    private fun setSim(state: Int, carrier: String) {
+        val telephony = shadowOf(context.getSystemService(TelephonyManager::class.java))
+        telephony.setSimState(state)
+        telephony.setSimOperatorName(carrier)
     }
 
     private fun setRoaming(roaming: Boolean) {
@@ -46,7 +52,7 @@ class RoamingChangeCallbackTest {
 
     @Test
     fun `reports each time roaming changes`() {
-        DeviceVitalsWorker.registerRoamingChangeCallback(context)
+        DeviceVitalsWorker.registerVitalsChangeCallback(context)
         setRoaming(false)
         val home = pendingReportId()
 
@@ -61,7 +67,7 @@ class RoamingChangeCallbackTest {
 
     @Test
     fun `does not report when the service state changes but roaming does not`() {
-        DeviceVitalsWorker.registerRoamingChangeCallback(context)
+        DeviceVitalsWorker.registerVitalsChangeCallback(context)
         setRoaming(true)
         val before = pendingReportId()
 
@@ -70,9 +76,38 @@ class RoamingChangeCallbackTest {
     }
 
     @Test
+    fun `reports when the SIM's carrier changes`() {
+        setSim(TelephonyManager.SIM_STATE_READY, "Fleet Mobile")
+        DeviceVitalsWorker.registerVitalsChangeCallback(context)
+        setRoaming(false)
+        val first = pendingReportId()
+
+        setSim(TelephonyManager.SIM_STATE_READY, "Other Mobile")
+        setRoaming(false)
+        val switched = pendingReportId()
+        assertNotEquals(first, switched)
+
+        setSim(TelephonyManager.SIM_STATE_ABSENT, "")
+        setRoaming(false)
+        assertNotEquals(switched, pendingReportId())
+    }
+
+    @Test
+    fun `does not report while a new SIM is still loading`() {
+        setSim(TelephonyManager.SIM_STATE_READY, "Fleet Mobile")
+        DeviceVitalsWorker.registerVitalsChangeCallback(context)
+        setRoaming(false)
+        val before = pendingReportId()
+
+        setSim(TelephonyManager.SIM_STATE_NOT_READY, "")
+        setRoaming(false)
+        assertEquals(before, pendingReportId())
+    }
+
+    @Test
     fun `does nothing on devices without telephony`() {
         shadowOf(context.packageManager).setSystemFeature(PackageManager.FEATURE_TELEPHONY, false)
-        DeviceVitalsWorker.registerRoamingChangeCallback(context)
+        DeviceVitalsWorker.registerVitalsChangeCallback(context)
 
         setRoaming(true)
         setRoaming(false)
