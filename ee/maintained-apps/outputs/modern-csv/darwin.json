@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "3.0",
+      "version": "3.0.1",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'net.galliumdigital.Modern-CSV';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'net.galliumdigital.Modern-CSV' AND version_compare(bundle_short_version, '3.0') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'net.galliumdigital.Modern-CSV' AND version_compare(bundle_short_version, '3.0.1') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'net.galliumdigital.Modern-CSV' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://www.moderncsv.com/release/ModernCSV-Mac-v3.0.dmg",
+      "installer_url": "https://www.moderncsv.com/release/ModernCSV-Mac-v3.0.1.dmg",
       "install_script_ref": "1f3e5013",
       "uninstall_script_ref": "d89373b2",
-      "sha256": "b57c96abdacae389518858f0e20702ca735b95422f0cc8aa0278e976490a13ba",
+      "sha256": "7fffc0fe46185016c48085817ec41065485c8ae9f7cb78e470b6d038a76c4d7d",
       "default_categories": [
         "Productivity"
       ]
