@@ -4966,8 +4966,6 @@ See the [Google documentation for enterprises.delete](https://developers.google.
 
 The Fleet server calls these endpoints on fleetdm.com to generate configuration profiles with AI. They back [Autofill configuration profile name and description](https://fleetdm.com/docs/rest-api/rest-api#autofill-configuration-profile-name-and-description) and [Autofill configuration profile content](https://fleetdm.com/docs/rest-api/rest-api#autofill-configuration-profile-content).
 
-The public generator at https://fleetdm.com/configuration-generator uses separate, CSRF-protected endpoints. Fleet doesn't call them.
-
 ### Authentication
 
 Every generation request authenticates in one of two ways:
@@ -5023,7 +5021,7 @@ Doesn't count toward the monthly profile limit, but has its own monthly cap. Ret
 | Name                        | Type   | In   | Description                                                               |
 |-----------------------------|--------|------|---------------------------------------------------------------------------|
 | naturalLanguageInstructions | string | body | **Required.** What the profile should enforce. 2,000 characters or fewer. |
-| platform                    | string | body | **Required.** One of `apple` or `windows`.                                |
+| platform                    | string | body | **Required.** One of `apple`, `windows`, or `android`.                    |
 | fleetLicenseKey             | string | body | The Fleet license key. See [Authentication](#authentication).             |
 
 ##### Default response
@@ -5047,7 +5045,7 @@ The monthly limit is 15 for each registration and 300 for each license key. Each
 | Name                        | Type   | In   | Description                                                               |
 |-----------------------------|--------|------|---------------------------------------------------------------------------|
 | naturalLanguageInstructions | string | body | **Required.** What the profile should enforce. 2,000 characters or fewer. |
-| platform                    | string | body | **Required.** One of `apple` or `windows`.                                |
+| platform                    | string | body | **Required.** One of `apple`, `windows`, or `android`.                    |
 | fleetLicenseKey             | string | body | The Fleet license key. See [Authentication](#authentication).             |
 
 ##### Default response
@@ -5060,6 +5058,8 @@ The monthly limit is 15 for each registration and 300 for each license key. Each
   "deliveryNotes": ""
 }
 ```
+
+`profileType` is `mobileconfig` or `ddm` for `apple`, `csp` for `windows`, and `android` for `android`. An Android `profile` is an [Android Management API policy](https://developers.google.com/android/management/reference/rest/v1/enterprises.policies) in JSON. The Fleet server doesn't send `android` requests yet. The platform is supported so the generator can be tested on it.
 
 ##### Declined
 
@@ -5097,7 +5097,7 @@ Returned when the registration or license key has used its monthly limit. `reset
 
 `Status: 400`
 
-Returned when the instructions are missing, longer than 2,000 characters, or `platform` isn't valid. Unchanged from the public generator routes.
+Returned when the instructions are missing, longer than 2,000 characters, or `platform` isn't valid.
 
 ---
 
