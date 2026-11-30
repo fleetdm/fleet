@@ -3141,11 +3141,10 @@ func (s *integrationEnterpriseTestSuite) TestPatchPolicies() {
 		require.Contains(t, errMsg, `If "notify_before_patching" is true, "continuous_automations_enabled" can't be set to false.`)
 		res.Body.Close()
 
-		// Turning the flag off without another patch option is rejected.
-		res = s.Do("PATCH", policyPath(policyID), map[string]any{"notify_before_patching": false}, http.StatusUnprocessableEntity)
-		errMsg = extractServerErrorText(res.Body)
-		require.Contains(t, errMsg, `If "automation_type" is "software", one of`)
-		res.Body.Close()
+		// Turning the flag off without another patch option turns on force_patch.
+		modResp := fleet.ModifyPolicyResponse{}
+		s.DoJSON("PATCH", policyPath(policyID), map[string]any{"notify_before_patching": false}, http.StatusOK, &modResp)
+		require.True(t, modResp.Policy.ForcePatch)
 
 		// Omitting continuous automations on modify still auto-sets it.
 		s.Do("PATCH", policyPath(policyID), map[string]any{"continuous_automations_enabled": false, "notify_before_patching": false, "force_patch": true}, http.StatusOK).Body.Close()
