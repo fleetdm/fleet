@@ -1195,6 +1195,18 @@ func TestCheckVersionTrailingZeros(t *testing.T) {
 			version: "157.0",
 			want:    "",
 		},
+		{
+			name:    "within start excluding range",
+			rule:    &schema.NVDCVEFeedJSON10DefCPEMatch{VersionStartExcluding: "13.0", VersionEndExcluding: "14.0"},
+			version: "13.1",
+			want:    "14.0",
+		},
+		{
+			name:    "equal to start excluding",
+			rule:    &schema.NVDCVEFeedJSON10DefCPEMatch{VersionStartExcluding: "13.0", VersionEndExcluding: "14.0"},
+			version: "13.0",
+			want:    "",
+		},
 	}
 
 	for _, tt := range tests {
