@@ -1298,13 +1298,15 @@ func (ds *Datastore) applyHostFilters(
 		policyMembershipJoin = "LEFT " + policyMembershipJoin
 	}
 
-	// A viewer without access to opt.TeamFilter must not learn what's installed
-	// in it: the title/installer/vpp/status cross-checks below probe the target
-	// fleet's inventory and expose the result as 400 vs 200. whereFilterHostsByTeams
-	// already clamps their result to 0 hosts, so we skip the probes and let the
-	// query return the same empty result as policy_id or software_title_id would.
-	canAccessTeamFilter := opt.TeamFilter == nil ||
-		(filter.User != nil && (filter.User.HasAnyGlobalRole() || filter.User.HasAnyRoleInTeam(*opt.TeamFilter)))
+	// The title/installer/vpp/status cross-checks below probe the target fleet's
+	// inventory and expose the result as 400 vs 200, so a viewer who can't read
+	// that inventory must not run them. whereFilterHostsByTeams already clamps
+	// their host result to 0, so we skip the probes and let the query return
+	// the same empty result as policy_id or software_title_id would. An absent
+	// TeamFilter probes the Unassigned (global_or_team_id = 0) inventory, which
+	// only a global role can read.
+	canAccessTeamFilter := filter.User != nil && (filter.User.HasAnyGlobalRole() ||
+		(opt.TeamFilter != nil && filter.User.HasAnyRoleInTeam(*opt.TeamFilter)))
 
 	softwareStatusJoin := ""
 	softwareFilter := "TRUE"

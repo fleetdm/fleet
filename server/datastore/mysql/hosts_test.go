@@ -5517,6 +5517,64 @@ func testHostsListSoftwareFiltersInaccessibleFleet(t *testing.T, ds *Datastore) 
 		SoftwareTitleIDFilter: &titleID,
 		SoftwareStatusFilter:  &installed,
 	}, 0)
+
+	// Same leak with TeamFilter omitted: the probes then target the Unassigned
+	// inventory (global_or_team_id = 0, team_id NULL), which only a global
+	// role can read. A team-scoped observer must not learn its contents by
+	// enumerating installer ids. Plant a title + installer in Unassigned and
+	// repeat the four probes with no TeamFilter.
+	var unassignedTitleID, unassignedInstallerID uint
+	ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+		res, err := q.ExecContext(ctx,
+			`INSERT INTO software_titles (name, source, extension_for) VALUES (?, 'apps', '')`, "fs-56929-unassigned-title")
+		if err != nil {
+			return err
+		}
+		id, _ := res.LastInsertId()
+		unassignedTitleID = uint(id) //nolint:gosec // bounded by test fixture
+
+		res, err = q.ExecContext(ctx,
+			`INSERT INTO script_contents (md5_checksum, contents) VALUES (UNHEX(MD5('fs-56929-unassigned')), 'echo')`)
+		if err != nil {
+			return err
+		}
+		scriptID, _ := res.LastInsertId()
+
+		res, err = q.ExecContext(ctx,
+			`INSERT INTO software_installers
+				(team_id, global_or_team_id, title_id, filename, version, platform, storage_id, install_script_content_id, uninstall_script_content_id, package_ids, patch_query, pre_install_query, is_active)
+			VALUES (NULL, 0, ?, 'fs-56929-unassigned.pkg', '1.0', 'darwin', 'fs-56929-unassigned-storage', ?, ?, '', '', '', 1)`,
+			unassignedTitleID, scriptID, scriptID)
+		if err != nil {
+			return err
+		}
+		lid, _ := res.LastInsertId()
+		unassignedInstallerID = uint(lid) //nolint:gosec // bounded by test fixture
+		return nil
+	})
+
+	for _, instID := range []uint{unassignedInstallerID, madeUpID} {
+		listHostsCheckCount(t, ds, filter, fleet.HostListOptions{
+			SoftwareTitleIDFilter:     &unassignedTitleID,
+			SoftwareInstallerIDFilter: &instID,
+		}, 0)
+	}
+
+	listHostsCheckCount(t, ds, filter, fleet.HostListOptions{
+		SoftwareTitleIDFilter:      &unassignedTitleID,
+		AppStoreAppVersionIDFilter: &madeUpID,
+	}, 0)
+
+	listHostsCheckCount(t, ds, filter, fleet.HostListOptions{
+		SoftwareTitleIDFilter:      &unassignedTitleID,
+		AppStoreAppVersionIDFilter: &madeUpID,
+		SoftwareStatusFilter:       &installed,
+	}, 0)
+
+	listHostsCheckCount(t, ds, filter, fleet.HostListOptions{
+		SoftwareTitleIDFilter: &unassignedTitleID,
+		SoftwareStatusFilter:  &installed,
+	}, 0)
 }
 
 func testHostsListBySoftwareChangedAt(t *testing.T, ds *Datastore) {
