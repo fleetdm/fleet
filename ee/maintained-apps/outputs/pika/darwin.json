@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "2.0.3",
+      "version": "2.1.0",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'com.superhighfives.Pika';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.superhighfives.Pika' AND version_compare(bundle_short_version, '2.0.3') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.superhighfives.Pika' AND version_compare(bundle_short_version, '2.1.0') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'com.superhighfives.Pika' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://github.com/superhighfives/pika/releases/download/2.0.3/Pika-2.0.3.dmg",
+      "installer_url": "https://github.com/superhighfives/pika/releases/download/2.1.0/Pika-2.1.0.dmg",
       "install_script_ref": "aeecd884",
       "uninstall_script_ref": "69ff7aeb",
-      "sha256": "0c089146dd1c89a47dbb66dcca023b8af2427bf38ccd4f40c907214c037f8b3f",
+      "sha256": "e9537e07456a656b297291e5079bb255a0b2f536b9a07de46f3606cc591226b4",
       "default_categories": [
         "Productivity"
       ]
