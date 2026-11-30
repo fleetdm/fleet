@@ -149,7 +149,7 @@ Anti-pattern:
 Arrowless `TooltipWrapper` is `bottom-start` with left-aligned bubble text. Only override `position` or `text-align` when the anchor uses `showArrow` (pointed callout).
 
 ## UI copy punctuation
-Period every string, sentences and fragments alike, on every surface (tooltip, helpText, label, body). Only exception: sentence ending in an external link, the icon acts as the period. Field errors are a separate carve-out (see Forms).
+Full sentences end in a period, in any surface. Exception: external-link ending (icon acts as the period). Fragments: period them on descriptive surfaces (tooltips, helpText, toast body), not on terse labels (buttons, column headers, placeholders, modal titles). Field errors: see Validation.
 
 ## Interfaces & Types
 - Interface files live in `frontend/interfaces/` with `I` prefix: `IHost`, `IUser`, `ILabel`
