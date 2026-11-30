@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "2.1.2",
+      "version": "2.1.2.1",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'eu.davidbures.cork';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'eu.davidbures.cork' AND version_compare(bundle_short_version, '2.1.2') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'eu.davidbures.cork' AND version_compare(bundle_short_version, '2.1.2.1') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'eu.davidbures.cork' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://corkmac.app/RLS/2.1.2/Cork.zip",
+      "installer_url": "https://corkmac.app/RLS/2.1.2.1/Cork.zip",
       "install_script_ref": "c74fdbb3",
       "uninstall_script_ref": "6a2b6d1b",
-      "sha256": "a3d44ec110b02bb43a04af0ab8dc243266fc880bdfce91ce56f79ef4c4af0b1b",
+      "sha256": "489cffaead2d9a7d9155179a942f262dd68840fff4bc081b721123f98eb80020",
       "default_categories": [
         "Productivity"
       ]

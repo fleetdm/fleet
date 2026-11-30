@@ -1170,6 +1170,17 @@ func (svc *Service) updateMDMAppleDeclaration(ctx context.Context, profileUUID s
 			decl.LabelsIncludeAny = includeLabels
 		}
 		decl.LabelsExcludeAny = excludeLabels
+
+		// SetOrUpdateMDMAppleDeclaration also rewrites asset references from
+		// decl.AssetReferenceUUIDs, so re-resolve them from the unchanged
+		// content rather than wiping existing references when profile is omitted.
+		if len(decl.RawJSON) > 0 {
+			assetRefs, err := svc.handleDeclarationAssetReferences(ctx, decl, nil)
+			if err != nil {
+				return ctxerr.Wrap(ctx, err, "handling declaration asset references")
+			}
+			decl.AssetReferenceUUIDs = assetRefs
+		}
 	}
 	decl.Description = newDescription
 	decl.Hidden = newHidden
@@ -8359,7 +8370,7 @@ func (r updateABMTokenTeamsResponse) Error() error { return r.Err }
 func updateABMTokenTeamsEndpoint(ctx context.Context, request interface{}, svc fleet.Service) (fleet.Errorer, error) {
 	req := request.(*updateABMTokenTeamsRequest)
 
-	tok, err := svc.UpdateABMTokenTeams(ctx, req.TokenID, fleet.ABMTokenTeamIDs{
+	tok, err := svc.UpdateABMTokenTeams(ctx, req.TokenID, fleet.ABTokenTeamIDs{
 		MacOS:  req.MacOSTeamID,
 		IOS:    req.IOSTeamID,
 		IPadOS: req.IPadOSTeamID,
@@ -8373,7 +8384,7 @@ func updateABMTokenTeamsEndpoint(ctx context.Context, request interface{}, svc f
 	return &updateABMTokenTeamsResponse{ABMToken: tok}, nil
 }
 
-func (svc *Service) UpdateABMTokenTeams(ctx context.Context, tokenID uint, teamIDs fleet.ABMTokenTeamIDs) (*fleet.ABMToken, error) {
+func (svc *Service) UpdateABMTokenTeams(ctx context.Context, tokenID uint, teamIDs fleet.ABTokenTeamIDs) (*fleet.ABMToken, error) {
 	// skipauth: No authorization check needed due to implementation returning
 	// only license error.
 	svc.authz.SkipAuthorization(ctx)

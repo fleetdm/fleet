@@ -2537,9 +2537,10 @@ func (svc *Service) validateMDM(
 		if !lic.IsPremium() {
 			// The gate is shared by all the platforms, so a fixed field name
 			// would report macOS for an iOS-only edit.
-			field := "macos_updates.minimum_version"
+			var field string
 			switch {
 			case updatingMacOS:
+				field = "macos_updates.minimum_version"
 			case updatingIOS:
 				field = "ios_updates.minimum_version"
 			case updatingIPadOS:

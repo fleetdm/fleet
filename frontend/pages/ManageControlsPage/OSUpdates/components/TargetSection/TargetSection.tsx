@@ -18,7 +18,7 @@ type GetDefaultFnParams = {
 };
 
 /** Resolves the OS update settings for an Apple platform from the team config,
- * or the app config when viewing "No team". */
+ * or the app config when viewing "Unassigned". */
 const getAppleOSUpdateSettings = ({
   osType,
   currentTeamId,
