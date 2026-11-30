@@ -1,0 +1,40 @@
+@use "styles/var/mixins";
+
+.software-ms-store-form {
+  position: relative;
+  width: 100%;
+
+  &__content-wrapper {
+    @include mixins.vertical-form-layout;
+  }
+
+  &__content-disabled {
+    opacity: 0.5;
+    pointer-events: none;
+  }
+
+  &__form-content {
+    @include mixins.vertical-form-layout;
+  }
+
+  &__form-content--disabled {
+    opacity: 0.5;
+  }
+
+  &__overlay {
+    position: absolute;
+    inset: 0;
+    background: rgba(255, 255, 255, 0.5);
+    z-index: 9;
+  }
+
+  &__advanced-options-fields {
+    margin-top: $pad-medium;
+  }
+
+  &__action-buttons {
+    display: flex;
+    gap: $pad-medium;
+    justify-content: flex-end;
+  }
+}
