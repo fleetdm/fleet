@@ -4481,10 +4481,18 @@ func (svc *Service) UploadMDMAppleAPNSCert(ctx context.Context, cert io.ReadSeek
 	// Enrolled hosts are bound to the current certificate's push topic, so a
 	// certificate with a different topic would silently stop MDM commands from
 	// reaching them. This usually means "Create a Certificate" was used instead
-	// of "Renew" in Apple Push Certificate Portal. The check is skipped when the
-	// current topic can't be read (first upload, or a broken stored certificate)
-	// so it never blocks replacing the certificate.
-	if currentTopic, err := apple_mdm.MDMPushCertTopic(ctx, svc.ds); err == nil {
+	// of "Renew" in Apple Push Certificate Portal. The check is skipped when
+	// there is no current certificate (first upload) or its topic can't be
+	// parsed, so it never blocks replacing a broken certificate.
+	currentCert, err := svc.ds.GetAllMDMConfigAssetsByName(ctx, []fleet.MDMAssetName{fleet.MDMAssetAPNSCert}, nil)
+	if err != nil && !fleet.IsNotFound(err) {
+		return ctxerr.Wrap(ctx, err, "retrieving current APNs certificate")
+	}
+	var currentTopic string
+	if err == nil {
+		currentTopic, _ = nanomdm_cryptoutil.TopicFromPEMCert(currentCert[fleet.MDMAssetAPNSCert].Value)
+	}
+	if currentTopic != "" {
 		newTopic, err := nanomdm_cryptoutil.TopicFromPEMCert(certBytes)
 		if err != nil {
 			return ctxerr.Wrap(ctx, fleet.NewInvalidArgumentError("certificate", "Invalid certificate. Please provide a valid certificate from Apple Push Certificate Portal."))
