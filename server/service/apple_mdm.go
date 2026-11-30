@@ -8370,7 +8370,7 @@ func (r updateABMTokenTeamsResponse) Error() error { return r.Err }
 func updateABMTokenTeamsEndpoint(ctx context.Context, request interface{}, svc fleet.Service) (fleet.Errorer, error) {
 	req := request.(*updateABMTokenTeamsRequest)
 
-	tok, err := svc.UpdateABMTokenTeams(ctx, req.TokenID, fleet.ABMTokenTeamIDs{
+	tok, err := svc.UpdateABMTokenTeams(ctx, req.TokenID, fleet.ABTokenTeamIDs{
 		MacOS:  req.MacOSTeamID,
 		IOS:    req.IOSTeamID,
 		IPadOS: req.IPadOSTeamID,
@@ -8384,7 +8384,7 @@ func updateABMTokenTeamsEndpoint(ctx context.Context, request interface{}, svc f
 	return &updateABMTokenTeamsResponse{ABMToken: tok}, nil
 }
 
-func (svc *Service) UpdateABMTokenTeams(ctx context.Context, tokenID uint, teamIDs fleet.ABMTokenTeamIDs) (*fleet.ABMToken, error) {
+func (svc *Service) UpdateABMTokenTeams(ctx context.Context, tokenID uint, teamIDs fleet.ABTokenTeamIDs) (*fleet.ABMToken, error) {
 	// skipauth: No authorization check needed due to implementation returning
 	// only license error.
 	svc.authz.SkipAuthorization(ctx)

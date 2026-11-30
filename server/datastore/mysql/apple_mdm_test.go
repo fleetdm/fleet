@@ -1527,7 +1527,7 @@ func TestIngestMDMAppleDevicesFromDEPSync(t *testing.T) {
 	require.NoError(t, err)
 	require.NotEmpty(t, abmToken.ID)
 
-	n, err := ds.IngestMDMAppleDevicesFromDEPSync(ctx, depDevices, abmToken.ID, fleet.ABMDefaultTeams{})
+	n, err := ds.IngestMDMAppleDevicesFromDEPSync(ctx, depDevices, abmToken.ID, fleet.ABDefaultTeams{})
 	require.NoError(t, err)
 	require.EqualValues(t, 4, n) // 4 new hosts ("abc", "xyz", "ijk", "tuv")
 
@@ -1557,7 +1557,7 @@ func TestDEPSyncTeamAssignment(t *testing.T) {
 	require.NoError(t, err)
 	require.NotEmpty(t, abmToken.ID)
 
-	n, err := ds.IngestMDMAppleDevicesFromDEPSync(ctx, depDevices, abmToken.ID, fleet.ABMDefaultTeams{})
+	n, err := ds.IngestMDMAppleDevicesFromDEPSync(ctx, depDevices, abmToken.ID, fleet.ABDefaultTeams{})
 	require.NoError(t, err)
 	require.Equal(t, int64(2), n)
 
@@ -1581,7 +1581,7 @@ func TestDEPSyncTeamAssignment(t *testing.T) {
 		{SerialNumber: "xyz", Model: "MacBook Pro", OS: "OSX", OpType: "added"},
 	}
 
-	n, err = ds.IngestMDMAppleDevicesFromDEPSync(ctx, depDevices, abmToken.ID, fleet.ABMDefaultTeams{MacOS: team, IOS: team, IPadOS: team, TvOS: team})
+	n, err = ds.IngestMDMAppleDevicesFromDEPSync(ctx, depDevices, abmToken.ID, fleet.ABDefaultTeams{MacOS: team, IOS: team, IPadOS: team, TvOS: team})
 	require.NoError(t, err)
 	require.Equal(t, int64(1), n)
 
@@ -1599,7 +1599,7 @@ func TestDEPSyncTeamAssignment(t *testing.T) {
 		{SerialNumber: "jqk", Model: "MacBook Pro", OS: "OSX", OpType: "added"},
 	}
 
-	n, err = ds.IngestMDMAppleDevicesFromDEPSync(ctx, depDevices, abmToken.ID, fleet.ABMDefaultTeams{MacOS: nonExistentTeam, IOS: nonExistentTeam, IPadOS: nonExistentTeam, TvOS: nonExistentTeam})
+	n, err = ds.IngestMDMAppleDevicesFromDEPSync(ctx, depDevices, abmToken.ID, fleet.ABDefaultTeams{MacOS: nonExistentTeam, IOS: nonExistentTeam, IPadOS: nonExistentTeam, TvOS: nonExistentTeam})
 	require.NoError(t, err)
 	require.EqualValues(t, n, 1)
 
@@ -1795,7 +1795,7 @@ func testIngestMDMAppleIngestAfterDEPSync(t *testing.T, ds *Datastore) {
 	// simulate a host that is first ingested via DEP (e.g., the device was added via Apple Business)
 	n, err := ds.IngestMDMAppleDevicesFromDEPSync(ctx, []godep.Device{
 		{SerialNumber: testSerial, Model: testModel, OS: "OSX", OpType: "added"},
-	}, abmToken.ID, fleet.ABMDefaultTeams{})
+	}, abmToken.ID, fleet.ABDefaultTeams{})
 	require.NoError(t, err)
 	require.Equal(t, int64(1), n)
 
@@ -1846,7 +1846,7 @@ func testIngestMDMAppleCheckinBeforeDEPSync(t *testing.T, ds *Datastore) {
 	// no effect if same host appears in DEP sync
 	n, err := ds.IngestMDMAppleDevicesFromDEPSync(ctx, []godep.Device{
 		{SerialNumber: testSerial, Model: testModel, OS: "OSX", OpType: "added"},
-	}, abmToken.ID, fleet.ABMDefaultTeams{})
+	}, abmToken.ID, fleet.ABDefaultTeams{})
 	require.NoError(t, err)
 	require.Equal(t, int64(0), n)
 
@@ -5259,7 +5259,7 @@ func TestHostDEPAssignments(t *testing.T) {
 		depOrbitNodeKey := "dep-orbit-node-key"
 		depDeviceTok := "dep-device-token"
 
-		n, err := ds.IngestMDMAppleDevicesFromDEPSync(ctx, []godep.Device{{SerialNumber: depSerial}}, abmToken.ID, fleet.ABMDefaultTeams{})
+		n, err := ds.IngestMDMAppleDevicesFromDEPSync(ctx, []godep.Device{{SerialNumber: depSerial}}, abmToken.ID, fleet.ABDefaultTeams{})
 		require.NoError(t, err)
 		require.Equal(t, int64(1), n)
 
@@ -5420,7 +5420,7 @@ func TestHostDEPAssignments(t *testing.T) {
 
 		migrationDeadline := time.Now().Add(24 * time.Hour).UTC().Truncate(time.Millisecond)
 
-		n, err := ds.IngestMDMAppleDevicesFromDEPSync(ctx, []godep.Device{{SerialNumber: depSerial, MDMMigrationDeadline: &migrationDeadline}}, abmToken.ID, fleet.ABMDefaultTeams{})
+		n, err := ds.IngestMDMAppleDevicesFromDEPSync(ctx, []godep.Device{{SerialNumber: depSerial, MDMMigrationDeadline: &migrationDeadline}}, abmToken.ID, fleet.ABDefaultTeams{})
 		require.NoError(t, err)
 		require.Equal(t, int64(1), n)
 
@@ -6174,7 +6174,7 @@ func testMDMAppleDeleteHostDEPAssignments(t *testing.T, ds *Datastore) {
 				{SerialNumber: "bar"},
 				{SerialNumber: "baz"},
 			}
-			_, err := ds.IngestMDMAppleDevicesFromDEPSync(ctx, devices, abmToken.ID, fleet.ABMDefaultTeams{})
+			_, err := ds.IngestMDMAppleDevicesFromDEPSync(ctx, devices, abmToken.ID, fleet.ABDefaultTeams{})
 			require.NoError(t, err)
 
 			err = ds.DeleteHostDEPAssignments(ctx, abmToken.ID, tt.in)
@@ -7948,7 +7948,7 @@ func TestRestorePendingDEPHost(t *testing.T) {
 			depUUID := "dep-uuid"
 			depOrbitNodeKey := "dep-orbit-node-key"
 
-			n, err := ds.IngestMDMAppleDevicesFromDEPSync(ctx, []godep.Device{{SerialNumber: depSerial}}, abmToken.ID, fleet.ABMDefaultTeams{})
+			n, err := ds.IngestMDMAppleDevicesFromDEPSync(ctx, []godep.Device{{SerialNumber: depSerial}}, abmToken.ID, fleet.ABDefaultTeams{})
 			require.NoError(t, err)
 			require.Equal(t, int64(1), n)
 
@@ -8455,7 +8455,7 @@ func testListIOSAndIPadOSToRefetch(t *testing.T, ds *Datastore) {
 		{SerialNumber: "iPadOS0_SERIAL", DeviceFamily: "iPad", OpType: "added"},
 		{SerialNumber: "iPod_SERIAL", DeviceFamily: "iPod", OpType: "added"},
 	}
-	n, err := ds.IngestMDMAppleDevicesFromDEPSync(ctx, depDevices, abmToken.ID, fleet.ABMDefaultTeams{})
+	n, err := ds.IngestMDMAppleDevicesFromDEPSync(ctx, depDevices, abmToken.ID, fleet.ABDefaultTeams{})
 	require.NoError(t, err)
 	require.Equal(t, int64(3), n)
 
@@ -8778,7 +8778,7 @@ func testIngestMDMAppleDevicesFromDEPSyncTvOSTeam(t *testing.T, ds *Datastore) {
 		{SerialNumber: "tvOS0_SERIAL", DeviceFamily: "AppleTV", OpType: "added"},
 		{SerialNumber: "mac0_SERIAL", DeviceFamily: "Mac", OpType: "added"},
 	}
-	n, err := ds.IngestMDMAppleDevicesFromDEPSync(ctx, depDevices, abmToken.ID, fleet.ABMDefaultTeams{
+	n, err := ds.IngestMDMAppleDevicesFromDEPSync(ctx, depDevices, abmToken.ID, fleet.ABDefaultTeams{
 		MacOS: macOSTeam,
 		TvOS:  tvOSTeam,
 	})
@@ -8835,7 +8835,7 @@ func testABMTokenTvOSDefaultTeam(t *testing.T, ds *Datastore) {
 	require.NoError(t, err)
 	require.Contains(t, orgNames, "org")
 
-	// Clearing it back to "No team" persists and reads back as such.
+	// Clearing it back to "Unassigned" persists and reads back as such.
 	byID.TvOSDefaultTeamID = nil
 	require.NoError(t, ds.SaveABMToken(ctx, byID))
 
@@ -9177,7 +9177,7 @@ func testMDMAppleUpsertHostEnrollmentTypeOnReenrollment(t *testing.T, ds *Datast
 		t.Helper()
 		_, err := ds.IngestMDMAppleDevicesFromDEPSync(ctx,
 			[]godep.Device{{SerialNumber: serial, DeviceFamily: "iPhone", OpType: "added"}},
-			abmToken.ID, fleet.ABMDefaultTeams{})
+			abmToken.ID, fleet.ABDefaultTeams{})
 		require.NoError(t, err)
 		h, err := ds.HostByIdentifier(ctx, serial)
 		require.NoError(t, err)
@@ -9294,7 +9294,7 @@ func testMDMAppleUpsertHostEnrollmentTypeOnReenrollment(t *testing.T, ds *Datast
 		assignInABM(t, host.ID, serial)
 		_, err = ds.IngestMDMAppleDevicesFromDEPSync(ctx,
 			[]godep.Device{{SerialNumber: serial, DeviceFamily: "Mac", OpType: "added"}},
-			abmToken.ID, fleet.ABMDefaultTeams{})
+			abmToken.ID, fleet.ABDefaultTeams{})
 		require.NoError(t, err)
 
 		hmdm, err := ds.GetHostMDM(ctx, host.ID)
@@ -9322,7 +9322,7 @@ func testIngestMDMAppleDevicesFromDEPSyncIOSIPadOS(t *testing.T, ds *Datastore) 
 	require.NoError(t, err)
 	require.NotEmpty(t, abmToken.ID)
 
-	n, err := ds.IngestMDMAppleDevicesFromDEPSync(ctx, depDevices, abmToken.ID, fleet.ABMDefaultTeams{})
+	n, err := ds.IngestMDMAppleDevicesFromDEPSync(ctx, depDevices, abmToken.ID, fleet.ABDefaultTeams{})
 	require.NoError(t, err)
 	require.Equal(t, int64(5), n)
 
@@ -11111,7 +11111,7 @@ func TestGetMDMAppleOSUpdatesSettingsByHostSerial(t *testing.T) {
 	require.NotEmpty(t, abmToken.ID)
 
 	// ingest some test devices
-	n, err := ds.IngestMDMAppleDevicesFromDEPSync(context.Background(), []godep.Device{devicesByKey["ios"], devicesByKey["ipados"], devicesByKey["macos"]}, abmToken.ID, fleet.ABMDefaultTeams{})
+	n, err := ds.IngestMDMAppleDevicesFromDEPSync(context.Background(), []godep.Device{devicesByKey["ios"], devicesByKey["ipados"], devicesByKey["macos"]}, abmToken.ID, fleet.ABDefaultTeams{})
 	require.NoError(t, err)
 	require.Equal(t, int64(3), n)
 	hostIDsByKey := map[string]uint{}

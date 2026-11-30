@@ -1931,7 +1931,7 @@ func (svc *Service) CountABMTokens(ctx context.Context) (int, error) {
 	return tokens, nil
 }
 
-func (svc *Service) UpdateABMTokenTeams(ctx context.Context, tokenID uint, teamIDs fleet.ABMTokenTeamIDs) (*fleet.ABMToken, error) {
+func (svc *Service) UpdateABMTokenTeams(ctx context.Context, tokenID uint, teamIDs fleet.ABTokenTeamIDs) (*fleet.ABMToken, error) {
 	if err := svc.authz.Authorize(ctx, &fleet.ABMToken{}, fleet.ActionWrite); err != nil {
 		return nil, err
 	}
@@ -1941,7 +1941,7 @@ func (svc *Service) UpdateABMTokenTeams(ctx context.Context, tokenID uint, teamI
 		return nil, ctxerr.Wrap(ctx, err, "get ABM token to update teams")
 	}
 
-	// A nil or zero id clears the assignment back to "No team", so every platform
+	// A nil or zero id clears the assignment back to "Unassigned", so every platform
 	// starts cleared and is only set if a valid team id was submitted.
 	assign := func(label string, teamID *uint, team *fleet.ABMTokenTeam, defaultTeamID **uint) error {
 		*team = fleet.ABMTokenTeam{Name: fleet.DisplayNameNoTeam}

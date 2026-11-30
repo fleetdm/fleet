@@ -424,6 +424,7 @@ func TestMacosSetupAssistantAppleTV(t *testing.T) {
 	require.NoError(t, err)
 
 	var hostIDs []uint
+	var tvHostID uint
 	for _, serial := range []string{"mac1", "tv1"} {
 		h, err := ds.NewHost(ctx, &fleet.Host{
 			Hostname:       serial,
@@ -436,6 +437,9 @@ func TestMacosSetupAssistantAppleTV(t *testing.T) {
 		require.NoError(t, err)
 		require.NoError(t, ds.UpsertMDMAppleHostDEPAssignments(ctx, []fleet.Host{*h}, tok.ID, make(map[uint]time.Time)))
 		hostIDs = append(hostIDs, h.ID)
+		if serial == "tv1" {
+			tvHostID = h.ID
+		}
 	}
 	require.NoError(t, ds.SetHostDEPAssignmentsDeviceFamily(ctx, tok.ID, fleet.DEPDeviceFamilyAppleTV, []string{"tv1"}))
 	require.NoError(t, ds.AddHostsToTeam(ctx, fleet.NewAddHostsToTeamParams(&euaTeam.ID, hostIDs)))
@@ -447,8 +451,8 @@ func TestMacosSetupAssistantAppleTV(t *testing.T) {
 	// the profile uuid is "sso" if the profile sends devices to end user authentication, "no-sso" otherwise
 	serialsToProfile := map[string]string{}
 	var definedURLs []string
+	var rejectTvOSProfile bool
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.WriteHeader(http.StatusOK)
 		encoder := json.NewEncoder(w)
 		switch r.URL.Path {
 		case "/session":
@@ -457,6 +461,11 @@ func TestMacosSetupAssistantAppleTV(t *testing.T) {
 			var reqProf godep.Profile
 			assert.NoError(t, json.NewDecoder(r.Body).Decode(&reqProf))
 			definedURLs = append(definedURLs, reqProf.URL)
+			if rejectTvOSProfile && reqProf.ConfigurationWebURL == "" {
+				w.WriteHeader(http.StatusBadRequest)
+				_, _ = w.Write([]byte(`{"code": "INVALID_PROFILE"}`))
+				return
+			}
 			profUUID := "no-sso"
 			if strings.HasSuffix(reqProf.ConfigurationWebURL, "/mdm/sso") {
 				profUUID = "sso"
@@ -503,4 +512,15 @@ func TestMacosSetupAssistantAppleTV(t *testing.T) {
 	transfer()
 	require.Equal(t, map[string]string{"mac1": "sso", "tv1": "no-sso"}, serialsToProfile)
 	require.Len(t, definedURLs, 2)
+
+	// if Apple rejects the tvOS profile, the Mac is still assigned and the Apple TV is left for the cooldown retry
+	require.NoError(t, ds.SetMDMAppleDefaultSetupAssistantProfileUUID(ctx, &euaTeam.ID, "sso-2", orgName))
+	rejectTvOSProfile = true
+	clear(serialsToProfile)
+	transfer()
+	require.Equal(t, map[string]string{"mac1": "sso-2"}, serialsToProfile)
+	tvAssignment, err := ds.GetHostDEPAssignment(ctx, tvHostID)
+	require.NoError(t, err)
+	require.NotNil(t, tvAssignment.AssignProfileResponse)
+	require.Equal(t, fleet.DEPAssignProfileResponseFailed, *tvAssignment.AssignProfileResponse)
 }

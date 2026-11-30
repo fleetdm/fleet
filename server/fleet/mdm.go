@@ -272,9 +272,9 @@ func (a ABMToken) AuthzType() string {
 	return "mdm_apple"
 }
 
-// ABMTokenTeamIDs are the per-platform default team ids submitted when updating
-// an ABM token's team assignments. A nil or zero id means "No team".
-type ABMTokenTeamIDs struct {
+// ABTokenTeamIDs are the per-platform default team ids submitted when updating
+// an Apple Business token's team assignments. A nil or zero id means "Unassigned".
+type ABTokenTeamIDs struct {
 	MacOS  *uint
 	IOS    *uint
 	IPadOS *uint
@@ -282,9 +282,9 @@ type ABMTokenTeamIDs struct {
 	BYOD   *uint
 }
 
-// ABMDefaultTeams holds the per-platform default teams configured on an ABM
-// token. A nil entry means devices of that platform land in "No team".
-type ABMDefaultTeams struct {
+// ABDefaultTeams holds the per-platform default teams configured on an Apple Business
+// token. A nil entry means devices of that platform land in "Unassigned".
+type ABDefaultTeams struct {
 	MacOS  *Team
 	IOS    *Team
 	IPadOS *Team
@@ -294,7 +294,7 @@ type ABMDefaultTeams struct {
 // ForDeviceFamily returns the default team for a DEP sync device_family value.
 // Anything unrecognized falls back to the macOS team, matching how Fleet types
 // such devices as "darwin".
-func (t ABMDefaultTeams) ForDeviceFamily(deviceFamily string) *Team {
+func (t ABDefaultTeams) ForDeviceFamily(deviceFamily string) *Team {
 	switch deviceFamily {
 	case "iPhone", "iPod":
 		return t.IOS
@@ -308,9 +308,9 @@ func (t ABMDefaultTeams) ForDeviceFamily(deviceFamily string) *Team {
 }
 
 // All returns one entry per platform, in a fixed order. A nil entry means that
-// platform has no default team, which callers read as "No team" — devices of
+// platform has no default team, which callers read as "Unassigned" — devices of
 // that family land there, so the nils are meaningful and not filtered out.
-func (t ABMDefaultTeams) All() []*Team {
+func (t ABDefaultTeams) All() []*Team {
 	return []*Team{t.MacOS, t.IOS, t.IPadOS, t.TvOS}
 }
 

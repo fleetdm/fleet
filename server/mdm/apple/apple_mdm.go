@@ -527,7 +527,7 @@ func (d *DEPService) EnsureCustomSetupAssistantIfExists(ctx context.Context, tea
 }
 
 // tvOSProfileUUID returns the profile Apple TVs in the team (or no team) are assigned in place of profUUID, the
-// team's profile registered with the ABM token. tvOS only requests its enrollment profile from the profile's url and
+// team's profile registered with the Apple Business token. tvOS only requests its enrollment profile from the profile's url and
 // can't complete end user authentication, so when the team's profile sets configuration_web_url, Apple TVs get a
 // copy that doesn't.
 func (d *DEPService) tvOSProfileUUID(ctx context.Context, team *fleet.Team, abmTokenOrgName, profUUID string) (string, error) {
@@ -597,7 +597,7 @@ func (d *DEPService) tvOSProfileUUID(ctx context.Context, team *fleet.Team, abmT
 }
 
 // GroupSerialsByProfile returns the profile each serial must be assigned: profUUID, the team's profile registered
-// with the ABM token, except for Apple TVs, which get the team's tvOS profile.
+// with the Apple Business token, except for Apple TVs, which get the team's tvOS profile.
 func (d *DEPService) GroupSerialsByProfile(ctx context.Context, team *fleet.Team, abmTokenOrgName, profUUID string, serials []string) (map[string][]string, error) {
 	tvSerials, err := d.ds.ListDEPSerialsWithDeviceFamily(ctx, fleet.DEPDeviceFamilyAppleTV, serials)
 	if err != nil {
@@ -609,7 +609,17 @@ func (d *DEPService) GroupSerialsByProfile(ctx context.Context, team *fleet.Team
 
 	tvOSProfUUID, err := d.tvOSProfileUUID(ctx, team, abmTokenOrgName, profUUID)
 	if err != nil {
-		return nil, err
+		d.logTvOSProfileError(ctx, team, err)
+		if err := d.ds.UpdateHostDEPAssignProfileResponsesSameABM(ctx, failedAssignments(tvSerials)); err != nil {
+			return nil, ctxerr.Wrap(ctx, err, "record failed Apple TV assignments")
+		}
+		others := slices.DeleteFunc(slices.Clone(serials), func(serial string) bool {
+			return slices.Contains(tvSerials, serial)
+		})
+		if len(others) == 0 {
+			return map[string][]string{}, nil
+		}
+		return map[string][]string{profUUID: others}, nil
 	}
 	byProfile := make(map[string][]string, 2)
 	for _, serial := range serials {
@@ -620,6 +630,26 @@ func (d *DEPService) GroupSerialsByProfile(ctx context.Context, team *fleet.Team
 		byProfile[profUUID] = append(byProfile[profUUID], serial)
 	}
 	return byProfile, nil
+}
+
+// logTvOSProfileError reports a failure to work out the team's tvOS profile. Callers don't fail on it: they record the
+// Apple TVs as failed, which the dep_cooldown job retries, so the team's other devices are still assigned.
+func (d *DEPService) logTvOSProfileError(ctx context.Context, team *fleet.Team, err error) {
+	var teamID *uint
+	if team != nil {
+		teamID = &team.ID
+	}
+	err = ctxerr.Wrap(ctx, err, "tvOS setup assistant profile")
+	d.logger.ErrorContext(ctx, "assigning Apple TVs after the cooldown", "team_id", teamID, "err", err)
+	ctxerr.Handle(ctx, err)
+}
+
+func failedAssignments(serials []string) *godep.ProfileResponse {
+	devices := make(map[string]string, len(serials))
+	for _, serial := range serials {
+		devices[serial] = string(fleet.DEPAssignProfileResponseFailed)
+	}
+	return &godep.ProfileResponse{Devices: devices}
 }
 
 func (d *DEPService) RunAssigner(ctx context.Context) error {
@@ -657,7 +687,7 @@ func (d *DEPService) RunAssigner(ctx context.Context) error {
 			}
 		}
 
-		var defaultTeams fleet.ABMDefaultTeams
+		var defaultTeams fleet.ABDefaultTeams
 
 		if token.MacOSDefaultTeamID != nil {
 			defaultTeams.MacOS = teamsByID[*token.MacOSDefaultTeamID]
@@ -785,7 +815,7 @@ func (d *DEPService) processDeviceResponse(
 	resp *godep.DeviceResponse,
 	abmTokenID uint,
 	abmOrganizationName string,
-	defaultTeams fleet.ABMDefaultTeams,
+	defaultTeams fleet.ABDefaultTeams,
 ) error {
 	if len(resp.Devices) < 1 {
 		// no devices means we can't assign anything
@@ -1013,6 +1043,7 @@ func (d *DEPService) processDeviceResponse(
 	}
 
 	// assign the profile to each device
+	var failedAppleTVs []string
 	for team, devices := range devicesByTeam {
 		// FIXME: Do we have replication issues or races? There seem to be alot of calls going on inside this function.
 		// A device is an Apple TV if either this response or the stored device family says so: Apple may not
@@ -1037,9 +1068,18 @@ func (d *DEPService) processDeviceResponse(
 		for _, device := range devices {
 			deviceProfUUID := profUUID
 			if isAppleTV(device) {
+				if tvOSProfUUID == "" {
+					failedAppleTVs = append(failedAppleTVs, device.SerialNumber)
+					continue
+				}
 				deviceProfUUID = tvOSProfUUID
 			}
 			profileToDevices[deviceProfUUID] = append(profileToDevices[deviceProfUUID], device)
+		}
+	}
+	if len(failedAppleTVs) > 0 {
+		if err := d.ds.UpdateHostDEPAssignProfileResponses(ctx, failedAssignments(failedAppleTVs), abmTokenID); err != nil {
+			return ctxerr.Wrap(ctx, err, "record failed Apple TV assignments")
 		}
 	}
 
@@ -1161,7 +1201,7 @@ func (d *DEPService) processDeviceResponse(
 }
 
 // getProfileUUIDsForTeam returns the profile to assign to the team's devices and, if withTvOS, the one to assign to
-// its Apple TVs.
+// its Apple TVs. tvOSProfUUID is empty if the tvOS profile couldn't be worked out.
 func (d *DEPService) getProfileUUIDsForTeam(ctx context.Context, tmID *uint, abmTokenOrgName string, withTvOS bool) (profUUID, tvOSProfUUID string, err error) {
 	var appleBMTeam *fleet.Team
 	if tmID != nil {
@@ -1187,7 +1227,8 @@ func (d *DEPService) getProfileUUIDsForTeam(ctx context.Context, tmID *uint, abm
 	if withTvOS {
 		tvOSProfUUID, err = d.tvOSProfileUUID(ctx, appleBMTeam, abmTokenOrgName, profUUID)
 		if err != nil {
-			return "", "", fmt.Errorf("ensure tvOS setup assistant: %w", err)
+			d.logTvOSProfileError(ctx, appleBMTeam, err)
+			tvOSProfUUID = ""
 		}
 	}
 

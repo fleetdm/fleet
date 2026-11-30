@@ -1891,7 +1891,7 @@ type hostToCreateFromMDM struct {
 }
 
 // appleMDMDefaultTeamIDs are the resolved per-platform default team ids from an
-// ABM token, used to pick each new host's team as it is created.
+// Apple Business token, used to pick each new host's team as it is created.
 type appleMDMDefaultTeamIDs struct {
 	macOS  *uint
 	iOS    *uint
@@ -2147,7 +2147,7 @@ func (ds *Datastore) IngestMDMAppleDevicesFromDEPSync(
 	ctx context.Context,
 	devices []godep.Device,
 	abmTokenID uint,
-	defaultTeams fleet.ABMDefaultTeams,
+	defaultTeams fleet.ABDefaultTeams,
 ) (createdCount int64, err error) {
 	if len(devices) < 1 {
 		ds.logger.DebugContext(ctx, "ingesting devices from DEP received < 1 device, skipping", "len(devices)", len(devices))
@@ -2161,7 +2161,7 @@ func (ds *Datastore) IngestMDMAppleDevicesFromDEPSync(
 	}
 
 	// A default team configured on the token may have been deleted since; in that
-	// case we still ingest the device, it just lands in "No team".
+	// case we still ingest the device, it just lands in "Unassigned".
 	resolveTeamID := func(team *fleet.Team) (*uint, error) {
 		if team == nil {
 			return nil, nil
