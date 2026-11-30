@@ -1,0 +1,77 @@
+# Find the computers that went quiet and the Macs stuck on bad Wi-Fi
+
+*A computer that stopped checking in can't be patched. A person on bad Wi-Fi doesn't file a ticket. They just have a slow day.*
+
+## Key takeaways
+
+- **Find every computer that went quiet.** The Connectivity dashboard covers every computer Fleet knows about, including ones that stopped checking in long ago, so you can find them or retire them.
+- **See Wi-Fi the way people feel it.** Macs report signal strength every 10 minutes, sorted from excellent to unusable.
+- **Noise matters as much as signal.** A strong signal with too much background noise is still a bad connection, and the dashboard shows both.
+- **Know how traffic leaves each Mac.** It shows whether the default route runs through a VPN tunnel, goes direct, or has nowhere to go.
+- **Catch the problems nobody reports.** On Fleet's own computers, 10 Macs were on weak Wi-Fi most days, the kind of problem that rarely turns into a ticket.
+
+<a purpose="cta-button" href="/guides/build-dex-dashboards-with-fleet-and-claude">Find your quiet computers</a>
+
+Most connectivity problems never reach IT. People blame the app, the video call, or the day, and move on. Meanwhile a laptop that hasn't checked in for three weeks is missing every update you've shipped since.
+
+Fleet already knows when each computer last talked to it, and on Macs it can read the Wi-Fi conditions every few minutes. The Connectivity dashboard puts both in one place.
+
+## The tickets nobody files
+
+At Fleet's Virtual Summit, Dave Hannigan, formerly of Nubank, described the three questions behind every device decision:
+
+> "Security, usability, and availability: those are the three lenses you look at every decision you're making through."
+>
+> Dave Hannigan, board member, Zero Hash, formerly of Nubank
+
+Connectivity touches all three. A computer that can't reach Fleet can't be secured, and one on a bad connection isn't usable. This dashboard covers availability and usability: who's reachable, and who's struggling.
+
+## Computers that went quiet
+
+Every computer has a last check-in time: the last time its agent talked to Fleet. The dashboard sorts every computer by it, from within the last hour to more than 30 days ago.
+
+<!-- Numbers and screenshots come from the Nov 19, 2026 snapshot of Fleet's Workstations fleet. If you reshoot, re-pull the numbers in the same session. -->
+![Last check-in for Fleet's work computers](../website/assets/images/articles/12-days-of-dex-connectivity-last-check-in-547x449@2x.png)
+
+On Fleet's own work computers, 76 of 94 had reported within 24 hours, and 16 hadn't checked in for 7 days or more. Some of those are laptops in a drawer. Some are computers that should be retired from Fleet altogether. Either way, they're the first place to look before the next patch goes out.
+
+## Wi-Fi under the Macs
+
+On macOS, a DEX report reads Wi-Fi conditions every 10 minutes. The dashboard grades signal strength the way network engineers do: excellent at -50 dBm or better, good to -65, fair to -75, poor to -85, and unusable below that.
+
+![Wi-Fi signal across Fleet's work Macs](../website/assets/images/articles/12-days-of-dex-connectivity-wi-fi-signal-548x449@2x.png)
+
+Signal strength is only half the story. Signal-to-noise is the signal minus the background noise, and under 15 dB the connection is degraded even when the bars look full. The dashboard also shows the band, since 2.4 GHz is slower and more crowded than 5 or 6 GHz.
+
+A Mac counts as having weak Wi-Fi when its signal is fair or worse, and "most days" when that's true on most of the last 7 days with a reading. That's the difference between one bad afternoon in a coffee shop and a desk that sits in a dead zone.
+
+## Network path
+
+The dashboard also shows how each Mac's traffic leaves: through a VPN tunnel, directly over its primary interface, or nowhere at all.
+
+![Network path: VPN tunnel, direct, or disconnected](../website/assets/images/articles/12-days-of-dex-connectivity-network-path-547x449@2x.png)
+
+That's useful for more than troubleshooting. If your security model depends on a VPN, this is a daily check on how many Macs are actually using it.
+
+## What's covered
+
+Check-ins cover every computer on macOS, Windows, and Linux. Wi-Fi and network path are macOS only for now. Macs on Ethernet, and Macs that withhold Wi-Fi details from location services, don't count as on Wi-Fi, and recent macOS versions may report the band as "unknown" for the same reason.
+
+## Fix the connection before the complaint
+
+The best connectivity fix is the one that happens before someone gives up and works from their phone. A daily list of quiet computers and weak connections turns a vague "the internet's slow" into a short list of desks, devices, and access points to check.
+
+## See it live
+
+- **Build your own:** [Build DEX dashboards with Fleet and Claude](/guides/build-dex-dashboards-with-fleet-and-claude) sets up Connectivity and the other eight dashboards.
+- **Get a demo:** [Talk to us](/contact) about what Fleet's agent can tell you about every computer.
+
+---
+*This is day 7 of [12 days of DEX](/articles/dex-overview-one-page-for-every-computer). Next: how much energy your computers use, and why they won't sleep.*
+
+<meta name="articleTitle" value="Find the computers that went quiet and the Macs stuck on bad Wi-Fi">
+<meta name="authorFullName" value="Allen Houchins">
+<meta name="authorGitHubUsername" value="allenhouchins">
+<meta name="publishedOn" value="2026-12-15">
+<meta name="category" value="articles">
+<meta name="description" value="Day 7 of 12 days of DEX: find computers that stopped checking in to Fleet, and see Wi-Fi signal, noise, and network path on every Mac.">
