@@ -9488,12 +9488,13 @@ func testUpdateMDMWindowsEnrollmentsHostUUIDLiveHostGuard(t *testing.T, ds *Data
 		require.Equal(t, replacement.UUID, got.HostUUID)
 	})
 
-	t.Run("relink allowed when deleted-host marker is set", func(t *testing.T) {
+	t.Run("deleted-host marker does not let another live host take the enrollment", func(t *testing.T) {
 		victim := newOneTimeSecretTestHost(t, ds, "windows", nil)
-		replacement := newOneTimeSecretTestHost(t, ds, "windows", nil)
+		attacker := newOneTimeSecretTestHost(t, ds, "windows", nil)
 		device := newEnrollment(t, victim.UUID)
 
-		// Set the deleted-host marker (simulates host deletion bookkeeping).
+		// Set the deleted-host marker while the host is still live (edge case: two host rows
+		// sharing a UUID, stale one deleted, marker lands on the live enrollment).
 		ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
 			_, err := q.ExecContext(ctx,
 				`UPDATE mdm_windows_enrollments SET deleted_host_team_id = 1 WHERE mdm_device_id = ?`,
@@ -9501,9 +9502,14 @@ func testUpdateMDMWindowsEnrollmentsHostUUIDLiveHostGuard(t *testing.T, ds *Data
 			return err
 		})
 
-		updated, err := ds.UpdateMDMWindowsEnrollmentsHostUUID(ctx, replacement.UUID, device.MDMDeviceID)
+		updated, err := ds.UpdateMDMWindowsEnrollmentsHostUUID(ctx, attacker.UUID, device.MDMDeviceID)
 		require.NoError(t, err)
-		require.True(t, updated, "relink must succeed when the deleted-host marker is set")
+		require.False(t, updated, "another host must not take the enrollment even with the deleted-host marker")
+
+		// But the same host can still re-link (the marker triggers the first WHERE condition).
+		updated, err = ds.UpdateMDMWindowsEnrollmentsHostUUID(ctx, victim.UUID, device.MDMDeviceID)
+		require.NoError(t, err)
+		require.True(t, updated, "same host must be able to re-link when the deleted-host marker is set")
 	})
 
 	t.Run("same host re-reports unchanged", func(t *testing.T) {
