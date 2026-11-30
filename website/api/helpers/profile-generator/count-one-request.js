@@ -4,7 +4,7 @@ module.exports = {
   friendlyName: 'Count one request',
 
 
-  description: 'Count one configuration profile generator request against the monthly limit of a Fleet Free registration or a Fleet Premium license.',
+  description: 'Count one configuration profile generator request against a registration\'s monthly limit: a Fleet Free registration, or a Fleet Premium license\'s.',
 
 
   extendedDescription: 'The counters are changed with a compare-and-set: an update that only applies if they still hold the values just read, retried if another request changed them first.  This keeps concurrent requests from going past the limit without a database-specific increment.',
@@ -14,12 +14,7 @@ module.exports = {
 
     registrationId: {
       type: 'number',
-      description: 'The Fleet Free registration to count against.  Exactly one of this and `licenseUsageId` is required.',
-    },
-
-    licenseUsageId: {
-      type: 'number',
-      description: 'The usage row of the Fleet Premium license to count against.',
+      required: true,
     },
 
     requestType: {
@@ -35,7 +30,7 @@ module.exports = {
 
     success: {
       outputFriendlyName: 'Usage',
-      outputDescription: 'The UTC month the request was counted in, how many of each request type the registration or license has now made in it, and its monthly profile limit.',
+      outputDescription: 'The UTC month the request was counted in, how many of each request type the registration has now made in it, and its monthly profile limit.',
       outputType: {
         usageMonth: 'string',
         profileGenerationsThisMonth: 'number',
@@ -45,7 +40,7 @@ module.exports = {
     },
 
     limitReached: {
-      description: 'This registration or license has reached its limit for the month.',
+      description: 'This registration has reached its limit for the month.',
       outputFriendlyName: 'Limit',
       outputDescription: 'When the limit resets, and the monthly profile limit (even when it was the name and description limit that was reached).',
       outputType: {
@@ -57,37 +52,31 @@ module.exports = {
   },
 
 
-  fn: async function ({registrationId, licenseUsageId, requestType}) {
-
-    if(!registrationId === !licenseUsageId) {
-      throw new Error('Could not count a configuration profile generator request: exactly one of registrationId and licenseUsageId is required.');
-    }
-    let model = registrationId ? ProfileGeneratorRegistration : ProfileGeneratorLicenseUsage;
-    let id = registrationId || licenseUsageId;
-    let limits = registrationId ? sails.config.profileGeneratorLimits.fleetFree : sails.config.profileGeneratorLimits.fleetPremium;
-    let profileLimit = limits.profiles;
-    let nameAndDescriptionLimit = limits.namesAndDescriptions;
+  fn: async function ({registrationId, requestType}) {
 
     // Each retry means another request changed the counters in between, so this only runs out under a flood
-    // of concurrent requests with one credential.
+    // of concurrent requests from one registration.
     const MAX_ATTEMPTS = 5;
     for(let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
-      let record = await model.findOne({ id });
-      if(!record) {
-        throw new Error(`Could not count a configuration profile generator request: no ${model.identity} has the id ${id}.`);
+      let registration = await ProfileGeneratorRegistration.findOne({ id: registrationId });
+      if(!registration) {
+        throw new Error(`Could not count a configuration profile generator request: no registration has the id ${registrationId}.`);
       }
+      let limits = registration.tier === 'premium' ? sails.config.profileGeneratorLimits.fleetPremium : sails.config.profileGeneratorLimits.fleetFree;
+      let profileLimit = limits.profiles;
+      let nameAndDescriptionLimit = limits.namesAndDescriptions;
 
       // Read after the row, so a request that started before midnight UTC and reads a row a newer request
       // already moved into the new month counts in that month rather than moving it back.  YYYY-MM sorts by date.
       let currentMonth = new Date().toISOString().slice(0, 7);
-      let thisMonth = record.usageMonth > currentMonth ? record.usageMonth : currentMonth;
+      let thisMonth = registration.usageMonth > currentMonth ? registration.usageMonth : currentMonth;
       let [year, month] = thisMonth.split('-').map(Number);
       let resetsAt = new Date(Date.UTC(year, month, 1)).toISOString();
 
       // The first request in a new month starts the counters from zero.
-      let isSameMonth = record.usageMonth === thisMonth;
-      let profileGenerations = isSameMonth ? record.profileGenerationsThisMonth : 0;
-      let nameAndDescriptionRequests = isSameMonth ? record.nameAndDescriptionRequestsThisMonth : 0;
+      let isSameMonth = registration.usageMonth === thisMonth;
+      let profileGenerations = isSameMonth ? registration.profileGenerationsThisMonth : 0;
+      let nameAndDescriptionRequests = isSameMonth ? registration.nameAndDescriptionRequestsThisMonth : 0;
 
       // A name and description is only useful next to a profile, so it stops when profiles do.
       if(profileGenerations >= profileLimit || (requestType === 'nameAndDescription' && nameAndDescriptionRequests >= nameAndDescriptionLimit)) {
@@ -99,17 +88,17 @@ module.exports = {
         profileGenerationsThisMonth: profileGenerations + (requestType === 'profile' ? 1 : 0),
         nameAndDescriptionRequestsThisMonth: nameAndDescriptionRequests + (requestType === 'nameAndDescription' ? 1 : 0),
       };
-      let updatedRecord = await model.updateOne({
-        id,
-        usageMonth: record.usageMonth,
-        profileGenerationsThisMonth: record.profileGenerationsThisMonth,
-        nameAndDescriptionRequestsThisMonth: record.nameAndDescriptionRequestsThisMonth,
+      let updatedRegistration = await ProfileGeneratorRegistration.updateOne({
+        id: registrationId,
+        usageMonth: registration.usageMonth,
+        profileGenerationsThisMonth: registration.profileGenerationsThisMonth,
+        nameAndDescriptionRequestsThisMonth: registration.nameAndDescriptionRequestsThisMonth,
       }).set(usage);
-      if(updatedRecord) {
+      if(updatedRegistration) {
         return _.extend({ profileLimit }, usage);
       }
     }
-    throw new Error(`Could not count a configuration profile generator request for ${model.identity} ${id} after ${MAX_ATTEMPTS} attempts, because other requests kept changing its counters.`);
+    throw new Error(`Could not count a configuration profile generator request for registration ${registrationId} after ${MAX_ATTEMPTS} attempts, because other requests kept changing its counters.`);
 
   }
 
