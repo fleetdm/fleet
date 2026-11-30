@@ -1424,7 +1424,7 @@ CREATE TABLE `host_mdm_uuid_owners` (
   `mdm_platform` enum('apple','windows','android') CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
   `host_id` int unsigned NOT NULL,
   `claimed_at` datetime(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
-  `claimed_by` varchar(32) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `claimed_by` enum('migration','windows_enrollment','windows_link') CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
   PRIMARY KEY (`host_uuid`,`mdm_platform`),
   UNIQUE KEY `idx_host_mdm_uuid_owners_host_id` (`host_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

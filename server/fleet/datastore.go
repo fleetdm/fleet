@@ -2851,8 +2851,7 @@ type Datastore interface {
 	// host owns the UUID.
 	UpdateMDMWindowsEnrollmentsHostUUID(ctx context.Context, hostID uint, hostUUID string, mdmDeviceID string) (bool, error)
 
-	// GetWindowsMDMUUIDOwner returns the ID of the host that owns the Windows MDM state of the hardware UUID, or 0 if none does. An
-	// owner whose host was deleted, or whose UUID no Windows MDM enrollment is linked to any more, does not count.
+	// GetWindowsMDMUUIDOwner returns the ID of the host that owns the Windows MDM state of the hardware UUID, or 0 if none does.
 	GetWindowsMDMUUIDOwner(ctx context.Context, hostUUID string) (uint, error)
 
 	// MDMWindowsClearDeletedHostTeam clears the deleted host marker of the device's enrollments.
