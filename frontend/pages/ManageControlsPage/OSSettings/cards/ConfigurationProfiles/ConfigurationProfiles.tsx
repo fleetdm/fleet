@@ -103,6 +103,7 @@ const ConfigurationProfiles = ({
     data: profilesData,
     isLoading: isLoadingProfiles,
     isError: isErrorProfiles,
+    isPreviousData,
     refetch: refetchProfiles,
   } = useQuery<IMdmProfilesResponse, unknown>(
     [
@@ -369,7 +370,9 @@ const ConfigurationProfiles = ({
           }
         />
         <Pagination
-          disableNext={!showProfiles || !meta?.has_next_results}
+          disableNext={
+            !showProfiles || isPreviousData || !meta?.has_next_results
+          }
           disablePrev={!meta?.has_previous_results}
           hidePagination={
             !showProfiles ||
