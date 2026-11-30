@@ -373,6 +373,7 @@ module.exports.custom = {
     '.github/workflows/market-research-revenue.yml': 'mikermcneil',// « weekly Fleet revenue pull from Salesforce for the market research
     '.github/workflows/market-research-*': 'mikermcneil',// « weekly Fleet revenue pull from Salesforce for the market research
     '.claude': ['lukeheath','allenhouchins','mikermcneil'],//« Claude Code skills and settings
+    '.claude-plugin': ['lukeheath','allenhouchins','mikermcneil'],
 
     // Issue templates
     '.github/ISSUE_TEMPLATE/3-sale.md': ['zayhanlon','sampfluger88','ireedy'],
