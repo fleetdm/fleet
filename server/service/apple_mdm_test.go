@@ -1518,9 +1518,7 @@ func TestUpdateMDMAppleDeclaration(t *testing.T) {
 	})
 
 	t.Run("labels-only update preserves asset references", func(t *testing.T) {
-		svc, ctx, ds, _ := setup(t, &fleet.LicenseInfo{Tier: fleet.TierPremium})
-		existing := newExistingDeclaration("App Managed", "com.fleet.app.managed", 0)
-		existing.RawJSON = []byte(`{
+		rawDecl := []byte(`{
 			"Type": "com.apple.configuration.app.managed",
 			"Identifier": "com.fleet.app.managed",
 			"Payload": {
@@ -1533,28 +1531,77 @@ func TestUpdateMDMAppleDeclaration(t *testing.T) {
 			}
 		}`)
 
-		ds.GetMDMAppleDeclarationFunc = func(ctx context.Context, duid string) (*fleet.MDMAppleDeclaration, error) {
-			return existing, nil
-		}
-		ds.ListAppleDDMAssetsFunc = func(ctx context.Context, teamID *uint) ([]*fleet.DDMAsset, error) {
-			return []*fleet.DDMAsset{
-				{
-					AssetUUID:  "asset-uuid-scep",
-					Identifier: "com.fleet.asset.scep",
-				},
-			}, nil
-		}
-		var updated *fleet.MDMAppleDeclaration
-		ds.SetOrUpdateMDMAppleDeclarationFunc = func(ctx context.Context, d *fleet.MDMAppleDeclaration, usesFleetVars []fleet.FleetVarName, activationAction fleet.MDMAppleActivationAction) (*fleet.MDMAppleDeclaration, error) {
-			updated = d
-			return d, nil
+		cases := []struct {
+			name     string
+			teamID   *uint
+			wantUUID string
+		}{
+			{name: "unassigned", teamID: nil, wantUUID: "asset-uuid-unassigned"},
+			{name: "fleet 1", teamID: ptr.Uint(1), wantUUID: "asset-uuid-fleet-1"},
+			{name: "fleet 2", teamID: ptr.Uint(2), wantUUID: "asset-uuid-fleet-2"},
 		}
 
-		err := svc.UpdateMDMConfigProfile(ctx, existing.DeclarationUUID, "", nil, []string{"label-1"}, fleet.LabelsIncludeAll, nil, optjson.Slice[byte]{}, nil, nil, nil)
-		require.NoError(t, err)
+		for _, tc := range cases {
+			t.Run(tc.name, func(t *testing.T) {
+				svc, ctx, ds, _ := setup(t, &fleet.LicenseInfo{Tier: fleet.TierPremium})
+				teamIDVal := uint(0)
+				if tc.teamID != nil {
+					teamIDVal = *tc.teamID
+				}
+				existing := newExistingDeclaration("App Managed", "com.fleet.app.managed", teamIDVal)
+				existing.RawJSON = rawDecl
 
-		require.NotNil(t, updated)
-		assert.Equal(t, []string{"asset-uuid-scep"}, updated.AssetReferenceUUIDs)
+				ds.GetMDMAppleDeclarationFunc = func(ctx context.Context, duid string) (*fleet.MDMAppleDeclaration, error) {
+					return existing, nil
+				}
+				var gotTeamID *uint
+				ds.ListAppleDDMAssetsFunc = func(ctx context.Context, teamID *uint) ([]*fleet.DDMAsset, error) {
+					gotTeamID = teamID
+					switch {
+					case teamID == nil:
+						return []*fleet.DDMAsset{{AssetUUID: "asset-uuid-unassigned", Identifier: "com.fleet.asset.scep"}}, nil
+					case *teamID == 1:
+						return []*fleet.DDMAsset{{AssetUUID: "asset-uuid-fleet-1", Identifier: "com.fleet.asset.scep"}}, nil
+					case *teamID == 2:
+						return []*fleet.DDMAsset{{AssetUUID: "asset-uuid-fleet-2", Identifier: "com.fleet.asset.scep"}}, nil
+					default:
+						return nil, nil
+					}
+				}
+				var updated *fleet.MDMAppleDeclaration
+				ds.SetOrUpdateMDMAppleDeclarationFunc = func(ctx context.Context, d *fleet.MDMAppleDeclaration, usesFleetVars []fleet.FleetVarName, activationAction fleet.MDMAppleActivationAction) (*fleet.MDMAppleDeclaration, error) {
+					updated = d
+					return d, nil
+				}
+
+				err := svc.UpdateMDMConfigProfile(ctx, existing.DeclarationUUID, "", nil, []string{"label-1"}, fleet.LabelsIncludeAll, nil, optjson.Slice[byte]{}, nil, nil, nil)
+				require.NoError(t, err)
+
+				assert.Equal(t, tc.teamID, gotTeamID)
+				require.NotNil(t, updated)
+				assert.Equal(t, []string{tc.wantUUID}, updated.AssetReferenceUUIDs)
+			})
+		}
+
+		t.Run("asset lookup error prevents declaration update", func(t *testing.T) {
+			svc, ctx, ds, _ := setup(t, &fleet.LicenseInfo{Tier: fleet.TierPremium})
+			existing := newExistingDeclaration("App Managed", "com.fleet.app.managed", 0)
+			existing.RawJSON = rawDecl
+
+			ds.GetMDMAppleDeclarationFunc = func(ctx context.Context, duid string) (*fleet.MDMAppleDeclaration, error) {
+				return existing, nil
+			}
+			ds.ListAppleDDMAssetsFunc = func(ctx context.Context, teamID *uint) ([]*fleet.DDMAsset, error) {
+				return nil, errors.New("asset lookup failed")
+			}
+			ds.SetOrUpdateMDMAppleDeclarationFunc = func(ctx context.Context, d *fleet.MDMAppleDeclaration, usesFleetVars []fleet.FleetVarName, activationAction fleet.MDMAppleActivationAction) (*fleet.MDMAppleDeclaration, error) {
+				t.Fatal("SetOrUpdateMDMAppleDeclaration must not be called when asset resolution fails")
+				return nil, nil
+			}
+
+			err := svc.UpdateMDMConfigProfile(ctx, existing.DeclarationUUID, "", nil, []string{"label-1"}, fleet.LabelsIncludeAll, nil, optjson.Slice[byte]{}, nil, nil, nil)
+			require.ErrorContains(t, err, "asset lookup failed")
+		})
 	})
 
 	t.Run("labels-only update preserves the stored activation", func(t *testing.T) {
