@@ -92,7 +92,7 @@ jobs:
       run: docker run -v "$(pwd):/build" fleetdm/fleetctl package --type pkg --enroll-secret=foo --fleet-url=https://localhost:8080 --fleet-desktop
 
     - name: Slack Notification
-      if: github.event.schedule == '0 5 * * *' && failure()
+      if: github.event_name == 'schedule' && failure()
       uses: slackapi/slack-github-action@e28cf165c92ffef168d23c5c9000cffc8a25e117 # v1.24.0
       with:
         payload: |
