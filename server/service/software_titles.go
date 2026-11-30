@@ -381,8 +381,12 @@ func (svc *Service) filterInstallerDetailsForUser(ctx context.Context, teamID *u
 	for i := range title.Packages {
 		filterInstaller(&title.Packages[i])
 	}
-	for i := range title.AppStoreApps {
-		title.AppStoreApps[i].Configuration = nil
+	for _, app := range title.AppStoreApps {
+		app.Configuration = nil
+		app.InstallScript = nil
+		app.UninstallScript = nil
+		app.PreInstallQuery = nil
+		app.PostInstallScript = nil
 	}
 }
 

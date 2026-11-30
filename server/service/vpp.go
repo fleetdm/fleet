@@ -68,6 +68,10 @@ type addAppStoreAppRequest struct {
 	AutoUpdateStartTime *string                         `json:"auto_update_window_start,omitempty"`
 	AutoUpdateEndTime   *string                         `json:"auto_update_window_end,omitempty"`
 	VPPTokenID          *uint                           `json:"vpp_token_id"`
+	InstallScript       *string                         `json:"install_script"`
+	UninstallScript     *string                         `json:"uninstall_script"`
+	PreInstallQuery     *string                         `json:"pre_install_query"` //nolint:apiparamcheck // SQL precondition for install
+	PostInstallScript   *string                         `json:"post_install_script"`
 }
 
 type addAppStoreAppResponse struct {
@@ -96,6 +100,10 @@ func addAppStoreAppEndpoint(ctx context.Context, request interface{}, svc fleet.
 		AutoUpdateStartTime:  req.AutoUpdateStartTime,
 		AutoUpdateEndTime:    req.AutoUpdateEndTime,
 		VPPTokenID:           req.VPPTokenID,
+		InstallScript:        req.InstallScript,
+		UninstallScript:      req.UninstallScript,
+		PreInstallQuery:      req.PreInstallQuery,
+		PostInstallScript:    req.PostInstallScript,
 	})
 	if err != nil {
 		return &addAppStoreAppResponse{Err: err}, nil
@@ -139,6 +147,10 @@ type updateAppStoreAppRequest struct {
 	// If the end time is less than the start time, the window wraps to the next day.
 	// This is only applicable when viewing a title in the context of a team.
 	AutoUpdateEndTime *string `json:"auto_update_window_end,omitempty"`
+	InstallScript     *string `json:"install_script"`
+	UninstallScript   *string `json:"uninstall_script"`
+	PreInstallQuery   *string `json:"pre_install_query"` //nolint:apiparamcheck // SQL precondition for install
+	PostInstallScript *string `json:"post_install_script"`
 }
 
 type updateAppStoreAppResponse struct {
@@ -172,6 +184,10 @@ func updateAppStoreAppEndpoint(ctx context.Context, request interface{}, svc fle
 			AutoUpdateStartTime: req.AutoUpdateStartTime,
 			AutoUpdateEndTime:   req.AutoUpdateEndTime,
 		},
+		InstallScript:     req.InstallScript,
+		UninstallScript:   req.UninstallScript,
+		PreInstallQuery:   req.PreInstallQuery,
+		PostInstallScript: req.PostInstallScript,
 	})
 	if err != nil {
 		return updateAppStoreAppResponse{Err: err}, nil

@@ -30,6 +30,7 @@ import (
 	"github.com/fleetdm/fleet/v4/server/mdm/android/service/androidmgmt"
 	"github.com/fleetdm/fleet/v4/server/mdm/apple/apple_apps"
 	"github.com/fleetdm/fleet/v4/server/mdm/apple/vpp"
+	"github.com/fleetdm/fleet/v4/server/mdm/msstore"
 	"github.com/fleetdm/fleet/v4/server/ptr"
 	"github.com/google/uuid"
 	"golang.org/x/text/unicode/norm"
@@ -1310,15 +1311,31 @@ func (svc *Service) AddAppStoreApp(ctx context.Context, teamID *uint, appID flee
 
 	// Validate platform
 	if appID.Platform == "" {
+		if msstore.LooksLikeStoreID(appID.AdamID) {
+			return nil, fleet.NewInvalidArgumentError("platform", fleet.MicrosoftStorePlatformRequiredMessage)
+		}
 		appID.Platform = fleet.MacOSPlatform
 	}
 
-	if !appID.Platform.SupportsAppStoreApps() {
+	// Windows is accepted here only; SupportsAppStoreApps keeps the GitOps batch path rejecting it.
+	if !appID.Platform.SupportsAppStoreApps() && appID.Platform != fleet.WindowsPlatform {
 		return nil, fleet.NewInvalidArgumentError("platform",
-			fmt.Sprintf("platform must be one of '%s', '%s', '%s', or '%s'", fleet.IOSPlatform, fleet.IPadOSPlatform, fleet.MacOSPlatform, fleet.AndroidPlatform))
+			fmt.Sprintf("platform must be one of '%s', '%s', '%s', '%s', or '%s'", fleet.IOSPlatform, fleet.IPadOSPlatform, fleet.MacOSPlatform, fleet.AndroidPlatform, fleet.WindowsPlatform))
+	}
+	if err := appStoreAppScriptFieldsError("Couldn't add software.", appID.Platform,
+		appID.InstallScript, appID.UninstallScript, appID.PreInstallQuery, appID.PostInstallScript); err != nil {
+		return nil, err
 	}
 	if appID.Platform == fleet.AndroidPlatform && appID.VPPTokenID != nil {
 		return nil, fleet.NewInvalidArgumentError("vpp_token_id", "Couldn't add software. vpp_token_id isn't supported for Android apps.")
+	}
+	if appID.Platform == fleet.WindowsPlatform {
+		if appID.VPPTokenID != nil {
+			return nil, fleet.NewInvalidArgumentError("vpp_token_id", "Couldn't add software. vpp_token_id isn't supported for Microsoft Store apps.")
+		}
+		if appID.Configuration != nil {
+			return nil, fleet.NewInvalidArgumentError("configuration", "Couldn't add. Microsoft Store apps don't support configurations.")
+		}
 	}
 	if appID.Platform.IsApplePlatform() {
 		if err := svc.VerifyMDMAppleConfigured(ctx); err != nil {
@@ -1401,6 +1418,19 @@ func (svc *Service) AddAppStoreApp(ctx context.Context, teamID *uint, appID flee
 		}
 	}
 
+	if versionNameExists && appID.VersionName == fleet.DefaultAppStoreAppVersionName {
+		existing, err := svc.ds.GetVPPAppMetadataByAdamIDPlatformTeamID(ctx, appID.AdamID, appID.Platform, teamID)
+		if err != nil {
+			return nil, ctxerr.Wrap(ctx, err, "getting existing app store app version")
+		}
+		store := "an App Store app"
+		if appID.Platform == fleet.WindowsPlatform {
+			store = "a Microsoft Store app"
+		}
+		return nil, ctxerr.Wrap(ctx, fleet.ConflictError{
+			Message: fmt.Sprintf(fleet.AppStoreAppAlreadyAddedMessage, existing.Name, store, teamName),
+		}, "adding app store app version")
+	}
 	if versionNameExists {
 		// FE routes the duplicate-name conflict to the Name field by matching
 		// the "a version named" substring (routeVersionNameError in
@@ -1487,6 +1517,48 @@ func (svc *Service) AddAppStoreApp(ctx context.Context, teamID *uint, appID flee
 					Message: fmt.Sprintf("Couldn't add. Web app with this name (%q) already exists in this fleet. Please add a web app with a different name or delete the existing app and try again.", androidApp.Title),
 				}
 			}
+		}
+
+	case fleet.WindowsPlatform:
+		storeApp, err := getMicrosoftStoreApp(ctx, appID.AdamID)
+		if err != nil {
+			svc.logger.InfoContext(ctx, "microsoft store lookup failed", "app_store_id", appID.AdamID, "err", err)
+			if classic, ok := errors.AsType[*msstore.ClassicAppError](err); ok {
+				return nil, fleet.NewInvalidArgumentError("app_store_id", fmt.Sprintf(fleet.MicrosoftStoreClassicAppMessage, classic.Name))
+			}
+			switch {
+			case errors.Is(err, msstore.ErrNoListing):
+				return nil, fleet.NewInvalidArgumentError("app_store_id", fleet.MicrosoftStoreNoListingMessage)
+			case errors.Is(err, msstore.ErrNoPackage):
+				return nil, fleet.NewInvalidArgumentError("app_store_id", fleet.MicrosoftStoreNoPackageMessage)
+			}
+			return nil, fleet.NewBadGatewayError(fleet.MicrosoftStoreUnreachableMessage, err)
+		}
+
+		categories, catIDs, err := svc.removeDuplicateOrMissingCategories(ctx, ptr.ValOrZero(teamID), appID.Categories)
+		if err != nil {
+			return nil, ctxerr.Wrap(ctx, err, "filtering microsoft store app categories")
+		}
+		appID.Categories = categories
+		appID.CategoryIDs = catIDs
+		appID.ValidatedLabels = validatedLabels
+		appID.AdamID = storeApp.StoreID
+		// Scripts are stored with $MICROSOFT_STORE_ID and $PACKAGE_ID in place; they're substituted at delivery.
+		if ptr.ValOrZero(appID.InstallScript) == "" {
+			appID.InstallScript = new(msstore.DefaultInstallScript)
+		}
+		if ptr.ValOrZero(appID.UninstallScript) == "" {
+			appID.UninstallScript = new(msstore.DefaultUninstallScript)
+		}
+		appID.PreInstallQuery = nilIfEmpty(appID.PreInstallQuery)
+		appID.PostInstallScript = nilIfEmpty(appID.PostInstallScript)
+
+		app = &fleet.VPPApp{
+			VPPAppTeam:       appID,
+			BundleIdentifier: storeApp.PackageFamilyName,
+			IconURL:          storeApp.IconURL,
+			Name:             storeApp.Name,
+			TeamID:           teamID,
 		}
 
 	default:
@@ -1662,6 +1734,54 @@ func (svc *Service) AddAppStoreApp(ctx context.Context, teamID *uint, appID flee
 	}
 
 	return addedApp, nil
+}
+
+// getMicrosoftStoreApp is swapped in unit tests.
+var getMicrosoftStoreApp = msstore.GetApp
+
+// appStoreAppScriptFieldsError rejects the Microsoft Store script fields on other platforms, and applies the package
+// script limits on Windows.
+func appStoreAppScriptFieldsError(errPrefix string, platform fleet.InstallableDevicePlatform, installScript, uninstallScript, preInstallQuery, postInstallScript *string) error {
+	if platform == fleet.WindowsPlatform {
+		for field, script := range map[string]*string{"install_script": installScript, "uninstall_script": uninstallScript, "post_install_script": postInstallScript} {
+			if err := fleet.ValidateSoftwareInstallerScript(ptr.ValOrZero(script), string(platform)); err != nil {
+				return &fleet.BadRequestError{Message: fmt.Sprintf("%s %s validation failed: %s", errPrefix, field, err.Error())}
+			}
+		}
+		return nil
+	}
+	var field string
+	switch {
+	case installScript != nil:
+		field = "install_script"
+	case uninstallScript != nil:
+		field = "uninstall_script"
+	case preInstallQuery != nil:
+		field = "pre_install_query"
+	case postInstallScript != nil:
+		field = "post_install_script"
+	default:
+		return nil
+	}
+	if platform == fleet.MacOSPlatform {
+		return &fleet.BadRequestError{Message: fmt.Sprintf("%s %s isn't supported for macOS App Store apps. To customize how a macOS app installs and uninstalls, add it as a custom package or Fleet-maintained app instead.", errPrefix, field)}
+	}
+	platformName := platform.DisplayName()
+	if platform == fleet.AndroidPlatform {
+		platformName = "Android"
+	}
+	reason := "scripts aren't supported on mobile"
+	if field == "pre_install_query" {
+		reason = "queries aren't supported on mobile"
+	}
+	return &fleet.BadRequestError{Message: fmt.Sprintf("%s %s isn't supported for %s apps, because %s.", errPrefix, field, platformName, reason)}
+}
+
+func nilIfEmpty(s *string) *string {
+	if s == nil || *s == "" {
+		return nil
+	}
+	return s
 }
 
 func (svc *Service) getVPPConfig(ctx context.Context) apple_apps.Config {
@@ -1896,6 +2016,34 @@ func (svc *Service) UpdateAppStoreApp(ctx context.Context, titleID uint, teamID 
 		payload.Configuration = nil
 	}
 
+	if err := appStoreAppScriptFieldsError("Couldn't edit software.", meta.Platform,
+		payload.InstallScript, payload.UninstallScript, payload.PreInstallQuery, payload.PostInstallScript); err != nil {
+		return nil, nil, err
+	}
+	// The datastore writes these four as given, so unchanged fields carry the stored values.
+	var installScript, uninstallScript, preInstallQuery, postInstallScript *string
+	if meta.Platform == fleet.WindowsPlatform {
+		if payload.Configuration != nil {
+			return nil, nil, fleet.NewInvalidArgumentError("configuration", "Couldn't edit. Microsoft Store apps don't support configurations.")
+		}
+		if payload.InstallScript != nil && *payload.InstallScript == "" {
+			return nil, nil, fleet.NewInvalidArgumentError("install_script", "Couldn't edit software. install_script can't be empty.")
+		}
+		if payload.UninstallScript != nil && *payload.UninstallScript == "" {
+			return nil, nil, fleet.NewInvalidArgumentError("uninstall_script", "Couldn't edit software. uninstall_script can't be empty.")
+		}
+		installScript = cmp.Or(payload.InstallScript, meta.InstallScript)
+		uninstallScript = cmp.Or(payload.UninstallScript, meta.UninstallScript)
+		preInstallQuery = meta.PreInstallQuery
+		if payload.PreInstallQuery != nil {
+			preInstallQuery = nilIfEmpty(payload.PreInstallQuery)
+		}
+		postInstallScript = meta.PostInstallScript
+		if payload.PostInstallScript != nil {
+			postInstallScript = nilIfEmpty(payload.PostInstallScript)
+		}
+	}
+
 	// datastoreConfig holds the decoded plist for iOS/iPadOS; payload.Configuration stays in its incoming form for the activity below.
 	datastoreConfig := payload.Configuration
 	if payload.Configuration != nil && (meta.Platform == fleet.IOSPlatform || meta.Platform == fleet.IPadOSPlatform) {
@@ -1925,6 +2073,10 @@ func (svc *Service) UpdateAppStoreApp(ctx context.Context, titleID uint, teamID 
 			AutoUpdateEnabled:   payload.AutoUpdateEnabled,
 			AutoUpdateStartTime: payload.AutoUpdateStartTime,
 			AutoUpdateEndTime:   payload.AutoUpdateEndTime,
+			InstallScript:       installScript,
+			UninstallScript:     uninstallScript,
+			PreInstallQuery:     preInstallQuery,
+			PostInstallScript:   postInstallScript,
 		},
 		TeamID:           teamID,
 		TitleID:          titleID,
