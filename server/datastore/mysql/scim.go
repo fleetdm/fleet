@@ -2243,7 +2243,8 @@ func triggerResendCAProfilesUsingVariables(ctx context.Context, tx sqlx.ExtConte
 		if len(caNames[t.caType]) == 0 {
 			continue
 		}
-		if err := resendCAProfilesDB(ctx, tx, t.dataVar, caNames[t.caType], hostIDs); err != nil {
+		// hostIDs is never empty here, so the rollup is refreshed in the transaction and no hosts are returned.
+		if _, err := resendCAProfilesDB(ctx, tx, t.dataVar, caNames[t.caType], hostIDs); err != nil {
 			return err
 		}
 	}
@@ -2251,8 +2252,9 @@ func triggerResendCAProfilesUsingVariables(ctx context.Context, tx sqlx.ExtConte
 }
 
 // resendCAProfilesDB resends the Apple profiles that get a certificate from one of the named CAs, through the profile variable with the
-// dataVar prefix, to hostIDs, or to every host that has them when hostIDs is empty.
-func resendCAProfilesDB(ctx context.Context, tx sqlx.ExtContext, dataVar fleet.FleetVarName, caNames []string, hostIDs []uint) error {
+// dataVar prefix, to hostIDs, or to every host that has them when hostIDs is empty. With hostIDs, the Apple profiles status rollup
+// is refreshed in tx; without, the affected teams' host UUIDs are returned for the caller to refresh after commit.
+func resendCAProfilesDB(ctx context.Context, tx sqlx.ExtContext, dataVar fleet.FleetVarName, caNames []string, hostIDs []uint) ([]string, error) {
 	dataVars := make(map[string]struct{}, len(caNames))
 	for _, name := range caNames {
 		dataVars[string(dataVar)+name] = struct{}{}
@@ -2279,7 +2281,7 @@ func resendCAProfilesDB(ctx context.Context, tx sqlx.ExtContext, dataVar fleet.F
 	}
 	selectStmt, selectArgs, err := sqlx.In(selectStmt, selectArgs...)
 	if err != nil {
-		return ctxerr.Wrap(ctx, err, "prepare select CA profiles for resend")
+		return nil, ctxerr.Wrap(ctx, err, "prepare select CA profiles for resend")
 	}
 	type caProfile struct {
 		ProfileUUID  string `db:"profile_uuid"`
@@ -2288,7 +2290,7 @@ func resendCAProfilesDB(ctx context.Context, tx sqlx.ExtContext, dataVar fleet.F
 	}
 	var profiles []caProfile
 	if err := sqlx.SelectContext(ctx, tx, &profiles, selectStmt, selectArgs...); err != nil {
-		return ctxerr.Wrap(ctx, err, "select CA profiles for resend")
+		return nil, ctxerr.Wrap(ctx, err, "select CA profiles for resend")
 	}
 	// Keep only the profiles that actually get their certificate from one of the CAs being resent
 	profiles = slices.DeleteFunc(profiles, func(p caProfile) bool {
@@ -2298,7 +2300,7 @@ func resendCAProfilesDB(ctx context.Context, tx sqlx.ExtContext, dataVar fleet.F
 		})
 	})
 	if len(profiles) == 0 {
-		return nil
+		return nil, nil
 	}
 
 	if len(hostIDs) > 0 {
@@ -2325,19 +2327,20 @@ func resendCAProfilesDB(ctx context.Context, tx sqlx.ExtContext, dataVar fleet.F
 				hmap.operation_type = ? AND
 				hmap.status IS NOT NULL`, hostIDs, profileUUIDs, fleet.MDMOperationTypeInstall)
 		if err != nil {
-			return ctxerr.Wrap(ctx, err, "prepare resend CA profiles")
+			return nil, ctxerr.Wrap(ctx, err, "prepare resend CA profiles")
 		}
 		if _, err := tx.ExecContext(ctx, updateStmt, updateArgs...); err != nil {
-			return ctxerr.Wrap(ctx, err, "resend CA profiles")
+			return nil, ctxerr.Wrap(ctx, err, "resend CA profiles")
 		}
 		hostsStmt, hostsArgs, err := sqlx.In(`SELECT uuid FROM hosts WHERE id IN (?)`, hostIDs)
 		if err != nil {
-			return ctxerr.Wrap(ctx, err, "prepare hosts lookup for CA profiles resend")
+			return nil, ctxerr.Wrap(ctx, err, "prepare hosts lookup for CA profiles resend")
 		}
-		return refreshAppleProfilesStatusRollupForHostsQueryDB(ctx, tx, hostsStmt, hostsArgs...)
+		return nil, refreshAppleProfilesStatusRollupForHostsQueryDB(ctx, tx, hostsStmt, hostsArgs...)
 	}
 
 	// One profile at a time, driven by its team's hosts, since host_mdm_apple_profiles has no index by profile alone.
+	teamIDs := make(map[uint]struct{})
 	for _, p := range profiles {
 		if _, err := tx.ExecContext(ctx, `
 			UPDATE
@@ -2354,14 +2357,19 @@ func resendCAProfilesDB(ctx context.Context, tx sqlx.ExtContext, dataVar fleet.F
 				hmap.profile_uuid = ? AND
 				hmap.operation_type = ? AND
 				hmap.status IS NOT NULL`, ptr.UintOrNilIfZero(p.TeamID), p.ProfileUUID, fleet.MDMOperationTypeInstall); err != nil {
-			return ctxerr.Wrap(ctx, err, "resend CA profile to all hosts")
+			return nil, ctxerr.Wrap(ctx, err, "resend CA profile to all hosts")
 		}
-		if err := refreshAppleProfilesStatusRollupForHostsQueryDB(ctx, tx,
-			`SELECT uuid FROM hosts WHERE team_id <=> ?`, ptr.UintOrNilIfZero(p.TeamID)); err != nil {
-			return err
-		}
+		teamIDs[p.TeamID] = struct{}{}
 	}
-	return nil
+	var hostUUIDs []string
+	for teamID := range teamIDs {
+		var uuids []string
+		if err := sqlx.SelectContext(ctx, tx, &uuids, `SELECT uuid FROM hosts WHERE team_id <=> ?`, ptr.UintOrNilIfZero(teamID)); err != nil {
+			return nil, ctxerr.Wrap(ctx, err, "select team hosts for CA profiles resend")
+		}
+		hostUUIDs = append(hostUUIDs, uuids...)
+	}
+	return hostUUIDs, nil
 }
 
 // refreshAppleProfilesStatusRollupForHostsQueryDB refreshes the Apple profiles status rollup of the hosts whose UUIDs the

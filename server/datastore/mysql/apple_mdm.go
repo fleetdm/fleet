@@ -3516,8 +3516,10 @@ func (ds *Datastore) BulkUpsertMDMAppleHostProfiles(ctx context.Context, payload
 	for _, p := range payload {
 		hostUUIDs = append(hostUUIDs, p.HostUUID)
 	}
+	// The profile rows are already committed; failing here would stop the caller from enqueueing their commands. The
+	// rollup is reporting-only and the reconcile cron repairs it.
 	if err := appleProfilesStatusRollup.refreshDB(ctx, ds.writer(ctx), hostUUIDs, true); err != nil {
-		return ctxerr.Wrap(ctx, err, "updating apple profiles status rollup after bulk upsert")
+		ds.logger.ErrorContext(ctx, "updating apple profiles status rollup after bulk upsert", "err", err)
 	}
 	return nil
 }
@@ -7793,12 +7795,17 @@ func (ds *Datastore) CleanupHostMDMAppleProfiles(ctx context.Context) error {
 	// This could occur when the host re-enrolls in MDM with outstanding Pending commands.
 	// This could also occur due to errors (i.e., large server/DB load) or server being stopped while processing the profiles.
 	// After the entry is deleted, the mdm_apple_profile_manager job will try to requeue the profile.
+	// The cutoff is read once, from the DB clock, so the DELETE can't match hosts the SELECT didn't, and that the rollup refresh misses.
+	var cutoff time.Time
+	if err := sqlx.GetContext(ctx, ds.writer(ctx), &cutoff, `SELECT NOW(6) - INTERVAL 1 HOUR`); err != nil {
+		return ctxerr.Wrap(ctx, err, "get stale host_mdm_apple_profiles cutoff")
+	}
 	where := fmt.Sprintf(`
 WHERE (
         hmap.status IS NULL
         OR hmap.status = '%s'
     )
-    AND hmap.updated_at < NOW() - INTERVAL 1 HOUR
+    AND hmap.updated_at < ?
     AND NOT EXISTS (
         SELECT 1
         FROM
@@ -7812,13 +7819,13 @@ WHERE (
     )`,
 		fleet.MDMDeliveryPending)
 	var hostUUIDs []string
-	if err := sqlx.SelectContext(ctx, ds.writer(ctx), &hostUUIDs, `SELECT DISTINCT hmap.host_uuid FROM host_mdm_apple_profiles AS hmap`+where); err != nil {
+	if err := sqlx.SelectContext(ctx, ds.writer(ctx), &hostUUIDs, `SELECT DISTINCT hmap.host_uuid FROM host_mdm_apple_profiles AS hmap`+where, cutoff); err != nil {
 		return ctxerr.Wrap(ctx, err, "select hosts with stale host_mdm_apple_profiles")
 	}
 	if len(hostUUIDs) == 0 {
 		return nil
 	}
-	if _, err := ds.writer(ctx).ExecContext(ctx, `DELETE hmap FROM host_mdm_apple_profiles AS hmap`+where); err != nil {
+	if _, err := ds.writer(ctx).ExecContext(ctx, `DELETE hmap FROM host_mdm_apple_profiles AS hmap`+where, cutoff); err != nil {
 		return ctxerr.Wrap(ctx, err, "delete from host_mdm_apple_profiles")
 	}
 	return appleProfilesStatusRollup.refreshDB(ctx, ds.writer(ctx), hostUUIDs, false)
