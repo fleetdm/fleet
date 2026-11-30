@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "7.2.5.14499",
+      "version": "7.2.6.14749",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'us.zoom.ZoomPresence';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'us.zoom.ZoomPresence' AND version_compare(bundle_short_version, '7.2.5.14499') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'us.zoom.ZoomPresence' AND version_compare(bundle_short_version, '7.2.6.14749') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'us.zoom.ZoomPresence' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://cdn.zoom.us/prod/7.2.5.14499/ZoomRooms.pkg",
+      "installer_url": "https://cdn.zoom.us/prod/7.2.6.14749/ZoomRooms.pkg",
       "install_script_ref": "393511eb",
       "uninstall_script_ref": "90fbc09f",
-      "sha256": "961d4b3c546cbfa967d596e8cdd514a30b040ae2c7800f6b4f7ed55bbef886b2",
+      "sha256": "b3d01a5c8b75432baa3bc0e14bf0c815884f1ee9338843a29c9a20a05e13e22e",
       "default_categories": [
         "Communication"
       ]
