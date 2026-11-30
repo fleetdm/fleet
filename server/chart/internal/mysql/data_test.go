@@ -79,13 +79,13 @@ func TestGetSCDData(t *testing.T) {
 			want: []int{1, 0},
 		},
 		{
-			name: "accumulate counts a row that opens and closes inside one bucket",
+			name: "accumulate counts a row inside one bucket, and a straddling row only where its midpoint falls",
 			rows: []scdSeedRow{
 				{"x", []uint{1, 2}, b.Add(2 * time.Hour), b.Add(5 * time.Hour)},
 				{"y", []uint{3}, b.Add(20 * time.Hour), b.Add(30 * time.Hour)},
 			},
 			strategy: api.SampleStrategyAccumulate, start: b.Add(-day), end: b.Add(day), bucketSize: day,
-			want: []int{3, 1},
+			want: []int{2, 1},
 		},
 		{
 			name: "snapshot row boundaries on bucket ends",
@@ -106,23 +106,16 @@ func TestGetSCDData(t *testing.T) {
 			want: []int{2, 1},
 		},
 		{
-			name: "accumulate across buckets with a row from before the window and an open row",
+			// Hourly buckets at :30, as for a UTC+5:30 viewer, over hour-long rows.
+			name: "accumulate counts each row once, in the bucket holding its midpoint",
 			rows: []scdSeedRow{
-				{"p", []uint{1}, b.Add(-2 * day), b.Add(30 * time.Hour)},
-				{"q", []uint{2}, b.Add(36 * time.Hour), open},
+				{"", []uint{9}, b.Add(-time.Hour), b},
+				{"", []uint{1}, b, b.Add(time.Hour)},
+				{"", []uint{2}, b.Add(time.Hour), b.Add(2 * time.Hour)},
+				{"", []uint{3}, b.Add(3 * time.Hour), b.Add(4 * time.Hour)},
 			},
-			strategy: api.SampleStrategyAccumulate, start: b.Add(-day), end: b.Add(2 * day), bucketSize: day,
-			want: []int{1, 2, 1},
-		},
-		{
-			name: "accumulate excludes rows just outside the window",
-			rows: []scdSeedRow{
-				{"before", []uint{1}, b.Add(-2 * day), b},
-				{"after", []uint{2}, b.Add(day), open},
-				{"last", []uint{3}, b.Add(-2 * day), b.Add(day)},
-			},
-			strategy: api.SampleStrategyAccumulate, start: b.Add(-day), end: b, bucketSize: day,
-			want: []int{1},
+			strategy: api.SampleStrategyAccumulate, start: b.Add(-30 * time.Minute), end: b.Add(150 * time.Minute), bucketSize: time.Hour,
+			want: []int{1, 1, 0},
 		},
 		{
 			name: "half-hour time zone",
@@ -193,6 +186,52 @@ func TestGetSCDData(t *testing.T) {
 				require.Equal(t, c.start.Add(time.Duration(i+1)*c.bucketSize), p.Timestamp, "bucket %d label", i)
 			}
 			require.Equal(t, c.want, got)
+		})
+	}
+}
+
+func TestGetSCDDataAccumulateSubHourOffsets(t *testing.T) {
+	tdb := testutils.SetupTestDB(t, "chart_mysql")
+	ds := NewDatastore(tdb.Conns(), tdb.Logger)
+
+	// A single sample for the 02:00-03:00 UTC hour.
+	sampleStart := time.Date(2026, 9, 27, 2, 0, 0, 0, time.UTC)
+	tdb.InsertSCDRowWithHostIDs(t, "uptime", "", []uint{1}, sampleStart, sampleStart.Add(time.Hour))
+
+	cases := []struct {
+		name       string
+		utcOffset  time.Duration
+		bucketSize time.Duration
+		wantStart  time.Time
+	}{
+		{"UTC hourly", 0, time.Hour, time.Date(2026, 9, 27, 2, 0, 0, 0, time.UTC)},
+		{"UTC 3-hour", 0, 3 * time.Hour, time.Date(2026, 9, 27, 0, 0, 0, 0, time.UTC)},
+		{"New York hourly", -5 * time.Hour, time.Hour, time.Date(2026, 9, 27, 2, 0, 0, 0, time.UTC)},
+		{"Tehran 3-hour", 3*time.Hour + 30*time.Minute, 3 * time.Hour, time.Date(2026, 9, 27, 2, 30, 0, 0, time.UTC)},
+		{"India hourly", 5*time.Hour + 30*time.Minute, time.Hour, time.Date(2026, 9, 27, 2, 30, 0, 0, time.UTC)},
+		{"India daily", 5*time.Hour + 30*time.Minute, 24 * time.Hour, time.Date(2026, 9, 26, 18, 30, 0, 0, time.UTC)},
+		{"Nepal hourly", 5*time.Hour + 45*time.Minute, time.Hour, time.Date(2026, 9, 27, 2, 15, 0, 0, time.UTC)},
+		{"Newfoundland hourly", -(3*time.Hour + 30*time.Minute), time.Hour, time.Date(2026, 9, 27, 2, 30, 0, 0, time.UTC)},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			// The first bucket starts at the viewer's local midnight, as computeBucketRange aligns them.
+			loc := time.FixedZone("viewer", int(tc.utcOffset.Seconds()))
+			dayStart := time.Date(2026, 9, 26, 0, 0, 0, 0, loc).UTC()
+			startDate := dayStart.Add(-tc.bucketSize)
+
+			pts, err := ds.GetSCDData(t.Context(), "uptime", startDate, startDate.Add(72*time.Hour), tc.bucketSize,
+				api.SampleStrategyAccumulate, nil, nil)
+			require.NoError(t, err)
+
+			var hits []time.Time
+			for _, p := range pts {
+				if p.Value > 0 {
+					hits = append(hits, p.Timestamp)
+				}
+			}
+			require.Len(t, hits, 1, "the sample must be counted in exactly one bucket")
+			require.Equal(t, tc.wantStart, hits[0])
 		})
 	}
 }

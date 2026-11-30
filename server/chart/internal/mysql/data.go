@@ -289,9 +289,10 @@ func (ds *Datastore) recordSnapshot(
 // GetSCDData splits [startDate, endDate] into buckets of bucketSize and, for
 // each bucket, aggregates the rows whose interval touches the bucket according
 // to the sample strategy:
-//   - Accumulate: OR every overlapping row (across all entities, unless the
-//     caller restricted entityIDs). For single-entity datasets like uptime this
-//     is "hosts observed at any point in bucket." For multi-entity datasets
+//   - Accumulate: OR every row whose midpoint falls in the bucket (across all
+//     entities, unless the caller restricted entityIDs). For single-entity
+//     datasets like uptime this is "hosts observed at any point in bucket."
+//     For multi-entity datasets
 //     like (future) software usage it's "distinct hosts seen doing anything
 //     tracked during the bucket" — the entity dimension collapses into the
 //     union of hosts touching any entity.
@@ -335,33 +336,44 @@ func (ds *Datastore) GetSCDData(
 	snapshot := strategy == api.SampleStrategySnapshot
 
 	acc := make([]*roaring.Bitmap, numBuckets)
+	add := func(i int, bitmap *roaring.Bitmap) {
+		if acc[i] == nil {
+			acc[i] = bitmap.Clone()
+		} else {
+			acc[i].Or(bitmap)
+		}
+	}
 	err := ds.forEachSCDRow(ctx, dataset, windowStart, windowEnd, entityIDs, func(_ string, bitmap *roaring.Bitmap, validFrom, validTo time.Time) {
+		if !snapshot {
+			// Each accumulate row covers one sample period (a UTC hour), but
+			// bucket edges follow the viewer's UTC offset, which can be :30 or
+			// :45. Counting any overlap would put a row that straddles an edge
+			// in two buckets, so count it only in the bucket holding its
+			// midpoint.
+			mid := validFrom.Add(validTo.Sub(validFrom) / 2)
+			if mid.Before(windowStart) || !mid.Before(windowEnd) {
+				return
+			}
+			add(int(mid.Sub(windowStart)/bucketSize), bitmap)
+			return
+		}
+
 		// The query guarantees validFrom < windowEnd and validTo > windowStart.
 		// Clamping validTo keeps hi below numBuckets and keeps the sentinel
 		// from saturating the Duration.
 		if validTo.After(windowEnd) {
 			validTo = windowEnd
 		}
-		// Both strategies need validFrom < bucket end, so lo is the bucket
-		// holding validFrom. Integer division truncates toward zero, which
-		// only differs from floor for negative offsets, and those clamp to 0.
+		// A row is live at bucket i's end when validFrom < end <= validTo.
+		// lo is the bucket holding validFrom. Integer division truncates
+		// toward zero, which only differs from floor for negative offsets,
+		// and those clamp to 0.
 		lo := max(int(validFrom.Sub(windowStart)/bucketSize), 0)
-		// toOffset > 0, so integer division is floor.
-		toOffset := validTo.Sub(windowStart)
-		var hi int
-		if snapshot {
-			// Last bucket whose end is <= validTo.
-			hi = int(toOffset/bucketSize) - 1
-		} else {
-			// Last bucket whose start is < validTo.
-			hi = int((toOffset - 1) / bucketSize)
-		}
+		// validTo > windowStart, so integer division is floor. hi is the last
+		// bucket whose end is <= validTo.
+		hi := int(validTo.Sub(windowStart)/bucketSize) - 1
 		for i := lo; i <= hi; i++ {
-			if acc[i] == nil {
-				acc[i] = bitmap.Clone()
-			} else {
-				acc[i].Or(bitmap)
-			}
+			add(i, bitmap)
 		}
 	})
 	if err != nil {

@@ -101,8 +101,8 @@ type Datastore interface {
 	// GetSCDData returns per-bucket distinct-host counts for a dataset over the
 	// given range at the given bucket size. Aggregation within a bucket depends
 	// on the sample strategy:
-	//   - Accumulate: OR every row that overlaps the bucket ("hosts observed at
-	//     any point during the bucket").
+	//   - Accumulate: OR every row whose midpoint falls in the bucket ("hosts
+	//     observed at any point during the bucket").
 	//   - Snapshot: OR every row active at bucketEnd ("state as of the end of
 	//     the bucket").
 	// filterMask is always applied via bitmap AND — callers build it via

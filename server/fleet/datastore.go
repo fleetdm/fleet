@@ -256,6 +256,9 @@ type Datastore interface {
 	// manual membership is replaced with exactly those hosts.
 	SaveLabel(ctx context.Context, label *Label, hostIDs []uint, teamFilter TeamFilter) (*LabelWithTeamName, []uint, error)
 	DeleteLabel(ctx context.Context, id uint) error
+	// CleanupOrphanedLabelMembership deletes label_membership rows of labels that no longer exist: the ones an
+	// interrupted label deletion left behind, and the ones hosts reported after the label was deleted.
+	CleanupOrphanedLabelMembership(ctx context.Context) error
 	// Label returns the label and an array of host IDs members of this label, or an error.
 	Label(ctx context.Context, lid uint, teamFilter TeamFilter) (*LabelWithTeamName, []uint, error)
 	// LabelMembershipHostIDs returns every host_id row in label_membership for
@@ -1686,6 +1689,10 @@ type Datastore interface {
 	// Fleet and was previously orbit-enrolled (i.e. it has an orbit node key).
 	HostPreviouslyOrbitEnrolled(ctx context.Context, hostInfo OrbitHostInfo, isMDMEnabled bool) (bool, error)
 
+	// HostAgentEnrolled reports whether orbit or osquery has enrolled as the host, which then holds a node key on either plane.
+	// Security checks must pass a ctxdb.RequirePrimary context, since a replica can lag an enrollment.
+	HostAgentEnrolled(ctx context.Context, hostID uint) (bool, error)
+
 	// OtherMDMHostIDWithUUID returns the ID of a host other than excludeHostID that has the given UUID and an Apple or Windows
 	// MDM enrollment, or 0 if there is none.
 	OtherMDMHostIDWithUUID(ctx context.Context, uuid string, excludeHostID uint) (uint, error)
@@ -2995,6 +3002,10 @@ type Datastore interface {
 	// ReconcileWindowsProfilesStatus recomputes the per-host Windows profile status rollup and drops rollup rows for hosts with no
 	// profiles.
 	ReconcileWindowsProfilesStatus(ctx context.Context) error
+
+	// ReconcileAppleMDMStatusRollups recomputes the per-host Apple profile and declaration status rollups and drops rollup rows
+	// for hosts with no profiles or declarations.
+	ReconcileAppleMDMStatusRollups(ctx context.Context) error
 
 	///////////////////////////////////////////////////////////////////////////////
 	// Windows MDM Profiles
