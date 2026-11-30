@@ -14,6 +14,23 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+func TestWindowsMDMUUIDOwners(t *testing.T) {
+	ds := CreateMySQLDS(t)
+
+	cases := []struct {
+		name string
+		fn   func(t *testing.T, ds *Datastore)
+	}{
+		{"Owners", testWindowsMDMUUIDOwners},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			defer TruncateTables(t, ds)
+			c.fn(t, ds)
+		})
+	}
+}
+
 func testWindowsMDMUUIDOwners(t *testing.T, ds *Datastore) {
 	ctx := t.Context()
 
@@ -34,10 +51,21 @@ func testWindowsMDMUUIDOwners(t *testing.T, ds *Datastore) {
 		require.True(t, ok, "got %v", err)
 		assert.Equal(t, owner.ID, ownedErr.OwnerHostID)
 	}
-	loadDevice := func(t *testing.T, device *fleet.MDMWindowsEnrolledDevice) *fleet.MDMWindowsEnrolledDevice {
-		loaded, err := ds.MDMWindowsGetEnrolledDeviceWithDeviceID(ctx, device.MDMDeviceID)
+	loadDevice := func(t *testing.T, deviceID string) *fleet.MDMWindowsEnrolledDevice {
+		loaded, err := ds.MDMWindowsGetEnrolledDeviceWithDeviceID(ctx, deviceID)
 		require.NoError(t, err)
 		return loaded
+	}
+	execSQL := func(t *testing.T, stmt string, args ...any) {
+		ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+			_, err := q.ExecContext(ctx, stmt, args...)
+			return err
+		})
+	}
+	newTeam := func(t *testing.T) *fleet.Team {
+		team, err := ds.NewTeam(ctx, &fleet.Team{Name: "uuid-owner-" + uuid.NewString()})
+		require.NoError(t, err)
+		return team
 	}
 	setMDMEnrolled := func(t *testing.T, h *fleet.Host) {
 		require.NoError(t, ds.SetOrUpdateMDMData(ctx, h.ID, false, true, "https://example.com", false, fleet.WellKnownMDMFleet, "",
@@ -66,7 +94,7 @@ func testWindowsMDMUUIDOwners(t *testing.T, ds *Datastore) {
 		clone := insertWindowsEnrollment(t, ds, uuid.NewString(), "")
 		_, err = link(second, clone)
 		requireOwnedByOther(t, err, first)
-		assert.Empty(t, loadDevice(t, clone).HostUUID)
+		assert.Empty(t, loadDevice(t, clone.MDMDeviceID).HostUUID)
 	})
 
 	t.Run("a fleetd enrollment claims for the enrolling host", func(t *testing.T) {
@@ -126,10 +154,7 @@ func testWindowsMDMUUIDOwners(t *testing.T, ds *Datastore) {
 		device = insertWindowsEnrollment(t, ds, uuid.NewString(), "")
 		_, err = link(gone, device)
 		require.NoError(t, err)
-		ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
-			_, err := q.ExecContext(ctx, `DELETE FROM hosts WHERE id = ?`, gone.ID)
-			return err
-		})
+		execSQL(t, `DELETE FROM hosts WHERE id = ?`, gone.ID)
 		assert.Zero(t, ownerOf(t, goneUUID))
 		_, err = link(replacement, device)
 		require.NoError(t, err)
@@ -137,15 +162,12 @@ func testWindowsMDMUUIDOwners(t *testing.T, ds *Datastore) {
 	})
 
 	t.Run("only the owner is the device's MDM host", func(t *testing.T) {
-		teamA, err := ds.NewTeam(ctx, &fleet.Team{Name: "uuid-owner-a-" + uuid.NewString()})
-		require.NoError(t, err)
-		teamB, err := ds.NewTeam(ctx, &fleet.Team{Name: "uuid-owner-b-" + uuid.NewString()})
-		require.NoError(t, err)
+		teamA, teamB := newTeam(t), newTeam(t)
 		sharedUUID := uuid.NewString()
-		// The stale host has the lower id, which every lookup preferred before.
+		// The stale host has the higher id, which lookups fall back to without an owner.
+		owner := newHost(sharedUUID, test.WithTeamID(teamA.ID))
 		stale := newHost(sharedUUID, test.WithTeamID(teamB.ID))
 		setMDMEnrolled(t, stale)
-		owner := newHost(sharedUUID, test.WithTeamID(teamA.ID))
 		deviceID := windowsEnroll(t, ds, owner)
 
 		for _, tc := range []struct {
@@ -184,10 +206,7 @@ func testWindowsMDMUUIDOwners(t *testing.T, ds *Datastore) {
 		lite, err := ds.WindowsHostLiteByUUID(ctx, sharedUUID)
 		require.NoError(t, err)
 		assert.Equal(t, owner.ID, lite.ID)
-		device, err := ds.MDMWindowsGetEnrolledDeviceWithDeviceID(ctx, deviceID)
-		require.NoError(t, err)
-		require.NotNil(t, device.LinkedHostID)
-		assert.Equal(t, owner.ID, *device.LinkedHostID)
+		assert.Equal(t, new(owner.ID), loadDevice(t, deviceID).LinkedHostID)
 	})
 
 	t.Run("deleting a host that isn't the owner keeps the device's MDM state", func(t *testing.T) {
@@ -205,9 +224,7 @@ func testWindowsMDMUUIDOwners(t *testing.T, ds *Datastore) {
 
 		require.NoError(t, ds.DeleteHost(ctx, stale.ID))
 		assert.Equal(t, 1, profileRows(t))
-		device, err := ds.MDMWindowsGetEnrolledDeviceWithDeviceID(ctx, deviceID)
-		require.NoError(t, err)
-		assert.Nil(t, device.DeletedHostTeamID)
+		assert.Nil(t, loadDevice(t, deviceID).DeletedHostTeamID)
 		assert.Equal(t, owner.ID, ownerOf(t, sharedUUID))
 
 		// Nor does deleting it along with a host of another platform.
@@ -215,29 +232,19 @@ func testWindowsMDMUUIDOwners(t *testing.T, ds *Datastore) {
 		mac := test.NewHost(t, ds, "uuid-owner-mac-"+uuid.NewString(), "10.0.0.2", "mac-"+uuid.NewString(), sharedUUID, time.Now(),
 			test.WithPlatform("darwin"))
 		require.NoError(t, ds.DeleteHosts(ctx, []uint{stale.ID, mac.ID}))
-		device, err = ds.MDMWindowsGetEnrolledDeviceWithDeviceID(ctx, deviceID)
-		require.NoError(t, err)
-		assert.Nil(t, device.DeletedHostTeamID)
+		assert.Nil(t, loadDevice(t, deviceID).DeletedHostTeamID)
 		assert.Equal(t, owner.ID, ownerOf(t, sharedUUID))
 
-		team, err := ds.NewTeam(ctx, &fleet.Team{Name: "uuid-owner-later-" + uuid.NewString()})
-		require.NoError(t, err)
 		next := newHost(sharedUUID)
-		later := newHost(sharedUUID, test.WithTeamID(team.ID))
+		later := newHost(sharedUUID, test.WithTeamID(newTeam(t).ID))
 		require.NoError(t, ds.DeleteHost(ctx, owner.ID))
 		assert.Zero(t, profileRows(t))
-		device, err = ds.MDMWindowsGetEnrolledDeviceWithDeviceID(ctx, deviceID)
-		require.NoError(t, err)
-		require.NotNil(t, device.DeletedHostTeamID)
-		assert.Zero(t, *device.DeletedHostTeamID)
+		assert.Equal(t, new(uint(0)), loadDevice(t, deviceID).DeletedHostTeamID)
 		assert.Zero(t, ownerOf(t, sharedUUID))
 
 		// A host deleted after the owner keeps the fleet the owner's deletion recorded.
 		require.NoError(t, ds.DeleteHost(ctx, later.ID))
-		device, err = ds.MDMWindowsGetEnrolledDeviceWithDeviceID(ctx, deviceID)
-		require.NoError(t, err)
-		require.NotNil(t, device.DeletedHostTeamID)
-		assert.Zero(t, *device.DeletedHostTeamID)
+		assert.Equal(t, new(uint(0)), loadDevice(t, deviceID).DeletedHostTeamID)
 
 		// Deleting the owner is how an admin hands the device to the host that remains.
 		updated, err := ds.UpdateMDMWindowsEnrollmentsHostUUID(ctx, next.ID, next.UUID, deviceID)
@@ -246,39 +253,27 @@ func testWindowsMDMUUIDOwners(t *testing.T, ds *Datastore) {
 		assert.Equal(t, next.ID, ownerOf(t, sharedUUID))
 
 		// Deleted together, the owner's fleet wins over a lower-id host that would otherwise be picked for its osquery identifier.
-		ownerTeam, err := ds.NewTeam(ctx, &fleet.Team{Name: "uuid-owner-batch-" + uuid.NewString()})
-		require.NoError(t, err)
+		ownerTeam := newTeam(t)
 		batchUUID := uuid.NewString()
 		identifierMatch := newHost(batchUUID)
-		ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
-			_, err := q.ExecContext(ctx, `UPDATE hosts SET osquery_host_id = uuid WHERE id = ?`, identifierMatch.ID)
-			return err
-		})
+		execSQL(t, `UPDATE hosts SET osquery_host_id = uuid WHERE id = ?`, identifierMatch.ID)
 		batchOwner := newHost(batchUUID, test.WithTeamID(ownerTeam.ID))
 		batchDeviceID := windowsEnroll(t, ds, batchOwner)
 		require.Equal(t, batchOwner.ID, ownerOf(t, batchUUID))
 		require.NoError(t, ds.DeleteHosts(ctx, []uint{identifierMatch.ID, batchOwner.ID}))
-		device, err = ds.MDMWindowsGetEnrolledDeviceWithDeviceID(ctx, batchDeviceID)
-		require.NoError(t, err)
-		require.NotNil(t, device.DeletedHostTeamID)
-		assert.Equal(t, ownerTeam.ID, *device.DeletedHostTeamID)
+		assert.Equal(t, new(ownerTeam.ID), loadDevice(t, batchDeviceID).DeletedHostTeamID)
 
 		// Incoming-host cleanup leaves the device alone when another host owns its UUID.
 		incomingUUID := uuid.NewString()
 		incomingOwner := newHost(incomingUUID)
 		incomingDeviceID := windowsEnroll(t, ds, incomingOwner)
 		incoming := newHost(incomingUUID)
-		ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
-			_, err := q.ExecContext(ctx, `UPDATE hosts SET hostname = '', osquery_version = '', hardware_serial = '',
-				created_at = NOW() - INTERVAL 1 HOUR WHERE id = ?`, incoming.ID)
-			return err
-		})
+		execSQL(t, `UPDATE hosts SET hostname = '', osquery_version = '', hardware_serial = '', created_at = NOW() - INTERVAL 1 HOUR
+			WHERE id = ?`, incoming.ID)
 		removed, err := ds.CleanupIncomingHosts(ctx, time.Now())
 		require.NoError(t, err)
 		require.Contains(t, removed, incoming.ID)
-		device, err = ds.MDMWindowsGetEnrolledDeviceWithDeviceID(ctx, incomingDeviceID)
-		require.NoError(t, err)
-		assert.Nil(t, device.DeletedHostTeamID)
+		assert.Nil(t, loadDevice(t, incomingDeviceID).DeletedHostTeamID)
 		assert.Equal(t, incomingOwner.ID, ownerOf(t, incomingUUID))
 	})
 }

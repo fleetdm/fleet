@@ -41,6 +41,7 @@ import (
 	microsoft_mdm "github.com/fleetdm/fleet/v4/server/mdm/microsoft"
 	"github.com/fleetdm/fleet/v4/server/mdm/microsoft/syncml"
 	"github.com/fleetdm/fleet/v4/server/platform/endpointer"
+	"github.com/fleetdm/fleet/v4/server/ptr"
 	"github.com/google/uuid"
 	"github.com/jmoiron/sqlx"
 	"github.com/stretchr/testify/assert"
@@ -2342,20 +2343,34 @@ func (s *integrationMDMTestSuite) TestWindowsMDMHostsSharingUUID() {
 	duplicate.UUID = owner.UUID
 	unrelated := createOrbitEnrolledHost(t, "windows", uuid.NewString(), s.ds)
 
-	needsEnrollment := func(h *fleet.Host) bool {
+	notifications := func(h *fleet.Host) fleet.OrbitConfigNotifications {
 		var resp fleet.OrbitGetConfigResponse
 		s.DoJSON("POST", "/api/fleet/orbit/config", json.RawMessage(fmt.Sprintf(`{"orbit_node_key": %q}`, *h.OrbitNodeKey)),
 			http.StatusOK, &resp)
-		return resp.Notifications.NeedsProgrammaticWindowsMDMEnrollment
+		return resp.Notifications
 	}
-	require.True(t, needsEnrollment(unrelated))
-	require.False(t, needsEnrollment(duplicate))
+	require.True(t, notifications(unrelated).NeedsProgrammaticWindowsMDMEnrollment)
+	require.False(t, notifications(duplicate).NeedsProgrammaticWindowsMDMEnrollment)
 
 	duplicateDevice := mdmtest.NewTestMDMClientWindowsProgramatic(s.server.URL, *duplicate.OrbitNodeKey)
-	require.ErrorContains(t, duplicateDevice.Enroll(), "SOAP fault")
+	require.ErrorContains(t, duplicateDevice.Enroll(), fmt.Sprintf("belongs to host %d", owner.ID))
 	_, err := s.ds.MDMWindowsGetEnrolledDeviceWithDeviceID(ctx, duplicateDevice.DeviceID)
 	require.True(t, fleet.IsNotFound(err))
 	requireOwner(t)
+
+	// Nor is the duplicate asked to migrate, which would unenroll it from its current MDM before Fleet refuses it.
+	setMigration := func(enabled bool) {
+		s.DoJSON("PATCH", "/api/latest/fleet/config", json.RawMessage(fmt.Sprintf(`{"mdm": {"windows_mdm_migration_enabled": %t}}`, enabled)),
+			http.StatusOK, &appConfigResponse{})
+	}
+	setMigration(true)
+	for _, h := range []*fleet.Host{unrelated, duplicate} {
+		require.NoError(t, s.ds.SetOrUpdateMDMData(ctx, h.ID, false, true, "https://example.com", false, fleet.WellKnownMDMSimpleMDM, "",
+			fleet.PersonalEnrollmentTypeNone))
+	}
+	require.True(t, notifications(unrelated).NeedsMDMMigration)
+	require.False(t, notifications(duplicate).NeedsMDMMigration)
+	setMigration(false)
 
 	s.simulateMDMWindowsQueries(t, duplicate, ownerDevice)
 	requireOwner(t)
@@ -2367,30 +2382,18 @@ func (s *integrationMDMTestSuite) TestWindowsMDMHostsSharingUUID() {
 		ProfileUUID: profile.ProfileUUID, ProfileName: profile.Name, HostUUID: owner.UUID, CommandUUID: uuid.NewString(),
 		OperationType: fleet.MDMOperationTypeInstall, Status: new(fleet.MDMDeliveryVerified), Checksum: []byte("checksum"),
 	}}))
-	countProfiles := func(profiles *[]fleet.HostMDMProfile) int {
-		if profiles == nil {
-			return 0
-		}
-		return len(*profiles)
-	}
-	hostMDM := func(h *fleet.Host) (connected bool, profiles int) {
+	requireHostMDM := func(h *fleet.Host, connected bool, profiles int) {
 		var resp getHostResponse
 		s.DoJSON("GET", fmt.Sprintf("/api/latest/fleet/hosts/%d", h.ID), nil, http.StatusOK, &resp)
-		require.NotNil(t, resp.Host.MDM.ConnectedToFleet)
-		return *resp.Host.MDM.ConnectedToFleet, countProfiles(resp.Host.MDM.Profiles)
+		require.Equal(t, new(connected), resp.Host.MDM.ConnectedToFleet, "host %d", h.ID)
+		require.Len(t, ptr.ValOrZero(resp.Host.MDM.Profiles), profiles, "host %d", h.ID)
 	}
-	connected, profiles := hostMDM(owner)
-	require.True(t, connected)
-	require.Equal(t, 1, profiles)
-	connected, profiles = hostMDM(duplicate)
-	require.False(t, connected)
-	require.Zero(t, profiles, "the owner's profiles are not the duplicate's")
+	requireHostMDM(owner, true, 1)
+	requireHostMDM(duplicate, false, 0)
 
 	s.Do("DELETE", fmt.Sprintf("/api/latest/fleet/hosts/%d", duplicate.ID), nil, http.StatusOK)
 	requireOwner(t)
-	connected, profiles = hostMDM(owner)
-	require.True(t, connected)
-	require.Equal(t, 1, profiles)
+	requireHostMDM(owner, true, 1)
 }
 
 // TestWindowsMDMEntraEnrollmentBoundToEntraDevice covers Entra enrollments, which name their device only by a device-reported
