@@ -1121,6 +1121,17 @@ func TestGetMatchingVersionEndExcluding(t *testing.T) {
 			wantErr: false,
 		},
 		{
+			name: "Lower branch range after higher branch range",
+			cve:  "CVE-2022-1552",
+			meta: &wfn.Attributes{
+				Vendor:  "postgresql",
+				Product: "postgresql",
+				Version: "13.6",
+			},
+			want:    "13.7",
+			wantErr: false,
+		},
+		{
 			name: "Can compare 4th version part",
 			cve:  "CVE-2022-45889",
 			meta: &wfn.Attributes{
@@ -1171,6 +1182,12 @@ func TestCheckVersionTrailingZeros(t *testing.T) {
 			rule:    &schema.NVDCVEFeedJSON10DefCPEMatch{VersionStartIncluding: "154.0.0", VersionEndExcluding: "157.0.0"},
 			version: "154.0",
 			want:    "157.0.0",
+		},
+		{
+			name:    "below start including",
+			rule:    &schema.NVDCVEFeedJSON10DefCPEMatch{VersionStartIncluding: "14.0", VersionEndExcluding: "14.3"},
+			version: "13.6",
+			want:    "",
 		},
 		{
 			name:    "equal to end excluding in a range with fewer parts",
