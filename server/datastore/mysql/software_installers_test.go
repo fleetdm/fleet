@@ -7089,11 +7089,103 @@ func testBatchSetFMASwitchToAppSharingTitle(t *testing.T, ds *Datastore) {
 		require.NoError(t, err)
 		_, err = ds.BatchSetSoftwareInstallers(ctx, &team.ID, payload(team.ID, commercial, "8.1.4", "druva-8.1.4"))
 		require.NoError(t, err)
-		policyID := newPolicy(team.ID, activeInstallerID(team.ID))
+		commercialID := activeInstallerID(team.ID)
+		policyID := newPolicy(team.ID, commercialID)
+		host := test.NewHost(t, ds, t.Name(), "1", t.Name(), t.Name(), time.Now())
+		_, err = ds.InsertSoftwareInstallRequest(ctx, host.ID, commercialID, fleet.HostSoftwareInstallOptions{})
+		require.NoError(t, err)
 
 		_, err = ds.BatchSetSoftwareInstallers(ctx, &team.ID, payload(team.ID, gov, "8.1.3", "druva-8.1.3"))
 		require.NoError(t, err)
 		requireOnlyGov(t, team.ID, policyID)
+
+		var pending int
+		ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+			return sqlx.GetContext(ctx, q, &pending, `SELECT COUNT(*) FROM software_install_upcoming_activities WHERE software_installer_id = ?`, commercialID)
+		})
+		require.Zero(t, pending, "installs queued for the other app's version must be cancelled")
+	})
+
+	t.Run("changed scripts on a version cached by the other app", func(t *testing.T) {
+		team, err := ds.NewTeam(ctx, &fleet.Team{Name: t.Name()})
+		require.NoError(t, err)
+
+		_, err = ds.BatchSetSoftwareInstallers(ctx, &team.ID, payload(team.ID, commercial, "8.1.3", "druva-8.1.3"))
+		require.NoError(t, err)
+		cachedID := activeInstallerID(team.ID)
+		_, err = ds.BatchSetSoftwareInstallers(ctx, &team.ID, payload(team.ID, commercial, "8.1.4", "druva-8.1.4"))
+		require.NoError(t, err)
+		policyID := newPolicy(team.ID, activeInstallerID(team.ID))
+
+		govPayload := payload(team.ID, gov, "8.1.3", "druva-8.1.3")
+		govPayload[0].InstallScript = "echo install govcloud"
+		modified, err := ds.BatchSetSoftwareInstallers(ctx, &team.ID, govPayload)
+		require.NoError(t, err)
+		requireOnlyGov(t, team.ID, policyID)
+		require.Equal(t, cachedID, activeInstallerID(team.ID))
+		require.Contains(t, modified, cachedID, "the rewritten row's install attempts must be reset")
+	})
+
+	t.Run("literal pin cached only by the other app", func(t *testing.T) {
+		team, err := ds.NewTeam(ctx, &fleet.Team{Name: t.Name()})
+		require.NoError(t, err)
+
+		_, err = ds.BatchSetSoftwareInstallers(ctx, &team.ID, payload(team.ID, commercial, "8.1.3", "druva-8.1.3"))
+		require.NoError(t, err)
+		_, err = ds.BatchSetSoftwareInstallers(ctx, &team.ID, payload(team.ID, commercial, "8.1.4", "druva-8.1.4"))
+		require.NoError(t, err)
+		commercialID := activeInstallerID(team.ID)
+
+		govPayload := payload(team.ID, gov, "8.1.8", "druva-8.1.8-gov")
+		govPayload[0].RollbackVersion = "8.1.3"
+		_, err = ds.BatchSetSoftwareInstallers(ctx, &team.ID, govPayload)
+		require.ErrorContains(t, err, "specified version is not available")
+		require.Equal(t, commercialID, activeInstallerID(team.ID))
+	})
+
+	t.Run("other app's versions don't evict the incoming app's", func(t *testing.T) {
+		team, err := ds.NewTeam(ctx, &fleet.Team{Name: t.Name()})
+		require.NoError(t, err)
+
+		_, err = ds.BatchSetSoftwareInstallers(ctx, &team.ID, payload(team.ID, gov, "8.1.2", "druva-8.1.2"))
+		require.NoError(t, err)
+		olderGovID := activeInstallerID(team.ID)
+
+		// Newer versions of the other app left on the title by an earlier switch.
+		ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+			for _, v := range []string{"8.1.8", "8.1.9"} {
+				if _, err := q.ExecContext(ctx, `
+					INSERT INTO software_installers (team_id, global_or_team_id, title_id, storage_id, filename, extension, version,
+						platform, install_script_content_id, uninstall_script_content_id, pre_install_query, package_ids, patch_query,
+						fleet_maintained_app_id, is_active)
+					SELECT team_id, global_or_team_id, title_id, ?, filename, extension, ?,
+						platform, install_script_content_id, uninstall_script_content_id, pre_install_query, package_ids, patch_query, ?, 0
+					FROM software_installers WHERE id = ?`, "druva-"+v, v, commercial.ID, olderGovID); err != nil {
+					return err
+				}
+			}
+			return nil
+		})
+		policyID := newPolicy(team.ID, olderGovID)
+
+		_, err = ds.BatchSetSoftwareInstallers(ctx, &team.ID, payload(team.ID, gov, "8.1.3", "druva-8.1.3"))
+		require.NoError(t, err)
+
+		var versions []string
+		ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+			return sqlx.SelectContext(ctx, q, &versions, `SELECT version FROM software_installers WHERE global_or_team_id = ? AND fleet_maintained_app_id = ? ORDER BY version`, team.ID, gov.ID)
+		})
+		require.Equal(t, []string{"8.1.2", "8.1.3"}, versions)
+
+		var rows int
+		ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+			return sqlx.GetContext(ctx, q, &rows, `SELECT COUNT(*) FROM software_installers WHERE global_or_team_id = ?`, team.ID)
+		})
+		require.Equal(t, 2, rows, "the other app's versions must be removed")
+
+		policy, err := ds.TeamPolicy(ctx, team.ID, policyID)
+		require.NoError(t, err)
+		require.Equal(t, activeInstallerID(team.ID), *policy.SoftwareInstallerID)
 	})
 
 	t.Run("different file", func(t *testing.T) {

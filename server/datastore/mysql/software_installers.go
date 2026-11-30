@@ -3665,6 +3665,20 @@ WHERE global_or_team_id = ? AND title_id = ? AND NOT (fleet_maintained_app_id <=
 				}
 			}
 
+			// An FMA apply can write a cached inactive version (including one another app
+			// sharing the title cached) rather than existing[0], so that row's own changes
+			// need the same side effects.
+			var writtenFMARow *existingInstallerUpdateCheckResult
+			if installer.FleetMaintainedAppID != nil && len(existing) > 0 {
+				var rows []existingInstallerUpdateCheckResult
+				if err := sqlx.SelectContext(ctx, tx, &rows, checkExistingInstaller, append(slices.Clone(wasUpdatedArgs), dedupToken)...); err != nil {
+					return ctxerr.Wrapf(ctx, err, "checking for cached FMA version %q of %q", installer.Version, installer.Filename)
+				}
+				if len(rows) > 0 && rows[0].InstallerID != existing[0].InstallerID {
+					writtenFMARow = &rows[0]
+				}
+			}
+
 			// Non-FMA installers are always active, FMA installers start inactive and are activated later
 			isActive := 0
 			if installer.FleetMaintainedAppID == nil {
@@ -3781,6 +3795,14 @@ WHERE global_or_team_id = ? AND title_id = ? AND NOT (fleet_maintained_app_id <=
 					return ctxerr.Wrapf(ctx, err, "lock installers for %q", installer.Filename)
 				}
 
+				// A title switching to an FMA can't also hold custom rows or another
+				// FMA's versions. They're removed below once their policies are re-pointed,
+				// so they must not take the incoming app's eviction slots.
+				var staleIDs []uint
+				if err := sqlx.SelectContext(ctx, tx, &staleIDs, findStaleInstallersForFMA, globalOrTeamID, titleID, installer.FleetMaintainedAppID); err != nil {
+					return ctxerr.Wrapf(ctx, err, "find stale installers for FMA title %q", installer.Filename)
+				}
+
 				// Determine which installer should be "active" for this FMA and team. A literal RollbackVersion pins
 				// that exact cached version; a "^major" caret or an empty value falls through to the newest just
 				// inserted version, which the slug resolver already chose, so the caret string must not be matched here.
@@ -3789,9 +3811,9 @@ WHERE global_or_team_id = ? AND title_id = ? AND NOT (fleet_maintained_app_id <=
 					var pinnedID uint
 					err := sqlx.GetContext(ctx, tx, &pinnedID, `
 						SELECT id FROM software_installers
-						WHERE global_or_team_id = ? AND title_id = ? AND fleet_maintained_app_id IS NOT NULL AND version = ?
+						WHERE global_or_team_id = ? AND title_id = ? AND fleet_maintained_app_id = ? AND version = ?
 						ORDER BY uploaded_at DESC, id DESC LIMIT 1
-					`, globalOrTeamID, titleID, installer.RollbackVersion)
+					`, globalOrTeamID, titleID, installer.FleetMaintainedAppID, installer.RollbackVersion)
 					if err != nil {
 						if errors.Is(err, sql.ErrNoRows) {
 							return ctxerr.Wrap(ctx, &fleet.BadRequestError{
@@ -3813,7 +3835,9 @@ WHERE global_or_team_id = ? AND title_id = ? AND NOT (fleet_maintained_app_id <=
 				if err != nil {
 					return ctxerr.Wrapf(ctx, err, "list FMA installer versions for eviction for %q", installer.Filename)
 				}
-				versions := fmaVersions[titleID]
+				versions := slices.DeleteFunc(fmaVersions[titleID], func(v fleet.FleetMaintainedVersion) bool {
+					return slices.Contains(staleIDs, v.ID)
+				})
 
 				if len(versions) > maxCachedFMAVersions {
 					// Build the keep set: active installer + most recent up to max.
@@ -3880,13 +3904,6 @@ WHERE global_or_team_id = ? AND title_id = ? AND NOT (fleet_maintained_app_id <=
 					)
 				`, activeInstallerID, globalOrTeamID, titleID, activeInstallerID); err != nil {
 					return ctxerr.Wrapf(ctx, err, "re-point policies to active FMA installer %q", installer.Filename)
-				}
-				// A title switching to an FMA can't also hold custom rows or another
-				// FMA's versions, so remove them. Their policies were already re-pointed
-				// to the active FMA.
-				var staleIDs []uint
-				if err := sqlx.SelectContext(ctx, tx, &staleIDs, findStaleInstallersForFMA, globalOrTeamID, titleID, installer.FleetMaintainedAppID); err != nil {
-					return ctxerr.Wrapf(ctx, err, "find stale installers for FMA title %q", installer.Filename)
 				}
 				dropIDs = append(dropIDs, staleIDs...)
 			}
@@ -4000,13 +4017,20 @@ WHERE global_or_team_id = ? AND title_id = ? AND NOT (fleet_maintained_app_id <=
 			}
 
 			// perform side effects if this was an update (related to pending (un)install requests)
+			var updated []existingInstallerUpdateCheckResult
 			if len(existing) > 0 {
+				updated = append(updated, existing[0])
+			}
+			if writtenFMARow != nil {
+				updated = append(updated, *writtenFMARow)
+			}
+			for _, u := range updated {
 				affectedHostIDs, err := ds.runInstallerUpdateSideEffectsInTransaction(
 					ctx,
 					tx,
-					existing[0].InstallerID,
-					existing[0].IsMetadataModified,
-					existing[0].IsPackageModified,
+					u.InstallerID,
+					u.IsMetadataModified,
+					u.IsPackageModified,
 					true,
 				)
 				if err != nil {
@@ -4014,8 +4038,8 @@ WHERE global_or_team_id = ? AND title_id = ? AND NOT (fleet_maintained_app_id <=
 				}
 				activateAffectedHostIDs = append(activateAffectedHostIDs, affectedHostIDs...)
 
-				if existing[0].IsMetadataModified || existing[0].IsPackageModified {
-					modifiedInstallers = append(modifiedInstallers, existing[0].InstallerID)
+				if u.IsMetadataModified || u.IsPackageModified {
+					modifiedInstallers = append(modifiedInstallers, u.InstallerID)
 				}
 			}
 
