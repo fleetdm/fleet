@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "1.5.1",
+      "version": "1.5.2",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'com.colliderli.iina';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.colliderli.iina' AND version_compare(bundle_short_version, '1.5.1') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.colliderli.iina' AND version_compare(bundle_short_version, '1.5.2') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'com.colliderli.iina' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://dl.iina.io/IINA.v1.5.1.dmg",
+      "installer_url": "https://dl.iina.io/IINA.v1.5.2.dmg",
       "install_script_ref": "68f1097a",
       "uninstall_script_ref": "c392ce6b",
-      "sha256": "f414507ec60bcfeda3a9f539f74470253e31b619d031e7a9e9a71519da1598cd",
+      "sha256": "59f72c0ce3d70f929ced4e4343124705db55fb2aa1acf46d7c8dd1e5b7134b17",
       "default_categories": [
         "Utilities"
       ]

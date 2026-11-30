@@ -10403,6 +10403,16 @@ func testHostsDeleteHosts(t *testing.T, ds *Datastore) {
 	require.NoError(t, err)
 
 	_, err = ds.writer(context.Background()).Exec(`
+          INSERT IGNORE INTO host_mdm_apple_profiles_status (host_uuid, status) VALUES (?, 'pending')
+	`, host.UUID)
+	require.NoError(t, err)
+
+	_, err = ds.writer(context.Background()).Exec(`
+          INSERT IGNORE INTO host_mdm_apple_declarations_status (host_uuid, status) VALUES (?, 'pending')
+	`, host.UUID)
+	require.NoError(t, err)
+
+	_, err = ds.writer(context.Background()).Exec(`
           INSERT INTO host_mdm_apple_enrollment_permissions (host_uuid)
           VALUES (?)
 	`, host.UUID)
@@ -13970,6 +13980,8 @@ func testListHostsSortedPagesMatchFullList(t *testing.T, ds *Datastore) {
 		}))
 	}
 	require.NoError(t, ds.UpdateHostIssuesFailingPolicies(ctx, hostIDs))
+	// The profile rows above are inserted directly, so build their status rollups.
+	require.NoError(t, ds.ReconcileAppleMDMStatusRollups(ctx))
 
 	var softwareID, titleID, munkiID, mdmID, osID uint
 	ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {

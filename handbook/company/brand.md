@@ -204,11 +204,11 @@ Cloud City scenes often include:
 
 #### Cloud City colors
 
-Use these colors, sampled from Cloud City artwork, as a starting point when creating new illustrations.
+Use these colors, sampled from Cloud City artwork, as a starting point when creating new illustrations and graphics.
 
 > The colors are only part of the look, along with hand-drawn linework, soft shading, and open, uncrowded scenes. Work from the reference illustrations in the [image library](https://drive.google.com/drive/folders/1G3YpTnfG-CN5iiaJXxPbk9GhJRV0WnPk?usp=drive_link).
 
-> Don't use these illustration colors in product UI or communications. Use the [core colors](https://fleetdm.com/handbook/company/brand#colors) instead.
+> These colors are still new outside of illustrations, so use them with care. Cliff rock, clouds, and sky may work well as background tones, but have not been tested. Feel free to experiment, but bring new work to the [Head of Design](https://fleetdm.com/handbook/product-design#contact-us) for review. For product UI, use the [core colors](https://fleetdm.com/handbook/company/brand#colors) only.
 
 <div style="overflow-x:auto;">
 <table style="width:100%; border-collapse:collapse; font-family:Inter, sans-serif; color:#515774;">
@@ -327,12 +327,12 @@ TODO
 
 ### Things to avoid
 
-Avoid the following when using or creating graphics:
+Avoid the following when using or creating graphics and illustrations:
 
 - Do not use graphics as decoration without purpose
 - Do not overcrowd layouts with too many elements
 - Do not mix styles (for example, combining flat graphics with photorealistic elements)
-- Do not use inconsistent colors outside the approved palettes
+- Do not use colors that clash with Fleet's palettes. Start from the [core colors](https://fleetdm.com/handbook/company/brand#colors) and [Cloud City colors](https://fleetdm.com/handbook/company/brand#cloud-city-colors), and add related shades and tints where needed.
 - Do not create overly complex or detailed illustrations
 - Do not use graphics that compete with or distract from the message
 - Do not reuse graphics in ways that feel repetitive or redundant
