@@ -102,9 +102,9 @@ Google Play then updates the app without waiting for the host to charge, connect
 
 High-priority updates can use cellular data and battery during the day. Use them for apps that need to stay current, like browsers and security apps.
 
-#### Update built-in apps during setup
+#### Update built-in apps after setup
 
-Company-owned Android hosts come with Google apps, like Chrome, already installed at the version that shipped with the device. To update them during setup:
+Company-owned Android hosts come with Google apps, like Chrome, already installed at the version that shipped with the device. To update them as soon as the host finishes setup:
 
 1. Add each app to the fleet as a [Google Play app](#google-play-android), using its application ID from the table below.
 2. On the app's **Software details** page, expand the version, click the pencil (edit) icon, and add the high-priority configuration above.
