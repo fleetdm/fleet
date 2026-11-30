@@ -13980,6 +13980,8 @@ func testListHostsSortedPagesMatchFullList(t *testing.T, ds *Datastore) {
 		}))
 	}
 	require.NoError(t, ds.UpdateHostIssuesFailingPolicies(ctx, hostIDs))
+	// The profile rows above are inserted directly, so build their status rollups.
+	require.NoError(t, ds.ReconcileAppleMDMStatusRollups(ctx))
 
 	var softwareID, titleID, munkiID, mdmID, osID uint
 	ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
