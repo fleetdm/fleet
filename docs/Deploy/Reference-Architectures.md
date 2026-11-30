@@ -233,13 +233,23 @@ Learn more about [usage statistics](https://fleetdm.com/guides/fleet-usage-stati
 |---|---|
 | `fleetdm.com/api/v1/webhooks/receive-usage-analytics` | Send usage statistics. On by default. Fleet Free can turn it off with [`enable_analytics`](https://fleetdm.com/docs/configuration/yaml-files#server-settings). |
 
-### Policy autofill
+### Generative AI
 
-Learn more about [policy autofill](https://fleetdm.com/guides/fleet-ai-assisted-policy-descriptions-and-resolutions).
+Learn more about [AI in Fleet](https://fleetdm.com/guides/ai-in-fleet). Generative AI is on by default. Turn it off with [`ai_features_disabled`](https://fleetdm.com/docs/configuration/yaml-files#server-settings).
+
+By default, Fleet uses its built-in AI through fleetdm.com:
 
 | Route | Reason |
 |---|---|
-| `fleetdm.com/api/v1/get-human-interpretation-from-osquery-sql` | Autofill a policy's description and resolution. On by default. Turn off with [`ai_features_disabled`](https://fleetdm.com/docs/configuration/yaml-files#server-settings). |
+| `fleetdm.com/api/v1/get-human-interpretation-from-osquery-sql` | Autofill a policy's description and resolution. |
+| `fleetdm.com/api/profile-generator/v1/*` | Generate configuration profiles, and their names and descriptions. |
+
+If you [use your own AI provider](https://fleetdm.com/guides/byo-ai), Fleet calls your provider instead of the fleetdm.com routes above:
+
+| Route | Reason |
+|---|---|
+| `api.anthropic.com` | Generate profiles and autofill policies with Anthropic. |
+| `api.openai.com` | Generate profiles and autofill policies with OpenAI. |
 
 ## Public IPs of devices
 
