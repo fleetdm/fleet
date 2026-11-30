@@ -5,8 +5,8 @@ name: Check Microsoft MDM related protocol specification feeds for changes
 
 on:
   schedule:
-    # Daily at 8:35pm CDT (1:35am UTC) -- run during off-hours to prevent hitting GitHub API rate limit
-    - cron: "35 1 * * *"
+    # Weekdays at 8:35pm CDT (1:35am UTC) -- run during off-hours to prevent hitting GitHub API rate limit
+    - cron: "35 1 * * 1-5"
 
 permissions: {}
 

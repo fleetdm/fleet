@@ -6,7 +6,7 @@ import (
 )
 
 func init() {
-	MigrationClient.AddMigration(Up_20261130135240, Down_20261130135240)
+	MigrationClient.AddMigration("Add the tvOS default fleet to Apple Business tokens", Up_20261130135240, Down_20261130135240)
 }
 
 // Apple TVs synced from Apple Business get their own default team, mirroring the existing
