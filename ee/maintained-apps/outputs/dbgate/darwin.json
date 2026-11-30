@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "7.3.6",
+      "version": "7.3.7",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'org.dbgate';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'org.dbgate' AND version_compare(bundle_short_version, '7.3.6') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'org.dbgate' AND version_compare(bundle_short_version, '7.3.7') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'org.dbgate' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://github.com/dbgate/dbgate/releases/download/v7.3.6/dbgate-7.3.6-mac_universal.dmg",
+      "installer_url": "https://github.com/dbgate/dbgate/releases/download/v7.3.7/dbgate-7.3.7-mac_universal.dmg",
       "install_script_ref": "cb33fd20",
       "uninstall_script_ref": "df717535",
-      "sha256": "dc5d8aff44ff0218d73878d567b4bbec884e6a48d1698a5075d49c21358bc527",
+      "sha256": "fc12d8507ac7905a57784973615f116d61f9d959941085cde9459eec19679547",
       "default_categories": [
         "Developer tools"
       ]
