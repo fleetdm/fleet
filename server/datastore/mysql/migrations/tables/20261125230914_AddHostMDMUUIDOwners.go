@@ -8,7 +8,7 @@ import (
 )
 
 func init() {
-	MigrationClient.AddMigration(Up_20261125230914, Down_20261125230914)
+	MigrationClient.AddMigration("Record which host owns the Windows MDM state of each hardware UUID", Up_20261125230914, Down_20261125230914)
 }
 
 // Up_20261125230914 adds the record of which host owns a hardware UUID's MDM state, and gives every UUID linked to a Windows MDM
