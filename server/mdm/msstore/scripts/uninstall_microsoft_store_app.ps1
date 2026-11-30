@@ -2,16 +2,25 @@
 
 $packageFamilyName = $PACKAGE_ID
 $packageName = $packageFamilyName.Split('_')[0]
+$publisherId = $packageFamilyName.Split('_')[1]
+
+# Only this package family counts: a same-named package from another publisher is a different app.
+function Get-Provisioned {
+    Get-AppxProvisionedPackage -Online -ErrorAction Stop | Where-Object { $_.DisplayName -eq $packageName -and $_.PublisherId -eq $publisherId }
+}
+function Get-Installed {
+    Get-AppxPackage -AllUsers -Name $packageName -ErrorAction Stop | Where-Object PackageFamilyName -eq $packageFamilyName
+}
 
 # True if the app is still set up for new users or still registered for a user.
 # A Staged entry isn't registered for anyone, and a "pending removal" entry for a signed-out
 # user is removed at their next sign-in, so neither counts. The queries stop on errors, so a
 # failed query isn't read as "not installed".
 function Test-AppRemains {
-    if (@(Get-AppxProvisionedPackage -Online -ErrorAction Stop | Where-Object DisplayName -eq $packageName).Count -gt 0) {
+    if (@(Get-Provisioned).Count -gt 0) {
         return $true
     }
-    foreach ($package in @(Get-AppxPackage -AllUsers -Name $packageName -ErrorAction Stop)) {
+    foreach ($package in @(Get-Installed)) {
         foreach ($user in @($package.PackageUserInformation)) {
             $state = [string]$user.InstallState
             if ($state -like 'Staged*') { continue }
@@ -25,8 +34,8 @@ function Test-AppRemains {
 }
 
 try {
-    $provisioned = @(Get-AppxProvisionedPackage -Online -ErrorAction Stop | Where-Object DisplayName -eq $packageName)
-    $installed = @(Get-AppxPackage -AllUsers -Name $packageName -ErrorAction Stop)
+    $provisioned = @(Get-Provisioned)
+    $installed = @(Get-Installed)
 } catch {
     Write-Output "Couldn't check whether the app is installed: $($_.Exception.Message)"
     exit 1

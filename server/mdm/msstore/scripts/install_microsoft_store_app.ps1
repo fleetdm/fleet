@@ -4,6 +4,7 @@
 $storeId           = $MICROSOFT_STORE_ID
 $packageFamilyName = $PACKAGE_ID
 $packageName       = $packageFamilyName.Split('_')[0]
+$publisherId       = $packageFamilyName.Split('_')[1]
 $timeoutMinutes    = 30  # Fleet lets software installs run for up to 1 hour
 
 # Store errors this script explains:
@@ -41,7 +42,7 @@ function Await($operation, [type]$resultType, [int]$timeoutSeconds = 120) {
 }
 
 function Test-Provisioned {
-    [bool](Get-AppxProvisionedPackage -Online | Where-Object DisplayName -eq $packageName)
+    [bool](Get-AppxProvisionedPackage -Online | Where-Object { $_.DisplayName -eq $packageName -and $_.PublisherId -eq $publisherId })
 }
 
 function Write-ErrorMessage([int]$code) {
@@ -54,7 +55,7 @@ function Write-ErrorMessage([int]$code) {
 
 # Newest installed version for any user, so the script can say whether anything changed.
 function Get-InstalledVersion {
-    $p = @(Get-AppxPackage -AllUsers -Name $packageName | Sort-Object { [version]$_.Version } -Descending)
+    $p = @(Get-AppxPackage -AllUsers -Name $packageName | Where-Object PackageFamilyName -eq $packageFamilyName | Sort-Object { [version]$_.Version } -Descending)
     if ($p) { [string]$p[0].Version }
 }
 $versionBefore = Get-InstalledVersion
@@ -128,7 +129,7 @@ for ($i = 0; $i -lt 15 -and -not (Test-Provisioned); $i++) { Start-Sleep -Second
 
 # Step 5: on Windows builds before 26100, the Store can install without setting the app up for
 # all users. winget does the same fallback.
-if (-not (Test-Provisioned) -and (Get-AppxPackage -AllUsers -Name $packageName)) {
+if (-not (Test-Provisioned) -and (Get-InstalledVersion)) {
     Write-Output "Setting the app up for all users..."
     try {
         $deploy = $asTaskWithProgress.MakeGenericMethod([Windows.Management.Deployment.DeploymentResult], [Windows.Management.Deployment.DeploymentProgress])
