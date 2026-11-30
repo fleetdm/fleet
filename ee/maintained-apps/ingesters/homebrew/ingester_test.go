@@ -88,7 +88,7 @@ func TestIngestValidations(t *testing.T) {
 				Version: "1.0",
 			}
 
-		case "ok", "1password", "docker-desktop", "microsoft-edge", "google-chrome", "webex", "i1profiler", "steam", "logitech-g-hub", "wezterm", "swiftdialog", "teleport-suite", "fluidvoice", "syncovery", "r-app", "qgis", "qgis@ltr", "kicad", "mindmanager", "elgato-wave-link", "chatgpt", "xquartz", "tableau", "tableau-prep", "4k-slideshow-maker", "4k-stogram", "4k-video-downloader", "4k-video-to-mp3", "4k-youtube-to-mp3", "jasp", "malwarebytes", "macvim-app", "syncmate", "google-earth-pro", "disk-drill", "enpass", "gog-galaxy", "install_script_path", "uninstall_script_path", "uninstall_script_path_with_pre", "uninstall_script_path_with_post", "patch_policy_path", "open-query":
+		case "ok", "1password", "docker-desktop", "microsoft-edge", "google-chrome", "webex", "i1profiler", "steam", "logitech-g-hub", "wezterm", "swiftdialog", "teleport-suite", "fluidvoice", "syncovery", "r-app", "qgis", "qgis@ltr", "kicad", "mindmanager", "elgato-wave-link", "beaver-notes", "chatgpt", "xquartz", "tableau", "tableau-prep", "4k-slideshow-maker", "4k-stogram", "4k-video-downloader", "4k-video-to-mp3", "4k-youtube-to-mp3", "jasp", "malwarebytes", "macvim-app", "syncmate", "google-earth-pro", "disk-drill", "enpass", "gog-galaxy", "install_script_path", "uninstall_script_path", "uninstall_script_path_with_pre", "uninstall_script_path_with_post", "patch_policy_path", "open-query":
 			cask = brewCask{
 				Token:   appToken,
 				Name:    []string{appToken},
@@ -221,6 +221,7 @@ func TestIngestValidations(t *testing.T) {
 		{"", inputApp{Token: "kicad", UniqueIdentifier: "org.kicad.kicad", InstallerFormat: "dmg", Name: "KiCad", Slug: "kicad/darwin"}},
 		{"", inputApp{Token: "mindmanager", UniqueIdentifier: "com.mindjet.mindmanager.26", InstallerFormat: "dmg", Name: "MindManager", Slug: "mindmanager/darwin"}},
 		{"", inputApp{Token: "elgato-wave-link", UniqueIdentifier: "com.elgato.WaveLink3", InstallerFormat: "dmg", Name: "Elgato Wave Link", Slug: "elgato-wave-link/darwin"}}, //nolint:gosec // G101: cask token, not a credential
+		{"", inputApp{Token: "beaver-notes", UniqueIdentifier: "com.beavernotes.beaver-notes", InstallerFormat: "dmg", Name: "Beaver Notes", Slug: "beaver-notes/darwin"}},
 		{"", inputApp{Token: "chatgpt", UniqueIdentifier: "com.openai.chat", InstallerFormat: "zip", Name: "ChatGPT Desktop", Slug: "chatgpt/darwin"}},
 		{"", inputApp{Token: "xquartz", UniqueIdentifier: "org.xquartz.X11", InstallerFormat: "pkg", Name: "XQuartz", Slug: "xquartz/darwin"}},
 		{"", inputApp{Token: "updf", UniqueIdentifier: "com.superace.updf.mac", InstallerFormat: "dmg", Name: "UPDF", Slug: "updf/darwin"}},
@@ -418,6 +419,13 @@ func TestIngestValidations(t *testing.T) {
 					"SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE (bundle_identifier = 'com.elgato.WaveLink3' AND version_compare(bundle_short_version, '1.0') < 0) OR (bundle_identifier = 'com.elgato.WaveLink' AND path = '/Applications/Elgato Wave Link.app' AND (SELECT major FROM os_version) >= 15));",
 					out.Queries.Patched,
 				)
+			case "beaver-notes":
+				// Beaver Notes 4.x counts as outdated only at the path the install replaces.
+				require.Equal(t, "SELECT 1 FROM apps WHERE bundle_identifier = 'com.beavernotes.beaver-notes';", out.Queries.Exists)
+				require.Equal(t,
+					"SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE (bundle_identifier = 'com.danielerolli.beaver-notes' AND path = '/Applications/Beaver Notes.app') OR (bundle_identifier = 'com.beavernotes.beaver-notes' AND version_compare(bundle_short_version, '1.0') < 0));",
+					out.Queries.Patched,
+				)
 			case "qgis":
 				// QGIS and QGIS LTR share a bundle identifier, so each is scoped to its install path.
 				require.Equal(t, "SELECT 1 FROM apps WHERE bundle_identifier = 'org.qgis.qgis3' AND path LIKE '/Applications/QGIS-final-%.app';", out.Queries.Exists)
@@ -503,6 +511,11 @@ func TestIngestValidations(t *testing.T) {
 			case "elgato-wave-link":
 				require.Equal(t,
 					"SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier IN ('com.elgato.WaveLink3', 'com.elgato.WaveLink') AND a.bundle_executable != '');",
+					out.Queries.Open,
+				)
+			case "beaver-notes":
+				require.Equal(t,
+					"SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier IN ('com.beavernotes.beaver-notes', 'com.danielerolli.beaver-notes') AND a.bundle_executable != '');",
 					out.Queries.Open,
 				)
 			case "xquartz":

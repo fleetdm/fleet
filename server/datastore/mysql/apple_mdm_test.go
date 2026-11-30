@@ -128,6 +128,7 @@ func TestMDMApple(t *testing.T) {
 		{"MDMAppleUpsertHostEnrolledSerial", testMDMAppleUpsertHostEnrolledSerial},
 		{"NewAppleSCEPChallengeEnrolledSerial", testNewAppleSCEPChallengeEnrolledSerial},
 		{"GetAppleSerialEnrolledUnderAnotherUUID", testGetAppleSerialEnrolledUnderAnotherUUID},
+		{"GetAppleAccountDrivenEnrollmentIDTaken", testGetAppleAccountDrivenEnrollmentIDTaken},
 		{"MDMAppleUpsertHostPersonalEnrollmentClearsStaleVitalsUUIDChange", testMDMAppleUpsertHostPersonalEnrollmentClearsStaleVitalsUUIDChange},
 		{"MDMAppleUpsertHostEnrollmentTypeOnReenrollment", testMDMAppleUpsertHostEnrollmentTypeOnReenrollment},
 		{"IngestMDMAppleDevicesFromDEPSyncIOSIPadOS", testIngestMDMAppleDevicesFromDEPSyncIOSIPadOS},
@@ -168,12 +169,15 @@ func TestMDMApple(t *testing.T) {
 		{"TestSetLockCommandForLostModeCheckin", testSetLockCommandForLostModeCheckin},
 		{"DeviceLocation", testDeviceLocation},
 		{"TestGetDEPAssignProfileExpiredCooldowns", testGetDEPAssignProfileExpiredCooldowns},
+		{"TestDEPAssignProfileThrottledRetryAfter", testDEPAssignProfileThrottledRetryAfter},
 		{"DeleteMDMAppleDeclarationByNameCancelsInstalls", testDeleteMDMAppleDeclarationByNameCancelsInstalls},
 		{"DeleteMDMAppleConfigProfileWithPolicyAutomation", testDeleteMDMAppleConfigProfileWithPolicyAutomation},
 		{"BatchSetMDMAppleDeclarationsCaseChange", testBatchSetMDMAppleDeclarationsCaseChange},
 		{"CleanupStaleNanoRefetchCommands", testCleanupStaleNanoRefetchCommands},
 		{"MDMTurnOffSoftDeletesMDMCertificates", testMDMTurnOffSoftDeletesMDMCertificates},
 		{"HostMDMProfileOptIns", testHostMDMProfileOptIns},
+		{"AppleMDMStatusRollups", testAppleMDMStatusRollups},
+		{"AppleStatusRollupReconcileBatching", testAppleStatusRollupReconcileBatching},
 	}
 
 	for _, c := range cases {
@@ -12417,6 +12421,94 @@ func testGetDEPAssignProfileExpiredCooldowns(t *testing.T, ds *Datastore) {
 	require.LessOrEqual(t, len(allSerials), 1000, "never go above 1000 devices as per Apple's recommendations")
 }
 
+func testDEPAssignProfileThrottledRetryAfter(t *testing.T, ds *Datastore) {
+	ctx := t.Context()
+
+	abmToken, err := ds.InsertABMToken(ctx, &fleet.ABMToken{OrganizationName: "org", EncryptedToken: []byte(uuid.NewString()), RenewAt: time.Now().Add(24 * time.Hour)})
+	require.NoError(t, err)
+	host, err := ds.NewHost(ctx, &fleet.Host{
+		Hostname: "throttled", OsqueryHostID: new("throttled"), NodeKey: new("throttled"),
+		UUID: "throttled-uuid", HardwareSerial: "throttled-serial", Platform: "darwin",
+	})
+	require.NoError(t, err)
+	require.NoError(t, ds.UpsertMDMAppleHostDEPAssignments(ctx, []fleet.Host{*host}, abmToken.ID, make(map[uint]time.Time)))
+
+	respond := func(status fleet.DEPAssignProfileResponseStatus, retryAfterSeconds int) {
+		require.NoError(t, ds.UpdateHostDEPAssignProfileResponses(ctx, &godep.ProfileResponse{
+			ProfileUUID:       "profile",
+			Devices:           map[string]string{host.HardwareSerial: string(status)},
+			RetryAfterSeconds: retryAfterSeconds,
+		}, abmToken.ID))
+	}
+	retryAfter := func() *time.Time {
+		a, err := ds.GetHostDEPAssignment(ctx, host.ID)
+		require.NoError(t, err)
+		return a.ThrottledRetryAfter
+	}
+	// ageResponse moves the stored times back as if the response arrived d ago.
+	ageResponse := func(d time.Duration) {
+		ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+			_, err := q.ExecContext(ctx, `UPDATE host_dep_assignments SET
+				response_updated_at = DATE_SUB(response_updated_at, INTERVAL ? SECOND),
+				throttled_retry_after = DATE_SUB(throttled_retry_after, INTERVAL ? SECOND)
+				WHERE host_id = ?`, d.Seconds(), d.Seconds(), host.ID)
+			return err
+		})
+	}
+	requireCooldown := func(want bool) {
+		t.Helper()
+		skip, assign, err := ds.ScreenDEPAssignProfileSerialsForCooldown(ctx, []string{host.HardwareSerial})
+		require.NoError(t, err)
+		expired, err := ds.GetDEPAssignProfileExpiredCooldowns(ctx)
+		require.NoError(t, err)
+		if want {
+			require.Equal(t, []string{host.HardwareSerial}, skip["org"])
+			require.Empty(t, assign)
+			require.Empty(t, expired)
+		} else {
+			require.Empty(t, skip)
+			require.Equal(t, []string{host.HardwareSerial}, assign["org"])
+			require.Equal(t, map[uint][]string{0: {host.HardwareSerial}}, expired)
+		}
+	}
+
+	// Apple's wait shorter than the fixed cooldown is honored
+	respond(fleet.DEPAssignProfileResponseThrottled, 7200)
+	require.NotNil(t, retryAfter())
+	require.WithinDuration(t, time.Now().Add(2*time.Hour), *retryAfter(), time.Minute)
+	requireCooldown(true)
+	ageResponse(2*time.Hour + time.Minute)
+	requireCooldown(false)
+
+	// and so is a wait longer than the fixed cooldown
+	respond(fleet.DEPAssignProfileResponseThrottled, int((30 * time.Hour).Seconds()))
+	ageResponse(depThrottledCooldownPeriod + time.Hour)
+	requireCooldown(true)
+	ageResponse(6 * time.Hour)
+	requireCooldown(false)
+
+	// but it's capped
+	respond(fleet.DEPAssignProfileResponseThrottled, int((30 * 24 * time.Hour).Seconds()))
+	require.WithinDuration(t, time.Now().Add(depThrottledMaxRetryAfter), *retryAfter(), time.Minute)
+
+	// without Apple's wait, the fixed cooldown applies
+	for _, seconds := range []int{0, -1} {
+		respond(fleet.DEPAssignProfileResponseThrottled, seconds)
+		require.Nil(t, retryAfter())
+		requireCooldown(true)
+		ageResponse(depThrottledCooldownPeriod - time.Hour)
+		requireCooldown(true)
+		ageResponse(time.Hour + time.Minute)
+		requireCooldown(false)
+	}
+
+	// any other response clears it, even when Apple throttled other devices in the same request
+	respond(fleet.DEPAssignProfileResponseThrottled, 7200)
+	require.NotNil(t, retryAfter())
+	respond(fleet.DEPAssignProfileResponseSuccess, 7200)
+	require.Nil(t, retryAfter())
+}
+
 func testMDMAppleHostsDiskEncryption(t *testing.T, ds *Datastore) {
 	ctx := t.Context()
 	enableMacOSDiskEncryptionForTest(t, ds, nil)
@@ -15037,6 +15129,22 @@ func testMDMAppleUpsertHostEnrolledSerial(t *testing.T, ds *Datastore) {
 	// and it finds its own host again on the next check-in
 	require.NoError(t, ds.MDMAppleUpsertHost(ctx, adue, fleet.PersonalEnrollmentTypeAccountDriven))
 	require.Equal(t, 1, countByUUID("enrollment-id"))
+
+	// nor matched by UUID to another device's host, e.g. a Windows host not enrolled in Apple MDM
+	windows, err := ds.NewHost(ctx, &fleet.Host{
+		Hostname: "windows", OsqueryHostID: new("windows-uuid"), NodeKey: new("windows"),
+		UUID: "windows-uuid", HardwareSerial: "windows-serial", HardwareModel: "Surface", Platform: "windows",
+	})
+	require.NoError(t, err)
+	err = ds.MDMAppleUpsertHost(ctx, &fleet.Host{
+		UUID: windows.UUID, HardwareSerial: windows.UUID, HardwareModel: "iPhone14,5", Platform: "ios",
+	}, fleet.PersonalEnrollmentTypeAccountDriven)
+	require.ErrorAs(t, err, &conflictErr)
+	host, err = ds.HostLite(ctx, windows.ID)
+	require.NoError(t, err)
+	assert.Equal(t, "windows", host.Platform)
+	assert.Equal(t, "windows-serial", host.HardwareSerial)
+	require.Equal(t, 1, countByUUID(windows.UUID))
 }
 
 func testNewAppleSCEPChallengeEnrolledSerial(t *testing.T, ds *Datastore) {
@@ -15099,6 +15207,31 @@ func testNewAppleSCEPChallengeEnrolledSerial(t *testing.T, ds *Datastore) {
 	require.NoError(t, newChallenge("other-uuid", enrolled.HardwareSerial))
 }
 
+func testGetAppleAccountDrivenEnrollmentIDTaken(t *testing.T, ds *Datastore) {
+	ctx := t.Context()
+
+	_, err := ds.NewHost(ctx, &fleet.Host{
+		Hostname: "windows", OsqueryHostID: new("windows-uuid"), NodeKey: new("windows"),
+		UUID: "windows-uuid", HardwareSerial: "windows-serial", Platform: "windows",
+	})
+	require.NoError(t, err)
+	require.NoError(t, ds.MDMAppleUpsertHost(ctx, &fleet.Host{
+		UUID: "enrollment-id", HardwareSerial: "enrollment-id", HardwareModel: "iPhone14,5", Platform: "ios",
+	}, fleet.PersonalEnrollmentTypeAccountDriven))
+	// same UUID-equals-serial shape, but not an account-driven enrollment
+	require.NoError(t, ds.MDMAppleUpsertHost(ctx, &fleet.Host{
+		UUID: "lookalike-id", HardwareSerial: "lookalike-id", HardwareModel: "iPhone14,5", Platform: "ios",
+	}, fleet.PersonalEnrollmentTypeManualProfile))
+
+	for id, want := range map[string]bool{
+		"windows-uuid": true, "enrollment-id": false, "lookalike-id": true, "unknown-id": false,
+	} {
+		taken, err := ds.GetAppleAccountDrivenEnrollmentIDTaken(ctx, id)
+		require.NoError(t, err)
+		assert.Equal(t, want, taken, id)
+	}
+}
+
 func testGetAppleSerialEnrolledUnderAnotherUUID(t *testing.T, ds *Datastore) {
 	ctx := t.Context()
 
@@ -15139,4 +15272,272 @@ func testGetAppleSerialEnrolledUnderAnotherUUID(t *testing.T, ds *Datastore) {
 	got, err = ds.GetAppleSerialEnrolledUnderAnotherUUID(ctx, "enrolled-serial", "other-uuid")
 	require.NoError(t, err)
 	require.Empty(t, got)
+}
+
+type appleStatusRollupRow struct {
+	Status    string `db:"status"`
+	FileVault string `db:"filevault_status"`
+}
+
+// readAppleStatusRollups returns the host_mdm_apple_profiles_status and host_mdm_apple_declarations_status rows keyed by host
+// UUID, read directly from the tables (no reconcile).
+func readAppleStatusRollups(t *testing.T, ds *Datastore) (profiles map[string]appleStatusRollupRow, decls map[string]string) {
+	profiles, decls = map[string]appleStatusRollupRow{}, map[string]string{}
+	ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+		var profRows []struct {
+			HostUUID string `db:"host_uuid"`
+			appleStatusRollupRow
+		}
+		if err := sqlx.SelectContext(t.Context(), q, &profRows,
+			`SELECT host_uuid, status, filevault_status FROM host_mdm_apple_profiles_status`); err != nil {
+			return err
+		}
+		for _, r := range profRows {
+			profiles[r.HostUUID] = r.appleStatusRollupRow
+		}
+		var declRows []struct {
+			HostUUID string `db:"host_uuid"`
+			Status   string `db:"status"`
+		}
+		if err := sqlx.SelectContext(t.Context(), q, &declRows,
+			`SELECT host_uuid, status FROM host_mdm_apple_declarations_status`); err != nil {
+			return err
+		}
+		for _, r := range declRows {
+			decls[r.HostUUID] = r.Status
+		}
+		return nil
+	})
+	return profiles, decls
+}
+
+// testAppleMDMStatusRollups verifies that the per-host Apple profile and declaration status rollups are maintained
+// INCREMENTALLY by the real write paths, with no reconcile.
+func testAppleMDMStatusRollups(t *testing.T, ds *Datastore) {
+	ctx := t.Context()
+
+	ds.testSynchronousAppleRollupDispatch = true
+	t.Cleanup(func() { ds.testSynchronousAppleRollupDispatch = false })
+
+	ac, err := ds.AppConfig(ctx)
+	require.NoError(t, err)
+	setAppConfigDiskEncryptionForTest(ac, false)
+	require.NoError(t, ds.SaveAppConfig(ctx, ac))
+
+	newEnrolledMacHost := func(t *testing.T, name string) *fleet.Host {
+		h := newTestHostWithPlatform(t, ds, name, "darwin", nil)
+		nanoEnrollAndSetHostMDMData(t, ds, h, false)
+		return h
+	}
+	profileStatus := func(t *testing.T, hostUUID string) (appleStatusRollupRow, bool) {
+		profs, _ := readAppleStatusRollups(t, ds)
+		r, ok := profs[hostUUID]
+		return r, ok
+	}
+	declStatus := func(t *testing.T, hostUUID string) (string, bool) {
+		_, decls := readAppleStatusRollups(t, ds)
+		s, ok := decls[hostUUID]
+		return s, ok
+	}
+	requireProfileStatus := func(t *testing.T, hostUUID string, status, filevault fleet.MDMDeliveryStatus) {
+		t.Helper()
+		got, ok := profileStatus(t, hostUUID)
+		require.True(t, ok, "missing profiles rollup row")
+		require.Equal(t, appleStatusRollupRow{Status: string(status), FileVault: string(filevault)}, got)
+	}
+	requireDeclStatus := func(t *testing.T, hostUUID string, status fleet.MDMDeliveryStatus) {
+		t.Helper()
+		got, ok := declStatus(t, hostUUID)
+		require.True(t, ok, "missing declarations rollup row")
+		require.Equal(t, string(status), got)
+	}
+	assertSummary := func(t *testing.T, expected fleet.MDMProfilesSummary) {
+		t.Helper()
+		ps, err := ds.GetMDMAppleProfilesSummary(ctx, nil)
+		require.NoError(t, err)
+		require.Equal(t, expected, *ps)
+	}
+	newProfile := func(t *testing.T, name string) *fleet.MDMAppleConfigProfile {
+		p, err := ds.NewMDMAppleConfigProfile(ctx, *configProfileForTest(t, name, "com.test."+name, uuid.NewString()), nil)
+		require.NoError(t, err)
+		return p
+	}
+	ack := func(t *testing.T, h *fleet.Host, p *fleet.MDMAppleConfigProfile, op fleet.MDMOperationType, status fleet.MDMDeliveryStatus) {
+		// upsertHostCPs stores an empty command_uuid, which is what the ack matches on.
+		require.NoError(t, ds.UpdateOrDeleteHostMDMAppleProfile(ctx, &fleet.HostMDMAppleProfile{
+			HostUUID: h.UUID, ProfileUUID: p.ProfileUUID, OperationType: op, Status: &status,
+		}))
+	}
+
+	hostA := newEnrolledMacHost(t, "rollup-a")
+	hostB := newEnrolledMacHost(t, "rollup-b")
+	p1 := newProfile(t, "p1")
+	p2 := newProfile(t, "p2")
+	const none = fleet.MDMDeliveryStatus("")
+
+	// 1) BulkUpsertMDMAppleHostProfiles: hostA pending, hostB verified.
+	upsertHostCPs([]*fleet.Host{hostA}, []*fleet.MDMAppleConfigProfile{p1}, fleet.MDMOperationTypeInstall, &fleet.MDMDeliveryPending, ctx, ds, t)
+	upsertHostCPs([]*fleet.Host{hostB}, []*fleet.MDMAppleConfigProfile{p1}, fleet.MDMOperationTypeInstall, &fleet.MDMDeliveryVerified, ctx, ds, t)
+	requireProfileStatus(t, hostA.UUID, fleet.MDMDeliveryPending, none)
+	requireProfileStatus(t, hostB.UUID, fleet.MDMDeliveryVerified, none)
+	assertSummary(t, fleet.MDMProfilesSummary{Pending: 1, Verified: 1})
+
+	// 2) Device ack (UpdateOrDeleteHostMDMAppleProfile) moves hostA to verifying.
+	ack(t, hostA, p1, fleet.MDMOperationTypeInstall, fleet.MDMDeliveryVerifying)
+	requireProfileStatus(t, hostA.UUID, fleet.MDMDeliveryVerifying, none)
+	assertSummary(t, fleet.MDMProfilesSummary{Verifying: 1, Verified: 1})
+
+	// 3) The FileVault profile lands in its own bucket and leaves the other-profiles bucket alone.
+	fv := &fleet.MDMAppleConfigProfile{ProfileUUID: "a" + uuid.NewString(), Identifier: mobileconfig.FleetFileVaultPayloadIdentifier, Name: "FileVault"}
+	upsertHostCPs([]*fleet.Host{hostB}, []*fleet.MDMAppleConfigProfile{fv}, fleet.MDMOperationTypeInstall, &fleet.MDMDeliveryFailed, ctx, ds, t)
+	requireProfileStatus(t, hostB.UUID, fleet.MDMDeliveryVerified, fleet.MDMDeliveryFailed)
+
+	// 4) Single resend (ResendHostMDMProfile) sets status NULL, which counts as pending.
+	require.NoError(t, ds.ResendHostMDMProfile(ctx, hostB.UUID, p1.ProfileUUID))
+	requireProfileStatus(t, hostB.UUID, fleet.MDMDeliveryPending, fleet.MDMDeliveryFailed)
+
+	// 5) Batch resend (BatchResendMDMProfileToHosts, async dispatch): both hosts' failed p2 goes back to pending.
+	upsertHostCPs([]*fleet.Host{hostA, hostB}, []*fleet.MDMAppleConfigProfile{p2}, fleet.MDMOperationTypeInstall, &fleet.MDMDeliveryFailed, ctx, ds, t)
+	requireProfileStatus(t, hostA.UUID, fleet.MDMDeliveryFailed, none)
+	resent, err := ds.BatchResendMDMProfileToHosts(ctx, p2.ProfileUUID, fleet.BatchResendMDMProfileFilters{ProfileStatus: fleet.MDMDeliveryFailed})
+	require.NoError(t, err)
+	require.EqualValues(t, 2, resent)
+	requireProfileStatus(t, hostA.UUID, fleet.MDMDeliveryPending, none)
+	requireProfileStatus(t, hostB.UUID, fleet.MDMDeliveryPending, fleet.MDMDeliveryFailed)
+
+	// 6) Deleting p2 (DeleteMDMAppleConfigProfile, async dispatch) drops its unsent rows: hostA recomputes back to verifying.
+	require.NoError(t, ds.DeleteMDMAppleConfigProfile(ctx, p2.ProfileUUID))
+	requireProfileStatus(t, hostA.UUID, fleet.MDMDeliveryVerifying, none)
+
+	// 7) Queued removal (QueueHostMDMAppleProfileRemoval) is pending; acking it deletes hostA's last row and its rollup row.
+	require.NoError(t, ds.QueueHostMDMAppleProfileRemoval(ctx, hostA.UUID, p1.ProfileUUID))
+	requireProfileStatus(t, hostA.UUID, fleet.MDMDeliveryPending, none)
+	ack(t, hostA, p1, fleet.MDMOperationTypeRemove, fleet.MDMDeliveryVerified)
+	_, ok := profileStatus(t, hostA.UUID)
+	require.False(t, ok, "profiles rollup row should be removed with the host's last profile")
+
+	// 8) Declarations (BulkUpsertMDMAppleHostDeclarations); the reserved OS updates declaration is excluded.
+	decl, err := ds.NewMDMAppleDeclaration(ctx, declForTest("D1", "D1", "foo"), nil)
+	require.NoError(t, err)
+	declRow := func(h *fleet.Host, declUUID, name string, status fleet.MDMDeliveryStatus) *fleet.MDMAppleHostDeclaration {
+		sum := md5.Sum([]byte(declUUID)) // nolint:gosec // test token only
+		return &fleet.MDMAppleHostDeclaration{
+			HostUUID: h.UUID, DeclarationUUID: declUUID, Name: name, Identifier: "id-" + name,
+			Status: &status, OperationType: fleet.MDMOperationTypeInstall, Token: string(sum[:]),
+		}
+	}
+	require.NoError(t, ds.BulkUpsertMDMAppleHostDeclarations(ctx, []*fleet.MDMAppleHostDeclaration{
+		declRow(hostA, decl.DeclarationUUID, decl.Name, fleet.MDMDeliveryVerified),
+		declRow(hostB, decl.DeclarationUUID, decl.Name, fleet.MDMDeliveryPending),
+		declRow(hostB, "d"+uuid.NewString(), fleetmdm.FleetMacOSUpdatesProfileName, fleet.MDMDeliveryFailed),
+	}))
+	requireDeclStatus(t, hostA.UUID, fleet.MDMDeliveryVerified)
+	requireDeclStatus(t, hostB.UUID, fleet.MDMDeliveryPending)
+
+	// 9) SetHostMDMAppleDeclarationStatus and the declaration resend path.
+	require.NoError(t, ds.SetHostMDMAppleDeclarationStatus(ctx, hostB.UUID, decl.DeclarationUUID, &fleet.MDMDeliveryVerified, "", nil))
+	requireDeclStatus(t, hostB.UUID, fleet.MDMDeliveryVerified)
+	require.NoError(t, ds.ResendHostMDMProfile(ctx, hostB.UUID, decl.DeclarationUUID))
+	requireDeclStatus(t, hostB.UUID, fleet.MDMDeliveryPending)
+
+	// 10) Deleting the declaration (DeleteMDMAppleDeclaration, async dispatch): hostA's verified row flips to a pending remove;
+	// hostB's unsent (NULL) row is updated too, and the reserved declaration still doesn't count.
+	require.NoError(t, ds.DeleteMDMAppleDeclaration(ctx, decl.DeclarationUUID))
+	requireDeclStatus(t, hostA.UUID, fleet.MDMDeliveryPending)
+
+	// 11) MDMTurnOff and DeleteHost remove both rollup rows.
+	_, _, err = ds.MDMTurnOff(ctx, hostA.UUID)
+	require.NoError(t, err)
+	require.NoError(t, ds.DeleteHost(ctx, hostB.ID))
+	profs, decls := readAppleStatusRollups(t, ds)
+	for _, h := range []*fleet.Host{hostA, hostB} {
+		require.NotContains(t, profs, h.UUID)
+		require.NotContains(t, decls, h.UUID)
+	}
+
+	// 12) A reconcile over the incrementally maintained state changes nothing.
+	hostC := newEnrolledMacHost(t, "rollup-c")
+	upsertHostCPs([]*fleet.Host{hostC}, []*fleet.MDMAppleConfigProfile{p1}, fleet.MDMOperationTypeInstall, &fleet.MDMDeliveryFailed, ctx, ds, t)
+	profsBefore, declsBefore := readAppleStatusRollups(t, ds)
+	require.NoError(t, ds.ReconcileAppleMDMStatusRollups(ctx))
+	profsAfter, declsAfter := readAppleStatusRollups(t, ds)
+	require.Equal(t, profsBefore, profsAfter)
+	require.Equal(t, declsBefore, declsAfter)
+
+	// 13) The production async dispatch (goroutine, detached context) converges on its own.
+	ds.testSynchronousAppleRollupDispatch = false
+	resent, err = ds.BatchResendMDMProfileToHosts(ctx, p1.ProfileUUID, fleet.BatchResendMDMProfileFilters{ProfileStatus: fleet.MDMDeliveryFailed})
+	require.NoError(t, err)
+	require.EqualValues(t, 1, resent)
+	require.Eventually(t, func() bool {
+		r, ok := profileStatus(t, hostC.UUID)
+		return ok && r.Status == string(fleet.MDMDeliveryPending)
+	}, 10*time.Second, 100*time.Millisecond, "async rollup dispatch should converge without a reconcile")
+}
+
+// testAppleStatusRollupReconcileBatching verifies that ReconcileAppleMDMStatusRollups pages correctly: with a page size smaller
+// than the host count, every host resolves to the right bucket and every orphan rollup row is removed.
+func testAppleStatusRollupReconcileBatching(t *testing.T, ds *Datastore) {
+	ctx := t.Context()
+
+	ds.testAppleStatusRollupReconcileBatchSize = 2
+	t.Cleanup(func() { ds.testAppleStatusRollupReconcileBatchSize = 0 })
+
+	// Seed source rows directly, bypassing the write paths that maintain the rollups.
+	insertProfile := func(hostUUID, identifier string, status *fleet.MDMDeliveryStatus) {
+		ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+			_, err := q.ExecContext(ctx, `
+				INSERT INTO host_mdm_apple_profiles
+					(host_uuid, profile_uuid, profile_identifier, command_uuid, checksum, operation_type, status)
+				VALUES (?, ?, ?, ?, UNHEX(MD5(?)), 'install', ?)`,
+				hostUUID, "a"+identifier, identifier, "cmd-"+hostUUID+identifier, identifier, status)
+			return err
+		})
+	}
+	insertDecl := func(hostUUID string, status *fleet.MDMDeliveryStatus) {
+		ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+			_, err := q.ExecContext(ctx, `
+				INSERT INTO host_mdm_apple_declarations
+					(host_uuid, declaration_uuid, declaration_identifier, declaration_name, token, operation_type, status)
+				VALUES (?, 'd1', 'id-d1', 'D1', UNHEX(MD5(?)), 'install', ?)`,
+				hostUUID, hostUUID, status)
+			return err
+		})
+	}
+	fv := mobileconfig.FleetFileVaultPayloadIdentifier
+	insertProfile("batch-host-a", "com.a", new(fleet.MDMDeliveryFailed))
+	insertProfile("batch-host-b", "com.a", nil)
+	insertProfile("batch-host-c", "com.a", new(fleet.MDMDeliveryVerifying))
+	insertProfile("batch-host-c", fv, new(fleet.MDMDeliveryVerified))
+	insertProfile("batch-host-d", "com.a", new(fleet.MDMDeliveryVerified))
+	insertProfile("batch-host-e", fv, new(fleet.MDMDeliveryPending))
+	insertDecl("batch-host-a", new(fleet.MDMDeliveryVerified))
+	insertDecl("batch-host-b", new(fleet.MDMDeliveryFailed))
+	insertDecl("batch-host-c", nil)
+
+	// Seed orphan rollup rows: hosts with a rollup row but no source rows.
+	for _, orphan := range []string{"batch-orphan-a", "batch-orphan-b", "batch-orphan-c"} {
+		ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+			if _, err := q.ExecContext(ctx, `INSERT INTO host_mdm_apple_profiles_status (host_uuid, status) VALUES (?, 'verified')`, orphan); err != nil {
+				return err
+			}
+			_, err := q.ExecContext(ctx, `INSERT INTO host_mdm_apple_declarations_status (host_uuid, status) VALUES (?, 'verified')`, orphan)
+			return err
+		})
+	}
+
+	require.NoError(t, ds.ReconcileAppleMDMStatusRollups(ctx))
+	profs, decls := readAppleStatusRollups(t, ds)
+	require.Equal(t, map[string]appleStatusRollupRow{
+		"batch-host-a": {Status: "failed"},
+		"batch-host-b": {Status: "pending"},
+		"batch-host-c": {Status: "verifying", FileVault: "verified"},
+		"batch-host-d": {Status: "verified"},
+		"batch-host-e": {FileVault: "pending"},
+	}, profs)
+	require.Equal(t, map[string]string{
+		"batch-host-a": "verified",
+		"batch-host-b": "failed",
+		"batch-host-c": "pending",
+	}, decls)
 }
