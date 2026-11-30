@@ -148,6 +148,9 @@ Anti-pattern:
 ## Tooltips
 Arrowless `TooltipWrapper` is `bottom-start` with left-aligned bubble text. Only override `position` or `text-align` when the anchor uses `showArrow` (pointed callout).
 
+## UI copy punctuation
+Period every string, sentences and fragments alike, on every surface (tooltip, helpText, label, body). Only exception: sentence ending in an external link, the icon acts as the period. Field errors are a separate carve-out (see Forms).
+
 ## Interfaces & Types
 - Interface files live in `frontend/interfaces/` with `I` prefix: `IHost`, `IUser`, `ILabel`
 - Legacy pattern: some files export both PropTypes (default export) and TypeScript interfaces (named export)
