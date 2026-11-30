@@ -2680,10 +2680,14 @@ _Available in Fleet Premium._
 
 | Name                  | Type    | Description   |
 | --------------------- | ------- | -------------------------------------------------------------------------------- |
-| provider              | string  | The AI provider used by the AI profile builder. Valid values: `anthropic` and `openai`. When empty, Fleet uses its built-in AI. |
-| api_key               | string  | **Required.** The provider's API key. |
-| models.low            | string  | Model ID used for description, name, and Android profile generation. |
-| models.high           | string  | Model ID used for pre-profile generation checks and macOS DDM profile generation. |
+| provider              | string  | The AI provider for Fleet's generative AI features: the AI profile builder and policy autofill. Valid values: `anthropic` and `openai`. When empty, Fleet uses its built-in AI and clears `api_key` and `models`. |
+| api_key               | string  | The provider's API key. Required when `provider` is set. Send `********` to keep the stored key. |
+| models.low            | string  | Model ID used for configuration profile names and descriptions, and policy autofill. Required when `provider` is set. |
+| models.high           | string  | Model ID used for configuration profile generation. Required when `provider` is set. |
+
+Fleet sends `low` effort with both models. Models that don't support effort are used without it.
+
+When `provider`, `api_key`, or a model changes, Fleet checks the settings with the provider before saving, including when `dry_run` is `true`. The check doesn't spend tokens. Unchanged settings aren't checked.
 
 <br/>
 
@@ -2699,6 +2703,30 @@ _Available in Fleet Premium._
       "high": "claude-opus-5-5"
     }
   }
+}
+```
+
+##### AI provider errors
+
+`Status: 422 Unprocessable entity`
+
+Fleet doesn't save the settings, and returns `422`, when:
+
+- The API key isn't valid, or doesn't have access (`ai_provider.api_key`).
+- A model isn't found, or can't generate text (`ai_provider.models.low` or `ai_provider.models.high`).
+- The provider is rate limiting requests, or can't be reached (`ai_provider`).
+- `api_key` is `********` and no key is stored, or `provider` changed (`ai_provider.api_key`).
+- The Fleet server has no [private key](https://fleetdm.com/docs/configuration/fleet-server-configuration#server-private-key).
+
+```json
+{
+  "message": "Validation Failed",
+  "errors": [
+    {
+      "name": "ai_provider.models.high",
+      "reason": "Model not found. Check the model ID."
+    }
+  ]
 }
 ```
 
