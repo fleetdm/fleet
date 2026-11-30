@@ -289,16 +289,16 @@ func normalizePatchPolicyCreate(tp *fleet.NewTeamPolicyPayload) error {
 		return nil
 	}
 
-	patching := tp.AutomationType != nil && *tp.AutomationType == fleet.PolicyAutomationSoftware
-
-	// Patch options install the patch through the software automation, so each one requires the other.
+	// Patch options install the patch through the software automation, so set it when automation_type is omitted.
 	if tp.ForcePatch || tp.PatchWhenClosed || tp.NotifyBeforePatching || tp.PatchDeadline {
-		if !patching {
+		if tp.AutomationType == nil {
+			tp.AutomationType = new(fleet.PolicyAutomationSoftware)
+		}
+		if *tp.AutomationType != fleet.PolicyAutomationSoftware {
 			return fleet.NewUserMessageError(errors.New(errPatchOptionsRequireSoftwareAutomation), http.StatusUnprocessableEntity)
 		}
-	} else if patching {
-		return fleet.NewUserMessageError(errors.New(errSoftwareAutomationRequiresPatchOption), http.StatusUnprocessableEntity)
 	}
+	patching := tp.AutomationType != nil && *tp.AutomationType == fleet.PolicyAutomationSoftware
 
 	titleSet := tp.SoftwareTitleID != nil && *tp.SoftwareTitleID != 0
 	switch {
@@ -318,7 +318,7 @@ func normalizePatchPolicyCreate(tp *fleet.NewTeamPolicyPayload) error {
 
 // normalizePatchPolicyUpdate applies the update rules of a patch policy: its app can't change, so automation_type
 // "software" alone turns patching on for that app. With another automation_type, software_title_id only names the
-// app; without automation_type it can't turn the software automation on or off.
+// app; without automation_type it can't turn the software automation on or off, only a patch option can turn it on.
 func normalizePatchPolicyUpdate(policy *fleet.Policy, p *fleet.ModifyPolicyPayload) error {
 	if policy.Type != fleet.PolicyTypePatch || policy.PatchSoftwareTitleID == nil {
 		return nil
@@ -338,31 +338,18 @@ func normalizePatchPolicyUpdate(policy *fleet.Policy, p *fleet.ModifyPolicyPaylo
 		}
 	}
 
-	forcePatch := ptr.ValOrZero(p.ForcePatch)
-	patchWhenClosed := ptr.ValOrZero(p.PatchWhenClosed)
-	notifyBeforePatching := ptr.ValOrZero(p.NotifyBeforePatching)
-	patchDeadline := ptr.ValOrZero(p.PatchDeadline)
-
-	patching := p.AutomationType.Valid && p.AutomationType.Value == fleet.PolicyAutomationSoftware
-
-	// Patch options install the patch through the software automation, so each one requires the other.
-	if p.AutomationType.Set {
-		if forcePatch || patchWhenClosed || notifyBeforePatching || patchDeadline {
-			if !patching {
-				return fleet.NewUserMessageError(errors.New(errPatchOptionsRequireSoftwareAutomation), http.StatusUnprocessableEntity)
-			}
-		} else if patching && policy.SoftwareInstallerID == nil {
-			return fleet.NewUserMessageError(errors.New(errSoftwareAutomationRequiresPatchOption), http.StatusUnprocessableEntity)
+	// Patch options install the patch through the software automation, so set it when automation_type is omitted
+	// and the policy doesn't have it yet.
+	if ptr.ValOrZero(p.ForcePatch) || ptr.ValOrZero(p.PatchWhenClosed) || ptr.ValOrZero(p.NotifyBeforePatching) || ptr.ValOrZero(p.PatchDeadline) {
+		if !p.AutomationType.Set && policy.SoftwareInstallerID == nil {
+			p.AutomationType = optjson.Any[fleet.PolicyAutomation]{Set: true, Valid: true, Value: fleet.PolicyAutomationSoftware}
 		}
-	}
-
-	// Return an error when the request turns on a patch option and the policy's current automation isn't software.
-	if !p.AutomationType.Set && policy.SoftwareInstallerID == nil {
-		if forcePatch || patchWhenClosed || notifyBeforePatching || patchDeadline {
+		if p.AutomationType.Set && p.AutomationType.Value != fleet.PolicyAutomationSoftware {
 			return fleet.NewUserMessageError(errors.New(errPatchOptionsRequireSoftwareAutomation), http.StatusUnprocessableEntity)
 		}
 	}
 
+	patching := p.AutomationType.Valid && p.AutomationType.Value == fleet.PolicyAutomationSoftware
 	switch {
 	case patching && !titleSet:
 		p.SoftwareTitleID = optjson.Any[uint]{Set: true, Valid: true, Value: *policy.PatchSoftwareTitleID}
