@@ -373,7 +373,7 @@ const ConfigurationProfiles = ({
           disableNext={
             !showProfiles || isPreviousData || !meta?.has_next_results
           }
-          disablePrev={!meta?.has_previous_results}
+          disablePrev={isPreviousData || !meta?.has_previous_results}
           hidePagination={
             !showProfiles ||
             (!meta?.has_next_results && !meta?.has_previous_results)
