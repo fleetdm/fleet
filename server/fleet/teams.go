@@ -912,6 +912,15 @@ func ValidateRole(globalRole *string, teamUsers []UserTeam) error {
 	return nil
 }
 
+// ValidateAddedTeamRole checks that a user whose stored global role is globalRole can be given
+// teamRole on a fleet. A stored empty global role means the user has no global role.
+func ValidateAddedTeamRole(globalRole *string, teamRole string) error {
+	if globalRole != nil && *globalRole == "" {
+		globalRole = nil
+	}
+	return ValidateRole(globalRole, []UserTeam{{Role: teamRole}})
+}
+
 // PremiumRolesPresent returns true if the provided globalRole or any
 // role in teamRoles is a premium role.
 func PremiumRolesPresent(globalRole *string, teamRoles []UserTeam) bool {

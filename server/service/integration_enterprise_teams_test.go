@@ -1356,14 +1356,16 @@ func (s *integrationEnterpriseTestSuite) TestTeamEndpoints() {
 	usersResp.Users = nil
 	s.DoJSON("GET", fmt.Sprintf("/api/latest/fleet/fleets/%d/users", tm1ID+1), nil, http.StatusNotFound, &usersResp)
 
-	// create a new user
+	// create a new user with a role on another fleet
+	otherTeam, err := s.ds.NewTeam(context.Background(), &fleet.Team{Name: name + "_other"})
+	require.NoError(t, err)
 	user := &fleet.User{
-		Name:       "Team User",
-		Email:      "user@example.com",
-		GlobalRole: new("observer"),
+		Name:  "Team User",
+		Email: "user@example.com",
+		Teams: []fleet.UserTeam{{Team: *otherTeam, Role: fleet.RoleObserver}},
 	}
 	require.NoError(t, user.SetPassword(test.GoodPassword, 10, 10))
-	user, err := s.ds.NewUser(context.Background(), user)
+	user, err = s.ds.NewUser(context.Background(), user)
 	require.NoError(t, err)
 
 	// add a team user
@@ -1396,6 +1398,39 @@ func (s *integrationEnterpriseTestSuite) TestTeamEndpoints() {
 	tmResp.Team = nil
 	s.DoJSON("PATCH", fmt.Sprintf("/api/latest/fleet/fleets/%d/users", tm1ID), modifyTeamUsersRequest{Users: []fleet.TeamUser{{User: *user, Role: "foobar"}}}, http.StatusUnprocessableEntity, &tmResp)
 	s.lastActivityMatches("", "", lastActivityID)
+
+	// add a user with a global role, alone or along with a fleet user
+	globalUser := &fleet.User{
+		Name:       "Global User",
+		Email:      "global-user-fleet-role@example.com",
+		GlobalRole: new(fleet.RoleObserver),
+	}
+	require.NoError(t, globalUser.SetPassword(test.GoodPassword, 10, 10))
+	globalUser, err = s.ds.NewUser(context.Background(), globalUser)
+	require.NoError(t, err)
+	defer func() {
+		require.NoError(t, s.ds.DeleteUser(context.Background(), globalUser.ID))
+	}()
+	for _, users := range [][]fleet.TeamUser{
+		{{ID: globalUser.ID, Role: fleet.RoleMaintainer}},
+		{{ID: user.ID, Role: fleet.RoleObserver}, {ID: globalUser.ID, Role: fleet.RoleMaintainer}},
+	} {
+		res := s.Do("PATCH", fmt.Sprintf("/api/latest/fleet/fleets/%d/users", tm1ID), modifyTeamUsersRequest{Users: users}, http.StatusUnprocessableEntity)
+		assertBodyContains(t, res, "Cannot specify both global and fleet-scoped roles")
+	}
+	s.lastActivityMatches("", "", lastActivityID)
+	globalUser, err = s.ds.UserByID(context.Background(), globalUser.ID)
+	require.NoError(t, err)
+	assert.Empty(t, globalUser.Teams)
+	require.NotNil(t, globalUser.GlobalRole)
+	assert.Equal(t, fleet.RoleObserver, *globalUser.GlobalRole)
+	user, err = s.ds.UserByID(context.Background(), user.ID)
+	require.NoError(t, err)
+	userRoles := make(map[uint]string, len(user.Teams))
+	for _, ut := range user.Teams {
+		userRoles[ut.ID] = ut.Role
+	}
+	assert.Equal(t, map[uint]string{otherTeam.ID: fleet.RoleObserver, tm1ID: fleet.RoleMaintainer}, userRoles)
 
 	// search for that user
 	usersResp.Users = nil

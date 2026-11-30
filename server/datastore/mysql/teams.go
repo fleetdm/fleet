@@ -577,6 +577,11 @@ func (ds *Datastore) UpdateTeamUsers(ctx context.Context, teamID uint, set []fle
 		if err != nil {
 			return err
 		}
+		for _, user := range set {
+			if err := fleet.ValidateAddedTeamRole(previous[user.ID].GlobalRole, user.Role); err != nil {
+				return ctxerr.Wrap(ctx, err, "validate team user role")
+			}
+		}
 
 		if len(set) > 0 {
 			const valueStr = "(?,?,?),"
