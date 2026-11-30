@@ -98,7 +98,7 @@ To update an app as soon as a new version is available, add this to the app's [c
 }
 ```
 
-Google Play then updates the app without waiting for the host to charge, connect to an unmetered network, or go idle. For widely used apps, like Chrome, Google says it can take up to 24 hours for the host to find out about a new version.
+Google Play then updates the app without waiting for the host to charge, connect to an unmetered network, or go idle.
 
 High-priority updates can use cellular data and battery during the day. Use them for apps that need to stay current, like browsers and security apps.
 
