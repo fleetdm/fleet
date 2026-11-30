@@ -3155,7 +3155,7 @@
       "name": "Elmedia Player",
       "slug": "elmedia-player/darwin",
       "platform": "darwin",
-      "unique_identifier": "com.Eltima.ElmediaPlayer.LSSharedFileList",
+      "unique_identifier": "com.Eltima.ElmediaPlayer",
       "description": "Elmedia Player is a video and audio player."
     },
     {
@@ -8790,7 +8790,7 @@
       "name": "Suspicious Package",
       "slug": "suspicious-package/darwin",
       "platform": "darwin",
-      "unique_identifier": "com.mothersruin.SuspiciousPackage",
+      "unique_identifier": "com.mothersruin.SuspiciousPackageApp",
       "description": "Suspicious Package is an application for inspecting installer packages."
     },
     {
