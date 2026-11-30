@@ -1,2 +1,2 @@
 - Changed the automatic software package install limit to count successful installs too.
-- Fixed continuous policy automations reinstalling software repeatedly with no cooldown after the software was removed from the host.
+- Fixed continuous policy automations reinstalling software repeatedly with no cooldown after the software was removed from a host.
