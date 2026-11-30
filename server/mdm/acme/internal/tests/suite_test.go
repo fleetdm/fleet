@@ -3,8 +3,12 @@ package tests
 import (
 	"bytes"
 	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
 	"crypto/x509"
 	"crypto/x509/pkix"
+	"encoding/asn1"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -25,6 +29,7 @@ import (
 	"github.com/fleetdm/fleet/v4/server/mdm/acme/internal/testutils"
 	"github.com/fleetdm/fleet/v4/server/mdm/acme/internal/types"
 	"github.com/fleetdm/fleet/v4/server/mdm/acme/testhelpers"
+	apple_mdm "github.com/fleetdm/fleet/v4/server/mdm/apple"
 	"github.com/fleetdm/fleet/v4/server/platform/endpointer"
 	"github.com/go-kit/kit/endpoint"
 	"github.com/stretchr/testify/require"
@@ -44,6 +49,8 @@ type integrationTestSuite struct {
 	// signedTemplate is the last certificate template the service asked the signer to sign: the subject it
 	// passed, with its callback applied.
 	signedTemplate *x509.Certificate
+	// signErr, when set, is what the signer returns, once, instead of a certificate.
+	signErr error
 }
 
 // setupIntegrationTest creates a new test suite with a real database and HTTP server.
@@ -64,6 +71,10 @@ func setupIntegrationTest(t *testing.T) *integrationTestSuite {
 	providers := newMockDataProviders(
 		"https://example.com", // will update with actual test server URL after it is started
 		acme.CSRSignerFunc(func(csr *x509.CertificateRequest, subject pkix.Name, callback func(*x509.Certificate)) (*x509.Certificate, error) {
+			if err := suite.signErr; err != nil {
+				suite.signErr = nil
+				return nil, err
+			}
 			tmpl := &x509.Certificate{Subject: subject}
 			if callback != nil {
 				callback(tmpl)
@@ -482,4 +493,65 @@ func (s *integrationTestSuite) getAuthorization(t *testing.T, authUrl string, jw
 func (s *integrationTestSuite) doChallenge(t *testing.T, challengeURL string, jwsBody []byte) (*api_http.DoChallengeResponse, *types.ACMEError, *http.Response) {
 	t.Helper()
 	return doACMERequest[api_http.DoChallengeResponse](t, http.MethodPost, challengeURL, jwsBody)
+}
+
+// newPurposeEnrollment inserts an enrollment with purpose for hostIdentifier and enrollmentID.
+func (s *integrationTestSuite) newPurposeEnrollment(t *testing.T, purpose, hostIdentifier string, enrollmentID *string, allowUnattested bool) *types.Enrollment {
+	t.Helper()
+	enroll := &types.Enrollment{NotValidAfter: new(time.Now().Add(24 * time.Hour)), HostIdentifier: hostIdentifier, AllowUnattested: allowUnattested}
+	s.InsertACMEEnrollment(t, enroll)
+	_, err := s.DB.ExecContext(t.Context(), `UPDATE acme_enrollments SET purpose = ?, enrollment_id = ? WHERE id = ?`, purpose, enrollmentID, enroll.ID)
+	require.NoError(t, err)
+	enroll.Purpose = purpose
+	enroll.EnrollmentID = enrollmentID
+	return enroll
+}
+
+type challengeResult struct {
+	resp   *api_http.DoChallengeResponse
+	err    *types.ACMEError
+	status int
+}
+
+// orderWithAnswer makes an order and answers its device-attest-01 challenge as a device would: with an attestation of a new device key for attestedSerial (empty for a User Enrollment), or with an empty object if unattested. It returns the account key and URL, the order, the device key, the challenge result and the next nonce.
+func (s *integrationTestSuite) orderWithAnswer(t *testing.T, enroll *types.Enrollment, attestedSerial string, unattested bool) (*ecdsa.PrivateKey, string, *types.OrderResponse, *ecdsa.PrivateKey, challengeResult, string) {
+	t.Helper()
+	privateKey, accountURL, orderResp, challengeURL, challengeToken, nonce := s.createOrderAndChallenge(t, enroll)
+	deviceKey, err := ecdsa.GenerateKey(elliptic.P384(), rand.Reader)
+	require.NoError(t, err)
+	var payload any = map[string]any{}
+	if !unattested {
+		leaf, err := testhelpers.BuildAttestationLeafCertForKey(s.attestCA, s.attestCAKey, &deviceKey.PublicKey, attestedSerial, challengeToken)
+		require.NoError(t, err)
+		payload, err = testhelpers.BuildAppleDeviceAttestationPayload(leaf, s.attestCA)
+		require.NoError(t, err)
+	}
+	challengeResp, acmeErr, resp := s.doChallenge(t, challengeURL, buildJWS(t, privateKey, nonce, accountURL, challengeURL, payload))
+	return privateKey, accountURL, orderResp, deviceKey, challengeResult{resp: challengeResp, err: acmeErr, status: resp.StatusCode}, resp.Header.Get("Replay-Nonce")
+}
+
+// finalizeCSR finalizes the order with a CSR for key whose common name is the enrollment's host identifier.
+func (s *integrationTestSuite) finalizeCSR(t *testing.T, enroll *types.Enrollment, privateKey *ecdsa.PrivateKey, accountURL string, orderID uint, nonce string, key any) (*types.ACMEError, *http.Response) {
+	t.Helper()
+	csrDER, err := x509.CreateCertificateRequest(rand.Reader, &x509.CertificateRequest{Subject: pkix.Name{CommonName: enroll.HostIdentifier}}, key)
+	require.NoError(t, err)
+	finalizeURL := s.finalizeOrderURL(enroll.PathIdentifier, orderID)
+	s.signedTemplate = nil
+	_, acmeErr, resp := s.finalizeOrder(t, finalizeURL, buildJWS(t, privateKey, nonce, accountURL, finalizeURL, map[string]any{"csr": base64.RawURLEncoding.EncodeToString(csrDER)}))
+	return acmeErr, resp
+}
+
+// issuedBinding decodes the binding extension of the certificate the signer last signed.
+func (s *integrationTestSuite) issuedBinding(t *testing.T) map[string]any {
+	t.Helper()
+	require.NotNil(t, s.signedTemplate)
+	require.Len(t, s.signedTemplate.ExtraExtensions, 1)
+	ext := s.signedTemplate.ExtraExtensions[0]
+	require.True(t, ext.Id.Equal(apple_mdm.AppleMDMCertificateBindingExtensionOID))
+	var raw string
+	_, err := asn1.UnmarshalWithParams(ext.Value, &raw, "utf8")
+	require.NoError(t, err)
+	var binding map[string]any
+	require.NoError(t, json.Unmarshal([]byte(raw), &binding))
+	return binding
 }

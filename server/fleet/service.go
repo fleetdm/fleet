@@ -743,7 +743,7 @@ type Service interface {
 
 	// NewACMEEnrollment forwards to the ACME service module (see ACMEWriteService). Production wires the module into
 	// the renewal cron directly; integration tests reach it through the Fleet service.
-	NewACMEEnrollment(ctx context.Context, hostIdentifier string, purpose AppleMDMCertPurpose, enrollmentID *string) (string, error)
+	NewACMEEnrollment(ctx context.Context, hostIdentifier string, purpose AppleMDMCertPurpose, enrollmentID *string, allowUnattested bool) (string, error)
 
 	// NewActivity creates the given activity on the datastore.
 	//

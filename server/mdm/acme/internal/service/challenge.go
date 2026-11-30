@@ -96,6 +96,15 @@ func (s *Service) ValidateChallenge(ctx context.Context, enrollment *types.Enrol
 }
 
 func (s *Service) validateDeviceAttestationChallenge(ctx context.Context, enrollment *types.Enrollment, challenge *types.Challenge, payload string) (*types.Challenge, error) {
+	// A device that can't attest answers with an empty object. Only an enrollment made for such a device accepts
+	// that, and its challenge is valid with no attested key, so FinalizeOrder knows the certificate isn't attested.
+	// A device that does attest is validated as usual, whatever the enrollment.
+	if payload == "" && enrollment.AllowUnattested {
+		challenge.AttestedPublicKey = nil
+		challenge.MarkValid()
+		return challenge, nil
+	}
+
 	base64Decoded, err := base64.RawURLEncoding.DecodeString(payload)
 	if err != nil {
 		return nil, types.MalformedError(fmt.Sprintf("Failed to base64 decode payload: %v", err))

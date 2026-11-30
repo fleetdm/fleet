@@ -54,6 +54,8 @@ windows_entra_tenant_ids:
 - 9d30f55f-d117-4574-acf0-ff593e3e06e3
 windows_mdm_migration_enabled: true
 enable_turn_on_windows_mdm_manually: false
+apple_allow_unattested_acme: false
+apple_allow_acme_attestation_downgrade: false
 apple_require_hardware_attestation: false
 only_allow_apple_business_enrollment: false
 only_allow_android_zero_touch_enrollment: false

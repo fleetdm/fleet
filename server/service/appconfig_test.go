@@ -4350,6 +4350,14 @@ func TestModifyAppConfigAppleBusinessEnrollmentCertRenewals(t *testing.T) {
 			expectNoActivity: "enabled_apple_business_only_enrollment",
 		},
 		{
+			// apple_allow_acme_attestation_downgrade decides how attested hosts renew, so it changes renewal eligibility too.
+			name:             "toggling attestation downgrade resets renewals",
+			oldAttestation:   true,
+			payload:          `{"mdm":{"apple_allow_acme_attestation_downgrade":true}}`,
+			expectResetRenew: true,
+			expectNoActivity: "enabled_apple_business_only_enrollment",
+		},
+		{
 			name:             "re-saving the same values is a no-op",
 			oldOnlyAB:        true,
 			oldAttestation:   true,

@@ -57,6 +57,8 @@ spec:
     windows_entra_client_ids: null
     microsoft_graph_credential_invalid: false
     apple_require_hardware_attestation: false
+    apple_allow_unattested_acme: false
+    apple_allow_acme_attestation_downgrade: false
     only_allow_apple_business_enrollment: false
     only_allow_android_zero_touch_enrollment: false
     enable_profile_validation: false

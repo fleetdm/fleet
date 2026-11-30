@@ -55,6 +55,8 @@ func TestAccountOrder(t *testing.T) {
 		{"GetCertificatePEMNotFound", testGetCertificatePEMNotFound},
 		{"GetCertificatePEMRevoked", testGetCertificatePEMRevoked},
 		{"GetCertificatePEMWrongAccount", testGetCertificatePEMWrongAccount},
+
+		{"ReleaseOrderClaim", testReleaseOrderClaim},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -541,4 +543,41 @@ func testGetCertificatePEMWrongAccount(t *testing.T, env *testEnv) {
 	var acmeErr *types.ACMEError
 	require.ErrorAs(t, err, &acmeErr)
 	require.Contains(t, acmeErr.Type, "certificateDoesNotExist") // nolint:nilaway // cannot be nil due to previous require
+}
+
+func testReleaseOrderClaim(t *testing.T, env *testEnv) {
+	account, enrollment := createTestAccountForOrder(t, env)
+	order, authorization, challenge := buildTestOrder(account.ID, "serial-123")
+	created, err := env.ds.CreateOrder(t.Context(), order, authorization, challenge)
+	require.NoError(t, err)
+	challenge.Status = types.ChallengeStatusValid
+	_, err = env.ds.UpdateChallenge(t.Context(), challenge)
+	require.NoError(t, err)
+
+	status := func() string {
+		got, _, err := env.ds.GetOrderByID(t.Context(), account.ID, created.ID)
+		require.NoError(t, err)
+		return got.Status
+	}
+
+	claimed, err := env.ds.ClaimOrderForFinalization(t.Context(), enrollment.ID, created.ID)
+	require.NoError(t, err)
+	require.True(t, claimed)
+	require.Equal(t, "processing", status())
+
+	// released, the order is ready and can be claimed again
+	require.NoError(t, env.ds.ReleaseOrderClaim(t.Context(), created.ID))
+	require.Equal(t, types.OrderStatusReady, status())
+	claimed, err = env.ds.ClaimOrderForFinalization(t.Context(), enrollment.ID, created.ID)
+	require.NoError(t, err)
+	require.True(t, claimed)
+
+	// a finalized order keeps its claim
+	insertTestCertificate(t, env, 1001, "-----BEGIN CERTIFICATE-----\nissued\n-----END CERTIFICATE-----", false)
+	require.NoError(t, env.ds.FinalizeOrder(t.Context(), created.ID, "csr", 1001))
+	require.NoError(t, env.ds.ReleaseOrderClaim(t.Context(), created.ID))
+	require.Equal(t, types.OrderStatusValid, status())
+	claimed, err = env.ds.ClaimOrderForFinalization(t.Context(), enrollment.ID, created.ID)
+	require.NoError(t, err)
+	require.False(t, claimed)
 }

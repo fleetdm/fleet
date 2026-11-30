@@ -1752,7 +1752,9 @@ func clearCertRenewals(ctx context.Context, svc *Service, oldAppConfig, appConfi
 		return nil
 	}
 	if oldAppConfig.MDM.OnlyAllowAppleBusinessEnrollment != appConfig.MDM.OnlyAllowAppleBusinessEnrollment ||
-		oldAppConfig.MDM.AppleRequireHardwareAttestation != appConfig.MDM.AppleRequireHardwareAttestation {
+		oldAppConfig.MDM.AppleRequireHardwareAttestation != appConfig.MDM.AppleRequireHardwareAttestation ||
+		oldAppConfig.MDM.AppleAllowUnattestedACME != appConfig.MDM.AppleAllowUnattestedACME ||
+		oldAppConfig.MDM.AppleAllowACMEAttestationDowngrade != appConfig.MDM.AppleAllowACMEAttestationDowngrade {
 		if err := svc.ds.ClearCertRenewalExclusions(ctx); err != nil {
 			return ctxerr.Wrap(ctx, err, "clearing cert renewal exclusions")
 		}
@@ -2451,6 +2453,12 @@ func (svc *Service) validateMDM(
 	}
 	if mdm.AppleRequireHardwareAttestation && !lic.IsPremium() {
 		invalid.Append("apple_require_hardware_attestation", ErrMissingLicense.Error())
+	}
+	if mdm.AppleAllowUnattestedACME && !lic.IsPremium() {
+		invalid.Append("apple_allow_unattested_acme", ErrMissingLicense.Error())
+	}
+	if mdm.AppleAllowACMEAttestationDowngrade && !lic.IsPremium() {
+		invalid.Append("apple_allow_acme_attestation_downgrade", ErrMissingLicense.Error())
 	}
 
 	if mdm.HostNameTemplate.Value != "" && oldMdm.HostNameTemplate.Value != mdm.HostNameTemplate.Value {

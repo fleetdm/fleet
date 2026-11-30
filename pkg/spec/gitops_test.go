@@ -4465,6 +4465,53 @@ func TestGitOpsOnlyAllowAndroidZeroTouchEnrollment(t *testing.T) {
 	})
 }
 
+// The ACME enrollment settings map to the global AppConfig.MDM, so a specific fleet's file can't set them.
+func TestGitOpsAppleACMEControlsGlobalOnly(t *testing.T) {
+	t.Parallel()
+
+	for _, key := range []string{"apple_allow_unattested_acme", "apple_allow_acme_attestation_downgrade"} {
+		t.Run(key, func(t *testing.T) {
+			t.Parallel()
+			controls := "controls:\n  " + key + ": true\n"
+			globalOnlyErr := key + " can only be configured in the global configuration"
+
+			t.Run("accepted in global config", func(t *testing.T) {
+				t.Parallel()
+				path, basePath := createTempFile(t, "", getGlobalConfig([]string{"controls"})+controls)
+				gitops, err := GitOpsFromFile(path, basePath, premiumAppConfig(), nopLogf)
+				require.NoError(t, err)
+				assert.True(t, gitops.Controls.Set())
+			})
+
+			t.Run("accepted in unassigned.yml", func(t *testing.T) {
+				t.Parallel()
+				config := getTeamConfig([]string{"name", "settings", "controls"}) + "name: Unassigned\n" + controls
+				path, basePath := createNamedFileOnTempDir(t, "unassigned.yml", config)
+				gitops, err := GitOpsFromFile(path, basePath, premiumAppConfig(), nopLogf)
+				require.NoError(t, err)
+				assert.True(t, gitops.Controls.Set())
+			})
+
+			t.Run("rejected in a specific fleet's file", func(t *testing.T) {
+				t.Parallel()
+				path, basePath := createTempFile(t, "", getTeamConfig([]string{"controls"})+controls)
+				_, err := GitOpsFromFile(path, basePath, premiumAppConfig(), nopLogf)
+				require.Error(t, err)
+				assert.Contains(t, err.Error(), globalOnlyErr)
+			})
+
+			t.Run("rejected in a fleet's referenced controls file", func(t *testing.T) {
+				t.Parallel()
+				path, basePath := createTempFile(t, "", getTeamConfig([]string{"controls"})+"controls:\n  path: ./controls.yml\n")
+				require.NoError(t, os.WriteFile(filepath.Join(basePath, "controls.yml"), []byte(key+": false\n"), 0o644))
+				_, err := GitOpsFromFile(path, basePath, premiumAppConfig(), nopLogf)
+				require.Error(t, err)
+				assert.Contains(t, err.Error(), globalOnlyErr)
+			})
+		})
+	}
+}
+
 func TestUnknownKeyDetection(t *testing.T) {
 	t.Parallel()
 

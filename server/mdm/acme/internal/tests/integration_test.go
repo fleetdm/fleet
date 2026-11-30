@@ -43,6 +43,8 @@ func TestIntegration(t *testing.T) {
 		{"GetAuthorization", testGetAuthorization},
 		{"FinalizeOrder", testFinalizeOrder},
 		{"DoChallengeDeviceAttestation", testDoChallengeDeviceAttestation},
+		{"UnattestedEnrollment", testUnattestedEnrollment},
+		{"EnrollmentIssuesOneCertificate", testEnrollmentIssuesOneCertificate},
 		{"InvalidPathIDs", testInvalidPathIDs},
 		{"JWSBodyBeforeEnrollment", testJWSBodyBeforeEnrollment},
 	}
@@ -1630,19 +1632,21 @@ func testNewACMEEnrollment(t *testing.T, s *integrationTestSuite) {
 		return enroll
 	}
 
-	ident, err := s.svc.NewACMEEnrollment(ctx, "serial-1", fleet.AppleMDMCertPurposeACME, nil)
+	ident, err := s.svc.NewACMEEnrollment(ctx, "serial-1", fleet.AppleMDMCertPurposeACME, nil, false)
 	require.NoError(t, err)
 	enroll := stored(t, ident)
 	require.Equal(t, "serial-1", enroll.HostIdentifier)
 	require.Equal(t, "acme", enroll.Purpose)
 	require.Nil(t, enroll.EnrollmentID)
+	require.False(t, enroll.AllowUnattested)
 
-	ident, err = s.svc.NewACMEEnrollment(ctx, "serial-2", fleet.AppleMDMCertPurposeACMERenewal, new("device-channel-id"))
+	ident, err = s.svc.NewACMEEnrollment(ctx, "serial-2", fleet.AppleMDMCertPurposeACMERenewal, new("device-channel-id"), true)
 	require.NoError(t, err)
 	enroll = stored(t, ident)
 	require.Equal(t, "serial-2", enroll.HostIdentifier)
 	require.Equal(t, "acme_renewal", enroll.Purpose)
 	require.Equal(t, new("device-channel-id"), enroll.EnrollmentID)
+	require.True(t, enroll.AllowUnattested)
 
 	for _, c := range []struct {
 		name         string
@@ -1655,7 +1659,7 @@ func testNewACMEEnrollment(t *testing.T, s *integrationTestSuite) {
 		{"a SCEP purpose", fleet.AppleMDMCertPurposeADE, nil},
 	} {
 		t.Run("rejects "+c.name, func(t *testing.T) {
-			_, err := s.svc.NewACMEEnrollment(ctx, "serial-3", c.purpose, c.enrollmentID)
+			_, err := s.svc.NewACMEEnrollment(ctx, "serial-3", c.purpose, c.enrollmentID, false)
 			require.Error(t, err)
 		})
 	}

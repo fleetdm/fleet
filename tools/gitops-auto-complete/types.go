@@ -52,6 +52,8 @@ type ControlsWithTypes struct {
 	AppleRequireHardwareAttestation     bool `json:"apple_require_hardware_attestation"`
 	OnlyAllowAppleBusinessEnrollment    bool `json:"only_allow_apple_business_enrollment"`
 	OnlyAllowAndroidZeroTouchEnrollment bool `json:"only_allow_android_zero_touch_enrollment"`
+	AppleAllowUnattestedACME            bool `json:"apple_allow_unattested_acme"`
+	AppleAllowACMEAttestationDowngrade  bool `json:"apple_allow_acme_attestation_downgrade"`
 	EnableProfileValidation             bool `json:"enable_profile_validation"`
 
 	// Remaining keys accept any value for now.

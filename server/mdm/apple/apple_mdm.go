@@ -1623,13 +1623,13 @@ var acmeEnrollmentProfileMobileconfigTemplate = template.Must(template.New("").F
 	<array>
 		<dict>
 			<key>Attest</key>
-			<true/>
+			{{ if .Attest }}<true/>{{ else }}<false/>{{ end }}
 			<key>ClientIdentifier</key>
 			<string>{{ .ClientIdentifier | xml }}</string>
 			<key>DirectoryURL</key>
 			<string>{{ .DirectoryURL | xml }}</string>
 			<key>HardwareBound</key>
-			<true/>
+			{{ if .HardwareBound }}<true/>{{ else }}<false/>{{ end }}
 			<key>KeySize</key>
 			<integer>384</integer>
 			<key>KeyType</key>
@@ -1801,6 +1801,23 @@ func AddEnrollmentRefToFleetURL(fleetURL, reference string) (string, error) {
 // deviceSerial fills both ClientIdentifier and the Subject CN. We observed that on iOS renewals,
 // the device does not substitute %SerialNumber% with its serial number, so we fill it in.
 func GenerateACMEEnrollmentProfileMobileconfig(orgName, mdmURL, acmeIdent, deviceSerial, topic string, accessRights int, newEnrollment bool) ([]byte, error) {
+	return GenerateACMEEnrollmentProfileMobileconfigWithKey(orgName, mdmURL, acmeIdent, deviceSerial, topic, accessRights, newEnrollment, ACMEKeyAttested)
+}
+
+// ACMEKeyOptions are the ACME payload's Attest and HardwareBound settings.
+type ACMEKeyOptions struct {
+	// Attest asks the device for a Managed Device Attestation in device-attest-01.
+	Attest bool
+	// HardwareBound has the device generate the key in its Secure Enclave.
+	HardwareBound bool
+}
+
+// ACMEKeyAttested is for devices that attest: an attested key in the Secure Enclave.
+var ACMEKeyAttested = ACMEKeyOptions{Attest: true, HardwareBound: true}
+
+// GenerateACMEEnrollmentProfileMobileconfigWithKey is GenerateACMEEnrollmentProfileMobileconfig with the ACME
+// payload's key settings, for devices that can't attest.
+func GenerateACMEEnrollmentProfileMobileconfigWithKey(orgName, mdmURL, acmeIdent, deviceSerial, topic string, accessRights int, newEnrollment bool, key ACMEKeyOptions) ([]byte, error) {
 	serverURL, err := ResolveAppleMDMURL(mdmURL)
 	if err != nil {
 		return nil, fmt.Errorf("resolve Apple MDM url: %w", err)
@@ -1820,6 +1837,8 @@ func GenerateACMEEnrollmentProfileMobileconfig(orgName, mdmURL, acmeIdent, devic
 		ClientIdentifier       string
 		AccessRights           int
 		NewEnrollmentSubjectOU string
+		Attest                 bool
+		HardwareBound          bool
 	}{
 		Organization:           orgName,
 		DirectoryURL:           acmeURL,
@@ -1828,6 +1847,8 @@ func GenerateACMEEnrollmentProfileMobileconfig(orgName, mdmURL, acmeIdent, devic
 		ClientIdentifier:       deviceSerial,
 		AccessRights:           accessRights,
 		NewEnrollmentSubjectOU: newEnrollmentSubjectOU(newEnrollment),
+		Attest:                 key.Attest,
+		HardwareBound:          key.HardwareBound,
 	}); err != nil {
 		return nil, fmt.Errorf("execute template: %w", err)
 	}

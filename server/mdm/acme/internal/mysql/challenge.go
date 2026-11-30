@@ -60,10 +60,20 @@ func (ds *Datastore) UpdateChallenge(ctx context.Context, challenge *types.Chall
 	}
 
 	err := platform_mysql.WithRetryTxx(ctx, ds.writer(ctx), func(tx sqlx.ExtContext) error {
-		const updateChallengeStmt = `UPDATE acme_challenges SET status = ?, attested_public_key = ? WHERE id = ?`
-		_, err := tx.ExecContext(ctx, updateChallengeStmt, challenge.Status, challenge.AttestedPublicKey, challenge.ID)
+		// A challenge leaves pending once: two answers can both pass the service's pending check, and the later one
+		// mustn't replace the outcome (and attested key) a certificate may already have been issued on.
+		const updateChallengeStmt = `UPDATE acme_challenges SET status = ?, attested_public_key = ? WHERE id = ? AND status = ?`
+		res, err := tx.ExecContext(ctx, updateChallengeStmt, challenge.Status, challenge.AttestedPublicKey, challenge.ID, types.ChallengeStatusPending)
 		if err != nil {
 			return ctxerr.Wrap(ctx, err, "updating challenge")
+		}
+		// matched rows, not changed rows: the connection uses clientFoundRows
+		n, err := res.RowsAffected()
+		if err != nil {
+			return ctxerr.Wrap(ctx, err, "rows affected updating challenge")
+		}
+		if n != 1 {
+			return types.InvalidChallengeStatusError(fmt.Sprintf("Challenge with ID %d is not pending and can not be validated", challenge.ID))
 		}
 
 		const updateAuthorizationStatusStmt = `UPDATE acme_authorizations a INNER JOIN acme_challenges c ON a.id = c.acme_authorization_id

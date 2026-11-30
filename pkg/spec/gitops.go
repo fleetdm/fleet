@@ -225,6 +225,8 @@ type GitOpsControls struct {
 	OnlyAllowAppleBusinessEnrollment    any `json:"only_allow_apple_business_enrollment"`
 	OnlyAllowAndroidZeroTouchEnrollment any `json:"only_allow_android_zero_touch_enrollment"`
 	EnableProfileValidation             any `json:"enable_profile_validation"`
+	AppleAllowUnattestedACME            any `json:"apple_allow_unattested_acme"`
+	AppleAllowACMEAttestationDowngrade  any `json:"apple_allow_acme_attestation_downgrade"`
 
 	EnableDiskEncryption       any              `json:"enable_disk_encryption"`
 	EnableRecoveryLockPassword any              `json:"macos_recovery_lock_password_enabled" removedkey:"enable_recovery_lock_password"`
@@ -246,7 +248,7 @@ func (c GitOpsControls) Set() bool {
 		c.WindowsEntraTenantIDs != nil || c.WindowsEntraClientIDs != nil || c.RequireBitLockerPIN != nil ||
 		c.AppleAccountProvisioning != nil ||
 		c.OnlyAllowAppleBusinessEnrollment != nil || c.OnlyAllowAndroidZeroTouchEnrollment != nil ||
-		c.EnableProfileValidation != nil ||
+		c.EnableProfileValidation != nil || c.AppleAllowUnattestedACME != nil || c.AppleAllowACMEAttestationDowngrade != nil ||
 		c.NameTemplate != nil || c.LinuxSettings != nil
 }
 
@@ -1396,8 +1398,8 @@ func parseControls(top map[string]json.RawMessage, result *GitOps, logFn Logf, y
 	controlsFilePath := yamlFilename
 	multiError = multierror.Append(multiError, processControlsPathIfNeeded(controlsTop, result, &controlsFilePath)...)
 
-	// apple_account_provisioning, enable_profile_validation and
-	// only_allow_android_zero_touch_enrollment are global-only MDM settings (they
+	// apple_account_provisioning, enable_profile_validation,
+	// only_allow_android_zero_touch_enrollment, apple_allow_unattested_acme and apple_allow_acme_attestation_downgrade are global-only MDM settings (they
 	// map to global AppConfig.MDM). Reject them in a specific team's file; they
 	// belong in the global configuration (or the no-team/unassigned file).
 	// Checked after path resolution, so a referenced controls file can't bypass it.
@@ -1415,6 +1417,16 @@ func parseControls(top map[string]json.RawMessage, result *GitOps, logFn Logf, y
 		if result.Controls.OnlyAllowAndroidZeroTouchEnrollment != nil {
 			multiError = multierror.Append(multiError, fmt.Errorf(
 				"%s: only_allow_android_zero_touch_enrollment can only be configured in the global configuration, not for a specific fleet", yamlFilename,
+			))
+		}
+		if result.Controls.AppleAllowUnattestedACME != nil {
+			multiError = multierror.Append(multiError, fmt.Errorf(
+				"%s: apple_allow_unattested_acme can only be configured in the global configuration, not for a specific fleet", yamlFilename,
+			))
+		}
+		if result.Controls.AppleAllowACMEAttestationDowngrade != nil {
+			multiError = multierror.Append(multiError, fmt.Errorf(
+				"%s: apple_allow_acme_attestation_downgrade can only be configured in the global configuration, not for a specific fleet", yamlFilename,
 			))
 		}
 	}

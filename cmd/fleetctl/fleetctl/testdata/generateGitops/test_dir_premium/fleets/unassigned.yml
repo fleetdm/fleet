@@ -1,5 +1,7 @@
 controls:
   android_enabled_and_configured: true
+  apple_allow_acme_attestation_downgrade: false
+  apple_allow_unattested_acme: false
   apple_require_hardware_attestation: false
   apple_settings:
     enable_disk_encryption: false

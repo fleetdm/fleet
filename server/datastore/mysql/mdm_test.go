@@ -6775,6 +6775,12 @@ func testGetDeviceInfoForACMERenewal(t *testing.T, ds *Datastore) {
 	deletedDEP := newHost("deleted", "MacBookPro18,1", "macOS", "14.5.0", true)
 	require.NoError(t, ds.DeleteHostDEPAssignments(ctx, abmToken.ID, []string{deletedDEP.HardwareSerial}))
 
+	// the macOS host's identity is attested, the iOS host's isn't, and the iPadOS host has no enrollment
+	nanoEnroll(t, ds, macOS, false)
+	nanoEnroll(t, ds, iOS, false)
+	_, err = ds.writer(ctx).ExecContext(ctx, `UPDATE nano_enrollments SET hardware_attested = 1 WHERE id = ?`, macOS.UUID)
+	require.NoError(t, err)
+
 	// no host UUIDs returns an empty result without hitting the DB
 	got, err := ds.GetDeviceInfoForACMERenewal(ctx, nil)
 	require.NoError(t, err)
@@ -6791,7 +6797,7 @@ func testGetDeviceInfoForACMERenewal(t *testing.T, ds *Datastore) {
 	})
 	require.NoError(t, err)
 	require.ElementsMatch(t, []fleet.DeviceInfoForACMERenewal{
-		{HostUUID: macOS.UUID, HardwareSerial: macOS.HardwareSerial, HardwareModel: "MacBookPro18,1", OSVersion: "14.5.0"},
+		{HostUUID: macOS.UUID, HardwareSerial: macOS.HardwareSerial, HardwareModel: "MacBookPro18,1", OSVersion: "14.5.0", HardwareAttested: true},
 		{HostUUID: iOS.UUID, HardwareSerial: iOS.HardwareSerial, HardwareModel: "iPhone14,2", OSVersion: "17.5.1"},
 		{HostUUID: iPadOS.UUID, HardwareSerial: iPadOS.HardwareSerial, HardwareModel: "iPad13,1", OSVersion: "17.5.1"},
 	}, got)
