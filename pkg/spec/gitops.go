@@ -257,6 +257,7 @@ type GitOpsPolicySpec struct {
 	// Shadows PolicySpec.ContinuousAutomationsEnabled to tell whether the key was set
 	// explicitly vs. omitted, which the patch option validation needs.
 	ContinuousAutomations      optjson.Bool                           `json:"continuous_automations_enabled"`
+	ForcePatchKey              optjson.Bool                           `json:"force_patch"`
 	RunScript                  *PolicyRunScript                       `json:"run_script"`
 	InstallSoftware            optjson.BoolOr[*PolicyInstallSoftware] `json:"install_software"`
 	ResendConfigurationProfile string                                 `json:"resend_configuration_profile"`
@@ -2303,6 +2304,9 @@ func parsePolicies(top map[string]json.RawMessage, result *GitOps, baseDir strin
 		if item.ContinuousAutomations.Valid {
 			item.ContinuousAutomationsEnabled = item.ContinuousAutomations.Value
 		}
+		if item.ForcePatchKey.Valid {
+			item.ForcePatch = item.ForcePatchKey.Value
+		}
 		if item.Type == "" {
 			item.Type = fleet.PolicyTypeDynamic
 		}
@@ -2336,9 +2340,9 @@ func parsePolicies(top map[string]json.RawMessage, result *GitOps, baseDir strin
 			}
 			switch {
 			case item.InstallSoftware.Bool || item.InstallSoftware.Other != nil:
-				if item.ForcePatch {
+				if item.ForcePatchKey.Valid {
 					multiError = multierror.Append(multiError, fmt.Errorf(
-						`Couldn't apply policy %q: If "force_patch" is true, "install_software" can't be set.`,
+						`Couldn't apply policy %q: If "force_patch" is set, "install_software" can't be set.`,
 						item.Name,
 					))
 				}
