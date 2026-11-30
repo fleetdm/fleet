@@ -812,6 +812,8 @@ func (svc *Service) GetOrbitConfig(ctx context.Context) (fleet.OrbitConfig, erro
 				return fleet.OrbitConfig{}, ctxerr.Wrap(ctx, err, "get windows mdm owner of host uuid")
 			}
 			if ownerID != 0 && ownerID != host.ID {
+				svc.logger.DebugContext(ctx, "not asking host to enroll in windows mdm: another host with the same hardware UUID owns its MDM",
+					"host_id", host.ID, "host_uuid", host.UUID, "owner_host_id", ownerID, "migration", needsMigration)
 				needsEnrollment, needsMigration = false, false
 			}
 		}

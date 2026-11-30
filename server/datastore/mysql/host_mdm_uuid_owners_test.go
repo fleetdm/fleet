@@ -244,5 +244,41 @@ func testWindowsMDMUUIDOwners(t *testing.T, ds *Datastore) {
 		require.NoError(t, err)
 		assert.True(t, updated)
 		assert.Equal(t, next.ID, ownerOf(t, sharedUUID))
+
+		// Deleted together, the owner's fleet wins over a lower-id host that would otherwise be picked for its osquery identifier.
+		ownerTeam, err := ds.NewTeam(ctx, &fleet.Team{Name: "uuid-owner-batch-" + uuid.NewString()})
+		require.NoError(t, err)
+		batchUUID := uuid.NewString()
+		identifierMatch := newHost(batchUUID)
+		ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+			_, err := q.ExecContext(ctx, `UPDATE hosts SET osquery_host_id = uuid WHERE id = ?`, identifierMatch.ID)
+			return err
+		})
+		batchOwner := newHost(batchUUID, test.WithTeamID(ownerTeam.ID))
+		batchDeviceID := windowsEnroll(t, ds, batchOwner)
+		require.Equal(t, batchOwner.ID, ownerOf(t, batchUUID))
+		require.NoError(t, ds.DeleteHosts(ctx, []uint{identifierMatch.ID, batchOwner.ID}))
+		device, err = ds.MDMWindowsGetEnrolledDeviceWithDeviceID(ctx, batchDeviceID)
+		require.NoError(t, err)
+		require.NotNil(t, device.DeletedHostTeamID)
+		assert.Equal(t, ownerTeam.ID, *device.DeletedHostTeamID)
+
+		// Incoming-host cleanup leaves the device alone when another host owns its UUID.
+		incomingUUID := uuid.NewString()
+		incomingOwner := newHost(incomingUUID)
+		incomingDeviceID := windowsEnroll(t, ds, incomingOwner)
+		incoming := newHost(incomingUUID)
+		ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+			_, err := q.ExecContext(ctx, `UPDATE hosts SET hostname = '', osquery_version = '', hardware_serial = '',
+				created_at = NOW() - INTERVAL 1 HOUR WHERE id = ?`, incoming.ID)
+			return err
+		})
+		removed, err := ds.CleanupIncomingHosts(ctx, time.Now())
+		require.NoError(t, err)
+		require.Contains(t, removed, incoming.ID)
+		device, err = ds.MDMWindowsGetEnrolledDeviceWithDeviceID(ctx, incomingDeviceID)
+		require.NoError(t, err)
+		assert.Nil(t, device.DeletedHostTeamID)
+		assert.Equal(t, incomingOwner.ID, ownerOf(t, incomingUUID))
 	})
 }

@@ -2332,7 +2332,7 @@ func recordDeletedWindowsHostFleetsDB(ctx context.Context, tx sqlx.ExtContext, h
 		return -1
 	})
 	for _, key := range keys {
-		// A host deleted after the owner keeps the fleet its owner's deletion recorded.
+		// A host that isn't the owner never replaces a recorded fleet, such as the one its owner's deletion recorded.
 		keepMarker := ""
 		if !key.isOwner {
 			keepMarker = " AND deleted_host_team_id IS NULL"
