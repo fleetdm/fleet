@@ -3364,6 +3364,33 @@ func testGetHostLastInstallData(t *testing.T, ds *Datastore) {
 	host2LastInstall, err = ds.GetHostLastInstallData(ctx, host2.ID, softwareInstallerID2)
 	require.NoError(t, err)
 	require.Nil(t, host2LastInstall)
+
+	// Check the execution status of the pending installer1.pkg request, it should be pending.
+	installUUID4, err := ds.InsertSoftwareInstallRequest(ctx, host1.ID, softwareInstallerID1, fleet.HostSoftwareInstallOptions{})
+	require.NoError(t, err)
+	host1LastInstall, err = ds.GetHostLastInstallData(ctx, host1.ID, softwareInstallerID1)
+	require.NoError(t, err)
+	require.NotNil(t, host1LastInstall)
+	require.Equal(t, installUUID4, host1LastInstall.ExecutionID)
+	require.NotNil(t, host1LastInstall.ExecutionStatus)
+	require.Equal(t, fleet.SoftwareInstallPending, *host1LastInstall.ExecutionStatus)
+
+	// Mark the successful installer2.pkg install on host1 as removed from inventory, the status
+	// should be nil and the execution status should be installed.
+	var installer2TitleID uint
+	ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+		return sqlx.GetContext(ctx, q, &installer2TitleID, `SELECT title_id FROM software_installers WHERE id = ?`, softwareInstallerID2)
+	})
+	err = markHostSoftwareInstallsRemoved(ctx, ds.writer(ctx), host1.ID, []uint{installer2TitleID})
+	require.NoError(t, err)
+	host1LastInstall, err = ds.GetHostLastInstallData(ctx, host1.ID, softwareInstallerID2)
+	require.NoError(t, err)
+	require.NotNil(t, host1LastInstall)
+	require.Equal(t, installUUID2, host1LastInstall.ExecutionID)
+	require.Nil(t, host1LastInstall.Status)
+	require.NotNil(t, host1LastInstall.ExecutionStatus)
+	require.Equal(t, fleet.SoftwareInstalled, *host1LastInstall.ExecutionStatus)
+	require.False(t, host1LastInstall.CreatedAt.IsZero())
 }
 
 // The two batch reads RemindAndInstallDuePatches does before deciding whether a software title

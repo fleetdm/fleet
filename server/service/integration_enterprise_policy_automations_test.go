@@ -3571,6 +3571,32 @@ func (s *integrationEnterpriseTestSuite) TestPolicyAutomationsContinuousSoftware
 		return countInstallsFor(transitionPolicy.ID) != 1
 	}, 2*time.Second, 100*time.Millisecond, "default policy must not re-trigger on fail→fail")
 
+	// Mark the successful installs as removed from inventory and fail both policies again, the
+	// continuous policy should not queue another install.
+	mysqltest.ExecAdhocSQL(t, s.ds, func(q sqlx.ExtContext) error {
+		_, err := q.ExecContext(ctx, `
+			UPDATE host_software_installs SET removed = 1
+			WHERE host_id = ? AND software_installer_id = ?
+		`, host.ID, installerID)
+		return err
+	})
+	submitPolicyResults(bothFail)
+	require.Never(t, func() bool {
+		return countInstallsFor(continuousPolicy.ID) != 2
+	}, 2*time.Second, 100*time.Millisecond, "continuous policy must be throttled after the install is marked removed")
+
+	// Move the installer's upload time after the last install, as replacing the package does, and
+	// fail both policies again, the continuous policy should queue an install for the new package.
+	mysqltest.ExecAdhocSQL(t, s.ds, func(q sqlx.ExtContext) error {
+		_, err := q.ExecContext(ctx, `UPDATE software_installers SET uploaded_at = NOW(6) WHERE id = ?`, installerID)
+		return err
+	})
+	submitPolicyResults(bothFail)
+	require.EventuallyWithT(t, func(t *assert.CollectT) {
+		assert.Equal(t, 3, countInstallsFor(continuousPolicy.ID), "continuous policy must re-fire after the package is replaced")
+	}, 5*time.Second, 100*time.Millisecond)
+	completePendingInstall()
+
 	// Final: both policies pass. Neither should queue an install — passing
 	// results never trigger automations, regardless of continuous mode.
 	continuousBefore := countInstallsFor(continuousPolicy.ID)
