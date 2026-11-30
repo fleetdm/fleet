@@ -1483,6 +1483,7 @@ export const SOFTWARE_NAME_TO_ICON_MAP = {
   descript: Descript,
   deskpad: Deskpad,
   desktime: Desktime,
+  devin: DevinDesktop,
   "devin desktop": DevinDesktop,
   devknife: Devknife,
   "devolutions launcher": DevolutionsLauncher,

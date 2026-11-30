@@ -740,6 +740,33 @@ func TestIngestValidations(t *testing.T) {
 			},
 		},
 		{
+			name:        "devin desktop patched query flags legacy windsurf",
+			wantExists:  "SELECT 1 FROM programs WHERE name = 'Devin' AND publisher = 'Codeium';",
+			wantPatched: "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE publisher = 'Codeium' AND (name = 'Windsurf' OR (name = 'Devin' AND version_compare(version, '1.0') < 0)));",
+			wantOpen:    "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) IN ('devin.exe','windsurf.exe'));",
+			inputApp: inputApp{
+				Name:                "Devin Desktop",
+				UniqueIdentifier:    "Devin",
+				PackageIdentifier:   "Foo",
+				ProgramPublisher:    "Codeium",
+				InstallerArch:       "x64",
+				Slug:                "devin-desktop/windows",
+				InstallScriptPath:   path.Join(tempDir, "install_script.ps1"),
+				UninstallScriptPath: path.Join(tempDir, "uninstall_script.ps1"),
+				InstallerType:       "msi",
+				InstallerScope:      "machine",
+				OpenProcessNames:    []string{"Devin.exe", "Windsurf.exe"},
+			},
+			cfg: serverConfig{
+				productCode:       "{ABCDEF}",
+				installerType:     "msi",
+				installerScope:    "machine",
+				installerArch:     "x64",
+				installerProdCode: "{ACBDEF}",
+				upgradeCode:       "{ABCDEF}",
+			},
+		},
+		{
 			name:    "open process names with prefix",
 			wantErr: "can't both be set",
 			inputApp: inputApp{

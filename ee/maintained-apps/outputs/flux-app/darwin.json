@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "42.2",
+      "version": "42.5",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'org.herf.Flux';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'org.herf.Flux' AND version_compare(bundle_short_version, '42.2') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'org.herf.Flux' AND version_compare(bundle_short_version, '42.5') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'org.herf.Flux' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://justgetflux.com/mac/Flux42.2.zip",
+      "installer_url": "https://justgetflux.com/mac/Flux42.5.zip",
       "install_script_ref": "53551507",
       "uninstall_script_ref": "a717bda7",
-      "sha256": "c937e24209f2ee99ad4586d7a19948bb1bdfca725b62e6bd061668be1f182765",
+      "sha256": "1398470a1940f84a79b243f7caed18c3049464eb044c982f012d4ab2ee007f66",
       "default_categories": [
         "Productivity"
       ]
