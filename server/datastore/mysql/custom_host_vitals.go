@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"strconv"
 	"strings"
@@ -209,18 +208,28 @@ func (ds *Datastore) customHostVitalUsedBy(ctx context.Context, tx sqlx.ExtConte
 				FROM mdm_android_configuration_profiles p
 				LEFT JOIN teams t ON t.id = p.team_id;`,
 		},
-		// An Android app's managed configuration is delivered by the software
-		// worker rather than the profile reconciler, but it references vitals the
-		// same way a profile does, so it gets the same delete protection.
+		// App configurations are delivered with the app install rather than by the
+		// profile reconciler, but they reference vitals the same way a profile
+		// does, so they get the same delete protection.
 		{
-			desc: "get android app configuration contents",
-			stmt: `SELECT 'android_app_config' AS entity,
+			desc: "get app store app configuration contents",
+			stmt: `SELECT 'app_config' AS entity,
 				COALESCE(NULLIF(va.name, ''), vat.adam_id) AS name,
 				COALESCE(t.name, 'Unassigned') AS team_name, vat.configuration AS contents
 				FROM vpp_apps_teams vat
-				LEFT JOIN vpp_apps va ON va.adam_id = vat.adam_id AND va.platform = 'android'
+				LEFT JOIN vpp_apps va ON va.adam_id = vat.adam_id AND va.platform = vat.platform
 				LEFT JOIN teams t ON t.id = vat.team_id
-				WHERE vat.platform = 'android' AND vat.configuration IS NOT NULL;`,
+				WHERE vat.configuration IS NOT NULL;`,
+		},
+		{
+			desc: "get in-house app configuration contents",
+			stmt: `SELECT 'app_config' AS entity,
+				COALESCE(st.name, iha.filename) AS name,
+				COALESCE(t.name, 'Unassigned') AS team_name, ihac.configuration AS contents
+				FROM in_house_app_configurations ihac
+				JOIN in_house_apps iha ON iha.id = ihac.in_house_app_id
+				LEFT JOIN software_titles st ON st.id = iha.title_id
+				LEFT JOIN teams t ON t.id = iha.team_id;`,
 		},
 		// Software installer and setup-experience scripts exceed secret-variable
 		// delete-protection (which doesn't scan them), so a vital can't be deleted
@@ -349,9 +358,13 @@ func (ds *Datastore) SetHostCustomHostVitalValue(ctx context.Context, hostID uin
 			return ctxerr.Wrap(ctx, err, "resend device name for custom host vital value change")
 		}
 
-		// Queue a re-push of the Android managed app configurations that reference the vital.
+		// Flag the Android app configurations that reference the vital for the Android app reconciler.
 		if err := resendAndroidAppConfigsForCustomHostVital(ctx, tx, hostID, vitalID); err != nil {
 			return ctxerr.Wrap(ctx, err, "resend android app configs for custom host vital value change")
+		}
+
+		if err := resendAppleAppStoreAppConfigsForCustomHostVital(ctx, tx, hostID, vitalID); err != nil {
+			return ctxerr.Wrap(ctx, err, "resend apple app store app configs for custom host vital value change")
 		}
 		return nil
 	})
@@ -367,8 +380,7 @@ func (ds *Datastore) SetHostCustomHostVitalValue(ctx context.Context, hostID uin
 //
 // Unlike the IdP resend, this deliberately omits certificate templates: a
 // vital can't reach them (they only take fleet_variables). Android managed app
-// config is handled separately by resendAndroidAppConfigsForCustomHostVital,
-// which has no status row to reset.
+// config is handled separately by resendAndroidAppConfigsForCustomHostVital.
 func resendMDMProfilesForCustomHostVital(ctx context.Context, tx sqlx.ExtContext, hostID, vitalID uint) error {
 	var hostUUID string
 	if err := sqlx.GetContext(ctx, tx, &hostUUID, `SELECT uuid FROM hosts WHERE id = ?`, hostID); err != nil {
@@ -420,19 +432,21 @@ func resendMDMProfilesForCustomHostVital(ctx context.Context, tx sqlx.ExtContext
 		selectStmt string
 		updateStmt string
 		isWindows  bool
+		apple      *appleStatusRollup
 	}{
 		{
 			desc:       "apple profiles",
 			selectStmt: customHostVitalResendAppleProfilesSelectStmt,
 			updateStmt: `UPDATE host_mdm_apple_profiles
-				SET status = NULL, detail = NULL, command_uuid = ''
+				SET status = NULL, detail = NULL, command_uuid = '', retries = 0
 				WHERE host_uuid = ? AND operation_type = ? AND profile_uuid IN (?)`,
+			apple: &appleProfilesStatusRollup,
 		},
 		{
 			desc:       "windows profiles",
 			selectStmt: customHostVitalResendWindowsProfilesSelectStmt,
 			updateStmt: `UPDATE host_mdm_windows_profiles
-				SET status = NULL, detail = NULL, command_uuid = ''
+				SET status = NULL, detail = NULL, command_uuid = '', retries = 0
 				WHERE host_uuid = ? AND operation_type = ? AND profile_uuid IN (?)`,
 			isWindows: true,
 		},
@@ -442,6 +456,7 @@ func resendMDMProfilesForCustomHostVital(ctx context.Context, tx sqlx.ExtContext
 			updateStmt: `UPDATE host_mdm_apple_declarations
 				SET status = NULL, detail = NULL
 				WHERE host_uuid = ? AND operation_type = ? AND declaration_uuid IN (?)`,
+			apple: &appleDeclarationsStatusRollup,
 		},
 		{
 			desc:       "android profiles",
@@ -486,153 +501,113 @@ func resendMDMProfilesForCustomHostVital(ctx context.Context, tx sqlx.ExtContext
 				return ctxerr.Wrap(ctx, err, "update windows profiles status rollup for custom host vital resend")
 			}
 		}
+		if tgt.apple != nil {
+			if err := tgt.apple.refreshDB(ctx, tx, []string{hostUUID}, true); err != nil {
+				return ctxerr.Wrap(ctx, err, "update "+tgt.desc+" status rollup for custom host vital resend")
+			}
+		}
 	}
 
 	return nil
 }
 
-// Re-pushes the Android managed app configurations in the host's fleet that reference $FLEET_HOST_VITAL_<vitalID>.
-// App config delivery is driven by the software worker rather than the profile reconciler,
-// so the resend is a queued job instead of a status reset.
-// It queues the host-scoped batch task, not the team-wide make_android_app_available, since a vital is set per host,
-// so a team-wide re-push would hit every host in the fleet on every value change.
+// Flags the host's Android apps whose configuration references
+// $FLEET_HOST_VITAL_<vitalID>, so the Android app reconciler will send them
+// with the new value.
 func resendAndroidAppConfigsForCustomHostVital(ctx context.Context, tx sqlx.ExtContext, hostID, vitalID uint) error {
-	var enterpriseID string
-	if err := sqlx.GetContext(ctx, tx, &enterpriseID,
-		`SELECT enterprise_id FROM android_enterprises WHERE enterprise_id != '' LIMIT 1`); err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			return nil
-		}
-		return ctxerr.Wrap(ctx, err, "get android enterprise id for app config resend")
-	}
-
-	var host struct {
-		UUID           string `db:"uuid"`
-		GlobalOrTeamID uint   `db:"global_or_team_id"`
-	}
-	if err := sqlx.GetContext(ctx, tx, &host,
-		`SELECT uuid, COALESCE(team_id, 0) AS global_or_team_id FROM hosts WHERE id = ? AND platform = 'android'`, hostID); err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			// Not an Android host, so it has no managed app config.
-			return nil
-		}
-		return ctxerr.Wrap(ctx, err, "get android host for app config resend")
-	}
-
 	varName := fmt.Sprintf("%s%d", fleet.CustomHostVitalPrefix, vitalID)
 
-	const selectStmt = `SELECT adam_id AS application_id, configuration, id AS app_team_id
-		FROM vpp_apps_teams
-		WHERE global_or_team_id = ? AND platform = 'android' AND INSTR(configuration, ?) > 0`
-
+	const selectStmt = `
+SELECT
+	vat.id AS app_team_id,
+	vat.configuration
+FROM
+	host_android_software_installs hasi
+	JOIN vpp_apps_teams vat ON vat.id = hasi.vpp_app_team_id
+WHERE
+	hasi.host_id = ? AND
+	INSTR(vat.configuration, ?) > 0
+`
 	var candidates []struct {
-		ApplicationID string `db:"application_id"`
-		Configuration string `db:"configuration"`
 		AppTeamID     uint   `db:"app_team_id"`
+		Configuration string `db:"configuration"`
 	}
-	if err := sqlx.SelectContext(ctx, tx, &candidates, selectStmt,
-		host.GlobalOrTeamID, varName); err != nil {
+	err := sqlx.SelectContext(ctx, tx, &candidates, selectStmt, hostID, varName)
+	if err != nil {
 		return ctxerr.Wrap(ctx, err, "select android app configs referencing custom host vital")
 	}
 
-	type matchedApp struct {
-		applicationID string
-		appTeamID     uint
-	}
-	var matched []matchedApp
 	var appTeamIDs []uint
-	for _, c := range candidates {
-		if !fleet.ContainsVar(c.Configuration, varName) {
+	for _, candidate := range candidates {
+		if !fleet.ContainsVar(candidate.Configuration, varName) {
 			continue
 		}
-		matched = append(matched, matchedApp{applicationID: c.ApplicationID, appTeamID: c.AppTeamID})
-		appTeamIDs = append(appTeamIDs, c.AppTeamID)
+		appTeamIDs = append(appTeamIDs, candidate.AppTeamID)
 	}
-	if len(matched) == 0 {
+	if len(appTeamIDs) == 0 {
 		return nil
 	}
-
-	// An app scoped away from this host by labels isn't available on it, so it
-	// must not be pushed. Skip versions that aren't the host's version too, the host
-	// gets the configuration of its own version. The worker's batch task takes the
-	// hosts it is given without re-checking scope, hence the check here.
-	policyIDByAppTeam, err := androidHostPolicyIDsForApps(ctx, tx, hostID, host.GlobalOrTeamID, appTeamIDs)
-	if err != nil {
-		return ctxerr.Wrap(ctx, err, "get android policy ids for app config resend")
-	}
-	if len(policyIDByAppTeam) == 0 {
-		return nil
-	}
-
-	const insertJob = `INSERT INTO jobs (name, args, state, error) VALUES (?, ?, 'queued', '')`
-	for _, m := range matched {
-		policyID, inScope := policyIDByAppTeam[m.appTeamID]
-		if !inScope {
-			continue
-		}
-		args, err := json.Marshal(map[string]any{
-			"task":                   "make_android_app_available_batch",
-			"application_id":         m.applicationID,
-			"app_team_id":            m.appTeamID,
-			"enterprise_name":        "enterprises/" + enterpriseID,
-			"app_config_changed":     true,
-			"host_uuid_to_policy_id": map[string]string{host.UUID: policyID},
-		})
-		if err != nil {
-			return ctxerr.Wrap(ctx, err, "marshal job args for android app config resend")
-		}
-		if _, err := tx.ExecContext(ctx, insertJob, "software_worker", json.RawMessage(args)); err != nil {
-			return ctxerr.Wrap(ctx, err, "insert android app config resend job")
-		}
-	}
-
-	return nil
+	return setHostAndroidSoftwareInstallsNeedsResendTx(ctx, tx, []uint{hostID}, appTeamIDs)
 }
 
-// androidHostPolicyIDsForApps returns the host's applied Android policy ID for
-// each of the given app versions that is the host's version of its app, keyed by
-// vpp_apps_teams row id. The host's version is the first-added one it is in scope
-// for, other versions are absent. Single-host counterpart of
-// getIncludedHostUUIDMapForSoftware, which answers the same question for every
-// host in one app's fleet; here the scope filter correlates to the outer
-// vat.id so every app resolves in one query rather than one query each.
-func androidHostPolicyIDsForApps(ctx context.Context, tx sqlx.ExtContext, hostID, globalOrTeamID uint, appTeamIDs []uint) (map[uint]string, error) {
+// Mirrors queueManagedConfigResendJobs, which can't be reused because custom
+// host vitals aren't tracked in mdm_configuration_profile_variables.
+func resendAppleAppStoreAppConfigsForCustomHostVital(ctx context.Context, tx sqlx.ExtContext, hostID, vitalID uint) error {
+	varName := fmt.Sprintf("%s%d", fleet.CustomHostVitalPrefix, vitalID)
+
+	// Skip a version when the host is in scope for an earlier version of the
+	// same app: the host gets the configuration of that earlier version.
+	selectStmt := fmt.Sprintf(`
+SELECT
+	vat.id AS app_team_id,
+	vat.configuration
+FROM
+	vpp_apps_teams vat
+	JOIN hosts h ON vat.global_or_team_id = COALESCE(h.team_id, 0)
+WHERE
+	h.id = ? AND
+	vat.platform != ? AND
+	INSTR(vat.configuration, ?) > 0 AND
+	NOT EXISTS (
+		SELECT 1 FROM vpp_apps_teams earlier_vat
+		WHERE earlier_vat.adam_id = vat.adam_id AND earlier_vat.platform = vat.platform
+			AND earlier_vat.global_or_team_id = vat.global_or_team_id AND earlier_vat.id < vat.id
+			AND EXISTS (%s)
+	)
+`, fmt.Sprintf(labelScopedFilter, softwareTypeVPP, "earlier_vat.id"))
+
+	var candidates []struct {
+		AppTeamID     uint   `db:"app_team_id"`
+		Configuration string `db:"configuration"`
+	}
+	if err := sqlx.SelectContext(ctx, tx, &candidates, selectStmt, hostID, fleet.AndroidPlatform, varName); err != nil {
+		return ctxerr.Wrap(ctx, err, "select apple app store app configs referencing custom host vital")
+	}
+
+	var appTeamIDs []uint
+	for _, candidate := range candidates {
+		if fleet.ContainsVar(candidate.Configuration, varName) {
+			appTeamIDs = append(appTeamIDs, candidate.AppTeamID)
+		}
+	}
 	if len(appTeamIDs) == 0 {
-		return nil, nil
+		return nil
 	}
 
-	stmt := fmt.Sprintf(`SELECT vat.id AS app_team_id, COALESCE(ad.applied_policy_id, '') AS policy_id
-		FROM hosts h
-		JOIN android_devices ad ON ad.enterprise_specific_id = h.uuid
-		JOIN vpp_apps_teams vat ON vat.global_or_team_id = ? AND vat.id IN (?)
-		WHERE h.id = ? AND h.platform = 'android' AND EXISTS (%s)
-			AND NOT EXISTS (
-				SELECT 1 FROM vpp_apps_teams earlier_vat
-				WHERE earlier_vat.adam_id = vat.adam_id AND earlier_vat.platform = vat.platform
-					AND earlier_vat.global_or_team_id = vat.global_or_team_id AND earlier_vat.id < vat.id
-					AND EXISTS (%s)
-			)`,
-		fmt.Sprintf(labelScopedFilter, softwareTypeVPP, "vat.id"),
-		fmt.Sprintf(labelScopedFilter, softwareTypeVPP, "earlier_vat.id"))
-
-	stmt, args, err := sqlx.In(stmt, globalOrTeamID, appTeamIDs, hostID)
+	// Flag installs of any version, since a host's latest install can be of
+	// another version with the same configuration.
+	stmt, args, err := sqlx.In(`
+UPDATE host_vpp_software_installs hvsi
+JOIN vpp_apps_teams vat ON vat.adam_id = hvsi.adam_id AND vat.platform = hvsi.platform
+SET hvsi.needs_resend = 1
+WHERE hvsi.host_id = ? AND vat.id IN (?) AND hvsi.canceled = 0`, hostID, appTeamIDs)
 	if err != nil {
-		return nil, err
+		return ctxerr.Wrap(ctx, err, "build apple app store app configuration resend update")
 	}
-
-	var rows []struct {
-		AppTeamID uint   `db:"app_team_id"`
-		PolicyID  string `db:"policy_id"`
+	if _, err := tx.ExecContext(ctx, stmt, args...); err != nil {
+		return ctxerr.Wrap(ctx, err, "mark apple app store app configuration resend for custom host vital")
 	}
-	if err := sqlx.SelectContext(ctx, tx, &rows, stmt, args...); err != nil {
-		return nil, err
-	}
-
-	policyIDs := make(map[uint]string, len(rows))
-	for _, r := range rows {
-		policyIDs[r.AppTeamID] = r.PolicyID
-	}
-	return policyIDs, nil
+	return nil
 }
 
 func (ds *Datastore) GetHostCustomHostVitals(ctx context.Context, hostID uint) ([]fleet.HostCustomHostVital, error) {
@@ -692,7 +667,7 @@ func (ds *Datastore) ExpandCustomHostVitals(ctx context.Context, hostID uint, do
 		return "", &fleet.MissingCustomHostVitalValueError{MissingIDs: missingIDs, MissingNames: missingNames}
 	}
 
-	expanded := expandDocumentVars(document, func(s string) (string, bool) {
+	expanded, _ := expandDocumentVars(document, func(s string) (string, bool) {
 		if !strings.HasPrefix(s, fleet.CustomHostVitalPrefix) {
 			return "", false
 		}

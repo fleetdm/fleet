@@ -17,6 +17,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/fleetdm/fleet/v4/ee/pkg/hostidentity/types"
 	"github.com/fleetdm/fleet/v4/pkg/optjson"
 	"github.com/fleetdm/fleet/v4/server/fleet"
 	"github.com/fleetdm/fleet/v4/server/mdm"
@@ -53,6 +54,7 @@ func TestMDMWindows(t *testing.T) {
 		{"TestMDMWindowsCommandResultsWithPendingResult", testMDMWindowsCommandResultsWithPendingResult},
 		{"TestMDMWindowsProfileManagement", testMDMWindowsProfileManagement},
 		{"TestWindowsProfileRetryOnDeviceFailure", testWindowsProfileRetryOnDeviceFailure},
+		{"TestMDMWindowsFailUndeliverableCommand", testMDMWindowsFailUndeliverableCommand},
 		{"TestBulkOperationsMDMWindowsHostProfiles", testBulkOperationsMDMWindowsHostProfiles},
 		{"TestBulkOperationsMDMWindowsHostProfilesBatch2", testBulkOperationsMDMWindowsHostProfilesBatch2},
 		{"TestBulkOperationsMDMWindowsHostProfilesBatch3", testBulkOperationsMDMWindowsHostProfilesBatch3},
@@ -71,6 +73,7 @@ func TestMDMWindows(t *testing.T) {
 		{"TestUpdateMDMWindowsConfigProfile", testUpdateMDMWindowsConfigProfile},
 		{"TestMDMWindowsProfileLabelsCombined", testMDMWindowsProfileLabelsCombined},
 		{"TestMDMWindowsSaveResponse", testSaveResponse},
+		{"TestMDMWindowsReset", testMDMWindowsReset},
 		{"TestMDMWindowsUserChannelRejection", testUserChannelRejection},
 		{"TestSetMDMWindowsProfilesWithVariables", testSetMDMWindowsProfilesWithVariables},
 		{"TestWindowsMDMManagedSCEPCertificates", testWindowsMDMManagedSCEPCertificates},
@@ -90,6 +93,7 @@ func TestMDMWindows(t *testing.T) {
 		{"TestMDMWindowsHasSetupExperienceItems", testMDMWindowsHasSetupExperienceItems},
 		{"TestMDMWindowsProfilesToRemoveSkipsOrphanedHosts", testMDMWindowsProfilesToRemoveSkipsOrphanedHosts},
 		{"TestWindowsPerHostReconcileLoaders", testWindowsPerHostReconcileLoaders},
+		{"TestReconcileWindowsProfilesDuplicateHostUUID", testReconcileWindowsProfilesDuplicateHostUUID},
 		{"TestMDMWindowsInsertCommandSkipsUnenrolledHosts", testMDMWindowsInsertCommandSkipsUnenrolledHosts},
 		{"TestCleanupWindowsMDMCommandQueue", testCleanupWindowsMDMCommandQueue},
 		{"TestCleanupStaleMDMWindowsEnrollments", testCleanupStaleMDMWindowsEnrollments},
@@ -829,6 +833,35 @@ func testMDMWindowsDiskEncryption(t *testing.T, ds *Datastore) {
 			})
 		})
 
+		t.Run("BitLocker host not connected to Fleet MDM has no status", func(t *testing.T) {
+			h := test.NewHost(t, ds, "no-fleet-mdm", "", "no-fleet-mdm-key", uuid.NewString(), time.Now(), test.WithPlatform("windows"))
+			t.Cleanup(func() { require.NoError(t, ds.DeleteHost(ctx, h.ID)) })
+			requireNoStatus := func() {
+				bls, err := ds.GetMDMWindowsBitLockerStatus(ctx, h)
+				require.NoError(t, err)
+				require.Nil(t, bls)
+			}
+
+			// no host_mdm row yet
+			_, err := ds.GetHostMDM(ctx, h.ID)
+			require.True(t, fleet.IsNotFound(err))
+			requireNoStatus()
+
+			// enrolled in a third-party MDM, so there is no Fleet enrollment row
+			require.NoError(t, ds.SetOrUpdateMDMData(ctx, h.ID, false, true, "https://simplemdm.com", false, fleet.WellKnownMDMSimpleMDM, "",
+				fleet.PersonalEnrollmentTypeNone))
+			requireNoStatus()
+
+			// the enrollment row alone is not enough when the host no longer reports an MDM
+			windowsEnroll(t, ds, h)
+			require.NoError(t, ds.SetOrUpdateMDMData(ctx, h.ID, false, false, "", false, "", "", fleet.PersonalEnrollmentTypeNone))
+			requireNoStatus()
+
+			require.NoError(t, ds.SetOrUpdateMDMData(ctx, h.ID, false, true, "https://example.com", false, fleet.WellKnownMDMFleet, "",
+				fleet.PersonalEnrollmentTypeNone))
+			checkHostBitLockerStatus(t, fleet.DiskEncryptionEnforcing, []uint{h.ID})
+		})
+
 		t.Run("OS settings filters include Windows and macOS hosts", func(t *testing.T) {
 			// Make macOS host fail disk encryption
 			require.NoError(t, ds.BulkUpsertMDMAppleHostProfiles(ctx, []*fleet.MDMAppleBulkUpsertHostProfilePayload{
@@ -864,6 +897,7 @@ func testMDMWindowsDiskEncryption(t *testing.T, ds *Datastore) {
 				_, err := q.ExecContext(ctx, `DELETE FROM host_mdm_apple_profiles WHERE host_uuid = ? AND profile_identifier = ?`, hosts[5].UUID, mobileconfig.FleetFileVaultPayloadIdentifier)
 				return err
 			})
+			require.NoError(t, ds.ReconcileAppleMDMStatusRollups(ctx))
 		})
 
 		t.Run("BitLocker host disks must update to transition from Verifying to Verified", func(t *testing.T) {
@@ -2654,7 +2688,8 @@ func testMDMWindowsCommandResults(t *testing.T, ds *Datastore) {
 		`SELECT id FROM mdm_windows_enrollments WHERE mdm_device_id = ?`, dev3.MDMDeviceID))
 
 	// Insert queue entries for both enrollments that have not replied, plus the acked entry of the host that has.
-	_, err = ds.writer(ctx).ExecContext(ctx,
+	_, err = ds.writer(ctx).ExecContext(
+		ctx,
 		`INSERT INTO windows_mdm_command_queue (enrollment_id, command_uuid, acked_at)
          VALUES (?, ?, NOW(6)), (?, ?, NULL), (?, ?, NULL)`,
 		enrollmentID, cmdUUID,
@@ -4118,7 +4153,8 @@ func testMDMWindowsConfigProfiles(t *testing.T, ds *Datastore) {
 			TeamID:           nil,
 			SyncML:           []byte("<Replace></Replace>"),
 			LabelsIncludeAll: []fleet.ConfigurationProfileLabel{{LabelName: "foo", LabelID: 1}},
-		}, nil)
+		}, nil,
+	)
 	require.NotNil(t, err)
 	require.True(t, fleet.IsForeignKey(err))
 
@@ -4138,7 +4174,8 @@ func testMDMWindowsConfigProfiles(t *testing.T, ds *Datastore) {
 			TeamID:           nil,
 			SyncML:           []byte("<Replace></Replace>"),
 			LabelsIncludeAll: []fleet.ConfigurationProfileLabel{{LabelName: label.Name, LabelID: label.ID}},
-		}, nil)
+		}, nil,
+	)
 	require.NoError(t, err)
 	require.NotEmpty(t, profWithLabel.ProfileUUID)
 
@@ -4538,7 +4575,7 @@ func testMDMWindowsProfileLabels(t *testing.T, ds *Datastore) {
 	profileChecksums[excludeAnyManualProf.ProfileUUID] = checksum[:]
 
 	// Connect the host and l1, l4, l5
-	err = ds.AsyncBatchInsertLabelMembership(ctx, [][2]uint{{l1.ID, host.ID}, {l4.ID, host.ID}, {l5.ID, host.ID}})
+	err = ds.AddLabelsToHost(ctx, host.ID, []uint{l1.ID, l4.ID, l5.ID})
 	require.NoError(t, err)
 
 	// We should see 3 profiles in the "to install" list
@@ -4585,10 +4622,10 @@ func testMDMWindowsProfileLabels(t *testing.T, ds *Datastore) {
 
 	// Remove the l1<->host relationship, but add l2<->labelHost. The profile should still show
 	// up since it's "include any"
-	err = ds.AsyncBatchDeleteLabelMembership(ctx, [][2]uint{{l1.ID, host.ID}})
+	err = ds.RemoveLabelsFromHost(ctx, host.ID, []uint{l1.ID})
 	require.NoError(t, err)
 
-	err = ds.AsyncBatchInsertLabelMembership(ctx, [][2]uint{{l2.ID, host.ID}})
+	err = ds.AddLabelsToHost(ctx, host.ID, []uint{l2.ID})
 	require.NoError(t, err)
 
 	profilesToInstall, _ = windowsReconcileDeltasForTest(t, ds)
@@ -4613,7 +4650,7 @@ func testMDMWindowsProfileLabels(t *testing.T, ds *Datastore) {
 
 	// Remove the l2<->host relationship. Since the profile is "include-any", it should no longer
 	// show up
-	err = ds.AsyncBatchDeleteLabelMembership(ctx, [][2]uint{{l2.ID, host.ID}})
+	err = ds.RemoveLabelsFromHost(ctx, host.ID, []uint{l2.ID})
 	require.NoError(t, err)
 
 	profilesToInstall, _ = windowsReconcileDeltasForTest(t, ds)
@@ -4634,7 +4671,7 @@ func testMDMWindowsProfileLabels(t *testing.T, ds *Datastore) {
 
 	// Remove the l4<->host relationship. Since the profile is "include-all", it should no longer show
 	// up even though the l5<->host connection is still there.
-	err = ds.AsyncBatchDeleteLabelMembership(ctx, [][2]uint{{l4.ID, host.ID}})
+	err = ds.RemoveLabelsFromHost(ctx, host.ID, []uint{l4.ID})
 	require.NoError(t, err)
 
 	profilesToInstall, _ = windowsReconcileDeltasForTest(t, ds)
@@ -4651,7 +4688,7 @@ func testMDMWindowsProfileLabels(t *testing.T, ds *Datastore) {
 
 	// Add a l6<->host relationship. The exclude-any profile with l6 and l7 should be gone now with only
 	// the exclude-any-manual profile remaining.
-	err = ds.AsyncBatchInsertLabelMembership(ctx, [][2]uint{{l6.ID, host.ID}})
+	err = ds.AddLabelsToHost(ctx, host.ID, []uint{l6.ID})
 	require.NoError(t, err)
 
 	profilesToInstall, _ = windowsReconcileDeltasForTest(t, ds)
@@ -4714,11 +4751,7 @@ func testMDMWindowsProfileLabelsCombined(t *testing.T, ds *Datastore) {
 	checksumAllExcl := append([]byte{}, sumAll[:]...)
 
 	// Host in include label, not in exclude -> both profiles should apply
-	err = ds.AsyncBatchInsertLabelMembership(ctx, [][2]uint{
-		{incLabel.ID, host.ID},
-		{incAllLabel1.ID, host.ID},
-		{incAllLabel2.ID, host.ID},
-	})
+	err = ds.AddLabelsToHost(ctx, host.ID, []uint{incLabel.ID, incAllLabel1.ID, incAllLabel2.ID})
 	require.NoError(t, err)
 
 	// Update label_updated_at so dynamic labels are considered
@@ -4733,14 +4766,14 @@ func testMDMWindowsProfileLabelsCombined(t *testing.T, ds *Datastore) {
 	}, profilesToInstall)
 
 	// Add host to exclude label -> neither profile should apply
-	err = ds.AsyncBatchInsertLabelMembership(ctx, [][2]uint{{excLabel.ID, host.ID}})
+	err = ds.AddLabelsToHost(ctx, host.ID, []uint{excLabel.ID})
 	require.NoError(t, err)
 
 	profilesToInstall, _ = windowsReconcileDeltasForTest(t, ds)
 	require.Empty(t, profilesToInstall)
 
 	// Remove host from exclude label -> both profiles should apply again
-	err = ds.AsyncBatchDeleteLabelMembership(ctx, [][2]uint{{excLabel.ID, host.ID}})
+	err = ds.RemoveLabelsFromHost(ctx, host.ID, []uint{excLabel.ID})
 	require.NoError(t, err)
 
 	profilesToInstall, _ = windowsReconcileDeltasForTest(t, ds)
@@ -4750,7 +4783,7 @@ func testMDMWindowsProfileLabelsCombined(t *testing.T, ds *Datastore) {
 	}, profilesToInstall)
 
 	// Remove host from one include-all label -> include-all profile should no longer apply
-	err = ds.AsyncBatchDeleteLabelMembership(ctx, [][2]uint{{incAllLabel1.ID, host.ID}})
+	err = ds.RemoveLabelsFromHost(ctx, host.ID, []uint{incAllLabel1.ID})
 	require.NoError(t, err)
 
 	profilesToInstall, _ = windowsReconcileDeltasForTest(t, ds)
@@ -4759,7 +4792,7 @@ func testMDMWindowsProfileLabelsCombined(t *testing.T, ds *Datastore) {
 	}, profilesToInstall)
 
 	// Remove host from include-any label -> include-any profile should no longer apply either
-	err = ds.AsyncBatchDeleteLabelMembership(ctx, [][2]uint{{incLabel.ID, host.ID}})
+	err = ds.RemoveLabelsFromHost(ctx, host.ID, []uint{incLabel.ID})
 	require.NoError(t, err)
 
 	profilesToInstall, _ = windowsReconcileDeltasForTest(t, ds)
@@ -5060,7 +5093,8 @@ func testUserChannelRejection(t *testing.T, ds *Datastore) {
 			RawCommand: []byte(fmt.Sprintf(
 				`<Atomic><CmdID>%s</CmdID><Replace><CmdID>%s</CmdID><Item><Target>`+
 					`<LocURI>./User/Vendor/MSFT/Policy/Config/Experience/AllowTailoredExperiencesWithDiagnosticData</LocURI>`+
-					`</Target><Data>0</Data></Item></Replace></Atomic>`, commandUUID, replaceUUID)),
+					`</Target><Data>0</Data></Item></Replace></Atomic>`, commandUUID, replaceUUID,
+			)),
 		}
 		require.NoError(t, ds.mdmWindowsInsertCommandForHostsDB(ctx, ds.primary, []string{enrolledDevice.MDMDeviceID}, cmd))
 
@@ -5092,7 +5126,8 @@ ON DUPLICATE KEY UPDATE status = 'pending', command_uuid = VALUES(command_uuid)`
 			RawCommand: []byte(fmt.Sprintf(
 				`<Delete><CmdID>%s</CmdID><Item><Target>`+
 					`<LocURI>./User/Vendor/MSFT/Policy/Config/Experience/AllowTailoredExperiencesWithDiagnosticData</LocURI>`+
-					`</Target></Item></Delete>`, commandUUID)),
+					`</Target></Item></Delete>`, commandUUID,
+			)),
 		}
 		require.NoError(t, ds.mdmWindowsInsertCommandForHostsDB(ctx, ds.primary, []string{enrolledDevice.MDMDeviceID}, cmd))
 
@@ -5896,26 +5931,6 @@ WHERE host_uuid = ? AND profile_uuid = ?`, enrolledDevice1.HostUUID, profileUUID
 		enrolled, err := ds.MDMWindowsGetEnrolledDeviceWithDeviceID(ctx, deviceID)
 		require.NoError(t, err)
 
-		// buildWipeResponse constructs an EnrichedSyncML that contains a status
-		// entry for the given wipe command UUID. It sets Cmd to nil so that the
-		// profile-payload builder is not triggered (wipe commands are not profiles).
-		buildWipeResponse := func(t *testing.T, cmdUUID string, statusCode string) fleet.EnrichedSyncML {
-			t.Helper()
-
-			// Start from a minimal valid response (the helper gives us the SyncHdr ack).
-			resp := createResponseAsEnrichedSyncML(t, enrolled, []enrichResponseEntry{})
-			// Add the wipe command UUID with the desired status but without Cmd
-			// so BuildMDMWindowsProfilePayloadFromMDMResponse is not invoked.
-			resp.CmdRefUUIDs = append(resp.CmdRefUUIDs, cmdUUID)
-			if statusCode != "" {
-				resp.CmdRefUUIDToStatus[cmdUUID] = fleet.SyncMLCmd{
-					Data: &statusCode,
-					// Cmd intentionally nil — wipe is not a profile command.
-				}
-			}
-			return resp
-		}
-
 		t.Run("status 500 signals wipe failure", func(t *testing.T) {
 			wipeCmdUUID := uuid.NewString()
 			err := ds.WipeHostViaWindowsMDM(ctx, host, &fleet.MDMWindowsCommand{
@@ -5925,7 +5940,7 @@ WHERE host_uuid = ? AND profile_uuid = ?`, enrolledDevice1.HostUUID, profileUUID
 			})
 			require.NoError(t, err)
 
-			result, err := ds.MDMWindowsSaveResponse(ctx, enrolled, buildWipeResponse(t, wipeCmdUUID, "500"), []string{})
+			result, err := ds.MDMWindowsSaveResponse(ctx, enrolled, buildWipeResponse(t, enrolled, wipeCmdUUID, "500"), []string{})
 			require.NoError(t, err)
 			require.NotNil(t, result)
 			require.NotNil(t, result.WipeFailed)
@@ -5942,7 +5957,7 @@ WHERE host_uuid = ? AND profile_uuid = ?`, enrolledDevice1.HostUUID, profileUUID
 			require.NoError(t, err)
 
 			// First response — failure, clears wipe_ref.
-			resp := buildWipeResponse(t, wipeCmdUUID, "500")
+			resp := buildWipeResponse(t, enrolled, wipeCmdUUID, "500")
 			result, err := ds.MDMWindowsSaveResponse(ctx, enrolled, resp, []string{})
 			require.NoError(t, err)
 			require.NotNil(t, result)
@@ -5953,7 +5968,7 @@ WHERE host_uuid = ? AND profile_uuid = ?`, enrolledDevice1.HostUUID, profileUUID
 			// cleared by the first failure.
 
 			// Second response — wipe_ref is already NULL, so 0 rows affected.
-			resp2 := buildWipeResponse(t, wipeCmdUUID, "500")
+			resp2 := buildWipeResponse(t, enrolled, wipeCmdUUID, "500")
 			result, err = ds.MDMWindowsSaveResponse(ctx, enrolled, resp2, []string{})
 			require.NoError(t, err)
 			if result != nil {
@@ -5970,7 +5985,7 @@ WHERE host_uuid = ? AND profile_uuid = ?`, enrolledDevice1.HostUUID, profileUUID
 			})
 			require.NoError(t, err)
 
-			result, err := ds.MDMWindowsSaveResponse(ctx, enrolled, buildWipeResponse(t, wipeCmdUUID, "200"), []string{})
+			result, err := ds.MDMWindowsSaveResponse(ctx, enrolled, buildWipeResponse(t, enrolled, wipeCmdUUID, "200"), []string{})
 			require.NoError(t, err)
 			if result != nil {
 				assert.Nil(t, result.WipeFailed)
@@ -5988,12 +6003,502 @@ WHERE host_uuid = ? AND profile_uuid = ?`, enrolledDevice1.HostUUID, profileUUID
 
 			// Pass empty status — the command UUID is in CmdRefUUIDs but has
 			// no entry in CmdRefUUIDToStatus, so statusCode stays "".
-			result, err := ds.MDMWindowsSaveResponse(ctx, enrolled, buildWipeResponse(t, wipeCmdUUID, ""), []string{})
+			result, err := ds.MDMWindowsSaveResponse(ctx, enrolled, buildWipeResponse(t, enrolled, wipeCmdUUID, ""), []string{})
 			require.NoError(t, err)
 			if result != nil {
 				assert.Nil(t, result.WipeFailed)
 			}
 		})
+	})
+}
+
+// buildWipeResponse constructs an EnrichedSyncML that contains a status entry for the given wipe command UUID. It sets Cmd
+// to nil so that the profile-payload builder is not triggered (wipe commands are not profiles).
+func buildWipeResponse(t *testing.T, enrolled *fleet.MDMWindowsEnrolledDevice, cmdUUID string, statusCode string) fleet.EnrichedSyncML {
+	t.Helper()
+
+	// Start from a minimal valid response (the helper gives us the SyncHdr ack).
+	resp := createResponseAsEnrichedSyncML(t, enrolled, []enrichResponseEntry{})
+	// Add the wipe command UUID with the desired status but without Cmd
+	// so BuildMDMWindowsProfilePayloadFromMDMResponse is not invoked.
+	resp.CmdRefUUIDs = append(resp.CmdRefUUIDs, cmdUUID)
+	if statusCode != "" {
+		resp.CmdRefUUIDToStatus[cmdUUID] = fleet.SyncMLCmd{
+			Data: &statusCode,
+			// Cmd intentionally nil: wipe is not a profile command.
+		}
+	}
+	return resp
+}
+
+func testMDMWindowsReset(t *testing.T, ds *Datastore) {
+	ctx := t.Context()
+	resetLocURI := fleet.WindowsRemoteWipeLocURI(fleet.WindowsRemoteWipePersistProvisionedData)
+	wipeLocURI := fleet.WindowsRemoteWipeLocURI(fleet.WindowsRemoteWipeProtected)
+
+	newEnrolledHost := func(t *testing.T) (*fleet.Host, *fleet.MDMWindowsEnrolledDevice) {
+		host, err := ds.NewHost(ctx, &fleet.Host{
+			Hostname:        "reset-" + uuid.NewString(),
+			OsqueryHostID:   new(uuid.NewString()),
+			NodeKey:         new(uuid.NewString()),
+			UUID:            uuid.NewString(),
+			Platform:        "windows",
+			DetailUpdatedAt: time.Now(),
+			LabelUpdatedAt:  time.Now(),
+			PolicyUpdatedAt: time.Now(),
+			SeenTime:        time.Now(),
+		})
+		require.NoError(t, err)
+		enrolled, err := ds.MDMWindowsGetEnrolledDeviceWithDeviceID(ctx, windowsEnroll(t, ds, host))
+		require.NoError(t, err)
+		return host, enrolled
+	}
+	enqueue := func(t *testing.T, host *fleet.Host, locURI string) (string, error) {
+		cmdUUID := uuid.NewString()
+		return cmdUUID, ds.WipeHostViaWindowsMDM(ctx, host, &fleet.MDMWindowsCommand{
+			CommandUUID: cmdUUID, RawCommand: []byte(`<Exec></Exec>`), TargetLocURI: locURI,
+		})
+	}
+	ack := func(t *testing.T, enrolled *fleet.MDMWindowsEnrolledDevice, cmdUUID, statusCode string) *fleet.MDMWindowsSaveResponseResult {
+		result, err := ds.MDMWindowsSaveResponse(ctx, enrolled, buildWipeResponse(t, enrolled, cmdUUID, statusCode), []string{})
+		require.NoError(t, err)
+		return result
+	}
+	// Moves the reset's acknowledgment past the restart window.
+	ageAck := func(t *testing.T, cmdUUID string) {
+		ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+			aged := time.Now().Add(-fleet.WindowsResetRestartWindow - time.Minute)
+			_, err := q.ExecContext(ctx, `UPDATE windows_mdm_command_results SET created_at = ?, updated_at = ? WHERE command_uuid = ?`,
+				aged, aged, cmdUUID)
+			return err
+		})
+	}
+	// Checks both status loaders.
+	requireStatus := func(t *testing.T, host *fleet.Host, device fleet.DeviceStatus, pending fleet.PendingDeviceAction) {
+		t.Helper()
+		single, err := ds.GetHostLockWipeStatus(ctx, host)
+		require.NoError(t, err)
+		batch, err := ds.GetHostsLockWipeStatusBatch(ctx, []*fleet.Host{host})
+		require.NoError(t, err)
+		for _, status := range []*fleet.HostLockWipeStatus{single, batch[host.ID]} {
+			assert.Equal(t, device, status.DeviceStatus())
+			assert.Equal(t, pending, status.PendingAction())
+		}
+	}
+	remoteWipeInProgress := func(t *testing.T, enrolled *fleet.MDMWindowsEnrolledDevice, host *fleet.Host) bool {
+		inProgress, err := ds.MDMWindowsRemoteWipeInProgress(ctx, enrolled.ID, host.ID)
+		require.NoError(t, err)
+		return inProgress
+	}
+	pendingRemoteWipes := func(t *testing.T, enrolled *fleet.MDMWindowsEnrolledDevice) []string {
+		cmds, err := ds.MDMWindowsGetPendingCommands(ctx, enrolled.ID)
+		require.NoError(t, err)
+		var uuids []string
+		for _, cmd := range cmds {
+			if strings.Contains(cmd.TargetLocURI, "/RemoteWipe/") {
+				uuids = append(uuids, cmd.CommandUUID)
+			}
+		}
+		return uuids
+	}
+
+	t.Run("reset reports its own states", func(t *testing.T) {
+		host, enrolled := newEnrolledHost(t)
+		resetUUID, err := enqueue(t, host, resetLocURI)
+		require.NoError(t, err)
+		requireStatus(t, host, fleet.DeviceStatusUnlocked, fleet.PendingActionReset)
+
+		result := ack(t, enrolled, resetUUID, "200")
+		require.NotNil(t, result)
+		require.NotNil(t, result.WipeSucceeded)
+		assert.True(t, result.WipeSucceeded.Reset)
+		requireStatus(t, host, fleet.DeviceStatusReset, fleet.PendingActionNone)
+	})
+
+	t.Run("failed reset clears the status", func(t *testing.T) {
+		host, enrolled := newEnrolledHost(t)
+		resetUUID, err := enqueue(t, host, resetLocURI)
+		require.NoError(t, err)
+
+		result := ack(t, enrolled, resetUUID, "500")
+		require.NotNil(t, result)
+		require.NotNil(t, result.WipeFailed)
+		assert.True(t, result.WipeFailed.Reset)
+		requireStatus(t, host, fleet.DeviceStatusUnlocked, fleet.PendingActionNone)
+
+		// A later status for the failed reset doesn't take over the next one.
+		_, err = enqueue(t, host, resetLocURI)
+		require.NoError(t, err)
+		ack(t, enrolled, resetUUID, "200")
+		requireStatus(t, host, fleet.DeviceStatusUnlocked, fleet.PendingActionReset)
+
+		// Nor does a first status for a reset that left the queue before the next one was requested.
+		otherHost, otherEnrolled := newEnrolledHost(t)
+		earlierUUID, err := enqueue(t, otherHost, resetLocURI)
+		require.NoError(t, err)
+		ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+			_, err := q.ExecContext(ctx, `DELETE FROM windows_mdm_command_queue WHERE command_uuid = ?`, earlierUUID)
+			return err
+		})
+		_, err = enqueue(t, otherHost, resetLocURI)
+		require.NoError(t, err)
+		ack(t, otherEnrolled, earlierUUID, "200")
+		requireStatus(t, otherHost, fleet.DeviceStatusUnlocked, fleet.PendingActionReset)
+	})
+
+	t.Run("wipe replaces a pending reset", func(t *testing.T) {
+		host, enrolled := newEnrolledHost(t)
+		resetUUID, err := enqueue(t, host, resetLocURI)
+		require.NoError(t, err)
+
+		wipeUUID, err := enqueue(t, host, wipeLocURI)
+		require.NoError(t, err)
+		assert.Equal(t, []string{wipeUUID}, pendingRemoteWipes(t, enrolled))
+		requireStatus(t, host, fleet.DeviceStatusUnlocked, fleet.PendingActionWipe)
+
+		_, err = enqueue(t, host, wipeLocURI)
+		require.ErrorContains(t, err, "Host has pending wipe request")
+		assert.Equal(t, []string{wipeUUID}, pendingRemoteWipes(t, enrolled))
+		assert.False(t, remoteWipeInProgress(t, enrolled, host))
+
+		// The host picked the reset up before the wipe dropped it, and acknowledges it: the reset is tracked again, with the
+		// wipe waiting behind it.
+		result := ack(t, enrolled, resetUUID, "200")
+		require.NotNil(t, result)
+		require.NotNil(t, result.WipeSucceeded)
+		assert.True(t, result.WipeSucceeded.Reset)
+		requireStatus(t, host, fleet.DeviceStatusReset, fleet.PendingActionWipe)
+		assert.True(t, remoteWipeInProgress(t, enrolled, host))
+		ageAck(t, resetUUID)
+		assert.True(t, remoteWipeInProgress(t, enrolled, host), "until the reset is found interrupted")
+		failed, err := ds.MDMWindowsFailInterruptedReset(ctx, enrolled.ID, host.ID)
+		require.NoError(t, err)
+		assert.True(t, failed)
+		requireStatus(t, host, fleet.DeviceStatusUnlocked, fleet.PendingActionWipe)
+		assert.False(t, remoteWipeInProgress(t, enrolled, host))
+
+		// A replaced reset that the host reports as failed leaves the wipe as it is.
+		otherHost, otherEnrolled := newEnrolledHost(t)
+		otherResetUUID, err := enqueue(t, otherHost, resetLocURI)
+		require.NoError(t, err)
+		_, err = enqueue(t, otherHost, wipeLocURI)
+		require.NoError(t, err)
+		ack(t, otherEnrolled, otherResetUUID, "500")
+		requireStatus(t, otherHost, fleet.DeviceStatusUnlocked, fleet.PendingActionWipe)
+	})
+
+	t.Run("no reset or wipe while another RemoteWipe is pending", func(t *testing.T) {
+		// Sent with POST /commands/run, so not tracked in host_mdm_actions. It takes the LocURI with or without "./".
+		for _, otherLocURI := range []string{"./Vendor/MSFT/RemoteWipe/doWipe", "Vendor/MSFT/RemoteWipe/doWipe"} {
+			host, enrolled := newEnrolledHost(t)
+			require.NoError(t, ds.mdmWindowsInsertCommandForHostsDB(ctx, ds.writer(ctx), []string{host.UUID}, &fleet.MDMWindowsCommand{
+				CommandUUID: uuid.NewString(), RawCommand: []byte(`<Exec></Exec>`), TargetLocURI: otherLocURI,
+			}))
+			for _, locURI := range []string{resetLocURI, wipeLocURI} {
+				_, err := enqueue(t, host, locURI)
+				require.ErrorContains(t, err, "Host has pending wipe request", otherLocURI)
+			}
+			assert.Len(t, pendingRemoteWipes(t, enrolled), 1)
+		}
+	})
+
+	t.Run("wipe replaces a reset that is no longer queued", func(t *testing.T) {
+		host, _ := newEnrolledHost(t)
+		resetUUID, err := enqueue(t, host, resetLocURI)
+		require.NoError(t, err)
+		// As when the enrollment, and its queue, is deleted before the host picks up the reset.
+		ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+			_, err := q.ExecContext(ctx, `DELETE FROM windows_mdm_command_queue WHERE command_uuid = ?`, resetUUID)
+			return err
+		})
+
+		_, err = enqueue(t, host, wipeLocURI)
+		require.NoError(t, err)
+		requireStatus(t, host, fleet.DeviceStatusUnlocked, fleet.PendingActionWipe)
+	})
+
+	t.Run("wipe waits behind an acknowledged reset and goes out if the reset is interrupted", func(t *testing.T) {
+		host, enrolled := newEnrolledHost(t)
+		otherHost, otherEnrolled := newEnrolledHost(t)
+		resetUUID, err := enqueue(t, host, resetLocURI)
+		require.NoError(t, err)
+		ack(t, enrolled, resetUUID, "200")
+		assert.True(t, remoteWipeInProgress(t, enrolled, host))
+		assert.False(t, remoteWipeInProgress(t, otherEnrolled, otherHost))
+
+		wipeUUID, err := enqueue(t, host, wipeLocURI)
+		require.NoError(t, err)
+		assert.Equal(t, []string{wipeUUID}, pendingRemoteWipes(t, enrolled))
+		requireStatus(t, host, fleet.DeviceStatusReset, fleet.PendingActionWipe)
+		_, err = enqueue(t, host, wipeLocURI)
+		require.ErrorContains(t, err, "Host has pending wipe request")
+
+		// Within the restart window the host may still be going down.
+		failed, err := ds.MDMWindowsFailInterruptedReset(ctx, enrolled.ID, host.ID)
+		require.NoError(t, err)
+		assert.False(t, failed)
+
+		ageAck(t, resetUUID)
+		assert.True(t, remoteWipeInProgress(t, enrolled, host), "until the reset is found interrupted")
+		assert.False(t, remoteWipeInProgress(t, enrolled, otherHost))
+		failed, err = ds.MDMWindowsFailInterruptedReset(ctx, otherEnrolled.ID, host.ID)
+		require.NoError(t, err)
+		assert.False(t, failed, "only the enrollment that acknowledged the reset")
+
+		failed, err = ds.MDMWindowsFailInterruptedReset(ctx, enrolled.ID, host.ID)
+		require.NoError(t, err)
+		assert.True(t, failed)
+		requireStatus(t, host, fleet.DeviceStatusUnlocked, fleet.PendingActionWipe)
+		assert.False(t, remoteWipeInProgress(t, enrolled, host))
+
+		failed, err = ds.MDMWindowsFailInterruptedReset(ctx, enrolled.ID, host.ID)
+		require.NoError(t, err)
+		assert.False(t, failed, "reported once")
+
+		// The device repeats the reset's status: nothing moves, and the hold doesn't start again.
+		ack(t, enrolled, resetUUID, "200")
+		requireStatus(t, host, fleet.DeviceStatusUnlocked, fleet.PendingActionWipe)
+		assert.False(t, remoteWipeInProgress(t, enrolled, host))
+
+		result := ack(t, enrolled, wipeUUID, "200")
+		require.NotNil(t, result)
+		require.NotNil(t, result.WipeSucceeded)
+		assert.False(t, result.WipeSucceeded.Reset)
+		requireStatus(t, host, fleet.DeviceStatusWiped, fleet.PendingActionNone)
+	})
+
+	t.Run("interrupted reset without a queued wipe", func(t *testing.T) {
+		host, enrolled := newEnrolledHost(t)
+		resetUUID, err := enqueue(t, host, resetLocURI)
+		require.NoError(t, err)
+		ack(t, enrolled, resetUUID, "200")
+		ageAck(t, resetUUID)
+
+		failed, err := ds.MDMWindowsFailInterruptedReset(ctx, enrolled.ID, host.ID)
+		require.NoError(t, err)
+		assert.True(t, failed)
+		requireStatus(t, host, fleet.DeviceStatusUnlocked, fleet.PendingActionNone)
+	})
+
+	t.Run("only the host's own enrollments acknowledge its reset", func(t *testing.T) {
+		host, _ := newEnrolledHost(t)
+		_, otherEnrolled := newEnrolledHost(t)
+		resetUUID, err := enqueue(t, host, resetLocURI)
+		require.NoError(t, err)
+		ack(t, otherEnrolled, resetUUID, "200")
+
+		requireStatus(t, host, fleet.DeviceStatusUnlocked, fleet.PendingActionReset)
+		reset, err := ds.ClearEndUserAfterWindowsReset(ctx, fleet.WithEnrollOrbitMDMEnabled(true), fleet.WithEnrollOrbitHostInfo(
+			fleet.OrbitHostInfo{HardwareUUID: host.UUID, OsqueryIdentifier: *host.OsqueryHostID, Platform: "windows"},
+		))
+		require.NoError(t, err)
+		assert.False(t, reset)
+	})
+
+	t.Run("an end user touched in the second the host acknowledged the reset is cleared too", func(t *testing.T) {
+		host, enrolled := newEnrolledHost(t)
+		acct := &fleet.MDMIdPAccount{Username: "previous", Email: "previous-" + host.UUID + "@example.com"}
+		require.NoError(t, ds.InsertMDMIdPAccount(ctx, acct))
+		acct, err := ds.GetMDMIdPAccountByEmail(ctx, acct.Email)
+		require.NoError(t, err)
+		_, err = ds.AssociateHostMDMIdPAccount(ctx, host.UUID, acct.UUID)
+		require.NoError(t, err)
+		resetUUID, err := enqueue(t, host, resetLocURI)
+		require.NoError(t, err)
+		ack(t, enrolled, resetUUID, "200")
+		ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+			var ackedAt time.Time
+			if err := sqlx.GetContext(ctx, q, &ackedAt, `SELECT created_at FROM windows_mdm_command_results WHERE command_uuid = ?`,
+				resetUUID); err != nil {
+				return err
+			}
+			_, err := q.ExecContext(ctx, `UPDATE host_mdm_idp_accounts SET updated_at = ? WHERE host_uuid = ?`,
+				ackedAt.Add(500*time.Millisecond), host.UUID)
+			return err
+		})
+
+		reset, err := ds.ClearEndUserAfterWindowsReset(ctx, fleet.WithEnrollOrbitMDMEnabled(true), fleet.WithEnrollOrbitHostInfo(
+			fleet.OrbitHostInfo{HardwareUUID: host.UUID, OsqueryIdentifier: *host.OsqueryHostID, Platform: "windows"},
+		))
+		require.NoError(t, err)
+		assert.True(t, reset)
+		got, err := ds.GetMDMIdPAccountByHostUUID(ctx, host.UUID)
+		require.NoError(t, err)
+		assert.Nil(t, got)
+	})
+
+	t.Run("end user is cleared when the host comes back from a reset", func(t *testing.T) {
+		host, enrolled := newEnrolledHost(t)
+		scimUserID, err := ds.CreateScimUser(ctx, &fleet.ScimUser{UserName: "previous-" + host.UUID})
+		require.NoError(t, err)
+		acct := &fleet.MDMIdPAccount{Username: "previous", Email: "previous-" + host.UUID + "@example.com"}
+		require.NoError(t, ds.InsertMDMIdPAccount(ctx, acct))
+		acct, err = ds.GetMDMIdPAccountByEmail(ctx, acct.Email)
+		require.NoError(t, err)
+
+		setPreviousEndUser := func(t *testing.T, customSource string) {
+			_, err := ds.SetOrUpdateIDPHostDeviceMapping(ctx, host.ID, "admin-set@example.com")
+			require.NoError(t, err)
+			_, err = ds.SetOrUpdateCustomHostDeviceMapping(ctx, host.ID, "previous-custom@example.com", customSource)
+			require.NoError(t, err)
+			_, err = ds.AssociateHostMDMIdPAccount(ctx, host.UUID, acct.UUID)
+			require.NoError(t, err)
+			_, err = ds.SetOrUpdateHostSCIMUserMapping(ctx, host.ID, scimUserID)
+			require.NoError(t, err)
+			hourAgo := time.Now().Add(-time.Hour)
+			ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+				if _, err := q.ExecContext(ctx, `UPDATE host_emails SET created_at = ?, updated_at = ? WHERE host_id = ?`, hourAgo, hourAgo, host.ID); err != nil {
+					return err
+				}
+				if _, err := q.ExecContext(ctx, `UPDATE host_mdm_idp_accounts SET updated_at = ? WHERE host_uuid = ?`, hourAgo, host.UUID); err != nil {
+					return err
+				}
+				_, err := q.ExecContext(ctx, `UPDATE host_scim_user SET created_at = ? WHERE host_id = ?`, hourAgo, host.ID)
+				return err
+			})
+		}
+		endUserRows := func(t *testing.T) (emails, idpAccounts, scim int) {
+			ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+				if err := sqlx.GetContext(ctx, q, &emails, `SELECT COUNT(*) FROM host_emails WHERE host_id = ?`, host.ID); err != nil {
+					return err
+				}
+				if err := sqlx.GetContext(ctx, q, &idpAccounts, `SELECT COUNT(*) FROM host_mdm_idp_accounts WHERE host_uuid = ?`, host.UUID); err != nil {
+					return err
+				}
+				return sqlx.GetContext(ctx, q, &scim, `SELECT COUNT(*) FROM host_scim_user WHERE host_id = ?`, host.ID)
+			})
+			return emails, idpAccounts, scim
+		}
+
+		hostInfo := fleet.OrbitHostInfo{HardwareUUID: host.UUID, OsqueryIdentifier: *host.OsqueryHostID, Platform: "windows"}
+		orbitOpts := func(extra ...fleet.DatastoreEnrollOrbitOption) []fleet.DatastoreEnrollOrbitOption {
+			return append([]fleet.DatastoreEnrollOrbitOption{fleet.WithEnrollOrbitMDMEnabled(true), fleet.WithEnrollOrbitHostInfo(hostInfo)},
+				extra...)
+		}
+
+		setPreviousEndUser(t, fleet.DeviceMappingCustomOverride)
+		resetUUID, err := enqueue(t, host, resetLocURI)
+		require.NoError(t, err)
+		reset, err := ds.ClearEndUserAfterWindowsReset(ctx, orbitOpts()...)
+		require.NoError(t, err)
+		assert.False(t, reset, "not acknowledged yet")
+		emails, idpAccounts, scim := endUserRows(t)
+		assert.Equal(t, []int{2, 1, 1}, []int{emails, idpAccounts, scim})
+
+		ack(t, enrolled, resetUUID, "200")
+		// The device acknowledged a while before the next user signs in.
+		ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+			_, err := q.ExecContext(ctx, `UPDATE windows_mdm_command_results SET created_at = ? WHERE command_uuid = ?`,
+				time.Now().Add(-time.Minute), resetUUID)
+			return err
+		})
+
+		// Enrollments that EnrollOrbit refuses leave the end user alone.
+		otherHost, otherEnrolled := newEnrolledHost(t)
+		require.NoError(t, ds.MintWindowsMDMOneTimeEnrollSecret(ctx, otherEnrolled.ID))
+		otherSecret, err := ds.GetLiveWindowsMDMOneTimeEnrollSecret(ctx, otherEnrolled.ID)
+		require.NoError(t, err)
+		otherSecretRow, err := ds.GetHostOneTimeEnrollSecret(ctx, otherSecret)
+		require.NoError(t, err)
+		androidHost := newOneTimeSecretAndroidHost(t, ds, nil)
+		androidSecret, err := ds.MintAndroidOneTimeEnrollSecret(ctx, androidHost.ID)
+		require.NoError(t, err)
+		androidSecretRow, err := ds.GetHostOneTimeEnrollSecret(ctx, androidSecret)
+		require.NoError(t, err)
+		ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+			_, err := q.ExecContext(ctx, `UPDATE android_devices SET enterprise_specific_id = ? WHERE host_id = ?`, host.UUID, androidHost.ID)
+			return err
+		})
+		for name, opts := range map[string][]fleet.DatastoreEnrollOrbitOption{
+			"shared secret for an MDM host":        orbitOpts(fleet.WithEnrollOrbitRejectSharedSecretForWindowsMDMHosts(true)),
+			"another enrollment's one-time secret": orbitOpts(fleet.WithEnrollOrbitOneTimeEnrollSecret(otherSecretRow.ID)),
+			"another host's identity certificate": orbitOpts(fleet.WithEnrollOrbitIdentityCert(
+				&types.HostIdentityCertificate{SerialNumber: 1, HostID: &otherHost.ID},
+			)),
+			"an Android device's one-time secret": orbitOpts(fleet.WithEnrollOrbitOneTimeEnrollSecret(androidSecretRow.ID)),
+			"an Android device's identifier":      orbitOpts(fleet.WithEnrollOrbitRejectSharedSecretForAndroidMDMHosts(true)),
+		} {
+			reset, err = ds.ClearEndUserAfterWindowsReset(ctx, opts...)
+			require.NoError(t, err, name)
+			assert.False(t, reset, name)
+		}
+		emails, idpAccounts, scim = endUserRows(t)
+		assert.Equal(t, []int{2, 1, 1}, []int{emails, idpAccounts, scim})
+
+		reset, err = ds.ClearEndUserAfterWindowsReset(ctx, orbitOpts()...)
+		require.NoError(t, err)
+		assert.True(t, reset)
+		emails, idpAccounts, scim = endUserRows(t)
+		assert.Equal(t, []int{0, 0, 0}, []int{emails, idpAccounts, scim})
+
+		// The next user signs in, and fleetd reports its end user email, while the reset is still recorded: both stay.
+		_, err = ds.AssociateHostMDMIdPAccount(ctx, host.UUID, acct.UUID)
+		require.NoError(t, err)
+		_, err = ds.SetOrUpdateCustomHostDeviceMapping(ctx, host.ID, "next-custom@example.com", fleet.DeviceMappingCustomInstaller)
+		require.NoError(t, err)
+		reset, err = ds.ClearEndUserAfterWindowsReset(ctx, orbitOpts()...)
+		require.NoError(t, err)
+		assert.True(t, reset)
+		emails, idpAccounts, _ = endUserRows(t)
+		assert.Equal(t, []int{2, 1}, []int{emails, idpAccounts})
+
+		// MDM re-enrollment of the same device clears the end user along with the reset status, and fleetd enrolling after it
+		// counts as a first enrollment. Without a reset, fleetd's enrollment stays.
+		setPreviousEndUser(t, fleet.DeviceMappingCustomInstaller)
+		reEnroll := func(t *testing.T, h *fleet.Host, e *fleet.MDMWindowsEnrolledDevice) (previouslyOrbitEnrolled bool) {
+			ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+				_, err := q.ExecContext(ctx, `UPDATE hosts SET orbit_node_key = ? WHERE id = ?`, uuid.NewString(), h.ID)
+				return err
+			})
+			_, err := ds.MDMWindowsDeleteEnrolledDeviceOnReenrollment(ctx, e.MDMHardwareID)
+			require.NoError(t, err)
+			previouslyOrbitEnrolled, err = ds.HostPreviouslyOrbitEnrolled(ctx,
+				fleet.OrbitHostInfo{HardwareUUID: h.UUID, OsqueryIdentifier: *h.OsqueryHostID, Platform: "windows"}, true)
+			require.NoError(t, err)
+			return previouslyOrbitEnrolled
+		}
+		// fleetd sends the same email again after the acknowledgment: it belongs to the next user.
+		_, err = ds.SetOrUpdateCustomHostDeviceMapping(ctx, host.ID, "previous-custom@example.com", fleet.DeviceMappingCustomInstaller)
+		require.NoError(t, err)
+		assert.False(t, reEnroll(t, host, enrolled))
+		emails, idpAccounts, scim = endUserRows(t)
+		assert.Equal(t, []int{1, 0, 0}, []int{emails, idpAccounts, scim})
+		requireStatus(t, host, fleet.DeviceStatusUnlocked, fleet.PendingActionNone)
+		assert.True(t, reEnroll(t, otherHost, otherEnrolled))
+	})
+
+	t.Run("re-enrollment after an acknowledged wipe or reset forgets the agent", func(t *testing.T) {
+		// The device comes back without its agent, so it can claim its host again by the identifiers it reports.
+		for _, tc := range []struct {
+			name              string
+			locURI            string
+			statusCode        string
+			wantAgentEnrolled bool
+		}{
+			{name: "acknowledged wipe", locURI: wipeLocURI, statusCode: "200"},
+			{name: "acknowledged reset", locURI: resetLocURI, statusCode: "200"},
+			{name: "failed wipe", locURI: wipeLocURI, statusCode: "500", wantAgentEnrolled: true},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				host, enrolled := newEnrolledHost(t)
+				ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+					_, err := q.ExecContext(ctx, `UPDATE hosts SET orbit_node_key = ? WHERE id = ?`, uuid.NewString(), host.ID)
+					return err
+				})
+				cmdUUID, err := enqueue(t, host, tc.locURI)
+				require.NoError(t, err)
+				ack(t, enrolled, cmdUUID, tc.statusCode)
+
+				agentEnrolled, err := ds.HostAgentEnrolled(ctx, host.ID)
+				require.NoError(t, err)
+				require.True(t, agentEnrolled, "the agent is forgotten only when the device re-enrolls")
+				_, err = ds.MDMWindowsDeleteEnrolledDeviceOnReenrollment(ctx, enrolled.MDMHardwareID)
+				require.NoError(t, err)
+				agentEnrolled, err = ds.HostAgentEnrolled(ctx, host.ID)
+				require.NoError(t, err)
+				assert.Equal(t, tc.wantAgentEnrolled, agentEnrolled)
+			})
+		}
 	})
 }
 
@@ -6193,17 +6698,18 @@ func testWindowsMDMManagedSCEPCertificates(t *testing.T, ds *Datastore) {
 			require.NoError(t, err)
 			assert.Nil(t, profile)
 
-			err = ds.BulkUpsertMDMWindowsHostProfiles(ctx, []*fleet.MDMWindowsBulkUpsertHostProfilePayload{
-				{
-					ProfileUUID:   initialCP.ProfileUUID,
-					ProfileName:   initialCP.Name,
-					HostUUID:      host.UUID,
-					Status:        &fleet.MDMDeliveryPending,
-					OperationType: fleet.MDMOperationTypeInstall,
-					CommandUUID:   "command-uuid",
-					Checksum:      []byte("checksum"),
+			err = ds.BulkUpsertMDMWindowsHostProfiles(
+				ctx, []*fleet.MDMWindowsBulkUpsertHostProfilePayload{
+					{
+						ProfileUUID:   initialCP.ProfileUUID,
+						ProfileName:   initialCP.Name,
+						HostUUID:      host.UUID,
+						Status:        &fleet.MDMDeliveryPending,
+						OperationType: fleet.MDMOperationTypeInstall,
+						CommandUUID:   "command-uuid",
+						Checksum:      []byte("checksum"),
+					},
 				},
-			},
 			)
 			require.NoError(t, err)
 
@@ -9360,6 +9866,194 @@ func testWindowsPerHostReconcileLoaders(t *testing.T, ds *Datastore) {
 	require.NotEmpty(t, row.Checksum)
 }
 
+func testReconcileWindowsProfilesDuplicateHostUUID(t *testing.T, ds *Datastore) {
+	ctx := t.Context()
+	enableWindowsMDMForReconcileTest(ctx, t, ds)
+
+	team, err := ds.NewTeam(ctx, &fleet.Team{Name: "dup-uuid-fleet-a"})
+	require.NoError(t, err)
+	profUUID := InsertWindowsProfileForTest(t, ds, team.ID)
+
+	newHost := func(name, hostUUID string, teamID *uint) *fleet.Host {
+		opts := []test.NewHostOption{test.WithPlatform("windows")}
+		if teamID != nil {
+			opts = append(opts, test.WithTeamID(*teamID))
+		}
+		return test.NewHost(t, ds, name, "10.0.0.1", name+"-key", hostUUID, time.Now(), opts...)
+	}
+	setMDMEnrolled := func(h *fleet.Host, enrolled bool) {
+		serverURL, name := "https://example.com", fleet.WellKnownMDMFleet
+		if !enrolled {
+			serverURL, name = "", ""
+		}
+		require.NoError(t, ds.SetOrUpdateMDMData(ctx, h.ID, false, enrolled, serverURL, false, name, "",
+			fleet.PersonalEnrollmentTypeNone))
+	}
+
+	requireReconcilesRow := func(t *testing.T, hostUUID string, want *fleet.Host) {
+		hosts, _, _, _, err := ds.GetWindowsProfileReconcileSnapshot(ctx, "", 10_000)
+		require.NoError(t, err)
+		var batchIDs []uint
+		for _, h := range hosts {
+			if h.UUID == hostUUID {
+				batchIDs = append(batchIDs, h.HostID)
+			}
+		}
+		assert.Equal(t, []uint{want.ID}, batchIDs, "full batch")
+
+		var pagedIDs []uint
+		cursor := ""
+		for range 1000 {
+			page, _, _, _, err := ds.GetWindowsProfileReconcileSnapshot(ctx, cursor, 1)
+			require.NoError(t, err)
+			if len(page) == 0 {
+				break
+			}
+			if page[0].UUID == hostUUID {
+				pagedIDs = append(pagedIDs, page[0].HostID)
+			}
+			cursor = page[0].UUID
+		}
+		assert.Equal(t, []uint{want.ID}, pagedIDs, "pages of one host")
+
+		perHost, err := ds.GetWindowsMDMHostForReconcile(ctx, hostUUID)
+		require.NoError(t, err)
+		require.NotNil(t, perHost)
+		assert.Equal(t, want.ID, perHost.HostID, "per-host loader")
+	}
+
+	verbs := func(hostUUID string) []string {
+		var out []string
+		for _, raw := range rawWindowsCommandsForHost(t, ds, hostUUID) {
+			if strings.Contains(raw, "<Delete>") {
+				out = append(out, "Delete")
+			} else {
+				out = append(out, "Install")
+			}
+		}
+		slices.Sort(out)
+		return out
+	}
+	// Mirrors what a device ack of every sent command leaves behind: an install becomes verified and a remove's row is deleted.
+	ack := func() {
+		ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+			if _, err := q.ExecContext(ctx, `DELETE FROM host_mdm_windows_profiles WHERE operation_type = ? AND status = ?`,
+				fleet.MDMOperationTypeRemove, fleet.MDMDeliveryPending); err != nil {
+				return err
+			}
+			_, err := q.ExecContext(ctx, `UPDATE host_mdm_windows_profiles SET status = ? WHERE status = ?`,
+				fleet.MDMDeliveryVerified, fleet.MDMDeliveryPending)
+			return err
+		})
+	}
+	requireOneDelivery := func(t *testing.T, hostUUID string, wantFirst []string) {
+		require.NoError(t, service.ReconcileWindowsProfiles(ctx, ds, ds.logger, false))
+		ack()
+		require.Equal(t, wantFirst, verbs(hostUUID), "tick 1")
+		for tick := 2; tick <= 4; tick++ {
+			require.NoError(t, service.ReconcileWindowsProfiles(ctx, ds, ds.logger, false))
+			ack()
+			assert.Equal(t, wantFirst, verbs(hostUUID), "tick %d enqueued a command after the first delivery was acked", tick)
+		}
+	}
+
+	t.Run("newest row on the fleet with the profile", func(t *testing.T) {
+		sharedUUID := strings.ToUpper(uuid.NewString())
+		hNoTeam := newHost("dup-a-no-team", sharedUUID, nil)
+		windowsEnroll(t, ds, hNoTeam)
+		hTeam := newHost("dup-a-fleet-a", sharedUUID, &team.ID)
+		setMDMEnrolled(hTeam, true)
+		other := newHost("dup-a-other", strings.ToUpper(uuid.NewString()), &team.ID)
+		windowsEnroll(t, ds, other)
+
+		requireReconcilesRow(t, sharedUUID, hTeam)
+		requireOneDelivery(t, sharedUUID, []string{"Install"})
+		assert.Equal(t, []string{"Install"}, verbs(other.UUID), "a host with its own UUID gets the profile once")
+	})
+
+	t.Run("newest row on a fleet without the profile", func(t *testing.T) {
+		sharedUUID := strings.ToUpper(uuid.NewString())
+		hTeam := newHost("dup-b-fleet-a", sharedUUID, &team.ID)
+		windowsEnroll(t, ds, hTeam)
+		installWindowsProfilesAsVerified(t, ds, []string{sharedUUID}, []string{profUUID})
+		hNoTeam := newHost("dup-b-no-team", sharedUUID, nil)
+		setMDMEnrolled(hNoTeam, true)
+
+		requireReconcilesRow(t, sharedUUID, hNoTeam)
+		requireOneDelivery(t, sharedUUID, []string{"Delete"})
+	})
+
+	t.Run("newest row not enrolled in MDM", func(t *testing.T) {
+		sharedUUID := strings.ToUpper(uuid.NewString())
+		hTeam := newHost("dup-c-fleet-a", sharedUUID, &team.ID)
+		windowsEnroll(t, ds, hTeam)
+		hNoTeam := newHost("dup-c-no-team", sharedUUID, nil)
+		setMDMEnrolled(hNoTeam, false)
+
+		requireReconcilesRow(t, sharedUUID, hTeam)
+		requireOneDelivery(t, sharedUUID, []string{"Install"})
+	})
+
+	t.Run("older row with the fleetd host identifier", func(t *testing.T) {
+		sharedUUID := strings.ToUpper(uuid.NewString())
+		hFleetd := newHost("dup-g-fleetd", sharedUUID, &team.ID)
+		windowsEnroll(t, ds, hFleetd)
+		ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+			_, err := q.ExecContext(ctx, `UPDATE hosts SET osquery_host_id = uuid WHERE id = ?`, hFleetd.ID)
+			return err
+		})
+		hNewer := newHost("dup-g-newer", sharedUUID, nil)
+		setMDMEnrolled(hNewer, true)
+
+		requireReconcilesRow(t, sharedUUID, hFleetd)
+		requireOneDelivery(t, sharedUUID, []string{"Install"})
+	})
+
+	t.Run("older row without a host identifier", func(t *testing.T) {
+		sharedUUID := strings.ToUpper(uuid.NewString())
+		hOld := newHost("dup-h-old", sharedUUID, nil)
+		windowsEnroll(t, ds, hOld)
+		ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+			_, err := q.ExecContext(ctx, `UPDATE hosts SET osquery_host_id = NULL WHERE id = ?`, hOld.ID)
+			return err
+		})
+		hNew := newHost("dup-h-new", sharedUUID, &team.ID)
+		setMDMEnrolled(hNew, true)
+
+		requireReconcilesRow(t, sharedUUID, hNew)
+		requireOneDelivery(t, sharedUUID, []string{"Install"})
+	})
+
+	t.Run("rows whose UUIDs differ only in letter case", func(t *testing.T) {
+		for _, olderLower := range []bool{true, false} {
+			hostUUID := strings.ToUpper(uuid.NewString())
+			olderUUID, newerUUID := strings.ToLower(hostUUID), hostUUID
+			if !olderLower {
+				olderUUID, newerUUID = newerUUID, olderUUID
+			}
+			hOld := newHost(fmt.Sprintf("dup-e-old-%t", olderLower), olderUUID, &team.ID)
+			windowsEnroll(t, ds, hOld)
+			installWindowsProfilesAsVerified(t, ds, []string{olderUUID}, []string{profUUID})
+			hNew := newHost(fmt.Sprintf("dup-e-new-%t", olderLower), newerUUID, &team.ID)
+			setMDMEnrolled(hNew, true)
+
+			requireReconcilesRow(t, newerUUID, hNew)
+			requireOneDelivery(t, newerUUID, []string{"Install"})
+		}
+	})
+
+	t.Run("newest row on another platform", func(t *testing.T) {
+		sharedUUID := strings.ToUpper(uuid.NewString())
+		hTeam := newHost("dup-d-fleet-a", sharedUUID, &team.ID)
+		windowsEnroll(t, ds, hTeam)
+		hMac := test.NewHost(t, ds, "dup-d-mac", "10.0.0.1", "dup-d-mac-key", sharedUUID, time.Now(), test.WithPlatform("darwin"))
+		setMDMEnrolled(hMac, true)
+
+		requireReconcilesRow(t, sharedUUID, hTeam)
+		requireOneDelivery(t, sharedUUID, []string{"Install"})
+	})
+}
+
 func testMDMWindowsSetEnrollmentFleetdPresent(t *testing.T, ds *Datastore) {
 	ctx := t.Context()
 	fleetdPresent := func(t *testing.T, device *fleet.MDMWindowsEnrolledDevice) bool {
@@ -9842,6 +10536,80 @@ func testWindowsProfileRetryOnDeviceFailure(t *testing.T, ds *Datastore) {
 
 	// Terminal failures must reach the rollup that GetMDMWindowsProfilesSummary reads.
 	require.Equal(t, string(fleet.MDMDeliveryFailed), readWindowsProfilesStatusRollup(t, ds)[host.UUID])
+}
+
+func testMDMWindowsFailUndeliverableCommand(t *testing.T, ds *Datastore) {
+	ctx := t.Context()
+	device := createEnrolledDevice(t, ds)
+	// The same command and profile are pending for another host, which must be left alone.
+	other := createEnrolledDevice(t, ds)
+
+	cmd := &fleet.MDMWindowsCommand{
+		CommandUUID:  uuid.NewString(),
+		RawCommand:   []byte(`<Replace><CmdID>c</CmdID><Item><Target><LocURI>./Device/A</LocURI></Target></Item></Replace>`),
+		TargetLocURI: "./Device/A",
+	}
+	require.NoError(t, ds.MDMWindowsInsertCommandForHosts(ctx, []string{device.MDMDeviceID, other.MDMDeviceID}, cmd))
+
+	const profileUUID = "w-undeliverable"
+	pending := fleet.MDMDeliveryPending
+	var profiles []*fleet.MDMWindowsBulkUpsertHostProfilePayload
+	for _, d := range []*fleet.MDMWindowsEnrolledDevice{device, other} {
+		profiles = append(profiles, &fleet.MDMWindowsBulkUpsertHostProfilePayload{
+			ProfileUUID:   profileUUID,
+			ProfileName:   "undeliverable",
+			HostUUID:      d.HostUUID,
+			CommandUUID:   cmd.CommandUUID,
+			OperationType: fleet.MDMOperationTypeInstall,
+			Status:        &pending,
+			Checksum:      []byte{1},
+		})
+	}
+	require.NoError(t, ds.BulkUpsertMDMWindowsHostProfiles(ctx, profiles))
+
+	const reason = `Fleet couldn't deliver the command: <a> & "b"`
+	require.NoError(t, ds.MDMWindowsFailUndeliverableCommand(ctx, device, cmd.CommandUUID, reason))
+
+	pendingCmds, err := ds.MDMWindowsGetPendingCommands(ctx, device.ID)
+	require.NoError(t, err)
+	require.Empty(t, pendingCmds)
+	pendingCmds, err = ds.MDMWindowsGetPendingCommands(ctx, other.ID)
+	require.NoError(t, err)
+	require.Len(t, pendingCmds, 1)
+
+	results, err := ds.GetMDMWindowsCommandResults(ctx, cmd.CommandUUID, device.HostUUID)
+	require.NoError(t, err)
+	require.Len(t, results, 1)
+	require.Equal(t, syncml.CmdStatusBadRequest, results[0].Status)
+	var resp struct {
+		Status struct {
+			CmdRef string `xml:"CmdRef"`
+			Data   string `xml:"Data"`
+			Reason string `xml:"Item>Data"`
+		} `xml:"SyncBody>Status"`
+	}
+	require.NoError(t, xml.Unmarshal(results[0].Result, &resp), "the response must be valid SyncML: %s", results[0].Result)
+	require.Equal(t, cmd.CommandUUID, resp.Status.CmdRef)
+	require.Equal(t, syncml.CmdStatusBadRequest, resp.Status.Data)
+	require.Equal(t, reason, resp.Status.Reason)
+	// The UI shows the raw response, so only what XML requires is escaped.
+	require.Contains(t, string(results[0].Result), `couldn't deliver the command: &lt;a&gt; &amp; "b"`)
+
+	// The profile goes back for another try, like one the device rejected.
+	status, detail, retries := readWindowsHostProfile(t, ds, device.HostUUID, profileUUID)
+	require.Empty(t, status)
+	require.Empty(t, detail)
+	require.Equal(t, 1, retries)
+	status, _, retries = readWindowsHostProfile(t, ds, other.HostUUID, profileUUID)
+	require.Equal(t, fleet.MDMDeliveryPending, status)
+	require.Zero(t, retries)
+
+	// A command that's no longer pending is left alone.
+	require.NoError(t, ds.MDMWindowsFailUndeliverableCommand(ctx, device, cmd.CommandUUID, "a later reason"))
+	var responses int
+	require.NoError(t, sqlx.GetContext(ctx, ds.reader(ctx), &responses,
+		`SELECT COUNT(*) FROM windows_mdm_responses WHERE enrollment_id = ?`, device.ID))
+	require.Equal(t, 1, responses)
 }
 
 func testMDMWindowsConflictingEnrollmentHardwareID(t *testing.T, ds *Datastore) {

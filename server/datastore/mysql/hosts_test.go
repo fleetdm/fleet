@@ -8,9 +8,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"math/rand"
+	"maps"
 	"os"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -31,6 +32,7 @@ import (
 	microsoft_mdm "github.com/fleetdm/fleet/v4/server/mdm/microsoft"
 	"github.com/fleetdm/fleet/v4/server/mdm/nanodep/godep"
 	common_mysql "github.com/fleetdm/fleet/v4/server/platform/mysql"
+	"github.com/fleetdm/fleet/v4/server/platform/mysql/testing_utils"
 	"github.com/fleetdm/fleet/v4/server/ptr"
 	"github.com/fleetdm/fleet/v4/server/test"
 	"github.com/google/uuid"
@@ -83,7 +85,6 @@ func TestHosts(t *testing.T) {
 		{"DeleteWithSoftware", testHostsDeleteWithSoftware},
 		{"MDMAppleEnrollmentPermissions", testHostMDMAppleEnrollmentPermissions},
 		{"SaveHostPackStatsDB", testSaveHostPackStatsDB},
-		{"SavePackStatsOverwrites", testHostsSavePackStatsOverwrites},
 		{"WithTeamPackStats", testHostsWithTeamPackStats},
 		{"Delete", testHostsDelete},
 		{"HostListOptionsTeamFilter", testHostListOptionsTeamFilter},
@@ -118,10 +119,12 @@ func TestHosts(t *testing.T) {
 		{"MarkSeenMany", testHostsMarkSeenMany},
 		{"CleanupIncoming", testHostsCleanupIncoming},
 		{"IDsByIdentifier", testHostIDsByIdentifier},
+		{"IDsByLabelIdentifier", testHostIDsByLabelIdentifier},
 		{"Additional", testHostsAdditional},
 		{"ByIdentifier", testHostsByIdentifier},
 		{"ByUUID", testHostsByUUID},
 		{"HostLiteByIdentifierAndID", testHostLiteByIdentifierAndID},
+		{"HostIDByIdentifier", testHostIDByIdentifier},
 		{"AddToTeam", testHostsAddToTeam},
 		{"SaveUsers", testHostsSaveUsers},
 		{"SaveHostUsers", testHostsSaveHostUsers},
@@ -129,7 +132,6 @@ func TestHosts(t *testing.T) {
 		{"TotalAndUnseenSince", testHostsTotalAndUnseenSince},
 		{"ListByPolicy", testHostsListByPolicy},
 		{"SaveTonsOfUsers", testHostsUpdateTonsOfUsers},
-		{"SavePackStatsConcurrent", testHostsSavePackStatsConcurrent},
 		{"LoadHostByNodeKeyLoadsDisk", testLoadHostByNodeKeyLoadsDisk},
 		{"LoadHostByNodeKeyUsesStmt", testLoadHostByNodeKeyUsesStmt},
 		{"HostsListBySoftware", testHostsListBySoftware},
@@ -137,6 +139,7 @@ func TestHosts(t *testing.T) {
 		{"HostsListBySoftwareChangedAt", testHostsListBySoftwareChangedAt},
 		{"HostsListByOperatingSystemID", testHostsListByOperatingSystemID},
 		{"HostsListByOSNameAndVersion", testHostsListByOSNameAndVersion},
+		{"HostsOSNameAndVersionLoaders", testHostsOSNameAndVersionLoaders},
 		{"HostsListByVulnerability", testHostsListByVulnerability},
 		{"HostsListByDiskEncryptionStatus", testHostsListMacOSSettingsDiskEncryptionStatus},
 		{"HostsListFailingPolicies", printReadsInTest(testHostsListFailingPolicies)},
@@ -151,8 +154,6 @@ func TestHosts(t *testing.T) {
 		{"TeamHostsExpiration", testTeamHostsExpiration},
 		{"TeamHostsExpirationBatchSize", testTeamHostsExpirationBatchSize},
 		{"HostsIncludesScheduledQueriesInPackStats", testHostsIncludesScheduledQueriesInPackStats},
-		{"HostsAllPackStats", testHostsAllPackStats},
-		{"HostsPackStatsMultipleHosts", testHostsPackStatsMultipleHosts},
 		{"HostsPackStatsNoDuplication", testHostsPackStatsNoDuplication},
 		{"HostsPackStatsForPlatform", testHostsPackStatsForPlatform},
 		{"HostsReadsLessRows", testHostsReadsLessRows},
@@ -174,6 +175,8 @@ func TestHosts(t *testing.T) {
 		{"GetDeviceAuthToken", testHostsGetDeviceAuthToken},
 		{"SetOrUpdateDeviceAuthToken", testHostsSetOrUpdateDeviceAuthToken},
 		{"OSVersions", testOSVersions},
+		{"OSVersionsArchLinux", testOSVersionsArchLinux},
+		{"OSVersionsStoredFormat", testOSVersionsStoredFormat},
 		{"DeleteHosts", testHostsDeleteHosts},
 		{"DeleteHostsIdPAccounts", testHostsDeleteHostsIdPAccounts},
 		{"HostIDsByOSVersion", testHostIDsByOSVersion},
@@ -197,6 +200,7 @@ func TestHosts(t *testing.T) {
 		{"LUKS", testLUKSDatastoreFunctions},
 		{"EnrollOrbit", testHostsEnrollOrbit},
 		{"HostPreviouslyOrbitEnrolled", testHostPreviouslyOrbitEnrolled},
+		{"EnrollSerialMatch", testHostsEnrollSerialMatch},
 		{"OtherMDMHostIDWithUUID", testOtherMDMHostIDWithUUID},
 		{"HostsEnrollOrbitWithPlatformLike", testHostsEnrollOrbitWithPlatformLike},
 		{"EnrollUpdatesMissingInfo", testHostsEnrollUpdatesMissingInfo},
@@ -205,10 +209,12 @@ func TestHosts(t *testing.T) {
 		{"GetMatchingHostSerials", testGetMatchingHostSerials},
 		{"ListHostsLiteByIDs", testHostsListHostsLiteByIDs},
 		{"ListHostsWithPagination", testListHostsWithPagination},
+		{"ListHostsSortedPagesMatchFullList", testListHostsSortedPagesMatchFullList},
 		{"HostHealth", testHostHealth},
 		{"GetHostOrbitInfo", testGetHostOrbitInfo},
 		{"HostnamesByIdentifiers", testHostnamesByIdentifiers},
 		{"HostsAddToTeamCleansUpTeamQueryResults", testHostsAddToTeamCleansUpTeamQueryResults},
+		{"HostsAddToTeamQueryResultsCleanupLeavesOtherHosts", testHostsAddToTeamQueryResultsCleanupLeavesOtherHosts},
 		{"UpdateHostIssues", testUpdateHostIssues},
 		{"ListUpcomingHostMaintenanceWindows", testListUpcomingHostMaintenanceWindows},
 		{"GetHostEmails", testGetHostEmails},
@@ -347,25 +353,12 @@ func testUpdateHost(t *testing.T, ds *Datastore, updateHostFunc func(context.Con
 	require.NoError(t, err)
 	assert.Nil(t, reloaded.TeamID, "UpdateHost must not resurrect a team_id that was cleared by a concurrent transfer")
 
-	p, err := ds.NewPack(context.Background(), &fleet.Pack{
-		Name:    t.Name(),
-		HostIDs: []uint{host.ID},
-	})
-	require.NoError(t, err)
-
 	err = ds.DeleteHost(context.Background(), host.ID)
 	require.NoError(t, err)
-
-	newP, err := ds.Pack(context.Background(), p.ID)
-	require.NoError(t, err)
-	require.Empty(t, newP.Hosts)
 
 	host, err = ds.Host(context.Background(), host.ID)
 	assert.NotNil(t, err)
 	assert.Nil(t, host)
-
-	err = ds.DeletePack(context.Background(), newP.Name)
-	require.NoError(t, err)
 }
 
 func testHostMDMAppleEnrollmentPermissions(t *testing.T, ds *Datastore) {
@@ -445,156 +438,89 @@ func testHostsDeleteWithSoftware(t *testing.T, ds *Datastore) {
 	assert.Nil(t, host)
 }
 
-func testSaveHostPackStatsDB(t *testing.T, ds *Datastore) {
-	host, err := ds.NewHost(context.Background(), &fleet.Host{
-		DetailUpdatedAt: time.Now(),
-		LabelUpdatedAt:  time.Now(),
-		PolicyUpdatedAt: time.Now(),
-		SeenTime:        time.Now(),
-		NodeKey:         ptr.String("1"),
-		UUID:            "1",
-		Hostname:        "foo.local",
-		PrimaryIP:       "192.168.1.1",
-		PrimaryMac:      "30-65-EC-6F-C4-58",
-		Platform:        "darwin",
+// Report IDs are resolved on the primary: a report that hasn't reached the
+// replica yet must still get its stats.
+func TestSaveHostPackStatsReadsPrimary(t *testing.T) {
+	opts := &testing_utils.DatastoreTestOptions{DummyReplica: true}
+	ds := CreateMySQLDSWithOptions(t, opts)
+	ctx := t.Context()
+
+	host := test.NewHost(t, ds, "foo.local", "192.168.1.1", "1", "1", time.Now())
+	report, err := ds.NewQuery(ctx, &fleet.Query{
+		Name:     "time",
+		Query:    "select * from time",
+		Saved:    true,
+		Interval: 30,
+		Logging:  fleet.LoggingSnapshot,
 	})
 	require.NoError(t, err)
-	require.NotNil(t, host)
 
-	// Pack and query must exist for stats to save successfully
-	pack1, err := ds.NewPack(context.Background(), &fleet.Pack{
-		Name:    "test1",
-		HostIDs: []uint{host.ID},
-	})
-	require.NoError(t, err)
-	query1 := test.NewQuery(t, ds, nil, "time", "select * from time", 0, true)
-	squery1 := test.NewScheduledQuery(t, ds, pack1.ID, query1.ID, 30, true, true, "time-scheduled")
-	stats1 := []fleet.ScheduledQueryStats{
-		{
-			PackName:           pack1.Name,
-			ScheduledQueryName: squery1.Name,
-
-			ScheduledQueryID: squery1.ID,
-			QueryName:        query1.Name,
-			PackID:           pack1.ID,
-			AverageMemory:    8000,
-			Denylisted:       false,
-			Executions:       164,
-			Interval:         30,
-			LastExecuted:     time.Unix(1620325191, 0).UTC(),
-			OutputSize:       1337,
-			SystemTime:       150,
-			UserTime:         180,
-			WallTime:         0,
-		},
-	}
-
-	pack2, err := ds.NewPack(context.Background(), &fleet.Pack{
-		Name:    "test2",
-		HostIDs: []uint{host.ID},
-	})
-	require.NoError(t, err)
-	squery2 := test.NewScheduledQuery(t, ds, pack2.ID, query1.ID, 30, true, true, "time-scheduled")
-	query2 := test.NewQuery(t, ds, nil, "processes", "select * from processes", 0, true)
-	squery3 := test.NewScheduledQuery(t, ds, pack2.ID, query2.ID, 30, true, true, "processes")
-	stats2 := []fleet.ScheduledQueryStats{
-		{
-			PackName:           pack2.Name,
-			ScheduledQueryName: squery2.Name,
-
-			ScheduledQueryID: squery2.ID,
-			QueryName:        query1.Name,
-			PackID:           pack2.ID,
-			AverageMemory:    431,
-			Denylisted:       true,
-			Executions:       1,
-			Interval:         30,
-			LastExecuted:     time.Unix(980943843, 0).UTC(),
-			OutputSize:       134,
-			SystemTime:       1656,
-			UserTime:         18453,
-			WallTime:         10,
-		},
-		{
-			ScheduledQueryName: squery3.Name,
-			PackName:           pack2.Name,
-
-			ScheduledQueryID: squery3.ID,
-			QueryName:        query2.Name,
-			PackID:           pack2.ID,
-			AverageMemory:    8000,
-			Denylisted:       false,
-			Executions:       164,
-			Interval:         30,
-			LastExecuted:     time.Unix(1620325191, 0).UTC(),
-			OutputSize:       1337,
-			SystemTime:       150,
-			UserTime:         180,
-			WallTime:         0,
-		},
-	}
-
-	packStats := []fleet.PackStats{
-		{
-			PackName: "test1",
-			// Append an additional entry to be sure that receiving stats for a
-			// now-deleted query doesn't break saving. This extra entry should
-			// not be returned on loading the host.
-			QueryStats: append(stats1, fleet.ScheduledQueryStats{PackName: "foo", ScheduledQueryName: "bar"}),
-		},
-		{
-			PackName:   "test2",
-			QueryStats: stats2,
-		},
-	}
-
-	err = ds.SaveHostPackStats(context.Background(), host.TeamID, host.ID, packStats)
+	err = ds.SaveHostPackStats(ctx, nil, host.ID, []fleet.PackStats{{
+		PackName: "Global",
+		QueryStats: []fleet.ScheduledQueryStats{{
+			ScheduledQueryName: report.Name,
+			Executions:         3,
+			Interval:           30,
+			LastExecuted:       time.Unix(1620325191, 0).UTC(),
+		}},
+	}})
 	require.NoError(t, err)
 
-	host, err = ds.Host(context.Background(), host.ID)
-	require.NoError(t, err)
-
-	require.Len(t, host.PackStats, 2)
-	sort.Slice(host.PackStats, func(i, j int) bool {
-		return host.PackStats[i].PackName < host.PackStats[j].PackName
+	var executions []uint64
+	ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+		return sqlx.SelectContext(ctx, q, &executions,
+			`SELECT executions FROM scheduled_query_stats WHERE host_id = ? AND scheduled_query_id = ?`, host.ID, report.ID)
 	})
-
-	assert.Equal(t, host.PackStats[0].PackName, "test1")
-	// A new behavior is introduced with the new query model. If multiple scheduled queries
-	// with the same referenced query_id are executed in user packs, then only one of the results
-	// is gathered in Fleet.
-	assert.ElementsMatch(t, host.PackStats[0].QueryStats, []fleet.ScheduledQueryStats{
-		{
-			PackName:           pack1.Name,
-			ScheduledQueryName: squery1.Name,
-
-			ScheduledQueryID: squery1.ID,
-			QueryName:        query1.Name,
-			PackID:           pack1.ID,
-			//
-			// These are the values for the same query1 in the second pack (it overrides the first schedule stats).
-			//
-			AverageMemory: 431,
-			Denylisted:    true,
-			Executions:    1,
-			Interval:      30,
-			LastExecuted:  time.Unix(980943843, 0).UTC(),
-			OutputSize:    134,
-			SystemTime:    1656,
-			UserTime:      18453,
-			WallTime:      10000,
-		},
-	})
-	assert.Equal(t, host.PackStats[1].PackName, "test2")
-	// Server calculates WallTimeMs if WallTimeMs==0 coming in. (osquery wall_time -> wall_time_ms -> DB wall_time)
-	stats2[0].WallTime *= 1000
-	assert.ElementsMatch(t, host.PackStats[1].QueryStats, stats2)
+	require.Equal(t, []uint64{3}, executions)
 }
 
-// testHostsSavePackStatsOverwrites now behaves in a way that if two scheduled queries in a pack
-// reference the same query_id, then their stat values are overriden.
-func testHostsSavePackStatsOverwrites(t *testing.T, ds *Datastore) {
-	host, err := ds.NewHost(context.Background(), &fleet.Host{
+func TestGetOrInsertMDMSolutionDB(t *testing.T) {
+	ds := CreateMySQLDS(t)
+	ctx := t.Context()
+
+	getOrInsert := func(serverURL string) uint {
+		var id uint
+		err := ds.withTx(ctx, func(tx sqlx.ExtContext) error {
+			var err error
+			id, err = getOrInsertMDMSolutionDB(ctx, tx, serverURL, fleet.WellKnownMDMFleet)
+			return err
+		})
+		require.NoError(t, err)
+		return id
+	}
+
+	t.Run("inserts when missing, then reuses", func(t *testing.T) {
+		id := getOrInsert("https://a.example.com")
+		require.NotZero(t, id)
+		require.Equal(t, id, getOrInsert("https://a.example.com"))
+		require.NotEqual(t, id, getOrInsert("https://b.example.com"))
+	})
+
+	t.Run("row committed after the transaction snapshot", func(t *testing.T) {
+		const serverURL = "https://stale.example.com"
+		tx, err := ds.writer(ctx).BeginTxx(ctx, nil)
+		require.NoError(t, err)
+		defer func() { _ = tx.Rollback() }()
+
+		// Fix the REPEATABLE READ snapshot before the row exists.
+		var count int
+		require.NoError(t, sqlx.GetContext(ctx, tx, &count, `SELECT COUNT(*) FROM mobile_device_management_solutions`))
+
+		res, err := ds.writer(ctx).ExecContext(ctx, `INSERT INTO mobile_device_management_solutions (name, server_url) VALUES (?, ?)`,
+			fleet.WellKnownMDMFleet, serverURL)
+		require.NoError(t, err)
+		committedID, err := res.LastInsertId()
+		require.NoError(t, err)
+
+		id, err := getOrInsertMDMSolutionDB(ctx, tx, serverURL, fleet.WellKnownMDMFleet)
+		require.NoError(t, err)
+		require.EqualValues(t, committedID, id)
+	})
+}
+
+func testSaveHostPackStatsDB(t *testing.T, ds *Datastore) {
+	ctx := t.Context()
+	host, err := ds.NewHost(ctx, &fleet.Host{
 		DetailUpdatedAt: time.Now(),
 		LabelUpdatedAt:  time.Now(),
 		PolicyUpdatedAt: time.Now(),
@@ -609,146 +535,76 @@ func testHostsSavePackStatsOverwrites(t *testing.T, ds *Datastore) {
 	require.NoError(t, err)
 	require.NotNil(t, host)
 
-	// Pack and query must exist for stats to save successfully
-	pack1, err := ds.NewPack(context.Background(), &fleet.Pack{
-		Name:    "test1",
-		HostIDs: []uint{host.ID},
-	})
-	require.NoError(t, err)
-	query1 := test.NewQuery(t, ds, nil, "time", "select * from time", 0, true)
-	squery1 := test.NewScheduledQuery(t, ds, pack1.ID, query1.ID, 30, true, true, "time-scheduled")
-	pack2, err := ds.NewPack(context.Background(), &fleet.Pack{
-		Name:    "test2",
-		HostIDs: []uint{host.ID},
-	})
-	require.NoError(t, err)
-	squery2 := test.NewScheduledQuery(t, ds, pack2.ID, query1.ID, 30, true, true, "time-scheduled")
-	query2 := test.NewQuery(t, ds, nil, "processes", "select * from processes", 0, true)
+	query1 := test.NewQueryWithSchedule(t, ds, nil, "time", "select * from time", 0, true, 30, false)
+	query2 := test.NewQueryWithSchedule(t, ds, nil, "processes", "select * from processes", 0, true, 30, false)
 
-	execTime1 := time.Unix(1620325191, 0).UTC()
+	stats1 := fleet.ScheduledQueryStats{
+		ScheduledQueryName: query1.Name,
+		AverageMemory:      8000,
+		Denylisted:         false,
+		Executions:         164,
+		Interval:           30,
+		LastExecuted:       time.Unix(1620325191, 0).UTC(),
+		OutputSize:         1337,
+		SystemTime:         150,
+		UserTime:           180,
+		WallTime:           0,
+	}
+	stats2 := fleet.ScheduledQueryStats{
+		ScheduledQueryName: query2.Name,
+		AverageMemory:      431,
+		Denylisted:         true,
+		Executions:         1,
+		Interval:           30,
+		LastExecuted:       time.Unix(980943843, 0).UTC(),
+		OutputSize:         134,
+		SystemTime:         1656,
+		UserTime:           18453,
+		WallTime:           10,
+	}
 
 	packStats := []fleet.PackStats{
 		{
-			PackName: "test1",
-			QueryStats: []fleet.ScheduledQueryStats{
-				{
-					ScheduledQueryName: squery1.Name,
-					ScheduledQueryID:   squery1.ID,
-					QueryName:          query1.Name,
-					PackName:           pack1.Name,
-					PackID:             pack1.ID,
-					AverageMemory:      8000,
-					Denylisted:         false,
-					Executions:         164,
-					Interval:           30,
-					LastExecuted:       execTime1,
-					OutputSize:         1337,
-					SystemTime:         150,
-					UserTime:           180,
-					WallTime:           0,
-				},
-			},
+			PackName: "Global",
+			// Stats for a now-deleted report must not break saving.
+			QueryStats: []fleet.ScheduledQueryStats{stats1, stats2, {ScheduledQueryName: "deleted"}},
 		},
 		{
-			PackName: "test2",
-			QueryStats: []fleet.ScheduledQueryStats{
-				{
-					ScheduledQueryName: squery2.Name,
-					ScheduledQueryID:   squery2.ID,
-					QueryName:          query2.Name,
-					PackName:           pack2.Name,
-					PackID:             pack2.ID,
-					AverageMemory:      431,
-					Denylisted:         true,
-					Executions:         1,
-					Interval:           30,
-					LastExecuted:       execTime1,
-					OutputSize:         134,
-					SystemTime:         1656,
-					UserTime:           18453,
-					WallTime:           10,
-				},
-			},
+			// Stats for a pack that isn't Global or the host's team are ignored.
+			PackName:   "2017 pack",
+			QueryStats: []fleet.ScheduledQueryStats{{ScheduledQueryName: query1.Name, Executions: 1}},
 		},
 	}
 
-	err = ds.SaveHostPackStats(context.Background(), host.TeamID, host.ID, packStats)
+	err = ds.SaveHostPackStats(ctx, host.TeamID, host.ID, packStats)
 	require.NoError(t, err)
 
-	host, err = ds.Host(context.Background(), host.ID)
+	host, err = ds.Host(ctx, host.ID)
 	require.NoError(t, err)
 
-	sort.Slice(host.PackStats, func(i, j int) bool {
-		return host.PackStats[i].PackName < host.PackStats[j].PackName
-	})
+	require.Len(t, host.PackStats, 1)
+	require.Equal(t, "Global", host.PackStats[0].PackName)
 
-	require.Len(t, host.PackStats, 2)
-	assert.Equal(t, host.PackStats[0].PackName, "test1")
-	assert.Equal(t, execTime1, host.PackStats[0].QueryStats[0].LastExecuted)
-
-	execTime2 := execTime1.Add(24 * time.Hour)
-
-	packStats = []fleet.PackStats{
-		{
-			PackName: "test1",
-			QueryStats: []fleet.ScheduledQueryStats{
-				{
-					ScheduledQueryName: squery1.Name,
-					ScheduledQueryID:   squery1.ID,
-					QueryName:          query1.Name,
-					PackName:           pack1.Name,
-					PackID:             pack1.ID,
-					AverageMemory:      8000,
-					Denylisted:         false,
-					Executions:         164,
-					Interval:           30,
-					LastExecuted:       execTime2,
-					OutputSize:         1337,
-					SystemTime:         150,
-					UserTime:           180,
-					WallTime:           0,
-				},
-			},
-		},
-		{
-			PackName: "test2",
-			QueryStats: []fleet.ScheduledQueryStats{
-				{
-					ScheduledQueryName: squery2.Name,
-					ScheduledQueryID:   squery2.ID,
-					QueryName:          query2.Name,
-					PackName:           pack2.Name,
-					PackID:             pack2.ID,
-					AverageMemory:      431,
-					Denylisted:         true,
-					Executions:         1,
-					Interval:           30,
-					LastExecuted:       execTime1,
-					OutputSize:         134,
-					SystemTime:         1656,
-					UserTime:           18453,
-					WallTime:           10,
-				},
-			},
-		},
+	expected := func(q *fleet.Query, s fleet.ScheduledQueryStats) fleet.ScheduledQueryStats {
+		s.ScheduledQueryID = q.ID
+		s.QueryName = q.Name
+		s.PackName = "Global"
+		// Server calculates WallTimeMs if WallTimeMs==0 coming in. (osquery wall_time -> wall_time_ms -> DB wall_time)
+		s.WallTime *= 1000
+		return s
 	}
-	err = ds.SaveHostPackStats(context.Background(), host.TeamID, host.ID, packStats)
+	require.ElementsMatch(t, []fleet.ScheduledQueryStats{expected(query1, stats1), expected(query2, stats2)}, host.PackStats[0].QueryStats)
+
+	// Only the two resolved report stats are stored: nothing for the 2017 pack
+	// and no zero-ID row for the deleted report.
+	var rows int
+	err = sqlx.GetContext(ctx, ds.reader(ctx), &rows, `SELECT COUNT(*) FROM scheduled_query_stats WHERE host_id = ?`, host.ID)
 	require.NoError(t, err)
-
-	gotHost, err := ds.Host(context.Background(), host.ID)
-	require.NoError(t, err)
-
-	sort.Slice(gotHost.PackStats, func(i, j int) bool {
-		return gotHost.PackStats[i].PackName < gotHost.PackStats[j].PackName
-	})
-
-	require.Len(t, gotHost.PackStats, 2)
-	assert.Equal(t, gotHost.PackStats[0].PackName, "test1")
-	assert.Equal(t, execTime1, gotHost.PackStats[0].QueryStats[0].LastExecuted)
+	require.Equal(t, 2, rows)
 }
 
 func testHostsWithTeamPackStats(t *testing.T, ds *Datastore) {
-	host, err := ds.NewHost(context.Background(), &fleet.Host{
+	host, err := ds.NewHost(t.Context(), &fleet.Host{
 		DetailUpdatedAt: time.Now(),
 		LabelUpdatedAt:  time.Now(),
 		PolicyUpdatedAt: time.Now(),
@@ -763,45 +619,15 @@ func testHostsWithTeamPackStats(t *testing.T, ds *Datastore) {
 	require.NoError(t, err)
 	require.NotNil(t, host)
 
-	team, err := ds.NewTeam(context.Background(), &fleet.Team{
+	team, err := ds.NewTeam(t.Context(), &fleet.Team{
 		Name: "team1",
 	})
 	require.NoError(t, err)
-	require.NoError(t, ds.AddHostsToTeam(context.Background(), fleet.NewAddHostsToTeamParams(&team.ID, []uint{host.ID})))
+	require.NoError(t, ds.AddHostsToTeam(t.Context(), fleet.NewAddHostsToTeamParams(&team.ID, []uint{host.ID})))
 	host.TeamID = &team.ID
 	tpQuery := test.NewQueryWithSchedule(t, ds, &team.ID, "tp-time", "select * from time", 0, true, 30, true)
 
-	// Create a new pack and target to the host.
-	// Pack and query must exist for stats to save successfully
-	pack1, err := ds.NewPack(context.Background(), &fleet.Pack{
-		Name:    "test1",
-		HostIDs: []uint{host.ID},
-	})
-	require.NoError(t, err)
-	query1 := test.NewQuery(t, ds, nil, "time", "select * from time", 0, true)
-	squery1 := test.NewScheduledQuery(t, ds, pack1.ID, query1.ID, 30, true, true, "time-scheduled")
-	stats1 := []fleet.ScheduledQueryStats{
-		{
-			PackName:           pack1.Name,
-			ScheduledQueryName: squery1.Name,
-
-			QueryName:          query1.Name,
-			PackID:             pack1.ID,
-			DiscardData:        false,
-			AutomationsEnabled: false,
-			LastFetched:        nil,
-			AverageMemory:      8000,
-			Denylisted:         false,
-			Executions:         164,
-			Interval:           30,
-			LastExecuted:       time.Unix(1620325191, 0).UTC(),
-			OutputSize:         1337,
-			SystemTime:         150,
-			UserTime:           180,
-			WallTime:           0,
-		},
-	}
-	stats2 := []fleet.ScheduledQueryStats{
+	stats := []fleet.ScheduledQueryStats{
 		{
 			PackName:           fmt.Sprintf("team-%d", team.ID),
 			ScheduledQueryName: tpQuery.Name,
@@ -824,39 +650,21 @@ func testHostsWithTeamPackStats(t *testing.T, ds *Datastore) {
 	}
 
 	packStats := []fleet.PackStats{
-		{PackName: pack1.Name, QueryStats: stats1},
-		{PackName: fmt.Sprintf("team-%d", team.ID), QueryStats: stats2},
+		{PackName: fmt.Sprintf("team-%d", team.ID), QueryStats: stats},
+		// Stats for a pack that isn't Global or the host's team are ignored.
+		{PackName: "test1", QueryStats: []fleet.ScheduledQueryStats{{ScheduledQueryName: tpQuery.Name, Executions: 1}}},
 	}
-	err = ds.SaveHostPackStats(context.Background(), host.TeamID, host.ID, packStats)
+	err = ds.SaveHostPackStats(t.Context(), host.TeamID, host.ID, packStats)
 	require.NoError(t, err)
 
-	host, err = ds.Host(context.Background(), host.ID)
+	host, err = ds.Host(t.Context(), host.ID)
 	require.NoError(t, err)
 
-	require.Len(t, host.PackStats, 2)
-	sort.Sort(packStatsSlice(host.PackStats))
-
-	assert.Equal(t, host.PackStats[0].PackName, teamScheduleName(team))
-	stats2[0].PackName = "Team: team1"
-	stats2[0].ScheduledQueryID = tpQuery.ID
-	assert.ElementsMatch(t, host.PackStats[0].QueryStats, stats2)
-	assert.Equal(t, host.PackStats[1].PackName, pack1.Name)
-	stats1[0].ScheduledQueryID = squery1.ID
-	assert.ElementsMatch(t, host.PackStats[1].QueryStats, stats1)
-}
-
-type packStatsSlice []fleet.PackStats
-
-func (p packStatsSlice) Len() int {
-	return len(p)
-}
-
-func (p packStatsSlice) Less(i, j int) bool {
-	return p[i].PackID < p[j].PackID
-}
-
-func (p packStatsSlice) Swap(i, j int) {
-	p[i], p[j] = p[j], p[i]
+	require.Len(t, host.PackStats, 1)
+	assert.Equal(t, "Team: "+team.Name, host.PackStats[0].PackName)
+	stats[0].PackName = "Team: team1"
+	stats[0].ScheduledQueryID = tpQuery.ID
+	assert.ElementsMatch(t, host.PackStats[0].QueryStats, stats)
 }
 
 func testHostsDelete(t *testing.T, ds *Datastore) {
@@ -1160,7 +968,7 @@ func testHostListOptionsTeamFilter(t *testing.T, ds *Datastore) {
 	// Bad team filter
 	_, err = ds.ListHosts(context.Background(), userFilter, fleet.HostListOptions{TeamFilter: teamIDFilterBad})
 	require.Error(t, err)
-	require.True(t, strings.Contains(err.Error(), "team is invalid"), err)
+	require.ErrorContains(t, err, "fleet is invalid")
 }
 
 func testHostListAndroidHostsOSSettings(t *testing.T, ds *Datastore) {
@@ -1987,28 +1795,28 @@ func testListHostsDEPFilters(t *testing.T, ds *Datastore) {
 	err = updateHostDEPAssignProfileResponses(
 		ctx, ds.writer(ctx), ds.logger,
 		profileUUID, []string{hostSuccess.HardwareSerial},
-		string(fleet.DEPAssignProfileResponseSuccess), &abmToken.ID,
+		string(fleet.DEPAssignProfileResponseSuccess), &abmToken.ID, nil,
 	)
 	require.NoError(t, err)
 
 	err = updateHostDEPAssignProfileResponses(
 		ctx, ds.writer(ctx), ds.logger,
 		profileUUID, []string{hostFailed.HardwareSerial},
-		string(fleet.DEPAssignProfileResponseFailed), &abmToken.ID,
+		string(fleet.DEPAssignProfileResponseFailed), &abmToken.ID, nil,
 	)
 	require.NoError(t, err)
 
 	err = updateHostDEPAssignProfileResponses(
 		ctx, ds.writer(ctx), ds.logger,
 		profileUUID, []string{hostThrottled.HardwareSerial},
-		string(fleet.DEPAssignProfileResponseThrottled), &abmToken.ID,
+		string(fleet.DEPAssignProfileResponseThrottled), &abmToken.ID, nil,
 	)
 	require.NoError(t, err)
 
 	err = updateHostDEPAssignProfileResponses(
 		ctx, ds.writer(ctx), ds.logger,
 		profileUUID, []string{hostNotAccessible.HardwareSerial},
-		string(fleet.DEPAssignProfileResponseNotAccessible), &abmToken.ID,
+		string(fleet.DEPAssignProfileResponseNotAccessible), &abmToken.ID, nil,
 	)
 	require.NoError(t, err)
 
@@ -2106,7 +1914,7 @@ func testListHostsDEPFilters(t *testing.T, ds *Datastore) {
 		err = updateHostDEPAssignProfileResponses(
 			ctx, ds.writer(ctx), ds.logger,
 			profileUUID, []string{hostFailed.HardwareSerial},
-			string(fleet.DEPAssignProfileResponseFailed), &abmToken.ID,
+			string(fleet.DEPAssignProfileResponseFailed), &abmToken.ID, nil,
 		)
 		require.NoError(t, err)
 	})
@@ -2124,7 +1932,7 @@ func testListHostsDEPFilters(t *testing.T, ds *Datastore) {
 		err = updateHostDEPAssignProfileResponses(
 			ctx, ds.writer(ctx), ds.logger,
 			profileUUID, []string{hostFailed.HardwareSerial},
-			string(fleet.DEPAssignProfileResponseFailed), &abmToken.ID,
+			string(fleet.DEPAssignProfileResponseFailed), &abmToken.ID, nil,
 		)
 		require.NoError(t, err)
 	})
@@ -3089,7 +2897,7 @@ func testHostsGenerateStatusStatistics(t *testing.T, ds *Datastore) {
 	assert.Equal(t, uint(0), summary.TotalsHostsCount)
 	assert.Equal(t, uint(0), summary.OnlineCount)
 	assert.Equal(t, uint(0), summary.OfflineCount)
-	assert.Equal(t, uint(0), summary.MIACount)
+	assert.Equal(t, uint(0), summary.Missing30DaysCount)
 	assert.Equal(t, uint(0), summary.NewCount)
 	assert.Nil(t, summary.LowDiskSpaceCount)
 
@@ -3191,7 +2999,7 @@ func testHostsGenerateStatusStatistics(t *testing.T, ds *Datastore) {
 	assert.Equal(t, uint(5), summary.TotalsHostsCount)
 	assert.Equal(t, uint(2), summary.OnlineCount)
 	assert.Equal(t, uint(3), summary.OfflineCount)
-	assert.Equal(t, uint(1), summary.MIACount)
+	assert.Equal(t, uint(1), summary.Missing30DaysCount)
 	assert.Equal(t, uint(1), summary.Missing30DaysCount)
 	assert.Equal(t, uint(5), summary.NewCount)
 	assert.Nil(t, summary.LowDiskSpaceCount)
@@ -3202,7 +3010,7 @@ func testHostsGenerateStatusStatistics(t *testing.T, ds *Datastore) {
 	assert.Equal(t, uint(5), summary.TotalsHostsCount)
 	assert.Equal(t, uint(0), summary.OnlineCount)
 	assert.Equal(t, uint(5), summary.OfflineCount) // offline count includes mia hosts as of Fleet 4.15
-	assert.Equal(t, uint(1), summary.MIACount)
+	assert.Equal(t, uint(1), summary.Missing30DaysCount)
 	assert.Equal(t, uint(1), summary.Missing30DaysCount)
 	assert.Equal(t, uint(5), summary.NewCount)
 	require.NotNil(t, summary.LowDiskSpaceCount)
@@ -3211,7 +3019,7 @@ func testHostsGenerateStatusStatistics(t *testing.T, ds *Datastore) {
 
 	summary, err = ds.GenerateHostStatusStatistics(context.Background(), filter, mockClock.Now().Add(11*24*time.Hour), nil, nil)
 	require.NoError(t, err)
-	assert.Equal(t, uint(1), summary.MIACount)
+	assert.Equal(t, uint(1), summary.Missing30DaysCount)
 	assert.Equal(t, uint(1), summary.Missing30DaysCount)
 
 	userObs := &fleet.User{GlobalRole: ptr.String(fleet.RoleObserver)}
@@ -3231,7 +3039,7 @@ func testHostsGenerateStatusStatistics(t *testing.T, ds *Datastore) {
 	summary, err = ds.GenerateHostStatusStatistics(context.Background(), filter, mockClock.Now().Add(1*time.Hour), nil, nil)
 	require.NoError(t, err)
 	assert.Equal(t, uint(1), summary.TotalsHostsCount)
-	assert.Equal(t, uint(1), summary.MIACount)
+	assert.Equal(t, uint(1), summary.Missing30DaysCount)
 
 	summary, err = ds.GenerateHostStatusStatistics(context.Background(), fleet.TeamFilter{User: test.UserAdmin}, mockClock.Now(), ptr.String("linux"), nil)
 	require.NoError(t, err)
@@ -3888,7 +3696,7 @@ func testHostsGenerateStatusStatisticsABMPendingExclusion(t *testing.T, ds *Data
 	// - abmPendingHost (ABM Pending status, > 30 days) - EXCLUDED by fix
 	// - abmPendingRecentHost (ABM Pending status, < 30 days) - not MIA anyway
 	// - onlineHost (recent, < 30 days) - not MIA
-	assert.Equal(t, uint(3), summary.MIACount, "MIA count should be 3 (excluding ABM Pending devices)")
+	assert.Equal(t, uint(3), summary.Missing30DaysCount, "MIA count should be 3 (excluding ABM Pending devices)")
 	assert.Equal(t, uint(3), summary.Missing30DaysCount, "Missing 30 days count should be 3 (excluding ABM Pending devices)")
 
 	// Test edge case: exactly 30 days
@@ -3916,7 +3724,7 @@ func testHostsGenerateStatusStatisticsABMPendingExclusion(t *testing.T, ds *Data
 	assert.Equal(t, uint(7), summary.TotalsHostsCount, "Total hosts count should include all 7 hosts")
 
 	// MIA count should still be 3 (boundary host excluded because it's ABM Pending)
-	assert.Equal(t, uint(3), summary.MIACount, "MIA count should still be 3 (boundary ABM Pending host excluded)")
+	assert.Equal(t, uint(3), summary.Missing30DaysCount, "MIA count should still be 3 (boundary ABM Pending host excluded)")
 	assert.Equal(t, uint(3), summary.Missing30DaysCount, "Missing 30 days count should still be 3")
 
 	// Test with different enrollment statuses using direct database manipulation
@@ -3989,25 +3797,25 @@ func testHostsGenerateStatusStatisticsABMPendingExclusion(t *testing.T, ds *Data
 
 		if i == 0 {
 			// First test case - establish baseline
-			previousMIACount = summary.MIACount
+			previousMIACount = summary.Missing30DaysCount
 		} else {
 			// Compare with previous case
 			switch {
 			case tc.shouldBeMIA && !testCases[i-1].shouldBeMIA:
 				// Changing from non-MIA to MIA - count should increase by 1
-				assert.Equal(t, previousMIACount+1, summary.MIACount, "Test case %d (%s): %s", i+1, tc.name, tc.description)
+				assert.Equal(t, previousMIACount+1, summary.Missing30DaysCount, "Test case %d (%s): %s", i+1, tc.name, tc.description)
 			case !tc.shouldBeMIA && testCases[i-1].shouldBeMIA:
 				// Changing from MIA to non-MIA - count should decrease by 1
-				assert.Equal(t, previousMIACount-1, summary.MIACount, "Test case %d (%s): %s", i+1, tc.name, tc.description)
+				assert.Equal(t, previousMIACount-1, summary.Missing30DaysCount, "Test case %d (%s): %s", i+1, tc.name, tc.description)
 			default:
 				// No change expected
-				assert.Equal(t, previousMIACount, summary.MIACount, "Test case %d (%s): %s", i+1, tc.name, tc.description)
+				assert.Equal(t, previousMIACount, summary.Missing30DaysCount, "Test case %d (%s): %s", i+1, tc.name, tc.description)
 			}
-			previousMIACount = summary.MIACount
+			previousMIACount = summary.Missing30DaysCount
 		}
 
 		t.Logf("Test case %d (%s): MIA count = %d, Expected MIA = %t, %s",
-			i+1, tc.name, summary.MIACount, tc.shouldBeMIA, tc.description)
+			i+1, tc.name, summary.Missing30DaysCount, tc.shouldBeMIA, tc.description)
 	}
 
 	// Final verification: Test that new hosts (< 1 day old) are counted properly regardless of enrollment status
@@ -4077,19 +3885,19 @@ func testHostsGenerateStatusStatisticsDEPErrors(t *testing.T, ds *Datastore) {
 	err = updateHostDEPAssignProfileResponses(
 		ctx, ds.writer(ctx), ds.logger,
 		profileUUID, []string{hostFailed.HardwareSerial},
-		string(fleet.DEPAssignProfileResponseFailed), &abmToken.ID,
+		string(fleet.DEPAssignProfileResponseFailed), &abmToken.ID, nil,
 	)
 	require.NoError(t, err)
 	err = updateHostDEPAssignProfileResponses(
 		ctx, ds.writer(ctx), ds.logger,
 		profileUUID, []string{hostThrottled.HardwareSerial},
-		string(fleet.DEPAssignProfileResponseThrottled), &abmToken.ID,
+		string(fleet.DEPAssignProfileResponseThrottled), &abmToken.ID, nil,
 	)
 	require.NoError(t, err)
 	err = updateHostDEPAssignProfileResponses(
 		ctx, ds.writer(ctx), ds.logger,
 		profileUUID, []string{hostSuccess.HardwareSerial},
-		string(fleet.DEPAssignProfileResponseSuccess), &abmToken.ID,
+		string(fleet.DEPAssignProfileResponseSuccess), &abmToken.ID, nil,
 	)
 	require.NoError(t, err)
 
@@ -4113,7 +3921,7 @@ func testHostsGenerateStatusStatisticsDEPErrors(t *testing.T, ds *Datastore) {
 	err = updateHostDEPAssignProfileResponses(
 		ctx, ds.writer(ctx), ds.logger,
 		profileUUID, []string{hostFailed.HardwareSerial},
-		string(fleet.DEPAssignProfileResponseFailed), &abmToken.ID,
+		string(fleet.DEPAssignProfileResponseFailed), &abmToken.ID, nil,
 	)
 	require.NoError(t, err)
 
@@ -4522,6 +4330,37 @@ func testHostIDsByIdentifier(t *testing.T, ds *Datastore) {
 	assert.Equal(t, hostsByIdentifier[0], hosts[0].ID)
 }
 
+func testHostIDsByLabelIdentifier(t *testing.T, ds *Datastore) {
+	ctx := t.Context()
+	hosts := make([]*fleet.Host, 3)
+	for i := range hosts {
+		h, err := ds.NewHost(ctx, &fleet.Host{
+			OsqueryHostID:  new(fmt.Sprintf("osq.host%d", i)),
+			NodeKey:        new(fmt.Sprintf("nk.%d", i)),
+			UUID:           fmt.Sprintf("uuid.%d", i),
+			HardwareSerial: fmt.Sprintf("hws.%d", i),
+			Hostname:       fmt.Sprintf("foo.%d.local", i),
+		})
+		require.NoError(t, err)
+		hosts[i] = h
+	}
+	filter := fleet.TeamFilter{User: test.UserAdmin}
+
+	ids, err := ds.HostIDsByLabelIdentifier(ctx, filter, []string{"foo.0.local", "nk.1", "osq.host2"})
+	require.NoError(t, err)
+	assert.NotNil(t, ids)
+	assert.Empty(t, ids)
+
+	ids, err = ds.HostIDsByLabelIdentifier(ctx, filter, []string{"foo.0.local", "uuid.1", "hws.2"})
+	require.NoError(t, err)
+	assert.ElementsMatch(t, []uint{hosts[1].ID, hosts[2].ID}, ids)
+
+	// HostIDsByIdentifier also matches hostnames, for live queries and profile variables, but not agent keys.
+	ids, err = ds.HostIDsByIdentifier(ctx, filter, []string{"foo.0.local", "nk.1", "osq.host2"})
+	require.NoError(t, err)
+	assert.ElementsMatch(t, []uint{hosts[0].ID}, ids)
+}
+
 func testLoadHostByNodeKeyLoadsDisk(t *testing.T, ds *Datastore) {
 	h, err := ds.NewHost(context.Background(), &fleet.Host{
 		DetailUpdatedAt: time.Now(),
@@ -4693,15 +4532,13 @@ func testHostsByIdentifier(t *testing.T, ds *Datastore) {
 	assert.Equal(t, uint(1), h.ID)
 	assert.Equal(t, now.UTC(), h.SeenTime)
 
-	h, err = ds.HostByIdentifier(context.Background(), "osquery_host_id_2")
-	require.NoError(t, err)
-	assert.Equal(t, uint(2), h.ID)
-	assert.Equal(t, now.UTC(), h.SeenTime)
-
-	h, err = ds.HostByIdentifier(context.Background(), "node_key_4")
-	require.NoError(t, err)
-	assert.Equal(t, uint(4), h.ID)
-	assert.Equal(t, now.UTC(), h.SeenTime)
+	// Agent keys aren't identifiers.
+	for _, agentKey := range []string{"osquery_host_id_2", "node_key_4"} {
+		_, err = ds.HostByIdentifier(context.Background(), agentKey)
+		require.True(t, fleet.IsNotFound(err), "HostByIdentifier(%q): %v", agentKey, err)
+		_, err = ds.HostLiteByIdentifier(context.Background(), agentKey)
+		require.True(t, fleet.IsNotFound(err), "HostLiteByIdentifier(%q): %v", agentKey, err)
+	}
 
 	h, err = ds.HostByIdentifier(context.Background(), "hostname_7")
 	require.NoError(t, err)
@@ -4712,6 +4549,71 @@ func testHostsByIdentifier(t *testing.T, ds *Datastore) {
 	require.NoError(t, err)
 	assert.Equal(t, uint(9), h.ID)
 	assert.Equal(t, now.UTC(), h.SeenTime)
+
+	t.Run("priority across and within columns", func(t *testing.T) {
+		setSerial := func(h *fleet.Host, value string) { h.HardwareSerial = value }
+		setUUID := func(h *fleet.Host, value string) { h.UUID = value }
+		setHostname := func(h *fleet.Host, value string) { h.Hostname = value }
+
+		// The expected loser is created first, so the winner never has the lower ID unless the case is about the tie-break.
+		testCases := []struct {
+			name         string
+			setLoser     func(*fleet.Host, string)
+			setWinner    func(*fleet.Host, string)
+			winnerIsLast bool
+		}{
+			{name: "serial beats UUID", setLoser: setUUID, setWinner: setSerial, winnerIsLast: true},
+			{name: "UUID beats hostname", setLoser: setHostname, setWinner: setUUID, winnerIsLast: true},
+			{name: "lowest ID wins on a shared hostname", setLoser: setHostname, setWinner: setHostname},
+			{name: "lowest ID wins on a shared serial", setLoser: setSerial, setWinner: setSerial},
+			{name: "lowest ID wins on a shared UUID", setLoser: setUUID, setWinner: setUUID},
+		}
+		for i, tc := range testCases {
+			t.Run(tc.name, func(t *testing.T) {
+				contested := fmt.Sprintf("contested_%d", i)
+				newContender := func(suffix string, set func(*fleet.Host, string)) uint {
+					contender := &fleet.Host{
+						DetailUpdatedAt: now, LabelUpdatedAt: now, PolicyUpdatedAt: now, SeenTime: now,
+						OsqueryHostID: new(contested + "_osquery_" + suffix), NodeKey: new(contested + "_node_key_" + suffix),
+						UUID: contested + "_uuid_" + suffix, Hostname: contested + "_hostname_" + suffix, HardwareSerial: contested + "_serial_" + suffix,
+					}
+					set(contender, contested)
+					created, err := ds.NewHost(t.Context(), contender)
+					require.NoError(t, err)
+					return created.ID
+				}
+				firstID := newContender("first", tc.setLoser)
+				lastID := newContender("last", tc.setWinner)
+				wantID := firstID
+				if tc.winnerIsLast {
+					wantID = lastID
+				}
+
+				host, err := ds.HostByIdentifier(t.Context(), contested)
+				require.NoError(t, err)
+				require.Equal(t, wantID, host.ID)
+
+				hostLite, err := ds.HostLiteByIdentifier(t.Context(), contested)
+				require.NoError(t, err)
+				require.Equal(t, wantID, hostLite.ID)
+			})
+		}
+	})
+
+	t.Run("blank identifiers match nothing", func(t *testing.T) {
+		_, err := ds.NewHost(t.Context(), &fleet.Host{
+			DetailUpdatedAt: now, LabelUpdatedAt: now, PolicyUpdatedAt: now, SeenTime: now,
+			OsqueryHostID: new(""), NodeKey: new(""),
+		})
+		require.NoError(t, err)
+
+		for _, blank := range []string{"", " ", "   ", "\u200b", "\ufeff", "\x00", "\u200b "} {
+			_, err := ds.HostByIdentifier(t.Context(), blank)
+			require.True(t, fleet.IsNotFound(err), "HostByIdentifier(%q): %v", blank, err)
+			_, err = ds.HostLiteByIdentifier(t.Context(), blank)
+			require.True(t, fleet.IsNotFound(err), "HostLiteByIdentifier(%q): %v", blank, err)
+		}
+	})
 
 	h, err = ds.HostByIdentifier(context.Background(), "foobar")
 	assert.ErrorIs(t, err, sql.ErrNoRows)
@@ -4799,6 +4701,90 @@ func testHostsByUUID(t *testing.T, ds *Datastore) {
 	}
 }
 
+func testHostIDByIdentifier(t *testing.T, ds *Datastore) {
+	now := time.Now().UTC().Truncate(time.Second)
+	var hostCount int
+	// newHost creates a host whose identifiers are all unique, then overrides the ones set changes.
+	newHost := func(set func(*fleet.Host)) uint {
+		hostCount++
+		h := &fleet.Host{
+			DetailUpdatedAt: now, LabelUpdatedAt: now, PolicyUpdatedAt: now, SeenTime: now,
+			OsqueryHostID:  new(fmt.Sprintf("unique_osquery_host_id_%d", hostCount)),
+			NodeKey:        new(fmt.Sprintf("unique_node_key_%d", hostCount)),
+			UUID:           fmt.Sprintf("unique_uuid_%d", hostCount),
+			Hostname:       fmt.Sprintf("unique_hostname_%d", hostCount),
+			HardwareSerial: fmt.Sprintf("unique_serial_%d", hostCount),
+		}
+		if set != nil {
+			set(h)
+		}
+		created, err := ds.NewHost(t.Context(), h)
+		require.NoError(t, err)
+		return created.ID
+	}
+	setSerial := func(value string) func(*fleet.Host) { return func(h *fleet.Host) { h.HardwareSerial = value } }
+	setUUID := func(value string) func(*fleet.Host) { return func(h *fleet.Host) { h.UUID = value } }
+	setHostname := func(value string) func(*fleet.Host) { return func(h *fleet.Host) { h.Hostname = value } }
+	matchID := fleet.HostIDByIdentifierOptions{MatchID: true}
+
+	t.Run("priority across and within columns", func(t *testing.T) {
+		// The older host is created first, so a column beating a newer host's column shows that priority comes before recency.
+		testCases := []struct {
+			name         string
+			older, newer func(string) func(*fleet.Host)
+			newerWins    bool
+		}{
+			{name: "serial beats a newer UUID", older: setSerial, newer: setUUID},
+			{name: "UUID beats a newer hostname", older: setUUID, newer: setHostname},
+			{name: "newest host wins on a shared serial", older: setSerial, newer: setSerial, newerWins: true},
+			{name: "newest host wins on a shared UUID", older: setUUID, newer: setUUID, newerWins: true},
+			{name: "newest host wins on a shared hostname", older: setHostname, newer: setHostname, newerWins: true},
+		}
+		for i, tc := range testCases {
+			t.Run(tc.name, func(t *testing.T) {
+				contested := fmt.Sprintf("contested_%d", i)
+				wantID, newerID := newHost(tc.older(contested)), newHost(tc.newer(contested))
+				if tc.newerWins {
+					wantID = newerID
+				}
+				gotID, err := ds.HostIDByIdentifier(t.Context(), contested, matchID)
+				require.NoError(t, err)
+				require.Equal(t, wantID, gotID)
+			})
+		}
+	})
+
+	t.Run("host ID", func(t *testing.T) {
+		idHost := newHost(nil)
+		serialHost := newHost(setSerial(fmt.Sprint(idHost)))
+		fallbackHost := newHost(setSerial("987654321"))
+		for _, tc := range []struct {
+			identifier string
+			opts       fleet.HostIDByIdentifierOptions
+			wantID     uint
+		}{
+			{fmt.Sprint(idHost), matchID, idHost},                               // a host ID beats another host's serial
+			{fmt.Sprint(idHost), fleet.HostIDByIdentifierOptions{}, serialHost}, // without MatchID, the ID isn't matched
+			{"987654321", matchID, fallbackHost},                                // a number no host has as its ID falls back
+		} {
+			gotID, err := ds.HostIDByIdentifier(t.Context(), tc.identifier, tc.opts)
+			require.NoError(t, err)
+			require.Equal(t, tc.wantID, gotID, tc.identifier)
+		}
+	})
+
+	t.Run("agent keys and blank identifiers match nothing", func(t *testing.T) {
+		newHost(func(h *fleet.Host) {
+			h.OsqueryHostID, h.NodeKey = new("agent_osquery_host_id"), new("agent_node_key")
+			h.UUID, h.Hostname, h.HardwareSerial = "", "", ""
+		})
+		for _, identifier := range []string{"agent_osquery_host_id", "agent_node_key", "", " ", "   ", "\u200b", "\ufeff", "\x00", "\u200b "} {
+			_, err := ds.HostIDByIdentifier(t.Context(), identifier, matchID)
+			require.True(t, fleet.IsNotFound(err), "HostIDByIdentifier(%q): %v", identifier, err)
+		}
+	})
+}
+
 func testHostLiteByIdentifierAndID(t *testing.T, ds *Datastore) {
 	now := time.Now().UTC().Truncate(time.Second)
 	for i := 1; i <= 10; i++ {
@@ -4832,16 +4818,6 @@ func testHostLiteByIdentifierAndID(t *testing.T, ds *Datastore) {
 	h, err = ds.HostLiteByID(context.Background(), h.ID)
 	require.NoError(t, err)
 	assert.Equal(t, identifier, h.UUID)
-
-	h, err = ds.HostLiteByIdentifier(context.Background(), "osquery_host_id_2")
-	require.NoError(t, err)
-	assert.Equal(t, uint(2), h.ID)
-	assert.Equal(t, now.UTC(), h.SeenTime)
-
-	h, err = ds.HostLiteByIdentifier(context.Background(), "node_key_4")
-	require.NoError(t, err)
-	assert.Equal(t, uint(4), h.ID)
-	assert.Equal(t, now.UTC(), h.SeenTime)
 
 	h, err = ds.HostLiteByIdentifier(context.Background(), "hostname_7")
 	require.NoError(t, err)
@@ -5126,7 +5102,9 @@ func testHostsListByPolicy(t *testing.T, ds *Datastore) {
 
 	q := test.NewQuery(t, ds, nil, "query1", "select 1", 0, true)
 	p, err := ds.NewGlobalPolicy(context.Background(), &user1.ID, fleet.PolicyPayload{
-		QueryID: &q.ID,
+		Name:        q.Name,
+		Query:       q.Query,
+		Description: q.Description,
 	})
 	require.NoError(t, err)
 
@@ -5209,21 +5187,11 @@ func testHostsListBySoftware(t *testing.T, ds *Datastore) {
 	require.NoError(t, ds.LoadHostSoftware(context.Background(), host1, false))
 	require.NoError(t, ds.LoadHostSoftware(context.Background(), host2, false))
 
-	// software_id is foo v0.0.2
-	hosts = listHostsCheckCount(t, ds, filter, fleet.HostListOptions{SoftwareIDFilter: &fooV002ID}, 2)
+	// software_version_id is foo v0.0.2
+	hosts = listHostsCheckCount(t, ds, filter, fleet.HostListOptions{SoftwareVersionIDFilter: &fooV002ID}, 2)
 	require.Len(t, hosts, 2)
 	got := []uint{hosts[0].ID, hosts[1].ID}
 	require.ElementsMatch(t, []uint{host1.ID, host2.ID}, got)
-
-	// software_version_id is foo v0.0.2 (works exacty the same)
-	hosts = listHostsCheckCount(t, ds, filter, fleet.HostListOptions{SoftwareVersionIDFilter: &fooV002ID}, 2)
-	require.Len(t, hosts, 2)
-	got = []uint{hosts[0].ID, hosts[1].ID}
-	require.ElementsMatch(t, []uint{host1.ID, host2.ID}, got)
-
-	// unknown software_id
-	hosts = listHostsCheckCount(t, ds, filter, fleet.HostListOptions{SoftwareIDFilter: ptr.Uint(fooV002ID + 100)}, 0)
-	require.Len(t, hosts, 0)
 
 	// unknown software_version_id
 	hosts = listHostsCheckCount(t, ds, filter, fleet.HostListOptions{SoftwareVersionIDFilter: ptr.Uint(fooV002ID + 100)}, 0)
@@ -5729,6 +5697,136 @@ func testHostsListByOSNameAndVersion(t *testing.T, ds *Datastore) {
 	}
 }
 
+func testHostsOSNameAndVersionLoaders(t *testing.T, ds *Datastore) {
+	ctx := t.Context()
+
+	newHost := func(name, platform, osVersion string) *fleet.Host {
+		h, err := ds.NewHost(ctx, &fleet.Host{
+			DetailUpdatedAt: time.Now(),
+			LabelUpdatedAt:  time.Now(),
+			PolicyUpdatedAt: time.Now(),
+			SeenTime:        time.Now(),
+			OsqueryHostID:   new(name),
+			NodeKey:         new(name),
+			UUID:            name,
+			Hostname:        name + ".local",
+			Platform:        platform,
+			OSVersion:       osVersion,
+		})
+		require.NoError(t, err)
+		return h
+	}
+	// The OS row keeps "Microsoft" in Windows names (vulnerability matching uses it); the API drops it.
+	win := newHost("win", "windows", "Windows 11 Pro 24H2 10.0.26100.1742")
+	require.NoError(t, ds.UpdateHostOperatingSystem(ctx, win.ID, fleet.OperatingSystem{
+		Name: "Microsoft Windows 11 Pro 24H2", Version: "10.0.26100.1742", Arch: "64-bit", KernelVersion: "10.0.26100.1742",
+		Platform: "windows", DisplayVersion: "24H2",
+	}))
+	// The OS inventory records Arch Linux ARM as "Arch Linux"; the API returns the host's own name and version. An
+	// Omarchy host that an earlier Fleet recorded as "Arch Linux" "rolling" reads as Arch Linux until it reports
+	// again.
+	arch := newHost("arch", "arch", "Arch Linux rolling")
+	archARM := newHost("archarm", "archarm", "Arch Linux ARM rolling")
+	omarchyLegacy := newHost("omarchy-legacy", "omarchy", "Omarchy 4.0.0")
+	for _, h := range []*fleet.Host{arch, archARM, omarchyLegacy} {
+		require.NoError(t, ds.UpdateHostOperatingSystem(ctx, h.ID, fleet.OperatingSystem{
+			Name: "Arch Linux", Version: "rolling", Arch: "x86_64", KernelVersion: "6.12.1-arch1-1", Platform: h.Platform,
+		}))
+	}
+	omarchy := newHost("omarchy", "omarchy", "Omarchy 4.0.0")
+	require.NoError(t, ds.UpdateHostOperatingSystem(ctx, omarchy.ID, fleet.OperatingSystem{
+		Name: "Omarchy", Version: "4.0.0", Arch: "x86_64", KernelVersion: "6.12.1-arch1-1", Platform: "omarchy",
+	}))
+	// Hosts without an OS row yet: an Android device that reports no version, and an Omarchy host before its inventory
+	// comes in, which the Omarchy filter must not match.
+	android := newHost("android", "android", "Android")
+	omarchyNoOS := newHost("omarchy-no-os", "omarchy", "Omarchy 4.0.0")
+	all := []*fleet.Host{win, arch, archARM, omarchyLegacy, omarchy, android, omarchyNoOS}
+
+	label, err := ds.NewLabel(ctx, &fleet.Label{Name: "os name and version", Query: "select 1"})
+	require.NoError(t, err)
+	for _, h := range all {
+		require.NoError(t, ds.RecordLabelQueryExecutions(ctx, h, map[uint]*bool{label.ID: new(true)}, time.Now(), false))
+	}
+
+	type osFields struct{ combined, name, version string }
+	want := map[uint]osFields{
+		win.ID:           {"Windows 11 Pro 24H2 10.0.26100.1742", "Windows 11 Pro 24H2", "10.0.26100.1742"},
+		arch.ID:          {"Arch Linux rolling", "Arch Linux", "rolling"},
+		archARM.ID:       {"Arch Linux ARM rolling", "Arch Linux ARM", "rolling"},
+		omarchyLegacy.ID: {"Omarchy 4.0.0", "Arch Linux", "rolling"},
+		omarchy.ID:       {"Omarchy 4.0.0", "Omarchy", "4.0.0"},
+		android.ID:       {"Android", "", ""},
+		omarchyNoOS.ID:   {"Omarchy 4.0.0", "", ""},
+	}
+	checkHosts := func(t *testing.T, hosts ...*fleet.Host) {
+		t.Helper()
+		require.Len(t, hosts, len(want))
+		for _, h := range hosts {
+			w, ok := want[h.ID]
+			require.True(t, ok, "unexpected host %d", h.ID)
+			assert.Equal(t, w.combined, h.OSVersion)
+			assert.Equal(t, w.name, h.OSName)
+			assert.Equal(t, w.version, h.OSVersionOnly)
+		}
+	}
+
+	adminFilter := fleet.TeamFilter{User: test.UserAdmin}
+
+	hosts, err := ds.ListHosts(ctx, adminFilter, fleet.HostListOptions{})
+	require.NoError(t, err)
+	checkHosts(t, hosts...)
+
+	hosts, err = ds.ListHostsInLabel(ctx, adminFilter, label.ID, fleet.HostListOptions{})
+	require.NoError(t, err)
+	checkHosts(t, hosts...)
+
+	hosts, err = ds.SearchHosts(ctx, adminFilter, "", false)
+	require.NoError(t, err)
+	checkHosts(t, hosts...)
+
+	var byID, byIdentifier []*fleet.Host
+	for _, h := range all {
+		got, err := ds.Host(ctx, h.ID)
+		require.NoError(t, err)
+		byID = append(byID, got)
+		got, err = ds.HostByIdentifier(ctx, h.UUID)
+		require.NoError(t, err)
+		byIdentifier = append(byIdentifier, got)
+	}
+	checkHosts(t, byID...)
+	checkHosts(t, byIdentifier...)
+
+	for _, h := range all {
+		health, err := ds.GetHostHealth(ctx, h.ID)
+		require.NoError(t, err)
+		assert.Equal(t, want[h.ID].name, health.OSName)
+		assert.Equal(t, want[h.ID].version, health.OsVersion)
+	}
+
+	// The returned values round-trip into the os_name and os_version filters. Windows names also match with
+	// "Microsoft", and the inventory's "Arch Linux" "rolling" still matches every host recorded under it.
+	for _, tc := range []struct {
+		name, version string
+		wantIDs       []uint
+	}{
+		{"Windows 11 Pro 24H2", "10.0.26100.1742", []uint{win.ID}},
+		{"Microsoft Windows 11 Pro 24H2", "10.0.26100.1742", []uint{win.ID}},
+		{"Omarchy", "4.0.0", []uint{omarchy.ID}},
+		{"Arch Linux ARM", "rolling", []uint{archARM.ID}},
+		{"Arch Linux", "rolling", []uint{arch.ID, archARM.ID, omarchyLegacy.ID}},
+	} {
+		hosts = listHostsCheckCount(t, ds, adminFilter, fleet.HostListOptions{
+			OSNameFilter: new(tc.name), OSVersionFilter: new(tc.version),
+		}, len(tc.wantIDs))
+		var gotIDs []uint
+		for _, h := range hosts {
+			gotIDs = append(gotIDs, h.ID)
+		}
+		assert.ElementsMatch(t, tc.wantIDs, gotIDs, tc.name)
+	}
+}
+
 func testHostsListByVulnerability(t *testing.T, ds *Datastore) {
 	// seed hosts
 	var hosts []*fleet.Host
@@ -5843,7 +5941,9 @@ func testHostsListByBatchScriptExecutionStatus(t *testing.T, ds *Datastore) {
 	require.NoError(t, err)
 
 	// Execute the batch script on all hosts.
-	execID, err := ds.BatchExecuteScript(ctx, &user.ID, script.ID, []uint{hostNoScripts.ID, hostWindows.ID, host1.ID, host2.ID, host3.ID})
+	execID, err := ds.NewBatchScriptExecution(ctx, &user.ID, script.ID, []uint{hostNoScripts.ID, hostWindows.ID, host1.ID, host2.ID, host3.ID})
+	require.NoError(t, err)
+	err = ds.RunScheduledBatchActivity(ctx, execID)
 	require.NoError(t, err)
 
 	// Filter by batch script execution ID, without status, should return all hosts
@@ -5909,7 +6009,9 @@ func testHostsListByBatchScriptExecutionStatus(t *testing.T, ds *Datastore) {
 	// The SQL for retrieving "pending" hosts has to check both the host_script_results table (for hosts
 	// that have "activated" the script activity) and the upcoming_activities table (for hosts that
 	// have not yet activated the script activity).
-	secondExecID, err := ds.BatchExecuteScript(ctx, &user.ID, script.ID, []uint{hostNoScripts.ID, hostWindows.ID, host1.ID, host2.ID, host3.ID})
+	secondExecID, err := ds.NewBatchScriptExecution(ctx, &user.ID, script.ID, []uint{hostNoScripts.ID, hostWindows.ID, host1.ID, host2.ID, host3.ID})
+	require.NoError(t, err)
+	err = ds.RunScheduledBatchActivity(ctx, secondExecID)
 	require.NoError(t, err)
 
 	hosts = listHostsCheckCount(t, ds, fleet.TeamFilter{User: test.UserAdmin}, fleet.HostListOptions{BatchScriptExecutionIDFilter: &secondExecID, BatchScriptExecutionStatusFilter: fleet.BatchScriptExecutionPending}, 3)
@@ -5926,7 +6028,7 @@ func testHostsListByBatchScriptExecutionStatus(t *testing.T, ds *Datastore) {
 	require.Contains(t, expectedHostIds, hosts[1].ID)
 
 	// Simulate that host1 ran the script successfully
-	host1Upcoming, err := ds.listUpcomingHostScriptExecutions(ctx, host1.ID, false, false)
+	host1Upcoming, err := ds.listUpcomingHostScriptExecutions(ctx, host1.ID, false)
 	require.NoError(t, err)
 	_, _, err = ds.SetHostScriptExecutionResult(ctx, &fleet.HostScriptResultPayload{
 		HostID:      host1.ID,
@@ -5937,7 +6039,7 @@ func testHostsListByBatchScriptExecutionStatus(t *testing.T, ds *Datastore) {
 	require.NoError(t, err)
 
 	// Simulate that host2 errored out
-	host2Upcoming, err := ds.listUpcomingHostScriptExecutions(ctx, host2.ID, false, false)
+	host2Upcoming, err := ds.listUpcomingHostScriptExecutions(ctx, host2.ID, false)
 	require.NoError(t, err)
 	_, _, err = ds.SetHostScriptExecutionResult(ctx, &fleet.HostScriptResultPayload{
 		HostID:      host2.ID,
@@ -5948,7 +6050,7 @@ func testHostsListByBatchScriptExecutionStatus(t *testing.T, ds *Datastore) {
 	require.NoError(t, err)
 
 	// Simulate that host3 cancelled the script execution
-	host3Upcoming, err := ds.listUpcomingHostScriptExecutions(ctx, host3.ID, false, false)
+	host3Upcoming, err := ds.listUpcomingHostScriptExecutions(ctx, host3.ID, false)
 	require.NoError(t, err)
 
 	// Cancel the execution
@@ -6397,11 +6499,15 @@ func testHostsListFailingPolicies(t *testing.T, ds *Datastore) {
 	q := test.NewQuery(t, ds, nil, "query1", "select 1", 0, true)
 	q2 := test.NewQuery(t, ds, nil, "query2", "select 1", 0, true)
 	p, err := ds.NewGlobalPolicy(context.Background(), &user1.ID, fleet.PolicyPayload{
-		QueryID: &q.ID,
+		Name:        q.Name,
+		Query:       q.Query,
+		Description: q.Description,
 	})
 	require.NoError(t, err)
 	p2, err := ds.NewGlobalPolicy(context.Background(), &user1.ID, fleet.PolicyPayload{
-		QueryID: &q2.ID,
+		Name:        q2.Name,
+		Query:       q2.Query,
+		Description: q2.Description,
 	})
 	require.NoError(t, err)
 
@@ -6492,7 +6598,9 @@ func testHostsReadsLessRows(t *testing.T, ds *Datastore) {
 
 	q := test.NewQuery(t, ds, nil, "query1", "select 1", 0, true)
 	p, err := ds.NewGlobalPolicy(context.Background(), &user1.ID, fleet.PolicyPayload{
-		QueryID: &q.ID,
+		Name:        q.Name,
+		Query:       q.Query,
+		Description: q.Description,
 	})
 	require.NoError(t, err)
 
@@ -6732,186 +6840,6 @@ func testHostsUpdateTonsOfUsers(t *testing.T, ds *Datastore) {
 	}
 	t.Log("Count1", atomic.LoadInt32(&count1))
 	t.Log("Count2", atomic.LoadInt32(&count2))
-}
-
-func testHostsSavePackStatsConcurrent(t *testing.T, ds *Datastore) {
-	host1, err := ds.NewHost(context.Background(), &fleet.Host{
-		DetailUpdatedAt: time.Now(),
-		LabelUpdatedAt:  time.Now(),
-		PolicyUpdatedAt: time.Now(),
-		SeenTime:        time.Now(),
-		NodeKey:         ptr.String("1"),
-		UUID:            "1",
-		Hostname:        "foo.local",
-		PrimaryIP:       "192.168.1.1",
-		PrimaryMac:      "30-65-EC-6F-C4-58",
-		OsqueryHostID:   ptr.String("1"),
-	})
-	require.NoError(t, err)
-	require.NotNil(t, host1)
-
-	host2, err := ds.NewHost(context.Background(), &fleet.Host{
-		DetailUpdatedAt: time.Now(),
-		LabelUpdatedAt:  time.Now(),
-		PolicyUpdatedAt: time.Now(),
-		SeenTime:        time.Now(),
-		NodeKey:         ptr.String("2"),
-		UUID:            "2",
-		Hostname:        "foo.local2",
-		PrimaryIP:       "192.168.1.2",
-		PrimaryMac:      "30-65-EC-6F-C4-58",
-		OsqueryHostID:   ptr.String("2"),
-	})
-	require.NoError(t, err)
-	require.NotNil(t, host2)
-
-	pack1 := test.NewPack(t, ds, "test1")
-	query1 := test.NewQuery(t, ds, nil, "time", "select * from time", 0, true)
-	squery1 := test.NewScheduledQuery(t, ds, pack1.ID, query1.ID, 30, true, true, "time-scheduled")
-
-	pack2 := test.NewPack(t, ds, "test2")
-	query2 := test.NewQuery(t, ds, nil, "time2", "select * from time", 0, true)
-	squery2 := test.NewScheduledQuery(t, ds, pack2.ID, query2.ID, 30, true, true, "time-scheduled")
-
-	ctx, cancelFunc := context.WithCancel(context.Background())
-	defer cancelFunc()
-
-	saveHostRandomStats := func(host *fleet.Host) error {
-		packStats := []fleet.PackStats{
-			{
-				PackName: pack1.Name,
-				QueryStats: []fleet.ScheduledQueryStats{
-					{
-						ScheduledQueryName: squery1.Name,
-						ScheduledQueryID:   squery1.ID,
-						QueryName:          query1.Name,
-						PackName:           pack1.Name,
-						PackID:             pack1.ID,
-						AverageMemory:      8000,
-						Denylisted:         false,
-						Executions:         uint64(rand.Intn(1000)),
-						Interval:           30,
-						LastExecuted:       time.Now().UTC(),
-						OutputSize:         1337,
-						SystemTime:         150,
-						UserTime:           180,
-						WallTime:           0,
-					},
-				},
-			},
-			{
-				PackName: pack2.Name,
-				QueryStats: []fleet.ScheduledQueryStats{
-					{
-						ScheduledQueryName: squery2.Name,
-						ScheduledQueryID:   squery2.ID,
-						QueryName:          query2.Name,
-						PackName:           pack2.Name,
-						PackID:             pack2.ID,
-						AverageMemory:      8000,
-						Denylisted:         false,
-						Executions:         uint64(rand.Intn(1000)),
-						Interval:           30,
-						LastExecuted:       time.Now().UTC(),
-						OutputSize:         1337,
-						SystemTime:         150,
-						UserTime:           180,
-						WallTime:           0,
-					},
-				},
-			},
-		}
-		return ds.SaveHostPackStats(context.Background(), host.TeamID, host.ID, packStats)
-	}
-
-	errCh := make(chan error)
-	var counter int32
-	const total = int32(100)
-
-	var wg sync.WaitGroup
-
-	loopAndSaveHost := func(host *fleet.Host) {
-		defer wg.Done()
-
-		for {
-			err := saveHostRandomStats(host)
-			if err != nil {
-				errCh <- err
-				return
-			}
-			atomic.AddInt32(&counter, 1)
-			select {
-			case <-ctx.Done():
-				return
-			default:
-				if atomic.LoadInt32(&counter) > total {
-					cancelFunc()
-					return
-				}
-			}
-		}
-	}
-
-	wg.Add(3)
-	go loopAndSaveHost(host1)
-	go loopAndSaveHost(host2)
-
-	go func() {
-		defer wg.Done()
-
-		for {
-			specs := []*fleet.PackSpec{
-				{
-					Name: "test1",
-					Queries: []fleet.PackSpecQuery{
-						{
-							QueryName: "time",
-							Interval:  uint(rand.Intn(1000)),
-						},
-						{
-							QueryName: "time2",
-							Interval:  uint(rand.Intn(1000)),
-						},
-					},
-				},
-				{
-					Name: "test2",
-					Queries: []fleet.PackSpecQuery{
-						{
-							QueryName: "time",
-							Interval:  uint(rand.Intn(1000)),
-						},
-						{
-							QueryName: "time2",
-							Interval:  uint(rand.Intn(1000)),
-						},
-					},
-				},
-			}
-			err := ds.ApplyPackSpecs(context.Background(), specs)
-			if err != nil {
-				errCh <- err
-				return
-			}
-
-			select {
-			case <-ctx.Done():
-				return
-			default:
-			}
-		}
-	}()
-
-	ticker := time.NewTicker(10 * time.Second)
-	select {
-	case err := <-errCh:
-		cancelFunc()
-		require.NoError(t, err)
-	case <-ctx.Done():
-		wg.Wait()
-	case <-ticker.C:
-		require.Fail(t, "timed out")
-	}
 }
 
 // Large enough that tests not exercising batching delete everything in one call.
@@ -7820,238 +7748,6 @@ func testHostsIncludesScheduledQueriesInPackStats(t *testing.T, ds *Datastore) {
 	assertContains(teamQueryStats, query7.Name) // no interval, but has a query result
 }
 
-func testHostsAllPackStats(t *testing.T, ds *Datastore) {
-	host, err := ds.NewHost(context.Background(), &fleet.Host{
-		DetailUpdatedAt: time.Now(),
-		LabelUpdatedAt:  time.Now(),
-		PolicyUpdatedAt: time.Now(),
-		SeenTime:        time.Now(),
-		NodeKey:         ptr.String("1"),
-		UUID:            "1",
-		Hostname:        "foo.local",
-		PrimaryIP:       "192.168.1.1",
-		PrimaryMac:      "30-65-EC-6F-C4-58",
-		Platform:        "darwin",
-	})
-	require.NoError(t, err)
-	require.NotNil(t, host)
-
-	// Create a "user created" pack (and one scheduled query in it).
-	userPack, err := ds.NewPack(context.Background(), &fleet.Pack{
-		Name:    "test1",
-		HostIDs: []uint{host.ID},
-	})
-	require.NoError(t, err)
-	userQuery := test.NewQuery(t, ds, nil, "user-time", "select * from time", 0, true)
-	userSQuery := test.NewScheduledQuery(t, ds, userPack.ID, userQuery.ID, 30, true, true, "time-scheduled-user")
-
-	// Even if the scheduled queries didn't run, we get their pack stats (with zero values).
-	host, err = ds.Host(context.Background(), host.ID)
-	require.NoError(t, err)
-	packStats := host.PackStats
-	require.Len(t, packStats, 1)
-	sort.Sort(packStatsSlice(packStats))
-	for _, tc := range []struct {
-		expectedPack   *fleet.Pack
-		expectedQuery  *fleet.Query
-		expectedSQuery *fleet.ScheduledQuery
-		packStats      fleet.PackStats
-	}{
-		{
-			expectedPack:   userPack,
-			expectedQuery:  userQuery,
-			expectedSQuery: userSQuery,
-			packStats:      packStats[0],
-		},
-	} {
-		require.Equal(t, tc.expectedPack.ID, tc.packStats.PackID)
-		require.Equal(t, tc.expectedPack.Name, tc.packStats.PackName)
-		require.Len(t, tc.packStats.QueryStats, 1)
-		require.False(t, tc.packStats.QueryStats[0].Denylisted)
-		require.Empty(t, tc.packStats.QueryStats[0].Description) // because test.NewQuery doesn't set a description.
-		require.NotZero(t, tc.packStats.QueryStats[0].Interval)
-		require.Equal(t, tc.packStats.PackID, tc.packStats.QueryStats[0].PackID)
-		require.Equal(t, tc.packStats.PackName, tc.packStats.QueryStats[0].PackName)
-		require.Equal(t, tc.expectedQuery.Name, tc.packStats.QueryStats[0].QueryName)
-		require.Equal(t, tc.expectedSQuery.ID, tc.packStats.QueryStats[0].ScheduledQueryID)
-		require.Equal(t, tc.expectedSQuery.Name, tc.packStats.QueryStats[0].ScheduledQueryName)
-
-		require.Zero(t, tc.packStats.QueryStats[0].AverageMemory)
-		require.Zero(t, tc.packStats.QueryStats[0].Executions)
-		require.Equal(t, expLastExec, tc.packStats.QueryStats[0].LastExecuted)
-		require.Zero(t, tc.packStats.QueryStats[0].OutputSize)
-		require.Zero(t, tc.packStats.QueryStats[0].SystemTime)
-		require.Zero(t, tc.packStats.QueryStats[0].UserTime)
-		require.Zero(t, tc.packStats.QueryStats[0].WallTime)
-	}
-
-	userPackSQueryStats := []fleet.ScheduledQueryStats{{
-		ScheduledQueryName: userSQuery.Name,
-		ScheduledQueryID:   userSQuery.ID,
-		QueryName:          userQuery.Name,
-		PackName:           userPack.Name,
-		PackID:             userPack.ID,
-		AverageMemory:      0,
-		Denylisted:         false,
-		Executions:         0,
-		Interval:           30,
-		LastExecuted:       expLastExec,
-		OutputSize:         0,
-		SystemTime:         0,
-		UserTime:           0,
-		WallTime:           0,
-	}}
-	// Reload the host and set the scheduled queries stats.
-	host, err = ds.Host(context.Background(), host.ID)
-	require.NoError(t, err)
-
-	host, err = ds.Host(context.Background(), host.ID)
-	require.NoError(t, err)
-	packStats = host.PackStats
-	require.Len(t, packStats, 1)
-	sort.Sort(packStatsSlice(packStats))
-
-	require.ElementsMatch(t, packStats[0].QueryStats, userPackSQueryStats)
-}
-
-// See #2965.
-func testHostsPackStatsMultipleHosts(t *testing.T, ds *Datastore) {
-	osqueryHostID1, _ := server.GenerateRandomText(10)
-	host1, err := ds.NewHost(context.Background(), &fleet.Host{
-		DetailUpdatedAt: time.Now(),
-		LabelUpdatedAt:  time.Now(),
-		PolicyUpdatedAt: time.Now(),
-		SeenTime:        time.Now(),
-		NodeKey:         ptr.String("1"),
-		UUID:            "1",
-		Hostname:        "foo.local",
-		PrimaryIP:       "192.168.1.1",
-		PrimaryMac:      "30-65-EC-6F-C4-58",
-		Platform:        "darwin",
-		OsqueryHostID:   &osqueryHostID1,
-	})
-	require.NoError(t, err)
-	require.NotNil(t, host1)
-
-	osqueryHostID2, _ := server.GenerateRandomText(10)
-	host2, err := ds.NewHost(context.Background(), &fleet.Host{
-		DetailUpdatedAt: time.Now(),
-		LabelUpdatedAt:  time.Now(),
-		PolicyUpdatedAt: time.Now(),
-		SeenTime:        time.Now(),
-		NodeKey:         ptr.String("2"),
-		UUID:            "2",
-		Hostname:        "bar.local",
-		PrimaryIP:       "192.168.1.2",
-		PrimaryMac:      "30-65-EC-6F-C4-59",
-		Platform:        "darwin",
-		OsqueryHostID:   &osqueryHostID2,
-	})
-	require.NoError(t, err)
-	require.NotNil(t, host2)
-
-	// Create global pack (and one scheduled query in it).
-	test.AddAllHostsLabel(t, ds) // the global pack needs the "All Hosts" label.
-	labels, err := ds.ListLabels(context.Background(), fleet.TeamFilter{}, fleet.ListOptions{}, false)
-	require.NoError(t, err)
-	require.Len(t, labels, 1)
-
-	userPack, err := ds.NewPack(context.Background(), &fleet.Pack{
-		Name:    "test1",
-		HostIDs: []uint{host1.ID, host2.ID},
-	})
-	require.NoError(t, err)
-
-	userQuery := test.NewQuery(t, ds, nil, "global-time", "select * from time", 0, true)
-	userSQuery := test.NewScheduledQuery(t, ds, userPack.ID, userQuery.ID, 30, true, true, "time-scheduled-global")
-	err = ds.AsyncBatchInsertLabelMembership(context.Background(), [][2]uint{
-		{labels[0].ID, host1.ID},
-		{labels[0].ID, host2.ID},
-	})
-	require.NoError(t, err)
-
-	globalStatsHost1 := []fleet.ScheduledQueryStats{{
-		ScheduledQueryName: userSQuery.Name,
-		ScheduledQueryID:   userSQuery.ID,
-		QueryName:          userQuery.Name,
-		PackName:           userPack.Name,
-		PackID:             userPack.ID,
-		AverageMemory:      8000,
-		Denylisted:         false,
-		Executions:         164,
-		Interval:           30,
-		LastExecuted:       time.Unix(1620325191, 0).UTC(),
-		OutputSize:         1337,
-		SystemTime:         150,
-		UserTime:           180,
-		WallTimeMs:         0,
-	}}
-	globalStatsHost2 := []fleet.ScheduledQueryStats{{
-		ScheduledQueryName: userSQuery.Name,
-		ScheduledQueryID:   userSQuery.ID,
-		QueryName:          userQuery.Name,
-		PackName:           userPack.Name,
-		PackID:             userPack.ID,
-		AverageMemory:      9000,
-		Denylisted:         false,
-		Executions:         165,
-		Interval:           30,
-		LastExecuted:       time.Unix(1620325192, 0).UTC(),
-		OutputSize:         1338,
-		SystemTime:         151,
-		UserTime:           181,
-		WallTimeMs:         1,
-	}}
-
-	// Reload the hosts and set the scheduled queries stats.
-	for _, tc := range []struct {
-		hostID      uint
-		globalStats []fleet.ScheduledQueryStats
-	}{
-		{
-			hostID:      host1.ID,
-			globalStats: globalStatsHost1,
-		},
-		{
-			hostID:      host2.ID,
-			globalStats: globalStatsHost2,
-		},
-	} {
-		host, err := ds.Host(context.Background(), tc.hostID)
-		require.NoError(t, err)
-		hostPackStats := []fleet.PackStats{
-			{PackID: userPack.ID, PackName: userPack.Name, QueryStats: tc.globalStats},
-		}
-		err = ds.SaveHostPackStats(context.Background(), host.TeamID, host.ID, hostPackStats)
-		require.NoError(t, err)
-	}
-
-	// Both hosts should see just one stats entry on the one pack.
-	for _, tc := range []struct {
-		host          *fleet.Host
-		expectedStats []fleet.ScheduledQueryStats
-	}{
-		{
-			host:          host1,
-			expectedStats: globalStatsHost1,
-		},
-		{
-			host:          host2,
-			expectedStats: globalStatsHost2,
-		},
-	} {
-		host, err := ds.Host(context.Background(), tc.host.ID)
-		require.NoError(t, err)
-		packStats := host.PackStats
-		require.Len(t, packStats, 1)
-		require.Len(t, packStats[0].QueryStats, 1)
-		// Update wall time.
-		tc.expectedStats[0].WallTime = tc.expectedStats[0].WallTimeMs
-		tc.expectedStats[0].WallTimeMs = 0
-		require.ElementsMatch(t, packStats[0].QueryStats, tc.expectedStats)
-	}
-}
-
 // See #22384.
 func testHostsPackStatsNoDuplication(t *testing.T, ds *Datastore) {
 	osqueryHostID, _ := server.GenerateRandomText(10)
@@ -8111,7 +7807,7 @@ func testHostsPackStatsNoDuplication(t *testing.T, ds *Datastore) {
 // See #2964.
 func testHostsPackStatsForPlatform(t *testing.T, ds *Datastore) {
 	osqueryHostID1, _ := server.GenerateRandomText(10)
-	host1, err := ds.NewHost(context.Background(), &fleet.Host{
+	host1, err := ds.NewHost(t.Context(), &fleet.Host{
 		DetailUpdatedAt: time.Now(),
 		LabelUpdatedAt:  time.Now(),
 		PolicyUpdatedAt: time.Now(),
@@ -8128,7 +7824,7 @@ func testHostsPackStatsForPlatform(t *testing.T, ds *Datastore) {
 	require.NotNil(t, host1)
 
 	osqueryHostID2, _ := server.GenerateRandomText(10)
-	host2, err := ds.NewHost(context.Background(), &fleet.Host{
+	host2, err := ds.NewHost(t.Context(), &fleet.Host{
 		DetailUpdatedAt: time.Now(),
 		LabelUpdatedAt:  time.Now(),
 		PolicyUpdatedAt: time.Now(),
@@ -8144,277 +7840,84 @@ func testHostsPackStatsForPlatform(t *testing.T, ds *Datastore) {
 	require.NoError(t, err)
 	require.NotNil(t, host2)
 
-	test.AddAllHostsLabel(t, ds)
-	labels, err := ds.ListLabels(context.Background(), fleet.TeamFilter{}, fleet.ListOptions{}, false)
-	require.NoError(t, err)
-	require.Len(t, labels, 1)
+	newReport := func(name, platform string) *fleet.Query {
+		q, err := ds.NewQuery(t.Context(), &fleet.Query{
+			Name:     name,
+			Query:    "select * from time",
+			Saved:    true,
+			Interval: 30,
+			Platform: platform,
+			Logging:  fleet.LoggingSnapshot,
+		})
+		require.NoError(t, err)
+		return q
+	}
+	linuxQuery := newReport("Report For Linux only", "linux")
+	darwinQuery := newReport("Report For Darwin only", "darwin")
+	darwinLinuxQuery := newReport("Report For Darwin and Linux", "darwin,linux")
+	allQuery := newReport("Report For All Platforms", "")
 
-	userPack, err := ds.NewPack(context.Background(), &fleet.Pack{
-		Name:    "test1",
-		HostIDs: []uint{host1.ID, host2.ID},
-	})
-	require.NoError(t, err)
-	userQuery1 := test.NewQuery(t, ds, nil, "global-time", "select * from time", 0, true)
-	userQuery2 := test.NewQuery(t, ds, nil, "global-time-2", "select * from time", 0, true)
-	userQuery3 := test.NewQuery(t, ds, nil, "global-time-3", "select * from time", 0, true)
-	userQuery4 := test.NewQuery(t, ds, nil, "global-time-4", "select * from time", 0, true)
-	userQuery5 := test.NewQuery(t, ds, nil, "global-time-5", "select * from time", 0, true)
-	userSQuery1, err := ds.NewScheduledQuery(context.Background(), &fleet.ScheduledQuery{
-		Name:     "Scheduled Query For Linux only",
-		PackID:   userPack.ID,
-		QueryID:  userQuery1.ID,
-		Interval: 30,
-		Snapshot: ptr.Bool(true),
-		Removed:  ptr.Bool(true),
-		Platform: ptr.String("linux"),
-	})
-	require.NoError(t, err)
-	require.NotZero(t, userSQuery1.ID)
-
-	userSQuery2, err := ds.NewScheduledQuery(context.Background(), &fleet.ScheduledQuery{
-		Name:     "Scheduled Query For Darwin only",
-		PackID:   userPack.ID,
-		QueryID:  userQuery2.ID,
-		Interval: 30,
-		Snapshot: ptr.Bool(true),
-		Removed:  ptr.Bool(true),
-		Platform: ptr.String("darwin"),
-	})
-	require.NoError(t, err)
-	require.NotZero(t, userSQuery2.ID)
-
-	userSQuery3, err := ds.NewScheduledQuery(context.Background(), &fleet.ScheduledQuery{
-		Name:     "Scheduled Query For Darwin and Linux",
-		PackID:   userPack.ID,
-		QueryID:  userQuery3.ID,
-		Interval: 30,
-		Snapshot: ptr.Bool(true),
-		Removed:  ptr.Bool(true),
-		Platform: ptr.String("darwin,linux"),
-	})
-	require.NoError(t, err)
-	require.NotZero(t, userSQuery3.ID)
-
-	userSQuery4, err := ds.NewScheduledQuery(context.Background(), &fleet.ScheduledQuery{
-		Name:     "Scheduled Query For All Platforms",
-		PackID:   userPack.ID,
-		QueryID:  userQuery4.ID,
-		Interval: 30,
-		Snapshot: ptr.Bool(true),
-		Removed:  ptr.Bool(true),
-		Platform: ptr.String(""),
-	})
-	require.NoError(t, err)
-	require.NotZero(t, userSQuery4.ID)
-
-	userSQuery5, err := ds.NewScheduledQuery(context.Background(), &fleet.ScheduledQuery{
-		Name:     "Scheduled Query For All Platforms v2",
-		PackID:   userPack.ID,
-		QueryID:  userQuery5.ID,
-		Interval: 30,
-		Snapshot: ptr.Bool(true),
-		Removed:  ptr.Bool(true),
-		Platform: nil,
-	})
-	require.NoError(t, err)
-	require.NotZero(t, userSQuery5.ID)
-
-	err = ds.AsyncBatchInsertLabelMembership(context.Background(), [][2]uint{
-		{labels[0].ID, host1.ID},
-		{labels[0].ID, host2.ID},
-	})
-	require.NoError(t, err)
-
+	stats := func(q *fleet.Query, base uint) fleet.ScheduledQueryStats {
+		return fleet.ScheduledQueryStats{
+			ScheduledQueryName: q.Name,
+			ScheduledQueryID:   q.ID,
+			QueryName:          q.Name,
+			PackName:           "Global",
+			AverageMemory:      uint64(8000 + base),
+			Denylisted:         false,
+			Executions:         uint64(164 + base),
+			Interval:           30,
+			LastExecuted:       time.Unix(int64(1620325191+base), 0).UTC(), //nolint:gosec // bounded by test fixture
+			OutputSize:         uint64(1337 + base),
+			SystemTime:         uint64(150 + base),
+			UserTime:           uint64(180 + base),
+			WallTimeMs:         uint64(base),
+		}
+	}
 	globalStats := []fleet.ScheduledQueryStats{
-		{
-			ScheduledQueryName: userSQuery2.Name,
-			ScheduledQueryID:   userSQuery2.ID,
-			QueryName:          userQuery2.Name,
-			PackName:           userPack.Name,
-			PackID:             userPack.ID,
-			AverageMemory:      8001,
-			Denylisted:         false,
-			Executions:         165,
-			Interval:           30,
-			LastExecuted:       time.Unix(1620325192, 0).UTC(),
-			OutputSize:         1338,
-			SystemTime:         151,
-			UserTime:           181,
-			WallTimeMs:         1,
-		},
-		{
-			ScheduledQueryName: userSQuery3.Name,
-			ScheduledQueryID:   userSQuery3.ID,
-			QueryName:          userQuery3.Name,
-			PackName:           userPack.Name,
-			PackID:             userPack.ID,
-			AverageMemory:      8002,
-			Denylisted:         false,
-			Executions:         166,
-			Interval:           30,
-			LastExecuted:       time.Unix(1620325193, 0).UTC(),
-			OutputSize:         1339,
-			SystemTime:         152,
-			UserTime:           182,
-			WallTimeMs:         2,
-		},
-		{
-			ScheduledQueryName: userSQuery4.Name,
-			ScheduledQueryID:   userSQuery4.ID,
-			QueryName:          userQuery4.Name,
-			PackName:           userPack.Name,
-			PackID:             userPack.ID,
-			AverageMemory:      8003,
-			Denylisted:         false,
-			Executions:         167,
-			Interval:           30,
-			LastExecuted:       time.Unix(1620325194, 0).UTC(),
-			OutputSize:         1340,
-			SystemTime:         153,
-			UserTime:           183,
-			WallTimeMs:         3,
-		},
-		{
-			ScheduledQueryName: userSQuery5.Name,
-			ScheduledQueryID:   userSQuery5.ID,
-			QueryName:          userQuery5.Name,
-			PackName:           userPack.Name,
-			PackID:             userPack.ID,
-			AverageMemory:      8003,
-			Denylisted:         false,
-			Executions:         167,
-			Interval:           30,
-			LastExecuted:       time.Unix(1620325194, 0).UTC(),
-			OutputSize:         1340,
-			SystemTime:         153,
-			UserTime:           183,
-			WallTimeMs:         3,
-		},
+		stats(darwinQuery, 1),
+		stats(darwinLinuxQuery, 2),
+		stats(allQuery, 3),
 	}
 
-	// Reload the host and set the scheduled queries stats for the scheduled queries that apply.
-	// Plus we set schedule query stats for a query that does not apply (globalSQuery1)
-	// (This could happen if the target platform of a schedule query is changed after creation.)
-	stats := make([]fleet.ScheduledQueryStats, len(globalStats))
-	copy(stats, globalStats)
-	stats = append(stats, fleet.ScheduledQueryStats{
-		ScheduledQueryName: userSQuery1.Name,
-		ScheduledQueryID:   userSQuery1.ID,
-		QueryName:          userQuery1.Name,
-		PackName:           userPack.Name,
-		PackID:             userPack.ID,
-		AverageMemory:      8003,
-		Denylisted:         false,
-		Executions:         167,
-		Interval:           30,
-		LastExecuted:       time.Unix(1620325194, 0).UTC(),
-		OutputSize:         1340,
-		SystemTime:         153,
-		UserTime:           183,
-		WallTime:           3,
+	// Also send stats for the report that doesn't apply to host1's platform
+	// (this could happen if the target platform of a report is changed after creation).
+	payload := append(slices.Clone(globalStats), stats(linuxQuery, 4))
+	err = ds.SaveHostPackStats(t.Context(), host1.TeamID, host1.ID, []fleet.PackStats{
+		{PackName: "Global", QueryStats: payload},
 	})
-	host, err := ds.Host(context.Background(), host1.ID)
-	require.NoError(t, err)
-	hostPackStats := []fleet.PackStats{
-		{PackID: userPack.ID, PackName: userPack.Name, QueryStats: stats},
-	}
-	err = ds.SaveHostPackStats(context.Background(), host.TeamID, host.ID, hostPackStats)
 	require.NoError(t, err)
 
-	// host should only return scheduled query stats only for the scheduled queries
-	// scheduled to run on "darwin".
-	host, err = ds.Host(context.Background(), host.ID)
+	// host1 only gets stats for the reports that run on "darwin".
+	host, err := ds.Host(t.Context(), host1.ID)
 	require.NoError(t, err)
-	packStats := host.PackStats
-	require.Len(t, packStats, 1)
-	require.Len(t, packStats[0].QueryStats, 4)
-	sort.Slice(packStats[0].QueryStats, func(i, j int) bool {
-		return packStats[0].QueryStats[i].ScheduledQueryID < packStats[0].QueryStats[j].ScheduledQueryID
-	})
-	sort.Slice(globalStats, func(i, j int) bool {
-		return globalStats[i].ScheduledQueryID < globalStats[j].ScheduledQueryID
-	})
-	// Update wall time
+	require.Len(t, host.PackStats, 1)
 	for i := range globalStats {
 		globalStats[i].WallTime = globalStats[i].WallTimeMs
 		globalStats[i].WallTimeMs = 0
 	}
-	require.ElementsMatch(t, packStats[0].QueryStats, globalStats)
+	require.ElementsMatch(t, globalStats, host.PackStats[0].QueryStats)
 
-	// host2 should only return scheduled query stats only for the scheduled queries
-	// scheduled to run on "linux"
-	host2, err = ds.Host(context.Background(), host2.ID)
+	// host2 only gets the reports that run on "linux", with zero values since
+	// it reported no stats.
+	host, err = ds.Host(t.Context(), host2.ID)
 	require.NoError(t, err)
-	packStats2 := host2.PackStats
-	require.Len(t, packStats2, 1)
-	require.Len(t, packStats2[0].QueryStats, 4)
-	zeroStats := []fleet.ScheduledQueryStats{
-		{
-			ScheduledQueryName: userSQuery1.Name,
-			ScheduledQueryID:   userSQuery1.ID,
-			QueryName:          userQuery1.Name,
-			PackName:           userPack.Name,
-			PackID:             userPack.ID,
-			AverageMemory:      0,
-			Denylisted:         false,
-			Executions:         0,
+	require.Len(t, host.PackStats, 1)
+	zero := func(q *fleet.Query) fleet.ScheduledQueryStats {
+		return fleet.ScheduledQueryStats{
+			ScheduledQueryName: q.Name,
+			ScheduledQueryID:   q.ID,
+			QueryName:          q.Name,
+			PackName:           "Global",
 			Interval:           30,
 			LastExecuted:       expLastExec,
-			OutputSize:         0,
-			SystemTime:         0,
-			UserTime:           0,
-			WallTime:           0,
-		},
-		{
-			ScheduledQueryName: userSQuery3.Name,
-			ScheduledQueryID:   userSQuery3.ID,
-			QueryName:          userQuery3.Name,
-			PackName:           userPack.Name,
-			PackID:             userPack.ID,
-			AverageMemory:      0,
-			Denylisted:         false,
-			Executions:         0,
-			Interval:           30,
-			LastExecuted:       expLastExec,
-			OutputSize:         0,
-			SystemTime:         0,
-			UserTime:           0,
-			WallTime:           0,
-		},
-		{
-			ScheduledQueryName: userSQuery4.Name,
-			ScheduledQueryID:   userSQuery4.ID,
-			QueryName:          userQuery4.Name,
-			PackName:           userPack.Name,
-			PackID:             userPack.ID,
-			AverageMemory:      0,
-			Denylisted:         false,
-			Executions:         0,
-			Interval:           30,
-			LastExecuted:       expLastExec,
-			OutputSize:         0,
-			SystemTime:         0,
-			UserTime:           0,
-			WallTime:           0,
-		},
-		{
-			ScheduledQueryName: userSQuery5.Name,
-			ScheduledQueryID:   userSQuery5.ID,
-			QueryName:          userQuery5.Name,
-			PackName:           userPack.Name,
-			PackID:             userPack.ID,
-			AverageMemory:      0,
-			Denylisted:         false,
-			Executions:         0,
-			Interval:           30,
-			LastExecuted:       expLastExec,
-			OutputSize:         0,
-			SystemTime:         0,
-			UserTime:           0,
-			WallTime:           0,
-		},
+		}
 	}
-	require.ElementsMatch(t, packStats2[0].QueryStats, zeroStats)
+	require.ElementsMatch(t, []fleet.ScheduledQueryStats{
+		zero(linuxQuery),
+		zero(darwinLinuxQuery),
+		zero(allQuery),
+	}, host.PackStats[0].QueryStats)
 }
 
 // testHostsNoSeenTime tests all changes around the seen_time issue #3095.
@@ -8484,7 +7987,7 @@ func testHostsNoSeenTime(t *testing.T, ds *Datastore) {
 	assert.Equal(t, uint(1), summary.TotalsHostsCount)
 	assert.Equal(t, uint(1), summary.OnlineCount)
 	assert.Equal(t, uint(0), summary.OfflineCount)
-	assert.Equal(t, uint(0), summary.MIACount)
+	assert.Equal(t, uint(0), summary.Missing30DaysCount)
 	assert.Equal(t, uint(1), summary.NewCount)
 
 	var count []int
@@ -10599,6 +10102,91 @@ func testOSVersions(t *testing.T, ds *Datastore) {
 	require.Equal(t, expected, osVersions.OSVersions)
 }
 
+func testOSVersionsArchLinux(t *testing.T, ds *Datastore) {
+	ctx := t.Context()
+
+	// Arch Linux ARM is recorded as Arch Linux, and so is a CachyOS host that an earlier Fleet recorded and that
+	// hasn't reported since. CachyOS and Omarchy hosts that reported since have their own operating systems.
+	for i, hostOS := range []fleet.OperatingSystem{
+		{Name: "Arch Linux", Version: "rolling", Platform: "arch", Arch: "x86_64"},
+		{Name: "Arch Linux", Version: "rolling", Platform: "archarm", Arch: "aarch64"},
+		{Name: "Arch Linux", Version: "rolling", Platform: "cachyos", Arch: "x86_64"},
+		{Name: "CachyOS Linux", Version: "rolling", Platform: "cachyos", Arch: "x86_64"},
+		{Name: "Omarchy", Version: "4.0.0", Platform: "omarchy", Arch: "x86_64"},
+	} {
+		name := fmt.Sprintf("%s-%d", hostOS.Platform, i)
+		h := test.NewHost(t, ds, name, "", name, name, time.Now(), test.WithPlatform(hostOS.Platform))
+		require.NoError(t, ds.UpdateHostOperatingSystem(ctx, h.ID, hostOS))
+	}
+	require.NoError(t, ds.UpdateOSVersions(ctx))
+
+	osVersions, err := ds.OSVersions(ctx, nil, nil, nil, nil)
+	require.NoError(t, err)
+	require.Len(t, osVersions.OSVersions, 3)
+	archLinux, cachyOS, omarchy := osVersions.OSVersions[0], osVersions.OSVersions[1], osVersions.OSVersions[2]
+	assert.Equal(t, []any{"Arch Linux", "rolling", "arch", 3}, []any{archLinux.NameOnly, archLinux.Version, archLinux.Platform, archLinux.HostsCount})
+	assert.Equal(t, []any{"CachyOS Linux", "rolling", "cachyos", 1}, []any{cachyOS.NameOnly, cachyOS.Version, cachyOS.Platform, cachyOS.HostsCount})
+	assert.Equal(t, []any{"Omarchy", "4.0.0", "omarchy", 1}, []any{omarchy.NameOnly, omarchy.Version, omarchy.Platform, omarchy.HostsCount})
+
+	for platform, want := range map[string][]string{
+		"arch":    {"Arch Linux"},
+		"archarm": nil,
+		"cachyos": {"CachyOS Linux"},
+		"omarchy": {"Omarchy"},
+	} {
+		osVersions, err := ds.OSVersions(ctx, nil, &platform, nil, nil)
+		require.NoError(t, err)
+		var got []string
+		for _, v := range osVersions.OSVersions {
+			got = append(got, v.NameOnly)
+		}
+		assert.Equal(t, want, got, platform)
+	}
+
+	osVersion, _, err := ds.OSVersion(ctx, archLinux.OSVersionID, nil)
+	require.NoError(t, err)
+	assert.Equal(t, "arch", osVersion.Platform)
+	assert.Equal(t, 3, osVersion.HostsCount)
+}
+
+func testOSVersionsStoredFormat(t *testing.T, ds *Datastore) {
+	ctx := t.Context()
+
+	// Counts as Fleet 4 stored them, read after the upgrade until the next aggregation replaces them.
+	ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+		_, err := q.ExecContext(ctx, `INSERT INTO aggregated_stats (id, global_stats, type, json_value) VALUES (0, 1, ?, ?)`,
+			aggregatedStatsTypeOSVersions, `[{"id": 3, "os_version_id": 2, "hosts_count": 4, "name": "macOS 14.1.2", "name_only": "macOS",
+			"version": "14.1.2", "platform": "darwin", "vulnerabilities": null, "vulnerabilities_count": 0}]`)
+		return err
+	})
+	want := fleet.OSVersion{OSVersionID: 2, HostsCount: 4, Name: "macOS 14.1.2", NameOnly: "macOS", Version: "14.1.2", Platform: "darwin"}
+	osVersions, err := ds.OSVersions(ctx, nil, nil, nil, nil)
+	require.NoError(t, err)
+	assert.Equal(t, []fleet.OSVersion{want}, osVersions.OSVersions)
+	osVersion, _, err := ds.OSVersion(ctx, 2, nil)
+	require.NoError(t, err)
+	assert.Equal(t, want, *osVersion)
+
+	// The aggregation keeps storing the same keys.
+	h := test.NewHost(t, ds, "ubuntu", "", "ubuntu", "ubuntu", time.Now(), test.WithPlatform("ubuntu"))
+	require.NoError(t, ds.UpdateHostOperatingSystem(ctx, h.ID, fleet.OperatingSystem{Name: "Ubuntu", Version: "24.04", Platform: "ubuntu", Arch: "x86_64"}))
+	require.NoError(t, ds.UpdateOSVersions(ctx))
+	var stored []map[string]any
+	ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+		var jsonValue []byte
+		if err := sqlx.GetContext(ctx, q, &jsonValue, `SELECT json_value FROM aggregated_stats WHERE id = 0 AND global_stats = 1 AND type = ?`,
+			aggregatedStatsTypeOSVersions); err != nil {
+			return err
+		}
+		return json.Unmarshal(jsonValue, &stored)
+	})
+	require.Len(t, stored, 1)
+	assert.ElementsMatch(t, []string{"id", "os_version_id", "hosts_count", "name", "name_only", "version", "platform"}, slices.Collect(maps.Keys(stored[0])))
+	assert.Equal(t, "Ubuntu 24.04", stored[0]["name"])
+	assert.Equal(t, "Ubuntu", stored[0]["name_only"])
+	assert.Equal(t, "24.04", stored[0]["version"])
+}
+
 func testHostsDeleteHosts(t *testing.T, ds *Datastore) {
 	ctx := context.Background()
 
@@ -10664,20 +10252,12 @@ func testHostsDeleteHosts(t *testing.T, ds *Datastore) {
 	require.NoError(t, err)
 
 	// Updates scheduled_query_stats.
-	pack, err := ds.NewPack(context.Background(), &fleet.Pack{
-		Name:    "test1",
-		HostIDs: []uint{host.ID},
-	})
-	require.NoError(t, err)
-	query := test.NewQuery(t, ds, nil, "time", "select * from time", 0, true)
-	squery := test.NewScheduledQuery(t, ds, pack.ID, query.ID, 30, true, true, "time-scheduled")
+	query := test.NewQueryWithSchedule(t, ds, nil, "time", "select * from time", 0, true, 30, false)
 	stats := []fleet.ScheduledQueryStats{
 		{
-			ScheduledQueryName: squery.Name,
-			ScheduledQueryID:   squery.ID,
+			ScheduledQueryName: query.Name,
 			QueryName:          query.Name,
-			PackName:           pack.Name,
-			PackID:             pack.ID,
+			PackName:           "Global",
 			AverageMemory:      8000,
 			Denylisted:         false,
 			Executions:         164,
@@ -10691,7 +10271,7 @@ func testHostsDeleteHosts(t *testing.T, ds *Datastore) {
 	}
 	hostPackStats := []fleet.PackStats{
 		{
-			PackName:   "test1",
+			PackName:   "Global",
 			QueryStats: stats,
 		},
 	}
@@ -10819,6 +10399,16 @@ func testHostsDeleteHosts(t *testing.T, ds *Datastore) {
 	_, err = ds.writer(context.Background()).Exec(`
           INSERT INTO host_mdm_apple_declarations (host_uuid, declaration_uuid, token, declaration_identifier, declaration_name)
           VALUES (?, uuid(), UNHEX(REPLACE(UUID(), '-', '')), 'test-identifier', 'test-name')
+	`, host.UUID)
+	require.NoError(t, err)
+
+	_, err = ds.writer(context.Background()).Exec(`
+          INSERT IGNORE INTO host_mdm_apple_profiles_status (host_uuid, status) VALUES (?, 'pending')
+	`, host.UUID)
+	require.NoError(t, err)
+
+	_, err = ds.writer(context.Background()).Exec(`
+          INSERT IGNORE INTO host_mdm_apple_declarations_status (host_uuid, status) VALUES (?, 'pending')
 	`, host.UUID)
 	require.NoError(t, err)
 
@@ -10959,10 +10549,12 @@ func testHostsDeleteHosts(t *testing.T, ds *Datastore) {
 	})
 	require.NoError(t, err)
 
-	_, err = ds.BatchExecuteScript(ctx, nil, script.ID, []uint{host.ID})
+	batchExecID, err := ds.NewBatchScriptExecution(ctx, nil, script.ID, []uint{host.ID})
+	require.NoError(t, err)
+	err = ds.RunScheduledBatchActivity(ctx, batchExecID)
 	require.NoError(t, err)
 
-	err = ds.CreateHostConditionalAccessStatus(ctx, host.ID, "entraDeviceID", "userPrincipalName")
+	_, err = ds.CreateHostConditionalAccessStatus(ctx, host.ID, "entraDeviceID", "userPrincipalName", false)
 	require.NoError(t, err)
 
 	// Insert into host_identity_scep_certificates table
@@ -10981,7 +10573,6 @@ func testHostsDeleteHosts(t *testing.T, ds *Datastore) {
 	_, _, err = ds.insertInHouseApp(ctx, &fleet.InHouseAppPayload{
 		Filename:        "test.ipa",
 		StorageID:       uuid.NewString(),
-		Platform:        string(fleet.MacOSPlatform),
 		ValidatedLabels: &fleet.LabelIdentsWithScope{},
 	})
 	require.NoError(t, err)
@@ -11062,9 +10653,6 @@ func testHostsDeleteHosts(t *testing.T, ds *Datastore) {
 	err = ds.ConditionalAccessBypassDevice(ctx, host.ID)
 	require.NoError(t, err)
 
-	_, err = ds.SetHostGoogleDeviceID(ctx, host.ID, "google-device-id")
-	require.NoError(t, err)
-
 	err = ds.UpdateHostIssuesFailingPoliciesForSingleHost(ctx, host.ID)
 	require.NoError(t, err)
 
@@ -11106,6 +10694,13 @@ func testHostsDeleteHosts(t *testing.T, ds *Datastore) {
 		INSERT INTO notifications_end_user (uuid, host_id, status, kind, payload, expires_at)
 		VALUES (?, ?, 'pending', 'patch', '{}', NOW(6) + INTERVAL 1 HOUR)`,
 		uuid.NewString(), host.ID)
+	require.NoError(t, err)
+
+	// Insert into host_android_software_installs table (no host FK, cleaned up via hostRefs).
+	err = ds.BulkUpsertHostAndroidSoftwareInstalls(ctx, []fleet.HostAndroidSoftwareInstall{{
+		HostID: host.ID, AdamID: "com.example.delete", InstallType: android.AppStatusAvailable,
+		Status: fleet.AndroidSoftwareInstallStatusPending, PolicyBuiltAt: time.Now(),
+	}}, nil)
 	require.NoError(t, err)
 
 	// Insert into host_policy_automation_run_counts table (no host FK, cleaned up via hostRefs).
@@ -11517,9 +11112,9 @@ func testFailingPoliciesCount(t *testing.T, ds *Datastore) {
 			var p *fleet.Policy
 			var err error
 			if i == 2 || i == 5 {
-				p, err = ds.NewTeamPolicy(ctx, team.ID, &u.ID, fleet.PolicyPayload{QueryID: &q.ID, Hidden: true})
+				p, err = ds.NewTeamPolicy(ctx, team.ID, &u.ID, fleet.PolicyPayload{Name: q.Name, Query: q.Query, Description: q.Description, Hidden: true})
 			} else {
-				p, err = ds.NewGlobalPolicy(ctx, &u.ID, fleet.PolicyPayload{QueryID: &q.ID})
+				p, err = ds.NewGlobalPolicy(ctx, &u.ID, fleet.PolicyPayload{Name: q.Name, Query: q.Query, Description: q.Description})
 			}
 			require.NoError(t, err)
 			policies = append(policies, p)
@@ -11803,7 +11398,9 @@ func testHostOrder(t *testing.T, ds *Datastore) {
 		q := test.NewQuery(t, ds, nil, fmt.Sprintf("query%d", i), "select 1", 0, true)
 		p, err := ds.NewGlobalPolicy(
 			context.Background(), &user1.ID, fleet.PolicyPayload{
-				QueryID: &q.ID,
+				Name:        q.Name,
+				Query:       q.Query,
+				Description: q.Description,
 			},
 		)
 		require.NoError(t, err)
@@ -12218,6 +11815,26 @@ func testHostsGetHostMDMCheckinInfo(t *testing.T, ds *Datastore) {
 	info, err = ds.GetHostMDMCheckinInfo(ctx, host.UUID)
 	require.NoError(t, err)
 	require.False(t, info.OsqueryEnrolled)
+
+	// company-owned only while enrolled in Fleet and not personal
+	require.True(t, info.FleetEnrolledCorporate)
+	for _, tc := range []struct {
+		enrolled     bool
+		mdmName      string
+		personalType fleet.PersonalEnrollmentType
+		want         bool
+	}{
+		{true, fleet.WellKnownMDMFleet, fleet.PersonalEnrollmentTypeManualProfile, false},
+		{false, fleet.WellKnownMDMFleet, fleet.PersonalEnrollmentTypeNone, false},
+		{true, "Other MDM", fleet.PersonalEnrollmentTypeNone, false},
+		{true, fleet.WellKnownMDMFleet, fleet.PersonalEnrollmentTypeNone, true},
+	} {
+		err = ds.SetOrUpdateMDMData(ctx, host.ID, false, tc.enrolled, "https://"+strings.ReplaceAll(tc.mdmName, " ", "")+".example.com", false, tc.mdmName, "", tc.personalType)
+		require.NoError(t, err)
+		info, err = ds.GetHostMDMCheckinInfo(ctx, host.UUID)
+		require.NoError(t, err)
+		require.Equal(t, tc.want, info.FleetEnrolledCorporate, "%+v", tc)
+	}
 }
 
 func testHostsLoadHostByOrbitNodeKey(t *testing.T, ds *Datastore) {
@@ -12306,6 +11923,44 @@ func testHostsLoadHostByOrbitNodeKey(t *testing.T, ds *Datastore) {
 		require.Equal(t, fleet.BitLockerProtectionStatusOff, *returned.BitLockerProtectionStatus)
 	})
 
+	// UpdateHost writes timezone unconditionally, so a host loaded without it would wipe the stored value on save.
+	t.Run("preserves timezone across a save", func(t *testing.T) {
+		h, err := ds.EnrollOsquery(
+			ctx,
+			fleet.WithEnrollOsqueryHostID("timezone-uuid"),
+			fleet.WithEnrollOsqueryHardwareUUID("timezone-uuid"),
+			fleet.WithEnrollOsqueryNodeKey("timezone-node-key"),
+		)
+		require.NoError(t, err)
+
+		orbitKey := uuid.New().String()
+		_, err = ds.EnrollOrbit(
+			ctx,
+			fleet.WithEnrollOrbitHostInfo(fleet.OrbitHostInfo{
+				HardwareUUID:   *h.OsqueryHostID,
+				HardwareSerial: h.HardwareSerial,
+			}),
+			fleet.WithEnrollOrbitNodeKey(orbitKey),
+		)
+		require.NoError(t, err)
+
+		h.OrbitNodeKey = &orbitKey
+		h.TimeZone = new("America/New_York")
+		require.NoError(t, ds.UpdateHost(ctx, h))
+
+		loaded, err := ds.LoadHostByOrbitNodeKey(ctx, orbitKey)
+		require.NoError(t, err)
+		require.NotNil(t, loaded.TimeZone)
+		require.Equal(t, "America/New_York", *loaded.TimeZone)
+
+		require.NoError(t, ds.UpdateHost(ctx, loaded))
+
+		reloaded, err := ds.Host(ctx, h.ID)
+		require.NoError(t, err)
+		require.NotNil(t, reloaded.TimeZone)
+		require.Equal(t, "America/New_York", *reloaded.TimeZone)
+	})
+
 	createOrbitHost := func(tag string) *fleet.Host {
 		h, err := ds.NewHost(ctx, &fleet.Host{
 			Platform:           tag,
@@ -12388,7 +12043,7 @@ func testHostsLoadHostByOrbitNodeKey(t *testing.T, ds *Datastore) {
 	// simulate a failed JSON profile assignment
 	err = updateHostDEPAssignProfileResponses(
 		ctx, ds.writer(ctx), ds.logger,
-		"foo", []string{hFleet.HardwareSerial}, string(fleet.DEPAssignProfileResponseFailed), &abmToken.ID,
+		"foo", []string{hFleet.HardwareSerial}, string(fleet.DEPAssignProfileResponseFailed), &abmToken.ID, nil,
 	)
 	require.NoError(t, err)
 	_, err = ds.LoadHostByOrbitNodeKey(ctx, *hFleet.OrbitNodeKey)
@@ -13503,6 +13158,113 @@ func testHostPreviouslyOrbitEnrolled(t *testing.T, ds *Datastore) {
 	})
 }
 
+func testHostsEnrollSerialMatch(t *testing.T, ds *Datastore) {
+	ctx := t.Context()
+
+	enrollOrbit := func(t *testing.T, hardwareUUID, serial, platform string) *fleet.Host {
+		t.Helper()
+		h, err := ds.EnrollOrbit(ctx,
+			fleet.WithEnrollOrbitMDMEnabled(true),
+			fleet.WithEnrollOrbitHostInfo(fleet.OrbitHostInfo{HardwareUUID: hardwareUUID, HardwareSerial: serial, Platform: platform}),
+			fleet.WithEnrollOrbitNodeKey(uuid.NewString()),
+		)
+		require.NoError(t, err)
+		return h
+	}
+	enrollOsquery := func(t *testing.T, hardwareUUID, serial string) *fleet.Host {
+		t.Helper()
+		h, err := ds.EnrollOsquery(ctx,
+			fleet.WithEnrollOsqueryMDMEnabled(true),
+			fleet.WithEnrollOsqueryHostID(hardwareUUID),
+			fleet.WithEnrollOsqueryHardwareUUID(hardwareUUID),
+			fleet.WithEnrollOsqueryHardwareSerial(serial),
+			fleet.WithEnrollOsqueryNodeKey(uuid.NewString()),
+		)
+		require.NoError(t, err)
+		return h
+	}
+	previouslyOrbitEnrolled := func(t *testing.T, hardwareUUID, serial, platform string) bool {
+		t.Helper()
+		got, err := ds.HostPreviouslyOrbitEnrolled(ctx,
+			fleet.OrbitHostInfo{HardwareUUID: hardwareUUID, HardwareSerial: serial, Platform: platform}, true)
+		require.NoError(t, err)
+		return got
+	}
+
+	t.Run("host with another UUID", func(t *testing.T) {
+		serial := uuid.NewString()
+		mac := enrollOrbit(t, uuid.NewString(), serial, "darwin")
+		enrollOsquery(t, mac.UUID, serial)
+		before, err := ds.Host(ctx, mac.ID)
+		require.NoError(t, err)
+		require.NotNil(t, before.OrbitNodeKey)
+		require.NotNil(t, before.NodeKey)
+
+		for _, platform := range []string{"darwin", "ubuntu"} {
+			otherUUID := uuid.NewString()
+			require.False(t, previouslyOrbitEnrolled(t, otherUUID, serial, platform))
+			other := enrollOrbit(t, otherUUID, serial, platform)
+			require.NotEqual(t, mac.ID, other.ID)
+			require.Equal(t, otherUUID, other.UUID)
+		}
+		require.NotEqual(t, mac.ID, enrollOsquery(t, uuid.NewString(), serial).ID)
+
+		withoutUUID, err := ds.EnrollOsquery(ctx,
+			fleet.WithEnrollOsqueryMDMEnabled(true),
+			fleet.WithEnrollOsqueryHostID(uuid.NewString()),
+			fleet.WithEnrollOsqueryHardwareSerial(serial),
+			fleet.WithEnrollOsqueryNodeKey(uuid.NewString()),
+		)
+		require.NoError(t, err)
+		require.NotEqual(t, mac.ID, withoutUUID.ID)
+
+		after, err := ds.Host(ctx, mac.ID)
+		require.NoError(t, err)
+		require.Equal(t, before.OrbitNodeKey, after.OrbitNodeKey)
+		require.Equal(t, before.NodeKey, after.NodeKey)
+
+		require.True(t, previouslyOrbitEnrolled(t, mac.UUID, serial, "darwin"))
+		require.Equal(t, mac.ID, enrollOrbit(t, mac.UUID, serial, "darwin").ID)
+		require.Equal(t, mac.ID, enrollOsquery(t, mac.UUID, serial).ID)
+	})
+
+	newHost := func(t *testing.T, hostUUID, serial string) *fleet.Host {
+		t.Helper()
+		zeroTime := time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC)
+		h, err := ds.NewHost(ctx, &fleet.Host{
+			UUID:            hostUUID,
+			HardwareSerial:  serial,
+			Platform:        "darwin",
+			LastEnrolledAt:  zeroTime,
+			DetailUpdatedAt: zeroTime,
+		})
+		require.NoError(t, err)
+		return h
+	}
+
+	// A host restored after deletion keeps its UUID but has no osquery identifier.
+	t.Run("host with the enrolling UUID and no osquery identifier", func(t *testing.T) {
+		hostUUID, serial := strings.ToUpper(uuid.NewString()), uuid.NewString()
+		h := newHost(t, hostUUID, serial)
+		require.Equal(t, h.ID, enrollOrbit(t, strings.ToLower(hostUUID), serial, "darwin").ID)
+
+		h = newHost(t, strings.ToUpper(uuid.NewString()), uuid.NewString())
+		require.Equal(t, h.ID, enrollOsquery(t, h.UUID, h.HardwareSerial).ID)
+	})
+
+	t.Run("host without a UUID", func(t *testing.T) {
+		h := newHost(t, "", uuid.NewString())
+		hardwareUUID := uuid.NewString()
+		require.False(t, previouslyOrbitEnrolled(t, hardwareUUID, h.HardwareSerial, "darwin"))
+		enrolled := enrollOrbit(t, hardwareUUID, h.HardwareSerial, "darwin")
+		require.Equal(t, h.ID, enrolled.ID)
+		require.Equal(t, hardwareUUID, enrolled.UUID)
+
+		h = newHost(t, "", uuid.NewString())
+		require.Equal(t, h.ID, enrollOsquery(t, uuid.NewString(), h.HardwareSerial).ID)
+	})
+}
+
 func testOtherMDMHostIDWithUUID(t *testing.T, ds *Datastore) {
 	ctx := t.Context()
 
@@ -14125,6 +13887,209 @@ func testListHostsWithPagination(t *testing.T, ds *Datastore) {
 	require.Equal(t, hostCount, count)
 }
 
+// A sorted page is built from a page of host IDs; it must match the same slice of the
+// full sorted list, which PerPage 0 still loads with a single query.
+func testListHostsSortedPagesMatchFullList(t *testing.T, ds *Datastore) {
+	ctx := t.Context()
+
+	team1, err := ds.NewTeam(ctx, &fleet.Team{Name: "team1"})
+	require.NoError(t, err)
+	team2, err := ds.NewTeam(ctx, &fleet.Team{Name: "team2"})
+	require.NoError(t, err)
+	user := test.NewUser(t, ds, "Alice", "alice@example.com", true)
+	q := test.NewQuery(t, ds, nil, "q1", "select 1", 0, true)
+	pol, err := ds.NewGlobalPolicy(ctx, &user.ID, fleet.PolicyPayload{Name: q.Name, Query: q.Query, Description: q.Description})
+	require.NoError(t, err)
+	enableMacOSDiskEncryptionForTest(t, ds, &team1.ID)
+
+	platforms := []string{"darwin", "windows", "ubuntu", "ios"}
+	teams := []*uint{&team1.ID, &team2.ID, nil}
+	now := time.Now()
+	hostIDs := make([]uint, 0, 24)
+	for i := range 24 {
+		computerName := fmt.Sprintf("Mac %d", i%5) // repeated display names
+		if i%6 == 0 {
+			computerName = "" // display name falls back to the hostname
+		}
+		h, err := ds.NewHost(ctx, &fleet.Host{
+			OsqueryHostID:   new(fmt.Sprint(i)),
+			NodeKey:         new(fmt.Sprint(i)),
+			UUID:            fmt.Sprintf("uuid-%d", i),
+			Hostname:        fmt.Sprintf("host-%02d", i),
+			ComputerName:    computerName,
+			HardwareSerial:  fmt.Sprintf("serial-%d", i%7),
+			Platform:        platforms[i%4],
+			OsqueryVersion:  fmt.Sprintf("5.%d.0", i%3),
+			Memory:          int64(i%4) * 1024,
+			PrimaryIP:       fmt.Sprintf("10.0.0.%d", i%6),
+			TeamID:          teams[i%3],
+			DetailUpdatedAt: now,
+			LabelUpdatedAt:  now,
+			PolicyUpdatedAt: now,
+			SeenTime:        now.Add(-time.Duration(i%4) * 20 * 24 * time.Hour),
+		})
+		require.NoError(t, err)
+		hostIDs = append(hostIDs, h.ID)
+
+		if i%3 != 2 {
+			require.NoError(t, ds.SetOrUpdateHostDisksSpace(ctx, h.ID, float64(i*3), float64(i*4), 500, nil))
+		}
+		if i%2 == 0 {
+			require.NoError(t, ds.SetOrUpdateHostOrbitInfo(ctx, h.ID, fmt.Sprintf("1.%d.0", i%5),
+				sql.NullString{String: "1.0.0", Valid: i%4 == 0}, sql.NullBool{}))
+			_, err = ds.UpdateHostSoftware(ctx, h.ID, []fleet.Software{{Name: "foo", Version: fmt.Sprint(i % 3), Source: "apps"}})
+			require.NoError(t, err)
+		}
+		if i%3 == 0 {
+			require.NoError(t, ds.ReplaceHostDeviceMapping(ctx, h.ID, []*fleet.HostDeviceMapping{
+				{HostID: h.ID, Email: fmt.Sprintf("u%d@example.com", i%4), Source: fleet.DeviceMappingGoogleChromeProfiles},
+			}, fleet.DeviceMappingGoogleChromeProfiles))
+		}
+		additional := json.RawMessage(fmt.Sprintf(`{"foo": "bar%d"}`, i))
+		require.NoError(t, ds.SaveHostAdditional(ctx, h.ID, &additional))
+		if i%4 != 3 {
+			_, err = ds.RecordPolicyQueryExecutions(ctx, h, map[uint]*bool{pol.ID: new(i%2 == 0)}, now, false, nil)
+			require.NoError(t, err)
+		}
+		if i%5 == 0 {
+			require.NoError(t, ds.SetOrUpdateMunkiInfo(ctx, h.ID, "1.0.0", []string{"err"}, nil))
+		}
+		if h.Platform == "darwin" || h.Platform == "ios" {
+			require.NoError(t, ds.SetOrUpdateMDMData(ctx, h.ID, false, i%8 < 4, "https://fleet.example.com", i%8 == 0,
+				fleet.WellKnownMDMFleet, "", fleet.PersonalEnrollmentTypeNone))
+			if i%8 < 4 {
+				nanoEnroll(t, ds, h, false)
+				ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+					_, err := q.ExecContext(ctx, `INSERT INTO host_mdm_apple_profiles
+						(host_uuid, profile_uuid, profile_identifier, command_uuid, checksum, operation_type, status)
+						VALUES (?, 'a-prof', ?, ?, UNHEX(MD5('a')), 'install', ?)`,
+						h.UUID, mobileconfig.FleetFileVaultPayloadIdentifier, "cmd-"+h.UUID, []string{"pending", "verified"}[min(i%16, 1)])
+					return err
+				})
+			}
+		}
+		if i%5 == 1 {
+			ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+				_, err := q.ExecContext(ctx, `INSERT INTO host_dep_assignments (host_id, hardware_serial, assign_profile_response)
+					VALUES (?, ?, 'FAILED')`, h.ID, h.HardwareSerial)
+				return err
+			})
+		}
+		require.NoError(t, ds.UpdateHostOperatingSystem(ctx, h.ID, fleet.OperatingSystem{
+			Name: "macOS", Version: fmt.Sprintf("14.%d", i%2), Arch: "arm64", KernelVersion: "23.0", Platform: "darwin",
+		}))
+	}
+	require.NoError(t, ds.UpdateHostIssuesFailingPolicies(ctx, hostIDs))
+	// The profile rows above are inserted directly, so build their status rollups.
+	require.NoError(t, ds.ReconcileAppleMDMStatusRollups(ctx))
+
+	var softwareID, titleID, munkiID, mdmID, osID uint
+	ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+		if err := sqlx.GetContext(ctx, q, &softwareID, `SELECT id FROM software WHERE name = 'foo' AND version = '0'`); err != nil {
+			return err
+		}
+		if err := sqlx.GetContext(ctx, q, &titleID, `SELECT id FROM software_titles WHERE name = 'foo'`); err != nil {
+			return err
+		}
+		if err := sqlx.GetContext(ctx, q, &munkiID, `SELECT id FROM munki_issues WHERE name = 'err'`); err != nil {
+			return err
+		}
+		if err := sqlx.GetContext(ctx, q, &mdmID, `SELECT id FROM mobile_device_management_solutions LIMIT 1`); err != nil {
+			return err
+		}
+		return sqlx.GetContext(ctx, q, &osID, `SELECT id FROM operating_systems WHERE version = '14.1'`)
+	})
+	_, err = ds.InsertSoftwareVulnerability(ctx, fleet.SoftwareVulnerability{CVE: "CVE-2021-1234", SoftwareID: softwareID}, fleet.NVDSource)
+	require.NoError(t, err)
+
+	admin := fleet.TeamFilter{User: test.UserAdmin}
+	observer := fleet.TeamFilter{User: &fleet.User{Teams: []fleet.UserTeam{{Team: *team1, Role: fleet.RoleObserver}}}, IncludeObserver: true}
+	depFailed := fleet.DEPAssignProfileResponseFailed
+	cases := []struct {
+		name   string
+		filter fleet.TeamFilter
+		opt    fleet.HostListOptions
+	}{
+		{"none", admin, fleet.HostListOptions{}},
+		{"fleet", admin, fleet.HostListOptions{TeamFilter: &team1.ID}},
+		{"no fleet", admin, fleet.HostListOptions{TeamFilter: new(uint(0))}},
+		{"fleet observer", observer, fleet.HostListOptions{}},
+		{"online", admin, fleet.HostListOptions{StatusFilter: fleet.StatusOnline}},
+		{"offline", admin, fleet.HostListOptions{StatusFilter: fleet.StatusOffline}},
+		{"missing", admin, fleet.HostListOptions{StatusFilter: fleet.StatusMissing}},
+		{"mia", admin, fleet.HostListOptions{StatusFilter: fleet.StatusMIA}},
+		{"new", admin, fleet.HostListOptions{StatusFilter: fleet.StatusNew}},
+		{"search", admin, fleet.HostListOptions{MatchQuery: "mac"}},
+		{"search email", admin, fleet.HostListOptions{MatchQuery: "u1@example"}},
+		{"device mapping", admin, fleet.HostListOptions{DeviceMapping: true}},
+		{"disable issues", admin, fleet.HostListOptions{DisableIssues: true}},
+		{"additional", admin, fleet.HostListOptions{AdditionalFilters: []string{"foo"}}},
+		{"additional all", admin, fleet.HostListOptions{AdditionalFilters: []string{"*"}}},
+		{"policy passing", admin, fleet.HostListOptions{PolicyIDFilter: &pol.ID, PolicyResponseFilter: new(true)}},
+		{"policy no response", admin, fleet.HostListOptions{PolicyIDFilter: &pol.ID}},
+		{"software version", admin, fleet.HostListOptions{SoftwareVersionIDFilter: &softwareID}},
+		{"software title", admin, fleet.HostListOptions{SoftwareTitleIDFilter: &titleID}},
+		{"munki", admin, fleet.HostListOptions{MunkiIssueIDFilter: &munkiID}},
+		{"low disk", admin, fleet.HostListOptions{LowDiskSpaceFilter: new(32)}},
+		{"os id", admin, fleet.HostListOptions{OSIDFilter: &osID}},
+		{"os name version", admin, fleet.HostListOptions{OSNameFilter: new("macOS"), OSVersionFilter: new("14.1")}},
+		{"mdm id", admin, fleet.HostListOptions{MDMIDFilter: &mdmID}},
+		{"mdm name", admin, fleet.HostListOptions{MDMNameFilter: new(fleet.WellKnownMDMFleet)}},
+		{"mdm enrolled", admin, fleet.HostListOptions{MDMEnrollmentStatusFilter: fleet.MDMEnrollStatusEnrolled}},
+		{"mdm unenrolled", admin, fleet.HostListOptions{MDMEnrollmentStatusFilter: fleet.MDMEnrollStatusUnenrolled}},
+		{"connected to fleet", admin, fleet.HostListOptions{ConnectedToFleetFilter: new(true)}},
+		{"os settings", admin, fleet.HostListOptions{OSSettingsFilter: fleet.OSSettingsPending}},
+		{"macos settings", admin, fleet.HostListOptions{MacOSSettingsFilter: fleet.OSSettingsPending}},
+		{"disk encryption", admin, fleet.HostListOptions{TeamFilter: &team1.ID, OSSettingsDiskEncryptionFilter: fleet.DiskEncryptionEnforcing}},
+		{"macos disk encryption", admin, fleet.HostListOptions{TeamFilter: &team1.ID, MacOSSettingsDiskEncryptionFilter: fleet.DiskEncryptionEnforcing}},
+		{"vulnerability", admin, fleet.HostListOptions{VulnerabilityFilter: new("CVE-2021-1234")}},
+		{"dep profile", admin, fleet.HostListOptions{DEPAssignProfileResponseFilter: &depFailed}},
+		{"combined", admin, fleet.HostListOptions{
+			TeamFilter: &team1.ID, StatusFilter: fleet.StatusOnline, MatchQuery: "host", DeviceMapping: true,
+			AdditionalFilters: []string{"foo"}, PolicyIDFilter: &pol.ID, PolicyResponseFilter: new(true),
+		}},
+	}
+	cursors := map[string]string{"hostname": "host-10", "display_name": "Mac 2", "computer_name": "Mac 2"}
+	const perPage = 5
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			var nonEmpty bool
+			for _, key := range slices.Sorted(maps.Keys(hostAllowedOrderKeys)) {
+				for _, dir := range []fleet.OrderDirection{fleet.OrderAscending, fleet.OrderDescending} {
+					opt := c.opt
+					opt.ListOptions = fleet.ListOptions{OrderKey: key, OrderDirection: dir, TestSecondaryOrderKey: "id"}
+					all, err := ds.ListHosts(ctx, c.filter, opt)
+					if err != nil {
+						opt.PerPage = perPage
+						_, pageErr := ds.ListHosts(ctx, c.filter, opt)
+						require.Error(t, pageErr, key)
+						continue
+					}
+					nonEmpty = nonEmpty || len(all) > 0
+					for page := range uint(len(all)/perPage + 2) {
+						opt.ListOptions.Page, opt.PerPage, opt.IncludeMetadata = page, perPage, page%2 == 1
+						got, err := ds.ListHosts(ctx, c.filter, opt)
+						require.NoError(t, err)
+						start := min(int(page)*perPage, len(all))
+						end := min(start+perPage+int(page%2), len(all))
+						require.Equal(t, all[start:end], got, "%s %s page %d", key, dir, page)
+					}
+					if after, ok := cursors[key]; ok {
+						opt.ListOptions = fleet.ListOptions{OrderKey: key, OrderDirection: dir, TestSecondaryOrderKey: "id", After: after}
+						all, err := ds.ListHosts(ctx, c.filter, opt)
+						require.NoError(t, err)
+						opt.PerPage = perPage
+						got, err := ds.ListHosts(ctx, c.filter, opt)
+						require.NoError(t, err)
+						require.Equal(t, all[:min(perPage, len(all))], got, "%s %s after %s", key, dir, after)
+					}
+				}
+			}
+			require.True(t, nonEmpty, "the filter should match some hosts")
+		})
+	}
+}
+
 func testHostHealth(t *testing.T, ds *Datastore) {
 	_, err := ds.GetHostHealth(context.Background(), 1)
 	require.Error(t, err)
@@ -14160,6 +14125,9 @@ func testHostHealth(t *testing.T, ds *Datastore) {
 		CPUType: "cpuType",
 	})
 	require.NoError(t, err)
+	require.NoError(t, ds.UpdateHostOperatingSystem(t.Context(), 1, fleet.OperatingSystem{
+		Name: "macOS", Version: "15.2", Arch: "arm64", KernelVersion: "24.2.0", Platform: "darwin",
+	}))
 	h, err := ds.Host(context.Background(), 1)
 	require.NoError(t, err)
 
@@ -14167,11 +14135,11 @@ func testHostHealth(t *testing.T, ds *Datastore) {
 	u := test.NewUser(t, ds, "Jack", "jack@example.com", true)
 
 	q := test.NewQuery(t, ds, nil, "passing_query", "select 1", 0, true)
-	passingPolicy, err := ds.NewGlobalPolicy(context.Background(), &u.ID, fleet.PolicyPayload{QueryID: &q.ID})
+	passingPolicy, err := ds.NewGlobalPolicy(context.Background(), &u.ID, fleet.PolicyPayload{Name: q.Name, Query: q.Query, Description: q.Description})
 	require.NoError(t, err)
 
 	q = test.NewQuery(t, ds, nil, "failing_query", "select 1", 0, true)
-	failingPolicy, err := ds.NewGlobalPolicy(context.Background(), &u.ID, fleet.PolicyPayload{QueryID: &q.ID})
+	failingPolicy, err := ds.NewGlobalPolicy(context.Background(), &u.ID, fleet.PolicyPayload{Name: q.Name, Query: q.Query, Description: q.Description})
 	require.NoError(t, err)
 
 	require.NoError(t, errOnly(ds.RecordPolicyQueryExecutions(context.Background(), h, map[uint]*bool{passingPolicy.ID: new(true)}, time.Now(), false, nil)))
@@ -14245,7 +14213,8 @@ func testHostHealth(t *testing.T, ds *Datastore) {
 	require.NoError(t, err)
 	require.Equal(t, h.Platform, hh.Platform)
 	require.Equal(t, h.DiskEncryptionEnabled, hh.DiskEncryptionEnabled)
-	require.Equal(t, h.OSVersion, hh.OsVersion)
+	require.Equal(t, "macOS", hh.OSName)
+	require.Equal(t, "15.2", hh.OsVersion)
 	require.Equal(t, ptr.Uint(team.ID), hh.TeamID)
 	require.Equal(t, h.UpdatedAt, hh.UpdatedAt)
 	require.Len(t, hh.FailingPolicies, 1)
@@ -14284,7 +14253,8 @@ func testHostHealth(t *testing.T, ds *Datastore) {
 	require.NoError(t, err)
 	require.Equal(t, h.Platform, hh.Platform)
 	require.Equal(t, h.DiskEncryptionEnabled, hh.DiskEncryptionEnabled)
-	require.Equal(t, h.OSVersion, hh.OsVersion)
+	require.Empty(t, hh.OSName)
+	require.Empty(t, hh.OsVersion)
 	require.Empty(t, hh.FailingPolicies)
 	require.Empty(t, hh.VulnerableSoftware)
 	require.Equal(t, h.TeamID, hh.TeamID)
@@ -14423,11 +14393,11 @@ func testHostnamesByIdentifiers(t *testing.T, ds *Datastore) {
 	}{
 		{desc: "no identifier", in: nil, out: nil},
 		{desc: "no match", in: []string{"ZZZ"}, out: nil},
-		{desc: "single match", in: []string{"abc"}, out: []string{h1.Hostname}},
-		{desc: "two matches", in: []string{"mno"}, out: []string{h2.Hostname, h3.Hostname}},
-		{desc: "all matches", in: []string{"def"}, out: []string{h1.Hostname, h2.Hostname, h3.Hostname}},
-		{desc: "multiple identifiers", in: []string{"abc", "mno", "vwx"}, out: []string{h1.Hostname, h2.Hostname, h3.Hostname}},
-		{desc: "duplicate identifiers", in: []string{"abc", "abc", "ghi"}, out: []string{h1.Hostname}},
+		{desc: "single match", in: []string{"jkl"}, out: []string{h1.Hostname}},
+		{desc: "two matches", in: []string{"def"}, out: []string{h1.Hostname, h3.Hostname}},
+		{desc: "node keys aren't identifiers", in: []string{"abc"}, out: nil},
+		{desc: "multiple identifiers", in: []string{"jkl", "mno", "vwx"}, out: []string{h1.Hostname, h2.Hostname, h3.Hostname}},
+		{desc: "duplicate identifiers", in: []string{"jkl", "jkl", "ghi"}, out: []string{h1.Hostname}},
 	}
 	for _, c := range cases {
 		t.Run(c.desc, func(t *testing.T) {
@@ -14636,6 +14606,87 @@ func testHostsAddToTeamCleansUpTeamQueryResults(t *testing.T, ds *Datastore) {
 	require.Equal(t, query1Team1.ID, hostStaticOnTeam1.PackStats[1].QueryStats[0].ScheduledQueryID)
 }
 
+func testHostsAddToTeamQueryResultsCleanupLeavesOtherHosts(t *testing.T, ds *Datastore) {
+	for _, v := range []*int{&teamChangeQueryResultsHostBatchSize, &teamChangeQueryResultsPairsPerRead, &deleteQueryResultsBatchSize} {
+		orig := *v
+		t.Cleanup(func() { *v = orig })
+	}
+	// Small batches so the moved hosts and reports span several lookups and deletes.
+	teamChangeQueryResultsHostBatchSize = 2
+	teamChangeQueryResultsPairsPerRead = 3
+	deleteQueryResultsBatchSize = 2
+
+	ctx := t.Context()
+	team1, err := ds.NewTeam(ctx, &fleet.Team{Name: "team1"})
+	require.NoError(t, err)
+	team2, err := ds.NewTeam(ctx, &fleet.Team{Name: "team2"})
+	require.NoError(t, err)
+
+	newHost := func(i int) uint {
+		h, err := ds.NewHost(ctx, &fleet.Host{
+			OsqueryHostID: new(fmt.Sprintf("leave-other-hosts-%d", i)),
+			NodeKey:       new(fmt.Sprintf("leave-other-hosts-key-%d", i)),
+			TeamID:        &team1.ID,
+		})
+		require.NoError(t, err)
+		return h.ID
+	}
+	moved := make([]uint, 0, 5)
+	for i := range 5 {
+		moved = append(moved, newHost(i))
+	}
+	staying := newHost(5)
+
+	newQuery := func(name string, teamID *uint) uint {
+		q, err := ds.NewQuery(ctx, &fleet.Query{Name: name, Query: "SELECT 1", Saved: true, TeamID: teamID, Logging: fleet.LoggingSnapshot})
+		require.NoError(t, err)
+		return q.ID
+	}
+	globalQuery := newQuery("global", nil)
+	team1Queries := make([]uint, 0, 4)
+	for i := range 4 {
+		team1Queries = append(team1Queries, newQuery(fmt.Sprintf("team1-%d", i), &team1.ID))
+	}
+
+	write := func(ctx context.Context, queryID, hostID uint) error {
+		_, err := ds.OverwriteQueryResultRows(ctx, []*fleet.ScheduledQueryResultRow{
+			{QueryID: queryID, HostID: hostID, LastFetched: time.Now(), Data: new(json.RawMessage(`{"v": "1"}`))},
+			{QueryID: queryID, HostID: hostID, LastFetched: time.Now(), Data: new(json.RawMessage(`{"v": "2"}`))},
+		}, fleet.DefaultMaxQueryReportRows, 0)
+		return err
+	}
+	for _, hostID := range append(slices.Clone(moved), staying) {
+		for _, queryID := range append(slices.Clone(team1Queries), globalQuery) {
+			require.NoError(t, write(ctx, queryID, hostID))
+		}
+	}
+	countRows := func(hostIDs []uint, queryIDs []uint) int {
+		stmt, args, err := sqlx.In(`SELECT COUNT(*) FROM query_results WHERE host_id IN (?) AND query_id IN (?)`, hostIDs, queryIDs)
+		require.NoError(t, err)
+		var n int
+		require.NoError(t, sqlx.GetContext(ctx, ds.writer(ctx), &n, stmt, args...))
+		return n
+	}
+
+	// While a transfer is still open, a host that isn't moving keeps writing results for the same
+	// fleet reports.
+	tx, err := ds.writer(ctx).BeginTxx(ctx, nil)
+	require.NoError(t, err)
+	defer func() { _ = tx.Rollback() }()
+	require.NoError(t, cleanupQueryResultsOnTeamChange(ctx, tx, moved))
+	waitCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	for _, queryID := range team1Queries {
+		require.NoError(t, write(waitCtx, queryID, staying))
+	}
+	require.NoError(t, tx.Rollback())
+
+	require.NoError(t, ds.AddHostsToTeam(ctx, fleet.NewAddHostsToTeamParams(&team2.ID, moved)))
+	require.Zero(t, countRows(moved, team1Queries))
+	require.Equal(t, 2*len(moved), countRows(moved, []uint{globalQuery}))
+	require.Equal(t, 2*(len(team1Queries)+1), countRows([]uint{staying}, append(slices.Clone(team1Queries), globalQuery)))
+}
+
 func testUpdateHostIssues(t *testing.T, ds *Datastore) {
 	ctx := context.Background()
 
@@ -14704,7 +14755,9 @@ func testUpdateHostIssues(t *testing.T, ds *Datastore) {
 		q := test.NewQuery(t, ds, nil, fmt.Sprintf("query%d", i), "select 1", 0, true)
 		p, err := ds.NewGlobalPolicy(
 			context.Background(), &user1.ID, fleet.PolicyPayload{
-				QueryID: &q.ID,
+				Name:        q.Name,
+				Query:       q.Query,
+				Description: q.Description,
 			},
 		)
 		require.NoError(t, err)
@@ -15709,9 +15762,9 @@ func testGetHostsLockWipeStatusBatch(t *testing.T, ds *Datastore) {
 		CommandUUID:   androidLockUUID,
 		HostUUID:      andHost.UUID,
 		OperationName: "enterprises/E/devices/D/operations/lock-pending",
-		CommandType:   string(android.MDMAndroidCommandTypeLock),
+		CommandType:   string(android.MDMAndroidCommandTypeResetPassword),
 		Status:        string(android.MDMAndroidCommandStatusPending),
-	}))
+	}, "258147"))
 
 	statusMap, err = ds.GetHostsLockWipeStatusBatch(ctx, androidHosts)
 	require.NoError(t, err)
@@ -15877,18 +15930,18 @@ func testGetHostsLockWipeStatusBatchAndroidMultiHost(t *testing.T, ds *Datastore
 		CommandUUID:   lockA,
 		HostUUID:      hostA.UUID,
 		OperationName: "enterprises/E/devices/" + hostA.UUID + "/operations/lock-a",
-		CommandType:   string(android.MDMAndroidCommandTypeLock),
+		CommandType:   string(android.MDMAndroidCommandTypeResetPassword),
 		Status:        string(android.MDMAndroidCommandStatusPending),
-	}))
+	}, "258147"))
 
 	lockB := uuid.NewString()
 	require.NoError(t, ds.LockHostViaAndroidMDM(ctx, hostB, &android.MDMAndroidCommand{
 		CommandUUID:   lockB,
 		HostUUID:      hostB.UUID,
 		OperationName: "enterprises/E/devices/" + hostB.UUID + "/operations/lock-b",
-		CommandType:   string(android.MDMAndroidCommandTypeLock),
+		CommandType:   string(android.MDMAndroidCommandTypeResetPassword),
 		Status:        string(android.MDMAndroidCommandStatusPending),
-	}))
+	}, "369258"))
 	require.NoError(t, ds.UpdateMDMAndroidCommandStatus(ctx, lockB,
 		string(android.MDMAndroidCommandStatusAcknowledged), nil, nil, nil))
 
@@ -15976,14 +16029,12 @@ func testHostTimeZone(t *testing.T, ds *Datastore) {
 		Name:                "foobar",
 		LabelType:           fleet.LabelTypeRegular,
 		LabelMembershipType: fleet.LabelMembershipTypeManual,
-		Hosts:               []string{host.Hostname},
+		Hosts:               []string{host.UUID},
 	}
 	err = ds.ApplyLabelSpecs(t.Context(), []*fleet.LabelSpec{l1s})
 	require.NoError(t, err)
-	l1, err := ds.LabelByName(t.Context(), l1s.Name, fleet.TeamFilter{
-		User: test.UserAdmin,
-	})
-	require.NoError(t, err)
+	l1 := labelByName(t, ds, l1s.Name, fleet.TeamFilter{User: test.UserAdmin})
+	require.NotNil(t, l1)
 	hosts, err = ds.ListHostsInLabel(t.Context(), fleet.TeamFilter{
 		User: test.UserAdmin,
 	}, l1.ID, fleet.HostListOptions{})

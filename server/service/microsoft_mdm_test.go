@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/fleetdm/fleet/v4/server/config"
+	"github.com/fleetdm/fleet/v4/server/contexts/ctxdb"
 	"github.com/fleetdm/fleet/v4/server/contexts/license"
 	"github.com/fleetdm/fleet/v4/server/dev_mode"
 	"github.com/fleetdm/fleet/v4/server/fleet"
@@ -1507,7 +1508,7 @@ func TestReconcileWindowsProfileWithCertificateFailureDoesNotAddManagedCertifica
 		}, nil
 	}
 
-	ds.NewChallengeFunc = func(ctx context.Context) (string, error) {
+	ds.NewChallengeFunc = func(ctx context.Context, scope fleet.ChallengeScope) (string, error) {
 		return "secret", nil
 	}
 
@@ -1574,7 +1575,7 @@ func TestReconcileWindowsProfilesWithOneHostFailingStillAddsManagedCertificate(t
 		}, nil
 	}
 
-	ds.NewChallengeFunc = func(ctx context.Context) (string, error) {
+	ds.NewChallengeFunc = func(ctx context.Context, scope fleet.ChallengeScope) (string, error) {
 		return "secret", nil
 	}
 
@@ -2948,7 +2949,7 @@ func TestGetESPCommands(t *testing.T) {
 		ds.HasWindowsSetupExperienceItemsForTeamFunc = func(ctx context.Context, teamID uint) (bool, error) {
 			return false, nil
 		}
-		// require_all_software_windows defaults to false via the no-team / app-config path. setRequireAll(ds, true)
+		// windows_require_all_software defaults to false via the no-team / app-config path. setRequireAll(ds, true)
 		// flips it for tests that need require_all=true.
 		ds.AppConfigFunc = func(ctx context.Context) (*fleet.AppConfig, error) {
 			return &fleet.AppConfig{}, nil
@@ -3152,7 +3153,7 @@ func TestGetESPCommands(t *testing.T) {
 		assert.False(t, ds.GetHostMDMWindowsProfilesFuncInvoked, "should not evaluate delivery status when reconcile failed")
 	})
 
-	// setRequireAll flips the require_all_software_windows lookup to the given value via the no-team /
+	// setRequireAll flips the windows_require_all_software lookup to the given value via the no-team /
 	// app-config path. Default in newSvc is false; call this with true when a test needs require_all=true. The
 	// team-config path is covered explicitly by its own subtest.
 	setRequireAll := func(ds *mock.Store, requireAll bool) {
@@ -3314,7 +3315,7 @@ func TestGetESPCommands(t *testing.T) {
 
 	t.Run("profile failure alone does not block even with require_all=true", func(t *testing.T) {
 		// Profile delivery failures (e.g. CSP not supported on the host's edition) should not trigger the ESP
-		// block screen. The require_all_software_windows setting is software-scoped (matching macOS), so a
+		// block screen. The windows_require_all_software setting is software-scoped (matching macOS), so a
 		// failed profile with no software failure must release the device normally.
 		ds, svc := newSvc(t)
 		ds.GetHostMDMWindowsProfilesFunc = func(ctx context.Context, hUUID string) ([]fleet.HostMDMWindowsProfile, error) {
@@ -3381,7 +3382,7 @@ func TestGetESPCommands(t *testing.T) {
 		ds.HostLiteByIdentifierFunc = func(ctx context.Context, identifier string) (*fleet.HostLite, error) {
 			return &fleet.HostLite{ID: 1, UUID: identifier, OsqueryHostID: &osqueryHostID, TeamID: &hostTeamID}, nil
 		}
-		// require_all_software_windows stays false via the team path (zero-value team config).
+		// windows_require_all_software stays false via the team path (zero-value team config).
 		ds.TeamLiteFunc = func(ctx context.Context, tid uint) (*fleet.TeamLite, error) {
 			return &fleet.TeamLite{ID: tid}, nil
 		}
@@ -3492,8 +3493,8 @@ func TestGetESPCommands(t *testing.T) {
 				"the rows and the next retry's pending check skips them")
 	})
 
-	t.Run("require_all read via team config blocks when team has require_all_software_windows=true", func(t *testing.T) {
-		// Covers the team-path branch of the require_all_software_windows lookup chain (HostLite returns
+	t.Run("require_all read via team config blocks when team has windows_require_all_software=true", func(t *testing.T) {
+		// Covers the team-path branch of the windows_require_all_software lookup chain (HostLite returns
 		// TeamID set -> TeamLite -> team config). Other tests use the no-team path via setRequireAll.
 		ds, svc := newSvc(t)
 		ds.ListSetupExperienceResultsByHostUUIDFunc = func(ctx context.Context, hUUID string, teamID uint) ([]*fleet.SetupExperienceStatusResult, error) {
@@ -3502,7 +3503,7 @@ func TestGetESPCommands(t *testing.T) {
 			}, nil
 		}
 		// Team-path overrides: HostLite returns a host with TeamID set; TeamLite returns the team config with
-		// require_all_software_windows=true. AppConfig MUST NOT be consulted on the team path.
+		// windows_require_all_software=true. AppConfig MUST NOT be consulted on the team path.
 		teamID := uint(42)
 		ds.HostLiteByIdentifierFunc = func(ctx context.Context, identifier string) (*fleet.HostLite, error) {
 			return &fleet.HostLite{ID: 1, UUID: identifier, TeamID: &teamID}, nil
@@ -3527,7 +3528,7 @@ func TestGetESPCommands(t *testing.T) {
 		require.NotEmpty(t, cmds)
 		assert.True(t, ds.TeamLiteFuncInvoked, "TeamLite must be called on the team path")
 		assert.NotNil(t, findCmdByLocURI(cmds, "BlockInStatusPage"),
-			"team config require_all_software_windows=true must drive the block path")
+			"team config windows_require_all_software=true must drive the block path")
 	})
 
 	t.Run("persist failure aborts finalize without committing CAS", func(t *testing.T) {
@@ -3989,7 +3990,15 @@ func TestCheckWindowsMDMEnrollmentCanReplaceExisting(t *testing.T) {
 		{name: "different host", enrollingHost: enrollingHost, existing: linked, lockWipe: noLockWipe, wantErr: refused},
 		{name: "different host, existing host's wipe pending", enrollingHost: enrollingHost, existing: linked, lockWipe: pendingWipe, wantErr: refused},
 		{name: "Entra: same host re-enrolling", enrollingEntraDeviceID: existingEntraDeviceID, existing: linkedEntra},
-		{name: "Entra: existing enrollment unbound", enrollingEntraDeviceID: enrollingEntraDeviceID, existing: linked},
+		{
+			name: "Entra: existing host unbound, its wipe pending", enrollingEntraDeviceID: enrollingEntraDeviceID, existing: linked,
+			lockWipe: pendingWipe, wantErr: refused,
+		},
+		{name: "Entra: existing host unbound, was wiped", enrollingEntraDeviceID: enrollingEntraDeviceID, existing: linked, lockWipe: wiped},
+		{
+			name: "Entra: existing enrollment unbound and not linked to a host", enrollingEntraDeviceID: enrollingEntraDeviceID,
+			existing: &fleet.MDMWindowsEnrolledDevice{},
+		},
 		{name: "Entra: different host", enrollingEntraDeviceID: enrollingEntraDeviceID, existing: linkedEntra, lockWipe: noLockWipe, wantErr: refused},
 		{name: "Entra: different host, existing host was wiped", enrollingEntraDeviceID: enrollingEntraDeviceID, existing: linkedEntra, lockWipe: wiped},
 		{
@@ -3997,7 +4006,7 @@ func TestCheckWindowsMDMEnrollmentCanReplaceExisting(t *testing.T) {
 			wantErr: refused,
 		},
 		{name: "Entra: no deviceid, enrollment bound", existing: linkedEntra, lockWipe: noLockWipe, wantErr: refused},
-		{name: "Entra: no deviceid, enrollment unbound", existing: linked},
+		{name: "Entra: no deviceid, existing host unbound", existing: linked, lockWipe: noLockWipe, wantErr: refused},
 		{
 			name: "Entra: same Autopilot host", enrollingEntraDeviceID: existingEntraDeviceID, existing: linked,
 			autopilotEntraDeviceID: existingEntraDeviceID,
@@ -4010,10 +4019,12 @@ func TestCheckWindowsMDMEnrollmentCanReplaceExisting(t *testing.T) {
 			name: "Entra: different host than the Autopilot host", enrollingEntraDeviceID: enrollingEntraDeviceID, existing: linked,
 			autopilotEntraDeviceID: existingEntraDeviceID, lockWipe: noLockWipe, wantErr: refused,
 		},
-		// A tenant whose tokens never carry deviceid must keep re-enrolling its Autopilot devices.
-		{name: "Entra: no deviceid, Autopilot host", existing: linked, autopilotEntraDeviceID: existingEntraDeviceID},
+		{
+			name: "Entra: no deviceid, Autopilot host", existing: linked, autopilotEntraDeviceID: existingEntraDeviceID,
+			lockWipe: noLockWipe, wantErr: refused,
+		},
 		{name: "same enrollment holds both IDs", enrollingHost: existingHost, existing: linked, byDeviceID: linked},
-		{name: "device ID held by the same host", enrollingHost: existingHost, byDeviceID: linkedOtherHardwareID},
+		{name: "device ID held by the same host, its Entra device ID not carried over", enrollingHost: existingHost, byDeviceID: linkedEntraOtherHardwareID},
 		{
 			name: "device ID held by another host", enrollingHost: enrollingHost, byDeviceID: linkedOtherHardwareID, lockWipe: noLockWipe,
 			wantErr: refusedDeviceID,
@@ -4022,6 +4033,10 @@ func TestCheckWindowsMDMEnrollmentCanReplaceExisting(t *testing.T) {
 		{
 			name: "Entra: device ID held by another host", enrollingEntraDeviceID: enrollingEntraDeviceID,
 			byDeviceID: linkedEntraOtherHardwareID, lockWipe: noLockWipe, wantErr: refusedDeviceID,
+		},
+		{
+			name: "Entra: device ID held by an unbound host", enrollingEntraDeviceID: enrollingEntraDeviceID,
+			byDeviceID: linkedOtherHardwareID, lockWipe: noLockWipe, wantErr: refusedDeviceID,
 		},
 		{name: "lookup fails", enrollingHost: enrollingHost, dsErr: errors.New("db is down"), wantErr: "db is down"},
 	} {
@@ -4082,6 +4097,14 @@ func TestCheckWindowsMDMEnrollmentCanReplaceExisting(t *testing.T) {
 			idKey, id, matched := "mdm_hardware_id", hwID, tc.existing
 			if tc.wantErr == refusedDeviceID {
 				idKey, id, matched = "mdm_device_id", deviceID, tc.byDeviceID
+			}
+			if tc.enrollingHost == "" && matched.EntraDeviceID == "" && tc.autopilotEntraDeviceID == "" {
+				require.Equal(t, map[string]string{
+					idKey:                       id,
+					"enrolling_entra_device_id": tc.enrollingEntraDeviceID,
+					"existing_host_uuid":        matched.HostUUID,
+				}, attrs)
+				return
 			}
 			if tc.enrollingHost == "" && tc.enrollingEntraDeviceID == "" {
 				require.Equal(t, map[string]string{
@@ -4190,25 +4213,141 @@ func TestEnqueueInstallFleetdMintsOnlyWhenInstalling(t *testing.T) {
 	})
 }
 
-func TestGetPendingMDMCmdsSkipsCommandThatFailsExpansion(t *testing.T) {
-	ds := new(mock.Store)
-	ds.MDMWindowsGetPendingCommandsFunc = func(ctx context.Context, enrollmentID uint) ([]*fleet.MDMWindowsCommand, error) {
-		// An Apple-only host secret, which Windows expansion refuses.
-		return []*fleet.MDMWindowsCommand{
-			{CommandUUID: "bad", RawCommand: []byte(
-				`<Replace><CmdID>bad</CmdID><Item><Target><LocURI>./Device/A</LocURI></Target><Data>` +
-					fleet.HostSecretPlaceholder(fleet.HostSecretRecoveryLockPassword) + `</Data></Item></Replace>`)},
-			{CommandUUID: "good", RawCommand: []byte(
-				`<Replace><CmdID>good</CmdID><Item><Target><LocURI>./Device/B</LocURI></Target></Item></Replace>`)},
-		}, nil
+func TestGetPendingMDMCmdsFailsUndeliverableCommands(t *testing.T) {
+	pollCmd := &fleet.MDMWindowsCommand{
+		CommandUUID:  "poll",
+		RawCommand:   []byte(`<Replace><CmdID>poll</CmdID><Item><Target><LocURI>` + syncml.DMClientPollIntervalLocURI + `</LocURI></Target></Item></Replace>`),
+		TargetLocURI: syncml.DMClientPollIntervalLocURI,
 	}
-	ds.ExpandEmbeddedSecretsFunc = func(ctx context.Context, document string) (string, error) { return document, nil }
-	svc, _ := newTestService(t, ds, nil, nil)
+	badCmd := func(data string) []byte {
+		return []byte(`<Replace><CmdID>bad</CmdID><Item><Target><LocURI>./Device/A</LocURI></Target><Data>` + data + `</Data></Item></Replace>`)
+	}
+	errStore := errors.New("store unavailable")
 
-	cmds, _, err := svc.(validationMiddleware).Service.(*Service).getPendingMDMCmds(t.Context(), 1)
-	require.NoError(t, err, "a failed expansion must not fail the whole management session")
-	require.Len(t, cmds, 1)
-	require.Equal(t, "good", cmds[0].CmdID.Value)
+	for _, c := range []struct {
+		name          string
+		raw           []byte
+		expandSecrets func(ctx context.Context, document string) (string, error)
+		lookupErr     error
+		failErr       error
+		// wantReason is empty when the command isn't failed.
+		wantReason string
+		delivered  bool
+		// stillPending is whether the bad command still counts as pending, which keeps has_pending_commands set.
+		stillPending bool
+	}{
+		{
+			name:       "host secret Windows doesn't support",
+			raw:        badCmd(fleet.HostSecretPlaceholder(fleet.HostSecretRecoveryLockPassword)),
+			wantReason: "host secret type RECOVERY_LOCK_PASSWORD is not supported on Windows",
+		},
+		{
+			name: "host secret from a custom variable",
+			raw:  badCmd("$FLEET_SECRET_ALIAS"),
+			// a value that runs into the placeholder name, which the validation error would quote
+			expandSecrets: func(_ context.Context, document string) (string, error) {
+				return strings.ReplaceAll(document, "$FLEET_SECRET_ALIAS", fleet.HostSecretPlaceholder(fleet.HostSecretEnrollSecret)+"_v4lue"), nil
+			},
+			wantReason: "a $FLEET_HOST_SECRET_ variable comes from a custom variable",
+		},
+		{
+			name: "missing secret variable",
+			raw:  badCmd("$FLEET_SECRET_GONE"),
+			expandSecrets: func(_ context.Context, document string) (string, error) {
+				if strings.Contains(document, "$FLEET_SECRET_GONE") {
+					return "", fleet.MissingSecretsError{MissingSecrets: []string{"GONE"}}
+				}
+				return document, nil
+			},
+			wantReason: "custom variable not found: $FLEET_SECRET_GONE",
+		},
+		{
+			name: "custom variable fixed only on the primary so far",
+			raw:  badCmd("$FLEET_SECRET_FIXED"),
+			expandSecrets: func(ctx context.Context, document string) (string, error) {
+				value := "value"
+				if !ctxdb.IsPrimaryRequired(ctx) {
+					value = fleet.HostSecretPlaceholder(fleet.HostSecretEnrollSecret)
+				}
+				return strings.ReplaceAll(document, "$FLEET_SECRET_FIXED", value), nil
+			},
+			delivered:    true,
+			stillPending: true,
+		},
+		{
+			name:       "doesn't parse",
+			raw:        []byte(`<Replace><CmdID>bad</CmdID>`),
+			wantReason: "XML syntax error",
+		},
+		{
+			name: "doesn't parse once expanded",
+			raw:  badCmd("$FLEET_SECRET_BREAKS"),
+			// an unescaped value, which the parser would quote in its error
+			expandSecrets: func(_ context.Context, document string) (string, error) {
+				return strings.ReplaceAll(document, "$FLEET_SECRET_BREAKS", "s3cr3t&v4lue"), nil
+			},
+			wantReason: "the command isn't valid XML once its variables are expanded",
+		},
+		{
+			name:         "enroll secret lookup fails",
+			raw:          badCmd(fleet.HostSecretPlaceholder(fleet.HostSecretEnrollSecret)),
+			lookupErr:    errStore,
+			stillPending: true,
+		},
+		{
+			name:         "recording the failure fails",
+			raw:          badCmd(fleet.HostSecretPlaceholder(fleet.HostSecretRecoveryLockPassword)),
+			failErr:      errStore,
+			wantReason:   "host secret type RECOVERY_LOCK_PASSWORD is not supported on Windows",
+			stillPending: true,
+		},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			ds := new(mock.Store)
+			ds.MDMWindowsGetPendingCommandsFunc = func(ctx context.Context, enrollmentID uint) ([]*fleet.MDMWindowsCommand, error) {
+				return []*fleet.MDMWindowsCommand{{CommandUUID: "bad", RawCommand: c.raw}, pollCmd}, nil
+			}
+			ds.ExpandEmbeddedSecretsFunc = func(ctx context.Context, document string) (string, error) {
+				if c.expandSecrets != nil {
+					return c.expandSecrets(ctx, document)
+				}
+				return document, nil
+			}
+			ds.GetLiveWindowsMDMOneTimeEnrollSecretFunc = func(ctx context.Context, enrollmentID uint) (string, error) {
+				return "one-time-secret", c.lookupErr
+			}
+			var failedReason string
+			ds.MDMWindowsFailUndeliverableCommandFunc = func(ctx context.Context, enrolledDevice *fleet.MDMWindowsEnrolledDevice, commandUUID, reason string) error {
+				require.Equal(t, "bad", commandUUID)
+				failedReason = reason
+				return c.failErr
+			}
+			svc, _ := newTestService(t, ds, nil, nil)
+
+			cmds, onlyPollCmdsPending, err := svc.(validationMiddleware).Service.(*Service).getPendingMDMCmds(t.Context(),
+				&fleet.MDMWindowsEnrolledDevice{ID: 1})
+			require.NoError(t, err, "one bad command must not fail the whole management session")
+			wantSent := []string{"poll"}
+			if c.delivered {
+				wantSent = []string{"bad", "poll"}
+			}
+			sent := make([]string, 0, len(cmds))
+			for _, cmd := range cmds {
+				sent = append(sent, cmd.CmdID.Value)
+			}
+			require.Equal(t, wantSent, sent)
+			require.Equal(t, !c.stillPending, onlyPollCmdsPending)
+			// Only the lookup case resolves the one-time enroll secret. A host secret aliased by a custom variable must be refused
+			// before it's resolved.
+			require.Equal(t, c.lookupErr != nil, ds.GetLiveWindowsMDMOneTimeEnrollSecretFuncInvoked)
+			if c.wantReason == "" {
+				require.False(t, ds.MDMWindowsFailUndeliverableCommandFuncInvoked)
+				return
+			}
+			require.Contains(t, failedReason, c.wantReason)
+			require.NotContains(t, failedReason, "v4lue", "a variable's value must not reach the recorded reason")
+		})
+	}
 }
 
 func TestGetPendingMDMCmdsHoldsBackRecentSCEPStatusProbes(t *testing.T) {
@@ -4235,7 +4374,8 @@ func TestGetPendingMDMCmdsHoldsBackRecentSCEPStatusProbes(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			probeQueuedAt = time.Now().Add(-c.age)
-			cmds, onlyPollCmdsPending, err := svc.(validationMiddleware).Service.(*Service).getPendingMDMCmds(t.Context(), 1)
+			cmds, onlyPollCmdsPending, err := svc.(validationMiddleware).Service.(*Service).getPendingMDMCmds(t.Context(),
+				&fleet.MDMWindowsEnrolledDevice{ID: 1})
 			require.NoError(t, err)
 			require.Len(t, cmds, c.wantSent)
 			// A held-back probe is still pending, so the session must not clear has_pending_commands.
@@ -4244,28 +4384,50 @@ func TestGetPendingMDMCmdsHoldsBackRecentSCEPStatusProbes(t *testing.T) {
 	}
 }
 
-func TestGetPendingMDMCmdsSkipsHostSecretFromCustomVariable(t *testing.T) {
+// A failed check for a RemoteWipe in progress holds the RemoteWipe and sends the other commands.
+func TestGetPendingMDMCmdsHoldsRemoteWipeWhenTheCheckFails(t *testing.T) {
+	const wipeLocURI = "./Device/Vendor/MSFT/RemoteWipe/doWipeProtected"
+	var checkErr error
 	ds := new(mock.Store)
 	ds.MDMWindowsGetPendingCommandsFunc = func(ctx context.Context, enrollmentID uint) ([]*fleet.MDMWindowsCommand, error) {
 		return []*fleet.MDMWindowsCommand{
-			{CommandUUID: "aliased", RawCommand: []byte(
-				`<Replace><CmdID>aliased</CmdID><Item><Target><LocURI>./Device/A</LocURI></Target><Data>$FLEET_SECRET_ALIAS</Data></Item></Replace>`)},
-			{CommandUUID: "good", RawCommand: []byte(
-				`<Replace><CmdID>good</CmdID><Item><Target><LocURI>./Device/B</LocURI></Target></Item></Replace>`)},
+			{
+				CommandUUID:  "wipe",
+				RawCommand:   []byte(`<Exec><CmdID>wipe</CmdID><Item><Target><LocURI>` + wipeLocURI + `</LocURI></Target></Item></Exec>`),
+				TargetLocURI: wipeLocURI,
+			},
+			{
+				CommandUUID:  "profile",
+				RawCommand:   []byte(`<Replace><CmdID>profile</CmdID><Item><Target><LocURI>./Device/A</LocURI></Target></Item></Replace>`),
+				TargetLocURI: "./Device/A",
+			},
 		}, nil
 	}
-	// a custom variable whose value is a host-secret placeholder
-	ds.ExpandEmbeddedSecretsFunc = func(ctx context.Context, document string) (string, error) {
-		return strings.ReplaceAll(document, "$FLEET_SECRET_ALIAS", fleet.HostSecretPlaceholder(fleet.HostSecretEnrollSecret)), nil
-	}
-	ds.GetLiveWindowsMDMOneTimeEnrollSecretFunc = func(ctx context.Context, enrollmentID uint) (string, error) {
-		return "one-time-secret", nil
+	ds.ExpandEmbeddedSecretsFunc = func(ctx context.Context, document string) (string, error) { return document, nil }
+	ds.MDMWindowsRemoteWipeInProgressFunc = func(ctx context.Context, enrollmentID, hostID uint) (bool, error) {
+		return false, checkErr
 	}
 	svc, _ := newTestService(t, ds, nil, nil)
 
-	cmds, _, err := svc.(validationMiddleware).Service.(*Service).getPendingMDMCmds(t.Context(), 1)
-	require.NoError(t, err)
-	require.Len(t, cmds, 1)
-	require.Equal(t, "good", cmds[0].CmdID.Value)
-	require.False(t, ds.GetLiveWindowsMDMOneTimeEnrollSecretFuncInvoked)
+	for _, c := range []struct {
+		name     string
+		checkErr error
+		wantSent []string
+	}{
+		{name: "check succeeds", wantSent: []string{"wipe", "profile"}},
+		{name: "check fails", checkErr: errors.New("database unavailable"), wantSent: []string{"profile"}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			checkErr = c.checkErr
+			cmds, onlyPollCmdsPending, err := svc.(validationMiddleware).Service.(*Service).getPendingMDMCmds(t.Context(),
+				&fleet.MDMWindowsEnrolledDevice{ID: 1})
+			require.NoError(t, err)
+			sent := make([]string, 0, len(cmds))
+			for _, cmd := range cmds {
+				sent = append(sent, cmd.CmdID.Value)
+			}
+			require.Equal(t, c.wantSent, sent)
+			require.False(t, onlyPollCmdsPending)
+		})
+	}
 }

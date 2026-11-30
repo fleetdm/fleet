@@ -5,11 +5,18 @@ import {
   PRE_INSTALL_QUERY_FAIL_OUTPUT,
   SKIPPED_INSTALL_DETAILS,
 } from "components/ActivityDetails/InstallDetails/constants";
-import { SKIPPED_INSTALL_NOTIFY_EXPLANATION } from "components/ActivityDetails/NotifyBeforePatchingDetailsModal/helpers";
+import {
+  SKIPPED_INSTALL_DEADLINE_EXPLANATION,
+  SKIPPED_INSTALL_NOTIFY_EXPLANATION,
+} from "components/ActivityDetails/NotifyBeforePatchingDetailsModal/helpers";
 import { ActivityType } from "interfaces/activity";
 import { IPolicy, IPolicyAutomationActivity } from "interfaces/policy";
 import policiesAPI from "services/entities/policies";
-import { createCustomRenderer } from "test/test-utils";
+import {
+  createCustomRenderer,
+  expectTruncationTooltip,
+  mockTruncatedTextLayout,
+} from "test/test-utils";
 
 import {
   getAutomationRunDisplayName,
@@ -30,7 +37,7 @@ const mockPolicy: IPolicy = {
   author_email: "test@example.com",
   resolution: "",
   platform: "",
-  team_id: null,
+  fleet_id: null,
   created_at: "2026-01-01T00:00:00Z",
   updated_at: "2026-01-01T00:00:00Z",
   critical: false,
@@ -236,13 +243,13 @@ describe("getAutomationStatusIcon", () => {
           },
         })
       )
-    ).toEqual({ name: "error-outline", color: "ui-fleet-black-50" });
+    ).toEqual({ name: "error", color: "ui-fleet-black-50" });
     expect(getAutomationStatusIcon(mockActivity({ status: "error" }))).toEqual({
-      name: "error-outline",
+      name: "error",
     });
     expect(
       getAutomationStatusIcon(mockActivity({ status: "success" }))
-    ).toEqual({ name: "success-outline" });
+    ).toEqual({ name: "success" });
   });
 
   it("uses the grey error glyph for a successful 'end user notified' row and red for the failure row", () => {
@@ -253,7 +260,7 @@ describe("getAutomationStatusIcon", () => {
           status: "success",
         })
       )
-    ).toEqual({ name: "error-outline", color: "ui-fleet-black-50" });
+    ).toEqual({ name: "error", color: "ui-fleet-black-50" });
     expect(
       getAutomationStatusIcon(
         mockActivity({
@@ -261,7 +268,7 @@ describe("getAutomationStatusIcon", () => {
           status: "error",
         })
       )
-    ).toEqual({ name: "error-outline" });
+    ).toEqual({ name: "error" });
   });
 });
 
@@ -410,6 +417,46 @@ describe("getDetailOutputText", () => {
   });
 
   it("explains a notify-before-patching skip with the notification sentence", () => {
+    // pre_install_output is empty on this endpoint — the booleans discriminate.
+    expect(
+      getDetailOutputText(
+        mockActivity({
+          status: "error",
+          pre_install_output: "",
+          details: {
+            policy_id: 123,
+            software_title: "1Password",
+            skipped_install: true,
+            patch_when_closed: false,
+            notify_before_patching: true,
+          },
+        })
+      )
+    ).toBe(SKIPPED_INSTALL_NOTIFY_EXPLANATION);
+  });
+
+  it("explains a deadline skip with the deadline sentence", () => {
+    expect(
+      getDetailOutputText(
+        mockActivity({
+          status: "error",
+          pre_install_output: "",
+          details: {
+            policy_id: 123,
+            software_title: "1Password",
+            skipped_install: true,
+            patch_when_closed: false,
+            patch_deadline: true,
+          },
+        })
+      )
+    ).toBe(SKIPPED_INSTALL_DEADLINE_EXPLANATION);
+  });
+
+  // Legacy fallback: on activity rows written before the booleans landed,
+  // patch_when_closed === false still implies notify (deadline didn't exist
+  // yet in that window).
+  it("falls back to notify copy when only patch_when_closed:false is present", () => {
     expect(
       getDetailOutputText(
         mockActivity({
@@ -499,6 +546,10 @@ describe("PolicyAutomationsActivitiesTable", () => {
     jest.clearAllMocks();
   });
 
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
+
   it("renders the header, run count, and a host link", async () => {
     (policiesAPI.getAutomationActivities as jest.Mock).mockResolvedValue(
       mockResponse([mockActivity()], 1)
@@ -507,7 +558,6 @@ describe("PolicyAutomationsActivitiesTable", () => {
     render(
       <PolicyAutomationsActivitiesTable
         policy={mockPolicy}
-        currentAutomatedPolicies={[]}
         canResetPolicy={false}
       />
     );
@@ -516,6 +566,65 @@ describe("PolicyAutomationsActivitiesTable", () => {
     expect(await screen.findByText("Anna's MacBook Pro")).toBeInTheDocument();
     expect(screen.getByText("1 run")).toBeInTheDocument();
     expect(screen.getByPlaceholderText("Search hosts")).toBeInTheDocument();
+  });
+
+  it("shows the full host name in a tooltip when it is truncated", async () => {
+    const longHostName = `DESKTOP-${"0123456789ABCDEF".repeat(8)}`;
+    mockTruncatedTextLayout();
+    (policiesAPI.getAutomationActivities as jest.Mock).mockResolvedValue(
+      mockResponse([mockActivity({ host_display_name: longHostName })], 1)
+    );
+
+    const { user } = render(
+      <PolicyAutomationsActivitiesTable
+        policy={mockPolicy}
+        canResetPolicy={false}
+      />
+    );
+
+    await expectTruncationTooltip(user, longHostName);
+  });
+
+  it("prefills the host search and fetches that host's runs", async () => {
+    (policiesAPI.getAutomationActivities as jest.Mock).mockResolvedValue(
+      mockResponse([mockActivity()], 1)
+    );
+
+    render(
+      <PolicyAutomationsActivitiesTable
+        policy={mockPolicy}
+        canResetPolicy={false}
+        initialSearchQuery="Anna's MacBook Pro"
+      />
+    );
+
+    expect(await screen.findByPlaceholderText("Search hosts")).toHaveValue(
+      "Anna's MacBook Pro"
+    );
+    expect(policiesAPI.getAutomationActivities).toHaveBeenCalledWith(
+      expect.objectContaining({ query: "Anna's MacBook Pro" })
+    );
+  });
+
+  it("reports search changes", async () => {
+    (policiesAPI.getAutomationActivities as jest.Mock).mockResolvedValue(
+      mockResponse([mockActivity()], 1)
+    );
+    const onSearchQueryChange = jest.fn();
+
+    const { user } = render(
+      <PolicyAutomationsActivitiesTable
+        policy={mockPolicy}
+        canResetPolicy={false}
+        onSearchQueryChange={onSearchQueryChange}
+      />
+    );
+
+    await user.type(await screen.findByPlaceholderText("Search hosts"), "Anna");
+
+    await waitFor(() =>
+      expect(onSearchQueryChange).toHaveBeenLastCalledWith("Anna")
+    );
   });
 
   it("renders one row per host for a batch activity sharing an activity id", async () => {
@@ -541,7 +650,6 @@ describe("PolicyAutomationsActivitiesTable", () => {
     render(
       <PolicyAutomationsActivitiesTable
         policy={mockPolicy}
-        currentAutomatedPolicies={[]}
         canResetPolicy={false}
       />
     );
@@ -560,7 +668,6 @@ describe("PolicyAutomationsActivitiesTable", () => {
     const { rerender } = render(
       <PolicyAutomationsActivitiesTable
         policy={mockPolicy}
-        currentAutomatedPolicies={[]}
         canResetPolicy={false}
       />
     );
@@ -570,11 +677,7 @@ describe("PolicyAutomationsActivitiesTable", () => {
     ).not.toBeInTheDocument();
 
     rerender(
-      <PolicyAutomationsActivitiesTable
-        policy={mockPolicy}
-        currentAutomatedPolicies={[]}
-        canResetPolicy
-      />
+      <PolicyAutomationsActivitiesTable policy={mockPolicy} canResetPolicy />
     );
     expect(
       screen.getByRole("button", { name: /reset policy/i })
@@ -589,7 +692,6 @@ describe("PolicyAutomationsActivitiesTable", () => {
     render(
       <PolicyAutomationsActivitiesTable
         policy={mockPolicy}
-        currentAutomatedPolicies={[]}
         canResetPolicy={false}
       />
     );
@@ -604,11 +706,7 @@ describe("PolicyAutomationsActivitiesTable", () => {
     (policiesAPI.reset as jest.Mock).mockResolvedValue(undefined);
 
     const { user } = render(
-      <PolicyAutomationsActivitiesTable
-        policy={mockPolicy}
-        currentAutomatedPolicies={[]}
-        canResetPolicy
-      />
+      <PolicyAutomationsActivitiesTable policy={mockPolicy} canResetPolicy />
     );
 
     await user.click(screen.getByRole("button", { name: "Reset policy" }));
@@ -626,11 +724,7 @@ describe("PolicyAutomationsActivitiesTable", () => {
     (policiesAPI.reset as jest.Mock).mockResolvedValue(undefined);
 
     const { user } = render(
-      <PolicyAutomationsActivitiesTable
-        policy={mockPolicy}
-        currentAutomatedPolicies={[]}
-        canResetPolicy
-      />
+      <PolicyAutomationsActivitiesTable policy={mockPolicy} canResetPolicy />
     );
 
     await user.click(await screen.findByText("Software installed (1Password)"));
@@ -656,11 +750,7 @@ describe("PolicyAutomationsActivitiesTable", () => {
     (policiesAPI.reset as jest.Mock).mockResolvedValue(undefined);
 
     const { user } = render(
-      <PolicyAutomationsActivitiesTable
-        policy={mockPolicy}
-        currentAutomatedPolicies={[]}
-        canResetPolicy
-      />
+      <PolicyAutomationsActivitiesTable policy={mockPolicy} canResetPolicy />
     );
 
     await user.click(await screen.findByText("Software installed (1Password)"));
@@ -677,5 +767,57 @@ describe("PolicyAutomationsActivitiesTable", () => {
     await waitFor(() =>
       expect(policiesAPI.reset).toHaveBeenCalledWith(123, 42)
     );
+  });
+
+  it("shows a loading spinner while the next page loads", async () => {
+    const firstPage = Array.from({ length: 50 }, (_, i) =>
+      mockActivity({
+        id: i + 1,
+        host_id: i + 1,
+        host_display_name: `host-${i + 1}`,
+      })
+    );
+    let resolveSecondPage: (
+      response: ReturnType<typeof mockResponse>
+    ) => void = () => undefined;
+    const secondPage = new Promise<ReturnType<typeof mockResponse>>(
+      (resolve) => {
+        resolveSecondPage = resolve;
+      }
+    );
+    jest
+      .mocked(policiesAPI.getAutomationActivities)
+      .mockImplementation(({ page }) =>
+        page === 0
+          ? Promise.resolve({
+              ...mockResponse(firstPage, 51),
+              meta: { has_next_results: true, has_previous_results: false },
+            })
+          : secondPage
+      );
+
+    const { user } = render(
+      <PolicyAutomationsActivitiesTable
+        policy={mockPolicy}
+        canResetPolicy={false}
+      />
+    );
+    expect(await screen.findByText("host-1")).toBeInTheDocument();
+    expect(screen.queryByTestId("spinner")).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Next" }));
+
+    // The previous page stays on screen until the next one arrives.
+    expect(await screen.findByTestId("spinner")).toBeInTheDocument();
+    expect(screen.getByText("host-1")).toBeInTheDocument();
+
+    resolveSecondPage(
+      mockResponse(
+        [mockActivity({ id: 51, host_id: 51, host_display_name: "host-51" })],
+        51
+      )
+    );
+    expect(await screen.findByText("host-51")).toBeInTheDocument();
+    expect(screen.queryByTestId("spinner")).not.toBeInTheDocument();
   });
 });

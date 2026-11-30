@@ -333,11 +333,17 @@ func (i *wingetIngester) ingestOne(ctx context.Context, input inputApp) (*mainta
 			installer.InstallerLocale = ""
 		}
 
+		nestedType := installer.NestedInstallerType
+		if nestedType == "" {
+			nestedType = m.NestedInstallerType
+		}
+
 		// Check if this installer matches our criteria
 		matches := installer.Architecture == input.InstallerArch &&
 			scope == input.InstallerScope &&
 			installer.InstallerLocale == input.InstallerLocale &&
-			installerType == input.InstallerType
+			installerType == input.InstallerType &&
+			(input.NestedInstallerType == "" || nestedType == input.NestedInstallerType)
 
 		if matches {
 			// Prefer installers where the URL extension matches the desired installer type
@@ -453,7 +459,9 @@ func (i *wingetIngester) ingestOne(ctx context.Context, input inputApp) (*mainta
 	out.UninstallScriptRef = maintained_apps.GetScriptRef(out.UninstallScript)
 	out.Frozen = input.Frozen
 
-	external_refs.EnrichManifest(&out)
+	if err := external_refs.EnrichManifest(&out); err != nil {
+		return nil, ctxerr.Wrap(ctx, err, "enriching manifest")
+	}
 
 	// The patch policy normally compares osquery's reported version against the
 	// winget PackageVersion. Some installers report a registry DisplayVersion in a
@@ -461,15 +469,17 @@ func (i *wingetIngester) ingestOne(ctx context.Context, input inputApp) (*mainta
 	// breaks version_compare ordering. When opted in, compare against the
 	// DisplayVersion so the patch policy flags outdated installs correctly.
 	patchVersion := out.Version
-	if input.UseDisplayVersionForPatch {
+	if input.UseDisplayVersionForPatch || input.UseDisplayVersionWhenListed {
 		displayVersion := firstDisplayVersion(selectedInstaller.AppsAndFeaturesEntries)
 		if displayVersion == "" {
 			displayVersion = firstDisplayVersion(m.AppsAndFeaturesEntries)
 		}
-		if displayVersion == "" {
+		switch {
+		case displayVersion != "":
+			patchVersion = displayVersion
+		case input.UseDisplayVersionForPatch:
 			return nil, ctxerr.New(ctx, "use_display_version_for_patch is set but no DisplayVersion found in winget manifest")
 		}
-		patchVersion = displayVersion
 	}
 
 	// create patch policy
@@ -482,7 +492,25 @@ func (i *wingetIngester) ingestOne(ctx context.Context, input inputApp) (*mainta
 		return nil, ctxerr.Wrap(ctx, err, "creating patch policy")
 	}
 
-	out.Queries.Open = patch_policy.GenerateOpenQuery("windows", "", out.Name)
+	out.Queries.Open, err = windowsOpenQuery(out.Name, input.OpenProcessNames, input.OpenProcessNamePrefix)
+	if err != nil {
+		return nil, ctxerr.Wrap(ctx, err, "creating open query")
+	}
+	// These executables also ship inside other software (every Python build runs python.exe,
+	// Adobe Creative Cloud runs its own node.exe, Zoom Workplace runs zoom.exe), so match only
+	// this app's install dir: another copy running shouldn't block its updates.
+	switch input.Slug {
+	case "nodejs/windows", "nodejs-22/windows", "nodejs-24/windows":
+		out.Queries.Open = `SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'node.exe' AND LOWER(path) LIKE '%\nodejs\node.exe');`
+	case "python-3.13/windows":
+		out.Queries.Open = `SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) IN ('python.exe','pythonw.exe') AND LOWER(path) LIKE '%\python313\%');`
+	case "python-3.13-arm64/windows":
+		out.Queries.Open = `SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) IN ('python.exe','pythonw.exe') AND LOWER(path) LIKE '%\python313-arm64\%');`
+	case "python-3.14/windows":
+		out.Queries.Open = `SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) IN ('python.exe','pythonw.exe') AND LOWER(path) LIKE '%\python314\%');`
+	case "zoom-vdi-universal-plugin/windows":
+		out.Queries.Open = `SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) IN ('zoom.exe','cpthost.exe','airhost.exe','aomhost64.exe') AND LOWER(path) LIKE '%\zoomvdiuniversalplugin\%');`
+	}
 
 	// arm64 builds can't run on x64 hosts, so their policies must pass there. The open
 	// query stays as-is: it only runs on a host already queued for the install.
@@ -496,6 +524,47 @@ func (i *wingetIngester) ingestOne(ctx context.Context, input inputApp) (*mainta
 
 func escapeSQLParam(s string) string {
 	return strings.ReplaceAll(s, "'", "''")
+}
+
+var likeWildcardEscaper = strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`)
+
+// windowsOpenQuery returns the "app is open" query: a row only when no matching process
+// runs. Without an override it matches a process named "<name>.exe".
+func windowsOpenQuery(name string, processNames []string, processNamePrefix string) (string, error) {
+	if len(processNames) > 0 && processNamePrefix != "" {
+		return "", errors.New("open_process_names and open_process_name_prefix can't both be set")
+	}
+	var predicate string
+	switch {
+	case processNamePrefix != "":
+		prefix := strings.ToLower(strings.TrimSpace(processNamePrefix))
+		if prefix == "" {
+			return "", errors.New("open_process_name_prefix is blank")
+		}
+		// % and _ are LIKE wildcards; escape them so the prefix matches literally.
+		literal := likeWildcardEscaper.Replace(prefix)
+		predicate = fmt.Sprintf("LIKE '%s%%'", escapeSQLParam(literal))
+		if literal != prefix {
+			predicate += ` ESCAPE '\'`
+		}
+	case len(processNames) > 0:
+		quoted := make([]string, 0, len(processNames))
+		for _, n := range processNames {
+			n = strings.ToLower(strings.TrimSpace(n))
+			if n == "" {
+				return "", errors.New("open_process_names contains a blank name")
+			}
+			quoted = append(quoted, "'"+escapeSQLParam(n)+"'")
+		}
+		if len(quoted) == 1 {
+			predicate = "= " + quoted[0]
+		} else {
+			predicate = "IN (" + strings.Join(quoted, ",") + ")"
+		}
+	default:
+		return patch_policy.GenerateOpenQuery("windows", "", name), nil
+	}
+	return fmt.Sprintf("SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) %s);", predicate), nil
 }
 
 // firstDisplayVersion returns the first non-empty DisplayVersion from a set of
@@ -658,14 +727,27 @@ type inputApp struct {
 	ProgramPublisher    string     `json:"program_publisher"`
 	UninstallType       string     `json:"uninstall_type"`
 	FuzzyMatchName      fuzzyMatch `json:"fuzzy_match_name"`
+	// NestedInstallerType picks among zip installers that differ only by what the zip
+	// holds (e.g. Paint.NET ships "exe" and "wix" zips for the same arch and scope).
+	NestedInstallerType string `json:"nested_installer_type"`
 	// ExistsQuery overrides the default programs-table exists query (e.g. portable zip installs).
 	ExistsQuery string `json:"exists_query,omitempty"`
+	// OpenProcessNames lists the process names the "app is open" query matches (e.g.
+	// ["studio64.exe"]) for apps whose process isn't "<name>.exe". OpenProcessNamePrefix
+	// instead matches any process whose name starts with it (e.g. "onedrive"). Set at most one.
+	OpenProcessNames      []string `json:"open_process_names"`
+	OpenProcessNamePrefix string   `json:"open_process_name_prefix"`
 	// UseDisplayVersionForPatch makes the patch policy compare against the
 	// installer's registry DisplayVersion (from AppsAndFeaturesEntries) instead of
 	// the winget PackageVersion. Needed when the registry version format differs
 	// from the marketing version in a way that breaks version_compare ordering
 	// (e.g. python.org installers report "3.14.5150.0" for version "3.14.5").
 	UseDisplayVersionForPatch bool `json:"use_display_version_for_patch"`
+	// UseDisplayVersionWhenListed is UseDisplayVersionForPatch for apps whose registry
+	// version only sometimes differs: winget lists a DisplayVersion only when it
+	// differs from PackageVersion, so a manifest without one keeps PackageVersion.
+	// (MySQL Workbench's 26.10.0.1 hotfix registers 26.10.1.)
+	UseDisplayVersionWhenListed bool `json:"use_display_version_when_listed"`
 	// Whether to use "no_check" instead of the app's hash (e.g. for non-pinned download URLs)
 	IgnoreHash bool `json:"ignore_hash"`
 	// IgnoreUpgradeCode leaves the MSI UpgradeCode out of the manifest, for apps that mint
@@ -687,6 +769,7 @@ type installerManifest struct {
 	PackageVersion         string                   `yaml:"PackageVersion"`
 	Installers             []installer              `yaml:"Installers"`
 	InstallerType          string                   `yaml:"InstallerType"`
+	NestedInstallerType    string                   `yaml:"NestedInstallerType,omitempty"`
 	AppsAndFeaturesEntries []appsAndFeaturesEntries `yaml:"AppsAndFeaturesEntries,omitempty"`
 	ProductCode            string                   `yaml:"ProductCode"`
 	Scope                  string                   `yaml:"Scope"`
@@ -696,6 +779,7 @@ type installer struct {
 	Architecture string `yaml:"Architecture"`
 	// InstallerType is the filetype of the installer. Either "exe" or "msi".
 	InstallerType          string                   `yaml:"InstallerType"`
+	NestedInstallerType    string                   `yaml:"NestedInstallerType,omitempty"`
 	Scope                  string                   `yaml:"Scope"`
 	InstallerURL           string                   `yaml:"InstallerUrl"`
 	InstallerSha256        string                   `yaml:"InstallerSha256"`

@@ -203,10 +203,14 @@ func (oc *OrbitClient) requestWithExternal(ctx context.Context, verb string, pat
 			return fmt.Errorf("parsing URL: %w", err)
 		}
 
+		requestURL, err := oc.RequestURL(parsedURL.EscapedPath(), parsedURL.RawQuery)
+		if err != nil {
+			return err
+		}
 		request, err = http.NewRequestWithContext(
 			ctx,
 			verb,
-			oc.URL(parsedURL.Path, parsedURL.RawQuery).String(),
+			requestURL,
 			bytes.NewBuffer(bodyBytes),
 		)
 		if err != nil {
@@ -1170,6 +1174,13 @@ func (oc *OrbitClient) SendLinuxKeyEscrowResponse(lr luks.LuksResponse) error {
 		return err
 	}
 	return nil
+}
+
+// SendEntraDeviceToken reports the Entra ID token that proves the host's Entra device ID.
+func (oc *OrbitClient) SendEntraDeviceToken(idToken string) error {
+	verb, path := "POST", "/api/fleet/orbit/entra_device_token"
+	var resp fleet.OrbitPostEntraDeviceTokenResponse
+	return oc.authenticatedRequest(verb, path, &fleet.OrbitPostEntraDeviceTokenRequest{IDToken: idToken}, &resp)
 }
 
 // SendLinuxKeyEscrowStatus reports progress on a LUKS escrow request.

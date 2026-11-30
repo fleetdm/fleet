@@ -31,6 +31,7 @@ interface IStatusMessages {
   account_disabled: string;
   account_invalid: string;
   org_disabled: string;
+  session_expired: string;
   error: string;
 }
 
@@ -39,6 +40,8 @@ const statusMessages: IStatusMessages = {
     "Single sign-on is not enabled on your account. Please contact your Fleet administrator.",
   account_invalid: "You do not have a Fleet account.",
   org_disabled: "Single sign-on is not enabled for your organization.",
+  session_expired:
+    "Your session may have timed out. Please try again. Contact your Fleet administrator if the error persists.",
   error:
     "There was an error with single sign-on. Please contact your Fleet administrator.",
 };
@@ -123,7 +126,7 @@ const LoginPage = ({ router, location }: ILoginPageProps) => {
 
       try {
         const response = await sessionsAPI.login(formData);
-        const { user, available_teams, token, token_expires_at } = response;
+        const { user, available_fleets, token, token_expires_at } = response;
 
         const expiresAt = token_expires_at
           ? new Date(token_expires_at)
@@ -134,10 +137,10 @@ const LoginPage = ({ router, location }: ILoginPageProps) => {
         queryClient.clear();
 
         setCurrentUser(user);
-        setAvailableTeams(user, available_teams);
+        setAvailableTeams(user, available_fleets);
         setCurrentTeam(undefined);
 
-        if (!user.global_role && user.teams.length === 0) {
+        if (!user.global_role && user.fleets.length === 0) {
           return router.push(NO_ACCESS);
         }
         // Redirect to password reset page if user is forced to reset password.
