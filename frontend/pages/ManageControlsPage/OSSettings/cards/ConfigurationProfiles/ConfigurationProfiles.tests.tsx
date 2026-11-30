@@ -409,6 +409,21 @@ describe("ConfigurationProfiles search and filters", () => {
     expect(screen.queryByText("Wi-Fi certificate")).not.toBeInTheDocument();
   });
 
+  it("shows assets when profiles fail to load", async () => {
+    mockServer.use(
+      http.get(baseUrl("/configuration_profiles"), () => HttpResponse.error()),
+      http.get(baseUrl("/assets"), () => HttpResponse.json({ assets: [asset] }))
+    );
+    const { user } = renderPremium();
+
+    await user.click(
+      await screen.findByRole("combobox", { name: "Filter by type" })
+    );
+    await user.click(await screen.findByText("Assets"));
+
+    expect(await screen.findByText("Wi-Fi certificate")).toBeInTheDocument();
+  });
+
   it("returns to the first page when a filter changes", async () => {
     setupProfilesHandler();
     const { user, router } = renderPremium({ currentPage: 2 });

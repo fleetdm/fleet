@@ -280,7 +280,7 @@ const ConfigurationProfiles = ({
       return <Spinner />;
     }
 
-    if (isErrorProfiles) {
+    if (showProfiles && isErrorProfiles) {
       return <DataError />;
     }
 

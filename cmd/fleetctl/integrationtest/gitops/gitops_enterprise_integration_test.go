@@ -5182,7 +5182,7 @@ software:
 			require.NotNil(t, p.VPPAppsTeamsID)
 		}
 	}
-	profs, _, err := s.DS.ListMDMConfigProfiles(ctx, &team.ID, fleet.ListOptions{})
+	profs, _, err := s.DS.ListMDMConfigProfiles(ctx, &team.ID, nil, fleet.ListOptions{})
 	require.NoError(t, err)
 	require.Len(t, profs, 1)
 	require.Len(t, profs[0].LabelsIncludeAny, 2)
