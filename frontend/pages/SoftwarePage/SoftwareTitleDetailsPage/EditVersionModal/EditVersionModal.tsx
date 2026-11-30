@@ -61,6 +61,7 @@ const EditVersionModal = ({
 
   // Submitting an unmodified scaffold is treated as "no configuration".
   const emptyScaffold = getEmptyConfigScaffold(version.platform);
+  const isMsStoreApp = version.platform === "windows";
 
   const siblingNamesSet = new Set(
     siblingVersionNames.map((n) => n.toLowerCase())
@@ -124,7 +125,9 @@ const EditVersionModal = ({
         // Web apps don't expose Name or Configuration; omit so they're unchanged.
         ...(!isWebApp && {
           name: data.name,
-          configuration: configurationPayload,
+          // Microsoft Store versions don't carry managed configuration, so
+          // omit the field entirely instead of sending a "clear" payload.
+          ...(!isMsStoreApp && { configuration: configurationPayload }),
         }),
         self_service: data.selfService,
         categories: data.categories,
@@ -138,6 +141,12 @@ const EditVersionModal = ({
           data.autoUpdateEnabled && data.autoUpdateWindowEnd
             ? data.autoUpdateWindowEnd
             : undefined,
+        ...(isMsStoreApp && {
+          install_script: data.installScript,
+          uninstall_script: data.uninstallScript,
+          pre_install_query: data.preInstallQuery.trim() || undefined,
+          post_install_script: data.postInstallScript.trim() || undefined,
+        }),
       });
 
       notify.success(

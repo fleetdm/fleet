@@ -22,6 +22,7 @@ import { DEFAULT_USE_QUERY_OPTIONS } from "utilities/constants";
 import VersionFormFields, {
   DEFAULT_VERSION_FORM_DATA,
   getEmptyConfigScaffold,
+  getMsStoreVersionDefaults,
   IVersionFormData,
   validateVersionForm,
 } from "../VersionFormFields";
@@ -69,6 +70,7 @@ const AddVersionModal = ({
 
   // Submitting an unmodified scaffold is treated as "no configuration".
   const emptyScaffold = getEmptyConfigScaffold(appStore.platform);
+  const isMsStoreApp = appStore.platform === "windows";
 
   const existingNamesSet = new Set(
     existingVersionNames.map((n) => n.toLowerCase())
@@ -101,6 +103,7 @@ const AddVersionModal = ({
       selfService: appStore.platform === "android",
       configuration: emptyScaffold,
       targetType: defaultTargetCustom ? "Custom" : "All hosts",
+      ...(isMsStoreApp && getMsStoreVersionDefaults()),
       ...(defaultAutoUpdate && {
         autoUpdateEnabled: defaultAutoUpdate.enabled,
         autoUpdateWindowStart: defaultAutoUpdate.windowStart,
@@ -149,6 +152,12 @@ const AddVersionModal = ({
           data.autoUpdateEnabled && data.autoUpdateWindowEnd
             ? data.autoUpdateWindowEnd
             : undefined,
+        ...(isMsStoreApp && {
+          install_script: data.installScript,
+          uninstall_script: data.uninstallScript,
+          pre_install_query: data.preInstallQuery.trim() || undefined,
+          post_install_script: data.postInstallScript.trim() || undefined,
+        }),
       });
 
       notify.success(

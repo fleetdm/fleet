@@ -740,7 +740,7 @@ export default {
     teamId: number,
     data: {
       app_store_id: string;
-      platform: ApplePlatform | "android";
+      platform: ApplePlatform | "android" | "windows";
       name: string;
       self_service?: boolean;
       configuration?: string | Record<string, unknown>;
@@ -752,6 +752,11 @@ export default {
       auto_update_window_start?: string;
       auto_update_window_end?: string;
       vpp_token_id?: number;
+      /** Microsoft Store versions only. */
+      install_script?: string;
+      uninstall_script?: string;
+      pre_install_query?: string;
+      post_install_script?: string;
     }
   ) => {
     const { SOFTWARE_APP_STORE_APPS } = endpoints;
@@ -782,6 +787,11 @@ export default {
       auto_update_enabled?: boolean;
       auto_update_window_start?: string;
       auto_update_window_end?: string;
+      /** Microsoft Store versions only. */
+      install_script?: string;
+      uninstall_script?: string;
+      pre_install_query?: string;
+      post_install_script?: string;
     }
   ) => {
     const { EDIT_SOFTWARE_APP_STORE_APP } = endpoints;
