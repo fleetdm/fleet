@@ -233,7 +233,7 @@ jobs:
           GO_FAIL_SUMMARY=$GO_FAIL_SUMMARY envsubst < .github/workflows/config/slack_payload_template.json > ./payload.json
 
       - name: Slack Notification
-        if: github.event.schedule == '0 4 * * *' && failure()
+        if: github.event_name == 'schedule' && failure()
         uses: slackapi/slack-github-action@e28cf165c92ffef168d23c5c9000cffc8a25e117 # v1.24.0
         with:
           payload-file-path: ./payload.json
