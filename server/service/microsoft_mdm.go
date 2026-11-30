@@ -3488,7 +3488,8 @@ func (svc *Service) checkWindowsMDMEnrollmentOwner(ctx context.Context, existing
 	id, hostUUID, entraDeviceID string,
 ) (keptEntraDeviceID string, err error) {
 	if hostUUID != "" {
-		if existing.HostUUID == hostUUID {
+		// Host UUID columns compare case-insensitively, so HostByUUID below would find this same host under either spelling.
+		if strings.EqualFold(existing.HostUUID, hostUUID) {
 			return existing.EntraDeviceID, nil
 		}
 		// An unlinked enrollment bound to an Entra device is still protected, since no host can prove it is that device.

@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "2026.10.3",
+      "version": "2026.12.0",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'io.robbie.HomeAssistant';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'io.robbie.HomeAssistant' AND version_compare(bundle_short_version, '2026.10.3') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'io.robbie.HomeAssistant' AND version_compare(bundle_short_version, '2026.12.0') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'io.robbie.HomeAssistant' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://github.com/home-assistant/iOS/releases/download/release%2F2026.10.3%2F2026.3322/home-assistant-mac.zip",
+      "installer_url": "https://github.com/home-assistant/iOS/releases/download/release%2F2026.12.0%2F2026.3418/home-assistant-mac.zip",
       "install_script_ref": "dac15731",
       "uninstall_script_ref": "c98123ab",
-      "sha256": "ad8f3de1686dc064d6fd89a88f168320768e722f1d97733457738e5a81db679a",
+      "sha256": "64aa2762e2092e339f153c0d3dc4bedbee11cc76e382d2140fd5599891b503fb",
       "default_categories": [
         "Productivity"
       ]

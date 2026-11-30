@@ -11,7 +11,7 @@ on:
     paths:
       - '.github/workflows/fleetctl-preview.yml'
   schedule:
-  - cron: '0 2 * * *' # Nightly 2AM UTC
+  - cron: '0 2 * * 1-5' # Weekdays 2AM UTC
 
 # This allows a subsequently queued workflow run to interrupt previous runs
 concurrency:
