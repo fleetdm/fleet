@@ -74,6 +74,15 @@ func Generate(ctx context.Context, queryContext table.QueryContext) ([]map[strin
 			if _, err := os.Stat(tccPath); err != nil {
 				if errors.Is(err, os.ErrNotExist) {
 					log.Debug().Err(err).Msgf("file for user %s not found: %s", username, tccPath)
+					if useTCCUtil(username) {
+						uRs, err := getTCCUtilUserRows(ctx, uid, username)
+						if err != nil {
+							// Don't fail the whole table: system rows are still available.
+							log.Warn().Err(err).Msgf("tcc_access: listing TCC records with tccutil for user %s", username)
+							continue
+						}
+						rows = append(rows, uRs...)
+					}
 					continue
 				}
 				return nil, err
