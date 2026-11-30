@@ -42,7 +42,11 @@ func summarize(w io.Writer, paths []string, from, to time.Time) error {
 			if json.Unmarshal(sc.Bytes(), &e) != nil {
 				continue
 			}
-			t, err := time.Parse(eventTime, e.Start)
+			at := e.Start
+			if e.Kind == "check" && e.End != "" { // a check reads a window that can start long before the summary's
+				at = e.End
+			}
+			t, err := time.Parse(eventTime, at)
 			if err != nil || t.Before(from) || !t.Before(to) {
 				continue
 			}
