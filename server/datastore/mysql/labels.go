@@ -277,6 +277,22 @@ func (ds *Datastore) ApplyLabelSpecsWithAuthor(ctx context.Context, specs []*fle
 				return ctxerr.Wrap(ctx, err, "exec ApplyLabelSpecs insert")
 			}
 
+			// The upsert matches case/accent variants through the collation, renaming the existing label in place.
+			for _, syncStmt := range []string{
+				`UPDATE mdm_configuration_profile_labels pl JOIN labels l ON l.id = pl.label_id
+					SET pl.label_name = l.name
+					WHERE l.name = ? AND COALESCE(l.team_id, 0) = COALESCE(?, 0)
+					AND pl.label_name COLLATE utf8mb4_bin <> l.name COLLATE utf8mb4_bin`,
+				`UPDATE mdm_declaration_labels pl JOIN labels l ON l.id = pl.label_id
+					SET pl.label_name = l.name
+					WHERE l.name = ? AND COALESCE(l.team_id, 0) = COALESCE(?, 0)
+					AND pl.label_name COLLATE utf8mb4_bin <> l.name COLLATE utf8mb4_bin`,
+			} {
+				if _, err := tx.ExecContext(ctx, syncStmt, s.Name, s.TeamID); err != nil {
+					return ctxerr.Wrap(ctx, err, "sync profile label names")
+				}
+			}
+
 			// Check if this is an existing label and platform changed -> clean up memberships if needed
 			if existing, ok := existingLabels[newLabelScopeKey(s.Name, s.TeamID)]; ok && existing.Platform != s.Platform {
 				// When a label's platform changes, we delete all existing memberships.

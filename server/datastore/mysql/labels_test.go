@@ -829,6 +829,23 @@ func testLabelsChangeDetails(t *testing.T, db *Datastore) {
 	assert.Equal(t, label.ID, gotDecl.LabelsIncludeAny[0].LabelID)
 	assert.Equal(t, label.Name, gotDecl.LabelsIncludeAny[0].LabelName)
 	assert.Equal(t, declBefore.Token, gotDecl.Token)
+
+	// A spec named as a case variant upserts onto the existing label, renaming it in place.
+	label.Name = "Changed Name"
+	require.NoError(t, db.ApplyLabelSpecs(context.Background(), []*fleet.LabelSpec{&label}))
+	saved3, _, err := db.Label(context.Background(), label.ID, filter)
+	require.NoError(t, err)
+	require.Equal(t, label.Name, saved3.Name)
+
+	ExecAdhocSQL(t, db, func(q sqlx.ExtContext) error {
+		return sqlx.GetContext(context.Background(), q, &configProfileLabelName,
+			"SELECT label_name FROM mdm_configuration_profile_labels WHERE label_id = ?", label.ID)
+	})
+	assert.Equal(t, label.Name, configProfileLabelName)
+	gotDecl, err = db.GetMDMAppleDeclaration(context.Background(), decl.DeclarationUUID)
+	require.NoError(t, err)
+	require.Len(t, gotDecl.LabelsIncludeAny, 1)
+	assert.Equal(t, label.Name, gotDecl.LabelsIncludeAny[0].LabelName)
 }
 
 func setupLabelSpecsTest(t *testing.T, ds fleet.Datastore) []*fleet.LabelSpec {
