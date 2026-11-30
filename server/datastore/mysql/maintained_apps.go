@@ -182,6 +182,8 @@ const (
 	// or through their installers: that software is the current app.
 	//
 	// Codex: OpenAI rebuilt ChatGPT on it, so com.openai.codex software is ChatGPT.
+	//
+	// TODO: remove once the catalog drops codex-app/darwin.
 	supersededDarwinApps = `('codex-app/darwin')`
 
 	// title_id -> name, for titles linked to a single app via their installer. GROUP BY also

@@ -47,6 +47,8 @@ func TestNoUnexpectedSharedDarwinIdentifiers(t *testing.T) {
 // supersededSharedDarwinIdentifiers lists, per bundle identifier, the only apps allowed to share
 // it without being variants: a discontinued app and the app that now reports its identifier.
 // The datastore keeps the discontinued one from naming software (supersededDarwinApps).
+//
+// TODO: remove once the catalog drops codex-app/darwin.
 var supersededSharedDarwinIdentifiers = map[string][]string{
 	"com.openai.codex": {"chatgpt/darwin", "codex-app/darwin"},
 }
@@ -86,7 +88,7 @@ func unrelatedSharedDarwinIdentifiers(apps []appListing) map[string][]string {
 	for _, app := range apps {
 		identifier := app.UniqueIdentifier
 		if override, ok := darwinIdentifierOverrides[app.Slug]; ok {
-			identifier = override
+			identifier = override.identifier
 		}
 		if app.Platform != "darwin" || identifier == "" {
 			continue

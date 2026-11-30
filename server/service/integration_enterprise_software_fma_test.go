@@ -3953,16 +3953,52 @@ func (s *integrationEnterpriseTestSuite) TestFMAChatGPTUsesCodexBundleIdentifier
 	require.Equal(t, titleID, addResp.SoftwareTitleID)
 	requireInstalledInSelfService(uiHost)
 
-	// The catalog still lists the discontinued Codex app for the fleets that added it. Its installer
-	// stays on the title the two apps share, so a fleet can have either app but not both.
+	// The catalog still lists the discontinued Codex app for the fleets that added it, and its installer
+	// is on the title the two apps share. A fleet gets one installer per title, so in a fleet that has
+	// Codex, ChatGPT keeps the title of its old bundle identifier instead of failing to be added.
+	var oldTitleID uint
+	mysqltest.ExecAdhocSQL(t, s.ds, func(q sqlx.ExtContext) error {
+		return sqlx.GetContext(ctx, q, &oldTitleID, `SELECT id FROM software_titles WHERE bundle_identifier = 'com.openai.chat'`)
+	})
+	installerCount := func(teamID uint, appSlug string) int {
+		var count int
+		mysqltest.ExecAdhocSQL(t, s.ds, func(q sqlx.ExtContext) error {
+			return sqlx.GetContext(ctx, q, &count, `
+				SELECT COUNT(*) FROM software_installers si
+				JOIN fleet_maintained_apps fma ON fma.id = si.fleet_maintained_app_id
+				WHERE fma.slug = ? AND si.global_or_team_id = ?`, appSlug, teamID)
+		})
+		return count
+	}
+
 	codexTeam := newTeam("codex")
 	applyGitOps(codexTeam, codexSlug)
 	_, codexTitleID := installerTitle(codexTeam.ID, codexSlug)
 	require.Equal(t, titleID, codexTitleID)
+	var addWithCodexResp addFleetMaintainedAppResponse
+	s.DoJSON("POST", "/api/latest/fleet/software/fleet_maintained_apps",
+		&addFleetMaintainedAppRequest{AppID: app.ID, TeamID: &codexTeam.ID, SelfService: true}, http.StatusOK, &addWithCodexResp)
+	require.Equal(t, oldTitleID, addWithCodexResp.SoftwareTitleID)
 
 	bothTeam := newTeam("both")
-	failure := waitBatchSetSoftwareInstallersFailed(t, &s.withServer, bothTeam.Name, startGitOps(bothTeam, slug, codexSlug))
-	require.Contains(t, failure, "Only one of")
+	applyGitOps(bothTeam, slug, codexSlug)
+	bothInstallerID, bothTitleID := installerTitle(bothTeam.ID, slug)
+	require.Equal(t, oldTitleID, bothTitleID)
+	_, bothCodexTitleID := installerTitle(bothTeam.ID, codexSlug)
+	require.Equal(t, titleID, bothCodexTitleID)
+
+	// Dropping Codex from the fleet removes it without failing the run or touching ChatGPT. The run
+	// after that moves ChatGPT to the title hosts report it under.
+	applyGitOps(bothTeam, slug)
+	require.Zero(t, installerCount(bothTeam.ID, codexSlug))
+	unmovedInstallerID, unmovedTitleID := installerTitle(bothTeam.ID, slug)
+	require.Equal(t, bothInstallerID, unmovedInstallerID)
+	require.Equal(t, oldTitleID, unmovedTitleID)
+
+	applyGitOps(bothTeam, slug)
+	require.Equal(t, 1, installerCount(bothTeam.ID, slug))
+	_, movedTitleID := installerTitle(bothTeam.ID, slug)
+	require.Equal(t, titleID, movedTitleID)
 
 	// The title and its software are named after ChatGPT, not Codex, including where Codex is added.
 	require.NoError(t, s.ds.ReconcileMaintainedAppSoftwareNames(ctx))
