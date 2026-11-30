@@ -76,6 +76,6 @@ No end user is linked to the Apple TV. Link an IdP user to the host with the [Up
 <meta name="articleTitle" value="Manage Apple TVs with Fleet">
 <meta name="authorFullName" value="Mel Pike">
 <meta name="authorGitHubUsername" value="melpike">
-<meta name="publishedOn" value="[YYYY-MM-DD]">
+<meta name="publishedOn" value="2026-11-30">
 <meta name="category" value="guides">
 <meta name="description" value="Enroll Apple TVs through Apple Business, then manage their settings, apps, and OS updates with Fleet.">
