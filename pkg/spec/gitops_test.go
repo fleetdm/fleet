@@ -6668,6 +6668,35 @@ policies:
 			wantLog:  `[!] The "policies.install_software" key is deprecated. Use "policies.force_patch" instead.`,
 		},
 		{
+			name:     "install_software true with force_patch false is rejected",
+			software: fmaSoftware,
+			policies: `
+policies:
+  - name: Chrome up to date
+    type: patch
+    platform: darwin
+    fleet_maintained_app_slug: google-chrome/darwin
+    install_software: true
+    force_patch: false
+`,
+			wantErrs: []string{`Couldn't apply policy "Chrome up to date": If "force_patch" is true, "install_software" can't be set.`},
+		},
+		{
+			name:     "install_software true with force_patch false and patch_when_closed is rejected",
+			software: fmaSoftware,
+			policies: `
+policies:
+  - name: Chrome up to date
+    type: patch
+    platform: darwin
+    fleet_maintained_app_slug: google-chrome/darwin
+    install_software: true
+    force_patch: false
+    patch_when_closed: true
+`,
+			wantErrs: []string{`Couldn't apply policy "Chrome up to date": If "force_patch" is true, "install_software" can't be set.`},
+		},
+		{
 			name:     "install_software false together with notify_before_patching is rejected",
 			software: fmaSoftware,
 			policies: `
@@ -6681,6 +6710,21 @@ policies:
 `,
 			wantErrs:     []string{`Couldn't apply policy "Chrome up to date": If "notify_before_patching" is true, "install_software" can't be set to false.`},
 			unwantedErrs: []string{"fleet-5-upgrade"},
+		},
+		{
+			name:     "install_software false with force_patch false is allowed",
+			software: fmaSoftware,
+			policies: `
+policies:
+  - name: Chrome up to date
+    type: patch
+    platform: darwin
+    fleet_maintained_app_slug: google-chrome/darwin
+    install_software: false
+    force_patch: false
+`,
+			wantCA:         new(false),
+			wantForcePatch: new(false),
 		},
 		{
 			name:     "install_software false alone on a patch policy applies as report only and logs the deprecation warning",
