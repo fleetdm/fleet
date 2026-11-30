@@ -3818,7 +3818,7 @@ WHERE global_or_team_id = ? AND title_id = ? AND NOT (fleet_maintained_app_id <=
 						if errors.Is(err, sql.ErrNoRows) {
 							return ctxerr.Wrap(ctx, &fleet.BadRequestError{
 								Message: fmt.Sprintf(
-									"Couldn't edit %q: specified version is not available. Available versions are listed in the Fleet UI under Actions > Edit software.",
+									"Couldn't edit %q: specified version is not available. Available versions are listed in the Fleet UI under Actions > Versions.",
 									installer.Filename,
 								),
 							})
