@@ -7,7 +7,7 @@ on:
     - '**.md'
   workflow_dispatch: # Manual
   schedule:
-  - cron: '0 6 * * *' # Nightly 6AM UTC
+  - cron: '0 6 * * 1-5' # Weekdays 6AM UTC
 
 # This allows a subsequently queued workflow run to interrupt previous runs
 concurrency:
