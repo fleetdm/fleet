@@ -239,9 +239,6 @@ func (s *alb5xxSource) read(ctx context.Context, from, to time.Time) (reading, e
 	if err != nil {
 		return reading{}, err
 	}
-	if req == 0 {
-		return reading{none: true}, nil
-	}
 	target, err := sum("HTTPCode_Target_5XX_Count")
 	if err != nil {
 		return reading{}, err
@@ -250,10 +247,29 @@ func (s *alb5xxSource) read(ctx context.Context, from, to time.Time) (reading, e
 	if err != nil {
 		return reading{}, err
 	}
+	noTarget, err := sum("HTTPCode_ELB_503_Count")
+	if err != nil {
+		return reading{}, err
+	}
+	pct, ok := alb5xxPct(req, target, elb, noTarget)
+	if !ok {
+		return reading{none: true}, nil
+	}
 	return reading{
-		value:  100 * (target + elb) / req,
-		detail: map[string]any{"requests": req, "target_5xx": target, "elb_5xx": elb},
+		value:  pct,
+		detail: map[string]any{"requests": req, "target_5xx": target, "elb_5xx": elb, "elb_503": noTarget},
 	}, nil
+}
+
+// alb5xxPct is the 5xx share of the window's requests. RequestCount leaves out the requests the load balancer rejects
+// before choosing a target (its 503 while no task is registered), so they're added to the total: without them an
+// outage reads thousands of percent, and a full one reads as no data.
+func alb5xxPct(requests, target5xx, elb5xx, elb503 float64) (float64, bool) {
+	total := requests + elb503
+	if total == 0 {
+		return 0, false
+	}
+	return min(100, 100*(target5xx+elb5xx)/total), true
 }
 
 // deviceALB finds the internal load balancer's CloudWatch dimension from the metrics it publishes, so the driver

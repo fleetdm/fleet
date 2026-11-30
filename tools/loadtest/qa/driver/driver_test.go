@@ -406,3 +406,21 @@ func TestNetProbeAndOfflineActions(t *testing.T) {
 	assert.Equal(t, "skipped", e.Verdict)
 	assert.Contains(t, e.Error, "driver offline")
 }
+
+func TestALB5xxPct(t *testing.T) {
+	pct, ok := alb5xxPct(1000, 5, 5, 0)
+	assert.True(t, ok)
+	assert.InDelta(t, 1.0, pct, 1e-9)
+
+	// No task registered: the ALB's 503s aren't in RequestCount (2026-11-30 deploy read 5561%).
+	pct, ok = alb5xxPct(20, 0, 1112, 1100)
+	assert.True(t, ok)
+	assert.InDelta(t, 100*1112.0/1120, pct, 1e-9)
+
+	pct, ok = alb5xxPct(0, 0, 300, 300)
+	assert.True(t, ok, "a full outage reads 100%, not no data")
+	assert.InDelta(t, 100.0, pct, 1e-9)
+
+	_, ok = alb5xxPct(0, 0, 0, 0)
+	assert.False(t, ok)
+}
