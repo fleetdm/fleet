@@ -110,8 +110,10 @@ func TestUp_20261126170810(t *testing.T) {
 		customB := addInstaller(t, f, teamB, codexTitle, nil, "custom")
 		execNoErr(t, f.db, `INSERT INTO software_title_display_names (team_id, software_title_id, display_name) VALUES (?, ?, 'ChatGPT B')`, teamB, oldTitle)
 
-		// Fleet C: only the Codex FMA, which is retired.
+		// Fleet C: added Codex, which the catalog still lists, as well as ChatGPT. Codex keeps the
+		// com.openai.codex title, so the fleet is skipped.
 		installerC := addInstaller(t, f, teamC, codexTitle, &codexFMA, "26.623.141536")
+		installerCChatGPT := addInstaller(t, f, teamC, oldTitle, &chatgptFMA, "2.0")
 
 		// No team: moved like any fleet, including its patch policy.
 		installerNoTeam := addInstaller(t, f, noTeam, oldTitle, &chatgptFMA, "2.0")
@@ -147,9 +149,7 @@ func TestUp_20261126170810(t *testing.T) {
 		applyNext(t, f.db)
 
 		check := func(t *testing.T) {
-			var codexCount int
-			require.NoError(t, f.db.Get(&codexCount, `SELECT COUNT(*) FROM fleet_maintained_apps WHERE slug = 'codex-app/darwin'`))
-			require.Zero(t, codexCount)
+			require.Equal(t, "com.openai.codex", identifierOf(t, f, "codex-app/darwin"))
 			require.Equal(t, "com.openai.codex", identifierOf(t, f, "chatgpt/darwin"))
 			require.Equal(t, "org.mozilla.firefox", identifierOf(t, f, "firefox/darwin"))
 
@@ -227,8 +227,10 @@ func TestUp_20261126170810(t *testing.T) {
 
 			var fmaC *int64
 			require.NoError(t, f.db.Get(&fmaC, `SELECT fleet_maintained_app_id FROM software_installers WHERE id = ?`, installerC))
-			require.Nil(t, fmaC)
+			require.NotNil(t, fmaC)
+			require.Equal(t, codexFMA, *fmaC)
 			require.Equal(t, codexTitle, titleOf(t, f, installerC))
+			require.Equal(t, oldTitle, titleOf(t, f, installerCChatGPT))
 
 			var oldTitleCount int
 			require.NoError(t, f.db.Get(&oldTitleCount, `SELECT COUNT(*) FROM software_titles WHERE id = ?`, oldTitle))

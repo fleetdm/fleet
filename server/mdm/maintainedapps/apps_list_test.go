@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"sort"
 	"strings"
 	"testing"
@@ -19,6 +20,9 @@ import (
 // expressed with an "@" suffix on the slug's app token (firefox / firefox@esr,
 // druva-insync / druva-insync@govcloud), so apps whose slugs share that base token may
 // share an identifier; anything else is a collision to fix.
+//
+// The exception is an app that took over the identifier of a discontinued app the catalog
+// still lists for the fleets that added it (supersededSharedDarwinIdentifiers).
 func TestNoUnexpectedSharedDarwinIdentifiers(t *testing.T) {
 	_, filename, _, _ := runtime.Caller(0)
 	base := filepath.Dir(filepath.Dir(filepath.Dir(filepath.Dir(filename))))
@@ -29,12 +33,22 @@ func TestNoUnexpectedSharedDarwinIdentifiers(t *testing.T) {
 	require.NoError(t, json.Unmarshal(b, &appsList))
 
 	for identifier, slugs := range unrelatedSharedDarwinIdentifiers(appsList.Apps) {
+		if slices.Equal(slugs, supersededSharedDarwinIdentifiers[identifier]) {
+			continue
+		}
 		require.Failf(t, "shared macOS bundle identifier",
 			"macOS bundle identifier %q is shared by unrelated Fleet-maintained apps %v.\n"+
 				"Only variants of the same app (slugs that differ by an \"@<variant>\" suffix) may share a "+
 				"bundle identifier; otherwise matching installed software to an FMA is ambiguous.",
 			identifier, slugs)
 	}
+}
+
+// supersededSharedDarwinIdentifiers lists, per bundle identifier, the only apps allowed to share
+// it without being variants: a discontinued app and the app that now reports its identifier.
+// The datastore keeps the discontinued one from naming software (supersededDarwinApps).
+var supersededSharedDarwinIdentifiers = map[string][]string{
+	"com.openai.codex": {"chatgpt/darwin", "codex-app/darwin"},
 }
 
 func TestUnrelatedSharedDarwinIdentifiers(t *testing.T) {

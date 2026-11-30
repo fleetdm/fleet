@@ -134,6 +134,8 @@ func FetchAppsList(ctx context.Context) (*AppsList, error) {
 // the new title without carrying their references along (a migration does that on upgrade).
 //
 // ChatGPT was rebuilt on the discontinued Codex app, so current builds report com.openai.codex.
+// The catalog still lists Codex for the fleets that added it, so the two share the identifier
+// and a fleet can have only one of them.
 var darwinIdentifierOverrides = map[string]string{
 	"chatgpt/darwin": "com.openai.codex",
 }

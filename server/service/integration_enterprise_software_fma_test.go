@@ -3838,9 +3838,13 @@ func (s *integrationEnterpriseTestSuite) TestFMAChatGPTUsesCodexBundleIdentifier
 	t := s.T()
 	ctx := t.Context()
 
-	const slug = "chatgpt/darwin"
+	const (
+		slug      = "chatgpt/darwin"
+		codexSlug = "codex-app/darwin"
+	)
 	startFMAServers(t, s.ds, map[string]*fmaTestState{
-		"/" + slug + ".json": {version: "26.1120.50957", installerBytes: []byte("chatgpt"), installerPath: "/chatgpt.zip"},
+		"/" + slug + ".json":      {version: "26.1120.50957", installerBytes: []byte("chatgpt"), installerPath: "/chatgpt.zip"},
+		"/" + codexSlug + ".json": {version: "26.623.141536", installerBytes: []byte("codex"), installerPath: "/codex.zip"},
 	})
 
 	newTeam := func(suffix string) fleet.Team {
@@ -3858,7 +3862,7 @@ func (s *integrationEnterpriseTestSuite) TestFMAChatGPTUsesCodexBundleIdentifier
 		require.NoError(t, err)
 		return host
 	}
-	installerTitle := func(teamID uint) (installerID, titleID uint) {
+	installerTitle := func(teamID uint, appSlug string) (installerID, titleID uint) {
 		var row struct {
 			ID      uint `db:"id"`
 			TitleID uint `db:"title_id"`
@@ -3867,7 +3871,7 @@ func (s *integrationEnterpriseTestSuite) TestFMAChatGPTUsesCodexBundleIdentifier
 			return sqlx.GetContext(ctx, q, &row, `
 				SELECT si.id, si.title_id FROM software_installers si
 				JOIN fleet_maintained_apps fma ON fma.id = si.fleet_maintained_app_id
-				WHERE fma.slug = ? AND si.global_or_team_id = ?`, slug, teamID)
+				WHERE fma.slug = ? AND si.global_or_team_id = ?`, appSlug, teamID)
 		})
 		return row.ID, row.TitleID
 	}
@@ -3889,12 +3893,19 @@ func (s *integrationEnterpriseTestSuite) TestFMAChatGPTUsesCodexBundleIdentifier
 		require.Len(t, resp.Software[0].InstalledVersions, 1)
 		require.Equal(t, "26.1120.50957", resp.Software[0].InstalledVersions[0].Version)
 	}
-	applyGitOps := func(team fleet.Team) {
+	startGitOps := func(team fleet.Team, appSlugs ...string) (requestUUID string) {
+		software := make([]*fleet.SoftwareInstallerPayload, 0, len(appSlugs))
+		for _, appSlug := range appSlugs {
+			software = append(software, &fleet.SoftwareInstallerPayload{Slug: new(appSlug), SelfService: true})
+		}
 		var resp batchSetSoftwareInstallersResponse
 		s.DoJSON("POST", "/api/latest/fleet/software/batch",
-			batchSetSoftwareInstallersRequest{Software: []*fleet.SoftwareInstallerPayload{{Slug: new(slug), SelfService: true}}, TeamName: team.Name},
+			batchSetSoftwareInstallersRequest{Software: software, TeamName: team.Name},
 			http.StatusAccepted, &resp, "fleet_name", team.Name, "fleet_id", fmt.Sprint(team.ID))
-		waitBatchSetSoftwareInstallersCompleted(t, &s.withServer, team.Name, resp.RequestUUID)
+		return resp.RequestUUID
+	}
+	applyGitOps := func(team fleet.Team, appSlugs ...string) {
+		waitBatchSetSoftwareInstallersCompleted(t, &s.withServer, team.Name, startGitOps(team, appSlugs...))
 	}
 
 	app, err := s.ds.GetMaintainedAppBySlug(ctx, slug, nil)
@@ -3912,9 +3923,9 @@ func (s *integrationEnterpriseTestSuite) TestFMAChatGPTUsesCodexBundleIdentifier
 
 	// GitOps links the installer to the title hosts report ChatGPT under, and re-applying moves nothing.
 	gitopsTeam := newTeam("gitops")
-	applyGitOps(gitopsTeam)
+	applyGitOps(gitopsTeam, slug)
 	gitopsHost := newChatGPTHost(gitopsTeam, "gitops")
-	installerID, titleID := installerTitle(gitopsTeam.ID)
+	installerID, titleID := installerTitle(gitopsTeam.ID, slug)
 	require.Equal(t, hostTitle(gitopsHost), titleID)
 	requireInstalledInSelfService(gitopsHost)
 
@@ -3923,8 +3934,8 @@ func (s *integrationEnterpriseTestSuite) TestFMAChatGPTUsesCodexBundleIdentifier
 		fleet.CreatePolicyRequest{TeamID: &gitopsTeam.ID, Type: new("patch"), SoftwareTitleID: &titleID}, http.StatusOK, &policyResp)
 	require.NotNil(t, policyResp.Policy)
 
-	applyGitOps(gitopsTeam)
-	againInstallerID, againTitleID := installerTitle(gitopsTeam.ID)
+	applyGitOps(gitopsTeam, slug)
+	againInstallerID, againTitleID := installerTitle(gitopsTeam.ID, slug)
 	require.Equal(t, installerID, againInstallerID)
 	require.Equal(t, titleID, againTitleID)
 	var getPolicyResp fleet.GetPolicyByIDResponse
@@ -3942,7 +3953,18 @@ func (s *integrationEnterpriseTestSuite) TestFMAChatGPTUsesCodexBundleIdentifier
 	require.Equal(t, titleID, addResp.SoftwareTitleID)
 	requireInstalledInSelfService(uiHost)
 
-	// The title and its software are named after ChatGPT, not the retired Codex app.
+	// The catalog still lists the discontinued Codex app for the fleets that added it. Its installer
+	// stays on the title the two apps share, so a fleet can have either app but not both.
+	codexTeam := newTeam("codex")
+	applyGitOps(codexTeam, codexSlug)
+	_, codexTitleID := installerTitle(codexTeam.ID, codexSlug)
+	require.Equal(t, titleID, codexTitleID)
+
+	bothTeam := newTeam("both")
+	failure := waitBatchSetSoftwareInstallersFailed(t, &s.withServer, bothTeam.Name, startGitOps(bothTeam, slug, codexSlug))
+	require.Contains(t, failure, "Only one of")
+
+	// The title and its software are named after ChatGPT, not Codex, including where Codex is added.
 	require.NoError(t, s.ds.ReconcileMaintainedAppSoftwareNames(ctx))
 	var names struct {
 		Title    string `db:"title_name"`

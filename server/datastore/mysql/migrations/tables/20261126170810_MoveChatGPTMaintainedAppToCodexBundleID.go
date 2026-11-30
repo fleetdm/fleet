@@ -21,12 +21,6 @@ func init() {
 func Up_20261126170810(tx *sql.Tx) error {
 	txx := sqlx.Tx{Tx: tx, Mapper: reflectx.NewMapperFunc("db", sqlx.NameMapper)}
 
-	// Codex was removed from the catalog. Deleting it now instead of on the next sync keeps
-	// com.openai.codex mapped to a single app, which the name reconcile job requires.
-	if _, err := tx.Exec(`DELETE FROM fleet_maintained_apps WHERE slug = 'codex-app/darwin'`); err != nil {
-		return fmt.Errorf("deleting Codex maintained app: %w", err)
-	}
-
 	var chatgpt struct {
 		ID   uint   `db:"id"`
 		Name string `db:"name"`
@@ -104,8 +98,8 @@ func Up_20261126170810(tx *sql.Tx) error {
 		}
 
 		// A fleet gets one installer per title. When something already installs com.openai.codex
-		// there (an uploaded ChatGPT package, the former Codex app), leave the fleet as it is rather
-		// than deleting an admin's installer. A fleet has one patch policy per title, so an existing
+		// there (an uploaded ChatGPT package, the Codex app the catalog still lists), leave the fleet
+		// as it is rather than deleting an admin's installer. A fleet has one patch policy per title, so an existing
 		// one on the target is a conflict too.
 		var conflict bool
 		if err := tx.QueryRow(`
