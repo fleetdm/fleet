@@ -19,6 +19,7 @@ How it works:
   - [Entra](https://fleetdm.com/guides/entra-conditional-access-integration) (macOS and Windows)
   - [PingFederate](https://fleetdm.com/guides/pingfederate-conditional-access-integration) (macOS, Windows, and Linux)
   - [Duo](https://fleetdm.com/guides/duo-conditional-access-integration) (macOS, Windows, and Linux)
+  - [Cloudflare](https://fleetdm.com/guides/cloudflare-conditional-access-integration) (macOS, Windows, and Linux)
 - Admin access to each AI tool your organization uses, on a plan that supports SSO.
 - Scripts turned on in fleetd, to stop and restore agents. Learn how to [turn on scripts](https://fleetdm.com/guides/scripts).
 
@@ -87,6 +88,7 @@ Apply your IdP's conditional access policy to each AI tool's app:
 - Entra: add each app to the target resources of the Conditional Access policy that blocks hosts Fleet reports as non-compliant. See [Step 6 of the Entra guide](https://fleetdm.com/guides/entra-conditional-access-integration#step-6-add-entra-policies).
 - PingFederate: use the authentication policy from the [PingFederate guide](https://fleetdm.com/guides/pingfederate-conditional-access-integration) for each app's connection.
 - Duo: protect each app with a Duo policy that requires trusted endpoints. See the [Duo guide](https://fleetdm.com/guides/duo-conditional-access-integration).
+- Cloudflare: add the Fleet posture check to the Access policy for each app, under **Require** > **Device posture**. See [Step 5 of the Cloudflare guide](https://fleetdm.com/guides/cloudflare-conditional-access-integration#step-5-require-the-posture-check).
 
 ## Step 4: Add policies that catch IdP bypasses
 
@@ -168,6 +170,7 @@ SELECT 1 WHERE NOT EXISTS (
   2. For each policy from Step 4, select the edit icon in its **Automation** column. Set **Automation** to **Conditional access** and select **Save**.
 - PingFederate: open each policy from Step 4, select **Critical**, and select **Save**.
 - Duo: by default, Duo blocks only hosts that aren't managed by Fleet. To also block hosts that fail the policies from Step 4, mark them **Critical** and set `REQUIRE_PASSING_CRITICAL_POLICIES=true` when you run the export script from the [Duo guide](https://fleetdm.com/guides/duo-conditional-access-integration).
+- Cloudflare: by default, the Worker fails a host that's failing any policy in Fleet. To count only the policies from Step 4, set `POLICY_IDS` to their IDs. See [Step 2 of the Cloudflare guide](https://fleetdm.com/guides/cloudflare-conditional-access-integration#step-2-deploy-the-worker). Cloudflare checks hosts on a schedule, not at sign-in, so a fixed host gets access back at Cloudflare's next poll.
 
 ## Verify
 
