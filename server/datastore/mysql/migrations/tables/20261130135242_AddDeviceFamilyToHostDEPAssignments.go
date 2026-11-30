@@ -6,10 +6,10 @@ import (
 )
 
 func init() {
-	MigrationClient.AddMigration(Up_20261124143542, Down_20261124143542)
+	MigrationClient.AddMigration(Up_20261130135242, Down_20261130135242)
 }
 
-func Up_20261124143542(tx *sql.Tx) error {
+func Up_20261130135242(tx *sql.Tx) error {
 	// DDL isn't transactional, so each step is skipped if an earlier attempt already applied it.
 	//
 	// Existing rows keep a NULL device_family: it's only set from what Apple Business reports.
@@ -36,6 +36,6 @@ func Up_20261124143542(tx *sql.Tx) error {
 	return nil
 }
 
-func Down_20261124143542(_ *sql.Tx) error {
+func Down_20261130135242(_ *sql.Tx) error {
 	return nil
 }

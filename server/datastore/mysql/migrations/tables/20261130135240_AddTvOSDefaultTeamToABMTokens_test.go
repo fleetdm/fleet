@@ -7,7 +7,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestUp_20261124143540(t *testing.T) {
+func TestUp_20261130135240(t *testing.T) {
 	db := applyUpToPrev(t)
 
 	teamID := execNoErrLastID(t, db, `INSERT INTO teams (name) VALUES ('Apple TVs')`)
@@ -19,7 +19,7 @@ func TestUp_20261124143540(t *testing.T) {
 
 	applyNext(t, db)
 
-	// Existing tokens default to "No team".
+	// Existing tokens default to "Unassigned".
 	var tvOSTeamID *uint
 	require.NoError(t, db.Get(&tvOSTeamID,
 		`SELECT tvos_default_team_id FROM abm_tokens WHERE id = ?`, tokenID))
