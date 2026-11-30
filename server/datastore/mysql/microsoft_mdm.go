@@ -89,7 +89,7 @@ const mdmWindowsEnrolledDeviceColumns = `
 		host_uuid,
 		-- A subquery rather than a join, so hosts sharing a UUID do not multiply the row. The UUID's owner when it has one.
 		(SELECT h.id FROM hosts h WHERE h.uuid = mdm_windows_enrollments.host_uuid AND mdm_windows_enrollments.host_uuid != ''
-			AND h.platform = 'windows' ORDER BY ` + hostIsWindowsMDMOwner + ` DESC, h.id LIMIT 1) AS linked_host_id
+			AND h.platform = 'windows' ORDER BY ` + hostIsWindowsMDMOwner + ` DESC, h.id DESC LIMIT 1) AS linked_host_id
 `
 
 // MDMWindowsGetEnrolledDeviceWithDeviceID receives a Windows MDM device id and
@@ -405,14 +405,14 @@ func (ds *Datastore) WindowsHostLiteByHardwareSerial(ctx context.Context, hardwa
 }
 
 // WindowsHostLiteByUUID looks up a Windows host by UUID. Hosts can share a UUID, so it picks the one an enrollment's linked_host_id
-// resolves to: the UUID's Windows MDM owner, else the lowest id.
+// resolves to: the UUID's Windows MDM owner, else the highest id.
 func (ds *Datastore) WindowsHostLiteByUUID(ctx context.Context, hostUUID string) (*fleet.HostLite, error) {
 	const stmt = `
 		SELECT ` + hostLiteColumns + `
 		FROM hosts h
 		LEFT JOIN host_seen_times hst ON h.id = hst.host_id
 		WHERE h.uuid = ? AND h.platform = 'windows'
-		ORDER BY ` + hostIsWindowsMDMOwner + ` DESC, h.id LIMIT 1`
+		ORDER BY ` + hostIsWindowsMDMOwner + ` DESC, h.id DESC LIMIT 1`
 	var host fleet.HostLite
 	if err := sqlx.GetContext(ctx, ds.reader(ctx), &host, stmt, hostUUID); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {

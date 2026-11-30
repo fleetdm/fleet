@@ -2717,7 +2717,7 @@ func otherMDMHostIDWithUUID(ctx context.Context, q sqlx.QueryerContext, uuid str
 			EXISTS (SELECT 1 FROM nano_enrollments ne WHERE ne.id = h.uuid) OR
 			EXISTS (SELECT 1 FROM mdm_windows_enrollments mwe WHERE mwe.host_uuid = h.uuid)
 		)
-		ORDER BY `+hostIsWindowsMDMOwner+` DESC, h.id LIMIT 1`, uuid, excludeHostID)
+		ORDER BY `+hostIsWindowsMDMOwner+` DESC, h.id DESC LIMIT 1`, uuid, excludeHostID)
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
 		return 0, nil

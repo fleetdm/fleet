@@ -9647,16 +9647,17 @@ func testWindowsHostLiteByUUID(t *testing.T, ds *Datastore) {
 	_, err := ds.WindowsHostLiteByUUID(ctx, "uuid-does-not-exist")
 	require.True(t, fleet.IsNotFound(err))
 
-	// A Mac created first shares the UUID, so the lowest id overall is not the answer.
-	newHost("mac-shared", "darwin", "shared-uuid")
+	newHost("mac-first", "darwin", "shared-uuid")
 	_, err = ds.WindowsHostLiteByUUID(ctx, "shared-uuid")
 	require.True(t, fleet.IsNotFound(err), "a non-Windows host must not match")
 
-	first := newHost("win-first", "windows", "shared-uuid")
-	newHost("win-second", "windows", "shared-uuid")
+	// A Mac created last shares the UUID, so the highest id overall is not the answer.
+	newHost("win-first", "windows", "shared-uuid")
+	second := newHost("win-second", "windows", "shared-uuid")
+	newHost("mac-last", "darwin", "shared-uuid")
 	got, err := ds.WindowsHostLiteByUUID(ctx, "shared-uuid")
 	require.NoError(t, err)
-	require.Equal(t, first.ID, got.ID, "duplicates resolve to the lowest id, like linked_host_id")
+	require.Equal(t, second.ID, got.ID, "duplicates resolve to the highest id, like linked_host_id")
 }
 
 func testWindowsHostLiteByHardwareSerial(t *testing.T, ds *Datastore) {

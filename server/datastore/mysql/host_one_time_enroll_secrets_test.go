@@ -1075,9 +1075,9 @@ func testOneTimeEnrollSecretWindowsHostBinding(t *testing.T, ds *Datastore) {
 
 		sharedAgain := strings.ToUpper(uuid.NewString())
 		lowest := newWindowsHost(sharedAgain, "instance-a-"+sharedAgain[:8])
-		_ = newWindowsHost(sharedAgain, "instance-b-"+sharedAgain[:8])
+		highest := newWindowsHost(sharedAgain, "instance-b-"+sharedAgain[:8])
 		deviceAgain := insertWindowsEnrollment(t, ds, "hw-bind-dup-again", sharedAgain)
-		require.Equal(t, lowest.ID, *deviceAgain.LinkedHostID, "hosts sharing a UUID must not multiply the enrollment row")
+		require.Equal(t, highest.ID, *deviceAgain.LinkedHostID, "hosts sharing a UUID must not multiply the enrollment row")
 		require.NoError(t, ds.MintWindowsMDMOneTimeEnrollSecret(ctx, deviceAgain.ID))
 		require.Equal(t, lowest.ID, *liveWindowsSecret(t, ds, deviceAgain.ID).HostID, "with no identifier match, the lowest id")
 	})
