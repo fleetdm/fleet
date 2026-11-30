@@ -74,6 +74,7 @@ func TestUp_20261126170810(t *testing.T) {
 		teamF := addTeam(t, f, "F")
 		teamG := addTeam(t, f, "G")
 		teamH := addTeam(t, f, "H")
+		teamI := addTeam(t, f, "I")
 		const noTeam = 0
 
 		// Fleet A: ChatGPT FMA with two cached versions, plus everything keyed on its title.
@@ -146,6 +147,12 @@ func TestUp_20261126170810(t *testing.T) {
 		installerH1 := addInstaller(t, f, teamH, oldTitle, &chatgptFMA, "1.0")
 		installerH2 := addInstaller(t, f, teamH, strayTitle, &chatgptFMA, "2.0")
 
+		// Fleet I: has Codex, though not on the com.openai.codex title. ChatGPT keeps its title in any
+		// fleet with Codex, which is also how the server resolves it afterwards, so it's skipped.
+		codexStrayTitle := addTitle(t, f, "Codex", "com.example.codex")
+		addInstaller(t, f, teamI, codexStrayTitle, &codexFMA, "26.623.141536")
+		installerI := addInstaller(t, f, teamI, oldTitle, &chatgptFMA, "2.0")
+
 		applyNext(t, f.db)
 
 		check := func(t *testing.T) {
@@ -193,6 +200,7 @@ func TestUp_20261126170810(t *testing.T) {
 			require.Equal(t, oldTitle, titleOf(t, f, installerF))
 			require.Equal(t, oldTitle, titleOf(t, f, installerG))
 			require.Equal(t, codexTitle, titleOf(t, f, installerGCodex))
+			require.Equal(t, oldTitle, titleOf(t, f, installerI))
 			require.Equal(t, oldTitle, titleOf(t, f, installerH1))
 			require.Equal(t, strayTitle, titleOf(t, f, installerH2))
 

@@ -99,17 +99,22 @@ func Up_20261126170810(tx *sql.Tx) error {
 
 		// A fleet gets one installer per title. When something already installs com.openai.codex
 		// there (an uploaded ChatGPT package, the Codex app the catalog still lists), leave the fleet
-		// as it is rather than deleting an admin's installer. A fleet has one patch policy per title, so an existing
-		// one on the target is a conflict too.
+		// as it is rather than deleting an admin's installer. A fleet with Codex on any title is left
+		// too: the server keeps ChatGPT on its old title there (InstallerBundleIdentifier), so a move
+		// would be undone by the next GitOps run. A fleet has one patch policy per title, so an
+		// existing one on the target is a conflict as well.
 		var conflict bool
 		if err := tx.QueryRow(`
 			SELECT
 				EXISTS (SELECT 1 FROM software_installers WHERE global_or_team_id = ? AND title_id = ?)
+				OR EXISTS (SELECT 1 FROM software_installers si
+					JOIN fleet_maintained_apps fma ON fma.id = si.fleet_maintained_app_id
+					WHERE si.global_or_team_id = ? AND fma.slug = 'codex-app/darwin')
 				OR EXISTS (SELECT 1 FROM vpp_apps va
 					JOIN vpp_apps_teams vat ON vat.adam_id = va.adam_id AND vat.platform = va.platform
 					WHERE va.title_id = ? AND vat.global_or_team_id = ?)
 				OR EXISTS (SELECT 1 FROM policies WHERE team_id = ? AND patch_software_title_id = ?)`,
-			fleetID, targetID, targetID, fleetID, fleetID, targetID,
+			fleetID, targetID, fleetID, targetID, fleetID, fleetID, targetID,
 		).Scan(&conflict); err != nil {
 			return fmt.Errorf("checking com.openai.codex title conflicts for fleet %d: %w", fleetID, err)
 		}
