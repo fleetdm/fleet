@@ -562,19 +562,19 @@ func deleteHosts(ctx context.Context, tx sqlx.ExtContext, hostIDs []uint) error 
 
 	// load host uuid and platform for the MDM tables that rely on this to be cleared.
 	type hostInfo struct {
-		ID             uint    `db:"id"`
-		UUID           string  `db:"uuid"`
-		Platform       string  `db:"platform"`
-		TeamID         *uint   `db:"team_id"`
-		OsqueryHostID  *string `db:"osquery_host_id"`
-		WindowsOwnerID *uint   `db:"windows_owner_id"`
+		ID                 uint    `db:"id"`
+		UUID               string  `db:"uuid"`
+		Platform           string  `db:"platform"`
+		TeamID             *uint   `db:"team_id"`
+		OsqueryHostID      *string `db:"osquery_host_id"`
+		WindowsOwnerHostID *uint   `db:"windows_owner_host_id"`
 	}
 	var hostInfos []hostInfo
 	stmt, args, err := sqlx.In(`
 		SELECT h.id, h.uuid, h.platform, h.team_id, h.osquery_host_id, (
 			SELECT hmuo.host_id FROM host_mdm_uuid_owners hmuo
 			WHERE hmuo.host_uuid = h.uuid AND hmuo.mdm_platform = 'windows' AND h.uuid <> ''
-		) AS windows_owner_id
+		) AS windows_owner_host_id
 		FROM hosts h WHERE h.id IN (?) ORDER BY h.id`, hostIDs)
 	if err != nil {
 		return ctxerr.Wrapf(ctx, err, "building select statement for host uuids")
@@ -589,25 +589,25 @@ func deleteHosts(ctx context.Context, tx sqlx.ExtContext, hostIDs []uint) error 
 	for _, id := range hostIDs {
 		deleting[id] = struct{}{}
 	}
-	ownerStays, keptUUIDs := make(map[string]struct{}), make(map[string]struct{})
+	ownerSurvives, skipUUIDCleanup := make(map[string]struct{}), make(map[string]struct{})
 	for _, info := range hostInfos {
-		if info.WindowsOwnerID == nil {
+		if info.WindowsOwnerHostID == nil {
 			continue
 		}
-		if _, ok := deleting[*info.WindowsOwnerID]; !ok {
-			ownerStays[strings.ToLower(info.UUID)] = struct{}{}
-			keptUUIDs[strings.ToLower(info.UUID)] = struct{}{}
+		if _, ok := deleting[*info.WindowsOwnerHostID]; !ok {
+			ownerSurvives[strings.ToLower(info.UUID)] = struct{}{}
+			skipUUIDCleanup[strings.ToLower(info.UUID)] = struct{}{}
 		}
 	}
 	for _, info := range hostInfos {
 		if info.Platform != "windows" {
-			delete(keptUUIDs, strings.ToLower(info.UUID))
+			delete(skipUUIDCleanup, strings.ToLower(info.UUID))
 		}
 	}
 
 	hostUUIDs := make([]string, 0, len(hostInfos))
 	for _, info := range hostInfos {
-		if _, kept := keptUUIDs[strings.ToLower(info.UUID)]; !kept {
+		if _, skip := skipUUIDCleanup[strings.ToLower(info.UUID)]; !skip {
 			hostUUIDs = append(hostUUIDs, info.UUID)
 		}
 	}
@@ -721,12 +721,12 @@ func deleteHosts(ctx context.Context, tx sqlx.ExtContext, hostIDs []uint) error 
 			touchOnly = append(touchOnly, info.UUID)
 			continue
 		}
-		if _, stays := ownerStays[strings.ToLower(info.UUID)]; stays {
+		if _, survives := ownerSurvives[strings.ToLower(info.UUID)]; survives {
 			continue
 		}
 		windowsHosts = append(windowsHosts, windowsEnrollmentFleetHost{
 			UUID: info.UUID, TeamID: info.TeamID, OsqueryHostID: info.OsqueryHostID,
-			IsOwner: info.WindowsOwnerID != nil && *info.WindowsOwnerID == info.ID,
+			IsOwner: info.WindowsOwnerHostID != nil && *info.WindowsOwnerHostID == info.ID,
 		})
 	}
 	if len(touchOnly) > 0 {
