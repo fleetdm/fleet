@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -277,9 +278,14 @@ func syncGoogleWorkspaceGroups(
 
 	// scim_groups.display_name is UNIQUE under a case-insensitive collation, but
 	// Google only requires group emails to be unique. A group already stored
-	// under its own name keeps it whatever order Google lists groups in, since
-	// labels and profile variables key on the name; any other group whose name
-	// is taken gets its external ID appended.
+	// under its own name keeps it, since labels and profile variables key on
+	// the name; any other group whose name is taken gets its external ID
+	// appended. Groups are named in external ID order so which one gets a
+	// contested name doesn't depend on the order Google lists them in.
+	gwGroups = slices.Clone(gwGroups)
+	slices.SortFunc(gwGroups, func(a, b *fleet.GoogleWorkspaceGroup) int {
+		return strings.Compare(a.ExternalID, b.ExternalID)
+	})
 	usedDisplayNames := make(map[string]struct{}, len(gwGroups))
 	for _, gg := range gwGroups {
 		if ex, ok := existingByExtID[gg.ExternalID]; ok && gg.ExternalID != "" && holdsDisplayName(ex, gg) {
