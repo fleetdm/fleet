@@ -339,8 +339,10 @@ func run(cfg Config) error {
 	log.Printf("Processed %d files, skipped %d files, ignored %d withdrawn", filesProcessed, filesSkipped, filesWithdrawn)
 	log.Printf("Discovered %d Ubuntu versions", len(artifacts))
 	log.Printf("Entries without ecosystem_specific.binaries: %d of %d non-kernel", entriesWithoutBinaries, entriesWithBinaries+entriesWithoutBinaries)
-	if err := checkParseFailures(filesUnparseable); err != nil {
-		return err
+	// Publishing without the unparsed files would silently drop their vulnerabilities; failing keeps
+	// the last good release in place and lets the failed workflow raise the alert.
+	if filesUnparseable > 0 {
+		return fmt.Errorf("%d file(s) could not be parsed; see the log above", filesUnparseable)
 	}
 	if err := checkUbuntuBinariesCoverage(entriesWithBinaries, entriesWithoutBinaries); err != nil {
 		return err
@@ -403,16 +405,6 @@ func run(cfg Config) error {
 		}
 	}
 
-	return nil
-}
-
-// checkParseFailures fails the run when any input file could not be parsed. Skipping it would
-// publish artifacts that silently lack its vulnerabilities; failing keeps the last good release
-// in place and lets the failed workflow raise the alert.
-func checkParseFailures(n int) error {
-	if n > 0 {
-		return fmt.Errorf("%d file(s) could not be parsed; see the log above", n)
-	}
 	return nil
 }
 
@@ -873,8 +865,8 @@ func runRHEL(cfg Config) error {
 
 	log.Printf("Processed %d files, skipped %d files, ignored %d withdrawn", filesProcessed, filesSkipped, filesWithdrawn)
 	log.Printf("Discovered %d RHEL versions", len(artifacts))
-	if err := checkParseFailures(filesUnparseable); err != nil {
-		return err
+	if filesUnparseable > 0 {
+		return fmt.Errorf("%d file(s) could not be parsed; see the log above", filesUnparseable)
 	}
 
 	for ver, artifact := range artifacts {
@@ -1175,8 +1167,8 @@ func runAndroid(cfg Config) error {
 	log.Printf("Affected entries: %d total, skipped — non-Android ecosystem: %d, non-ECOSYSTEM range: %d, non-version prefix: %d",
 		totalAffectedEntries, skippedNonAndroid, skippedNonEcosystem, skippedNonVersion)
 	log.Printf("Discovered %d Android versions", len(collected))
-	if err := checkParseFailures(filesUnparseable); err != nil {
-		return err
+	if filesUnparseable > 0 {
+		return fmt.Errorf("%d file(s) could not be parsed; see the log above", filesUnparseable)
 	}
 
 	// Android mode always ingests the full OSV corpus (deltas are rejected
