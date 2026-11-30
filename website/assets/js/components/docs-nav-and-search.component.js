@@ -38,7 +38,6 @@ parasails.registerComponent('docsNavAndSearch', {
           <a :class="[currentSection === 'docs' ? 'active' : '']" purpose="docs-top-nav-menu-link" href="/docs" style="text-decoration: none; text-decoration-line: none;">Get started</a>
           <a :class="[currentSection === 'integrations' ? 'active' : '']" purpose="docs-top-nav-menu-link" href="/integrations" style="text-decoration: none; text-decoration-line: none;">Integrations</a>
           <a :class="[currentSection === 'software' ? 'active' : '']" purpose="docs-top-nav-menu-link" href="/software-catalog" style="text-decoration: none; text-decoration-line: none;">Apps</a>
-          <a :class="[currentSection === 'software-inventory' ? 'active' : '']" purpose="docs-top-nav-menu-link" href="/software-inventory" style="text-decoration: none; text-decoration-line: none;">Software inventory</a>
           <a :class="[currentSection === 'controls' ? 'active' : '']" purpose="docs-top-nav-menu-link" href="/mdm-commands" style="text-decoration: none; text-decoration-line: none;">Controls</a>
           <a :class="[currentSection === 'vitals' ? 'active' : '']" purpose="docs-top-nav-menu-link" href="/vitals" style="text-decoration: none; text-decoration-line: none;">Vitals</a>
           <a :class="[currentSection === 'reports' ? 'active' : '']" purpose="docs-top-nav-menu-link" href="/reports" style="text-decoration: none; text-decoration-line: none;">Reports</a>
