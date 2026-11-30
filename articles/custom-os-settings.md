@@ -93,6 +93,8 @@ Once the profile is saved, you can edit the profile's targets or replace the con
   > - **DDM profiles:** same declaration identifier and file name
   > - **.mobileconfig profiles:** same `PayloadIdentifier` and `PayloadDisplayName`
 
+> On Apple TVs (tvOS), a profile with a payload that tvOS doesn't support fails on the device. Learn more about [managing Apple TVs](https://fleetdm.com/guides/manage-apple-tvs-with-fleet).
+
 Fleet API: Use the [Create configuration profile endpoint](https://fleetdm.com/docs/rest-api/rest-api#create-configuration-profile) in the Fleet API.
 
 ### Target hosts with labels
