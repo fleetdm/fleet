@@ -232,6 +232,7 @@ func testWindowsMDMUUIDOwners(t *testing.T, ds *Datastore) {
 		mac := test.NewHost(t, ds, "uuid-owner-mac-"+uuid.NewString(), "10.0.0.2", "mac-"+uuid.NewString(), sharedUUID, time.Now(),
 			test.WithPlatform("darwin"))
 		require.NoError(t, ds.DeleteHosts(ctx, []uint{stale.ID, mac.ID}))
+		assert.Equal(t, 1, profileRows(t), "the owner's Windows profiles stay")
 		assert.Nil(t, loadDevice(t, deviceID).DeletedHostTeamID)
 		assert.Equal(t, owner.ID, ownerOf(t, sharedUUID))
 

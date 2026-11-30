@@ -586,7 +586,7 @@ func deleteHosts(ctx context.Context, tx sqlx.ExtContext, hostIDs []uint) error 
 	}
 
 	// A UUID's MDM state stays with its Windows MDM owner when that host isn't being deleted, so deleting a stale Windows host that
-	// shares the UUID doesn't break the device. Deleting a host of another platform keeps its previous behavior.
+	// shares the UUID doesn't break the device. Deleting a host of another platform still clears the UUID's other MDM state.
 	deleting := make(map[uint]struct{}, len(hostIDs))
 	for _, id := range hostIDs {
 		deleting[id] = struct{}{}
@@ -607,10 +607,13 @@ func deleteHosts(ctx context.Context, tx sqlx.ExtContext, hostIDs []uint) error 
 		}
 	}
 
-	hostUUIDs := make([]string, 0, len(hostInfos))
+	hostUUIDs, windowsHostUUIDs := make([]string, 0, len(hostInfos)), make([]string, 0, len(hostInfos))
 	for _, info := range hostInfos {
 		if _, skip := skipUUIDCleanup[strings.ToLower(info.UUID)]; !skip {
 			hostUUIDs = append(hostUUIDs, info.UUID)
+		}
+		if _, survives := ownerSurvives[strings.ToLower(info.UUID)]; !survives {
+			windowsHostUUIDs = append(windowsHostUUIDs, info.UUID)
 		}
 	}
 
@@ -650,12 +653,19 @@ func deleteHosts(ctx context.Context, tx sqlx.ExtContext, hostIDs []uint) error 
 	// no point trying the uuid-based tables if the host's uuid is missing
 	if len(hostUUIDs) != 0 {
 		for table, col := range additionalHostRefsByUUID {
-			stmt, args, err := sqlx.In(fmt.Sprintf("DELETE FROM `%s` WHERE `%s` IN (?)", table, col), hostUUIDs)
+			uuids := hostUUIDs
+			if strings.HasPrefix(table, "host_mdm_windows_") {
+				uuids = windowsHostUUIDs
+			}
+			if len(uuids) == 0 {
+				continue
+			}
+			stmt, args, err := sqlx.In(fmt.Sprintf("DELETE FROM `%s` WHERE `%s` IN (?)", table, col), uuids)
 			if err != nil {
-				return ctxerr.Wrapf(ctx, err, "building delete statement for %s for hosts %v", table, hostUUIDs)
+				return ctxerr.Wrapf(ctx, err, "building delete statement for %s for hosts %v", table, uuids)
 			}
 			if _, err := tx.ExecContext(ctx, stmt, args...); err != nil {
-				return ctxerr.Wrapf(ctx, err, "deleting %s for host uuids %v", table, hostUUIDs)
+				return ctxerr.Wrapf(ctx, err, "deleting %s for host uuids %v", table, uuids)
 			}
 		}
 	}
