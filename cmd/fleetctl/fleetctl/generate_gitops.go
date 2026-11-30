@@ -23,6 +23,7 @@ import (
 	"github.com/fleetdm/fleet/v4/pkg/spec"
 	"github.com/fleetdm/fleet/v4/server/fleet"
 	maintained_apps "github.com/fleetdm/fleet/v4/server/mdm/maintainedapps"
+	"github.com/fleetdm/fleet/v4/server/ptr"
 	"github.com/fleetdm/fleet/v4/server/service"
 	"github.com/ghodss/yaml"
 	"github.com/urfave/cli/v2"
@@ -2301,12 +2302,12 @@ func (r *fmaSlugResolver) resolve(fmaID uint) (string, error) {
 
 // inHouseAppKey identifies the .ipa an in-house app title came from. An iOS
 // .ipa has an iOS and an iPadOS title. A tvOS .ipa is a different archive with
-// one title, and it can have the same filename as the iOS one.
-func inHouseAppKey(filename, platform string) string {
+// one title, and it can have the same bundle identifier as the iOS one.
+func inHouseAppKey(bundleIdentifier *string, platform string) string {
 	if platform == string(fleet.TVOSPlatform) {
-		return filename + "\x00" + platform
+		return ptr.ValOrZero(bundleIdentifier) + "\x00" + platform
 	}
-	return filename
+	return ptr.ValOrZero(bundleIdentifier)
 }
 
 // isDuplicateInHouseApp returns true if this in-house app (.ipa) has already
@@ -2319,7 +2320,7 @@ func isDuplicateInHouseApp(sw fleet.SoftwareTitleListResult, seen map[string]str
 	if filepath.Ext(sw.Packages[0].Name) != ".ipa" {
 		return false
 	}
-	key := inHouseAppKey(sw.Packages[0].Name, sw.Packages[0].Platform)
+	key := inHouseAppKey(sw.BundleIdentifier, sw.Packages[0].Platform)
 	if _, ok := seen[key]; ok {
 		return true
 	}
@@ -2567,13 +2568,13 @@ func (cmd *GenerateGitopsCommand) generateSoftware(filePath string, teamID uint,
 	// Each .ipa produces one title per platform but is deduplicated to a single
 	// YAML entry below, so collect its selections keyed by archive and emit
 	// them as setup_experience_platform instead of the setup_experience boolean.
-	inHouseSetupPlatformsByFilename := make(map[string][]string)
+	inHouseSetupPlatformsByApp := make(map[string][]string)
 	for _, software := range setupSoftware {
 		if len(software.Packages) > 0 && software.Packages[0].InstallDuringSetup != nil && *software.Packages[0].InstallDuringSetup {
 			pkg := software.Packages[0]
 			if filepath.Ext(pkg.Name) == ".ipa" {
-				key := inHouseAppKey(pkg.Name, pkg.Platform)
-				inHouseSetupPlatformsByFilename[key] = append(inHouseSetupPlatformsByFilename[key], pkg.Platform)
+				key := inHouseAppKey(software.BundleIdentifier, pkg.Platform)
+				inHouseSetupPlatformsByApp[key] = append(inHouseSetupPlatformsByApp[key], pkg.Platform)
 			} else {
 				setupSoftwareBySoftwareTitle[software.ID] = struct{}{}
 			}
@@ -2618,6 +2619,7 @@ func (cmd *GenerateGitopsCommand) generateSoftware(filePath string, teamID uint,
 	appStoreApps := make([]map[string]any, 0)
 	fmas := make([]map[string]any, 0)
 	dedupeInHouseApps := make(map[string]struct{})
+	takenFilenamePrefixes := make(map[string]bool)
 	slugResolver := &fmaSlugResolver{client: cmd.Client, teamID: teamID}
 	for _, sw := range software {
 		if isDuplicateInHouseApp(sw, dedupeInHouseApps) {
@@ -2677,7 +2679,7 @@ func (cmd *GenerateGitopsCommand) generateSoftware(filePath string, teamID uint,
 
 		if len(softwareTitle.Packages) > 0 {
 			firstPackage := &softwareTitle.Packages[0]
-			filenamePrefix := generateFilename(sw.Name) + "-" + firstPackage.Platform
+			filenamePrefix := uniqueFilename(generateFilename(sw.Name)+"-"+firstPackage.Platform, takenFilenamePrefixes)
 			scriptExtension := scriptExtensionForPlatform(firstPackage.Platform)
 
 			var fmaInstallScriptModified, fmaUninstallScriptModified bool
@@ -2810,7 +2812,7 @@ func (cmd *GenerateGitopsCommand) generateSoftware(filePath string, teamID uint,
 
 		if len(softwareTitle.AppStoreApps) > 0 {
 			firstAppStoreApp := softwareTitle.AppStoreApps[0]
-			filenamePrefix := generateFilename(sw.Name) + "-" + string(firstAppStoreApp.Platform)
+			filenamePrefix := uniqueFilename(generateFilename(sw.Name)+"-"+string(firstAppStoreApp.Platform), takenFilenamePrefixes)
 			softwareSpec["platform"] = firstAppStoreApp.Platform
 
 			if tok := firstAppStoreApp.VPPToken; tok != nil && firstAppStoreApp.Platform != fleet.AndroidPlatform {
@@ -2861,6 +2863,7 @@ func (cmd *GenerateGitopsCommand) generateSoftware(filePath string, teamID uint,
 						versionFilenamePrefix += fmt.Sprintf("-%d", version.VPPAppsTeamsID)
 					}
 					usedVersionFilenamePrefixes[versionFilenamePrefix] = struct{}{}
+					versionFilenamePrefix = uniqueFilename(versionFilenamePrefix, takenFilenamePrefixes)
 				}
 
 				if version.SelfService {
@@ -2948,7 +2951,8 @@ func (cmd *GenerateGitopsCommand) generateSoftware(filePath string, teamID uint,
 			// Never set together with the cross-selection emission above: .ipa
 			// titles can't be cross-selected because the setup experience listing
 			// excludes them for any non-mobile target platform.
-			if inHousePlatforms, ok := inHouseSetupPlatformsByFilename[inHouseAppKey(sp.Name, sp.Platform)]; ok && len(inHousePlatforms) > 0 {
+			inHousePlatforms, ok := inHouseSetupPlatformsByApp[inHouseAppKey(softwareTitle.BundleIdentifier, sp.Platform)]
+			if ok && filepath.Ext(sp.Name) == ".ipa" && len(inHousePlatforms) > 0 {
 				slices.Sort(inHousePlatforms)
 				softwareSpec["setup_experience_platform"] = strings.Join(inHousePlatforms, ",")
 			}

@@ -6,7 +6,7 @@ import (
 )
 
 func init() {
-	MigrationClient.AddMigration(Up_20261130135242, Down_20261130135242)
+	MigrationClient.AddMigration("Add the device family to host DEP assignments and tvOS setup assistant profile UUIDs", Up_20261130135242, Down_20261130135242)
 }
 
 func Up_20261130135242(tx *sql.Tx) error {

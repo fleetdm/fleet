@@ -3,7 +3,7 @@ name: Check critical vulnerabilities in released docker images
 on:
   workflow_dispatch:
   schedule:
-    - cron: "0 6 * * *"
+    - cron: "0 6 * * 1-5"
 
 # A newly queued run on the same ref interrupts an in-flight one. github.ref is
 # always defined (refs/heads/<default_branch> on schedule, the dispatched ref on
