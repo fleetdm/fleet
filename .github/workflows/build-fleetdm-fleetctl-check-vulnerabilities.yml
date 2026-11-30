@@ -8,7 +8,7 @@ on:
         type: boolean
         default: false
   schedule:
-    - cron: "0 6 * * *"
+    - cron: "0 6 * * 1-5"
 
 # This allows a subsequently queued workflow run to interrupt previous runs
 concurrency:
