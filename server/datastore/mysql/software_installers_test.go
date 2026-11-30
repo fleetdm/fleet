@@ -110,7 +110,7 @@ func TestSoftwareInstallers(t *testing.T) {
 		{"BatchSetSoftwareInstallersRemoveFMAClearsQueueAfterCommit", testBatchSetSoftwareInstallersRemoveFMAClearsQueueAfterCommit},
 		{"InsertSoftwareInstallRequestRejectsRemovedInstaller", testInsertSoftwareInstallRequestRejectsRemovedInstaller},
 		{"InsertSoftwareUninstallRequestRejectsRemovedInstaller", testInsertSoftwareUninstallRequestRejectsRemovedInstaller},
-		{"BatchSetSoftwareInstallersConflictingFMA", testBatchSetSoftwareInstallersConflictingFMA},
+		{"BatchSetSoftwareInstallersSwapFMASharingTitle", testBatchSetSoftwareInstallersSwapFMASharingTitle},
 	}
 
 	for _, c := range cases {
@@ -10140,7 +10140,7 @@ func TestUnchangedInstallerIDCoversPayload(t *testing.T) {
 	}
 }
 
-func testBatchSetSoftwareInstallersConflictingFMA(t *testing.T, ds *Datastore) {
+func testBatchSetSoftwareInstallersSwapFMASharingTitle(t *testing.T, ds *Datastore) {
 	ctx := t.Context()
 	user := test.NewUser(t, ds, "Alice", "alice@example.com", true)
 	team, err := ds.NewTeam(ctx, &fleet.Team{Name: t.Name()})
@@ -10179,19 +10179,29 @@ func testBatchSetSoftwareInstallersConflictingFMA(t *testing.T, ds *Datastore) {
 	_, err = ds.BatchSetSoftwareInstallers(ctx, &team.ID, []*fleet.UploadSoftwareInstallerPayload{mkFMA(&team.ID, firefox, "ff-154", "154.0")})
 	require.NoError(t, err)
 
-	// Swap to Firefox ESR with the same version and bytes as Firefox, it should be rejected and no ESR installer written.
-	_, err = ds.BatchSetSoftwareInstallers(ctx, &team.ID, []*fleet.UploadSoftwareInstallerPayload{mkFMA(&team.ID, firefoxESR, "ff-154", "154.0")})
-	require.ErrorContains(t, err, "Only one of Mozilla Firefox or Mozilla Firefox ESR can be added to the same fleet")
-	var esrInstallerCount int
-	ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
-		return sqlx.GetContext(ctx, q, &esrInstallerCount,
-			`SELECT COUNT(*) FROM software_installers WHERE fleet_maintained_app_id = ?`, firefoxESR.ID)
-	})
-	require.Zero(t, esrInstallerCount)
+	requireOnlyApp := func(app *fleet.MaintainedApp) {
+		t.Helper()
+		got, err := ds.GetSoftwareInstallers(ctx, team.ID)
+		require.NoError(t, err)
+		require.Len(t, got, 1)
+		require.Equal(t, app.Slug, got[0].Slug)
+		var rows int
+		ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+			return sqlx.GetContext(ctx, q, &rows,
+				`SELECT COUNT(*) FROM software_installers WHERE global_or_team_id = ? AND NOT (fleet_maintained_app_id <=> ?)`, team.ID, app.ID)
+		})
+		require.Zero(t, rows, "the other app's versions must be removed")
+	}
 
-	// Add a new Firefox version to the same fleet, it should be allowed.
+	// GitOps can swap to Firefox ESR with the same version and bytes as Firefox. The UI still blocks this.
+	_, err = ds.BatchSetSoftwareInstallers(ctx, &team.ID, []*fleet.UploadSoftwareInstallerPayload{mkFMA(&team.ID, firefoxESR, "ff-154", "154.0")})
+	require.NoError(t, err)
+	requireOnlyApp(firefoxESR)
+
+	// And back to Firefox with a new version.
 	_, err = ds.BatchSetSoftwareInstallers(ctx, &team.ID, []*fleet.UploadSoftwareInstallerPayload{mkFMA(&team.ID, firefox, "ff-155", "155.0")})
 	require.NoError(t, err)
+	requireOnlyApp(firefox)
 
 	// Add Firefox ESR to Unassigned, which has no Firefox, it should be allowed.
 	_, err = ds.BatchSetSoftwareInstallers(ctx, nil, []*fleet.UploadSoftwareInstallerPayload{mkFMA(nil, firefoxESR, "ff-154", "154.0")})

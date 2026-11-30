@@ -1415,7 +1415,7 @@ func TestGitOpsPoliciesUnresolvedFMAFailsApply(t *testing.T) {
 				Name:                   "Druva",
 				Type:                   fleet.PolicyTypePatch,
 				FleetMaintainedAppSlug: slug,
-				InstallSoftware:        optjson.BoolOr[*spec.PolicyInstallSoftware]{Bool: true},
+				ForcePatch:             true,
 			},
 		},
 	}
