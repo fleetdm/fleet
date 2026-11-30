@@ -1,0 +1,97 @@
+# Every AI tool, MCP server, and risky setting on your computers
+
+*Shadow AI isn't one app. It's browser extensions, editor plugins, command-line agents, and config files nobody reviewed.*
+
+## Key takeaways
+
+- **See all of it, not just the apps you approved.** The AI governance dashboard inventories desktop apps, command-line agents, editor plugins, browser extensions, MCP servers, and agent instruction files on every computer.
+- **MCP servers are the new integrations list.** On Fleet's own computers, AI tools connect to 77 MCP servers, each one a door to data or actions.
+- **Risk shows up as settings, not software.** The dashboard flags configurations such as agents started with permission checks turned off and credentials stored in MCP config files.
+- **Visibility without surveillance.** It never shows command lines, launch arguments, environment values, or usernames, and file paths start at `~`.
+- **Start with visibility, then decide.** Knowing what's there comes before any policy, and tomorrow's article covers the policy side.
+
+<a purpose="cta-button" href="/guides/build-dex-dashboards-with-fleet-and-claude">See what AI runs on your computers</a>
+
+Most AI policies start with a list of approved apps. That list made sense when AI meant a chat window in a browser. Today it's a command-line agent with write access to a repository, an editor plugin with a model picker, and a config file that connects both to a production database.
+
+Fleet's agent can see all of it. The AI governance dashboard shows what it finds.
+
+## Shadow AI is a config problem
+
+At Fleet's Virtual Summit, John Marcante, CIO in residence at Deloitte, shared a number that should worry anyone responsible for endpoints:
+
+> "Only one out of five has any kind of governance over agentic AI. That should alarm us."
+>
+> John Marcante, CIO in residence, Deloitte
+
+Part of the problem is that AI tools don't look like traditional software. They arrive as extensions, plugins, and packages, and their most important behavior lives in config files that no software inventory was built to read.
+
+## What Fleet's agent finds
+
+The dashboard reads fleetd's `ai_tools` table every hour on macOS, Windows, and Linux. It needs fleetd 1.59.0 or later, and it finds:
+
+- AI desktop apps and command-line agents
+- Editor plugins and browser extensions
+- MCP servers, from each tool's config and from running processes
+- Live connections to AI services
+- Agent instruction files, such as `AGENTS.md` and `CLAUDE.md`
+
+![How AI tools run: browser extensions, desktop apps, terminals, MCP configs, and editors](../website/assets/images/articles/12-days-of-dex-ai-governance-how-ai-tools-run-548x681@2x.png)
+
+A product counts once per computer, however many ways it's installed. It counts as active when the report saw it running or connected, when Fleet's software inventory shows its app was opened, or when its coding agent ran a session there.
+
+<!-- Numbers and screenshots both come from the Nov 19, 2026 snapshot of Fleet's Workstations fleet. If you reshoot, re-pull the numbers in the same session. -->
+On Fleet's own computers, that added up to 35 distinct AI products.
+
+![Active computers by AI product on Fleet's computers](../website/assets/images/articles/12-days-of-dex-ai-governance-active-by-product-547x681@2x.png)
+
+## MCP servers: what your AI tools can reach
+
+MCP servers are how AI tools connect to data and take actions: a ticketing system, a code host, a database, a shell. Every one is an integration someone set up, usually without a review.
+
+Mohammed Saqr of Block asked the question every IT team should be asking:
+
+> "Can the MDM really tell us what's being injected, what's being added?"
+>
+> Mohammed Saqr, Block
+
+The dashboard answers it with a list of every MCP server your AI tools connect to, and how many computers use each one. On Fleet's own computers, that list has 77 entries.
+
+## The settings worth a conversation
+
+The risk findings come from the table's own risk flags, such as an agent started with an auto-approve flag or a credential stored in an MCP config. The dashboard assigns each a severity based on how much it exposes.
+
+Jason Walton, VP of information security at Schrödinger and a long-time Fleet customer, described how his team uses findings like these:
+
+> "We've used Fleet to chase down: hey, I see that you're running OpenCode. Can you explain to me your use case? Maybe it's valid. Maybe we need to bring that into our environment."
+>
+> Jason Walton, VP of Information Security, Schrödinger
+
+That's the right tone. A finding is a reason to talk to someone, not a reason to block them. Some settings do deserve a firmer line, though. Asked about running agents with every permission check turned off, Walton was direct: "Do you understand the implications of YOLO mode? Don't use it."
+
+## What the dashboard won't show
+
+Visibility into AI tools shouldn't turn into visibility into what people type. The dashboard never shows command lines, launch arguments, environment values, or usernames. File paths start at `~`, so they don't include a username.
+
+It does list, per computer, the AI tools, MCP servers, and instruction files it found. Before you share the dashboard, check that your organization's privacy commitments allow showing that to the people you share it with.
+
+## Start with visibility, then decide
+
+Akira Okamoto, director of IT infrastructure at Veeva, gave the advice that applies here more than anywhere: "Start with the visibility, and then move on to the next steps."
+
+You can't write a sensible AI policy for tools you can't see. This dashboard is the first step. Tomorrow's article covers the next one: which coding agents and models people use, and how to set and enforce a policy from the same page.
+
+## See it live
+
+- **Build your own:** [Build DEX dashboards with Fleet and Claude](/guides/build-dex-dashboards-with-fleet-and-claude) sets up AI governance and the other eight dashboards.
+- **Get a demo:** [Talk to us](/contact) about governing AI tools across macOS, Windows, and Linux.
+
+---
+*This is day 5 of [12 days of DEX](/articles/dex-overview-one-page-for-every-computer). Next: which coding agents your teams use, which models they run, and what's allowed.*
+
+<meta name="articleTitle" value="Every AI tool, MCP server, and risky setting on your computers">
+<meta name="authorFullName" value="Allen Houchins">
+<meta name="authorGitHubUsername" value="allenhouchins">
+<meta name="publishedOn" value="2026-12-11">
+<meta name="category" value="articles">
+<meta name="description" value="Day 5 of 12 days of DEX: inventory AI apps, agents, plugins, extensions, and MCP servers on every computer, and flag settings that put data at risk.">
