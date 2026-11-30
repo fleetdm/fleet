@@ -1215,14 +1215,12 @@ Thus, to ensure consistency, completeness, and secure development practices, no 
 
 ### Review a community pull request
 
-Community pull requests (PRs) come from anyone outside the owning product group, including open source contributors, customers, and Fleeties. The goal is to never go more than one business day without responding to the contributor and routing the PR to the right person.
+Community pull requests (PRs) come from anyone outside the owning product group. Respond to the contributor and route the PR within one business day.
 
-1. **On-call triage**: The on-call engineer reviews every community PR first and assigns it to the owning product group's Engineering Manager (EM). Fleeties who already know the owning group can assign the EM directly.
-2. **Classification**: The EM decides what type of change it is: bug fix, reliability improvement, product change, or something else. A product change is anything that changes the UI, user-facing behavior, REST API responses or endpoints, configuration options, CLI commands, or the meaning of the documentation. The EM assigns product changes to the product group's Product Designer (PD) and keeps everything else.
-3. **Decision**: The PD decides whether to pursue product changes, using the same [criteria for prioritization](https://fleetdm.com/handbook/company/product-groups#criteria-for-prioritization) as any other request.
-4. **If we're not going to pursue it**: Thank the contributor, explain why, invite them to file a [feature request](https://github.com/fleetdm/fleet/issues/new?assignees=&labels=%3Aproduct&projects=&template=feature-request.md&title=) if they haven't already, and close the PR.
-5. **If we're going to pursue it**: Create an issue using the relevant [work item](https://fleetdm.com/handbook/company/product-groups#work-items) template and link it to the PR. The issue moves across the product group's board following the [standard process](https://fleetdm.com/handbook/company/product-groups#how-issues-move). For product changes, the PD converts the PR to draft and [drafts](https://fleetdm.com/handbook/company/product-groups#drafting) the change like any other story, including wireframes for UI changes and updates to the reference docs. Then the PD comments on the PR with the expected behavior so the contributor can update their changes, marks the PR ready for review, and assigns it back to the EM for code review.
-6. **Code review and testing**: Reviewers complete code review first, then check out the PR locally, run it, and verify the expected behavior.
+1. **Route**: The [on-call engineer](https://fleetdm.com/handbook/company/product-groups#on-call-responsibilities) assigns the PR to the owning product group's Engineering Manager (EM). If it's a [product change](https://fleetdm.com/handbook/company/product-groups#planned-and-unplanned-changes) (UI, CLI, or REST API), the EM assigns it to the group's Product Designer (PD).
+2. **Decide**: The PD decides whether to pursue product changes using the [criteria for prioritization](https://fleetdm.com/handbook/company/product-groups#criteria-for-prioritization). The EM decides whether to pursue everything else. If we won't pursue it, thank the contributor, explain why, and close the PR.
+3. **Draft**: If we will, the EM creates a [work item](https://fleetdm.com/handbook/company/product-groups#work-items) and links it to the PR. For product changes, the PD converts the PR to draft, [drafts](https://fleetdm.com/handbook/company/product-groups#drafting) the change, comments on the PR with the expected behavior, marks it ready for review, and assigns it back to the EM.
+4. **Review**: Reviewers complete code review, then check out the PR locally to verify the expected behavior before they [merge it](https://fleetdm.com/handbook/engineering#merge-a-community-pull-request).
 
 
 #### Stubs
