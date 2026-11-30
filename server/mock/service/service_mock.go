@@ -113,7 +113,7 @@ type GetUserSettingsFunc func(ctx context.Context, id uint) (settings *fleet.Use
 
 type InitiateSSOFunc func(ctx context.Context, redirectURL string) (sessionID string, sessionDurationSeconds int, idpURL string, err error)
 
-type InitiateMDMSSOFunc func(ctx context.Context, initiator string, customOriginalURL string, hostUUID string, deviceInfo *fleet.MDMAppleMachineInfo) (sessionID string, sessionDurationSeconds int, idpURL string, err error)
+type InitiateMDMSSOFunc func(ctx context.Context, initiator string, customOriginalURL string, hostUUID string, signInToken string, deviceInfo *fleet.MDMAppleMachineInfo) (sessionID string, sessionDurationSeconds int, idpURL string, err error)
 
 type InitSSOCallbackFunc func(ctx context.Context, sessionID string, samlResponse []byte) (auth fleet.Auth, redirectURL string, err error)
 
@@ -280,6 +280,10 @@ type HostEncryptionKeyFunc func(ctx context.Context, id uint, archivedFallbackTo
 type EscrowLUKSDataFunc func(ctx context.Context, passphrase string, salt string, keySlot *uint, clientError string, keyType string, status string) error
 
 type EscrowWindowsManagedLocalAccountPasswordFunc func(ctx context.Context, password string, clientError string) error
+
+type SetOrbitWindowsMDMBoundToSystemFunc func(ctx context.Context) error
+
+type SetOrbitWindowsZeroTouchCompletedFunc func(ctx context.Context) error
 
 type AddLabelsToHostFunc func(ctx context.Context, id uint, labels []string) error
 
@@ -796,6 +800,8 @@ type BatchScriptExecutionHostResultsFunc func(ctx context.Context, batchExecutio
 type BatchScriptExecutionListFunc func(ctx context.Context, filter fleet.BatchExecutionStatusFilter) ([]fleet.BatchActivity, int64, error)
 
 type BatchScriptCancelFunc func(ctx context.Context, batchExecutionID string) error
+
+type CancelWindowsZeroTouchFunc func(ctx context.Context, hostID uint) error
 
 type LockHostFunc func(ctx context.Context, hostID uint, viewPIN bool) (unlockPIN string, err error)
 
@@ -1391,6 +1397,12 @@ type Service struct {
 
 	EscrowWindowsManagedLocalAccountPasswordFunc        EscrowWindowsManagedLocalAccountPasswordFunc
 	EscrowWindowsManagedLocalAccountPasswordFuncInvoked bool
+
+	SetOrbitWindowsMDMBoundToSystemFunc        SetOrbitWindowsMDMBoundToSystemFunc
+	SetOrbitWindowsMDMBoundToSystemFuncInvoked bool
+
+	SetOrbitWindowsZeroTouchCompletedFunc        SetOrbitWindowsZeroTouchCompletedFunc
+	SetOrbitWindowsZeroTouchCompletedFuncInvoked bool
 
 	AddLabelsToHostFunc        AddLabelsToHostFunc
 	AddLabelsToHostFuncInvoked bool
@@ -2166,6 +2178,9 @@ type Service struct {
 	BatchScriptCancelFunc        BatchScriptCancelFunc
 	BatchScriptCancelFuncInvoked bool
 
+	CancelWindowsZeroTouchFunc        CancelWindowsZeroTouchFunc
+	CancelWindowsZeroTouchFuncInvoked bool
+
 	LockHostFunc        LockHostFunc
 	LockHostFuncInvoked bool
 
@@ -2797,11 +2812,11 @@ func (s *Service) InitiateSSO(ctx context.Context, redirectURL string) (sessionI
 	return s.InitiateSSOFunc(ctx, redirectURL)
 }
 
-func (s *Service) InitiateMDMSSO(ctx context.Context, initiator string, customOriginalURL string, hostUUID string, deviceInfo *fleet.MDMAppleMachineInfo) (sessionID string, sessionDurationSeconds int, idpURL string, err error) {
+func (s *Service) InitiateMDMSSO(ctx context.Context, initiator string, customOriginalURL string, hostUUID string, signInToken string, deviceInfo *fleet.MDMAppleMachineInfo) (sessionID string, sessionDurationSeconds int, idpURL string, err error) {
 	s.mu.Lock()
 	s.InitiateMDMSSOFuncInvoked = true
 	s.mu.Unlock()
-	return s.InitiateMDMSSOFunc(ctx, initiator, customOriginalURL, hostUUID, deviceInfo)
+	return s.InitiateMDMSSOFunc(ctx, initiator, customOriginalURL, hostUUID, signInToken, deviceInfo)
 }
 
 func (s *Service) InitSSOCallback(ctx context.Context, sessionID string, samlResponse []byte) (auth fleet.Auth, redirectURL string, err error) {
@@ -3383,6 +3398,20 @@ func (s *Service) EscrowWindowsManagedLocalAccountPassword(ctx context.Context, 
 	s.EscrowWindowsManagedLocalAccountPasswordFuncInvoked = true
 	s.mu.Unlock()
 	return s.EscrowWindowsManagedLocalAccountPasswordFunc(ctx, password, clientError)
+}
+
+func (s *Service) SetOrbitWindowsMDMBoundToSystem(ctx context.Context) error {
+	s.mu.Lock()
+	s.SetOrbitWindowsMDMBoundToSystemFuncInvoked = true
+	s.mu.Unlock()
+	return s.SetOrbitWindowsMDMBoundToSystemFunc(ctx)
+}
+
+func (s *Service) SetOrbitWindowsZeroTouchCompleted(ctx context.Context) error {
+	s.mu.Lock()
+	s.SetOrbitWindowsZeroTouchCompletedFuncInvoked = true
+	s.mu.Unlock()
+	return s.SetOrbitWindowsZeroTouchCompletedFunc(ctx)
 }
 
 func (s *Service) AddLabelsToHost(ctx context.Context, id uint, labels []string) error {
@@ -5189,6 +5218,13 @@ func (s *Service) BatchScriptCancel(ctx context.Context, batchExecutionID string
 	s.BatchScriptCancelFuncInvoked = true
 	s.mu.Unlock()
 	return s.BatchScriptCancelFunc(ctx, batchExecutionID)
+}
+
+func (s *Service) CancelWindowsZeroTouch(ctx context.Context, hostID uint) error {
+	s.mu.Lock()
+	s.CancelWindowsZeroTouchFuncInvoked = true
+	s.mu.Unlock()
+	return s.CancelWindowsZeroTouchFunc(ctx, hostID)
 }
 
 func (s *Service) LockHost(ctx context.Context, hostID uint, viewPIN bool) (unlockPIN string, err error) {

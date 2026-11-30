@@ -298,6 +298,9 @@ func updatesAddFunc(c *cli.Context) error {
 			dstPath += ".exe"
 		case strings.HasSuffix(target, ".app.tar.gz"):
 			dstPath += ".app.tar.gz"
+		// e.g. the windows-sign-in target (Windows zero-touch setup's sign-in screen components).
+		case strings.HasSuffix(target, ".tar.gz"):
+			dstPath += ".tar.gz"
 		case strings.HasSuffix(target, ".pkg"):
 			dstPath += ".pkg"
 		// osquery extensions require the .ext suffix

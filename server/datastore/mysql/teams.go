@@ -841,6 +841,15 @@ func (ds *Datastore) TeamIDsWithSetupExperienceIdPEnabled(ctx context.Context) (
 	return teamIDs, nil
 }
 
+func (ds *Datastore) TeamIDsWithWindowsZeroTouchEnabled(ctx context.Context) ([]uint, error) {
+	const stmt = `SELECT id FROM teams WHERE config IS NOT NULL AND config->'$.mdm.setup_experience.windows_zero_touch_enabled' = TRUE`
+	var teamIDs []uint
+	if err := sqlx.SelectContext(ctx, ds.reader(ctx), &teamIDs, stmt); err != nil {
+		return nil, ctxerr.Wrap(ctx, err, "select team IDs with windows zero-touch enabled")
+	}
+	return teamIDs, nil
+}
+
 // DefaultTeamConfig returns the configuration for "No Team" hosts.
 func (ds *Datastore) DefaultTeamConfig(ctx context.Context) (*fleet.TeamConfig, error) {
 	return defaultTeamConfigDB(ctx, ds.reader(ctx))

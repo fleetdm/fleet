@@ -914,6 +914,9 @@ type MacOSSetup struct {
 	// EnableManagedLocalAccountWindows turns on the hidden managed local admin account created by fleetd on Windows
 	// hosts during Autopilot/OOBE enrollment.
 	EnableManagedLocalAccountWindows optjson.Bool `json:"windows_managed_local_account_enabled"`
+	// EnableWindowsZeroTouch holds Windows hosts that fleetd enrolls during Windows setup (fleetd built with zero-touch)
+	// at the Windows sign-in screen until the end user signs in with the IdP there. Nothing is delivered to them before.
+	EnableWindowsZeroTouch optjson.Bool `json:"windows_zero_touch_enabled"`
 }
 
 // NewlyEnabledBootstrapPackageSettings returns the setup_experience keys of the settings that need a
@@ -1032,6 +1035,9 @@ func (mos *MacOSSetup) SetDefaultsIfNeeded() {
 	}
 	if !mos.EnableManagedLocalAccountWindows.Valid {
 		mos.EnableManagedLocalAccountWindows = optjson.SetBool(false)
+	}
+	if !mos.EnableWindowsZeroTouch.Valid {
+		mos.EnableWindowsZeroTouch = optjson.SetBool(false)
 	}
 }
 
@@ -1575,6 +1581,9 @@ func (c AppConfig) MarshalJSON() ([]byte, error) {
 	}
 	if !c.MDM.MacOSSetup.EnableManagedLocalAccountWindows.Valid {
 		c.MDM.MacOSSetup.EnableManagedLocalAccountWindows = optjson.SetBool(false)
+	}
+	if !c.MDM.MacOSSetup.EnableWindowsZeroTouch.Valid {
+		c.MDM.MacOSSetup.EnableWindowsZeroTouch = optjson.SetBool(false)
 	}
 	type aliasConfig AppConfig
 	aa := aliasConfig(c)

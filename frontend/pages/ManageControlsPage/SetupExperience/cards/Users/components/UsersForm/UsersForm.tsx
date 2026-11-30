@@ -26,6 +26,7 @@ export interface IUsersFormData {
   enableManagedLocalAccount: boolean;
   localAccountType: EndUserLocalAccountType;
   enableManagedLocalAccountWindows: boolean;
+  enableWindowsZeroTouch: boolean;
 }
 
 interface IUsersFormProps {
@@ -37,6 +38,7 @@ interface IUsersFormProps {
    * force the managed local account on. */
   defaultLocalAccountType?: EndUserLocalAccountType;
   defaultEnableManagedLocalAccountWindows: boolean;
+  defaultEnableWindowsZeroTouch: boolean;
   isIdPConfigured: boolean;
 }
 
@@ -47,6 +49,7 @@ const UsersForm = ({
   defaultEnableManagedLocalAccount,
   defaultLocalAccountType = EndUserLocalAccountType.ADMIN,
   defaultEnableManagedLocalAccountWindows,
+  defaultEnableWindowsZeroTouch,
   isIdPConfigured,
 }: IUsersFormProps) => {
   const {
@@ -63,6 +66,7 @@ const UsersForm = ({
     enableManagedLocalAccount: defaultEnableManagedLocalAccount,
     localAccountType: defaultLocalAccountType,
     enableManagedLocalAccountWindows: defaultEnableManagedLocalAccountWindows,
+    enableWindowsZeroTouch: defaultEnableWindowsZeroTouch,
   });
   const [isUpdating, setIsUpdating] = useState(false);
 
@@ -76,6 +80,7 @@ const UsersForm = ({
       enableManagedLocalAccount: defaultEnableManagedLocalAccount,
       localAccountType: defaultLocalAccountType,
       enableManagedLocalAccountWindows: defaultEnableManagedLocalAccountWindows,
+      enableWindowsZeroTouch: defaultEnableWindowsZeroTouch,
     });
   }, [
     defaultIsEndUserAuthEnabled,
@@ -83,6 +88,7 @@ const UsersForm = ({
     defaultEnableManagedLocalAccount,
     defaultLocalAccountType,
     defaultEnableManagedLocalAccountWindows,
+    defaultEnableWindowsZeroTouch,
   ]);
 
   const onEndUserAuthChange = (value: boolean) => {
@@ -113,6 +119,10 @@ const UsersForm = ({
     }));
   };
 
+  const onEnableWindowsZeroTouchChange = (value: boolean) => {
+    setFormData((prev) => ({ ...prev, enableWindowsZeroTouch: value }));
+  };
+
   const onLocalAccountTypeChange = (value: EndUserLocalAccountType) => {
     setFormData((prev) => ({ ...prev, localAccountType: value }));
   };
@@ -140,6 +150,7 @@ const UsersForm = ({
         ...(isWindowsMdmEnabledAndConfigured && {
           windows_managed_local_account_enabled:
             formData.enableManagedLocalAccountWindows,
+          windows_zero_touch_enabled: formData.enableWindowsZeroTouch,
         }),
       });
 
@@ -206,6 +217,9 @@ const UsersForm = ({
                 isWindowsMdmEnabledAndConfigured={
                   !!isWindowsMdmEnabledAndConfigured
                 }
+                enableWindowsZeroTouch={formData.enableWindowsZeroTouch}
+                onEnableWindowsZeroTouchChange={onEnableWindowsZeroTouchChange}
+                isIdPConfigured={isIdPConfigured}
               />
             </TabPanel>
           </Tabs>

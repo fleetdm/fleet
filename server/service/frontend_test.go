@@ -119,6 +119,9 @@ func TestServeEndUserEnrollOTA(t *testing.T) {
 	ds.TeamIDsWithSetupExperienceIdPEnabledFunc = func(ctx context.Context) ([]uint, error) {
 		return nil, nil
 	}
+	ds.TeamIDsWithWindowsZeroTouchEnabledFunc = func(ctx context.Context) ([]uint, error) {
+		return nil, nil
+	}
 
 	svc, _ := newTestService(t, ds, nil, nil)
 
@@ -240,7 +243,7 @@ type ssoURLCaptureService struct {
 	capturedOriginalURL string
 }
 
-func (s *ssoURLCaptureService) InitiateMDMSSO(_ context.Context, _, customOriginalURL, _ string, _ *fleet.MDMAppleMachineInfo) (string, int, string, error) {
+func (s *ssoURLCaptureService) InitiateMDMSSO(_ context.Context, _, customOriginalURL, _, _ string, _ *fleet.MDMAppleMachineInfo) (string, int, string, error) {
 	s.capturedOriginalURL = customOriginalURL
 	return "session-id", 300, "https://idp.example.com/sso", nil
 }

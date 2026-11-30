@@ -215,6 +215,9 @@ export enum ActivityType {
   ClearedPasscode = "cleared_passcode",
   EnabledManagedLocalAccount = "enabled_managed_local_account",
   DisabledManagedLocalAccount = "disabled_managed_local_account",
+  EnabledWindowsZeroTouch = "enabled_windows_zero_touch",
+  DisabledWindowsZeroTouch = "disabled_windows_zero_touch",
+  CanceledWindowsZeroTouch = "canceled_windows_zero_touch",
   ViewedManagedLocalAccount = "read_managed_local_account",
   ViewedHostUnlockPin = "viewed_host_unlock_pin",
   CreatedManagedLocalAccount = "created_managed_local_account",
@@ -291,6 +294,7 @@ export type IHostPastActivityType =
   | ActivityType.ClearedPasscode
   | ActivityType.ViewedManagedLocalAccount
   | ActivityType.ViewedHostUnlockPin
+  | ActivityType.CanceledWindowsZeroTouch
   | ActivityType.CreatedManagedLocalAccount
   | ActivityType.CreatedDiskEncryptionPIN
   | ActivityType.RotatedManagedLocalAccountPassword
@@ -762,6 +766,12 @@ export const ACTIVITY_TYPE_TO_FILTER_LABEL: Record<ActivityType, string> = {
   [ActivityType.EnabledManagedLocalAccount]: "Turned on managed local account",
   [ActivityType.DisabledManagedLocalAccount]:
     "Turned off managed local account",
+  [ActivityType.EnabledWindowsZeroTouch]:
+    "Turned on setup at the Windows sign-in screen",
+  [ActivityType.DisabledWindowsZeroTouch]:
+    "Turned off setup at the Windows sign-in screen",
+  [ActivityType.CanceledWindowsZeroTouch]:
+    "Canceled setup at the Windows sign-in screen",
   [ActivityType.ViewedManagedLocalAccount]: "Viewed managed account",
   [ActivityType.ViewedHostUnlockPin]: "Viewed unlock PIN",
   [ActivityType.CreatedManagedLocalAccount]: "Created managed account",

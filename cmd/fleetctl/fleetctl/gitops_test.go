@@ -6096,6 +6096,9 @@ func TestGitOpsMDMAuthSettings(t *testing.T) {
 	ds.TeamIDsWithSetupExperienceIdPEnabledFunc = func(ctx context.Context) ([]uint, error) {
 		return nil, nil
 	}
+	ds.TeamIDsWithWindowsZeroTouchEnabledFunc = func(ctx context.Context) ([]uint, error) {
+		return nil, nil
+	}
 
 	// Do a GitOps run with no mdm end user auth settings.
 	_, err := runAppNoChecks([]string{"gitops", "-f", globalFileBasic.Name()})

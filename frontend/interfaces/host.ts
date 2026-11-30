@@ -215,6 +215,18 @@ export type HostMdmPendingAction =
   | "unenroll"
   | "";
 
+export type WindowsZeroTouchStatus =
+  | "awaiting_sign_in"
+  | "released"
+  | "completed"
+  | "canceled";
+
+export interface IHostWindowsZeroTouch {
+  status: WindowsZeroTouchStatus;
+  released_at: string | null;
+  created_at: string;
+}
+
 export interface IHostMdmData {
   encryption_key_available: boolean;
   /**
@@ -246,6 +258,8 @@ export interface IHostMdmData {
   os_settings?: IOSSettings;
   apple_settings?: IMdmMacOsSettings;
   setup_experience?: IMdmMacOsSetup;
+  /** Set for a Windows host set up with zero-touch, at the Windows sign-in screen. */
+  windows_zero_touch?: IHostWindowsZeroTouch;
   device_status: HostMdmDeviceStatus;
   pending_action: HostMdmPendingAction;
   connected_to_fleet?: boolean;

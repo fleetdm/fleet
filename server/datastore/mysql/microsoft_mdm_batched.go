@@ -16,7 +16,9 @@ import (
 // rather than JOINs so a host with more than one mdm_windows_enrollments row (the table has no uniqueness on host_uuid) yields one
 // record. A device's enrollment and host_mdm_windows_profiles rows are keyed by UUID, so when hosts rows share a UUID only one eligible
 // row is selected: the one whose osquery_host_id is the UUID (fleetd's default host identifier), else the highest id. The NOT EXISTS
-// must repeat each per-row condition, or a higher-ranked ineligible row would hide it. Its index and join-order hints stop MySQL from
+// must repeat each per-row condition, or a higher-ranked ineligible row would hide it. A host held for Windows zero-touch setup
+// gets nothing until its end user signs in, so it's left out; that condition is deliberately not repeated, so a held row
+// also holds the rows ranked below it, which share its UUID and so its profiles. Its index and join-order hints stop MySQL from
 // reading hosts or host_mdm once per row when their index statistics are stale.
 const windowsReconcileHostPredicate = `
 			h.platform = 'windows'
@@ -25,6 +27,9 @@ const windowsReconcileHostPredicate = `
 			)
 			AND EXISTS (
 				SELECT 1 FROM host_mdm hmdm WHERE hmdm.host_id = h.id AND hmdm.enrolled = 1
+			)
+			AND NOT EXISTS (
+				SELECT 1 FROM windows_zero_touch_hosts wzt WHERE wzt.host_id = h.id AND wzt.status = 'awaiting_sign_in'
 			)
 			AND NOT EXISTS (
 				SELECT 1 FROM hosts h2 FORCE INDEX (idx_hosts_uuid)

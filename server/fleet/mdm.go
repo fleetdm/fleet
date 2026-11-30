@@ -45,6 +45,8 @@ const (
 	CouldNotUpdateAppleOSSettingsWithCustomProfileErrorMessage   = "Couldn't update OS updates settings. A custom OS updates declaration profile already exists. Remove the custom profile first."
 	CouldNotUpdateWindowsOSSettingsWithCustomProfileErrorMessage = "Couldn't update OS updates settings. A custom OS updates profile already exists. Remove the custom profile first."
 	WindowsMDMNotTurnedOnMessage                                 = `Windows MDM isn’t turned on. This can be enabled by setting "controls.windows_mdm_enabled: true" in the default configuration. Visit https://fleetdm.com/guides/windows-mdm-setup and https://fleetdm.com/docs/configuration/yaml-files#controls to learn more about enabling MDM.`
+	WindowsZeroTouchNoIdPMessage                                 = `Couldn't enable setup_experience.windows_zero_touch_enabled because no IdP is configured for MDM features.`
+	WindowsZeroTouchKeepsIdPMessage                              = `Windows hosts are set up at the sign-in screen with this IdP. Please turn off "Set up new hosts at the sign-in screen" in Controls > Setup experience and try again`
 )
 
 // FleetVarName represents the name of a Fleet variable (without the FLEET_VAR_ prefix).

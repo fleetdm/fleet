@@ -71,6 +71,10 @@ type Options struct {
 	// advertising the end-user auth capability to the Fleet server. On Windows it sets the default of the
 	// BYPASS_END_USER_AUTH MSI property, which can be overridden at install time.
 	BypassEndUserAuth bool
+	// WindowsZeroTouch builds fleetd for Windows zero-touch setup: installed before or during Windows setup, it sets the
+	// device up at the Windows sign-in screen. The package bundles the sign-in screen components and turns off Shift+F10
+	// (a command prompt) in Windows setup. Windows (.msi) only.
+	WindowsZeroTouch bool
 	// OrbitChannel is the update channel to use for Orbit.
 	OrbitChannel string
 	// OsquerydChannel is the update channel to use for Osquery (osqueryd).
@@ -278,6 +282,18 @@ func InitializeUpdates(updateOpt update.Options) (*UpdatesData, error) {
 			if err := saveHashAndRemoveTarGz(desktopLocalTarget.Path); err != nil {
 				log.Error().Err(err).Str("path", desktopLocalTarget.Path).Msg("failed to save hash and remove desktop tar.gz")
 			}
+		}
+	}
+
+	// Windows zero-touch packages bundle the sign-in screen components, so they're on the device before it's online.
+	if _, ok := updateOpt.Targets[update.WindowsSignInTargetName]; ok {
+		signInLocalTarget, err := updater.Get(update.WindowsSignInTargetName)
+		if err != nil {
+			return nil, fmt.Errorf("failed to get %s: %w", update.WindowsSignInTargetName, err)
+		}
+		// Like desktop: the package ships the extracted files and the archive's hash, not the archive.
+		if err := saveHashAndRemoveTarGz(signInLocalTarget.Path); err != nil {
+			log.Error().Err(err).Str("path", signInLocalTarget.Path).Msg("failed to save hash and remove windows-sign-in tar.gz")
 		}
 	}
 

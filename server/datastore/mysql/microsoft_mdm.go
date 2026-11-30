@@ -80,6 +80,7 @@ const mdmWindowsEnrolledDeviceColumns = `
 		COALESCE(BIN_TO_UUID(entra_device_id), '') AS entra_device_id,
 		last_login_status,
 		last_login_status_at,
+		bound_to_system,
 		enrolled_activity_at,
 		deleted_host_team_id,
 		fleetd_present_at,
@@ -138,6 +139,21 @@ func (ds *Datastore) SetMDMWindowsEnrollmentLoginStatus(ctx context.Context, enr
 	return nil
 }
 
+func (ds *Datastore) SetMDMWindowsEnrollmentBoundToSystem(ctx context.Context, hostUUID string) error {
+	// Only the newest enrollment is the one on the device: fleetd moved that one.
+	const stmt = `
+		UPDATE mdm_windows_enrollments SET bound_to_system = 1
+		WHERE id = (
+			SELECT id FROM (
+				SELECT id FROM mdm_windows_enrollments WHERE host_uuid = ? ORDER BY created_at DESC, id DESC LIMIT 1
+			) newest
+		)`
+	if _, err := ds.writer(ctx).ExecContext(ctx, stmt, hostUUID); err != nil {
+		return ctxerr.Wrap(ctx, err, "set mdm windows enrollment bound to system")
+	}
+	return nil
+}
+
 // GetMDMWindowsUserContextByHostUUID returns, for each of the given hosts, the enrollment facts the user-scoped profile gate
 // needs: the enrolled user identity and the last observed LoginStatus. Hosts with no Windows MDM enrollment are absent from
 // the result. A host can accumulate several enrollment rows. This takes the newest row per host.
@@ -147,12 +163,13 @@ func (ds *Datastore) GetMDMWindowsUserContextByHostUUID(ctx context.Context, hos
 	}
 
 	stmt, args, err := sqlx.In(`
-		SELECT host_uuid, enroll_user_id, last_login_status
+		SELECT host_uuid, enroll_user_id, last_login_status, bound_to_system
 		FROM (
 			SELECT
 				host_uuid,
 				enroll_user_id,
 				last_login_status,
+				bound_to_system,
 				ROW_NUMBER() OVER (PARTITION BY host_uuid ORDER BY created_at DESC, id DESC) AS rn
 			FROM mdm_windows_enrollments
 			WHERE host_uuid IN (?)
@@ -1651,7 +1668,8 @@ func (ds *Datastore) MDMWindowsSaveResponse(ctx context.Context, enrolledDevice 
 
 		scepVerifying, err := updateMDMWindowsHostProfileStatusFromResponseDB(ctx, tx, potentialProfilePayloads,
 			microsoft_mdm.WindowsUserContextStateFromDevice(enrolledDevice),
-			enrolledDevice != nil && microsoft_mdm.IsValidUPN(enrolledDevice.MDMEnrollUserID))
+			enrolledDevice != nil && microsoft_mdm.IsValidUPN(enrolledDevice.MDMEnrollUserID),
+			enrolledDevice != nil && enrolledDevice.BoundToSystem)
 		if err != nil {
 			return ctxerr.Wrap(ctx, err, "updating host profile status")
 		}
@@ -1849,7 +1867,8 @@ ON DUPLICATE KEY UPDATE
 		failed := fleet.MDMDeliveryFailed
 		payload := &fleet.MDMWindowsProfilePayload{HostUUID: enrolledDevice.HostUUID, CommandUUID: commandUUID, Status: &failed, Detail: reason}
 		if _, err := updateMDMWindowsHostProfileStatusFromResponseDB(ctx, tx, []*fleet.MDMWindowsProfilePayload{payload},
-			microsoft_mdm.WindowsUserContextStateFromDevice(enrolledDevice), microsoft_mdm.IsValidUPN(enrolledDevice.MDMEnrollUserID)); err != nil {
+			microsoft_mdm.WindowsUserContextStateFromDevice(enrolledDevice), microsoft_mdm.IsValidUPN(enrolledDevice.MDMEnrollUserID),
+			enrolledDevice.BoundToSystem); err != nil {
 			return ctxerr.Wrap(ctx, err, "updating host profile status for undeliverable command")
 		}
 		return nil
@@ -1922,6 +1941,8 @@ func updateMDMWindowsHostProfileStatusFromResponseDB(
 	// userBoundEnrollment selects the hold detail wording: user-bound (Entra) enrollments wait for their enrolled user,
 	// device-bound ones for any user.
 	userBoundEnrollment bool,
+	// boundToSystem selects the wording for an enrollment fleetd moved to SYSTEM, which Fleet doesn't serve user scope to.
+	boundToSystem bool,
 ) ([]windowsSCEPVerifyingInstall, error) {
 	if len(payloads) == 0 {
 		return nil, nil
@@ -2022,7 +2043,7 @@ func updateMDMWindowsHostProfileStatusFromResponseDB(
 		// rejection is the narrow race where the user signed out in between.
 		if payload.UserChannelRejected && userContextState == fleet.WindowsUserContextCanArrive {
 			payload.Status = nil
-			payload.Detail = fleet.WindowsUserScopeHoldDetailFor(hp.OperationType, userBoundEnrollment)
+			payload.Detail = fleet.WindowsUserScopeHoldDetailFor(hp.OperationType, userBoundEnrollment, boundToSystem)
 		}
 
 		if payload.Status != nil && *payload.Status == fleet.MDMDeliveryFailed {

@@ -61,6 +61,7 @@ func enrollOrbitEndpoint(ctx context.Context, request interface{}, svc fleet.Ser
 		ComputerName:      req.ComputerName,
 		HardwareModel:     req.HardwareModel,
 		AutopilotDeviceID: req.AutopilotDeviceID,
+		WindowsZeroTouch:  req.WindowsZeroTouch,
 	}, req.EnrollSecret, req.EUAToken)
 	if err != nil {
 		return enrollOrbitResponse{fleet.EnrollOrbitResponse{Err: err}}, nil
@@ -417,6 +418,7 @@ func (svc *Service) EnrollOrbit(ctx context.Context, hostInfo fleet.OrbitHostInf
 		return "", fleet.OrbitError{Message: "app config load failed"}
 	}
 	isEndUserAuthRequired := appConfig.MDM.MacOSSetup.EnableEndUserAuthentication
+	isWindowsZeroTouchFleet := appConfig.MDM.MacOSSetup.EnableWindowsZeroTouch.Value
 	// If the secret is for a team, get the team config as well.
 	if enrollTeamID != nil {
 		team, err := svc.ds.TeamLite(ctx, *enrollTeamID)
@@ -425,7 +427,12 @@ func (svc *Service) EnrollOrbit(ctx context.Context, hostInfo fleet.OrbitHostInf
 			return "", fleet.OrbitError{Message: "failed to get fleet config"}
 		}
 		isEndUserAuthRequired = team.Config.MDM.MacOSSetup.EnableEndUserAuthentication
+		isWindowsZeroTouchFleet = team.Config.MDM.MacOSSetup.EnableWindowsZeroTouch.Value
 	}
+	// A zero-touch host enrolls during Windows setup and is held instead: the end user signs in with the IdP at the
+	// Windows sign-in screen, after Windows setup, so end user authentication must not block its enrollment.
+	windowsZeroTouch := hostInfo.WindowsZeroTouch && hostInfo.Platform == "windows" && hostInfo.HardwareUUID != "" &&
+		isWindowsZeroTouchFleet && appConfig.MDM.WindowsEnabledAndConfigured && license.IsPremium(ctx)
 
 	var hostCreated bool
 	enrollOpts := append([]fleet.DatastoreEnrollOrbitOption{
@@ -452,7 +459,32 @@ func (svc *Service) EnrollOrbit(ctx context.Context, hostInfo fleet.OrbitHostInf
 
 	var euaDeviceID, euaIdpAcctUUID string
 
-	if isEndUserAuthRequired {
+	// Hold the host again only for a first enrollment or after a reset; a re-enroll mid-setup keeps its hold as it is.
+	var restartWindowsZeroTouch bool
+	if windowsZeroTouch {
+		previouslyEnrolled, err := svc.ds.HostPreviouslyOrbitEnrolled(ctx, hostInfo, appConfig.MDM.EnabledAndConfigured)
+		if err != nil {
+			recordErrorDetail(ctx, err)
+			return "", fleet.OrbitError{Message: "failed to check for prior orbit enrollment"}
+		}
+		restartWindowsZeroTouch = !previouslyEnrolled || windowsResetDone
+		if !restartWindowsZeroTouch {
+			// fleetd asks for zero-touch only from its first start in Windows setup, so a host whose last setup already
+			// ended was reinstalled (reimaged, or reset from Windows): it's set up again for its new end user.
+			zt, err := svc.ds.GetWindowsZeroTouchHostByHostUUID(ctx, hostInfo.HardwareUUID)
+			switch {
+			case fleet.IsNotFound(err):
+			case err != nil:
+				recordErrorDetail(ctx, err)
+				return "", fleet.OrbitError{Message: "failed to get windows zero-touch host"}
+			default:
+				restartWindowsZeroTouch = zt.Status == fleet.WindowsZeroTouchCompleted || zt.Status == fleet.WindowsZeroTouchCanceled
+			}
+		}
+		enrollOpts = append(enrollOpts, fleet.WithEnrollOrbitWindowsZeroTouchHold(restartWindowsZeroTouch))
+	}
+
+	if isEndUserAuthRequired && !windowsZeroTouch {
 		if hostInfo.HardwareUUID == "" {
 			return "", fleet.OrbitError{Message: "failed to get IdP account: hardware uuid is empty"}
 		}
@@ -979,6 +1011,11 @@ func (svc *Service) GetOrbitConfig(ctx context.Context) (fleet.OrbitConfig, erro
 		return fleet.OrbitConfig{}, err
 	}
 
+	windowsZeroTouch, err := svc.windowsZeroTouchOrbitConfig(ctx, host, appConfig)
+	if err != nil {
+		return fleet.OrbitConfig{}, err
+	}
+
 	// team ID is not nil, get team specific flags and options
 	if host.TeamID != nil {
 		teamAgentOptions, err := svc.ds.TeamAgentOptions(ctx, *host.TeamID)
@@ -1055,6 +1092,7 @@ func (svc *Service) GetOrbitConfig(ctx context.Context) (fleet.OrbitConfig, erro
 			DebugLogging:            debugLogging,
 			WebSocketTransport:      wsTransport,
 			EntraDeviceTokenRequest: entraDeviceTokenReq,
+			WindowsZeroTouch:        windowsZeroTouch,
 		}, nil
 	}
 
@@ -1112,6 +1150,7 @@ func (svc *Service) GetOrbitConfig(ctx context.Context) (fleet.OrbitConfig, erro
 		DebugLogging:            debugLogging,
 		WebSocketTransport:      wsTransport,
 		EntraDeviceTokenRequest: entraDeviceTokenReq,
+		WindowsZeroTouch:        windowsZeroTouch,
 	}, nil
 }
 

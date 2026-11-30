@@ -130,6 +130,7 @@ var windowsWixTemplate = template.Must(template.New("").Option("missingkey=error
                   {{ if .OsqueryDB }}<MultiStringValue>ORBIT_OSQUERY_DB={{ .OsqueryDB }}</MultiStringValue>{{ end }}
                   {{ if .DisableSetupExperience }}<MultiStringValue>ORBIT_DISABLE_SETUP_EXPERIENCE=true</MultiStringValue>{{ end }}
                   <MultiStringValue>ORBIT_BYPASS_END_USER_AUTH=[BYPASS_END_USER_AUTH]</MultiStringValue>
+                  {{ if .WindowsZeroTouch }}<MultiStringValue>ORBIT_WINDOWS_ZERO_TOUCH=true</MultiStringValue>{{ end }}
                 </RegistryValue>
                 <!--
                   ##############################################################################################
@@ -164,6 +165,21 @@ var windowsWixTemplate = template.Must(template.New("").Option("missingkey=error
           </Directory>
         </Directory>
       </Directory>
+      {{ if .WindowsZeroTouch }}
+      <!--
+        Windows zero-touch: while this file exists, Windows setup doesn't open a command prompt for Shift+F10, which
+        would get around the sign-in screen. fleetd deletes it once setup is done; uninstalling removes it too.
+        -->
+      <Directory Id="WindowsFolder">
+        <Directory Id="WINDOWSSETUP" Name="Setup">
+          <Directory Id="WINDOWSSETUPSCRIPTS" Name="Scripts">
+            <Component Id="C_DISABLE_CMD_REQUEST" Guid="18468C1A-72BE-4123-8D09-600F7B64AFB7">
+              <File Id="DisableCMDRequestTag" Name="DisableCMDRequest.TAG" Source="zero-touch\DisableCMDRequest.TAG" KeyPath="yes" />
+            </Component>
+          </Directory>
+        </Directory>
+      </Directory>
+      {{ end }}
     </Directory>
 
     <SetProperty Id="CA_UninstallOsquery"
@@ -239,6 +255,7 @@ var windowsWixTemplate = template.Must(template.New("").Option("missingkey=error
       <ComponentGroupRef Id="OrbitFiles" />
       <ComponentRef Id="C_ORBITBIN" />
       <ComponentRef Id="C_ORBITROOT" />
+      {{ if .WindowsZeroTouch }}<ComponentRef Id="C_DISABLE_CMD_REQUEST" />{{ end }}
     </Feature>
 
   </Product>
@@ -574,6 +591,7 @@ function Stop-Orbit {
   Get-Process -Name "orbit" -ErrorAction "SilentlyContinue" | Stop-Process -Force
   Get-Process -Name "osqueryd" -ErrorAction "SilentlyContinue" | Stop-Process -Force
   Get-Process -Name "fleet-desktop" -ErrorAction "SilentlyContinue" | Stop-Process -Force
+  Get-Process -Name "fleet-sign-in-view" -ErrorAction "SilentlyContinue" | Stop-Process -Force
   Start-Sleep -Milliseconds 1000
 }
 
@@ -604,6 +622,25 @@ function Force-Remove-Orbit {
     $service = Get-WmiObject -Class Win32_Service -Filter "Name='Fleet osquery'"
     if ($service) {
       $service.delete() | Out-Null
+    }
+
+    #Unregister the Windows zero-touch credential provider and its filter (orbit/pkg/zerotouch), before its files go: if
+    #LogonUI holds the DLL, the DLL stays while its state file is deleted, and a registered filter would then hide every
+    #other way to sign in.
+    $signInCLSID = "{1432F3C6-8A31-4495-B9CB-18FF99EBC971}"
+    foreach ($key in @(
+      "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Authentication\Credential Provider Filters\$signInCLSID",
+      "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Authentication\Credential Providers\$signInCLSID",
+      "HKLM:\SOFTWARE\Classes\CLSID\$signInCLSID"
+    )) {
+      Remove-Item -LiteralPath $key -Recurse -Force -ErrorAction "SilentlyContinue"
+    }
+    #The hidden account that runs the sign-in page, only if fleetd created it (its comment says so)
+    $viewAccount = Get-LocalUser -Name "_fleetsignin" -ErrorAction "SilentlyContinue"
+    if ($viewAccount -and $viewAccount.Description -eq "Fleet: shows the sign-in page at the Windows sign-in screen during setup") {
+      Get-CimInstance -ClassName Win32_UserProfile -Filter "SID = '$($viewAccount.SID.Value)'" -ErrorAction "SilentlyContinue" | Remove-CimInstance -ErrorAction "SilentlyContinue"
+      Remove-LocalUser -SID $viewAccount.SID -ErrorAction "SilentlyContinue"
+      Remove-ItemProperty -LiteralPath "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon\SpecialAccounts\UserList" -Name "_fleetsignin" -ErrorAction "SilentlyContinue"
     }
 
     #Removing Program files entries

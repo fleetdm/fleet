@@ -736,6 +736,7 @@ type MDMAppleSetupPayload struct {
 	EnableManagedLocalAccount                         *bool   `json:"macos_managed_local_account_enabled" removedkey:"enable_managed_local_account,enable_create_local_admin_account"`
 	EndUserLocalAccountType                           *string `json:"macos_end_user_local_account_type" removedkey:"end_user_local_account_type"`
 	EnableManagedLocalAccountWindows                  *bool   `json:"windows_managed_local_account_enabled"`
+	EnableWindowsZeroTouch                            *bool   `json:"windows_zero_touch_enabled"`
 }
 
 // AuthzType implements authz.AuthzTyper.

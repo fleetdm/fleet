@@ -11046,7 +11046,7 @@ func TestInitiateMDMSSOEndpointDeviceInfo(t *testing.T) {
 
 	newSvc := func(t *testing.T, wantDeviceInfo *fleet.MDMAppleMachineInfo) *svcmock.Service {
 		svc := &svcmock.Service{}
-		svc.InitiateMDMSSOFunc = func(ctx context.Context, initiator, customOriginalURL, hostUUID string, deviceInfo *fleet.MDMAppleMachineInfo) (string, int, string, error) {
+		svc.InitiateMDMSSOFunc = func(ctx context.Context, initiator, customOriginalURL, hostUUID, signInToken string, deviceInfo *fleet.MDMAppleMachineInfo) (string, int, string, error) {
 			if wantDeviceInfo == nil {
 				require.Nil(t, deviceInfo)
 			} else {

@@ -1655,6 +1655,18 @@ func (s *integrationEnterpriseTestSuite) TestSetupExperienceWindowsWithSoftwareW
 	require.EqualValues(t, "success", orbitRes.Results.Software[0].Status)
 	require.Equal(t, "Hello world", orbitRes.Results.Software[1].Name)
 	require.EqualValues(t, "success", orbitRes.Results.Software[1].Status)
+	require.False(t, orbitRes.Results.RequireAllSoftware)
+
+	// Windows hosts get the fleet's Windows require-all-software setting.
+	team.Config.MDM.MacOSSetup.RequireAllSoftwareWindows = true
+	_, err = s.ds.SaveTeam(ctx, team)
+	require.NoError(t, err)
+	orbitRes = fleet.GetOrbitSetupExperienceStatusResponse{}
+	s.DoJSON("POST", "/api/fleet/orbit/setup_experience/status",
+		fleet.GetOrbitSetupExperienceStatusRequest{OrbitNodeKey: *windowsHost.OrbitNodeKey}, http.StatusOK, &orbitRes,
+	)
+	require.NotNil(t, orbitRes.Results)
+	require.True(t, orbitRes.Results.RequireAllSoftware)
 }
 
 // TestSetupExperiencePayloadFreePackageWithRetries tests that when a payload-free package

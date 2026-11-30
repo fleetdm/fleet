@@ -780,6 +780,48 @@ const TAGGED_TEMPLATES = {
       </>
     );
   },
+  enabledWindowsZeroTouch: (activity: IActivity) => {
+    return (
+      <>
+        {" "}
+        turned on setup at the Windows sign-in screen for{" "}
+        {activity.details?.fleet_name ? (
+          <>
+            Windows hosts assigned to the <b>{activity.details.fleet_name}</b>{" "}
+            fleet.
+          </>
+        ) : (
+          "unassigned Windows hosts."
+        )}
+      </>
+    );
+  },
+  disabledWindowsZeroTouch: (activity: IActivity) => {
+    return (
+      <>
+        {" "}
+        turned off setup at the Windows sign-in screen for{" "}
+        {activity.details?.fleet_name ? (
+          <>
+            Windows hosts assigned to the <b>{activity.details.fleet_name}</b>{" "}
+            fleet.
+          </>
+        ) : (
+          "unassigned Windows hosts."
+        )}
+      </>
+    );
+  },
+  canceledWindowsZeroTouch: (activity: IActivity) => {
+    return (
+      <>
+        {" "}
+        canceled setup at the Windows sign-in screen for{" "}
+        <b>{activity.details?.host_display_name}</b>. The end user can sign in
+        to Windows without the IdP.
+      </>
+    );
+  },
   viewedManagedLocalAccount: (activity: IActivity) => {
     return (
       <>
@@ -2856,6 +2898,15 @@ const getDetail = (activity: IActivity, isPremiumTier: boolean) => {
     }
     case ActivityType.DisabledManagedLocalAccount: {
       return TAGGED_TEMPLATES.disabledManagedLocalAccount(activity);
+    }
+    case ActivityType.EnabledWindowsZeroTouch: {
+      return TAGGED_TEMPLATES.enabledWindowsZeroTouch(activity);
+    }
+    case ActivityType.DisabledWindowsZeroTouch: {
+      return TAGGED_TEMPLATES.disabledWindowsZeroTouch(activity);
+    }
+    case ActivityType.CanceledWindowsZeroTouch: {
+      return TAGGED_TEMPLATES.canceledWindowsZeroTouch(activity);
     }
     case ActivityType.ViewedManagedLocalAccount: {
       return TAGGED_TEMPLATES.viewedManagedLocalAccount(activity);

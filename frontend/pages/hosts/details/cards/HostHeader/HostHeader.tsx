@@ -5,6 +5,7 @@ import Button from "components/buttons/Button";
 import { HumanTimeDiffWithFleetLaunchCutoff } from "components/HumanTimeDiffWithDateTip";
 import TooltipWrapper from "components/TooltipWrapper";
 import { useCheckTruncatedElement } from "hooks/useCheckTruncatedElement";
+import { WindowsZeroTouchStatus } from "interfaces/host";
 import { MdmEnrollmentStatus } from "interfaces/mdm";
 import { isAndroid, isIPadOrIPhone } from "interfaces/platform";
 import {
@@ -19,6 +20,7 @@ import {
   ANDROID_NO_REFETCH_TOOLTIP_MESSAGE,
   DEVICE_STATUS_TAGS,
   REFETCH_TOOLTIP_MESSAGES,
+  WINDOWS_ZERO_TOUCH_TAGS,
 } from "./helpers";
 
 const baseClass = "host-header";
@@ -81,6 +83,7 @@ interface IHostSummaryProps {
   deviceUserHeader?: string;
   hostMdmDeviceStatus?: HostMdmDeviceStatusUIState;
   hostMdmEnrollmentStatus: MdmEnrollmentStatus | null;
+  windowsZeroTouchStatus?: WindowsZeroTouchStatus;
 }
 
 const HostHeader = ({
@@ -92,6 +95,7 @@ const HostHeader = ({
   deviceUserHeader,
   hostMdmDeviceStatus,
   hostMdmEnrollmentStatus,
+  windowsZeroTouchStatus,
 }: IHostSummaryProps) => {
   const { platform } = summaryData;
 
@@ -233,11 +237,21 @@ const HostHeader = ({
     );
   }
 
+  const getStatusTag = () => {
+    if (hostMdmDeviceStatus && hostMdmDeviceStatus !== "unlocked") {
+      return DEVICE_STATUS_TAGS[hostMdmDeviceStatus];
+    }
+    if (windowsZeroTouchStatus) {
+      return WINDOWS_ZERO_TOUCH_TAGS[windowsZeroTouchStatus];
+    }
+    return undefined;
+  };
+
   const renderDeviceStatusTag = () => {
-    if (!hostMdmDeviceStatus || hostMdmDeviceStatus === "unlocked") {
+    const tag = getStatusTag();
+    if (!tag) {
       return null;
     }
-    const tag = DEVICE_STATUS_TAGS[hostMdmDeviceStatus];
 
     const title = tag.title;
     const tipContent = tag.generateTooltip(platform);

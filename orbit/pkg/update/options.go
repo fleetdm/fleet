@@ -138,4 +138,27 @@ var (
 		Channel:    "stable",
 		TargetFile: "escrowBuddy.pkg",
 	}
+
+	// WindowsSignInTarget has what Windows zero-touch setup puts on the sign-in screen: Fleet's credential provider DLL
+	// and the web view that shows Fleet's sign-in and setup pages there.
+	WindowsSignInTarget = TargetInfo{
+		Platform:             "windows",
+		Channel:              "stable",
+		TargetFile:           WindowsSignInTargetName + ".tar.gz",
+		ExtractedExecSubPath: []string{WindowsSignInTargetName, WindowsSignInViewExecutable},
+	}
+
+	WindowsSignInArm64Target = TargetInfo{
+		Platform:             "windows-arm64",
+		Channel:              "stable",
+		TargetFile:           WindowsSignInTargetName + ".tar.gz",
+		ExtractedExecSubPath: []string{WindowsSignInTargetName, WindowsSignInViewExecutable},
+	}
+)
+
+const (
+	// WindowsSignInTargetName is the TUF target name of WindowsSignInTarget, and the directory its archive extracts to.
+	WindowsSignInTargetName = "windows-sign-in"
+	// WindowsSignInViewExecutable is the web view in WindowsSignInTarget. It exits 0 for --help, like other targets.
+	WindowsSignInViewExecutable = "fleet-sign-in-view.exe"
 )

@@ -317,6 +317,9 @@ func (t Team) MarshalJSON() ([]byte, error) {
 	if !x.MDM.MacOSSetup.EnableManagedLocalAccountWindows.Valid {
 		x.MDM.MacOSSetup.EnableManagedLocalAccountWindows = optjson.SetBool(false)
 	}
+	if !x.MDM.MacOSSetup.EnableWindowsZeroTouch.Valid {
+		x.MDM.MacOSSetup.EnableWindowsZeroTouch = optjson.SetBool(false)
+	}
 
 	return json.Marshal(x)
 }
@@ -640,6 +643,9 @@ func (t TeamMDM) MarshalJSON() ([]byte, error) {
 	if !t.MacOSSetup.EnableManagedLocalAccountWindows.Valid {
 		t.MacOSSetup.EnableManagedLocalAccountWindows = optjson.SetBool(false)
 	}
+	if !t.MacOSSetup.EnableWindowsZeroTouch.Valid {
+		t.MacOSSetup.EnableWindowsZeroTouch = optjson.SetBool(false)
+	}
 	// the alias type has no methods, so marshaling it avoids infinite recursion
 	type alias TeamMDM
 	return json.Marshal(alias(t))
@@ -778,6 +784,9 @@ func (t TeamConfig) Value() (driver.Value, error) {
 	}
 	if !t.MDM.MacOSSetup.EnableManagedLocalAccountWindows.Valid {
 		t.MDM.MacOSSetup.EnableManagedLocalAccountWindows = optjson.SetBool(false)
+	}
+	if !t.MDM.MacOSSetup.EnableWindowsZeroTouch.Valid {
+		t.MDM.MacOSSetup.EnableWindowsZeroTouch = optjson.SetBool(false)
 	}
 	return json.Marshal(t)
 }

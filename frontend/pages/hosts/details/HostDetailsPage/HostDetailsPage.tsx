@@ -189,6 +189,7 @@ import HostActionsDropdown from "./HostActionsDropdown/HostActionsDropdown";
 import BootstrapPackageModal from "./modals/BootstrapPackageModal";
 import CancelActivityModal from "./modals/CancelActivityModal";
 import CancelCommandModal from "./modals/CancelCommandModal";
+import CancelWindowsZeroTouchModal from "./modals/CancelWindowsZeroTouchModal";
 import ClearPasscodeModal from "./modals/ClearPasscodeModal";
 import DiskEncryptionKeyModal from "./modals/DiskEncryptionKeyModal";
 import LockModal from "./modals/LockModal";
@@ -379,6 +380,19 @@ const HostDetailsPage = ({
   }, [location.query.show_mdm_status]);
 
   const [showClearPasscodeModal, setShowClearPasscodeModal] = useState(false);
+  const [
+    showCancelWindowsZeroTouchModal,
+    setShowCancelWindowsZeroTouchModal,
+  ] = useState(false);
+  // Set from a successful cancel, which says what the status is now; the host's next fetch agrees. Keyed by host ID so a
+  // cancel that finishes after navigating to another host (e.g. with browser history) doesn't mark that host canceled.
+  const [
+    windowsZeroTouchCanceledHostId,
+    setWindowsZeroTouchCanceledHostId,
+  ] = useState<number | null>(null);
+  useEffect(() => {
+    setShowCancelWindowsZeroTouchModal(false);
+  }, [host_id]);
   const [showReleaseFromABModal, setShowReleaseFromABModal] = useState(false);
 
   const [
@@ -1432,6 +1446,11 @@ const HostDetailsPage = ({
     : config?.mdm;
   const fleetDiskEncryptionSettings = getDiskEncryptionSettings(hostFleetMdm);
 
+  const windowsZeroTouchStatus =
+    host && windowsZeroTouchCanceledHostId === host.id
+      ? "canceled"
+      : host?.mdm?.windows_zero_touch?.status;
+
   const onSelectHostAction = (action: string) => {
     switch (action) {
       case "transfer":
@@ -1478,6 +1497,9 @@ const HostDetailsPage = ({
         break;
       case "clearPasscode":
         setShowClearPasscodeModal(true);
+        break;
+      case "cancelWindowsZeroTouch":
+        setShowCancelWindowsZeroTouchModal(true);
         break;
       default: // do nothing
     }
@@ -1542,6 +1564,7 @@ const HostDetailsPage = ({
         lockAllowed={host.mdm.lock_allowed}
         clearPasscodeAllowed={host.mdm.clear_passcode_allowed}
         unlockPinAvailable={host.mdm.unlock_pin_available}
+        windowsZeroTouchStatus={windowsZeroTouchStatus}
       />
     );
   };
@@ -1990,6 +2013,7 @@ const HostDetailsPage = ({
               renderActionsDropdown={renderActionsDropdown}
               hostMdmDeviceStatus={hostMdmDeviceStatus}
               hostMdmEnrollmentStatus={host.mdm?.enrollment_status ?? null}
+              windowsZeroTouchStatus={windowsZeroTouchStatus}
             />
           </div>
           <TabNav className={`${baseClass}__tab-nav`}>
@@ -2724,6 +2748,17 @@ const HostDetailsPage = ({
             user={currentUser}
             router={router}
             onExit={toggleMDMStatusModal}
+          />
+        )}
+        {!!host && showCancelWindowsZeroTouchModal && (
+          <CancelWindowsZeroTouchModal
+            hostId={host.id}
+            hostName={host.display_name}
+            onExit={() => setShowCancelWindowsZeroTouchModal(false)}
+            onSuccess={() => {
+              setWindowsZeroTouchCanceledHostId(host.id);
+              refetchPastActivities();
+            }}
           />
         )}
         {showClearPasscodeModal && (

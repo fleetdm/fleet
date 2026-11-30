@@ -1,0 +1,2 @@
+- Added Windows zero-touch setup without Autopilot or Microsoft Entra ID: in a fleet with `windows_zero_touch_enabled`, a Windows host that fleetd enrolls during Windows setup waits at the Windows sign-in screen until the end user signs in with the IdP there, and gets no profiles, scripts, or software before that.
+- Added `fleetctl package --windows-zero-touch` to build the fleetd MSI for Windows zero-touch setup: it bundles the sign-in screen components and turns off Shift+F10 in Windows setup.

@@ -21,3 +21,7 @@ func TriggerWindowsMDMSync() error {
 func HasActiveFleetMDMEnrollment() bool {
 	return false
 }
+
+func BindFleetMDMEnrollmentToSystem() (string, error) {
+	return "", nil
+}

@@ -89,6 +89,7 @@ spec:
       macos_enable_bootstrap_package_during_migration: false
       macos_require_all_software: false
       windows_require_all_software: false
+      windows_zero_touch_enabled: false
       apple_enable_release_device_manually: false
       software: null
     macos_updates:

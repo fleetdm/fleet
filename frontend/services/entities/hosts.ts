@@ -759,6 +759,11 @@ export default {
     return sendRequest("POST", HOST_UNLOCK(id));
   },
 
+  cancelWindowsZeroTouch: (id: number): Promise<void> => {
+    const { HOST_WINDOWS_ZERO_TOUCH_CANCEL } = endpoints;
+    return sendRequest("POST", HOST_WINDOWS_ZERO_TOUCH_CANCEL(id));
+  },
+
   wipeHost: (id: number) => {
     const { HOST_WIPE } = endpoints;
     return sendRequest("POST", HOST_WIPE(id));

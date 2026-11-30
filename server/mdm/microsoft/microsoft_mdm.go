@@ -123,11 +123,15 @@ func WindowsUserContextStateFromDevice(device *fleet.MDMWindowsEnrolledDevice) f
 	if device == nil {
 		return fleet.WindowsUserContextUnknown
 	}
-	return WindowsUserContextStateFor(device.MDMEnrollUserID, device.LastLoginStatus)
+	return WindowsUserContextStateFor(device.MDMEnrollUserID, device.LastLoginStatus, device.BoundToSystem)
 }
 
-// WindowsUserContextStateFor is WindowsUserContextStateFromDevice over the two fields it actually needs.
-func WindowsUserContextStateFor(enrollUserID string, lastLoginStatus *fleet.WindowsMDMLoginStatus) fleet.WindowsUserContextState {
+// WindowsUserContextStateFor is WindowsUserContextStateFromDevice over the fields it actually needs.
+func WindowsUserContextStateFor(enrollUserID string, lastLoginStatus *fleet.WindowsMDMLoginStatus, boundToSystem bool) fleet.WindowsUserContextState {
+	if boundToSystem {
+		// Windows reports "user" for SYSTEM, which isn't a person, and would apply user-channel writes to it. Hold instead.
+		return fleet.WindowsUserContextCanArrive
+	}
 	if lastLoginStatus != nil && *lastLoginStatus == fleet.WindowsMDMLoginStatusUser {
 		// The device reported a usable user context.
 		return fleet.WindowsUserContextPresent

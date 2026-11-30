@@ -122,6 +122,67 @@ describe("Host Actions Dropdown", () => {
       expect(screen.queryByText("Transfer")).not.toBeInTheDocument();
     });
   });
+  describe("Cancel sign-in screen setup action", () => {
+    const renderDropdown = (
+      status: string | undefined,
+      appContext: Record<string, unknown> = { isGlobalAdmin: true }
+    ) => {
+      const render = createCustomRenderer({
+        context: {
+          app: {
+            isPremiumTier: true,
+            currentUser: createMockUser(),
+            ...appContext,
+          },
+        },
+      });
+      return render(
+        <HostActionsDropdown
+          hostTeamId={null}
+          onSelect={noop}
+          hostStatus="online"
+          hostPlatform="windows"
+          hostMdmEnrollmentStatus={null}
+          hostMdmDeviceStatus="unlocked"
+          hostScriptsEnabled
+          windowsZeroTouchStatus={status}
+        />
+      );
+    };
+
+    it.each(["awaiting_sign_in", "released"])(
+      "renders the action while the host is %s",
+      async (status) => {
+        const { user } = renderDropdown(status);
+        await user.click(screen.getByText("Actions"));
+        expect(
+          screen.getByText("Cancel sign-in screen setup")
+        ).toBeInTheDocument();
+      }
+    );
+
+    it.each(["completed", "canceled", undefined])(
+      "does not render the action when the status is %s",
+      async (status) => {
+        const { user } = renderDropdown(status);
+        await user.click(screen.getByText("Actions"));
+        expect(
+          screen.queryByText("Cancel sign-in screen setup")
+        ).not.toBeInTheDocument();
+      }
+    );
+
+    it("does not render the action for an observer", async () => {
+      const { user } = renderDropdown("awaiting_sign_in", {
+        isGlobalObserver: true,
+      });
+      await user.click(screen.getByText("Actions"));
+      expect(
+        screen.queryByText("Cancel sign-in screen setup")
+      ).not.toBeInTheDocument();
+    });
+  });
+
   describe("Query action", () => {
     it("renders the Query action when the user is a global admin and the host is online", async () => {
       const render = createCustomRenderer({

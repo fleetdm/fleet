@@ -33,6 +33,7 @@ var orbitConfigFieldTriggers = map[string]string{
 	"windows_mdm_discovery_endpoint":              "data of needs_programmatic_windows_mdm_enrollment",
 	"needs_programmatic_windows_mdm_unenrollment": "hook: orbitconfig_notify SaveAppConfig",
 	"windows_mdm_sync_request":                    "hook: markMDMWindowsHasPendingCommandsByEnrollmentIDs",
+	"windows_zero_touch":                          "hook: orbitconfig_notify SetWindowsZeroTouchHostStatus; fallback-only for the fleet setting turned off",
 	"pending_script_execution_ids":                "hook: activateNextUpcomingActivity",
 	"enforce_bitlocker_encryption":                "hook: orbitconfig_notify SaveAppConfig/SaveTeam; fallback-only for disk status from osquery ingestion",
 	"enable_bitlocker_protection":                 "fallback-only: disk status from osquery ingestion",

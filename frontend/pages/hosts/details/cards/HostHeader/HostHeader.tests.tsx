@@ -47,6 +47,41 @@ describe("HostHeader", () => {
     expect(screen.getByText("My device")).toBeInTheDocument();
     expect(screen.getByText(/unavailable/i)).toBeInTheDocument();
   });
+  it.each([
+    ["awaiting_sign_in", "Waiting for sign-in"],
+    ["released", "Setting up"],
+  ] as const)(
+    "shows the Windows zero-touch status %s as a tag",
+    (status, title) => {
+      render(
+        <HostHeader
+          summaryData={{ ...defaultSummaryData, platform: "windows" }}
+          showRefetchSpinner={false}
+          onRefetchHost={jest.fn()}
+          renderActionsDropdown={renderActionDropdown}
+          hostMdmEnrollmentStatus={null}
+          windowsZeroTouchStatus={status}
+        />
+      );
+      expect(screen.getByText(title)).toBeInTheDocument();
+    }
+  );
+
+  it("shows no tag once Windows zero-touch setup is completed", () => {
+    render(
+      <HostHeader
+        summaryData={{ ...defaultSummaryData, platform: "windows" }}
+        showRefetchSpinner={false}
+        onRefetchHost={jest.fn()}
+        renderActionsDropdown={renderActionDropdown}
+        hostMdmEnrollmentStatus={null}
+        windowsZeroTouchStatus="completed"
+      />
+    );
+    expect(screen.queryByText("Waiting for sign-in")).not.toBeInTheDocument();
+    expect(screen.queryByText("Setting up")).not.toBeInTheDocument();
+  });
+
   it("renders a disabled refetch button for Android", () => {
     render(
       <HostHeader

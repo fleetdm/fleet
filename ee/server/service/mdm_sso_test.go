@@ -23,6 +23,7 @@ import (
 	"github.com/fleetdm/fleet/v4/server/mock"
 	mockredis "github.com/fleetdm/fleet/v4/server/mock/redis"
 	svcmock "github.com/fleetdm/fleet/v4/server/mock/service"
+	common_mysql "github.com/fleetdm/fleet/v4/server/platform/mysql"
 	"github.com/fleetdm/fleet/v4/server/sso"
 	"github.com/stretchr/testify/require"
 )
@@ -78,6 +79,9 @@ func newMDMSSOTestService(t *testing.T, appConfig *fleet.AppConfig, cfg config.F
 
 	ds := new(mock.Store)
 	ds.AppConfigFunc = func(_ context.Context) (*fleet.AppConfig, error) { return appConfig, nil }
+	ds.GetWindowsZeroTouchHostByHostUUIDFunc = func(_ context.Context, hostUUID string) (*fleet.WindowsZeroTouchHost, error) {
+		return nil, common_mysql.NotFound("WindowsZeroTouchHost").WithName(hostUUID)
+	}
 
 	svcMock := &svcmock.Service{}
 	svcMock.NewActivityFunc = func(_ context.Context, _ *fleet.User, _ fleet.ActivityDetails) error { return nil }
@@ -121,7 +125,7 @@ func TestInitiateMDMSSOACSURLWithURLPrefix(t *testing.T) {
 
 			svc, _ := newMDMSSOTestService(t, mdmSSOTestAppConfig(tc.serverURL, true), cfg)
 
-			_, _, idpURL, err := svc.InitiateMDMSSO(t.Context(), "", "", "", nil)
+			_, _, idpURL, err := svc.InitiateMDMSSO(t.Context(), "", "", "", "", nil)
 			require.NoError(t, err)
 			require.NotEmpty(t, idpURL)
 
@@ -162,7 +166,7 @@ func TestInitiateMDMSSOSetsNoRelayState(t *testing.T) {
 			if initiator == fleet.SSOInitiatorAppleMDMSSO {
 				deviceInfo = &fleet.MDMAppleMachineInfo{Serial: "SERIAL1", UDID: "udid-1"}
 			}
-			_, _, idpURL, err := svc.InitiateMDMSSO(t.Context(), initiator, "", hostUUIDFor(initiator), deviceInfo)
+			_, _, idpURL, err := svc.InitiateMDMSSO(t.Context(), initiator, "", hostUUIDFor(initiator), "", deviceInfo)
 			require.NoError(t, err)
 
 			parsed, err := url.Parse(idpURL)
@@ -185,7 +189,7 @@ func TestInitiateMDMSSOAppleMDMSSORequiresDeviceIdentity(t *testing.T) {
 		{"no udid", &fleet.MDMAppleMachineInfo{Serial: "SERIAL1"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			_, _, idpURL, err := svc.InitiateMDMSSO(t.Context(), fleet.SSOInitiatorAppleMDMSSO, "", "", tc.deviceInfo)
+			_, _, idpURL, err := svc.InitiateMDMSSO(t.Context(), fleet.SSOInitiatorAppleMDMSSO, "", "", "", tc.deviceInfo)
 			var badReq *fleet.BadRequestError
 			require.ErrorAs(t, err, &badReq)
 			require.Empty(t, idpURL)
@@ -193,7 +197,7 @@ func TestInitiateMDMSSOAppleMDMSSORequiresDeviceIdentity(t *testing.T) {
 	}
 
 	// other initiators don't need it
-	_, _, idpURL, err := svc.InitiateMDMSSO(t.Context(), fleet.SSOInitiatorOTAEnroll, "", "", nil)
+	_, _, idpURL, err := svc.InitiateMDMSSO(t.Context(), fleet.SSOInitiatorOTAEnroll, "", "", "", nil)
 	require.NoError(t, err)
 	require.NotEmpty(t, idpURL)
 }
@@ -308,7 +312,7 @@ func TestInitiateMDMSSOSetupExperienceRequiresPendingPrompt(t *testing.T) {
 			}
 
 			_, _, idpURL, err := svc.InitiateMDMSSO(
-				t.Context(), fleet.SSOInitiatorOrbitSetupExperience, "", tc.hostUUID, nil)
+				t.Context(), fleet.SSOInitiatorOrbitSetupExperience, "", tc.hostUUID, "", nil)
 			if tc.wantRefused {
 				require.Error(t, err)
 				require.Empty(t, idpURL)
@@ -410,7 +414,7 @@ func TestBindHostToIdPAccountFromSSO(t *testing.T) {
 				return tc.previousAcctUUID, nil
 			}
 
-			require.NoError(t, svc.bindHostToIdPAccountFromSSO(t.Context(), hostUUID, acct))
+			require.NoError(t, svc.bindHostToIdPAccountFromSSO(t.Context(), hostUUID, "", acct))
 			require.True(t, ds.AssociateHostMDMIdPAccountFromSSOFuncInvoked)
 
 			if tc.wantActivity == nil {
@@ -435,6 +439,6 @@ func TestBindHostToIdPAccountFromSSO(t *testing.T) {
 			return "", nil
 		}
 
-		require.Error(t, svc.bindHostToIdPAccountFromSSO(t.Context(), hostUUID, acct))
+		require.Error(t, svc.bindHostToIdPAccountFromSSO(t.Context(), hostUUID, "", acct))
 	})
 }

@@ -109,6 +109,7 @@ func TestWindowsWixTemplateServiceEnvironment(t *testing.T) {
 		opt.OsqueryDB = `C:\osquery.db`
 		opt.DisableSetupExperience = true
 		opt.BypassEndUserAuth = true
+		opt.WindowsZeroTouch = true
 
 		entries := windowsServiceEnvironment(t, opt)
 		for _, want := range []string{
@@ -125,6 +126,7 @@ func TestWindowsWixTemplateServiceEnvironment(t *testing.T) {
 			`ORBIT_OSQUERY_DB=C:\osquery.db`,
 			"ORBIT_DISABLE_SETUP_EXPERIENCE=true",
 			"ORBIT_BYPASS_END_USER_AUTH=[BYPASS_END_USER_AUTH]",
+			"ORBIT_WINDOWS_ZERO_TOUCH=true",
 		} {
 			assert.Contains(t, entries, want)
 		}
@@ -146,4 +148,56 @@ func TestWindowsWixTemplateServiceEnvironment(t *testing.T) {
 		opt.EndUserEmail = "user@example.com"
 		assert.Contains(t, windowsServiceEnvironment(t, opt), "ORBIT_END_USER_EMAIL=user@example.com")
 	})
+}
+
+func TestWindowsWixTemplateZeroTouch(t *testing.T) {
+	render := func(zeroTouch bool) wixNode {
+		var buf bytes.Buffer
+		require.NoError(t, windowsWixTemplate.Execute(&buf, Options{
+			FleetURL: "https://fleet.example.com", OrbitChannel: "stable", OsquerydChannel: "stable", DesktopChannel: "stable",
+			NativePlatform: "windows", Architecture: ArchAmd64, WindowsZeroTouch: zeroTouch,
+		}))
+		var root wixNode
+		require.NoError(t, xml.Unmarshal(buf.Bytes(), &root), "rendered .wxs is not well-formed XML")
+		return root
+	}
+	tagFile := func(n wixNode) bool { return n.attr("Name") == "DisableCMDRequest.TAG" }
+	tagRef := func(n wixNode) bool { return n.attr("Id") == "C_DISABLE_CMD_REQUEST" }
+
+	t.Run("zero-touch turns off Shift+F10 in Windows setup", func(t *testing.T) {
+		root := render(true)
+		windowsFolder := root.find("Directory", func(n wixNode) bool { return n.attr("Id") == "WindowsFolder" })
+		require.NotNil(t, windowsFolder)
+		scripts := windowsFolder.find("Directory", func(n wixNode) bool { return n.attr("Name") == "Scripts" })
+		require.NotNil(t, scripts)
+		file := scripts.find("File", tagFile)
+		require.NotNil(t, file)
+		assert.Equal(t, `zero-touch\DisableCMDRequest.TAG`, file.attr("Source"))
+		assert.NotNil(t, root.find("ComponentRef", tagRef))
+	})
+
+	t.Run("regular packages leave Windows setup alone", func(t *testing.T) {
+		root := render(false)
+		assert.Nil(t, root.find("File", tagFile))
+		assert.Nil(t, root.find("ComponentRef", tagRef))
+	})
+}
+
+func TestWindowsUninstallRemovesSignInCredentialProvider(t *testing.T) {
+	var buf bytes.Buffer
+	require.NoError(t, windowsPSInstallerUtils.Execute(&buf, Options{}))
+	script := buf.String()
+	_, removeOrbit, found := strings.Cut(script, "function Force-Remove-Orbit")
+	require.True(t, found)
+	removeOrbit, _, found = strings.Cut(removeOrbit, "function Force-Remove-Osquery")
+	require.True(t, found)
+	for _, key := range []string{`Credential Provider Filters\$signInCLSID`, `Credential Providers\$signInCLSID`, `Classes\CLSID\$signInCLSID`} {
+		assert.Contains(t, removeOrbit, key)
+	}
+	// Unregistered before Program Files\Orbit, which holds the DLL, is removed.
+	assert.Less(t, strings.Index(removeOrbit, "$signInCLSID"), strings.Index(removeOrbit, `$Env:Programfiles + "\\Orbit"`))
+	assert.Contains(t, removeOrbit, `"{1432F3C6-8A31-4495-B9CB-18FF99EBC971}"`)
+	// The hidden view account goes too, only if fleetd's comment marks it (account_windows.go viewAccountComment).
+	assert.Contains(t, removeOrbit, `Get-LocalUser -Name "_fleetsignin"`)
+	assert.Contains(t, removeOrbit, `"Fleet: shows the sign-in page at the Windows sign-in screen during setup"`)
 }

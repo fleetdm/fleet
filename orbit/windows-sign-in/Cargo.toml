@@ -1,0 +1,22 @@
+[workspace]
+resolver = "3"
+members = ["credential-provider", "sign-in-view"]
+
+[workspace.package]
+version = "1.0.0"
+edition = "2024"
+license = "MIT"
+publish = false
+
+[workspace.dependencies]
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"
+windows = "0.62.2"
+windows-core = "0.62"
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+# Unwinding, so the catch_unwind around code LogonUI calls can keep a panic from taking LogonUI down.
+panic = "unwind"

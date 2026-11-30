@@ -1,0 +1,1 @@
+- Added Windows zero-touch setup: fleetd installed with `--windows-zero-touch` before or during Windows setup shows Fleet's sign-in page and setup experience on the Windows sign-in screen, creates the end user's local account when setup finishes, and moves the Windows MDM enrollment to the SYSTEM account so deleting a user profile can't unenroll the device.

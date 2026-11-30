@@ -1,0 +1,375 @@
+//go:build windows
+
+package zerotouch
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+	"unsafe"
+
+	"github.com/fleetdm/fleet/v4/orbit/pkg/update"
+	"github.com/rs/zerolog/log"
+	"golang.org/x/sys/windows"
+	"golang.org/x/sys/windows/registry"
+)
+
+// CredentialProviderCLSID is the COM class of Fleet's credential provider and its filter (one class, both interfaces).
+const CredentialProviderCLSID = "{1432F3C6-8A31-4495-B9CB-18FF99EBC971}"
+
+const (
+	credentialProvidersKey       = `SOFTWARE\Microsoft\Windows\CurrentVersion\Authentication\Credential Providers\`
+	credentialProviderFiltersKey = `SOFTWARE\Microsoft\Windows\CurrentVersion\Authentication\Credential Provider Filters\`
+	clsidKey                     = `SOFTWARE\Classes\CLSID\`
+	credentialProviderName       = "Fleet sign-in"
+	// The OOBE account Windows signs in with during setup. Windows disables it when setup finishes.
+	oobeAccountName = "defaultuser0"
+	// Windows doesn't offer a command prompt with Shift+F10 in setup while this file exists.
+	disableCmdRequestTag = `Setup\Scripts\DisableCMDRequest.TAG`
+	imageStateKey        = `SOFTWARE\Microsoft\Windows\CurrentVersion\Setup\State`
+)
+
+var (
+	modkernel32                      = windows.NewLazySystemDLL("kernel32.dll")
+	modwtsapi32                      = windows.NewLazySystemDLL("wtsapi32.dll")
+	procWTSGetActiveConsoleSessionId = modkernel32.NewProc("WTSGetActiveConsoleSessionId")
+	procWTSQuerySessionInformationW  = modwtsapi32.NewProc("WTSQuerySessionInformationW")
+)
+
+// WindowsSystem is the System on Windows.
+type WindowsSystem struct {
+	// RootDir is fleetd's root directory.
+	RootDir string
+	// OrbitPath is fleetd's executable, started as the broker.
+	OrbitPath string
+	// ComponentsDir returns the extracted TUF target directory.
+	ComponentsDir func() (string, error)
+	// PrewarmURL is loaded once by the view during Windows setup.
+	PrewarmURL string
+}
+
+var _ System = (*WindowsSystem)(nil)
+
+// webView2ClientKey is the WebView2 runtime's EdgeUpdate registration (Microsoft's documented way to detect it).
+const webView2ClientKey = `SOFTWARE\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}`
+
+func (s *WindowsSystem) WebViewRuntimeInstalled() bool {
+	for _, view := range []uint32{registry.WOW64_32KEY, registry.WOW64_64KEY} {
+		k, err := registry.OpenKey(registry.LOCAL_MACHINE, webView2ClientKey, registry.QUERY_VALUE|view)
+		if err != nil {
+			continue
+		}
+		pv, _, err := k.GetStringValue("pv")
+		k.Close()
+		if err == nil && pv != "" && pv != "0.0.0.0" {
+			return true
+		}
+	}
+	return false
+}
+
+func (s *WindowsSystem) SetupInProgress() (bool, error) {
+	// No single Windows signal covers all of setup. Specialize sets SystemSetupInProgress. During OOBE, Windows 11 has both
+	// setup flags at 0 and can already report IMAGE_STATE_COMPLETE, but OOBE runs as its own account, defaultuser0,
+	// which Windows disables when OOBE finishes.
+	// A failed lookup isn't a no: Decide saves its answer for good, so it waits for one it can trust.
+	if enabled, err := localAccountEnabled(oobeAccountName); err != nil || enabled {
+		return enabled, err
+	}
+	if sk, err := registry.OpenKey(registry.LOCAL_MACHINE, imageStateKey, registry.QUERY_VALUE); err == nil {
+		state, _, err := sk.GetStringValue("ImageState")
+		sk.Close()
+		if err == nil && ImageStateInSetup(state) {
+			return true, nil
+		}
+	}
+	k, err := registry.OpenKey(registry.LOCAL_MACHINE, `SYSTEM\Setup`, registry.QUERY_VALUE)
+	if err != nil {
+		return false, err
+	}
+	defer k.Close()
+	for _, name := range []string{"OOBEInProgress", "SystemSetupInProgress"} {
+		v, _, err := k.GetIntegerValue(name)
+		if err != nil && !errors.Is(err, registry.ErrNotExist) {
+			return false, fmt.Errorf("read %s: %w", name, err)
+		}
+		if v != 0 {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+func (s *WindowsSystem) SignInScreenUp() bool {
+	// The setup flags clear while OOBE's own session is still up, and at boot the console is briefly empty with LogonUI
+	// running before OOBE signs in. OOBE disables its account when it finishes, so wait for that too.
+	if inSetup, err := s.SetupInProgress(); err != nil || inSetup {
+		return false
+	}
+	if enabled, err := localAccountEnabled(oobeAccountName); err != nil || enabled {
+		return false
+	}
+	session := activeConsoleSession()
+	return sessionUser(session) == "" && processInSession("LogonUI.exe", session)
+}
+
+func (s *WindowsSystem) ConsoleUser() string {
+	return sessionUser(activeConsoleSession())
+}
+
+func (s *WindowsSystem) InstallCredentialProvider(componentsDir, dir string) error {
+	if err := secureDir(dir, nil); err != nil {
+		return fmt.Errorf("secure %s: %w", dir, err)
+	}
+	if err := secureDir(filepath.Join(dir, ViewDir), nil); err != nil {
+		return fmt.Errorf("secure view directory: %w", err)
+	}
+	// LogonUI keeps the DLL loaded, so a copy named after its content is registered: a fleetd update of the TUF target
+	// never touches the loaded file.
+	src := filepath.Join(componentsDir, CredentialProviderDLL)
+	sum, err := fileSHA256(src)
+	if err != nil {
+		return err
+	}
+	dll := filepath.Join(dir, strings.TrimSuffix(CredentialProviderDLL, ".dll")+"-"+sum[:12]+".dll")
+	if _, err := os.Stat(dll); errors.Is(err, os.ErrNotExist) {
+		if err := copyFile(src, dll); err != nil {
+			return fmt.Errorf("copy credential provider: %w", err)
+		}
+	}
+
+	if err := setDefaultValue(clsidKey+CredentialProviderCLSID, credentialProviderName); err != nil {
+		return err
+	}
+	k, _, err := registry.CreateKey(registry.LOCAL_MACHINE, clsidKey+CredentialProviderCLSID+`\InprocServer32`, registry.SET_VALUE)
+	if err != nil {
+		return fmt.Errorf("register credential provider class: %w", err)
+	}
+	defer k.Close()
+	if err := k.SetStringValue("", dll); err != nil {
+		return err
+	}
+	if err := k.SetStringValue("ThreadingModel", "Apartment"); err != nil {
+		return err
+	}
+	// The filter goes in first: once the provider is registered, nothing else may be offered at the sign-in screen.
+	if err := setDefaultValue(credentialProviderFiltersKey+CredentialProviderCLSID, credentialProviderName); err != nil {
+		return err
+	}
+	return setDefaultValue(credentialProvidersKey+CredentialProviderCLSID, credentialProviderName)
+}
+
+func (s *WindowsSystem) RemoveCredentialProvider() error {
+	// The provider goes first: with it gone, the filter has nothing to keep the sign-in screen for.
+	for _, path := range []string{
+		credentialProvidersKey + CredentialProviderCLSID,
+		credentialProviderFiltersKey + CredentialProviderCLSID,
+		clsidKey + CredentialProviderCLSID + `\InprocServer32`,
+		clsidKey + CredentialProviderCLSID,
+	} {
+		if err := registry.DeleteKey(registry.LOCAL_MACHINE, path); err != nil && !errors.Is(err, registry.ErrNotExist) {
+			return fmt.Errorf("delete %s: %w", path, err)
+		}
+	}
+	// The DLL stays until LogonUI unloads it; later starts clean it up.
+	matches, _ := filepath.Glob(filepath.Join(s.RootDir, dirName, strings.TrimSuffix(CredentialProviderDLL, ".dll")+"-*.dll"))
+	for _, m := range matches {
+		_ = os.Remove(m)
+	}
+	return nil
+}
+
+func (s *WindowsSystem) PrepareViewAccount() error { return prepareViewAccount() }
+
+func (s *WindowsSystem) DeleteViewAccount() error { return deleteViewAccount() }
+
+func (s *WindowsSystem) NameTaken(name string) (bool, error) {
+	if _, _, _, err := windows.LookupSID("", name); err != nil {
+		if errors.Is(err, windows.ERROR_NONE_MAPPED) {
+			return false, nil
+		}
+		return false, err
+	}
+	return true, nil
+}
+
+func (s *WindowsSystem) BindMDMEnrollmentToSystem() (string, error) {
+	return update.BindFleetMDMEnrollmentToSystem()
+}
+
+func (s *WindowsSystem) AllowShiftF10() error {
+	windir, err := windows.GetWindowsDirectory()
+	if err != nil {
+		return err
+	}
+	if err := os.Remove(filepath.Join(windir, disableCmdRequestTag)); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	return nil
+}
+
+func (s *WindowsSystem) StartBroker(prewarm bool) (Process, error) {
+	componentsDir, err := s.ComponentsDir()
+	if err != nil {
+		return nil, err
+	}
+	args := []string{s.OrbitPath, BrokerCommand, "--root-dir", s.RootDir, "--view", viewPathIn(componentsDir)}
+	if prewarm {
+		args = append(args, "--prewarm", "--prewarm-url", s.PrewarmURL)
+	}
+	h, err := startOnSignInDesktop(windows.ComposeCommandLine(args))
+	if err != nil {
+		return nil, err
+	}
+	return &windowsProcess{h: h}, nil
+}
+
+// windowsProcess is a broker process. Its handle is closed once the process is seen to have exited.
+type windowsProcess struct {
+	h windows.Handle
+}
+
+func (p *windowsProcess) Exited() bool {
+	if p.h == 0 {
+		return true
+	}
+	if ev, err := windows.WaitForSingleObject(p.h, 0); err == nil && ev == uint32(windows.WAIT_TIMEOUT) {
+		return false
+	}
+	windows.CloseHandle(p.h) //nolint:errcheck
+	p.h = 0
+	return true
+}
+
+// brokerStopTimeout is how long Stop waits for a terminated broker to exit, so the view account's profile is free.
+const brokerStopTimeout = 10 * time.Second
+
+func (p *windowsProcess) Stop() error {
+	if p.Exited() {
+		return nil
+	}
+	if err := windows.TerminateProcess(p.h, 1); err != nil {
+		return err
+	}
+	if ev, err := windows.WaitForSingleObject(p.h, uint32(brokerStopTimeout.Milliseconds())); err != nil || ev != windows.WAIT_OBJECT_0 {
+		return fmt.Errorf("broker didn't exit: %v %w", ev, err)
+	}
+	p.Exited()
+	return nil
+}
+
+// startOnSignInDesktop starts cmdline as SYSTEM in the console session, on the sign-in desktop (winsta0\Winlogon),
+// without a console window. The broker has to run there: window stations belong to a session, and the view's window and
+// the key press that lifts the lock screen go to that desktop.
+func startOnSignInDesktop(cmdline string) (windows.Handle, error) {
+	session := activeConsoleSession()
+	var self, token windows.Token
+	if err := windows.OpenProcessToken(windows.CurrentProcess(), windows.TOKEN_ALL_ACCESS, &self); err != nil {
+		return 0, err
+	}
+	defer self.Close()
+	if err := windows.DuplicateTokenEx(self, windows.MAXIMUM_ALLOWED, nil, windows.SecurityImpersonation, windows.TokenPrimary, &token); err != nil {
+		return 0, err
+	}
+	defer token.Close()
+	if err := windows.SetTokenInformation(token, windows.TokenSessionId, (*byte)(unsafe.Pointer(&session)), 4); err != nil {
+		return 0, fmt.Errorf("set broker token session: %w", err)
+	}
+	si := &windows.StartupInfo{Desktop: utf16Ptr(`winsta0\Winlogon`)}
+	si.Cb = uint32(unsafe.Sizeof(*si))
+	pi := &windows.ProcessInformation{}
+	if err := windows.CreateProcessAsUser(token, nil, utf16Ptr(cmdline), nil, nil, false,
+		windows.CREATE_NO_WINDOW|windows.CREATE_UNICODE_ENVIRONMENT, nil, nil, si, pi); err != nil {
+		return 0, fmt.Errorf("start broker: %w", err)
+	}
+	windows.CloseHandle(pi.Thread) //nolint:errcheck
+	log.Info().Uint32("pid", pi.ProcessId).Uint32("session", session).Msg("windows zero-touch: broker started")
+	return pi.Process, nil
+}
+
+func activeConsoleSession() uint32 {
+	r, _, _ := procWTSGetActiveConsoleSessionId.Call()
+	return uint32(r)
+}
+
+// sessionUser returns the user signed in to the session, or "".
+func sessionUser(session uint32) string {
+	const wtsUserName = 5
+	var buf *uint16
+	var n uint32
+	r, _, _ := procWTSQuerySessionInformationW.Call(0, uintptr(session), wtsUserName, uintptr(unsafe.Pointer(&buf)), uintptr(unsafe.Pointer(&n)))
+	if r == 0 || buf == nil {
+		return ""
+	}
+	defer windows.WTSFreeMemory(uintptr(unsafe.Pointer(buf)))
+	return windows.UTF16PtrToString(buf)
+}
+
+// processInSession reports whether a process with this image name runs in the session.
+func processInSession(image string, session uint32) bool {
+	snap, err := windows.CreateToolhelp32Snapshot(windows.TH32CS_SNAPPROCESS, 0)
+	if err != nil {
+		return false
+	}
+	defer windows.CloseHandle(snap) //nolint:errcheck
+	var pe windows.ProcessEntry32
+	pe.Size = uint32(unsafe.Sizeof(pe))
+	for err = windows.Process32First(snap, &pe); err == nil; err = windows.Process32Next(snap, &pe) {
+		if strings.EqualFold(windows.UTF16ToString(pe.ExeFile[:]), image) {
+			var sid uint32
+			if windows.ProcessIdToSessionId(pe.ProcessID, &sid) == nil && sid == session {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func setDefaultValue(path, value string) error {
+	k, _, err := registry.CreateKey(registry.LOCAL_MACHINE, path, registry.SET_VALUE)
+	if err != nil {
+		return fmt.Errorf("create %s: %w", path, err)
+	}
+	defer k.Close()
+	return k.SetStringValue("", value)
+}
+
+func fileSHA256(path string) (string, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return "", err
+	}
+	defer f.Close()
+	h := sha256.New()
+	if _, err := io.Copy(h, f); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(h.Sum(nil)), nil
+}
+
+func copyFile(src, dst string) error {
+	in, err := os.Open(src)
+	if err != nil {
+		return err
+	}
+	defer in.Close()
+	tmp := dst + ".tmp"
+	out, err := os.OpenFile(tmp, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600)
+	if err != nil {
+		return err
+	}
+	if _, err := io.Copy(out, in); err != nil {
+		out.Close()
+		return err
+	}
+	if err := out.Close(); err != nil {
+		return err
+	}
+	return os.Rename(tmp, dst)
+}

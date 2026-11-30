@@ -238,6 +238,8 @@ type SetupExperienceStatusPayload struct {
 	AccountConfiguration  *SetupExperienceAccountConfigurationResult   `json:"account_configuration,omitempty"`
 	OrgLogoURL            string                                       `json:"org_logo_url"`
 	RequireAllSoftware    bool                                         `json:"require_all_software"`
+	// Scripts is the status of each setup experience script, for Windows hosts. Apple hosts have one script, in Script.
+	Scripts []*SetupExperienceStatusResult `json:"scripts,omitempty"`
 }
 
 // IsSetupExperienceSupported returns whether "Setup experience" is supported for the host's platform.

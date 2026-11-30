@@ -182,6 +182,7 @@
         "macos_manual_agent_install": null,
         "macos_require_all_software": false,
         "windows_require_all_software": false,
+        "windows_zero_touch_enabled": false,
         "software": null
       },
       "windows_automatic_enrollment": null,

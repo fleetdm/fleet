@@ -1532,6 +1532,16 @@ type MDMWindowsEnqueuePollScheduleCommandFunc func(ctx context.Context, mdmDevic
 
 type SetMDMWindowsEnrollmentLoginStatusFunc func(ctx context.Context, enrollmentID uint, status *fleet.WindowsMDMLoginStatus) error
 
+type SetMDMWindowsEnrollmentBoundToSystemFunc func(ctx context.Context, hostUUID string) error
+
+type HoldWindowsZeroTouchHostFunc func(ctx context.Context, hostID uint, restart bool) error
+
+type GetWindowsZeroTouchHostFunc func(ctx context.Context, hostID uint) (*fleet.WindowsZeroTouchHost, error)
+
+type GetWindowsZeroTouchHostByHostUUIDFunc func(ctx context.Context, hostUUID string) (*fleet.WindowsZeroTouchHost, error)
+
+type SetWindowsZeroTouchHostStatusFunc func(ctx context.Context, hostID uint, status fleet.WindowsZeroTouchStatus) (bool, error)
+
 type GetMDMWindowsUserContextByHostUUIDFunc func(ctx context.Context, hostUUIDs []string) (map[string]fleet.WindowsEnrollmentUserContext, error)
 
 type SetMDMWindowsEnrollmentFleetdSyncCapableFunc func(ctx context.Context, hostUUID string, capable bool) error
@@ -2077,6 +2087,8 @@ type GetTeamsWithInstallerByHashFunc func(ctx context.Context, sha256 string, ur
 type GetInstallerByTeamAndURLFunc func(ctx context.Context, teamID *uint, url string) (*fleet.ExistingSoftwareInstaller, error)
 
 type TeamIDsWithSetupExperienceIdPEnabledFunc func(ctx context.Context) ([]uint, error)
+
+type TeamIDsWithWindowsZeroTouchEnabledFunc func(ctx context.Context) ([]uint, error)
 
 type ListSetupExperienceResultsByHostUUIDFunc func(ctx context.Context, hostUUID string, teamID uint) ([]*fleet.SetupExperienceStatusResult, error)
 
@@ -4927,6 +4939,21 @@ type DataStore struct {
 	SetMDMWindowsEnrollmentLoginStatusFunc        SetMDMWindowsEnrollmentLoginStatusFunc
 	SetMDMWindowsEnrollmentLoginStatusFuncInvoked bool
 
+	SetMDMWindowsEnrollmentBoundToSystemFunc        SetMDMWindowsEnrollmentBoundToSystemFunc
+	SetMDMWindowsEnrollmentBoundToSystemFuncInvoked bool
+
+	HoldWindowsZeroTouchHostFunc        HoldWindowsZeroTouchHostFunc
+	HoldWindowsZeroTouchHostFuncInvoked bool
+
+	GetWindowsZeroTouchHostFunc        GetWindowsZeroTouchHostFunc
+	GetWindowsZeroTouchHostFuncInvoked bool
+
+	GetWindowsZeroTouchHostByHostUUIDFunc        GetWindowsZeroTouchHostByHostUUIDFunc
+	GetWindowsZeroTouchHostByHostUUIDFuncInvoked bool
+
+	SetWindowsZeroTouchHostStatusFunc        SetWindowsZeroTouchHostStatusFunc
+	SetWindowsZeroTouchHostStatusFuncInvoked bool
+
 	GetMDMWindowsUserContextByHostUUIDFunc        GetMDMWindowsUserContextByHostUUIDFunc
 	GetMDMWindowsUserContextByHostUUIDFuncInvoked bool
 
@@ -5745,6 +5772,9 @@ type DataStore struct {
 
 	TeamIDsWithSetupExperienceIdPEnabledFunc        TeamIDsWithSetupExperienceIdPEnabledFunc
 	TeamIDsWithSetupExperienceIdPEnabledFuncInvoked bool
+
+	TeamIDsWithWindowsZeroTouchEnabledFunc        TeamIDsWithWindowsZeroTouchEnabledFunc
+	TeamIDsWithWindowsZeroTouchEnabledFuncInvoked bool
 
 	ListSetupExperienceResultsByHostUUIDFunc        ListSetupExperienceResultsByHostUUIDFunc
 	ListSetupExperienceResultsByHostUUIDFuncInvoked bool
@@ -11906,6 +11936,41 @@ func (s *DataStore) SetMDMWindowsEnrollmentLoginStatus(ctx context.Context, enro
 	return s.SetMDMWindowsEnrollmentLoginStatusFunc(ctx, enrollmentID, status)
 }
 
+func (s *DataStore) SetMDMWindowsEnrollmentBoundToSystem(ctx context.Context, hostUUID string) error {
+	s.mu.Lock()
+	s.SetMDMWindowsEnrollmentBoundToSystemFuncInvoked = true
+	s.mu.Unlock()
+	return s.SetMDMWindowsEnrollmentBoundToSystemFunc(ctx, hostUUID)
+}
+
+func (s *DataStore) HoldWindowsZeroTouchHost(ctx context.Context, hostID uint, restart bool) error {
+	s.mu.Lock()
+	s.HoldWindowsZeroTouchHostFuncInvoked = true
+	s.mu.Unlock()
+	return s.HoldWindowsZeroTouchHostFunc(ctx, hostID, restart)
+}
+
+func (s *DataStore) GetWindowsZeroTouchHost(ctx context.Context, hostID uint) (*fleet.WindowsZeroTouchHost, error) {
+	s.mu.Lock()
+	s.GetWindowsZeroTouchHostFuncInvoked = true
+	s.mu.Unlock()
+	return s.GetWindowsZeroTouchHostFunc(ctx, hostID)
+}
+
+func (s *DataStore) GetWindowsZeroTouchHostByHostUUID(ctx context.Context, hostUUID string) (*fleet.WindowsZeroTouchHost, error) {
+	s.mu.Lock()
+	s.GetWindowsZeroTouchHostByHostUUIDFuncInvoked = true
+	s.mu.Unlock()
+	return s.GetWindowsZeroTouchHostByHostUUIDFunc(ctx, hostUUID)
+}
+
+func (s *DataStore) SetWindowsZeroTouchHostStatus(ctx context.Context, hostID uint, status fleet.WindowsZeroTouchStatus) (bool, error) {
+	s.mu.Lock()
+	s.SetWindowsZeroTouchHostStatusFuncInvoked = true
+	s.mu.Unlock()
+	return s.SetWindowsZeroTouchHostStatusFunc(ctx, hostID, status)
+}
+
 func (s *DataStore) GetMDMWindowsUserContextByHostUUID(ctx context.Context, hostUUIDs []string) (map[string]fleet.WindowsEnrollmentUserContext, error) {
 	s.mu.Lock()
 	s.GetMDMWindowsUserContextByHostUUIDFuncInvoked = true
@@ -13815,6 +13880,13 @@ func (s *DataStore) TeamIDsWithSetupExperienceIdPEnabled(ctx context.Context) ([
 	s.TeamIDsWithSetupExperienceIdPEnabledFuncInvoked = true
 	s.mu.Unlock()
 	return s.TeamIDsWithSetupExperienceIdPEnabledFunc(ctx)
+}
+
+func (s *DataStore) TeamIDsWithWindowsZeroTouchEnabled(ctx context.Context) ([]uint, error) {
+	s.mu.Lock()
+	s.TeamIDsWithWindowsZeroTouchEnabledFuncInvoked = true
+	s.mu.Unlock()
+	return s.TeamIDsWithWindowsZeroTouchEnabledFunc(ctx)
 }
 
 func (s *DataStore) ListSetupExperienceResultsByHostUUID(ctx context.Context, hostUUID string, teamID uint) ([]*fleet.SetupExperienceStatusResult, error) {

@@ -10515,7 +10515,7 @@ func testWindowsProfileRetryOnDeviceFailure(t *testing.T, ds *Datastore) {
 				Status:      &failed,
 				Detail:      deviceError,
 			}},
-			fleet.WindowsUserContextPresent, true)
+			fleet.WindowsUserContextPresent, true, false)
 		require.NoError(t, err)
 	}
 

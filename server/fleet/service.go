@@ -284,7 +284,7 @@ type Service interface {
 	// session to a specific host. deviceInfo is the parsed deviceinfo of the
 	// device that started automatic enrollment, and is required for the
 	// mdm_sso initiator.
-	InitiateMDMSSO(ctx context.Context, initiator, customOriginalURL string, hostUUID string, deviceInfo *MDMAppleMachineInfo) (sessionID string, sessionDurationSeconds int, idpURL string, err error)
+	InitiateMDMSSO(ctx context.Context, initiator, customOriginalURL string, hostUUID, signInToken string, deviceInfo *MDMAppleMachineInfo) (sessionID string, sessionDurationSeconds int, idpURL string, err error)
 
 	// InitSSOCallback handles the IdP SAMLResponse and ensures the credentials are valid.
 	// The sessionID is used to identify the SSO session and samlResponse is the raw SAMLResponse.
@@ -521,6 +521,12 @@ type Service interface {
 	// creating the managed local admin account. When clientError is set no password is stored; the account is marked failed
 	// and the device-reported reason is recorded on it.
 	EscrowWindowsManagedLocalAccountPassword(ctx context.Context, password string, clientError string) error
+
+	// SetOrbitWindowsMDMBoundToSystem records that fleetd moved the host's Fleet MDM enrollment to the SYSTEM account.
+	SetOrbitWindowsMDMBoundToSystem(ctx context.Context) error
+
+	// SetOrbitWindowsZeroTouchCompleted records that fleetd finished Windows zero-touch setup on the host.
+	SetOrbitWindowsZeroTouchCompleted(ctx context.Context) error
 
 	// AddLabelsToHost adds the given label names to the host's label membership.
 	//
@@ -1429,6 +1435,10 @@ type Service interface {
 	BatchScriptCancel(ctx context.Context, batchExecutionID string) error
 
 	// Script-based methods (at least for some platforms, MDM-based for others)
+	// CancelWindowsZeroTouch lets a host held at the Windows sign-in screen go without its end user's IdP sign-in: fleetd
+	// removes the sign-in screen's gate and what was held is released.
+	CancelWindowsZeroTouch(ctx context.Context, hostID uint) error
+
 	LockHost(ctx context.Context, hostID uint, viewPIN bool) (unlockPIN string, err error)
 	UnlockHost(ctx context.Context, hostID uint) (*HostUnlockResult, error)
 	WipeHost(ctx context.Context, hostID uint) error

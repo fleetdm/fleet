@@ -136,6 +136,12 @@ func packageCommand() *cli.Command {
 				Usage:       "Skip the end-user authentication prompt during fleetd enrollment (applies to Linux and Windows hosts; macOS only handles end-user auth during MDM enrollment)",
 				Destination: &opt.BypassEndUserAuth,
 			},
+			&cli.BoolFlag{
+				Name: "windows-zero-touch",
+				Usage: "Set up new Windows devices at the Windows sign-in screen: install the package before or during Windows " +
+					"setup (factory image or provisioning package) in a fleet with Windows zero-touch turned on (msi only)",
+				Destination: &opt.WindowsZeroTouch,
+			},
 			&cli.StringFlag{
 				Name:        "update-url",
 				Usage:       "URL for update server",
@@ -341,6 +347,10 @@ func packageCommand() *cli.Command {
 				if opt.CPUQuota == 0 {
 					return errors.New("--cpu-quota must be greater than 0")
 				}
+			}
+
+			if opt.WindowsZeroTouch && c.String("type") != "msi" {
+				return errors.New("--windows-zero-touch is only supported for msi packages")
 			}
 
 			if runtime.GOOS == "windows" && c.String("type") != "msi" {

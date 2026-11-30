@@ -54,6 +54,7 @@ spec:
         macos_require_all_software: false
         software: null
         windows_require_all_software: false
+        windows_zero_touch_enabled: false
       windows_require_bitlocker_pin: null
       windows_settings:
         enable_disk_encryption: false
@@ -132,6 +133,7 @@ spec:
         macos_require_all_software: false
         software: null
         windows_require_all_software: false
+        windows_zero_touch_enabled: false
       windows_require_bitlocker_pin: null
       windows_settings:
         enable_disk_encryption: false

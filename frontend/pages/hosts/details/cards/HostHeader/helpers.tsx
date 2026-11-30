@@ -1,6 +1,7 @@
 import React from "react";
 
 import CustomLink from "components/CustomLink";
+import { WindowsZeroTouchStatus } from "interfaces/host";
 import { isMacOS, isIPadOrIPhone } from "interfaces/platform";
 import { LEARN_MORE_ABOUT_BASE_LINK } from "utilities/constants";
 
@@ -230,3 +231,35 @@ export const ANDROID_NO_REFETCH_TOOLTIP_MESSAGE = (
     />
   </>
 );
+
+/** Shown in the host header while a Windows host is being set up at the Windows sign-in screen (zero-touch). */
+export const WINDOWS_ZERO_TOUCH_TAGS: Partial<
+  Record<WindowsZeroTouchStatus, IDeviceStatusTag>
+> = {
+  awaiting_sign_in: {
+    title: "Waiting for sign-in",
+    tagType: "warning",
+    generateTooltip: () => (
+      <>
+        Host is waiting at the Windows sign-in screen for the end user to sign
+        <br />
+        in with your IdP. Fleet holds its profiles, scripts, and software until
+        then.
+        <br />
+        To let it go without the IdP, select{" "}
+        <b>Actions &gt; Cancel sign-in screen setup</b>.
+      </>
+    ),
+  },
+  released: {
+    title: "Setting up",
+    tagType: "warning",
+    generateTooltip: () => (
+      <>
+        The end user signed in with your IdP. The host is installing software at
+        <br />
+        the Windows sign-in screen, then the end user chooses a password.
+      </>
+    ),
+  },
+};

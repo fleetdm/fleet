@@ -1068,6 +1068,14 @@ func (svc *Service) ModifyAppConfig(ctx context.Context, p []byte, applyOpts fle
 	} else {
 		appConfig.MDM.MacOSSetup.EnableManagedLocalAccountWindows = oldAppConfig.MDM.MacOSSetup.EnableManagedLocalAccountWindows
 	}
+	if !oldAppConfig.MDM.MacOSSetup.EnableWindowsZeroTouch.Valid {
+		oldAppConfig.MDM.MacOSSetup.EnableWindowsZeroTouch = optjson.SetBool(false)
+	}
+	if newAppConfig.MDM.MacOSSetup.EnableWindowsZeroTouch.Valid {
+		appConfig.MDM.MacOSSetup.EnableWindowsZeroTouch = newAppConfig.MDM.MacOSSetup.EnableWindowsZeroTouch
+	} else {
+		appConfig.MDM.MacOSSetup.EnableWindowsZeroTouch = oldAppConfig.MDM.MacOSSetup.EnableWindowsZeroTouch
+	}
 
 	if appConfig.MDM.MacOSSetup.ManualAgentInstall.Valid && appConfig.MDM.MacOSSetup.ManualAgentInstall.Value {
 		if !lic.IsPremium() {
@@ -1942,6 +1950,16 @@ func (svc *Service) processSavedAppConfigChanges(
 		}
 	}
 
+	if oldAppConfig.MDM.MacOSSetup.EnableWindowsZeroTouch.Value != appConfig.MDM.MacOSSetup.EnableWindowsZeroTouch.Value {
+		var act fleet.ActivityDetails = fleet.ActivityTypeDisabledWindowsZeroTouch{}
+		if appConfig.MDM.MacOSSetup.EnableWindowsZeroTouch.Value {
+			act = fleet.ActivityTypeEnabledWindowsZeroTouch{}
+		}
+		if err := svc.NewActivity(ctx, authz.UserFromContext(ctx), act); err != nil {
+			return ctxerr.Wrap(ctx, err, "create activity for windows zero-touch change")
+		}
+	}
+
 	mdmSSOSettingsChanged := oldAppConfig.MDM.EndUserAuthentication.SSOProviderSettings !=
 		appConfig.MDM.EndUserAuthentication.SSOProviderSettings
 	serverURLChanged := oldAppConfig.ServerSettings.ServerURL != appConfig.ServerSettings.ServerURL
@@ -2410,6 +2428,10 @@ func (svc *Service) validateMDM(
 		mdm.MacOSSetup.EnableManagedLocalAccountWindows.Value != oldMdm.MacOSSetup.EnableManagedLocalAccountWindows.Value && !lic.IsPremium() {
 		invalid.Append("setup_experience.windows_managed_local_account_enabled", ErrMissingLicense.Error())
 	}
+	if mdm.MacOSSetup.EnableWindowsZeroTouch.Value &&
+		mdm.MacOSSetup.EnableWindowsZeroTouch.Value != oldMdm.MacOSSetup.EnableWindowsZeroTouch.Value && !lic.IsPremium() {
+		invalid.Append("setup_experience.windows_zero_touch_enabled", ErrMissingLicense.Error())
+	}
 	if mdm.WindowsMigrationEnabled && !lic.IsPremium() {
 		invalid.Append("mdm.windows_mdm_migration_enabled", ErrMissingLicense.Error())
 	}
@@ -2477,6 +2499,15 @@ func (svc *Service) validateMDM(
 		!oldMdm.MacOSSetup.EnableManagedLocalAccountWindows.Value {
 		invalid.Append("setup_experience.windows_managed_local_account_enabled",
 			"Couldn’t enable setup_experience.windows_managed_local_account_enabled. "+fleet.WindowsMDMNotTurnedOnMessage)
+	}
+	if mdm.MacOSSetup.EnableWindowsZeroTouch.Value && !oldMdm.MacOSSetup.EnableWindowsZeroTouch.Value {
+		if !mdm.WindowsEnabledAndConfigured {
+			invalid.Append("setup_experience.windows_zero_touch_enabled",
+				"Couldn’t enable setup_experience.windows_zero_touch_enabled. "+fleet.WindowsMDMNotTurnedOnMessage)
+		}
+		if mdm.EndUserAuthentication.IsEmpty() {
+			invalid.Append("setup_experience.windows_zero_touch_enabled", fleet.WindowsZeroTouchNoIdPMessage)
+		}
 	}
 
 	// MacOSUpdates
@@ -2637,6 +2668,14 @@ func (svc *Service) validateMDM(
 		if anyTeamEUAEnabled || mdm.MacOSSetup.EnableEndUserAuthentication {
 			invalid.Append("end_user_authentication",
 				`End user authentication is enabled. Please disable end user authentication in Controls > Setup experience and try again`)
+		}
+		// Windows zero-touch hosts sign in with the IdP at the sign-in screen, so it needs the IdP as much as EUA does.
+		zeroTouchTeamIDs, err := svc.ds.TeamIDsWithWindowsZeroTouchEnabled(ctx)
+		if err != nil {
+			return ctxerr.Wrap(ctx, err, "checking fleets with windows zero-touch enabled")
+		}
+		if len(zeroTouchTeamIDs) > 0 || mdm.MacOSSetup.EnableWindowsZeroTouch.Value {
+			invalid.Append("end_user_authentication", fleet.WindowsZeroTouchKeepsIdPMessage)
 		}
 	} else if mdm.MacOSSetup.EnableEndUserAuthentication && mdm.EndUserAuthentication.IsEmpty() {
 		// TODO: update this error message to include steps to resolve the issue once docs for IdP

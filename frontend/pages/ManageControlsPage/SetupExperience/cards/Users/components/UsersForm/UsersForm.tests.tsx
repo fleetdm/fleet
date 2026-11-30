@@ -18,6 +18,7 @@ describe("UsersForm", () => {
     defaultLockEndUserInfo: false,
     defaultEnableManagedLocalAccount: false,
     defaultEnableManagedLocalAccountWindows: false,
+    defaultEnableWindowsZeroTouch: false,
     isIdPConfigured: true,
   };
 
@@ -249,6 +250,7 @@ describe("UsersForm", () => {
           macos_managed_local_account_enabled: false,
           macos_end_user_local_account_type: EndUserLocalAccountType.ADMIN,
           windows_managed_local_account_enabled: turnOn,
+          windows_zero_touch_enabled: false,
         });
         expect(spies.config).not.toHaveBeenCalled();
         expect(spies.team).not.toHaveBeenCalled();
@@ -266,7 +268,68 @@ describe("UsersForm", () => {
         fleet_id: 0,
         enable_end_user_authentication: false,
         windows_managed_local_account_enabled: true,
+        windows_zero_touch_enabled: false,
       });
+    });
+
+    it("saves Windows zero-touch when it's turned on", async () => {
+      const spies = spyOnSaveCalls();
+      const { user } = renderWithOnlyWindowsMdm(
+        <UsersForm {...defaultProps} isIdPConfigured />
+      );
+      await user.click(screen.getByRole("tab", { name: "Windows" }));
+      await user.click(
+        screen.getByRole("checkbox", {
+          name: "Set up new hosts at the sign-in screen",
+        })
+      );
+      await user.click(screen.getByRole("button", { name: "Save" }));
+
+      expect(spies.setup).toHaveBeenCalledWith({
+        fleet_id: 0,
+        enable_end_user_authentication: false,
+        windows_managed_local_account_enabled: false,
+        windows_zero_touch_enabled: true,
+      });
+    });
+
+    it("can't turn on Windows zero-touch without an IdP", async () => {
+      const { user } = renderWithOnlyWindowsMdm(
+        <UsersForm {...defaultProps} isIdPConfigured={false} />
+      );
+      await user.click(screen.getByRole("tab", { name: "Windows" }));
+      expect(
+        screen.getByRole("checkbox", {
+          name: "Set up new hosts at the sign-in screen",
+        })
+      ).toHaveAttribute("aria-disabled", "true");
+      expect(
+        screen.getByText(
+          "Connect your identity provider (IdP) to turn this on."
+        )
+      ).toBeInTheDocument();
+    });
+
+    it("lets an admin turn off Windows zero-touch after the IdP is gone", async () => {
+      const spies = spyOnSaveCalls();
+      const { user } = renderWithOnlyWindowsMdm(
+        <UsersForm
+          {...defaultProps}
+          isIdPConfigured={false}
+          defaultEnableWindowsZeroTouch
+        />
+      );
+      await user.click(screen.getByRole("tab", { name: "Windows" }));
+      const checkbox = screen.getByRole("checkbox", {
+        name: "Set up new hosts at the sign-in screen",
+      });
+      expect(checkbox).toHaveAttribute("aria-disabled", "false");
+      await user.click(checkbox);
+      await user.click(screen.getByRole("button", { name: "Save" }));
+      expect(spies.setup.mock.calls[0][0]).toHaveProperty(
+        "windows_zero_touch_enabled",
+        false
+      );
     });
 
     it("leaves out the Windows setting when Windows MDM is off", async () => {

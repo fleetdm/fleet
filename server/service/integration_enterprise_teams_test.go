@@ -153,6 +153,7 @@ func (s *integrationEnterpriseTestSuite) TestTeamSpecs() {
 			EnableManagedLocalAccount:        optjson.SetBool(false),
 			EndUserLocalAccountType:          optjson.SetString("admin"),
 			EnableManagedLocalAccountWindows: optjson.SetBool(false),
+			EnableWindowsZeroTouch:           optjson.SetBool(false),
 		},
 		// because the WindowsSettings was marshalled to JSON to be saved in the DB,
 		// it did get marshalled, and then when unmarshalled it was set (but
@@ -284,6 +285,7 @@ func (s *integrationEnterpriseTestSuite) TestTeamSpecs() {
 			EnableManagedLocalAccount:        optjson.SetBool(false),
 			EndUserLocalAccountType:          optjson.SetString("admin"),
 			EnableManagedLocalAccountWindows: optjson.SetBool(false),
+			EnableWindowsZeroTouch:           optjson.SetBool(false),
 		},
 		WindowsSettings: defaultExpectedWindowsSettings(),
 		AndroidSettings: fleet.AndroidSettings{
@@ -325,6 +327,7 @@ func (s *integrationEnterpriseTestSuite) TestTeamSpecs() {
 			EnableManagedLocalAccount:        optjson.SetBool(false),
 			EndUserLocalAccountType:          optjson.SetString("admin"),
 			EnableManagedLocalAccountWindows: optjson.SetBool(false),
+			EnableWindowsZeroTouch:           optjson.SetBool(false),
 		},
 		WindowsSettings: defaultExpectedWindowsSettings(),
 		AndroidSettings: fleet.AndroidSettings{
@@ -368,6 +371,7 @@ func (s *integrationEnterpriseTestSuite) TestTeamSpecs() {
 			EnableManagedLocalAccount:        optjson.SetBool(false),
 			EndUserLocalAccountType:          optjson.SetString("admin"),
 			EnableManagedLocalAccountWindows: optjson.SetBool(false),
+			EnableWindowsZeroTouch:           optjson.SetBool(false),
 		},
 		WindowsSettings: defaultExpectedWindowsSettings(),
 		AndroidSettings: fleet.AndroidSettings{

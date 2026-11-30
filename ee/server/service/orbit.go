@@ -22,14 +22,22 @@ func (svc *Service) GetOrbitSetupExperienceStatus(ctx context.Context, orbitNode
 	}
 
 	if fleet.IsLinux(host.Platform) || host.Platform == "windows" {
-		// Windows and Linux setup experience only have software.
 		status, err := svc.getHostSetupExperienceStatus(ctx, host)
 		if err != nil {
 			return nil, ctxerr.Wrap(ctx, err, "get host setup experience status")
 		}
-		return &fleet.SetupExperienceStatusPayload{
+		payload := &fleet.SetupExperienceStatusPayload{
 			Software: status.Software,
-		}, nil
+		}
+		if host.Platform == "windows" {
+			// Windows zero-touch keeps the sign-in screen locked until every step finished, and while a required install
+			// failed.
+			payload.Scripts = status.Scripts
+			if payload.RequireAllSoftware, err = svc.IsAllSetupExperienceSoftwareRequired(ctx, host); err != nil {
+				return nil, ctxerr.Wrap(ctx, err, "check whether all setup experience software is required")
+			}
+		}
+		return payload, nil
 	}
 
 	appCfg, err := svc.ds.AppConfig(ctx)
@@ -372,6 +380,17 @@ func (svc *Service) SetupExperienceInit(ctx context.Context) (*fleet.SetupExperi
 	hostUUID, err := fleet.HostUUIDForSetupExperience(host)
 	if err != nil {
 		return nil, ctxerr.Wrap(ctx, err, "failed to get host's UUID for the setup experience")
+	}
+
+	// A host held for Windows zero-touch setup starts its setup experience when its end user signs in, not before.
+	if host.Platform == "windows" {
+		zt, err := svc.ds.GetWindowsZeroTouchHost(ctx, host.ID)
+		if err != nil && !fleet.IsNotFound(err) {
+			return nil, ctxerr.Wrap(ctx, err, "get windows zero-touch host")
+		}
+		if zt.Held() {
+			return &fleet.SetupExperienceInitResult{Enabled: false}, nil
+		}
 	}
 
 	enabled, err := svc.ds.EnqueueSetupExperienceItems(ctx, host.Platform, host.PlatformLike, hostUUID, teamID)
