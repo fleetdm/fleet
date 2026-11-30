@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "26.11.0",
+      "version": "26.11.1",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'io.hoppscotch.desktop';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'io.hoppscotch.desktop' AND version_compare(bundle_short_version, '26.11.0') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'io.hoppscotch.desktop' AND version_compare(bundle_short_version, '26.11.1') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'io.hoppscotch.desktop' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://github.com/hoppscotch/releases/releases/download/v26.11.0-0/Hoppscotch_mac_aarch64.dmg",
+      "installer_url": "https://github.com/hoppscotch/releases/releases/download/v26.11.1-0/Hoppscotch_mac_aarch64.dmg",
       "install_script_ref": "02562b24",
       "uninstall_script_ref": "f4b6cfbf",
-      "sha256": "2406ede18fc41d6004d4982e1cf16e5810276d486dabe2a014710e8ae5380acd",
+      "sha256": "527420312273685b7c0b9b0abeb14ada695cf1b28ceed3ab85f28cfc8c6c6ac6",
       "default_categories": [
         "Developer tools"
       ]
