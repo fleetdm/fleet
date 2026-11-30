@@ -593,7 +593,7 @@ For more developed thoughts about __spending guidelines and limits__, please rea
 
 If you have accidentally incurred a charge on your Brex card that was not intended and/or approved, you can initiate a "Repay" process in Brex that would allow you to pay back the company. 
 
-1. Login to [brex.com](http://brex.com/) with your Fleet email and navigate to the "[Wallet](https://dashboard.brex.com/wallet)".
+1. Log in to [brex.com](http://brex.com/) with your Fleet email and navigate to the "[Wallet](https://dashboard.brex.com/wallet)".
 2. Select the transaction you'd like to repay.
 
 > If you need to split the transaction amount:
