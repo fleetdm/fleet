@@ -3,7 +3,9 @@ import userEvent from "@testing-library/user-event";
 import React from "react";
 import { Column } from "react-table";
 
+import createMockHost from "__mocks__/hostMock";
 import { IHost } from "interfaces/host";
+import { HostPlatform } from "interfaces/platform";
 import {
   expectTruncationTooltip,
   mockTruncatedTextLayout,
@@ -366,7 +368,7 @@ describe("HostTableConfig - Serial number column", () => {
 });
 
 describe("HostTableConfig - Disk space available column", () => {
-  const renderDiskCell = (platform: string, gigsAvailable: number) => {
+  const renderDiskCell = (platform: HostPlatform, gigsAvailable: number) => {
     const diskColumn = generateAvailableTableHeaders({
       isFreeTier: false,
       isOnlyObserver: false,
@@ -378,17 +380,17 @@ describe("HostTableConfig - Disk space available column", () => {
       <Cell
         cell={{ value: gigsAvailable }}
         row={{
-          original: {
+          original: createMockHost({
             platform,
             gigs_disk_space_available: gigsAvailable,
             percent_disk_space_available: 0,
-          },
+          }),
         }}
       />
     );
   };
 
-  it.each(["chrome", "tvos"])(
+  it.each<HostPlatform>(["chrome", "tvos"])(
     "shows 'Not supported' for a %s host",
     (platform) => {
       renderDiskCell(platform, 0);
