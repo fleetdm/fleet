@@ -185,13 +185,25 @@ func TestGetApp(t *testing.T) {
 			want: &StoreApp{StoreID: "9AAAAAAAAAAA", Name: "Synthetic", PackageFamilyName: "Vendor.App_2p2nqsd0c76g0"},
 		},
 		{
-			name:  "a manifest with no installers has no package",
+			name:  "a manifest with no installers moves on to the next market",
 			input: "9AAAAAAAAAAA",
 			routes: func(t *testing.T) map[string]route {
-				return map[string]route{"manifest/US": ok(manifestBody(t, "9AAAAAAAAAAA", []installer{}))}
+				return map[string]route{
+					"manifest/US": ok(manifestBody(t, "9AAAAAAAAAAA", []installer{})),
+					"manifest/GB": ok(manifestBody(t, "9AAAAAAAAAAA", []installer{{"msstore", "Vendor.App_2p2nqsd0c76g0"}})),
+				}
 			},
-			wantErr:  ErrNoPackage,
-			requests: []string{"manifest/9AAAAAAAAAAA/US"},
+			want: &StoreApp{StoreID: "9AAAAAAAAAAA", Name: "Synthetic", PackageFamilyName: "Vendor.App_2p2nqsd0c76g0"},
+		},
+		{
+			name:  "a classic manifest stays classic when the listing lookup fails",
+			input: "XP99J3KP4XZ4VV",
+			routes: func(t *testing.T) map[string]route {
+				r := fixtures(t, "XP99J3KP4XZ4VV")
+				r["products/US"] = route{status: http.StatusServiceUnavailable, body: []byte(secret)}
+				return r
+			},
+			classic: "Zoom Workplace",
 		},
 		{
 			name:    "Zoom is classic",
@@ -313,7 +325,7 @@ func TestGetAppUnreachable(t *testing.T) {
 		{
 			name: "manifest over 8 MiB",
 			routes: func(t *testing.T) map[string]route {
-				return map[string]route{"manifest/US": ok(append([]byte(`{"Data":"`+secret), bytes.Repeat([]byte("a"), maxManifestBytes)...))}
+				return map[string]route{"manifest/US": ok(append(append([]byte(`{"Data":null,"Pad":"`+secret), bytes.Repeat([]byte("a"), maxManifestBytes)...), `"}`...))}
 			},
 			requests: 1,
 		},
@@ -348,7 +360,7 @@ func TestGetAppUnreachable(t *testing.T) {
 		{
 			name: "products over 1 MiB",
 			routes: func(t *testing.T) map[string]route {
-				return map[string]route{"manifest/US": chatGPTManifest(t), "products/US": ok(append([]byte(`{"Payload":"`+secret), bytes.Repeat([]byte("a"), maxProductsBytes)...))}
+				return map[string]route{"manifest/US": chatGPTManifest(t), "products/US": ok(append(append([]byte(`{"Payload":null,"Pad":"`+secret), bytes.Repeat([]byte("a"), maxProductsBytes)...), `"}`...))}
 			},
 			requests: 2,
 		},
@@ -421,7 +433,7 @@ func TestPickIcon(t *testing.T) {
 		{"100x100 present", []storeImage{logo(50, host+"50"), logo(100, host+"100"), logo(300, host+"300")}, host + "100"},
 		{"smallest larger", []storeImage{logo(300, host+"300"), logo(150, host+"150")}, host + "150"},
 		{"=source gets a height", []storeImage{logo(300, host+"x?format=source")}, host + "x?format=source&h=100"},
-		{"=source pushed over 255", []storeImage{logo(300, host+strings.Repeat("a", 255-len(host)-len("=source"))+"=source")}, ""},
+		{"=source pushed over 255 keeps the original", []storeImage{logo(300, host+strings.Repeat("a", 255-len(host)-len("=source"))+"=source")}, host + strings.Repeat("a", 255-len(host)-len("=source")) + "=source"},
 		{"largest smaller", []storeImage{logo(50, host+"50"), logo(75, host+"75")}, host + "75"},
 		{"wrong host", []storeImage{logo(100, "https://images-eds-ssl.xboxlive.com/image?url=x&format=source")}, ""},
 		{"lookalike host", []storeImage{logo(100, "https://store-images.s-microsoft.com.example.com/x")}, ""},

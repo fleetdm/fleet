@@ -116,7 +116,7 @@ func GetApp(ctx context.Context, storeID string) (*StoreApp, error) {
 		if err != nil {
 			return nil, ctxerr.Wrapf(ctx, err, "get manifest for %s in market %s", id, m)
 		}
-		if found && resp.Data != nil {
+		if found && hasInstallers(resp) {
 			manifest, manifestMarket = resp, m
 			break
 		}
@@ -138,21 +138,16 @@ func GetApp(ctx context.Context, storeID string) (*StoreApp, error) {
 	}
 
 	var packageName, pfn string
-	var isMSIX, hasInstaller bool
+	var isMSIX bool
 	for _, v := range manifest.Data.Versions {
 		if packageName == "" {
 			packageName = v.DefaultLocale.PackageName
 		}
-		hasInstaller = hasInstaller || len(v.Installers) > 0
 		for _, inst := range v.Installers {
 			if !isMSIX && inst.InstallerType == "msstore" {
 				isMSIX, pfn = true, inst.PackageFamilyName
 			}
 		}
-	}
-	// A manifest with no installers at all has no package to offer, unlike a classic app's exe or msi installers.
-	if !hasInstaller {
-		return nil, ctxerr.Wrap(ctx, ErrNoPackage, id)
 	}
 	if isMSIX && !packageFamilyNameRegex.MatchString(pfn) {
 		return nil, ctxerr.Wrapf(ctx, ErrUnreachable, "manifest for %s in market %s has an invalid package family name", id, manifestMarket)
@@ -161,7 +156,11 @@ func GetApp(ctx context.Context, storeID string) (*StoreApp, error) {
 	ordered := append([]string{manifestMarket}, markets...)
 	listing, err := getListing(ctx, client, base, escaped, id, ordered)
 	if err != nil {
-		return nil, err
+		if isMSIX {
+			return nil, err
+		}
+		// The manifest already shows a classic app, so name it from the manifest instead of reporting the Store unreachable.
+		listing = nil
 	}
 
 	name := cleanName(packageName)
@@ -178,6 +177,20 @@ func GetApp(ctx context.Context, storeID string) (*StoreApp, error) {
 	}
 
 	return &StoreApp{StoreID: id, Name: name, IconURL: iconURL, PackageFamilyName: pfn}, nil
+}
+
+// hasInstallers reports whether a manifest lists any installer. A manifest without one is treated like a missing
+// manifest, so the market search continues.
+func hasInstallers(m manifestResponse) bool {
+	if m.Data == nil {
+		return false
+	}
+	for _, v := range m.Data.Versions {
+		if len(v.Installers) > 0 {
+			return true
+		}
+	}
+	return false
 }
 
 // getListing returns the first products listing in markets, or nil if no market has one.
@@ -286,7 +299,6 @@ func pickIcon(images []storeImage) string {
 			if u := larger.URL + "&h=100"; len(u) <= maxIconURLLen {
 				return u
 			}
-			return ""
 		}
 		return larger.URL
 	case smaller != nil:

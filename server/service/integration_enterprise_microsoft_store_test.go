@@ -432,6 +432,10 @@ func (s *integrationEnterpriseTestSuite) TestMicrosoftStoreAppsEditScripts() {
 	patch(map[string]any{"fleet_id": env.fleetA.ID, "install_script": ""}, http.StatusUnprocessableEntity)
 	assert.Equal(t, "edited install", *version(addedA.TitleID, env.fleetA.ID).InstallScript)
 
+	// A pre_install_query too long for its column is rejected by name.
+	msg := patch(map[string]any{"fleet_id": env.fleetA.ID, "pre_install_query": strings.Repeat("x", 65536)}, http.StatusBadRequest)
+	assert.Contains(t, msg, "pre_install_query can't be longer than 65535 bytes")
+
 	// The deprecated route takes the fields too.
 	s.Do("PATCH", fmt.Sprintf("/api/latest/fleet/software/titles/%d/app_store_app", addedA.TitleID),
 		map[string]any{"fleet_id": env.fleetA.ID, "version_id": addedA.VersionID, "post_install_script": "deprecated post"}, http.StatusOK)

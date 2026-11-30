@@ -1736,6 +1736,9 @@ func (svc *Service) AddAppStoreApp(ctx context.Context, teamID *uint, appID flee
 	return addedApp, nil
 }
 
+// maxPreInstallQueryBytes is the size of the vpp_apps_teams.pre_install_query TEXT column.
+const maxPreInstallQueryBytes = 65535
+
 // getMicrosoftStoreApp is swapped in unit tests.
 var getMicrosoftStoreApp = msstore.GetApp
 
@@ -1747,6 +1750,9 @@ func appStoreAppScriptFieldsError(errPrefix string, platform fleet.InstallableDe
 			if err := fleet.ValidateSoftwareInstallerScript(ptr.ValOrZero(script), string(platform)); err != nil {
 				return &fleet.BadRequestError{Message: fmt.Sprintf("%s %s validation failed: %s", errPrefix, field, err.Error())}
 			}
+		}
+		if len(ptr.ValOrZero(preInstallQuery)) > maxPreInstallQueryBytes {
+			return &fleet.BadRequestError{Message: fmt.Sprintf("%s pre_install_query can't be longer than %d bytes.", errPrefix, maxPreInstallQueryBytes)}
 		}
 		return nil
 	}
