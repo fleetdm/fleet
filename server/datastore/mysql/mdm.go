@@ -18,7 +18,6 @@ import (
 	microsoft_mdm "github.com/fleetdm/fleet/v4/server/mdm/microsoft"
 	"github.com/fleetdm/fleet/v4/server/mdm/microsoft/syncml"
 	common_mysql "github.com/fleetdm/fleet/v4/server/platform/mysql"
-	"github.com/google/go-cmp/cmp"
 	"github.com/jmoiron/sqlx"
 )
 
@@ -960,28 +959,30 @@ func (ds *Datastore) listProfileLabelsForProfiles(ctx context.Context, winProfUU
 	// load the labels associated with those profiles
 	const labelsStmt = `
 SELECT
-	COALESCE(apple_profile_uuid, windows_profile_uuid, android_profile_uuid) as profile_uuid,
-	label_name,
-	COALESCE(label_id, 0) as label_id,
-	IF(label_id IS NULL, 1, 0) as broken,
-	exclude,
-	require_all
+	COALESCE(mcpl.apple_profile_uuid, mcpl.windows_profile_uuid, mcpl.android_profile_uuid) as profile_uuid,
+	COALESCE(l.name, '') as label_name,
+	COALESCE(mcpl.label_id, 0) as label_id,
+	IF(mcpl.label_id IS NULL, 1, 0) as broken,
+	mcpl.exclude,
+	mcpl.require_all
 FROM
 	mdm_configuration_profile_labels mcpl
+	LEFT JOIN labels l ON l.id = mcpl.label_id
 WHERE
 	mcpl.apple_profile_uuid IN (?) OR
 	mcpl.windows_profile_uuid IN (?) OR
 	mcpl.android_profile_uuid IN (?)
 UNION ALL
 SELECT
-	apple_declaration_uuid as profile_uuid,
-	label_name,
-	COALESCE(label_id, 0) as label_id,
-	IF(label_id IS NULL, 1, 0) as broken,
-	exclude,
-	require_all
+	mdl.apple_declaration_uuid as profile_uuid,
+	COALESCE(l.name, '') as label_name,
+	COALESCE(mdl.label_id, 0) as label_id,
+	IF(mdl.label_id IS NULL, 1, 0) as broken,
+	mdl.exclude,
+	mdl.require_all
 FROM
 	mdm_declaration_labels mdl
+	LEFT JOIN labels l ON l.id = mdl.label_id
 WHERE
 	mdl.apple_declaration_uuid IN (?)
 ORDER BY
@@ -2032,18 +2033,17 @@ func batchSetProfileLabelAssociationsDB(
 
 	upsertStmt := `
 	  INSERT INTO mdm_configuration_profile_labels
-              (%s_profile_uuid, label_id, label_name, exclude, require_all)
+              (%s_profile_uuid, label_id, exclude, require_all)
           VALUES
               %s
           ON DUPLICATE KEY UPDATE
-              label_id = VALUES(label_id),
               exclude = VALUES(exclude),
 			  require_all = VALUES(require_all)
 	`
 
 	selectStmt := `
-		SELECT %s_profile_uuid as profile_uuid, COALESCE(label_id, 0) as label_id, label_name, exclude, require_all FROM mdm_configuration_profile_labels
-		WHERE (%s_profile_uuid, label_name) IN (%s)
+		SELECT %s_profile_uuid as profile_uuid, label_id, exclude, require_all FROM mdm_configuration_profile_labels
+		WHERE (%s_profile_uuid, label_id) IN (%s)
 	`
 
 	if len(profileLabels) == 0 {
@@ -2076,15 +2076,15 @@ func batchSetProfileLabelAssociationsDB(
 
 	labelsToInsert := make(map[string]*fleet.ConfigurationProfileLabel, len(profileLabels))
 	for i, pl := range profileLabels {
-		labelsToInsert[fmt.Sprintf("%s\n%s", pl.ProfileUUID, pl.LabelName)] = &profileLabels[i]
+		labelsToInsert[fmt.Sprintf("%s\n%d", pl.ProfileUUID, pl.LabelID)] = &profileLabels[i]
 		if i > 0 {
 			insertBuilder.WriteString(",")
 			selectOrDeleteBuilder.WriteString(",")
 		}
-		insertBuilder.WriteString("(?, ?, ?, ?, ?)")
+		insertBuilder.WriteString("(?, ?, ?, ?)")
 		selectOrDeleteBuilder.WriteString("(?, ?)")
-		selectParams = append(selectParams, pl.ProfileUUID, pl.LabelName)
-		insertParams = append(insertParams, pl.ProfileUUID, pl.LabelID, pl.LabelName, pl.Exclude, pl.RequireAll)
+		selectParams = append(selectParams, pl.ProfileUUID, pl.LabelID)
+		insertParams = append(insertParams, pl.ProfileUUID, pl.LabelID, pl.Exclude, pl.RequireAll)
 		deleteParams = append(deleteParams, pl.ProfileUUID, pl.LabelID)
 
 		setProfileUUIDs[pl.ProfileUUID] = struct{}{}
@@ -2101,9 +2101,8 @@ func batchSetProfileLabelAssociationsDB(
 	updateNeeded := false
 	if len(existingProfileLabels) == len(labelsToInsert) {
 		for _, existing := range existingProfileLabels {
-			toInsert, ok := labelsToInsert[fmt.Sprintf("%s\n%s", existing.ProfileUUID, existing.LabelName)]
-			// The fleet.ConfigurationProfileLabel struct has no pointers, so we can use standard cmp.Equal
-			if !ok || !cmp.Equal(existing, *toInsert) {
+			toInsert, ok := labelsToInsert[fmt.Sprintf("%s\n%d", existing.ProfileUUID, existing.LabelID)]
+			if !ok || existing.Exclude != toInsert.Exclude || existing.RequireAll != toInsert.RequireAll {
 				updateNeeded = true
 				break
 			}

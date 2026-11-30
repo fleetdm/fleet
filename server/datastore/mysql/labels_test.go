@@ -794,10 +794,20 @@ func testLabelsChangeDetails(t *testing.T, db *Datastore) {
 	require.NoError(t, err)
 	ExecAdhocSQL(t, db, func(q sqlx.ExtContext) error {
 		_, err := q.ExecContext(context.Background(),
-			"INSERT INTO mdm_configuration_profile_labels (apple_profile_uuid, label_name, label_id) VALUES (?, ?, ?)",
-			profA.ProfileUUID, label.Name, label.ID)
+			"INSERT INTO mdm_configuration_profile_labels (apple_profile_uuid, label_id) VALUES (?, ?)",
+			profA.ProfileUUID, label.ID)
 		return err
 	})
+	decl, err := db.NewMDMAppleDeclaration(context.Background(), &fleet.MDMAppleDeclaration{
+		Identifier:       "com.example.label-rename",
+		Name:             "label-rename-decl",
+		RawJSON:          json.RawMessage(`{"Identifier": "com.example.label-rename"}`),
+		LabelsIncludeAny: []fleet.ConfigurationProfileLabel{{LabelName: label.Name, LabelID: label.ID}},
+	}, nil)
+	require.NoError(t, err)
+	declBefore, err := db.GetMDMAppleDeclaration(context.Background(), decl.DeclarationUUID)
+	require.NoError(t, err)
+
 	label.Name = "changed name"
 	// ApplyLabelSpecs can't update the name -- it simply creates a new label, so we need to call SaveLabel.
 	saved.Name = label.Name
@@ -806,12 +816,33 @@ func testLabelsChangeDetails(t *testing.T, db *Datastore) {
 	assert.Equal(t, label.Name, saved2.Name)
 	assert.Equal(t, label.Description, saved2.Description)
 
-	var configProfileLabelName string
-	ExecAdhocSQL(t, db, func(q sqlx.ExtContext) error {
-		return sqlx.GetContext(context.Background(), q, &configProfileLabelName,
-			"SELECT label_name FROM mdm_configuration_profile_labels WHERE label_id = ?", label.ID)
-	})
-	assert.Equal(t, label.Name, configProfileLabelName)
+	profLabels, err := db.listProfileLabelsForProfiles(context.Background(), nil, []string{profA.ProfileUUID}, nil, nil)
+	require.NoError(t, err)
+	require.Len(t, profLabels, 1)
+	assert.Equal(t, label.Name, profLabels[0].LabelName)
+
+	gotDecl, err := db.GetMDMAppleDeclaration(context.Background(), decl.DeclarationUUID)
+	require.NoError(t, err)
+	require.Len(t, gotDecl.LabelsIncludeAny, 1)
+	assert.Equal(t, label.ID, gotDecl.LabelsIncludeAny[0].LabelID)
+	assert.Equal(t, label.Name, gotDecl.LabelsIncludeAny[0].LabelName)
+	assert.Equal(t, declBefore.Token, gotDecl.Token)
+
+	// A spec named as a case variant upserts onto the existing label, renaming it in place.
+	label.Name = "Changed Name"
+	require.NoError(t, db.ApplyLabelSpecs(context.Background(), []*fleet.LabelSpec{&label}))
+	saved3, _, err := db.Label(context.Background(), label.ID, filter)
+	require.NoError(t, err)
+	require.Equal(t, label.Name, saved3.Name)
+
+	profLabels, err = db.listProfileLabelsForProfiles(context.Background(), nil, []string{profA.ProfileUUID}, nil, nil)
+	require.NoError(t, err)
+	require.Len(t, profLabels, 1)
+	assert.Equal(t, label.Name, profLabels[0].LabelName)
+	gotDecl, err = db.GetMDMAppleDeclaration(context.Background(), decl.DeclarationUUID)
+	require.NoError(t, err)
+	require.Len(t, gotDecl.LabelsIncludeAny, 1)
+	assert.Equal(t, label.Name, gotDecl.LabelsIncludeAny[0].LabelName)
 }
 
 func setupLabelSpecsTest(t *testing.T, ds fleet.Datastore) []*fleet.LabelSpec {
@@ -1253,13 +1284,24 @@ func testLabelsSave(t *testing.T, db *Datastore) {
 	require.NoError(t, err)
 	require.Equal(t, user.ID, *label2.AuthorID)
 
-	// Create an Apple config profile
+	// Create an Apple config profile and declaration scoped to the label
 	profA, err := db.NewMDMAppleConfigProfile(context.Background(), *generateAppleCP("a", "a", 0), nil)
 	require.NoError(t, err)
+	declA, err := db.NewMDMAppleDeclaration(context.Background(), &fleet.MDMAppleDeclaration{
+		Identifier: "com.example.decl-a",
+		Name:       "decl-a",
+		RawJSON:    json.RawMessage(`{"Identifier": "com.example.decl-a"}`),
+	}, nil)
+	require.NoError(t, err)
 	ExecAdhocSQL(t, db, func(q sqlx.ExtContext) error {
+		if _, err := q.ExecContext(context.Background(),
+			"INSERT INTO mdm_configuration_profile_labels (apple_profile_uuid, label_id) VALUES (?, ?)",
+			profA.ProfileUUID, label.ID); err != nil {
+			return err
+		}
 		_, err := q.ExecContext(context.Background(),
-			"INSERT INTO mdm_configuration_profile_labels (apple_profile_uuid, label_name, label_id) VALUES (?, ?, ?)",
-			profA.ProfileUUID, label.Name, label.ID)
+			"INSERT INTO mdm_declaration_labels (apple_declaration_uuid, label_id) VALUES (?, ?)",
+			declA.DeclarationUUID, label.ID)
 		return err
 	})
 
@@ -1277,12 +1319,12 @@ func testLabelsSave(t *testing.T, db *Datastore) {
 	assert.Equal(t, label.Description, saved.Description)
 	assert.Equal(t, 1, saved.HostCount)
 
-	var configProfileLabelName string
-	ExecAdhocSQL(t, db, func(q sqlx.ExtContext) error {
-		return sqlx.GetContext(context.Background(), q, &configProfileLabelName,
-			"SELECT label_name FROM mdm_configuration_profile_labels WHERE label_id = ?", label.ID)
-	})
-	assert.Equal(t, label.Name, configProfileLabelName)
+	profLabels, err := db.listProfileLabelsForProfiles(context.Background(), nil, []string{profA.ProfileUUID}, nil, []string{declA.DeclarationUUID})
+	require.NoError(t, err)
+	require.Len(t, profLabels, 2)
+	for _, pl := range profLabels {
+		assert.Equal(t, label.Name, pl.LabelName, pl.ProfileUUID)
+	}
 }
 
 func testLabelsQueriesForLinuxPlatformLabel(t *testing.T, db *Datastore) {
@@ -1581,8 +1623,8 @@ func testDeleteLabel(t *testing.T, db *Datastore) {
 
 	ExecAdhocSQL(t, db, func(q sqlx.ExtContext) error {
 		_, err := q.ExecContext(ctx,
-			`INSERT INTO mdm_configuration_profile_labels (apple_profile_uuid, label_name, label_id) VALUES (?, ?, ?)`,
-			prof.ProfileUUID, l3.Name, l3.ID,
+			`INSERT INTO mdm_configuration_profile_labels (apple_profile_uuid, label_id) VALUES (?, ?)`,
+			prof.ProfileUUID, l3.ID,
 		)
 		return err
 	})
@@ -1607,8 +1649,8 @@ func testDeleteLabel(t *testing.T, db *Datastore) {
 
 	ExecAdhocSQL(t, db, func(q sqlx.ExtContext) error {
 		_, err := q.ExecContext(ctx,
-			`INSERT INTO mdm_declaration_labels (apple_declaration_uuid, label_name, label_id) VALUES (?, ?, ?)`,
-			decl.DeclarationUUID, l4.Name, l4.ID,
+			`INSERT INTO mdm_declaration_labels (apple_declaration_uuid, label_id) VALUES (?, ?)`,
+			decl.DeclarationUUID, l4.ID,
 		)
 		return err
 	})
