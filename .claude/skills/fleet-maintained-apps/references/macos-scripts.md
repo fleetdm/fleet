@@ -15,7 +15,7 @@ Fleet runs these scripts as root through fleetd, with the installer at `$INSTALL
 ## Generated scripts
 
 From the cask's artifacts and `zap`, the template produces:
-- **dmg**: `yes | hdiutil attach` (the `yes` answers a license agreement), `sudo cp -R` of the volume into `$TMPDIR`, which detaches and exits 1 if the copy fails, then a detach that retries and finally forces (a busy volume left attached after fleetd deletes the dmg fills disks).
+- **dmg**: `attach_dmg` (`diskutil image attach` on macOS 14 and later, where `hdiutil attach` is deprecated; `hdiutil` before that; both fed `yes` to answer a license agreement), `sudo cp -R` of the volume into `$TMPDIR`, which detaches and exits 1 if the copy fails, then `detach_dmg`, which retries and finally forces (a busy volume left attached after fleetd deletes the dmg fills disks). On macOS 14 and later the force is `diskutil unmount force` followed by an eject of the image's disk, since a forced unmount alone leaves the image attached.
 - **zip**: `ditto -x -k "$INSTALLER_PATH" "$TMPDIR" || exit 1`.
 - **pkg**: `installer -pkg "$TMPDIR/<name>"`, where the name is the server's `Content-Disposition` filename, which is also what fleetd names the download.
 - **app**: `quit_and_track_application '<id>' || exit 1`, move the old bundle aside, copy the new one, restore the old one if the copy fails, then `relaunch_application` if the app was running.
@@ -47,10 +47,10 @@ The one exception is a vendor installer that kills the app itself. Read its `pre
 
 ## Unpacking dmg, zip, and pkg
 
-- **`installer_format` must match the real file**, or the generated preamble fails before anything installs (`hdiutil attach` on a pkg: "image not recognized").
+- **`installer_format` must match the real file**, or the generated preamble fails before anything installs (attaching a pkg: "image not recognized" from `hdiutil`, "The disk image is corrupted" from `diskutil image`).
 - **Zips: `ditto -x -k`, never `unzip`.** Vendor zips made with `ditto -c -k` store extended attributes as AppleDouble `._*` files; `unzip` writes them into the bundle as real files and breaks the code signature ("sealed resource is missing or invalid"), and files whose signature lives in `com.apple.cs.*` xattrs lose it (Sublime Text). Check the `ditto` exit status.
 - **Nested formats**: a zip containing a dmg, or a dmg containing a pkg or zip, needs a custom script that unpacks each layer (`pd-install.sh`). Discover the inner file and app names at run time, so the script survives version bumps; leave the uninstall generated where it can be.
-- **Every path that mounts a dmg detaches it**, including failure paths, with the template's retry-then-force sequence. Check the staging copy's exit status.
+- **Every path that mounts a dmg detaches it**, including failure paths. Mount and detach with verbatim copies of the template's `attach_dmg` and `detach_dmg`, never `hdiutil` or `diskutil` directly (`TestCustomInstallScriptsUseCurrentDmgHelpers`). Check the staging copy's exit status.
 - **Large payloads** (multi-GB suites): copy straight from the mounted volume with `ditto` or `cp -R` rather than staging twice through `$TMPDIR`.
 - **A pkg whose `installer` never returns** (Mozilla VPN on one macOS release): run `installer` in the background with a bounded wait, quit any GUI its postinstall opened, then SIGTERM `installer` and exit 1, so fleetd doesn't hold the script for an hour.
 - **Installers that modify their own signed bundle in postinstall** (Topaz, Omnissa Horizon, WiFiman) fail Gatekeeper after install. There's no script fix; freeze or remove the app.
