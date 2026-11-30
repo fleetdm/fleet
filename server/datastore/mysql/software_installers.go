@@ -3908,6 +3908,15 @@ WHERE global_or_team_id = ? AND title_id = ? AND NOT (fleet_maintained_app_id <=
 				dropIDs = append(dropIDs, staleIDs...)
 			}
 
+			// Labels are written to installerID, which is the cached row when writtenFMARow is set.
+			var labelTarget *existingInstallerUpdateCheckResult
+			switch {
+			case writtenFMARow != nil:
+				labelTarget = writtenFMARow
+			case len(existing) > 0:
+				labelTarget = &existing[0]
+			}
+
 			// process the labels associated with that software installer
 			if len(installer.ValidatedLabels.ByName) == 0 {
 				// no label to apply, so just delete all existing labels if any
@@ -3916,10 +3925,10 @@ WHERE global_or_team_id = ? AND title_id = ? AND NOT (fleet_maintained_app_id <=
 					return ctxerr.Wrapf(ctx, err, "delete installer labels for %s", installer.Filename)
 				}
 
-				if n, _ := res.RowsAffected(); n > 0 && len(existing) > 0 {
+				if n, _ := res.RowsAffected(); n > 0 && labelTarget != nil {
 					// if it did delete a row, then the target changed so pending
 					// installs/uninstalls must be deleted
-					existing[0].IsMetadataModified = true
+					labelTarget.IsMetadataModified = true
 				}
 			} else {
 				// there are new labels to apply, delete only the obsolete ones
@@ -3936,15 +3945,15 @@ WHERE global_or_team_id = ? AND title_id = ? AND NOT (fleet_maintained_app_id <=
 				if err != nil {
 					return ctxerr.Wrapf(ctx, err, "delete installer labels not in list for %s", installer.Filename)
 				}
-				if n, _ := res.RowsAffected(); n > 0 && len(existing) > 0 {
+				if n, _ := res.RowsAffected(); n > 0 && labelTarget != nil {
 					// if it did delete a row, then the target changed so pending
 					// installs/uninstalls must be deleted
-					existing[0].IsMetadataModified = true
+					labelTarget.IsMetadataModified = true
 				}
 
 				excludeLabels := installer.ValidatedLabels.LabelScope == fleet.LabelScopeExcludeAny
 				requireAllLabels := installer.ValidatedLabels.LabelScope == fleet.LabelScopeIncludeAll
-				if len(existing) > 0 && !existing[0].IsMetadataModified {
+				if labelTarget != nil && !labelTarget.IsMetadataModified {
 					// load the remaining labels for that installer, so that we can detect
 					// if any label changed (if the counts differ, then labels did change,
 					// otherwise if the exclude/require all bool changed, the target did change).
@@ -3958,11 +3967,11 @@ WHERE global_or_team_id = ? AND title_id = ? AND NOT (fleet_maintained_app_id <=
 					}
 
 					if len(existingLabels) != len(labelIDs) {
-						existing[0].IsMetadataModified = true
+						labelTarget.IsMetadataModified = true
 					}
 					if len(existingLabels) > 0 && (existingLabels[0].Exclude != excludeLabels || existingLabels[0].RequireAll != requireAllLabels) {
 						// same labels are provided, but the include <-> exclude or require all changed
-						existing[0].IsMetadataModified = true
+						labelTarget.IsMetadataModified = true
 					}
 				}
 
