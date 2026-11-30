@@ -50,7 +50,7 @@ if (-not (Test-Path $dcu)) { $dcu = "$env:ProgramFiles\Dell\CommandUpdate\dcu-cl
 if (-not (Test-Path $dcu)) { Write-Output 'Dell Command | Update not installed'; exit 1 }
 
 & $dcu /applyUpdates -silent -reboot=disable -autoSuspendBitLocker=enable `
-  -updateType=bios,firmware,driver -outputLog=C:\Windows\Temp\dcu-apply.log
+  -updateType=bios,firmware,driver -outputLog=C:\ProgramData\Dell\dcu-apply.log
 $code = $LASTEXITCODE
 
 # 0 = success, 1 = restart required, 5 = restart pending, 500 = no updates
@@ -58,7 +58,7 @@ if ($code -in 0, 1, 5, 500) { exit 0 }
 exit $code
 ```
 
-BitLocker can ask for its recovery key after a BIOS update, which is a rough way to start a Monday, so `-autoSuspendBitLocker=enable` has it sit out the next restart. Add `-updateSeverity=security,critical` if you only want the urgent stuff, and see Dell's [CLI reference](https://www.dell.com/support/manuals/en-us/command-update/dcu_rg/command-line-interface-error-codes?guid=guid-fbb96b06-4603-423a-baec-cbf5963d8948&lang=en-us) for the other exit codes.
+BitLocker can ask for its recovery key after a BIOS update, which is a rough way to start a Monday, so `-autoSuspendBitLocker=enable` has it sit out the next restart. Dell's guide notes that with this option, a BIOS update restarts the PC on its own to finish, even with `-reboot=disable`, so give your users a heads-up. The log goes under `C:\ProgramData\Dell` because Dell Command | Update won't write logs to `C:\Windows` or `C:\Program Files`. Add `-updateSeverity=security,critical` if you only want the urgent stuff, and see Dell's [CLI reference](https://www.dell.com/support/manuals/en-us/command-update/dcu_rg/command-line-interface-error-codes?guid=guid-fbb96b06-4603-423a-baec-cbf5963d8948&lang=en-us) for the other exit codes.
 
 To see which PCs have fallen behind, start with a live report that lists each PC's model and BIOS version:
 
@@ -76,7 +76,7 @@ WHERE s.hardware_model != 'YOUR-MODEL'
 
 Fleet doesn't track Dell's latest BIOS for each model, so this policy is only as current as the version you type in. Bump it when Dell ships a new one, and if that turns into a chore, [talk to us](https://fleetdm.com/support).
 
-Set each BIOS policy's automation to **Run script** with `dell-update-bios-firmware-drivers.ps1`. Fleet runs it when a host starts failing and tries up to three times. Anything that needs a restart finishes the next time the user restarts.
+Set each BIOS policy's automation to **Run script** with `dell-update-bios-firmware-drivers.ps1`. Fleet runs it when a host starts failing and tries up to three times. Driver and firmware updates that need a restart finish the next time the user restarts. BIOS updates restart the PC themselves, as noted above.
 
 > **Note:** Fleet stops a script after 5 minutes by default, and BIOS downloads can take longer. Raise [`script_execution_timeout`](https://fleetdm.com/docs/configuration/agent-configuration#script-execution-timeout) in the fleet's agent options, for example to `1800` seconds.
 
@@ -86,19 +86,28 @@ BIOS settings decide what a PC trusts and what it's willing to start from, so a 
 
 ```powershell
 $cctk = "${env:ProgramFiles(x86)}\Dell\Command Configure\X86_64\cctk.exe"
+if (-not (Test-Path $cctk)) { Write-Output 'Dell Command | Configure not installed'; exit 1 }
 $pw = '$FLEET_SECRET_BIOS_PASSWORD'
 
-& $cctk --SecureBoot=Enabled --TpmSecurity=Enabled --TpmActivation=Enabled `
-  --Virtualization=Enabled --VtForDirectIo=Enabled --UefiNwStack=Disabled `
-  --UefiBootPathSecurity=AlwaysExceptInternalHdd "--ValSetupPwd=$pw"
-exit $LASTEXITCODE
+$failed = 0
+foreach ($s in '--SecureBoot=Enabled', '--TpmSecurity=Enabled', '--Virtualization=Enabled',
+               '--VtForDirectIo=Enabled', '--UefiNwStack=Disabled',
+               '--UefiBootPathSecurity=AlwaysExceptInternalHdd') {
+  & $cctk $s "--ValSetupPwd=$pw"
+  if ($LASTEXITCODE -ne 0) { Write-Output "$s -> $LASTEXITCODE"; $failed = 1 }
+}
+exit $failed
 ```
 
 `$FLEET_SECRET_BIOS_PASSWORD` is the `BIOS_PASSWORD` variable from the prerequisites. Scripts refer to custom variables with a `FLEET_SECRET_` prefix, and Fleet fills in the real password before the script reaches the PC. If you don't use a BIOS password, drop `$pw` and `--ValSetupPwd`.
 
-The script turns on Secure Boot (only trusted, signed software gets to start the PC), the TPM (a tiny chip that guards encryption keys), and virtualization. It also turns off PXE boot, which starts the PC from the network.
+The script turns on Secure Boot (only trusted, signed software gets to start the PC), the TPM (a tiny chip that guards encryption keys), and virtualization. It also turns off PXE boot, which starts the PC from the network. It sets one option at a time, so an option one model doesn't have won't stop the rest, and the script output names any option that failed.
 
-Dell has no single switch for USB boot, so `--UefiBootPathSecurity=AlwaysExceptInternalHdd` asks for the BIOS admin password before booting from anything but the internal drive. A stranger with a USB stick gets a password prompt and not much else. For other settings worth turning on, see Dell's [security profile](https://www.dell.com/support/manuals/en-us/command-configure/dcc_5.x_ref_guide/security-profile?guid=guid-66ba0e99-ad94-42f0-a162-00a673fd138e).
+The script leaves TPM activation alone. Dell only lets `cctk` activate a TPM that nothing has taken ownership of yet, and Windows owns it on any PC that's in use.
+
+Turning on Secure Boot can leave a PC unable to start if it boots in legacy (BIOS) mode, or if it runs Linux with unsigned drivers. Try the script on one PC of each model before you attach it to a policy.
+
+Dell Command | Configure has no single option for USB boot, so `--UefiBootPathSecurity=AlwaysExceptInternalHdd` asks for the BIOS admin password before booting from anything but the internal drive. A stranger with a USB stick gets a password prompt and not much else. For other settings worth turning on, see Dell's [security profile](https://www.dell.com/support/manuals/en-us/command-configure/dcc_5.x_ref_guide/security-profile?guid=guid-66ba0e99-ad94-42f0-a162-00a673fd138e).
 
 To check each setting, add a policy. On Dells from 2018 on, [`wmi_bios_info`](https://fleetdm.com/tables/wmi_bios_info) reads BIOS settings by the same names `cctk` uses:
 
@@ -106,7 +115,7 @@ To check each setting, add a policy. On Dells from 2018 on, [`wmi_bios_info`](ht
 SELECT 1 FROM wmi_bios_info WHERE name = 'UefiNwStack' AND value = 'Disabled';
 ```
 
-Older Dells can use different names, so run `SELECT name, value FROM wmi_bios_info;` as a live report on one PC of each model first. Secure Boot and the TPM have their own tables:
+Older Dells, and any Dell with Dell Command | Monitor installed, use a different set of names, so run `SELECT name, value FROM wmi_bios_info;` as a live report on one PC of each model first. Secure Boot and the TPM have their own tables:
 
 ```sql
 SELECT 1 FROM secureboot WHERE secure_boot = 1;
@@ -133,9 +142,9 @@ if (-not (Test-Path $exe)) { Write-Output 'Dell Trusted Device console not found
 exit $LASTEXITCODE
 ```
 
-Dell retired this console in 6.1. On newer versions, download the Trusted Device Agent Scripts from [Dell](https://www.dell.com/support/home/en-us/product-support/product/trusted-device/drivers) and upload `Get-TrustedDeviceResults.ps1`. It's the [same script Dell gives Intune customers](https://www.dell.com/support/kbdoc/en-us/000222830/capture-dell-trusted-device-telemetry-with-microsoft-intune), and the `TrustedDeviceComplianceRules.json` beside it says which results pass.
+Dell deprecated this console in 6.1. On newer versions, download the Trusted Device Agent Scripts from [Dell](https://www.dell.com/support/home/en-us/product-support/product/trusted-device/drivers) and upload `Get-TrustedDeviceResults.ps1`. It's the [same script Dell gives Intune customers](https://www.dell.com/support/kbdoc/en-us/000222830/capture-dell-trusted-device-telemetry-with-microsoft-intune). Dell built it for Intune's compliance checks: it reports the results, and Intune decides whether they pass using the `TrustedDeviceComplianceRules.json` beside it. So don't count on it failing when verification fails. Read its output, or add a few lines that `exit 1` when a result breaks those rules.
 
-To check every Dell at once, filter **Hosts** by the **Dell** label, select them all, click **Run script**, and choose **Run now** or **Schedule for later**. A failed verification shows up as a failed script run.
+To check every Dell at once, filter **Hosts** by the **Dell** label, select them all, click **Run script**, and choose **Run now** or **Schedule for later**. With the 2.1 through 6.0 script, a failed verification shows up as a failed script run.
 
 ## Step 6: Do the same on Linux
 
@@ -159,10 +168,17 @@ For settings, upload `dell-bios-security-settings.sh`, which sets the same optio
 
 ```bash
 #!/bin/bash
+cctk=/opt/dell/dcc/cctk
+[ -x "$cctk" ] || { echo 'Dell Command | Configure not installed'; exit 1; }
 pw='$FLEET_SECRET_BIOS_PASSWORD'
-/opt/dell/dcc/cctk --SecureBoot=Enabled --TpmSecurity=Enabled --TpmActivation=Enabled \
-  --Virtualization=Enabled --VtForDirectIo=Enabled --UefiNwStack=Disabled \
-  --UefiBootPathSecurity=AlwaysExceptInternalHdd "--ValSetupPwd=$pw"
+
+failed=0
+for s in --SecureBoot=Enabled --TpmSecurity=Enabled --Virtualization=Enabled \
+         --VtForDirectIo=Enabled --UefiNwStack=Disabled \
+         --UefiBootPathSecurity=AlwaysExceptInternalHdd; do
+  "$cctk" "$s" "--ValSetupPwd=$pw" || { echo "$s failed"; failed=1; }
+done
+exit "$failed"
 ```
 
 Attach it to Linux copies of the step 4 policies. Those read settings through the kernel's [`dell-wmi-sysman`](https://kernel.org/doc/Documentation/ABI/testing/sysfs-class-firmware-attributes) driver, which shows each BIOS setting as a small file for `file_lines` to read, like this one:
@@ -194,7 +210,7 @@ labels:
     label_membership_type: dynamic
 ```
 
-Keep the labels you already have in that list, since GitOps removes labels that aren't listed. Everything else goes in a fleet file, the YAML file for one fleet. Any script a policy runs must also be listed under `controls.scripts`. Here's a start on `fleets/workstations.yml`. The remaining Windows and Linux policies follow the same shape.
+Keep the labels you already have in that list, since GitOps removes labels that aren't listed. Everything else goes in a fleet file, the YAML file for one fleet. Any script a policy runs must also be listed under `controls.scripts`. GitOps clears any top-level key a fleet file leaves out, such as `reports` or `settings`, so merge this into your existing file instead of replacing it. Here's a start on `fleets/workstations.yml`. The remaining Windows and Linux policies follow the same shape.
 
 ```yaml
 name: Workstations

@@ -48,10 +48,12 @@ In **Controls** > **Scripts**, upload `lenovo-update-bios-firmware-drivers.ps1`:
 $tvsu = "${env:ProgramFiles(x86)}\Lenovo\System Update\tvsu.exe"
 if (-not (Test-Path $tvsu)) { Write-Output 'Lenovo System Update not installed'; exit 1 }
 Start-Process -FilePath $tvsu -Wait -ArgumentList `
-  '/CM -search A -action INSTALL -packagetypes 2,3,4 -includerebootpackages 3 -noreboot -noicon -nolicense'
+  '/CM -search A -action INSTALL -packagetypes 2,3,4 -includerebootpackages 3,5 -noreboot -noicon -nolicense'
 ```
 
-It installs driver, BIOS, and firmware updates (`-packagetypes 2,3,4`), including ones that need a restart (`-includerebootpackages 3`). The restart itself is left to the person at the keyboard (`-noreboot`), so nobody's laptop reboots in the middle of a meeting. Lenovo's [command-line reference](https://docs.lenovocdrt.com/guides/sus/su_dg/su_dg_ch5/) covers the reboot types this script skips.
+It installs driver, BIOS, and firmware updates (`-packagetypes 2,3,4`), including ones that need a restart (`-includerebootpackages 3,5`). The 5 matters: Lenovo marks BIOS updates as reboot type 5, and System Update skips them without it.
+
+For type 3 updates, `-noreboot` leaves the restart to the person at the keyboard, so nobody's laptop reboots in the middle of a meeting. Type 5 updates don't wait. System Update shows a countdown and then restarts the PC, so let your users know before you turn this on. Lenovo's [command-line reference](https://docs.lenovocdrt.com/guides/sus/su_dg/su_dg_ch5/) covers each reboot type.
 
 ### Catch an outdated BIOS
 
@@ -61,7 +63,7 @@ To spot a BIOS that's fallen behind, first run this as a live report (a one-off 
 SELECT s.hardware_model, p.version, p.date FROM system_info s, platform_info p;
 ```
 
-Then add a policy for each model, also targeted at **Lenovo**. Use the model name exactly as the report shows it, and the minimum BIOS version from Lenovo's support page:
+Then add a policy for each model, also targeted at **Lenovo**. Use the model name exactly as the report shows it. Write the minimum BIOS version the way the report shows it too, BIOS ID and all, for example `N32ET86W (1.62 )`. Lenovo's support page and BIOS readme list both parts. With only `1.62`, `version_compare` treats every PC as up to date:
 
 ```sql
 SELECT 1 FROM system_info s, platform_info p
@@ -73,7 +75,7 @@ Other models pass automatically, so each policy only judges its own. Fleet doesn
 
 ### Connect the policy to the script
 
-Click each BIOS policy's **Automation** column, choose **Run script**, pick the script, and click **Save**. When a host starts failing, Fleet runs the script, and tries again up to twice if it doesn't work.
+Click each BIOS policy's **Automation** column, choose **Run script**, pick the script, and click **Save**. When a host starts failing, Fleet runs the script. Lenovo doesn't document System Update's exit codes, so the script only reports a failure when System Update is missing. To see whether an update landed, check the BIOS policy after the PC restarts.
 
 > **Note:** Fleet stops a script after 300 seconds by default, and driver downloads can take longer. Raise [`script_execution_timeout`](https://fleetdm.com/docs/configuration/agent-configuration#script-execution-timeout) in your agent options, for example to `1800`.
 
@@ -84,28 +86,36 @@ An up-to-date BIOS still needs the right settings, or Secure Boot and the TPM ar
 Upload `lenovo-bios-security-settings.ps1`. It turns on Secure Boot, the TPM, and virtualization, and turns off the UEFI network stacks, which turns off network (PXE) boot, where a PC starts from a server instead of its own disk:
 
 ```powershell
-$set = Get-WmiObject -Class Lenovo_SetBiosSetting -Namespace root\wmi
+$set  = Get-WmiObject -Class Lenovo_SetBiosSetting -Namespace root\wmi
 $save = Get-WmiObject -Class Lenovo_SaveBiosSettings -Namespace root\wmi
+$sel  = Get-WmiObject -Class Lenovo_GetBiosSelections -Namespace root\wmi
 $pw = '$FLEET_SECRET_BIOS_PASSWORD'
 
-foreach ($s in 'SecureBoot,Enable', 'SecurityChip,Enable', 'VirtualizationTechnology,Enable',
+$tpm = if (($sel.GetBiosSelections('SecurityChip').Selections -split ',') -contains 'Active') { 'Active' } else { 'Enable' }
+$cpu = (Get-CimInstance Win32_Processor | Select-Object -First 1).Manufacturer
+$vt = if ($cpu -eq 'AuthenticAMD') { 'AmdVt' } else { 'VirtualizationTechnology' }
+
+$failed = $false
+foreach ($s in 'SecureBoot,Enable', "SecurityChip,$tpm", "$vt,Enable",
                'IPv4NetworkStack,Disable', 'IPv6NetworkStack,Disable') {
   $r = $set.SetBiosSetting($s).return
-  if ($r -ne 'Success') { Write-Output "$s -> $r"; exit 1 }
+  if ($r -ne 'Success') { Write-Output "$s -> $r"; $failed = $true }
 }
 (Get-WmiObject -Class Lenovo_WmiOpcodeInterface -Namespace root\wmi).WmiOpcodeInterface("WmiOpcodePasswordAdmin:$pw;") | Out-Null
 $r = $save.SaveBiosSettings().return
 Write-Output "Save -> $r"
-if ($r -ne 'Success') { exit 1 }
+if ($failed -or $r -ne 'Success') { exit 1 }
 ```
 
-Following Lenovo's WMI guide, the script sets the values, then gives the password, then saves. Fleet swaps in the real password for `$FLEET_SECRET_BIOS_PASSWORD` before the script reaches the device. If you don't use a supervisor password, drop `$pw` and the `WmiOpcodeInterface` line.
+Following Lenovo's WMI guide, the script sets the values, then gives the password, then saves. If one setting doesn't take, it still saves the rest and reports the one that failed. Fleet swaps in the real password for `$FLEET_SECRET_BIOS_PASSWORD` before the script reaches the device. If you don't use a supervisor password, drop `$pw` and the `WmiOpcodeInterface` line. This password format is for ThinkPads from 2020 on. Older ThinkPads take the password differently, as Lenovo's WMI guide describes.
 
-The setting names come from Lenovo's [ThinkPad BIOS settings reference](https://docs.lenovocdrt.com/ref/bios/bios_guide/). `SecurityChip` is Lenovo's name for the TPM. On AMD models, use `AmdVt` instead of `VirtualizationTechnology`. ThinkCentre and ThinkStation PCs use different names altogether. Already have a Think BIOS Config Tool setup from Intune? You can keep it. The tool is a PowerShell module, so a Fleet script can run it.
+The setting names come from Lenovo's [ThinkPad BIOS settings reference](https://docs.lenovocdrt.com/ref/bios/bios_guide/). `SecurityChip` is Lenovo's name for the TPM. It takes `Active` on PCs with a separate TPM chip and `Enable` on PCs with a TPM built into the processor, so the script asks the PC which one it accepts. AMD models call virtualization `AmdVt`, so the script picks the name by CPU. Already have a Think BIOS Config Tool setup from Intune? You can keep it. Version 2 is built on a PowerShell module, `Lenovo.BIOS.Config`, so a Fleet script can run it.
 
-If your team reimages PCs over the network, that stops working once the stacks are off, so try the script on one PC of each model first. USB boot doesn't have its own switch on Lenovo PCs. It's part of `BootOrder`, which this script leaves alone.
+ThinkCentre and ThinkStation PCs use different names and values (for example, `Enabled` instead of `Enable`), so this script is for ThinkPads.
 
-To check each setting, first run `SELECT name, value FROM wmi_bios_info;` as a live report on one PC of each model to see the exact names and values. Then add a policy targeted at **Lenovo** that reads the setting from [`wmi_bios_info`](https://fleetdm.com/tables/wmi_bios_info):
+Turning on Secure Boot can leave a PC unable to start if it boots in legacy (BIOS) mode. If your team reimages PCs over the network, that stops working once the stacks are off. Try the script on one PC of each model first. USB boot doesn't have its own switch on current ThinkPads. It's part of `BootOrder`, which this script leaves alone.
+
+To check each setting, first run `SELECT name, value FROM wmi_bios_info;` as a live report on one PC of each model to see the exact names and values. Then add a policy targeted at **Lenovo** that reads the setting from [`wmi_bios_info`](https://fleetdm.com/tables/wmi_bios_info). On ThinkCentre and ThinkStation PCs, each setting also carries a list of its allowed values, which `wmi_bios_info` can't read yet, so these policies always fail there. Use the `secureboot` and `tpm_info` policies below for those PCs:
 
 ```sql
 SELECT 1 FROM wmi_bios_info WHERE name = 'VirtualizationTechnology' AND value = 'Enable';
@@ -149,17 +159,24 @@ Then upload `lenovo-bios-security-settings.sh`, which sets most of the same sett
 
 ```bash
 #!/bin/bash
-set -e
 base=/sys/class/firmware-attributes/thinklmi
 pw='$FLEET_SECRET_BIOS_PASSWORD'
 echo "$pw" > "$base/authentication/Admin/current_password"
-echo Enable > "$base/attributes/SecureBoot/current_value"
-echo Enable > "$base/attributes/VirtualizationTechnology/current_value"
-echo Disable > "$base/attributes/IPv4NetworkStack/current_value"
-echo Disable > "$base/attributes/IPv6NetworkStack/current_value"
+
+failed=0
+for s in SecureBoot=Enable VirtualizationTechnology=Enable AmdVt=Enable \
+         IPv4NetworkStack=Disable IPv6NetworkStack=Disable; do
+  f="$base/attributes/${s%%=*}/current_value"
+  [ -e "$f" ] || continue
+  [ "$(cat "$f")" = "${s#*=}" ] && continue
+  echo "${s#*=}" > "$f" || { echo "$s failed"; failed=1; }
+done
+exit "$failed"
 ```
 
-Drop the two password lines if you don't use one. The driver can turn Secure Boot on but not off, which is the direction you want anyway. The `secureboot` policy from step 3 works on Linux too. For other settings, read the file with `file_lines`:
+Drop the two password lines if you don't use one. The script skips settings a model doesn't have (`AmdVt` is AMD-only and `VirtualizationTechnology` is Intel-only) and settings that are already right. Skipping matters because the driver saves after every change, and the kernel docs warn that Lenovo limits how many times a setting can be saved.
+
+The driver can turn Secure Boot on but not off, which is the direction you want anyway. It also means you can't undo it remotely, and a Linux PC with unsigned drivers, such as NVIDIA's, may stop loading them. Try it on one PC first. The `secureboot` policy from step 3 works on Linux too. For other settings, read the file with `file_lines`:
 
 ```sql
 SELECT 1 FROM file_lines
@@ -180,7 +197,7 @@ labels:
     label_membership_type: dynamic
 ```
 
-Merge it into your existing `labels`, since GitOps deletes any label that isn't listed. Everything else goes in a fleet file. A fleet is Fleet's name for a group of hosts, and each one gets its own YAML file. Every script a policy runs must also be listed in that fleet's `controls.scripts`. A fleet file for your workstations might look like this:
+Merge it into your existing `labels`, since GitOps deletes any label that isn't listed. Everything else goes in a fleet file. A fleet is Fleet's name for a group of hosts, and each one gets its own YAML file. Every script a policy runs must also be listed in that fleet's `controls.scripts`. GitOps clears any top-level key a fleet file leaves out, such as `reports` or `settings`, so merge this into your existing file instead of replacing it. A fleet file for your workstations might look like this:
 
 ```yaml
 name: Workstations

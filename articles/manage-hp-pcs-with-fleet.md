@@ -27,7 +27,7 @@ Every policy in this guide should target this label. When you save one, set **Ta
 
 ## Step 2: Keep the BIOS, firmware, and drivers up to date
 
-The BIOS is the small program that starts the PC before Windows does, and like everything else, it needs patches. HP has a tool that finds and installs them, along with firmware and driver updates, called [HP Image Assistant](https://ftp.hp.com/pub/caps-softpaq/cmit/whitepapers/HPIAUserGuide2.pdf) (HPIA). It has no documented way to install without someone clicking through it, so this script uses HP's PowerShell toolkit, the [Client Management Script Library](https://developers.hp.com/hp-client-management/doc/client-management-script-library) (CMSL), to set HPIA up the first time it runs. After that, HPIA does the updating.
+The BIOS is the small program that starts the PC before Windows does, and like everything else, it needs patches. HP has a tool that finds and installs them, along with firmware and driver updates, called [HP Image Assistant](https://ftp.hp.com/pub/caps-softpaq/cmit/whitepapers/HPIAUserGuide2.pdf) (HPIA). HPIA ships as a self-extracting package meant to be unpacked by hand, so this script uses HP's PowerShell toolkit, the [Client Management Script Library](https://developers.hp.com/hp-client-management/doc/client-management-script-library) (CMSL), to unpack it silently the first time it runs. After that, HPIA does the updating.
 
 Go to **Controls** > **Scripts** and upload `hp-update-bios-firmware-drivers.ps1`:
 
@@ -36,9 +36,14 @@ $ErrorActionPreference = 'Stop'
 $hpia = 'C:\ProgramData\HP\HPIA'
 
 if (-not (Get-Module -ListAvailable -Name HPCMSL)) {
+  [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
   Install-PackageProvider -Name NuGet -Force | Out-Null
   Set-PSRepository -Name PSGallery -InstallationPolicy Trusted
-  Install-Module -Name HPCMSL -AcceptLicense
+  # Windows PowerShell's built-in PowerShellGet doesn't know -AcceptLicense, so update it
+  # and install HPCMSL from a new process that loads the newer version.
+  Install-Module -Name PowerShellGet -Force
+  powershell.exe -NoProfile -Command 'Install-Module -Name HPCMSL -AcceptLicense -Force'
+  if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 }
 if (-not (Test-Path "$hpia\HPImageAssistant.exe")) {
   Import-Module HPCMSL
@@ -48,12 +53,13 @@ if (-not (Test-Path "$hpia\HPImageAssistant.exe")) {
 $p = Start-Process -FilePath "$hpia\HPImageAssistant.exe" -Wait -PassThru -ArgumentList `
   "/Operation:Analyze /Action:Install /Category:BIOS,Firmware,Drivers /Selection:All /Silent /ReportFolder:$hpia\Report /SoftPaqDownloadFolder:$hpia\SoftPaqs"
 
-# 0 = success, 256 = nothing to install, 3010 = installed, restart required
-if ($p.ExitCode -in 0, 256, 3010) { exit 0 }
+# 0 = success, 256 = no recommendations, 257 = none in the chosen categories,
+# 3010 = installed, restart required
+if ($p.ExitCode -in 0, 256, 257, 3010) { exit 0 }
 exit $p.ExitCode
 ```
 
-If your PCs have a BIOS password, HPIA reads it from a file, so make one with HP's `HpqPswd.exe` and add `/BIOSPwdFile:` followed by its path to the HPIA arguments above.
+If your PCs have a BIOS password, add `$env:HPIA_BIOS_PW = '$FLEET_SECRET_BIOS_PASSWORD'` above `Start-Process`, and add `/BIOSPwdEnv:HPIA_BIOS_PW` to the HPIA arguments. HPIA reads the password from that environment variable, so you don't need a password file from HP's `HpqPswd.exe`.
 
 Some PCs will fall behind anyway, and a policy will tell you which. A policy is a yes-or-no question Fleet asks each host on a schedule, and a host that answers "no" fails. To see which models and BIOS versions you have, run this as a live report, which asks your hosts right now:
 
@@ -61,7 +67,7 @@ Some PCs will fall behind anyway, and a policy will tell you which. A policy is 
 SELECT s.hardware_model, p.version, p.date FROM system_info s, platform_info p;
 ```
 
-Then go to **Policies**, select your fleet, and click **Add policy**. Add one policy per model, using the model name from the live report and HP's minimum version, written the way your hosts report it:
+Then go to **Policies**, select your fleet, and click **Add policy**. Add one policy per model, using the model name from the live report and HP's minimum version. Write the version exactly the way the live report shows it, prefix and all (for example, `S91 Ver. 01.13.01`, not `01.13.01`). With only the number, `version_compare` treats every PC as up to date:
 
 ```sql
 SELECT 1 FROM system_info s, platform_info p
@@ -82,29 +88,48 @@ A handful of BIOS settings do most of the work of keeping a PC honest. Secure Bo
 ```powershell
 $ErrorActionPreference = 'Stop'
 if (-not (Get-Module -ListAvailable -Name HPCMSL)) {
+  [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
   Install-PackageProvider -Name NuGet -Force | Out-Null
   Set-PSRepository -Name PSGallery -InstallationPolicy Trusted
-  Install-Module -Name HPCMSL -AcceptLicense
+  # Windows PowerShell's built-in PowerShellGet doesn't know -AcceptLicense, so update it
+  # and install HPCMSL from a new process that loads the newer version.
+  Install-Module -Name PowerShellGet -Force
+  powershell.exe -NoProfile -Command 'Install-Module -Name HPCMSL -AcceptLicense -Force'
+  if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 }
 Import-Module HPCMSL
 $pw = '$FLEET_SECRET_BIOS_PASSWORD'
 
+$cpu = (Get-CimInstance Win32_Processor | Select-Object -First 1).Manufacturer
+$vt = if ($cpu -eq 'GenuineIntel') { 'Virtualization Technology (VTx)' } else { 'SVM CPU Virtualization' }
+
 $settings = [ordered]@{
   'Secure Boot'                         = 'Enable'
   'TPM State'                           = 'Enable'
-  'Virtualization Technology (VTx)'     = 'Enable'
+  $vt                                   = 'Enable'
   'Network (PXE) Boot'                  = 'Disable'
   'USB Storage Boot'                    = 'Disable'
   'Sure Start BIOS Settings Protection' = 'Enable'
 }
+$failed = $false
 foreach ($name in $settings.Keys) {
-  Set-HPBIOSSettingValue -Name $name -Value $settings[$name] -Password $pw
+  try { $null = Get-HPBIOSSetting -Name $name }
+  catch { Write-Output "$name -> not on this model, skipped"; continue }
+  try { Set-HPBIOSSettingValue -Name $name -Value $settings[$name] -Password $pw }
+  catch { Write-Output "$name -> $($_.Exception.Message)"; $failed = $true }
 }
+if ($failed) { exit 1 }
 ```
 
-Fleet swaps in the real password for `$FLEET_SECRET_BIOS_PASSWORD` before the script reaches the device. If your PCs don't have a BIOS password, drop `$pw` and the `-Password` argument.
+Fleet swaps in the real password for `$FLEET_SECRET_BIOS_PASSWORD` before the script reaches the device. If your PCs don't have a BIOS password, drop `$pw`, the `-Password` argument, and the `Sure Start BIOS Settings Protection` line, because HP only allows that setting when an admin password is set.
 
-The setting names come from HP's [BIOS administration guide](https://kaas.hpcloud.hp.com/pdf-public/pdf_12904670_en-US-1.pdf), and they're case sensitive, parentheses and all. `Virtualization Technology (VTx)` only exists on Intel models, and `Sure Start BIOS Settings Protection` needs a BIOS admin password set.
+The setting names come from HP's [BIOS administration guide](https://kaas.hpcloud.hp.com/pdf-public/pdf_12904670_en-US-1.pdf), and they're case sensitive, parentheses and all. Not every model has every setting, so the script skips the ones a PC doesn't have and keeps going:
+
+- `Virtualization Technology (VTx)` is for Intel models. AMD models call it `SVM CPU Virtualization`, so the script picks the name by CPU.
+- `TPM State` only exists on 2025 and earlier models. HP also marks it as needing someone at the keyboard to confirm the change at the next restart.
+- Older models with legacy boot support use `Configure Legacy Support and Secure Boot` instead of `Secure Boot`. Run `Get-HPBIOSSettingsList` on one of them to see the values it takes, and add that setting if you have older PCs.
+
+Turning on Secure Boot can leave a PC unable to start if it boots in legacy (BIOS) mode, so try the script on one PC of each model before you attach it to a policy.
 
 To check each setting, add a policy. On HP PCs, the [`wmi_bios_info`](https://fleetdm.com/tables/wmi_bios_info) table reads BIOS settings by HP's names:
 
@@ -163,7 +188,7 @@ Sure Start has a long memory. The events stay in the log, and if someone clears 
 
 CMSL, HPIA, and Sure Start's event reporting are Windows-only, and the scripts above are written for Windows. Each policy automation runs one script, so your Linux PCs need a script and a policy of their own.
 
-For firmware, HP [recommends fwupd](https://ftp.ext.hp.com/pub/caps-softpaq/cmit/linuxtools/HP_LinuxTools.html) over its own Linux flash tool. [fwupd](https://fwupd.github.io/libfwupdplugin/fwupdmgr.html) installs firmware from the [Linux Vendor Firmware Service](https://fwupd.org/), a shared library of updates that hardware makers publish to. Upload `linux-update-firmware.sh`, add a Linux copy of the BIOS version policy from step 2, and attach the script to it:
+For firmware, HP [recommends fwupd](https://ftp.ext.hp.com/pub/caps-softpaq/cmit/linuxtools/HP_Linux_Tools_Users_Guide.pdf) over its own Linux flash tool. [fwupd](https://fwupd.github.io/libfwupdplugin/fwupdmgr.html) installs firmware from the [Linux Vendor Firmware Service](https://fwupd.org/), a shared library of updates that hardware makers publish to. Upload `linux-update-firmware.sh`, add a Linux copy of the BIOS version policy from step 2, and attach the script to it:
 
 ```bash
 #!/bin/bash
@@ -176,7 +201,7 @@ if [ "$rc" -eq 2 ]; then exit 0; fi
 exit "$rc"
 ```
 
-For BIOS settings, HP's own Linux tools are experimental and need Secure Boot turned off unless you sign their kernel module, which rather defeats the purpose. The kernel's [`hp-bioscfg`](https://kernel.org/doc/Documentation/ABI/testing/sysfs-class-firmware-attributes) driver is easier. It gives each setting a folder, named the way HP names it, under `/sys/class/firmware-attributes/hp-bioscfg/attributes/`. To check a setting, read its `current_value` file with the `file_lines` table (the `secureboot` policy from step 3 works here too):
+For BIOS settings, HP's own [Linux tools](https://ftp.ext.hp.com/pub/caps-softpaq/cmit/linuxtools/HP_Linux_Tools_Users_Guide.pdf) are experimental and need Secure Boot turned off unless you sign their kernel module, which rather defeats the purpose. The kernel's [`hp-bioscfg`](https://kernel.org/doc/Documentation/ABI/testing/sysfs-class-firmware-attributes) driver is easier. It arrived in Linux 6.6, so older kernels, like the ones RHEL 9 and Ubuntu 22.04 ship by default, don't have it. It gives each setting a folder, named the way HP names it, under `/sys/class/firmware-attributes/hp-bioscfg/attributes/`. To check a setting, read its `current_value` file with the `file_lines` table (the `secureboot` policy from step 3 works here too):
 
 ```sql
 SELECT 1 FROM file_lines
@@ -184,7 +209,7 @@ WHERE path = '/sys/class/firmware-attributes/hp-bioscfg/attributes/Network (PXE)
   AND line = 'Disable';
 ```
 
-To change a setting, write the new value to that same file. If a BIOS admin password is set, write it to `/sys/class/firmware-attributes/hp-bioscfg/authentication/` first, as the [kernel docs](https://kernel.org/doc/Documentation/ABI/testing/sysfs-class-firmware-attributes) describe. Try it on one PC before you roll it out, and if Linux gives you trouble, [let us know](https://fleetdm.com/support) and we'll help.
+To change a setting, write the new value to that same file. If a BIOS admin password is set, write it to `/sys/class/firmware-attributes/hp-bioscfg/authentication/Setup Password/current_password` first, and write an empty value there when you're done, as the [kernel docs](https://kernel.org/doc/Documentation/ABI/testing/sysfs-class-firmware-attributes) describe. Try it on one PC before you roll it out, and if Linux gives you trouble, [let us know](https://fleetdm.com/support) and we'll help.
 
 ## Manage it with GitOps
 
@@ -197,7 +222,7 @@ labels:
     label_membership_type: dynamic
 ```
 
-Add it to the `labels` you already have, since GitOps removes any label that isn't listed. Everything else goes in a fleet file, here `fleets/workstations.yml`. Each script an automation runs must also be listed in that fleet's `controls.scripts`:
+Add it to the `labels` you already have, since GitOps removes any label that isn't listed. Everything else goes in a fleet file, here `fleets/workstations.yml`. Each script an automation runs must also be listed in that fleet's `controls.scripts`. GitOps clears any top-level key a fleet file leaves out, such as `settings`, so merge this into your existing file instead of replacing it:
 
 ```yaml
 name: Workstations
