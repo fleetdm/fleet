@@ -3560,13 +3560,16 @@ func (ds *Datastore) UpdateOrDeleteHostMDMAppleProfile(ctx context.Context, prof
 		}
 		if ignoreError ||
 			(*profile.Status == fleet.MDMDeliveryVerifying || *profile.Status == fleet.MDMDeliveryVerified) {
-			if _, err := ds.writer(ctx).ExecContext(ctx, `
+			// In one transaction so a failed refresh keeps the row, and a retried report can find it and refresh again.
+			return ds.withRetryTxx(ctx, func(tx sqlx.ExtContext) error {
+				if _, err := tx.ExecContext(ctx, `
           DELETE FROM host_mdm_apple_profiles
           WHERE host_uuid = ? AND command_uuid = ?
         `, profile.HostUUID, profile.CommandUUID); err != nil {
-				return err
-			}
-			return appleProfilesStatusRollup.refreshDB(ctx, ds.writer(ctx), []string{profile.HostUUID}, false)
+					return err
+				}
+				return appleProfilesStatusRollup.refreshDB(ctx, tx, []string{profile.HostUUID}, false)
+			})
 		}
 	}
 
