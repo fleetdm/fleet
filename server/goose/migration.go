@@ -119,7 +119,7 @@ func ValidateTitle(title string) error {
 		}
 	}
 	if words >= 2 && capitalized == words {
-		return fmt.Errorf("migration title must be in sentence case, not title case: %q", title)
+		return fmt.Errorf("migration title must be in sentence case, not title case: %q (if it only names a proper noun, add a lowercase word, e.g. \"Update Microsoft Defender settings\")", title)
 	}
 	return nil
 }
