@@ -6664,7 +6664,7 @@ policies:
     install_software: true
     force_patch: true
 `,
-			wantErrs: []string{`Couldn't apply policy "Chrome up to date": If "force_patch" is true, "install_software" can't be set.`},
+			wantErrs: []string{`Couldn't apply policy "Chrome up to date": If "force_patch" is set, "install_software" can't be set.`},
 			wantLog:  `[!] The "policies.install_software" key is deprecated. Use "policies.force_patch" instead.`,
 		},
 		{
@@ -6679,7 +6679,7 @@ policies:
     install_software: true
     force_patch: false
 `,
-			wantErrs: []string{`Couldn't apply policy "Chrome up to date": If "force_patch" is true, "install_software" can't be set.`},
+			wantErrs: []string{`Couldn't apply policy "Chrome up to date": If "force_patch" is set, "install_software" can't be set.`},
 		},
 		{
 			name:     "install_software true with force_patch false and patch_when_closed is rejected",
@@ -6694,7 +6694,7 @@ policies:
     force_patch: false
     patch_when_closed: true
 `,
-			wantErrs: []string{`Couldn't apply policy "Chrome up to date": If "force_patch" is true, "install_software" can't be set.`},
+			wantErrs: []string{`Couldn't apply policy "Chrome up to date": If "force_patch" is set, "install_software" can't be set.`},
 		},
 		{
 			name:     "install_software false together with notify_before_patching is rejected",
