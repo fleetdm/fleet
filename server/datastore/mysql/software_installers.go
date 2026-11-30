@@ -514,9 +514,11 @@ func getAvailablePolicyName(ctx context.Context, db sqlx.QueryerContext, teamID 
 func softwareInstallerTitleSelect(payload *fleet.UploadSoftwareInstallerPayload) (string, []any) {
 	switch {
 	case payload.BundleIdentifier != "":
-		// match by bundle identifier and source first, or standard matching if we don't have a bundle identifier match
-		return `SELECT id FROM software_titles WHERE (bundle_identifier = ? AND source = ?) OR (name = ? AND source = ? AND extension_for = '') ORDER BY bundle_identifier = ? DESC LIMIT 1`,
-			[]any{payload.BundleIdentifier, payload.Source, payload.Title, payload.Source, payload.BundleIdentifier}
+		// No name fallback: host inventory resolves bundle-identified software to a title by bundle
+		// identifier only, so an installer on a same-name title without that identifier would never
+		// see the host's installed version.
+		return `SELECT id FROM software_titles WHERE bundle_identifier = ? AND source = ?`,
+			[]any{payload.BundleIdentifier, payload.Source}
 	case payload.Source == "programs" && payload.UpgradeCode != "":
 		// select by either name or upgrade code, preferring upgrade code
 		return `SELECT id FROM software_titles WHERE (name = ? AND source = ? AND extension_for = '' AND upgrade_code = '') OR upgrade_code = ? ORDER BY upgrade_code = ? DESC LIMIT 1`,
