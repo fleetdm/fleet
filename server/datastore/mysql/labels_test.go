@@ -798,6 +798,16 @@ func testLabelsChangeDetails(t *testing.T, db *Datastore) {
 			profA.ProfileUUID, label.Name, label.ID)
 		return err
 	})
+	decl, err := db.NewMDMAppleDeclaration(context.Background(), &fleet.MDMAppleDeclaration{
+		Identifier:       "com.example.label-rename",
+		Name:             "label-rename-decl",
+		RawJSON:          json.RawMessage(`{"Identifier": "com.example.label-rename"}`),
+		LabelsIncludeAny: []fleet.ConfigurationProfileLabel{{LabelName: label.Name, LabelID: label.ID}},
+	}, nil)
+	require.NoError(t, err)
+	declBefore, err := db.GetMDMAppleDeclaration(context.Background(), decl.DeclarationUUID)
+	require.NoError(t, err)
+
 	label.Name = "changed name"
 	// ApplyLabelSpecs can't update the name -- it simply creates a new label, so we need to call SaveLabel.
 	saved.Name = label.Name
@@ -812,6 +822,13 @@ func testLabelsChangeDetails(t *testing.T, db *Datastore) {
 			"SELECT label_name FROM mdm_configuration_profile_labels WHERE label_id = ?", label.ID)
 	})
 	assert.Equal(t, label.Name, configProfileLabelName)
+
+	gotDecl, err := db.GetMDMAppleDeclaration(context.Background(), decl.DeclarationUUID)
+	require.NoError(t, err)
+	require.Len(t, gotDecl.LabelsIncludeAny, 1)
+	assert.Equal(t, label.ID, gotDecl.LabelsIncludeAny[0].LabelID)
+	assert.Equal(t, label.Name, gotDecl.LabelsIncludeAny[0].LabelName)
+	assert.Equal(t, declBefore.Token, gotDecl.Token)
 }
 
 func setupLabelSpecsTest(t *testing.T, ds fleet.Datastore) []*fleet.LabelSpec {
