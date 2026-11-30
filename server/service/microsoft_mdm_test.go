@@ -3984,6 +3984,10 @@ func TestCheckWindowsMDMEnrollmentCanReplaceExisting(t *testing.T) {
 		{name: "existing enrollment not linked to a host", enrollingHost: enrollingHost, existing: &fleet.MDMWindowsEnrolledDevice{}},
 		{name: "same host re-enrolling", enrollingHost: existingHost, existing: linked},
 		{name: "same host re-enrolling keeps its Entra device ID", enrollingHost: existingHost, existing: linkedEntra, wantKept: existingEntraDeviceID},
+		{
+			name: "same host re-enrolling with its UUID in another case", enrollingHost: strings.ToLower(existingHost),
+			existing: linkedEntra, lockWipe: noLockWipe, wantKept: existingEntraDeviceID,
+		},
 		{name: "fleetd enrollment over an unlinked Entra enrollment", enrollingHost: enrollingHost, existing: unlinkedEntra, wantErr: refused},
 		{name: "existing host was deleted", enrollingHost: enrollingHost, existing: linked, existingDeleted: true},
 		{name: "existing host was wiped", enrollingHost: enrollingHost, existing: linked, lockWipe: wiped},

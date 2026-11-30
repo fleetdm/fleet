@@ -354,11 +354,14 @@ trash() {
 }
 
 remove_launchctl_service 'com.microsoft.office.licensingV2.helper'
+remove_launchctl_service 'com.microsoft.office.licensingV3.helper'
 quit_application 'com.microsoft.autoupdate2'
 remove_pkg_files 'com.microsoft.package.Microsoft_Word.app'
 forget_pkg 'com.microsoft.package.Microsoft_Word.app'
 remove_pkg_files 'com.microsoft.pkg.licensing'
 forget_pkg 'com.microsoft.pkg.licensing'
+remove_pkg_files 'com.microsoft.pkg.licensing.v3'
+forget_pkg 'com.microsoft.pkg.licensing.v3'
 trash "$LOGGED_IN_USER" '~/Library/Application Scripts/com.microsoft.Word'
 trash "$LOGGED_IN_USER" '~/Library/Application Support/com.apple.sharedfilelist/com.apple.LSSharedFileList.ApplicationRecentDocuments/com.microsoft.word.sfl*'
 trash "$LOGGED_IN_USER" '~/Library/Application Support/CrashReporter/Microsoft Word_*.plist'
