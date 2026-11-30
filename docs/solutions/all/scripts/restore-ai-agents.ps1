@@ -10,23 +10,33 @@ $Dirs = foreach ($p in $Profiles) {
 }
 
 $Restored = 0
+$Failed = 0
 foreach ($dir in $Dirs) {
     if (-not (Test-Path -LiteralPath $dir)) { continue }
-    Get-ChildItem -LiteralPath $dir -Filter "*$Suffix" -Force -ErrorAction SilentlyContinue | ForEach-Object {
-        $original = $_.FullName.Substring(0, $_.FullName.Length - $Suffix.Length)
+    # Newest first: timestamped copies sort after the plain suffix.
+    $items = Get-ChildItem -LiteralPath $dir -Force -ErrorAction SilentlyContinue |
+        Where-Object { $_.Name -like "*$Suffix" -or $_.Name -like "*$Suffix-*" } |
+        Sort-Object Name -Descending
+    foreach ($item in $items) {
+        $original = $item.FullName.Substring(0, $item.FullName.LastIndexOf($Suffix))
         if (Test-Path -LiteralPath $original) {
-            Write-Output "Skipped, $original already exists: $($_.FullName)"
-            return
+            Write-Output "Skipped, $original already exists: $($item.FullName)"
+            continue
         }
         try {
-            Rename-Item -LiteralPath $_.FullName -NewName (Split-Path $original -Leaf) -ErrorAction Stop
+            Rename-Item -LiteralPath $item.FullName -NewName (Split-Path $original -Leaf) -ErrorAction Stop
             Write-Output "Restored: $original"
             $Restored++
         } catch {
-            Write-Output "Failed to restore: $($_.FullName) ($($_.Exception.Message))"
+            Write-Output "Failed to restore: $($item.FullName) ($($_.Exception.Message))"
+            $Failed++
         }
     }
 }
 
 Write-Output "Restored $Restored AI agent install(s)."
+if ($Failed -gt 0) {
+    Write-Output "Failed to restore $Failed install(s)."
+    exit 1
+}
 exit 0

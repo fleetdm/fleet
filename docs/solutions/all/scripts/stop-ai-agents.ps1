@@ -32,17 +32,28 @@ Get-CimInstance Win32_Process -Filter "Name = 'node.exe'" -ErrorAction SilentlyC
 Start-Sleep -Seconds 2
 
 $Disabled = 0
+$Failed = 0
 foreach ($path in $Candidates) {
     if (Test-Path -LiteralPath $path) {
+        $newName = (Split-Path $path -Leaf) + $Suffix
+        # A reinstall after an earlier stop: keep the saved copy, add a timestamp.
+        if (Test-Path -LiteralPath "$path$Suffix") {
+            $newName += "-" + (Get-Date -Format "yyyyMMddHHmmss")
+        }
         try {
-            Rename-Item -LiteralPath $path -NewName ((Split-Path $path -Leaf) + $Suffix) -ErrorAction Stop
+            Rename-Item -LiteralPath $path -NewName $newName -ErrorAction Stop
             Write-Output "Disabled: $path"
             $Disabled++
         } catch {
             Write-Output "Failed to disable: $path ($($_.Exception.Message))"
+            $Failed++
         }
     }
 }
 
 Write-Output "Disabled $Disabled AI agent install(s) and stopped running agents."
+if ($Failed -gt 0) {
+    Write-Output "Failed to disable $Failed install(s)."
+    exit 1
+}
 exit 0

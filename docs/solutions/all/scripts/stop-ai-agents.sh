@@ -9,17 +9,23 @@
 SUFFIX=".fleet-disabled"
 COMMANDS="claude codex copilot cursor-agent gemini"
 
-if [ "$(uname)" = "Darwin" ]; then
-  HOMES=$(dscl . -list /Users NFSHomeDirectory | awk '$2 ~ /^\/Users\// {print $2}')
-else
-  HOMES=$(awk -F: '$3 >= 1000 && $6 ~ /^\/home\// {print $6}' /etc/passwd)
-fi
+list_homes() {
+  if [ "$(uname)" = "Darwin" ]; then
+    dscl . -list /Users NFSHomeDirectory | sed -E 's/^[^ ]+ +//' | grep '^/Users/'
+  else
+    awk -F: '$3 >= 1000 && $6 ~ /^\/home\// {print $6}' /etc/passwd
+  fi
+}
+HOMES=()
+while IFS= read -r home; do
+  HOMES+=("$home")
+done < <(list_homes)
 
 candidates() {
   for cmd in $COMMANDS; do
     echo "/usr/local/bin/$cmd"
     echo "/opt/homebrew/bin/$cmd"
-    for home in $HOMES; do
+    for home in "${HOMES[@]}"; do
       echo "$home/.local/bin/$cmd"
       echo "$home/.npm-global/bin/$cmd"
       echo "$home/.bun/bin/$cmd"
@@ -30,21 +36,28 @@ candidates() {
   done
   if [ "$(uname)" = "Darwin" ]; then
     echo "/Applications/Cursor.app"
-    for home in $HOMES; do
+    for home in "${HOMES[@]}"; do
       echo "$home/Applications/Cursor.app"
     done
   fi
 }
 
 disabled=0
+failed=0
 while IFS= read -r path; do
   # -L catches symlinks whose target is already gone.
   if [ -e "$path" ] || [ -L "$path" ]; then
-    if mv "$path" "$path$SUFFIX"; then
+    # A reinstall after an earlier stop: keep the saved copy, add a timestamp.
+    dest="$path$SUFFIX"
+    if [ -e "$dest" ] || [ -L "$dest" ]; then
+      dest="$dest-$(date +%Y%m%d%H%M%S)"
+    fi
+    if mv -n "$path" "$dest" && [ ! -e "$path" ] && [ ! -L "$path" ]; then
       echo "Disabled: $path"
       disabled=$((disabled + 1))
     else
       echo "Failed to disable: $path"
+      failed=$((failed + 1))
     fi
   fi
 done < <(candidates)
@@ -61,4 +74,8 @@ pkill -f '@google/gemini-cli'
 pkill -f 'cursor-agent'
 
 echo "Disabled $disabled AI agent install(s) and stopped running agents."
+if [ "$failed" -gt 0 ]; then
+  echo "Failed to disable $failed install(s)."
+  exit 1
+fi
 exit 0
