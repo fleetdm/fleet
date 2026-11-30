@@ -10,7 +10,7 @@
       "installer_url": "https://ardownload2.adobe.com/pub/adobe/reader/mac/AcrobatDC/2600322110/AcroRdrDC_2600322110_MUI.dmg",
       "install_script_ref": "ac6f8410",
       "uninstall_script_ref": "4b9332b9",
-      "sha256": "no_check",
+      "sha256": "8dff728db4c8fa1e1c18617a7b5166f1367098243e4e7668c42f3c87f8832734",
       "default_categories": [
         "Productivity"
       ]
