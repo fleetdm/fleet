@@ -231,6 +231,7 @@ func (s *integrationEnterpriseTestSuite) TestMicrosoftStoreAppsAddRejected() {
 	env.store.setForcedCode(http.StatusInternalServerError)
 	_, msg = s.msAdd(env.fleetA.ID, msChatGPTID, http.StatusBadGateway)
 	assert.Contains(t, msg, fleet.MicrosoftStoreUnreachableMessage)
+	assert.NotContains(t, msg, "microsoft store:", "the internal cause stays out of the response")
 
 	assert.Zero(t, s.msVPPAppCount(env.fleetA.ID))
 }

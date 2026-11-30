@@ -1532,7 +1532,7 @@ func (svc *Service) AddAppStoreApp(ctx context.Context, teamID *uint, appID flee
 			case errors.Is(err, msstore.ErrNoPackage):
 				return nil, fleet.NewInvalidArgumentError("app_store_id", fleet.MicrosoftStoreNoPackageMessage)
 			}
-			return nil, fleet.NewBadGatewayError(fleet.MicrosoftStoreUnreachableMessage, err)
+			return nil, ctxerr.Wrapf(ctx, fleet.NewBadGatewayError(fleet.MicrosoftStoreUnreachableMessage, nil), "microsoft store lookup: %v", err)
 		}
 
 		categories, catIDs, err := svc.removeDuplicateOrMissingCategories(ctx, ptr.ValOrZero(teamID), appID.Categories)
