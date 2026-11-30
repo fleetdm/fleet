@@ -17,6 +17,25 @@ app_process_running() {
   return 1
 }
 
+attach_dmg() {
+  if [[ "$(sw_vers -productVersion | cut -d. -f1)" -ge 14 ]]; then
+    yes | diskutil image attach --plist --readOnly --mountOptions nobrowse --mountPoint "$2" "$1"
+  else
+    yes | hdiutil attach -plist -nobrowse -readonly -mountpoint "$2" "$1"
+  fi
+}
+
+detach_dmg() {
+  local mount_point="$1" disk
+  if [[ "$(sw_vers -productVersion | cut -d. -f1)" -ge 14 ]]; then
+    disk=$(diskutil info -plist "$mount_point" 2>/dev/null | plutil -extract ParentWholeDisk raw -o - - 2>/dev/null)
+    diskutil eject "$mount_point" || { sleep 2; diskutil eject "$mount_point"; } ||
+      { [[ "$disk" =~ ^disk[0-9]+$ ]] && diskutil unmount force "$mount_point" && diskutil eject "$disk"; } || true
+  else
+    hdiutil detach "$mount_point" || { sleep 2; hdiutil detach "$mount_point"; } || hdiutil detach -force "$mount_point" || true
+  fi
+}
+
 app_pids() {
   local bundle_id="$1" uid out pid puid exe
   uid=$(id -u "$2") || return 1
@@ -245,7 +264,7 @@ repair_legacy_ownership "$BOX_DIR" "$real_home/Library/Application Support/Box" 
 repair_legacy_ownership "$DEST" "$real_home/Library/Application Support/Box/Box Edit" "${BUNDLES[@]}" || exit 1
 
 MOUNT_POINT="$(mktemp -d /tmp/box-tools-dmg.XXXXXX)"
-hdiutil attach -nobrowse -readonly -mountpoint "$MOUNT_POINT" "$INSTALLER_PATH" >/dev/null || { echo "failed to mount dmg"; exit 1; }
+attach_dmg "$INSTALLER_PATH" "$MOUNT_POINT" >/dev/null || { echo "failed to mount dmg"; exit 1; }
 
 RESOURCES="$MOUNT_POINT/Install Box Tools.app/Contents/Resources"
 
@@ -270,7 +289,7 @@ else
   status=1
 fi
 
-hdiutil detach "$MOUNT_POINT" >/dev/null 2>&1 || { sleep 2; hdiutil detach "$MOUNT_POINT" >/dev/null 2>&1; } || hdiutil detach -force "$MOUNT_POINT" >/dev/null 2>&1 || true
+detach_dmg "$MOUNT_POINT" >/dev/null 2>&1
 rmdir "$MOUNT_POINT" >/dev/null 2>&1 || true
 
 [[ $status -eq 0 ]] || exit "$status"

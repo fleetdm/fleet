@@ -16,7 +16,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestInstallScriptDmgExtractUsesYesPipe(t *testing.T) {
+func TestInstallScriptDmgExtract(t *testing.T) {
 	cask := &brewCask{
 		Artifacts: []*brewArtifact{
 			{
@@ -33,16 +33,157 @@ func TestInstallScriptDmgExtractUsesYesPipe(t *testing.T) {
 		InstallerFormat:  "dmg",
 	}, cask)
 	require.NoError(t, err)
-	require.Contains(t, script, "yes | hdiutil attach -plist -nobrowse -readonly -mountpoint")
-	require.Contains(t, script, `|| exit 1`)
-	detach := `hdiutil detach "$MOUNT_POINT" || { sleep 2; hdiutil detach "$MOUNT_POINT"; } || hdiutil detach -force "$MOUNT_POINT" || true`
-	// A busy volume is retried and then forced on both the failure and success paths.
-	require.Equal(t, 2, strings.Count(script, detach))
+	require.Contains(t, script, "\n"+attachDmgFunc+"\n")
+	require.Contains(t, script, "\n"+detachDmgFunc+"\n")
 	// A failed staging copy detaches and exits before the existing app is backed up;
 	// a successful one falls through to the same detach.
-	staging := "if ! sudo cp -R \"$MOUNT_POINT\"/* \"$TMPDIR\"; then\n\t" + detach + "\n\texit 1\nfi\n"
-	require.Contains(t, script, staging+detach+"\n")
+	staging := `attach_dmg "$INSTALLER_PATH" "$MOUNT_POINT" || exit 1
+if ! sudo cp -R "$MOUNT_POINT"/* "$TMPDIR"; then
+	detach_dmg "$MOUNT_POINT"
+	exit 1
+fi
+detach_dmg "$MOUNT_POINT"
+`
+	require.Contains(t, script, staging)
 	require.Less(t, strings.Index(script, staging), strings.Index(script, "quit_and_track_application '"))
+}
+
+// TestDmgHelpersPickToolByMacOSVersion runs attach_dmg and detach_dmg with the
+// disk tools stubbed. hdiutil attach and detach are deprecated from macOS 14.
+func TestDmgHelpersPickToolByMacOSVersion(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("requires bash")
+	}
+	bash, err := exec.LookPath("bash")
+	if err != nil {
+		t.Skip("bash not found")
+	}
+	run := func(t *testing.T, version, stubs string) string {
+		t.Helper()
+		script := "sw_vers() { echo '" + version + `'; }
+yes() { echo y; }
+sleep() { :; }
+diskutil() { echo "diskutil $*"; }
+hdiutil() { echo "hdiutil $*"; }
+plutil() { cat >/dev/null; echo disk4; }
+` + stubs + attachDmgFunc + "\n" + detachDmgFunc + `
+attach_dmg "/tmp/a b.dmg" /tmp/mp || exit 9
+detach_dmg /tmp/mp || exit 8
+`
+		out, err := exec.Command(bash, "-c", script).CombinedOutput()
+		require.NoError(t, err, string(out))
+		return string(out)
+	}
+
+	for _, version := range []string{"14.0", "15.7.2", "27.2.1"} {
+		out := run(t, version, "")
+		require.Equal(t, "diskutil image attach --plist --readOnly --mountOptions nobrowse --mountPoint /tmp/mp /tmp/a b.dmg\ndiskutil eject /tmp/mp\n", out, version)
+	}
+	for _, version := range []string{"13.7.8", "10.15.7", ""} {
+		out := run(t, version, "")
+		require.Equal(t, "hdiutil attach -plist -nobrowse -readonly -mountpoint /tmp/mp /tmp/a b.dmg\nhdiutil detach /tmp/mp\n", out, version)
+	}
+
+	// A failed attach is reported to the caller.
+	for _, version := range []string{"27.2.1", "13.7.8"} {
+		script := "sw_vers() { echo '" + version + "'; }\ndiskutil() { return 1; }\nhdiutil() { return 1; }\n" + attachDmgFunc + "\nattach_dmg /tmp/a.dmg /tmp/mp\n"
+		require.Error(t, exec.Command(bash, "-c", script).Run(), version)
+	}
+
+	// A busy volume is retried, then force-unmounted and its image's disk ejected.
+	busy := `diskutil() {
+  echo "diskutil $*"
+  [[ "$1 $2" != "eject /tmp/mp" ]]
+}
+`
+	require.Equal(t, `diskutil image attach --plist --readOnly --mountOptions nobrowse --mountPoint /tmp/mp /tmp/a b.dmg
+diskutil eject /tmp/mp
+diskutil eject /tmp/mp
+diskutil unmount force /tmp/mp
+diskutil eject disk4
+`, run(t, "27.2.1", busy))
+	// Nothing outside the image is ejected when its disk can't be read.
+	require.Equal(t, `diskutil image attach --plist --readOnly --mountOptions nobrowse --mountPoint /tmp/mp /tmp/a b.dmg
+diskutil eject /tmp/mp
+diskutil eject /tmp/mp
+`, run(t, "27.2.1", busy+"plutil() { cat >/dev/null; echo '/'; }\n"))
+	// A detach that fails every way doesn't fail the install.
+	require.Equal(t, `diskutil image attach --plist --readOnly --mountOptions nobrowse --mountPoint /tmp/mp /tmp/a b.dmg
+diskutil eject /tmp/mp
+diskutil eject /tmp/mp
+diskutil unmount force /tmp/mp
+`, run(t, "27.2.1", "diskutil() {\n  echo \"diskutil $*\"\n  [[ \"$1\" == image ]]\n}\n"))
+	require.Equal(t, `hdiutil attach -plist -nobrowse -readonly -mountpoint /tmp/mp /tmp/a b.dmg
+hdiutil detach /tmp/mp
+hdiutil detach /tmp/mp
+hdiutil detach -force /tmp/mp
+`, run(t, "13.7.8", "hdiutil() {\n  echo \"hdiutil $*\"\n  [[ \"$1\" == attach ]]\n}\n"))
+}
+
+// dmgToolCall matches a disk image command outside the dmg helpers.
+var dmgToolCall = regexp.MustCompile(`\b(hdiutil|diskutil)\b`)
+
+// checkDmgHelpers fails when a script that mounts a dmg doesn't carry the current
+// attach_dmg and detach_dmg, or calls hdiutil or diskutil outside them.
+func checkDmgHelpers(t *testing.T, name, script string) bool {
+	t.Helper()
+	if !strings.Contains(script, "attach_dmg") && !dmgToolCall.MatchString(script) {
+		return false
+	}
+	require.Contains(t, script, "\n"+attachDmgFunc+"\n", "%s has a missing or stale copy of attach_dmg", name)
+	require.Contains(t, script, "\n"+detachDmgFunc+"\n", "%s has a missing or stale copy of detach_dmg", name)
+	rest := strings.ReplaceAll(strings.ReplaceAll(script, attachDmgFunc, ""), detachDmgFunc, "")
+	require.Empty(t, dmgToolCall.FindAllString(rest, -1), "%s calls hdiutil or diskutil outside attach_dmg and detach_dmg", name)
+	return true
+}
+
+func TestCustomInstallScriptsUseCurrentDmgHelpers(t *testing.T) {
+	paths, err := filepath.Glob("../../inputs/homebrew/scripts/*.sh")
+	require.NoError(t, err)
+	require.NotEmpty(t, paths)
+	var mounting int
+	for _, path := range paths {
+		b, err := os.ReadFile(path)
+		require.NoError(t, err)
+		if checkDmgHelpers(t, filepath.Base(path), string(b)) {
+			mounting++
+		}
+	}
+	require.NotZero(t, mounting)
+}
+
+// TestFrozenOutputsUseCurrentDmgHelpers covers frozen manifests, which the
+// ingester doesn't rewrite.
+func TestFrozenOutputsUseCurrentDmgHelpers(t *testing.T) {
+	inputs, err := filepath.Glob("../../inputs/homebrew/*.json")
+	require.NoError(t, err)
+	require.NotEmpty(t, inputs)
+	var mounting int
+	for _, input := range inputs {
+		b, err := os.ReadFile(input)
+		require.NoError(t, err)
+		var app inputApp
+		require.NoError(t, json.Unmarshal(b, &app), input)
+		if !app.Frozen {
+			continue
+		}
+		path := filepath.Join("../../outputs", strings.Split(app.Slug, "/")[0], "darwin.json")
+		b, err = os.ReadFile(path)
+		require.NoError(t, err)
+		var manifest struct {
+			Versions []struct {
+				InstallScriptRef string `json:"install_script_ref"`
+			} `json:"versions"`
+			Refs map[string]string `json:"refs"`
+		}
+		require.NoError(t, json.Unmarshal(b, &manifest), path)
+		for _, v := range manifest.Versions {
+			if checkDmgHelpers(t, path, manifest.Refs[v.InstallScriptRef]) {
+				mounting++
+			}
+		}
+	}
+	require.NotZero(t, mounting)
 }
 
 // TestInstallScriptPkgPropagatesInstallerExitCode guards against a regression

@@ -716,20 +716,17 @@ func (s *scriptBuilder) Extract(format string) {
 	switch format {
 	case "dmg":
 		s.Write("# extract contents")
-		// Pipe yes into hdiutil to auto-accept license agreements on licensed DMGs (Homebrew
-		// behavior). Harmless when the DMG has no license prompt.
+		s.AddFunction("attach_dmg", attachDmgFunc)
+		s.AddFunction("detach_dmg", detachDmgFunc)
 		// A partial copy would otherwise be installed over the working app, so stop
 		// before the existing app is backed up or replaced.
-		// A busy volume ("Resource busy") would stay attached after the DMG is deleted,
-		// holding its disk space until a restart, so retry once and then force it.
-		detach := `hdiutil detach "$MOUNT_POINT" || { sleep 2; hdiutil detach "$MOUNT_POINT"; } || hdiutil detach -force "$MOUNT_POINT" || true`
 		s.Write(`MOUNT_POINT=$(mktemp -d /tmp/dmg_mount_XXXXXX)
-yes | hdiutil attach -plist -nobrowse -readonly -mountpoint "$MOUNT_POINT" "$INSTALLER_PATH" || exit 1
+attach_dmg "$INSTALLER_PATH" "$MOUNT_POINT" || exit 1
 if ! sudo cp -R "$MOUNT_POINT"/* "$TMPDIR"; then
-	` + detach + `
+	detach_dmg "$MOUNT_POINT"
 	exit 1
 fi
-` + detach)
+detach_dmg "$MOUNT_POINT"`)
 
 	case "zip":
 		s.Write("# extract contents")
@@ -965,6 +962,35 @@ const removeLaunchctlServiceFunc = `remove_launchctl_service() {
       done
     done
   done
+}`
+
+// attachDmgFunc mounts a dmg read-only, hidden from Finder, at the given mount
+// point. hdiutil attach is deprecated from macOS 14, where diskutil image
+// replaces it (as in Homebrew); older releases keep hdiutil. yes accepts a
+// software license agreement, which otherwise cancels the attach with either
+// tool. Both mount-point options need a single-volume image.
+const attachDmgFunc = `attach_dmg() {
+  if [[ "$(sw_vers -productVersion | cut -d. -f1)" -ge 14 ]]; then
+    yes | diskutil image attach --plist --readOnly --mountOptions nobrowse --mountPoint "$2" "$1"
+  else
+    yes | hdiutil attach -plist -nobrowse -readonly -mountpoint "$2" "$1"
+  fi
+}`
+
+// detachDmgFunc detaches a dmg mounted by attach_dmg. A busy volume ("Resource
+// busy") would stay attached after the dmg is deleted, holding its disk space
+// until a restart, so it retries once and then forces it. diskutil eject has no
+// force option and a forced unmount leaves the image attached, so the image's
+// disk is ejected after it. A failed detach doesn't fail the install.
+const detachDmgFunc = `detach_dmg() {
+  local mount_point="$1" disk
+  if [[ "$(sw_vers -productVersion | cut -d. -f1)" -ge 14 ]]; then
+    disk=$(diskutil info -plist "$mount_point" 2>/dev/null | plutil -extract ParentWholeDisk raw -o - - 2>/dev/null)
+    diskutil eject "$mount_point" || { sleep 2; diskutil eject "$mount_point"; } ||
+      { [[ "$disk" =~ ^disk[0-9]+$ ]] && diskutil unmount force "$mount_point" && diskutil eject "$disk"; } || true
+  else
+    hdiutil detach "$mount_point" || { sleep 2; hdiutil detach "$mount_point"; } || hdiutil detach -force "$mount_point" || true
+  fi
 }`
 
 // appProcessRunningFunc returns 0 if a process runs from an app bundle with the
