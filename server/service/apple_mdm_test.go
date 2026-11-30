@@ -1537,8 +1537,8 @@ func TestUpdateMDMAppleDeclaration(t *testing.T) {
 			wantUUID string
 		}{
 			{name: "unassigned", teamID: nil, wantUUID: "asset-uuid-unassigned"},
-			{name: "fleet 1", teamID: ptr.Uint(1), wantUUID: "asset-uuid-fleet-1"},
-			{name: "fleet 2", teamID: ptr.Uint(2), wantUUID: "asset-uuid-fleet-2"},
+			{name: "fleet 1", teamID: new(uint(1)), wantUUID: "asset-uuid-fleet-1"},
+			{name: "fleet 2", teamID: new(uint(2)), wantUUID: "asset-uuid-fleet-2"},
 		}
 
 		for _, tc := range cases {
