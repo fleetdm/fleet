@@ -85,6 +85,10 @@ func TestVPP(t *testing.T) {
 		{"ListHostSoftwareAppStoreAppHostVersion", testListHostSoftwareAppStoreAppHostVersion},
 		{"AppStoreAppConfigurationResendHosts", testAppStoreAppConfigurationResendHosts},
 		{"PastActivityVPPInstallDisplayNameHonorsPlatform", testPastActivityVPPInstallDisplayNameHonorsPlatform},
+		{"MicrosoftStoreAppVersionScripts", testMicrosoftStoreAppVersionScripts},
+		{"MicrosoftStoreAppTitle", testMicrosoftStoreAppTitle},
+		{"MicrosoftStoreAppConflicts", testMicrosoftStoreAppConflicts},
+		{"AppStoreAppScriptsOnlyOnWindows", testAppStoreAppScriptsOnlyOnWindows},
 	}
 
 	for _, c := range cases {
@@ -6281,4 +6285,237 @@ func testPastActivityVPPInstallDisplayNameHonorsPlatform(t *testing.T, ds *Datas
 	})
 	require.NoError(t, err)
 	assert.Equal(t, "QA51285 VPP iPad Name", act.SoftwareDisplayName)
+}
+
+func testMicrosoftStoreAppVersionScripts(t *testing.T, ds *Datastore) {
+	ctx := t.Context()
+
+	team1, err := ds.NewTeam(ctx, &fleet.Team{Name: "team 1"})
+	require.NoError(t, err)
+	team2, err := ds.NewTeam(ctx, &fleet.Team{Name: "team 2"})
+	require.NoError(t, err)
+
+	storeID := fleet.VPPAppID{AdamID: "9PLM9XGG6VKS", Platform: fleet.WindowsPlatform}
+	newApp := func(versionName string, install, uninstall, query, post *string) *fleet.VPPApp {
+		return &fleet.VPPApp{
+			Name: "ChatGPT", BundleIdentifier: "OpenAI.ChatGPT-Desktop_2p2nqsd0c76g0",
+			AdamID: storeID.AdamID, Platform: storeID.Platform, VersionName: versionName,
+			InstallScript: install, UninstallScript: uninstall, PreInstallQuery: query, PostInstallScript: post,
+		}
+	}
+	readVersions := func(teamID, titleID uint) []*fleet.VPPAppStoreApp {
+		versions, err := ds.GetAppStoreAppVersionsByTeamAndTitleID(ctx, teamID, titleID)
+		require.NoError(t, err)
+		return versions
+	}
+	readTokenID := func(versionID uint) *uint {
+		var id *uint
+		require.NoError(t, sqlx.GetContext(ctx, ds.reader(ctx), &id, `SELECT vpp_token_id FROM vpp_apps_teams WHERE id = ?`, versionID))
+		return id
+	}
+
+	// No VPP token exists
+	app1, err := ds.InsertVPPAppWithTeam(ctx, newApp("", new("install $MICROSOFT_STORE_ID"), new("uninstall $PACKAGE_ID"), new("SELECT 1;"), new("post")), &team1.ID, nil)
+	require.NoError(t, err)
+	require.Nil(t, readTokenID(app1.AppTeamID))
+	v := readVersions(team1.ID, app1.TitleID)
+	require.Len(t, v, 1)
+	require.Equal(t, new("install $MICROSOFT_STORE_ID"), v[0].InstallScript)
+	require.Equal(t, new("uninstall $PACKAGE_ID"), v[0].UninstallScript)
+	require.Equal(t, new("SELECT 1;"), v[0].PreInstallQuery)
+	require.Equal(t, new("post"), v[0].PostInstallScript)
+	require.Empty(t, v[0].LatestVersion)
+	require.Equal(t, fleet.WindowsPlatform, v[0].Platform)
+
+	// Edit writes exactly the values sent; an unset pre-install query or post-install script reads as ""
+	_, err = ds.InsertVPPAppWithTeam(ctx, newApp("", new("install v2"), new("uninstall $PACKAGE_ID"), new("SELECT 2;"), nil), &team1.ID, &app1.AppTeamID)
+	require.NoError(t, err)
+	v = readVersions(team1.ID, app1.TitleID)
+	require.Len(t, v, 1)
+	require.Equal(t, new("install v2"), v[0].InstallScript)
+	require.Equal(t, new("uninstall $PACKAGE_ID"), v[0].UninstallScript)
+	require.Equal(t, new("SELECT 2;"), v[0].PreInstallQuery)
+	require.Equal(t, new(""), v[0].PostInstallScript)
+
+	// A token that applies to fleet 2 isn't assigned to its Microsoft Store version
+	tok := test.CreateInsertGlobalVPPToken(t, ds)
+	require.NotNil(t, tok)
+	fleetTok, err := ds.GetVPPTokenByTeamID(ctx, &team2.ID)
+	require.NoError(t, err)
+	require.Equal(t, tok.ID, fleetTok.ID)
+	app2, err := ds.InsertVPPAppWithTeam(ctx, newApp("", new("install fleet 2"), new("uninstall $PACKAGE_ID"), nil, nil), &team2.ID, nil)
+	require.NoError(t, err)
+	require.Nil(t, readTokenID(app2.AppTeamID))
+	require.Equal(t, app1.TitleID, app2.TitleID)
+
+	// Each fleet keeps its own scripts
+	v = readVersions(team2.ID, app2.TitleID)
+	require.Len(t, v, 1)
+	require.Equal(t, new("install fleet 2"), v[0].InstallScript)
+	require.Equal(t, new(""), v[0].PreInstallQuery)
+	v = readVersions(team1.ID, app1.TitleID)
+	require.Len(t, v, 1)
+	require.Equal(t, new("install v2"), v[0].InstallScript)
+
+	// Identical scripts share one row
+	var uninstallIDs []uint
+	require.NoError(t, sqlx.SelectContext(ctx, ds.reader(ctx), &uninstallIDs,
+		`SELECT DISTINCT uninstall_script_content_id FROM vpp_apps_teams WHERE adam_id = ?`, storeID.AdamID))
+	require.Len(t, uninstallIDs, 1)
+	var rows int
+	require.NoError(t, sqlx.GetContext(ctx, ds.reader(ctx), &rows, `SELECT COUNT(*) FROM script_contents WHERE contents = 'uninstall $PACKAGE_ID'`))
+	require.Equal(t, 1, rows)
+
+	// Another version lands under the same title
+	app3, err := ds.InsertVPPAppWithTeam(ctx, newApp("Beta", new("install beta"), new("uninstall beta"), nil, nil), &team1.ID, nil)
+	require.NoError(t, err)
+	require.Equal(t, app1.TitleID, app3.TitleID)
+	require.Len(t, readVersions(team1.ID, app1.TitleID), 2)
+
+	count, exists, err := ds.GetAppStoreAppVersionCount(ctx, &team1.ID, storeID, "Beta")
+	require.NoError(t, err)
+	require.EqualValues(t, 2, count)
+	require.True(t, exists)
+
+	meta, err := ds.GetVPPAppMetadataByAdamIDPlatformTeamID(ctx, storeID.AdamID, storeID.Platform, &team1.ID)
+	require.NoError(t, err)
+	require.Equal(t, app1.AppTeamID, meta.AppTeamID)
+	require.Equal(t, app1.TitleID, meta.TitleID)
+	require.Nil(t, meta.VPPTokenID)
+}
+
+func testMicrosoftStoreAppTitle(t *testing.T, ds *Datastore) {
+	ctx := t.Context()
+
+	type title struct {
+		ID               uint    `db:"id"`
+		Name             string  `db:"name"`
+		Source           string  `db:"source"`
+		ExtensionFor     string  `db:"extension_for"`
+		BundleIdentifier *string `db:"bundle_identifier"`
+		ApplicationID    *string `db:"application_id"`
+		UniqueIdentifier string  `db:"unique_identifier"`
+	}
+	getTitle := func(id uint) title {
+		var tl title
+		require.NoError(t, sqlx.GetContext(ctx, ds.reader(ctx), &tl,
+			`SELECT id, name, source, extension_for, bundle_identifier, application_id, unique_identifier FROM software_titles WHERE id = ?`, id))
+		return tl
+	}
+	insertTitle := func(name, source string, upgradeCode *string) uint {
+		res, err := ds.writer(ctx).ExecContext(ctx, `INSERT INTO software_titles (name, source, extension_for, upgrade_code) VALUES (?, ?, '', ?)`, name, source, upgradeCode)
+		require.NoError(t, err)
+		id, err := res.LastInsertId()
+		require.NoError(t, err)
+		return uint(id) //nolint:gosec // dismiss G115
+	}
+	getOrInsert := func(name, pfn string) uint {
+		var id uint
+		require.NoError(t, ds.withTx(ctx, func(tx sqlx.ExtContext) error {
+			var err error
+			id, err = ds.getOrInsertSoftwareTitleForVPPApp(ctx, tx, &fleet.VPPApp{
+				Name: name, BundleIdentifier: pfn, AdamID: "9PLM9XGG6VKS", Platform: fleet.WindowsPlatform,
+			})
+			return err
+		}))
+		return id
+	}
+
+	// No match: a new title keyed on the package family name
+	const pfn = "OpenAI.ChatGPT-Desktop_2p2nqsd0c76g0"
+	chatGPT := getOrInsert("ChatGPT", pfn)
+	require.Equal(t, title{ID: chatGPT, Name: "ChatGPT", Source: "programs", ApplicationID: new(pfn), UniqueIdentifier: pfn}, getTitle(chatGPT))
+	require.Equal(t, chatGPT, getOrInsert("ChatGPT", pfn))
+
+	// The key wins over a name-keyed title with the same name
+	nameKeyed := insertTitle("ChatGPT", "programs", new(""))
+	require.Equal(t, chatGPT, getOrInsert("ChatGPT", pfn))
+	require.Nil(t, getTitle(nameKeyed).ApplicationID)
+
+	// A name-keyed programs title with an empty or missing upgrade code is adopted
+	for _, upgradeCode := range []*string{new(""), nil} {
+		adopted := insertTitle("Notepad++", "programs", upgradeCode)
+		require.Equal(t, adopted, getOrInsert("Notepad++", "NotepadPlusPlus_7njy0v32s6xk6"))
+		require.Equal(t, title{ID: adopted, Name: "Notepad++", Source: "programs", ApplicationID: new("NotepadPlusPlus_7njy0v32s6xk6"), UniqueIdentifier: "NotepadPlusPlus_7njy0v32s6xk6"}, getTitle(adopted))
+		_, err := ds.writer(ctx).ExecContext(ctx, `DELETE FROM software_titles WHERE id = ?`, adopted)
+		require.NoError(t, err)
+	}
+
+	// A title with an upgrade code isn't adopted
+	withCode := insertTitle("Slack", "programs", new("{12345678-1234-1234-1234-123456789012}"))
+	require.NotEqual(t, withCode, getOrInsert("Slack", "91750D7E.Slack_8she8kybcnzg4"))
+	require.Nil(t, getTitle(withCode).ApplicationID)
+
+	// A title from another source isn't adopted
+	macTitle := insertTitle("Notion", "apps", nil)
+	require.NotEqual(t, macTitle, getOrInsert("Notion", "Notion.Notion_vd4v4ddkbazg8"))
+	require.Nil(t, getTitle(macTitle).ApplicationID)
+}
+
+func testMicrosoftStoreAppConflicts(t *testing.T, ds *Datastore) {
+	ctx := t.Context()
+
+	team1, err := ds.NewTeam(ctx, &fleet.Team{Name: "team 1"})
+	require.NoError(t, err)
+	team2, err := ds.NewTeam(ctx, &fleet.Team{Name: "team 2"})
+	require.NoError(t, err)
+	user := test.NewUser(t, ds, "Alice", "alice@example.com", true)
+
+	pkg := func(teamID uint, filename string) *fleet.UploadSoftwareInstallerPayload {
+		tfr, err := fleet.NewTempFileReader(strings.NewReader(filename), t.TempDir)
+		require.NoError(t, err)
+		return &fleet.UploadSoftwareInstallerPayload{
+			Title: "Notepad++", Source: "programs", Platform: "windows", Filename: filename, Version: "1.0",
+			InstallScript: "install", UninstallScript: "uninstall", InstallerFile: tfr, StorageID: filename,
+			TeamID: &teamID, UserID: user.ID, ValidatedLabels: &fleet.LabelIdentsWithScope{},
+		}
+	}
+	storeApp := func() *fleet.VPPApp {
+		return &fleet.VPPApp{
+			Name: "Notepad++", BundleIdentifier: "NotepadPlusPlus_7njy0v32s6xk6", AdamID: "9NBLGGH4Z5TX", Platform: fleet.WindowsPlatform,
+		}
+	}
+	requireConflict := func(err error, msg string) {
+		var conflictErr fleet.ConflictError
+		require.ErrorAs(t, err, &conflictErr)
+		require.Equal(t, msg, conflictErr.Message)
+	}
+
+	// A package on fleet 1 blocks the Microsoft Store app there
+	_, pkgTitleID, err := ds.MatchOrCreateSoftwareInstaller(ctx, pkg(team1.ID, "npp1.exe"))
+	require.NoError(t, err)
+	_, err = ds.InsertVPPAppWithTeam(ctx, storeApp(), &team1.ID, nil)
+	requireConflict(err, fmt.Sprintf(fleet.CantAddSoftwareConflictMessage, "Notepad++", team1.Name))
+
+	// Fleet 2 has no package, so the Microsoft Store app is added on the package's title
+	app, err := ds.InsertVPPAppWithTeam(ctx, storeApp(), &team2.ID, nil)
+	require.NoError(t, err)
+	require.Equal(t, pkgTitleID, app.TitleID)
+
+	// A package on fleet 2 is blocked by the Microsoft Store app, on single add and batch
+	_, _, err = ds.MatchOrCreateSoftwareInstaller(ctx, pkg(team2.ID, "npp2.exe"))
+	requireConflict(err, fmt.Sprintf(fleet.SoftwareAlreadyHasMicrosoftStoreAppMessage, "Notepad++", team2.Name))
+	_, err = ds.BatchSetSoftwareInstallers(ctx, &team2.ID, []*fleet.UploadSoftwareInstallerPayload{pkg(team2.ID, "npp3.exe")})
+	requireConflict(err, fmt.Sprintf(fleet.SoftwareAlreadyHasMicrosoftStoreAppMessage, "Notepad++", team2.Name))
+}
+
+func testAppStoreAppScriptsOnlyOnWindows(t *testing.T, ds *Datastore) {
+	ctx := t.Context()
+	test.CreateInsertGlobalVPPToken(t, ds)
+
+	for _, platform := range fleet.AppStoreAppsPlatforms {
+		app, err := ds.InsertVPPAppWithTeam(ctx, &fleet.VPPApp{
+			Name: "app " + string(platform), BundleIdentifier: "com.example." + string(platform), AdamID: "1", Platform: platform,
+			InstallScript: new("install"), UninstallScript: new("uninstall"), PreInstallQuery: new("SELECT 1;"), PostInstallScript: new("post"),
+		}, nil, nil)
+		require.NoError(t, err)
+
+		versions, err := ds.GetAppStoreAppVersionsByTeamAndTitleID(ctx, 0, app.TitleID)
+		require.NoError(t, err)
+		require.Len(t, versions, 1)
+		require.Nil(t, versions[0].InstallScript, platform)
+		require.Nil(t, versions[0].UninstallScript, platform)
+		require.Nil(t, versions[0].PreInstallQuery, platform)
+		require.Nil(t, versions[0].PostInstallScript, platform)
+	}
 }

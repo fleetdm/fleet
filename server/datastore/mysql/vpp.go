@@ -61,10 +61,17 @@ SELECT
 	IF(vat.update_schedule_enabled = 1 OR vat.start_time != '', vat.start_time, NULL) AS auto_update_window_start,
 	IF(vat.update_schedule_enabled = 1 OR vat.start_time != '', vat.end_time, NULL) AS auto_update_window_end,
 	NULLIF(vap.icon_url, '') AS icon_url,
-	vap.bundle_identifier AS bundle_identifier
+	vap.bundle_identifier AS bundle_identifier,
+	isc.contents AS install_script,
+	usc.contents AS uninstall_script,
+	IF(vat.platform = 'windows', COALESCE(psc.contents, ''), NULL) AS post_install_script,
+	IF(vat.platform = 'windows', COALESCE(vat.pre_install_query, ''), NULL) AS pre_install_query
 FROM
 	vpp_apps vap
 	INNER JOIN vpp_apps_teams vat ON vat.adam_id = vap.adam_id AND vat.platform = vap.platform
+	LEFT JOIN script_contents isc ON isc.id = vat.install_script_content_id AND vat.platform = 'windows'
+	LEFT JOIN script_contents usc ON usc.id = vat.uninstall_script_content_id AND vat.platform = 'windows'
+	LEFT JOIN script_contents psc ON psc.id = vat.post_install_script_content_id AND vat.platform = 'windows'
 WHERE
 	vap.title_id IN (?) %s
 ORDER BY vat.id`
@@ -812,18 +819,14 @@ WHERE
 
 func (ds *Datastore) InsertVPPAppWithTeam(ctx context.Context, app *fleet.VPPApp, teamID *uint, existingVPPAppTeamID *uint) (*fleet.VPPApp, error) {
 	var vppTokenID *uint
-	if app.Platform != fleet.AndroidPlatform {
+	// Google Play and Microsoft Store apps have no VPP token.
+	if app.Platform != fleet.AndroidPlatform && app.Platform != fleet.WindowsPlatform {
 		vppTokenID = app.VPPTokenID
-	}
-	if vppTokenID == nil {
-		vppToken, err := ds.GetVPPTokenByTeamID(ctx, teamID)
-		if err != nil {
-			if !fleet.IsNotFound(err) || app.Platform != fleet.AndroidPlatform {
+		if vppTokenID == nil {
+			vppToken, err := ds.GetVPPTokenByTeamID(ctx, teamID)
+			if err != nil {
 				return nil, ctxerr.Wrap(ctx, err, "InsertVPPAppWithTeam unable to get VPP Token ID")
 			}
-		}
-
-		if vppToken != nil && app.Platform != fleet.AndroidPlatform {
 			vppTokenID = &vppToken.ID
 		}
 	}
@@ -1020,17 +1023,39 @@ func insertVPPAppTeams(ctx context.Context, tx sqlx.ExtContext, appID fleet.VPPA
 	// Pass the existing id to update that version on the primary key so its name can change, a NULL id inserts a new version or updates the one with the same name
 	stmt := `
 INSERT INTO vpp_apps_teams
-	(id, adam_id, global_or_team_id, team_id, platform, self_service, vpp_token_id, install_during_setup, name, update_schedule_enabled, start_time, end_time)
+	(id, adam_id, global_or_team_id, team_id, platform, self_service, vpp_token_id, install_during_setup, name, update_schedule_enabled, start_time, end_time,
+	install_script_content_id, uninstall_script_content_id, post_install_script_content_id, pre_install_query)
 VALUES
-	(?, ?, ?, ?, ?, ?, ?, COALESCE(?, false), ?, COALESCE(?, false), ?, ?)
+	(?, ?, ?, ?, ?, ?, ?, COALESCE(?, false), ?, COALESCE(?, false), ?, ?, ?, ?, ?, NULLIF(?, ''))
 ON DUPLICATE KEY UPDATE
 	self_service = VALUES(self_service),
 	install_during_setup = COALESCE(?, install_during_setup),
 	name = VALUES(name),
 	update_schedule_enabled = COALESCE(?, update_schedule_enabled),
 	start_time = IF(? = '', start_time, ?),
-	end_time = IF(? = '', end_time, ?)
+	end_time = IF(? = '', end_time, ?),
+	install_script_content_id = VALUES(install_script_content_id),
+	uninstall_script_content_id = VALUES(uninstall_script_content_id),
+	post_install_script_content_id = VALUES(post_install_script_content_id),
+	pre_install_query = VALUES(pre_install_query)
 `
+
+	// An empty script is stored as no script, like a package's post-install script
+	scriptContentIDs := make([]*int64, 3)
+	for i, script := range []*string{appID.InstallScript, appID.UninstallScript, appID.PostInstallScript} {
+		if ptr.ValOrZero(script) == "" {
+			continue
+		}
+		res, err := insertScriptContents(ctx, tx, *script)
+		if err != nil {
+			return 0, ctxerr.Wrap(ctx, err, "inserting app store app script contents")
+		}
+		id, err := res.LastInsertId()
+		if err != nil {
+			return 0, ctxerr.Wrap(ctx, err, "getting app store app script contents id")
+		}
+		scriptContentIDs[i] = &id
+	}
 
 	var globalOrTmID uint
 	if teamID != nil {
@@ -1056,6 +1081,7 @@ ON DUPLICATE KEY UPDATE
 	res, err := tx.ExecContext(ctx, stmt,
 		existingVPPAppTeamID, appID.AdamID, globalOrTmID, teamID, appID.Platform, appID.SelfService, vppTokenID, appID.InstallDuringSetup, versionName,
 		appID.AutoUpdateEnabled, startTime, endTime,
+		scriptContentIDs[0], scriptContentIDs[1], scriptContentIDs[2], appID.PreInstallQuery,
 		appID.InstallDuringSetup, appID.AutoUpdateEnabled, startTime, startTime, endTime, endTime)
 	if err != nil {
 		if IsDuplicate(err) && existingVPPAppTeamID != nil {
@@ -1120,6 +1146,8 @@ func (ds *Datastore) getOrInsertSoftwareTitleForVPPApp(ctx context.Context, tx s
 		source = "ipados_apps"
 	case fleet.AndroidPlatform:
 		source = "android_apps"
+	case fleet.WindowsPlatform:
+		source = "programs"
 	default:
 		source = "apps"
 	}
@@ -1150,6 +1178,28 @@ func (ds *Datastore) getOrInsertSoftwareTitleForVPPApp(ctx context.Context, tx s
 				   WHERE application_id = ? AND additional_identifier IS NULL AND source = 'android_apps'`
 			selectArgs = []any{app.BundleIdentifier}
 			insertStmt = `INSERT INTO software_titles (name, source, application_id, extension_for) VALUES (?, ?, ?, '')`
+		case "programs":
+			// The package family name is the title key. bundle_identifier stays NULL, since it would win unique_identifier.
+			selectStmt = `SELECT id FROM software_titles WHERE unique_identifier = ? AND source = 'programs' AND extension_for = ''`
+			selectArgs = []any{app.BundleIdentifier}
+			insertStmt = `INSERT INTO software_titles (name, source, application_id, extension_for) VALUES (?, ?, ?, '')`
+
+			// With no title on the key yet, adopt the name-keyed title a package or inventory created, so both share one title
+			var keyed bool
+			if err := sqlx.GetContext(ctx, tx, &keyed,
+				`SELECT EXISTS (SELECT 1 FROM software_titles WHERE unique_identifier = ? AND source = 'programs' AND extension_for = '')`,
+				app.BundleIdentifier); err != nil {
+				return 0, ctxerr.Wrap(ctx, err, "check microsoft store app title")
+			}
+			if !keyed {
+				if _, err := tx.ExecContext(ctx, `
+					UPDATE software_titles SET application_id = ?
+					WHERE unique_identifier = ? AND source = 'programs' AND extension_for = ''
+						AND bundle_identifier IS NULL AND application_id IS NULL AND COALESCE(upgrade_code, '') = ''`,
+					app.BundleIdentifier, app.Name); err != nil {
+					return 0, ctxerr.Wrap(ctx, err, "adopt software title for microsoft store app")
+				}
+			}
 		default:
 			selectStmt = `
 				    SELECT id
@@ -3292,7 +3342,7 @@ WHERE execution_id = ?
 }
 
 func (ds *Datastore) checkSoftwareConflictsForVPPApp(ctx context.Context, tx sqlx.QueryerContext, teamID *uint, teamName string, appID fleet.VPPAppID) error {
-	if appID.Platform == fleet.MacOSPlatform {
+	if appID.Platform == fleet.MacOSPlatform || appID.Platform == fleet.WindowsPlatform {
 		exists, conflictingTitle, err := ds.checkConflictingSoftwareInstallerForVPPApp(ctx, tx, teamID, appID)
 		if err != nil {
 			return ctxerr.Wrap(ctx, err, "checking if software installer exists")

@@ -46,6 +46,7 @@ func TestSoftwareInstallers(t *testing.T) {
 		{"GetSoftwareInstallerMetadataByTeamAndTitleID", testGetSoftwareInstallerMetadataByTeamAndTitleID},
 		{"GetSoftwarePackagesByTeamAndTitleID", testGetSoftwarePackagesByTeamAndTitleID},
 		{"HasSelfServiceSoftwareInstallers", testHasSelfServiceSoftwareInstallers},
+		{"HasSelfServiceExcludesMicrosoftStoreApps", testHasSelfServiceExcludesMicrosoftStoreApps},
 		{"DeleteSoftwareInstallers", testDeleteSoftwareInstallers},
 		{"DeleteSoftwareInstallerRepointsPolicies", testDeleteSoftwareInstallerRepointsPolicies},
 		{"testDeletePendingSoftwareInstallsForPolicy", testDeletePendingSoftwareInstallsForPolicy},
@@ -10048,4 +10049,19 @@ func testBatchSetSoftwareInstallersConflictingFMA(t *testing.T, ds *Datastore) {
 	// Add Firefox ESR to Unassigned, which has no Firefox, it should be allowed.
 	_, err = ds.BatchSetSoftwareInstallers(ctx, nil, []*fleet.UploadSoftwareInstallerPayload{mkFMA(nil, firefoxESR, "ff-154", "154.0")})
 	require.NoError(t, err)
+}
+
+func testHasSelfServiceExcludesMicrosoftStoreApps(t *testing.T, ds *Datastore) {
+	ctx := t.Context()
+
+	team, err := ds.NewTeam(ctx, &fleet.Team{Name: "team"})
+	require.NoError(t, err)
+	_, err = ds.InsertVPPAppWithTeam(ctx, &fleet.VPPApp{
+		Name: "ChatGPT", BundleIdentifier: "OpenAI.ChatGPT-Desktop_2p2nqsd0c76g0", AdamID: "9PLM9XGG6VKS", Platform: fleet.WindowsPlatform, SelfService: true,
+	}, &team.ID, nil)
+	require.NoError(t, err)
+
+	hasSelfService, err := ds.HasSelfServiceSoftwareInstallers(ctx, "windows", &team.ID)
+	require.NoError(t, err)
+	require.False(t, hasSelfService)
 }

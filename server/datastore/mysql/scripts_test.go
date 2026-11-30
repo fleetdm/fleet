@@ -66,6 +66,7 @@ func TestScripts(t *testing.T) {
 		{"CleanupHostScriptResults", testCleanupHostScriptResults},
 		{"CleanupHostScriptResultsQueryPlan", testCleanupHostScriptResultsQueryPlan},
 		{"BatchScriptCancelWithLateResults", testBatchScriptCancelWithLateResults},
+		{"CleanupScriptContentsKeepsAppStoreAppScripts", testCleanupScriptContentsKeepsAppStoreAppScripts},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -3965,4 +3966,32 @@ func testBatchScriptCancelWithLateResults(t *testing.T, ds *Datastore) {
 			listHostsCheckCount(t, ds, fleet.TeamFilter{User: test.UserAdmin}, fleet.HostListOptions{BatchScriptExecutionIDFilter: &execID, BatchScriptExecutionStatusFilter: fleet.BatchScriptExecutionErrored}, 0)
 		})
 	}
+}
+
+func testCleanupScriptContentsKeepsAppStoreAppScripts(t *testing.T, ds *Datastore) {
+	ctx := t.Context()
+
+	saved, err := ds.NewScript(ctx, &fleet.Script{Name: "shared.ps1", ScriptContents: "shared body"})
+	require.NoError(t, err)
+
+	app, err := ds.InsertVPPAppWithTeam(ctx, &fleet.VPPApp{
+		Name: "ChatGPT", BundleIdentifier: "OpenAI.ChatGPT-Desktop_2p2nqsd0c76g0", AdamID: "9PLM9XGG6VKS", Platform: fleet.WindowsPlatform,
+		InstallScript: new("shared body"), UninstallScript: new("uninstall body"), PostInstallScript: new("post body"),
+	}, nil, nil)
+	require.NoError(t, err)
+
+	var sharedID, savedContentID uint
+	require.NoError(t, sqlx.GetContext(ctx, ds.reader(ctx), &sharedID, `SELECT install_script_content_id FROM vpp_apps_teams WHERE id = ?`, app.AppTeamID))
+	require.NoError(t, sqlx.GetContext(ctx, ds.reader(ctx), &savedContentID, `SELECT script_content_id FROM scripts WHERE id = ?`, saved.ID))
+	require.Equal(t, savedContentID, sharedID)
+
+	// Editing the saved script leaves the body the version still uses
+	require.NoError(t, ds.cleanupScriptContent(ctx, ds.writer(ctx), sharedID))
+	_, err = ds.UpdateScriptContents(ctx, saved.ID, "new body")
+	require.NoError(t, err)
+
+	require.NoError(t, ds.CleanupUnusedScriptContents(ctx))
+	var contents []string
+	require.NoError(t, sqlx.SelectContext(ctx, ds.reader(ctx), &contents, `SELECT contents FROM script_contents ORDER BY contents`))
+	require.Equal(t, []string{"new body", "post body", "shared body", "uninstall body"}, contents)
 }
