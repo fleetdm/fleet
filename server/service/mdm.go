@@ -50,6 +50,7 @@ import (
 	"github.com/fleetdm/fleet/v4/server/mdm/cryptoutil"
 	mdmlifecycle "github.com/fleetdm/fleet/v4/server/mdm/lifecycle"
 	"github.com/fleetdm/fleet/v4/server/mdm/microsoft/syncml"
+	nanomdm_cryptoutil "github.com/fleetdm/fleet/v4/server/mdm/nanomdm/cryptoutil"
 	nanomdm "github.com/fleetdm/fleet/v4/server/mdm/nanomdm/mdm"
 	"github.com/fleetdm/fleet/v4/server/platform/endpointer"
 	"github.com/fleetdm/fleet/v4/server/ptr"
@@ -4475,6 +4476,27 @@ func (svc *Service) UploadMDMAppleAPNSCert(ctx context.Context, cert io.ReadSeek
 	_, err = tls.X509KeyPair(certBytes, assets[fleet.MDMAssetAPNSKey].Value)
 	if err != nil {
 		return ctxerr.Wrap(ctx, fleet.NewInvalidArgumentError("certificate", "Invalid certificate. Please provide a valid certificate from Apple Push Certificate Portal."))
+	}
+
+	// Enrolled hosts are bound to the current certificate's push topic, so a
+	// certificate with a different topic would silently stop MDM commands from
+	// reaching them. This usually means "Create a Certificate" was used instead
+	// of "Renew" in Apple Push Certificate Portal. The check is skipped when the
+	// current topic can't be read (first upload, or a broken stored certificate)
+	// so it never blocks replacing the certificate.
+	if currentTopic, err := apple_mdm.MDMPushCertTopic(ctx, svc.ds); err == nil {
+		newTopic, err := nanomdm_cryptoutil.TopicFromPEMCert(certBytes)
+		if err != nil {
+			return ctxerr.Wrap(ctx, fleet.NewInvalidArgumentError("certificate", "Invalid certificate. Please provide a valid certificate from Apple Push Certificate Portal."))
+		}
+		if newTopic != currentTopic {
+			return ctxerr.Wrap(ctx, fleet.NewInvalidArgumentError("certificate", fmt.Sprintf(
+				"Couldn't renew. This certificate has a different push topic (%s) than the current one (%s). "+
+					"Enrolled macOS, iOS, and iPadOS hosts would stop receiving MDM commands until they're re-enrolled. "+
+					"In Apple Push Certificate Portal, select \"Renew\" on the existing certificate instead of creating a new one. "+
+					"To switch to a new certificate, turn off Apple MDM first (all hosts will need to re-enroll).",
+				newTopic, currentTopic)))
+		}
 	}
 
 	// delete the old certificate and insert the new one
