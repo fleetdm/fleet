@@ -31709,8 +31709,6 @@
         "required": false,
         "index": false,
         "platforms": [
-          "macOS",
-          "Windows",
           "Linux"
         ]
       },
@@ -31723,8 +31721,6 @@
         "required": false,
         "index": false,
         "platforms": [
-          "macOS",
-          "Windows",
           "Linux"
         ]
       },
@@ -31737,8 +31733,6 @@
         "required": false,
         "index": false,
         "platforms": [
-          "macOS",
-          "Windows",
           "Linux"
         ]
       },
@@ -31751,8 +31745,6 @@
         "required": false,
         "index": false,
         "platforms": [
-          "macOS",
-          "Windows",
           "Linux"
         ]
       },
