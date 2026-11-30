@@ -9,18 +9,18 @@ How it works:
 3. Fleet policies fail when a host stores credentials that let an agent skip the IdP.
 4. When a host fails, the user can't sign in to the agent until they fix the issue.
 
-> **Note:** Conditional access is checked at sign-in. An agent that signed in before its host started failing keeps working until its session expires. To cut off access right away, [stop agents on the host](#stop-and-restore-agents) and revoke the user's sessions in the AI tool's admin console.
+> **Note:** Conditional access is checked at sign-in. An agent that signed in before its host started failing keeps working until its session expires. To cut off access right away, [stop agents on the host](#optional-stop-and-restore-agents) and revoke the user's sessions in the AI tool's admin console.
 
 ## Prerequisites
 
 - Fleet Premium.
 - Conditional access set up with your IdP:
-  - [Okta](https://fleetdm.com/guides/okta-conditional-access-integration) (macOS)
+  - [Okta](https://fleetdm.com/guides/okta-conditional-access-integration) (macOS and Windows)
   - [Entra](https://fleetdm.com/guides/entra-conditional-access-integration) (macOS and Windows)
   - [PingFederate](https://fleetdm.com/guides/pingfederate-conditional-access-integration) (macOS, Windows, and Linux)
   - [Duo](https://fleetdm.com/guides/duo-conditional-access-integration) (macOS, Windows, and Linux)
 - Admin access to each AI tool your organization uses, on a plan that supports SSO.
-- Scripts turned on in fleetd, to stop and restore agents.
+- Scripts turned on in fleetd, to stop and restore agents. Learn how to [turn on scripts](https://fleetdm.com/guides/scripts).
 
 > **Note:** Duo blocks hosts that aren't managed by Fleet. Blocking hosts that fail policies needs extra setup, covered in the [Duo guide](https://fleetdm.com/guides/duo-conditional-access-integration). [Google](https://fleetdm.com/guides/google-conditional-access-integration) conditional access covers iOS, iPadOS, and Android, so it doesn't apply to agents on computers.
 
@@ -56,7 +56,9 @@ Each agent keeps its settings in a folder in the user's home folder, so the repo
 
 > **Note:** An agent's folder stays after the agent is uninstalled. Use `last_modified` to spot agents that haven't run in a while.
 
-To block agents you haven't approved, add a policy that fails when one is found. Use the same `agents` and `paths` lists, list your approved agents in `NOT IN`, and replace the last two lines with:
+> **Note:** On fleetd 1.59.0 or later, the [`ai_tools`](https://fleetdm.com/tables/ai_tools) table also lists AI software, including browser extensions this report doesn't look for. On fleetd 1.64.0 or later, the `account_identifier` column in [`ai_agent_sessions`](https://fleetdm.com/tables/ai_agent_sessions) shows whether an agent signed in with an API key instead of a company account.
+
+To block agents you haven't approved, add a policy that fails when one is found. Copy the full report query above, list your approved agents in `NOT IN`, and replace only its last two lines (the final `SELECT`) with:
 
 ```sql
 SELECT 1 WHERE NOT EXISTS (
@@ -64,6 +66,8 @@ SELECT 1 WHERE NOT EXISTS (
   WHERE p.agent NOT IN ('Claude Code', 'Cursor')
 );
 ```
+
+If an agent was uninstalled, its folder may still be there and keep the policy failing. Delete the folder to resolve the policy.
 
 ## Step 2: Require SSO for each AI tool
 
@@ -133,7 +137,7 @@ SELECT 1 WHERE NOT EXISTS (
 );
 ```
 
-The `existing` step matters: `file_lines` fails the whole query if any path doesn't exist, so the policy checks each path with the `file` table first.
+The `existing` step matters: `file_lines` fails the whole query if any path doesn't exist, so the policy checks each path with the `file` table first. `file_lines` also stops reading a file at the first line longer than 64 KB, so a key after a very long line (common in minified JSON) won't be found.
 
 For the resolution, tell users to remove the key from the file and sign in to the agent with their company account. Codex saves an API key in `~/.codex/auth.json` when a user signs in with one, so signing in again with ChatGPT fixes it.
 
@@ -141,7 +145,7 @@ For the resolution, tell users to remove the key from the file and sign in to th
 
 ### No AI keys in Windows environment variables
 
-On Windows, users often save keys with `setx`, which writes them to the registry instead of a file. This policy fails when a user's environment variables hold an Anthropic, OpenAI, or GitHub key:
+On Windows, users often save keys with `setx`, which writes them to the registry instead of a file. This policy fails when a signed-in user's environment variables hold an Anthropic, OpenAI, or GitHub key. Windows only loads a user's registry while they're signed in, so the policy can't check users who are signed out:
 
 ```sql
 SELECT 1 WHERE NOT EXISTS (
@@ -159,10 +163,19 @@ SELECT 1 WHERE NOT EXISTS (
 
 > **Warning:** When a host fails a conditional access policy, the user loses access to every app behind conditional access, not just AI tools. Leave these policies running for a week before you turn on conditional access, so you can see how many hosts fail and give users time to fix them.
 
-- Okta and Entra: head to **Policies**, select the fleet, and go to **Manage automations** > **Conditional access**. Select the policies from Step 4 and save.
-- PingFederate and Duo: open each policy from Step 4, select **Critical**, and select **Save**.
+- Okta and Entra:
+  1. Head to **Policies**, select the fleet, and select **Manage automations**. Turn on **Conditional access** and select **Save**.
+  2. For each policy from Step 4, select the edit icon in its **Automation** column. Set **Automation** to **Conditional access** and select **Save**.
+- PingFederate: open each policy from Step 4, select **Critical**, and select **Save**.
+- Duo: by default, Duo blocks only hosts that aren't managed by Fleet. To also block hosts that fail the policies from Step 4, mark them **Critical** and set `REQUIRE_PASSING_CRITICAL_POLICIES=true` when you run the export script from the [Duo guide](https://fleetdm.com/guides/duo-conditional-access-integration).
 
-## Stop and restore agents
+## Verify
+
+1. On a host that's failing a policy you selected in Step 5, sign out of an agent and sign in again. Your IdP blocks the sign-in.
+2. Fix the issue, then select **Refetch** on the host's **My device** page.
+3. Sign in again. The sign-in works.
+
+## Optional: Stop and restore agents
 
 Use these scripts to stop agents on a host, for example during an incident, and restore them afterward:
 
@@ -175,15 +188,9 @@ The stop script renames the `claude`, `codex`, `copilot`, `cursor-agent`, and `g
 2. To stop agents on a host, head to **Hosts**, select the host, and select **Actions** > **Run script**. Run `stop-ai-agents.sh` or `stop-ai-agents.ps1`.
 3. When the host is safe again, run `restore-ai-agents.sh` or `restore-ai-agents.ps1` the same way.
 
-To stop agents automatically when a host fails a policy, head to **Policies**, select **Manage automations** > **Run script**, and pick the stop script for that policy.
+To stop agents automatically when a host fails a policy, head to **Policies**, select the fleet, and select the edit icon in the policy's **Automation** column. Set **Automation** to **Run script**, pick the stop script, and select **Save**. A policy runs one automation, so use a separate policy from the ones you set to **Conditional access** in Step 5.
 
-> **Note:** A user who owns an install, like `~/.local/bin/claude`, can rename it back or reinstall the agent. The scripts stop agents right away. Conditional access keeps them from signing in again.
-
-## Verify
-
-1. On a host that's failing a policy you selected in Step 5, sign out of an agent and sign in again. Your IdP blocks the sign-in.
-2. Fix the issue, then select **Refetch** on the host's **My device** page.
-3. Sign in again. The sign-in works.
+> **Note:** The scripts stop running agents and keep them from starting the usual way, but they don't block them. A renamed app or command still runs if the user opens it directly, like the Cursor app from Finder. A user who owns an install, like `~/.local/bin/claude`, can also rename it back or reinstall the agent. Conditional access keeps them from signing in again.
 
 ## Further reading
 
