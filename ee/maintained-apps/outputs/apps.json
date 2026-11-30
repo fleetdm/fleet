@@ -2536,6 +2536,13 @@
       "description": "Devin Desktop is an agentic IDE with an AI agent command center, formerly known as Windsurf."
     },
     {
+      "name": "Devin Desktop",
+      "slug": "devin-desktop/windows",
+      "platform": "windows",
+      "unique_identifier": "Devin",
+      "description": "Devin Desktop is an agentic IDE with an AI agent command center, formerly known as Windsurf."
+    },
+    {
       "name": "DevKnife",
       "slug": "devknife/darwin",
       "platform": "darwin",
@@ -9954,13 +9961,6 @@
       "platform": "windows",
       "unique_identifier": "Windscribe",
       "description": "Windscribe is a VPN client that encrypts network traffic and blocks ads and trackers."
-    },
-    {
-      "name": "Windsurf",
-      "slug": "windsurf/windows",
-      "platform": "windows",
-      "unique_identifier": "Windsurf",
-      "description": "Windsurf is an agentic IDE powered by AI Flow paradigm."
     },
     {
       "name": "Winlogbeat",
