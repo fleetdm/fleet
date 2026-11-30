@@ -9,6 +9,7 @@ import { RouteComponentProps } from "react-router";
 import Button from "components/buttons/Button";
 import MainContent from "components/MainContent";
 import AndroidLatestVersionWithTooltip from "components/MDM/AndroidLatestVersionWithTooltip";
+import MsStoreLatestVersionWithTooltip from "components/MDM/MsStoreLatestVersionWithTooltip";
 import PageDescription from "components/PageDescription";
 import SectionHeader from "components/SectionHeader";
 import Spinner from "components/Spinner";
@@ -27,6 +28,7 @@ import {
   IAppStoreAppVersion,
   isAndroidSoftwareSource,
   isIpadOrIphoneSoftwareSource,
+  isWindowsStoreApp,
   ISoftwareInstallPolicyUI,
   ISoftwarePackage,
   ISoftwareTitleDetails,
@@ -227,13 +229,16 @@ const SoftwareTitleDetailsPage = ({
     !installerResult.meta.isIosOrIpadosApp;
 
   // Canonical "this title can hold multiple App Store app versions" flag.
-  // True for iOS/iPadOS App Store (VPP) and Android (Google Play) titles.
-  // macOS VPP and in-house `.ipa` stay single-version. Premium-only.
+  // True for iOS/iPadOS App Store (VPP), Android (Google Play), and Microsoft
+  // Store (Windows) titles. macOS VPP and in-house `.ipa` stay single-version.
+  // Premium-only. Windows Store shares the "programs" source with uploaded
+  // .msi/.exe packages, so it keys off app_store_apps[].platform, not source.
   const canActivateMultipleVersions =
     !!isPremiumTier &&
     !!softwareTitle?.app_store_apps?.length &&
     (isIpadOrIphoneSoftwareSource(softwareTitle.source) ||
-      isAndroidSoftwareSource(softwareTitle.source));
+      isAndroidSoftwareSource(softwareTitle.source) ||
+      isWindowsStoreApp(softwareTitle.app_store_apps[0]));
 
   // Android web apps use the versions layout but can only ever hold one
   // version, so version-specific affordances (name, config, Add version) are
@@ -387,6 +392,7 @@ const SoftwareTitleDetailsPage = ({
       if (!appStore) return null;
       const { labels, kind } = pickLabels(appStore);
       const isAndroidPlayStoreApp = appStore.platform === "android";
+      const isMsStoreApp = appStore.platform === "windows";
       const isIosOrIpadosApp = isIpadOrIphoneSoftwareSource(title.source);
       return (
         <LibraryItemAccordion
@@ -398,11 +404,16 @@ const SoftwareTitleDetailsPage = ({
           version={appStore.version}
           // Apple App Store apps' version updates automatically, so the time the
           // app was added to Fleet reads as the time this version was added.
-          addedAt={isAndroidPlayStoreApp ? appStore.created_at : undefined}
+          addedAt={
+            isAndroidPlayStoreApp || isMsStoreApp
+              ? appStore.created_at
+              : undefined
+          }
           installerType="app-store"
           androidPlayStoreId={
             isAndroidPlayStoreApp ? appStore.app_store_id : undefined
           }
+          msStoreId={isMsStoreApp ? appStore.app_store_id : undefined}
           isIosOrIpadosApp={isIosOrIpadosApp}
           isActive
           badgeState="latest"
@@ -430,6 +441,7 @@ const SoftwareTitleDetailsPage = ({
     const renderAppStoreVersionRow = (version: IAppStoreAppVersion) => {
       const { labels, kind } = pickLabels(version);
       const isAndroidPlayStoreApp = version.platform === "android";
+      const isMsStoreApp = version.platform === "windows";
       const isIosOrIpadosApp = isIpadOrIphoneSoftwareSource(title.source);
       return (
         <LibraryItemAccordion
@@ -445,6 +457,7 @@ const SoftwareTitleDetailsPage = ({
           androidPlayStoreId={
             isAndroidPlayStoreApp ? version.app_store_id : undefined
           }
+          msStoreId={isMsStoreApp ? version.app_store_id : undefined}
           isIosOrIpadosApp={isIosOrIpadosApp}
           graphicOverride={isWebApp ? undefined : "file-configuration-profile"}
           iconOverride={
@@ -492,9 +505,35 @@ const SoftwareTitleDetailsPage = ({
     const renderAppStoreVersionsHeader = () => {
       if (!appStore) return null;
       const isAndroidPlayStoreApp = appStore.platform === "android";
-      const StoreIcon = isAndroidPlayStoreApp
-        ? AndroidPlayStore
-        : AppleAppStore;
+      const isMsStoreApp = appStore.platform === "windows";
+      const getStoreIcon = () => {
+        if (isAndroidPlayStoreApp) return AndroidPlayStore;
+        // TODO: swap for a Microsoft Store glyph once design adds one to the
+        // graphics kit; the Apple App Store icon is only used here as a last
+        // resort. Falling through with AppleAppStore keeps old behavior intact
+        // for VPP.
+        return AppleAppStore;
+      };
+      const StoreIcon = getStoreIcon();
+      const renderHeaderVersion = () => {
+        if (isAndroidPlayStoreApp) {
+          return (
+            <AndroidLatestVersionWithTooltip
+              androidPlayStoreId={appStore.app_store_id}
+            />
+          );
+        }
+        if (isMsStoreApp) {
+          return (
+            <MsStoreLatestVersionWithTooltip msStoreId={appStore.app_store_id} />
+          );
+        }
+        return (
+          <TooltipWrapper tipContent={<span>Updated every hour.</span>}>
+            {appStore.version}
+          </TooltipWrapper>
+        );
+      };
       return (
         <div className={`${baseClass}__app-versions-header`}>
           <div className={`${baseClass}__app-versions-header-icon`}>
@@ -509,15 +548,7 @@ const SoftwareTitleDetailsPage = ({
               )}
             </span>
             <span className={`${baseClass}__app-versions-header-version`}>
-              {isAndroidPlayStoreApp ? (
-                <AndroidLatestVersionWithTooltip
-                  androidPlayStoreId={appStore.app_store_id}
-                />
-              ) : (
-                <TooltipWrapper tipContent={<span>Updated every hour.</span>}>
-                  {appStore.version}
-                </TooltipWrapper>
-              )}
+              {renderHeaderVersion()}
             </span>
           </div>
         </div>

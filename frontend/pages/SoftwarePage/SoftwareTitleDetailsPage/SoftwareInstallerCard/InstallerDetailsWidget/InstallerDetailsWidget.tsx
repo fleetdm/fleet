@@ -7,6 +7,7 @@ import React from "react";
 import CustomLink from "components/CustomLink";
 import Graphic from "components/Graphic";
 import AndroidLatestVersionWithTooltip from "components/MDM/AndroidLatestVersionWithTooltip";
+import MsStoreLatestVersionWithTooltip from "components/MDM/MsStoreLatestVersionWithTooltip";
 import TooltipWrapper from "components/TooltipWrapper";
 import { useCheckTruncatedElement } from "hooks/useCheckTruncatedElement";
 import { InstallerType, SoftwareSource } from "interfaces/software";
@@ -48,7 +49,8 @@ const InstallerName = ({ name, disableTooltip }: IInstallerNameProps) => {
 const renderInstallerDisplayText = (
   installerType: string,
   isFma: boolean,
-  androidPlayStoreId?: string
+  androidPlayStoreId?: string,
+  msStoreId?: string
 ) => {
   if (installerType === "package") {
     return isFma ? "Fleet-maintained" : "Custom package";
@@ -59,6 +61,9 @@ const renderInstallerDisplayText = (
     }
 
     return "Google Play Store";
+  }
+  if (msStoreId) {
+    return "Microsoft Store";
   }
   return "App Store (VPP)";
 };
@@ -75,6 +80,7 @@ interface IInstallerDetailsWidgetProps {
   /** Software source, used to pick the file icon (e.g. `file-py` for `py_packages`). */
   source?: SoftwareSource;
   androidPlayStoreId?: string;
+  msStoreId?: string;
   customDetails?: string;
   /** Suppress the leading installer-type label ("Custom package", "App Store (VPP)",
    * etc.). Used when the widget is embedded somewhere that already conveys the type
@@ -112,6 +118,7 @@ const InstallerDetailsWidget = ({
   isScriptPackage,
   source,
   androidPlayStoreId,
+  msStoreId,
   customDetails,
   hideInstallerType = false,
   disableTooltips = false,
@@ -127,6 +134,11 @@ const InstallerDetailsWidget = ({
     if (installerType === "app-store") {
       if (androidPlayStoreId) {
         return <SoftwareIcon name="androidPlayStore" size="medium" />;
+      }
+      if (msStoreId) {
+        // TODO: confirm with design whether SoftwareIcon needs a dedicated
+        // "microsoftStore" variant; for now reuse the Windows program glyph.
+        return <SoftwareIcon name="windows" size="medium" />;
       }
       return <SoftwareIcon name="appleAppStore" size="medium" />;
     }
@@ -168,6 +180,11 @@ const InstallerDetailsWidget = ({
             androidPlayStoreId={androidPlayStoreId}
           />
         );
+      }
+
+      if (msStoreId) {
+        if (disableTooltips) return <span>Latest</span>;
+        return <MsStoreLatestVersionWithTooltip msStoreId={msStoreId} />;
       }
 
       if (!version) {
@@ -242,7 +259,12 @@ const InstallerDetailsWidget = ({
     const parts: React.ReactNode[] = [];
     if (!hideInstallerType) {
       parts.push(
-        renderInstallerDisplayText(installerType, isFma, androidPlayStoreId)
+        renderInstallerDisplayText(
+          installerType,
+          isFma,
+          androidPlayStoreId,
+          msStoreId
+        )
       );
     }
     const versionChip = renderVersionChip();
