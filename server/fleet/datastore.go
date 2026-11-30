@@ -5065,6 +5065,12 @@ func (c *SecretUsedError) Error() string {
 			c.SecretName, c.Entity.TeamName,
 		)
 	}
+	if c.Entity.Type == "software_package" {
+		return fmt.Sprintf(
+			"%s is used by the %q software package in the %q fleet. Please edit or delete the software package and try again.",
+			c.SecretName, c.Entity.Name, c.Entity.TeamName,
+		)
+	}
 	return fmt.Sprintf(
 		"%s is used by the %q configuration profile in the %q fleet. Please delete the configuration profile and try again.",
 		c.SecretName, c.Entity.Name, c.Entity.TeamName,
@@ -5073,7 +5079,8 @@ func (c *SecretUsedError) Error() string {
 
 // EntityUsingSecret describes the entity using a secret variable.
 type EntityUsingSecret struct {
-	// Type is the entity type, "script", "apple_profile", "apple_declaration", or "windows_profile".
+	// Type is the entity type, "script", "apple_profile", "apple_declaration",
+	// "windows_profile", "software_package", or "host_name_template".
 	Type string
 	// Name is the name of the entity.
 	Name string
