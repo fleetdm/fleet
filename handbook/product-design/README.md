@@ -64,7 +64,7 @@ Once a request is unpacked, the PD decides (live on the call, if it went to the 
 
 ### Review a community pull request
 
-Community pull requests (PRs) come from open source contributors, customers, and Fleeties outside the product group. The Engineering Manager (EM) of the owning product group [classifies each community PR](https://fleetdm.com/handbook/engineering#review-a-community-pull-request) and assigns product changes to the product group's Product Designer (PD). A product change is anything that changes the UI, user-facing behavior, REST API responses or endpoints, configuration options, CLI commands, or the meaning of the documentation.
+Community pull requests (PRs) come from people outside Fleet, like open source contributors and customers. The Engineering Manager (EM) of the owning product group [classifies each community PR](https://fleetdm.com/handbook/engineering#review-a-community-pull-request) and assigns product changes to the product group's Product Designer (PD). A product change is anything that changes the UI, user-facing behavior, REST API responses or endpoints, configuration options, CLI commands, or the meaning of the documentation.
 
 The goal is to respond to the contributor within one business day of the PR being assigned to you. When a community PR is assigned to you:
 
