@@ -139,7 +139,7 @@ Requirements:
 - Key escrow is turned on for the host's fleet.
 - The host's current key is escrowed and decryptable by Fleet.
 
-> Fleet doesn't rotate BitLocker recovery keys on Windows yet. As a workaround, you can run a script from Fleet to rotate the key. See [Rotate BitLocker recovery keys with a script](https://fleetdm.com/guides/rotate-bitlocker-recovery-keys-with-a-script).
+> Fleet doesn't rotate BitLocker recovery keys on Windows yet ([feature request](https://github.com/fleetdm/fleet/issues/59145)). As a workaround, you can run a script from Fleet to rotate the key. See [Rotate BitLocker recovery keys with a script](https://fleetdm.com/guides/rotate-bitlocker-recovery-keys-with-a-script).
 
 #### Fleet UI:
 
