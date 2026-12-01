@@ -95,6 +95,11 @@ func (ds *Datastore) UpdateCustomHostVital(ctx context.Context, id uint, name st
 		}
 		return fleet.CustomHostVital{}, ctxerr.Wrap(ctx, err, "update custom host vital")
 	}
+	// No rows affected can mean the id was not found, or the name is unchanged,
+	// so the read-back decides NotFound rather than RowsAffected; that way a
+	// no-op rename doesn't surface as NotFound. Read from the writer: the UPDATE
+	// above targeted the primary, so a replica lagging behind it could
+	// otherwise report a false NotFound.
 	return getCustomHostVitalDB(ctx, ds.writer(ctx), id)
 }
 
@@ -814,7 +819,6 @@ func (ds *Datastore) UpsertCustomHostVitals(ctx context.Context, vitals []fleet.
 	}
 	return created, deleted, nil
 }
-
 
 func getCustomHostVitalDB(ctx context.Context, q sqlx.QueryerContext, id uint) (fleet.CustomHostVital, error) {
 	var vital fleet.CustomHostVital
