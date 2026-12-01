@@ -97,7 +97,8 @@ const SelectReportModal = ({
     : false;
 
   const canCreateReport =
-    !isOnlyObserver || isObserverPlus || isHostsTeamObserverPlus;
+    !permissions.isGlobalTechnician(currentUser) &&
+    (!isOnlyObserver || isObserverPlus || isHostsTeamObserverPlus);
 
   const [reportsFilter, setReportsFilter] = useState("");
 
