@@ -182,7 +182,7 @@ At Fleet, we use the contact form to communicate with future team members. The D
 
 > **Recommending someone for an [open position](https://fleetdm.com/handbook/company#open-positions) at Fleet?**
 >
-> [Add them in the Fleet hiring dashboard](https://fleetdm.com/handbook/company/leadership#hiring-a-new-team-member) and enter the hiring manager.
+> [Add their info to the spreadsheet](https://docs.google.com/spreadsheets/d/1Ujw1Et4IT6vG6i59dy31uB9UdV6EM6DDrWvKNOWA0bY/edit?gid=0#gid=0) and leave a Google Doc comment @-mentioning the hiring manager and [Head of People](https://fleetdm.com/handbook/people#team). 
 
 Department-specific interviewing instructions:
 - [Engineering](https://fleetdm.com/handbook/engineering#interview-a-developer-candidate)
@@ -300,7 +300,7 @@ A completed open position entry should look something like this:
 
 ## Hiring a new team member
 
-Use this section to fill an already approved position.  At Fleet, the [Head of People](https://fleetdm.com/handbook/people) is the DRI for setting the interview process and coordinating hiring for all open positions: handling all candidate communication, scheduling interviews, keeping hiring managers and interviewers on track, handing candidates off, and creating each candidate's 🛸 Why hire document. Hiring managers decide which inbound applicants enter the interview process. Interview steps vary by role, but every position has a candidate tracker, provided by the Head of People, that is the source of truth for where candidates are in the process. The Fleet hiring dashboard reads from and writes to each tracker, so the tracker stays the source of truth. Before an offer is made, every successful candidate will have interviewed with the Head of People and the CEO.
+Use this section to fill an already approved position.  At Fleet, the [Head of People](https://fleetdm.com/handbook/people) is the DRI for setting the interview process and coordinating hiring for all open positions: handling all candidate communication, scheduling interviews, keeping hiring managers and interviewers on track, handing candidates off, and creating each candidate's 🛸 Why hire document. Hiring managers decide which inbound applicants enter the interview process. Interview steps vary by role, but every position has a candidate tracker, provided by the Head of People, that is the source of truth for where candidates are in the process. Before an offer is made, every successful candidate will have interviewed with the Head of People and the CEO.
 
 Hiring managers review inbound applicants for their open positions in the [Fleet hiring dashboard](https://claude.ai/artifact/98Q2GyL2d3jFhpJHgnuMqY). The Head of People handles all candidate communication, including scheduling.
 
@@ -317,17 +317,7 @@ To review applicants:
 
 > Applicants who are located in a country where [Fleet is unable to hire](https://fleetdm.com/handbook/company/leadership#hiring) are excluded from "To review" automatically.
 
-To add a candidate you sourced or were referred:
-
-1. Open the [Fleet hiring dashboard](https://claude.ai/artifact/98Q2GyL2d3jFhpJHgnuMqY).
-2. In "View", select the position.
-3. Select "➕ Add candidate".
-4. Enter the candidate's name and LinkedIn profile. Choose the source (for example, a recruiting agency, or "Internal" for referrals) and enter the hiring manager.
-5. Select "Add to tracker". The candidate appears in the first interview stage, and the Head of People takes it from there.
-
-Candidates who applied through fleetdm.com are added from the dashboard's "Applications" view using "Add to pipeline". There's no need to copy them over manually.
-
-Hiring managers need **Contributor** access to the Fleet hiring dashboard and **edit** access to their position's candidate tracker so the dashboard can save their changes. Don't edit the tracker directly. Ask the Head of People for access.
+Hiring managers need **Contributor** access to the Fleet hiring dashboard and **edit** access to their position's candidate tracker. Ask the Head of People for access.
 
 To start the interview process, the Head of People will schedule the first interview and create a copy of the [🛸 Why hire document (internal Google doc)](https://docs.google.com/document/d/1Hoq7qeZT683JErYeqPYs0v2mIoQCw2lvWOepsZn9IDg/edit?tab=t.d2akkisfwhxy/copy) for each candidate. All feedback will be kept in the candidate's 🛸 Why hire document as they move through the process. 
 
