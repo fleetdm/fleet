@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 	"time"
 
@@ -2307,18 +2308,10 @@ func (ds *Datastore) UpdateMDMWindowsEnrollmentsHostUUID(ctx context.Context, ho
 	var updated bool
 	err := ds.withRetryTxx(ctx, func(tx sqlx.ExtContext) error {
 		updated = false
-		// A device ID that matches no enrollment must not claim the UUID, or it would lock out the host that has one.
-		var enrollmentIDs []uint
-		if err := sqlx.SelectContext(ctx, tx, &enrollmentIDs,
-			`SELECT id FROM mdm_windows_enrollments WHERE mdm_device_id = ? FOR UPDATE`, mdmDeviceID); err != nil {
+		var linkedUUIDs []string
+		if err := sqlx.SelectContext(ctx, tx, &linkedUUIDs,
+			`SELECT host_uuid FROM mdm_windows_enrollments WHERE mdm_device_id = ? FOR UPDATE`, mdmDeviceID); err != nil {
 			return ctxerr.Wrap(ctx, err, "lock windows enrollment to link")
-		}
-		if len(enrollmentIDs) == 0 {
-			return nil
-		}
-		// Claimed even when the link is unchanged, so a linked UUID left without an owner gets one on the next osquery check-in.
-		if err := claimWindowsMDMUUIDOwnerDB(ctx, tx, hostUUID, hostID, windowsMDMOwnerClaimedByLink); err != nil {
-			return err
 		}
 		res, err := tx.ExecContext(ctx, stmt, hostUUID, mdmDeviceID, hostUUID)
 		if err != nil {
@@ -2329,6 +2322,12 @@ func (ds *Datastore) UpdateMDMWindowsEnrollmentsHostUUID(ctx context.Context, ho
 			return ctxerr.Wrap(ctx, err, "checking rows affected when setting host_uuid for windows enrollment")
 		}
 		updated = aff > 0
+		// Claim only when the enrollment ends up linked to this host, or an unlinked UUID would lock out the host that has one. Claimed
+		// even when the link is unchanged, so a linked UUID left without an owner gets one on the next osquery check-in. A refused claim
+		// rolls back the link.
+		if updated || slices.Contains(linkedUUIDs, hostUUID) {
+			return claimWindowsMDMUUIDOwnerDB(ctx, tx, hostUUID, hostID, windowsMDMOwnerClaimedByLink)
+		}
 		return nil
 	})
 	if err != nil {
