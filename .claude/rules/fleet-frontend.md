@@ -158,7 +158,7 @@ Full sentences end in a period, in any surface. Exception: external-link ending 
 - API interface naming: use `*FormData` for form-driven request bodies, `*ApiParams`/`*QueryParams` for request params, `*Response` for API responses, `*QueryKey` when typing a React Query key. Avoid `*Body`, `*PostBody`, `*Payload`, `*Request` for API request bodies. `*PreviewPayload` is fine for outgoing webhook shapes (matches the "Preview payload" UI terminology).
 
 ## Hooks & Context
-- Custom hooks in `frontend/hooks/` — e.g., `useTeamIdParam`, `useCheckboxListStateManagement`
+- Custom hooks in `frontend/hooks/` — e.g., `useTeamIdParam`, `useGitOpsMode`
 - Context providers in `frontend/context/` — `AppContext` for global state, `NotificationContext` for flash messages
 
 ## Tier modes (Fleet Free + Primo mode)
