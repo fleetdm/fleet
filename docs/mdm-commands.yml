@@ -3572,7 +3572,9 @@
       answer: |
         Only if the MDM allows it. Per Apple, a supervised device registers with Activation Lock when the user turns on Find My only if the MDM sets `ActivationLockAllowedWhileSupervised` to `true` with the `Settings` command's `MDMOptions` item. It's `false` by default.
 
-        Fleet doesn't set this option, so Activation Lock stays off on supervised hosts.
+        Fleet doesn't set this option, so turning on Find My after enrollment doesn't turn on Activation Lock. But a Mac can already be Activation Locked when it enrolls, for example a Mac running macOS 11 or later that was set up with Device Enrollment, and MDM can't turn that lock off.
+
+        Before you erase a Mac, check whether Activation Lock is on with a `DeviceInformation` command that queries `IsActivationLockEnabled`. If it is, have a way to unlock it ready, like the user's Apple Account, a bypass code, or Apple Business.
     - question: How do I use an Activation Lock bypass code?
       answer: |
         MDM vendors that manage Activation Lock send the code to Apple's activation service to unlock the device. On an iPhone or iPad, you can also enter it on the Activation Lock screen: leave the Apple Account field blank and enter the code as the password.
