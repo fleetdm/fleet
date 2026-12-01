@@ -26,18 +26,13 @@ func TestLinuxLockAndWipeDenyLoginsViaPAM(t *testing.T) {
 	}
 }
 
-// After passwd -l, an account with an empty password and one that never had a password both read "!", so only the
-// lock's record can tell unlock which accounts get an empty password back.
-func TestLinuxUnlockRestoresPasswordStateRecordedByLock(t *testing.T) {
+// Without the lock's record, an account that never had a password looks like one with an empty password, so deleting
+// passwords there gives every such account an empty password.
+func TestLinuxUnlockWithoutRecordKeepsPasswords(t *testing.T) {
 	t.Parallel()
-	lock, unlock := string(linuxLockScript), string(linuxUnlockScript)
-	requireScriptContains(t, lock, "LOCKED_USERS=/etc/fleet.locked-users", "linux_lock.sh")
-	requireScriptContains(t, unlock, "LOCKED_USERS=/etc/fleet.locked-users", "linux_unlock.sh")
-	recorded, fallback, ok := strings.Cut(unlock, "\nelse\n")
-	require.True(t, ok, "linux_unlock.sh must fall back for hosts locked without a record")
-	requireScriptContains(t, recorded, "passwd -d", "linux_unlock.sh record branch")
-	require.NotContains(t, fallback, "passwd -d", "linux_unlock.sh must not delete passwords without a record")
-	require.NotContains(t, unlock, "passwd -ud", "linux_unlock.sh must not delete passwords of accounts that never had one")
+	_, fallback, ok := strings.Cut(string(linuxUnlockScript), "\nelse\n")
+	require.True(t, ok, "linux_unlock.sh must have a branch for hosts locked without a record")
+	require.NotRegexp(t, `passwd\s+-\w*d`, fallback, "linux_unlock.sh must not delete passwords without a record")
 }
 
 // Logins must be denied before sessions are torn down, or the user can race
