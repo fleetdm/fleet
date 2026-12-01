@@ -387,7 +387,7 @@ module.exports.custom = {
     '.github/ISSUE_TEMPLATE/fasttrack.md': ['zayhanlon', 'ireedy', 'ddribeiro', 'mikermcneil'],
 
     // GTM
-    'go-to-market': ['sampfluger88'],
+    'go-to-market': ['eashaw','sampfluger88'],
 
     // Repo automation and change control settings
     'CODEOWNERS': ['mikermcneil', 'sampfluger88', 'lukeheath', 'ireedy'], // (« for changing who reviews is automatically requested from for given paths)
