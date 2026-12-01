@@ -223,7 +223,7 @@ Once you've confirmed the extension works on a test host, use a [policy](https:/
 
    > If you know the name your extension registers with osquery (set in its source code), you can check that it's actually loaded instead of just present on disk: `SELECT 1 FROM osquery_extensions WHERE name = 'your_extension_name';`.
 
-2. Select **Manage automations > Install software**, then select the policy and the package you built in step 1.
+2. On the **Policies** page, select the pencil icon in the policy's **Automation** column. Choose **Install software**, then select the package you built in step 1.
 
 Now any host that fails the policy, because the extension isn't installed yet, automatically gets the package installed, which runs the post-install script from step 3 and loads the extension. See the [automatic software install guide](https://fleetdm.com/guides/automatic-software-install-in-fleet) for retry behavior and how to scope this to specific hosts with labels.
 

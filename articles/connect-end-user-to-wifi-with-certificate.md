@@ -829,9 +829,9 @@ SELECT 1 FROM certificates WHERE path = '/opt/company/certificate.pem' AND not_v
 
 2. Select **Save**, target only **Linux**, then select **Save** again.
 
-3. On the **Policies** page, select **Manage automations**, then select **Install software**.
+3. On the **Policies** page, select the pencil icon in your new policy's **Automation** column.
 
-4. Select your new policy, then in the dropdown, choose the script-only package you uploaded in Step 3.
+4. In the **Automation** dropdown, choose **Install software**, select the script-only package you uploaded in Step 3, and select **Save**.
 
 5. Now, any host missing `/opt/company/certificate.pem`, or whose certificate expires within 30 days, fails the policy, and Fleet reinstalls the package to renew it.
 
@@ -911,9 +911,9 @@ SELECT 1 FROM certificates WHERE path = '/opt/company/certificate.pem' AND not_v
 
 2. Select **Save**, target only **Linux**, then select **Save** again.
 
-3. On the **Policies** page, select **Manage automations**, then select Install software.
+3. On the **Policies** page, select the pencil icon in your new policy's **Automation** column.
 
-4. Select your new policy, then in the dropdown, choose the script-only package you uploaded in Step 3.
+4. In the **Automation** dropdown, choose **Install software**, select the script-only package you uploaded in Step 3, and select **Save**.
 
 5. Now, any host missing `/opt/company/certificate.pem`, or whose certificate expires within 30 days, fails the policy, and Fleet reinstalls the package to renew it.
 
@@ -1253,9 +1253,9 @@ SELECT 1 FROM certificates WHERE path = '/opt/company/certificate.pem' AND not_v
 
 2. Select **Save**, target only **Linux**, then select **Save** again.
 
-3. On the **Policies** page, select **Manage automations**, then select **Install software**.
+3. On the **Policies** page, select the pencil icon in your new policy's **Automation** column.
 
-4. Select your new policy, then in the dropdown, choose the script-only package you uploaded in Step 3.
+4. In the **Automation** dropdown, choose **Install software**, select the script-only package you uploaded in Step 3, and select **Save**.
 
 5. Now, any host missing `/opt/company/certificate.pem`, or whose certificate expires within 30 days, fails the policy, and Fleet reinstalls the package to renew it.
 
