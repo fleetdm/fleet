@@ -51,21 +51,22 @@ func (e *UnresolvableAppConfigVarError) Is(target error) bool {
 }
 
 // AppConfigSubstitutionHost carries the host context needed to substitute the
-// host-scoped $FLEET_VAR_* tokens supported in iOS / iPadOS managed app
-// configuration. The validator (fleet.ValidateAppleAppConfiguration) restricts
-// stored bytes to FleetVarsSupportedInAppleAppConfig, so this type only needs
-// to cover that set.
+// host-scoped $FLEET_VAR_* tokens supported in Apple managed app configuration,
+// and $FLEET_HOST_VITAL_<id> custom host vitals. The validator
+// (fleet.ValidateAppleAppConfiguration) restricts stored bytes to
+// FleetVarsSupportedInAppleAppConfig, so this type only needs to cover that set.
 type AppConfigSubstitutionHost struct {
+	HostID         uint
 	UUID           string
 	HardwareSerial string
 	Platform       string
 }
 
-// SubstituteFleetVarsInAppConfig replaces every supported $FLEET_VAR_* token
+// SubstituteFleetVarsInAppConfig replaces every supported $FLEET_VAR_* token and $FLEET_HOST_VITAL_<id>
 // in config with the resolved value for the given host, returning the
 // substituted bytes. End-user IDP fields are looked up via ds; for that
 // reason ds must be non-nil whenever the configuration references an IDP
-// variable. Returns ErrUnresolvableAppConfigVar (wrapped) if the host can't
+// variable or a custom host vital. Returns ErrUnresolvableAppConfigVar (wrapped) if the host can't
 // supply a referenced variable — the caller is responsible for surfacing
 // that to the user (typically by failing the install for that host).
 func SubstituteFleetVarsInAppConfig(
@@ -77,12 +78,13 @@ func SubstituteFleetVarsInAppConfig(
 	if len(config) == 0 {
 		return config, nil
 	}
-	used := variables.Find(string(config))
-	if len(used) == 0 {
+	contents := string(config)
+	used := variables.Find(contents)
+	hasHostVitals := len(fleet.FindCustomHostVitalIDs(contents)) > 0
+	if len(used) == 0 && !hasHostVitals {
 		return config, nil
 	}
 
-	contents := string(config)
 	idpUUIDCache := map[string]uint{}
 
 	for _, name := range used {
@@ -97,25 +99,6 @@ func SubstituteFleetVarsInAppConfig(
 				platform = "macos"
 			}
 			contents = profiles.ReplaceFleetVariableInXML(fleet.FleetVarHostPlatformRegexp, contents, platform)
-		case fleet.FleetVarHostEndUserEmailIDP:
-			emails, err := ds.GetHostEmails(ctx, host.UUID, fleet.DeviceMappingMDMIdpAccounts)
-			if err != nil {
-				return nil, ctxerr.Wrap(ctx, err, "get host idp email for app config")
-			}
-			if len(emails) == 0 {
-				// The shared HostEndUserEmailIDPVariableReplacementFailedError
-				// embeds a "[Learn more](…)" markdown link for the
-				// configuration-profile surface, which has a frontend formatter
-				// for it. The install-details modal renders failure_reason
-				// inside a plain monospace block with no markdown processing,
-				// so we surface a plain-text reason mirroring the other IdP
-				// variables here.
-				return nil, &UnresolvableAppConfigVarError{
-					FleetVar: name,
-					Detail:   fmt.Sprintf("There is no IdP email for this host. Fleet couldn't populate $FLEET_VAR_%s.", name),
-				}
-			}
-			contents = profiles.ReplaceFleetVariableInXML(fleetVarHostEndUserEmailIDPRegexp, contents, emails[0])
 		case fleet.FleetVarHostEndUserIDPUsername,
 			fleet.FleetVarHostEndUserIDPUsernameLocalPart,
 			fleet.FleetVarHostEndUserIDPGroups,
@@ -139,11 +122,29 @@ func SubstituteFleetVarsInAppConfig(
 			contents = replaced
 		default:
 			// The validator restricts to FleetVarsSupportedInAppleAppConfig at
-			// write time, so an unknown variable here means the validator and
-			// this switch have drifted. Treat it as unresolvable rather than
+			// write time, so an unknown variable here is either one Fleet 5
+			// removed, saved before the upgrade, or a drift between the
+			// validator and this switch. Treat it as unresolvable rather than
 			// silently leaving the literal token in the device-bound XML.
-			return nil, &UnresolvableAppConfigVarError{FleetVar: name}
+			var detail string
+			if err := fleet.FindRemovedFleetVariable(name); err != nil {
+				detail = err.Error()
+			}
+			return nil, &UnresolvableAppConfigVarError{FleetVar: name, Detail: detail}
 		}
+	}
+
+	if hasHostVitals {
+		expanded, err := ds.ExpandCustomHostVitals(ctx, host.HostID, contents)
+		if err != nil {
+			// Callers fail the install on ErrUnresolvableAppConfigVar, which is the
+			// right outcome for a host with no value, so fold the vital error into it.
+			if missing, ok := errors.AsType[*fleet.MissingCustomHostVitalValueError](err); ok {
+				return nil, &UnresolvableAppConfigVarError{Detail: missing.Error()}
+			}
+			return nil, ctxerr.Wrap(ctx, err, "expand custom host vitals in app config")
+		}
+		contents = expanded
 	}
 
 	return []byte(contents), nil
@@ -188,14 +189,14 @@ type InstallApplicationParams struct {
 // `InstallApplication` MDM command. Caller inserts the bytes directly into
 // `nano_commands.command`.
 //
-// For iOS / iPadOS hosts, the `Configuration` dict is injected when params
-// supplies non-empty configuration bytes. For macOS, configuration is always
-// omitted regardless of the input — that's intentional and matches the
+// For iOS / iPadOS / tvOS hosts, the `Configuration` dict is injected when
+// params supplies non-empty configuration bytes. For macOS, configuration is
+// always omitted regardless of the input — that's intentional and matches the
 // service-layer silent-drop behavior.
 func BuildInstallApplicationCommand(params InstallApplicationParams) []byte {
 	var managementFlags int
-	if fleet.IsAppleMobilePlatform(params.HostPlatform) {
-		// Mobile: remove the app when MDM is removed.
+	if fleet.IsAppleMDMOnlyPlatform(params.HostPlatform) {
+		// MDM-only Apple platforms: remove the app when MDM is removed.
 		managementFlags = 1
 	}
 	// macOS keeps the app on MDM removal (flag 0).
@@ -230,9 +231,9 @@ func BuildInstallApplicationCommand(params InstallApplicationParams) []byte {
     </dict>
 `)
 
-	// Configuration is iOS/iPadOS-only. Strip any outer plist wrapper so we
+	// Configuration is iOS/iPadOS/tvOS-only. Strip any outer plist wrapper so we
 	// inline only the bare <dict>...</dict>.
-	if fleet.IsAppleMobilePlatform(params.HostPlatform) && len(params.Configuration) > 0 {
+	if fleet.IsAppleMDMOnlyPlatform(params.HostPlatform) && len(params.Configuration) > 0 {
 		b.WriteString("    <key>Configuration</key>\n    ")
 		b.Write(stripPlistWrapper(params.Configuration))
 		b.WriteString("\n")

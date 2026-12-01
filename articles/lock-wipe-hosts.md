@@ -15,18 +15,15 @@ Restricting wipe for iPhones and iPads to only company-owned iPhones and iPads i
 3. Click the **Actions** dropdown, then click  **Lock**.
 4. A confirmation dialog will appear. Confirm that you want to lock the device. The host will now be marked with a "Lock pending" badge. Once the lock command is acknowledged by the host, the badge will update to "Locked".*
 
-Currently, for Windows hosts that are [Microsoft Entra joined](https://learn.microsoft.com/en-us/entra/identity/devices/concept-directory-join), the best practice is to disable the end user's account in Entra and then lock the host in Fleet. This applies to all Windows hosts that [automatically enroll](https://fleetdm.com/guides/windows-mdm-setup#automatic-enrollment). These hosts are Entra joined.
+Lock works differently on each platform:
 
-> **iOS and iPadOS**: Lock action is only available for company-owned ([supervised](https://support.apple.com/en-gb/guide/deployment/dep1d89f0bff/web)) hosts.
-As part of locking an iOS or iPadOS host, Fleet collects the device's location data. Fleet will not consider the device fully locked until the location data is collected.
-
-> **Apple hosts**: If unlocking a host within 1 minute of locking it, the host will still show the locked badge until the next MDM check-in.
-
-> **Linux hosts**: The system may automatically reboot after approximately 10 seconds to complete the lock process.
-
-> **Android**: The lock action will enforce the host lock screen and require the user to enter their password or PIN. It is available on company-owned and BYOD Android hosts.
->
-> On a fully-managed device, it locks the whole device, while on a BYOD device, it depends on how the end user has their device lock configured. If the user has a separate work profile lock (a distinct PIN for work apps), it locks just the work profile. Android shows a **Lock pending** badge while locking, then returns to normal once acknowledged (no **Locked** badge).
+- **macOS**: If you unlock the host within 1 minute of locking it, it shows **Locked** until its next MDM check-in.
+- **iOS and iPadOS**: Only available for company-owned ([supervised](https://support.apple.com/en-gb/guide/deployment/dep1d89f0bff/web)) hosts. Fleet collects the host's location as part of locking it, and doesn't show it as locked until it has the location. If you unlock the host within 1 minute of locking it, it shows **Locked** until its next MDM check-in.
+- **Windows**: Fleet signs out all users, turns off cached logins, and shuts down the host. An updated lock and unlock for Windows is [coming in Fleet 5.2.0](https://github.com/fleetdm/fleet/issues/52076). Until then, the lock has two limits:
+  - It only keeps the end user out if their account is also disabled. For [Microsoft Entra joined](https://learn.microsoft.com/en-us/entra/identity/devices/concept-directory-join) hosts, disable the end user's account in Entra first, then lock the host. All hosts that [automatically enroll](https://fleetdm.com/guides/windows-mdm-setup#automatic-enrollment) are Entra joined. For hosts that use Active Directory, disable the account there.
+  - If you unlock a host that's off your network and uses an on-premises Active Directory account, the end user might not be able to sign in. Fleet turns cached logins back on, but the end user's credentials are no longer cached, and the host can't reach your domain controller to cache them again. To recover, sign in with a local account, connect to your VPN, and have the end user sign in so their credentials are cached again.
+- **Linux**: The host may reboot about 10 seconds after it locks.
+- **Android**: Available on company-owned and BYOD hosts. The host's lock screen requires the end user's password or PIN. On company-owned hosts, the whole device locks. On BYOD hosts, if the end user has a separate work profile lock, only the work profile locks. Fleet shows **Lock pending** until the host acknowledges the lock. There's no **Locked** badge.
 
 ### Find a lost Android host
 

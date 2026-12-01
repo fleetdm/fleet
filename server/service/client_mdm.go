@@ -34,14 +34,6 @@ func (c *Client) GetAppleMDM() (*fleet.AppleMDM, error) {
 	return responseBody.AppleMDM, err
 }
 
-// GetAppleBM retrieves the Apple Business information.
-func (c *Client) GetAppleBM() (*fleet.AppleBM, error) {
-	verb, path := "GET", "/api/latest/fleet/mdm/apple_bm"
-	var responseBody getAppleBMResponse
-	err := c.authenticatedRequestWithQuery(nil, verb, path, &responseBody, "")
-	return responseBody.AppleBM, err
-}
-
 // GetVPPTokens retrieves the List Volume Purchasing Program (VPP) tokens
 func (c *Client) GetVPPTokens() ([]*fleet.VPPTokenDB, error) {
 	verb, path := "GET", "/api/latest/fleet/vpp_tokens"
@@ -58,7 +50,7 @@ func (c *Client) CountABMTokens() (int, error) {
 }
 
 // ListABMTokens retrieves the ABM tokens with their default fleet assignments.
-func (c *Client) ListABMTokens() ([]*fleet.ABMToken, error) {
+func (c *Client) ListABTokens() ([]*fleet.ABMToken, error) {
 	verb, path := "GET", "/api/latest/fleet/ab_tokens"
 	var responseBody listABMTokensResponse
 	err := c.authenticatedRequestWithQuery(nil, verb, path, &responseBody, "")
@@ -66,7 +58,7 @@ func (c *Client) ListABMTokens() ([]*fleet.ABMToken, error) {
 }
 
 // CountHosts returns the number of hosts matching the given raw query string
-// (e.g. "team_id=1&mdm_enrollment_status=pending").
+// (e.g. "fleet_id=1&mdm_enrollment_status=pending").
 func (c *Client) CountHosts(query string) (int, error) {
 	verb, path := "GET", "/api/latest/fleet/hosts/count"
 	var responseBody countHostsResponse
@@ -83,9 +75,9 @@ func (c *Client) RequestAppleCSR() ([]byte, error) {
 	return resp.CSR, err
 }
 
-// RequestAppleABM requests a signed CSR from the Fleet server and returns the
+// RequestAppleAB requests a signed CSR from the Fleet server and returns the
 // public key bytes
-func (c *Client) RequestAppleABM() ([]byte, error) {
+func (c *Client) RequestAppleAB() ([]byte, error) {
 	verb, path := "GET", "/api/latest/fleet/mdm/apple/ab_public_key"
 	var resp generateABMKeyPairResponse
 	err := c.authenticatedRequest(nil, verb, path, &resp)
@@ -182,7 +174,8 @@ func (c *Client) registerBootstrapPackage(pkg *fleet.MDMAppleBootstrapPackage, u
 
 	w.Close()
 
-	response, err := c.doContextWithBodyAndHeaders(context.Background(), verb, path, fmt.Sprintf("dry_run=%t", dryRun),
+	response, err := c.doContextWithBodyAndHeaders(
+		context.Background(), verb, path, fmt.Sprintf("dry_run=%t", dryRun),
 		b.Bytes(),
 		map[string]string{
 			"Content-Type":  w.FormDataContentType(),
@@ -487,18 +480,26 @@ func (c *Client) MDMLockHost(hostID uint) error {
 	return nil
 }
 
-func (c *Client) MDMUnlockHost(hostID uint) (string, error) {
+func (c *Client) MDMUnlockHost(hostID uint) (*fleet.UnlockHostResponse, error) {
 	var response fleet.UnlockHostResponse
 	if err := c.authenticatedRequest(nil, "POST", fmt.Sprintf("/api/latest/fleet/hosts/%d/unlock", hostID), &response); err != nil {
-		return "", fmt.Errorf("lock host request: %w", err)
+		return nil, fmt.Errorf("unlock host request: %w", err)
 	}
-	return response.UnlockPIN, nil
+	return &response, nil
 }
 
 func (c *Client) MDMWipeHost(hostID uint) error {
 	var response fleet.WipeHostResponse
 	if err := c.authenticatedRequest(nil, "POST", fmt.Sprintf("/api/latest/fleet/hosts/%d/wipe", hostID), &response); err != nil {
 		return fmt.Errorf("wipe host request: %w", err)
+	}
+	return nil
+}
+
+func (c *Client) MDMResetHost(hostID uint) error {
+	var response fleet.ResetHostResponse
+	if err := c.authenticatedRequest(nil, "POST", fmt.Sprintf("/api/latest/fleet/hosts/%d/reset", hostID), &response); err != nil {
+		return fmt.Errorf("reset host request: %w", err)
 	}
 	return nil
 }

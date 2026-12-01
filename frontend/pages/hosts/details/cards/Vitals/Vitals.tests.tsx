@@ -739,6 +739,21 @@ describe("Card vitals cap", () => {
     expect(rendered).not.toContain("zz vital e");
   });
 
+  it("shows a tooltip with the full value when a custom vital is too long to fit", async () => {
+    const longValue = "ASSET-2026-HQ-FLOOR3-RACK12-SLOT07-SN-C02ZK4XYMD6M";
+    mockedUseCheckTruncatedElement.mockReturnValue(true);
+    const user = userEvent.setup();
+    renderCard("darwin", {
+      customHostVitals: [
+        { custom_host_vital_id: 1, name: "Asset tag", value: longValue },
+      ],
+    });
+
+    await user.hover(screen.getByText(longValue));
+
+    expect(await screen.findByRole("tooltip")).toHaveTextContent(longValue);
+  });
+
   it("does not cap a surface without a 'View all' button, which would strand the hidden vitals", () => {
     const { container } = renderCard("ios", {
       customHostVitals: makeCustomVitals(10),
@@ -915,7 +930,7 @@ describe("Disk encryption data", () => {
       enabled: true,
       status: "On",
       message:
-        "The disk is encrypted. If recently turned on, encryption could take awhile.",
+        "The disk is encrypted. If recently turned on, encryption could take a while.",
     },
   ])(
     "renders the $platform '$status' tooltip without forced line breaks",
@@ -1032,7 +1047,7 @@ describe("Agent data", () => {
 });
 
 describe("Last restarted vital", () => {
-  it.each(["darwin", "windows", "ubuntu"])(
+  it.each(["darwin", "windows", "ubuntu", "chrome"])(
     "renders Last restarted for supported platform: %s",
     (platform) => {
       const mockHost = createMockHost({
@@ -1046,7 +1061,7 @@ describe("Last restarted vital", () => {
     }
   );
 
-  it.each(["chrome", "ios", "ipados", "android"])(
+  it.each(["ios", "ipados", "android"])(
     "does not render Last restarted for unsupported platform: %s",
     (platform) => {
       const mockHost = createMockHost({
@@ -1186,7 +1201,8 @@ describe("Custom host vitals", () => {
     it("shows the required version and deadline", async () => {
       const mockHost = createMockHost({
         platform: "darwin",
-        os_version: "macOS 26.5",
+        os_name: "macOS",
+        os_version: "26.5",
       });
 
       const { user } = renderWithRequirement(
@@ -1214,7 +1230,8 @@ describe("Custom host vitals", () => {
     it("shows Pending while the target is still being resolved", async () => {
       const mockHost = createMockHost({
         platform: "darwin",
-        os_version: "macOS 26.5",
+        os_name: "macOS",
+        os_version: "26.5",
       });
 
       const { user } = renderWithRequirement(
@@ -1238,13 +1255,41 @@ describe("Custom host vitals", () => {
     it("renders no tooltip when there's no requirement", () => {
       const mockHost = createMockHost({
         platform: "darwin",
-        os_version: "macOS 26.5",
+        os_name: "macOS",
+        os_version: "26.5",
       });
 
       renderWithRequirement(<Vitals vitalsData={mockHost} />);
 
       expect(screen.getByText("macOS 26.5")).toBeVisible();
       expect(screen.queryByText(/Minimum version required/i)).toBeNull();
+    });
+  });
+
+  describe("Operating system", () => {
+    it.each([
+      [
+        "a Windows host",
+        "Windows 11 Pro 24H2",
+        "10.0.26100.1742",
+        "Windows 11 Pro 24H2 10.0.26100.1742",
+      ],
+      ["the empty value before the host reports it", "", "", "---"],
+    ])("shows %s", (_label, osName, osVersion, expected) => {
+      const mockHost = createMockHost({
+        platform: "windows",
+        os_name: osName,
+        os_version: osVersion,
+      });
+
+      render(
+        <Vitals
+          vitalsData={normalizeEmptyValues(pick(mockHost, HOST_VITALS_DATA))}
+        />
+      );
+
+      const osDataSet = screen.getByText("Operating system").parentElement;
+      expect(osDataSet).toHaveTextContent(`Operating system${expected}`);
     });
   });
 });
@@ -1278,7 +1323,8 @@ describe("Android vitals", () => {
     createMockHost({
       platform: "android",
       mdm: companyOwnedMdm(),
-      os_version: "Android 16 (2026-05-01)",
+      os_name: "Android",
+      os_version: "16 (2026-05-01)",
       adb_enabled: true,
       passcode_protected: true,
       play_protect_enabled: true,
@@ -1678,7 +1724,7 @@ describe("Android vitals", () => {
     // The server folds it into os_version, and it has its own vital now, so
     // showing it here would just repeat it.
     const { container } = renderAndroidCard(
-      createMockAndroidHost({ os_version: "Android 16 (2026-01-01)" })
+      createMockAndroidHost({ os_version: "16 (2026-01-01)" })
     );
 
     expect(getVitalValue(container, "Operating system")).toBe("Android 16");
@@ -1686,7 +1732,7 @@ describe("Android vitals", () => {
 
   it("leaves an Android version that reports no patch level alone", () => {
     const { container } = renderAndroidCard(
-      createMockAndroidHost({ os_version: "Android 16" })
+      createMockAndroidHost({ os_version: "16" })
     );
 
     expect(getVitalValue(container, "Operating system")).toBe("Android 16");
@@ -1695,7 +1741,8 @@ describe("Android vitals", () => {
   it("does not strip a parenthetical from a non-Android OS version", () => {
     const mockHost = createMockHost({
       platform: "darwin",
-      os_version: "macOS 26.5 (25F74)",
+      os_name: "macOS",
+      os_version: "26.5 (25F74)",
     });
 
     const { container } = renderAndroidCard(mockHost);
