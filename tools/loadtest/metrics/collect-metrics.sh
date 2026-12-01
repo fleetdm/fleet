@@ -1610,14 +1610,34 @@ if [[ -n "$FLEET_LOG_GROUP" ]]; then
 | stats count(*) as n by coalesce(schedule, cron) as sched, msg
 | limit 10000'
 
-  hint_id=$(aws logs start-query --log-group-name "$FLEET_LOG_GROUP" \
-    --start-time "$START_EPOCH" --end-time "$END_EPOCH" --query-string "$CRON_HINT_QUERY" \
-    --region "$REGION" --output text --query 'queryId' 2>/dev/null || echo "")
+  # Logs Insights rejects a query that ends before the log group was created or
+  # past its retention, so query only the part of the range the group can hold
+  # (a long --interval on a fresh load test reaches back before it existed).
+  lg_info=$(aws logs describe-log-groups --log-group-name-prefix "$FLEET_LOG_GROUP" --region "$REGION" \
+    --query "logGroups[?logGroupName=='${FLEET_LOG_GROUP}'] | [0].[creationTime, retentionInDays]" \
+    --output text 2>/dev/null || echo "")
+  read -r lg_created lg_retention <<< "$lg_info"
+  lg_first=0
+  [[ "$lg_created" =~ ^[0-9]+$ ]] && lg_first=$((lg_created / 1000))
+  if [[ "$lg_retention" =~ ^[0-9]+$ ]] && [[ $(( $(date -u +%s) - lg_retention * 86400 )) -gt $lg_first ]]; then
+    lg_first=$(( $(date -u +%s) - lg_retention * 86400 ))
+  fi
+  cron_qstart=$((START_EPOCH - CRON_LOOKBACK_SECONDS))
+  [[ $cron_qstart -lt $lg_first ]] && cron_qstart=$lg_first
+  hint_start=$START_EPOCH
+  [[ $hint_start -lt $lg_first ]] && hint_start=$lg_first
+
+  hint_id=""
+  if [[ $hint_start -lt $END_EPOCH ]]; then
+    hint_id=$(aws logs start-query --log-group-name "$FLEET_LOG_GROUP" \
+      --start-time "$hint_start" --end-time "$END_EPOCH" --query-string "$CRON_HINT_QUERY" \
+      --region "$REGION" --output text --query 'queryId' 2>/dev/null || echo "")
+  fi
 
   # Logs Insights returns at most 10,000 rows per query, so the range is queried
   # in 1h chunks; a chunk that still overflows is split in four and re-queried.
   cron_queue=()
-  t=$((START_EPOCH - CRON_LOOKBACK_SECONDS))
+  t=$cron_qstart
   while [[ $t -lt $END_EPOCH ]]; do
     e=$((t + 3600)); [[ $e -gt $END_EPOCH ]] && e=$END_EPOCH
     cron_queue+=("$t:$e"); t=$e
