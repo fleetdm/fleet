@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "26.8.2115.0",
+      "version": "26.9.3927.0",
       "queries": {
         "exists": "SELECT 1 FROM programs WHERE name = 'Cloudflare One Client' AND publisher = 'Cloudflare, Inc.';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'Cloudflare One Client' AND publisher = 'Cloudflare, Inc.' AND version_compare(version, '26.8.2115.0') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'Cloudflare One Client' AND publisher = 'Cloudflare, Inc.' AND version_compare(version, '26.9.3927.0') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'cloudflare one.exe');"
       },
-      "installer_url": "https://downloads.cloudflareclient.com/v1/download/windows/version/2026.8.2115.0",
+      "installer_url": "https://downloads.cloudflareclient.com/v1/download/windows/version/2026.9.3927.0",
       "install_script_ref": "22e48c46",
       "uninstall_script_ref": "ee810aa4",
-      "sha256": "ab3138dbebdf132af076b5ebcb25b42345d29258acb76267c3bd1f8cfea57a53",
+      "sha256": "7f3e84d21fff9d54ca799b6448424aeddaec6bea676706dd7c512040a3622976",
       "default_categories": [
         "Productivity"
       ],

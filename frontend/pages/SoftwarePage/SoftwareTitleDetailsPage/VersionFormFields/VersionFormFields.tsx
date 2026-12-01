@@ -311,9 +311,13 @@ const VersionFormFields = ({
     });
   };
 
+  const configHelpSentence = isIosOrIpados
+    ? "Updating the configuration will update the app on all hosts in scope."
+    : "The Android app's configuration in JSON format.";
+
   const configHelpText = (
     <>
-      Updating the configuration will update the app on all hosts in scope.{" "}
+      {configHelpSentence}{" "}
       <CustomLink
         newTab
         text="Learn more"

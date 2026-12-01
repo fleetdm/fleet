@@ -1677,6 +1677,7 @@ export const SOFTWARE_NAME_TO_ICON_MAP = {
   grepwin: Grepwin,
   grids: Grids,
   "grok bot": GrokBot,
+  "grok build": Cursor,
   "groove omnidialer": GrooveOmniDialer,
   hammerspoon: Hammerspoon,
   handbrake: HandbrakeApp,
