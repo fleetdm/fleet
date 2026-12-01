@@ -201,7 +201,7 @@ Follow the [deploy software guide](https://fleetdm.com/guides/deploy-software-pa
 ## Verify the extension is running
 
 - In the Fleet UI, go to **Hosts > (select the host) > Software**, and confirm the package shows as installed.
-- Run a live query against `osquery_extensions` (or your extension's custom table) from the **Queries** page, targeted at the host, to confirm the extension loaded and is returning data.
+- Run a live report against `osquery_extensions` (or your extension's custom table) from the **Reports** page, targeted at the host, to confirm the extension loaded and is returning data.
 
 ## Step 5: Deploy to your whole fleet
 
