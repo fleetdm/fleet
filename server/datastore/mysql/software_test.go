@@ -682,6 +682,34 @@ func TestSoftwareOrderKeysCoverListedColumns(t *testing.T) {
 	}
 }
 
+// TestSelectSoftwareSQLBreaksTies checks that the software list query, which pages
+// with LIMIT/OFFSET, always ends its ordering with the unique id. Without it, rows
+// that tie on the order key (two versions of "Slack" when ordering by name) can
+// come back in a different order for each page, repeating one row and skipping
+// another.
+func TestSelectSoftwareSQLBreaksTies(t *testing.T) {
+	cases := []struct {
+		orderKey string
+		want     string
+	}{
+		{"name", "ORDER BY `name` ASC, `id` ASC"},
+		{"name,version", "ORDER BY `name` ASC, `version` ASC, `id` ASC"},
+		{"id", "ORDER BY `id` ASC LIMIT"},
+	}
+	for _, c := range cases {
+		t.Run(c.orderKey, func(t *testing.T) {
+			opts := fleet.SoftwareListOptions{ListOptions: fleet.ListOptions{OrderKey: c.orderKey, PerPage: 2, Page: 1}}
+			require.False(t, canUseOptimizedListQuery(opts))
+			stmt, _, err := selectSoftwareSQL(opts)
+			require.NoError(t, err)
+			// Both the paginated sub-query and the outer query order the rows.
+			require.Equal(t, 2, strings.Count(stmt, "ORDER BY"), stmt)
+			require.Equal(t, 2, strings.Count(stmt, strings.TrimSuffix(c.want, " LIMIT")), stmt)
+			require.Contains(t, stmt, c.want, stmt)
+		})
+	}
+}
+
 func testSoftwareList(t *testing.T, ds *Datastore) {
 	host1 := test.NewHost(t, ds, "host1", "", "host1key", "host1uuid", time.Now())
 	host2 := test.NewHost(t, ds, "host2", "", "host2key", "host2uuid", time.Now())
