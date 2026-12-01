@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sync/atomic"
 	"testing"
 
@@ -51,9 +52,11 @@ func TestProxyRequiresClientCertificate(t *testing.T) {
 	go func() { _ = proxy.Serve() }()
 	t.Cleanup(func() { _ = proxy.Close() })
 
-	keyInfo, err := os.Stat(proxy.ClientKeyPath)
-	require.NoError(t, err)
-	assert.Equal(t, os.FileMode(0o600), keyInfo.Mode().Perm())
+	if runtime.GOOS != "windows" {
+		keyInfo, err := os.Stat(proxy.ClientKeyPath)
+		require.NoError(t, err)
+		assert.Equal(t, os.FileMode(0o600), keyInfo.Mode().Perm())
+	}
 
 	proxyRootCAs, err := certificate.LoadPEM(proxy.CertificatePath)
 	require.NoError(t, err)

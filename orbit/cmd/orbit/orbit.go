@@ -1387,12 +1387,13 @@ func orbitAction(c *cli.Context) error {
 			osquery.WithFlags(osquery.FleetFlags(osqueryVersion, proxy.ParsedURL)),
 
 			// This is overriding the previous set of --tls_server_certs in osquery.FleetFlags above.
-			osquery.WithFlags([]string{
-				"--tls_server_certs", proxy.CertificatePath,
-				"--tls_client_cert", proxy.ClientCertificatePath,
-				"--tls_client_key", proxy.ClientKeyPath,
-			}),
+			osquery.WithFlags([]string{"--tls_server_certs", proxy.CertificatePath}),
 		)
+		// The proxy rejects osquery without these, so a flagfile must not override them.
+		optionsAfterFlagfile = append(optionsAfterFlagfile, osquery.WithFlags([]string{
+			"--tls_client_cert", proxy.ClientCertificatePath,
+			"--tls_client_key", proxy.ClientKeyPath,
+		}))
 	}
 
 	// Bypass end-user authentication only when there is no EUA token to process. When the Windows MDM installer supplies
