@@ -41,8 +41,6 @@ An Apple TV in a fleet with **Require IdP authentication** turned on still enrol
 
 Apple TVs appear in Fleet as **Pending** until they enroll. They enroll the next time they go through Setup Assistant.
 
-> **Note:** No end user is linked to an Apple TV at enrollment. Profiles that use [end user IdP variables](https://fleetdm.com/guides/fleet-variables), like `$FLEET_VAR_HOST_END_USER_IDP_USERNAME`, fail on an Apple TV unless an admin links an IdP user to the host with the [Update human-device mapping](https://fleetdm.com/docs/rest-api/rest-api#update-human-device-mapping) API endpoint.
-
 ## Configure Apple TVs
 
 Add configuration profiles and declarations to the Apple TV fleet the same way you would for iPhones and iPads. Learn how in the [custom OS settings guide](https://fleetdm.com/guides/custom-os-settings).
@@ -59,19 +57,11 @@ To install apps while an Apple TV goes through Setup Assistant, go to **Controls
 
 ## Troubleshoot
 
-**Apple TV is stuck during enrollment**
-
-Apple TV 4K models have no USB port, so they can't be restored from a computer. To start enrollment again:
-
-1. In Apple Business, unassign the Apple TV from the Fleet MDM server.
-2. Assign the Apple TV to the Fleet MDM server again.
-3. Restart the Apple TV.
-
 > **Warning:** If an Apple TV was assigned to Fleet before you upgraded to Fleet 5.1, transfer it to a fleet that doesn't require IdP authentication before it re-enrolls. Otherwise its enrollment is rejected, and reassigning it doesn't fix it. Learn more about [rejected automatic enrollments](https://fleetdm.com/guides/setup-experience#rejected-automatic-enrollments).
 
 **Profile that uses IdP variables fails**
 
-No end user is linked to the Apple TV. Link an IdP user to the host with the [Update human-device mapping](https://fleetdm.com/docs/rest-api/rest-api#update-human-device-mapping) API endpoint, or remove the IdP variables from the profile.
+No end user is linked to the Apple TV. Link an IdP user to the host in the UI by going to **Host details > User card > Add user**. Alternatively, you can use the [Update human-device mapping](https://fleetdm.com/docs/rest-api/rest-api#update-human-device-mapping) API endpoint, or remove the IdP variables from the profile.
 
 <meta name="articleTitle" value="Manage Apple TVs with Fleet">
 <meta name="authorFullName" value="Mel Pike">
