@@ -18,30 +18,31 @@ And then, read this advice from the company's values and Fleet team members:
 >
 >            _-[@mikermcneil](https://github.com/mikermcneil)_
 
-<br><br>
+<br>
 
 > 💬 "Always list the most important thing first. (When you write something like a list of bullets, or sentences on a page.)"
 >
 >            _-[@sytses](https://gitlab.com/sytses) (paraphrased)_
 
-<br><br>
+<br>
 
 > 💬 "Remove outdated content so your writing is trustworthy, and write simply so it is outsider friendly."
 >
 >            _-[Fleet values | Openness](https://fleetdm.com/handbook/company#openness)_
 
-<br><br>
+<br>
 
 > 💬 "You can always go back and find it in the revision history if it really matters."
 > 
 >
 >            _-[@sytses](https://gitlab.com/sytses) (paraphrased)_
 
-<br><br>
+<br>
 
 If you consistently apply the above advice to as much of your writing as possible, then you already outperform most writing on the internet and 75% of business correspondence at most companies.
 
 Now, on to the rest of the writing handbook!
+
 
 ## Contributing to the handbook
 
@@ -53,6 +54,9 @@ To contribute to a handbook page:
 5. Click "Create pull request."
 
 All done! 
+
+> #### What is "markdown"?
+> Markdown itself is a simple formatting syntax used to write content on the web. In order to publish content like [docs](https://fleetdm.com/docs), [handbook entries](https://fleetdm.com/handbook), and [articles](https://fleetdm.com/articles), you must format your content in Markdown. 
 
 
 ### Adding a new handbook page
