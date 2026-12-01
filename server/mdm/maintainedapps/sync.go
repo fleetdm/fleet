@@ -239,7 +239,7 @@ func Hydrate(ctx context.Context, app *fleet.MaintainedApp, version string, team
 		// neither cached nor published (e.g. evicted or older) can't be fetched.
 		return nil, &fleet.BadRequestError{
 			Message: fmt.Sprintf(
-				"Couldn't edit %q: specified version is not available. Available versions are listed in the Fleet UI under Actions > Edit software.",
+				"Couldn't edit %q: specified version is not available. Available versions are listed in the Fleet UI under Actions > Versions.",
 				app.Name,
 			),
 		}

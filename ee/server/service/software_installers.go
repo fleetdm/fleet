@@ -478,7 +478,11 @@ func (svc *Service) UpdateSoftwareInstaller(ctx context.Context, payload *fleet.
 		return svc.updateInHouseAppInstaller(ctx, payload, vc, teamName, software)
 	}
 
+	selected := payload.InstallerID != 0 || payload.InstallerIDInPath
 	if software.SoftwareInstallersCount < 1 {
+		if selected {
+			return nil, ctxerr.Wrapf(ctx, &notFoundError{}, "installer %d does not belong to this title and team", payload.InstallerID)
+		}
 		return nil, &fleet.BadRequestError{
 			Message: "There are no software installers defined yet for this title and fleet. Please add an installer instead of attempting to edit.",
 		}
@@ -492,18 +496,18 @@ func (svc *Service) UpdateSoftwareInstaller(ctx context.Context, payload *fleet.
 
 	// siblings is reused for both installer targeting and the hash-collision check below.
 	var siblings []*fleet.SoftwareInstaller
-	if software.SoftwareInstallersCount > 1 || payload.InstallerID != 0 {
+	if software.SoftwareInstallersCount > 1 || selected {
 		siblings, err = svc.ds.GetSoftwarePackagesByTeamAndTitleID(ctx, payload.TeamID, payload.TitleID)
 		if err != nil {
 			return nil, ctxerr.Wrap(ctx, err, "getting title packages")
 		}
 
 		switch {
-		case payload.InstallerID == 0 && software.SoftwareInstallersCount > 1:
+		case !selected && software.SoftwareInstallersCount > 1:
 			return nil, &fleet.BadRequestError{
 				Message: "installer_id is required when the title has multiple packages.",
 			}
-		case payload.InstallerID != 0:
+		case selected:
 			var found bool
 			for _, p := range siblings {
 				if p.InstallerID == payload.InstallerID {
@@ -1289,20 +1293,22 @@ func (svc *Service) DeleteSoftwareInstaller(ctx context.Context, titleID uint, t
 		return ctxerr.Wrap(ctx, errInHouse, "getting in house app metadata")
 	}
 
-	// An installer id always refers to a software installer, never a VPP or in-house app.
+	// An installer id refers to a software installer or an in-house app, never a VPP app.
 	if installerID != nil {
-		if metaInstaller == nil {
-			return ctxerr.Wrapf(ctx, &notFoundError{}, "installer %d does not belong to this title and team", *installerID)
-		}
-		pkgs, err := svc.ds.GetSoftwarePackagesByTeamAndTitleID(ctx, teamID, titleID)
-		if err != nil {
-			return ctxerr.Wrap(ctx, err, "getting title packages")
-		}
-		for _, pkg := range pkgs {
-			if pkg.InstallerID == *installerID {
-				pkg.IconUrl = metaInstaller.IconUrl // title-level icon for cleanup + activity
-				return svc.deleteSoftwareInstaller(ctx, pkg)
+		if metaInstaller != nil {
+			pkgs, err := svc.ds.GetSoftwarePackagesByTeamAndTitleID(ctx, teamID, titleID)
+			if err != nil {
+				return ctxerr.Wrap(ctx, err, "getting title packages")
 			}
+			for _, pkg := range pkgs {
+				if pkg.InstallerID == *installerID {
+					pkg.IconUrl = metaInstaller.IconUrl // title-level icon for cleanup + activity
+					return svc.deleteSoftwareInstaller(ctx, pkg)
+				}
+			}
+		}
+		if metaInHouse != nil && metaInHouse.InstallerID == *installerID {
+			return svc.deleteSoftwareInstaller(ctx, metaInHouse)
 		}
 		return ctxerr.Wrapf(ctx, &notFoundError{}, "installer %d does not belong to this title and team", *installerID)
 	}
@@ -1359,7 +1365,7 @@ func (svc *Service) deleteVPPApp(ctx context.Context, teamID *uint, meta *fleet.
 	// the activity's json.RawMessage field holds valid JSON (same pattern as
 	// the edit response at ee/server/service/vpp.go). Android configs are
 	// already JSON and pass through.
-	if len(cfg) > 0 && (meta.Platform == fleet.IOSPlatform || meta.Platform == fleet.IPadOSPlatform) {
+	if len(cfg) > 0 && meta.Platform.SupportsManagedAppConfiguration() {
 		wrapped, err := json.Marshal(string(cfg))
 		if err != nil {
 			return ctxerr.Wrap(ctx, err, "wrapping configuration for delete activity")
@@ -1809,7 +1815,7 @@ func (svc *Service) InstallSoftwareTitle(ctx context.Context, hostID uint, softw
 	}
 
 	platform := host.FleetPlatform()
-	mobileAppleDevice := fleet.InstallableDevicePlatform(platform) == fleet.IOSPlatform || fleet.InstallableDevicePlatform(platform) == fleet.IPadOSPlatform
+	mobileAppleDevice := fleet.IsAppleMDMOnlyPlatform(platform)
 
 	if !mobileAppleDevice && (host.OrbitNodeKey == nil || *host.OrbitNodeKey == "") {
 		// fleetd is required to install software so if the host is
@@ -2116,13 +2122,13 @@ func (svc *Service) InstallVPPAppPostValidation(ctx context.Context, host *fleet
 
 	// Pre-flight: resolve the managed app configuration's Fleet variables for
 	// this host BEFORE anything irreversible (reserving a VPP license, enqueuing
-	// the command). iOS/iPadOS only — macOS VPP installs drop the configuration.
+	// the command). iOS/iPadOS/tvOS only — macOS VPP installs drop the configuration.
 	// If a variable can't be resolved for this host (e.g. an IdP variable on a
 	// host with no IdP linkage), record a failed install and emit the
 	// failed-install activity instead of rejecting the request, so the failure
 	// is visible in the activity feed and Install Details modal. Doing this
 	// before AssociateAssets also avoids leaking a VPP license.
-	if vppApp.Platform == fleet.IOSPlatform || vppApp.Platform == fleet.IPadOSPlatform {
+	if vppApp.Platform.SupportsManagedAppConfiguration() {
 		cfg, err := svc.ds.GetVPPAppConfiguration(ctx, vppApp.AppTeamID)
 		if err != nil && !fleet.IsNotFound(err) {
 			return "", ctxerr.Wrap(ctx, err, "get vpp app configuration for pre-flight check")
@@ -3166,8 +3172,8 @@ func (svc *Service) BatchSetSoftwareInstallers(
 var (
 	errEmptyCaretVersion    = errors.New("a major version must be specified after the caret (^). For example, \"^32\".")
 	errNonMajorVersion      = errors.New("only the major version can be specified with a caret (^), without including minor and patch versions. For example, \"^32\".")
-	errMajorVersionNotFound = errors.New("specified major version is not available. Available versions are listed in the Fleet UI under Actions > Edit software.")
-	errVersionNotFound      = errors.New("specified version is not available. Available versions are listed in the Fleet UI under Actions > Edit software.")
+	errMajorVersionNotFound = errors.New("specified major version is not available. Available versions are listed in the Fleet UI under Actions > Versions.")
+	errVersionNotFound      = errors.New("specified version is not available. Available versions are listed in the Fleet UI under Actions > Versions.")
 )
 
 func (svc *Service) maintainedAppFromSlug(ctx context.Context, payload *fleet.SoftwareInstallerPayload, teamID *uint) error {
@@ -4700,7 +4706,7 @@ func (svc *Service) selfServiceInstallSoftwareTitle(ctx context.Context, host *f
 	}
 
 	platform := host.FleetPlatform()
-	mobileAppleDevice := fleet.InstallableDevicePlatform(platform) == fleet.IOSPlatform || fleet.InstallableDevicePlatform(platform) == fleet.IPadOSPlatform
+	mobileAppleDevice := fleet.IsAppleMDMOnlyPlatform(platform)
 
 	_, err = svc.installSoftwareFromVPP(ctx, host, vppApp, mobileAppleDevice || fleet.InstallableDevicePlatform(platform) == fleet.MacOSPlatform, fleet.HostSoftwareInstallOptions{
 		SelfService: true,

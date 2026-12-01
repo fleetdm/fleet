@@ -2241,27 +2241,25 @@
       "description": "Cube Browser is Rystad Energy’s client for querying and analyzing its energy data cubes."
     },
     {
-      "name": "Cursor (ARM64)",
+      "name": "Grok Build (ARM64)",
       "slug": "cursor-arm64/windows",
       "platform": "windows",
-      "unique_identifier": "Cursor",
-      "exact_name_match": true,
-      "description": "Cursor (ARM64) is the native ARM64 build of Cursor, an AI code editor with context-aware code suggestions, explanations, and refactors."
+      "unique_identifier": "Grok Build",
+      "description": "Grok Build (ARM64) is the native ARM64 build of Grok Build (formerly Cursor), an AI code editor with context-aware code suggestions, explanations, and refactors."
     },
     {
-      "name": "Cursor",
+      "name": "Grok Build",
       "slug": "cursor/darwin",
       "platform": "darwin",
       "unique_identifier": "com.todesktop.230313mzl4w4u92",
-      "description": "Cursor AI boosts your coding productivity by giving smart, context-aware code suggestions, quick explanations, and easy refactors - all inside your editor."
+      "description": "Grok Build (formerly Cursor) boosts your coding productivity by giving smart, context-aware code suggestions, quick explanations, and easy refactors - all inside your editor."
     },
     {
-      "name": "Cursor",
+      "name": "Grok Build",
       "slug": "cursor/windows",
       "platform": "windows",
-      "unique_identifier": "Cursor",
-      "exact_name_match": true,
-      "description": "Cursor AI boosts your coding productivity by giving smart, context-aware code suggestions, quick explanations, and easy refactors - all inside your editor."
+      "unique_identifier": "Grok Build",
+      "description": "Grok Build (formerly Cursor) boosts your coding productivity by giving smart, context-aware code suggestions, quick explanations, and easy refactors - all inside your editor."
     },
     {
       "name": "CursorSense",

@@ -6,7 +6,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestUp_20261128083121(t *testing.T) {
+func TestUp_20261201043216(t *testing.T) {
 	db := applyUpToPrev(t)
 
 	execNoErr(t, db, `INSERT INTO fleet_maintained_apps (name, slug, platform, unique_identifier)
