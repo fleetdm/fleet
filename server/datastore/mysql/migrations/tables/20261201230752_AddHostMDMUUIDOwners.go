@@ -8,14 +8,14 @@ import (
 )
 
 func init() {
-	MigrationClient.AddMigration("Record which host owns the Windows MDM state of each hardware UUID", Up_20261125230914, Down_20261125230914)
+	MigrationClient.AddMigration("Record which host owns the Windows MDM state of each hardware UUID", Up_20261201230752, Down_20261201230752)
 }
 
 // Up_20261125230914 adds the record of which host owns a hardware UUID's MDM state, and gives every UUID linked to a Windows MDM
 // enrollment an owner. Among Windows hosts sharing the UUID, it prefers the one MDM-enrolled, then recorded as enrolled in Fleet,
 // then whose osquery host identifier is the UUID, then the newest. Without the Fleet preference, that is the host the Windows
 // profile reconciler used before this table existed.
-func Up_20261125230914(tx *sql.Tx) error {
+func Up_20261201230752(tx *sql.Tx) error {
 	if _, err := tx.Exec(`
 		CREATE TABLE IF NOT EXISTS host_mdm_uuid_owners (
 			host_uuid    varchar(255) COLLATE utf8mb4_unicode_ci NOT NULL,
@@ -107,6 +107,6 @@ func listWindowsHostsSharingOwnedUUID20261125230914(tx *sql.Tx) ([]windowsShared
 	return shared, nil
 }
 
-func Down_20261125230914(tx *sql.Tx) error {
+func Down_20261201230752(tx *sql.Tx) error {
 	return nil
 }

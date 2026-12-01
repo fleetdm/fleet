@@ -7,7 +7,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestUp_20261125230914(t *testing.T) {
+func TestUp_20261201230752(t *testing.T) {
 	db := applyUpToPrev(t)
 
 	type mdm struct {
