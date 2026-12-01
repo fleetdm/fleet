@@ -1,24 +1,33 @@
 #!/bin/sh
 
-# Unlock password for all non-root users
-awk -F':' '{ if ($3 >= 1000 && $3 < 60000) print $1 }' /etc/passwd | while read user
-do
-    echo "$user"
-    if [ "$user" != "root" ]; then
-        echo "Unlocking password for $user"
-        STDERR=$(passwd -u "$user" 2>&1 >/dev/null)
-        if [ $? -eq 3 ]; then
-          # possibly due to the user not having a password
-          # use this convoluted case approach to avoid bashisms (POSIX portable)
-          case "$STDERR" in
-            *"unlocking the password would result in a passwordless account"* )
-              # unlock and delete password to set it back to empty
-              passwd -ud "$user"
-            ;;
-          esac
+# Restore only the accounts linux_lock.sh recorded locking: P had a password, NP had an empty one.
+LOCKED_USERS=/etc/fleet.locked-users
+if [ -f "$LOCKED_USERS" ]; then
+    while read -r user state
+    do
+        [ "$user" = "root" ] && continue
+        case "$state" in
+            P)
+                echo "Unlocking password for $user"
+                passwd -u "$user"
+                ;;
+            NP)
+                echo "Restoring empty password for $user"
+                passwd -d "$user"
+                ;;
+        esac
+    done < "$LOCKED_USERS"
+    rm -f "$LOCKED_USERS"
+else
+    # No record: locked by an older lock script. Deleting a password here would empty accounts that never had one.
+    awk -F':' '{ if ($3 >= 1000 && $3 < 60000) print $1 }' /etc/passwd | while read user
+    do
+        if [ "$user" != "root" ]; then
+            echo "Unlocking password for $user"
+            passwd -u "$user"
         fi
-    fi
-done
+    done
+fi
 
 # Remove the pam_nologin files
 [ -f /etc/nologin ] && rm /etc/nologin
