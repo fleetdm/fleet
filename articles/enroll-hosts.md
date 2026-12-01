@@ -167,20 +167,18 @@ In the Google Admin console:
 
 ## Unenroll
 
-Unenroll a host when Fleet should stop managing it.
+Unenroll a host when Fleet should stop managing it, for example when you give it to an employee through a buyback program.
 
-If you don't want the host in Fleet, for example when you give it to an employee through a buyback program, wipe the host to remove everything MDM related:
+To unenroll a company-owned host, wipe it to remove all company data and disconnect it from Fleet:
 
-1. Remove the host from automatic enrollment programs:
-  - For Apple Business (AB) hosts, [release](https://fleetdm.com/guides/apple-mdm-setup#release-a-host-from-apple-business) or reassign the device in AB.
+1. If the host automatically enrolls, remove it from Apple Business (AB) or Windows Autopilot:
+  - For AB hosts, [release](https://fleetdm.com/guides/apple-mdm-setup#release-a-host-from-apple-business) or reassign the device in AB.
   - For Autopilot hosts, de-register the device from Windows Autopilot.
 2. On the **Host details** page, select **Actions > Wipe**.
 
-If you want the device to remain in Fleet, but want MDM features off:
+To unenroll a personal (BYOD) iOS, iPadOS, or Android host, go to the **Host details** page and select **Actions > Unenroll** instead of wiping it.
 
-1. Turn MDM off for the host:
-  - macOS: On the **Host details** page, select **Actions > Turn off MDM**.
-  - iOS/iPadOS and personal (BYOD) Android: On the **Host details** page, select **Actions > Unenroll**.
+To test MDM features on a macOS host, you can turn MDM off without unenrolling it. On the **Host details** page, select **Actions > Turn off MDM**. The host stays in Fleet.
 
 > Delete the host from Fleet before re-enrolling to clear labels, prevent pending actions, and avoid showing stale vitals. **Apple Business (AB) hosts and Android hosts are the exception**. Fleet automatically clears stale state on re-enrollment, so deletion isn't needed. See the [Apple MDM setup guide](https://fleetdm.com/guides/macos-mdm-setup#re-enrolling-ab-hosts) and the [Android MDM setup guide](https://fleetdm.com/guides/android-mdm-setup#re-enrolling-android-hosts) for details. This functionality is coming soon for [Windows](https://github.com/fleetdm/fleet/issues/49581) and [Linux](https://github.com/fleetdm/fleet/issues/59923).
 
