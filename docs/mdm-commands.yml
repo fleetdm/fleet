@@ -7639,7 +7639,9 @@
         No. Erased eSIM profiles can't be restored. To get cellular service back, the user needs a new eSIM activation from the mobile carrier.
     - question: Does wiping a Windows device also remove its eSIM profiles?
       answer: |
-        Don't rely on it. RemoteWipe commands reset Windows but aren't documented to erase the eUICC. To retire a cellular laptop, send ResetToFactoryState first, then wipe the device, because the wipe ends MDM management.
+        Don't rely on it. RemoteWipe commands reset Windows but aren't documented to erase the eUICC. To retire a cellular laptop, send `ResetToFactoryState` first, then wipe the device, because the wipe ends MDM management.
+
+        Only send the reset first if the laptop also has Wi-Fi or Ethernet. Erasing the eSIM can cut off its only network connection, and then the wipe can't reach it. If cellular is its only connection, send the wipe without the reset, and ask the carrier to deactivate the eSIM.
     - question: How often is ResetToFactoryState used?
       answer: |
         Rarely. It's used when retiring, reassigning, or recovering a lost cellular-capable laptop.
