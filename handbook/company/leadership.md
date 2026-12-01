@@ -300,16 +300,9 @@ A completed open position entry should look something like this:
 
 ## Hiring a new team member
 
-Use this section to fill an already approved position.  At Fleet, the [Head of People](https://fleetdm.com/handbook/people) is the DRI for setting the interview process and coordinating hiring for all open positions: handling all candidate communication, scheduling interviews, keeping hiring managers and interviewers on track, handing candidates off, and creating each candidate's 🛸 Why hire document. Hiring managers decide which inbound applicants enter the interview process. Interview steps vary by role, but every position has a candidate tracker, provided by the Head of People, that is the source of truth for where candidates are in the process. Before an offer is made, every successful candidate will have interviewed with the Head of People and the CEO.
+Use this section to fill an already approved position.  At Fleet, the [Head of People](https://fleetdm.com/handbook/people) is the DRI for setting the interview process and coordinating hiring for all open positions: candidate communication, scheduling interviews, keeping hiring managers and interviewers on track, handing candidates off, and creating each candidate's 🛸 Why hire document. Hiring managers decide which inbound applicants enter the interview process. Interview steps vary by role, but every position has a candidate tracker located in the [Fleet hiring dashboard](https://claude.ai/artifact/98Q2GyL2d3jFhpJHgnuMqY), provided by the Head of People, that is the source of truth for where candidates are in the process. Before an offer is made, every successful candidate will have interviewed with the Head of People and the CEO.
 
 People who apply on fleetdm.com appear in the [Fleet hiring dashboard](https://claude.ai/artifact/98Q2GyL2d3jFhpJHgnuMqY). Hiring managers decide who enters the interview process, then work with the Head of People to move candidates through it.
-
-**Before your first review**
-
-Ask the Head of People for:
-
-- Contributor access to the Fleet hiring dashboard
-- Edit access to your position's candidate tracker (the dashboard saves your decisions there)
 
 **Every week**
 
