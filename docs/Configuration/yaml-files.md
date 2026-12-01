@@ -101,14 +101,14 @@ labels:
   description: Hosts belonging to the C-Suite
   label_membership_type: manual
   hosts:
-      - "IR7M6ZGQJM"
-      - "JMFWY8VZ09"
-  - name: Engineering department
-    description: Hosts used by engineers
-    label_membership_type: host_vitals
-    criteria:
-      vital: end_user_idp_department
-      value: Engineering
+    - "IR7M6ZGQJM"
+    - "JMFWY8VZ09"
+- name: Engineering department
+  description: Hosts used by engineers
+  label_membership_type: host_vitals
+  criteria:
+    vital: end_user_idp_department
+    value: Engineering
 ```
 
 `default.yml`
@@ -505,8 +505,8 @@ controls:
         self_service: false
         hidden: true
       - path: ../lib/macos/profiles/my-declaration.json
-          name: Passcode Settings
-          description: Enforces passcode requirements for macOS hosts
+        name: Passcode Settings
+        description: Enforces passcode requirements for macOS hosts
       - paths: ../lib/macos/profiles/ddm.json
         labels_include_any:
           - Engineering
@@ -520,9 +520,9 @@ controls:
           - Engineering
       - path: ../lib/windows/profiles/background-task.xml
         hidden: true
-      - path:  ../lib/windows/profiles/win-firewall.xml
-          name: Windows Firewall
-          description: Configures firewall rules
+      - path: ../lib/windows/profiles/win-firewall.xml
+        name: Windows Firewall
+        description: Configures firewall rules
     enable_disk_encryption: true
     require_bitlocker_pin: true
   linux_settings:
