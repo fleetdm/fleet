@@ -115,7 +115,9 @@ Each option is a top-level key in the configuration JSON. You can combine option
 
 `managedConfiguration` supports any option provided by the app's developer. Each app supports different options. To find the supported options, check the app documentation.
 
-This GlobalProtect configuration makes it so the end user won't have to type the portal hostname the first time they open GlobalProtect. It also disables "always on VPN," meaning GlobalProtect won't automatically connect when the host is online. The end user has to tap **Connect**.
+**Example (GlobalProtect)**
+
+This configuration makes it so the end user won't have to type the portal hostname the first time they open GlobalProtect. It also disables "always on VPN," meaning GlobalProtect won't automatically connect when the host is online. The end user has to tap **Connect**.
 
 ```json
 {
@@ -128,7 +130,9 @@ This GlobalProtect configuration makes it so the end user won't have to type the
 
 Options for GlobalProtect can be found in their [documentation](https://docs.paloaltonetworks.com/globalprotect/administration/globalprotect-apps/deploy-the-globalprotect-app-on-mobiles/manage-the-globalprotect-app-using-other-third-party-mdms/configure-the-globalprotect-app-for-android).
 
-This Google Calendar configuration allows end users to add widgets from the Google Calendar in their work profile to their home screen.
+**Example (Google Calendar)**
+
+This configuration allows end users to add widgets from the Google Calendar in their work profile to their home screen.
 
 ```json
 {
@@ -136,7 +140,9 @@ This Google Calendar configuration allows end users to add widgets from the Goog
 }
 ```
 
-On Android 14 and above, third-party credential providers are blocked in the work profile unless the app is explicitly allowed. This 1Password configuration allows end users to select 1Password as their autofill and passkey (credential) provider in the work profile.
+**Example (1Password)**
+
+On Android 14 and above, third-party credential providers are blocked in the work profile unless the app is explicitly allowed. This configuration allows end users to select 1Password as their autofill and passkey (credential) provider in the work profile.
 
 ```json
 {
