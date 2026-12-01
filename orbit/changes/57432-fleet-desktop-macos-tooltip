@@ -1,0 +1,1 @@
+- Removed the "Fleet Desktop" tooltip from the Fleet Desktop menu bar icon on macOS to avoid a macOS 27.2+ bug that leaves the tooltip stuck on screen.
