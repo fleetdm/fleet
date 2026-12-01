@@ -20,6 +20,7 @@ import (
 	"github.com/fleetdm/fleet/v4/server/mdm/nanodep/tokenpki"
 	"github.com/fleetdm/fleet/v4/server/ptr"
 	"github.com/fleetdm/fleet/v4/server/test"
+	"github.com/google/uuid"
 	"github.com/jmoiron/sqlx"
 	"github.com/smallstep/pkcs7"
 	"github.com/stretchr/testify/assert"
@@ -824,6 +825,74 @@ func testDeleteUsedSecretVariable(t *testing.T, ds *Datastore) {
 
 		err = ds.DeleteScript(ctx, script.ID)
 		require.NoError(t, err)
+	})
+
+	t.Run("software installer scripts", func(t *testing.T) {
+		u, err := ds.NewUser(ctx, &fleet.User{
+			Name:       "installer-owner",
+			Email:      "installer-owner@example.com",
+			Password:   []byte("p4ssw0rd.123"),
+			GlobalRole: new(fleet.RoleAdmin),
+		})
+		require.NoError(t, err)
+
+		type scripts struct {
+			install, uninstall, postInstall string
+		}
+		cases := []struct {
+			title    string
+			scripts  scripts
+			teamID   *uint
+			teamName string
+		}{
+			{
+				title:    "secret-install",
+				scripts:  scripts{install: "echo $FLEET_SECRET_FOOBAR", uninstall: "echo bye"},
+				teamName: "Unassigned",
+			},
+			{
+				title:    "secret-uninstall",
+				scripts:  scripts{install: "echo hi", uninstall: "echo $FLEET_SECRET_FOOBAR"},
+				teamID:   &foobarTeam.ID,
+				teamName: "Foobar",
+			},
+			{
+				title:    "secret-post-install",
+				scripts:  scripts{install: "echo hi", uninstall: "echo bye", postInstall: "echo $FLEET_SECRET_FOOBAR"},
+				teamName: "Unassigned",
+			},
+		}
+
+		for _, c := range cases {
+			installerFile, err := fleet.NewTempFileReader(strings.NewReader("echo"), t.TempDir)
+			require.NoError(t, err)
+			installerID, _, err := ds.MatchOrCreateSoftwareInstaller(ctx, &fleet.UploadSoftwareInstallerPayload{
+				InstallScript:     c.scripts.install,
+				UninstallScript:   c.scripts.uninstall,
+				PostInstallScript: c.scripts.postInstall,
+				InstallerFile:     installerFile,
+				StorageID:         uuid.NewString(),
+				Filename:          c.title + ".pkg",
+				Title:             c.title,
+				Source:            "apps",
+				Version:           "1.0.0",
+				UserID:            u.ID,
+				TeamID:            c.teamID,
+				ValidatedLabels:   &fleet.LabelIdentsWithScope{},
+			})
+			require.NoError(t, err)
+
+			_, err = ds.DeleteSecretVariable(ctx, id)
+			require.Error(t, err)
+			s := &fleet.SecretUsedError{}
+			require.ErrorAs(t, err, &s)
+			require.Equal(t, "FOOBAR", s.SecretName)
+			require.Equal(t, "software_package", s.Entity.Type)
+			require.Equal(t, c.title, s.Entity.Name)
+			require.Equal(t, c.teamName, s.Entity.TeamName)
+
+			require.NoError(t, ds.DeleteSoftwareInstaller(ctx, installerID))
+		}
 	})
 
 	t.Run("host name templates", func(t *testing.T) {
