@@ -9,6 +9,7 @@ import {
   IAppStoreApp,
   isSoftwarePackage,
   isIpadOrIphoneSoftwareSource,
+  isWindowsStoreApp,
   InstallerType,
 } from "interfaces/software";
 import { isAndroidWebApp } from "pages/SoftwarePage/helpers";
@@ -82,9 +83,7 @@ export const useSoftwareInstaller = (
         ? isAndroidWebApp(softwareInstaller.app_store_id)
         : false;
 
-    const isMsStoreApp =
-      "platform" in softwareInstaller &&
-      softwareInstaller.platform === "windows";
+    const isMsStoreApp = isWindowsStoreApp(softwareInstaller);
 
     const isFleetMaintainedApp =
       "fleet_maintained_app_id" in softwareInstaller &&
@@ -122,7 +121,7 @@ export const useSoftwareInstaller = (
 
     const msStoreId =
       isMsStoreApp && "app_store_id" in softwareInstaller
-        ? softwareInstaller?.app_store_id
+        ? softwareInstaller.app_store_id
         : undefined;
 
     const {

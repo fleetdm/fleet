@@ -9,7 +9,7 @@ import { notify } from "components/ToastNotification";
 import useFormValidation, { IFormErrors } from "hooks/useFormValidation";
 import useGitOpsMode from "hooks/useGitOpsMode";
 import { ILabelSummary } from "interfaces/label";
-import { IAppStoreAppVersion } from "interfaces/software";
+import { IAppStoreAppVersion, isWindowsStoreApp } from "interfaces/software";
 import CategoriesEndUserExperienceModal from "pages/SoftwarePage/components/modals/CategoriesEndUserExperienceModal";
 import {
   buildLabelsForPayload,
@@ -61,7 +61,7 @@ const EditVersionModal = ({
 
   // Submitting an unmodified scaffold is treated as "no configuration".
   const emptyScaffold = getEmptyConfigScaffold(version.platform);
-  const isMsStoreApp = version.platform === "windows";
+  const isMsStoreApp = isWindowsStoreApp(version);
 
   const siblingNamesSet = new Set(
     siblingVersionNames.map((n) => n.toLowerCase())
@@ -132,15 +132,20 @@ const EditVersionModal = ({
         self_service: data.selfService,
         categories: data.categories,
         ...buildLabelsForPayload(data, "clear"),
-        auto_update_enabled: data.autoUpdateEnabled,
-        auto_update_window_start:
-          data.autoUpdateEnabled && data.autoUpdateWindowStart
-            ? data.autoUpdateWindowStart
-            : undefined,
-        auto_update_window_end:
-          data.autoUpdateEnabled && data.autoUpdateWindowEnd
-            ? data.autoUpdateWindowEnd
-            : undefined,
+        // Microsoft Store versions don't expose an Auto updates UI; Carlo
+        // confirmed the BE is happy to see these fields omitted entirely for
+        // Windows rather than written as false/null defaults.
+        ...(!isMsStoreApp && {
+          auto_update_enabled: data.autoUpdateEnabled,
+          auto_update_window_start:
+            data.autoUpdateEnabled && data.autoUpdateWindowStart
+              ? data.autoUpdateWindowStart
+              : undefined,
+          auto_update_window_end:
+            data.autoUpdateEnabled && data.autoUpdateWindowEnd
+              ? data.autoUpdateWindowEnd
+              : undefined,
+        }),
         ...(isMsStoreApp && {
           install_script: data.installScript,
           uninstall_script: data.uninstallScript,

@@ -13,6 +13,7 @@ import {
   NO_VERSION_OR_HOST_DATA_SOURCES,
   formatSoftwareType,
   isIpadOrIphoneSoftwareSource,
+  isWindowsStoreApp,
 } from "interfaces/software";
 import { getAutomaticInstallPoliciesCount } from "pages/SoftwarePage/helpers";
 import PATHS from "router/paths";
@@ -100,7 +101,7 @@ const getLibraryVersion = (softwareTitle: ISoftwareTitle): string | null => {
   }
   const appStoreApp = softwareTitle.app_store_apps?.[0];
   if (appStoreApp) {
-    if (appStoreApp.platform === "windows") {
+    if (isWindowsStoreApp(appStoreApp)) {
       return "Latest";
     }
     return appStoreApp.version || null;

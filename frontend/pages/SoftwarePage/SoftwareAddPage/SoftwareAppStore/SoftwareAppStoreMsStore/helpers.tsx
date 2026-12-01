@@ -36,9 +36,8 @@ export const getErrorMessage = (e: unknown): string | ReactElement => {
         Couldn&apos;t add. Fleet doesn&apos;t support{" "}
         {appName ? <b>{appName}</b> : "this app"} as a Microsoft Store app. Add
         it as a Fleet-maintained app or a custom package instead.{" "}
-        {/* TODO: confirm the "classic-app" learn-more docs slug with the docs team */}
         <CustomLink
-          url={`${LEARN_MORE_ABOUT_BASE_LINK}/microsoft-store-classic-app`}
+          url={`${LEARN_MORE_ABOUT_BASE_LINK}/microsoft-store-msix-apps`}
           text="Learn more"
           newTab
         />
@@ -50,9 +49,8 @@ export const getErrorMessage = (e: unknown): string | ReactElement => {
     return (
       <>
         {reason}{" "}
-        {/* TODO: confirm the "no-package" learn-more docs slug with the docs team */}
         <CustomLink
-          url={`${LEARN_MORE_ABOUT_BASE_LINK}/microsoft-store-no-package`}
+          url={`${LEARN_MORE_ABOUT_BASE_LINK}/microsoft-store-msix-apps`}
           text="Learn more"
           newTab
         />
@@ -60,8 +58,7 @@ export const getErrorMessage = (e: unknown): string | ReactElement => {
     );
   }
 
-  // No-listing and unreachable surface the BE message verbatim: no FE-added
-  // emphasis, no Learn more link in Figma.
+  // No-listing and unreachable surface the BE message verbatim.
   if (
     reason.startsWith(NO_LISTING_PREFIX) ||
     reason.startsWith(UNREACHABLE_PREFIX)

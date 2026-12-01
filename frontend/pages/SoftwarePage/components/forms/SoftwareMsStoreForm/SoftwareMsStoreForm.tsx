@@ -124,10 +124,9 @@ const SoftwareMsStoreForm = ({
               helpText={
                 <>
                   The ID at the end of the app&apos;s{" "}
-                  {/* TODO: confirm learn-more slug with docs team before shipping */}
                   <CustomLink
                     text="Microsoft Store URL"
-                    url={`${LEARN_MORE_ABOUT_BASE_LINK}/microsoft-store`}
+                    url={`${LEARN_MORE_ABOUT_BASE_LINK}/microsoft-store-msix-apps`}
                     newTab
                   />{" "}
                   E.g. &quot;9nrx63209r7b&quot; from

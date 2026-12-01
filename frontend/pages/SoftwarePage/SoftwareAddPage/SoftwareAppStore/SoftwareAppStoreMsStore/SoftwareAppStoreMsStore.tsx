@@ -58,10 +58,6 @@ const SoftwareAppStoreMsStore = ({
   };
 
   const onAddSoftware = async (formData: ISoftwareMsStoreFormData) => {
-    if (!formData.applicationID) {
-      return;
-    }
-
     setIsLoading(true);
 
     try {

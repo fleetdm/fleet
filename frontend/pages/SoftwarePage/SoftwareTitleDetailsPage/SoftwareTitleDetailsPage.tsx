@@ -56,6 +56,7 @@ import DetailsNoHosts from "../components/cards/DetailsNoHosts";
 import AndroidPlayStore from "../components/icons/AndroidPlayStore";
 import AppleAppStore from "../components/icons/AppleAppStore";
 import SoftwareIcon from "../components/icons/SoftwareIcon";
+import WindowsOS from "../components/icons/WindowsOS";
 import {
   getDefaultAutoUpdateFromVersions,
   getDisplayedSoftwareName,
@@ -392,7 +393,7 @@ const SoftwareTitleDetailsPage = ({
       if (!appStore) return null;
       const { labels, kind } = pickLabels(appStore);
       const isAndroidPlayStoreApp = appStore.platform === "android";
-      const isMsStoreApp = appStore.platform === "windows";
+      const isMsStoreApp = isWindowsStoreApp(appStore);
       const isIosOrIpadosApp = isIpadOrIphoneSoftwareSource(title.source);
       return (
         <LibraryItemAccordion
@@ -441,7 +442,7 @@ const SoftwareTitleDetailsPage = ({
     const renderAppStoreVersionRow = (version: IAppStoreAppVersion) => {
       const { labels, kind } = pickLabels(version);
       const isAndroidPlayStoreApp = version.platform === "android";
-      const isMsStoreApp = version.platform === "windows";
+      const isMsStoreApp = isWindowsStoreApp(version);
       const isIosOrIpadosApp = isIpadOrIphoneSoftwareSource(title.source);
       return (
         <LibraryItemAccordion
@@ -505,13 +506,10 @@ const SoftwareTitleDetailsPage = ({
     const renderAppStoreVersionsHeader = () => {
       if (!appStore) return null;
       const isAndroidPlayStoreApp = appStore.platform === "android";
-      const isMsStoreApp = appStore.platform === "windows";
+      const isMsStoreApp = isWindowsStoreApp(appStore);
       const getStoreIcon = () => {
         if (isAndroidPlayStoreApp) return AndroidPlayStore;
-        // TODO: swap for a Microsoft Store glyph once design adds one to the
-        // graphics kit; the Apple App Store icon is only used here as a last
-        // resort. Falling through with AppleAppStore keeps old behavior intact
-        // for VPP.
+        if (isMsStoreApp) return WindowsOS;
         return AppleAppStore;
       };
       const StoreIcon = getStoreIcon();

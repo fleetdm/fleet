@@ -1503,10 +1503,16 @@ export const isAndroidSoftwareSource = (source: string) =>
 /** Microsoft Store apps share the generic "programs" source with uploaded
  * .msi/.exe packages, so a title is a Microsoft Store app only when an
  * `app_store_apps[]` row carries `platform: "windows"`. Pass the first row
- * (or any row — all versions on one title share the platform). */
+ * (or any row — all versions on one title share the platform). Pass an
+ * `IAppStoreApp`, `IAppStoreAppVersion`, or the `softwareInstaller` union
+ * from the installer-meta hook; non-app-store installers (custom packages)
+ * return false even when their underlying title source is "programs". */
 export const isWindowsStoreApp = (
-  appStoreApp?: Pick<IAppStoreApp, "platform"> | null
-): boolean => appStoreApp?.platform === "windows";
+  candidate?: { platform?: string; app_store_id?: string } | null
+): boolean =>
+  !!candidate &&
+  candidate.platform === "windows" &&
+  "app_store_id" in candidate;
 
 export interface IFleetMaintainedApp {
   id: number;

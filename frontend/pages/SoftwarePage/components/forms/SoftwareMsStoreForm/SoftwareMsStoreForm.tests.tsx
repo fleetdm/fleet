@@ -135,5 +135,37 @@ describe("SoftwareMsStoreForm", () => {
     expect(
       screen.getByRole("textbox", { name: "Application ID" })
     ).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Add software" })).toBeDisabled();
+  });
+
+  it("does not call onSubmit when the Add software button is clicked in GitOps mode", async () => {
+    const onSubmit = jest.fn();
+    const render = createCustomRenderer({
+      context: {
+        app: {
+          config: createMockConfig({
+            gitops: {
+              gitops_mode_enabled: true,
+              repository_url: "https://example.com/repo",
+              exceptions: { labels: false, software: false, secrets: false },
+            },
+          }),
+        },
+      },
+    });
+    const { user } = render(
+      <SoftwareMsStoreForm
+        labels={labels}
+        onSubmit={onSubmit}
+        onCancel={jest.fn()}
+      />
+    );
+
+    // The submit button is pointer-events:none via disabled state, but
+    // clicking it is a no-op either way; the assertion that matters is
+    // that onSubmit never fires.
+    await user.click(screen.getByRole("button", { name: "Add software" }));
+
+    expect(onSubmit).not.toHaveBeenCalled();
   });
 });

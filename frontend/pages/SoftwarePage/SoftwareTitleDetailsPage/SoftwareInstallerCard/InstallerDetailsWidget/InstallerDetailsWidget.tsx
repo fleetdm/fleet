@@ -46,26 +46,52 @@ const InstallerName = ({ name, disableTooltip }: IInstallerNameProps) => {
   );
 };
 
-const renderInstallerDisplayText = (
-  installerType: string,
-  isFma: boolean,
-  androidPlayStoreId?: string,
-  msStoreId?: string
-) => {
+/** Discriminator for every installer the widget knows how to render. Each
+ * branch of the widget (display-text, icon, version chip) reads this instead
+ * of re-deriving from individual flags, so a new platform is a one-line add
+ * instead of a four-place fall-through. Apple VPP is still the default when
+ * `installerType === "app-store"` and no other platform flag is set — no
+ * `appleAppStoreId` prop exists yet. */
+type InstallerKind =
+  | "custom-package"
+  | "fma-package"
+  | "apple-vpp"
+  | "google-play-store"
+  | "google-play-web-app"
+  | "ms-store";
+
+const getInstallerKind = ({
+  installerType,
+  isFma,
+  androidPlayStoreId,
+  msStoreId,
+}: {
+  installerType: InstallerType;
+  isFma: boolean;
+  androidPlayStoreId?: string;
+  msStoreId?: string;
+}): InstallerKind => {
   if (installerType === "package") {
-    return isFma ? "Fleet-maintained" : "Custom package";
+    return isFma ? "fma-package" : "custom-package";
   }
   if (androidPlayStoreId) {
-    if (isAndroidWebApp(androidPlayStoreId)) {
-      return "Web app";
-    }
-
-    return "Google Play Store";
+    return isAndroidWebApp(androidPlayStoreId)
+      ? "google-play-web-app"
+      : "google-play-store";
   }
   if (msStoreId) {
-    return "Microsoft Store";
+    return "ms-store";
   }
-  return "App Store (VPP)";
+  return "apple-vpp";
+};
+
+const INSTALLER_KIND_LABEL: Record<InstallerKind, string> = {
+  "custom-package": "Custom package",
+  "fma-package": "Fleet-maintained",
+  "apple-vpp": "App Store (VPP)",
+  "google-play-store": "Google Play Store",
+  "google-play-web-app": "Web app",
+  "ms-store": "Microsoft Store",
 };
 
 interface IInstallerDetailsWidgetProps {
@@ -128,25 +154,36 @@ const InstallerDetailsWidget = ({
 }: IInstallerDetailsWidgetProps) => {
   const classNames = classnames(baseClass, className);
 
+  const renderAppStoreIcon = () => {
+    const kind = getInstallerKind({
+      installerType,
+      isFma,
+      androidPlayStoreId,
+      msStoreId,
+    });
+    switch (kind) {
+      case "google-play-store":
+      case "google-play-web-app":
+        return <SoftwareIcon name="androidPlayStore" size="medium" />;
+      case "ms-store":
+        // Fall back to the default Windows app icon when the Store resolves
+        // no logo; the real icon flows through SoftwareIcon's `icon_url`
+        // path when BE finds one.
+        return <SoftwareIcon name="windows" size="medium" />;
+      case "apple-vpp":
+        return <SoftwareIcon name="appleAppStore" size="medium" />;
+      default:
+        // `app-store` installerType rules out the package kinds, so the
+        // switch above is exhaustive in practice.
+        return <SoftwareIcon name="appleAppStore" size="medium" />;
+    }
+  };
+
   const renderIcon = () => {
     if (iconOverride) return iconOverride;
     if (graphicOverride) return <Graphic name={graphicOverride} />;
-    if (installerType === "app-store") {
-      if (androidPlayStoreId) {
-        return <SoftwareIcon name="androidPlayStore" size="medium" />;
-      }
-      if (msStoreId) {
-        // Spec: when the Microsoft Store has no logo for an app, fall back to
-        // the default Windows app icon. See the "Microsoft Store metadata"
-        // spec. (The real icon flows through SoftwareIcon's `icon_url` path
-        // when BE resolves one from the Store.)
-        return <SoftwareIcon name="windows" size="medium" />;
-      }
-      return <SoftwareIcon name="appleAppStore" size="medium" />;
-    }
-    if (source === "py_packages") {
-      return <Graphic name="file-py" />;
-    }
+    if (installerType === "app-store") return renderAppStoreIcon();
+    if (source === "py_packages") return <Graphic name="file-py" />;
     return <Graphic name="file-pkg" />;
   };
 
@@ -261,12 +298,14 @@ const InstallerDetailsWidget = ({
     const parts: React.ReactNode[] = [];
     if (!hideInstallerType) {
       parts.push(
-        renderInstallerDisplayText(
-          installerType,
-          isFma,
-          androidPlayStoreId,
-          msStoreId
-        )
+        INSTALLER_KIND_LABEL[
+          getInstallerKind({
+            installerType,
+            isFma,
+            androidPlayStoreId,
+            msStoreId,
+          })
+        ]
       );
     }
     const versionChip = renderVersionChip();
