@@ -162,7 +162,7 @@ A few details worth knowing:
 - App Platform sends traffic to a new deployment only after it passes its health check. If a database migration fails, the previous version keeps running. The health check allows about 10 minutes (40 checks, 15 seconds apart), so long migrations have time to finish.
 - App Platform runs TLS for your domain and forwards plain HTTP to Fleet, which is why `FLEET_SERVER_TLS` is `false`.
 
-> **Warning:** `fleet.yaml` contains your server key in plain text. Don't commit it to a public repository. App Platform encrypts the value when you deploy.
+> **Warning:** Until you deploy, `fleet.yaml` holds your server key in plain text. Don't commit it or share it yet. After the first deploy, you'll replace it with a copy that holds only the encrypted value.
 
 ## Deploy the app
 
@@ -173,6 +173,18 @@ doctl apps create --spec fleet.yaml
 ```
 
 The output includes the app's ID. Follow the deploy in the control panel under **Apps** > **fleet**. The first deploy takes a few minutes: App Platform pulls the images, Fleet creates its database tables, and then Fleet starts serving.
+
+## Encrypt the server key in your spec
+
+App Platform encrypts `SECRET` values when it deploys them. Download the deployed spec over your local `fleet.yaml`, replacing `APP_ID` with your app's ID:
+
+```bash
+doctl apps spec get APP_ID > fleet.yaml
+```
+
+The value of `FLEET_SERVER_PRIVATE_KEY` is now ciphertext that starts with `EV[`. App Platform decrypts it at runtime, so you can keep `fleet.yaml` in version control and apply it again for later changes. Delete any other copies of the plaintext spec.
+
+> **Note:** Whenever you add a secret to `fleet.yaml`, such as a license key, apply the change and then download the spec again so the new value is encrypted too.
 
 ## Point your domain at the app
 
@@ -204,7 +216,7 @@ Add the license key as an app-level secret, next to `FLEET_SERVER_PRIVATE_KEY` i
     type: SECRET
 ```
 
-Then apply the change (see [Update Fleet](#update-fleet)).
+Then apply the change (see [Update Fleet](#update-fleet)) and [encrypt it in your spec](#encrypt-the-server-key-in-your-spec).
 
 ### Optional: Store software installers in Spaces
 
@@ -236,7 +248,7 @@ App Platform containers have no persistent disk. Without object storage, Fleet k
        type: SECRET
    ```
 
-5. Apply the change (see [Update Fleet](#update-fleet)).
+5. Apply the change (see [Update Fleet](#update-fleet)) and [encrypt the keys in your spec](#encrypt-the-server-key-in-your-spec).
 
 ## Verify
 
