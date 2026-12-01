@@ -10,6 +10,7 @@ import (
 	"github.com/fleetdm/fleet/v4/server/fleet"
 	"github.com/fleetdm/fleet/v4/server/mdm/profiles"
 	"github.com/fleetdm/fleet/v4/server/variables"
+	"howett.net/plist"
 )
 
 // ErrUnresolvableAppConfigVar signals that one of the $FLEET_VAR_* tokens
@@ -193,8 +194,11 @@ type InstallApplicationParams struct {
 // params supplies non-empty configuration bytes. For macOS, configuration is
 // always omitted regardless of the input — that's intentional and matches the
 // service-layer silent-drop behavior.
-func BuildInstallApplicationCommand(params InstallApplicationParams) []byte {
-	options := commandOptionsFromUserConfiguration(params.HostPlatform, params.Configuration)
+func BuildInstallApplicationCommand(params InstallApplicationParams) ([]byte, error) {
+	options, err := commandOptionsFromUserConfiguration(params.HostPlatform, params.Configuration)
+	if err != nil {
+		return nil, err
+	}
 
 	var b strings.Builder
 	b.Grow(1024 + len(options.Configuration) + len(options.Attributes))
@@ -256,19 +260,19 @@ func BuildInstallApplicationCommand(params InstallApplicationParams) []byte {
 </dict>
 </plist>`)
 
-	return []byte(b.String())
+	return []byte(b.String()), nil
 }
 
 // commandOptions holds the InstallApplication command keys that a user configuration can set.
 // Configuration and Attributes are bare <dict>...</dict> bytes.
 type commandOptions struct {
-	ManagementFlags int
+	ManagementFlags uint64
 	Configuration   []byte
 	Attributes      []byte
 }
 
-func commandOptionsFromUserConfiguration(hostPlatform string, userConfiguration []byte) commandOptions {
-	var managementFlags int
+func commandOptionsFromUserConfiguration(hostPlatform string, userConfiguration []byte) (commandOptions, error) {
+	var managementFlags uint64
 	if fleet.IsAppleMDMOnlyPlatform(hostPlatform) {
 		// MDM-only Apple platforms: remove the app when MDM is removed.
 		managementFlags = 1
@@ -277,13 +281,73 @@ func commandOptionsFromUserConfiguration(hostPlatform string, userConfiguration 
 
 	options := commandOptions{ManagementFlags: managementFlags}
 
-	// Configuration is iOS/iPadOS/tvOS-only. Strip any outer plist wrapper so we
-	// inline only the bare <dict>...</dict>.
-	if fleet.IsAppleMDMOnlyPlatform(hostPlatform) && len(userConfiguration) > 0 {
-		options.Configuration = stripPlistWrapper(userConfiguration)
+	// Configuration is iOS/iPadOS/tvOS-only.
+	if !fleet.IsAppleMDMOnlyPlatform(hostPlatform) || len(userConfiguration) == 0 {
+		return options, nil
 	}
 
-	return options
+	var root map[string]any
+	_, err := plist.Unmarshal(userConfiguration, &root)
+	if err != nil {
+		return commandOptions{}, fmt.Errorf("parse user configuration: %w", err)
+	}
+
+	// A root dict whose only key is Command sets keys in the InstallApplication command.
+	// Any other root dict is the app's managed configuration.
+	commandValue, hasCommandKey := root["Command"]
+	if !hasCommandKey || len(root) != 1 {
+		// Strip any outer plist wrapper so we inline only the bare <dict>...</dict>.
+		options.Configuration = stripPlistWrapper(userConfiguration)
+		return options, nil
+	}
+
+	command, ok := commandValue.(map[string]any)
+	if !ok {
+		return commandOptions{}, errors.New(`"Command" must be a dict`)
+	}
+
+	managementFlagsValue, hasManagementFlags := command["ManagementFlags"]
+	if hasManagementFlags {
+		managementFlagsFromCommand, ok := managementFlagsValue.(uint64)
+		if !ok {
+			return commandOptions{}, errors.New(`"ManagementFlags" must be an integer`)
+		}
+		options.ManagementFlags = managementFlagsFromCommand
+	}
+
+	configurationValue, hasConfiguration := command["Configuration"]
+	if hasConfiguration {
+		configuration, ok := configurationValue.(map[string]any)
+		if !ok {
+			return commandOptions{}, errors.New(`"Configuration" must be a dict`)
+		}
+		options.Configuration, err = marshalPlistDict(configuration)
+		if err != nil {
+			return commandOptions{}, fmt.Errorf("marshal Configuration: %w", err)
+		}
+	}
+
+	attributesValue, hasAttributes := command["Attributes"]
+	if hasAttributes {
+		attributes, ok := attributesValue.(map[string]any)
+		if !ok {
+			return commandOptions{}, errors.New(`"Attributes" must be a dict`)
+		}
+		options.Attributes, err = marshalPlistDict(attributes)
+		if err != nil {
+			return commandOptions{}, fmt.Errorf("marshal Attributes: %w", err)
+		}
+	}
+
+	return options, nil
+}
+
+func marshalPlistDict(dict map[string]any) ([]byte, error) {
+	marshaled, err := plist.MarshalIndent(dict, plist.XMLFormat, "  ")
+	if err != nil {
+		return nil, err
+	}
+	return stripPlistWrapper(marshaled), nil
 }
 
 // stripPlistWrapper removes <?xml ...?>, <!DOCTYPE ...>, and <plist>...</plist>

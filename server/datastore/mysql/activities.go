@@ -2000,13 +2000,16 @@ WHERE
 			}
 			cfg = substituted
 		}
-		cmdBytes := apple_mdm.BuildInstallApplicationCommand(apple_mdm.InstallApplicationParams{
+		cmdBytes, err := apple_mdm.BuildInstallApplicationCommand(apple_mdm.InstallApplicationParams{
 			CommandUUID:      p.ExecutionID,
 			HostPlatform:     hostData.Platform,
 			ManifestURL:      manifestURL,
 			Configuration:    cfg,
 			IsUserEnrollment: hostData.IsUserEnrollment,
 		})
+		if err != nil {
+			return ctxerr.Wrap(ctx, err, "build InstallApplication command for in-house app")
+		}
 		insValues = append(insValues, "(?, 'InstallApplication', ?, ?)")
 		insArgs = append(insArgs, p.ExecutionID, string(cmdBytes), mdm.CommandSubtypeNone)
 	}
