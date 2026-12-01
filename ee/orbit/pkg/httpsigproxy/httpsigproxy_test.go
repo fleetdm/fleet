@@ -12,6 +12,7 @@ import (
 	"runtime"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/fleetdm/fleet/v4/pkg/certificate"
 	"github.com/fleetdm/fleet/v4/pkg/fleethttp"
@@ -47,10 +48,12 @@ func TestProxyRequiresClientCertificate(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, firstProxy.listener.Close())
 
-	proxy, err := NewProxy(proxyDir, fleetServer.URL, "", true, signer)
-	require.NoError(t, err)
-	go func() { _ = proxy.Serve() }()
-	t.Cleanup(func() { _ = proxy.Close() })
+	proxy := startProxy(t, proxyDir, fleetServer.URL, signer, time.Now)
+	// Certificates whose validity window excludes the current time must still work, since only the exact certificate is pinned.
+	expiredProxy := startProxy(t, filepath.Join(t.TempDir(), "proxy"), fleetServer.URL, signer,
+		func() time.Time { return time.Now().AddDate(-11, 0, 0) })
+	clockAheadProxy := startProxy(t, filepath.Join(t.TempDir(), "proxy"), fleetServer.URL, signer,
+		func() time.Time { return time.Now().AddDate(0, 0, 1) })
 
 	if runtime.GOOS != "windows" {
 		keyInfo, err := os.Stat(proxy.ClientKeyPath)
@@ -60,19 +63,22 @@ func TestProxyRequiresClientCertificate(t *testing.T) {
 
 	proxyRootCAs, err := certificate.LoadPEM(proxy.CertificatePath)
 	require.NoError(t, err)
-	osqueryClientCert, err := tls.LoadX509KeyPair(proxy.ClientCertificatePath, proxy.ClientKeyPath)
-	require.NoError(t, err)
 	unknownClientCert := selfSignedClientCertificate(t)
 
 	testCases := []struct {
 		name        string
+		proxy       *Proxy
 		clientCerts []tls.Certificate
 		wantSigned  bool
 	}{
-		{name: "no client certificate", clientCerts: nil},
-		{name: "unknown client certificate", clientCerts: []tls.Certificate{unknownClientCert}},
-		{name: "client certificate from previous start", clientCerts: []tls.Certificate{firstProxyClientCert}},
-		{name: "osquery client certificate", clientCerts: []tls.Certificate{osqueryClientCert}, wantSigned: true},
+		{name: "no client certificate", proxy: proxy, clientCerts: nil},
+		{name: "unknown client certificate", proxy: proxy, clientCerts: []tls.Certificate{unknownClientCert}},
+		{name: "client certificate from previous start", proxy: proxy, clientCerts: []tls.Certificate{firstProxyClientCert}},
+		{name: "osquery client certificate", proxy: proxy, clientCerts: []tls.Certificate{loadClientCertificate(t, proxy)}, wantSigned: true},
+		{name: "expired osquery client certificate", proxy: expiredProxy,
+			clientCerts: []tls.Certificate{loadClientCertificate(t, expiredProxy)}, wantSigned: true},
+		{name: "not yet valid osquery client certificate", proxy: clockAheadProxy,
+			clientCerts: []tls.Certificate{loadClientCertificate(t, clockAheadProxy)}, wantSigned: true},
 	}
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -82,7 +88,7 @@ func TestProxyRequiresClientCertificate(t *testing.T) {
 				Certificates: tc.clientCerts,
 				MinVersion:   tls.VersionTLS13,
 			}))
-			resp, err := client.Get(proxy.ParsedURL.String() + "/api/osquery/config")
+			resp, err := client.Get(tc.proxy.ParsedURL.String() + "/api/osquery/config")
 			if !tc.wantSigned {
 				require.Error(t, err)
 				assert.Zero(t, signedRequests.Load())
@@ -94,6 +100,24 @@ func TestProxyRequiresClientCertificate(t *testing.T) {
 			assert.EqualValues(t, 1, signedRequests.Load())
 		})
 	}
+}
+
+func startProxy(t *testing.T, proxyDir, fleetURL string, signer *remitlyhttpsig.Signer, now func() time.Time) *Proxy {
+	t.Helper()
+	timeNow = now
+	t.Cleanup(func() { timeNow = time.Now })
+	proxy, err := NewProxy(proxyDir, fleetURL, "", true, signer)
+	require.NoError(t, err)
+	go func() { _ = proxy.Serve() }()
+	t.Cleanup(func() { _ = proxy.Close() })
+	return proxy
+}
+
+func loadClientCertificate(t *testing.T, proxy *Proxy) tls.Certificate {
+	t.Helper()
+	cert, err := tls.LoadX509KeyPair(proxy.ClientCertificatePath, proxy.ClientKeyPath)
+	require.NoError(t, err)
+	return cert
 }
 
 func selfSignedClientCertificate(t *testing.T) tls.Certificate {

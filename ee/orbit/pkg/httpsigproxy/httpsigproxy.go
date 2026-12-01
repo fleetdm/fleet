@@ -1,6 +1,7 @@
 package httpsig
 
 import (
+	"bytes"
 	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
@@ -109,14 +110,18 @@ func NewProxy(
 	if err != nil {
 		return nil, fmt.Errorf("write client credentials: %w", err)
 	}
-	clientCAs := x509.NewCertPool()
-	clientCAs.AddCert(clientCert)
-
 	cfg := &tls.Config{
 		Certificates: []tls.Certificate{cert},
 		MinVersion:   tls.VersionTLS13, // TLS 1.3 has a faster handshake than 1.2
-		ClientAuth:   tls.RequireAndVerifyClientCert,
-		ClientCAs:    clientCAs,
+		// Pin the exact certificate instead of chain-verifying it, so validity dates never matter: a clock corrected backward
+		// after startup would otherwise make the certificate "not yet valid" and lock osquery out until orbit restarts.
+		ClientAuth: tls.RequireAnyClientCert,
+		VerifyPeerCertificate: func(rawCerts [][]byte, _ [][]*x509.Certificate) error {
+			if len(rawCerts) == 0 || !bytes.Equal(rawCerts[0], clientCert.Raw) {
+				return errors.New("unexpected client certificate")
+			}
+			return nil
+		},
 	}
 
 	// Assign any available port
@@ -157,6 +162,9 @@ func NewProxy(
 	return proxy, nil
 }
 
+// timeNow is overridden in tests.
+var timeNow = time.Now
+
 // writeClientCredentials generates a new self-signed client certificate on every start, so a copy leaked from a previous
 // run stops working once orbit restarts. The key is written readable only by its owner (root).
 func writeClientCredentials(certPath, keyPath string) (*x509.Certificate, error) {
@@ -168,7 +176,7 @@ func writeClientCredentials(certPath, keyPath string) (*x509.Certificate, error)
 	if err != nil {
 		return nil, fmt.Errorf("generate serial number: %w", err)
 	}
-	now := time.Now()
+	now := timeNow()
 	template := &x509.Certificate{
 		SerialNumber: serial,
 		Subject:      pkix.Name{CommonName: "httpsig-proxy-client"},
