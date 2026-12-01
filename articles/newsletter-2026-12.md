@@ -4,7 +4,7 @@ The year is winding down, but Fleet isn't! November brought Fleet 4.95.0 and 4.9
 
 ## 🚀 What shipped last month
 
-- **Built-in MCP server.** Ask Claude, Codex, or Copilot about your hosts, policies, and vulnerabilities, and get answers straight from Fleet. AI tools connect with an API-only user's token, so they only see what that user's role allows.
+- **Built-in MCP server.** Ask Claude, Codex, or Copilot about your hosts, policies, and vulnerabilities, and get answers straight from Fleet.
 - **AI tools in software inventory.** See the MCP servers, AI skills, and AI command-line tools installed across your hosts. Turn on the **AI tools** filter on the **Software** page, **Host details**, or **My device**.
 - **Patch deadlines for macOS apps.** Patch Fleet-maintained apps on a schedule that fits your organization's patching rules. If an app is open, Fleet Desktop gives the end user a heads-up an hour before the deadline and again five minutes before, so nobody loses unsaved work.
 
