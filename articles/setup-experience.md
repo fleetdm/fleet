@@ -285,8 +285,6 @@ End users won't continue through setup experience unless they press Command (⌘
 
 ## Run script
 
-> For macOS, Fleet only runs setup experience scripts on newly enrolling, or re-enrolling, Macs (not during migration).
-
 To run a script during setup experience, add a script-only package (a .sh file uploaded as custom software) to the setup experience software list:
 
 1. Upload your script (.sh file) as a custom package. Fleet uses the file contents as the install script.
@@ -459,9 +457,9 @@ How to deploy a custom fleetd:
 
 3. In Fleet, head to **Controls > Setup Experience > Bootstrap package** and add your bootstrap package. Select **Advanced options**, check **Deploy custom agent**, and then select **Save**.
 
-4. Once **Deploy custom agent** is checked, instead of using **Install software** and **Run script** options, include your software in the bootstrap package.
+4. Once **Deploy custom agent** is checked, instead of using the **Install software** option, include your software in the bootstrap package.
 
-If you deploy a custom fleetd, also add the software and scripts you want to install/run during out-of-the-box macOS setup to your bootstrap package. Fleet won't install the software and run the script configured in [Install software](#install-software) and [Run script](#run-script).
+If you deploy a custom fleetd, also add the software and scripts you want to install/run during out-of-the-box macOS setup to your bootstrap package. Fleet won't install the software configured in [Install software](#install-software).
 
 ### Software install retries
 
@@ -559,7 +557,7 @@ You can then send this command using [`fleetctl`](https://fleetdm.com/guides/fle
 The Fleet setup experience for macOS will exit if any of the following occurs:
 
 * All setup steps complete successfully.
-* All setup steps complete, including failed installs or script runs, with the "Cancel setup if software install fails" option _not_ enabled (see [Stop setup on failed software installs](#stop-setup-on-failed-software-installs)).
+* All setup steps complete, including failed installs, with the "Cancel setup if software install fails" option _not_ enabled (see [Stop setup on failed software installs](#stop-setup-on-failed-software-installs)).
 * The user presses Command (⌘) + Shift + X at any time during the setup process.
 
 > If the end user is stuck, you can send the [DeviceConfigured](https://developer.apple.com/documentation/devicemanagement/device-configured-command) using Fleet's [Run MDM command](https://fleetdm.com/docs/rest-api/rest-api#run-mdm-command) API to let the user through.
