@@ -3,21 +3,26 @@
 # Restore only the accounts linux_lock.sh recorded locking: P had a password, NP had an empty one.
 LOCKED_USERS=/etc/fleet.locked-users
 if [ -f "$LOCKED_USERS" ]; then
+    # Accounts that fail to restore stay recorded, so the next lock and unlock retries them.
+    (umask 077 && : > "$LOCKED_USERS.retry")
     while read -r user state
     do
         [ "$user" = "root" ] && continue
-        case "$state" in
-            P)
+        # Only undo Fleet's lock: leave an account alone if it was unlocked or given a new password since.
+        current=$(awk -F':' -v u="$user" '$1 == u { print $2; exit }' /etc/shadow)
+        case "$state:$current" in
+            P:!*)
                 echo "Unlocking password for $user"
-                passwd -u "$user"
+                passwd -u "$user" || echo "$user $state" >> "$LOCKED_USERS.retry"
                 ;;
-            NP)
+            NP:! | NP:!!)
                 echo "Restoring empty password for $user"
-                passwd -d "$user"
+                passwd -d "$user" || echo "$user $state" >> "$LOCKED_USERS.retry"
                 ;;
         esac
     done < "$LOCKED_USERS"
-    rm -f "$LOCKED_USERS"
+    # Kept even when empty, so a replayed unlock can't take the fallback below.
+    mv "$LOCKED_USERS.retry" "$LOCKED_USERS"
 else
     # No record: locked by an older lock script. Deleting a password here would empty accounts that never had one.
     awk -F':' '{ if ($3 >= 1000 && $3 < 60000) print $1 }' /etc/passwd | while read user
