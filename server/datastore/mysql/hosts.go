@@ -490,6 +490,8 @@ var additionalHostRefsByUUID = map[string]string{
 	"host_mdm_windows_profiles":             "host_uuid",
 	"host_mdm_windows_profiles_status":      "host_uuid",
 	"host_mdm_apple_declarations":           "host_uuid",
+	"host_mdm_apple_profiles_status":        "host_uuid",
+	"host_mdm_apple_declarations_status":    "host_uuid",
 	"host_mdm_apple_awaiting_configuration": "host_uuid",
 	"setup_experience_status_results":       "host_uuid",
 	"host_mdm_android_profiles":             "host_uuid",
@@ -728,17 +730,47 @@ func omitUnknownLinuxDiskEncryption(host *fleet.Host) {
 // hostOSSelect and hostOSJoin load the host's operating_systems row into Host.OSName and Host.OSVersionOnly, the
 // values the os_name and os_version host filters match. Only loaders whose host reaches the API need them.
 const (
-	hostOSSelect = `
-  COALESCE(os.name, '') AS os_name,
-  COALESCE(os.version, '') AS os_version_only`
-	hostOSJoin = `
+	hostOSNameSelect    = "\n  COALESCE(os.name, '') AS os_name"
+	hostOSVersionSelect = "\n  COALESCE(os.version, '') AS os_version_only"
+	hostOSSelect        = hostOSNameSelect + "," + hostOSVersionSelect
+	hostOSJoin          = `
   LEFT JOIN host_operating_system hos ON hos.host_id = h.id
   LEFT JOIN operating_systems os ON os.id = hos.os_id`
 )
 
+// hostAPIOSFields are the fields setHostAPIOS reads, so a list loads all of them or none.
+var hostAPIOSFields = []string{"os_name", "os_version_only", "os_version"}
+
 // setHostAPIOS turns the OS inventory row loaded by hostOSSelect into the os_name and os_version the API returns.
 func setHostAPIOS(h *fleet.Host) {
 	h.OSName, h.OSVersionOnly = fleet.HostAPIOS(h.OSName, h.OSVersionOnly, h.OSVersion)
+}
+
+type hostFields map[string]struct{}
+
+func (f hostFields) want(field string) bool {
+	if f == nil {
+		return true
+	}
+	_, ok := f[field]
+	return ok
+}
+
+func newHostFields(selectFields []string) hostFields {
+	if len(selectFields) == 0 {
+		return nil
+	}
+	// The service loads more host data by id, and omitUnknownLinuxDiskEncryption reads platform.
+	fields := hostFields{"id": {}, "platform": {}}
+	for _, f := range selectFields {
+		fields[f] = struct{}{}
+	}
+	if slices.ContainsFunc(hostAPIOSFields, fields.want) {
+		for _, f := range hostAPIOSFields {
+			fields[f] = struct{}{}
+		}
+	}
+	return fields
 }
 
 func (ds *Datastore) Host(ctx context.Context, id uint) (*fleet.Host, error) {
@@ -963,7 +995,7 @@ const hostMDMSelect = `,
 			)
 			WHEN h.platform = 'android' THEN
 				CASE WHEN hmdm.enrolled = 1 THEN CAST(TRUE AS JSON) ELSE CAST(FALSE AS JSON) END
-			WHEN h.platform IN ('ios', 'ipados', 'darwin') THEN (` +
+			WHEN h.platform IN ('ios', 'ipados', 'tvos', 'darwin') THEN (` +
 	// NOTE: if you change any of the conditions in this
 	// query, please update the AreHostsConnectedToFleetMDM
 	// datastore method and any relevant filters.
@@ -1037,66 +1069,10 @@ func amountEnrolledHostsByOSDB(ctx context.Context, db sqlx.QueryerContext) (byO
 }
 
 func (ds *Datastore) ListHosts(ctx context.Context, filter fleet.TeamFilter, opt fleet.HostListOptions) ([]*fleet.Host, error) {
-	sql := `SELECT
-    h.id,
-    h.osquery_host_id,
-    h.created_at,
-    h.updated_at,
-    h.detail_updated_at,
-    h.node_key,
-    h.hostname,
-    h.uuid,
-    h.platform,
-    h.osquery_version,
-    h.os_version,
-    h.build,
-    h.platform_like,
-    h.code_name,
-    h.uptime,
-    h.memory,
-    h.cpu_type,
-    h.cpu_subtype,
-    h.cpu_brand,
-    h.cpu_physical_cores,
-    h.cpu_logical_cores,
-    h.hardware_vendor,
-    h.hardware_model,
-    h.hardware_version,
-    h.hardware_serial,
-    h.computer_name,
-    h.primary_ip_id,
-    h.distributed_interval,
-    h.logger_tls_period,
-    h.config_tls_refresh,
-    h.primary_ip,
-    h.primary_mac,
-    h.label_updated_at,
-    h.last_enrolled_at,
-    h.refetch_requested,
-    h.refetch_critical_queries_until,
-    h.team_id,
-    h.policy_updated_at,
-    h.public_ip,
-    h.orbit_node_key,
-    COALESCE(hd.gigs_disk_space_available, 0) as gigs_disk_space_available,
-    COALESCE(hd.percent_disk_space_available, 0) as percent_disk_space_available,
-    COALESCE(hd.gigs_total_disk_space, 0) as gigs_total_disk_space,
-    hd.gigs_all_disk_space,
-    hd.encrypted as disk_encryption_enabled,
-    COALESCE(hst.seen_time, h.created_at) AS seen_time,
-    nstm.seen_time AS last_mdm_checked_in_at,
-    t.name AS team_name,
-    COALESCE(hu.software_updated_at, h.created_at) AS software_updated_at,
-    h.last_restarted_at,
-    h.timezone,
-    hoi.version AS orbit_version,
-    hoi.desktop_version AS fleet_desktop_version,
-    had.group_tag AS group_tag,` + hostOSSelect + `
-	`
+	fields := newHostFields(opt.SelectFields)
+	sql := hostListSelectSQL(fields, !opt.DisableIssues)
 
-	sql += hostMDMSelect
-
-	if opt.DeviceMapping {
+	if opt.DeviceMapping && fields.want("device_mapping") {
 		// Use a correlated subquery in the SELECT list (rather than a derived-table
 		// LEFT JOIN with GROUP BY) so the aggregation over host_emails is evaluated only
 		// for the rows actually returned by the outer query, each as an indexed lookup on
@@ -1113,13 +1089,7 @@ func (ds *Datastore) ListHosts(ctx context.Context, filter fleet.TeamFilter, opt
 		`, deviceMappingTranslateSourceColumn("he"))
 	}
 
-	if !opt.DisableIssues {
-		sql += `,
-		COALESCE(host_issues.failing_policies_count, 0) AS failing_policies_count,
-		COALESCE(host_issues.critical_vulnerabilities_count, 0) AS critical_vulnerabilities_count,
-		COALESCE(host_issues.total_issues_count, 0) AS total_issues_count
-		`
-	}
+	sql += "\n"
 
 	var params []interface{}
 
@@ -1263,6 +1233,14 @@ const (
 	hostFilterList
 )
 
+const hostListJoins = `
+    LEFT JOIN host_seen_times hst ON (h.id = hst.host_id)
+    LEFT JOIN host_updates hu ON (h.id = hu.host_id)
+    LEFT JOIN teams t ON (h.team_id = t.id)
+    LEFT JOIN host_disks hd ON hd.host_id = h.id
+    LEFT JOIN host_orbit_info hoi ON hoi.host_id = h.id
+    LEFT JOIN host_autopilot_devices had ON had.host_id = h.id AND had.deleted_at IS NULL`
+
 // TODO(Sarah): Do we need to reconcile mutually exclusive filters?
 // applyHostFilters splices the WHERE clause and its associated joins onto sqlStmt.
 func (ds *Datastore) applyHostFilters(
@@ -1273,6 +1251,15 @@ func (ds *Datastore) applyHostFilters(
 	}
 	// prior to returning, params will be appended in the following order: selectParams, joinParams, whereParams
 	var whereParams, joinParams []interface{}
+
+	// A sorted query builds the SELECT for every matching host before LIMIT applies, so for a
+	// sorted page, select the page's host IDs first and build the columns only for those rows.
+	// PerPage 0 (e.g. CSV export) wants every host and keeps the single query.
+	pageIDsFirst := mode == hostFilterList && opt.ListOptions.OrderKey != "" && opt.ListOptions.PerPage > 0
+	selectStmt := sqlStmt
+	if pageIDsFirst {
+		sqlStmt = "SELECT h.id "
+	}
 
 	policyMembershipJoin := "JOIN policy_membership pm ON (h.id = pm.host_id)"
 	if opt.PolicyIDFilter == nil {
@@ -1490,13 +1477,7 @@ func (ds *Datastore) applyHostFilters(
 	}
 
 	sqlStmt += fmt.Sprintf(
-		`FROM hosts h
-    LEFT JOIN host_seen_times hst ON (h.id = hst.host_id)
-    LEFT JOIN host_updates hu ON (h.id = hu.host_id)
-    LEFT JOIN teams t ON (h.team_id = t.id)
-    LEFT JOIN host_disks hd ON hd.host_id = h.id
-    LEFT JOIN host_orbit_info hoi ON hoi.host_id = h.id
-    LEFT JOIN host_autopilot_devices had ON had.host_id = h.id AND had.deleted_at IS NULL
+		`FROM hosts h`+hostListJoins+`
     %s
     %s
     %s
@@ -1584,6 +1565,18 @@ func (ds *Datastore) applyHostFilters(
 	sqlStmt, whereParams, err = appendListOptionsWithCursorToSQLSecure(sqlStmt, whereParams, &opt.ListOptions, hostAllowedOrderKeys)
 	if err != nil {
 		return "", nil, ctxerr.Wrap(ctx, err, "apply list options")
+	}
+
+	if pageIDsFirst {
+		// Only the joins the SELECT and ORDER BY use; each has at most one row per host.
+		sqlStmt = selectStmt + `FROM (` + sqlStmt + `) page_hosts JOIN hosts h ON h.id = page_hosts.id` +
+			hostListJoins + hostMDMJoin + failingPoliciesJoin + hostOSJoin + displayNameJoin + hostMobileMDMSeenTimeJoin
+		outerOpts := opt.ListOptions
+		outerOpts.Page, outerOpts.After = 0, ""
+		sqlStmt, _, err = appendListOptionsWithCursorToSQLSecure(sqlStmt, nil, &outerOpts, hostAllowedOrderKeys)
+		if err != nil {
+			return "", nil, ctxerr.Wrap(ctx, err, "apply list options to page")
+		}
 	}
 
 	params := selectParams
@@ -1685,7 +1678,7 @@ func filterHostsByMDM(sql string, opt fleet.HostListOptions, params []interface{
 		}
 	}
 	if opt.MDMNameFilter != nil || opt.MDMIDFilter != nil || opt.MDMEnrollmentStatusFilter != "" {
-		sql += ` AND NOT COALESCE(hmdm.is_server, false) AND h.platform IN ('darwin', 'windows', 'ios', 'ipados', 'android')`
+		sql += ` AND NOT COALESCE(hmdm.is_server, false) AND h.platform IN ('darwin', 'windows', 'ios', 'ipados', 'tvos', 'android')`
 	}
 	return sql, params
 }
@@ -1789,7 +1782,7 @@ func filterHostsByStatus(now time.Time, sql string, opt fleet.HostListOptions, p
 		params = append(params, now)
 	case fleet.StatusOnline:
 		sql += fmt.Sprintf(
-			`AND (CASE WHEN h.platform IN ('ios','ipados','android')
+			`AND (CASE WHEN h.platform IN ('ios','ipados','tvos','android')
 				THEN DATE_ADD(%s, INTERVAL %d SECOND) > ?
 				ELSE DATE_ADD(COALESCE(hst.seen_time, h.created_at), INTERVAL LEAST(h.distributed_interval, h.config_tls_refresh) + %d SECOND) > ?
 			END)`,
@@ -1798,7 +1791,7 @@ func filterHostsByStatus(now time.Time, sql string, opt fleet.HostListOptions, p
 		params = append(params, now, now)
 	case fleet.StatusOffline:
 		sql += fmt.Sprintf(
-			`AND (CASE WHEN h.platform IN ('ios','ipados','android')
+			`AND (CASE WHEN h.platform IN ('ios','ipados','tvos','android')
 				THEN (DATE_ADD(%s, INTERVAL %d SECOND) <= ? OR %s IS NULL)
 				ELSE DATE_ADD(COALESCE(hst.seen_time, h.created_at), INTERVAL LEAST(h.distributed_interval, h.config_tls_refresh) + %d SECOND) <= ?
 			END)`,
@@ -1887,7 +1880,7 @@ func (ds *Datastore) filterHostsByOSSettingsStatus(ctx context.Context, sql stri
 
 	sqlFmt := ` AND (
 		(h.platform = 'windows' AND mwe.host_uuid IS NOT NULL AND hmdm.enrolled = 1) -- windows
-		OR (h.platform IN ('darwin', 'ios', 'ipados') AND ne.id IS NOT NULL AND hmdm.enrolled = 1) -- apple
+		OR (h.platform IN ('darwin', 'ios', 'ipados', 'tvos') AND ne.id IS NOT NULL AND hmdm.enrolled = 1) -- apple
 		OR (h.platform = 'android' AND hmdm.enrolled = 1 AND ad.host_id IS NOT NULL) -- android
 		OR ` + includeLinuxCond + `
 	)`
@@ -1901,7 +1894,7 @@ func (ds *Datastore) filterHostsByOSSettingsStatus(ctx context.Context, sql stri
 	sqlFmt += `
 AND (
 	(h.platform = 'windows' AND (%s))
-	OR ((h.platform = 'darwin' OR h.platform = 'ios' OR h.platform = 'ipados') AND (%s))
+	OR (h.platform IN ('darwin', 'ios', 'ipados', 'tvos') AND (%s))
 	OR (h.platform = 'android' AND (%s))
 	OR (` + includeLinuxCond + ` AND (%s))
 )`
@@ -2366,12 +2359,12 @@ func (ds *Datastore) GenerateHostStatusStatistics(ctx context.Context, filter fl
 				COUNT(*) total,
 				COALESCE(SUM(CASE WHEN DATE_ADD(`+hostEffectiveLastSeenExpr+`, INTERVAL 30 DAY) <= ? AND (hmdm.enrollment_status IS NULL OR hmdm.enrollment_status != 'Pending') THEN 1 ELSE 0 END), 0) missing_30_days_count,
 				COALESCE(SUM(CASE
-					WHEN h.platform IN ('ios','ipados','android')
+					WHEN h.platform IN ('ios','ipados','tvos','android')
 						THEN CASE WHEN DATE_ADD(`+hostMobileOnlineExpr+`, INTERVAL %d SECOND) <= ? OR `+hostMobileOnlineExpr+` IS NULL THEN 1 ELSE 0 END
 					ELSE CASE WHEN DATE_ADD(COALESCE(hst.seen_time, h.created_at), INTERVAL LEAST(distributed_interval, config_tls_refresh) + %d SECOND) <= ? THEN 1 ELSE 0 END
 				END), 0) offline,
 				COALESCE(SUM(CASE
-					WHEN h.platform IN ('ios','ipados','android')
+					WHEN h.platform IN ('ios','ipados','tvos','android')
 						THEN CASE WHEN DATE_ADD(`+hostMobileOnlineExpr+`, INTERVAL %d SECOND) > ? THEN 1 ELSE 0 END
 					ELSE CASE WHEN DATE_ADD(COALESCE(hst.seen_time, h.created_at), INTERVAL LEAST(distributed_interval, config_tls_refresh) + %d SECOND) > ? THEN 1 ELSE 0 END
 				END), 0) online,
@@ -2453,6 +2446,8 @@ type enrolledHostInfo struct {
 	// NodeKeySet indicates whether `node_key` is set (NOT NULL) for a osquery host
 	// or if `orbit_node_key` is set (NOT NULL) for a orbit host.
 	NodeKeySet bool
+	// AgentEnrolled indicates orbit or osquery has enrolled as the host: a node key is set on either plane.
+	AgentEnrolled bool
 	// Platform is the OS of the host.
 	Platform string
 	// HasUUID indicates the host has a UUID. MySQL computes it so it agrees with the COALESCE(NULLIF(uuid, ''), ?) updates.
@@ -2490,6 +2485,7 @@ func matchHostDuringEnrollment(
 		ID             uint
 		LastEnrolledAt time.Time `db:"last_enrolled_at"`
 		NodeKeySet     bool      `db:"node_key_set"`
+		AgentEnrolled  bool      `db:"agent_enrolled"`
 		Priority       int
 		Platform       string `db:"platform"`
 		HasUUID        bool   `db:"has_uuid"`
@@ -2506,9 +2502,11 @@ func matchHostDuringEnrollment(
 	if enrollType == orbitEnroll {
 		nodeKeyColumn = "orbit_node_key"
 	}
+	// Unqualified in the joined subqueries too, since only hosts has these columns.
+	const agentEnrolledColumn = `(orbit_node_key IS NOT NULL OR node_key IS NOT NULL) AS agent_enrolled`
 
 	if osqueryID != "" || uuid != "" {
-		_, _ = query.WriteString(fmt.Sprintf(`(SELECT id, last_enrolled_at, %s IS NOT NULL AS node_key_set, 1 priority, platform, uuid <> '' AS has_uuid FROM hosts WHERE osquery_host_id = ?)`, nodeKeyColumn))
+		_, _ = query.WriteString(fmt.Sprintf(`(SELECT id, last_enrolled_at, %s IS NOT NULL AS node_key_set, `+agentEnrolledColumn+`, 1 priority, platform, uuid <> '' AS has_uuid FROM hosts WHERE osquery_host_id = ?)`, nodeKeyColumn))
 		osqueryHostID := osqueryID
 		if osqueryID == "" {
 			// special-case, if there's no osquery identifier, use the uuid
@@ -2534,7 +2532,7 @@ func matchHostDuringEnrollment(
 			uuidCond = ` AND (uuid = '' OR uuid = ?)`
 			args = append(args, uuid)
 		}
-		_, _ = query.WriteString(fmt.Sprintf(`(SELECT id, last_enrolled_at, %s IS NOT NULL AS node_key_set, 2 priority, platform, uuid <> '' AS has_uuid FROM hosts WHERE hardware_serial = ? AND (platform = 'darwin' OR platform = 'ios' OR platform = 'ipados')%s ORDER BY id LIMIT 1)`, nodeKeyColumn, uuidCond))
+		_, _ = query.WriteString(fmt.Sprintf(`(SELECT id, last_enrolled_at, %s IS NOT NULL AS node_key_set, `+agentEnrolledColumn+`, 2 priority, platform, uuid <> '' AS has_uuid FROM hosts WHERE hardware_serial = ? AND platform IN ('darwin', 'ios', 'ipados', 'tvos')%s ORDER BY id LIMIT 1)`, nodeKeyColumn, uuidCond))
 	}
 
 	// Windows Autopilot pre-creates a pending host from the Autopilot registry, so orbit-enroll has to be able to find it.
@@ -2545,7 +2543,7 @@ func matchHostDuringEnrollment(
 		if query.Len() > 0 {
 			_, _ = query.WriteString(" UNION ")
 		}
-		_, _ = query.WriteString(fmt.Sprintf(`(SELECT h.id, h.last_enrolled_at, h.%s IS NOT NULL AS node_key_set, 2 priority, h.platform, h.uuid <> '' AS has_uuid
+		_, _ = query.WriteString(fmt.Sprintf(`(SELECT h.id, h.last_enrolled_at, h.%s IS NOT NULL AS node_key_set, `+agentEnrolledColumn+`, 2 priority, h.platform, h.uuid <> '' AS has_uuid
 			FROM hosts h
 			JOIN host_autopilot_devices had ON had.host_id = h.id AND had.deleted_at IS NULL
 			WHERE had.autopilot_device_id = ? AND h.platform = 'windows' AND h.osquery_host_id IS NULL AND h.orbit_node_key IS NULL
@@ -2561,7 +2559,7 @@ func matchHostDuringEnrollment(
 		if query.Len() > 0 {
 			_, _ = query.WriteString(" UNION ")
 		}
-		_, _ = query.WriteString(fmt.Sprintf(`(SELECT h.id, h.last_enrolled_at, h.%s IS NOT NULL AS node_key_set, 3 priority, h.platform, h.uuid <> '' AS has_uuid
+		_, _ = query.WriteString(fmt.Sprintf(`(SELECT h.id, h.last_enrolled_at, h.%s IS NOT NULL AS node_key_set, `+agentEnrolledColumn+`, 3 priority, h.platform, h.uuid <> '' AS has_uuid
 			FROM hosts h
 			JOIN host_mdm hm ON hm.host_id = h.id
 			JOIN host_autopilot_devices had ON had.host_id = h.id AND had.deleted_at IS NULL
@@ -2576,7 +2574,7 @@ func matchHostDuringEnrollment(
 		if query.Len() > 0 {
 			_, _ = query.WriteString(" UNION ")
 		}
-		_, _ = query.WriteString(fmt.Sprintf(`(SELECT id, last_enrolled_at, %s IS NOT NULL AS node_key_set, 3 priority, platform, uuid <> '' AS has_uuid FROM hosts WHERE uuid = ? AND (platform = 'android') ORDER BY id LIMIT 1)`, nodeKeyColumn))
+		_, _ = query.WriteString(fmt.Sprintf(`(SELECT id, last_enrolled_at, %s IS NOT NULL AS node_key_set, `+agentEnrolledColumn+`, 3 priority, platform, uuid <> '' AS has_uuid FROM hosts WHERE uuid = ? AND (platform = 'android') ORDER BY id LIMIT 1)`, nodeKeyColumn))
 		args = append(args, uuid)
 	}
 
@@ -2594,6 +2592,7 @@ func matchHostDuringEnrollment(
 		ID:             rows[0].ID,
 		LastEnrolledAt: rows[0].LastEnrolledAt,
 		NodeKeySet:     rows[0].NodeKeySet,
+		AgentEnrolled:  rows[0].AgentEnrolled,
 		Platform:       rows[0].Platform,
 		HasUUID:        rows[0].HasUUID,
 		// Priority 2 and 3 on a Windows row are the Autopilot ZTDID and serial matches.
@@ -2903,7 +2902,10 @@ func (ds *Datastore) EnrollOrbit(ctx context.Context, opts ...fleet.DatastoreEnr
 		}
 
 		if enrollConfig.OneTimeEnrollSecretID != nil {
-			if err := consumeHostOneTimeEnrollSecret(ctx, tx, *enrollConfig.OneTimeEnrollSecretID, fleet.EnrollmentPlaneOrbit, host.ID); err != nil {
+			// enrolledHostInfo is nil when the enrollment inserted a new row, and it holds the row's state from before the update.
+			agentEnrolled := enrolledHostInfo != nil && enrolledHostInfo.AgentEnrolled
+			if err := consumeHostOneTimeEnrollSecret(ctx, tx, *enrollConfig.OneTimeEnrollSecretID, fleet.EnrollmentPlaneOrbit, host.ID,
+				agentEnrolled); err != nil {
 				return err
 			}
 		}
@@ -2966,6 +2968,19 @@ func (ds *Datastore) HostPreviouslyOrbitEnrolled(ctx context.Context, hostInfo f
 		// enrollment from end user authentication.
 		return matched.NodeKeySet, nil
 	}
+}
+
+func (ds *Datastore) HostAgentEnrolled(ctx context.Context, hostID uint) (bool, error) {
+	var enrolled bool
+	err := sqlx.GetContext(ctx, ds.reader(ctx), &enrolled,
+		`SELECT orbit_node_key IS NOT NULL OR node_key IS NOT NULL FROM hosts WHERE id = ?`, hostID)
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		return false, ctxerr.Wrap(ctx, notFound("Host").WithID(hostID))
+	case err != nil:
+		return false, ctxerr.Wrap(ctx, err, "check host agent enrollment")
+	}
+	return enrolled, nil
 }
 
 // EnrollOsquery enrolls the osquery agent to Fleet.
@@ -3158,7 +3173,10 @@ func (ds *Datastore) EnrollOsquery(ctx context.Context, opts ...fleet.DatastoreE
 		}
 
 		if enrollConfig.OneTimeEnrollSecretID != nil {
-			if err := consumeHostOneTimeEnrollSecret(ctx, tx, *enrollConfig.OneTimeEnrollSecretID, fleet.EnrollmentPlaneOsquery, hostID); err != nil {
+			// enrolledHostInfo is nil when the enrollment inserted a new row, and it holds the row's state from before the update.
+			agentEnrolled := enrolledHostInfo != nil && enrolledHostInfo.AgentEnrolled
+			if err := consumeHostOneTimeEnrollSecret(ctx, tx, *enrollConfig.OneTimeEnrollSecretID, fleet.EnrollmentPlaneOsquery, hostID,
+				agentEnrolled); err != nil {
 				return err
 			}
 		}
@@ -4892,7 +4910,8 @@ func (ds *Datastore) ClearEndUserAfterWindowsReset(ctx context.Context, opts ...
 		}
 		err = rejectOrbitEnrollmentOverHostDB(ctx, tx, enrollConfig, matched, false)
 		if err == nil && enrollConfig.OneTimeEnrollSecretID != nil {
-			err = checkHostOneTimeEnrollSecretDB(ctx, tx, *enrollConfig.OneTimeEnrollSecretID, fleet.EnrollmentPlaneOrbit, matched.ID, false)
+			err = checkHostOneTimeEnrollSecretDB(ctx, tx, *enrollConfig.OneTimeEnrollSecretID, fleet.EnrollmentPlaneOrbit, matched.ID,
+				matched.AgentEnrolled, false)
 		}
 		if _, rejected := errors.AsType[*fleet.EnrollmentRejectedError](err); rejected {
 			return nil
@@ -6110,6 +6129,38 @@ func (ds *Datastore) getOrInsertMDMSolution(ctx context.Context, serverURL strin
 	return ds.optimisticGetOrInsert(ctx, readStmt, insStmt)
 }
 
+// getOrInsertMDMSolutionDB is getOrInsertMDMSolution for use inside a transaction. An upsert would lock the solution
+// row, shared by every host on that MDM, until the transaction commits. Reading via ds.reader would need a second
+// primary connection while the transaction holds one when there's no replica, which can exhaust the pool.
+func getOrInsertMDMSolutionDB(ctx context.Context, tx sqlx.ExtContext, serverURL string, mdmName string) (uint, error) {
+	const selectStmt = `SELECT id FROM mobile_device_management_solutions WHERE name = ? AND server_url = ?`
+
+	var id uint
+	err := sqlx.GetContext(ctx, tx, &id, selectStmt, mdmName, serverURL)
+	if err == nil {
+		return id, nil
+	}
+	if !errors.Is(err, sql.ErrNoRows) {
+		return 0, ctxerr.Wrap(ctx, err, "select mdm solution")
+	}
+
+	res, err := tx.ExecContext(ctx, `INSERT INTO mobile_device_management_solutions (name, server_url) VALUES (?, ?)`, mdmName, serverURL)
+	if err == nil {
+		insertedID, _ := res.LastInsertId()
+		return uint(insertedID), nil //nolint:gosec // dismiss G115
+	}
+	if !IsDuplicate(err) {
+		return 0, ctxerr.Wrap(ctx, err, "insert mdm solution")
+	}
+
+	// Another transaction committed the row after this one's snapshot was taken, so a plain SELECT can't see it; a
+	// locking read returns the latest committed version.
+	if err := sqlx.GetContext(ctx, tx, &id, selectStmt+` FOR SHARE`, mdmName, serverURL); err != nil {
+		return 0, ctxerr.Wrap(ctx, err, "select mdm solution after duplicate")
+	}
+	return id, nil
+}
+
 func (ds *Datastore) GetHostMunkiVersion(ctx context.Context, hostID uint) (string, error) {
 	var version string
 	err := sqlx.GetContext(ctx, ds.reader(ctx), &version, `SELECT version FROM host_munki_info WHERE deleted_at is NULL AND host_id = ?`, hostID)
@@ -6147,7 +6198,7 @@ func (ds *Datastore) GetHostMDM(ctx context.Context, hostID uint) (*fleet.HostMD
 					WHERE mwe.host_uuid = h.uuid
 					AND mwe.device_state = '`+microsoft_mdm.MDMDeviceStateEnrolled+`'
 				)
-				WHEN hm.enrolled = 1 AND h.platform IN ('ios', 'ipados', 'darwin') THEN EXISTS (
+				WHEN hm.enrolled = 1 AND h.platform IN ('ios', 'ipados', 'tvos', 'darwin') THEN EXISTS (
 					SELECT 1 FROM nano_enrollments ne
 					WHERE ne.id = h.uuid
 					AND ne.enabled = 1
@@ -6454,7 +6505,7 @@ func (ds *Datastore) AggregatedMDMSolutions(ctx context.Context, teamID *uint, p
 
 func (ds *Datastore) GenerateAggregatedMunkiAndMDM(ctx context.Context) error {
 	var (
-		platforms = []string{"", "darwin", "windows", "ios", "ipados", "android"}
+		platforms = []string{"", "darwin", "windows", "ios", "ipados", "tvos", "android"}
 		teamIDs   []uint
 	)
 
@@ -6849,8 +6900,8 @@ func (ds *Datastore) UpdateHostRefetchCriticalQueriesUntil(ctx context.Context, 
 // concurrent transfer) silently clobbers the admin's assignment. See #44071.
 func (ds *Datastore) UpdateHost(ctx context.Context, host *fleet.Host) error {
 	if host.OrbitNodeKey == nil || *host.OrbitNodeKey == "" {
-		// iOS/iPadOS hosts currently do not use/set orbit_node_key.
-		if host.Platform != "ios" && host.Platform != "ipados" {
+		// iOS/iPadOS/tvOS hosts currently do not use/set orbit_node_key.
+		if !fleet.IsAppleMDMOnlyPlatform(host.Platform) {
 			ds.logger.DebugContext(ctx, "missing orbit_node_key to update host",
 				"host_id", host.ID, "node_key", host.NodeKey, "orbit_node_key", host.OrbitNodeKey)
 		}
@@ -7482,7 +7533,7 @@ func numHostsFleetDesktopEnabledDB(ctx context.Context, db sqlx.QueryerContext) 
 func numHostsABMPendingDB(ctx context.Context, db sqlx.QueryerContext) (int, error) {
 	var count int
 	const stmt = `
-SELECT COUNT(*) FROM hosts h LEFT JOIN host_mdm hmdm ON h.id=hmdm.host_id WHERE h.platform IN ('darwin', 'ios', 'ipados') AND hmdm.enrollment_status = 'Pending';
+SELECT COUNT(*) FROM hosts h LEFT JOIN host_mdm hmdm ON h.id=hmdm.host_id WHERE h.platform IN ('darwin', 'ios', 'ipados', 'tvos') AND hmdm.enrollment_status = 'Pending';
   	`
 	if err := sqlx.GetContext(ctx, db, &count, stmt); err != nil {
 		return 0, err
@@ -8061,4 +8112,98 @@ func (ds *Datastore) CleanupHostIssues(ctx context.Context) error {
 		return ctxerr.Wrap(ctx, err, "cleanup host issues")
 	}
 	return nil
+}
+
+type hostFieldExpr struct {
+	field string
+	expr  string
+}
+
+func hostListSelectSQL(fields hostFields, withIssues bool) string {
+	return selectHostListSQL(hostListSelect, fields, withIssues)
+}
+
+func selectHostListSQL(exprs []hostFieldExpr, fields hostFields, withIssues bool) string {
+	sql := "SELECT" + strings.TrimPrefix(selectHostFields(exprs, fields), ",")
+	if withIssues {
+		sql += selectHostFields(hostIssuesSelect, fields)
+	}
+	return sql
+}
+
+func selectHostFields(exprs []hostFieldExpr, fields hostFields) string {
+	var sb strings.Builder
+	for _, e := range exprs {
+		if fields.want(e.field) {
+			sb.WriteString(",\n    ")
+			sb.WriteString(e.expr)
+		}
+	}
+	return sb.String()
+}
+
+var hostListSelect = []hostFieldExpr{
+	{"id", "h.id"},
+	{"osquery_host_id", "h.osquery_host_id"},
+	{"created_at", "h.created_at"},
+	{"updated_at", "h.updated_at"},
+	{"detail_updated_at", "h.detail_updated_at"},
+	{"node_key", "h.node_key"},
+	{"hostname", "h.hostname"},
+	{"uuid", "h.uuid"},
+	{"platform", "h.platform"},
+	{"osquery_version", "h.osquery_version"},
+	{"os_version", "h.os_version"},
+	{"build", "h.build"},
+	{"platform_like", "h.platform_like"},
+	{"code_name", "h.code_name"},
+	{"uptime", "h.uptime"},
+	{"memory", "h.memory"},
+	{"cpu_type", "h.cpu_type"},
+	{"cpu_subtype", "h.cpu_subtype"},
+	{"cpu_brand", "h.cpu_brand"},
+	{"cpu_physical_cores", "h.cpu_physical_cores"},
+	{"cpu_logical_cores", "h.cpu_logical_cores"},
+	{"hardware_vendor", "h.hardware_vendor"},
+	{"hardware_model", "h.hardware_model"},
+	{"hardware_version", "h.hardware_version"},
+	{"hardware_serial", "h.hardware_serial"},
+	{"computer_name", "h.computer_name"},
+	{"primary_ip_id", "h.primary_ip_id"},
+	{"distributed_interval", "h.distributed_interval"},
+	{"logger_tls_period", "h.logger_tls_period"},
+	{"config_tls_refresh", "h.config_tls_refresh"},
+	{"primary_ip", "h.primary_ip"},
+	{"primary_mac", "h.primary_mac"},
+	{"label_updated_at", "h.label_updated_at"},
+	{"last_enrolled_at", "h.last_enrolled_at"},
+	{"refetch_requested", "h.refetch_requested"},
+	{"refetch_critical_queries_until", "h.refetch_critical_queries_until"},
+	{"team_id", "h.team_id"},
+	{"policy_updated_at", "h.policy_updated_at"},
+	{"public_ip", "h.public_ip"},
+	{"orbit_node_key", "h.orbit_node_key"},
+	{"gigs_disk_space_available", "COALESCE(hd.gigs_disk_space_available, 0) as gigs_disk_space_available"},
+	{"percent_disk_space_available", "COALESCE(hd.percent_disk_space_available, 0) as percent_disk_space_available"},
+	{"gigs_total_disk_space", "COALESCE(hd.gigs_total_disk_space, 0) as gigs_total_disk_space"},
+	{"gigs_all_disk_space", "hd.gigs_all_disk_space"},
+	{"disk_encryption_enabled", "hd.encrypted as disk_encryption_enabled"},
+	{"seen_time", "COALESCE(hst.seen_time, h.created_at) AS seen_time"},
+	{"last_mdm_checked_in_at", "nstm.seen_time AS last_mdm_checked_in_at"},
+	{"team_name", "t.name AS team_name"},
+	{"software_updated_at", "COALESCE(hu.software_updated_at, h.created_at) AS software_updated_at"},
+	{"last_restarted_at", "h.last_restarted_at"},
+	{"timezone", "h.timezone"},
+	{"orbit_version", "hoi.version AS orbit_version"},
+	{"fleet_desktop_version", "hoi.desktop_version AS fleet_desktop_version"},
+	{"group_tag", "had.group_tag AS group_tag"},
+	{"os_name", hostOSNameSelect},
+	{"os_version_only", hostOSVersionSelect},
+	{"mdm_host_data", strings.TrimPrefix(hostMDMSelect, ",")},
+}
+
+var hostIssuesSelect = []hostFieldExpr{
+	{"failing_policies_count", "COALESCE(host_issues.failing_policies_count, 0) AS failing_policies_count"},
+	{"critical_vulnerabilities_count", "COALESCE(host_issues.critical_vulnerabilities_count, 0) AS critical_vulnerabilities_count"},
+	{"total_issues_count", "COALESCE(host_issues.total_issues_count, 0) AS total_issues_count"},
 }

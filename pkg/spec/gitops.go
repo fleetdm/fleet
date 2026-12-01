@@ -203,6 +203,7 @@ type GitOpsControls struct {
 	MacOSUpdates   any                     `json:"macos_updates"`
 	IOSUpdates     any                     `json:"ios_updates"`
 	IPadOSUpdates  any                     `json:"ipados_updates"`
+	TvOSUpdates    any                     `json:"tvos_updates"`
 	MacOSSettings  any                     `json:"apple_settings" removedkey:"macos_settings"`
 	MacOSSetup     *fleet.GitOpsMacOSSetup `json:"setup_experience" removedkey:"macos_setup"`
 	MacOSMigration any                     `json:"macos_migration"`
@@ -235,7 +236,7 @@ type GitOpsControls struct {
 
 func (c GitOpsControls) Set() bool {
 	return c.MacOSUpdates != nil || c.IOSUpdates != nil ||
-		c.IPadOSUpdates != nil || c.MacOSSettings != nil ||
+		c.IPadOSUpdates != nil || c.TvOSUpdates != nil || c.MacOSSettings != nil ||
 		c.MacOSSetup != nil || c.MacOSMigration != nil ||
 		c.WindowsUpdates != nil || c.WindowsSettings != nil || c.WindowsEnabledAndConfigured != nil ||
 		c.WindowsMigrationEnabled != nil || c.EnableDiskEncryption != nil || c.EnableRecoveryLockPassword != nil ||
@@ -257,6 +258,7 @@ type GitOpsPolicySpec struct {
 	// Shadows PolicySpec.ContinuousAutomationsEnabled to tell whether the key was set
 	// explicitly vs. omitted, which the patch option validation needs.
 	ContinuousAutomations      optjson.Bool                           `json:"continuous_automations_enabled"`
+	ForcePatchKey              optjson.Bool                           `json:"force_patch"`
 	RunScript                  *PolicyRunScript                       `json:"run_script"`
 	InstallSoftware            optjson.BoolOr[*PolicyInstallSoftware] `json:"install_software"`
 	ResendConfigurationProfile string                                 `json:"resend_configuration_profile"`
@@ -1636,7 +1638,8 @@ func validateOSUpdatesProfileConflict(controls GitOpsControls) error {
 	macOSConfigured := osUpdatesConfigured[fleet.AppleOSUpdateSettings](controls.MacOSUpdates)
 	iOSConfigured := osUpdatesConfigured[fleet.AppleOSUpdateSettings](controls.IOSUpdates)
 	iPadOSConfigured := osUpdatesConfigured[fleet.AppleOSUpdateSettings](controls.IPadOSUpdates)
-	if macOSConfigured || iOSConfigured || iPadOSConfigured {
+	tvOSConfigured := osUpdatesConfigured[fleet.AppleOSUpdateSettings](controls.TvOSUpdates)
+	if macOSConfigured || iOSConfigured || iPadOSConfigured || tvOSConfigured {
 		macOSSettings, _ := controls.MacOSSettings.(fleet.GitOpsMacOSSettings)
 		for _, profile := range macOSSettings.CustomSettings {
 			contains, err := profileFileContains(profile.Path, apple_mdm.DeclarationTypeSoftwareUpdate)
@@ -2204,6 +2207,15 @@ func parsePolicies(top map[string]json.RawMessage, result *GitOps, baseDir strin
 		return multierror.Append(multiError, MaybeParseTypeError(filePath, []string{"policies"}, err))
 	}
 
+	for i, policy := range policies {
+		if policy.Path == nil && policy.Paths == nil {
+			continue
+		}
+		if policy.LabelsIncludeAny != nil || policy.LabelsExcludeAny != nil {
+			multiError = multierror.Append(multiError, fmt.Errorf("%s: policies[%d]: set labels_include_any and labels_exclude_any in the policy file, not on the file reference", filePath, i))
+		}
+	}
+
 	// make an index of all FMAs by slug
 	fmasBySlug := make(map[string]*fleet.MaintainedAppSpec, len(result.Software.FleetMaintainedApps))
 	for _, s := range result.Software.FleetMaintainedApps {
@@ -2381,6 +2393,9 @@ func parsePolicies(top map[string]json.RawMessage, result *GitOps, baseDir strin
 		if item.ContinuousAutomations.Valid {
 			item.ContinuousAutomationsEnabled = item.ContinuousAutomations.Value
 		}
+		if item.ForcePatchKey.Valid {
+			item.ForcePatch = item.ForcePatchKey.Value
+		}
 		if item.Type == "" {
 			item.Type = fleet.PolicyTypeDynamic
 		}
@@ -2398,6 +2413,47 @@ func parsePolicies(top map[string]json.RawMessage, result *GitOps, baseDir strin
 			}
 			if item.FleetMaintainedAppSlug != "" {
 				patchSlugs = append(patchSlugs, item.FleetMaintainedAppSlug)
+			}
+			var patchOptions []string
+			if item.ForcePatch {
+				patchOptions = append(patchOptions, "force_patch")
+			}
+			if item.PatchWhenClosed {
+				patchOptions = append(patchOptions, "patch_when_closed")
+			}
+			if item.NotifyBeforePatching {
+				patchOptions = append(patchOptions, "notify_before_patching")
+			}
+			if item.PatchDeadline {
+				patchOptions = append(patchOptions, "patch_deadline")
+			}
+			switch {
+			case item.InstallSoftware.Bool || item.InstallSoftware.Other != nil:
+				if item.ForcePatchKey.Valid {
+					multiError = multierror.Append(multiError, fmt.Errorf(
+						`Couldn't apply policy %q: If "force_patch" is set, "install_software" can't be set.`,
+						item.Name,
+					))
+				}
+				// Without another option, install_software true or an object means force_patch.
+				if len(patchOptions) == 0 {
+					item.ForcePatch = true
+					patchOptions = []string{"force_patch"}
+				}
+				if logging.TopicEnabled(logging.DeprecatedFieldTopic) {
+					logFn("[!] The \"policies.install_software\" key is deprecated. Use \"policies.%s\" instead.\n", patchOptions[0])
+				}
+			case item.InstallSoftware.Set && !item.InstallSoftware.IsOther:
+				// Reject install_software false together with an option, since false turns patching off.
+				if len(patchOptions) == 1 {
+					multiError = multierror.Append(multiError, fmt.Errorf(
+						`Couldn't apply policy %q: If %q is true, "install_software" can't be set to false.`,
+						item.Name, patchOptions[0],
+					))
+				}
+				if logging.TopicEnabled(logging.DeprecatedFieldTopic) {
+					logFn("[!] The \"policies.install_software\" key is deprecated.\n")
+				}
 			}
 			if item.PatchWhenClosed || item.NotifyBeforePatching || item.PatchDeadline {
 				// Key off the slug suffix because a patch policy's platform field is ignored, the datastore takes the platform from the installer.

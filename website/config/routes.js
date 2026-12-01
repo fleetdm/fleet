@@ -427,6 +427,14 @@ module.exports.routes = {
     }
   },
 
+  'GET /admin/profile-generator-usage': {
+    action: 'admin/view-profile-generator-usage',
+    locals: {
+      hideFooterLinks: true,
+      showAdminLinks: true,
+    }
+  },
+
 
   'GET /connect-vanta': {
     action: 'view-connect-vanta',
@@ -639,6 +647,14 @@ module.exports.routes = {
     }
   },
 
+  'GET /compare': {
+    action: 'view-compare',
+    locals: {
+      pageTitleForMeta: 'Compare Fleet',
+      pageDescriptionForMeta: 'Side-by-side comparisons of Fleet and the device management tools IT teams run today.',
+    }
+  },
+
   'GET /compare/:slug': {
     action: 'articles/view-basic-comparison'
   },
@@ -775,8 +791,8 @@ module.exports.routes = {
   'GET /cybersecurity': {
     action: 'view-cybersecurity',
     locals: {
-      pageTitleForMeta: 'Device management for cybersecurity',
-      pageDescriptionForMeta: 'See which AI agents and apps are running on every Mac, PC, and Linux machine, and check that your security controls are working. Device management built for security teams.',
+      pageTitleForMeta: 'Device management for cybersecurity companies',
+      pageDescriptionForMeta: 'AI-native device management for cybersecurity companies. See which AI agents and apps are running on every Mac, PC, and Linux machine, and check that your security controls are working.',
     }
   },
 
@@ -1425,6 +1441,7 @@ module.exports.routes = {
   'GET /ai-governance': '/endpoint-governance',
   'GET /byod': '/articles/build-byod-security-program',
   'GET /lp/on-premises': (req, res) => { return res.redirect(301, '/lp/on-premise' + (req.url.includes('?') ? req.url.slice(req.url.indexOf('?')) : '')); },
+  'GET /vs': '/compare',
   'GET /vs/microsoft-intune': '/compare/jamf-vs-intune-vs-fleet',
   'GET /vs/jamf': '/compare/jamf-vs-fleet',
   'GET /vs/workspace-one': '/compare/workspace-one-vs-fleet',
@@ -1546,6 +1563,7 @@ module.exports.routes = {
   'GET /learn-more-about/conditional-access': '/guides/conditional-access',
   'GET /learn-more-about/entra-conditional-access': '/guides/entra-conditional-access-integration',
   'GET /learn-more-about/okta-conditional-access': '/guides/okta-conditional-access-integration',
+  'GET /learn-more-about/google-conditional-access': '/guides/google-conditional-access-integration',
   'GET /learn-more-about/organization-logo-size': '/docs/configuration/yaml-files#org-info',
   'GET /learn-more-about/byod-hosts-vpp-install': 'https://github.com/fleetdm/fleet/issues/31138',
   'GET /learn-more-about/byod-transparency': '/better',
@@ -1576,6 +1594,7 @@ module.exports.routes = {
   'GET /learn-more-about/macos-configuration-profiles-same-scope': '/guides/custom-os-settings#upgrading-to-4-71-0',
   'GET /learn-more-about/configuration-profiles-user-channel': '/guides/custom-os-settings#upgrading-to-4-71-0',
   'GET /learn-more-about/disable-okta-conditional-access': '/guides/okta-conditional-access-integration#disabling-okta-conditional-access',
+  'GET /learn-more-about/disable-google-conditional-access': '/guides/google-conditional-access-integration#disable',
   'GET /learn-more-about/supported-fleet-maintained-app-slugs': 'https://github.com/fleetdm/fleet/blob/main/ee/maintained-apps/outputs/apps.json',
   'GET /learn-more-about/alternative-browser-host': '/guides/enroll-hosts#alternative-browser-host',
   'GET /learn-more-about/deploy-self-service-to-ios': '/guides/software-self-service#deploy-self-service-on-ios-and-ipados',
@@ -1626,6 +1645,7 @@ module.exports.routes = {
   'GET /learn-more-about/android-zero-touch': '/guides/android-zero-touch-enrollment',
   'GET /learn-more-about/fleet-5-upgrade': '/guides/upgrade-to-fleet-5',
   'GET /learn-more-about/fleet-5-migration': '/guides/upgrade-to-fleet-5',
+  'GET /learn-more-about/microsoft-store-msix-apps': '/guides/install-app-store-apps#supported-microsoft-store-apps',
   'GET /learn-more-about/fleetctl-trigger': '/guides/trigger-fleet-schedules-on-demand',
 
 

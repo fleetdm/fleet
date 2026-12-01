@@ -143,7 +143,7 @@ func (ds *Datastore) GetSecretVariables(ctx context.Context, names []string) ([]
 	}
 
 	stmt, args, err := sqlx.In(`
-		SELECT name, value, updated_at
+		SELECT id, name, value, updated_at
 		FROM secret_variables
 		WHERE name IN (?)`, names)
 	if err != nil {
@@ -212,7 +212,8 @@ func (ds *Datastore) ListSecretVariables(ctx context.Context, opt fleet.ListOpti
 
 func (ds *Datastore) DeleteSecretVariable(ctx context.Context, id uint) (secretName string, err error) {
 	type entity struct {
-		// Type is the entity type, "script", "apple_profile", "apple_declaration", or "windows_profile".
+		// Type is the entity type, "script", "apple_profile", "apple_declaration",
+		// "windows_profile", "software_package", or "host_name_template".
 		Type string `db:"entity"`
 		// Name is the name of the entity.
 		Name string `db:"name"`
@@ -328,7 +329,40 @@ func (ds *Datastore) DeleteSecretVariable(ctx context.Context, id uint) (secretN
 			}
 		}
 
-		// 5. Check if the secret variable is used in a host name template, on a
+		// 5. Check if the secret variable is used in a software installer's
+		// install, uninstall, or post-install script. Covers both custom
+		// packages and script-only packages (which are software_installers rows
+		// whose scripts live in script_contents just like custom packages).
+		var softwareInstallerScriptContents []entity
+		if err := sqlx.SelectContext(ctx, tx,
+			&softwareInstallerScriptContents,
+			`SELECT 'software_package' AS entity,
+			COALESCE(st.name, si.filename) AS name,
+			COALESCE(t.name, 'Unassigned') AS team_name, sc.contents
+			FROM software_installers si
+			JOIN script_contents sc ON sc.id IN (
+				si.install_script_content_id,
+				si.uninstall_script_content_id,
+				si.post_install_script_content_id)
+			LEFT JOIN software_titles st ON st.id = si.title_id
+			LEFT JOIN teams t ON t.id = si.team_id;`,
+		); err != nil {
+			return ctxerr.Wrap(ctx, err, "get software installer script contents")
+		}
+		for _, c := range softwareInstallerScriptContents {
+			if fleet.ContainsVar(c.Contents, fleet.ServerSecretPrefix+secretName) {
+				return ctxerr.Wrap(ctx, &fleet.SecretUsedError{
+					SecretName: secretName,
+					Entity: fleet.EntityUsingSecret{
+						Type:     c.Type,
+						Name:     c.Name,
+						TeamName: c.TeamName,
+					},
+				}, "found secret in use")
+			}
+		}
+
+		// 6. Check if the secret variable is used in a host name template, on a
 		// team or on "No team" (the global app config). The template is stored as
 		// the unexpanded $FLEET_SECRET_* placeholder in the config JSON.
 		var nameTemplateContents []entity
