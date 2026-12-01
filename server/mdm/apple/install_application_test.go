@@ -484,6 +484,22 @@ func TestBuildInstallApplicationCommand_UserConfiguration(t *testing.T) {
 	require.Equal(t, uint64(1), command["ManagementFlags"])
 	require.Equal(t, map[string]any{"ServerURL": "https://wiki.acme.internal"}, command["Configuration"])
 	require.NotContains(t, command, "Attributes")
+
+	// build a command for a personal (BYOD) host from a Command user configuration, the command
+	// should leave out ChangeManagementState and hold ManagementFlags and Attributes
+	commandBytes, err = BuildInstallApplicationCommand(InstallApplicationParams{
+		CommandUUID:      "uuid",
+		HostPlatform:     "ios",
+		ITunesStoreID:    "1",
+		IsUserEnrollment: true,
+		Configuration:    []byte(`<dict><key>Command</key><dict><key>ManagementFlags</key><integer>0</integer><key>Attributes</key><dict><key>VPNUUID</key><string>3B7C0E5A-9D21-4F6B-8E3C-A51F02D7B6E4</string></dict></dict></dict>`),
+	})
+	require.NoError(t, err)
+	command, err = commandDictFromInstallApplication(commandBytes)
+	require.NoError(t, err)
+	require.NotContains(t, command, "ChangeManagementState")
+	require.Equal(t, uint64(0), command["ManagementFlags"])
+	require.Equal(t, map[string]any{"VPNUUID": "3B7C0E5A-9D21-4F6B-8E3C-A51F02D7B6E4"}, command["Attributes"])
 }
 
 func commandDictFromInstallApplication(commandBytes []byte) (map[string]any, error) {

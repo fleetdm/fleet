@@ -336,13 +336,13 @@ func ValidateAppleAppConfiguration(config []byte) error {
 	var root map[string]any
 	format, err := plist.Unmarshal(config, &root)
 	if err != nil {
-		return NewInvalidArgumentError("configuration", fmt.Sprintf("invalid plist: %s", err))
+		return NewInvalidArgumentError("configuration", "The configuration isn't valid XML.")
 	}
 	// Apple's MDM InstallApplication only accepts XML plist for the
 	// Configuration dict; reject binary, OpenStep and GNUStep formats up front
 	// so admins don't get surprised when devices reject the install.
 	if format != plist.XMLFormat {
-		return NewInvalidArgumentError("configuration", "configuration must be an XML plist")
+		return NewInvalidArgumentError("configuration", "The configuration isn't valid XML.")
 	}
 
 	// A root dict whose only key is Command needs to set keys in the InstallApplication command.

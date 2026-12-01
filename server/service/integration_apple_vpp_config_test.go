@@ -140,7 +140,7 @@ func (s *integrationMDMTestSuite) TestVPPAppleManagedAppConfiguration() {
 		Platform:      fleet.IPadOSPlatform,
 		Configuration: asJSONString(`not actually a plist`),
 	}, http.StatusUnprocessableEntity)
-	require.Contains(t, extractServerErrorText(res.Body), "invalid plist")
+	require.Contains(t, extractServerErrorText(res.Body), "The configuration isn't valid XML.")
 
 	// 5. Add iOS app with disallowed Fleet variable → 422.
 	res = s.Do("POST", "/api/latest/fleet/software/app_store_apps", &addAppStoreAppRequest{
@@ -157,7 +157,7 @@ func (s *integrationMDMTestSuite) TestVPPAppleManagedAppConfiguration() {
 			TeamID:        &team.ID,
 			Configuration: asJSONString(`not actually a plist`),
 		}, http.StatusUnprocessableEntity)
-	require.Contains(t, extractServerErrorText(res.Body), "invalid plist")
+	require.Contains(t, extractServerErrorText(res.Body), "The configuration isn't valid XML.")
 
 	// Update iOS app with disallowed Fleet variable → 422.
 	res = s.Do("PATCH", fmt.Sprintf("/api/latest/fleet/software/titles/%d/app_store_app", addResp.TitleID),
@@ -1829,7 +1829,7 @@ func (s *integrationMDMTestSuite) TestVPPAppConfigurationReconciliation() {
 	const adamID = "2"
 	appInInventory := fleet.Software{Name: "App 2", BundleIdentifier: "b-2", Version: "2.0.0", Source: "ios_apps", Installed: true}
 	otherAppInInventory := fleet.Software{Name: "App 3", BundleIdentifier: "c-3", Version: "3.0.0", Source: "ios_apps", Installed: true}
-	configurationValueRegexp := regexp.MustCompile(`<key>value</key><string>([^<]*)</string>`)
+	configurationValueRegexp := regexp.MustCompile(`<key>value</key>\s*<string>([^<]*)</string>`)
 	appInstallRegexp := regexp.MustCompile(`<key>iTunesStoreID</key>\s*<integer>` + adamID + `</integer>`)
 
 	newFleet := func(t *testing.T) *fleet.Team {
