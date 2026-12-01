@@ -18,8 +18,6 @@ To enforce conditional access, end users must be a member of a group called "Fle
 
 ## Step 2: Configure Fleet in Intune
 
-> For Windows, you can skip this step.
-
 Login to [Intune](https://intune.microsoft.com), and follow [this Microsoft guide](https://learn.microsoft.com/en-us/intune/intune-service/protect/device-compliance-partners#add-a-compliance-partner-to-intune) to add Fleet as compliance partner in Intune.
 
 For **Platform**, select **macOS**.
