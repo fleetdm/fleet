@@ -1757,10 +1757,32 @@ func (s *integrationMDMTestSuite) TestSCEPRenewalVsFreshEnrollment() {
 		firstEnrollID := lastEnrolledActivityID()
 
 		forcePendingRenewal(host.UUID)
+		queuedCmd := uuid.NewString()
+		require.NoError(t, s.mdmCommander.EnqueueCommand(ctx, []string{host.UUID}, fmt.Sprintf(`<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>Command</key>
+	<dict>
+		<key>RequestType</key>
+		<string>ProfileList</string>
+	</dict>
+	<key>CommandUUID</key>
+	<string>%s</string>
+</dict>
+</plist>`, queuedCmd)))
 
 		// The device re-enrolls fresh (hits the enroll endpoint again) rather than processing the
 		// pending renewal command.
 		require.NoError(t, dev.Reenroll())
+
+		// Unlike a renewal, a fresh re-enrollment clears the commands queued for the old enrollment.
+		var stillQueued bool
+		mysqltest.ExecAdhocSQL(t, s.ds, func(q sqlx.ExtContext) error {
+			return sqlx.GetContext(ctx, q, &stillQueued,
+				`SELECT EXISTS (SELECT 1 FROM nano_enrollment_queue WHERE id = ? AND command_uuid = ? AND active = 1)`, host.UUID, queuedCmd)
+		})
+		require.False(t, stillQueued, "a fresh re-enrollment must clear the queue")
 
 		// The stale renewal ref is cleared and a NEW mdm_enrolled activity fired.
 		require.False(t, renewalPending(host.UUID), "renew refs should be cleared for a fresh re-enrollment")

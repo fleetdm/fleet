@@ -404,8 +404,9 @@ func (s *integrationMDMTestSuite) TestRecoveryLockPasswordIntegration() {
 	}
 
 	// renewSCEP queues a SCEP renewal for the host and has the device install it while it keeps
-	// deferring everything else, as a Mac that wakes with commands queued does.
-	renewSCEP := func(t *testing.T, host *fleet.Host, mdmClient *mdmtest.TestAppleMDMClient) {
+	// deferring everything else, as a Mac that wakes with commands queued does. It returns the
+	// next command the device gets after the renewal.
+	renewSCEP := func(t *testing.T, host *fleet.Host, mdmClient *mdmtest.TestAppleMDMClient) *mdm.Command {
 		t.Helper()
 		mysqltest.ExecAdhocSQL(t, s.ds, func(q sqlx.ExtContext) error {
 			_, err := q.ExecContext(t.Context(), `UPDATE nano_cert_auth_associations
@@ -429,7 +430,7 @@ func (s *integrationMDMTestSuite) TestRecoveryLockPasswordIntegration() {
 		require.NoError(t, plist.Unmarshal(cmd.Raw, &renewal))
 		cmd, err = mdmClient.Renew(cmd.CommandUUID, renewal.Command.InstallProfile.Payload)
 		require.NoError(t, err)
-		require.Nil(t, cmd)
+		return cmd
 	}
 
 	// Helper to get host details and return recovery lock password status
@@ -1256,12 +1257,7 @@ func (s *integrationMDMTestSuite) TestRecoveryLockPasswordIntegration() {
 		require.Nil(t, cmd)
 
 		// On wake the Mac defers the rotation again and installs a SCEP renewal.
-		renewSCEP(t, host, mdmClient)
-
-		runRecoveryLockCron(t)
-
-		setCmd, err := mdmClient.Idle()
-		require.NoError(t, err)
+		setCmd := renewSCEP(t, host, mdmClient)
 		require.NotNil(t, setCmd, "the renewal must not drop the deferred rotation")
 		require.Equal(t, "SetRecoveryLock", setCmd.Command.RequestType)
 		require.Equal(t, deferredCmdUUID, setCmd.CommandUUID)
@@ -1506,11 +1502,7 @@ func (s *integrationMDMTestSuite) TestRecoveryLockPasswordIntegration() {
 		cmd, err := mdmClient.NotNow(verifyCmd.CommandUUID)
 		require.NoError(t, err)
 		require.Nil(t, cmd)
-		renewSCEP(t, host, mdmClient)
-
-		runRecoveryLockCron(t)
-		resent, err := mdmClient.Idle()
-		require.NoError(t, err)
+		resent := renewSCEP(t, host, mdmClient)
 		require.NotNil(t, resent, "the renewal must not drop the deferred verify")
 		require.Equal(t, "VerifyRecoveryLock", resent.Command.RequestType)
 		require.Equal(t, verifyCmd.CommandUUID, resent.CommandUUID)
