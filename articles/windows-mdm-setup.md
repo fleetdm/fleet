@@ -514,6 +514,28 @@ When an enrollment comes from a different host, Fleet refuses it and the device 
 
 If the earlier enrollment never appeared as a host, for example because the device was reset before it finished enrolling, there's no host to delete. Fleet removes that enrollment automatically after 30 days without activity, and the device can enroll after that. To change how long Fleet waits, set [`mdm.windows_enrollment_retention`](https://fleetdm.com/docs/configuration/fleet-server-configuration#mdm-windows-enrollment-retention).
 
+## Hosts that share a hardware UUID
+
+Windows MDM settings, like configuration profiles and disk encryption, belong to a device's hardware UUID. Several hosts in Fleet can share one UUID, for example:
+
+- A stale host that stayed in Fleet after fleetd was reinstalled with `--host-identifier=instance`.
+- Virtual machines (VMs) cloned with the same SMBIOS UUID.
+- Computers whose manufacturer gave them all the same placeholder UUID.
+
+Fleet treats one of these hosts as the device's MDM host: the host that turned on MDM for the device. Only the MDM host:
+
+- Shows as connected to Fleet MDM and is counted in the OS settings and disk encryption summaries.
+- Gets configuration profiles, from its fleet.
+- Can be wiped.
+
+Fleet doesn't ask the other hosts to turn on MDM or to migrate from another MDM solution.
+
+Fleet never moves MDM to another host on its own. To move it, delete the MDM host (**Host details > Actions > Delete**). The remaining host becomes the MDM host the next time it reports its MDM status, within an hour. To make it happen sooner, select **Refetch** on that host.
+
+Deleting a host that isn't the MDM host is safe. The device keeps its MDM enrollment and configuration profiles, and Fleet doesn't resend them.
+
+If fleetd is reinstalled with `--host-identifier=instance` on a device that has MDM turned on, Fleet refuses the new host and records a `host_enrollment_rejected` activity. The activity names the existing host. Delete the existing host, and the device enrolls again.
+
 ## Troubleshooting
 
 ### PIN setup fails with error 0x801C0026
