@@ -7,6 +7,7 @@ import (
 
 	"github.com/fleetdm/fleet/v4/server/fleet"
 	"github.com/fleetdm/fleet/v4/server/test"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
@@ -27,6 +28,7 @@ func TestHostMDMAndroidDeviceVitals(t *testing.T) {
 		{"AgentVitalsAfterStatusReport", testHostAndroidAgentVitalsAfterStatusReport},
 		{"AgentVitalsEmptyReport", testHostAndroidAgentVitalsEmptyReport},
 		{"AgentVitalsCarrier", testHostAndroidAgentVitalsCarrier},
+		{"AndroidHostIPs", testSetAndroidHostIPs},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -329,4 +331,22 @@ func testHostAndroidAgentVitalsCarrier(t *testing.T, ds *Datastore) {
 	require.NoError(t, ds.LoadHostMDMAndroidDeviceVitals(ctx, host))
 	require.NotNil(t, host.Carrier)
 	require.Empty(t, *host.Carrier)
+}
+
+func testSetAndroidHostIPs(t *testing.T, ds *Datastore) {
+	ctx := t.Context()
+	host := test.NewHost(t, ds, "android-ips", "", "android-ips-key", "android-ips-uuid", time.Now(), test.WithPlatform("android"))
+	otherHost := test.NewHost(t, ds, "android-ips-other", "", "android-ips-other-key", "android-ips-other-uuid", time.Now(),
+		test.WithPlatform("android"))
+
+	require.NoError(t, ds.SetAndroidHostIPs(ctx, host.ID, "203.0.113.7", "192.168.1.20"))
+	got, err := ds.Host(ctx, host.ID)
+	require.NoError(t, err)
+	assert.Equal(t, "203.0.113.7", got.PublicIP)
+	assert.Equal(t, "192.168.1.20", got.PrimaryIP)
+
+	other, err := ds.Host(ctx, otherHost.ID)
+	require.NoError(t, err)
+	assert.Empty(t, other.PublicIP)
+	assert.Empty(t, other.PrimaryIP)
 }

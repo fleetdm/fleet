@@ -130,6 +130,7 @@ type androidAgent struct {
 	agentVitalsInterval    time.Duration
 	roamingChangeProb      float64
 	roaming                bool
+	privateIP              string
 	agentVitalsUnsupported bool
 }
 
@@ -602,7 +603,8 @@ func newAndroidAgent(
 		policyEditProb:       defaultPolicyEditProb,
 		agentVitalsInterval:  agentVitalsInterval,
 		roamingChangeProb:    roamingChangeProb,
-		roaming:              rand.Float64() < initialRoamingProb, // #nosec G404 -- load testing only
+		roaming:              rand.Float64() < initialRoamingProb,                                          // #nosec G404 -- load testing only
+		privateIP:            fmt.Sprintf("10.%d.%d.%d", rand.IntN(256), rand.IntN(256), 1+rand.IntN(254)), // #nosec G404 -- load testing only
 	}
 	// Depends on the brand, hardware and Android version picked above.
 	agent.generateStableVitals()
@@ -828,10 +830,12 @@ func (a *androidAgent) sendAgentVitals() error {
 	if len(a.telephonyInfos) > 0 {
 		carrier = a.telephonyInfos[0].CarrierName
 	}
+	// Fleet takes the public IP from the request itself.
 	data, err := json.Marshal(struct {
-		Roaming bool   `json:"roaming"`
-		Carrier string `json:"carrier"`
-	}{Roaming: a.roaming, Carrier: carrier})
+		Roaming   bool   `json:"roaming"`
+		Carrier   string `json:"carrier"`
+		PrivateIP string `json:"private_ip"`
+	}{Roaming: a.roaming, Carrier: carrier, PrivateIP: a.privateIP})
 	if err != nil {
 		return fmt.Errorf("marshal agent vitals: %w", err)
 	}

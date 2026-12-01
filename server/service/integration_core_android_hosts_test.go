@@ -350,7 +350,44 @@ func (s *integrationTestSuite) TestAndroidAgentVitals() {
 		var raw map[string]map[string]any
 		require.NoError(t, json.NewDecoder(rawResp.Body).Decode(&raw))
 		require.NoError(t, rawResp.Body.Close())
-		require.Equal(t, "", raw["host"]["carrier"], "an empty carrier is returned, telling no SIM apart from unreported")
+		require.Contains(t, raw["host"], "carrier", "an empty carrier is returned, telling no SIM apart from unreported")
+		require.Empty(t, raw["host"]["carrier"])
+	})
+
+	t.Run("agent reports set the public and private IP", func(t *testing.T) {
+		ipHost := createOrbitEnrolledHost(t, "android", "-ips", s.ds)
+		putFrom := func(publicIP string, body any, wantStatus int) {
+			resp := s.DoRawWithHeaders("PUT", "/api/fleetd/vitals", jsonMustMarshal(t, body), wantStatus, map[string]string{
+				"Authorization":   "Node key " + *ipHost.OrbitNodeKey,
+				"X-Forwarded-For": publicIP,
+			})
+			require.NoError(t, resp.Body.Close())
+		}
+
+		putFrom("203.0.113.7", map[string]any{"roaming": false, "private_ip": "192.168.1.20"}, http.StatusOK)
+		host := getHost(ipHost.ID)
+		assert.Equal(t, "203.0.113.7", host.PublicIP)
+		assert.Equal(t, "192.168.1.20", host.PrimaryIP)
+		assert.Empty(t, getHost(otherAndroidHost.ID).PublicIP, "another host's report doesn't leak")
+
+		// Moving networks updates both; a private IP alone is a valid report.
+		putFrom("198.51.100.9", map[string]any{"private_ip": "10.0.0.5"}, http.StatusOK)
+		host = getHost(ipHost.ID)
+		assert.Equal(t, "198.51.100.9", host.PublicIP)
+		assert.Equal(t, "10.0.0.5", host.PrimaryIP)
+
+		// A report without a private IP keeps the last one.
+		putFrom("198.51.100.10", map[string]any{"roaming": true}, http.StatusOK)
+		host = getHost(ipHost.ID)
+		assert.Equal(t, "198.51.100.10", host.PublicIP)
+		assert.Equal(t, "10.0.0.5", host.PrimaryIP)
+
+		// An invalid private IP rejects the whole report.
+		putFrom("192.0.2.1", map[string]any{"roaming": false, "private_ip": "not-an-ip"}, http.StatusUnprocessableEntity)
+		host = getHost(ipHost.ID)
+		assert.Equal(t, "198.51.100.10", host.PublicIP)
+		assert.Equal(t, "10.0.0.5", host.PrimaryIP)
+		assert.True(t, *host.Roaming)
 	})
 
 	t.Run("an empty report is rejected", func(t *testing.T) {

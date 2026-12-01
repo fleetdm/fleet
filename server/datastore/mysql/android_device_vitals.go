@@ -164,6 +164,14 @@ func (ds *Datastore) SetHostAndroidAgentVitals(ctx context.Context, hostUUID str
 	return nil
 }
 
+func (ds *Datastore) SetAndroidHostIPs(ctx context.Context, hostID uint, publicIP, primaryIP string) error {
+	const stmt = `UPDATE hosts SET public_ip = ?, primary_ip = ? WHERE id = ?`
+	if _, err := ds.writer(ctx).ExecContext(ctx, stmt, publicIP, primaryIP, hostID); err != nil {
+		return ctxerr.Wrap(ctx, err, "set android host ips")
+	}
+	return nil
+}
+
 const androidDeviceVitalsSelectStmt = `
 	SELECT
 		host_uuid, adb_enabled, passcode_protected, play_protect_enabled, encryption_type,

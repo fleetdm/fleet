@@ -775,8 +775,10 @@ type Service interface {
 	ResendHostCertificateTemplate(ctx context.Context, hostID uint, templateID uint) error
 
 	// SetAndroidAgentVitals records vitals the Fleet Android agent collects on
-	// the device itself, for the Android host authenticated by its orbit node key.
-	SetAndroidAgentVitals(ctx context.Context, vitals AndroidAgentVitals) error
+	// the device itself, for the Android host authenticated by its orbit node
+	// key, along with the device's private IP and the public IP its request
+	// came from.
+	SetAndroidAgentVitals(ctx context.Context, vitals AndroidAgentVitals, privateIP string) error
 
 	// /////////////////////////////////////////////////////////////////////////////
 	// TranslatorService

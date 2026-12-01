@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -1239,6 +1240,7 @@ func newAgentVitalsTestAgent(t *testing.T, fleet *fakeAgentVitalsFleet) *android
 	agent.orbitNodeKey = "node-key"
 	agent.agentVitalsInterval = 15 * time.Minute
 	agent.telephonyInfos = []*androidmanagement.TelephonyInfo{{CarrierName: "Verizon"}, {CarrierName: "T-Mobile"}}
+	agent.privateIP = "10.1.2.3"
 	return agent
 }
 
@@ -1247,6 +1249,7 @@ func TestNewAndroidAgentAgentVitalsSettings(t *testing.T) {
 		defaultVitalsChurnProb, 10*time.Minute, 0.5, nil)
 	assert.Equal(t, 10*time.Minute, agent.agentVitalsInterval)
 	assert.InDelta(t, 0.5, agent.roamingChangeProb, 0)
+	assert.NotNil(t, net.ParseIP(agent.privateIP), "private IP %q", agent.privateIP)
 }
 
 func TestReportAgentVitals(t *testing.T) {
@@ -1256,7 +1259,7 @@ func TestReportAgentVitals(t *testing.T) {
 
 	agent.reportAgentVitals()
 
-	require.Equal(t, []agentVitalsReport{{authorization: "Node key node-key", body: `{"roaming":true,"carrier":"Verizon"}`}}, fleet.received())
+	require.Equal(t, []agentVitalsReport{{authorization: "Node key node-key", body: `{"roaming":true,"carrier":"Verizon","private_ip":"10.1.2.3"}`}}, fleet.received())
 }
 
 func TestReportAgentVitalsWithoutSIM(t *testing.T) {
@@ -1266,7 +1269,7 @@ func TestReportAgentVitalsWithoutSIM(t *testing.T) {
 
 	agent.reportAgentVitals()
 
-	require.Equal(t, []agentVitalsReport{{authorization: "Node key node-key", body: `{"roaming":false,"carrier":""}`}}, fleet.received())
+	require.Equal(t, []agentVitalsReport{{authorization: "Node key node-key", body: `{"roaming":false,"carrier":"","private_ip":"10.1.2.3"}`}}, fleet.received())
 }
 
 func TestReportAgentVitalsWaitsForOrbitEnrollment(t *testing.T) {
@@ -1321,7 +1324,7 @@ func TestAgentVitalsTick(t *testing.T) {
 
 		agent.agentVitalsTick()
 
-		assert.Equal(t, []agentVitalsReport{{authorization: "Node key node-key", body: `{"roaming":false,"carrier":"Verizon"}`}}, fleet.received())
+		assert.Equal(t, []agentVitalsReport{{authorization: "Node key node-key", body: `{"roaming":false,"carrier":"Verizon","private_ip":"10.1.2.3"}`}}, fleet.received())
 	})
 
 	t.Run("a roaming change sends an extra report", func(t *testing.T) {
@@ -1333,8 +1336,8 @@ func TestAgentVitalsTick(t *testing.T) {
 
 		assert.True(t, agent.roaming)
 		assert.Equal(t, []agentVitalsReport{
-			{authorization: "Node key node-key", body: `{"roaming":true,"carrier":"Verizon"}`},
-			{authorization: "Node key node-key", body: `{"roaming":true,"carrier":"Verizon"}`},
+			{authorization: "Node key node-key", body: `{"roaming":true,"carrier":"Verizon","private_ip":"10.1.2.3"}`},
+			{authorization: "Node key node-key", body: `{"roaming":true,"carrier":"Verizon","private_ip":"10.1.2.3"}`},
 		}, fleet.received())
 	})
 }

@@ -16,6 +16,9 @@ data class DeviceVitals(
     val roaming: Boolean? = null,
     @SerialName("carrier")
     val carrier: String? = null,
+    // Fleet stores this as the host's private IP rather than as a vital.
+    @SerialName("private_ip")
+    val privateIp: String? = null,
 ) {
     fun isEmpty(): Boolean = this == DeviceVitals()
 
@@ -23,6 +26,7 @@ data class DeviceVitals(
         fun collect(context: Context): DeviceVitals = DeviceVitals(
             roaming = RoamingReader.read(context),
             carrier = CarrierReader.read(context),
+            privateIp = PrivateIpReader.read(context),
         )
     }
 }

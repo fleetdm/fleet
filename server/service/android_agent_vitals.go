@@ -2,14 +2,18 @@ package service
 
 import (
 	"context"
+	"net"
 
 	"github.com/fleetdm/fleet/v4/server/contexts/ctxerr"
 	hostctx "github.com/fleetdm/fleet/v4/server/contexts/host"
+	"github.com/fleetdm/fleet/v4/server/contexts/publicip"
 	"github.com/fleetdm/fleet/v4/server/fleet"
 )
 
 type setAndroidAgentVitalsRequest struct {
 	fleet.AndroidAgentVitals
+	// PrivateIP is stored in hosts.primary_ip rather than with the vitals.
+	PrivateIP string `json:"private_ip"`
 }
 
 type setAndroidAgentVitalsResponse struct {
@@ -20,13 +24,13 @@ func (r setAndroidAgentVitalsResponse) Error() error { return r.Err }
 
 func setAndroidAgentVitalsEndpoint(ctx context.Context, request any, svc fleet.Service) (fleet.Errorer, error) {
 	req := request.(*setAndroidAgentVitalsRequest)
-	if err := svc.SetAndroidAgentVitals(ctx, req.AndroidAgentVitals); err != nil {
+	if err := svc.SetAndroidAgentVitals(ctx, req.AndroidAgentVitals, req.PrivateIP); err != nil {
 		return setAndroidAgentVitalsResponse{Err: err}, nil
 	}
 	return setAndroidAgentVitalsResponse{}, nil
 }
 
-func (svc *Service) SetAndroidAgentVitals(ctx context.Context, vitals fleet.AndroidAgentVitals) error {
+func (svc *Service) SetAndroidAgentVitals(ctx context.Context, vitals fleet.AndroidAgentVitals, privateIP string) error {
 	// skipauth: This endpoint uses node key authentication instead of user authentication.
 	svc.authz.SkipAuthorization(ctx)
 
@@ -41,9 +45,32 @@ func (svc *Service) SetAndroidAgentVitals(ctx context.Context, vitals fleet.Andr
 	}
 	// Every vital is optional, so the agent can report the ones it can read;
 	// unknown fields from a newer agent are dropped by the decoder.
-	if vitals.IsEmpty() {
+	if vitals.IsEmpty() && privateIP == "" {
 		return fleet.NewInvalidArgumentError("vitals", "at least one vital is required")
 	}
+	if privateIP != "" && net.ParseIP(privateIP) == nil {
+		return fleet.NewInvalidArgumentError("private_ip", "must be an IP address")
+	}
 
-	return svc.ds.SetHostAndroidAgentVitals(ctx, host.UUID, vitals)
+	if !vitals.IsEmpty() {
+		if err := svc.ds.SetHostAndroidAgentVitals(ctx, host.UUID, vitals); err != nil {
+			return err
+		}
+	}
+
+	// AMAPI reports neither IP. The public IP is the one this request came
+	// from, resolved through the trusted proxy settings as for osquery hosts,
+	// and it's what the host API's GeoIP lookup uses. An unparseable one (a
+	// misconfigured proxy header) leaves the last good value.
+	publicIP, primaryIP := host.PublicIP, host.PrimaryIP
+	if ip := publicip.FromContext(ctx); net.ParseIP(ip) != nil {
+		publicIP = ip
+	}
+	if privateIP != "" {
+		primaryIP = privateIP
+	}
+	if publicIP == host.PublicIP && primaryIP == host.PrimaryIP {
+		return nil
+	}
+	return svc.ds.SetAndroidHostIPs(ctx, host.ID, publicIP, primaryIP)
 }

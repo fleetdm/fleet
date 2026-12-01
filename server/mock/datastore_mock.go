@@ -944,6 +944,8 @@ type SetOrUpdateHostMDMAndroidDeviceVitalsFunc func(ctx context.Context, hostUUI
 
 type SetHostAndroidAgentVitalsFunc func(ctx context.Context, hostUUID string, vitals fleet.AndroidAgentVitals) error
 
+type SetAndroidHostIPsFunc func(ctx context.Context, hostID uint, publicIP string, primaryIP string) error
+
 type LoadHostMDMAndroidDeviceVitalsFunc func(ctx context.Context, host *fleet.Host) error
 
 type GetConfigEnableDiskEncryptionFunc func(ctx context.Context, teamID *uint) (fleet.DiskEncryptionConfig, error)
@@ -4036,6 +4038,9 @@ type DataStore struct {
 
 	SetHostAndroidAgentVitalsFunc        SetHostAndroidAgentVitalsFunc
 	SetHostAndroidAgentVitalsFuncInvoked bool
+
+	SetAndroidHostIPsFunc        SetAndroidHostIPsFunc
+	SetAndroidHostIPsFuncInvoked bool
 
 	LoadHostMDMAndroidDeviceVitalsFunc        LoadHostMDMAndroidDeviceVitalsFunc
 	LoadHostMDMAndroidDeviceVitalsFuncInvoked bool
@@ -9826,6 +9831,13 @@ func (s *DataStore) SetHostAndroidAgentVitals(ctx context.Context, hostUUID stri
 	s.SetHostAndroidAgentVitalsFuncInvoked = true
 	s.mu.Unlock()
 	return s.SetHostAndroidAgentVitalsFunc(ctx, hostUUID, vitals)
+}
+
+func (s *DataStore) SetAndroidHostIPs(ctx context.Context, hostID uint, publicIP string, primaryIP string) error {
+	s.mu.Lock()
+	s.SetAndroidHostIPsFuncInvoked = true
+	s.mu.Unlock()
+	return s.SetAndroidHostIPsFunc(ctx, hostID, publicIP, primaryIP)
 }
 
 func (s *DataStore) LoadHostMDMAndroidDeviceVitals(ctx context.Context, host *fleet.Host) error {

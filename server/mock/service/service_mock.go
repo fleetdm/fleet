@@ -433,7 +433,7 @@ type UpdateCertificateStatusFunc func(ctx context.Context, update *fleet.Certifi
 
 type ResendHostCertificateTemplateFunc func(ctx context.Context, hostID uint, templateID uint) error
 
-type SetAndroidAgentVitalsFunc func(ctx context.Context, vitals fleet.AndroidAgentVitals) error
+type SetAndroidAgentVitalsFunc func(ctx context.Context, vitals fleet.AndroidAgentVitals, privateIP string) error
 
 type TranslateFunc func(ctx context.Context, payloads []fleet.TranslatePayload) ([]fleet.TranslatePayload, error)
 
@@ -3917,11 +3917,11 @@ func (s *Service) ResendHostCertificateTemplate(ctx context.Context, hostID uint
 	return s.ResendHostCertificateTemplateFunc(ctx, hostID, templateID)
 }
 
-func (s *Service) SetAndroidAgentVitals(ctx context.Context, vitals fleet.AndroidAgentVitals) error {
+func (s *Service) SetAndroidAgentVitals(ctx context.Context, vitals fleet.AndroidAgentVitals, privateIP string) error {
 	s.mu.Lock()
 	s.SetAndroidAgentVitalsFuncInvoked = true
 	s.mu.Unlock()
-	return s.SetAndroidAgentVitalsFunc(ctx, vitals)
+	return s.SetAndroidAgentVitalsFunc(ctx, vitals, privateIP)
 }
 
 func (s *Service) Translate(ctx context.Context, payloads []fleet.TranslatePayload) ([]fleet.TranslatePayload, error) {
