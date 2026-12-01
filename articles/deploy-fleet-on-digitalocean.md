@@ -60,17 +60,16 @@ Save the output in your password manager. If you lose this key, Fleet can't decr
 
 ## Write the app spec
 
-An App Platform app spec is a YAML file that describes every part of the app. This one defines three components:
+An App Platform app spec is a YAML file that describes every part of the app. This one defines two components:
 
-- **fleet**: the Fleet server, reachable at your domain.
+- **fleet**: the Fleet server, reachable at your domain. Each time it starts, it runs `fleet prepare db` to bring the database schema up to date, then starts serving.
 - **redis**: Redis, reachable only from inside the app. Fleet uses it as a cache, so it needs no storage.
-- **fleet-migrate**: a job that runs `fleet prepare db` before every deploy, so the database schema always matches the Fleet version.
 
 Save the following as `fleet.yaml`. Replace:
 
 - `fleet.example.com` with your domain.
 - `YOUR_SERVER_KEY` with the key you generated.
-- `v4.96.0`, in both places, with the [latest Fleet release](https://github.com/fleetdm/fleet/releases).
+- `FLEET_VERSION` with the latest version from [Fleet's releases](https://github.com/fleetdm/fleet/releases), without the `fleet-` prefix. For example, release `fleet-v4.96.0` is image tag `v4.96.0`.
 
 ```yaml
 name: fleet
@@ -118,11 +117,13 @@ services:
       registry_type: DOCKER_HUB
       registry: fleetdm
       repository: fleet
-      tag: v4.96.0
-    run_command: sh -c 'printf "%s\n" "$FLEET_MYSQL_CA_PEM" > /tmp/mysql-ca.pem && exec fleet serve'
+      tag: FLEET_VERSION
+    run_command: sh -c 'printf "%s\n" "$FLEET_MYSQL_CA_PEM" > /tmp/mysql-ca.pem && fleet prepare db --no-prompt && exec fleet serve'
     health_check:
       http_path: /healthz
       initial_delay_seconds: 30
+      period_seconds: 15
+      failure_threshold: 40
     envs:
       - key: FLEET_MYSQL_ADDRESS
         value: ${db.HOSTNAME}:${db.PORT}
@@ -145,31 +146,6 @@ services:
       - key: FLEET_LOGGING_JSON
         value: "true"
 
-jobs:
-  - name: fleet-migrate
-    kind: PRE_DEPLOY
-    instance_size_slug: apps-s-1vcpu-0.5gb
-    instance_count: 1
-    image:
-      registry_type: DOCKER_HUB
-      registry: fleetdm
-      repository: fleet
-      tag: v4.96.0
-    run_command: sh -c 'printf "%s\n" "$FLEET_MYSQL_CA_PEM" > /tmp/mysql-ca.pem && exec fleet prepare db --no-prompt'
-    envs:
-      - key: FLEET_MYSQL_ADDRESS
-        value: ${db.HOSTNAME}:${db.PORT}
-      - key: FLEET_MYSQL_USERNAME
-        value: ${db.USERNAME}
-      - key: FLEET_MYSQL_PASSWORD
-        value: ${db.PASSWORD}
-      - key: FLEET_MYSQL_DATABASE
-        value: ${db.DATABASE}
-      - key: FLEET_MYSQL_CA_PEM
-        value: ${db.CA_CERT}
-      - key: FLEET_MYSQL_TLS_CA
-        value: /tmp/mysql-ca.pem
-
 ingress:
   rules:
     - match:
@@ -181,8 +157,9 @@ ingress:
 
 A few details worth knowing:
 
-- DigitalOcean's MySQL requires TLS with its own certificate authority. App Platform passes the CA certificate as an environment variable (`${db.CA_CERT}`), but Fleet reads it from a file, so each `run_command` writes it to `/tmp/mysql-ca.pem` before starting Fleet.
+- DigitalOcean's MySQL requires TLS with its own certificate authority. App Platform passes the CA certificate as an environment variable (`${db.CA_CERT}`), but Fleet reads it from a file, so the `run_command` writes it to `/tmp/mysql-ca.pem` before starting Fleet.
 - App Platform fills in the `${db.*}` values at runtime, so the database password never appears in the spec.
+- App Platform sends traffic to a new deployment only after it passes its health check. If a database migration fails, the previous version keeps running. The health check allows about 10 minutes (40 checks, 15 seconds apart), so long migrations have time to finish.
 - App Platform runs TLS for your domain and forwards plain HTTP to Fleet, which is why `FLEET_SERVER_TLS` is `false`.
 
 > **Warning:** `fleet.yaml` contains your server key in plain text. Don't commit it to a public repository. App Platform encrypts the value when you deploy.
@@ -195,7 +172,7 @@ Create the app from the spec:
 doctl apps create --spec fleet.yaml
 ```
 
-The output includes the app's ID. Follow the deploy in the control panel under **Apps** > **fleet**. The first deploy takes a few minutes: App Platform pulls the images, the `fleet-migrate` job creates Fleet's database tables, and then the Fleet service starts.
+The output includes the app's ID. Follow the deploy in the control panel under **Apps** > **fleet**. The first deploy takes a few minutes: App Platform pulls the images, Fleet creates its database tables, and then Fleet starts serving.
 
 ## Point your domain at the app
 
@@ -269,31 +246,31 @@ App Platform containers have no persistent disk. Without object storage, Fleet k
    curl -i https://fleet.example.com/healthz
    ```
 
-2. In the control panel, open **Apps** > **fleet** > **Activity**. The latest deploy shows as successful, and the `fleet-migrate` job ran before it.
+2. In the control panel, open **Apps** > **fleet** > **Activity**. The latest deploy shows as successful.
 
 ## Update Fleet
 
-To upgrade, change the Fleet image `tag` in `fleet.yaml`, in both the `fleet` service and the `fleet-migrate` job, then apply the spec, replacing `APP_ID` with your app's ID:
+To upgrade, change the Fleet image `tag` in `fleet.yaml` to the new version, then apply the spec, replacing `APP_ID` with your app's ID:
 
 ```bash
 doctl apps update APP_ID --spec fleet.yaml
 ```
 
-> **Warning:** Keep both tags the same. The job migrates the database for the version it runs, and Fleet won't start if its version doesn't match the database schema.
+You can also edit the spec in the control panel under **Apps** > **fleet** > **Settings** > **App Spec**. The new version migrates the database when it starts, and App Platform switches traffic to it once it passes its health check. If the deploy fails, the previous version keeps running.
 
-You can also edit the spec in the control panel under **Apps** > **fleet** > **Settings** > **App Spec**. App Platform runs `fleet-migrate` first, then rolls out the new version. If the deploy fails, the previous version keeps running.
+> **Warning:** Once a new version migrates the database, rolling back to an older version won't work. To undo an upgrade, restore the database from a backup taken before it.
 
 DigitalOcean backs up the database daily and keeps seven days of point-in-time recovery. Before a major upgrade, you can check the latest backup under **Databases** > **fleet-mysql** > **Backups**.
 
 ## Troubleshoot
 
-**The `fleet-migrate` job fails with "Unable to create or change a table without a primary key"**
+**The deploy fails, and Fleet's logs show "Unable to create or change a table without a primary key"**
 
 `sql_require_primary_key` is still on. Repeat [Adjust MySQL settings for Fleet](#adjust-mysql-settings-for-fleet), then redeploy the app from the control panel.
 
 **Fleet logs show TLS or x509 errors connecting to MySQL**
 
-Check that `FLEET_MYSQL_CA_PEM` and `FLEET_MYSQL_TLS_CA` are set on both the `fleet` service and the `fleet-migrate` job, and that each `run_command` writes the certificate file before starting Fleet.
+Check that `FLEET_MYSQL_CA_PEM` and `FLEET_MYSQL_TLS_CA` are set on the `fleet` service, and that its `run_command` writes the certificate file before running `fleet prepare db`.
 
 **Fleet can't connect to MySQL after you add trusted sources**
 
