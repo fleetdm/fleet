@@ -6,7 +6,7 @@ import (
 )
 
 func init() {
-	MigrationClient.AddMigration(Up_20261130151508, Down_20261130151508)
+	MigrationClient.AddMigration("Add the user external identities table for API-only user JWT bindings", Up_20261130151508, Down_20261130151508)
 }
 
 func Up_20261130151508(tx *sql.Tx) error {
