@@ -146,6 +146,8 @@ const EditVersionModal = ({
               ? data.autoUpdateWindowEnd
               : undefined,
         }),
+        // Microsoft Store empty-script semantics: see handleMsStoreForm in
+        // services/entities/software.ts.
         ...(isMsStoreApp(version) && {
           install_script: data.installScript,
           uninstall_script: data.uninstallScript,

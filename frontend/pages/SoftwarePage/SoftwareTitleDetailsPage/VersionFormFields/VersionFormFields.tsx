@@ -12,7 +12,11 @@ import InfoBanner from "components/InfoBanner";
 import { DropdownTargetLabelSelector } from "components/TargetLabelSelector";
 import { ITextFieldProps, TextFieldName } from "hooks/useFormValidation";
 import { ILabelSummary } from "interfaces/label";
-import { IAppStoreAppVersion, SoftwareCategory } from "interfaces/software";
+import {
+  IAppStoreAppVersion,
+  isMsStoreApp,
+  SoftwareCategory,
+} from "interfaces/software";
 import AdvancedOptionsFields from "pages/SoftwarePage/components/forms/AdvancedOptionsFields";
 import { CategoriesSelector } from "pages/SoftwarePage/components/forms/SoftwareOptionsSelector/SoftwareOptionsSelector";
 import {
@@ -25,6 +29,9 @@ import { LEARN_MORE_ABOUT_BASE_LINK } from "utilities/constants";
 import {
   getMsStoreDefaultInstallScript,
   getMsStoreDefaultUninstallScript,
+  MS_STORE_INSTALL_SCRIPT_HELP_TEXT,
+  MS_STORE_POST_INSTALL_SCRIPT_HELP_TEXT,
+  MS_STORE_UNINSTALL_SCRIPT_HELP_TEXT,
 } from "utilities/software_ms_store_scripts";
 
 const baseClass = "version-form-fields";
@@ -222,6 +229,11 @@ export const versionToFormData = (
   const { customTarget, targetType, labelTargets } = resolveTargetFromVersion(
     version
   );
+  // Microsoft Store versions pre-fill install/uninstall with Fleet's default
+  // templates when the BE stored an empty value — otherwise an admin editing
+  // an existing version would see blank editors that the BE then silently
+  // substitutes defaults for at install time. Matches the Add flow.
+  const useMsStoreDefaults = isMsStoreApp(version);
   return {
     name: version.name,
     configuration: configurationToEditorString(version.configuration),
@@ -234,9 +246,13 @@ export const versionToFormData = (
     autoUpdateWindowStart: version.auto_update_window_start ?? "",
     autoUpdateWindowEnd: version.auto_update_window_end ?? "",
     preInstallQuery: version.pre_install_query ?? "",
-    installScript: version.install_script ?? "",
+    installScript:
+      version.install_script ||
+      (useMsStoreDefaults ? getMsStoreDefaultInstallScript() : ""),
     postInstallScript: version.post_install_script ?? "",
-    uninstallScript: version.uninstall_script ?? "",
+    uninstallScript:
+      version.uninstall_script ||
+      (useMsStoreDefaults ? getMsStoreDefaultUninstallScript() : ""),
   };
 };
 
@@ -488,9 +504,9 @@ const VersionFormFields = ({
             <AdvancedOptionsFields
               className={`${baseClass}__advanced-options-fields`}
               showSchemaButton={false}
-              installScriptHelpText="PowerShell runs as SYSTEM on the host. $MICROSOFT_STORE_ID and $PACKAGE_ID are populated with the app's store ID and package family name at install time."
-              postInstallScriptHelpText="Currently, PowerShell scripts are supported."
-              uninstallScriptHelpText="$PACKAGE_ID is replaced with the app's package family name. Currently, PowerShell scripts are supported."
+              installScriptHelpText={MS_STORE_INSTALL_SCRIPT_HELP_TEXT}
+              postInstallScriptHelpText={MS_STORE_POST_INSTALL_SCRIPT_HELP_TEXT}
+              uninstallScriptHelpText={MS_STORE_UNINSTALL_SCRIPT_HELP_TEXT}
               errors={{
                 preInstallQuery: getError("preInstallQuery"),
                 postInstallScript: getError("postInstallScript"),

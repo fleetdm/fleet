@@ -23,6 +23,9 @@ import {
 import {
   getMsStoreDefaultInstallScript,
   getMsStoreDefaultUninstallScript,
+  MS_STORE_INSTALL_SCRIPT_HELP_TEXT,
+  MS_STORE_POST_INSTALL_SCRIPT_HELP_TEXT,
+  MS_STORE_UNINSTALL_SCRIPT_HELP_TEXT,
 } from "utilities/software_ms_store_scripts";
 
 import AdvancedOptionsFields from "../AdvancedOptionsFields";
@@ -176,9 +179,11 @@ const SoftwareMsStoreForm = ({
               <AdvancedOptionsFields
                 className={`${baseClass}__advanced-options-fields`}
                 showSchemaButton={false}
-                installScriptHelpText="PowerShell runs as SYSTEM on the host. $MICROSOFT_STORE_ID and $PACKAGE_ID are populated with the app's store ID and package family name at install time."
-                postInstallScriptHelpText="Currently, PowerShell scripts are supported."
-                uninstallScriptHelpText="$PACKAGE_ID is replaced with the app's package family name. Currently, PowerShell scripts are supported."
+                installScriptHelpText={MS_STORE_INSTALL_SCRIPT_HELP_TEXT}
+                postInstallScriptHelpText={
+                  MS_STORE_POST_INSTALL_SCRIPT_HELP_TEXT
+                }
+                uninstallScriptHelpText={MS_STORE_UNINSTALL_SCRIPT_HELP_TEXT}
                 errors={{
                   preInstallQuery: getError("preInstallQuery"),
                   postInstallScript: getError("postInstallScript"),
