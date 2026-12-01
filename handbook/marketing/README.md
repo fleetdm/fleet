@@ -174,7 +174,7 @@ When a new competitor or category of competitors is identified (for example, thr
 
 ### Settle event strategy
 
-Events are settled in advance to provide ample time for strategy and planning. This includes any event that Fleet pays to attend or sponsor. The Content Specialist, Head of Strategic Alliances, and Head of People will meet weekly to settle upcoming events and manage the execution of planned events using the ["🎪 Events" spreadsheet](https://docs.google.com/spreadsheets/d/1YQXAX2Q_WnGkAwMYjMbQpV3nbCj7gOBbv7Y0u4twxzQ/edit) (private Google doc) and the [Event planning agenda](https://docs.google.com/document/d/190wBBkf8pPMX4lLsjfnTv4KL7n0lffT1aJwvAM9--Jg/edit?tab=t.0).
+Events are settled in advance to provide ample time for strategy and planning. This includes any event that Fleet pays to attend or sponsor. The Content Specialist and Head of People will meet weekly to settle upcoming events and manage the execution of planned events using the ["🎪 Events" spreadsheet](https://docs.google.com/spreadsheets/d/1YQXAX2Q_WnGkAwMYjMbQpV3nbCj7gOBbv7Y0u4twxzQ/edit) (private Google doc) and the [Event planning agenda](https://docs.google.com/document/d/190wBBkf8pPMX4lLsjfnTv4KL7n0lffT1aJwvAM9--Jg/edit?tab=t.0).
 
 
 > DRIs:
