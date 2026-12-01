@@ -29,7 +29,7 @@ Store the blocked packages in a [custom variable](https://fleetdm.com/guides/sec
 1. In Fleet, go to **Controls > Variables** and select **Add variable**.
 2. Add `DNF_BLOCKED_PACKAGES` with the packages to block, like `sshpass telnet`.
 
-Separate names with spaces. The scripts convert the list to the comma-separated format dnf uses. To look up a package's exact name, run `dnf search <keyword>`. To see what's already installed on your hosts, run the report in [Verify](#verify).
+Separate names with spaces. The scripts convert the list to the comma-separated format dnf uses. To look up a package's exact name, run `dnf search <keyword>`. To see what's already installed on your hosts, run the report in [Verify](https://fleetdm.com/guides/block-dnf-packages-on-fedora#verify).
 
 Scripts reference the variable as `$FLEET_SECRET_DNF_BLOCKED_PACKAGES`. Fleet fills in the value when it sends a script to a host.
 
@@ -61,11 +61,11 @@ chmod 644 "$CONF_FILE" "$LIST_FILE"
 > **Note:** Fleet replaces `$FLEET_SECRET_DNF_BLOCKED_PACKAGES` before the script reaches the host. To test the script outside Fleet, replace the variable with package names first.
 
 2. In Fleet, go to **Controls > Scripts** and upload the script.
-3. To run the script on a host, open the host's page and select **Actions > Run script**. To run it automatically on hosts that fail a policy, see [Run automatically with policies](#run-automatically-with-policies).
+3. To run the script on a host, open the host's page and select **Actions > Run script**. To run it automatically on hosts that fail a policy, see [Run automatically with policies](https://fleetdm.com/guides/block-dnf-packages-on-fedora#run-automatically-with-policies).
 
-The script writes the `excludepkgs` setting to `/etc/dnf/libdnf5.conf.d/90-fleet-blocked.conf`. It also writes the package names to `/etc/dnf/blocked-packages.txt`, one per line, for the [policy](#run-automatically-with-policies) that checks for blocked packages. Both files are owned by root, so only users with `sudo` rights can change them.
+The script writes the `excludepkgs` setting to `/etc/dnf/libdnf5.conf.d/90-fleet-blocked.conf`. It also writes the package names to `/etc/dnf/blocked-packages.txt`, one per line, for the [policy](https://fleetdm.com/guides/block-dnf-packages-on-fedora#run-automatically-with-policies) that checks for blocked packages. Both files are owned by root, so only users with `sudo` rights can change them.
 
-Blocking a package doesn't remove copies that are already installed. They keep working, but dnf won't reinstall them. To remove them, see [Remove installed packages](#remove-installed-packages).
+Blocking a package doesn't remove copies that are already installed. They keep working, but dnf won't reinstall them. To remove them, see [Remove installed packages](https://fleetdm.com/guides/block-dnf-packages-on-fedora#remove-installed-packages).
 
 ## Remove installed packages
 
@@ -107,19 +107,17 @@ exit $STATUS
 ```
 
 2. In Fleet, go to **Controls > Scripts** and upload the script.
-3. To run the script on a host, open the host's page and select **Actions > Run script**. To run it automatically on hosts that fail a policy, see [Run automatically with policies](#run-automatically-with-policies).
+3. To run the script on a host, open the host's page and select **Actions > Run script**. To run it automatically on hosts that fail a policy, see [Run automatically with policies](https://fleetdm.com/guides/block-dnf-packages-on-fedora#run-automatically-with-policies).
 
 Excluded packages are also hidden from `dnf remove`, so the script turns off excludes for its own dnf commands with `--setopt=disable_excludes='*'`. The block stays in place for everyone else. dnf also removes dependencies that were installed only for the removed package, because dnf5 turns on `clean_requirements_on_remove` by default.
 
 If other installed packages need a blocked package, the script skips it and lists them, like `Skipped: oniguruma is required by: bat jq`. The script run then shows as failed in Fleet.
 
-> **Note:** When the script skips a package, it exits with an error, so the policy automation retries it, up to 3 attempts in total. If the package is still needed after that, the host keeps failing the policy until you remove or block the packages that depend on it.
-
-> **Note:** While a host fails this policy because of a package the script skipped, Fleet doesn't run the script again, so blocked packages installed in the meantime aren't removed automatically. Remove or block the packages that depend on the skipped package, or remove it from your blocked list. To run the automation again right away, open the policy and select Reset Policy under automation runs. After the host passes the policy, the automation runs the next time the host fails it.
+> **Note:** When the script skips a package, it exits with an error, and the policy automation retries it, up to 3 attempts in total. After that, the host keeps failing the policy and Fleet doesn't run the script again, so blocked packages installed in the meantime aren't removed. Remove or block the packages that depend on the skipped package, or remove it from your blocked list. To run the automation again right away, open the policy and select **Reset policy** under **Automation runs**. After the host passes the policy, the automation runs the next time the host fails it.
 
 ## Run automatically with policies
 
-> **Note:** If your fleet has Linux hosts that don't use dnf5, create the `Hosts with dnf` label first. See [Fleets with other Linux distributions](#fleets-with-other-linux-distributions).
+> **Note:** If your fleet has Linux hosts that don't use dnf5, create the `Hosts with dnf` label first. See [Fleets with other Linux distributions](https://fleetdm.com/guides/block-dnf-packages-on-fedora#fleets-with-other-linux-distributions).
 > 
 Add two policies that run the scripts when a host fails them. The first puts the blocking files back if either is missing. The second removes blocked packages, including ones installed before you added the block. It reads the names from `/etc/dnf/blocked-packages.txt`, so you don't need to edit it when the list changes.
 
@@ -256,7 +254,7 @@ Check these in order:
 2. Confirm `/etc/dnf/libdnf5.conf.d/90-fleet-blocked.conf` exists and the host uses dnf5. Run `dnf --version` to check.
 3. Check `/etc/dnf/dnf.conf` for an empty `excludepkgs=` line. dnf combines `excludepkgs` values from all its settings files, but an empty value clears the ones read before it, including the Fleet file. Remove the line, or add packages after the `=`.
 4. Check whether another script or policy automation also writes to the file, which would overwrite your settings.
-5. Users with `sudo` rights can edit or delete the blocking files. The [blocklist policy](#run-automatically-with-policies) puts deleted files back the next time the host checks in. To restore edited files, run `dnf-blocked-packages.sh` again.
+5. Users with `sudo` rights can edit or delete the blocking files. The [blocklist policy](https://fleetdm.com/guides/block-dnf-packages-on-fedora#run-automatically-with-policies) puts deleted files back the next time the policy runs. To restore edited files, run `dnf-blocked-packages.sh` again.
 
 **A host doesn't block a package you added**
 
@@ -270,15 +268,15 @@ Some packages are needed by the operating system. Don't block packages that syst
 
 **Your own removal script can't remove an excluded package**
 
-dnf hides excluded packages from `dnf remove`. Add `--setopt=disable_excludes='*'` to the script's dnf commands, as in [Remove installed packages](#remove-installed-packages).
+dnf hides excluded packages from `dnf remove`. Add `--setopt=disable_excludes='*'` to the script's dnf commands, as in [Remove installed packages](https://fleetdm.com/guides/block-dnf-packages-on-fedora#remove-installed-packages).
 
 **A blocked package is still installed**
 
-Blocking doesn't remove packages that were already installed. Run `dnf-package-removal.sh`, or set it to [run automatically](#run-automatically-with-policies).
+Blocking doesn't remove packages that were already installed. Run `dnf-package-removal.sh`, or set it to [run automatically](https://fleetdm.com/guides/block-dnf-packages-on-fedora#run-automatically-with-policies).
 
 **The dnf policies run on hosts that don't use dnf**
 
-Limit both policies to the `Hosts with dnf` label. See [Fleets with other Linux distributions](#fleets-with-other-linux-distributions).
+Limit both policies to the `Hosts with dnf` label. See [Fleets with other Linux distributions](https://fleetdm.com/guides/block-dnf-packages-on-fedora#fleets-with-other-linux-distributions).
 
 **`fleetctl gitops` fails with `script file does not exist`**
 
