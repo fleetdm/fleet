@@ -1606,6 +1606,11 @@ func (svc *Service) enqueueInstallFleetdCommand(ctx context.Context, enrolledDev
 	return nil
 }
 
+// isXMLChar reports whether XML 1.0 allows r in a document (its Char production).
+func isXMLChar(r rune) bool {
+	return r == '\t' || r == '\n' || r == '\r' || (r >= 0x20 && r <= 0xD7FF) || (r >= 0xE000 && r <= 0xFFFD) || (r >= 0x10000 && r <= 0x10FFFF)
+}
+
 // buildFleetdInstallCommand returns the command that installs fleetd on the device, or nil when it cannot be built yet, which
 // the next session retries. With one-time enroll secrets the command carries a placeholder, resolved at delivery.
 func (svc *Service) buildFleetdInstallCommand(ctx context.Context, enrolledDevice *fleet.MDMWindowsEnrolledDevice) (*fleet.MDMWindowsCommand, error) {
@@ -1622,7 +1627,18 @@ func (svc *Service) buildFleetdInstallCommand(ctx context.Context, enrolledDevic
 			svc.logger.WarnContext(ctx, "unable to find a global enroll secret to install fleetd")
 			return nil, nil
 		}
-		enrollSecret = secrets[0].Secret
+		secret := secrets[0].Secret
+		// Escaping would replace characters XML can't carry, such as 0x01, and fleetd would enroll with the wrong secret.
+		if strings.ContainsFunc(secret, func(r rune) bool { return !isXMLChar(r) }) {
+			svc.logger.WarnContext(ctx, "the global enroll secret has characters XML can't carry, not installing fleetd")
+			return nil, nil
+		}
+		// The secret is pasted into the command's XML, where an & or < would make it unparseable and so never delivered.
+		var escaped bytes.Buffer
+		if err := xml.EscapeText(&escaped, []byte(secret)); err != nil {
+			return nil, ctxerr.Wrap(ctx, err, "escaping enroll secret")
+		}
+		enrollSecret = escaped.String()
 	}
 
 	// it's okay to skip the installation if we're not able to retrieve the
@@ -1932,6 +1948,9 @@ scan:
 	if svc.windowsHostClaimedByOtherHardware(ctx, enrolledDevice, host.UUID, "hardware_serial", serial) {
 		return false
 	}
+	if svc.windowsHostEnrolledByAgent(ctx, enrolledDevice, host.ID, "hardware_serial", serial) {
+		return false
+	}
 
 	updated, err := osquery_utils.LinkWindowsHostMDMEnrollment(ctx, svc.logger, svc.ds, host.ID, host.UUID, enrolledDevice.MDMDeviceID, false)
 	if err != nil {
@@ -1973,6 +1992,56 @@ func (svc *Service) windowsHostClaimedByOtherHardware(ctx context.Context, enrol
 	return false
 }
 
+// windowsUnlinkedEnrollmentRefetchWindow bounds how long after enrolling an unlinked enrollment can request a refetch of the host it
+// names. Past it, the host's regular detail queries would have reported the MDM device ID anyway.
+const windowsUnlinkedEnrollmentRefetchWindow = time.Hour
+
+// windowsHostEnrolledByAgent reports whether linking the enrollment to hostID by an identifier the device asserts must be refused
+// because an agent has enrolled as the host, failing closed when that cannot be determined. With nothing to corroborate it, such an
+// identifier can claim only a host no agent has enrolled as, like one back from a wipe or reset. An enrolled host is linked by its
+// own agent instead: osquery's directIngestMDMDeviceIDWindows reports this enrollment's MDM device ID, and a refetch makes it
+// report now rather than at its next detail interval.
+func (svc *Service) windowsHostEnrolledByAgent(ctx context.Context, enrolledDevice *fleet.MDMWindowsEnrolledDevice, hostID uint,
+	logAttrs ...any,
+) bool {
+	// The primary, because the agent may have enrolled moments ago.
+	enrolled, err := svc.ds.HostAgentEnrolled(ctxdb.RequirePrimary(ctx, true), hostID)
+	if err != nil {
+		svc.logger.ErrorContext(ctx, "windows mdm: host agent enrollment lookup failed",
+			"err", err, "device_id", enrolledDevice.MDMDeviceID, "host_id", hostID)
+		ctxerr.Handle(ctx, err)
+		return true
+	}
+	if enrolled {
+		// Debug, since an unlinked enrollment comes through here on every message until osquery links it.
+		svc.logger.DebugContext(ctx, "windows mdm: not linking enrollment by a device-reported identifier to a host an agent enrolled as",
+			append([]any{"device_id", enrolledDevice.MDMDeviceID, "host_id", hostID}, logAttrs...)...)
+		if time.Since(enrolledDevice.CreatedAt) < windowsUnlinkedEnrollmentRefetchWindow {
+			svc.requestRefetchToLinkWindowsEnrollment(ctx, enrolledDevice, hostID)
+		}
+	}
+	return enrolled
+}
+
+// requestRefetchToLinkWindowsEnrollment requests one refetch per enrollment, since the identifier naming the host is unverified and
+// every message of an unlinked enrollment comes through here. The key is per enrollment row, not per MDM device ID: a device keeps
+// its MDM device ID when it enrolls again, and its new enrollment needs its own refetch.
+func (svc *Service) requestRefetchToLinkWindowsEnrollment(ctx context.Context, enrolledDevice *fleet.MDMWindowsEnrolledDevice, hostID uint) {
+	key := fleet.WindowsMDMUnlinkedEnrollmentRefetchPrefix + strconv.FormatUint(uint64(enrolledDevice.ID), 10)
+	requested, err := svc.keyValueStore.Get(ctx, key)
+	if err == nil && requested == nil {
+		// Marked before the refetch, so a failure falls back to the host's next detail queries instead of retrying every message.
+		err = svc.keyValueStore.Set(ctx, key, strconv.FormatUint(uint64(hostID), 10), windowsUnlinkedEnrollmentRefetchWindow)
+		if err == nil {
+			err = svc.ds.UpdateHostRefetchRequested(ctx, hostID, true)
+		}
+	}
+	if err != nil {
+		svc.logger.WarnContext(ctx, "windows mdm: requesting host refetch to link enrollment failed",
+			"err", err, "device_id", enrolledDevice.MDMDeviceID, "host_id", hostID)
+	}
+}
+
 // linkWindowsHostMDMEnrollmentByHostID links an enrollment to a host resolved by an identifier other than the serial.
 func (svc *Service) linkWindowsHostMDMEnrollmentByHostID(ctx context.Context, enrolledDevice *fleet.MDMWindowsEnrolledDevice, hostID uint) bool {
 	// RequirePrimary because orbit just enrolled, and we want to make sure we get latest data.
@@ -1984,14 +2053,17 @@ func (svc *Service) linkWindowsHostMDMEnrollmentByHostID(ctx context.Context, en
 		return false
 	}
 	// Linking is keyed on the host UUID, and a pending Autopilot host has none until fleetd enrolls and supplies
-	// one. The enrollment stays unlinked, so this path runs again on every message. Wait for the UUID instead of
-	// proceeding.
+	// one. fleetd's enrollment then links it (by one-time secret or reverse link), so this path links only a host
+	// back from a wipe or reset.
 	if host.UUID == "" {
 		svc.logger.DebugContext(ctx, "windows mdm: autopilot host has no uuid yet, deferring link until fleetd enrolls",
 			"device_id", enrolledDevice.MDMDeviceID, "host_id", hostID)
 		return false
 	}
 	if svc.windowsHostClaimedByOtherHardware(ctx, enrolledDevice, host.UUID, "host_id", hostID) {
+		return false
+	}
+	if svc.windowsHostEnrolledByAgent(ctx, enrolledDevice, hostID, "ztd_registration_id", enrolledDevice.ZTDRegistrationID) {
 		return false
 	}
 
@@ -3432,7 +3504,8 @@ func (svc *Service) checkWindowsMDMEnrollmentOwner(ctx context.Context, existing
 	id, hostUUID, entraDeviceID string,
 ) (keptEntraDeviceID string, err error) {
 	if hostUUID != "" {
-		if existing.HostUUID == hostUUID {
+		// Host UUID columns compare case-insensitively, so HostByUUID below would find this same host under either spelling.
+		if strings.EqualFold(existing.HostUUID, hostUUID) {
 			return existing.EntraDeviceID, nil
 		}
 		// An unlinked enrollment bound to an Entra device is still protected, since no host can prove it is that device.

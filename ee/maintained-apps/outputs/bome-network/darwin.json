@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "1.7.0",
+      "version": "1.8.0",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'com.bome.network';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.bome.network' AND version_compare(bundle_short_version, '1.7.0') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.bome.network' AND version_compare(bundle_short_version, '1.8.0') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'com.bome.network' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://download.bome.com/BomeNet1.7.0_macOS.dmg",
+      "installer_url": "https://download.bome.com/BomeNet1.8.0_macOS.dmg",
       "install_script_ref": "5894d8d7",
       "uninstall_script_ref": "f26c96f1",
-      "sha256": "0c2f6d336c227f1dfcc9c6db88e8daa2de7503f3931fae0868f06630d3215ce3",
+      "sha256": "96698d2a461309f7f78fb7f975918c815a8da16f5f2eab575df8d72cdd6422d6",
       "default_categories": [
         "Productivity"
       ]
