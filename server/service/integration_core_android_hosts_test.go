@@ -300,20 +300,15 @@ func (s *integrationTestSuite) TestAndroidAgentVitals() {
 		require.Nil(t, getHost(otherAndroidHost.ID).Roaming, "another host's report doesn't leak")
 	})
 
-	t.Run("hidden for personally-owned hosts", func(t *testing.T) {
+	t.Run("roaming is shown for personally-owned hosts", func(t *testing.T) {
 		personalHost := createOrbitEnrolledHost(t, "android", "-personal", s.ds)
 		require.NoError(t, s.ds.SetOrUpdateMDMData(t.Context(), personalHost.ID, false, true, "https://fleetdm.com", false,
 			fleet.WellKnownMDMFleet, "", fleet.PersonalEnrollmentTypeWorkProfile))
 		putVitals(*personalHost.OrbitNodeKey, map[string]any{"roaming": true}, http.StatusOK)
 
 		host := getHost(personalHost.ID)
-		require.Nil(t, host.Roaming)
-		require.NotNil(t, host.HostAndroidAgentVitals.ReportedAt, "the report time reveals nothing about the owner")
-
-		// Negative control: the same report on a company-owned host is returned.
-		require.NoError(t, s.ds.SetOrUpdateMDMData(t.Context(), personalHost.ID, false, true, "https://fleetdm.com", false,
-			fleet.WellKnownMDMFleet, "", fleet.PersonalEnrollmentTypeNone))
-		require.NotNil(t, getHost(personalHost.ID).Roaming)
+		require.Equal(t, new(true), host.Roaming)
+		require.NotNil(t, host.HostAndroidAgentVitals.ReportedAt)
 	})
 
 	t.Run("carrier is shown for personally-owned hosts", func(t *testing.T) {
@@ -331,7 +326,7 @@ func (s *integrationTestSuite) TestAndroidAgentVitals() {
 
 		host := getHost(personalHost.ID)
 		require.Equal(t, new("Fleet Mobile"), host.Carrier)
-		require.Nil(t, host.Roaming)
+		require.Equal(t, new(true), host.Roaming)
 		require.Nil(t, host.TelephonyInfos, "phone number and ICCID stay hidden")
 		require.Nil(t, host.IMEI)
 		require.Nil(t, host.MEID)
@@ -343,6 +338,7 @@ func (s *integrationTestSuite) TestAndroidAgentVitals() {
 		require.NoError(t, json.NewDecoder(deviceRes.Body).Decode(&deviceResp))
 		require.NoError(t, deviceRes.Body.Close())
 		require.Equal(t, new("Fleet Mobile"), deviceResp.Host.Carrier)
+		require.Equal(t, new(true), deviceResp.Host.Roaming)
 
 		// Removing the SIM reports an empty carrier, which replaces the old one.
 		putVitals(*personalHost.OrbitNodeKey, map[string]any{"carrier": ""}, http.StatusOK)

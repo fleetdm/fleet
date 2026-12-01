@@ -71,13 +71,10 @@ func TestClearPersonalVitals(t *testing.T) {
 	clearPersonalVitals(&vitals)
 	require.Equal(t, testAgentVitals{Count: new(int64(3)), Name: new("pixel")}, vitals)
 
-	roaming := AndroidAgentVitals{Roaming: new(true)}
-	roaming.ClearPersonal()
-	require.Nil(t, roaming.Roaming, "roaming reveals the owner's travel")
-
-	carrier := AndroidAgentVitals{Roaming: new(true), Carrier: new("Fleet Mobile")}
-	carrier.ClearPersonal()
-	require.Equal(t, new("Fleet Mobile"), carrier.Carrier, "the carrier is shown for personally owned hosts")
+	agentVitals := AndroidAgentVitals{Roaming: new(true), Carrier: new("Fleet Mobile")}
+	agentVitals.ClearPersonal()
+	require.Equal(t, AndroidAgentVitals{Roaming: new(true), Carrier: new("Fleet Mobile")}, agentVitals,
+		"roaming and carrier are shown for personally owned hosts")
 }
 
 func TestAndroidAgentVitalsJSON(t *testing.T) {

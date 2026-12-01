@@ -680,8 +680,12 @@ export const buildHostVitals = ({
   // IP addresses. Android hosts have them only once the Fleet Android agent
   // reports, so the rows are left out until then.
   const isDesktopHost = !isIosOrIpadosHost && !isAndroidHost;
+  // The card gets normalizeEmptyValues output, so an empty IP arrives as
+  // the empty-cell string.
+  const hasIp = (ip?: string) => !!ip && ip !== DEFAULT_EMPTY_CELL_VALUE;
   const hasAndroidAgentIps =
-    isAndroidHost && !!(vitalsData.primary_ip || vitalsData.public_ip);
+    isAndroidHost &&
+    (hasIp(vitalsData.primary_ip) || hasIp(vitalsData.public_ip));
   if (isDesktopHost || hasAndroidAgentIps) {
     vitals.push({
       sortKey: "Private IP address",

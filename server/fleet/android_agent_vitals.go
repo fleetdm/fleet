@@ -22,8 +22,8 @@ import (
 // predates it) doesn't clear it.
 type AndroidAgentVitals struct {
 	// Roaming is whether the device's cellular radio is registered on a
-	// roaming network. It reveals the owner's travel.
-	Roaming *bool `json:"roaming,omitempty" db:"roaming" csv:"-" personal:"hide"`
+	// roaming network.
+	Roaming *bool `json:"roaming,omitempty" db:"roaming" csv:"-"`
 	// Carrier is the name of the carrier that issued the default SIM, which
 	// AMAPI only reports for fully managed devices. An empty string means the
 	// device has no SIM.
