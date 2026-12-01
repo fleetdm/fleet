@@ -520,7 +520,7 @@ const SoftwareTitleDetailsPage = ({
         if (isMsStoreApp(appStore)) {
           return (
             <TooltipWrapper tipContent="Fleet installs the latest version available in the Microsoft Store.">
-              <span>Latest</span>
+              Latest
             </TooltipWrapper>
           );
         }

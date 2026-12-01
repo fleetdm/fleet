@@ -26,6 +26,7 @@ import {
   isSafeImagePreviewUrl,
 } from "pages/SoftwarePage/helpers";
 import paths from "router/paths";
+import { MICROSOFT_STORE_APP_URL } from "utilities/constants";
 import { getPathWithQueryParams, QueryParams } from "utilities/url";
 
 import OSIcon from "../../icons/OSIcon";
@@ -270,7 +271,7 @@ const SoftwareDetailsSummary = ({
   }app/id${appStoreId}`;
 
   const msStoreUrl = msStoreId
-    ? `https://apps.microsoft.com/detail/${msStoreId}`
+    ? `${MICROSOFT_STORE_APP_URL}${msStoreId}`
     : undefined;
 
   const actionOptions = buildActionOptions({

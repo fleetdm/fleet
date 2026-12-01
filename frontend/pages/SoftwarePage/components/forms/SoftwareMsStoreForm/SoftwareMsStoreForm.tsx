@@ -16,7 +16,10 @@ import {
   generateHelpText,
   getSelfServiceTooltip,
 } from "pages/SoftwarePage/helpers";
-import { LEARN_MORE_ABOUT_BASE_LINK } from "utilities/constants";
+import {
+  LEARN_MORE_ABOUT_BASE_LINK,
+  MICROSOFT_STORE_APP_URL,
+} from "utilities/constants";
 import {
   getMsStoreDefaultInstallScript,
   getMsStoreDefaultUninstallScript,
@@ -129,8 +132,8 @@ const SoftwareMsStoreForm = ({
                     url={`${LEARN_MORE_ABOUT_BASE_LINK}/microsoft-store-msix-apps`}
                     newTab
                   />{" "}
-                  E.g. &quot;9nrx63209r7b&quot; from
-                  &quot;https://apps.microsoft.com/detail/9nrx63209r7b&quot;.
+                  E.g. &quot;9nrx63209r7b&quot; from &quot;
+                  {MICROSOFT_STORE_APP_URL}9nrx63209r7b&quot;.
                 </>
               }
               {...getTextFieldProps("applicationID")}
