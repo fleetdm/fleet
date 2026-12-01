@@ -74,7 +74,7 @@ A guide shows the steps. The files a reader uploads to Fleet live in `docs/solut
 - **Tell the reader what to change.** They can't see the file in the guide, so name each value they need to replace and where it is (for example, "In the `installation-parameters` dictionary, replace `zscalertwo` with your cloud name"). Summarize what the file does in one sentence.
 - **Validate the file before you commit it.** Run `plutil -lint` on `.mobileconfig` files, and check that JSON and XML files parse.
 
-`articles/deploying-crowdstrike-with-fleet.md` keeps its macOS profiles in `docs/solutions/` this way, though it links to the folder instead of each file.
+`articles/deploying-crowdstrike-with-fleet.md` follows this pattern for its macOS profiles.
 
 ## Endmatter is not optional
 
