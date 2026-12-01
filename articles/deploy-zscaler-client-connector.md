@@ -40,66 +40,7 @@ Add the profiles before you add the macOS package. If Zscaler Client Connector i
 
 ### Allow the system extension and login items
 
-Save this as `zscaler-client-connector-extensions.mobileconfig`. It allows Zscaler's system extensions (Zscaler's team ID is `PCBCQZJ7S7`) and adds a managed login items rule so users can't turn off Zscaler's background items:
-
-```xml
-<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0">
-<dict>
-  <key>PayloadContent</key>
-  <array>
-    <dict>
-      <key>PayloadType</key>
-      <string>com.apple.system-extension-policy</string>
-      <key>PayloadIdentifier</key>
-      <string>com.example.zscaler.system-extension-policy</string>
-      <key>PayloadUUID</key>
-      <string>6A1D3E62-8C0B-4B0E-9F27-3E5D1B0C7A41</string>
-      <key>PayloadVersion</key>
-      <integer>1</integer>
-      <key>AllowUserOverrides</key>
-      <false/>
-      <key>AllowedTeamIdentifiers</key>
-      <array>
-        <string>PCBCQZJ7S7</string>
-      </array>
-    </dict>
-    <dict>
-      <key>PayloadType</key>
-      <string>com.apple.servicemanagement</string>
-      <key>PayloadIdentifier</key>
-      <string>com.example.zscaler.servicemanagement</string>
-      <key>PayloadUUID</key>
-      <string>0F4C8B1E-2D7A-4C55-8E3B-9A6F1D2C4B7E</string>
-      <key>PayloadVersion</key>
-      <integer>1</integer>
-      <key>Rules</key>
-      <array>
-        <dict>
-          <key>RuleType</key>
-          <string>TeamIdentifier</string>
-          <key>RuleValue</key>
-          <string>PCBCQZJ7S7</string>
-          <key>Comment</key>
-          <string>Zscaler</string>
-        </dict>
-      </array>
-    </dict>
-  </array>
-  <key>PayloadDisplayName</key>
-  <string>Zscaler Client Connector extensions</string>
-  <key>PayloadIdentifier</key>
-  <string>com.example.zscaler.extensions</string>
-  <key>PayloadType</key>
-  <string>Configuration</string>
-  <key>PayloadUUID</key>
-  <string>B3E7A9D4-5C21-4F8E-A6B0-7D1E2F3C4A59</string>
-  <key>PayloadVersion</key>
-  <integer>1</integer>
-</dict>
-</plist>
-```
+Download [`zscaler-client-connector-extensions.mobileconfig`](https://github.com/fleetdm/fleet/blob/main/docs/solutions/macos/configuration-profiles/zscaler-client-connector-extensions.mobileconfig). It allows Zscaler's system extensions (Zscaler's team ID is `PCBCQZJ7S7`) and adds a managed login items rule so users can't turn off Zscaler's background items.
 
 ### Optional: Add a VPN payload for packet filter or transparent proxy mode
 
@@ -118,48 +59,7 @@ Also turn on the option that keeps users from disabling on-demand VPN.
 
 ### Set the install parameters
 
-On macOS, Zscaler Client Connector reads its install parameters from the `com.zscaler.installparams` preference domain. Save this as `zscaler-client-connector-install-parameters.mobileconfig`, and replace `zscalertwo` and `example.com` with your cloud name and user domain:
-
-```xml
-<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0">
-<dict>
-  <key>PayloadContent</key>
-  <array>
-    <dict>
-      <key>PayloadType</key>
-      <string>com.zscaler.installparams</string>
-      <key>PayloadIdentifier</key>
-      <string>com.example.zscaler.installparams</string>
-      <key>PayloadUUID</key>
-      <string>C8D2F6A1-3B4E-4D7C-9E05-1A2B3C4D5E6F</string>
-      <key>PayloadVersion</key>
-      <integer>1</integer>
-      <key>installation-parameters</key>
-      <dict>
-        <key>cloudName</key>
-        <string>zscalertwo</string>
-        <key>userDomain</key>
-        <string>example.com</string>
-        <key>launchTray</key>
-        <string>1</string>
-      </dict>
-    </dict>
-  </array>
-  <key>PayloadDisplayName</key>
-  <string>Zscaler Client Connector install parameters</string>
-  <key>PayloadIdentifier</key>
-  <string>com.example.zscaler.installparams.profile</string>
-  <key>PayloadType</key>
-  <string>Configuration</string>
-  <key>PayloadUUID</key>
-  <string>D4E5F6A7-B8C9-4D0E-8F1A-2B3C4D5E6F70</string>
-  <key>PayloadVersion</key>
-  <integer>1</integer>
-</dict>
-</plist>
-```
+On macOS, Zscaler Client Connector reads its install parameters from the `com.zscaler.installparams` preference domain. Download [`zscaler-client-connector-install-parameters.mobileconfig`](https://github.com/fleetdm/fleet/blob/main/docs/solutions/macos/configuration-profiles/zscaler-client-connector-install-parameters.mobileconfig). In the `installation-parameters` dictionary, replace `zscalertwo` and `example.com` with your cloud name and user domain. The profile also sets `launchTray` to `1`, so Zscaler Client Connector opens after it installs.
 
 Zscaler expects every value as a string, including `1` and `0`. To add other options, like `policyToken` and `strictEnforcement`, see Zscaler's [supported parameters for macOS](https://help.zscaler.com/zscaler-client-connector/supported-parameters-zscaler-client-connector-macos).
 
@@ -263,7 +163,7 @@ Zscaler's installers download from the Admin Console, which requires a sign-in, 
 
 > **Note:** If you'd rather have Fleet download the installers, host them somewhere Fleet can reach without signing in, like an S3 bucket, and use `url` instead of `hash_sha256`.
 
-1. Save the two `.mobileconfig` files from [Add the macOS configuration profiles](#add-the-macos-configuration-profiles) in your repo, for example in `lib/macos/configuration-profiles/`.
+1. Save the two `.mobileconfig` files from [Add the macOS configuration profiles](#add-the-macos-configuration-profiles), with your changes, in your repo, for example in `lib/macos/configuration-profiles/`.
 2. Save the Windows install script from [Add the Windows package](#add-the-windows-package) as `lib/windows/scripts/zscaler-client-connector-install.ps1`.
 3. Create `lib/macos/software/zscaler-client-connector.package.yml`:
 
