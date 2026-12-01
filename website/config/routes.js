@@ -791,8 +791,8 @@ module.exports.routes = {
   'GET /cybersecurity': {
     action: 'view-cybersecurity',
     locals: {
-      pageTitleForMeta: 'Device management for cybersecurity',
-      pageDescriptionForMeta: 'See which AI agents and apps are running on every Mac, PC, and Linux machine, and check that your security controls are working. Device management built for security teams.',
+      pageTitleForMeta: 'Device management for cybersecurity companies',
+      pageDescriptionForMeta: 'AI-native device management for cybersecurity companies. See which AI agents and apps are running on every Mac, PC, and Linux machine, and check that your security controls are working.',
     }
   },
 
@@ -1645,6 +1645,7 @@ module.exports.routes = {
   'GET /learn-more-about/android-zero-touch': '/guides/android-zero-touch-enrollment',
   'GET /learn-more-about/fleet-5-upgrade': '/guides/upgrade-to-fleet-5',
   'GET /learn-more-about/fleet-5-migration': '/guides/upgrade-to-fleet-5',
+  'GET /learn-more-about/build-configuration-profiles-with-ai': '/guides/build-configuration-profiles-with-ai',
   'GET /learn-more-about/microsoft-store-msix-apps': '/guides/install-app-store-apps#supported-microsoft-store-apps',
   'GET /learn-more-about/fleetctl-trigger': '/guides/trigger-fleet-schedules-on-demand',
 

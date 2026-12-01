@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "1.7.11",
+      "version": "1.7.12",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'ag.zigz.GitFinder';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'ag.zigz.GitFinder' AND version_compare(bundle_short_version, '1.7.11') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'ag.zigz.GitFinder' AND version_compare(bundle_short_version, '1.7.12') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'ag.zigz.GitFinder' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://gitfinder.com/updates/GitFinder1_7_11.dmg",
+      "installer_url": "https://gitfinder.com/updates/GitFinder1_7_12.dmg",
       "install_script_ref": "7121bd8e",
       "uninstall_script_ref": "40eaa37a",
-      "sha256": "7e44b01f839cbf3004af918a18d4479b0962450c7befcf5785ca4c4d28906cce",
+      "sha256": "cdfa4866755809382c866ad8d7881be313ee62cc4ffdc01ce9b63aa432375d9c",
       "default_categories": [
         "Developer tools"
       ]
