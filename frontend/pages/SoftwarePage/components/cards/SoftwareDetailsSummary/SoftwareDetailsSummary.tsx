@@ -375,11 +375,7 @@ const SoftwareDetailsSummary = ({
               />
             )}
             {renderGitOpsIdDataSet("Google Play ID", googlePlayId)}
-            {renderGitOpsIdDataSet(
-              "Microsoft Store ID",
-              msStoreId,
-              msStoreUrl
-            )}
+            {renderGitOpsIdDataSet("Microsoft Store ID", msStoreId, msStoreUrl)}
           </dl>
           {headerPills && (
             <div className={`${baseClass}__header-pills`}>{headerPills}</div>

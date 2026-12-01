@@ -525,7 +525,9 @@ const SoftwareTitleDetailsPage = ({
         }
         if (isMsStoreApp) {
           return (
-            <MsStoreLatestVersionWithTooltip msStoreId={appStore.app_store_id} />
+            <MsStoreLatestVersionWithTooltip
+              msStoreId={appStore.app_store_id}
+            />
           );
         }
         return (

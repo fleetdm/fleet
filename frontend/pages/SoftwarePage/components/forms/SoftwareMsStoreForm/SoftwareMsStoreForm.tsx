@@ -177,7 +177,7 @@ const SoftwareMsStoreForm = ({
                 showSchemaButton={false}
                 installScriptHelpText="PowerShell runs as SYSTEM on the host. $MICROSOFT_STORE_ID and $PACKAGE_ID are populated with the app's store ID and package family name at install time."
                 postInstallScriptHelpText="Currently, PowerShell scripts are supported."
-                uninstallScriptHelpText="Currently, PowerShell scripts are supported."
+                uninstallScriptHelpText="$PACKAGE_ID is replaced with the app's package family name. Currently, PowerShell scripts are supported."
                 errors={{
                   preInstallQuery: getError("preInstallQuery"),
                   postInstallScript: getError("postInstallScript"),

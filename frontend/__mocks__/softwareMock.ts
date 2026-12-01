@@ -284,6 +284,31 @@ export const createMockAppStoreAppVersionAndroid = (
   ...overrides,
 });
 
+const DEFAULT_APP_STORE_APP_VERSION_MS_STORE_MOCK: IAppStoreAppVersion = {
+  id: 1,
+  name: "Default version",
+  app_store_id: "9NBHCS1LX4R0",
+  platform: "windows",
+  version: "Latest",
+  self_service: false,
+  status: {
+    installed: 0,
+    pending: 0,
+    failed: 0,
+  },
+  labels_include_any: null,
+  labels_include_all: null,
+  labels_exclude_any: null,
+  created_at: "2020-01-01T00:00:00.000Z",
+};
+
+export const createMockAppStoreAppVersionMsStore = (
+  overrides?: Partial<IAppStoreAppVersion>
+): IAppStoreAppVersion => ({
+  ...DEFAULT_APP_STORE_APP_VERSION_MS_STORE_MOCK,
+  ...overrides,
+});
+
 const DEFAULT_SOFTWARE_TITLE_DETAILS_MOCK: ISoftwareTitleDetails = {
   id: 1,
   name: "test.app",

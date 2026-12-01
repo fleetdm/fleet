@@ -720,10 +720,7 @@ export default {
   ) => {
     if ("platform" in formData) {
       if (formData.platform === "windows") {
-        return handleMsStoreForm(
-          teamId,
-          formData as ISoftwareMsStoreFormData
-        );
+        return handleMsStoreForm(teamId, formData as ISoftwareMsStoreFormData);
       }
       return handleAndroidForm(teamId, formData as ISoftwareAndroidFormData);
     }

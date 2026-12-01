@@ -77,7 +77,10 @@ const SoftwareAppStore = ({
     }
     if (platform === "windows") {
       return (
-        <SoftwareAppStoreMsStore currentTeamId={currentTeamId} router={router} />
+        <SoftwareAppStoreMsStore
+          currentTeamId={currentTeamId}
+          router={router}
+        />
       );
     }
     return (

@@ -70,7 +70,9 @@ export const getErrorMessage = (e: unknown): string | ReactElement => {
   }
 
   if (reason.toLowerCase().includes("already")) {
-    const alreadyAvailableMessage = formatAlreadyAvailableInstallMessage(reason);
+    const alreadyAvailableMessage = formatAlreadyAvailableInstallMessage(
+      reason
+    );
     if (alreadyAvailableMessage) {
       return alreadyAvailableMessage;
     }
