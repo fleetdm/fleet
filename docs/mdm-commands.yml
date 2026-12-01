@@ -2865,7 +2865,19 @@
       answer: |
         Content caching is turned on but isn't ready to serve content. Check `RegistrationStatus`, `RegistrationError`, and `Alerts` in the response. A cache that can't register with Apple won't serve devices.
   command: |
-    TODO
+    <?xml version="1.0" encoding="UTF-8"?>
+    <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+    <plist version="1.0">
+    <dict>
+        <key>Command</key>
+        <dict>
+            <key>RequestType</key>
+            <string>ContentCachingInformation</string>
+        </dict>
+        <key>CommandUUID</key>
+        <string>0001_ContentCachingInformation</string>
+    </dict>
+    </plist>
 
 - name: Request AirPlay mirroring
   platform: apple
