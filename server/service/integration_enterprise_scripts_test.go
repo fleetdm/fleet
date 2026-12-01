@@ -19,6 +19,9 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -2323,7 +2326,7 @@ func (s *integrationEnterpriseTestSuite) TestScriptCustomHostVitalsExecution() {
 	host := createOrbitEnrolledHost(t, "ubuntu", "vitals-exec-1", s.ds)
 	require.NoError(t, s.ds.MarkHostsSeen(ctx, []uint{host.ID}, time.Now()))
 
-	createVital := func(name string) uint {
+	createVital := func(name, value string) uint {
 		var resp fleet.CreateCustomHostVitalResponse
 		s.DoJSON("POST", "/api/latest/fleet/custom_host_vitals", fleet.CreateCustomHostVitalRequest{Name: name}, http.StatusOK, &resp)
 		id := resp.CustomHostVital.ID
@@ -2333,9 +2336,16 @@ func (s *integrationEnterpriseTestSuite) TestScriptCustomHostVitalsExecution() {
 				return err
 			})
 		})
+		if value != "" {
+			s.Do("PUT", fmt.Sprintf("/api/latest/fleet/hosts/%d/custom_host_vitals/%d", host.ID, id),
+				fleet.SetHostCustomHostVitalValueRequest{Value: value}, http.StatusOK)
+		}
 		return id
 	}
-	unset := createVital("Serial tag")
+	quotes := createVital("Desk", `Desk "A" 12`)
+	dollar := createVital("Cost", "Cost $100")
+	backtick := createVital("Owner", "Brayan`s Mac")
+	unset := createVital("Serial tag", "")
 
 	orbitFetchScript := func(execID string) fleet.OrbitGetScriptResponse {
 		var resp fleet.OrbitGetScriptResponse
@@ -2356,6 +2366,24 @@ func (s *integrationEnterpriseTestSuite) TestScriptCustomHostVitalsExecution() {
 			json.RawMessage(fmt.Sprintf(`{"orbit_node_key": %q}`, *host.OrbitNodeKey)), http.StatusOK, &resp)
 		return resp.Notifications.PendingScriptExecutionIDs
 	}
+
+	t.Run("the script receives each value exactly as set", func(t *testing.T) {
+		contents := fmt.Sprintf("echo \"[$FLEET_HOST_VITAL_%d]\"\necho \"[${FLEET_HOST_VITAL_%d}]\"\necho \"[$FLEET_HOST_VITAL_%d]\"\n",
+			quotes, dollar, backtick)
+		var runResp fleet.RunScriptResponse
+		s.DoJSON("POST", "/api/latest/fleet/scripts/run", fleet.HostScriptRequestPayload{HostID: host.ID, ScriptContents: contents}, http.StatusAccepted, &runResp)
+
+		fetched := orbitFetchScript(runResp.ExecutionID)
+		require.Nil(t, fetched.ExitCode)
+
+		path := filepath.Join(t.TempDir(), "script.sh")
+		require.NoError(t, os.WriteFile(path, []byte(fetched.ScriptContents), 0o600))
+		out, err := exec.Command("/bin/sh", path).CombinedOutput() //nolint:gosec // runs a script this test built
+		require.NoError(t, err, string(out))
+		require.Equal(t, "[Desk \"A\" 12]\n[Cost $100]\n[Brayan`s Mac]\n", string(out))
+
+		postResult(runResp.ExecutionID)
+	})
 
 	t.Run("a vital without a value fails the execution without wedging the queue", func(t *testing.T) {
 		var failResp fleet.RunScriptResponse

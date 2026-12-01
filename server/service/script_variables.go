@@ -21,26 +21,32 @@ const (
 	noPlatformMsg           = "There is no platform for this host. Fleet couldn't populate Fleet variables."
 )
 
-// maybeExpandScriptFleetVariables resolves supported $FLEET_VAR_* references in
-// contents for the given host. Values are defined in a preamble, or escaped and
-// substituted for Python, so a value is never parsed as script source. It
-// returns the expanded contents, or a non-empty failureMessage when a variable
-// can't be resolved for this host (one line per failing variable).
+// expandScriptHostValues resolves supported $FLEET_VAR_* and
+// $FLEET_HOST_VITAL_* references in contents for the given host. Values are
+// defined in a preamble, or escaped and substituted for Python, so a value is
+// never parsed as script source. It returns the expanded contents, or a
+// non-empty failureMessage when a variable can't be resolved for this host
+// (one line per failing variable).
+//
+// Callers expand secrets first: these values are end-user-influenced (IdP
+// data, per-host values), so any $FLEET_SECRET_* text they carry must stay
+// literal.
 //
 // Unsupported variable names are left untouched, since validation rejects them
 // in new content and content saved before validation shipped must keep working.
 // On the Python path that holds except for an unsupported name that extends a
 // supported one (e.g. $FLEET_VAR_HOST_UUID_LEGACY), whose prefix
 // variables.Replace rewrites along with the supported variable.
-func (svc *Service) maybeExpandScriptFleetVariables(ctx context.Context, host *fleet.Host, contents string) (expanded string, failureMessage string, err error) {
+func (svc *Service) expandScriptHostValues(ctx context.Context, host *fleet.Host, contents string) (expanded string, failureMessage string, err error) {
 	fleetVars := variables.Find(contents)
-	if len(fleetVars) == 0 {
+	vitalIDs := fleet.FindCustomHostVitalIDs(contents)
+	if len(fleetVars) == 0 && len(vitalIDs) == 0 {
 		return contents, "", nil
 	}
 
 	// defensive re-check in case variable-bearing content slipped past upload
 	// validation (e.g. saved before validation shipped, or the license expired)
-	if !license.IsPremium(ctx) {
+	if len(fleetVars) > 0 && !license.IsPremium(ctx) {
 		return "", "Fleet couldn't run this script because it uses variables, which require a Fleet Premium license.", nil
 	}
 
@@ -50,7 +56,7 @@ func (svc *Service) maybeExpandScriptFleetVariables(ctx context.Context, host *f
 			supported = append(supported, v)
 		}
 	}
-	if len(supported) == 0 {
+	if len(supported) == 0 && len(vitalIDs) == 0 {
 		return contents, "", nil
 	}
 
@@ -67,7 +73,8 @@ func (svc *Service) maybeExpandScriptFleetVariables(ctx context.Context, host *f
 		return nil
 	}
 
-	resolved := make(map[string]string, len(supported))
+	// keyed by full variable name so Fleet variables and custom host vitals share one map
+	resolved := make(map[string]string, len(supported)+len(vitalIDs))
 	hostIDForUUIDCache := map[string]uint{host.UUID: host.ID}
 	var ndesCA *fleet.NDESSCEPProxyCA
 	for _, v := range supported {
@@ -115,12 +122,21 @@ func (svc *Service) maybeExpandScriptFleetVariables(ctx context.Context, host *f
 			value = idpValue
 		}
 
+		name := fleet.ServerVarPrefix + v
 		// a NUL silently truncates the line for the interpreter
 		if strings.ContainsRune(value, 0) {
-			_ = fail(nulValueMsg(v))
+			_ = fail(nulValueMsg(name))
 			continue
 		}
-		resolved[v] = value
+		resolved[name] = value
+	}
+
+	if len(vitalIDs) > 0 {
+		vitalFailures, err := svc.resolveScriptCustomHostVitals(ctx, host.ID, vitalIDs, resolved)
+		if err != nil {
+			return "", "", err
+		}
+		failures = append(failures, vitalFailures...)
 	}
 
 	if ndesCA != nil && len(failures) == 0 {
@@ -139,7 +155,7 @@ func (svc *Service) maybeExpandScriptFleetVariables(ctx context.Context, host *f
 		if failure != "" {
 			return "", failure, nil
 		}
-		resolved[string(fleet.FleetVarNDESSCEPChallenge)] = challenge
+		resolved[fleet.ServerVarPrefix+string(fleet.FleetVarNDESSCEPChallenge)] = challenge
 	}
 
 	if len(failures) > 0 {
@@ -150,10 +166,20 @@ func (svc *Service) maybeExpandScriptFleetVariables(ctx context.Context, host *f
 	}
 
 	if dialect == variables.DialectPython {
+		contents = fleet.MaybeExpand(contents, func(name string, _, _ int) (string, bool) {
+			if !strings.HasPrefix(name, fleet.CustomHostVitalPrefix) {
+				return "", false
+			}
+			value, ok := resolved[name]
+			if !ok {
+				return "", false
+			}
+			return variables.PythonEscape(value), true
+		})
 		// supported is longest-first from variables.Find, which keeps a shorter
 		// name from matching inside a longer token that contains it
 		for _, name := range supported {
-			value, ok := resolved[name]
+			value, ok := resolved[fleet.ServerVarPrefix+name]
 			if !ok {
 				continue
 			}
@@ -184,38 +210,49 @@ func (svc *Service) scriptNDESChallenge(ctx context.Context, ca fleet.NDESSCEPPr
 	case err != nil:
 		return "", scep.NDESChallengeErrorToScriptDetail(err), nil
 	case strings.ContainsRune(challenge, 0):
-		return "", nulValueMsg(string(fleet.FleetVarNDESSCEPChallenge)), nil
+		return "", nulValueMsg(fleet.ServerVarPrefix + string(fleet.FleetVarNDESSCEPChallenge)), nil
 	}
 	return challenge, "", nil
 }
 
-func (svc *Service) expandScriptCustomHostVitals(ctx context.Context, hostID uint, contents string) (expanded string, failureMessage string, err error) {
-	expanded, err = svc.ds.ExpandCustomHostVitals(ctx, hostID, contents)
-	if missing, ok := errors.AsType[*fleet.MissingCustomHostVitalValueError](err); ok {
-		return "", missing.Error(), nil
+// resolveScriptCustomHostVitals adds the host's value for each referenced
+// custom host vital to resolved, and returns a failure line for the vitals it
+// couldn't resolve.
+func (svc *Service) resolveScriptCustomHostVitals(ctx context.Context, hostID uint, vitalIDs []uint, resolved map[string]string) ([]string, error) {
+	hostVitals, err := svc.ds.GetHostCustomHostVitals(ctx, hostID)
+	if err != nil {
+		return nil, ctxerr.Wrap(ctx, err, "get custom host vitals for script")
 	}
-	return expanded, "", err
-}
+	byID := make(map[uint]fleet.HostCustomHostVital, len(hostVitals))
+	for _, v := range hostVitals {
+		byID[v.CustomHostVitalID] = v
+	}
 
-// Fleet variables expand last: their values are end-user-influenced (IdP data),
-// so any $FLEET_SECRET_* or $FLEET_HOST_VITAL_* text they carry must stay literal.
-func (svc *Service) expandScriptHostValues(ctx context.Context, host *fleet.Host, contents string) (expanded string, failureMessage string, err error) {
-	expanded, failureMessage, err = svc.expandScriptCustomHostVitals(ctx, host.ID, contents)
-	if err != nil {
-		return "", "", ctxerr.Wrap(ctx, err, "expand custom host vitals")
+	var failures []string
+	missing := &fleet.MissingCustomHostVitalValueError{}
+	for _, id := range vitalIDs {
+		vital := byID[id]
+		// an empty value counts as unset, same as for profiles
+		if vital.Value == "" {
+			missing.MissingIDs = append(missing.MissingIDs, id)
+			missing.MissingNames = append(missing.MissingNames, vital.Name)
+			continue
+		}
+		name := fmt.Sprintf("%s%d", fleet.CustomHostVitalPrefix, id)
+		if strings.ContainsRune(vital.Value, 0) {
+			failures = append(failures, nulValueMsg(name))
+			continue
+		}
+		resolved[name] = vital.Value
 	}
-	if failureMessage != "" {
-		return "", failureMessage, nil
+	if len(missing.MissingIDs) > 0 {
+		failures = append(failures, missing.Error())
 	}
-	expanded, failureMessage, err = svc.maybeExpandScriptFleetVariables(ctx, host, expanded)
-	if err != nil {
-		return "", "", ctxerr.Wrap(ctx, err, "expand fleet variables")
-	}
-	return expanded, failureMessage, nil
+	return failures, nil
 }
 
 func nulValueMsg(name string) string {
-	return fmt.Sprintf("The value for $FLEET_VAR_%s contains an invalid character. Fleet couldn't populate it.", name)
+	return fmt.Sprintf("The value for $%s contains an invalid character. Fleet couldn't populate it.", name)
 }
 
 // scriptFleetVarDialect returns the interpreter to write the preamble for, or a

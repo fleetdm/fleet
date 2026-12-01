@@ -1,0 +1,1 @@
+- Fixed custom host vital values containing `$`, quotes, or backticks changing or breaking scripts; scripts now receive the value exactly as set.
