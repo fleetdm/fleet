@@ -2149,7 +2149,7 @@ func validateSMTPPasswordForNewDestination(incoming *fleet.SMTPSettings, old fle
 	}
 	if merged.SMTPServer != old.SMTPServer || merged.SMTPPort != old.SMTPPort ||
 		merged.SMTPUserName != old.SMTPUserName || merged.SMTPAuthenticationType != old.SMTPAuthenticationType {
-		invalid.Append("smtp_settings.password", "must be provided when changing server, port, user_name, or authentication_type")
+		invalid.Append("smtp_settings.password", "smtp_settings.password must be provided when changing server, port, user_name, or authentication_type")
 	}
 }
 

@@ -4771,6 +4771,10 @@ func TestValidateSMTPPasswordForNewDestination(t *testing.T) {
 			invalid := &fleet.InvalidArgumentError{}
 			validateSMTPPasswordForNewDestination(&incoming, stored, &merged, invalid)
 			require.Equal(t, c.invalid, invalid.HasErrors())
+			if c.invalid {
+				// The UI and fleetctl show only the reason, so it must name the field.
+				require.Contains(t, invalid.Invalid()[0]["reason"], "smtp_settings.password must be provided")
+			}
 		})
 	}
 
