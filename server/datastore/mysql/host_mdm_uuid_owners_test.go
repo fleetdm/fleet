@@ -374,8 +374,9 @@ func testWindowsMDMEmptyUUIDNeverMatchesUnlinkedEnrollment(t *testing.T, ds *Dat
 		assert.Empty(t, pendingWipes)
 		for _, h := range hosts {
 			cmds, _, meta, err := ds.ListMDMCommands(ctx, fleet.TeamFilter{User: test.UserAdmin}, &fleet.MDMCommandListOptions{
-				ListOptions: fleet.ListOptions{PerPage: 100, IncludeMetadata: true},
-				Filters:     fleet.MDMCommandFilters{HostIdentifier: h.Hostname},
+				PerPage:         100,
+				IncludeMetadata: true,
+				Filters:         fleet.MDMCommandFilters{HostIdentifier: h.Hostname},
 			})
 			require.NoError(t, err)
 			assert.Empty(t, cmds, "host UUID %q", h.UUID)
