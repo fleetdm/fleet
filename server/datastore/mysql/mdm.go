@@ -822,14 +822,17 @@ FROM (
 		// Matches include and exclude label targets alike. Profile UUIDs are
 		// unique across platforms, so one IN list covers all profile tables.
 		stmt += `
-	AND profile_uuid IN (
-		SELECT COALESCE(apple_profile_uuid, windows_profile_uuid, android_profile_uuid)
-		FROM mdm_configuration_profile_labels
-		WHERE label_id = ?
-		UNION
-		SELECT apple_declaration_uuid
-		FROM mdm_declaration_labels
-		WHERE label_id = ?
+	AND (
+        profile_uuid IN (
+                SELECT COALESCE(apple_profile_uuid, windows_profile_uuid, android_profile_uuid)
+                FROM mdm_configuration_profile_labels
+                WHERE label_id = ?
+        )
+        OR profile_uuid IN (
+                SELECT apple_declaration_uuid
+                FROM mdm_declaration_labels
+                WHERE label_id = ?
+        )
 	)`
 		args = append(args, *labelID, *labelID)
 	}
