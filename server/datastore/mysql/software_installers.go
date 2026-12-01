@@ -2916,6 +2916,8 @@ func (ds *Datastore) getLatestUpcomingInstall(ctx context.Context, hostID, insta
 SELECT
 	execution_id,
 	'pending_install' AS status,
+	'pending_install' AS execution_status,
+	created_at,
 	updated_at,
 	payload->'$.override_pre_install_query' IS TRUE AS override_pre_install_query
 FROM
@@ -2944,6 +2946,8 @@ func (ds *Datastore) getLatestPastInstall(ctx context.Context, hostID, installer
 SELECT
 	execution_id,
 	status,
+	execution_status,
+	created_at,
 	updated_at,
 	override_pre_install_query
 FROM
@@ -3818,7 +3822,7 @@ WHERE global_or_team_id = ? AND title_id = ? AND NOT (fleet_maintained_app_id <=
 						if errors.Is(err, sql.ErrNoRows) {
 							return ctxerr.Wrap(ctx, &fleet.BadRequestError{
 								Message: fmt.Sprintf(
-									"Couldn't edit %q: specified version is not available. Available versions are listed in the Fleet UI under Actions > Edit software.",
+									"Couldn't edit %q: specified version is not available. Available versions are listed in the Fleet UI under Actions > Versions.",
 									installer.Filename,
 								),
 							})

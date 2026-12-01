@@ -240,6 +240,53 @@ func (s *integrationMDMTestSuite) TestDeviceChannelIDCannotTakeUserChannelID() {
 	}
 }
 
+func (s *integrationMDMTestSuite) TestAuthenticateOnUserChannel() {
+	t := s.T()
+	ctx := t.Context()
+
+	device := mdmtest.NewTestMDMClientAppleDirect(mdmtest.AppleEnrollInfo{
+		SCEPChallenge: s.scepChallenge,
+		SCEPURL:       s.server.URL + apple_mdm.SCEPPath,
+		MDMURL:        s.server.URL + apple_mdm.MDMPath,
+	}, "MacBookPro16,1")
+	require.NoError(t, device.Enroll())
+	require.NoError(t, device.UserEnroll())
+	host, err := s.ds.HostByIdentifier(ctx, device.UUID)
+	require.NoError(t, err)
+	s.Do("POST", fmt.Sprintf("/api/latest/fleet/hosts/%d/lock", host.ID), nil, http.StatusOK)
+
+	type hostState struct {
+		HardwareSerial string `db:"hardware_serial"`
+		IsPersonal     bool   `db:"is_personal_enrollment"`
+		LockRef        string `db:"lock_ref"`
+	}
+	readHostState := func() hostState {
+		var st hostState
+		mysqltest.ExecAdhocSQL(t, s.ds, func(q sqlx.ExtContext) error {
+			return sqlx.GetContext(ctx, q, &st, `
+				SELECT h.hardware_serial, hm.is_personal_enrollment, COALESCE(hma.lock_ref, '') AS lock_ref
+				FROM hosts h
+				JOIN host_mdm hm ON hm.host_id = h.id
+				LEFT JOIN host_mdm_actions hma ON hma.host_id = h.id
+				WHERE h.id = ?`, host.ID)
+		})
+		return st
+	}
+	before := readHostState()
+	require.NotEmpty(t, before.LockRef)
+
+	device.SerialNumber = mdmtest.RandSerialNumber()
+	device.EnrollInfo.MDMURL = s.server.URL + apple_mdm.MDMPath + "?" + apple_mdm.FleetPersonalEnrollmentKey + "=1"
+	require.ErrorContains(t, device.UserChannelAuthenticate(), "400")
+
+	require.Equal(t, before, readHostState())
+	var n int
+	mysqltest.ExecAdhocSQL(t, s.ds, func(q sqlx.ExtContext) error {
+		return sqlx.GetContext(ctx, q, &n, `SELECT COUNT(*) FROM nano_devices WHERE id = ?`, device.UUID+":"+device.UserUUID)
+	})
+	require.Zero(t, n)
+}
+
 func (s *integrationMDMTestSuite) TestGetBootstrapToken() {
 	// see https://developer.apple.com/documentation/devicemanagement/get_bootstrap_token
 	t := s.T()

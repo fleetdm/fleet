@@ -16,7 +16,7 @@ Pick the guide for the AI tool your organization already uses.
 
 ## Prerequisites
 
-- Fleet Premium 4.95 or later. Fleet 4.95 is [coming soon](https://github.com/fleetdm/fleet/issues/44448). The MCP server is built in, at `/api/v1/fleet/mcp`.
+- Fleet Premium 4.95 or later. The MCP server is built in, at `/api/v1/fleet/mcp`.
 - A Fleet admin account, to create an API-only user for your AI tool.
 - To request changes from chat: a Fleet GitOps repository on GitHub, created with [`fleetctl new`](https://github.com/fleetdm/fleet/blob/main/cmd/fleetctl/fleetctl/templates/new/README.md).
 

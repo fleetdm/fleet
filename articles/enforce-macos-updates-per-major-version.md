@@ -106,9 +106,9 @@ Update `TargetOSVersion` to the minimum patch you want to enforce and `TargetLoc
 1. Go to **Controls** > **OS settings**.
 2. Click **Add profile**.
 3. Upload `macos-15-update-enforcement.json`.
-4. Set **Display name** to something descriptive, like `macOS 15 update enforcement`.
-5. Under **Target**, select **Include any** and choose the `macOS 15 update` label.
-6. Click **Save**.
+4. Set **Name** to something descriptive, like `macOS 15 update enforcement`.
+5. Click **Edit targets**, select **Custom**, select **Include any**, and choose the `macOS 15 update` label. Click **Done**.
+6. Click **Add profile**.
 7. Repeat for `macos-26-update-enforcement.json`, targeting the `macOS 26 update` label.
 
 ### Using GitOps

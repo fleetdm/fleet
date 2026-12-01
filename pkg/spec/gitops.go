@@ -203,6 +203,7 @@ type GitOpsControls struct {
 	MacOSUpdates   any                     `json:"macos_updates"`
 	IOSUpdates     any                     `json:"ios_updates"`
 	IPadOSUpdates  any                     `json:"ipados_updates"`
+	TvOSUpdates    any                     `json:"tvos_updates"`
 	MacOSSettings  any                     `json:"apple_settings" removedkey:"macos_settings"`
 	MacOSSetup     *fleet.GitOpsMacOSSetup `json:"setup_experience" removedkey:"macos_setup"`
 	MacOSMigration any                     `json:"macos_migration"`
@@ -235,7 +236,7 @@ type GitOpsControls struct {
 
 func (c GitOpsControls) Set() bool {
 	return c.MacOSUpdates != nil || c.IOSUpdates != nil ||
-		c.IPadOSUpdates != nil || c.MacOSSettings != nil ||
+		c.IPadOSUpdates != nil || c.TvOSUpdates != nil || c.MacOSSettings != nil ||
 		c.MacOSSetup != nil || c.MacOSMigration != nil ||
 		c.WindowsUpdates != nil || c.WindowsSettings != nil || c.WindowsEnabledAndConfigured != nil ||
 		c.WindowsMigrationEnabled != nil || c.EnableDiskEncryption != nil || c.EnableRecoveryLockPassword != nil ||
@@ -1637,7 +1638,8 @@ func validateOSUpdatesProfileConflict(controls GitOpsControls) error {
 	macOSConfigured := osUpdatesConfigured[fleet.AppleOSUpdateSettings](controls.MacOSUpdates)
 	iOSConfigured := osUpdatesConfigured[fleet.AppleOSUpdateSettings](controls.IOSUpdates)
 	iPadOSConfigured := osUpdatesConfigured[fleet.AppleOSUpdateSettings](controls.IPadOSUpdates)
-	if macOSConfigured || iOSConfigured || iPadOSConfigured {
+	tvOSConfigured := osUpdatesConfigured[fleet.AppleOSUpdateSettings](controls.TvOSUpdates)
+	if macOSConfigured || iOSConfigured || iPadOSConfigured || tvOSConfigured {
 		macOSSettings, _ := controls.MacOSSettings.(fleet.GitOpsMacOSSettings)
 		for _, profile := range macOSSettings.CustomSettings {
 			contains, err := profileFileContains(profile.Path, apple_mdm.DeclarationTypeSoftwareUpdate)
@@ -1904,6 +1906,76 @@ func expandGlobPattern(pattern string, baseDir string, entityType string, opts G
 	return result, nil
 }
 
+// checkGlobBaseDir returns an error if the directory part of a glob pattern
+// (which may itself contain glob metacharacters) matches no existing directory.
+func checkGlobBaseDir(pattern string, baseDir string, entityType string) error {
+	// A {a,b} group can span the last separator ("{reports/*.yml,policies/*.yml}"),
+	// so each alternative is split into its own directory pattern.
+	var dirPatterns []string
+	for _, alt := range expandBraceAlternatives(filepath.ToSlash(pattern)) {
+		dirPattern := filepath.Dir(resolveApplyRelativePath(baseDir, alt))
+		matches, err := doublestar.FilepathGlob(dirPattern)
+		if err != nil {
+			return fmt.Errorf("invalid glob pattern %q: %w", pattern, err)
+		}
+		for _, match := range matches {
+			if info, err := os.Stat(match); err == nil && info.IsDir() {
+				return nil
+			}
+		}
+		dirPatterns = append(dirPatterns, fmt.Sprintf("%q", dirPattern))
+	}
+	return fmt.Errorf(`%s "paths" %q matched no files: no directory matches %s`, entityType, pattern, strings.Join(dirPatterns, " or "))
+}
+
+// expandBraceAlternatives returns one pattern per alternative of each {a,b}
+// group in pattern. A pattern without a complete group is returned as is.
+func expandBraceAlternatives(pattern string) []string {
+	depth, start := 0, 0
+	var commas []int
+	for i := 0; i < len(pattern); i++ {
+		switch pattern[i] {
+		case '\\':
+			i++
+		case '[':
+			// Braces and commas inside a character class are literal.
+			for j := i + 1; j < len(pattern); j++ {
+				if pattern[j] == '\\' {
+					j++
+				} else if pattern[j] == ']' {
+					i = j
+					break
+				}
+			}
+		case '{':
+			if depth == 0 {
+				start, commas = i, nil
+			}
+			depth++
+		case ',':
+			if depth == 1 {
+				commas = append(commas, i)
+			}
+		case '}':
+			if depth == 0 {
+				continue
+			}
+			depth--
+			if depth > 0 {
+				continue
+			}
+			bounds := append(append([]int{start}, commas...), i)
+			var out []string
+			for j := 1; j < len(bounds); j++ {
+				alt := pattern[:start] + pattern[bounds[j-1]+1:bounds[j]] + pattern[i+1:]
+				out = append(out, expandBraceAlternatives(alt)...)
+			}
+			return out
+		}
+	}
+	return []string{pattern}
+}
+
 // expandBaseItems validates path/paths fields on each entity (e.g. Label), expands glob
 // patterns in "paths" entries, and returns a flat list where every entity with
 // a file reference has only Path set (resolved to an absolute path). Entities
@@ -1976,6 +2048,14 @@ func expandBaseItems[T any, PT interface {
 				continue
 			}
 			if len(expanded) == 0 {
+				// A missing directory is almost always a typo; treating it as an
+				// empty list would delete every existing entity of this type. An
+				// existing empty directory is a legitimate placeholder (the
+				// `fleetctl new` scaffold globs over .gitkeep-only folders).
+				if err := checkGlobBaseDir(*baseItem.Paths, baseDir, entityType); err != nil {
+					errs = append(errs, err)
+					continue
+				}
 				opts.LogFn("[!] glob pattern %q matched no %s files\n", *baseItem.Paths, entityType)
 				continue
 			}
@@ -2125,6 +2205,15 @@ func parsePolicies(top map[string]json.RawMessage, result *GitOps, baseDir strin
 	var policies []Policy
 	if err := json.Unmarshal(policiesRaw, &policies); err != nil {
 		return multierror.Append(multiError, MaybeParseTypeError(filePath, []string{"policies"}, err))
+	}
+
+	for i, policy := range policies {
+		if policy.Path == nil && policy.Paths == nil {
+			continue
+		}
+		if policy.LabelsIncludeAny != nil || policy.LabelsExcludeAny != nil {
+			multiError = multierror.Append(multiError, fmt.Errorf("%s: policies[%d]: set labels_include_any and labels_exclude_any in the policy file, not on the file reference", filePath, i))
+		}
 	}
 
 	// make an index of all FMAs by slug

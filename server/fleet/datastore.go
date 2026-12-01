@@ -993,9 +993,10 @@ type Datastore interface {
 	// CreateIntermediateInstallFailureRecord creates a completed failure record for an
 	// installation attempt that will be retried, while keeping the original pending.
 	// It returns a deterministic execution ID for the failure record (unique per base
-	// install UUID and retry ordinal) to support idempotency. This method is for
-	// persistence/bookkeeping only and must not be used to trigger user-visible side effects.
-	CreateIntermediateInstallFailureRecord(ctx context.Context, result *HostSoftwareInstallResultPayload) (string, error)
+	// install UUID and retry ordinal) to support idempotency, and the original install it
+	// copied from. This method is for persistence/bookkeeping only and must not be used to
+	// trigger user-visible side effects.
+	CreateIntermediateInstallFailureRecord(ctx context.Context, result *HostSoftwareInstallResultPayload) (string, *HostSoftwareInstallerResult, error)
 
 	// Software categories — per-fleet, user-managed categories used to group
 	// software (e.g. for the self-service UI).
@@ -1463,6 +1464,10 @@ type Datastore interface {
 	// not the label matches. The time parameter is the timestamp to save with the query execution.
 	RecordLabelQueryExecutions(ctx context.Context, host *Host, results map[uint]*bool, t time.Time, deferredSaveHost bool) error
 
+	// RecordLabelQueryExecutionsWithChanges is RecordLabelQueryExecutions, also reporting whether any label membership
+	// row was added or removed.
+	RecordLabelQueryExecutionsWithChanges(ctx context.Context, host *Host, results map[uint]*bool, t time.Time, deferredSaveHost bool) (membershipChanged bool, err error)
+
 	// SaveHostUsers updates the user list of a host.
 	// The update consists of deleting existing entries that are not in the given `users`
 	// slice, updating existing entries and inserting new entries.
@@ -1882,7 +1887,7 @@ type Datastore interface {
 
 	// IngestMDMAppleDevicesFromDEPSync creates new Fleet host records for MDM-enrolled devices that are
 	// not already enrolled in Fleet. It returns the number of hosts created, and an error.
-	IngestMDMAppleDevicesFromDEPSync(ctx context.Context, devices []godep.Device, abmTokenID uint, macOSTeam, iosTeam, ipadTeam *Team) (int64, error)
+	IngestMDMAppleDevicesFromDEPSync(ctx context.Context, devices []godep.Device, abmTokenID uint, defaultTeams ABDefaultTeams) (int64, error)
 
 	// SetHostMDMMigrationCompleted sets a host's DEP record's migration as having completed by setting the
 	// completed migration timestamp equal to the migration deadline timestamp. Once set, the host is no
@@ -1941,6 +1946,14 @@ type Datastore interface {
 
 	// GetHostDEPAssignmentsBySerial returns the DEP assignment for the host with the specified serial number.
 	GetHostDEPAssignmentsBySerial(ctx context.Context, serial string) ([]*HostDEPAssignment, error)
+
+	// SetHostDEPAssignmentsDeviceFamily records the device_family Apple Business reported for the serials assigned
+	// through the Apple Business token.
+	SetHostDEPAssignmentsDeviceFamily(ctx context.Context, abmTokenID uint, deviceFamily string, serials []string) error
+
+	// ListDEPSerialsWithDeviceFamily returns the serials, among the ones provided, that Apple Business reported with
+	// the device family.
+	ListDEPSerialsWithDeviceFamily(ctx context.Context, deviceFamily string, serials []string) ([]string, error)
 
 	// GetHostDEPAssignmentsByHostIDs returns the DEP assignments for the hosts with the specified host IDs,
 	// and deleted_at IS NULL.
@@ -2441,6 +2454,17 @@ type Datastore interface {
 	// assistant for a team or no team, as registered with the ABM token
 	// represented by the organization name.
 	GetMDMAppleDefaultSetupAssistant(ctx context.Context, teamID *uint, abmTokenOrgName string) (profileUUID string, updatedAt time.Time, err error)
+
+	// GetMDMAppleSetupAssistantTvOSProfileUUID returns the profile UUID Apple TVs are assigned in place of the
+	// team's custom (or default) setup assistant profile registered with the Apple Business token. It returns nil if it hasn't
+	// been worked out since that profile was last registered, and an empty string if Apple TVs use the same profile.
+	GetMDMAppleSetupAssistantTvOSProfileUUID(ctx context.Context, teamID *uint, custom bool, abmTokenOrgName string) (*string, error)
+
+	// SetMDMAppleSetupAssistantTvOSProfileUUID stores the profile UUID Apple TVs are assigned in place of
+	// mainProfileUUID, the team's custom (or default) setup assistant profile registered with the Apple Business token. It
+	// stores nothing if that profile has been registered again since, because the value was worked out from the
+	// one it replaced.
+	SetMDMAppleSetupAssistantTvOSProfileUUID(ctx context.Context, teamID *uint, custom bool, mainProfileUUID, tvOSProfileUUID, abmTokenOrgName string) error
 
 	// GetMatchingHostSerials receives a list of serial numbers and returns
 	// a map that only contains the serials that have a matching row in the `hosts` table.
@@ -4105,6 +4129,11 @@ type Datastore interface {
 	// enrollment has no live secret, or when the last push failed on the device.
 	WindowsMDMEnrollSecretPushed(ctx context.Context, enrollmentID uint, pushLocURI string) (bool, error)
 
+	// MDMWindowsEnrollSecretPolicySentSinceDelete reports whether a command targeting installLocURI that carries policyLocURI (a
+	// fleetd install that sent the enroll secret through the registry) is queued for the Windows MDM enrollment or was accepted by its
+	// device, and is newer than the enrollment's last command targeting policyLocURI.
+	MDMWindowsEnrollSecretPolicySentSinceDelete(ctx context.Context, enrollmentID uint, installLocURI, policyLocURI string) (bool, error)
+
 	// /////////////////////////////////////////////////////////////////////////////
 	// Custom host vitals
 	CreateCustomHostVital(ctx context.Context, name string) (CustomHostVital, error)
@@ -5080,6 +5109,12 @@ func (c *SecretUsedError) Error() string {
 			c.SecretName, c.Entity.TeamName,
 		)
 	}
+	if c.Entity.Type == "software_package" {
+		return fmt.Sprintf(
+			"%s is used by the %q software in the %q fleet. Please edit or delete the software and try again.",
+			c.SecretName, c.Entity.Name, c.Entity.TeamName,
+		)
+	}
 	return fmt.Sprintf(
 		"%s is used by the %q configuration profile in the %q fleet. Please delete the configuration profile and try again.",
 		c.SecretName, c.Entity.Name, c.Entity.TeamName,
@@ -5088,7 +5123,8 @@ func (c *SecretUsedError) Error() string {
 
 // EntityUsingSecret describes the entity using a secret variable.
 type EntityUsingSecret struct {
-	// Type is the entity type, "script", "apple_profile", "apple_declaration", or "windows_profile".
+	// Type is the entity type, "script", "apple_profile", "apple_declaration",
+	// "windows_profile", "software_package", or "host_name_template".
 	Type string
 	// Name is the name of the entity.
 	Name string

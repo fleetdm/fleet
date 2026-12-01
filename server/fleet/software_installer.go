@@ -494,6 +494,12 @@ type HostLastInstallData struct {
 	ExecutionID string `db:"execution_id"`
 	// Status is the status of the installation on the host.
 	Status *SoftwareInstallerStatus `db:"status"`
+	// ExecutionStatus is Status without the removed = 1 check, so the install has its result
+	// instead of nil. Software inventory, package replacement and installer deletion set
+	// removed = 1. Not set when listing many hosts at once.
+	ExecutionStatus *SoftwareInstallerStatus `db:"execution_status"`
+	// CreatedAt is when the install request was created. Not set when listing many hosts at once.
+	CreatedAt time.Time `db:"created_at"`
 	// UpdatedAt is when the install record was last updated. For a completed install
 	// this reflects when it reached its terminal status (e.g. installed), which is what
 	// requests the host refetch; it is used to throttle continuous policy automation
@@ -1531,10 +1537,9 @@ func BatchSoftwareInstallerRetryInterval() time.Duration {
 	return defaultInterval
 }
 
-// SoftwareInstallAttemptCounter counts failed software install attempts per host and
-// installer.
+// SoftwareInstallAttemptCounter counts software install attempts per host and installer.
 type SoftwareInstallAttemptCounter interface {
-	// RecordAttempt counts one failed attempt and returns the running count. It sets
+	// RecordAttempt counts one attempt and returns the running count. It sets
 	// the key to expire after expireIn, so the count clears when the key expires.
 	RecordAttempt(ctx context.Context, hostID uint, softwareInstallerID uint, expireIn time.Duration) (int, error)
 	// CountAttempts returns the current count without recording anything, and 0 when
