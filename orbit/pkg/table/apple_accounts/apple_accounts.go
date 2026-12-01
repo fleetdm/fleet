@@ -54,7 +54,7 @@ const schemaCheckQuery = `SELECT (SELECT count(*) FROM sqlite_schema WHERE type 
 // lets Generate detect a crafted table with more rows than maxAccounts.
 var appleAccountQuery = fmt.Sprintf(`SELECT a.ZUSERNAME AS apple_account, a.ZACTIVE AS active, a.ZAUTHENTICATED AS authenticated
 FROM ZACCOUNT a JOIN ZACCOUNTTYPE t ON a.ZACCOUNTTYPE = t.Z_PK
-WHERE t.ZIDENTIFIER = 'com.apple.account.AppleAccount'
+WHERE t.ZIDENTIFIER = 'com.apple.account.AppleAccount' AND a.ZUSERNAME IS NOT NULL
 LIMIT %d;`, maxAccounts+1)
 
 const (
@@ -63,7 +63,7 @@ const (
 
 	// A user normally has one Apple Account. The limits below bound what a
 	// crafted database can make fleetd copy, buffer, and hand to osquery:
-	// all-NULL rows are a few bytes each, so the output cap alone would still
+	// near-empty rows are a few bytes each, so the output cap alone would still
 	// allow hundreds of thousands of them.
 	maxAccounts    = 100
 	maxFileBytes   = 64 << 20

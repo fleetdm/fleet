@@ -16,6 +16,7 @@ import (
 	"sync/atomic"
 	"syscall"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/osquery/osquery-go/plugin/table"
@@ -254,80 +255,88 @@ func TestGenerateEnvironmentFailures(t *testing.T) {
 	})
 }
 
+// synctest.Wait returns once every goroutine is blocked, so callers have
+// joined the shared lookup before it's released, and the bubble can't end
+// while a detached lookup could still write to the cache.
 func TestCachedUsers(t *testing.T) {
-	setUsers(t)
-	release := make(chan struct{})
-	var calls atomic.Int32
-	listUsers = func(ctx context.Context) ([]localUser, error) {
-		calls.Add(1)
-		<-release
-		// A canceled caller must not cut the shared lookup short.
-		assert.NoError(t, ctx.Err())
-		return []localUser{{UID: me, Username: "someone"}}, nil
-	}
+	synctest.Test(t, func(t *testing.T) {
+		setUsers(t)
+		release := make(chan struct{})
+		var calls atomic.Int32
+		listUsers = func(ctx context.Context) ([]localUser, error) {
+			calls.Add(1)
+			<-release
+			// A canceled caller must not cut the shared lookup short.
+			assert.NoError(t, ctx.Err())
+			return []localUser{{UID: me, Username: "someone"}}, nil
+		}
 
-	// A canceled caller leaves at once, while the lookup it started carries on.
-	canceled, cancel := context.WithCancel(t.Context())
-	cancel()
-	_, err := cachedUsers(canceled)
-	require.ErrorIs(t, err, context.Canceled)
-	require.Eventually(t, func() bool { return calls.Load() == 1 }, time.Second, time.Millisecond)
+		// A canceled caller leaves at once, while the lookup it started carries on.
+		canceled, cancel := context.WithCancel(t.Context())
+		cancel()
+		_, err := cachedUsers(canceled)
+		require.ErrorIs(t, err, context.Canceled)
+		synctest.Wait()
+		require.Equal(t, int32(1), calls.Load())
 
-	// Concurrent callers share that lookup.
-	results := make([][]localUser, 8)
-	errs := make([]error, len(results))
-	var wg sync.WaitGroup
-	for i := range results {
-		wg.Go(func() { results[i], errs[i] = cachedUsers(t.Context()) })
-	}
-	time.Sleep(50 * time.Millisecond) // let the callers join the lookup
-	close(release)
-	wg.Wait()
-	for i := range results {
-		require.NoError(t, errs[i])
-		assert.Len(t, results[i], 1)
-	}
-	// Later callers get the cached result.
-	_, err = cachedUsers(t.Context())
-	require.NoError(t, err)
-	assert.Equal(t, int32(1), calls.Load())
+		// Concurrent callers share that lookup.
+		results := make([][]localUser, 8)
+		errs := make([]error, len(results))
+		var wg sync.WaitGroup
+		for i := range results {
+			wg.Go(func() { results[i], errs[i] = cachedUsers(t.Context()) })
+		}
+		synctest.Wait()
+		close(release)
+		wg.Wait()
+		for i := range results {
+			require.NoError(t, errs[i])
+			assert.Len(t, results[i], 1)
+		}
+		// Later callers get the cached result.
+		_, err = cachedUsers(t.Context())
+		require.NoError(t, err)
+		assert.Equal(t, int32(1), calls.Load())
 
-	// A failed lookup fails the query and isn't cached.
-	resetUsersCache()
-	listUsers = func(context.Context) ([]localUser, error) {
-		calls.Add(1)
-		return nil, errors.New("dscl failed")
-	}
-	_, err = cachedUsers(t.Context())
-	require.ErrorContains(t, err, "dscl failed")
-	_, err = Generate(t.Context(), table.QueryContext{})
-	require.ErrorContains(t, err, "dscl failed")
-	assert.Equal(t, int32(3), calls.Load())
+		// A failed lookup fails the query and isn't cached.
+		resetUsersCache()
+		listUsers = func(context.Context) ([]localUser, error) {
+			calls.Add(1)
+			return nil, errors.New("dscl failed")
+		}
+		_, err = cachedUsers(t.Context())
+		require.ErrorContains(t, err, "dscl failed")
+		_, err = Generate(t.Context(), table.QueryContext{})
+		require.ErrorContains(t, err, "dscl failed")
+		assert.Equal(t, int32(3), calls.Load())
+	})
 }
 
 // A user lookup that never returns (a stat blocked on a stalled network home,
 // say) times out instead of hanging every query, and isn't started again
 // while it's stuck.
 func TestCachedUsersStalledLookup(t *testing.T) {
-	setUsers(t)
-	origTimeout := readTimeout
-	t.Cleanup(func() { readTimeout = origTimeout })
-	readTimeout = 50 * time.Millisecond
+	synctest.Test(t, func(t *testing.T) {
+		setUsers(t)
+		release := make(chan struct{})
+		var calls atomic.Int32
+		listUsers = func(context.Context) ([]localUser, error) {
+			calls.Add(1)
+			<-release
+			return nil, nil
+		}
 
-	release := make(chan struct{})
-	t.Cleanup(func() { close(release) })
-	var calls atomic.Int32
-	listUsers = func(context.Context) ([]localUser, error) {
-		calls.Add(1)
-		<-release
-		return nil, nil
-	}
+		for range 3 {
+			_, err := Generate(t.Context(), table.QueryContext{})
+			require.ErrorContains(t, err, "listing users: timed out")
+		}
+		assert.Equal(t, int32(1), calls.Load())
 
-	for range 3 {
-		_, err := Generate(t.Context(), table.QueryContext{})
-		require.ErrorContains(t, err, "listing users: timed out")
-	}
-	assert.Equal(t, int32(1), calls.Load())
+		// Let the stuck lookup finish and publish before setUsers' cleanup
+		// resets the cache.
+		close(release)
+		synctest.Wait()
+	})
 }
 
 // A read that never returns (an open blocked on a stalled network mount, say)
@@ -356,38 +365,34 @@ func TestReadUserTimeout(t *testing.T) {
 }
 
 func TestReadUserSharesConcurrentReads(t *testing.T) {
-	origRead := readAccounts
-	t.Cleanup(func() { readAccounts = origRead })
+	synctest.Test(t, func(t *testing.T) {
+		origRead := readAccounts
+		t.Cleanup(func() { readAccounts = origRead })
 
-	release := make(chan struct{})
-	var calls atomic.Int32
-	readAccounts = func(context.Context, localUser) ([]appleAccount, error) {
-		calls.Add(1)
-		<-release
-		return []appleAccount{{AppleAccount: "someone@icloud.com"}}, nil
-	}
+		release := make(chan struct{})
+		var calls atomic.Int32
+		readAccounts = func(context.Context, localUser) ([]appleAccount, error) {
+			calls.Add(1)
+			<-release
+			return []appleAccount{{AppleAccount: "someone@icloud.com"}}, nil
+		}
 
-	u := localUser{UID: me, GID: myGID, Username: "someone", HomeDir: "/shared"}
-	results := make([][]appleAccount, 4)
-	errs := make([]error, len(results))
-	var started, wg sync.WaitGroup
-	started.Add(len(results))
-	for i := range results {
-		wg.Go(func() {
-			started.Done()
-			results[i], errs[i] = readUser(t.Context(), u)
-		})
-	}
-	started.Wait()
-	require.Eventually(t, func() bool { return calls.Load() == 1 }, time.Second, time.Millisecond)
-	time.Sleep(50 * time.Millisecond) // let the other callers join the read
-	close(release)
-	wg.Wait()
-	for i := range results {
-		require.NoError(t, errs[i])
-		assert.Len(t, results[i], 1)
-	}
-	assert.Equal(t, int32(1), calls.Load())
+		u := localUser{UID: me, GID: myGID, Username: "someone", HomeDir: "/shared"}
+		results := make([][]appleAccount, 4)
+		errs := make([]error, len(results))
+		var wg sync.WaitGroup
+		for i := range results {
+			wg.Go(func() { results[i], errs[i] = readUser(t.Context(), u) })
+		}
+		synctest.Wait() // every caller is now waiting on the one read
+		close(release)
+		wg.Wait()
+		for i := range results {
+			require.NoError(t, errs[i])
+			assert.Len(t, results[i], 1)
+		}
+		assert.Equal(t, int32(1), calls.Load())
+	})
 }
 
 func TestScanHomes(t *testing.T) {
@@ -484,7 +489,8 @@ func TestReadAppleAccountsNoAppleAccount(t *testing.T) {
 	home := t.TempDir()
 	writeAccountsDB(t, home, `
 INSERT INTO ZACCOUNT (Z_PK, ZACTIVE, ZAUTHENTICATED, ZACCOUNTTYPE, ZUSERNAME) VALUES
-  (1, 1, 1, 4, 'someone@gmail.com');`, "")
+  (1, 1, 1, 4, 'someone@gmail.com'),
+  (2, 0, 0, 1, NULL);`, "")
 
 	accounts, err := readAppleAccounts(t.Context(), localUser{UID: me, GID: myGID, HomeDir: home})
 	require.NoError(t, err)
@@ -626,14 +632,14 @@ INSERT INTO ZACCOUNT (Z_PK, ZACTIVE, ZAUTHENTICATED, ZACCOUNTTYPE, ZUSERNAME) VA
 	require.ErrorContains(t, err, "output exceeded")
 }
 
-// All-NULL rows are a few bytes each, so the output cap alone would let a
+// Near-empty rows are a few bytes each, so the output cap alone would let a
 // crafted table hand osquery hundreds of thousands of rows.
 func TestReadAppleAccountsTooManyRows(t *testing.T) {
 	requireSQLite(t)
 	home := t.TempDir()
 	writeAccountsDB(t, home, `
 WITH RECURSIVE n(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM n LIMIT `+strconv.Itoa(maxAccounts+1)+`)
-INSERT INTO ZACCOUNT (Z_PK, ZACCOUNTTYPE) SELECT x, 1 FROM n;`, "")
+INSERT INTO ZACCOUNT (Z_PK, ZACCOUNTTYPE, ZUSERNAME) SELECT x, 1, '' FROM n;`, "")
 
 	_, err := readAppleAccounts(t.Context(), localUser{UID: me, GID: myGID, HomeDir: home})
 	require.ErrorContains(t, err, "more than 100 Apple Accounts")
