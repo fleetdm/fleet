@@ -1,1 +1,1 @@
-- Hardened the Microsoft Entra device ID check for Windows hosts that use conditional access.
+- Hardened the Microsoft Entra device ID check for Windows hosts that use conditional access. By default, Fleet now reports a Windows host to Entra only if its device ID comes from its Entra join, or matches the device ID Microsoft issued at Entra MDM enrollment or in Autopilot. Hosts that are only registered with Entra (Access work or school > Connect) are no longer reported unless `microsoft_compliance_partner.windows_trusted_device_id_only` is set to `false`.

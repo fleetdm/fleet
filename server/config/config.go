@@ -2353,7 +2353,7 @@ func (man Manager) addConfigs() {
 	// Microsoft Compliance Partner
 	man.addConfigString("microsoft_compliance_partner.proxy_uri", "https://fleetdm.com", "URI of the Microsoft Compliance Partner proxy (for development/testing)")
 	man.addConfigString("microsoft_compliance_partner.client_id", DefaultMicrosoftCompliancePartnerClientID, "Client ID of Fleet's Microsoft Compliance Partner Entra app (for development/testing)")
-	man.addConfigBool("microsoft_compliance_partner.windows_trusted_device_id_only", false,
+	man.addConfigBool("microsoft_compliance_partner.windows_trusted_device_id_only", true,
 		"Accept a Windows host's Entra device ID only from its Entra join, or from a user certificate whose device ID Microsoft signed for the host at Entra MDM enrollment or in Autopilot")
 	man.addConfigString("google_conditional_access.proxy_uri", "https://fleetdm.com", "URI of the Google conditional access relay (for development/testing)")
 
