@@ -128,7 +128,7 @@ On Autopilot or Entra-OOBE, the device shows "Working on it..." for roughly a mi
 
 Add setup experience software setup experience:
 
-1. Click on the **Controls** tab in the main navigation bar,  then **Setup experience** > **3. Install software**.
+1. Click on the **Controls** tab in the main navigation bar,  then **Setup experience** > **Install software**.
 
 2. Click on the tab corresponding to the operating system (e.g. Linux).
 
