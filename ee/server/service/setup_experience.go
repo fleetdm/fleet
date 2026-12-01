@@ -366,6 +366,20 @@ func (svc *Service) SetupExperienceNextStep(ctx context.Context, host *fleet.Hos
 				return false, ctxerr.Wrap(ctx, err, "updating setup experience result with install uuid")
 			}
 
+		case sw.VPPAppTeamID != nil && ptr.ValOrZero(sw.VPPAppPlatform) == string(fleet.WindowsPlatform):
+			installUUID, err := svc.ds.InsertMicrosoftStoreAppInstallRequest(ctx, host.ID, *sw.VPPAppTeamID, fleet.HostSoftwareInstallOptions{
+				SelfService:        false,
+				ForSetupExperience: true,
+			})
+			if err != nil {
+				return false, ctxerr.Wrap(ctx, err, "queueing setup experience Microsoft Store app install request")
+			}
+			sw.HostSoftwareInstallsExecutionID = &installUUID
+			sw.Status = fleet.SetupExperienceStatusRunning
+			if err := svc.ds.UpdateSetupExperienceStatusResult(ctx, sw); err != nil {
+				return false, ctxerr.Wrap(ctx, err, "updating setup experience result with install uuid")
+			}
+
 		case sw.VPPAppTeamID != nil:
 			vppAppID, err := sw.VPPAppID()
 			if err != nil {
