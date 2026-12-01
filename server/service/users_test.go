@@ -2156,8 +2156,8 @@ func TestCreateUserTeamRoleActivityHasTeamName(t *testing.T) {
 
 	// The fleets are requested in the reverse order of the summary.
 	teams := []fleet.UserTeam{
-		{Team: fleet.Team{ID: 9}, Role: fleet.RoleMaintainer},
-		{Team: fleet.Team{ID: 7}, Role: fleet.RoleObserver},
+		{ID: 9, Role: fleet.RoleMaintainer},
+		{ID: 7, Role: fleet.RoleObserver},
 	}
 	_, _, err := svc.CreateUser(ctx, fleet.UserPayload{
 		Email:    new("new@example.com"),
