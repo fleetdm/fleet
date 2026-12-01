@@ -124,8 +124,9 @@ func (d *Datastore) invalidateHost(ctx context.Context, hostID uint, reason stri
 // ///////////////////////////////////////////////////////////////////////////
 
 // SaveAppConfig skips the invalidation when the saved config equals the stored
-// one: every Fleet boot saves the app config unchanged, and each deployment-wide
-// invalidation forces a full config rebuild on every host.
+// one: runServeCmd saves it on every boot to persist the recomputed MDM flags,
+// which rarely change, and each deployment-wide invalidation forces a full
+// config rebuild on every host.
 func (d *Datastore) SaveAppConfig(ctx context.Context, info *fleet.AppConfig) error {
 	unchanged := d.appConfigUnchanged(ctx, info)
 	if err := d.Datastore.SaveAppConfig(ctx, info); err != nil {
@@ -207,10 +208,11 @@ func (d *Datastore) NewQuery(ctx context.Context, query *fleet.Query, opts ...fl
 	if err != nil {
 		return nil, err
 	}
-	// Every live query creates an unsaved query. Config builds only read saved
-	// queries, so invalidating here would force a fleet-wide rebuild per live
-	// query for no config change.
-	if query.Saved {
+	// Config builds only read saved queries with an interval, so a live query
+	// (unsaved) or an unscheduled report would force a fleet-wide rebuild for
+	// no config change. Scheduling it later is an update (SaveQuery or
+	// ApplyQueries), and both invalidate.
+	if query.Saved && query.Interval > 0 {
 		d.invalidateAndResetLabelScopes(ctx, "NewQuery")
 	}
 	return q, nil

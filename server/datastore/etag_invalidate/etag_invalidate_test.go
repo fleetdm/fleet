@@ -118,7 +118,7 @@ var deploymentHookCases = []deploymentHookCase{
 			ds.NewQueryFunc = func(ctx context.Context, query *fleet.Query, opts ...fleet.OptionalArg) (*fleet.Query, error) {
 				return query, nil
 			}
-			return &ds.NewQueryFuncInvoked, func() error { _, err := d.NewQuery(hookTestCtx, &fleet.Query{Saved: true}); return err }
+			return &ds.NewQueryFuncInvoked, func() error { _, err := d.NewQuery(hookTestCtx, &fleet.Query{Saved: true, Interval: 60}); return err }
 		},
 	},
 	{
@@ -385,6 +385,18 @@ func TestNoInvalidationWithoutConfigChange(t *testing.T) {
 			return query, nil
 		}
 		_, err := d.NewQuery(t.Context(), &fleet.Query{Saved: false})
+		require.NoError(t, err)
+		require.True(t, ds.NewQueryFuncInvoked)
+		require.Equal(t, 0, store.invalidateCalls)
+		require.Equal(t, 0, store.labelScopesResetCalls)
+	})
+
+	t.Run("unscheduled report", func(t *testing.T) {
+		ds, store, d := newTestDatastore()
+		ds.NewQueryFunc = func(ctx context.Context, query *fleet.Query, opts ...fleet.OptionalArg) (*fleet.Query, error) {
+			return query, nil
+		}
+		_, err := d.NewQuery(t.Context(), &fleet.Query{Saved: true, Interval: 0})
 		require.NoError(t, err)
 		require.True(t, ds.NewQueryFuncInvoked)
 		require.Equal(t, 0, store.invalidateCalls)
