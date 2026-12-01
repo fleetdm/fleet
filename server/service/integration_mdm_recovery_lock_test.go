@@ -404,8 +404,7 @@ func (s *integrationMDMTestSuite) TestRecoveryLockPasswordIntegration() {
 	}
 
 	// renewSCEP queues a SCEP renewal for the host and has the device install it while it keeps
-	// deferring everything else, as a Mac that wakes with commands queued does. The renewal's
-	// Authenticate clears the device's command queue.
+	// deferring everything else, as a Mac that wakes with commands queued does.
 	renewSCEP := func(t *testing.T, host *fleet.Host, mdmClient *mdmtest.TestAppleMDMClient) {
 		t.Helper()
 		mysqltest.ExecAdhocSQL(t, s.ds, func(q sqlx.ExtContext) error {
@@ -1225,7 +1224,7 @@ func (s *integrationMDMTestSuite) TestRecoveryLockPasswordIntegration() {
 		}, http.StatusOK, &appConfigResponse{})
 	})
 
-	t.Run("rotation deferred across a SCEP renewal is sent again", func(t *testing.T) {
+	t.Run("rotation deferred across a SCEP renewal is still delivered", func(t *testing.T) {
 		s.DoJSON("PATCH", "/api/latest/fleet/config", map[string]any{
 			"mdm": map[string]any{"macos_recovery_lock_password_enabled": true},
 		}, http.StatusOK, &appConfigResponse{})
@@ -1256,18 +1255,17 @@ func (s *integrationMDMTestSuite) TestRecoveryLockPasswordIntegration() {
 		require.NoError(t, err)
 		require.Nil(t, cmd)
 
-		// On wake the Mac defers the rotation again and installs a SCEP renewal, whose
-		// Authenticate clears the command queue.
+		// On wake the Mac defers the rotation again and installs a SCEP renewal.
 		renewSCEP(t, host, mdmClient)
 
 		runRecoveryLockCron(t)
 
 		setCmd, err := mdmClient.Idle()
 		require.NoError(t, err)
-		require.NotNil(t, setCmd, "the cron must send the rotation the renewal dropped")
+		require.NotNil(t, setCmd, "the renewal must not drop the deferred rotation")
 		require.Equal(t, "SetRecoveryLock", setCmd.Command.RequestType)
-		require.NotEqual(t, deferredCmdUUID, setCmd.CommandUUID)
-		// The resent command rotates from the password the Mac still holds.
+		require.Equal(t, deferredCmdUUID, setCmd.CommandUUID)
+		// The rotation is from the password the Mac still holds.
 		var setPayload struct {
 			Command struct{ CurrentPassword, NewPassword string }
 		}
@@ -1491,7 +1489,7 @@ func (s *integrationMDMTestSuite) TestRecoveryLockPasswordIntegration() {
 		}, http.StatusOK, &appConfigResponse{})
 	})
 
-	t.Run("last known password verify dropped by a SCEP renewal is sent again", func(t *testing.T) {
+	t.Run("last known password verify deferred across a SCEP renewal is still delivered", func(t *testing.T) {
 		s.DoJSON("PATCH", "/api/latest/fleet/config", map[string]any{
 			"mdm": map[string]any{"macos_recovery_lock_password_enabled": true},
 		}, http.StatusOK, &appConfigResponse{})
@@ -1504,7 +1502,7 @@ func (s *integrationMDMTestSuite) TestRecoveryLockPasswordIntegration() {
 		host, mdmClient := createAppleSiliconHost(t)
 		knownPassword, verifyCmd := mismatchAfterReenroll(t, host, mdmClient)
 
-		// The Mac defers the verify, and a SCEP renewal's Authenticate drops it.
+		// The Mac defers the verify, then installs a SCEP renewal.
 		cmd, err := mdmClient.NotNow(verifyCmd.CommandUUID)
 		require.NoError(t, err)
 		require.Nil(t, cmd)
@@ -1513,9 +1511,10 @@ func (s *integrationMDMTestSuite) TestRecoveryLockPasswordIntegration() {
 		runRecoveryLockCron(t)
 		resent, err := mdmClient.Idle()
 		require.NoError(t, err)
-		require.NotNil(t, resent, "the cron must send the verify the renewal dropped")
+		require.NotNil(t, resent, "the renewal must not drop the deferred verify")
 		require.Equal(t, "VerifyRecoveryLock", resent.Command.RequestType)
-		assert.Contains(t, string(resent.Raw), knownPassword, "the resent verify must carry the last known password")
+		require.Equal(t, verifyCmd.CommandUUID, resent.CommandUUID)
+		assert.Contains(t, string(resent.Raw), knownPassword, "the verify must carry the last known password")
 		_, err = mdmClient.AcknowledgeVerifyRecoveryLock(resent.CommandUUID, true)
 		require.NoError(t, err)
 
