@@ -286,9 +286,16 @@ On Android 14 and above, third-party credential providers are blocked in the wor
 
 ## Multiple app instances
 
-Fleet supports adding multiple instances of each app, so that each can have its own configuration, automatic update schedule, label scoping, categories and self-service flag. 
+You can add more than one instance (version) of the same app to a fleet. Each version has its own settings and targets, so different groups of hosts can get different settings without a separate fleet. Fleet always installs the latest version available in the store, so versions don't differ by the app version that's installed.
 
-Hosts that install the app or already have it installed will get the configuration of the version they're scoped to by labels. If a host is scoped to multiple versions, Fleet installs the version that was added first.
+Use multiple versions to:
+
+- Give each group a different managed configuration on iOS, iPadOS, and Android. For example, a VPN app with a different VPN configuration for each department.
+- Run a different install or post-install script for each group on Windows. For example, a post-install script that applies department-specific settings.
+- Make the app available in self service for some hosts and install it automatically on others.
+- [Test a change on a few hosts](#test-a-change-on-a-few-hosts-first) before you apply it to all of them.
+
+Each host gets the settings of the version it's targeted by. If a host is targeted by more than one version, Fleet installs the version that was added first.
 
 ### Add a version
 
@@ -296,7 +303,7 @@ Hosts that install the app or already have it installed will get the configurati
 
 2. Click **Add version** and enter a **Name**. The name must be unique for the app in the fleet.
 
-3. Add a **Configuration**, set the version's other options, select which hosts the version targets, and click **Add**.
+3. Set the version's options, like **Configuration** on iOS, iPadOS, and Android, or the scripts in **Advanced options** on Windows. Then select which hosts the version targets and click **Add**.
 
 ### Edit or delete a version
 
@@ -305,6 +312,20 @@ Hosts that install the app or already have it installed will get the configurati
 2. To edit the version, click on the pencil (edit) icon to the right. Alternatively, click on the self-service or the label icon.
 
 3. To delete the version, click on the trash (delete) icon to the right.
+
+### Test a change on a few hosts first
+
+To try a new configuration or script on a few hosts before all of them get it:
+
+1. [Create a label](https://fleetdm.com/guides/managing-labels-in-fleet) for the test hosts (e.g. your IT team's hosts).
+
+2. Edit the existing version and change its target to exclude the test label. Otherwise the existing version, which was added first, wins on the test hosts.
+
+3. Add a version with the new configuration or script that targets only the test label.
+
+4. When the change works as expected, apply it to the existing version, remove the label exclusion, and delete the test version.
+
+On iOS, iPadOS, and Android, Fleet sends the new configuration to hosts that already have the app. On Windows, new scripts run the next time the app is installed on a host. To run them right away, select **Reinstall** on the host's **Host details** page.
 
 ## Install an app
 
