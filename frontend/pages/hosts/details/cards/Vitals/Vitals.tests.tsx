@@ -33,6 +33,8 @@ describe("Vitals Card component", () => {
   it("renders the device Hardware model and Serial number for Android hosts that were not enrolled in MDM personally", () => {
     const mockHost = createMockHost({
       platform: "android",
+      primary_ip: "",
+      public_ip: "",
       hardware_model: "Pixel 6",
       hardware_serial: "1234567890",
     });
@@ -51,6 +53,8 @@ describe("Vitals Card component", () => {
   it("renders device Hardware model and Enrollment ID for Android hosts enrolled in MDM personally", () => {
     const mockHost = createMockHost({
       platform: "android",
+      primary_ip: "",
+      public_ip: "",
       hardware_model: "Pixel 6",
       hardware_serial: "",
       uuid: "enrollment-id-12345",
@@ -70,9 +74,30 @@ describe("Vitals Card component", () => {
     expect(screen.queryByText("Public IP address")).not.toBeInTheDocument();
   });
 
+  it("renders IP addresses but not MAC address for Android hosts once the Fleet Android agent reports them", () => {
+    const mockHost = createMockHost({
+      platform: "android",
+      primary_ip: "192.168.42.148",
+      public_ip: "203.0.113.7",
+      mdm: createMockHostMdmData({
+        enrollment_status: "On (personal)",
+      }),
+    });
+
+    render(<Vitals vitalsData={mockHost} mdm={mockHost.mdm} />);
+
+    expect(screen.getByText("Private IP address")).toBeInTheDocument();
+    expect(screen.getByText("192.168.42.148")).toBeInTheDocument();
+    expect(screen.getByText("Public IP address")).toBeInTheDocument();
+    expect(screen.getByText("203.0.113.7")).toBeInTheDocument();
+    expect(screen.queryByText("MAC address")).not.toBeInTheDocument();
+  });
+
   it("keeps Enrollment ID for a personally enrolled Android host after it unenrolls", () => {
     const mockHost = createMockHost({
       platform: "android",
+      primary_ip: "",
+      public_ip: "",
       hardware_model: "Pixel 6",
       hardware_serial: "",
       uuid: "enrollment-id-12345",

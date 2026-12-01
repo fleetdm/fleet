@@ -677,8 +677,12 @@ export const buildHostVitals = ({
     });
   }
 
-  // IP addresses
-  if (!isIosOrIpadosHost && !isAndroidHost) {
+  // IP addresses. Android hosts have them only once the Fleet Android agent
+  // reports, so the rows are left out until then.
+  const isDesktopHost = !isIosOrIpadosHost && !isAndroidHost;
+  const hasAndroidAgentIps =
+    isAndroidHost && !!(vitalsData.primary_ip || vitalsData.public_ip);
+  if (isDesktopHost || hasAndroidAgentIps) {
     vitals.push({
       sortKey: "Private IP address",
       element: (
@@ -703,6 +707,8 @@ export const buildHostVitals = ({
         />
       ),
     });
+  }
+  if (isDesktopHost) {
     vitals.push({
       sortKey: "MAC address",
       element: (
