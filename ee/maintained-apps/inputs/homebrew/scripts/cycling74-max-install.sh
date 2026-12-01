@@ -13,6 +13,28 @@ app_process_running() {
   return 1
 }
 
+attach_dmg() {
+  local major minor
+  IFS=. read -r major minor _ <<< "$(sw_vers -productVersion)"
+  if [[ "$major" -gt 27 || ( "$major" -eq 27 && "$minor" -ge 2 ) ]]; then
+    { yes || true; } | diskutil image attach --plist --readOnly --mountOptions nobrowse --mountPoint "$2" "$1"
+  else
+    { yes || true; } | hdiutil attach -plist -nobrowse -readonly -mountpoint "$2" "$1"
+  fi
+}
+
+detach_dmg() {
+  local mount_point="$1" disk major minor
+  IFS=. read -r major minor _ <<< "$(sw_vers -productVersion)"
+  if [[ "$major" -gt 27 || ( "$major" -eq 27 && "$minor" -ge 2 ) ]]; then
+    disk=$(diskutil info -plist "$mount_point" 2>/dev/null | plutil -extract ParentWholeDisk raw -o - - 2>/dev/null) || disk=""
+    diskutil eject "$mount_point" || { sleep 2; diskutil eject "$mount_point"; } ||
+      { [[ "$disk" =~ ^disk[0-9]+$ ]] && diskutil unmount force "$mount_point" && diskutil eject "$disk"; } || true
+  else
+    hdiutil detach "$mount_point" || { sleep 2; hdiutil detach "$mount_point"; } || hdiutil detach -force "$mount_point" || true
+  fi
+}
+
 app_pids() {
   local bundle_id="$1" uid out pid puid exe
   uid=$(id -u "$2") || return 1
@@ -185,17 +207,15 @@ relaunch_application() {
 
 
 # extract contents
-# The Max DMG embeds a software license agreement (SLA). Pipe `yes` into hdiutil
-# so the agreement is auto-accepted and the image mounts non-interactively;
-# without it hdiutil prints the agreement and exits with "attach canceled", the
-# DMG never mounts, and nothing gets installed.
+# The Max DMG embeds a software license agreement (SLA), which attach_dmg
+# accepts; otherwise the attach is canceled and nothing gets installed.
 MOUNT_POINT=$(mktemp -d /tmp/dmg_mount_XXXXXX)
-yes | hdiutil attach -plist -nobrowse -readonly -mountpoint "$MOUNT_POINT" "$INSTALLER_PATH" || exit 1
+attach_dmg "$INSTALLER_PATH" "$MOUNT_POINT" || exit 1
 if ! sudo cp -R "$MOUNT_POINT"/* "$TMPDIR"; then
-	hdiutil detach "$MOUNT_POINT" || { sleep 2; hdiutil detach "$MOUNT_POINT"; } || hdiutil detach -force "$MOUNT_POINT" || true
+	detach_dmg "$MOUNT_POINT"
 	exit 1
 fi
-hdiutil detach "$MOUNT_POINT" || { sleep 2; hdiutil detach "$MOUNT_POINT"; } || hdiutil detach -force "$MOUNT_POINT" || true
+detach_dmg "$MOUNT_POINT"
 # copy to the applications folder
 quit_and_track_application 'com.cycling74.Max' || exit 1
 if [ -d "$APPDIR/Max.app" ]; then

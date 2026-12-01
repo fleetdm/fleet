@@ -113,7 +113,7 @@ It may make sense to have per-role pages (e.g. cse, csa). But only when the role
 
 ## Board meeting and OKR planning
 
-The board meeting and OKR planning happen during the first week of the third month of every quarter. Fleet uses the following agenda to prepare, execute, iterate on, and retro its in-person board meetings and quarterly Objective Key Results (OKRs):
+The board meeting and OKR planning happen during the first week of the third month of every quarter. Fleet uses the following agenda to prepare, execute, iterate on, and retro its in-person board meetings and quarterly Objectives and Key Results (OKRs):
 
 **Two weeks prior (virtual):**
   - The CEO and CFO discuss the board meeting with the CEO's coach.
@@ -177,12 +177,18 @@ Every job description page ends with a call to action that directs candidates to
 
 ### Communicating with applicants 
 
-At Fleet, we use the contact form to communicate with future team members. The DRI for receiving applications is the Head of People, whose team uses a confirmation message to acknowledge applications, then updates the HRIS sheet. In the initial response, candidates are advised that the contact form is the best way to apply or follow up and are encouraged to apply again for future roles if they don’t hear back within about a week.
+At Fleet, we use the contact form to communicate with future team members. The DRI for receiving applications is the Head of People, whose team uses a confirmation message to acknowledge applications, then adds them to the Fleet hiring dashboard so [hiring managers can review them](https://fleetdm.com/handbook/company/leadership#hiring-a-new-team-member). In the initial response, candidates are advised that the contact form is the best way to apply or follow up and are encouraged to apply again for future roles if they don’t hear back within about a week.
 
 
 > **Recommending someone for an [open position](https://fleetdm.com/handbook/company#open-positions) at Fleet?**
 >
 > [Add their info to the spreadsheet](https://docs.google.com/spreadsheets/d/1Ujw1Et4IT6vG6i59dy31uB9UdV6EM6DDrWvKNOWA0bY/edit?gid=0#gid=0) and leave a Google Doc comment @-mentioning the hiring manager and [Head of People](https://fleetdm.com/handbook/people#team). 
+
+### Interviewing at Fleet
+
+1. Prepare interview questions, even if you are in an interview with multiple people from Fleet.
+2. Make sure you understand what that role is before the call. Your job as an interviewer is to make sure this person is the best possible fit out of all the candidates we could get for this role they're being hired for at Fleet. That's impossible and counterproductive if you don't understand what that role is, and what it entails, in visceral detail. Prepare by reading the job description. You're never interviewing someone for culture fit, no matter what. You were picked as an interviewer because someone thought you were one of the most important people to assess this at Fleet.
+3. Say no a lot.
 
 Department-specific interviewing instructions:
 - [Engineering](https://fleetdm.com/handbook/engineering#interview-a-developer-candidate)
@@ -257,7 +263,7 @@ Do you need to create a completely new role at Fleet? Use these steps to open up
     - `department`: The department of the proposed position.
     - `hiringManagerName`: The full name of this proposed position's hiring manager.
     - `hiringManagerGithubUsername`: The GitHub username of the proposed position's hiring manager. This is used to add the hiring manager as the open position page's maintainer.
-    - `hiringManagerLinkedInUrl`: The url of the hiring manager's LinkedIn profile. People applying for this position will be asked to reach out to the manager on LinkedIn.
+    - `hiringManagerLinkedInUrl`: The URL of the hiring manager's LinkedIn profile. People applying for this position will be asked to reach out to the manager on LinkedIn.
     - `responsibilities`: A Markdown list of the responsibilities of this proposed position.
     - `experience`: A Markdown list of the experience that applicants should have when applying for the proposed position.
   - If needed, you can override the default compensation range ($48,000 - $480,000) in the open position template page by adding a `onTargetEarnings` value to the open position. If provided, `onTargetEarnings` values should be a string containing the salary range for the proposed position.
@@ -300,11 +306,27 @@ A completed open position entry should look something like this:
 
 ## Hiring a new team member
 
-Use this section to fill an already approved position.  At Fleet, the [Head of People](https://fleetdm.com/handbook/people) is the DRI for setting the interview process for all open positions. Interview steps vary by role, but before an offer is made, every successful candidate will have interviewed with the Head of People and the CEO.
+Use this section to fill an already approved position.  At Fleet, the [Head of People](https://fleetdm.com/handbook/people) is the DRI for setting the interview process and coordinating hiring for all open positions: candidate communication, scheduling interviews, keeping hiring managers and interviewers on track, handing candidates off, and creating each candidate's 🛸 Why hire document. Hiring managers decide which inbound applicants enter the interview process. Interview steps vary by role, but every position has a candidate tracker located in the [Fleet hiring dashboard](https://claude.ai/artifact/98Q2GyL2d3jFhpJHgnuMqY), provided by the Head of People, that is the source of truth for where candidates are in the process. Before an offer is made, every successful candidate will have interviewed with the Head of People and the CEO.
 
-To start the interview process, the hiring manager will create a copy of the [🛸 Why hire document (internal Google doc)](https://docs.google.com/document/d/1Hoq7qeZT683JErYeqPYs0v2mIoQCw2lvWOepsZn9IDg/edit?tab=t.d2akkisfwhxy/copy) for each candidate. All feedback will be kept in the candidate's 🛸 Why hire document as they move through the process. 
+People who apply on fleetdm.com appear in the [Fleet hiring dashboard](https://claude.ai/artifact/98Q2GyL2d3jFhpJHgnuMqY). Hiring managers decide who enters the interview process, then work with the Head of People to move candidates through it.
 
-> **To move an approved candidate into the final hiring stage**, [create a pre-onboarding issue](https://github.com/fleetdm/confidential/issues/new?template=pre-onboarding.md) and complete the hiring manager tasks. This final step includes reference checks and CEO interview, and may influence the final hiring decision.
+**Every week**
+
+1. Open the [Fleet hiring dashboard](https://claude.ai/artifact/98Q2GyL2d3jFhpJHgnuMqY) and choose "Applications" in "View".
+2. Choose your position in "Role".
+3. Check that "Reviewing as" shows your name.
+4. In "To review", look at each applicant's LinkedIn profile, location and notes, then choose one of these:
+   - **Add to pipeline**: you'd like to interview them. For Software Engineer applicants, the CTO also chooses the hiring manager.
+   - **Pass**: not a fit.
+   - **Save for later**: not right now, but worth remembering. Add a short reason.
+
+Review applicants at least once a week so candidates aren't left waiting.
+
+Applicants in [countries where Fleet can't hire](https://fleetdm.com/handbook/company/leadership#hiring) are filtered out automatically, so they won't appear in "To review".
+
+To start the interview process, the Head of People will schedule the first interview and create a copy of the [🛸 Why hire document (internal Google doc)](https://docs.google.com/document/d/1Hoq7qeZT683JErYeqPYs0v2mIoQCw2lvWOepsZn9IDg/edit?tab=t.d2akkisfwhxy/copy) for each candidate. All feedback will be kept in the candidate's 🛸 Why hire document as they move through the process. 
+
+> **To request a CEO interview for an approved candidate**, [create a pre-onboarding issue](https://github.com/fleetdm/confidential/issues/new?template=pre-onboarding.md) and complete the hiring manager tasks. This step includes confirming references have been called and the CEO interview, and may influence the final hiring decision.
 
 
 ## Create a 30-60-90 day plan
