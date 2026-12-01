@@ -33,10 +33,18 @@ import (
 	"github.com/fleetdm/fleet/v4/server/mdm/apple/mobileconfig"
 	"github.com/fleetdm/fleet/v4/server/platform/endpointer"
 	"github.com/fleetdm/fleet/v4/server/ptr"
+	"github.com/fleetdm/fleet/v4/server/version"
 	kithttp "github.com/go-kit/kit/transport/http"
 )
 
 const batchSize = 100
+
+var (
+	clientVersion = version.Version().Version
+	// clientUserAgent tells Fleet that the client is fleetctl 5 or later. Fleet refuses the version check of fleetctl 4, which sends
+	// Go's default User-Agent.
+	clientUserAgent = "fleetctl/" + clientVersion
+)
 
 // Client is used to consume Fleet APIs from Go code
 type Client struct {
@@ -120,21 +128,29 @@ func WithCustomHeaders(headers map[string]string) ClientOption {
 }
 
 func (c *Client) doContextWithBodyAndHeaders(ctx context.Context, verb, path, rawQuery string, bodyBytes []byte, headers map[string]string) (*http.Response, error) {
+	requestURL, err := c.RequestURL(path, rawQuery)
+	if err != nil {
+		return nil, ctxerr.Wrap(ctx, err, "building request URL")
+	}
 	request, err := http.NewRequestWithContext(
 		ctx,
 		verb,
-		c.URL(path, rawQuery).String(),
+		requestURL,
 		bytes.NewBuffer(bodyBytes),
 	)
 	if err != nil {
 		return nil, ctxerr.Wrap(ctx, err, "creating request object")
 	}
 
+	// Set before the custom headers, so that a User-Agent among them wins.
+	request.Header.Set("User-Agent", clientUserAgent)
 	// set the custom headers first, they should not override the actual headers
 	// we set explicitly.
 	for k, v := range c.customHeaders {
 		request.Header.Set(k, v)
 	}
+	// Set after the custom headers, so that they can't override it.
+	request.Header.Set(fleet.HeaderClientVersion, clientVersion)
 	for k, v := range headers {
 		request.Header.Set(k, v)
 	}
@@ -1666,7 +1682,7 @@ func getAppStoreAppConfig(platform, path string) (json.RawMessage, error) {
 			return nil, err
 		}
 		return config, nil
-	case string(fleet.IOSPlatform), string(fleet.IPadOSPlatform):
+	case string(fleet.IOSPlatform), string(fleet.IPadOSPlatform), string(fleet.TVOSPlatform):
 		if err := fleet.ValidateAppleAppConfiguration(contents); err != nil {
 			return nil, err
 		}
@@ -3155,6 +3171,25 @@ func (c *Client) DoGitOps(
 		// update_new_hosts is only used for macOS so ignore any values posted for iPadOS
 		iPadOSUpdates["update_new_hosts"] = nil
 
+		// Put in default values for tvos_updates
+		if incoming.Controls.TvOSUpdates != nil {
+			mdmAppConfig["tvos_updates"] = incoming.Controls.TvOSUpdates
+		} else {
+			mdmAppConfig["tvos_updates"] = map[string]any{}
+		}
+		tvOSUpdates := mdmAppConfig["tvos_updates"].(map[string]any)
+		if minimumVersion, ok := tvOSUpdates["minimum_version"]; !ok || minimumVersion == nil {
+			tvOSUpdates["minimum_version"] = ""
+		}
+		if deadline, ok := tvOSUpdates["deadline"]; !ok || deadline == nil {
+			tvOSUpdates["deadline"] = ""
+		}
+		if _, ok := tvOSUpdates["deadline_days"]; !ok {
+			tvOSUpdates["deadline_days"] = nil
+		}
+		// update_new_hosts is only used for macOS so ignore any values posted for tvOS
+		tvOSUpdates["update_new_hosts"] = nil
+
 		// Put in default values for setup_experience
 		if incoming.Controls.MacOSSetup != nil {
 			incoming.Controls.MacOSSetup.SetDefaultsIfNeeded()
@@ -3986,6 +4021,12 @@ func resolvePolicySoftwareTitleID(
 	return 0, nil, false
 }
 
+// unresolvedPolicyFMAError is returned when a policy's Fleet-maintained app has no
+// software title after the fleet's software was applied in the same run.
+func unresolvedPolicyFMAError(policyName, slug string) error {
+	return fmt.Errorf("policy %q: could not resolve software title ID for fleet_maintained_app_slug %q", policyName, slug)
+}
+
 func (c *Client) doGitOpsPolicies(config *spec.GitOps, teamSoftwareInstallers []fleet.SoftwarePackageResponse, teamVPPApps []fleet.VPPAppResponse, teamScripts []fleet.ScriptResponse, logFn func(format string, args ...interface{}), dryRun bool) error {
 	var teamID *uint // Global policies (nil)
 	switch {
@@ -4078,12 +4119,14 @@ func (c *Client) doGitOpsPolicies(config *spec.GitOps, teamSoftwareInstallers []
 			// validation or silently pin the wrong package. Reset before resolve.
 			config.Policies[i].SoftwarePackageID = nil
 
-			if config.Policies[i].Type == fleet.PolicyTypePatch && !config.Policies[i].InstallSoftware.IsOther && config.Policies[i].InstallSoftware.Bool {
+			if config.Policies[i].Type == fleet.PolicyTypePatch && (config.Policies[i].ForcePatch || config.Policies[i].PatchWhenClosed ||
+				config.Policies[i].NotifyBeforePatching || config.Policies[i].PatchDeadline) {
 				softwareTitleID, ok := softwareTitleIDsBySlug[config.Policies[i].FleetMaintainedAppSlug]
 				if !ok {
-					// Should not happen because FMAs are uploaded first.
+					// Should not happen because FMAs are uploaded first. Fail rather than
+					// apply the policy without its automation.
 					if !dryRun {
-						logFn("[!] fleet-maintained app slug without software title ID: %s\n", config.Policies[i].FleetMaintainedAppSlug)
+						return unresolvedPolicyFMAError(config.Policies[i].Name, config.Policies[i].FleetMaintainedAppSlug)
 					}
 					continue
 				}
@@ -4126,6 +4169,9 @@ func (c *Client) doGitOpsPolicies(config *spec.GitOps, teamSoftwareInstallers []
 				}
 			} else {
 				if !dryRun {
+					if slug := config.Policies[i].InstallSoftware.Other.FleetMaintainedAppSlug; slug != "" {
+						return unresolvedPolicyFMAError(config.Policies[i].Name, slug)
+					}
 					logFn("[!] policy %q: could not resolve software title ID (url=%q, hash=%q)\n",
 						config.Policies[i].Name, config.Policies[i].InstallSoftwareURL,
 						config.Policies[i].InstallSoftware.Other.HashSHA256)

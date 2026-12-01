@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "7.44.0",
+      "version": "7.46.0",
       "queries": {
         "exists": "SELECT 1 FROM programs WHERE name LIKE 'Notion %' AND publisher = 'Notion Labs, Inc';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name LIKE 'Notion %' AND publisher = 'Notion Labs, Inc' AND version_compare(version, '7.44.0') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name LIKE 'Notion %' AND publisher = 'Notion Labs, Inc' AND version_compare(version, '7.46.0') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'notion.exe');"
       },
-      "installer_url": "https://desktop-release.notion-static.com/Notion%20Setup%207.44.0.exe",
+      "installer_url": "https://desktop-release.notion-static.com/Notion%20Setup%207.46.0.exe",
       "install_script_ref": "4cbbb926",
       "uninstall_script_ref": "654ab31f",
-      "sha256": "2b158f35d4e7aed8e6c9dec164a7fc681edd67bee99e56d11b472a69fb375d9c",
+      "sha256": "74a1777f47fd698065b1f40716a1ab30b3652d69dd06752446d47bf9a171c2c8",
       "default_categories": [
         "Productivity"
       ]

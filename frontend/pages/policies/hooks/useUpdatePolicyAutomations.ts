@@ -1,7 +1,6 @@
-import { useMutation, useQueryClient } from "react-query";
+import { useMutation } from "react-query";
 
 import { IPolicy, IPolicyFormData } from "interfaces/policy";
-import { invalidateWebhookPolicySettings } from "pages/policies/helpers";
 import policiesAPI from "services/entities/policies";
 
 /** The automation fields of a policy update. */
@@ -13,6 +12,7 @@ export type IPolicyAutomationUpdate = Pick<
   | "script_id"
   | "profile_uuid"
   | "continuous_automations_enabled"
+  | "force_patch"
   | "patch_when_closed"
   | "notify_before_patching"
   | "patch_deadline"
@@ -35,9 +35,8 @@ const useUpdatePolicyAutomations = ({
   policy,
   onSuccess,
   onError,
-}: IUseUpdatePolicyAutomationsArgs) => {
-  const queryClient = useQueryClient();
-  return useMutation(
+}: IUseUpdatePolicyAutomationsArgs) =>
+  useMutation(
     ({ policyUpdate }: IUpdatePolicyAutomationsVars) => {
       if (!policy) {
         return Promise.reject(
@@ -46,14 +45,7 @@ const useUpdatePolicyAutomations = ({
       }
       return policiesAPI.update(policy.id, policyUpdate);
     },
-    {
-      onSuccess: () => {
-        invalidateWebhookPolicySettings(queryClient);
-        onSuccess?.();
-      },
-      onError,
-    }
+    { onSuccess, onError }
   );
-};
 
 export default useUpdatePolicyAutomations;

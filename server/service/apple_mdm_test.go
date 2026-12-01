@@ -1517,6 +1517,93 @@ func TestUpdateMDMAppleDeclaration(t *testing.T) {
 		assert.Equal(t, 1, activityCount)
 	})
 
+	t.Run("labels-only update preserves asset references", func(t *testing.T) {
+		rawDecl := []byte(`{
+			"Type": "com.apple.configuration.app.managed",
+			"Identifier": "com.fleet.app.managed",
+			"Payload": {
+				"BundleIdentifier": "com.example.app",
+				"AppConfig": {
+					"Identities": [
+						{ "AssetReference": "com.fleet.asset.scep" }
+					]
+				}
+			}
+		}`)
+
+		cases := []struct {
+			name     string
+			teamID   *uint
+			wantUUID string
+		}{
+			{name: "unassigned", teamID: nil, wantUUID: "asset-uuid-unassigned"},
+			{name: "fleet 1", teamID: new(uint(1)), wantUUID: "asset-uuid-fleet-1"},
+			{name: "fleet 2", teamID: new(uint(2)), wantUUID: "asset-uuid-fleet-2"},
+		}
+
+		for _, tc := range cases {
+			t.Run(tc.name, func(t *testing.T) {
+				svc, ctx, ds, _ := setup(t, &fleet.LicenseInfo{Tier: fleet.TierPremium})
+				teamIDVal := uint(0)
+				if tc.teamID != nil {
+					teamIDVal = *tc.teamID
+				}
+				existing := newExistingDeclaration("App Managed", "com.fleet.app.managed", teamIDVal)
+				existing.RawJSON = rawDecl
+
+				ds.GetMDMAppleDeclarationFunc = func(ctx context.Context, duid string) (*fleet.MDMAppleDeclaration, error) {
+					return existing, nil
+				}
+				var gotTeamID *uint
+				ds.ListAppleDDMAssetsFunc = func(ctx context.Context, teamID *uint) ([]*fleet.DDMAsset, error) {
+					gotTeamID = teamID
+					switch {
+					case teamID == nil:
+						return []*fleet.DDMAsset{{AssetUUID: "asset-uuid-unassigned", Identifier: "com.fleet.asset.scep"}}, nil
+					case *teamID == 1:
+						return []*fleet.DDMAsset{{AssetUUID: "asset-uuid-fleet-1", Identifier: "com.fleet.asset.scep"}}, nil
+					case *teamID == 2:
+						return []*fleet.DDMAsset{{AssetUUID: "asset-uuid-fleet-2", Identifier: "com.fleet.asset.scep"}}, nil
+					default:
+						return nil, nil
+					}
+				}
+				var updated *fleet.MDMAppleDeclaration
+				ds.SetOrUpdateMDMAppleDeclarationFunc = func(ctx context.Context, d *fleet.MDMAppleDeclaration, usesFleetVars []fleet.FleetVarName, activationAction fleet.MDMAppleActivationAction) (*fleet.MDMAppleDeclaration, error) {
+					updated = d
+					return d, nil
+				}
+
+				err := svc.UpdateMDMConfigProfile(ctx, existing.DeclarationUUID, "", nil, []string{"label-1"}, fleet.LabelsIncludeAll, nil, optjson.Slice[byte]{}, nil, nil, nil)
+				require.NoError(t, err)
+
+				assert.Equal(t, tc.teamID, gotTeamID)
+				require.NotNil(t, updated)
+				assert.Equal(t, []string{tc.wantUUID}, updated.AssetReferenceUUIDs)
+			})
+		}
+
+		t.Run("asset lookup error prevents declaration update", func(t *testing.T) {
+			svc, ctx, ds, _ := setup(t, &fleet.LicenseInfo{Tier: fleet.TierPremium})
+			existing := newExistingDeclaration("App Managed", "com.fleet.app.managed", 0)
+			existing.RawJSON = rawDecl
+
+			ds.GetMDMAppleDeclarationFunc = func(ctx context.Context, duid string) (*fleet.MDMAppleDeclaration, error) {
+				return existing, nil
+			}
+			ds.ListAppleDDMAssetsFunc = func(ctx context.Context, teamID *uint) ([]*fleet.DDMAsset, error) {
+				return nil, errors.New("asset lookup failed")
+			}
+			ds.SetOrUpdateMDMAppleDeclarationFunc = func(ctx context.Context, d *fleet.MDMAppleDeclaration, usesFleetVars []fleet.FleetVarName, activationAction fleet.MDMAppleActivationAction) (*fleet.MDMAppleDeclaration, error) {
+				t.Fatal("SetOrUpdateMDMAppleDeclaration must not be called when asset resolution fails")
+				return nil, nil
+			}
+
+			err := svc.UpdateMDMConfigProfile(ctx, existing.DeclarationUUID, "", nil, []string{"label-1"}, fleet.LabelsIncludeAll, nil, optjson.Slice[byte]{}, nil, nil, nil)
+			require.ErrorContains(t, err, "asset lookup failed")
+		})
+	})
+
 	t.Run("labels-only update preserves the stored activation", func(t *testing.T) {
 		svc, ctx, ds, _ := setup(t, &fleet.LicenseInfo{Tier: fleet.TierPremium})
 		existing := newExistingDeclaration("Test Declaration", "com.fleet.configD1", 0)
@@ -2190,11 +2277,11 @@ func TestHostDetailsMDMProfiles(t *testing.T) {
 		}
 		return &fleet.Host{ID: hostID, UUID: "WR0N6-UU1D", Platform: "darwin"}, nil
 	}
-	ds.HostLiteByIdentifierFunc = func(ctx context.Context, identifier string) (*fleet.HostLite, error) {
+	ds.HostIDByIdentifierFunc = func(ctx context.Context, identifier string, _ fleet.HostIDByIdentifierOptions) (uint, error) {
 		if identifier == "h0571d3n71f13r" {
-			return &fleet.HostLite{ID: uint(42)}, nil
+			return 42, nil
 		}
-		return &fleet.HostLite{ID: uint(21)}, nil
+		return 21, nil
 	}
 	ds.LoadHostSoftwareFunc = func(ctx context.Context, host *fleet.Host, includeCVEScores bool) error {
 		return nil
@@ -2321,7 +2408,7 @@ func TestHostDetailsMDMProfiles(t *testing.T) {
 			}
 			ds.AppConfigFuncInvoked = false
 			ds.HostFuncInvoked = false
-			ds.HostLiteByIdentifierFuncInvoked = false
+			ds.HostIDByIdentifierFuncInvoked = false
 			ds.GetHostMDMAppleProfilesFuncInvoked = false
 
 			var gotHost *fleet.HostDetail
@@ -2334,7 +2421,7 @@ func TestHostDetailsMDMProfiles(t *testing.T) {
 			if c.hostIdentifier != nil {
 				h, err := svc.GetHostByIDOrIdentifier(ctx, *c.hostIdentifier, fleet.HostDetailOptions{})
 				require.NoError(t, err)
-				require.True(t, ds.HostLiteByIdentifierFuncInvoked)
+				require.True(t, ds.HostIDByIdentifierFuncInvoked)
 				gotHost = h
 			}
 			require.NotNil(t, gotHost)
@@ -11950,4 +12037,234 @@ func TestReconcileMDMAppleEnrollRefLogsCommittedRemoval(t *testing.T) {
 		require.ErrorIs(t, err, lookupErr)
 		require.Empty(t, activities)
 	})
+}
+
+// An Apple TV's DeviceInformation ack must be typed as tvOS end-to-end: the
+// operating system row gets the tvOS prefix, and the iOS/iPadOS-only side
+// effects (storage rollup, lost-mode reconciliation) are skipped because tvOS
+// reports neither.
+func TestMDMCommandAndReportResultsTvOSRefetchDevice(t *testing.T) {
+	ctx := t.Context()
+	hostUUID := "TVOS-HOST-UUID"
+	commandUUID := fleet.RefetchDeviceCommandUUIDPrefix + uuid.NewString()
+
+	ds := new(mock.Store)
+	svc := MDMAppleCheckinAndCommandService{ds: ds, logger: slog.New(slog.DiscardHandler), notificationsSvc: &mock.MockNotificationsService{}}
+	ds.IsMDMAppleCommandQueuedForEnrollmentFunc = func(ctx context.Context, enrollmentID, commandUUID string) (bool, error) {
+		return true, nil
+	}
+
+	ds.HostByIdentifierFunc = func(ctx context.Context, identifier string) (*fleet.Host, error) {
+		return &fleet.Host{
+			ID:       9,
+			UUID:     hostUUID,
+			Platform: "tvos",
+			MDM:      fleet.MDMHostData{EnrollmentStatus: new("Pending")},
+		}, nil
+	}
+	var gotHost *fleet.Host
+	ds.UpdateHostFunc = func(ctx context.Context, host *fleet.Host) error {
+		gotHost = host
+		return nil
+	}
+	var gotOS fleet.OperatingSystem
+	ds.UpdateHostOperatingSystemFunc = func(ctx context.Context, hostID uint, hostOS fleet.OperatingSystem) error {
+		gotOS = hostOS
+		return nil
+	}
+	var gotVitals fleet.MDMAppleDeviceVitals
+	ds.SetOrUpdateHostMDMAppleDeviceVitalsFunc = func(ctx context.Context, incomingHostUUID string, vitals fleet.MDMAppleDeviceVitals) error {
+		gotVitals = vitals
+		return nil
+	}
+	ds.RemoveHostMDMCommandFunc = func(ctx context.Context, command fleet.HostMDMCommand) error { return nil }
+	ds.CleanupStaleNanoRefetchCommandsFunc = func(ctx context.Context, enrollmentID, commandUUIDPrefix, currentCommandUUID string, olderThan time.Duration) error {
+		return nil
+	}
+	ds.UpdateHostDeviceNameStatusFromReportFunc = func(ctx context.Context, incomingHostUUID, reportedName string) (fleet.DeviceNameRetryOutcome, error) {
+		return fleet.DeviceNameNotRetried, nil
+	}
+	ds.UpdateMDMDataFunc = func(ctx context.Context, hostID uint, enrolled bool) error { return nil }
+	ds.SetOrUpdateHostDisksSpaceFunc = func(ctx context.Context, hostID uint, gigsAvailable, percentAvailable, gigsTotal float64, gigsAll *float64) error {
+		return nil
+	}
+	ds.GetLatestAppleMDMCommandOfTypeFunc = func(ctx context.Context, incomingHostUUID, commandType string) (*fleet.MDMCommand, error) {
+		return nil, &notFoundErr{}
+	}
+
+	_, err := svc.CommandAndReportResults(
+		&mdm.Request{Context: ctx, EnrollID: &mdm.EnrollID{ID: hostUUID}},
+		&mdm.CommandResults{
+			UDID:        hostUUID,
+			CommandUUID: commandUUID,
+			Raw: []byte(`<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+        <key>CommandUUID</key>
+        <string>` + commandUUID + `</string>
+        <key>QueryResponses</key>
+        <dict>
+                <key>DeviceName</key>
+                <string>Lobby Apple TV</string>
+                <key>OSVersion</key>
+                <string>18.4</string>
+                <key>ProductName</key>
+                <string>AppleTV14,1</string>
+                <key>WiFiMAC</key>
+                <string>aa:bb:cc:dd:ee:ff</string>
+                <key>BluetoothMAC</key>
+                <string>aa:bb:cc:dd:ee:00</string>
+                <key>UDID</key>
+                <string>` + hostUUID + `</string>
+                <key>TimeZone</key>
+                <string>America/New_York</string>
+        </dict>
+        <key>Status</key>
+        <string>Acknowledged</string>
+        <key>UDID</key>
+        <string>` + hostUUID + `</string>
+</dict>
+</plist>`),
+		},
+	)
+	require.NoError(t, err)
+
+	require.NotNil(t, gotHost)
+	require.Equal(t, "Lobby Apple TV", gotHost.ComputerName)
+	require.Equal(t, "tvOS 18.4", gotHost.OSVersion)
+	require.Equal(t, "AppleTV14,1", gotHost.HardwareModel)
+	require.False(t, gotHost.RefetchRequested)
+
+	require.True(t, ds.UpdateHostOperatingSystemFuncInvoked)
+	require.Equal(t, "tvOS", gotOS.Name)
+	require.Equal(t, "18.4", gotOS.Version)
+	require.Equal(t, "tvos", gotOS.Platform)
+
+	// tvOS reports no storage capacity, so there is nothing to roll up.
+	require.False(t, ds.SetOrUpdateHostDisksSpaceFuncInvoked)
+	// tvOS has no lost mode, so the lock reconciliation must not run — it errors
+	// out when it can't find a matching EnableLostMode command.
+	require.False(t, ds.GetLatestAppleMDMCommandOfTypeFuncInvoked)
+
+	require.True(t, ds.SetOrUpdateHostMDMAppleDeviceVitalsFuncInvoked)
+	require.Equal(t, "aa:bb:cc:dd:ee:00", *gotVitals.BluetoothMAC)
+	require.Equal(t, hostUUID, *gotVitals.UDID)
+	require.Nil(t, gotVitals.BatteryLevel)
+	require.Nil(t, gotVitals.CellularTechnology)
+}
+
+// An Apple TV's InstalledApplicationList ack must land under the tvos_apps
+// source, which is what keeps its titles from colliding with macOS titles that
+// share a bundle identifier.
+func TestMDMCommandAndReportResultsTvOSRefetchApps(t *testing.T) {
+	ctx := t.Context()
+	hostUUID := "TVOS-APPS-HOST-UUID"
+	commandUUID := fleet.RefetchAppsCommandUUIDPrefix + uuid.NewString()
+
+	ds := new(mock.Store)
+	svc := MDMAppleCheckinAndCommandService{ds: ds, logger: slog.New(slog.DiscardHandler), notificationsSvc: &mock.MockNotificationsService{}}
+	ds.IsMDMAppleCommandQueuedForEnrollmentFunc = func(ctx context.Context, enrollmentID, commandUUID string) (bool, error) {
+		return true, nil
+	}
+
+	ds.HostByIdentifierFunc = func(ctx context.Context, identifier string) (*fleet.Host, error) {
+		return &fleet.Host{ID: 10, UUID: hostUUID, Platform: "tvos"}, nil
+	}
+	ds.RemoveHostMDMCommandFunc = func(ctx context.Context, command fleet.HostMDMCommand) error { return nil }
+	ds.CleanupStaleNanoRefetchCommandsFunc = func(ctx context.Context, enrollmentID, commandUUIDPrefix, currentCommandUUID string, olderThan time.Duration) error {
+		return nil
+	}
+	var gotSoftware []fleet.Software
+	ds.UpdateHostSoftwareFunc = func(ctx context.Context, hostID uint, software []fleet.Software, opts ...fleet.UpdateHostSoftwareOption) (*fleet.UpdateHostSoftwareDBResult, error) {
+		gotSoftware = software
+		return nil, nil
+	}
+
+	_, err := svc.CommandAndReportResults(
+		&mdm.Request{Context: ctx, EnrollID: &mdm.EnrollID{ID: hostUUID}},
+		&mdm.CommandResults{
+			UDID:        hostUUID,
+			CommandUUID: commandUUID,
+			Raw: []byte(`<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+        <key>CommandUUID</key>
+        <string>` + commandUUID + `</string>
+        <key>InstalledApplicationList</key>
+        <array>
+                <dict>
+                        <key>Identifier</key>
+                        <string>com.netflix.Netflix</string>
+                        <key>Name</key>
+                        <string>Netflix</string>
+                        <key>Version</key>
+                        <string>17.2.0</string>
+                </dict>
+        </array>
+        <key>Status</key>
+        <string>Acknowledged</string>
+        <key>UDID</key>
+        <string>` + hostUUID + `</string>
+</dict>
+</plist>`),
+		},
+	)
+	require.NoError(t, err)
+
+	require.True(t, ds.UpdateHostSoftwareFuncInvoked)
+	require.Len(t, gotSoftware, 1)
+	require.Equal(t, "tvos_apps", gotSoftware[0].Source)
+	require.Equal(t, "Netflix", gotSoftware[0].Name)
+	require.Equal(t, "com.netflix.Netflix", gotSoftware[0].BundleIdentifier)
+}
+
+func TestIsACMESupportedAppleTV(t *testing.T) {
+	logger := slog.New(slog.DiscardHandler)
+	for _, tc := range []struct {
+		name      string
+		product   string
+		osVersion string
+		want      bool
+	}{
+		{"4K 2nd gen on tvOS 16", "AppleTV11,1", "16.0", true},
+		{"4K 3rd gen on tvOS 26", "AppleTV14,1", "26.4", true},
+		{"4K 2nd gen below tvOS 16", "AppleTV11,1", "15.6", false},
+		{"4K 1st gen", "AppleTV6,2", "26.4", false},
+		{"HD", "AppleTV5,3", "26.4", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := isACMESupported(t.Context(), logger, tc.product, tc.osVersion)
+			require.NoError(t, err)
+			require.Equal(t, tc.want, got)
+		})
+	}
+}
+
+func TestAppleTVSkipsEndUserAuth(t *testing.T) {
+	assignment := func(family *string) *fleet.HostDEPAssignment {
+		return &fleet.HostDEPAssignment{DeviceFamily: family}
+	}
+	appleTV := assignment(new(fleet.DEPDeviceFamilyAppleTV))
+
+	for _, tc := range []struct {
+		name        string
+		product     string
+		assignments []*fleet.HostDEPAssignment
+		want        bool
+	}{
+		{"Apple TV by both Apple Business and the device", "AppleTV14,1", []*fleet.HostDEPAssignment{appleTV}, true},
+		{"every assignment is an Apple TV", "AppleTV14,1", []*fleet.HostDEPAssignment{appleTV, appleTV}, true},
+		{"device is not an Apple TV", "Mac15,7", []*fleet.HostDEPAssignment{appleTV}, false},
+		{"Apple Business says Mac", "AppleTV14,1", []*fleet.HostDEPAssignment{assignment(new("Mac"))}, false},
+		{"device family not recorded", "AppleTV14,1", []*fleet.HostDEPAssignment{assignment(nil)}, false},
+		{"one assignment is not an Apple TV", "AppleTV14,1", []*fleet.HostDEPAssignment{appleTV, assignment(nil)}, false},
+		{"no assignments", "AppleTV14,1", nil, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got := appleTVSkipsEndUserAuth(&fleet.MDMAppleMachineInfo{Product: tc.product}, tc.assignments)
+			require.Equal(t, tc.want, got)
+		})
+	}
 }

@@ -1105,10 +1105,7 @@ func (s *integrationEnterpriseTestSuite) TestAPIOnlyUserDeleteReportGrants() {
 	t := s.T()
 	defer func() { s.token = s.getTestAdminToken() }()
 
-	const (
-		byID         = "/api/v1/fleet/reports/:id"
-		deprecatedID = "/api/v1/fleet/reports/id/:id"
-	)
+	const byID = "/api/v1/fleet/reports/:id"
 
 	createAPIOnlyMaintainer := func(name string, paths ...string) string {
 		s.token = s.getTestAdminToken()
@@ -1138,36 +1135,67 @@ func (s *integrationEnterpriseTestSuite) TestAPIOnlyUserDeleteReportGrants() {
 		s.DoJSON("POST", "/api/latest/fleet/reports", &fleet.QueryPayload{Name: new(name), Query: new("select 1")}, http.StatusOK, &resp)
 		return resp.Report
 	}
-	requireDenied := func(path string) {
-		res := s.Do("DELETE", path, nil, http.StatusForbidden)
+	byIDURL := func(r *fleet.Query) string { return fmt.Sprintf("/api/latest/fleet/reports/%d", r.ID) }
+
+	s.token = createAPIOnlyMaintainer("api-only-delete-report-by-id", byID)
+	r := createReport()
+	// The removed path answers 410 before the grant is checked.
+	s.Do("DELETE", fmt.Sprintf("/api/latest/fleet/reports/id/%d", r.ID), nil, http.StatusGone)
+	s.Do("DELETE", byIDURL(r), nil, http.StatusOK)
+}
+
+func (s *integrationEnterpriseTestSuite) TestAPIOnlyUserPerItemSoftwareURLs() {
+	t := s.T()
+	defer func() { s.token = s.getTestAdminToken() }()
+
+	createAPIOnlyMaintainer := func(name string, eps ...map[string]any) string {
+		s.token = s.getTestAdminToken()
+		var resp struct {
+			Token string `json:"token"`
+		}
+		s.DoJSON("POST", "/api/latest/fleet/users/api_only", map[string]any{
+			"name":          name,
+			"global_role":   fleet.RoleMaintainer,
+			"api_endpoints": eps,
+		}, http.StatusOK, &resp)
+		require.NotEmpty(t, resp.Token)
+		return resp.Token
+	}
+	patchPackage := func(path string, status int) *http.Response {
+		body, headers := generateMultipartRequest(t, "", "", nil, s.token, map[string][]string{"fleet_id": {"0"}})
+		return s.DoRawWithHeaders("PATCH", path, body.Bytes(), status, headers)
+	}
+	requireRestrictionDenied := func(res *http.Response) {
 		body, err := io.ReadAll(res.Body)
 		require.NoError(t, err)
 		require.Contains(t, string(body), auth.EndpointRestrictionDeniedMessage)
 	}
-	byIDURL := func(r *fleet.Query) string { return fmt.Sprintf("/api/latest/fleet/reports/%d", r.ID) }
-	deprecatedIDURL := func(r *fleet.Query) string { return fmt.Sprintf("/api/latest/fleet/reports/id/%d", r.ID) }
 
-	t.Run("by-ID grant", func(t *testing.T) {
-		s.token = createAPIOnlyMaintainer("api-only-delete-report-by-id", byID)
-		r := createReport()
-		requireDenied(deprecatedIDURL(r))
-		s.Do("DELETE", byIDURL(r), nil, http.StatusOK)
-	})
+	// The title doesn't exist, so a request that passes the restriction gets 404 from the service.
+	const (
+		oldPackage  = "/api/latest/fleet/software/titles/999999/package"
+		newPackage  = "/api/latest/fleet/software/titles/999999/packages/1"
+		newAppStore = "/api/latest/fleet/software/titles/999999/app_store_apps/1"
+	)
 
-	t.Run("deprecated by-ID grant", func(t *testing.T) {
-		s.token = createAPIOnlyMaintainer("api-only-delete-report-deprecated-id", deprecatedID)
-		r := createReport()
-		requireDenied(byIDURL(r))
-		s.Do("DELETE", deprecatedIDURL(r), nil, http.StatusOK)
-	})
+	// A grant on the old entry keeps the old URL and doesn't cover the new one.
+	s.token = createAPIOnlyMaintainer("api-only-old-update-package",
+		map[string]any{"method": "PATCH", "path": "/api/v1/fleet/software/titles/:id/package"})
+	patchPackage(oldPackage, http.StatusNotFound)
+	requireRestrictionDenied(patchPackage(newPackage, http.StatusForbidden))
 
-	t.Run("both by-ID grants", func(t *testing.T) {
-		s.token = createAPIOnlyMaintainer("api-only-delete-report-both", byID, deprecatedID)
-		for _, del := range []func(*fleet.Query) string{byIDURL, deprecatedIDURL} {
-			r := createReport()
-			s.Do("DELETE", del(r), nil, http.StatusOK)
-		}
-	})
+	// Grants on the new entries cover all four new URLs.
+	s.token = createAPIOnlyMaintainer("api-only-per-item-software",
+		map[string]any{"method": "PATCH", "path": "/api/v1/fleet/software/titles/:software_title_id/packages/:package_id"},
+		map[string]any{"method": "DELETE", "path": "/api/v1/fleet/software/titles/:software_title_id/packages/:package_id"},
+		map[string]any{"method": "PATCH", "path": "/api/v1/fleet/software/titles/:software_title_id/app_store_apps/:version_id"},
+		map[string]any{"method": "DELETE", "path": "/api/v1/fleet/software/titles/:software_title_id/app_store_apps/:version_id"},
+	)
+	patchPackage(newPackage, http.StatusNotFound)
+	s.Do("DELETE", newPackage, nil, http.StatusNotFound, "fleet_id", "0")
+	s.Do("PATCH", newAppStore, map[string]any{"fleet_id": 0, "self_service": true}, http.StatusNotFound)
+	s.Do("DELETE", newAppStore, nil, http.StatusNotFound, "fleet_id", "0")
+	requireRestrictionDenied(patchPackage(oldPackage, http.StatusForbidden))
 }
 
 // TestAPIOnlyUserCanReachGitOpsEndpoints verifies that the API endpoint

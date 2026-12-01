@@ -739,6 +739,21 @@ describe("Card vitals cap", () => {
     expect(rendered).not.toContain("zz vital e");
   });
 
+  it("shows a tooltip with the full value when a custom vital is too long to fit", async () => {
+    const longValue = "ASSET-2026-HQ-FLOOR3-RACK12-SLOT07-SN-C02ZK4XYMD6M";
+    mockedUseCheckTruncatedElement.mockReturnValue(true);
+    const user = userEvent.setup();
+    renderCard("darwin", {
+      customHostVitals: [
+        { custom_host_vital_id: 1, name: "Asset tag", value: longValue },
+      ],
+    });
+
+    await user.hover(screen.getByText(longValue));
+
+    expect(await screen.findByRole("tooltip")).toHaveTextContent(longValue);
+  });
+
   it("does not cap a surface without a 'View all' button, which would strand the hidden vitals", () => {
     const { container } = renderCard("ios", {
       customHostVitals: makeCustomVitals(10),
@@ -1032,7 +1047,7 @@ describe("Agent data", () => {
 });
 
 describe("Last restarted vital", () => {
-  it.each(["darwin", "windows", "ubuntu"])(
+  it.each(["darwin", "windows", "ubuntu", "chrome"])(
     "renders Last restarted for supported platform: %s",
     (platform) => {
       const mockHost = createMockHost({
@@ -1046,7 +1061,7 @@ describe("Last restarted vital", () => {
     }
   );
 
-  it.each(["chrome", "ios", "ipados", "android"])(
+  it.each(["ios", "ipados", "android"])(
     "does not render Last restarted for unsupported platform: %s",
     (platform) => {
       const mockHost = createMockHost({

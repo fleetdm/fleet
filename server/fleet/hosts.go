@@ -325,6 +325,9 @@ type HostListOptions struct {
 	// DEPAssignProfileResponseFilter filters hosts by their exact DEP profile
 	// assignment response value (SUCCESS, FAILED, THROTTLED, NOT_ACCESSIBLE).
 	DEPAssignProfileResponseFilter *DEPAssignProfileResponseStatus
+
+	// SelectFields, when set, loads only these Host db fields (see HostCSVColumnFields).
+	SelectFields []string
 }
 
 // TODO(Sarah): Are we missing any filters here? Should all MDM filters be included?
@@ -809,6 +812,10 @@ type MDMHostData struct {
 	WipeAllowed          *bool `json:"wipe_allowed,omitempty" db:"-" csv:"-"`
 	LockAllowed          *bool `json:"lock_allowed,omitempty" db:"-" csv:"-"`
 	ClearPasscodeAllowed *bool `json:"clear_passcode_allowed,omitempty" db:"-" csv:"-"`
+
+	// UnlockPINAvailable is set for Android hosts only: true when the current enrollment has an
+	// acknowledged Fleet lock with a stored PIN. Only populated by getHostDetails.
+	UnlockPINAvailable *bool `json:"unlock_pin_available,omitempty" db:"-" csv:"-"`
 }
 
 type HostMDMOSSettings struct {
@@ -1444,7 +1451,7 @@ func mustParseNeverTimestamp() time.Time {
 //
 // NOTE: As of Fleet 4.15 StatusMIA is deprecated and will be removed in Fleet 5.0
 func (h *Host) Status(now time.Time) HostStatus {
-	if IsMobilePlatform(h.Platform) {
+	if IsMobilePlatform(h.Platform) || IsAppleTVPlatform(h.Platform) {
 		return h.mobileStatus(now)
 	}
 
@@ -1527,7 +1534,7 @@ func (h *Host) SupportsOsquery() bool {
 
 // PlatformSupportsOsquery returns whether osquery is supported on this platform.
 func PlatformSupportsOsquery(platform string) bool {
-	return platform != "ios" && platform != "ipados" && platform != "android"
+	return platform != "ios" && platform != "ipados" && platform != "tvos" && platform != "android"
 }
 
 // HostLinuxOSs are the possible linux values for Host.Platform.
@@ -1562,6 +1569,7 @@ var HostLinuxOSs = []string{
 	"cachyos",
 	"omarchy",
 	"amd-ryzen-ai-developer-platform",
+	"chainguard",
 }
 
 // HostNeitherDebNorRpmPackageOSs are the list of known Linux platforms that support neither DEB nor RPM packages
@@ -1578,6 +1586,7 @@ var HostNeitherDebNorRpmPackageOSs = map[string]struct{}{
 	"coreos":      {},
 	"cachyos":     {},
 	"omarchy":     {},
+	"chainguard":  {},
 }
 
 // HostDebPackageOSs are the list of known Linux platforms that support DEB packages
@@ -1611,7 +1620,7 @@ func IsLinux(hostPlatform string) bool {
 }
 
 func IsApplePlatform(hostPlatform string) bool {
-	return hostPlatform == "darwin" || hostPlatform == "ios" || hostPlatform == "ipados"
+	return hostPlatform == "darwin" || IsAppleMDMOnlyPlatform(hostPlatform)
 }
 
 func IsMacOSPlatform(hostPlatform string) bool {
@@ -1621,6 +1630,16 @@ func IsMacOSPlatform(hostPlatform string) bool {
 // Return true if the platform is either iOS or iPadOS
 func IsAppleMobilePlatform(hostPlatform string) bool {
 	return hostPlatform == "ios" || hostPlatform == "ipados"
+}
+
+func IsAppleTVPlatform(hostPlatform string) bool {
+	return hostPlatform == "tvos"
+}
+
+// IsAppleMDMOnlyPlatform reports whether Fleet manages the platform exclusively over MDM (no osquery/fleetd).
+// IsAppleMobilePlatform stays narrow for what Apple TV lacks: passcodes, lost mode, location and battery.
+func IsAppleMDMOnlyPlatform(hostPlatform string) bool {
+	return IsAppleMobilePlatform(hostPlatform) || IsAppleTVPlatform(hostPlatform)
 }
 
 func IsAndroidPlatform(hostPlatform string) bool {
@@ -1662,6 +1681,7 @@ func PlatformFromHost(hostPlatform string) string {
 		hostPlatform == "chrome",
 		hostPlatform == "ios",
 		hostPlatform == "ipados",
+		hostPlatform == "tvos",
 		hostPlatform == "android":
 		return hostPlatform
 	default:
@@ -1888,6 +1908,25 @@ func ValidateAndroidWipeRequest(ctx context.Context, ds Datastore, host *Host) e
 	}
 	if !appCfg.MDM.AndroidEnabledAndConfigured {
 		return NewInvalidArgumentError("host_id", AndroidMDMNotConfiguredMessage).WithStatus(http.StatusBadRequest)
+	}
+	return nil
+}
+
+// ValidateWipeRequest returns the error for a wipe request refused because of the host's pending or completed lock,
+// unlock or wipe actions, or nil when the wipe can proceed. It covers the Android wipe paths outside ee; the ee
+// WipeHost uses checkHostCanBeWiped, which adds the Windows Reset cases, so keep the two in step.
+func (s *HostLockWipeStatus) ValidateWipeRequest() error {
+	switch {
+	case s.IsPendingLock():
+		return NewInvalidArgumentError("host_id", "Host has pending lock request. Host cannot be wiped until lock is complete.")
+	case s.IsPendingUnlock():
+		return NewInvalidArgumentError("host_id", "Host has pending unlock request. Host cannot be wiped until unlock is complete.")
+	case s.IsPendingWipe():
+		return NewInvalidArgumentError("host_id", "Host has pending wipe request. The host will be wiped when it comes online.")
+	case s.IsLocked():
+		return NewInvalidArgumentError("host_id", "Host is locked. Host cannot be wiped until it is unlocked.")
+	case s.IsWiped():
+		return NewInvalidArgumentError("host_id", "Host is already wiped.").WithStatus(http.StatusConflict)
 	}
 	return nil
 }
@@ -2297,6 +2336,12 @@ type HostMacOSProfile struct {
 	Identifier string `json:"identifier" db:"identifier"`
 	// InstallDate is the date the profile was installed on the host as reported by the host's clock.
 	InstallDate time.Time `json:"install_date" db:"install_date"`
+}
+
+// HostIDByIdentifierOptions sets which columns Datastore.HostIDByIdentifier matches besides hardware_serial, UUID and hostname.
+type HostIDByIdentifierOptions struct {
+	// MatchID tries a numeric identifier as a host ID first.
+	MatchID bool
 }
 
 // HostLite contains a subset of Host fields.
