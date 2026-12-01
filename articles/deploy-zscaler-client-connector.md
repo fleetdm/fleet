@@ -18,7 +18,21 @@ This guide covers the core install, Zscaler's root certificate for SSL inspectio
 2. On the **New Releases** tab, select **macOS** and download the `.pkg` file.
 3. Select **Windows** and download the `.msi` file.
 
-> **Note:** On the **New Releases** tab, make sure the build you downloaded is enabled. Zscaler only offers enabled builds when Client Connector updates itself, so a disabled build can lead to hosts running a different version than the one you deployed.
+> **Note:** On the **New Releases** tab, make sure the build you downloaded is enabled. When Client Connector updates itself, Zscaler only offers enabled builds. If your build is disabled, hosts can end up on a different version than the one you deployed.
+
+## Keep Fleet and Apple traffic out of Zscaler
+
+Set this up before you deploy Zscaler Client Connector. If Zscaler inspects traffic to Fleet or Apple, hosts stop checking in and stop getting MDM commands. Apple services reject connections that use SSL inspection. The osquery process that fleetd runs trusts only the certificates bundled with fleetd, not the System keychain. So inspected connections from osquery to your Fleet server fail, even when the host trusts Zscaler's root certificate.
+
+In the Zscaler Admin Console:
+
+1. In your SSL inspection policy, add a **Do Not Inspect** rule for:
+   - Your Fleet server (for example, `fleet.example.com`) and `updates.fleetdm.com`, where fleetd gets its updates.
+   - The Apple device setup and device management hosts in Apple's [Use Apple products on enterprise networks](https://support.apple.com/en-us/101555), including `albert.apple.com`, `.push.apple.com`, `deviceenrollment.apple.com`, `deviceservices-external.apple.com`, `mdmenrollment.apple.com`, `iprofiles.apple.com`, `gdmf.apple.com`, and `identity.apple.com`. If you use Apple Business, also add `.business.apple.com`, `axm-adm-enroll.apple.com`, `axm-adm-mdm.apple.com`, and `axm-adm-scep.apple.com`.
+2. Allow outbound TCP 443, 2197, and 5223 to `17.0.0.0/8` for Apple Push Notification service (APNs). Learn more in Apple's [APNs network requirements](https://support.apple.com/en-us/102266).
+3. If you use Z-Tunnel 2.0, add `17.0.0.0/8` and your Fleet server's IP address to the app profile's **Destination Exclusions**. This keeps the traffic out of the tunnel. Use IP addresses, not hostnames: in route-based mode, hostname exclusions may not take effect.
+
+> **Note:** If your Fleet server's IP address can change, for example behind a cloud load balancer, update the exclusion when it does.
 
 ## Add the macOS configuration profiles
 
@@ -87,12 +101,20 @@ Save this as `zscaler-client-connector-extensions.mobileconfig`. It allows Zscal
 </plist>
 ```
 
-> **Note:** If you use packet filter-based or Transparent Proxy-based Interception, add a VPN payload for the matching extension in a separate profile. Z-Tunnel 2.0 in route-based mode doesn't load either extension and doesn't need a VPN payload. Zscaler specifies VPN type **Custom SSL**, identifier `com.zscaler.zscaler`, and server `Zscaler server`, plus:
->
-> - **Packet filter-based interception:** provider bundle identifier `com.zscaler.zscaler.pktfilter`, provider type **Packet-tunnel**, and designated requirement `identifier "com.zscaler.zscaler.pktfilter" and anchor apple generic`.
-> - **Transparent Proxy-based Interception:** provider bundle identifier `com.zscaler.zscaler.TRPTunnel`, provider type **App-proxy**, and designated requirement `identifier "com.zscaler.zscaler.TRPTunnel" and anchor apple generic`.
->
-> Also turn on the option that keeps users from disabling on-demand VPN.
+### Optional: Add a VPN payload for packet filter or transparent proxy mode
+
+Skip this step if you use Z-Tunnel 2.0 in route-based mode. That mode doesn't load Zscaler's network extensions and doesn't need a VPN payload.
+
+If you use packet filter-based or transparent proxy-based interception, create a separate profile with a VPN payload for the matching extension. Use these settings from Zscaler:
+
+- **VPN type:** Custom SSL
+- **Identifier:** `com.zscaler.zscaler`
+- **Server:** `Zscaler server`
+- **Provider bundle identifier:** `com.zscaler.zscaler.pktfilter` for packet filter mode, or `com.zscaler.zscaler.TRPTunnel` for transparent proxy mode
+- **Provider type:** Packet-tunnel for packet filter mode, or App-proxy for transparent proxy mode
+- **Designated requirement:** `identifier "<provider bundle identifier>" and anchor apple generic`
+
+Also turn on the option that keeps users from disabling on-demand VPN.
 
 ### Set the install parameters
 
@@ -154,19 +176,17 @@ If you use Zscaler SSL inspection, hosts must trust Zscaler's root certificate b
 
 > **Note:** The profile adds the certificate to the System keychain. Developer tools that ship their own CA bundles, like Node.js, Python, Java, Docker, and Homebrew's `curl` and `git`, don't read the System keychain. Configure the certificate in each tool (for example, with `NODE_EXTRA_CA_CERTS` or `REQUESTS_CA_BUNDLE`), or add a Do Not Inspect rule for the hosts those tools reach.
 
-To confirm the certificate is on a host, run `security find-certificate -a -c "Zscaler Root CA" /Library/Keychains/System.keychain`.
-
 ### Optional: Sign in with Microsoft Entra ID single sign-on
 
-If your hosts use the Microsoft Enterprise SSO plug-in or Platform SSO, Zscaler Client Connector can sign users in without asking for their password again. The plug-in only signs in apps on its allowlist, so add `com.zscaler.` to `AppPrefixAllowList` in the `ExtensionData` of your existing `com.apple.extensiblesso` payload. The value is one comma-separated string, so append it to any prefixes you already allow (for example, `com.example.,com.zscaler.`). Learn more in Microsoft's [Enterprise SSO plug-in docs](https://learn.microsoft.com/en-us/entra/identity-platform/apple-sso-plugin).
+If your hosts use the Microsoft Enterprise SSO plug-in or Platform SSO, Zscaler Client Connector can sign users in without asking for a password. This works when Zscaler uses Entra ID as its identity provider and `userDomain` matches your Entra ID domain.
 
-This only applies if Zscaler uses Entra ID as its identity provider and `userDomain` matches your Entra ID domain.
+The plug-in only signs in apps on its allowlist. In your existing `com.apple.extensiblesso` payload, add `com.zscaler.` to `AppPrefixAllowList` in `ExtensionData`. The value is one comma-separated string, so add it to the end of any prefixes you already allow (for example, `com.example.,com.zscaler.`). Learn more in Microsoft's [Enterprise SSO plug-in docs](https://learn.microsoft.com/en-us/entra/identity-platform/apple-sso-plugin).
 
 ### Upload the profiles
 
 1. In Fleet, go to **Controls > OS settings > Configuration profiles** and select your fleet.
 2. Select **Add profile** and upload `zscaler-client-connector-extensions.mobileconfig`.
-3. Repeat step 2 for `zscaler-client-connector-install-parameters.mobileconfig` and, if you created one, the root certificate profile.
+3. Repeat step 2 for `zscaler-client-connector-install-parameters.mobileconfig` and any optional profiles you created.
 
 ## Add the macOS package
 
@@ -174,7 +194,7 @@ This only applies if Zscaler uses Entra ID as its identity provider and `userDom
 2. Select **Add software > Custom package** and upload the `.pkg` file.
 3. Turn on **Deploy** to install Zscaler Client Connector on every host in the fleet that doesn't have it. Fleet creates a policy that checks for the app and installs it on hosts that fail.
 4. Select **Add software**.
-5. Go to **Policies**, open the policy Fleet created, and replace its query with this one. Fleet only installs software when the policy fails, so this query holds the install until both Zscaler profiles are on the host:
+5. Go to **Policies**, open the policy Fleet created, and replace its query with this one. Fleet only installs software when the policy fails. This query passes until both Zscaler profiles are on the host, so the install waits for them:
 
    ```sql
    SELECT 1 WHERE (
@@ -239,7 +259,7 @@ For more properties, like `POLICYTOKEN` and `STRICTENFORCEMENT`, see Zscaler's [
 
 Skip this section if you manage Fleet in the UI.
 
-Zscaler's installers download from the Admin Console, which requires a sign-in, so Fleet can't download them from Zscaler. Add each installer to Fleet first, in the Fleet UI or with the [API](https://fleetdm.com/docs/rest-api/rest-api#add-package), and reference it in GitOps by its SHA-256 hash. To get the hash, run `shasum -a 256` on the installer.
+Zscaler's installers download from the Admin Console, which requires a sign-in, so Fleet can't download them itself. Add each installer to Fleet first, in the Fleet UI or with the [API](https://fleetdm.com/docs/rest-api/rest-api#add-package), and reference it in GitOps by its SHA-256 hash. To get the hash, run `shasum -a 256` on the installer.
 
 > **Note:** If you'd rather have Fleet download the installers, host them somewhere Fleet can reach without signing in, like an S3 bucket, and use `url` instead of `hash_sha256`.
 
@@ -300,23 +320,11 @@ Zscaler's installers download from the Admin Console, which requires a sign-in, 
 
 On macOS, Zscaler Client Connector installs to `/Applications/Zscaler/Zscaler.app` with the bundle ID `com.zscaler.zscaler`. On Windows, it shows up in installed programs as `Zscaler`, published by `Zscaler Inc.`.
 
-If you added a root certificate profile, add its path under `configuration_profiles` too.
-
-## Keep Fleet and Apple traffic out of SSL inspection
-
-If Zscaler inspects traffic to Fleet or Apple, hosts stop checking in and stop getting MDM commands. Apple services reject connections that use SSL inspection. osquery, which fleetd runs, also trusts only the certificates bundled with fleetd, not the System keychain. Inspected connections from osquery to your Fleet server fail even when the host trusts Zscaler's root certificate.
-
-In the Zscaler Admin Console:
-
-1. In your SSL inspection policy, add a Do Not Inspect rule for:
-   - Your Fleet server (for example, `fleet.example.com`) and `updates.fleetdm.com`, where fleetd gets its updates.
-   - The Apple device setup and device management hosts in Apple's [Use Apple products on enterprise networks](https://support.apple.com/en-us/101555), including `albert.apple.com`, `.push.apple.com`, `deviceenrollment.apple.com`, `deviceservices-external.apple.com`, `mdmenrollment.apple.com`, `iprofiles.apple.com`, `gdmf.apple.com`, and `identity.apple.com`. If you use Apple Business, also add `.business.apple.com`, `axm-adm-enroll.apple.com`, `axm-adm-mdm.apple.com`, and `axm-adm-scep.apple.com`.
-2. Allow outbound TCP 443, 2197, and 5223 to `17.0.0.0/8` for Apple Push Notification service (APNs). Learn more in Apple's [APNs network requirements](https://support.apple.com/en-us/102266).
-3. If you use Z-Tunnel 2.0, add `17.0.0.0/8` and your Fleet server's IP address to the app profile's **Destination Exclusions** so this traffic skips the tunnel. Use IP addresses, not hostnames. In route-based mode, hostname exclusions may not take effect, and the traffic goes through the tunnel anyway. If your Fleet server's IP address can change, for example behind a cloud load balancer, update the exclusion when it does.
+If you created any optional profiles, add their paths under `configuration_profiles` too.
 
 ## Handle updates
 
-Zscaler Client Connector can update itself. In the Zscaler Admin Console, go to **Infrastructure > Client Connector > App Store** and configure the update settings to choose which version hosts update to and to roll out new versions in phases. Learn more in [Zscaler's App Store docs](https://help.zscaler.com/zscaler-client-connector/about-zscaler-client-connector-app-store).
+Zscaler Client Connector can update itself. In the Zscaler Admin Console, go to **Infrastructure > Client Connector > App Store** and configure the update settings. You can choose which version hosts update to and roll out new versions in phases. Learn more in [Zscaler's App Store docs](https://help.zscaler.com/zscaler-client-connector/about-zscaler-client-connector-app-store).
 
 Letting Zscaler handle updates works well alongside Fleet. The install policies only check that the app is installed, not which version, so Fleet won't reinstall an older version over a newer one.
 
@@ -327,7 +335,15 @@ Fleet still installs its own copy of the installer on new hosts, so keep that co
 
 ## Optional: Report hosts where the tunnel is down
 
-Quitting the Zscaler app doesn't stop the tunnel, and the Zscaler service reopens the app within seconds. Signing out of Zscaler Client Connector does stop it. To find signed-out macOS hosts, add a policy without automatic install that fails when the tunnel isn't running:
+Quitting the Zscaler app doesn't stop the tunnel, and the Zscaler service reopens the app within seconds. Signing out of Zscaler Client Connector does stop it. To find signed-out macOS hosts, add a policy that fails when the tunnel isn't running. Don't turn on automatic install for it.
+
+In the Fleet UI, go to **Policies**, select **Add policy**, and use this query:
+
+```sql
+SELECT 1 FROM processes WHERE name = 'ZscalerTunnel';
+```
+
+With GitOps, add it to your fleet's YAML file:
 
 ```yaml
 - name: macOS - Zscaler tunnel running
@@ -346,7 +362,8 @@ Keep the install policy checking only for the app. If it also checked the tunnel
 5. On macOS, open **System Settings > General > Login Items & Extensions**. Zscaler's extensions are allowed, and the user wasn't asked to approve them.
 6. After Zscaler Client Connector connects, go back to the host in Fleet and select **Refetch**. The host's details update within a few minutes. On macOS hosts, any pending profiles also show as **Verified**.
 7. If you added Destination Exclusions, run `route -n get <fleet-server-ip>` on the host. The `interface` is the host's network interface (for example, `en0`), not a `utun` tunnel interface.
-8. If you set up Entra ID single sign-on, sign out of Zscaler Client Connector and sign in again. The user isn't asked for a password. The SSO extension's log, in `~/Library/Containers/com.microsoft.CompanyPortalMac.ssoextension/Data/Library/Caches/Logs/Microsoft/SSOExtension/`, shows a request for `com.zscaler.zscaler` followed by `Executing without UI`.
+8. If you added a root certificate profile, run `security find-certificate -a -c "Zscaler Root CA" /Library/Keychains/System.keychain` on the host. The command prints the certificate.
+9. If you set up Entra ID single sign-on, sign out of Zscaler Client Connector and sign in again. The user isn't asked for a password. In the SSO extension's log, a request for `com.zscaler.zscaler` is followed by `Executing without UI`. The log is in `~/Library/Containers/com.microsoft.CompanyPortalMac.ssoextension/Data/Library/Caches/Logs/Microsoft/SSOExtension/`.
 
 ## Troubleshoot
 
@@ -360,7 +377,7 @@ The install parameters didn't reach Zscaler Client Connector. On macOS, check th
 
 **Hosts stop checking in or getting profiles after Zscaler connects**
 
-Zscaler is inspecting traffic to Fleet or Apple. Check your Do Not Inspect rules and firewall settings against [Keep Fleet and Apple traffic out of SSL inspection](#keep-fleet-and-apple-traffic-out-of-ssl-inspection).
+Zscaler is inspecting traffic to Fleet or Apple. Check your Do Not Inspect rules, firewall settings, and Destination Exclusions against [Keep Fleet and Apple traffic out of Zscaler](#keep-fleet-and-apple-traffic-out-of-zscaler).
 
 **GitOps fails to add the package**
 
