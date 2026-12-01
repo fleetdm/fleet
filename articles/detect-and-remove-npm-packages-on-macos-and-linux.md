@@ -10,7 +10,7 @@ Users can install Node.js packages globally with npm, often without admin rights
 
 ## What Fleet can detect
 
-npm has no setting to block packages, so this guide finds blocked packages and removes them each time they're installed.
+npm has no setting to block packages, so this guide finds packages on your list and removes them each time they're installed.
 
 Fleet finds packages installed globally with `npm install -g`, in these locations:
 
@@ -24,20 +24,20 @@ Packages that come with another package, like `is-number` inside `is-odd`, are n
 
 ## Set the package list
 
-Store the blocked packages in a [custom variable](https://fleetdm.com/guides/secrets-in-scripts-and-configuration-profiles), so you don't need to edit the scripts when the list changes.
+Store the packages to remove in a [custom variable](https://fleetdm.com/guides/secrets-in-scripts-and-configuration-profiles), so you don't need to edit the scripts when the list changes.
 
 1. In Fleet, go to **Controls > Variables** and select **Add variable**.
-2. Add `NPM_BLOCKED_PACKAGES` with the packages to block, like `cowsay is-number`.
+2. Add `NPM_BLOCKED_PACKAGES` with the packages to remove, like `cowsay is-number`.
 
-Separate names with spaces. To look up a package's exact name, search [npmjs.com](https://www.npmjs.com) or run `npm search <keyword>`. To see what's already installed on your hosts, run the report in [Verify](#verify).
+Separate names with spaces. To look up a package's exact name, search [npmjs.com](https://www.npmjs.com) or run `npm search <keyword>`. To see what's already installed on your hosts, run the report in [Verify](https://fleetdm.com/guides/detect-and-remove-npm-packages-on-macos-and-linux#verify).
 
 Scripts reference the variable as `$FLEET_SECRET_NPM_BLOCKED_PACKAGES`. Fleet fills in the value when it sends a script to a host.
 
-> **Note:** Custom variables apply to all fleets, and Fleet hides their values in the UI. To block different packages on different fleets, create a variable for each list, like `NPM_BLOCKED_PACKAGES_SERVERS`, and a copy of each script that uses it.
+> **Note:** Custom variables apply to all fleets, and Fleet hides their values in the UI. To remove different packages on different fleets, create a variable for each list, like `NPM_BLOCKED_PACKAGES_SERVERS`, and a copy of each script that uses it.
 
 ## Write the package list to hosts
 
-The [policy](#run-automatically-with-policies) that checks for blocked packages reads the list from each host.
+The [policy](https://fleetdm.com/guides/detect-and-remove-npm-packages-on-macos-and-linux#run-automatically-with-policies) that checks for listed packages reads the list from each host.
 
 1. Save the following as `npm-blocked-packages.sh`.
 
@@ -57,7 +57,7 @@ chmod 644 "$LIST_FILE"
 > **Note:** Fleet replaces `$FLEET_SECRET_NPM_BLOCKED_PACKAGES` before the script reaches the host. To test the script outside Fleet, replace the variable with package names first.
 
 2. In Fleet, go to **Controls > Scripts** and upload the script.
-3. To run the script on a host, open the host's page and select **Actions > Run script**. To run it automatically on hosts that fail a policy, see [Run automatically with policies](#run-automatically-with-policies).
+3. To run the script on a host, open the host's page and select **Actions > Run script**. To run it automatically on hosts that fail a policy, see [Run automatically with policies](https://fleetdm.com/guides/detect-and-remove-npm-packages-on-macos-and-linux#run-automatically-with-policies).
 
 The script writes the package names to `/etc/fleet/npm-blocked-packages.txt`, one per line. The file is owned by root, so only users with `sudo` rights can change it.
 
@@ -101,15 +101,15 @@ exit $STATUS
 ```
 
 2. In Fleet, go to **Controls > Scripts** and upload the script.
-3. To run the script on a host, open the host's page and select **Actions > Run script**. To run it automatically on hosts that fail a policy, see [Run automatically with policies](#run-automatically-with-policies).
+3. To run the script on a host, open the host's page and select **Actions > Run script**. To run it automatically on hosts that fail a policy, see [Run automatically with policies](https://fleetdm.com/guides/detect-and-remove-npm-packages-on-macos-and-linux#run-automatically-with-policies).
 
-The script removes each blocked package with `npm uninstall -g`, running as the user who owns the install folder. It covers system Node.js, Homebrew Node.js, `~/.npm-global`, and nvm. To cover another install folder, add it to the script's `PREFIXES` list.
+The script removes each listed package with `npm uninstall -g`, running as the user who owns the install folder. It covers system Node.js, Homebrew Node.js, `~/.npm-global`, and nvm. To cover another install folder, add it to the script's `PREFIXES` list.
 
-> **Note:** If the script fails, it exits with an error, so the policy automation retries it, up to 3 attempts in total. While a host keeps failing the policy, Fleet doesn't run the script again, so blocked packages installed in the meantime aren't removed automatically. To run the automation again right away, open the policy and select **Reset policy** under automation runs. After the host passes the policy, the automation runs the next time the host fails it.
+> **Note:** If the script fails, it exits with an error, so the policy automation retries it, up to 3 attempts in total. While a host keeps failing the policy, Fleet doesn't run the script again, so packages on your list installed in the meantime aren't removed automatically. To run the automation again right away, open the policy and select **Reset policy** under **Automation runs**. After the host passes the policy, the automation runs the next time the host fails it.
 
 ## Run automatically with policies
 
-Add two policies that run the scripts when a host fails them. The first puts the package list back if it's missing. The second removes blocked packages each time they're installed. It reads the names from `/etc/fleet/npm-blocked-packages.txt`, so you don't need to edit it when the list changes.
+Add two policies that run the scripts when a host fails them. The first puts the package list back if it's missing. The second removes listed packages each time they're installed. It reads the names from `/etc/fleet/npm-blocked-packages.txt`, so you don't need to edit it when the list changes.
 
 1. In Fleet, go to **Policies**, select your fleet, and select **Add policy**.
 2. Enter the following query:
@@ -186,12 +186,12 @@ To learn more, see [Custom variables](https://fleetdm.com/guides/secrets-in-scri
 
 ## What users see
 
-npm doesn't stop users from installing a blocked package. The next time the host checks in and fails the policy, Fleet removes the package without a prompt. Packages installed inside a project aren't affected.
+npm doesn't stop users from installing a package on your list. The next time the policy runs and the host fails it, Fleet removes the package without a prompt. Packages installed inside a project aren't affected.
 
 ## Verify
 
-1. On a host, run `cat /etc/fleet/npm-blocked-packages.txt` and confirm it lists the packages you blocked.
-2. Install a blocked package with `npm install -g <name>`. On the host's page in Fleet, select **Refetch**, then confirm the package is removed.
+1. On a host, run `cat /etc/fleet/npm-blocked-packages.txt` and confirm it lists the packages you want removed.
+2. Install a listed package with `npm install -g <name>`. On the host's page in Fleet, select **Refetch**, then confirm the package is removed.
 
 To check across all your hosts, run this report to list globally installed npm packages:
 
@@ -205,13 +205,13 @@ To check for one package, add `AND name = '<name>'`. If it was removed, the repo
 
 ## Troubleshoot
 
-**A blocked package is still installed in a project**
+**A listed package is still installed in a project**
 
 Fleet only detects global installs. Packages installed with `npm install` inside a project folder aren't detected or removed.
 
 **The policy keeps failing after the script runs**
 
-Check the package's path with the report in [Verify](#verify). The script only removes packages from system Node.js, Homebrew Node.js, `~/.npm-global`, and nvm. Remove packages from other folders manually, or add the folder to the script's `PREFIXES` list.
+Check the package's path with the report in [Verify](https://fleetdm.com/guides/detect-and-remove-npm-packages-on-macos-and-linux#verify). The script only removes packages from system Node.js, Homebrew Node.js, `~/.npm-global`, and nvm. Remove packages from other folders manually, or add the folder to the script's `PREFIXES` list.
 
 **A host doesn't remove a package you added**
 

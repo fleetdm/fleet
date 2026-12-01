@@ -17,11 +17,11 @@ pip has no setting to block packages. Instead, a system-wide pip config file poi
 | Linux | `/etc/pip.conf` |
 | macOS | `/Library/Application Support/pip/pip.conf` |
 
-> **Note:** This is a guardrail, not a hard control. It stops installs through pip and pipx. Users can still install blocked packages by telling pip to ignore config files (`PIP_CONFIG_FILE=/dev/null`), by adding their own `pip.conf` that clears the constraint, or by using a different installer, like uv. If those packages are in a location Fleet detects, the [removal policy](#run-automatically-with-policies) removes them the next time the host checks in.
+> **Note:** This is a guardrail, not a hard control. It stops installs through pip and pipx. Users can still install blocked packages by telling pip to ignore config files (`PIP_CONFIG_FILE=/dev/null`), by adding their own `pip.conf` that clears the constraint, or by using a different installer, like uv. If those packages are in a location Fleet detects, the [removal policy](https://fleetdm.com/guides/block-pip-packages-on-macos-and-linux#run-automatically-with-policies) removes them the next time the policy runs.
 
 > **Warning:** Don't block packages that other packages depend on. pip doesn't refuse the install. Instead, it may install a much older version of the package that needs it. For example, blocking `urllib3` made pip install `requests` 2.15.1, a release from 2017.
 
-### What Fleet can detect
+## What Fleet can detect
 
 Fleet finds Python packages installed in these locations:
 
@@ -39,7 +39,7 @@ Store the blocked packages in a [custom variable](https://fleetdm.com/guides/sec
 1. In Fleet, go to **Controls > Variables** and select **Add variable**.
 2. Add `PIP_BLOCKED_PACKAGES` with the packages to block, like `cowsay pyjokes`.
 
-Separate names with spaces. To look up a package's exact name, search [pypi.org](https://pypi.org). To see what's already installed on your hosts, run the report in [Verify](#verify).
+Separate names with spaces. To look up a package's exact name, search [pypi.org](https://pypi.org). To see what's already installed on your hosts, run the report in [Verify](https://fleetdm.com/guides/block-pip-packages-on-macos-and-linux#verify).
 
 Scripts reference the variable as `$FLEET_SECRET_PIP_BLOCKED_PACKAGES`. Fleet fills in the value when it sends a script to a host.
 
@@ -81,13 +81,13 @@ chmod 644 "$LIST_FILE" "$CONSTRAINTS_FILE" "$CONF_FILE"
 > **Note:** Fleet replaces `$FLEET_SECRET_PIP_BLOCKED_PACKAGES` before the script reaches the host. To test the script outside Fleet, replace the variable with package names first.
 
 2. In Fleet, go to **Controls > Scripts** and upload the script.
-3. To run the script on a host, open the host's page and select **Actions > Run script**. To run it automatically on hosts that fail a policy, see [Run automatically with policies](#run-automatically-with-policies).
+3. To run the script on a host, open the host's page and select **Actions > Run script**. To run it automatically on hosts that fail a policy, see [Run automatically with policies](https://fleetdm.com/guides/block-pip-packages-on-macos-and-linux#run-automatically-with-policies).
 
-The script writes the constraints to `/etc/fleet/pip-constraints.txt` and points the pip config file to it. It also writes the package names to `/etc/fleet/pip-blocked-packages.txt`, one per line, for the [policy](#run-automatically-with-policies) that checks for blocked packages. All three files are owned by root, so only users with `sudo` rights can change them.
+The script writes the constraints to `/etc/fleet/pip-constraints.txt` and points the pip config file to it. It also writes the package names to `/etc/fleet/pip-blocked-packages.txt`, one per line, for the [policy](https://fleetdm.com/guides/block-pip-packages-on-macos-and-linux#run-automatically-with-policies) that checks for blocked packages. All three files are owned by root, so only users with `sudo` rights can change them.
 
 > **Warning:** This script replaces the pip config file. If you manage other pip settings in it, add them to the script.
 
-Blocking a package doesn't remove copies that are already installed. To remove them, see [Remove installed packages](#remove-installed-packages).
+Blocking a package doesn't remove copies that are already installed. To remove them, see [Remove installed packages](https://fleetdm.com/guides/block-pip-packages-on-macos-and-linux#remove-installed-packages).
 
 ## Remove installed packages
 
@@ -151,7 +151,7 @@ exit $STATUS
 ```
 
 2. In Fleet, go to **Controls > Scripts** and upload the script.
-3. To run the script on a host, open the host's page and select **Actions > Run script**. To run it automatically on hosts that fail a policy, see [Run automatically with policies](#run-automatically-with-policies).
+3. To run the script on a host, open the host's page and select **Actions > Run script**. To run it automatically on hosts that fail a policy, see [Run automatically with policies](https://fleetdm.com/guides/block-pip-packages-on-macos-and-linux#run-automatically-with-policies).
 
 For each user, the script checks their own installs, virtual environments in `~/.virtualenvs` and `~/.local/share/virtualenvs`, and pipx apps. It removes pipx apps with `pipx uninstall`, so pipx doesn't keep a broken entry. On macOS, it skips `/usr/bin/python3` if the Command Line Tools aren't installed, so users don't get an install prompt.
 
@@ -159,9 +159,7 @@ The script only removes packages inside users' home folders. Packages installed 
 
 If other packages need a blocked package, the script skips it and lists them, like `Skipped: urllib3 in /home/alice/.virtualenvs/demo/lib/python3.14/site-packages is required by: requests`. The script run then shows as failed in Fleet.
 
-> **Note:** When the script skips a package, it exits with an error, so the policy automation retries it, up to 3 attempts in total. If the package is still needed after that, the host keeps failing the policy until you remove or block the packages that depend on it.
-
-> **Note:** While a host fails this policy because of a package the script skipped, Fleet doesn't run the script again, so blocked packages installed in the meantime aren't removed automatically. Remove or block the packages that depend on the skipped package, or remove it from your blocked list. To run the automation again right away, open the policy and select **Reset policy** under automation runs. After the host passes the policy, the automation runs the next time the host fails it.
+> **Note:** When the script skips a package, it exits with an error, and the policy automation retries it, up to 3 attempts in total. After that, the host keeps failing the policy and Fleet doesn't run the script again, so blocked packages installed in the meantime aren't removed. Remove or block the packages that depend on the skipped package, or remove it from your blocked list. To run the automation again right away, open the policy and select **Reset policy** under **Automation runs**. After the host passes the policy, the automation runs the next time the host fails it.
 
 ## Run automatically with policies
 
@@ -288,7 +286,7 @@ The package was installed by the operating system or system-wide. The script and
 
 **Users can still install blocked packages**
 
-Check whether the user is skipping the system pip config, like with `PIP_CONFIG_FILE=/dev/null` or their own `pip.conf`, or using another installer, like uv. These get around the block. If the package is in a location Fleet detects, the removal policy removes it the next time the host checks in.
+Check whether the user is skipping the system pip config, like with `PIP_CONFIG_FILE=/dev/null` or their own `pip.conf`, or using another installer, like uv. These get around the block. If the package is in a location Fleet detects, the removal policy removes it the next time the policy runs.
 
 **A host doesn't block a package you added**
 
@@ -302,7 +300,7 @@ A script `path` in your YAML file doesn't match where the script is saved. Paths
 
 - [pip constraints files](https://pip.pypa.io/en/stable/user_guide/#constraints-files)
 - [Automatically run scripts](https://fleetdm.com/guides/policy-automation-run-script)
-- [Detect and remove npm packages on macOS and Linux](https://fleetdm.com/guides/detect-and-remove-npm-packages)
+- [Detect and remove npm packages on macOS and Linux](https://fleetdm.com/guides/detect-and-remove-npm-packages-on-macos-and-linux)
 - [Block apt packages on Ubuntu](https://fleetdm.com/guides/block-apt-packages-on-ubuntu)
 
 <meta name="articleTitle" value="Block pip packages on macOS and Linux">
