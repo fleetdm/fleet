@@ -19,6 +19,7 @@ import { AppContext } from "context/app";
 import { IMdmConfig } from "interfaces/config";
 import PATHS from "router/paths";
 import { AutofillConfigProfilePlatform } from "services/entities/autofill";
+import { LEARN_MORE_ABOUT_BASE_LINK } from "utilities/constants";
 import { pluralize } from "utilities/strings/stringUtils";
 
 import EditTargetsModal, { IProfileTargets } from "../EditTargetsModal";
@@ -37,8 +38,7 @@ const baseClass = "ai-profile-generator";
 export const MAX_INSTRUCTIONS_LENGTH = 2000;
 
 const OS_SETTINGS_LEARN_MORE_URL = "https://fleetdm.com/os-settings";
-const LIMIT_LEARN_MORE_URL =
-  "https://fleetdm.com/learn-more-about/build-configuration-profiles-with-ai";
+const LIMIT_LEARN_MORE_URL = `${LEARN_MORE_ABOUT_BASE_LINK}/build-configuration-profiles-with-ai`;
 
 // The arrow overlaps the default offset, leaving no gap above the button.
 const ACTION_TIP_OFFSET = 10;
