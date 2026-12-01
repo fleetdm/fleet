@@ -134,6 +134,21 @@ describe("App fetching the current user", () => {
     expect(screen.queryByText("Oh, something went wrong.")).toBeNull();
   });
 
+  it("ignores a server error that arrives after opening the logout page", async () => {
+    mockServer.use(
+      http.get(baseUrl("/me"), async () => {
+        await delay(200);
+        return HttpResponse.json({ message: "error" }, { status: 500 });
+      })
+    );
+    const { rerender } = renderApp();
+    rerender(appAt("/logout"));
+
+    await act(() => delay(300));
+    expect(screen.queryByText("Oh, something went wrong.")).toBeNull();
+    expect(screen.getByText("Page content")).toBeInTheDocument();
+  });
+
   it("drops the error page when the session expires after a server error", async () => {
     mockServer.use(meHandler(500));
     const { rerender } = renderApp();
