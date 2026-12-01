@@ -1,6 +1,12 @@
 import { AxiosError, AxiosResponse } from "axios";
 import { isBefore } from "date-fns";
-import React, { useContext, useEffect, useState, useCallback } from "react";
+import React, {
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+  useCallback,
+} from "react";
 import { ErrorBoundary } from "react-error-boundary";
 import { useQuery } from "react-query";
 import { InjectedRouter } from "react-router";
@@ -114,6 +120,7 @@ const App = ({ children, location, router }: IAppProps): JSX.Element => {
   const [currentUserError, setCurrentUserError] = useState<{
     status: number;
   }>();
+  const latestMeRequest = useRef(0);
 
   // We will do a series of API calls to get the data that we need to display
   // warnings to the user about various token expirations.
@@ -276,14 +283,24 @@ const App = ({ children, location, router }: IAppProps): JSX.Element => {
   }, [setConfig, setSandboxExpiry, setNoSandboxHosts]);
 
   const fetchCurrentUser = useCallback(async () => {
+    // Each navigation starts a request; only the latest one may update the
+    // page, or a late error could replace a newer success with the error page.
+    latestMeRequest.current += 1;
+    const request = latestMeRequest.current;
     try {
       const { user, available_fleets, settings } = await usersAPI.me();
+      if (request !== latestMeRequest.current) {
+        return true;
+      }
       setCurrentUser(user);
       setAvailableTeams(user, available_fleets);
       setUserSettings(settings);
       setCurrentUserError(undefined);
       fetchConfig();
     } catch (error) {
+      if (request !== latestMeRequest.current) {
+        return true;
+      }
       const status = (error as { status?: number })?.status;
       // A server error, like the database being briefly unreachable, says
       // nothing about the session: keep the token so the user stays signed
@@ -307,6 +324,8 @@ const App = ({ children, location, router }: IAppProps): JSX.Element => {
       ) {
         return true;
       }
+      // Signed out now, so an earlier server error no longer applies
+      setCurrentUserError(undefined);
       authToken.remove();
       // AuthenticatedRoutes handles 401s with an SPA redirect; a reload here
       // would lose the session-expired notice and the page to return to.
