@@ -1,1 +1,1 @@
-- The SCEP proxy now checks that requests for Windows NDES certificate profiles belong to the profile delivery the host is installing. Deliveries already in progress when Fleet is upgraded are retried once with the new URL.
+- The SCEP proxy now checks that requests for Windows NDES certificate profiles belong to the profile delivery the host is installing. Deliveries in progress when Fleet is upgraded are refused once and redelivered with the new URL. The refused attempt counts toward the profile's retries.

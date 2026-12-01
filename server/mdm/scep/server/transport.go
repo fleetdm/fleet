@@ -99,16 +99,18 @@ func SplitIdentifier(identifier string) ([]string, error) {
 }
 
 func maskedRequestURI(r *http.Request, rootPath string) string {
-	identifier := r.PathValue("identifier")
-	fields, err := SplitIdentifier(identifier)
-	if err != nil {
-		// The service rejects this identifier, so masking on a plain split only errs toward masking more.
-		fields = strings.Split(identifier, ",")
-	}
-	if len(fields) < 4 {
+	const mask = "REDACTED"
+	var masked string
+	fields, err := SplitIdentifier(r.PathValue("identifier"))
+	switch {
+	case err != nil:
+		// The service rejects this identifier, and without the decode its fields can't be told apart reliably.
+		masked = mask
+	case len(fields) < 4:
 		return r.RequestURI
+	default:
+		masked = strings.Join(fields[:3], ",") + "," + mask
 	}
-	masked := strings.Join(fields[:3], ",") + ",REDACTED"
 
 	var suffix string
 	if strings.HasSuffix(r.Pattern, pkiclientSuffix) {
