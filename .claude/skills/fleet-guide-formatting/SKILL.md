@@ -63,6 +63,19 @@ These are the reference guides this skill is derived from. Read one or two befor
 
 What guides never have: a "Conclusion", "Summary", or "Wrapping up" section that restates what was said. The guide ends after the last practical section.
 
+## Put profiles and long scripts in docs/solutions
+
+A guide shows the steps. The files a reader uploads to Fleet live in `docs/solutions/`, and the guide links to them. Pasting a 100-line profile into a guide buries the next step under XML that no one reads line by line.
+
+- **Configuration profiles always go in `docs/solutions/`.** That includes `.mobileconfig` files, DDM `.json` declarations, Windows CSP `.xml` profiles, and Android `.json` policies.
+- **Scripts go in `docs/solutions/` when they're long or meant to be used unchanged.** If a reader would have to scroll past the script to find the next step, it's too long to paste inline. Commands, short snippets, and short scripts the reader must edit (for example, ones with a placeholder cloud name or domain) can stay inline.
+- **Use the existing layout:** `docs/solutions/<platform>/<kind>/`, for example `macos/configuration-profiles/`, `windows/scripts/`, or `linux/scripts/`. Follow `docs/solutions/README.md`: kebab-case file names that describe what the file does, and a trailing newline.
+- **Link to the file, not the folder.** Use its full `https://github.com/fleetdm/fleet/blob/main/docs/solutions/...` URL, with the file name as the link text. These links 404 until the PR merges, which is expected.
+- **Tell the reader what to change.** They can't see the file in the guide, so name each value they need to replace and where it is (for example, "In the `installation-parameters` dictionary, replace `zscalertwo` with your cloud name"). Summarize what the file does in one sentence.
+- **Validate the file before you commit it.** Run `plutil -lint` on `.mobileconfig` files, and check that JSON and XML files parse.
+
+`articles/deploying-crowdstrike-with-fleet.md` keeps its macOS profiles in `docs/solutions/` this way, though it links to the folder instead of each file.
+
 ## Endmatter is not optional
 
 Every guide ends with the `<meta>` block from `.claude/skills/content-style/references/content-types.md`. **Emit it yourself as part of the draft.** A guide handed back without endmatter is incomplete, and the author shouldn't have to notice it's missing and paste it in. `references/template.md` ends with the block already filled in for guides. Keep it there.
@@ -94,6 +107,7 @@ Read the file, run the `content-style` skill over it, then check each item. Repo
 - [ ] Steps are numbered or task-headed, not narrated as flowing prose the reader has to parse for actions.
 - [ ] Each step is imperative mood, one action.
 - [ ] Bold is used only for UI elements, field and file names, and troubleshooting symptom lead-ins. Never decorative.
+- [ ] Configuration profiles and long scripts live in `docs/solutions/` and are linked by full URL, not pasted inline. The guide names the values the reader must change.
 - [ ] Has a Verify section if success or failure isn't obvious from the last step.
 - [ ] Troubleshooting entries, if present, lead with a bold symptom, not a generic "Issue:" label.
 - [ ] Ends after the last practical section. No summary or conclusion coda.
