@@ -3984,6 +3984,10 @@ func TestCheckWindowsMDMEnrollmentCanReplaceExisting(t *testing.T) {
 		{name: "existing enrollment not linked to a host", enrollingHost: enrollingHost, existing: &fleet.MDMWindowsEnrolledDevice{}},
 		{name: "same host re-enrolling", enrollingHost: existingHost, existing: linked},
 		{name: "same host re-enrolling keeps its Entra device ID", enrollingHost: existingHost, existing: linkedEntra, wantKept: existingEntraDeviceID},
+		{
+			name: "same host re-enrolling with its UUID in another case", enrollingHost: strings.ToLower(existingHost),
+			existing: linkedEntra, lockWipe: noLockWipe, wantKept: existingEntraDeviceID,
+		},
 		{name: "fleetd enrollment over an unlinked Entra enrollment", enrollingHost: enrollingHost, existing: unlinkedEntra, wantErr: refused},
 		{name: "existing host was deleted", enrollingHost: enrollingHost, existing: linked, existingDeleted: true},
 		{name: "existing host was wiped", enrollingHost: enrollingHost, existing: linked, lockWipe: wiped},
@@ -4201,6 +4205,16 @@ func TestEnqueueInstallFleetdMintsOnlyWhenInstalling(t *testing.T) {
 
 		require.Len(t, *events, 1)
 		require.Contains(t, (*events)[0], globalSecret)
+	})
+
+	t.Run("disabled: a global secret XML can't carry is not installed", func(t *testing.T) {
+		serveFleetdMetadata(t, http.StatusOK)
+		svc, ds, events := newService(t, false)
+		ds.GetEnrollSecretsFunc = func(ctx context.Context, teamID *uint) ([]*fleet.EnrollSecret, error) {
+			return []*fleet.EnrollSecret{{Secret: "a\x01b"}}, nil
+		}
+		require.NoError(t, svc.enqueueInstallFleetdCommand(t.Context(), device))
+		require.Empty(t, *events)
 	})
 
 	t.Run("an install skipped for missing metadata leaves no secret behind", func(t *testing.T) {

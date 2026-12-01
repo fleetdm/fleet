@@ -34,17 +34,17 @@ When a CS team member is unable to attend a scheduled customer call, they should
 
 If a CSM is having another team member cover their call, the CSM is responsible for preparing the customer agenda doc and debriefing their co-worker in advance of the meeting. If a CSA is having another technical resource cover their call, the CSA is responsible for debriefing that team member on the current status of the customer deployment.
 
-If you are working on issues that need follow-up while you're out, assign them to the Manager of Customer Support and Solutions Architecture in Unthread before you leave. Also create a thread in [#help-customers](https://fleetdm.slack.com/archives/C062D0THVV1) with an overview of the current status and next steps for these.
+If you are working on issues that need follow-up while you're out, assign them to the Manager of Customer Support and Solutions Architecture in Pylon before you leave. Also create a thread in [#help-customers](https://fleetdm.slack.com/archives/C062D0THVV1) with an overview of the current status and next steps for these.
 
 
 ### Respond to a "Contact us" job application submission
 
 1. Applications for open roles at Fleet come through the "Contact us" form.
-2. The contact form generates a new ticket in Unthread. 
-3. Within 4 business hours, the assigned CSE sends an email from their Gmail account to the applicant using the suggested response template under "Applying for open position" [in this internal file](https://docs.google.com/spreadsheets/d/1-wsYunAfr-BQZMBYizY4TMavi3X071D5KZ3mCYX4Uqs/edit?gid=695748028#gid=695748028). Remember that contact form messages cannot be replied to in Unthread. 
+2. The contact form generates a new ticket in Pylon. 
+3. Within 4 business hours, the assigned CSE sends an email from their Gmail account to the applicant using the suggested response template under "Applying for open position" [in this internal file](https://docs.google.com/spreadsheets/d/1-wsYunAfr-BQZMBYizY4TMavi3X071D5KZ3mCYX4Uqs/edit?gid=695748028#gid=695748028). Remember that contact form messages cannot be replied to in Pylon. 
 4. CC the Head of People on all job application emails.
 5. Remember to include the title of the position being applied for, as is requested in the response template.
-6. Add a closure note or include copy of your response as an internal note in the unthread ticket, and close the ticket.
+6. Add a closure note or include copy of your response as an internal note in the Pylon ticket, and close the ticket.
 
 
 ### Assign a customer codename
@@ -69,7 +69,7 @@ Before a routine customer call, the CSM prepares an agenda including the followi
 ### Gather status updates for open issues
 
 When on call, CSEs/CSAs will start their day by following these steps to gather status updates for open issues:
-1. Search Unthread for open conversations by the customer name.
+1. Search Pylon for open conversations by the customer name.
 2. Search GitHub issues for `label:bug` and `label:customer-codename`.
 3. Debrief with any internal resources in order to gather information if needed, and be prepared to provide a status update.
 
@@ -77,11 +77,11 @@ When on call, CSEs/CSAs will start their day by following these steps to gather 
 
 The first CSE to sign on for the day is responsible for triaging new support issues that were reported after hours. The following actions are a general guideline for what should be checked during morning triage:
 1. Look at all new support requests and immediately respond to any urgent or high-priority issues.
-2. Check the osquery Slack channel/Unthread for support issues.
+2. Check the osquery Slack channel/Pylon for support issues.
 3. Check the MacAdmins Slack channel for support issues.
-   > FYI: MacAdmins Slack messages are not populated in Unthread.
-4. Check the "Unassigned" queue in Unthread and re-assign any issues from after hours to the appropriate resource.
-5. Check the "All" queue in Unthread for potential after-hours mis-assigned issues and re-assign them to the appropriate resource.
+   > FYI: MacAdmins Slack messages are not populated in Pylon.
+4. Check the "Unassigned" queue in Pylon and re-assign any issues from after hours to the appropriate resource.
+5. Check the "All" queue in Pylon for potential after-hours mis-assigned issues and re-assign them to the appropriate resource.
 6. Look at all customer meetings for the day to check that they can be attended by a CSE/CSA and that there are no scheduling conflicts.
 7. Update the [#help-customers](https://fleetdm.slack.com/archives/C062D0THVV1) Slack channel that morning triage is complete. Report any escalations or conflicts with customer meetings to the [Manager of Customer Success and Solutions Architecture](https://fleetdm.com/handbook/customer-success#team).
 
@@ -115,7 +115,7 @@ Sometimes there is a change in the champion within the customer's organization.
 
 ### Monitor and respond to LinkedIn comments
 
-The Customer Support team monitors comments on Fleet's company LinkedIn page posts daily. Comments on tracked posts are surfaced in the [#_linkedin-comments-from-tracked-posts](https://fleetdm.slack.com/archives/C0AP1FM3ES2) Slack channel and sent to Unthread.
+The Customer Support team monitors comments on Fleet's company LinkedIn page posts daily. Comments on tracked posts are surfaced in the [#_linkedin-comments-from-tracked-posts](https://fleetdm.slack.com/archives/C0AP1FM3ES2) Slack channel and sent to Pylon.
 
 To monitor and respond to LinkedIn comments:
 1. Address LinkedIn mentions and comments once within 1 day.
@@ -165,7 +165,7 @@ Business reviews are conducted quarterly or bi-annually to ensure initial succes
 1. Work with your champion to schedule the business review at a time their stakeholders are available (typically 90 days after kickoff and again, 90 days before renewal).
 2. Collect usage metrics from the [usage statistics Google sheet](https://docs.google.com/spreadsheets/d/1YVTgjabIHLt0bXAExMuxkOhFm1KPr0LhGHFiCDKmHRI/edit) (internal Fleet document) and the following:
     - Optionally schedule a health check with day to day admins prior to the QBR to better understand how the product is being used and which features have been adopted.
-    - Have a support engineer collect data on open and closed bugs from the previous quarter and highlight any P0 or P1 incidents along with a summary of the postmortem (search Unthread and GitHub for issues tagged with the customer codename and ':bug').
+    - Have a support engineer collect data on open and closed bugs from the previous quarter and highlight any P0 or P1 incidents along with a summary of the postmortem (search Pylon and GitHub for issues tagged with the customer codename and ':bug').
     - Summarize status updates for open feature requests and highlight delivered feature requests.
     - For managed cloud customers, reach out to #help-infrastructure to collect information on cloud uptime and any outages or alarms.
     - Provide one slide with information on the latest Fleet release and any upcoming big ticket features which can be found on the product board and current release board for any product or product group.
@@ -413,7 +413,7 @@ All infrastructure alarms (fleetdm.com and Managed Cloud) will go to #help-p1. W
 
 When Fleet [prioritizes](https://fleetdm.com/handbook/company/product-groups#feature-fest) a new customer request, the Product Designer (PD) brings one or more user stories through [drafting](https://fleetdm.com/handbook/product-design#drafting).
 
-After the user stories are released and reviewed at [confirm and celebrate](https://fleetdm.com/handbook/product-design#confirm-and-celebrate), it's up to the Customer Success Manager (CSM) to inform the customer and close the issue.
+After the user stories are released, the PD closes them during the [confirm and celebrate](https://fleetdm.com/handbook/product-design#confirm-and-celebrate) ritual.
 
 If we learn the improvements are missing something in order to meet the customer's needs, the CSM re-opens the issue, adds feedback in a comment (Gong snippet, Slack thread, or meetings notes), and @ mentions the HPD.
 

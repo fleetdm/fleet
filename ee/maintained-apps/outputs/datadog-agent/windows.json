@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "7.85.4.0",
+      "version": "7.86.0.0",
       "queries": {
         "exists": "SELECT 1 FROM programs WHERE name = 'Datadog Agent' AND publisher = 'Datadog, Inc.';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'Datadog Agent' AND publisher = 'Datadog, Inc.' AND version_compare(version, '7.85.4.0') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'Datadog Agent' AND publisher = 'Datadog, Inc.' AND version_compare(version, '7.86.0.0') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'ddtray.exe');"
       },
-      "installer_url": "https://s3.amazonaws.com/ddagent-windows-stable/ddagent-cli-7.85.4.msi",
+      "installer_url": "https://s3.amazonaws.com/ddagent-windows-stable/ddagent-cli-7.86.0.msi",
       "install_script_ref": "22e48c46",
       "uninstall_script_ref": "2ca77b85",
-      "sha256": "70dd2133cea68e1fc9fcbed02e484b3b0fc76eb08c01d49e92101c798a0da6fb",
+      "sha256": "0d43ca8ef539c9f61f5a242cde7774ac7596283025a0986169dfa195d5c859f1",
       "default_categories": [
         "Developer tools"
       ]
