@@ -49,7 +49,7 @@ Windows needs the Chrome ADMX file to understand the Chrome policies you configu
       <LocURI>./Device/Vendor/MSFT/Policy/Config/chrome~Policy~googlechrome/RelaunchNotification</LocURI>
     </Target>
     <Meta><Format xmlns="syncml:metinf">chr</Format></Meta>
-    <Data>&lt;enabled/&gt;&lt;data id=&quot;RelaunchNotification&quot; value=&quot;2&quot;/&gt;</Data>
+    <Data><![CDATA[<enabled/><data id="RelaunchNotification" value="2"/>]]></Data>
   </Item>
 </Replace>
 ```
@@ -68,7 +68,7 @@ If you would like to enroll your Chrome browsers to control the settings from th
       <LocURI>./Device/Vendor/MSFT/Policy/Config/chrome~Policy~googlechrome/CloudManagementEnrollmentToken</LocURI>
     </Target>
     <Meta><Format xmlns="syncml:metinf">chr</Format></Meta>
-    <Data>&lt;enabled/&gt;&lt;data id=&quot;CloudManagementEnrollmentToken&quot; value=&quot;xxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx&quot;/&gt;</Data>
+    <Data><![CDATA[<enabled/><data id="CloudManagementEnrollmentToken" value="xxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"/>]]></Data>
   </Item>
 </Replace>
 ```
@@ -84,14 +84,14 @@ However, if you would like to manage your Chrome configuration by code, you can 
       <LocURI>./Device/Vendor/MSFT/Policy/Config/chrome~Policy~googlechrome/RelaunchNotification</LocURI>
     </Target>
     <Meta><Format xmlns="syncml:metinf">chr</Format></Meta>
-    <Data>&lt;enabled/&gt;&lt;data id=&quot;RelaunchNotification&quot; value=&quot;2&quot;/&gt;</Data>
+    <Data><![CDATA[<enabled/><data id="RelaunchNotification" value="2"/>]]></Data>
   </Item>
   <Item>
     <Target>
       <LocURI>./Device/Vendor/MSFT/Policy/Config/chrome~Policy~googlechrome/RelaunchNotificationPeriod</LocURI>
     </Target>
     <Meta><Format xmlns="syncml:metinf">int</Format></Meta>
-    <Data>&lt;enabled/&gt;&lt;data id=&quot;RelaunchNotificationPeriod&quot; value=&quot;259200000&quot;/&gt;</Data>
+    <Data><![CDATA[<enabled/><data id="RelaunchNotificationPeriod" value="259200000"/>]]></Data>
   </Item>
 </Replace>
 ```
