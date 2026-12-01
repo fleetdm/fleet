@@ -1,0 +1,20 @@
+# Rollback of the 2026-11 Preview Update (KB5132057, OS revision .10075), requested 2026-12-01.
+# Hosts fall back to the cumulative update they had before it (26300.9974, KB5132061, on the two
+# hosts that had the KB when this was written). Temporary: remove this policy and
+# rollback-kb5132057.ps1 once a later cumulative update replaces KB5132057, or when the rollback
+# is no longer wanted.
+- name: Windows - KB5132057 preview update rolled back
+  query: SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM patches WHERE upper(hotfix_id) = 'KB5132057');
+  critical: false
+  description: |
+    Passes when the 2026-11 Preview Update (KB5132057) isn't installed, including on hosts that
+    never had it. Fails while it is installed. The rollback only completes after a restart, so
+    expect a host to keep failing until it restarts.
+  resolution: >-
+    Save your work and restart your computer. IT has already removed this Windows update with the
+    rollback-kb5132057.ps1 script (it-and-security/lib/windows/scripts/rollback-kb5132057.ps1), and the restart
+    finishes putting the previous update back. If this still fails after a restart, contact IT.
+  platform: windows
+  calendar_events_enabled: false
+  run_script:
+    path: ../scripts/rollback-kb5132057.ps1

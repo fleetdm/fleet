@@ -179,6 +179,7 @@ controls:
     - path: ../lib/linux/scripts/disable-tailscale-ssh-forwarding-linux.sh
     - path: ../lib/all/scripts/install-inter-font.sh
     - path: ../lib/all/scripts/install-inter-font.ps1
+    - path: ../lib/windows/scripts/rollback-kb5132057.ps1
 policies:
   # macOS policies
   - path: ../lib/macos/policies/1password-emergency-kit-check.yml
@@ -213,6 +214,7 @@ policies:
   - path: ../lib/windows/policies/secure-boot-enabled.yml
   - path: ../lib/windows/policies/remote-desktop-disabled.yml
   - path: ../lib/windows/policies/screen-lock-timeout-configured.yml
+  - path: ../lib/windows/policies/kb5132057-rolled-back.yml
   # Linux policies
   - path: ../lib/linux/policies/latest-linux.yml
   - path: ../lib/linux/policies/disk-encryption-check.yml
