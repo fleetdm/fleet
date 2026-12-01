@@ -1080,7 +1080,13 @@ curl -s -H 'Metadata-Flavor: Google' \
   'http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/identity?audience=https://fleet.example.com'
 ```
 
-Fleet fetches each issuer's keys at startup and every hour, and keeps serving cached keys if the issuer is unreachable. Key fetches follow the [`server_allow_private_network_integrations`](#server-allow-private-network-integrations) setting, so an issuer on a private network needs that setting enabled.
+Identity providers that issue JWT access tokens through the OAuth 2.0 client credentials grant also work, such as Okta and Microsoft Entra ID.
+
+For Okta, use a [custom authorization server](https://developer.okta.com/docs/concepts/auth-servers/). Tokens from the org authorization server are only for Okta's own APIs. Set `issuer` to `https://{yourOktaDomain}/oauth2/{authorizationServerId}` and `audience` to the authorization server's audience. Bind the app's client ID, which is the token's `sub`. Okta access tokens are valid for 1 hour by default, so use `max_token_lifetime: 1h` or shorten the lifetime in the authorization server's access policy.
+
+For Microsoft Entra ID, set `requestedAccessTokenVersion` to `2` in the manifest of the app registration that represents Fleet. Set `issuer` to `https://login.microsoftonline.com/{tenantId}/v2.0` and `audience` to that app registration's client ID. Set `subject_claim: oid` and bind the calling app's service principal object ID. Find it in **Enterprise applications**, not **App registrations**, which shows a different object ID. Entra access tokens are valid for 60 to 90 minutes, so use `max_token_lifetime: 2h`.
+
+Fleet fetches each issuer's keys at startup and every hour, and keeps serving cached keys if the issuer is unreachable. A token without a `kid` header is accepted only when its issuer publishes exactly one signing key. Key fetches follow the [`server_allow_private_network_integrations`](#server-allow-private-network-integrations) setting, so an issuer on a private network needs that setting enabled.
 
 JWTs are accepted by the REST API, including software and bootstrap package uploads. They aren't accepted by the live query websocket, the MCP server, SCIM, or the debug endpoints. Logging out isn't supported, since there's no session: a token stays valid until it expires.
 
@@ -1098,6 +1104,15 @@ JWTs are accepted by the REST API, including software and bootstrap package uplo
         issuer: https://accounts.google.com
         audience: https://fleet.example.com
         max_token_lifetime: 1h
+      - name: okta
+        issuer: https://example.okta.com/oauth2/default
+        audience: https://fleet.example.com
+        max_token_lifetime: 1h
+      - name: entra
+        issuer: https://login.microsoftonline.com/9b2e4c61-3f7a-4d58-b0e9-6c1a2d3f4e5b/v2.0
+        audience: 3c9e5a21-8b7d-4f60-a1e2-5d4c3b2a1f09
+        subject_claim: oid
+        max_token_lifetime: 2h
   ```
 
 ### auth_jwt_rate_limit_per_minute

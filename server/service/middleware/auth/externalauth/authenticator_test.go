@@ -36,10 +36,12 @@ type testIssuer struct {
 	requests atomic.Int32
 	down     atomic.Bool
 	empty    atomic.Bool // serve a 200 JWKS with no keys
+	rsaOnly  atomic.Bool // serve only the RSA key
 
 	mu       sync.Mutex
 	rsaAlgIn string // "alg" published on the RSA JWK
 	rsaUse   string // "use" published on the RSA JWK
+	rsaKID   string // "kid" published on the RSA JWK
 }
 
 func newTestIssuer(t *testing.T) *testIssuer {
@@ -47,7 +49,7 @@ func newTestIssuer(t *testing.T) *testIssuer {
 	require.NoError(t, err)
 	ecKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	require.NoError(t, err)
-	iss := &testIssuer{rsaKey: rsaKey, ecKey: ecKey, rsaAlgIn: "RS256"}
+	iss := &testIssuer{rsaKey: rsaKey, ecKey: ecKey, rsaAlgIn: "RS256", rsaKID: "rsa1"}
 	iss.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		iss.requests.Add(1)
 		if iss.down.Load() {
@@ -63,15 +65,20 @@ func newTestIssuer(t *testing.T) *testIssuer {
 				return
 			}
 			iss.mu.Lock()
-			alg, use := iss.rsaAlgIn, iss.rsaUse
+			alg, use, kid := iss.rsaAlgIn, iss.rsaUse, iss.rsaKID
 			iss.mu.Unlock()
-			var set jwkset.JWKSMarshal
-			for _, k := range []struct {
+			type pubKey struct {
 				key any
 				kid string
 				alg jwkset.ALG
 				use jwkset.USE
-			}{{rsaKey.Public(), "rsa1", jwkset.ALG(alg), jwkset.USE(use)}, {ecKey.Public(), "ec1", jwkset.AlgES256, ""}} {
+			}
+			keys := []pubKey{{rsaKey.Public(), kid, jwkset.ALG(alg), jwkset.USE(use)}}
+			if !iss.rsaOnly.Load() {
+				keys = append(keys, pubKey{ecKey.Public(), "ec1", jwkset.AlgES256, ""})
+			}
+			var set jwkset.JWKSMarshal
+			for _, k := range keys {
 				jwk, err := jwkset.NewJWKFromKey(k.key, jwkset.JWKOptions{Metadata: jwkset.JWKMetadataOptions{KID: k.kid, ALG: k.alg, USE: k.use}})
 				if !assert.NoError(t, err) {
 					http.Error(w, err.Error(), http.StatusInternalServerError)
@@ -326,6 +333,32 @@ func TestAuthViewer(t *testing.T) {
 		e.requireRejected(t, e.iss.sign(t, jwt.SigningMethodES256, "rsa1", e.claims("bot-sub")), "algorithm")
 	})
 
+	t.Run("token without kid", func(t *testing.T) {
+		e := newEnv(t)
+		noKID := e.iss.sign(t, jwt.SigningMethodRS256, "", e.claims("bot-sub"))
+		e.requireRejected(t, noKID, "missing kid")
+
+		e.iss.rsaOnly.Store(true)
+		require.NoError(t, e.a.refreshAll(t.Context()))
+		_, err := e.a.AuthViewer(t.Context(), noKID, "192.0.2.1")
+		require.NoError(t, err, "an issuer with one key needs no kid to select it")
+		e.requireRejected(t, e.iss.sign(t, jwt.SigningMethodES256, "", e.claims("bot-sub")), "does not match key")
+
+		// The single key may itself have no kid; then a token naming a kid can't select it.
+		e.iss.mu.Lock()
+		e.iss.rsaKID = ""
+		e.iss.mu.Unlock()
+		require.NoError(t, e.a.refreshAll(t.Context()))
+		_, err = e.a.AuthViewer(t.Context(), noKID, "192.0.2.1")
+		require.NoError(t, err)
+		e.requireRejected(t, e.iss.sign(t, jwt.SigningMethodRS256, "rsa1", e.claims("bot-sub")), "unknown kid")
+
+		// During a key rotation the issuer publishes two keys, so kid is required again.
+		e.iss.rsaOnly.Store(false)
+		require.NoError(t, e.a.refreshAll(t.Context()))
+		e.requireRejected(t, noKID, "missing kid")
+	})
+
 	t.Run("JWK use", func(t *testing.T) {
 		e := newEnv(t)
 		tok := e.iss.sign(t, jwt.SigningMethodRS256, "rsa1", e.claims("bot-sub"))
@@ -391,6 +424,44 @@ func TestAuthViewer(t *testing.T) {
 		// Anything in the project can mint an ID token for the same account with another audience.
 		c["aud"] = "https://some-other-service.example.com"
 		e.requireRejected(t, e.iss.sign(t, jwt.SigningMethodRS256, "rsa1", c), "audience")
+	})
+
+	t.Run("Okta client credentials access token shape", func(t *testing.T) {
+		e := newEnv(t, func(c *config.JWTIssuerConfig) { c.MaxTokenLifetime = time.Hour })
+		const clientID = "0oa1b2c3d4e5f6g7h8i9"
+		e.users.bindings[[2]string{"test", clientID}] = e.bot
+		c := e.claims(clientID)
+		c["cid"] = clientID
+		c["scp"] = []string{"fleet.api"}
+		c["exp"] = e.now.Add(time.Hour).Unix()
+		_, err := e.a.AuthViewer(t.Context(), e.iss.sign(t, jwt.SigningMethodRS256, "rsa1", c), "192.0.2.1")
+		require.NoError(t, err)
+
+		// A person's token from the same client has their own sub; only cid is shared.
+		c["sub"] = "person@example.com"
+		c["uid"] = "00u1a2b3c4d5e6f7g8h9"
+		e.requireRejected(t, e.iss.sign(t, jwt.SigningMethodRS256, "rsa1", c), "no binding")
+	})
+
+	t.Run("Entra app-only access token shape", func(t *testing.T) {
+		e := newEnv(t, func(c *config.JWTIssuerConfig) {
+			c.SubjectClaim = "oid"
+			c.MaxTokenLifetime = 2 * time.Hour
+		})
+		const servicePrincipalID = "6f1c2b7e-4d3a-4b8e-9c21-0a5d7e3f9b14"
+		e.users.bindings[[2]string{"test", servicePrincipalID}] = e.bot
+		c := e.claims("pairwise-subject")
+		c["oid"] = servicePrincipalID
+		c["azp"] = "3c9e5a21-8b7d-4f60-a1e2-5d4c3b2a1f09"
+		c["idtyp"] = "app"
+		c["exp"] = e.now.Add(90 * time.Minute).Unix()
+		_, err := e.a.AuthViewer(t.Context(), e.iss.sign(t, jwt.SigningMethodRS256, "rsa1", c), "192.0.2.1")
+		require.NoError(t, err)
+
+		// A person signing in through the same client app has their own oid; only azp is shared.
+		c["oid"] = "0b1d2f3a-5c6e-4a7b-8d9f-1e2c3a4b5d6f"
+		delete(c, "idtyp")
+		e.requireRejected(t, e.iss.sign(t, jwt.SigningMethodRS256, "rsa1", c), "no binding")
 	})
 
 	t.Run("email subject requires email_verified", func(t *testing.T) {

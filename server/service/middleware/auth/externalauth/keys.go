@@ -30,6 +30,7 @@ type issuer struct {
 
 	mu      sync.RWMutex
 	keys    map[string]jwkset.JWK
+	onlyKey *jwkset.JWK // set only when the JWKS has exactly one usable key
 	jwksURL string
 }
 
@@ -41,9 +42,17 @@ func newIssuer(cfg config.JWTIssuerConfig, client *http.Client) *issuer {
 	return &issuer{cfg: cfg, algs: algs, client: client, jwksURL: cfg.JWKSURL}
 }
 
+// key returns the key named by kid. kid is optional (RFC 7515 section 4.1.4), so a token
+// without one may use the issuer's key only when the issuer publishes a single key.
 func (i *issuer) key(kid string) (jwkset.JWK, bool) {
 	i.mu.RLock()
 	defer i.mu.RUnlock()
+	if kid == "" {
+		if i.onlyKey == nil {
+			return jwkset.JWK{}, false
+		}
+		return *i.onlyKey, true
+	}
 	k, ok := i.keys[kid]
 	return k, ok
 }
@@ -71,10 +80,10 @@ func (i *issuer) refresh(ctx context.Context) error {
 		return err
 	}
 	keys := make(map[string]jwkset.JWK, len(set.Keys))
+	var usable []jwkset.JWK
 	for _, m := range set.Keys {
-		// A key without a kid can't be selected, and an encryption key must never
-		// verify a signature (RFC 7517 section 4.2).
-		if m.KID == "" || (m.USE != "" && m.USE != jwkset.UseSig) {
+		// An encryption key must never verify a signature (RFC 7517 section 4.2).
+		if m.USE != "" && m.USE != jwkset.UseSig {
 			continue
 		}
 		// Without JWKMarshalOptions.Private, symmetric ("oct") keys fail to parse and are skipped.
@@ -82,15 +91,22 @@ func (i *issuer) refresh(ctx context.Context) error {
 		if err != nil {
 			continue
 		}
-		keys[m.KID] = k
+		usable = append(usable, k)
+		if m.KID != "" {
+			keys[m.KID] = k
+		}
 	}
-	if len(keys) == 0 {
+	if len(usable) == 0 {
 		// Treat this as an outage rather than a key rotation, so cached keys keep serving.
 		return ctxerr.Errorf(ctx, "jwks at %s has no usable keys", jwksURL)
 	}
+	var onlyKey *jwkset.JWK
+	if len(usable) == 1 {
+		onlyKey = &usable[0]
+	}
 
 	i.mu.Lock()
-	i.keys, i.jwksURL = keys, jwksURL
+	i.keys, i.onlyKey, i.jwksURL = keys, onlyKey, jwksURL
 	i.mu.Unlock()
 	return nil
 }

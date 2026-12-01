@@ -189,11 +189,11 @@ func (a *Authenticator) AuthViewer(ctx context.Context, token, clientIP string) 
 		return rj.reject("algorithm not allowed for issuer", nil)
 	}
 	kid, _ := parsed.Header["kid"].(string)
-	if kid == "" {
-		return rj.reject("missing kid", nil)
-	}
 	key, ok := iss.key(kid)
-	if !ok {
+	switch {
+	case !ok && kid == "":
+		return rj.reject("missing kid and issuer does not publish exactly one key", nil)
+	case !ok:
 		return rj.reject("unknown kid", nil)
 	}
 	if keyAlg := key.Marshal().ALG.String(); keyAlg != "" && keyAlg != alg {
