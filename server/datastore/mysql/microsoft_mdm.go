@@ -1375,13 +1375,13 @@ func (ds *Datastore) getEnrollmentIDsByHostUUIDDB(ctx context.Context, tx sqlx.E
 	return allIDs, err
 }
 
-// withoutEmptyWindowsMDMIdentifiers drops empty host UUIDs and device IDs: an unlinked enrollment has an empty host_uuid, so an empty
+// withoutEmptyWindowsMDMIdentifiers drops blank host UUIDs and device IDs: an unlinked enrollment has an empty host_uuid, so a blank
 // identifier would resolve to another device's enrollment.
 func withoutEmptyWindowsMDMIdentifiers(ids []string) []string {
-	if !slices.Contains(ids, "") {
+	if !slices.ContainsFunc(ids, isBlankHostUUID) {
 		return ids
 	}
-	return slices.DeleteFunc(slices.Clone(ids), func(id string) bool { return id == "" })
+	return slices.DeleteFunc(slices.Clone(ids), isBlankHostUUID)
 }
 
 // getEnrollmentIDsByHostUUIDOrDeviceIDDB resolves each host UUID or MDM device ID to its latest enrollment (by created_at, then id),

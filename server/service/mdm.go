@@ -451,8 +451,8 @@ func (svc *Service) RunMDMCommand(ctx context.Context, rawBase64Cmd string, host
 	if err != nil {
 		return nil, err
 	}
-	// An unlinked Windows enrollment has host_uuid = '', so an empty UUID would reach another device.
-	if slices.Contains(hostUUIDs, "") {
+	// An unlinked Windows enrollment has host_uuid = '', which a blank UUID matches (UUID columns ignore trailing spaces).
+	if slices.ContainsFunc(hostUUIDs, func(hostUUID string) bool { return strings.TrimSpace(hostUUID) == "" }) {
 		return nil, ctxerr.Wrap(ctx, fleet.NewInvalidArgumentError("host_uuids", "Host UUIDs can't be empty."))
 	}
 	if len(hosts) == 0 {
@@ -867,10 +867,10 @@ func (svc *Service) GetMDMCommandResults(ctx context.Context, commandUUID string
 	// and do the final authorization check with the proper team(s). Include observers,
 	// as they are able to view command results for their teams' hosts.
 	// A result with no host UUID comes from an unlinked Windows enrollment; matching it on '' would attribute it to an unrelated
-	// host whose UUID is empty.
+	// host whose UUID is blank (UUID columns ignore trailing spaces).
 	hostUUIDs := make([]string, 0, len(results))
 	for _, res := range results {
-		if res.HostUUID != "" {
+		if strings.TrimSpace(res.HostUUID) != "" {
 			hostUUIDs = append(hostUUIDs, res.HostUUID)
 		}
 	}

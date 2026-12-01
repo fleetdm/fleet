@@ -273,8 +273,8 @@ WHERE ` + whereTeam
 		case fleet.ClassicMDMPlatform(h.Platform) == "darwin":
 			appleUUIDs = append(appleUUIDs, h.UUID)
 		case fleet.ClassicMDMPlatform(h.Platform) == "windows":
-			// An unlinked Windows enrollment has host_uuid = '', so an empty UUID would list another device's commands.
-			if h.UUID != "" {
+			// An unlinked Windows enrollment has host_uuid = '', which a blank UUID matches.
+			if !isBlankHostUUID(h.UUID) {
 				winUUIDs = append(winUUIDs, h.UUID)
 			}
 		case fleet.IsAndroidPlatform(h.Platform):

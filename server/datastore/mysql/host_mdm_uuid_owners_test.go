@@ -318,6 +318,9 @@ func testWindowsMDMEmptyUUIDNeverMatchesUnlinkedEnrollment(t *testing.T, ds *Dat
 	emptyUUIDHost := test.NewHost(t, ds, "empty-uuid-host", "10.0.0.1", "empty-uuid-host-key", "", time.Now(), test.WithPlatform("windows"))
 	require.NoError(t, ds.SetOrUpdateMDMData(ctx, emptyUUIDHost.ID, false, true, "https://example.com", false, fleet.WellKnownMDMFleet, "",
 		fleet.PersonalEnrollmentTypeNone))
+	// UUID columns ignore trailing spaces, so MySQL matches a whitespace-only UUID to the unlinked enrollment too.
+	blankUUIDHost := test.NewHost(t, ds, "blank-uuid-host", "10.0.0.2", "blank-uuid-host-key", "   ", time.Now(), test.WithPlatform("windows"))
+	blankHostUUIDs := []string{"", "   "}
 	unlinkedDevice := insertWindowsEnrollment(t, ds, uuid.NewString(), "")
 
 	// The owner table never records an empty UUID; add one anyway so the checks below don't rely on that alone.
@@ -350,32 +353,47 @@ func testWindowsMDMEmptyUUIDNeverMatchesUnlinkedEnrollment(t *testing.T, ds *Dat
 		assert.False(t, connectedByUUID[""])
 	})
 
+	t.Run("owner", func(t *testing.T) {
+		ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+			return claimWindowsMDMUUIDOwnerDB(ctx, q, blankUUIDHost.UUID, blankUUIDHost.ID, windowsMDMOwnerClaimedByLink)
+		})
+		for _, hostUUID := range blankHostUUIDs {
+			ownerID, err := ds.GetWindowsMDMUUIDOwner(ctx, hostUUID)
+			require.NoError(t, err)
+			assert.Zero(t, ownerID, "host UUID %q", hostUUID)
+		}
+	})
+
 	t.Run("command queue", func(t *testing.T) {
-		require.NoError(t, ds.MDMWindowsInsertCommandForHosts(ctx, []string{""}, newCmd("./test/uri")))
-		requireNothingQueued(t)
+		for _, hostUUID := range blankHostUUIDs {
+			require.NoError(t, ds.MDMWindowsInsertCommandForHosts(ctx, []string{hostUUID}, newCmd("./test/uri")))
+			requireNothingQueued(t)
 
-		err := ds.MDMWindowsInsertCommandsForHost(ctx, "", []*fleet.MDMWindowsCommand{newCmd("./test/uri")})
-		require.True(t, fleet.IsNotFound(err), "got %v", err)
-		requireNothingQueued(t)
+			err := ds.MDMWindowsInsertCommandsForHost(ctx, hostUUID, []*fleet.MDMWindowsCommand{newCmd("./test/uri")})
+			require.True(t, fleet.IsNotFound(err), "host UUID %q: got %v", hostUUID, err)
+			requireNothingQueued(t)
 
-		ids, err := ds.getEnrollmentIDsByHostUUIDDB(ctx, ds.writer(ctx), []string{""})
-		require.NoError(t, err)
-		assert.Empty(t, ids)
+			ids, err := ds.getEnrollmentIDsByHostUUIDDB(ctx, ds.writer(ctx), []string{hostUUID})
+			require.NoError(t, err)
+			assert.Empty(t, ids, "host UUID %q", hostUUID)
+		}
 	})
 
 	t.Run("reads", func(t *testing.T) {
 		wipeCmd := newCmd(fleet.WindowsRemoteWipeLocURI(fleet.WindowsRemoteWipeProtected))
 		require.NoError(t, ds.MDMWindowsInsertCommandForHosts(ctx, []string{unlinkedDevice.MDMDeviceID}, wipeCmd))
 
-		pendingWipes, err := windowsHostsWithPendingRemoteWipeDB(ctx, ds.reader(ctx), []string{""})
+		pendingWipes, err := windowsHostsWithPendingRemoteWipeDB(ctx, ds.reader(ctx), blankHostUUIDs)
 		require.NoError(t, err)
 		assert.Empty(t, pendingWipes)
 
-		cmds, _, _, err := ds.ListMDMCommands(ctx, fleet.TeamFilter{User: test.UserAdmin}, &fleet.MDMCommandListOptions{
-			PerPage: 100,
-			Filters: fleet.MDMCommandFilters{HostIdentifier: emptyUUIDHost.Hostname},
-		})
-		require.NoError(t, err)
-		assert.Empty(t, cmds)
+		for _, host := range []*fleet.Host{emptyUUIDHost, blankUUIDHost} {
+			cmds, _, _, err := ds.ListMDMCommands(ctx, fleet.TeamFilter{User: test.UserAdmin}, &fleet.MDMCommandListOptions{
+				PerPage: 100,
+				Filters: fleet.MDMCommandFilters{HostIdentifier: host.Hostname},
+			})
+			require.NoError(t, err)
+			assert.Empty(t, cmds, "host %s", host.Hostname)
+		}
 	})
 }
