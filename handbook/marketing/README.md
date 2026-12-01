@@ -179,7 +179,7 @@ Events are settled in advance to provide ample time for strategy and planning. T
 
 > DRIs:
 > 
-> The Head of Strategic Alliances is the DRI for planning GitOps workshops.
+> The [Technical Education Lead](https://fleetdm.com/handbook/it#team) is the DRI for planning GitOps workshops.
 > The [Content Specialist](https://fleetdm.com/handbook/marketing#team) is the DRI for event execution.
 > The [Head of People](https://fleetdm.com/handbook/marketing#team) serves as the DRI for managing the event process.
 
