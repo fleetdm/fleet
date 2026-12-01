@@ -292,12 +292,14 @@ func commandOptionsFromUserConfiguration(hostPlatform string, userConfiguration 
 		return commandOptions{}, fmt.Errorf("parse user configuration: %w", err)
 	}
 
-	// A root dict whose only key is Command sets keys in the InstallApplication command.
-	// Any other root dict is the app's managed configuration.
+	// If `Command` isn't the only root key, send the whole stored configuration as the `Configuration` key.
 	commandValue, hasCommandKey := root["Command"]
 	if !hasCommandKey || len(root) != 1 {
-		// Strip any outer plist wrapper so we inline only the bare <dict>...</dict>.
-		options.Configuration = stripPlistWrapper(userConfiguration)
+		// Marshal the parsed dict so XML the parser skipped doesn't reach the device.
+		options.Configuration, err = marshalPlistDict(root)
+		if err != nil {
+			return commandOptions{}, fmt.Errorf("marshal Configuration: %w", err)
+		}
 		return options, nil
 	}
 

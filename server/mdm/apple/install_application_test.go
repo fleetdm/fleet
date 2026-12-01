@@ -44,7 +44,8 @@ func TestBuildInstallApplicationCommand_VPP(t *testing.T) {
 			wantMgmt: 1,
 			wantHas: []string{
 				"<key>Configuration</key>",
-				"<dict><key>K</key><string>v</string></dict>",
+				"<key>K</key>",
+				"<string>v</string>",
 				"<key>iTunesStoreID</key>",
 			},
 		},
@@ -73,7 +74,8 @@ func TestBuildInstallApplicationCommand_VPP(t *testing.T) {
 				"<key>ManifestURL</key>",
 				"<string>https://fleet.example.com/manifest</string>",
 				"<key>Configuration</key>",
-				"<dict><key>K</key><string>v</string></dict>",
+				"<key>K</key>",
+				"<string>v</string>",
 			},
 			wantNot: []string{"<key>iTunesStoreID</key>"},
 		},
@@ -92,7 +94,9 @@ func TestBuildInstallApplicationCommand_VPP(t *testing.T) {
 
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			out := string(BuildInstallApplicationCommand(c.params))
+			outBytes, err := BuildInstallApplicationCommand(c.params)
+			require.NoError(t, err)
+			out := string(outBytes)
 
 			// Roundtrip through the plist parser to confirm we always emit a
 			// well-formed XML plist regardless of inputs. This is the same
@@ -129,12 +133,14 @@ func TestBuildInstallApplicationCommand_UserEnrollmentOmitsChangeManagementState
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			out := string(BuildInstallApplicationCommand(InstallApplicationParams{
+			outBytes, err := BuildInstallApplicationCommand(InstallApplicationParams{
 				CommandUUID:      "uuid-1",
 				HostPlatform:     "ios",
 				ITunesStoreID:    "1",
 				IsUserEnrollment: c.isUserEnrollment,
-			}))
+			})
+			require.NoError(t, err)
+			out := string(outBytes)
 			if c.wantContains {
 				require.Contains(t, out, "<key>ChangeManagementState</key>")
 			} else {
@@ -142,7 +148,7 @@ func TestBuildInstallApplicationCommand_UserEnrollmentOmitsChangeManagementState
 			}
 			// In either case the output must still be a valid plist.
 			var parsed map[string]any
-			_, err := plist.Unmarshal([]byte(out), &parsed)
+			_, err = plist.Unmarshal([]byte(out), &parsed)
 			require.NoError(t, err)
 		})
 	}
@@ -158,15 +164,17 @@ func TestBuildInstallApplicationCommand_FullPlistDocumentNormalized(t *testing.T
 </dict>
 </plist>`)
 
-	out := string(BuildInstallApplicationCommand(InstallApplicationParams{
+	outBytes, err := BuildInstallApplicationCommand(InstallApplicationParams{
 		CommandUUID:   "uuid",
 		HostPlatform:  "ios",
 		ITunesStoreID: "1",
 		Configuration: fullDoc,
-	}))
+	})
+	require.NoError(t, err)
+	out := string(outBytes)
 
 	var parsed map[string]any
-	_, err := plist.Unmarshal([]byte(out), &parsed)
+	_, err = plist.Unmarshal([]byte(out), &parsed)
 	require.NoError(t, err, "output with full-doc config must be a valid plist")
 	require.Equal(t, 1, strings.Count(out, "<?xml"), "only one XML declaration allowed")
 	require.Equal(t, 1, strings.Count(out, "<plist"), "only one <plist> element allowed")
@@ -179,29 +187,32 @@ func TestBuildInstallApplicationCommand_FullPlistDocumentNormalized(t *testing.T
 
 func TestBuildInstallApplicationCommand_ConfigurationOuterDictPreserved(t *testing.T) {
 	// The validator stores the bytes including the outer <dict>...</dict>.
-	// Builder must inline them as-is so the resulting plist nests correctly:
+	// Builder must nest that dict as the Configuration value:
 	//   <key>Configuration</key><dict>...</dict>
 	cfg := []byte(`<dict>
 	<key>ServerURL</key>
 	<string>https://example.com</string>
 </dict>`)
 
-	out := string(BuildInstallApplicationCommand(InstallApplicationParams{
+	outBytes, err := BuildInstallApplicationCommand(InstallApplicationParams{
 		CommandUUID:   "uuid",
 		HostPlatform:  "ios",
 		ITunesStoreID: "1",
 		Configuration: cfg,
-	}))
+	})
+	require.NoError(t, err)
+	out := string(outBytes)
 
 	// The Configuration value should be the stored dict, not double-wrapped.
 	configIdx := strings.Index(out, "<key>Configuration</key>")
 	require.NotEqual(t, -1, configIdx, "Configuration key present")
 	tail := out[configIdx:]
-	require.Contains(t, tail, string(cfg), "stored bytes inlined verbatim")
+	require.Contains(t, tail, "<key>ServerURL</key>")
+	require.Contains(t, tail, "<string>https://example.com</string>")
 
 	// Re-parse and verify Configuration is a nested dict, not a string.
 	var parsed map[string]any
-	_, err := plist.Unmarshal([]byte(out), &parsed)
+	_, err = plist.Unmarshal([]byte(out), &parsed)
 	require.NoError(t, err)
 	cmd, ok := parsed["Command"].(map[string]any)
 	require.True(t, ok, "Command should be a dict")
@@ -334,12 +345,13 @@ func TestSubstituteThenBuildRoundTrip(t *testing.T) {
 	substituted, err := SubstituteFleetVarsInAppConfig(ctx, new(mock.Store), cfg, host)
 	require.NoError(t, err)
 
-	cmd := BuildInstallApplicationCommand(InstallApplicationParams{
+	cmd, err := BuildInstallApplicationCommand(InstallApplicationParams{
 		CommandUUID:   "cmd",
 		HostPlatform:  "ios",
 		ITunesStoreID: "1",
 		Configuration: substituted,
 	})
+	require.NoError(t, err)
 
 	var parsed map[string]any
 	format, err := plist.Unmarshal(cmd, &parsed)
@@ -349,4 +361,144 @@ func TestSubstituteThenBuildRoundTrip(t *testing.T) {
 	configDict, ok := command["Configuration"].(map[string]any)
 	require.True(t, ok)
 	require.Equal(t, "uuid-x", configDict["UUID"])
+}
+
+func TestBuildInstallApplicationCommand_UserConfiguration(t *testing.T) {
+	// build commands from malformed user configurations, the Configuration key should hold only
+	// the values the plist parser kept
+	malformedCases := []struct {
+		name                  string
+		userConfiguration     string
+		expectedConfiguration string
+	}{
+		{"user configuration with text directly inside the dict", `<dict>blablabla</dict>`, `<dict></dict>`},
+		{"user configuration with text before the dict", `text<dict/>`, `<dict></dict>`},
+		{"user configuration with text after the last value in the dict", `<dict><key>a</key><string>x</string>trailing</dict>`, `<dict><key>a</key><string>x</string></dict>`},
+		{"user configuration with text directly inside an array", `<dict><key>a</key><array>junk</array></dict>`, `<dict><key>a</key><array></array></dict>`},
+		{"user configuration with an empty plist element", `<plist></plist>`, `<dict></dict>`},
+		{"user configuration with two dicts inside the plist element", `<plist><dict/><dict/></plist>`, `<dict></dict>`},
+		{"user configuration with text after the dict", `<dict/>trailing`, `<dict></dict>`},
+		{"user configuration with two root dicts", `<dict/><dict/>`, `<dict></dict>`},
+		{"user configuration with two keys in a row", `<dict><key>a</key><key>b</key><string>x</string></dict>`, `<dict><key>b</key><string>x</string></dict>`},
+		{"user configuration with text inside a true element", `<dict><key>a</key><true>yes</true></dict>`, `<dict><key>a</key><true/></dict>`},
+		{"user configuration with an element inside a key", `<dict><key>a<b/></key><string/></dict>`, `<dict><key>a</key><string/></dict>`},
+		{"user configuration with an element inside a string", `<dict><key>a</key><string>x<b/></string></dict>`, `<dict><key>a</key><string>x</string></dict>`},
+	}
+	for _, c := range malformedCases {
+		t.Run(c.name, func(t *testing.T) {
+			commandBytes, err := BuildInstallApplicationCommand(InstallApplicationParams{
+				CommandUUID:   "uuid",
+				HostPlatform:  "ios",
+				ITunesStoreID: "1",
+				Configuration: []byte(c.userConfiguration),
+			})
+			require.NoError(t, err)
+			sentConfiguration := configurationXMLFromCommand(string(commandBytes))
+			require.Equal(t, c.expectedConfiguration, sentConfiguration)
+		})
+	}
+
+	// build commands from user configurations the plist parser can't read, the build should fail
+	unparseableCases := []struct {
+		name              string
+		userConfiguration string
+	}{
+		{"user configuration with an array root", `<array/>`},
+		{"user configuration with data that isn't base64", `<dict><key>a</key><data>!!!</data></dict>`},
+		{"user configuration with a key and no value", `<dict><key>a</key></dict>`},
+		{"user configuration with a nested key and no value", `<dict><key>a</key><dict><key>b</key></dict></dict>`},
+	}
+	for _, c := range unparseableCases {
+		t.Run(c.name, func(t *testing.T) {
+			_, err := BuildInstallApplicationCommand(InstallApplicationParams{
+				CommandUUID:   "uuid",
+				HostPlatform:  "ios",
+				ITunesStoreID: "1",
+				Configuration: []byte(c.userConfiguration),
+			})
+			require.Error(t, err)
+		})
+	}
+
+	// build a command from a Command user configuration, the command should hold its
+	// ManagementFlags, Configuration and Attributes
+	commandBytes, err := BuildInstallApplicationCommand(InstallApplicationParams{
+		CommandUUID:   "uuid",
+		HostPlatform:  "ios",
+		ITunesStoreID: "1",
+		Configuration: []byte(`<dict>
+	<key>Command</key>
+	<dict>
+		<key>ManagementFlags</key>
+		<integer>0</integer>
+		<key>Configuration</key>
+		<dict>
+			<key>ServerURL</key>
+			<string>https://wiki.acme.internal</string>
+		</dict>
+		<key>Attributes</key>
+		<dict>
+			<key>VPNUUID</key>
+			<string>3B7C0E5A-9D21-4F6B-8E3C-A51F02D7B6E4</string>
+		</dict>
+	</dict>
+</dict>`),
+	})
+	require.NoError(t, err)
+	command, err := commandDictFromInstallApplication(commandBytes)
+	require.NoError(t, err)
+	require.Equal(t, uint64(0), command["ManagementFlags"])
+	require.Equal(t, map[string]any{"ServerURL": "https://wiki.acme.internal"}, command["Configuration"])
+	require.Equal(t, map[string]any{"VPNUUID": "3B7C0E5A-9D21-4F6B-8E3C-A51F02D7B6E4"}, command["Attributes"])
+	require.Equal(t, uint64(1), command["iTunesStoreID"])
+	require.Equal(t, "Managed", command["ChangeManagementState"])
+
+	// build a command from a Command user configuration with an empty dict, the command should
+	// match the one built without a user configuration
+	defaultCommandBytes, err := BuildInstallApplicationCommand(InstallApplicationParams{
+		CommandUUID:   "uuid",
+		HostPlatform:  "ios",
+		ITunesStoreID: "1",
+	})
+	require.NoError(t, err)
+	emptyCommandBytes, err := BuildInstallApplicationCommand(InstallApplicationParams{
+		CommandUUID:   "uuid",
+		HostPlatform:  "ios",
+		ITunesStoreID: "1",
+		Configuration: []byte(`<dict><key>Command</key><dict></dict></dict>`),
+	})
+	require.NoError(t, err)
+	require.Equal(t, string(defaultCommandBytes), string(emptyCommandBytes))
+
+	// build a command from a user configuration without a Command key, the command should hold
+	// the whole user configuration as Configuration and the default ManagementFlags
+	commandBytes, err = BuildInstallApplicationCommand(InstallApplicationParams{
+		CommandUUID:   "uuid",
+		HostPlatform:  "ios",
+		ITunesStoreID: "1",
+		Configuration: []byte(`<dict><key>ServerURL</key><string>https://wiki.acme.internal</string></dict>`),
+	})
+	require.NoError(t, err)
+	command, err = commandDictFromInstallApplication(commandBytes)
+	require.NoError(t, err)
+	require.Equal(t, uint64(1), command["ManagementFlags"])
+	require.Equal(t, map[string]any{"ServerURL": "https://wiki.acme.internal"}, command["Configuration"])
+	require.NotContains(t, command, "Attributes")
+}
+
+func commandDictFromInstallApplication(commandBytes []byte) (map[string]any, error) {
+	var installApplication struct {
+		Command map[string]any `plist:"Command"`
+	}
+	_, err := plist.Unmarshal(commandBytes, &installApplication)
+	if err != nil {
+		return nil, err
+	}
+	return installApplication.Command, nil
+}
+
+func configurationXMLFromCommand(command string) string {
+	start := strings.Index(command, "<key>Configuration</key>") + len("<key>Configuration</key>")
+	end := strings.Index(command, "<key>RequestType</key>")
+	return strings.Join(strings.Fields(command[start:end]), "")
 }

@@ -164,6 +164,126 @@ func TestValidateAppleAppConfiguration(t *testing.T) {
 			wantErr: true,
 			errSub:  "must be an XML plist",
 		},
+		{
+			name:  "Command with an empty dict",
+			input: `<dict><key>Command</key><dict></dict></dict>`,
+		},
+		{
+			name:  "managed configuration with a ServerURL key",
+			input: `<dict><key>ServerURL</key><string>https://wiki.acme.internal</string></dict>`,
+		},
+		{
+			name:    "Command next to another root key",
+			input:   `<dict><key>Command</key><dict/><key>Other</key><string>y</string></dict>`,
+			wantErr: true,
+			errSub:  `"Command" must be the only key in the root <dict>`,
+		},
+		{
+			name:    "Command with a value that isn't a dict",
+			input:   `<dict><key>Command</key><string>x</string></dict>`,
+			wantErr: true,
+			errSub:  `"Command" must be a <dict>`,
+		},
+		{
+			name:    "Command with two unsupported keys",
+			input:   `<dict><key>Command</key><dict><key>example2</key><integer>1</integer><key>example1</key><integer>1</integer></dict></dict>`,
+			wantErr: true,
+			errSub:  `"Command" doesn't support "example1"`,
+		},
+		{
+			name:    "Command with ManagementFlags set to 2",
+			input:   `<dict><key>Command</key><dict><key>ManagementFlags</key><integer>2</integer></dict></dict>`,
+			wantErr: true,
+			errSub:  `"ManagementFlags" must be 0, 1, 4, or 5`,
+		},
+		{
+			name:    "Command with ManagementFlags as a string",
+			input:   `<dict><key>Command</key><dict><key>ManagementFlags</key><string>0</string></dict></dict>`,
+			wantErr: true,
+			errSub:  `"ManagementFlags" must be 0, 1, 4, or 5`,
+		},
+		{
+			name:    "Command with Configuration as a string",
+			input:   `<dict><key>Command</key><dict><key>Configuration</key><string>x</string></dict></dict>`,
+			wantErr: true,
+			errSub:  `"Configuration" must be a <dict>`,
+		},
+		{
+			name:    "Command with Attributes as an array",
+			input:   `<dict><key>Command</key><dict><key>Attributes</key><array/></dict></dict>`,
+			wantErr: true,
+			errSub:  `"Attributes" must be a <dict>`,
+		},
+		{
+			name:    "Attributes with two unsupported keys",
+			input:   `<dict><key>Command</key><dict><key>Attributes</key><dict><key>example2</key><string>x</string><key>example1</key><string>x</string></dict></dict></dict>`,
+			wantErr: true,
+			errSub:  `"Attributes" doesn't support "example1"`,
+		},
+		{
+			name:    "Attributes with VPNUUID as an integer",
+			input:   `<dict><key>Command</key><dict><key>Attributes</key><dict><key>VPNUUID</key><integer>1</integer></dict></dict></dict>`,
+			wantErr: true,
+			errSub:  `"VPNUUID" must be a <string>`,
+		},
+		{
+			name:    "Attributes with Removable as a string",
+			input:   `<dict><key>Command</key><dict><key>Attributes</key><dict><key>Removable</key><string>true</string></dict></dict></dict>`,
+			wantErr: true,
+			errSub:  `"Removable" must be <true/> or <false/>`,
+		},
+		{
+			name:    "Attributes with AssociatedDomains as a string",
+			input:   `<dict><key>Command</key><dict><key>Attributes</key><dict><key>AssociatedDomains</key><string>example.com</string></dict></dict></dict>`,
+			wantErr: true,
+			errSub:  `"AssociatedDomains" must be an <array> of <string>`,
+		},
+		{
+			name:    "Attributes with AssociatedDomains holding an integer",
+			input:   `<dict><key>Command</key><dict><key>Attributes</key><dict><key>AssociatedDomains</key><array><string>example.com</string><integer>1</integer></array></dict></dict></dict>`,
+			wantErr: true,
+			errSub:  `"AssociatedDomains" must be an <array> of <string>`,
+		},
+		{
+			name: "Command with ManagementFlags, Configuration and a VPNUUID attribute",
+			input: `<dict>
+	<key>Command</key>
+	<dict>
+		<key>ManagementFlags</key>
+		<integer>1</integer>
+		<key>Configuration</key>
+		<dict>
+			<key>ServerURL</key>
+			<string>https://wiki.acme.internal</string>
+		</dict>
+		<key>Attributes</key>
+		<dict>
+			<key>VPNUUID</key>
+			<string>3B7C0E5A-9D21-4F6B-8E3C-A51F02D7B6E4</string>
+		</dict>
+	</dict>
+</dict>`,
+		},
+		{
+			name: "Command with every supported key and attribute",
+			input: `<dict><key>Command</key><dict>
+	<key>ManagementFlags</key><integer>0</integer>
+	<key>Configuration</key><dict><key>ServerURL</key><string>https://example.com</string></dict>
+	<key>Attributes</key><dict>
+		<key>VPNUUID</key><string>a</string>
+		<key>DNSProxyUUID</key><string>b</string>
+		<key>ContentFilterUUID</key><string>c</string>
+		<key>RelayUUID</key><string>d</string>
+		<key>CellularSliceUUID</key><string>e</string>
+		<key>AssociatedDomains</key><array><string>example.com</string></array>
+		<key>AssociatedDomainsEnableDirectDownloads</key><true/>
+		<key>Removable</key><false/>
+		<key>Hideable</key><true/>
+		<key>Lockable</key><false/>
+		<key>TapToPayScreenLock</key><true/>
+	</dict>
+</dict></dict>`,
+		},
 	}
 
 	for _, c := range cases {

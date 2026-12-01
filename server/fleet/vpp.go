@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"slices"
 	"time"
 
@@ -322,22 +323,6 @@ var FleetVarsSupportedInAppleAppConfig = []FleetVarName{
 	FleetVarHostEndUserIDPExternalID,
 }
 
-// Attributes keys of Apple's InstallApplication command.
-// https://github.com/apple/device-management/blob/release/mdm/commands/application.install.yaml
-var supportedInstallApplicationAttributes = []string{
-	"VPNUUID",
-	"DNSProxyUUID",
-	"ContentFilterUUID",
-	"RelayUUID",
-	"CellularSliceUUID",
-	"AssociatedDomains",
-	"AssociatedDomainsEnableDirectDownloads",
-	"Removable",
-	"Hideable",
-	"Lockable",
-	"TapToPayScreenLock",
-}
-
 // ValidateAppleAppConfiguration validates a managed app configuration payload
 // for an iOS or iPadOS InstallApplication command. The payload must be an XML
 // plist whose root element is a <dict>, and any Fleet variable tokens used in
@@ -362,7 +347,10 @@ func ValidateAppleAppConfiguration(config []byte) error {
 
 	// A root dict whose only key is Command needs to set keys in the InstallApplication command.
 	commandValue, hasCommandKey := root["Command"]
-	if hasCommandKey && len(root) == 1 {
+	if hasCommandKey {
+		if len(root) != 1 {
+			return NewInvalidArgumentError("configuration", `"Command" must be the only key in the root <dict>`)
+		}
 		err = validateAppleAppConfigurationCommand(commandValue)
 		if err != nil {
 			return err
@@ -395,9 +383,12 @@ func ValidateAppleAppConfiguration(config []byte) error {
 func validateAppleAppConfigurationCommand(commandValue any) error {
 	command, ok := commandValue.(map[string]any)
 	if !ok {
-		return NewInvalidArgumentError("configuration", `"Command" must be a dict`)
+		return NewInvalidArgumentError("configuration", `"Command" must be a <dict>`)
 	}
-	for key, value := range command {
+
+	for _, key := range slices.Sorted(maps.Keys(command)) {
+		value := command[key]
+
 		switch key {
 		case "ManagementFlags":
 			managementFlags, ok := value.(uint64)
@@ -407,15 +398,43 @@ func validateAppleAppConfigurationCommand(commandValue any) error {
 		case "Configuration":
 			_, ok := value.(map[string]any)
 			if !ok {
-				return NewInvalidArgumentError("configuration", `"Configuration" must be a dict`)
+				return NewInvalidArgumentError("configuration", `"Configuration" must be a <dict>`)
 			}
 		case "Attributes":
 			attributes, ok := value.(map[string]any)
 			if !ok {
-				return NewInvalidArgumentError("configuration", `"Attributes" must be a dict`)
+				return NewInvalidArgumentError("configuration", `"Attributes" must be a <dict>`)
 			}
-			for attributeKey := range attributes {
-				if !slices.Contains(supportedInstallApplicationAttributes, attributeKey) {
+
+			// Attributes keys and types of Apple's InstallApplication command.
+			// https://github.com/apple/device-management/blob/release/mdm/commands/application.install.yaml
+			for _, attributeKey := range slices.Sorted(maps.Keys(attributes)) {
+				attributeValue := attributes[attributeKey]
+
+				switch attributeKey {
+				case "VPNUUID", "DNSProxyUUID", "ContentFilterUUID", "RelayUUID", "CellularSliceUUID":
+					_, ok := attributeValue.(string)
+					if !ok {
+						return NewInvalidArgumentError("configuration", fmt.Sprintf(`"%s" must be a <string>`, attributeKey))
+					}
+				case "Removable", "Hideable", "Lockable", "TapToPayScreenLock", "AssociatedDomainsEnableDirectDownloads":
+					_, ok := attributeValue.(bool)
+					if !ok {
+						return NewInvalidArgumentError("configuration", fmt.Sprintf(`"%s" must be <true/> or <false/>`, attributeKey))
+					}
+				case "AssociatedDomains":
+					domains, ok := attributeValue.([]any)
+					if !ok {
+						return NewInvalidArgumentError("configuration", `"AssociatedDomains" must be an <array> of <string>`)
+					}
+
+					for _, domain := range domains {
+						_, ok := domain.(string)
+						if !ok {
+							return NewInvalidArgumentError("configuration", `"AssociatedDomains" must be an <array> of <string>`)
+						}
+					}
+				default:
 					return NewInvalidArgumentError("configuration", fmt.Sprintf(`"Attributes" doesn't support "%s"`, attributeKey))
 				}
 			}
@@ -423,6 +442,7 @@ func validateAppleAppConfigurationCommand(commandValue any) error {
 			return NewInvalidArgumentError("configuration", fmt.Sprintf(`"Command" doesn't support "%s"`, key))
 		}
 	}
+
 	return nil
 }
 
