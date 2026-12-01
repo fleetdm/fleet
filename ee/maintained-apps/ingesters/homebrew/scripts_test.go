@@ -75,11 +75,12 @@ detach_dmg /tmp/mp || exit 8
 		return string(out)
 	}
 
-	for _, version := range []string{"14.0", "15.7.2", "27.2.1"} {
+	for _, version := range []string{"27.2", "27.2.1", "27.3", "28", "28.0.1"} {
 		out := run(t, version, "")
 		require.Equal(t, "diskutil image attach --plist --readOnly --mountOptions nobrowse --mountPoint /tmp/mp /tmp/a b.dmg\ndiskutil eject /tmp/mp\n", out, version)
 	}
-	for _, version := range []string{"13.7.8", "10.15.7", ""} {
+	// Before 27.2, diskutil image blocks on a GUI prompt for a license agreement.
+	for _, version := range []string{"27", "27.1", "27.1.9", "27.0", "26.5.1", "15.7.2", "14.0", "13.7.8", "10.15.7", ""} {
 		out := run(t, version, "")
 		require.Equal(t, "hdiutil attach -plist -nobrowse -readonly -mountpoint /tmp/mp /tmp/a b.dmg\nhdiutil detach /tmp/mp\n", out, version)
 	}

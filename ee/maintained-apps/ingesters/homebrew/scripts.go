@@ -965,29 +965,33 @@ const removeLaunchctlServiceFunc = `remove_launchctl_service() {
 }`
 
 // attachDmgFunc mounts a dmg read-only, hidden from Finder, at the given mount
-// point. hdiutil attach is deprecated from macOS 14, where diskutil image
-// replaces it (as in Homebrew); older releases keep hdiutil. yes accepts a
-// software license agreement, which otherwise cancels the attach with either
-// tool. yes dies of SIGPIPE once the attach exits, so its status is dropped:
-// under pipefail it would fail a good attach. Both mount-point options need a
-// single-volume image.
+// point. hdiutil attach prints a deprecation warning on macOS 27, so 27.2 and
+// later use diskutil image. Earlier releases keep hdiutil, as in Homebrew:
+// before 27.2, diskutil image ignores standard input and blocks on a GUI prompt
+// for an image with a software license agreement. yes accepts that agreement,
+// which otherwise cancels the attach. yes dies of SIGPIPE once the attach
+// exits, so its status is dropped: under pipefail it would fail a good attach.
+// Both mount-point options need a single-volume image.
 const attachDmgFunc = `attach_dmg() {
-  if [[ "$(sw_vers -productVersion | cut -d. -f1)" -ge 14 ]]; then
+  local major minor
+  IFS=. read -r major minor _ <<< "$(sw_vers -productVersion)"
+  if [[ "$major" -gt 27 || ( "$major" -eq 27 && "$minor" -ge 2 ) ]]; then
     { yes || true; } | diskutil image attach --plist --readOnly --mountOptions nobrowse --mountPoint "$2" "$1"
   else
     { yes || true; } | hdiutil attach -plist -nobrowse -readonly -mountpoint "$2" "$1"
   fi
 }`
 
-// detachDmgFunc detaches a dmg mounted by attach_dmg. A busy volume ("Resource
-// busy") would stay attached after the dmg is deleted, holding its disk space
-// until a restart, so it retries once and then forces it. diskutil eject has no
-// force option and a forced unmount leaves the image attached, so the image's
-// disk is ejected after it. A failed detach doesn't fail the install, even
-// under set -e.
+// detachDmgFunc detaches a dmg mounted by attach_dmg, with the same tool. A
+// busy volume ("Resource busy") would stay attached after the dmg is deleted,
+// holding its disk space until a restart, so it retries once and then forces
+// it. diskutil eject has no force option and a forced unmount leaves the image
+// attached, so the image's disk is ejected after it. A failed detach doesn't
+// fail the install, even under set -e.
 const detachDmgFunc = `detach_dmg() {
-  local mount_point="$1" disk
-  if [[ "$(sw_vers -productVersion | cut -d. -f1)" -ge 14 ]]; then
+  local mount_point="$1" disk major minor
+  IFS=. read -r major minor _ <<< "$(sw_vers -productVersion)"
+  if [[ "$major" -gt 27 || ( "$major" -eq 27 && "$minor" -ge 2 ) ]]; then
     disk=$(diskutil info -plist "$mount_point" 2>/dev/null | plutil -extract ParentWholeDisk raw -o - - 2>/dev/null) || disk=""
     diskutil eject "$mount_point" || { sleep 2; diskutil eject "$mount_point"; } ||
       { [[ "$disk" =~ ^disk[0-9]+$ ]] && diskutil unmount force "$mount_point" && diskutil eject "$disk"; } || true

@@ -8,7 +8,9 @@ APPDIR="/Applications"
 TMPDIR=$(dirname "$(realpath "$INSTALLER_PATH")")
 
 attach_dmg() {
-  if [[ "$(sw_vers -productVersion | cut -d. -f1)" -ge 14 ]]; then
+  local major minor
+  IFS=. read -r major minor _ <<< "$(sw_vers -productVersion)"
+  if [[ "$major" -gt 27 || ( "$major" -eq 27 && "$minor" -ge 2 ) ]]; then
     { yes || true; } | diskutil image attach --plist --readOnly --mountOptions nobrowse --mountPoint "$2" "$1"
   else
     { yes || true; } | hdiutil attach -plist -nobrowse -readonly -mountpoint "$2" "$1"
@@ -16,8 +18,9 @@ attach_dmg() {
 }
 
 detach_dmg() {
-  local mount_point="$1" disk
-  if [[ "$(sw_vers -productVersion | cut -d. -f1)" -ge 14 ]]; then
+  local mount_point="$1" disk major minor
+  IFS=. read -r major minor _ <<< "$(sw_vers -productVersion)"
+  if [[ "$major" -gt 27 || ( "$major" -eq 27 && "$minor" -ge 2 ) ]]; then
     disk=$(diskutil info -plist "$mount_point" 2>/dev/null | plutil -extract ParentWholeDisk raw -o - - 2>/dev/null) || disk=""
     diskutil eject "$mount_point" || { sleep 2; diskutil eject "$mount_point"; } ||
       { [[ "$disk" =~ ^disk[0-9]+$ ]] && diskutil unmount force "$mount_point" && diskutil eject "$disk"; } || true
