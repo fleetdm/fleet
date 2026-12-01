@@ -38,7 +38,7 @@ const CancelWindowsZeroTouchModal = ({
     try {
       await hostAPI.cancelWindowsZeroTouch(hostId);
       notify.success(
-        "Canceled setup at the sign-in screen. The host shows the regular Windows sign-in screen the next time it checks in."
+        "Canceled setup at the sign-in screen. After the host checks in, restart it to show the regular Windows sign-in screen."
       );
       onSuccess();
     } catch (e) {
@@ -66,8 +66,8 @@ const CancelWindowsZeroTouchModal = ({
         </p>
         <p>
           Configuration profiles, scripts, and software that Fleet held for this
-          host are sent when it checks in. Software that hasn&apos;t installed
-          yet keeps installing after someone signs in.
+          host are sent when it checks in. The host needs a restart before
+          anyone can sign in.
         </p>
       </div>
       <div className="modal-cta-wrap">
