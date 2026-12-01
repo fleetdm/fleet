@@ -156,25 +156,28 @@ This example Zoom configuration ensures that the end user has only the SSO login
 
 All options from [ApplicationPolicy - Android Management API](https://developers.google.com/android/management/reference/rest/v1/enterprises.policies#ApplicationPolicy) are supported except `packageName` and `installType`, which Fleet sets for you.
 
+Each option is a top-level key in the configuration JSON. You can combine options in one configuration. The examples below cover the most common ones.
+
+#### Customize end user experience
+
 `managedConfiguration` supports any option provided by the app's developer. Each app supports different options. To find the supported options, check the app documentation.
 
-#### Example (GlobalProtect)
+**Example (GlobalProtect)**
 
-This configuration makes it so the end user won't have to type the portal hostname the first time they open GlobalProtect. It also disables "always on VPN," meaning GlobalProtect won’t automatically connect when the host is online. The end user has to tap **Connect**.
+This configuration makes it so the end user won't have to type the portal hostname the first time they open GlobalProtect. It also disables "always on VPN," meaning GlobalProtect won't automatically connect when the host is online. The end user has to tap **Connect**.
 
 ```json
 {
   "managedConfiguration": {
     "portal": "example.portal.com",
     "connect_method": "on-demand"
-  }  
+  }
 }
-
 ```
 
 Options for GlobalProtect can be found in their [documentation](https://docs.paloaltonetworks.com/globalprotect/administration/globalprotect-apps/deploy-the-globalprotect-app-on-mobiles/manage-the-globalprotect-app-using-other-third-party-mdms/configure-the-globalprotect-app-for-android).
 
-#### Example (Google Calendar)
+**Example (Google Calendar)**
 
 This configuration allows end users to add widgets from the Google Calendar in their work profile to their home screen.
 
@@ -184,7 +187,7 @@ This configuration allows end users to add widgets from the Google Calendar in t
 }
 ```
 
-#### Example (1Password)
+**Example (1Password)**
 
 On Android 14 and above, third-party credential providers are blocked in the work profile unless the app is explicitly allowed. This configuration allows end users to select 1Password as their autofill and passkey (credential) provider in the work profile.
 
@@ -193,6 +196,30 @@ On Android 14 and above, third-party credential providers are blocked in the wor
   "credentialProviderPolicy": "CREDENTIAL_PROVIDER_ALLOWED"
 }
 ```
+
+#### Grant permissions
+
+Use `permissionGrants` to grant or deny specific runtime permissions, so the end user isn't prompted. Use `defaultPermissionPolicy` to set what happens for every other permission the app requests: `PROMPT`, `GRANT`, or `DENY`.
+
+This configuration turns on notifications for the app without prompting the end user, and denies all other runtime permissions.
+
+```json
+{
+  "permissionGrants": [
+    {
+      "permission": "android.permission.POST_NOTIFICATIONS",
+      "policy": "GRANT"
+    }
+  ],
+  "defaultPermissionPolicy": "DENY"
+}
+```
+
+> On Android 12 and above, location, camera, microphone, and other sensor-related permissions can only be granted automatically on fully managed (company-owned) hosts. On personally-owned hosts, the end user is prompted. Learn more in [Google's docs](https://developers.google.com/android/management/reference/rest/v1/enterprises.policies#PermissionPolicy).
+
+#### Enable auto updates
+
+To control when Google Play updates the app with `autoUpdateMode`, see [Update apps](#update-apps).
 
 ### Variables
 
