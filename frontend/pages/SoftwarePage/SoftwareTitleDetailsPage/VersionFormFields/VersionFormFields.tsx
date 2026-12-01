@@ -485,7 +485,6 @@ const VersionFormFields = ({
             onClick={() => setShowAdvancedOptions(!showAdvancedOptions)}
           />
           {showAdvancedOptions && (
-            /* TODO: confirm install-script help copy with Marko before shipping */
             <AdvancedOptionsFields
               className={`${baseClass}__advanced-options-fields`}
               showSchemaButton={false}
