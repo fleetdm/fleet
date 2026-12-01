@@ -4184,7 +4184,6 @@ func (ds *Datastore) AddHostsToTeam(ctx context.Context, params *fleet.AddHostsT
 		return ctxerr.Wrap(ctx, err, "AddHostsToTeam get destination fleet disk encryption settings")
 	}
 
-	var activateAffectedHostIDs []uint
 	for i := 0; i < len(hostIDs); i += batchSize {
 		start := i
 		end := i + batchSize
@@ -4244,10 +4243,10 @@ func (ds *Datastore) AddHostsToTeam(ctx context.Context, params *fleet.AddHostsT
 		if err != nil {
 			return err
 		}
-		activateAffectedHostIDs = append(activateAffectedHostIDs, batchAffectedHostIDs...)
-	}
-	if _, err := ds.activateNextUpcomingActivityForBatchOfHosts(ctx, activateAffectedHostIDs); err != nil {
-		return ctxerr.Wrap(ctx, err, "AddHostsToTeam activate next activities")
+		// activate per committed batch: a later batch's failure must not strand hosts whose queue was already canceled
+		if _, err := ds.activateNextUpcomingActivityForBatchOfHosts(ctx, batchAffectedHostIDs); err != nil {
+			return ctxerr.Wrap(ctx, err, "AddHostsToTeam activate next activities")
+		}
 	}
 	return nil
 }

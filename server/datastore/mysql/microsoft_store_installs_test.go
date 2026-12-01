@@ -329,6 +329,10 @@ func testStorePendingAndRecentMaps(t *testing.T, ds *Datastore) {
 	})
 	require.Empty(t, recent(3600))
 	require.Contains(t, recent(3*3600), app.TitleID)
+
+	// resetting attempts for a new install request doesn't make the old success look recent
+	require.NoError(t, ds.ResetNonPolicyStoreAppInstallAttempts(ctx, h.ID, app.AppTeamID))
+	require.Empty(t, recent(3600))
 }
 
 func testStoreAttempts(t *testing.T, ds *Datastore) {
@@ -510,7 +514,7 @@ func testStoreCancelPaths(t *testing.T, ds *Datastore) {
 		script     string
 	}
 	// queue an active install, another install of the version behind it, then a script
-	queueOn := func(h *fleet.Host, versionID uint, opts fleet.HostSoftwareInstallOptions) queued {
+	queueOn := func(t *testing.T, h *fleet.Host, versionID uint, opts fleet.HostSoftwareInstallOptions) queued {
 		q := queued{host: h}
 		q.install = storeInstall(t, ds, h.ID, versionID, opts)
 		q.queuedNext = storeInstall(t, ds, h.ID, versionID, opts)
@@ -521,7 +525,7 @@ func testStoreCancelPaths(t *testing.T, ds *Datastore) {
 		require.False(t, activated)
 		return q
 	}
-	requireCanceled := func(q queued) {
+	requireCanceled := func(t *testing.T, q queued) {
 		t.Helper()
 		row := storeTestReadHSI(t, ds, q.install)
 		require.True(t, row.Canceled)
@@ -533,7 +537,7 @@ func testStoreCancelPaths(t *testing.T, ds *Datastore) {
 		_, activated := storeTestQueueState(t, ds, q.script)
 		require.True(t, activated, "script behind the canceled install runs")
 	}
-	requireUntouched := func(q queued) {
+	requireUntouched := func(t *testing.T, q queued) {
 		t.Helper()
 		require.Equal(t, "pending_install", *storeTestReadHSI(t, ds, q.install).Status)
 		inQueue, _ := storeTestQueueState(t, ds, q.queuedNext)
@@ -543,7 +547,7 @@ func testStoreCancelPaths(t *testing.T, ds *Datastore) {
 
 	t.Run("version delete", func(t *testing.T) {
 		team, app := newStoreTestApp(t, ds, "version delete", false)
-		q := queueOn(newStoreTestHost(t, ds, "vd1", &team.ID), app.AppTeamID, fleet.HostSoftwareInstallOptions{})
+		q := queueOn(t, newStoreTestHost(t, ds, "vd1", &team.ID), app.AppTeamID, fleet.HostSoftwareInstallOptions{})
 
 		// a pending uninstall is canceled and its script removed
 		hU := newStoreTestHost(t, ds, "vd2", &team.ID)
@@ -552,7 +556,7 @@ func testStoreCancelPaths(t *testing.T, ds *Datastore) {
 		require.NoError(t, err)
 
 		require.NoError(t, ds.DeleteVPPAppFromTeam(ctx, &team.ID, appID, &app.AppTeamID))
-		requireCanceled(q)
+		requireCanceled(t, q)
 		require.Equal(t, "canceled_uninstall", *storeTestReadHSI(t, ds, execU).Status)
 		var n int
 		ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
@@ -565,9 +569,9 @@ func testStoreCancelPaths(t *testing.T, ds *Datastore) {
 
 	t.Run("fleet delete", func(t *testing.T) {
 		team, app := newStoreTestApp(t, ds, "fleet delete", false)
-		q := queueOn(newStoreTestHost(t, ds, "fd1", &team.ID), app.AppTeamID, fleet.HostSoftwareInstallOptions{})
+		q := queueOn(t, newStoreTestHost(t, ds, "fd1", &team.ID), app.AppTeamID, fleet.HostSoftwareInstallOptions{})
 		require.NoError(t, ds.DeleteTeam(ctx, team.ID))
-		requireCanceled(q)
+		requireCanceled(t, q)
 	})
 
 	t.Run("host move", func(t *testing.T) {
@@ -575,7 +579,7 @@ func testStoreCancelPaths(t *testing.T, ds *Datastore) {
 		dest, err := ds.NewTeam(ctx, &fleet.Team{Name: "host move dest"})
 		require.NoError(t, err)
 		h := newStoreTestHost(t, ds, "hm1", &team.ID)
-		q := queueOn(h, app.AppTeamID, fleet.HostSoftwareInstallOptions{ForSetupExperience: true})
+		q := queueOn(t, h, app.AppTeamID, fleet.HostSoftwareInstallOptions{ForSetupExperience: true})
 		ExecAdhocSQL(t, ds, func(qc sqlx.ExtContext) error {
 			_, err := qc.ExecContext(ctx, `INSERT INTO setup_experience_status_results
 				(host_uuid, name, status, vpp_app_team_id, host_software_installs_execution_id) VALUES (?, 'ChatGPT', 'running', ?, ?)`,
@@ -585,10 +589,10 @@ func testStoreCancelPaths(t *testing.T, ds *Datastore) {
 
 		// a move into the same fleet changes nothing
 		require.NoError(t, ds.AddHostsToTeam(ctx, fleet.NewAddHostsToTeamParams(&team.ID, []uint{h.ID})))
-		requireUntouched(q)
+		requireUntouched(t, q)
 
 		require.NoError(t, ds.AddHostsToTeam(ctx, fleet.NewAddHostsToTeamParams(&dest.ID, []uint{h.ID})))
-		requireCanceled(q)
+		requireCanceled(t, q)
 		var status string
 		ExecAdhocSQL(t, ds, func(qc sqlx.ExtContext) error {
 			return sqlx.GetContext(ctx, qc, &status, `SELECT status FROM setup_experience_status_results WHERE host_software_installs_execution_id = ?`, q.install)
@@ -596,25 +600,48 @@ func testStoreCancelPaths(t *testing.T, ds *Datastore) {
 		require.Equal(t, string(fleet.SetupExperienceStatusFailure), status)
 	})
 
+	t.Run("host move keeps a finished setup result", func(t *testing.T) {
+		team, app := newStoreTestApp(t, ds, "host move finished", false)
+		dest, err := ds.NewTeam(ctx, &fleet.Team{Name: "host move finished dest"})
+		require.NoError(t, err)
+		h := newStoreTestHost(t, ds, "hm2", &team.ID)
+		q := queueOn(t, h, app.AppTeamID, fleet.HostSoftwareInstallOptions{ForSetupExperience: true})
+		// setup recorded success before the install result cleared the queue row
+		ExecAdhocSQL(t, ds, func(qc sqlx.ExtContext) error {
+			_, err := qc.ExecContext(ctx, `INSERT INTO setup_experience_status_results
+				(host_uuid, name, status, vpp_app_team_id, host_software_installs_execution_id) VALUES (?, 'ChatGPT', 'success', ?, ?)`,
+				h.UUID, app.AppTeamID, q.install)
+			return err
+		})
+
+		require.NoError(t, ds.AddHostsToTeam(ctx, fleet.NewAddHostsToTeamParams(&dest.ID, []uint{h.ID})))
+		requireCanceled(t, q)
+		var status string
+		ExecAdhocSQL(t, ds, func(qc sqlx.ExtContext) error {
+			return sqlx.GetContext(ctx, qc, &status, `SELECT status FROM setup_experience_status_results WHERE host_software_installs_execution_id = ?`, q.install)
+		})
+		require.Equal(t, string(fleet.SetupExperienceStatusSuccess), status)
+	})
+
 	t.Run("GitOps removal", func(t *testing.T) {
 		team, app := newStoreTestApp(t, ds, "gitops", false)
-		q := queueOn(newStoreTestHost(t, ds, "go1", &team.ID), app.AppTeamID, fleet.HostSoftwareInstallOptions{})
+		q := queueOn(t, newStoreTestHost(t, ds, "go1", &team.ID), app.AppTeamID, fleet.HostSoftwareInstallOptions{})
 		_, err := ds.SetTeamVPPApps(ctx, &team.ID, nil, nil)
 		require.NoError(t, err)
-		requireCanceled(q)
+		requireCanceled(t, q)
 	})
 
 	t.Run("policy delete", func(t *testing.T) {
 		team, app := newStoreTestApp(t, ds, "policy delete", false)
 		policy, err := ds.NewTeamPolicy(ctx, team.ID, nil, fleet.PolicyPayload{Name: "p", Query: "SELECT 1"})
 		require.NoError(t, err)
-		q := queueOn(newStoreTestHost(t, ds, "pd1", &team.ID), app.AppTeamID, fleet.HostSoftwareInstallOptions{PolicyID: &policy.ID})
+		q := queueOn(t, newStoreTestHost(t, ds, "pd1", &team.ID), app.AppTeamID, fleet.HostSoftwareInstallOptions{PolicyID: &policy.ID})
 		// a non-policy install on another host is left alone
-		other := queueOn(newStoreTestHost(t, ds, "pd2", &team.ID), app.AppTeamID, fleet.HostSoftwareInstallOptions{})
+		other := queueOn(t, newStoreTestHost(t, ds, "pd2", &team.ID), app.AppTeamID, fleet.HostSoftwareInstallOptions{})
 		_, err = ds.DeleteTeamPolicies(ctx, team.ID, []uint{policy.ID})
 		require.NoError(t, err)
-		requireCanceled(q)
-		requireUntouched(other)
+		requireCanceled(t, q)
+		requireUntouched(t, other)
 	})
 }
 

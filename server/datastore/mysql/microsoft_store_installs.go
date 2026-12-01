@@ -289,10 +289,11 @@ WHERE vpp_app_team_id = ?
 
 func (ds *Datastore) ResetNonPolicyStoreAppInstallAttempts(ctx context.Context, hostID, vppAppTeamID uint) error {
 	return ds.withTx(ctx, func(tx sqlx.ExtContext) error {
-		// attempt_number 0 marks the old sequence as superseded by a new install request.
+		// attempt_number 0 marks the old sequence as superseded by a new install request. updated_at is kept so an old
+		// success doesn't look recent to the policy cooldown.
 		if _, err := tx.ExecContext(ctx, `
 UPDATE host_software_installs
-SET attempt_number = 0
+SET attempt_number = 0, updated_at = updated_at
 WHERE vpp_app_team_id = ?
 	AND host_id = ?
 	AND policy_id IS NULL
@@ -360,8 +361,9 @@ func cancelPendingStoreAppInstallsDB(ctx context.Context, tx sqlx.ExtContext, vp
 	JOIN upcoming_activities ua ON ua.execution_id = sesr.host_software_installs_execution_id
 	JOIN software_install_upcoming_activities siua ON siua.upcoming_activity_id = ua.id
 SET sesr.status = ?
-WHERE ua.activity_type = 'software_install' AND `+uaFilter,
-		"fail setup experience Microsoft Store app installs", fleet.SetupExperienceStatusFailure); err != nil {
+WHERE ua.activity_type = 'software_install' AND sesr.status NOT IN (?, ?, ?) AND `+uaFilter,
+		"fail setup experience Microsoft Store app installs", fleet.SetupExperienceStatusFailure,
+		fleet.SetupExperienceStatusSuccess, fleet.SetupExperienceStatusFailure, fleet.SetupExperienceStatusCancelled); err != nil {
 		return nil, err
 	}
 
