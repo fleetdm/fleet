@@ -610,7 +610,9 @@ Make these changes before you upgrade.
 - Change `centos` and `ubuntu` label platforms to `linux`.
   - If you don't, Fleet 5 changes them to `linux` for you.
 - Identify hosts in manual labels by `hardware_serial` or `uuid`, or pass their IDs in `host_ids`.
-  - Fleet 5 ignores a `hostname`, `node_key`, or `osquery_host_id` in `hosts`.
+  - Fleet 5 doesn't match a `hostname`, `node_key`, or `osquery_host_id` in `hosts`, and doesn't return an error.
+  - [Update label](https://fleetdm.com/docs/rest-api/rest-api#update-label) replaces the label's hosts with the hosts that match. Hosts you list by these identifiers are removed from the label.
+  - If nothing in `hosts` matches, Update label removes every host from the label. In Fleet 4, it left the label's hosts unchanged.
 
 A label with the `linux` platform runs its query on every Linux host. Its current hosts stay, but it can add hosts running other Linux distributions if its query matches them.
 
@@ -1114,7 +1116,9 @@ Make these changes before you upgrade.
 
 - Change `centos` and `ubuntu` label platforms to `linux`.
   - Fleet 5 GitOps runs fail on `centos` or `ubuntu`.
-- Identify hosts in manual labels by something other than `hostname`.
+- Identify hosts in manual labels by hardware serial, UUID, or host ID instead of `hostname`.
+  - The first GitOps run after you upgrade removes hosts listed by `hostname` from the label. The run succeeds without an error or warning.
+  - Profiles, software, and policies scoped to the label no longer apply to those hosts.
 
 A label with the `linux` platform runs its query on every Linux host. Its current hosts stay, but it can add hosts running other Linux distributions if its query matches them.
 
