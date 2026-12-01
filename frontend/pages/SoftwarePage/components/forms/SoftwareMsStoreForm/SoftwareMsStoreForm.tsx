@@ -120,7 +120,7 @@ const SoftwareMsStoreForm = ({
             <InputField
               autofocus
               label="Application ID"
-              placeholder="9NBHCS1LX4R0"
+              placeholder="9nrx63209r7b"
               helpText={
                 <>
                   The ID at the end of the app&apos;s{" "}
@@ -130,8 +130,8 @@ const SoftwareMsStoreForm = ({
                     url={`${LEARN_MORE_ABOUT_BASE_LINK}/microsoft-store`}
                     newTab
                   />{" "}
-                  E.g. &quot;9NBHCS1LX4R0&quot; from
-                  &quot;https://apps.microsoft.com/detail/paint-net/9NBHCS1LX4R0&quot;.
+                  E.g. &quot;9nrx63209r7b&quot; from
+                  &quot;https://apps.microsoft.com/detail/9nrx63209r7b&quot;.
                 </>
               }
               {...getTextFieldProps("applicationID")}

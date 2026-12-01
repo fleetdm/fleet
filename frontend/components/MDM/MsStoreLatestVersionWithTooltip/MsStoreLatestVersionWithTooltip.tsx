@@ -17,13 +17,14 @@ const MsStoreLatestVersionWithTooltip = ({
     <TooltipWrapper
       tipContent={
         <span>
-          See latest version on the{" "}
+          Fleet installs the latest version available in the{" "}
           <CustomLink
             text="Microsoft Store"
             url={`https://apps.microsoft.com/detail/${msStoreId}`}
             newTab
             variant="tooltip-link"
           />
+          .
         </span>
       }
     >

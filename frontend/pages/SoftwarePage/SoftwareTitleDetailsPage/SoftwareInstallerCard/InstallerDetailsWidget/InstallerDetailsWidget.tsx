@@ -136,8 +136,10 @@ const InstallerDetailsWidget = ({
         return <SoftwareIcon name="androidPlayStore" size="medium" />;
       }
       if (msStoreId) {
-        // TODO: confirm with design whether SoftwareIcon needs a dedicated
-        // "microsoftStore" variant; for now reuse the Windows program glyph.
+        // Spec: when the Microsoft Store has no logo for an app, fall back to
+        // the default Windows app icon. See the "Microsoft Store metadata"
+        // spec. (The real icon flows through SoftwareIcon's `icon_url` path
+        // when BE resolves one from the Store.)
         return <SoftwareIcon name="windows" size="medium" />;
       }
       return <SoftwareIcon name="appleAppStore" size="medium" />;

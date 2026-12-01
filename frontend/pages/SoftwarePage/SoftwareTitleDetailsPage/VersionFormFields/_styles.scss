@@ -25,4 +25,12 @@
     margin: 0;
     color: $core-fleet-black;
   }
+
+  &__advanced-options {
+    @include flex-column-8px-gap;
+  }
+
+  &__advanced-options-fields {
+    margin-top: $pad-medium;
+  }
 }

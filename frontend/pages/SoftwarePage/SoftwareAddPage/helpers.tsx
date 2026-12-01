@@ -75,6 +75,22 @@ export const formatAlreadyAvailableInstallMessage = (msg: string) => {
     );
   }
 
+  // Microsoft Store short-form conflict without the trailing "To add another
+  // version" hint. Carlo's PR #60233 introduces the long form too; this
+  // matches the short string the BE emits when the add attempt comes from a
+  // context that can't surface the Add-version modal (e.g., GitOps batches).
+  const msStoreShortMatch = cleaned.match(
+    /^(.+?) already has a Microsoft Store app on the (.+?) fleet\./
+  );
+  if (msStoreShortMatch) {
+    return (
+      <>
+        {ADD_SOFTWARE_ERROR_PREFIX} <b>{msStoreShortMatch[1]}</b> already has a
+        Microsoft Store app on the <b>{msStoreShortMatch[2]}</b> fleet.
+      </>
+    );
+  }
+
   // Legacy generic conflict — kept as a fallback in case a code path still
   // emits it. Matches "<title> already has an installer available for the
   // <fleet> fleet."
