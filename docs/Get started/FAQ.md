@@ -507,7 +507,7 @@ A host is considered online if it has connected to Fleet in the last 70 (10+60) 
 `distributed_interval=30, config_tls_refresh=20`
 A host is considered online if it has connected to Fleet in the last 80 (20+60) seconds.
 
-For mobile hosts (iOS, iPadOS, tvOS, Android), online status reflects the device's MDM check-in cadence rather than the fleetd interval settings above.
+For mobile hosts (iOS, iPadOS, Android) and tvOS, online status reflects the device's MDM check-in cadence rather than the fleetd interval settings above.
 
 #### Offline hosts
 
