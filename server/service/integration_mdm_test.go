@@ -766,8 +766,9 @@ func (s *integrationMDMTestSuite) SetupSuite() {
 				if err := json.NewEncoder(w).Encode(res); err != nil {
 					panic(err)
 				}
+			} else {
+				s.appleVPPConfigSrvConfig.Associations = append(s.appleVPPConfigSrvConfig.Associations, associations)
 			}
-			s.appleVPPConfigSrvConfig.Associations = append(s.appleVPPConfigSrvConfig.Associations, associations)
 			_, _ = w.Write([]byte(`{"eventId": "123-345"}`))
 			return
 		}
