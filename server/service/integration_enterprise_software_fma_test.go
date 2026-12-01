@@ -3141,11 +3141,10 @@ func (s *integrationEnterpriseTestSuite) TestPatchPolicies() {
 		require.Contains(t, errMsg, `If "notify_before_patching" is true, "continuous_automations_enabled" can't be set to false.`)
 		res.Body.Close()
 
-		// Turning the flag off without another patch option is rejected.
-		res = s.Do("PATCH", policyPath(policyID), map[string]any{"notify_before_patching": false}, http.StatusUnprocessableEntity)
-		errMsg = extractServerErrorText(res.Body)
-		require.Contains(t, errMsg, `If "automation_type" is "software", one of`)
-		res.Body.Close()
+		// Turning the flag off without another patch option turns on force_patch.
+		modResp := fleet.ModifyPolicyResponse{}
+		s.DoJSON("PATCH", policyPath(policyID), map[string]any{"notify_before_patching": false}, http.StatusOK, &modResp)
+		require.True(t, modResp.Policy.ForcePatch)
 
 		// Omitting continuous automations on modify still auto-sets it.
 		s.Do("PATCH", policyPath(policyID), map[string]any{"continuous_automations_enabled": false, "notify_before_patching": false, "force_patch": true}, http.StatusOK).Body.Close()
@@ -3220,7 +3219,6 @@ func (s *integrationEnterpriseTestSuite) TestPatchPolicies() {
 		}
 		optionsConflictMsg := `Only one of "force_patch", "patch_when_closed", "notify_before_patching", or "patch_deadline" can be set to true.`
 		requiresSoftwareMsg := `If "force_patch", "patch_when_closed", "notify_before_patching", or "patch_deadline" is true, "automation_type" must be "software".`
-		requiresOptionMsg := `If "automation_type" is "software", one of "force_patch", "patch_when_closed", "notify_before_patching", or "patch_deadline" must be true.`
 
 		// create a patch policy with force_patch and patch_when_closed, the request should fail with 422
 		res := s.Do("POST", "/api/latest/fleet/policies", map[string]any{
@@ -3268,30 +3266,38 @@ func (s *integrationEnterpriseTestSuite) TestPatchPolicies() {
 		require.Contains(t, errMsg, `"All fleets" policy cannot have force_patch`)
 		res.Body.Close()
 
-		// create a patch policy with the software automation and no patch option, the request should fail with 422
-		res = s.Do("POST", "/api/latest/fleet/policies", map[string]any{
+		// create a patch policy with the software automation and no patch option, force_patch should be true
+		policyResp := fleet.CreatePolicyResponse{}
+		s.DoJSON("POST", "/api/latest/fleet/policies", map[string]any{
 			"fleet_id":          teamID,
 			"type":              "patch",
 			"software_title_id": titleID,
 			"automation_type":   "software",
-		}, http.StatusUnprocessableEntity)
-		errMsg = extractServerErrorText(res.Body)
-		require.Contains(t, errMsg, requiresOptionMsg)
-		res.Body.Close()
+		}, http.StatusOK, &policyResp)
+		require.True(t, policyResp.Policy.ForcePatch)
+		require.NotNil(t, policyResp.Policy.AutomationType)
+		require.Equal(t, fleet.PolicyAutomationSoftware, *policyResp.Policy.AutomationType)
+		s.DoJSON("POST", "/api/latest/fleet/policies/delete", fleet.DeletePoliciesRequest{
+			IDs: []uint{policyResp.Policy.ID},
+		}, http.StatusOK, &fleet.DeletePoliciesResponse{})
 
-		// create a patch policy with force_patch and no automation_type, the request should fail with 422
-		res = s.Do("POST", "/api/latest/fleet/policies", map[string]any{
+		// create a patch policy with force_patch and no automation_type, the software automation should be set
+		policyResp = fleet.CreatePolicyResponse{}
+		s.DoJSON("POST", "/api/latest/fleet/policies", map[string]any{
 			"fleet_id":          teamID,
 			"type":              "patch",
 			"software_title_id": titleID,
 			"force_patch":       true,
-		}, http.StatusUnprocessableEntity)
-		errMsg = extractServerErrorText(res.Body)
-		require.Contains(t, errMsg, requiresSoftwareMsg)
-		res.Body.Close()
+		}, http.StatusOK, &policyResp)
+		require.True(t, policyResp.Policy.ForcePatch)
+		require.NotNil(t, policyResp.Policy.AutomationType)
+		require.Equal(t, fleet.PolicyAutomationSoftware, *policyResp.Policy.AutomationType)
+		s.DoJSON("POST", "/api/latest/fleet/policies/delete", fleet.DeletePoliciesRequest{
+			IDs: []uint{policyResp.Policy.ID},
+		}, http.StatusOK, &fleet.DeletePoliciesResponse{})
 
 		// create a patch policy with the software automation and force_patch, force_patch should be true
-		policyResp := fleet.CreatePolicyResponse{}
+		policyResp = fleet.CreatePolicyResponse{}
 		s.DoJSON("POST", "/api/latest/fleet/policies", map[string]any{
 			"fleet_id":          teamID,
 			"type":              "patch",
@@ -4034,22 +4040,25 @@ func (s *integrationEnterpriseTestSuite) TestPatchPolicyOptionsRequireSoftwareAu
 	})
 
 	requiresSoftwareMsg := `If "force_patch", "patch_when_closed", "notify_before_patching", or "patch_deadline" is true, "automation_type" must be "software".`
-	requiresOptionMsg := `If "automation_type" is "software", one of "force_patch", "patch_when_closed", "notify_before_patching", or "patch_deadline" must be true.`
 
-	// create a patch policy with patch_when_closed and no automation_type, the request should fail with 422
-	res := s.Do("POST", "/api/latest/fleet/policies", map[string]any{
+	// create a patch policy with patch_when_closed and no automation_type, the software automation should be set
+	policyResp := fleet.CreatePolicyResponse{}
+	s.DoJSON("POST", "/api/latest/fleet/policies", map[string]any{
 		"fleet_id":                       teamID,
 		"type":                           "patch",
 		"software_title_id":              titleID,
 		"patch_when_closed":              true,
 		"continuous_automations_enabled": true,
-	}, http.StatusUnprocessableEntity)
-	errMsg := extractServerErrorText(res.Body)
-	require.Contains(t, errMsg, requiresSoftwareMsg)
-	res.Body.Close()
+	}, http.StatusOK, &policyResp)
+	require.True(t, policyResp.Policy.PatchWhenClosed)
+	require.NotNil(t, policyResp.Policy.AutomationType)
+	require.Equal(t, fleet.PolicyAutomationSoftware, *policyResp.Policy.AutomationType)
+	s.DoJSON("POST", "/api/latest/fleet/policies/delete", fleet.DeletePoliciesRequest{
+		IDs: []uint{policyResp.Policy.ID},
+	}, http.StatusOK, &fleet.DeletePoliciesResponse{})
 
 	// create a patch policy with the software automation and force_patch, the request should succeed
-	policyResp := fleet.CreatePolicyResponse{}
+	policyResp = fleet.CreatePolicyResponse{}
 	s.DoJSON("POST", "/api/latest/fleet/policies", map[string]any{
 		"fleet_id":          teamID,
 		"type":              "patch",
@@ -4060,8 +4069,8 @@ func (s *integrationEnterpriseTestSuite) TestPatchPolicyOptionsRequireSoftwareAu
 	policyPath := fmt.Sprintf("/api/latest/fleet/policies/%d", policyResp.Policy.ID)
 
 	// update the policy with patch_when_closed and automation_type null, the request should fail with 422
-	res = s.Do("PATCH", policyPath, map[string]any{"patch_when_closed": true, "automation_type": nil}, http.StatusUnprocessableEntity)
-	errMsg = extractServerErrorText(res.Body)
+	res := s.Do("PATCH", policyPath, map[string]any{"patch_when_closed": true, "automation_type": nil}, http.StatusUnprocessableEntity)
+	errMsg := extractServerErrorText(res.Body)
 	require.Contains(t, errMsg, requiresSoftwareMsg)
 	res.Body.Close()
 
@@ -4072,17 +4081,15 @@ func (s *integrationEnterpriseTestSuite) TestPatchPolicyOptionsRequireSoftwareAu
 	require.True(t, modResp.Policy.ForcePatch)
 	require.True(t, modResp.Policy.ContinuousAutomationsEnabled)
 
-	// update the policy with automation_type software and force_patch false, the request should fail with 422
-	res = s.Do("PATCH", policyPath, map[string]any{"automation_type": "software", "force_patch": false}, http.StatusUnprocessableEntity)
-	errMsg = extractServerErrorText(res.Body)
-	require.Contains(t, errMsg, requiresOptionMsg)
-	res.Body.Close()
+	// update the policy with automation_type software and force_patch false, force_patch should be true
+	modResp = fleet.ModifyPolicyResponse{}
+	s.DoJSON("PATCH", policyPath, map[string]any{"automation_type": "software", "force_patch": false}, http.StatusOK, &modResp)
+	require.True(t, modResp.Policy.ForcePatch)
 
-	// update the policy with only force_patch false, the request should fail with 422
-	res = s.Do("PATCH", policyPath, map[string]any{"force_patch": false}, http.StatusUnprocessableEntity)
-	errMsg = extractServerErrorText(res.Body)
-	require.Contains(t, errMsg, requiresOptionMsg)
-	res.Body.Close()
+	// update the policy with only force_patch false, force_patch should be true
+	modResp = fleet.ModifyPolicyResponse{}
+	s.DoJSON("PATCH", policyPath, map[string]any{"force_patch": false}, http.StatusOK, &modResp)
+	require.True(t, modResp.Policy.ForcePatch)
 
 	// update the policy with force_patch false and patch_when_closed, force_patch should be false
 	modResp = fleet.ModifyPolicyResponse{}
@@ -4103,19 +4110,27 @@ func (s *integrationEnterpriseTestSuite) TestPatchPolicyOptionsRequireSoftwareAu
 	require.Nil(t, modResp.Policy.AutomationType)
 	require.False(t, modResp.Policy.ForcePatch)
 
-	// update the policy without the software automation to force_patch, the request should fail with 422
-	res = s.Do("PATCH", policyPath, map[string]any{"force_patch": true}, http.StatusUnprocessableEntity)
-	errMsg = extractServerErrorText(res.Body)
-	require.Contains(t, errMsg, requiresSoftwareMsg)
-	res.Body.Close()
+	// update the policy without the software automation to patch_when_closed, the software automation should be set
+	modResp = fleet.ModifyPolicyResponse{}
+	s.DoJSON("PATCH", policyPath, map[string]any{"patch_when_closed": true}, http.StatusOK, &modResp)
+	require.NotNil(t, modResp.Policy.AutomationType)
+	require.Equal(t, fleet.PolicyAutomationSoftware, *modResp.Policy.AutomationType)
+	require.True(t, modResp.Policy.PatchWhenClosed)
 
-	// update the policy without the software automation to patch_when_closed, the request should fail with 422
-	res = s.Do("PATCH", policyPath, map[string]any{"patch_when_closed": true}, http.StatusUnprocessableEntity)
-	errMsg = extractServerErrorText(res.Body)
-	require.Contains(t, errMsg, requiresSoftwareMsg)
-	res.Body.Close()
+	// remove the automation and update the policy to force_patch, the software automation should be set
+	modResp = fleet.ModifyPolicyResponse{}
+	s.DoJSON("PATCH", policyPath, map[string]any{"automation_type": nil}, http.StatusOK, &modResp)
+	require.Nil(t, modResp.Policy.AutomationType)
+	modResp = fleet.ModifyPolicyResponse{}
+	s.DoJSON("PATCH", policyPath, map[string]any{"force_patch": true}, http.StatusOK, &modResp)
+	require.NotNil(t, modResp.Policy.AutomationType)
+	require.Equal(t, fleet.PolicyAutomationSoftware, *modResp.Policy.AutomationType)
+	require.True(t, modResp.Policy.ForcePatch)
 
-	// update the policy without the software automation to force_patch and automation_type software, force_patch should be true
+	// remove the automation and update the policy to force_patch and automation_type software, force_patch should be true
+	modResp = fleet.ModifyPolicyResponse{}
+	s.DoJSON("PATCH", policyPath, map[string]any{"automation_type": nil}, http.StatusOK, &modResp)
+	require.Nil(t, modResp.Policy.AutomationType)
 	modResp = fleet.ModifyPolicyResponse{}
 	s.DoJSON("PATCH", policyPath, map[string]any{"force_patch": true, "automation_type": "software"}, http.StatusOK, &modResp)
 	require.NotNil(t, modResp.Policy.AutomationType)
@@ -4138,13 +4153,16 @@ func (s *integrationEnterpriseTestSuite) TestPatchPolicyOptionsRequireSoftwareAu
 	require.True(t, modResp.Policy.PatchWhenClosed)
 	require.False(t, modResp.Policy.PatchDeadline)
 
-	// update the policy with only patch_when_closed false, the request should fail with 422
-	res = s.Do("PATCH", policyPath, map[string]any{"patch_when_closed": false}, http.StatusUnprocessableEntity)
-	errMsg = extractServerErrorText(res.Body)
-	require.Contains(t, errMsg, requiresOptionMsg)
-	res.Body.Close()
+	// update the policy with only patch_when_closed false, force_patch should be true
+	modResp = fleet.ModifyPolicyResponse{}
+	s.DoJSON("PATCH", policyPath, map[string]any{"patch_when_closed": false}, http.StatusOK, &modResp)
+	require.True(t, modResp.Policy.ForcePatch)
+	require.False(t, modResp.Policy.PatchWhenClosed)
 
-	// update the policy with patch_when_closed false and force_patch, force_patch should be true
+	// update the policy to patch_when_closed, then patch_when_closed false and force_patch, force_patch should be true
+	modResp = fleet.ModifyPolicyResponse{}
+	s.DoJSON("PATCH", policyPath, map[string]any{"patch_when_closed": true}, http.StatusOK, &modResp)
+	require.True(t, modResp.Policy.PatchWhenClosed)
 	modResp = fleet.ModifyPolicyResponse{}
 	s.DoJSON("PATCH", policyPath, map[string]any{"patch_when_closed": false, "force_patch": true}, http.StatusOK, &modResp)
 	require.True(t, modResp.Policy.ForcePatch)

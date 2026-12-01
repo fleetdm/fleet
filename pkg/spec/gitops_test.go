@@ -3398,6 +3398,28 @@ func TestLabelsIgnoredInNoTeamFile(t *testing.T) {
 	})
 }
 
+func TestParsePoliciesPathLabelFilters(t *testing.T) {
+	dir := t.TempDir()
+	const policy = "- name: FilePolicy\n  query: SELECT 1\n  labels_include_any: [Production]\n"
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "policy.yml"), []byte(policy), 0o644))
+	for _, key := range []string{"labels_include_any", "labels_exclude_any"} {
+		for _, entry := range []string{"path: policy.yml", "paths: '*.yml'"} {
+			t.Run(key+"/"+entry, func(t *testing.T) {
+				top := yamlToRawJSON(t, "policies:\n  - "+entry+"\n    "+key+": [Production]\n")
+				err := parsePolicies(top, &GitOps{}, dir, nopLogf, "fleet.yml", nil)
+				require.ErrorContains(t, err.ErrorOrNil(), key)
+				require.ErrorContains(t, err.ErrorOrNil(), "policy file")
+			})
+		}
+	}
+	result := &GitOps{}
+	top := yamlToRawJSON(t, "policies:\n  - path: policy.yml\n")
+	err := parsePolicies(top, result, dir, nopLogf, "fleet.yml", nil)
+	require.NoError(t, err.ErrorOrNil())
+	require.Len(t, result.Policies, 1)
+	require.Equal(t, []string{"Production"}, result.Policies[0].LabelsIncludeAny)
+}
+
 func TestParsePoliciesGlob(t *testing.T) {
 	t.Parallel()
 
@@ -6664,8 +6686,37 @@ policies:
     install_software: true
     force_patch: true
 `,
-			wantErrs: []string{`Couldn't apply policy "Chrome up to date": If "force_patch" is true, "install_software" can't be set.`},
+			wantErrs: []string{`Couldn't apply policy "Chrome up to date": If "force_patch" is set, "install_software" can't be set.`},
 			wantLog:  `[!] The "policies.install_software" key is deprecated. Use "policies.force_patch" instead.`,
+		},
+		{
+			name:     "install_software true with force_patch false is rejected",
+			software: fmaSoftware,
+			policies: `
+policies:
+  - name: Chrome up to date
+    type: patch
+    platform: darwin
+    fleet_maintained_app_slug: google-chrome/darwin
+    install_software: true
+    force_patch: false
+`,
+			wantErrs: []string{`Couldn't apply policy "Chrome up to date": If "force_patch" is set, "install_software" can't be set.`},
+		},
+		{
+			name:     "install_software true with force_patch false and patch_when_closed is rejected",
+			software: fmaSoftware,
+			policies: `
+policies:
+  - name: Chrome up to date
+    type: patch
+    platform: darwin
+    fleet_maintained_app_slug: google-chrome/darwin
+    install_software: true
+    force_patch: false
+    patch_when_closed: true
+`,
+			wantErrs: []string{`Couldn't apply policy "Chrome up to date": If "force_patch" is set, "install_software" can't be set.`},
 		},
 		{
 			name:     "install_software false together with notify_before_patching is rejected",
@@ -6681,6 +6732,21 @@ policies:
 `,
 			wantErrs:     []string{`Couldn't apply policy "Chrome up to date": If "notify_before_patching" is true, "install_software" can't be set to false.`},
 			unwantedErrs: []string{"fleet-5-upgrade"},
+		},
+		{
+			name:     "install_software false with force_patch false is allowed",
+			software: fmaSoftware,
+			policies: `
+policies:
+  - name: Chrome up to date
+    type: patch
+    platform: darwin
+    fleet_maintained_app_slug: google-chrome/darwin
+    install_software: false
+    force_patch: false
+`,
+			wantCA:         new(false),
+			wantForcePatch: new(false),
 		},
 		{
 			name:     "install_software false alone on a patch policy applies as report only and logs the deprecation warning",

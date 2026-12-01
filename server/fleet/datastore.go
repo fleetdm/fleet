@@ -4117,6 +4117,11 @@ type Datastore interface {
 	// enrollment has no live secret, or when the last push failed on the device.
 	WindowsMDMEnrollSecretPushed(ctx context.Context, enrollmentID uint, pushLocURI string) (bool, error)
 
+	// MDMWindowsEnrollSecretPolicySentSinceDelete reports whether a command targeting installLocURI that carries policyLocURI (a
+	// fleetd install that sent the enroll secret through the registry) is queued for the Windows MDM enrollment or was accepted by its
+	// device, and is newer than the enrollment's last command targeting policyLocURI.
+	MDMWindowsEnrollSecretPolicySentSinceDelete(ctx context.Context, enrollmentID uint, installLocURI, policyLocURI string) (bool, error)
+
 	// /////////////////////////////////////////////////////////////////////////////
 	// Custom host vitals
 	CreateCustomHostVital(ctx context.Context, name string) (CustomHostVital, error)
@@ -5092,6 +5097,12 @@ func (c *SecretUsedError) Error() string {
 			c.SecretName, c.Entity.TeamName,
 		)
 	}
+	if c.Entity.Type == "software_package" {
+		return fmt.Sprintf(
+			"%s is used by the %q software in the %q fleet. Please edit or delete the software and try again.",
+			c.SecretName, c.Entity.Name, c.Entity.TeamName,
+		)
+	}
 	return fmt.Sprintf(
 		"%s is used by the %q configuration profile in the %q fleet. Please delete the configuration profile and try again.",
 		c.SecretName, c.Entity.Name, c.Entity.TeamName,
@@ -5100,7 +5111,8 @@ func (c *SecretUsedError) Error() string {
 
 // EntityUsingSecret describes the entity using a secret variable.
 type EntityUsingSecret struct {
-	// Type is the entity type, "script", "apple_profile", "apple_declaration", or "windows_profile".
+	// Type is the entity type, "script", "apple_profile", "apple_declaration",
+	// "windows_profile", "software_package", or "host_name_template".
 	Type string
 	// Name is the name of the entity.
 	Name string

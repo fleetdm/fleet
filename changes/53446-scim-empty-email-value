@@ -1,0 +1,1 @@
+- Fixed SCIM user provisioning failing with "Invalid parameter provided in request: value" when an IdP (e.g. Okta) clears a mapped email attribute by sending it with an empty value.
