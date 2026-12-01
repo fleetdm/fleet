@@ -10,7 +10,7 @@ This guide covers the core install, Zscaler's root certificate for SSL inspectio
 - For macOS: [Apple MDM turned on](https://fleetdm.com/guides/apple-mdm-setup) in Fleet.
 - A Zscaler Admin Console account with access to the Client Connector App Store.
 - Your Zscaler cloud name (for example, `zscalertwo`) and the user domain from your identity provider's SAML NameID (for example, `example.com`).
-- For GitOps: a [Fleet GitOps repo](https://fleetdm.com/docs/configuration/yaml-files) and a download URL for each installer that Fleet can reach without signing in.
+- For GitOps: a [Fleet GitOps repo](https://fleetdm.com/docs/configuration/yaml-files).
 
 ## Download the installers
 
@@ -87,7 +87,7 @@ Save this as `zscaler-client-connector-extensions.mobileconfig`. It allows Zscal
 </plist>
 ```
 
-> **Note:** Zscaler Client Connector also needs a VPN payload for the extension that matches your interception mode, in a separate profile. Zscaler specifies VPN type **Custom SSL**, identifier `com.zscaler.zscaler`, and server `Zscaler server`, plus:
+> **Note:** If you use packet filter-based or Transparent Proxy-based Interception, add a VPN payload for the matching extension in a separate profile. Z-Tunnel 2.0 in route-based mode doesn't load either extension and doesn't need a VPN payload. Zscaler specifies VPN type **Custom SSL**, identifier `com.zscaler.zscaler`, and server `Zscaler server`, plus:
 >
 > - **Packet filter-based interception:** provider bundle identifier `com.zscaler.zscaler.pktfilter`, provider type **Packet-tunnel**, and designated requirement `identifier "com.zscaler.zscaler.pktfilter" and anchor apple generic`.
 > - **Transparent Proxy-based Interception:** provider bundle identifier `com.zscaler.zscaler.TRPTunnel`, provider type **App-proxy**, and designated requirement `identifier "com.zscaler.zscaler.TRPTunnel" and anchor apple generic`.
@@ -143,7 +143,7 @@ Zscaler expects every value as a string, including `1` and `0`. To add other opt
 
 > **Note:** To keep a policy token out of your repo, store it as a [custom variable](https://fleetdm.com/guides/secrets-in-scripts-and-configuration-profiles) and set `policyToken` to `$FLEET_SECRET_ZSCALER_POLICY_TOKEN`. Fleet replaces the variable when it sends the profile to the host.
 
-> **Warning:** Zscaler Client Connector reads the install parameters when it's installed. If the profile reaches a host after the app, the parameters may not take effect until you reinstall. [Add the macOS package](#add-the-macos-package) shows how to hold the install until the profiles are on the host.
+> **Warning:** Zscaler Client Connector reads the install parameters each time its service starts. If the profile reaches a host after the app, the parameters may not take effect until you restart the service or reinstall. [Add the macOS package](#add-the-macos-package) shows how to hold the install until the profiles are on the host.
 
 ### Optional: Trust Zscaler's root certificate
 
@@ -239,29 +239,29 @@ For more properties, like `POLICYTOKEN` and `STRICTENFORCEMENT`, see Zscaler's [
 
 Skip this section if you manage Fleet in the UI.
 
-With GitOps, you give Fleet your organization's Zscaler download URL once. Fleet downloads the installer from that URL, adds it as a package, and installs it on hosts that don't have it. Each time GitOps runs, Fleet checks the URL again and downloads the installer only if the file changed.
+Zscaler's installers download from the Admin Console, which requires a sign-in, so Fleet can't download them from Zscaler. Add each installer to Fleet first, in the Fleet UI or with the [API](https://fleetdm.com/docs/rest-api/rest-api#add-package), and reference it in GitOps by its SHA-256 hash. To get the hash, run `shasum -a 256` on the installer.
 
-> **Note:** Fleet downloads the installer without signing in, so the URL must be publicly reachable. If your Zscaler download link requires a sign-in, download the installers yourself and host them somewhere Fleet can reach, like an S3 bucket. Or add them in the Fleet UI first and reference them by `hash_sha256` instead of `url`.
+> **Note:** If you'd rather have Fleet download the installers, host them somewhere Fleet can reach without signing in, like an S3 bucket, and use `url` instead of `hash_sha256`.
 
 1. Save the two `.mobileconfig` files from [Add the macOS configuration profiles](#add-the-macos-configuration-profiles) in your repo, for example in `lib/macos/configuration-profiles/`.
 2. Save the Windows install script from [Add the Windows package](#add-the-windows-package) as `lib/windows/scripts/zscaler-client-connector-install.ps1`.
 3. Create `lib/macos/software/zscaler-client-connector.package.yml`:
 
    ```yaml
-   - url: https://example.com/installers/Zscaler-osx-installer.pkg
+   - hash_sha256: 0000000000000000000000000000000000000000000000000000000000000000
    ```
 
-   Replace the URL with your organization's macOS download URL.
+   Replace the hash with your macOS installer's hash.
 
 4. Create `lib/windows/software/zscaler-client-connector.package.yml`:
 
    ```yaml
-   - url: https://example.com/installers/Zscaler-windows-installer.msi
+   - hash_sha256: 0000000000000000000000000000000000000000000000000000000000000000
      install_script:
        path: ../scripts/zscaler-client-connector-install.ps1
    ```
 
-   Replace the URL with your organization's Windows download URL.
+   Replace the hash with your Windows installer's hash.
 
 5. In your fleet's YAML file (for example, `fleets/workstations.yml`), add the profiles, packages, and a policy for each platform that installs Zscaler Client Connector when it's missing:
 
@@ -311,7 +311,8 @@ In the Zscaler Admin Console:
 1. In your SSL inspection policy, add a Do Not Inspect rule for:
    - Your Fleet server (for example, `fleet.example.com`) and `updates.fleetdm.com`, where fleetd gets its updates.
    - The Apple device setup and device management hosts in Apple's [Use Apple products on enterprise networks](https://support.apple.com/en-us/101555), including `albert.apple.com`, `.push.apple.com`, `deviceenrollment.apple.com`, `deviceservices-external.apple.com`, `mdmenrollment.apple.com`, `iprofiles.apple.com`, `gdmf.apple.com`, and `identity.apple.com`. If you use Apple Business, also add `.business.apple.com`, `axm-adm-enroll.apple.com`, `axm-adm-mdm.apple.com`, and `axm-adm-scep.apple.com`.
-2. Allow outbound TCP 443, 2197, and 5223 to `17.0.0.0/8` for Apple Push Notification service (APNs). If you use Z-Tunnel 2.0, consider adding `17.0.0.0/8` to the app profile's destination exclusions so APNs traffic doesn't go through the tunnel. Learn more in Apple's [APNs network requirements](https://support.apple.com/en-us/102266).
+2. Allow outbound TCP 443, 2197, and 5223 to `17.0.0.0/8` for Apple Push Notification service (APNs). Learn more in Apple's [APNs network requirements](https://support.apple.com/en-us/102266).
+3. If you use Z-Tunnel 2.0, add `17.0.0.0/8` and your Fleet server's IP address to the app profile's **Destination Exclusions** so this traffic skips the tunnel. Use IP addresses, not hostnames. In route-based mode, hostname exclusions may not take effect, and the traffic goes through the tunnel anyway. If your Fleet server's IP address can change, for example behind a cloud load balancer, update the exclusion when it does.
 
 ## Handle updates
 
@@ -321,8 +322,20 @@ Letting Zscaler handle updates works well alongside Fleet. The install policies 
 
 Fleet still installs its own copy of the installer on new hosts, so keep that copy current:
 
-- **GitOps:** If your download URL always serves the latest installer, you don't need to change anything. Fleet picks up a new installer the next time GitOps runs. To pick up new versions without waiting for a change to your repo, run your GitOps workflow on a schedule. If the URL points to a specific version, update the `url` in the package YAML file and merge the change.
+- **GitOps:** Add the new installer to Fleet, update `hash_sha256` in the package YAML file, and merge the change. If you host the installers yourself and use `url`, update the URL or replace the file it points to.
 - **Fleet UI:** On the software's details page, select **Edit** next to the package and upload the new installer.
+
+## Optional: Report hosts where the tunnel is down
+
+Quitting the Zscaler app doesn't stop the tunnel, and the Zscaler service reopens the app within seconds. Signing out of Zscaler Client Connector does stop it. To find signed-out macOS hosts, add a policy without automatic install that fails when the tunnel isn't running:
+
+```yaml
+- name: macOS - Zscaler tunnel running
+  query: SELECT 1 FROM processes WHERE name = 'ZscalerTunnel';
+  platform: darwin
+```
+
+Keep the install policy checking only for the app. If it also checked the tunnel, Fleet would reinstall Zscaler Client Connector every time a user signs out.
 
 ## Verify
 
@@ -332,6 +345,8 @@ Fleet still installs its own copy of the installer on new hosts, so keep that co
 4. On the host, open Zscaler Client Connector. It opens to your identity provider's sign-in page, not the Zscaler enrollment page that asks for a domain.
 5. On macOS, open **System Settings > General > Login Items & Extensions**. Zscaler's extensions are allowed, and the user wasn't asked to approve them.
 6. After Zscaler Client Connector connects, go back to the host in Fleet and select **Refetch**. The host's details update within a few minutes. On macOS hosts, any pending profiles also show as **Verified**.
+7. If you added Destination Exclusions, run `route -n get <fleet-server-ip>` on the host. The `interface` is the host's network interface (for example, `en0`), not a `utun` tunnel interface.
+8. If you set up Entra ID single sign-on, sign out of Zscaler Client Connector and sign in again. The user isn't asked for a password. The SSO extension's log, in `~/Library/Containers/com.microsoft.CompanyPortalMac.ssoextension/Data/Library/Caches/Logs/Microsoft/SSOExtension/`, shows a request for `com.zscaler.zscaler` followed by `Executing without UI`.
 
 ## Troubleshoot
 
@@ -341,7 +356,7 @@ The extensions profile didn't reach the host before the install. Check that the 
 
 **The app asks the user for a domain or cloud**
 
-The install parameters didn't reach Zscaler Client Connector. On macOS, check that the install parameters profile is **Verified**, then quit and reopen the app. If it still asks, the profile likely arrived after the install, so reinstall Zscaler Client Connector. If the app shows **Select a Cloud**, try `cloudName` without the domain suffix (for example, `zscalertwo` instead of `zscalertwo.net`). On Windows, check the install script for typos in `CLOUDNAME` and `USERDOMAIN`, then reinstall.
+The install parameters didn't reach Zscaler Client Connector. On macOS, check that the install parameters profile is **Verified**, then restart the Zscaler service with `sudo launchctl kickstart -k system/com.zscaler.service`. If it still asks, reinstall Zscaler Client Connector. On Windows, check the install script for typos in `CLOUDNAME` and `USERDOMAIN`, then reinstall.
 
 **Hosts stop checking in or getting profiles after Zscaler connects**
 
@@ -349,7 +364,7 @@ Zscaler is inspecting traffic to Fleet or Apple. Check your Do Not Inspect rules
 
 **GitOps fails to add the package**
 
-Fleet couldn't download the installer from `url`. Confirm the link works in a private browser window without signing in. If it doesn't, host the installer somewhere public or switch to `hash_sha256`.
+If you use `hash_sha256`, confirm the installer was added to Fleet and the hash matches it. If you use `url`, confirm the link works in a private browser window without signing in.
 
 ## Further reading
 
