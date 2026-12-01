@@ -798,6 +798,11 @@ func (e *PersonalEnrollmentForbiddenError) Internal() string {
 	return ""
 }
 
+// IsClientError implements ErrWithIsClientError.
+func (e *PersonalEnrollmentForbiddenError) IsClientError() bool {
+	return true
+}
+
 // AutomaticEnrollmentRefusedError is returned when the Apple automatic enrollment profile request is refused. Setup
 // Assistant treats a 401 there as a request for a username and password, so it's a 403, and the reason is only logged.
 type AutomaticEnrollmentRefusedError struct {
