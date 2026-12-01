@@ -2,7 +2,7 @@
 
 Zscaler Client Connector isn't published to Homebrew or winget, so it isn't available as a Fleet-maintained app. Instead, add the installers from your Zscaler tenant to Fleet as custom packages, along with the configuration that lets them install without user prompts. When you're done, Zscaler Client Connector installs silently on macOS and Windows hosts, skips the enrollment page, and stays installed.
 
-This guide covers the core install. Optional Zscaler features, like Endpoint DLP, anti-tampering, and SSL inspection certificates, need extra configuration profiles. Zscaler's documentation for each feature lists the settings they need.
+This guide covers the core install, Zscaler's root certificate for SSL inspection, and the traffic Zscaler must leave alone so Fleet keeps managing your hosts. Optional Zscaler features, like Endpoint DLP and anti-tampering, need extra configuration profiles. Zscaler's documentation for each feature lists the settings they need.
 
 ## Prerequisites
 
@@ -87,7 +87,12 @@ Save this as `zscaler-client-connector-extensions.mobileconfig`. It allows Zscal
 </plist>
 ```
 
-> **Note:** If you use Transparent Proxy-based Interception, add a separate profile with a VPN payload for Zscaler's transparent proxy extension. Zscaler specifies these settings: VPN type **Custom SSL**, identifier `com.zscaler.zscaler`, server `Zscaler server`, provider bundle identifier `com.zscaler.zscaler.TRPTunnel`, provider type **App-proxy**, and designated requirement `identifier "com.zscaler.zscaler.TRPTunnel" and anchor apple generic`. Also turn on the option that keeps users from disabling on-demand VPN.
+> **Note:** Zscaler Client Connector also needs a VPN payload for the extension that matches your interception mode, in a separate profile. Zscaler specifies VPN type **Custom SSL**, identifier `com.zscaler.zscaler`, and server `Zscaler server`, plus:
+>
+> - **Packet filter-based interception:** provider bundle identifier `com.zscaler.zscaler.pktfilter`, provider type **Packet-tunnel**, and designated requirement `identifier "com.zscaler.zscaler.pktfilter" and anchor apple generic`.
+> - **Transparent Proxy-based Interception:** provider bundle identifier `com.zscaler.zscaler.TRPTunnel`, provider type **App-proxy**, and designated requirement `identifier "com.zscaler.zscaler.TRPTunnel" and anchor apple generic`.
+>
+> Also turn on the option that keeps users from disabling on-demand VPN.
 
 ### Set the install parameters
 
@@ -138,11 +143,30 @@ Zscaler expects every value as a string, including `1` and `0`. To add other opt
 
 > **Note:** To keep a policy token out of your repo, store it as a [custom variable](https://fleetdm.com/guides/secrets-in-scripts-and-configuration-profiles) and set `policyToken` to `$FLEET_SECRET_ZSCALER_POLICY_TOKEN`. Fleet replaces the variable when it sends the profile to the host.
 
+> **Warning:** Zscaler Client Connector reads the install parameters when it's installed. If the profile reaches a host after the app, the parameters may not take effect until you reinstall. [Add the macOS package](#add-the-macos-package) shows how to hold the install until the profiles are on the host.
+
+### Optional: Trust Zscaler's root certificate
+
+If you use Zscaler SSL inspection, hosts must trust Zscaler's root certificate before the tunnel starts inspecting traffic. Otherwise, inspected HTTPS connections fail with certificate errors, often right after the user's first sign-in.
+
+1. In the Zscaler Admin Console, go to **Internet Access > Resources > SSL Intermediate Certificate**. Edit the Zscaler intermediate CA and, under **Root Certificate**, select **Download**. Zscaler downloads `ZscalerRootCerts.zip`. Unzip it to get the root certificates. If your organization uses its own intermediate CA for inspection, use that CA's root instead.
+2. Add each root certificate to a `com.apple.security.root` payload in a configuration profile, and upload it with the other Zscaler profiles. To check the certificate before you upload it, run `openssl x509 -in ZscalerRootCA.crt -noout -subject -fingerprint -sha256`.
+
+> **Note:** The profile adds the certificate to the System keychain. Developer tools that ship their own CA bundles, like Node.js, Python, Java, Docker, and Homebrew's `curl` and `git`, don't read the System keychain. Configure the certificate in each tool (for example, with `NODE_EXTRA_CA_CERTS` or `REQUESTS_CA_BUNDLE`), or add a Do Not Inspect rule for the hosts those tools reach.
+
+To confirm the certificate is on a host, run `security find-certificate -a -c "Zscaler Root CA" /Library/Keychains/System.keychain`.
+
+### Optional: Sign in with Microsoft Entra ID single sign-on
+
+If your hosts use the Microsoft Enterprise SSO plug-in or Platform SSO, Zscaler Client Connector can sign users in without asking for their password again. The plug-in only signs in apps on its allowlist, so add `com.zscaler.` to `AppPrefixAllowList` in the `ExtensionData` of your existing `com.apple.extensiblesso` payload. The value is one comma-separated string, so append it to any prefixes you already allow (for example, `com.example.,com.zscaler.`). Learn more in Microsoft's [Enterprise SSO plug-in docs](https://learn.microsoft.com/en-us/entra/identity-platform/apple-sso-plugin).
+
+This only applies if Zscaler uses Entra ID as its identity provider and `userDomain` matches your Entra ID domain.
+
 ### Upload the profiles
 
 1. In Fleet, go to **Controls > OS settings > Configuration profiles** and select your fleet.
 2. Select **Add profile** and upload `zscaler-client-connector-extensions.mobileconfig`.
-3. Repeat step 2 for `zscaler-client-connector-install-parameters.mobileconfig`.
+3. Repeat step 2 for `zscaler-client-connector-install-parameters.mobileconfig` and, if you created one, the root certificate profile.
 
 ## Add the macOS package
 
@@ -150,10 +174,23 @@ Zscaler expects every value as a string, including `1` and `0`. To add other opt
 2. Select **Add software > Custom package** and upload the `.pkg` file.
 3. Turn on **Deploy** to install Zscaler Client Connector on every host in the fleet that doesn't have it. Fleet creates a policy that checks for the app and installs it on hosts that fail.
 4. Select **Add software**.
+5. Go to **Policies**, open the policy Fleet created, and replace its query with this one. Fleet only installs software when the policy fails, so this query holds the install until both Zscaler profiles are on the host:
+
+   ```sql
+   SELECT 1 WHERE (
+     SELECT COUNT(*) FROM macos_profiles
+     WHERE identifier IN ('com.example.zscaler.extensions', 'com.example.zscaler.installparams.profile')
+   ) < 2
+   OR EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.zscaler.zscaler');
+   ```
+
+   If you changed the top-level `PayloadIdentifier` in either profile, use your identifiers instead.
+
+6. Save the policy.
 
 The default install script works as is, since the install parameters come from the configuration profile.
 
-> **Note:** The Zscaler `.pkg` also includes an uninstaller app. After you add the package, go to **Policies**, open the policy Fleet created, and confirm its query checks for `com.zscaler.zscaler`. If it checks for `com.zscaler.installer.uninstall`, change the bundle ID to `com.zscaler.zscaler`.
+> **Note:** The Zscaler `.pkg` also includes an uninstaller app, `com.zscaler.installer.uninstall`. The query above checks for `com.zscaler.zscaler`, so it doesn't matter which bundle ID Fleet picked from the package.
 
 ## Add the Windows package
 
@@ -242,7 +279,13 @@ With GitOps, you give Fleet your organization's Zscaler download URL once. Fleet
 
    policies:
      - name: macOS - Zscaler Client Connector installed
-       query: SELECT 1 FROM apps WHERE bundle_identifier = 'com.zscaler.zscaler';
+       # Passes until both Zscaler profiles are on the host, so the install waits for them.
+       query: |
+         SELECT 1 WHERE (
+           SELECT COUNT(*) FROM macos_profiles
+           WHERE identifier IN ('com.example.zscaler.extensions', 'com.example.zscaler.installparams.profile')
+         ) < 2
+         OR EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.zscaler.zscaler');
        platform: darwin
        install_software:
          package_path: ../lib/macos/software/zscaler-client-connector.package.yml
@@ -256,6 +299,19 @@ With GitOps, you give Fleet your organization's Zscaler download URL once. Fleet
 6. Merge the change.
 
 On macOS, Zscaler Client Connector installs to `/Applications/Zscaler/Zscaler.app` with the bundle ID `com.zscaler.zscaler`. On Windows, it shows up in installed programs as `Zscaler`, published by `Zscaler Inc.`.
+
+If you added a root certificate profile, add its path under `configuration_profiles` too.
+
+## Keep Fleet and Apple traffic out of SSL inspection
+
+If Zscaler inspects traffic to Fleet or Apple, hosts stop checking in and stop getting MDM commands. Apple services reject connections that use SSL inspection. osquery, which fleetd runs, also trusts only the certificates bundled with fleetd, not the System keychain. Inspected connections from osquery to your Fleet server fail even when the host trusts Zscaler's root certificate.
+
+In the Zscaler Admin Console:
+
+1. In your SSL inspection policy, add a Do Not Inspect rule for:
+   - Your Fleet server (for example, `fleet.example.com`) and `updates.fleetdm.com`, where fleetd gets its updates.
+   - The Apple device setup and device management hosts in Apple's [Use Apple products on enterprise networks](https://support.apple.com/en-us/101555), including `albert.apple.com`, `.push.apple.com`, `deviceenrollment.apple.com`, `deviceservices-external.apple.com`, `mdmenrollment.apple.com`, `iprofiles.apple.com`, `gdmf.apple.com`, and `identity.apple.com`. If you use Apple Business, also add `.business.apple.com`, `axm-adm-enroll.apple.com`, `axm-adm-mdm.apple.com`, and `axm-adm-scep.apple.com`.
+2. Allow outbound TCP 443, 2197, and 5223 to `17.0.0.0/8` for Apple Push Notification service (APNs). If you use Z-Tunnel 2.0, consider adding `17.0.0.0/8` to the app profile's destination exclusions so APNs traffic doesn't go through the tunnel. Learn more in Apple's [APNs network requirements](https://support.apple.com/en-us/102266).
 
 ## Handle updates
 
@@ -275,6 +331,7 @@ Fleet still installs its own copy of the installer on new hosts, so keep that co
 3. On macOS hosts, select **OS settings** and confirm both Zscaler profiles show as **Verified**.
 4. On the host, open Zscaler Client Connector. It opens to your identity provider's sign-in page, not the Zscaler enrollment page that asks for a domain.
 5. On macOS, open **System Settings > General > Login Items & Extensions**. Zscaler's extensions are allowed, and the user wasn't asked to approve them.
+6. After Zscaler Client Connector connects, go back to the host in Fleet and select **Refetch**. The host's details update within a few minutes. On macOS hosts, any pending profiles also show as **Verified**.
 
 ## Troubleshoot
 
@@ -284,7 +341,11 @@ The extensions profile didn't reach the host before the install. Check that the 
 
 **The app asks the user for a domain or cloud**
 
-The install parameters didn't reach Zscaler Client Connector. On macOS, check that the install parameters profile is **Verified**, then quit and reopen the app. On Windows, check the install script for typos in `CLOUDNAME` and `USERDOMAIN`, then reinstall.
+The install parameters didn't reach Zscaler Client Connector. On macOS, check that the install parameters profile is **Verified**, then quit and reopen the app. If it still asks, the profile likely arrived after the install, so reinstall Zscaler Client Connector. If the app shows **Select a Cloud**, try `cloudName` without the domain suffix (for example, `zscalertwo` instead of `zscalertwo.net`). On Windows, check the install script for typos in `CLOUDNAME` and `USERDOMAIN`, then reinstall.
+
+**Hosts stop checking in or getting profiles after Zscaler connects**
+
+Zscaler is inspecting traffic to Fleet or Apple. Check your Do Not Inspect rules and firewall settings against [Keep Fleet and Apple traffic out of SSL inspection](#keep-fleet-and-apple-traffic-out-of-ssl-inspection).
 
 **GitOps fails to add the package**
 
