@@ -221,6 +221,22 @@ module.exports = {
       return result;
     }
 
+    // The model cannot count bytes, and the prompt's rule on Identifier does not stop it writing one over the 64
+    // Apple allows: the longest declaration type is 59 on its own.  An MDM accepts that and the device rejects it.
+    if(profileType === 'ddm') {
+      let declaration = JSON.parse(profile);
+      let {Type, Identifier} = declaration;
+      if(!_.isString(Identifier) || Identifier === '' || Buffer.byteLength(Identifier, 'utf8') > 64) {
+        let identifierPrefix = 'com.example.';
+        let typeSegment = Type
+        .replace(/^com\.apple\.(configuration\.)?/, '')
+        .replace(/[^A-Za-z0-9.-]/g, '')
+        .slice(0, 64 - identifierPrefix.length)
+        .replace(/^\.+|\.+$/g, '') || 'declaration';
+        profile = JSON.stringify(Object.assign({Type, Identifier: `${identifierPrefix}${typeSegment}`}, _.omit(declaration, ['Type', 'Identifier'])), null, 2);
+      }
+    }
+
     result.generatedProfile = {
       profile,
       profileFilename: response.profileFilename,
