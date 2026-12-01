@@ -1411,13 +1411,15 @@ func (ds *Datastore) applyHostFilters(
 	}
 
 	if opt.AppStoreAppVersionIDFilter != nil && opt.SoftwareStatusFilter == nil {
-		versionExists := "EXISTS (SELECT 1 FROM host_vpp_software_installs hvsi WHERE hvsi.host_id = h.id AND hvsi.vpp_app_team_id = ?)"
+		// Microsoft Store installs are in host_software_installs.
+		versionExists := `(EXISTS (SELECT 1 FROM host_vpp_software_installs hvsi WHERE hvsi.host_id = h.id AND hvsi.vpp_app_team_id = ?)
+			OR EXISTS (SELECT 1 FROM host_software_installs hsi WHERE hsi.vpp_app_team_id = ? AND hsi.host_id = h.id))`
 		if softwareFilter == "TRUE" {
 			softwareFilter = versionExists
 		} else {
 			softwareFilter = fmt.Sprintf("(%s) AND %s", softwareFilter, versionExists)
 		}
-		whereParams = append(whereParams, *opt.AppStoreAppVersionIDFilter)
+		whereParams = append(whereParams, *opt.AppStoreAppVersionIDFilter, *opt.AppStoreAppVersionIDFilter)
 	}
 
 	failingPoliciesJoin := ""
@@ -2796,6 +2798,15 @@ func (ds *Datastore) EnrollOrbit(ctx context.Context, opts ...fleet.DatastoreEnr
 			// A Windows one-time secret carries a fleet only when it brings back a deleted host. A pending Autopilot host it claims
 			// was re-created in the default fleet, so it moves to the secret's.
 			if enrollConfig.OneTimeEnrollSecretID != nil && teamID != nil && enrolledHostInfo.PendingAutopilot {
+				affected, err := cancelStoreAppInstallsOnTeamChangeDB(ctx, tx, []uint{enrolledHostInfo.ID}, teamID)
+				if err != nil {
+					return ctxerr.Wrap(ctx, err, "orbit enroll error canceling Microsoft Store app installs of the previous fleet")
+				}
+				if len(affected) > 0 {
+					if _, err := ds.activateNextUpcomingActivity(ctx, tx, enrolledHostInfo.ID, ""); err != nil {
+						return ctxerr.Wrap(ctx, err, "orbit enroll error activating next activity")
+					}
+				}
 				if _, err := tx.ExecContext(ctx, `UPDATE hosts SET team_id = ? WHERE id = ?`, teamID, enrolledHostInfo.ID); err != nil {
 					return ctxerr.Wrap(ctx, err, "orbit enroll error moving pending autopilot host to the secret's fleet")
 				}
@@ -4173,6 +4184,7 @@ func (ds *Datastore) AddHostsToTeam(ctx context.Context, params *fleet.AddHostsT
 		return ctxerr.Wrap(ctx, err, "AddHostsToTeam get destination fleet disk encryption settings")
 	}
 
+	var activateAffectedHostIDs []uint
 	for i := 0; i < len(hostIDs); i += batchSize {
 		start := i
 		end := i + batchSize
@@ -4180,8 +4192,13 @@ func (ds *Datastore) AddHostsToTeam(ctx context.Context, params *fleet.AddHostsT
 			end = len(hostIDs)
 		}
 		hostIDsBatch := hostIDs[start:end]
+		var batchAffectedHostIDs []uint
 		err := ds.withRetryTxx(
 			ctx, func(tx sqlx.ExtContext) error {
+				var err error
+				if batchAffectedHostIDs, err = cancelStoreAppInstallsOnTeamChangeDB(ctx, tx, hostIDsBatch, teamID); err != nil {
+					return ctxerr.Wrap(ctx, err, "AddHostsToTeam cancel Microsoft Store app installs")
+				}
 				if err := cleanupPolicyMembershipOnTeamChange(ctx, tx, hostIDsBatch); err != nil {
 					return ctxerr.Wrap(ctx, err, "AddHostsToTeam delete policy membership")
 				}
@@ -4227,6 +4244,10 @@ func (ds *Datastore) AddHostsToTeam(ctx context.Context, params *fleet.AddHostsT
 		if err != nil {
 			return err
 		}
+		activateAffectedHostIDs = append(activateAffectedHostIDs, batchAffectedHostIDs...)
+	}
+	if _, err := ds.activateNextUpcomingActivityForBatchOfHosts(ctx, activateAffectedHostIDs); err != nil {
+		return ctxerr.Wrap(ctx, err, "AddHostsToTeam activate next activities")
 	}
 	return nil
 }

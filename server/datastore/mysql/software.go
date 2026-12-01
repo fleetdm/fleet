@@ -5105,6 +5105,82 @@ func hostVPPInstalls(ds *Datastore, ctx context.Context, hostID uint, globalOrTe
 	return vppInstalls, nil
 }
 
+// hostStoreAppInstalls is hostVPPInstalls for Microsoft Store apps, which install and uninstall through the software
+// install queue. Each app gets the status of its latest install or uninstall, a queued one first, and its last install
+// UUID and uninstall execution ID. It reads by host through idx_host_software_installs_host_installer.
+func hostStoreAppInstalls(ds *Datastore, ctx context.Context, hostID uint, globalOrTeamID uint, selfServiceOnly bool) ([]*hostSoftware, error) {
+	var selfServiceFilter string
+	if selfServiceOnly {
+		selfServiceFilter = "AND vat_fleet.self_service = 1"
+	}
+	stmt := `
+WITH store_rows AS (
+	SELECT va.title_id, va.adam_id, r.execution_id, r.uninstall, r.status, r.upcoming, r.created_at, r.updated_at, r.ord
+	FROM (
+		SELECT
+			siua.vpp_app_team_id,
+			ua.execution_id,
+			ua.activity_type = 'software_uninstall' AS uninstall,
+			IF(ua.activity_type = 'software_install', 'pending_install', 'pending_uninstall') AS status,
+			1 AS upcoming,
+			ua.created_at,
+			ua.created_at AS updated_at,
+			ua.id AS ord
+		FROM upcoming_activities ua
+			JOIN software_install_upcoming_activities siua ON siua.upcoming_activity_id = ua.id
+		WHERE ua.host_id = :host_id
+			AND ua.activity_type IN ('software_install', 'software_uninstall')
+			AND siua.vpp_app_team_id IS NOT NULL
+
+		UNION ALL
+
+		SELECT hsi.vpp_app_team_id, hsi.execution_id, hsi.uninstall, hsi.status, 0, hsi.created_at, hsi.updated_at, hsi.id
+		FROM host_software_installs hsi
+		WHERE hsi.host_id = :host_id
+			AND hsi.software_installer_id IS NULL
+			AND hsi.vpp_app_team_id IS NOT NULL
+			AND hsi.removed = 0 AND hsi.canceled = 0 AND hsi.host_deleted_at IS NULL
+	) r
+		JOIN vpp_apps_teams vat ON vat.id = r.vpp_app_team_id
+		JOIN vpp_apps va ON va.adam_id = vat.adam_id AND va.platform = vat.platform
+),
+ranked AS (
+	SELECT
+		store_rows.*,
+		ROW_NUMBER() OVER (PARTITION BY adam_id ORDER BY upcoming DESC, created_at DESC, ord DESC) AS rn,
+		ROW_NUMBER() OVER (PARTITION BY adam_id, uninstall ORDER BY upcoming DESC, created_at DESC, ord DESC) AS rn_kind
+	FROM store_rows
+)
+SELECT
+	l.title_id AS id,
+	li.execution_id AS last_install_install_uuid,
+	li.updated_at AS last_install_installed_at,
+	lu.execution_id AS last_uninstall_script_execution_id,
+	lu.updated_at AS last_uninstall_uninstalled_at,
+	l.adam_id AS vpp_app_adam_id,
+	vat_fleet.self_service AS vpp_app_self_service,
+	l.status
+FROM ranked l
+	LEFT JOIN ranked li ON li.adam_id = l.adam_id AND li.uninstall = 0 AND li.rn_kind = 1
+	LEFT JOIN ranked lu ON lu.adam_id = l.adam_id AND lu.uninstall = 1 AND lu.rn_kind = 1
+	-- the first-added version on the host's fleet, as hostVPPInstalls does for installs of another fleet's version
+	JOIN vpp_apps_teams vat_fleet ON vat_fleet.id = (
+		SELECT MIN(v.id) FROM vpp_apps_teams v
+		WHERE v.adam_id = l.adam_id AND v.platform = 'windows' AND v.global_or_team_id = :global_or_team_id
+	)
+WHERE l.rn = 1 ` + selfServiceFilter
+
+	stmt, args, err := sqlx.Named(stmt, map[string]any{"host_id": hostID, "global_or_team_id": globalOrTeamID})
+	if err != nil {
+		return nil, ctxerr.Wrap(ctx, err, "build named query for host Microsoft Store app installs")
+	}
+	var installs []*hostSoftware
+	if err := sqlx.SelectContext(ctx, ds.reader(ctx), &installs, stmt, args...); err != nil {
+		return nil, ctxerr.Wrap(ctx, err, "list host Microsoft Store app installs")
+	}
+	return installs, nil
+}
+
 func hostInHouseInstalls(ds *Datastore, ctx context.Context, hostID uint, globalOrTeamID uint, selfServiceOnly bool, isMDMEnrolled bool) ([]*hostSoftware, error) {
 	var selfServiceFilter string
 	if selfServiceOnly {
@@ -5344,13 +5420,29 @@ func promoteSoftwareTitleVPPApp(softwareTitleRecord *hostSoftware) {
 
 	// promote the last install info to the proper destination fields
 	if softwareTitleRecord.LastInstallInstallUUID != nil && *softwareTitleRecord.LastInstallInstallUUID != "" {
-		softwareTitleRecord.AppStoreApp.LastInstall = &fleet.HostSoftwareInstall{
-			CommandUUID: *softwareTitleRecord.LastInstallInstallUUID,
-		}
+		softwareTitleRecord.AppStoreApp.LastInstall = appStoreAppLastInstall(platform, *softwareTitleRecord.LastInstallInstallUUID)
 		if softwareTitleRecord.LastInstallInstalledAt != nil {
 			softwareTitleRecord.AppStoreApp.LastInstall.InstalledAt = *softwareTitleRecord.LastInstallInstalledAt
 		}
 	}
+	// only Microsoft Store apps uninstall
+	if softwareTitleRecord.LastUninstallScriptExecutionID != nil && *softwareTitleRecord.LastUninstallScriptExecutionID != "" {
+		softwareTitleRecord.AppStoreApp.LastUninstall = &fleet.HostSoftwareUninstall{
+			ExecutionID: *softwareTitleRecord.LastUninstallScriptExecutionID,
+		}
+		if softwareTitleRecord.LastUninstallUninstalledAt != nil {
+			softwareTitleRecord.AppStoreApp.LastUninstall.UninstalledAt = *softwareTitleRecord.LastUninstallUninstalledAt
+		}
+	}
+}
+
+// appStoreAppLastInstall identifies a Microsoft Store install by its install UUID, since fleetd runs it, and other
+// App Store installs by their MDM command UUID.
+func appStoreAppLastInstall(platform, installUUID string) *fleet.HostSoftwareInstall {
+	if platform == string(fleet.WindowsPlatform) {
+		return &fleet.HostSoftwareInstall{InstallUUID: installUUID}
+	}
+	return &fleet.HostSoftwareInstall{CommandUUID: installUUID}
 }
 
 // softwareTitleRecord is the base record, we will be modifying it
@@ -5789,9 +5881,7 @@ func (a *hostSoftwareTitleAssembler) addRecord(
 	}
 	if softwareTitleRecord.AppStoreApp != nil && softwareTitleRecord.AppStoreApp.LastInstall == nil {
 		if softwareTitle != nil && softwareTitle.LastInstallInstallUUID != nil && *softwareTitle.LastInstallInstallUUID != "" {
-			softwareTitleRecord.AppStoreApp.LastInstall = &fleet.HostSoftwareInstall{
-				CommandUUID: *softwareTitle.LastInstallInstallUUID,
-			}
+			softwareTitleRecord.AppStoreApp.LastInstall = appStoreAppLastInstall(softwareTitleRecord.AppStoreApp.Platform, *softwareTitle.LastInstallInstallUUID)
 			if softwareTitle.LastInstallInstalledAt != nil {
 				softwareTitleRecord.AppStoreApp.LastInstall.InstalledAt = *softwareTitle.LastInstallInstalledAt
 			}
@@ -6348,6 +6438,14 @@ func (ds *Datastore) ListHostSoftware(ctx context.Context, host *fleet.Host, opt
 	if err != nil {
 		return nil, nil, err
 	}
+	if host.FleetPlatform() == string(fleet.WindowsPlatform) {
+		// Microsoft Store apps don't need MDM.
+		storeInstalls, err := hostStoreAppInstalls(ds, ctx, host.ID, globalOrTeamID, opts.SelfServiceOnly)
+		if err != nil {
+			return nil, nil, err
+		}
+		hostVPPInstalls = append(hostVPPInstalls, storeInstalls...)
+	}
 	byVPPAdamID := make(map[string]*hostSoftware)
 	for _, s := range hostVPPInstalls {
 		if s.VPPAppAdamID != nil {
@@ -6837,12 +6935,12 @@ func (ds *Datastore) ListHostSoftware(ctx context.Context, host *fleet.Host, opt
 				)
 			`
 			if opts.SelfServiceOnly {
-				stmtAvailable += "\nAND ( si.self_service = 1 OR ( vat.self_service = 1 AND :is_mdm_enrolled ) OR ( iha.self_service = 1 AND :is_mdm_enrolled ) )"
+				stmtAvailable += "\nAND ( si.self_service = 1 OR ( vat.self_service = 1 AND ( :is_mdm_enrolled OR vat.platform = 'windows' ) ) OR ( iha.self_service = 1 AND :is_mdm_enrolled ) )"
 			}
 
 			if !opts.IsMDMEnrolled {
-				// both VPP apps and in-house apps require MDM
-				stmtAvailable += "\nAND vat.id IS NULL AND iha.id IS NULL"
+				// both VPP apps and in-house apps require MDM, except Microsoft Store apps
+				stmtAvailable += "\nAND (vat.id IS NULL OR vat.platform = 'windows') AND iha.id IS NULL"
 			}
 
 			stmtAvailable, args, err := sqlx.Named(stmtAvailable, namedArgs)
@@ -6931,7 +7029,8 @@ func (ds *Datastore) ListHostSoftware(ctx context.Context, host *fleet.Host, opt
 				tmpBySoftwareTitleID[s.TitleID] = software
 			}
 		}
-		if !opts.SelfServiceOnly || (opts.SelfServiceOnly && opts.IsMDMEnrolled) {
+		// Microsoft Store apps don't need MDM.
+		if !opts.SelfServiceOnly || (opts.SelfServiceOnly && opts.IsMDMEnrolled) || host.FleetPlatform() == string(fleet.WindowsPlatform) {
 			// NOTE: label conditions are applied in a subsequent step
 			// software installed on the host not by fleet and there exists a vpp app that matches this software
 			// so that makes it available for install
@@ -7295,8 +7394,9 @@ func (ds *Datastore) ListHostSoftware(ctx context.Context, host *fleet.Host, opt
 		)
 		if opts.SelfServiceOnly {
 			softwareOnlySelfServiceClause = ` AND software_installers.self_service = 1 `
+			// Without MDM only Microsoft Store apps reach this, and they still need self_service.
+			vppOnlySelfServiceClause = ` AND vpp_apps_teams.self_service = 1 `
 			if opts.IsMDMEnrolled {
-				vppOnlySelfServiceClause = ` AND vpp_apps_teams.self_service = 1 `
 				inHouseOnlySelfServiceClause = ` AND in_house_apps.self_service = 1 `
 			}
 		}
@@ -7961,6 +8061,7 @@ func (ds *Datastore) CreateIntermediateInstallFailureRecord(ctx context.Context,
 	const getDetailsStmt = `
 		SELECT
 			hsi.software_installer_id,
+			hsi.vpp_app_team_id,
 			hsi.user_id,
 			hsi.policy_id,
 			hsi.self_service,
@@ -7974,6 +8075,7 @@ func (ds *Datastore) CreateIntermediateInstallFailureRecord(ctx context.Context,
 
 	var details struct {
 		SoftwareInstallerID *uint     `db:"software_installer_id"`
+		VPPAppTeamID        *uint     `db:"vpp_app_team_id"`
 		UserID              *uint     `db:"user_id"`
 		PolicyID            *uint     `db:"policy_id"`
 		SelfService         bool      `db:"self_service"`
@@ -8000,6 +8102,7 @@ func (ds *Datastore) CreateIntermediateInstallFailureRecord(ctx context.Context,
 			execution_id,
 			host_id,
 			software_installer_id,
+			vpp_app_team_id,
 			user_id,
 			policy_id,
 			self_service,
@@ -8012,7 +8115,7 @@ func (ds *Datastore) CreateIntermediateInstallFailureRecord(ctx context.Context,
 			pre_install_query_output,
 			post_install_script_exit_code,
 			post_install_script_output
-		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON DUPLICATE KEY UPDATE
 			install_script_exit_code = VALUES(install_script_exit_code),
 			install_script_output = VALUES(install_script_output),
@@ -8035,6 +8138,7 @@ func (ds *Datastore) CreateIntermediateInstallFailureRecord(ctx context.Context,
 			failedExecID,
 			result.HostID,
 			details.SoftwareInstallerID,
+			details.VPPAppTeamID,
 			details.UserID,
 			details.PolicyID,
 			details.SelfService,

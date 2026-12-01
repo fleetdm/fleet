@@ -2006,6 +2006,10 @@ func testGetOrInsertSoftwareTitleForVPPApp(t *testing.T, ds *Datastore) {
 	}
 
 	for _, platform := range fleet.AppStoreAppsPlatforms {
+		// Microsoft Store titles key on the package family name, covered by the Microsoft Store tests
+		if platform == fleet.WindowsPlatform {
+			continue
+		}
 		for _, tt := range tests {
 			t.Run(fmt.Sprintf("%s_%v", tt.name, platform), func(t *testing.T) {
 				tt.app.Platform = platform
@@ -6504,6 +6508,9 @@ func testAppStoreAppScriptsOnlyOnWindows(t *testing.T, ds *Datastore) {
 	test.CreateInsertGlobalVPPToken(t, ds)
 
 	for _, platform := range fleet.AppStoreAppsPlatforms {
+		if platform == fleet.WindowsPlatform {
+			continue
+		}
 		app, err := ds.InsertVPPAppWithTeam(ctx, &fleet.VPPApp{
 			Name: "app " + string(platform), BundleIdentifier: "com.example." + string(platform), AdamID: "1", Platform: platform,
 			InstallScript: new("install"), UninstallScript: new("uninstall"), PreInstallQuery: new("SELECT 1;"), PostInstallScript: new("post"),

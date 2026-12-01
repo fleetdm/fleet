@@ -58,72 +58,94 @@ func (ds *Datastore) listUpcomingSoftwareInstalls(ctx context.Context, hostID ui
 }
 
 func (ds *Datastore) GetSoftwareInstallDetails(ctx context.Context, executionId string) (*fleet.SoftwareInstallDetails, error) {
+	// Microsoft Store rows have no software installer: scripts and the pre-install query come from the App Store app
+	// version (vpp_apps_teams) instead.
 	const stmt = `
   SELECT
     hsi.host_id AS host_id,
     hsi.execution_id AS execution_id,
-    hsi.software_installer_id AS installer_id,
+    COALESCE(hsi.software_installer_id, 0) AS installer_id,
     hsi.self_service AS self_service,
-    COALESCE(si.pre_install_query, '') AS pre_install_condition,
-    si.app_open_query AS app_open_query,
+    COALESCE(si.pre_install_query, vat.pre_install_query, '') AS pre_install_condition,
+    COALESCE(si.app_open_query, '') AS app_open_query,
     -- Snapshot (not a live policies join): fleetd and the classifier must agree
     -- on this value. A post-activation policy toggle applies to future
     -- activations, not to already-queued/in-flight installs.
     hsi.override_pre_install_query AS override_pre_install_query,
     inst.contents AS install_script,
     uninst.contents AS uninstall_script,
-    COALESCE(pisnt.contents, '') AS post_install_script
+    COALESCE(pisnt.contents, '') AS post_install_script,
+    hsi.vpp_app_team_id AS vpp_app_team_id,
+    COALESCE(vap.adam_id, '') AS app_store_id,
+    COALESCE(vap.bundle_identifier, '') AS package_family_name
   FROM
     host_software_installs hsi
-  INNER JOIN
+  LEFT OUTER JOIN
     software_installers si
     ON hsi.software_installer_id = si.id
   LEFT OUTER JOIN
+    vpp_apps_teams vat
+    ON vat.id = hsi.vpp_app_team_id AND hsi.software_installer_id IS NULL
+  LEFT OUTER JOIN
+    vpp_apps vap
+    ON vap.adam_id = vat.adam_id AND vap.platform = vat.platform
+  LEFT OUTER JOIN
     script_contents inst
-    ON inst.id = si.install_script_content_id
+    ON inst.id = COALESCE(si.install_script_content_id, vat.install_script_content_id)
   LEFT OUTER JOIN
     script_contents uninst
-    ON uninst.id = si.uninstall_script_content_id
+    ON uninst.id = COALESCE(si.uninstall_script_content_id, vat.uninstall_script_content_id)
   LEFT OUTER JOIN
     script_contents pisnt
-    ON pisnt.id = si.post_install_script_content_id
+    ON pisnt.id = COALESCE(si.post_install_script_content_id, vat.post_install_script_content_id)
   WHERE
     hsi.execution_id = ? AND
-    hsi.canceled = 0
+    hsi.canceled = 0 AND
+    (si.id IS NOT NULL OR vat.id IS NOT NULL)
 
 	UNION
 
   SELECT
     ua.host_id AS host_id,
     ua.execution_id AS execution_id,
-    siua.software_installer_id AS installer_id,
+    COALESCE(siua.software_installer_id, 0) AS installer_id,
 		ua.payload->'$.self_service' AS self_service,
-    COALESCE(si.pre_install_query, '') AS pre_install_condition,
-    si.app_open_query AS app_open_query,
+    COALESCE(si.pre_install_query, vat.pre_install_query, '') AS pre_install_condition,
+    COALESCE(si.app_open_query, '') AS app_open_query,
     COALESCE(ua.payload->'$.override_pre_install_query', 0) AS override_pre_install_query,
     inst.contents AS install_script,
     uninst.contents AS uninstall_script,
-    COALESCE(pisnt.contents, '') AS post_install_script
+    COALESCE(pisnt.contents, '') AS post_install_script,
+    siua.vpp_app_team_id AS vpp_app_team_id,
+    COALESCE(vap.adam_id, '') AS app_store_id,
+    COALESCE(vap.bundle_identifier, '') AS package_family_name
   FROM
     upcoming_activities ua
   INNER JOIN
     software_install_upcoming_activities siua
     ON ua.id = siua.upcoming_activity_id
-  INNER JOIN
+  LEFT OUTER JOIN
     software_installers si
     ON siua.software_installer_id = si.id
   LEFT OUTER JOIN
+    vpp_apps_teams vat
+    ON vat.id = siua.vpp_app_team_id AND siua.software_installer_id IS NULL
+  LEFT OUTER JOIN
+    vpp_apps vap
+    ON vap.adam_id = vat.adam_id AND vap.platform = vat.platform
+  LEFT OUTER JOIN
     script_contents inst
-    ON inst.id = si.install_script_content_id
+    ON inst.id = COALESCE(si.install_script_content_id, vat.install_script_content_id)
   LEFT OUTER JOIN
     script_contents uninst
-    ON uninst.id = si.uninstall_script_content_id
+    ON uninst.id = COALESCE(si.uninstall_script_content_id, vat.uninstall_script_content_id)
   LEFT OUTER JOIN
     script_contents pisnt
-    ON pisnt.id = si.post_install_script_content_id
+    ON pisnt.id = COALESCE(si.post_install_script_content_id, vat.post_install_script_content_id)
   WHERE
     ua.execution_id = ? AND
-		ua.activated_at IS NULL -- if already activated, then it is covered by the other SELECT
+		ua.activated_at IS NULL AND -- if already activated, then it is covered by the other SELECT
+    (si.id IS NOT NULL OR vat.id IS NOT NULL)
 `
 
 	result := &fleet.SoftwareInstallDetails{}
@@ -178,6 +200,28 @@ func (ds *Datastore) GetSoftwareInstallDetails(ctx context.Context, executionId 
 	}
 
 	return result, nil
+}
+
+func (ds *Datastore) GetMicrosoftStoreAppForExecution(ctx context.Context, executionID string) (string, string, error) {
+	const stmt = `
+SELECT
+	COALESCE(vap.adam_id, '') AS adam_id,
+	COALESCE(vap.bundle_identifier, '') AS bundle_identifier
+FROM host_software_installs hsi
+LEFT JOIN vpp_apps_teams vat ON vat.id = hsi.vpp_app_team_id
+LEFT JOIN vpp_apps vap ON vap.adam_id = vat.adam_id AND vap.platform = vat.platform
+WHERE hsi.execution_id = ? AND hsi.vpp_app_team_id IS NOT NULL`
+	var res struct {
+		AdamID           string `db:"adam_id"`
+		BundleIdentifier string `db:"bundle_identifier"`
+	}
+	if err := sqlx.GetContext(ctx, ds.reader(ctx), &res, stmt, executionID); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return "", "", ctxerr.Wrap(ctx, notFound("MicrosoftStoreAppExecution").WithName(executionID))
+		}
+		return "", "", ctxerr.Wrap(ctx, err, "get Microsoft Store app for execution")
+	}
+	return res.AdamID, res.BundleIdentifier, nil
 }
 
 func (ds *Datastore) checkVPPAppExistsForTitleIdentifier(ctx context.Context, q sqlx.QueryerContext, teamID *uint, platform, bundleIdentifier, source, browser string) (bool, error) {
@@ -1928,11 +1972,13 @@ func (ds *Datastore) deletePendingSoftwareInstallsForPolicy(ctx context.Context,
 	const cancelPendingStmt = `
 		UPDATE host_software_installs SET canceled = 1
 		WHERE policy_id = ? AND status IN('pending_install', 'pending_uninstall')
-		AND software_installer_id IN (
+		AND (software_installer_id IN (
 			SELECT id FROM software_installers WHERE global_or_team_id = ?
-		)
+		) OR vpp_app_team_id IN (
+			SELECT id FROM vpp_apps_teams WHERE global_or_team_id = ?
+		))
 `
-	if _, err := ds.writer(ctx).ExecContext(ctx, cancelPendingStmt, policyID, globalOrTeamID); err != nil {
+	if _, err := ds.writer(ctx).ExecContext(ctx, cancelPendingStmt, policyID, globalOrTeamID, globalOrTeamID); err != nil {
 		return ctxerr.Wrap(ctx, err, "cancel pending software installs for policy")
 	}
 
@@ -1947,12 +1993,14 @@ func (ds *Datastore) deletePendingSoftwareInstallsForPolicy(ctx context.Context,
 			ua.activity_type = 'software_install' AND
 			ua.activated_at IS NOT NULL AND
 			siua.policy_id = ? AND
-			siua.software_installer_id IN (
+			(siua.software_installer_id IN (
 				SELECT id FROM software_installers WHERE global_or_team_id = ?
-			)`
+			) OR siua.vpp_app_team_id IN (
+				SELECT id FROM vpp_apps_teams WHERE global_or_team_id = ?
+			))`
 	var affectedHosts []uint
 	if err := sqlx.SelectContext(ctx, ds.reader(ctx), &affectedHosts,
-		loadAffectedHostsStmt, policyID, globalOrTeamID); err != nil {
+		loadAffectedHostsStmt, policyID, globalOrTeamID, globalOrTeamID); err != nil {
 		return ctxerr.Wrap(ctx, err, "load affected hosts for software installs")
 	}
 
@@ -1966,11 +2014,13 @@ func (ds *Datastore) deletePendingSoftwareInstallsForPolicy(ctx context.Context,
 		WHERE
 			upcoming_activities.activity_type = 'software_install' AND
 			siua.policy_id = ? AND
-			siua.software_installer_id IN (
+			(siua.software_installer_id IN (
 				SELECT id FROM software_installers WHERE global_or_team_id = ?
-			)
+			) OR siua.vpp_app_team_id IN (
+				SELECT id FROM vpp_apps_teams WHERE global_or_team_id = ?
+			))
 	`
-	_, err := ds.writer(ctx).ExecContext(ctx, deleteUAStmt, policyID, globalOrTeamID)
+	_, err := ds.writer(ctx).ExecContext(ctx, deleteUAStmt, policyID, globalOrTeamID, globalOrTeamID)
 	if err != nil {
 		return ctxerr.Wrap(ctx, err, "delete upcoming software installs for policy")
 	}
@@ -2373,7 +2423,10 @@ SELECT
 	h.team_id AS host_team_id,
 	si.storage_id AS hash_sha256,
 	COALESCE(hsi.execution_status, '') AS status,
-	hsi.installer_filename AS software_package,
+	COALESCE(hsi.installer_filename, '') AS software_package,
+	hsi.vpp_app_team_id,
+	va.adam_id AS app_store_id,
+	vat.name AS version_name,
 	hsi.user_id AS user_id,
 	hsi.post_install_script_exit_code,
 	hsi.install_script_exit_code,
@@ -2392,6 +2445,8 @@ FROM
 	host_software_installs hsi
 	LEFT JOIN software_titles st ON hsi.software_title_id = st.id
 	LEFT JOIN software_installers si ON hsi.software_installer_id = si.id
+	LEFT JOIN vpp_apps_teams vat ON vat.id = hsi.vpp_app_team_id
+	LEFT JOIN vpp_apps va ON va.adam_id = vat.adam_id AND va.platform = vat.platform
 	LEFT JOIN policies p ON p.id = hsi.policy_id
 	LEFT JOIN hosts h ON h.id = hsi.host_id
 	LEFT JOIN software_title_display_names stdn
@@ -2418,7 +2473,10 @@ SELECT
 	h.team_id AS host_team_id,
 	si.storage_id AS hash_sha256,
 	'pending_install' AS status,
-	ua.payload->>'$.installer_filename' AS software_package,
+	COALESCE(ua.payload->>'$.installer_filename', '') AS software_package,
+	siua.vpp_app_team_id,
+	va.adam_id AS app_store_id,
+	vat.name AS version_name,
 	ua.user_id AS user_id,
 	NULL AS post_install_script_exit_code,
 	NULL AS install_script_exit_code,
@@ -2441,6 +2499,8 @@ FROM
 		ON siua.software_title_id = st.id
 	LEFT JOIN software_installers si
 		ON siua.software_installer_id = si.id
+	LEFT JOIN vpp_apps_teams vat ON vat.id = siua.vpp_app_team_id
+	LEFT JOIN vpp_apps va ON va.adam_id = vat.adam_id AND va.platform = vat.platform
 	LEFT JOIN policies p
 		ON siua.policy_id = p.id
 	LEFT JOIN hosts h ON h.id = ua.host_id
@@ -2569,6 +2629,47 @@ FROM upcoming
 // vppAppJoin builds the status-join for a VPP app title. When vppAppTeamID is
 // non-nil, it matches the hosts counted in that version's status summary.
 func (ds *Datastore) vppAppJoin(ctx context.Context, appID fleet.VPPAppID, vppAppTeamID *uint, status fleet.SoftwareInstallerStatus) (string, []any, error) {
+	if appID.Platform == fleet.WindowsPlatform {
+		// Microsoft Store installs live in the package install tables and support uninstall, so uninstall statuses
+		// keep their own values. The fleet filter in the statuses query keeps each host to its current fleet's versions.
+		var versionIDs []uint
+		var err error
+		versionCond := ""
+		if vppAppTeamID != nil {
+			versionIDs, err = ds.GetAppStoreAppVersionIDsFromSpecificVersion(ctx, *vppAppTeamID)
+			versionCond = " AND hss.vpp_app_team_id = :vpp_app_team_id"
+		} else {
+			err = sqlx.SelectContext(ctx, ds.reader(ctx), &versionIDs,
+				`SELECT id FROM vpp_apps_teams WHERE adam_id = ? AND platform = ?`, appID.AdamID, appID.Platform)
+		}
+		if err != nil {
+			return "", nil, ctxerr.Wrap(ctx, err, "vpp app join: Microsoft Store app version ids")
+		}
+		// Match no hosts for a version that doesn't exist
+		if len(versionIDs) == 0 {
+			versionIDs = []uint{0}
+		}
+
+		statuses := []fleet.SoftwareInstallerStatus{status}
+		switch status {
+		case fleet.SoftwarePending:
+			statuses = []fleet.SoftwareInstallerStatus{fleet.SoftwareInstallPending, fleet.SoftwareUninstallPending}
+		case fleet.SoftwareFailed:
+			statuses = []fleet.SoftwareInstallerStatus{fleet.SoftwareInstallFailed, fleet.SoftwareUninstallFailed}
+		}
+
+		stmt := fmt.Sprintf(`JOIN (%s) hss ON hss.host_id = h.id AND hss.status IN (:statuses)`+versionCond, storeAppVersionHostStatusesQuery)
+		query, args, err := sqlx.Named(stmt, map[string]any{
+			"statuses":        statuses,
+			"vpp_app_team_id": ptr.ValOrZero(vppAppTeamID),
+			"version_ids":     versionIDs,
+		})
+		if err != nil {
+			return "", nil, ctxerr.Wrap(ctx, err, "vpp app join: Microsoft Store named query")
+		}
+		return sqlx.In(query, args...)
+	}
+
 	if vppAppTeamID != nil {
 		// TODO: Update this when VPP supports uninstall, for now we map the generic and uninstall statuses to the install statuses
 		switch status {
@@ -3000,8 +3101,11 @@ const deletableHostSoftwareInstallPredicate = `(hsi.canceled = 1 OR hsi.removed 
 // on (created_at, id) behind a visibility filter, getLatestPastInstall on id
 // alone behind canceled = 0. Requiring the newer row to be at least as visible
 // column by column leaves a winner under any of them with no match here.
+// Microsoft Store rows have no installer and match on their App Store app version.
 const supersededHostSoftwareInstall = `newer.host_id = hsi.host_id
-	AND newer.software_installer_id = hsi.software_installer_id
+	AND newer.software_installer_id <=> hsi.software_installer_id
+	AND newer.vpp_app_team_id <=> hsi.vpp_app_team_id
+	AND (hsi.software_installer_id IS NOT NULL OR hsi.vpp_app_team_id IS NOT NULL)
 	AND newer.uninstall = hsi.uninstall
 	AND newer.id > hsi.id AND newer.created_at >= hsi.created_at
 	AND (hsi.canceled = 1 OR newer.canceled = 0)
@@ -3066,12 +3170,15 @@ LIMIT ?`
 
 		var n int64
 		err := ds.withRetryTxx(ctx, func(tx sqlx.ExtContext) error {
-			// Decrement from the automation runs so it lines up with the number of rows in the table
-			err := decrementHostPolicyAutomationRunCountsDB(ctx, tx, fleet.ActivityTypeInstalledSoftware{}, ids, olderThan)
-			if err != nil {
-				return err
+			// Decrement from the automation runs so it lines up with the number of rows in the table. Microsoft Store
+			// installs count under the App Store activity.
+			for _, act := range []fleet.ActivityDetails{fleet.ActivityTypeInstalledSoftware{}, fleet.ActivityInstalledAppStoreApp{}} {
+				if err := decrementHostPolicyAutomationRunCountsDB(ctx, tx, act, ids, olderThan); err != nil {
+					return err
+				}
 			}
 
+			var err error
 			n, err = deleteHostSoftwareInstallsByIDs(ctx, tx, ids, olderThan)
 			return err
 		})
@@ -4409,7 +4516,6 @@ func (ds *Datastore) HasSelfServiceSoftwareInstallers(ctx context.Context, hostP
 	if fleet.IsLinux(hostPlatform) {
 		hostPlatform = "linux"
 	}
-	// Microsoft Store apps can't be installed yet, so they don't make self-service available
 	stmt := `SELECT 1
 		WHERE EXISTS (
 			SELECT 1
@@ -4420,7 +4526,7 @@ func (ds *Datastore) HasSelfServiceSoftwareInstallers(ctx context.Context, hostP
 		) OR EXISTS (
 			SELECT 1
 			FROM vpp_apps_teams
-			WHERE self_service = 1 AND platform = ? AND platform <> 'windows' AND global_or_team_id = ?
+			WHERE self_service = 1 AND platform = ? AND global_or_team_id = ?
 		)`
 	var globalOrTeamID uint
 	if hostTeamID != nil {
@@ -4435,54 +4541,63 @@ func (ds *Datastore) HasSelfServiceSoftwareInstallers(ctx context.Context, hostP
 	return hasInstallers, nil
 }
 
-func (ds *Datastore) GetDetailsForUninstallFromExecutionID(ctx context.Context, executionID string) (string, *string, bool, error) {
+func (ds *Datastore) GetDetailsForUninstallFromExecutionID(ctx context.Context, executionID string) (string, *string, bool, *string, error) {
+	// Microsoft Store rows have vpp_app_team_id set and no installer. That column has no FK, so a Store row stays
+	// readable after its version is deleted, with an empty Store ID.
 	stmt := `
 	SELECT
 		COALESCE(st.name, hsi.software_title_name) name,
 		stdn.display_name AS display_name,
-		hsi.self_service
-	FROM software_titles st
-	INNER JOIN software_installers si ON si.title_id = st.id
-	INNER JOIN host_software_installs hsi ON hsi.software_installer_id = si.id
+		hsi.self_service,
+		IF(hsi.vpp_app_team_id IS NULL, NULL, COALESCE(vap.adam_id, '')) AS app_store_id
+	FROM host_software_installs hsi
+	LEFT JOIN software_installers si ON si.id = hsi.software_installer_id
+	LEFT JOIN vpp_apps_teams vat ON vat.id = hsi.vpp_app_team_id
+	LEFT JOIN vpp_apps vap ON vap.adam_id = vat.adam_id AND vap.platform = vat.platform
+	LEFT JOIN software_titles st ON st.id = IF(hsi.vpp_app_team_id IS NULL, si.title_id, hsi.software_title_id)
 	LEFT JOIN hosts h ON h.id = hsi.host_id
 	LEFT JOIN software_title_display_names stdn
 		ON stdn.software_title_id = st.id
 		AND stdn.team_id = COALESCE(h.team_id, 0)
-	WHERE hsi.execution_id = ? AND hsi.uninstall = TRUE
+	WHERE hsi.execution_id = ? AND hsi.uninstall = TRUE AND (si.id IS NOT NULL OR hsi.vpp_app_team_id IS NOT NULL)
 
 	UNION
 
 	SELECT
-		st.name,
+		COALESCE(st.name, ua.payload->>'$.software_title_name', '') AS name,
 		stdn.display_name AS display_name,
-		COALESCE(ua.payload->'$.self_service', FALSE) self_service
+		COALESCE(ua.payload->'$.self_service', FALSE) self_service,
+		IF(siua.vpp_app_team_id IS NULL, NULL, COALESCE(vap.adam_id, '')) AS app_store_id
 	FROM
-		software_titles st
-		INNER JOIN software_installers si ON si.title_id = st.id
-		INNER JOIN software_install_upcoming_activities siua
-			ON siua.software_installer_id = si.id
-		INNER JOIN upcoming_activities ua ON ua.id = siua.upcoming_activity_id
+		upcoming_activities ua
+		INNER JOIN software_install_upcoming_activities siua ON siua.upcoming_activity_id = ua.id
+		LEFT JOIN software_installers si ON si.id = siua.software_installer_id
+		LEFT JOIN vpp_apps_teams vat ON vat.id = siua.vpp_app_team_id
+		LEFT JOIN vpp_apps vap ON vap.adam_id = vat.adam_id AND vap.platform = vat.platform
+		LEFT JOIN software_titles st ON st.id = COALESCE(si.title_id, vap.title_id, siua.software_title_id)
 		LEFT JOIN hosts h ON h.id = ua.host_id
 		LEFT JOIN software_title_display_names stdn
 			ON stdn.software_title_id = st.id
 			AND stdn.team_id = COALESCE(h.team_id, 0)
 	WHERE
 		ua.execution_id = ? AND
-		ua.activity_type = 'software_uninstall'
+		ua.activity_type = 'software_uninstall' AND
+		(si.id IS NOT NULL OR siua.vpp_app_team_id IS NOT NULL)
 	`
 	var result struct {
 		Name        string  `db:"name"`
 		DisplayName *string `db:"display_name"`
 		SelfService bool    `db:"self_service"`
+		AppStoreID  *string `db:"app_store_id"`
 	}
 	// Read from the primary: this feeds the uninstall activity's frozen display
 	// name. A replica read could miss a rename committed to the primary moments
 	// earlier and record the raw title instead. See GetSoftwareTitleDisplayName.
 	err := sqlx.GetContext(ctx, ds.reader(ctxdb.RequirePrimary(ctx, true)), &result, stmt, executionID, executionID)
 	if err != nil {
-		return "", nil, false, ctxerr.Wrap(ctx, err, "get software details for uninstall activity from execution ID")
+		return "", nil, false, nil, ctxerr.Wrap(ctx, err, "get software details for uninstall activity from execution ID")
 	}
-	return result.Name, result.DisplayName, result.SelfService, nil
+	return result.Name, result.DisplayName, result.SelfService, result.AppStoreID, nil
 }
 
 func (ds *Datastore) GetSoftwareInstallersPendingUninstallScriptPopulation(ctx context.Context) (map[uint]string, error) {
