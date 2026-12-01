@@ -269,6 +269,7 @@ var activityTemplatesByCategory = map[string][]fleet.ActivityDetails{
 		fleet.ActivityTypeEditedWindowsUpdates{},
 		fleet.ActivityTypeEditedIOSMinVersion{},
 		fleet.ActivityTypeEditedIPadOSMinVersion{},
+		fleet.ActivityTypeEditedTvOSMinVersion{},
 		// one per platform: the activity is emitted per changed platform, so
 		// seeding all three shows what the feed actually looks like
 		fleet.ActivityTypeEditedDiskEncryptionSettings{Platform: "macos"},
@@ -387,6 +388,7 @@ var activityTemplatesByCategory = map[string][]fleet.ActivityDetails{
 		fleet.ActivityTypeFailedToRotateDiskEncryptionKey{},
 		fleet.ActivityTypeCreatedManagedLocalAccount{},
 		fleet.ActivityTypeViewedManagedLocalAccount{},
+		fleet.ActivityTypeViewedHostUnlockPIN{},
 		fleet.ActivityTypeEnabledManagedLocalAccount{},
 		fleet.ActivityTypeDisabledManagedLocalAccount{},
 		fleet.ActivityTypeRotatedManagedLocalAccountPassword{},
