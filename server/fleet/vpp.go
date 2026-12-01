@@ -322,6 +322,22 @@ var FleetVarsSupportedInAppleAppConfig = []FleetVarName{
 	FleetVarHostEndUserIDPExternalID,
 }
 
+// Attributes keys of Apple's InstallApplication command.
+// https://github.com/apple/device-management/blob/release/mdm/commands/application.install.yaml
+var supportedInstallApplicationAttributes = []string{
+	"VPNUUID",
+	"DNSProxyUUID",
+	"ContentFilterUUID",
+	"RelayUUID",
+	"CellularSliceUUID",
+	"AssociatedDomains",
+	"AssociatedDomainsEnableDirectDownloads",
+	"Removable",
+	"Hideable",
+	"Lockable",
+	"TapToPayScreenLock",
+}
+
 // ValidateAppleAppConfiguration validates a managed app configuration payload
 // for an iOS or iPadOS InstallApplication command. The payload must be an XML
 // plist whose root element is a <dict>, and any Fleet variable tokens used in
@@ -344,6 +360,15 @@ func ValidateAppleAppConfiguration(config []byte) error {
 		return NewInvalidArgumentError("configuration", "configuration must be an XML plist")
 	}
 
+	// A root dict whose only key is Command needs to set keys in the InstallApplication command.
+	commandValue, hasCommandKey := root["Command"]
+	if hasCommandKey && len(root) == 1 {
+		err = validateAppleAppConfigurationCommand(commandValue)
+		if err != nil {
+			return err
+		}
+	}
+
 	// Raw-bytes scan catches structural bypasses (duplicate keys, trailing
 	// siblings) invisible to the decoded tree. The decoded-tree walk below
 	// catches XML-entity-encoded tokens the regex won't match.
@@ -363,6 +388,40 @@ func ValidateAppleAppConfiguration(config []byte) error {
 	// because fleetctl runs this validator where there's no database.
 	if malformed := ContainsMalformedCustomHostVitalRefs(string(config)); len(malformed) > 0 {
 		return NewInvalidArgumentError("configuration", (&InvalidCustomHostVitalRefError{Refs: malformed}).Error())
+	}
+	return nil
+}
+
+func validateAppleAppConfigurationCommand(commandValue any) error {
+	command, ok := commandValue.(map[string]any)
+	if !ok {
+		return NewInvalidArgumentError("configuration", `"Command" must be a dict`)
+	}
+	for key, value := range command {
+		switch key {
+		case "ManagementFlags":
+			managementFlags, ok := value.(uint64)
+			if !ok || (managementFlags != 0 && managementFlags != 1 && managementFlags != 4 && managementFlags != 5) {
+				return NewInvalidArgumentError("configuration", `"ManagementFlags" must be 0, 1, 4, or 5`)
+			}
+		case "Configuration":
+			_, ok := value.(map[string]any)
+			if !ok {
+				return NewInvalidArgumentError("configuration", `"Configuration" must be a dict`)
+			}
+		case "Attributes":
+			attributes, ok := value.(map[string]any)
+			if !ok {
+				return NewInvalidArgumentError("configuration", `"Attributes" must be a dict`)
+			}
+			for attributeKey := range attributes {
+				if !slices.Contains(supportedInstallApplicationAttributes, attributeKey) {
+					return NewInvalidArgumentError("configuration", fmt.Sprintf(`"Attributes" doesn't support "%s"`, attributeKey))
+				}
+			}
+		default:
+			return NewInvalidArgumentError("configuration", fmt.Sprintf(`"Command" doesn't support "%s"`, key))
+		}
 	}
 	return nil
 }

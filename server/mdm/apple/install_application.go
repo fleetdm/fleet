@@ -194,15 +194,10 @@ type InstallApplicationParams struct {
 // always omitted regardless of the input — that's intentional and matches the
 // service-layer silent-drop behavior.
 func BuildInstallApplicationCommand(params InstallApplicationParams) []byte {
-	var managementFlags int
-	if fleet.IsAppleMDMOnlyPlatform(params.HostPlatform) {
-		// MDM-only Apple platforms: remove the app when MDM is removed.
-		managementFlags = 1
-	}
-	// macOS keeps the app on MDM removal (flag 0).
+	options := commandOptionsFromUserConfiguration(params.HostPlatform, params.Configuration)
 
 	var b strings.Builder
-	b.Grow(1024 + len(params.Configuration))
+	b.Grow(1024 + len(options.Configuration) + len(options.Attributes))
 
 	b.WriteString(`<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -214,7 +209,7 @@ func BuildInstallApplicationCommand(params InstallApplicationParams) []byte {
     <true/>
     <key>ManagementFlags</key>
     <integer>`)
-	fmt.Fprintf(&b, "%d", managementFlags)
+	fmt.Fprintf(&b, "%d", options.ManagementFlags)
 	b.WriteString(`</integer>
 `)
 	// Apple rejects ChangeManagementState on the Account-Driven User Enrollment
@@ -231,11 +226,15 @@ func BuildInstallApplicationCommand(params InstallApplicationParams) []byte {
     </dict>
 `)
 
-	// Configuration is iOS/iPadOS/tvOS-only. Strip any outer plist wrapper so we
-	// inline only the bare <dict>...</dict>.
-	if fleet.IsAppleMDMOnlyPlatform(params.HostPlatform) && len(params.Configuration) > 0 {
+	if len(options.Configuration) > 0 {
 		b.WriteString("    <key>Configuration</key>\n    ")
-		b.Write(stripPlistWrapper(params.Configuration))
+		b.Write(options.Configuration)
+		b.WriteString("\n")
+	}
+
+	if len(options.Attributes) > 0 {
+		b.WriteString("    <key>Attributes</key>\n    ")
+		b.Write(options.Attributes)
 		b.WriteString("\n")
 	}
 
@@ -258,6 +257,33 @@ func BuildInstallApplicationCommand(params InstallApplicationParams) []byte {
 </plist>`)
 
 	return []byte(b.String())
+}
+
+// commandOptions holds the InstallApplication command keys that a user configuration can set.
+// Configuration and Attributes are bare <dict>...</dict> bytes.
+type commandOptions struct {
+	ManagementFlags int
+	Configuration   []byte
+	Attributes      []byte
+}
+
+func commandOptionsFromUserConfiguration(hostPlatform string, userConfiguration []byte) commandOptions {
+	var managementFlags int
+	if fleet.IsAppleMDMOnlyPlatform(hostPlatform) {
+		// MDM-only Apple platforms: remove the app when MDM is removed.
+		managementFlags = 1
+	}
+	// macOS keeps the app on MDM removal (flag 0).
+
+	options := commandOptions{ManagementFlags: managementFlags}
+
+	// Configuration is iOS/iPadOS/tvOS-only. Strip any outer plist wrapper so we
+	// inline only the bare <dict>...</dict>.
+	if fleet.IsAppleMDMOnlyPlatform(hostPlatform) && len(userConfiguration) > 0 {
+		options.Configuration = stripPlistWrapper(userConfiguration)
+	}
+
+	return options
 }
 
 // stripPlistWrapper removes <?xml ...?>, <!DOCTYPE ...>, and <plist>...</plist>
