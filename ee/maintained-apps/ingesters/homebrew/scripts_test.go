@@ -158,21 +158,11 @@ func checkDmgHelpers(t *testing.T, name, script string) bool {
 }
 
 func TestCustomInstallScriptsUseCurrentDmgHelpers(t *testing.T) {
-	// TODO: move these to attach_dmg/detach_dmg once the Firefox session-restore
-	// change to the same scripts has merged.
-	pending := map[string]struct{}{
-		"firefox-install.sh":                   {},
-		"firefox-developer-edition-install.sh": {},
-		"firefox-nightly-install.sh":           {},
-	}
 	paths, err := filepath.Glob("../../inputs/homebrew/scripts/*.sh")
 	require.NoError(t, err)
 	require.NotEmpty(t, paths)
 	var mounting int
 	for _, path := range paths {
-		if _, ok := pending[filepath.Base(path)]; ok {
-			continue
-		}
 		b, err := os.ReadFile(path)
 		require.NoError(t, err)
 		if checkDmgHelpers(t, filepath.Base(path), string(b)) {
