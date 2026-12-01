@@ -1,6 +1,6 @@
 # Deploy Fleet on DigitalOcean
 
-This guide deploys Fleet on DigitalOcean with two managed services: a MySQL database and an App Platform app that runs Fleet and Redis. DigitalOcean handles TLS certificates, database backups, and restarts, so there are no servers to patch. At current pricing, the setup below costs about $30 per month and suits a small deployment. Scale the app and database up as you add hosts (see [Reference architectures](https://fleetdm.com/docs/deploy/reference-architectures)).
+This guide deploys Fleet on DigitalOcean with two managed services: a MySQL database and an App Platform app that runs Fleet and Redis. DigitalOcean handles TLS certificates, database backups, and restarts, so there are no servers to patch. At current pricing, the setup below costs about $30 per month and suits a small testing or homelab deployment. Scale the app and database up as you add hosts (see [Reference architectures](https://fleetdm.com/docs/deploy/reference-architectures)).
 
 ## Prerequisites
 
