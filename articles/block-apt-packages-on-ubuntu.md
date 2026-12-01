@@ -115,6 +115,8 @@ If removing a blocked package would also remove other packages, the script skips
 
 > **Note:** When the script skips a package, it exits with an error, so the policy automation retries it, up to 3 attempts in total. If the package is still needed after that, the host keeps failing the policy until you remove or block the packages that depend on it.
 
+> **Note:** While a host fails this policy because of a package the script skipped, Fleet doesn't run the script again, so blocked packages installed in the meantime aren't removed automatically. Remove or block the packages that depend on the skipped package, or remove it from your blocked list. To run the automation again right away, open the policy and select Reset Policy under automation runs. After the host passes the policy, the automation runs the next time the host fails it.
+
 apt leaves behind dependencies that were installed only for the removed package. The script doesn't run `apt-get autoremove`, because that removes every package apt no longer needs, not only the ones left by the script.
 
 ## Run automatically with policies
