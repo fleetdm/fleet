@@ -206,7 +206,9 @@ In Intune, select **Devices**, and under **Device onboarding**, open the **Enrol
 
 > To set up a new tenant, [follow the Microsoft Entra instructions](https://learn.microsoft.com/en-us/entra/fundamentals/create-new-tenant?tabs=workforce).
 
-5. Entra requires a verified domain to set the **Application ID URI** in step 13. At the top of the page, search "Domain names" and select **Domain names**. If your Fleet URL's domain or its parent domain (e.g. acme.com for fleet.acme.com) is listed as **Verified**, skip to step 7. Otherwise, select **+ Add custom domain**, type your Fleet URL (e.g. fleet.acme.com), and select **Add domain**.
+> Entra requires a verified domain to set the **Application ID URI** in step 13. If your Fleet URL's parent domain (e.g. acme.com for fleet.acme.com) is already listed as **Verified** in **Domain names**, skip steps 5 and 6.
+
+5. At the top of the page, search "Domain names" and select **Domain names**. Select **+ Add custom domain**, type your Fleet URL (e.g. fleet.acme.com), and select **Add domain**.
 
 6. Use the information presented in Entra to create a new TXT/MX record with your domain registrar, then select **Verify**. If you're a managed-cloud customer, contact Fleet to create a TXT/MX record for you.
 
