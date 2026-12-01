@@ -6,5 +6,6 @@
   "slug": "klokki/darwin",
   "default_categories": [
     "Productivity"
-  ]
+  ],
+  "frozen": true
 }
