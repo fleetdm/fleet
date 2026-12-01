@@ -346,8 +346,16 @@ function coveragePath(path) {
   return null;
 }
 
+// A run whose cron collection missed data (failed or truncated queries, or a
+// window the log group only partly holds) can't anchor a cron growth grade.
+function cronPartial(data) {
+  const c = (data && data.cron_collection) || {};
+  return (c.failed_queries || 0) > 0 || c.truncated === true || (c.clipped_s || 0) > 0;
+}
+
 /* Build the chronological series for a metric across the selected runs. */
 function buildSeries(metric) {
+  const isCron = /^(cron_|vuln_phases\.)/.test(metric.path);
   const covP = coveragePath(metric.path);
   return state.runs
     .filter((r) => state.selected.has(r.id))
@@ -360,21 +368,32 @@ function buildSeries(metric) {
       if (lbVal != null && (value == null || lbVal > value)) { value = lbVal; lowerBound = true; }
       if (value != null && metric.rate) value = value / r.hours;
       const cov = covP ? getPath(r.data, covP) : null;
-      return { run: r, value, lowCov: cov != null && cov < 0.75, lowerBound };
+      return { run: r, value, lowCov: cov != null && cov < 0.75, lowerBound, partial: isCron && cronPartial(r.data) };
     });
 }
 
 /* Grade the latest movement: compare the last two non-null points.
  * Returns {status: 'ok'|'warn'|'alert'|'info'|'na', deltaLabel}
- * When the older point is a lower bound the real change is at most the
- * computed one, so a rise is shown as "≤" and not graded. */
+ * Same rules as compare-metrics.sh: an older lower bound caps the real change
+ * ("≤", a rise is not graded), a newer one floors it ("≥", "ok" is not
+ * graded), both make it unknown, and a partial cron collection on either side
+ * leaves it ungraded. */
 function grade(metric, series) {
   const g = gradeChange(metric, series);
   const pts = series.filter((p) => p.value != null);
-  if (pts.length >= 2 && pts[pts.length - 2].lowerBound && g.deltaLabel) {
+  if (pts.length < 2 || !g.deltaLabel) return g;
+  const prev = pts[pts.length - 2], last = pts[pts.length - 1];
+  if (prev.lowerBound && last.lowerBound) {
+    g.deltaLabel = '?';
+    g.status = 'na';
+  } else if (prev.lowerBound) {
     g.deltaLabel = '≤' + g.deltaLabel;
     if (g.status === 'warn' || g.status === 'alert') g.status = 'na';
+  } else if (last.lowerBound) {
+    g.deltaLabel = '≥' + g.deltaLabel;
+    if (g.status === 'ok') g.status = 'na';
   }
+  if ((prev.partial || last.partial) && ['ok', 'warn', 'alert'].includes(g.status)) g.status = 'na';
   return g;
 }
 
@@ -732,6 +751,10 @@ function renderDetail() {
       val.textContent = (p.lowerBound ? '≥' : '') + fmtVal(p.value, m.unit);
       tip.appendChild(val);
       if (p.lowerBound) tip.append(' (still running at the window end)');
+      if (p.partial) {
+        tip.appendChild(document.createElement('br'));
+        tip.append('⚠ cron collection was partial — growth not graded');
+      }
       if (m.rate) tip.append(' (per hour)');
       if (p.lowCov) {
         tip.appendChild(document.createElement('br'));
@@ -751,7 +774,7 @@ function renderCaveats() {
     'Hollow points had CloudWatch datapoints for <75% of the run’s window — treat with caution.',
     'Metrics ending in “/h” are normalized by each run’s lookback interval so different window lengths compare fairly.',
     'Migration and MDM runs exercise different workloads than baselines — mixing categories can make stable metrics look noisy.',
-    'Cron job timings exist only for runs collected with debug logging on; whole-run and vulnerabilities-phase timings need info logging. Runs collected before cron timings were added show none. “≥” marks a cron job still running at its window end (a lower bound); a rise from such a value is not graded.',
+    'Cron job timings exist only for runs collected with debug logging on; whole-run and vulnerabilities-phase timings need info logging. Runs collected before cron timings were added show none. “≥” marks a cron job still running at its window end (a lower bound), so the change from or to it is only bounded one way; growth is not graded when it cannot be established, or when a run’s cron collection was partial.',
   ];
   $('#caveats').innerHTML = items.map((t) => '<li>' + t + '</li>').join('');
 }

@@ -1431,7 +1431,7 @@ fi
 #   cron_schedules:  {schedule: {runs, avg_s, max_s, interval_s[, unfinished_s, interrupted]}}
 #   cron_jobs:       {schedule: {job: {runs, avg_s, max_s[, unfinished_s, interrupted]}}}
 #   vuln_phases:     {phases: {phase: {runs, avg_s, max_s}}, total: {runs, avg_s, max_s}}
-#   cron_collection: {status, rows, job_lines, lookback_s, truncated, failed_queries}
+#   cron_collection: {status, rows, job_lines, lookback_s, truncated, failed_queries, clipped_s}
 # -------------------------------------------------------------------------
 CRON_LOOKBACK_SECONDS=3600
 # jq helpers for printing cron durations ("45.2s", "13m02s", "1h32m") and
@@ -1646,7 +1646,18 @@ if [[ -n "$FLEET_LOG_GROUP" ]]; then
     lg_first=$(( $(date -u +%s) - lg_retention * 86400 ))
   fi
   cron_qstart=$((START_EPOCH - CRON_LOOKBACK_SECONDS))
-  [[ $cron_qstart -lt $lg_first ]] && cron_qstart=$lg_first
+  cron_gaps=()
+  cron_clipped_s=0
+  if [[ $cron_qstart -lt $lg_first ]]; then
+    # The cut-off part is uncovered: never pair across it, and report how much
+    # of the window itself is missing so comparisons treat the run as partial.
+    cron_gaps+=("$cron_qstart:$lg_first")
+    cron_qstart=$lg_first
+    if [[ $cron_qstart -gt $START_EPOCH ]]; then
+      cron_clipped_s=$(( (cron_qstart < END_EPOCH ? cron_qstart : END_EPOCH) - START_EPOCH ))
+    fi
+  fi
+  cron_lookback_s=$(( START_EPOCH > cron_qstart ? START_EPOCH - cron_qstart : 0 ))
   hint_start=$cron_qstart
 
   hint_id=""
@@ -1667,7 +1678,6 @@ if [[ -n "$FLEET_LOG_GROUP" ]]; then
   cron_head=0
   cron_failed=0
   cron_truncated=false
-  cron_gaps=()
   : > "$CRON_TMP/rows.jsonl"
   while [[ $cron_head -lt ${#cron_queue[@]} ]]; do
     batch_ids=(); batch_ranges=()
@@ -1733,10 +1743,10 @@ if [[ -n "$FLEET_LOG_GROUP" ]]; then
     cron_status="parse_failed"; cron_rows=0; cron_job_lines=0
   fi
   CRON_COLLECTION=$(jq -n --arg status "$cron_status" --argjson rows "$cron_rows" \
-    --argjson job_lines "$cron_job_lines" --argjson lookback "$CRON_LOOKBACK_SECONDS" \
-    --argjson truncated "$cron_truncated" --argjson failed "$cron_failed" \
+    --argjson job_lines "$cron_job_lines" --argjson lookback "$cron_lookback_s" \
+    --argjson truncated "$cron_truncated" --argjson failed "$cron_failed" --argjson clipped "$cron_clipped_s" \
     '{status: $status, rows: $rows, job_lines: $job_lines, lookback_s: $lookback,
-      truncated: $truncated, failed_queries: $failed}')
+      truncated: $truncated, failed_queries: $failed, clipped_s: $clipped}')
   echo "  CloudWatch Logs: cron timings $cron_status — $(echo "$CRON_SCHEDULES" | jq 'length') schedule(s), $cron_job_lines job start line(s)"
   if [[ "$cron_status" == "ok" && "$cron_job_lines" -eq 0 ]]; then
     echo "  CloudWatch Logs: no cron job start lines (debug-level) — whole-run timings only" >&2
@@ -2344,7 +2354,8 @@ jq -r "$JQ_FMT_DUR"'
           | "  \(.key | pad(28))  " + (.value | line) )
       else empty end ),
     ( if $c.truncated then "", "Note: a Logs Insights chunk still hit the 10,000-row limit; some cron events are missing." else empty end ),
-    ( if ($c.failed_queries // 0) > 0 then "", "Note: \($c.failed_queries) Logs Insights quer(ies) failed; timings may be incomplete." else empty end )
+    ( if ($c.failed_queries // 0) > 0 then "", "Note: \($c.failed_queries) Logs Insights quer(ies) failed; timings may be incomplete." else empty end ),
+    ( if ($c.clipped_s // 0) > 0 then "", "Note: the log group holds no logs for the first \($c.clipped_s | fmt_d) of the window (created later or past retention); timings cover the rest." else empty end )
   end' "$OUTPUT"
 echo '```'
 echo ""

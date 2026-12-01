@@ -144,7 +144,7 @@ window, from the Fleet server log group (CloudWatch Logs Insights):
 | `cron_schedules` | `{<schedule>: {runs, avg_s, max_s, interval_s[, unfinished_s, interrupted]}}` — whole runs, start to finish |
 | `cron_jobs` | `{<schedule>: {<job>: {runs, avg_s, max_s[, unfinished_s, interrupted]}}}` |
 | `vuln_phases` | `{phases: {<phase>: {runs, avg_s, max_s}}, total: {runs, avg_s, max_s}}` |
-| `cron_collection` | `{status, rows, job_lines, lookback_s, truncated, failed_queries}` |
+| `cron_collection` | `{status, rows, job_lines, lookback_s, truncated, failed_queries, clipped_s}` — `lookback_s` is the lookback actually queried; `clipped_s` is how much of the start of the window the log group holds no logs for |
 
 Caveats:
 
@@ -160,6 +160,9 @@ Caveats:
   chunk that still overflows is split; `truncated: true` means some events were still lost.
   Two events on either side of a failed or truncated range are never paired into a
   duration, but a job or run that fell inside it is missing from the counts.
+- Logs Insights can't query before the log group was created or past its retention, so a
+  window that reaches back further is cut short: `clipped_s` says by how much, the synopsis
+  notes it, and the run counts as partial.
 - Runs collected before cron timings were added have none of these keys; `compare-metrics.sh`
   shows `—` for them and skips the section when no run has cron data.
 
@@ -169,9 +172,13 @@ Caveats:
 
 - **WARN** when it grew more than 50% and more than 60s; **ALERT** at 100% or more (and more
   than 60s).
-- Growth isn't graded when the older value is a lower bound (shown `≤+N%`: the real growth
-  is at most that), or when either run's collection was partial (`failed_queries` or
-  `truncated`; a note names the run).
+- A value still running at its window end is a lower bound. When the older value is one,
+  the real growth is at most the delta (`≤+N%`) and a WARN/ALERT isn't graded; when the newer
+  value is one, it is at least the delta (`≥+N%`) and an `ok` isn't graded; when both are,
+  the change is unknown (`?`).
+- Growth isn't graded when either run's collection was partial (`failed_queries`,
+  `truncated` or `clipped_s`; a note names the run). The dashboard's Cron cards follow the
+  same rules.
 - **WARN** (`⚠` on the cell) for any job over 10 minutes in a schedule that runs hourly or
   more often, in every run where it happens, using that run's own `interval_s`. Whole runs
   are graded only for schedules without per-job data.
