@@ -9836,7 +9836,7 @@ If the profile isn't self-service, the response is `Status: 400`. If the host ha
 
 #### Example
 
-`POST /api/v1/fleet/configuration_profiles/batch/resend`
+`POST /api/v1/fleet/configuration_profiles/resend/batch`
 
 ##### Request body
 
@@ -10382,7 +10382,6 @@ Upload a bootstrap package that will be automatically installed during DEP setup
 | upload_id | string | body | The `upload_id` from [Create staged upload](https://fleetdm.com/docs/rest-api/rest-api#create-staged-upload). Use instead of `package` for a package uploaded directly to GCS. |
 | filename | string | body | The package's file name, for example `bootstrap-package.pkg`. Required with `upload_id`. |
 | fleet_id | string | body | The fleet ID for the package. If specified, the package will be installed to hosts that are assigned to the specified fleet. If not specified, the package will be installed on "Unassigned" hosts. |
-| manual_agent_install | boolean | body | If set to `true`, Fleet's agent (fleetd) won't be installed as part of automatic enrollment (ADE) on macOS hosts, or on hosts that turn on MDM manually if the bootstrap package is installed during manual enrollment. (Default: `false`) |
 | dry_run | boolean | query | Validate the bootstrap package and return any validation errors, but don't save it. Default is `false`. |
 
 
