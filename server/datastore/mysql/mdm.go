@@ -245,7 +245,7 @@ WHERE ` + whereTeam
 		for _, h := range dest {
 			if !fleet.ClassicMDMSupported(h.Platform) && !fleet.IsAndroidPlatform(h.Platform) || h.Platform == "windows" {
 				return nil, nil, nil, &fleet.BadRequestError{
-					Message: `Currently, "command_status" filter is only available for macOS, iOS, iPadOS, and Android hosts.`,
+					Message: `Currently, "command_status" filter is only available for macOS, iOS, iPadOS, tvOS, and Android hosts.`,
 				}
 			}
 		}
@@ -612,7 +612,7 @@ SELECT 'w', name, checksum FROM mdm_windows_configuration_profiles WHERE team_id
 func (ds *Datastore) BatchSetMDMProfiles(ctx context.Context, tmID *uint, macProfiles []*fleet.MDMAppleConfigProfile,
 	winProfiles []*fleet.MDMWindowsConfigProfile, macDeclarations []*fleet.MDMAppleDeclaration, androidProfiles []*fleet.MDMAndroidConfigProfile, profilesVariablesByIdentifier []fleet.MDMProfileIdentifierFleetVariables,
 ) (updates fleet.MDMProfilesUpdates, err error) {
-	var windowsRollupHostUUIDs []string
+	var windowsRollupHostUUIDs, appleDeclRollupHostUUIDs []string
 	err = ds.withRetryTxx(ctx, func(tx sqlx.ExtContext) error {
 		var err error
 		// Pass profilesVariablesByIdentifier to Windows profiles to save variable associations
@@ -625,7 +625,7 @@ func (ds *Datastore) BatchSetMDMProfiles(ctx context.Context, tmID *uint, macPro
 			return ctxerr.Wrap(ctx, err, "batch set apple profiles")
 		}
 
-		if updates.AppleDeclaration, err = ds.batchSetMDMAppleDeclarations(ctx, tx, tmID, macDeclarations, profilesVariablesByIdentifier); err != nil {
+		if updates.AppleDeclaration, appleDeclRollupHostUUIDs, err = ds.batchSetMDMAppleDeclarations(ctx, tx, tmID, macDeclarations, profilesVariablesByIdentifier); err != nil {
 			return ctxerr.Wrap(ctx, err, "batch set apple declarations")
 		}
 
@@ -644,9 +644,10 @@ func (ds *Datastore) BatchSetMDMProfiles(ctx context.Context, tmID *uint, macPro
 		return nil
 	})
 	if err == nil {
-		// Post-commit async refresh of the Windows rollup for hosts whose profile rows were deleted by
+		// Post-commit async refresh of the Windows and Apple declaration rollups for hosts whose rows were deleted by
 		// the batch set; a crash before it completes is healed by the hourly reconcile.
 		ds.dispatchWindowsProfilesStatusRollupRefresh(ctx, windowsRollupHostUUIDs)
+		ds.dispatchAppleStatusRollupRefresh(ctx, appleDeclarationsStatusRollup, appleDeclRollupHostUUIDs)
 	}
 	return updates, err
 }
@@ -1017,16 +1018,16 @@ ORDER BY
 // (including verified/failed, not just pending) and, for Apple, soft-disables nano_enrollments so the Apple profile
 // reconciler does not recreate pending rows after MDM is re-enabled. Called when MDM is toggled off globally.
 //
-// The platform argument is a platform family. Passing any of "darwin", "ios", or "ipados" cleans up all three Apple
-// platforms, because Apple MDM is controlled by a single AppConfig.MDM.EnabledAndConfigured flag.
+// The platform argument is a platform family. Passing any of "darwin", "ios", "ipados" or "tvos" cleans up all the
+// Apple platforms, because Apple MDM is controlled by a single AppConfig.MDM.EnabledAndConfigured flag.
 //
 // host_mdm.server_url and host_mdm.mdm_id are intentionally preserved. The Apple host_mdm upsert path
 // (upsertMDMAppleHostMDMInfoDB) only updates enrolled on duplicate-key, so clearing those columns here would leave them
-// blank for iOS/iPadOS hosts (which have no osquery to repopulate them) after a re-enable cycle.
+// blank for iOS/iPadOS/tvOS hosts (which have no osquery to repopulate them) after a re-enable cycle.
 func (ds *Datastore) CleanupAllHostMDMProfilesForPlatform(ctx context.Context, platform string) error {
 	return ds.withRetryTxx(ctx, func(tx sqlx.ExtContext) error {
 		switch platform {
-		case "darwin", "ios", "ipados":
+		case "darwin", "ios", "ipados", "tvos":
 			// The Apple reconciler filters on nano_enrollments.enabled = 1, so this prevents pending rows from being recreated when
 			// Apple MDM is re-enabled with a new APNS cert.
 			if _, err := tx.ExecContext(ctx,
@@ -1038,6 +1039,12 @@ func (ds *Datastore) CleanupAllHostMDMProfilesForPlatform(ctx context.Context, p
 			}
 			if _, err := tx.ExecContext(ctx, `DELETE FROM host_mdm_apple_declarations`); err != nil {
 				return ctxerr.Wrap(ctx, err, "deleting all rows from host_mdm_apple_declarations")
+			}
+			if _, err := tx.ExecContext(ctx, `DELETE FROM host_mdm_apple_profiles_status`); err != nil {
+				return ctxerr.Wrap(ctx, err, "deleting all rows from host_mdm_apple_profiles_status")
+			}
+			if _, err := tx.ExecContext(ctx, `DELETE FROM host_mdm_apple_declarations_status`); err != nil {
+				return ctxerr.Wrap(ctx, err, "deleting all rows from host_mdm_apple_declarations_status")
 			}
 		case "windows":
 			if _, err := tx.ExecContext(ctx, `DELETE FROM host_mdm_windows_profiles`); err != nil {
@@ -1260,6 +1267,10 @@ func (ds *Datastore) UpdateHostMDMProfilesVerification(ctx context.Context, host
 			if err := updateWindowsProfilesStatusRollupDB(ctx, tx, []string{host.UUID}, true); err != nil {
 				return ctxerr.Wrap(ctx, err, "updating windows profiles status rollup after verification update")
 			}
+			return nil
+		}
+		if err := appleProfilesStatusRollup.refreshDB(ctx, tx, []string{host.UUID}, true); err != nil {
+			return ctxerr.Wrap(ctx, err, "updating apple profiles status rollup after verification update")
 		}
 		return nil
 	})
@@ -1293,7 +1304,7 @@ WHERE
 
 	var stmt string
 	switch host.Platform {
-	case "darwin", "ios", "ipados":
+	case "darwin", "ios", "ipados", "tvos":
 		stmt = fmt.Sprintf(baseStmt, "host_mdm_apple_profiles", "profile_identifier")
 	case "windows":
 		stmt = fmt.Sprintf(baseStmt, "host_mdm_windows_profiles", "profile_name")
@@ -1333,7 +1344,7 @@ WHERE
 
 	var stmt string
 	switch host.Platform {
-	case "darwin", "ios", "ipados":
+	case "darwin", "ios", "ipados", "tvos":
 		stmt = fmt.Sprintf(baseStmt, "host_mdm_apple_profiles", "profile_identifier")
 	case "windows":
 		stmt = fmt.Sprintf(baseStmt, "host_mdm_windows_profiles", "profile_name")
@@ -1386,7 +1397,7 @@ WHERE
 
 	var stmt string
 	switch host.Platform {
-	case "darwin", "ios", "ipados":
+	case "darwin", "ios", "ipados", "tvos":
 		stmt = fmt.Sprintf(baseStmt, "host_mdm_apple_profiles", "profile_identifier")
 	case "windows":
 		stmt = fmt.Sprintf(baseStmt, "host_mdm_windows_profiles", "profile_name")
@@ -1423,7 +1434,7 @@ func (ds *Datastore) GetHostMDMProfilesExpectedForVerification(ctx context.Conte
 	}
 
 	switch host.Platform {
-	case "darwin", "ios", "ipados":
+	case "darwin", "ios", "ipados", "tvos":
 		return ds.getHostMDMAppleProfilesExpectedForVerification(ctx, teamID, host)
 	default:
 		return nil, fmt.Errorf("unsupported platform: %s", host.Platform)
@@ -1786,7 +1797,7 @@ WHERE
 
 	var stmt string
 	switch host.Platform {
-	case "darwin", "ios", "ipados":
+	case "darwin", "ios", "ipados", "tvos":
 		stmt = darwinStmt
 	case "windows":
 		stmt = windowsStmt
@@ -1823,7 +1834,7 @@ WHERE
 
 	var stmt string
 	switch host.Platform {
-	case "darwin", "ios", "ipados":
+	case "darwin", "ios", "ipados", "tvos":
 		stmt = darwinStmt
 	case "windows":
 		stmt = windowsStmt
@@ -2301,7 +2312,7 @@ FROM
 WHERE
 	h.uuid IN(?)
 	AND hda.deleted_at IS NULL
-	AND os.name IN ('macOS', 'iOS', 'iPadOS')`
+	AND os.name IN ('macOS', 'iOS', 'iPadOS', 'tvOS')`
 
 	stmt, args, err := sqlx.In(stmt, hostUUIDs)
 	if err != nil {
@@ -2438,6 +2449,11 @@ func (ds *Datastore) ResendHostMDMProfile(ctx context.Context, hostUUID string, 
 				return ctxerr.Wrap(ctx, err, "updating windows profiles status rollup after resend")
 			}
 		}
+		if r, ok := appleStatusRollupForTable(table); ok {
+			if err := r.refreshDB(ctx, tx, []string{hostUUID}, true); err != nil {
+				return ctxerr.Wrap(ctx, err, "updating apple status rollup after resend")
+			}
+		}
 
 		return nil
 	})
@@ -2468,7 +2484,7 @@ func (ds *Datastore) AreHostsConnectedToFleetMDM(ctx context.Context, hosts []*f
 	res := make(map[string]bool, len(hosts))
 	for _, h := range hosts {
 		switch h.Platform {
-		case "darwin", "ipados", "ios":
+		case "darwin", "ipados", "ios", "tvos":
 			appleUUIDs = append(appleUUIDs, h.UUID)
 		case "windows":
 			winUUIDs = append(winUUIDs, h.UUID)
@@ -2552,7 +2568,7 @@ func (ds *Datastore) IsHostConnectedToFleetMDM(ctx context.Context, host *fleet.
 	switch host.Platform {
 	case "windows":
 		return isWindowsHostConnectedToFleetMDM(ctx, ds.reader(ctx), host)
-	case "darwin", "ipados", "ios":
+	case "darwin", "ipados", "ios", "tvos":
 		return isAppleHostConnectedToFleetMDM(ctx, ds.reader(ctx), host)
 	case "android":
 		// Android hosts can only enroll via MDM
@@ -2719,7 +2735,8 @@ func (ds *Datastore) BatchResendMDMProfileToHosts(ctx context.Context, profileUU
 	updateStmt := fmt.Sprintf(`UPDATE %s SET status = NULL%s WHERE %s = ? AND status = ?`, table, setRetries, column)
 
 	var count int64
-	var windowsHostUUIDs []string
+	var rollupHostUUIDs []string
+	appleRollup, isApple := appleStatusRollupForTable(table)
 	err = ds.withRetryTxx(ctx, func(tx sqlx.ExtContext) error {
 		var secretEnrollmentIDs []uint
 		if table == "host_mdm_windows_profiles" {
@@ -2745,9 +2762,9 @@ func (ds *Datastore) BatchResendMDMProfileToHosts(ctx context.Context, profileUU
 		// writes, so it cannot miss a row the update touched; rows already NULL are harmless extras (the recompute is idempotent). The
 		// refresh itself is dispatched asynchronously after commit: the affected set scales with the fleet (a fleet-wide failed-profile
 		// resend touches every host), and a crash before it completes is healed by the hourly reconcile.
-		if table == "host_mdm_windows_profiles" {
-			if err := sqlx.SelectContext(ctx, tx, &windowsHostUUIDs,
-				`SELECT host_uuid FROM host_mdm_windows_profiles WHERE profile_uuid = ? AND status IS NULL`,
+		if table == "host_mdm_windows_profiles" || isApple {
+			if err := sqlx.SelectContext(ctx, tx, &rollupHostUUIDs,
+				fmt.Sprintf(`SELECT host_uuid FROM %s WHERE %s = ? AND status IS NULL`, table, column),
 				profileUUID); err != nil {
 				return ctxerr.Wrap(ctx, err, "selecting affected hosts for batch resend")
 			}
@@ -2755,7 +2772,11 @@ func (ds *Datastore) BatchResendMDMProfileToHosts(ctx context.Context, profileUU
 		return nil
 	})
 	if err == nil {
-		ds.dispatchWindowsProfilesStatusRollupRefresh(ctx, windowsHostUUIDs)
+		if isApple {
+			ds.dispatchAppleStatusRollupRefresh(ctx, appleRollup, rollupHostUUIDs)
+		} else {
+			ds.dispatchWindowsProfilesStatusRollupRefresh(ctx, rollupHostUUIDs)
+		}
 	}
 	return count, err
 }
@@ -2934,7 +2955,7 @@ FROM
 	hosts h
 	JOIN host_mdm_apple_profiles hmap ON h.uuid = hmap.host_uuid
 WHERE
-	platform IN ('darwin', 'ios', 'ipados') AND
+	platform IN ('darwin', 'ios', 'ipados', 'tvos') AND
 	hmap.profile_uuid = :profile_uuid AND
 	( hmap.status NOT IN (:status_verified, :status_verifying) OR hmap.operation_type = :operation_install )
 GROUP BY
@@ -3009,7 +3030,7 @@ FROM
 	hosts h
 	JOIN host_mdm_apple_declarations hmad ON h.uuid = hmad.host_uuid
 WHERE
-	h.platform IN ('darwin', 'ios', 'ipados') AND
+	h.platform IN ('darwin', 'ios', 'ipados', 'tvos') AND
 	( hmad.status NOT IN (:status_verified, :status_verifying) OR hmad.operation_type = :operation_install ) AND
 	hmad.declaration_uuid = :declaration_uuid
 GROUP BY
@@ -3606,15 +3627,20 @@ func (ds *Datastore) RenewMDMManagedCertificates(ctx context.Context) error {
 					return ctxerr.Wrap(ctx, err, "updating mdm managed certificates to renew")
 				}
 				// The rows above now have status NULL, which the summary reports as pending, so refresh
-				// the per-host Windows profile status rollup in the same transaction.
+				// the per-host profile status rollup in the same transaction.
+				hostUUIDs := make([]string, 0, len(hostCertsToRenew))
+				for _, hostCertToRenew := range hostCertsToRenew {
+					hostUUIDs = append(hostUUIDs, hostCertToRenew.HostUUID)
+				}
+				// This path only updates profile rows, so no rollup row can be orphaned.
 				if table == "host_mdm_windows_profiles" {
-					hostUUIDs := make([]string, 0, len(hostCertsToRenew))
-					for _, hostCertToRenew := range hostCertsToRenew {
-						hostUUIDs = append(hostUUIDs, hostCertToRenew.HostUUID)
-					}
-					// This path only updates profile rows, so no rollup row can be orphaned.
 					if err := updateWindowsProfilesStatusRollupDB(ctx, tx, hostUUIDs, true); err != nil {
 						return ctxerr.Wrap(ctx, err, "updating windows profiles status rollup after certificate renewal")
+					}
+				}
+				if r, ok := appleStatusRollupForTable(table); ok {
+					if err := r.refreshDB(ctx, tx, hostUUIDs, true); err != nil {
+						return ctxerr.Wrap(ctx, err, "updating apple status rollup after certificate renewal")
 					}
 				}
 				return nil
