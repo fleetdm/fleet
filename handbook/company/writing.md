@@ -4,44 +4,13 @@ This page outlines how to write for Fleet, including how to contribute to Fleet'
 
 Writing using the principles on this page ensures that content on fleetdm.com, the docs, and the handbook looks consistent.
 
-## If you read nothing else…
+## If you read nothing else
 
-…then read this:
-> 💬 "Read what you write.  Shorten it.  Repeat."
->
->            _[Fleet values | Empathy](https://fleetdm.com/handbook/company#empathy)_
-
-<br>
-
-And then, read this advice from the company's values and Fleet team members:
-> 💬 "They won't read 80% of what you write, so cut 80% of what your write to increase your odds."
->
->            _-[@mikermcneil](https://github.com/mikermcneil)_
-
-<br>
-
-> 💬 "Always list the most important thing first. (When you write something like a list of bullets, or sentences on a page.)"
->
->            _-[@sytses](https://gitlab.com/sytses) (paraphrased)_
-
-<br>
-
-> 💬 "Remove outdated content so your writing is trustworthy, and write simply so it is outsider friendly."
->
->            _-[Fleet values | Openness](https://fleetdm.com/handbook/company#openness)_
-
-<br>
-
-> 💬 "You can always go back and find it in the revision history if it really matters."
-> 
->
->            _-[@sytses](https://gitlab.com/sytses) (paraphrased)_
-
-<br>
-
-If you consistently apply the above advice to as much of your writing as possible, then you already outperform most writing on the internet and 75% of business correspondence at most companies.
-
-Now, on to the rest of the writing handbook!
+- "Read what you write. Shorten it. Repeat." —[Fleet values | Empathy](https://fleetdm.com/handbook/company#empathy)
+- "They won't read 80% of what you write, so cut 80% of what you write to increase your odds." —[@mikermcneil](https://github.com/mikermcneil)
+- "Always list the most important thing first. (When you write something like a list of bullets, or sentences on a page.)" —[@sytses](https://gitlab.com/sytses) (paraphrased)
+- "Remove outdated content so your writing is trustworthy, and write simply so it is outsider friendly." —[Fleet values | Openness](https://fleetdm.com/handbook/company#openness)
+- "You can always go back and find it in the revision history if it really matters." —[@sytses](https://gitlab.com/sytses) (paraphrased)
 
 
 ## Contributing to the handbook
