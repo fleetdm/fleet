@@ -547,6 +547,14 @@ func (s *integrationInstallTestSuite) TestSoftwareInstallerCustomHostVitals() {
 	s.Do("PUT", fmt.Sprintf("/api/latest/fleet/hosts/%d/custom_host_vitals/%d", host.ID, withValue),
 		fleet.SetHostCustomHostVitalValueRequest{Value: "A-123"}, http.StatusOK)
 
+	// another host's values must not leak into this host's scripts
+	otherHost := createOrbitEnrolledHost(t, "ubuntu", "installer-vitals-other", s.ds)
+	require.NoError(t, s.ds.AddHostsToTeam(ctx, fleet.NewAddHostsToTeamParams(&teamID, []uint{otherHost.ID})))
+	s.Do("PUT", fmt.Sprintf("/api/latest/fleet/hosts/%d/custom_host_vitals/%d", otherHost.ID, withValue),
+		fleet.SetHostCustomHostVitalValueRequest{Value: "B-456"}, http.StatusOK)
+	s.Do("PUT", fmt.Sprintf("/api/latest/fleet/hosts/%d/custom_host_vitals/%d", otherHost.ID, unset),
+		fleet.SetHostCustomHostVitalValueRequest{Value: "other-host-serial"}, http.StatusOK)
+
 	fetchDetails := func(installUUID string, wantStatus int) fleet.OrbitGetSoftwareInstallResponse {
 		var resp fleet.OrbitGetSoftwareInstallResponse
 		s.DoJSON("POST", "/api/fleet/orbit/software_install/details", fleet.OrbitGetSoftwareInstallRequest{
