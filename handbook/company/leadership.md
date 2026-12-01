@@ -187,6 +187,12 @@ At Fleet, we use the contact form to communicate with future team members. The D
 Department-specific interviewing instructions:
 - [Engineering](https://fleetdm.com/handbook/engineering#interview-a-developer-candidate)
 
+### Interviewing at Fleet
+
+1. Prepare interview questions, even if you are in an interview with multiple people from Fleet.
+2. Make sure you understand what that role is before the call. Your job as an interviewer is to make sure this person is the best possible fit out of all the candidates we could get for this role they're being hired for at Fleet. That's impossible and counterproductive if you don't understand what that role is, and what it entails, in visceral detail. Prepare by reading the job description. You're never interviewing someone for culture fit, no matter what. You were picked as an interviewer because someone thought you were one of the most important people to assess this at Fleet.
+3. Say no a lot.
+
 
 ## Consultants
 
@@ -257,7 +263,7 @@ Do you need to create a completely new role at Fleet? Use these steps to open up
     - `department`: The department of the proposed position.
     - `hiringManagerName`: The full name of this proposed position's hiring manager.
     - `hiringManagerGithubUsername`: The GitHub username of the proposed position's hiring manager. This is used to add the hiring manager as the open position page's maintainer.
-    - `hiringManagerLinkedInUrl`: The url of the hiring manager's LinkedIn profile. People applying for this position will be asked to reach out to the manager on LinkedIn.
+    - `hiringManagerLinkedInUrl`: The URL of the hiring manager's LinkedIn profile. People applying for this position will be asked to reach out to the manager on LinkedIn.
     - `responsibilities`: A Markdown list of the responsibilities of this proposed position.
     - `experience`: A Markdown list of the experience that applicants should have when applying for the proposed position.
   - If needed, you can override the default compensation range ($48,000 - $480,000) in the open position template page by adding a `onTargetEarnings` value to the open position. If provided, `onTargetEarnings` values should be a string containing the salary range for the proposed position.

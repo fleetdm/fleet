@@ -491,6 +491,14 @@ func (i *wingetIngester) ingestOne(ctx context.Context, input inputApp) (*mainta
 	if err != nil {
 		return nil, ctxerr.Wrap(ctx, err, "creating patch policy")
 	}
+	// Devin Desktop upgrades the machine-wide Windsurf install in place (same Inno AppId), so a
+	// host still registering "Windsurf" is outdated. The exists query stays on "Devin" so that
+	// automatic install also targets those hosts.
+	if input.Slug == "devin-desktop/windows" {
+		out.Queries.Patched = fmt.Sprintf(
+			"SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE publisher = 'Codeium' AND (name = 'Windsurf' OR (name = 'Devin' AND version_compare(version, '%s') < 0)));",
+			escapeSQLParam(patchVersion))
+	}
 
 	out.Queries.Open, err = windowsOpenQuery(out.Name, input.OpenProcessNames, input.OpenProcessNamePrefix)
 	if err != nil {

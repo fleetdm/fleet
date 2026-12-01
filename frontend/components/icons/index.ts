@@ -20,6 +20,7 @@ import Copy from "./Copy";
 import Disable from "./Disable";
 import Download from "./Download";
 import Error from "./Error";
+import ErrorOutline from "./ErrorOutline";
 import ExternalLink from "./ExternalLink";
 import Eye from "./Eye";
 import EyeSlash from "./EyeSlash";
@@ -105,6 +106,7 @@ export const ICON_MAP = {
   "success-filled": SuccessFilled,
   pending: Pending,
   error: Error,
+  "error-outline": ErrorOutline,
   warning: Warning,
   clock: Clock,
   darwin: Apple,
