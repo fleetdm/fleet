@@ -1734,6 +1734,8 @@ module.exports = {
               if(!_.isObject(faqItem) || !_.isString(faqItem.question) || !faqItem.question.trim() || !_.isString(faqItem.answer) || !faqItem.answer.trim()) {
                 throw new Error(`Could not build MDM command library configuration from YAML. A command (${command.name}) has an FAQ item that is missing a "question" or "answer" value. To resolve, make sure every item in this command's faq has a question and an answer, and try running this script again.`);
               }
+              // Questions are rendered as plain text (in the accordion header and structured data), so drop any Markdown code formatting. This happens before the mustache check, since removing backticks can join braces (e.g. {`{x}`}).
+              faqItem.question = faqItem.question.replace(/`/g, '').trim();
               // The page is mounted by Vue, so mustache syntax would be interpreted as a template expression.
               if(faqItem.question.match(/{{|}}/) || faqItem.answer.match(/{{|}}/)) {
                 throw new Error(`Could not build MDM command library configuration from YAML. An FAQ item for a command (${command.name}) contains Vue template syntax ({{ or }}). To resolve, remove the curly braces from the "${faqItem.question}" FAQ item and try running this script again.`);
@@ -1745,8 +1747,6 @@ module.exports = {
               faqItem.answerHtml = await sails.helpers.strings.toHtml.with({mdString: faqItem.answer, addIdsToHeadings: false});
               // A plain-text version of the answer for the FAQPage structured data.
               faqItem.answerText = _.unescape(faqItem.answerHtml.replace(/<[^>]+>/g, ' ')).replace(/\s+/g, ' ').replace(/\s([.,;:!?)])/g, '$1').replace(/\(\s/g, '(').trim();
-              // Questions are rendered as plain text (in the accordion header and structured data), so drop any Markdown code formatting.
-              faqItem.question = faqItem.question.replace(/`/g, '').trim();
               delete faqItem.answer;
             }
           }//ﬁ
