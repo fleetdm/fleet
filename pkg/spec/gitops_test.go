@@ -3171,19 +3171,135 @@ func TestExpandBaseItems(t *testing.T) {
 		requireErrorContains(t, errs, `no "path" or "paths" field`)
 	})
 
-	t.Run("no_matches_warning", func(t *testing.T) {
+	// An existing but empty directory is a valid starting point (e.g. the
+	// `fleetctl new` scaffold globs over .gitkeep-only folders), so it only warns.
+	t.Run("no_matches_existing_dir_warning", func(t *testing.T) {
 		t.Parallel()
 		dir := t.TempDir()
+		require.NoError(t, os.MkdirAll(filepath.Join(dir, "platforms", "macos", "reports"), 0o755))
+		for _, pattern := range []string{
+			"*.yml",
+			"platforms/*/reports/*.yml",
+			"platforms/**/reports/*.yml",
+			"platforms/**/*.yml",
+		} {
+			var warnings []string
+			logFn := func(format string, args ...any) {
+				warnings = append(warnings, fmt.Sprintf(format, args...))
+			}
+			items := []fleet.BaseItem{{Paths: new(pattern)}}
+			result, errs := expandBaseItems(items, dir, "test", GlobExpandOptions{LogFn: logFn})
+			require.Empty(t, errs, pattern)
+			assert.Empty(t, result, pattern)
+			require.Len(t, warnings, 1, pattern)
+			assert.Contains(t, warnings[0], "matched no test", pattern)
+		}
+	})
+
+	t.Run("no_matches_missing_dir_error", func(t *testing.T) {
+		t.Parallel()
+		dir := t.TempDir()
+		require.NoError(t, os.MkdirAll(filepath.Join(dir, "platforms", "macos", "reports"), 0o755))
+		for _, pattern := range []string{
+			"wrong-dir/reports/*.yml",
+			"wrong-dir/**/*.yml",
+			"../" + filepath.Base(dir) + "-missing/*.yml",
+			"platforms/macos/reprots/*.yml",
+			"platforms/*/reprots/*.yml",
+			"platforms/**/reprots/*.yml",
+			"platfroms/*/reports/*.yml",
+		} {
+			var warnings []string
+			logFn := func(format string, args ...any) {
+				warnings = append(warnings, fmt.Sprintf(format, args...))
+			}
+			items := []fleet.BaseItem{{Paths: new(pattern)}}
+			result, errs := expandBaseItems(items, dir, "test", GlobExpandOptions{LogFn: logFn})
+			require.Len(t, errs, 1, pattern)
+			assert.Contains(t, errs[0].Error(), fmt.Sprintf(`test "paths" %q matched no files`, pattern))
+			assert.Contains(t, errs[0].Error(), "no directory matches", pattern)
+			assert.Empty(t, result, pattern)
+			assert.Empty(t, warnings, pattern)
+		}
+	})
+
+	// A brace group can span the last separator, so each alternative's own
+	// directory is checked.
+	t.Run("no_matches_brace_alternatives", func(t *testing.T) {
+		t.Parallel()
+		dir := t.TempDir()
+		require.NoError(t, os.MkdirAll(filepath.Join(dir, "platforms", "macos", "reports"), 0o755))
+		for pattern, wantErr := range map[string]bool{
+			"{platforms/macos/reports/*.yml,policies/*.yml}":    false,
+			"{policies/*.yml,platforms/macos/reports/*.yml}":    false,
+			"platforms/macos/{policies/*.yml,reports/*.yml}":    false,
+			"platforms/{windows,macos}/{reports/*.yml,x/*.yml}": false,
+			"platforms/[m{]acos/{policies/*.yml,reports/*.yml}": false,
+			"{policies/*.yml,platforms/macos/reprots/*.yml}":    true,
+			"platforms/macos/{policies/*.yml,reprots/*.yml}":    true,
+			"platforms/{windows,linux}/{reports/*.yml,x/*.yml}": true,
+		} {
+			var warnings []string
+			logFn := func(format string, args ...any) {
+				warnings = append(warnings, fmt.Sprintf(format, args...))
+			}
+			items := []fleet.BaseItem{{Paths: new(pattern)}}
+			result, errs := expandBaseItems(items, dir, "test", GlobExpandOptions{LogFn: logFn})
+			assert.Empty(t, result, pattern)
+			if wantErr {
+				require.Len(t, errs, 1, pattern)
+				assert.Contains(t, errs[0].Error(), "no directory matches", pattern)
+				assert.Empty(t, warnings, pattern)
+				continue
+			}
+			require.Empty(t, errs, pattern)
+			require.Len(t, warnings, 1, pattern)
+			assert.Contains(t, warnings[0], "matched no test", pattern)
+		}
+	})
+
+	t.Run("no_matches_base_is_file_error", func(t *testing.T) {
+		t.Parallel()
+		dir := t.TempDir()
+		require.NoError(t, os.WriteFile(filepath.Join(dir, "reports"), []byte(""), 0o644))
+		items := []fleet.BaseItem{{Paths: new("reports/*.yml")}}
+		_, errs := expandBaseItems(items, dir, "test", GlobExpandOptions{})
+		require.Len(t, errs, 1)
+		assert.Contains(t, errs[0].Error(), "no directory matches")
+	})
+
+	t.Run("all_matches_filtered_out_warning", func(t *testing.T) {
+		t.Parallel()
+		dir := t.TempDir()
+		require.NoError(t, os.WriteFile(filepath.Join(dir, "notes.txt"), []byte(""), 0o644))
+		require.NoError(t, os.WriteFile(filepath.Join(dir, ".gitkeep"), []byte(""), 0o644))
 		var warnings []string
 		logFn := func(format string, args ...any) {
 			warnings = append(warnings, fmt.Sprintf(format, args...))
 		}
-		items := []fleet.BaseItem{{Paths: ptr.String("*.yml")}} //nolint:modernize
+		items := []fleet.BaseItem{{Paths: new("*")}}
 		result, errs := expandBaseItems(items, dir, "test", GlobExpandOptions{LogFn: logFn})
 		require.Empty(t, errs)
 		assert.Empty(t, result)
-		require.Len(t, warnings, 1)
-		assert.Contains(t, warnings[0], "matched no test")
+		require.Len(t, warnings, 3)
+		assert.Contains(t, warnings[2], "matched no test")
+	})
+
+	t.Run("mixed_path_and_missing_dir_paths_error", func(t *testing.T) {
+		t.Parallel()
+		dir := t.TempDir()
+		require.NoError(t, os.WriteFile(filepath.Join(dir, "single.yml"), []byte(""), 0o644))
+		items := []fleet.BaseItem{
+			{Path: new("single.yml")},
+			{Paths: new("wrong-dir/*.yml")},
+			{Paths: new("also-missing/*.yml")},
+		}
+		result, errs := expandBaseItems(items, dir, "test", GlobExpandOptions{})
+		require.Len(t, errs, 2)
+		assert.Contains(t, errs[0].Error(), `"wrong-dir/*.yml"`)
+		assert.Contains(t, errs[1].Error(), `"also-missing/*.yml"`)
+		require.Len(t, result, 1)
+		assert.Equal(t, filepath.Join(dir, "single.yml"), *result[0].Path)
 	})
 
 	t.Run("duplicate_basenames_error", func(t *testing.T) {
@@ -3271,6 +3387,24 @@ func TestExpandBaseItems(t *testing.T) {
 	})
 }
 
+func TestExpandBraceAlternatives(t *testing.T) {
+	t.Parallel()
+	for pattern, want := range map[string][]string{
+		"reports/*.yml":     {"reports/*.yml"},
+		"{a/*.yml,b/*.yml}": {"a/*.yml", "b/*.yml"},
+		"{a,b}/{c,d}.yml":   {"a/c.yml", "a/d.yml", "b/c.yml", "b/d.yml"},
+		"{a,{b,c}/x}.yml":   {"a.yml", "b/x.yml", "c/x.yml"},
+		`\{a,b}/*.yml`:      {`\{a,b}/*.yml`},
+		"{a,b/*.yml":        {"{a,b/*.yml"},
+		"a}/{b,}*.yml":      {"a}/b*.yml", "a}/*.yml"},
+		"[a{]/{b,c}.yml":    {"[a{]/b.yml", "[a{]/c.yml"},
+		`[\]{]/{b,c}.yml`:   {`[\]{]/b.yml`, `[\]{]/c.yml`},
+		"[a/{b,c}.yml":      {"[a/b.yml", "[a/c.yml"},
+	} {
+		assert.Equal(t, want, expandBraceAlternatives(pattern), pattern)
+	}
+}
+
 func TestResolveScriptPaths(t *testing.T) {
 	t.Parallel()
 
@@ -3315,6 +3449,14 @@ func TestResolveScriptPaths(t *testing.T) {
 			got = append(got, filepath.Base(*r.Path))
 		}
 		assert.Equal(t, []string{"a.sh", "b.ps1", "c.py"}, got)
+	})
+
+	t.Run("glob_missing_dir_errors", func(t *testing.T) {
+		t.Parallel()
+		items := []fleet.BaseItem{{Paths: new("wrong-dir/*.sh")}}
+		_, errs := resolveScriptPaths(items, t.TempDir(), nopLogf)
+		require.Len(t, errs, 1)
+		assert.Contains(t, errs[0].Error(), `script "paths" "wrong-dir/*.sh" matched no files`)
 	})
 
 	t.Run("inline_not_allowed", func(t *testing.T) {
@@ -3396,6 +3538,28 @@ func TestLabelsIgnoredInNoTeamFile(t *testing.T) {
 
 		assert.Contains(t, strings.Join(logMessages, "\n"), "'labels' is not supported in unassigned.yml")
 	})
+}
+
+func TestParsePoliciesPathLabelFilters(t *testing.T) {
+	dir := t.TempDir()
+	const policy = "- name: FilePolicy\n  query: SELECT 1\n  labels_include_any: [Production]\n"
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "policy.yml"), []byte(policy), 0o644))
+	for _, key := range []string{"labels_include_any", "labels_exclude_any"} {
+		for _, entry := range []string{"path: policy.yml", "paths: '*.yml'"} {
+			t.Run(key+"/"+entry, func(t *testing.T) {
+				top := yamlToRawJSON(t, "policies:\n  - "+entry+"\n    "+key+": [Production]\n")
+				err := parsePolicies(top, &GitOps{}, dir, nopLogf, "fleet.yml", nil)
+				require.ErrorContains(t, err.ErrorOrNil(), key)
+				require.ErrorContains(t, err.ErrorOrNil(), "policy file")
+			})
+		}
+	}
+	result := &GitOps{}
+	top := yamlToRawJSON(t, "policies:\n  - path: policy.yml\n")
+	err := parsePolicies(top, result, dir, nopLogf, "fleet.yml", nil)
+	require.NoError(t, err.ErrorOrNil())
+	require.Len(t, result.Policies, 1)
+	require.Equal(t, []string{"Production"}, result.Policies[0].LabelsIncludeAny)
 }
 
 func TestParsePoliciesGlob(t *testing.T) {
@@ -3491,6 +3655,26 @@ reports:
 		require.Len(t, result.Queries, 2)
 		assert.Equal(t, "ReportA", result.Queries[0].Name)
 		assert.Equal(t, "ReportB", result.Queries[1].Name)
+	})
+
+	// A typo'd directory must fail instead of parsing to zero reports, which
+	// would make GitOps delete every existing report.
+	t.Run("glob_missing_dir_errors", func(t *testing.T) {
+		t.Parallel()
+		dir := t.TempDir()
+		require.NoError(t, os.MkdirAll(filepath.Join(dir, "fleets"), 0o755))
+		require.NoError(t, os.MkdirAll(filepath.Join(dir, "platforms", "macos", "reports"), 0o755))
+		require.NoError(t, os.WriteFile(filepath.Join(dir, "platforms", "macos", "reports", "a.yml"), []byte("- name: ReportA\n  query: SELECT 1;\n"), 0o644))
+
+		top := yamlToRawJSON(t, `
+reports:
+  - paths: "../platforms/*/reprots/*.yml"
+`)
+		teamName := "TestTeam"
+		result := &GitOps{TeamName: &teamName}
+		multiErr := parseReports(top, result, filepath.Join(dir, "fleets"), nopLogf, "test.yml", nil)
+		require.Error(t, multiErr.ErrorOrNil())
+		assert.ErrorContains(t, multiErr, `report "paths" "../platforms/*/reprots/*.yml" matched no files`)
 	})
 }
 
@@ -6664,8 +6848,37 @@ policies:
     install_software: true
     force_patch: true
 `,
-			wantErrs: []string{`Couldn't apply policy "Chrome up to date": If "force_patch" is true, "install_software" can't be set.`},
+			wantErrs: []string{`Couldn't apply policy "Chrome up to date": If "force_patch" is set, "install_software" can't be set.`},
 			wantLog:  `[!] The "policies.install_software" key is deprecated. Use "policies.force_patch" instead.`,
+		},
+		{
+			name:     "install_software true with force_patch false is rejected",
+			software: fmaSoftware,
+			policies: `
+policies:
+  - name: Chrome up to date
+    type: patch
+    platform: darwin
+    fleet_maintained_app_slug: google-chrome/darwin
+    install_software: true
+    force_patch: false
+`,
+			wantErrs: []string{`Couldn't apply policy "Chrome up to date": If "force_patch" is set, "install_software" can't be set.`},
+		},
+		{
+			name:     "install_software true with force_patch false and patch_when_closed is rejected",
+			software: fmaSoftware,
+			policies: `
+policies:
+  - name: Chrome up to date
+    type: patch
+    platform: darwin
+    fleet_maintained_app_slug: google-chrome/darwin
+    install_software: true
+    force_patch: false
+    patch_when_closed: true
+`,
+			wantErrs: []string{`Couldn't apply policy "Chrome up to date": If "force_patch" is set, "install_software" can't be set.`},
 		},
 		{
 			name:     "install_software false together with notify_before_patching is rejected",
@@ -6681,6 +6894,21 @@ policies:
 `,
 			wantErrs:     []string{`Couldn't apply policy "Chrome up to date": If "notify_before_patching" is true, "install_software" can't be set to false.`},
 			unwantedErrs: []string{"fleet-5-upgrade"},
+		},
+		{
+			name:     "install_software false with force_patch false is allowed",
+			software: fmaSoftware,
+			policies: `
+policies:
+  - name: Chrome up to date
+    type: patch
+    platform: darwin
+    fleet_maintained_app_slug: google-chrome/darwin
+    install_software: false
+    force_patch: false
+`,
+			wantCA:         new(false),
+			wantForcePatch: new(false),
 		},
 		{
 			name:     "install_software false alone on a patch policy applies as report only and logs the deprecation warning",

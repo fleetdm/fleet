@@ -1,6 +1,7 @@
 package fleetctl
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/json"
@@ -41,6 +42,7 @@ import (
 	"github.com/jmoiron/sqlx"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"github.com/urfave/cli/v2"
 )
 
 const (
@@ -10587,4 +10589,75 @@ reports:
 	require.Equal(t, uint(50), softwareTitleIDsByPolicyName["Install software other app policy"])
 	// Set force_patch, the policy should install its own app.
 	require.Equal(t, uint(80), softwareTitleIDsByPolicyName["Force patch policy"])
+}
+
+func TestGitOpsRedactsExpandedSecretsInOutput(t *testing.T) {
+	// Cannot t.Parallel() — RunServerWithMockedDS sets environment variables.
+	license := &fleet.LicenseInfo{Tier: fleet.TierPremium, Expiration: time.Now().Add(24 * time.Hour)}
+	_, ds := testing_utils.RunServerWithMockedDS(t, &service.TestServerOpts{
+		License:       license,
+		KeyValueStore: testing_utils.NewMemKeyValueStore(),
+	})
+	setupEmptyGitOpsMocks(ds)
+	ds.AppConfigFunc = func(ctx context.Context) (*fleet.AppConfig, error) {
+		return &fleet.AppConfig{MDM: fleet.MDM{EnabledAndConfigured: true}}, nil
+	}
+	ds.TeamByNameFunc = func(ctx context.Context, name string) (*fleet.Team, error) { return nil, &notFoundError{} }
+	ds.TeamByFilenameFunc = func(ctx context.Context, filename string) (*fleet.Team, error) {
+		return nil, &notFoundError{}
+	}
+
+	const secret = "FAKE-SECRET-139-e3b0c442"
+	t.Setenv("FLEET_SECRET_X", secret)
+
+	dir := t.TempDir()
+	profile := `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>PayloadContent</key>
+	<array/>
+	<key>PayloadDisplayName</key>
+	<string>Leaky</string>
+	<key>PayloadIdentifier</key>
+	<string>com.example.leaky</string>
+	<key>PayloadType</key>
+	<string>$FLEET_SECRET_X</string>
+	<key>PayloadUUID</key>
+	<string>5A1F2C4E-6B7D-4E8F-9A0B-1C2D3E4F5A6B</string>
+	<key>PayloadVersion</key>
+	<integer>1</integer>
+</dict>
+</plist>`
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "p.mobileconfig"), []byte(profile), 0o644))
+	fleetFile := filepath.Join(dir, "fleet.yml")
+	require.NoError(t, os.WriteFile(fleetFile, []byte(`name: Leaky Fleet
+controls:
+  apple_settings:
+    configuration_profiles:
+      - path: ./p.mobileconfig
+reports:
+policies:
+agent_options:
+software:
+settings:
+  secrets:
+    - secret: enroll
+`), 0o644))
+
+	// Print the returned error the way cmd/fleetctl/main.go's exitErrHandler does.
+	var stdout, stderr bytes.Buffer
+	app := CreateApp(nil, &stdout, &stderr, func(c *cli.Context, err error) {
+		if err != nil {
+			_, _ = fmt.Fprintf(c.App.ErrWriter, "Error: %+v\n", err)
+		}
+	})
+	args := []string{"", "gitops", "-f", fleetFile, "--dry-run"}
+	StashRawArgs(app, args)
+	require.Error(t, app.Run(args))
+
+	out := stdout.String() + stderr.String()
+	require.Contains(t, out, "skipping profile")
+	require.Contains(t, out, "Couldn't edit apple_settings.configuration_profiles (p.mobileconfig): invalid PayloadType: [redacted]")
+	require.NotContains(t, out, secret)
 }

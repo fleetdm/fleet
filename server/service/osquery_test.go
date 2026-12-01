@@ -6780,9 +6780,9 @@ func TestProcessSoftwareForNewlyFailingPoliciesContinuousCooldown(t *testing.T) 
 	installed := fleet.SoftwareInstalled
 	failedInstall := fleet.SoftwareInstallFailed
 
-	setLastInstall := func(status *fleet.SoftwareInstallerStatus, updatedAt time.Time) {
+	setLastInstall := func(status *fleet.SoftwareInstallerStatus, installedAt time.Time) {
 		ds.GetHostLastInstallDataFunc = func(ctx context.Context, hostID, installerID uint) (*fleet.HostLastInstallData, error) {
-			return &fleet.HostLastInstallData{ExecutionID: "prev-exec", Status: status, UpdatedAt: updatedAt}, nil
+			return &fleet.HostLastInstallData{ExecutionID: "prev-exec", Status: status, ExecutionStatus: status, CreatedAt: installedAt, UpdatedAt: installedAt}, nil
 		}
 	}
 
@@ -6824,6 +6824,23 @@ func TestProcessSoftwareForNewlyFailingPoliciesContinuousCooldown(t *testing.T) 
 	}
 	require.NoError(t, svcImpl.processSoftwareForNewlyFailingPolicies(ctx, hostID, nil, "darwin", &orbitKey, "", failing, noNewlyFailing))
 	require.True(t, insertCalled, "install should fire when there is no prior install")
+
+	// Continuous re-fire with a recent successful install that was later marked removed => throttled.
+	insertCalled = false
+	ds.GetHostLastInstallDataFunc = func(ctx context.Context, hostID, installerID uint) (*fleet.HostLastInstallData, error) {
+		return &fleet.HostLastInstallData{ExecutionID: "prev-exec", ExecutionStatus: &installed, CreatedAt: now.Add(-10 * time.Minute), UpdatedAt: now.Add(-1 * time.Minute)}, nil
+	}
+	require.NoError(t, svcImpl.processSoftwareForNewlyFailingPolicies(ctx, hostID, nil, "darwin", &orbitKey, "", failing, noNewlyFailing))
+	require.False(t, insertCalled, "continuous install should be throttled when the recent install was marked removed")
+
+	// Continuous re-fire with a recent successful install of a package that was replaced after it => fires.
+	insertCalled = false
+	setLastInstall(&installed, now.Add(-10*time.Minute))
+	ds.GetSoftwareInstallerMetadataByIDFunc = func(ctx context.Context, id uint) (*fleet.SoftwareInstaller, error) {
+		return &fleet.SoftwareInstaller{InstallerID: installerID, TitleID: &titleID, Platform: "darwin", UploadedAt: now.Add(-5 * time.Minute)}, nil
+	}
+	require.NoError(t, svcImpl.processSoftwareForNewlyFailingPolicies(ctx, hostID, nil, "darwin", &orbitKey, "", failing, noNewlyFailing))
+	require.True(t, insertCalled, "continuous install should fire when the package was replaced after the recent install")
 }
 
 // TestProcessVPPForNewlyFailingPoliciesContinuousCooldown is the VPP analog of

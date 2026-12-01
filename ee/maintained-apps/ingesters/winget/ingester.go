@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 
 	maintained_apps "github.com/fleetdm/fleet/v4/ee/maintained-apps"
 	external_refs "github.com/fleetdm/fleet/v4/ee/maintained-apps/ingesters/winget/external_refs"
@@ -47,6 +48,9 @@ func IngestApps(ctx context.Context, logger *slog.Logger, inputsPath string, slu
 		githubClient: githubClient,
 		ghClientOpts: opts,
 		logger:       logger,
+		// Vendor installers can be over 1 GB, so there's no whole-response timeout.
+		vendorClient: fleethttp.NewClient(fleethttp.WithNoTimeout(), fleethttp.WithResponseHeaderTimeout(time.Minute)),
+		outputPath:   maintained_apps.OutputPath,
 	}
 
 	for _, f := range files {
@@ -81,8 +85,8 @@ func IngestApps(ctx context.Context, logger *slog.Logger, inputsPath string, slu
 			return nil, ctxerr.NewWithData(ctx, "missing name for app", map[string]any{"file_name": f.Name()})
 		}
 
-		if input.PackageIdentifier == "" {
-			return nil, ctxerr.NewWithData(ctx, "missing package identifier for app", map[string]any{"file_name": f.Name()})
+		if err := validateSource(input); err != nil {
+			return nil, ctxerr.WrapWithData(ctx, err, "invalid app input", map[string]any{"file_name": f.Name()})
 		}
 
 		if slugFilter != "" && !strings.Contains(input.Slug, slugFilter) {
@@ -94,9 +98,9 @@ func IngestApps(ctx context.Context, logger *slog.Logger, inputsPath string, slu
 		outApp, err := i.ingestOne(ctx, input)
 		if err != nil {
 			// skip throttled apps; they'll be retried on the next scheduled run
-			if isTransientGitHubError(err) {
+			if isTransientGitHubError(err) || isTransientVendorError(err) {
 				skippedApps++
-				logger.WarnContext(ctx, "skipping app: GitHub rate-limited its ingestion; it will be retried on the next scheduled run",
+				logger.WarnContext(ctx, "skipping app: its upstream source rate-limited or failed transiently; it will be retried on the next scheduled run",
 					"name", input.Name, "err", err)
 				continue
 			}
@@ -107,7 +111,7 @@ func IngestApps(ctx context.Context, logger *slog.Logger, inputsPath string, slu
 	}
 
 	if skippedApps > 0 {
-		logger.WarnContext(ctx, "some winget apps were skipped due to GitHub rate limiting", "count", skippedApps)
+		logger.WarnContext(ctx, "some winget apps were skipped due to upstream rate limiting or transient errors", "count", skippedApps)
 	}
 
 	return manifestApps, nil
@@ -133,6 +137,9 @@ type wingetIngester struct {
 	// dependencyManifests caches the manifests of runtimes many apps depend on.
 	dependencyManifests map[string]installerManifest
 	logger              *slog.Logger
+	vendorClient        *http.Client
+	// outputPath holds the current outputs, so an unchanged vendor installer isn't downloaded again.
+	outputPath string
 }
 
 // wingetVersionManifestDirs keeps only subdirectory entries whose names look like winget
@@ -244,10 +251,11 @@ func (i *wingetIngester) latestInstallerManifest(ctx context.Context, packageIde
 	})
 }
 
-func (i *wingetIngester) ingestOne(ctx context.Context, input inputApp) (*maintained_apps.FMAManifestApp, error) {
+// wingetManifests reads the newest installer and en-US locale manifests for the app's winget package.
+func (i *wingetIngester) wingetManifests(ctx context.Context, input inputApp) (installerManifest, localeManifest, error) {
 	m, versionPath, err := i.latestInstallerManifest(ctx, input.PackageIdentifier)
 	if err != nil {
-		return nil, err
+		return installerManifest{}, localeManifest{}, err
 	}
 
 	localeManifestPath := path.Join(versionPath, fmt.Sprintf("%s.locale.en-US.yaml", input.PackageIdentifier))
@@ -258,17 +266,30 @@ func (i *wingetIngester) ingestOne(ctx context.Context, input inputApp) (*mainta
 		i.ghClientOpts,
 	)
 	if err != nil {
-		return nil, ctxerr.Wrap(ctx, err, "getting winget manifest locale file contents")
+		return installerManifest{}, localeManifest{}, ctxerr.Wrap(ctx, err, "getting winget manifest locale file contents")
 	}
 
 	contents, err := fileContents.GetContent()
 	if err != nil {
-		return nil, ctxerr.Wrap(ctx, err, "getting locale manifest contents")
+		return installerManifest{}, localeManifest{}, ctxerr.Wrap(ctx, err, "getting locale manifest contents")
 	}
 
 	var l localeManifest
 	if err := yaml.Unmarshal([]byte(contents), &l); err != nil {
-		return nil, ctxerr.Wrap(ctx, err, "unmarshaling winget locale manifest")
+		return installerManifest{}, localeManifest{}, ctxerr.Wrap(ctx, err, "unmarshaling winget locale manifest")
+	}
+
+	return m, l, nil
+}
+
+func (i *wingetIngester) ingestOne(ctx context.Context, input inputApp) (*maintained_apps.FMAManifestApp, error) {
+	fetchManifests := i.wingetManifests
+	if input.LatestInstallerURL != "" {
+		fetchManifests = i.vendorManifests
+	}
+	m, l, err := fetchManifests(ctx, input)
+	if err != nil {
+		return nil, err
 	}
 
 	var out maintained_apps.FMAManifestApp
@@ -507,6 +528,14 @@ func (i *wingetIngester) ingestOne(ctx context.Context, input inputApp) (*mainta
 	if err != nil {
 		return nil, ctxerr.Wrap(ctx, err, "creating patch policy")
 	}
+	// Devin Desktop upgrades the machine-wide Windsurf install in place (same Inno AppId), so a
+	// host still registering "Windsurf" is outdated. The exists query stays on "Devin" so that
+	// automatic install also targets those hosts.
+	if input.Slug == "devin-desktop/windows" {
+		out.Queries.Patched = fmt.Sprintf(
+			"SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE publisher = 'Codeium' AND (name = 'Windsurf' OR (name = 'Devin' AND version_compare(version, '%s') < 0)));",
+			escapeSQLParam(patchVersion))
+	}
 
 	out.Queries.Open, err = windowsOpenQuery(out.Name, input.OpenProcessNames, input.OpenProcessNamePrefix)
 	if err != nil {
@@ -732,6 +761,11 @@ type inputApp struct {
 	// PackageIdentifier is the identifier used by winget. It's composed of a vendor part (e.g.
 	// AgileBits) and an app part (e.g. 1Password), joined by a "."
 	PackageIdentifier string `json:"package_identifier"`
+	// LatestInstallerURL replaces winget as the source for apps whose winget package
+	// stopped updating: a vendor link that redirects to the current versioned msi or exe.
+	// The version is the installer's ProductVersion, and a new release is picked up when
+	// the redirect target changes. Set it instead of PackageIdentifier.
+	LatestInstallerURL string `json:"latest_installer_url"`
 	// The value matching programs.name for the primary app package in osquery
 	UniqueIdentifier    string     `json:"unique_identifier"`
 	InstallScriptPath   string     `json:"install_script_path"`
