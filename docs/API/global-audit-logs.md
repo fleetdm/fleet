@@ -1641,8 +1641,6 @@ This activity contains the following fields:
 
 ```json
 {
-  "team_id": 5,
-  "team_name": "Apple TVs",
   "fleet_id": 5,
   "fleet_name": "Apple TVs",
   "minimum_version": "26.1",
