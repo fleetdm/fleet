@@ -70,10 +70,17 @@ describe("SoftwareLibraryTableConfig", () => {
 
   describe("Library version column", () => {
     const render = createCustomRenderer({ withBackendMock: true });
-    const libraryVersionCol = headers.find((h) => h.id === "library_version");
-    const LibraryVersionCell = libraryVersionCol?.Cell as React.ComponentType<{
-      row: { original: ReturnType<typeof createMockSoftwareTitle> };
-    }>;
+    // The Library version column is identified by `id` (not `accessor`), so
+    // its union-type doesn't expose `Cell` directly — cast through `unknown`
+    // to pull the render function out for a focused unit test.
+    const libraryVersionCol = (headers.find(
+      (h) => h.id === "library_version"
+    ) as unknown) as {
+      Cell: React.ComponentType<{
+        row: { original: ReturnType<typeof createMockSoftwareTitle> };
+      }>;
+    };
+    const LibraryVersionCell = libraryVersionCol.Cell;
 
     it("renders 'Latest' for Microsoft Store (Windows) app store titles", () => {
       const title = createMockSoftwareTitle({
@@ -89,9 +96,7 @@ describe("SoftwareLibraryTableConfig", () => {
     it("renders the raw store version for Apple VPP titles", () => {
       const title = createMockSoftwareTitle({
         packages: null,
-        app_store_apps: [
-          createMockAppStoreAppVersionIos({ version: "1.2.3" }),
-        ],
+        app_store_apps: [createMockAppStoreAppVersionIos({ version: "1.2.3" })],
       });
       render(<LibraryVersionCell row={{ original: title }} />);
       expect(screen.getByText("1.2.3")).toBeInTheDocument();

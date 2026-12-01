@@ -1510,7 +1510,7 @@ export const isAndroidSoftwareSource = (source: string) =>
  * in the future; the helper itself only checks platform so callers that
  * receive trimmed Library-list rows (which can omit `app_store_id`) still
  * resolve correctly. */
-export const isWindowsStoreApp = (
+export const isMsStoreApp = (
   candidate?: { platform?: string } | null
 ): boolean => candidate?.platform === "windows";
 

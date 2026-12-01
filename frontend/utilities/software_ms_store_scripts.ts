@@ -1,6 +1,6 @@
-// Mirror of server/mdm/msstore/scripts/*.ps1 in Carlo's BE PR #60233. Keep in sync: the server
-// embeds those files with //go:embed and substitutes $MICROSOFT_STORE_ID + $PACKAGE_ID at install
-// time via msstore.SubstituteStoreVariables. The admin edits this template; the live variables are
+// Mirror of server/mdm/msstore/scripts/*.ps1. Keep in sync: the server embeds those files with
+// //go:embed and substitutes $MICROSOFT_STORE_ID + $PACKAGE_ID at install time via
+// msstore.SubstituteStoreVariables. The admin edits this template; the live variables are
 // filled in on the host, not in the UI.
 
 // @ts-ignore

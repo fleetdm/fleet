@@ -9,7 +9,7 @@ import { notify } from "components/ToastNotification";
 import useFormValidation, { IFormErrors } from "hooks/useFormValidation";
 import useGitOpsMode from "hooks/useGitOpsMode";
 import { ILabelSummary } from "interfaces/label";
-import { IAppStoreAppVersion, isWindowsStoreApp } from "interfaces/software";
+import { IAppStoreAppVersion, isMsStoreApp } from "interfaces/software";
 import CategoriesEndUserExperienceModal from "pages/SoftwarePage/components/modals/CategoriesEndUserExperienceModal";
 import {
   buildLabelsForPayload,
@@ -61,7 +61,6 @@ const EditVersionModal = ({
 
   // Submitting an unmodified scaffold is treated as "no configuration".
   const emptyScaffold = getEmptyConfigScaffold(version.platform);
-  const isMsStoreApp = isWindowsStoreApp(version);
 
   const siblingNamesSet = new Set(
     siblingVersionNames.map((n) => n.toLowerCase())
@@ -127,15 +126,16 @@ const EditVersionModal = ({
           name: data.name,
           // Microsoft Store versions don't carry managed configuration, so
           // omit the field entirely instead of sending a "clear" payload.
-          ...(!isMsStoreApp && { configuration: configurationPayload }),
+          ...(!isMsStoreApp(version) && {
+            configuration: configurationPayload,
+          }),
         }),
         self_service: data.selfService,
         categories: data.categories,
         ...buildLabelsForPayload(data, "clear"),
-        // Microsoft Store versions don't expose an Auto updates UI; Carlo
-        // confirmed the BE is happy to see these fields omitted entirely for
-        // Windows rather than written as false/null defaults.
-        ...(!isMsStoreApp && {
+        // Microsoft Store versions don't expose an Auto updates UI; omit the
+        // fields entirely for Windows rather than writing false/null defaults.
+        ...(!isMsStoreApp(version) && {
           auto_update_enabled: data.autoUpdateEnabled,
           auto_update_window_start:
             data.autoUpdateEnabled && data.autoUpdateWindowStart
@@ -146,7 +146,7 @@ const EditVersionModal = ({
               ? data.autoUpdateWindowEnd
               : undefined,
         }),
-        ...(isMsStoreApp && {
+        ...(isMsStoreApp(version) && {
           install_script: data.installScript,
           uninstall_script: data.uninstallScript,
           pre_install_query: data.preInstallQuery.trim() || undefined,

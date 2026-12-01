@@ -9,7 +9,7 @@ import { notify } from "components/ToastNotification";
 import useFormValidation, { IFormErrors } from "hooks/useFormValidation";
 import useGitOpsMode from "hooks/useGitOpsMode";
 import { ILabelSummary } from "interfaces/label";
-import { IAppStoreAppVersion, isWindowsStoreApp } from "interfaces/software";
+import { IAppStoreAppVersion, isMsStoreApp } from "interfaces/software";
 import CategoriesEndUserExperienceModal from "pages/SoftwarePage/components/modals/CategoriesEndUserExperienceModal";
 import {
   buildLabelsForPayload,
@@ -70,7 +70,6 @@ const AddVersionModal = ({
 
   // Submitting an unmodified scaffold is treated as "no configuration".
   const emptyScaffold = getEmptyConfigScaffold(appStore.platform);
-  const isMsStoreApp = isWindowsStoreApp(appStore);
 
   const existingNamesSet = new Set(
     existingVersionNames.map((n) => n.toLowerCase())
@@ -103,7 +102,7 @@ const AddVersionModal = ({
       selfService: appStore.platform === "android",
       configuration: emptyScaffold,
       targetType: defaultTargetCustom ? "Custom" : "All hosts",
-      ...(isMsStoreApp && getMsStoreVersionDefaults()),
+      ...(isMsStoreApp(appStore) && getMsStoreVersionDefaults()),
       ...(defaultAutoUpdate && {
         autoUpdateEnabled: defaultAutoUpdate.enabled,
         autoUpdateWindowStart: defaultAutoUpdate.windowStart,
@@ -144,8 +143,8 @@ const AddVersionModal = ({
         configuration: configurationPayload,
         ...buildLabelsForPayload(data, "noChange"),
         // Microsoft Store versions don't expose an Auto updates UI; omit the
-        // auto-update fields entirely for Windows per Carlo's confirmation.
-        ...(!isMsStoreApp && {
+        // auto-update fields entirely for Windows.
+        ...(!isMsStoreApp(appStore) && {
           auto_update_enabled: data.autoUpdateEnabled || undefined,
           auto_update_window_start:
             data.autoUpdateEnabled && data.autoUpdateWindowStart
@@ -156,7 +155,7 @@ const AddVersionModal = ({
               ? data.autoUpdateWindowEnd
               : undefined,
         }),
-        ...(isMsStoreApp && {
+        ...(isMsStoreApp(appStore) && {
           install_script: data.installScript,
           uninstall_script: data.uninstallScript,
           pre_install_query: data.preInstallQuery.trim() || undefined,

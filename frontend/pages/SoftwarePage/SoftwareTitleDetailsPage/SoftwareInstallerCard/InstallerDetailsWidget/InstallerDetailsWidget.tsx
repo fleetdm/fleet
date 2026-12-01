@@ -7,7 +7,6 @@ import React from "react";
 import CustomLink from "components/CustomLink";
 import Graphic from "components/Graphic";
 import AndroidLatestVersionWithTooltip from "components/MDM/AndroidLatestVersionWithTooltip";
-import MsStoreLatestVersionWithTooltip from "components/MDM/MsStoreLatestVersionWithTooltip";
 import TooltipWrapper from "components/TooltipWrapper";
 import { useCheckTruncatedElement } from "hooks/useCheckTruncatedElement";
 import { InstallerType, SoftwareSource } from "interfaces/software";
@@ -46,12 +45,7 @@ const InstallerName = ({ name, disableTooltip }: IInstallerNameProps) => {
   );
 };
 
-/** Discriminator for every installer the widget knows how to render. Each
- * branch of the widget (display-text, icon, version chip) reads this instead
- * of re-deriving from individual flags, so a new platform is a one-line add
- * instead of a four-place fall-through. Apple VPP is still the default when
- * `installerType === "app-store"` and no other platform flag is set — no
- * `appleAppStoreId` prop exists yet. */
+/** Apple VPP is the default when no other platform flag is set. */
 type InstallerKind =
   | "custom-package"
   | "fma-package"
@@ -166,15 +160,9 @@ const InstallerDetailsWidget = ({
       case "google-play-web-app":
         return <SoftwareIcon name="androidPlayStore" size="medium" />;
       case "ms-store":
-        // Fall back to the default Windows app icon when the Store resolves
-        // no logo; the real icon flows through SoftwareIcon's `icon_url`
-        // path when BE finds one.
         return <SoftwareIcon name="windows" size="medium" />;
       case "apple-vpp":
-        return <SoftwareIcon name="appleAppStore" size="medium" />;
       default:
-        // `app-store` installerType rules out the package kinds, so the
-        // switch above is exhaustive in practice.
         return <SoftwareIcon name="appleAppStore" size="medium" />;
     }
   };
@@ -223,7 +211,11 @@ const InstallerDetailsWidget = ({
 
       if (msStoreId) {
         if (disableTooltips) return <span>Latest</span>;
-        return <MsStoreLatestVersionWithTooltip />;
+        return (
+          <TooltipWrapper tipContent="Fleet installs the latest version available in the Microsoft Store.">
+            <span>Latest</span>
+          </TooltipWrapper>
+        );
       }
 
       if (!version) {

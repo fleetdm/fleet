@@ -11,8 +11,8 @@ import {
   formatAlreadyAvailableInstallMessage,
 } from "../../helpers";
 
-// Verbatim prefixes Carlo's BE emits for each Microsoft Store add error. See
-// server/fleet/errors.go (MicrosoftStore*Message constants) in PR #60233.
+// Verbatim prefixes the BE emits for each Microsoft Store add error. See
+// server/fleet/errors.go (MicrosoftStore*Message constants).
 const CLASSIC_APP_PREFIX = "Couldn't add. Fleet doesn't support ";
 const NO_LISTING_PREFIX =
   "Couldn't add. This app isn't available in the Microsoft Store.";

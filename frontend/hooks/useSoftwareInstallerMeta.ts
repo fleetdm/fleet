@@ -9,7 +9,7 @@ import {
   IAppStoreApp,
   isSoftwarePackage,
   isIpadOrIphoneSoftwareSource,
-  isWindowsStoreApp,
+  isMsStoreApp as isMsStoreAppRow,
   InstallerType,
 } from "interfaces/software";
 import { isAndroidWebApp } from "pages/SoftwarePage/helpers";
@@ -87,8 +87,7 @@ export const useSoftwareInstaller = (
     // narrow to app-store rows first so a hypothetical future ISoftwarePackage
     // with a `platform` field doesn't false-positive.
     const isMsStoreApp =
-      "app_store_id" in softwareInstaller &&
-      isWindowsStoreApp(softwareInstaller);
+      "app_store_id" in softwareInstaller && isMsStoreAppRow(softwareInstaller);
 
     const isFleetMaintainedApp =
       "fleet_maintained_app_id" in softwareInstaller &&
