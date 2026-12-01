@@ -28,9 +28,11 @@
 
   &__advanced-options {
     @include flex-column-8px-gap;
+    align-items: flex-start;
   }
 
   &__advanced-options-fields {
     margin-top: $pad-medium;
+    align-self: stretch;
   }
 }

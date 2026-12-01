@@ -1,33 +1,12 @@
 import React from "react";
 
-import CustomLink from "components/CustomLink";
 import TooltipWrapper from "components/TooltipWrapper";
 
-interface IMsStoreLatestVersionWithTooltipProps {
-  /** e.g. 9NBHCS1LX4R0. Builds the Microsoft Store detail link. */
-  msStoreId: string;
-}
-
-/** For Microsoft Store apps' version UI, we show "Latest" with a tooltip
- * linking to the Microsoft Store listing. */
-const MsStoreLatestVersionWithTooltip = ({
-  msStoreId,
-}: IMsStoreLatestVersionWithTooltipProps) => {
+/** For Microsoft Store apps' version UI, we show "Latest" with a static
+ * tooltip explaining Fleet always installs the current store version. */
+const MsStoreLatestVersionWithTooltip = () => {
   return (
-    <TooltipWrapper
-      tipContent={
-        <span>
-          Fleet installs the latest version available in the{" "}
-          <CustomLink
-            text="Microsoft Store"
-            url={`https://apps.microsoft.com/detail/${msStoreId}`}
-            newTab
-            variant="tooltip-link"
-          />
-          .
-        </span>
-      }
-    >
+    <TooltipWrapper tipContent="Fleet installs the latest version available in the Microsoft Store.">
       <span>Latest</span>
     </TooltipWrapper>
   );

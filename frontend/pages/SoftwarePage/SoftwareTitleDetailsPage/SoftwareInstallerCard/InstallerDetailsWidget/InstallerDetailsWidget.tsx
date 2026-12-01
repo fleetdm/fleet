@@ -223,7 +223,7 @@ const InstallerDetailsWidget = ({
 
       if (msStoreId) {
         if (disableTooltips) return <span>Latest</span>;
-        return <MsStoreLatestVersionWithTooltip msStoreId={msStoreId} />;
+        return <MsStoreLatestVersionWithTooltip />;
       }
 
       if (!version) {

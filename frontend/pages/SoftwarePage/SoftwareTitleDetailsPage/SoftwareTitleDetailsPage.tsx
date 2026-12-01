@@ -522,11 +522,7 @@ const SoftwareTitleDetailsPage = ({
           );
         }
         if (isMsStoreApp) {
-          return (
-            <MsStoreLatestVersionWithTooltip
-              msStoreId={appStore.app_store_id}
-            />
-          );
+          return <MsStoreLatestVersionWithTooltip />;
         }
         return (
           <TooltipWrapper tipContent={<span>Updated every hour.</span>}>
