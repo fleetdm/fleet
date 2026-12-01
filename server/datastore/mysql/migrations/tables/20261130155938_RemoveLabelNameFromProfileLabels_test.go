@@ -28,6 +28,22 @@ func TestUp_20261130155938(t *testing.T) {
 	execNoErr(t, db, `INSERT INTO mdm_declaration_labels (apple_declaration_uuid, label_id, label_name)
 		VALUES ('d1', ?, 'l2')`, l2)
 
+	// Label renamed and back: the older row carries the current name, so it holds the latest apply.
+	execNoErr(t, db, `INSERT INTO mdm_apple_declarations (declaration_uuid, identifier, name, raw_json)
+		VALUES ('d2', 'i2', 'n2', '{}')`)
+	currentNameID := execNoErrLastID(t, db, `INSERT INTO mdm_declaration_labels (apple_declaration_uuid, label_id, label_name, exclude)
+		VALUES ('d2', ?, 'l1', 1)`, l1)
+	execNoErr(t, db, `INSERT INTO mdm_declaration_labels (apple_declaration_uuid, label_id, label_name, exclude)
+		VALUES ('d2', ?, 'other-l1', 0)`, l1)
+
+	// Label renamed after the last apply: no row has the current name, so the newest row is kept.
+	execNoErr(t, db, `INSERT INTO mdm_apple_declarations (declaration_uuid, identifier, name, raw_json)
+		VALUES ('d3', 'i3', 'n3', '{}')`)
+	execNoErr(t, db, `INSERT INTO mdm_declaration_labels (apple_declaration_uuid, label_id, label_name, exclude)
+		VALUES ('d3', ?, 'old-l2', 1)`, l2)
+	newestStaleID := execNoErrLastID(t, db, `INSERT INTO mdm_declaration_labels (apple_declaration_uuid, label_id, label_name, exclude)
+		VALUES ('d3', ?, 'older-l2', 0)`, l2)
+
 	applyNext(t, db)
 
 	for _, tbl := range []string{"mdm_configuration_profile_labels", "mdm_declaration_labels"} {
@@ -54,6 +70,17 @@ func TestUp_20261130155938(t *testing.T) {
 	require.Equal(t, newerID, declRows[0].ID)
 	require.True(t, declRows[0].Exclude)
 	require.Equal(t, l2, *declRows[1].LabelID)
+
+	require.NoError(t, db.Select(&declRows,
+		`SELECT id, label_id, exclude FROM mdm_declaration_labels WHERE apple_declaration_uuid = 'd2'`))
+	require.Len(t, declRows, 1)
+	require.Equal(t, currentNameID, declRows[0].ID)
+	require.True(t, declRows[0].Exclude)
+
+	require.NoError(t, db.Select(&declRows,
+		`SELECT id, label_id, exclude FROM mdm_declaration_labels WHERE apple_declaration_uuid = 'd3'`))
+	require.Len(t, declRows, 1)
+	require.Equal(t, newestStaleID, declRows[0].ID)
 
 	_, err := db.Exec(`INSERT INTO mdm_declaration_labels (apple_declaration_uuid, label_id) VALUES ('d1', ?)`, l2)
 	require.ErrorContains(t, err, "Duplicate entry")

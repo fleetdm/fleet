@@ -6,7 +6,7 @@ import (
 )
 
 func init() {
-	MigrationClient.AddMigration(Up_20261130155938, Down_20261130155938)
+	MigrationClient.AddMigration("Read label names from labels instead of copies in profile label tables", Up_20261130155938, Down_20261130155938)
 }
 
 // Up_20261130155938 drops the label_name copy from the profile/declaration label tables, the name is read from labels
@@ -41,10 +41,15 @@ func Up_20261130155938(tx *sql.Tx) error {
 		for _, k := range tbl.keys {
 			if !indexExistsTx(tx, tbl.name, k.newIndex) {
 				// Declaration label names weren't updated on label rename, so re-applying a declaration could add a second
-				// row for the same label under its new name. Keep the most recent one.
+				// row for the same label under its new name. Applies match rows by the label's name at apply time, so the row
+				// named after the label's current name holds the latest targeting even when it has the lower id (e.g. the label
+				// was renamed back). If no row matches the current name, keep the most recently inserted one.
 				if _, err := tx.Exec(fmt.Sprintf(`
 					DELETE older FROM %[1]s older
-					JOIN %[1]s newer ON newer.%[2]s = older.%[2]s AND newer.label_id = older.label_id AND newer.id > older.id`,
+					JOIN %[1]s newer ON newer.%[2]s = older.%[2]s AND newer.label_id = older.label_id AND newer.id <> older.id
+					JOIN labels l ON l.id = older.label_id
+					WHERE (newer.label_name = l.name) > (older.label_name = l.name)
+						OR ((newer.label_name = l.name) = (older.label_name = l.name) AND newer.id > older.id)`,
 					tbl.name, k.column)); err != nil {
 					return fmt.Errorf("deleting duplicate %s rows by %s: %w", tbl.name, k.column, err)
 				}
