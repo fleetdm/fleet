@@ -13,6 +13,7 @@ import (
 	"os"
 	"sync"
 	"testing"
+	"testing/fstest"
 	"time"
 
 	"github.com/fleetdm/fleet/v4/pkg/fleethttp"
@@ -91,6 +92,39 @@ func TestAssetCacheControl(t *testing.T) {
 			rec := httptest.NewRecorder()
 			handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, tc.path, nil))
 			require.Equal(t, tc.want, rec.Header().Get("Cache-Control"))
+		})
+	}
+}
+
+func TestNoDirListingFS(t *testing.T) {
+	h := http.FileServer(noDirListingFS{http.FS(fstest.MapFS{
+		"bundle.js":            {Data: []byte("js")},
+		"fonts/inter/bold.ttf": {Data: []byte("font")},
+	})})
+
+	for _, tc := range []struct {
+		path   string
+		status int
+		body   string
+	}{
+		{"/bundle.js", http.StatusOK, "js"},
+		{"/fonts/inter/bold.ttf", http.StatusOK, "font"},
+		{"/", http.StatusNotFound, ""},
+		{"/fonts/", http.StatusNotFound, ""},
+		{"/fonts", http.StatusNotFound, ""},
+		{"/fonts/inter/", http.StatusNotFound, ""},
+		{"/missing.js", http.StatusNotFound, ""},
+	} {
+		t.Run(tc.path, func(t *testing.T) {
+			rec := httptest.NewRecorder()
+			h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, tc.path, nil))
+			require.Equal(t, tc.status, rec.Code)
+			if tc.body != "" {
+				require.Equal(t, tc.body, rec.Body.String())
+			} else {
+				require.NotContains(t, rec.Body.String(), "bundle.js")
+				require.NotContains(t, rec.Body.String(), "inter")
+			}
 		})
 	}
 }

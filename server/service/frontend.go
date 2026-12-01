@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"html/template"
 	"io"
+	"io/fs"
 	"log/slog"
 	"net/http"
 	"net/url"
@@ -312,7 +313,7 @@ var hashedAssetRe = regexp.MustCompile(`[-@][0-9a-f]{8,}\.[a-z0-9]+$`)
 
 func ServeStaticAssets(path string, serveCSP bool) http.Handler {
 	contentTypes := []string{"text/javascript", "text/css"}
-	staticAssetsServer := endpointer.BrowserSecurityHeadersHandler(serveCSP, http.FileServer(newBinaryFileSystem("/assets")))
+	staticAssetsServer := endpointer.BrowserSecurityHeadersHandler(serveCSP, http.FileServer(noDirListingFS{newBinaryFileSystem("/assets")}))
 	withoutGzip := http.StripPrefix(path, assetCacheControl(staticAssetsServer))
 
 	withOpts, err := gzhttp.NewWrapper(gzhttp.ContentTypes(contentTypes))
@@ -321,6 +322,29 @@ func ServeStaticAssets(path string, serveCSP bool) http.Handler {
 	}
 
 	return withOpts(withoutGzip)
+}
+
+// noDirListingFS hides directories so http.FileServer returns 404 instead of
+// an unauthenticated listing; individual files are still served.
+type noDirListingFS struct {
+	http.FileSystem
+}
+
+func (nfs noDirListingFS) Open(name string) (http.File, error) {
+	f, err := nfs.FileSystem.Open(name)
+	if err != nil {
+		return nil, err
+	}
+	info, err := f.Stat()
+	if err != nil {
+		_ = f.Close()
+		return nil, err
+	}
+	if info.IsDir() {
+		_ = f.Close()
+		return nil, fs.ErrNotExist
+	}
+	return f, nil
 }
 
 func assetCacheControl(next http.Handler) http.Handler {
