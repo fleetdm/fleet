@@ -441,6 +441,17 @@
   tier: Free
   jamfProHasFeature: yes
   jamfProtectHasFeature: yes
+#
+# AI sessions
+- industryName: AI sessions
+  description: See the AI coding agent sessions on each host from the last 30 days, such as Claude Code, Codex, and Cursor, including the commands they ran and the files they read or wrote.
+  documentationUrl: https://fleetdm.com/docs/rest-api/rest-api#list-hosts-ai-sessions
+  productCategories: [Endpoint operations]
+  pricingTableCategories: [Endpoint operations]
+  usualDepartment: Security
+  tier: Premium
+  jamfProHasFeature: no
+  jamfProtectHasFeature: no
 #  
 #  ╔╦╗╔═╗╦═╗╔═╗╔═╗╔╦╗╔═╗╔╦╗  ╔╦╗╔═╗╦  ╦╦╔═╗╔═╗  ╔═╗╔═╗╔═╗╔═╗╦╔╗╔╔═╗
 #   ║ ╠═╣╠╦╝║ ╦║╣  ║ ║╣  ║║   ║║║╣ ╚╗╔╝║║  ║╣   ╚═╗║  ║ ║╠═╝║║║║║ ╦
