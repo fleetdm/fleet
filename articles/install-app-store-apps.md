@@ -96,9 +96,11 @@ To check an app before you add it, look at the ID at the end of its Microsoft St
 
 5. To remove the app, expand the app's version and click the trash can (delete) icon. If the app has more than one version, delete each version.
 
-## Configure automatic updates for an app (iOS / iPadOS only)
+## Update apps
 
-> Currently, Fleet doesn't patch Android apps. Google Play updates them automatically, or the end user can update them from the Play Store in their work profile.
+### Apple (VPP)
+
+You can configure automatic updates for iOS and iPadOS apps:
 
 1. In Fleet, head to the **Software** page and select a fleet in the fleets dropdown.
 
@@ -108,7 +110,11 @@ To check an app before you add it, look at the ID at the end of its Microsoft St
 
 4. In the modal dialog that opens, click **Enable auto updates** and configure an update window of at least one hour.
 
-## Update Microsoft Store apps
+### Google Play (Android)
+
+Currently, Fleet doesn't patch Android apps. Google Play updates them automatically, or the end user can update them from the Play Store in their work profile.
+
+### Microsoft Store (Windows)
 
 The Microsoft Store doesn't share version numbers for modern (MSIX) apps, so Fleet shows **Latest** as the app's version. Each install gets the latest version available in the Microsoft Store.
 
