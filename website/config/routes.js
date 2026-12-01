@@ -1575,6 +1575,7 @@ module.exports.routes = {
   'GET /learn-more-about/windows-profile-status-codes': 'https://learn.microsoft.com/en-us/windows/client-management/oma-dm-protocol-support#syncml-response-status-codes',
   'GET /learn-more-about/deployment-rings': '/guides/roll-out-changes-with-deployment-rings',
   'GET /learn-more-about/roll-out-new-package-version': '/guides/roll-out-changes-with-deployment-rings#a-new-version-of-a-custom-package',
+  'GET /learn-more-about/app-store-app-instances': '/guides/install-app-store-apps#multiple-app-instances',
   'GET /learn-more-about/how-to-craft-android-profile': '/guides/custom-os-settings#create-configuration-profile',
   'GET /learn-more-about/example-android-profile': 'https://gist.github.com/marko-lisica/45ee31f6850e1f002141c1b5b43ce519',
   'GET /learn-more-about/manual-enrollment-profile': '/docs/api/rest-api#get-manual-enrollment-profile',
