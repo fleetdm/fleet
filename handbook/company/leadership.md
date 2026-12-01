@@ -302,22 +302,28 @@ A completed open position entry should look something like this:
 
 Use this section to fill an already approved position.  At Fleet, the [Head of People](https://fleetdm.com/handbook/people) is the DRI for setting the interview process and coordinating hiring for all open positions: handling all candidate communication, scheduling interviews, keeping hiring managers and interviewers on track, handing candidates off, and creating each candidate's 🛸 Why hire document. Hiring managers decide which inbound applicants enter the interview process. Interview steps vary by role, but every position has a candidate tracker, provided by the Head of People, that is the source of truth for where candidates are in the process. Before an offer is made, every successful candidate will have interviewed with the Head of People and the CEO.
 
-Hiring managers review inbound applicants for their open positions in the [Fleet hiring dashboard](https://claude.ai/artifact/98Q2GyL2d3jFhpJHgnuMqY). The Head of People handles all candidate communication, including scheduling.
+People who apply on fleetdm.com appear in the [Fleet hiring dashboard](https://claude.ai/artifact/98Q2GyL2d3jFhpJHgnuMqY). Hiring managers decide who enters the interview process, then work with the Head of People to move candidates through it.
 
-To review applicants:
+**Before your first review**
 
-1. Open the Fleet hiring dashboard, choose "📥 Applications" in the View menu, and select your position in the "Role" filter.
-2. Make sure "Reviewing as" shows your name, so decisions are attributed to you.
-3. On the "To review" tab, read each applicant's LinkedIn profile, location and application notes.
-4. For each applicant, choose one:
-   - **Add to pipeline**: the applicant is added to the position's candidate tracker and enters the interview process at the first stage. For Software Engineer applicants, the CTO selects the hiring manager (or "not sure yet") before adding.
-   - **Pass**: the applicant will not enter the interview process at this time. They are welcome to apply again via the contact form.
-   - **Save for later**: the applicant will not enter the interview process at this time, but we should keep them in mind for future positions. Add a short reason.
-5. Each hiring manager reviews applications at least once per week.
+Ask the Head of People for:
 
-> Applicants who are located in a country where [Fleet is unable to hire](https://fleetdm.com/handbook/company/leadership#hiring) are excluded from "To review" automatically.
+- Contributor access to the Fleet hiring dashboard
+- Edit access to your position's candidate tracker (the dashboard saves your decisions there)
 
-Hiring managers need **Contributor** access to the Fleet hiring dashboard and **edit** access to their position's candidate tracker. Ask the Head of People for access.
+**Every week**
+
+1. Open the [Fleet hiring dashboard](https://claude.ai/artifact/98Q2GyL2d3jFhpJHgnuMqY) and choose "Applications" in "View".
+2. Choose your position in "Role".
+3. Check that "Reviewing as" shows your name.
+4. In "To review", look at each applicant's LinkedIn profile, location and notes, then choose one of these:
+   - **Add to pipeline**: you'd like to interview them. For Software Engineer applicants, the CTO also chooses the hiring manager.
+   - **Pass**: not a fit.
+   - **Save for later**: not right now, but worth remembering. Add a short reason.
+
+Review applicants at least once a week so candidates aren't left waiting.
+
+Applicants in [countries where Fleet can't hire](https://fleetdm.com/handbook/company/leadership#hiring) are filtered out automatically, so they won't appear in "To review".
 
 To start the interview process, the Head of People will schedule the first interview and create a copy of the [🛸 Why hire document (internal Google doc)](https://docs.google.com/document/d/1Hoq7qeZT683JErYeqPYs0v2mIoQCw2lvWOepsZn9IDg/edit?tab=t.d2akkisfwhxy/copy) for each candidate. All feedback will be kept in the candidate's 🛸 Why hire document as they move through the process. 
 
