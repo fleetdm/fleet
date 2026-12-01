@@ -102,6 +102,11 @@ Google Play then updates the app without waiting for the host to charge, connect
 
 High-priority updates can use cellular data and battery during the day. Use them for apps that need to stay current, like browsers and security apps.
 
+`autoUpdateMode` also accepts:
+
+- `AUTO_UPDATE_DEFAULT`: Google Play updates the app when the host is charging, on an unmetered network (like Wi-Fi), and not in use.
+- `AUTO_UPDATE_POSTPONED`: Google Play doesn't update the app for up to 90 days after a new version is released.
+
 #### Update built-in apps after setup
 
 Company-owned Android hosts come with Google apps, like Chrome, already installed at the version that shipped with the device. To update them as soon as the host finishes setup:
