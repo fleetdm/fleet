@@ -1387,7 +1387,11 @@ func orbitAction(c *cli.Context) error {
 			osquery.WithFlags(osquery.FleetFlags(osqueryVersion, proxy.ParsedURL)),
 
 			// This is overriding the previous set of --tls_server_certs in osquery.FleetFlags above.
-			osquery.WithFlags([]string{"--tls_server_certs", proxy.CertificatePath}),
+			osquery.WithFlags([]string{
+				"--tls_server_certs", proxy.CertificatePath,
+				"--tls_client_cert", proxy.ClientCertificatePath,
+				"--tls_client_key", proxy.ClientKeyPath,
+			}),
 		)
 	}
 
