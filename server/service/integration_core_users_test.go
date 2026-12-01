@@ -331,40 +331,29 @@ func (s *integrationTestSuite) TestCreateAPIOnlyUser() {
 func (s *integrationTestSuite) TestDeleteOwnUser() {
 	t := s.T()
 
-	var createResp struct {
-		User struct {
-			ID    uint   `json:"id"`
-			Email string `json:"email"`
-		} `json:"user"`
-		Token string `json:"token"`
-	}
-	s.DoJSON("POST", "/api/latest/fleet/users/api_only", map[string]any{
-		"name":        "self-delete-admin",
-		"global_role": "admin",
-	}, http.StatusOK, &createResp)
-	require.NotZero(t, createResp.User.ID)
-	require.NotEmpty(t, createResp.Token)
+	var createResp createUserResponse
+	s.DoJSON("POST", "/api/latest/fleet/users/api_only", map[string]any{"name": "self-delete-admin", "global_role": "admin"},
+		http.StatusOK, &createResp)
+	require.NotNil(t, createResp.Token)
+	user := createResp.User
 
-	s.token = createResp.Token
+	s.token = *createResp.Token
 	t.Cleanup(func() { s.token = s.getTestAdminToken() })
-	s.Do("DELETE", fmt.Sprintf("/api/latest/fleet/users/%d", createResp.User.ID), nil, http.StatusOK)
+	s.Do("DELETE", fmt.Sprintf("/api/latest/fleet/users/%d", user.ID), nil, http.StatusOK)
 
 	s.token = s.getTestAdminToken()
-	s.Do("GET", fmt.Sprintf("/api/latest/fleet/users/%d", createResp.User.ID), nil, http.StatusNotFound)
+	s.Do("GET", fmt.Sprintf("/api/latest/fleet/users/%d", user.ID), nil, http.StatusNotFound)
 
-	var listActivities listActivitiesResponse
-	s.DoJSON("GET", "/api/latest/fleet/activities", nil, http.StatusOK, &listActivities, "order_key", "id", "order_direction", "desc", "per_page", "1")
-	require.Len(t, listActivities.Activities, 1)
-	act := listActivities.Activities[0]
+	// The deleted actor keeps its name and email but not its ID.
+	var listResp listActivitiesResponse
+	s.DoJSON("GET", "/api/latest/fleet/activities", nil, http.StatusOK, &listResp, "order_key", "id", "order_direction", "desc", "per_page", "1")
+	require.Len(t, listResp.Activities, 1)
+	act := listResp.Activities[0]
+	require.NotNil(t, act.Details)
 	assert.Equal(t, fleet.ActivityTypeDeletedUser{}.ActivityName(), act.Type)
 	assert.Nil(t, act.ActorID)
-	require.NotNil(t, act.ActorFullName)
-	assert.Equal(t, "self-delete-admin", *act.ActorFullName)
-	require.NotNil(t, act.ActorEmail)
-	assert.Equal(t, createResp.User.Email, *act.ActorEmail)
-	require.NotNil(t, act.Details)
-	assert.JSONEq(t, fmt.Sprintf(`{"user_id": %d, "user_name": "self-delete-admin", "user_email": %q}`,
-		createResp.User.ID, createResp.User.Email), string(*act.Details))
+	assert.Equal(t, []*string{&user.Name, &user.Email}, []*string{act.ActorFullName, act.ActorEmail})
+	assert.JSONEq(t, fmt.Sprintf(`{"user_id": %d, "user_name": %q, "user_email": %q}`, user.ID, user.Name, user.Email), string(*act.Details))
 }
 
 func (s *integrationTestSuite) TestModifyAPIOnlyUser() {
