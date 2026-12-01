@@ -7902,7 +7902,7 @@ reports:
 		}
 
 		// The stored password must not follow the settings to another server.
-		const passwordRequired = "must be provided when changing server, port, user_name, or authentication_type"
+		const passwordRequired = "smtp_settings.password must be provided when changing server, port, user_name, or authentication_type"
 		for _, extraArgs := range [][]string{{"--dry-run"}, nil} {
 			args := append([]string{"gitops", "--config", fleetctlConfig.Name(), "-f", smtpFile("    server: smtp2.example.com"), "-f", teamFile}, extraArgs...)
 			_, err := fleetctltest.RunAppNoChecks(args)
