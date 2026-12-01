@@ -506,6 +506,14 @@ func (i *brewIngester) ingestOne(ctx context.Context, input inputApp) (*maintain
 			roboformLegacyBundleID, out.UniqueIdentifier, out.Version,
 		)
 	}
+	if input.Token == "beaver-notes" {
+		// Beaver Notes 4.x reports com.danielerolli.beaver-notes from the same path,
+		// and installing replaces it in place, so it's outdated.
+		out.Queries.Patched = fmt.Sprintf(
+			"SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE (bundle_identifier = '%s' AND path = '/Applications/Beaver Notes.app') OR (bundle_identifier = '%s' AND version_compare(bundle_short_version, '%s') < 0));",
+			beaverNotesLegacyBundleID, out.UniqueIdentifier, out.Version,
+		)
+	}
 	if input.Token == "firefox@developer-edition" {
 		// The bundle reports only the base version ("153.0") for cask version
 		// "153.0b13", so compare CFBundleVersion (encodes the build date, resolved
@@ -572,6 +580,11 @@ func (i *brewIngester) ingestOne(ctx context.Context, input inputApp) (*maintain
 			"SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier IN ('%s', '%s') AND a.bundle_executable != '');",
 			out.UniqueIdentifier, roboformLegacyBundleID,
 		)
+	case "beaver-notes":
+		out.Queries.Open = fmt.Sprintf(
+			"SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier IN ('%s', '%s') AND a.bundle_executable != '');",
+			out.UniqueIdentifier, beaverNotesLegacyBundleID,
+		)
 	case "druva-insync", "druva-insync@govcloud":
 		// The app itself is a launch agent that's always running, so only the
 		// client window nested inside it counts as open.
@@ -598,6 +611,9 @@ const xquartzLegacyBundleID = "org.macosforge.xquartz.X11"
 
 // roboformLegacyBundleID is the bundle identifier RoboForm used before 10.0.
 const roboformLegacyBundleID = "com.SiberSystems.RoboForm"
+
+// beaverNotesLegacyBundleID is the bundle identifier Beaver Notes used before 5.0.
+const beaverNotesLegacyBundleID = "com.danielerolli.beaver-notes"
 
 // druvaInSyncClientBundleID is the client app nested in Druva inSync.app.
 const druvaInSyncClientBundleID = "com.druva.inSyncClient"

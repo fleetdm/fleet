@@ -474,12 +474,15 @@ var hostDetailQueries = map[string]DetailQuery{
 	},
 	"disk_space_unix": {
 		// GROUP BY device collapses bind mounts so a filesystem mounted at multiple paths is counted once.
+		// On composefs (bootc) hosts "/" is a read-only overlay reporting the metadata image's size;
+		// the root filesystem is at /sysroot.
 		Query: fmt.Sprintf(`
 		SELECT (blocks_available * 100 / blocks) AS percent_disk_space_available,
 		       round((blocks_available * blocks_size * 10e-10),2) AS gigs_disk_space_available,
 		       round((blocks           * blocks_size * 10e-10),2) AS gigs_total_disk_space,
 					 (SELECT round(SUM(per_device_size) * 10e-10, 2) FROM (SELECT MAX(blocks * blocks_size) AS per_device_size FROM mounts %s GROUP BY device)) AS gigs_all_disk_space
-		FROM mounts WHERE path = '/' LIMIT 1;`, linuxGigsAllDiskSpaceSubQueryConditions),
+		FROM mounts WHERE path IN ('/', '/sysroot')
+		ORDER BY CASE WHEN path = '/' AND type != 'overlay' THEN 0 WHEN path = '/sysroot' THEN 1 ELSE 2 END LIMIT 1;`, linuxGigsAllDiskSpaceSubQueryConditions),
 		Platforms:        fleet.HostLinuxOSs,
 		DirectIngestFunc: directIngestDiskSpace,
 	},
@@ -1461,7 +1464,7 @@ FROM cached_users CROSS JOIN jetbrains_plugins USING (uid)`),
 //
 // software_titles keys titles on (unique_identifier, source, extension_for) and on
 // (bundle_identifier, additional_identifier), where unique_identifier falls back to the name
-// and additional_identifier is 0 for every source except ios_apps and ipados_apps. Storing the
+// and additional_identifier is 0 for every source except ios_apps, ipados_apps and tvos_apps. Storing the
 // bundle id or the manifest's host applications therefore puts plugin titles on keys they can
 // collide with:
 //   - a plugin sharing a bundle id with a macOS app, which is keyed the same way;
@@ -2509,9 +2512,10 @@ func directIngestOSUnixLike(ctx context.Context, logger *slog.Logger, host *flee
 func parseOSVersion(name string, version string, major string, minor string, patch string, build string, extra string) string {
 	var osVersion string
 	switch {
-	case strings.Contains(strings.ToLower(name), "ubuntu"):
+	case strings.Contains(strings.ToLower(name), "ubuntu"), strings.Contains(strings.ToLower(name), "zorin"):
 		// Ubuntu takes a different approach to updating patch IDs so we instead use
-		// the version string provided after removing the code name.
+		// the version string provided after removing the code name. Zorin OS keeps
+		// VERSION_ID at the major version, so major/minor/patch would read N.0.0.
 		regx := regexp.MustCompile(`\(.*\)`)
 		osVersion = strings.TrimSpace(regx.ReplaceAllString(version, ""))
 	case strings.Contains(strings.ToLower(name), "chrome"):
@@ -3614,13 +3618,19 @@ func directIngestMunkiInfo(ctx context.Context, logger *slog.Logger, host *fleet
 }
 
 func directIngestDiskEncryptionLinux(ctx context.Context, logger *slog.Logger, host *fleet.Host, ds fleet.Datastore, rows []map[string]string) error {
-	encrypted := false
+	// On composefs (bootc) hosts "/" is an overlay with no block device, so it has no row; the root
+	// filesystem is at /sysroot.
+	var hasRoot, rootEncrypted, sysrootEncrypted bool
 	for _, row := range rows {
-		if row["path"] == "/" && row["encrypted"] == "1" {
-			encrypted = true
-			break
+		switch row["path"] {
+		case "/":
+			hasRoot = true
+			rootEncrypted = rootEncrypted || row["encrypted"] == "1"
+		case "/sysroot":
+			sysrootEncrypted = sysrootEncrypted || row["encrypted"] == "1"
 		}
 	}
+	encrypted := rootEncrypted || (!hasRoot && sysrootEncrypted)
 
 	return ds.SetOrUpdateHostDisksEncryption(ctx, host.ID, encrypted, nil)
 }
