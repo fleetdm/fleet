@@ -1,8 +1,12 @@
 {
-  "name": "Cursor",
+  "name": "Grok Build",
   "unique_identifier": "com.todesktop.230313mzl4w4u92",
-  "token": "cursor",
+  "token": "grok-build-app",
   "installer_format": "zip",
   "slug": "cursor/darwin",
+  "install_script_path": "ee/maintained-apps/inputs/homebrew/scripts/cursor-install.sh",
+  "post_uninstall_scripts": [
+    "sudo rm -rf '/Applications/Cursor.app'"
+  ],
   "default_categories": ["Developer tools"]
 }

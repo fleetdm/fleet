@@ -148,6 +148,9 @@ Anti-pattern:
 ## Tooltips
 Arrowless `TooltipWrapper` is `bottom-start` with left-aligned bubble text. Only override `position` or `text-align` when the anchor uses `showArrow` (pointed callout).
 
+## UI copy punctuation
+Full sentences end in a period, in any surface. Exception: external-link ending (icon acts as the period). Fragments: period them on descriptive surfaces (tooltips, helpText, toast body), not on terse labels (buttons, column headers, placeholders, modal titles). Field errors: see Validation.
+
 ## Interfaces & Types
 - Interface files live in `frontend/interfaces/` with `I` prefix: `IHost`, `IUser`, `ILabel`
 - Legacy pattern: some files export both PropTypes (default export) and TypeScript interfaces (named export)
@@ -168,6 +171,9 @@ Editing inside already-gated code (adding a field to a premium-only form, fixing
 ## Terminology
 - "Teams" are now called "fleets" in the product. Code still uses `team_id`, `useTeamIdParam`, `permissions.isTeamAdmin`, etc. — don't rename existing APIs, but use "fleet" in new user-facing strings and comments.
 - "Queries" are now called "reports." The word "query" now refers solely to a SQL query. Code still uses `useQuery`, `queryKey`, etc. for React Query — that's unrelated to the product terminology change.
+- "Self-service" (adjective, modifies a noun) takes a hyphen; "self service" (noun) doesn't. Product-wide decision.
+  - Adjective: "self-service categories", "self-service software", "Self-service tab"
+  - Noun: "install from self service", "Fleet Desktop > Self service", "(self service)", standalone labels like Chip/Tab/Toggle text
 
 ## Command palette
 If you edit `frontend/router/paths.ts` or `frontend/router/index.tsx`, add a new MDM connector / singleton config, add a new global create / automation / settings action, or add a new picker action, load the `command-palette` skill before finishing — these changes almost always need a matching entry under `frontend/components/CommandPalette/groups/`. The palette is for navigation and global actions — not per-entity (row-level) operations, bulk-select actions, or per-view UI toggles.
