@@ -172,19 +172,7 @@ This configuration turns on notifications for the app without prompting the end 
 
 #### Enable auto updates
 
-Use `autoUpdateMode` to control when Google Play updates the app:
-
-- `AUTO_UPDATE_DEFAULT`: Google Play updates the app when the host is charging, on an unmetered network (like Wi-Fi), and not in use.
-- `AUTO_UPDATE_POSTPONED`: Google Play doesn't update the app for up to 90 days after a new version is released.
-- `AUTO_UPDATE_HIGH_PRIORITY`: Google Play updates the app as soon as possible after a new version is released.
-
-This configuration updates the app as soon as a new version is available, which is useful for security apps like VPN clients and authenticators.
-
-```json
-{
-  "autoUpdateMode": "AUTO_UPDATE_HIGH_PRIORITY"
-}
-```
+To control when Google Play updates the app with `autoUpdateMode`, see [Update apps](#update-apps).
 
 ### Variables
 
