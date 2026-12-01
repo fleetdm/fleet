@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "8.1.9",
+      "version": "8.2.1",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'com.druva.inSync';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.druva.inSync' AND version_compare(bundle_short_version, '8.1.9') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.druva.inSync' AND version_compare(bundle_short_version, '8.2.1') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'com.druva.inSyncClient' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://downloads.druva.com/downloads/inSync/MAC/8.1.9/inSync-8.1.9-r110999.dmg",
+      "installer_url": "https://downloads.druva.com/downloads/inSync/MAC/8.2.1/inSync-8.2.1-r111006.dmg",
       "install_script_ref": "4c97aea4",
       "uninstall_script_ref": "efb3e231",
-      "sha256": "d03fb6c6ea4824afd70d42188970dbc1367255881cb641551244a4625a8086d2",
+      "sha256": "2ef80d94ab158a097d9d8c3eeb02b7cfc7a17dfa68ced3109d4ea6a06bc5200f",
       "default_categories": [
         "Productivity"
       ]

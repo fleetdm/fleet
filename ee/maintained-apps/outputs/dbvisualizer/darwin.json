@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "26.3",
+      "version": "26.3.1",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'com.dbvis.DbVisualizer';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.dbvis.DbVisualizer' AND version_compare(bundle_short_version, '26.3') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.dbvis.DbVisualizer' AND version_compare(bundle_short_version, '26.3.1') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'com.dbvis.DbVisualizer' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://www.dbvis.com/product_download/dbvis-26.3/media/dbvis_macos-aarch64_26_3.dmg",
+      "installer_url": "https://www.dbvis.com/product_download/dbvis-26.3.1/media/dbvis_macos-aarch64_26_3_1.dmg",
       "install_script_ref": "3281d89d",
       "uninstall_script_ref": "83392d1c",
-      "sha256": "7f9b8736ec66457c97589fdc492cdcc71cd0527a690fd0252a02356d6dc7d8c6",
+      "sha256": "5e77755fd1cbd87dc145f8b13fc62b231db94057aacb43ef6e960e27ff086860",
       "default_categories": [
         "Developer tools"
       ]
