@@ -191,7 +191,9 @@ type InstallApplicationParams struct {
 // `nano_commands.command`.
 //
 // For iOS / iPadOS / tvOS hosts, the `Configuration` dict is injected when
-// params supplies non-empty configuration bytes. For macOS, configuration is
+// params supplies non-empty configuration bytes. If its only root key is
+// `Command`, its `ManagementFlags`, `Configuration` and `Attributes` are
+// injected instead. For macOS, configuration is
 // always omitted regardless of the input — that's intentional and matches the
 // service-layer silent-drop behavior.
 func BuildInstallApplicationCommand(params InstallApplicationParams) ([]byte, error) {

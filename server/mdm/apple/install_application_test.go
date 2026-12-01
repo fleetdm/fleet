@@ -364,7 +364,7 @@ func TestSubstituteThenBuildRoundTrip(t *testing.T) {
 }
 
 func TestBuildInstallApplicationCommand_UserConfiguration(t *testing.T) {
-	// build commands from malformed user configurations, the Configuration key should hold only
+	// build commands from malformed user configurations, the Configuration key should contain only
 	// the values the plist parser kept
 	malformedCases := []struct {
 		name                  string
@@ -420,7 +420,7 @@ func TestBuildInstallApplicationCommand_UserConfiguration(t *testing.T) {
 		})
 	}
 
-	// build a command from a Command user configuration, the command should hold its
+	// build a command from a Command user configuration, the command should contain its
 	// ManagementFlags, Configuration and Attributes
 	commandBytes, err := BuildInstallApplicationCommand(InstallApplicationParams{
 		CommandUUID:   "uuid",
@@ -470,7 +470,7 @@ func TestBuildInstallApplicationCommand_UserConfiguration(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, string(defaultCommandBytes), string(emptyCommandBytes))
 
-	// build a command from a user configuration without a Command key, the command should hold
+	// build a command from a user configuration without a Command key, the command should contain
 	// the whole user configuration as Configuration and the default ManagementFlags
 	commandBytes, err = BuildInstallApplicationCommand(InstallApplicationParams{
 		CommandUUID:   "uuid",
@@ -486,7 +486,7 @@ func TestBuildInstallApplicationCommand_UserConfiguration(t *testing.T) {
 	require.NotContains(t, command, "Attributes")
 
 	// build a command for a personal (BYOD) host from a Command user configuration, the command
-	// should leave out ChangeManagementState and hold ManagementFlags and Attributes
+	// should leave out ChangeManagementState and contain ManagementFlags and Attributes
 	commandBytes, err = BuildInstallApplicationCommand(InstallApplicationParams{
 		CommandUUID:      "uuid",
 		HostPlatform:     "ios",

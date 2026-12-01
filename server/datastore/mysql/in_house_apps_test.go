@@ -2491,7 +2491,7 @@ func testInHouseAppInstallCommandUsesUserConfiguration(t *testing.T, ds *Datasto
 	host := test.NewHost(t, ds, "host1", "1", "host1key", "host1uuid", time.Now(), test.WithPlatform("ios"))
 	nanoEnroll(t, ds, host, false)
 
-	// install the app on the host, the command should hold the keys from the user configuration
+	// install the app on the host, the command should contain the keys from the user configuration
 	// with the variable filled in, and the ManifestURL Fleet sets
 	cmdUUID := createInHouseAppInstallRequest(t, ds, host.ID, ipa.InstallerID, *installers[0].TitleID, user)
 
