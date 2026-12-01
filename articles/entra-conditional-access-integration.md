@@ -183,6 +183,21 @@ As an example, you can create a policy to "block access to Office 365 on macOS d
 
 Make sure to assign the "Fleet conditional access" group to the Entra policy.
 
+## Troubleshooting
+
+### Stopped reporting a device ID
+
+A host's activity feed can show **Fleet stopped reporting Microsoft Entra device ID**. Fleet no longer reports that device to Entra, but Entra keeps the last status Fleet reported for it, which might be compliant.
+
+To make sure the device can't pass conditional access with that status:
+
+1. In Microsoft Entra, go to **Devices > All devices** and search for the device ID from the activity.
+2. If the device isn't this host, or it's this host's old device from before it rejoined Entra, select it and select **Disable**.
+
+If the activity says the host now reports a new device ID, the host keeps its access through the new one.
+
+If the activity says the host has no trusted certificate and the device is this host, the host is registered with Entra but Fleet can't confirm its device ID. To report it again, see [when to turn off `windows_trusted_device_id_only`](https://fleetdm.com/docs/configuration/fleet-server-configuration#when-to-turn-it-off).
+
 ## Disable
 
 If you want to unblock all end users, you can disable conditional access by heading to Entra and turning off the ["Conditional Access" Entra policies](#step-6-add-entra-policies).
@@ -205,6 +220,8 @@ On that scenario, after hitting "Continue" the user will be redirected to https:
 
 Users enroll their hosts to Entra via the [Settings > Access work or school workflow](
 https://support.microsoft.com/en-us/account-billing/join-your-work-device-to-your-work-or-school-network-ef4d6adb-5095-4e51-829e-5457430f3973).
+
+By default, Fleet reports Entra joined and hybrid joined hosts, and registered hosts that enrolled to Fleet's MDM through Entra. Fleet doesn't report other registered hosts, like hosts that enrolled to Fleet's MDM with fleetd, or Windows Home hosts. If Fleet has never reported a host, Entra policies that require a compliant device block it. To report these hosts too, set [`microsoft_compliance_partner.windows_trusted_device_id_only`](https://fleetdm.com/docs/configuration/fleet-server-configuration#microsoft-compliance-partner-windows-trusted-device-id-only) to `false`. [Learn when to turn it off](https://fleetdm.com/docs/configuration/fleet-server-configuration#when-to-turn-it-off).
 
 ### Access blocked experience
 
