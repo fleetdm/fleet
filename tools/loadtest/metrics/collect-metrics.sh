@@ -1460,7 +1460,8 @@ CRON_COLLECTION='{"status": "no_log_group"}'
 
 # Pairs consecutive cron events per (schedule, log stream) into job and run
 # durations. Inputs: $rows (Logs Insights rows), $hints (interval hint rows),
-# $ws/$we (window bounds, epoch seconds).
+# $ws/$we (window bounds, epoch seconds), $gaps ([[start_ms, end_ms]] ranges
+# whose query failed or was truncated).
 CRON_JQ=$(cat <<'JQ'
 def ts_ms:
   (.[0:19] | strptime("%Y-%m-%d %H:%M:%S") | mktime) * 1000
@@ -1479,6 +1480,9 @@ def stat: {runs: length,
            avg_s: (if length > 0 then (add / length | r3) else null end),
            max_s: (if length > 0 then (max | r3) else null end)};
 def krank: {"begin": 0, "start": 1, "end": 2}[.k];
+# True when ($a, $b) overlaps a range whose query failed or was truncated: the
+# events between them may be missing, so they are not consecutive.
+def crosses($a; $b): any($gaps[]; .[0] < $b and .[1] > $a);
 
 ($ws * 1000) as $wsm | ($we * 1000) as $wem
 | [ $rows[]
@@ -1487,7 +1491,8 @@ def krank: {"begin": 0, "start": 1, "end": 2}[.k];
        elif .msg == "pending" then "begin"
        elif .msg == "run finished" or .msg == "completed" then "end"
        else empty end) as $k
-    | {t: (.["@timestamp"] | ts_ms), s: .["@logStream"], sc: .sched, k: $k, j: .jobID} ] as $ev
+    | {t: (.["@timestamp"] | ts_ms), s: .["@logStream"], sc: .sched, k: $k, j: .jobID,
+       c: ($k == "end" and .status == "canceled")} ] as $ev
 | ($ev | group_by(.sc) | map({key: .[0].sc, value: (map(.t) | max)}) | from_entries) as $schedLast
 # Events share millisecond timestamps (a job that took <1ms), and Logs Insights
 # does not keep their order. Break ties with each job's average offset from
@@ -1499,45 +1504,62 @@ def krank: {"begin": 0, "start": 1, "end": 2}[.k];
    | group_by([.sc, .j])
    | reduce .[] as $g ({}; .[$g[0].sc][$g[0].j] = ($g | map(.off) | add / length))) as $order
 # At scale the vulnerabilities scan job outlasts the lookback. Its "all phases
-# completed" line carries the scan's total time, so recover the job's and the
-# run's start from it when the job's start line is out of range.
+# completed" line carries the scan's total time (which starts just after the
+# job does), so estimate the job's start from it when that start line is out
+# of range, and the run's start when its "pending" line is. The job estimate is
+# only added when the stream has debug job lines to pair it with.
 | ([ $rows[]
      | select(.msg == "all phases completed" and .sched == "vulnerabilities" and .total_elapsed != null
               and .["@logStream"] != null and .["@timestamp"] != null)
      | {t: (.["@timestamp"] | ts_ms), s: .["@logStream"], e: (.total_elapsed | go_dur_s)} | select(.e != null)
      | . as $a | ($a.t - ($a.e * 1000 | round)) as $t0
-     | select([ $ev[] | select(.s == $a.s and .k == "start" and .j == "cron_vulnerabilities"
-                               and .t >= $t0 - 300000 and .t <= $a.t) ] | length == 0)
-     | {t: $t0, s: $a.s, sc: "vulnerabilities", k: "start", j: "cron_vulnerabilities"},
-       {t: ($t0 - ($order["vulnerabilities"]["cron_vulnerabilities"] // 0 | round)), s: $a.s,
-        sc: "vulnerabilities", k: "begin", j: null} ]) as $synth
+     | [ $ev[] | select(.s == $a.s and .sc == "vulnerabilities") ] as $se
+     | ([ $se[] | select(.k != "start" and .t < $a.t) ] | max_by(.t)) as $lastBoundary
+     | (if any($se[]; .k == "start")
+           and ([ $se[] | select(.k == "start" and .j == "cron_vulnerabilities"
+                                 and .t >= $t0 - 300000 and .t <= $a.t) ] | length == 0)
+        then {t: $t0, s: $a.s, sc: "vulnerabilities", k: "start", j: "cron_vulnerabilities", c: false}
+        else empty end),
+       (if $lastBoundary == null or $lastBoundary.k != "begin"
+        then {t: ($t0 - ($order["vulnerabilities"]["cron_vulnerabilities"] // 0 | round)), s: $a.s,
+              sc: "vulnerabilities", k: "begin", j: null, c: false}
+        else empty end) ]) as $synth
 | [ $ev + $synth | group_by([.sc, .s])[] | sort_by([.t, krank, ($order[.sc][.j // ""] // 0)]) ] as $streams
-# A job ends at the next event in its stream ("pending" means the run never
-# finished). Something still open at the end of a stream is running at the
-# window end, unless the schedule logged later in another stream: then the
-# container went away mid-job.
-| [ $streams[] | . as $s | (.[-1].t) as $last
+# A job ends at the next event in its stream ("pending", or a run finished as
+# canceled, means it never completed). Something still open at the end of a
+# stream is running at the window end, unless the schedule logged later in
+# another stream: then the container went away mid-job. A pair that spans a
+# failed or truncated query range is dropped ("gap").
+| def pair_status($e; $n; $last):
+    if $n == null then
+      (if crosses($e.t; $wem) then "gap" elif $schedLast[$e.sc] > $last then "interrupted" else "running" end)
+    elif crosses($e.t; $n.t) then "gap"
+    elif $n.k == "begin" or $n.c then "interrupted"
+    else "done" end;
+  [ $streams[] | . as $s | (.[-1].t) as $last
     | (range(0; length) as $i | $s[$i] as $e | select($e.k == "start") | $s[$i + 1] as $n
-       | {type: "job", sc: $e.sc, j: $e.j, start: $e.t, end: $n.t,
-          status: (if $n == null then (if $schedLast[$e.sc] > $last then "interrupted" else "running" end)
-                   elif $n.k == "begin" then "interrupted" else "done" end)}),
-      ([ .[] | select(.k != "start") ] as $b
+       | {type: "job", sc: $e.sc, j: $e.j, start: $e.t, end: $n.t, status: pair_status($e; $n; $last)}),
+      # A run claimed from the trigger queue logs no "pending"; with debug lines
+      # its first job start right after the previous run's end marks its start.
+      ([ range(0; length) as $i | $s[$i]
+         | select(.k != "start" or ($i > 0 and $s[$i - 1].k == "end" and (crosses($s[$i - 1].t; .t) | not)))
+         | if .k == "start" then .k = "begin" else . end ] as $b
        | range(0; $b | length) as $i | $b[$i] as $e | select($e.k == "begin") | $b[$i + 1] as $n
-       | {type: "run", sc: $e.sc, start: $e.t, end: $n.t,
-          status: (if $n == null then (if $schedLast[$e.sc] > $last then "interrupted" else "running" end)
-                   elif $n.k == "begin" then "interrupted" else "done" end)}) ] as $recs
+       | {type: "run", sc: $e.sc, start: $e.t, end: $n.t, status: pair_status($e; $n; $last)}) ] as $recs
 | def summarize:
     ([ .[] | select(.status == "done" and .end >= $wsm and .end <= $wem) | (.end - .start) / 1000 ] | stat)
     + ([ .[] | select(.status == "running") | ($wem - .start) / 1000 ] | if length > 0 then {unfinished_s: (max | r3)} else {} end)
     + ([ .[] | select(.status == "interrupted" and (.end // .start) >= $wsm) ] | if length > 0 then {interrupted: length} else {} end);
   def in_window: map(select((.status == "running") or ((.end // .start) >= $wsm and (.end // .start) <= $wem)));
 # Schedule interval: from the "wait <interval>" / "exceeded schedule interval
-# (<interval>)" info lines when present, else the shortest gap between run
-# starts (equal to the interval whenever a run fit inside it).
-  ([ $hints[] | select(.sched != null and .msg != null)
+# (<interval>)" info lines, or the vulnerabilities job's "periodicity" field,
+# when present; else the shortest gap between run starts (equal to the
+# interval whenever a run fit inside it).
+  ([ $hints[] | select(.sched != null)
      | {sc: .sched, n: ((.n // "1") | tonumber),
-        iv: ([(.msg | capture("wait (?<x>[^ ]+)$") | .x),
-              (.msg | capture("exceeded schedule interval [(](?<x>[^)]+)[)]") | .x)][0] | go_dur_s)}
+        iv: ([.periodicity // empty,
+              (.msg // "" | capture("wait (?<x>[^ ]+)$") | .x),
+              (.msg // "" | capture("exceeded schedule interval [(](?<x>[^)]+)[)]") | .x)][0] | go_dur_s)}
      | select(.iv != null) ]
    | group_by(.sc)
    | map({key: .[0].sc, value: (group_by(.iv) | max_by(map(.n) | add) | .[0].iv | round)})
@@ -1602,12 +1624,13 @@ if [[ -n "$FLEET_LOG_GROUP" ]]; then
 
   CRON_QUERY='filter ispresent(schedule) or ispresent(cron)
 | filter (msg = "starting" and ispresent(jobID)) or msg in ["pending", "run finished", "completed", "phase completed", "all phases completed", "vulnerability host counts updated"]
-| fields @timestamp, @logStream, coalesce(schedule, cron) as sched, msg, jobID, phase, elapsed, total_elapsed, took
+| fields @timestamp, @logStream, coalesce(schedule, cron) as sched, msg, jobID, status, phase, elapsed, total_elapsed, took
 | sort @timestamp asc
 | limit 10000'
   CRON_HINT_QUERY='filter ispresent(schedule) or ispresent(cron)
 | filter msg like /^pending job might still be running, wait / or msg like /exceeded schedule interval/
-| stats count(*) as n by coalesce(schedule, cron) as sched, msg
+    or ispresent(periodicity)
+| stats count(*) as n by coalesce(schedule, cron) as sched, msg, periodicity
 | limit 10000'
 
   # Logs Insights rejects a query that ends before the log group was created or
@@ -1624,8 +1647,7 @@ if [[ -n "$FLEET_LOG_GROUP" ]]; then
   fi
   cron_qstart=$((START_EPOCH - CRON_LOOKBACK_SECONDS))
   [[ $cron_qstart -lt $lg_first ]] && cron_qstart=$lg_first
-  hint_start=$START_EPOCH
-  [[ $hint_start -lt $lg_first ]] && hint_start=$lg_first
+  hint_start=$cron_qstart
 
   hint_id=""
   if [[ $hint_start -lt $END_EPOCH ]]; then
@@ -1645,6 +1667,7 @@ if [[ -n "$FLEET_LOG_GROUP" ]]; then
   cron_head=0
   cron_failed=0
   cron_truncated=false
+  cron_gaps=()
   : > "$CRON_TMP/rows.jsonl"
   while [[ $cron_head -lt ${#cron_queue[@]} ]]; do
     batch_ids=(); batch_ranges=()
@@ -1653,7 +1676,7 @@ if [[ -n "$FLEET_LOG_GROUP" ]]; then
       qid=$(aws logs start-query --log-group-name "$FLEET_LOG_GROUP" \
         --start-time "${range%%:*}" --end-time "${range##*:}" --query-string "$CRON_QUERY" \
         --region "$REGION" --output text --query 'queryId' 2>/dev/null || echo "")
-      if [[ -z "$qid" ]]; then cron_failed=$((cron_failed + 1)); continue; fi
+      if [[ -z "$qid" ]]; then cron_failed=$((cron_failed + 1)); cron_gaps+=("$range"); continue; fi
       batch_ids+=("$qid"); batch_ranges+=("$range")
     done
     [[ ${#batch_ids[@]} -eq 0 ]] && continue
@@ -1661,7 +1684,7 @@ if [[ -n "$FLEET_LOG_GROUP" ]]; then
     for i in "${!batch_ids[@]}"; do
       res="$CRON_TMP/${batch_ids[$i]}.json"
       if [[ "$(jq -r '.status' "$res")" != "Complete" ]]; then
-        cron_failed=$((cron_failed + 1)); continue
+        cron_failed=$((cron_failed + 1)); cron_gaps+=("${batch_ranges[$i]}"); continue
       fi
       cs="${batch_ranges[$i]%%:*}"; ce="${batch_ranges[$i]##*:}"
       if jq -e '(.statistics.recordsMatched // 0) > (.results | length)' "$res" >/dev/null; then
@@ -1672,6 +1695,7 @@ if [[ -n "$FLEET_LOG_GROUP" ]]; then
           continue
         fi
         cron_truncated=true
+        cron_gaps+=("$cs:$ce")
       fi
       jq -c '.results[] | map({(.field): .value}) | add' "$res" >> "$CRON_TMP/rows.jsonl"
     done
@@ -1685,9 +1709,13 @@ if [[ -n "$FLEET_LOG_GROUP" ]]; then
     fi
   fi
 
+  # Ranges whose events may be missing (failed or truncated queries), in ms.
+  cron_gaps_json=$(for g in ${cron_gaps[@]+"${cron_gaps[@]}"}; do echo "$g"; done \
+    | jq -R -s -c '[split("\n")[] | select(length > 0) | split(":") | map(tonumber * 1000)]')
+
   # Adjacent chunks share their boundary second, so drop duplicate events.
   if cron_out=$(jq -n --slurpfile rows_raw "$CRON_TMP/rows.jsonl" --slurpfile hints_raw "$CRON_TMP/hints.json" \
-       --argjson ws "$START_EPOCH" --argjson we "$END_EPOCH" \
+       --argjson ws "$START_EPOCH" --argjson we "$END_EPOCH" --argjson gaps "$cron_gaps_json" \
        '($rows_raw | unique_by(.["@ptr"])) as $rows | $hints_raw[0] as $hints | '"$CRON_JQ"); then
     CRON_SCHEDULES=$(echo "$cron_out" | jq '.cron_schedules')
     CRON_JOBS=$(echo "$cron_out" | jq '.cron_jobs')

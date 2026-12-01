@@ -843,11 +843,16 @@ def growth($p; $l):
     elif $le == null then {d: "gone", s: "—"}
     else ($le - $pe) as $abs
       | (if $pe > 0 then $abs / $pe * 100 else null end) as $pct
-      | {d: (if $pct == null then (if $abs > 0 then "0→new" else "0%" end)
-             else (if $pct > 0 then "+" else "" end) + ($pct | round | tostring) + "%" end),
+      | ($p | is_lb) as $pLb
+      | {d: ((if $pLb then "≤" else "" end)
+             + (if $pct == null then (if $abs > 0 then "0→new" else "0%" end)
+                else (if $pct > 0 then "+" else "" end) + ($pct | round | tostring) + "%" end)),
          s: (if $abs <= 60 then "ok" elif $pct == null or $pct >= 100 then "ALERT" elif $pct > 50 then "WARN" else "ok" end),
-         from: ((if $p | is_lb then "≥" else "" end) + ($pe | fmt_d)),
+         from: ((if $pLb then "≥" else "" end) + ($pe | fmt_d)),
          to: ((if $l | is_lb then "≥" else "" end) + ($le | fmt_d))}
+      # The older value was still running at its window end, so the real growth
+      # is at most this: a decrease or small rise holds, a WARN/ALERT is unproven.
+      | if $pLb and (.s == "WARN" or .s == "ALERT") then .s = "—" else . end
     end;
 
 . as $runs | ($runs | length) as $n
@@ -856,7 +861,12 @@ def growth($p; $l):
 | [ $runs[] | (.cron_jobs // {}) ] as $J
 | [ $runs[] | (.vuln_phases // {}) ] as $V
 | select(([ $S[], $J[], $V[] | length ] | add) > 0)
-| def row($name; $cells; $g): {name: $name, cells: $cells, d: $g.d, s: $g.s};
+# Growth between two runs is not graded when either collection missed data
+# (failed or truncated queries): the missing range could hold the real max.
+| [ $runs[] | .cron_collection // {} | ((.failed_queries // 0) > 0 or .truncated == true) ] as $partialRuns
+| ($partialRuns[-1] or $partialRuns[-2]) as $partial
+| def grade($p; $l): growth($p; $l) | if $partial and (.s == "ok" or .s == "WARN" or .s == "ALERT") then .s = "—" else . end;
+  def row($name; $cells; $g): {name: $name, cells: $cells, d: $g.d, s: $g.s};
   def logs($name; $g; $hourly):
     (if $g.s == "ALERT" or $g.s == "WARN" then
        "L\t\(if $g.s == "ALERT" then 1 else 2 end)\t\($name)\tmax \($g.from) → \($g.to) (\($g.d))"
@@ -876,23 +886,26 @@ def growth($p; $l):
   {hdr: true},
   ( range(0; $n) as $i | $runs[$i]
     | select(($S[$i] | length) == 0 and ($J[$i] | length) == 0)
-    | "T\t  (no cron data in \($ws[$i]): \(.cron_collection.status // "collected before cron timings were added"))" ),
+    | if ($V[$i] | length) > 0 then "T\t  (no schedule or job timings in \($ws[$i]); vulnerabilities phases only)"
+      else "T\t  (no cron data in \($ws[$i]): \(.cron_collection.status // "collected before cron timings were added"))" end ),
+  ( range(0; $n) as $i | $runs[$i].cron_collection // {}
+    | select((.failed_queries // 0) > 0 or .truncated == true)
+    | "T\t  (partial cron data in \($ws[$i]): \(.failed_queries // 0) failed quer(ies)\(if .truncated then ", truncated" else "" end) — growth vs this run not graded)" ),
   ( [ $S[], $J[] | keys[] ] | unique
     | map(. as $sc | {sc: $sc, top: ([ ($S[-1][$sc] | eff), ($J[-1][$sc] // {} | .[] | eff) ] | map(. // 0) | max)})
     | sort_by(-.top, .sc)[] | .sc as $sc
     | [ $S[] | .[$sc] ] as $runVals
-    | [ $S[] | .[$sc].interval_s ] as $ivs0
-    | ([ $ivs0[] | select(. != null) ] | last) as $ivAny
-    | [ $ivs0[] | . // $ivAny ] as $ivs
+    # Each run is checked against its own interval; the heading shows the latest known one.
+    | [ $S[] | .[$sc].interval_s ] as $ivs
     | [ $J[] | (.[$sc] // {} | length) > 0 ] as $hasJobs
     | ($hasJobs[-1] or $hasJobs[-2]) as $jobsGraded
     | ([ $J[] | (.[$sc] // {}) | keys[] ] | unique) as $jobs
     | [ $jobs[] as $j | [ $J[] | .[$sc][$j] ] as $vals
-        | growth($vals[-2]; $vals[-1]) as $g
+        | grade($vals[-2]; $vals[-1]) as $g
         | hourly_flags($vals; $ivs; [ range(0; $n) | true ]) as $f
         | select(shown($vals; $g; $f))
         | {j: $j, vals: $vals, g: $g, f: $f, top: ($vals[-1] | eff // 0)} ] as $shownJobs
-    | (if $jobsGraded then {d: "", s: ""} else growth($runVals[-2]; $runVals[-1]) end) as $rg
+    | (if $jobsGraded then {d: "", s: ""} else grade($runVals[-2]; $runVals[-1]) end) as $rg
     | hourly_flags($runVals; $ivs; [ $hasJobs[] | not ]) as $rf
     | select(($shownJobs | length) > 0 or shown($runVals; $rg; $rf))
     | row("\($sc) [every \([ $ivs[] | select(. != null) ] | last | fmt_iv)]"; cells($runVals; $rf); $rg),
@@ -905,10 +918,10 @@ def growth($p; $l):
   "T\t",
   ( select(([ $V[] | length ] | add) > 0)
     | "T\tVulnerabilities cron phases — avg/max per run",
-      ( [ $V[] | .total ] as $vals | growth($vals[-2]; $vals[-1]) as $g
+      ( [ $V[] | .total ] as $vals | grade($vals[-2]; $vals[-1]) as $g
         | row("all phases (total)"; cells($vals; []); $g), logs("Vuln phases total"; $g; []) ),
       ( [ $V[] | (.phases // {}) | keys[] ] | unique | .[] as $p
-        | [ $V[] | .phases[$p] ] as $vals | growth($vals[-2]; $vals[-1]) as $g
+        | [ $V[] | .phases[$p] ] as $vals | grade($vals[-2]; $vals[-1]) as $g
         | select(shown($vals; $g; []))
         | row("  " + $p; cells($vals; []); $g), logs("Vuln phase \($p)"; $g; []) ),
       "T\t" )

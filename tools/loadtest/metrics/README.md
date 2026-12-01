@@ -114,19 +114,25 @@ window, from the Fleet server log group (CloudWatch Logs Insights):
   begins, and `run finished` (`completed` before 4.90) when the run ends. Jobs in a
   schedule run one after another on one container, so a job's duration is the gap to the
   next event of the same schedule in the same log stream; the last job ends at
-  `run finished`.
+  `run finished`. A run that finishes as `canceled` (Fleet shutting down) counts as
+  `interrupted`, not as a completed run.
+- A run claimed from the trigger queue (`fleetctl trigger`) logs no `pending`. With debug
+  logging, its first job start right after the previous run's end marks its start; without
+  debug logging such runs have no whole-run timing.
 - The query starts 1h before the window so runs already in progress at the window start
   are measured in full. Only runs and jobs that **end** inside the window are counted.
   At 100k hosts the vulnerabilities scan job (`cron_vulnerabilities`) runs longer than
-  that; when its start line is out of range, its start (and the run's) is recovered from
-  its `all phases completed` line minus `total_elapsed`. Any other job that started more
-  than 1h before the window is not measured.
+  that; when its start line is out of range, its start is estimated from its
+  `all phases completed` line minus `total_elapsed` (the scan starts just after the job),
+  and so is the run's start when its `pending` line is out of range too. Any other job that
+  started more than 1h before the window is not measured.
 - A job or run still going at the window end is recorded as `unfinished_s`, a lower bound
   (time from its start to the window end). One cut short because its container went away
   (another container picked up the schedule later) counts as `interrupted`.
 - `interval_s` is the schedule's interval, read from Fleet's `pending job might still be
-  running, wait <interval>` / `exceeded schedule interval (<interval>)` lines, or else the
-  shortest gap between run starts.
+  running, wait <interval>` / `exceeded schedule interval (<interval>)` lines or the
+  vulnerabilities job's `periodicity` field, or else the shortest gap between run starts.
+  It is `null` when none of those are in range.
 - The vulnerabilities cron's `phase completed` (`phase`, `elapsed`) and
   `all phases completed` (`total_elapsed`) lines give per-phase and total scan times. The
   host-count update that runs after the phases, inside the same job, is recorded as the
@@ -152,6 +158,8 @@ Caveats:
   interval lines. At 100k hosts with debug logging that is roughly 9 GB per hour of window.
   Results are capped at 10,000 rows per query, so the range is queried in 1h chunks and a
   chunk that still overflows is split; `truncated: true` means some events were still lost.
+  Two events on either side of a failed or truncated range are never paired into a
+  duration, but a job or run that fell inside it is missing from the counts.
 - Runs collected before cron timings were added have none of these keys; `compare-metrics.sh`
   shows `—` for them and skips the section when no run has cron data.
 
@@ -161,9 +169,12 @@ Caveats:
 
 - **WARN** when it grew more than 50% and more than 60s; **ALERT** at 100% or more (and more
   than 60s).
+- Growth isn't graded when the older value is a lower bound (shown `≤+N%`: the real growth
+  is at most that), or when either run's collection was partial (`failed_queries` or
+  `truncated`; a note names the run).
 - **WARN** (`⚠` on the cell) for any job over 10 minutes in a schedule that runs hourly or
-  more often, in every run where it happens. Whole runs are graded only for schedules
-  without per-job data.
+  more often, in every run where it happens, using that run's own `interval_s`. Whole runs
+  are graded only for schedules without per-job data.
 - Vulnerabilities phases get the same growth grading.
 
 `collect-metrics.sh` applies the same 10-minute check in its own Threshold Checks.
