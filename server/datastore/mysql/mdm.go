@@ -448,7 +448,11 @@ WHERE c.host_uuid IN (?)`
 		params = append(params, androidParams...)
 	}
 	if len(branches) == 0 {
-		return []*fleet.MDMCommand{}, nil, nil, nil
+		var metaData *fleet.PaginationMetadata
+		if listOpts.IncludeMetadata {
+			metaData = &fleet.PaginationMetadata{HasPreviousResults: listOpts.Page > 0}
+		}
+		return []*fleet.MDMCommand{}, nil, metaData, nil
 	}
 
 	unionAll := strings.Join(branches, " UNION ALL ")
