@@ -324,13 +324,18 @@ DELETE FROM label_membership WHERE label_id = ?
 				return ctxerr.Wrap(ctx, err, "clear membership for ID")
 			}
 
-			if len(s.Hosts) == 0 {
+			// A blank identifier would match every host with an empty serial or UUID (whitespace-only
+			// ones too, since these columns use PAD SPACE collations).
+			hostIdentifiers := slices.DeleteFunc(slices.Clone(s.Hosts), func(ident string) bool {
+				return strings.TrimSpace(ident) == ""
+			})
+			if len(hostIdentifiers) == 0 {
 				continue
 			}
 
 			intRegex := regexp.MustCompile(`^[0-9]+$`)
 			// Split hostnames into batches to avoid parameter limit in MySQL.
-			for _, hostIdentifiersBatch := range batchHostnames(s.Hosts) {
+			for _, hostIdentifiersBatch := range batchHostnames(hostIdentifiers) {
 				var stringIdents []string
 				// Start with 0 so id IN (?) always has at least one element.
 				// id = 0 never matches any real host.
