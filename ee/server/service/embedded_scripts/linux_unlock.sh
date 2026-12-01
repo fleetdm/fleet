@@ -9,7 +9,7 @@ if [ -f "$LOCKED_USERS" ]; then
     do
         [ "$user" = "root" ] && continue
         # Only undo Fleet's lock: leave an account alone if it was unlocked or given a new password since.
-        current=$(awk -F':' -v u="$user" '$1 == u { print $2; exit }' /etc/shadow)
+        current=$(awk -F':' -v u="$user" '$1 == u { print $2; exit }' /etc/shadow) || { echo "$user $state" >> "$LOCKED_USERS.retry"; continue; }
         case "$state:$current" in
             P:!*)
                 echo "Unlocking password for $user"
