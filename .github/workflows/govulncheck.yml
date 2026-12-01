@@ -44,18 +44,43 @@ jobs:
         id: govulncheck
         run: |
           go install golang.org/x/vuln/cmd/govulncheck@v1.10.0
-          # Exits 3 when reachable vulnerabilities are found.
+          # Exit code 3 means reachable vulnerabilities; anything else non-zero is a
+          # scan error, which gets a different Slack message.
+          set +e
           govulncheck ./... | tee govulncheck.txt
+          rc=${PIPESTATUS[0]}
+          set -e
+          if [ "$rc" -eq 3 ]; then
+            echo "vulns_found=true" >> "$GITHUB_OUTPUT"
+          fi
+          exit "$rc"
 
-      - name: Extract vulnerability list for Slack notification
-        id: extract_vulns
+      - name: Build Slack message
+        id: slack_message
         if: failure()
+        env:
+          VULNS_FOUND: ${{ steps.govulncheck.outputs.vulns_found }}
         run: |
+          if [ "$VULNS_FOUND" != "true" ]; then
+            echo "message=⚠️ govulncheck failed to run on main, so Go dependencies were not scanned." >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           # Joined with a literal \n so the value stays on one $GITHUB_OUTPUT line
-          # and Slack renders newlines when parsing the JSON payload.
-          vuln_list=$(awk '/^Vulnerability #/{id=$3} /Found in:/{out = out sep "• *" id "* in `" $3 "`"; sep="\\n"} END{print out}' \
-            govulncheck.txt 2>/dev/null || true)
-          echo "vuln_list=${vuln_list:-(no vulnerability list available — check job logs)}" >> "$GITHUB_OUTPUT"
+          # and Slack renders newlines when parsing the JSON payload. Slack rejects
+          # section text over 3000 chars, so cap the list.
+          vuln_list=$(awk '
+            /^Vulnerability #/ { id = $3 }
+            /Found in:/ {
+              line = "• *" id "* in `" $3 "`"
+              if (len + length(line) + 2 > 2500) { omitted++; next }
+              out = out sep line; sep = "\\n"; len += length(line) + 2
+            }
+            END {
+              if (omitted) out = out sep "…and " omitted " more — see job logs"
+              print out
+            }' govulncheck.txt 2>/dev/null || true)
+          printf 'message=⚠️ govulncheck found reachable Go vulnerabilities on main.\\n\\n%s\n' \
+            "${vuln_list:-(no vulnerability list available — check job logs)}" >> "$GITHUB_OUTPUT"
 
       - name: Slack notification
         if: github.event_name == 'schedule' && failure()
@@ -69,7 +94,7 @@ jobs:
                   "type": "section",
                   "text": {
                     "type": "mrkdwn",
-                    "text": "⚠️ govulncheck found reachable Go vulnerabilities on main.\nhttps://github.com/fleetdm/fleet/actions/runs/${{ github.run_id }}\n\n${{ steps.extract_vulns.outputs.vuln_list }}"
+                    "text": "${{ steps.slack_message.outputs.message }}\nhttps://github.com/fleetdm/fleet/actions/runs/${{ github.run_id }}"
                   }
                 }
               ]
