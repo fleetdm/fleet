@@ -227,12 +227,11 @@ const handleMsStoreForm = (
 ) => {
   const { SOFTWARE_APP_STORE_APPS } = endpoints;
 
-  // Microsoft Store empty-script semantics: the FE pre-fills install and
-  // uninstall from the shared Fleet templates (see software_ms_store_scripts),
-  // so a normal submit always carries the exact text the admin saw in the
-  // editor. If the admin clears either editor to empty and submits, the BE
-  // substitutes the same defaults at install time — the two layers agree on
-  // "empty means default."
+  // Microsoft Store POST accepts an empty install/uninstall script and
+  // substitutes the shared Fleet default; PATCH on the edit path rejects
+  // empty. The FE keeps both call sites consistent by coercing a cleared
+  // editor back to the default before send (see AddVersionModal and
+  // EditVersionModal), so this handler always receives non-empty strings.
   const body: IAddAppStoreAppFormData = {
     app_store_id: formData.applicationID,
     fleet_id: teamId,

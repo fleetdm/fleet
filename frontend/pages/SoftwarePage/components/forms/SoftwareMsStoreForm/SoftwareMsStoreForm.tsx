@@ -205,6 +205,11 @@ const SoftwareMsStoreForm = ({
                 onChangeUninstallScript={(value) =>
                   commitFields({ uninstallScript: value || "" })
                 }
+                // AdvancedOptionsFields disables editors only when BOTH
+                // `gitopsCompatible` and `gitOpsModeEnabled` are true. Our
+                // editors ARE GitOps-compatible for Microsoft Store apps, so
+                // pass both to make them read-only in GitOps mode.
+                gitopsCompatible
                 gitOpsModeEnabled={gitOpsModeEnabled}
               />
             )}

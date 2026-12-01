@@ -836,6 +836,11 @@ const SoftwareTitleDetailsPage = ({
     if (!showDeleteModal || typeof teamIdForApi !== "number") return null;
     const meta = installerResult?.meta;
     const isAndroidApp = !!meta?.isAndroidPlayStoreApp;
+    // Microsoft Store titles fall under `isAppStoreApp` on purpose: today
+    // delete doesn't cancel pending installs for any App Store app (Apple or
+    // Microsoft Store), so both surface the same "won't be canceled" copy.
+    // When Store-app deletes start cancelling pending installs, the copy
+    // updates here for Apple and Microsoft Store at the same time.
     const isAppStoreApp = meta?.installerType === "app-store" && !isAndroidApp;
     const selected = findSelectedPackage(title);
     // Multi-version delete: route the request by version id and compute

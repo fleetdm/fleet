@@ -18,6 +18,10 @@ import {
 import labelsAPI, { getCustomLabels } from "services/entities/labels";
 import softwareAPI from "services/entities/software";
 import { DEFAULT_USE_QUERY_OPTIONS } from "utilities/constants";
+import {
+  getMsStoreDefaultInstallScript,
+  getMsStoreDefaultUninstallScript,
+} from "utilities/software_ms_store_scripts";
 
 import VersionFormFields, {
   DEFAULT_VERSION_FORM_DATA,
@@ -155,11 +159,17 @@ const AddVersionModal = ({
               ? data.autoUpdateWindowEnd
               : undefined,
         }),
+        // Mirror the Edit payload shape so Add and Edit behave the same: send
+        // explicit empty strings for cleared query/post-install (POST treats
+        // them as empty), and always include a non-empty install/uninstall
+        // script so Add doesn't quietly depend on BE-side default substitution.
         ...(isMsStoreApp(appStore) && {
-          install_script: data.installScript,
-          uninstall_script: data.uninstallScript,
-          pre_install_query: data.preInstallQuery.trim() || undefined,
-          post_install_script: data.postInstallScript.trim() || undefined,
+          install_script:
+            data.installScript || getMsStoreDefaultInstallScript(),
+          uninstall_script:
+            data.uninstallScript || getMsStoreDefaultUninstallScript(),
+          pre_install_query: data.preInstallQuery.trim(),
+          post_install_script: data.postInstallScript.trim(),
         }),
       });
 

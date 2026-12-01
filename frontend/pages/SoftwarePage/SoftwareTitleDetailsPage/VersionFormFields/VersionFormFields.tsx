@@ -528,6 +528,9 @@ const VersionFormFields = ({
               onChangeUninstallScript={(value) =>
                 commitFields({ uninstallScript: value || "" })
               }
+              // See SoftwareMsStoreForm — both flags together make the
+              // editors read-only.
+              gitopsCompatible
               gitOpsModeEnabled={disabled}
             />
           )}
