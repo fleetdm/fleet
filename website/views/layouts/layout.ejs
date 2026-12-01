@@ -24,23 +24,45 @@
     <meta name="description" content="<%= typeof pageDescriptionForMeta !== 'undefined' ? pageDescriptionForMeta : defaultMetaDescription %>" />
     <% /* [?]: https://developers.google.com/search/docs/appearance/site-names#json-ld */%>
     <script type="application/ld+json">
-    {
-      "@context": "https://schema.org",
-      "@type": "WebSite",
-      "name": "Fleet",
-      "url": "https://fleetdm.com/"
-    }
+    [
+      {
+        "@context": "https://schema.org",
+        "@type": "WebSite",
+        "name": "Fleet",
+        "alternateName": ["Fleet Device Management", "fleetdm.com"],
+        "url": "https://fleetdm.com/"
+      },
+      {
+        "@context": "https://schema.org",
+        "@type": "Organization",
+        "name": "Fleet",
+        "alternateName": "Fleet Device Management",
+        "legalName": "Fleet Device Management Inc.",
+        "url": "https://fleetdm.com/",
+        "logo": "https://fleetdm.com/images/fleet-logo-square@2x.png",
+        "sameAs": [
+          "https://github.com/fleetdm/fleet",
+          "https://www.linkedin.com/company/fleetdm",
+          "https://twitter.com/fleetctl",
+          "https://www.youtube.com/channel/UCZyoqZ4exJvoibmTKJrQ-dQ"
+        ]
+      }
+    ]
     </script>
+    <% if (typeof canonicalUrlForMeta !== 'undefined' && !disableChatbotAndIndexing) { %>
+    <link rel="canonical" href="<%= canonicalUrlForMeta %>" />
+    <% } %>
 
     <% /* Viewport tag for sensible mobile support */ %>
     <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
     <%// Twitter meta tags%>
     <meta name="twitter:card" content="<%= typeof pageImageForMeta !== 'undefined' ? 'summary_large_image' : 'summary' %>" />
-    <meta name="twitter:site" content="https://fleetdm.com" />
+    <meta name="twitter:site" content="@fleetctl" />
     <meta name="twitter:description" content="<%= typeof pageDescriptionForMeta !== 'undefined' ? pageDescriptionForMeta : defaultMetaDescription  %>" />
     <meta name="twitter:title" content="Fleet | <% if (typeof pageTitleForMeta !== 'undefined') { %><%= pageTitleForMeta %><% } else { %><%- partial('../partials/primary-tagline.partial.ejs') %><% } %>" />
     <meta name="twitter:image" content="<%= typeof pageImageForMeta !== 'undefined' ? 'https://fleetdm.com' + pageImageForMeta : 'https://fleetdm.com/images/fleet-logo-white-square-1200x1200@2x.png' %>" />
     <%// Meta tags for other social previews %>
+    <meta property="og:site_name" content="Fleet" />
     <meta property="og:image" content="<%= typeof pageImageForMeta !== 'undefined' ? 'https://fleetdm.com' + pageImageForMeta : 'https://fleetdm.com/images/fleet-cloud-city-1200x627@2x.png' %>" />
     <meta property="og:title" content="Fleet | <% if (typeof pageTitleForMeta !== 'undefined') { %><%= pageTitleForMeta %><% } else { %><%- partial('../partials/primary-tagline.partial.ejs') %><% } %>" />
     <meta property="og:description" content="<%= typeof pageDescriptionForMeta !== 'undefined' ? pageDescriptionForMeta : defaultMetaDescription %>" />
@@ -75,6 +97,13 @@
       window.dataLayer = window.dataLayer || []; function gtag(){dataLayer.push(arguments);} gtag('js', new Date()); gtag('config', 'G-JC3DRNY1GV');
   	// Google Ads configuration (including Enhanced Conversions)
   	  gtag('config', 'AW-10788733823', {'allow_enhanced_conversions': true});
+    </script>
+
+    <% /* Microsoft UET tag with consent mode. */ %>
+    <script>(function(w, d, t, u, o) {w[u] = w[u] || [], o.ts = (new Date).getTime();var n = d.createElement(t);n.src = "https://bat.bing.net/bat.js?ti=" + o.ti + ("uetq" != u ? "&q=" + u : ""),n.async = 1, n.onload = n.onreadystatechange = function() {var s = this.readyState;s && "loaded" !== s && "complete" !== s ||(o.q = w[u], w[u] = new UET(o), w[u].push("pageLoad"),n.onload = n.onreadystatechange = null)};var i = d.getElementsByTagName(t)[0];i.parentNode.insertBefore(n, i);})(window, document, "script", "uetq", {ti: "187287175",enableAutoSpaTracking: true});</script>
+    <script>
+      window.uetq = window.uetq || [];
+      window.uetq.push('consent', 'default', {'ad_storage': 'denied'});
     </script>
 
     <% /* Cookie consent banner */ %>
@@ -124,6 +153,22 @@
     <noscript>
       <img height="1" width="1" style="display:none;" alt="" src="https://px.ads.linkedin.com/collect/?pid=4365817&fmt=gif" />
     </noscript>
+    <% /* Meta Pixel */ %>
+    <script>
+    !function(f,b,e,v,n,t,s)
+    {if(f.fbq)return;n=f.fbq=function(){n.callMethod?
+    n.callMethod.apply(n,arguments):n.queue.push(arguments)};
+    if(!f._fbq)f._fbq=n;n.push=n;n.loaded=!0;n.version='2.0';
+    n.queue=[];t=b.createElement(e);t.async=!0;
+    t.src=v;s=b.getElementsByTagName(e)[0];
+    s.parentNode.insertBefore(t,s)}(window, document,'script',
+    'https://connect.facebook.net/en_US/fbevents.js');
+    fbq('init', '932068693177308');
+    fbq('track', 'PageView');
+    </script>
+    <noscript>
+      <img height="1" width="1" style="display:none" alt="" src="https://www.facebook.com/tr?id=932068693177308&ev=PageView&noscript=1" />
+    </noscript>
     <% /* Snitcher */ %>
     <script>
       !function (e) { "use strict"; var t = e && e.namespace; if (t && e.profileId && e.cdn) { var i = window[t]; if (i && Array.isArray(i) || (i = window[t] = []), !i.initialized && !i._loaded) if (i._loaded) console && console.warn("[Radar] Duplicate initialization attempted"); else { i._loaded = !0;["track", "page", "identify", "group", "alias", "ready", "debug", "on", "off", "once", "trackClick", "trackSubmit", "trackLink", "trackForm", "pageview", "screen", "reset", "register", "setAnonymousId", "addSourceMiddleware", "addIntegrationMiddleware", "addDestinationMiddleware", "giveCookieConsent"].forEach((function (e) { var a; i[e] = (a = e, function () { var e = window[t]; if (e.initialized) return e[a].apply(e, arguments); var i = [].slice.call(arguments); return i.unshift(a), e.push(i), e }) })), -1 === e.apiEndpoint.indexOf("http") && (e.apiEndpoint = "https://" + e.apiEndpoint), i.bootstrap = function () { var t, i = document.createElement("script"); i.async = !0, i.type = "text/javascript", i.id = "__radar__", i.setAttribute("data-settings", JSON.stringify(e)), i.src = [-1 !== (t = e.cdn).indexOf("http") ? "" : "https://", t, "/releases/latest/radar.min.js"].join(""); var a = document.scripts[0]; a.parentNode.insertBefore(i, a) }, i.bootstrap() } } else "undefined" != typeof console && console.error("[Radar] Configuration incomplete") }({
@@ -132,6 +177,7 @@
         "namespace": "Snitcher",
         "profileId": "8416878"
       });
+    </script>
     <% /* Reddit */ %>
     <script>
     !function(w,d){if(!w.rdt){var p=w.rdt=function(){p.sendEvent?p.sendEvent.apply(p,arguments):p.callQueue.push(arguments)};p.callQueue=[];var t=d.createElement("script");t.src="https://www.redditstatic.com/ads/pixel.js?pixel_id=a2_j930ircnvcyb",t.async=!0;var s=d.getElementsByTagName("script")[0];s.parentNode.insertBefore(t,s)}}(window,document);rdt('init','a2_j930ircnvcyb');rdt('track', 'PageVisit');
@@ -261,7 +307,7 @@
                           </div>
                         </div>
                       </a>
-                      <a class="dropdown-item" purpose="dropdown-item" data-dropdown-option="linux-management" href="/linux-management">
+                      <a class="dropdown-item" purpose="dropdown-item" data-dropdown-option="linux-management" href="/linux">
                         <div purpose="dropdown-item-link">
                           <div purpose="dropdown-item-icon">
                             <img src="/images/nav-icon-linux-management-40x40@2x.png" alt="Linux device management">
@@ -503,6 +549,7 @@
                         <a purpose="mobile-dropdown-link" href="/admin/email-preview">HTML Email preview tool</a>
                         <a purpose="mobile-dropdown-link" href="/admin/reset-trial">Reset local Fleet Premium trial</a>
                         <a purpose="mobile-dropdown-link" href="/admin/superadmins">Manage superadmins</a>
+                        <a purpose="mobile-dropdown-link" href="/admin/profile-generator-usage">Profile generator usage</a>
                       </div>
                     <%}%>
                   </div>
@@ -559,7 +606,7 @@
                         </div>
                       </a>
 
-                      <a class="dropdown-item" purpose="dropdown-item" data-dropdown-option="linux-management" href="/linux-management">
+                      <a class="dropdown-item" purpose="dropdown-item" data-dropdown-option="linux-management" href="/linux">
                         <div purpose="dropdown-item-link">
                           <div purpose="dropdown-item-icon">
                             <img src="/images/nav-icon-linux-management-40x40@2x.png" alt="Linux device management">
@@ -831,6 +878,7 @@
                 <a purpose="admin-link" style="text-decoration: none; line-height: 23px;" href="/admin/email-preview">HTML Email preview tool</a>
                 <a purpose="admin-link" style="text-decoration: none; line-height: 23px;" href="/admin/reset-trial">Reset Premium trial</a>
                 <a purpose="admin-link" style="text-decoration: none; line-height: 23px;" href="/admin/superadmins">Manage superadmins</a>
+                <a purpose="admin-link" style="text-decoration: none; line-height: 23px;" href="/admin/profile-generator-usage">Profile generator usage</a>
               </div>
             </div>
           <%} %>
@@ -853,7 +901,9 @@
       <% } %>
 
 
-      <%- body %>
+      <div purpose="page-body">
+        <%- body %>
+      </div>
       <% if(!hideFooter) {%>
       <% if(!showConfigurationProfileLayout) {%>
       <%/* Note: footer is hidden until the page is loaded. See «script» tag at the bottom of this file. */%>
@@ -873,10 +923,12 @@
               <a href="/support">Support</a>
               <a href="/pricing">Pricing</a>
               <a href="/partners">Partners</a>
+              <a href="/login">Login</a>
             </div>
             <div purpose="footer-nav-column" class="d-flex flex-column col-lg-3 col-md-4 col-sm-6 col-12">
               <strong purpose="footer-nav-header">Documentation</strong>
               <a href="/docs">Docs</a>
+              <a href="/guides">Guides</a>
               <a href="/docs/rest-api">API</a>
               <a href="/releases">Release notes</a>
               <a href="/download">Downloads</a>
@@ -1025,6 +1077,7 @@
     <script src="/js/components/code-block-copy-buttons.component.js"></script>
     <script src="/js/components/demo-request-form.component.js"></script>
     <script src="/js/components/docs-nav-and-search.component.js"></script>
+    <script src="/js/components/embedded-content.component.js"></script>
     <script src="/js/components/js-timestamp.component.js"></script>
     <script src="/js/components/logo-carousel.component.js"></script>
     <script src="/js/components/modal.component.js"></script>
@@ -1032,11 +1085,14 @@
     <script src="/js/components/open-positions.component.js"></script>
     <script src="/js/components/rituals.component.js"></script>
     <script src="/js/components/scrollable-tweets.component.js"></script>
+    <script src="/js/components/teams-chat-graphic.component.js"></script>
+    <script src="/js/utilities/primary-button-spotlight.js"></script>
     <script src="/js/pages/account/edit-password.page.js"></script>
     <script src="/js/pages/account/edit-profile.page.js"></script>
     <script src="/js/pages/admin/email-preview.page.js"></script>
     <script src="/js/pages/admin/email-templates.page.js"></script>
     <script src="/js/pages/admin/generate-license.page.js"></script>
+    <script src="/js/pages/admin/profile-generator-usage.page.js"></script>
     <script src="/js/pages/admin/query-generator.page.js"></script>
     <script src="/js/pages/admin/reset-trial.page.js"></script>
     <script src="/js/pages/admin/sandbox-waitlist.page.js"></script>
@@ -1052,6 +1108,7 @@
     <script src="/js/pages/articles/case-study.page.js"></script>
     <script src="/js/pages/aviation.page.js"></script>
     <script src="/js/pages/capex-savings.page.js"></script>
+    <script src="/js/pages/compare.page.js"></script>
     <script src="/js/pages/configuration-builder.page.js"></script>
     <script src="/js/pages/configuration-generator.page.js"></script>
     <script src="/js/pages/connect-vanta.page.js"></script>
@@ -1059,6 +1116,7 @@
     <script src="/js/pages/customers.page.js"></script>
     <script src="/js/pages/customers/dashboard.page.js"></script>
     <script src="/js/pages/customers/new-license.page.js"></script>
+    <script src="/js/pages/cybersecurity.page.js"></script>
     <script src="/js/pages/deals.page.js"></script>
     <script src="/js/pages/deployment.page.js"></script>
     <script src="/js/pages/device-management.page.js"></script>
@@ -1066,6 +1124,8 @@
     <script src="/js/pages/docs/app-library.page.js"></script>
     <script src="/js/pages/docs/basic-documentation.page.js"></script>
     <script src="/js/pages/docs/command-details.page.js"></script>
+    <script src="/js/pages/docs/integration-details.page.js"></script>
+    <script src="/js/pages/docs/integrations-directory.page.js"></script>
     <script src="/js/pages/docs/mdm-commands.page.js"></script>
     <script src="/js/pages/docs/os-settings.page.js"></script>
     <script src="/js/pages/docs/osquery-table-details.page.js"></script>
@@ -1088,14 +1148,18 @@
     <script src="/js/pages/fast-track.page.js"></script>
     <script src="/js/pages/fleet-premium-trial.page.js"></script>
     <script src="/js/pages/fleetctl-preview.page.js"></script>
+    <script src="/js/pages/google-proxy/google-conditional-access-done.page.js"></script>
+    <script src="/js/pages/google-proxy/google-conditional-access-error.page.js"></script>
+    <script src="/js/pages/google-proxy/google-conditional-access-not-allowed.page.js"></script>
+    <script src="/js/pages/google-proxy/google-conditional-access-not-found.page.js"></script>
     <script src="/js/pages/handbook/basic-handbook.page.js"></script>
     <script src="/js/pages/homepage.page.js"></script>
     <script src="/js/pages/infrastructure-as-code.page.js"></script>
-    <script src="/js/pages/integrations.page.js"></script>
     <script src="/js/pages/landing-pages/android-mdm.page.js"></script>
     <script src="/js/pages/landing-pages/apple-mdm.page.js"></script>
     <script src="/js/pages/landing-pages/autonomous-endpoint-management.page.js"></script>
     <script src="/js/pages/landing-pages/on-premise.page.js"></script>
+    <script src="/js/pages/landing-pages/open-by-design.page.js"></script>
     <script src="/js/pages/landing-pages/open-source.page.js"></script>
     <script src="/js/pages/landing-pages/patch-faster.page.js"></script>
     <script src="/js/pages/landing-pages/replace-jamf.page.js"></script>
@@ -1268,7 +1332,11 @@
       // Announcement banner: lights the flutes of reeded glass.  (Styled in layout.less.)
       (function(){
         var banner = document.querySelector('[purpose="announcement-banner"]');
-        if (!banner) { return; }
+        if (!banner) {
+          // Set explicitly, so sticky elements offset by this don't depend on the var() fallback in their styles.
+          document.documentElement.style.setProperty('--announcement-banner-height', '0px');
+          return;
+        }
         var flutesContainer = banner.querySelector('[purpose="banner-flutes"]');
         var flutes = [];
         var RESTING_LIT = 0.15;

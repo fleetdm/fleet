@@ -16,7 +16,7 @@ const mockRouter = createMockRouter();
 
 const createReportsHandler = (reports: Record<string, unknown>[]) =>
   http.get(baseUrl("/reports"), () => {
-    return HttpResponse.json({ queries: reports });
+    return HttpResponse.json({ reports });
   });
 
 const baseProps = {
@@ -66,6 +66,49 @@ describe("SelectReportModal", () => {
       screen.getByText("No reports are available to run.")
     ).toBeInTheDocument();
     expect(screen.queryByText("Add a report")).not.toBeInTheDocument();
+  });
+
+  it("hides the create report links for global technicians", async () => {
+    mockServer.use(createReportsHandler([]));
+    const render = createCustomRenderer({
+      withBackendMock: true,
+      context: {
+        app: {
+          isGlobalTechnician: true,
+          currentUser: createMockUser({ global_role: "technician" }),
+        },
+      },
+    });
+
+    render(<SelectReportModal {...baseProps} />);
+
+    expect(await screen.findByText("No saved reports")).toBeInTheDocument();
+    expect(
+      screen.getByText("No reports are available to run.")
+    ).toBeInTheDocument();
+    expect(screen.queryByText("Add a report")).not.toBeInTheDocument();
+  });
+
+  it("hides the create report link in the description for global technicians", async () => {
+    mockServer.use(
+      createReportsHandler([
+        { id: 1, name: "Report 1", observer_can_run: true },
+      ])
+    );
+    const render = createCustomRenderer({
+      withBackendMock: true,
+      context: {
+        app: {
+          isGlobalTechnician: true,
+          currentUser: createMockUser({ global_role: "technician" }),
+        },
+      },
+    });
+
+    render(<SelectReportModal {...baseProps} />);
+
+    await screen.findByText("Report 1");
+    expect(screen.queryByText("create a report")).not.toBeInTheDocument();
   });
 
   it("renders report list when reports exist", async () => {

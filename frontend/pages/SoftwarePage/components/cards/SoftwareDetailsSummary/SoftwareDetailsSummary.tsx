@@ -290,14 +290,11 @@ const SoftwareDetailsSummary = ({
           )}
         </div>
         <div className={`${baseClass}__info`}>
-          <h1
-            aria-label="software display name"
-            className={`${baseClass}__title`}
-          >
+          <h1 className={`${baseClass}__title`}>
             {isRollingArch ? (
               // wrap a tooltip around the "rolling" suffix
               <>
-                {displayName.slice(0, -8)}
+                {displayName.slice(0, -8)}&nbsp;
                 <TooltipWrapperArchLinuxRolling />
               </>
             ) : (
@@ -317,7 +314,7 @@ const SoftwareDetailsSummary = ({
                   disabled={!onClickEditAppearance}
                   icon="pencil"
                 >
-                  Edit
+                  Edit appearance
                 </Button>
               ) : (
                 <ActionsDropdown

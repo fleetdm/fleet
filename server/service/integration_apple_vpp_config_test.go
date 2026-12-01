@@ -28,6 +28,7 @@ import (
 	"github.com/fleetdm/fleet/v4/server/mdm/apple/apple_apps"
 	"github.com/fleetdm/fleet/v4/server/mdm/apple/vpp"
 	"github.com/fleetdm/fleet/v4/server/service/redis_install_attempts"
+	"github.com/fleetdm/fleet/v4/server/test"
 	"github.com/google/uuid"
 	"github.com/jmoiron/sqlx"
 	"github.com/stretchr/testify/require"
@@ -61,7 +62,7 @@ func (s *integrationMDMTestSuite) TestVPPAppleManagedAppConfiguration() {
 	s.DoJSON("GET", "/api/latest/fleet/vpp_tokens", &getVPPTokensRequest{}, http.StatusOK, &getVPPTokenResp)
 
 	var resPatchVPP patchVPPTokensTeamsResponse
-	s.DoJSON("PATCH", fmt.Sprintf("/api/latest/fleet/vpp_tokens/%d/teams", getVPPTokenResp.Tokens[0].ID),
+	s.DoJSON("PATCH", fmt.Sprintf("/api/latest/fleet/vpp_tokens/%d/fleets", getVPPTokenResp.Tokens[0].ID),
 		patchVPPTokensTeamsRequest{TeamIDs: []uint{team.ID}}, http.StatusOK, &resPatchVPP)
 
 	const validPlist = `<dict><key>ServerURL</key><string>https://example.com</string></dict>`
@@ -107,9 +108,9 @@ func (s *integrationMDMTestSuite) TestVPPAppleManagedAppConfiguration() {
 	s.DoJSON("GET", fmt.Sprintf("/api/latest/fleet/software/titles/%d", addResp.TitleID),
 		&getSoftwareTitleRequest{ID: addResp.TitleID, TeamID: &team.ID},
 		http.StatusOK, &titleResp, "fleet_id", fmt.Sprint(team.ID))
-	require.NotNil(t, titleResp.SoftwareTitle.AppStoreApp)
+	require.Len(t, titleResp.SoftwareTitle.AppStoreApps, 1)
 	var gotPlist string
-	require.NoError(t, json.Unmarshal(titleResp.SoftwareTitle.AppStoreApp.Configuration, &gotPlist))
+	require.NoError(t, json.Unmarshal(titleResp.SoftwareTitle.AppStoreApps[0].Configuration, &gotPlist))
 	require.Equal(t, validPlist2, gotPlist)
 
 	// 3. Update iOS app omitting `configuration` field → no change.
@@ -168,6 +169,20 @@ func (s *integrationMDMTestSuite) TestVPPAppleManagedAppConfiguration() {
 		}, http.StatusUnprocessableEntity)
 	require.Contains(t, extractServerErrorText(res.Body), "$FLEET_VAR_NDES_SCEP_CHALLENGE")
 
+	// Add and update with the variable Fleet 5 removed → 422 with its migration message.
+	removedVarConfig := asJSONString(`<dict><key>K</key><string>${FLEET_VAR_HOST_END_USER_EMAIL_IDP}</string></dict>`)
+	const removedVarMsg = `The "$FLEET_VAR_HOST_END_USER_EMAIL_IDP" variable is not available anymore. What to use instead: `
+	res = s.Do("POST", "/api/latest/fleet/software/app_store_apps", &addAppStoreAppRequest{
+		TeamID:        &team.ID,
+		AppStoreID:    ipadOSAdamID,
+		Platform:      fleet.IPadOSPlatform,
+		Configuration: removedVarConfig,
+	}, http.StatusUnprocessableEntity)
+	require.Contains(t, extractServerErrorText(res.Body), removedVarMsg)
+	res = s.Do("PATCH", fmt.Sprintf("/api/latest/fleet/software/titles/%d/app_store_app", addResp.TitleID),
+		&updateAppStoreAppRequest{TeamID: &team.ID, Configuration: removedVarConfig}, http.StatusUnprocessableEntity)
+	require.Contains(t, extractServerErrorText(res.Body), removedVarMsg)
+
 	// macOS adam ID — pre-registered as a macOS-only app in the mock VPP server.
 	const macosAdamID = "1"
 
@@ -223,7 +238,7 @@ func (s *integrationMDMTestSuite) TestVPPAppleManagedAppConfiguration() {
 		require.NoError(t, err)
 
 		var resPatchVPPBatch patchVPPTokensTeamsResponse
-		s.DoJSON("PATCH", fmt.Sprintf("/api/latest/fleet/vpp_tokens/%d/teams", getVPPTokenResp.Tokens[0].ID),
+		s.DoJSON("PATCH", fmt.Sprintf("/api/latest/fleet/vpp_tokens/%d/fleets", getVPPTokenResp.Tokens[0].ID),
 			patchVPPTokensTeamsRequest{TeamIDs: []uint{team.ID, batchTeam.ID}}, http.StatusOK, &resPatchVPPBatch)
 
 		var batchResp batchAssociateAppStoreAppsResponse
@@ -318,7 +333,8 @@ func (s *integrationMDMTestSuite) TestManagedAppConfigurationWireFormat() {
 
 		resp = s.DoRaw("GET", fmt.Sprintf("/api/latest/fleet/software/titles/%d", addResp.TitleID), nil, http.StatusOK, "fleet_id", fmt.Sprint(team.ID))
 		body := readBody(resp)
-		require.Contains(t, body, `"configuration":"<dict><key>K</key><string>v</string></dict>"`)
+		// The standard encoder HTML-escapes angle brackets as \u003c and \u003e.
+		require.Contains(t, body, `"configuration":"\u003cdict\u003e\u003ckey\u003eK\u003c/key\u003e\u003cstring\u003ev\u003c/string\u003e\u003c/dict\u003e"`)
 	})
 
 	t.Run("android wire format", func(t *testing.T) {
@@ -340,7 +356,7 @@ func (s *integrationMDMTestSuite) TestManagedAppConfigurationWireFormat() {
 		require.NoError(t, resp.Body.Close())
 		require.NotZero(t, addResp.TitleID)
 
-		stored, err := s.ds.GetAndroidAppConfiguration(ctxdb.RequirePrimary(ctx, true), androidAdamID, team.ID)
+		stored, err := s.ds.GetVPPAppConfiguration(ctxdb.RequirePrimary(ctx, true), addResp.VersionID)
 		require.NoError(t, err)
 		require.JSONEq(t, `{"workProfileWidgets":"WORK_PROFILE_WIDGETS_ALLOWED"}`, string(stored))
 
@@ -599,7 +615,7 @@ func (s *integrationMDMTestSuite) TestVPPManagedConfigurationOnInstallCommand() 
 			fmt.Sprintf("/api/latest/fleet/software/titles/%d/app_store_app", titleID),
 			&updateAppStoreAppRequest{
 				TeamID:        &team.ID,
-				Configuration: asJSONString(`<dict><key>Email</key><string>$FLEET_VAR_HOST_END_USER_EMAIL_IDP</string></dict>`),
+				Configuration: asJSONString(`<dict><key>User</key><string>$FLEET_VAR_HOST_END_USER_IDP_USERNAME</string></dict>`),
 			},
 			http.StatusOK, &updateAppStoreAppResponse{})
 
@@ -646,7 +662,7 @@ func (s *integrationMDMTestSuite) TestVPPManagedConfigurationOnInstallCommand() 
 			if act.Type == (fleet.ActivityInstalledAppStoreApp{}).ActivityName() {
 				require.NotNil(t, act.Details)
 				require.Contains(t, string(*act.Details), string(fleet.SoftwareInstallFailed))
-				require.Contains(t, string(*act.Details), "$FLEET_VAR_HOST_END_USER_EMAIL_IDP")
+				require.Contains(t, string(*act.Details), "$FLEET_VAR_HOST_END_USER_IDP_USERNAME")
 				found = true
 				break
 			}
@@ -667,9 +683,9 @@ func (s *integrationMDMTestSuite) TestVPPManagedConfigurationOnInstallCommand() 
 			fmt.Sprintf("/api/latest/fleet/software/titles/%d", titleID),
 			&getSoftwareTitleRequest{ID: titleID, TeamID: &team.ID},
 			http.StatusOK, &titleSummary, "fleet_id", fmt.Sprint(team.ID))
-		require.NotNil(t, titleSummary.SoftwareTitle.AppStoreApp)
-		require.NotNil(t, titleSummary.SoftwareTitle.AppStoreApp.Status)
-		require.GreaterOrEqual(t, titleSummary.SoftwareTitle.AppStoreApp.Status.Failed, uint(1),
+		require.Len(t, titleSummary.SoftwareTitle.AppStoreApps, 1)
+		require.NotNil(t, titleSummary.SoftwareTitle.AppStoreApps[0].Status)
+		require.GreaterOrEqual(t, titleSummary.SoftwareTitle.AppStoreApps[0].Status.Failed, uint(1),
 			"per-team/per-app failed-install summary must count the pre-flight failure")
 
 		var hostSw getHostSoftwareResponse
@@ -1043,7 +1059,7 @@ func (s *integrationMDMTestSuite) TestAppStoreAppVersions() {
 
 	// Assign the token to all fleets so the apps can be added to Unassigned too
 	var resPatchVPP patchVPPTokensTeamsResponse
-	s.DoJSON("PATCH", fmt.Sprintf("/api/latest/fleet/vpp_tokens/%d/teams", validToken.Token.ID),
+	s.DoJSON("PATCH", fmt.Sprintf("/api/latest/fleet/vpp_tokens/%d/fleets", validToken.Token.ID),
 		patchVPPTokensTeamsRequest{TeamIDs: []uint{}}, http.StatusOK, &resPatchVPP)
 
 	asJSONString := func(s string) json.RawMessage {
@@ -1131,23 +1147,60 @@ func (s *integrationMDMTestSuite) TestAppStoreAppVersions() {
 		Name:       "Second",
 	}, http.StatusConflict)
 
-	// get the title, both versions should be listed and app_store_app should match the first-added version
+	// get the title, both versions should be listed in the order they were added
 	var titleResp getSoftwareTitleResponse
 	s.DoJSON("GET", fmt.Sprintf("/api/latest/fleet/software/titles/%d", titleID), nil, http.StatusOK, &titleResp,
 		"fleet_id", fmt.Sprint(team.ID))
 	require.Len(t, titleResp.SoftwareTitle.AppStoreApps, 2)
-	require.Equal(t, addDefaultResp.VersionID, titleResp.SoftwareTitle.AppStoreApps[0].ID)
-	require.Equal(t, fleet.DefaultAppStoreAppVersionName, titleResp.SoftwareTitle.AppStoreApps[0].Name)
-	require.Equal(t, addTestResp.VersionID, titleResp.SoftwareTitle.AppStoreApps[1].ID)
-	require.Equal(t, "Test", titleResp.SoftwareTitle.AppStoreApps[1].Name)
+	require.Equal(t, addDefaultResp.VersionID, titleResp.SoftwareTitle.AppStoreApps[0].VPPAppsTeamsID)
+	require.Equal(t, fleet.DefaultAppStoreAppVersionName, titleResp.SoftwareTitle.AppStoreApps[0].VersionName)
+	require.Equal(t, addTestResp.VersionID, titleResp.SoftwareTitle.AppStoreApps[1].VPPAppsTeamsID)
+	require.Equal(t, "Test", titleResp.SoftwareTitle.AppStoreApps[1].VersionName)
 	var gotTestPlist string
 	require.NoError(t, json.Unmarshal(titleResp.SoftwareTitle.AppStoreApps[1].Configuration, &gotTestPlist))
 	require.Equal(t, testPlist, gotTestPlist)
-	require.NotNil(t, titleResp.SoftwareTitle.AppStoreApp)
-	require.Equal(t, iosAdamID, titleResp.SoftwareTitle.AppStoreApp.AdamID)
+	require.Equal(t, iosAdamID, titleResp.SoftwareTitle.AppStoreApps[0].AdamID)
 	var gotFirstPlist string
-	require.NoError(t, json.Unmarshal(titleResp.SoftwareTitle.AppStoreApp.Configuration, &gotFirstPlist))
+	require.NoError(t, json.Unmarshal(titleResp.SoftwareTitle.AppStoreApps[0].Configuration, &gotFirstPlist))
 	require.Equal(t, productionPlist, gotFirstPlist)
+
+	// read the vpp_token of both versions, each should have the token the app was added from
+	require.NotNil(t, titleResp.SoftwareTitle.AppStoreApps[0].VPPToken)
+	require.Equal(t, validToken.Token.ID, titleResp.SoftwareTitle.AppStoreApps[0].VPPToken.ID)
+	require.Equal(t, titleResp.SoftwareTitle.AppStoreApps[0].VPPToken, titleResp.SoftwareTitle.AppStoreApps[1].VPPToken)
+
+	// read the raw title, app_store_app should not be returned next to app_store_apps
+	rawRes := s.DoRaw("GET", fmt.Sprintf("/api/latest/fleet/software/titles/%d", titleID), nil, http.StatusOK, "fleet_id", fmt.Sprint(team.ID))
+	rawBody, err := io.ReadAll(rawRes.Body)
+	require.NoError(t, err)
+	require.Contains(t, string(rawBody), `"app_store_apps"`)
+	require.NotContains(t, string(rawBody), `"app_store_app"`)
+
+	// read the raw titles list for the fleet, app_store_app should not be returned
+	rawRes = s.DoRaw("GET", "/api/latest/fleet/software/titles", nil, http.StatusOK, "fleet_id", fmt.Sprint(team.ID))
+	rawBody, err = io.ReadAll(rawRes.Body)
+	require.NoError(t, err)
+	require.Contains(t, string(rawBody), `"app_store_apps"`)
+	require.NotContains(t, string(rawBody), `"app_store_app"`)
+
+	// read the raw titles list without a fleet, app_store_app should not be returned
+	rawRes = s.DoRaw("GET", "/api/latest/fleet/software/titles", nil, http.StatusOK)
+	rawBody, err = io.ReadAll(rawRes.Body)
+	require.NoError(t, err)
+	require.NotContains(t, string(rawBody), `"app_store_app"`)
+
+	// read the raw hosts list filtered by the title, its software_title should have app_store_apps without app_store_app
+	rawRes = s.DoRaw("GET", "/api/latest/fleet/hosts", nil, http.StatusOK, "software_title_id", fmt.Sprint(titleID), "fleet_id", fmt.Sprint(team.ID))
+	rawBody, err = io.ReadAll(rawRes.Body)
+	require.NoError(t, err)
+	require.Contains(t, string(rawBody), `"app_store_apps"`)
+	require.NotContains(t, string(rawBody), `"app_store_app"`)
+
+	// read the raw iOS setup experience software, app_store_app should be returned for the title
+	rawRes = s.DoRaw("GET", "/api/latest/fleet/setup_experience/software", nil, http.StatusOK, "platform", string(fleet.IOSPlatform), "fleet_id", fmt.Sprint(team.ID))
+	rawBody, err = io.ReadAll(rawRes.Body)
+	require.NoError(t, err)
+	require.Contains(t, string(rawBody), `"app_store_app"`)
 
 	// edit the title without a version id, the request should be rejected since the title has two versions
 	s.Do("PATCH", fmt.Sprintf("/api/latest/fleet/software/titles/%d/app_store_app", titleID),
@@ -1211,8 +1264,10 @@ func (s *integrationMDMTestSuite) TestAppStoreAppVersions() {
 			AutoUpdateEndTime:   new("03:00"),
 		}, http.StatusOK, &updResp)
 	require.NotNil(t, updResp.AppStoreApp)
-	require.Equal(t, addTestResp.VersionID, updResp.AppStoreApp.ID)
-	require.Equal(t, "Staging", updResp.AppStoreApp.Name)
+	require.Equal(t, addTestResp.VersionID, updResp.AppStoreApp.VPPAppsTeamsID)
+	require.Equal(t, "Staging", updResp.AppStoreApp.VersionName)
+	require.NotNil(t, updResp.AppStoreApp.VPPToken)
+	require.Equal(t, validToken.Token.ID, updResp.AppStoreApp.VPPToken.ID)
 	require.NotNil(t, updResp.AppStoreApp.AutoUpdateEnabled)
 	require.True(t, *updResp.AppStoreApp.AutoUpdateEnabled)
 	require.Equal(t, "Staging", lastActivityVersionName(fleet.ActivityEditedAppStoreApp{}.ActivityName()))
@@ -1223,11 +1278,11 @@ func (s *integrationMDMTestSuite) TestAppStoreAppVersions() {
 	require.Len(t, titleResp.SoftwareTitle.AppStoreApps, 2)
 	firstVersion := titleResp.SoftwareTitle.AppStoreApps[0]
 	secondVersion := titleResp.SoftwareTitle.AppStoreApps[1]
-	require.Equal(t, fleet.DefaultAppStoreAppVersionName, firstVersion.Name)
+	require.Equal(t, fleet.DefaultAppStoreAppVersionName, firstVersion.VersionName)
 	require.Nil(t, firstVersion.AutoUpdateEnabled)
 	require.NoError(t, json.Unmarshal(firstVersion.Configuration, &gotFirstPlist))
 	require.Equal(t, productionPlist, gotFirstPlist)
-	require.Equal(t, "Staging", secondVersion.Name)
+	require.Equal(t, "Staging", secondVersion.VersionName)
 	require.NotNil(t, secondVersion.AutoUpdateEnabled)
 	require.True(t, *secondVersion.AutoUpdateEnabled)
 	require.Equal(t, "01:00", *secondVersion.AutoUpdateStartTime)
@@ -1235,11 +1290,117 @@ func (s *integrationMDMTestSuite) TestAppStoreAppVersions() {
 	require.NoError(t, json.Unmarshal(secondVersion.Configuration, &gotTestPlist))
 	require.Equal(t, editedTestPlist, gotTestPlist)
 
+	// per-item URLs carry the version id in the path
+	appURL := func(tID, vID uint) string {
+		return fmt.Sprintf("/api/latest/fleet/software/titles/%d/app_store_apps/%d", tID, vID)
+	}
+	pkgURL := func(tID, pkgID uint) string {
+		return fmt.Sprintf("/api/latest/fleet/software/titles/%d/packages/%d", tID, pkgID)
+	}
+
+	// edit the first version by URL with a stray version_id naming the second, only the first version should change
+	updResp = updateAppStoreAppResponse{}
+	s.DoJSON("PATCH", appURL(titleID, addDefaultResp.VersionID),
+		map[string]any{"fleet_id": team.ID, "version_id": addTestResp.VersionID, "self_service": true}, http.StatusOK, &updResp)
+	require.NotNil(t, updResp.AppStoreApp)
+	require.Equal(t, addDefaultResp.VersionID, updResp.AppStoreApp.VPPAppsTeamsID)
+	require.True(t, updResp.AppStoreApp.SelfService)
+	titleResp = getSoftwareTitleResponse{}
+	s.DoJSON("GET", fmt.Sprintf("/api/latest/fleet/software/titles/%d", titleID), nil, http.StatusOK, &titleResp,
+		"fleet_id", fmt.Sprint(team.ID))
+	require.Len(t, titleResp.SoftwareTitle.AppStoreApps, 2)
+	require.True(t, titleResp.SoftwareTitle.AppStoreApps[0].SelfService)
+	require.False(t, titleResp.SoftwareTitle.AppStoreApps[1].SelfService)
+	require.Equal(t, "Staging", titleResp.SoftwareTitle.AppStoreApps[1].VersionName)
+
+	// a package on the fleet, for cross-type checks
+	pkgFile, err := fleet.NewTempFileReader(strings.NewReader("#!/bin/bash\necho 'cross'\n"), func() string { return t.TempDir() })
+	require.NoError(t, err)
+	defer pkgFile.Close()
+	s.uploadSoftwareInstaller(t, &fleet.UploadSoftwareInstallerPayload{
+		Filename: "app-store-versions-cross.sh", TeamID: &team.ID, InstallerFile: pkgFile,
+	}, http.StatusOK, "")
+	var pkgTitleID, pkgID uint
+	mysqltest.ExecAdhocSQL(t, s.ds, func(q sqlx.ExtContext) error {
+		return sqlx.GetContext(ctx, q, &pkgTitleID,
+			`SELECT title_id FROM software_installers WHERE global_or_team_id = ? AND filename = ?`, team.ID, "app-store-versions-cross.sh")
+	})
+	mysqltest.ExecAdhocSQL(t, s.ds, func(q sqlx.ExtContext) error {
+		return sqlx.GetContext(ctx, q, &pkgID,
+			`SELECT id FROM software_installers WHERE global_or_team_id = ? AND filename = ?`, team.ID, "app-store-versions-cross.sh")
+	})
+
+	// wrong title, wrong fleet, unknown id, and cross-type ids all return 404
+	for _, tc := range []struct {
+		name    string
+		url     string
+		fleetID uint
+	}{
+		{"wrong title", appURL(addIPadOSResp.TitleID, addDefaultResp.VersionID), team.ID},
+		{"wrong fleet", appURL(titleID, addTestResp.VersionID), otherTeam.ID},
+		{"unknown id", appURL(titleID, 999999), team.ID},
+		{"zero id", appURL(titleID, 0), team.ID},
+		{"package id on app store url", appURL(pkgTitleID, pkgID), team.ID},
+		{"version id on package url", pkgURL(titleID, addDefaultResp.VersionID), team.ID},
+	} {
+		if strings.Contains(tc.url, "/packages/") {
+			body, headers := generateMultipartRequest(t, "", "", nil, s.token, map[string][]string{
+				"fleet_id": {fmt.Sprint(tc.fleetID)}, "self_service": {"true"},
+			})
+			s.DoRawWithHeaders("PATCH", tc.url, body.Bytes(), http.StatusNotFound, headers)
+		} else {
+			s.Do("PATCH", tc.url, map[string]any{"fleet_id": tc.fleetID, "self_service": true}, http.StatusNotFound)
+		}
+		s.Do("DELETE", tc.url, nil, http.StatusNotFound, "fleet_id", fmt.Sprint(tc.fleetID))
+	}
+
+	// the old package PATCH without installer_id on the App Store-only title keeps its 400
+	oldBody, oldHeaders := generateMultipartRequest(t, "", "", nil, s.token, map[string][]string{
+		"fleet_id": {fmt.Sprint(team.ID)}, "self_service": {"true"},
+	})
+	s.DoRawWithHeaders("PATCH", fmt.Sprintf("/api/latest/fleet/software/titles/%d/package", titleID), oldBody.Bytes(),
+		http.StatusBadRequest, oldHeaders)
+
+	// a user without access to the fleet gets 403 before any id lookup
+	otherMaintainer := &fleet.User{
+		Name:  "app-store-app-versions-other-maintainer",
+		Email: "app-store-app-versions-other-maintainer@example.com",
+		Teams: []fleet.UserTeam{{Team: *otherTeam, Role: fleet.RoleMaintainer}},
+	}
+	require.NoError(t, otherMaintainer.SetPassword(test.GoodPassword, 10, 10))
+	_, err = s.ds.NewUser(ctx, otherMaintainer)
+	require.NoError(t, err)
+	adminToken := s.token
+	defer func() { s.token = adminToken }()
+	s.token = s.getTestToken(otherMaintainer.Email, test.GoodPassword)
+	for _, id := range []uint{addDefaultResp.VersionID, 999999, 0} {
+		s.Do("PATCH", appURL(titleID, id), map[string]any{"fleet_id": team.ID, "self_service": true}, http.StatusForbidden)
+		s.Do("DELETE", appURL(titleID, id), nil, http.StatusForbidden, "fleet_id", fmt.Sprint(team.ID))
+	}
+	s.token = adminToken
+
+	// add a third version and delete it by URL with a stray version_id naming the first, only the third should be deleted
+	var addPerItemResp addAppStoreAppResponse
+	s.DoJSON("POST", "/api/latest/fleet/software/app_store_apps", &addAppStoreAppRequest{
+		TeamID:     &team.ID,
+		AppStoreID: iosAdamID,
+		Platform:   fleet.IOSPlatform,
+		Name:       "Per item",
+	}, http.StatusOK, &addPerItemResp)
+	s.Do("DELETE", appURL(titleID, addPerItemResp.VersionID), nil, http.StatusNoContent,
+		"fleet_id", fmt.Sprint(team.ID), "version_id", fmt.Sprint(addDefaultResp.VersionID))
+	require.Equal(t, "Per item", lastActivityVersionName(fleet.ActivityDeletedAppStoreApp{}.ActivityName()))
+	titleResp = getSoftwareTitleResponse{}
+	s.DoJSON("GET", fmt.Sprintf("/api/latest/fleet/software/titles/%d", titleID), nil, http.StatusOK, &titleResp,
+		"fleet_id", fmt.Sprint(team.ID))
+	require.Len(t, titleResp.SoftwareTitle.AppStoreApps, 2)
+	require.Equal(t, addDefaultResp.VersionID, titleResp.SoftwareTitle.AppStoreApps[0].VPPAppsTeamsID)
+	require.Equal(t, addTestResp.VersionID, titleResp.SoftwareTitle.AppStoreApps[1].VPPAppsTeamsID)
+
 	// get the title without a fleet, no App Store app versions should be returned
 	titleResp = getSoftwareTitleResponse{}
 	s.DoJSON("GET", fmt.Sprintf("/api/latest/fleet/software/titles/%d", titleID), nil, http.StatusOK, &titleResp)
 	require.Nil(t, titleResp.SoftwareTitle.AppStoreApps)
-	require.Nil(t, titleResp.SoftwareTitle.AppStoreApp)
 
 	// rename the other fleet's only version, then apply GitOps with the app without versions, the renamed version should be replaced by a new Default version
 	otherVersions, err := s.ds.GetAppStoreAppVersionsByTeamAndTitleID(ctx, otherTeam.ID, titleID)
@@ -1280,7 +1441,7 @@ func (s *integrationMDMTestSuite) TestAppStoreAppVersions() {
 	s.DoJSON("GET", fmt.Sprintf("/api/latest/fleet/software/titles/%d", titleID), nil, http.StatusOK, &titleResp,
 		"fleet_id", fmt.Sprint(team.ID))
 	require.Len(t, titleResp.SoftwareTitle.AppStoreApps, 1)
-	require.Equal(t, addDefaultResp.VersionID, titleResp.SoftwareTitle.AppStoreApps[0].ID)
+	require.Equal(t, addDefaultResp.VersionID, titleResp.SoftwareTitle.AppStoreApps[0].VPPAppsTeamsID)
 	require.Equal(t, "Renamed app", titleResp.SoftwareTitle.AppStoreApps[0].DisplayName)
 	_, err = s.ds.GetSoftwareTitleIcon(ctx, team.ID, titleID)
 	require.NoError(t, err)
@@ -1445,7 +1606,7 @@ func (s *integrationMDMTestSuite) TestBatchAppStoreAppVersions() {
 
 	// Assign the token to all fleets so the apps can be added to Unassigned too
 	var resPatchVPP patchVPPTokensTeamsResponse
-	s.DoJSON("PATCH", fmt.Sprintf("/api/latest/fleet/vpp_tokens/%d/teams", validToken.Token.ID),
+	s.DoJSON("PATCH", fmt.Sprintf("/api/latest/fleet/vpp_tokens/%d/fleets", validToken.Token.ID),
 		patchVPPTokensTeamsRequest{TeamIDs: []uint{}}, http.StatusOK, &resPatchVPP)
 
 	asJSONString := func(s string) json.RawMessage {
@@ -1728,10 +1889,10 @@ func (s *integrationMDMTestSuite) TestAppStoreAppVersionHostPrecedence() {
 	s.DoJSON("GET", fmt.Sprintf("/api/latest/fleet/software/titles/%d", titleID), nil, http.StatusOK, &titleResp,
 		"fleet_id", fmt.Sprint(team.ID))
 	require.Len(t, titleResp.SoftwareTitle.AppStoreApps, 2)
-	require.Equal(t, addAResp.VersionID, titleResp.SoftwareTitle.AppStoreApps[0].ID)
+	require.Equal(t, addAResp.VersionID, titleResp.SoftwareTitle.AppStoreApps[0].VPPAppsTeamsID)
 	require.NotNil(t, titleResp.SoftwareTitle.AppStoreApps[0].Status)
 	require.Equal(t, uint(2), titleResp.SoftwareTitle.AppStoreApps[0].Status.Pending)
-	require.Equal(t, addBResp.VersionID, titleResp.SoftwareTitle.AppStoreApps[1].ID)
+	require.Equal(t, addBResp.VersionID, titleResp.SoftwareTitle.AppStoreApps[1].VPPAppsTeamsID)
 	require.NotNil(t, titleResp.SoftwareTitle.AppStoreApps[1].Status)
 	require.Equal(t, uint(1), titleResp.SoftwareTitle.AppStoreApps[1].Status.Pending)
 }
@@ -1746,7 +1907,7 @@ func (s *integrationMDMTestSuite) TestVPPAppConfigurationReconciliation() {
 	var tokensResp getVPPTokensResponse
 	s.DoJSON("GET", "/api/latest/fleet/vpp_tokens", &getVPPTokensRequest{}, http.StatusOK, &tokensResp)
 	vppTokenID := tokensResp.Tokens[0].ID
-	s.DoJSON("PATCH", fmt.Sprintf("/api/latest/fleet/vpp_tokens/%d/teams", vppTokenID),
+	s.DoJSON("PATCH", fmt.Sprintf("/api/latest/fleet/vpp_tokens/%d/fleets", vppTokenID),
 		patchVPPTokensTeamsRequest{TeamIDs: []uint{}}, http.StatusOK, &patchVPPTokensTeamsResponse{})
 
 	// Adam ID "2" is the iOS app every case installs, it's registered for iOS in the mock proxy
@@ -1976,6 +2137,73 @@ func (s *integrationMDMTestSuite) TestVPPAppConfigurationReconciliation() {
 		require.NoError(t, err)
 		require.Equal(t, []string{"moved-username-after"}, runCronAndAcknowledge(t, device))
 	})
+
+	newVital := func(t *testing.T) (uint, string) {
+		vital, err := s.ds.CreateCustomHostVital(ctx, t.Name())
+		require.NoError(t, err)
+		return vital.ID, fmt.Sprintf("$%s%d", fleet.CustomHostVitalPrefix, vital.ID)
+	}
+	setVitalValue := func(t *testing.T, hostID, vitalID uint, value string) {
+		s.Do("PUT", fmt.Sprintf("/api/latest/fleet/hosts/%d/custom_host_vitals/%d", hostID, vitalID),
+			fleet.SetHostCustomHostVitalValueRequest{Value: value}, http.StatusOK)
+	}
+
+	t.Run("a custom host vital resolves per host, and changing a host's value sends the new value only to that host", func(t *testing.T) {
+		team := newFleet(t)
+		vitalID, vitalToken := newVital(t)
+		version := addVersion(t, team.ID, "Only", vitalToken, nil)
+		host, device := newHost(t, team.ID)
+		otherHost, otherDevice := newHost(t, team.ID)
+		setVitalValue(t, host.ID, vitalID, "tag-before")
+		setVitalValue(t, otherHost.ID, vitalID, `a&b<c`)
+		require.Equal(t, []string{"tag-before"}, installApp(t, host, device, version.TitleID))
+		require.Equal(t, []string{"a&amp;b&lt;c"}, installApp(t, otherHost, otherDevice, version.TitleID))
+
+		setVitalValue(t, host.ID, vitalID, "tag-after")
+		require.Equal(t, []string{"tag-after"}, runCronAndAcknowledge(t, device))
+		require.Empty(t, runCronAndAcknowledge(t, otherDevice))
+	})
+
+	t.Run("installing on a host with no value for a custom host vital fails and names the vital", func(t *testing.T) {
+		team := newFleet(t)
+		_, vitalToken := newVital(t)
+		version := addVersion(t, team.ID, "Only", vitalToken, nil)
+		host, device := newHost(t, team.ID)
+		require.Empty(t, installApp(t, host, device, version.TitleID))
+
+		var listActs listActivitiesResponse
+		s.DoJSON("GET", "/api/latest/fleet/activities", nil, http.StatusOK, &listActs,
+			"order_key", "id", "order_direction", "desc", "per_page", "1")
+		require.Len(t, listActs.Activities, 1)
+		require.Equal(t, (fleet.ActivityInstalledAppStoreApp{}).ActivityName(), listActs.Activities[0].Type)
+		require.NotNil(t, listActs.Activities[0].Details)
+		details := string(*listActs.Activities[0].Details)
+		require.Contains(t, details, string(fleet.SoftwareInstallFailed))
+		require.Contains(t, details, fmt.Sprintf("%s (%s) because there's no value set for this host", t.Name(), vitalToken))
+	})
+
+	t.Run("a configuration referencing an unknown or malformed custom host vital is rejected", func(t *testing.T) {
+		team := newFleet(t)
+		_, vitalToken := newVital(t)
+		version := addVersion(t, team.ID, "Only", vitalToken, nil)
+
+		for configurationValue, errSub := range map[string]string{
+			"$FLEET_HOST_VITAL_999999":    "is not defined",
+			"$FLEET_HOST_VITAL_asset_tag": "Invalid custom host vital reference",
+		} {
+			configuration, err := json.Marshal(fmt.Sprintf(`<dict><key>value</key><string>%s</string></dict>`, configurationValue))
+			require.NoError(t, err)
+			r := s.Do("POST", "/api/latest/fleet/software/app_store_apps", &addAppStoreAppRequest{
+				TeamID: &team.ID, AppStoreID: adamID, Platform: fleet.IOSPlatform, Configuration: configuration,
+			}, http.StatusUnprocessableEntity)
+			require.Contains(t, extractServerErrorText(r.Body), errSub)
+
+			r = s.Do("PATCH", fmt.Sprintf("/api/latest/fleet/software/titles/%d/app_store_app", version.TitleID), &updateAppStoreAppRequest{
+				TeamID: &team.ID, VersionID: &version.VersionID, Configuration: configuration,
+			}, http.StatusUnprocessableEntity)
+			require.Contains(t, extractServerErrorText(r.Body), errSub)
+		}
+	})
 }
 
 func getFirstAddedVPPAppConfigurationForTest(t *testing.T, ds *mysql.Datastore, platform fleet.InstallableDevicePlatform, adamID string, teamID uint) ([]byte, error) {
@@ -2005,7 +2233,7 @@ func (s *integrationMDMTestSuite) TestAppStoreAppsRequireAppleMDM() {
 	s.uploadDataViaForm("/api/latest/fleet/vpp_tokens", "token", "token.vpptoken",
 		[]byte(base64.StdEncoding.EncodeToString([]byte(tokenJSON))), http.StatusAccepted, "", &uploadResp)
 	var patchResp patchVPPTokensTeamsResponse
-	s.DoJSON("PATCH", fmt.Sprintf("/api/latest/fleet/vpp_tokens/%d/teams", uploadResp.Token.ID),
+	s.DoJSON("PATCH", fmt.Sprintf("/api/latest/fleet/vpp_tokens/%d/fleets", uploadResp.Token.ID),
 		patchVPPTokensTeamsRequest{TeamIDs: []uint{team.ID}}, http.StatusOK, &patchResp)
 
 	var appsResp getAppStoreAppsResponse
@@ -2033,6 +2261,6 @@ func (s *integrationMDMTestSuite) TestAppStoreAppsRequireAppleMDM() {
 
 	res = s.Do("POST", "/api/latest/fleet/software/app_store_apps/batch", batchAssociateAppStoreAppsRequest{
 		Apps: []fleet.VPPBatchPayload{{AppStoreID: "1", Platform: fleet.MacOSPlatform}},
-	}, http.StatusBadRequest, "team_name", team.Name)
+	}, http.StatusBadRequest, "fleet_name", team.Name)
 	require.Contains(t, extractServerErrorText(res.Body), fleet.MDMNotConfiguredMessage)
 }

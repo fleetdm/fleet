@@ -1019,6 +1019,14 @@ Following is the vulnerability report of Fleet and its dependencies.
 - **Justification:** `vulnerable_code_cannot_be_controlled_by_adversary`
 - **Timestamp:** 2026-10-26 09:29:45
 
+### [CVE-2026-85091](https://nvd.nist.gov/vuln/detail/CVE-2026-85091)
+- **Author:** @lucasmrod
+- **Status:** `not_affected`
+- **Status notes:** zlib1g is only reached through its gz* file API (gzwrite/gzprintf), where this heap overflow lives, by apt, dpkg-deb and wget, which run only at image build time, and by libxml2, which is only a dependency of media/desktop libraries never loaded by a WiX run. When fleetctl uses fleetdm/wix to generate MSI packages, the container only runs WiX heat/candle/light under Wine and osslsigncode; Wine's DLLs and osslsigncode only use zlib's inflate/deflate stream API, never the gz* write functions.
+- **Products:** `wix`,`pkg:deb/debian/zlib1g`
+- **Justification:** `vulnerable_code_not_in_execute_path`
+- **Timestamp:** 2026-11-09 19:35:28
+
 ### [CVE-2026-84782](https://nvd.nist.gov/vuln/detail/CVE-2026-84782)
 - **Author:** @lucasmrod
 - **Status:** `not_affected`
@@ -1091,6 +1099,14 @@ Following is the vulnerability report of Fleet and its dependencies.
 - **Justification:** `vulnerable_code_cannot_be_controlled_by_adversary`
 - **Timestamp:** 2026-10-26 09:29:45
 
+### [CVE-2026-76844](https://nvd.nist.gov/vuln/detail/CVE-2026-76844)
+- **Author:** @lucasmrod
+- **Status:** `not_affected`
+- **Status notes:** zlib1g is only reached through its gz* file API (gzwrite/gzprintf), where this heap overflow lives, by apt, dpkg-deb and wget, which run only at image build time, and by libxml2, which is only a dependency of media/desktop libraries never loaded by a WiX run. When fleetctl uses fleetdm/wix to generate MSI packages, the container only runs WiX heat/candle/light under Wine and osslsigncode; Wine's DLLs and osslsigncode only use zlib's inflate/deflate stream API, never the gz* write functions.
+- **Products:** `wix`,`pkg:deb/debian/zlib1g`
+- **Justification:** `vulnerable_code_not_in_execute_path`
+- **Timestamp:** 2026-11-09 19:35:28
+
 ### [CVE-2026-7598](https://nvd.nist.gov/vuln/detail/CVE-2026-7598)
 - **Author:** @lucasmrod
 - **Status:** `not_affected`
@@ -1098,6 +1114,22 @@ Following is the vulnerability report of Fleet and its dependencies.
 - **Products:** `wix`,`pkg:deb/debian/libssh2-1t64`
 - **Justification:** `vulnerable_code_not_in_execute_path`
 - **Timestamp:** 2026-07-01 13:31:34
+
+### [CVE-2026-71200](https://nvd.nist.gov/vuln/detail/CVE-2026-71200)
+- **Author:** @lucasmrod
+- **Status:** `not_affected`
+- **Status notes:** fleetctl does not use Kerberos when using fleetdm/wix to generate msi installers; the image only ships krb5 client runtime libraries (no KDC or kadmind).
+- **Products:** `wix`,`pkg:deb/debian/libgssapi-krb5-2`,`pkg:deb/debian/libk5crypto3`,`pkg:deb/debian/libkrb5-3`,`pkg:deb/debian/libkrb5support0`
+- **Justification:** `vulnerable_code_not_in_execute_path`
+- **Timestamp:** 2026-11-24 16:14:02
+
+### [CVE-2026-71199](https://nvd.nist.gov/vuln/detail/CVE-2026-71199)
+- **Author:** @lucasmrod
+- **Status:** `not_affected`
+- **Status notes:** fleetctl does not use Kerberos when using fleetdm/wix to generate msi installers; the image only ships krb5 client runtime libraries (no KDC or kadmind).
+- **Products:** `wix`,`pkg:deb/debian/libgssapi-krb5-2`,`pkg:deb/debian/libk5crypto3`,`pkg:deb/debian/libkrb5-3`,`pkg:deb/debian/libkrb5support0`
+- **Justification:** `vulnerable_code_not_in_execute_path`
+- **Timestamp:** 2026-11-24 16:14:02
 
 ### [CVE-2026-66046](https://nvd.nist.gov/vuln/detail/CVE-2026-66046)
 - **Author:** @lucasmrod
@@ -1747,6 +1779,22 @@ Following is the vulnerability report of Fleet and its dependencies.
 - **Justification:** `vulnerable_code_not_in_execute_path`
 - **Timestamp:** 2026-07-27 17:21:36
 
+### [CVE-2026-119079](https://nvd.nist.gov/vuln/detail/CVE-2026-119079)
+- **Author:** @lucasmrod
+- **Status:** `not_affected`
+- **Status notes:** fleetctl does not use Kerberos when using fleetdm/wix to generate msi installers; the image only ships krb5 client runtime libraries (no KDC or kadmind).
+- **Products:** `wix`,`pkg:deb/debian/libgssapi-krb5-2`,`pkg:deb/debian/libk5crypto3`,`pkg:deb/debian/libkrb5-3`,`pkg:deb/debian/libkrb5support0`
+- **Justification:** `vulnerable_code_not_in_execute_path`
+- **Timestamp:** 2026-11-24 16:14:02
+
+### [CVE-2026-118380](https://nvd.nist.gov/vuln/detail/CVE-2026-118380)
+- **Author:** @lucasmrod
+- **Status:** `not_affected`
+- **Status notes:** fleetctl does not use Kerberos when using fleetdm/wix to generate msi installers; the image only ships krb5 client runtime libraries (no KDC or kadmind).
+- **Products:** `wix`,`pkg:deb/debian/libgssapi-krb5-2`,`pkg:deb/debian/libk5crypto3`,`pkg:deb/debian/libkrb5-3`,`pkg:deb/debian/libkrb5support0`
+- **Justification:** `vulnerable_code_not_in_execute_path`
+- **Timestamp:** 2026-11-24 16:14:02
+
 ### [CVE-2026-11824](https://nvd.nist.gov/vuln/detail/CVE-2026-11824)
 - **Author:** @lucasmrod
 - **Status:** `not_affected`
@@ -1763,6 +1811,78 @@ Following is the vulnerability report of Fleet and its dependencies.
 - **Justification:** `vulnerable_code_not_in_execute_path`
 - **Timestamp:** 2026-10-26 09:29:44
 
+### [CVE-2026-112323](https://nvd.nist.gov/vuln/detail/CVE-2026-112323)
+- **Author:** @lucasmrod
+- **Status:** `not_affected`
+- **Status notes:** fleetctl does not use Kerberos when using fleetdm/wix to generate msi installers; the image only ships krb5 client runtime libraries (no KDC or kadmind).
+- **Products:** `wix`,`pkg:deb/debian/libgssapi-krb5-2`,`pkg:deb/debian/libk5crypto3`,`pkg:deb/debian/libkrb5-3`,`pkg:deb/debian/libkrb5support0`
+- **Justification:** `vulnerable_code_not_in_execute_path`
+- **Timestamp:** 2026-11-24 16:14:02
+
+### [CVE-2026-112322](https://nvd.nist.gov/vuln/detail/CVE-2026-112322)
+- **Author:** @lucasmrod
+- **Status:** `not_affected`
+- **Status notes:** fleetctl does not use Kerberos when using fleetdm/wix to generate msi installers; the image only ships krb5 client runtime libraries (no KDC or kadmind).
+- **Products:** `wix`,`pkg:deb/debian/libgssapi-krb5-2`,`pkg:deb/debian/libk5crypto3`,`pkg:deb/debian/libkrb5-3`,`pkg:deb/debian/libkrb5support0`
+- **Justification:** `vulnerable_code_not_in_execute_path`
+- **Timestamp:** 2026-11-24 16:14:02
+
+### [CVE-2026-112321](https://nvd.nist.gov/vuln/detail/CVE-2026-112321)
+- **Author:** @lucasmrod
+- **Status:** `not_affected`
+- **Status notes:** fleetctl does not use Kerberos when using fleetdm/wix to generate msi installers; the image only ships krb5 client runtime libraries (no KDC or kadmind).
+- **Products:** `wix`,`pkg:deb/debian/libgssapi-krb5-2`,`pkg:deb/debian/libk5crypto3`,`pkg:deb/debian/libkrb5-3`,`pkg:deb/debian/libkrb5support0`
+- **Justification:** `vulnerable_code_not_in_execute_path`
+- **Timestamp:** 2026-11-24 16:14:02
+
+### [CVE-2026-112320](https://nvd.nist.gov/vuln/detail/CVE-2026-112320)
+- **Author:** @lucasmrod
+- **Status:** `not_affected`
+- **Status notes:** fleetctl does not use Kerberos when using fleetdm/wix to generate msi installers; the image only ships krb5 client runtime libraries (no KDC or kadmind).
+- **Products:** `wix`,`pkg:deb/debian/libgssapi-krb5-2`,`pkg:deb/debian/libk5crypto3`,`pkg:deb/debian/libkrb5-3`,`pkg:deb/debian/libkrb5support0`
+- **Justification:** `vulnerable_code_not_in_execute_path`
+- **Timestamp:** 2026-11-24 16:14:02
+
+### [CVE-2026-112319](https://nvd.nist.gov/vuln/detail/CVE-2026-112319)
+- **Author:** @lucasmrod
+- **Status:** `not_affected`
+- **Status notes:** fleetctl does not use Kerberos when using fleetdm/wix to generate msi installers; the image only ships krb5 client runtime libraries (no KDC or kadmind).
+- **Products:** `wix`,`pkg:deb/debian/libgssapi-krb5-2`,`pkg:deb/debian/libk5crypto3`,`pkg:deb/debian/libkrb5-3`,`pkg:deb/debian/libkrb5support0`
+- **Justification:** `vulnerable_code_not_in_execute_path`
+- **Timestamp:** 2026-11-24 16:14:02
+
+### [CVE-2026-112318](https://nvd.nist.gov/vuln/detail/CVE-2026-112318)
+- **Author:** @lucasmrod
+- **Status:** `not_affected`
+- **Status notes:** fleetctl does not use Kerberos when using fleetdm/wix to generate msi installers; the image only ships krb5 client runtime libraries (no KDC or kadmind).
+- **Products:** `wix`,`pkg:deb/debian/libgssapi-krb5-2`,`pkg:deb/debian/libk5crypto3`,`pkg:deb/debian/libkrb5-3`,`pkg:deb/debian/libkrb5support0`
+- **Justification:** `vulnerable_code_not_in_execute_path`
+- **Timestamp:** 2026-11-24 16:14:02
+
+### [CVE-2026-112317](https://nvd.nist.gov/vuln/detail/CVE-2026-112317)
+- **Author:** @lucasmrod
+- **Status:** `not_affected`
+- **Status notes:** fleetctl does not use Kerberos when using fleetdm/wix to generate msi installers; the image only ships krb5 client runtime libraries (no KDC or kadmind).
+- **Products:** `wix`,`pkg:deb/debian/libgssapi-krb5-2`,`pkg:deb/debian/libk5crypto3`,`pkg:deb/debian/libkrb5-3`,`pkg:deb/debian/libkrb5support0`
+- **Justification:** `vulnerable_code_not_in_execute_path`
+- **Timestamp:** 2026-11-24 16:14:02
+
+### [CVE-2026-112316](https://nvd.nist.gov/vuln/detail/CVE-2026-112316)
+- **Author:** @lucasmrod
+- **Status:** `not_affected`
+- **Status notes:** fleetctl does not use Kerberos when using fleetdm/wix to generate msi installers; the image only ships krb5 client runtime libraries (no KDC or kadmind).
+- **Products:** `wix`,`pkg:deb/debian/libgssapi-krb5-2`,`pkg:deb/debian/libk5crypto3`,`pkg:deb/debian/libkrb5-3`,`pkg:deb/debian/libkrb5support0`
+- **Justification:** `vulnerable_code_not_in_execute_path`
+- **Timestamp:** 2026-11-24 16:14:02
+
+### [CVE-2026-112315](https://nvd.nist.gov/vuln/detail/CVE-2026-112315)
+- **Author:** @lucasmrod
+- **Status:** `not_affected`
+- **Status notes:** fleetctl does not use Kerberos when using fleetdm/wix to generate msi installers; the image only ships krb5 client runtime libraries (no KDC or kadmind).
+- **Products:** `wix`,`pkg:deb/debian/libgssapi-krb5-2`,`pkg:deb/debian/libk5crypto3`,`pkg:deb/debian/libkrb5-3`,`pkg:deb/debian/libkrb5support0`
+- **Justification:** `vulnerable_code_not_in_execute_path`
+- **Timestamp:** 2026-11-24 16:14:02
+
 ### [CVE-2026-111497](https://nvd.nist.gov/vuln/detail/CVE-2026-111497)
 - **Author:** @lucasmrod
 - **Status:** `not_affected`
@@ -1778,6 +1898,14 @@ Following is the vulnerability report of Fleet and its dependencies.
 - **Products:** `wix`,`pkg:deb/debian/apt`,`pkg:deb/debian/libapt-pkg7.0`
 - **Justification:** `vulnerable_code_not_in_execute_path`
 - **Timestamp:** 2026-11-06 13:40:33
+
+### [CVE-2026-107364](https://nvd.nist.gov/vuln/detail/CVE-2026-107364)
+- **Author:** @lucasmrod
+- **Status:** `not_affected`
+- **Status notes:** fleetctl does not use Kerberos when using fleetdm/wix to generate msi installers; the image only ships krb5 client runtime libraries (no KDC or kadmind).
+- **Products:** `wix`,`pkg:deb/debian/libgssapi-krb5-2`,`pkg:deb/debian/libk5crypto3`,`pkg:deb/debian/libkrb5-3`,`pkg:deb/debian/libkrb5support0`
+- **Justification:** `vulnerable_code_not_in_execute_path`
+- **Timestamp:** 2026-11-24 16:14:02
 
 ### [CVE-2026-103111](https://nvd.nist.gov/vuln/detail/CVE-2026-103111)
 - **Author:** @lucasmrod

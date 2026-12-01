@@ -961,8 +961,8 @@ func hasAuthorizedAzureTenant(tenantIDs []string, tokenTenant string) bool {
 }
 
 // authBinarySecurityToken checks if the provided token is valid. For programmatic enrollment, it
-// returns the orbit node key and host uuid. For automatic enrollment, it returns the UPN (the
-// host uuid will be an empty string), and for an Entra token also the Entra device ID signed into it.
+// returns the orbit node key and host uuid. For automatic enrollment with an Entra token, it returns
+// the UPN and the Entra device ID signed into it (the host uuid will be an empty string).
 func (svc *Service) authBinarySecurityToken(ctx context.Context, authToken *fleet.HeaderBinarySecurityToken) (claim string, hostUUID string,
 	entraDeviceID string, enrollType fleet.WindowsMDMEnrollType, err error,
 ) {
@@ -988,46 +988,32 @@ func (svc *Service) authBinarySecurityToken(ctx context.Context, authToken *flee
 			return "", "", "", 0, fmt.Errorf("token creation error %v", err)
 		}
 
-		// Validating the Binary Security Token Payload
+		// IsValidToken only accepts the programmatic enrollment type
 		err = binSecToken.IsValidToken()
 		if err != nil {
 			return "", "", "", 0, fmt.Errorf("invalid token data %v", err)
 		}
 
-		// Validating the Binary Security Token Type used on Programmatic Enrollments
-		if binSecToken.Type == mdm_types.WindowsMDMProgrammaticEnrollmentType {
-			host, err := svc.ds.LoadHostByOrbitNodeKey(ctx, binSecToken.Payload.OrbitNodeKey)
-			if err != nil {
-				return "", "", "", 0, fmt.Errorf("host data cannot be found %v", err)
-			}
-			if host == nil {
-				return "", "", "", 0, errors.New("host not found for orbit node key")
-			}
-
-			mdmInfo, err := svc.ds.GetHostMDM(ctx, host.ID)
-			if err != nil && !errors.Is(err, sql.ErrNoRows) {
-				return "", "", "", 0, errors.New("unable to retrieve host mdm info")
-			}
-
-			// This ensures that only hosts that are eligible for Windows enrollment can be enrolled
-			if !isEligibleForWindowsMDMEnrollment(host, mdmInfo) {
-				return "", "", "", 0, errors.New("host is not elegible for Windows MDM enrollment")
-			}
-
-			// No errors, token is authorized
-			return binSecToken.Payload.OrbitNodeKey, host.UUID, "", fleet.WindowsMDMEnrollTypeProgrammatic, nil
+		host, err := svc.ds.LoadHostByOrbitNodeKey(ctx, binSecToken.Payload.OrbitNodeKey)
+		if err != nil {
+			return "", "", "", 0, fmt.Errorf("host data cannot be found %v", err)
+		}
+		if host == nil {
+			return "", "", "", 0, errors.New("host not found for orbit node key")
 		}
 
-		// Validating the Binary Security Token Type used on Automatic Enrollments (returned by STS Auth Endpoint)
-		if binSecToken.Type == mdm_types.WindowsMDMAutomaticEnrollmentType {
-			upnToken, err := svc.wstepCertManager.GetSTSAuthTokenUPNClaim(binSecToken.Payload.AuthToken)
-			if err != nil {
-				return "", "", "", 0, ctxerr.Wrap(ctx, err, "issue retrieving UPN from Auth token")
-			}
-
-			// No errors, token is authorized
-			return upnToken, "", "", fleet.WindowsMDMEnrollTypeAutomatic, nil
+		mdmInfo, err := svc.ds.GetHostMDM(ctx, host.ID)
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return "", "", "", 0, errors.New("unable to retrieve host mdm info")
 		}
+
+		// This ensures that only hosts that are eligible for Windows enrollment can be enrolled
+		if !isEligibleForWindowsMDMEnrollment(host, mdmInfo) {
+			return "", "", "", 0, errors.New("host is not elegible for Windows MDM enrollment")
+		}
+
+		// No errors, token is authorized
+		return binSecToken.Payload.OrbitNodeKey, host.UUID, "", fleet.WindowsMDMEnrollTypeProgrammatic, nil
 	}
 
 	// Validating the Binary Security Token Type used on Automatic Enrollments
@@ -1179,12 +1165,11 @@ func (svc *Service) GetMDMWindowsEnrollResponse(ctx context.Context, secTokenMsg
 	}
 
 	// The Entra device ID signed into the token is the only proof of which device is enrolling, since the request names
-	// its device only by a device-reported hardware ID. Without it the enrollment still proceeds, but cannot replace an
-	// enrollment that is bound to this id. Logged here rather than in authBinarySecurityToken so that each enrollment
-	// logs it once.
+	// its device only by a device-reported hardware ID. Without it the enrollment still proceeds, but cannot replace a
+	// host's enrollment. Logged here rather than in authBinarySecurityToken so that each enrollment logs it once.
 	if authToken.IsAzureJWTToken() && entraDeviceID == "" {
-		svc.logger.ErrorContext(ctx, "Entra access token has no deviceid claim, so Fleet cannot protect this Windows MDM enrollment "+
-			"from being replaced by another device. Add deviceid as an optional access token claim in the manifest of the "+
+		svc.logger.WarnContext(ctx, "Entra access token has no deviceid claim, so Fleet cannot verify which device this Windows MDM "+
+			"enrollment comes from. Add deviceid as an optional access token claim in the manifest of the "+
 			"Microsoft Entra MDM app registration",
 			"user_id", userID,
 		)
@@ -1621,6 +1606,11 @@ func (svc *Service) enqueueInstallFleetdCommand(ctx context.Context, enrolledDev
 	return nil
 }
 
+// isXMLChar reports whether XML 1.0 allows r in a document (its Char production).
+func isXMLChar(r rune) bool {
+	return r == '\t' || r == '\n' || r == '\r' || (r >= 0x20 && r <= 0xD7FF) || (r >= 0xE000 && r <= 0xFFFD) || (r >= 0x10000 && r <= 0x10FFFF)
+}
+
 // buildFleetdInstallCommand returns the command that installs fleetd on the device, or nil when it cannot be built yet, which
 // the next session retries. With one-time enroll secrets the command carries a placeholder, resolved at delivery.
 func (svc *Service) buildFleetdInstallCommand(ctx context.Context, enrolledDevice *fleet.MDMWindowsEnrolledDevice) (*fleet.MDMWindowsCommand, error) {
@@ -1637,7 +1627,18 @@ func (svc *Service) buildFleetdInstallCommand(ctx context.Context, enrolledDevic
 			svc.logger.WarnContext(ctx, "unable to find a global enroll secret to install fleetd")
 			return nil, nil
 		}
-		enrollSecret = secrets[0].Secret
+		secret := secrets[0].Secret
+		// Escaping would replace characters XML can't carry, such as 0x01, and fleetd would enroll with the wrong secret.
+		if strings.ContainsFunc(secret, func(r rune) bool { return !isXMLChar(r) }) {
+			svc.logger.WarnContext(ctx, "the global enroll secret has characters XML can't carry, not installing fleetd")
+			return nil, nil
+		}
+		// The secret is pasted into the command's XML, where an & or < would make it unparseable and so never delivered.
+		var escaped bytes.Buffer
+		if err := xml.EscapeText(&escaped, []byte(secret)); err != nil {
+			return nil, ctxerr.Wrap(ctx, err, "escaping enroll secret")
+		}
+		enrollSecret = escaped.String()
 	}
 
 	// it's okay to skip the installation if we're not able to retrieve the
@@ -1735,6 +1736,10 @@ func (svc *Service) processNewSessionAlert(ctx context.Context, messageID string
 		return nil
 	}
 
+	if enrolledDevice.LinkedHostID != nil {
+		svc.failInterruptedWindowsReset(ctx, enrolledDevice.ID, *enrolledDevice.LinkedHostID)
+	}
+
 	// Checking if fleetd is present on the device
 	fleetdPresent, err := svc.isFleetdPresentOnDevice(ctx, enrolledDevice)
 	if err != nil {
@@ -1747,6 +1752,29 @@ func (svc *Service) processNewSessionAlert(ctx context.Context, messageID string
 		}
 	}
 	return nil
+}
+
+// failInterruptedWindowsReset logs failed_reset when a session shows the host's acknowledged reset was rolled back. It's
+// best-effort: the next session checks again.
+func (svc *Service) failInterruptedWindowsReset(ctx context.Context, enrollmentID, hostID uint) {
+	failed, err := svc.ds.MDMWindowsFailInterruptedReset(ctx, enrollmentID, hostID)
+	if err != nil {
+		svc.logger.ErrorContext(ctx, "windows mdm: check for interrupted reset", "err", err, "host_id", hostID)
+		ctxerr.Handle(ctx, err)
+		return
+	}
+	if !failed {
+		return
+	}
+	host, err := svc.ds.HostLite(ctx, hostID)
+	if err != nil {
+		svc.logger.WarnContext(ctx, "failed to look up host for failed_reset activity", "host_id", hostID, "err", err)
+		return
+	}
+	act := fleet.ActivityTypeFailedReset{HostID: host.ID, HostDisplayName: host.DisplayName()}
+	if err := svc.NewActivity(ctx, nil, act); err != nil {
+		svc.logger.WarnContext(ctx, "failed to create failed_reset activity", "host_id", host.ID, "err", err)
+	}
 }
 
 // Generic Alert Handlers
@@ -1920,6 +1948,9 @@ scan:
 	if svc.windowsHostClaimedByOtherHardware(ctx, enrolledDevice, host.UUID, "hardware_serial", serial) {
 		return false
 	}
+	if svc.windowsHostEnrolledByAgent(ctx, enrolledDevice, host.ID, "hardware_serial", serial) {
+		return false
+	}
 
 	updated, err := osquery_utils.LinkWindowsHostMDMEnrollment(ctx, svc.logger, svc.ds, host.ID, host.UUID, enrolledDevice.MDMDeviceID, false)
 	if err != nil {
@@ -1961,6 +1992,56 @@ func (svc *Service) windowsHostClaimedByOtherHardware(ctx context.Context, enrol
 	return false
 }
 
+// windowsUnlinkedEnrollmentRefetchWindow bounds how long after enrolling an unlinked enrollment can request a refetch of the host it
+// names. Past it, the host's regular detail queries would have reported the MDM device ID anyway.
+const windowsUnlinkedEnrollmentRefetchWindow = time.Hour
+
+// windowsHostEnrolledByAgent reports whether linking the enrollment to hostID by an identifier the device asserts must be refused
+// because an agent has enrolled as the host, failing closed when that cannot be determined. With nothing to corroborate it, such an
+// identifier can claim only a host no agent has enrolled as, like one back from a wipe or reset. An enrolled host is linked by its
+// own agent instead: osquery's directIngestMDMDeviceIDWindows reports this enrollment's MDM device ID, and a refetch makes it
+// report now rather than at its next detail interval.
+func (svc *Service) windowsHostEnrolledByAgent(ctx context.Context, enrolledDevice *fleet.MDMWindowsEnrolledDevice, hostID uint,
+	logAttrs ...any,
+) bool {
+	// The primary, because the agent may have enrolled moments ago.
+	enrolled, err := svc.ds.HostAgentEnrolled(ctxdb.RequirePrimary(ctx, true), hostID)
+	if err != nil {
+		svc.logger.ErrorContext(ctx, "windows mdm: host agent enrollment lookup failed",
+			"err", err, "device_id", enrolledDevice.MDMDeviceID, "host_id", hostID)
+		ctxerr.Handle(ctx, err)
+		return true
+	}
+	if enrolled {
+		// Debug, since an unlinked enrollment comes through here on every message until osquery links it.
+		svc.logger.DebugContext(ctx, "windows mdm: not linking enrollment by a device-reported identifier to a host an agent enrolled as",
+			append([]any{"device_id", enrolledDevice.MDMDeviceID, "host_id", hostID}, logAttrs...)...)
+		if time.Since(enrolledDevice.CreatedAt) < windowsUnlinkedEnrollmentRefetchWindow {
+			svc.requestRefetchToLinkWindowsEnrollment(ctx, enrolledDevice, hostID)
+		}
+	}
+	return enrolled
+}
+
+// requestRefetchToLinkWindowsEnrollment requests one refetch per enrollment, since the identifier naming the host is unverified and
+// every message of an unlinked enrollment comes through here. The key is per enrollment row, not per MDM device ID: a device keeps
+// its MDM device ID when it enrolls again, and its new enrollment needs its own refetch.
+func (svc *Service) requestRefetchToLinkWindowsEnrollment(ctx context.Context, enrolledDevice *fleet.MDMWindowsEnrolledDevice, hostID uint) {
+	key := fleet.WindowsMDMUnlinkedEnrollmentRefetchPrefix + strconv.FormatUint(uint64(enrolledDevice.ID), 10)
+	requested, err := svc.keyValueStore.Get(ctx, key)
+	if err == nil && requested == nil {
+		// Marked before the refetch, so a failure falls back to the host's next detail queries instead of retrying every message.
+		err = svc.keyValueStore.Set(ctx, key, strconv.FormatUint(uint64(hostID), 10), windowsUnlinkedEnrollmentRefetchWindow)
+		if err == nil {
+			err = svc.ds.UpdateHostRefetchRequested(ctx, hostID, true)
+		}
+	}
+	if err != nil {
+		svc.logger.WarnContext(ctx, "windows mdm: requesting host refetch to link enrollment failed",
+			"err", err, "device_id", enrolledDevice.MDMDeviceID, "host_id", hostID)
+	}
+}
+
 // linkWindowsHostMDMEnrollmentByHostID links an enrollment to a host resolved by an identifier other than the serial.
 func (svc *Service) linkWindowsHostMDMEnrollmentByHostID(ctx context.Context, enrolledDevice *fleet.MDMWindowsEnrolledDevice, hostID uint) bool {
 	// RequirePrimary because orbit just enrolled, and we want to make sure we get latest data.
@@ -1972,14 +2053,17 @@ func (svc *Service) linkWindowsHostMDMEnrollmentByHostID(ctx context.Context, en
 		return false
 	}
 	// Linking is keyed on the host UUID, and a pending Autopilot host has none until fleetd enrolls and supplies
-	// one. The enrollment stays unlinked, so this path runs again on every message. Wait for the UUID instead of
-	// proceeding.
+	// one. fleetd's enrollment then links it (by one-time secret or reverse link), so this path links only a host
+	// back from a wipe or reset.
 	if host.UUID == "" {
 		svc.logger.DebugContext(ctx, "windows mdm: autopilot host has no uuid yet, deferring link until fleetd enrolls",
 			"device_id", enrolledDevice.MDMDeviceID, "host_id", hostID)
 		return false
 	}
 	if svc.windowsHostClaimedByOtherHardware(ctx, enrolledDevice, host.UUID, "host_id", hostID) {
+		return false
+	}
+	if svc.windowsHostEnrolledByAgent(ctx, enrolledDevice, hostID, "ztd_registration_id", enrolledDevice.ZTDRegistrationID) {
 		return false
 	}
 
@@ -2044,13 +2128,17 @@ func (svc *Service) processIncomingMDMCmds(ctx context.Context, enrolledDevice *
 					svc.logger.WarnContext(ctx, "failed to look up host for wipe_failed_host activity",
 						"host_uuid", result.WipeFailed.HostUUID, "err", err)
 				} else {
-					if err := svc.NewActivity(ctx, nil, fleet.ActivityTypeWipeFailedHost{
+					var act fleet.ActivityDetails = fleet.ActivityTypeWipeFailedHost{
 						HostID:          host.ID,
 						HostDisplayName: host.DisplayName(),
 						HostPlatform:    host.Platform,
-					}); err != nil {
-						svc.logger.WarnContext(ctx, "failed to create wipe_failed_host activity",
-							"host_id", host.ID, "err", err)
+					}
+					if result.WipeFailed.Reset {
+						act = fleet.ActivityTypeFailedReset{HostID: host.ID, HostDisplayName: host.DisplayName()}
+					}
+					if err := svc.NewActivity(ctx, nil, act); err != nil {
+						svc.logger.WarnContext(ctx, "failed to create activity for failed wipe or reset",
+							"activity", act.ActivityName(), "host_id", host.ID, "err", err)
 					}
 				}
 			}
@@ -2244,6 +2332,9 @@ func handleResendingAlreadyExistsCommands(ctx context.Context, svc *Service, alr
 // A SCEP status probe is held back until it has been queued for fleet.WindowsSCEPStatusProbeDelay, so it goes out on the
 // next MDM session after ACK. Held back, a probe still counts as pending, which keeps has_pending_commands set and has
 // fleetd wake the device again.
+//
+// A RemoteWipe is held back the same way while the device may still be acting on another one it acknowledged, and only one
+// goes out per response: Windows restarts in a loop when it gets two.
 func (svc *Service) getPendingMDMCmds(ctx context.Context, enrolledDevice *fleet.MDMWindowsEnrolledDevice) ([]*mdm_types.SyncMLCmd, bool, error) {
 	pendingCmds, err := svc.ds.MDMWindowsGetPendingCommands(ctx, enrolledDevice.ID)
 	if err != nil {
@@ -2253,10 +2344,34 @@ func (svc *Service) getPendingMDMCmds(ctx context.Context, enrolledDevice *fleet
 	// Converting the pending commands to its target SyncML types
 	var cmds []*mdm_types.SyncMLCmd
 	onlyPollCmdsPending := true
+	var remoteWipeChecked, holdRemoteWipe bool
 	for _, pendingCmd := range pendingCmds {
 		isPollCmd := pendingCmd.TargetLocURI == syncml.DMClientPollIntervalLocURI
 		if fleet.IsWindowsSCEPStatusProbeCmdUUID(pendingCmd.CommandUUID) &&
 			svc.clock.Now().Sub(pendingCmd.CreatedAt) < fleet.WindowsSCEPStatusProbeDelay {
+			onlyPollCmdsPending = false
+			continue
+		}
+		isRemoteWipe := fleet.LocURITargetsReservedNode(pendingCmd.TargetLocURI, syncml.FleetRemoteWipeTargetLocURI)
+		if isRemoteWipe && !remoteWipeChecked {
+			remoteWipeChecked = true
+			var hostID uint
+			if enrolledDevice.LinkedHostID != nil {
+				hostID = *enrolledDevice.LinkedHostID
+			}
+			inProgress, err := svc.ds.MDMWindowsRemoteWipeInProgress(ctx, enrolledDevice.ID, hostID)
+			if err != nil {
+				// Only the RemoteWipe waits for the next session; the other commands still go out.
+				svc.logger.ErrorContext(ctx, "windows mdm: check for RemoteWipe in progress", "err", err,
+					"enrollment_id", enrolledDevice.ID)
+				ctxerr.Handle(ctx, err)
+				inProgress = true
+			}
+			holdRemoteWipe = inProgress
+		}
+		if isRemoteWipe && holdRemoteWipe {
+			svc.logger.DebugContext(ctx, "windows mdm: RemoteWipe held while the device may be acting on another one",
+				"enrollment_id", enrolledDevice.ID, "command_uuid", pendingCmd.CommandUUID)
 			onlyPollCmdsPending = false
 			continue
 		}
@@ -2276,6 +2391,9 @@ func (svc *Service) getPendingMDMCmds(ctx context.Context, enrolledDevice *fleet
 		}
 		if !isPollCmd {
 			onlyPollCmdsPending = false
+		}
+		if isRemoteWipe {
+			holdRemoteWipe = true
 		}
 		for _, pcmd := range parsedCmds {
 			cmds = append(cmds, &pcmd)
@@ -2639,9 +2757,9 @@ func (svc *Service) handleESPHoldOrTransition(ctx context.Context, device *fleet
 // handleESPRelease handles awaiting_configuration=Active. It waits for all profiles and setup experience items to reach
 // a terminal state, then finalizes the device down one of three paths:
 //
-//   - hard block (require_all_software_windows=true and any item failed, or the 3-hour timeout was hit): the ESP
+//   - hard block (windows_require_all_software=true and any item failed, or the 3-hour timeout was hit): the ESP
 //     failure screen is shown with only the "Reset device" recovery option, and remaining items are canceled.
-//   - soft block (require_all_software_windows=false and an item failed, or the 3-hour timeout was hit): the ESP
+//   - soft block (windows_require_all_software=false and an item failed, or the 3-hour timeout was hit): the ESP
 //     failure screen is shown with a "Continue anyway" option so the user can proceed to the desktop and install the
 //     missing software via self-service. It lists the failed software by name when any failed, otherwise (a timeout
 //     with nothing failed) shows the timeout message. Still-pending items are cancelled only on the timeout path.
@@ -2694,7 +2812,7 @@ func (svc *Service) handleESPRelease(ctx context.Context, device *fleet.MDMWindo
 	// loadHost lazily fetches the host (writer-routed) and memoizes for the rest of this checkin. Writer routing guards
 	// two replica-lag races: (1) spurious notFound during the brief gap between orbit's host registration and the next
 	// management session, and (2) stale team_id if a host transferred teams mid-enrollment, which could let
-	// require_all_software_windows be read from the wrong team and bypass the gate.
+	// windows_require_all_software be read from the wrong team and bypass the gate.
 	//
 	// We cache the full HostLite (not just team_id) because Stage 3 also needs OsqueryHostID: setup_experience_status_results
 	// is keyed by fleet.HostUUIDForSetupExperience, which on Windows resolves to OsqueryHostID -- not the Fleet host UUID
@@ -2707,7 +2825,19 @@ func (svc *Service) handleESPRelease(ctx context.Context, device *fleet.MDMWindo
 		if hostLoaded {
 			return cachedHost, nil
 		}
-		host, err := svc.ds.HostLiteByIdentifier(ctxdb.RequirePrimary(ctx, true), device.HostUUID)
+		// Hosts rows can share the device's UUID. Use the row the profile reconciler manages, so the release reads the same
+		// fleet's setup software and settings as the profiles the device gets, and fall back when the reconciler has none.
+		primaryCtx := ctxdb.RequirePrimary(ctx, true)
+		reconciled, err := svc.ds.GetWindowsMDMHostForReconcile(primaryCtx, device.HostUUID)
+		if err != nil {
+			return nil, ctxerr.Wrap(ctx, err, "lookup reconciled host for ESP")
+		}
+		var host *fleet.HostLite
+		if reconciled != nil {
+			host, err = svc.ds.HostLiteByID(primaryCtx, reconciled.HostID)
+		} else {
+			host, err = svc.ds.HostLiteByIdentifier(primaryCtx, device.HostUUID)
+		}
 		if err != nil {
 			return nil, ctxerr.Wrap(ctx, err, "lookup host for ESP")
 		}
@@ -2761,7 +2891,7 @@ func (svc *Service) handleESPRelease(ctx context.Context, device *fleet.MDMWindo
 		return results, nil
 	}
 
-	// loadRequireAll memoizes the host -> team's require_all_software_windows lookup. It is consulted at most twice
+	// loadRequireAll memoizes the host -> team's windows_require_all_software lookup. It is consulted at most twice
 	// per checkin: once inside Stage 3 (to decide whether to short-circuit on a software failure) and once below
 	// (to drive the block/release decision).
 	var (
@@ -2904,7 +3034,7 @@ func (svc *Service) handleESPRelease(ctx context.Context, device *fleet.MDMWindo
 		}
 	}
 
-	// We're past the wait gate or timed out. Look up require_all_software_windows (memoized via loadRequireAll if
+	// We're past the wait gate or timed out. Look up windows_require_all_software (memoized via loadRequireAll if
 	// Stage 3 already consulted it) to decide between block and release. Return the error on lookup failure so the
 	// device stays Active and retries on the next management session: failing open here would permanently bypass
 	// the policy after the Active->None transition below.
@@ -3359,13 +3489,11 @@ func (svc *Service) checkWindowsMDMEnrollmentCanReplaceExisting(ctx context.Cont
 	if byHardwareID != nil && byDeviceID.ID == byHardwareID.ID {
 		return keptEntraDeviceID, nil
 	}
-	keptByDeviceID, err := svc.checkWindowsMDMEnrollmentOwner(ctx, byDeviceID, "device ID", "mdm_device_id", deviceID, hostUUID,
-		entraDeviceID)
-	if err != nil {
+	// Only the hardware ID's enrollment carries its Entra device ID over: osquery links every enrollment holding a device ID to
+	// the host that reports it, including one another device created with that device ID.
+	if _, err := svc.checkWindowsMDMEnrollmentOwner(ctx, byDeviceID, "device ID", "mdm_device_id", deviceID, hostUUID,
+		entraDeviceID); err != nil {
 		return "", err
-	}
-	if keptEntraDeviceID == "" {
-		keptEntraDeviceID = keptByDeviceID
 	}
 	return keptEntraDeviceID, nil
 }
@@ -3376,7 +3504,8 @@ func (svc *Service) checkWindowsMDMEnrollmentOwner(ctx context.Context, existing
 	id, hostUUID, entraDeviceID string,
 ) (keptEntraDeviceID string, err error) {
 	if hostUUID != "" {
-		if existing.HostUUID == hostUUID {
+		// Host UUID columns compare case-insensitively, so HostByUUID below would find this same host under either spelling.
+		if strings.EqualFold(existing.HostUUID, hostUUID) {
 			return existing.EntraDeviceID, nil
 		}
 		// An unlinked enrollment bound to an Entra device is still protected, since no host can prove it is that device.
@@ -3401,8 +3530,8 @@ func (svc *Service) checkWindowsMDMEnrollmentOwner(ctx context.Context, existing
 	boundEntraDeviceID := existing.EntraDeviceID
 	if hostUUID == "" {
 		// Enrollments made through fleetd, or before Fleet stored the Entra device ID, fall back to the Entra device ID that
-		// Autopilot registered for their host. Enrollments with neither cannot be checked.
-		if boundEntraDeviceID == "" && entraDeviceID != "" && existingHost != nil {
+		// Autopilot registered for their host.
+		if boundEntraDeviceID == "" && existingHost != nil {
 			autopilotDevice, err := svc.ds.GetHostAutopilotDevice(ctx, existingHost.ID)
 			switch {
 			case err == nil:
@@ -3411,7 +3540,11 @@ func (svc *Service) checkWindowsMDMEnrollmentOwner(ctx context.Context, existing
 				return "", ctxerr.Wrap(ctx, err, "get Autopilot record of existing enrollment's host")
 			}
 		}
-		if boundEntraDeviceID == "" || strings.EqualFold(boundEntraDeviceID, entraDeviceID) {
+		if boundEntraDeviceID != "" && strings.EqualFold(boundEntraDeviceID, entraDeviceID) {
+			return "", nil
+		}
+		// An unlinked enrollment with no Entra device has nothing to check against, and no host depends on it.
+		if boundEntraDeviceID == "" && existing.HostUUID == "" {
 			return "", nil
 		}
 	}
@@ -3434,6 +3567,18 @@ func (svc *Service) checkWindowsMDMEnrollmentOwner(ctx context.Context, existing
 			"refusing windows MDM enrollment with a "+idName+" enrolled to another host; delete the other host if it is stale",
 			idKey, id,
 			"enrolling_host_uuid", hostUUID,
+			"existing_host_uuid", existing.HostUUID,
+		)
+		return "", ctxerr.New(ctx, idName+" is enrolled to another host")
+	}
+
+	if boundEntraDeviceID == "" {
+		// Only an Entra device ID can show that an Entra enrollment comes from the host's device, and this host has none.
+		svc.logger.WarnContext(ctx,
+			"refusing windows MDM enrollment with a "+idName+" enrolled to another host that is not bound to an Entra device; "+
+				"delete the other host if it is stale",
+			idKey, id,
+			"enrolling_entra_device_id", entraDeviceID,
 			"existing_host_uuid", existing.HostUUID,
 		)
 		return "", ctxerr.New(ctx, idName+" is enrolled to another host")

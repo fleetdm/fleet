@@ -94,6 +94,25 @@ func (s *integrationMDMTestSuite) TestWindowsProfileRetries() {
 		require.NotEmpty(t, profileDetail(t, name), "profile %s ran out of retries and must surface the device error", name)
 	}
 
+	// A real Windows device acks every command nested inside the <Atomic>, not just the wrapper, and Fleet builds
+	// a failed profile's detail out of those nested statuses. The fixture has to send them for the detail
+	// assertions below to mean anything.
+	appendNestedStatuses := func(c fleet.ProtoCmdOperation, msgID, status string) {
+		nested := append(append([]fleet.SyncMLCmd{}, c.Cmd.ReplaceCommands...), c.Cmd.AddCommands...)
+		for _, n := range nested {
+			cmdRef, verb := n.CmdID.Value, n.XMLName.Local
+			mdmDevice.AppendResponse(fleet.SyncMLCmd{
+				XMLName: xml.Name{Local: fleet.CmdStatus},
+				MsgRef:  &msgID,
+				CmdRef:  &cmdRef,
+				Cmd:     &verb,
+				Data:    &status,
+				Items:   nil,
+				CmdID:   fleet.CmdID{Value: uuid.NewString()},
+			})
+		}
+	}
+
 	verifyCommands := func(wantProfileInstalls int, status string) {
 		s.awaitTriggerProfileSchedule(t)
 		cmds, err := mdmDevice.StartManagementSession()
@@ -104,8 +123,11 @@ func (s *integrationMDMTestSuite) TestWindowsProfileRetries() {
 		require.NoError(t, err)
 		atomicCmds := 0
 		for _, c := range cmds {
+			// Only the profile installs get the status under test; the protocol commands are always acked as OK.
+			cmdStatus := syncml.CmdStatusOK
 			if c.Verb == "Atomic" {
 				atomicCmds++
+				cmdStatus = status
 			}
 
 			mdmDevice.AppendResponse(fleet.SyncMLCmd{
@@ -113,10 +135,11 @@ func (s *integrationMDMTestSuite) TestWindowsProfileRetries() {
 				MsgRef:  &msgID,
 				CmdRef:  new(c.Cmd.CmdID.Value),
 				Cmd:     new(c.Verb),
-				Data:    new(status),
+				Data:    new(cmdStatus),
 				Items:   nil,
 				CmdID:   fleet.CmdID{Value: uuid.NewString()},
 			})
+			appendNestedStatuses(c, msgID, cmdStatus)
 		}
 		require.Equal(t, wantProfileInstalls, atomicCmds)
 		cmds, err = mdmDevice.SendResponse()
@@ -145,25 +168,6 @@ func (s *integrationMDMTestSuite) TestWindowsProfileRetries() {
 
 	retriesBeforeFailure := servermdm.MaxWindowsProfileRetries
 	t.Run(fmt.Sprintf("retries %d times before marking as failed", retriesBeforeFailure), func(t *testing.T) {
-		// A real Windows device acks every command nested inside the <Atomic>, not just the wrapper, and Fleet builds
-		// a failed profile's detail out of those nested statuses. The fixture has to send them for the detail
-		// assertions below to mean anything.
-		appendNestedStatuses := func(c fleet.ProtoCmdOperation, msgID, status string) {
-			nested := append(append([]fleet.SyncMLCmd{}, c.Cmd.ReplaceCommands...), c.Cmd.AddCommands...)
-			for _, n := range nested {
-				cmdRef, verb := n.CmdID.Value, n.XMLName.Local
-				mdmDevice.AppendResponse(fleet.SyncMLCmd{
-					XMLName: xml.Name{Local: fleet.CmdStatus},
-					MsgRef:  &msgID,
-					CmdRef:  &cmdRef,
-					Cmd:     &verb,
-					Data:    &status,
-					Items:   nil,
-					CmdID:   fleet.CmdID{Value: uuid.NewString()},
-				})
-			}
-		}
-
 		s.Do("POST", "/api/v1/fleet/mdm/profiles/batch", batchSetMDMProfilesRequest{Profiles: testProfiles}, http.StatusNoContent)
 		mysqltest.ExecAdhocSQL(t, s.ds, func(q sqlx.ExtContext) error {
 			mysqltest.DumpTable(t, q, "host_mdm_windows_profiles")
@@ -304,6 +308,31 @@ func (s *integrationMDMTestSuite) TestWindowsProfileRetries() {
 		expectedRetryCounts["N1"] = servermdm.MaxWindowsProfileRetries
 		checkRetryCounts(t)
 		requireDetailOnceFailed(t, "N1")
+	})
+
+	// N1 is failed with its retries used up by the subtest above.
+	t.Run("resend after failure restores the retries", func(t *testing.T) {
+		storedProfs, err := s.ds.GetHostMDMWindowsProfiles(ctx, h.UUID)
+		require.NoError(t, err)
+		var n1UUID string
+		for _, p := range storedProfs {
+			if p.Name == "N1" {
+				n1UUID = p.ProfileUUID
+			}
+		}
+		require.NotEmpty(t, n1UUID)
+
+		s.Do("POST", fmt.Sprintf("/api/latest/fleet/hosts/%d/configuration_profiles/%s/resend", h.ID, n1UUID), nil, http.StatusAccepted)
+		expectedProfileStatuses["N1"] = fleet.MDMDeliveryPending
+		checkProfilesStatus(t)
+		expectedRetryCounts["N1"] = 0
+		checkRetryCounts(t)
+
+		// Failing again now uses one of the restored retries instead of failing the profile for good.
+		verifyCommands(1, syncml.CmdStatusAtomicFailed)
+		checkProfilesStatus(t)
+		expectedRetryCounts["N1"] = 1
+		checkRetryCounts(t)
 	})
 }
 
@@ -621,7 +650,7 @@ func (s *integrationMDMTestSuite) TestWindowsProfileManagement() {
 
 		var teamFilter string
 		if teamID != nil {
-			teamFilter = fmt.Sprintf("&team_id=%d", *teamID)
+			teamFilter = fmt.Sprintf("&fleet_id=%d", *teamID)
 		}
 		var gotHostsResp listHostsResponse
 		s.DoJSON("GET", fmt.Sprintf("/api/v1/fleet/hosts?os_settings=%s%s", wantStatus, teamFilter), nil, http.StatusOK, &gotHostsResp)
@@ -709,7 +738,7 @@ func (s *integrationMDMTestSuite) TestWindowsProfileManagement() {
 	checkHostsFilteredByOSSettingsStatus(t, []string{host.Hostname}, fleet.MDMDeliveryVerified, nil, label)
 	s.checkMDMProfilesSummaries(t, nil, fleet.MDMProfilesSummary{
 		Verified: 1,
-	}, nil)
+	})
 
 	// another sync shouldn't return profiles
 	verifyProfiles(mdmDevice, 0, false)
@@ -730,7 +759,7 @@ func (s *integrationMDMTestSuite) TestWindowsProfileManagement() {
 	checkHostsFilteredByOSSettingsStatus(t, []string{host.Hostname}, fleet.MDMDeliveryVerified, nil, label)
 	s.checkMDMProfilesSummaries(t, nil, fleet.MDMProfilesSummary{
 		Verified: 1,
-	}, nil)
+	})
 	// force os updates profile to failed, doesn't impact filtered hosts results or summaries
 	mysqltest.ExecAdhocSQL(t, s.ds, func(q sqlx.ExtContext) error {
 		stmt := `UPDATE host_mdm_windows_profiles SET status = 'failed' WHERE profile_uuid = ?`
@@ -741,7 +770,7 @@ func (s *integrationMDMTestSuite) TestWindowsProfileManagement() {
 	checkHostsFilteredByOSSettingsStatus(t, []string{host.Hostname}, fleet.MDMDeliveryVerified, nil, label)
 	s.checkMDMProfilesSummaries(t, nil, fleet.MDMProfilesSummary{
 		Verified: 1,
-	}, nil)
+	})
 	// force another profile to failed, does impact filtered hosts results and summaries
 	mysqltest.ExecAdhocSQL(t, s.ds, func(q sqlx.ExtContext) error {
 		stmt := `UPDATE host_mdm_windows_profiles SET status = 'failed' WHERE profile_uuid = ?`
@@ -754,7 +783,7 @@ func (s *integrationMDMTestSuite) TestWindowsProfileManagement() {
 	s.checkMDMProfilesSummaries(t, nil, fleet.MDMProfilesSummary{
 		Failed:   1,
 		Verified: 0,
-	}, nil)
+	})
 
 	// add the host to a team
 	err = s.ds.AddHostsToTeam(ctx, fleet.NewAddHostsToTeamParams(&tm.ID, []uint{host.ID}))
@@ -838,7 +867,7 @@ func (s *integrationMDMTestSuite) TestWindowsProfileManagement() {
 	checkHostsFilteredByOSSettingsStatus(t, []string{host.Hostname}, fleet.MDMDeliveryVerified, &tm.ID, label)
 	s.checkMDMProfilesSummaries(t, &tm.ID, fleet.MDMProfilesSummary{
 		Verified: 1,
-	}, nil)
+	})
 	// force os updates profile to failed, doesn't impact filtered hosts results or summaries
 	mysqltest.ExecAdhocSQL(t, s.ds, func(q sqlx.ExtContext) error {
 		stmt := `UPDATE host_mdm_windows_profiles SET status = 'failed' WHERE profile_uuid = ?`
@@ -849,7 +878,7 @@ func (s *integrationMDMTestSuite) TestWindowsProfileManagement() {
 	checkHostsFilteredByOSSettingsStatus(t, []string{host.Hostname}, fleet.MDMDeliveryVerified, &tm.ID, label)
 	s.checkMDMProfilesSummaries(t, &tm.ID, fleet.MDMProfilesSummary{
 		Verified: 1,
-	}, nil)
+	})
 	// force another profile to failed, does impact filtered hosts results and summaries
 	mysqltest.ExecAdhocSQL(t, s.ds, func(q sqlx.ExtContext) error {
 		stmt := `UPDATE host_mdm_windows_profiles SET status = 'failed' WHERE profile_uuid = ?`
@@ -862,13 +891,13 @@ func (s *integrationMDMTestSuite) TestWindowsProfileManagement() {
 	s.checkMDMProfilesSummaries(t, &tm.ID, fleet.MDMProfilesSummary{
 		Failed:   1,
 		Verified: 0,
-	}, nil)
+	})
 
 	// Resend the failed profile. Should succeed
 	s.DoRaw("POST", fmt.Sprintf("/api/latest/fleet/hosts/%d/configuration_profiles/%s/resend", host.ID, teamProfiles[0]), nil, http.StatusAccepted)
 	s.checkMDMProfilesSummaries(t, &tm.ID, fleet.MDMProfilesSummary{
 		Pending: 1,
-	}, nil)
+	})
 	// Try resending, should fail since it's pending
 	res = s.DoRaw("POST", fmt.Sprintf("/api/latest/fleet/hosts/%d/configuration_profiles/%s/resend", host.ID, teamProfiles[0]), nil, http.StatusConflict)
 	errMsg = extractServerErrorText(res.Body)
@@ -980,7 +1009,7 @@ func (s *integrationMDMTestSuite) TestWindowsProfileManagement() {
 		s.Do("POST", "/api/v1/fleet/mdm/profiles/batch",
 			batchSetMDMProfilesRequest{Profiles: []fleet.MDMProfileBatchPayload{
 				{Name: "edit-locuri-test", Contents: []byte(twoLocURIProfile)},
-			}}, http.StatusNoContent, "team_id", fmt.Sprint(tm.ID))
+			}}, http.StatusNoContent, "fleet_id", fmt.Sprint(tm.ID))
 
 		// Trigger profile sync: device gets the new profile + delete commands for old profiles.
 		// Drain all commands from the device without asserting exact counts (cleanup varies).
@@ -994,7 +1023,7 @@ func (s *integrationMDMTestSuite) TestWindowsProfileManagement() {
 		s.Do("POST", "/api/v1/fleet/mdm/profiles/batch",
 			batchSetMDMProfilesRequest{Profiles: []fleet.MDMProfileBatchPayload{
 				{Name: "edit-locuri-test", Contents: []byte(oneLocURIProfile)},
-			}}, http.StatusNoContent, "team_id", fmt.Sprint(tm.ID))
+			}}, http.StatusNoContent, "fleet_id", fmt.Sprint(tm.ID))
 
 		// Trigger profile sync: device should get:
 		// - 1 <Delete> for the removed AllowCortana LocURI (enqueued by the reconciler)
@@ -1058,7 +1087,7 @@ func (s *integrationMDMTestSuite) TestWindowsProfileManagement() {
 			batchSetMDMProfilesRequest{Profiles: []fleet.MDMProfileBatchPayload{
 				{Name: "shared-locuri-A", Contents: []byte(profileA)},
 				{Name: "shared-locuri-B", Contents: []byte(profileB)},
-			}}, http.StatusNoContent, "team_id", fmt.Sprint(tm.ID))
+			}}, http.StatusNoContent, "fleet_id", fmt.Sprint(tm.ID))
 
 		// Drain install commands.
 		drainCommands(mdmDevice)
@@ -1070,7 +1099,7 @@ func (s *integrationMDMTestSuite) TestWindowsProfileManagement() {
 			batchSetMDMProfilesRequest{Profiles: []fleet.MDMProfileBatchPayload{
 				{Name: "shared-locuri-A", Contents: []byte(profileAEdited)},
 				{Name: "shared-locuri-B", Contents: []byte(profileB)},
-			}}, http.StatusNoContent, "team_id", fmt.Sprint(tm.ID))
+			}}, http.StatusNoContent, "fleet_id", fmt.Sprint(tm.ID))
 
 		// Trigger sync: should get an install for the updated A, but NO delete
 		// for AllowCamera since profile B still uses it.
@@ -1108,7 +1137,7 @@ func (s *integrationMDMTestSuite) TestWindowsProfileManagement() {
 			batchSetMDMProfilesRequest{Profiles: []fleet.MDMProfileBatchPayload{
 				{Name: "fully-protected-A", Contents: []byte(sharedProfile)},
 				{Name: "fully-protected-B", Contents: []byte(sharedProfile)},
-			}}, http.StatusNoContent, "team_id", fmt.Sprint(tm.ID))
+			}}, http.StatusNoContent, "fleet_id", fmt.Sprint(tm.ID))
 
 		// Deliver both profiles so profile A has a host row to leak.
 		drainCommands(mdmDevice)
@@ -1132,7 +1161,7 @@ func (s *integrationMDMTestSuite) TestWindowsProfileManagement() {
 		s.Do("POST", "/api/v1/fleet/mdm/profiles/batch",
 			batchSetMDMProfilesRequest{Profiles: []fleet.MDMProfileBatchPayload{
 				{Name: "fully-protected-B", Contents: []byte(sharedProfile)},
-			}}, http.StatusNoContent, "team_id", fmt.Sprint(tm.ID))
+			}}, http.StatusNoContent, "fleet_id", fmt.Sprint(tm.ID))
 
 		// No <Delete> goes out, since profile B still enforces the LocURI.
 		for _, c := range drainCommands(mdmDevice) {
@@ -1150,100 +1179,6 @@ func (s *integrationMDMTestSuite) TestWindowsProfileManagement() {
 			require.NotEqual(t, "fully-protected-A", p.Name, "deleted profile must not remain listed on the host")
 		}
 	})
-}
-
-func (s *integrationMDMTestSuite) TestApplyTeamsMDMWindowsProfiles() {
-	t := s.T()
-
-	// create a team through the service so it initializes the agent ops
-	teamName := t.Name() + "team1"
-	team := &fleet.Team{
-		Name:        teamName,
-		Description: "desc team1",
-	}
-	var createTeamResp teamResponse
-	s.DoJSON("POST", "/api/latest/fleet/fleets", team, http.StatusOK, &createTeamResp)
-	require.NotZero(t, createTeamResp.Team.ID)
-	team = createTeamResp.Team
-
-	rawTeamSpec := func(mdmValue string) json.RawMessage {
-		return json.RawMessage(fmt.Sprintf(`{ "specs": [{ "name": %q, "mdm": %s }] }`, team.Name, mdmValue))
-	}
-
-	// set the windows custom settings fields
-	var applyResp applyTeamSpecsResponse
-	s.DoJSON("POST", "/api/latest/fleet/spec/fleets", rawTeamSpec(`
-		{
-			"windows_settings": {
-				"custom_settings": [
-					{"path": "foo", "labels": ["baz"]},
-					{"path": "bar", "labels_exclude_any": ["x", "y"]}
-				]
-			}
-		}
-	`), http.StatusOK, &applyResp)
-	require.Len(t, applyResp.TeamIDsByName, 1)
-
-	// check that they are returned by a GET /config
-	var teamResp getTeamResponse
-	s.DoJSON("GET", fmt.Sprintf("/api/latest/fleet/fleets/%d", team.ID), nil, http.StatusOK, &teamResp)
-	require.ElementsMatch(t, []fleet.MDMProfileSpec{
-		{Path: "foo", LabelsIncludeAll: []string{"baz"}},
-		{Path: "bar", LabelsExcludeAny: []string{"x", "y"}},
-	}, teamResp.Team.Config.MDM.WindowsSettings.CustomSettings.Value)
-
-	// patch without specifying the windows custom settings fields and an unrelated
-	// field, should not remove them
-	applyResp = applyTeamSpecsResponse{}
-	s.DoJSON("POST", "/api/latest/fleet/spec/fleets", rawTeamSpec(`{ "enable_disk_encryption": true }`), http.StatusOK, &applyResp)
-	require.Len(t, applyResp.TeamIDsByName, 1)
-
-	// check that they are returned by a GET /config
-	teamResp = getTeamResponse{}
-	s.DoJSON("GET", fmt.Sprintf("/api/latest/fleet/fleets/%d", team.ID), nil, http.StatusOK, &teamResp)
-	require.ElementsMatch(t, []fleet.MDMProfileSpec{
-		{Path: "foo", LabelsIncludeAll: []string{"baz"}},
-		{Path: "bar", LabelsExcludeAny: []string{"x", "y"}},
-	}, teamResp.Team.Config.MDM.WindowsSettings.CustomSettings.Value)
-
-	// patch with explicitly empty windows custom settings fields, would remove
-	// them but this is a dry-run
-	applyResp = applyTeamSpecsResponse{}
-	s.DoJSON("POST", "/api/latest/fleet/spec/fleets", rawTeamSpec(`
-		{ "windows_settings": { "custom_settings": null } }
-  `), http.StatusOK, &applyResp, "dry_run", "true")
-	assert.Equal(t, map[string]uint{team.Name: team.ID}, applyResp.TeamIDsByName)
-
-	teamResp = getTeamResponse{}
-	s.DoJSON("GET", fmt.Sprintf("/api/latest/fleet/fleets/%d", team.ID), nil, http.StatusOK, &teamResp)
-	require.ElementsMatch(t, []fleet.MDMProfileSpec{
-		{Path: "foo", LabelsIncludeAll: []string{"baz"}},
-		{Path: "bar", LabelsExcludeAny: []string{"x", "y"}},
-	}, teamResp.Team.Config.MDM.WindowsSettings.CustomSettings.Value)
-
-	// patch with explicitly empty windows custom settings fields, removes them
-	applyResp = applyTeamSpecsResponse{}
-	s.DoJSON("POST", "/api/latest/fleet/spec/fleets", rawTeamSpec(`
-		{ "windows_settings": { "custom_settings": null } }
-  `), http.StatusOK, &applyResp)
-	require.Len(t, applyResp.TeamIDsByName, 1)
-
-	teamResp = getTeamResponse{}
-	s.DoJSON("GET", fmt.Sprintf("/api/latest/fleet/fleets/%d", team.ID), nil, http.StatusOK, &teamResp)
-	require.Empty(t, teamResp.Team.Config.MDM.WindowsSettings.CustomSettings.Value)
-
-	// apply with invalid mix of labels fails
-	res := s.Do("POST", "/api/latest/fleet/spec/fleets", rawTeamSpec(`
-		{
-			"windows_settings": {
-				"custom_settings": [
-					{"path": "foo", "labels": ["a"], "labels_include_all": ["b"]}
-				]
-			}
-		}
-	`), http.StatusUnprocessableEntity)
-	errMsg := extractServerErrorText(res.Body)
-	assert.Contains(t, errMsg, `For each profile, only one of "labels_include_all", "labels_include_any" or "labels" can be included.`)
 }
 
 func (s *integrationMDMTestSuite) TestWindowsProfilesWithFleetVariables() {
@@ -1387,7 +1322,7 @@ func (s *integrationMDMTestSuite) TestWindowsProfilesWithFleetVariables() {
 				resp = s.Do("POST", "/api/v1/fleet/mdm/profiles/batch",
 					batchSetMDMProfilesRequest{Profiles: tc.profiles},
 					tc.wantStatus,
-					"team_id", fmt.Sprint(*tc.teamID))
+					"fleet_id", fmt.Sprint(*tc.teamID))
 			} else {
 				resp = s.Do("POST", "/api/v1/fleet/mdm/profiles/batch",
 					batchSetMDMProfilesRequest{Profiles: tc.profiles},
@@ -1441,7 +1376,7 @@ func (s *integrationMDMTestSuite) TestWindowsProfilesFleetVariableSubstitution()
 			{Name: "TeamProfileWithVar", Contents: teamProfile},
 		}},
 		http.StatusNoContent,
-		"team_id", fmt.Sprint(tm.ID))
+		"fleet_id", fmt.Sprint(tm.ID))
 
 	// Helper to verify profile contains substituted UUID
 	verifyProfileSubstitution := func(device *mdmtest.TestWindowsMDMClient, expectedUUID string, expectedData string) {

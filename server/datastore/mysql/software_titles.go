@@ -227,25 +227,23 @@ func (ds *Datastore) UpdateSoftwareTitleName(ctx context.Context, titleID uint, 
 // installer/VPP/in-house columns that get promoted in post-processing.
 type softwareTitleWithInstallerFields struct {
 	fleet.SoftwareTitleListResult
-	PackageSelfService           *bool   `db:"package_self_service"`
-	PackageName                  *string `db:"package_name"`
-	PackageVersion               *string `db:"package_version"`
-	PackagePlatform              *string `db:"package_platform"`
-	PackageURL                   *string `db:"package_url"`
-	PackageInstallDuringSetup    *bool   `db:"package_install_during_setup"`
-	VPPAppSelfService            *bool   `db:"vpp_app_self_service"`
-	VPPAppAdamID                 *string `db:"vpp_app_adam_id"`
-	VPPAppVersion                *string `db:"vpp_app_version"`
-	VPPAppPlatform               *string `db:"vpp_app_platform"`
-	VPPAppIconURL                *string `db:"vpp_app_icon_url"`
-	VPPInstallDuringSetup        *bool   `db:"vpp_install_during_setup"`
-	FleetMaintainedAppID         *uint   `db:"fleet_maintained_app_id"`
-	InHouseAppName               *string `db:"in_house_app_name"`
-	InHouseAppVersion            *string `db:"in_house_app_version"`
-	InHouseAppPlatform           *string `db:"in_house_app_platform"`
-	InHouseAppStorageID          *string `db:"in_house_app_storage_id"`
-	InHouseAppSelfService        *bool   `db:"in_house_app_self_service"`
-	InHouseAppInstallDuringSetup *bool   `db:"in_house_app_install_during_setup"`
+	PackageSelfService           *bool      `db:"package_self_service"`
+	PackageName                  *string    `db:"package_name"`
+	PackageVersion               *string    `db:"package_version"`
+	PackagePlatform              *string    `db:"package_platform"`
+	PackageURL                   *string    `db:"package_url"`
+	PackageInstallDuringSetup    *bool      `db:"package_install_during_setup"`
+	VPPAppAdamID                 *string    `db:"vpp_app_adam_id"`
+	VPPAppIconURL                *string    `db:"vpp_app_icon_url"`
+	FleetMaintainedAppID         *uint      `db:"fleet_maintained_app_id"`
+	InHouseAppName               *string    `db:"in_house_app_name"`
+	InHouseAppVersion            *string    `db:"in_house_app_version"`
+	InHouseAppPlatform           *string    `db:"in_house_app_platform"`
+	InHouseAppStorageID          *string    `db:"in_house_app_storage_id"`
+	InHouseAppSelfService        *bool      `db:"in_house_app_self_service"`
+	InHouseAppInstallDuringSetup *bool      `db:"in_house_app_install_during_setup"`
+	InHouseAppID                 *uint      `db:"in_house_app_id"`
+	InHouseAppUploadedAt         *time.Time `db:"in_house_app_uploaded_at"`
 }
 
 // canUseOptimizedListTitlesQuery returns true when the common fast-path can be used:
@@ -294,7 +292,7 @@ func (ds *Datastore) ListSoftwareTitles(
 
 	if opt.TeamID == nil {
 		if opt.PackagesOnly {
-			return nil, 0, nil, fleet.NewInvalidArgumentError("query", "packages_only can only be provided with team_id")
+			return nil, 0, nil, fleet.NewInvalidArgumentError("query", "packages_only can only be provided with fleet_id")
 		}
 		if opt.Platform != "" {
 			// the platform filters for **installable** software on the given platform, and installable
@@ -302,10 +300,10 @@ func (ds *Datastore) ListSoftwareTitles(
 			return nil, 0, nil, fleet.NewInvalidArgumentError("query", fleet.FilterTitlesByPlatformNeedsTeamIdErrMsg)
 		}
 		if opt.HashSHA256 != "" {
-			return nil, 0, nil, fleet.NewInvalidArgumentError("query", "hash_sha256 can only be provided with team_id")
+			return nil, 0, nil, fleet.NewInvalidArgumentError("query", "hash_sha256 can only be provided with fleet_id")
 		}
 		if opt.PackageName != "" {
-			return nil, 0, nil, fleet.NewInvalidArgumentError("query", "package_name can only be provided with team_id")
+			return nil, 0, nil, fleet.NewInvalidArgumentError("query", "package_name can only be provided with fleet_id")
 		}
 	}
 
@@ -455,25 +453,22 @@ func (ds *Datastore) processSoftwareTitleResults(
 			}
 			// This is set directly for software packages via db tag, but for in-house apps we need to set it here.
 			title.HashSHA256 = title.InHouseAppStorageID
+
+			title.Packages = []fleet.SoftwarePackageListItem{{
+				InstallerID: ptr.ValOrZero(title.InHouseAppID),
+				Name:        *title.InHouseAppName,
+				Version:     version,
+				Platform:    platform,
+				SelfService: title.InHouseAppSelfService,
+				UploadedAt:  ptr.ValOrZero(title.InHouseAppUploadedAt),
+			}}
+			if opt.ForSetupExperience {
+				title.Packages[0].InstallDuringSetup = title.InHouseAppInstallDuringSetup
+			}
 		}
 
 		// Promote VPP app properties.
 		if title.VPPAppAdamID != nil {
-			var version string
-			if title.VPPAppVersion != nil {
-				version = *title.VPPAppVersion
-			}
-			var platform string
-			if title.VPPAppPlatform != nil {
-				platform = *title.VPPAppPlatform
-			}
-			title.AppStoreApp = &fleet.SoftwarePackageOrApp{
-				AppStoreID:         *title.VPPAppAdamID,
-				Version:            version,
-				Platform:           platform,
-				SelfService:        title.VPPAppSelfService,
-				InstallDuringSetup: title.VPPInstallDuringSetup,
-			}
 			title.IconUrl = title.VPPAppIconURL
 		}
 
@@ -505,20 +500,19 @@ func (ds *Datastore) processSoftwareTitleResults(
 		if err != nil {
 			return nil, 0, nil, ctxerr.Wrap(ctx, err, "batch getting policies by software title IDs")
 		}
+		appStoreAppPoliciesByTitleID := make(map[uint][]fleet.AutomaticInstallPolicy)
 		for _, p := range policies {
 			if i, ok := titleIndex[p.TitleID]; ok {
 				switch {
-				case softwareList[i].AppStoreApp != nil:
-					softwareList[i].AppStoreApp.AutomaticInstallPolicies = append(
-						softwareList[i].AppStoreApp.AutomaticInstallPolicies, p,
-					)
 				case softwareList[i].SoftwarePackage != nil:
 					softwareList[i].SoftwarePackage.AutomaticInstallPolicies = append(
 						softwareList[i].SoftwarePackage.AutomaticInstallPolicies, p,
 					)
+				case softwareList[i].VPPAppAdamID != nil:
+					appStoreAppPoliciesByTitleID[p.TitleID] = append(appStoreAppPoliciesByTitleID[p.TitleID], p)
 				default:
 					ds.logger.WarnContext(ctx, "policy should have an associated VPP application or software package",
-						"team_id", opt.TeamID,
+						"fleet_id", opt.TeamID,
 						"policy_id", p.ID,
 					)
 				}
@@ -555,14 +549,17 @@ func (ds *Datastore) processSoftwareTitleResults(
 		// Key policies by installer_id so each package on a multi-package
 		// title only shows the policies actually bound to it — not the
 		// aggregated title-level list. Custom-package-backed policies
-		// always carry a non-nil InstallerID; VPP-backed policies do not
-		// (they're already attached above via softwareList[i].AppStoreApp).
+		// always carry a non-nil InstallerID; VPP-backed policies carry a
+		// non-nil VPPAppsTeamsID.
 		policiesByInstaller := make(map[uint][]fleet.AutomaticInstallPolicy)
+		policiesByVersionID := make(map[uint][]fleet.AutomaticInstallPolicy)
 		for _, p := range policies {
-			if p.InstallerID == nil {
-				continue
+			if p.InstallerID != nil {
+				policiesByInstaller[*p.InstallerID] = append(policiesByInstaller[*p.InstallerID], p)
 			}
-			policiesByInstaller[*p.InstallerID] = append(policiesByInstaller[*p.InstallerID], p)
+			if p.VPPAppsTeamsID != nil {
+				policiesByVersionID[*p.VPPAppsTeamsID] = append(policiesByVersionID[*p.VPPAppsTeamsID], p)
+			}
 		}
 		for titleID, pkgs := range packagesByTitle {
 			i, ok := titleIndex[titleID]
@@ -571,8 +568,57 @@ func (ds *Datastore) processSoftwareTitleResults(
 			}
 			for j := range pkgs {
 				pkgs[j].AutomaticInstallPolicies = policiesByInstaller[pkgs[j].InstallerID]
+				if opt.ForSetupExperience {
+					// Selecting a title for setup experience selects all of the packages it has at that time.
+					pkgs[j].InstallDuringSetup = softwareList[i].PackageInstallDuringSetup
+				}
 			}
 			softwareList[i].Packages = pkgs
+		}
+
+		var appStoreAppTitleIDs []uint
+		for _, title := range softwareList {
+			if title.VPPAppAdamID != nil {
+				appStoreAppTitleIDs = append(appStoreAppTitleIDs, title.ID)
+			}
+		}
+		appStoreApps, err := ds.getAppStoreAppVersionsForTitles(ctx, opt.TeamID, appStoreAppTitleIDs)
+		if err != nil {
+			return nil, 0, nil, ctxerr.Wrap(ctx, err, "get app store apps for software titles")
+		}
+		for _, appStoreApp := range appStoreApps {
+			title := softwareList[titleIndex[appStoreApp.TitleID]]
+			listItem := fleet.AppStoreAppListItem{
+				ID:                       appStoreApp.VPPAppsTeamsID,
+				Name:                     appStoreApp.VersionName,
+				AppStoreID:               appStoreApp.AdamID,
+				Platform:                 appStoreApp.Platform,
+				Version:                  appStoreApp.LatestVersion,
+				SelfService:              appStoreApp.SelfService,
+				AutomaticInstallPolicies: policiesByVersionID[appStoreApp.VPPAppsTeamsID],
+			}
+			if opt.ForSetupExperience {
+				listItem.InstallDuringSetup = appStoreApp.InstallDuringSetup
+			}
+			title.AppStoreApps = append(title.AppStoreApps, listItem)
+		}
+
+		// Fill in the deprecated app_store_app for setup experience software only.
+		if opt.ForSetupExperience {
+			for _, title := range softwareList {
+				if len(title.AppStoreApps) > 0 {
+					// Set app_store_app to the first-added version, versions are sorted by id.
+					firstVersion := title.AppStoreApps[0]
+					title.AppStoreApp = &fleet.SoftwarePackageOrApp{
+						AppStoreID:               firstVersion.AppStoreID,
+						Version:                  firstVersion.Version,
+						Platform:                 string(firstVersion.Platform),
+						SelfService:              new(firstVersion.SelfService),
+						InstallDuringSetup:       firstVersion.InstallDuringSetup,
+						AutomaticInstallPolicies: appStoreAppPoliciesByTitleID[title.ID],
+					}
+				}
+			}
 		}
 	}
 
@@ -626,6 +672,11 @@ func (ds *Datastore) processSoftwareTitleResults(
 					if softwareList[i].SoftwarePackage != nil {
 						softwareList[i].SoftwarePackage.FleetMaintainedVersions = fmaVers
 					}
+					for j := range softwareList[i].Packages {
+						if softwareList[i].Packages[j].FleetMaintainedAppID != nil {
+							softwareList[i].Packages[j].FleetMaintainedVersions = fmaVers
+						}
+					}
 				}
 			}
 		}
@@ -664,7 +715,8 @@ SELECT
 	si.platform,
 	si.self_service,
 	si.url AS package_url,
-	si.uploaded_at
+	si.uploaded_at,
+	si.fleet_maintained_app_id
 FROM
 	software_installers si
 WHERE
@@ -672,14 +724,15 @@ WHERE
 ORDER BY si.id ASC`
 
 	type packageRow struct {
-		TitleID     uint      `db:"title_id"`
-		InstallerID uint      `db:"installer_id"`
-		Name        string    `db:"name"`
-		Version     string    `db:"version"`
-		Platform    string    `db:"platform"`
-		SelfService bool      `db:"self_service"`
-		PackageURL  *string   `db:"package_url"`
-		UploadedAt  time.Time `db:"uploaded_at"`
+		TitleID              uint      `db:"title_id"`
+		InstallerID          uint      `db:"installer_id"`
+		Name                 string    `db:"name"`
+		Version              string    `db:"version"`
+		Platform             string    `db:"platform"`
+		SelfService          bool      `db:"self_service"`
+		PackageURL           *string   `db:"package_url"`
+		UploadedAt           time.Time `db:"uploaded_at"`
+		FleetMaintainedAppID *uint     `db:"fleet_maintained_app_id"`
 	}
 
 	ret := make(map[uint][]fleet.SoftwarePackageListItem)
@@ -696,13 +749,14 @@ ORDER BY si.id ASC`
 		for _, r := range rows {
 			selfService := r.SelfService
 			ret[r.TitleID] = append(ret[r.TitleID], fleet.SoftwarePackageListItem{
-				InstallerID: r.InstallerID,
-				Name:        r.Name,
-				Version:     r.Version,
-				Platform:    r.Platform,
-				SelfService: &selfService,
-				PackageURL:  r.PackageURL,
-				UploadedAt:  r.UploadedAt,
+				InstallerID:          r.InstallerID,
+				Name:                 r.Name,
+				Version:              r.Version,
+				Platform:             r.Platform,
+				SelfService:          &selfService,
+				PackageURL:           r.PackageURL,
+				UploadedAt:           r.UploadedAt,
+				FleetMaintainedAppID: r.FleetMaintainedAppID,
 			})
 		}
 		return nil
@@ -775,11 +829,7 @@ SELECT
 		END){{else}}si.install_during_setup{{end}} as package_install_during_setup
 		,si.storage_id as package_storage_id
 		,si.fleet_maintained_app_id
-		,vat.self_service as vpp_app_self_service
 		,vat.adam_id as vpp_app_adam_id
-		,vat.install_during_setup as vpp_install_during_setup
-		,vap.latest_version as vpp_app_version
-		,vap.platform as vpp_app_platform
 		,vap.icon_url as vpp_app_icon_url
 		,iha.filename as in_house_app_name
 		,iha.version as in_house_app_version
@@ -787,11 +837,41 @@ SELECT
 		,iha.storage_id as in_house_app_storage_id
 		,iha.self_service as in_house_app_self_service
 		,iha.install_during_setup as in_house_app_install_during_setup
+		,iha.id as in_house_app_id
+		,iha.created_at as in_house_app_uploaded_at
 		,IF(vat.update_schedule_enabled = 1 OR vat.start_time != '', vat.update_schedule_enabled, NULL) as auto_update_enabled
 		,IF(vat.update_schedule_enabled = 1 OR vat.start_time != '', vat.start_time, NULL) as auto_update_window_start
 		,IF(vat.update_schedule_enabled = 1 OR vat.start_time != '', vat.end_time, NULL) as auto_update_window_end
 	{{end}}
 FROM software_titles st
+	{{if and .VulnerableOnly (not .ListOptions.MatchQuery)}}
+		-- Without a search no CVE column is read, so resolve the vulnerable titles once instead of
+		-- joining every (version, CVE) row and grouping them back. Keep it first in the join order,
+		-- otherwise MySQL probes the LEFT JOINs below before applying it.
+		INNER JOIN (
+			SELECT DISTINCT s.title_id
+			FROM (SELECT DISTINCT software_id FROM software_cve) sc
+			INNER JOIN software s ON s.id = sc.software_id
+			INNER JOIN software_host_counts shc ON shc.software_id = s.id AND shc.team_id = {{teamID .}} AND shc.global_stats = {{yesNo (hasTeamID .) "0" "1"}}
+			{{if or .KnownExploit .MinimumCVSS .MaximumCVSS}}
+			-- Most CVEs fall in some CVSS band, so stopping at each version's first match beats the
+			-- optimizer's default of materializing every match. Known exploits are rare, where it's the reverse.
+			WHERE EXISTS (
+				SELECT {{if not .KnownExploit}}/*+ SEMIJOIN(FIRSTMATCH) */{{end}} 1 FROM software_cve scve
+				INNER JOIN cve_meta cm ON cm.cve = scve.cve
+				WHERE scve.software_id = sc.software_id
+				{{if .KnownExploit}} AND cm.cisa_known_exploit = 1 {{end}}
+				{{if .MinimumCVSS}} AND cm.cvss_score >= ? {{end}}
+				{{if .MaximumCVSS}} AND cm.cvss_score <= ? {{end}}
+			)
+			{{end}}
+		) vuln_titles ON vuln_titles.title_id = st.id
+	{{end}}
+	{{if and (hasTeamID .) (or .AvailableForInstall .SelfServiceOnly (and .PackagesOnly (not .ListOptions.MatchQuery)))}}
+		-- These filters only keep titles with an installer, VPP app or in-house app in the fleet.
+		-- A packages_only with a search query also keeps titles without a package, so it can't use the inner join
+		INNER JOIN ({{fleetInstallableTitleIDs (teamID .)}}) fleet_installable_titles ON fleet_installable_titles.title_id = st.id
+	{{end}}
 	{{if hasTeamID .}}
 		LEFT JOIN software_installers si ON si.id = (
 			SELECT MIN(si2.id) FROM software_installers si2
@@ -809,15 +889,19 @@ FROM software_titles st
 		(sthc.team_id = {{teamID .}} AND sthc.global_stats = {{if hasTeamID .}} 0 {{else}} 1 {{end}})
 	LEFT JOIN software_title_display_names stdn ON stdn.software_title_id = st.id AND stdn.team_id = {{teamID .}}
 {{with $softwareJoin := " "}}
-	{{if or $.ListOptions.MatchQuery $.VulnerableOnly}}
+	{{if $.ListOptions.MatchQuery}}
 		-- If we do a match but not vulnerable only, we want a LEFT JOIN on
 		-- software because software installers may not have entries in software
 		-- for their software title. If we do want vulnerable only, then we have to
 		-- INNER JOIN because a CVE implies a specific software version.
 		{{$cveJoin := yesNo $.VulnerableOnly "INNER" "LEFT"}}
-		{{$softwareJoin = printf "%s JOIN software s ON s.title_id = st.id %[1]s JOIN software_cve scve ON s.id = scve.software_id" $cveJoin }}
+		{{$softwareJoin = printf "%s JOIN software s ON s.title_id = st.id" $cveJoin}}
+		-- CVEs are only reached through versions installed in the requested scope, so a
+		-- title isn't matched by a version that is only installed in another fleet.
+		{{$softwareJoin = printf "%s %s JOIN software_host_counts shc ON shc.software_id = s.id AND shc.team_id = %d AND shc.global_stats = %s" $softwareJoin $cveJoin (teamID $) (yesNo (hasTeamID $) "0" "1")}}
+		{{$softwareJoin = printf "%s %s JOIN software_cve scve ON shc.software_id = scve.software_id" $softwareJoin $cveJoin}}
 	{{end}}
-	{{if and $.VulnerableOnly (or $.KnownExploit $.MinimumCVSS $.MaximumCVSS)}}
+	{{if and $.ListOptions.MatchQuery $.VulnerableOnly (or $.KnownExploit $.MinimumCVSS $.MaximumCVSS)}}
 		{{$softwareJoin = printf "%s INNER JOIN cve_meta cm ON scve.cve = cm.cve" $softwareJoin}}
 	  	{{if $.KnownExploit}}
 		  {{$softwareJoin = printf "%s AND cm.cisa_known_exploit = 1" $softwareJoin}}
@@ -900,18 +984,16 @@ GROUP BY
 		,package_install_during_setup
 		,package_storage_id
 		,fleet_maintained_app_id
-		,vpp_app_self_service
 		,vpp_app_adam_id
-		,vpp_app_version
-		,vpp_app_platform
 		,vpp_app_icon_url
-		,vpp_install_during_setup
 		,in_house_app_name
 		,in_house_app_version
 		,in_house_app_platform
 		,in_house_app_storage_id
 		,in_house_app_self_service
 		,in_house_app_install_during_setup
+		,in_house_app_id
+		,in_house_app_uploaded_at
 		,auto_update_enabled
 		,auto_update_window_start
 		,auto_update_window_end
@@ -995,6 +1077,7 @@ GROUP BY
 			}
 			return *q.TeamID
 		},
+		"fleetInstallableTitleIDs": fleetInstallableTitleIDsSQL,
 	}).Parse(stmt)
 	if err != nil {
 		return "", nil, err
@@ -1006,6 +1089,19 @@ GROUP BY
 	}
 
 	return buff.String(), args, nil
+}
+
+func fleetInstallableTitleIDsSQL(globalOrTeamID uint) string {
+	return fmt.Sprintf(`
+		SELECT si.title_id FROM software_installers si
+		WHERE si.global_or_team_id = %[1]d AND si.is_active = TRUE AND si.title_id IS NOT NULL
+		UNION
+		SELECT vap.title_id FROM vpp_apps vap
+		INNER JOIN vpp_apps_teams vat ON vap.adam_id = vat.adam_id AND vat.platform = vap.platform
+		WHERE vat.global_or_team_id = %[1]d AND vap.title_id IS NOT NULL
+		UNION
+		SELECT iha.title_id FROM in_house_apps iha
+		WHERE iha.global_or_team_id = %[1]d AND iha.title_id IS NOT NULL`, globalOrTeamID)
 }
 
 // buildOptimizedListSoftwareTitlesSQL builds a two-phase query for listing software titles
@@ -1074,23 +1170,13 @@ func buildOptimizedListSoftwareTitlesSQL(opts fleet.SoftwareTitleListOptions) (s
 				UNION ALL
 
 				(SELECT t.title_id AS software_title_id, 0 AS hosts_count
-				FROM (
-					SELECT si.title_id FROM software_installers si
-					WHERE si.global_or_team_id = %[1]d AND si.is_active = TRUE AND si.title_id IS NOT NULL
-					UNION
-					SELECT vap.title_id FROM vpp_apps vap
-					INNER JOIN vpp_apps_teams vat ON vap.adam_id = vat.adam_id AND vat.platform = vap.platform
-					WHERE vat.global_or_team_id = %[1]d AND vap.title_id IS NOT NULL
-					UNION
-					SELECT iha.title_id FROM in_house_apps iha
-					WHERE iha.global_or_team_id = %[1]d AND iha.title_id IS NOT NULL
-				) AS t
+				FROM (%[6]s) AS t
 				LEFT JOIN software_titles_host_counts sthc
 					ON sthc.software_title_id = t.title_id AND sthc.team_id = %[1]d AND sthc.global_stats = 0
 				WHERE sthc.software_title_id IS NULL%[5]s)
 			) AS combined
 			ORDER BY combined.hosts_count %[2]s, combined.software_title_id %[2]s
-			LIMIT %[3]d`, teamID, direction, perPage, hostCountsTypeFilter, installerOnlyTypeFilter)
+			LIMIT %[3]d`, teamID, direction, perPage, hostCountsTypeFilter, installerOnlyTypeFilter, fleetInstallableTitleIDsSQL(teamID))
 		if offset > 0 {
 			innerSQL += fmt.Sprintf(` OFFSET %d`, offset)
 		}
@@ -1119,11 +1205,7 @@ func buildOptimizedListSoftwareTitlesSQL(opts fleet.SoftwareTitleListOptions) (s
 			si.install_during_setup AS package_install_during_setup,
 			si.storage_id AS package_storage_id,
 			si.fleet_maintained_app_id,
-			vat.self_service AS vpp_app_self_service,
 			vat.adam_id AS vpp_app_adam_id,
-			vat.install_during_setup AS vpp_install_during_setup,
-			vap.latest_version AS vpp_app_version,
-			vap.platform AS vpp_app_platform,
 			vap.icon_url AS vpp_app_icon_url,
 			iha.filename AS in_house_app_name,
 			iha.version AS in_house_app_version,
@@ -1131,6 +1213,8 @@ func buildOptimizedListSoftwareTitlesSQL(opts fleet.SoftwareTitleListOptions) (s
 			iha.storage_id AS in_house_app_storage_id,
 			iha.self_service AS in_house_app_self_service,
 			iha.install_during_setup AS in_house_app_install_during_setup,
+			iha.id AS in_house_app_id,
+			iha.created_at AS in_house_app_uploaded_at,
 			IF(vat.update_schedule_enabled = 1 OR vat.start_time != '', vat.update_schedule_enabled, NULL) AS auto_update_enabled,
 			IF(vat.update_schedule_enabled = 1 OR vat.start_time != '', vat.start_time, NULL) AS auto_update_window_start,
 			IF(vat.update_schedule_enabled = 1 OR vat.start_time != '', vat.end_time, NULL) AS auto_update_window_end`
@@ -1243,21 +1327,11 @@ func countSoftwareTitlesOptimized(opts fleet.SoftwareTitleListOptions) (string, 
 		SELECT
 			(SELECT COUNT(*) FROM software_titles_host_counts sthc WHERE sthc.team_id = %[1]d AND sthc.global_stats = 0%[2]s)
 			+
-			(SELECT COUNT(DISTINCT t.title_id) FROM (
-				SELECT si.title_id FROM software_installers si
-				WHERE si.global_or_team_id = %[1]d AND si.is_active = TRUE AND si.title_id IS NOT NULL
-				UNION
-				SELECT vap.title_id FROM vpp_apps vap
-				INNER JOIN vpp_apps_teams vat ON vap.adam_id = vat.adam_id AND vat.platform = vap.platform
-				WHERE vat.global_or_team_id = %[1]d AND vap.title_id IS NOT NULL
-				UNION
-				SELECT iha.title_id FROM in_house_apps iha
-				WHERE iha.global_or_team_id = %[1]d AND iha.title_id IS NOT NULL
-			) AS t
+			(SELECT COUNT(DISTINCT t.title_id) FROM (%[4]s) AS t
 			LEFT JOIN software_titles_host_counts sthc
 				ON sthc.software_title_id = t.title_id AND sthc.team_id = %[1]d AND sthc.global_stats = 0
 			WHERE sthc.software_title_id IS NULL%[3]s)
-		AS total_count`, teamID, hostCountsTypeFilter, installerOnlyTypeFilter), args
+		AS total_count`, teamID, hostCountsTypeFilter, installerOnlyTypeFilter, fleetInstallableTitleIDsSQL(teamID)), args
 }
 
 // GetFleetMaintainedVersionsByTitleID returns all cached versions of a fleet-maintained app
@@ -1564,44 +1638,6 @@ func (ds *Datastore) SyncHostsSoftwareTitles(ctx context.Context, updatedAt time
 		}
 		return nil
 	})
-}
-
-func (ds *Datastore) UpdateSoftwareTitleAutoUpdateConfig(ctx context.Context, titleID uint, teamID uint, config fleet.SoftwareAutoUpdateConfig) error {
-	// Validate schedule if enabled.
-	if config.AutoUpdateEnabled != nil && *config.AutoUpdateEnabled {
-		schedule := fleet.SoftwareAutoUpdateSchedule{
-			SoftwareAutoUpdateConfig: fleet.SoftwareAutoUpdateConfig{
-				AutoUpdateEnabled:   config.AutoUpdateEnabled,
-				AutoUpdateStartTime: config.AutoUpdateStartTime,
-				AutoUpdateEndTime:   config.AutoUpdateEndTime,
-			},
-		}
-		if err := schedule.WindowIsValid(); err != nil {
-			return ctxerr.Wrap(ctx, err, "validating auto-update schedule")
-		}
-	}
-	var startTime, endTime string
-	if config.AutoUpdateEnabled != nil && *config.AutoUpdateEnabled && config.AutoUpdateStartTime != nil {
-		startTime = *config.AutoUpdateStartTime
-	}
-	if config.AutoUpdateEnabled != nil && *config.AutoUpdateEnabled && config.AutoUpdateEndTime != nil {
-		endTime = *config.AutoUpdateEndTime
-	}
-
-	stmt := `
-UPDATE vpp_apps_teams vat
-JOIN vpp_apps va ON va.adam_id = vat.adam_id AND va.platform = vat.platform
-SET
-	vat.update_schedule_enabled = ?,
-	vat.start_time = IF(? = '', vat.start_time, ?),
-	vat.end_time = IF(? = '', vat.end_time, ?)
-WHERE va.title_id = ? AND vat.global_or_team_id = ?
-`
-	_, err := ds.writer(ctx).ExecContext(ctx, stmt, config.AutoUpdateEnabled, startTime, startTime, endTime, endTime, titleID, teamID)
-	if err != nil {
-		return ctxerr.Wrap(ctx, err, "updating software title auto update config")
-	}
-	return nil
 }
 
 func (ds *Datastore) ListSoftwareAutoUpdateSchedules(ctx context.Context, teamID uint, source string, optionalFilter ...fleet.SoftwareAutoUpdateScheduleFilter) ([]fleet.SoftwareAutoUpdateSchedule, error) {
