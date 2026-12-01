@@ -115,9 +115,10 @@ func NewProxy(
 		MinVersion:   tls.VersionTLS13, // TLS 1.3 has a faster handshake than 1.2
 		// Pin the exact certificate instead of chain-verifying it, so validity dates never matter: a clock corrected backward
 		// after startup would otherwise make the certificate "not yet valid" and lock osquery out until orbit restarts.
+		// VerifyConnection, unlike VerifyPeerCertificate, also runs on resumed sessions.
 		ClientAuth: tls.RequireAnyClientCert,
-		VerifyPeerCertificate: func(rawCerts [][]byte, _ [][]*x509.Certificate) error {
-			if len(rawCerts) == 0 || !bytes.Equal(rawCerts[0], clientCert.Raw) {
+		VerifyConnection: func(cs tls.ConnectionState) error {
+			if len(cs.PeerCertificates) == 0 || !bytes.Equal(cs.PeerCertificates[0].Raw, clientCert.Raw) {
 				return errors.New("unexpected client certificate")
 			}
 			return nil
