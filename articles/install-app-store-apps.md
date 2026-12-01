@@ -72,9 +72,11 @@ curl -X POST https://<your_fleet_server_url>/api/v1/fleet/software/web_apps \
 
 5. To remove the app, expand the app's version and click the trash can (delete) icon. If the app has more than one version, delete each version.
 
-## Configure automatic updates for an app
+## Update apps
 
 ### Apple (VPP)
+
+You can configure automatic updates for iOS and iPadOS apps:
 
 1. In Fleet, head to the **Software** page and select a fleet in the fleets dropdown.
 
@@ -86,9 +88,7 @@ curl -X POST https://<your_fleet_server_url>/api/v1/fleet/software/web_apps \
 
 ### Google Play (Android)
 
-> Currently, Fleet doesn't patch Android apps. Google Play updates them automatically, or the end user can update them from the Play Store.
-
-By default, Google Play only updates an app when the host is charging, connected to an unmetered network, and not in use. Hosts that don't meet all three conditions can stay on an old version for days.
+Google Play updates Android apps automatically, or the end user can update them from the Play Store. By default, Google Play only updates an app when the host is charging, connected to an unmetered network, and not in use. Hosts that don't meet all three conditions can stay on an old version for days.
 
 To update an app as soon as a new version is available, add this to the app's [configuration](#managed-configuration):
 
