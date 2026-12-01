@@ -63,6 +63,22 @@ func TestCustomHostVitalUsedInfoMessageHostNameTemplate(t *testing.T) {
 	require.Equal(t, want, err)
 }
 
+func TestCustomHostVitalUsedInfoMessageLabel(t *testing.T) {
+	info := CustomHostVitalUsedInfo{
+		CustomHostVitalID:   5,
+		CustomHostVitalName: "FUNCTION",
+		Entity:              EntityUsingCustomHostVital{Type: CustomHostVitalEntityLabel, Name: "Engineers"},
+	}
+	require.Equal(t,
+		`Custom host vital "FUNCTION" (used as $FLEET_HOST_VITAL_5) is used by the "Engineers" label. Please edit the label using GitOps or delete the label and try again.`,
+		info.Message())
+
+	info.Entity.FleetName = "Workstations"
+	require.Equal(t,
+		`Custom host vital "FUNCTION" (used as $FLEET_HOST_VITAL_5) is used by the "Engineers" label in the "Workstations" fleet. Please edit the label using GitOps or delete the label and try again.`,
+		info.Message())
+}
+
 func TestMissingCustomHostVitalValueError(t *testing.T) {
 	single := MissingCustomHostVitalValueError{MissingIDs: []uint{5}, MissingNames: []string{"Asset tag"}}
 	require.Equal(
