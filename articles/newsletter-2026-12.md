@@ -18,7 +18,7 @@ Fleet 5.0.0 and 5.1.0 are planned for December. These are planned, not promised,
 - **AI sessions on Host details.** See what AI tools did on a host over the last 30 days when you're investigating suspicious activity.
 - **Windows wipe for repurposing.** Wipe a Windows host and hand it to someone new without reimaging, or wipe a lost device in a way the end user can't interrupt.
 
-Also on deck: locking Android hosts during offboarding by resetting the PIN, Microsoft Store apps for Windows, Apple TV enrollment, and Go toolchain vulnerabilities from the Go vulnerability database.
+Also on deck: locking Android hosts during offboarding by resetting the PIN, Microsoft Store apps for Windows, and Apple TV enrollment.
 
 Want to see how these are coming along? We plan everything in the open. Bookmark our [release planning board](https://github.com/orgs/fleetdm/projects/87/views/10) to keep an eye on the queue and join the discussion.
 
