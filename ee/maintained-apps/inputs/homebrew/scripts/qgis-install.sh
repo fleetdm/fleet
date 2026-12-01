@@ -7,6 +7,28 @@
 APPDIR="/Applications"
 TMPDIR=$(dirname "$(realpath "$INSTALLER_PATH")")
 
+attach_dmg() {
+  local major minor
+  IFS=. read -r major minor _ <<< "$(sw_vers -productVersion)"
+  if [[ "$major" -gt 27 || ( "$major" -eq 27 && "$minor" -ge 2 ) ]]; then
+    { yes || true; } | diskutil image attach --plist --readOnly --mountOptions nobrowse --mountPoint "$2" "$1"
+  else
+    { yes || true; } | hdiutil attach -plist -nobrowse -readonly -mountpoint "$2" "$1"
+  fi
+}
+
+detach_dmg() {
+  local mount_point="$1" disk major minor
+  IFS=. read -r major minor _ <<< "$(sw_vers -productVersion)"
+  if [[ "$major" -gt 27 || ( "$major" -eq 27 && "$minor" -ge 2 ) ]]; then
+    disk=$(diskutil info -plist "$mount_point" 2>/dev/null | plutil -extract ParentWholeDisk raw -o - - 2>/dev/null) || disk=""
+    diskutil eject "$mount_point" || { sleep 2; diskutil eject "$mount_point"; } ||
+      { [[ "$disk" =~ ^disk[0-9]+$ ]] && diskutil unmount force "$mount_point" && diskutil eject "$disk"; } || true
+  else
+    hdiutil detach "$mount_point" || { sleep 2; hdiutil detach "$mount_point"; } || hdiutil detach -force "$mount_point" || true
+  fi
+}
+
 # QGIS and QGIS LTR share a bundle identifier, so match processes by path.
 # Record that QGIS was open so it can be reopened after the install, the way
 # relaunch_application expects.
@@ -94,8 +116,8 @@ relaunch_application() {
 }
 
 MOUNT_POINT=$(mktemp -d /tmp/dmg_mount_XXXXXX)
-yes | hdiutil attach -plist -nobrowse -readonly -mountpoint "$MOUNT_POINT" "$INSTALLER_PATH" >/dev/null || exit 1
-trap 'hdiutil detach "$MOUNT_POINT" >/dev/null 2>&1 || { sleep 2; hdiutil detach "$MOUNT_POINT" >/dev/null 2>&1; } || hdiutil detach -force "$MOUNT_POINT" >/dev/null 2>&1 || true' EXIT
+attach_dmg "$INSTALLER_PATH" "$MOUNT_POINT" >/dev/null || exit 1
+trap 'detach_dmg "$MOUNT_POINT" >/dev/null 2>&1' EXIT
 
 NEW_APP=$(find "$MOUNT_POINT" -maxdepth 1 -name 'QGIS-final-*.app' -print -quit)
 if [[ -z "$NEW_APP" ]]; then

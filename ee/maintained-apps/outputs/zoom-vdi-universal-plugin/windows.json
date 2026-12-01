@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "7.0.27210",
+      "version": "7.2.27220",
       "queries": {
         "exists": "SELECT 1 FROM programs WHERE name LIKE 'Zoom VDI Universal Plugin%' AND publisher = 'Zoom Communications, Inc.';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name LIKE 'Zoom VDI Universal Plugin%' AND publisher = 'Zoom Communications, Inc.' AND version_compare(version, '7.0.27210') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name LIKE 'Zoom VDI Universal Plugin%' AND publisher = 'Zoom Communications, Inc.' AND version_compare(version, '7.2.27220') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) IN ('zoom.exe','cpthost.exe','airhost.exe','aomhost64.exe') AND LOWER(path) LIKE '%\\zoomvdiuniversalplugin\\%');"
       },
-      "installer_url": "https://zoom.us/download/vdi/7.0.14.27210/ZoomVDIUniversalPluginx64.msi?archType=x64",
+      "installer_url": "https://zoom.us/download/vdi/7.2.10.27220/ZoomVDIUniversalPluginx64.msi?archType=x64",
       "install_script_ref": "22e48c46",
       "uninstall_script_ref": "02ae490d",
-      "sha256": "e7c71ced634cdeaa0058626deedcdc7d9162ee5b18a04ea5ba2c2b9b7d44ad4d",
+      "sha256": "6a75977f2701c55bfd34eb1dafc5d29417dc38b79f32e971df39b1d152c047f4",
       "default_categories": [
         "Communication"
       ],
