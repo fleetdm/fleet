@@ -118,6 +118,23 @@ hdiutil detach /tmp/mp
 hdiutil detach /tmp/mp
 hdiutil detach -force /tmp/mp
 `, run(t, "13.7.8", "hdiutil() {\n  echo \"hdiutil $*\"\n  [[ \"$1\" == attach ]]\n}\n"))
+
+	// Under set -euo pipefail, the real yes dies of SIGPIPE after a good attach,
+	// and a failed disk lookup must still reach the eject.
+	for _, version := range []string{"27.2.1", "13.7.8"} {
+		script := "set -euo pipefail\nsw_vers() { echo '" + version + `'; }
+diskutil() { [[ "$1" != info ]] || return 1; echo "diskutil $*"; }
+hdiutil() { echo "hdiutil $*"; }
+plutil() { cat >/dev/null; return 1; }
+` + attachDmgFunc + "\n" + detachDmgFunc + `
+attach_dmg /tmp/a.dmg /tmp/mp
+detach_dmg /tmp/mp
+echo done
+`
+		out, err := exec.Command(bash, "-c", script).CombinedOutput()
+		require.NoError(t, err, string(out))
+		require.Regexp(t, `(diskutil eject|hdiutil detach) /tmp/mp\ndone\n$`, string(out), version)
+	}
 }
 
 // dmgToolCall matches a disk image command outside the dmg helpers.
@@ -132,6 +149,9 @@ func checkDmgHelpers(t *testing.T, name, script string) bool {
 	}
 	require.Contains(t, script, "\n"+attachDmgFunc+"\n", "%s has a missing or stale copy of attach_dmg", name)
 	require.Contains(t, script, "\n"+detachDmgFunc+"\n", "%s has a missing or stale copy of detach_dmg", name)
+	for _, fn := range []string{"attach_dmg", "detach_dmg"} {
+		require.Len(t, regexp.MustCompile(`(?m)^\s*`+fn+`\(\)`).FindAllString(script, -1), 1, "%s redefines %s", name, fn)
+	}
 	rest := strings.ReplaceAll(strings.ReplaceAll(script, attachDmgFunc, ""), detachDmgFunc, "")
 	require.Empty(t, dmgToolCall.FindAllString(rest, -1), "%s calls hdiutil or diskutil outside attach_dmg and detach_dmg", name)
 	return true

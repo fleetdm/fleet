@@ -16,16 +16,16 @@ app_process_running() {
 
 attach_dmg() {
   if [[ "$(sw_vers -productVersion | cut -d. -f1)" -ge 14 ]]; then
-    yes | diskutil image attach --plist --readOnly --mountOptions nobrowse --mountPoint "$2" "$1"
+    { yes || true; } | diskutil image attach --plist --readOnly --mountOptions nobrowse --mountPoint "$2" "$1"
   else
-    yes | hdiutil attach -plist -nobrowse -readonly -mountpoint "$2" "$1"
+    { yes || true; } | hdiutil attach -plist -nobrowse -readonly -mountpoint "$2" "$1"
   fi
 }
 
 detach_dmg() {
   local mount_point="$1" disk
   if [[ "$(sw_vers -productVersion | cut -d. -f1)" -ge 14 ]]; then
-    disk=$(diskutil info -plist "$mount_point" 2>/dev/null | plutil -extract ParentWholeDisk raw -o - - 2>/dev/null)
+    disk=$(diskutil info -plist "$mount_point" 2>/dev/null | plutil -extract ParentWholeDisk raw -o - - 2>/dev/null) || disk=""
     diskutil eject "$mount_point" || { sleep 2; diskutil eject "$mount_point"; } ||
       { [[ "$disk" =~ ^disk[0-9]+$ ]] && diskutil unmount force "$mount_point" && diskutil eject "$disk"; } || true
   else
@@ -155,13 +155,9 @@ relaunch_application() {
 }
 
 
-detach_dmg() {
-  detach_dmg "$MOUNT_POINT" >/dev/null 2>&1
-}
-
 # detach the disk image, relaunch any app that was quit, and fail the install
 abort_install() {
-  detach_dmg
+  detach_dmg "$MOUNT_POINT" >/dev/null 2>&1
   local bundle_id
   for bundle_id in "${BUNDLE_IDS[@]}"; do
     relaunch_application "$bundle_id"
@@ -187,7 +183,7 @@ MOUNT_POINT=$(mktemp -d /tmp/dmg_mount_XXXXXX)
 attach_dmg "$INSTALLER_PATH" "$MOUNT_POINT" >/dev/null || exit 1
 if [ ! -d "$MOUNT_POINT/KiCad" ]; then
 	echo "KiCad folder not found in the disk image."
-	detach_dmg
+	detach_dmg "$MOUNT_POINT" >/dev/null 2>&1
 	exit 1
 fi
 
@@ -212,7 +208,7 @@ if ! sudo cp -R "$MOUNT_POINT/KiCad" "$APPDIR"; then
 	fi
 	abort_install
 fi
-detach_dmg
+detach_dmg "$MOUNT_POINT" >/dev/null 2>&1
 
 # Apps in a subfolder of /Applications are only inventoried once LaunchServices
 # has registered them.
