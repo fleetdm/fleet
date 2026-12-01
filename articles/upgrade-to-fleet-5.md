@@ -212,7 +212,7 @@ GitHub issue: [#53800](https://github.com/fleetdm/fleet/issues/53800)
 | `PATCH /mdm/hosts/:id/unenroll` | [`DELETE /hosts/:id/mdm`](https://fleetdm.com/docs/rest-api/rest-api#turn-off-hosts-mdm) |
 | `POST /mdm/hosts/:id/lock` | [`POST /hosts/:id/lock`](https://fleetdm.com/docs/rest-api/rest-api#lock-host). Returns a `200` with a JSON body instead of an empty `204`. |
 | `POST /mdm/hosts/:id/wipe` | [`POST /hosts/:id/wipe`](https://fleetdm.com/docs/rest-api/rest-api#wipe-host). Returns a `200` with a JSON body instead of an empty `204`. |
-| `GET /mdm/hosts/:id/profiles` | [`GET /hosts/:id/configuration_profiles`](https://github.com/fleetdm/fleet/blob/v4.96.0/docs/API/rest-api.md#get-hosts-os-settings-configuration-profile) |
+| `GET /mdm/hosts/:id/profiles` | [`GET /hosts/:id`](https://fleetdm.com/docs/rest-api/rest-api#get-host). The host's profiles are in `mdm.profiles`. `GET /hosts/:id/configuration_profiles` still works but is deprecated: it returns every profile on the host's fleet, not only the host's. |
 | `GET /mdm/hosts/:id/encryption_key` | [`GET /hosts/:id/encryption_key`](https://fleetdm.com/docs/rest-api/rest-api#get-hosts-disk-encryption-key) |
 | `GET /mdm/disk_encryption/summary` (and `/mdm/apple/filevault/summary`) | [`GET /disk_encryption`](https://fleetdm.com/docs/rest-api/rest-api#get-disk-encryption-status). For `/mdm/apple/filevault/summary`, each status is an object with `macos`, `windows`, and `linux` counts instead of a number. |
 | `PATCH /mdm/apple/settings` | [`POST /disk_encryption`](https://fleetdm.com/docs/rest-api/rest-api#update-disk-encryption) |
