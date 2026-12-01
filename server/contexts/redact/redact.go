@@ -59,17 +59,27 @@ func values(ctx context.Context) []string {
 	s.mu.Lock()
 	vals := slices.Collect(maps.Keys(s.vals))
 	s.mu.Unlock()
+	return longestFirst(vals)
+}
+
+func longestFirst(vals []string) []string {
+	vals = slices.DeleteFunc(slices.Clone(vals), func(v string) bool { return v == "" })
 	slices.SortFunc(vals, func(a, b string) int { return cmp.Compare(len(b), len(a)) })
 	return vals
 }
 
-// ScrubJSON replaces recorded secrets in an encoded JSON document. Each value is
-// matched as is and as quoted by %q and %+q, since errors format values both
-// ways, and each of those raw and JSON-encoded (as written by encoding/json,
+// forms returns v as is and as quoted by %q and %+q, since errors format values
+// all three ways.
+func forms(v string) []string {
+	return []string{v, unquoted(strconv.Quote(v)), unquoted(strconv.QuoteToASCII(v))}
+}
+
+// ScrubJSON replaces recorded secrets in an encoded JSON document. Each of the
+// value's forms is matched raw and JSON-encoded (as written by encoding/json,
 // including HTML escaping).
 func ScrubJSON(ctx context.Context, doc []byte) []byte {
 	for _, v := range values(ctx) {
-		for _, form := range []string{v, unquoted(strconv.Quote(v)), unquoted(strconv.QuoteToASCII(v))} {
+		for _, form := range forms(v) {
 			if enc, err := json.Marshal(form); err == nil {
 				doc = bytes.ReplaceAll(doc, []byte(unquoted(string(enc))), []byte(Placeholder))
 			}
@@ -94,6 +104,31 @@ type jsonWriter struct {
 
 func (jw jsonWriter) Write(p []byte) (int, error) {
 	if _, err := jw.w.Write(ScrubJSON(jw.ctx, p)); err != nil {
+		return 0, err
+	}
+	return len(p), nil
+}
+
+// Writer wraps w so that each Write has every non-empty value in vals (in any
+// of its forms) replaced with Placeholder. Like JSONWriter, it relies on each
+// message being written in a single Write.
+func Writer(w io.Writer, vals []string) io.Writer {
+	return scrubWriter{w: w, vals: longestFirst(vals)}
+}
+
+type scrubWriter struct {
+	w    io.Writer
+	vals []string
+}
+
+func (sw scrubWriter) Write(p []byte) (int, error) {
+	out := p
+	for _, v := range sw.vals {
+		for _, form := range forms(v) {
+			out = bytes.ReplaceAll(out, []byte(form), []byte(Placeholder))
+		}
+	}
+	if _, err := sw.w.Write(out); err != nil {
 		return 0, err
 	}
 	return len(p), nil
