@@ -4,9 +4,44 @@ This page outlines how to write for Fleet, including how to contribute to Fleet'
 
 Writing using the principles on this page ensures that content on fleetdm.com, the docs, and the handbook looks consistent.
 
-> ### What is "markdown"?
-> Markdown itself is a simple formatting syntax used to write content on the web. In order to publish content like [docs](https://fleetdm.com/docs), [handbook entries](https://fleetdm.com/handbook), and [articles](https://fleetdm.com/articles), you must format your content in Markdown. 
+## If you read nothing else…
 
+…then read this:
+> 💬 "Read what you write.  Shorten it.  Repeat."
+>
+>            _[Fleet values | Empathy](https://fleetdm.com/handbook/company#empathy)_
+
+<br>
+
+And then, read this advice from the company's values and Fleet team members:
+> 💬 "They won't read 80% of what you write, so cut 80% of what your write to increase your odds."
+>
+>            _-[@mikermcneil](https://github.com/mikermcneil)_
+
+<br><br>
+
+> 💬 "Always list the most important thing first. (When you write something like a list of bullets, or sentences on a page.)"
+>
+>            _-[@sytses](https://gitlab.com/sytses) (paraphrased)_
+
+<br><br>
+
+> 💬 "Remove outdated content so your writing is trustworthy, and write simply so it is outsider friendly."
+>
+>            _-[Fleet values | Openness](https://fleetdm.com/handbook/company#openness)_
+
+<br><br>
+
+> 💬 "You can always go back and find it in the revision history if it really matters."
+> 
+>
+>            _-[@sytses](https://gitlab.com/sytses) (paraphrased)_
+
+<br><br>
+
+If you consistently apply the above advice to as much of your writing as possible, then you already outperform most writing on the internet and 75% of business correspondence at most companies.
+
+Now, on to the rest of the writing handbook!
 
 ## Contributing to the handbook
 
