@@ -42,7 +42,7 @@ The Sales department is directly responsible for attaining the revenue goals of 
 
 Use the following steps to add an account to Salesforce if one doesn't exist already:
 1. Obtain the company name, website, and LinkedIn company url of the account you would like to create and search Salesforce to be sure a duplicate, parent, or child account doesn't already exist. 
-2. If the account already exists, reach out to the [Head of GTM Architecture](https://fleetdm.com/handbook/finance#team) in the [#g-first-impressions Slack channel](https://fleetdm.slack.com/archives/C097P4TAPRR) with the account data and request the account be created and/or added to your patch.
+2. If the account already exists, reach out to the [#g-first-impressions Slack channel](https://fleetdm.slack.com/archives/C097P4TAPRR) with the account data and request the account be created and/or added to your patch.
 
 
 ### Respond to a customer feature comparison request
