@@ -2280,6 +2280,9 @@ func TestQueriesAndHostFeatures(t *testing.T) {
 	ds.GetHostAwaitingConfigurationFunc = func(ctx context.Context, hostuuid string) (bool, error) {
 		return false, nil
 	}
+	ds.ListHostAISessionsNeedingEventsFunc = func(ctx context.Context, hostID uint, limit int, maxEvents uint) ([]*fleet.HostAISessionEventsCursor, error) {
+		return nil, nil
+	}
 
 	lq := live_query_mock.New(t)
 	lq.On("QueriesForHost", uint(1)).Return(map[string]string{}, nil)
@@ -2630,6 +2633,181 @@ func TestLabelQueries(t *testing.T) {
 	require.Len(t, queries, 1) // fleet_no_policies_wildcard query
 	verifyDiscovery(t, queries, discovery)
 	assert.Zero(t, acc)
+}
+
+func TestDistributedReadSkipsUnsavedResend(t *testing.T) {
+	ds := new(mock.Store)
+	mockClock := clock.NewMockClock()
+	lq := live_query_mock.New(t)
+	kv := memoryKVStore()
+	var ttls []time.Duration
+	set := kv.SetFunc
+	kv.SetFunc = func(ctx context.Context, key, value string, expireTime time.Duration) error {
+		ttls = append(ttls, expireTime)
+		return set(ctx, key, value, expireTime)
+	}
+	svc, ctx := newTestServiceWithConfig(t, ds, config.TestConfig(), nil, lq, &TestServerOpts{Clock: mockClock, KeyValueStore: kv})
+
+	host := &fleet.Host{ID: 1, Platform: "linux", OsqueryHostID: new("very_random")}
+	ctx = hostctx.NewContext(ctx, host)
+	ds.AppConfigFunc = func(ctx context.Context) (*fleet.AppConfig, error) {
+		return &fleet.AppConfig{}, nil
+	}
+	ds.LabelQueriesForHostFunc = func(context.Context, *fleet.Host) (map[string]string, error) {
+		return map[string]string{}, nil
+	}
+	ds.PolicyQueriesForHostFunc = func(ctx context.Context, host *fleet.Host) (map[string]string, error) {
+		return map[string]string{"1": "SELECT 1;"}, nil
+	}
+	ds.GetHostAwaitingConfigurationFunc = func(ctx context.Context, hostuuid string) (bool, error) {
+		return false, nil
+	}
+	ds.ListSetupExperienceResultsByHostUUIDFunc = func(ctx context.Context, hostUUID string, teamID uint) ([]*fleet.SetupExperienceStatusResult, error) {
+		return nil, nil
+	}
+	lq.On("QueriesForHost", host.ID).Return(map[string]string{}, nil)
+
+	sent := func() (detail, policy bool) {
+		queries, _, _, err := svc.GetDistributedQueries(ctx)
+		require.NoError(t, err)
+		for name := range queries {
+			detail = detail || strings.HasPrefix(name, hostDetailQueryPrefix)
+			policy = policy || strings.HasPrefix(name, hostPolicyQueryPrefix)
+		}
+		return detail, policy
+	}
+
+	detail, policy := sent()
+	require.True(t, detail)
+	require.True(t, policy)
+
+	// The results were never saved (e.g. the write failed), so the next check-in doesn't resend them or look up the
+	// host's policies.
+	mockClock.AddTime(10 * time.Second)
+	ds.PolicyQueriesForHostFuncInvoked = false
+	detail, policy = sent()
+	require.False(t, detail)
+	require.False(t, policy)
+	require.False(t, ds.PolicyQueriesForHostFuncInvoked)
+
+	// If Redis fails, they're sent as before.
+	get := kv.GetFunc
+	kv.GetFunc = func(ctx context.Context, key string) (*string, error) {
+		return nil, errors.New("redis down")
+	}
+	detail, policy = sent()
+	require.True(t, detail)
+	require.True(t, policy)
+	kv.GetFunc = get
+
+	// A refetch isn't held back.
+	host.RefetchRequested = true
+	detail, policy = sent()
+	require.True(t, detail)
+	require.True(t, policy)
+	host.RefetchRequested = false
+
+	// Once a write saves the timestamps, they're sent again when next due, and held back again after that.
+	host.DetailUpdatedAt = mockClock.Now()
+	host.PolicyUpdatedAt = mockClock.Now()
+	mockClock.AddTime(2 * time.Hour)
+	detail, policy = sent()
+	require.True(t, detail)
+	require.True(t, policy)
+	detail, policy = sent()
+	require.False(t, detail)
+	require.False(t, policy)
+
+	// Setup experience can send no policies without saving the timestamp, so that doesn't hold them back afterwards.
+	host.PolicyUpdatedAt = time.Time{}
+	inSetup := true
+	ds.ListSetupExperienceResultsByHostUUIDFunc = func(ctx context.Context, hostUUID string, teamID uint) ([]*fleet.SetupExperienceStatusResult, error) {
+		if !inSetup {
+			return nil, nil
+		}
+		return []*fleet.SetupExperienceStatusResult{{SoftwareInstallerID: new(uint(1)), Status: fleet.SetupExperienceStatusPending}}, nil
+	}
+	ds.GetSetupExperiencePolicyIDsForHostFunc = func(ctx context.Context, hostUUID string) ([]uint, error) {
+		return nil, nil
+	}
+	_, policy = sent()
+	require.False(t, policy)
+	inSetup = false
+	_, policy = sent()
+	require.True(t, policy)
+
+	// The check alone records nothing.
+	serv := ((svc.(validationMiddleware)).Service).(*Service)
+	unsaved, ok := serv.hasUnsavedSend(ctx, "policy", host.ID, mockClock.Now())
+	require.True(t, ok)
+	require.False(t, unsaved)
+
+	require.Len(t, ttls, 5)
+	for _, ttl := range ttls {
+		require.Equal(t, unsavedResendTTL, ttl)
+	}
+}
+
+func TestDistributedReadDoesNotHoldBackNewHosts(t *testing.T) {
+	ds := new(mock.Store)
+	mockClock := clock.NewMockClock()
+	lq := live_query_mock.New(t)
+	svc, ctx := newTestServiceWithConfig(t, ds, config.TestConfig(), nil, lq, &TestServerOpts{Clock: mockClock, KeyValueStore: memoryKVStore()})
+
+	// A host that enrolled just now, and one in a fleet that enrolled a day ago.
+	newHost := &fleet.Host{ID: 1, Platform: "linux", OsqueryHostID: new("new_host"), LastEnrolledAt: mockClock.Now()}
+	oldHost := &fleet.Host{ID: 2, Platform: "linux", OsqueryHostID: new("old_host"), TeamID: new(uint(1)), LastEnrolledAt: mockClock.Now().Add(-24 * time.Hour)}
+	ds.AppConfigFunc = func(ctx context.Context) (*fleet.AppConfig, error) {
+		return &fleet.AppConfig{}, nil
+	}
+	ds.TeamMDMConfigFunc = func(ctx context.Context, teamID uint) (*fleet.TeamMDM, error) {
+		return &fleet.TeamMDM{}, nil
+	}
+	ds.LabelQueriesForHostFunc = func(context.Context, *fleet.Host) (map[string]string, error) {
+		return map[string]string{}, nil
+	}
+	ds.PolicyQueriesForHostFunc = func(ctx context.Context, host *fleet.Host) (map[string]string, error) {
+		return map[string]string{"1": "SELECT 1;"}, nil
+	}
+	ds.ListSetupExperienceResultsByHostUUIDFunc = func(ctx context.Context, hostUUID string, teamID uint) ([]*fleet.SetupExperienceStatusResult, error) {
+		return nil, nil
+	}
+	lq.On("QueriesForHost", newHost.ID).Return(map[string]string{}, nil)
+	lq.On("QueriesForHost", oldHost.ID).Return(map[string]string{}, nil)
+
+	sent := func(host *fleet.Host) (detail, policy bool) {
+		queries, _, _, err := svc.GetDistributedQueries(hostctx.NewContext(ctx, host))
+		require.NoError(t, err)
+		for name := range queries {
+			detail = detail || strings.HasPrefix(name, hostDetailQueryPrefix)
+			policy = policy || strings.HasPrefix(name, hostPolicyQueryPrefix)
+		}
+		return detail, policy
+	}
+
+	for _, host := range []*fleet.Host{newHost, oldHost} {
+		detail, policy := sent(host)
+		require.True(t, detail)
+		require.True(t, policy)
+	}
+
+	// Neither host's results were saved. A minute later the new host gets its queries again and the old one is held back.
+	mockClock.AddTime(time.Minute)
+	detail, policy := sent(newHost)
+	require.True(t, detail)
+	require.True(t, policy)
+	detail, policy = sent(oldHost)
+	require.False(t, detail)
+	require.False(t, policy)
+
+	// 15 minutes after enrolling it's held back too. Nothing was recorded while it was new, so it's sent once more first.
+	mockClock.AddTime(15 * time.Minute)
+	detail, policy = sent(newHost)
+	require.True(t, detail)
+	require.True(t, policy)
+	detail, policy = sent(newHost)
+	require.False(t, detail)
+	require.False(t, policy)
 }
 
 func TestDetailQueriesWithEmptyStrings(t *testing.T) {
@@ -5012,11 +5190,21 @@ func TestPolicyWebhooks(t *testing.T) {
 			},
 			WebhookSettings: fleet.WebhookSettings{
 				FailingPoliciesWebhook: fleet.FailingPoliciesWebhookSettings{
-					Enable:    true,
-					PolicyIDs: []uint{1, 2, 3},
+					Enable: true,
 				},
 			},
 		}, nil
+	}
+
+	// Policies 1, 2 and 3 are "All fleets" policies with the webhook or ticket automation on.
+	ds.FilterWebhooksAndTicketsPoliciesFunc = func(ctx context.Context, policyIDs []uint) ([]fleet.PolicyIDAndTeam, error) {
+		var policies []fleet.PolicyIDAndTeam
+		for _, id := range policyIDs {
+			if id >= 1 && id <= 3 {
+				policies = append(policies, fleet.PolicyIDAndTeam{ID: id})
+			}
+		}
+		return policies, nil
 	}
 
 	// Since the host doesn't have a team, DefaultTeamConfig will be called
@@ -5027,8 +5215,7 @@ func TestPolicyWebhooks(t *testing.T) {
 				Config: fleet.TeamConfigLite{
 					WebhookSettings: fleet.TeamWebhookSettings{
 						FailingPoliciesWebhook: fleet.FailingPoliciesWebhookSettings{
-							Enable:    true,
-							PolicyIDs: []uint{1, 2, 3},
+							Enable: true,
 						},
 					},
 				},
@@ -6593,9 +6780,9 @@ func TestProcessSoftwareForNewlyFailingPoliciesContinuousCooldown(t *testing.T) 
 	installed := fleet.SoftwareInstalled
 	failedInstall := fleet.SoftwareInstallFailed
 
-	setLastInstall := func(status *fleet.SoftwareInstallerStatus, updatedAt time.Time) {
+	setLastInstall := func(status *fleet.SoftwareInstallerStatus, installedAt time.Time) {
 		ds.GetHostLastInstallDataFunc = func(ctx context.Context, hostID, installerID uint) (*fleet.HostLastInstallData, error) {
-			return &fleet.HostLastInstallData{ExecutionID: "prev-exec", Status: status, UpdatedAt: updatedAt}, nil
+			return &fleet.HostLastInstallData{ExecutionID: "prev-exec", Status: status, ExecutionStatus: status, CreatedAt: installedAt, UpdatedAt: installedAt}, nil
 		}
 	}
 
@@ -6637,6 +6824,23 @@ func TestProcessSoftwareForNewlyFailingPoliciesContinuousCooldown(t *testing.T) 
 	}
 	require.NoError(t, svcImpl.processSoftwareForNewlyFailingPolicies(ctx, hostID, nil, "darwin", &orbitKey, "", failing, noNewlyFailing))
 	require.True(t, insertCalled, "install should fire when there is no prior install")
+
+	// Continuous re-fire with a recent successful install that was later marked removed => throttled.
+	insertCalled = false
+	ds.GetHostLastInstallDataFunc = func(ctx context.Context, hostID, installerID uint) (*fleet.HostLastInstallData, error) {
+		return &fleet.HostLastInstallData{ExecutionID: "prev-exec", ExecutionStatus: &installed, CreatedAt: now.Add(-10 * time.Minute), UpdatedAt: now.Add(-1 * time.Minute)}, nil
+	}
+	require.NoError(t, svcImpl.processSoftwareForNewlyFailingPolicies(ctx, hostID, nil, "darwin", &orbitKey, "", failing, noNewlyFailing))
+	require.False(t, insertCalled, "continuous install should be throttled when the recent install was marked removed")
+
+	// Continuous re-fire with a recent successful install of a package that was replaced after it => fires.
+	insertCalled = false
+	setLastInstall(&installed, now.Add(-10*time.Minute))
+	ds.GetSoftwareInstallerMetadataByIDFunc = func(ctx context.Context, id uint) (*fleet.SoftwareInstaller, error) {
+		return &fleet.SoftwareInstaller{InstallerID: installerID, TitleID: &titleID, Platform: "darwin", UploadedAt: now.Add(-5 * time.Minute)}, nil
+	}
+	require.NoError(t, svcImpl.processSoftwareForNewlyFailingPolicies(ctx, hostID, nil, "darwin", &orbitKey, "", failing, noNewlyFailing))
+	require.True(t, insertCalled, "continuous install should fire when the package was replaced after the recent install")
 }
 
 // TestProcessVPPForNewlyFailingPoliciesContinuousCooldown is the VPP analog of
@@ -6921,7 +7125,7 @@ func TestProcessVPPForNewlyFailingPoliciesExpiredTokenFailsOnlyItsApp(t *testing
 		},
 		InstallVPPAppPostValidation: func(ctx context.Context, host *fleet.Host, vppApp *fleet.VPPApp, opts fleet.HostSoftwareInstallOptions) (string, error) {
 			if *vppApp.VPPTokenID == expiredTokID {
-				return "", fleet.NewUserMessageError(errors.New("Couldn't install. VPP token expired."), http.StatusUnprocessableEntity)
+				return "", fleet.NewUserMessageError(errors.New(`Couldn't install. VPP token "Expired" is expired. Please renew it and try again.`), http.StatusUnprocessableEntity)
 			}
 			installedTokenIDs = append(installedTokenIDs, *vppApp.VPPTokenID)
 			return "command-uuid", nil
@@ -7842,4 +8046,59 @@ func TestPolicyAutomationSkipsDeletedInstaller(t *testing.T) {
 			require.Equal(t, []uint{200}, queued)
 		})
 	}
+}
+
+func TestWebhookAndTicketPolicyResults(t *testing.T) {
+	ds := new(mock.Store)
+	svc := &Service{ds: ds}
+	ctx := t.Context()
+
+	// Policies 1 (global) and 10, 11 (the host's fleet) have the automation on.
+	var filterCalls [][]uint
+	ds.FilterWebhooksAndTicketsPoliciesFunc = func(ctx context.Context, policyIDs []uint) ([]fleet.PolicyIDAndTeam, error) {
+		filterCalls = append(filterCalls, policyIDs)
+		var out []fleet.PolicyIDAndTeam
+		for _, id := range policyIDs {
+			switch id {
+			case 1:
+				out = append(out, fleet.PolicyIDAndTeam{ID: id})
+			case 10, 11:
+				out = append(out, fleet.PolicyIDAndTeam{ID: id, TeamID: new(uint(3))})
+			}
+		}
+		return out, nil
+	}
+	teamEnabled := true
+	var teamLoads int
+	ds.TeamLiteFunc = func(ctx context.Context, id uint) (*fleet.TeamLite, error) {
+		teamLoads++
+		require.Equal(t, uint(3), id)
+		return &fleet.TeamLite{ID: id, Config: fleet.TeamConfigLite{WebhookSettings: fleet.TeamWebhookSettings{
+			FailingPoliciesWebhook: fleet.FailingPoliciesWebhookSettings{Enable: teamEnabled},
+		}}}, nil
+	}
+	globalOn := &fleet.AppConfig{WebhookSettings: fleet.WebhookSettings{FailingPoliciesWebhook: fleet.FailingPoliciesWebhookSettings{Enable: true}}}
+	results := map[uint]*bool{1: new(false), 2: new(false), 10: new(true), 11: new(false), 12: new(true)}
+
+	// No flipped policies: no lookup at all.
+	require.Empty(t, svc.webhookAndTicketPolicyResults(ctx, globalOn, results, nil, nil))
+	require.Empty(t, filterCalls)
+	require.Zero(t, teamLoads)
+
+	// Only the flipped IDs are looked up, and the fleet is loaded once.
+	got := svc.webhookAndTicketPolicyResults(ctx, globalOn, results, []uint{1, 2, 11}, []uint{10, 12})
+	require.Equal(t, [][]uint{{1, 2, 11, 10, 12}}, filterCalls)
+	require.Equal(t, map[uint]*bool{1: new(false), 10: new(true), 11: new(false)}, got)
+	require.Equal(t, 1, teamLoads)
+
+	// A scope whose destinations are off sends nothing.
+	teamEnabled = false
+	got = svc.webhookAndTicketPolicyResults(ctx, &fleet.AppConfig{}, results, []uint{1, 11}, []uint{10})
+	require.Empty(t, got)
+
+	// Only global policies flipped: the fleet isn't loaded.
+	teamLoads = 0
+	got = svc.webhookAndTicketPolicyResults(ctx, globalOn, results, []uint{1}, nil)
+	require.Equal(t, map[uint]*bool{1: new(false)}, got)
+	require.Zero(t, teamLoads)
 }

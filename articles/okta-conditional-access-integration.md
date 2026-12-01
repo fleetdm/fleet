@@ -214,7 +214,7 @@ Create an authentication policy rule that requires Fleet verification for macOS 
 Once Okta is configured in settings, head to **Policies**. Select the fleet that you want to enable conditional access for.
 
 1. Click **Manage automations**, turn on **Conditional access**, and click **Save**.
-2. For each policy you want to block login via Okta, select **Conditional access** from the policy's **Automation** dropdown and click **Save**. You can set this when you save a new policy, on the **Edit policy** page, or by clicking the policy's **Automation** cell in the **Policies** table.
+2. For each policy you want to block login via Okta, click its **Automation** column, select **Conditional access** from the **Automation** dropdown, and click **Save**.
 
 Once enabled, if a user tries to log in to an app that requires Fleet as a factor and their host is failing a selected policy, they will be blocked from logging in. To regain access, the user must fix the issue on their host and then click **Refetch** on the **My device** page to verify the policy is now passing.
 

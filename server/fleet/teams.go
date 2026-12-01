@@ -21,8 +21,6 @@ const (
 	RoleObserverPlus = "observer_plus"
 	RoleGitOps       = "gitops"
 	RoleTechnician   = "technician"
-	TeamNameNoTeam   = "No team"
-	TeamNameAllTeams = "All teams"
 )
 
 const (
@@ -30,7 +28,7 @@ const (
 	ReservedNameNoTeam   = "No team"
 )
 
-// Display names used in user-facing error messages.
+// Names of the Unassigned fleet (ID 0) and of all fleets in requests and responses.
 const (
 	DisplayNameNoTeam   = "Unassigned"
 	DisplayNameAllTeams = "All fleets"
@@ -50,12 +48,38 @@ func IsReservedTeamName(name string) bool {
 		normalizedName == "unassigned" || normalizedName == "all fleets"
 }
 
+var reservedTeamNamesByKey = map[string]string{
+	TeamNameKey(DisplayNameNoTeam):    DisplayNameNoTeam,
+	TeamNameKey(DisplayNameAllTeams):  DisplayNameAllTeams,
+	TeamNameKey(ReservedNameNoTeam):   ReservedNameNoTeam,
+	TeamNameKey(ReservedNameAllTeams): ReservedNameAllTeams,
+}
+
+// ReservedTeamNameReason returns the validation reason for a fleet name that
+// matches a reserved name by TeamNameKey, the comparison used for fleet name
+// uniqueness. It returns "" for a name a fleet can have.
+func ReservedTeamNameReason(name string) string {
+	if IsReservedTeamName(name) {
+		return fmt.Sprintf("%q is a reserved fleet name", name)
+	}
+	if reserved, ok := reservedTeamNamesByKey[TeamNameKey(name)]; ok {
+		return fmt.Sprintf("%q is too similar to the reserved name %q", name, reserved)
+	}
+	return ""
+}
+
 // TeamNameNoLetterOrNumberReason is the validation reason for a fleet name
 // whose TeamNameKey is empty.
 const TeamNameNoLetterOrNumberReason = "must include at least one letter or number"
 
 // TeamNameConflictHint ends every fleet name conflict error.
-const TeamNameConflictHint = "Choose a fleet name distinct from other fleets."
+const TeamNameConflictHint = "Please try another name."
+
+// TeamNameConflictMessage is the error for a fleet name that matches the name
+// of the existing fleet.
+func TeamNameConflictMessage(name, existing string) string {
+	return fmt.Sprintf("%q is too similar to the fleet name %q. %s", name, existing, TeamNameConflictHint)
+}
 
 // TeamNameKey returns the form of a fleet name that must be unique across
 // fleets: compatibility-decomposed, case-folded, and reduced to letters and
@@ -153,6 +177,8 @@ type TeamPayloadMDM struct {
 	IOSUpdates *AppleOSUpdateSettings `json:"ios_updates"`
 	// IPadOSUpdates defines the OS update settings for iPadOS devices.
 	IPadOSUpdates *AppleOSUpdateSettings `json:"ipados_updates"`
+	// TvOSUpdates defines the OS update settings for tvOS devices.
+	TvOSUpdates *AppleOSUpdateSettings `json:"tvos_updates"`
 	// WindowsUpdates defines the OS update settings for Windows devices.
 	WindowsUpdates *WindowsUpdates `json:"windows_updates"`
 
@@ -166,6 +192,19 @@ type TeamPayloadMDM struct {
 	// on the team PATCH endpoint; configuration profiles are managed through their own endpoints.
 	WindowsSettings *TeamPayloadWindowsSettings `json:"windows_settings"`
 	LinuxSettings   *TeamPayloadLinuxSettings   `json:"linux_settings"`
+}
+
+// AppleOSUpdatesConfigured reports whether the payload configures OS updates for any Apple platform.
+func (m *TeamPayloadMDM) AppleOSUpdatesConfigured() bool {
+	if m == nil {
+		return false
+	}
+	for _, s := range []*AppleOSUpdateSettings{m.MacOSUpdates, m.IOSUpdates, m.IPadOSUpdates, m.TvOSUpdates} {
+		if s != nil && s.Configured() {
+			return true
+		}
+	}
+	return false
 }
 
 // TeamPayloadMacOSSetup is setup_experience on the team PATCH endpoint. EnableEndUserAuthentication shadows the plain
@@ -566,6 +605,7 @@ type TeamMDM struct {
 	MacOSUpdates               AppleOSUpdateSettings `json:"macos_updates"`
 	IOSUpdates                 AppleOSUpdateSettings `json:"ios_updates"`
 	IPadOSUpdates              AppleOSUpdateSettings `json:"ipados_updates"`
+	TvOSUpdates                AppleOSUpdateSettings `json:"tvos_updates"`
 	WindowsUpdates             WindowsUpdates        `json:"windows_updates"`
 	MacOSSettings              MacOSSettings         `json:"apple_settings" removedkey:"macos_settings" renamescope:"mdm"`
 	MacOSSetup                 MacOSSetup            `json:"setup_experience" removedkey:"macos_setup" renamescope:"mdm"`
@@ -705,6 +745,8 @@ type TeamSpecMDM struct {
 	IOSUpdates AppleOSUpdateSettings `json:"ios_updates"`
 	// IPadOSUpdates defines the OS update settings for iPadOS devices.
 	IPadOSUpdates AppleOSUpdateSettings `json:"ipados_updates"`
+	// TvOSUpdates defines the OS update settings for tvOS devices.
+	TvOSUpdates AppleOSUpdateSettings `json:"tvos_updates"`
 	// WindowsUpdates defines the OS update settings for Windows devices.
 	WindowsUpdates WindowsUpdates `json:"windows_updates"`
 
@@ -781,10 +823,6 @@ func (t *TeamConfig) Copy() *TeamConfig {
 	if t.WebhookSettings.HostActivitiesWebhook != nil {
 		hostActivitiesCopy := *t.WebhookSettings.HostActivitiesWebhook
 		clone.WebhookSettings.HostActivitiesWebhook = &hostActivitiesCopy
-	}
-	if len(t.WebhookSettings.FailingPoliciesWebhook.PolicyIDs) > 0 {
-		clone.WebhookSettings.FailingPoliciesWebhook.PolicyIDs = make([]uint, len(t.WebhookSettings.FailingPoliciesWebhook.PolicyIDs))
-		copy(clone.WebhookSettings.FailingPoliciesWebhook.PolicyIDs, t.WebhookSettings.FailingPoliciesWebhook.PolicyIDs)
 	}
 
 	// Deep copy integrations

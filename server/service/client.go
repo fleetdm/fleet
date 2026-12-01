@@ -33,10 +33,18 @@ import (
 	"github.com/fleetdm/fleet/v4/server/mdm/apple/mobileconfig"
 	"github.com/fleetdm/fleet/v4/server/platform/endpointer"
 	"github.com/fleetdm/fleet/v4/server/ptr"
+	"github.com/fleetdm/fleet/v4/server/version"
 	kithttp "github.com/go-kit/kit/transport/http"
 )
 
 const batchSize = 100
+
+var (
+	clientVersion = version.Version().Version
+	// clientUserAgent tells Fleet that the client is fleetctl 5 or later. Fleet refuses the version check of fleetctl 4, which sends
+	// Go's default User-Agent.
+	clientUserAgent = "fleetctl/" + clientVersion
+)
 
 // Client is used to consume Fleet APIs from Go code
 type Client struct {
@@ -120,21 +128,29 @@ func WithCustomHeaders(headers map[string]string) ClientOption {
 }
 
 func (c *Client) doContextWithBodyAndHeaders(ctx context.Context, verb, path, rawQuery string, bodyBytes []byte, headers map[string]string) (*http.Response, error) {
+	requestURL, err := c.RequestURL(path, rawQuery)
+	if err != nil {
+		return nil, ctxerr.Wrap(ctx, err, "building request URL")
+	}
 	request, err := http.NewRequestWithContext(
 		ctx,
 		verb,
-		c.URL(path, rawQuery).String(),
+		requestURL,
 		bytes.NewBuffer(bodyBytes),
 	)
 	if err != nil {
 		return nil, ctxerr.Wrap(ctx, err, "creating request object")
 	}
 
+	// Set before the custom headers, so that a User-Agent among them wins.
+	request.Header.Set("User-Agent", clientUserAgent)
 	// set the custom headers first, they should not override the actual headers
 	// we set explicitly.
 	for k, v := range c.customHeaders {
 		request.Header.Set(k, v)
 	}
+	// Set after the custom headers, so that they can't override it.
+	request.Header.Set(fleet.HeaderClientVersion, clientVersion)
 	for k, v := range headers {
 		request.Header.Set(k, v)
 	}
@@ -778,7 +794,7 @@ func (c *Client) ApplyGroup(
 			if err != nil {
 				return nil, nil, nil, nil, fmt.Errorf("applying scripts for unassigned hosts: %w", err)
 			}
-			teamsScripts["No team"] = noTeamScripts
+			teamsScripts[fleet.DisplayNameNoTeam] = noTeamScripts
 
 			if opts.DryRun {
 				logfn(dryRunAppliedFormat, numberWithPluralization(len(scriptPayloads), "script", "scripts"))
@@ -1666,7 +1682,7 @@ func getAppStoreAppConfig(platform, path string) (json.RawMessage, error) {
 			return nil, err
 		}
 		return config, nil
-	case string(fleet.IOSPlatform), string(fleet.IPadOSPlatform):
+	case string(fleet.IOSPlatform), string(fleet.IPadOSPlatform), string(fleet.TVOSPlatform):
 		if err := fleet.ValidateAppleAppConfiguration(contents); err != nil {
 			return nil, err
 		}
@@ -2724,6 +2740,11 @@ func (c *Client) DoGitOps(
 		} else if gwList, ok := gw.([]any); ok && allGoogleWorkspaceEntriesEmpty(gwList) {
 			integrations.(map[string]any)["google_workspace"] = []any{}
 		}
+		// Google conditional access is turned off when it is not set: sending the key as null
+		// tells the server so, where a missing key keeps it for older fleetctl versions.
+		if _, ok := integrations.(map[string]any)["google_conditional_access"]; !ok {
+			integrations.(map[string]any)["google_conditional_access"] = json.RawMessage("null")
+		}
 		if conditionalAccessEnabled, ok := integrations.(map[string]interface{})["conditional_access_enabled"]; !ok || conditionalAccessEnabled == nil {
 			integrations.(map[string]interface{})["conditional_access_enabled"] = false
 		}
@@ -3150,6 +3171,25 @@ func (c *Client) DoGitOps(
 		// update_new_hosts is only used for macOS so ignore any values posted for iPadOS
 		iPadOSUpdates["update_new_hosts"] = nil
 
+		// Put in default values for tvos_updates
+		if incoming.Controls.TvOSUpdates != nil {
+			mdmAppConfig["tvos_updates"] = incoming.Controls.TvOSUpdates
+		} else {
+			mdmAppConfig["tvos_updates"] = map[string]any{}
+		}
+		tvOSUpdates := mdmAppConfig["tvos_updates"].(map[string]any)
+		if minimumVersion, ok := tvOSUpdates["minimum_version"]; !ok || minimumVersion == nil {
+			tvOSUpdates["minimum_version"] = ""
+		}
+		if deadline, ok := tvOSUpdates["deadline"]; !ok || deadline == nil {
+			tvOSUpdates["deadline"] = ""
+		}
+		if _, ok := tvOSUpdates["deadline_days"]; !ok {
+			tvOSUpdates["deadline_days"] = nil
+		}
+		// update_new_hosts is only used for macOS so ignore any values posted for tvOS
+		tvOSUpdates["update_new_hosts"] = nil
+
 		// Put in default values for setup_experience
 		if incoming.Controls.MacOSSetup != nil {
 			incoming.Controls.MacOSSetup.SetDefaultsIfNeeded()
@@ -3379,7 +3419,7 @@ func (c *Client) DoGitOps(
 				teamSoftwareInstallers = noTeamSoftwareInstallers
 				teamVPPApps = noTeamVPPApps
 			}
-			teamScripts = teamsScripts["No team"]
+			teamScripts = teamsScripts[fleet.DisplayNameNoTeam]
 		}
 	}
 
@@ -3401,9 +3441,13 @@ func (c *Client) DoGitOps(
 		return nil, err
 	}
 
-	err = c.doGitOpsPolicies(incoming, teamSoftwareInstallers, teamVPPApps, teamScripts, logFn, dryRun)
-	if err != nil {
-		return nil, err
+	// "Unassigned" policies are Premium, so Fleet Free has none to sync unless the file adds some, which the server
+	// then rejects.
+	freeUnassigned := incoming.IsNoTeam() && (appConfig == nil || appConfig.License == nil || !appConfig.License.IsPremium())
+	if !freeUnassigned || len(incoming.Policies) > 0 {
+		if err := c.doGitOpsPolicies(incoming, teamSoftwareInstallers, teamVPPApps, teamScripts, logFn, dryRun); err != nil {
+			return nil, err
+		}
 	}
 
 	// apply icon changes from software installers and VPP apps
@@ -3977,28 +4021,13 @@ func resolvePolicySoftwareTitleID(
 	return 0, nil, false
 }
 
+// unresolvedPolicyFMAError is returned when a policy's Fleet-maintained app has no
+// software title after the fleet's software was applied in the same run.
+func unresolvedPolicyFMAError(policyName, slug string) error {
+	return fmt.Errorf("policy %q: could not resolve software title ID for fleet_maintained_app_slug %q", policyName, slug)
+}
+
 func (c *Client) doGitOpsPolicies(config *spec.GitOps, teamSoftwareInstallers []fleet.SoftwarePackageResponse, teamVPPApps []fleet.VPPAppResponse, teamScripts []fleet.ScriptResponse, logFn func(format string, args ...interface{}), dryRun bool) error {
-	// Collect policy names that have webhooks_and_tickets_enabled set.
-	var policyNamesWithWebhooks []string
-	for _, p := range config.Policies {
-		if p.WebhooksAndTicketsEnabled {
-			policyNamesWithWebhooks = append(policyNamesWithWebhooks, p.Name)
-		}
-	}
-
-	// Get failing policies webhook settings to check for conflicts with policies that have webhooks_and_tickets_enabled.
-	fpw := extractFailingPoliciesWebhookFromConfig(config)
-
-	if len(fpw.PolicyIDs) > 0 {
-		if len(policyNamesWithWebhooks) > 0 {
-			return errors.New(
-				"cannot use both 'webhooks_and_tickets_enabled' on policies and 'policy_ids' in failing_policies_webhook settings; please use one or the other",
-			)
-		}
-		// Log a deprecation warning.
-		logFn("[!] WARNING: using 'policy_ids' in failing_policies_webhook settings is deprecated; please use 'webhooks_and_tickets_enabled: true' on individual policies instead\n")
-	}
-
 	var teamID *uint // Global policies (nil)
 	switch {
 	case config.TeamID != nil: // Team policies
@@ -4090,12 +4119,14 @@ func (c *Client) doGitOpsPolicies(config *spec.GitOps, teamSoftwareInstallers []
 			// validation or silently pin the wrong package. Reset before resolve.
 			config.Policies[i].SoftwarePackageID = nil
 
-			if config.Policies[i].Type == fleet.PolicyTypePatch && !config.Policies[i].InstallSoftware.IsOther && config.Policies[i].InstallSoftware.Bool {
+			if config.Policies[i].Type == fleet.PolicyTypePatch && (config.Policies[i].ForcePatch || config.Policies[i].PatchWhenClosed ||
+				config.Policies[i].NotifyBeforePatching || config.Policies[i].PatchDeadline) {
 				softwareTitleID, ok := softwareTitleIDsBySlug[config.Policies[i].FleetMaintainedAppSlug]
 				if !ok {
-					// Should not happen because FMAs are uploaded first.
+					// Should not happen because FMAs are uploaded first. Fail rather than
+					// apply the policy without its automation.
 					if !dryRun {
-						logFn("[!] fleet-maintained app slug without software title ID: %s\n", config.Policies[i].FleetMaintainedAppSlug)
+						return unresolvedPolicyFMAError(config.Policies[i].Name, config.Policies[i].FleetMaintainedAppSlug)
 					}
 					continue
 				}
@@ -4138,6 +4169,9 @@ func (c *Client) doGitOpsPolicies(config *spec.GitOps, teamSoftwareInstallers []
 				}
 			} else {
 				if !dryRun {
+					if slug := config.Policies[i].InstallSoftware.Other.FleetMaintainedAppSlug; slug != "" {
+						return unresolvedPolicyFMAError(config.Policies[i].Name, slug)
+					}
 					logFn("[!] policy %q: could not resolve software title ID (url=%q, hash=%q)\n",
 						config.Policies[i].Name, config.Policies[i].InstallSoftwareURL,
 						config.Policies[i].InstallSoftware.Other.HashSHA256)
@@ -4289,16 +4323,7 @@ func (c *Client) doGitOpsPolicies(config *spec.GitOps, teamSoftwareInstallers []
 					end = len(policiesToDelete)
 				}
 				totalDeleted += end - i
-				var teamID *uint
-				switch {
-				case config.TeamID != nil: // Team policies
-					teamID = config.TeamID
-				case config.IsNoTeam(): // No team policies
-					teamID = ptr.Uint(fleet.PolicyNoTeamID)
-				default: // Global policies
-					teamID = nil
-				}
-				if err := c.DeletePolicies(teamID, policiesToDelete[i:end]); err != nil {
+				if err := c.DeletePolicies(policiesToDelete[i:end]); err != nil {
 					return fmt.Errorf("error deleting policies: %w", err)
 				}
 				logFn("[-] deleted %s\n", numberWithPluralization(totalDeleted, "policy", "policies"))
@@ -4306,90 +4331,7 @@ func (c *Client) doGitOpsPolicies(config *spec.GitOps, teamSoftwareInstallers []
 		}
 	}
 
-	// If any policies have webhooks_and_tickets_enabled, resolve their IDs
-	// and update the failing policies webhook settings with the policy_ids list.
-	if len(policyNamesWithWebhooks) > 0 {
-		if dryRun {
-			logFn("[+] would've enabled failed policy reporting for %s\n",
-				numberWithPluralization(len(policyNamesWithWebhooks), "policy", "policies"))
-		} else {
-			// Resolve policy names to IDs. First try using the policies we already
-			// fetched earlier; only re-fetch if some names are missing (i.e.,
-			// newly created policies whose IDs we don't have yet).
-			policyNameSet := make(map[string]bool, len(policyNamesWithWebhooks))
-			for _, name := range policyNamesWithWebhooks {
-				policyNameSet[name] = true
-			}
-			var resolvedIDs []uint
-			for _, p := range policies {
-				if policyNameSet[p.Name] {
-					resolvedIDs = append(resolvedIDs, p.ID)
-					delete(policyNameSet, p.Name)
-				}
-			}
-			// If we have names left that couldn't resolve, re-fetch all the policies
-			// to get the IDs for the newly created ones.
-			if len(policyNameSet) > 0 {
-				// Some policies were newly created; re-fetch to get their IDs.
-				allPolicies, err := c.GetPolicies(teamID)
-				if err != nil {
-					return fmt.Errorf("error getting policies to resolve webhooks_and_tickets_enabled: %w", err)
-				}
-				for _, p := range allPolicies {
-					if policyNameSet[p.Name] {
-						resolvedIDs = append(resolvedIDs, p.ID)
-					}
-				}
-			}
-
-			// Extract the existing webhook config and set the resolved policy IDs.
-			fpw.PolicyIDs = resolvedIDs
-
-			// Re-apply the webhook settings with the resolved policy IDs.
-			if config.TeamName == nil {
-				if err := c.ApplyAppConfig(map[string]any{
-					"webhook_settings": map[string]any{"failing_policies_webhook": fpw},
-				}, fleet.ApplySpecOptions{}); err != nil {
-					return fmt.Errorf("error updating failing policies webhook: %w", err)
-				}
-			} else {
-				var patchTeamID uint
-				if config.IsNoTeam() {
-					patchTeamID = 0
-				} else {
-					patchTeamID = *config.TeamID
-				}
-				if err := c.PatchFleet(patchTeamID, fleet.TeamPayload{
-					WebhookSettings: &fleet.TeamSpecWebhookSettings{FailingPoliciesWebhook: &fpw},
-				}); err != nil {
-					return fmt.Errorf("error updating failing policies webhook: %w", err)
-				}
-			}
-			logFn("[+] enabled failed policy reporting for %s\n",
-				numberWithPluralization(len(resolvedIDs), "policy", "policies"))
-		}
-	}
-
 	return nil
-}
-
-// extractFailingPoliciesWebhookFromConfig extracts the FailingPoliciesWebhookSettings
-// from the gitops config's settings (org or team).
-func extractFailingPoliciesWebhookFromConfig(config *spec.GitOps) fleet.FailingPoliciesWebhookSettings {
-	var settings map[string]any
-	if config.TeamName == nil {
-		settings = config.OrgSettings
-	} else {
-		settings = config.TeamSettings
-	}
-	if settings == nil {
-		return fleet.FailingPoliciesWebhookSettings{}
-	}
-	webhookSettings, ok := settings["webhook_settings"]
-	if !ok || webhookSettings == nil {
-		return fleet.FailingPoliciesWebhookSettings{}
-	}
-	return extractFailingPoliciesWebhook(webhookSettings)
 }
 
 func (c *Client) doGitOpsQueries(config *spec.GitOps, logFn func(format string, args ...interface{}), dryRun bool) error {

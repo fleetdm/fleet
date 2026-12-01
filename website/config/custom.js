@@ -42,16 +42,6 @@ module.exports.custom = {
 
   /**************************************************************************
   *                                                                         *
-  * How many requests each Fleet Free registration can make to the          *
-  * configuration profile generator in a UTC calendar month.  Fleet         *
-  * Premium is not limited.                                                 *
-  *                                                                         *
-  **************************************************************************/
-  profileGeneratorMonthlyProfileLimit: 15,
-  profileGeneratorMonthlyNameAndDescriptionLimit: 45,
-
-  /**************************************************************************
-  *                                                                         *
   * Automated email configuration                                           *
   *                                                                         *
   * Sandbox Sendgrid credentials for use during development, as well as any *
@@ -99,8 +89,8 @@ module.exports.custom = {
   // Other integrations:
   // anthropicSecret: undefined,
   // iqSecret: undefined, // You gotta use the base64-encoded API secret.  (Get it in your account settings in LeadIQ.)
-  // salesforceIntegrationUsername: undefined,
-  // salesforceIntegrationPasskey: undefined,
+  // salesforceIntegrationClientId: undefined,
+  // salesforceIntegrationClientSecret: undefined,
 
   // For cleaning up LinkedIn URLs before creating CRM records.
   RX_PROTOCOL_AND_COMMON_SUBDOMAINS: /^(https?\:\/\/)?(www\.|about\.|ch\.|uk\.|pl\.|ca\.|jp\.|im\.|fr\.|pt\.|vn\.|pk\.|in\.|lu\.|mu\.|nl\.|np\.)*/,
@@ -133,10 +123,11 @@ module.exports.custom = {
     'tools/api': 'lukeheath', //« Scripts used to interact with the Fleet API
 
     // ⚗️ Reference, config surface, built-in queries, API, and other documentation
-    // 'docs/Using-Fleet/REST-API.md': '',              // « Covered in CODEOWNERS (2023-07-22)
-    // 'docs/Contributing/reference/api-for-contributors.md': '', // « Covered in CODEOWNERS (2023-07-22)
-    'schema': 'rachaelshaw',                               // Data tables (osquery/fleetd schema) documentation
-    'docs/01-Using-Fleet/standard-query-library/standard-query-library.yml': 'rachaelshaw', //« Built-in queries
+    'docs/Configuration': 'noahtalerman', //« Interim API design DRI. Not a required reviewer (no CODEOWNERS entry), so anyone at Fleet can approve.
+    'docs/API/rest-api.md': 'noahtalerman', //« Interim API design DRI. Not a required reviewer.
+    'docs/Contributing/reference/api-for-contributors.md': 'noahtalerman', //« Interim API design DRI. Required reviewers are the /docs/Contributing owners in CODEOWNERS.
+    'schema': 'noahtalerman',                               // Data tables (osquery/fleetd schema) documentation
+    'docs/01-Using-Fleet/standard-query-library/standard-query-library.yml': 'noahtalerman', //« Built-in queries
     'docs/get-started/faq': 'zayhanlon',
     'docs/solutions': 'ddribeiro',
     'ee/cis': 'sharon-fdm',//« Fleet Premium only: built-in queries  (built-in policies for CIS benchmarks)  -- FYI: On 2023-07-15, we changed this so that Sharon, Lucas, and Rachel are all maintainers, but where there is a single DRI who is automatically requested approval from.
@@ -152,7 +143,7 @@ module.exports.custom = {
 
     // 🫧 Articles and release notes
     'articles': 'mike-j-thomas',
-    'articles/fleet-usage-statistics.md': 'rachaelshaw', //« Usage stats guide (more specific than the 'articles' catch-all above)
+    'articles/fleet-usage-statistics.md': 'noahtalerman', //« Usage stats guide (more specific than the 'articles' catch-all above)
     'CHANGELOG.md': 'lukeheath',
 
     // 🫧 Website (fleetdm.com)
@@ -230,8 +221,9 @@ module.exports.custom = {
   ***************************************************************************/
   confidentialGithubRepoDRIByPath: {// fleetdm/confidential
     '.github/ISSUE_TEMPLATE/fasttrack.md': 'zayhanlon',
-    '.github/workflows/market-research-check.yml': 'lukeheath',// « rebuilds and checks the market research explorer, DMs the build on Slack
-    '.github/workflows/market-research-revenue.yml': 'lukeheath',// « weekly Fleet revenue pull from Salesforce for the market research
+    '.github/workflows': 'lukeheath',
+    '.github/workflows/market-research-check.yml': 'mikermcneil',// « rebuilds and checks the market research explorer, DMs the build on Slack
+    '.github/workflows/market-research-revenue.yml': 'mikermcneil',// « weekly Fleet revenue pull from Salesforce for the market research
   },
 
 
@@ -260,17 +252,17 @@ module.exports.custom = {
     'docs/01-Using-Fleet/standard-query-library/standard-query-library.yml': ['rachaelshaw', 'noahtalerman', 'eashaw'],// (standard query library)
     '/docs/get-started/faq': ['rynsatterlee', 'ddribeiro', 'zayhanlon'],
     'docs/solutions': ['ddribeiro', 'allenhouchins'],
-    'docs/API/rest-api.md': ['rachaelshaw', 'lukeheath'],// (REST API reference)
+    'docs/API/rest-api.md': ['rachaelshaw', 'noahtalerman', 'lukeheath'],// (REST API reference)
     'schema': ['eashaw', 'lukeheath'],// (Osquery table schema)
-    'ee/cis': ['lukeheath', 'sharon-fdm', 'lucasmrod', 'rachelElysia', 'rachaelshaw'],
-    'server/api_endpoints/api_endpoints.yml': 'rachaelshaw',// « API endpoint display names in the Fleet UI (API-only users)
+    'ee/cis': ['lukeheath', 'sharon-fdm', 'lucasmrod', 'rachelElysia', 'rachaelshaw', 'noahtalerman'],
+    'server/api_endpoints/api_endpoints.yml': ['rachaelshaw', 'noahtalerman'],// « API endpoint display names in the Fleet UI (API-only users)
 
     // Fleet's internal IT and security (+dogfooding)
-    'it-and-security': ['allenhouchins'],
+    'it-and-security': ['allenhouchins', 'lukeheath'],
 
     // Articles and release notes
     'CHANGELOG.md': ['mikermcneil', 'noahtalerman', 'lukeheath'],
-    'articles': ['mike-j-thomas', 'eashaw', 'mikermcneil', 'rachaelshaw', 'lukeheath', 'allenhouchins'],
+    'articles': ['mike-j-thomas', 'eashaw', 'mikermcneil', 'rachaelshaw', 'lukeheath', 'allenhouchins', 'noahtalerman'],
     'website/assets/images/articles': ['mike-j-thomas', 'eashaw', 'mikermcneil', 'allenhouchins'],
 
     // Website (fleetdm.com)
@@ -368,17 +360,21 @@ module.exports.custom = {
     'mdm_profiles': ['lukeheath'],//« for dogfood.fleetdm.com, this is the required OS settings applied to contributor Macs
     'vpn': ['rfairburn', 'lukeheath'],// « for managing VPN rules for accessing customer and Fleet Sandbox infrastructure
     '.github/workflows': ['lukeheath'],//« CI/CD workflows
-    '.claude': ['lukeheath'],//« Claude Code skills and settings
+    '.github/workflows/market-research-check.yml': 'mikermcneil',// « rebuilds and checks the market research explorer, DMs the build on Slack
+    '.github/workflows/market-research-revenue.yml': 'mikermcneil',// « weekly Fleet revenue pull from Salesforce for the market research
+    '.github/workflows/market-research-*': 'mikermcneil',// « weekly Fleet revenue pull from Salesforce for the market research
+    '.claude': ['lukeheath','allenhouchins','mikermcneil'],//« Claude Code skills and settings
+    '.claude-plugin': ['lukeheath','allenhouchins','mikermcneil'],
 
     // Issue templates
-    '.github/ISSUE_TEMPLATE/3-sale.md': ['sampfluger88'],
-    '.github/ISSUE_TEMPLATE/2-expansion.md': ['sampfluger88'],
-    '.github/ISSUE_TEMPLATE/9-renewal.md': ['sampfluger88'],
-    '.github/ISSUE_TEMPLATE/prepare-event.md': ['sampfluger88'],
-    '.github/ISSUE_TEMPLATE/technical-evaluation.md': ['allenhouchins', 'sampfluger88'],
-    '.github/ISSUE_TEMPLATE/solutions-consulting-task.md': ['allenhouchins'],
-    '.github/ISSUE_TEMPLATE/new-nfr-request.yml': ['allenhouchins'],
-    '.github/ISSUE_TEMPLATE/fasttrack.md': ['zayhanlon', 'ireedy', 'sampfluger88', 'ddribeiro', 'mikermcneil'],
+    '.github/ISSUE_TEMPLATE/3-sale.md': ['zayhanlon','sampfluger88','ireedy'],
+    '.github/ISSUE_TEMPLATE/2-expansion.md': ['zayhanlon', 'sampfluger88'],
+    '.github/ISSUE_TEMPLATE/9-renewal.md': ['zayhanlon', 'sampfluger88'],
+    '.github/ISSUE_TEMPLATE/prepare-event.md': ['allenhouchins', 'sampfluger88'],
+    '.github/ISSUE_TEMPLATE/technical-evaluation.md': ['harrisonravazzolo', 'allenhouchins', 'sampfluger88'],
+    '.github/ISSUE_TEMPLATE/solutions-consulting-task.md': ['harrisonravazzolo'],
+    '.github/ISSUE_TEMPLATE/new-nfr-request.yml': ['harrisonravazzolo','allenhouchins'],
+    '.github/ISSUE_TEMPLATE/fasttrack.md': ['zayhanlon', 'ireedy', 'ddribeiro', 'mikermcneil'],
 
     // GTM
     'go-to-market': ['sampfluger88'],
@@ -558,6 +554,11 @@ module.exports.custom = {
   // compliancePartnerClientId: '…',
   // compliancePartnerClientSecret: '…',
 
+  // Google conditional access proxy
+  // googleConditionalAccessOauthClientId: '…',
+  // googleConditionalAccessOauthClientSecret: '…',
+  // googleConditionalAccessPartnerId: '…',
+  // googleConditionalAccessAllowedOrigins: ['…','…'],
 
   // Android proxy
   // androidEnterpriseProjectId: '…',

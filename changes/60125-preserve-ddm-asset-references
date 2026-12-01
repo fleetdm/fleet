@@ -1,0 +1,1 @@
+- Fixed Apple DDM declaration asset references being dropped when updating labels or activation without re-uploading declaration profile bytes.

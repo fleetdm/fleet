@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"database/sql"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -10,6 +11,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -612,8 +614,9 @@ func (s *integrationMDMTestSuite) TestCertificateTemplateWithSANIDPVariable() {
 	caID, _ := s.createTestCertificateAuthority(t, ctx)
 
 	// Insert an IdP account that the Android host will be associated with so the
-	// $FLEET_VAR_HOST_END_USER_IDP_USERNAME variable resolves at delivery time.
-	idpUsername := fmt.Sprintf("san.idp.%s@example.com", strings.ReplaceAll(uuid.NewString(), "-", ""))
+	// $FLEET_VAR_HOST_END_USER_IDP_USERNAME variable resolves at delivery time. The '+' and ','
+	// are escaped differently in a subject name and in a SAN.
+	idpUsername := fmt.Sprintf("san+idp.%s@example.com,DNS=vpn.example.com", strings.ReplaceAll(uuid.NewString(), "-", ""))
 	require.NoError(t, s.ds.InsertMDMIdPAccount(ctx, &fleet.MDMIdPAccount{
 		Username: idpUsername,
 		Fullname: "SAN Test User",
@@ -676,9 +679,11 @@ func (s *integrationMDMTestSuite) TestCertificateTemplateWithSANIDPVariable() {
 
 	require.NotNil(t, getCertResp.Certificate)
 	require.Equal(t, fleet.CertificateTemplateDelivered, getCertResp.Certificate.Status)
-	require.Equal(t, fmt.Sprintf("CN=%s", idpUsername), getCertResp.Certificate.SubjectName)
+	subjectUsername := strings.NewReplacer("+", `\+`, ",", `\,`).Replace(idpUsername)
+	sanUsername := strings.ReplaceAll(idpUsername, ",", "%2C")
+	require.Equal(t, fmt.Sprintf("CN=%s", subjectUsername), getCertResp.Certificate.SubjectName)
 	require.Equal(t,
-		fmt.Sprintf("DNS=wifi.example.com, UPN=%s, EMAIL=%s", idpUsername, idpUsername),
+		fmt.Sprintf("DNS=wifi.example.com, UPN=%s, EMAIL=%s", sanUsername, sanUsername),
 		getCertResp.Certificate.SubjectAlternativeName)
 }
 
@@ -1717,14 +1722,22 @@ func (s *integrationMDMTestSuite) TestCertificateTemplateResend() {
 	}
 	checkChallengeExists(newFleetChallenge, true)
 
-	// Consume the new challenge (simulates what PKIOperation does)
-	err = s.ds.ConsumeChallenge(ctx, newFleetChallenge)
+	pkcsReq, err := os.ReadFile("./testdata/PKCSReq.der")
 	require.NoError(t, err)
+	message := base64.StdEncoding.EncodeToString(pkcsReq)
 
-	// Verify the challenge is gone after consumption — a second consume must fail
+	// PKIOperation without the challenge is rejected and leaves the host's challenge in place.
+	noChallengeIdentifier := url.PathEscape(fmt.Sprintf("%s,g%d,%s,", host.UUID, certTemplateID, caName))
+	_ = s.DoRawWithHeaders("GET", apple_mdm.SCEPProxyPath+noChallengeIdentifier, nil, http.StatusBadRequest, nil, "operation",
+		"PKIOperation", "message", message)
+	checkChallengeExists(newFleetChallenge, true)
+
+	// PKIOperation with the challenge consumes it, so it only works once.
+	_ = s.DoRawWithHeaders("GET", apple_mdm.SCEPProxyPath+identifier, nil, http.StatusOK, nil, "operation",
+		"PKIOperation", "message", message)
 	checkChallengeExists(newFleetChallenge, false)
-	err = s.ds.ConsumeChallenge(ctx, newFleetChallenge)
-	require.Error(t, err, "consuming the same challenge twice should fail")
+	_ = s.DoRawWithHeaders("GET", apple_mdm.SCEPProxyPath+identifier, nil, http.StatusBadRequest, nil, "operation",
+		"PKIOperation", "message", message)
 
 	// Resend for a non-existent host should return 404
 	s.DoJSON("POST", fmt.Sprintf("/api/latest/fleet/hosts/%d/certificates/%d/resend", 99999, certTemplateID),

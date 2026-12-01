@@ -91,9 +91,9 @@ Save and give it an intuitive name, we recommend something like:
 
 _macOS - Update Google Chrome to Latest_
 
-With the policy set, we can tie in the automation. When you save the policy, select **Install software** from the **Automation** dropdown. (For an existing policy, click its **Automation** cell in the **Policies** table.)
+With the policy set, we can tie in the automation. Back on the **Policies** page, select the pencil icon in the policy's **Automation** column.
 
-From the **Software** dropdown, select the software that will be installed on failure, then click **Save**. The dropdown shows all available software in that fleet, plus its supported OS and version.
+In the **Automation** dropdown, choose **Install software**, then select the software that will be installed on failure. The list shows all available software in that fleet, plus its supported OS and version. Select **Save**.
 
 And that’s it! Policies are evaluated across all online hosts every hour, or when a device is refetched manually. Any machine that fails this policy will install the Chrome version that was set in the policy.
 
