@@ -52,11 +52,9 @@ GitHub issue: [#44448](https://github.com/fleetdm/fleet/issues/44448)
 
 ### A cleaner, more consistent API
 
-IT admins who automate with Fleet's API and GitOps now get consistent names. The `teams` endpoints and `team_id` parameters are now `fleets` and `fleet_id`, and the old names return an error that links to the upgrade guide. Other removed or renamed endpoints, parameters, and YAML keys are listed in the [Upgrade to Fleet 5 guide](https://fleetdm.com/guides/upgrade-to-fleet-5), along with what to change.
+Fleet 5 renames and removes some API endpoints, parameters, and YAML keys, so names are consistent across the API and GitOps. For example, the `teams` endpoints and `team_id` parameters are now `fleets` and `fleet_id`.
 
-Fleet 4 already supports the `/fleets` endpoints and `fleet_id`, so you can switch before you upgrade.
-
-Learn how in the [Upgrade to Fleet 5 guide](https://fleetdm.com/guides/upgrade-to-fleet-5).
+Fleet 5 includes breaking changes. Please review [Upgrade to Fleet 5](https://fleetdm.com/guides/upgrade-to-fleet-5) before you upgrade.
 
 GitHub issues: [5.0.0 milestone](https://github.com/fleetdm/fleet/milestone/295)
 
