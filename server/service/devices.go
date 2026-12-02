@@ -903,12 +903,12 @@ func (svc *Service) GetDeviceMDMAppleEnrollmentProfile(ctx context.Context) (*ur
 
 	if svc.config.MDM.AppleOneTimeEnrollSecrets {
 		// if one time is configured, block already enrolled macs from using this.
-		hostMDM, err := svc.ds.GetHostMDM(ctx, host.ID)
+		nanoEnrollment, err := svc.ds.GetNanoMDMEnrollment(ctx, host.UUID)
 		if err != nil && !fleet.IsNotFound(err) {
 			return nil, ctxerr.Wrap(ctx, err, "getting host mdm")
 		}
 
-		if hostMDM != nil && hostMDM.Enrolled {
+		if nanoEnrollment != nil && nanoEnrollment.Enabled {
 			return nil, ctxerr.Wrap(ctx, fleet.NewPermissionError("forbidden: host is already MDM enrolled"))
 		}
 	}

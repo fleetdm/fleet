@@ -12306,27 +12306,28 @@ func TestGetDeviceMDMAppleEnrollmentProfilePlatformAndEnrollment(t *testing.T) {
 	t.Run("one-time secrets enabled", func(t *testing.T) {
 		svc, ds := setup(t, true)
 
-		ds.GetHostMDMFunc = func(ctx context.Context, hostID uint) (*fleet.HostMDM, error) {
-			return &fleet.HostMDM{HostID: hostID, Enrolled: true}, nil
+		ds.GetNanoMDMEnrollmentFunc = func(ctx context.Context, id string) (*fleet.NanoEnrollment, error) {
+			return &fleet.NanoEnrollment{Enabled: true}, nil
 		}
+
 		_, err := svc.GetDeviceMDMAppleEnrollmentProfile(hostCtx("darwin"))
 		requirePermissionErr(t, err)
 
-		ds.GetHostMDMFunc = func(ctx context.Context, hostID uint) (*fleet.HostMDM, error) {
-			return &fleet.HostMDM{HostID: hostID, Enrolled: false}, nil
+		ds.GetNanoMDMEnrollmentFunc = func(ctx context.Context, id string) (*fleet.NanoEnrollment, error) {
+			return &fleet.NanoEnrollment{Enabled: false}, nil
 		}
 		u, err := svc.GetDeviceMDMAppleEnrollmentProfile(hostCtx("darwin"))
 		require.NoError(t, err)
 		require.Equal(t, "abcd", u.Query().Get("enroll_secret"))
 
-		// A never-enrolled host has no host_mdm row.
-		ds.GetHostMDMFunc = func(ctx context.Context, hostID uint) (*fleet.HostMDM, error) {
-			return nil, newNotFoundError()
+		// A never-enrolled host has no nano_enrollment row.
+		ds.GetNanoMDMEnrollmentFunc = func(ctx context.Context, id string) (*fleet.NanoEnrollment, error) {
+			return nil, nil
 		}
 		_, err = svc.GetDeviceMDMAppleEnrollmentProfile(hostCtx("darwin"))
 		require.NoError(t, err)
 
-		ds.GetHostMDMFunc = func(ctx context.Context, hostID uint) (*fleet.HostMDM, error) {
+		ds.GetNanoMDMEnrollmentFunc = func(ctx context.Context, id string) (*fleet.NanoEnrollment, error) {
 			return nil, errors.New("boom")
 		}
 		_, err = svc.GetDeviceMDMAppleEnrollmentProfile(hostCtx("darwin"))
