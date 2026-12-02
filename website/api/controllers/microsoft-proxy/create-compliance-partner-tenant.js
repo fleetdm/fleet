@@ -31,14 +31,9 @@ module.exports = {
 
     // Look for an existing microsoftComplianceTenant record using the provided entraTenantId.
     let existingComplianceTenant = await MicrosoftComplianceTenant.findOne({entraTenantId});
+    // If we have a record for this entra tenant ID, return a 409 response. (The user will need to delete the existing integration in the Fleet UI before creating a new one.)
     if(existingComplianceTenant) {
-      // If we found one with the provided tenant ID, and setup was not completed, delete the incomplete compliance tenant and create a new one.
-      if(!existingComplianceTenant.setupCompleted) {
-        await MicrosoftComplianceTenant.destroyOne({id: existingComplianceTenant.id});
-      } else {
-        // If setup was already completed for the existing tenant, return a 409 response. (The user will need to delete the existing integration in the Fleet UI before creating a new one.)
-        throw 'connectionAlreadyExists';
-      }
+      throw 'connectionAlreadyExists';
     }
 
     // Create a new database record for this tenant.
