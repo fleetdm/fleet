@@ -5,7 +5,7 @@ Scripts, CI pipelines, and integrations that call the Fleet API should use an AP
 ## Prerequisites
 
 - The global admin role in Fleet. Only global admins can open **Settings > Users**.
-- Fleet Premium, to assign the user to specific fleets, give it the GitOps role, or limit it to specific API endpoints.
+- Fleet Premium, to assign the user to specific fleets or limit it to specific API endpoints.
 - To use the REST API, an API token for your own account. Select your avatar in the top right, select **My account**, then select **Get API token**.
 
 ## Choose the user's access
@@ -90,21 +90,23 @@ curl "https://fleet.example.com/api/v1/fleet/me" \
   -H "Authorization: Bearer <new_token>"
 ```
 
-Fleet returns the new user's details, including its `name` and `"api_only": true`. If Fleet returns an error message instead, check that you copied the whole token.
+Fleet returns the new user's details, including its `name` and `"api_only": true`. If you limited the user's API endpoints, this call only works if **Get current user** is in its list. Otherwise, call one of the endpoints you allowed, for example `GET /api/v1/fleet/hosts`.
+
+If Fleet returns an error message instead, check that you copied the whole token.
 
 ## Troubleshoot
 
 **The user gets a `403` response from an endpoint**
 
-The user's role doesn't allow that action, or the endpoint isn't in the user's API endpoint list. Edit the user in **Settings > Users** and update its role, fleets, or API endpoints.
+If the response says `endpoint not permitted for this API-only user`, the endpoint isn't in the user's API endpoint list. Otherwise, the user's role doesn't allow that action. Edit the user in **Settings > Users** and update its role, fleets, or API endpoints.
 
 **Creating the user fails with an `api_endpoints` error**
 
 The `method` and `path` must match an endpoint from [List API endpoints for API-only user permissions](https://fleetdm.com/docs/rest-api/rest-api#list-api-endpoints-for-api-only-user-permissions). An empty `api_endpoints` array isn't allowed. To give the user access to every endpoint, leave `api_endpoints` out.
 
-**The Specific API endpoints option or the GitOps role is missing**
+**The Specific API endpoints option is missing**
 
-Both require Fleet Premium.
+It requires Fleet Premium.
 
 ## Further reading
 
