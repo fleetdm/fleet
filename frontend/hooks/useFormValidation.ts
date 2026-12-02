@@ -16,6 +16,9 @@ export type IFormErrors = Record<string, string>;
  * read component state other than what it closes over, and must not fire side
  * effects (no toasts) — the hook calls it on every blur and submit.
  *
+ * Receives trimmed data (except `skipTrim` fields), so a whitespace-only value
+ * arrives as "" and needs no `.trim()` here.
+ *
  * Does not need to be memoized; the hook always calls the latest one.
  */
 export type ValidateFn<TFormData> = (formData: TFormData) => IFormErrors;
@@ -51,7 +54,8 @@ interface IUseFormValidationOptions<TFormData> {
   isSubmitting?: boolean;
   /**
    * String fields that must reach the API verbatim. Everything else is trimmed
-   * on submit. Passwords belong here — trimming changes the credential.
+   * before `validate` runs (blur, `commitFields`, submit) and in the data
+   * submit sends. Passwords belong here — trimming changes the credential.
    */
   skipTrim?: readonly (keyof TFormData & string)[];
 }
@@ -279,7 +283,9 @@ const useFormValidation = <TFormData extends object>({
     Object.keys(changes).forEach((key) => dirtyFieldsRef.current.add(key));
     setIsDirty(true);
 
-    const currentErrors = validateRef.current(next);
+    const currentErrors = validateRef.current(
+      trimFormData(next, skipTrimRef.current)
+    );
     setErrors((prev) =>
       pruneErrors(prev, currentErrors, serverErrorFieldsRef.current)
     );
@@ -319,7 +325,11 @@ const useFormValidation = <TFormData extends object>({
     // Blur hands the field back to client validation, so a server verdict on it
     // no longer applies.
     serverErrorFieldsRef.current.delete(name);
-    const currentErrors = validateRef.current(formDataRef.current);
+    // Validate what submit would send (trimmed, see `skipTrim`), so blur and
+    // submit never disagree about a whitespace-only or padded value.
+    const currentErrors = validateRef.current(
+      trimFormData(formDataRef.current, skipTrimRef.current)
+    );
     const message = currentErrors[name];
     setErrors((prev) => {
       const pruned = pruneErrors(

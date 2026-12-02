@@ -1,11 +1,14 @@
 package etag_invalidate
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"log/slog"
 	"sync/atomic"
 	"time"
 
+	"github.com/fleetdm/fleet/v4/server/contexts/ctxdb"
 	"github.com/fleetdm/fleet/v4/server/fleet"
 )
 
@@ -15,7 +18,7 @@ import (
 //
 // ADDING A DATASTORE METHOD: decide whether it can change what
 // Service.GetClientConfig returns — agent options (global or team), scheduled
-// reports, 2017 packs, or label membership that reports are scoped to. Indirect
+// reports, or label membership that reports are scoped to. Indirect
 // changes count: a method that edits a label a report targets changes the
 // config for every host whose membership shifts.
 //
@@ -86,17 +89,6 @@ func (d *Datastore) invalidate(ctx context.Context, reason string) {
 		"source", reason)
 }
 
-// invalidateAndResetLegacyFlag additionally drops the cached deployment-wide
-// "legacy packs present" gate flag — pack CRUD is what adds/removes 2017
-// packs, so the answer may have just changed in either direction.
-func (d *Datastore) invalidateAndResetLegacyFlag(ctx context.Context, reason string) {
-	d.invalidate(ctx, reason)
-	if err := d.store.ResetLegacyPacksFlag(ctx); err != nil {
-		d.logger.ErrorContext(ctx, "config etag legacy packs flag reset failed; flag will expire via its TTL",
-			"reason", reason, "err", err)
-	}
-}
-
 // invalidateAndResetLabelScopes additionally drops the cached label-scope
 // mode state — query CRUD can add/remove label-scoped reports (query_labels
 // rows) and label deletion can cascade them away, either of which changes
@@ -125,26 +117,44 @@ func (d *Datastore) invalidateHost(ctx context.Context, hostID uint, reason stri
 	}
 }
 
-// invalidateHosts fans a per-host invalidation across the distinct hosts of
-// a committed batch.
-func (d *Datastore) invalidateHosts(ctx context.Context, hostIDs map[uint]struct{}, reason string) {
-	for hostID := range hostIDs {
-		d.invalidateHost(ctx, hostID, reason)
-	}
-}
-
 // ///////////////////////////////////////////////////////////////////////////
 // App config: global agent options, features, server settings
 // (queryReportsDisabled, which changes report eligibility), all of which
 // alter the rendered osquery config.
 // ///////////////////////////////////////////////////////////////////////////
 
+// SaveAppConfig skips the invalidation when the saved config equals the stored
+// one: runServeCmd saves it on every boot to persist the recomputed MDM flags,
+// which rarely change, and each deployment-wide invalidation forces a full
+// config rebuild on every host.
 func (d *Datastore) SaveAppConfig(ctx context.Context, info *fleet.AppConfig) error {
+	unchanged := d.appConfigUnchanged(ctx, info)
 	if err := d.Datastore.SaveAppConfig(ctx, info); err != nil {
 		return err
 	}
-	d.invalidate(ctx, "SaveAppConfig")
+	if !unchanged {
+		d.invalidate(ctx, "SaveAppConfig")
+	}
 	return nil
+}
+
+// appConfigUnchanged reports false whenever it cannot prove equality, so a
+// failure here only costs an extra invalidation.
+func (d *Datastore) appConfigUnchanged(ctx context.Context, info *fleet.AppConfig) bool {
+	readCtx := ctxdb.BypassCachedMysql(ctxdb.RequirePrimary(ctx, true), true)
+	stored, err := d.Datastore.AppConfig(readCtx)
+	if err != nil {
+		return false
+	}
+	storedJSON, err := json.Marshal(stored)
+	if err != nil {
+		return false
+	}
+	newJSON, err := json.Marshal(info)
+	if err != nil {
+		return false
+	}
+	return bytes.Equal(storedJSON, newJSON)
 }
 
 // ///////////////////////////////////////////////////////////////////////////
@@ -186,11 +196,11 @@ func (d *Datastore) DeleteTeam(ctx context.Context, tid uint) error {
 // ///////////////////////////////////////////////////////////////////////////
 
 func (d *Datastore) ApplyQueries(ctx context.Context, authorID uint, queries []*fleet.Query, queriesToDiscardResults map[uint]struct{}) error {
-	if err := d.Datastore.ApplyQueries(ctx, authorID, queries, queriesToDiscardResults); err != nil {
-		return err
-	}
+	err := d.Datastore.ApplyQueries(ctx, authorID, queries, queriesToDiscardResults)
+	// Invalidate even on error: batches commit independently, so earlier ones
+	// may have changed reports.
 	d.invalidateAndResetLabelScopes(ctx, "ApplyQueries")
-	return nil
+	return err
 }
 
 func (d *Datastore) NewQuery(ctx context.Context, query *fleet.Query, opts ...fleet.OptionalArg) (*fleet.Query, error) {
@@ -198,7 +208,13 @@ func (d *Datastore) NewQuery(ctx context.Context, query *fleet.Query, opts ...fl
 	if err != nil {
 		return nil, err
 	}
-	d.invalidateAndResetLabelScopes(ctx, "NewQuery")
+	// Config builds only read saved queries with an interval, so a live query
+	// (unsaved) or an unscheduled report would force a fleet-wide rebuild for
+	// no config change. Scheduling it later is an update (SaveQuery or
+	// ApplyQueries), and both invalidate.
+	if query.Saved && query.Interval > 0 {
+		d.invalidateAndResetLabelScopes(ctx, "NewQuery")
+	}
 	return q, nil
 }
 
@@ -228,71 +244,6 @@ func (d *Datastore) DeleteQueries(ctx context.Context, ids []uint) (uint, error)
 }
 
 // ///////////////////////////////////////////////////////////////////////////
-// 2017 "legacy" packs and their scheduled queries. Pack CRUD also resets
-// the cached "legacy packs present" gate flag, since it is exactly what
-// adds/removes the hard-bypass blocker.
-// ///////////////////////////////////////////////////////////////////////////
-
-func (d *Datastore) ApplyPackSpecs(ctx context.Context, specs []*fleet.PackSpec) error {
-	if err := d.Datastore.ApplyPackSpecs(ctx, specs); err != nil {
-		return err
-	}
-	d.invalidateAndResetLegacyFlag(ctx, "ApplyPackSpecs")
-	return nil
-}
-
-func (d *Datastore) NewPack(ctx context.Context, pack *fleet.Pack, opts ...fleet.OptionalArg) (*fleet.Pack, error) {
-	p, err := d.Datastore.NewPack(ctx, pack, opts...)
-	if err != nil {
-		return nil, err
-	}
-	d.invalidateAndResetLegacyFlag(ctx, "NewPack")
-	return p, nil
-}
-
-func (d *Datastore) SavePack(ctx context.Context, pack *fleet.Pack) error {
-	if err := d.Datastore.SavePack(ctx, pack); err != nil {
-		return err
-	}
-	d.invalidateAndResetLegacyFlag(ctx, "SavePack")
-	return nil
-}
-
-func (d *Datastore) DeletePack(ctx context.Context, name string) error {
-	if err := d.Datastore.DeletePack(ctx, name); err != nil {
-		return err
-	}
-	d.invalidateAndResetLegacyFlag(ctx, "DeletePack")
-	return nil
-}
-
-func (d *Datastore) NewScheduledQuery(ctx context.Context, sq *fleet.ScheduledQuery, opts ...fleet.OptionalArg) (*fleet.ScheduledQuery, error) {
-	s, err := d.Datastore.NewScheduledQuery(ctx, sq, opts...)
-	if err != nil {
-		return nil, err
-	}
-	d.invalidate(ctx, "NewScheduledQuery")
-	return s, nil
-}
-
-func (d *Datastore) SaveScheduledQuery(ctx context.Context, sq *fleet.ScheduledQuery) (*fleet.ScheduledQuery, error) {
-	s, err := d.Datastore.SaveScheduledQuery(ctx, sq)
-	if err != nil {
-		return nil, err
-	}
-	d.invalidate(ctx, "SaveScheduledQuery")
-	return s, nil
-}
-
-func (d *Datastore) DeleteScheduledQuery(ctx context.Context, id uint) error {
-	if err := d.Datastore.DeleteScheduledQuery(ctx, id); err != nil {
-		return err
-	}
-	d.invalidate(ctx, "DeleteScheduledQuery")
-	return nil
-}
-
-// ///////////////////////////////////////////////////////////////////////////
 // Labels: deletion and manual membership edits.
 // ///////////////////////////////////////////////////////////////////////////
 
@@ -303,8 +254,8 @@ func (d *Datastore) DeleteScheduledQuery(ctx context.Context, id uint) error {
 // rare admin action, so the deployment-wide invalidation costs nothing; the
 // label-scope mode state is reset too, since the last label-scoped report of
 // a scope may just have become unscoped.
-func (d *Datastore) DeleteLabel(ctx context.Context, name string, filter fleet.TeamFilter) error {
-	if err := d.Datastore.DeleteLabel(ctx, name, filter); err != nil {
+func (d *Datastore) DeleteLabel(ctx context.Context, id uint) error {
+	if err := d.Datastore.DeleteLabel(ctx, id); err != nil {
 		return err
 	}
 	d.invalidateAndResetLabelScopes(ctx, "DeleteLabel")
@@ -411,50 +362,28 @@ func (d *Datastore) RemoveLabelsFromHost(ctx context.Context, hostID uint, label
 
 // ///////////////////////////////////////////////////////////////////////////
 // Routine label result persistence — PER-HOST invalidation only (see the
-// HARD RULE in the package docs). Conservative by design: every successful
-// persistence invalidates, with no membership value diff.
+// HARD RULE in the package docs), and only when membership actually changed.
 // ///////////////////////////////////////////////////////////////////////////
 
 // RecordLabelQueryExecutions is the synchronous label persistence path. The
-// invalidation runs only after the underlying write succeeds — invalidating
+// invalidation runs only after the underlying write commits — invalidating
 // before commit would let an intervening build republish pre-change
 // membership before the write completes.
 func (d *Datastore) RecordLabelQueryExecutions(ctx context.Context, host *fleet.Host, results map[uint]*bool, t time.Time, deferredSaveHost bool) error {
-	if err := d.Datastore.RecordLabelQueryExecutions(ctx, host, results, t, deferredSaveHost); err != nil {
-		return err
-	}
-	d.invalidateHost(ctx, host.ID, "RecordLabelQueryExecutions")
-	return nil
+	_, err := d.RecordLabelQueryExecutionsWithChanges(ctx, host, results, t, deferredSaveHost)
+	return err
 }
 
-// AsyncBatchInsertLabelMembership / AsyncBatchDeleteLabelMembership are the
-// async collector persistence path: invalidate every distinct host in the
-// committed batch (batch tuples are [labelID, hostID]). Invalidating when
-// the agent first stages results in Redis would be insufficient — the
-// collector may not have committed yet. AsyncBatchUpdateLabelTimestamp is
-// deliberately NOT hooked: it touches timestamps only, never membership.
-func (d *Datastore) AsyncBatchInsertLabelMembership(ctx context.Context, batch [][2]uint) error {
-	if err := d.Datastore.AsyncBatchInsertLabelMembership(ctx, batch); err != nil {
-		return err
+// RecordLabelQueryExecutionsWithChanges invalidates only when membership
+// changed: every host re-reports its labels each label interval, and hosts
+// enrolled together do so together, so invalidating on unchanged results
+// rebuilds the whole fleet's configs on that schedule.
+func (d *Datastore) RecordLabelQueryExecutionsWithChanges(ctx context.Context, host *fleet.Host, results map[uint]*bool, t time.Time, deferredSaveHost bool) (bool, error) {
+	changed, err := d.Datastore.RecordLabelQueryExecutionsWithChanges(ctx, host, results, t, deferredSaveHost)
+	// changed with an error means the membership commit succeeded and only
+	// the deferred label_updated_at write failed.
+	if changed {
+		d.invalidateHost(ctx, host.ID, "RecordLabelQueryExecutions")
 	}
-	d.invalidateHosts(ctx, distinctBatchHosts(batch), "AsyncBatchInsertLabelMembership")
-	return nil
-}
-
-func (d *Datastore) AsyncBatchDeleteLabelMembership(ctx context.Context, batch [][2]uint) error {
-	if err := d.Datastore.AsyncBatchDeleteLabelMembership(ctx, batch); err != nil {
-		return err
-	}
-	d.invalidateHosts(ctx, distinctBatchHosts(batch), "AsyncBatchDeleteLabelMembership")
-	return nil
-}
-
-// distinctBatchHosts extracts the distinct host IDs from async label
-// membership batch tuples ([labelID, hostID]).
-func distinctBatchHosts(batch [][2]uint) map[uint]struct{} {
-	hosts := make(map[uint]struct{}, len(batch))
-	for _, tup := range batch {
-		hosts[tup[1]] = struct{}{}
-	}
-	return hosts
+	return changed, err
 }

@@ -62,7 +62,7 @@ const SelectReportModal = ({
       refetchOnReconnect: false,
       refetchOnWindowFocus: false,
       retry: false,
-      select: (data: IListQueriesResponse) => data.queries,
+      select: (data: IListQueriesResponse) => data.reports,
     }
   );
 
@@ -97,7 +97,8 @@ const SelectReportModal = ({
     : false;
 
   const canCreateReport =
-    !isOnlyObserver || isObserverPlus || isHostsTeamObserverPlus;
+    !permissions.isGlobalTechnician(currentUser) &&
+    (!isOnlyObserver || isObserverPlus || isHostsTeamObserverPlus);
 
   const [reportsFilter, setReportsFilter] = useState("");
 

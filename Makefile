@@ -376,6 +376,7 @@ FAST_PKGS_TO_TEST := \
 	./orbit/pkg/cryptoinfo \
 	./orbit/pkg/dataflatten \
 	./orbit/pkg/keystore \
+	./server/fleetmcp \
 	./server/goose \
 	./server/mdm/apple/appmanifest \
 	./server/mdm/lifecycle \
@@ -521,9 +522,10 @@ update-go-cloner:
 	go run ./tools/cloner-check/main.go --update
 
 .help-short--migration:
-	@echo "Create a database migration file (supply name=TheNameOfYourMigration)"
+	@echo "Create a database migration file (supply name=TheNameOfYourMigration title=\"Sentence case title\")"
 migration:
-	go run ./server/goose/cmd/goose -dir server/datastore/mysql/migrations/tables create $(name)
+	@if [ -z "$(name)" ] || [ -z "$$title" ]; then echo 'Usage: make migration name=CamelCaseName title="Sentence case title"'; exit 1; fi
+	go run ./server/goose/cmd/goose -dir server/datastore/mysql/migrations/tables create $(name) "$$title"
 	gofmt -w server/datastore/mysql/migrations/tables/*_$(name)*.go
 
 .help-short--clean:
@@ -535,7 +537,7 @@ clean: clean-assets
 .help-short--clean-assets:
 	@echo "Clean assets only"
 clean-assets:
-	git clean -fx assets
+	git clean -fqx assets
 
 fleetctl-docker: xp-fleetctl
 	docker build -t fleetdm/fleetctl --platform=linux/amd64 -f tools/fleetctl-docker/Dockerfile .
@@ -960,24 +962,6 @@ endif
 		echo "Extracted osqueryd.exe to $(out-path)/osqueryd.exe"
 	rm -rf $(TMP_DIR)
 
-# Generate nudge.app.tar.gz bundle from nudge repo.
-#
-# Usage:
-# make nudge-app-tar-gz version=1.1.10.81462 out-path=.
-nudge-app-tar-gz:
-ifneq ($(shell uname), Darwin)
-	@echo "Makefile target nudge-app-tar-gz is only supported on macOS"
-	@exit 1
-endif
-	$(eval TMP_DIR := $(shell mktemp -d))
-	curl -L https://github.com/macadmins/nudge/releases/download/v$(version)/Nudge-$(version).pkg --output $(TMP_DIR)/nudge-$(version).pkg
-	pkgutil --expand $(TMP_DIR)/nudge-$(version).pkg $(TMP_DIR)/nudge_pkg_expanded
-	mkdir -p $(TMP_DIR)/nudge_pkg_payload_expanded
-	tar xvf $(TMP_DIR)/nudge_pkg_expanded/nudge-$(version).pkg/Payload --directory $(TMP_DIR)/nudge_pkg_payload_expanded
-	$(TMP_DIR)/nudge_pkg_payload_expanded/Nudge.app/Contents/MacOS/Nudge --version
-	tar czf $(out-path)/nudge.app.tar.gz -C $(TMP_DIR)/nudge_pkg_payload_expanded/ Nudge.app
-	rm -r $(TMP_DIR)
-
 # Generate swiftDialog.app.tar.gz bundle from the swiftDialog repo.
 #
 # Usage:
@@ -1163,10 +1147,10 @@ UPDATE_GO_MODS := \
 	./tools/qacheck/go.mod \
 	./tools/screencap/go.mod \
 	./tools/hangar/go.mod \
-	./cmd/fleet-mcp/go.mod \
 	./tools/dibble/go.mod \
 	./tools/gitops-auto-complete/go.mod \
-	./tools/upgrade/go.mod
+	./tools/upgrade/go.mod \
+	./tools/mdm/migration/micromdm/touchless/go.mod
 # The index digest is scraped from the default `imagetools inspect` output rather than requested with
 # `--format '{{.Manifest.Digest}}'`: buildx >= v0.32 silently ignores that template and prints the full
 # report, which then gets written into the Dockerfile as the digest.

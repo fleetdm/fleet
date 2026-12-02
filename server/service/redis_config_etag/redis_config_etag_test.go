@@ -25,8 +25,8 @@ func TestRedisConfigETag(t *testing.T) {
 		testHostGetSetAndValidation,
 		testHostQuarantine,
 		testHostGenerationInvalidation,
-		testLegacyPacksFlag,
 		testLabelScopesState,
+		testLookupETag,
 	} {
 		t.Run(test.FunctionName(f), func(t *testing.T) {
 			t.Run("standalone", func(t *testing.T) {
@@ -51,7 +51,8 @@ func newStoreForTest(t testing.TB, pool fleet.RedisPool) *Store {
 		pool:           pool,
 		logger:         slog.New(slog.NewTextHandler(io.Discard, nil)),
 		fenceTTL:       DefaultFenceTTL,
-		etagTTL:        DefaultETagTTL,
+		etagMinTTL:     DefaultETagMinTTL,
+		etagMaxTTL:     DefaultETagMaxTTL,
 		hostETagMinTTL: DefaultHostETagMinTTL,
 		hostETagMaxTTL: DefaultHostETagMaxTTL,
 		quarantineTTL:  DefaultHostQuarantineTTL,
@@ -285,44 +286,6 @@ func testHostGenerationInvalidation(t *testing.T, s *Store) {
 	disarmFence(t, s)
 }
 
-func testLegacyPacksFlag(t *testing.T, s *Store) {
-	ctx := context.Background()
-
-	loaderCalls := 0
-	loader := func(v bool, err error) func(context.Context) (bool, error) {
-		return func(context.Context) (bool, error) {
-			loaderCalls++
-			return v, err
-		}
-	}
-
-	// miss → loader runs and the answer is cached
-	present, err := s.LegacyPacksPresent(ctx, loader(false, nil))
-	require.NoError(t, err)
-	require.False(t, present)
-	require.Equal(t, 1, loaderCalls)
-
-	// cached → loader must NOT run again
-	present, err = s.LegacyPacksPresent(ctx, loader(true, nil))
-	require.NoError(t, err)
-	require.False(t, present, "cached answer wins until reset/expiry")
-	require.Equal(t, 1, loaderCalls)
-
-	// reset → loader runs again, new answer cached
-	require.NoError(t, s.ResetLegacyPacksFlag(ctx))
-	present, err = s.LegacyPacksPresent(ctx, loader(true, nil))
-	require.NoError(t, err)
-	require.True(t, present)
-	require.Equal(t, 2, loaderCalls)
-
-	// loader error → reported as present (fail toward bypassing the fast
-	// path) and NOT cached
-	require.NoError(t, s.ResetLegacyPacksFlag(ctx))
-	present, err = s.LegacyPacksPresent(ctx, loader(false, errors.New("db down")))
-	require.Error(t, err)
-	require.True(t, present, "errors must count as present")
-}
-
 func testLabelScopesState(t *testing.T, s *Store) {
 	ctx := context.Background()
 
@@ -372,7 +335,68 @@ func testLabelScopesState(t *testing.T, s *Store) {
 	require.LessOrEqual(t, ttl, int(gateStateTTL.Seconds()))
 }
 
-// redigoInt converts a redigo reply to int, for TTL assertions.
+func testLookupETag(t *testing.T, s *Store) {
+	ctx := t.Context()
+	fleetID := uint(7)
+	// "team:<id>" is the scope format the record keys use.
+	const scope, platform = "team:7", "darwin"
+	cacheLabelScopes := func(scopes fleet.ConfigETagLabelScopes) {
+		require.NoError(t, s.ResetLabelScopes(ctx))
+		_, err := s.LabelScopes(ctx, func(ctx context.Context) (fleet.ConfigETagLabelScopes, error) { return scopes, nil })
+		require.NoError(t, err)
+	}
+
+	// With no cached label-scope state, the lookup reports nothing, so the
+	// caller falls back to LabelScopes (which loads it) instead of guessing a
+	// mode.
+	lookup, err := s.LookupETag(ctx, 1, &fleetID, scope, platform)
+	require.NoError(t, err)
+	require.Equal(t, fleet.ConfigETagLookup{}, lookup)
+
+	// Store both a shared record for (fleet 7, darwin) and a per-host record
+	// for host 1, with different ETags, so each assertion below shows which
+	// record the lookup picked.
+	stored, err := s.SetIfNoFence(ctx, scope, platform, "shared-etag")
+	require.NoError(t, err)
+	require.True(t, stored)
+	stored, err = s.SetHostIfNoFence(ctx, 1, scope, platform, "host-etag")
+	require.NoError(t, err)
+	require.True(t, stored)
+
+	// Only fleet 8 has label-scoped reports, so a host in fleet 7 is in
+	// shared mode and gets the shared record, along with the cached state.
+	cacheLabelScopes(fleet.ConfigETagLabelScopes{TeamIDs: []uint{8}})
+	lookup, err = s.LookupETag(ctx, 1, &fleetID, scope, platform)
+	require.NoError(t, err)
+	require.True(t, lookup.LabelScopesCached)
+	require.Equal(t, []uint{8}, lookup.LabelScopes.TeamIDs)
+	require.True(t, lookup.Valid)
+	require.Equal(t, "shared-etag", lookup.ETag)
+
+	// Fleet 7 now has label-scoped reports, so the same host is in per-host
+	// mode and gets its own record.
+	cacheLabelScopes(fleet.ConfigETagLabelScopes{TeamIDs: []uint{fleetID}})
+	lookup, err = s.LookupETag(ctx, 1, &fleetID, scope, platform)
+	require.NoError(t, err)
+	require.True(t, lookup.Valid)
+	require.Equal(t, "host-etag", lookup.ETag)
+
+	// The per-host record was written for darwin; a lookup for another
+	// platform (the host changed platform) must not trust it.
+	lookup, err = s.LookupETag(ctx, 1, &fleetID, scope, "windows")
+	require.NoError(t, err)
+	require.True(t, lookup.LabelScopesCached)
+	require.False(t, lookup.Valid)
+
+	// A config-affecting write bumps the generation, so the record stored
+	// before it is stale even though it still exists in Redis.
+	require.NoError(t, s.Invalidate(ctx))
+	lookup, err = s.LookupETag(ctx, 1, &fleetID, scope, platform)
+	require.NoError(t, err)
+	require.True(t, lookup.LabelScopesCached)
+	require.False(t, lookup.Valid)
+}
+
 func redigoInt(reply any, err error) (int, error) {
 	if err != nil {
 		return 0, err
@@ -391,8 +415,10 @@ func TestTTLDerivations(t *testing.T) {
 	// packConfigCache TTL (1m) + max relevant cached_mysql TTL (1m) + slack (1m).
 	// See the DefaultFenceTTL comment before touching this.
 	require.Equal(t, 3*time.Minute, DefaultFenceTTL)
-	require.GreaterOrEqual(t, DefaultETagTTL, 10*DefaultFenceTTL,
-		"shared backstop TTL should dwarf the fence window; see DefaultETagTTL docs before changing")
+	require.GreaterOrEqual(t, DefaultETagMinTTL, 10*DefaultFenceTTL,
+		"shared backstop min TTL should dwarf the fence window; see DefaultETagMinTTL docs before changing")
+	require.Less(t, DefaultETagMinTTL, DefaultETagMaxTTL,
+		"shared record TTLs must be jittered")
 	// The quarantine is derived from replica lag + in-flight duration —
 	// deliberately NOT the fence's 180s (see DefaultHostQuarantineTTL docs).
 	require.Equal(t, 30*time.Second, DefaultHostQuarantineTTL)
@@ -417,10 +443,10 @@ func TestGateLoaderLeaderElection(t *testing.T) {
 	ctx := context.Background()
 
 	var loaderCalls atomic.Int64
-	slowLoader := func(context.Context) (bool, error) {
+	slowLoader := func(context.Context) (fleet.ConfigETagLabelScopes, error) {
 		loaderCalls.Add(1)
 		time.Sleep(100 * time.Millisecond) // hold the miss window open
-		return false, nil
+		return fleet.ConfigETagLabelScopes{Global: true}, nil
 	}
 
 	const workers = 50
@@ -428,15 +454,10 @@ func TestGateLoaderLeaderElection(t *testing.T) {
 	var contended, answered, failed atomic.Int64
 	for range workers {
 		wg.Go(func() {
-			present, err := s.LegacyPacksPresent(ctx, slowLoader)
+			_, err := s.LabelScopes(ctx, slowLoader)
 			switch {
 			case errors.Is(err, fleet.ErrConfigETagGateLoading):
-				// losers must read as "present" (bypass direction)
-				if present {
-					contended.Add(1)
-				} else {
-					failed.Add(1)
-				}
+				contended.Add(1)
 			case err != nil:
 				failed.Add(1)
 			default:
@@ -454,32 +475,8 @@ func TestGateLoaderLeaderElection(t *testing.T) {
 
 	// After the window closes, everyone reads the cached answer with no
 	// further loader executions.
-	present, err := s.LegacyPacksPresent(ctx, slowLoader)
+	scopes, err := s.LabelScopes(ctx, slowLoader)
 	require.NoError(t, err)
-	require.False(t, present)
+	require.True(t, scopes.Global)
 	require.Equal(t, int64(1), loaderCalls.Load())
-
-	// Same election protocol for the label-scope gate.
-	var scopeLoads atomic.Int64
-	slowScopes := func(context.Context) (fleet.ConfigETagLabelScopes, error) {
-		scopeLoads.Add(1)
-		time.Sleep(100 * time.Millisecond)
-		return fleet.ConfigETagLabelScopes{Global: true}, nil
-	}
-	var scopeContended, scopeFailed atomic.Int64
-	for range workers {
-		wg.Go(func() {
-			_, err := s.LabelScopes(ctx, slowScopes)
-			switch {
-			case errors.Is(err, fleet.ErrConfigETagGateLoading):
-				scopeContended.Add(1)
-			case err != nil:
-				scopeFailed.Add(1)
-			}
-		})
-	}
-	wg.Wait()
-	require.Equal(t, int64(1), scopeLoads.Load())
-	require.Equal(t, int64(0), scopeFailed.Load(), "no caller may observe a real error")
-	require.Positive(t, scopeContended.Load())
 }

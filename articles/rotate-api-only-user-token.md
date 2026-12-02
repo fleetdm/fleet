@@ -21,7 +21,7 @@ Note the old user's `id` from the response. You'll need it to delete the user la
 
 ## Step 2: Create the new API-only user
 
-Follow instructions to [create an new API-only user](https://fleetdm.com/guides/fleetctl#create-api-only-user) and give the new user a name that tells the two users apart, for example `test-api-user (2026-10)`. 
+[Create a new API-only user](https://fleetdm.com/guides/create-an-api-only-user) and give the new user a name that tells the two users apart, for example `test-api-user (2026-10)`. 
 
 ## Step 3: Update your integrations
 
@@ -48,7 +48,8 @@ Then trigger each integration once and confirm it succeeds.
 1. Go to **Settings > Users**.  Only Fleet users with the global admin role have access to this page.
 2. Find the old API-only user.
 3. Select **Actions > Delete**, then confirm.
-## Confirm the old token is revoked
+
+## Step 6: Confirm the old token is revoked
 
 Confirm that the old token no longer works and the new one does.
 

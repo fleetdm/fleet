@@ -168,6 +168,48 @@ describe('configuration profile generation pipeline', function() {
 
   });
 
+  describe('keeps a declaration\'s Identifier within the 64 bytes Apple allows', function() {
+
+    let osUpdate = {
+      Type: 'com.apple.configuration.softwareupdate.enforcement.specific',
+      Identifier: 'com.example.configuration.softwareupdate.enforcement.specific.ios-18-4-0',
+      Payload: { TargetOSVersion: '18.4', TargetLocalDateTime: '2026-12-26T00:00:00' },
+    };
+
+    it('replacing a longer one with one derived from the declaration type', async function() {
+      generationOutcomes = [responseWith(JSON.stringify(osUpdate))];
+      let result = await generate('ddm', true);
+      assert.strictEqual(result.couldNotGenerateProfile, false);
+      let declaration = JSON.parse(result.generatedProfile.profile);
+      assert.match(declaration.Identifier, /^com\.example\.softwareupdate\.enforcement\.specific\.[0-9a-f]{8}$/);
+      assert.deepStrictEqual(declaration.Payload, osUpdate.Payload);
+    });
+
+    it('replacing them differently for two declarations of the same type, which an MDM would otherwise reject as one', async function() {
+      let laterUpdate = Object.assign({}, osUpdate, { Payload: { TargetOSVersion: '27.1', TargetLocalDateTime: '2027-01-31T00:00:00' } });
+      generationOutcomes = [responseWith(JSON.stringify(osUpdate)), responseWith(JSON.stringify(laterUpdate))];
+      let identifiers = [];
+      for (let result of [await generate('ddm', true), await generate('ddm', true)]) {
+        identifiers.push(JSON.parse(result.generatedProfile.profile).Identifier);
+      }
+      assert.notStrictEqual(identifiers[0], identifiers[1]);
+    });
+
+    it('leaving one that fits as the model wrote it', async function() {
+      let fits = JSON.stringify(Object.assign({}, osUpdate, { Identifier: 'com.acme.os-update' }));
+      generationOutcomes = [responseWith(fits)];
+      let result = await generate('ddm', true);
+      assert.strictEqual(result.generatedProfile.profile, fits);
+    });
+
+    it('adding one when there is none, cut without an empty segment for a Type longer than any Apple publishes', async function() {
+      generationOutcomes = [responseWith(JSON.stringify({ Type: `com.apple.configuration.${'a'.repeat(42)}.${'b'.repeat(30)}`, Payload: {} }))];
+      let result = await generate('ddm');
+      assert.match(JSON.parse(result.generatedProfile.profile).Identifier, /^com\.example\.a{42}\.[0-9a-f]{8}$/);
+    });
+
+  });
+
   describe('the declaration schema Fleet is given', function() {
 
     it('has no asset references at any depth, and keeps the rest of a type that only nests them', async function() {
@@ -227,6 +269,88 @@ describe('configuration profile generation pipeline', function() {
       generationOutcomes = [responseWith(calDav)];
       let result = await generate('ddm');
       assert.strictEqual(JSON.parse(result.generatedProfile.profile).PayloadScope, undefined);
+    });
+
+  });
+
+  describe('notes what a Chrome homepage needs to take effect', function() {
+
+    let chromeStartupPolicy = (name, data, recommended = false)=>{
+      let area = recommended ? 'googlechrome_recommended~Startup_recommended' : 'googlechrome~Startup';
+      return `<Replace><Item><Meta><Format xmlns="syncml:metinf">chr</Format></Meta><Target><LocURI>./Device/Vendor/MSFT/Policy/Config/GoogleChrome~Policy~${area}/${name}${recommended ? '_recommended' : ''}</LocURI></Target><Data><![CDATA[${data}]]></Data></Item></Replace>`;
+    };
+    let homepageLocation = chromeStartupPolicy('HomepageLocation', '<enabled/><data id="HomepageLocation" value="https://fleetdm.com"/>');
+    let generateWindows = async (profile, deliveryNotes = '')=>{
+      generationOutcomes = [Object.assign(responseWith(profile), { deliveryNotes })];
+      return await generate('csp', true, 'Set the Google Chrome homepage to https://fleetdm.com');
+    };
+
+    it('when the profile only sets the homepage URL', async function() {
+      let result = await generateWindows(homepageLocation);
+      assert.match(result.generatedProfile.deliveryNotes, /disable HomepageIsNewTabPage/);
+      assert.match(result.generatedProfile.deliveryNotes, /enable ShowHomeButton/);
+      assert.match(result.generatedProfile.deliveryNotes, /RestoreOnStartupURLs/);
+    });
+
+    it('naming only what is missing', async function() {
+      let result = await generateWindows(homepageLocation + chromeStartupPolicy('HomepageIsNewTabPage', '<disabled/>'));
+      assert.doesNotMatch(result.generatedProfile.deliveryNotes, /HomepageIsNewTabPage/);
+      assert.match(result.generatedProfile.deliveryNotes, /enable ShowHomeButton/);
+    });
+
+    it('for the recommended homepage too', async function() {
+      let result = await generateWindows(chromeStartupPolicy('HomepageLocation', '<enabled/><data id="HomepageLocation" value="https://fleetdm.com"/>', true));
+      assert.match(result.generatedProfile.deliveryNotes, /disable HomepageIsNewTabPage/);
+    });
+
+    it('but not when the profile sets everything', async function() {
+      let result = await generateWindows(homepageLocation +
+        chromeStartupPolicy('HomepageIsNewTabPage', '<disabled/>') +
+        chromeStartupPolicy('ShowHomeButton', '<enabled/>') +
+        chromeStartupPolicy('RestoreOnStartup', '<enabled/><data id="RestoreOnStartup" value="4"/>') +
+        chromeStartupPolicy('RestoreOnStartupURLs', '<enabled/><data id="RestoreOnStartupURLsDesc" value="1&#xF000;https://fleetdm.com"/>'));
+      assert.doesNotMatch(result.generatedProfile.deliveryNotes, /HomepageIsNewTabPage|ShowHomeButton|RestoreOnStartup/);
+    });
+
+    it('when startup does not open the URLs', async function() {
+      let homeButtonShown = homepageLocation + chromeStartupPolicy('HomepageIsNewTabPage', '<disabled/>') + chromeStartupPolicy('ShowHomeButton', '<enabled/>');
+      for (let startup of [
+        chromeStartupPolicy('RestoreOnStartup', '<enabled/><data id="RestoreOnStartup" value="1"/>') + chromeStartupPolicy('RestoreOnStartupURLs', '<enabled/><data id="RestoreOnStartupURLsDesc" value="1&#xF000;https://fleetdm.com"/>'),
+        chromeStartupPolicy('RestoreOnStartup', '<enabled/><data id="RestoreOnStartup" value="4"/>'),
+      ]) {
+        let result = await generateWindows(homeButtonShown + startup);
+        assert.match(result.generatedProfile.deliveryNotes, /RestoreOnStartupURLs/);
+        assert.match(result.generatedProfile.deliveryNotes, /\bRestoreOnStartup to 4\b/);
+        assert.doesNotMatch(result.generatedProfile.deliveryNotes, /ShowHomeButton/);
+      }
+    });
+
+    it('going by the mandatory policy when its recommended twin differs, in either order', async function() {
+      let mandatoryOn = chromeStartupPolicy('HomepageIsNewTabPage', '<enabled/>');
+      let recommendedOff = chromeStartupPolicy('HomepageIsNewTabPage', '<disabled/>', true);
+      for (let pair of [mandatoryOn + recommendedOff, recommendedOff + mandatoryOn]) {
+        let result = await generateWindows(homepageLocation + pair);
+        assert.match(result.generatedProfile.deliveryNotes, /disable HomepageIsNewTabPage/);
+      }
+    });
+
+    it('even when the model mentions the New Tab page for something else', async function() {
+      let result = await generateWindows(homepageLocation, 'Startup opens the New Tab page unless RestoreOnStartup is set.');
+      assert.match(result.generatedProfile.deliveryNotes, /disable HomepageIsNewTabPage/);
+    });
+
+    it('but not when the model already explained it', async function() {
+      let modelNote = 'Chrome uses the New Tab page as the homepage unless HomepageIsNewTabPage is disabled.';
+      let result = await generateWindows(homepageLocation, modelNote);
+      assert.strictEqual(result.generatedProfile.deliveryNotes.split('HomepageIsNewTabPage').length - 1, 1);
+      // The rest still applies.
+      assert.match(result.generatedProfile.deliveryNotes, /enable ShowHomeButton/);
+      assert.match(result.generatedProfile.deliveryNotes, /RestoreOnStartupURLs/);
+    });
+
+    it('but not when the homepage policy is disabled', async function() {
+      let result = await generateWindows(chromeStartupPolicy('HomepageLocation', '<disabled/>'));
+      assert.doesNotMatch(result.generatedProfile.deliveryNotes || '', /HomepageIsNewTabPage/);
     });
 
   });

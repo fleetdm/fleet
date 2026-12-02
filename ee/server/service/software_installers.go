@@ -14,6 +14,7 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
+	"runtime/debug"
 	"slices"
 	"strconv"
 	"strings"
@@ -40,7 +41,6 @@ import (
 	common_mysql "github.com/fleetdm/fleet/v4/server/platform/mysql"
 	"github.com/fleetdm/fleet/v4/server/ptr"
 	"github.com/fleetdm/fleet/v4/server/variables"
-	"github.com/fleetdm/fleet/v4/server/worker"
 	"github.com/google/uuid"
 	"golang.org/x/sync/errgroup"
 )
@@ -92,10 +92,16 @@ func (svc *Service) UploadSoftwareInstaller(ctx context.Context, payload *fleet.
 		return nil, ctxerr.Wrap(ctx, err, "adding metadata to payload")
 	}
 
-	// Validate iOS/iPadOS managed app configuration up-front. For non-.ipa extensions, silently drop.
+	// Validate the managed app configuration up-front. For non-.ipa extensions, silently drop.
 	if payload.Extension == "ipa" {
+		if err := validateSelfServiceSupported(fleet.InstallableDevicePlatform(payload.Platform), payload.SelfService); err != nil {
+			return nil, err
+		}
 		if len(payload.Configuration) > 0 {
 			if err := fleet.ValidateAppleAppConfiguration(payload.Configuration); err != nil {
+				return nil, err
+			}
+			if err := svc.validateAppConfigCustomHostVitals(ctx, payload.Configuration); err != nil {
 				return nil, err
 			}
 		}
@@ -230,7 +236,7 @@ func (svc *Service) UploadSoftwareInstaller(ctx context.Context, payload *fleet.
 		if err != nil {
 			return nil, err
 		}
-		// Wrap iOS / iPadOS plist as a JSON string for the response.
+		// Wrap the plist as a JSON string for the response.
 		if len(addedInstaller.Configuration) > 0 {
 			wrapped, err := json.Marshal(string(addedInstaller.Configuration))
 			if err != nil {
@@ -248,10 +254,7 @@ func (svc *Service) UploadSoftwareInstaller(ctx context.Context, payload *fleet.
 	}
 
 	if payload.AutomaticInstall && payload.AddedAutomaticInstallPolicy != nil {
-		policyAct := fleet.ActivityTypeCreatedPolicy{
-			ID:   payload.AddedAutomaticInstallPolicy.ID,
-			Name: payload.AddedAutomaticInstallPolicy.Name,
-		}
+		policyAct := createdAutomaticInstallPolicyActivity(payload.AddedAutomaticInstallPolicy, teamName)
 
 		if err := svc.NewActivity(ctx, authz.UserFromContext(ctx), policyAct); err != nil {
 			return nil, ctxerr.Wrap(ctx, err, "create activity for create automatic install policy for custom package")
@@ -259,6 +262,18 @@ func (svc *Service) UploadSoftwareInstaller(ctx context.Context, payload *fleet.
 	}
 
 	return addedInstaller, nil
+}
+
+func createdAutomaticInstallPolicyActivity(policy *fleet.Policy, teamName *string) fleet.ActivityTypeCreatedPolicy {
+	act := fleet.ActivityTypeCreatedPolicy{
+		ID:     policy.ID,
+		Name:   policy.Name,
+		TeamID: new(int64(ptr.ValOrZero(policy.TeamID))), //nolint:gosec // dismiss G115
+	}
+	if *act.TeamID != 0 {
+		act.TeamName = teamName
+	}
+	return act
 }
 
 func ValidateSoftwareLabels(ctx context.Context, svc fleet.Service, teamID *uint, labelsIncludeAny, labelsExcludeAny, labelsIncludeAll []string) (*fleet.LabelIdentsWithScope, error) {
@@ -438,8 +453,10 @@ func (svc *Service) UpdateSoftwareInstaller(ctx context.Context, payload *fleet.
 		return nil, err
 	}
 
-	// get software by ID, fail if it does not exist or does not have an existing installer
-	software, err := svc.ds.SoftwareTitleByID(ctx, payload.TitleID, payload.TeamID, fleet.TeamFilter{
+	// get software by ID, fail if it does not exist or does not have an existing installer.
+	// Force the primary DB so the display name reflects any override set by a prior
+	// edit in the same session (replica lag would otherwise emit a stale value in the activity).
+	software, err := svc.ds.SoftwareTitleByID(ctxdb.RequirePrimary(ctx, true), payload.TitleID, payload.TeamID, fleet.TeamFilter{
 		User:            vc.User,
 		IncludeObserver: true,
 	})
@@ -464,9 +481,13 @@ func (svc *Service) UpdateSoftwareInstaller(ctx context.Context, payload *fleet.
 		return svc.updateInHouseAppInstaller(ctx, payload, vc, teamName, software)
 	}
 
+	selected := payload.InstallerID != 0 || payload.InstallerIDInPath
 	if software.SoftwareInstallersCount < 1 {
+		if selected {
+			return nil, ctxerr.Wrapf(ctx, &notFoundError{}, "installer %d does not belong to this title and team", payload.InstallerID)
+		}
 		return nil, &fleet.BadRequestError{
-			Message: "There are no software installers defined yet for this title and team. Please add an installer instead of attempting to edit.",
+			Message: "There are no software installers defined yet for this title and fleet. Please add an installer instead of attempting to edit.",
 		}
 	}
 
@@ -478,18 +499,18 @@ func (svc *Service) UpdateSoftwareInstaller(ctx context.Context, payload *fleet.
 
 	// siblings is reused for both installer targeting and the hash-collision check below.
 	var siblings []*fleet.SoftwareInstaller
-	if software.SoftwareInstallersCount > 1 || payload.InstallerID != 0 {
+	if software.SoftwareInstallersCount > 1 || selected {
 		siblings, err = svc.ds.GetSoftwarePackagesByTeamAndTitleID(ctx, payload.TeamID, payload.TitleID)
 		if err != nil {
 			return nil, ctxerr.Wrap(ctx, err, "getting title packages")
 		}
 
 		switch {
-		case payload.InstallerID == 0 && software.SoftwareInstallersCount > 1:
+		case !selected && software.SoftwareInstallersCount > 1:
 			return nil, &fleet.BadRequestError{
 				Message: "installer_id is required when the title has multiple packages.",
 			}
-		case payload.InstallerID != 0:
+		case selected:
 			var found bool
 			for _, p := range siblings {
 				if p.InstallerID == payload.InstallerID {
@@ -516,8 +537,8 @@ func (svc *Service) UpdateSoftwareInstaller(ctx context.Context, payload *fleet.
 	payload.InstallerID = existingInstaller.InstallerID
 
 	// The patch controls only apply to Fleet-maintained apps.
-	if (payload.Patch != nil || payload.PatchWhenClosed != nil || payload.NotifyBeforePatching != nil) && existingInstaller.FleetMaintainedAppID == nil {
-		return nil, &fleet.BadRequestError{Message: `"patch", "patch_when_closed" and "notify_before_patching" are only available for Fleet-maintained apps.`}
+	if (payload.Patch != nil || payload.PatchWhenClosed != nil || payload.NotifyBeforePatching != nil || payload.PatchDeadline != nil) && existingInstaller.FleetMaintainedAppID == nil {
+		return nil, &fleet.BadRequestError{Message: `"patch", "patch_when_closed", "notify_before_patching", and "patch_deadline" are only available for Fleet-maintained apps.`}
 	}
 
 	if payload.DisplayName != nil && *payload.DisplayName != software.DisplayName {
@@ -815,7 +836,7 @@ func (svc *Service) UpdateSoftwareInstaller(ctx context.Context, payload *fleet.
 				}
 			}
 			if activeInstallerID == 0 {
-				activeInstallerID = versions[0].ID
+				return nil, fleet.NewUserMessageError(errMajorVersionNotFound, http.StatusNotFound)
 			}
 		default: // literal version
 			for _, v := range versions {
@@ -845,14 +866,14 @@ func (svc *Service) UpdateSoftwareInstaller(ctx context.Context, payload *fleet.
 	var shouldDoSideEffects bool
 
 	var existingPolicy *fleet.PatchPolicyData
-	var patchFlag, patchWhenClosedFlag, notifyBeforePatchingFlag bool
+	var patchFlag, patchWhenClosedFlag, notifyBeforePatchingFlag, patchDeadlineFlag bool
 
 	if existingInstaller.FleetMaintainedAppID != nil {
 		existingPolicy, err = svc.ds.GetPatchPolicy(ctx, payload.TeamID, payload.TitleID)
 		if err != nil && !fleet.IsNotFound(err) {
 			return nil, ctxerr.Wrap(ctx, err, "getting patch policy")
 		}
-		patchFlag, patchWhenClosedFlag, notifyBeforePatchingFlag, err = planPatchPolicy(payload, existingInstaller, existingPolicy)
+		patchFlag, patchWhenClosedFlag, notifyBeforePatchingFlag, patchDeadlineFlag, err = planPatchPolicy(payload, existingInstaller, existingPolicy)
 		if err != nil {
 			return nil, err
 		}
@@ -871,6 +892,8 @@ func (svc *Service) UpdateSoftwareInstaller(ctx context.Context, payload *fleet.
 			if err := svc.ds.SetFleetMaintainedAppActiveInstaller(ctx, payload, activeInstallerID); err != nil {
 				return nil, ctxerr.Wrap(ctx, err, "pinning Fleet-maintained app version")
 			}
+			// The new version's patch policy query clears the policy's results.
+			svc.TriggerPolicyMembershipCleanup(ctx)
 
 			// the pinned version is now the active installer; return it, not the one we pinned away from
 			payload.InstallerID = activeInstallerID
@@ -969,6 +992,10 @@ func (svc *Service) UpdateSoftwareInstaller(ctx context.Context, payload *fleet.
 		if payload.SelfService != nil {
 			activity.SelfService = *payload.SelfService
 		}
+		// Carry the stored display name on every edit so edits that don't touch
+		// it still record the current override, instead of emitting an empty
+		// string (which reads as "cleared" to downstream consumers).
+		activity.SoftwareDisplayName = software.DisplayName
 		if payload.DisplayName != nil {
 			activity.SoftwareDisplayName = *payload.DisplayName
 		}
@@ -994,16 +1021,19 @@ func (svc *Service) UpdateSoftwareInstaller(ctx context.Context, payload *fleet.
 			PatchSoftwareTitleID: &payload.TitleID,
 			PatchWhenClosed:      patchWhenClosedFlag,
 			NotifyBeforePatching: notifyBeforePatchingFlag,
-			// both patch options require continuous automations on.
-			ContinuousAutomationsEnabled: patchWhenClosedFlag || notifyBeforePatchingFlag,
+			PatchDeadline:        patchDeadlineFlag,
+			// every patch option requires continuous automations on.
+			ContinuousAutomationsEnabled: patchWhenClosedFlag || notifyBeforePatchingFlag || patchDeadlineFlag,
 		}); err != nil {
 			return nil, ctxerr.Wrap(ctx, err, "creating patch policy")
 		}
 	case patchFlag && existingPolicy != nil &&
-		(patchWhenClosedFlag != existingPolicy.PatchWhenClosed || notifyBeforePatchingFlag != existingPolicy.NotifyBeforePatching):
+		(patchWhenClosedFlag != existingPolicy.PatchWhenClosed || notifyBeforePatchingFlag != existingPolicy.NotifyBeforePatching ||
+			patchDeadlineFlag != existingPolicy.PatchDeadline):
 		if _, err := svc.ModifyTeamPolicy(ctx, patchTeamID, existingPolicy.ID, fleet.ModifyPolicyPayload{
 			PatchWhenClosed:      &patchWhenClosedFlag,
 			NotifyBeforePatching: &notifyBeforePatchingFlag,
+			PatchDeadline:        &patchDeadlineFlag,
 		}); err != nil {
 			return nil, ctxerr.Wrap(ctx, err, "modifying patch policy")
 		}
@@ -1025,11 +1055,11 @@ func (svc *Service) UpdateSoftwareInstaller(ctx context.Context, payload *fleet.
 	return updatedInstaller, nil
 }
 
-func planPatchPolicy(payload *fleet.UpdateSoftwareInstallerPayload, installer *fleet.SoftwareInstaller, existingPolicy *fleet.PatchPolicyData) (patchFlag bool, patchWhenClosedFlag bool, notifyBeforePatchingFlag bool, err error) {
+func planPatchPolicy(payload *fleet.UpdateSoftwareInstallerPayload, installer *fleet.SoftwareInstaller, existingPolicy *fleet.PatchPolicyData) (patchFlag bool, patchWhenClosedFlag bool, notifyBeforePatchingFlag bool, patchDeadlineFlag bool, err error) {
 	// Only the Fleet-maintained package has a managed pre-install query; patch controls on any other
 	// package are rejected by the caller.
 	if installer.FleetMaintainedAppID == nil {
-		return false, false, false, nil
+		return false, false, false, false, nil
 	}
 
 	// Resolve the optional flags into plain bools so the logic below never touches the pointers.
@@ -1041,18 +1071,28 @@ func planPatchPolicy(payload *fleet.UpdateSoftwareInstallerPayload, installer *f
 	} else {
 		patchFlag = *payload.Patch
 	}
+	// An omitted option keeps its current value unless the request turns on another one, since the
+	// options are mutually exclusive.
 	if payload.NotifyBeforePatching == nil {
-		if existingPolicy != nil {
+		if existingPolicy != nil && !ptr.ValOrZero(payload.PatchDeadline) && !ptr.ValOrZero(payload.PatchWhenClosed) {
 			notifyBeforePatchingFlag = existingPolicy.NotifyBeforePatching
 		}
 	} else {
 		notifyBeforePatchingFlag = *payload.NotifyBeforePatching
 	}
+	if payload.PatchDeadline == nil {
+		if existingPolicy != nil && !ptr.ValOrZero(payload.NotifyBeforePatching) && !ptr.ValOrZero(payload.PatchWhenClosed) {
+			patchDeadlineFlag = existingPolicy.PatchDeadline
+		}
+	} else {
+		patchDeadlineFlag = *payload.PatchDeadline
+	}
 	// An omitted patch_when_closed keeps the current value, or defaults on for a new policy. The
-	// default yields to an explicit notify_before_patching, since the two are mutually exclusive.
+	// default yields to an explicit notify_before_patching or patch_deadline, since the options are
+	// mutually exclusive.
 	if payload.PatchWhenClosed == nil {
 		switch {
-		case notifyBeforePatchingFlag:
+		case notifyBeforePatchingFlag || patchDeadlineFlag:
 			patchWhenClosedFlag = false
 		case existingPolicy != nil:
 			patchWhenClosedFlag = existingPolicy.PatchWhenClosed
@@ -1063,30 +1103,39 @@ func planPatchPolicy(payload *fleet.UpdateSoftwareInstallerPayload, installer *f
 		patchWhenClosedFlag = *payload.PatchWhenClosed
 	}
 
-	if patchWhenClosedFlag && notifyBeforePatchingFlag {
-		return false, false, false, &fleet.BadRequestError{Message: fleet.ErrPolicyPatchOptionsMutuallyExclusive.Error()}
+	if fleet.PatchOptionsConflict(patchWhenClosedFlag, notifyBeforePatchingFlag, patchDeadlineFlag) {
+		return false, false, false, false, &fleet.BadRequestError{Message: fleet.ErrPolicyPatchOptionsMutuallyExclusive.Error()}
 	}
 
 	// The patch options are only meaningful with patch enabled (in this request or already on the title).
 	if payload.PatchWhenClosed != nil && !patchFlag {
-		return false, false, false, &fleet.BadRequestError{Message: `If "patch_when_closed" is set, "patch" must be true.`}
+		return false, false, false, false, &fleet.BadRequestError{Message: `If "patch_when_closed" is set, "patch" must be true.`}
 	}
 	if payload.NotifyBeforePatching != nil && !patchFlag {
-		return false, false, false, &fleet.BadRequestError{Message: `If "notify_before_patching" is set, "patch" must be true.`}
+		return false, false, false, false, &fleet.BadRequestError{Message: `If "notify_before_patching" is set, "patch" must be true.`}
+	}
+	if payload.PatchDeadline != nil && !patchFlag {
+		return false, false, false, false, &fleet.BadRequestError{Message: `If "patch_deadline" is set, "patch" must be true.`}
 	}
 
 	if notifyBeforePatchingFlag && installer.Platform != "darwin" {
-		return false, false, false, &fleet.BadRequestError{Message: fleet.ErrPolicyNotifyBeforePatchingRequiresMacOS.Error()}
+		return false, false, false, false, &fleet.BadRequestError{Message: fleet.ErrPolicyNotifyBeforePatchingRequiresMacOS.Error()}
+	}
+	if patchDeadlineFlag && installer.Platform != "darwin" {
+		return false, false, false, false, &fleet.BadRequestError{Message: fleet.ErrPolicyPatchDeadlineRequiresMacOS.Error()}
 	}
 
 	// The pre-install query is read-only only while a patch option will actually be in effect.
 	if patchFlag && patchWhenClosedFlag && payload.PreInstallQuery != nil {
-		return false, false, false, &fleet.BadRequestError{Message: `Couldn't edit. "pre_install_query" is managed by Fleet and can't be set directly while "patch_when_closed" is enabled.`}
+		return false, false, false, false, &fleet.BadRequestError{Message: `Couldn't edit. "pre_install_query" is managed by Fleet and can't be set directly while "patch_when_closed" is enabled.`}
 	}
 	if patchFlag && notifyBeforePatchingFlag && payload.PreInstallQuery != nil {
-		return false, false, false, &fleet.BadRequestError{Message: `Couldn't edit. "pre_install_query" is managed by Fleet and can't be set directly while "notify_before_patching" is enabled.`}
+		return false, false, false, false, &fleet.BadRequestError{Message: `Couldn't edit. "pre_install_query" is managed by Fleet and can't be set directly while "notify_before_patching" is enabled.`}
 	}
-	return patchFlag, patchWhenClosedFlag, notifyBeforePatchingFlag, nil
+	if patchFlag && patchDeadlineFlag && payload.PreInstallQuery != nil {
+		return false, false, false, false, &fleet.BadRequestError{Message: `Couldn't edit. "pre_install_query" is managed by Fleet and can't be set directly while "patch_deadline" is enabled.`}
+	}
+	return patchFlag, patchWhenClosedFlag, notifyBeforePatchingFlag, patchDeadlineFlag, nil
 }
 
 func (svc *Service) validateEmbeddedSecretsOnScript(ctx context.Context, scriptName string, script *string,
@@ -1247,20 +1296,22 @@ func (svc *Service) DeleteSoftwareInstaller(ctx context.Context, titleID uint, t
 		return ctxerr.Wrap(ctx, errInHouse, "getting in house app metadata")
 	}
 
-	// An installer id always refers to a software installer, never a VPP or in-house app.
+	// An installer id refers to a software installer or an in-house app, never a VPP app.
 	if installerID != nil {
-		if metaInstaller == nil {
-			return ctxerr.Wrapf(ctx, &notFoundError{}, "installer %d does not belong to this title and team", *installerID)
-		}
-		pkgs, err := svc.ds.GetSoftwarePackagesByTeamAndTitleID(ctx, teamID, titleID)
-		if err != nil {
-			return ctxerr.Wrap(ctx, err, "getting title packages")
-		}
-		for _, pkg := range pkgs {
-			if pkg.InstallerID == *installerID {
-				pkg.IconUrl = metaInstaller.IconUrl // title-level icon for cleanup + activity
-				return svc.deleteSoftwareInstaller(ctx, pkg)
+		if metaInstaller != nil {
+			pkgs, err := svc.ds.GetSoftwarePackagesByTeamAndTitleID(ctx, teamID, titleID)
+			if err != nil {
+				return ctxerr.Wrap(ctx, err, "getting title packages")
 			}
+			for _, pkg := range pkgs {
+				if pkg.InstallerID == *installerID {
+					pkg.IconUrl = metaInstaller.IconUrl // title-level icon for cleanup + activity
+					return svc.deleteSoftwareInstaller(ctx, pkg)
+				}
+			}
+		}
+		if metaInHouse != nil && metaInHouse.InstallerID == *installerID {
+			return svc.deleteSoftwareInstaller(ctx, metaInHouse)
 		}
 		return ctxerr.Wrapf(ctx, &notFoundError{}, "installer %d does not belong to this title and team", *installerID)
 	}
@@ -1268,7 +1319,7 @@ func (svc *Service) DeleteSoftwareInstaller(ctx context.Context, titleID uint, t
 	if appStoreAppVersionID != nil {
 		for _, version := range versionsVPP {
 			if version.VPPAppsTeamsID == *appStoreAppVersionID {
-				return svc.deleteAppStoreAppVersions(ctx, teamID, versionsVPP, []*fleet.VPPAppStoreApp{version})
+				return svc.deleteAppStoreAppVersions(ctx, teamID, []*fleet.VPPAppStoreApp{version})
 			}
 		}
 		return ctxerr.Wrapf(ctx, &notFoundError{}, "app store app version %d does not belong to this title and team", *appStoreAppVersionID)
@@ -1291,7 +1342,7 @@ func (svc *Service) DeleteSoftwareInstaller(ctx context.Context, titleID uint, t
 		}
 		return nil
 	case len(versionsVPP) > 0:
-		return svc.deleteAppStoreAppVersions(ctx, teamID, versionsVPP, versionsVPP)
+		return svc.deleteAppStoreAppVersions(ctx, teamID, versionsVPP)
 	case metaInHouse != nil:
 		return svc.deleteSoftwareInstaller(ctx, metaInHouse)
 	}
@@ -1317,7 +1368,7 @@ func (svc *Service) deleteVPPApp(ctx context.Context, teamID *uint, meta *fleet.
 	// the activity's json.RawMessage field holds valid JSON (same pattern as
 	// the edit response at ee/server/service/vpp.go). Android configs are
 	// already JSON and pass through.
-	if len(cfg) > 0 && (meta.Platform == fleet.IOSPlatform || meta.Platform == fleet.IPadOSPlatform) {
+	if len(cfg) > 0 && meta.Platform.SupportsManagedAppConfiguration() {
 		wrapped, err := json.Marshal(string(cfg))
 		if err != nil {
 			return ctxerr.Wrap(ctx, err, "wrapping configuration for delete activity")
@@ -1341,15 +1392,10 @@ func (svc *Service) deleteVPPApp(ctx context.Context, teamID *uint, meta *fleet.
 
 	actLabelsInclAny, actLabelsExclAny, actLabelsInclAll := activitySoftwareLabelsFromSoftwareScopeLabels(meta.LabelsIncludeAny, meta.LabelsExcludeAny, meta.LabelsIncludeAll)
 
-	var softwareDisplayName *string
-	if meta.DisplayName != "" {
-		softwareDisplayName = new(meta.DisplayName)
-	}
-
 	if err := svc.NewActivity(ctx, vc.User, fleet.ActivityDeletedAppStoreApp{
 		AppStoreID:          meta.AdamID,
 		SoftwareTitle:       meta.Name,
-		SoftwareDisplayName: softwareDisplayName,
+		SoftwareDisplayName: meta.DisplayName,
 		TeamName:            teamName,
 		TeamID:              teamID,
 		Platform:            meta.Platform,
@@ -1772,7 +1818,7 @@ func (svc *Service) InstallSoftwareTitle(ctx context.Context, hostID uint, softw
 	}
 
 	platform := host.FleetPlatform()
-	mobileAppleDevice := fleet.InstallableDevicePlatform(platform) == fleet.IOSPlatform || fleet.InstallableDevicePlatform(platform) == fleet.IPadOSPlatform
+	mobileAppleDevice := fleet.IsAppleMDMOnlyPlatform(platform)
 
 	if !mobileAppleDevice && (host.OrbitNodeKey == nil || *host.OrbitNodeKey == "") {
 		// fleetd is required to install software so if the host is
@@ -1793,6 +1839,14 @@ func (svc *Service) InstallSoftwareTitle(ctx context.Context, hostID uint, softw
 		}
 
 		if iha != nil {
+			// An iOS archive runs on iPhones and iPads, and a tvOS archive on
+			// Apple TVs. The title alone doesn't say which host it's for.
+			if !slices.Contains(fleet.InHouseAppPlatforms(iha.Platform), fleet.InstallableDevicePlatform(platform)) {
+				return &fleet.BadRequestError{
+					Message: "Couldn't install. This software isn't available for this host's platform.",
+				}
+			}
+
 			scoped, err := svc.ds.IsInHouseAppLabelScoped(ctx, iha.InstallerID, hostID)
 			if err != nil {
 				return ctxerr.Wrap(ctx, err, "checking label scoping during in-house app install attempt")
@@ -1853,7 +1907,7 @@ func (svc *Service) InstallSoftwareTitle(ctx context.Context, hostID uint, softw
 						map[string]any{
 							"host_id":               host.ID,
 							"software_installer_id": installer.InstallerID,
-							"team_id":               host.TeamID,
+							"fleet_id":              host.TeamID,
 							"title_id":              softwareTitleID,
 						},
 					),
@@ -1879,7 +1933,7 @@ func (svc *Service) InstallSoftwareTitle(ctx context.Context, hostID uint, softw
 			Message: "Couldn't install software. Software title is not available for install. Please add software package or App Store app to install.",
 			InternalErr: ctxerr.NewWithData(
 				ctx, "couldn't find an installer or VPP app for software title",
-				map[string]any{"host_id": host.ID, "team_id": host.TeamID, "title_id": softwareTitleID},
+				map[string]any{"host_id": host.ID, "fleet_id": host.TeamID, "title_id": softwareTitleID},
 			),
 		}
 	}
@@ -1897,55 +1951,49 @@ func (svc *Service) InstallSoftwareTitle(ctx context.Context, hostID uint, softw
 }
 
 func (svc *Service) installSoftwareFromVPP(ctx context.Context, host *fleet.Host, vppApp *fleet.VPPApp, appleDevice bool, opts fleet.HostSoftwareInstallOptions) (string, error) {
-	token, err := svc.GetVPPTokenIfCanInstallVPPApps(ctx, appleDevice, host)
-	if err != nil {
+	if err := svc.CheckCanInstallVPPApps(ctx, appleDevice, host); err != nil {
 		return "", err
 	}
 
-	return svc.InstallVPPAppPostValidation(ctx, host, vppApp, token, opts)
+	return svc.InstallVPPAppPostValidation(ctx, host, vppApp, opts)
 }
 
-func (svc *Service) GetVPPTokenIfCanInstallVPPApps(ctx context.Context, appleDevice bool, host *fleet.Host) (string, error) {
+func (svc *Service) CheckCanInstallVPPApps(ctx context.Context, appleDevice bool, host *fleet.Host) error {
 	if !appleDevice {
-		return "", &fleet.BadRequestError{
+		return &fleet.BadRequestError{
 			Message: "VPP apps can only be installed only on Apple hosts.",
 			InternalErr: ctxerr.NewWithData(
 				ctx, "invalid host platform for requested installer",
-				map[string]any{"host_id": host.ID, "team_id": host.TeamID},
+				map[string]any{"host_id": host.ID, "fleet_id": host.TeamID},
 			),
 		}
 	}
 
 	config, err := svc.ds.AppConfig(ctx)
 	if err != nil {
-		return "", ctxerr.Wrap(ctx, err, "fetching config to check MDM status")
+		return ctxerr.Wrap(ctx, err, "fetching config to check MDM status")
 	}
 
 	if !config.MDM.EnabledAndConfigured {
-		return "", fleet.NewUserMessageError(errors.New("Couldn't install. MDM is turned off. Please make sure that MDM is turned on to install App Store apps."), http.StatusUnprocessableEntity)
+		return fleet.NewUserMessageError(errors.New("Couldn't install. MDM is turned off. Please make sure that MDM is turned on to install App Store apps."), http.StatusUnprocessableEntity)
 	}
 
 	mdmConnected, err := svc.ds.IsHostConnectedToFleetMDM(ctx, host)
 	if err != nil {
-		return "", ctxerr.Wrapf(ctx, err, "checking MDM status for host %d", host.ID)
+		return ctxerr.Wrapf(ctx, err, "checking MDM status for host %d", host.ID)
 	}
 
 	if !mdmConnected {
-		return "", &fleet.BadRequestError{
+		return &fleet.BadRequestError{
 			Message: "Error: Couldn't install. To install App Store app, turn on MDM for this host.",
 			InternalErr: ctxerr.NewWithData(
 				ctx, "VPP install attempted on non-MDM host",
-				map[string]any{"host_id": host.ID, "team_id": host.TeamID},
+				map[string]any{"host_id": host.ID, "fleet_id": host.TeamID},
 			),
 		}
 	}
 
-	token, err := svc.getVPPToken(ctx, host.TeamID)
-	if err != nil {
-		return "", ctxerr.Wrap(ctx, err, "getting VPP token")
-	}
-
-	return token, nil
+	return nil
 }
 
 // fleetVarInErrRe matches the $FLEET_VAR_* token embedded in the error
@@ -1984,6 +2032,7 @@ func (svc *Service) precheckAppConfigResolvable(ctx context.Context, host *fleet
 		return nil
 	}
 	_, err := apple_mdm.SubstituteFleetVarsInAppConfig(ctx, svc.ds, cfg, apple_mdm.AppConfigSubstitutionHost{
+		HostID:         host.ID,
 		UUID:           host.UUID,
 		HardwareSerial: host.HardwareSerial,
 		Platform:       host.Platform,
@@ -2070,21 +2119,27 @@ func (svc *Service) InstallInHouseAppForSetupExperience(ctx context.Context, hos
 	return cmdUUID, nil
 }
 
-func (svc *Service) InstallVPPAppPostValidation(ctx context.Context, host *fleet.Host, vppApp *fleet.VPPApp, token string, opts fleet.HostSoftwareInstallOptions) (string, error) {
+func (svc *Service) InstallVPPAppPostValidation(ctx context.Context, host *fleet.Host, vppApp *fleet.VPPApp, opts fleet.HostSoftwareInstallOptions) (string, error) {
+	tokenDB, err := svc.getVPPTokenByID(ctx, vppApp.VPPTokenID)
+	if err != nil {
+		return "", ctxerr.Wrap(ctx, err, "getting VPP token")
+	}
+	token := tokenDB.Token
 	opts.VPPAppTeamID = vppApp.AppTeamID
+	opts.VPPTokenID = tokenDB.ID
 	if opts.ForConfigurationResend {
 		opts.DeferActivation = svc.config.Activity.FleetInitiatedReleasePerMinute > 0
 	}
 
 	// Pre-flight: resolve the managed app configuration's Fleet variables for
 	// this host BEFORE anything irreversible (reserving a VPP license, enqueuing
-	// the command). iOS/iPadOS only — macOS VPP installs drop the configuration.
+	// the command). iOS/iPadOS/tvOS only — macOS VPP installs drop the configuration.
 	// If a variable can't be resolved for this host (e.g. an IdP variable on a
 	// host with no IdP linkage), record a failed install and emit the
 	// failed-install activity instead of rejecting the request, so the failure
 	// is visible in the activity feed and Install Details modal. Doing this
 	// before AssociateAssets also avoids leaking a VPP license.
-	if vppApp.Platform == fleet.IOSPlatform || vppApp.Platform == fleet.IPadOSPlatform {
+	if vppApp.Platform.SupportsManagedAppConfiguration() {
 		cfg, err := svc.ds.GetVPPAppConfiguration(ctx, vppApp.AppTeamID)
 		if err != nil && !fleet.IsNotFound(err) {
 			return "", ctxerr.Wrap(ctx, err, "get vpp app configuration for pre-flight check")
@@ -2139,15 +2194,7 @@ func (svc *Service) InstallVPPAppPostValidation(ctx context.Context, host *fleet
 
 	var clientUserID string
 	if isUserEnrollment {
-		// Token-selection policy (per #44009): use the team's default token —
-		// `GetVPPTokenByTeamID` already returns the first token for the team
-		// (existing behavior). Multi-location support is deferred unless a
-		// customer hits the edge case.
-		personalTokenDB, err := svc.ds.GetVPPTokenByTeamID(ctx, host.TeamID)
-		if err != nil {
-			return "", ctxerr.Wrap(ctx, err, "fetching VPP token DB row for user-enrolled install")
-		}
-		clientUserID, err = svc.ensureVPPClientUser(ctx, host, personalTokenDB)
+		clientUserID, err = svc.ensureVPPClientUser(ctx, host, tokenDB)
 		if err != nil {
 			return "", ctxerr.Wrap(ctx, err, "ensure VPP client user")
 		}
@@ -2200,10 +2247,10 @@ func (svc *Service) InstallVPPAppPostValidation(ctx context.Context, host *fleet
 				InternalErr: ctxerr.NewWithData(
 					ctx, "license available count <= 0",
 					map[string]any{
-						"host_id": host.ID,
-						"team_id": host.TeamID,
-						"adam_id": vppApp.AdamID,
-						"count":   assets[0].AvailableCount,
+						"host_id":  host.ID,
+						"fleet_id": host.TeamID,
+						"adam_id":  vppApp.AdamID,
+						"count":    assets[0].AvailableCount,
 					},
 				),
 			}
@@ -2229,7 +2276,7 @@ func (svc *Service) InstallVPPAppPostValidation(ctx context.Context, host *fleet
 			if vpp.IsMaxDevicesPerUserError(err) {
 				return "", &fleet.BadRequestError{
 					Message:     "Couldn't install. This user has reached the maximum number of devices for this app license.",
-					InternalErr: ctxerr.WrapWithData(ctx, err, "associate asset rejected by Apple per-user device cap", map[string]any{"host_id": host.ID, "team_id": host.TeamID, "adam_id": vppApp.AdamID}),
+					InternalErr: ctxerr.WrapWithData(ctx, err, "associate asset rejected by Apple per-user device cap", map[string]any{"host_id": host.ID, "fleet_id": host.TeamID, "adam_id": vppApp.AdamID}),
 				}
 			}
 
@@ -2280,7 +2327,7 @@ func (svc *Service) installSoftwareTitleUsingInstaller(ctx context.Context, host
 				Message: fmt.Sprintf("Package (%s) can be installed only on %s hosts.", ext, humanReadableRequiredPlatforms(ext, requiredPlatform)),
 				InternalErr: ctxerr.NewWithData(
 					ctx, "invalid host platform for requested installer",
-					map[string]any{"host_id": host.ID, "team_id": host.TeamID, "title_id": installer.TitleID},
+					map[string]any{"host_id": host.ID, "fleet_id": host.TeamID, "title_id": installer.TitleID},
 				),
 			}
 		}
@@ -2367,7 +2414,7 @@ func (svc *Service) UninstallSoftwareTitle(ctx context.Context, hostID uint, sof
 					Message: "Couldn't uninstall software. Software title is not available through self-service",
 					InternalErr: ctxerr.NewWithData(
 						ctx, "software title not available through self-service",
-						map[string]any{"host_id": host.ID, "team_id": host.TeamID, "title_id": softwareTitleID},
+						map[string]any{"host_id": host.ID, "fleet_id": host.TeamID, "title_id": softwareTitleID},
 					),
 				}
 			}
@@ -2379,7 +2426,7 @@ func (svc *Service) UninstallSoftwareTitle(ctx context.Context, hostID uint, sof
 				Message: notAvailableMsg,
 				InternalErr: ctxerr.NewWithData(
 					ctx, "couldn't find an installer for software title",
-					map[string]any{"host_id": host.ID, "team_id": host.TeamID, "title_id": softwareTitleID},
+					map[string]any{"host_id": host.ID, "fleet_id": host.TeamID, "title_id": softwareTitleID},
 				),
 			}
 		}
@@ -2391,7 +2438,7 @@ func (svc *Service) UninstallSoftwareTitle(ctx context.Context, hostID uint, sof
 					Message: notAvailableMsg,
 					InternalErr: ctxerr.WrapWithData(
 						ctx, err, "couldn't find an installer for software title",
-						map[string]any{"host_id": host.ID, "team_id": host.TeamID, "title_id": softwareTitleID},
+						map[string]any{"host_id": host.ID, "fleet_id": host.TeamID, "title_id": softwareTitleID},
 					),
 				}
 			}
@@ -2412,7 +2459,7 @@ func (svc *Service) UninstallSoftwareTitle(ctx context.Context, hostID uint, sof
 				map[string]any{
 					"host_id":               host.ID,
 					"software_installer_id": installer.InstallerID,
-					"team_id":               host.TeamID,
+					"fleet_id":              host.TeamID,
 					"title_id":              softwareTitleID,
 					"status":                *lastInstallRequest.Status,
 				},
@@ -2435,7 +2482,7 @@ func (svc *Service) UninstallSoftwareTitle(ctx context.Context, hostID uint, sof
 			Message: fmt.Sprintf("Package (%s) can be uninstalled only on %s hosts.", ext, humanReadableRequiredPlatforms(ext, requiredPlatform)),
 			InternalErr: ctxerr.NewWithData(
 				ctx, "invalid host platform for requested uninstall",
-				map[string]any{"host_id": host.ID, "team_id": host.TeamID, "title_id": installer.TitleID},
+				map[string]any{"host_id": host.ID, "fleet_id": host.TeamID, "title_id": installer.TitleID},
 			),
 		}
 	}
@@ -2552,13 +2599,17 @@ func (svc *Service) GetSelfServiceUninstallScriptResult(ctx context.Context, hos
 
 // setupExperiencePlatformsForBareIPABoolean resolves the bare setup_experience
 // boolean for an .ipa into the explicit platform list it stands for: true
-// means iOS only, the documented default. The boolean must not stay attached
-// to the base payload directly because on a hash-matched re-apply the base
-// payload is whichever of the app's two platform rows the lookup returned
-// first. An explicit setup_experience_platform list, false, or a non-.ipa
-// package passes through unchanged.
-func setupExperiencePlatformsForBareIPABoolean(extension string, setupPlatforms *[]string, installDuringSetup *bool) *[]string {
+// means iOS only for an iOS app, the documented default, and tvOS for a tvOS
+// app. The boolean must not stay attached to the base payload directly
+// because on a hash-matched re-apply the base payload is whichever of an iOS
+// app's two platform rows the lookup returned first. An explicit
+// setup_experience_platform list, false, or a non-.ipa package passes through
+// unchanged.
+func setupExperiencePlatformsForBareIPABoolean(extension, platform string, setupPlatforms *[]string, installDuringSetup *bool) *[]string {
 	if extension == "ipa" && setupPlatforms == nil && installDuringSetup != nil && *installDuringSetup {
+		if platform == string(fleet.TVOSPlatform) {
+			return &[]string{string(fleet.TVOSPlatform)}
+		}
 		return &[]string{string(fleet.IOSPlatform)}
 	}
 	return setupPlatforms
@@ -2586,8 +2637,8 @@ func installDuringSetupForFannedOutPlatform(setupPlatforms *[]string, baseInstal
 // is not accepted — only canonical tokens ("darwin", "linux"), consistent with
 // the query/policy `platform` field. Returns an error on the first
 // incompatible entry; empty input is legal.
-func normalizeSetupExperiencePlatforms(platforms []string, extension string) ([]string, error) {
-	allowed := fleet.AllowedSetupExperiencePlatformsForExtension(extension)
+func normalizeSetupExperiencePlatforms(platforms []string, extension, installerPlatform string) ([]string, error) {
+	allowed := fleet.AllowedSetupExperiencePlatforms(extension, installerPlatform)
 	allowedSet := make(map[string]struct{}, len(allowed))
 	for _, a := range allowed {
 		allowedSet[a] = struct{}{}
@@ -2601,6 +2652,12 @@ func normalizeSetupExperiencePlatforms(platforms []string, extension string) ([]
 			continue
 		}
 		if _, ok := allowedSet[platform]; !ok {
+			if len(allowed) == 0 {
+				return nil, fmt.Errorf(
+					`setup_experience_platform is not supported for a .%s package`,
+					extension,
+				)
+			}
 			return nil, fmt.Errorf(
 				`platform %q is not a valid "setup_experience_platform" value for a .%s package (allowed: %s)`,
 				raw, extension, strings.Join(allowed, ", "),
@@ -2707,6 +2764,12 @@ func (svc *Service) addMetadataToSoftwarePayload(ctx context.Context, payload *f
 				InternalErr: ctxerr.Wrap(ctx, err, "extracting metadata from installer"),
 			}
 		}
+		if errors.Is(err, file.ErrInvalidInstaller) {
+			return "", &fleet.BadRequestError{
+				Message:     "Uploaded file is not a valid installer package.",
+				InternalErr: ctxerr.Wrap(ctx, err, "extracting metadata from installer"),
+			}
+		}
 		return "", ctxerr.Wrap(ctx, err, "extracting metadata from installer")
 	}
 
@@ -2766,15 +2829,15 @@ func (svc *Service) addMetadataToSoftwarePayload(ctx context.Context, payload *f
 	if err != nil {
 		return "", ctxerr.Wrap(ctx, err, "determining platform from extension")
 	}
+	// An .ipa's extension doesn't say whether it's an iOS or a tvOS app.
+	if len(meta.Platforms) > 0 {
+		platform = string(meta.Platforms[0])
+	}
 	payload.Platform = platform
 
 	switch {
 	case payload.Extension == "ipa":
-		if payload.Platform == "ipados" {
-			payload.Source = "ipados_apps"
-		} else {
-			payload.Source = "ios_apps"
-		}
+		payload.Source = fleet.AppleSoftwareSourceForPlatform(payload.Platform)
 	case payload.BundleIdentifier != "":
 		payload.Source = "apps"
 	default:
@@ -2811,6 +2874,15 @@ func (svc *Service) addScriptPackageMetadata(ctx context.Context, payload *fleet
 		// sh/py scripts run via the kernel's shebang mechanism (e.g. /usr/bin/env python3): stray \r breaks the interpreter lookup.
 		// ps1 runs through powershell.exe on Windows, where CRLF is the native line ending and must be preserved as-is.
 		scriptContents = file.Dos2UnixNewlines(scriptContents)
+	}
+
+	// PowerShell scripts don't support any shebang, so catch this before
+	// shebang validation errors on an unrecognized interpreter like pwsh.
+	if extension == "ps1" && strings.HasPrefix(scriptContents, "#!") {
+		return &fleet.BadRequestError{
+			Message:     "Script validation failed: PowerShell scripts must not start with a shebang (\"#!\").",
+			InternalErr: ctxerr.New(ctx, "powershell script with shebang"),
+		}
 	}
 
 	if err := fleet.ValidateHostScriptContents(scriptContents, true); err != nil {
@@ -2963,28 +3035,30 @@ func (svc *Service) BatchSetSoftwareInstallers(
 	}
 
 	var teamID *uint
+	var newFleet bool
 	if tmName != "" {
 		tm, err := svc.ds.TeamByName(ctx, tmName)
 		if err != nil {
-			// If this is a dry run, the team may not have been created yet
-			if dryRun && fleet.IsNotFound(err) {
-				return "", nil
+			// On a dry run the fleet may not have been created yet. teamID then
+			// stays nil, which means Unassigned, so only the payload checks run.
+			if !dryRun || !fleet.IsNotFound(err) {
+				return "", err
 			}
-			return "", err
+			newFleet = true
+		} else {
+			teamID = &tm.ID
 		}
-		teamID = &tm.ID
 	}
 
 	if err := svc.authz.Authorize(ctx, &fleet.SoftwareInstaller{TeamID: teamID}, fleet.ActionWrite); err != nil {
 		return "", ctxerr.Wrap(ctx, err, "validating authorization")
 	}
 
-	// Same pattern as the dry-run + team-not-found short-circuit above. Empty payload
-	// + dry-run has nothing to validate or stage, so skip the async round-trip — but
-	// only when the team also has no installers: an empty payload deletes every
-	// existing package, and the dry run must report each one. The client handles an
-	// empty UUID response gracefully.
-	if dryRun && len(payloads) == 0 {
+	// Empty payload + dry-run has nothing to validate or stage, so skip the async
+	// round-trip — but only when the team also has no installers: an empty payload
+	// deletes every existing package, and the dry run must report each one. The
+	// client handles an empty UUID response gracefully.
+	if dryRun && len(payloads) == 0 && !newFleet {
 		pendingDeletion, err := svc.ds.GetSoftwareInstallersPendingDeletion(ctx, teamID, nil)
 		if err != nil {
 			return "", ctxerr.Wrap(ctx, err, "checking for software installers pending deletion")
@@ -2992,13 +3066,14 @@ func (svc *Service) BatchSetSoftwareInstallers(
 		if len(pendingDeletion) == 0 {
 			svc.logger.DebugContext(
 				ctx, "software batch dry-run skipped: empty payload and no existing installers",
-				"team_id", teamID,
+				"fleet_id", teamIDForLog(teamID),
 			)
 			return "", nil
 		}
 	}
 
 	var allScripts []string
+	var allConfigurations []string
 
 	// Verify payloads first, to prevent starting the download+upload process if the data is invalid.
 	for _, payload := range payloads {
@@ -3046,6 +3121,9 @@ func (svc *Service) BatchSetSoftwareInstallers(
 			payload.ValidatedLabels = validatedLabels
 		}
 		allScripts = append(allScripts, payload.InstallScript, payload.PostInstallScript, payload.UninstallScript)
+		if len(payload.Configuration) > 0 {
+			allConfigurations = append(allConfigurations, string(payload.Configuration))
+		}
 
 		// static check, so unlike the secrets validation below it also runs on
 		// gitops dry runs
@@ -3056,6 +3134,10 @@ func (svc *Service) BatchSetSoftwareInstallers(
 		if err := trimAndValidateCategories(ctx, payload.Categories.Value); err != nil {
 			return "", ctxerr.Wrap(ctx, err, "validating software categories")
 		}
+	}
+
+	if newFleet {
+		return "", nil
 	}
 
 	if !dryRun {
@@ -3071,6 +3153,12 @@ func (svc *Service) BatchSetSoftwareInstallers(
 			}
 			return "", ctxerr.Wrap(ctx, fleet.NewInvalidArgumentError("script", err.Error()))
 		}
+		if err := svc.ds.ValidateReferencedCustomHostVitals(ctx, allConfigurations); err != nil {
+			if !fleet.IsInvalidReferencedCustomHostVitalsError(err) {
+				return "", ctxerr.Wrap(ctx, err, "validating referenced custom host vitals in configurations")
+			}
+			return "", ctxerr.Wrap(ctx, fleet.NewInvalidArgumentError("configuration", err.Error()))
+		}
 	}
 
 	requestUUID := uuid.NewString()
@@ -3081,7 +3169,7 @@ func (svc *Service) BatchSetSoftwareInstallers(
 	svc.logger.InfoContext(
 		ctx, "software batch start",
 		"request_uuid", requestUUID,
-		"team_id", teamID,
+		"fleet_id", teamIDForLog(teamID),
 		"payloads", len(payloads),
 	)
 
@@ -3099,8 +3187,8 @@ func (svc *Service) BatchSetSoftwareInstallers(
 var (
 	errEmptyCaretVersion    = errors.New("a major version must be specified after the caret (^). For example, \"^32\".")
 	errNonMajorVersion      = errors.New("only the major version can be specified with a caret (^), without including minor and patch versions. For example, \"^32\".")
-	errMajorVersionNotFound = errors.New("specified major version is not available. Available versions are listed in the Fleet UI under Actions > Edit software.")
-	errVersionNotFound      = errors.New("specified version is not available. Available versions are listed in the Fleet UI under Actions > Edit software.")
+	errMajorVersionNotFound = errors.New("specified major version is not available. Available versions are listed in the Fleet UI under Actions > Versions.")
+	errVersionNotFound      = errors.New("specified version is not available. Available versions are listed in the Fleet UI under Actions > Versions.")
 )
 
 func (svc *Service) maintainedAppFromSlug(ctx context.Context, payload *fleet.SoftwareInstallerPayload, teamID *uint) error {
@@ -3225,6 +3313,28 @@ const (
 	batchSetFailedPrefix = "failed:"
 )
 
+// installerDownloadStallTimeout fails a download that receives no bytes for this long, counted from the request
+// start or the last byte read. Any byte resets it, so slow downloads still finish. Matches the agent's
+// downloadStallTimeout in client/orbit_client.go.
+var installerDownloadStallTimeout = 60 * time.Second
+
+var errInstallerDownloadStalled = errors.New("installer download stalled")
+
+// stallResetReader pushes the download stall timer back on every read that returns bytes.
+type stallResetReader struct {
+	r       io.Reader
+	timer   *time.Timer
+	timeout time.Duration
+}
+
+func (s stallResetReader) Read(p []byte) (int, error) {
+	n, err := s.r.Read(p)
+	if n > 0 {
+		s.timer.Reset(s.timeout)
+	}
+	return n, err
+}
+
 // downloadInstallerURL downloads an installer from a URL. If ifNoneMatch is
 // non-empty, the request includes an If-None-Match header for conditional GET.
 //
@@ -3232,6 +3342,20 @@ const (
 // closed body, tfr is nil. Callers MUST check resp.StatusCode before using tfr.
 func downloadInstallerURL(ctx context.Context, downloadURL string, ifNoneMatch string, maxInstallerSize int64) (*http.Response, *fleet.TempFileReader, error) {
 	client := fleethttp.NewClient(fleethttp.WithNoTimeout(), fleethttp.WithMaxResponseSize(maxInstallerSize))
+
+	// The client has no timeout so large installers can finish, which leaves a server that stops sending free to
+	// hang the batch. The stall timer cancels the request instead, before or after the headers arrive.
+	timeout := installerDownloadStallTimeout
+	ctx, cancel := context.WithCancelCause(ctx)
+	defer cancel(nil)
+	stall := time.AfterFunc(timeout, func() { cancel(errInstallerDownloadStalled) })
+	defer stall.Stop()
+	stalledErr := func() error {
+		if !errors.Is(context.Cause(ctx), errInstallerDownloadStalled) {
+			return nil
+		}
+		return fmt.Errorf("downloading %q: no data received for %s: %w", downloadURL, timeout, errInstallerDownloadStalled)
+	}
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, downloadURL, nil)
 	if err != nil {
@@ -3243,6 +3367,9 @@ func downloadInstallerURL(ctx context.Context, downloadURL string, ifNoneMatch s
 
 	resp, err := client.Do(req)
 	if err != nil {
+		if stallErr := stalledErr(); stallErr != nil {
+			return nil, nil, stallErr
+		}
 		var maxBytesErr *http.MaxBytesError
 		if errors.Is(err, fleethttp.ErrMaxSizeExceeded) || errors.As(err, &maxBytesErr) {
 			return nil, nil, fleet.NewInvalidArgumentError(
@@ -3279,8 +3406,11 @@ func downloadInstallerURL(ctx context.Context, downloadURL string, ifNoneMatch s
 		)
 	}
 
-	tfr, err := fleet.NewTempFileReader(resp.Body, nil)
+	tfr, err := fleet.NewTempFileReader(stallResetReader{r: resp.Body, timer: stall, timeout: timeout}, nil)
 	if err != nil {
+		if stallErr := stalledErr(); stallErr != nil {
+			return nil, nil, stallErr
+		}
 		// the max size error can be received either at client.Do or here when
 		// reading the body if it's caught via a limited body reader.
 		var maxBytesErr *http.MaxBytesError
@@ -3354,7 +3484,7 @@ func (svc *Service) softwareBatchUpload(
 		}
 		logger := svc.logger.With(
 			"request_uuid", requestUUID,
-			"team_id", teamID,
+			"fleet_id", teamIDForLog(teamID),
 			"payloads", len(payloads),
 			"status", status,
 			"took", time.Since(start),
@@ -3445,7 +3575,7 @@ func (svc *Service) softwareBatchUpload(
 	} else {
 		team, err := svc.ds.TeamLite(ctx, tmID)
 		if err != nil {
-			batchErr = fmt.Errorf("Couldn't get team for team ID %d: %w", tmID, err)
+			batchErr = fmt.Errorf("Couldn't get fleet for fleet ID %d: %w", tmID, err)
 			return
 		}
 		manualAgentInstall = team.Config.MDM.MacOSSetup.ManualAgentInstall.Value
@@ -3521,7 +3651,17 @@ func (svc *Service) softwareBatchUpload(
 	for i, p := range payloads {
 		i, p := i, p
 
-		g.Go(func() error {
+		g.Go(func() (retErr error) {
+			// errgroup doesn't recover, and installer parsers can panic on crafted
+			// input, which would end the process from this goroutine.
+			defer func() {
+				if r := recover(); r != nil {
+					svc.logger.ErrorContext(ctx, "panic processing software package",
+						"request_uuid", requestUUID, "url", p.URL, "panic", fmt.Sprint(r), "stack", string(debug.Stack()))
+					retErr = fmt.Errorf("Couldn't process software package %s: unexpected error.", p.URL)
+				}
+			}()
+
 			// A single failure fails the whole batch, so don't process (and download)
 			// the remaining payloads. With the limit of 1 above, gctx is always
 			// cancelled before the next goroutine starts; in-flight work isn't
@@ -3554,7 +3694,6 @@ func (svc *Service) softwareBatchUpload(
 				Categories:               p.Categories.Value,
 				DisplayName:              p.DisplayName,
 				RollbackVersion:          p.RollbackVersion,
-				AlwaysDownload:           p.AlwaysDownload,
 				Configuration:            p.Configuration,
 			}
 
@@ -3744,7 +3883,7 @@ func (svc *Service) softwareBatchUpload(
 							// Cross-team fallback: another team may already have this URL cached.
 							existing, lookupErr = svc.ds.GetInstallerByTeamAndURL(ctx, nil, p.URL)
 							if lookupErr != nil {
-								svc.logger.WarnContext(ctx, "cross-team conditional download lookup failed, will download normally", "url", p.URL, "err", lookupErr)
+								svc.logger.WarnContext(ctx, "cross-fleet conditional download lookup failed, will download normally", "url", p.URL, "err", lookupErr)
 							}
 						}
 						if lookupErr == nil && existing != nil && existing.StorageID != "" &&
@@ -3894,6 +4033,12 @@ func (svc *Service) softwareBatchUpload(
 				if !fmaVersionCached && installer.Version == "latest" && installer.InstallerFile != nil {
 					meta, err := file.ExtractInstallerMetadata(installer.InstallerFile)
 					if err != nil {
+						if errors.Is(err, file.ErrInvalidInstaller) {
+							return &fleet.BadRequestError{
+								Message:     "Uploaded file is not a valid installer package.",
+								InternalErr: ctxerr.Wrap(ctx, err, "extracting installer metadata"),
+							}
+						}
 						return ctxerr.Wrap(ctx, err, "extracting installer metadata")
 					}
 
@@ -3922,20 +4067,29 @@ func (svc *Service) softwareBatchUpload(
 
 			var ext string
 			if installer.FleetMaintainedAppID == nil && installer.InstallerFile != nil {
+				// Check the pin before parsing, so bytes that aren't the pinned
+				// installer never reach the parsers.
+				if p.SHA256 != "" {
+					gotHash, err := file.SHA256FromTempFileReader(installer.InstallerFile)
+					if err != nil {
+						return ctxerr.Wrap(ctx, err, "hashing downloaded installer")
+					}
+					if gotHash != p.SHA256 {
+						return fmt.Errorf("downloaded installer hash does not match provided hash for installer with url %s", p.URL)
+					}
+				}
+
 				ext, err = svc.addMetadataToSoftwarePayload(ctx, installer, true)
 				if err != nil {
 					return err
 				}
-
-				if p.SHA256 != "" && p.SHA256 != installer.StorageID {
-					// this isn't the specified installer, so return an error
-					return fmt.Errorf("downloaded installer hash does not match provided hash for installer with url %s", p.URL)
-				}
 			}
 
-			// Managed app configuration is only supported for iOS / iPadOS in-house apps.
+			// Managed app configuration is only supported for in-house apps.
 			if installer.Extension != "ipa" {
 				installer.Configuration = nil
+			} else if err := validateSelfServiceSupported(fleet.InstallableDevicePlatform(installer.Platform), installer.SelfService); err != nil {
+				return fmt.Errorf("Couldn't edit software. %s: %w", installer.Filename, err)
 			}
 
 			switch {
@@ -3971,12 +4125,13 @@ func (svc *Service) softwareBatchUpload(
 				return errors.New(`Couldn't edit software. "setup_experience" cannot be used for macOS software if "macos_manual_agent_install" is enabled.`)
 			}
 
-			// The bare setup_experience boolean on an .ipa defaults to iOS (see
-			// yaml-files.md). Pin it to an explicit platform list so the
-			// selection doesn't ride on whichever of the app's two rows the
-			// hash lookup happened to return as the base payload.
+			// The bare setup_experience boolean on an .ipa defaults to iOS for an
+			// iOS app and means tvOS for a tvOS app (see yaml-files.md). Pin it to
+			// an explicit platform list so the selection doesn't ride on
+			// whichever of an iOS app's two rows the hash lookup happened to
+			// return as the base payload.
 			installer.SetupExperiencePlatforms = setupExperiencePlatformsForBareIPABoolean(
-				installer.Extension, installer.SetupExperiencePlatforms, installer.InstallDuringSetup)
+				installer.Extension, installer.Platform, installer.SetupExperiencePlatforms, installer.InstallDuringSetup)
 
 			// Canonicalize and reject platforms incompatible with the
 			// installer's extension before the batch reaches the datastore.
@@ -3984,7 +4139,7 @@ func (svc *Service) softwareBatchUpload(
 			// experience state — including the native platform, which
 			// overrides whatever setup_experience said on the same payload.
 			if installer.SetupExperiencePlatforms != nil {
-				normalized, err := normalizeSetupExperiencePlatforms(*installer.SetupExperiencePlatforms, installer.Extension)
+				normalized, err := normalizeSetupExperiencePlatforms(*installer.SetupExperiencePlatforms, installer.Extension, installer.Platform)
 				if err != nil {
 					return fmt.Errorf("Couldn't edit software. %s: %s", installer.Filename, err.Error())
 				}
@@ -4040,18 +4195,22 @@ func (svc *Service) softwareBatchUpload(
 				installer.Title = installer.Filename
 			}
 
-			// if this is an .ipa and there is no extra installer, create it here
+			// An iOS .ipa also adds the app for the other of iOS and iPadOS, so
+			// create that installer here if it isn't there. A tvOS .ipa is tvOS only.
 			if installer.Extension == "ipa" && len(extraInstallers) == 0 {
-				extraPayload := *installer
+				var otherPlatform fleet.InstallableDevicePlatform
 				switch installer.Platform {
 				case string(fleet.IOSPlatform):
-					extraPayload.Platform = string(fleet.IPadOSPlatform)
-					extraPayload.Source = "ipados_apps"
+					otherPlatform = fleet.IPadOSPlatform
 				case string(fleet.IPadOSPlatform):
-					extraPayload.Platform = string(fleet.IOSPlatform)
-					extraPayload.Source = "ios_apps"
+					otherPlatform = fleet.IOSPlatform
 				}
-				extraInstallers = append(extraInstallers, &extraPayload)
+				if otherPlatform != "" {
+					extraPayload := *installer
+					extraPayload.Platform = string(otherPlatform)
+					extraPayload.Source = fleet.AppleSoftwareSourceForPlatform(string(otherPlatform))
+					extraInstallers = append(extraInstallers, &extraPayload)
+				}
 			}
 			if installer.Extension == "ipa" {
 				// Derive the per-platform selection for every fanned-out payload —
@@ -4091,18 +4250,38 @@ func (svc *Service) softwareBatchUpload(
 	// delete): the installers on the team whose title matches no incoming
 	// payload, mirroring the title-based deletion in ds.BatchSetSoftwareInstallers.
 	incoming := make([]fleet.SoftwareTitleIdentifier, 0, len(installers))
+	var uploads []*fleet.UploadSoftwareInstallerPayload
 	for _, payloadWithExtras := range installers {
 		for _, p := range append([]*fleet.UploadSoftwareInstallerPayload{payloadWithExtras.UploadSoftwareInstallerPayload}, payloadWithExtras.ExtraInstallers...) {
 			incoming = append(incoming, fleet.SoftwareTitleIdentifier{
 				UniqueIdentifier: p.UniqueIdentifier(),
 				Source:           p.Source,
 			})
+			uploads = append(uploads, p)
 		}
 	}
 	deletedPackages, err := svc.ds.GetSoftwareInstallersPendingDeletion(ctx, teamID, incoming)
 	if err != nil {
 		batchErr = fmt.Errorf("computing software packages pending deletion: %w", err)
 		return
+	}
+	if len(deletedPackages) > 0 {
+		// The apply resolves a payload by bundle id or upgrade code, else by name, so it can keep a
+		// title whose unique identifier differs from the payload's, which the match above does not see.
+		var keptTitleIDs []uint
+		for _, p := range uploads {
+			titleID, err := svc.ds.GetExistingSoftwareInstallerTitleID(ctxdb.RequirePrimary(ctx, true), p)
+			switch {
+			case err == nil:
+				keptTitleIDs = append(keptTitleIDs, titleID)
+			case !fleet.IsNotFound(err):
+				batchErr = fmt.Errorf("resolving software title for %q: %w", p.Filename, err)
+				return
+			}
+		}
+		deletedPackages = slices.DeleteFunc(deletedPackages, func(d fleet.DeletedSoftwarePackage) bool {
+			return slices.Contains(keptTitleIDs, d.TitleID)
+		})
 	}
 	if len(deletedPackages) > 0 {
 		deletedJSON, err := json.Marshal(deletedPackages)
@@ -4177,7 +4356,7 @@ func (svc *Service) softwareBatchUpload(
 		if err := svc.ds.ReconcileWindowsMaintainedAppSoftwareTitles(ctx); err != nil {
 			svc.logger.WarnContext(
 				ctx, "reconciling Windows software titles after a software batch",
-				"team_id", teamID,
+				"fleet_id", teamIDForLog(teamID),
 				"err", err,
 			)
 		}
@@ -4482,7 +4661,7 @@ func (svc *Service) selfServiceInstallSoftwareTitle(ctx context.Context, host *f
 				Message: "Software title is not available through self-service",
 				InternalErr: ctxerr.NewWithData(
 					ctx, "software title not available through self-service",
-					map[string]any{"host_id": host.ID, "team_id": host.TeamID, "title_id": softwareTitleID},
+					map[string]any{"host_id": host.ID, "fleet_id": host.TeamID, "title_id": softwareTitleID},
 				),
 			}
 		}
@@ -4505,7 +4684,7 @@ func (svc *Service) selfServiceInstallSoftwareTitle(ctx context.Context, host *f
 					Message: fmt.Sprintf("Package (%s) can be installed only on %s hosts.", ext, humanReadableRequiredPlatforms(ext, requiredPlatform)),
 					InternalErr: ctxerr.WrapWithData(
 						ctx, err, "invalid host platform for requested installer",
-						map[string]any{"host_id": host.ID, "team_id": host.TeamID, "title_id": softwareTitleID},
+						map[string]any{"host_id": host.ID, "fleet_id": host.TeamID, "title_id": softwareTitleID},
 					),
 				}
 			}
@@ -4543,13 +4722,13 @@ func (svc *Service) selfServiceInstallSoftwareTitle(ctx context.Context, host *f
 			Message: "Software title is not available through self-service",
 			InternalErr: ctxerr.NewWithData(
 				ctx, "software title not available through self-service",
-				map[string]any{"host_id": host.ID, "team_id": host.TeamID, "title_id": softwareTitleID},
+				map[string]any{"host_id": host.ID, "fleet_id": host.TeamID, "title_id": softwareTitleID},
 			),
 		}
 	}
 
 	platform := host.FleetPlatform()
-	mobileAppleDevice := fleet.InstallableDevicePlatform(platform) == fleet.IOSPlatform || fleet.InstallableDevicePlatform(platform) == fleet.IPadOSPlatform
+	mobileAppleDevice := fleet.IsAppleMDMOnlyPlatform(platform)
 
 	_, err = svc.installSoftwareFromVPP(ctx, host, vppApp, mobileAppleDevice || fleet.InstallableDevicePlatform(platform) == fleet.MacOSPlatform, fleet.HostSoftwareInstallOptions{
 		SelfService: true,
@@ -4608,7 +4787,7 @@ func (svc *Service) selfServiceInstallInHouseApp(ctx context.Context, host *flee
 				Message: "Couldn't install software. Software title is not available for install. Please add software package or App Store app to install.",
 				InternalErr: ctxerr.WrapWithData(
 					ctx, err, "couldn't find an installer, VPP app or in-house app for software title",
-					map[string]any{"host_id": host.ID, "team_id": host.TeamID, "title_id": softwareTitleID},
+					map[string]any{"host_id": host.ID, "fleet_id": host.TeamID, "title_id": softwareTitleID},
 				),
 			}
 		}
@@ -4620,7 +4799,7 @@ func (svc *Service) selfServiceInstallInHouseApp(ctx context.Context, host *flee
 			Message: "Software title is not available through self-service",
 			InternalErr: ctxerr.NewWithData(
 				ctx, "software title not available through self-service",
-				map[string]any{"host_id": host.ID, "team_id": host.TeamID, "title_id": softwareTitleID},
+				map[string]any{"host_id": host.ID, "fleet_id": host.TeamID, "title_id": softwareTitleID},
 			),
 		}
 	}
@@ -5016,74 +5195,11 @@ func (svc *Service) resolveFirstAddedInScopeAppStoreApp(ctx context.Context, hos
 	return vppApp, true, nil
 }
 
-func (svc *Service) deleteAppStoreAppVersions(ctx context.Context, teamID *uint, versions []*fleet.VPPAppStoreApp, versionsToDelete []*fleet.VPPAppStoreApp) error {
-	versionIDsToDelete := make(map[uint]struct{}, len(versionsToDelete))
-	for _, version := range versionsToDelete {
-		versionIDsToDelete[version.VPPAppsTeamsID] = struct{}{}
-	}
-
-	// Collect the Android hosts before the delete, the worker can't read the scope of a deleted version
-	androidHostsToUninstall := make(map[string]string)
-	androidHostsByNextVersionID := make(map[uint]map[string]string)
-	if versions[0].Platform == fleet.AndroidPlatform {
-		// Walk the versions in id order, the first version that includes a host is its version
-		seenHosts := make(map[string]struct{})
-		for _, version := range versions {
-			hosts, err := svc.ds.GetIncludedHostUUIDMapForAppStoreApp(ctx, version.VPPAppsTeamsID)
-			if err != nil {
-				return ctxerr.Wrap(ctx, err, "delete app store app: getting android hosts in scope")
-			}
-			_, deletingVersion := versionIDsToDelete[version.VPPAppsTeamsID]
-			for hostUUID, policyID := range hosts {
-				_, seen := seenHosts[hostUUID]
-				if !seen {
-					seenHosts[hostUUID] = struct{}{}
-					// Uninstall the app from a host whose version is deleted, unless a later version that isn't deleted includes it
-					if deletingVersion {
-						androidHostsToUninstall[hostUUID] = policyID
-					}
-					continue
-				}
-
-				// Send the configuration of the first remaining version that includes a host whose version is deleted
-				_, waitingForNextVersion := androidHostsToUninstall[hostUUID]
-				if !waitingForNextVersion || deletingVersion {
-					continue
-				}
-				delete(androidHostsToUninstall, hostUUID)
-				if androidHostsByNextVersionID[version.VPPAppsTeamsID] == nil {
-					androidHostsByNextVersionID[version.VPPAppsTeamsID] = make(map[string]string)
-				}
-				androidHostsByNextVersionID[version.VPPAppsTeamsID][hostUUID] = policyID
-			}
-		}
-	}
-
+func (svc *Service) deleteAppStoreAppVersions(ctx context.Context, teamID *uint, versionsToDelete []*fleet.VPPAppStoreApp) error {
 	for _, version := range versionsToDelete {
 		err := svc.deleteVPPApp(ctx, teamID, version)
 		if err != nil {
 			return err
-		}
-	}
-
-	if len(androidHostsToUninstall) == 0 && len(androidHostsByNextVersionID) == 0 {
-		return nil
-	}
-
-	enterprise, err := svc.ds.GetEnterprise(ctx)
-	if err != nil {
-		return &fleet.BadRequestError{Message: "Android MDM is not enabled", InternalErr: err}
-	}
-	if len(androidHostsToUninstall) > 0 {
-		err = worker.QueueMakeAndroidAppUnavailableJob(ctx, svc.ds, svc.logger, versions[0].AdamID, androidHostsToUninstall, enterprise.Name(), svc.config.MDM.AndroidBatchSize)
-		if err != nil {
-			return ctxerr.Wrap(ctx, err, "enqueuing job to make android app unavailable")
-		}
-	}
-	for nextVersionID, movedHosts := range androidHostsByNextVersionID {
-		err = worker.QueueMakeAndroidAppAvailableForHostsJob(ctx, svc.ds, versions[0].AdamID, nextVersionID, movedHosts, enterprise.Name(), svc.config.MDM.AndroidBatchSize)
-		if err != nil {
-			return ctxerr.Wrap(ctx, err, "enqueuing job to send the next version's configuration")
 		}
 	}
 	return nil

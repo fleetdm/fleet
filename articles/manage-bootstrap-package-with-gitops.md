@@ -28,6 +28,8 @@ You can use either:
 
 Repeat this step for every fleet that needs the package.
 
+> **Note:** If Fleet is hosted on GCP Cloud Run, requests to the Fleet server are limited to 32 MiB. To upload a larger bootstrap package, use a Google Cloud Storage (GCS) installer store and turn on [`s3_software_installers_gcs_signed_url`](https://fleetdm.com/docs/configuration/fleet-server-configuration#s-3-software-installers-gcs-signed-url). The Fleet UI and `fleetctl` then upload the package directly to GCS. From the API, use [Create staged upload](https://fleetdm.com/docs/rest-api/rest-api#create-staged-upload) first.
+
 
 ## Get the bootstrap package token
 
@@ -40,14 +42,19 @@ Use the [Get bootstrap package metadata](https://fleetdm.com/docs/rest-api/rest-
 ## Configure your GitOps fleet file
 
 
-In each fleet's YAML configuration file, add the `bootstrap_package` field with the download URL:
+In each fleet's YAML configuration file, set `macos_bootstrap_package` under `controls.setup_experience` to the download URL:
+
 ```yaml
-bootstrap_package: "https://your-fleet-instance.com/api/v1/fleet/bootstrap?token=your-token-here"
+controls:
+  setup_experience:
+    macos_bootstrap_package: "https://your-fleet-instance.com/api/v1/fleet/bootstrap?token=your-token-here"
 ```
 
 Replace `your-fleet-instance.com` with your Fleet instance domain and `your-token-here` with the token from the previous step.
 
-The `bootstrap_package` field accepts any publicly accessible URL, like an S3 bucket. The URL must be a direct link to the .pkg file and reachable without authentication.
+The `macos_bootstrap_package` field accepts any publicly accessible URL, like an S3 bucket. The URL must be a direct link to the .pkg file and reachable without authentication.
+
+By default, Fleet installs the bootstrap package only on hosts that enroll automatically through Apple Business. To also install it on hosts that turn on MDM manually, or on hosts migrating from another MDM, set `macos_enable_bootstrap_package_during_manual_enrollment` or `macos_enable_bootstrap_package_during_migration` to `true` under `controls.setup_experience`.
 
 
 ## More information

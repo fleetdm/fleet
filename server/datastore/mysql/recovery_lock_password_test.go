@@ -15,6 +15,7 @@ import (
 	"github.com/fleetdm/fleet/v4/pkg/optjson"
 	"github.com/fleetdm/fleet/v4/server/fleet"
 	apple_mdm "github.com/fleetdm/fleet/v4/server/mdm/apple"
+	"github.com/fleetdm/fleet/v4/server/ptr"
 	"github.com/fleetdm/fleet/v4/server/test"
 	"github.com/google/uuid"
 	"github.com/jmoiron/sqlx"
@@ -46,6 +47,7 @@ func TestRecoveryLockPassword(t *testing.T) {
 		{"RecoveryLockReadersReturnNotFoundForSoftDeleted", testRecoveryLockReadersReturnNotFoundForSoftDeleted},
 		{"MDMTurnOffSoftDeletesRecoveryLockPassword", testMDMTurnOffSoftDeletesRecoveryLockPassword},
 		{"RecoveryLockPasswordArchive", testRecoveryLockPasswordArchive},
+		{"ClaimHostsForRecoveryLockVerify", testClaimHostsForRecoveryLockVerify},
 	}
 
 	for _, c := range cases {
@@ -1137,6 +1139,9 @@ func testClaimHostsForRecoveryLockClear(t *testing.T, ds *Datastore) {
 		pw := apple_mdm.GenerateRecoveryLockPassword()
 		err = ds.SetHostsRecoveryLockPasswords(ctx, []fleet.HostRecoveryLockPasswordPayload{{HostUUID: host.UUID, Password: pw}})
 		require.NoError(t, err)
+		pending, err = ds.GetPendingRecoveryLock(ctx, host.UUID)
+		require.NoError(t, err)
+		assert.True(t, pending.SetsNewPassword, "first set")
 		markRecoveryLockVerified(t, ds, host.UUID)
 
 		pending, err = ds.GetPendingRecoveryLock(ctx, host.UUID)
@@ -1144,6 +1149,7 @@ func testClaimHostsForRecoveryLockClear(t *testing.T, ds *Datastore) {
 		require.NotNil(t, pending)
 		assert.Equal(t, fleet.MDMOperationTypeInstall, pending.OperationType)
 		assert.True(t, pending.HasCurrentPassword)
+		assert.False(t, pending.SetsNewPassword, "nothing pending once verified")
 
 		// Claim for clear - changes to remove type
 		team.Config.MDM.EnableRecoveryLockPassword = false
@@ -1403,6 +1409,18 @@ func testRecoveryLockRotation(t *testing.T, ds *Datastore) {
 		require.NoError(t, err)
 		require.NotNil(t, pending)
 		assert.NotNil(t, pending.PendingSetCommandUUID)
+		assert.False(t, pending.SetsNewPassword, "a rotation isn't a set")
+	})
+
+	t.Run("a retry of a live row isn't a set", func(t *testing.T) {
+		host := setupHostWithVerifiedPassword(t, "retry-live-host", "retryliveuuid")
+
+		// The cron re-stages a live row after a transient error, e.g. on a rotation.
+		require.NoError(t, ds.SetHostsRecoveryLockPasswords(ctx, []fleet.HostRecoveryLockPasswordPayload{{HostUUID: host.UUID, Password: apple_mdm.GenerateRecoveryLockPassword()}}))
+		pending, err := ds.GetPendingRecoveryLock(ctx, host.UUID)
+		require.NoError(t, err)
+		require.NotNil(t, pending)
+		assert.False(t, pending.SetsNewPassword)
 	})
 
 	t.Run("InitiateRecoveryLockRotation rejects if already pending", func(t *testing.T) {
@@ -1907,6 +1925,23 @@ func testRecoveryLockResetOnMDMReEnrollment(t *testing.T, ds *Datastore) {
 		require.NotNil(t, row)
 		assert.True(t, row.Deleted)
 		assert.True(t, row.HasPassword, "encrypted_password preserved for diagnostics")
+
+		// The set after re-enrollment keeps the last known password as current, and is still a set.
+		require.NoError(t, ds.SetHostsRecoveryLockPasswords(ctx, []fleet.HostRecoveryLockPasswordPayload{{HostUUID: host.UUID, Password: apple_mdm.GenerateRecoveryLockPassword()}}))
+		pending, err := ds.GetPendingRecoveryLock(ctx, host.UUID)
+		require.NoError(t, err)
+		require.NotNil(t, pending)
+		assert.True(t, pending.HasCurrentPassword)
+		assert.True(t, pending.SetsNewPassword)
+
+		// Re-staging the current password (the upgrade repair of a failed rotation) confirms nothing new.
+		ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+			_, err := q.ExecContext(ctx, `UPDATE host_recovery_key_passwords SET pending_encrypted_password = encrypted_password WHERE host_uuid = ?`, host.UUID)
+			return err
+		})
+		pending, err = ds.GetPendingRecoveryLock(ctx, host.UUID)
+		require.NoError(t, err)
+		assert.False(t, pending.SetsNewPassword)
 	})
 
 	t.Run("soft-deletes stuck-pending install row (ClearQueue scenario)", func(t *testing.T) {
@@ -2575,4 +2610,66 @@ func testRecoveryLockPasswordArchive(t *testing.T, ds *Datastore) {
 		assert.Equal(t, []string{sent}, archivedPasswords(t, host.UUID),
 			"a deleted host can still be holding a lock Fleet handed it")
 	})
+}
+
+func testClaimHostsForRecoveryLockVerify(t *testing.T, ds *Datastore) {
+	ctx := t.Context()
+
+	setRow := func(hostUUID, status, operationType string, pendingVerify *string, deleted bool) {
+		ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+			_, err := q.ExecContext(ctx, `
+				INSERT INTO host_recovery_key_passwords (host_uuid, encrypted_password, status, operation_type, pending_verify_command_uuid, deleted)
+				VALUES (?, 'pw', ?, ?, ?, ?)`, hostUUID, status, operationType, pendingVerify, deleted)
+			return err
+		})
+	}
+	// left by the upgrade repair: acknowledged, verify not sent
+	setRow("install-awaiting", string(fleet.MDMDeliveryVerifying), string(fleet.MDMOperationTypeInstall), nil, false)
+	setRow("remove-awaiting", string(fleet.MDMDeliveryVerifying), string(fleet.MDMOperationTypeRemove), nil, false)
+	// not for the cron: verify already sent, still waiting on the set, deleted
+	setRow("verify-sent", string(fleet.MDMDeliveryVerifying), string(fleet.MDMOperationTypeInstall), new("verify-1"), false)
+	setRow("set-pending", string(fleet.MDMDeliveryPending), string(fleet.MDMOperationTypeInstall), nil, false)
+	setRow("deleted", string(fleet.MDMDeliveryVerifying), string(fleet.MDMOperationTypeInstall), nil, true)
+
+	pendingVerify := func(hostUUID string) *string {
+		var v *string
+		ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+			return sqlx.GetContext(ctx, q, &v, `SELECT pending_verify_command_uuid FROM host_recovery_key_passwords WHERE host_uuid = ?`, hostUUID)
+		})
+		return v
+	}
+
+	claims, err := ds.ClaimHostsForRecoveryLockVerify(ctx)
+	require.NoError(t, err)
+	require.Len(t, claims, 2)
+	byHost := map[string]fleet.HostRecoveryLockVerifyClaim{}
+	for _, c := range claims {
+		require.NotEmpty(t, c.VerifyCommandUUID)
+		require.Equal(t, c.VerifyCommandUUID, ptr.ValOrZero(pendingVerify(c.HostUUID)), "the claim records the command it hands out")
+		byHost[c.HostUUID] = c
+	}
+	require.Equal(t, fleet.MDMOperationTypeInstall, byHost["install-awaiting"].OperationType)
+	require.Equal(t, fleet.MDMOperationTypeRemove, byHost["remove-awaiting"].OperationType)
+	require.NotEqual(t, byHost["install-awaiting"].VerifyCommandUUID, byHost["remove-awaiting"].VerifyCommandUUID)
+	require.Equal(t, "verify-1", ptr.ValOrZero(pendingVerify("verify-sent")))
+	require.Nil(t, pendingVerify("set-pending"))
+	require.Nil(t, pendingVerify("deleted"))
+
+	// claimed hosts aren't claimed again
+	claims, err = ds.ClaimHostsForRecoveryLockVerify(ctx)
+	require.NoError(t, err)
+	require.Empty(t, claims)
+
+	// unclaiming needs the command the claim handed out
+	claimed := byHost["install-awaiting"].VerifyCommandUUID
+	require.NoError(t, ds.UnclaimHostForRecoveryLockVerify(ctx, "install-awaiting", "other"))
+	require.Equal(t, claimed, ptr.ValOrZero(pendingVerify("install-awaiting")))
+	require.NoError(t, ds.UnclaimHostForRecoveryLockVerify(ctx, "install-awaiting", claimed))
+	require.Nil(t, pendingVerify("install-awaiting"))
+
+	claims, err = ds.ClaimHostsForRecoveryLockVerify(ctx)
+	require.NoError(t, err)
+	require.Len(t, claims, 1)
+	require.Equal(t, "install-awaiting", claims[0].HostUUID)
+	require.NotEqual(t, claimed, claims[0].VerifyCommandUUID)
 }

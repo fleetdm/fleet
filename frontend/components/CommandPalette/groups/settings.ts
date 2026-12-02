@@ -224,7 +224,14 @@ const buildSettingsItems = (ctx: ICommandPaletteContext): ICommandItem[] => {
                 id: "settings-int-conditional-access",
                 label: "Conditional access",
                 path: paths.ADMIN_INTEGRATIONS_CONDITIONAL_ACCESS,
-                keywords: ["okta", "entra", "intune", "zero trust"],
+                keywords: [
+                  "okta",
+                  "entra",
+                  "intune",
+                  "google",
+                  "context-aware access",
+                  "zero trust",
+                ],
               },
             ]
           : []),
@@ -249,7 +256,6 @@ const buildSettingsItems = (ctx: ICommandPaletteContext): ICommandItem[] => {
             group: "Settings" as const,
             path: paths.ADMIN_FLEETS,
             keywords: [
-              "teams",
               "groups",
               "add fleet",
               "create fleet",

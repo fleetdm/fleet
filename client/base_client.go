@@ -12,7 +12,6 @@ import (
 	"net/http"
 	"net/url"
 	"os"
-	"path"
 	"path/filepath"
 	"strings"
 	"sync/atomic"
@@ -47,6 +46,8 @@ type BaseClient struct {
 	// This list is given when the client is instantiated and shouldn't be
 	// modified afterwards.
 	ClientCapabilities fleet.CapabilityMap
+
+	idleConnCloser interface{ CloseIdleConnections() }
 }
 
 // ParseResponse processes the status code and parses the response body.
@@ -116,17 +117,30 @@ func (bc *BaseClient) ParseResponse(verb, path string, response *http.Response, 
 	return nil
 }
 
+// URL builds the URL for reqPath on the Fleet server. reqPath must be escaped: callers wrap each dynamic segment with
+// url.PathEscape, which keeps characters like "/" and "%" in a name from being read as path syntax. A reqPath with an invalid
+// escape sequence yields the base URL (see url.URL.JoinPath); use RequestURL to get an error instead.
 func (bc *BaseClient) URL(reqPath, rawQuery string) *url.URL {
-	u := *bc.BaseURL
 	// Preserve any subpath from the base URL (e.g. when Fleet is deployed at
 	// https://host/subpath). A subpath can arrive via either BaseURL.Path
 	// (Orbit and Fleet Desktop, which parse a single --fleet-url) or URLPrefix
 	// (fleetctl, which has a separate --url-prefix config). These two sources
 	// are mutually exclusive by configuration convention; setting both
 	// concatenates them.
-	u.Path = path.Join(bc.BaseURL.Path, bc.URLPrefix, reqPath)
+	//
+	// URLPrefix is configured unescaped, unlike reqPath, so escape it (keeping its "/" separators) before joining.
+	escapedPrefix := (&url.URL{Path: bc.URLPrefix}).EscapedPath()
+	u := bc.BaseURL.JoinPath(escapedPrefix, strings.TrimRight(reqPath, "/"))
 	u.RawQuery = rawQuery
-	return &u
+	return u
+}
+
+// RequestURL is URL for building API requests: it returns an error when reqPath is not validly escaped.
+func (bc *BaseClient) RequestURL(reqPath, rawQuery string) (string, error) {
+	if _, err := url.PathUnescape(reqPath); err != nil {
+		return "", fmt.Errorf("invalid request path %q: %w", reqPath, err)
+	}
+	return bc.URL(reqPath, rawQuery).String(), nil
 }
 
 // SetServerCapabilities updates the server capabilities based on the response
@@ -211,8 +225,10 @@ func NewBaseClient(
 		tlsConfig.RootCAs = rootCAPool
 	}
 
-	httpOpts = append([]fleethttp.ClientOpt{fleethttp.WithNoTimeout(), fleethttp.WithTLSClientConfig(tlsConfig)}, httpOpts...)
+	httpOpts = append([]fleethttp.ClientOpt{fleethttp.WithNoTimeout(), fleethttp.WithTLSClientConfig(tlsConfig), fleethttp.WithoutOTEL()}, httpOpts...)
 	httpClient := fleethttp.NewClient(httpOpts...)
+	// Kept before signerWrapper, whose transport doesn't forward CloseIdleConnections.
+	idleConnCloser, _ := httpClient.Transport.(interface{ CloseIdleConnections() })
 	if signerWrapper != nil {
 		httpClient = signerWrapper(httpClient)
 	}
@@ -224,6 +240,7 @@ func NewBaseClient(
 		URLPrefix:          urlPrefix,
 		ClientCapabilities: capabilities,
 		ServerCapabilities: fleet.CapabilityMap{},
+		idleConnCloser:     idleConnCloser,
 	}
 	return client, nil
 }
@@ -373,6 +390,13 @@ func (pr *progressReader) Read(p []byte) (int, error) {
 // DoHTTPRequest performs an HTTP request using the underlying HTTP client.
 func (bc *BaseClient) DoHTTPRequest(req *http.Request) (*http.Response, error) {
 	return bc.HTTP.Do(req)
+}
+
+// CloseIdleConnections closes the HTTP client's pooled idle connections.
+func (bc *BaseClient) CloseIdleConnections() {
+	if bc.idleConnCloser != nil {
+		bc.idleConnCloser.CloseIdleConnections()
+	}
 }
 
 // GetRawHTTPClient returns the underlying HTTP client for type assertions (e.g., idle connection cleanup).

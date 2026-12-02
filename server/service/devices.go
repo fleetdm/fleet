@@ -167,18 +167,17 @@ type deviceHostDetailResponse struct {
 }
 
 type getDeviceHostResponse struct {
-	Host *deviceHostDetailResponse `json:"host"`
-	// Deprecated: use OrgLogoURLDarkMode.
-	OrgLogoURL string `json:"org_logo_url"`
-	// Deprecated: use OrgLogoURLLightMode.
-	OrgLogoURLLightBackground string                   `json:"org_logo_url_light_background"`
-	OrgLogoURLDarkMode        string                   `json:"org_logo_url_dark_mode"`
-	OrgLogoURLLightMode       string                   `json:"org_logo_url_light_mode"`
-	SelfService               bool                     `json:"self_service"`
-	OrgContactURL             string                   `json:"org_contact_url"`
-	Err                       error                    `json:"error,omitempty"`
-	License                   fleet.LicenseInfo        `json:"license"`
-	GlobalConfig              fleet.DeviceGlobalConfig `json:"global_config"`
+	Host                *deviceHostDetailResponse `json:"host"`
+	OrgLogoURLDarkMode  string                    `json:"org_logo_url_dark_mode"`
+	OrgLogoURLLightMode string                    `json:"org_logo_url_light_mode"`
+	SelfService         bool                      `json:"self_service"`
+	OrgContactURL       string                    `json:"org_contact_url"`
+	Err                 error                     `json:"error,omitempty"`
+	License             fleet.LicenseInfo         `json:"license"`
+	GlobalConfig        fleet.DeviceGlobalConfig  `json:"global_config"`
+	// GoogleConditionalAccessSignInRequired tells the Self-service web clip to ask the
+	// Google status route for a sign-in URL.
+	GoogleConditionalAccessSignInRequired bool `json:"google_conditional_access_sign_in_required"`
 }
 
 func (r getDeviceHostResponse) Error() error { return r.Err }
@@ -230,12 +229,13 @@ func getDeviceHostEndpoint(ctx context.Context, request interface{}, svc fleet.S
 		return getDeviceHostResponse{Err: err}, nil
 	}
 
-	// Scrub sensitive data from the host response for iOS and iPadOS devices
+	// Scrub sensitive data from the host response for MDM-only Apple devices
 	if authzCtx, ok := authz.FromContext(ctx); ok && authzCtx.AuthnMethod() == authz.AuthnDeviceURL {
-		if host.Platform == "ios" || host.Platform == "ipados" {
+		if fleet.IsAppleMDMOnlyPlatform(host.Platform) {
 			resp.HardwareSerial = ""
 			resp.UUID = ""
 			resp.PrimaryMac = ""
+			resp.GoogleDeviceID = nil
 			resp.TeamName = nil
 			resp.MDM.Profiles = nil
 			resp.Labels = nil
@@ -292,6 +292,11 @@ func getDeviceHostEndpoint(ctx context.Context, request interface{}, svc fleet.S
 		}
 	}
 
+	googleSignInRequired, err := svc.GoogleConditionalAccessSignInRequired(ctx, host)
+	if err != nil {
+		return getDeviceHostResponse{Err: ctxerr.Wrap(ctx, err, "getting google conditional access sign-in state")}, nil
+	}
+
 	deviceGlobalConfig := fleet.DeviceGlobalConfig{
 		MDM: fleet.DeviceGlobalMDMConfig{
 			// TODO(mna): It currently only returns the Apple enabled and configured,
@@ -319,17 +324,17 @@ func getDeviceHostEndpoint(ctx context.Context, request interface{}, svc fleet.S
 		resp.Policies = nil
 	}
 
-	return getDeviceHostResponse{
-		Host:                      deviceHost,
-		OrgLogoURL:                ac.OrgInfo.OrgLogoURL,
-		OrgLogoURLLightBackground: ac.OrgInfo.OrgLogoURLLightBackground,
-		OrgLogoURLDarkMode:        ac.OrgInfo.OrgLogoURLDarkMode,
-		OrgLogoURLLightMode:       ac.OrgInfo.OrgLogoURLLightMode,
-		OrgContactURL:             ac.OrgInfo.ContactURL,
-		License:                   *license,
-		GlobalConfig:              deviceGlobalConfig,
-		SelfService:               hasSelfService,
-	}, nil
+	deviceResp := getDeviceHostResponse{
+		Host:                deviceHost,
+		OrgLogoURLDarkMode:  ac.OrgInfo.OrgLogoURLDarkMode,
+		OrgLogoURLLightMode: ac.OrgInfo.OrgLogoURLLightMode,
+		OrgContactURL:       ac.OrgInfo.ContactURL,
+		License:             *license,
+		GlobalConfig:        deviceGlobalConfig,
+		SelfService:         hasSelfService,
+	}
+	deviceResp.GoogleConditionalAccessSignInRequired = googleSignInRequired
+	return deviceResp, nil
 }
 
 func (svc *Service) GetHostDEPAssignment(ctx context.Context, host *fleet.Host) (*fleet.HostDEPAssignment, error) {
@@ -890,6 +895,22 @@ func (svc *Service) GetDeviceMDMAppleEnrollmentProfile(ctx context.Context) (*ur
 	host, ok := hostctx.FromContext(ctx)
 	if !ok {
 		return nil, ctxerr.Wrap(ctx, fleet.NewAuthRequiredError("internal error: missing host from request context"))
+	}
+	// this endpoint is only usable by macs
+	if !fleet.IsMacOSPlatform(host.Platform) {
+		return nil, ctxerr.Wrap(ctx, fleet.NewPermissionError("forbidden: manual enrollment is only available for macOS hosts"))
+	}
+
+	if svc.config.MDM.AppleOneTimeEnrollSecrets {
+		// if one time is configured, block already enrolled macs from using this.
+		nanoEnrollment, err := svc.ds.GetNanoMDMEnrollment(ctx, host.UUID)
+		if err != nil && !fleet.IsNotFound(err) {
+			return nil, ctxerr.Wrap(ctx, err, "getting host mdm")
+		}
+
+		if nanoEnrollment != nil && nanoEnrollment.Enabled {
+			return nil, ctxerr.Wrap(ctx, fleet.NewPermissionError("forbidden: host is already MDM enrolled"))
+		}
 	}
 
 	tmSecrets, err := svc.ds.GetEnrollSecrets(ctx, host.TeamID)

@@ -1,4 +1,5 @@
 import React from "react";
+import { useDebouncedCallback } from "use-debounce";
 
 import CustomLink from "components/CustomLink";
 import Editor from "components/Editor";
@@ -10,7 +11,12 @@ import InfoBanner from "components/InfoBanner";
 import { DropdownTargetLabelSelector } from "components/TargetLabelSelector";
 import { ITextFieldProps, TextFieldName } from "hooks/useFormValidation";
 import { ILabelSummary } from "interfaces/label";
-import { IAppStoreAppVersion, SoftwareCategory } from "interfaces/software";
+import { isAppleTV, isIPadOrIPhone } from "interfaces/platform";
+import {
+  IAppStoreAppVersion,
+  isAppleMdmOnlySoftware,
+  SoftwareCategory,
+} from "interfaces/software";
 import { CategoriesSelector } from "pages/SoftwarePage/components/forms/SoftwareOptionsSelector/SoftwareOptionsSelector";
 import {
   CUSTOM_TARGET_OPTIONS,
@@ -47,9 +53,7 @@ export interface IVersionFormData {
 export const EMPTY_XML_SCAFFOLD = "<dict>\n  \n</dict>";
 export const EMPTY_JSON_SCAFFOLD = "{}";
 export const getEmptyConfigScaffold = (platform: string): string =>
-  platform === "ios" || platform === "ipados"
-    ? EMPTY_XML_SCAFFOLD
-    : EMPTY_JSON_SCAFFOLD;
+  isAppleMdmOnlySoftware(platform) ? EMPTY_XML_SCAFFOLD : EMPTY_JSON_SCAFFOLD;
 
 export const DEFAULT_VERSION_FORM_DATA: IVersionFormData = {
   name: "",
@@ -213,9 +217,10 @@ interface IVersionFormFieldsProps {
   commitFields: (changes: Partial<IVersionFormData>) => void;
   getError: (name: string) => string | undefined;
   /** Platform of the title's App Store app. Drives configuration mode
-   * (XML for iOS/iPadOS, JSON for Android) and gates the auto-update
-   * and self-service sections (iOS/iPadOS only). */
-  platform: "ios" | "ipados" | "android" | string;
+   * (XML for iOS/iPadOS/tvOS, JSON for Android) and gates the auto-update
+   * section (iOS/iPadOS/tvOS) and the self-service section (iOS/iPadOS only:
+   * an Apple TV has no end user surface to install from). */
+  platform: "ios" | "ipados" | "tvos" | "android" | string;
   /** Display name of the app, used in the auto-update help text. */
   appDisplayName: string;
   labels: ILabelSummary[];
@@ -227,6 +232,9 @@ interface IVersionFormFieldsProps {
    * button (iOS/iPadOS when self-service is on). Opens the title-level
    * self-service preview modal. */
   onClickPreviewEndUserExperience: () => void;
+  /** Android web apps hold a single version: hide Name, Configuration, and
+   * the multiple-versions targeting banner. */
+  isWebApp?: boolean;
   /** When true, every control is disabled and removed from the tab order
    * (text inputs, Editor via `readOnly`, Slider, Checkbox, radios, label
    * dropdown, category checkboxes). */
@@ -243,10 +251,39 @@ const VersionFormFields = ({
   labels,
   teamId,
   onClickPreviewEndUserExperience,
+  isWebApp = false,
   disabled = false,
 }: IVersionFormFieldsProps) => {
-  const isIosOrIpados = platform === "ios" || platform === "ipados";
-  const editorMode = isIosOrIpados ? "xml" : "json";
+  const isAppleApp = isAppleMdmOnlySoftware(platform);
+  const supportsSelfService = isIPadOrIPhone(platform);
+  // tvOS has no self-service toggle, so its categories are always editable.
+  const showCategories =
+    isAppleTV(platform) || (supportsSelfService && formData.selfService);
+  const editorMode = isAppleApp ? "xml" : "json";
+
+  const configFieldProps = getTextFieldProps("configuration");
+
+  // 3s pause after the last keystroke surfaces the configuration error
+  // without flashing mid-edit, matching the SQL editor's behavior. Blur and
+  // submit still validate immediately via useFormValidation.
+  const debounceValidateConfig = useDebouncedCallback(() => {
+    configFieldProps.onBlur();
+  }, 3000);
+
+  const onChangeConfiguration = (value: string) => {
+    configFieldProps.onChange(value);
+    // Clear any existing error immediately; the 3s debounce re-adds it if
+    // the content is still invalid once the user stops typing.
+    configFieldProps.onFocus();
+    debounceValidateConfig();
+  };
+
+  const onBlurConfiguration = () => {
+    // Blur-time validation runs now; drop the pending debounced copy so it
+    // can't fire after the user refocuses and clears the error.
+    debounceValidateConfig.cancel();
+    configFieldProps.onBlur();
+  };
 
   const onSelectCategory = ({
     name,
@@ -274,15 +311,19 @@ const VersionFormFields = ({
     });
   };
 
+  const configHelpSentence = isAppleApp
+    ? "Updating the configuration will update the app on all hosts in scope."
+    : "Customize end user experience, grant permissions, or enable auto updates. Changes update the app on all hosts in scope.";
+
   const configHelpText = (
     <>
-      Updating the configuration will update the app on all hosts in scope.{" "}
+      {configHelpSentence}{" "}
       <CustomLink
         newTab
         text="Learn more"
         url={`${LEARN_MORE_ABOUT_BASE_LINK}/${
-          isIosOrIpados
-            ? "ios-software-managed-configuration"
+          isAppleApp
+            ? "app-managed-configuration"
             : "android-software-managed-configuration"
         }`}
       />
@@ -291,24 +332,30 @@ const VersionFormFields = ({
 
   return (
     <div className={baseClass}>
-      <InputField
-        {...getTextFieldProps("name")}
-        label="Name"
-        placeholder="e.g. Production"
-        autofocus
-        inputOptions={{ maxLength: 255 }}
-        disabled={disabled}
-      />
+      {!isWebApp && (
+        <>
+          <InputField
+            {...getTextFieldProps("name")}
+            label="Name"
+            placeholder="e.g. Production"
+            autofocus
+            inputOptions={{ maxLength: 255 }}
+            disabled={disabled}
+          />
 
-      <Editor
-        {...getTextFieldProps("configuration")}
-        label="Configuration"
-        mode={editorMode}
-        helpText={configHelpText}
-        readOnly={disabled}
-      />
+          <Editor
+            {...configFieldProps}
+            onChange={onChangeConfiguration}
+            onBlur={onBlurConfiguration}
+            label="Configuration"
+            mode={editorMode}
+            helpText={configHelpText}
+            readOnly={disabled}
+          />
+        </>
+      )}
 
-      {isIosOrIpados && (
+      {supportsSelfService && (
         <Slider
           value={formData.selfService}
           onChange={() => commitFields({ selfService: !formData.selfService })}
@@ -318,11 +365,14 @@ const VersionFormFields = ({
         />
       )}
 
-      {isIosOrIpados && formData.selfService && (
+      {showCategories && (
         <CategoriesSelector
           onSelectCategory={onSelectCategory}
           selectedCategories={formData.categories}
-          onClickPreviewEndUserExperience={onClickPreviewEndUserExperience}
+          // The preview shows self-service, which tvOS doesn't have.
+          onClickPreviewEndUserExperience={
+            isAppleTV(platform) ? undefined : onClickPreviewEndUserExperience
+          }
           teamId={teamId}
           label="Category"
           previewButtonLabel="View end user experience"
@@ -330,7 +380,7 @@ const VersionFormFields = ({
         />
       )}
 
-      {isIosOrIpados && (
+      {isAppleApp && (
         <FormField name="auto-updates" label="Auto updates">
           <div className={`${baseClass}__auto-updates`}>
             <p className={`${baseClass}__auto-updates-help`}>
@@ -382,10 +432,19 @@ const VersionFormFields = ({
         error={getError("labelTargets")}
         disableOptions={disabled}
         labelInfoBanner={
-          <InfoBanner icon="info-outline">
-            If multiple versions target the same host, Fleet will deploy the one
-            that was added first.
-          </InfoBanner>
+          isWebApp ? undefined : (
+            <InfoBanner icon="info">
+              If multiple versions target the same host, Fleet will deploy the
+              one that was added first.
+              <br />
+              Want to roll out a new version to multiple hosts?{" "}
+              <CustomLink
+                url={`${LEARN_MORE_ABOUT_BASE_LINK}/roll-out-new-package-version`}
+                text="Learn how"
+                newTab
+              />
+            </InfoBanner>
+          )
         }
       />
     </div>

@@ -8,7 +8,6 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
-	"slices"
 	"strings"
 	"time"
 
@@ -203,7 +202,7 @@ func (svc *Service) Login(ctx context.Context, email, password string, supportsE
 		return nil, nil, fleet.NewAuthFailedError("user not found")
 	}
 	if err != nil {
-		return nil, nil, fleet.NewAuthFailedError(err.Error())
+		return nil, nil, loginDatastoreError(ctx, err, "get user by email")
 	}
 
 	if err = user.ValidatePassword(password); err != nil {
@@ -249,9 +248,9 @@ func (svc *Service) Login(ctx context.Context, email, password string, supportsE
 		}
 	}
 
-	session, err := svc.makeSession(ctx, user.ID)
+	session, err := svc.ds.NewSession(ctx, user.ID, svc.config.Session.KeySize)
 	if err != nil {
-		return nil, nil, fleet.NewAuthFailedError(err.Error())
+		return nil, nil, loginDatastoreError(ctx, err, "make session")
 	}
 
 	if err := svc.NewActivity(
@@ -263,8 +262,14 @@ func (svc *Service) Login(ctx context.Context, email, password string, supportsE
 	return user, session, nil
 }
 
-func (svc *Service) makeSession(ctx context.Context, userID uint) (*fleet.Session, error) {
-	return svc.ds.NewSession(ctx, userID, svc.config.Session.KeySize)
+// loginDatastoreError keeps the cause out of the error chain because the error
+// encoder answers a *net.OpError with its text, which includes the database
+// address.
+func loginDatastoreError(ctx context.Context, err error, msg string) error {
+	if errors.Is(err, context.Canceled) {
+		return ctxerr.Wrap(ctx, err, msg)
+	}
+	return ctxerr.Wrap(ctx, fleet.NewAuthUnavailableError(err.Error()), msg)
 }
 
 func (svc *Service) GetSessionDuration(ctx context.Context) time.Duration {
@@ -411,7 +416,9 @@ func setSSOCookie(w http.ResponseWriter, sessionID string, cookieDurationSeconds
 		MaxAge:   cookieDurationSeconds,
 		Secure:   cookieSecure,
 		HttpOnly: true,
-		// SameSite: Strict or Lax do not work with SSO.
+		// Must ride the IdP's cross-site POST to the callback. Strict or Lax block it, and
+		// unset lets Chrome drop it once the IdP step takes over ~2 minutes.
+		SameSite: http.SameSiteNoneMode,
 	})
 }
 
@@ -423,6 +430,7 @@ func deleteSSOCookie(w http.ResponseWriter) {
 		MaxAge:   -1,
 		Secure:   cookieSecure,
 		HttpOnly: true,
+		SameSite: http.SameSiteNoneMode,
 	})
 }
 
@@ -469,6 +477,25 @@ func initiateSSOEndpoint(ctx context.Context, request interface{}, svc fleet.Ser
 	}, nil
 }
 
+// validateSSORelayURL accepts only a path on the Fleet origin. The relay URL is
+// stored and then sent to the browser after the IdP callback, so a scheme, a
+// host, or a protocol-relative prefix (`//` or `/\`) would redirect the
+// just-signed-in user off-site.
+func validateSSORelayURL(relayURL string) error {
+	if relayURL == "" {
+		return nil
+	}
+	u, err := url.Parse(relayURL)
+	if err != nil {
+		return badRequest("invalid sso redirect url")
+	}
+	if u.Scheme != "" || u.Host != "" || u.User != nil ||
+		!strings.HasPrefix(relayURL, "/") || strings.HasPrefix(relayURL, "//") || strings.HasPrefix(relayURL, `/\`) {
+		return badRequest("sso redirect url must be a relative path")
+	}
+	return nil
+}
+
 // InitiateSSO initiates a Single Sign-On flow for a request to visit the
 // protected URL identified by redirectURL. It returns the URL of the identity
 // provider to make a request to to proceed with the authentication via that
@@ -491,12 +518,8 @@ func (svc *Service) InitiateSSO(ctx context.Context, redirectURL string) (sessio
 		return "", 0, "", ctxerr.Wrap(ctx, newSSOError(err, ssoOrgDisabled), "initiate sso")
 	}
 
-	parsedUrl, err := url.Parse(redirectURL)
-	if err != nil {
-		return "", 0, "", ctxerr.Wrap(ctx, badRequest("invalid sso redirect url"))
-	}
-	if slices.Contains([]string{"javascript", "vbscript", "data"}, parsedUrl.Scheme) {
-		return "", 0, "", ctxerr.Wrap(ctx, badRequest("invalid sso redirect url scheme: "+parsedUrl.Scheme))
+	if err := validateSSORelayURL(redirectURL); err != nil {
+		return "", 0, "", ctxerr.Wrap(ctx, err)
 	}
 
 	serverURL := appConfig.ServerSettings.ServerURL
@@ -672,6 +695,8 @@ func makeCallbackSSOEndpoint(urlPrefix string) handlerFunc {
 			status := ssoOtherError
 			if errors.As(err, &ssoErr) {
 				status = ssoErr.code
+			} else if errors.Is(err, sso.ErrSessionNotFound) {
+				status = ssoSessionExpired
 			}
 			// redirect to login page on front end if there was some problem,
 			// errors should still be logged
@@ -830,7 +855,7 @@ func (svc *Service) LoginSSOUser(ctx context.Context, user *fleet.User, redirect
 		}
 	}
 
-	session, err := svc.makeSession(ctx, user.ID)
+	session, err := svc.ds.NewSession(ctx, user.ID, svc.config.Session.KeySize)
 	if err != nil {
 		return nil, ctxerr.Wrap(ctx, err, "make session in sso callback")
 	}
@@ -954,7 +979,7 @@ func (svc *Service) validateSession(ctx context.Context, session *fleet.Session)
 
 	sessionDuration := svc.config.Session.Duration
 	if session.APIOnly != nil && *session.APIOnly {
-		sessionDuration = 0 // make API-only tokens unlimited
+		sessionDuration = 0 // API-only tokens remain unlimited until manual rotation is implemented
 	}
 
 	// duration 0 = unlimited

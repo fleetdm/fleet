@@ -1,8 +1,14 @@
 package service
 
 import (
+	"bytes"
 	"context"
 	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"log/slog"
+	"net"
+	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"strings"
@@ -16,7 +22,10 @@ import (
 	"github.com/fleetdm/fleet/v4/server/datastore/redis/redistest"
 	"github.com/fleetdm/fleet/v4/server/fleet"
 	"github.com/fleetdm/fleet/v4/server/mock"
+	"github.com/fleetdm/fleet/v4/server/platform/endpointer"
+	platform_http "github.com/fleetdm/fleet/v4/server/platform/http"
 	"github.com/fleetdm/fleet/v4/server/ptr"
+	"github.com/fleetdm/fleet/v4/server/sso"
 	"github.com/fleetdm/fleet/v4/server/test"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -329,7 +338,9 @@ func (a *testAuth) AssertionNotOnOrAfter() time.Time { return time.Time{} }
 
 func TestGetSSOUser(t *testing.T) {
 	ds := new(mock.Store)
+	var logs bytes.Buffer
 	opts := &TestServerOpts{
+		Logger: slog.New(slog.NewTextHandler(&logs, nil)),
 		License: &fleet.LicenseInfo{
 			Tier: fleet.TierPremium,
 		},
@@ -375,12 +386,19 @@ func TestGetSSOUser(t *testing.T) {
 					{Value: "admin"},
 				},
 			},
+			{
+				Name: "FLEET_JIT_USER_ROLE_TEAM_1",
+				Values: []fleet.SAMLAttributeValue{
+					{Value: "observer"},
+				},
+			},
 		},
 	}
 
 	// Test SSO login with a non-existent user.
 	_, err := svc.GetSSOUser(ctx, auth)
 	require.NoError(t, err)
+	require.Contains(t, logs.String(), "FLEET_JIT_USER_ROLE_TEAM_1") // warning for the removed attribute
 
 	require.NotNil(t, newUser)
 	require.NotNil(t, newUser.GlobalRole)
@@ -408,10 +426,12 @@ func TestGetSSOUser(t *testing.T) {
 		return newUser, nil
 	}
 
+	logs.Reset()
 	_, err = svc.GetSSOUser(ctx, auth)
 	require.NoError(t, err)
 
 	require.False(t, ds.SaveUserFuncInvoked)
+	require.Contains(t, logs.String(), "FLEET_JIT_USER_ROLE_TEAM_1")
 
 	// (2) Test SSO login with the same user with roles updated in its attributes.
 
@@ -428,7 +448,7 @@ func TestGetSSOUser(t *testing.T) {
 
 	auth.assertionAttributes = []fleet.SAMLAttribute{
 		{
-			Name: "FLEET_JIT_USER_ROLE_TEAM_2",
+			Name: "FLEET_JIT_USER_ROLE_FLEET_2",
 			Values: []fleet.SAMLAttributeValue{
 				{Value: "maintainer"},
 			},
@@ -479,7 +499,7 @@ func TestGetSSOUser(t *testing.T) {
 
 	auth.assertionAttributes = []fleet.SAMLAttribute{
 		{
-			Name: "FLEET_JIT_USER_ROLE_TEAM_2",
+			Name: "FLEET_JIT_USER_ROLE_FLEET_2",
 			Values: []fleet.SAMLAttributeValue{
 				{Value: "admin"},
 			},
@@ -509,7 +529,7 @@ func TestGetSSOUser(t *testing.T) {
 
 	auth.assertionAttributes = []fleet.SAMLAttribute{
 		{
-			Name: "FLEET_JIT_USER_ROLE_TEAM_3",
+			Name: "FLEET_JIT_USER_ROLE_FLEET_3",
 			Values: []fleet.SAMLAttributeValue{
 				{Value: "maintainer"},
 			},
@@ -568,7 +588,7 @@ func TestGetSSOUser(t *testing.T) {
 
 	auth.assertionAttributes = []fleet.SAMLAttribute{
 		{
-			Name: "FLEET_JIT_USER_ROLE_TEAM_1",
+			Name: "FLEET_JIT_USER_ROLE_FLEET_1",
 			Values: []fleet.SAMLAttributeValue{
 				{Value: "technician"},
 			},
@@ -751,6 +771,81 @@ func TestInitiateSSOWithTrailingSlash(t *testing.T) {
 	}
 }
 
+// The relay URL is where the browser lands after the IdP callback, so only a
+// path on the Fleet origin is acceptable; anything carrying a host would turn
+// the login flow into a redirect off-site.
+func TestInitiateSSORelayURLMustBeRelativePath(t *testing.T) {
+	ds := new(mock.Store)
+	pool := redistest.NopRedis()
+	svc, ctx := newTestServiceWithConfig(t, ds, config.TestConfig(), nil, nil, &TestServerOpts{Pool: pool})
+	ds.AppConfigFunc = func(_ context.Context) (*fleet.AppConfig, error) {
+		return &fleet.AppConfig{
+			ServerSettings: fleet.ServerSettings{ServerURL: "https://fleet.example.com"},
+			SSOSettings: &fleet.SSOSettings{
+				EnableSSO: true,
+				EntityID:  "fleet",
+				IDPName:   "TestIDP",
+				Metadata:  testSSOMetadata(),
+			},
+		}, nil
+	}
+
+	accepted := []string{"", "/", "/dashboard", "/hosts/manage?order_key=hostname#top"}
+	for _, relayURL := range accepted {
+		t.Run("accepts "+relayURL, func(t *testing.T) {
+			_, _, _, err := svc.InitiateSSO(ctx, relayURL)
+			require.NoError(t, err)
+		})
+	}
+
+	rejected := []string{
+		"https://evil.example/login",
+		"http://fleet.example.com/dashboard", // absolute even when same host: the API documents a relative URL
+		"//evil.example/login",
+		`/\evil.example/login`,
+		"javascript:alert(1)",
+		"dashboard",
+		"\\\\evil.example",
+	}
+	for _, relayURL := range rejected {
+		t.Run("rejects "+relayURL, func(t *testing.T) {
+			_, _, _, err := svc.InitiateSSO(ctx, relayURL)
+			require.Error(t, err)
+			var badReq *fleet.BadRequestError
+			require.ErrorAs(t, err, &badReq)
+		})
+	}
+}
+
+// An accepted relay URL must survive into the stored SSO session unchanged,
+// since that is the value the callback redirects to.
+func TestInitiateSSOStoresRelayURL(t *testing.T) {
+	ds := new(mock.Store)
+	pool := redistest.SetupRedis(t, t.Name(), false, false, false)
+	svc, ctx := newTestServiceWithConfig(t, ds, config.TestConfig(), nil, nil, &TestServerOpts{Pool: pool})
+	ds.AppConfigFunc = func(_ context.Context) (*fleet.AppConfig, error) {
+		return &fleet.AppConfig{
+			ServerSettings: fleet.ServerSettings{ServerURL: "https://fleet.example.com"},
+			SSOSettings: &fleet.SSOSettings{
+				EnableSSO: true,
+				EntityID:  "fleet",
+				IDPName:   "TestIDP",
+				Metadata:  testSSOMetadata(),
+			},
+		}, nil
+	}
+
+	const relayURL = "/hosts/manage?order_key=hostname#top"
+	sessionID, _, _, err := svc.InitiateSSO(ctx, relayURL)
+	require.NoError(t, err)
+
+	// Read the session back through a store on the same pool, which is what the
+	// test service was built with (see newTestServiceWithConfig).
+	session, err := sso.NewSessionStore(pool).Fullfill(sessionID)
+	require.NoError(t, err)
+	require.Equal(t, relayURL, session.OriginalURL)
+}
+
 func TestInitiateSSOWithInvalidURL(t *testing.T) {
 	ds := new(mock.Store)
 	pool := redistest.NopRedis()
@@ -836,4 +931,75 @@ func TestDecodeCallbackRequestRelayState(t *testing.T) {
 	t.Run("an absent RelayState decodes to empty", func(t *testing.T) {
 		require.Empty(t, postWith(t, url.Values{}))
 	})
+}
+
+func TestLoginDatastoreErrors(t *testing.T) {
+	dbErr := &net.OpError{Op: "dial", Net: "tcp", Err: errors.New("connect: connection refused")}
+
+	cases := []struct {
+		name        string
+		userByEmail error
+		newSession  error
+		badPassword bool
+		wantStatus  int
+	}{
+		{name: "user lookup db error", userByEmail: dbErr, wantStatus: http.StatusInternalServerError},
+		{name: "user not found", userByEmail: newNotFoundError(), wantStatus: http.StatusUnauthorized},
+		{name: "client canceled", userByEmail: context.Canceled, wantStatus: 499},
+		{name: "bad password", badPassword: true, wantStatus: http.StatusUnauthorized},
+		{name: "new session db error", newSession: dbErr, wantStatus: http.StatusInternalServerError},
+		{name: "success", wantStatus: http.StatusOK},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			ds := new(mock.Store)
+			svc, ctx := newTestService(t, ds, nil, nil)
+
+			user := &fleet.User{ID: 1, Email: "foo@example.com", GlobalRole: new(fleet.RoleObserver)}
+			require.NoError(t, user.SetPassword(test.GoodPassword, 10, 10))
+			ds.UserByEmailFunc = func(ctx context.Context, email string) (*fleet.User, error) {
+				if tc.userByEmail != nil {
+					return nil, tc.userByEmail
+				}
+				return user, nil
+			}
+			ds.NewSessionFunc = func(ctx context.Context, userID uint, sessionKeySize int) (*fleet.Session, error) {
+				if tc.newSession != nil {
+					return nil, tc.newSession
+				}
+				return &fleet.Session{UserID: userID, Key: "key"}, nil
+			}
+
+			password := test.GoodPassword
+			if tc.badPassword {
+				password = "wrong" + test.GoodPassword
+			}
+			_, _, err := svc.Login(ctx, user.Email, password, false)
+			if tc.wantStatus == http.StatusOK {
+				require.NoError(t, err)
+				return
+			}
+			require.Error(t, err)
+
+			rec := httptest.NewRecorder()
+			var logs bytes.Buffer
+			encodeError(ctx, err, rec)
+			(&endpointer.ErrorHandler{Logger: slog.New(slog.NewTextHandler(&logs, nil))}).Handle(ctx, err)
+			assert.Equal(t, tc.wantStatus, rec.Code)
+			switch tc.wantStatus {
+			case http.StatusUnauthorized:
+				assert.Contains(t, rec.Body.String(), "Authentication failed")
+				return
+			case 499:
+				assert.Contains(t, rec.Body.String(), "Client Closed Request")
+				return
+			}
+			var jsonErr endpointer.JsonError
+			require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &jsonErr))
+			assert.Equal(t, platform_http.GenericErrorMessage, jsonErr.Message)
+			assert.NotContains(t, rec.Body.String(), "connection refused")
+			assert.Contains(t, logs.String(), "connection refused")
+		})
+	}
 }

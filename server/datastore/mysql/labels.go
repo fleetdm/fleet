@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -15,6 +16,7 @@ import (
 	"github.com/fleetdm/fleet/v4/server/fleet"
 	microsoft_mdm "github.com/fleetdm/fleet/v4/server/mdm/microsoft"
 	common_mysql "github.com/fleetdm/fleet/v4/server/platform/mysql"
+	"github.com/fleetdm/fleet/v4/server/ptr"
 	"github.com/jmoiron/sqlx"
 )
 
@@ -30,7 +32,7 @@ var labelsAllowedOrderKeys = common_mysql.OrderKeyAllowlist{
 	"label_membership_type": "l.label_membership_type",
 	"author_id":             "l.author_id",
 	"criteria":              "l.criteria",
-	"team_id":               "l.team_id",
+	"fleet_id":              "l.team_id",
 
 	// dependent on include_host_counts being set on request
 	// (checked on transport layer).
@@ -41,9 +43,17 @@ func (ds *Datastore) ApplyLabelSpecs(ctx context.Context, specs []*fleet.LabelSp
 	return ds.ApplyLabelSpecsWithAuthor(ctx, specs, nil)
 }
 
-func (ds *Datastore) SetAsideLabels(ctx context.Context, notOnTeamID *uint, names []string, user fleet.User) error {
-	if len(names) == 0 {
+func (ds *Datastore) SetAsideLabels(ctx context.Context, notOnTeamID *uint, labelsToMove []fleet.LabelToMove, user fleet.User) error {
+	if len(labelsToMove) == 0 {
 		return nil
+	}
+	names := make([]string, 0, len(labelsToMove))
+	fromFleetIDs := make(map[string][]uint, len(labelsToMove))
+	for _, l := range labelsToMove {
+		if _, ok := fromFleetIDs[l.Name]; !ok {
+			names = append(names, l.Name)
+		}
+		fromFleetIDs[l.Name] = append(fromFleetIDs[l.Name], ptr.ValOrZero(l.FromFleetID))
 	}
 
 	// Helper function to check if user has a write role on a specific team
@@ -72,16 +82,22 @@ func (ds *Datastore) SetAsideLabels(ctx context.Context, notOnTeamID *uint, name
 	}
 
 	if !hasGlobalWriteRole() && (notOnTeamID == nil || !hasWriteRoleOnTeam(*notOnTeamID)) {
-		return ctxerr.New(ctx, "you cannot edit labels on the specified team")
+		return ctxerr.New(ctx, "you cannot edit labels on the specified fleet")
 	}
 
 	type existingLabel struct {
-		ID       uint  `db:"id"`
-		AuthorID *uint `db:"author_id"`
-		TeamID   *uint `db:"team_id"`
+		ID       uint   `db:"id"`
+		Name     string `db:"name"`
+		AuthorID *uint  `db:"author_id"`
+		TeamID   *uint  `db:"team_id"`
 	}
 
-	stmt := `SELECT id, author_id, team_id FROM labels WHERE name IN (?) AND label_type != ?`
+	// Fleets can share names, so only labels on the other side of the global/fleet boundary block the apply. A
+	// fleet's own labels and other fleets' labels are left alone.
+	stmt := `SELECT id, name, author_id, team_id FROM labels WHERE name IN (?) AND label_type != ? AND team_id IS NOT NULL`
+	if notOnTeamID != nil {
+		stmt = `SELECT id, name, author_id, team_id FROM labels WHERE name IN (?) AND label_type != ? AND team_id IS NULL`
+	}
 	stmt, args, err := sqlx.In(stmt, names, uint(fleet.LabelTypeBuiltIn))
 	if err != nil {
 		return ctxerr.Wrap(ctx, err, "build labels query")
@@ -92,12 +108,19 @@ func (ds *Datastore) SetAsideLabels(ctx context.Context, notOnTeamID *uint, name
 		return ctxerr.Wrap(ctx, err, "query existing labels")
 	}
 
-	errCannotSetAside := ctxerr.New(ctx, "one or more specified labels to set aside do not exist or cannot be set aside")
-	errGlobal := ctxerr.New(ctx, "one or more specified labels to set aside is on the same team as you are trying to modify")
+	// Names with nothing to set aside are skipped rather than rejected, since an earlier apply may already have set
+	// the label aside.
 
-	if len(labels) != len(names) {
-		return errCannotSetAside
+	if notOnTeamID == nil {
+		for _, label := range labels {
+			// A fleet that isn't moving the name keeps its label, and a global label can't share its name.
+			if !slices.Contains(fromFleetIDs[label.Name], ptr.ValOrZero(label.TeamID)) {
+				return ctxerr.Wrap(ctx, &fleet.ConflictError{Message: fleet.LabelNameInUseByFleetsErrMsg})
+			}
+		}
 	}
+
+	errCannotSetAside := ctxerr.New(ctx, "one or more specified labels to set aside do not exist or cannot be set aside")
 
 	// Helper function to check if user has a write role on any team
 	hasWriteRoleAnywhere := func() bool {
@@ -114,10 +137,6 @@ func (ds *Datastore) SetAsideLabels(ctx context.Context, notOnTeamID *uint, name
 
 	for _, label := range labels {
 		if label.TeamID == nil { // Global label
-			if notOnTeamID == nil { // Disallow moving aside since the label is on the same team
-				return errGlobal
-			}
-
 			if hasGlobalWriteRole() {
 				continue
 			}
@@ -130,11 +149,6 @@ func (ds *Datastore) SetAsideLabels(ctx context.Context, notOnTeamID *uint, name
 			return errCannotSetAside
 		}
 
-		// Team label
-		if notOnTeamID != nil && *notOnTeamID == *label.TeamID { // label is on the same team we're applying specs for
-			return errCannotSetAside // generic error here because label may not be visible to the user
-		}
-
 		if hasGlobalWriteRole() || hasWriteRoleOnTeam(*label.TeamID) {
 			continue
 		}
@@ -143,18 +157,19 @@ func (ds *Datastore) SetAsideLabels(ctx context.Context, notOnTeamID *uint, name
 		return errCannotSetAside
 	}
 
-	// Bulk update to rename labels by appending __team_{team_id} (or __team_0 for global labels)
-	updateStmt := `UPDATE labels SET name = CONCAT(name, '__team_', COALESCE(team_id, 0)) WHERE name IN (?)`
-	updateStmt, updateArgs, err := sqlx.In(updateStmt, names)
-	if err != nil {
-		return ctxerr.Wrap(ctx, err, "build update labels query")
-	}
-
-	if _, err := ds.writer(ctx).ExecContext(ctx, updateStmt, updateArgs...); err != nil {
-		return ctxerr.Wrap(ctx, err, "rename labels to set aside")
-	}
-
-	return nil
+	return ds.withRetryTxx(ctx, func(tx sqlx.ExtContext) error {
+		for _, label := range labels {
+			setAsideName := fleet.SetAsideLabelName(label.Name, label.TeamID)
+			// The unique index only covers the label's own scope.
+			if err := checkLabelNameAcrossScopesTx(ctx, tx, setAsideName, label.TeamID); err != nil {
+				return ctxerr.Wrap(ctx, err, "set aside label")
+			}
+			if _, err := tx.ExecContext(ctx, `UPDATE labels SET name = ? WHERE id = ?`, setAsideName, label.ID); err != nil {
+				return ctxerr.Wrap(ctx, err, "rename labels to set aside")
+			}
+		}
+		return nil
+	})
 }
 
 func (ds *Datastore) ApplyLabelSpecsWithAuthor(ctx context.Context, specs []*fleet.LabelSpec, authorID *uint) (err error) {
@@ -173,13 +188,14 @@ func (ds *Datastore) ApplyLabelSpecsWithAuthor(ctx context.Context, specs []*fle
 		TeamID    *uint           `db:"team_id"`
 		LabelType fleet.LabelType `db:"label_type"`
 	}
-	existingLabels := make(map[string]existingLabel, len(specs))
-
 	// NOTE: Thie assumes the caller has verified that label specs are all writable by the user, either for authorship
-	// or team affiliation. We'll catch cases where a user is attempting to move the label between teams (which
-	// should've been cleaned up by SetAsideLabels).
+	// or team affiliation. We'll catch cases where a user is attempting to move a label's name between the global level
+	// and a fleet (which should've been cleaned up by SetAsideLabels).
 
 	err = ds.withRetryTxx(ctx, func(tx sqlx.ExtContext) error {
+		// Built per attempt, so a retry doesn't reuse rows read by the failed one.
+		existingLabels := make(map[labelScopeKey]existingLabel, len(specs))
+
 		// TODO: do we want to allow on duplicate updating label_membership_type
 		// or should that always be immutable?
 		// are we ok depending solely on the caller to ensure that field
@@ -198,27 +214,24 @@ func (ds *Datastore) ApplyLabelSpecsWithAuthor(ctx context.Context, specs []*fle
 			}
 
 			for _, label := range labels {
-				existingLabels[strings.ToLower(label.Name)] = label
+				existingLabels[newLabelScopeKey(label.Name, label.TeamID)] = label
 			}
 
 			for _, spec := range specs {
 				if spec.LabelType == fleet.LabelTypeBuiltIn {
 					return ctxerr.Errorf(ctx, "cannot modify or add built-in label '%s'", spec.Name)
 				}
-				existingLabel, ok := existingLabels[strings.ToLower(spec.Name)]
-				if !ok {
-					continue
-				}
+				globalLabel, hasGlobal := existingLabels[newLabelScopeKey(spec.Name, nil)]
 				// The lookup above and the unique index the upsert keys on both inherit
 				// the case-insensitive collation of labels.name, so even a spec merely
 				// named as a case variant of a built-in resolves to that built-in row.
-				if existingLabel.LabelType == fleet.LabelTypeBuiltIn {
-					return ctxerr.Errorf(ctx, "cannot modify built-in label '%s'", existingLabel.Name)
+				if hasGlobal && globalLabel.LabelType == fleet.LabelTypeBuiltIn {
+					return ctxerr.Errorf(ctx, "cannot modify built-in label '%s'", globalLabel.Name)
 				}
-				if existingLabel.TeamID != nil && spec.TeamID == nil ||
-					existingLabel.TeamID == nil && spec.TeamID != nil ||
-					(existingLabel.TeamID != nil && spec.TeamID != nil && *existingLabel.TeamID != *spec.TeamID) {
-					return ctxerr.New(ctx, "one or more specified labels exists on another team")
+				// Checked in SQL rather than against the rows above: the column's collation also ignores trailing
+				// spaces and accents, which Go map keys can't reproduce.
+				if err := checkLabelNameAcrossScopesTx(ctx, tx, spec.Name, spec.TeamID); err != nil {
+					return err
 				}
 			}
 		}
@@ -265,7 +278,7 @@ func (ds *Datastore) ApplyLabelSpecsWithAuthor(ctx context.Context, specs []*fle
 			}
 
 			// Check if this is an existing label and platform changed -> clean up memberships if needed
-			if existing, ok := existingLabels[strings.ToLower(s.Name)]; ok && existing.Platform != s.Platform {
+			if existing, ok := existingLabels[newLabelScopeKey(s.Name, s.TeamID)]; ok && existing.Platform != s.Platform {
 				// When a label's platform changes, we delete all existing memberships.
 				// This ensures a clean slate - the label's query will be re-evaluated
 				// by Fleet's label execution system, and only hosts matching the new
@@ -291,7 +304,7 @@ func (ds *Datastore) ApplyLabelSpecsWithAuthor(ctx context.Context, specs []*fle
 
 			// For manual labels, we need the label ID to update membership
 			var labelID uint
-			if existing, ok := existingLabels[strings.ToLower(s.Name)]; ok {
+			if existing, ok := existingLabels[newLabelScopeKey(s.Name, s.TeamID)]; ok {
 				// Use the existing label ID
 				labelID = existing.ID
 			} else {
@@ -311,13 +324,18 @@ DELETE FROM label_membership WHERE label_id = ?
 				return ctxerr.Wrap(ctx, err, "clear membership for ID")
 			}
 
-			if len(s.Hosts) == 0 {
+			// A blank identifier would match every host with an empty serial or UUID (whitespace-only
+			// ones too, since these columns use PAD SPACE collations).
+			hostIdentifiers := slices.DeleteFunc(slices.Clone(s.Hosts), func(ident string) bool {
+				return strings.TrimSpace(ident) == ""
+			})
+			if len(hostIdentifiers) == 0 {
 				continue
 			}
 
 			intRegex := regexp.MustCompile(`^[0-9]+$`)
 			// Split hostnames into batches to avoid parameter limit in MySQL.
-			for _, hostIdentifiersBatch := range batchHostnames(s.Hosts) {
+			for _, hostIdentifiersBatch := range batchHostnames(hostIdentifiers) {
 				var stringIdents []string
 				// Start with 0 so id IN (?) always has at least one element.
 				// id = 0 never matches any real host.
@@ -332,11 +350,10 @@ DELETE FROM label_membership WHERE label_id = ?
 					}
 				}
 
-				hostsFilterClause := `(hostname IN (?) OR hardware_serial IN (?) OR uuid IN (?) OR id IN (?))`
+				hostsFilterClause := `(hardware_serial IN (?) OR uuid IN (?) OR id IN (?))`
 
 				if s.TeamID != nil {
 					// Team labels can only be applied to hosts on that team.
-					hostnames := stringIdents
 					serialNumbers := stringIdents
 					uuids := stringIdents
 					hostIDs := intIdents
@@ -344,7 +361,6 @@ DELETE FROM label_membership WHERE label_id = ?
 						*s.TeamID,
 						hostsFilterClause,
 						[]any{
-							hostnames,
 							serialNumbers,
 							uuids,
 							hostIDs,
@@ -360,7 +376,7 @@ DELETE FROM label_membership WHERE label_id = ?
 					`INSERT IGNORE INTO label_membership (label_id, host_id) (SELECT DISTINCT ?, id FROM hosts WHERE %s)`,
 					hostsFilterClause,
 				)
-				sql, args, err := sqlx.In(sql, labelID, stringIdents, stringIdents, stringIdents, intIdents)
+				sql, args, err := sqlx.In(sql, labelID, stringIdents, stringIdents, intIdents)
 				if err != nil {
 					return ctxerr.Wrap(ctx, err, "build membership IN statement")
 				}
@@ -377,7 +393,7 @@ DELETE FROM label_membership WHERE label_id = ?
 	return ctxerr.Wrap(ctx, err, "ApplyLabelSpecs transaction")
 }
 
-var errLabelMismatchHostTeam = errors.New("supplied hosts are on a different team than the label")
+var errLabelMismatchHostTeam = errors.New("supplied hosts are on a different fleet than the label")
 
 func checkHostIdentifiersInTeam(
 	ctx context.Context,
@@ -632,7 +648,7 @@ WHERE l.name = ?`, filter, name)
 		return nil, ctxerr.Wrap(ctx, notFound("Label").WithName(name))
 	}
 	if len(specs) > 1 {
-		return nil, ctxerr.Errorf(ctx, "expected 1 label row, got %d", len(specs))
+		return nil, ctxerr.Wrap(ctx, fleet.NewAmbiguousLabelNameError(name))
 	}
 
 	spec := specs[0]
@@ -686,25 +702,34 @@ func (ds *Datastore) NewLabel(ctx context.Context, label *fleet.Label, opts ...f
 		team_id
 	) VALUES ( ?, ?, ?, ?, ?, ?, ?, ?, ? )
 	`
-	result, err := ds.writer(ctx).ExecContext(
-		ctx,
-		query,
-		label.Name,
-		label.Description,
-		label.Query,
-		label.HostVitalsCriteria,
-		label.Platform,
-		label.LabelType,
-		label.LabelMembershipType,
-		label.AuthorID,
-		label.TeamID,
-	)
+	err := ds.withRetryTxx(ctx, func(tx sqlx.ExtContext) error {
+		if err := checkLabelNameAcrossScopesTx(ctx, tx, label.Name, label.TeamID); err != nil {
+			return err
+		}
+		result, err := tx.ExecContext(
+			ctx,
+			query,
+			label.Name,
+			label.Description,
+			label.Query,
+			label.HostVitalsCriteria,
+			label.Platform,
+			label.LabelType,
+			label.LabelMembershipType,
+			label.AuthorID,
+			label.TeamID,
+		)
+		if err != nil {
+			return ctxerr.Wrap(ctx, err, "inserting label")
+		}
+		id, _ := result.LastInsertId()
+		label.ID = uint(id) //nolint:gosec // dismiss G115
+		return nil
+	})
 	if err != nil {
-		return nil, ctxerr.Wrap(ctx, err, "inserting label")
+		return nil, err
 	}
 
-	id, _ := result.LastInsertId()
-	label.ID = uint(id) //nolint:gosec // dismiss G115
 	now := time.Now().UTC().Truncate(time.Second)
 	label.CreatedAt = now
 	label.UpdatedAt = now
@@ -717,6 +742,18 @@ func (ds *Datastore) SaveLabel(ctx context.Context, label *fleet.Label, hostIDs 
 		savedHostIDs []uint
 	)
 	err := ds.withRetryTxx(ctx, func(tx sqlx.ExtContext) error {
+		// The fleet is read from the row, not the argument, so a partial label can't make the check match itself.
+		var teamID *uint
+		if err := sqlx.GetContext(ctx, tx, &teamID, `SELECT team_id FROM labels WHERE id = ?`, label.ID); err != nil {
+			if errors.Is(err, sql.ErrNoRows) {
+				return ctxerr.Wrap(ctx, notFound("Label").WithID(label.ID))
+			}
+			return ctxerr.Wrap(ctx, err, "get label fleet")
+		}
+		if err := checkLabelNameAcrossScopesTx(ctx, tx, label.Name, teamID); err != nil {
+			return err
+		}
+
 		if _, err := tx.ExecContext(ctx, `UPDATE labels SET name = ?, description = ? WHERE id = ?`, label.Name, label.Description, label.ID); err != nil {
 			return ctxerr.Wrap(ctx, err, "saving label")
 		}
@@ -748,21 +785,15 @@ func (ds *Datastore) SaveLabel(ctx context.Context, label *fleet.Label, hostIDs 
 }
 
 // DeleteLabel deletes a fleet.Label
-func (ds *Datastore) DeleteLabel(ctx context.Context, name string, filter fleet.TeamFilter) error {
-	return ds.withRetryTxx(ctx, func(tx sqlx.ExtContext) error {
-		var labelID uint
-
-		query, params, err := applyLabelTeamFilter(`select l.id FROM labels l WHERE l.name = ?`, filter, name)
-		if err != nil {
-			return ctxerr.Wrap(ctx, err, "getting label id to delete")
-		}
-
-		err = sqlx.GetContext(ctx, tx, &labelID, query, params...)
-		if err != nil {
-			if err == sql.ErrNoRows {
-				return ctxerr.Wrap(ctx, notFound("Label").WithName(name))
+func (ds *Datastore) DeleteLabel(ctx context.Context, labelID uint) error {
+	err := ds.withRetryTxx(ctx, func(tx sqlx.ExtContext) error {
+		var name string
+		// Locked so that of two concurrent deletes of a label, only one succeeds.
+		if err := sqlx.GetContext(ctx, tx, &name, `SELECT name FROM labels WHERE id = ? FOR UPDATE`, labelID); err != nil {
+			if errors.Is(err, sql.ErrNoRows) {
+				return ctxerr.Wrap(ctx, notFound("Label").WithID(labelID))
 			}
-			return ctxerr.Wrap(ctx, err, "getting label id to delete")
+			return ctxerr.Wrap(ctx, err, "getting label to delete")
 		}
 		var usedByProfile bool
 		if err := sqlx.GetContext(ctx, tx, &usedByProfile, `
@@ -785,8 +816,20 @@ func (ds *Datastore) DeleteLabel(ctx context.Context, name string, filter fleet.
 		}
 		return nil
 	})
+	if err != nil {
+		return err
+	}
+	ds.deleteLabelMembership(ctx, []uint{labelID})
+	return nil
 }
 
+// labelMembershipDeleteBatchSize is a var so tests can exercise multiple batches. Tests that change it must not run
+// in parallel.
+var labelMembershipDeleteBatchSize = 5000
+
+// deleteLabelsInTx leaves the labels' label_membership rows in place: deleting them in tx would lock every member row
+// until commit and stall hosts' label result writes fleet-wide. Callers call deleteLabelMembership once tx
+// commits, not before, so a rolled-back deletion keeps its members.
 func deleteLabelsInTx(ctx context.Context, tx sqlx.ExtContext, labelIDs []uint) error {
 	query, args, err := sqlx.In(`DELETE FROM labels WHERE id IN (?)`, labelIDs)
 	if err != nil {
@@ -795,42 +838,73 @@ func deleteLabelsInTx(ctx context.Context, tx sqlx.ExtContext, labelIDs []uint) 
 	if _, err = tx.ExecContext(ctx, query, args...); err != nil {
 		return ctxerr.Wrap(ctx, err, "delete label")
 	}
-
-	query, args, err = sqlx.In(`DELETE FROM label_membership WHERE label_id IN (?)`, labelIDs)
-	if err != nil {
-		return ctxerr.Wrap(ctx, err, "build sqlx.In statement for label_membership")
-	}
-	if _, err = tx.ExecContext(ctx, query, args...); err != nil {
-		return ctxerr.Wrap(ctx, err, "delete label_membership")
-	}
-
-	query, args, err = sqlx.In(`DELETE FROM pack_targets WHERE type = ? AND target_id IN (?)`, fleet.TargetLabel, labelIDs)
-	if err != nil {
-		return ctxerr.Wrap(ctx, err, "build sqlx.In statement for pack_targets")
-	}
-	if _, err = tx.ExecContext(ctx, query, args...); err != nil {
-		return ctxerr.Wrap(ctx, err, "deleting pack_targets")
-	}
-
 	return nil
 }
 
-// LabelByName returns a fleet.Label identified by name if one exists and is accessible to the specified user.
-func (ds *Datastore) LabelByName(ctx context.Context, name string, teamFilter fleet.TeamFilter) (*fleet.Label, error) {
-	stmt, params, err := applyLabelTeamFilter("SELECT l.* FROM labels l WHERE l.name = ?", teamFilter, name)
-	if err != nil {
-		return nil, ctxerr.Wrap(ctx, err, "building label select query")
-	}
-
-	var label fleet.Label
-	if err := sqlx.GetContext(ctx, ds.reader(ctx), &label, stmt, params...); err != nil {
-		if err == sql.ErrNoRows {
-			return nil, ctxerr.Wrap(ctx, notFound("Label").WithName(name))
+// deleteLabelMembership runs in the background so the delete request doesn't wait on a large label's cleanup.
+// If the process exits first, CleanupOrphanedLabelMembership removes what's left.
+func (ds *Datastore) deleteLabelMembership(ctx context.Context, labelIDs []uint) {
+	ctx = context.WithoutCancel(ctx)
+	go func() {
+		if err := ds.deleteLabelMembershipInBatches(ctx, labelIDs); err != nil {
+			ds.logger.ErrorContext(ctx, "deleting membership of deleted labels", "label_ids", labelIDs, "err", err)
+			ctxerr.Handle(ctx, err)
 		}
-		return nil, ctxerr.Wrap(ctx, err, "selecting label")
-	}
+	}()
+}
 
-	return &label, nil
+func (ds *Datastore) deleteLabelMembershipInBatches(ctx context.Context, labelIDs []uint) error {
+	db := ds.writer(ctx)
+	for _, labelID := range labelIDs {
+		var afterHostID uint
+		for {
+			var hostIDs []uint
+			// Pages are read from the primary: rows a lagging replica hasn't caught up on would be skipped and left
+			// for the next orphan cleanup. The host_id cursor seeks past deleted rows instead of rescanning them while purge
+			// catches up. The index is forced because for ORDER BY host_id the optimizer may walk the primary key
+			// (host_id, label_id) instead, scanning every host's labels to find this label's rows.
+			if err := sqlx.SelectContext(ctx, db, &hostIDs, `
+				SELECT host_id FROM label_membership FORCE INDEX (idx_lm_label_id)
+				WHERE label_id = ? AND host_id > ?
+				ORDER BY host_id
+				LIMIT ?`, labelID, afterHostID, labelMembershipDeleteBatchSize); err != nil {
+				return ctxerr.Wrapf(ctx, err, "select label_membership batch for label %d", labelID)
+			}
+			if len(hostIDs) == 0 {
+				break
+			}
+
+			stmt, args, err := sqlx.In(`DELETE FROM label_membership WHERE label_id = ? AND host_id IN (?)`, labelID, hostIDs)
+			if err != nil {
+				return ctxerr.Wrap(ctx, err, "build label_membership batch delete")
+			}
+			// Retry to get past deadlocks with hosts' label result writes.
+			if err := common_mysql.WithRetryTxx(ctx, db, func(tx sqlx.ExtContext) error {
+				_, err := tx.ExecContext(ctx, stmt, args...)
+				return err
+			}, ds.logger); err != nil {
+				return ctxerr.Wrapf(ctx, err, "delete label_membership batch for label %d", labelID)
+			}
+			afterHostID = hostIDs[len(hostIDs)-1]
+		}
+	}
+	return nil
+}
+
+func (ds *Datastore) CleanupOrphanedLabelMembership(ctx context.Context) error {
+	var labelIDs []uint
+	// NOT EXISTS rather than LEFT JOIN ... IS NULL: MySQL then skips through idx_lm_label_id one label at a time,
+	// where the join reads every membership row before deduplicating.
+	if err := sqlx.SelectContext(ctx, ds.reader(ctx), &labelIDs, `
+		SELECT DISTINCT lm.label_id
+		FROM label_membership lm
+		WHERE NOT EXISTS (SELECT 1 FROM labels l WHERE l.id = lm.label_id)`); err != nil {
+		return ctxerr.Wrap(ctx, err, "select label ids of orphaned label_membership")
+	}
+	if len(labelIDs) == 0 {
+		return nil
+	}
+	return ds.deleteLabelMembershipInBatches(ctx, labelIDs)
 }
 
 // Label returns a fleet.LabelWithTeamName identified by lid if one exists and is accessible to the specified user.
@@ -895,13 +969,15 @@ func (ds *Datastore) ListLabels(ctx context.Context, filter fleet.TeamFilter, op
 	query := "SELECT l.* FROM labels l "
 	// When applicable, filter host membership by team and return counts with the labels.
 	if filter.User != nil && includeHostCounts {
-		countFrom := "label_membership lm JOIN hosts h ON (lm.host_id = h.id)"
+		// Read label_membership by primary key, not idx_lm_label_id: hosts keep changing their label rows, and on recently
+		// changed secondary index pages MySQL checks each row against the primary key for visibility, which
+		// made the count several times slower while hosts check in.
+		countFrom := "label_membership lm FORCE INDEX (PRIMARY) JOIN hosts h ON (lm.host_id = h.id)"
 		// When the team filter allows all hosts ("TRUE"),
-		// skip the join to the hosts table and count straight off the
-		// label_membership index.
+		// skip the join to the hosts table and count straight off label_membership.
 		teamFilter := ds.whereFilterHostsByTeams(filter, "h")
 		if teamFilter == "TRUE" {
-			countFrom = "label_membership lm"
+			countFrom = "label_membership lm FORCE INDEX (PRIMARY)"
 		}
 		query = fmt.Sprintf(`
 				WITH label_host_counts AS (
@@ -940,7 +1016,67 @@ func (ds *Datastore) ListLabels(ctx context.Context, filter fleet.TeamFilter, op
 	return labels, nil
 }
 
-var errInaccessibleTeam = errors.New("The team ID you provided refers to a team that either does not exist or you do not have permission to access.")
+var errInaccessibleTeam = errors.New("The fleet ID you provided refers to a fleet that either does not exist or you do not have permission to access.")
+
+// labelScopeKey mirrors the labels unique index: names compare case-insensitively within one fleet, or among
+// global labels (fleet 0).
+type labelScopeKey struct {
+	name   string
+	teamID uint
+}
+
+func newLabelScopeKey(name string, teamID *uint) labelScopeKey {
+	return labelScopeKey{name: strings.ToLower(name), teamID: ptr.ValOrZero(teamID)}
+}
+
+// The unique index can't stop a name from being used by both a global label and a fleet label, so this is checked
+// here, locking the name so that a concurrent create on the other side of the boundary waits for this one.
+func checkLabelNameAcrossScopesTx(ctx context.Context, tx sqlx.ExtContext, name string, teamID *uint) error {
+	stmt := `SELECT 1 FROM labels WHERE name = ? AND team_id IS NOT NULL LIMIT 1 FOR UPDATE`
+	msg := fleet.LabelNameInUseByFleetsErrMsg
+	if teamID != nil {
+		stmt = `SELECT 1 FROM labels WHERE name = ? AND team_id IS NULL LIMIT 1 FOR UPDATE`
+		msg = fleet.LabelNameInUseGloballyErrMsg
+	}
+	var found []int
+	if err := sqlx.SelectContext(ctx, tx, &found, stmt, name); err != nil {
+		return ctxerr.Wrap(ctx, err, "check label name across global and fleet labels")
+	}
+	if len(found) > 0 {
+		return ctxerr.Wrap(ctx, &fleet.ConflictError{Message: msg})
+	}
+	return nil
+}
+
+// resolveLabelNamesTx resolves each name to the one label an entity can see under it: global labels plus the fleet's
+// labels, or every label for a global entity (nil fleetID). Names are matched in MySQL, so they compare with the
+// column's collation, which also ignores case, accents, and trailing spaces.
+func resolveLabelNamesTx(ctx context.Context, q sqlx.QueryerContext, names []string, fleetID *uint) (map[string]uint, error) {
+	ids := make(map[string]uint, len(names))
+	for _, name := range names {
+		if _, ok := ids[name]; ok {
+			continue
+		}
+		stmt, args := `SELECT id FROM labels WHERE name = ?`, []any{name}
+		if fleetID != nil {
+			stmt += ` AND (team_id IS NULL OR team_id = ?)`
+			args = append(args, *fleetID)
+		}
+		var matches []uint
+		if err := sqlx.SelectContext(ctx, q, &matches, stmt, args...); err != nil {
+			return nil, ctxerr.Wrap(ctx, err, "resolve label names")
+		}
+		switch len(matches) {
+		case 0:
+			return nil, ctxerr.Wrap(ctx, notFound("Label").WithName(name))
+		case 1:
+			ids[name] = matches[0]
+		default:
+			return nil, ctxerr.Wrap(ctx, fleet.NewAmbiguousLabelNameError(name))
+		}
+	}
+	return ids, nil
+}
 
 // applyLabelTeamFilter requires the labels table to be aliased as "l" to work
 func applyLabelTeamFilter(query string, filter fleet.TeamFilter, initialParams ...any) (string, []any, error) {
@@ -980,32 +1116,21 @@ func applyLabelTeamFilter(query string, filter fleet.TeamFilter, initialParams .
 	return maybeIn(query)
 }
 
-// platformsForHost returns the label platform values that match the given
-// host. A host matches labels with its specific platform (with rhel hosts
-// running CentOS matching "centos"), and Linux hosts additionally match the
-// generic "linux" platform regardless of distribution.
-func platformsForHost(host *fleet.Host) []string {
-	specific := host.Platform
-	if host.Platform == "rhel" && strings.Contains(strings.ToLower(host.OSVersion), "centos") {
-		specific = "centos"
+// labelPlatformForHost returns the label platform value that matches a host platform. Linux
+// hosts match the generic "linux" platform regardless of distribution.
+func labelPlatformForHost(hostPlatform string) string {
+	if fleet.IsLinux(hostPlatform) {
+		return "linux"
 	}
-	if fleet.IsLinux(specific) && specific != "linux" {
-		return []string{specific, "linux"}
-	}
-	return []string{specific}
+	return hostPlatform
 }
 
 func (ds *Datastore) LabelQueriesForHost(ctx context.Context, host *fleet.Host) (map[string]string, error) {
-	platforms := platformsForHost(host)
 	query := `SELECT id, query FROM labels WHERE
-		(platform IN (?) OR platform = '') AND
+		(platform = ? OR platform = '') AND
 		label_membership_type = ? AND
 		(team_id IS NULL OR team_id = ?)`
-	query, args, err := sqlx.In(query, platforms, fleet.LabelMembershipTypeDynamic, host.TeamID)
-	if err != nil {
-		return nil, ctxerr.Wrap(ctx, err, "building label queries for host")
-	}
-	rows, err := ds.reader(ctx).QueryContext(ctx, query, args...)
+	rows, err := ds.reader(ctx).QueryContext(ctx, query, labelPlatformForHost(host.Platform), fleet.LabelMembershipTypeDynamic, host.TeamID)
 	if err != nil && err != sql.ErrNoRows {
 		return nil, ctxerr.Wrap(ctx, err, "selecting label queries for host")
 	}
@@ -1027,6 +1152,11 @@ func (ds *Datastore) LabelQueriesForHost(ctx context.Context, host *fleet.Host) 
 }
 
 func (ds *Datastore) RecordLabelQueryExecutions(ctx context.Context, host *fleet.Host, results map[uint]*bool, updated time.Time, deferredSaveHost bool) error {
+	_, err := ds.RecordLabelQueryExecutionsWithChanges(ctx, host, results, updated, deferredSaveHost)
+	return err
+}
+
+func (ds *Datastore) RecordLabelQueryExecutionsWithChanges(ctx context.Context, host *fleet.Host, results map[uint]*bool, updated time.Time, deferredSaveHost bool) (bool, error) {
 	// Sort the results to have generated SQL queries ordered to minimize
 	// deadlocks. See https://github.com/fleetdm/fleet/issues/1146.
 	orderedIDs := make([]uint, 0, len(results))
@@ -1057,23 +1187,29 @@ func (ds *Datastore) RecordLabelQueryExecutions(ctx context.Context, host *fleet
 		}
 	}
 
-	// NOTE: the insert/delete of label membership that follows must be kept in
-	// sync with the async implementations in
-	// AsyncBatch{Insert,Delete}LabelMembership, and the update of the
-	// label_updated_at timestamp in sync with the
-	// AsyncBatchUpdateLabelTimestamp method (that is, their processing must be
-	// semantically equivalent, even though here it processes a single host and
-	// in async mode it processes a batch of hosts).
-
+	var membershipChanged bool
 	err := ds.withRetryTxx(ctx, func(tx sqlx.ExtContext) error {
+		membershipChanged = false
+
 		// Complete inserts if necessary
 		if len(vals) > 0 {
 			sql := `INSERT INTO label_membership (updated_at, label_id, host_id) VALUES `
 			sql += strings.Join(bindvars, ",") + ` ON DUPLICATE KEY UPDATE updated_at = VALUES(updated_at)`
 
-			_, err := tx.ExecContext(ctx, sql, vals...)
+			res, err := tx.ExecContext(ctx, sql, vals...)
 			if err != nil {
 				return ctxerr.Wrapf(ctx, err, "insert label query executions (%v)", vals)
+			}
+			affected, err := res.RowsAffected()
+			if err != nil {
+				return ctxerr.Wrap(ctx, err, "rows affected by label membership upsert")
+			}
+			// MySQL counts an upsert row as 2 when it updates an existing row and
+			// 1 when it inserts one, so fewer than 2 per row means a row was
+			// added. A row rewritten with the same updated_at also counts 1
+			// (clientFoundRows), which only costs an extra invalidation.
+			if affected < 2*int64(len(bindvars)) {
+				membershipChanged = true
 			}
 		}
 
@@ -1085,9 +1221,16 @@ func (ds *Datastore) RecordLabelQueryExecutions(ctx context.Context, host *fleet
 				return ctxerr.Wrap(ctx, err, "IN for DELETE FROM label_membership")
 			}
 			query = tx.Rebind(query)
-			_, err = tx.ExecContext(ctx, query, args...)
+			res, err := tx.ExecContext(ctx, query, args...)
 			if err != nil {
 				return ctxerr.Wrap(ctx, err, "delete label query executions")
+			}
+			deleted, err := res.RowsAffected()
+			if err != nil {
+				return ctxerr.Wrap(ctx, err, "rows affected by label membership delete")
+			}
+			if deleted > 0 {
+				membershipChanged = true
 			}
 		}
 
@@ -1104,7 +1247,7 @@ func (ds *Datastore) RecordLabelQueryExecutions(ctx context.Context, host *fleet
 		return nil
 	})
 	if err != nil {
-		return err
+		return false, err
 	}
 
 	if deferredSaveHost {
@@ -1112,7 +1255,7 @@ func (ds *Datastore) RecordLabelQueryExecutions(ctx context.Context, host *fleet
 		defer close(errCh)
 		select {
 		case <-ctx.Done():
-			return ctx.Err()
+			return membershipChanged, ctx.Err()
 		case ds.writeCh <- itemToWrite{
 			ctx:   ctx,
 			errCh: errCh,
@@ -1122,10 +1265,10 @@ func (ds *Datastore) RecordLabelQueryExecutions(ctx context.Context, host *fleet
 				what:      "label_updated_at",
 			},
 		}:
-			return <-errCh
+			return membershipChanged, <-errCh
 		}
 	}
-	return nil
+	return membershipChanged, nil
 }
 
 // ListLabelsForHost returns a list of fleet.Label for a given host id.
@@ -1185,11 +1328,12 @@ var hostsInLabelAllowedOrderKeys = common_mysql.OrderKeyAllowlist{
 	"last_enrolled_at":               "h.last_enrolled_at",
 	"refetch_requested":              "h.refetch_requested",
 	"refetch_critical_queries_until": "h.refetch_critical_queries_until",
-	"team_id":                        "h.team_id",
+	"fleet_id":                       "h.team_id",
 	"policy_updated_at":              "h.policy_updated_at",
 	"public_ip":                      "h.public_ip",
 
 	"display_name": "hdn.display_name",
+	"agent":        "COALESCE(NULLIF(hoi.version, ''), h.osquery_version)",
 
 	// COALESCE required on the following:
 	// must match SELECT clause so cursor pagination (WHERE) and ORDER BY are consistent
@@ -1203,7 +1347,7 @@ var hostsInLabelAllowedOrderKeys = common_mysql.OrderKeyAllowlist{
 	"timezone":          "h.timezone",
 	// must match SELECT clause subquery so cursor pagination (WHERE) and
 	// ORDER BY are consistent — MySQL disallows SELECT aliases in WHERE.
-	"team_name": "(SELECT name FROM teams t WHERE t.id = h.team_id)",
+	"fleet_name": "(SELECT name FROM teams t WHERE t.id = h.team_id)",
 
 	// COALESCE required on the following:
 	// must match SELECT clause so cursor pagination (WHERE) and ORDER BY are consistent
@@ -1236,76 +1380,19 @@ func (ds *Datastore) ListHostsInLabel(ctx context.Context, filter fleet.TeamFilt
 	}
 
 	queryFmt := `
-    SELECT
-      h.id,
-      h.osquery_host_id,
-      h.created_at,
-      h.updated_at,
-      h.detail_updated_at,
-      h.node_key,
-      h.hostname,
-      h.uuid,
-      h.platform,
-      h.osquery_version,
-      h.os_version,
-      h.build,
-      h.platform_like,
-      h.code_name,
-      h.uptime,
-      h.memory,
-      h.cpu_type,
-      h.cpu_subtype,
-      h.cpu_brand,
-      h.cpu_physical_cores,
-      h.cpu_logical_cores,
-      h.hardware_vendor,
-      h.hardware_model,
-      h.hardware_version,
-      h.hardware_serial,
-      h.computer_name,
-      h.primary_ip_id,
-      h.distributed_interval,
-      h.logger_tls_period,
-      h.config_tls_refresh,
-      h.primary_ip,
-      h.primary_mac,
-      h.label_updated_at,
-      h.last_enrolled_at,
-      h.refetch_requested,
-      h.refetch_critical_queries_until,
-      h.team_id,
-      h.policy_updated_at,
-      h.public_ip,
-      COALESCE(hd.gigs_disk_space_available, 0) as gigs_disk_space_available,
-      COALESCE(hd.percent_disk_space_available, 0) as percent_disk_space_available,
-      COALESCE(hd.gigs_total_disk_space, 0) as gigs_total_disk_space,
-      COALESCE(hst.seen_time, h.created_at) as seen_time,
-      nstm.seen_time AS last_mdm_checked_in_at,
-      COALESCE(hu.software_updated_at, h.created_at) AS software_updated_at,
-      h.last_restarted_at,
-      h.timezone,
-      (SELECT name FROM teams t WHERE t.id = h.team_id) AS team_name
-      %s
-      %s
-			%s
+    %s
     FROM label_membership lm
     JOIN hosts h ON (lm.host_id = h.id)
     LEFT JOIN host_seen_times hst ON (h.id=hst.host_id)` + hostMobileMDMSeenTimeJoin + `
     LEFT JOIN host_updates hu ON (h.id = hu.host_id)
     LEFT JOIN host_disks hd ON (h.id=hd.host_id)
+    LEFT JOIN host_orbit_info hoi ON (h.id = hoi.host_id)` + hostOSJoin + `
     %s
     %s
 		%s
 `
-	failingIssuesSelect := `,
-		COALESCE(host_issues.failing_policies_count, 0) AS failing_policies_count,
-		COALESCE(host_issues.critical_vulnerabilities_count, 0) AS critical_vulnerabilities_count,
-		COALESCE(host_issues.total_issues_count, 0) AS total_issues_count
-	`
 	failingIssuesJoin := `LEFT JOIN host_issues ON h.id = host_issues.host_id`
-
 	if opt.DisableIssues {
-		failingIssuesSelect = ""
 		failingIssuesJoin = ""
 	}
 
@@ -1321,15 +1408,14 @@ func (ds *Datastore) ListHostsInLabel(ctx context.Context, filter fleet.TeamFilt
 		deviceMappingJoin = ""
 	}
 
-	var deviceMappingSelect string
-	if opt.DeviceMapping {
-		deviceMappingSelect = `,
+	fields := newHostFields(opt.SelectFields)
+	selectSQL := hostsInLabelSelectSQL(fields, !opt.DisableIssues)
+	if opt.DeviceMapping && fields.want("device_mapping") {
+		selectSQL += `,
 	COALESCE(dm.device_mapping, 'null') as device_mapping`
 	}
 
-	query := fmt.Sprintf(
-		queryFmt, hostMDMSelect, failingIssuesSelect, deviceMappingSelect, hostMDMJoin, failingIssuesJoin, deviceMappingJoin,
-	)
+	query := fmt.Sprintf(queryFmt, selectSQL, hostMDMJoin, failingIssuesJoin, deviceMappingJoin)
 
 	query, params, err := ds.applyHostLabelFilters(ctx, filter, lid, query, opt)
 	if err != nil {
@@ -1340,6 +1426,9 @@ func (ds *Datastore) ListHostsInLabel(ctx context.Context, filter fleet.TeamFilt
 	err = sqlx.SelectContext(ctx, ds.reader(ctx), &hosts, query, params...)
 	if err != nil {
 		return nil, ctxerr.Wrap(ctx, err, "selecting label query executions")
+	}
+	for _, host := range hosts {
+		setHostAPIOS(host)
 	}
 	return hosts, nil
 }
@@ -1361,8 +1450,6 @@ func (ds *Datastore) applyHostLabelFilters(ctx context.Context, filter fleet.Tea
 
 	softwareStatusJoin := ""
 	// if opt.SoftwareVersionIDFilter != nil {
-	// 	// TODO: Do we currently support filtering by software version ID and label?
-	// } else if opt.SoftwareIDFilter != nil {
 	// 	// TODO: Do we currently support filtering by software version ID and label?
 	// }
 	if opt.SoftwareTitleIDFilter != nil && opt.SoftwareStatusFilter != nil {
@@ -1453,7 +1540,10 @@ func (ds *Datastore) applyHostLabelFilters(ctx context.Context, filter fleet.Tea
 		return "", nil, ctxerr.Wrap(ctx, err, "building macOS settings status filter")
 	}
 	query, whereParams = filterHostsByMacOSDiskEncryptionStatus(query, opt, whereParams, diskEncryptionConfig)
-	query, whereParams = filterHostsByMDMBootstrapPackageStatus(query, opt, whereParams)
+	query, whereParams, err = ds.filterHostsByMDMBootstrapPackageStatus(ctx, query, opt, whereParams)
+	if err != nil {
+		return "", nil, ctxerr.Wrap(ctx, err, "building bootstrap package status filter")
+	}
 	if opt.OSSettingsFilter.IsValid() {
 		query, whereParams = ds.filterHostsByOSSettingsStatus(ctx, query, opt, whereParams, diskEncryptionConfig)
 	} else if opt.OSSettingsDiskEncryptionFilter.IsValid() {
@@ -1474,6 +1564,7 @@ func (ds *Datastore) CountHostsInLabel(ctx context.Context, filter fleet.TeamFil
     JOIN hosts h ON (lm.host_id = h.id)
 	LEFT JOIN host_seen_times hst ON (h.id=hst.host_id)` + hostMobileMDMSeenTimeJoin + `
 	LEFT JOIN host_disks hd ON (h.id=hd.host_id)
+	LEFT JOIN host_orbit_info hoi ON (h.id = hoi.host_id)
  	`
 
 	query += hostMDMJoin
@@ -1657,26 +1748,55 @@ func (ds *Datastore) SearchLabels(ctx context.Context, filter fleet.TeamFilter, 
 }
 
 func (ds *Datastore) LabelIDsByName(ctx context.Context, names []string, filter fleet.TeamFilter) (map[string]uint, error) {
-	if len(names) == 0 {
-		return map[string]uint{}, nil
-	}
-
-	sql, args, err := applyLabelTeamFilter(`SELECT l.id, l.name FROM labels l WHERE l.name IN (?)`, filter, names)
+	labels, err := ds.labelIDsAndNames(ctx, names, filter)
 	if err != nil {
-		return nil, ctxerr.Wrap(ctx, err, "building query to get label ids by name")
-	}
-
-	var labels []fleet.Label
-	if err := sqlx.SelectContext(ctx, ds.reader(ctx), &labels, sql, args...); err != nil {
-		return nil, ctxerr.Wrap(ctx, err, "get label ids by name")
+		return nil, err
 	}
 
 	result := make(map[string]uint, len(labels))
 	for _, label := range labels {
+		if _, ok := result[label.Name]; ok {
+			return nil, ctxerr.Wrap(ctx, fleet.NewAmbiguousLabelNameError(label.Name))
+		}
 		result[label.Name] = label.ID
 	}
 
 	return result, nil
+}
+
+func (ds *Datastore) AllLabelIDsByName(ctx context.Context, names []string, filter fleet.TeamFilter) (map[string][]uint, error) {
+	labels, err := ds.labelIDsAndNames(ctx, names, filter)
+	if err != nil {
+		return nil, err
+	}
+
+	result := make(map[string][]uint, len(labels))
+	for _, label := range labels {
+		result[label.Name] = append(result[label.Name], label.ID)
+	}
+	return result, nil
+}
+
+type labelIDAndName struct {
+	ID   uint   `db:"id"`
+	Name string `db:"name"`
+}
+
+func (ds *Datastore) labelIDsAndNames(ctx context.Context, names []string, filter fleet.TeamFilter) ([]labelIDAndName, error) {
+	if len(names) == 0 {
+		return nil, nil
+	}
+
+	stmt, args, err := applyLabelTeamFilter(`SELECT l.id, l.name FROM labels l WHERE l.name IN (?)`, filter, names)
+	if err != nil {
+		return nil, ctxerr.Wrap(ctx, err, "building query to get label ids by name")
+	}
+
+	var labels []labelIDAndName
+	if err := sqlx.SelectContext(ctx, ds.reader(ctx), &labels, stmt, args...); err != nil {
+		return nil, ctxerr.Wrap(ctx, err, "get label ids by name")
+	}
+	return labels, nil
 }
 
 func (ds *Datastore) LabelsByName(ctx context.Context, names []string, filter fleet.TeamFilter) (map[string]*fleet.Label, error) {
@@ -1700,74 +1820,6 @@ func (ds *Datastore) LabelsByName(ctx context.Context, names []string, filter fl
 	}
 
 	return result, nil
-}
-
-// AsyncBatchInsertLabelMembership inserts into the label_membership table the
-// batch of label_id + host_id tuples represented by the [2]uint array.
-func (ds *Datastore) AsyncBatchInsertLabelMembership(ctx context.Context, batch [][2]uint) error {
-	// NOTE: this is tested via the server/service/async package tests.
-
-	sql := `INSERT INTO label_membership (label_id, host_id) VALUES `
-	sql += strings.Repeat(`(?, ?),`, len(batch))
-	sql = strings.TrimSuffix(sql, ",")
-	sql += ` ON DUPLICATE KEY UPDATE updated_at = VALUES(updated_at)`
-
-	vals := make([]interface{}, 0, len(batch)*2)
-	for _, tup := range batch {
-		vals = append(vals, tup[0], tup[1])
-	}
-	return ds.withRetryTxx(ctx, func(tx sqlx.ExtContext) error {
-		_, err := tx.ExecContext(ctx, sql, vals...)
-		return ctxerr.Wrap(ctx, err, "insert into label_membership")
-	})
-}
-
-// AsyncBatchDeleteLabelMembership deletes from the label_membership table the
-// batch of label_id + host_id tuples represented by the [2]uint array.
-func (ds *Datastore) AsyncBatchDeleteLabelMembership(ctx context.Context, batch [][2]uint) error {
-	// NOTE: this is tested via the server/service/async package tests.
-
-	rest := strings.Repeat(`UNION ALL SELECT ?, ? `, len(batch)-1)
-	sql := fmt.Sprintf(`
-    DELETE
-      lm
-    FROM
-      label_membership lm
-    JOIN
-      (SELECT ? label_id, ? host_id %s) del_list
-    ON
-      lm.label_id = del_list.label_id AND
-      lm.host_id = del_list.host_id`, rest)
-
-	vals := make([]interface{}, 0, len(batch)*2)
-	for _, tup := range batch {
-		vals = append(vals, tup[0], tup[1])
-	}
-	return ds.withRetryTxx(ctx, func(tx sqlx.ExtContext) error {
-		_, err := tx.ExecContext(ctx, sql, vals...)
-		return ctxerr.Wrap(ctx, err, "delete from label_membership")
-	})
-}
-
-// AsyncBatchUpdateLabelTimestamp updates the hosts' label_updated_at timestamp
-// for the batch of host ids provided.
-func (ds *Datastore) AsyncBatchUpdateLabelTimestamp(ctx context.Context, ids []uint, ts time.Time) error {
-	// NOTE: this is tested via the server/service/async package tests.
-	sql := `
-      UPDATE
-        hosts
-      SET
-        label_updated_at = ?
-      WHERE
-        id IN (?)`
-	query, args, err := sqlx.In(sql, ts, ids)
-	if err != nil {
-		return ctxerr.Wrap(ctx, err, "building query to update hosts.label_updated_at")
-	}
-	return ds.withRetryTxx(ctx, func(tx sqlx.ExtContext) error {
-		_, err := tx.ExecContext(ctx, query, args...)
-		return ctxerr.Wrap(ctx, err, "update hosts.label_updated_at")
-	})
 }
 
 func amountLabelsDB(ctx context.Context, db sqlx.QueryerContext) (int, error) {
@@ -1861,4 +1913,64 @@ func (ds *Datastore) RemoveLabelsFromHost(ctx context.Context, hostID uint, labe
 		return ctxerr.Wrap(ctx, err, "delete from label_membership")
 	}
 	return nil
+}
+
+func hostsInLabelSelectSQL(fields hostFields, withIssues bool) string {
+	return selectHostListSQL(hostsInLabelSelect, fields, withIssues)
+}
+
+var hostsInLabelSelect = []hostFieldExpr{
+	{"id", "h.id"},
+	{"osquery_host_id", "h.osquery_host_id"},
+	{"created_at", "h.created_at"},
+	{"updated_at", "h.updated_at"},
+	{"detail_updated_at", "h.detail_updated_at"},
+	{"node_key", "h.node_key"},
+	{"hostname", "h.hostname"},
+	{"uuid", "h.uuid"},
+	{"platform", "h.platform"},
+	{"osquery_version", "h.osquery_version"},
+	{"os_version", "h.os_version"},
+	{"build", "h.build"},
+	{"platform_like", "h.platform_like"},
+	{"code_name", "h.code_name"},
+	{"uptime", "h.uptime"},
+	{"memory", "h.memory"},
+	{"cpu_type", "h.cpu_type"},
+	{"cpu_subtype", "h.cpu_subtype"},
+	{"cpu_brand", "h.cpu_brand"},
+	{"cpu_physical_cores", "h.cpu_physical_cores"},
+	{"cpu_logical_cores", "h.cpu_logical_cores"},
+	{"hardware_vendor", "h.hardware_vendor"},
+	{"hardware_model", "h.hardware_model"},
+	{"hardware_version", "h.hardware_version"},
+	{"hardware_serial", "h.hardware_serial"},
+	{"computer_name", "h.computer_name"},
+	{"primary_ip_id", "h.primary_ip_id"},
+	{"distributed_interval", "h.distributed_interval"},
+	{"logger_tls_period", "h.logger_tls_period"},
+	{"config_tls_refresh", "h.config_tls_refresh"},
+	{"primary_ip", "h.primary_ip"},
+	{"primary_mac", "h.primary_mac"},
+	{"label_updated_at", "h.label_updated_at"},
+	{"last_enrolled_at", "h.last_enrolled_at"},
+	{"refetch_requested", "h.refetch_requested"},
+	{"refetch_critical_queries_until", "h.refetch_critical_queries_until"},
+	{"team_id", "h.team_id"},
+	{"policy_updated_at", "h.policy_updated_at"},
+	{"public_ip", "h.public_ip"},
+	{"gigs_disk_space_available", "COALESCE(hd.gigs_disk_space_available, 0) as gigs_disk_space_available"},
+	{"percent_disk_space_available", "COALESCE(hd.percent_disk_space_available, 0) as percent_disk_space_available"},
+	{"gigs_total_disk_space", "COALESCE(hd.gigs_total_disk_space, 0) as gigs_total_disk_space"},
+	{"seen_time", "COALESCE(hst.seen_time, h.created_at) as seen_time"},
+	{"last_mdm_checked_in_at", "nstm.seen_time AS last_mdm_checked_in_at"},
+	{"software_updated_at", "COALESCE(hu.software_updated_at, h.created_at) AS software_updated_at"},
+	{"last_restarted_at", "h.last_restarted_at"},
+	{"timezone", "h.timezone"},
+	{"orbit_version", "hoi.version AS orbit_version"},
+	{"fleet_desktop_version", "hoi.desktop_version AS fleet_desktop_version"},
+	{"team_name", "(SELECT name FROM teams t WHERE t.id = h.team_id) AS team_name"},
+	{"os_name", hostOSNameSelect},
+	{"os_version_only", hostOSVersionSelect},
+	{"mdm_host_data", strings.TrimPrefix(hostMDMSelect, ",")},
 }
