@@ -1861,8 +1861,6 @@ This activity contains the following fields:
 - [created_macos_profile](#created-macos-profile)
 - [deleted_macos_profile](#deleted-macos-profile)
 - [edited_macos_profile](#edited-macos-profile)
-- [enabled_macos_disk_encryption](#enabled-macos-disk-encryption)
-- [disabled_macos_disk_encryption](#disabled-macos-disk-encryption)
 - [created_windows_profile](#created-windows-profile)
 - [deleted_windows_profile](#deleted-windows-profile)
 - [edited_windows_profile](#edited-windows-profile)
@@ -2081,42 +2079,6 @@ This activity contains the following fields:
 {
   "profile_name": "Custom settings 1",
   "profile_identifier": "com.my.profile",
-  "fleet_id": 123,
-  "fleet_name": "Workstations"
-}
-```
-
-### enabled_macos_disk_encryption
-> **Deprecated:** Use `edited_disk_encryption_settings` instead.
-
-Generated when a user turns on disk encryption for a fleet (or no fleet).
-
-This activity contains the following fields:
-- "fleet_id": The ID of the fleet that disk encryption applies to, `null` if it applies to devices that are not in a fleet ("Unassigned").
-- "fleet_name": The name of the fleet that disk encryption applies to, `null` if it applies to devices that are not in a fleet ("Unassigned").
-
-#### Example
-
-```json
-{
-  "fleet_id": 123,
-  "fleet_name": "Workstations"
-}
-```
-
-### disabled_macos_disk_encryption
-> **Deprecated:** Use `edited_disk_encryption_settings` instead.
-
-Generated when a user turns off disk encryption for a fleet (or no fleet).
-
-This activity contains the following fields:
-- "fleet_id": The ID of the fleet that disk encryption applies to, `null` if it applies to devices that are not in a fleet ("Unassigned").
-- "fleet_name": The name of the fleet that disk encryption applies to, `null` if it applies to devices that are not in a fleet ("Unassigned").
-
-#### Example
-
-```json
-{
   "fleet_id": 123,
   "fleet_name": "Workstations"
 }
@@ -2464,7 +2426,7 @@ Generated when a user edits disk encryption settings for hosts on a fleet (or un
 This activity contains the following fields:
 - "fleet_id": The ID of the fleet, `null` if it applies to hosts that are not in a fleet ("Unassigned").
 - "fleet_name": The name of the fleet, `null` if it applies to devices that are not in a fleet ("Unassigned").
-- "platform": The platform that disk encryption settings were updated for. Options are "macos", "windows", or "linux".
+- "platform": The platform that disk encryption settings were updated for. Options are "macos", "windows", or "linux". `null` for activities generated before Fleet 4.92, when one setting applied to all platforms.
 
 #### Example
 
