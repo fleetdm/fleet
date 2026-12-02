@@ -35,7 +35,7 @@ This works with Fleet's default automation behavior. Fleet triggers an install w
 
 ### Write the policy queries
 
-The macOS and Windows examples use real prerequisite and app pairs: BasicTeX before TeXShop on macOS, and Git before TortoiseGit on Windows. For your own software, use the names your hosts report. Find them on the host's **Software** tab or in the [software inventory](https://fleetdm.com/guides/software-inventory-reference).
+The examples use real prerequisite and app pairs: BasicTeX before TeXShop on macOS, Git before TortoiseGit on Windows, and R before RStudio on Linux. For your own software, use the names your hosts report. Find them on the host's **Software** tab or in the [software inventory](https://fleetdm.com/guides/software-inventory-reference).
 
 **macOS** uses the `apps` table for apps. BasicTeX is a package with no app bundle, so its check looks for a file it installs:
 
@@ -71,21 +71,21 @@ SELECT 1 WHERE NOT EXISTS (
 
 > **Tip:** A name match alone can catch the wrong program. For example, `LIKE 'Git%'` also matches GitHub Desktop. Add a `publisher` filter, or copy the `exists` query from the Fleet-maintained app's [metadata](https://github.com/fleetdm/fleet/tree/main/ee/maintained-apps/outputs).
 
-**Linux** uses the `deb_packages` table on Debian-based hosts. On RPM-based hosts, use `rpm_packages` instead:
+**Linux** uses the `deb_packages` table on Debian-based hosts. On RPM-based hosts, use `rpm_packages` instead (R's package there is `R-core`):
 
 ```sql
--- Prerequisite
-SELECT 1 FROM deb_packages WHERE name = '<PREREQ_PACKAGE_NAME>';
+-- R
+SELECT 1 FROM deb_packages WHERE name = 'r-base-core';
 
--- App
+-- RStudio
 SELECT 1 WHERE NOT EXISTS (
-  SELECT 1 FROM deb_packages WHERE name = '<PREREQ_PACKAGE_NAME>'
+  SELECT 1 FROM deb_packages WHERE name = 'r-base-core'
 ) OR EXISTS (
-  SELECT 1 FROM deb_packages WHERE name = '<APP_PACKAGE_NAME>'
+  SELECT 1 FROM deb_packages WHERE name = 'rstudio'
 );
 ```
 
-> **Note:** On Linux, a `.deb` or `.rpm` that declares its dependencies may not need either approach. Fleet's default install scripts use `apt-get` and `dnf`, which install declared dependencies from the host's configured repositories. Use these approaches when the prerequisite isn't declared or isn't in those repositories.
+> **Note:** On Linux, a `.deb` or `.rpm` that declares its dependencies may not need either approach. Fleet's default install scripts use `apt-get` and `dnf`, which install declared dependencies from the host's configured repositories. Use these approaches when the prerequisite isn't declared or isn't in those repositories. RStudio's `.deb`, for example, only suggests R, so `apt-get` installs RStudio without it.
 
 ### Add the software and policies in the Fleet UI
 
@@ -197,20 +197,20 @@ if (-not $rInstalled) {
 
 The URL pins an R version. CRAN keeps every release at its `old/` path, so the URL keeps working. Update it when you want a newer R. RStudio's default script, from its [metadata](https://github.com/fleetdm/fleet/blob/main/ee/maintained-apps/outputs/rstudio/windows.json), stops running RStudio processes, installs with `/S /allusers`, and retries if setup exits with code 2, so paste all of it.
 
-**Linux** (`lib/linux/scripts/app-install.sh`), for a Debian-based host where the prerequisite is in the host's package repositories:
+**Linux** (`lib/linux/scripts/rstudio-install.sh`) installs R before RStudio on Debian-based hosts:
 
 ```sh
 #!/bin/sh
 set -e
 
 apt-get update
-apt-get install --assume-yes <PREREQ_PACKAGE_NAME>
+apt-get install --assume-yes r-base
 
-# Replace with the app's default install script
+# RStudio's default install script (Fleet's default for .deb packages)
 apt-get install --assume-yes -f "$INSTALLER_PATH"
 ```
 
-On RPM-based hosts, use `dnf install --assumeyes` for both lines and drop `apt-get update`.
+`r-base` is in Ubuntu's universe repository, which some minimal server images don't enable. On RPM-based hosts, use `dnf install --assumeyes` for both installs and drop `apt-get update`. On RHEL, R comes from EPEL as the `R` package.
 
 ### Add the script and policy in the Fleet UI
 
@@ -247,10 +247,10 @@ policies:
 For a custom package, set `install_script.path` in the package YAML file instead:
 
 ```yaml
-# lib/linux/software/app.package.yml
-- url: https://example.com/app.deb
+# lib/linux/software/rstudio.package.yml
+- url: https://download1.rstudio.org/electron/jammy/amd64/rstudio-2026.11.1-204-amd64.deb
   install_script:
-    path: ../scripts/app-install.sh
+    path: ../scripts/rstudio-install.sh
 ```
 
 Then reference the package from a policy with `install_software.package_path`. See the [software reference](https://fleetdm.com/docs/configuration/yaml-files#software) for every install script option.
