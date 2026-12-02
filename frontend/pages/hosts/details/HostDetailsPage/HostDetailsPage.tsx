@@ -47,7 +47,7 @@ import EnrollmentAttemptDetailsModal, {
 import FailedEnrollmentProfileModal, {
   IFailedEnrollmentProfileModalProps,
 } from "components/modals/FailedEnrollmentProfileModal";
-import Spinner from "components/Spinner";
+import PageLoadingSpinner from "components/PageLoadingSpinner";
 import TabNav from "components/TabNav";
 import TabText from "components/TabText";
 import { notify } from "components/ToastNotification";
@@ -1652,7 +1652,7 @@ const HostDetailsPage = ({
     pastMDMCommandsIsLoading ||
     upcomingMDMCommandsIsLoading
   ) {
-    return <Spinner />;
+    return <PageLoadingSpinner />;
   }
   const failingPoliciesCount = host?.issues.failing_policies_count || 0;
 

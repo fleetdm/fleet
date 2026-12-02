@@ -9,17 +9,20 @@
   // their own horizontal overflow scoped to that content — see #47029.
   min-width: 0;
 
-  // Entrance: content waits invisibly for its first data, then each visual
-  // block fades in and rises (see animatePageEntrance.ts).
+  // Entrance: content waits invisibly for its first data, then fades in.
   &--holding {
     > :not(.page-loading-spinner):not(.main-content--animation-disabled) {
       opacity: 0;
     }
   }
 
-  // The shared PageLoadingSpinner stands in for a page's own top-level spinner.
-  > .loading-spinner {
-    visibility: hidden;
+  // Pages with a staggered entrance animate their own blocks instead.
+  @media (prefers-reduced-motion: no-preference) {
+    &--enter:not(.main-content--staggered) {
+      > :not(.page-loading-spinner):not(.main-content--animation-disabled) {
+        animation: fade-in 300ms ease-out;
+      }
+    }
   }
 
   &__warning-banner {
@@ -53,16 +56,5 @@
 @media (max-width: ($break-mobile-md - 1)) {
   .main-content {
     padding: 20px;
-  }
-}
-
-@keyframes main-content-enter {
-  from {
-    opacity: 0;
-    transform: translateY(4px);
-  }
-  to {
-    opacity: 1;
-    transform: none;
   }
 }

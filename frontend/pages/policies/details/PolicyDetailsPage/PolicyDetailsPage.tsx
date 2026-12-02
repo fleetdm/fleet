@@ -14,7 +14,6 @@ import MainContent from "components/MainContent";
 import ShowQueryModal from "components/modals/ShowQueryModal";
 import PageDescription from "components/PageDescription";
 import PageLoadingSpinner from "components/PageLoadingSpinner";
-import Spinner from "components/Spinner";
 import TooltipTruncatedText from "components/TooltipTruncatedText";
 import TooltipWrapper from "components/TooltipWrapper";
 import TruncatedTextList from "components/TruncatedTextList";
@@ -512,7 +511,7 @@ const PolicyDetailsPage = ({
 
   return (
     <MainContent className={baseClass}>
-      {isLoading ? <Spinner /> : renderHeader()}
+      {isLoading ? <PageLoadingSpinner /> : renderHeader()}
       {!isLoading && !apiError && storedPolicy && (
         <PolicyAutomationsActivitiesTable
           policy={storedPolicy}

@@ -22,7 +22,6 @@ import LastUpdatedText from "components/LastUpdatedText";
 import MainContent from "components/MainContent";
 import PageDescription from "components/PageDescription";
 import PageLoadingSpinner from "components/PageLoadingSpinner";
-import Spinner from "components/Spinner";
 import { ITableQueryData } from "components/TableContainer/TableContainer";
 import TableCount from "components/TableContainer/TableCount";
 import { notify } from "components/ToastNotification";
@@ -833,7 +832,7 @@ const ManagePolicyPage = ({
 
   const renderMainTable = () => {
     if (!isRouteOk || (isPremiumTier && !userTeams)) {
-      return <Spinner />;
+      return <PageLoadingSpinner />;
     }
     if (isAllTeamsSelected) {
       // Global policies

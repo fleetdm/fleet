@@ -15,7 +15,6 @@ type ListActivitiesRequest struct {
 type ListActivitiesResponse struct {
 	Meta       *api.PaginationMetadata `json:"meta"`
 	Activities []*api.Activity         `json:"activities"`
-	Count      uint                    `json:"count"`
 	Err        error                   `json:"error,omitempty"`
 }
 
