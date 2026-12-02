@@ -17138,3 +17138,50 @@ func testSoftwareListSharedCVEs(t *testing.T, ds *Datastore) {
 		require.Len(t, got["alpha 1.0"].Vulnerabilities, 2)
 	})
 }
+
+func TestPromoteSoftwareTitleVPPAppEmptyCommandUUID(t *testing.T) {
+	emptyUUID := ""
+	installedAt := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+	record := &hostSoftware{
+		VPPAppAdamID:           new("adam-id"),
+		VPPAppVersion:          new("1.0.0"),
+		VPPAppPlatform:         new("darwin"),
+		VPPAppSelfService:      new(false),
+		LastInstallInstallUUID: &emptyUUID,
+		LastInstallInstalledAt: &installedAt,
+	}
+
+	promoteSoftwareTitleVPPApp(record)
+
+	require.NotNil(t, record.AppStoreApp)
+	require.NotNil(t, record.AppStoreApp.LastInstall)
+	require.Empty(t, record.AppStoreApp.LastInstall.CommandUUID)
+	require.Equal(t, installedAt, record.AppStoreApp.LastInstall.InstalledAt)
+}
+
+func TestHostSoftwareTitleAssemblerKeepsEmptyVPPCommandUUID(t *testing.T) {
+	emptyUUID := ""
+	installedAt := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+	record := &hostSoftware{
+		ID:          1,
+		AppStoreApp: &fleet.SoftwarePackageOrApp{},
+	}
+	install := &hostSoftware{
+		ID:                     1,
+		LastInstallInstallUUID: &emptyUUID,
+		LastInstallInstalledAt: &installedAt,
+	}
+	assembler := &hostSoftwareTitleAssembler{
+		bySoftwareTitleID:    map[uint]*hostSoftware{1: install},
+		indexOfSoftwareTitle: make(map[uint]uint),
+	}
+
+	assembler.addRecord(context.Background(), &Datastore{}, &fleet.Host{}, 0, record)
+
+	require.Len(t, assembler.deduplicatedList, 1)
+	got := assembler.deduplicatedList[0]
+	require.NotNil(t, got.AppStoreApp)
+	require.NotNil(t, got.AppStoreApp.LastInstall)
+	require.Empty(t, got.AppStoreApp.LastInstall.CommandUUID)
+	require.Equal(t, installedAt, got.AppStoreApp.LastInstall.InstalledAt)
+}
