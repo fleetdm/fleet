@@ -327,7 +327,7 @@ func runServeCmd(cmd *cobra.Command, configManager configpkg.Manager, debug, dev
 		initFatal(errors.New("migration status was nil"), "retrieving migration status")
 		return
 	}
-	if evalMigrationStatus(migrationStatus, dev_mode.IsEnabled, config.Upgrades.AllowMissingMigrations) {
+	if evalMigrationStatus(migrationStatus, dev_mode.IsEnabled) {
 		os.Exit(1)
 	}
 
@@ -1540,11 +1540,6 @@ func printMissingMigrationsWarning(w io.Writer, tables []int64) {
 		"#   Missing migrations: %s.\n"+
 		"#\n"+
 		"#   Run `%s prepare db` to perform migrations.\n"+
-		"#\n"+
-		"#   To run the server without performing migrations:\n"+
-		"#     - Set environment variable FLEET_UPGRADES_ALLOW_MISSING_MIGRATIONS=1, or,\n"+
-		"#     - Set config updates.allow_missing_migrations to true, or,\n"+
-		"#     - Use command line argument --upgrades_allow_missing_migrations=true\n"+
 		"################################################################################\n",
 		migrationsToString(tables), os.Args[0])
 }
