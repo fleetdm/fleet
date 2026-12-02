@@ -131,8 +131,8 @@ type OsqueryError struct {
 }
 
 var (
-	_ platform_http.ErrorUUIDer     = (*OsqueryError)(nil)
-	_ platform_http.ErrWithInternal = (*OsqueryError)(nil)
+	_ platform_http.ErrorUUIDer      = (*OsqueryError)(nil)
+	_ platform_http.ErrWithLogFields = (*OsqueryError)(nil)
 )
 
 // Error implements the error interface.
@@ -140,8 +140,13 @@ func (e *OsqueryError) Error() string {
 	return e.message
 }
 
-func (e *OsqueryError) Internal() string {
-	return e.internal
+// Not ErrWithInternal: LoggingContext.Log would then log Internal() in place of Error() for
+// every OsqueryError, and most have no internal detail.
+func (e *OsqueryError) LogFields() []any {
+	if e.internal == "" {
+		return nil
+	}
+	return []any{"internal", e.internal}
 }
 
 // NodeInvalid returns whether the error returned to osquery
