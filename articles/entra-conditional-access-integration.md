@@ -18,6 +18,8 @@ To enforce conditional access, end users must be a member of a group called "Fle
 
 ## Step 2: Configure Fleet in Intune
 
+> This step is required even if you only want conditional access on Windows hosts. Fleet connects macOS and Windows to Entra in one setup.
+
 Login to [Intune](https://intune.microsoft.com), and follow [this Microsoft guide](https://learn.microsoft.com/en-us/intune/intune-service/protect/device-compliance-partners#add-a-compliance-partner-to-intune) to add Fleet as compliance partner in Intune.
 
 For **Platform**, select **macOS**.
@@ -182,6 +184,8 @@ Next, add policies in Fleet that will determine whether a device is marked as "c
 Head to **Policies > Automations > Conditional access**.
 1. Make sure the feature is enabled for the fleet.
 2. Select the policies you want enforce conditional access with.
+
+To enforce conditional access only on Windows hosts, select only Windows policies. To enforce it only on macOS hosts, select only macOS policies.
 
 ## Step 6: Add Entra policies
 
