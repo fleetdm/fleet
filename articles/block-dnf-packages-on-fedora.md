@@ -113,7 +113,7 @@ Excluded packages are also hidden from `dnf remove`, so the script turns off exc
 
 If other installed packages need a blocked package, the script skips it and lists them, like `Skipped: oniguruma is required by: bat jq`. The script run then shows as failed in Fleet.
 
-> **Note:** When the script skips a package, it exits with an error, and the policy automation retries it, up to 3 attempts in total. After that, the host keeps failing the policy and Fleet doesn't run the script again, so blocked packages installed in the meantime aren't removed. Remove or block the packages that depend on the skipped package, or remove it from your blocked list. To run the automation again right away, open the policy and select **Reset policy** under **Automation runs**. After the host passes the policy, the automation runs the next time the host fails it.
+> **Note:** When the script skips a package, the policy automation retries it up to 3 times. After that, Fleet stops running the script on that host, so blocked packages installed later aren't removed. See [The removal script skips a package](https://fleetdm.com/guides/block-dnf-packages-on-fedora#the-removal-script-skips-a-package).
 
 ## Run automatically with policies
 
