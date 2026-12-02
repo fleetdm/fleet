@@ -9,17 +9,21 @@
   // their own horizontal overflow scoped to that content — see #47029.
   min-width: 0;
 
+  // Banners and modals (e.g. opened from a URL param) show right away.
+  $entering: "> :not(.page-loading-spinner):not(.main-content--animation-disabled):not(.modal__background)";
+
   // Entrance: content waits invisibly for its first data, then fades in.
   &--holding {
-    > :not(.page-loading-spinner):not(.main-content--animation-disabled) {
+    #{$entering} {
       opacity: 0;
+      pointer-events: none;
     }
   }
 
   // Pages with a staggered entrance animate their own blocks instead.
   @media (prefers-reduced-motion: no-preference) {
     &--enter:not(.main-content--staggered) {
-      > :not(.page-loading-spinner):not(.main-content--animation-disabled) {
+      #{$entering} {
         animation: fade-in 300ms ease-out;
       }
     }

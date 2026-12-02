@@ -1,12 +1,6 @@
 import classnames from "classnames";
-import React, {
-  ReactNode,
-  useContext,
-  useEffect,
-  useRef,
-  useState,
-} from "react";
-import { useIsFetching } from "react-query";
+import React, { ReactNode, useContext, useEffect, useState } from "react";
+import { useQueryClient } from "react-query";
 
 import LicenseExpirationBanner from "components/LicenseExpirationBanner";
 import AndroidEnterpriseDeletedMessage from "components/MDM/AndroidEnterpriseDeletedMessage";
@@ -67,26 +61,36 @@ const MainContent = ({
   // until data settles, then fades it in (see _styles.scss). This replaces
   // the jumps of sections popping in one by one as their requests finish.
   const [enterState, setEnterState] = useState<"hold" | "enter">("hold");
-  const fetchingCount = useIsFetching();
-  const sawFetch = useRef(false);
+  const queryClient = useQueryClient();
   useEffect(() => {
     if (enterState !== "hold") return undefined;
-    if (fetchingCount > 0) {
-      sawFetch.current = true;
-      return undefined;
-    }
-    // Pages whose data is already cached never fetch; don't make them wait.
-    const settle = setTimeout(
-      () => setEnterState("enter"),
-      sawFetch.current ? ENTER_SETTLE_MS : ENTER_SETTLE_MS * 2
-    );
-    return () => clearTimeout(settle);
-  }, [fetchingCount, enterState]);
-
-  useEffect(() => {
-    const cap = setTimeout(() => setEnterState("enter"), ENTER_HOLD_CAP_MS);
-    return () => clearTimeout(cap);
-  }, []);
+    const enter = () => setEnterState("enter");
+    let sawFetch = false;
+    let settle: number | undefined;
+    // Reads the cache directly: useIsFetching can miss a fetch that finishes
+    // before React commits the render it triggered, leaving the count stuck.
+    const check = () => {
+      if (queryClient.isFetching() > 0) {
+        sawFetch = true;
+        window.clearTimeout(settle);
+        settle = undefined;
+      } else if (settle === undefined) {
+        // Pages whose data is already cached never fetch; don't make them wait.
+        settle = window.setTimeout(
+          enter,
+          sawFetch ? ENTER_SETTLE_MS : ENTER_SETTLE_MS * 2
+        );
+      }
+    };
+    check();
+    const unsubscribe = queryClient.getQueryCache().subscribe(check);
+    const cap = setTimeout(enter, ENTER_HOLD_CAP_MS);
+    return () => {
+      unsubscribe();
+      window.clearTimeout(settle);
+      clearTimeout(cap);
+    };
+  }, [queryClient, enterState]);
 
   const classes = classnames(baseClass, className, {
     [`${baseClass}--holding`]: enterState === "hold",
