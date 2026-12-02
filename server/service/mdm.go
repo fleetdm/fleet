@@ -621,6 +621,13 @@ func (svc *Service) enqueueAndroidMDMCommand(ctx context.Context, rawJSON []byte
 		if err := fleet.ValidateAndroidWipeRequest(ctx, svc.ds, hostWithMDM); err != nil {
 			return nil, ctxerr.Wrap(ctx, err, "validate android wipe request")
 		}
+		lockWipe, err := svc.ds.GetHostLockWipeStatus(ctx, hostWithMDM)
+		if err != nil {
+			return nil, ctxerr.Wrap(ctx, err, "get host lock/wipe status")
+		}
+		if err := lockWipe.ValidateWipeRequest(); err != nil {
+			return nil, ctxerr.Wrap(ctx, err, "validate host lock/wipe status")
+		}
 	}
 
 	cmd, err := svc.androidSvc.IssueCustomCommand(ctx, host.ID, rawJSON)
@@ -1870,25 +1877,14 @@ func (newMDMConfigProfileRequest) DecodeRequest(ctx context.Context, r *http.Req
 	decoded.SelfService, decoded.Hidden = ptr.ValOrZero(selfService), ptr.ValOrZero(hidden)
 
 	// add labels
-	var existsInclAll, existsInclAny, existsDepr bool
-	var deprecatedLabels []string
+	var existsInclAll, existsInclAny bool
 	decoded.LabelsIncludeAll, existsInclAll = r.MultipartForm.Value[string(fleet.LabelsIncludeAll)]
 	decoded.LabelsIncludeAny, existsInclAny = r.MultipartForm.Value[string(fleet.LabelsIncludeAny)]
 	decoded.LabelsExcludeAny = r.MultipartForm.Value[string(fleet.LabelsExcludeAny)]
-	deprecatedLabels, existsDepr = r.MultipartForm.Value["labels"]
 
-	// validate that at most one include mode is provided; labels_exclude_any may be combined with any include mode
-	var includeCount int
-	for _, b := range []bool{existsInclAll, existsInclAny, existsDepr} {
-		if b {
-			includeCount++
-		}
-	}
-	if includeCount > 1 {
-		return nil, &fleet.BadRequestError{Message: `Only one of "labels_include_all", "labels_include_any", or "labels" can be included.`}
-	}
-	if existsDepr {
-		decoded.LabelsIncludeAll = deprecatedLabels
+	// labels_exclude_any may be combined with either include mode
+	if existsInclAll && existsInclAny {
+		return nil, &fleet.BadRequestError{Message: `Only one of "labels_include_all" or "labels_include_any" can be included.`}
 	}
 
 	includeLabels := append(decoded.LabelsIncludeAll, decoded.LabelsIncludeAny...) //nolint:gocritic
@@ -3396,7 +3392,7 @@ func getAppleProfiles(
 
 			if err := fleet.ValidateMDMProfileName(prof.Name); err != nil {
 				reason := err.Error()
-				name := fmt.Sprintf("apple_settings.configuration_profiles[%d]", i)
+				name := "apple_settings.configuration_profiles"
 				if iae, ok := errors.AsType[*fleet.InvalidArgumentError](err); ok && iae.HasErrors() {
 					reason = iae.Invalid()[0]["reason"] // nolint:nilaway // iae.HasErrors check length, so [0] is not a nil potential
 					name = fmt.Sprintf("%s.%s", name, iae.Invalid()[0]["name"])
@@ -4204,7 +4200,7 @@ func getProfileToResendDetails(ctx context.Context, profileUUID string, svc *Ser
 		if err := svc.VerifyMDMAppleConfigured(ctx); err != nil {
 			return nil, "", ctxerr.Wrap(ctx, fleet.NewInvalidArgumentError("HostMDMProfile", fleet.AppleMDMNotConfiguredMessage).WithStatus(http.StatusBadRequest), "check apple mdm enabled")
 		}
-		if host.Platform != "darwin" && host.Platform != "ios" && host.Platform != "ipados" {
+		if !fleet.IsApplePlatform(host.Platform) {
 			return nil, "", ctxerr.Wrap(ctx, fleet.NewInvalidArgumentError("HostMDMProfile", "Profile is not compatible with host platform."), "check host platform")
 		}
 		prof, err := svc.ds.GetMDMAppleConfigProfile(ctx, profileUUID)
@@ -4890,7 +4886,7 @@ func (svc *Service) UnenrollMDM(ctx context.Context, hostID uint) error {
 		return &fleet.BadRequestError{
 			Message: fleet.CantTurnOffMDMForWindowsHostsMessage,
 		}
-	case "ios", "ipados", "darwin":
+	case "ios", "ipados", "tvos", "darwin":
 		// Turning MDM off clears Fleet's enrolled flag right away, so check the flag here to avoid re-enqueuing another unenroll.
 		hostMDM, err := svc.ds.GetHostMDM(ctx, hostID)
 		switch {

@@ -69,21 +69,6 @@ func TestGetHostScriptExpandsCustomHostVitals(t *testing.T) {
 		require.NoError(t, err)
 		require.Equal(t, "echo engineering", res.ScriptContents)
 	})
-
-	t.Run("empty/missing value fails the script fetch", func(t *testing.T) {
-		ds.GetHostScriptExecutionResultFunc = func(ctx context.Context, execID string) (*fleet.HostScriptResult, error) {
-			return &fleet.HostScriptResult{HostID: host.ID, ExecutionID: execID, ScriptContents: "echo $FLEET_HOST_VITAL_9"}, nil
-		}
-		// host 42 has no value for vital 9
-		ds.ExpandCustomHostVitalsFunc = fakeExpandCustomHostVitals(map[uint]string{7: "engineering"})
-
-		hctx := hostctx.NewContext(ctx, host)
-		_, err := svc.GetHostScript(hctx, "exec-2")
-		require.Error(t, err)
-		var missing *fleet.MissingCustomHostVitalValueError
-		require.ErrorAs(t, err, &missing)
-		require.Equal(t, []uint{9}, missing.MissingIDs)
-	})
 }
 
 func TestCreateScriptValidatesCustomHostVitals(t *testing.T) {

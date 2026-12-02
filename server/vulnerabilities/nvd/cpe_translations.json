@@ -10,8 +10,26 @@
   },
   {
     "software": {
+      "name": ["/^Linear \\d+(\\.\\d+)*$/"],
+      "source": ["programs"]
+    },
+    "filter": {
+      "skip": true
+    }
+  },
+  {
+    "software": {
       "name": ["codex"],
       "source": ["homebrew_packages"]
+    },
+    "filter": {
+      "skip": true
+    }
+  },
+  {
+    "software": {
+      "name": ["ninja"],
+      "source": ["homebrew_packages", "python_packages", "pacman_packages", "chocolatey_packages"]
     },
     "filter": {
       "skip": true
@@ -386,6 +404,24 @@
   },
   {
     "software": {
+      "name": ["mako"],
+      "source": ["homebrew_packages"]
+    },
+    "filter": {
+      "skip": true
+    }
+  },
+  {
+    "software": {
+      "name": ["omni"],
+      "source": ["homebrew_packages"]
+    },
+    "filter": {
+      "skip": true
+    }
+  },
+  {
+    "software": {
       "name": ["ms-python.python"],
       "source": ["vscode_extensions"]
     },
@@ -655,6 +691,15 @@
   {
     "software": {
       "name": ["Steam"],
+      "source": ["programs"]
+    },
+    "filter": {
+      "skip": true
+    }
+  },
+  {
+    "software": {
+      "name": ["Photos"],
       "source": ["programs"]
     },
     "filter": {

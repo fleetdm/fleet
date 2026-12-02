@@ -246,6 +246,7 @@ type fleetsPayload struct {
 
 type createAPIOnlyUserRequest struct {
 	Name         *string                 `json:"name,omitempty"`
+	Email        *string                 `json:"email,omitempty"`
 	GlobalRole   *string                 `json:"global_role,omitempty"`
 	Fleets       *[]fleetsPayload        `json:"fleets,omitempty"`
 	APIEndpoints *[]fleet.APIEndpointRef `json:"api_endpoints,omitempty"`
@@ -269,12 +270,17 @@ func createAPIOnlyUserEndpoint(ctx context.Context, request any, svc fleet.Servi
 			Err: ctxerr.New(ctx, "failed to get logged user"),
 		}, nil
 	}
-	email, err := server.GenerateRandomEmail(vc.Email())
-	if err != nil {
-		setAuthCheckedOnPreAuthErr(ctx)
-		return createUserResponse{
-			Err: ctxerr.Wrap(ctx, err, "generate user email"),
-		}, nil
+	var email string
+	if req.Email != nil {
+		email = *req.Email
+	} else {
+		email, err = server.GenerateRandomEmail(vc.Email())
+		if err != nil {
+			setAuthCheckedOnPreAuthErr(ctx)
+			return createUserResponse{
+				Err: ctxerr.Wrap(ctx, err, "generate user email"),
+			}, nil
+		}
 	}
 
 	var fleets []fleet.UserTeam
@@ -1390,7 +1396,6 @@ func (svc *Service) saveUser(ctx context.Context, user *fleet.User) error {
 
 type performRequiredPasswordResetRequest struct {
 	Password string `json:"new_password"`
-	ID       uint   `json:"id"`
 }
 
 type performRequiredPasswordResetResponse struct {

@@ -11,6 +11,7 @@ This page details processes specific to working [with](#contact-us) and [within]
 | Content Specialist | [Irena Reedy](https://www.linkedin.com/in/irena-reedy-520ab9354/) _([@irenareedy](https://github.com/irenareedy))_
 | IT Support Administrator             | [Andrea Pepper](https://www.linkedin.com/in/lppepper/) _([@lppepper2](https://github.com/lppepper2))_ 
 | Windows Technical Marketing Engineer | [Deelan Sabido](https://www.linkedin.com/in/deelansabido/) _([@d-sabido](https://github.com/d-sabido))_
+| Technical Education Lead | [Dave Siederer](https://www.linkedin.com/in/siederer/) _([@ds0x](https://github.com/ds0x))_
 
 
 
@@ -87,7 +88,7 @@ Once the department approves inventory to be shipped from Fleet IT, follow these
 
 Fleet uses [Retriever](https://helloretriever.com) to store and ship devices from the Fleet IT warehouse. Each device Retriever handles shows a **Warehouse status** host vital in [dogfood](https://dogfood.fleetdm.com/dashboard), which updates daily. Devices that Retriever hasn't handled don't have a status.
 
-To see devices that are ready to ship, open **Hosts** in [dogfood](https://dogfood.fleetdm.com/hosts/manage) and filter by the **Warehouse: Ready for deployment** label. To request one, [open a warehouse request](https://github.com/fleetdm/confidential/issues/new?template=warehouse-request.md).
+To see devices that are ready to ship, open **Hosts** in dogfood and [filter by the **Warehouse: Ready for deployment** label](https://dogfood.fleetdm.com/hosts/manage/labels/33159). To request one, [open a warehouse request](https://github.com/fleetdm/confidential/issues/new?template=warehouse-request.md).
 
 | Warehouse status | What it means |
 |:--|:--|
