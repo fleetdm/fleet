@@ -44,7 +44,7 @@ Host it at an HTTPS URL with a trusted certificate. It doesn't need to be a dedi
 
 ## Upload the asset declaration
 
-In Fleet: **Controls > OS settings > Configuration profiles > Advanced**. This opens the **Add asset** modal.
+In Fleet: **Controls > OS settings > Custom settings > Assets tab > Add asset**.
 
 ```json
 {
@@ -64,7 +64,7 @@ Leave out the `Authentication` key. As covered above, Fleet always applies MDM a
 
 ## Upload the VPN declaration
 
-In Fleet: **Controls > OS settings > Configuration profiles > Add profile**.
+In Fleet: **Controls > OS settings > Custom settings > Profiles tab > Add profile**.
 
 ```json
 {
