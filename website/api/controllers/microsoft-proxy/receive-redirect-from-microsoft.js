@@ -10,7 +10,8 @@ module.exports = {
   inputs: {
     tenant: {
       type: 'string',
-      description: 'The entra tenant ID of a Microsoft Compliance Partner tenant'
+      description: 'The entra tenant ID of a Microsoft Compliance Partner tenant',
+      regex: /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i,
     },
     state: {
       type: 'string',
