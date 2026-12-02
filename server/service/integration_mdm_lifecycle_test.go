@@ -1757,10 +1757,32 @@ func (s *integrationMDMTestSuite) TestSCEPRenewalVsFreshEnrollment() {
 		firstEnrollID := lastEnrolledActivityID()
 
 		forcePendingRenewal(host.UUID)
+		queuedCmd := uuid.NewString()
+		require.NoError(t, s.mdmCommander.EnqueueCommand(ctx, []string{host.UUID}, fmt.Sprintf(`<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>Command</key>
+	<dict>
+		<key>RequestType</key>
+		<string>ProfileList</string>
+	</dict>
+	<key>CommandUUID</key>
+	<string>%s</string>
+</dict>
+</plist>`, queuedCmd)))
 
 		// The device re-enrolls fresh (hits the enroll endpoint again) rather than processing the
 		// pending renewal command.
 		require.NoError(t, dev.Reenroll())
+
+		// Unlike a renewal, a fresh re-enrollment clears the commands queued for the old enrollment.
+		var stillQueued bool
+		mysqltest.ExecAdhocSQL(t, s.ds, func(q sqlx.ExtContext) error {
+			return sqlx.GetContext(ctx, q, &stillQueued,
+				`SELECT EXISTS (SELECT 1 FROM nano_enrollment_queue WHERE id = ? AND command_uuid = ? AND active = 1)`, host.UUID, queuedCmd)
+		})
+		require.False(t, stillQueued, "a fresh re-enrollment must clear the queue")
 
 		// The stale renewal ref is cleared and a NEW mdm_enrolled activity fired.
 		require.False(t, renewalPending(host.UUID), "renew refs should be cleared for a fresh re-enrollment")
@@ -1858,6 +1880,29 @@ func (s *integrationMDMTestSuite) TestSCEPRenewalVsFreshEnrollment() {
 		require.NoError(t, dev.Reenroll())
 		require.False(t, renewalPending(host.UUID), "renew refs should be cleared for a fresh ACME re-enrollment")
 		require.Greater(t, lastEnrolledActivityID(), firstEnrollID, "a fresh ACME re-enrollment must emit a new mdm_enrolled activity")
+	})
+
+	t.Run("a personal host assigned in Apple Business after enrolling can still renew", func(t *testing.T) {
+		dev := mdmtest.NewTestMDMClientAppleDirect(mdmtest.AppleEnrollInfo{
+			SCEPChallenge: s.scepChallenge,
+			SCEPURL:       s.server.URL + apple_mdm.SCEPPath,
+			MDMURL:        s.server.URL + apple_mdm.MDMPath + "?" + apple_mdm.FleetPersonalEnrollmentKey + "=1",
+		}, "MacBookPro16,1")
+		require.NoError(t, dev.Enroll())
+		host, err := s.ds.HostByIdentifier(ctx, dev.UUID)
+		require.NoError(t, err)
+
+		abmToken, err := s.ds.InsertABMToken(ctx, &fleet.ABMToken{OrganizationName: "personal-renewal-org", EncryptedToken: []byte(uuid.NewString()), RenewAt: time.Now().Add(24 * time.Hour)})
+		require.NoError(t, err)
+		require.NoError(t, s.ds.UpsertMDMAppleHostDEPAssignments(ctx, []fleet.Host{*host}, abmToken.ID, nil))
+
+		// The renewal profile keeps byod=1, and the renewal must not be refused as a personal enrollment.
+		forcePendingRenewal(host.UUID)
+		renewWithPushedProfile(dev)
+		require.False(t, renewalPending(host.UUID))
+		hostMDM, err := s.ds.GetHostMDM(ctx, host.ID)
+		require.NoError(t, err)
+		require.True(t, hostMDM.IsPersonalEnrollment)
 	})
 }
 

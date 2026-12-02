@@ -491,3 +491,139 @@ func (s *integrationInstallTestSuite) TestSoftwareInstallerFleetVariables() {
 	}
 
 }
+
+func (s *integrationInstallTestSuite) TestSoftwareInstallerCustomHostVitals() {
+	t := s.T()
+	ctx := t.Context()
+
+	s.softwareInstallStore.ExistsFunc = func(ctx context.Context, installerID string) (bool, error) {
+		return true, nil
+	}
+	s.softwareInstallStore.PutFunc = func(ctx context.Context, installerID string, content io.ReadSeeker) error {
+		return nil
+	}
+	s.softwareInstallStore.SignFunc = func(ctx context.Context, fileID string, expiresIn time.Duration) (string, error) {
+		return "https://example.com/signed", nil
+	}
+
+	createVital := func(name string) uint {
+		var resp fleet.CreateCustomHostVitalResponse
+		s.DoJSON("POST", "/api/latest/fleet/custom_host_vitals", fleet.CreateCustomHostVitalRequest{Name: name}, http.StatusOK, &resp)
+		id := resp.CustomHostVital.ID
+		t.Cleanup(func() {
+			mysqltest.ExecAdhocSQL(t, s.ds, func(q sqlx.ExtContext) error {
+				_, err := q.ExecContext(context.Background(), `DELETE FROM custom_host_vitals WHERE id = ?`, id)
+				return err
+			})
+		})
+		return id
+	}
+	withValue := createVital("Asset tag")
+	unset := createVital("Serial tag")
+
+	var createTeamResp teamResponse
+	s.DoJSON("POST", "/api/latest/fleet/fleets", &fleet.Team{Name: t.Name()}, http.StatusOK, &createTeamResp)
+	teamID := createTeamResp.Team.ID
+
+	payload := &fleet.UploadSoftwareInstallerPayload{
+		TeamID:            &teamID,
+		Filename:          "ruby.deb",
+		InstallScript:     "install",
+		PostInstallScript: fmt.Sprintf("post \"$FLEET_HOST_VITAL_%d\"", withValue),
+	}
+	s.uploadSoftwareInstaller(t, payload, http.StatusOK, "")
+
+	var installerID uint
+	mysqltest.ExecAdhocSQL(t, s.ds, func(q sqlx.ExtContext) error {
+		return sqlx.GetContext(ctx, q, &installerID,
+			`SELECT id FROM software_installers WHERE global_or_team_id = ? AND filename = ?`, teamID, payload.Filename)
+	})
+	meta, err := s.ds.GetSoftwareInstallerMetadataByID(ctx, installerID)
+	require.NoError(t, err)
+	titleID := *meta.TitleID
+
+	host := createOrbitEnrolledHost(t, "ubuntu", "installer-vitals", s.ds)
+	require.NoError(t, s.ds.AddHostsToTeam(ctx, fleet.NewAddHostsToTeamParams(&teamID, []uint{host.ID})))
+	s.Do("PUT", fmt.Sprintf("/api/latest/fleet/hosts/%d/custom_host_vitals/%d", host.ID, withValue),
+		fleet.SetHostCustomHostVitalValueRequest{Value: "A-123"}, http.StatusOK)
+
+	// another host's values must not leak into this host's scripts
+	otherHost := createOrbitEnrolledHost(t, "ubuntu", "installer-vitals-other", s.ds)
+	require.NoError(t, s.ds.AddHostsToTeam(ctx, fleet.NewAddHostsToTeamParams(&teamID, []uint{otherHost.ID})))
+	s.Do("PUT", fmt.Sprintf("/api/latest/fleet/hosts/%d/custom_host_vitals/%d", otherHost.ID, withValue),
+		fleet.SetHostCustomHostVitalValueRequest{Value: "B-456"}, http.StatusOK)
+	s.Do("PUT", fmt.Sprintf("/api/latest/fleet/hosts/%d/custom_host_vitals/%d", otherHost.ID, unset),
+		fleet.SetHostCustomHostVitalValueRequest{Value: "other-host-serial"}, http.StatusOK)
+
+	fetchDetails := func(installUUID string, wantStatus int) fleet.OrbitGetSoftwareInstallResponse {
+		var resp fleet.OrbitGetSoftwareInstallResponse
+		s.DoJSON("POST", "/api/fleet/orbit/software_install/details", fleet.OrbitGetSoftwareInstallRequest{
+			InstallUUID:  installUUID,
+			OrbitNodeKey: *host.OrbitNodeKey,
+		}, wantStatus, &resp)
+		return resp
+	}
+	pending := func() fleet.OrbitConfigNotifications {
+		var resp fleet.OrbitGetConfigResponse
+		s.DoJSON("POST", "/api/fleet/orbit/config", map[string]string{"orbit_node_key": *host.OrbitNodeKey}, http.StatusOK, &resp)
+		return resp.Notifications
+	}
+
+	// the stored script keeps the token; the details fetch fills in the host's value
+	s.Do("POST", fmt.Sprintf("/api/latest/fleet/hosts/%d/software/%d/install", host.ID, titleID), installSoftwareRequest{},
+		http.StatusAccepted)
+	installUUID := getLatestSoftwareInstallExecID(t, s.ds, host.ID)
+	details := fetchDetails(installUUID, http.StatusOK)
+	require.Equal(t, `post "A-123"`, details.PostInstallScript)
+	s.Do("POST", "/api/fleet/orbit/software_install/result", fleet.OrbitPostSoftwareInstallResultRequest{
+		OrbitNodeKey: *host.OrbitNodeKey,
+		HostSoftwareInstallResultPayload: &fleet.HostSoftwareInstallResultPayload{
+			HostID:                host.ID,
+			InstallUUID:           installUUID,
+			InstallScriptExitCode: new(0),
+			InstallScriptOutput:   new("ok"),
+		},
+	}, http.StatusNoContent)
+
+	// switch the post-install script to a vital the host has no value for, and
+	// queue a script behind the install
+	s.updateSoftwareInstaller(t, &fleet.UpdateSoftwareInstallerPayload{
+		TitleID:           titleID,
+		TeamID:            &teamID,
+		PostInstallScript: new(fmt.Sprintf("post \"$FLEET_HOST_VITAL_%d\"", unset)),
+	}, http.StatusOK, "")
+	s.Do("POST", fmt.Sprintf("/api/latest/fleet/hosts/%d/software/%d/install", host.ID, titleID), installSoftwareRequest{},
+		http.StatusAccepted)
+	failUUID := getLatestSoftwareInstallExecID(t, s.ds, host.ID)
+	var queuedResp fleet.RunScriptResponse
+	s.DoJSON("POST", "/api/latest/fleet/scripts/run", fleet.HostScriptRequestPayload{HostID: host.ID, ScriptContents: "echo queued-behind"},
+		http.StatusAccepted, &queuedResp)
+	notifications := pending()
+	require.Equal(t, []string{failUUID}, notifications.PendingSoftwareInstallerIDs)
+	require.Empty(t, notifications.PendingScriptExecutionIDs)
+
+	// the details fetch records the failure server-side and returns not found
+	fetchDetails(failUUID, http.StatusNotFound)
+
+	wantOutput := fmt.Sprintf("Couldn't populate the custom host vital Serial tag ($FLEET_HOST_VITAL_%d) because there's no value set for this host.", unset)
+	results, err := s.ds.GetSoftwareInstallResults(ctx, failUUID)
+	require.NoError(t, err)
+	require.Equal(t, fleet.SoftwareInstallFailed, results.Status)
+	require.NotNil(t, results.Output)
+	require.Contains(t, *results.Output, wantOutput)
+
+	var installResultsResp getSoftwareInstallResultsResponse
+	s.DoJSON("GET", fmt.Sprintf("/api/latest/fleet/software/install/%s/results", failUUID), nil, http.StatusOK, &installResultsResp)
+	require.NotNil(t, installResultsResp.Results.Output)
+	require.Contains(t, *installResultsResp.Results.Output, "Fleet couldn't resolve variables in this software's scripts.")
+	require.Contains(t, *installResultsResp.Results.Output, wantOutput)
+
+	// the failed install left the queue, so fleetd is told about the script behind it
+	require.Equal(t, []string{queuedResp.ExecutionID}, pending().PendingScriptExecutionIDs)
+
+	// a repeated fetch stays not-found and does not record a second result
+	fetchDetails(failUUID, http.StatusNotFound)
+	resultsAgain, err := s.ds.GetSoftwareInstallResults(ctx, failUUID)
+	require.NoError(t, err)
+	require.Equal(t, results.UpdatedAt, resultsAgain.UpdatedAt)
+}

@@ -324,13 +324,18 @@ DELETE FROM label_membership WHERE label_id = ?
 				return ctxerr.Wrap(ctx, err, "clear membership for ID")
 			}
 
-			if len(s.Hosts) == 0 {
+			// A blank identifier would match every host with an empty serial or UUID (whitespace-only
+			// ones too, since these columns use PAD SPACE collations).
+			hostIdentifiers := slices.DeleteFunc(slices.Clone(s.Hosts), func(ident string) bool {
+				return strings.TrimSpace(ident) == ""
+			})
+			if len(hostIdentifiers) == 0 {
 				continue
 			}
 
 			intRegex := regexp.MustCompile(`^[0-9]+$`)
 			// Split hostnames into batches to avoid parameter limit in MySQL.
-			for _, hostIdentifiersBatch := range batchHostnames(s.Hosts) {
+			for _, hostIdentifiersBatch := range batchHostnames(hostIdentifiers) {
 				var stringIdents []string
 				// Start with 0 so id IN (?) always has at least one element.
 				// id = 0 never matches any real host.
@@ -781,7 +786,7 @@ func (ds *Datastore) SaveLabel(ctx context.Context, label *fleet.Label, hostIDs 
 
 // DeleteLabel deletes a fleet.Label
 func (ds *Datastore) DeleteLabel(ctx context.Context, labelID uint) error {
-	return ds.withRetryTxx(ctx, func(tx sqlx.ExtContext) error {
+	err := ds.withRetryTxx(ctx, func(tx sqlx.ExtContext) error {
 		var name string
 		// Locked so that of two concurrent deletes of a label, only one succeeds.
 		if err := sqlx.GetContext(ctx, tx, &name, `SELECT name FROM labels WHERE id = ? FOR UPDATE`, labelID); err != nil {
@@ -811,8 +816,20 @@ func (ds *Datastore) DeleteLabel(ctx context.Context, labelID uint) error {
 		}
 		return nil
 	})
+	if err != nil {
+		return err
+	}
+	ds.deleteLabelMembership(ctx, []uint{labelID})
+	return nil
 }
 
+// labelMembershipDeleteBatchSize is a var so tests can exercise multiple batches. Tests that change it must not run
+// in parallel.
+var labelMembershipDeleteBatchSize = 5000
+
+// deleteLabelsInTx leaves the labels' label_membership rows in place: deleting them in tx would lock every member row
+// until commit and stall hosts' label result writes fleet-wide. Callers call deleteLabelMembership once tx
+// commits, not before, so a rolled-back deletion keeps its members.
 func deleteLabelsInTx(ctx context.Context, tx sqlx.ExtContext, labelIDs []uint) error {
 	query, args, err := sqlx.In(`DELETE FROM labels WHERE id IN (?)`, labelIDs)
 	if err != nil {
@@ -821,16 +838,73 @@ func deleteLabelsInTx(ctx context.Context, tx sqlx.ExtContext, labelIDs []uint) 
 	if _, err = tx.ExecContext(ctx, query, args...); err != nil {
 		return ctxerr.Wrap(ctx, err, "delete label")
 	}
-
-	query, args, err = sqlx.In(`DELETE FROM label_membership WHERE label_id IN (?)`, labelIDs)
-	if err != nil {
-		return ctxerr.Wrap(ctx, err, "build sqlx.In statement for label_membership")
-	}
-	if _, err = tx.ExecContext(ctx, query, args...); err != nil {
-		return ctxerr.Wrap(ctx, err, "delete label_membership")
-	}
-
 	return nil
+}
+
+// deleteLabelMembership runs in the background so the delete request doesn't wait on a large label's cleanup.
+// If the process exits first, CleanupOrphanedLabelMembership removes what's left.
+func (ds *Datastore) deleteLabelMembership(ctx context.Context, labelIDs []uint) {
+	ctx = context.WithoutCancel(ctx)
+	go func() {
+		if err := ds.deleteLabelMembershipInBatches(ctx, labelIDs); err != nil {
+			ds.logger.ErrorContext(ctx, "deleting membership of deleted labels", "label_ids", labelIDs, "err", err)
+			ctxerr.Handle(ctx, err)
+		}
+	}()
+}
+
+func (ds *Datastore) deleteLabelMembershipInBatches(ctx context.Context, labelIDs []uint) error {
+	db := ds.writer(ctx)
+	for _, labelID := range labelIDs {
+		var afterHostID uint
+		for {
+			var hostIDs []uint
+			// Pages are read from the primary: rows a lagging replica hasn't caught up on would be skipped and left
+			// for the next orphan cleanup. The host_id cursor seeks past deleted rows instead of rescanning them while purge
+			// catches up. The index is forced because for ORDER BY host_id the optimizer may walk the primary key
+			// (host_id, label_id) instead, scanning every host's labels to find this label's rows.
+			if err := sqlx.SelectContext(ctx, db, &hostIDs, `
+				SELECT host_id FROM label_membership FORCE INDEX (idx_lm_label_id)
+				WHERE label_id = ? AND host_id > ?
+				ORDER BY host_id
+				LIMIT ?`, labelID, afterHostID, labelMembershipDeleteBatchSize); err != nil {
+				return ctxerr.Wrapf(ctx, err, "select label_membership batch for label %d", labelID)
+			}
+			if len(hostIDs) == 0 {
+				break
+			}
+
+			stmt, args, err := sqlx.In(`DELETE FROM label_membership WHERE label_id = ? AND host_id IN (?)`, labelID, hostIDs)
+			if err != nil {
+				return ctxerr.Wrap(ctx, err, "build label_membership batch delete")
+			}
+			// Retry to get past deadlocks with hosts' label result writes.
+			if err := common_mysql.WithRetryTxx(ctx, db, func(tx sqlx.ExtContext) error {
+				_, err := tx.ExecContext(ctx, stmt, args...)
+				return err
+			}, ds.logger); err != nil {
+				return ctxerr.Wrapf(ctx, err, "delete label_membership batch for label %d", labelID)
+			}
+			afterHostID = hostIDs[len(hostIDs)-1]
+		}
+	}
+	return nil
+}
+
+func (ds *Datastore) CleanupOrphanedLabelMembership(ctx context.Context) error {
+	var labelIDs []uint
+	// NOT EXISTS rather than LEFT JOIN ... IS NULL: MySQL then skips through idx_lm_label_id one label at a time,
+	// where the join reads every membership row before deduplicating.
+	if err := sqlx.SelectContext(ctx, ds.reader(ctx), &labelIDs, `
+		SELECT DISTINCT lm.label_id
+		FROM label_membership lm
+		WHERE NOT EXISTS (SELECT 1 FROM labels l WHERE l.id = lm.label_id)`); err != nil {
+		return ctxerr.Wrap(ctx, err, "select label ids of orphaned label_membership")
+	}
+	if len(labelIDs) == 0 {
+		return nil
+	}
+	return ds.deleteLabelMembershipInBatches(ctx, labelIDs)
 }
 
 // Label returns a fleet.LabelWithTeamName identified by lid if one exists and is accessible to the specified user.
@@ -895,13 +969,15 @@ func (ds *Datastore) ListLabels(ctx context.Context, filter fleet.TeamFilter, op
 	query := "SELECT l.* FROM labels l "
 	// When applicable, filter host membership by team and return counts with the labels.
 	if filter.User != nil && includeHostCounts {
-		countFrom := "label_membership lm JOIN hosts h ON (lm.host_id = h.id)"
+		// Read label_membership by primary key, not idx_lm_label_id: hosts keep changing their label rows, and on recently
+		// changed secondary index pages MySQL checks each row against the primary key for visibility, which
+		// made the count several times slower while hosts check in.
+		countFrom := "label_membership lm FORCE INDEX (PRIMARY) JOIN hosts h ON (lm.host_id = h.id)"
 		// When the team filter allows all hosts ("TRUE"),
-		// skip the join to the hosts table and count straight off the
-		// label_membership index.
+		// skip the join to the hosts table and count straight off label_membership.
 		teamFilter := ds.whereFilterHostsByTeams(filter, "h")
 		if teamFilter == "TRUE" {
-			countFrom = "label_membership lm"
+			countFrom = "label_membership lm FORCE INDEX (PRIMARY)"
 		}
 		query = fmt.Sprintf(`
 				WITH label_host_counts AS (
@@ -1076,6 +1152,11 @@ func (ds *Datastore) LabelQueriesForHost(ctx context.Context, host *fleet.Host) 
 }
 
 func (ds *Datastore) RecordLabelQueryExecutions(ctx context.Context, host *fleet.Host, results map[uint]*bool, updated time.Time, deferredSaveHost bool) error {
+	_, err := ds.RecordLabelQueryExecutionsWithChanges(ctx, host, results, updated, deferredSaveHost)
+	return err
+}
+
+func (ds *Datastore) RecordLabelQueryExecutionsWithChanges(ctx context.Context, host *fleet.Host, results map[uint]*bool, updated time.Time, deferredSaveHost bool) (bool, error) {
 	// Sort the results to have generated SQL queries ordered to minimize
 	// deadlocks. See https://github.com/fleetdm/fleet/issues/1146.
 	orderedIDs := make([]uint, 0, len(results))
@@ -1106,15 +1187,29 @@ func (ds *Datastore) RecordLabelQueryExecutions(ctx context.Context, host *fleet
 		}
 	}
 
+	var membershipChanged bool
 	err := ds.withRetryTxx(ctx, func(tx sqlx.ExtContext) error {
+		membershipChanged = false
+
 		// Complete inserts if necessary
 		if len(vals) > 0 {
 			sql := `INSERT INTO label_membership (updated_at, label_id, host_id) VALUES `
 			sql += strings.Join(bindvars, ",") + ` ON DUPLICATE KEY UPDATE updated_at = VALUES(updated_at)`
 
-			_, err := tx.ExecContext(ctx, sql, vals...)
+			res, err := tx.ExecContext(ctx, sql, vals...)
 			if err != nil {
 				return ctxerr.Wrapf(ctx, err, "insert label query executions (%v)", vals)
+			}
+			affected, err := res.RowsAffected()
+			if err != nil {
+				return ctxerr.Wrap(ctx, err, "rows affected by label membership upsert")
+			}
+			// MySQL counts an upsert row as 2 when it updates an existing row and
+			// 1 when it inserts one, so fewer than 2 per row means a row was
+			// added. A row rewritten with the same updated_at also counts 1
+			// (clientFoundRows), which only costs an extra invalidation.
+			if affected < 2*int64(len(bindvars)) {
+				membershipChanged = true
 			}
 		}
 
@@ -1126,9 +1221,16 @@ func (ds *Datastore) RecordLabelQueryExecutions(ctx context.Context, host *fleet
 				return ctxerr.Wrap(ctx, err, "IN for DELETE FROM label_membership")
 			}
 			query = tx.Rebind(query)
-			_, err = tx.ExecContext(ctx, query, args...)
+			res, err := tx.ExecContext(ctx, query, args...)
 			if err != nil {
 				return ctxerr.Wrap(ctx, err, "delete label query executions")
+			}
+			deleted, err := res.RowsAffected()
+			if err != nil {
+				return ctxerr.Wrap(ctx, err, "rows affected by label membership delete")
+			}
+			if deleted > 0 {
+				membershipChanged = true
 			}
 		}
 
@@ -1145,7 +1247,7 @@ func (ds *Datastore) RecordLabelQueryExecutions(ctx context.Context, host *fleet
 		return nil
 	})
 	if err != nil {
-		return err
+		return false, err
 	}
 
 	if deferredSaveHost {
@@ -1153,7 +1255,7 @@ func (ds *Datastore) RecordLabelQueryExecutions(ctx context.Context, host *fleet
 		defer close(errCh)
 		select {
 		case <-ctx.Done():
-			return ctx.Err()
+			return membershipChanged, ctx.Err()
 		case ds.writeCh <- itemToWrite{
 			ctx:   ctx,
 			errCh: errCh,
@@ -1163,10 +1265,10 @@ func (ds *Datastore) RecordLabelQueryExecutions(ctx context.Context, host *fleet
 				what:      "label_updated_at",
 			},
 		}:
-			return <-errCh
+			return membershipChanged, <-errCh
 		}
 	}
-	return nil
+	return membershipChanged, nil
 }
 
 // ListLabelsForHost returns a list of fleet.Label for a given host id.
@@ -1278,60 +1380,7 @@ func (ds *Datastore) ListHostsInLabel(ctx context.Context, filter fleet.TeamFilt
 	}
 
 	queryFmt := `
-    SELECT
-      h.id,
-      h.osquery_host_id,
-      h.created_at,
-      h.updated_at,
-      h.detail_updated_at,
-      h.node_key,
-      h.hostname,
-      h.uuid,
-      h.platform,
-      h.osquery_version,
-      h.os_version,
-      h.build,
-      h.platform_like,
-      h.code_name,
-      h.uptime,
-      h.memory,
-      h.cpu_type,
-      h.cpu_subtype,
-      h.cpu_brand,
-      h.cpu_physical_cores,
-      h.cpu_logical_cores,
-      h.hardware_vendor,
-      h.hardware_model,
-      h.hardware_version,
-      h.hardware_serial,
-      h.computer_name,
-      h.primary_ip_id,
-      h.distributed_interval,
-      h.logger_tls_period,
-      h.config_tls_refresh,
-      h.primary_ip,
-      h.primary_mac,
-      h.label_updated_at,
-      h.last_enrolled_at,
-      h.refetch_requested,
-      h.refetch_critical_queries_until,
-      h.team_id,
-      h.policy_updated_at,
-      h.public_ip,
-      COALESCE(hd.gigs_disk_space_available, 0) as gigs_disk_space_available,
-      COALESCE(hd.percent_disk_space_available, 0) as percent_disk_space_available,
-      COALESCE(hd.gigs_total_disk_space, 0) as gigs_total_disk_space,
-      COALESCE(hst.seen_time, h.created_at) as seen_time,
-      nstm.seen_time AS last_mdm_checked_in_at,
-      COALESCE(hu.software_updated_at, h.created_at) AS software_updated_at,
-      h.last_restarted_at,
-      h.timezone,
-      hoi.version AS orbit_version,
-      hoi.desktop_version AS fleet_desktop_version,
-      (SELECT name FROM teams t WHERE t.id = h.team_id) AS team_name,` + hostOSSelect + `
-      %s
-      %s
-			%s
+    %s
     FROM label_membership lm
     JOIN hosts h ON (lm.host_id = h.id)
     LEFT JOIN host_seen_times hst ON (h.id=hst.host_id)` + hostMobileMDMSeenTimeJoin + `
@@ -1342,15 +1391,8 @@ func (ds *Datastore) ListHostsInLabel(ctx context.Context, filter fleet.TeamFilt
     %s
 		%s
 `
-	failingIssuesSelect := `,
-		COALESCE(host_issues.failing_policies_count, 0) AS failing_policies_count,
-		COALESCE(host_issues.critical_vulnerabilities_count, 0) AS critical_vulnerabilities_count,
-		COALESCE(host_issues.total_issues_count, 0) AS total_issues_count
-	`
 	failingIssuesJoin := `LEFT JOIN host_issues ON h.id = host_issues.host_id`
-
 	if opt.DisableIssues {
-		failingIssuesSelect = ""
 		failingIssuesJoin = ""
 	}
 
@@ -1366,15 +1408,14 @@ func (ds *Datastore) ListHostsInLabel(ctx context.Context, filter fleet.TeamFilt
 		deviceMappingJoin = ""
 	}
 
-	var deviceMappingSelect string
-	if opt.DeviceMapping {
-		deviceMappingSelect = `,
+	fields := newHostFields(opt.SelectFields)
+	selectSQL := hostsInLabelSelectSQL(fields, !opt.DisableIssues)
+	if opt.DeviceMapping && fields.want("device_mapping") {
+		selectSQL += `,
 	COALESCE(dm.device_mapping, 'null') as device_mapping`
 	}
 
-	query := fmt.Sprintf(
-		queryFmt, hostMDMSelect, failingIssuesSelect, deviceMappingSelect, hostMDMJoin, failingIssuesJoin, deviceMappingJoin,
-	)
+	query := fmt.Sprintf(queryFmt, selectSQL, hostMDMJoin, failingIssuesJoin, deviceMappingJoin)
 
 	query, params, err := ds.applyHostLabelFilters(ctx, filter, lid, query, opt)
 	if err != nil {
@@ -1872,4 +1913,64 @@ func (ds *Datastore) RemoveLabelsFromHost(ctx context.Context, hostID uint, labe
 		return ctxerr.Wrap(ctx, err, "delete from label_membership")
 	}
 	return nil
+}
+
+func hostsInLabelSelectSQL(fields hostFields, withIssues bool) string {
+	return selectHostListSQL(hostsInLabelSelect, fields, withIssues)
+}
+
+var hostsInLabelSelect = []hostFieldExpr{
+	{"id", "h.id"},
+	{"osquery_host_id", "h.osquery_host_id"},
+	{"created_at", "h.created_at"},
+	{"updated_at", "h.updated_at"},
+	{"detail_updated_at", "h.detail_updated_at"},
+	{"node_key", "h.node_key"},
+	{"hostname", "h.hostname"},
+	{"uuid", "h.uuid"},
+	{"platform", "h.platform"},
+	{"osquery_version", "h.osquery_version"},
+	{"os_version", "h.os_version"},
+	{"build", "h.build"},
+	{"platform_like", "h.platform_like"},
+	{"code_name", "h.code_name"},
+	{"uptime", "h.uptime"},
+	{"memory", "h.memory"},
+	{"cpu_type", "h.cpu_type"},
+	{"cpu_subtype", "h.cpu_subtype"},
+	{"cpu_brand", "h.cpu_brand"},
+	{"cpu_physical_cores", "h.cpu_physical_cores"},
+	{"cpu_logical_cores", "h.cpu_logical_cores"},
+	{"hardware_vendor", "h.hardware_vendor"},
+	{"hardware_model", "h.hardware_model"},
+	{"hardware_version", "h.hardware_version"},
+	{"hardware_serial", "h.hardware_serial"},
+	{"computer_name", "h.computer_name"},
+	{"primary_ip_id", "h.primary_ip_id"},
+	{"distributed_interval", "h.distributed_interval"},
+	{"logger_tls_period", "h.logger_tls_period"},
+	{"config_tls_refresh", "h.config_tls_refresh"},
+	{"primary_ip", "h.primary_ip"},
+	{"primary_mac", "h.primary_mac"},
+	{"label_updated_at", "h.label_updated_at"},
+	{"last_enrolled_at", "h.last_enrolled_at"},
+	{"refetch_requested", "h.refetch_requested"},
+	{"refetch_critical_queries_until", "h.refetch_critical_queries_until"},
+	{"team_id", "h.team_id"},
+	{"policy_updated_at", "h.policy_updated_at"},
+	{"public_ip", "h.public_ip"},
+	{"gigs_disk_space_available", "COALESCE(hd.gigs_disk_space_available, 0) as gigs_disk_space_available"},
+	{"percent_disk_space_available", "COALESCE(hd.percent_disk_space_available, 0) as percent_disk_space_available"},
+	{"gigs_total_disk_space", "COALESCE(hd.gigs_total_disk_space, 0) as gigs_total_disk_space"},
+	{"seen_time", "COALESCE(hst.seen_time, h.created_at) as seen_time"},
+	{"last_mdm_checked_in_at", "nstm.seen_time AS last_mdm_checked_in_at"},
+	{"software_updated_at", "COALESCE(hu.software_updated_at, h.created_at) AS software_updated_at"},
+	{"last_restarted_at", "h.last_restarted_at"},
+	{"timezone", "h.timezone"},
+	{"orbit_version", "hoi.version AS orbit_version"},
+	{"fleet_desktop_version", "hoi.desktop_version AS fleet_desktop_version"},
+	{"team_name", "(SELECT name FROM teams t WHERE t.id = h.team_id) AS team_name"},
+	{"os_name", hostOSNameSelect},
+	{"os_version_only", hostOSVersionSelect},
+	{"mdm_host_data", strings.TrimPrefix(hostMDMSelect, ",")},
 }

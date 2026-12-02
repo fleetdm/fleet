@@ -621,6 +621,13 @@ func (svc *Service) enqueueAndroidMDMCommand(ctx context.Context, rawJSON []byte
 		if err := fleet.ValidateAndroidWipeRequest(ctx, svc.ds, hostWithMDM); err != nil {
 			return nil, ctxerr.Wrap(ctx, err, "validate android wipe request")
 		}
+		lockWipe, err := svc.ds.GetHostLockWipeStatus(ctx, hostWithMDM)
+		if err != nil {
+			return nil, ctxerr.Wrap(ctx, err, "get host lock/wipe status")
+		}
+		if err := lockWipe.ValidateWipeRequest(); err != nil {
+			return nil, ctxerr.Wrap(ctx, err, "validate host lock/wipe status")
+		}
 	}
 
 	cmd, err := svc.androidSvc.IssueCustomCommand(ctx, host.ID, rawJSON)
@@ -4193,7 +4200,7 @@ func getProfileToResendDetails(ctx context.Context, profileUUID string, svc *Ser
 		if err := svc.VerifyMDMAppleConfigured(ctx); err != nil {
 			return nil, "", ctxerr.Wrap(ctx, fleet.NewInvalidArgumentError("HostMDMProfile", fleet.AppleMDMNotConfiguredMessage).WithStatus(http.StatusBadRequest), "check apple mdm enabled")
 		}
-		if host.Platform != "darwin" && host.Platform != "ios" && host.Platform != "ipados" {
+		if !fleet.IsApplePlatform(host.Platform) {
 			return nil, "", ctxerr.Wrap(ctx, fleet.NewInvalidArgumentError("HostMDMProfile", "Profile is not compatible with host platform."), "check host platform")
 		}
 		prof, err := svc.ds.GetMDMAppleConfigProfile(ctx, profileUUID)
@@ -4879,7 +4886,7 @@ func (svc *Service) UnenrollMDM(ctx context.Context, hostID uint) error {
 		return &fleet.BadRequestError{
 			Message: fleet.CantTurnOffMDMForWindowsHostsMessage,
 		}
-	case "ios", "ipados", "darwin":
+	case "ios", "ipados", "tvos", "darwin":
 		// Turning MDM off clears Fleet's enrolled flag right away, so check the flag here to avoid re-enqueuing another unenroll.
 		hostMDM, err := svc.ds.GetHostMDM(ctx, hostID)
 		switch {

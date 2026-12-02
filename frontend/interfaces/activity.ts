@@ -47,6 +47,7 @@ export enum ActivityType {
   EditedMacosMinVersion = "edited_macos_min_version",
   EditedIosMinVersion = "edited_ios_min_version",
   EditedIpadosMinVersion = "edited_ipados_min_version",
+  EditedTvosMinVersion = "edited_tvos_min_version",
   EnabledMacosUpdateNewHosts = "enabled_macos_update_new_hosts",
   DisabledMacosUpdateNewHosts = "disabled_macos_update_new_hosts",
   ReadHostDiskEncryptionKey = "read_host_disk_encryption_key",
@@ -216,6 +217,7 @@ export enum ActivityType {
   EnabledManagedLocalAccount = "enabled_managed_local_account",
   DisabledManagedLocalAccount = "disabled_managed_local_account",
   ViewedManagedLocalAccount = "read_managed_local_account",
+  ViewedHostUnlockPin = "viewed_host_unlock_pin",
   CreatedManagedLocalAccount = "created_managed_local_account",
   RotatedManagedLocalAccountPassword = "rotated_managed_local_account_password",
   FailedToRotateManagedLocalAccountPassword = "failed_to_rotate_managed_local_account_password",
@@ -289,6 +291,7 @@ export type IHostPastActivityType =
   | ActivityType.ResentCertificate
   | ActivityType.ClearedPasscode
   | ActivityType.ViewedManagedLocalAccount
+  | ActivityType.ViewedHostUnlockPin
   | ActivityType.CreatedManagedLocalAccount
   | ActivityType.CreatedDiskEncryptionPIN
   | ActivityType.RotatedManagedLocalAccountPassword
@@ -613,6 +616,7 @@ export const ACTIVITY_TYPE_TO_FILTER_LABEL: Record<ActivityType, string> = {
   edited_ios_min_version: "OS updates: edited iOS",
   edited_ipados_min_version: "OS updates: edited iPadOS",
   edited_macos_min_version: "OS updates: edited macOS",
+  edited_tvos_min_version: "OS updates: edited tvOS",
   edited_macos_profile: "Edited configuration profiles: Apple",
   edited_microsoft_graph_credential: "Edited Microsoft Graph credential",
   edited_ndes_scep_proxy: "Edited certificate authority (CA): NDES",
@@ -761,6 +765,7 @@ export const ACTIVITY_TYPE_TO_FILTER_LABEL: Record<ActivityType, string> = {
   [ActivityType.DisabledManagedLocalAccount]:
     "Turned off managed local account",
   [ActivityType.ViewedManagedLocalAccount]: "Viewed managed account",
+  [ActivityType.ViewedHostUnlockPin]: "Viewed unlock PIN",
   [ActivityType.CreatedManagedLocalAccount]: "Created managed account",
   [ActivityType.RotatedManagedLocalAccountPassword]:
     "Triggered managed local account password rotation",

@@ -1,6 +1,6 @@
 cask "zoom-rooms" do
-  version "7.2.5.14499"
-  sha256 "961d4b3c546cbfa967d596e8cdd514a30b040ae2c7800f6b4f7ed55bbef886b2"
+  version "7.2.6.14749"
+  sha256 "b3d01a5c8b75432baa3bc0e14bf0c815884f1ee9338843a29c9a20a05e13e22e"
 
   url "https://cdn.zoom.us/prod/#{version}/ZoomRooms.pkg"
   name "Zoom Rooms"
