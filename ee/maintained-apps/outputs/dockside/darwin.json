@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "2.9.38",
+      "version": "2.9.39",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'com.hachipoo.Dockside';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.hachipoo.Dockside' AND version_compare(bundle_short_version, '2.9.38') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.hachipoo.Dockside' AND version_compare(bundle_short_version, '2.9.39') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'com.hachipoo.Dockside' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://github.com/PrajwalSD/Dockside/releases/download/v2.9.38/Dockside.dmg",
+      "installer_url": "https://github.com/PrajwalSD/Dockside/releases/download/v2.9.39/Dockside.dmg",
       "install_script_ref": "013b3d37",
       "uninstall_script_ref": "cf200b52",
-      "sha256": "3f6f3aa4c0888b654b888f1ee09cbc4ba88968d3bfb64011263453519e028960",
+      "sha256": "deb5bd402d4195afe611414a94213e11ebb76ff18f5cb834ca9169a2cbfc23ac",
       "default_categories": [
         "Developer tools"
       ]
