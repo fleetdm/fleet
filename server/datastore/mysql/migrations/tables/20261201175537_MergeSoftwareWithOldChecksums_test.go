@@ -3,14 +3,34 @@ package tables
 import (
 	"crypto/md5" //nolint:gosec // software checksums are a lookup key, not a security control
 	"encoding/hex"
+	"fmt"
 	"strconv"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/fleetdm/fleet/v4/server/fleet"
+	"github.com/jmoiron/sqlx"
 	"github.com/stretchr/testify/require"
 )
+
+// oldSoftwareChecksum20261201175537 is the checksum of releases that put the name first, with the
+// epoch added to it the way a later migration added it to every stored checksum.
+func oldSoftwareChecksum20261201175537(sw fleet.Software) []byte {
+	sum := md5.Sum([]byte(strings.Join([]string{ //nolint:gosec // see import
+		sw.Name, sw.Version, sw.Source, sw.BundleIdentifier, sw.Release, sw.Arch, sw.Vendor, sw.ExtensionFor, sw.ExtensionID,
+	}, "\x00")))
+	if sw.Epoch != nil && *sw.Epoch > 0 {
+		sum = md5.Sum([]byte(hex.EncodeToString(sum[:]) + "epoch:" + strconv.FormatUint(uint64(*sw.Epoch), 10))) //nolint:gosec // see import
+	}
+	return sum[:]
+}
+
+func currentSoftwareChecksum20261201175537(t *testing.T, sw fleet.Software) []byte {
+	sum, err := sw.ComputeRawChecksum()
+	require.NoError(t, err)
+	return sum
+}
 
 func TestUp_20261201175537(t *testing.T) {
 	db := applyUpToPrev(t)
@@ -26,22 +46,8 @@ func TestUp_20261201175537(t *testing.T) {
 		t.Cleanup(func() { *size = prev })
 	}
 
-	// The checksum of releases that put the name first, with the epoch added to it the way a later
-	// migration added it to every stored checksum.
-	oldChecksum := func(sw fleet.Software) []byte {
-		sum := md5.Sum([]byte(strings.Join([]string{ //nolint:gosec // see import
-			sw.Name, sw.Version, sw.Source, sw.BundleIdentifier, sw.Release, sw.Arch, sw.Vendor, sw.ExtensionFor, sw.ExtensionID,
-		}, "\x00")))
-		if sw.Epoch != nil && *sw.Epoch > 0 {
-			sum = md5.Sum([]byte(hex.EncodeToString(sum[:]) + "epoch:" + strconv.FormatUint(uint64(*sw.Epoch), 10))) //nolint:gosec // see import
-		}
-		return sum[:]
-	}
-	currentChecksum := func(sw fleet.Software) []byte {
-		sum, err := sw.ComputeRawChecksum()
-		require.NoError(t, err)
-		return sum
-	}
+	oldChecksum := oldSoftwareChecksum20261201175537
+	currentChecksum := func(sw fleet.Software) []byte { return currentSoftwareChecksum20261201175537(t, sw) }
 	insertSoftware := func(sw fleet.Software, checksum []byte) int64 {
 		id := execNoErrLastID(t, db,
 			"INSERT INTO software (name, version, source, `release`, vendor, arch, extension_for, extension_id, upgrade_code, checksum) "+
@@ -86,7 +92,8 @@ func TestUp_20261201175537(t *testing.T) {
 		`INSERT INTO kernel_host_counts (software_id, os_version_id, hosts_count, team_id) VALUES (?, 1, 1, 0), (?, 1, 3, 0)`,
 		zlibNew, zlibOld)
 
-	// Most hosts are on the newer row: it survives, and keeps the dates the old row had.
+	// Most hosts are on the newer row: it survives, and takes the dates and the vulnerabilities
+	// the old row had.
 	curl := brew("curl")
 	curlOld := insertSoftware(curl, oldChecksum(curl))
 	curlNew := insertSoftware(curl, currentChecksum(curl))
@@ -96,7 +103,10 @@ func TestUp_20261201175537(t *testing.T) {
 	insertCVE(curlNew, "CVE-2025-0002", late)
 	insertCVE(curlOld, "CVE-2025-0003", late)
 	insertCVE(curlNew, "CVE-2025-0003", early)
-	insertCVE(curlOld, "CVE-2025-0004", early) // only on the row that goes away
+	// Only on the row that goes away.
+	execNoErr(t, db,
+		`INSERT INTO software_cve (software_id, cve, source, resolved_in_version, created_at, updated_at) VALUES (?, 'CVE-2025-0004', 1, '8.5.0', ?, ?)`,
+		curlOld, early, early)
 
 	// An epoch is part of both checksums.
 	tomcat := fleet.Software{
@@ -199,7 +209,11 @@ func TestUp_20261201175537(t *testing.T) {
 	require.Equal(t, []int64{curlNew}, softwareIDs(curl))
 	require.Equal(t, currentChecksum(curl), storedChecksum(curlNew))
 	require.Equal(t, []int{1, 2, 3, 4, 5}, hostsOf(curlNew))
-	require.Equal(t, map[string]time.Time{"CVE-2025-0002": early, "CVE-2025-0003": early}, cveDates(curlNew))
+	require.Equal(t,
+		map[string]time.Time{"CVE-2025-0002": early, "CVE-2025-0003": early, "CVE-2025-0004": early}, cveDates(curlNew))
+	require.Equal(t, 1, count(
+		`SELECT COUNT(*) FROM software_cve WHERE software_id = ? AND cve = 'CVE-2025-0004' AND source = 1 AND resolved_in_version = '8.5.0'`,
+		curlNew))
 	requireGone(curlOld)
 
 	require.Equal(t, []int64{tomcatOld}, softwareIDs(tomcat))
@@ -219,4 +233,44 @@ func TestUp_20261201175537(t *testing.T) {
 	// Installed paths are left for each host's next software report to move.
 	require.Equal(t, 1, count(`SELECT COUNT(*) FROM host_software_installed_paths WHERE software_id = ?`, zlibNew))
 	require.Equal(t, 2, count(`SELECT COUNT(*) FROM host_software_installed_paths WHERE software_id = ?`, curlOld))
+}
+
+// A server that is still running can insert software with the checksum an old row is about to
+// get, after the migration looked for duplicates.
+func TestUp_20261201175537_SoftwareInsertedMeanwhile(t *testing.T) {
+	db := applyUpToPrev(t)
+
+	const insert = `INSERT INTO software (name, version, source, checksum) VALUES (?, ?, ?, ?)`
+	jq := fleet.Software{Name: "jq", Version: "1.7", Source: "homebrew_packages"}
+	wget := fleet.Software{Name: "wget", Version: "1.24", Source: "homebrew_packages"}
+	jqOld := execNoErrLastID(t, db, insert, jq.Name, jq.Version, jq.Source, oldSoftwareChecksum20261201175537(jq))
+	wgetOld := execNoErrLastID(t, db, insert, wget.Name, wget.Version, wget.Source, oldSoftwareChecksum20261201175537(wget))
+
+	var dbName string
+	require.NoError(t, db.Get(&dbName, `SELECT DATABASE()`))
+	server, err := sqlx.Open("mysql", fmt.Sprintf("%s:%s@tcp(%s)/%s", testUsername, testPassword, testAddress, dbName))
+	require.NoError(t, err)
+	t.Cleanup(func() { server.Close() })
+
+	tx, err := db.Begin()
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = tx.Rollback() })
+	// From its first read on, the migration doesn't see what other connections commit.
+	var rows int
+	require.NoError(t, tx.QueryRow(`SELECT COUNT(*) FROM software`).Scan(&rows))
+
+	jqNew := execNoErrLastID(t, server, insert, jq.Name, jq.Version, jq.Source, currentSoftwareChecksum20261201175537(t, jq))
+
+	require.NoError(t, Up_20261201175537(tx))
+	require.NoError(t, tx.Commit())
+
+	storedChecksum := func(id int64) []byte {
+		var sum []byte
+		require.NoError(t, db.Get(&sum, `SELECT checksum FROM software WHERE id = ?`, id))
+		return sum
+	}
+	// The row that would collide stays as it was, and the rest of its batch is still updated.
+	require.Equal(t, oldSoftwareChecksum20261201175537(jq), storedChecksum(jqOld))
+	require.Equal(t, currentSoftwareChecksum20261201175537(t, jq), storedChecksum(jqNew))
+	require.Equal(t, currentSoftwareChecksum20261201175537(t, wget), storedChecksum(wgetOld))
 }

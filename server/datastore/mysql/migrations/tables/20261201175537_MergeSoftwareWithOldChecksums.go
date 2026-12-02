@@ -264,14 +264,17 @@ func mergeSoftware20261201175537(tx *sql.Tx, merges []softwareMerge2026120117553
 		// host_software_installed_paths is left alone: moving its rows is most of the cost of a
 		// merge, and each host replaces its own on its next software report.
 
-		// The date a vulnerability was first detected is the earliest of the two rows.
+		// Vulnerabilities only the deleted row has move to the row that stays. For those both rows
+		// have, the date it was first detected is the earliest of the two.
 		//nolint:gosec // only placeholders are formatted in, no input
-		stmt = "UPDATE software_cve del STRAIGHT_JOIN software_cve keep " +
-			"ON keep.software_id = " + keepID("del.software_id") + " AND keep.cve = del.cve " +
-			"SET keep.created_at = del.created_at, keep.updated_at = keep.updated_at " +
-			"WHERE del.software_id IN " + in + " AND del.created_at < keep.created_at"
+		stmt = "INSERT INTO software_cve (software_id, cve, source, resolved_in_version, created_at, updated_at) " +
+			"SELECT " + keepID("del.software_id") + ", del.cve, del.source, del.resolved_in_version, del.created_at, del.updated_at " +
+			"FROM software_cve del WHERE del.software_id IN " + in + " " +
+			"ON DUPLICATE KEY UPDATE " +
+			"created_at = IF(VALUES(created_at) < software_cve.created_at, VALUES(created_at), software_cve.created_at), " +
+			"updated_at = software_cve.updated_at"
 		if _, err := tx.Exec(stmt, mapped...); err != nil {
-			return fmt.Errorf("keep the earliest vulnerability dates: %w", err)
+			return fmt.Errorf("move vulnerabilities to the software that stays: %w", err)
 		}
 
 		// The server recomputes the counts, and deleting a software row cascades to software_cpe
@@ -305,8 +308,11 @@ func updateSoftwareChecksums20261201175537(
 			caseArgs = append(caseArgs, r.id, r.checksum)
 			ids = append(ids, r.id)
 		}
+		// IGNORE because a server that is still running can insert software with one of these
+		// checksums after the duplicates were looked up. That row keeps its old checksum and stays
+		// a duplicate, instead of failing the migration.
 		//nolint:gosec // only placeholders are formatted in, no input
-		stmt := "UPDATE software SET checksum = CASE id" + strings.Repeat(" WHEN ? THEN ?", len(batch)) + " END " +
+		stmt := "UPDATE IGNORE software SET checksum = CASE id" + strings.Repeat(" WHEN ? THEN ?", len(batch)) + " END " +
 			"WHERE id IN (" + placeholders20261201175537(len(ids)) + ")"
 		if _, err := tx.Exec(stmt, append(caseArgs, ids...)...); err != nil {
 			return fmt.Errorf("update software checksums: %w", err)
