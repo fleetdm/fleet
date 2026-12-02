@@ -128,7 +128,8 @@ resource "docker_registry_image" "driver" {
 # ---- Bucket: the stop marker and the private GitOps bundle ----
 
 resource "aws_s3_bucket" "driver" {
-  bucket_prefix = "${local.name}-"
+  # bucket_prefix allows 37 characters; long workspace names would overflow "<name>-".
+  bucket_prefix = substr("${local.customer}-driver-", 0, 37)
   force_destroy = true
 }
 
