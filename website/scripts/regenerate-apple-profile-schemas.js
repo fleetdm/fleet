@@ -446,8 +446,9 @@ function describe(payloadKey, siblingKeyNames) {
   // com.apple.applicationaccess has ~210 keys, and at this length it renders to ~42KB.
   const MAX_LENGTH = 300;
   const MAX_VALUE_MEANING_LENGTH = 150;
-  // "- `300`: PG-13", "* `random`: Choose a parent at random.", "- `1` or `1.5`: Enables..."
-  const VALUE_BULLET = /^\s*[-*]\s+(\S+(?:\s+or\s+\S+)*):\s+(\S.*)$/;
+  // "- `300`: PG-13", "* `random`: Choose a parent at random.", "- `1` or `1.5`: Enables...",
+  // "- `AlwaysOn` - automatic downloads are always enabled."
+  const VALUE_BULLET = /^\s*[-*]\s+(\S+(?:\s+or\s+\S+)*)(?::|\s+[-–—])\s+(\S.*)$/;
 
   let lines = content.split('\n');
   let firstBulletIdx = _.findIndex(lines, (line)=>{ return VALUE_BULLET.test(line); });

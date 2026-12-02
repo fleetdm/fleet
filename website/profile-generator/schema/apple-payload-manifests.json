@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-02T18:19:15.358Z",
+  "generatedAt": "2026-12-02T19:31:35.404Z",
   "source": "https://github.com/apple/device-management/tree/09f249a06e7e3289930bf6d05f38fb562f748ebf/mdm/profiles",
   "sourceCommit": "09f249a06e7e3289930bf6d05f38fb562f748ebf",
   "entries": [
@@ -18398,7 +18398,7 @@
                     1,
                     2
                   ],
-                  "description": "The type previews for notifications. This key overrides the value at Settings>Notifications>Show Previews. - 0 - Always: The device shows previews when locked and unlocked - 1 - When Unlocked: The device shows previews only when unlocked - 2 - Never: The device never shows previews",
+                  "description": "The type previews for notifications. This key overrides the value at Settings>Notifications>Show Previews. 0=Always: The device shows previews when locked and unlocked; 1=When Unlocked: The device shows previews only when unlocked; 2=Never: The device never shows previews.",
                   "supportedOS": {
                     "iOS": {
                       "introduced": "14.0"
@@ -21499,7 +21499,7 @@
                     "deny",
                     "eject"
                   ],
-                  "description": "One of the following values: * authenticate - User will be authenticated before media is mounted * read-only - The media will be mounted read-only. Not valid for unmount-controls. * deny - The media will not be mounted. * eject - The media will not be mounted and it will be ejected if possible."
+                  "description": "One of the following values: authenticate=User will be authenticated before media is mounted; read-only=The media will be mounted read-only. Not valid for unmount-controls; deny=The media will not be mounted; eject=The media will not be mounted and it will be ejected if possible."
                 }
               ]
             },

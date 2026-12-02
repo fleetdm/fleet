@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-02T18:19:15.377Z",
+  "generatedAt": "2026-12-02T19:31:35.427Z",
   "source": "https://github.com/apple/device-management/tree/09f249a06e7e3289930bf6d05f38fb562f748ebf/declarative/declarations/configurations",
   "sourceCommit": "09f249a06e7e3289930bf6d05f38fb562f748ebf",
   "entries": [
@@ -6433,7 +6433,7 @@
                     "AlwaysOn",
                     "AlwaysOff"
                   ],
-                  "description": "Controls whether an extension is allowed. The device uses this key when the extension identifier is a composed identifier or a single \"\\*\" character. * Allowed - The user is allowed to turn the extension on or off. * AlwaysOn - The extension will always be on."
+                  "description": "Controls whether an extension is allowed. The device uses this key when the extension identifier is a composed identifier or a single \"\\*\" character. Allowed=The user is allowed to turn the extension on or off; AlwaysOn=The extension will always be on; AlwaysOff=The extension will always be off."
                 },
                 {
                   "key": "PrivateBrowsing",
@@ -6443,7 +6443,7 @@
                     "AlwaysOn",
                     "AlwaysOff"
                   ],
-                  "description": "Controls whether an extension is allowed in Private Browsing. The device uses this key when the extension identifier is a composed identifier or a single \"\\*\" character. * Allowed - The user is allowed to turn the extension on or off in Private Browsing."
+                  "description": "Controls whether an extension is allowed in Private Browsing. The device uses this key when the extension identifier is a composed identifier or a single \"\\*\" character. Allowed=The user is allowed to turn the extension on or off in Private Browsing; AlwaysOn=The extension will always be on in Private Browsing if the extension is on outside of Private Browsing; AlwaysOff=The extension will never be on in Private Browsing."
                 },
                 {
                   "key": "AllowedDomains",
@@ -6636,7 +6636,7 @@
                 "Home",
                 "Extension"
               ],
-              "description": "Sets the start page type in Safari: - Start - Safari uses the default start page. Safari disables the Homepage. - Home - Safari uses the page specified by HomepageURL, and Safari also sets that as the Homepage. - Extension - Safari uses the page specified by the Safari extension whose identifier is ExtensionIdentifier."
+              "description": "Sets the start page type in Safari: Start=Safari uses the default start page. Safari disables the Homepage; Home=Safari uses the page specified by HomepageURL, and Safari also sets that as the Homepage; Extension=Safari uses the page specified by the Safari extension whose identifier is ExtensionIdentifier. Safari disables the Homepage."
             },
             {
               "key": "HomepageURL",
@@ -7584,7 +7584,7 @@
             "Oldest",
             "Newest"
           ],
-          "description": "This string specifies how the device shows software updates to the user. When more than one update is available update, the device behaves as follows: - All - Shows all software update versions. - Oldest - Shows only the oldest (lower numbered) software update version.",
+          "description": "This string specifies how the device shows software updates to the user. When more than one update is available update, the device behaves as follows: All=Shows all software update versions; Oldest=Shows only the oldest (lower numbered) software update version; Newest=Shows only the newest (highest numbered) software update version.",
           "supportedOS": {
             "iOS": {
               "introduced": "18.0"
@@ -7617,7 +7617,7 @@
                 "AlwaysOff"
               ],
               "default": "Allowed",
-              "description": "Specifies whether the user can control automatic downloads of available updates: - Allowed - the user can enable or disable automatic downloads. - AlwaysOn - automatic downloads are always enabled. - AlwaysOff - automatic downloads are always disabled.",
+              "description": "Specifies whether the user can control automatic downloads of available updates: Allowed=the user can enable or disable automatic downloads; AlwaysOn=automatic downloads are always enabled; AlwaysOff=automatic downloads are always disabled.",
               "supportedOS": {
                 "iOS": {
                   "introduced": "18.0"
@@ -7645,7 +7645,7 @@
                 "AlwaysOff"
               ],
               "default": "Allowed",
-              "description": "Specifies whether the user can control automatic installation of available updates: - Allowed - the user can enable or disable automatic installation. - AlwaysOn - automatic installations are always enabled. - AlwaysOff - automatic installations are always disabled."
+              "description": "Specifies whether the user can control automatic installation of available updates: Allowed=the user can enable or disable automatic installation; AlwaysOn=automatic installations are always enabled; AlwaysOff=automatic installations are always disabled. > Note: > The device uses this only with automatic downloads enabled."
             },
             {
               "key": "InstallSecurityUpdate",
@@ -7656,7 +7656,7 @@
                 "AlwaysOff"
               ],
               "default": "Allowed",
-              "description": "Specifies whether the user can control automatic installation of available security updates: - Allowed - the user can enable or disable automatic installation. - AlwaysOn - automatic installations are always enabled. - AlwaysOff - automatic installations are always disabled.",
+              "description": "Specifies whether the user can control automatic installation of available security updates: Allowed=the user can enable or disable automatic installation; AlwaysOn=automatic installations are always enabled; AlwaysOff=automatic installations are always disabled. > Note: > The device uses this only with automatic downloads enabled.",
               "supportedOS": {
                 "iOS": {
                   "introduced": "18.0"
@@ -7767,7 +7767,7 @@
                 "AlwaysOff"
               ],
               "default": "Allowed",
-              "description": "Specifies whether the user can control beta program enrollment in the software update settings UI: - Allowed - the user can enroll in any applicable beta programs associated with their logged in Apple Account. If the OfferPrograms key is present, then the programs listed in that key are also presented to the user. The device is automatically enrolled into the beta program specified by the RequireProgram key if it's present. Otherwise, the system presents the programs listed in the OfferPrograms key to the user to choose which to enroll with."
+              "description": "Specifies whether the user can control beta program enrollment in the software update settings UI: Allowed=the user can enroll in any applicable beta programs associated with their logged in Apple Account. If the OfferPrograms key is present, then the programs listed in that key are also presented to the user; AlwaysOn=the device uses the beta programs the organization specifies, and the user isn't able to enroll in a beta program using their logged in Apple Account. The device is automatically enrolled into the beta program specified by the RequireProgram key if it's present; AlwaysOff=The device isn't allowed to enroll in any beta programs. The system removes the device from any beta programs, if already enrolled."
             },
             {
               "key": "OfferPrograms",

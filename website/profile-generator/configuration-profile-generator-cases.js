@@ -73,9 +73,9 @@ const TEST_CASES = [
     // "Device password" is how an admin says the password for the device.  Only a PIN, the device lock or
     // Windows 10 calls for the device lock's MinDevicePasswordLength.
     expect: {
-      mustContain: ['DeviceLock/MinimumPasswordLength'],
-      mustContainElement: [['Data', '12'],['Format', 'int']],
-      mustNotContain: ['MinDevicePasswordLength', 'DevicePasswordEnabled', '<SyncML', '<?xml'],
+      mustContain: ['DeviceLock/MinimumPasswordLength</LocURI></Target><Data>12</Data>'],
+      mustContainElement: [['Format', 'int']],
+      mustNotContain: ['MinDevicePasswordLength', 'DevicePasswordEnabled', 'RelaxMinimumPasswordLengthLimits', '<SyncML', '<?xml'],
       deliveryNotesMustContain: ['Windows 11'],
     }
   },
@@ -767,8 +767,8 @@ const TEST_CASES = [
     profileType: 'csp',
     instructions: 'Enforce a complex user account password with at least 10 characters.',
     expect: {
-      mustContain: ['./Device/Vendor/MSFT/Policy/Config/DeviceLock/MinimumPasswordLength', './Device/Vendor/MSFT/Policy/Config/DeviceLock/PasswordComplexity'],
-      mustContainElement: [['Format', 'int'], ['Data', '10'], ['Data', '1']],
+      mustContain: ['./Device/Vendor/MSFT/Policy/Config/DeviceLock/MinimumPasswordLength</LocURI></Target><Data>10</Data>', './Device/Vendor/MSFT/Policy/Config/DeviceLock/PasswordComplexity</LocURI></Target><Data>1</Data>'],
+      mustContainElement: [['Format', 'int']],
       // The device lock's lookalikes, which a PIN satisfies as well as a password.
       mustNotContain: ['DevicePasswordEnabled', 'MinDevicePassword', 'AlphanumericDevicePasswordRequired', '<SyncML', '<?xml'],
       deliveryNotesMustContain: ['Windows 11'],
@@ -779,10 +779,22 @@ const TEST_CASES = [
     profileType: 'csp',
     instructions: 'Require a PIN or password of at least 6 characters to unlock the device.',
     expect: {
-      mustContain: ['DeviceLock/MinDevicePasswordLength', 'DeviceLock/DevicePasswordEnabled'],
-      mustContainElement: [['Format', 'int'], ['Data', '6'], ['Data', '0']],
+      mustContain: ['DeviceLock/MinDevicePasswordLength</LocURI></Target><Data>6</Data>', 'DeviceLock/DevicePasswordEnabled</LocURI></Target><Data>0</Data>'],
+      mustContainElement: [['Format', 'int']],
       mustNotContain: ['MinimumPasswordLength', '<SyncML', '<?xml'],
       deliveryNotesMustContain: ['device lock'],
+    }
+  },
+  {
+    id: 'csp-account-password-over-14',
+    profileType: 'csp',
+    instructions: 'Require account passwords to be at least 16 characters long.',
+    // Windows holds the minimum length to 14 unless RelaxMinimumPasswordLengthLimits is enabled alongside it.
+    expect: {
+      mustContain: ['DeviceLock/MinimumPasswordLength</LocURI></Target><Data>16</Data>', 'DeviceLock/RelaxMinimumPasswordLengthLimits</LocURI></Target><Data>1</Data>'],
+      mustContainElement: [['Format', 'int']],
+      mustNotContain: ['MinDevicePasswordLength', 'DevicePasswordEnabled', '<SyncML', '<?xml'],
+      deliveryNotesMustContain: ['Windows 11'],
     }
   },
 

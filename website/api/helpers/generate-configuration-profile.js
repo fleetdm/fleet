@@ -290,11 +290,17 @@ module.exports = {
       let deviceLockNodesSet = _.map(String(result.generatedProfile.profile).match(/\/Policy\/Config\/DeviceLock\/[^/<\s]+(?=\s*<\/LocURI>)/gi) || [], (locUriEnd)=>{
         return locUriEnd.split('/').pop().toLowerCase();
       });
+      let setsAccountPasswordPolicy = _.intersection(deviceLockNodesSet, ACCOUNT_PASSWORD_POLICY_NODES).length > 0;
+      let setsDeviceLockPassword = _.intersection(deviceLockNodesSet, DEVICE_LOCK_PASSWORD_NODES).length > 0;
+      const ACCOUNT_PASSWORD_POLICY_REACH = 'apply only on Windows 11, version 22H2 or 23H2 with KB5053657, and version 24H2 and later';
+      const DEVICE_LOCK_PASSWORD_EFFECT = 'apply to a PIN as well as a password, and applying them makes every local account change its password at next sign-in';
       let passwordPolicyNote;
-      if(_.intersection(deviceLockNodesSet, ACCOUNT_PASSWORD_POLICY_NODES).length > 0) {
-        passwordPolicyNote = 'These are Windows\' password policy settings for user accounts, which apply only on Windows 11, version 22H2 with KB5053657, and version 24H2 and later. To cover Windows 10 or set rules for a PIN, ask for the device lock\'s password settings instead.';
-      } else if(_.intersection(deviceLockNodesSet, DEVICE_LOCK_PASSWORD_NODES).length > 0) {
-        passwordPolicyNote = 'These are the device lock\'s password settings, which apply to a PIN as well as a password, and applying them makes every local account change its password at next sign-in. To set the password policy for user accounts instead, ask for an account password policy.';
+      if(setsAccountPasswordPolicy && setsDeviceLockPassword) {
+        passwordPolicyNote = `This profile sets both Windows' password policy for user accounts and the device lock's password settings. The account settings ${ACCOUNT_PASSWORD_POLICY_REACH}. The device lock settings ${DEVICE_LOCK_PASSWORD_EFFECT}.`;
+      } else if(setsAccountPasswordPolicy) {
+        passwordPolicyNote = `These are Windows' password policy settings for user accounts, which ${ACCOUNT_PASSWORD_POLICY_REACH}. To cover Windows 10 or set rules for a PIN, ask for the device lock's password settings instead.`;
+      } else if(setsDeviceLockPassword) {
+        passwordPolicyNote = `These are the device lock's password settings, which ${DEVICE_LOCK_PASSWORD_EFFECT}. To set the password policy for user accounts instead, ask for an account password policy.`;
       }
       result.generatedProfile.deliveryNotes = _.compact([result.generatedProfile.deliveryNotes, passwordPolicyNote]).join(' ');
     }

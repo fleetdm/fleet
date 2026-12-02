@@ -368,7 +368,7 @@ describe('configuration profile generation pipeline', function() {
     it('for the account password policy, after the model\'s own note', async function() {
       let result = await generateWindows(deviceLockPolicy('MinimumPasswordLength', 10) + deviceLockPolicy('PasswordComplexity', 1), 'A note from the model.');
       assert.match(result.generatedProfile.deliveryNotes, /^A note from the model\. These are Windows' password policy settings for user accounts/);
-      assert.match(result.generatedProfile.deliveryNotes, /Windows 11, version 22H2 with KB5053657/);
+      assert.match(result.generatedProfile.deliveryNotes, /Windows 11, version 22H2 or 23H2 with KB5053657/);
       assert.match(result.generatedProfile.deliveryNotes, /ask for the device lock's password settings/);
     });
 
@@ -378,10 +378,12 @@ describe('configuration profile generation pipeline', function() {
       assert.match(result.generatedProfile.deliveryNotes, /ask for an account password policy/);
     });
 
-    it('once, for the account password policy, when a profile sets both', async function() {
-      let result = await generateWindows(`<Atomic>${deviceLockPolicy('DevicePasswordEnabled', 0)}${deviceLockPolicy('MinDevicePasswordLength', 10)}${deviceLockPolicy('MinimumPasswordLength', 10)}</Atomic>`);
-      assert.match(result.generatedProfile.deliveryNotes, /^These are Windows' password policy settings for user accounts/);
-      assert.doesNotMatch(result.generatedProfile.deliveryNotes, /These are the device lock's/);
+    it('for both, without offering either as an alternative, when a profile sets both', async function() {
+      let result = await generateWindows(`<Atomic>${deviceLockPolicy('DevicePasswordEnabled', 0)}${deviceLockPolicy('MinDevicePasswordLength', 6)}${deviceLockPolicy('PasswordComplexity', 1)}</Atomic>`);
+      assert.match(result.generatedProfile.deliveryNotes, /^This profile sets both Windows' password policy for user accounts and the device lock's password settings/);
+      assert.match(result.generatedProfile.deliveryNotes, /Windows 11, version 22H2 or 23H2 with KB5053657/);
+      assert.match(result.generatedProfile.deliveryNotes, /every local account change its password at next sign-in/);
+      assert.doesNotMatch(result.generatedProfile.deliveryNotes, /ask for/);
     });
 
     it('but not for device lock settings that have no account policy counterpart', async function() {
