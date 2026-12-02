@@ -61,8 +61,6 @@ We're grateful for the Fleet community! Fleet is open source, and every month pe
 
 Thank you to November's top first-time contributors: [Jay singh yadav](https://github.com/jay-yadavv) (3 merged PRs) and [Mansur Akhmadi](https://github.com/mansur-akhmadi) (2). Thanks to everyone else who made their first contribution too!
 
-Thank you all!
-
 That's a wrap for 2026. Happy holidays from all of us at Fleet, and we'll see you in the new year!
 
 <meta name="articleTitle" value="Fleet news: December 2026">
