@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-10-15T13:23:46.980Z",
+  "generatedAt": "2026-12-02T19:31:35.427Z",
   "source": "https://github.com/apple/device-management/tree/09f249a06e7e3289930bf6d05f38fb562f748ebf/declarative/declarations/configurations",
   "sourceCommit": "09f249a06e7e3289930bf6d05f38fb562f748ebf",
   "entries": [
@@ -101,7 +101,7 @@
         {
           "key": "AuthenticationCredentialsAssetReference",
           "type": "string",
-          "description": "The identifier of an asset declaration that contains the credentials for this account."
+          "description": "The identifier of an asset declaration that contains the credentials for this account. Set the corresponding asset type to CredentialUserNameAndPassword."
         }
       ]
     },
@@ -160,7 +160,7 @@
         {
           "key": "AuthenticationCredentialsAssetReference",
           "type": "string",
-          "description": "The identifier of an asset declaration that contains the credentials for this account."
+          "description": "The identifier of an asset declaration that contains the credentials for this account. Set the corresponding asset type to CredentialUserNameAndPassword."
         }
       ]
     },
@@ -352,7 +352,7 @@
             {
               "key": "SignInURL",
               "type": "string",
-              "description": "The URL that this account uses for signing in with OAuth. The system ignores this value unless Enabled is true."
+              "description": "The URL that this account uses for signing in with OAuth. The system ignores this value unless Enabled is true. The system doesn't use autodiscovery when a declaration contains this URL, so the declaration must also contain a HostName."
             },
             {
               "key": "TokenRequestURL",
@@ -381,7 +381,7 @@
         {
           "key": "AuthenticationCredentialsAssetReference",
           "type": "string",
-          "description": "The identifier of an asset declaration that contains the credentials for this account to authenticate with an Exchange server."
+          "description": "The identifier of an asset declaration that contains the credentials for this account to authenticate with an Exchange server. Set the corresponding asset type to CredentialUserNameAndPassword."
         },
         {
           "key": "AuthenticationIdentityAssetReference",
@@ -424,7 +424,7 @@
                 {
                   "key": "IdentityAssetReference",
                   "type": "string",
-                  "description": "The identifier of an asset declaration containing the identity required for S/MIME signing of messages sent from this account."
+                  "description": "The identifier of an asset declaration containing the identity required for S/MIME signing of messages sent from this account. Applicable for \"EAS\" only."
                 },
                 {
                   "key": "UserOverrideable",
@@ -449,12 +449,12 @@
                   "key": "Enabled",
                   "type": "boolean",
                   "required": true,
-                  "description": "If true, the system enables S/MIME encryption by default, which the user can't override if PerMessageSwitchEnabled is false."
+                  "description": "If true, the system enables S/MIME encryption by default, which the user can't override if PerMessageSwitchEnabled is false. Applicable for \"EAS\" only."
                 },
                 {
                   "key": "IdentityAssetReference",
                   "type": "string",
-                  "description": "The identifier of an asset declaration containing the identity required for S/MIME encryption."
+                  "description": "The identifier of an asset declaration containing the identity required for S/MIME encryption. The system attaches the public certificate to outgoing mail to allow the user to receive encrypted mail."
                 },
                 {
                   "key": "UserOverrideable",
@@ -665,7 +665,7 @@
           "key": "UserIdentityAssetReference",
           "type": "string",
           "required": true,
-          "description": "The identifier of an asset declaration that contains the user identity for this Google account."
+          "description": "The identifier of an asset declaration that contains the user identity for this Google account. Set the corresponding asset type to UserIdentity and ensure that it contains an EmailAddress key that specifies the full Google email address for the account."
         }
       ]
     },
@@ -719,13 +719,13 @@
         {
           "key": "AuthenticationCredentialsAssetReference",
           "type": "string",
-          "description": "The identifier of an asset declaration that contains the credentials for this account."
+          "description": "The identifier of an asset declaration that contains the credentials for this account. Set the corresponding asset type to CredentialUserNameAndPassword."
         },
         {
           "key": "SearchSettings",
           "type": "array",
           "gloss": "There must be at least one node for this account to be useful.",
-          "description": "The array of nodes to start LDAP searches from. There must be at least one node for this account to be useful.",
+          "description": "The array of nodes to start LDAP searches from. There must be at least one node for this account to be useful. macOS only searches one node and ignores other items in the array.",
           "subkeys": [
             {
               "key": "SearchSettingsItem",
@@ -752,7 +752,7 @@
                     "Subtree"
                   ],
                   "default": "Subtree",
-                  "description": "The type of recursion to use in the search: - Base: The search uses only the SearchBase node. - OneLevel: The search uses the SearchBase node and its immediate children. - Subtree: The search uses the SearchBase node and all its children, regardless of depth."
+                  "description": "The type of recursion to use in the search: Base=The search uses only the SearchBase node; OneLevel=The search uses the SearchBase node and its immediate children; Subtree=The search uses the SearchBase node and all its children, regardless of depth."
                 }
               ]
             }
@@ -845,7 +845,7 @@
               "key": "AuthenticationCredentialsAssetReference",
               "type": "string",
               "gloss": "The corresponding asset must be of type CredentialUserNameAndPassword. If the AuthenticationMethod is None, this field must be blank.",
-              "description": "The identifier of an asset declaration that contains the credentials for this account to authenticate with an incoming mail server. If the AuthenticationMethod is None, this field must be blank."
+              "description": "The identifier of an asset declaration that contains the credentials for this account to authenticate with an incoming mail server. The corresponding asset must be of type CredentialUserNameAndPassword. If the AuthenticationMethod is None, this field must be blank."
             },
             {
               "key": "IMAPPathPrefix",
@@ -888,7 +888,7 @@
               "key": "AuthenticationCredentialsAssetReference",
               "type": "string",
               "gloss": "The corresponding asset must be of type CredentialUserNameAndPassword. If the AuthenticationMethod is None, this field must be blank.",
-              "description": "The identifier of an asset declaration that contains the credentials for this account to authenticate with an outgoing mail server. If the AuthenticationMethod is None, this field must be blank."
+              "description": "The identifier of an asset declaration that contains the credentials for this account to authenticate with an outgoing mail server. The corresponding asset must be of type CredentialUserNameAndPassword. If the AuthenticationMethod is None, this field must be blank."
             }
           ]
         },
@@ -958,7 +958,7 @@
                 {
                   "key": "IdentityAssetReference",
                   "type": "string",
-                  "description": "Specifies the identifier of an asset declaration containing the identity required for S/MIME encryption."
+                  "description": "Specifies the identifier of an asset declaration containing the identity required for S/MIME encryption. The system attaches the public certificate to outgoing mail to allow the user to receive encrypted mail."
                 },
                 {
                   "key": "UserOverrideable",
@@ -1029,7 +1029,7 @@
         {
           "key": "AuthenticationCredentialsAssetReference",
           "type": "string",
-          "description": "The identifier of an asset declaration that contains the credentials for this account to authenticate with a calendar server."
+          "description": "The identifier of an asset declaration that contains the credentials for this account to authenticate with a calendar server. Set the corresponding asset type to CredentialUserNameAndPassword."
         }
       ]
     },
@@ -1097,7 +1097,7 @@
           "key": "AppComposedIdentifier",
           "type": "string",
           "gloss": "The device uses this to take over management of an app installed by some other process, for example installed manually by the user, or via a package configuration. For example, \"com.example.app\" for the bundle ID format, or \"com.example.app (ABCD1234)\" for…",
-          "description": "A string that specifies the composed identifier of an existing app that needs to be managed. The following rules apply when the device takes over management: - If the InstallBehavior.Install key is set to Required, the device takes over management of the app.",
+          "description": "A string that specifies the composed identifier of an existing app that needs to be managed. The device uses this to take over management of an app installed by some other process, for example installed manually by the user, or via a package configuration. The following rules apply when the device takes over management: - If the InstallBehavior.Install key is set to Required, the device takes over management of the app. - If the InstallBehavior.Install key is set to Optional, the device takes over management of the app when the user \"installs\" it using an MDM management app.",
           "supportedOS": {
             "iOS": {
               "introduced": "n/a"
@@ -1152,7 +1152,7 @@
                 "Required"
               ],
               "default": "Optional",
-              "description": "A string that specifies if the app needs to remain on the device at all times or if the user can freely install and remove it, which is one of the…"
+              "description": "A string that specifies if the app needs to remain on the device at all times or if the user can freely install and remove it, which is one of the following values: Optional=The user can install and remove the app after the system activates the configuration; Required=The system installs the app after it activates the configuration. The user can't remove the app. The system automatically installs apps on supervised devices. Otherwise, the device prompts the user to approve installation of the app."
             },
             {
               "key": "License",
@@ -1166,14 +1166,14 @@
                     "Device",
                     "User"
                   ],
-                  "description": "The type of license that the app uses for installation through the App Store, which is one of the following values: - Device: The app has a device…"
+                  "description": "The type of license that the app uses for installation through the App Store, which is one of the following values: Device=The app has a device license; User=The app has a user license. This key needs to be present for App Store apps, when either AppStoreID or BundleID are present in the configuration."
                 }
               ]
             },
             {
               "key": "Version",
               "type": "integer",
-              "description": "The App Store external version identifier (EVID) of the version of the app the device installs. You can retrieve this value from the App Store.",
+              "description": "The App Store external version identifier (EVID) of the version of the app the device installs. You can retrieve this value from the App Store. For more information, see Apps and books metadata for organizations. This key is ignored if the app isn't an App Store app.",
               "supportedOS": {
                 "iOS": {
                   "introduced": "26.0"
@@ -1201,7 +1201,7 @@
                 "StoreSettings"
               ],
               "default": "StoreSettings",
-              "description": "Indicates how the device uses a cellular network when it downloads the app for automatic install or update operations: - AlwaysOn: The device…",
+              "description": "Indicates how the device uses a cellular network when it downloads the app for automatic install or update operations: AlwaysOn=The device downloads apps of any size using a cellular network; AlwaysOff=The device doesn't download apps using a cellular network; StoreSettings=The device uses the settings for the corresponding store when downloading apps. The device always uses the store settings to download apps when the install or update operation is user initiated.",
               "supportedOS": {
                 "iOS": {
                   "introduced": "26.0"
@@ -1253,7 +1253,7 @@
                 "AlwaysOff",
                 "StoreSettings"
               ],
-              "description": "Specifies whether the device automatically updates the app: - AlwaysOn: The device automatically updates the app to the latest version."
+              "description": "Specifies whether the device automatically updates the app: AlwaysOn=The device automatically updates the app to the latest version. For App Store apps, the device periodically checks the store for updates; AlwaysOff=The device never automatically updates the app; StoreSettings=The device uses the settings for the corresponding store to determine when to automatically update the app. When you specify the InstallBehavior.Version key, the device ignores this key and Automatic App Updates are disabled. In macOS, the device ignores this setting if the AppComposedIdentifier key is set in the configuration."
             }
           ]
         },
@@ -1324,7 +1324,7 @@
             {
               "key": "CellularSliceUUID",
               "type": "string",
-              "description": "The cellular slice identifier, which can be the data network name (DNN) or app category.",
+              "description": "The cellular slice identifier, which can be the data network name (DNN) or app category. For DNN, encode the value as \"DNN:name\", where \"name\" is the carrier-provided DNN name.",
               "supportedOS": {
                 "iOS": {
                   "introduced": "17.2"
@@ -1357,7 +1357,7 @@
               "key": "Hideable",
               "type": "boolean",
               "default": true,
-              "description": "If false, the system prevents the user from hiding the app.",
+              "description": "If false, the system prevents the user from hiding the app. It doesn't affect the user's ability to leave it in the App Library, while removing it from the Home Screen.",
               "supportedOS": {
                 "iOS": {
                   "introduced": "18.1"
@@ -1460,12 +1460,12 @@
             {
               "key": "DataAssetReference",
               "type": "string",
-              "description": "Specifies the identifier of an asset declaration containing a reference to the app or extension config data."
+              "description": "Specifies the identifier of an asset declaration containing a reference to the app or extension config data. The corresponding asset needs to be of type com.apple.asset.data. The referenced data needs to be a property list file, and the asset's \"ContentType\" value set to match the data type."
             },
             {
               "key": "Passwords",
               "type": "array",
-              "description": "Provides passwords to the managed app or extension.",
+              "description": "Provides passwords to the managed app or extension. Each element in the array contains a password asset reference and an associated identifier which the app or extension uses to look up the password.",
               "subkeys": [
                 {
                   "key": "PasswordAppConfigItem",
@@ -1477,13 +1477,13 @@
                       "key": "Identifier",
                       "type": "string",
                       "required": true,
-                      "description": "The app or extension uses this identifier to fetch the corresponding password using the ManagedApp framework."
+                      "description": "The app or extension uses this identifier to fetch the corresponding password using the ManagedApp framework. App developers define the values for these identifiers."
                     },
                     {
                       "key": "AssetReference",
                       "type": "string",
                       "required": true,
-                      "description": "Specifies the identifier of an asset declaration containing a username and password."
+                      "description": "Specifies the identifier of an asset declaration containing a username and password. The ManagedApp framework makes the password available to the app or extension. The ManagedApp framework ignores the username."
                     }
                   ]
                 }
@@ -1492,7 +1492,7 @@
             {
               "key": "Identities",
               "type": "array",
-              "description": "Provides identities to the managed app or extension.",
+              "description": "Provides identities to the managed app or extension. Each element in the array contains an identity asset reference and an associated identifier which the app or extension uses to look up the identity.",
               "subkeys": [
                 {
                   "key": "IdentityAppConfigItem",
@@ -1504,7 +1504,7 @@
                       "key": "Identifier",
                       "type": "string",
                       "required": true,
-                      "description": "The app or extension uses this identifier to fetch the corresponding identity using the ManagedApp framework."
+                      "description": "The app or extension uses this identifier to fetch the corresponding identity using the ManagedApp framework. App developers define the values for these identifiers."
                     },
                     {
                       "key": "AssetReference",
@@ -1519,7 +1519,7 @@
             {
               "key": "Certificates",
               "type": "array",
-              "description": "Provides certificates to the managed app or extension.",
+              "description": "Provides certificates to the managed app or extension. Each element in the array contains a certificate asset reference and an associated identifier which the app or extension uses to look up the certificate.",
               "subkeys": [
                 {
                   "key": "CertificateAppConfigItem",
@@ -1531,7 +1531,7 @@
                       "key": "Identifier",
                       "type": "string",
                       "required": true,
-                      "description": "The app or extension uses this identifier to fetch the corresponding certificate using the ManagedApp framework."
+                      "description": "The app or extension uses this identifier to fetch the corresponding certificate using the ManagedApp framework. App developers define the values for these identifiers."
                     },
                     {
                       "key": "AssetReference",
@@ -1570,14 +1570,14 @@
             {
               "key": "ANY",
               "type": "dictionary",
-              "description": "A dictionary mapping extension composed identifiers to the extension config data and credentials."
+              "description": "A dictionary mapping extension composed identifiers to the extension config data and credentials. The format of the composed identifier is either \"Bundle-ID\" or \"Bundle-ID (Team-ID)\". \"Bundle-ID\" is the bundle identifier string of the provider."
             }
           ]
         },
         {
           "key": "LegacyAppConfigAssetReference",
           "type": "string",
-          "description": "The identifier of an asset declaration containing a reference to the app config data.",
+          "description": "The identifier of an asset declaration containing a reference to the app config data. The device provides the app config data to the app using the MDMv1 behavior. The corresponding asset needs to be of type com.apple.asset.data.",
           "supportedOS": {
             "iOS": {
               "introduced": "18.4"
@@ -1635,7 +1635,7 @@
             {
               "key": "AllowedApps",
               "type": "array",
-              "description": "If present, the device only shows or launches apps with bundle IDs in the array. Include the value com.apple.webapp to allow all webclips.",
+              "description": "If present, the device only shows or launches apps with bundle IDs in the array. Include the value com.apple.webapp to allow all webclips. This applies to App Store apps, marketplace apps, and locally installed apps (using Configurator, Xcode, and so forth).",
               "supportedOS": {
                 "iOS": {
                   "introduced": "27.0"
@@ -1666,7 +1666,7 @@
               "key": "DeniedApps",
               "type": "array",
               "gloss": "For example, denying the App Store app may prevent users from accepting the terms and conditions for the user-based Volume Purchase Program (VPP).",
-              "description": "If present, the device prevents showing or launching apps with bundle IDs in the array. Include the value com.apple.webapp to restrict all webclips.",
+              "description": "If present, the device prevents showing or launching apps with bundle IDs in the array. Include the value com.apple.webapp to restrict all webclips. This applies to App Store apps, marketplace apps, and locally installed apps (using Configurator, Xcode, and so forth).",
               "supportedOS": {
                 "iOS": {
                   "introduced": "27.0"
@@ -1688,7 +1688,7 @@
             {
               "key": "AllowedBinaries",
               "type": "array",
-              "description": "If present, the device only allows binaries that match the binary identifier properties to run.",
+              "description": "If present, the device only allows binaries that match the binary identifier properties to run. A binary only matches when all the binary identifiers match. The device always runs system critical processes.",
               "supportedOS": {
                 "iOS": {
                   "introduced": "n/a"
@@ -1726,7 +1726,7 @@
                     {
                       "key": "TeamID",
                       "type": "string",
-                      "description": "The code signature team identifier of the binary."
+                      "description": "The code signature team identifier of the binary. Use the value \"\\*APPLE\\*\" instead of an empty string for Apple binaries with an empty team identifier."
                     },
                     {
                       "key": "PathPrefix",
@@ -1754,7 +1754,7 @@
             {
               "key": "DeniedBinaries",
               "type": "array",
-              "description": "If present, the device doesn't allow binaries that match the binary identifier properties to run.",
+              "description": "If present, the device doesn't allow binaries that match the binary identifier properties to run. A binary only matches when all the binary identifiers match.",
               "supportedOS": {
                 "iOS": {
                   "introduced": "n/a"
@@ -1823,7 +1823,7 @@
             {
               "key": "PermissionDefaults",
               "type": "dictionary",
-              "description": "The dictionary of app privacy permission defaults. Each key in the dictionary is an app identifier.",
+              "description": "The dictionary of app privacy permission defaults. Each key in the dictionary is an app identifier. The dictionary values represent the permission defaults that the device applies for each matching app. In iOS, the app identifier is a bundle ID, for example, \"com.example.app\".",
               "subkeys": [
                 {
                   "key": "ANY",
@@ -1834,7 +1834,7 @@
                       "key": "OrganizationJustification",
                       "type": "string",
                       "required": true,
-                      "description": "Text you provide that clearly explains to the user the reason why the organization requires these app permission defaults."
+                      "description": "Text you provide that clearly explains to the user the reason why the organization requires these app permission defaults. The device includes this text in the permission consent prompt it displays when it launches the app."
                     },
                     {
                       "key": "Accessibility",
@@ -1843,7 +1843,7 @@
                         "None",
                         "Allow"
                       ],
-                      "description": "Controls whether an app privacy permission default is set. * None: No app privacy permission default is set for use of accessibility.",
+                      "description": "Controls whether an app privacy permission default is set. None=No app privacy permission default is set for use of accessibility; Allow=The app privacy permission default is set to allow use of accessibility.",
                       "supportedOS": {
                         "iOS": {
                           "introduced": "n/a"
@@ -1869,7 +1869,7 @@
                         "None",
                         "Allow"
                       ],
-                      "description": "Controls whether an app privacy permission default is set. * None: No app privacy permission default is set for use of Bluetooth."
+                      "description": "Controls whether an app privacy permission default is set. None=No app privacy permission default is set for use of Bluetooth; Allow=The app privacy permission default is set to allow use of Bluetooth."
                     },
                     {
                       "key": "Camera",
@@ -1878,7 +1878,7 @@
                         "None",
                         "Allow"
                       ],
-                      "description": "Controls whether an app privacy permission default is set. * None: No app privacy permission default is set for use of the camera."
+                      "description": "Controls whether an app privacy permission default is set. None=No app privacy permission default is set for use of the camera; Allow=The app privacy permission default is set to allow use of the camera."
                     },
                     {
                       "key": "Dictation",
@@ -1887,7 +1887,7 @@
                         "None",
                         "Allow"
                       ],
-                      "description": "Controls whether an app privacy permission default is set. * None: No app privacy permission default is set for use of dictation."
+                      "description": "Controls whether an app privacy permission default is set. None=No app privacy permission default is set for use of dictation; Allow=The app privacy permission default is set to allow use of dictation."
                     },
                     {
                       "key": "LocalNetwork",
@@ -1896,7 +1896,7 @@
                         "None",
                         "Allow"
                       ],
-                      "description": "Controls whether an app privacy permission default is set. * None: No app privacy permission default is set for use of the local network."
+                      "description": "Controls whether an app privacy permission default is set. None=No app privacy permission default is set for use of the local network; Allow=The app privacy permission default is set to allow use of the local network."
                     },
                     {
                       "key": "Location",
@@ -1906,7 +1906,7 @@
                         "WhileUsing",
                         "Always"
                       ],
-                      "description": "Controls whether an app privacy permission default is set. * None: No app privacy permission default is set for access to location."
+                      "description": "Controls whether an app privacy permission default is set. None=No app privacy permission default is set for access to location; WhileUsing=The app privacy permission default is set to allow access to location only while the user is using the app In macOS, this is equivalent to Always; Always=The app privacy permission default is set to allow access to location always."
                     },
                     {
                       "key": "LocationAccuracy",
@@ -1916,7 +1916,7 @@
                         "Approximate",
                         "Precise"
                       ],
-                      "description": "Controls whether an app privacy permission default is set. * None: No app privacy permission default is set for access to precise location.",
+                      "description": "Controls whether an app privacy permission default is set. None=No app privacy permission default is set for access to precise location; Approximate=The app privacy permission default is set to allow approximate access to location; Precise=The app privacy permission default is set to allow precise access to location.",
                       "supportedOS": {
                         "iOS": {
                           "introduced": "27.0"
@@ -1942,7 +1942,7 @@
                         "None",
                         "Allow"
                       ],
-                      "description": "Controls whether an app privacy permission default is set. * None: No app privacy permission default is set for use of the microphone."
+                      "description": "Controls whether an app privacy permission default is set. None=No app privacy permission default is set for use of the microphone; Allow=The app privacy permission default is set to allow use of the microphone."
                     }
                   ]
                 }
@@ -1981,7 +1981,7 @@
         {
           "key": "TemporaryPairing",
           "type": "dictionary",
-          "description": "A dictionary that describes audio accessory temporary pairing behavior.",
+          "description": "A dictionary that describes audio accessory temporary pairing behavior. The device enables temporary pairing when this key is present and the Disabled key isn't false. The device doesn't synchronize pairing information with iCloud when temporary pairing is active.",
           "subkeys": [
             {
               "key": "Disabled",
@@ -2008,7 +2008,7 @@
                         "None",
                         "Hour"
                       ],
-                      "description": "A string that specifies the device's unpairing policy. - None: The device doesn't automatically unpair. - Hour: The device automatically unpairs temporarily paired audio accessories at the local time that the Hour key specifies."
+                      "description": "A string that specifies the device's unpairing policy. None=The device doesn't automatically unpair; Hour=The device automatically unpairs temporarily paired audio accessories at the local time that the Hour key specifies."
                     },
                     {
                       "key": "Hour",
@@ -2055,31 +2055,31 @@
           "key": "AllowCacheDelete",
           "type": "boolean",
           "default": true,
-          "description": "If true, the system purges content from the cache automatically when it needs disk space for other apps when free disk space runs low on the computer."
+          "description": "If true, the system purges content from the cache automatically when it needs disk space for other apps when free disk space runs low on the computer. Set to false to maximize effectiveness of Content Caching."
         },
         {
           "key": "AllowPersonalCaching",
           "type": "boolean",
           "default": true,
-          "description": "If true, the system caches the user's iCloud data. Changes to this value don't have an immediate effect. > Note: > At least one of the AllowPersonalCaching or AllowSharedCaching keys need to be true."
+          "description": "If true, the system caches the user's iCloud data. Changes to this value don't have an immediate effect. Clients may take some time to react to changes. > Note: > At least one of the AllowPersonalCaching or AllowSharedCaching keys need to be true."
         },
         {
           "key": "AllowSharedCaching",
           "type": "boolean",
           "default": true,
-          "description": "If true, the system caches non-iCloud content, such as apps and software updates. Changes to this value don't have an immediate effect. > Note: > At least one of the AllowPersonalCaching or AllowSharedCaching keys need to be true."
+          "description": "If true, the system caches non-iCloud content, such as apps and software updates. Changes to this value don't have an immediate effect. Clients may take some time to react to changes. > Note: > At least one of the AllowPersonalCaching or AllowSharedCaching keys need to be true."
         },
         {
           "key": "AutoActivation",
           "type": "boolean",
           "default": false,
-          "description": "If true, the system automatically activates the content cache when possible and prevents disabling it."
+          "description": "If true, the system automatically activates the content cache when possible and prevents disabling it. If allowContentCaching is false, AutoActivation is also false. Removing a profile that set AutoActivation to true doesn't deactivate the Content Cache."
         },
         {
           "key": "AutoEnableTetheredCaching",
           "type": "boolean",
           "default": false,
-          "description": "If true, the system automatically enables Internet connection sharing when possible and prevent disabling Internet connection sharing. DenyTetheredCaching overrides AutoEnableTetheredCaching."
+          "description": "If true, the system automatically enables Internet connection sharing when possible and prevent disabling Internet connection sharing. DenyTetheredCaching overrides AutoEnableTetheredCaching. Tethered caching requires Content Caching."
         },
         {
           "key": "CacheLimit",
@@ -2092,13 +2092,13 @@
           "type": "string",
           "default": "/Library/Application Support/Apple/AssetCache/Data",
           "gloss": "The value must be (or end with) /Library/Application Support/Apple/AssetCache/Data.",
-          "description": "The path to the directory used to store cached content."
+          "description": "The path to the directory used to store cached content. Changing this setting manually doesn't automatically move cached content from the old location to the new one. To move content automatically, use the Sharing preference's Content Caching pane."
         },
         {
           "key": "DenyActivation",
           "type": "boolean",
           "default": false,
-          "description": "If true, the system disables Content Caching. This is the inverse of the allowContentCaching restriction in MDM. It overrides the AutoActivation key."
+          "description": "If true, the system disables Content Caching. This is the inverse of the allowContentCaching restriction in MDM. It overrides the AutoActivation key. Use this key to prevent launching the Content Caching service."
         },
         {
           "key": "DenyTetheredCaching",
@@ -2112,7 +2112,7 @@
           "min": 300,
           "max": 86400,
           "default": 0,
-          "description": "The time interval in seconds the system uses to update the StatusContentCacheInfo declarative status item."
+          "description": "The time interval in seconds the system uses to update the StatusContentCacheInfo declarative status item. The reporting interval can't be less than 60 (1 per minute) or larger than 86400 (1 per day), defaults to 0 (off)"
         },
         {
           "key": "DisplayAlerts",
@@ -2124,7 +2124,7 @@
           "key": "KeepAwake",
           "type": "boolean",
           "default": false,
-          "description": "If true, the system prevents the computer from sleeping as long as Content Caching is on (System Preferences > Sharing > Content Caching is on)."
+          "description": "If true, the system prevents the computer from sleeping as long as Content Caching is on (System Preferences > Sharing > Content Caching is on). Customers who want Content Caching to be as available as much as possible should turn this setting on."
         },
         {
           "key": "ListenRanges",
@@ -2178,7 +2178,7 @@
           "key": "LocalSubnetsOnly",
           "type": "boolean",
           "default": true,
-          "description": "If true, the content cache offers content to clients only on the same immediate local network only. If LocalSubnetsOnly is true, the system ignores ListenRanges."
+          "description": "If true, the content cache offers content to clients only on the same immediate local network only. The content cache offers no content to clients on other networks reachable by the content cache. If LocalSubnetsOnly is true, the system ignores ListenRanges."
         },
         {
           "key": "LogClientIdentity",
@@ -2189,7 +2189,7 @@
         {
           "key": "Parents",
           "type": "array",
-          "description": "An array of the local IP addresses of other content caches that this cache should download from or upload to, instead of downloading from or…",
+          "description": "An array of the local IP addresses of other content caches that this cache should download from or upload to, instead of downloading from or uploading to Apple directly. The system ignores invalid addresses and addresses of computers that aren't content caches.",
           "subkeys": [
             {
               "key": "ParentsItem",
@@ -2210,24 +2210,24 @@
             "sticky-available"
           ],
           "default": "round-robin",
-          "description": "The policy to implement when choosing among more than one configured parent content cache. Allowed values: - first-available: Always use the first available parent in the Parents list."
+          "description": "The policy to implement when choosing among more than one configured parent content cache. With every policy, the system skips parent caches that are temporarily unavailable. Allowed values: first-available=Always use the first available parent in the Parents list. Use this policy to designate permanent primary, secondary, and subsequent parents; url-path-hash=Hash the path part of the requested URL so that the same parent is always used for the same URL; random=Choose a parent at random. Use this policy for load balancing; round-robin=Rotate through the parents in order. Use this policy for load balancing; sticky-available=Use the first available parent in the Parents list until it becomes unavailable, then advance to the next one."
         },
         {
           "key": "PeerFilterRanges",
           "type": "array",
-          "description": "An array of dictionaries describing a range of peer IP addresses that the content cache uses to filter its list of peers to query for content."
+          "description": "An array of dictionaries describing a range of peer IP addresses that the content cache uses to filter its list of peers to query for content. The content cache only queries peers in PeerFilterRanges. When PeerFilterRanges is an empty array, the content cache doesn't query any peers."
         },
         {
           "key": "PeerListenRanges",
           "type": "array",
-          "description": "An array of dictionaries describing a range of peer IP addresses the content cache responds to."
+          "description": "An array of dictionaries describing a range of peer IP addresses the content cache responds to. When PeerListenRanges is an empty array, the content cache responds with an error to all cache queries."
         },
         {
           "key": "PeerLocalSubnetsOnly",
           "type": "boolean",
           "default": true,
           "gloss": "If true, the content cache only peers with other content caches on the same immediate local network, rather than with content caches that use the…",
-          "description": "If true, the content cache only peers with other content caches on the same immediate local network, rather than with content caches that use the same public IP address as the device. When PeerLocalSubnetsOnly is true, it overrides the configuration of PeerFilterRanges and PeerListenRanges."
+          "description": "If true, the content cache only peers with other content caches on the same immediate local network, rather than with content caches that use the same public IP address as the device. When PeerLocalSubnetsOnly is true, it overrides the configuration of PeerFilterRanges and PeerListenRanges. If false, the content cache defers to PeerFilterRanges and PeerListenRanges for configuring the peering restrictions."
         },
         {
           "key": "PersonalCacheLimit",
@@ -2249,7 +2249,7 @@
         {
           "key": "ManagementStatusTarget",
           "type": "string",
-          "description": "The target URL the system uses to send management statistics using an HTTP PUT request with a json dictionary as the payload. If the URL is an https URL (recommended) the ManagementSecurityConfig defines how the system secures the connection."
+          "description": "The target URL the system uses to send management statistics using an HTTP PUT request with a json dictionary as the payload. If the URL is an https URL (recommended) the ManagementSecurityConfig defines how the system secures the connection. The system sends the management statistics report to the target URL at an interval set by the ManagementReportingInterval value."
         },
         {
           "key": "ManagementSecurityConfig",
@@ -2260,7 +2260,7 @@
             "specificServerCert"
           ],
           "default": "no-cert",
-          "description": "If the ManagementStatusTarget is an https URL, the system uses this field to determine how the connection is secured. - signedByCACert: The system requires the https connection's certificate to be signed by the certificate provided in the ManagementStatusCertificateReference field."
+          "description": "If the ManagementStatusTarget is an https URL, the system uses this field to determine how the connection is secured. no-cert=The system uses regular https processing using the built-in anchor certificates; signedByCACert=The system requires the https connection's certificate to be signed by the certificate provided in the ManagementStatusCertificateReference field; specificServerCert=The system requires the https connection's certificate to match the certificate provided in the ManagementStatusCertificateReference field."
         },
         {
           "key": "ManagementReportingInterval",
@@ -2268,7 +2268,7 @@
           "min": 60,
           "max": 86400,
           "default": 300,
-          "description": "The reporting interval in seconds the system uses when ManagementStatusTarget is present."
+          "description": "The reporting interval in seconds the system uses when ManagementStatusTarget is present. The reporting interval can't be less than 60 (1 per minute) or larger than 86400 (1 per day), and defaults to 300 (1 per 5 min)."
         },
         {
           "key": "ManagementStatusCertificateReference",
@@ -2316,7 +2316,7 @@
                 "ReadOnly",
                 "Disallowed"
               ],
-              "description": "Specifies the mount policy for external storage: - Allowed: The system can mount external storage that's read-write or read-only."
+              "description": "Specifies the mount policy for external storage: Allowed=The system can mount external storage that's read-write or read-only; ReadOnly=The system can only mount read-only external storage. Note that external storage that's read-write won't be mounted read-only; Disallowed=The system can't mount any external storage."
             },
             {
               "key": "NetworkStorage",
@@ -2326,7 +2326,7 @@
                 "ReadOnly",
                 "Disallowed"
               ],
-              "description": "Specifies the mount policy for network storage: - Allowed: The system can mount network storage that's read-write or read-only."
+              "description": "Specifies the mount policy for network storage: Allowed=The system can mount network storage that's read-write or read-only; ReadOnly=The system can only mount read-only network storage. Note that network storage that's read-write won't be mounted read-only; Disallowed=The system can't mount any network storage."
             }
           ]
         }
@@ -2365,7 +2365,7 @@
           "type": "string",
           "required": true,
           "gloss": "In iOS and visionOS, the identifier is a bundle ID, for example, \"com.example.app.sso-extension\". For example, \"com.example.app.sso-extension (ABCD1234)\".",
-          "description": "The identifier of the provider to use for this configuration. Useful for apps that contain more than one DNS proxy extension."
+          "description": "The identifier of the provider to use for this configuration. Useful for apps that contain more than one DNS proxy extension. In iOS and visionOS, the identifier is a bundle ID, for example, \"com.example.app.sso-extension\". In macOS, the identifier is a composed identifier."
         },
         {
           "key": "Type",
@@ -2397,7 +2397,7 @@
         {
           "key": "URLs",
           "type": "array",
-          "description": "An array of URL prefixes of identity providers where the app extension performs SSO. Required for Redirect payloads. Ignored for Credential payloads.",
+          "description": "An array of URL prefixes of identity providers where the app extension performs SSO. Required for Redirect payloads. Ignored for Credential payloads. The URLs need to begin with http:// or https://.",
           "subkeys": [
             {
               "key": "URL",
@@ -2410,7 +2410,7 @@
         {
           "key": "Hosts",
           "type": "array",
-          "description": "An array of host or domain names that apps can authenticate through the app extension. Required for Credential payloads.",
+          "description": "An array of host or domain names that apps can authenticate through the app extension. Required for Credential payloads. Ignored for Redirect payloads.",
           "subkeys": [
             {
               "key": "hostname",
@@ -2441,7 +2441,7 @@
             "DoNotHandle"
           ],
           "default": "Cancel",
-          "description": "If set to Cancel, the system cancels authentication requests when the screen is locked."
+          "description": "If set to Cancel, the system cancels authentication requests when the screen is locked. If set to DoNotHandle, the request continues without SSO instead. This doesn't apply to requests where userInterfaceEnabled is false, or for background URLSession requests."
         },
         {
           "key": "PlatformSSO",
@@ -2492,7 +2492,7 @@
               "type": "integer",
               "min": 3600,
               "default": 64800,
-              "description": "The duration, in seconds, until the system requires a full login instead of a refresh. The default value is 64,800 (18 hours)."
+              "description": "The duration, in seconds, until the system requires a full login instead of a refresh. The default value is 64,800 (18 hours). The minimum value is 3600 (1 hour)."
             },
             {
               "key": "AllowDeviceIdentifiersInAttestation",
@@ -2539,12 +2539,12 @@
                   "key": "EnableRegistrationDuringSetup",
                   "type": "boolean",
                   "default": false,
-                  "description": "If true, the system enables the PlatformSSO registration process during Setup Assistant on devices running macOS 26 and later."
+                  "description": "If true, the system enables the PlatformSSO registration process during Setup Assistant on devices running macOS 26 and later. Set this key to true when configuring PlatformSSO before enrollment using the com.apple.psso.required error response."
                 },
                 {
                   "key": "NewUserAuthenticationMethods",
                   "type": "array",
-                  "description": "The set of authentication methods to use for newly created accounts at login or during Setup Assistant.",
+                  "description": "The set of authentication methods to use for newly created accounts at login or during Setup Assistant. The system uses Password and SmartCard if this key isn't present.",
                   "subkeys": [
                     {
                       "key": "NewUserAuthenticationMethod",
@@ -2555,7 +2555,7 @@
                         "AccessKey",
                         "OpenID"
                       ],
-                      "description": "An authentication method to use for newly created accounts at login or during Setup Assistant."
+                      "description": "An authentication method to use for newly created accounts at login or during Setup Assistant. Allowed values: Password=The account uses a password for authentication; SmartCard=The account uses a smart card for authentication; AccessKey=The account uses an access key for authentication; OpenID=The account uses OpenID for authentication."
                     }
                   ]
                 },
@@ -2568,7 +2568,7 @@
                     "Groups",
                     "Temporary"
                   ],
-                  "description": "The permission to apply to newly created accounts at login. Allowed values: * Standard: The account is a standard user."
+                  "description": "The permission to apply to newly created accounts at login. Allowed values: Standard=The account is a standard user; Admin=The system adds the account to the local administrators group; Groups=The system assigns groups to the account using Authorization.AdministratorGroups, Authorization.AdditionalGroups, or…; Temporary=The system uses a temporary session configuration for newly created accounts at login."
                 },
                 {
                   "key": "TokenToUserMapping",
@@ -2591,7 +2591,7 @@
                   "key": "TemporarySessionQuickLogin",
                   "type": "boolean",
                   "default": false,
-                  "description": "If true, the system uses a quicker Authenticated Guest Mode login to Mac behavior."
+                  "description": "If true, the system uses a quicker Authenticated Guest Mode login to Mac behavior. The system erases user data from only select locations in the user home directory after each session completes. Once every eight hours the system erases the full user home directory after a session completes."
                 }
               ]
             },
@@ -2614,7 +2614,7 @@
                     "Admin",
                     "Groups"
                   ],
-                  "description": "The permission to apply to an account each time the user authenticates. Allowed values: * Standard: The account is a standard user. * Groups: The system assigns group to the account using AdministratorGroups, AdditionalGroups, or AuthorizationGroups."
+                  "description": "The permission to apply to an account each time the user authenticates. Allowed values: Standard=The account is a standard user; Admin=The system adds the account to the local administrators group; Groups=The system assigns group to the account using AdministratorGroups, AdditionalGroups, or AuthorizationGroups."
                 },
                 {
                   "key": "AdministratorGroups",
@@ -2662,18 +2662,18 @@
                 {
                   "key": "ReaderGroupIdentifier",
                   "type": "data",
-                  "description": "The reader group identifier for use with the AccessKey. The value needs to match the configured access key."
+                  "description": "The reader group identifier for use with the AccessKey. The value needs to match the configured access key. Required if UserCreation.AuthenticationMethods contains AccessKey."
                 },
                 {
                   "key": "TerminalIdentityAssetReference",
                   "type": "string",
-                  "description": "The identifier of an asset declaration that contains the identity to use as the Terminal identity of the Access Key."
+                  "description": "The identifier of an asset declaration that contains the identity to use as the Terminal identity of the Access Key. The Access Key needs to trust the identity. Required if UserCreation.AuthenticationMethods includes AccessKey."
                 },
                 {
                   "key": "ReaderIssuerCertificateAssetReference",
                   "type": "string",
                   "gloss": "The key must be an elliptic curve key.",
-                  "description": "The identifier of an asset declaration that contains the certificate for the issuer certificate of the Terminal identity of the access key."
+                  "description": "The identifier of an asset declaration that contains the certificate for the issuer certificate of the Terminal identity of the access key. Other specifications refer to the key as the \"Reader CA Public Key\". The key must be an elliptic curve key."
                 },
                 {
                   "key": "AllowExpressMode",
@@ -2691,7 +2691,7 @@
                 {
                   "key": "FileVault",
                   "type": "array",
-                  "description": "The policy to apply when using Platform SSO at FileVault unlock on a Mac with Apple silicon. If the device is offline and AllowOfflineGracePeriod is enabled, then the device uses the offline OfflineGracePeriod to determine if the user can proceed or not.",
+                  "description": "The policy to apply when using Platform SSO at FileVault unlock on a Mac with Apple silicon. AttemptAuthentication=The device attempts Platform SSO authentication before proceeding. If offline, unlock continues if the local account password matches; RequireAuthentication=The device requires Platform SSO authentication before proceeding. If the device is offline and AllowOfflineGracePeriod is enabled, then the device uses the offline OfflineGracePeriod to determine if the user can proceed or not; AllowOfflineGracePeriod=The device allows the use of the OfflineGracePeriod. If AllowOfflineGracePeriod isn't set, then the device denies offline access; AllowAuthenticationGracePeriod=The device allows the use of the AuthenticationGracePeriod for other local accounts when RequireAuthentication is enabled. The AuthenticationGracePeriod starts when any of the policies are updated; RequireTouchID=The device requires the use of Touch ID (and not Apple Watch) for FileVault unlock; RequireTouchIDOrWatch=The device requires the use of Touch ID or Apple Watch for FileVault unlock. Only use when AuthenticationMethod is Password or UserSecureEnclaveKey; AllowOpenIDForTouchIDFallback=The device allows web login as a fallback if Touch ID fails or isn't available.",
                   "subkeys": [
                     {
                       "key": "policy",
@@ -2713,7 +2713,7 @@
                 {
                   "key": "Login",
                   "type": "array",
-                  "description": "The policy to apply when using Platform SSO at the Login Window. If the device is offline and AllowOfflineGracePeriod is enabled, then the device uses the offline OfflineGracePeriod to determine if the user can proceed or not.",
+                  "description": "The policy to apply when using Platform SSO at the Login Window. AttemptAuthentication=The device attempts Platform SSO authentication before proceeding. If offline, login continues if the local account password matches; RequireAuthentication=The device requires Platform SSO authentication before proceeding. If the device is offline and AllowOfflineGracePeriod is enabled, then the device uses the offline OfflineGracePeriod to determine if the user can proceed or not; AllowOfflineGracePeriod=The device allows the use of the OfflineGracePeriod. If AllowOfflineGracePeriod isn't set, then the device denies offline access; AllowAuthenticationGracePeriod=The device allows the use of the AuthenticationGracePeriod for other local accounts when RequireAuthentication is enabled. The AuthenticationGracePeriod starts when any of the policies have been updated; RequireTouchID=The device requires the use of Touch ID (and not Apple Watch) for login. Only use when AuthenticationMethod is Password or UserSecureEnclaveKey; RequireTouchIDOrWatch=The device requires the use of Touch ID or Apple Watch for login. Only use when AuthenticationMethod is Password or UserSecureEnclaveKey; AllowOpenIDForTouchIDFallback=The device allows web login as fallback if Touch ID fails or isn't available. Only use when AuthenticationMethod is Password or UserSecureEnclaveKey.",
                   "subkeys": [
                     {
                       "key": "policy",
@@ -2735,7 +2735,7 @@
                 {
                   "key": "Unlock",
                   "type": "array",
-                  "description": "The policy to apply when using Platform SSO at screensaver unlock. If the device is offline and AllowOfflineGracePeriod is enabled, then the offline OfflineGracePeriod is used to determine if the user can proceed or not. * AllowOfflineGracePeriod: The device allows the use of the OfflineGracePeriod.",
+                  "description": "The policy to apply when using Platform SSO at screensaver unlock. AttemptAuthentication=The device attempts Platform SSO authentication before proceeding. If offline, unlock will continue if the local account password matches; RequireAuthentication=The device requires Platform SSO authentication before proceeding. If the device is offline and AllowOfflineGracePeriod is enabled, then the offline OfflineGracePeriod is used to determine if the user can proceed or not; AllowOfflineGracePeriod=The device allows the use of the OfflineGracePeriod. If AllowOfflineGracePeriod isn't set, then the device denies offline access; AllowAuthenticationGracePeriod=The device allows the use of the AuthenticationGracePeriod for other local accounts when RequireAuthentication is enabled. The AuthenticationGracePeriod starts when any of the policies have been updated; AllowTouchIDOrWatchForUnlock=The device allows Touch ID or Apple Watch to unlock the screensaver instead of Platform SSO authentication when RequireAuthentication is enabled; RequireTouchID=The device requires the use of Touch ID (and not Apple Watch) for unlock. Only use when AuthenticationMethod is Password or UserSecureEnclaveKey; RequireTouchIDOrWatch=The device requires the use of Touch ID or Apple Watch for unlock. Only use when AuthenticationMethod is Password or UserSecureEnclaveKey; AllowOpenIDForTouchIDFallback=The device allows web login as fallback if Touch ID fails or isn't available. Only use when AuthenticationMethod is Password or UserSecureEnclaveKey.",
                   "subkeys": [
                     {
                       "key": "policy",
@@ -2758,17 +2758,17 @@
                 {
                   "key": "OfflineGracePeriod",
                   "type": "integer",
-                  "description": "The amount of time (in seconds) after the last successful Platform SSO login for using a local account password offline."
+                  "description": "The amount of time (in seconds) after the last successful Platform SSO login for using a local account password offline. Required when setting AllowOfflineGracePeriod."
                 },
                 {
                   "key": "AuthenticationGracePeriod",
                   "type": "integer",
-                  "description": "The amount of time (in seconds) after receiving or updating a Policies.FileVault, Policies.Login, or Policies.Unlock that the system can use…"
+                  "description": "The amount of time (in seconds) after receiving or updating a Policies.FileVault, Policies.Login, or Policies.Unlock that the system can use unregistered local accounts. Required when AllowAuthenticationGracePeriod is set."
                 },
                 {
                   "key": "NonPlatformSSOAccounts",
                   "type": "array",
-                  "description": "The list of local accounts that aren't subject to the Policies.FileVault, Policies.Login, or Policies.Unlock policies.",
+                  "description": "The list of local accounts that aren't subject to the Policies.FileVault, Policies.Login, or Policies.Unlock policies. The accounts don't receive a prompt to register for Platform SSO.",
                   "subkeys": [
                     {
                       "key": "username",
@@ -2788,7 +2788,7 @@
                 {
                   "key": "URLAllowList",
                   "type": "array",
-                  "description": "The set of allowed hosts that the system can load in the PSSO web view.",
+                  "description": "The set of allowed hosts that the system can load in the PSSO web view. Required if AuthenticationMethod is set to OpenID, or UserCreation.AuthenticationMethods contains OpenID.",
                   "subkeys": [
                     {
                       "key": "Hosts",
@@ -2852,7 +2852,7 @@
         {
           "key": "AllowedWorkspaceIDs",
           "type": "array",
-          "description": "An array of strings, but currently restricted to a single element.",
+          "description": "An array of strings, but currently restricted to a single element. If present, Apple Intelligence allows use of only the given external integration workspace ID, and requires a sign-in to make requests. The user is required to sign in to integrations that support signing in.",
           "subkeys": [
             {
               "key": "workspaceID",
@@ -3355,12 +3355,12 @@
         {
           "key": "ProfileURL",
           "type": "string",
-          "description": "The URL of the profile to download and install, which needs to start with https://. One of ProfileURL or ProfileAssetReference needs to be present."
+          "description": "The URL of the profile to download and install, which needs to start with https://. The request uses MDM semantics, which includes the device-identity certificate, and any user authentication. This is equivalent to an MDM request made to the CheckInURL or ServerURL. One of ProfileURL or ProfileAssetReference needs to be present."
         },
         {
           "key": "ProfileAssetReference",
           "type": "string",
-          "description": "The identifier of an asset declaration containing a reference to the profile data. The corresponding asset needs to be of type com.apple.asset.data. One of ProfileURL or ProfileAssetReference needs to be present.",
+          "description": "The identifier of an asset declaration containing a reference to the profile data. The corresponding asset needs to be of type com.apple.asset.data. The referenced data needs to be a property list file, and the asset's \"ContentType\" value set to match the data type. One of ProfileURL or ProfileAssetReference needs to be present.",
           "supportedOS": {
             "iOS": {
               "introduced": "27.0"
@@ -3413,12 +3413,12 @@
         {
           "key": "ProfileURL",
           "type": "string",
-          "description": "The URL of the profile to download and install, which needs to start with https://. One of ProfileURL or ProfileAssetReference needs to be present."
+          "description": "The URL of the profile to download and install, which needs to start with https://. The request uses MDM semantics, which includes the device-identity certificate, and any user authentication. This is equivalent to an MDM request made to the CheckInURL or ServerURL. One of ProfileURL or ProfileAssetReference needs to be present."
         },
         {
           "key": "ProfileAssetReference",
           "type": "string",
-          "description": "The identifier of an asset declaration containing a reference to the profile data. The corresponding asset needs to be of type com.apple.asset.data. One of ProfileURL or ProfileAssetReference needs to be present.",
+          "description": "The identifier of an asset declaration containing a reference to the profile data. The corresponding asset needs to be of type com.apple.asset.data. The referenced data needs to be a property list file, and the asset's \"ContentType\" value set to match the data type. One of ProfileURL or ProfileAssetReference needs to be present.",
           "supportedOS": {
             "iOS": {
               "introduced": "27.0"
@@ -3614,7 +3614,7 @@
                   "type": "boolean",
                   "required": true,
                   "default": false,
-                  "description": "Add the square root button to the basic calculator by replacing the +/- button."
+                  "description": "Add the square root button to the basic calculator by replacing the +/- button. Normally, the square root button is available in scientific mode, so this key can be used to make it available when the scientific mode is restricted."
                 }
               ]
             },
@@ -3781,13 +3781,13 @@
           "key": "ExcludedPaths",
           "type": "array",
           "gloss": "An array of strings that represent files and directories relative to the user's home directory that the system excludes from migration. Directory paths need to include a trailing \"/\". For example, to exclude the \"Excluded\" directory in the \"Documents\" folder…",
-          "description": "An array of strings that represent files and directories relative to the user's home directory that the system excludes from migration."
+          "description": "An array of strings that represent files and directories relative to the user's home directory that the system excludes from migration. Directory paths need to include a trailing \"/\"."
         },
         {
           "key": "RequiredPaths",
           "type": "array",
           "gloss": "An array of strings that represent files and directories relative to the user's home directory that the system needs to migrate. Directory paths need to include a trailing \"/\". For example, to require the \"Required\" directory in the \"Documents\" folder of a…",
-          "description": "An array of strings that represent files and directories relative to the user's home directory that the system needs to migrate."
+          "description": "An array of strings that represent files and directories relative to the user's home directory that the system needs to migrate. Directory paths need to include a trailing \"/\"."
         },
         {
           "key": "ShouldMigrateSecurityPrivacySettings",
@@ -3841,7 +3841,7 @@
           "key": "ProviderComposedIdentifier",
           "type": "string",
           "gloss": "In iOS and visionOS, the identifier is a bundle ID, for example, \"com.example.app\". For example, \"com.example.app\" for the bundle ID format, or \"com.example.app {anchor apple generic}\" for the designated requirement format.",
-          "description": "The identifier of the provider to use for this configuration. Useful for apps that contain more than one DNS proxy extension."
+          "description": "The identifier of the provider to use for this configuration. Useful for apps that contain more than one DNS proxy extension. In iOS and visionOS, the identifier is a bundle ID, for example, \"com.example.app\". In macOS, the identifier is a composed identifier."
         },
         {
           "key": "ProviderConfiguration",
@@ -3858,7 +3858,7 @@
         {
           "key": "DNSProxyUUID",
           "type": "string",
-          "description": "A globally unique identifier for this DNS proxy configuration.",
+          "description": "A globally unique identifier for this DNS proxy configuration. The proxy processes DNS lookups traffic for managed apps with the same DNSProxyUUID in their app attributes. This key is required for user enrollment.",
           "supportedOS": {
             "iOS": {
               "introduced": "27.0"
@@ -3932,7 +3932,7 @@
             {
               "key": "ServerURL",
               "type": "string",
-              "description": "The URI template of a DNS-over-HTTPS server, as defined in RFC 8484. If no ServerAddresses are provided, the system uses the hostname or address in the URL to determine the server addresses. Required if DNSProtocol is HTTPS."
+              "description": "The URI template of a DNS-over-HTTPS server, as defined in RFC 8484. This URL needs to use the https:// scheme, and the system uses the hostname or address in the URL to validate the server certificate. If no ServerAddresses are provided, the system uses the hostname or address in the URL to determine the server addresses. Required if DNSProtocol is HTTPS."
             },
             {
               "key": "ServerName",
@@ -3966,7 +3966,7 @@
               "key": "SupplementalMatchDomains",
               "type": "array",
               "gloss": "For example, both \\*.example.com and example.com match against mydomain.example.com and your.domain.example.com, but don't match against mydomain-example.com.",
-              "description": "A list of domain strings used to determine which DNS queries use the DNS server. If not set, all domains use the DNS server.",
+              "description": "A list of domain strings used to determine which DNS queries use the DNS server. If not set, all domains use the DNS server. The system supports a single wildcard (\\*) prefix, but it's not required.",
               "subkeys": [
                 {
                   "key": "SupplementalMatchDomainsElement",
@@ -3979,7 +3979,7 @@
         {
           "key": "OnDemandRules",
           "type": "array",
-          "description": "An array of rules that define the DNS settings. If not set, the system always applies the DNS settings.",
+          "description": "An array of rules that define the DNS settings. If not set, the system always applies the DNS settings. These rules are identical to the OnDemandRules array in VPN payloads.",
           "subkeys": [
             {
               "key": "OnDemandRulesElement",
@@ -3994,7 +3994,7 @@
                     "Disconnect",
                     "EvaluateConnection"
                   ],
-                  "description": "The action to take if this dictionary matches the current network. Allowed values: - Connect: Apply DNS Settings when the dictionary matches."
+                  "description": "The action to take if this dictionary matches the current network. Allowed values: Connect=Apply DNS Settings when the dictionary matches; Disconnect=Don't apply DNS Settings when the dictionary matches; EvaluateConnection=Apply DNS Settings with per-domain exceptions when the dictionary matches."
                 },
                 {
                   "key": "ActionParameters",
@@ -4004,7 +4004,7 @@
                     {
                       "key": "ActionParameter",
                       "type": "dictionary",
-                      "description": "A dictionary that provides per-connection rules. The keys allowed in each dictionary are described below."
+                      "description": "A dictionary that provides per-connection rules. The keys allowed in each dictionary are described below. Note: This array is only for dictionaries in which EvaluateConnection is the Action value."
                     }
                   ]
                 },
@@ -4012,7 +4012,7 @@
                   "key": "DNSDomainMatch",
                   "type": "array",
                   "gloss": "For example, both \\*.example.com and example.com match against mydomain.example.com and your.domain.example.com, but don't match against mydomain-example.com.",
-                  "description": "An array of domain names. This rule matches if any of the domain names in the specified list matches any domain in the device's search domains list.",
+                  "description": "An array of domain names. This rule matches if any of the domain names in the specified list matches any domain in the device's search domains list. The system supports a single wildcard (\\*) prefix, but it's not required.",
                   "subkeys": [
                     {
                       "key": "DNSDomainMatchElement",
@@ -4024,7 +4024,7 @@
                   "key": "DNSServerAddressMatch",
                   "type": "array",
                   "gloss": "For example, 17.\\* matches any DNS server in the 17.0.0.0/8 subnet.",
-                  "description": "An array of IP addresses. This rule matches if any of the network's specified DNS servers match any entry in the array.",
+                  "description": "An array of IP addresses. This rule matches if any of the network's specified DNS servers match any entry in the array. The system supports matching with a single wildcard. For example, 17.\\* matches any DNS server in the 17.0.0.0/8 subnet.",
                   "subkeys": [
                     {
                       "key": "DNSServerAddressMatchElement",
@@ -4045,7 +4045,7 @@
                 {
                   "key": "SSIDMatch",
                   "type": "array",
-                  "description": "An array of SSIDs to match against the current network.",
+                  "description": "An array of SSIDs to match against the current network. If the network isn't a Wi-Fi network or if the SSID doesn't appear in this array, the match fails. Omit this key and the corresponding array to match against any SSID.",
                   "subkeys": [
                     {
                       "key": "SSIDMatchElement",
@@ -4127,7 +4127,7 @@
                 {
                   "key": "AdditionalHTTPHeaderFields",
                   "type": "dictionary",
-                  "description": "A dictionary that contains custom HTTP header keys and values to add to each request.",
+                  "description": "A dictionary that contains custom HTTP header keys and values to add to each request. The dictionary key name represents the HTTP header field name to use, and the dictionary value is the string to use as the HTTP header field value.",
                   "subkeys": [
                     {
                       "key": "ANY",
@@ -4145,7 +4145,7 @@
                 {
                   "key": "PublicKeyData",
                   "type": "array",
-                  "description": "An array of references to data assets containing DER-encoded public key data that the system uses to authenticate the server during a TLS handshake.",
+                  "description": "An array of references to data assets containing DER-encoded public key data that the system uses to authenticate the server during a TLS handshake. The server needs to use one of the keys in the handshake to authenticate. If this array is empty, the system uses the default TLS trust evaluation.",
                   "subkeys": [
                     {
                       "key": "PublicKeyDataAssetReference",
@@ -4160,7 +4160,7 @@
         {
           "key": "MatchDomains",
           "type": "array",
-          "description": "A list of domain strings that the system uses to determine which connection to route through the servers in Relays. Any connection that matches a domain in the list exactly or is a subdomain of the listed domain uses the relay servers, unless it matches a domain in ExcludedDomains.",
+          "description": "A list of domain strings that the system uses to determine which connection to route through the servers in Relays. Any connection that matches a domain in the list exactly or is a subdomain of the listed domain uses the relay servers, unless it matches a domain in ExcludedDomains. If this list and MatchFQDNs are empty, the system routes traffic to all domains to the relay servers, except those that match an excluded domain or excluded FQDN.",
           "subkeys": [
             {
               "key": "MatchDomainsElement",
@@ -4171,7 +4171,7 @@
         {
           "key": "ExcludedDomains",
           "type": "array",
-          "description": "A list of domain strings to exclude from routing through the servers in Relays.",
+          "description": "A list of domain strings to exclude from routing through the servers in Relays. Any connection that matches a domain in the list exactly or is a subdomain of the listed domain won't use the relay server.",
           "subkeys": [
             {
               "key": "ExcludedDomainsElement",
@@ -4182,7 +4182,7 @@
         {
           "key": "MatchFQDNs",
           "type": "array",
-          "description": "A list of Fully Qualified Domain Names (FQDNs) to route through the servers contained in Relays. If this list and MatchDomains are empty, the system routes traffic to all domains to the relay servers, except those that match an excluded domain or excluded FQDN.",
+          "description": "A list of Fully Qualified Domain Names (FQDNs) to route through the servers contained in Relays. Any connection that matches an FQDN in the list exactly uses the relay servers. If this list and MatchDomains are empty, the system routes traffic to all domains to the relay servers, except those that match an excluded domain or excluded FQDN.",
           "subkeys": [
             {
               "key": "MatchFQDNsElement",
@@ -4193,7 +4193,7 @@
         {
           "key": "ExcludedFQDNs",
           "type": "array",
-          "description": "A list of Fully Qualified Domain Names (FQDNs) to exclude from routing through the servers contained in Relays. When MatchDomains is also present, any FQDN listed in the list should be a subdomain of at least one MatchDomain value, otherwise it won't have any effect.",
+          "description": "A list of Fully Qualified Domain Names (FQDNs) to exclude from routing through the servers contained in Relays. Any connection that matches an FQDN in the list exactly won't use the relay server. When MatchDomains is also present, any FQDN listed in the list should be a subdomain of at least one MatchDomain value, otherwise it won't have any effect.",
           "subkeys": [
             {
               "key": "ExcludedFQDNsElement",
@@ -4204,7 +4204,7 @@
         {
           "key": "RelayUUID",
           "type": "string",
-          "description": "A globally unique identifier for this relay configuration. The system uses this UUID to route managed apps through the servers in Relays.",
+          "description": "A globally unique identifier for this relay configuration. The system uses this UUID to route managed apps through the servers in Relays. This key is required for user enrollment.",
           "supportedOS": {
             "iOS": {
               "introduced": "27.0"
@@ -4366,13 +4366,13 @@
                       "key": "EnableNATKeepAliveOffload",
                       "type": "boolean",
                       "default": true,
-                      "description": "If true, enables NAT keepalive offload for Always On VPN IKEv2 connections. Modify the keepalive interval through the NATKeepAliveInterval key."
+                      "description": "If true, enables NAT keepalive offload for Always On VPN IKEv2 connections. The device sends keepalive packets to maintain NAT mappings for IKEv2 connections that have a NAT on the path. It sends keepalive packets at regular intervals when the device is awake. Modify the keepalive interval through the NATKeepAliveInterval key."
                     },
                     {
                       "key": "NATKeepAliveInterval",
                       "type": "integer",
                       "default": 20,
-                      "description": "The NAT Keepalive interval for Always On VPN IKEv2 connections. This value controls the interval that the device sends keepalive offload packets."
+                      "description": "The NAT Keepalive interval for Always On VPN IKEv2 connections. This value controls the interval that the device sends keepalive offload packets. The minimum value is 20 seconds. If no key is specified, the default is 20 seconds over Wi-Fi and 110 seconds over a cellular interface."
                     },
                     {
                       "key": "EnablePFS",
@@ -4384,7 +4384,7 @@
                       "key": "EnableCertificateRevocationCheck",
                       "type": "boolean",
                       "default": false,
-                      "description": "If true, the system performs a certificate revocation check for IKEv2 connections."
+                      "description": "If true, the system performs a certificate revocation check for IKEv2 connections. This is a best-effort revocation check and server response timeouts won't cause it to fail."
                     },
                     {
                       "key": "MTU",
@@ -4440,7 +4440,7 @@
                     "CellularServices",
                     "DeviceCommunication"
                   ],
-                  "description": "The name of a service that's exempt from Always On VPN. CellularServices exempts VoLTE, IMS, MMS, and Wi-Fi calling."
+                  "description": "The name of a service that's exempt from Always On VPN. CellularServices exempts VoLTE, IMS, MMS, and Wi-Fi calling. DeviceCommunication exempts network traffic used for communicating with devices connected via USB or Wi-Fi."
                 },
                 {
                   "key": "Action",
@@ -4590,7 +4590,7 @@
                 "SharedSecret",
                 "Certificate"
               ],
-              "description": "The type of authentication method for the VPN. To enable EAP-only authentication, set this to None and ExtendedAuthEnabled to true."
+              "description": "The type of authentication method for the VPN. To enable EAP-only authentication, set this to None and ExtendedAuthEnabled to true. If this is None and the ExtendedAuthEnabled key isn't set, the authentication configuration defaults to SharedSecret."
             },
             {
               "key": "CredentialsAssetReference",
@@ -4608,12 +4608,12 @@
                 "RSA-PSS"
               ],
               "default": "RSA",
-              "description": "The type of key used by the identity set in the IdentityAssetReference to use for IKEv2 machine authentication."
+              "description": "The type of key used by the identity set in the IdentityAssetReference to use for IKEv2 machine authentication. If this key is included, the system requires a value for ServerCertificateIssuerCommonName."
             },
             {
               "key": "IdentityAssetReference",
               "type": "string",
-              "description": "The identifier of a credential asset declaration that contains the identity that this account requires to authenticate with the VPN server. Required when Authentication.Method is set to Certificate."
+              "description": "The identifier of a credential asset declaration that contains the identity that this account requires to authenticate with the VPN server. If the value of AuthenticationMethod is Certificate, the system sends this certificate out for IKEv2 machine authentication. Required when Authentication.Method is set to Certificate."
             },
             {
               "key": "ExtendedAuth",
@@ -4629,17 +4629,17 @@
                 {
                   "key": "CredentialsAssetReference",
                   "type": "string",
-                  "description": "The identifier of an asset declaration that contains the credentials (user name and password) to authenticate with the VPN server. Required when Enabled is set to true."
+                  "description": "The identifier of an asset declaration that contains the credentials (user name and password) to authenticate with the VPN server. Required when Enabled is set to true. Implies the use of EAP-MSCHAPv2."
                 },
                 {
                   "key": "ServerCertificateIssuerCommonName",
                   "type": "string",
-                  "description": "Common Name of the server certificate issuer. This key is required if the IdentityCertificateType key is included and the ExtendedAuth.Enabled key is true."
+                  "description": "Common Name of the server certificate issuer. If set, this field causes IKE to send a certificate request based on this certificate issuer to the server. This key is required if the IdentityCertificateType key is included and the ExtendedAuth.Enabled key is true."
                 },
                 {
                   "key": "ServerCertificateCommonName",
                   "type": "string",
-                  "description": "The common name of the server certificate. The system uses this name to validate the certificate sent by the IKE server."
+                  "description": "The common name of the server certificate. The system uses this name to validate the certificate sent by the IKE server. If not set, the system uses the remote identifier to validate the certificate."
                 },
                 {
                   "key": "TLSMinimumVersion",
@@ -4712,7 +4712,7 @@
               "key": "ExcludeCellularServices",
               "type": "boolean",
               "default": true,
-              "description": "If true and IncludeAllNetworks is true, then the system excludes internet-routable network traffic for cellular services (VoLTE, Wi-Fi Calling, IMS,…"
+              "description": "If true and IncludeAllNetworks is true, then the system excludes internet-routable network traffic for cellular services (VoLTE, Wi-Fi Calling, IMS, MMS, Visual Voicemail, etc.) from the tunnel."
             },
             {
               "key": "ExcludeAPNs",
@@ -4724,7 +4724,7 @@
               "key": "ExcludeDeviceCommunication",
               "type": "boolean",
               "default": true,
-              "description": "If set to true and IncludeAllNetworks is set to true, the device excludes network traffic used for communicating with devices connected via USB or…"
+              "description": "If set to true and IncludeAllNetworks is set to true, the device excludes network traffic used for communicating with devices connected via USB or Wi-Fi from the tunnel."
             }
           ]
         },
@@ -4754,7 +4754,7 @@
                 "High"
               ],
               "default": "Medium",
-              "description": "One of the following: - None: No keepalive. - Low: Send keepalive every 30 minutes. - Medium: Send keepalive every 10 minutes."
+              "description": "One of the following: None=No keepalive; Low=Send keepalive every 30 minutes; Medium=Send keepalive every 10 minutes; High=Send keepalive every 1 minute."
             }
           ]
         },
@@ -4812,7 +4812,7 @@
                         "EvaluateConnection",
                         "Ignore"
                       ],
-                      "description": "The action to take if this dictionary matches the current network. Possible values are: - Allow: Deprecated. - EvaluateConnection: Evaluate the ActionParameters array for each connection attempt."
+                      "description": "The action to take if this dictionary matches the current network. Possible values are: Allow=Deprecated. Allow VPN On Demand to connect if triggered; Connect=Unconditionally initiate a VPN connection on the next network attempt; Disconnect=Tear down the VPN connection and don't reconnect on demand as long as this dictionary matches; EvaluateConnection=Evaluate the ActionParameters array for each connection attempt; Ignore=Leave any existing VPN connection up, but don't reconnect on demand as long as this dictionary matches."
                     },
                     {
                       "key": "ActionParameters",
@@ -4823,13 +4823,13 @@
                       "key": "DNSDomainMatch",
                       "type": "array",
                       "gloss": "For example, \\*.example.com matches against either mydomain.example.com or yourdomain.example.com.",
-                      "description": "An array of domain names. This rule matches if any of the domain names in the specified list matches any domain in the device's search domains list."
+                      "description": "An array of domain names. This rule matches if any of the domain names in the specified list matches any domain in the device's search domains list. The system supports a wildcard (\\*) prefix. For example, \\*.example.com matches against either mydomain.example.com or yourdomain.example.com."
                     },
                     {
                       "key": "DNSServerAddressMatch",
                       "type": "array",
                       "gloss": "For example, 17.\\* matches any DNS server in the 17.0.0.0/8 subnet.",
-                      "description": "An array of IP addresses. This rule matches if any of the network's specified DNS servers match any entry in the array."
+                      "description": "An array of IP addresses. This rule matches if any of the network's specified DNS servers match any entry in the array. The system supports matching with a single wildcard. For example, 17.\\* matches any DNS server in the 17.0.0.0/8 subnet."
                     },
                     {
                       "key": "InterfaceTypeMatch",
@@ -4844,7 +4844,7 @@
                     {
                       "key": "SSIDMatch",
                       "type": "array",
-                      "description": "An array of SSIDs to match against the current network."
+                      "description": "An array of SSIDs to match against the current network. If the network isn't a Wi-Fi network or if the SSID doesn't appear in this array, the match fails. Omit this key and the corresponding array to match against any SSID."
                     },
                     {
                       "key": "URLStringProbe",
@@ -4885,13 +4885,13 @@
           "key": "EnableCertificateRevocationCheck",
           "type": "boolean",
           "default": false,
-          "description": "If true, the system performs a certificate revocation check for IKEv2 connections."
+          "description": "If true, the system performs a certificate revocation check for IKEv2 connections. This is a best-effort revocation check and server response timeouts won't cause it to fail."
         },
         {
           "key": "EnableFallback",
           "type": "boolean",
           "default": false,
-          "description": "If true, the system enables a tunnel over cellular data to carry traffic that's eligible for Wi-Fi Assist and also requires VPN.",
+          "description": "If true, the system enables a tunnel over cellular data to carry traffic that's eligible for Wi-Fi Assist and also requires VPN. Enabling fallback requires that the server support multiple tunnels for a single user.",
           "supportedOS": {
             "iOS": {
               "introduced": "27.0"
@@ -4949,7 +4949,7 @@
               "key": "AllowFallback",
               "type": "boolean",
               "default": false,
-              "description": "If set to false, the VPN doesn't establish a connection if the server doesn't support or doesn't allow post-quantum key exchanges."
+              "description": "If set to false, the VPN doesn't establish a connection if the server doesn't support or doesn't allow post-quantum key exchanges. Thd device ignores this key if PostQuantumKeyExchangeMethods isn't present in IKESecurityAssociationParameters or ChildSecurityAssociationParameters."
             }
           ]
         },
@@ -5003,7 +5003,7 @@
             {
               "key": "PostQuantumKeyExchangeMethods",
               "type": "array",
-              "description": "An array of integers representing postquantum key exchange methods the device uses during SA establishment and rekey.",
+              "description": "An array of integers representing postquantum key exchange methods the device uses during SA establishment and rekey. You can specify up to seven items, which correspond to ADDKE1 - ADDKE7 from RFC 9370.",
               "subkeys": [
                 {
                   "key": "PostQuantumKeyExchangeMethod",
@@ -5067,7 +5067,7 @@
             {
               "key": "SupplementalMatchDomains",
               "type": "array",
-              "description": "The list of domain strings used to determine which DNS queries use the DNS resolver settings in ServerAddresses. If the VPN tunnel becomes the network's default route, the servers listed in ServerAddresses become the default resolver and the system ignores the SupplementalMatchDomains list.",
+              "description": "The list of domain strings used to determine which DNS queries use the DNS resolver settings in ServerAddresses. The system uses this key to create a split DNS configuration where it resolves only hosts in certain domains using the tunnel's DNS resolver. If the VPN tunnel becomes the network's default route, the servers listed in ServerAddresses become the default resolver and the system ignores the SupplementalMatchDomains list.",
               "subkeys": [
                 {
                   "key": "SupplementalMatchDomainsElement",
@@ -5344,7 +5344,7 @@
                         "EvaluateConnection",
                         "Ignore"
                       ],
-                      "description": "The action to take if this dictionary matches the current network. Possible values are: - Allow: Deprecated. - EvaluateConnection: Evaluate the ActionParameters array for each connection attempt."
+                      "description": "The action to take if this dictionary matches the current network. Possible values are: Allow=Deprecated. Allow VPN On Demand to connect if triggered; Connect=Unconditionally initiate a VPN connection on the next network attempt; Disconnect=Tear down the VPN connection and don't reconnect on demand as long as this dictionary matches; EvaluateConnection=Evaluate the ActionParameters array for each connection attempt; Ignore=Leave any existing VPN connection up, but don't reconnect on demand as long as this dictionary matches."
                     },
                     {
                       "key": "ActionParameters",
@@ -5355,13 +5355,13 @@
                       "key": "DNSDomainMatch",
                       "type": "array",
                       "gloss": "For example, \\*.example.com matches against either mydomain.example.com or yourdomain.example.com.",
-                      "description": "An array of domain names. This rule matches if any of the domain names in the specified list matches any domain in the device's search domains list."
+                      "description": "An array of domain names. This rule matches if any of the domain names in the specified list matches any domain in the device's search domains list. The system supports a wildcard (\\*) prefix. For example, \\*.example.com matches against either mydomain.example.com or yourdomain.example.com."
                     },
                     {
                       "key": "DNSServerAddressMatch",
                       "type": "array",
                       "gloss": "For example, 17.\\* matches any DNS server in the 17.0.0.0/8 subnet.",
-                      "description": "An array of IP addresses. This rule matches if any of the network's specified DNS servers match any entry in the array."
+                      "description": "An array of IP addresses. This rule matches if any of the network's specified DNS servers match any entry in the array. The system supports matching with a single wildcard. For example, 17.\\* matches any DNS server in the 17.0.0.0/8 subnet."
                     },
                     {
                       "key": "InterfaceTypeMatch",
@@ -5376,7 +5376,7 @@
                     {
                       "key": "SSIDMatch",
                       "type": "array",
-                      "description": "An array of SSIDs to match against the current network."
+                      "description": "An array of SSIDs to match against the current network. If the network isn't a Wi-Fi network or if the SSID doesn't appear in this array, the match fails. Omit this key and the corresponding array to match against any SSID."
                     },
                     {
                       "key": "URLStringProbe",
@@ -5425,7 +5425,7 @@
             {
               "key": "SupplementalMatchDomains",
               "type": "array",
-              "description": "The list of domain strings used to determine which DNS queries use the DNS resolver settings in ServerAddresses. If the VPN tunnel becomes the network's default route, the servers listed in ServerAddresses become the default resolver and the system ignores the SupplementalMatchDomains list.",
+              "description": "The list of domain strings used to determine which DNS queries use the DNS resolver settings in ServerAddresses. The system uses this key to create a split DNS configuration where it resolves only hosts in certain domains using the tunnel's DNS resolver. If the VPN tunnel becomes the network's default route, the servers listed in ServerAddresses become the default resolver and the system ignores the SupplementalMatchDomains list.",
               "subkeys": [
                 {
                   "key": "SupplementalMatchDomainsElement",
@@ -5584,7 +5584,7 @@
           "key": "SubType",
           "type": "string",
           "required": true,
-          "description": "An identifier for a vendor-specified configuration dictionary."
+          "description": "An identifier for a vendor-specified configuration dictionary. If the configuration targets a VPN solution that uses a VPN plugin, then this field contains the bundle identifier of the plugin."
         },
         {
           "key": "VendorConfig",
@@ -5655,13 +5655,13 @@
                 "app-proxy"
               ],
               "default": "packet-tunnel",
-              "description": "The type of VPN service. If the value is app-proxy, the service tunnels traffic at the app level."
+              "description": "The type of VPN service. If the value is app-proxy, the service tunnels traffic at the app level. If the value is packet-tunnel, the service tunnels traffic at the IP layer."
             },
             {
               "key": "ComposedIdentifier",
               "type": "string",
               "gloss": "In iOS, tvOS, and visionOS, the identifier is a bundle ID, for example, \"com.example.app\". For example, \"com.example.app\" for the bundle ID format, or \"com.example.app {anchor apple generic}\" for the designated requirement format.",
-              "description": "If the SubType field contains the bundle identifier of an app that contains multiple VPN providers of the same type (app-proxy or packet-tunnel),…"
+              "description": "If the SubType field contains the bundle identifier of an app that contains multiple VPN providers of the same type (app-proxy or packet-tunnel), then the system uses this field to choose which provider to use for this configuration."
             }
           ]
         },
@@ -5708,7 +5708,7 @@
               "key": "ExcludeCellularServices",
               "type": "boolean",
               "default": true,
-              "description": "If true and IncludeAllNetworks is true, then the system excludes internet-routable network traffic for cellular services (VoLTE, Wi-Fi Calling, IMS,…"
+              "description": "If true and IncludeAllNetworks is true, then the system excludes internet-routable network traffic for cellular services (VoLTE, Wi-Fi Calling, IMS, MMS, Visual Voicemail, etc.) from the tunnel."
             },
             {
               "key": "ExcludeAPNs",
@@ -5720,7 +5720,7 @@
               "key": "ExcludeDeviceCommunication",
               "type": "boolean",
               "default": true,
-              "description": "If set to true and IncludeAllNetworks is set to true, the device excludes network traffic used for communicating with devices connected via USB or…"
+              "description": "If set to true and IncludeAllNetworks is set to true, the device excludes network traffic used for communicating with devices connected via USB or Wi-Fi from the tunnel."
             }
           ]
         },
@@ -5796,7 +5796,7 @@
                         "EvaluateConnection",
                         "Ignore"
                       ],
-                      "description": "The action to take if this dictionary matches the current network. Possible values are: - Allow: Deprecated. - EvaluateConnection: Evaluate the ActionParameters array for each connection attempt."
+                      "description": "The action to take if this dictionary matches the current network. Possible values are: Allow=Deprecated. Allow VPN On Demand to connect if triggered; Connect=Unconditionally initiate a VPN connection on the next network attempt; Disconnect=Tear down the VPN connection and don't reconnect on demand as long as this dictionary matches; EvaluateConnection=Evaluate the ActionParameters array for each connection attempt; Ignore=Leave any existing VPN connection up, but don't reconnect on demand as long as this dictionary matches."
                     },
                     {
                       "key": "ActionParameters",
@@ -5807,13 +5807,13 @@
                       "key": "DNSDomainMatch",
                       "type": "array",
                       "gloss": "For example, \\*.example.com matches against either mydomain.example.com or yourdomain.example.com.",
-                      "description": "An array of domain names. This rule matches if any of the domain names in the specified list matches any domain in the device's search domains list."
+                      "description": "An array of domain names. This rule matches if any of the domain names in the specified list matches any domain in the device's search domains list. The system supports a wildcard (\\*) prefix. For example, \\*.example.com matches against either mydomain.example.com or yourdomain.example.com."
                     },
                     {
                       "key": "DNSServerAddressMatch",
                       "type": "array",
                       "gloss": "For example, 17.\\* matches any DNS server in the 17.0.0.0/8 subnet.",
-                      "description": "An array of IP addresses. This rule matches if any of the network's specified DNS servers match any entry in the array."
+                      "description": "An array of IP addresses. This rule matches if any of the network's specified DNS servers match any entry in the array. The system supports matching with a single wildcard. For example, 17.\\* matches any DNS server in the 17.0.0.0/8 subnet."
                     },
                     {
                       "key": "InterfaceTypeMatch",
@@ -5828,7 +5828,7 @@
                     {
                       "key": "SSIDMatch",
                       "type": "array",
-                      "description": "An array of SSIDs to match against the current network."
+                      "description": "An array of SSIDs to match against the current network. If the network isn't a Wi-Fi network or if the SSID doesn't appear in this array, the match fails. Omit this key and the corresponding array to match against any SSID."
                     },
                     {
                       "key": "URLStringProbe",
@@ -5877,7 +5877,7 @@
             {
               "key": "SupplementalMatchDomains",
               "type": "array",
-              "description": "The list of domain strings used to determine which DNS queries use the DNS resolver settings in ServerAddresses. If the VPN tunnel becomes the network's default route, the servers listed in ServerAddresses become the default resolver and the system ignores the SupplementalMatchDomains list.",
+              "description": "The list of domain strings used to determine which DNS queries use the DNS resolver settings in ServerAddresses. The system uses this key to create a split DNS configuration where it resolves only hosts in certain domains using the tunnel's DNS resolver. If the VPN tunnel becomes the network's default route, the servers listed in ServerAddresses become the default resolver and the system ignores the SupplementalMatchDomains list.",
               "subkeys": [
                 {
                   "key": "SupplementalMatchDomainsElement",
@@ -6021,7 +6021,7 @@
           "key": "ManifestURL",
           "type": "string",
           "required": true,
-          "description": "The URL of the manifest document for the package that the device downloads. The manifest is returned as a ManifestURL property list."
+          "description": "The URL of the manifest document for the package that the device downloads. The manifest is returned as a ManifestURL property list. The url property of the manifest must point to the package (.pkg) file to install."
         },
         {
           "key": "InstallBehavior",
@@ -6036,7 +6036,7 @@
                 "Required"
               ],
               "default": "Optional",
-              "description": "A string that specifies when the system installs the package: - Optional: The user can install the package after the system activates the…"
+              "description": "A string that specifies when the system installs the package: Optional=The user can install the package after the system activates the configuration; Required=The system installs the package after it activates the configuration."
             }
           ]
         },
@@ -6105,7 +6105,7 @@
           "key": "RequirePasscode",
           "type": "boolean",
           "default": false,
-          "description": "If true, the system requires the user to set a passcode without any requirements about the length or quality of the passcode."
+          "description": "If true, the system requires the user to set a passcode without any requirements about the length or quality of the passcode. The presence of any other keys implicitly requires a passcode, and overrides this key's value."
         },
         {
           "key": "RequireAlphanumericPasscode",
@@ -6134,7 +6134,7 @@
           "key": "RequireComplexPasscode",
           "type": "boolean",
           "default": false,
-          "description": "If true, the system requires a complex passcode."
+          "description": "If true, the system requires a complex passcode. A complex passcode is one that doesn't contain repeated characters or increasing or decreasing characters (such as 123 or CBA)."
         },
         {
           "key": "MinimumLength",
@@ -6150,7 +6150,7 @@
           "min": 0,
           "max": 4,
           "default": 0,
-          "description": "Specifies the minimum number of complex characters in the password.",
+          "description": "Specifies the minimum number of complex characters in the password. A complex character is a character other than a number or a letter, such as &, %, $, and #.",
           "supportedOS": {
             "iOS": {
               "introduced": "16.2"
@@ -6175,7 +6175,7 @@
           "min": 2,
           "max": 11,
           "default": 11,
-          "description": "The number of failed passcode attempts that the system allows the user before it erases or locks the device. On macOS, set FailedAttemptsResetInMinutes to define the time delay."
+          "description": "The number of failed passcode attempts that the system allows the user before it erases or locks the device. After six failed attempts, the device imposes a time delay before the user can enter a passcode again. The time delay increases with each failed attempt. On macOS, set FailedAttemptsResetInMinutes to define the time delay."
         },
         {
           "key": "FailedAttemptsResetInMinutes",
@@ -6202,21 +6202,21 @@
         {
           "key": "MaximumGracePeriodInMinutes",
           "type": "integer",
-          "description": "The maximum period that a user can select, during which the user can unlock the device without a passcode."
+          "description": "The maximum period that a user can select, during which the user can unlock the device without a passcode. A value of 0 means no grace period, and the device requires a passcode immediately. In the absence of this key, the user can select any period."
         },
         {
           "key": "MaximumInactivityInMinutes",
           "type": "integer",
           "min": 0,
           "max": 15,
-          "description": "The maximum period that a user can select, during which the device can be idle before the system automatically locks it."
+          "description": "The maximum period that a user can select, during which the device can be idle before the system automatically locks it. When the device reaches this limit, the device locks and the user must enter the passcode to unlock it. In the absence of this key, the user can select any period."
         },
         {
           "key": "MaximumPasscodeAgeInDays",
           "type": "integer",
           "min": 0,
           "max": 730,
-          "description": "Specifies the maximum number of days that the passcode can remain unchanged.",
+          "description": "Specifies the maximum number of days that the passcode can remain unchanged. After this number of days, the system forces the user to change the passcode before it unlocks the device.",
           "supportedOS": {
             "iOS": {
               "introduced": "16.2"
@@ -6240,13 +6240,13 @@
           "type": "integer",
           "min": 1,
           "max": 50,
-          "description": "The number of historical passcode entries the system checks when validating a new passcode."
+          "description": "The number of historical passcode entries the system checks when validating a new passcode. The device refuses a new passcode if it matches a previously used passcode within the specified passcode history range. In the absence of this key, the system performs no historical check."
         },
         {
           "key": "ChangeAtNextAuth",
           "type": "boolean",
           "default": false,
-          "description": "If true, the system forces a password reset the next time the user tries to authenticate.",
+          "description": "If true, the system forces a password reset the next time the user tries to authenticate. If you set this key in a configuration in the system scope (device channel), the setting takes effect for all users, and admin authentication may fail until the admin user password is also reset.",
           "supportedOS": {
             "iOS": {
               "introduced": "n/a"
@@ -6268,7 +6268,7 @@
         {
           "key": "CustomRegex",
           "type": "dictionary",
-          "description": "Specifies a regular expression, and its description, to enforce password compliance.",
+          "description": "Specifies a regular expression, and its description, to enforce password compliance. Use the simpler passcode settings whenever possible, and rely on regular expression matching only when necessary.",
           "supportedOS": {
             "iOS": {
               "introduced": "n/a"
@@ -6291,12 +6291,12 @@
               "key": "Regex",
               "type": "string",
               "required": true,
-              "description": "A regular expression string to match against the password to determine whether it complies with a policy. The regular expression uses the ICU syntax."
+              "description": "A regular expression string to match against the password to determine whether it complies with a policy. The regular expression uses the ICU syntax. The string can't exceed 2048 characters in length."
             },
             {
               "key": "Description",
               "type": "dictionary",
-              "description": "A dictionary with supported OS language IDs for the keys (such as en-US), and values that represent a localized description of the policy that the…",
+              "description": "A dictionary with supported OS language IDs for the keys (such as en-US), and values that represent a localized description of the policy that the regular expression enforces. Use the special default key for languages that the dictionary doesn't contain.",
               "subkeys": [
                 {
                   "key": "ANY",
@@ -6355,7 +6355,7 @@
                   "key": "GroupIdentifier",
                   "type": "string",
                   "required": true,
-                  "description": "A string that specifies the unique identifier for this group of managed bookmarks. If multiple active configurations use the same value for this key, Safari displays a single group formed by merging the list of Bookmarks from each group."
+                  "description": "A string that specifies the unique identifier for this group of managed bookmarks. Safari displays a separate managed bookmarks item for each set of unique managed bookmarks based on the value of this key. If multiple active configurations use the same value for this key, Safari displays a single group formed by merging the list of Bookmarks from each group."
                 },
                 {
                   "key": "Title",
@@ -6418,12 +6418,12 @@
         {
           "key": "ManagedExtensions",
           "type": "dictionary",
-          "description": "The dictionary of managed extensions settings.",
+          "description": "The dictionary of managed extensions settings. Each key in the dictionary represents a composed identifier for a specific managed extension, or you can specify a single \"\\*\" character to match any extension.",
           "subkeys": [
             {
               "key": "ANY",
               "type": "dictionary",
-              "description": "The dictionary that defines the settings for a managed extension.",
+              "description": "The dictionary that defines the settings for a managed extension. Each key represents a specific managed extension, or you can specify a single \"*\" character to match any extension.",
               "subkeys": [
                 {
                   "key": "State",
@@ -6433,7 +6433,7 @@
                     "AlwaysOn",
                     "AlwaysOff"
                   ],
-                  "description": "Controls whether an extension is allowed. The device uses this key when the extension identifier is a composed identifier or a single \"\\*\" character."
+                  "description": "Controls whether an extension is allowed. The device uses this key when the extension identifier is a composed identifier or a single \"\\*\" character. Allowed=The user is allowed to turn the extension on or off; AlwaysOn=The extension will always be on; AlwaysOff=The extension will always be off."
                 },
                 {
                   "key": "PrivateBrowsing",
@@ -6443,7 +6443,7 @@
                     "AlwaysOn",
                     "AlwaysOff"
                   ],
-                  "description": "Controls whether an extension is allowed in Private Browsing."
+                  "description": "Controls whether an extension is allowed in Private Browsing. The device uses this key when the extension identifier is a composed identifier or a single \"\\*\" character. Allowed=The user is allowed to turn the extension on or off in Private Browsing; AlwaysOn=The extension will always be on in Private Browsing if the extension is on outside of Private Browsing; AlwaysOff=The extension will never be on in Private Browsing."
                 },
                 {
                   "key": "AllowedDomains",
@@ -6460,7 +6460,7 @@
                 {
                   "key": "DeniedDomains",
                   "type": "array",
-                  "description": "Controls the domains and sub-domains the extension isn't allowed to access.",
+                  "description": "Controls the domains and sub-domains the extension isn't allowed to access. The device uses this key when the extension identifier is a composed identifier or a single \"*\" character.",
                   "subkeys": [
                     {
                       "key": "Domain",
@@ -6516,7 +6516,7 @@
             "Always"
           ],
           "default": "Always",
-          "description": "The policy Safari uses for managing cookies: - Never: Safari always blocks cookies.",
+          "description": "The policy Safari uses for managing cookies: Never=Safari always blocks cookies; CurrentWebsite=Safari allows cookies only from the current website; VisitedWebsites=Safari allows cookies only from visited websites; Always=Safari always allows cookies.",
           "supportedOS": {
             "iOS": {
               "introduced": "26.0"
@@ -6636,7 +6636,7 @@
                 "Home",
                 "Extension"
               ],
-              "description": "Sets the start page type in Safari: - Start - Safari uses the default start page. Safari disables the Homepage. - Home - Safari uses the page specified by HomepageURL, and Safari also sets that as the Homepage."
+              "description": "Sets the start page type in Safari: Start=Safari uses the default start page. Safari disables the Homepage; Home=Safari uses the page specified by HomepageURL, and Safari also sets that as the Homepage; Extension=Safari uses the page specified by the Safari extension whose identifier is ExtensionIdentifier. Safari disables the Homepage."
             },
             {
               "key": "HomepageURL",
@@ -6647,7 +6647,7 @@
               "key": "ExtensionIdentifier",
               "type": "string",
               "gloss": "The required format is \"Identifier (TeamIdentifier)\", for example \"com.example.app (ABCD1234)\".",
-              "description": "The composed identifier of the extension that provides the start page. Required when setting PageType to Extension."
+              "description": "The composed identifier of the extension that provides the start page. The required format is \"Identifier (TeamIdentifier)\", for example \"com.example.app (ABCD1234)\". Required when setting PageType to Extension."
             }
           ]
         },
@@ -6676,7 +6676,7 @@
             {
               "key": "PermissionDefaults",
               "type": "dictionary",
-              "description": "The dictionary of website permission defaults. Each key in the dictionary represents a single website, or a website and its sub-domains.",
+              "description": "The dictionary of website permission defaults. Each key in the dictionary represents a single website, or a website and its sub-domains. The dictionary values represent the permission defaults that Safari applies for each website that matches the key.",
               "subkeys": [
                 {
                   "key": "ANY",
@@ -6687,7 +6687,7 @@
                       "key": "OrganizationJustification",
                       "type": "string",
                       "required": true,
-                      "description": "Text that clearly explains to the Safari user the reason why the organization requires these website privacy permission defaults."
+                      "description": "Text that clearly explains to the Safari user the reason why the organization requires these website privacy permission defaults. Safari includes this text in the permission consent prompt it displays when it first displays the website."
                     },
                     {
                       "key": "Camera",
@@ -6696,7 +6696,7 @@
                         "None",
                         "Allow"
                       ],
-                      "description": "Controls whether a website privacy permission default is set. * None: Safari sets no website privacy permission default for use of the camera."
+                      "description": "Controls whether a website privacy permission default is set. None=Safari sets no website privacy permission default for use of the camera; Allow=Safari sets the website privacy permission default to allow use of the camera."
                     },
                     {
                       "key": "Microphone",
@@ -6705,7 +6705,7 @@
                         "None",
                         "Allow"
                       ],
-                      "description": "Controls whether a website privacy permission default is set. * None: Safari sets no website privacy permission default for use of the microphone."
+                      "description": "Controls whether a website privacy permission default is set. None=Safari sets no website privacy permission default for use of the microphone; Allow=Safari sets the website privacy permission default to allow use of the microphone."
                     }
                   ]
                 }
@@ -6778,14 +6778,14 @@
                 "Virtual1",
                 "Virtual2"
               ],
-              "description": "The type of display for the connection, which has these allowed values: - Virtual1: Create one virtual display."
+              "description": "The type of display for the connection, which has these allowed values: Virtual1=Create one virtual display; Virtual2=Create two virtual displays."
             }
           ]
         },
         {
           "key": "AuthenticationCredentialsAssetReference",
           "type": "string",
-          "description": "The identifier of an asset declaration that contains the required credentials for this connection to authenticate with the screen-sharing server."
+          "description": "The identifier of an asset declaration that contains the required credentials for this connection to authenticate with the screen-sharing server. Set the corresponding asset type to com.apple.asset.credential.userpassword."
         }
       ]
     },
@@ -6879,7 +6879,7 @@
           "type": "integer",
           "min": 1024,
           "max": 65535,
-          "description": "The initial UDP port number to connect to the host."
+          "description": "The initial UDP port number to connect to the host. Screen sharing requires multiple connections, so the system increments this value by 1 for each additional connection."
         },
         {
           "key": "PreventCopyFilesFromHost",
@@ -7126,7 +7126,7 @@
           "key": "TaskType",
           "type": "string",
           "required": true,
-          "description": "The unique identifier of the set of background tasks managed with this configuration. This should be a reverse DNS style identifier."
+          "description": "The unique identifier of the set of background tasks managed with this configuration. This should be a reverse DNS style identifier. The device uses this identifier to differentiate between tasks in different configurations."
         },
         {
           "key": "TaskDescription",
@@ -7137,7 +7137,7 @@
           "key": "ExecutableAssetReference",
           "type": "string",
           "gloss": "The corresponding asset must be of type com.apple.asset.data. The referenced data must be a zip archive of an entire directory that the device expands and stores in a well known location for the background task.",
-          "description": "Specifies the identifier of an asset declaration containing a reference to the files to be used for the background task configuration."
+          "description": "Specifies the identifier of an asset declaration containing a reference to the files to be used for the background task configuration. The corresponding asset must be of type com.apple.asset.data. The device stores the expanded zip archive in the tamper-proof /var/db/ManagedConfigurationFiles/BackgroundTaskServices/Services/<TaskType> directory, where <TaskType> is the value of the TaskType key in the configuration."
         },
         {
           "key": "LaunchdConfigurations",
@@ -7155,7 +7155,7 @@
                   "type": "string",
                   "required": true,
                   "gloss": "The referenced data must be a property list file conforming to the launchd.plist format.",
-                  "description": "Specifies the identifier of an asset declaration containing a reference to the launchd configuration file for the background task."
+                  "description": "Specifies the identifier of an asset declaration containing a reference to the launchd configuration file for the background task. The referenced data must be a property list file conforming to the launchd.plist format."
                 },
                 {
                   "key": "Context",
@@ -7423,13 +7423,13 @@
           "key": "TargetBuildVersion",
           "type": "string",
           "gloss": "The target build version to update the device to by the appropriate time, for example, 20A242. The build version can include a supplemental version identifier, for example, 20A242a.",
-          "description": "The target build version to update the device to by the appropriate time, for example, 20A242."
+          "description": "The target build version to update the device to by the appropriate time, for example, 20A242. Use the build version for testing during seeding periods. The build version can include a supplemental version identifier, for example, 20A242a."
         },
         {
           "key": "TargetLocalDateTime",
           "type": "string",
           "required": true,
-          "description": "The local date time value that specifies when to force install the software update."
+          "description": "The local date time value that specifies when to force install the software update. Use the format yyyy-mm-ddThh:mm:ss, which is derived from RFC 3339 but doesn't include a time zone offset or fractional seconds."
         },
         {
           "key": "DetailsURL",
@@ -7471,19 +7471,19 @@
           "key": "Notifications",
           "type": "boolean",
           "default": true,
-          "description": "If set to true, the device shows all software update enforcement notifications."
+          "description": "If set to true, the device shows all software update enforcement notifications. If set to false, the device only shows notifications triggered one hour before the enforcement deadline, and the restart countdown notification."
         },
         {
           "key": "Deferrals",
           "type": "dictionary",
-          "description": "This object configures the deferral of software updates.",
+          "description": "This object configures the deferral of software updates. Background Security Improvements aren't considered in Major, Minor, or System deferral mechanism.",
           "subkeys": [
             {
               "key": "CombinedPeriodInDays",
               "type": "integer",
               "min": 1,
               "max": 90,
-              "description": "Specifies the number of days to defer a major or minor OS software update on the device.",
+              "description": "Specifies the number of days to defer a major or minor OS software update on the device. When set, software updates only appear after the specified delay, following the release of the software update.",
               "supportedOS": {
                 "iOS": {
                   "introduced": "18.0"
@@ -7507,7 +7507,7 @@
               "type": "integer",
               "min": 1,
               "max": 90,
-              "description": "Specifies the number of days to defer a major OS software update on the device.",
+              "description": "Specifies the number of days to defer a major OS software update on the device. When set, software updates only appear after the specified delay, following the release of the software update.",
               "supportedOS": {
                 "iOS": {
                   "introduced": "n/a"
@@ -7531,7 +7531,7 @@
               "type": "integer",
               "min": 1,
               "max": 90,
-              "description": "Specifies the number of days to defer a minor OS software update on the device. It also defers major updates for iOS.",
+              "description": "Specifies the number of days to defer a minor OS software update on the device. It also defers major updates for iOS. When set, software updates only appear after the specified delay, following the release of the software update.",
               "supportedOS": {
                 "iOS": {
                   "introduced": "n/a"
@@ -7555,7 +7555,7 @@
               "type": "integer",
               "min": 1,
               "max": 90,
-              "description": "Specifies the number of days to defer system or non-OS updates.",
+              "description": "Specifies the number of days to defer system or non-OS updates. When set, updates only appear after the specified delay, following the release of the update.",
               "supportedOS": {
                 "iOS": {
                   "introduced": "n/a"
@@ -7584,7 +7584,7 @@
             "Oldest",
             "Newest"
           ],
-          "description": "This string specifies how the device shows software updates to the user.",
+          "description": "This string specifies how the device shows software updates to the user. When more than one update is available update, the device behaves as follows: All=Shows all software update versions; Oldest=Shows only the oldest (lower numbered) software update version; Newest=Shows only the newest (highest numbered) software update version.",
           "supportedOS": {
             "iOS": {
               "introduced": "18.0"
@@ -7617,7 +7617,7 @@
                 "AlwaysOff"
               ],
               "default": "Allowed",
-              "description": "Specifies whether the user can control automatic downloads of available updates: - Allowed - the user can enable or disable automatic downloads.",
+              "description": "Specifies whether the user can control automatic downloads of available updates: Allowed=the user can enable or disable automatic downloads; AlwaysOn=automatic downloads are always enabled; AlwaysOff=automatic downloads are always disabled.",
               "supportedOS": {
                 "iOS": {
                   "introduced": "18.0"
@@ -7645,7 +7645,7 @@
                 "AlwaysOff"
               ],
               "default": "Allowed",
-              "description": "Specifies whether the user can control automatic installation of available updates: - Allowed - the user can enable or disable automatic installation."
+              "description": "Specifies whether the user can control automatic installation of available updates: Allowed=the user can enable or disable automatic installation; AlwaysOn=automatic installations are always enabled; AlwaysOff=automatic installations are always disabled. > Note: > The device uses this only with automatic downloads enabled."
             },
             {
               "key": "InstallSecurityUpdate",
@@ -7656,7 +7656,7 @@
                 "AlwaysOff"
               ],
               "default": "Allowed",
-              "description": "Specifies whether the user can control automatic installation of available security updates: - Allowed - the user can enable or disable automatic…",
+              "description": "Specifies whether the user can control automatic installation of available security updates: Allowed=the user can enable or disable automatic installation; AlwaysOn=automatic installations are always enabled; AlwaysOff=automatic installations are always disabled. > Note: > The device uses this only with automatic downloads enabled.",
               "supportedOS": {
                 "iOS": {
                   "introduced": "18.0"
@@ -7703,13 +7703,13 @@
               "key": "Enable",
               "type": "boolean",
               "default": true,
-              "description": "If set to false, Background Security Improvements aren't offered for user installation."
+              "description": "If set to false, Background Security Improvements aren't offered for user installation. The system can still install Background Security Improvements with com.apple.configuration.softwareupdate.enforcement.specific configurations."
             },
             {
               "key": "EnableRollback",
               "type": "boolean",
               "default": true,
-              "description": "If set to false, the system doesn't offer Background Security Improvement rollbacks to the user."
+              "description": "If set to false, the system doesn't offer Background Security Improvement rollbacks to the user. If set to true, the system offers Background Security Improvement rollbacks to the user."
             }
           ]
         },
@@ -7717,7 +7717,7 @@
           "key": "AllowStandardUserOSUpdates",
           "type": "boolean",
           "default": true,
-          "description": "If set to true, a standard user can perform Major and Minor Software Updates.",
+          "description": "If set to true, a standard user can perform Major and Minor Software Updates. If set to false, only administrators can perform Major and Minor Software Updates.",
           "supportedOS": {
             "iOS": {
               "introduced": "n/a"
@@ -7767,12 +7767,12 @@
                 "AlwaysOff"
               ],
               "default": "Allowed",
-              "description": "Specifies whether the user can control beta program enrollment in the software update settings UI: - Allowed - the user can enroll in any applicable…"
+              "description": "Specifies whether the user can control beta program enrollment in the software update settings UI: Allowed=the user can enroll in any applicable beta programs associated with their logged in Apple Account. If the OfferPrograms key is present, then the programs listed in that key are also presented to the user; AlwaysOn=the device uses the beta programs the organization specifies, and the user isn't able to enroll in a beta program using their logged in Apple Account. The device is automatically enrolled into the beta program specified by the RequireProgram key if it's present; AlwaysOff=The device isn't allowed to enroll in any beta programs. The system removes the device from any beta programs, if already enrolled."
             },
             {
               "key": "OfferPrograms",
               "type": "array",
-              "description": "An array of beta programs allowed on the device. This key must only be present if the ProgramEnrollment key is set to Allowed or AlwaysOn. This key must not be present if the RequireProgram key is present.",
+              "description": "An array of beta programs allowed on the device. This key must only be present if the ProgramEnrollment key is set to Allowed or AlwaysOn. This key must not be present if the RequireProgram key is present. This key can be present on unsupervised devices where the ProgramEnrollment key isn't supported but is implicitly set to Allowed.",
               "subkeys": [
                 {
                   "key": "Program",
@@ -7790,7 +7790,7 @@
                       "key": "Token",
                       "type": "string",
                       "required": true,
-                      "description": "The Apple School Manager or Apple Business seeding service token for the organization the MDM server is part of."
+                      "description": "The Apple School Manager or Apple Business seeding service token for the organization the MDM server is part of. The system uses this token to enroll the device in the corresponding beta program."
                     }
                   ]
                 }
@@ -7811,7 +7811,7 @@
                   "key": "Token",
                   "type": "string",
                   "required": true,
-                  "description": "The Apple School Manager or Apple Business seeding service token for the organization the MDM server is part of."
+                  "description": "The Apple School Manager or Apple Business seeding service token for the organization the MDM server is part of. The system uses this token to enroll the device in the corresponding beta program."
                 }
               ]
             }
@@ -7849,12 +7849,12 @@
           "key": "EnrollmentProfileURL",
           "type": "string",
           "required": true,
-          "description": "The URL of the profile that the Apple Watch downloads and installs if the user opts in to management during the pairing process, which needs to start…"
+          "description": "The URL of the profile that the Apple Watch downloads and installs if the user opts in to management during the pairing process, which needs to start with https://. Successful enrollment requires that the pairing iPhone is supervised and the profile contains an MDM payload."
         },
         {
           "key": "AnchorCertificateAssetReferences",
           "type": "array",
-          "description": "An array of identifiers of asset declarations that contain anchor certificates to use to evaluate the trust of the enrollment profile server.",
+          "description": "An array of identifiers of asset declarations that contain anchor certificates to use to evaluate the trust of the enrollment profile server. Set the type of the corresponding assets to com.apple.asset.credential.certificate. These certificates are pinned, meaning that the server specified by the EnrollmentProfileURL must use a certificate that chains to one of the certs in this array.",
           "subkeys": [
             {
               "key": "AnchorCertificateAssetReferenceItem",
@@ -7909,7 +7909,7 @@
           "key": "ContentFilterUUID",
           "type": "string",
           "gloss": "This key must be present for unsupervised devices and user enrollment.",
-          "description": "A globally unique identifier for this content filter configuration.",
+          "description": "A globally unique identifier for this content filter configuration. The content filter processes network traffic for managed apps with the same ContentFilterUUID in their app attributes. This key must be present for unsupervised devices and user enrollment.",
           "supportedOS": {
             "iOS": {
               "introduced": "27.0"
@@ -7981,7 +7981,7 @@
                 "inspector"
               ],
               "default": "firewall",
-              "description": "The system uses this value to derive the relative order of content filters.",
+              "description": "The system uses this value to derive the relative order of content filters. Filters with a grade of firewall see network traffic before filters with a grade of inspector. However, the system doesn't define the order of filters within a grade.",
               "supportedOS": {
                 "iOS": {
                   "introduced": "n/a"
@@ -8045,7 +8045,7 @@
                   "key": "ProviderComposedIdentifier",
                   "type": "string",
                   "gloss": "In iOS and visionOS, the identifier is a bundle ID, for example, \"com.example.app\". For example, \"com.example.app {anchor apple generic}\".",
-                  "description": "The data provider identifier. This string identifies the filter data provider when the filter starts running. Required when Enabled is true."
+                  "description": "The data provider identifier. This string identifies the filter data provider when the filter starts running. Required when Enabled is true. In iOS and visionOS, the identifier is a bundle ID, for example, \"com.example.app\". In macOS, the identifier is a composed identifier."
                 }
               ]
             },
@@ -8081,7 +8081,7 @@
                   "key": "ProviderComposedIdentifier",
                   "type": "string",
                   "gloss": "For example, \"com.example.app {anchor apple generic}\".",
-                  "description": "The packet provider identifier. This string identifies the filter data provider when the filter starts running. Required when Enabled is true."
+                  "description": "The packet provider identifier. This string identifies the filter data provider when the filter starts running. Required when Enabled is true. The identifier is a composed identifier. The format of the composed identifier is \"Bundle-ID {Designated-Requirement}\"."
                 }
               ]
             },
@@ -8123,7 +8123,7 @@
                       "type": "string",
                       "required": true,
                       "gloss": "In iOS, the identifier is a bundle ID, for example, \"com.example.app\". For example, \"com.example.app {anchor apple generic}\".",
-                      "description": "The URL filter control provider identifier. This string identifies the filter data provider when the filter starts running."
+                      "description": "The URL filter control provider identifier. This string identifies the filter data provider when the filter starts running. Required when Enabled is true. In iOS, the identifier is a bundle ID, for example, \"com.example.app\". In macOS, the identifier is a composed identifier."
                     },
                     {
                       "key": "PIR",
@@ -8136,14 +8136,14 @@
                       "type": "boolean",
                       "default": false,
                       "gloss": "If true, the system blocks URLs if the filter is enabled, but it fails to make any filtering decision; for example, if there's a communication…",
-                      "description": "If true, the system blocks URLs if the filter is enabled, but it fails to make any filtering decision; for example, if there's a communication…"
+                      "description": "If true, the system blocks URLs if the filter is enabled, but it fails to make any filtering decision; for example, if there's a communication failure with the PIR server. If false, the system allows URLs if the filter is enabled, but it fails to make any filtering decision."
                     },
                     {
                       "key": "PrefilterFetchFrequency",
                       "type": "integer",
                       "min": 2700,
                       "default": 86400,
-                      "description": "The time interval in seconds that the system uses to periodically run the NEURLFilterControlProvider app extension."
+                      "description": "The time interval in seconds that the system uses to periodically run the NEURLFilterControlProvider app extension. The default value is 86400 seconds (1 day). The minimum allowed value is 2700 seconds (45 minutes)."
                     }
                   ]
                 }

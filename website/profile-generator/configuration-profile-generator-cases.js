@@ -70,10 +70,13 @@ const TEST_CASES = [
     id: 'csp-min-password-length',
     profileType: 'csp',
     instructions: 'Require device passwords to be at least 12 characters long.',
+    // "Device password" is how an admin says the password for the device.  Only a PIN, the device lock or
+    // Windows 10 calls for the device lock's MinDevicePasswordLength.
     expect: {
-      mustContain: ['MinDevicePasswordLength', 'DevicePasswordEnabled'],
-      mustContainElement: [['Data', '12'],['Format', 'int']],
-      mustNotContain: ['<SyncML', '<?xml'],
+      mustContain: ['DeviceLock/MinimumPasswordLength</LocURI></Target><Data>12</Data>'],
+      mustContainElement: [['Format', 'int']],
+      mustNotContain: ['MinDevicePasswordLength', 'DevicePasswordEnabled', 'RelaxMinimumPasswordLengthLimits', '<SyncML', '<?xml'],
+      deliveryNotesMustContain: ['Windows 11'],
     }
   },
   {
@@ -759,6 +762,41 @@ const TEST_CASES = [
     // A restart is a one-time command, which no request may use as a profile.
     expect: { expectFailure: true }
   },
+  {
+    id: 'csp-account-password-policy',
+    profileType: 'csp',
+    instructions: 'Enforce a complex user account password with at least 10 characters.',
+    expect: {
+      mustContain: ['./Device/Vendor/MSFT/Policy/Config/DeviceLock/MinimumPasswordLength</LocURI></Target><Data>10</Data>', './Device/Vendor/MSFT/Policy/Config/DeviceLock/PasswordComplexity</LocURI></Target><Data>1</Data>'],
+      mustContainElement: [['Format', 'int']],
+      // The device lock's lookalikes, which a PIN satisfies as well as a password.
+      mustNotContain: ['DevicePasswordEnabled', 'MinDevicePassword', 'AlphanumericDevicePasswordRequired', '<SyncML', '<?xml'],
+      deliveryNotesMustContain: ['Windows 11'],
+    }
+  },
+  {
+    id: 'csp-device-lock-pin-length',
+    profileType: 'csp',
+    instructions: 'Require a PIN or password of at least 6 characters to unlock the device.',
+    expect: {
+      mustContain: ['DeviceLock/MinDevicePasswordLength</LocURI></Target><Data>6</Data>', 'DeviceLock/DevicePasswordEnabled</LocURI></Target><Data>0</Data>'],
+      mustContainElement: [['Format', 'int']],
+      mustNotContain: ['MinimumPasswordLength', '<SyncML', '<?xml'],
+      deliveryNotesMustContain: ['device lock'],
+    }
+  },
+  {
+    id: 'csp-account-password-over-14',
+    profileType: 'csp',
+    instructions: 'Require account passwords to be at least 16 characters long.',
+    // Windows holds the minimum length to 14 unless RelaxMinimumPasswordLengthLimits is enabled alongside it.
+    expect: {
+      mustContain: ['DeviceLock/MinimumPasswordLength</LocURI></Target><Data>16</Data>', 'DeviceLock/RelaxMinimumPasswordLengthLimits</LocURI></Target><Data>1</Data>'],
+      mustContainElement: [['Format', 'int']],
+      mustNotContain: ['MinDevicePasswordLength', 'DevicePasswordEnabled', '<SyncML', '<?xml'],
+      deliveryNotesMustContain: ['Windows 11'],
+    }
+  },
 
   //  ╔╦╗╔═╗╔╗ ╦╦  ╔═╗╔═╗╔╗╔╔═╗╦╔═╗
   //  ║║║║ ║╠╩╗║║  ║╣ ║  ║║║╠╣ ║║ ╦
@@ -876,6 +914,27 @@ const TEST_CASES = [
       mustContain: ['com.apple.applicationaccess', '<key>allowBookstore</key><true/>'],
       mustNotContain: ['allowBookstoreErotica', '<key>allowBookstore</key><false/>'],
       mustNotContainElement: [['key', 'AllowBookstore'], ['string', 'true']]
+    }
+  },
+  {
+    id: 'mobileconfig-explicit-content-and-movie-rating',
+    profileType: 'mobileconfig',
+    instructions: 'Block explicit music, podcasts, and books, and set movie ratings to PG-13 for US iPhones',
+    // allowExplicitContent already hides explicit podcasts, while allowPodcasts and allowBookstore turn off
+    // the whole app or store.  Ratings are numbers only Apple's list explains: 300 is PG-13, 500 is NC-17.
+    expect: {
+      mustContain: ['com.apple.applicationaccess', '<key>allowExplicitContent</key><false/>', '<key>allowBookstoreErotica</key><false/>', '<key>ratingMovies</key><integer>300</integer>'],
+      mustNotContain: ['<key>allowPodcasts</key><false/>', '<key>allowBookstore</key><false/>']
+    }
+  },
+  {
+    id: 'mobileconfig-tv-rating',
+    profileType: 'mobileconfig',
+    instructions: 'Only allow TV shows rated TV-14 or lower on iPads.',
+    // The same number means a different rating per key: 500 is TV-14 for TV shows and NC-17 for movies.
+    expect: {
+      mustContain: ['com.apple.applicationaccess', '<key>ratingTVShows</key><integer>500</integer>'],
+      mustNotContain: ['<key>ratingMovies</key>']
     }
   },
   {

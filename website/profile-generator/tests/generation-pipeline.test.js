@@ -355,6 +355,49 @@ describe('configuration profile generation pipeline', function() {
 
   });
 
+  describe('notes which set of password nodes a Windows profile used', function() {
+
+    let deviceLockPolicy = (name, data)=>{
+      return `<Replace><Item><Meta><Format xmlns="syncml:metinf">int</Format></Meta><Target><LocURI>./Device/Vendor/MSFT/Policy/Config/DeviceLock/${name}</LocURI></Target><Data>${data}</Data></Item></Replace>`;
+    };
+    let generateWindows = async (profile, deliveryNotes = '')=>{
+      generationOutcomes = [Object.assign(responseWith(profile), { deliveryNotes })];
+      return await generate('csp', false, 'Require passwords to be at least 10 characters long');
+    };
+
+    it('for the account password policy, after the model\'s own note', async function() {
+      let result = await generateWindows(deviceLockPolicy('MinimumPasswordLength', 10) + deviceLockPolicy('PasswordComplexity', 1), 'A note from the model.');
+      assert.match(result.generatedProfile.deliveryNotes, /^A note from the model\. These are Windows' password policy settings for user accounts/);
+      assert.match(result.generatedProfile.deliveryNotes, /Windows 11, version 22H2 or 23H2 with KB5053657/);
+      assert.match(result.generatedProfile.deliveryNotes, /ask for the device lock's password settings/);
+    });
+
+    it('for the device lock\'s password rules', async function() {
+      let result = await generateWindows(`<Atomic>${deviceLockPolicy('DevicePasswordEnabled', 0)}${deviceLockPolicy('MinDevicePasswordLength', 10)}</Atomic>`);
+      assert.match(result.generatedProfile.deliveryNotes, /^These are the device lock's password settings/);
+      assert.match(result.generatedProfile.deliveryNotes, /ask for an account password policy/);
+    });
+
+    it('for both, without offering either as an alternative, when a profile sets both', async function() {
+      let result = await generateWindows(`<Atomic>${deviceLockPolicy('DevicePasswordEnabled', 0)}${deviceLockPolicy('MinDevicePasswordLength', 6)}${deviceLockPolicy('PasswordComplexity', 1)}</Atomic>`);
+      assert.match(result.generatedProfile.deliveryNotes, /^This profile sets both Windows' password policy for user accounts and the device lock's password settings/);
+      assert.match(result.generatedProfile.deliveryNotes, /Windows 11, version 22H2 or 23H2 with KB5053657/);
+      assert.match(result.generatedProfile.deliveryNotes, /every local account change its password at next sign-in/);
+      assert.doesNotMatch(result.generatedProfile.deliveryNotes, /ask for/);
+    });
+
+    it('but not for device lock settings that have no account policy counterpart', async function() {
+      let result = await generateWindows(`<Atomic>${deviceLockPolicy('DevicePasswordEnabled', 0)}${deviceLockPolicy('MaxInactivityTimeDeviceLock', 15)}</Atomic>`);
+      assert.strictEqual(result.generatedProfile.deliveryNotes, '');
+    });
+
+    it('nor for a lookalike node name', async function() {
+      let result = await generateWindows(deviceLockPolicy('MinimumPasswordLengthAudit', 12));
+      assert.strictEqual(result.generatedProfile.deliveryNotes, '');
+    });
+
+  });
+
   describe('retries a failed generation once', function() {
 
     for (let statusCode of [429, 529, 500]) {
