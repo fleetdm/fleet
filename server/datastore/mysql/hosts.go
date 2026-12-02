@@ -4942,7 +4942,8 @@ func (ds *Datastore) SetOrUpdateIDPHostDeviceMapping(ctx context.Context, hostID
 			return ctxerr.Wrap(ctx, err, "insert IDP device mapping")
 		}
 
-		if !hadSCIMUser && usernameChanged {
+		// Replacing an Entra join row resends even for the same username: IdP variables never resolved from it, and now they do.
+		if !hadSCIMUser && (usernameChanged || entraRows > 0) {
 			// without a SCIM user, the IdP username variables resolve to this value
 			vars := []fleet.FleetVarName{
 				fleet.FleetVarHostEndUserIDPUsername,
