@@ -113,7 +113,7 @@ exit $STATUS
 
 If removing a blocked package would also remove other packages, the script skips it and lists them, like `Skipped: removing libonig5 would also remove: jq libjq1`. The script run then shows as failed in Fleet.
 
-> **Note:** When the script skips a package, it exits with an error, and the policy automation retries it, up to 3 attempts in total. After that, the host keeps failing the policy and Fleet doesn't run the script again, so blocked packages installed in the meantime aren't removed. Remove or block the packages that depend on the skipped package, or remove it from your blocked list. To run the automation again right away, open the policy and select **Reset policy** under **Automation runs**. After the host passes the policy, the automation runs the next time the host fails it.
+> **Note:** When the script skips a package, the policy automation retries it up to 3 times. After that, Fleet stops running the script on that host, so blocked packages installed later aren't removed. See [The removal script skips a package](https://fleetdm.com/guides/block-apt-packages-on-ubuntu#the-removal-script-skips-a-package).
 
 apt leaves behind dependencies that were installed only for the removed package. The script doesn't run `apt-get autoremove`, because that removes every package apt no longer needs, not only the ones left by the script.
 
