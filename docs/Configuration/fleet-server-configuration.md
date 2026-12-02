@@ -3322,20 +3322,6 @@ observe throttling, or raise it to speed up a backlog's probe phase.
     carves_region: us-east-1
   ```
 
-## Upgrades
-
-### allow_missing_migrations
-
-If set then `fleet serve` will run even if there are database migrations missing.
-
-- Default value: `false`
-- Environment variable: `FLEET_UPGRADES_ALLOW_MISSING_MIGRATIONS`
-- Config file format:
-  ```yaml
-  upgrades:
-    allow_missing_migrations: true
-  ```
-
 ## Vulnerabilities
 
 ### databases_path
