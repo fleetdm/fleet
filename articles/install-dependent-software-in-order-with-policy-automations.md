@@ -1,6 +1,6 @@
 # Install dependent software in order with policy automations
 
-Some apps need another piece of software, like a runtime or framework, installed first. Fleet doesn't support install ordering or dependencies between policy-triggered installs. Each policy's `install_software` automation targets one software item, and policies run independently on each host's check-in cadence, so there's no guarantee which install runs first. On macOS, Windows, and Linux hosts, this guide covers two ways to install a prerequisite before the app that depends on it: gate the app's policy on the prerequisite, or install both from one custom install script. Each option covers the steps in the Fleet UI and in GitOps.
+Some apps need another piece of software, like a runtime or framework, installed first. Fleet doesn't support install ordering or dependencies between policy-triggered installs. Each policy's `install_software` automation targets one software item. Policies run independently on each host's check-in cadence, so there's no guarantee which install runs first. This guide covers two ways to install a prerequisite first on macOS, Windows, and Linux hosts. You can gate the app's policy on the prerequisite, or install both from one custom install script. Each option includes steps for the Fleet UI and GitOps.
 
 ## Prerequisites
 
@@ -37,7 +37,7 @@ This works with Fleet's default automation behavior. Fleet triggers an install w
 
 The examples use real prerequisite and app pairs: BasicTeX before TeXShop on macOS, Git before TortoiseGit on Windows, and R before RStudio on Linux. For your own software, use the names your hosts report. Find them on the host's **Software** tab or in the [software inventory](https://fleetdm.com/guides/software-inventory-reference).
 
-**macOS** uses the `apps` table for apps. BasicTeX is a package with no app bundle, so its check looks for a file it installs:
+On macOS, check apps with the `apps` table. BasicTeX is a package with no app bundle, so its check looks for a file it installs:
 
 ```sql
 -- BasicTeX: passes when BasicTeX is installed
@@ -53,9 +53,9 @@ SELECT 1 WHERE NOT EXISTS (
 
 When the prerequisite is an app, check `apps` by `bundle_identifier`, like the TeXShop check. For a package, you can also check the `package_receipts` table by package ID (`SELECT 1 FROM package_receipts WHERE package_id = '<PACKAGE_ID>'`), but a file check is often more reliable. BasicTeX's package ID, for example, changes every year (`org.tug.mactex.basictex2026`).
 
-> **Note:** Until the fix from [osquery#9235](https://github.com/osquery/osquery/pull/9235) ships in fleetd, `package_receipts` may not show a newly installed package until fleetd restarts or the host reboots, so the app won't install until then.
+> **Note:** Until the fix from [osquery#9235](https://github.com/osquery/osquery/pull/9235) ships in fleetd, `package_receipts` may not show a newly installed package until fleetd restarts or the host reboots. The app won't install until then.
 
-**Windows** uses the `programs` table:
+On Windows, use the `programs` table:
 
 ```sql
 -- Git
@@ -71,7 +71,7 @@ SELECT 1 WHERE NOT EXISTS (
 
 > **Tip:** A name match alone can catch the wrong program. For example, `LIKE 'Git%'` also matches GitHub Desktop. Add a `publisher` filter, or copy the `exists` query from the Fleet-maintained app's [metadata](https://github.com/fleetdm/fleet/tree/main/ee/maintained-apps/outputs).
 
-**Linux** uses the `deb_packages` table on Debian-based hosts. On RPM-based hosts, use `rpm_packages` instead (R's package there is `R-core`):
+On Debian-based Linux hosts, use the `deb_packages` table. On RPM-based hosts, use `rpm_packages` instead, where R's package is `R-core`:
 
 ```sql
 -- R
@@ -131,7 +131,7 @@ Use the same shape on Windows and Linux with the matching `platform` (`windows` 
 
 On ARM64 Windows hosts, some Fleet-maintained apps use a separate slug (for example, `tortoisegit-arm64/windows`). Check the [app list](https://github.com/fleetdm/fleet/tree/main/ee/maintained-apps/outputs) for the slug that matches your hosts.
 
-> **Warning:** Don't set `continuous_automations_enabled: true` on the app's policy unless you need it. With it on, Fleet retries the install on every failing result (at most once per policy update interval after a successful install), so it keeps reinstalling if the app installs but the policy query doesn't match what the host reports.
+> **Warning:** Don't set `continuous_automations_enabled: true` on the app's policy unless you need it. With it on, Fleet retries the install on every failing result, at most once per policy update interval after a successful install. If the app installs but the policy query doesn't match what the host reports, Fleet keeps reinstalling it.
 
 ## Option 2: Install the prerequisite from a custom install script
 
@@ -140,7 +140,7 @@ Replace the dependent app's install script with one that installs the prerequisi
 Before you write the script:
 
 - Custom install scripts are supported for Fleet-maintained apps (macOS and Windows) and custom packages (`.pkg`, `.msi`, `.exe`, `.deb`, `.rpm`, and `.tar.gz`). They aren't supported for App Store apps or script-only packages (`.sh`, `.py`, and `.ps1`).
-- The script replaces Fleet's install script for the app. It must include the app's complete install command, not only the prerequisite step. Start from the app's default script: Fleet's [default scripts](https://github.com/fleetdm/fleet/tree/main/pkg/file/scripts) for custom packages, or the app's [metadata on GitHub](https://github.com/fleetdm/fleet/tree/main/ee/maintained-apps/outputs) for Fleet-maintained apps. Copy the whole default script, not only its install command. Default scripts often do more, like stopping the app's running processes, passing installer-specific flags, or retrying on certain exit codes.
+- The script replaces Fleet's install script for the app, so it must install the app too. Start from the app's default script: Fleet's [default scripts](https://github.com/fleetdm/fleet/tree/main/pkg/file/scripts) for custom packages, or the app's [metadata on GitHub](https://github.com/fleetdm/fleet/tree/main/ee/maintained-apps/outputs) for Fleet-maintained apps. Copy the whole default script, not only its install command. Default scripts often stop the app's running processes, pass installer-specific flags, or retry on certain exit codes.
 - `.tar.gz` packages have no default install script, so you write the app's install steps yourself. For `.exe` packages, the default script needs the installer's silent flag, which varies by installer.
 - Fleet only sends the app's installer to the host, at `$INSTALLER_PATH`. The script has to download the prerequisite itself, so the host needs network access to the prerequisite's URL.
 
@@ -150,7 +150,7 @@ Before you write the script:
 
 Each script installs the prerequisite only if it's missing, then continues into the app's default install script. If the prerequisite install fails, the script exits with an error, so Fleet reports the app install as failed.
 
-**macOS** (`lib/macos/scripts/texshop-install.sh`) installs BasicTeX before TeXShop:
+On macOS, `lib/macos/scripts/texshop-install.sh` installs BasicTeX before TeXShop:
 
 ```sh
 #!/bin/sh
@@ -165,7 +165,7 @@ fi
 # Paste TeXShop's default install script below, without its #! line.
 ```
 
-**Windows** (`lib/windows/scripts/rstudio-install.ps1`) installs R before RStudio:
+On Windows, `lib/windows/scripts/rstudio-install.ps1` installs R before RStudio:
 
 ```powershell
 $rUrl = "https://cloud.r-project.org/bin/windows/base/old/4.6.2/R-4.6.2-win.exe"
@@ -195,9 +195,9 @@ if (-not $rInstalled) {
 # Paste RStudio's default install script below.
 ```
 
-The URL pins an R version. CRAN keeps every release at its `old/` path, so the URL keeps working. Update it when you want a newer R. RStudio's default script, from its [metadata](https://github.com/fleetdm/fleet/blob/main/ee/maintained-apps/outputs/rstudio/windows.json), stops running RStudio processes, installs with `/S /allusers`, and retries if setup exits with code 2, so paste all of it.
+The URL pins an R version. CRAN keeps every release at its `old/` path, so the URL keeps working. Update it when you want a newer R. Paste all of RStudio's default script from its [metadata](https://github.com/fleetdm/fleet/blob/main/ee/maintained-apps/outputs/rstudio/windows.json). It stops running RStudio processes, installs with `/S /allusers`, and retries if setup exits with code 2.
 
-**Linux** (`lib/linux/scripts/rstudio-install.sh`) installs R before RStudio on Debian-based hosts:
+On Debian-based Linux hosts, `lib/linux/scripts/rstudio-install.sh` installs R before RStudio:
 
 ```sh
 #!/bin/sh
@@ -221,7 +221,7 @@ apt-get install --assume-yes -f "$INSTALLER_PATH"
 5. Enter a query that passes when the app is installed, for example `SELECT 1 FROM programs WHERE name = 'RStudio' AND publisher = 'Posit Software';` on Windows. Select the platform and select **Save**, then name the policy and select **Save** again.
 6. In the **Automations** column, select the policy's cell. In the **Manage automations** dialog, select **Install software**, choose the app from the dropdown, and select **Save**.
 
-To change the script on software you already added, go to the software's details page, select the edit icon next to the package in the **Library** section, and open **Advanced options**.
+To change the script on software you already added, go to the software's details page. Select the edit icon next to the package in the **Library** section, and open **Advanced options**.
 
 ### Add the script and policy with GitOps
 
@@ -266,7 +266,7 @@ Then reference the package from a policy with `install_software.package_path`. S
 
 **The app never installs (Option 1)**
 
-Confirm the prerequisite actually installed and appears in the host's software inventory. The app's policy only fails once the prerequisite's name in the query matches what the host reports. Run the prerequisite part of the app's query as a live report against the host to check.
+Confirm the prerequisite installed and appears in the host's software inventory. The app's policy only fails once the prerequisite's name in the query matches what the host reports. Run the prerequisite part of the app's query as a live report against the host to check.
 
 **The app's policy fails on hosts without the prerequisite (Option 1)**
 
