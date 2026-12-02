@@ -518,14 +518,11 @@ func restrictEnrollSecretFile(path string) {
 
 // writeRestrictedFile restricts the file before writing to it, so the contents are never on disk with inherited permissions.
 func writeRestrictedFile(path, contents string) error {
-	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, constant.DefaultFileMode)
+	f, err := platform.CreateRestrictedFile(path)
 	if err != nil {
-		return fmt.Errorf("open: %w", err)
+		return fmt.Errorf("open restricted: %w", err)
 	}
 	defer f.Close()
-	if err := platform.ChmodRestrictFile(path); err != nil {
-		return fmt.Errorf("restrict: %w", err)
-	}
 	if _, err := f.WriteString(contents); err != nil {
 		return fmt.Errorf("write: %w", err)
 	}
