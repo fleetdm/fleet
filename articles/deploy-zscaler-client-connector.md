@@ -30,9 +30,11 @@ In the Zscaler Admin Console:
    - Your Fleet server (for example, `fleet.example.com`) and `updates.fleetdm.com`, where fleetd gets its updates.
    - The Apple device setup and device management hosts in Apple's [Use Apple products on enterprise networks](https://support.apple.com/en-us/101555), including `albert.apple.com`, `.push.apple.com`, `deviceenrollment.apple.com`, `deviceservices-external.apple.com`, `mdmenrollment.apple.com`, `iprofiles.apple.com`, `gdmf.apple.com`, and `identity.apple.com`. If you use Apple Business, also add `.business.apple.com`, `axm-adm-enroll.apple.com`, `axm-adm-mdm.apple.com`, and `axm-adm-scep.apple.com`.
 2. Allow outbound TCP 443, 2197, and 5223 to `17.0.0.0/8` for Apple Push Notification service (APNs). Learn more in Apple's [APNs network requirements](https://support.apple.com/en-us/102266).
-3. If you use Z-Tunnel 2.0, add `17.0.0.0/8` and your Fleet server's IP address to the app profile's **Destination Exclusions**. This keeps the traffic out of the tunnel. Use IP addresses, not hostnames: in route-based mode, hostname exclusions may not take effect.
+3. Optional: if you use Z-Tunnel 2.0, add `17.0.0.0/8` to the app profile's **Destination Exclusions** to keep Apple traffic out of the tunnel. Use IP addresses, not hostnames: in route-based mode, hostname exclusions may not take effect. If your Fleet server has a static IP address, add it too.
 
-> **Note:** If your Fleet server's IP address can change, for example behind a cloud load balancer, update the exclusion when it does.
+The Do Not Inspect rules in step 1 are required. Destination Exclusions are an extra layer, since MDM works through the tunnel as long as Zscaler doesn't inspect the traffic.
+
+> **Note:** Fleet-hosted instances and servers behind a cloud load balancer, like an AWS Application Load Balancer, don't have static IP addresses, so don't add them to Destination Exclusions. They rely on the Do Not Inspect rules.
 
 ## Add the macOS configuration profiles
 
@@ -65,7 +67,7 @@ Zscaler expects every value as a string, including `1` and `0`. To add other opt
 
 > **Note:** To keep a policy token out of your repo, store it as a [custom variable](https://fleetdm.com/guides/secrets-in-scripts-and-configuration-profiles) and set `policyToken` to `$FLEET_SECRET_ZSCALER_POLICY_TOKEN`. Fleet replaces the variable when it sends the profile to the host.
 
-> **Warning:** Zscaler Client Connector reads the install parameters each time its service starts. If the profile reaches a host after the app, the parameters may not take effect until you restart the service or reinstall. [Add the macOS package](#add-the-macos-package) shows how to hold the install until the profiles are on the host.
+> **Warning:** Zscaler Client Connector reads the install parameters each time its service starts. If the profile reaches a host after the app, the parameters don't take effect until you restart Zscaler Client Connector or reinstall it. [Add the macOS package](#add-the-macos-package) shows how to hold the install until the profiles are on the host.
 
 ### Optional: Trust Zscaler's root certificate
 
@@ -261,7 +263,7 @@ Keep the install policy checking only for the app. If it also checked the tunnel
 4. On the host, open Zscaler Client Connector. It opens to your identity provider's sign-in page, not the Zscaler enrollment page that asks for a domain.
 5. On macOS, open **System Settings > General > Login Items & Extensions**. Zscaler's extensions are allowed, and the user wasn't asked to approve them.
 6. After Zscaler Client Connector connects, go back to the host in Fleet and select **Refetch**. The host's details update within a few minutes. On macOS hosts, any pending profiles also show as **Verified**.
-7. If you added Destination Exclusions, run `route -n get <fleet-server-ip>` on the host. The `interface` is the host's network interface (for example, `en0`), not a `utun` tunnel interface.
+7. If you added Destination Exclusions, run `route -n get 17.0.0.1` on the host. The `interface` is the host's network interface (for example, `en0`), not a `utun` tunnel interface.
 8. If you added a root certificate profile, run `security find-certificate -a -c "Zscaler Root CA" /Library/Keychains/System.keychain` on the host. The command prints the certificate.
 9. If you set up Entra ID single sign-on, sign out of Zscaler Client Connector and sign in again. The user isn't asked for a password. In the SSO extension's log, a request for `com.zscaler.zscaler` is followed by `Executing without UI`. The log is in `~/Library/Containers/com.microsoft.CompanyPortalMac.ssoextension/Data/Library/Caches/Logs/Microsoft/SSOExtension/`.
 
@@ -273,7 +275,17 @@ The extensions profile didn't reach the host before the install. Check that the 
 
 **The app asks the user for a domain or cloud**
 
-The install parameters didn't reach Zscaler Client Connector. On macOS, check that the install parameters profile is **Verified**, then restart the Zscaler service with `sudo launchctl kickstart -k system/com.zscaler.service`. If it still asks, reinstall Zscaler Client Connector. On Windows, check the install script for typos in `CLOUDNAME` and `USERDOMAIN`, then reinstall.
+The install parameters didn't reach Zscaler Client Connector. On macOS, check that the install parameters profile is **Verified**, then restart the Zscaler service and app:
+
+```bash
+sudo launchctl kickstart -k system/com.zscaler.service && pkill -x Zscaler
+```
+
+The service rereads the install parameters, and it reopens the app within a few seconds. The app then enrolls the user. If it still asks, reinstall Zscaler Client Connector. On Windows, check the install script for typos in `CLOUDNAME` and `USERDOMAIN`, then reinstall.
+
+**A user signed out and Zscaler Client Connector didn't sign them back in**
+
+The app only enrolls users automatically when it starts. Ask the user to select **Login**. Their username is already filled in, and with single sign-on they aren't asked for a password. Or restart the app with `pkill -x Zscaler`, and the service reopens it.
 
 **Hosts stop checking in or getting profiles after Zscaler connects**
 
