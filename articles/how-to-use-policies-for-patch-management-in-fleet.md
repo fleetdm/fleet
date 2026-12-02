@@ -65,7 +65,7 @@ For all available options, see the [GitOps reference documentation](https://flee
 
 ### Via the API
 
-Set `type` to `"patch"` and provide `software_title_id` when [creating a policy](https://fleetdm.com/docs/rest-api/rest-api#create-policy).
+Set `type` to `"patch"` and provide `fleet_id` and `software_title_id` when [creating a policy](https://fleetdm.com/docs/rest-api/rest-api#create-policy). To patch the app when hosts fail the policy, also set `automation_type` to `"software"`. Without it, the policy only reports hosts that aren't running the latest version.
 
 ## Manual policies for custom packages
 
