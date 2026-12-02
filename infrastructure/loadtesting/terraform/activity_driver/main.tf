@@ -90,11 +90,11 @@ locals {
   # The load-test terraform names the ECS cluster, the Aurora cluster and the Fleet log group after the instance.
   customer  = "fleet-${terraform.workspace}"
   name      = "${local.customer}-activity-driver"
-  image_tag = replace(var.git_ref, "/", "-")
+  image_tag = replace("${var.git_ref}-${coalesce(var.fleetctl_ref, var.git_ref)}", "/", "-")
   fleet_url = var.fleet_url != "" ? var.fleet_url : "http://${data.terraform_remote_state.infra.outputs.internal_alb_dns_name}"
 }
 
-# ---- Image: the driver and fleetctl, built from git_ref ----
+# ---- Image: the driver from git_ref, fleetctl from fleetctl_ref ----
 
 resource "aws_ecr_repository" "driver" {
   name                 = local.name
@@ -114,7 +114,8 @@ resource "docker_image" "driver" {
     dockerfile = "activity-driver.Dockerfile"
     platform   = "linux/amd64"
     build_args = {
-      TAG = var.git_ref
+      TAG          = var.git_ref
+      FLEETCTL_TAG = coalesce(var.fleetctl_ref, var.git_ref)
     }
   }
 }

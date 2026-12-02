@@ -1,6 +1,12 @@
 variable "git_ref" {
-  description = "The git branch or tag of fleetdm/fleet to build the driver and fleetctl from (usually the load test's tag)."
+  description = "The git branch or tag of fleetdm/fleet to build the driver from."
   type        = string
+}
+
+variable "fleetctl_ref" {
+  description = "The git branch or tag to build fleetctl from: the one the load test's Fleet runs. Default: git_ref."
+  type        = string
+  default     = ""
 }
 
 variable "desired_count" {

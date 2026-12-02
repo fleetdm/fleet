@@ -25,7 +25,7 @@ Aurora cluster.
 ```sh
 terraform init
 terraform workspace select <workspace>      # or: terraform workspace new <workspace>
-terraform apply -var git_ref=<load test tag or branch> -var desired_count=0
+terraform apply -var git_ref=<driver branch> -var fleetctl_ref=<the load test's tag or branch> -var desired_count=0
 ```
 
 Then set the secrets' values (`terraform output secrets` names them), without putting them in a shell history:
@@ -40,7 +40,7 @@ aws secretsmanager put-secret-value --secret-id <profile secret> --secret-string
 and start it:
 
 ```sh
-terraform apply -var git_ref=<same> -var desired_count=1
+terraform apply -var git_ref=<same> -var fleetctl_ref=<same> -var desired_count=1
 ```
 
 ### GitOps runs
@@ -53,7 +53,7 @@ task at it:
 ```sh
 tar -czf gitops.tar.gz -C <repo> .
 aws s3 cp gitops.tar.gz s3://$(terraform output -raw bucket)/gitops/gitops.tar.gz
-terraform apply -var git_ref=<same> -var gitops_bundle_key=gitops.tar.gz
+terraform apply -var git_ref=<same> -var fleetctl_ref=<same> -var gitops_bundle_key=gitops.tar.gz
 ```
 
 The task unpacks it at start and configures fleetctl with the driver's token. Edits the driver makes to the repo
