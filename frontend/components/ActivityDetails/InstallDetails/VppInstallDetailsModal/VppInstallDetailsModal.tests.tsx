@@ -204,6 +204,7 @@ describe("getStatusMessage helper function", () => {
         appName: "Logic Pro",
         hostDisplayName: "Marko's MacBook Pro",
         commandUpdatedAt: "2025-07-29T22:49:52Z",
+        commandUuid: "command-uuid",
         platform: "darwin",
       })
     );
@@ -226,6 +227,7 @@ describe("getStatusMessage helper function", () => {
         appName: "Slack",
         hostDisplayName: "Marko's iPhone",
         commandUpdatedAt: "2025-07-29T22:49:52Z",
+        commandUuid: "command-uuid",
         platform: "ios",
       })
     );
@@ -248,6 +250,7 @@ describe("getStatusMessage helper function", () => {
         appName: "Pages",
         hostDisplayName: "Marko's iPad",
         commandUpdatedAt: "2025-07-29T22:49:52Z",
+        commandUuid: "command-uuid",
         platform: "ipados",
       })
     );
@@ -1028,6 +1031,7 @@ describe("VPP Install Details Modal", () => {
           status: "failed_install",
           name: "Keynote",
           source: "apps",
+          installed_versions: [],
           app_store_app: createMockHostAppStoreApp({
             platform: "ios",
             last_install: {
@@ -1042,7 +1046,12 @@ describe("VPP Install Details Modal", () => {
 
     await waitFor(() => {
       expect(
-        screen.getByText(/before sending the MDM command/i)
+        screen.getByText(
+          (_, element) =>
+            element?.tagName === "SPAN" &&
+            element.textContent ===
+              "Fleet failed to install Keynote on Mock Host before sending the MDM command."
+        )
       ).toBeInTheDocument();
     });
     expect(
