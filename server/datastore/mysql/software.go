@@ -715,6 +715,7 @@ SELECT
     s.arch,
     s.extension_id,
     s.upgrade_code,
+    s.application_id,
     s.ai_tool,
     hs.last_opened_at,
     sm.epoch
@@ -1024,9 +1025,11 @@ func (ds *Datastore) getIncomingSoftwareChecksumsToExistingTitles(
 		// A Windows program's title identity is its upgrade_code, not its name (names drift
 		// between versions). Look programs up by unique_identifier (= upgrade_code) as well, so
 		// a report whose name has drifted from the stored title still resolves to it instead of
-		// being treated as new and issuing an INSERT IGNORE that can never win.
-		argsProgramUpgradeCode []any
+		// being treated as new and issuing an INSERT IGNORE that can never win. A Microsoft Store
+		// app's package family name comes first in unique_identifier, so it's looked up the same way.
+		argsProgramKeys        []any
 		upgradeCodeToChecksums = make(map[string][]string)
+		appKeyToChecksums      = make(map[string][]string)
 	)
 	bundleIDsToIncomingNames := make(map[string]string)
 	for checksum := range newSoftwareChecksums {
@@ -1038,9 +1041,16 @@ func (ds *Datastore) getIncomingSoftwareChecksumsToExistingTitles(
 			argsWithoutBundleIdentifier = append(argsWithoutBundleIdentifier, sw.Name, sw.Source, sw.ExtensionFor)
 			// Windows programs also match by upgrade_code (their true identity). unique_identifier
 			// resolves to upgrade_code for a program, so this lookup reuses idx_unique_sw_titles.
-			if sw.Source == "programs" && sw.UpgradeCode != nil && *sw.UpgradeCode != "" {
-				argsProgramUpgradeCode = append(argsProgramUpgradeCode, *sw.UpgradeCode, sw.Source, sw.ExtensionFor)
+			// A package family name outranks the upgrade code, so such a row never maps through the
+			// upgrade code, whatever order the lookup returns its titles in.
+			appKey := programsAppKey(sw.Source, sw.ApplicationID)
+			if appKey == "" && sw.Source == "programs" && sw.UpgradeCode != nil && *sw.UpgradeCode != "" {
+				argsProgramKeys = append(argsProgramKeys, *sw.UpgradeCode, sw.Source, sw.ExtensionFor)
 				upgradeCodeToChecksums[*sw.UpgradeCode] = append(upgradeCodeToChecksums[*sw.UpgradeCode], checksum)
+			}
+			if appKey != "" {
+				argsProgramKeys = append(argsProgramKeys, *sw.ApplicationID, sw.Source, sw.ExtensionFor)
+				appKeyToChecksums[appKey] = append(appKeyToChecksums[appKey], checksum)
 			}
 		}
 		// Map software title identifier to software checksums so that we can map checksums to actual titles later.
@@ -1078,7 +1088,7 @@ func (ds *Datastore) getIncomingSoftwareChecksumsToExistingTitles(
 		}
 
 		stmt := fmt.Sprintf(
-			"SELECT id, name, source, extension_for, upgrade_code FROM software_titles WHERE (name, source, extension_for) IN (%s)",
+			"SELECT id, name, source, extension_for, upgrade_code, application_id FROM software_titles WHERE (name, source, extension_for) IN (%s)",
 			strings.Join(valuePlaceholders, ", "),
 		)
 		var existingTitleSummariesForNewSoftwareWithoutBundleIdentifier []fleet.SoftwareTitleSummary
@@ -1095,7 +1105,15 @@ func (ds *Datastore) getIncomingSoftwareChecksumsToExistingTitles(
 			checksums, ok := uniqueTitleStrToChecksums[UniqueSoftwareTitleStr(titleSummary.Name, titleSummary.Source, titleSummary.ExtensionFor)]
 			if ok {
 				// Map all checksums that correspond to this title
+				titleAppKey := programsAppKey(titleSummary.Source, titleSummary.ApplicationID)
 				for _, checksum := range checksums {
+					sw := incomingChecksumToSoftware[checksum]
+					// A title keyed by a package family name takes only rows with the same one. A row with
+					// one takes a name-keyed title, but not one keyed by an upgrade code.
+					if appKey := programsAppKey(sw.Source, sw.ApplicationID); appKey != titleAppKey &&
+						(titleAppKey != "" || ptr.ValOrZero(titleSummary.UpgradeCode) != "") {
+						continue
+					}
 					incomingChecksumsToTitleSummaries[checksum] = titleSummary
 				}
 			}
@@ -1107,24 +1125,31 @@ func (ds *Datastore) getIncomingSoftwareChecksumsToExistingTitles(
 	// otherwise they miss the name lookup above, are treated as new, and their INSERT IGNORE
 	// collides on idx_unique_sw_titles forever (see #48875). Matching on unique_identifier reuses
 	// idx_unique_sw_titles (there is no standalone index on the upgrade_code column).
-	if len(argsProgramUpgradeCode) > 0 {
-		numItems := len(argsProgramUpgradeCode) / 3
+	if len(argsProgramKeys) > 0 {
+		numItems := len(argsProgramKeys) / 3
 		valuePlaceholders := make([]string, 0, numItems)
 		for range numItems {
 			valuePlaceholders = append(valuePlaceholders, "(?, ?, ?)")
 		}
 		stmt := fmt.Sprintf(
-			"SELECT id, name, source, extension_for, upgrade_code FROM software_titles WHERE (unique_identifier, source, extension_for) IN (%s)",
+			"SELECT id, name, source, extension_for, upgrade_code, application_id FROM software_titles WHERE (unique_identifier, source, extension_for) IN (%s)",
 			strings.Join(valuePlaceholders, ", "),
 		)
-		var existingProgramTitlesByUpgradeCode []fleet.SoftwareTitleSummary
-		if err := sqlx.SelectContext(ctx, ds.reader(ctx), &existingProgramTitlesByUpgradeCode, stmt, argsProgramUpgradeCode...); err != nil {
-			return nil, nil, ctxerr.Wrap(ctx, err, "get existing program titles by upgrade_code")
+		var existingProgramTitlesByKey []fleet.SoftwareTitleSummary
+		if err := sqlx.SelectContext(ctx, ds.reader(ctx), &existingProgramTitlesByKey, stmt, argsProgramKeys...); err != nil {
+			return nil, nil, ctxerr.Wrap(ctx, err, "get existing program titles by upgrade_code or package family name")
 		}
 		// (unique_identifier, source, extension_for) is unique (idx_unique_sw_titles), so this maps unambiguously.
 		// It runs after the name mapping above and overwrites it, so an upgrade_code/unique_identifier match wins
 		// on a tie (matching the post-insert recovery precedence).
-		for _, titleSummary := range existingProgramTitlesByUpgradeCode {
+		for _, titleSummary := range existingProgramTitlesByKey {
+			// application_id comes before upgrade_code in unique_identifier, so a title with one was found by it.
+			if appKey := programsAppKey(titleSummary.Source, titleSummary.ApplicationID); appKey != "" {
+				for _, checksum := range appKeyToChecksums[appKey] {
+					incomingChecksumsToTitleSummaries[checksum] = titleSummary
+				}
+				continue
+			}
 			if titleSummary.UpgradeCode == nil || *titleSummary.UpgradeCode == "" {
 				continue
 			}
@@ -1198,6 +1223,15 @@ func UniqueSoftwareTitleStr(values ...string) string {
 		normalized[i] = strings.ToLower(normalizeForCollation(v))
 	}
 	return strings.Join(normalized, fleet.SoftwareFieldSeparator)
+}
+
+// programsAppKey returns the package family name that keys a Windows program's title, lowercased
+// because MySQL's collation compares it case-insensitively. It's empty for other sources.
+func programsAppKey(source string, applicationID *string) string {
+	if source != "programs" {
+		return ""
+	}
+	return strings.ToLower(ptr.ValOrZero(applicationID))
 }
 
 // delete host_software that is in current map, but not in incoming map.
@@ -1353,6 +1387,7 @@ func (ds *Datastore) preInsertSoftwareInventory(
 		extensionFor string
 		bundleID     string
 		isKernel     bool
+		appKey       string
 	}
 
 	// Collect all software that needs to be inserted
@@ -1383,6 +1418,25 @@ func (ds *Datastore) preInsertSoftwareInventory(
 
 	if len(needsInsert) == 0 {
 		return nil
+	}
+
+	// A row with a package family name that matched a name-keyed title re-keys it, so a Store
+	// add under another name finds it. A title takes one family, so other rows that matched it
+	// by name get their own titles.
+	rekeyFamilies := make(map[uint]string)
+	for _, checksum := range keys {
+		sw, title := needsInsert[checksum], incomingChecksumsToExistingTitleSummaries[checksum]
+		if _, ok := rekeyFamilies[title.ID]; !ok && title.ID != 0 && title.ApplicationID == nil &&
+			ptr.ValOrZero(title.UpgradeCode) == "" && programsAppKey(sw.Source, sw.ApplicationID) != "" {
+			rekeyFamilies[title.ID] = *sw.ApplicationID
+		}
+	}
+	for _, checksum := range keys {
+		sw := needsInsert[checksum]
+		if family, ok := rekeyFamilies[incomingChecksumsToExistingTitleSummaries[checksum].ID]; ok &&
+			strings.ToLower(family) != programsAppKey(sw.Source, sw.ApplicationID) {
+			delete(incomingChecksumsToExistingTitleSummaries, checksum)
+		}
 	}
 
 	bestTitleNames := make(map[titleKey]string)
@@ -1503,6 +1557,17 @@ func (ds *Datastore) preInsertSoftwareInventory(
 
 		// Each batch in its own transaction
 		return ds.withRetryTxx(ctx, func(tx sqlx.ExtContext) error {
+			// Every batch runs every re-key before inserting titles, so a row split off a title gets its
+			// own title whichever batch holds it. Repeats are no-ops. IGNORE leaves the row on the
+			// name-keyed title if another host already created the family's keyed title.
+			for titleID, family := range rekeyFamilies {
+				if _, err := tx.ExecContext(ctx, `UPDATE IGNORE software_titles SET application_id = ?
+					WHERE id = ? AND application_id IS NULL AND bundle_identifier IS NULL AND COALESCE(upgrade_code, '') = ''`,
+					family, titleID); err != nil {
+					return ctxerr.Wrap(ctx, err, "re-key software title by package family name")
+				}
+			}
+
 			// Map to store title IDs for all titles (both existing and new)
 			titleIDsByChecksum := make(map[string]uint, len(incomingChecksumsToExistingTitleSummaries))
 
@@ -1524,6 +1589,7 @@ func (ds *Datastore) preInsertSoftwareInventory(
 						extensionFor: title.ExtensionFor,
 						bundleID:     bundleID,
 						isKernel:     title.IsKernel,
+						appKey:       programsAppKey(title.Source, title.ApplicationID),
 					}
 					if _, exists := uniqueTitles[key]; !exists {
 						uniqueTitles[key] = title
@@ -1546,9 +1612,9 @@ func (ds *Datastore) preInsertSoftwareInventory(
 				// Retrieve the IDs for the titles we just inserted (or that already existed).
 				// The branches are UNIONed, not ORed: a single OR across these columns causes a regression to a full table scan.
 				var (
-					bundleArgs  []any // (bundle_identifier, source, extension_for)
-					nameArgs    []any // (name, source, extension_for)
-					upgradeArgs []any // unique_identifier, which resolves to upgrade_code for Windows programs
+					bundleArgs     []any // (bundle_identifier, source, extension_for)
+					nameArgs       []any // (name, source, extension_for)
+					programKeyArgs []any // unique_identifier, which resolves to the package family name or upgrade_code for Windows programs
 				)
 				for tk := range uniqueTitles {
 					title := uniqueTitles[tk]
@@ -1563,16 +1629,19 @@ func (ds *Datastore) preInsertSoftwareInventory(
 						nameArgs = append(nameArgs, title.Name, title.Source, title.ExtensionFor)
 					}
 
-					// Collect non-empty upgrade_codes for Windows programs
+					// Collect non-empty upgrade_codes and package family names for Windows programs
 					if title.UpgradeCode != nil && *title.UpgradeCode != "" && title.Source == "programs" {
-						upgradeArgs = append(upgradeArgs, *title.UpgradeCode)
+						programKeyArgs = append(programKeyArgs, *title.UpgradeCode)
+					}
+					if tk.appKey != "" {
+						programKeyArgs = append(programKeyArgs, *title.ApplicationID)
 					}
 				}
 
 				const titleSelect = `SELECT id, name, source, extension_for, bundle_identifier, upgrade_code, application_id ` +
 					`FROM software_titles`
 				branches := make([]string, 0, 3)
-				queryArgs := make([]any, 0, len(bundleArgs)+len(nameArgs)+len(upgradeArgs))
+				queryArgs := make([]any, 0, len(bundleArgs)+len(nameArgs)+len(programKeyArgs))
 				if len(bundleArgs) > 0 {
 					branches = append(branches, titleSelect+fmt.Sprintf(` WHERE (bundle_identifier, source, extension_for) IN (%s)`,
 						strings.TrimSuffix(strings.Repeat("(?,?,?),", len(bundleArgs)/3), ",")))
@@ -1584,10 +1653,10 @@ func (ds *Datastore) preInsertSoftwareInventory(
 							strings.TrimSuffix(strings.Repeat("(?,?,?),", len(nameArgs)/3), ",")))
 					queryArgs = append(queryArgs, nameArgs...)
 				}
-				if len(upgradeArgs) > 0 {
+				if len(programKeyArgs) > 0 {
 					branches = append(branches, titleSelect+fmt.Sprintf(` WHERE source = 'programs' AND unique_identifier IN (%s)`,
-						strings.TrimSuffix(strings.Repeat("?,", len(upgradeArgs)), ",")))
-					queryArgs = append(queryArgs, upgradeArgs...)
+						strings.TrimSuffix(strings.Repeat("?,", len(programKeyArgs)), ",")))
+					queryArgs = append(queryArgs, programKeyArgs...)
 				}
 
 				var retrievedTitleSummaries []fleet.SoftwareTitleSummary
@@ -1632,6 +1701,12 @@ func (ds *Datastore) preInsertSoftwareInventory(
 							// This handles the case where different versions of Windows software have
 							// different names (e.g., "7-Zip 24.08 (x64)" vs "7-Zip 24.09 (x64 edition)") but share the same upgrade_code
 							nameMatches = true
+						}
+						// A package family name is the title's identity. The INSERT IGNORE above guarantees a title
+						// under it, so a row with one maps by it alone, and a row without one never takes a keyed title.
+						neededAppKey, titleAppKey := programsAppKey(title.Source, title.ApplicationID), programsAppKey(titleSummary.Source, titleSummary.ApplicationID)
+						if neededAppKey != "" || titleAppKey != "" {
+							nameMatches = neededAppKey == titleAppKey
 						}
 						// Use case-insensitive comparison for bundle_identifier to match MySQL's collation and Apple's specification
 						// that bundle IDs are case-insensitive (https://developer.apple.com/help/glossary/bundle-id/)
