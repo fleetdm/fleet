@@ -137,6 +137,10 @@ Cap free-text inputs' `maxLength` to the backend column length (check `server/da
 - Field-specific server errors: render inline AND fire a toast (long forms may scroll the field off-screen).
 - Copy: verb + object + constraint. `Enter your email`, not `Email is required`. No terminal periods on field errors (toasts for system/transport errors are the carve-out).
 
+## GitOps mode gating
+
+Gating components (`AdvancedOptionsFields`, `FileUploader`, `FileDetails`, `PackageForm`, `PackageAdvancedOptions`, and anything that composes them) disable their editors/inputs only when BOTH `gitopsCompatible` AND `gitOpsModeEnabled` are `true`. `gitopsCompatible` defaults to `false`, so a caller whose form IS backed by GitOps YAML must pass it explicitly alongside `gitOpsModeEnabled={gitOpsModeEnabled}`. Forgetting `gitopsCompatible` silently leaves the component editable in GitOps mode.
+
 ## Lists & rows
 User-typed free-text fields (`name`, `title`, `label`, `description`) inside an `UploadList` `ListItemComponent`, a `__row` flex container with sibling actions/badges, or a `TableContainer` open-text cell — wrap the value in `<TooltipTruncatedText value={...} />` and give the immediate parent `flex: 1; min-width: 0`.
 
