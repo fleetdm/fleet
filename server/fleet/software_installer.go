@@ -1212,7 +1212,7 @@ type HostSoftwareInstall struct {
 
 	// CommandUUID is the UUID of the MDM command issued to install the related software. This field
 	// is only used if the install we're describing was for an App Store app.
-	// Empty if the install was for an uploaded software installer.
+	// Empty if the install was for an uploaded software installer or no MDM command was issued.
 	CommandUUID string    `json:"command_uuid,omitempty"`
 	InstalledAt time.Time `json:"installed_at"`
 }
