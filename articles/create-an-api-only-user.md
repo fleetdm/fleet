@@ -14,7 +14,7 @@ Give the user only the access its integration needs:
 
 - Role: API-only users can have the same roles as regular users, plus GitOps. Use Observer for read-only reporting and GitOps for `fleetctl gitops` pipelines. See [role-based access](https://fleetdm.com/guides/role-based-access) for what each role can do.
 - Fleets: With Fleet Premium, assign the user to specific fleets instead of giving it a global role.
-- API endpoints: With Fleet Premium, limit the user to the endpoints its integration calls. If the token leaks, it only works on those endpoints.
+- API endpoints: With Fleet Premium, limit the user to the endpoints its integration calls. If the token leaks, it only works on those endpoints. See the [available API endpoints](https://github.com/fleetdm/fleet/blob/main/server/api_endpoints/api_endpoints.yml).
 
 > **Note:** Limiting API endpoints narrows access, but it never grants more than the user's role allows. For example, a fleet admin limited to [Update configuration](https://fleetdm.com/docs/rest-api/rest-api#update-configuration) still gets a `403` response. Only global admins and global GitOps users can use that endpoint.
 
