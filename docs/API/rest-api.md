@@ -20741,7 +20741,7 @@ If `api_endpoints` is specified, these do not grant additional permissions other
   "api_endpoints": [
     {
       "method": "GET",
-      "path": "/api/v1/fleet/hosts/identifier/:identifier"
+      "path": "/api/v1/fleet/hosts/:id"
     }
   ]
 }
@@ -20779,7 +20779,7 @@ If `api_endpoints` is specified, these do not grant additional permissions other
     "api_endpoints": [
       {
         "method": "GET",
-        "path": "/api/v1/fleet/hosts/identifier/:identifier"
+        "path": "/api/v1/fleet/hosts/:id"
       }
     ]
   },
