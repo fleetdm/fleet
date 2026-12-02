@@ -26,7 +26,7 @@ forget_pkg() {
 
 forget_receipt() {
   local PKGID="$1"
-  sudo pkgutil --forget "$PKGID"
+  pkgutil --forget "$PKGID"
 }
 
 # The tailscale CLI runs the same executable with arguments.
@@ -84,14 +84,14 @@ remove_receipt_files() {
     FULL_INSTALL_LOCATION=$(echo "$FULL_INSTALL_LOCATION" | sed 's|//|/|g')
   fi
 
-  echo "sudo pkgutil --only-files --files \"$PKGID\" | sed \"s|^|${FULL_INSTALL_LOCATION}/|\" | tr '\\\\n' '\\\\0' | /usr/bin/sudo -u root -E -- /usr/bin/xargs -0 -- /bin/rm -rf"
-  sudo pkgutil --only-files --files "$PKGID" | sed "s|^|/${INSTALL_LOCATION}/|" | tr '\n' '\0' | /usr/bin/sudo -u root -E -- /usr/bin/xargs -0 -- /bin/rm -rf
+  echo "pkgutil --only-files --files \"$PKGID\" | sed \"s|^|${FULL_INSTALL_LOCATION}/|\" | tr '\\\\n' '\\\\0' | /usr/bin/xargs -0 -- /bin/rm -rf"
+  pkgutil --only-files --files "$PKGID" | sed "s|^|/${INSTALL_LOCATION}/|" | tr '\n' '\0' | /usr/bin/xargs -0 -- /bin/rm -rf
 
-  echo "sudo pkgutil --only-dirs --files \"$PKGID\" | sed \"s|^|${FULL_INSTALL_LOCATION}/|\" | grep '\\.app$' | tr '\\\\n' '\\\\0' | /usr/bin/sudo -u root -E -- /usr/bin/xargs -0 -- /bin/rm -rf"
-  sudo pkgutil --only-dirs --files "$PKGID" | sed "s|^|${FULL_INSTALL_LOCATION}/|" | grep '\.app$' | tr '\n' '\0' | /usr/bin/sudo -u root -E -- /usr/bin/xargs -0 -- /bin/rm -rf
+  echo "pkgutil --only-dirs --files \"$PKGID\" | sed \"s|^|${FULL_INSTALL_LOCATION}/|\" | grep '\\.app$' | tr '\\\\n' '\\\\0' | /usr/bin/xargs -0 -- /bin/rm -rf"
+  pkgutil --only-dirs --files "$PKGID" | sed "s|^|${FULL_INSTALL_LOCATION}/|" | grep '\.app$' | tr '\n' '\0' | /usr/bin/xargs -0 -- /bin/rm -rf
 
   root_app_dir=$(
-    sudo pkgutil --only-dirs --files "$PKGID" \
+    pkgutil --only-dirs --files "$PKGID" \
       | sed "s|^|${FULL_INSTALL_LOCATION}/|" \
       | grep 'Applications' \
       | awk '{ print length, $0 }' \
@@ -100,8 +100,8 @@ remove_receipt_files() {
       | cut -d' ' -f2-
   )
   if [ -n "$root_app_dir" ]; then
-    echo "sudo rmdir -p \"$root_app_dir\" 2>/dev/null || :"
-    sudo rmdir -p "$root_app_dir" 2>/dev/null || :
+    echo "rmdir -p \"$root_app_dir\" 2>/dev/null || :"
+    rmdir -p "$root_app_dir" 2>/dev/null || :
   fi
 }
 
@@ -191,8 +191,8 @@ trash() {
 quit_tailscale || exit 1
 remove_pkg_files 'com.tailscale.ipn.macsys'
 forget_pkg 'com.tailscale.ipn.macsys'
-sudo rm -rf '/usr/local/bin/tailscale'
-sudo rm -rf '/usr/local/share/man/man8/tssentineld.8'
+rm -rf '/usr/local/bin/tailscale'
+rm -rf '/usr/local/share/man/man8/tssentineld.8'
 trash "$LOGGED_IN_USER" '/Library/Tailscale'
 trash "$LOGGED_IN_USER" '~/Library/Application Scripts/*.io.tailscale.ipn.macsys'
 trash "$LOGGED_IN_USER" '~/Library/Application Scripts/group.W5364U7YZB.io.tailscale.shared'

@@ -194,14 +194,14 @@ unzip "$INSTALLER_PATH" -d "$TMPDIR" || exit 1
 # copy to the applications folder
 quit_and_track_application 'com.anthropic.claudefordesktop' || exit 1
 if [ -d "$APPDIR/Claude.app" ]; then
-	sudo mv "$APPDIR/Claude.app" "$TMPDIR/Claude.app.bkp" || exit $?
+	mv "$APPDIR/Claude.app" "$TMPDIR/Claude.app.bkp" || exit $?
 fi
-if ! sudo cp -R "$TMPDIR/Claude.app" "$APPDIR"; then
+if ! cp -R "$TMPDIR/Claude.app" "$APPDIR"; then
 	# remove the partial copy so a failed install isn't inventoried as the new
 	# version, then restore the previous version if there was one
-	sudo rm -rf "$APPDIR/Claude.app"
+	rm -rf "$APPDIR/Claude.app"
 	if [ -d "$TMPDIR/Claude.app.bkp" ]; then
-		sudo mv "$TMPDIR/Claude.app.bkp" "$APPDIR/Claude.app"
+		mv "$TMPDIR/Claude.app.bkp" "$APPDIR/Claude.app"
 	fi
 	exit 1
 fi
@@ -213,7 +213,7 @@ if [[ -z "$target_user" || "$target_user" == "root" || "$target_user" == "loginw
   target_user=$(defaults read /Library/Preferences/com.apple.loginwindow lastUserName 2>/dev/null)
 fi
 if [[ -n "$target_user" && "$target_user" != "root" && "$target_user" != "_mbsetupuser" ]] && id -u "$target_user" >/dev/null 2>&1; then
-  if sudo chown -R "$target_user":staff "$APPDIR/Claude.app"; then
+  if chown -R "$target_user":staff "$APPDIR/Claude.app"; then
     echo "Assigned ownership of Claude.app to '$target_user' so Claude can auto-update."
   else
     echo "Failed to assign ownership of Claude.app to '$target_user'; Claude will prompt the user to fix ownership before it can auto-update."

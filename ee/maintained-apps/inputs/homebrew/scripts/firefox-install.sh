@@ -239,7 +239,7 @@ restore_firefox_session_once() {
 
 MOUNT_POINT=$(mktemp -d /tmp/dmg_mount_XXXXXX)
 attach_dmg "$INSTALLER_PATH" "$MOUNT_POINT" || exit 1
-if ! sudo cp -R "$MOUNT_POINT"/* "$TMPDIR"; then
+if ! cp -R "$MOUNT_POINT"/* "$TMPDIR"; then
 	detach_dmg "$MOUNT_POINT"
 	exit 1
 fi
@@ -248,16 +248,16 @@ FIREFOX_PROFILES=$(firefox_profiles_in_use 'org.mozilla.firefox')
 quit_and_track_application 'org.mozilla.firefox' || exit 1
 restore_firefox_session_once 'org.mozilla.firefox' "$FIREFOX_PROFILES"
 if [ -d "$APPDIR/Firefox.app" ]; then
-	sudo mv "$APPDIR/Firefox.app" "$TMPDIR/Firefox.app.bkp" || exit $?
+	mv "$APPDIR/Firefox.app" "$TMPDIR/Firefox.app.bkp" || exit $?
 fi
-if ! sudo cp -R "$TMPDIR/Firefox.app" "$APPDIR"; then
-	sudo rm -rf "$APPDIR/Firefox.app"
+if ! cp -R "$TMPDIR/Firefox.app" "$APPDIR"; then
+	rm -rf "$APPDIR/Firefox.app"
 	if [ -d "$TMPDIR/Firefox.app.bkp" ]; then
-		sudo mv "$TMPDIR/Firefox.app.bkp" "$APPDIR/Firefox.app"
+		mv "$TMPDIR/Firefox.app.bkp" "$APPDIR/Firefox.app"
 	fi
 	exit 1
 fi
-if ! sudo chown -R root:admin "$APPDIR/Firefox.app" || ! sudo chmod -R a+rX,a-st,ug+w,o-w "$APPDIR/Firefox.app"; then
+if ! chown -R root:admin "$APPDIR/Firefox.app" || ! chmod -R a+rX,a-st,ug+w,o-w "$APPDIR/Firefox.app"; then
 	echo "Failed to set ownership and permissions on Firefox.app; Firefox will prompt for its helper tool before it can update."
 fi
 
