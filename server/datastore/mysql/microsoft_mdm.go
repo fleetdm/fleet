@@ -43,6 +43,7 @@ func isWindowsHostConnectedToFleetMDM(ctx context.Context, q sqlx.QueryerContext
 	    JOIN hosts h ON h.uuid = mwe.host_uuid
 	    JOIN host_mdm hm ON hm.host_id = h.id
 	  WHERE h.id = %d
+	    AND h.uuid != ''
 	    AND mwe.device_state = '`+microsoft_mdm.MDMDeviceStateEnrolled+`'
 	    AND hm.enrolled = 1
 	    AND `+hostIsWindowsMDMOwner+` LIMIT 1
@@ -1354,6 +1355,7 @@ func (ds *Datastore) mdmWindowsInsertCommandForEnrollmentIDsDB(ctx context.Conte
 // getEnrollmentIDsByHostUUIDDB fetches enrollment IDs for a list of host UUIDs
 // using an indexed batch query. Returns the most recent enrollment per host.
 func (ds *Datastore) getEnrollmentIDsByHostUUIDDB(ctx context.Context, tx sqlx.ExtContext, hostUUIDs []string) ([]uint, error) {
+	hostUUIDs = withoutEmptyWindowsMDMIdentifiers(hostUUIDs)
 	var allIDs []uint
 	err := common_mysql.BatchProcessSimple(hostUUIDs, windowsMDMCommandQueueBatchSize, func(batch []string) error {
 		stmt, args, err := sqlx.In(
@@ -1373,6 +1375,15 @@ func (ds *Datastore) getEnrollmentIDsByHostUUIDDB(ctx context.Context, tx sqlx.E
 	return allIDs, err
 }
 
+// withoutEmptyWindowsMDMIdentifiers drops blank host UUIDs and device IDs: an unlinked enrollment has an empty host_uuid, so a blank
+// identifier would resolve to another device's enrollment.
+func withoutEmptyWindowsMDMIdentifiers(ids []string) []string {
+	if !slices.ContainsFunc(ids, isBlankHostUUID) {
+		return ids
+	}
+	return slices.DeleteFunc(slices.Clone(ids), isBlankHostUUID)
+}
+
 // getEnrollmentIDsByHostUUIDOrDeviceIDDB resolves each host UUID or MDM device ID to its latest enrollment (by created_at, then id),
 // skipping identifiers that match no enrollment. The result follows the order of the input.
 func (ds *Datastore) getEnrollmentIDsByHostUUIDOrDeviceIDDB(ctx context.Context, tx sqlx.ExtContext, hostUUIDsOrDeviceIDs []string) ([]uint, error) {
@@ -1383,6 +1394,7 @@ func (ds *Datastore) getEnrollmentIDsByHostUUIDOrDeviceIDDB(ctx context.Context,
 		CreatedAt   time.Time `db:"created_at"`
 	}
 
+	hostUUIDsOrDeviceIDs = withoutEmptyWindowsMDMIdentifiers(hostUUIDsOrDeviceIDs)
 	allIDs := make([]uint, 0, len(hostUUIDsOrDeviceIDs))
 	err := common_mysql.BatchProcessSimple(hostUUIDsOrDeviceIDs, windowsMDMCommandQueueBatchSize, func(batch []string) error {
 		stmt, args, err := sqlx.In(
@@ -4312,6 +4324,7 @@ var windowsRemoteWipeLocURIPattern = "%" + strings.TrimPrefix(syncml.FleetRemote
 // windowsHostsWithPendingRemoteWipeDB returns which of the hosts have a RemoteWipe command their device hasn't acknowledged.
 func windowsHostsWithPendingRemoteWipeDB(ctx context.Context, q sqlx.QueryerContext, hostUUIDs []string) (map[string]struct{}, error) {
 	pending := make(map[string]struct{})
+	hostUUIDs = withoutEmptyWindowsMDMIdentifiers(hostUUIDs)
 	if len(hostUUIDs) == 0 {
 		return pending, nil
 	}

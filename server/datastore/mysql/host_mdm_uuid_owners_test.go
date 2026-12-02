@@ -23,6 +23,7 @@ func TestWindowsMDMUUIDOwners(t *testing.T) {
 		fn   func(t *testing.T, ds *Datastore)
 	}{
 		{"Owners", testWindowsMDMUUIDOwners},
+		{"EmptyUUIDNeverMatchesUnlinkedEnrollment", testWindowsMDMEmptyUUIDNeverMatchesUnlinkedEnrollment},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -307,5 +308,79 @@ func testWindowsMDMUUIDOwners(t *testing.T, ds *Datastore) {
 		require.NoError(t, err)
 		require.Contains(t, removed, incoming.ID)
 		assert.Equal(t, new(formerTeam.ID), loadDevice(t, incomingDeviceID).DeletedHostTeamID)
+	})
+}
+
+// An unlinked enrollment has an empty host_uuid, so a host reporting an empty UUID must never be routed to it, for writes or reads.
+func testWindowsMDMEmptyUUIDNeverMatchesUnlinkedEnrollment(t *testing.T, ds *Datastore) {
+	ctx := t.Context()
+
+	// UUID columns ignore trailing spaces, so MySQL matches a whitespace-only UUID to the unlinked enrollment too.
+	blankHostUUIDs := []string{"", "   "}
+	hosts := make([]*fleet.Host, 0, len(blankHostUUIDs))
+	for _, hostUUID := range blankHostUUIDs {
+		name := "blank-uuid-" + uuid.NewString()
+		h := test.NewHost(t, ds, name, "10.0.0.1", name, hostUUID, time.Now(), test.WithPlatform("windows"))
+		require.NoError(t, ds.SetOrUpdateMDMData(ctx, h.ID, false, true, "https://example.com", false, fleet.WellKnownMDMFleet, "",
+			fleet.PersonalEnrollmentTypeNone))
+		hosts = append(hosts, h)
+	}
+	unlinkedDevice := insertWindowsEnrollment(t, ds, uuid.NewString(), "")
+
+	// The owner table never records an empty UUID; add one anyway so the checks below don't rely on that alone.
+	ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+		if _, err := q.ExecContext(ctx, `UPDATE mdm_windows_enrollments SET device_state = ? WHERE id = ?`,
+			microsoft_mdm.MDMDeviceStateEnrolled, unlinkedDevice.ID); err != nil {
+			return err
+		}
+		_, err := q.ExecContext(ctx, `INSERT INTO host_mdm_uuid_owners (host_uuid, mdm_platform, host_id, claimed_by)
+			VALUES ('', 'windows', ?, 'windows_link')`, hosts[0].ID)
+		return err
+	})
+
+	t.Run("connected and owner checks", func(t *testing.T) {
+		connectedByUUID, err := ds.AreHostsConnectedToFleetMDM(ctx, hosts)
+		require.NoError(t, err)
+		for _, h := range hosts {
+			connected, err := ds.IsHostConnectedToFleetMDM(ctx, h)
+			require.NoError(t, err)
+			assert.False(t, connected, "host UUID %q", h.UUID)
+			assert.False(t, connectedByUUID[h.UUID], "host UUID %q", h.UUID)
+
+			ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+				return claimWindowsMDMUUIDOwnerDB(ctx, q, h.UUID, h.ID, windowsMDMOwnerClaimedByLink)
+			})
+			ownerID, err := ds.GetWindowsMDMUUIDOwner(ctx, h.UUID)
+			require.NoError(t, err)
+			assert.Zero(t, ownerID, "host UUID %q", h.UUID)
+		}
+	})
+
+	t.Run("commands", func(t *testing.T) {
+		newCmd := func(locURI string) *fleet.MDMWindowsCommand {
+			return &fleet.MDMWindowsCommand{CommandUUID: uuid.NewString(), RawCommand: []byte("<Exec></Exec>"), TargetLocURI: locURI}
+		}
+		require.NoError(t, ds.MDMWindowsInsertCommandForHosts(ctx, blankHostUUIDs, newCmd("./test/uri")))
+		require.NoError(t, ds.MDMWindowsInsertCommandForHostUUIDs(ctx, blankHostUUIDs, newCmd("./test/uri")))
+		pending, err := ds.MDMWindowsGetPendingCommands(ctx, unlinkedDevice.ID)
+		require.NoError(t, err)
+		require.Empty(t, pending)
+
+		// Queued by device ID, as Fleet does before the enrollment is linked.
+		wipeCmd := newCmd(fleet.WindowsRemoteWipeLocURI(fleet.WindowsRemoteWipeProtected))
+		require.NoError(t, ds.MDMWindowsInsertCommandForHosts(ctx, []string{unlinkedDevice.MDMDeviceID}, wipeCmd))
+		pendingWipes, err := windowsHostsWithPendingRemoteWipeDB(ctx, ds.reader(ctx), blankHostUUIDs)
+		require.NoError(t, err)
+		assert.Empty(t, pendingWipes)
+		for _, h := range hosts {
+			cmds, _, meta, err := ds.ListMDMCommands(ctx, fleet.TeamFilter{User: test.UserAdmin}, &fleet.MDMCommandListOptions{
+				PerPage:         100,
+				IncludeMetadata: true,
+				Filters:         fleet.MDMCommandFilters{HostIdentifier: h.Hostname},
+			})
+			require.NoError(t, err)
+			assert.Empty(t, cmds, "host UUID %q", h.UUID)
+			assert.Equal(t, &fleet.PaginationMetadata{}, meta, "host UUID %q", h.UUID)
+		}
 	})
 }

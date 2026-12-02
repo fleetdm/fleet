@@ -273,7 +273,10 @@ WHERE ` + whereTeam
 		case fleet.ClassicMDMPlatform(h.Platform) == "darwin":
 			appleUUIDs = append(appleUUIDs, h.UUID)
 		case fleet.ClassicMDMPlatform(h.Platform) == "windows":
-			winUUIDs = append(winUUIDs, h.UUID)
+			// An unlinked Windows enrollment has host_uuid = '', which a blank UUID matches.
+			if !isBlankHostUUID(h.UUID) {
+				winUUIDs = append(winUUIDs, h.UUID)
+			}
 		case fleet.IsAndroidPlatform(h.Platform):
 			androidUUIDs = append(androidUUIDs, h.UUID)
 		}
@@ -445,7 +448,11 @@ WHERE c.host_uuid IN (?)`
 		params = append(params, androidParams...)
 	}
 	if len(branches) == 0 {
-		return []*fleet.MDMCommand{}, nil, nil, nil
+		var metaData *fleet.PaginationMetadata
+		if listOpts.IncludeMetadata {
+			metaData = &fleet.PaginationMetadata{HasPreviousResults: listOpts.Page > 0}
+		}
+		return []*fleet.MDMCommand{}, nil, metaData, nil
 	}
 
 	unionAll := strings.Join(branches, " UNION ALL ")
@@ -2543,6 +2550,7 @@ func (ds *Datastore) AreHostsConnectedToFleetMDM(ctx context.Context, hosts []*f
 	    JOIN hosts h ON h.uuid = mwe.host_uuid
 	    JOIN host_mdm hm ON hm.host_id = h.id
 	  WHERE mwe.host_uuid IN (?)
+	    AND mwe.host_uuid != ''
 	    AND mwe.device_state = '` + microsoft_mdm.MDMDeviceStateEnrolled + `'
 	    AND hm.enrolled = 1
 	    AND ` + hostIsWindowsMDMOwner + `

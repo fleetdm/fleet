@@ -2715,3 +2715,49 @@ func (s *integrationMDMTestSuite) TestWindowsESPHostRowsSharingUUID() {
 		})
 	}
 }
+
+// An unlinked Windows enrollment has an empty host_uuid, so a host that reported a blank hardware UUID must not match it.
+func (s *integrationMDMTestSuite) TestWindowsEmptyHostUUIDDoesNotMatchUnlinkedEnrollment() {
+	t := s.T()
+	ctx := t.Context()
+
+	emptyUUIDHost, err := s.ds.NewHost(ctx, &fleet.Host{
+		Hostname:      "empty-uuid-" + uuid.NewString(),
+		OsqueryHostID: new(uuid.NewString()),
+		NodeKey:       new(uuid.NewString()),
+		Platform:      "windows",
+	})
+	require.NoError(t, err)
+	require.NoError(t, s.ds.SetOrUpdateMDMData(ctx, emptyUUIDHost.ID, false, true, s.server.URL, false, fleet.WellKnownMDMFleet, "",
+		fleet.PersonalEnrollmentTypeNone))
+	unlinkedDevice := &fleet.MDMWindowsEnrolledDevice{
+		MDMDeviceID:    uuid.NewString(),
+		MDMHardwareID:  uuid.NewString(),
+		MDMDeviceState: microsoft_mdm.MDMDeviceStateEnrolled,
+		MDMDeviceType:  "CIMClient_Windows",
+		MDMEnrollType:  "ProgrammaticEnrollment",
+	}
+	require.NoError(t, s.ds.MDMWindowsInsertEnrolledDevice(ctx, unlinkedDevice))
+
+	s.Do("POST", fmt.Sprintf("/api/latest/fleet/hosts/%d/wipe", emptyUUIDHost.ID), nil, http.StatusUnprocessableEntity)
+	wipeCmd := base64.StdEncoding.EncodeToString([]byte(fmt.Sprintf(`<Exec><CmdID>%s</CmdID><Item><Target>
+		<LocURI>./Device/Vendor/MSFT/RemoteWipe/doWipeProtected</LocURI></Target><Data>1</Data></Item></Exec>`, uuid.NewString())))
+	for _, hostUUID := range []string{"", "   "} {
+		s.Do("POST", "/api/latest/fleet/commands/run", runMDMCommandRequest{Command: wipeCmd, HostUUIDs: []string{hostUUID}},
+			http.StatusUnprocessableEntity)
+	}
+
+	// Queued by device ID, as Fleet does before the enrollment is linked.
+	deviceCmd := &fleet.MDMWindowsCommand{
+		CommandUUID:  uuid.NewString(),
+		RawCommand:   []byte(`<Get><CmdID>1</CmdID><Item><Target><LocURI>./DevDetail/SwV</LocURI></Target></Item></Get>`),
+		TargetLocURI: "./DevDetail/SwV",
+	}
+	require.NoError(t, s.ds.MDMWindowsInsertCommandForHosts(ctx, []string{unlinkedDevice.MDMDeviceID}, deviceCmd))
+	var listResp listMDMCommandsResponse
+	s.DoJSON("GET", "/api/latest/fleet/commands", nil, http.StatusOK, &listResp, "host_identifier", emptyUUIDHost.Hostname)
+	assert.Empty(t, listResp.Results)
+	var resultsResp getMDMCommandResultsResponse
+	s.DoJSON("GET", "/api/latest/fleet/commands/results", nil, http.StatusOK, &resultsResp, "command_uuid", deviceCmd.CommandUUID)
+	assert.Empty(t, resultsResp.Results)
+}
