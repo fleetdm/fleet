@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "5.5.1",
+      "version": "5.6.0",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'com.nonstrict.Bezel-direct';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.nonstrict.Bezel-direct' AND version_compare(bundle_short_version, '5.5.1') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.nonstrict.Bezel-direct' AND version_compare(bundle_short_version, '5.6.0') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'com.nonstrict.Bezel-direct' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://download.nonstrict.eu/bezel/Bezel-5.5.1.zip",
+      "installer_url": "https://download.nonstrict.eu/bezel/Bezel-5.6.0.zip",
       "install_script_ref": "fb3191ad",
       "uninstall_script_ref": "991dbb1a",
-      "sha256": "439227ff7bbd8782f33f72e945d087f645af72b227bfb2a8a1461d2ce963d9dd",
+      "sha256": "614fad7ba57aec2e59b36c14e3838980f5c264b3d7e557c9f4bf08900d3a010c",
       "default_categories": [
         "Productivity"
       ]
