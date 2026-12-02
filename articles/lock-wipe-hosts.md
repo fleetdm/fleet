@@ -63,7 +63,7 @@ When the device enters lost mode, it rings and shows a **This device was reporte
 - **I found this device**: Silences the sound and shows your message, email address, and street address. From here, the finder can tap **Call owner** to call the `lostPhoneNumber`, or **Emergency** to place an emergency call.
 - **This is my device**: Prompts for the device PIN or password. Entering it unlocks the device and exits lost mode.
 
-If the end user recently exited lost mode, or the device's password was recently reset, Android may reject a new `START_LOST_MODE` command. The command result shows the `USER_EXIT_LOST_MODE_RECENTLY` or `RESET_PASSWORD_RECENTLY` status. A Fleet lock on an Android host counts as a password reset, so Android may reject `START_LOST_MODE` for a while after you lock the host.
+If the end user recently exited lost mode, or you recently reset the device's password, Android may reject a new `START_LOST_MODE` command. The command result shows the `USER_EXIT_LOST_MODE_RECENTLY` or `RESET_PASSWORD_RECENTLY` status.
 
 To take the device out of lost mode remotely, send the [`STOP_LOST_MODE`](https://developers.google.com/android/management/reference/rest/v1/enterprises.devices/issueCommand#CommandType.ENUM_VALUES.STOP_LOST_MODE) command the same way:
 
@@ -201,7 +201,7 @@ You can remotely clear the passcode on an iOS, iPadOS, or Android device to help
 
 The clear passcode activity will be logged in the host's activity feed.
 
-On an Android host, use Clear passcode to recover if the unlock PIN doesn't work, or if locking the host again failed. Clear passcode removes the PIN so the end user can set a new one. Fleet doesn't let you clear the passcode while a lock is pending, or lock the host while a clear passcode is pending.
+On an Android host, Fleet doesn't let you clear the passcode while a lock is pending, or lock the host while a clear passcode is pending.
 
 You can also clear the passcode using the [REST API](https://fleetdm.com/docs/rest-api/rest-api#clear-iosipados-host-passcode) or `fleetctl`:
 
