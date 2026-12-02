@@ -350,7 +350,7 @@ func hostEndUserMismatchError() error {
 func (svc *Service) verifyHostEndUserBinding(ctx context.Context, hostID uint, identity string) error {
 	mismatch := hostEndUserMismatchError()
 
-	// The host can report any user as its Entra join user, so an end user resting only on that is not an identity to bind to.
+	// Only an end user from a trusted source is an identity to bind to.
 	endUsers, _, err := fleet.GetEndUsersForIdentity(ctx, svc.ds, hostID)
 	if err != nil {
 		return ctxerr.Wrap(ctx, err, "getting end users for host end user binding")

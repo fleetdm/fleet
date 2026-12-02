@@ -2451,7 +2451,7 @@ func (params *AddHostsToTeamParams) WithBatchSize(batchSize uint) *AddHostsToTea
 	return params
 }
 
-// GetEndUserIdpFullName names the host's end user in activities, so a user the host only reported is left out.
+// GetEndUserIdpFullName names the host's end user in activities, so only an end user from a trusted source is used.
 func GetEndUserIdpFullName(ctx context.Context, ds Datastore, hostID uint) (string, error) {
 	endUsers, _, err := GetEndUsersForIdentity(ctx, ds, hostID)
 	if err != nil {
