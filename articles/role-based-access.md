@@ -42,7 +42,6 @@ The tables in this guide summarize what each role can do. To see more granular A
 | Create, edit, and delete reports                                                                                                           |          |            |            | ✅         | ✅    | ✅      |
 | View all reports and their results                                                                                                         | ✅       | ✅         | ✅         | ✅         | ✅    | ✅      |
 | Manage [report automations](https://fleetdm.com/guides/reports#schedule-a-report)                                                |          |            |            | ✅         | ✅    | ✅      |
-| Create, edit, view, and delete packs                                                                                                       |          |            |            | ✅         | ✅    | ✅      |
 | View all policies                                                                                                                          | ✅       | ✅         | ✅         | ✅         | ✅    | ✅      |
 | Run all policies                                                                                                                           |          | ✅         | ✅         | ✅         | ✅    |         |
 | Filter hosts using policies                                                                                                                | ✅       | ✅         | ✅         | ✅         | ✅    |         |
