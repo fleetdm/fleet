@@ -181,7 +181,7 @@ Deleting the host before the reset runs may hide the "Reset pending" badge, but 
 Unlock works differently on each platform:
 
 - **Linux**: The host reboots about 10 seconds after it unlocks, to restore the user interface. If the host loses connection to Fleet, the unlock may run again and reboot the host again.
-- **Android**: **View unlock PIN** appears once the host acknowledges the lock, unless the host re-enrolled since. The PIN is 6 digits unless the host's password policy requires more, like letters or a longer code. Viewing the PIN is logged as a `viewed_host_unlock_pin` activity, not `unlocked_host`. You can also get the PIN with `fleetctl mdm unlock` or the [REST API](https://fleetdm.com/docs/rest-api/rest-api#unlock-host).
+- **Android**: **View unlock PIN** appears once the host acknowledges the lock, unless the host re-enrolled since. The PIN is 6 digits unless the host's password policy requires more, like letters or a longer code. Viewing the PIN is logged as an `unlocked_host` activity. You can also get the PIN with `fleetctl mdm unlock` or the [REST API](https://fleetdm.com/docs/rest-api/rest-api#unlock-host).
 
 ### How to unlock offline iOS and iPadOS hosts
 
