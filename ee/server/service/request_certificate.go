@@ -350,11 +350,12 @@ func hostEndUserMismatchError() error {
 func (svc *Service) verifyHostEndUserBinding(ctx context.Context, hostID uint, identity string) error {
 	mismatch := hostEndUserMismatchError()
 
-	endUsers, err := fleet.GetEndUsers(ctx, svc.ds, hostID)
+	// The host can report any user as its Entra join user, so an end user resting only on that is not an identity to bind to.
+	endUsers, _, err := fleet.GetEndUsersForIdentity(ctx, svc.ds, hostID)
 	if err != nil {
 		return ctxerr.Wrap(ctx, err, "getting end users for host end user binding")
 	}
-	// GetEndUsers returns at most one record, the SCIM one where it exists and otherwise one built
+	// GetEndUsersForIdentity returns at most one record, the SCIM one where it exists and otherwise one built
 	// from device mapping, so index zero is the host's identity. Same shape as the Fleet variable
 	// expansion in certificate_templates.go and profile_variables.go.
 	if len(endUsers) == 0 || endUsers[0].IdpUserName == "" {

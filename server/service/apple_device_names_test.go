@@ -78,6 +78,15 @@ func TestResolveHostNameIDPVars(t *testing.T) {
 		require.NoError(t, err)
 		require.Contains(t, detail, "no IdP username for this host")
 	})
+
+	t.Run("device-reported IdP user fails with the username detail", func(t *testing.T) {
+		ds.ScimUserByHostIDFunc = func(_ context.Context, _ uint) (*fleet.ScimUser, error) {
+			return &fleet.ScimUser{ID: 1, UserName: "jdoe@corp.com", DeviceReportedHostLink: true}, nil
+		}
+		_, detail, err := resolveHostNameIDPVars(t.Context(), ds, "$FLEET_VAR_HOST_END_USER_IDP_USERNAME", 42)
+		require.NoError(t, err)
+		require.Contains(t, detail, "no IdP username for this host")
+	})
 }
 
 // TestReconcileHostDeviceNamesExpandsCustomHostVitals covers the per-host

@@ -243,16 +243,21 @@ func (ds *Datastore) ScimUserByHostID(ctx context.Context, hostID uint) (*fleet.
 // returns the ScimUser for the host, without emails and groups filled (only
 // the scim_users table attributes).
 func getScimUserLiteByHostID(ctx context.Context, q sqlx.QueryerContext, hostID uint) (*fleet.ScimUser, error) {
+	// Only the Entra join ingest links a host from that row, and the paths that supersede the row delete its link in the same transaction,
+	// so while the row exists the link rests on it. Read in this statement, not a separate one, so the flag describes the same link.
 	const query = `
 		SELECT
-			su.id, su.external_id, su.user_name, su.given_name, su.family_name, su.department, su.active, su.updated_at
+			su.id, su.external_id, su.user_name, su.given_name, su.family_name, su.department, su.active, su.updated_at,
+			EXISTS (
+				SELECT 1 FROM host_emails he WHERE he.host_id = host_scim_user.host_id AND he.source = ?
+			) AS device_reported_host_link
 		FROM scim_users su
 		JOIN host_scim_user ON su.id = host_scim_user.scim_user_id
 		WHERE host_scim_user.host_id = ?
 		ORDER BY su.id LIMIT 1
 	`
 	var user fleet.ScimUser
-	err := sqlx.GetContext(ctx, q, &user, query, hostID)
+	err := sqlx.GetContext(ctx, q, &user, query, fleet.DeviceMappingEntraJoin, hostID)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, notFound("scim user for host").WithID(hostID)

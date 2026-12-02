@@ -701,6 +701,15 @@ func TestReplaceCertificateVariables(t *testing.T) {
 		require.Contains(t, err.Error(), "does not have an IDP user")
 	})
 
+	t.Run("device-reported IDP user returns error", func(t *testing.T) {
+		ds.ScimUserByHostIDFunc = func(ctx context.Context, hostID uint) (*fleet.ScimUser, error) {
+			return &fleet.ScimUser{UserName: "jane@example.com", DeviceReportedHostLink: true}, nil
+		}
+		_, err := svc.replaceCertificateVariables(t.Context(), "CN=$FLEET_VAR_HOST_END_USER_IDP_USERNAME", host, nil, escapeDNValue)
+		require.Error(t, err)
+		require.Contains(t, err.Error(), "does not have an IDP user")
+	})
+
 	t.Run("missing groups returns error", func(t *testing.T) {
 		ds.ScimUserByHostIDFunc = func(ctx context.Context, hostID uint) (*fleet.ScimUser, error) {
 			return &fleet.ScimUser{UserName: "jane@example.com"}, nil

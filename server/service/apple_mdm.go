@@ -1488,7 +1488,7 @@ func (svc *MDMAppleDDMService) replaceDeclarationFleetVariables(
 		if err := hydrateHost(); err != nil {
 			return nil, err
 		}
-		users, err := fleet.GetEndUsers(ctx, svc.ds, hostLite.ID)
+		users, _, err := fleet.GetEndUsersForIdentity(ctx, svc.ds, hostLite.ID)
 		if err != nil {
 			return nil, fmt.Errorf("get end users for host: %w", err)
 		}

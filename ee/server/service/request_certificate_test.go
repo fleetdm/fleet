@@ -1119,6 +1119,49 @@ func TestRequestCertificate(t *testing.T) {
 		require.Nil(t, cert)
 	})
 
+	// A host can report any user as its Entra join user, so neither the SCIM link that report creates nor
+	// the mapping row behind it is an identity to bind to.
+	t.Run("Request a certificate - host binding on, a device-reported end user is rejected", func(t *testing.T) {
+		cases := []struct {
+			name     string
+			scimUser *fleet.ScimUser
+			mapping  *fleet.HostDeviceMapping
+		}{
+			{
+				name:     "SCIM user linked from the Entra join user",
+				scimUser: &fleet.ScimUser{UserName: "fleetie@example.com", DeviceReportedHostLink: true},
+				mapping:  &fleet.HostDeviceMapping{Email: "fleetie@example.com", Source: fleet.DeviceMappingMDMIdpAccounts, DeviceReported: true},
+			},
+			{
+				name:    "Entra join mapping without a SCIM user",
+				mapping: &fleet.HostDeviceMapping{Email: "fleetie@example.com", Source: fleet.DeviceMappingMDMIdpAccounts, DeviceReported: true},
+			},
+		}
+		for _, c := range cases {
+			t.Run(c.name, func(t *testing.T) {
+				svc, ds, ctx := deviceSetup(t, new(uint(1)))
+				if c.scimUser != nil {
+					ds.ScimUserByHostIDFunc = func(ctx context.Context, hostID uint) (*fleet.ScimUser, error) {
+						return c.scimUser, nil
+					}
+				}
+				ds.ListHostDeviceMappingFunc = func(ctx context.Context, hostID uint) ([]*fleet.HostDeviceMapping, error) {
+					mapping := *c.mapping
+					mapping.HostID = hostID
+					return []*fleet.HostDeviceMapping{&mapping}, nil
+				}
+
+				cert, err := svc.RequestCertificate(ctx, fleet.RequestCertificatePayload{
+					ID:  hydrantCA.ID,
+					CSR: goodCSR,
+				})
+				require.ErrorContains(t, err, "does not match the end user identity recorded for this host")
+				require.Nil(t, cert)
+				require.Zero(t, hydrantSimpleEnrollCalls.Load())
+			})
+		}
+	})
+
 	t.Run("Request a certificate - host binding on, both controls apply", func(t *testing.T) {
 		svc, ds, ctx := deviceSetup(t, new(uint(1)))
 		setAllowlist(t, introspectURL, "test-client-id")
