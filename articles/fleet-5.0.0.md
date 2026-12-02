@@ -20,7 +20,7 @@ Fleet 5 includes breaking changes. Please review [Upgrade to Fleet 5](https://fl
 
 IT admins can now generate configuration profiles, policies, reports, and more with Fleet's AI skill. Use it in Claude, Codex, or Copilot, or from Slack and Microsoft Teams. New GitOps repos get the skill out of the box with `fleetctl new`.
 
-Learn how in the [Claude Code guide](https://fleetdm.com/guides/use-claude-code-with-fleet) and the [Claude in Slack and Teams guide](https://fleetdm.com/guides/claude-in-slack-and-teams).
+Learn how in the [guide](https://fleetdm.com/guides/connect-your-ai-tool-to-fleet).
 
 GitHub issue: [#54907](https://github.com/fleetdm/fleet/issues/54907)
 
