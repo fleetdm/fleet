@@ -118,7 +118,6 @@ If other installed packages need a blocked package, the script skips it and list
 ## Run automatically with policies
 
 > **Note:** If your fleet has Linux hosts that don't use dnf5, create the `Hosts with dnf` label first. See [Fleets with other Linux distributions](https://fleetdm.com/guides/block-dnf-packages-on-fedora#fleets-with-other-linux-distributions).
-> 
 Add two policies that run the scripts when a host fails them. The first puts the blocking files back if either is missing. The second removes blocked packages, including ones installed before you added the block. It reads the names from `/etc/dnf/blocked-packages.txt`, so you don't need to edit it when the list changes.
 
 1. In Fleet, go to **Policies**, select your fleet, and select **Add policy**.
