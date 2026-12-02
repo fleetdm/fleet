@@ -1442,7 +1442,7 @@ Can be configured for "All fleets" (`org_settings`). Use API to configure Jira f
 #### zendesk
 
 - `url` is the URL of your Zendesk (default: `""`)
-- `username` is the username of your Zendesk account (default: `""`).
+- `email` is the email address of your Zendesk account (default: `""`).
 - `api_token` is the Zendesk API token (default: `""`).
 - `group_id`is found by selecting **Admin > People > Groups** in Zendesk. Find your group and select it. The group ID will appear in the search field.
 
