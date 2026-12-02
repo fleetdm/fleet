@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "3.102",
+      "version": "3.104",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'com.knollsoft.Hookshot';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.knollsoft.Hookshot' AND version_compare(bundle_short_version, '3.102') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.knollsoft.Hookshot' AND version_compare(bundle_short_version, '3.104') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'com.knollsoft.Hookshot' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://rectangleapp.com/pro/downloads/Rectangle%20Pro%203.102.dmg",
+      "installer_url": "https://rectangleapp.com/pro/downloads/Rectangle%20Pro%203.104.dmg",
       "install_script_ref": "e15d8af8",
       "uninstall_script_ref": "e37f797c",
-      "sha256": "25008349bf0339a60303a52a821ca6107b71cfa23df43a3c5b84e02283444619",
+      "sha256": "5a4d08bdfb2902d7d0274e46067166708e806f165f49a1faa4cb3dc9859fadc9",
       "default_categories": [
         "Productivity"
       ]

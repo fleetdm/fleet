@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "5.0.0",
+      "version": "5.0.1",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'com.beavernotes.beaver-notes';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE (bundle_identifier = 'com.danielerolli.beaver-notes' AND path = '/Applications/Beaver Notes.app') OR (bundle_identifier = 'com.beavernotes.beaver-notes' AND version_compare(bundle_short_version, '5.0.0') < 0));",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE (bundle_identifier = 'com.danielerolli.beaver-notes' AND path = '/Applications/Beaver Notes.app') OR (bundle_identifier = 'com.beavernotes.beaver-notes' AND version_compare(bundle_short_version, '5.0.1') < 0));",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier IN ('com.beavernotes.beaver-notes', 'com.danielerolli.beaver-notes') AND a.bundle_executable != '');"
       },
-      "installer_url": "https://github.com/Beaver-Notes/Beaver-Notes/releases/download/v5.0.0/Beaver.Notes_5.0.0_universal.dmg",
+      "installer_url": "https://github.com/Beaver-Notes/Beaver-Notes/releases/download/v5.0.1/Beaver.Notes_5.0.1_universal.dmg",
       "install_script_ref": "c2de3cd5",
       "uninstall_script_ref": "02a8e7b7",
-      "sha256": "eb467931d8873d19b949e85dddb81fcf58f628273fe85caf796dcd91eca37194",
+      "sha256": "689eabc198121d61fe0b4f4d35d7ea77e9f67ad198242fec5ea750e153bb8e27",
       "default_categories": [
         "Productivity"
       ]
