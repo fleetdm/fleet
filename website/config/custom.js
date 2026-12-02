@@ -268,6 +268,7 @@ module.exports.custom = {
     // Website (fleetdm.com)
     'website': ['mikermcneil', 'eashaw'],// (default for website)
     'website/views': ['eashaw', 'mike-j-thomas'],
+    'website/views/emails/newsletter': ['eashaw', 'mike-j-thomas', 'allenhouchins'],
     'website/generators': 'eashaw',
     'website/assets': 'eashaw',
     'website/assets/js/pages': ['eashaw','mike-j-thomas'],
