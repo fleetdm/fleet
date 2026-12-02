@@ -2917,6 +2917,8 @@ func (ds *Datastore) getLatestUpcomingInstall(ctx context.Context, hostID, insta
 SELECT
 	execution_id,
 	'pending_install' AS status,
+	'pending_install' AS execution_status,
+	created_at,
 	updated_at,
 	payload->'$.override_pre_install_query' IS TRUE AS override_pre_install_query
 FROM
@@ -2945,6 +2947,8 @@ func (ds *Datastore) getLatestPastInstall(ctx context.Context, hostID, installer
 SELECT
 	execution_id,
 	status,
+	execution_status,
+	created_at,
 	updated_at,
 	override_pre_install_query
 FROM

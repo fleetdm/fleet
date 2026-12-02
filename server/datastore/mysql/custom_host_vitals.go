@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/fleetdm/fleet/v4/server/contexts/ctxerr"
 	"github.com/fleetdm/fleet/v4/server/fleet"
@@ -22,9 +23,10 @@ var customHostVitalAllowedOrderKeys = common_mysql.OrderKeyAllowlist{
 }
 
 func (ds *Datastore) CreateCustomHostVital(ctx context.Context, name string) (fleet.CustomHostVital, error) {
+	now := time.Now().UTC().Truncate(time.Microsecond)
 	res, err := ds.writer(ctx).ExecContext(ctx,
-		`INSERT INTO custom_host_vitals (name) VALUES (?)`,
-		name,
+		`INSERT INTO custom_host_vitals (name, created_at, updated_at) VALUES (?, ?, ?)`,
+		name, now, now,
 	)
 	if err != nil {
 		if IsDuplicate(err) {
@@ -33,7 +35,8 @@ func (ds *Datastore) CreateCustomHostVital(ctx context.Context, name string) (fl
 		return fleet.CustomHostVital{}, ctxerr.Wrap(ctx, err, "insert custom host vital")
 	}
 	id, _ := res.LastInsertId()
-	return fleet.CustomHostVital{ID: uint(id), Name: name}, nil //nolint:gosec // dismiss G115
+	ts := now.Format(time.RFC3339Nano)
+	return fleet.CustomHostVital{ID: uint(id), Name: name, CreatedAt: ts, UpdatedAt: ts}, nil //nolint:gosec // dismiss G115
 }
 
 func (ds *Datastore) ListCustomHostVitals(ctx context.Context, opt fleet.ListOptions) (
@@ -82,7 +85,7 @@ func (ds *Datastore) ListCustomHostVitals(ctx context.Context, opt fleet.ListOpt
 }
 
 func (ds *Datastore) UpdateCustomHostVital(ctx context.Context, id uint, name string) (fleet.CustomHostVital, error) {
-	res, err := ds.writer(ctx).ExecContext(ctx,
+	_, err := ds.writer(ctx).ExecContext(ctx,
 		`UPDATE custom_host_vitals SET name = ? WHERE id = ?`,
 		name, id,
 	)
@@ -92,22 +95,12 @@ func (ds *Datastore) UpdateCustomHostVital(ctx context.Context, id uint, name st
 		}
 		return fleet.CustomHostVital{}, ctxerr.Wrap(ctx, err, "update custom host vital")
 	}
-	affected, _ := res.RowsAffected()
-	if affected == 0 {
-		// No rows affected can mean the id was not found, or the name is unchanged.
-		// Distinguish the two so a no-op rename doesn't surface as NotFound.
-		// Check on the writer: the UPDATE above targeted the primary, so a replica
-		// lagging behind it could otherwise report a false NotFound.
-		var exists bool
-		if err := sqlx.GetContext(ctx, ds.writer(ctx), &exists,
-			`SELECT 1 FROM custom_host_vitals WHERE id = ?`, id); err != nil {
-			if err == sql.ErrNoRows {
-				return fleet.CustomHostVital{}, ctxerr.Wrap(ctx, notFound("CustomHostVital").WithID(id))
-			}
-			return fleet.CustomHostVital{}, ctxerr.Wrap(ctx, err, "check custom host vital exists")
-		}
-	}
-	return fleet.CustomHostVital{ID: id, Name: name}, nil
+	// No rows affected can mean the id was not found, or the name is unchanged,
+	// so the read-back decides NotFound rather than RowsAffected; that way a
+	// no-op rename doesn't surface as NotFound. Read from the writer: the UPDATE
+	// above targeted the primary, so a replica lagging behind it could
+	// otherwise report a false NotFound.
+	return getCustomHostVitalDB(ctx, ds.writer(ctx), id)
 }
 
 func (ds *Datastore) DeleteCustomHostVital(ctx context.Context, id uint) (name string, err error) {
@@ -827,4 +820,16 @@ func (ds *Datastore) UpsertCustomHostVitals(ctx context.Context, vitals []fleet.
 		return nil, nil, err
 	}
 	return created, deleted, nil
+}
+
+func getCustomHostVitalDB(ctx context.Context, q sqlx.QueryerContext, id uint) (fleet.CustomHostVital, error) {
+	var vital fleet.CustomHostVital
+	if err := sqlx.GetContext(ctx, q, &vital,
+		`SELECT id, name, created_at, updated_at FROM custom_host_vitals WHERE id = ?`, id); err != nil {
+		if err == sql.ErrNoRows {
+			return fleet.CustomHostVital{}, ctxerr.Wrap(ctx, notFound("CustomHostVital").WithID(id))
+		}
+		return fleet.CustomHostVital{}, ctxerr.Wrap(ctx, err, "get custom host vital")
+	}
+	return vital, nil
 }

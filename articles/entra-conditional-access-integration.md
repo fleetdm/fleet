@@ -181,9 +181,10 @@ The `AppAllowList` entry lets fleetd ask Entra for a token that proves the host'
 
 Next, add policies in Fleet that will determine whether a device is marked as "compliant" or "not compliant" in Entra.
 
-Head to **Policies > Automations > Conditional access**.
-1. Make sure the feature is enabled for the fleet.
-2. Select the policies you want enforce conditional access with.
+Head to **Policies** and select the fleet that you want to enable conditional access for.
+
+1. Click **Manage automations**, turn on **Conditional access**, and click **Save**.
+2. For each policy you want to enforce conditional access with, click its **Automation** column, select **Conditional access** from the **Automation** dropdown, and click **Save**.
 
 ## Step 6: Add Entra policies
 

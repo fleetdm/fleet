@@ -34,10 +34,10 @@
 // Assertions are substring-only by design.  Anything cleverer would be a validator, and the design
 // decision for this generator was that there isn't one -- the CANARY cases are written as exact
 // substrings so this can stay dumb.  Properties that genuinely can't be checked this way (one dict
-// per payload domain, distinct PayloadUUIDs, single-line CDATA, a DDM Identifier's relationship to
-// its Type) are noted on the case in `readByEye` and stay a human read.  `mustStartWith` and
-// `mustMatch` are the two exceptions, for a property of where the profile starts and for values
-// that are random per generation.  Both are compared against the whitespace-stripped profile too.
+// per payload domain, distinct PayloadUUIDs, single-line CDATA) are noted on the case in `readByEye`
+// and stay a human read.  `mustStartWith` and `mustMatch` are the two exceptions, for a property of
+// where the profile starts and for values that are random per generation.  Both are compared against
+// the whitespace-stripped profile too.
 const TEST_CASES = [
 
   //  ╔═╗╔═╗╔═╗
@@ -1402,7 +1402,6 @@ const TEST_CASES = [
     instructions: 'Require a 10-character alphanumeric passcode and lock the device after 10 failed attempts.',
     // MaximumFailedAttempts accepts 2-11, so 10 is in range: the assertion below is what catches it
     // being clamped or rewritten.
-    readByEye: 'Identifier must not be a copy of Type, and must be 64 bytes or fewer.',
     expect: {
       mustContain: ['com.apple.configuration.passcode.settings', 'RequireAlphanumericPasscode', '"MinimumLength":10', '"MaximumFailedAttempts":10'],
       mustNotContain: ['requirePasscode', 'forcePIN', 'minLength']
@@ -2161,6 +2160,23 @@ function checkExpectations(expectations, generatedProfile, profileType, forFleet
     }
     if(forFleet && /<Exec\b/.test(outsideCdata)) {
       failures.push('contains an <Exec> command, which Fleet rejects');
+    }
+  }
+  // Apple's DeclarationBase caps Identifier at 64 bytes, and the device rejects a longer one at delivery.
+  if(profileType === 'ddm') {
+    let declaration;
+    try {
+      declaration = JSON.parse(generatedProfile.profile);
+    } catch (unusedErr) {
+      declaration = undefined;
+    }
+    let identifier = _.isPlainObject(declaration) ? declaration.Identifier : undefined;
+    if(!_.isString(identifier) || identifier === '') {
+      failures.push('has no Identifier');
+    } else if(Buffer.byteLength(identifier, 'utf8') > 64) {
+      failures.push(`Identifier is ${Buffer.byteLength(identifier, 'utf8')} bytes, over the 64 Apple allows: ${JSON.stringify(identifier)}`);
+    } else if(identifier === declaration.Type) {
+      failures.push('Identifier is a copy of Type');
     }
   }
   if(profileType === 'ddm' && forFleet && _.contains(String(generatedProfile.profile), 'AssetReference')) {

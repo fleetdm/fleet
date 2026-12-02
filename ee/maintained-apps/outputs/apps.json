@@ -4972,13 +4972,6 @@
       "description": "kitty is a fast, feature-rich, GPU-based terminal emulator."
     },
     {
-      "name": "Klokki",
-      "slug": "klokki/darwin",
-      "platform": "darwin",
-      "unique_identifier": "com.klokki.macos",
-      "description": "Klokki is an automatic time-tracking solution."
-    },
-    {
       "name": "KNIME Analytics Platform",
       "slug": "knime/darwin",
       "platform": "darwin",
