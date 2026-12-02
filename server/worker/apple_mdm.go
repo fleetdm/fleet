@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/fleetdm/fleet/v4/pkg/fleetdbase"
+	"github.com/fleetdm/fleet/v4/server/contexts/ctxdb"
 	"github.com/fleetdm/fleet/v4/server/contexts/ctxerr"
 	"github.com/fleetdm/fleet/v4/server/contexts/license"
 	"github.com/fleetdm/fleet/v4/server/fleet"
@@ -515,12 +516,24 @@ func (a *AppleMDM) runPostDEPReleaseDevice(ctx context.Context, args appleMDMArg
 			continue
 		}
 
-		res, err := a.Datastore.GetMDMAppleCommandResults(ctx, cmdUUID, args.HostUUID)
+		// primary, so replica lag can't make a just-queued command look removed
+		res, err := a.Datastore.GetMDMAppleCommandResults(ctxdb.RequirePrimary(ctx, true), cmdUUID, args.HostUUID)
 		if err != nil {
 			return ctxerr.Wrap(ctx, err, "failed to get MDM command results")
 		}
 
-		var completed bool
+		// A queued command always returns a row ("Pending" until answered). No
+		// rows means it was removed from the queue unanswered (e.g. the profiles
+		// reconciler dropped the install of a profile that no longer applies),
+		// so the device will never answer it and it must not hold the release.
+		completed := len(res) == 0
+		if completed {
+			a.Log.DebugContext(
+				ctx,
+				fmt.Sprintf("command %s is no longer queued for the host", cmdUUID),
+				"task", "runPostDEPReleaseDevice",
+			)
+		}
 		for _, r := range res {
 			if r.Status == fleet.MDMAppleStatusNotNow {
 				notNowCmdUUIDs[cmdUUID] = ""
