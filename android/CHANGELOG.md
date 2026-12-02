@@ -1,3 +1,8 @@
+## Android agent 1.7.0 (Dec 02, 2026)
+
+* Made Android certificate enrollment error messages easier to understand.
+* Stopped the Android agent from writing SCEP enrollment secrets to the device logs. The certificate template's SCEP challenge and Fleet challenge are now redacted in logcat, in the on-device error log, and in certificate status details reported to Fleet.
+
 ## Android agent 1.6.0 (May 19, 2026)
 
 * Added subject alternative name (SAN) support to SCEP certificate requests on Android. When a certificate template carries a `subject_alternative_name` value, the agent now includes a non-critical SAN extension on the PKCS#10 CSR, supporting `DNS`, `EMAIL`, `URI`, `IP`, and `UPN` (Microsoft otherName, OID 1.3.6.1.4.1.311.20.2.3) attribute types.
