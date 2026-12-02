@@ -1,6 +1,7 @@
 package apple_mdm
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -10,7 +11,7 @@ import (
 	"github.com/fleetdm/fleet/v4/server/fleet"
 	"github.com/fleetdm/fleet/v4/server/mdm/profiles"
 	"github.com/fleetdm/fleet/v4/server/variables"
-	"howett.net/plist"
+	"github.com/micromdm/plist"
 )
 
 // ErrUnresolvableAppConfigVar signals that one of the $FLEET_VAR_* tokens
@@ -289,7 +290,7 @@ func commandOptionsFromUserConfiguration(hostPlatform string, userConfiguration 
 	}
 
 	var root map[string]any
-	_, err := plist.Unmarshal(userConfiguration, &root)
+	err := plist.NewXMLDecoder(bytes.NewReader(userConfiguration)).Decode(&root)
 	if err != nil {
 		return commandOptions{}, fmt.Errorf("parse user configuration: %w", err)
 	}
@@ -347,7 +348,7 @@ func commandOptionsFromUserConfiguration(hostPlatform string, userConfiguration 
 }
 
 func marshalPlistDict(dict map[string]any) ([]byte, error) {
-	marshaled, err := plist.MarshalIndent(dict, plist.XMLFormat, "  ")
+	marshaled, err := plist.MarshalIndent(dict, "  ")
 	if err != nil {
 		return nil, err
 	}

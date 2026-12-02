@@ -371,18 +371,15 @@ func TestBuildInstallApplicationCommand_UserConfiguration(t *testing.T) {
 		userConfiguration     string
 		expectedConfiguration string
 	}{
-		{"user configuration with text directly inside the dict", `<dict>blablabla</dict>`, `<dict></dict>`},
-		{"user configuration with text before the dict", `text<dict/>`, `<dict></dict>`},
-		{"user configuration with text after the last value in the dict", `<dict><key>a</key><string>x</string>trailing</dict>`, `<dict><key>a</key><string>x</string></dict>`},
-		{"user configuration with text directly inside an array", `<dict><key>a</key><array>junk</array></dict>`, `<dict><key>a</key><array></array></dict>`},
-		{"user configuration with an empty plist element", `<plist></plist>`, `<dict></dict>`},
 		{"user configuration with two dicts inside the plist element", `<plist><dict/><dict/></plist>`, `<dict></dict>`},
 		{"user configuration with text after the dict", `<dict/>trailing`, `<dict></dict>`},
 		{"user configuration with two root dicts", `<dict/><dict/>`, `<dict></dict>`},
 		{"user configuration with two keys in a row", `<dict><key>a</key><key>b</key><string>x</string></dict>`, `<dict><key>b</key><string>x</string></dict>`},
 		{"user configuration with text inside a true element", `<dict><key>a</key><true>yes</true></dict>`, `<dict><key>a</key><true/></dict>`},
-		{"user configuration with an element inside a key", `<dict><key>a<b/></key><string/></dict>`, `<dict><key>a</key><string/></dict>`},
+		{"user configuration with an element inside a key", `<dict><key>a<b/></key><string/></dict>`, `<dict><key>a</key><string></string></dict>`},
 		{"user configuration with an element inside a string", `<dict><key>a</key><string>x<b/></string></dict>`, `<dict><key>a</key><string>x</string></dict>`},
+		{"user configuration with a key and no value", `<dict><key>a</key></dict>`, `<dict></dict>`},
+		{"user configuration with a nested key and no value", `<dict><key>a</key><dict><key>b</key></dict></dict>`, `<dict><key>a</key><dict></dict></dict>`},
 	}
 	for _, c := range malformedCases {
 		t.Run(c.name, func(t *testing.T) {
@@ -405,8 +402,11 @@ func TestBuildInstallApplicationCommand_UserConfiguration(t *testing.T) {
 	}{
 		{"user configuration with an array root", `<array/>`},
 		{"user configuration with data that isn't base64", `<dict><key>a</key><data>!!!</data></dict>`},
-		{"user configuration with a key and no value", `<dict><key>a</key></dict>`},
-		{"user configuration with a nested key and no value", `<dict><key>a</key><dict><key>b</key></dict></dict>`},
+		{"user configuration with text directly inside the dict", `<dict>blablabla</dict>`},
+		{"user configuration with text before the dict", `text<dict/>`},
+		{"user configuration with text after the last value in the dict", `<dict><key>a</key><string>x</string>trailing</dict>`},
+		{"user configuration with text directly inside an array", `<dict><key>a</key><array>junk</array></dict>`},
+		{"user configuration with an empty plist element", `<plist></plist>`},
 	}
 	for _, c := range unparseableCases {
 		t.Run(c.name, func(t *testing.T) {

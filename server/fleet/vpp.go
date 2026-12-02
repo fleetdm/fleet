@@ -1,6 +1,7 @@
 package fleet
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -9,7 +10,7 @@ import (
 	"time"
 
 	"github.com/fleetdm/fleet/v4/server/variables"
-	"howett.net/plist"
+	"github.com/micromdm/plist"
 )
 
 type VPPAppID struct {
@@ -333,15 +334,12 @@ func ValidateAppleAppConfiguration(config []byte) error {
 		return nil
 	}
 
-	var root map[string]any
-	format, err := plist.Unmarshal(config, &root)
-	if err != nil {
-		return NewInvalidArgumentError("configuration", "The configuration isn't valid XML.")
-	}
 	// Apple's MDM InstallApplication only accepts XML plist for the
 	// Configuration dict; reject binary, OpenStep and GNUStep formats up front
 	// so admins don't get surprised when devices reject the install.
-	if format != plist.XMLFormat {
+	var root map[string]any
+	err := plist.NewXMLDecoder(bytes.NewReader(config)).Decode(&root)
+	if err != nil {
 		return NewInvalidArgumentError("configuration", "The configuration isn't valid XML.")
 	}
 
