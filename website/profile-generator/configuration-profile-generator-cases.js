@@ -905,6 +905,27 @@ const TEST_CASES = [
     }
   },
   {
+    id: 'mobileconfig-explicit-content-and-movie-rating',
+    profileType: 'mobileconfig',
+    instructions: 'Block explicit music, podcasts, and books, and set movie ratings to PG-13 for US iPhones',
+    // allowExplicitContent already hides explicit podcasts, while allowPodcasts and allowBookstore turn off
+    // the whole app or store.  Ratings are numbers only Apple's list explains: 300 is PG-13, 500 is NC-17.
+    expect: {
+      mustContain: ['com.apple.applicationaccess', '<key>allowExplicitContent</key><false/>', '<key>allowBookstoreErotica</key><false/>', '<key>ratingMovies</key><integer>300</integer>'],
+      mustNotContain: ['<key>allowPodcasts</key><false/>', '<key>allowBookstore</key><false/>']
+    }
+  },
+  {
+    id: 'mobileconfig-tv-rating',
+    profileType: 'mobileconfig',
+    instructions: 'Only allow TV shows rated TV-14 or lower on iPads.',
+    // The same number means a different rating per key: 500 is TV-14 for TV shows and NC-17 for movies.
+    expect: {
+      mustContain: ['com.apple.applicationaccess', '<key>ratingTVShows</key><integer>500</integer>'],
+      mustNotContain: ['<key>ratingMovies</key>']
+    }
+  },
+  {
     id: 'mobileconfig-disable-guest-account',
     profileType: 'mobileconfig',
     instructions: 'Disable the guest account on the Mac.',
