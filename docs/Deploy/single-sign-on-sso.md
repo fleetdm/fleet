@@ -128,19 +128,46 @@ Fleet can be configured to use authentik as an identity provider. To continue, y
     - For **Name**, enter "Fleet".
     - For **Authorization flow**, choose `default-provider-authorization-implicit-consent (Authorize Application)`.
     - In the **Protocol settings** section, configure the following:
-      - For **Assertion Consumer Service URL** depends on which connection you're configuring:
-     - For Fleet users, use `https://<your_fleet_url>/api/v1/fleet/sso/callback`
-     - If you're configuring [Require IdP authentication](https://fleetdm.com/guides/setup-experience#require-idp-authentication), use `https://<your_fleet_url>/api/v1/fleet/mdm/sso/callback`
-      - For **Issuer**, use `authentik`.
-      - For **Service Provider Binding**, choose `Post`.
+      - The **Assertion Consumer Service URL** depends on which connection you're configuring:
+        - For Fleet users, use `https://<your_fleet_url>/api/v1/fleet/sso/callback`.
+        - If you're configuring [Require IdP authentication](https://fleetdm.com/guides/setup-experience#require-idp-authentication), use `https://<your_fleet_url>/api/v1/fleet/mdm/sso/callback`.
       - For **audience**, use `https://<your_fleet_url>`.
     - In the **Advanced protocol settings** section, configure the following:
       - Choose a signing certificate and enable **Sign assertions** and **Sign responses**.
       - For **NameID Property Mapping**, choose `default SAML Mapping: Email`.
+      - For **EntityID/Issuer override**, use `authentik`.
+      - For **Service Provider Binding**, choose `Post`.
     - Click **Next**.
     - Continue to the **Review and Submit Application** page and click **Submit**.
 5. Navigate to **Applications -> Providers** and click on the Fleet provider you just created.
     - In the **Related objects** section, click **Copy Metadata URL** and paste the URL to a text editor for later use.
+6. To assign Fleet roles from authentik groups, follow the steps in [Map authentik groups to Fleet roles](#map-authentik-groups-to-fleet-roles-optional). Otherwise, proceed to [Fleet configuration](#fleet-configuration).
+
+### Map authentik groups to Fleet roles (optional)
+
+*Available in Fleet Premium.*
+
+To set a user's Fleet role from their authentik group when they sign in, send the `FLEET_JIT_USER_ROLE_GLOBAL` attribute. This requires **Create user and sync permissions on login** to be turned on in Fleet. Learn more about [just-in-time (JIT) user provisioning](#just-in-time-jit-user-provisioning).
+
+1. In the authentik **Admin interface**, navigate to **Directory -> Groups** and create a group for each role you want to assign (for example, "Fleet Admins" and "Fleet Maintainers"). Add users to these groups.
+2. Navigate to **Customization -> Property Mappings** and click **Create**.
+3. Choose **SAML Provider Mapping** and click **Next**.
+4. Configure the mapping:
+    - For **Name**, enter "Fleet global role".
+    - For **SAML Attribute Name**, enter `FLEET_JIT_USER_ROLE_GLOBAL`.
+    - For **Expression**, enter the following, and click **Finish**:
+
+    ```python
+    if ak_is_group_member(request.user, name="Fleet Admins"):
+        return "admin"
+    if ak_is_group_member(request.user, name="Fleet Maintainers"):
+        return "maintainer"
+    return "observer"
+    ```
+
+5. Navigate to **Applications -> Providers**, click **Edit** on the Fleet provider, and in **Advanced protocol settings**, add the following to **Property Mappings**:
+    - **Fleet global role**
+    - `authentik default SAML Mapping: Name`, so that Fleet receives the user's full name.
 6. Proceed to [Fleet configuration](#fleet-configuration).
 
 
