@@ -128,7 +128,10 @@ window, from the Fleet server log group (CloudWatch Logs Insights):
   started more than 1h before the window is not measured.
 - A job or run still going at the window end is recorded as `unfinished_s`, a lower bound
   (time from its start to the window end). One cut short because its container went away
-  (another container picked up the schedule later) counts as `interrupted`.
+  (another container picked up the schedule later) counts as `interrupted`. A container
+  killed without logging (OOM, SIGKILL during an upgrade) whose schedule no other container
+  had picked up by the window end still reads as running, so it can show a false
+  "still running" WARN and an ungraded `≥` delta.
 - `interval_s` is the schedule's interval, read from Fleet's `pending job might still be
   running, wait <interval>` / `exceeded schedule interval (<interval>)` lines or the
   vulnerabilities job's `periodicity` field, or else the shortest gap between run starts.
@@ -154,8 +157,10 @@ Caveats:
 - When nothing is found the run still completes: the cron keys are `{}` and
   `cron_collection.status` says why — `no_data` (no cron lines in the window),
   `query_failed`, `parse_failed`, or `no_log_group`. The synopsis prints "No cron data".
-- Logs Insights scans the whole window plus the 1h lookback, then the window again for the
-  interval lines. At 100k hosts with debug logging that is roughly 9 GB per hour of window.
+- Logs Insights scans the whole window plus the 1h lookback twice: once for the cron lines
+  and once for the interval lines. At 100k hosts with debug logging that is roughly 9 GB per
+  hour of range per scan. A query still running after ~5 minutes is stopped and counted in
+  `failed_queries`.
   Results are capped at 10,000 rows per query, so the range is queried in 1h chunks and a
   chunk that still overflows is split; `truncated: true` means some events were still lost.
   Two events on either side of a failed or truncated range are never paired into a

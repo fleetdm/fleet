@@ -320,6 +320,7 @@ function fmtVal(v, unit) {
     case 'min': return v.toFixed(1) + 'min';
     case 'dur': {
       if (av < 1) return Math.round(v * 1000) + 'ms';
+      if (av < 10) return v.toFixed(2) + 's';
       if (av < 60) return v.toFixed(1) + 's';
       const r = Math.round(v);
       if (av < 3600) return Math.floor(r / 60) + 'm' + String(r % 60).padStart(2, '0') + 's';

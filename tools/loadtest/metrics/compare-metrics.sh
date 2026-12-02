@@ -815,7 +815,8 @@ print_top_sql_section "Top SQL — RDS Reader 1" reader
 # with 200 scheduled reports and no other metric moved. Whole runs are graded
 # only for schedules without per-job data (no debug logging). Rows where every
 # run stays under 10s are hidden. Runs collected before cron timings existed
-# have no cron keys and show "—".
+# have no cron keys and show "—". The duration helpers below are a copy of
+# JQ_FMT_DUR in collect-metrics.sh (each script runs standalone): change both.
 CRON_COMPARE_JQ='
 def pad2: tostring | if length < 2 then "0" + . else . end;
 def fmt_d:
@@ -942,7 +943,10 @@ def growth($p; $l):
 
 print_cron_section() {
   local out line sev name detail
-  out=$(jq -s -r "$CRON_COMPARE_JQ" "${ORDERED_FILES[@]}" 2>/dev/null) || out=""
+  if ! out=$(jq -s -r "$CRON_COMPARE_JQ" "${ORDERED_FILES[@]}"); then
+    echo "Warning: cron timings section skipped: jq failed (error above)." >&2
+    return
+  fi
   [[ -z "$out" ]] && return
   while IFS= read -r line; do
     case "$line" in

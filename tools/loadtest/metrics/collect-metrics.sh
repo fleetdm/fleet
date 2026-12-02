@@ -1596,7 +1596,8 @@ def crosses($a; $b): any($gaps[]; .[0] < $b and .[1] > $a);
 JQ
 )
 
-# Poll Logs Insights query ids until done; print each result to "$dir/<id>.json".
+# Poll Logs Insights query ids until done, for up to ~5 minutes; print each
+# result to "$dir/<id>.json".
 insights_wait() {
   local dir="$1"; shift
   local id status attempts=0 remaining=("$@")
@@ -1614,6 +1615,12 @@ insights_wait() {
     done
     remaining=()
     if [[ ${#still[@]} -gt 0 ]]; then remaining=("${still[@]}"); fi
+  done
+  # A query still running at the cap is counted as failed by the caller. Stop
+  # it so it doesn't keep scanning, or hold one of the account's concurrent
+  # query slots while more chunks are started.
+  for id in ${remaining[@]+"${remaining[@]}"}; do
+    aws logs stop-query --query-id "$id" --region "$REGION" >/dev/null 2>&1 || true
   done
 }
 
@@ -2356,7 +2363,10 @@ jq -r "$JQ_FMT_DUR"'
     ( if $c.truncated then "", "Note: a Logs Insights chunk still hit the 10,000-row limit; some cron events are missing." else empty end ),
     ( if ($c.failed_queries // 0) > 0 then "", "Note: \($c.failed_queries) Logs Insights quer(ies) failed; timings may be incomplete." else empty end ),
     ( if ($c.clipped_s // 0) > 0 then "", "Note: the log group holds no logs for the first \($c.clipped_s | fmt_d) of the window (created later or past retention); timings cover the rest." else empty end )
-  end' "$OUTPUT"
+  end' "$OUTPUT" || {
+  echo "Warning: cron timings summary skipped: jq failed (error above)." >&2
+  echo "Cron timings summary failed; the data is in the .json."
+}
 echo '```'
 echo ""
 echo "## Threshold Checks"
@@ -2504,11 +2514,7 @@ done
 # (unfinished_s counts: a job still running at the window end). Whole runs are
 # checked only for schedules without per-job data (no debug logging).
 CRON_WARN_COUNT=0
-while IFS= read -r cron_warn; do
-  [[ -z "$cron_warn" ]] && continue
-  printf "  ⚠️  WARN: %s\n" "$cron_warn"
-  CRON_WARN_COUNT=$((CRON_WARN_COUNT + 1))
-done < <(jq -r "$JQ_FMT_DUR"'
+cron_warns=$(jq -r "$JQ_FMT_DUR"'
   def eff: [.max_s, .unfinished_s] | map(. // 0) | max;
   def took: (eff | fmt_d) + (if (.unfinished_s // 0) > (.max_s // 0) then "+ (still running at window end)" else "" end);
   (.cron_jobs // {}) as $jobs
@@ -2520,7 +2526,15 @@ done < <(jq -r "$JQ_FMT_DUR"'
     else
       select(.value | eff > 600)
       | "Cron run \($s) took \(.value | took) (schedule runs every \($iv | fmt_iv); expected < 10m)"
-    end' "$OUTPUT" 2>/dev/null)
+    end' "$OUTPUT") || {
+  echo "Warning: cron threshold checks skipped: jq failed (error above)." >&2
+  cron_warns=""
+}
+while IFS= read -r cron_warn; do
+  [[ -z "$cron_warn" ]] && continue
+  printf "  ⚠️  WARN: %s\n" "$cron_warn"
+  CRON_WARN_COUNT=$((CRON_WARN_COUNT + 1))
+done <<< "$cron_warns"
 
 if [[ $ALERT_COUNT -eq 0 && $CRON_WARN_COUNT -eq 0 ]]; then
   echo "  ✅ All metrics within expected thresholds"
