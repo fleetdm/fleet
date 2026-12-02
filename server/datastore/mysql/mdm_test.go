@@ -198,11 +198,11 @@ func testMDMCommands(t *testing.T, ds *Datastore) {
 		fleet.TeamFilter{User: test.UserAdmin},
 		&fleet.MDMCommandListOptions{
 			// Both hosts are named "test-host"; break the tie so the order is defined.
-			ListOptions: fleet.ListOptions{
-				OrderKey: "hostname", PerPage: 100,
-				TestSecondaryOrderKey: "request_type", TestSecondaryOrderDirection: fleet.OrderDescending,
-			},
-			Filters: fleet.MDMCommandFilters{HostIdentifier: "test-host"},
+			OrderKey:                    "hostname",
+			PerPage:                     100,
+			TestSecondaryOrderKey:       "request_type",
+			TestSecondaryOrderDirection: fleet.OrderDescending,
+			Filters:                     fleet.MDMCommandFilters{HostIdentifier: "test-host"},
 		},
 	)
 	require.NoError(t, err)
@@ -243,11 +243,11 @@ func testMDMCommands(t *testing.T, ds *Datastore) {
 		fleet.TeamFilter{User: test.UserAdmin},
 		&fleet.MDMCommandListOptions{
 			// Both hosts are named "test-host"; break the tie so the order is defined.
-			ListOptions: fleet.ListOptions{
-				OrderKey: "hostname", PerPage: 100,
-				TestSecondaryOrderKey: "request_type", TestSecondaryOrderDirection: fleet.OrderDescending,
-			},
-			Filters: fleet.MDMCommandFilters{HostIdentifier: "test-host"},
+			OrderKey:                    "hostname",
+			PerPage:                     100,
+			TestSecondaryOrderKey:       "request_type",
+			TestSecondaryOrderDirection: fleet.OrderDescending,
+			Filters:                     fleet.MDMCommandFilters{HostIdentifier: "test-host"},
 		},
 	)
 	require.NoError(t, err)
