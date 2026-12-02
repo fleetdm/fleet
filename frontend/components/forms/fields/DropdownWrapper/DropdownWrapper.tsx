@@ -324,6 +324,8 @@ export const generateCustomDropdownStyles = (
       padding: "10px 8px",
       fontSize: "13px",
       borderRadius: "4px",
+      // Keeps a hovered option next to the selected one, which share a shade, from merging into one block.
+      "&:not(:last-child)": { marginBottom: "2px" },
       backgroundColor: getOptionBackgroundColor(state),
       fontWeight: state.isSelected ? "600" : "normal",
       color: COLORS["core-fleet-black"],

@@ -189,5 +189,12 @@ describe("DropdownWrapper Component", () => {
       expect(fontWeight({ isFocused: false, isSelected: true })).toBe("600");
       expect(fontWeight({ isFocused: true, isSelected: false })).toBe("normal");
     });
+
+    test("separates neighboring options with a 2px gap", () => {
+      const optionStyles = generateCustomDropdownStyles().option;
+      expect(
+        optionStyles?.({}, optionState({ isFocused: false, isSelected: true }))
+      ).toMatchObject({ "&:not(:last-child)": { marginBottom: "2px" } });
+    });
   });
 });
