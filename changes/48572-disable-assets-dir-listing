@@ -1,1 +1,1 @@
-- Fleet no longer lists the contents of the `/assets/` directory. Requests for a directory now return 404, while asset files are still served.
+- Fleet no longer lists the contents of the `/assets/` directory. Requests for a directory or a missing asset now show the Fleet 404 page, while asset files are still served.

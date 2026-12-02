@@ -96,24 +96,34 @@ func TestAssetCacheControl(t *testing.T) {
 	}
 }
 
-func TestNoDirListingFS(t *testing.T) {
-	h := http.FileServer(noDirListingFS{http.FS(fstest.MapFS{
+func TestServeStaticAssetsNotFound(t *testing.T) {
+	assets := http.FS(fstest.MapFS{
 		"bundle.js":            {Data: []byte("js")},
 		"fonts/inter/bold.ttf": {Data: []byte("font")},
-	})})
+	})
+	notFound := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/assets/redirect/" {
+			http.Redirect(w, r, "/setup", http.StatusTemporaryRedirect)
+			return
+		}
+		_, _ = w.Write([]byte("fleet 404 page"))
+	})
+	h := serveStaticAssets("/assets/", false, assets, notFound)
 
 	for _, tc := range []struct {
 		path   string
 		status int
 		body   string
 	}{
-		{"/bundle.js", http.StatusOK, "js"},
-		{"/fonts/inter/bold.ttf", http.StatusOK, "font"},
-		{"/", http.StatusNotFound, ""},
-		{"/fonts/", http.StatusNotFound, ""},
-		{"/fonts", http.StatusNotFound, ""},
-		{"/fonts/inter/", http.StatusNotFound, ""},
-		{"/missing.js", http.StatusNotFound, ""},
+		{"/assets/bundle.js", http.StatusOK, "js"},
+		{"/assets/fonts/inter/bold.ttf", http.StatusOK, "font"},
+		{"/assets/", http.StatusNotFound, "fleet 404 page"},
+		{"/assets/fonts/", http.StatusNotFound, "fleet 404 page"},
+		{"/assets/fonts", http.StatusNotFound, "fleet 404 page"},
+		{"/assets/fonts/inter/", http.StatusNotFound, "fleet 404 page"},
+		{"/assets/fonts/../fonts/", http.StatusNotFound, "fleet 404 page"},
+		{"/assets/missing.js", http.StatusNotFound, "fleet 404 page"},
+		{"/assets/redirect/", http.StatusTemporaryRedirect, ""},
 	} {
 		t.Run(tc.path, func(t *testing.T) {
 			rec := httptest.NewRecorder()
@@ -121,12 +131,19 @@ func TestNoDirListingFS(t *testing.T) {
 			require.Equal(t, tc.status, rec.Code)
 			if tc.body != "" {
 				require.Equal(t, tc.body, rec.Body.String())
-			} else {
-				require.NotContains(t, rec.Body.String(), "bundle.js")
-				require.NotContains(t, rec.Body.String(), "inter")
 			}
+			require.NotContains(t, rec.Body.String(), "bundle.js")
+			require.NotContains(t, rec.Body.String(), "inter")
 		})
 	}
+
+	// The filesystem wrapper still blocks listings if a directory ever
+	// reaches http.FileServer directly.
+	direct := http.FileServer(noDirListingFS{assets})
+	rec := httptest.NewRecorder()
+	direct.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/fonts/", nil))
+	require.Equal(t, http.StatusNotFound, rec.Code)
+	require.NotContains(t, rec.Body.String(), "inter")
 }
 
 func TestServeEndUserEnrollOTA(t *testing.T) {
