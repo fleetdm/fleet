@@ -71,6 +71,15 @@ func (s *integrationTestSuite) TestAppConfigDetailQueryOverridesRemoved() {
 	require.Contains(t, extractServerErrorText(res.Body),
 		`The "detail_query_overrides" parameter is not available anymore. What to use instead: https://fleetdm.com/learn-more-about/fleet-5-upgrade`)
 
+	res = s.DoRaw("PATCH", "/api/latest/fleet/config",
+		[]byte(`{"host_settings": {"detail_query_overrides": {"users": null}}}`), http.StatusUnprocessableEntity)
+	require.Contains(t, extractServerErrorText(res.Body), `The "detail_query_overrides" parameter is not available anymore.`)
+
+	// Additional query names are user-defined. If someone happens to use
+	// the removed setting's name there, it stays valid.
+	s.DoRaw("PATCH", "/api/latest/fleet/config?dry_run=true",
+		[]byte(`{"features": {"additional_queries": {"detail_query_overrides": "SELECT 1"}}}`), http.StatusOK)
+
 	s.applyConfig([]byte(`
   features:
     enable_software_inventory: true
