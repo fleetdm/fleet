@@ -66,7 +66,7 @@
   moreInfoUrl: "https://docs.google.com/spreadsheets/d/1IWfQtSkOQgm_JIQZ0i2y3A8aaK5vQW1ayWRk6-4FOp0/edit?gid=0#gid=0" 
   dri: "noahtalerman"
 -
-  task: "Check for new Android Management API policy fields"
+  task: "Check for new Android MDM features"
   startedOn: "2026-11-30"
   frequency: "Monthly"
   description: "1. Compare the Android policy fields (`androidmanagement/v1`) in the `google.golang.org/api` version in Fleet's `go.mod` with the latest release. Don't rely on Google's release notes, which miss some changes. 2. If fields were added, file a story to bump `google.golang.org/api` and decide whether each new top-level key is available on Fleet Free, Fleet Premium only, or blocked because Fleet manages it. 3. If fields were removed, call them out in the story. After the bump, Fleet stops sending them to Google without an error."
