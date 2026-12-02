@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 
 import { notify } from "components/ToastNotification";
+import { formatFleet5RemovalMessage } from "utilities/helpers";
 
 /**
  * `fieldName` -> error message. Only invalid fields appear.
@@ -259,7 +260,11 @@ const useFormValidation = <TFormData extends object>({
       });
       return next;
     });
-    fresh.forEach((field) => notify.error(incoming[field]));
+    fresh.forEach((field) =>
+      notify.error(
+        formatFleet5RemovalMessage(incoming[field]) ?? incoming[field]
+      )
+    );
   }, [serverErrors]);
 
   const setField = useCallback(
