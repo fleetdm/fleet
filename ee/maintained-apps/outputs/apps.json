@@ -4972,13 +4972,6 @@
       "description": "kitty is a fast, feature-rich, GPU-based terminal emulator."
     },
     {
-      "name": "Klokki",
-      "slug": "klokki/darwin",
-      "platform": "darwin",
-      "unique_identifier": "com.klokki.macos",
-      "description": "Klokki is an automatic time-tracking solution."
-    },
-    {
       "name": "KNIME Analytics Platform",
       "slug": "knime/darwin",
       "platform": "darwin",
@@ -5117,6 +5110,13 @@
       "platform": "windows",
       "unique_identifier": "Lens",
       "description": "Lens is a Kubernetes IDE."
+    },
+    {
+      "name": "Level Screen Recorder",
+      "slug": "level-screen-recorder/windows",
+      "platform": "windows",
+      "unique_identifier": "Level Screen Recorder (Machine - MSI)",
+      "description": "Level Screen Recorder is a desktop capture tool that records agent screen activity during customer interactions."
     },
     {
       "name": "LibreOffice",
@@ -5614,6 +5614,13 @@
       "platform": "darwin",
       "unique_identifier": "com.microsoft.StorageExplorer",
       "description": "Microsoft Azure Storage Explorer is an explorer for Azure Storage."
+    },
+    {
+      "name": "Microsoft Copilot",
+      "slug": "microsoft-copilot/windows",
+      "platform": "windows",
+      "unique_identifier": "Copilot",
+      "description": "Microsoft Copilot is an AI assistant for work and everyday tasks."
     },
     {
       "name": "Microsoft Defender",
@@ -7014,6 +7021,13 @@
       "platform": "windows",
       "unique_identifier": "Podman Desktop",
       "description": "Podman Desktop is an open source tool for developers to work with containers and Kubernetes."
+    },
+    {
+      "name": "Poly Studio",
+      "slug": "poly-studio/windows",
+      "platform": "windows",
+      "unique_identifier": "Poly Studio",
+      "description": "Poly Studio is an app for configuring and updating Poly headsets, cameras, and conference devices."
     },
     {
       "name": "PopChar X",
@@ -8742,6 +8756,13 @@
       "slug": "superhuman/darwin",
       "platform": "darwin",
       "unique_identifier": "com.superhuman.electron",
+      "description": "Superhuman is an email client."
+    },
+    {
+      "name": "Superhuman",
+      "slug": "superhuman/windows",
+      "platform": "windows",
+      "unique_identifier": "Superhuman",
       "description": "Superhuman is an email client."
     },
     {

@@ -67,6 +67,9 @@ const RunQueryPage = ({
     setLastEditedQueryPlatforms,
   } = useContext(QueryContext);
 
+  // host_id is removed from the URL after the host is preselected, so keep it
+  // to restore the "Back to host details" link when leaving this page
+  const [originHostId] = useState(location.query.host_id);
   const [queryParamHostsAdded, setQueryParamHostsAdded] = useState(false);
   const [step, setStep] = useState(LIVE_QUERY_STEPS[1]);
   const [targetedHosts, setTargetedHosts] = useState<IHost[]>(
@@ -172,8 +175,13 @@ const RunQueryPage = ({
           : PATHS.REPORT_DETAILS(queryId);
     }
 
-    router.push(getPathWithQueryParams(path, { fleet_id: teamIdForApi }));
-  }, [queryId, location.query.from, router, teamIdForApi]);
+    router.push(
+      getPathWithQueryParams(path, {
+        fleet_id: teamIdForApi,
+        host_id: originHostId,
+      })
+    );
+  }, [queryId, location.query.from, router, teamIdForApi, originHostId]);
 
   const renderScreen = () => {
     const step1Props = {

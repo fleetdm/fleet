@@ -993,9 +993,10 @@ type Datastore interface {
 	// CreateIntermediateInstallFailureRecord creates a completed failure record for an
 	// installation attempt that will be retried, while keeping the original pending.
 	// It returns a deterministic execution ID for the failure record (unique per base
-	// install UUID and retry ordinal) to support idempotency. This method is for
-	// persistence/bookkeeping only and must not be used to trigger user-visible side effects.
-	CreateIntermediateInstallFailureRecord(ctx context.Context, result *HostSoftwareInstallResultPayload) (string, error)
+	// install UUID and retry ordinal) to support idempotency, and the original install it
+	// copied from. This method is for persistence/bookkeeping only and must not be used to
+	// trigger user-visible side effects.
+	CreateIntermediateInstallFailureRecord(ctx context.Context, result *HostSoftwareInstallResultPayload) (string, *HostSoftwareInstallerResult, error)
 
 	// Software categories — per-fleet, user-managed categories used to group
 	// software (e.g. for the self-service UI).
@@ -1462,6 +1463,10 @@ type Datastore interface {
 	// RecordLabelQueryExecutions saves the results of label queries. The results map is a map of label id -> whether or
 	// not the label matches. The time parameter is the timestamp to save with the query execution.
 	RecordLabelQueryExecutions(ctx context.Context, host *Host, results map[uint]*bool, t time.Time, deferredSaveHost bool) error
+
+	// RecordLabelQueryExecutionsWithChanges is RecordLabelQueryExecutions, also reporting whether any label membership
+	// row was added or removed.
+	RecordLabelQueryExecutionsWithChanges(ctx context.Context, host *Host, results map[uint]*bool, t time.Time, deferredSaveHost bool) (membershipChanged bool, err error)
 
 	// SaveHostUsers updates the user list of a host.
 	// The update consists of deleting existing entries that are not in the given `users`
@@ -4116,6 +4121,11 @@ type Datastore interface {
 	// targeting pushLocURI queued since the secret was minted, is still pending or was delivered successfully. It is false when the
 	// enrollment has no live secret, or when the last push failed on the device.
 	WindowsMDMEnrollSecretPushed(ctx context.Context, enrollmentID uint, pushLocURI string) (bool, error)
+
+	// MDMWindowsEnrollSecretPolicySentSinceDelete reports whether a command targeting installLocURI that carries policyLocURI (a
+	// fleetd install that sent the enroll secret through the registry) is queued for the Windows MDM enrollment or was accepted by its
+	// device, and is newer than the enrollment's last command targeting policyLocURI.
+	MDMWindowsEnrollSecretPolicySentSinceDelete(ctx context.Context, enrollmentID uint, installLocURI, policyLocURI string) (bool, error)
 
 	// /////////////////////////////////////////////////////////////////////////////
 	// Custom host vitals

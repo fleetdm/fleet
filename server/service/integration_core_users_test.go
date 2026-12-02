@@ -269,6 +269,47 @@ func (s *integrationTestSuite) TestCreateAPIOnlyUser() {
 				require.Equal(t, "observer", *resp.User.GlobalRole)
 			},
 		},
+		{
+			name: "successful creation with email",
+			body: map[string]any{
+				"name":        "Email User",
+				"email":       "api-only-explicit@example.com",
+				"global_role": "observer",
+			},
+			wantStatus: http.StatusOK,
+			verify: func(t *testing.T, resp createAPIOnlyUserResponse) {
+				require.NotEmpty(t, resp.Token)
+				require.Equal(t, "api-only-explicit@example.com", resp.User.Email)
+				require.True(t, resp.User.APIOnly)
+			},
+		},
+		{
+			name: "email already in use",
+			body: map[string]any{
+				"name":        "Email User 2",
+				"email":       "api-only-explicit@example.com",
+				"global_role": "observer",
+			},
+			wantStatus: http.StatusConflict,
+		},
+		{
+			name: "invalid email",
+			body: map[string]any{
+				"name":        "Bad Email",
+				"email":       "not-an-email",
+				"global_role": "observer",
+			},
+			wantStatus: http.StatusUnprocessableEntity,
+		},
+		{
+			name: "empty email",
+			body: map[string]any{
+				"name":        "Empty Email",
+				"email":       "",
+				"global_role": "observer",
+			},
+			wantStatus: http.StatusUnprocessableEntity,
+		},
 	}
 
 	for _, tc := range cases {
@@ -280,6 +321,11 @@ func (s *integrationTestSuite) TestCreateAPIOnlyUser() {
 			}
 		})
 	}
+
+	// The "successful creation with email" case must not leak into other tests.
+	u, err := s.ds.UserByEmail(context.Background(), "api-only-explicit@example.com")
+	require.NoError(t, err)
+	s.Do("DELETE", fmt.Sprintf("/api/latest/fleet/users/%d", u.ID), nil, http.StatusOK)
 }
 
 func (s *integrationTestSuite) TestModifyAPIOnlyUser() {

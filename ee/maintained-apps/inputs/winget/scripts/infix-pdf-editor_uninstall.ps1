@@ -6,6 +6,63 @@ $machineKey32on64 = 'HKLM:\SOFTWARE\Wow6432Node\Microsoft\Windows\CurrentVersion
 
 $exitCode = 0
 
+# Setup also installs the Infix PDF Printer (ActMask Virtual Printer SDK). Its
+# uninstaller deletes the printer's folder but leaves its service, startup
+# entry, port and programs behind, so remove them here, the way the SDK's own
+# uninstaller does. Other vendors' printers can be built on the same SDK and
+# share these, so they're left alone while another such printer is installed.
+function Remove-InfixPrinter {
+    $sys = "$env:windir\System32"
+    $printDisp = "$sys\PrintDisp.exe"
+    $printCtrl = "$sys\PrintCtrl.exe"
+
+    Remove-Printer -Name "Infix PDF" -ErrorAction SilentlyContinue
+    $others = @(Get-Printer -ErrorAction SilentlyContinue | Where-Object {
+        $_.PortName -like "ActMask*" -or $_.DriverName -like "ActMask*" -or $_.PrintProcessor -like "ActMask*" })
+    if ($others) {
+        Write-Host "Leaving the ActMask printer components in place for: $(($others | ForEach-Object { $_.Name }) -join ', ')"
+        return $true
+    }
+
+    $service = Get-CimInstance Win32_Service -Filter "Name = 'Printer Control'" -ErrorAction SilentlyContinue
+    if ($service -and $service.PathName.Trim('"') -eq $printCtrl) {
+        Write-Host "Removing the Printer Control service."
+        Stop-Service -Name "Printer Control" -Force -ErrorAction SilentlyContinue
+        & "$sys\sc.exe" delete "Printer Control" | Out-Null
+    }
+    Get-Process -ErrorAction SilentlyContinue |
+        Where-Object { $_.Path -eq $printDisp -or $_.Path -eq $printCtrl } |
+        Stop-Process -Force -ErrorAction SilentlyContinue
+
+    foreach ($key in @(
+        'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Run',
+        'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run')) {
+        if ((Get-ItemProperty $key -ErrorAction SilentlyContinue).PrintDisp) {
+            Remove-ItemProperty -Path $key -Name PrintDisp -ErrorAction SilentlyContinue
+        }
+    }
+    Get-PrinterPort -ErrorAction SilentlyContinue | Where-Object { $_.Name -like "ActMask*" } |
+        Remove-PrinterPort -ErrorAction SilentlyContinue
+    Get-PrinterDriver -ErrorAction SilentlyContinue | Where-Object { $_.Name -like "ActMask*" } |
+        Remove-PrinterDriver -ErrorAction SilentlyContinue
+
+    Start-Sleep -Seconds 2  # lets the stopped processes release their files
+    foreach ($file in @($printDisp, "$printDisp.act", $printCtrl)) {
+        Remove-Item -LiteralPath $file -Force -ErrorAction SilentlyContinue
+    }
+
+    $ok = $true
+    if (Get-Service -Name "Printer Control" -ErrorAction SilentlyContinue) {
+        Write-Host "Could not remove the Printer Control service."
+        $ok = $false
+    }
+    if ((Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Run' -ErrorAction SilentlyContinue).PrintDisp) {
+        Write-Host "Could not remove the PrintDisp startup entry."
+        $ok = $false
+    }
+    return $ok
+}
+
 try {
 
 [array]$uninstallKeys = Get-ChildItem `
@@ -37,6 +94,11 @@ foreach ($key in $uninstallKeys) {
         $process = Start-Process @processOptions
         $exitCode = $process.ExitCode
         Write-Host "Uninstall exit code: $exitCode"
+        if ($exitCode -eq 0) {
+            # The printer's own uninstaller can still be running.
+            for ($i = 0; $i -lt 60 -and (Test-Path "$env:windir\Infix PDF\unins000.exe"); $i++) { Start-Sleep -Seconds 1 }
+            if (-not (Remove-InfixPrinter)) { $exitCode = 1 }
+        }
         break
     }
 }
