@@ -7,6 +7,7 @@ import React from "react";
 import CustomLink from "components/CustomLink";
 import Graphic from "components/Graphic";
 import AndroidLatestVersionWithTooltip from "components/MDM/AndroidLatestVersionWithTooltip";
+import MsStoreLatestVersionWithTooltip from "components/MDM/MsStoreLatestVersionWithTooltip";
 import TooltipWrapper from "components/TooltipWrapper";
 import { useCheckTruncatedElement } from "hooks/useCheckTruncatedElement";
 import { InstallerType, SoftwareSource } from "interfaces/software";
@@ -211,11 +212,7 @@ const InstallerDetailsWidget = ({
 
       if (msStoreId) {
         if (disableTooltips) return <span>Latest</span>;
-        return (
-          <TooltipWrapper tipContent="Fleet installs the latest version available in the Microsoft Store.">
-            Latest
-          </TooltipWrapper>
-        );
+        return <MsStoreLatestVersionWithTooltip />;
       }
 
       if (!version) {

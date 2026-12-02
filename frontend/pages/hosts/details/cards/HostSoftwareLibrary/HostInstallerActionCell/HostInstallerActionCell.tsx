@@ -18,6 +18,7 @@ import {
   IHostAppStoreApp,
   EnhancedSoftwareInstallUninstallStatus,
   IHostSoftwareWithUiStatus,
+  isMsStoreApp,
   NO_VERSION_OR_HOST_DATA_SOURCES,
   SCRIPT_PACKAGE_SOURCES,
 } from "interfaces/software";
@@ -85,7 +86,11 @@ export const getActionButtonState = ({
 }: IGetActionButtonStateProps): IActionButtonState => {
   // Determine platform and management method
   const platform = softwarePackage?.platform || "";
-  const isIpaOrAppStore = ["ipados", "ios"].includes(platform) || !!appStoreApp;
+  // Microsoft Store (Windows) app_store_apps install via fleetd scripts, not
+  // MDM, so they take the script-package path for gating and uninstall.
+  const isMdmManagedAppStore =
+    ["ipados", "ios"].includes(platform) ||
+    (!!appStoreApp && !isMsStoreApp(appStoreApp));
 
   // Pending states take priority
   const isPending = ["pending_install", "pending_uninstall"].includes(
@@ -116,7 +121,7 @@ export const getActionButtonState = ({
 
   /** If scripts are not enabled, software actions disabled with tooltip on
    * Host details > Software > Library but doesn't show to Fleet Desktop > Self-service. */
-  const requiresScripts = !isIpaOrAppStore;
+  const requiresScripts = !isMdmManagedAppStore;
   if (requiresScripts && !hostScriptsEnabled) {
     return {
       installDisabled: true,
@@ -129,7 +134,7 @@ export const getActionButtonState = ({
 
   /** If MDM is not enrolled, software actions disabled with tooltip on
    * Host details > Software > Library but doesn't show Fleet Desktop > Self-service */
-  if (isIpaOrAppStore) {
+  if (isMdmManagedAppStore) {
     return {
       installDisabled: !hostMDMEnrolled,
       uninstallDisabled: true,
@@ -293,10 +298,12 @@ export const HostInstallerActionCell = ({
     (software.source === "ios_apps" || software.source === "ipados_apps") &&
     !!pkg;
 
+  const msStoreApp = isMsStoreApp(app_store_app) ? app_store_app : null;
+
   const canUninstallSoftware =
-    !app_store_app &&
+    (!app_store_app || !!msStoreApp) &&
     !isIpaPackage &&
-    !!pkg &&
+    (!!pkg || !!msStoreApp) &&
     uninstallScriptAvailable &&
     // Show uninstall button even when the status is installed but the host's
     // inventory has no matching title ID with the installer.

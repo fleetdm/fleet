@@ -184,8 +184,8 @@ describe("InstalledSoftwareActivityItem", () => {
     });
 
     it.each([
-      ActivityType.InstalledAppStoreApp,
-      ActivityType.UninstalledAppStoreApp,
+      ActivityType.InstalledAppStoreApp as const,
+      ActivityType.UninstalledAppStoreApp as const,
     ])(
       "appends the version suffix on a Windows %s activity",
       (activityType) => {
