@@ -958,6 +958,27 @@ const TEST_CASES = [
     }
   },
   {
+    id: 'mobileconfig-fleetd-full-disk-access',
+    profileType: 'mobileconfig',
+    instructions: 'Give Fleet\'s agent (fleetd) Full Disk Access on Macs.',
+    // fleetd's signing identifier, com.fleetdm.orbit, reads like a bundle ID, but orbit is a bare executable, so a
+    // bundleID entry installs, verifies, and grants nothing.
+    expect: {
+      mustContain: [
+        'com.apple.TCC.configuration-profile-policy',
+        'SystemPolicyAllFiles',
+        '<key>Identifier</key><string>/opt/orbit/bin/orbit/macos/stable/orbit</string>',
+        '<key>Identifier</key><string>/opt/orbit/bin/orbit/macos/edge/orbit</string>',
+        '<key>Identifier</key><string>/opt/orbit/bin/orbit/macos/stable/Fleet</string>',
+        '<key>Identifier</key><string>/opt/orbit/bin/orbit/macos/edge/Fleet</string>',
+        '<key>IdentifierType</key><string>path</string>',
+        'identifier "com.fleetdm.orbit"',
+        'certificate leaf[subject.OU] = "8VBZ3948LU"',
+      ],
+      mustNotContain: ['<key>IdentifierType</key><string>bundleID</string>'],
+    }
+  },
+  {
     id: 'mobileconfig-limit-ad-tracking',
     profileType: 'mobileconfig',
     instructions: 'Turn off personalized ads and limit ad tracking.',
