@@ -8738,6 +8738,13 @@
       "description": "Superhuman is an email client."
     },
     {
+      "name": "Superhuman",
+      "slug": "superhuman/windows",
+      "platform": "windows",
+      "unique_identifier": "Superhuman",
+      "description": "Superhuman is an email client."
+    },
+    {
       "name": "Superkey",
       "slug": "superkey/darwin",
       "platform": "darwin",
