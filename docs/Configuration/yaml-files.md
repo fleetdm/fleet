@@ -186,7 +186,9 @@ To trigger a configuration profile resend when a policy fails, specify:
 
 ##### Webhook or ticket
 
-To send hosts that start failing the policy to the [failing policies webhook](#failing-policies-webhook), Jira, or Zendesk, set `webhooks_and_tickets_enabled` to `true`. The destination is whichever one is turned on in the fleet's `webhook_settings` or `integrations`.
+To send failing hosts to a webhook or create a ticket when a policy fails, specify:
+
+- `webhooks_and_tickets_enabled: true` (default: `false`). Fleet uses the [`failing_policies_webhook`](#failing-policies-webhook), Jira, or Zendesk destination configured for the policy's fleet (or "All fleets" for global policies).
 
 ##### Example
 
@@ -202,8 +204,7 @@ policies:
     query: "SELECT 1 FROM filevault_status WHERE status = 'FileVault is On.';"
     platform: darwin
     critical: false
-    calendar_events_enabled: false
-    conditional_access_enabled: true
+    webhooks_and_tickets_enabled: true
     hidden: false
     labels_include_any:
       - Engineering
