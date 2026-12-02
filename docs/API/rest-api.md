@@ -4469,6 +4469,7 @@ To filter Windows hosts using `os_name` and `os_version`, set `os_name` to the f
           "ai_tool": false,
           "generated_cpe": "cpe:2.3:a:gnu:glibc:2.12:*:*:*:*:*:*:*",
           "last_opened_at": "2021-08-18T21:14:00Z",
+          "installed_at": "2021-06-01T15:02:11Z",
           "vulnerabilities": [
             {
               "cve": "CVE-2009-5155",
@@ -5043,6 +5044,7 @@ Returns the information of the specified host.
         "ai_tool": false,
         "bundle_identifier": "com.some.app",
         "last_opened_at": "2021-08-18T21:14:00Z",
+        "installed_at": "2021-06-01T15:02:11Z",
         "generated_cpe": "",
         "vulnerabilities": null,
         "installed_paths": ["/usr/lib/some-path-2"]
@@ -5055,6 +5057,7 @@ Returns the information of the specified host.
         "ai_tool": false,
         "upgrade_code": "{XXXXXXXX-XXXX-XXXX-XXXX-XXXXXXXXXXXX}",
         "last_opened_at": "2021-08-18T21:14:00Z",
+        "installed_at": "2021-06-01T15:02:11Z",
         "generated_cpe": "",
         "vulnerabilities": null,
         "installed_paths": ["/usr/lib/some-path-2"]
@@ -5425,6 +5428,7 @@ A profile with `"status": null` is a self-service profile the host can install b
         "ai_tool": false,
         "bundle_identifier": "com.google.Gmail",
         "last_opened_at": "2021-08-18T21:14:00Z",
+        "installed_at": "2021-06-01T15:02:11Z",
         "generated_cpe": "",
         "vulnerabilities": null,
         "installed_paths": ["/var/containers/Bundle/Application/"]
@@ -5437,6 +5441,7 @@ A profile with `"status": null` is a self-service profile the host can install b
         "ai_tool": false,
         "bundle_identifier": "com.tinyspeck.chatlyio",
         "last_opened_at": "2021-08-18T21:14:00Z",
+        "installed_at": "2021-06-01T15:02:11Z",
         "generated_cpe": "",
         "vulnerabilities": null,
         "installed_paths": ["/var/containers/Bundle/Application/"]
@@ -6685,6 +6690,7 @@ For iOS/iPadOS hosts, Fleet omits identifying details from the response: `uuid`,
         "extension_for": "",
         "bundle_identifier": "com.some.app",
         "last_opened_at": "2021-08-18T21:14:00Z",
+        "installed_at": "2021-06-01T15:02:11Z",
         "generated_cpe": "",
         "vulnerabilities": null
       }
@@ -7614,7 +7620,8 @@ On iOS, iPadOS, and Android App Store apps, `app_store_app.version_id` and `app_
               "executable_path": null
             }
           ],
-          "last_opened_at": "2026-06-04T15:22:36Z"
+          "last_opened_at": "2026-06-04T15:22:36Z",
+          "installed_at": "2026-03-10T17:41:09Z"
         }
       ],
       "display_name": "",
@@ -7665,7 +7672,8 @@ On iOS, iPadOS, and Android App Store apps, `app_store_app.version_id` and `app_
               "executable_path": "/opt/homebrew/Cellar/git/2.46.0/bin/git-shell"
             }
           ],
-          "last_opened_at": ""
+          "last_opened_at": "",
+          "installed_at": ""
         }
       ],
       "display_name": "",
@@ -7783,7 +7791,8 @@ Each entry in `installed_versions` includes `release` when set. For `rpm_package
               "executable_path": null
             }
           ],
-          "last_opened_at": "2026-06-04T15:22:36Z"
+          "last_opened_at": "2026-06-04T15:22:36Z",
+          "installed_at": "2026-03-10T17:41:09Z"
         }
       ],
       "display_name": "",
@@ -7834,7 +7843,8 @@ Each entry in `installed_versions` includes `release` when set. For `rpm_package
               "executable_path": "/opt/homebrew/Cellar/git/2.46.0/bin/git-shell"
             }
           ],
-          "last_opened_at": ""
+          "last_opened_at": "",
+          "installed_at": ""
         }
       ],
       "display_name": "",
