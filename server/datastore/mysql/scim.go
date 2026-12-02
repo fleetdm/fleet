@@ -217,7 +217,7 @@ func scimUserByUserNameOrEmail(ctx context.Context, q sqlx.QueryerContext, logge
 }
 
 // ScimUserByHostID retrieves a SCIM user associated with a host ID
-func (ds *Datastore) ScimUserByHostID(ctx context.Context, hostID uint) (*fleet.ScimUser, error) {
+func (ds *Datastore) ScimUserByHostID(ctx context.Context, hostID uint) (*fleet.HostScimUser, error) {
 	user, err := getScimUserLiteByHostID(ctx, ds.reader(ctx), hostID)
 	if err != nil {
 		return nil, err
@@ -242,7 +242,7 @@ func (ds *Datastore) ScimUserByHostID(ctx context.Context, hostID uint) (*fleet.
 
 // returns the ScimUser for the host, without emails and groups filled (only
 // the scim_users table attributes).
-func getScimUserLiteByHostID(ctx context.Context, q sqlx.QueryerContext, hostID uint) (*fleet.ScimUser, error) {
+func getScimUserLiteByHostID(ctx context.Context, q sqlx.QueryerContext, hostID uint) (*fleet.HostScimUser, error) {
 	// Only the Entra join ingest links a host from that row, and the paths that supersede the row delete its link in the same transaction,
 	// so while the row exists the link rests on it. Read in this statement, not a separate one, so the flag describes the same link.
 	const query = `
@@ -256,7 +256,7 @@ func getScimUserLiteByHostID(ctx context.Context, q sqlx.QueryerContext, hostID 
 		WHERE host_scim_user.host_id = ?
 		ORDER BY su.id LIMIT 1
 	`
-	var user fleet.ScimUser
+	var user fleet.HostScimUser
 	err := sqlx.GetContext(ctx, q, &user, query, fleet.DeviceMappingEntraJoin, hostID)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {

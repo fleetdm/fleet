@@ -35,9 +35,14 @@ type ScimUser struct {
 	FleetUserID *uint `db:"user_id"`
 	Emails      []ScimUserEmail
 	Groups      []ScimUserGroup
-	// DeviceReportedHostLink is set only by ScimUserByHostID: the host is linked to this user only because it reported the user as its
-	// Entra join user, which nothing verifies.
-	DeviceReportedHostLink bool `db:"device_reported_host_link" json:"-"`
+}
+
+// HostScimUser is the SCIM user linked to a host, as ScimUserByHostID returns it.
+type HostScimUser struct {
+	ScimUser
+	// DeviceReportedHostLink is set when the host is linked to this user only because it reported the user as its Entra join user,
+	// which nothing verifies.
+	DeviceReportedHostLink bool `db:"device_reported_host_link"`
 }
 
 type ScimUserGroup struct {

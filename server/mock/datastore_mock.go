@@ -2390,7 +2390,7 @@ type ScimUserByUserNameFunc func(ctx context.Context, userName string) (*fleet.S
 
 type ScimUserByUserNameOrEmailFunc func(ctx context.Context, userName string, email string) (*fleet.ScimUser, error)
 
-type ScimUserByHostIDFunc func(ctx context.Context, hostID uint) (*fleet.ScimUser, error)
+type ScimUserByHostIDFunc func(ctx context.Context, hostID uint) (*fleet.HostScimUser, error)
 
 type ExistingScimUserIDsFunc func(ctx context.Context, ids []uint) (map[uint]struct{}, error)
 
@@ -14944,7 +14944,7 @@ func (s *DataStore) ScimUserByUserNameOrEmail(ctx context.Context, userName stri
 	return s.ScimUserByUserNameOrEmailFunc(ctx, userName, email)
 }
 
-func (s *DataStore) ScimUserByHostID(ctx context.Context, hostID uint) (*fleet.ScimUser, error) {
+func (s *DataStore) ScimUserByHostID(ctx context.Context, hostID uint) (*fleet.HostScimUser, error) {
 	s.mu.Lock()
 	s.ScimUserByHostIDFuncInvoked = true
 	s.mu.Unlock()

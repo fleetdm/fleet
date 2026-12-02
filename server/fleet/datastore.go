@@ -4299,7 +4299,7 @@ type Datastore interface {
 	// Emails and groups are NOT populated in this method.
 	ScimUserByUserNameOrEmail(ctx context.Context, userName string, email string) (*ScimUser, error)
 	// ScimUserByHostID retrieves a SCIM user associated with a host ID
-	ScimUserByHostID(ctx context.Context, hostID uint) (*ScimUser, error)
+	ScimUserByHostID(ctx context.Context, hostID uint) (*HostScimUser, error)
 	// ExistingScimUserIDs returns the subset of the provided SCIM user IDs that exist.
 	ExistingScimUserIDs(ctx context.Context, ids []uint) (map[uint]struct{}, error)
 	// ExistingScimGroupIDs returns the subset of the provided SCIM group IDs that exist.
