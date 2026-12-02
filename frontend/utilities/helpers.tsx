@@ -843,12 +843,12 @@ export const generateGenericLearnMoreErrMsg = (errMsg: string) => {
   return errMsg;
 };
 
-const FLEET_5_REMOVAL_MESSAGE = /^(.*? What to use instead: )(https:\/\/\S+)(.*)$/;
+const FLEET_5_REMOVAL_MESSAGE = /^(.*?) What to use instead: (https:\/\/\S+)(.*)$/;
 
 /**
  * Formats any Fleet 5 removal message from the API ("The ... is not available anymore. What to use
- * instead: <guide URL>") with the guide URL as a link. Returns null for any other message. Pass the
- * "default" link variant outside toasts.
+ * instead: <guide URL>") with a "Learn more" link to the guide at the end. Returns null for any other
+ * message. Pass the "default" link variant outside toasts.
  */
 export const formatFleet5RemovalMessage = (
   message: string,
@@ -862,8 +862,8 @@ export const formatFleet5RemovalMessage = (
   return (
     <>
       {before}
-      <CustomLink url={url} text={url} variant={linkVariant} newTab />
-      {after}
+      {after}{" "}
+      <CustomLink url={url} text="Learn more" variant={linkVariant} newTab />
     </>
   );
 };
