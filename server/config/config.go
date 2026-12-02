@@ -2366,6 +2366,10 @@ func (man Manager) addConfigs() {
 	for _, e := range removednames.Filter(removednames.KindConfigKey, 0) {
 		man.addConfigString(e.Old, "", "Removed in Fleet 5") // need to register it to see the --flag format come through and show the Fleet 5 message.
 		man.hideConfig(e.Old)
+		if e.Bool {
+			// Without a default, a bare --flag fails to parse before LoadConfig can show the Fleet 5 message.
+			man.command.PersistentFlags().Lookup(flagNameFromConfigKey(e.Old)).NoOptDefVal = "true"
+		}
 	}
 }
 
