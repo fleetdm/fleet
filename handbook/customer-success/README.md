@@ -103,6 +103,29 @@ Sometimes there is a change in the champion within the customer's organization.
 4. Estimate the close date to the best of your ability as opportunities greater than Stage 5 are forecasted to the SVP of Sales.
 
 
+### Processing a renewal with Fleet Factory Direct discounts
+
+Fleet Factory Direct lets a customer's Windows and Linux devices be enrolled in Fleet at the factory, and zero touch is effectively free. Fleet covers the cost of the OEM's factory enrollment product through a discount on the customer's bill. There is no rebate associated with this program. 
+
+1. For renewals where a new business deal contained a Fleet Factory Direct (FFD) discount, ask the customer how many new Windows and Linux devices they expect to add during the following term. 
+2. The discount for the term is the factory enrollment rate multiplied by that estimate.
+3. The customer still pays their quoted Fleet host price. Host counts and true-ups work as usual. The factory enrollment discount is separate.
+4. Mismatches from the original order can be settled at renewal, within this discount only. This is expressly not a rebate. See notes below regarding mismatches. 
+5. At renewal, the account owner (CSM) compares the estimate to what actually happened by scheduling a call with the customer to discuss order estimates from their term start date vs actuals from their term end date. This will be handled manually by the CSM until reporting is in place. 
+
+Notes: 
+1. Overuse: if the customer adds more devices than estimated, they are never billed for the extra devices. At renewal, Fleet adds the extra devices' worth to their FFD discount.
+  Example:
+  - Customer estimates 100 devices but adds 150 during their 1 year term.
+  - On their renewal, they estimate an additional 100 devices to be added.
+  - A discount worth the agreed upon rate for those extra 50 devices will be applied to the renewal, for a discount worth 150 devices even though only 100 are being added in the new renewal term. 
+2. Underuse: if the customer adds fewer devices than estimated, the unused discount carries forward to renewal as credit toward this same discount only.
+  Example:
+  - Customer estimates 100 devices but adds 50 during their 1 year term.
+  - On their renewal, they estimate an additional 100 devices to be added.
+  - A discount worth the agreed upon rate for those 50 extra devices that were not purchased will be reduced from the total discount on the renewal. The new renewal term for an extra 100 devices will be discounted at the agreed upon rate for 50 devices instead. 
+    
+
 ### Schedule a Fast-track engagement
 
 Fast-track is Fleet's service delivery package for new MDM customers. Check with your team to learn about the options available and the differences between them (virtual vs on site, migration vs no migration). If your customer has a Fast-track engagement, it will be included in their contract. Follow the directions below to get a Fast-track set up and collect the training prerequisites.
