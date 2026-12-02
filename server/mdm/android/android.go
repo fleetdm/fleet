@@ -99,7 +99,7 @@ type AgentManagedConfiguration struct {
 }
 
 type AgentCACertificate struct {
-	ID     uint   `json:"id"`
+	ID     uint   `json:"ca_id"`
 	SHA256 string `json:"sha256"`
 }
 

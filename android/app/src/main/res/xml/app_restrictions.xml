@@ -58,7 +58,7 @@
             android:description="@string/ca_certificate_description"
             android:restrictionType="bundle">
             <restriction
-                android:key="id"
+                android:key="ca_id"
                 android:title="@string/ca_certificate_id_title"
                 android:description="@string/ca_certificate_id_description"
                 android:restrictionType="integer" />

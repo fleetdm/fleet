@@ -130,7 +130,7 @@ class CertificateOrchestrator(
         val certRequestList = appRestrictions.getParcelableArray("ca_certificates", Bundle::class.java)?.toList()
         return certRequestList?.map { bundle ->
             HostCACertificate(
-                id = bundle.getInt("id"),
+                id = bundle.getInt("ca_id"),
                 sha256 = bundle.getString("sha256", ""),
             )
         }
@@ -158,7 +158,7 @@ class CertificateOrchestrator(
                         try {
                             json.decodeFromString<CACertificateStateMap>(existingJsonString)
                         } catch (e: Exception) {
-                            FleetLog.w(TAG, "Failed to decode installed CA certificates: ${e.message}", e)
+                            Log.w(TAG, "Failed to decode installed CA certificates: ${e.message}", e)
                             emptyMap()
                         }
                     } else {
@@ -183,7 +183,7 @@ class CertificateOrchestrator(
                     val existingMap = try {
                         json.decodeFromString<CACertificateStateMap>(existingJsonString)
                     } catch (e: Exception) {
-                        FleetLog.w(TAG, "Failed to decode installed CA certificates: ${e.message}", e)
+                        Log.w(TAG, "Failed to decode installed CA certificates: ${e.message}", e)
                         emptyMap()
                     }
                     val updatedMap = existingMap.toMutableMap().apply {
