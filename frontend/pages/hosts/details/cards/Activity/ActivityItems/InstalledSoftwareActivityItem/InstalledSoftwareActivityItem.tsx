@@ -1,6 +1,7 @@
 import React from "react";
 
 import ActivityItem from "components/ActivityItem";
+import { ActivityType } from "interfaces/activity";
 import { isMobilePlatform } from "interfaces/platform";
 import {
   getInstallUninstallStatusPredicate,
@@ -14,14 +15,21 @@ import { IHostActivityItemComponentPropsWithShowDetails } from "../../ActivityCo
 const baseClass = "installed-software-activity-item";
 
 // Mirror of GlobalActivityItem's makeVersionSuffix so the host activity feed
-// reads the same "<App> (Version name)" copy as the dashboard. macOS activities
-// carry version_name ("Default version") too; scope the suffix to mobile so
-// macOS copy stays unchanged.
+// reads the same "<App> (Version name)" copy as the dashboard. macOS VPP
+// activities carry version_name ("Default version") too; scope the mobile
+// suffix so macOS copy stays unchanged. Windows MS Store app activities opt
+// in via the flag: every version there is admin-named and belongs in copy.
 const makeVersionSuffix = (
   platform: string | undefined,
-  versionName: string | undefined
-): string =>
-  versionName && isMobilePlatform(platform || "") ? ` (${versionName})` : "";
+  versionName: string | undefined,
+  isAppStoreAppActivity = false
+): string => {
+  if (!versionName) return "";
+  if (isMobilePlatform(platform || "")) return ` (${versionName})`;
+  if (isAppStoreAppActivity && platform === "windows")
+    return ` (${versionName})`;
+  return "";
+};
 
 const InstalledSoftwareActivityItem = ({
   tab,
@@ -47,7 +55,14 @@ const InstalledSoftwareActivityItem = ({
   const status =
     details.status === "failed" ? "failed_uninstall" : details.status;
   const isScriptPackageSource = SCRIPT_PACKAGE_SOURCES.includes(source || "");
-  const versionSuffix = makeVersionSuffix(hostPlatform, versionName);
+  const isAppStoreAppActivity =
+    activity.type === ActivityType.InstalledAppStoreApp ||
+    activity.type === ActivityType.UninstalledAppStoreApp;
+  const versionSuffix = makeVersionSuffix(
+    hostPlatform,
+    versionName,
+    isAppStoreAppActivity
+  );
 
   if (details.skipped_install) {
     return (

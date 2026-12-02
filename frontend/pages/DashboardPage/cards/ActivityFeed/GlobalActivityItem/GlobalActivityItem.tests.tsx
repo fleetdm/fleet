@@ -2547,6 +2547,48 @@ describe("Activity Feed", () => {
     expect(screen.queryByText(/\(Default version\)/)).toBeNull();
   });
 
+  // Microsoft Store (Windows) app_store_app activities opt into the version
+  // suffix. Windows custom-package installs share host_platform=windows but
+  // ride a different activity type and must stay suffix-free.
+  it.each([
+    [ActivityType.InstalledAppStoreApp, "installed"],
+    [ActivityType.UninstalledAppStoreApp, "uninstalled"],
+    [ActivityType.CanceledInstallAppStoreApp, "canceled install"],
+    [ActivityType.CanceledUninstallAppStoreApp, "canceled uninstall"],
+  ])("appends the version name on a Windows %s activity", (activityType) => {
+    const activity = createMockActivity({
+      type: activityType,
+      actor_full_name: "Test Admin",
+      details: {
+        software_title: "ChatGPT",
+        host_display_name: "PC-01",
+        host_platform: "windows",
+        version_name: "v1.2.3",
+        status: "installed",
+      },
+    });
+
+    render(<GlobalActivityItem activity={activity} isPremiumTier />);
+    expect(screen.getByText(/\(v1\.2\.3\)/)).toBeInTheDocument();
+  });
+
+  it("omits the version name on a Windows custom-package install activity", () => {
+    const activity = createMockActivity({
+      type: ActivityType.InstalledSoftware,
+      actor_full_name: "Test Admin",
+      details: {
+        software_title: "Firefox",
+        host_display_name: "PC-01",
+        host_platform: "windows",
+        version_name: "Default version",
+        status: "installed",
+      },
+    });
+
+    render(<GlobalActivityItem activity={activity} isPremiumTier />);
+    expect(screen.queryByText(/\(Default version\)/)).toBeNull();
+  });
+
   // The self-service and skipped-install branches of installedSoftware both
   // weave in versionSuffix. Pin both so a future refactor can't drop the suffix
   // on either path silently.

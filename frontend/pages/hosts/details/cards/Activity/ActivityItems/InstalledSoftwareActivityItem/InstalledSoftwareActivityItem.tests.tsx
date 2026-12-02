@@ -182,6 +182,64 @@ describe("InstalledSoftwareActivityItem", () => {
       expect(screen.getByText("Google Meet")).toBeInTheDocument();
       expect(screen.queryByText(/\(Default version\)/)).not.toBeInTheDocument();
     });
+
+    it.each([
+      ActivityType.InstalledAppStoreApp,
+      ActivityType.UninstalledAppStoreApp,
+    ])(
+      "appends the version suffix on a Windows %s activity",
+      (activityType) => {
+        render(
+          <InstalledSoftwareActivityItem
+            activity={createMockHostPastActivity({
+              type: activityType,
+              actor_full_name: "Some Admin",
+              fleet_initiated: false,
+              details: {
+                software_title: "ChatGPT",
+                host_display_name: "PC-01",
+                host_platform: "windows",
+                source: "programs",
+                status: "installed",
+                command_uuid: "cmd-win",
+                version_name: "v1.2.3",
+              },
+            })}
+            tab="past"
+            onShowDetails={noop}
+          />
+        );
+
+        expect(screen.getByText("ChatGPT")).toBeInTheDocument();
+        expect(screen.getByText(/\(v1\.2\.3\)/)).toBeInTheDocument();
+      }
+    );
+
+    it("omits the version suffix on a Windows custom-package install activity", () => {
+      render(
+        <InstalledSoftwareActivityItem
+          activity={createMockHostPastActivity({
+            type: ActivityType.InstalledSoftware,
+            actor_full_name: "Some Admin",
+            fleet_initiated: false,
+            details: {
+              software_title: "Firefox",
+              host_display_name: "PC-01",
+              host_platform: "windows",
+              source: "programs",
+              status: "installed",
+              install_uuid: "uuid-win",
+              version_name: "Default version",
+            },
+          })}
+          tab="past"
+          onShowDetails={noop}
+        />
+      );
+
+      expect(screen.getByText("Firefox")).toBeInTheDocument();
+      expect(screen.queryByText(/\(Default version\)/)).not.toBeInTheDocument();
+    });
   });
 
   it("shows the software_display_name override instead of the raw software_title", () => {
