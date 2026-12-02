@@ -126,7 +126,7 @@ would deploy Slack to your endpoints the moment it comes out of the box, ensurin
 Fleet Premium customers can leverage the REST API for both approaches:
 
 - **Patch policies**: Set `type` to `"patch"` with `fleet_id` and `software_title_id` when [creating a policy](https://fleetdm.com/docs/rest-api/rest-api#create-policy). Set `automation_type` to `"software"` to patch the app.
-- **Manual policies**: Use `software_title_id` to link a policy to software that installs on failure.
+- **Manual policies**: Set `automation_type` to `"software"` and use `software_title_id` to pick the software that installs on failure.
 
 See the [Upload software](https://fleetdm.com/docs/rest-api/rest-api#add-package) and [Create policy](https://fleetdm.com/docs/rest-api/rest-api#create-policy) API docs.
 
