@@ -109,30 +109,24 @@ Source: [retry_client.go#L15-L24](https://github.com/fleetdm/fleet/blob/59e246b4
 
 ## Google conditional access
 
-> **Note:** This section describes planned work, not a released feature. The design may change before it ships.
+Fleet marks company-owned iPhones, iPads, and Android hosts as managed in Google. Learn how to set it up in the [Google conditional access guide](https://fleetdm.com/guides/google-conditional-access-integration). Like Android MDM, part of it goes through fleetdm.com: the end user's Google sign-in on iPhones and iPads, which needs Fleet's Google OAuth client. That client is shared by every Fleet server, so its secret stays on fleetdm.com.
 
-Today, you can block sign-in from iPhones, iPads, and Android devices that aren't managed by Fleet with Google Context-Aware Access (part of Google's BeyondCorp model). Follow the [Conditional access: Google](https://fleetdm.com/guides/google-conditional-access-integration) guide. End users open a Chrome bookmark that loads a page you host, and that page marks company-owned devices as managed in Google ([#54888](https://github.com/fleetdm/fleet/issues/54888)).
+fleetdm.com:
 
-Native support in Fleet is [coming soon](https://github.com/fleetdm/fleet/issues/56195). Fleet will mark company-owned iOS, iPadOS, and Android hosts as managed in Google, so you won't need to host your own page. Like Android MDM, it will go through fleetdm.com ([#56354](https://github.com/fleetdm/fleet/issues/56354)), which will hold Fleet's Google credentials.
+- Registers your Fleet server when you connect Google, and returns a per-server secret.
+- Runs the end user's Google sign-in on iPhones and iPads. It starts when the end user opens the **Self-service** web clip. There's no button to find.
+- Uses the sign-in to find the device in Google and sends the result to your Fleet server. Fleet refuses a device that's already registered to another host, so a link copied to a personal device can't take over a company-owned host.
 
-### Planned setup
+Android hosts don't use fleetdm.com for this. Your Fleet server finds each company-owned Android host's device in Google by itself, with no sign-in.
 
-1. An admin enters the organization's Google customer ID in Fleet and selects **Connect**.
-2. The Fleet server registers with fleetdm.com and gets a per-server secret, the same way Android MDM setup works.
-3. The admin signs in with Google to approve Fleet. Setup only finishes after fleetdm.com confirms that the admin belongs to that Google customer, so no one else can connect your Google organization to their Fleet server.
+The [Chrome bookmark](https://fleetdm.com/guides/google-conditional-access-integration#register-hosts-with-a-chrome-bookmark) doesn't send device traffic to fleetdm.com either. Use it if you don't want device traffic going to fleetdm.com. Your Fleet server still contacts fleetdm.com once, when you connect Google. Learn [why the bookmark needs Google connected](https://fleetdm.com/guides/google-conditional-access-integration#register-hosts-with-a-chrome-bookmark).
 
-### Planned flow for marking a device as managed
+fleetdm.com doesn't mark devices as managed. Your Fleet server does that with a service account you create in your own Google Cloud project, with domain-wide delegation limited to the `cloud-identity.devices` scope. You own the credential. The Fleet server unmarks a device when its host is deleted or unenrolled, or when you remove the host's Google device ID. No Google service account credentials pass through fleetdm.com.
 
-1. The end user selects a button in **Self-service** on a company-owned iPhone, iPad, or Android device and signs in to Google.
-2. Google redirects to fleetdm.com.
-3. fleetdm.com asks the Fleet server to confirm that the host is company-owned and enrolled to Fleet.
-4. fleetdm.com looks up the device in Google and saves its Google device ID on the host in Fleet. Fleet refuses if the host already has a different Google device ID, so a link copied to a personal device can't take over a company-owned host.
-5. fleetdm.com marks the device as managed in Google with Fleet's service account. Google Context-Aware Access can then block sign-in from devices that aren't managed.
+Compared to Android MDM:
 
-### What will change compared to Android MDM
-
-- For Android MDM, fleetdm.com never calls your Fleet server. Google conditional access will add calls from fleetdm.com to your Fleet server, authenticated with the per-server secret. If you restrict inbound traffic, you'll need to allow `/api/*/fleet/google_conditional_access/*` and `/api/*/fleet/hosts/*/google_device_id` from fleetdm.com.
-- New data will pass through fleetdm.com: the Google customer ID, the Fleet server URL, and, for each device, its host ID and UUID, platform, enrollment status, and Google device ID.
+- If you restrict inbound traffic, [allow the endpoint fleetdm.com calls](https://fleetdm.com/guides/what-api-endpoints-to-expose-to-the-public-internet#conditional-access-google).
+- New data passes through fleetdm.com: the Fleet server URL, your Google customer ID, and, for each iPhone or iPad that signs in, its host UUID, the end user's Google account, and the names of that account's device records in Google.
 
 ## Further reading
 

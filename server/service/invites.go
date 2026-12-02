@@ -8,7 +8,6 @@ import (
 
 	"github.com/fleetdm/fleet/v4/server"
 	"github.com/fleetdm/fleet/v4/server/contexts/ctxerr"
-	"github.com/fleetdm/fleet/v4/server/contexts/logging"
 	"github.com/fleetdm/fleet/v4/server/contexts/viewer"
 	"github.com/fleetdm/fleet/v4/server/fleet"
 	"github.com/fleetdm/fleet/v4/server/mail"
@@ -38,7 +37,7 @@ func createInviteEndpoint(ctx context.Context, request interface{}, svc fleet.Se
 	return createInviteResponse{invite, nil}, nil
 }
 
-var SSOMFAConflict = &fleet.ConflictError{Message: "Fleet MFA is is not applicable to SSO users"}
+var SSOMFAConflict = &fleet.ConflictError{Message: "Fleet MFA is not applicable to SSO users"}
 
 func (svc *Service) InviteNewUser(ctx context.Context, payload fleet.InvitePayload) (*fleet.Invite, error) {
 	if err := svc.authz.Authorize(ctx, &fleet.Invite{}, fleet.ActionWrite); err != nil {
@@ -333,8 +332,6 @@ func (svc *Service) VerifyInvite(ctx context.Context, token string) (*fleet.Invi
 	// skipauth: There is no viewer context at this point. We rely on verifying
 	// the invite for authNZ.
 	svc.authz.SkipAuthorization(ctx)
-
-	logging.WithExtras(ctx, "token", token)
 
 	invite, err := svc.ds.InviteByToken(ctx, token)
 	if err != nil {

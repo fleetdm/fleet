@@ -4,16 +4,21 @@ import (
 	"bytes"
 	"crypto/tls"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/fleetdm/fleet/v4/pkg/certificate"
 	"github.com/fleetdm/fleet/v4/server/fleet"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
@@ -56,6 +61,40 @@ func TestUrlGeneration(t *testing.T) {
 		require.NoError(t, err)
 		require.Equal(t, "https://test.com/subpath/prefix/test/path", bc.URL("test/path", "").String())
 		require.Equal(t, "https://test.com/subpath/prefix/test/path?raw=query", bc.URL("test/path", "raw=query").String())
+	})
+
+	t.Run("with characters that need escaping", func(t *testing.T) {
+		cases := []struct {
+			name     string
+			prefix   string
+			reqPath  string
+			expected string
+		}{
+			{"space in name", "prefix/", "/labels/" + url.PathEscape("All Hosts"), "https://test.com/a%20b/prefix/labels/All%20Hosts"},
+			{"slash in name", "prefix/", "/labels/" + url.PathEscape("abc/def"), "https://test.com/a%20b/prefix/labels/abc%2Fdef"},
+			{"percent in name", "prefix/", "/labels/" + url.PathEscape("abc%2Fdef"), "https://test.com/a%20b/prefix/labels/abc%252Fdef"},
+			{"percent in prefix", "/100%", "test/path", "https://test.com/a%20b/100%25/test/path"},
+			{"escape sequence in prefix", "/abc%2Fdef/", "test/path", "https://test.com/a%20b/abc%252Fdef/test/path"},
+			{"space in prefix", "my prefix/", "test/path", "https://test.com/a%20b/my%20prefix/test/path"},
+			{"trailing slash in path", "prefix/", "/api/v1/fleet/scripts/", "https://test.com/a%20b/prefix/api/v1/fleet/scripts"},
+		}
+		for _, c := range cases {
+			t.Run(c.name, func(t *testing.T) {
+				bc, err := NewBaseClient("https://test.com/a%20b", true, "", c.prefix, nil, fleet.CapabilityMap{}, nil)
+				require.NoError(t, err)
+				require.Equal(t, c.expected, bc.URL(c.reqPath, "").String())
+				requestURL, err := bc.RequestURL(c.reqPath, "raw=query")
+				require.NoError(t, err)
+				require.Equal(t, c.expected+"?raw=query", requestURL)
+			})
+		}
+	})
+
+	t.Run("request URL with invalid escape", func(t *testing.T) {
+		bc, err := NewBaseClient("https://test.com", true, "", "", nil, fleet.CapabilityMap{}, nil)
+		require.NoError(t, err)
+		_, err = bc.RequestURL("/hosts/100%", "")
+		require.ErrorContains(t, err, "invalid request path")
 	})
 }
 
@@ -418,4 +457,42 @@ func TestClientCertificateAuth(t *testing.T) {
 	_, err = bc.HTTP.Do(request)
 	require.NoError(t, err)
 	require.True(t, httpRequestReceived)
+}
+
+// roundTripperFunc wraps a transport without forwarding CloseIdleConnections,
+// like orbit's HTTP signature wrapper.
+type roundTripperFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripperFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+func TestBaseClientCloseIdleConnections(t *testing.T) {
+	var closed atomic.Int64
+	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
+	srv.Config.ConnState = func(_ net.Conn, state http.ConnState) {
+		if state == http.StateClosed {
+			closed.Add(1)
+		}
+	}
+	srv.Start()
+	t.Cleanup(srv.Close)
+
+	signerWrapper := func(c *http.Client) *http.Client {
+		inner := c.Transport
+		c.Transport = roundTripperFunc(func(r *http.Request) (*http.Response, error) { return inner.RoundTrip(r) })
+		return c
+	}
+	bc, err := NewBaseClient(srv.URL, true, "", "", nil, fleet.CapabilityMap{}, signerWrapper)
+	require.NoError(t, err)
+
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, srv.URL, nil)
+	require.NoError(t, err)
+	resp, err := bc.HTTP.Do(req)
+	require.NoError(t, err)
+	_, _ = io.Copy(io.Discard, resp.Body)
+	require.NoError(t, resp.Body.Close())
+
+	// The connection is now idle in the pool; closing it must reach the
+	// *http.Transport through the signer and otelhttp wrappers.
+	bc.CloseIdleConnections()
+	assert.Eventually(t, func() bool { return closed.Load() == 1 }, 5*time.Second, 10*time.Millisecond)
 }

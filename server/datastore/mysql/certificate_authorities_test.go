@@ -6,7 +6,6 @@ import (
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/pem"
-	"errors"
 	"math/big"
 	"slices"
 	"strings"
@@ -16,6 +15,8 @@ import (
 	"github.com/fleetdm/fleet/v4/server/fleet"
 	"github.com/fleetdm/fleet/v4/server/ptr"
 	"github.com/fleetdm/fleet/v4/server/test"
+	"github.com/jmoiron/sqlx"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
@@ -33,7 +34,7 @@ func TestCertificateAuthority(t *testing.T) {
 		{"Delete", testDeleteCertificateAuthority},
 		{"UpdateCertificateAuthorityByID", testUpdateCertificateAuthorityByID},
 		{"EditResendsProfiles", testEditResendsProfiles},
-		{"EJBCANamesAreUnique", testEJBCANamesAreUnique},
+		{"CANamesAreUnique", testCANamesAreUnique},
 	}
 
 	for _, c := range cases {
@@ -118,7 +119,17 @@ func compareCA(t *testing.T, expected, actual *fleet.CertificateAuthority, expec
 		require.Nil(t, actual.MTLSCertExpiresAt)
 	}
 
+	// Google CAS specific non-secret fields
+	for _, field := range []struct{ expected, actual *string }{
+		{expected.GoogleCASProject, actual.GoogleCASProject},
+		{expected.GoogleCASLocation, actual.GoogleCASLocation},
+		{expected.GoogleCASCAPool, actual.GoogleCASCAPool},
+	} {
+		require.Equal(t, field.expected, field.actual)
+	}
+
 	if expectSecrets {
+		require.Equal(t, expected.GoogleCASAPIKeyJSON, actual.GoogleCASAPIKeyJSON)
 		if expected.MTLSKeyPEM != nil {
 			require.NotNil(t, actual.MTLSKeyPEM)
 			require.Equal(t, *expected.MTLSKeyPEM, *actual.MTLSKeyPEM)
@@ -150,6 +161,12 @@ func compareCA(t *testing.T, expected, actual *fleet.CertificateAuthority, expec
 			require.Nil(t, actual.ClientSecret)
 		}
 	} else {
+		if expected.GoogleCASAPIKeyJSON != nil {
+			require.NotNil(t, actual.GoogleCASAPIKeyJSON)
+			require.Equal(t, fleet.MaskedPassword, *actual.GoogleCASAPIKeyJSON)
+		} else {
+			require.Nil(t, actual.GoogleCASAPIKeyJSON)
+		}
 		if expected.MTLSKeyPEM != nil {
 			require.NotNil(t, actual.MTLSKeyPEM)
 			require.Equal(t, fleet.MaskedPassword, *actual.MTLSKeyPEM)
@@ -295,8 +312,8 @@ func testCreateCertificateAuthority(t *testing.T, ds *Datastore) {
 		EJBCACertificateProfileName:   new("certificate-profile"),
 		EJBCAEndEntityProfileName:     new("end-entity-profile"),
 		EJBCAUsernameTemplate:         new("$FLEET_VAR_HOST_HARDWARE_SERIAL"),
-		CertificateCommonName:         new("$FLEET_VAR_HOST_END_USER_EMAIL_IDP"),
-		CertificateUserPrincipalNames: &[]string{"$FLEET_VAR_HOST_END_USER_EMAIL_IDP"},
+		CertificateCommonName:         new("$FLEET_VAR_HOST_END_USER_IDP_USERNAME"),
+		CertificateUserPrincipalNames: &[]string{"$FLEET_VAR_HOST_END_USER_IDP_USERNAME"},
 		MTLSCertExpiresAt:             &ejbcaNotAfter,
 	}
 	ejbcaCA2 := &fleet.CertificateAuthority{
@@ -310,6 +327,26 @@ func testCreateCertificateAuthority(t *testing.T, ds *Datastore) {
 		EJBCAEndEntityProfileName:   new("end-entity-profile2"),
 		CertificateCommonName:       new("$FLEET_VAR_HOST_UUID"), // no username template, so it defaults to the common name
 		MTLSCertExpiresAt:           &ejbcaNotAfter,
+	}
+
+	// Google CAS CAs. The url column is NOT NULL, so the type stores it empty.
+	googleCASCA1 := &fleet.CertificateAuthority{
+		Name:                new("Google CAS CA"),
+		URL:                 new(""),
+		Type:                string(fleet.CATypeGoogleCAS),
+		GoogleCASProject:    new("my-project"),
+		GoogleCASLocation:   new("us-central1"),
+		GoogleCASCAPool:     new("my-ca-pool"),
+		GoogleCASAPIKeyJSON: new(`{"type":"service_account","client_email":"sa@my-project.iam.gserviceaccount.com","private_key":"key"}`),
+	}
+	googleCASCA2 := &fleet.CertificateAuthority{
+		Name:                new("Google CAS CA 2"),
+		URL:                 new(""),
+		Type:                string(fleet.CATypeGoogleCAS),
+		GoogleCASProject:    new("my-project-2"),
+		GoogleCASLocation:   new("europe-west1"),
+		GoogleCASCAPool:     new("my-ca-pool-2"),
+		GoogleCASAPIKeyJSON: new(`{"type":"service_account","client_email":"sa2@my-project.iam.gserviceaccount.com","private_key":"key2"}`),
 	}
 
 	casToCreate := []*fleet.CertificateAuthority{
@@ -326,6 +363,8 @@ func testCreateCertificateAuthority(t *testing.T, ds *Datastore) {
 		smallstepCA2,
 		ejbcaCA1,
 		ejbcaCA2,
+		googleCASCA1,
+		googleCASCA2,
 	}
 
 	for _, ca := range casToCreate {
@@ -336,7 +375,7 @@ func testCreateCertificateAuthority(t *testing.T, ds *Datastore) {
 
 		// Try to create the same CA again, it should return an error
 		_, err = ds.NewCertificateAuthority(ctx, ca)
-		require.ErrorAs(t, err, &fleet.ConflictError{})
+		require.ErrorAs(t, err, new(fleet.AlreadyExistsError))
 
 		// Get the CA and ensure it matches with and without secrets
 		retrievedCA, err := ds.GetCertificateAuthorityByID(ctx, ca.ID, true)
@@ -560,7 +599,17 @@ func testUpdateCertificateAuthorityByID(t *testing.T, ds *Datastore) {
 		EJBCACertificateProfileName: new("certificate-profile"),
 		EJBCAEndEntityProfileName:   new("end-entity-profile"),
 		EJBCAUsernameTemplate:       new("$FLEET_VAR_HOST_HARDWARE_SERIAL"),
-		CertificateCommonName:       new("$FLEET_VAR_HOST_END_USER_EMAIL_IDP"),
+		CertificateCommonName:       new("$FLEET_VAR_HOST_END_USER_IDP_USERNAME"),
+	}
+
+	googleCASCA1 := &fleet.CertificateAuthority{
+		Name:                new("Google CAS CA"),
+		URL:                 new(""),
+		Type:                string(fleet.CATypeGoogleCAS),
+		GoogleCASProject:    new("my-project"),
+		GoogleCASLocation:   new("us-central1"),
+		GoogleCASCAPool:     new("my-ca-pool"),
+		GoogleCASAPIKeyJSON: new(`{"type":"service_account"}`),
 	}
 
 	casToCreate := []*fleet.CertificateAuthority{
@@ -571,6 +620,7 @@ func testUpdateCertificateAuthorityByID(t *testing.T, ds *Datastore) {
 		ndesCA1,
 		smallstepCA1,
 		ejbcaCA1,
+		googleCASCA1,
 	}
 
 	caMap := map[fleet.CAType]*fleet.CertificateAuthority{}
@@ -754,6 +804,31 @@ func testUpdateCertificateAuthorityByID(t *testing.T, ds *Datastore) {
 		require.Nil(t, cleared.CertificateUserPrincipalNames)
 	})
 
+	t.Run("successfully updates Google CAS CA", func(t *testing.T) {
+		googleCASCA := caMap[fleet.CATypeGoogleCAS]
+
+		// A partial update keeps the fields it doesn't set.
+		update := &fleet.CertificateAuthority{
+			Type:                string(fleet.CATypeGoogleCAS),
+			Name:                new("Updated Google CAS"),
+			GoogleCASCAPool:     new("updated-ca-pool"),
+			GoogleCASAPIKeyJSON: new(`{"type":"service_account","client_email":"new"}`),
+		}
+		require.NoError(t, ds.UpdateCertificateAuthorityByID(ctx, googleCASCA.ID, update))
+
+		updatedCA, err := ds.GetCertificateAuthorityByID(ctx, googleCASCA.ID, true)
+		require.NoError(t, err)
+		require.Equal(t, "Updated Google CAS", *updatedCA.Name)
+		require.Equal(t, "my-project", *updatedCA.GoogleCASProject)
+		require.Equal(t, "us-central1", *updatedCA.GoogleCASLocation)
+		require.Equal(t, "updated-ca-pool", *updatedCA.GoogleCASCAPool)
+		require.Equal(t, *update.GoogleCASAPIKeyJSON, *updatedCA.GoogleCASAPIKeyJSON)
+
+		maskedCA, err := ds.GetCertificateAuthorityByID(ctx, googleCASCA.ID, false)
+		require.NoError(t, err)
+		require.Equal(t, fleet.MaskedPassword, *maskedCA.GoogleCASAPIKeyJSON)
+	})
+
 	t.Run("successfully updates smallstep SCEP proxy CA", func(t *testing.T) {
 		smallstepCA := caMap[fleet.CATypeSmallstep]
 
@@ -779,6 +854,8 @@ func testUpdateCertificateAuthorityByID(t *testing.T, ds *Datastore) {
 
 func testEditResendsProfiles(t *testing.T, ds *Datastore) {
 	ctx := t.Context()
+	ds.testSynchronousAppleRollupDispatch = true
+	t.Cleanup(func() { ds.testSynchronousAppleRollupDispatch = false })
 
 	team, err := ds.NewTeam(ctx, &fleet.Team{Name: "team"})
 	require.NoError(t, err)
@@ -814,7 +891,9 @@ func testEditResendsProfiles(t *testing.T, ds *Datastore) {
 		current, err := ds.GetCertificateAuthorityByID(ctx, id, true)
 		require.NoError(t, err)
 		mod(current)
-		return ds.BatchApplyCertificateAuthorities(ctx, fleet.CertificateAuthoritiesBatchOperations{Update: []*fleet.CertificateAuthority{current}})
+		_, err = ds.BatchApplyCertificateAuthorities(ctx,
+			fleet.CertificateAuthoritiesBatchOperations{Update: []*fleet.CertificateAuthority{current}})
+		return err
 	}
 	cases := []struct {
 		name string
@@ -899,8 +978,9 @@ func testEditResendsProfiles(t *testing.T, ds *Datastore) {
 			require.NoError(t, err)
 			digiCert.CertificateSeatID = new("batch-seat")
 			ejbca.EJBCAUsernameTemplate = new("batch-user")
-			return ds.BatchApplyCertificateAuthorities(ctx,
+			_, err = ds.BatchApplyCertificateAuthorities(ctx,
 				fleet.CertificateAuthoritiesBatchOperations{Update: []*fleet.CertificateAuthority{digiCert, ejbca}})
+			return err
 		}, wantResend: true, wantEJBCAResend: true},
 		// The name column ignores case, so the CA is the same one, and the profiles that use the new spelling are resent for the changed field.
 		{name: "EJBCA GitOps edit that changes the case of the name and the common name", edit: func() error {
@@ -925,7 +1005,19 @@ func testEditResendsProfiles(t *testing.T, ds *Datastore) {
 				forceSetAppleHostProfileStatus(t, ds, teamHost.UUID, p, fleet.MDMOperationTypeInstall, fleet.MDMDeliveryVerified)
 			}
 
+			require.NoError(t, ds.ReconcileAppleMDMStatusRollups(ctx))
+
 			require.NoError(t, c.edit())
+
+			// The rollup is refreshed after commit, so it must already reflect the resend.
+			rollupStatus := func(hostUUID string) string {
+				var status string
+				require.NoError(t, sqlx.GetContext(ctx, ds.reader(ctx), &status,
+					`SELECT status FROM host_mdm_apple_profiles_status WHERE host_uuid = ?`, hostUUID))
+				return status
+			}
+			assert.Equal(t, string(pendingIf(c.wantResend || c.wantEJBCAResend || c.wantUpperCaseResend)), rollupStatus(host.UUID))
+			assert.Equal(t, string(pendingIf(c.wantResend || c.wantEJBCAResend)), rollupStatus(teamHost.UUID))
 
 			assertHostProfileStatus(t, ds, host.UUID,
 				hostProfileStatus{prof.ProfileUUID, pendingIf(c.wantResend)},
@@ -939,9 +1031,9 @@ func testEditResendsProfiles(t *testing.T, ds *Datastore) {
 	}
 }
 
-// testEJBCANamesAreUnique checks that the name of an EJBCA CA can't be shared with a CA of any other type, however the CAs are written,
-// and that CAs of the other types that already share a name are not affected.
-func testEJBCANamesAreUnique(t *testing.T, ds *Datastore) {
+// testCANamesAreUnique checks that a CA can't share its name with another CA of any type, however the CAs are written, and that CAs that
+// shared a name from before names had to be unique can't be written until one of them is renamed.
+func testCANamesAreUnique(t *testing.T, ds *Datastore) {
 	ctx := t.Context()
 	scepCA := func(name string) *fleet.CertificateAuthority {
 		return &fleet.CertificateAuthority{
@@ -949,9 +1041,8 @@ func testEJBCANamesAreUnique(t *testing.T, ds *Datastore) {
 		}
 	}
 	inUse := func(t *testing.T, err error, name string) {
-		nameInUse, ok := errors.AsType[fleet.EJBCANameInUseError](err)
-		require.True(t, ok, "got %v", err)
-		require.Equal(t, name, nameInUse.Name)
+		require.ErrorAs(t, err, new(fleet.AlreadyExistsError))
+		require.ErrorContains(t, err, `CertificateAuthority "`+name+`" already exists`)
 	}
 	names := func() []string {
 		cas, err := ds.ListCertificateAuthorities(ctx)
@@ -963,60 +1054,140 @@ func testEJBCANamesAreUnique(t *testing.T, ds *Datastore) {
 		return res
 	}
 
-	// CAs of other types may keep sharing a name, which the unique index on type and name allows, and a batch that keeps the name is fine.
-	digiCert := newDigiCertCA(t, ds, "shared", "cn", "seat", nil)
-	_, err := ds.NewCertificateAuthority(ctx, scepCA("shared"))
-	require.NoError(t, err)
-	digiCert, err = ds.GetCertificateAuthorityByID(ctx, digiCert.ID, true)
-	require.NoError(t, err)
-	digiCert.CertificateSeatID = new("batch-seat")
-	require.NoError(t, ds.BatchApplyCertificateAuthorities(ctx, fleet.CertificateAuthoritiesBatchOperations{Update: []*fleet.CertificateAuthority{digiCert}}))
-
+	newDigiCertCA(t, ds, "digicert", "cn", "seat", nil)
 	ejbca := newEJBCACA(t, ds, "ejbca", "cn", nil, nil)
-	unchanged := []string{"digicert:shared", "custom_scep_proxy:shared", "ejbca:ejbca"}
+	scep, err := ds.NewCertificateAuthority(ctx, scepCA("scep"))
+	require.NoError(t, err)
+	unchanged := []string{"digicert:digicert", "ejbca:ejbca", "custom_scep_proxy:scep"}
 
 	t.Run("create", func(t *testing.T) {
-		// An EJBCA CA can't take a name another CA has, and no other CA can take the name of an EJBCA CA.
-		_, err := ds.NewCertificateAuthority(ctx, &fleet.CertificateAuthority{
-			Type: string(fleet.CATypeEJBCA), Name: new("shared"), URL: new("https://ejbca.example.com"),
-		})
-		inUse(t, err, "shared")
-		_, err = ds.NewCertificateAuthority(ctx, scepCA("ejbca"))
-		inUse(t, err, "ejbca")
 		// The names are compared without regard to case, like the column is.
-		_, err = ds.NewCertificateAuthority(ctx, scepCA("EJBCA"))
-		inUse(t, err, "ejbca")
+		_, err := ds.NewCertificateAuthority(ctx, scepCA("DIGICERT"))
+		inUse(t, err, "DIGICERT")
+		_, err = ds.NewCertificateAuthority(ctx, scepCA("Scep"))
+		inUse(t, err, "Scep")
 		require.ElementsMatch(t, unchanged, names())
 	})
 
 	t.Run("rename", func(t *testing.T) {
-		err := ds.UpdateCertificateAuthorityByID(ctx, ejbca.ID, &fleet.CertificateAuthority{Type: ejbca.Type, Name: new("shared")})
-		inUse(t, err, "shared")
-		err = ds.UpdateCertificateAuthorityByID(ctx, digiCert.ID, &fleet.CertificateAuthority{Type: digiCert.Type, Name: new("ejbca")})
-		inUse(t, err, "ejbca")
+		err := ds.UpdateCertificateAuthorityByID(ctx, ejbca.ID, &fleet.CertificateAuthority{Type: ejbca.Type, Name: new("SCEP")})
+		inUse(t, err, "SCEP")
 		require.ElementsMatch(t, unchanged, names())
 
 		// A name nobody has is fine.
-		require.NoError(t, ds.UpdateCertificateAuthorityByID(ctx, ejbca.ID, &fleet.CertificateAuthority{Type: ejbca.Type, Name: new("renamed")}))
+		require.NoError(t, ds.UpdateCertificateAuthorityByID(ctx, scep.ID, &fleet.CertificateAuthority{Type: scep.Type, Name: new("renamed")}))
+		unchanged = []string{"digicert:digicert", "ejbca:ejbca", "custom_scep_proxy:renamed"}
+		require.ElementsMatch(t, unchanged, names())
 	})
 
 	t.Run("batch apply", func(t *testing.T) {
 		ejbca, err := ds.GetCertificateAuthorityByID(ctx, ejbca.ID, true)
 		require.NoError(t, err)
-		before := names()
 
-		// A new CA with an EJBCA name is rejected, and the whole batch rolls back.
-		err = ds.BatchApplyCertificateAuthorities(ctx, fleet.CertificateAuthoritiesBatchOperations{
-			Add: []*fleet.CertificateAuthority{scepCA("fresh"), scepCA(*ejbca.Name)},
+		// A new CA with a taken name is rejected, and the whole batch rolls back.
+		_, err = ds.BatchApplyCertificateAuthorities(ctx, fleet.CertificateAuthoritiesBatchOperations{
+			Add: []*fleet.CertificateAuthority{scepCA("fresh"), scepCA("DigiCert")},
 		})
-		inUse(t, err, *ejbca.Name)
-		require.ElementsMatch(t, before, names())
+		inUse(t, err, "DigiCert")
+		require.ElementsMatch(t, unchanged, names())
 
-		// A CA of another type can replace the EJBCA CA of the same name in one batch, since the old one is deleted in it.
-		require.NoError(t, ds.BatchApplyCertificateAuthorities(ctx, fleet.CertificateAuthoritiesBatchOperations{
+		// A CA of another type can replace the CA of the same name in one batch, since the old one is deleted in it.
+		_, err = ds.BatchApplyCertificateAuthorities(ctx, fleet.CertificateAuthoritiesBatchOperations{
 			Add: []*fleet.CertificateAuthority{scepCA(*ejbca.Name)}, Delete: []*fleet.CertificateAuthority{ejbca},
+		})
+		require.NoError(t, err)
+		require.ElementsMatch(t, []string{"digicert:digicert", "custom_scep_proxy:renamed", "custom_scep_proxy:ejbca"}, names())
+	})
+
+	t.Run("replace a CA used by certificate templates", func(t *testing.T) {
+		used, err := ds.NewCertificateAuthority(ctx, scepCA("used"))
+		require.NoError(t, err)
+		other, err := ds.NewCertificateAuthority(ctx, scepCA("other"))
+		require.NoError(t, err)
+		team, err := ds.NewTeam(ctx, &fleet.Team{Name: "ca names team"})
+		require.NoError(t, err)
+		newTemplate := func(ca *fleet.CertificateAuthority) *fleet.CertificateTemplateResponse {
+			template, err := ds.CreateCertificateTemplate(ctx, &fleet.CertificateTemplate{
+				Name: *ca.Name, TeamID: team.ID, CertificateAuthorityID: ca.ID, SubjectName: "CN=" + *ca.Name,
+			})
+			require.NoError(t, err)
+			return template
+		}
+		usedTemplate, otherTemplate := newTemplate(used), newTemplate(other)
+		require.NoError(t, ds.BulkInsertHostCertificateTemplates(ctx, []fleet.HostCertificateTemplate{
+			{HostUUID: "installed", CertificateTemplateID: usedTemplate.ID, Status: fleet.CertificateTemplateVerified,
+				OperationType: fleet.MDMOperationTypeInstall, Name: "used"},
+			{HostUUID: "pending", CertificateTemplateID: usedTemplate.ID, Status: fleet.CertificateTemplatePending,
+				OperationType: fleet.MDMOperationTypeInstall, Name: "used"},
+			{HostUUID: "installed", CertificateTemplateID: otherTemplate.ID, Status: fleet.CertificateTemplateVerified,
+				OperationType: fleet.MDMOperationTypeInstall, Name: "other"},
 		}))
-		require.ElementsMatch(t, []string{"digicert:shared", "custom_scep_proxy:shared", "custom_scep_proxy:" + *ejbca.Name}, names())
+		replacement := fleet.CertificateAuthoritiesBatchOperations{
+			Add: []*fleet.CertificateAuthority{{
+				Type: string(fleet.CATypeHydrant), Name: new("used"), URL: new("https://hydrant.example.com"), ClientID: new("id"),
+				ClientSecret: new("secret"),
+			}},
+			Delete: []*fleet.CertificateAuthority{used},
+		}
+
+		// The templates keep the CA from being deleted, unless they are deleted with it.
+		_, err = ds.BatchApplyCertificateAuthorities(ctx, replacement)
+		require.ErrorContains(t, err, fleet.DeleteCAReferencedByTemplatesErrMsg)
+		replacement.DeleteCertificateTemplates = true
+		templateFleetIDs, err := ds.BatchApplyCertificateAuthorities(ctx, replacement)
+		require.NoError(t, err)
+		require.Equal(t, []uint{team.ID}, templateFleetIDs)
+		require.Subset(t, names(), []string{"hydrant:used", "custom_scep_proxy:other"})
+		require.NotContains(t, names(), "custom_scep_proxy:used")
+
+		// Only the template of the deleted CA is gone, and hosts remove the certificate they got from it, like when a template is deleted.
+		templates, _, err := ds.GetCertificateTemplatesByTeamID(ctx, team.ID, fleet.ListOptions{})
+		require.NoError(t, err)
+		require.Len(t, templates, 1)
+		require.Equal(t, otherTemplate.ID, templates[0].ID)
+		installed, err := ds.GetHostCertificateTemplateRecord(ctx, "installed", usedTemplate.ID)
+		require.NoError(t, err)
+		require.Equal(t, fleet.CertificateTemplatePending, installed.Status)
+		require.Equal(t, fleet.MDMOperationTypeRemove, installed.OperationType)
+		_, err = ds.GetHostCertificateTemplateRecord(ctx, "pending", usedTemplate.ID)
+		require.True(t, fleet.IsNotFound(err), "got %v", err)
+		otherInstalled, err := ds.GetHostCertificateTemplateRecord(ctx, "installed", otherTemplate.ID)
+		require.NoError(t, err)
+		require.Equal(t, fleet.CertificateTemplateVerified, otherInstalled.Status)
+		require.Equal(t, fleet.MDMOperationTypeInstall, otherInstalled.OperationType)
+	})
+
+	t.Run("legacy shared name", func(t *testing.T) {
+		// Names didn't have to be unique across types before, so a DB can have CAs that share one.
+		ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+			_, err := q.ExecContext(ctx, `INSERT INTO certificate_authorities (type, name, url) VALUES (?, 'legacy', 'https://a.example.com'),
+				(?, 'LEGACY', 'https://b.example.com')`, fleet.CATypeCustomSCEPProxy, fleet.CATypeHydrant)
+			return err
+		})
+		var legacyIDs []uint
+		ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+			return sqlx.SelectContext(ctx, q, &legacyIDs, `SELECT id FROM certificate_authorities WHERE name = 'legacy' ORDER BY id`)
+		})
+		require.Len(t, legacyIDs, 2)
+		scepID, hydrantID := legacyIDs[0], legacyIDs[1]
+
+		// Editing either one fails, even without changing the name.
+		err := ds.UpdateCertificateAuthorityByID(ctx, scepID,
+			&fleet.CertificateAuthority{Type: string(fleet.CATypeCustomSCEPProxy), URL: new("https://c.example.com")})
+		inUse(t, err, "legacy")
+		legacySCEP, err := ds.GetCertificateAuthorityByID(ctx, scepID, true)
+		require.NoError(t, err)
+		require.Equal(t, "https://a.example.com", *legacySCEP.URL)
+		legacySCEP.URL = new("https://c.example.com")
+		_, err = ds.BatchApplyCertificateAuthorities(ctx,
+			fleet.CertificateAuthoritiesBatchOperations{Update: []*fleet.CertificateAuthority{legacySCEP}})
+		inUse(t, err, "legacy")
+
+		// Renaming one of them fixes it, and then the other can be edited.
+		require.NoError(t, ds.UpdateCertificateAuthorityByID(ctx, hydrantID,
+			&fleet.CertificateAuthority{Type: string(fleet.CATypeHydrant), Name: new("legacy_hydrant")}))
+		require.NoError(t, ds.UpdateCertificateAuthorityByID(ctx, scepID,
+			&fleet.CertificateAuthority{Type: string(fleet.CATypeCustomSCEPProxy), URL: new("https://c.example.com")}))
 	})
 }
 

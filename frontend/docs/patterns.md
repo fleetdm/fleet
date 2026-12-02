@@ -286,30 +286,32 @@ sandbox expiry message with more to come).
 
 ```typescript
 /** An example of a top level page utilising MainConent and SidePanel content */
-const PackComposerPage = ({ router }: IPackComposerPageProps): JSX.Element => {
+const AccountPage = ({ router }: IAccountPageProps): JSX.Element => {
   // ...
 
   return (
     <SidePanelPage>
       <>
         <MainContent className={baseClass}>
-          <PackForm
-            className={`${baseClass}__pack-form`}
+          <UserSettingsForm
+            formData={currentUser}
             handleSubmit={handleSubmit}
-            onFetchTargets={onFetchTargets}
-            selectedTargetsCount={selectedTargetsCount}
-            isPremiumTier={isPremiumTier}
+            onCancel={onCancel}
           />
         </MainContent>
         <SidePanelContent>
-          <PackInfoSidePanel />
-      </SidePanelContent>
-    </>
-  </SidePanelPage>
+          <AccountSidePanel
+            currentUser={currentUser}
+            onChangePassword={onShowPasswordModal}
+            onGetApiToken={onShowApiTokenModal}
+          />
+        </SidePanelContent>
+      </>
+    </SidePanelPage>
   );
 };
 
-export default PackComposerPage;
+export default AccountPage;
 ```
 
 ## Forms
@@ -331,6 +333,10 @@ When building a React-controlled form:
   - runs `validate` against the full form, sets errors on every invalid field, and returns without submitting when any errors are present.
 - Assign that handler to the `form`'s `onSubmit` property (*not* the submit button's `onClick`).
 - Disable the submit button only while a submission is in flight, or when the whole form is disabled by GitOps mode. Do not disable it because required fields are empty or values are currently invalid — see [Submit button state](#submit-button-state).
+
+#### Save flows with confirmation modals
+
+When a save handler opens a confirmation modal before writing (destructive edit, Save-as-new, scope-change prompt), validate before the modal opens, not after it closes. If the modal's Submit calls back into the main save handler and that handler returns on validation failure, the resulting inline errors render on the form behind the modal where the user can't see them. Run the same validation as submit and only open the modal when it reports no errors.
 
 ### Data validation
 
@@ -361,10 +367,10 @@ Spread `getTextFieldProps("fieldName")` onto text inputs (`InputField`, `InputFi
 
 #### When errors appear
 
-A field is **dirty** once the user has typed into it or the browser has autofilled it. It stays dirty for the session, even if the value returns to its initial state. Field errors gate on `dirty`. Form-level `isDirty` ("form has changes") is a separate concept — see [Submit button state](#submit-button-state).
+A field is **dirty** once the user has typed into it or the browser has autofilled it. Programmatic focus (autofocus, Tab, `ref.focus()`) does not make it dirty. It stays dirty for the session, even if the value returns to its initial state. Field errors gate on `dirty`. Form-level `isDirty` ("form has changes") is a separate concept — see [Submit button state](#submit-button-state).
 
-- Never show a field's error before the field is dirty.
-- On blur of a dirty field, run validation and show the resulting error (if any) for that field only. Never add errors to other fields (but see [When errors clear](#when-errors-clear) for removing them).
+- Never show a field's error before the field is dirty. This includes the autofocused first field in a new-item modal: Tab or click-off blurs an empty field without any user input, and that blur must not surface "Enter a name". `useFormValidation` handles this. In forms not on the hook yet, track a local `nameDirty` flag set on first `onChange` and gate the required-error on it.
+- On blur of a dirty field, run validation and show the resulting error (if any) for that field only. Update that one field's key in `formErrors`; do not replace the whole map, and do not add errors to other fields (but see [When errors clear](#when-errors-clear) for removing them).
 - On submit, validate every field regardless of dirty state. If any are invalid, show all inline errors simultaneously and return without calling the API. Submit is a checkpoint that bypasses the dirty gate — pristine required fields surface their errors too.
 - On an Edit form, pre-filled values that are invalid do not show errors until the field is dirty.
 
@@ -375,6 +381,17 @@ A field is **dirty** once the user has typed into it or the browser has autofill
 - Typing in one field never clears errors on other fields.
 - On blur, clear any other field's error that the new value made irrelevant — e.g. filling **Metadata** clears the shared "Enter metadata or a metadata URL" error on **Metadata URL**. Errors that still apply, and server-set errors, stay.
 - When a validation becomes irrelevant (e.g. a conditional requirement is removed by toggling a checkbox), clear the newly-irrelevant error immediately.
+
+#### Code and YAML editors
+
+`Editor`, `YamlAce`, and `SQLEditor` are exempt from the blur-only rule. Per-keystroke validation flashes mid-token; blur-only surfaces errors too late for code authoring.
+
+- Clear the error on change.
+- Re-validate 3s after the last keystroke, via `useDebouncedCallback` from `use-debounce`. Cancel the pending debounce on blur and on submit.
+- Validate immediately on blur (where supported) and on submit.
+- Save stays enabled per [Submit button state](#submit-button-state).
+
+Reference implementations: `EditQueryForm`, `PackageForm`, `EditScriptModal`, `Agents`, `AgentOptionsPage`, `EditConfigurationModal`, `VersionFormFields`.
 
 #### Error priority
 
@@ -745,6 +762,10 @@ useQuery(
 );
 ```
 
+##### `keepPreviousData` and loading gates
+
+`useQuery({ keepPreviousData: true })` returns the previous key's data during a key change with `isLoading: false`, so the previous entity's data paints over the new entity's page until the fetch resolves. Feed `isLoading || isPreviousData` to child loading props to re-cover the transition. Only guard this way when the previous and next keys belong to different entities (route change, fleet switch). Paginating the same list is fine: showing the prior page briefly is the desired UX.
+
 ### Handling API errors
 
 We pull the logic for handling error message into a `getErrorMessage` handler that lives in a sibling
@@ -773,6 +794,13 @@ export const getErrorMessage = (e: unknown) => {
   return "some error message"
 }
 ```
+
+#### Server validation errors and `base`
+
+[`formatErrorResponse`](../utilities/format_error_response) flattens server errors into `Record<string, string>`. Field-named keys (`email`, `name`) wire to matching inputs' `error` prop; `base` is for cross-field or global errors (no inline surface).
+
+- Preserve field-named keys: folding `email` into `base` removes the inline surface.
+- Strip `base` and `http_status` before setting `formErrors`. Hooks that toast every truthy entry (notably `useFormValidation`) will fire a raw `base` and a status-code toast on top of any intended error. Toast the `base` message separately as needed.
 
 ## Page routing
 
@@ -948,18 +976,6 @@ The three chip helpers:
 
 Each returns `undefined` when no switch will actually happen, so you can pass it straight to `teamName` without guarding.
 
-### Search-only items
-
-Some entries are gated on the search string itself (e.g., the "Packs" page only appears when searching for `packs`). Use the `search` field from `ICommandPaletteContext` and a regex test:
-
-```ts
-.../packs|create new pack/.test(search.toLowerCase())
-  ? [/* the item */]
-  : []
-```
-
-Use this pattern sparingly — it bypasses the normal Best match ranking and should be reserved for legacy / deprecated features users only reach by name.
-
 ### Tests
 
 Extend `frontend/components/CommandPalette/helpers.tests.ts` when adding a meaningful item:
@@ -1019,6 +1035,32 @@ The icon should now be available to use with the `Icon` component from the given
 <Icon name="chevron" />
 ```
 
+### Icon rules
+
+Figma is the source of truth for icons. If an icon in code doesn't match Figma, update the code.
+
+- **Size:** 16px minimum (`size="medium"`, the default). Don't use 12px icons. The only exception is
+  `external-link` with `size="small"`, which has its own 12px drawing for links in 12px text. If an
+  icon needs another size, draw it separately in Figma instead of scaling the 16px icon.
+- **Grid and stroke:** icons are drawn on a 16px grid with a 1.5px stroke.
+- **Outlined by default:** use outlined icons. Use a filled icon only when it's needed to convey
+  meaning or importance. For example, `error` is filled so failures stand out, and `success-filled`
+  is used only for the OS settings "Verified" status.
+- **Names:** use simple names (`error`, `pending`, `info`, `success`, `close`). Before adding an
+  icon, check `ICON_MAP` for an existing one instead of adding a variant.
+- **Buttons:** pass the icon with the `icon` prop instead of an `<Icon>` child, so the button handles
+  icon color, spacing, and icon-only sizing.
+
+```tsx
+// good
+<Button variant="secondary" icon="filter">Filter</Button>
+
+// bad
+<Button variant="secondary">
+  <Icon name="filter" /> Filter
+</Button>
+```
+
 ### File size
 
 The recommended line limit per page/component is 500 lines. This is only a recommendation.
@@ -1049,7 +1091,8 @@ Both live in [`frontend/test/test-utils.tsx`](../test/test-utils.tsx).
 ### Fixtures and API mocks
 
 - Use entity fixtures from [`frontend/__mocks__/`](../__mocks__/) — e.g. `createMockHost`, `createMockUser`, `createMockConfig`. Don't hand-roll minimal `{ id: 1, ... }` shapes inline; they drift from the real interface.
-- Default MSW handlers live in [`frontend/test/default-handlers.ts`](../test/default-handlers.ts). Custom handlers live under [`frontend/test/handlers/`](../test/handlers/) and are applied per-test with `mockServer.use(customHandler)`.
+- MSW handlers live under [`frontend/test/handlers/`](../test/handlers/). The mock server starts with none, so apply each one a test needs with `mockServer.use(handler)`, in a `beforeEach` when every test in the file needs it.
+- The mock server only runs in test files that import [`frontend/test/mock-server.ts`](../test/mock-server.ts). Requests from a test file that doesn't import it aren't mocked.
 
 ### What to assert
 

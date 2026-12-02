@@ -52,6 +52,7 @@ type SetupExperienceStatusResult struct {
 	// app version (e.g. "Production"). Populated by ListSetupExperienceResultsByHostUUID
 	// via a JOIN on vpp_apps_teams. Nil for installer / in-house / script items.
 	VPPAppVersionName       *string `db:"vpp_app_version_name" json:"-"`
+	VPPAppVPPTokenID        *uint   `db:"vpp_app_vpp_token_id" json:"-"`
 	NanoCommandUUID         *string `db:"nano_command_uuid" json:"-" `
 	InHouseAppID            *uint   `db:"in_house_app_id" json:"-"`
 	SetupExperienceScriptID *uint   `db:"setup_experience_script_id" json:"-" `
@@ -149,11 +150,6 @@ func (s *SetupExperienceStatusResult) IsForVPPApp() bool {
 	return s.VPPAppTeamID != nil
 }
 
-// IsForInHouseApp indicates if this result is for a setup experience in-house app (.ipa) step.
-func (s *SetupExperienceStatusResult) IsForInHouseApp() bool {
-	return s.InHouseAppID != nil
-}
-
 func (s *SetupExperienceStatusResult) ForMyDevicePage(token string) {
 	// convert api style iconURL to device token URL
 	if s.IconURL != "" && s.SoftwareTitleID != nil {
@@ -248,7 +244,7 @@ type SetupExperienceStatusPayload struct {
 // TODO: Setup Experience supports a wide range of platforms now but has a feature matrix where not all
 // platforms support all features. May be worth refactoring to check for supported features instead
 func IsSetupExperienceSupported(hostPlatform string) bool {
-	return hostPlatform == "darwin" || hostPlatform == "ios" || hostPlatform == "ipados" ||
+	return hostPlatform == "darwin" || IsAppleMDMOnlyPlatform(hostPlatform) ||
 		hostPlatform == "windows" || hostPlatform == "android" || IsLinux(hostPlatform)
 }
 
@@ -270,7 +266,7 @@ type DeviceSetupExperienceStatusPayload struct {
 // use the host.OsqueryHostID as UUID. For Windows/Linux devices, the "Setup experience" will be triggered after orbit
 // and osquery enrollment, thus host.OsqueryHostID will always be set and unique.
 func HostUUIDForSetupExperience(host *Host) (string, error) {
-	if host.Platform == string(MacOSPlatform) || host.Platform == string(IOSPlatform) || host.Platform == string(IPadOSPlatform) ||
+	if host.Platform == string(MacOSPlatform) || IsAppleMDMOnlyPlatform(host.Platform) ||
 		host.Platform == string(AndroidPlatform) {
 		return host.UUID, nil
 	}
@@ -343,6 +339,7 @@ var SetupExperienceSupportedPlatforms = []string{
 	"macos",
 	"ios",
 	"ipados",
+	"tvos",
 	"windows",
 	"linux",
 	"android",

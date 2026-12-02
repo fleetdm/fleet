@@ -4,7 +4,7 @@
 
 _Available in Fleet Premium_
 
-In Fleet, you can lock and wipe macOS, Windows, Linux, iOS, iPadOS, and Android hosts remotely when a host might have been lost or stolen, or to remotely prepare a device to be re-deployed to another end user. For macOS, Windows, iOS, and iPadOS, wipe is performed via MDM commands. For Linux, wipe is [script-based](#linux-wipe-behavior).
+In Fleet, you can lock and wipe macOS, Windows, Linux, iOS, iPadOS, and Android hosts remotely when a host might have been lost or stolen, or to remotely prepare a device to be re-deployed to another end user. For macOS, Windows, iOS, and iPadOS, wipe is performed via MDM commands. For Linux, wipe is [script-based](#linux-wipe-behavior). To prepare a Windows host for another end user, you can [reset](#reset-a-host) it.
 
 Restricting wipe for iPhones and iPads to only company-owned iPhones and iPads is coming soon.
 
@@ -15,18 +15,15 @@ Restricting wipe for iPhones and iPads to only company-owned iPhones and iPads i
 3. Click the **Actions** dropdown, then click  **Lock**.
 4. A confirmation dialog will appear. Confirm that you want to lock the device. The host will now be marked with a "Lock pending" badge. Once the lock command is acknowledged by the host, the badge will update to "Locked".*
 
-Currently, for Windows hosts that are [Microsoft Entra joined](https://learn.microsoft.com/en-us/entra/identity/devices/concept-directory-join), the best practice is to disable the end user's account in Entra and then lock the host in Fleet. This applies to all Windows hosts that [automatically enroll](https://fleetdm.com/guides/windows-mdm-setup#automatic-enrollment). These hosts are Entra joined.
+Lock works differently on each platform:
 
-> **iOS and iPadOS**: Lock action is only available for company-owned ([supervised](https://support.apple.com/en-gb/guide/deployment/dep1d89f0bff/web)) hosts.
-As part of locking an iOS or iPadOS host, Fleet collects the device's location data. Fleet will not consider the device fully locked until the location data is collected.
-
-> **Apple hosts**: If unlocking a host within 1 minute of locking it, the host will still show the locked badge until the next MDM check-in.
-
-> **Linux hosts**: The system may automatically reboot after approximately 10 seconds to complete the lock process.
-
-> **Android**: The lock action will enforce the host lock screen and require the user to enter their password or PIN. It is available on company-owned and BYOD Android hosts.
->
-> On a fully-managed device, it locks the whole device, while on a BYOD device, it depends on how the end user has their device lock configured. If the user has a separate work profile lock (a distinct PIN for work apps), it locks just the work profile. Android shows a **Lock pending** badge while locking, then returns to normal once acknowledged (no **Locked** badge).
+- **macOS**: If you unlock the host within 1 minute of locking it, it shows **Locked** until its next MDM check-in.
+- **iOS and iPadOS**: Only available for company-owned ([supervised](https://support.apple.com/en-gb/guide/deployment/dep1d89f0bff/web)) hosts. Fleet collects the host's location as part of locking it, and doesn't show it as locked until it has the location. If you unlock the host within 1 minute of locking it, it shows **Locked** until its next MDM check-in.
+- **Windows**: Fleet signs out all users, turns off cached logins, and shuts down the host. An updated lock and unlock for Windows is [coming in Fleet 5.1.0](https://github.com/fleetdm/fleet/issues/52076). Until then, the lock has two limits:
+  - It only keeps the end user out if their account is also disabled. For [Microsoft Entra joined](https://learn.microsoft.com/en-us/entra/identity/devices/concept-directory-join) hosts, disable the end user's account in Entra first, then lock the host. All hosts that [automatically enroll](https://fleetdm.com/guides/windows-mdm-setup#automatic-enrollment) are Entra joined. For hosts that use Active Directory, disable the account there.
+  - If you unlock a host that's off your network and uses an on-premises Active Directory account, the end user might not be able to sign in. Fleet turns cached logins back on, but the end user's credentials are no longer cached, and the host can't reach your domain controller to cache them again. To recover, sign in with a local account, connect to your VPN, and have the end user sign in so their credentials are cached again.
+- **Linux**: The host may reboot about 10 seconds after it locks.
+- **Android**: Available on company-owned and BYOD hosts. The host's lock screen requires the end user's password or PIN. On company-owned hosts, the whole device locks. On BYOD hosts, if the end user has a separate work profile lock, only the work profile locks. Fleet shows **Lock pending** until the host acknowledges the lock. There's no **Locked** badge.
 
 ### Find a lost Android host
 
@@ -111,11 +108,11 @@ Wiping a host silently cancels all of its upcoming activities. No canceled activ
 
 When wiping and re-installing the operating system (OS) on a host, delete the host from Fleet before you re-enroll it. If you re-enroll without deleting, Fleet won't escrow a new disk encryption key.
 
-Wait for the wipe to finish before deleting the host. Deleting a host removes Fleet's record of the commands it has already sent. If you delete while the wipe is still pending, Fleet can't confirm whether it finished.
+Wait for the wipe to finish before deleting the host. Deleting a host removes Fleet's record of the commands it has already sent. If you delete while the wipe is still pending, Fleet can't confirm whether it finished. For Windows and Apple hosts, deleting the host before the wipe runs may hide the "Wipe pending" badge, but Fleet still wipes the host when it checks in over MDM.
 
 If you're gifting a company-owned Apple host, or you want to prevent a host from automatically re-enrolling to Fleet for some other reason, first release the host from Apple Business (AB) and then delete the host in Fleet. Deleting in Fleet doesn't change the assignment in AB, so a host still assigned to Fleet comes back as a **Pending** host.
 
-For Windows hosts, Fleet uses the [doWipeProtected](https://learn.microsoft.com/en-us/windows/client-management/mdm/remotewipe-csp#dowipeprotected) command by default. According to Microsoft, this leaves the host [unable to boot](https://learn.microsoft.com/en-us/windows/client-management/mdm/remotewipe-csp#:~:text=In%20some%20device%20configurations%2C%20this%20command%20may%20leave%20the%20device%20unable%20to%20boot.). However, it is possible to use the [doWipe command via the API](https://fleetdm.com/docs/rest-api/rest-api#parameters57).
+For Windows hosts, Fleet uses the [doWipeProtected](https://learn.microsoft.com/en-us/windows/client-management/mdm/remotewipe-csp#dowipeprotected) command by default. According to Microsoft, this leaves the host [unable to boot](https://learn.microsoft.com/en-us/windows/client-management/mdm/remotewipe-csp#:~:text=In%20some%20device%20configurations%2C%20this%20command%20may%20leave%20the%20device%20unable%20to%20boot.). Microsoft recommends doWipeProtected for lost or stolen devices because it keeps trying until the wipe finishes, even if someone turns the host off and on. On some hosts, the wipe stops at a firmware prompt to clear the TPM, and someone at the host has to accept it before the wipe continues. To skip the prompt, turn on the firmware setting that allows clearing the TPM without it before you wipe, for example "PPI Bypass for Clear Commands" on Dell. Check your hardware vendor's documentation for the setting on your hosts. To repurpose a Windows host for another end user, [reset it](#reset-a-host) instead.
 
 If the wipe command fails (MDM protocol returns 500 in [MDM command results](https://fleetdm.com/docs/rest-api/rest-api#list-mdm-commands)), you can run a [fallback wipe script](https://github.com/fleetdm/fleet/blob/main/docs/solutions/windows/scripts/wipe-windows-device.ps1) via Fleet. This script validates and repairs WinRE (the most common cause of wipe failure), suspends BitLocker, and triggers the wipe locally via the WMI-to-CSP bridge, bypassing the MDM command queue.
 
@@ -146,6 +143,30 @@ The script will not cross filesystem boundaries — it uses `--one-file-system` 
 - **Separate partitions or mount points** not covered by the paths listed above (e.g. a dedicated `/data` partition) will not be erased. If your hosts use non-standard disk layouts, the script may leave data intact on those volumes.
 - **Network-mounted paths** are detected and skipped to protect remote storage, but detection relies on `/proc/mounts` being accurate and complete. **Disconnect all network drives before wiping** and confirm there is no network-backed storage accessible on the host at wipe time. If you are unsure, check what is mounted by running `mount` on the host before initiating the wipe.
 - After the script completes, the host will halt and will not reboot into a usable state. Physical access and OS reinstallation will be required to bring the host back into service.
+
+
+## Reset a host
+
+Reset a Windows host to repurpose it for another end user. Reset removes the end user's files and keeps the provisioning packages on the host. The host must have MDM turned on. To wipe a lost or stolen host instead, see [Wipe a host](#wipe-a-host).
+
+If you set up the host with a [provisioning package that installs Fleet's agent](https://fleetdm.com/guides/preinstall-fleets-agent-on-windows-with-a-provisioning-package), Windows reapplies the package after the reset, and the host comes back with Fleet's agent installed. Reset works without a provisioning package, but Fleet's agent isn't reinstalled.
+
+1. Navigate to the **Hosts** page by clicking the "Hosts" tab in the main navigation header. Find the Windows host you want to reset.
+2. Click the host to open the **Host details** page.
+3. Click the **Actions** dropdown, then click **Reset**.
+4. Confirm that you want to reset the host in the dialog. The host is marked with a "Reset pending" badge. Once the reset command is acknowledged by the host, the badge will update to "Reset". The badge clears when the host re-enrolls or turns on MDM again.
+
+> **Note:** Unlike wipe, reset can be interrupted. If someone turns off the host while it resets, Windows can roll back the reset, and the host keeps its files. When the host checks in again, Fleet shows "Reset failed on this host." in the host's activity.
+
+You can wipe a host while it's being reset:
+
+- If the host shows "Reset pending", the wipe replaces the reset, and Fleet sends only the wipe.
+- If the host shows "Reset", it already received the reset, so the wipe waits. Fleet sends the wipe only if the reset fails or Windows rolls it back. If the reset completes, the wipe is dropped, since the reset already erased the host.
+
+After a reset, Fleet clears the host's previous end user, including an IdP username set by an admin. If end user authentication is turned on, the next end user signs in when the host comes back.
+
+Deleting the host before the reset runs may hide the "Reset pending" badge, but Fleet still resets the host when it checks in over MDM.
+
 
 ## Unlock a host
 
@@ -206,6 +227,8 @@ Lock on Windows and Linux, and wipe on Linux run as scripts, not MDM commands. Y
 
 Wipe on Windows and lock, wipe, and clear passcode on Android aren't cancelable.
 
+If a Windows host re-enrolls in MDM before it receives a pending lock or wipe, Fleet cancels the lock or wipe.
+
 ### Cancel from the UI
 
 1. Navigate to the **Hosts** page and open the host's **Host details** page.
@@ -231,7 +254,7 @@ Returns 204 No Content on success. The command_uuid can be obtained from the [Li
 
 ## Lock and wipe using `fleetctl`
 
-You can lock, unlock, and wipe hosts using Fleet's command-line tool `fleetctl`:
+You can lock, unlock, wipe, and reset hosts using Fleet's command-line tool `fleetctl`:
 
 ```shell
 fleetctl mdm lock --host $HOST_IDENTIFIER
@@ -245,6 +268,10 @@ fleetctl mdm unlock --host $HOST_IDENTIFIER
 fleetctl mdm wipe --host $HOST_IDENTIFIER
 ```
 
+```shell
+fleetctl mdm reset --host $HOST_IDENTIFIER
+```
+
 `$HOST_IDENTIFIER` can be any of the host identifiers: hostname, UUID, or serial number.
 
 Add the `--help` flag to any command to learn more about how to use it.
@@ -252,6 +279,8 @@ Add the `--help` flag to any command to learn more about how to use it.
 For macOS hosts, the `mdm unlock` command will return the six-digit PIN, which must be typed into the device in order to finish unlocking it.
 
 For Linux hosts, running `fleetctl mdm wipe` triggers the same script-based wipe as the UI action. Read the [Linux wipe behavior](#linux-wipe-behavior) section above before using this command on production hosts.
+
+`fleetctl mdm reset` works on Windows hosts only.
 
 *For Windows and Linux hosts, a script will run as part of the lock and unlock actions. Details for each script can be found in GitHub for [Windows](https://github.com/fleetdm/fleet/tree/main/ee/server/service/embedded_scripts/windows_lock.ps1) and [Linux](https://github.com/fleetdm/fleet/tree/main/ee/server/service/embedded_scripts/linux_lock.sh) hosts.
 

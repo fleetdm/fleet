@@ -112,15 +112,15 @@ module.exports = {
 
     // Each profile type is generated with the cheapest configuration measured to clear the test suite's 95% bar
     // and its latency budget.  Sonnet 5.5 at low effort was the only model to clear both for every type when
-    // models were compared.  Haiku 5.5 with thinking off clears both for Android, at a tenth of the price and
-    // about half the time, and falls well short on every other type.  Turning Sonnet's thinking off roughly
-    // halves the slowest Windows and .mobileconfig generations without losing accuracy; DDM declarations are
-    // short enough that thinking does not make them slow.
+    // models were compared.  Haiku 5.5 with thinking off costs a tenth as much for Android, but it only just
+    // cleared the bar there and later fell below it, and it falls well short on every other type.  Turning
+    // Sonnet's thinking off roughly halves the slowest Windows and .mobileconfig generations without losing
+    // accuracy; DDM declarations are short enough that thinking does not make them slow.
     const GENERATION_SETTINGS_BY_PROFILE_TYPE = {
       mobileconfig: { baseModel: 'claude-sonnet-5-5', effort: 'low', disableThinking: true },
       ddm: { baseModel: 'claude-sonnet-5-5', effort: 'low', disableThinking: false },
       csp: { baseModel: 'claude-sonnet-5-5', effort: 'low', disableThinking: true },
-      android: { baseModel: 'claude-haiku-5-5', effort: 'low', disableThinking: true },
+      android: { baseModel: 'claude-sonnet-5-5', effort: 'low', disableThinking: true },
     };
 
     let productionSettings = GENERATION_SETTINGS_BY_PROFILE_TYPE[profileType];
@@ -139,6 +139,7 @@ module.exports = {
       // ask the same question again.
       applePayloadTypes: useApplePayloadTypeLookup && route && route.profileType === 'mobileconfig' ? route.applePayloadTypes : undefined,
       writeProfilesFromSettings,
+      forFleet,
     });
     let configuredAt = Date.now();
 
@@ -220,6 +221,25 @@ module.exports = {
       return result;
     }
 
+    // The model cannot count bytes, and the prompt's rule on Identifier does not stop it writing one over the 64
+    // Apple allows: the longest declaration type is 59 on its own.  An MDM accepts that and the device rejects it.
+    // The replacement ends in a random segment, so two declarations of one type that both needed one stay apart:
+    // an MDM that keys declarations on Identifier, as Fleet does, rejects the second.
+    if(profileType === 'ddm') {
+      let declaration = JSON.parse(profile);
+      let {Type, Identifier} = declaration;
+      if(!_.isString(Identifier) || Identifier === '' || Buffer.byteLength(Identifier, 'utf8') > 64) {
+        let identifierPrefix = 'com.example.';
+        let identifierToken = require('crypto').randomBytes(4).toString('hex');
+        let typeSegment = Type
+        .replace(/^com\.apple\.(configuration\.)?/, '')
+        .replace(/[^A-Za-z0-9.-]/g, '')
+        .slice(0, 64 - identifierPrefix.length - '.'.length - identifierToken.length)
+        .replace(/^\.+|\.+$/g, '') || 'declaration';
+        profile = JSON.stringify(Object.assign({Type, Identifier: `${identifierPrefix}${typeSegment}.${identifierToken}`}, _.omit(declaration, ['Type', 'Identifier'])), null, 2);
+      }
+    }
+
     result.generatedProfile = {
       profile,
       profileFilename: response.profileFilename,
@@ -227,6 +247,16 @@ module.exports = {
       items: response.settingsEnforced,
       additionalProfiles: [],
     };
+
+    if(profileType === 'ddm' && forFleet && _.isString(result.generatedProfile.profile)) {
+      let withUserScope = await sails.helpers.addUserPayloadScopeToDeclaration.with({
+        profile: result.generatedProfile.profile,
+        deliveryNotes: result.generatedProfile.deliveryNotes || '',
+        platformsNamed: route ? route.platformsNamed : sails.helpers.getApplePlatformsNamed.with({ naturalLanguageInstructions }),
+      });
+      result.generatedProfile.profile = withUserScope.profile;
+      result.generatedProfile.deliveryNotes = withUserScope.deliveryNotes;
+    }
 
     if(profileType === 'mobileconfig' || profileType === 'ddm') {
       let wasWrittenFromPayloads = profileType === 'mobileconfig' && writeProfilesFromSettings && _.isArray(rawResult.payloads);
@@ -246,6 +276,10 @@ module.exports = {
       result.generatedProfile.profile = withAdmxInstalls.profile;
       result.generatedProfile.additionalProfiles = withAdmxInstalls.admxInstallProfiles || [];
       result.generatedProfile.deliveryNotes = _.compact([result.generatedProfile.deliveryNotes].concat(withAdmxInstalls.deliveryNotes)).join(' ');
+      result.generatedProfile.deliveryNotes = await sails.helpers.addChromeHomepageNoteToWindowsProfile.with({
+        profile: result.generatedProfile.profile,
+        deliveryNotes: result.generatedProfile.deliveryNotes,
+      });
     }
 
     return result;

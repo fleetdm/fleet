@@ -51,7 +51,7 @@ Time management for the CEO is essential.  The Executive Assistant processes the
 > 2. Update the journal by adding the date of the meeting as an H3 in the Google document (pattern matching the document) and link the document to the calendar description.
  
   1. LinkedIn profile url of all outside participants. Connect with any of the attendees that the CEO is not already connected to on LinkedIn, this should always be a blank connect request meaning "Send without note". Nest everything from prep under the LinkedIn url (ie all under #1)
-  2. A screen-shot of LinkedIn profile pic
+  2. A screenshot of LinkedIn profile pic
   3. Company name (in doc title, file name and Google calendar event title)
   4. Correct date (20XX-XX-XX in doc title and file name)
   5. Context that helps the CEO to understand the purpose of the meeting at a glance from:
@@ -159,14 +159,14 @@ Use the following steps to schedule an interview between a candidate and the CEO
 2. Reach out to the candidate via email to find a time when the CEO and candidate are both available.
    
 > This entire process takes an hour for the CEO: a 30-minute interview followed by a 30-minute "¶¶ Postgame" Be sure to offer times that accommodate this.
+>
+> The CEO interview should be scheduled within 2 business days of the request being made. If the CEO's schedule is blocking a hire for more than 2 business days, the EA adds a "DISCUSS" item to the CEO roundup to resolve the scheduling blocker.
 
 3. Once you've secured a time for the interview, create a Google Calendar event with the title "¶¶ CANDIDATE_NAME (OPEN_POSITION_APPLYING_FOR) <> Mike, final interview w/ CEO".
 4. Add the "Why hire" doc to the calendar event description as the agenda (i.e. `Agenda: WHY_HIRE_DOC_FULL_URL`) and save the calendar event.
 5. Schedule a 30-minute "¶¶ Postgame" working session for the CEO to evaluate the candidate and give his recommendation.
 6. In the hiring channel for the position, apply the "green-check-mark" (✅) emoji to the CEO interview request to confirm the request has been processed.
 7. Create a reminder meeting on your calendar to join the second half of the final interview call with the CEO and candidate.
-
-The CEO interview should be scheduled within 2 business days of the request being made. If the CEO's schedule is blocking a hire for more than 2 business days, the EA adds a "DISCUSS" item to the CEO roundup to resolve the scheduling blocker.
 
 
 ### Schedule analyst briefing

@@ -27,6 +27,7 @@ type certificateAuthorityWithEncryptedSecrets struct {
 	ChallengeEncrypted               []byte `db:"challenge_encrypted"`
 	ClientSecretEncrypted            []byte `db:"client_secret_encrypted"`
 	MTLSKeyEncrypted                 []byte `db:"mtls_key_encrypted"`
+	GoogleCASAPIKeyJSONEncrypted     []byte `db:"google_cas_api_key_json_encrypted"`
 	CertificateUserPrincipalNamesRaw []byte `db:"certificate_user_principal_names"`
 }
 
@@ -39,6 +40,13 @@ const ejbcaColumns = `
 		ejbca_certificate_profile_name,
 		ejbca_end_entity_profile_name,
 		ejbca_username_template,`
+
+// googleCASColumns are the Google CAS columns of certificate_authorities, selected after the EJBCA ones.
+const googleCASColumns = `
+		google_cas_project,
+		google_cas_location,
+		google_cas_ca_pool,
+		google_cas_api_key_json_encrypted,`
 
 func (ds *Datastore) GetCertificateAuthorityByID(ctx context.Context, id uint, includeSecrets bool) (*fleet.CertificateAuthority, error) {
 	stmt := `
@@ -58,7 +66,7 @@ func (ds *Datastore) GetCertificateAuthorityByID(ctx context.Context, id uint, i
 		password_encrypted,
 		challenge_encrypted,
 		client_id,
-		client_secret_encrypted,` + ejbcaColumns + `
+		client_secret_encrypted,` + ejbcaColumns + googleCASColumns + `
 		created_at,
 		updated_at
 		FROM
@@ -120,6 +128,13 @@ func (ds *Datastore) postprocessRetrievedCertificateAuthority(ctx context.Contex
 			}
 			ca.MTLSKeyPEM = new(string(decryptedMTLSKey))
 		}
+		if ca.GoogleCASAPIKeyJSONEncrypted != nil {
+			decryptedAPIKeyJSON, err := crypto.DecryptAESGCM(ca.GoogleCASAPIKeyJSONEncrypted, ds.serverPrivateKey)
+			if err != nil {
+				return ctxerr.Wrap(ctx, err, fmt.Sprintf("decrypting Google CAS service account key for certificate authority %d", ca.ID))
+			}
+			ca.GoogleCASAPIKeyJSON = new(string(decryptedAPIKeyJSON))
+		}
 	} else {
 		if ca.APITokenEncrypted != nil {
 			ca.APIToken = ptr.String(fleet.MaskedPassword)
@@ -135,6 +150,9 @@ func (ds *Datastore) postprocessRetrievedCertificateAuthority(ctx context.Contex
 		}
 		if ca.MTLSKeyEncrypted != nil {
 			ca.MTLSKeyPEM = new(fleet.MaskedPassword)
+		}
+		if ca.GoogleCASAPIKeyJSONEncrypted != nil {
+			ca.GoogleCASAPIKeyJSON = new(fleet.MaskedPassword)
 		}
 	}
 	if ca.MTLSCertPEM != nil {
@@ -181,7 +199,7 @@ func (ds *Datastore) GetAllCertificateAuthorities(ctx context.Context, includeSe
 		challenge_url,
 		challenge_encrypted,
 		client_id,
-		client_secret_encrypted,` + ejbcaColumns + `
+		client_secret_encrypted,` + ejbcaColumns + googleCASColumns + `
 		created_at,
 		updated_at
 		FROM
@@ -249,8 +267,8 @@ func (ds *Datastore) NewCertificateAuthority(ctx context.Context, ca *fleet.Cert
 	err = ds.withRetryTxx(ctx, func(tx sqlx.ExtContext) error {
 		result, err := tx.ExecContext(ctx, fmt.Sprintf(sqlInsertCertificateAuthority, placeholders), args...)
 		if err != nil {
-			if strings.Contains(err.Error(), "idx_ca_type_name") {
-				return fleet.ConflictError{Message: "a certificate authority with this name already exists"}
+			if IsDuplicate(err) {
+				return ctxerr.Wrap(ctx, alreadyExists("CertificateAuthority", *ca.Name))
 			}
 			return ctxerr.Wrap(ctx, err, "inserting new certificate authority")
 		}
@@ -258,7 +276,7 @@ func (ds *Datastore) NewCertificateAuthority(ctx context.Context, ca *fleet.Cert
 		if err != nil {
 			return ctxerr.Wrap(ctx, err, "getting last insert ID for new certificate authority")
 		}
-		return ensureEJBCANamesNotSharedDB(ctx, tx, *ca.Name)
+		return ensureCANamesNotSharedDB(ctx, tx, *ca.Name)
 	})
 	if err != nil {
 		return nil, err
@@ -267,38 +285,33 @@ func (ds *Datastore) NewCertificateAuthority(ctx context.Context, ca *fleet.Cert
 	return ca, nil
 }
 
-// ensureEJBCANamesNotSharedDB fails if one of the names is used by an EJBCA certificate authority and by another certificate authority.
-func ensureEJBCANamesNotSharedDB(ctx context.Context, tx sqlx.ExtContext, names ...string) error {
-	// FOR UPDATE is needed to keep 2 concurrent writes from both passing the check
-	stmt, args, err := sqlx.In(`SELECT name, type FROM certificate_authorities WHERE name IN (?) FOR UPDATE`, names)
+// ensureCANamesNotSharedDB fails if one of the names is used by more than one certificate authority.
+func ensureCANamesNotSharedDB(ctx context.Context, tx sqlx.ExtContext, names ...string) error {
+	// FOR UPDATE is needed to keep 2 concurrent writes from both passing the check. GROUP BY compares the names without regard to case, like
+	// the column does.
+	stmt, args, err := sqlx.In(`SELECT name FROM certificate_authorities WHERE name IN (?) GROUP BY name HAVING COUNT(*) > 1 FOR UPDATE`, names)
 	if err != nil {
-		return ctxerr.Wrap(ctx, err, "prepare check of EJBCA certificate authority names")
+		return ctxerr.Wrap(ctx, err, "prepare check of certificate authority names")
 	}
-	var rows []struct {
-		Name string `db:"name"`
-		Type string `db:"type"`
+	var shared []string
+	if err := sqlx.SelectContext(ctx, tx, &shared, stmt, args...); err != nil {
+		return ctxerr.Wrap(ctx, err, "check certificate authority names")
 	}
-	if err := sqlx.SelectContext(ctx, tx, &rows, stmt, args...); err != nil {
-		return ctxerr.Wrap(ctx, err, "check EJBCA certificate authority names")
+	if len(shared) == 0 {
+		return nil
 	}
-	// The names are compared without regard to case, like the DB column is.
-	ejbca, other := map[string]string{}, map[string]struct{}{}
-	for _, row := range rows {
-		if row.Type == string(fleet.CATypeEJBCA) {
-			ejbca[strings.ToLower(row.Name)] = row.Name
-		} else {
-			other[strings.ToLower(row.Name)] = struct{}{}
+	// The error names the CA as it was written, not as the other CA stores it.
+	name := shared[0]
+	for _, written := range names {
+		if strings.EqualFold(written, name) {
+			name = written
+			break
 		}
 	}
-	for lowerName, name := range ejbca {
-		if _, shared := other[lowerName]; shared {
-			return fleet.EJBCANameInUseError{Name: name}
-		}
-	}
-	return nil
+	return ctxerr.Wrap(ctx, alreadyExists("CertificateAuthority", name))
 }
 
-const argsCountInsertCertificateAuthority = 22
+const argsCountInsertCertificateAuthority = 26
 
 const sqlInsertCertificateAuthority = `INSERT INTO certificate_authorities (
 	type,
@@ -322,7 +335,11 @@ const sqlInsertCertificateAuthority = `INSERT INTO certificate_authorities (
 	ejbca_ca_name,
 	ejbca_certificate_profile_name,
 	ejbca_end_entity_profile_name,
-	ejbca_username_template
+	ejbca_username_template,
+	google_cas_project,
+	google_cas_location,
+	google_cas_ca_pool,
+	google_cas_api_key_json_encrypted
 ) VALUES %s`
 
 const sqlUpsertCertificateAuthority = sqlInsertCertificateAuthority + ` ON DUPLICATE KEY UPDATE
@@ -347,7 +364,11 @@ const sqlUpsertCertificateAuthority = sqlInsertCertificateAuthority + ` ON DUPLI
 	ejbca_ca_name = VALUES(ejbca_ca_name),
 	ejbca_certificate_profile_name = VALUES(ejbca_certificate_profile_name),
 	ejbca_end_entity_profile_name = VALUES(ejbca_end_entity_profile_name),
-	ejbca_username_template = VALUES(ejbca_username_template)`
+	ejbca_username_template = VALUES(ejbca_username_template),
+	google_cas_project = VALUES(google_cas_project),
+	google_cas_location = VALUES(google_cas_location),
+	google_cas_ca_pool = VALUES(google_cas_ca_pool),
+	google_cas_api_key_json_encrypted = VALUES(google_cas_api_key_json_encrypted)`
 
 func sqlGenerateArgsForInsertCertificateAuthority(ctx context.Context, serverPrivateKey string, ca *fleet.CertificateAuthority) ([]interface{}, string, error) {
 	var upns []byte
@@ -356,6 +377,7 @@ func sqlGenerateArgsForInsertCertificateAuthority(ctx context.Context, serverPri
 	var encryptedAPIToken []byte
 	var encryptedClientSecret []byte
 	var encryptedMTLSKey []byte
+	var encryptedGoogleCASAPIKeyJSON []byte
 	var err error
 
 	if ca.CertificateUserPrincipalNames != nil {
@@ -394,6 +416,12 @@ func sqlGenerateArgsForInsertCertificateAuthority(ctx context.Context, serverPri
 			return nil, "", ctxerr.Wrap(ctx, err, "encrypting mTLS key for new certificate authority")
 		}
 	}
+	if ca.GoogleCASAPIKeyJSON != nil {
+		encryptedGoogleCASAPIKeyJSON, err = crypto.EncryptAESGCM([]byte(*ca.GoogleCASAPIKeyJSON), serverPrivateKey)
+		if err != nil {
+			return nil, "", ctxerr.Wrap(ctx, err, "encrypting Google CAS service account key for new certificate authority")
+		}
+	}
 
 	args := []interface{}{
 		ca.Type,
@@ -418,6 +446,10 @@ func sqlGenerateArgsForInsertCertificateAuthority(ctx context.Context, serverPri
 		ca.EJBCACertificateProfileName,
 		ca.EJBCAEndEntityProfileName,
 		ca.EJBCAUsernameTemplate,
+		ca.GoogleCASProject,
+		ca.GoogleCASLocation,
+		ca.GoogleCASCAPool,
+		encryptedGoogleCASAPIKeyJSON,
 	}
 	placeholders := "(" + strings.TrimSuffix(strings.Repeat("?,", len(args)), ",") + ")"
 
@@ -455,16 +487,8 @@ func batchDeleteCertificateAuthorities(ctx context.Context, tx sqlx.ExtContext, 
 		return nil
 	}
 
-	stmt := `DELETE FROM certificate_authorities WHERE (name, type) IN (%s)`
-	args := make([]interface{}, 0, len(certificateAuthorities)*2)
-	var placeholders strings.Builder
-	for _, ca := range certificateAuthorities {
-		args = append(args, ca.Name, ca.Type)
-		placeholders.WriteString("(?, ?),")
-	}
-	stmt = fmt.Sprintf(stmt, strings.TrimSuffix(placeholders.String(), ","))
-
-	_, err := tx.ExecContext(ctx, stmt, args...)
+	placeholders, args := caNameTypeTuples(certificateAuthorities)
+	_, err := tx.ExecContext(ctx, `DELETE FROM certificate_authorities WHERE (name, type) IN (`+placeholders+`)`, args...)
 	if err != nil {
 		if isMySQLForeignKey(err) {
 			return &fleet.ConflictError{
@@ -477,13 +501,69 @@ func batchDeleteCertificateAuthorities(ctx context.Context, tx sqlx.ExtContext, 
 	return nil
 }
 
+// caNameTypeTuples returns the placeholders and args that match the CAs by (name, type).
+func caNameTypeTuples(cas []*fleet.CertificateAuthority) (string, []any) {
+	args := make([]any, 0, len(cas)*2)
+	for _, ca := range cas {
+		args = append(args, ca.Name, ca.Type)
+	}
+	return strings.TrimSuffix(strings.Repeat("(?, ?),", len(cas)), ","), args
+}
+
+// deleteCertificateTemplatesUsingCAsDB deletes the certificate templates that use the CAs, and has the hosts remove the certificates they
+// got from them, like deleting a template does. It returns the IDs of the fleets the templates belonged to.
+func deleteCertificateTemplatesUsingCAsDB(ctx context.Context, tx sqlx.ExtContext, cas []*fleet.CertificateAuthority) ([]uint, error) {
+	if len(cas) == 0 {
+		return nil, nil
+	}
+	placeholders, args := caNameTypeTuples(cas)
+	stmt := `
+		SELECT certificate_templates.id, certificate_templates.team_id
+		FROM certificate_templates
+		INNER JOIN certificate_authorities ON certificate_templates.certificate_authority_id = certificate_authorities.id
+		WHERE (certificate_authorities.name, certificate_authorities.type) IN (` + placeholders + `)`
+	var templates []struct {
+		ID     uint `db:"id"`
+		TeamID uint `db:"team_id"`
+	}
+	if err := sqlx.SelectContext(ctx, tx, &templates, stmt, args...); err != nil {
+		return nil, ctxerr.Wrap(ctx, err, "select certificate templates using deleted certificate authorities")
+	}
+	if len(templates) == 0 {
+		return nil, nil
+	}
+	templateIDs := make([]uint, 0, len(templates))
+	fleetIDs := make([]uint, 0, len(templates))
+	for _, template := range templates {
+		templateIDs = append(templateIDs, template.ID)
+		if !slices.Contains(fleetIDs, template.TeamID) {
+			fleetIDs = append(fleetIDs, template.TeamID)
+		}
+	}
+
+	if err := setHostCertificateTemplatesToPendingRemoveDB(ctx, tx, templateIDs); err != nil {
+		return nil, err
+	}
+	stmt, deleteArgs, err := sqlx.In(`DELETE FROM certificate_templates WHERE id IN (?)`, templateIDs)
+	if err != nil {
+		return nil, ctxerr.Wrap(ctx, err, "prepare delete certificate templates using deleted certificate authorities")
+	}
+	if _, err := tx.ExecContext(ctx, stmt, deleteArgs...); err != nil {
+		return nil, ctxerr.Wrap(ctx, err, "delete certificate templates using deleted certificate authorities")
+	}
+	return fleetIDs, nil
+}
+
 func (ds *Datastore) BatchApplyCertificateAuthorities(ctx context.Context, ops fleet.CertificateAuthoritiesBatchOperations,
-) error {
+) ([]uint, error) {
 	upserts := make([]*fleet.CertificateAuthority, 0, len(ops.Add)+len(ops.Update))
 	upserts = append(upserts, ops.Add...)
 	upserts = append(upserts, ops.Update...)
 
-	return ds.withRetryTxx(ctx, func(tx sqlx.ExtContext) error {
+	var templateFleetIDs []uint
+	var rollupHostUUIDs []string
+	err := ds.withRetryTxx(ctx, func(tx sqlx.ExtContext) error {
+		rollupHostUUIDs = nil
 		resendCANames := make(map[fleet.CAType][]string, len(profileCATypes))
 		for _, t := range profileCATypes {
 			var updates []*fleet.CertificateAuthority
@@ -510,28 +590,41 @@ func (ds *Datastore) BatchApplyCertificateAuthorities(ctx context.Context, ops f
 		if err := batchUpsertCertificateAuthorities(ctx, tx, ds.serverPrivateKey, upserts); err != nil {
 			return err
 		}
+		if ops.DeleteCertificateTemplates {
+			var err error
+			if templateFleetIDs, err = deleteCertificateTemplatesUsingCAsDB(ctx, tx, ops.Delete); err != nil {
+				return err
+			}
+		}
 		if err := batchDeleteCertificateAuthorities(ctx, tx, ops.Delete); err != nil {
 			return err
 		}
-		// Checked after the deletes, so a CA that is replaced by one of another type with the same name, as a rename is in GitOps, is fine.
+		// Checked after the deletes, so a CA that is replaced by one of another type with the same name, as in a GitOps type change, is fine.
 		if len(upserts) > 0 {
 			names := make([]string, 0, len(upserts))
 			for _, ca := range upserts {
 				names = append(names, *ca.Name)
 			}
-			if err := ensureEJBCANamesNotSharedDB(ctx, tx, names...); err != nil {
+			if err := ensureCANamesNotSharedDB(ctx, tx, names...); err != nil {
 				return err
 			}
 		}
 		for _, t := range profileCATypes {
 			if names := resendCANames[t.caType]; len(names) > 0 {
-				if err := resendCAProfilesDB(ctx, tx, t.dataVar, names, nil); err != nil {
+				hostUUIDs, err := resendCAProfilesDB(ctx, tx, t.dataVar, names, nil)
+				if err != nil {
 					return err
 				}
+				rollupHostUUIDs = append(rollupHostUUIDs, hostUUIDs...)
 			}
 		}
 		return nil
 	})
+	if err != nil {
+		return nil, err
+	}
+	ds.dispatchAppleStatusRollupRefresh(ctx, appleProfilesStatusRollup, rollupHostUUIDs)
+	return templateFleetIDs, nil
 }
 
 // profileCATypes are the CA types that issue a certificate for each host when a profile that uses their data variable is delivered.
@@ -660,7 +753,9 @@ func (ds *Datastore) UpdateCertificateAuthorityByID(ctx context.Context, certifi
 	WHERE id = ?
 	`, setStmt)
 
-	return ds.withRetryTxx(ctx, func(tx sqlx.ExtContext) error {
+	var rollupHostUUIDs []string
+	err = ds.withRetryTxx(ctx, func(tx sqlx.ExtContext) error {
+		rollupHostUUIDs = nil
 		var resendCAName *string
 		dataVar, resends := dataVarForCAType(fleet.CAType(ca.Type))
 		if resends {
@@ -676,22 +771,29 @@ func (ds *Datastore) UpdateCertificateAuthorityByID(ctx context.Context, certifi
 		}
 
 		if _, err := tx.ExecContext(ctx, stmt, updateArgs...); err != nil {
-			if strings.Contains(err.Error(), "idx_ca_type_name") {
-				return fleet.ConflictError{Message: "a certificate authority with this name already exists"}
+			if IsDuplicate(err) {
+				return ctxerr.Wrap(ctx, alreadyExists("CertificateAuthority", *cmp.Or(ca.Name, oldCA.Name)))
 			}
 			return ctxerr.Wrapf(ctx, err, "updating certificate authority with id %d", certificateAuthorityID)
 		}
-		if ca.Name != nil {
-			if err := ensureEJBCANamesNotSharedDB(ctx, tx, *ca.Name); err != nil {
-				return err
-			}
+		// Checked even when the name isn't changing, so that a CA still sharing its name from before names had to be unique can't be
+		// edited until one of the two is renamed.
+		if err := ensureCANamesNotSharedDB(ctx, tx, *cmp.Or(ca.Name, oldCA.Name)); err != nil {
+			return err
 		}
 
 		if resendCAName == nil {
 			return nil
 		}
-		return resendCAProfilesDB(ctx, tx, dataVar, []string{*resendCAName}, nil)
+		hostUUIDs, err := resendCAProfilesDB(ctx, tx, dataVar, []string{*resendCAName}, nil)
+		rollupHostUUIDs = hostUUIDs
+		return err
 	})
+	if err != nil {
+		return err
+	}
+	ds.dispatchAppleStatusRollupRefresh(ctx, appleProfilesStatusRollup, rollupHostUUIDs)
+	return nil
 }
 
 // dataVarForCAType returns the prefix of the profile variable that gets a host its certificate from a CA of the type, if it has one.
@@ -900,6 +1002,29 @@ func (ds *Datastore) generateUpdateQueryWithArgs(ctx context.Context, ca *fleet.
 				}
 				*args = append(*args, upns)
 			}
+		}
+	case string(fleet.CATypeGoogleCAS):
+		for _, f := range []struct {
+			column string
+			value  *string
+		}{
+			{"name", ca.Name},
+			{"google_cas_project", ca.GoogleCASProject},
+			{"google_cas_location", ca.GoogleCASLocation},
+			{"google_cas_ca_pool", ca.GoogleCASCAPool},
+		} {
+			if f.value != nil {
+				updates = append(updates, f.column+" = ?")
+				*args = append(*args, *f.value)
+			}
+		}
+		if ca.GoogleCASAPIKeyJSON != nil {
+			updates = append(updates, "google_cas_api_key_json_encrypted = ?")
+			encryptedAPIKeyJSON, err := crypto.EncryptAESGCM([]byte(*ca.GoogleCASAPIKeyJSON), ds.serverPrivateKey)
+			if err != nil {
+				return "", ctxerr.Wrap(ctx, err, "encrypting Google CAS service account key for certificate authority")
+			}
+			*args = append(*args, encryptedAPIKeyJSON)
 		}
 	default:
 		return "", fmt.Errorf("unknown certificate authority type: %s", ca.Type)

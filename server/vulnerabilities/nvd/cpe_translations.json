@@ -1,6 +1,42 @@
 [
   {
     "software": {
+      "bundle_identifier": ["com.linear"],
+      "source": ["apps"]
+    },
+    "filter": {
+      "skip": true
+    }
+  },
+  {
+    "software": {
+      "name": ["/^Linear \\d+(\\.\\d+)*$/"],
+      "source": ["programs"]
+    },
+    "filter": {
+      "skip": true
+    }
+  },
+  {
+    "software": {
+      "name": ["codex"],
+      "source": ["homebrew_packages"]
+    },
+    "filter": {
+      "skip": true
+    }
+  },
+  {
+    "software": {
+      "name": ["ninja"],
+      "source": ["homebrew_packages", "python_packages", "pacman_packages", "chocolatey_packages"]
+    },
+    "filter": {
+      "skip": true
+    }
+  },
+  {
+    "software": {
       "bundle_identifier": ["us.zoom.xos"],
       "source": ["apps"]
     },
@@ -130,6 +166,16 @@
     "filter": {
       "product": ["desktop"],
       "vendor": ["nextcloud"]
+    }
+  },
+  {
+    "software": {
+      "name": ["Brotli", "brotli"],
+      "source": ["python_packages", "homebrew_packages"]
+    },
+    "filter": {
+      "product": ["brotli"],
+      "vendor": ["google"]
     }
   },
   {
@@ -350,6 +396,24 @@
   {
     "software": {
       "name": ["teamcity"],
+      "source": ["homebrew_packages"]
+    },
+    "filter": {
+      "skip": true
+    }
+  },
+  {
+    "software": {
+      "name": ["mako"],
+      "source": ["homebrew_packages"]
+    },
+    "filter": {
+      "skip": true
+    }
+  },
+  {
+    "software": {
+      "name": ["omni"],
       "source": ["homebrew_packages"]
     },
     "filter": {
@@ -627,6 +691,15 @@
   {
     "software": {
       "name": ["Steam"],
+      "source": ["programs"]
+    },
+    "filter": {
+      "skip": true
+    }
+  },
+  {
+    "software": {
+      "name": ["Photos"],
       "source": ["programs"]
     },
     "filter": {

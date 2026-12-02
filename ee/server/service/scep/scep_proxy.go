@@ -251,11 +251,18 @@ func sanitizeUpstreamError(ctx context.Context, err error, message string) error
 }
 
 // GetCACert returns the CA certificate(s) from SCEP server.
-// It is a pass-through call to the SCEP server.
+// It is a pass-through call to the SCEP server, except that Windows requests drop the message.
 func (svc *scepProxyService) GetCACert(ctx context.Context, message string, identifier string) ([]byte, int, error) {
 	scepURL, err := svc.validateIdentifier(ctx, identifier, false)
 	if err != nil {
 		return nil, 0, err
+	}
+
+	// Windows hard-codes message=default, which CAs that pick the CA by name (e.g. EJBCA) reject. Without it the CA answers
+	// with its default CA, the same request ValidateSCEPURL makes when the CA is added.
+	if _, profileUUID, ok := parseHostAndProfileFromSCEPIdentifier(identifier); ok &&
+		strings.HasPrefix(profileUUID, fleet.MDMWindowsProfileUUIDPrefix) {
+		message = ""
 	}
 
 	client, err := scepclient.New(scepURL, svc.debugLogger, scepclient.WithTimeout(svc.Timeout))
@@ -264,6 +271,9 @@ func (svc *scepProxyService) GetCACert(ctx context.Context, message string, iden
 	}
 	res, num, err := client.GetCACert(ctx, message)
 	if err != nil {
+		// GetCACert doesn't check the Fleet challenge, so it can't be told apart from the SCEP CSP replaying a superseded
+		// delivery. Only the delivery the host acknowledged is charged.
+		svc.recordWindowsSCEPProxyFailure(ctx, identifier, "GetCACert", true, err)
 		svc.debugLogger.ErrorContext(ctx, "SCEP proxy GetCACert failed", "scep_url", scepURL, "err", err)
 		return res, num, sanitizeUpstreamError(ctx, err, "Could not GetCACert from SCEP server")
 	}
@@ -285,7 +295,7 @@ func (svc *scepProxyService) PKIOperation(ctx context.Context, data []byte, iden
 	}
 	res, err := client.PKIOperation(ctx, data)
 	if err != nil {
-		svc.recordWindowsSCEPProxyFailure(ctx, identifier, "PKIOperation", err)
+		svc.recordWindowsSCEPProxyFailure(ctx, identifier, "PKIOperation", false, err)
 		svc.debugLogger.ErrorContext(ctx, "SCEP proxy PKIOperation failed", "scep_url", scepURL, "err", err)
 		return res, sanitizeUpstreamError(ctx, err, "Could not do PKIOperation on SCEP server")
 	}
@@ -294,7 +304,9 @@ func (svc *scepProxyService) PKIOperation(ctx context.Context, data []byte, iden
 
 // recordWindowsSCEPProxyFailure records a per-profile upstream error the proxy observed against a Windows SCEP profile.
 // The datastore decides whether that means another delivery attempt or a terminal failure.
-func (svc *scepProxyService) recordWindowsSCEPProxyFailure(ctx context.Context, identifier, operation string, upstreamErr error) {
+func (svc *scepProxyService) recordWindowsSCEPProxyFailure(ctx context.Context, identifier, operation string, onlyIfVerifying bool,
+	upstreamErr error,
+) {
 	// A canceled request context (device disconnected mid-exchange, reverse proxy aborted, or server shutting down) is
 	// not an upstream CA failure and must not mark the profile failed. Genuine upstream timeouts arrive as
 	// context.DeadlineExceeded / net timeouts and are still surfaced.
@@ -311,11 +323,14 @@ func (svc *scepProxyService) recordWindowsSCEPProxyFailure(ctx context.Context, 
 	// values (tracing, etc.) while dropping the deadline; the write gets its own short timeout.
 	writeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), windowsSCEPFailureWriteTimeout)
 	defer cancel()
-	retried, err := svc.ds.SetMDMWindowsHostProfileFailedOrRetry(writeCtx, hostUUID, profileUUID, detail)
+	changed, retried, err := svc.ds.SetMDMWindowsHostProfileFailedOrRetry(writeCtx, hostUUID, profileUUID, detail, onlyIfVerifying)
 	if err != nil {
 		svc.debugLogger.ErrorContext(ctx, "recording Windows SCEP proxy failure",
 			"host_uuid", hostUUID, "profile_uuid", profileUUID, "err", err)
 		ctxerr.Handle(ctx, err)
+		return
+	}
+	if !changed {
 		return
 	}
 	svc.debugLogger.DebugContext(ctx, "recorded Windows SCEP proxy failure",
@@ -401,6 +416,8 @@ func (svc *scepProxyService) validateIdentifier(ctx context.Context, identifier 
 			profileUUID)}
 	}
 
+	challengeScope := fleet.ChallengeScope{HostUUID: hostUUID, ProfileUUID: profileUUID, CAName: caName}
+
 	var certReq scepCertificateRequest
 
 	switch {
@@ -439,10 +456,8 @@ func (svc *scepProxyService) validateIdentifier(ctx context.Context, identifier 
 			template:    template,
 			profileUUID: profileUUID,
 		}
-		// Use the fleet challenge from the template if not provided in the identifier
-		if fleetChallenge == "" && template.FleetChallenge != nil {
-			fleetChallenge = *template.FleetChallenge
-		}
+		// The third field of an Android identifier is the CA type, and the template already determines the CA.
+		challengeScope.CAName = ""
 	}
 
 	if certReq == nil {
@@ -517,7 +532,7 @@ func (svc *scepProxyService) validateIdentifier(ctx context.Context, identifier 
 		}
 
 		if checkChallenge {
-			if err := svc.handleFleetChallenge(ctx, fleetChallenge, hostUUID, profileUUID); err != nil {
+			if err := svc.handleFleetChallenge(ctx, fleetChallenge, challengeScope); err != nil {
 				// FIXME: The layered logging implementation of the scepProxyService not
 				// intuitive. Can we make it so that we return fleet.ErrWithInternal to
 				// better capture/log the context errors here?
@@ -579,18 +594,18 @@ func (svc *scepProxyService) GetNextCACert(_ context.Context) ([]byte, error) {
 //
 // TODO: Consider refactoring to differentiate between invalid challenge and other errors. As it
 // stands, we're resending the profile in both cases.
-func (svc *scepProxyService) handleFleetChallenge(ctx context.Context, fleetChallenge string, hostUUID string, profileUUID string) error {
+func (svc *scepProxyService) handleFleetChallenge(ctx context.Context, fleetChallenge string, scope fleet.ChallengeScope) error {
 	var errs []error
 
 	resendProfile := svc.ds.ResendHostCertificateProfile
-	if strings.HasPrefix(profileUUID, fleet.MDMWindowsProfileUUIDPrefix) {
+	if strings.HasPrefix(scope.ProfileUUID, fleet.MDMWindowsProfileUUIDPrefix) {
 		resendProfile = svc.ds.ResendWindowsHostCertificateProfile
 	}
 
-	if err := svc.ds.ConsumeChallenge(ctx, fleetChallenge); err != nil {
+	if err := svc.ds.ConsumeChallenge(ctx, fleetChallenge, scope); err != nil {
 		errs = append(errs, ctxerr.Wrap(ctx, err, "custom scep proxy: validating challenge"))
 		// FIXME: See comment in datastore method regarding how we resend profiles with dynamic content
-		if err := resendProfile(ctx, hostUUID, profileUUID); err != nil {
+		if err := resendProfile(ctx, scope.HostUUID, scope.ProfileUUID); err != nil {
 			errs = append(errs, ctxerr.Wrap(ctx, err, "custom scep proxy: resending host mdm profile"))
 		}
 	}

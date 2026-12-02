@@ -8,8 +8,10 @@ import (
 	"time"
 
 	"github.com/fleetdm/fleet/v4/server/fleet"
+	"github.com/fleetdm/fleet/v4/server/mdm/android"
 	"github.com/fleetdm/fleet/v4/server/ptr"
 	"github.com/fleetdm/fleet/v4/server/test"
+	"github.com/google/uuid"
 	"github.com/jmoiron/sqlx"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -32,6 +34,7 @@ func TestCustomHostVitals(t *testing.T) {
 		{"DeleteUsedCustomHostVital", testDeleteUsedCustomHostVital},
 		{"SetHostValueResendsReferencingProfiles", testSetHostCustomHostVitalValueResendsProfiles},
 		{"SetHostValueResendsReferencingAndroidAppConfigs", testSetHostCustomHostVitalValueResendsAndroidAppConfigs},
+		{"SetHostValueResendsReferencingAppleAppStoreAppConfigs", testSetHostCustomHostVitalValueResendsAppleAppStoreAppConfigs},
 		{"SetHostValueResendsReferencingDeviceName", testSetHostCustomHostVitalValueResendsDeviceName},
 		{"ReconcileSnapshotMarksVitalDeclarations", testReconcileSnapshotMarksVitalDeclarations},
 		{"ValidateReferencedCustomHostVitalsRejectsMalformed", testValidateReferencedCustomHostVitalsRejectsMalformed},
@@ -58,6 +61,12 @@ func testCreateCustomHostVital(t *testing.T, ds *Datastore) {
 	require.NoError(t, err)
 	require.NotZero(t, vital.ID)
 	require.Equal(t, "Asset tag", vital.Name)
+	require.NotEmpty(t, vital.CreatedAt)
+	require.NotEmpty(t, vital.UpdatedAt)
+
+	stored, err := ds.GetCustomHostVitals(ctx, []uint{vital.ID})
+	require.NoError(t, err)
+	require.Equal(t, []fleet.CustomHostVital{vital}, stored)
 
 	// Duplicate name surfaces AlreadyExistsError.
 	dup, err := ds.CreateCustomHostVital(ctx, "Asset tag")
@@ -209,14 +218,16 @@ func testUpdateCustomHostVital(t *testing.T, ds *Datastore) {
 	require.NoError(t, err)
 	require.Equal(t, id, updated.ID)
 	require.Equal(t, "Role", updated.Name)
-	vitals, err := ds.GetCustomHostVitals(ctx, []uint{id})
+	require.NotEmpty(t, updated.CreatedAt)
+	require.NotEmpty(t, updated.UpdatedAt)
+	stored, err := ds.GetCustomHostVitals(ctx, []uint{id})
 	require.NoError(t, err)
-	require.Len(t, vitals, 1)
-	require.Equal(t, "Role", vitals[0].Name)
+	require.Equal(t, []fleet.CustomHostVital{updated}, stored)
 
 	// No-op rename (same name) is not treated as NotFound.
-	_, err = ds.UpdateCustomHostVital(ctx, id, "Role")
+	unchanged, err := ds.UpdateCustomHostVital(ctx, id, "Role")
 	require.NoError(t, err)
+	assert.Equal(t, updated, unchanged)
 
 	// Renaming to an existing name surfaces AlreadyExistsError.
 	_, err = ds.UpdateCustomHostVital(ctx, id, "Other")
@@ -460,11 +471,60 @@ func testDeleteUsedCustomHostVital(t *testing.T, ds *Datastore) {
 		require.ErrorAs(t, err, &useErr)
 		require.Equal(t, id, useErr.CustomHostVitalID)
 		require.Equal(t, "FUNCTION", useErr.CustomHostVitalName)
-		require.Equal(t, fleet.CustomHostVitalEntityAndroidAppConfig, useErr.Entity.Type)
+		require.Equal(t, fleet.CustomHostVitalEntityAppConfig, useErr.Entity.Type)
 		require.Equal(t, "Firefox", useErr.Entity.Name)
 		require.Equal(t, "Foobar", useErr.Entity.FleetName)
 
-		require.NoError(t, ds.DeleteAndroidAppConfiguration(ctx, appID, foobarTeam.ID))
+		// replace the configuration with one that doesn't use the host vital, so the final delete succeeds
+		require.NoError(t, ds.updateAndroidAppConfigurationTx(ctx, ds.writer(ctx), uint(appTeamID), //nolint:gosec // dismiss G115
+			[]byte(`{"managedConfiguration":{"assetTag":"static"}}`)))
+	})
+
+	t.Run("apple app store app configurations", func(t *testing.T) {
+		const adamID = "406284021"
+		var appTeamID int64
+		ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+			if _, err := q.ExecContext(ctx,
+				`INSERT INTO vpp_apps (adam_id, platform, name) VALUES (?, 'ios', 'Slack')`, adamID); err != nil {
+				return err
+			}
+			res, err := q.ExecContext(ctx,
+				`INSERT INTO vpp_apps_teams (adam_id, platform, team_id, global_or_team_id, name) VALUES (?, 'ios', ?, ?, 'Default version')`,
+				adamID, foobarTeam.ID, foobarTeam.ID)
+			if err != nil {
+				return err
+			}
+			appTeamID, err = res.LastInsertId()
+			return err
+		})
+		require.NoError(t, ds.updateVPPAppConfigurationTx(ctx, ds.writer(ctx), uint(appTeamID), //nolint:gosec // dismiss G115
+			[]byte(fmt.Sprintf(`<dict><key>assetTag</key><string>%s</string></dict>`, token))))
+
+		_, err = ds.DeleteCustomHostVital(ctx, id)
+		var useErr *fleet.CustomHostVitalUsedError
+		require.ErrorAs(t, err, &useErr)
+		require.Equal(t, fleet.CustomHostVitalEntityAppConfig, useErr.Entity.Type)
+		require.Equal(t, "Slack", useErr.Entity.Name)
+		require.Equal(t, "Foobar", useErr.Entity.FleetName)
+
+		require.NoError(t, ds.updateVPPAppConfigurationTx(ctx, ds.writer(ctx), uint(appTeamID), //nolint:gosec // dismiss G115
+			[]byte(`<dict><key>assetTag</key><string>static</string></dict>`)))
+	})
+
+	t.Run("in-house app configurations", func(t *testing.T) {
+		iosID, _ := setupTestInHouseApp(t, ds, "vitals.ipa")
+		require.NoError(t, ds.updateInHouseAppConfigurationTx(ctx, ds.writer(ctx), iosID,
+			[]byte(fmt.Sprintf(`<dict><key>assetTag</key><string>%s</string></dict>`, token))))
+
+		_, err = ds.DeleteCustomHostVital(ctx, id)
+		var useErr *fleet.CustomHostVitalUsedError
+		require.ErrorAs(t, err, &useErr)
+		require.Equal(t, fleet.CustomHostVitalEntityAppConfig, useErr.Entity.Type)
+		require.Equal(t, "vitals.ipa", useErr.Entity.Name)
+		require.Equal(t, "Unassigned", useErr.Entity.FleetName)
+
+		require.NoError(t, ds.updateInHouseAppConfigurationTx(ctx, ds.writer(ctx), iosID,
+			[]byte(`<dict><key>assetTag</key><string>static</string></dict>`)))
 	})
 
 	t.Run("scripts", func(t *testing.T) {
@@ -621,7 +681,7 @@ func testDeleteUsedCustomHostVital(t *testing.T, ds *Datastore) {
 		require.Equal(t, "chv-del-label", useErr.Entity.Name)
 		require.Equal(t, "Unassigned", useErr.Entity.FleetName)
 
-		require.NoError(t, ds.DeleteLabel(ctx, label.Name, fleet.TeamFilter{User: test.UserAdmin}))
+		require.NoError(t, ds.DeleteLabel(ctx, label.ID))
 	})
 
 	// With all references removed, delete now succeeds.
@@ -733,12 +793,6 @@ func testSetHostCustomHostVitalValueResendsProfiles(t *testing.T, ds *Datastore)
 func testSetHostCustomHostVitalValueResendsAndroidAppConfigs(t *testing.T, ds *Datastore) {
 	ctx := t.Context()
 
-	// The enterprise name is resolved from the DB when queueing the job.
-	ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
-		_, err := q.ExecContext(ctx, `INSERT INTO android_enterprises (signup_name, enterprise_id) VALUES ('test', 'LC0vital123')`)
-		return err
-	})
-
 	androidHost, err := ds.NewAndroidHost(ctx, createAndroidHost("chv-appcfg-host"), false)
 	require.NoError(t, err)
 	macHost := test.NewHost(t, ds, "chv-appcfg-mac", "9", "chv-appcfg-mackey", "chv-appcfg-macuuid", time.Now())
@@ -814,106 +868,120 @@ func testSetHostCustomHostVitalValueResendsAndroidAppConfigs(t *testing.T, ds *D
 	require.NoError(t, ds.updateAndroidAppConfigurationTx(ctx, ds.writer(ctx), appTeamIDs[noSigilAppID],
 		[]byte(fmt.Sprintf(`{"managedConfiguration":{"note":"see %s%d in the runbook"}}`, fleet.CustomHostVitalPrefix, vitalID))))
 
-	type appConfigResendJob struct {
-		Task             string            `json:"task"`
-		ApplicationID    string            `json:"application_id"`
-		AppTeamID        uint              `json:"app_team_id"` //nolint:apiparamcheck // mirrors the worker job args
-		EnterpriseName   string            `json:"enterprise_name"`
-		AppConfigChanged bool              `json:"app_config_changed"`
-		HostUUIDToPolicy map[string]string `json:"host_uuid_to_policy_id"`
-	}
-	// Reads and clears the queue, so each assertion sees only its own jobs.
-	drainJobs := func() []appConfigResendJob {
+	// Record the host's fleet apps as sent to the Android host. otherTeamApp is on another fleet, so the host has no row for it.
+	recordedAppIDs := []string{vitalAppID, otherAppID, lookalikeAppID, noSigilAppID}
+	recordInstalls := func() {
 		t.Helper()
-		var raw []json.RawMessage
-		ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
-			return sqlx.SelectContext(ctx, q, &raw,
-				`SELECT args FROM jobs WHERE name = 'software_worker' AND state = 'queued'`)
-		})
-		jobs := make([]appConfigResendJob, 0, len(raw))
-		for _, r := range raw {
-			var j appConfigResendJob
-			require.NoError(t, json.Unmarshal(r, &j))
-			jobs = append(jobs, j)
+		installs := make([]fleet.HostAndroidSoftwareInstall, 0, len(recordedAppIDs))
+		for _, appID := range recordedAppIDs {
+			installs = append(installs, fleet.HostAndroidSoftwareInstall{
+				HostID:        androidHost.Host.ID,
+				AdamID:        appID,
+				VPPAppTeamID:  new(appTeamIDs[appID]),
+				InstallType:   android.AppStatusAvailable,
+				Status:        fleet.AndroidSoftwareInstallStatusVerified,
+				PolicyBuiltAt: time.Now(),
+			})
 		}
+		require.NoError(t, ds.BulkUpsertHostAndroidSoftwareInstalls(ctx, installs, nil))
+	}
+	// Reads the apps flagged for resend and clears the flags, so each assertion sees only its own flags.
+	drainFlaggedAppIDs := func() []string {
+		t.Helper()
+		var flaggedAppIDs []string
 		ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
-			_, err := q.ExecContext(ctx, `DELETE FROM jobs`)
+			return sqlx.SelectContext(ctx, q, &flaggedAppIDs,
+				`SELECT adam_id FROM host_android_software_installs WHERE host_id = ? AND needs_resend = 1`, androidHost.Host.ID)
+		})
+		ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+			_, err := q.ExecContext(ctx, `UPDATE host_android_software_installs SET needs_resend = 0`)
 			return err
 		})
-		return jobs
+		return flaggedAppIDs
 	}
-	drainJobs()
+	recordInstalls()
 
-	// A vital no app config references queues nothing.
+	// Set a vital no app config references, nothing should be flagged.
 	require.NoError(t, ds.SetHostCustomHostVitalValue(ctx, androidHost.Host.ID, unusedVitalID, "ignored"))
-	require.Empty(t, drainJobs())
+	require.Empty(t, drainFlaggedAppIDs())
 
-	// A non-Android host queues nothing, even for a referenced vital.
+	// Set the referenced vital on a non-Android host, nothing should be flagged.
 	require.NoError(t, ds.SetHostCustomHostVitalValue(ctx, macHost.ID, vitalID, "Engineering"))
-	require.Empty(t, drainJobs())
+	require.Empty(t, drainFlaggedAppIDs())
 
-	// The referenced vital queues exactly one host-scoped resend, for the app
-	// whose config references it, in the host's fleet only.
+	// Set the referenced vital, only the app whose config references it should be flagged. The lookalike and the
+	// no-sigil apps match the SQL INSTR filter and are ruled out by the Go ContainsVar pass.
 	require.NoError(t, ds.SetHostCustomHostVitalValue(ctx, androidHost.Host.ID, vitalID, "Engineering"))
-	jobs := drainJobs()
+	require.Equal(t, []string{vitalAppID}, drainFlaggedAppIDs())
 
-	// Both of these match the SQL INSTR filter for vitalID and are ruled out only
-	// by the Go ContainsVar pass. Asserted before the exact count so a regression
-	// names the guard that broke instead of just reporting a bad job count.
-	resentApps := make([]string, 0, len(jobs))
-	for _, j := range jobs {
-		resentApps = append(resentApps, j.ApplicationID)
-	}
-	require.NotContains(t, resentApps, lookalikeAppID,
-		"an app referencing only the lookalike vital ($FLEET_HOST_VITAL_<vitalID*10>) must not resend on vitalID's change")
-	require.NotContains(t, resentApps, noSigilAppID,
-		"a bare mention with no '$' isn't a variable reference and must not resend")
-
-	require.Len(t, jobs, 1)
-	require.Equal(t, "make_android_app_available_batch", jobs[0].Task)
-	require.Equal(t, vitalAppID, jobs[0].ApplicationID)
-	require.Equal(t, appTeamIDs[vitalAppID], jobs[0].AppTeamID)
-	require.Equal(t, "enterprises/LC0vital123", jobs[0].EnterpriseName)
-	require.True(t, jobs[0].AppConfigChanged)
-	require.Equal(t, map[string]string{androidHost.Host.UUID: "1"}, jobs[0].HostUUIDToPolicy,
-		"resend must target only the host whose value changed, at its applied policy")
-
-	// The lookalike app resends for its own vital, so its absence above is the id
-	// boundary working rather than a misconfigured fixture.
+	// Set the lookalike vital, the lookalike app should be flagged, so its absence above is the id boundary working.
 	require.NoError(t, ds.SetHostCustomHostVitalValue(ctx, androidHost.Host.ID, lookalikeVitalID, "LOOKALIKE-VALUE"))
-	jobs = drainJobs()
-	require.Len(t, jobs, 1)
-	require.Equal(t, lookalikeAppID, jobs[0].ApplicationID)
+	require.Equal(t, []string{lookalikeAppID}, drainFlaggedAppIDs())
 
-	// Re-setting the same vital queues again: the value changed, so the device
-	// needs the new one even though nothing else moved.
-	require.NoError(t, ds.SetHostCustomHostVitalValue(ctx, androidHost.Host.ID, vitalID, "Support"))
-	require.Len(t, drainJobs(), 1)
-
-	// A second app referencing the same vital gets its own resend, so both
-	// apps' policies are re-pushed off one value change.
+	// Add a second app that references the same vital and set the vital, both apps should be flagged.
 	addApp(secondVitalAppID, 0)
 	require.NoError(t, ds.updateAndroidAppConfigurationTx(ctx, ds.writer(ctx), appTeamIDs[secondVitalAppID], configWith(token)))
+	recordedAppIDs = append(recordedAppIDs, secondVitalAppID)
+	recordInstalls()
 	require.NoError(t, ds.SetHostCustomHostVitalValue(ctx, androidHost.Host.ID, vitalID, "Sales"))
-	jobs = drainJobs()
-	require.Len(t, jobs, 2)
-	resentAppIDs := []string{jobs[0].ApplicationID, jobs[1].ApplicationID}
-	require.ElementsMatch(t, []string{vitalAppID, secondVitalAppID}, resentAppIDs)
+	require.ElementsMatch(t, []string{vitalAppID, secondVitalAppID}, drainFlaggedAppIDs())
+}
 
-	// Scoping one app to a label the host isn't a member of puts the host out of
-	// that app's scope: it drops out of the resend while the other stays.
-	label, err := ds.NewLabel(ctx, &fleet.Label{Name: "chv-appcfg-scope", Query: "SELECT 1"})
+func testSetHostCustomHostVitalValueResendsAppleAppStoreAppConfigs(t *testing.T, ds *Datastore) {
+	ctx := t.Context()
+
+	team, err := ds.NewTeam(ctx, &fleet.Team{Name: t.Name()})
 	require.NoError(t, err)
-	ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
-		_, err := q.ExecContext(ctx,
-			`INSERT INTO vpp_app_team_labels (vpp_app_team_id, label_id, exclude) VALUES (?, ?, 0)`,
-			appTeamIDs[vitalAppID], label.ID)
-		return err
-	})
-	require.NoError(t, ds.SetHostCustomHostVitalValue(ctx, androidHost.Host.ID, vitalID, "OutOfScope"))
-	jobs = drainJobs()
-	require.Len(t, jobs, 1, "the out-of-scope app must not be resent")
-	require.Equal(t, secondVitalAppID, jobs[0].ApplicationID)
+	vitalID := createCustomHostVital(t, ds, "Asset tag")
+	otherVitalID := createCustomHostVital(t, ds, "Department")
+
+	host := test.NewHost(t, ds, "ios-host", "", "ios-host-key", "ios-host-uuid", time.Now(), test.WithPlatform("ios"), test.WithTeamID(team.ID))
+	otherHost := test.NewHost(t, ds, "ios-other", "", "ios-other-key", "ios-other-uuid", time.Now(), test.WithPlatform("ios"), test.WithTeamID(team.ID))
+
+	addApp := func(adamID, configuration string) {
+		ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+			if _, err := q.ExecContext(ctx, `INSERT INTO vpp_apps (adam_id, platform, name) VALUES (?, 'ios', ?)`, adamID, adamID); err != nil {
+				return err
+			}
+			_, err := q.ExecContext(ctx,
+				`INSERT INTO vpp_apps_teams (adam_id, platform, team_id, global_or_team_id, name, configuration) VALUES (?, 'ios', ?, ?, 'Default version', ?)`,
+				adamID, team.ID, team.ID, configuration)
+			return err
+		})
+	}
+	addInstall := func(hostID uint, adamID string, canceled bool) {
+		ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+			_, err := q.ExecContext(ctx,
+				`INSERT INTO host_vpp_software_installs (host_id, adam_id, platform, command_uuid, canceled) VALUES (?, ?, 'ios', ?, ?)`,
+				hostID, adamID, uuid.NewString(), canceled)
+			return err
+		})
+	}
+	needsResend := func(hostID uint, adamID string) []bool {
+		var got []bool
+		ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+			return sqlx.SelectContext(ctx, q, &got,
+				`SELECT needs_resend FROM host_vpp_software_installs WHERE host_id = ? AND adam_id = ? ORDER BY id`, hostID, adamID)
+		})
+		return got
+	}
+
+	addApp("with-vital", fmt.Sprintf(`<dict><key>assetTag</key><string>$%s%d</string></dict>`, fleet.CustomHostVitalPrefix, vitalID))
+	addApp("with-other-vital", fmt.Sprintf(`<dict><key>dept</key><string>${%s%d}</string></dict>`, fleet.CustomHostVitalPrefix, otherVitalID))
+	addApp("without-vital", `<dict><key>assetTag</key><string>static</string></dict>`)
+
+	addInstall(host.ID, "with-vital", true)
+	addInstall(host.ID, "with-vital", false)
+	addInstall(host.ID, "with-other-vital", false)
+	addInstall(host.ID, "without-vital", false)
+	addInstall(otherHost.ID, "with-vital", false)
+
+	require.NoError(t, ds.SetHostCustomHostVitalValue(ctx, host.ID, vitalID, "A-1"))
+
+	require.Equal(t, []bool{false, true}, needsResend(host.ID, "with-vital"))
+	require.Equal(t, []bool{false}, needsResend(host.ID, "with-other-vital"))
+	require.Equal(t, []bool{false}, needsResend(host.ID, "without-vital"))
+	require.Equal(t, []bool{false}, needsResend(otherHost.ID, "with-vital"))
 }
 
 // testSetHostCustomHostVitalValueResendsDeviceName covers the device-name side
