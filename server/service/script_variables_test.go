@@ -620,6 +620,15 @@ func TestGetHostScriptFleetVariables(t *testing.T) {
 				},
 				wantOutput: fleet.NDESNotConfiguredMsg,
 			},
+			"custom host vital without a value": {
+				contents: "echo \"[$FLEET_HOST_VITAL_9]\"",
+				setup: func(ds *mock.Store) {
+					ds.ExpandCustomHostVitalsFunc = func(ctx context.Context, hostID uint, document string) (string, error) {
+						return "", &fleet.MissingCustomHostVitalValueError{MissingIDs: []uint{9}, MissingNames: []string{"Serial tag"}}
+					}
+				},
+				wantOutput: "Couldn't populate the custom host vital Serial tag ($FLEET_HOST_VITAL_9) because there's no value set for this host.",
+			},
 		}
 		for name, c := range cases {
 			t.Run(name, func(t *testing.T) {
@@ -697,6 +706,9 @@ func TestGetSoftwareInstallDetailsFleetVariables(t *testing.T) {
 		ctx = test.HostContext(ctx, host)
 		ds.GetSoftwareInstallDetailsFunc = func(ctx context.Context, executionID string) (*fleet.SoftwareInstallDetails, error) {
 			return details, nil
+		}
+		ds.ExpandCustomHostVitalsFunc = func(ctx context.Context, hostID uint, document string) (string, error) {
+			return document, nil
 		}
 		return svc, ctx, ds
 	}
@@ -786,6 +798,40 @@ func TestGetSoftwareInstallDetailsFleetVariables(t *testing.T) {
 		require.Equal(t, fleet.ExitCodeFleetVarResolutionFailed, *savedResult.InstallScriptExitCode)
 		require.NotNil(t, savedResult.InstallScriptOutput)
 		require.Equal(t, "There is no IdP username for this host. Fleet couldn't populate $FLEET_VAR_HOST_END_USER_IDP_USERNAME.", *savedResult.InstallScriptOutput)
+	})
+
+	t.Run("custom host vital without a value records a failed install", func(t *testing.T) {
+		svc, ctx, ds := newSvcAndCtx(t, &fleet.SoftwareInstallDetails{
+			HostID:            host.ID,
+			ExecutionID:       "install-1",
+			InstallScript:     "install",
+			PostInstallScript: "post \"$FLEET_HOST_VITAL_9\"",
+		}, nil)
+		ds.ExpandCustomHostVitalsFunc = func(ctx context.Context, hostID uint, document string) (string, error) {
+			require.Equal(t, host.ID, hostID)
+			if strings.Contains(document, "$FLEET_HOST_VITAL_9") {
+				return "", &fleet.MissingCustomHostVitalValueError{MissingIDs: []uint{9}, MissingNames: []string{"Serial tag"}}
+			}
+			return document, nil
+		}
+		ds.GetSoftwareInstallResultsFunc = func(ctx context.Context, installUUID string) (*fleet.HostSoftwareInstallerResult, error) {
+			return &fleet.HostSoftwareInstallerResult{InstallUUID: installUUID, HostID: host.ID, Status: fleet.SoftwareInstallPending}, nil
+		}
+		var savedResult *fleet.HostSoftwareInstallResultPayload
+		ds.SetHostSoftwareInstallResultFunc = func(ctx context.Context, result *fleet.HostSoftwareInstallResultPayload, attemptNumber *int) (bool, error) {
+			savedResult = result
+			return false, nil
+		}
+		ds.MaybeUpdateSetupExperienceSoftwareInstallStatusFunc = func(ctx context.Context, hostUUID string, executionID string, status fleet.SetupExperienceStatusResultStatus) (bool, error) {
+			return false, nil
+		}
+
+		_, err := svc.GetSoftwareInstallDetails(ctx, "install-1")
+		require.True(t, fleet.IsNotFound(err), "expected not-found, got: %v", err)
+		require.NotNil(t, savedResult)
+		require.Equal(t, fleet.ExitCodeFleetVarResolutionFailed, *savedResult.InstallScriptExitCode)
+		require.Equal(t, "Couldn't populate the custom host vital Serial tag ($FLEET_HOST_VITAL_9) because there's no value set for this host.",
+			*savedResult.InstallScriptOutput)
 	})
 
 	t.Run("already-recorded install failure is not re-recorded", func(t *testing.T) {

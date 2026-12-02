@@ -48,6 +48,7 @@
         {
           "trash": [
             "~/Library/Application Support/Druva",
+            "~/Library/Application Support/inSync",
             "~/Library/Caches/com.druva.inSyncClient",
             "~/Library/Logs/Druva",
             "~/Library/Preferences/com.druva.inSyncClient.plist",
@@ -85,6 +86,6 @@
   "languages": [],
   "ruby_source_path": "Casks/druva-insync.rb",
   "ruby_source_checksum": {
-    "sha256": "3582d2e59264da29b6db419bb9078e222b3060b9888aabdda0ecb18a475b9d7f"
+    "sha256": "3748b06ca00d03427f9f8c2a8979b0a3cc3f005bda476b74327e8542bd9bdd41"
   }
 }

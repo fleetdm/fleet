@@ -359,7 +359,7 @@ func TestAppleMDMAuthorization(t *testing.T) {
 	_, err = svc.GetDeviceMDMAppleEnrollmentProfile(ctx)
 	checkAuthErr(t, err, true)
 	// works with device-authenticated context
-	hostCtx := test.HostContext(context.Background(), &fleet.Host{})
+	hostCtx := test.HostContext(context.Background(), &fleet.Host{Platform: "darwin"})
 	_, err = svc.GetDeviceMDMAppleEnrollmentProfile(hostCtx)
 	require.NoError(t, err)
 
@@ -2977,9 +2977,9 @@ func TestGetMDMManualEnrollmentProfileStaticChallenge(t *testing.T) {
 }
 
 func TestCertIsFromNewEnrollment(t *testing.T) {
-	require.False(t, certIsFromNewEnrollment(nil))
-	require.False(t, certIsFromNewEnrollment(&x509.Certificate{Subject: pkix.Name{OrganizationalUnit: []string{"Some Other OU"}}}))
-	require.True(t, certIsFromNewEnrollment(&x509.Certificate{Subject: pkix.Name{OrganizationalUnit: []string{apple_mdm.FleetEnrollmentSubjectOU}}}))
+	require.False(t, apple_mdm.CertIsFromNewEnrollment(nil))
+	require.False(t, apple_mdm.CertIsFromNewEnrollment(&x509.Certificate{Subject: pkix.Name{OrganizationalUnit: []string{"Some Other OU"}}}))
+	require.True(t, apple_mdm.CertIsFromNewEnrollment(&x509.Certificate{Subject: pkix.Name{OrganizationalUnit: []string{apple_mdm.FleetEnrollmentSubjectOU}}}))
 
 	// a bound certificate is decided by its purpose, whatever its OU says
 	for purpose, fresh := range map[fleet.AppleMDMCertPurpose]bool{
@@ -2991,8 +2991,8 @@ func TestCertIsFromNewEnrollment(t *testing.T) {
 		fleet.AppleMDMCertPurposeACMERenewal: false,
 	} {
 		binding := &apple_mdm.AppleMDMCertificateBindingExtension{Purpose: purpose}
-		require.Equal(t, fresh, certIsFromNewEnrollment(newBindingCert(t, binding)), purpose)
-		require.Equal(t, fresh, certIsFromNewEnrollment(newBindingCert(t, binding, apple_mdm.FleetEnrollmentSubjectOU)), purpose)
+		require.Equal(t, fresh, apple_mdm.CertIsFromNewEnrollment(newBindingCert(t, binding)), purpose)
+		require.Equal(t, fresh, apple_mdm.CertIsFromNewEnrollment(newBindingCert(t, binding, apple_mdm.FleetEnrollmentSubjectOU)), purpose)
 	}
 }
 
@@ -12267,4 +12267,70 @@ func TestAppleTVSkipsEndUserAuth(t *testing.T) {
 			require.Equal(t, tc.want, got)
 		})
 	}
+}
+
+func TestGetDeviceMDMAppleEnrollmentProfilePlatformAndEnrollment(t *testing.T) {
+	setup := func(t *testing.T, oneTimeSecrets bool) (fleet.Service, *mock.Store) {
+		svc, _, ds, _ := setupAppleMDMService(t, &fleet.LicenseInfo{Tier: fleet.TierPremium}, func(fc *config.FleetConfig) {
+			fc.MDM.AppleOneTimeEnrollSecrets = oneTimeSecrets
+		})
+		ds.GetEnrollSecretsFunc = func(ctx context.Context, teamID *uint) ([]*fleet.EnrollSecret, error) {
+			return []*fleet.EnrollSecret{{Secret: "abcd", CreatedAt: time.Now()}}, nil
+		}
+		return svc, ds
+	}
+	hostCtx := func(platform string) context.Context {
+		return test.HostContext(t.Context(), &fleet.Host{ID: 1, Platform: platform})
+	}
+	requirePermissionErr := func(t *testing.T, err error) {
+		var permErr *fleet.PermissionError
+		require.ErrorAs(t, err, &permErr)
+	}
+
+	t.Run("non-macOS platforms are forbidden", func(t *testing.T) {
+		svc, _ := setup(t, false)
+		for _, platform := range []string{"windows", "ubuntu", "ios", "ipados", "android", "chrome", ""} {
+			_, err := svc.GetDeviceMDMAppleEnrollmentProfile(hostCtx(platform))
+			requirePermissionErr(t, err)
+		}
+	})
+
+	t.Run("one-time secrets disabled skips enrollment check", func(t *testing.T) {
+		svc, ds := setup(t, false)
+		u, err := svc.GetDeviceMDMAppleEnrollmentProfile(hostCtx("darwin"))
+		require.NoError(t, err)
+		require.Equal(t, "abcd", u.Query().Get("enroll_secret"))
+		require.False(t, ds.GetNanoMDMEnrollmentFuncInvoked)
+	})
+
+	t.Run("one-time secrets enabled", func(t *testing.T) {
+		svc, ds := setup(t, true)
+
+		ds.GetNanoMDMEnrollmentFunc = func(ctx context.Context, id string) (*fleet.NanoEnrollment, error) {
+			return &fleet.NanoEnrollment{Enabled: true}, nil
+		}
+
+		_, err := svc.GetDeviceMDMAppleEnrollmentProfile(hostCtx("darwin"))
+		requirePermissionErr(t, err)
+
+		ds.GetNanoMDMEnrollmentFunc = func(ctx context.Context, id string) (*fleet.NanoEnrollment, error) {
+			return &fleet.NanoEnrollment{Enabled: false}, nil
+		}
+		u, err := svc.GetDeviceMDMAppleEnrollmentProfile(hostCtx("darwin"))
+		require.NoError(t, err)
+		require.Equal(t, "abcd", u.Query().Get("enroll_secret"))
+
+		// A never-enrolled host has no nano_enrollment row.
+		ds.GetNanoMDMEnrollmentFunc = func(ctx context.Context, id string) (*fleet.NanoEnrollment, error) {
+			return nil, nil
+		}
+		_, err = svc.GetDeviceMDMAppleEnrollmentProfile(hostCtx("darwin"))
+		require.NoError(t, err)
+
+		ds.GetNanoMDMEnrollmentFunc = func(ctx context.Context, id string) (*fleet.NanoEnrollment, error) {
+			return nil, errors.New("boom")
+		}
+		_, err = svc.GetDeviceMDMAppleEnrollmentProfile(hostCtx("darwin"))
+		require.ErrorContains(t, err, "boom")
+	})
 }
