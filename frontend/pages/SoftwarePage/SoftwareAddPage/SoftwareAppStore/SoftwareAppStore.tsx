@@ -8,6 +8,7 @@ import PATHS from "router/paths";
 import { getPathWithQueryParams } from "utilities/url";
 
 import SoftwareAppStoreAndroid from "./SoftwareAppStoreAndroid";
+import SoftwareAppStoreMsStore from "./SoftwareAppStoreMsStore";
 import SoftwareAppStoreVpp from "./SoftwareAppStoreVpp";
 
 const baseClass = "software-app-store";
@@ -29,6 +30,7 @@ interface ISoftwareAppStoreProps {
 const platformOptions = [
   { label: "Apple (macOS, iOS, and iPadOS)", value: "apple" },
   { label: "Android", value: "android" },
+  { label: "Windows", value: "windows" },
 ];
 
 const SoftwareAppStore = ({
@@ -63,16 +65,28 @@ const SoftwareAppStore = ({
     />
   );
 
-  const renderContent = () =>
-    platform === "apple" ? (
-      <SoftwareAppStoreVpp
-        currentTeamId={currentTeamId}
-        currentTeamName={currentTeamName}
-        router={router}
-      />
-    ) : (
+  const renderContent = () => {
+    if (platform === "apple") {
+      return (
+        <SoftwareAppStoreVpp
+          currentTeamId={currentTeamId}
+          currentTeamName={currentTeamName}
+          router={router}
+        />
+      );
+    }
+    if (platform === "windows") {
+      return (
+        <SoftwareAppStoreMsStore
+          currentTeamId={currentTeamId}
+          router={router}
+        />
+      );
+    }
+    return (
       <SoftwareAppStoreAndroid currentTeamId={currentTeamId} router={router} />
     );
+  };
 
   return (
     <div className={baseClass}>

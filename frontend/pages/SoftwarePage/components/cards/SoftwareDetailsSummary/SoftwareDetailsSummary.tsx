@@ -26,6 +26,7 @@ import {
   isSafeImagePreviewUrl,
 } from "pages/SoftwarePage/helpers";
 import paths from "router/paths";
+import { MICROSOFT_STORE_APP_URL } from "utilities/constants";
 import { getPathWithQueryParams, QueryParams } from "utilities/url";
 
 import OSIcon from "../../icons/OSIcon";
@@ -163,6 +164,7 @@ interface ISoftwareDetailsSummaryProps {
    * App Store app). */
   vppToken?: IVppTokenSummary;
   googlePlayId?: string;
+  msStoreId?: string;
 }
 
 const SoftwareDetailsSummary = ({
@@ -191,6 +193,7 @@ const SoftwareDetailsSummary = ({
   appStoreId,
   vppToken,
   googlePlayId,
+  msStoreId,
 }: ISoftwareDetailsSummaryProps) => {
   const hostCountPath = getPathWithQueryParams(paths.MANAGE_HOSTS, queryParams);
 
@@ -266,6 +269,10 @@ const SoftwareDetailsSummary = ({
   const appStoreUrl = `https://apps.apple.com/${
     vppToken?.country_code ? `${vppToken.country_code.toLowerCase()}/` : ""
   }app/id${appStoreId}`;
+
+  const msStoreUrl = msStoreId
+    ? `${MICROSOFT_STORE_APP_URL}${msStoreId}`
+    : undefined;
 
   const actionOptions = buildActionOptions({
     canEditSoftware: !!onClickEditSoftware,
@@ -369,6 +376,7 @@ const SoftwareDetailsSummary = ({
               />
             )}
             {renderGitOpsIdDataSet("Google Play ID", googlePlayId)}
+            {renderGitOpsIdDataSet("Microsoft Store ID", msStoreId, msStoreUrl)}
           </dl>
           {headerPills && (
             <div className={`${baseClass}__header-pills`}>{headerPills}</div>

@@ -1,6 +1,7 @@
-import React from "react";
+import React, { useState } from "react";
 import { useDebouncedCallback } from "use-debounce";
 
+import RevealButton from "components/buttons/RevealButton";
 import CustomLink from "components/CustomLink";
 import Editor from "components/Editor";
 import Checkbox from "components/forms/fields/Checkbox";
@@ -11,7 +12,12 @@ import InfoBanner from "components/InfoBanner";
 import { DropdownTargetLabelSelector } from "components/TargetLabelSelector";
 import { ITextFieldProps, TextFieldName } from "hooks/useFormValidation";
 import { ILabelSummary } from "interfaces/label";
-import { IAppStoreAppVersion, SoftwareCategory } from "interfaces/software";
+import {
+  IAppStoreAppVersion,
+  isMsStoreApp,
+  SoftwareCategory,
+} from "interfaces/software";
+import AdvancedOptionsFields from "pages/SoftwarePage/components/forms/AdvancedOptionsFields";
 import { CategoriesSelector } from "pages/SoftwarePage/components/forms/SoftwareOptionsSelector/SoftwareOptionsSelector";
 import {
   CUSTOM_TARGET_OPTIONS,
@@ -20,6 +26,13 @@ import {
   HHMM_RE,
 } from "pages/SoftwarePage/helpers";
 import { LEARN_MORE_ABOUT_BASE_LINK } from "utilities/constants";
+import {
+  getMsStoreDefaultInstallScript,
+  getMsStoreDefaultUninstallScript,
+  MS_STORE_INSTALL_SCRIPT_HELP_TEXT,
+  MS_STORE_POST_INSTALL_SCRIPT_HELP_TEXT,
+  MS_STORE_UNINSTALL_SCRIPT_HELP_TEXT,
+} from "utilities/software_ms_store_scripts";
 
 const baseClass = "version-form-fields";
 
@@ -40,17 +53,24 @@ export interface IVersionFormData {
   autoUpdateEnabled: boolean;
   autoUpdateWindowStart: string;
   autoUpdateWindowEnd: string;
+  /** Microsoft Store versions only. Unused for other platforms. */
+  preInstallQuery: string;
+  installScript: string;
+  postInstallScript: string;
+  uninstallScript: string;
 }
 
 // Scaffolds pre-filled into the configuration Editor on a fresh form. The
 // Add/Edit modals treat an unmodified scaffold as "no configuration" so the
-// row isn't force-saved with an empty value.
+// row isn't force-saved with an empty value. Windows store apps have no
+// managed configuration, so the scaffold is empty and the Editor is hidden.
 export const EMPTY_XML_SCAFFOLD = "<dict>\n  \n</dict>";
 export const EMPTY_JSON_SCAFFOLD = "{}";
-export const getEmptyConfigScaffold = (platform: string): string =>
-  platform === "ios" || platform === "ipados"
-    ? EMPTY_XML_SCAFFOLD
-    : EMPTY_JSON_SCAFFOLD;
+export const getEmptyConfigScaffold = (platform: string): string => {
+  if (platform === "ios" || platform === "ipados") return EMPTY_XML_SCAFFOLD;
+  if (platform === "windows") return "";
+  return EMPTY_JSON_SCAFFOLD;
+};
 
 export const DEFAULT_VERSION_FORM_DATA: IVersionFormData = {
   name: "",
@@ -63,7 +83,44 @@ export const DEFAULT_VERSION_FORM_DATA: IVersionFormData = {
   autoUpdateEnabled: false,
   autoUpdateWindowStart: "",
   autoUpdateWindowEnd: "",
+  preInstallQuery: "",
+  installScript: "",
+  postInstallScript: "",
+  uninstallScript: "",
 };
+
+/** Fleet's PowerShell defaults for new Microsoft Store versions. Call this
+ * when building the Add Version modal's initial state for a Windows title so
+ * the script Editor fields pre-fill the same template the Add Software page
+ * shows. The BE substitutes the defaults anyway if the fields are empty, but
+ * admins need to see the template to edit it. */
+export const getMsStoreVersionDefaults = (): Pick<
+  IVersionFormData,
+  "installScript" | "uninstallScript"
+> => ({
+  installScript: getMsStoreDefaultInstallScript(),
+  uninstallScript: getMsStoreDefaultUninstallScript(),
+});
+
+/** Shared Microsoft Store POST/PATCH payload shape. PATCH rejects empty
+ * install/uninstall scripts, so a cleared editor falls back to Fleet's shared
+ * default template. Pre-install query and post-install script send the
+ * admin's value as an empty string when cleared, so PATCH actually clears
+ * the stored value instead of preserving it under its "omitted means keep"
+ * rule. The Add modal mirrors this shape so Add and Edit stay in lockstep. */
+export const buildMsStoreVersionPayload = (
+  data: IVersionFormData
+): {
+  install_script: string;
+  uninstall_script: string;
+  pre_install_query: string;
+  post_install_script: string;
+} => ({
+  install_script: data.installScript || getMsStoreDefaultInstallScript(),
+  uninstall_script: data.uninstallScript || getMsStoreDefaultUninstallScript(),
+  pre_install_query: data.preInstallQuery.trim(),
+  post_install_script: data.postInstallScript.trim(),
+});
 
 /** Shared validator for Add and Edit version modals. Mirrors the shape used
  * by `EditAutoUpdateConfigModal/helpers.tsx`: at least one label when Target
@@ -85,7 +142,9 @@ export const validateVersionForm = (
 
   // Android configuration must be a valid JSON object (the API strict-decodes
   // it). iOS/iPadOS XML validity isn't checked client-side; the backend
-  // rejects malformed plists with a readable error.
+  // rejects malformed plists with a readable error. Windows store versions
+  // carry no managed configuration — only scripts and the pre-install query,
+  // which the backend validates.
   if (platform === "android" && data.configuration) {
     try {
       JSON.parse(data.configuration);
@@ -190,6 +249,11 @@ export const versionToFormData = (
   const { customTarget, targetType, labelTargets } = resolveTargetFromVersion(
     version
   );
+  // Microsoft Store versions pre-fill install/uninstall with Fleet's default
+  // templates when the BE stored an empty value — otherwise an admin editing
+  // an existing version would see blank editors that the BE then silently
+  // substitutes defaults for at install time. Matches the Add flow.
+  const useMsStoreDefaults = isMsStoreApp(version);
   return {
     name: version.name,
     configuration: configurationToEditorString(version.configuration),
@@ -201,6 +265,14 @@ export const versionToFormData = (
     autoUpdateEnabled: !!version.auto_update_enabled,
     autoUpdateWindowStart: version.auto_update_window_start ?? "",
     autoUpdateWindowEnd: version.auto_update_window_end ?? "",
+    preInstallQuery: version.pre_install_query ?? "",
+    installScript:
+      version.install_script ||
+      (useMsStoreDefaults ? getMsStoreDefaultInstallScript() : ""),
+    postInstallScript: version.post_install_script ?? "",
+    uninstallScript:
+      version.uninstall_script ||
+      (useMsStoreDefaults ? getMsStoreDefaultUninstallScript() : ""),
   };
 };
 
@@ -251,7 +323,13 @@ const VersionFormFields = ({
   disabled = false,
 }: IVersionFormFieldsProps) => {
   const isIosOrIpados = platform === "ios" || platform === "ipados";
+  const isWindowsStore = platform === "windows";
+  const [showAdvancedOptions, setShowAdvancedOptions] = useState(false);
   const editorMode = isIosOrIpados ? "xml" : "json";
+  // Windows store apps don't carry a managed configuration or auto-update
+  // window; the Self-service + Categories controls still apply.
+  const showSelfServiceControls = isIosOrIpados || isWindowsStore;
+  const showConfigurationEditor = !isWebApp && !isWindowsStore;
 
   const configFieldProps = getTextFieldProps("configuration");
 
@@ -321,29 +399,29 @@ const VersionFormFields = ({
   return (
     <div className={baseClass}>
       {!isWebApp && (
-        <>
-          <InputField
-            {...getTextFieldProps("name")}
-            label="Name"
-            placeholder="e.g. Production"
-            autofocus
-            inputOptions={{ maxLength: 255 }}
-            disabled={disabled}
-          />
-
-          <Editor
-            {...configFieldProps}
-            onChange={onChangeConfiguration}
-            onBlur={onBlurConfiguration}
-            label="Configuration"
-            mode={editorMode}
-            helpText={configHelpText}
-            readOnly={disabled}
-          />
-        </>
+        <InputField
+          {...getTextFieldProps("name")}
+          label="Name"
+          placeholder="e.g. Production"
+          autofocus
+          inputOptions={{ maxLength: 255 }}
+          disabled={disabled}
+        />
       )}
 
-      {isIosOrIpados && (
+      {showConfigurationEditor && (
+        <Editor
+          {...configFieldProps}
+          onChange={onChangeConfiguration}
+          onBlur={onBlurConfiguration}
+          label="Configuration"
+          mode={editorMode}
+          helpText={configHelpText}
+          readOnly={disabled}
+        />
+      )}
+
+      {showSelfServiceControls && (
         <Slider
           value={formData.selfService}
           onChange={() => commitFields({ selfService: !formData.selfService })}
@@ -353,7 +431,7 @@ const VersionFormFields = ({
         />
       )}
 
-      {isIosOrIpados && formData.selfService && (
+      {showSelfServiceControls && formData.selfService && (
         <CategoriesSelector
           onSelectCategory={onSelectCategory}
           selectedCategories={formData.categories}
@@ -432,6 +510,52 @@ const VersionFormFields = ({
           )
         }
       />
+
+      {isWindowsStore && (
+        <div className={`${baseClass}__advanced-options`}>
+          <RevealButton
+            isShowing={showAdvancedOptions}
+            showText="Advanced options"
+            hideText="Advanced options"
+            caretPosition="after"
+            onClick={() => setShowAdvancedOptions(!showAdvancedOptions)}
+          />
+          {showAdvancedOptions && (
+            <AdvancedOptionsFields
+              className={`${baseClass}__advanced-options-fields`}
+              showSchemaButton={false}
+              installScriptHelpText={MS_STORE_INSTALL_SCRIPT_HELP_TEXT}
+              postInstallScriptHelpText={MS_STORE_POST_INSTALL_SCRIPT_HELP_TEXT}
+              uninstallScriptHelpText={MS_STORE_UNINSTALL_SCRIPT_HELP_TEXT}
+              errors={{
+                preInstallQuery: getError("preInstallQuery"),
+                postInstallScript: getError("postInstallScript"),
+              }}
+              preInstallQuery={formData.preInstallQuery}
+              installScript={formData.installScript}
+              postInstallScript={formData.postInstallScript}
+              uninstallScript={formData.uninstallScript}
+              onClickShowSchema={() => undefined}
+              onChangePreInstallQuery={(value) =>
+                commitFields({ preInstallQuery: value || "" })
+              }
+              onChangeInstallScript={(value) =>
+                commitFields({ installScript: value })
+              }
+              onChangePostInstallScript={(value) =>
+                commitFields({ postInstallScript: value || "" })
+              }
+              onChangeUninstallScript={(value) =>
+                commitFields({ uninstallScript: value || "" })
+              }
+              // See SoftwareMsStoreForm — both flags together make the
+              // editors read-only.
+              gitopsCompatible
+              gitOpsModeEnabled={disabled}
+            />
+          )}
+        </div>
+      )}
     </div>
   );
 };

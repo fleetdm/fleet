@@ -75,6 +75,26 @@ export const formatAlreadyAvailableInstallMessage = (msg: string) => {
     );
   }
 
+  // Microsoft Store conflict. Captures both the short form the BE emits from
+  // contexts that can't surface the Add-version modal (GitOps batches) and
+  // the long form that ends with "To add another version…" The leading
+  // "Couldn't add. " prefix is stripped by the top-of-function cleanup in
+  // most BE paths, but match optionally in case a caller surfaces the raw
+  // message. Trailing content (recovery sentence, trailing period) survives
+  // via the third capture group.
+  const msStoreMatch = cleaned.match(
+    /^(?:Couldn't add\.\s+)?(.+?) already has a Microsoft Store app on the (.+?) fleet\.(.*)$/
+  );
+  if (msStoreMatch) {
+    return (
+      <>
+        {ADD_SOFTWARE_ERROR_PREFIX} <b>{msStoreMatch[1]}</b> already has a
+        Microsoft Store app on the <b>{msStoreMatch[2]}</b> fleet.
+        {msStoreMatch[3]}
+      </>
+    );
+  }
+
   // Legacy generic conflict — kept as a fallback in case a code path still
   // emits it. Matches "<title> already has an installer available for the
   // <fleet> fleet."

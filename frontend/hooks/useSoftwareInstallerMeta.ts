@@ -9,6 +9,7 @@ import {
   IAppStoreApp,
   isSoftwarePackage,
   isIpadOrIphoneSoftwareSource,
+  isMsStoreApp as isMsStoreAppRow,
   InstallerType,
 } from "interfaces/software";
 import { isAndroidWebApp } from "pages/SoftwarePage/helpers";
@@ -24,12 +25,17 @@ export interface SoftwareInstallerMeta {
   isAndroidPlayStoreApp: boolean;
   /** Only includes Google Play Store web apps */
   isAndroidPlayStoreWebApp: boolean;
+  /** Microsoft Store (Windows) app. Shares the generic "programs" source with
+   * uploaded .msi/.exe installers, so detection keys off the App Store row's
+   * platform, not source. */
+  isMsStoreApp: boolean;
   isFleetMaintainedApp: boolean;
   isLatestFmaVersion: boolean;
   isCustomPackage: boolean;
   isIosOrIpadosApp: boolean;
   sha256?: string;
   androidPlayStoreId?: string;
+  msStoreId?: string;
   patchPolicy?: ISoftwarePackage["patch_policy"]; // Only available on FMA packages
   automaticInstallPolicies:
     | ISoftwarePackage["automatic_install_policies"]
@@ -77,6 +83,12 @@ export const useSoftwareInstaller = (
         ? isAndroidWebApp(softwareInstaller.app_store_id)
         : false;
 
+    // The installer meta hook sees a union of IAppStoreApp | ISoftwarePackage;
+    // narrow to app-store rows first so a hypothetical future ISoftwarePackage
+    // with a `platform` field doesn't false-positive.
+    const isMsStoreApp =
+      "app_store_id" in softwareInstaller && isMsStoreAppRow(softwareInstaller);
+
     const isFleetMaintainedApp =
       "fleet_maintained_app_id" in softwareInstaller &&
       !!softwareInstaller.fleet_maintained_app_id;
@@ -111,6 +123,11 @@ export const useSoftwareInstaller = (
         ? softwareInstaller?.app_store_id
         : undefined;
 
+    const msStoreId =
+      isMsStoreApp && "app_store_id" in softwareInstaller
+        ? softwareInstaller.app_store_id
+        : undefined;
+
     const {
       automatic_install_policies: automaticInstallPolicies,
     } = softwareInstaller;
@@ -140,6 +157,7 @@ export const useSoftwareInstaller = (
         installerType,
         isAndroidPlayStoreApp,
         isAndroidPlayStoreWebApp,
+        isMsStoreApp,
         isFleetMaintainedApp,
         isLatestFmaVersion,
         fmaVersions,
@@ -147,6 +165,7 @@ export const useSoftwareInstaller = (
         isIosOrIpadosApp,
         sha256,
         androidPlayStoreId,
+        msStoreId,
         patchPolicy,
         automaticInstallPolicies,
         gitOpsModeEnabled,

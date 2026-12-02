@@ -174,7 +174,7 @@ export interface IAppStoreApp {
   created_at: string;
   icon_url: string;
   self_service: boolean;
-  platform: typeof HOST_APPLE_PLATFORMS[number] | "android";
+  platform: typeof HOST_APPLE_PLATFORMS[number] | "android" | "windows";
   status: ISoftwareAppStoreAppStatus;
   install_during_setup?: boolean;
   automatic_install_policies?: ISoftwareInstallPolicy[] | null;
@@ -195,6 +195,11 @@ export interface IAppStoreApp {
   /** The token the app was added from on this fleet. Null for Google Play
    * apps and when the title isn't fetched for a fleet. */
   vpp_token?: IVppTokenSummary | null;
+  /** Microsoft Store apps only. Null on other platforms. */
+  install_script?: string | null;
+  uninstall_script?: string | null;
+  pre_install_query?: string | null;
+  post_install_script?: string | null;
 }
 
 /** One App Store app version on a software title. iOS/iPadOS/Android titles
@@ -211,7 +216,7 @@ export interface IAppStoreAppVersion {
   /** Admin-provided version name, unique per title per fleet. */
   name: string;
   app_store_id: string;
-  platform: typeof HOST_APPLE_PLATFORMS[number] | "android";
+  platform: typeof HOST_APPLE_PLATFORMS[number] | "android" | "windows";
   /** Latest Store version. All versions on a title share this value. */
   version: string;
   status: ISoftwareAppStoreAppStatus;
@@ -234,6 +239,11 @@ export interface IAppStoreAppVersion {
   /** The token the app was added from on this fleet. Null for Google Play
    * apps and when the title isn't fetched for a fleet. */
   vpp_token?: IVppTokenSummary | null;
+  /** Microsoft Store apps only. Null on other platforms. */
+  install_script?: string | null;
+  uninstall_script?: string | null;
+  pre_install_query?: string | null;
+  post_install_script?: string | null;
 }
 
 /**
@@ -1489,6 +1499,20 @@ export const isIpadOrIphoneSoftware = (platform: string) =>
 
 export const isAndroidSoftwareSource = (source: string) =>
   source === "android_apps";
+
+/** Microsoft Store apps share the generic "programs" source with uploaded
+ * .msi/.exe packages, so a title is a Microsoft Store app only when an
+ * `app_store_apps[]` row carries `platform: "windows"`. Pass the first row
+ * (or any row — all versions on one title share the platform). Callers that
+ * receive a union of `IAppStoreApp | ISoftwarePackage` (e.g. the installer-
+ * meta hook) should narrow with `"app_store_id" in softwareInstaller` first,
+ * since `ISoftwarePackage` has no `platform` field today but could gain one
+ * in the future; the helper itself only checks platform so callers that
+ * receive trimmed Library-list rows (which can omit `app_store_id`) still
+ * resolve correctly. */
+export const isMsStoreApp = (
+  candidate?: { platform?: string } | null
+): boolean => candidate?.platform === "windows";
 
 export interface IFleetMaintainedApp {
   id: number;

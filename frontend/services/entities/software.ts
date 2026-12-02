@@ -15,6 +15,7 @@ import {
 } from "interfaces/software";
 import { IPackageFormData } from "pages/SoftwarePage/components/forms/PackageForm/PackageForm";
 import { ISoftwareAndroidFormData } from "pages/SoftwarePage/components/forms/SoftwareAndroidForm/SoftwareAndroidForm";
+import { ISoftwareMsStoreFormData } from "pages/SoftwarePage/components/forms/SoftwareMsStoreForm/SoftwareMsStoreForm";
 import { ISoftwareVppFormData } from "pages/SoftwarePage/components/forms/SoftwareVppForm/SoftwareVppForm";
 import { IAddFleetMaintainedData } from "pages/SoftwarePage/SoftwareAddPage/SoftwareFleetMaintained/FleetMaintainedAppDetailsPage/FleetMaintainedAppDetailsPage";
 import { ISoftwareAutoUpdateConfigFormData } from "pages/SoftwarePage/SoftwareTitleDetailsPage/EditAutoUpdateConfigModal/EditAutoUpdateConfigModal";
@@ -168,7 +169,7 @@ interface IAddFleetMaintainedAppFormData {
 export interface IAddAppStoreAppFormData {
   app_store_id: string;
   fleet_id: number;
-  platform: ApplePlatform | "android";
+  platform: ApplePlatform | "android" | "windows";
   /** Admin-provided version name for the App Store app, unique per title per
    * fleet. Required by the backend for iOS/iPadOS/Android; omitted for macOS
    * VPP, which has a single version. */
@@ -190,6 +191,12 @@ export interface IAddAppStoreAppFormData {
   auto_update_window_end?: string;
   /** Apple App Store apps only. The API rejects it for Android. */
   vpp_token_id?: number;
+  /** Microsoft Store apps only. The backend substitutes the defaults when
+   * install_script or uninstall_script are empty. */
+  install_script?: string;
+  uninstall_script?: string;
+  pre_install_query?: string;
+  post_install_script?: string;
 }
 
 export interface IEditAppStoreAppFormData {
@@ -213,6 +220,47 @@ export interface IEditAppStoreAppFormData {
   auto_update_window_start?: string;
   auto_update_window_end?: string;
 }
+
+const handleMsStoreForm = (
+  teamId: number,
+  formData: ISoftwareMsStoreFormData
+) => {
+  const { SOFTWARE_APP_STORE_APPS } = endpoints;
+
+  // Microsoft Store POST accepts an empty install/uninstall script and
+  // substitutes the shared Fleet default; PATCH on the edit path rejects
+  // empty. The FE keeps both call sites consistent by coercing a cleared
+  // editor back to the default before send (see AddVersionModal and
+  // EditVersionModal), so this handler always receives non-empty strings.
+  const body: IAddAppStoreAppFormData = {
+    app_store_id: formData.applicationID,
+    fleet_id: teamId,
+    platform: formData.platform,
+    self_service: formData.selfService,
+    install_script: formData.installScript,
+    uninstall_script: formData.uninstallScript,
+  };
+
+  if (formData.preInstallQuery.trim()) {
+    body.pre_install_query = formData.preInstallQuery;
+  }
+  if (formData.postInstallScript.trim()) {
+    body.post_install_script = formData.postInstallScript;
+  }
+
+  if (formData.targetType === "Custom") {
+    const selectedLabels = listNamesFromSelectedLabels(formData.labelTargets);
+    if (formData.customTarget === "labelsIncludeAny") {
+      body.labels_include_any = selectedLabels;
+    } else if (formData.customTarget === "labelsIncludeAll") {
+      body.labels_include_all = selectedLabels;
+    } else {
+      body.labels_exclude_any = selectedLabels;
+    }
+  }
+
+  return sendRequest("POST", SOFTWARE_APP_STORE_APPS, body);
+};
 
 const handleAndroidForm = (
   teamId: number,
@@ -670,10 +718,15 @@ export default {
 
   addAppStoreApp: (
     teamId: number,
-    formData: ISoftwareVppFormData | ISoftwareAndroidFormData
+    formData:
+      | ISoftwareVppFormData
+      | ISoftwareAndroidFormData
+      | ISoftwareMsStoreFormData
   ) => {
     if ("platform" in formData) {
-      // Android form data
+      if (formData.platform === "windows") {
+        return handleMsStoreForm(teamId, formData as ISoftwareMsStoreFormData);
+      }
       return handleAndroidForm(teamId, formData as ISoftwareAndroidFormData);
     }
 
@@ -689,7 +742,7 @@ export default {
     teamId: number,
     data: {
       app_store_id: string;
-      platform: ApplePlatform | "android";
+      platform: ApplePlatform | "android" | "windows";
       name: string;
       self_service?: boolean;
       configuration?: string | Record<string, unknown>;
@@ -701,6 +754,11 @@ export default {
       auto_update_window_start?: string;
       auto_update_window_end?: string;
       vpp_token_id?: number;
+      /** Microsoft Store versions only. */
+      install_script?: string;
+      uninstall_script?: string;
+      pre_install_query?: string;
+      post_install_script?: string;
     }
   ) => {
     const { SOFTWARE_APP_STORE_APPS } = endpoints;
@@ -731,6 +789,11 @@ export default {
       auto_update_enabled?: boolean;
       auto_update_window_start?: string;
       auto_update_window_end?: string;
+      /** Microsoft Store versions only. */
+      install_script?: string;
+      uninstall_script?: string;
+      pre_install_query?: string;
+      post_install_script?: string;
     }
   ) => {
     const { EDIT_SOFTWARE_APP_STORE_APP } = endpoints;
