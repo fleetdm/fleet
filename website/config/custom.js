@@ -183,7 +183,7 @@ module.exports.custom = {
     'handbook/finance': 'rfoo2015',
     'handbook/people': 'ireedy',
     'handbook/it': 'allenhouchins',
-    'handbook/sales': 'sampfluger88',
+    'handbook/sales': 'chazmac6',
     'handbook/customer-success': 'zayhanlon',
     'handbook/marketing': 'ireedy',
     'handbook/ceo': 'mikermcneil',
@@ -193,7 +193,7 @@ module.exports.custom = {
     'handbook/company/communications.md': 'ireedy',
     'handbook/company/leadership.md': 'mikermcneil',
     'handbook/it/security.md': 'allenhouchins',
-    'handbook/company/go-to-market-operations.md': 'sampfluger88',
+    'handbook/company/go-to-market-operations.md': 'eashaw',
     'handbook/company/brand.md': 'mike-j-thomas',
 
     // 🫧 Other brandfronts
@@ -280,8 +280,8 @@ module.exports.custom = {
     'website/config/policies.js': ['eashaw', 'mikermcneil'],// (for adding new pages and managing permissions)
     'website/api/controllers': ['eashaw', 'mike-j-thomas'],
     'website/api/controllers/landing-pages': ['eashaw', 'mike-j-thomas', 'thomcrowe'],
-    'website/api/controllers/webhooks/receive-from-clay.js': ['sampfluger88'],
-    'website/api/helpers/salesforce': ['sampfluger88'],
+    'website/api/controllers/webhooks/receive-from-clay.js': ['eashaw','sampfluger88'],
+    'website/api/helpers/salesforce': ['eashaw','sampfluger88'],
 
     // 🫧 Vulnerability dashboard
     'ee/vulnerability-dashboard': ['eashaw', 'mikermcneil'],// (catch-all)
@@ -377,7 +377,7 @@ module.exports.custom = {
     '.github/ISSUE_TEMPLATE/fasttrack.md': ['zayhanlon', 'ireedy', 'ddribeiro', 'mikermcneil'],
 
     // GTM
-    'go-to-market': ['sampfluger88'],
+    'go-to-market': ['eashaw','sampfluger88'],
 
     // Repo automation and change control settings
     'CODEOWNERS': ['mikermcneil', 'sampfluger88', 'lukeheath', 'ireedy'], // (« for changing who reviews is automatically requested from for given paths)
