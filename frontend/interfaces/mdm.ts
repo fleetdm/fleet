@@ -9,6 +9,8 @@ export interface IMdmApple {
   serial_number: string;
   issuer: string;
   renew_date: string;
+  /** Set when the push certificate comes from the server configuration (mdm.apple_apns_signer aws_kms), so it can't be renewed or turned off from Fleet. */
+  managed_in_server_config?: boolean;
 }
 
 export interface IMdmAppleBm {

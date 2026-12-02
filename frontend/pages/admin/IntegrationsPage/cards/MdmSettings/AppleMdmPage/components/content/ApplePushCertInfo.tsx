@@ -40,14 +40,22 @@ const ApplePushCertInfo = ({
           <dd>{readableDate(appleAPNInfo.renew_date)}</dd>
         </div>
       </dl>
-      <div className={`${baseClass}__apns-button-wrap`}>
-        <Button variant="secondary" onClick={onClickTurnOff}>
-          Turn off MDM
-        </Button>
-        <Button className="save-loading" onClick={onClickRenew}>
-          Renew certificate
-        </Button>
-      </div>
+      {appleAPNInfo.managed_in_server_config ? (
+        <p>
+          This certificate is managed in the Fleet server configuration. Renew
+          it in Apple Push Certificates Portal and restart Fleet with the new
+          certificate.
+        </p>
+      ) : (
+        <div className={`${baseClass}__apns-button-wrap`}>
+          <Button variant="secondary" onClick={onClickTurnOff}>
+            Turn off MDM
+          </Button>
+          <Button className="save-loading" onClick={onClickRenew}>
+            Renew certificate
+          </Button>
+        </div>
+      )}
     </>
   );
 };

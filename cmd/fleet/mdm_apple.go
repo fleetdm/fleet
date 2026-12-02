@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"crypto"
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/base64"
@@ -11,14 +12,18 @@ import (
 	"os"
 	"time"
 
+	"github.com/fleetdm/fleet/v4/pkg/certificate"
 	"github.com/fleetdm/fleet/v4/pkg/fleethttp"
 	"github.com/fleetdm/fleet/v4/server/config"
+	"github.com/fleetdm/fleet/v4/server/contexts/ctxdb"
 	"github.com/fleetdm/fleet/v4/server/datastore/mysql"
 	"github.com/fleetdm/fleet/v4/server/dev_mode"
 	"github.com/fleetdm/fleet/v4/server/fleet"
 	apple_mdm "github.com/fleetdm/fleet/v4/server/mdm/apple"
+	"github.com/fleetdm/fleet/v4/server/mdm/assets"
 	mdmcrypto "github.com/fleetdm/fleet/v4/server/mdm/crypto"
 	"github.com/fleetdm/fleet/v4/server/mdm/crypto/awskms"
+	"github.com/fleetdm/fleet/v4/server/mdm/nanomdm/cryptoutil"
 	"github.com/fleetdm/fleet/v4/server/mdm/nanomdm/push"
 	"github.com/fleetdm/fleet/v4/server/mdm/nanomdm/push/nanopush"
 	nanomdm_pushsvc "github.com/fleetdm/fleet/v4/server/mdm/nanomdm/push/service"
@@ -171,6 +176,141 @@ func newAppleMDMKMSCA(ctx context.Context, cfg *config.AppleKMSSigner) (*mdmcryp
 	return ca, nil
 }
 
+// apnsExpiryWarning is how long before the push certificate expires that Fleet starts warning at startup, the same threshold fleetctl get mdm-apple uses.
+const apnsExpiryWarning = 30 * 24 * time.Hour
+
+// newAppleAPNsKMSSigner returns the signer of the push certificate's AWS KMS key. It's a variable so tests can use a fake KMS.
+var newAppleAPNsKMSSigner = func(ctx context.Context, cfg *config.AppleKMSSigner) (crypto.Signer, error) {
+	return awskms.NewFromARN(ctx, cfg.KeyARN, cfg.STSAssumeRoleARN, cfg.STSExternalID)
+}
+
+/*
+initAppleMDMAPNsIdentity sets the Apple MDM push (APNs) identity from mdm.apple_apns_signer. With the default (database) the push certificate and key stored in the database are used and nothing is done.
+
+With aws_kms, the push certificate comes from the configuration and its private key is the AWS KMS key. Fleet fails to start (initFatal) if the key can't be used, isn't an RSA SIGN_VERIFY key, doesn't match the certificate, or can't sign. An expired certificate is only logged, so that the rest of Fleet keeps working. The certificate is read once: a renewed certificate is picked up on restart.
+*/
+func initAppleMDMAPNsIdentity(ctx context.Context, mdmConfig *config.MDMConfig, ds fleet.MDMAssetRetriever, logger *slog.Logger, initFatal func(err error, msg string)) {
+	kmsSigner, err := mdmConfig.AppleAPNsKMSSigner()
+	if err != nil {
+		initFatal(err, "Apple MDM APNs configuration")
+		return
+	}
+	if kmsSigner == nil {
+		assets.SetAPNSIdentity(nil)
+		return
+	}
+
+	id, err := newAppleMDMAPNsIdentity(ctx, kmsSigner, logger)
+	if err != nil {
+		initFatal(err, "initialize Apple MDM APNs identity in AWS KMS")
+		return
+	}
+	assets.SetAPNSIdentity(id)
+	cert := id.Certificate()
+	logger.InfoContext(ctx, "Apple MDM push (APNs) certificate is managed in the server configuration and signed with a key in AWS KMS",
+		"kms_key_arn", kmsSigner.KeyARN, "topic", id.Topic(), "serial_number", cert.SerialNumber.String(), "not_after", cert.NotAfter)
+
+	checkAppleMDMAPNsExpiry(ctx, cert, time.Now(), logger)
+	checkAppleMDMAPNsDatabaseCert(ctx, id, ds, logger)
+}
+
+// newAppleMDMAPNsIdentity returns the push identity of the configured certificate and KMS key, after checking that the key matches the certificate and can sign.
+func newAppleMDMAPNsIdentity(ctx context.Context, cfg *config.AppleKMSSigner, logger *slog.Logger) (*assets.APNSIdentity, error) {
+	signer, err := newAppleAPNsKMSSigner(ctx, cfg)
+	if err != nil {
+		return nil, err
+	}
+	id, err := assets.NewAPNSIdentity(cfg.Certificate, signer, logger.With("component", "apple-mdm-push"))
+	if err != nil {
+		return nil, err
+	}
+	// kms:GetPublicKey and kms:Sign are separate permissions, so check signing now rather than at the first push.
+	if err := id.CheckSignature(); err != nil {
+		return nil, err
+	}
+	return id, nil
+}
+
+// checkAppleMDMAPNsExpiry logs an error if the push certificate has expired, and a warning if it expires soon. It never fails: pushes stop working with an expired certificate, but the rest of Fleet doesn't.
+func checkAppleMDMAPNsExpiry(ctx context.Context, cert *x509.Certificate, now time.Time, logger *slog.Logger) {
+	switch {
+	case now.After(cert.NotAfter):
+		logger.ErrorContext(ctx, "Apple MDM push (APNs) certificate has expired, pushes to Apple devices will fail until it is renewed in Apple's Push Certificates Portal and Fleet is restarted with the new certificate",
+			"not_after", cert.NotAfter)
+	case cert.NotAfter.Sub(now) < apnsExpiryWarning:
+		logger.WarnContext(ctx, "Apple MDM push (APNs) certificate expires soon, renew it in Apple's Push Certificates Portal and restart Fleet with the new certificate",
+			"not_after", cert.NotAfter)
+	}
+}
+
+/*
+checkAppleMDMAPNsDatabaseCert logs when the database still holds a push certificate, from an earlier setup with the default database signer, since it's ignored. It logs an error if that certificate's topic differs, because devices enrolled with that topic no longer get pushes.
+
+If the topic is the configured one, it logs a warning: the push key stored next to that certificate is a second, exportable copy of the push identity, encrypted only with server.private_key, and it becomes live again if mdm.apple_apns_signer is set back to database or Fleet is rolled back to an image without aws_kms. Those rows should be deleted.
+*/
+func checkAppleMDMAPNsDatabaseCert(ctx context.Context, id *assets.APNSIdentity, ds fleet.MDMAssetRetriever, logger *slog.Logger) {
+	dbCert, err := assets.X509Cert(ctx, ds, fleet.MDMAssetAPNSCert)
+	if err != nil {
+		if !fleet.IsNotFound(err) {
+			logger.WarnContext(ctx, "reading the APNs certificate stored in the database to compare it with the configured one", "err", err)
+		}
+		return
+	}
+	dbTopic, err := cryptoutil.TopicFromCert(dbCert)
+	switch {
+	case err != nil:
+		logger.WarnContext(ctx, "the APNs certificate stored in the database is ignored because mdm.apple_apns_signer is aws_kms, and it has no valid topic", "err", err)
+	case dbTopic != id.Topic():
+		logger.ErrorContext(ctx, "the APNs certificate stored in the database has a different topic than the configured one, devices enrolled with the stored certificate's topic won't receive pushes",
+			"stored_topic", dbTopic, "configured_topic", id.Topic())
+	default:
+		logger.WarnContext(ctx, "the APNs certificate stored in the database is ignored because mdm.apple_apns_signer is aws_kms, but it has the configured topic, so the APNs key stored with it is a second, exportable copy of the push identity: delete the apns_cert and apns_key rows from mdm_config_assets",
+			"topic", dbTopic, "not_after", dbCert.NotAfter)
+	}
+}
+
+/*
+ensureAppleMDMDatabaseCA creates the Apple MDM CA stored in the database when mdm.apple_apns_signer is aws_kms and it doesn't exist yet. With the default database signer it does nothing, since that CA is created when Apple MDM is turned on with the CSR flow, which aws_kms turns off.
+
+That CA is still needed with aws_kms: it decrypts escrowed secrets such as FileVault keys, and it's the default issuing CA (mdm.apple_ca_signer database). It's created the same way the CSR flow creates it. If another Fleet instance creates it at the same time, its CA is kept.
+*/
+func ensureAppleMDMDatabaseCA(ctx context.Context, cfg config.FleetConfig, ds fleet.Datastore, logger *slog.Logger, initFatal func(err error, msg string)) {
+	if cfg.MDM.IsAppleAPNsSignerInDatabase() {
+		return
+	}
+	names := []fleet.MDMAssetName{fleet.MDMAssetCACert, fleet.MDMAssetCAKey}
+	_, err := ds.GetAllMDMConfigAssetsByName(ctxdb.RequirePrimary(ctx, true), names, nil)
+	switch {
+	case err == nil:
+		return
+	case errors.Is(err, mysql.ErrPartialResult):
+		initFatal(err, "only one of the Apple MDM CA certificate and key is stored in the database")
+		return
+	case !fleet.IsNotFound(err):
+		initFatal(err, "reading Apple MDM CA from database")
+		return
+	}
+
+	caCert, caKey, err := apple_mdm.NewSCEPCACertKey()
+	if err != nil {
+		initFatal(err, "generate Apple MDM CA certificate and key")
+		return
+	}
+	err = ds.InsertMDMConfigAssets(ctx, []fleet.MDMConfigAsset{ // nolint:nilaway // serve exits before this when initRedis returns a nil ds
+		{Name: fleet.MDMAssetCACert, Value: certificate.EncodeCertPEM(caCert)},
+		{Name: fleet.MDMAssetCAKey, Value: certificate.EncodePrivateKeyPEM(caKey)},
+	}, nil)
+	if err != nil {
+		if mysql.IsDuplicate(err) {
+			logger.InfoContext(ctx, "Apple MDM CA was created in the database by another Fleet instance")
+			return
+		}
+		initFatal(err, "inserting Apple MDM CA")
+		return
+	}
+	logger.InfoContext(ctx, "created the Apple MDM CA in the database, because mdm.apple_apns_signer is aws_kms and the CSR flow that creates it is turned off")
+}
+
 // initAppleMDMPushService chooses the push service implementation: a no-op
 // pusher when FLEET_DEV_MDM_APPLE_DISABLE_PUSH=1 (development mode), or a
 // real APNs pusher built around the NanoMDM storage in all other cases.
@@ -229,6 +369,31 @@ func checkMDMAssetsExist(ctx context.Context, ds fleet.Datastore, names []fleet.
 	return true, nil
 }
 
+/*
+appleMDMEnabledAndConfigured reports whether the MDM assets Apple MDM needs (see appleMDMEnabledAssets) are stored in the database, which is what mdm.enabled_and_configured is set to at startup.
+
+With mdm.apple_apns_signer aws_kms this reads the primary: the CA may have just been created there by ensureAppleMDMDatabaseCA, a read replica may not have it yet, and this check is the only thing that turns Apple MDM on in that mode, so a lagging replica would save the app config with Apple MDM off. With the default database signer it reads the same way as before, since the APNs certificate upload turns Apple MDM on.
+*/
+func appleMDMEnabledAndConfigured(ctx context.Context, ds fleet.Datastore, mdmConfig config.MDMConfig) (bool, error) {
+	if !mdmConfig.IsAppleAPNsSignerInDatabase() {
+		ctx = ctxdb.RequirePrimary(ctx, true)
+	}
+	return checkMDMAssetsExist(ctx, ds, appleMDMEnabledAssets(mdmConfig))
+}
+
+// appleMDMEnabledAssets returns the MDM assets that must be stored in the database for Apple MDM to be enabled and configured: the CA and the push certificate and key, or only the CA when the push identity comes from the server configuration (mdm.apple_apns_signer aws_kms, set up at startup by initAppleMDMAPNsIdentity).
+func appleMDMEnabledAssets(mdmConfig config.MDMConfig) []fleet.MDMAssetName {
+	if !mdmConfig.IsAppleAPNsSignerInDatabase() {
+		return []fleet.MDMAssetName{fleet.MDMAssetCACert, fleet.MDMAssetCAKey}
+	}
+	return []fleet.MDMAssetName{
+		fleet.MDMAssetCACert,
+		fleet.MDMAssetCAKey,
+		fleet.MDMAssetAPNSKey,
+		fleet.MDMAssetAPNSCert,
+	}
+}
+
 // checkSilentMigrationEnrollmentProfile logs an error when FLEET_SILENT_MIGRATION_ENROLLMENT_PROFILE is set but the
 // renewal cron can't place a per-host SCEP challenge in it, so the misconfiguration shows up before renewals are due.
 func checkSilentMigrationEnrollmentProfile(ctx context.Context, ds fleet.Datastore, logger *slog.Logger) {
@@ -282,22 +447,25 @@ func reconcileAppleMDMAPNsAndSCEPAssets(
 	// and only insert config values if they're not already present.
 	toInsert := make(map[fleet.MDMAssetName]struct{}, 4)
 
-	// APNs assets.
-	found, err := checkMDMAssetsExist(ctx, ds, []fleet.MDMAssetName{fleet.MDMAssetAPNSCert, fleet.MDMAssetAPNSKey})
-	switch {
-	case err != nil:
-		initFatal(err, "reading APNs assets from database")
-		return
-	case !found:
-		toInsert[fleet.MDMAssetAPNSCert] = struct{}{}
-		toInsert[fleet.MDMAssetAPNSKey] = struct{}{}
-	default:
-		logger.WarnContext(ctx,
-			"Your server already has stored APNs certificates. Fleet will ignore any certificates provided via environment variables when this happens.")
+	// APNs assets. With mdm.apple_apns_signer aws_kms the push certificate comes from its own settings and is never stored, and SCEP is imported on its own.
+	apnsInDatabase := cfg.MDM.IsAppleAPNsSignerInDatabase()
+	if apnsInDatabase {
+		found, err := checkMDMAssetsExist(ctx, ds, []fleet.MDMAssetName{fleet.MDMAssetAPNSCert, fleet.MDMAssetAPNSKey})
+		switch {
+		case err != nil:
+			initFatal(err, "reading APNs assets from database")
+			return
+		case !found:
+			toInsert[fleet.MDMAssetAPNSCert] = struct{}{}
+			toInsert[fleet.MDMAssetAPNSKey] = struct{}{}
+		default:
+			logger.WarnContext(ctx,
+				"Your server already has stored APNs certificates. Fleet will ignore any certificates provided via environment variables when this happens.")
+		}
 	}
 
 	// SCEP assets.
-	found, err = checkMDMAssetsExist(ctx, ds, []fleet.MDMAssetName{fleet.MDMAssetCACert, fleet.MDMAssetCAKey})
+	found, err := checkMDMAssetsExist(ctx, ds, []fleet.MDMAssetName{fleet.MDMAssetCACert, fleet.MDMAssetCAKey})
 	switch {
 	case err != nil:
 		initFatal(err, "reading SCEP assets from database")
@@ -316,10 +484,13 @@ func reconcileAppleMDMAPNsAndSCEPAssets(
 
 	cfg.MDM.ValidateAppleAPNSAndSCEPPair(initFatal)
 
-	_, apnsCertPEM, apnsKeyPEM, err := cfg.MDM.AppleAPNs()
-	if err != nil {
-		initFatal(err, "parse Apple APNs certificate and key from config")
-		return
+	var apnsCertPEM, apnsKeyPEM []byte
+	if apnsInDatabase {
+		_, apnsCertPEM, apnsKeyPEM, err = cfg.MDM.AppleAPNs()
+		if err != nil {
+			initFatal(err, "parse Apple APNs certificate and key from config")
+			return
+		}
 	}
 	_, appleSCEPCertPEM, appleSCEPKeyPEM, err := cfg.MDM.AppleSCEP()
 	if err != nil {

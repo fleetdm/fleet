@@ -1294,7 +1294,7 @@ type MDMConfig struct {
 	AppleProfileSignerCert string `yaml:"apple_profile_signer_cert"`
 	// AppleProfileSignerCertBytes is the PEM-encoded profile signing certificate, when AppleProfileSigner is "aws_kms".
 	AppleProfileSignerCertBytes string `yaml:"apple_profile_signer_cert_bytes"`
-	// AppleKMSSTSAssumeRoleARN is the ARN of an AWS IAM role to assume to use the AWS KMS keys of AppleCASigner and AppleProfileSigner.
+	// AppleKMSSTSAssumeRoleARN is the ARN of an AWS IAM role to assume to use the AWS KMS keys of AppleCASigner, AppleProfileSigner and AppleAPNsSigner.
 	AppleKMSSTSAssumeRoleARN string `yaml:"apple_kms_sts_assume_role_arn"`
 	// AppleKMSSTSExternalID is the external ID to use when assuming AppleKMSSTSAssumeRoleARN.
 	AppleKMSSTSExternalID string `yaml:"apple_kms_sts_external_id"`
@@ -1302,6 +1302,14 @@ type MDMConfig struct {
 	AppleAdditionalTrustedCACerts string `yaml:"apple_additional_trusted_ca_certs"`
 	// AppleAdditionalTrustedCACertsBytes is the content of AppleAdditionalTrustedCACerts.
 	AppleAdditionalTrustedCACertsBytes string `yaml:"apple_additional_trusted_ca_certs_bytes"`
+	// AppleAPNsSigner selects the private key of the Apple MDM push (APNs) certificate: "database" (the default, also used when empty) is the certificate and key stored in the database, set up with the CSR and certificate upload flow, "aws_kms" is the AWS KMS asymmetric key AppleAPNsSignerKMSKeyARN, whose push certificate is AppleAPNsSignerCert or AppleAPNsSignerCertBytes. With "aws_kms" the push certificate can't be requested, uploaded or deleted from Fleet.
+	AppleAPNsSigner string `yaml:"apple_apns_signer"`
+	// AppleAPNsSignerKMSKeyARN is the ARN of the AWS KMS key of the push certificate, when AppleAPNsSigner is "aws_kms".
+	AppleAPNsSignerKMSKeyARN string `yaml:"apple_apns_signer_kms_key_arn"`
+	// AppleAPNsSignerCert is the path to the PEM-encoded push certificate, when AppleAPNsSigner is "aws_kms".
+	AppleAPNsSignerCert string `yaml:"apple_apns_signer_cert"`
+	// AppleAPNsSignerCertBytes is the PEM-encoded push certificate, when AppleAPNsSigner is "aws_kms".
+	AppleAPNsSignerCertBytes string `yaml:"apple_apns_signer_cert_bytes"`
 	// AppleConnectJWT is the Apple Connect JWT used to access VPP app metadata.
 	// If supplied, Fleet will contact the Apple API directly rather than checking the Fleet proxy
 	AppleConnectJWT string `yaml:"apple_vpp_app_metadata_api_bearer_token"`
@@ -1632,6 +1640,10 @@ func (m *MDMConfig) IsAppleBMSet() bool {
 // Callers should gate this on a precondition that at least one side is set
 // (the outer Apple-MDM init flow handles that today).
 func (m *MDMConfig) ValidateAppleAPNSAndSCEPPair(initFatal func(err error, msg string)) {
+	if !m.IsAppleAPNsSignerInDatabase() {
+		// With mdm.apple_apns_signer aws_kms the push certificate has its own settings and the deprecated APNs settings must be unset (ValidateAppleAPNsSigner), so SCEP is imported on its own.
+		return
+	}
 	if !m.IsAppleAPNsSet() {
 		initFatal(errors.New("Apple APNs MDM configuration must be provided when Apple SCEP is provided"),
 			"validate Apple MDM")
@@ -2347,10 +2359,14 @@ func (man Manager) addConfigs() {
 	man.addConfigString("mdm.apple_profile_signer_kms_key_arn", "", "ARN of the AWS KMS key that signs Apple configuration profiles, when apple_profile_signer is aws_kms")
 	man.addConfigString("mdm.apple_profile_signer_cert", "", "Apple configuration profile signing PEM-encoded certificate path, when apple_profile_signer is aws_kms")
 	man.addConfigString("mdm.apple_profile_signer_cert_bytes", "", "Apple configuration profile signing PEM-encoded certificate bytes, when apple_profile_signer is aws_kms")
-	man.addConfigString("mdm.apple_kms_sts_assume_role_arn", "", "ARN of role to assume to use the AWS KMS keys of apple_ca_signer and apple_profile_signer")
+	man.addConfigString("mdm.apple_kms_sts_assume_role_arn", "", "ARN of role to assume to use the AWS KMS keys of apple_ca_signer, apple_profile_signer and apple_apns_signer")
 	man.addConfigString("mdm.apple_kms_sts_external_id", "", "Optional unique identifier that can be used by the principal assuming the role to assert its identity.")
 	man.addConfigString("mdm.apple_additional_trusted_ca_certs", "", "Path to PEM-encoded CA certificates also trusted to have issued Apple MDM identity certificates")
 	man.addConfigString("mdm.apple_additional_trusted_ca_certs_bytes", "", "PEM-encoded CA certificates also trusted to have issued Apple MDM identity certificates")
+	man.addConfigString("mdm.apple_apns_signer", "", "Private key of the Apple MDM push (APNs) certificate: database (default) or aws_kms")
+	man.addConfigString("mdm.apple_apns_signer_kms_key_arn", "", "ARN of the AWS KMS key of the Apple MDM push certificate, when apple_apns_signer is aws_kms")
+	man.addConfigString("mdm.apple_apns_signer_cert", "", "Apple MDM push PEM-encoded certificate path, when apple_apns_signer is aws_kms")
+	man.addConfigString("mdm.apple_apns_signer_cert_bytes", "", "Apple MDM push PEM-encoded certificate bytes, when apple_apns_signer is aws_kms")
 	man.addConfigString("mdm.apple_vpp_app_metadata_api_bearer_token", "", "Apple Connect JWT, used for accessing VPP app metadata directly from Apple")
 	man.addConfigString("mdm.apple_scep_challenge", "", "SCEP static challenge for enrollment")
 	man.addConfigDuration("mdm.apple_dep_sync_periodicity", 1*time.Minute, "How much time to wait for DEP profile assignment")
@@ -2845,6 +2861,10 @@ func (man Manager) LoadConfig() (FleetConfig, error) {
 			AppleKMSSTSExternalID:                    man.getConfigString("mdm.apple_kms_sts_external_id"),
 			AppleAdditionalTrustedCACerts:            man.getConfigString("mdm.apple_additional_trusted_ca_certs"),
 			AppleAdditionalTrustedCACertsBytes:       man.getConfigString("mdm.apple_additional_trusted_ca_certs_bytes"),
+			AppleAPNsSigner:                          man.getConfigString("mdm.apple_apns_signer"),
+			AppleAPNsSignerKMSKeyARN:                 man.getConfigString("mdm.apple_apns_signer_kms_key_arn"),
+			AppleAPNsSignerCert:                      man.getConfigString("mdm.apple_apns_signer_cert"),
+			AppleAPNsSignerCertBytes:                 man.getConfigString("mdm.apple_apns_signer_cert_bytes"),
 		},
 		Calendar: CalendarConfig{
 			Periodicity: man.getConfigDuration("calendar.periodicity"),

@@ -264,6 +264,8 @@ func runServeCmd(cmd *cobra.Command, configManager configpkg.Manager, debug, dev
 
 	config.MDM.ValidateAppleCASigners(initFatal)
 
+	config.MDM.ValidateAppleAPNsSigner(initFatal)
+
 	config.ConditionalAccess.Validate(initFatal)
 
 	config.WebSocket.Validate(initFatal)
@@ -444,12 +446,17 @@ func runServeCmd(cmd *cobra.Command, configManager configpkg.Manager, debug, dev
 
 	mdmStorage, depStorage, scepStorage := initAppleMDMStorages(mds, initFatal)
 
+	// before the push service, which loads the push certificate from it when mdm.apple_apns_signer is aws_kms
+	initAppleMDMAPNsIdentity(cmd.Context(), &config.MDM, ds, logger, initFatal)
+
 	mdmPushService := initAppleMDMPushService(mdmStorage, config.MDM.AppleAPNsPushExpiration, logger)
 	mds.WithPusher(mdmPushService)
 
 	// reconcile Apple MDM and Business Manager configuration with the database
 	reconcileAppleMDMAPNsAndSCEPAssets(context.Background(), config, ds, logger, initFatal)
 	reconcileAppleMDMABMAssets(context.Background(), config, ds, logger, initFatal)
+	// with mdm.apple_apns_signer aws_kms, nothing else creates the CA stored in the database
+	ensureAppleMDMDatabaseCA(context.Background(), config, ds, logger, initFatal)
 
 	// after the SCEP assets are reconciled, since the CA stored in the database is the default
 	appleMDMCA, appleMDMCACert := initAppleMDMCA(cmd.Context(), &config.MDM, ds, logger, initFatal)
@@ -463,12 +470,7 @@ func runServeCmd(cmd *cobra.Command, configManager configpkg.Manager, debug, dev
 	appCfg.MDM.EnabledAndConfigured = false
 	appCfg.MDM.AppleBMEnabledAndConfigured = false
 	if len(config.Server.PrivateKey) > 0 {
-		appCfg.MDM.EnabledAndConfigured, err = checkMDMAssetsExist(context.Background(), ds, []fleet.MDMAssetName{
-			fleet.MDMAssetCACert,
-			fleet.MDMAssetCAKey,
-			fleet.MDMAssetAPNSKey,
-			fleet.MDMAssetAPNSCert,
-		})
+		appCfg.MDM.EnabledAndConfigured, err = appleMDMEnabledAndConfigured(context.Background(), ds, config.MDM)
 		if err != nil {
 			initFatal(err, "loading MDM assets from database")
 		}

@@ -83,4 +83,46 @@ describe("AppleMdmPage", () => {
       ).toBeInTheDocument()
     );
   });
+
+  it("shows renewal instructions instead of the buttons when the certificate is managed in the server configuration", async () => {
+    jest
+      .spyOn(mdmAppleAPI, "getAppleAPNInfo")
+      .mockImplementation(() =>
+        Promise.resolve(createMockMdmApple({ managed_in_server_config: true }))
+      );
+
+    render(<AppleMdmPage router={createMockRouter()} />);
+
+    expect(
+      await screen.findByText(
+        /This certificate is managed in the Fleet server configuration/
+      )
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Renew certificate" })
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Turn off MDM" })
+    ).not.toBeInTheDocument();
+  });
+
+  it("shows the renew and turn off buttons when the certificate isn't managed in the server configuration", async () => {
+    jest
+      .spyOn(mdmAppleAPI, "getAppleAPNInfo")
+      .mockImplementation(() =>
+        Promise.resolve(createMockMdmApple({ managed_in_server_config: false }))
+      );
+
+    render(<AppleMdmPage router={createMockRouter()} />);
+
+    expect(
+      await screen.findByRole("button", { name: "Renew certificate" })
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Turn off MDM" })
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByText(/managed in the Fleet server configuration/)
+    ).not.toBeInTheDocument();
+  });
 });

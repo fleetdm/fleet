@@ -54,12 +54,8 @@ func (m *MDMConfig) AppleProfileKMSSigner() (*AppleKMSSigner, error) {
 
 // appleKMSSigner returns the AWS KMS configuration of the <prefix> signer, whose certificate parseCert parses from <prefix>_cert or <prefix>_cert_bytes.
 func (m *MDMConfig) appleKMSSigner(prefix, keyARN, certPath, certBytes string, parseCert func(setting, path, pemBytes string) (*x509.Certificate, error)) (*AppleKMSSigner, error) {
-	if keyARN == "" {
-		return nil, fmt.Errorf("%s_kms_key_arn is required with aws_kms", prefix)
-	}
-	parsed, err := arn.Parse(keyARN)
-	if err != nil || parsed.Service != "kms" || parsed.Region == "" {
-		return nil, fmt.Errorf("%s_kms_key_arn %q is not the ARN of an AWS KMS key", prefix, keyARN)
+	if err := validateKMSKeyARN(prefix, keyARN); err != nil {
+		return nil, err
 	}
 	cert, err := parseCert(prefix+"_cert", certPath, certBytes)
 	if err != nil {
@@ -71,6 +67,18 @@ func (m *MDMConfig) appleKMSSigner(prefix, keyARN, certPath, certBytes string, p
 		STSAssumeRoleARN: m.AppleKMSSTSAssumeRoleARN,
 		STSExternalID:    m.AppleKMSSTSExternalID,
 	}, nil
+}
+
+// validateKMSKeyARN checks that the <prefix>_kms_key_arn setting is set to the ARN of an AWS KMS key in a region.
+func validateKMSKeyARN(prefix, keyARN string) error {
+	if keyARN == "" {
+		return fmt.Errorf("%s_kms_key_arn is required with aws_kms", prefix)
+	}
+	parsed, err := arn.Parse(keyARN)
+	if err != nil || parsed.Service != "kms" || parsed.Region == "" {
+		return fmt.Errorf("%s_kms_key_arn %q is not the ARN of an AWS KMS key", prefix, keyARN)
+	}
+	return nil
 }
 
 // AppleTrustedCACertificates returns the CA certificates, other than the CA stored in the database, that are trusted to have issued the identity certificates of Apple MDM devices checking in: the mdm.apple_ca_signer CA certificate (when it's not the CA stored in the database) followed by mdm.apple_additional_trusted_ca_certs. A device certificate must be issued directly by one of these CAs.
