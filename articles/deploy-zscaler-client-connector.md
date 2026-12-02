@@ -1,6 +1,6 @@
 # Deploy Zscaler Client Connector with Fleet
 
-Zscaler Client Connector isn't published to Homebrew or winget, so it isn't available as a Fleet-maintained app. Instead, add the installers from your Zscaler tenant to Fleet as custom packages, along with the configuration that lets them install without user prompts. When you're done, Zscaler Client Connector installs silently on macOS and Windows hosts, skips the enrollment page, and stays installed.
+Add the Zscaler Client Connector installers from your Zscaler tenant to Fleet as custom packages, along with the configuration that lets them install without user prompts. When you're done, Zscaler Client Connector installs silently on macOS and Windows hosts, skips the enrollment page, and stays installed.
 
 This guide covers the core install, Zscaler's root certificate for SSL inspection, and the traffic Zscaler must leave alone so Fleet keeps managing your hosts. Optional Zscaler features, like Endpoint DLP and anti-tampering, need extra configuration profiles. Zscaler's documentation for each feature lists the settings they need.
 
