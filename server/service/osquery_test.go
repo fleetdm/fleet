@@ -1045,6 +1045,8 @@ func TestSubmitDistributedQueryResultsDecodeBodyDeadlineExceeded(t *testing.T) {
 	require.True(t, errors.As(err, &osqueryErr), "expected OsqueryError wrapping deadline exceeded")
 	require.True(t, osqueryErr.IsClientError(), "deadline exceeded during body read should be a client error")
 	require.Equal(t, http.StatusRequestTimeout, osqueryErr.StatusCode)
+	require.NotContains(t, osqueryErr.Error(), "i/o timeout")
+	require.Equal(t, "request body read error: "+deadlineErr.Error(), osqueryErr.Internal())
 }
 
 // errorReader is an io.Reader that returns the given error on Read.

@@ -124,6 +124,7 @@ func (e MailError) Error() string {
 // OsqueryError is the error returned to osquery agents.
 type OsqueryError struct {
 	message     string
+	internal    string
 	nodeInvalid bool
 	StatusCode  int
 	platform_http.ErrorWithUUID
@@ -134,6 +135,10 @@ var _ platform_http.ErrorUUIDer = (*OsqueryError)(nil)
 // Error implements the error interface.
 func (e *OsqueryError) Error() string {
 	return e.message
+}
+
+func (e *OsqueryError) Internal() string {
+	return e.internal
 }
 
 // NodeInvalid returns whether the error returned to osquery
