@@ -808,6 +808,7 @@ import PlexMediaServer from "./png/PlexMediaServer.png";
 import PlisteditPro from "./png/PlisteditPro.png";
 import Plugdata from "./png/Plugdata.png";
 import PodmanDesktop from "./png/PodmanDesktop.png";
+import PolyStudio from "./png/PolyStudio.png";
 import Popchar from "./png/Popchar.png";
 import Popclip from "./png/Popclip.png";
 import Popsql from "./png/Popsql.png";
@@ -2023,6 +2024,7 @@ export const SOFTWARE_NAME_TO_ICON_MAP = {
   "plistedit pro": PlisteditPro,
   plugdata: Plugdata,
   "podman desktop": PodmanDesktop,
+  "poly studio": PolyStudio,
   "popchar x": Popchar,
   popclip: Popclip,
   popsql: Popsql,

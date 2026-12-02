@@ -7016,6 +7016,13 @@
       "description": "Podman Desktop is an open source tool for developers to work with containers and Kubernetes."
     },
     {
+      "name": "Poly Studio",
+      "slug": "poly-studio/windows",
+      "platform": "windows",
+      "unique_identifier": "Poly Studio",
+      "description": "Poly Studio is an app for configuring and updating Poly headsets, cameras, and conference devices."
+    },
+    {
       "name": "PopChar X",
       "slug": "popchar/darwin",
       "platform": "darwin",
