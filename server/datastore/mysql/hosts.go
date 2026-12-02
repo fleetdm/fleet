@@ -4912,11 +4912,9 @@ func (ds *Datastore) SetOrUpdateIDPHostDeviceMapping(ctx context.Context, hostID
 		usernameChanged := slices.ContainsFunc(prevUsernames, func(prev string) bool {
 			return prev != email
 		})
-		// Only a device-reported mapping takes its SCIM link with it, or the
-		// device-asserted link would outlive the manual value. The caller then
-		// links the user matching the new value. Decided from the delete, a
-		// current read, so a report committed after this transaction's snapshot
-		// can't leave its link behind.
+		// Only a device-reported mapping takes its SCIM link with it, or the device-asserted link would outlive the manual value. The
+		// caller then links the user matching the new value. Decided from the delete, a current read, so a report committed after this
+		// transaction's snapshot can't leave its link behind.
 		entraDelRes, err := tx.ExecContext(ctx, `DELETE FROM host_emails WHERE host_id = ? AND source = ?`, hostID, fleet.DeviceMappingEntraJoin)
 		if err != nil {
 			return ctxerr.Wrap(ctx, err, "delete Entra join device mapping")
@@ -5796,11 +5794,9 @@ WHERE %s`
 		}
 	}
 
-	// No match yet: fall back to rows written before the SCIM user existed. Entra join rows
-	// are left to the next detail refresh, which writes the row and its link together: a link
-	// written here could outlive a row deleted concurrently, and that row is what marks the
-	// link as device-reported.
-	// Use DISTINCT to avoid duplicates since host_emails has no uniqueness constraints.
+	// No match yet: fall back to rows written before the SCIM user existed. Entra join rows are left to the next detail refresh,
+	// which writes the row and its link together: a link written here could outlive a row deleted concurrently, and that row is what
+	// marks the link as device-reported. Use DISTINCT to avoid duplicates since host_emails has no uniqueness constraints.
 	if len(hostIDs) == 0 {
 		hostEmailSelectFmt := `SELECT DISTINCT he.host_id FROM host_emails he WHERE he.source IN (?) AND %s ORDER BY he.host_id`
 		if user.UserName != "" {

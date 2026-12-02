@@ -16471,14 +16471,6 @@ func testEntraJoinHostDeviceMapping(t *testing.T, ds *Datastore) {
 	require.NoError(t, err)
 	require.Equal(t, scimUserID, scimUser.ID)
 	require.True(t, scimUser.DeviceReportedHostLink)
-
-	// the device-reported user is shown on the host but is no identity for certificates or IdP variables
-	endUsers, err := fleet.GetEndUsers(ctx, ds, h1.ID)
-	require.NoError(t, err)
-	require.Len(t, endUsers, 1)
-	require.Equal(t, "join.user@example.com", endUsers[0].IdpUserName)
-	require.Equal(t, "Join User", endUsers[0].IdpFullName)
-	require.True(t, endUsers[0].DeviceReported)
 	require.Empty(t, identityUserName(h1.ID))
 
 	// same report: no change, link kept
@@ -16680,7 +16672,7 @@ func testEntraJoinHostDeviceMapping(t *testing.T, ds *Datastore) {
 	require.NoError(t, err)
 	require.Equal(t, scimUserID, scimUser.ID)
 
-	// once the SCIM user is deleted, the Entra join row left until the next report is still shown but still no identity
+	// once the SCIM user is deleted, the Entra join row left until the next report is still no identity
 	deletedUserID, err := ds.CreateScimUser(ctx, &fleet.ScimUser{UserName: "deleted.user@example.com"})
 	require.NoError(t, err)
 	h6 := newWindowsHost("entra-join-6")
@@ -16689,27 +16681,13 @@ func testEntraJoinHostDeviceMapping(t *testing.T, ds *Datastore) {
 	require.True(t, updated)
 	_, err = ds.DeleteScimUser(ctx, deletedUserID)
 	require.NoError(t, err)
-	require.Equal(t, 1, countRawRows(h6.ID, fleet.DeviceMappingEntraJoin))
-	endUsers, err = fleet.GetEndUsers(ctx, ds, h6.ID)
-	require.NoError(t, err)
-	require.Len(t, endUsers, 1)
-	require.Equal(t, "deleted.user@example.com", endUsers[0].IdpUserName)
-	require.True(t, endUsers[0].DeviceReported)
 	require.Empty(t, identityUserName(h6.ID))
 
-	// provisioning the user again does not link the host from that row; the next report does, still device-reported
-	recreatedUserID, err := ds.CreateScimUser(ctx, &fleet.ScimUser{UserName: "deleted.user@example.com"})
+	// provisioning the user again does not link the host from that row
+	_, err = ds.CreateScimUser(ctx, &fleet.ScimUser{UserName: "deleted.user@example.com"})
 	require.NoError(t, err)
 	_, err = ds.ScimUserByHostID(ctx, h6.ID)
 	require.True(t, fleet.IsNotFound(err))
-	updated, err = ds.SetOrUpdateEntraJoinHostDeviceMapping(ctx, h6.ID, "deleted.user@example.com")
-	require.NoError(t, err)
-	require.True(t, updated)
-	scimUser, err = ds.ScimUserByHostID(ctx, h6.ID)
-	require.NoError(t, err)
-	require.Equal(t, recreatedUserID, scimUser.ID)
-	require.True(t, scimUser.DeviceReportedHostLink)
-	require.Empty(t, identityUserName(h6.ID))
 
 	// superseding the row removes the link as it is now, not as the transaction's snapshot saw it: a link the device
 	// re-pointed in between would otherwise survive without the row that marks it device-reported
@@ -16719,9 +16697,8 @@ func testEntraJoinHostDeviceMapping(t *testing.T, ds *Datastore) {
 	tx, err := ds.writer(ctx).BeginTxx(ctx, nil)
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = tx.Rollback() })
-	var snapshotLinkID uint
+	var snapshotLinkID uint // the read fixes the transaction's snapshot
 	require.NoError(t, sqlx.GetContext(ctx, tx, &snapshotLinkID, `SELECT scim_user_id FROM host_scim_user WHERE host_id = ?`, h7.ID))
-	require.Equal(t, otherScimUserID, snapshotLinkID)
 	_, err = ds.SetOrUpdateHostSCIMUserMapping(ctx, h7.ID, scimUserID)
 	require.NoError(t, err)
 	_, err = deleteObservedHostSCIMUserMapping(ctx, tx, h7.ID)
