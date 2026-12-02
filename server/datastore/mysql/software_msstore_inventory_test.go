@@ -25,6 +25,7 @@ func TestSoftwareMicrosoftStoreInventory(t *testing.T) {
 		{"KeyedRowLinksToStoreTitle", testMSStoreInvKeyedRowLinksToStoreTitle},
 		{"KeyedTitleBeatsNameTitle", testMSStoreInvKeyedTitleBeatsNameTitle},
 		{"KeyedRowAdoptsNameTitle", testMSStoreInvKeyedRowAdoptsNameTitle},
+		{"InstallerTitleKeepsNameMatching", testMSStoreInvInstallerTitleKeepsNameMatching},
 		{"LegacyTitleRekeyedThenStoreAdd", testMSStoreInvLegacyTitleRekeyedThenStoreAdd},
 		{"TwoFamiliesSplitNameTitle", testMSStoreInvTwoFamiliesSplitNameTitle},
 		{"FMAMergeSkipsKeyedTitle", testMSStoreInvFMAMergeSkipsKeyedTitle},
@@ -183,6 +184,23 @@ func testMSStoreInvKeyedRowAdoptsNameTitle(t *testing.T, ds *Datastore) {
 	require.Equal(t, []msStoreInvTitle{
 		{ID: nameTitle, Name: "ChatGPT", ApplicationID: new(msStoreInvChatGPTPFN), UpgradeCode: new(""), UniqueIdentifier: msStoreInvChatGPTPFN},
 	}, msStoreInvTitlesByName(t, ds, "ChatGPT"))
+}
+
+func testMSStoreInvInstallerTitleKeepsNameMatching(t *testing.T, ds *Datastore) {
+	const slackPFN = "91750D7E.Slack_8she8kybcnzg4"
+	installerTitle := msStoreInvSeedNameTitle(t, ds, "Slack")
+	scriptID := msStoreInvInsertTitle(t, ds, `INSERT INTO script_contents (md5_checksum, contents) VALUES (UNHEX(MD5('echo')), 'echo')`)
+	msStoreInvInsertTitle(t, ds, `INSERT INTO software_installers
+		(global_or_team_id, title_id, storage_id, filename, extension, version, platform, package_ids,
+		 install_script_content_id, uninstall_script_content_id, patch_query)
+		VALUES (0, ?, 'sid', 'slack.exe', 'exe', '4.0', 'windows', '', ?, ?, '')`, installerTitle, scriptID, scriptID)
+
+	host := msStoreInvNewHost(t, ds, "host")
+	msStoreInvIngest(t, ds, host.ID, msStoreInvProgram("Slack", slackPFN, ""), msStoreInvProgram("Slack", "", ""))
+	require.Equal(t, map[string]uint{"Slack|" + slackPFN: installerTitle, "Slack|": installerTitle}, msStoreInvHostTitleIDs(t, ds, host.ID))
+	require.Equal(t, []msStoreInvTitle{
+		{ID: installerTitle, Name: "Slack", UpgradeCode: new(""), UniqueIdentifier: "Slack"},
+	}, msStoreInvTitlesByName(t, ds, "Slack"))
 }
 
 func testMSStoreInvLegacyTitleRekeyedThenStoreAdd(t *testing.T, ds *Datastore) {

@@ -1225,6 +1225,12 @@ func UniqueSoftwareTitleStr(values ...string) string {
 	return strings.Join(normalized, fleet.SoftwareFieldSeparator)
 }
 
+// ownedSoftwareTitleCond is true for a software_titles row (aliased st) that an installer, App Store app, or in-house app
+// references.
+const ownedSoftwareTitleCond = `(EXISTS (SELECT 1 FROM software_installers si WHERE si.title_id = st.id)
+	OR EXISTS (SELECT 1 FROM vpp_apps va WHERE va.title_id = st.id)
+	OR EXISTS (SELECT 1 FROM in_house_apps iha WHERE iha.title_id = st.id))`
+
 // programsAppKey returns the package family name that keys a Windows program's title, lowercased
 // because MySQL's collation compares it case-insensitively. It's empty for other sources.
 func programsAppKey(source string, applicationID *string) string {
@@ -1422,13 +1428,28 @@ func (ds *Datastore) preInsertSoftwareInventory(
 
 	// A row with a package family name that matched a name-keyed title re-keys it, so a Store
 	// add under another name finds it. A title takes one family, so other rows that matched it
-	// by name get their own titles.
+	// by name get their own titles. Titles an installer, Store app, or in-house app owns keep
+	// matching by name, so their other rows stay on them.
 	rekeyFamilies := make(map[uint]string)
 	for _, checksum := range keys {
 		sw, title := needsInsert[checksum], incomingChecksumsToExistingTitleSummaries[checksum]
 		if _, ok := rekeyFamilies[title.ID]; !ok && title.ID != 0 && title.ApplicationID == nil &&
 			ptr.ValOrZero(title.UpgradeCode) == "" && programsAppKey(sw.Source, sw.ApplicationID) != "" {
 			rekeyFamilies[title.ID] = *sw.ApplicationID
+		}
+	}
+	if len(rekeyFamilies) > 0 {
+		stmt, args, err := sqlx.In(`SELECT st.id FROM software_titles st WHERE st.id IN (?) AND `+ownedSoftwareTitleCond,
+			slices.Collect(maps.Keys(rekeyFamilies)))
+		if err != nil {
+			return ctxerr.Wrap(ctx, err, "build owned software titles query")
+		}
+		var owned []uint
+		if err := sqlx.SelectContext(ctx, ds.reader(ctx), &owned, stmt, args...); err != nil {
+			return ctxerr.Wrap(ctx, err, "select owned software titles")
+		}
+		for _, id := range owned {
+			delete(rekeyFamilies, id)
 		}
 	}
 	for _, checksum := range keys {
@@ -1561,8 +1582,9 @@ func (ds *Datastore) preInsertSoftwareInventory(
 			// own title whichever batch holds it. Repeats are no-ops. IGNORE leaves the row on the
 			// name-keyed title if another host already created the family's keyed title.
 			for titleID, family := range rekeyFamilies {
-				if _, err := tx.ExecContext(ctx, `UPDATE IGNORE software_titles SET application_id = ?
-					WHERE id = ? AND application_id IS NULL AND bundle_identifier IS NULL AND COALESCE(upgrade_code, '') = ''`,
+				if _, err := tx.ExecContext(ctx, `UPDATE IGNORE software_titles st SET st.application_id = ?
+					WHERE st.id = ? AND st.application_id IS NULL AND st.bundle_identifier IS NULL AND COALESCE(st.upgrade_code, '') = ''
+						AND NOT (`+ownedSoftwareTitleCond+`)`,
 					family, titleID); err != nil {
 					return ctxerr.Wrap(ctx, err, "re-key software title by package family name")
 				}
