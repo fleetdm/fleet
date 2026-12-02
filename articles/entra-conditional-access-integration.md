@@ -323,7 +323,7 @@ software:
       path: ../lib/fleet-name/scripts/company-portal-darwin-uninstall
 ```
 
-For `lib/fleet-name/profiles/company-portal-single-signon-extension.mobileconfig`: See [Platform SSO configuration profile](#deploy-platform-sso-configuration-profile).
+For `lib/fleet-name/profiles/company-portal-single-signon-extension.mobileconfig`: See [Platform SSO configuration profile](https://fleetdm.com/guides/entra-conditional-access-integration#deploy-platform-sso-configuration-profile).
 
 <meta name="articleTitle" value="Conditional access: Entra">
 <meta name="authorFullName" value="Lucas Manuel Rodriguez">
