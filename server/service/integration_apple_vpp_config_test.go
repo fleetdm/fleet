@@ -701,6 +701,47 @@ func (s *integrationMDMTestSuite) TestVPPManagedConfigurationOnInstallCommand() 
 			"host software list filtered by status=failed_install must include the pre-flight-failed title")
 	})
 
+	t.Run("install with a stored configuration that isn't valid XML", func(t *testing.T) {
+		host, _ := s.createAppleMobileHostThenEnrollMDM("ios")
+		s.Do("POST", "/api/latest/fleet/hosts/transfer",
+			&addHostsToTeamRequest{HostIDs: []uint{host.ID}, TeamID: &team.ID}, http.StatusOK)
+
+		// write a configuration that isn't valid XML to the database and install the app, the install should be recorded as failed
+		titleID := titleIDFor(adamMulti, fleet.IOSPlatform)
+		mysqltest.ExecAdhocSQL(t, s.ds, func(q sqlx.ExtContext) error {
+			_, err := q.ExecContext(ctx,
+				`UPDATE vpp_apps_teams SET configuration = '<dict>production</dict>' WHERE adam_id = ? AND platform = ? AND global_or_team_id = ?`,
+				adamMulti, fleet.IOSPlatform, team.ID)
+			return err
+		})
+		s.DoJSON("POST",
+			fmt.Sprintf("/api/latest/fleet/hosts/%d/software/%d/install", host.ID, titleID),
+			&installSoftwareRequest{}, http.StatusAccepted, &installSoftwareResponse{})
+
+		var failedCount int
+		var upcomingCount int
+		mysqltest.ExecAdhocSQL(t, s.ds, func(q sqlx.ExtContext) error {
+			err := sqlx.GetContext(ctx, q, &failedCount,
+				`SELECT COUNT(*) FROM host_vpp_software_installs WHERE host_id = ? AND verification_failed_at IS NOT NULL`, host.ID)
+			if err != nil {
+				return err
+			}
+			return sqlx.GetContext(ctx, q, &upcomingCount,
+				`SELECT COUNT(*) FROM upcoming_activities WHERE host_id = ?`, host.ID)
+		})
+		require.Equal(t, 1, failedCount)
+		require.Zero(t, upcomingCount)
+
+		var listActs listActivitiesResponse
+		s.DoJSON("GET", "/api/latest/fleet/activities", nil, http.StatusOK, &listActs,
+			"order_key", "id", "order_direction", "desc", "per_page", "1")
+		require.Len(t, listActs.Activities, 1)
+		require.Equal(t, fleet.ActivityInstalledAppStoreApp{}.ActivityName(), listActs.Activities[0].Type)
+		require.NotNil(t, listActs.Activities[0].Details)
+		require.Contains(t, string(*listActs.Activities[0].Details), string(fleet.SoftwareInstallFailed))
+		require.Contains(t, string(*listActs.Activities[0].Details), "The app's configuration isn't valid")
+	})
+
 	t.Run("self-service install carries Configuration with $FLEET_VAR_HOST_UUID resolved", func(t *testing.T) {
 		ssHost, ssDev := s.createAppleMobileHostThenEnrollMDM("ios")
 		s.appleVPPConfigSrvConfig.SerialNumbers = append(s.appleVPPConfigSrvConfig.SerialNumbers, ssDev.SerialNumber)
