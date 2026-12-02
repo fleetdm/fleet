@@ -117,6 +117,7 @@ var windowsWixTemplate = template.Must(template.New("").Option("missingkey=error
                   {{ if .UpdateURL }}<MultiStringValue>ORBIT_UPDATE_URL={{ .UpdateURL }}</MultiStringValue>{{ end }}
                   {{ if .UpdateTLSServerCertificate }}<MultiStringValue>ORBIT_UPDATE_TLS_CERTIFICATE=[ORBITROOT]update.pem</MultiStringValue>{{ end }}
                   {{ if .DisableUpdates }}<MultiStringValue>ORBIT_DISABLE_UPDATES=true</MultiStringValue>{{ end }}
+                  {{ if .DisableKeystore }}<MultiStringValue>ORBIT_DISABLE_KEYSTORE=true</MultiStringValue>{{ end }}
                   <MultiStringValue>ORBIT_UPDATE_INTERVAL={{ .OrbitUpdateInterval }}</MultiStringValue>
                   <MultiStringValue>ORBIT_FLEET_DESKTOP=[FLEET_DESKTOP]</MultiStringValue>
                   <MultiStringValue>ORBIT_DESKTOP_CHANNEL={{ .DesktopChannel }}</MultiStringValue>
