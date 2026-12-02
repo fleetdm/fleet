@@ -1762,3 +1762,111 @@ spec:
 		})
 	}
 }
+
+func TestSetAppStoreAppScripts(t *testing.T) {
+	dir := t.TempDir()
+	write := func(name, content string) string {
+		p := filepath.Join(dir, name)
+		require.NoError(t, os.WriteFile(p, []byte(content), 0o644))
+		return p
+	}
+	install := write("install.ps1", "Write-Host install")
+	empty := write("empty.ps1", "")
+	query := write("pre.yml", "- name: pre\n  query: SELECT 1 FROM os_version;\n")
+
+	t.Run("only_keys_set_in_yaml_become_fields", func(t *testing.T) {
+		payload := fleet.VPPBatchPayload{AppStoreID: "9NBLGGH4NNS1", Platform: fleet.WindowsPlatform}
+		require.NoError(t, setAppStoreAppScripts(&payload, fleet.TeamSpecAppStoreAppVersion{
+			InstallScript:     fleet.TeamSpecSoftwareAsset{Path: install},
+			PreInstallQuery:   fleet.TeamSpecSoftwareAsset{Path: query},
+			PostInstallScript: fleet.TeamSpecSoftwareAsset{Path: empty},
+		}))
+		require.NotNil(t, payload.InstallScript)
+		assert.Equal(t, "Write-Host install", *payload.InstallScript)
+		require.NotNil(t, payload.PreInstallQuery)
+		assert.Equal(t, "SELECT 1 FROM os_version;", *payload.PreInstallQuery)
+		require.NotNil(t, payload.PostInstallScript)
+		assert.Empty(t, *payload.PostInstallScript)
+		assert.Nil(t, payload.UninstallScript)
+
+		b, err := json.Marshal(payload)
+		require.NoError(t, err)
+		assert.Contains(t, string(b), `"install_script":"Write-Host install"`)
+		assert.Contains(t, string(b), `"post_install_script":""`)
+		assert.NotContains(t, string(b), "uninstall_script")
+	})
+
+	t.Run("no_keys_leave_fields_nil", func(t *testing.T) {
+		payload := fleet.VPPBatchPayload{AppStoreID: "1091189122", Platform: fleet.IOSPlatform}
+		require.NoError(t, setAppStoreAppScripts(&payload, fleet.TeamSpecAppStoreAppVersion{}))
+		assert.Nil(t, payload.InstallScript)
+		assert.Nil(t, payload.UninstallScript)
+		assert.Nil(t, payload.PreInstallQuery)
+		assert.Nil(t, payload.PostInstallScript)
+	})
+
+	t.Run("errors_name_the_app_and_path", func(t *testing.T) {
+		missing := filepath.Join(dir, "missing.ps1")
+		payload := fleet.VPPBatchPayload{AppStoreID: "9NBLGGH4NNS1", Platform: fleet.WindowsPlatform}
+		err := setAppStoreAppScripts(&payload, fleet.TeamSpecAppStoreAppVersion{
+			UninstallScript: fleet.TeamSpecSoftwareAsset{Path: missing},
+		})
+		require.ErrorContains(t, err, fmt.Sprintf("Couldn't edit software (9NBLGGH4NNS1). Unable to read uninstall script file %s", missing))
+
+		err = setAppStoreAppScripts(&payload, fleet.TeamSpecAppStoreAppVersion{
+			PreInstallQuery: fleet.TeamSpecSoftwareAsset{Path: filepath.Join(dir, "missing.yml")},
+		})
+		require.ErrorContains(t, err, fmt.Sprintf("Couldn't edit software (9NBLGGH4NNS1). Unable to read pre-install query file %s", filepath.Join(dir, "missing.yml")))
+
+		twoQueries := write("two.yml", "- name: a\n  query: SELECT 1;\n- name: b\n  query: SELECT 2;\n")
+		err = setAppStoreAppScripts(&payload, fleet.TeamSpecAppStoreAppVersion{
+			PreInstallQuery: fleet.TeamSpecSoftwareAsset{Path: twoQueries},
+		})
+		require.ErrorContains(t, err, fmt.Sprintf("Couldn't edit software (9NBLGGH4NNS1). Pre-install query YAML file %s should have only one query.", twoQueries))
+
+		badYAML := write("bad.yml", "- name: a\n  query: [unclosed\n")
+		err = setAppStoreAppScripts(&payload, fleet.TeamSpecAppStoreAppVersion{
+			PreInstallQuery: fleet.TeamSpecSoftwareAsset{Path: badYAML},
+		})
+		require.ErrorContains(t, err, fmt.Sprintf("Couldn't edit software (9NBLGGH4NNS1). Unable to parse pre-install query YAML file %s", badYAML))
+
+		unsetVar := write("unset.yml", "- name: a\n  query: SELECT '$STORE_QUERY_TEST_UNSET_VAR';\n")
+		err = setAppStoreAppScripts(&payload, fleet.TeamSpecAppStoreAppVersion{
+			PreInstallQuery: fleet.TeamSpecSoftwareAsset{Path: unsetVar},
+		})
+		require.ErrorContains(t, err, fmt.Sprintf("Couldn't edit software (9NBLGGH4NNS1). Unable to expand environment variable in YAML file %s", unsetVar))
+	})
+}
+
+func TestMatchAppStoreAppCustomIconsStoreIDCase(t *testing.T) {
+	request := []fleet.VPPBatchPayload{
+		{AppStoreID: "9nblggh4nns1", Platform: fleet.WindowsPlatform, IconPath: "/icons/store.png", IconHash: "storehash"},
+		{AppStoreID: "1091189122", Platform: fleet.IOSPlatform, IconPath: "/icons/ios.png", IconHash: "ioshash"},
+	}
+	response := []fleet.VPPAppResponse{
+		{AppStoreID: "9NBLGGH4NNS1", Platform: fleet.WindowsPlatform},
+		{AppStoreID: "1091189122", Platform: fleet.IOSPlatform},
+	}
+	got := matchAppStoreAppCustomIcons(request, response)
+	assert.Equal(t, "/icons/store.png", got[0].LocalIconPath)
+	assert.Equal(t, "storehash", got[0].LocalIconHash)
+	assert.Equal(t, "/icons/ios.png", got[1].LocalIconPath)
+}
+
+func TestGetAppStoreAppConfigWindows(t *testing.T) {
+	_, err := getAppStoreAppConfig(string(fleet.WindowsPlatform), "")
+	require.NoError(t, err)
+
+	_, err = getAppStoreAppConfig(string(fleet.WindowsPlatform), filepath.Join(t.TempDir(), "config.json"))
+	require.EqualError(t, err, "Microsoft Store apps don't support configurations.")
+}
+
+func TestApplyGroupRejectsWindowsAppStoreAppConfiguration(t *testing.T) {
+	c, err := NewClient("https://127.0.0.1:1", true, "", "")
+	require.NoError(t, err)
+	specs := &spec.Group{Teams: []json.RawMessage{json.RawMessage(`{"name": "Store", "software": {"app_store_apps": [
+		{"app_store_id": "9NBLGGH4NNS1", "platform": "windows", "configuration": {"path": "config.json"}}
+	]}}`)}}
+	_, _, _, _, err = c.ApplyGroup(t.Context(), false, specs, "", nil, nil, fleet.ApplyClientSpecOptions{}, nil, nil, nil, nil, nil)
+	require.EqualError(t, err, "Couldn't edit app store app (9NBLGGH4NNS1). Reading configuration config.json: Microsoft Store apps don't support configurations.")
+}
