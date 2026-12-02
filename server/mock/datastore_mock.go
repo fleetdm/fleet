@@ -564,7 +564,7 @@ type CountHostStoreAppInstallAttemptsFunc func(ctx context.Context, hostID uint,
 
 type ResetNonPolicyStoreAppInstallAttemptsFunc func(ctx context.Context, hostID uint, vppAppTeamID uint) error
 
-type GetDetailsForUninstallFromExecutionIDFunc func(ctx context.Context, executionID string) (string, *string, bool, *string, error)
+type GetDetailsForUninstallFromExecutionIDFunc func(ctx context.Context, executionID string) (string, *string, bool, *string, string, error)
 
 type PatchNotificationExistsForAppFunc func(ctx context.Context, hostID uint, softwareTitleID uint) (bool, error)
 
@@ -8558,7 +8558,7 @@ func (s *DataStore) ResetNonPolicyStoreAppInstallAttempts(ctx context.Context, h
 	return s.ResetNonPolicyStoreAppInstallAttemptsFunc(ctx, hostID, vppAppTeamID)
 }
 
-func (s *DataStore) GetDetailsForUninstallFromExecutionID(ctx context.Context, executionID string) (string, *string, bool, *string, error) {
+func (s *DataStore) GetDetailsForUninstallFromExecutionID(ctx context.Context, executionID string) (string, *string, bool, *string, string, error) {
 	s.mu.Lock()
 	s.GetDetailsForUninstallFromExecutionIDFuncInvoked = true
 	s.mu.Unlock()

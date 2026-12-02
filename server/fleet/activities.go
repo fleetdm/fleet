@@ -2122,6 +2122,7 @@ type ActivityUninstalledAppStoreApp struct {
 	SelfService         bool   `json:"self_service"`
 	Status              string `json:"status"`
 	HostPlatform        string `json:"host_platform"`
+	VersionName         string `json:"version_name,omitempty"`
 }
 
 func (a ActivityUninstalledAppStoreApp) ActivityName() string {
@@ -2138,6 +2139,7 @@ type ActivityCanceledUninstallAppStoreApp struct {
 	SoftwareTitle       string `json:"software_title"`
 	SoftwareDisplayName string `json:"software_display_name"`
 	SoftwareTitleID     uint   `json:"software_title_id"`
+	VersionName         string `json:"version_name,omitempty"`
 }
 
 func (a ActivityCanceledUninstallAppStoreApp) ActivityName() string {
@@ -2155,6 +2157,7 @@ type ActivityTypeCanceledInstallAppStoreApp struct {
 	SoftwareDisplayName string `json:"software_display_name"`
 	SoftwareTitleID     uint   `json:"software_title_id"`
 	FromSetupExperience bool   `json:"from_setup_experience"`
+	VersionName         string `json:"version_name,omitempty"`
 }
 
 func (a ActivityTypeCanceledInstallAppStoreApp) HostIDs() []uint {

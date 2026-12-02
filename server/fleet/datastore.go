@@ -860,8 +860,9 @@ type Datastore interface {
 	ResetNonPolicyStoreAppInstallAttempts(ctx context.Context, hostID, vppAppTeamID uint) error
 	// GetDetailsForUninstallFromExecutionID returns details from a software uninstall execution needed to create the corresponding activity.
 	// Non-error returns are: software title name, per-team display name override (nil when none is set), whether the uninstall was self-service,
-	// and the Microsoft Store ID (nil unless it's a Microsoft Store uninstall, empty when the app version was deleted).
-	GetDetailsForUninstallFromExecutionID(ctx context.Context, executionID string) (string, *string, bool, *string, error)
+	// the Microsoft Store ID (nil unless it's a Microsoft Store uninstall, empty when the app version was deleted),
+	// and the app version name (empty unless it's a Microsoft Store uninstall whose version still exists).
+	GetDetailsForUninstallFromExecutionID(ctx context.Context, executionID string) (string, *string, bool, *string, string, error)
 
 	///////////////////////////////////////////////////////////////////////////////
 	// Patch notifications

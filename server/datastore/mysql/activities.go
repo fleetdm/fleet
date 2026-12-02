@@ -567,6 +567,7 @@ type activityToCancel struct {
 	CanceledID          *uint   `db:"canceled_id"`
 	Activated           bool    `db:"activated"`
 	IsStoreApp          bool    `db:"is_store_app"`
+	VersionName         *string `db:"version_name"`
 }
 
 func (ds *Datastore) cancelHostUpcomingActivity(ctx context.Context, tx sqlx.ExtContext, hostID uint, executionID string, activateNext bool) (fleet.ActivityDetails, error) {
@@ -580,7 +581,8 @@ func (ds *Datastore) cancelHostUpcomingActivity(ctx context.Context, tx sqlx.Ext
 		NULL as canceled_display_name, -- scripts have no display name override
 		NULL as canceled_id, -- no ID for scripts in the canceled activity
 		IF(ua.activated_at IS NULL, 0, 1) as activated,
-		0 as is_store_app
+		0 as is_store_app,
+		NULL as version_name
 	FROM
 		upcoming_activities ua
 	INNER JOIN
@@ -606,7 +608,8 @@ func (ds *Datastore) cancelHostUpcomingActivity(ctx context.Context, tx sqlx.Ext
 		stdn.display_name as canceled_display_name,
 		st.id as canceled_id,
 		IF(ua.activated_at IS NULL, 0, 1) as activated,
-		siua.vpp_app_team_id IS NOT NULL as is_store_app
+		siua.vpp_app_team_id IS NOT NULL as is_store_app,
+		vat.name as version_name
 	FROM
 		upcoming_activities ua
 	INNER JOIN
@@ -642,7 +645,8 @@ func (ds *Datastore) cancelHostUpcomingActivity(ctx context.Context, tx sqlx.Ext
 		stdn.display_name as canceled_display_name,
 		st.id as canceled_id,
 		IF(ua.activated_at IS NULL, 0, 1) as activated,
-		siua.vpp_app_team_id IS NOT NULL as is_store_app
+		siua.vpp_app_team_id IS NOT NULL as is_store_app,
+		vat.name as version_name
 	FROM
 		upcoming_activities ua
 	INNER JOIN
@@ -678,11 +682,14 @@ func (ds *Datastore) cancelHostUpcomingActivity(ctx context.Context, tx sqlx.Ext
 		stdn.display_name as canceled_display_name,
 		st.id as canceled_id,
 		IF(ua.activated_at IS NULL, 0, 1) as activated,
-		0 as is_store_app
+		0 as is_store_app,
+		vat.name as version_name
 	FROM
 		upcoming_activities ua
 	INNER JOIN
 		vpp_app_upcoming_activities vaua ON vaua.upcoming_activity_id = ua.id
+	LEFT OUTER JOIN
+		vpp_apps_teams vat ON vat.id = vaua.vpp_app_team_id
 	LEFT OUTER JOIN
 		host_display_names hdn ON hdn.host_id = ua.host_id
 	LEFT OUTER JOIN
@@ -710,7 +717,8 @@ func (ds *Datastore) cancelHostUpcomingActivity(ctx context.Context, tx sqlx.Ext
 		stdn.display_name as canceled_display_name,
 		st.id as canceled_id,
 		IF(ua.activated_at IS NULL, 0, 1) as activated,
-		0 as is_store_app
+		0 as is_store_app,
+		NULL as version_name
 	FROM
 		upcoming_activities ua
 	INNER JOIN
@@ -906,6 +914,7 @@ func cancelHostVPPAppInstallUpcomingActivity(ctx context.Context, tx sqlx.ExtCon
 		SoftwareTitle:       act.CanceledName,
 		SoftwareDisplayName: ptr.ValOrZero(act.CanceledDisplayName),
 		SoftwareTitleID:     titleID,
+		VersionName:         ptr.ValOrZero(act.VersionName),
 	}, nil
 }
 
@@ -938,6 +947,7 @@ func cancelHostSoftwareUninstallUpcomingActivity(ctx context.Context, tx sqlx.Ex
 			SoftwareTitle:       act.CanceledName,
 			SoftwareDisplayName: ptr.ValOrZero(act.CanceledDisplayName),
 			SoftwareTitleID:     titleID,
+			VersionName:         ptr.ValOrZero(act.VersionName),
 		}, nil
 	}
 	return fleet.ActivityTypeCanceledUninstallSoftware{
@@ -976,6 +986,7 @@ func cancelHostSoftwareInstallUpcomingActivity(ctx context.Context, tx sqlx.ExtC
 			SoftwareTitle:       act.CanceledName,
 			SoftwareDisplayName: ptr.ValOrZero(act.CanceledDisplayName),
 			SoftwareTitleID:     titleID,
+			VersionName:         ptr.ValOrZero(act.VersionName),
 		}, nil
 	}
 	return fleet.ActivityTypeCanceledInstallSoftware{

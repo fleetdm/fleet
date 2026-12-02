@@ -272,6 +272,7 @@ func (svc *Service) recordCanceledSetupExperienceSoftwareActivities(
 				SoftwareDisplayName: ptr.ValOrZero(softwareDisplayName),
 				SoftwareTitleID:     ptr.ValOrZero(r.SoftwareTitleID),
 				FromSetupExperience: true,
+				VersionName:         ptr.ValOrZero(r.VPPAppVersionName),
 			}); err != nil {
 				return ctxerr.Wrap(ctx, err, "creating activity for canceled setup experience VPP app install")
 			}

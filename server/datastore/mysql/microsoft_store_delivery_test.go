@@ -161,15 +161,16 @@ func testMicrosoftStoreUninstallActivationAndDetails(t *testing.T, ds *Datastore
 	execUninstall := queueStoreActivity(t, ds, f.host.ID, f.app.AppTeamID, "software_uninstall", false)
 
 	// queued uninstall reads through the queue row
-	title, displayName, selfService, appStoreID, err := ds.GetDetailsForUninstallFromExecutionID(ctx, execUninstall)
+	title, displayName, selfService, appStoreID, versionName, err := ds.GetDetailsForUninstallFromExecutionID(ctx, execUninstall)
 	require.NoError(t, err)
 	require.Equal(t, "ChatGPT", title)
+	require.Equal(t, fleet.DefaultAppStoreAppVersionName, versionName)
 	require.Nil(t, displayName)
 	require.False(t, selfService)
 	require.Equal(t, new("9PLM9XGG6VKS"), appStoreID)
 
 	// an install has no uninstall details, and isn't a Store uninstall execution
-	_, _, _, _, err = ds.GetDetailsForUninstallFromExecutionID(ctx, execInstall)
+	_, _, _, _, _, err = ds.GetDetailsForUninstallFromExecutionID(ctx, execInstall)
 	require.Error(t, err)
 
 	// finish the install, which activates the uninstall
@@ -194,7 +195,7 @@ func testMicrosoftStoreUninstallActivationAndDetails(t *testing.T, ds *Datastore
 	require.Equal(t, "9PLM9XGG6VKS", storeID)
 	require.Equal(t, "OpenAI.ChatGPT-Desktop_2p2nqsd0c76g0", pfn)
 
-	_, _, _, appStoreID, err = ds.GetDetailsForUninstallFromExecutionID(ctx, execUninstall)
+	_, _, _, appStoreID, _, err = ds.GetDetailsForUninstallFromExecutionID(ctx, execUninstall)
 	require.NoError(t, err)
 	require.Equal(t, new("9PLM9XGG6VKS"), appStoreID)
 
@@ -203,7 +204,7 @@ func testMicrosoftStoreUninstallActivationAndDetails(t *testing.T, ds *Datastore
 		_, err := q.ExecContext(ctx, `DELETE FROM vpp_apps_teams WHERE id = ?`, f.app.AppTeamID)
 		return err
 	})
-	title, _, _, appStoreID, err = ds.GetDetailsForUninstallFromExecutionID(ctx, execUninstall)
+	title, _, _, appStoreID, _, err = ds.GetDetailsForUninstallFromExecutionID(ctx, execUninstall)
 	require.NoError(t, err)
 	require.Equal(t, "ChatGPT", title)
 	require.Equal(t, new(""), appStoreID)
@@ -231,6 +232,7 @@ func testMicrosoftStoreCancel(t *testing.T, ds *Datastore) {
 		HostDisplayName: f.host.DisplayName(),
 		SoftwareTitle:   "ChatGPT",
 		SoftwareTitleID: f.app.TitleID,
+		VersionName:     fleet.DefaultAppStoreAppVersionName,
 	}
 
 	act, err := ds.CancelHostUpcomingActivity(ctx, f.host.ID, execQueued)
@@ -250,6 +252,7 @@ func testMicrosoftStoreCancel(t *testing.T, ds *Datastore) {
 		HostDisplayName: f.host.DisplayName(),
 		SoftwareTitle:   "ChatGPT",
 		SoftwareTitleID: f.app.TitleID,
+		VersionName:     fleet.DefaultAppStoreAppVersionName,
 	}, act)
 	require.True(t, readStoreHSI(t, ds, execUninstall).Canceled)
 }

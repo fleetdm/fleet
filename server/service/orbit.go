@@ -1626,7 +1626,7 @@ func (svc *Service) SaveHostScriptResult(ctx context.Context, result *fleet.Host
 
 		switch action {
 		case "uninstall":
-			softwareTitleName, softwareDisplayName, selfService, appStoreID, err := svc.ds.GetDetailsForUninstallFromExecutionID(ctx, hsr.ExecutionID)
+			softwareTitleName, softwareDisplayName, selfService, appStoreID, versionName, err := svc.ds.GetDetailsForUninstallFromExecutionID(ctx, hsr.ExecutionID)
 			if err != nil {
 				return ctxerr.Wrap(ctx, err, "get software title from execution ID")
 			}
@@ -1654,6 +1654,7 @@ func (svc *Service) SaveHostScriptResult(ctx context.Context, result *fleet.Host
 					Status:              activityStatus,
 					SelfService:         selfService,
 					HostPlatform:        host.Platform,
+					VersionName:         versionName,
 				}
 			}
 			if err := svc.NewActivity(ctx, user, act); err != nil {

@@ -227,12 +227,13 @@ func TestMicrosoftStoreRetryNilSafety(t *testing.T) {
 func TestMicrosoftStoreUninstallResult(t *testing.T) {
 	for _, tc := range []struct {
 		name       string
-		appStoreID *string
-		exitCode   int
-		wantStatus string
+		appStoreID  *string
+		versionName string
+		exitCode    int
+		wantStatus  string
 	}{
-		{name: "store success", appStoreID: new("9NT1R1C2HH7J"), exitCode: 0, wantStatus: "uninstalled"},
-		{name: "store failure", appStoreID: new("9NT1R1C2HH7J"), exitCode: 1, wantStatus: "failed"},
+		{name: "store success", appStoreID: new("9NT1R1C2HH7J"), versionName: "Production", exitCode: 0, wantStatus: "uninstalled"},
+		{name: "store failure", appStoreID: new("9NT1R1C2HH7J"), versionName: "Production", exitCode: 1, wantStatus: "failed"},
 		{name: "store deleted version", appStoreID: new(""), exitCode: 0, wantStatus: "uninstalled"},
 		{name: "package", appStoreID: nil, exitCode: 0, wantStatus: "uninstalled"},
 	} {
@@ -251,8 +252,8 @@ func TestMicrosoftStoreUninstallResult(t *testing.T) {
 			ds.SetHostScriptExecutionResultFunc = func(ctx context.Context, result *fleet.HostScriptResultPayload, attemptNumber *int) (*fleet.HostScriptResult, string, error) {
 				return &fleet.HostScriptResult{HostID: 1, ExecutionID: "exec-id", ExitCode: new(int64(tc.exitCode))}, "uninstall", nil
 			}
-			ds.GetDetailsForUninstallFromExecutionIDFunc = func(ctx context.Context, executionID string) (string, *string, bool, *string, error) {
-				return "ChatGPT", nil, true, tc.appStoreID, nil
+			ds.GetDetailsForUninstallFromExecutionIDFunc = func(ctx context.Context, executionID string) (string, *string, bool, *string, string, error) {
+				return "ChatGPT", nil, true, tc.appStoreID, tc.versionName, nil
 			}
 			ds.UpdateHostRefetchRequestedFunc = func(ctx context.Context, hostID uint, value bool) error {
 				return nil
@@ -274,6 +275,7 @@ func TestMicrosoftStoreUninstallResult(t *testing.T) {
 			require.Equal(t, tc.wantStatus, act.Status)
 			require.True(t, act.SelfService)
 			require.Equal(t, "ChatGPT", act.SoftwareTitle)
+			require.Equal(t, tc.versionName, act.VersionName)
 		})
 	}
 }

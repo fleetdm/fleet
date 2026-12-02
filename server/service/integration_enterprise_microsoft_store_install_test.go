@@ -794,6 +794,7 @@ func (s *integrationEnterpriseTestSuite) TestMicrosoftStoreInstallCancelActiviti
 	can := s.msiActivities(fleet.ActivityTypeCanceledInstallAppStoreApp{}.ActivityName(), h.ID)
 	require.Len(t, can, 1)
 	assert.EqualValues(t, env.added.TitleID, can[0]["software_title_id"])
+	assert.Equal(t, fleet.DefaultAppStoreAppVersionName, can[0]["version_name"])
 	assert.Empty(t, s.msiActivities(fleet.ActivityTypeCanceledInstallSoftware{}.ActivityName(), h.ID))
 
 	// A canceled install is gone from the upcoming list and the next install queues fresh.
@@ -808,6 +809,7 @@ func (s *integrationEnterpriseTestSuite) TestMicrosoftStoreInstallCancelActiviti
 	require.Len(t, cu, 1)
 	assert.EqualValues(t, env.added.TitleID, cu[0]["software_title_id"])
 	assert.Equal(t, "ChatGPT", cu[0]["software_title"])
+	assert.Equal(t, fleet.DefaultAppStoreAppVersionName, cu[0]["version_name"])
 	assert.Empty(t, s.msiActivities(fleet.ActivityTypeCanceledUninstallSoftware{}.ActivityName(), h.ID))
 
 	// Finish an uninstall to emit the uninstall activity, then check the host feed.
@@ -823,6 +825,9 @@ func (s *integrationEnterpriseTestSuite) TestMicrosoftStoreInstallCancelActiviti
 	} {
 		assert.Contains(t, feed, typ)
 	}
+	un := s.msiActivities(fleet.ActivityUninstalledAppStoreApp{}.ActivityName(), h.ID)
+	require.NotEmpty(t, un)
+	assert.Equal(t, fleet.DefaultAppStoreAppVersionName, un[0]["version_name"])
 }
 
 // B20: the script queued behind a Store install or uninstall runs after it succeeds, fails, or is canceled.

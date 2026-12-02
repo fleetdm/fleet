@@ -4541,7 +4541,7 @@ func (ds *Datastore) HasSelfServiceSoftwareInstallers(ctx context.Context, hostP
 	return hasInstallers, nil
 }
 
-func (ds *Datastore) GetDetailsForUninstallFromExecutionID(ctx context.Context, executionID string) (string, *string, bool, *string, error) {
+func (ds *Datastore) GetDetailsForUninstallFromExecutionID(ctx context.Context, executionID string) (string, *string, bool, *string, string, error) {
 	// Microsoft Store rows have vpp_app_team_id set and no installer. That column has no FK, so a Store row stays
 	// readable after its version is deleted, with an empty Store ID.
 	stmt := `
@@ -4549,7 +4549,8 @@ func (ds *Datastore) GetDetailsForUninstallFromExecutionID(ctx context.Context, 
 		COALESCE(st.name, hsi.software_title_name) name,
 		stdn.display_name AS display_name,
 		hsi.self_service,
-		IF(hsi.vpp_app_team_id IS NULL, NULL, COALESCE(vap.adam_id, '')) AS app_store_id
+		IF(hsi.vpp_app_team_id IS NULL, NULL, COALESCE(vap.adam_id, '')) AS app_store_id,
+		COALESCE(vat.name, '') AS version_name
 	FROM host_software_installs hsi
 	LEFT JOIN software_installers si ON si.id = hsi.software_installer_id
 	LEFT JOIN vpp_apps_teams vat ON vat.id = hsi.vpp_app_team_id
@@ -4567,7 +4568,8 @@ func (ds *Datastore) GetDetailsForUninstallFromExecutionID(ctx context.Context, 
 		COALESCE(st.name, ua.payload->>'$.software_title_name', '') AS name,
 		stdn.display_name AS display_name,
 		COALESCE(ua.payload->'$.self_service', FALSE) self_service,
-		IF(siua.vpp_app_team_id IS NULL, NULL, COALESCE(vap.adam_id, '')) AS app_store_id
+		IF(siua.vpp_app_team_id IS NULL, NULL, COALESCE(vap.adam_id, '')) AS app_store_id,
+		COALESCE(vat.name, '') AS version_name
 	FROM
 		upcoming_activities ua
 		INNER JOIN software_install_upcoming_activities siua ON siua.upcoming_activity_id = ua.id
@@ -4589,15 +4591,16 @@ func (ds *Datastore) GetDetailsForUninstallFromExecutionID(ctx context.Context, 
 		DisplayName *string `db:"display_name"`
 		SelfService bool    `db:"self_service"`
 		AppStoreID  *string `db:"app_store_id"`
+		VersionName string  `db:"version_name"`
 	}
 	// Read from the primary: this feeds the uninstall activity's frozen display
 	// name. A replica read could miss a rename committed to the primary moments
 	// earlier and record the raw title instead. See GetSoftwareTitleDisplayName.
 	err := sqlx.GetContext(ctx, ds.reader(ctxdb.RequirePrimary(ctx, true)), &result, stmt, executionID, executionID)
 	if err != nil {
-		return "", nil, false, nil, ctxerr.Wrap(ctx, err, "get software details for uninstall activity from execution ID")
+		return "", nil, false, nil, "", ctxerr.Wrap(ctx, err, "get software details for uninstall activity from execution ID")
 	}
-	return result.Name, result.DisplayName, result.SelfService, result.AppStoreID, nil
+	return result.Name, result.DisplayName, result.SelfService, result.AppStoreID, result.VersionName, nil
 }
 
 func (ds *Datastore) GetSoftwareInstallersPendingUninstallScriptPopulation(ctx context.Context) (map[uint]string, error) {
