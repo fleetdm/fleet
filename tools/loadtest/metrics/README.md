@@ -13,6 +13,8 @@ against each other to catch regressions release-over-release.
   restart health, and [Fleet cron timings](#cron-timings) (each schedule's runs and jobs,
   and the vulnerabilities cron's phases). Each CloudWatch metric records a `data_coverage`
   ratio (fraction of the window with datapoints) so partial-window runs are detectable.
+  Each run ends with a verdict: PASS, or FAIL with the thresholds that failed, and the
+  exit status is 2 on FAIL.
 - `compare-metrics.sh` — diffs two or more runs side by side and flags deltas as
   `ok` / `WARN` / `ALERT`. Count metrics (requests, 5xx, evictions, log errors) are
   normalized to per-hour rates using each run's interval, so runs with different
@@ -23,6 +25,32 @@ against each other to catch regressions release-over-release.
   entering the top-N are flagged `NEW`, and load increases ≥50%/≥100% for an
   existing statement are graded WARN/ALERT. Cron jobs are diffed per job (see
   [Cron timings](#cron-timings)).
+
+## Menus: `metrics.sh`
+
+```bash
+./metrics.sh            # menu
+./metrics.sh collect    # or jump straight to a flow: collect, compare, show, dashboard
+```
+
+`metrics.sh` asks instead of making you type flags, then prints the plain
+`collect-metrics.sh` or `compare-metrics.sh` command and runs it, so anything you do in
+the menus can be rerun or scripted. The scripts below still work on their own.
+
+- **Collect:** pick a load test (running ones from ECS, and ones torn down in the last two
+  weeks), a window (the last 1, 3, 6 or 24 hours; since
+  the last Fleet deploy; the hours before teardown; or a custom start and end, as UTC
+  timestamps or "90m ago"), and a category. The category is always asked, never guessed from
+  the name. A ticket run also asks for the issue and puts it in the note. Afterwards you can
+  compare the new run with an earlier one.
+- **Compare:** pick a category, then the newest run of the last two instances (release over
+  release), of the last few, the latest two runs of any instance (one instance week over
+  week), or pick runs from a list.
+- **Read a run:** the synopsis of any saved run.
+
+With [fzf](https://github.com/junegunn/fzf) installed, lists filter as you type, Tab picks
+several runs, and a preview shows each run's synopsis. Without it, or with
+`METRICS_NO_FZF=1`, lists are numbered.
 
 ## Requirements
 
@@ -44,6 +72,9 @@ against each other to catch regressions release-over-release.
 
 # Or pin the end to an exact UTC timestamp
 ./collect-metrics.sh --workspace 486loadtest --interval 15m --end 2026-08-28T02:28:58Z
+
+# Or give both ends
+./collect-metrics.sh --workspace 493loadtest --from 2026-10-01T17:45:00Z --end 2026-10-01T19:30:00Z
 # annotate what the run was exercising
 ./collect-metrics.sh --workspace 483applemdm --category mdm \
   --note "300k hosts, APNs push storm at t+40m"
@@ -56,7 +87,8 @@ Key flags (`--help` for the full list):
 | `-w, --workspace` | Terraform workspace name (required). AWS resource names are derived from it. |
 | `-i, --interval`  | Window length: `<N>h`, `<N>m`, or a bare integer (hours). Default `3h`. |
 | `-e, --end`       | End of the window: an absolute UTC timestamp (`2026-08-28T02:28:58Z`) or a relative age (`2h`, `90m`). Default: now. Combine with `--interval` to collect any past range. |
-| `-c, --category`  | File the run under a category: `baseline` \| `migration` \| `mdm`. |
+| `-f, --from`      | Start of the window, as an absolute UTC timestamp. Use instead of `--interval`. |
+| `-c, --category`  | File the run under a category: `baseline` \| `migration` \| `mdm` \| `long-running` \| `ticket`. |
 | `-n, --note`      | Free-form note about the run, embedded as `metadata.note`. Shown in the synopsis and dashboard; never compared. |
 | `-o, --output`    | Override the output file path. |
 | `-r, --region`    | AWS region. Default `us-east-2`. |
@@ -65,6 +97,49 @@ Output lands in `runs/[<category>/]<workspace>/<workspace>-<timestamp>-<interval
 alongside a matching `.md` synopsis. The timestamp is the **end of the window**, not the
 moment the script ran, so historical collections are self-describing and sort in window
 order; the wall-clock run time is recorded separately as `metadata.collected_at`.
+
+### Verdict and outages
+
+The synopsis ends with a verdict: **PASS** when every threshold holds, or **FAIL** with the
+thresholds that failed. The verdict is also stored in the JSON (`verdict`), and the script
+exits with status 2 on FAIL so a driver can act on it. Besides the averages, these checks
+catch outages that averages and error logs miss (an OOM kill logs no error):
+
+- **Tasks below desired.** `fleet_server.task_availability` and
+  `loadtest_containers.task_availability` compare running with desired tasks across the window,
+  from Container Insights. A crash loop shows up here even after ECS has forgotten the stopped
+  tasks (about an hour). Periods where desired changed or a deployment ran don't count.
+- **Hottest task.** `fleet_server.per_task` is the busiest single Fleet task's CPU and memory.
+  The service-wide averages hide one task at 100%, which is the one that gets OOM-killed.
+- **5xx per hour.** `alb.http_5xx_per_hour` adds target and load-balancer 5xx.
+- **Replica lag (max).** Around 10 ms at idle; seconds mean readers serve stale data.
+- **Writer CPU (max).** A saturated writer queues every write, even when the average looks fine.
+- **Row-lock stalls.** `rds_writer_extended.row_lock_waits` counts sessions waiting on InnoDB
+  row locks every second (Performance Insights), since a minute average flattens a 20-second
+  pile-up. A stall is consecutive seconds with 5 or more sessions waiting; the run fails on a
+  stall of 30 seconds or more (provisional until calibrated on a load test).
+- **Load balancer connections.** Rejected connections must stay at 0. `http_elb_4xx_count`
+  includes 460s (the client gave up before Fleet answered), which have no metric of their own.
+
+`context_canceled` counts Fleet's "context canceled" log lines per endpoint, with IDs collapsed
+and tokens redacted. They're the server side of a client giving up, so the top endpoints are
+the slow ones. It isn't a threshold: deploys produce them too.
+
+When an instance has several load balancers (the infra module has a public one and an internal
+`-int` one that carries the hosts), the collector uses the one that served the most requests in
+the window and records it as `alb.load_balancer`. osquery-perf runs as one service per container
+when `stable_host_identities` is on (`osquery_perf_0`, `osquery_perf_1`, ...), and the collector
+sums them.
+
+### Collecting after teardown
+
+A torn-down instance is found from its CloudWatch metrics, so its windows can still be collected:
+1-minute data for 15 days, then 5-minute data until 63 days. Stopped tasks, ECS service events
+and task uptime come only from the live ECS API, so those checks are skipped and the synopsis
+says so. Teardown also deletes the Fleet log group, so there are no log error counts or cron
+timings (`cron_collection.status` is `no_log_group`). After two weeks CloudWatch no longer lists the metrics, so the collector assumes the
+infra module's names (cluster `fleet-<ws>`, DB instances `fleet-<ws>-one`, ...); the load balancer
+can't be guessed, so ALB checks are skipped.
 
 > The `--workspace` value is not free-form — `collect-metrics.sh` derives AWS resource
 > names from it (`fleet-<ws>-backend`, `fleetdm-<ws>-mysql`, `fleet-<ws>-redis`,
@@ -237,6 +312,8 @@ Historical runs live under `runs/`, grouped by what the load test exercised:
 | **Baseline** — per-release branch load test | `runs/baseline/`  | `<version>loadtest`            | `486loadtest` |
 | **Migration** — n-1 → n schema migration    | `runs/migration/` | `<n-1>to<n>mig`                | `485to486mig` |
 | **MDM** — platform-specific MDM load test   | `runs/mdm/`       | `<version><platform>` / `<platform>-release` | `483applemdm`, `486-windows` |
+| **Long-running** — the instance that runs for months (workload, storms, RC upgrades) | `runs/long-running/` | any | compared with its own earlier windows, not with baselines |
+| **Ticket** — QA of one issue or PR on a load test | `runs/ticket/` | any | put the issue in `--note`, e.g. `fleetdm/fleet#54925` |
 | **Historical** — backfilled from the manual results spreadsheet (4.63–4.85) | `runs/historical/` | as recorded in the sheet | `4630loadtestbl` — see [runs/historical/README.md](runs/historical/README.md) |
 
 The category subfolder is purely for human organization; the scripts don't depend on it.

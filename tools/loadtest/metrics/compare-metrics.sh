@@ -202,6 +202,10 @@ FLEET_DEFS=(
   ".fleet_server.cpu_utilization.Average|Fleet CPU|%|10|30|false|lt|80||5"
   ".fleet_server.cpu_utilization.Maximum|Fleet CPU (max)|%|20|40|false||||5"
   ".fleet_server.memory_utilization.Average|Fleet Memory|%|15|30|false|lt|80||5"
+  # The hottest task is what gets OOM-killed; the averages above hide it.
+  ".fleet_server.per_task.cpu.max_pct|Fleet CPU (hottest task)|%|20|40|false|lt|95||5"
+  ".fleet_server.per_task.memory.max_pct|Fleet Memory (hottest task)|%|20|40|false|lt|90||5"
+  ".fleet_server.task_availability.below_desired_minutes|Fleet Tasks Below Desired|min|0|0|true|eq|0||"
   ".fleet_server.task_counts.runningCount|Fleet Containers||0|0|false||||"
 )
 
@@ -210,11 +214,13 @@ FLEET_DEFS=(
 LOADTEST_DEFS=(
   ".loadtest_containers.cpu_utilization.Average|Loadtest CPU|%|20|40|false|lt|90||5"
   ".loadtest_containers.memory_utilization.Average|Loadtest Memory|%|20|40|false|lt|90||5"
+  ".loadtest_containers.task_availability.below_desired_minutes|Loadtest Tasks Below Desired|min|0|0|true|eq|0||"
   ".loadtest_containers.task_counts.runningCount|Loadtest Containers||0|0|false||||"
 )
 
 RDS_WRITER_DEFS=(
   ".rds_writer.cpu_utilization.Average|RDS Writer CPU|%|15|30|false|lt|80||5"
+  ".rds_writer.cpu_utilization.Maximum|RDS Writer CPU (max)|%|20|40|false|lt|95||5"
   ".rds_writer.database_connections.Average|RDS Writer Conns||50|100|false||||50"
   ".rds_writer.read_iops.Average|RDS Writer Read IOPS||50|100|false||||200"
   # Historically very stable (≤4% release-over-release) and proportional to
@@ -277,7 +283,14 @@ ALB_DEFS=(
   ".alb.target_response_time.Maximum|ALB Latency (max)|s|50|100|false||||2"
   ".alb.http_5xx_count.Sum|ALB Target 5xx/h||0|0|true|eq|0|rate|"
   ".alb.http_elb_5xx_count.Sum|ALB ELB 5xx/h||0|0|true|eq|0|rate|"
+  # Target + ALB 5xx, already per hour. collect-metrics.sh fails a run at 60/h.
+  ".alb.http_5xx_per_hour|ALB 5xx/h (total)||50|100|true|lt|60||"
   ".alb.request_count.Sum|ALB Requests/h||0|0|false|||rate|"
+  ".alb.rejected_connections.Sum|ALB Rejected Conns||0|0|true|eq|0||"
+  # Includes 460: the client closed the connection before Fleet answered.
+  ".alb.http_elb_4xx_count.Sum|ALB ELB 4xx/h (incl. 460)||50|100|false|||rate|100"
+  ".alb.active_connections.Maximum|ALB Active Conns (peak)||25|50|false||||1000"
+  ".alb.new_connections.Sum|ALB New Conns/h||50|100|false|||rate|1000"
   ".alb.processed_bytes.Sum|ALB Traffic/h|bytes|0|0|false|||rate|"
 )
 
@@ -292,11 +305,15 @@ RDS_WRITER_EXT_DEFS=(
   ".rds_writer_extended.dml_latency.Average|RDS DML Latency|ms|25|50|false||||2"
   ".rds_writer_extended.threads_running.average|RDS Writer Active Sessions||25|50|false||||2"
   ".rds_writer_extended.iops_utilization.utilization_pct|IOPS Utilization|%|15|30|false|lt|80||5"
+  # Per-second sessions waiting on InnoDB row locks (Performance Insights).
+  ".rds_writer_extended.row_lock_waits.peak_sessions|Row-lock Waits (peak)||50|100|false||||5"
+  ".rds_writer_extended.row_lock_waits.longest_stall_seconds|Row-lock Stall (longest)|s|50|100|true|lt|30||5"
 )
 
 # RDS Reader extended (first reader)
 RDS_READER_EXT_DEFS=(
   ".rds_readers_extended[0].aurora_replica_lag.Average|Aurora Replica Lag|ms|50|100|false||||5"
+  ".rds_readers_extended[0].aurora_replica_lag.Maximum|Aurora Replica Lag (max)|ms|50|100|false|lt|1000||50"
   ".rds_readers_extended[0].buffer_cache_hit_ratio.Average|Reader Cache Hit Ratio|%|1|3|false||||0.5"
   ".rds_readers_extended[0].iops_utilization.utilization_pct|Reader IOPS Utilization|%|15|30|false|lt|80||5"
 )
@@ -311,6 +328,7 @@ REDIS_EXT_DEFS=(
 # Other
 OTHER_DEFS=(
   ".fleet_server_errors.error_count|Fleet Errors/h||0|0|true|eq|0|rate|"
+  ".context_canceled.total|Context Canceled/h||50|100|false|||rate|60"
   ".apns_mock_errors.error_count|apns-mock Errors||0|0|true|eq|0||"
   ".container_health.abnormal_stops|Container Stops||0|0|true|eq|0||"
   ".container_health.fleet_abnormal_stops|Fleet Container Stops||0|0|true|eq|0||"
