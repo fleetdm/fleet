@@ -863,6 +863,24 @@ func TestMDMUnlockCommand(t *testing.T) {
 		},
 		mdmInfo: &fleet.HostMDM{Enrolled: true, Name: fleet.WellKnownMDMFleet},
 	}
+	iosEnrolled := testhost{
+		host: &fleet.Host{
+			ID:       19,
+			UUID:     "ios-enrolled",
+			Platform: "ios",
+			MDM:      fleet.MDMHostData{Name: fleet.WellKnownMDMFleet, EnrollmentStatus: new("On (automatic)"), ConnectedToFleet: new(true)},
+		},
+		mdmInfo: &fleet.HostMDM{Enrolled: true, Name: fleet.WellKnownMDMFleet},
+	}
+	ipadosEnrolled := testhost{
+		host: &fleet.Host{
+			ID:       20,
+			UUID:     "ipados-enrolled",
+			Platform: "ipados",
+			MDM:      fleet.MDMHostData{Name: fleet.WellKnownMDMFleet, EnrollmentStatus: new("On (automatic)"), ConnectedToFleet: new(true)},
+		},
+		mdmInfo: &fleet.HostMDM{Enrolled: true, Name: fleet.WellKnownMDMFleet},
+	}
 	androidNotConnected := testhost{
 		host: &fleet.Host{
 			ID:       15,
@@ -892,15 +910,19 @@ func TestMDMUnlockCommand(t *testing.T) {
 		androidLocked,
 		androidLockPending,
 		androidNeverLocked,
+		iosEnrolled,
+		ipadosEnrolled,
 	} {
 		hostByUUID[h.host.UUID] = h
 		hostsByID[h.host.ID] = h
 	}
 
 	locked := map[uint]testhost{
-		winEnrolled.host.ID:   winEnrolled,
-		macEnrolled.host.ID:   macEnrolled,
-		linuxEnrolled.host.ID: linuxEnrolled,
+		winEnrolled.host.ID:    winEnrolled,
+		macEnrolled.host.ID:    macEnrolled,
+		linuxEnrolled.host.ID:  linuxEnrolled,
+		iosEnrolled.host.ID:    iosEnrolled,
+		ipadosEnrolled.host.ID: ipadosEnrolled,
 	}
 
 	unlockPending := map[uint]testhost{
@@ -930,7 +952,7 @@ func TestMDMUnlockCommand(t *testing.T) {
 		var status fleet.HostLockWipeStatus
 		status.HostFleetPlatform = fleetPlatform
 		if _, ok := locked[host.ID]; ok {
-			if fleetPlatform == "darwin" {
+			if fleetPlatform == "darwin" || fleet.IsAppleMobilePlatform(fleetPlatform) {
 				status.LockMDMCommand = &fleet.MDMCommand{}
 				status.LockMDMCommandResult = &fleet.MDMCommandResult{Status: fleet.MDMAppleStatusAcknowledged}
 				return &status, nil
@@ -1009,6 +1031,9 @@ func TestMDMUnlockCommand(t *testing.T) {
 	ds.GetHostDEPAssignmentFunc = func(ctx context.Context, hostID uint) (*fleet.HostDEPAssignment, error) {
 		return &fleet.HostDEPAssignment{}, nil
 	}
+	ds.LoadHostMDMAppleDeviceVitalsFunc = func(ctx context.Context, host *fleet.Host) error {
+		return nil
+	}
 
 	appCfgAllMDM, appCfgWinMDM, appCfgMacMDM, appCfgNoMDM := setupAppConigs()
 
@@ -1039,6 +1064,8 @@ fleetctl get host %s
 		{appCfgMacMDM, "valid windows but only macos mdm", []string{"--host", winEnrolled.host.UUID}, `Windows MDM isn't turned on.`},
 		{appCfgAllMDM, "valid windows", []string{"--host", winEnrolled.host.UUID}, ""},
 		{appCfgAllMDM, "valid macos", []string{"--host", macEnrolled.host.UUID}, ""},
+		{appCfgAllMDM, "valid ios", []string{"--host", iosEnrolled.host.UUID}, ""},
+		{appCfgAllMDM, "valid ipados", []string{"--host", ipadosEnrolled.host.UUID}, ""},
 		{appCfgNoMDM, "valid linux", []string{"--host", linuxEnrolled.host.UUID}, ""},
 		{appCfgNoMDM, "valid windows but no mdm", []string{"--host", winEnrolled.host.UUID}, `Windows MDM isn't turned on.`},
 		// TODO: should we error here?
@@ -1705,6 +1732,10 @@ func setupTestServerWithAndroid(t *testing.T, androidModule android.Service) *mo
 	}
 
 	enqueuer.EnqueueDeviceWipeCommandFunc = func(ctx context.Context, host *fleet.Host, cmd *mdm.Command) error {
+		return nil
+	}
+
+	enqueuer.EnqueueDeviceUnlockCommandFunc = func(ctx context.Context, host *fleet.Host, cmd *mdm.Command) error {
 		return nil
 	}
 

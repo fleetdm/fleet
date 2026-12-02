@@ -64,6 +64,7 @@ interface IHostsFilterBlockProps {
     policyResponse: PolicyResponse;
     policyId?: string | number;
     policy?: IPolicy;
+    isPolicyNotFound?: boolean;
     macSettingsStatus?: MacSettingsStatusQueryParam;
     softwareTitleId?: number;
     softwareVersionId?: number;
@@ -145,6 +146,7 @@ const HostsFilterBlock = ({
     osVersions,
     softwareDetails,
     policy,
+    isPolicyNotFound,
     mdmSolutionDetails,
     osSettingsStatus,
     diskEncryptionStatus,
@@ -323,7 +325,7 @@ const HostsFilterBlock = ({
       />
       <FilterPill
         icon="policy"
-        label={policy?.name ?? "..."}
+        label={isPolicyNotFound ? "Unknown policy" : policy?.name ?? "..."}
         onClear={() => handleClearFilter(["policy_id", "policy_response"])}
         className={`${baseClass}__policies-filter-pill`}
       />
