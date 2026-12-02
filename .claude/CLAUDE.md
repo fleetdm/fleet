@@ -85,7 +85,7 @@ make lint-js              # JS/TS linters
 
 ### Database
 ```bash
-make migration name=CamelCaseName   # Create new migration
+make migration name=CamelCaseName title="Sentence case title"   # Create new migration
 make db-reset                       # Reset dev database
 ```
 
@@ -119,5 +119,5 @@ All Fleet documentation lives in this repo. Check these sources before searching
 ## Other references
 
 - Linter config: `.golangci.yml`
-- Activity types: `docs/Contributing/reference/audit-logs.md`
+- Activity types: `docs/API/global-audit-logs.md`
 - Claude Code setup: `.claude/README.md`

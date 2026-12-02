@@ -64,7 +64,7 @@ If you want to change the name of a report, you must first create a new report w
 
 ## Labels
 
-The following file describes the labels which hosts should be automatically grouped into. The label resource should include the actual SQL query so that the label is self-contained:
+The following file describes the labels which hosts should be automatically grouped into. The label resource should include the actual SQL query so that the label is self-contained. A label's `name` and `description` must be 255 characters or fewer.
 
 ```yaml
 apiVersion: v1
@@ -81,7 +81,7 @@ spec:
 ```
 
 Labels can also be manually managed. When defining a manual label, reference hosts
-by hostname:
+by `hardware_serial`, `uuid`, or `id`:
 
 ```yaml
 apiVersion: v1
@@ -90,9 +90,9 @@ spec:
   name: Manually Managed Example
   label_membership_type: manual
   hosts:
-    - hostname1
-    - hostname2
-    - hostname3
+    - "C02XK1Z2JG5J"
+    - "12345678-90ab-cdef-1234-567890abcdef"
+    - "42"
 ```
 
 ## Enroll secrets
@@ -119,7 +119,7 @@ Deploying a new enroll secret cannot be done centrally from Fleet.
 ### Multiple enroll secrets
 
 Fleet allows the abiility to maintain multiple enroll secrets. Some organizations have internal goals  around rotating secrets. Having multiple secrets allows some of them to work at the same time the rotation is happening.
-Another reason you might want to use multiple enroll secrets is to use a certain [fleet enroll secret](#fleet-enroll-secrets) to auto-enroll hosts into a specific [fleet](https://fleetdm.com/docs/using-fleet/teams) (Fleet Premium).
+Another reason you might want to use multiple enroll secrets is to use a certain [fleet enroll secret](#fleet-enroll-secrets) to auto-enroll hosts into a specific [fleet](https://fleetdm.com/guides/fleets) (Fleet Premium).
 
 ### Rotating enroll secrets
 
@@ -193,8 +193,8 @@ spec:
         apple_enable_release_device_manually: false
         apple_setup_assistant: ""
         macos_manual_agent_install: false
-        require_all_software_macos: false
-        script: ""
+        macos_require_all_software: false
+        macos_script: ""
         software: []
       macos_updates:
         deadline: ""
@@ -357,7 +357,7 @@ webhook_settings
 
 You can bypass these errors by removing the key from your YAML or adding the `--force` flag. This flag will apply the changes without validation and should be used with caution.
 
-`mdm.apple_settings.configuration_profiles`, `mdm.windows_settings.configuration_profiles`, `mdm.setup_experience`, `mdm.volume_purchasing_program`, and `scripts`  only include the settings applied using `fleetctl apply`. To list settings added in the UI or API, use the [List configuration profiles](https://fleetdm.com/docs/rest-api/rest-api#list-custom-os-settings-configuration-profiles), GET endpoints from [Setup experience](https://fleetdm.com/docs/rest-api/rest-api#setup-experience), [List Volume Purchasing Program (VPP) tokens](https://fleetdm.com/docs/rest-api/rest-api#list-volume-purchasing-program-vpp-tokens), or [List scripts](https://fleetdm.com/docs/rest-api/rest-api#list-scripts) instead.
+`fleetctl get config` and `fleetctl get fleets` don't include configuration profiles, scripts, setup experience items (bootstrap package, setup assistant, and script), or VPP token assignments. To list them, use the [List configuration profiles](https://fleetdm.com/docs/rest-api/rest-api#list-custom-os-settings-configuration-profiles), GET endpoints from [Setup experience](https://fleetdm.com/docs/rest-api/rest-api#setup-experience), [List Volume Purchasing Program (VPP) tokens](https://fleetdm.com/docs/rest-api/rest-api#list-volume-purchasing-program-vpp-tokens), or [List scripts](https://fleetdm.com/docs/rest-api/rest-api#list-scripts).
 
 ### Mobile device management (MDM) settings for fleets
 
@@ -431,8 +431,8 @@ spec:
     jira: null
     zendesk: null
   org_info:
-    org_logo_url: ""
-    org_logo_url_light_background: ""
+    org_logo_url_dark_mode: ""
+    org_logo_url_light_mode: ""
     contact_url: ""
     org_name: Fleet
   server_settings:
@@ -473,14 +473,13 @@ spec:
     cve_feed_prefix_url: ""
     disable_schedule: false
     disable_data_sync: false
-    recent_vulnerability_max_age: 30d
+    recent_vulnerability_max_age: 720h
     disable_win_os_vulnerabilities: false
   webhook_settings:
     failing_policies_webhook:
       destination_url: ""
       enable_failing_policies_webhook: false
       host_batch_size: 0
-      policy_ids: null
     host_status_webhook:
       days_count: 0
       destination_url: ""
@@ -492,8 +491,7 @@ spec:
       enable_vulnerabilities_webhook: false
       host_batch_size: 0
   mdm:
-    apple_bm_default_fleet: ""
-    windows_enabled_and_configured: false
+    windows_mdm_enabled: false
     macos_updates:
       minimum_version: ""
       deadline: ""
@@ -514,7 +512,7 @@ spec:
 
 ### Settings
 
-For possible options, see the parameter for the parameters of the [Modify configuration API endpoint](../REST%20API/rest-api.md#modify-configuration).
+For possible options, see the parameter for the parameters of the [Modify configuration API endpoint](../../../API/rest-api.md#modify-configuration).
 
 Each section's key must be one level below the `spec` key, indented with spaces (not `<tab>` characters) as required by the YAML format.
 

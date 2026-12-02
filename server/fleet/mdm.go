@@ -17,6 +17,7 @@ import (
 	"unicode/utf8"
 
 	mdm_types "github.com/fleetdm/fleet/v4/server/mdm"
+	"github.com/fleetdm/fleet/v4/server/ptr"
 	"github.com/google/uuid"
 )
 
@@ -44,7 +45,7 @@ const (
 	OSUpdatesAlreadyConfiguredErrorMessage                       = "Couldn't add profile. OS updates are already configured. Remove the OS updates settings first."
 	CouldNotUpdateAppleOSSettingsWithCustomProfileErrorMessage   = "Couldn't update OS updates settings. A custom OS updates declaration profile already exists. Remove the custom profile first."
 	CouldNotUpdateWindowsOSSettingsWithCustomProfileErrorMessage = "Couldn't update OS updates settings. A custom OS updates profile already exists. Remove the custom profile first."
-	WindowsMDMNotTurnedOnMessage                                 = `Windows MDM isn’t turned on. This can be enabled by setting "controls.windows_enabled_and_configured: true" in the default configuration. Visit https://fleetdm.com/guides/windows-mdm-setup and https://fleetdm.com/docs/configuration/yaml-files#controls to learn more about enabling MDM.`
+	WindowsMDMNotTurnedOnMessage                                 = `Windows MDM isn’t turned on. This can be enabled by setting "controls.windows_mdm_enabled: true" in the default configuration. Visit https://fleetdm.com/guides/windows-mdm-setup and https://fleetdm.com/docs/configuration/yaml-files#controls to learn more about enabling MDM.`
 )
 
 // FleetVarName represents the name of a Fleet variable (without the FLEET_VAR_ prefix).
@@ -72,7 +73,6 @@ const (
 	// (not doing it now because of time constraints to finish the story for the release).
 
 	// Host variables
-	FleetVarHostEndUserEmailIDP             FleetVarName = "HOST_END_USER_EMAIL_IDP" // legacy variable, avoid to use in new replacements
 	FleetVarHostHardwareSerial              FleetVarName = "HOST_HARDWARE_SERIAL"
 	FleetVarHostEndUserIDPUsername          FleetVarName = "HOST_END_USER_IDP_USERNAME"
 	FleetVarHostEndUserIDPUsernameLocalPart FleetVarName = "HOST_END_USER_IDP_USERNAME_LOCAL_PART"
@@ -102,7 +102,7 @@ const (
 	// v2) payload. It resolves to the FLEET_HOST_SECRET_ placeholder of the same
 	// name at profile-send time and is expanded to a per-host, Fleet-signed JWT
 	// at command-fetch time (so the token is never stored and never visible on
-	// the /mdm/commands endpoint).
+	// the /commands endpoint).
 	FleetVarPSSODeviceRegistrationToken FleetVarName = "PSSO_DEVICE_REGISTRATION_TOKEN" // nolint:gosec // G101: variable name, not a credential
 
 	// FleetVarSilentMigrationSCEPChallenge marks the SCEP challenge in the FLEET_SILENT_MIGRATION_ENROLLMENT_PROFILE
@@ -125,9 +125,26 @@ const (
 	FleetVarSmallstepSCEPProxyURLPrefix  FleetVarName = "SMALLSTEP_SCEP_PROXY_URL_"
 	FleetVarSCEPWindowsCertificateID     FleetVarName = "SCEP_WINDOWS_CERTIFICATE_ID" // nolint:gosec // G101: Potential hardcoded credentials
 
+	// FleetVarConditionalAccessSCEPURL points a SCEP profile at Fleet's conditional access SCEP server. On Windows it
+	// also marks the certificate as Fleet-tracked.
+	FleetVarConditionalAccessSCEPURL FleetVarName = "CONDITIONAL_ACCESS_SCEP_URL"
+	// FleetVarConditionalAccessSCEPChallenge is filled in with a one-time challenge for the host when the profile is
+	// sent. Profiles written before it existed carry a global enroll secret instead.
+	FleetVarConditionalAccessSCEPChallenge FleetVarName = "CONDITIONAL_ACCESS_SCEP_CHALLENGE" // nolint:gosec // G101: variable name, not a credential
+
 	// OneTimeChallengeTTL is the time to live for one-time challenges.
 	OneTimeChallengeTTL = 1 * time.Hour
 )
+
+// ChallengeScope is the delivery a one-time challenge is created for. A challenge is only accepted for the scope it
+// was created with.
+type ChallengeScope struct {
+	HostUUID string
+	// ProfileUUID is the profile UUID, or "g<certificate template ID>" for Android certificate templates.
+	ProfileUUID string
+	// CAName is empty for Android certificate templates, where the template already determines the CA.
+	CAName string
+}
 
 // NDESNotConfiguredMsg is the failure detail for a $FLEET_VAR_NDES_SCEP_CHALLENGE
 // reference when no NDES certificate authority is configured.
@@ -140,6 +157,7 @@ func HasCAVariables(fleetVars []string) bool {
 	for _, v := range fleetVars {
 		if v == string(FleetVarNDESSCEPChallenge) || v == string(FleetVarNDESSCEPProxyURL) ||
 			v == string(FleetVarSCEPRenewalID) || v == string(FleetVarCertificateRenewalID) || v == string(FleetVarSCEPWindowsCertificateID) ||
+			v == string(FleetVarConditionalAccessSCEPURL) || v == string(FleetVarConditionalAccessSCEPChallenge) ||
 			strings.HasPrefix(v, string(FleetVarDigiCertDataPrefix)) || strings.HasPrefix(v, string(FleetVarDigiCertPasswordPrefix)) ||
 			strings.HasPrefix(v, string(FleetVarEJBCADataPrefix)) || strings.HasPrefix(v, string(FleetVarEJBCAPasswordPrefix)) ||
 			strings.HasPrefix(v, string(FleetVarCustomSCEPChallengePrefix)) || strings.HasPrefix(v, string(FleetVarCustomSCEPProxyURLPrefix)) ||
@@ -173,11 +191,9 @@ var (
 	FleetVarHostPlatformRegexp                = regexp.MustCompile(fmt.Sprintf(`(\$FLEET_VAR_%s)|(\${FLEET_VAR_%[1]s})`, FleetVarHostPlatform))
 	FleetVarSCEPWindowsCertificateIDRegexp    = regexp.MustCompile(fmt.Sprintf(`(\$FLEET_VAR_%s)|(\${FLEET_VAR_%[1]s})`, FleetVarSCEPWindowsCertificateID))
 	FleetVarPSSODeviceRegistrationTokenRegexp = regexp.MustCompile(fmt.Sprintf(`(\$FLEET_VAR_%s)|(\${FLEET_VAR_%[1]s})`, FleetVarPSSODeviceRegistrationToken))
-
-	// Fleet variable replacement failed errors
-	HostEndUserEmailIDPVariableReplacementFailedError = fmt.Sprintf("There is no IdP email for this host. "+
-		"Fleet couldn't populate $FLEET_VAR_%s. "+
-		"[Learn more](https://fleetdm.com/learn-more-about/idp-email)", FleetVarHostEndUserEmailIDP)
+	FleetVarConditionalAccessSCEPURLRegexp    = regexp.MustCompile(fmt.Sprintf(`(\$FLEET_VAR_%s)|(\${FLEET_VAR_%[1]s})`, FleetVarConditionalAccessSCEPURL))
+	// nolint:gosec // G101: variable name, not a credential
+	FleetVarConditionalAccessSCEPChallengeRegexp = regexp.MustCompile(fmt.Sprintf(`(\$FLEET_VAR_%s)|(\${FLEET_VAR_%[1]s})`, FleetVarConditionalAccessSCEPChallenge))
 
 	IDPFleetVariables = []FleetVarName{
 		FleetVarHostEndUserIDPUsername,
@@ -190,7 +206,6 @@ var (
 	// FleetVarsSupportedInDigiCert lists the variables allowed in a DigiCert CA's common name, seat ID, and UPN.
 	// The IdP variables come from IDPFleetVariables because that's the list the CA field substitution resolves.
 	FleetVarsSupportedInDigiCert = slices.Concat([]FleetVarName{
-		FleetVarHostEndUserEmailIDP,
 		FleetVarHostHardwareSerial,
 		FleetVarHostPlatform,
 		FleetVarHostUUID,
@@ -210,20 +225,6 @@ func (a AppleMDM) AuthzType() string {
 	return "mdm_apple"
 }
 
-type AppleBM struct {
-	AppleID      string    `json:"apple_id"`
-	OrgName      string    `json:"org_name"`
-	MDMServerURL string    `json:"mdm_server_url"`
-	RenewDate    time.Time `json:"renew_date"`
-	DefaultTeam  string    `json:"default_team" renameto:"default_fleet"`
-}
-
-func (a AppleBM) AuthzType() string {
-	return "mdm_apple"
-}
-
-// TODO: during API implementation, remove AppleBM above or reconciliate those
-// two types. We'll likely need a new authz type for the ABM token.
 type ABMToken struct {
 	ID               uint      `db:"id" json:"id"`
 	AppleID          string    `db:"apple_id" json:"apple_id"`
@@ -240,6 +241,7 @@ type ABMToken struct {
 	MacOSDefaultTeamID  *uint  `db:"macos_default_team_id" json:"-"`
 	IOSDefaultTeamID    *uint  `db:"ios_default_team_id" json:"-"`
 	IPadOSDefaultTeamID *uint  `db:"ipados_default_team_id" json:"-"`
+	TvOSDefaultTeamID   *uint  `db:"tvos_default_team_id" json:"-"`
 	BYODDefaultTeamID   *uint  `db:"byod_default_team_id" json:"-"`
 	EncryptedToken      []byte `db:"token" json:"-"`
 	EnrollmentURLToken  []byte `db:"enrollment_url_token" json:"-"`
@@ -255,26 +257,82 @@ type ABMToken struct {
 	MacOSTeamName  string `db:"macos_team" json:"-"`
 	IOSTeamName    string `db:"ios_team" json:"-"`
 	IPadOSTeamName string `db:"ipados_team" json:"-"`
+	TvOSTeamName   string `db:"tvos_team" json:"-"`
 	BYODTeamName   string `db:"byod_team" json:"-"`
 
 	// These fields are composed of the ID and name fields above, and are used in API responses.
-	MacOSTeam  ABMTokenTeam `json:"macos_team" renameto:"macos_fleet"`
-	IOSTeam    ABMTokenTeam `json:"ios_team" renameto:"ios_fleet"`
-	IPadOSTeam ABMTokenTeam `json:"ipados_team" renameto:"ipados_fleet"`
-	BYODTeam   ABMTokenTeam `json:"byod_team" renameto:"byod_fleet"`
+	MacOSTeam  ABMTokenTeam `json:"macos_fleet"`
+	IOSTeam    ABMTokenTeam `json:"ios_fleet"`
+	IPadOSTeam ABMTokenTeam `json:"ipados_fleet"`
+	TvOSTeam   ABMTokenTeam `json:"tvos_fleet"`
+	BYODTeam   ABMTokenTeam `json:"byod_fleet"`
+}
+
+func (a ABMToken) AuthzType() string {
+	return "mdm_apple"
+}
+
+// ABTokenTeamIDs are the per-platform default team ids submitted when updating
+// an Apple Business token's team assignments. A nil or zero id means "Unassigned".
+type ABTokenTeamIDs struct {
+	MacOS  *uint
+	IOS    *uint
+	IPadOS *uint
+	TvOS   *uint
+	BYOD   *uint
+}
+
+// ABDefaultTeams holds the per-platform default teams configured on an Apple Business
+// token. A nil entry means devices of that platform land in "Unassigned".
+type ABDefaultTeams struct {
+	MacOS  *Team
+	IOS    *Team
+	IPadOS *Team
+	TvOS   *Team
+}
+
+// ForDeviceFamily returns the default team for a DEP sync device_family value.
+// Anything unrecognized falls back to the macOS team, matching how Fleet types
+// such devices as "darwin".
+func (t ABDefaultTeams) ForDeviceFamily(deviceFamily string) *Team {
+	switch deviceFamily {
+	case "iPhone", "iPod":
+		return t.IOS
+	case "iPad":
+		return t.IPadOS
+	case DEPDeviceFamilyAppleTV:
+		return t.TvOS
+	default:
+		return t.MacOS
+	}
+}
+
+// All returns one entry per platform, in a fixed order. A nil entry means that
+// platform has no default team, which callers read as "Unassigned" — devices of
+// that family land there, so the nils are meaningful and not filtered out.
+func (t ABDefaultTeams) All() []*Team {
+	return []*Team{t.MacOS, t.IOS, t.IPadOS, t.TvOS}
 }
 
 type ABMTokenTeam struct {
 	Name string `json:"name"`
-	ID   uint   `json:"team_id" renameto:"fleet_id"`
+	ID   uint   `json:"fleet_id"`
 }
 
-type AppleCSR struct {
-	// NOTE: []byte automatically JSON-encodes as a base64-encoded string
-	APNsKey  []byte `json:"apns_key"`
-	SCEPCert []byte `json:"scep_cert"`
-	SCEPKey  []byte `json:"scep_key"`
+// PopulateTeams composes the per-platform fleet objects the API returns from the
+// id and name columns, which are read separately (the ids live on abm_tokens,
+// the names come from a LEFT JOIN on teams). A nil default fleet id means
+// "Unassigned" and yields the zero id.
+func (a *ABMToken) PopulateTeams() {
+	a.MacOSTeam = ABMTokenTeam{Name: a.MacOSTeamName, ID: ptr.ValOrZero(a.MacOSDefaultTeamID)}
+	a.IOSTeam = ABMTokenTeam{Name: a.IOSTeamName, ID: ptr.ValOrZero(a.IOSDefaultTeamID)}
+	a.IPadOSTeam = ABMTokenTeam{Name: a.IPadOSTeamName, ID: ptr.ValOrZero(a.IPadOSDefaultTeamID)}
+	a.TvOSTeam = ABMTokenTeam{Name: a.TvOSTeamName, ID: ptr.ValOrZero(a.TvOSDefaultTeamID)}
+	a.BYODTeam = ABMTokenTeam{Name: a.BYODTeamName, ID: ptr.ValOrZero(a.BYODDefaultTeamID)}
 }
+
+// AppleCSR is the authorization subject of the Apple MDM setup endpoints.
+type AppleCSR struct{}
 
 func (a AppleCSR) AuthzType() string {
 	return "mdm_apple"
@@ -305,7 +363,7 @@ type MDMIdPAccount struct {
 
 type MDMAppleBootstrapPackage struct {
 	Name      string    `json:"name"`
-	TeamID    uint      `json:"team_id" renameto:"fleet_id" db:"team_id"`
+	TeamID    uint      `json:"fleet_id" db:"team_id"`
 	Bytes     []byte    `json:"bytes,omitempty" db:"bytes"`
 	Sha256    []byte    `json:"sha256" db:"sha256"`
 	Token     string    `json:"token"`
@@ -324,7 +382,7 @@ func (bp *MDMAppleBootstrapPackage) URL(host string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	pkgURL.Path = "/api/latest/fleet/mdm/bootstrap"
+	pkgURL.Path = "/api/latest/fleet/bootstrap"
 	pkgURL.RawQuery = fmt.Sprintf("token=%s", bp.Token)
 	return pkgURL.String(), nil
 }
@@ -521,8 +579,8 @@ type CommandEnqueueResult struct {
 // MDMCommandAuthz is used to check user authorization to read/write an
 // MDM command.
 type MDMCommandAuthz struct {
-	TeamID   *uint  `json:"team_id" renameto:"fleet_id"` // required for authorization by team
-	Platform string `json:"platform"`                    // Platform of the targeted host
+	TeamID   *uint  `json:"fleet_id"` // required for authorization by team
+	Platform string `json:"platform"` // Platform of the targeted host
 }
 
 // SetTeamID implements the TeamIDSetter interface.
@@ -610,7 +668,7 @@ type MDMCommandListOptions struct {
 	Filters MDMCommandFilters
 }
 
-// Pagination bounds for the list-MDM-commands endpoints (GET /api/v1/fleet/commands and GET /api/v1/fleet/mdm/commands).
+// Pagination bounds for the list-MDM-commands endpoint (GET /api/v1/fleet/commands).
 const (
 	// DefaultMDMCommandsPerPage is the per_page value used when none is specified on the request.
 	DefaultMDMCommandsPerPage uint = 10
@@ -790,7 +848,7 @@ func (o MDMOperationType) IsValid() bool {
 // MDMConfigProfileAuthz is used to check user authorization to read/write an
 // MDM configuration profile.
 type MDMConfigProfileAuthz struct {
-	TeamID *uint `json:"team_id" renameto:"fleet_id"` // required for authorization by team
+	TeamID *uint `json:"fleet_id"` // required for authorization by team
 }
 
 // AuthzType implements authz.AuthzTyper.
@@ -802,7 +860,7 @@ func (m MDMConfigProfileAuthz) AuthzType() string {
 // endpoints that return MDM configuration profiles (get/list profiles).
 type MDMConfigProfilePayload struct {
 	ProfileUUID string `json:"profile_uuid" db:"profile_uuid"`
-	TeamID      *uint  `json:"team_id" renameto:"fleet_id" db:"team_id"` // null for no-team
+	TeamID      *uint  `json:"fleet_id" db:"team_id"` // null for no-team
 	Name        string `json:"name" db:"name"`
 	Description string `json:"description" db:"description"`
 	Platform    string `json:"platform" db:"platform"`               // "windows", "android" or "darwin"
@@ -846,6 +904,15 @@ type BatchModifyMDMConfigProfilePayload struct {
 
 // MDMProfileBatchPayload represents the payload to batch-set the profiles for
 // a team or no-team.
+// MDMProfileChecksums holds the MD5 of a team's stored, unexpanded profile
+// contents: Apple profiles by identifier, declarations and Windows profiles by
+// name. Keys are lowercased, matching the columns' case-insensitive unique keys.
+type MDMProfileChecksums struct {
+	AppleByIdentifier  map[string][]byte
+	DeclarationsByName map[string][]byte
+	WindowsByName      map[string][]byte
+}
+
 type MDMProfileBatchPayload struct {
 	Name string `json:"name,omitempty"`
 	// DisplayName is the older spelling of Name on the public batch endpoint,
@@ -1093,134 +1160,6 @@ func (p *MDMProfileSpec) Copy() *MDMProfileSpec {
 	return &clone
 }
 
-func labelCountMap(labels []string) map[string]int {
-	counts := make(map[string]int)
-	for _, label := range labels {
-		counts[label]++
-	}
-	return counts
-}
-
-// MDMProfileSpecsMatch checks if two slices contain the same spec elements,
-// regardless of order.
-//
-// Precondition: each slice must contain at most one entry per Path.
-func MDMProfileSpecsMatch(a, b []MDMProfileSpec) bool {
-	mustNotHaveDuplicatePaths("a", a)
-	mustNotHaveDuplicatePaths("b", b)
-	if len(a) != len(b) {
-		return false
-	}
-
-	type profileMetadata struct {
-		Name        string
-		Description string
-		Hidden      bool
-		SelfService bool
-	}
-	metadata := func(v MDMProfileSpec) profileMetadata {
-		return profileMetadata{
-			Name:        strings.TrimSpace(v.Name),
-			Description: strings.TrimSpace(v.Description),
-			Hidden:      v.Hidden,
-			SelfService: v.SelfService,
-		}
-	}
-
-	pathMetadata := make(map[string]profileMetadata, len(a))
-	pathLabelIncludeCounts := make(map[string]map[string]int)
-	pathLabelsIncludeAnyCounts := make(map[string]map[string]int)
-	pathLabelExcludeCounts := make(map[string]map[string]int)
-	for _, v := range a {
-		// the deprecated Labels field is only relevant if LabelsIncludeAll is
-		// empty.
-		if len(v.LabelsIncludeAll) > 0 {
-			pathLabelIncludeCounts[v.Path] = labelCountMap(v.LabelsIncludeAll)
-		} else {
-			pathLabelIncludeCounts[v.Path] = labelCountMap(v.Labels)
-		}
-		pathLabelsIncludeAnyCounts[v.Path] = labelCountMap(v.LabelsIncludeAny)
-		pathLabelExcludeCounts[v.Path] = labelCountMap(v.LabelsExcludeAny)
-
-		pathMetadata[v.Path] = metadata(v)
-	}
-
-	for _, v := range b {
-		includeLabels, okIncl := pathLabelIncludeCounts[v.Path]
-		includeAnyLabels, okInclAny := pathLabelsIncludeAnyCounts[v.Path]
-		excludeLabels, okExcl := pathLabelExcludeCounts[v.Path]
-		if !okIncl || !okExcl || !okInclAny {
-			return false
-		}
-		if pathMetadata[v.Path] != metadata(v) {
-			return false
-		}
-
-		var bLabelIncludeCounts map[string]int
-		if len(v.LabelsIncludeAll) > 0 {
-			bLabelIncludeCounts = labelCountMap(v.LabelsIncludeAll)
-		} else {
-			bLabelIncludeCounts = labelCountMap(v.Labels)
-		}
-		for label, count := range bLabelIncludeCounts {
-			if includeLabels[label] != count {
-				return false
-			}
-			includeLabels[label] -= count
-		}
-		for _, count := range includeLabels {
-			if count != 0 {
-				return false
-			}
-		}
-
-		bLabelIncludeAnyCounts := labelCountMap(v.LabelsIncludeAny)
-		for label, count := range bLabelIncludeAnyCounts {
-			if includeAnyLabels[label] != count {
-				return false
-			}
-			includeAnyLabels[label] -= count
-		}
-		for _, count := range includeAnyLabels {
-			if count != 0 {
-				return false
-			}
-		}
-
-		bLabelExcludeCounts := labelCountMap(v.LabelsExcludeAny)
-		for label, count := range bLabelExcludeCounts {
-			if excludeLabels[label] != count {
-				return false
-			}
-			excludeLabels[label] -= count
-		}
-		for _, count := range excludeLabels {
-			if count != 0 {
-				return false
-			}
-		}
-
-		delete(pathLabelIncludeCounts, v.Path)
-		delete(pathLabelsIncludeAnyCounts, v.Path)
-		delete(pathLabelExcludeCounts, v.Path)
-	}
-
-	return len(pathLabelIncludeCounts) == 0 && len(pathLabelsIncludeAnyCounts) == 0 && len(pathLabelExcludeCounts) == 0
-}
-
-func mustNotHaveDuplicatePaths(name string, specs []MDMProfileSpec) {
-	if len(specs) < 2 {
-		return
-	}
-	seen := make(map[string]struct{}, len(specs))
-	for _, s := range specs {
-		if _, dup := seen[s.Path]; dup {
-			panic(fmt.Sprintf("MDMProfileSpecsMatch: %s contains duplicate Path %q; upstream validation should have rejected this", name, s.Path))
-		}
-		seen[s.Path] = struct{}{}
-	}
-}
-
 type MDMLabelsMode string
 
 const (
@@ -1287,6 +1226,9 @@ const (
 
 	// MDMAssetVPPProxyBearerToken is the bearer token Fleet uses to communicate with the fleetdm.com VPP metadata proxy
 	MDMAssetVPPProxyBearerToken MDMAssetName = "vpp_proxy_bearer_token" //nolint:gosec // no, this is not a credential
+	// MDMAssetProfileGeneratorFleetServerSecret is the bearer token Fleet sends to the fleetdm.com configuration
+	// profile generator when it has no unexpired Premium license to send instead.
+	MDMAssetProfileGeneratorFleetServerSecret MDMAssetName = "profile_generator_fleet_server_secret" //nolint:gosec // no, this is not a credential
 	// MDMAssetPSSOSigningKey is the EC P-256 private key Fleet uses to sign Platform SSO responses
 	// and publishes via the PSSO JWKS endpoint for the Mac extension to verify.
 	MDMAssetPSSOSigningKey MDMAssetName = "psso_signing_key" //nolint:gosec // private key, not a credential string
@@ -1303,6 +1245,9 @@ const (
 	// secret for the macOS account provisioning / Platform SSO feature. Stored
 	// here (encrypted) rather than in the AppConfig JSON so the API never returns it.
 	MDMAssetAppleAccountProvisioningIdPClientSecret MDMAssetName = "apple_account_provisioning_idp_client_secret" //nolint:gosec // stored credential, name is not itself a secret
+	// MDMAssetGoogleConditionalAccessServiceAccountKey is the customer's Google
+	// service account key JSON, delegated for the cloud-identity.devices scope.
+	MDMAssetGoogleConditionalAccessServiceAccountKey MDMAssetName = "google_conditional_access_service_account_key" //nolint:gosec // stored credential, name is not itself a secret
 )
 
 type MDMConfigAsset struct {
@@ -1345,7 +1290,7 @@ func (m MDMConfigAsset) Copy() MDMConfigAsset {
 // can turn MDM on for a platform at all, use MDMTurnedOnSupported instead.
 func ClassicMDMPlatform(hostPlatform string) string {
 	switch hostPlatform {
-	case "darwin", "ios", "ipados":
+	case "darwin", "ios", "ipados", "tvos":
 		return "darwin"
 	case "windows":
 		return "windows"
@@ -1369,11 +1314,11 @@ func MDMTurnedOnSupported(hostPlatform string) bool {
 }
 
 // FilterMacOSOnlyProfilesFromIOSIPadOS will filter out profiles that are only for macOS devices
-// if the profile target's platform is ios/ipados.
+// if the profile target's platform is one of the MDM-only Apple platforms (ios/ipados/tvos).
 func FilterMacOSOnlyProfilesFromIOSIPadOS(profiles []*MDMAppleProfilePayload) []*MDMAppleProfilePayload {
 	i := 0
 	for _, profilePayload := range profiles {
-		if (profilePayload.HostPlatform == "ios" || profilePayload.HostPlatform == "ipados") &&
+		if IsAppleMDMOnlyPlatform(profilePayload.HostPlatform) &&
 			(profilePayload.ProfileName == mdm_types.FleetdConfigProfileName ||
 				profilePayload.ProfileName == mdm_types.FleetFileVaultProfileName) {
 			continue
@@ -1516,13 +1461,21 @@ type VPPTokenDB struct {
 	// uploaded; may be empty for tokens uploaded before this field was added,
 	// in which case it is lazily backfilled.
 	CountryCode string      `db:"country_code" json:"country_code"`
-	Teams       []TeamTuple `json:"teams" renameto:"fleets"`
-	// CreatedAt    time.Time `json:"created_at" db:"created_at"`
-	// UpdatedAt    time.Time `json:"updated_at" db:"updated_at"`
+	Teams       []TeamTuple `json:"fleets"`
+	CreatedAt   *time.Time  `db:"created_at" json:"created_at"`
+}
+
+// AvailableToTeam reports whether the token is assigned to teamID, directly or
+// through "All fleets". teamID 0 is "No fleet".
+func (t *VPPTokenDB) AvailableToTeam(teamID uint) bool {
+	if t.Teams != nil && len(t.Teams) == 0 {
+		return true
+	}
+	return slices.ContainsFunc(t.Teams, func(tt TeamTuple) bool { return tt.ID == teamID })
 }
 
 type TeamTuple struct {
-	ID   uint   `json:"team_id" renameto:"fleet_id"`
+	ID   uint   `json:"fleet_id"`
 	Name string `json:"name"`
 }
 
@@ -1537,23 +1490,13 @@ const (
 	NullTeamNoTeam NullTeamType = "noteam"
 )
 
-func (n NullTeamType) PrettyName() string {
-	switch n {
-	case NullTeamAllTeams:
-		return ReservedNameAllTeams
-	case NullTeamNoTeam:
-		return ReservedNameNoTeam
-	default:
-		return string(n)
-	}
-}
-
 type AppleDevice int
 
 const (
 	MacOS AppleDevice = iota
 	IOS
 	IPadOS
+	TvOS
 )
 
 type InstallableDevicePlatform string
@@ -1562,26 +1505,58 @@ const (
 	MacOSPlatform   InstallableDevicePlatform = "darwin"
 	IOSPlatform     InstallableDevicePlatform = "ios"
 	IPadOSPlatform  InstallableDevicePlatform = "ipados"
+	TVOSPlatform    InstallableDevicePlatform = "tvos"
 	AndroidPlatform InstallableDevicePlatform = "android"
 )
 
-var AppStoreAppsPlatforms = []InstallableDevicePlatform{IOSPlatform, IPadOSPlatform, MacOSPlatform, AndroidPlatform}
+var AppStoreAppsPlatforms = []InstallableDevicePlatform{IOSPlatform, IPadOSPlatform, TVOSPlatform, MacOSPlatform, AndroidPlatform}
 
-var ApplePlatforms = []InstallableDevicePlatform{IOSPlatform, IPadOSPlatform, MacOSPlatform}
+var ApplePlatforms = []InstallableDevicePlatform{IOSPlatform, IPadOSPlatform, TVOSPlatform, MacOSPlatform}
+
+// AppleSoftwareSourceForPlatform returns the software.source value Fleet stores
+// for apps inventoried from an Apple host, either through osquery (macOS) or an
+// MDM InstalledApplicationList command (iOS/iPadOS/tvOS).
+func AppleSoftwareSourceForPlatform(hostPlatform string) string {
+	switch hostPlatform {
+	case string(IOSPlatform):
+		return "ios_apps"
+	case string(IPadOSPlatform):
+		return "ipados_apps"
+	case string(TVOSPlatform):
+		return "tvos_apps"
+	default:
+		return "apps"
+	}
+}
 
 // SupportsAppStoreApps returns whether or not the given platform supports app store apps.
 func (p InstallableDevicePlatform) SupportsAppStoreApps() bool {
 	return slices.Contains(AppStoreAppsPlatforms, p)
 }
 
-// IsApplePlatform returns whether the platform is one of Apple's platforms: macOS, iOS, or iPadOS.
+// IsApplePlatform returns whether the platform is one of Apple's platforms: macOS, iOS, iPadOS or tvOS.
 func (p InstallableDevicePlatform) IsApplePlatform() bool {
 	return slices.Contains(ApplePlatforms, p)
+}
+
+// DisplayName returns the platform name shown to users, e.g. "iOS".
+func (p InstallableDevicePlatform) DisplayName() string {
+	if name, ok := hostNameTemplatePlatformDisplayNames[string(p)]; ok {
+		return name
+	}
+	return string(p)
+}
+
+// SupportsManagedAppConfiguration reports whether the platform accepts a managed
+// app configuration alongside an InstallApplication command. macOS does not.
+func (p InstallableDevicePlatform) SupportsManagedAppConfiguration() bool {
+	return p == IOSPlatform || p == IPadOSPlatform || p == TVOSPlatform
 }
 
 type AppleDevicesToRefetch struct {
 	HostID               uint                   `db:"host_id"`
 	UUID                 string                 `db:"uuid"`
+	Platform             string                 `db:"platform"`
 	InstalledFromDEP     bool                   `db:"installed_from_dep"`
 	IsPersonalEnrollment bool                   `db:"is_personal_enrollment"`
 	CommandsAlreadySent  MDMCommandsAlreadySent `db:"commands_already_sent"`
@@ -1662,11 +1637,6 @@ type MDMConfigProfileStatus struct {
 	Verifying uint `json:"verifying" db:"verifying"`
 	Pending   uint `json:"pending" db:"pending"`
 	Failed    uint `json:"failed" db:"failed"`
-}
-
-// MDMWipeMetadata specifies optional metadata for the remote wipe command
-type MDMWipeMetadata struct {
-	Windows *MDMWindowsWipeMetadata
 }
 
 type MDMCommandResults interface {

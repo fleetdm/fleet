@@ -48,7 +48,13 @@ If end users authenticate before Fleet's agent (fleetd) is installed, for exampl
 fleetctl package --type msi --fleet-url <your_fleet_url> --enroll-secret <your_enroll_secret> --bypass-end-user-auth
 ```
 
-This flag only works if the [`mdm.allow_orbit_end_user_auth_bypass` Fleet server configuration option](https://fleetdm.com/docs/configuration/fleet-server-configuration#mdm-allow-orbit-end-user-auth-bypass) is set to `true` (the default). If it's set to `false`, Fleet blocks these installers from enrolling.
+On Windows, you can instead pass the `BYPASS_END_USER_AUTH` property to the installer at install time. This works with the prebuilt [fleetd-base.msi](https://fleetdm.com/guides/config-less-fleetd-agent-deployment#for-windows) and with packaging tools that set MSI properties. Use `true` or `false`:
+
+```bash
+msiexec /i fleetd-base.msi FLEET_URL="<your_fleet_url>" FLEET_SECRET="<your_enroll_secret>" BYPASS_END_USER_AUTH=true
+```
+
+The flag and the property only work if the [`mdm.allow_orbit_end_user_auth_bypass` Fleet server configuration option](https://fleetdm.com/docs/configuration/fleet-server-configuration#mdm-allow-orbit-end-user-auth-bypass) is set to `true` (the default). If it's set to `false`, Fleet blocks these installers from enrolling.
 
 On Windows hosts joined to Microsoft Entra ID and not enrolled in Fleet MDM, Fleet populates the IdP host vitals without end user authentication. Learn more in the [IdP host vitals guide](https://fleetdm.com/guides/foreign-vitals-map-idp-users-to-hosts#entra-joined-windows-hosts).
 
@@ -92,9 +98,9 @@ A skipped install counts as a success. It shows as **Installed** on the end user
 
 For Windows hosts enrolling through Autopilot or Entra OOBE, you can configure Fleet to stop setup and show a failure screen on the device when a setup-experience software install fails. Without this setting, Fleet lets the device continue past the Enrollment Status Page even if some installs fail, and the end user reaches the desktop with the failed install marked **Failed** in **My device**.
 
-To enable for a team:
+To enable for a fleet:
 
-1. Select the team you're configuring (or **No team**) from the team dropdown.
+1. Select the fleet you're configuring (or **Unassigned**) from the fleet dropdown.
 
 2. Go to **Controls** > **Setup experience** > **Install software**.
 
@@ -116,13 +122,13 @@ Profile failures alone do not trigger cancellation, even when **Cancel setup if 
 
 #### What end users see when setup is cancelled
 
-On Autopilot or Entra-OOBE, the device shows "Working on it..." for roughly a minute after the failing install reports back to Fleet, then transitions to a failure screen with the configured error text and a **Reset device** button. A **Collect logs** button may also appear, but Windows does not always render it. **Reset device** wipes the device and re-enters OOBE; if the failing software is still configured for the team, the device will hit the same failure again on the next enrollment. Use the recovery procedure below to log into the device without wiping it.
+On Autopilot or Entra-OOBE, the device shows "Working on it..." for roughly a minute after the failing install reports back to Fleet, then transitions to a failure screen with the configured error text and a **Reset device** button. A **Collect logs** button may also appear, but Windows does not always render it. **Reset device** wipes the device and re-enters OOBE; if the failing software is still configured for the fleet, the device will hit the same failure again on the next enrollment. Use the recovery procedure below to log into the device without wiping it.
 
 ### Add software
 
 Add setup experience software setup experience:
 
-1. Click on the **Controls** tab in the main navigation bar,  then **Setup experience** > **3. Install software**.
+1. Click on the **Controls** tab in the main navigation bar,  then **Setup experience** > **Install software**.
 
 2. Click on the tab corresponding to the operating system (e.g. Linux).
 
@@ -137,10 +143,10 @@ Fleet also provides a API endpoints for managing setup experience software progr
 Fleet can create a hidden local admin account (`_fleetadmin`) with a unique password on each Windows host. IT admins can use it as a
 break-glass login for troubleshooting, so you don't have to ship a shared local admin password in an image or a script.
 
-Fleet's agent (fleetd) creates the account, so it doesn't depend on Autopilot or OOBE. Every Windows host enrolled in Fleet MDM gets
+Fleet's agent (fleetd) creates the account, so it doesn't depend on Autopilot or OOBE. Every Windows host enrolled to Fleet with MDM turned on gets
 one, including hosts that enrolled before you turned the setting on. This is different from macOS, where the account can only be
 created during Setup Assistant. For macOS, see the
-[setup experience guide](https://fleetdm.com/guides/setup-experience#managed-local-account).
+[setup experience guide](https://fleetdm.com/guides/setup-experience#managed-account).
 
 Requires Fleet Premium, [Windows MDM](https://fleetdm.com/guides/windows-mdm-setup) turned on, and fleetd 1.60.0 or later. Hosts
 running an earlier fleetd are skipped, and no error is reported for them.
@@ -155,8 +161,8 @@ running an earlier fleetd are skipped, and no error is reported for them.
 
 4. Press **Save**.
 
-You can also turn it on with Fleet's [REST API](https://fleetdm.com/docs/rest-api/rest-api#modify-configuration) or
-[GitOps](https://fleetdm.com/docs/configuration/yaml-files), using `windows_settings.enable_managed_local_account`.
+You can also turn it on with Fleet's [REST API](https://fleetdm.com/docs/rest-api/rest-api#update-setup-experience) or
+[GitOps](https://fleetdm.com/docs/configuration/yaml-files#setup-experience), using `windows_managed_local_account_enabled`.
 
 Hosts create their account on their next check-in, usually within a couple of minutes. Fleet stops asking a host once it has
 reported the password back.
@@ -180,7 +186,7 @@ If the host can't set the new password, the managed account modal says the rotat
 password it received. The reason the host reported is on the failed rotation entry in **Host details** > **Activity**.
 
 Fleet does not try again on its own. The request is cleared and the automatic rotation timer is turned off, so nothing changes
-until someone presses **Rotate password** again. Fix the cause first: see [Troubleshoot the managed local account](#Troubleshoot the managed local account) for the
+until someone presses **Rotate password** again. Fix the cause first: see [Troubleshoot the managed local account](#troubleshoot-the-managed-local-account) for the
 failures a host can report.
 
 ### Sign in as the managed account

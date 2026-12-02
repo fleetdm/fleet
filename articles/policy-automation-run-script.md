@@ -1,6 +1,6 @@
 # Automatically run scripts
 
-![Fleet MDM Cover](../website/assets/images/articles/introducing-cross-platform-script-execution-800x450@2x.png)
+![Cross-platform script execution](../website/assets/images/articles/introducing-cross-platform-script-execution-800x450@2x.png)
 
 Fleet [v4.58.0](https://github.com/fleetdm/fleet/releases/tag/fleet-v4.58.0) introduces the ability to execute scripts on hosts automatically based on predefined policy failures. This guide will walk you through configuring Fleet to automatically execute scripts on hosts using uploaded scripts based on programmed policies.
 
@@ -14,7 +14,7 @@ Fleet allows users to upload [scripts](https://fleetdm.com/guides/scripts) execu
 
 1. **Add a script**: Navigate to **Controls** > **Scripts**, select the fleet on which you want the script and policy to run, and upload the script you want to run.
 2. **Add a policy**: Navigate to **Policies**, select the fleet you want the policy to run on, and click **Add policy**. Follow the instructions to set up a custom policy or use one baked into Fleet. You can also add a script automation to an existing policy.
-3. **Set the automation**: In the previous step's **Policies** list view you navigated to, click **Manage automations**, then click **Run script**. Check the box beside the policy (or policies) for which you want to run scripts, then select a script in the drop-down that appears next to the policy name. When you're done associating policies to scripts, click **Save**.
+3. **Set the automation**: On the **Policies** page, select the pencil icon in the policy's **Automation** column. In the **Automation** dropdown, choose **Run script**, select the script, and click **Save**. Repeat for each policy that should run a script.
 
 When a host fails the selected policy, this will trigger the script to run on the host. If the script fails on several hosts, [learn how to reset the policy](https://fleetdm.com/guides/automations#policy-automations) to retry the script.
 

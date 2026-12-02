@@ -53,23 +53,50 @@ const (
 	windowsEnrollSecretPolicyURI = "./Device/Vendor/MSFT/Policy/Config/FleetdEnrollSecret~Policy~fleetd/EnrollSecret"
 )
 
+// windowsPolicyData renders the Policy CSP payload that sets an ADMX text element to value. The value goes into an XML
+// attribute and the whole payload into the SyncML <Data> element, so it is escaped twice. xml.EscapeText escapes " as
+// &#34;, which is valid in an attribute.
+func windowsPolicyData(elementID, value string) (string, error) {
+	var attr bytes.Buffer
+	if err := xml.EscapeText(&attr, []byte(value)); err != nil {
+		return "", err
+	}
+	payload := `<enabled/><data id="` + elementID + `" value="` + attr.String() + `"/>`
+	var data bytes.Buffer
+	if err := xml.EscapeText(&data, []byte(payload)); err != nil {
+		return "", err
+	}
+	return data.String(), nil
+}
+
 // windowsEnrollSecretProfileSyncML builds the Fleet-managed profile that carries a one-time enroll secret to the registry.
 func windowsEnrollSecretProfileSyncML() ([]byte, error) {
+	// The placeholder survives escaping unchanged, and the token it expands to at send time is URL-safe base64, so nothing in
+	// it needs escaping either.
+	return windowsEnrollSecretSyncML(fleet.HostSecretPlaceholder(fleet.HostSecretEnrollSecret), "")
+}
+
+// windowsEnrollSecretSyncML builds the ADMX ingest and the policy that write value to the registry value orbit reads. With a
+// cmdIDPrefix the two commands carry their own CmdIDs, for sending inline; a profile gets its CmdIDs when it is queued.
+func windowsEnrollSecretSyncML(value, cmdIDPrefix string) ([]byte, error) {
 	var admx bytes.Buffer
 	if err := xml.EscapeText(&admx, []byte(windowsEnrollSecretADMX)); err != nil {
 		return nil, err
 	}
 
-	// The policy payload is itself markup, so it is escaped into the <Data> element rather than sent raw. The placeholder
-	// survives escaping unchanged, and the token it expands to is URL-safe base64, so nothing in it needs escaping either.
-	policyValue := `<enabled/><data id="EnrollSecret_Value" value="` +
-		fleet.HostSecretPlaceholder(fleet.HostSecretEnrollSecret) + `"/>`
-	var value bytes.Buffer
-	if err := xml.EscapeText(&value, []byte(policyValue)); err != nil {
+	policy, err := windowsPolicyData("EnrollSecret_Value", value)
+	if err != nil {
 		return nil, err
 	}
 
-	return []byte(`<Add>
+	cmdID := func(suffix string) string {
+		if cmdIDPrefix == "" {
+			return ""
+		}
+		return "\n  <CmdID>" + cmdIDPrefix + suffix + "</CmdID>"
+	}
+
+	return []byte(`<Add>` + cmdID("admx") + `
   <Item>
     <Meta>
       <Format xmlns="syncml:metinf">chr</Format>
@@ -81,7 +108,7 @@ func windowsEnrollSecretProfileSyncML() ([]byte, error) {
     <Data>` + admx.String() + `</Data>
   </Item>
 </Add>
-<Replace>
+<Replace>` + cmdID("policy") + `
   <Item>
     <Meta>
       <Format xmlns="syncml:metinf">chr</Format>
@@ -90,7 +117,7 @@ func windowsEnrollSecretProfileSyncML() ([]byte, error) {
     <Target>
       <LocURI>` + windowsEnrollSecretPolicyURI + `</LocURI>
     </Target>
-    <Data>` + value.String() + `</Data>
+    <Data>` + policy + `</Data>
   </Item>
 </Replace>`), nil
 }
@@ -217,7 +244,7 @@ func ensureFleetWindowsProfiles(ctx context.Context, ds fleet.Datastore, logger 
 		written++
 	}
 	if written > 0 {
-		logger.DebugContext(ctx, "wrote windows enroll secret profiles", "teams", written)
+		logger.DebugContext(ctx, "wrote windows enroll secret profiles", "fleets", written)
 	}
 	return nil
 }

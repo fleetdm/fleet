@@ -315,10 +315,10 @@ Now configure Fleet automation to run the policy configuration script when hosts
 
 1. In Fleet, navigate to **Policies**
 2. Find the "Okta Desktop MFA configured" policy you just created
-3. Click the policy name to open policy details
-4. Click **Manage automations**
-5. Under **Run script**, select the MFA policy configuration script you uploaded earlier
-6. Save the automation
+3. Click the pencil icon in the policy's **Automation** column
+4. In the **Automation** dropdown, choose **Run script**
+5. Select the MFA policy configuration script you uploaded earlier
+6. Click **Save**
 
 With this automation configured, Fleet will:
 
@@ -382,4 +382,4 @@ To learn more about Fleet's software deployment and script execution capabilitie
 <meta name="authorFullName" value="Mitch Francese">
 <meta name="publishedOn" value="2026-02-06">
 <meta name="articleTitle" value="Deploying Okta Desktop MFA for Windows">
-<meta name="description" value="Learn how to deploy Okta Desktop MFA to Windows devices using Fleet MDM">
+<meta name="description" value="Learn how to deploy Okta Desktop MFA to Windows devices using Fleet">

@@ -16,6 +16,10 @@ type PolicyData struct {
 	Query       string
 	ExistsQuery string
 	Version     string
+	// ParenthesizedBuild marks a macOS app whose bundle_short_version carries its
+	// build in parentheses (e.g. Ableton Live's "12.4.16 (2026-10-30_e33287a1c7)")
+	// and whose manifest version is the release alone.
+	ParenthesizedBuild bool
 }
 
 const (
@@ -36,7 +40,7 @@ func GenerateQueryForManifest(p PolicyData) (string, error) {
 		return "", ErrNoExistsQuery
 	}
 
-	suffix, err := versionCompareSuffix(p.Platform, p.ExistsQuery, p.Version)
+	suffix, err := versionCompareSuffix(p.Platform, p.ExistsQuery, p.Version, p.ParenthesizedBuild)
 	if err != nil {
 		return "", err
 	}
@@ -68,12 +72,37 @@ func parenthesizeWhereClause(existsQuery string) string {
 	return existsPrefix + table + " WHERE (" + conditions + ")"
 }
 
-func versionCompareSuffix(platform, existsQuery, version string) (string, error) {
+func versionCompareSuffix(platform, existsQuery, version string, parenthesizedBuild bool) (string, error) {
 	column, err := versionCompareColumn(platform, existsQuery)
 	if err != nil {
 		return "", err
 	}
-	return fmt.Sprintf(" AND version_compare(%s, '%s') < 0);", column, escapeSQLLiteral(version)), nil
+	if platform == "darwin" && (parenthesizedBuild || strings.Contains(version, "(")) {
+		column, version = stripParenthesizedBuild(column, version)
+	}
+	return fmt.Sprintf(" AND %s < 0);", versionCompare(column, version)), nil
+}
+
+// stripParenthesizedBuild compares only the release before a parenthesized build
+// ("7.2.2 (88465)" and "2.4.3(2EEA)" become "7.2.2" and "2.4.3"). version_compare
+// doesn't split on spaces or parentheses, and a build kept as a dotted segment would
+// rank "5.8(0920)" above "5.8.2". Unlike split, regex_match returns an empty string,
+// not NULL, for an empty version; version_compare rejects NULL and fails the query.
+func stripParenthesizedBuild(column, version string) (string, string) {
+	if i := strings.IndexAny(version, " ("); i > 0 {
+		version = version[:i]
+	}
+	return fmt.Sprintf("regex_match(%s, '^[^ (]*', 0)", column), version
+}
+
+// versionCompare returns a version_compare call for column against version. osquery
+// doesn't treat "+" as a delimiter, so a "+build" segment compares by string length
+// ("0.4.25+10" sorts above "0.4.26+4"); make "+" a dot on both sides instead.
+func versionCompare(column, version string) string {
+	if strings.Contains(version, "+") {
+		return fmt.Sprintf("version_compare(REPLACE(%s, '+', '.'), '%s')", column, escapeSQLLiteral(strings.ReplaceAll(version, "+", ".")))
+	}
+	return fmt.Sprintf("version_compare(%s, '%s')", column, escapeSQLLiteral(version))
 }
 
 func versionCompareColumn(platform, existsQuery string) (string, error) {
@@ -141,13 +170,17 @@ func GenerateFromInstaller(p PolicyData, installer *fleet.SoftwareInstaller) (*P
 }
 
 func defaultMacOSQuery(bundleIdentifier string, version string) string {
-	patchTemplate := "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = '%s' AND version_compare(bundle_short_version, '%s') < 0);"
-	return fmt.Sprintf(patchTemplate, escapeSQLLiteral(bundleIdentifier), escapeSQLLiteral(version))
+	column := "bundle_short_version"
+	if strings.Contains(version, "(") {
+		column, version = stripParenthesizedBuild(column, version)
+	}
+	patchTemplate := "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = '%s' AND %s < 0);"
+	return fmt.Sprintf(patchTemplate, escapeSQLLiteral(bundleIdentifier), versionCompare(column, version))
 }
 
 func defaultWindowsQuery(softwareTitle string, version string) string {
-	patchTemplate := "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = '%s' AND version_compare(version, '%s') < 0);"
-	return fmt.Sprintf(patchTemplate, escapeSQLLiteral(softwareTitle), escapeSQLLiteral(version))
+	patchTemplate := "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = '%s' AND %s < 0);"
+	return fmt.Sprintf(patchTemplate, escapeSQLLiteral(softwareTitle), versionCompare("version", version))
 }
 
 // GenerateOpenQuery returns a pre-install query that returns a row only when the app is closed.
@@ -177,12 +210,8 @@ func defaultMacOSOpenQuery(bundleIdentifier string) string {
 }
 
 func defaultWindowsOpenQuery(softwareTitle string) string {
-	if query, ok := windowsOpenQueryOverrides[softwareTitle]; ok {
-		windowsOpenQueryPrefix := "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) %s);"
-		return fmt.Sprintf(windowsOpenQueryPrefix, query)
-	}
-
-	// Match a process named "<title>.exe"
+	// Match a process named "<title>.exe". Apps whose process is named differently set
+	// open_process_names or open_process_name_prefix in their winget input manifest.
 	// alternatives considered:
 	// - join programs.install_location with processes.path - install_location is unreliable (especially for MSI installers)
 	executable := strings.ToLower(softwareTitle) + ".exe"
@@ -209,81 +238,4 @@ func ScopeToWindowsARM(query string) string {
 
 func escapeSQLLiteral(s string) string {
 	return strings.ReplaceAll(s, "'", "''")
-}
-
-// overrides based on uninstall scripts
-var windowsOpenQueryOverrides = map[string]string{ //nolint:gosec // G101 false positive: values are app process names, not credentials
-	"1Password":                         "LIKE '1password%'",
-	"7-zip":                             "IN ('7zfm.exe','7zg.exe')",
-	"Adobe Acrobat Pro":                 "= 'acrobat.exe'",
-	"Adobe Acrobat Reader":              "= 'acrobat.exe'",
-	"Amazon Chime":                      "IN ('amazon chime.exe','chime.exe')",
-	"Android Studio":                    "= 'studio64.exe'",
-	"Audacity":                          "IN ('audacity.exe','audacity4.exe')",
-	"Beyond Compare":                    "= 'bcompare.exe'",
-	"CLion":                             "IN ('clion.exe','clion64.exe')",
-	"Clockify Desktop":                  "= 'clockifywindows.exe'",
-	"Connect Fonts":                     "= 'monotype connect.exe'",
-	"Crestron AirMedia":                 "= 'airmedia.exe'",
-	"DataGrip":                          "IN ('datagrip.exe','datagrip64.exe')",
-	"DataSpell":                         "IN ('dataspell.exe','dataspell64.exe')",
-	"DAX Studio":                        "= 'daxstudio.exe'",
-	"DBeaverEE":                         "= 'dbeaver.exe'",
-	"DBeaverLite":                       "= 'dbeaver.exe'",
-	"DBeaverUltimate":                   "= 'dbeaver.exe'",
-	"Dell Command Update":               "IN ('dellcommandupdate.exe','dcu-cli.exe')",
-	"dotPeek":                           "IN ('dotpeek32.exe','dotpeek64.exe','dotpeek64a.exe')",
-	"dotTrace":                          "IN ('dottrace32.exe','dottrace64.exe','dottrace64a.exe','dottraceviewer32.exe','dottraceviewer64.exe','dottraceviewer64a.exe','jetbrains.dottrace.home.shell.exe')",
-	"eM Client":                         "= 'mailclient.exe'",
-	"GitHub Desktop":                    "= 'githubdesktop.exe'",
-	"GoLand":                            "IN ('goland.exe','goland64.exe')",
-	"Google Antigravity IDE":            "= 'antigravity.exe'",
-	"Google Chrome":                     "= 'chrome.exe'",
-	"IntelliJ IDEA":                     "IN ('idea.exe','idea64.exe')",
-	"JetBrains Toolbox":                 "IN ('toolbox.exe','jetbrains-toolbox.exe')",
-	"KNIME Analytics Platform":          "= 'knime.exe'",
-	"KeyStore Explorer":                 "= 'kse.exe'",
-	"Lenovo Dock Manager":               "= 'dockmgr.exe'",
-	"Microsoft Edge":                    "= 'msedge.exe'",
-	"Microsoft Remote Help":             "= 'remotehelp.exe'",
-	"Microsoft Teams":                   "IN ('teams.exe','ms-teams.exe')",
-	"Microsoft Visual Studio Code":      "= 'code.exe'",
-	"Mozilla Firefox":                   "= 'firefox.exe'",
-	"Mozilla Firefox ESR":               "= 'firefox.exe'",
-	"Mozilla Firefox Developer Edition": "= 'firefox.exe'",
-	"Mozilla Firefox Developer Edition (ARM64)": "= 'firefox.exe'",
-	"Mozilla Firefox Nightly":                   "= 'firefox.exe'",
-	"Mozilla Firefox Nightly (ARM64)":           "= 'firefox.exe'",
-	"Node.js":                                   "= 'node.exe'",
-	"Notion Calendar":                           "IN ('cron.exe','notion calendar.exe')",
-	"OBS":                                       "IN ('obs32.exe','obs64.exe')",
-	"Okta Verify":                               "= 'oktaverify.exe'",
-	"Ollama":                                    "IN ('ollama.exe','ollama app.exe')",
-	"OneDrive":                                  "LIKE 'onedrive%'",
-	"Pale Moon":                                 "= 'palemoon.exe'",
-	"pgAdmin 4":                                 "= 'pgadmin4.exe'",
-	"PhpStorm":                                  "IN ('phpstorm.exe','phpstorm64.exe')",
-	"Plantronics Hub":                           "= 'plthub.exe'",
-	"Portfolio Performance":                     "= 'portfolioperformance.exe'",
-	"Power Automate":                            "= 'pad.console.host.exe'",
-	"PowerShell":                                "= 'pwsh.exe'",
-	"ProtonVPN":                                 "IN ('proton vpn.exe','protonvpn.exe')",
-	"PyCharm Community Edition":                 "IN ('pycharm.exe','pycharm64.exe')",
-	"PyCharm Professional":                      "IN ('pycharm.exe','pycharm64.exe')",
-	"QGIS":                                      "= 'qgis-bin.exe'",
-	"QGIS LTR":                                  "= 'qgis-ltr-bin.exe'",
-	"Raspberry Pi Imager":                       "= 'rpi-imager.exe'",
-	"Rider":                                     "IN ('rider.exe','rider64.exe')",
-	"RStudio":                                   "IN ('rgui.exe','rsession.exe','rstudio.exe')",
-	"RubyMine":                                  "IN ('rubymine.exe','rubymine64.exe')",
-	"RustRover":                                 "IN ('rustrover.exe','rustrover64.exe')",
-	"Spotify":                                   "IN ('spotify.exe','spotifywebhelper.exe')",
-	"Sublime Text":                              "= 'sublime_text.exe'",
-	"Tableau Desktop":                           "= 'tableau.exe'",
-	"Tableau Prep":                              "= 'tableau prep builder.exe'",
-	"Vim":                                       "IN ('gvim.exe','vim.exe','evim.exe','gview.exe','gvimdiff.exe','view.exe','vimdiff.exe')",
-	"VirtualBox":                                "LIKE 'virtualbox%'",
-	"Wacom Tablet":                              "IN ('wacomdesktopcenter.exe','wacom_tablet.exe')",
-	"WebStorm":                                  "IN ('webstorm.exe','webstorm64.exe')",
-	"Windows App":                               "= 'windowsapp.exe'",
 }
