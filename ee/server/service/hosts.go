@@ -586,14 +586,14 @@ func (svc *Service) enqueueUnlockHostRequest(ctx context.Context, host *fleet.Ho
 
 	switch lockStatus.HostFleetPlatform {
 	case "android":
-		// Nothing is sent to the device: the end user unlocks with the PIN set on lock. The activity is logged before
-		// the PIN is returned so that every view that succeeds is audited.
-		if err := svc.NewActivity(ctx, vc.User, fleet.ActivityTypeViewedHostUnlockPIN{
+		// Nothing is sent to the device: the end user unlocks with the PIN set on lock. Like macOS, unlocked_host records
+		// that the PIN was viewed. It's logged before the PIN is returned so that every view that succeeds is audited.
+		if err := svc.NewActivity(ctx, vc.User, fleet.ActivityTypeUnlockedHost{
 			HostID:          host.ID,
 			HostDisplayName: host.DisplayName(),
 			HostPlatform:    host.Platform,
 		}); err != nil {
-			return nil, ctxerr.Wrap(ctx, err, "create activity for viewed host unlock PIN")
+			return nil, ctxerr.Wrap(ctx, err, "create activity for unlock host request")
 		}
 		return &fleet.HostUnlockResult{
 			UnlockPIN:    lockStatus.UnlockPIN,

@@ -403,9 +403,8 @@ func (s *integrationMDMTestSuite) TestAndroidLockWipeClearPasscode() {
 			require.Equal(t, coboHostID, *unlockResp.HostID)
 		}
 		require.Equal(t, issuedBefore, issueCount(), "unlock must not issue an AMAPI command")
-		require.Equal(t, 2, countHostActivities(t, coboHostID, fleet.ActivityTypeViewedHostUnlockPIN{}.ActivityName()))
-		require.Zero(t, countHostActivities(t, coboHostID, fleet.ActivityTypeUnlockedHost{}.ActivityName()))
-		s.lastHostActivityMatches(coboHostID, fleet.ActivityTypeViewedHostUnlockPIN{}.ActivityName(),
+		require.Equal(t, 2, countHostActivities(t, coboHostID, fleet.ActivityTypeUnlockedHost{}.ActivityName()))
+		s.lastHostActivityMatches(coboHostID, fleet.ActivityTypeUnlockedHost{}.ActivityName(),
 			fmt.Sprintf(`{"host_id": %d, "host_display_name": %q, "host_platform": "android"}`, coboHostID, "Android Storage Test Device"), 0)
 	})
 

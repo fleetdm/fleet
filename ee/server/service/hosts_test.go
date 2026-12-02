@@ -830,7 +830,7 @@ func TestUnlockHostAndroid(t *testing.T) {
 		require.Equal(t, fleet.PendingActionNone, res.PendingAction)
 		require.False(t, ds.IsHostConnectedToFleetMDMFuncInvoked)
 
-		require.Equal(t, []fleet.ActivityDetails{fleet.ActivityTypeViewedHostUnlockPIN{
+		require.Equal(t, []fleet.ActivityDetails{fleet.ActivityTypeUnlockedHost{
 			HostID: 1, HostDisplayName: "pixel", HostPlatform: "android",
 		}}, activities)
 	})
