@@ -68,6 +68,8 @@ This change is imperceptible to users, as clicking on the "My device" tray item 
 
 Fleet can be configured to require an end user to authenticate via SSO to view the "My Device" page. 
 
+When an end user signs in, Fleet links the host to their IdP account if the host isn't linked to one yet. Fleet never replaces an existing link, so someone else who signs in on the host, like an IT admin helping the end user, doesn't become the host's end user. To change the host's end user, [update the host's IdP username](https://fleetdm.com/guides/foreign-vitals-map-idp-users-to-hosts).
+
 > End users can sign in to the [Fleet Desktop app](https://fleetdm.com/software-catalog/fleet-desktop-darwin) with a hardware security key, like a YubiKey.
 
 To require SSO to view the "My Device" page, click on your profile in the top right and select **Settings**.
