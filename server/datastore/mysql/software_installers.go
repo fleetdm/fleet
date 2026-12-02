@@ -138,15 +138,10 @@ func (ds *Datastore) GetSoftwareInstallDetails(ctx context.Context, executionId 
 		result.PreInstallCondition = result.AppOpenQuery
 	}
 
-	// Install scripts run per-host, so custom host vitals resolve against the target host.
 	expand := func(script, kind string) (string, error) {
 		expanded, err := ds.ExpandEmbeddedSecrets(ctx, script)
 		if err != nil {
 			return "", ctxerr.Wrapf(ctx, err, "expanding secrets in %s script", kind)
-		}
-		expanded, err = ds.ExpandCustomHostVitals(ctx, result.HostID, expanded)
-		if err != nil {
-			return "", ctxerr.Wrapf(ctx, err, "expanding custom host vitals in %s script", kind)
 		}
 		return expanded, nil
 	}
