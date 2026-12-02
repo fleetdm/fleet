@@ -1006,6 +1006,54 @@ describe("VPP Install Details Modal", () => {
     expect(screen.queryByText(/is installed\./i)).not.toBeInTheDocument();
   });
 
+  it("renders a pre-command failure without requesting command results", async () => {
+    let requestCount = 0;
+    mockServer.use(
+      http.get(baseUrl("/commands/results"), () => {
+        requestCount += 1;
+        return HttpResponse.json({ message: "Not Found" }, { status: 404 });
+      })
+    );
+
+    renderWithBackend(
+      <VppInstallDetailsModal
+        details={{
+          fleetInstallStatus: "failed_install",
+          hostDisplayName: "Mock Host",
+          appName: "Keynote",
+          platform: "ios",
+        }}
+        hostSoftware={createMockHostSoftware({
+          id: 123,
+          status: "failed_install",
+          name: "Keynote",
+          source: "apps",
+          app_store_app: createMockHostAppStoreApp({
+            platform: "ios",
+            last_install: {
+              command_uuid: "",
+              installed_at: "2025-08-10T12:00:00Z",
+            },
+          }),
+        })}
+        onCancel={jest.fn()}
+      />
+    );
+
+    await waitFor(() => {
+      expect(
+        screen.getByText(/before sending the MDM command/i)
+      ).toBeInTheDocument();
+    });
+    expect(
+      screen.queryByText(/The MDM command to install/i)
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByText(/Install details are no longer available/i)
+    ).not.toBeInTheDocument();
+    expect(requestCount).toBe(0);
+  });
+
   it("does not retry the command results request when the API returns 404", async () => {
     let requestCount = 0;
     mockServer.use(
