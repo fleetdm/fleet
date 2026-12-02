@@ -583,7 +583,7 @@ describe("ManageHostsPage", () => {
       expect(
         await screen.findByText("This policy doesn't exist")
       ).toBeInTheDocument();
-      expect(screen.getByText("It may have been deleted.")).toBeInTheDocument();
+      expect(screen.getByText("It was deleted.")).toBeInTheDocument();
       expect(screen.getByText("Unknown policy")).toBeInTheDocument();
       expect(
         screen.queryByText(/Something's gone wrong/)

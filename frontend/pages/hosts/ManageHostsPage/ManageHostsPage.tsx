@@ -2063,7 +2063,7 @@ const ManageHostsPage = ({
       };
       if (isPolicyNotFound) {
         emptyHosts.header = "This policy doesn't exist";
-        emptyHosts.info = "It may have been deleted.";
+        emptyHosts.info = "It was deleted.";
         emptyHosts.primaryButton = undefined;
       } else if (isTrulyEmpty) {
         emptyHosts.header = "No hosts";
