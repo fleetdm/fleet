@@ -4380,31 +4380,6 @@ func (svc *MDMAppleCheckinAndCommandService) RegisterResultsHandler(commandType 
 	svc.commandHandlers[commandType] = append(svc.commandHandlers[commandType], handler)
 }
 
-// certIsFromNewEnrollment reports whether the device's MDM identity certificate was issued from a
-// new-enrollment profile rather than a renewal. A bound certificate is decided by its binding purpose.
-// An unbound one falls back to apple_mdm.FleetEnrollmentSubjectOU in the Subject OU, which renewal
-// profiles omit.
-func certIsFromNewEnrollment(cert *x509.Certificate) bool {
-	if cert == nil {
-		return false
-	}
-	binding, err := apple_mdm.ParseAppleMDMCertificateBindingExtension(cert)
-	if err != nil {
-		// unreachable for a new certificate, which the Authenticate wrapper rejects; an associated one was
-		// accepted earlier, so don't reset its host
-		return false
-	}
-	if binding == nil {
-		return slices.Contains(cert.Subject.OrganizationalUnit, apple_mdm.FleetEnrollmentSubjectOU)
-	}
-	switch binding.Purpose {
-	case fleet.AppleMDMCertPurposeADE, fleet.AppleMDMCertPurposeOTAPhaseTwo, fleet.AppleMDMCertPurposeADUE, fleet.AppleMDMCertPurposeACME:
-		return true
-	default:
-		return false
-	}
-}
-
 // personalEnrollmentRefusal returns why a host can't enroll as personal, or "" when it can. A Mac assigned to
 // Fleet in Apple Business is company-owned, and a host already enrolled in Fleet as company-owned has to
 // unenroll first: personal enrollment removes lock and wipe.
@@ -4466,7 +4441,7 @@ func (svc *MDMAppleCheckinAndCommandService) Authenticate(r *mdm.Request, m *mdm
 	// GetHostMDMCheckinInfo reports SCEPRenewalInProgress=false for every downstream consumer
 	// (TokenUpdate, the profile verifier, the nano_devices bootstrap logic) and the normal enrollment
 	// side effects (activity, host reset, post-enroll worker) run.
-	if scepRenewalInProgress && certIsFromNewEnrollment(r.Certificate) {
+	if scepRenewalInProgress && apple_mdm.CertIsFromNewEnrollment(r.Certificate) {
 		svc.logger.InfoContext(r.Context, "identity cert is from a new enrollment, treating as fresh enrollment despite pending SCEP renewal", "host_uuid", r.ID)
 		if err := svc.ds.CleanSCEPRenewRefs(r.Context, r.ID); err != nil {
 			return ctxerr.Wrap(r.Context, err, "cleaning SCEP refs for fresh enrollment")

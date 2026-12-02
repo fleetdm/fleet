@@ -37,7 +37,7 @@ func (s *personalEnrollmentCheckinService) Authenticate(r *mdm.Request, m *mdm.A
 	}
 	// A renewal keeps the rights the host enrolled with. A new enrollment's cert carries
 	// apple_mdm.FleetEnrollmentSubjectOU even while a renewal is pending.
-	if info != nil && info.SCEPRenewalInProgress && !certIsFromNewEnrollment(r.Certificate) {
+	if info != nil && info.SCEPRenewalInProgress && !apple_mdm.CertIsFromNewEnrollment(r.Certificate) {
 		return s.CheckinAndCommandService.Authenticate(r, m)
 	}
 	reason, err := personalEnrollmentRefusal(r.Context, s.ds, info, m.SerialNumber)
