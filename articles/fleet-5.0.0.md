@@ -44,7 +44,7 @@ GitHub issues: [#51599](https://github.com/fleetdm/fleet/issues/51599), [#51383]
 
 ### Fleet's MCP server
 
-Fleet's MCP server is read-only, hosted for you, and on by default in every Fleet instance. Connect it to Claude, Slack, and more.
+IT admins can now ask questions about their devices in plain English from Claude, Slack, and more. Fleet's MCP server lets your AI tool look up hosts, check policies, and investigate CVEs, so you get answers without writing SQL or API calls. It's read-only, hosted for you, and on by default in every Fleet instance.
 
 Learn how in the [guide](https://fleetdm.com/guides/connect-your-ai-tool-to-fleet).
 
