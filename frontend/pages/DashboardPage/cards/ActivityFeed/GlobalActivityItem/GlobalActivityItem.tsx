@@ -792,14 +792,6 @@ const TAGGED_TEMPLATES = {
       </>
     );
   },
-  viewedHostUnlockPin: (activity: IActivity) => {
-    return (
-      <>
-        {" "}
-        viewed the unlock PIN for <b>{activity.details?.host_display_name}</b>.
-      </>
-    );
-  },
   createdManagedLocalAccount: (activity: IActivity) => {
     return (
       <>
@@ -1510,6 +1502,15 @@ const TAGGED_TEMPLATES = {
           {" "}
           viewed the six-digit unlock PIN for{" "}
           <b>{activity.details?.host_display_name}</b>.
+        </>
+      );
+    }
+    if (activity.details?.host_platform === "android") {
+      return (
+        <>
+          {" "}
+          viewed the unlock PIN for <b>{activity.details?.host_display_name}</b>
+          .
         </>
       );
     }
@@ -2868,9 +2869,6 @@ const getDetail = (activity: IActivity, isPremiumTier: boolean) => {
     }
     case ActivityType.ViewedManagedLocalAccount: {
       return TAGGED_TEMPLATES.viewedManagedLocalAccount(activity);
-    }
-    case ActivityType.ViewedHostUnlockPin: {
-      return TAGGED_TEMPLATES.viewedHostUnlockPin(activity);
     }
     case ActivityType.CreatedManagedLocalAccount: {
       return TAGGED_TEMPLATES.createdManagedLocalAccount(activity);

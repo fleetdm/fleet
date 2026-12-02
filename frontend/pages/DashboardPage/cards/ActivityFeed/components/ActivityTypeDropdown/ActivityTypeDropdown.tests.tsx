@@ -3,22 +3,9 @@ import userEvent from "@testing-library/user-event";
 import { noop } from "lodash";
 import React from "react";
 
-import { createCustomRenderer } from "test/test-utils";
-
 import ActivityTypeDropdown from "./ActivityTypeDropdown";
 
 describe("ActivityTypeDropdown", () => {
-  it("lists the viewed unlock PIN activity type", async () => {
-    const renderer = createCustomRenderer({ withBackendMock: true });
-    const { user } = renderer(
-      <ActivityTypeDropdown value="" onSelect={noop} />
-    );
-
-    await user.click(screen.getByText("All types"));
-
-    expect(screen.getByText("Viewed unlock PIN")).toBeInTheDocument();
-  });
-
   it("focuses the search input when opened so typing filters immediately", async () => {
     const user = userEvent.setup();
     render(<ActivityTypeDropdown value="" onSelect={noop} />);
@@ -29,9 +16,9 @@ describe("ActivityTypeDropdown", () => {
     });
     expect(searchInput).toHaveFocus();
 
-    await user.keyboard("unlock PIN");
-    expect(searchInput).toHaveValue("unlock PIN");
-    expect(screen.getByText("Viewed unlock PIN")).toBeInTheDocument();
+    await user.keyboard("unlocked host");
+    expect(searchInput).toHaveValue("unlocked host");
+    expect(screen.getByText("Unlocked host")).toBeInTheDocument();
     expect(screen.queryByText("Wiped host")).not.toBeInTheDocument();
   });
 
@@ -63,10 +50,10 @@ describe("ActivityTypeDropdown", () => {
     render(<ActivityTypeDropdown value="" onSelect={onSelect} />);
 
     await user.click(screen.getByText("All types"));
-    await user.keyboard("viewed unlock PIN");
+    await user.keyboard("unlocked host");
     await user.keyboard("{Enter}");
 
-    expect(onSelect).toHaveBeenCalledWith("viewed_host_unlock_pin");
+    expect(onSelect).toHaveBeenCalledWith("unlocked_host");
     expect(
       screen.queryByRole("textbox", { name: "Search activity types" })
     ).not.toBeInTheDocument();

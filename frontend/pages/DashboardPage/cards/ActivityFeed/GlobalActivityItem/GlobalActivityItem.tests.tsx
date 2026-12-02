@@ -3873,19 +3873,21 @@ describe("opt-in configuration profile activities", () => {
   });
 });
 
-describe("viewed_host_unlock_pin activity", () => {
-  it("renders the actor and the host display name", () => {
+describe("unlocked_host activity", () => {
+  it.each([
+    ["darwin", "Test User viewed the six-digit unlock PIN for Test Host."],
+    ["android", "Test User viewed the unlock PIN for Test Host."],
+    ["windows", "Test User unlocked Test Host."],
+  ])("renders the %s text", (hostPlatform, expected) => {
     const activity = createMockActivity({
-      type: ActivityType.ViewedHostUnlockPin,
+      type: ActivityType.UnlockedHost,
       actor_full_name: "Test User",
-      details: { host_display_name: "Test Samsung" },
+      details: { host_display_name: "Test Host", host_platform: hostPlatform },
     });
     const { container } = render(
       <GlobalActivityItem activity={activity} isPremiumTier />
     );
 
-    expect(container).toHaveTextContent(
-      "Test User viewed the unlock PIN for Test Samsung."
-    );
+    expect(container).toHaveTextContent(expected);
   });
 });

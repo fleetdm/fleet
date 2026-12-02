@@ -23,8 +23,8 @@ const ViewUnlockPinModal = ({
   onClose,
   onViewed,
 }: IViewUnlockPinModalProps) => {
-  // Every open makes a new request, which logs a new viewed_host_unlock_pin
-  // activity, so the response must not be cached. onViewed runs in the query
+  // Every open makes a new request, which logs a new unlocked_host activity,
+  // so the response must not be cached. onViewed runs in the query
   // function rather than useQuery's onSuccess so it still fires if the modal is
   // closed before the response arrives.
   const { data, isLoading, isError } = useQuery<

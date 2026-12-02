@@ -2594,7 +2594,7 @@ const HostDetailsPage = ({
             <ViewUnlockPinModal
               id={host.id}
               onClose={() => setViewUnlockPinHostId(null)}
-              // viewing the PIN logs a viewed_host_unlock_pin activity
+              // viewing the PIN logs an unlocked_host activity
               onViewed={refetchPastActivities}
             />
           )}

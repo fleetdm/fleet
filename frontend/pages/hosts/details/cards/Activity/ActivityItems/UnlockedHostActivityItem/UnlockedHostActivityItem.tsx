@@ -12,6 +12,8 @@ const UnlockedHostActivityItem = ({
   let desc = "unlocked this host.";
   if (activity.details?.host_platform === "darwin") {
     desc = "viewed the six-digit unlock PIN for this host.";
+  } else if (activity.details?.host_platform === "android") {
+    desc = "viewed the unlock PIN for this host.";
   }
   return (
     <ActivityItem

@@ -23,6 +23,23 @@ describe("UnlockHostActivityItem", () => {
     ).toBeVisible();
   });
 
+  it("renders the activity content for android hosts", () => {
+    render(
+      <UnlockHostActivityItem
+        activity={createMockHostPastActivity({
+          actor_full_name: "Test User",
+          details: { host_platform: "android" },
+        })}
+        tab="past"
+      />
+    );
+
+    expect(screen.getByText("Test User")).toBeVisible();
+    expect(
+      screen.getByText("viewed the unlock PIN for this host.")
+    ).toBeVisible();
+  });
+
   it("renders the activity content for non-darwin hosts", () => {
     render(
       <UnlockHostActivityItem
