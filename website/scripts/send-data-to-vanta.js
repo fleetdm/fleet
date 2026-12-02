@@ -317,6 +317,36 @@ module.exports = {
 
       }//∞ After every batch of 25 macOS hosts
 
+      // For Fleet's own Vanta connection, read Windows Security Center data from a report on the Fleet instance.
+      // Vanta reads Windows antivirus from windowsSecurityProducts, not from the programs list, so built-in Microsoft Defender is never detected without it.
+      // This is limited to Fleet's connection while we confirm that Vanta's antivirus test passes with this data.
+      let windowsSecurityCenterRowsByHostId = {};
+      if(vantaConnection.id === 64) {
+        let windowsSecurityCenterReportName = 'Collect Windows Security Center status';
+        try {
+          let listReportsResponse = await sails.helpers.http.get(
+            `${updatedRecord.fleetInstanceUrl}/api/v1/fleet/reports?query=${encodeURIComponent(windowsSecurityCenterReportName)}`,
+            {},
+            {'Authorization': 'bearer '+updatedRecord.fleetApiKey, 'User-Agent': userAgent}
+          )
+          .retry();
+          let windowsSecurityCenterReport = _.find(listReportsResponse.reports, {name: windowsSecurityCenterReportName});
+          if(windowsSecurityCenterReport) {
+            let reportResultsResponse = await sails.helpers.http.get(
+              `${updatedRecord.fleetInstanceUrl}/api/v1/fleet/reports/${encodeURIComponent(windowsSecurityCenterReport.id)}/report`,
+              {},
+              {'Authorization': 'bearer '+updatedRecord.fleetApiKey, 'User-Agent': userAgent}
+            )
+            .retry();
+            windowsSecurityCenterRowsByHostId = _.groupBy(reportResultsResponse.results, 'host_id');
+          } else {
+            hostApiErrorReportById[connectionIdAsString].push(new Error(`When looking for the "${windowsSecurityCenterReportName}" report on the Fleet instance for a Vanta connection (id: ${connectionIdAsString}), no report with that name was found. Windows hosts will be sent to Vanta without Windows Security Center data.`));
+          }
+        } catch(error) {
+          hostApiErrorReportById[connectionIdAsString].push(new Error(`When requesting the "${windowsSecurityCenterReportName}" report from the Fleet instance for a Vanta connection (id: ${connectionIdAsString}), an error occurred. Windows hosts will be sent to Vanta without Windows Security Center data. Full error: ${util.inspect(error.raw || error)}`));
+        }
+      }
+
       // Batch the Windows hosts in smaller groups of 25 hosts.
       let batchesOfWindowsHosts = _.chunk(windowsHosts, 25);
       for(let batchOfWindowsHosts of batchesOfWindowsHosts) {
@@ -414,6 +444,45 @@ module.exports = {
               } else if (software.source === 'programs') {
                 windowsHostToSyncWithVanta.programs.push(softwareToAdd);
               }
+            }
+          }
+
+          // Add Windows Security Center data from the report results, if this host has any.
+          let windowsSecurityCenterRowsForThisHost = windowsSecurityCenterRowsByHostId[hostIdAsString];
+          if(windowsSecurityCenterRowsForThisHost && windowsSecurityCenterRowsForThisHost.length > 0) {
+            windowsHostToSyncWithVanta.windowsSecurityProducts = [];
+            for(let row of windowsSecurityCenterRowsForThisHost) {
+              let productCategory = _.isString(row.columns.type) ? row.columns.type.toUpperCase() : '';
+              if(!['FIREWALL', 'ANTIVIRUS', 'ANTISPYWARE'].includes(productCategory)) {
+                continue;
+              }
+              let productState = _.isString(row.columns.state) ? row.columns.state.toUpperCase() : '';
+              windowsHostToSyncWithVanta.windowsSecurityProducts.push({
+                name: row.columns.name,
+                category: productCategory,
+                state: ['ON', 'OFF'].includes(productState) ? productState : 'UNKNOWN',
+                stateTimestamp: row.last_fetched,
+                signaturesUpToDate: row.columns.signatures_up_to_date === '1',
+              });
+            }
+            // Security Center health is the same on every row for a host, so we use the first row. osquery reports values like "Good" and "Not Monitored".
+            let firstRowColumns = windowsSecurityCenterRowsForThisHost[0].columns;
+            let windowsSecurityCenterHealth = _.mapValues({
+              firewall: firstRowColumns.wsc_firewall,
+              autoupdate: firstRowColumns.wsc_autoupdate,
+              antivirus: firstRowColumns.wsc_antivirus,
+              internetSetting: firstRowColumns.wsc_internet_settings,
+              userAccountControl: firstRowColumns.wsc_user_account_control,
+              windowsSecurityCenterService: firstRowColumns.wsc_windows_security_center_service,
+            }, (value)=>{
+              return _.isString(value) ? value.toUpperCase().replace(/ /g, '_') : '';
+            });
+            // Vanta requires every health value, so only send them if all of them are values Vanta accepts.
+            let allHealthValuesAreValid = _.values(windowsSecurityCenterHealth).every((value)=>{
+              return ['GOOD', 'POOR', 'SNOOZED', 'NOT_MONITORED', 'ERROR'].includes(value);
+            });
+            if(allHealthValuesAreValid) {
+              windowsHostToSyncWithVanta.windowsSecurityCenter = windowsSecurityCenterHealth;
             }
           }
           // Add the host to the array of macOS hosts to sync with Vanta
