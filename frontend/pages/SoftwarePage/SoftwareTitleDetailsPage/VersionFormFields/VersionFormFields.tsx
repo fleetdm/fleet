@@ -102,6 +102,26 @@ export const getMsStoreVersionDefaults = (): Pick<
   uninstallScript: getMsStoreDefaultUninstallScript(),
 });
 
+/** Shared Microsoft Store POST/PATCH payload shape. PATCH rejects empty
+ * install/uninstall scripts, so a cleared editor falls back to Fleet's shared
+ * default template. Pre-install query and post-install script send the
+ * admin's value as an empty string when cleared, so PATCH actually clears
+ * the stored value instead of preserving it under its "omitted means keep"
+ * rule. The Add modal mirrors this shape so Add and Edit stay in lockstep. */
+export const buildMsStoreVersionPayload = (
+  data: IVersionFormData
+): {
+  install_script: string;
+  uninstall_script: string;
+  pre_install_query: string;
+  post_install_script: string;
+} => ({
+  install_script: data.installScript || getMsStoreDefaultInstallScript(),
+  uninstall_script: data.uninstallScript || getMsStoreDefaultUninstallScript(),
+  pre_install_query: data.preInstallQuery.trim(),
+  post_install_script: data.postInstallScript.trim(),
+});
+
 /** Shared validator for Add and Edit version modals. Mirrors the shape used
  * by `EditAutoUpdateConfigModal/helpers.tsx`: at least one label when Target
  * is Custom, and a valid >=60-minute window (or wrap-to-next-day) when

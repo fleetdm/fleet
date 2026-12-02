@@ -18,12 +18,9 @@ import {
 import labelsAPI, { getCustomLabels } from "services/entities/labels";
 import softwareAPI from "services/entities/software";
 import { DEFAULT_USE_QUERY_OPTIONS } from "utilities/constants";
-import {
-  getMsStoreDefaultInstallScript,
-  getMsStoreDefaultUninstallScript,
-} from "utilities/software_ms_store_scripts";
 
 import VersionFormFields, {
+  buildMsStoreVersionPayload,
   getEmptyConfigScaffold,
   IVersionFormData,
   validateVersionForm,
@@ -150,20 +147,7 @@ const EditVersionModal = ({
               ? data.autoUpdateWindowEnd
               : undefined,
         }),
-        // Microsoft Store PATCH rejects empty install/uninstall scripts, so
-        // coerce a cleared editor back to Fleet's shared default template.
-        // pre_install_query and post_install_script send the admin's value as
-        // an empty string when cleared so PATCH actually clears the stored
-        // value instead of preserving it under PATCH's "omitted means keep"
-        // rule.
-        ...(isMsStoreApp(version) && {
-          install_script:
-            data.installScript || getMsStoreDefaultInstallScript(),
-          uninstall_script:
-            data.uninstallScript || getMsStoreDefaultUninstallScript(),
-          pre_install_query: data.preInstallQuery.trim(),
-          post_install_script: data.postInstallScript.trim(),
-        }),
+        ...(isMsStoreApp(version) && buildMsStoreVersionPayload(data)),
       });
 
       notify.success(
