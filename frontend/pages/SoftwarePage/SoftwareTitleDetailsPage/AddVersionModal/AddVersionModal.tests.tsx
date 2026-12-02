@@ -93,7 +93,7 @@ describe("AddVersionModal", () => {
 
   it("shows the Auto updates section on iOS titles", () => {
     renderModal();
-    expect(screen.getByText(/Enable auto updates/i)).toBeInTheDocument();
+    expect(screen.getByLabelText(/Enable auto updates/i)).toBeInTheDocument();
   });
 
   it("shows Category without a Self-service toggle on tvOS titles", () => {
@@ -113,7 +113,9 @@ describe("AddVersionModal", () => {
       app_store_id: "com.example.app",
     });
     renderModal({ appStore: androidApp });
-    expect(screen.queryByText(/Enable auto updates/i)).not.toBeInTheDocument();
+    expect(
+      screen.queryByLabelText(/Enable auto updates/i)
+    ).not.toBeInTheDocument();
   });
 
   it("surfaces the Configuration editor error when Android JSON is invalid", async () => {

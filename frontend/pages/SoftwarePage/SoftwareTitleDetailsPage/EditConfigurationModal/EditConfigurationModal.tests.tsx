@@ -112,7 +112,9 @@ describe("EditConfigurationModal", () => {
       expect(screen.getByText("Edit configuration")).toBeInTheDocument();
       expect(screen.getByText("Configuration")).toBeInTheDocument();
       expect(
-        screen.getByText(/The Android app's configuration in JSON format/i)
+        screen.getByText(
+          /Customize end user experience, grant permissions, or enable auto updates/i
+        )
       ).toBeInTheDocument();
       expect(screen.getByText("Learn more")).toBeInTheDocument();
       expect(screen.getByRole("button", { name: "Save" })).toBeInTheDocument();

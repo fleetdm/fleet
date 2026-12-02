@@ -313,7 +313,7 @@ const VersionFormFields = ({
 
   const configHelpSentence = isAppleApp
     ? "Updating the configuration will update the app on all hosts in scope."
-    : "The Android app's configuration in JSON format.";
+    : "Customize end user experience, grant permissions, or enable auto updates. Changes update the app on all hosts in scope.";
 
   const configHelpText = (
     <>
