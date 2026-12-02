@@ -23,6 +23,7 @@ import (
 	"github.com/fleetdm/fleet/v4/pkg/spec"
 	"github.com/fleetdm/fleet/v4/server/fleet"
 	maintained_apps "github.com/fleetdm/fleet/v4/server/mdm/maintainedapps"
+	"github.com/fleetdm/fleet/v4/server/mdm/msstore"
 	"github.com/fleetdm/fleet/v4/server/service"
 	"github.com/ghodss/yaml"
 	"github.com/urfave/cli/v2"
@@ -2842,8 +2843,9 @@ func (cmd *GenerateGitopsCommand) generateSoftware(filePath string, teamID uint,
 				if versionSpecs != nil {
 					versionSpec = map[string]any{"name": version.VersionName}
 					versionFilenamePrefix = filenamePrefix + "-" + generateFilename(version.VersionName)
-					// Add the version id when two version names map to the same file name
-					if _, ok := usedVersionFilenamePrefixes[versionFilenamePrefix]; ok {
+					// Add the version id when two version names map to the same file name. Repeat,
+					// since the suffixed name can match another version's name.
+					for _, ok := usedVersionFilenamePrefixes[versionFilenamePrefix]; ok; _, ok = usedVersionFilenamePrefixes[versionFilenamePrefix] {
 						versionFilenamePrefix += fmt.Sprintf("-%d", version.VPPAppsTeamsID)
 					}
 					usedVersionFilenamePrefixes[versionFilenamePrefix] = struct{}{}
@@ -2912,6 +2914,33 @@ func (cmd *GenerateGitopsCommand) generateSoftware(filePath string, teamID uint,
 						if version.AutoUpdateEndTime != nil {
 							versionSpec["auto_update_window_end"] = *version.AutoUpdateEndTime
 						}
+					}
+				}
+
+				if version.Platform == fleet.WindowsPlatform {
+					// App Store entries live in the fleet file, so paths take the ../lib/<fleet>/ form.
+					// Default scripts are left out so re-apply fills the same default.
+					// The store ID keeps names apart from a same-named package or Store title.
+					scriptPrefix := filenamePrefix + "-" + strings.ToLower(version.AdamID) + strings.TrimPrefix(versionFilenamePrefix, filenamePrefix)
+					for _, s := range []struct {
+						key, suffix, def string
+						contents         *string
+					}{
+						{"install_script", "-install", msstore.DefaultInstallScript, version.InstallScript},
+						{"uninstall_script", "-uninstall", msstore.DefaultUninstallScript, version.UninstallScript},
+						{"post_install_script", "-postinstall", "", version.PostInstallScript},
+					} {
+						if s.contents == nil || *s.contents == "" || *s.contents == s.def {
+							continue
+						}
+						fileName := fmt.Sprintf("lib/%s/scripts/%s", teamFilename, scriptPrefix+s.suffix+".ps1")
+						versionSpec[s.key] = map[string]any{"path": "../" + fileName}
+						cmd.FilesToWrite[fileName] = *s.contents
+					}
+					if version.PreInstallQuery != nil && *version.PreInstallQuery != "" {
+						fileName := fmt.Sprintf("lib/%s/queries/%s", teamFilename, scriptPrefix+"-preinstallquery.yml")
+						versionSpec["pre_install_query"] = map[string]any{"path": "../" + fileName}
+						cmd.FilesToWrite[fileName] = []map[string]any{{"query": *version.PreInstallQuery}}
 					}
 				}
 
