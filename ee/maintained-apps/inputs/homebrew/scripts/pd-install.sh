@@ -13,6 +13,28 @@ app_process_running() {
   return 1
 }
 
+attach_dmg() {
+  local major minor
+  IFS=. read -r major minor _ <<< "$(sw_vers -productVersion)"
+  if [[ "$major" -gt 27 || ( "$major" -eq 27 && "$minor" -ge 2 ) ]]; then
+    { yes || true; } | diskutil image attach --plist --readOnly --mountOptions nobrowse --mountPoint "$2" "$1"
+  else
+    { yes || true; } | hdiutil attach -plist -nobrowse -readonly -mountpoint "$2" "$1"
+  fi
+}
+
+detach_dmg() {
+  local mount_point="$1" disk major minor
+  IFS=. read -r major minor _ <<< "$(sw_vers -productVersion)"
+  if [[ "$major" -gt 27 || ( "$major" -eq 27 && "$minor" -ge 2 ) ]]; then
+    disk=$(diskutil info -plist "$mount_point" 2>/dev/null | plutil -extract ParentWholeDisk raw -o - - 2>/dev/null) || disk=""
+    diskutil eject "$mount_point" || { sleep 2; diskutil eject "$mount_point"; } ||
+      { [[ "$disk" =~ ^disk[0-9]+$ ]] && diskutil unmount force "$mount_point" && diskutil eject "$disk"; } || true
+  else
+    hdiutil detach "$mount_point" || { sleep 2; hdiutil detach "$mount_point"; } || hdiutil detach -force "$mount_point" || true
+  fi
+}
+
 app_pids() {
   local bundle_id="$1" uid out pid puid exe
   uid=$(id -u "$2") || return 1
@@ -197,17 +219,17 @@ if [ -z "$DMG_PATH" ]; then
   exit 1
 fi
 MOUNT_POINT=$(mktemp -d /tmp/dmg_mount_XXXXXX)
-yes | hdiutil attach -plist -nobrowse -readonly -mountpoint "$MOUNT_POINT" "$DMG_PATH" || exit 1
+attach_dmg "$DMG_PATH" "$MOUNT_POINT" || exit 1
 APP_BUNDLE=$(find "$MOUNT_POINT" -maxdepth 1 -name "*.app" | head -1)
 if [ -z "$APP_BUNDLE" ]; then
   echo "No .app found inside the Pd DMG" >&2
-  hdiutil detach "$MOUNT_POINT" || { sleep 2; hdiutil detach "$MOUNT_POINT"; } || hdiutil detach -force "$MOUNT_POINT" || true
+  detach_dmg "$MOUNT_POINT"
   exit 1
 fi
 APP_NAME=$(basename "$APP_BUNDLE")
 # copy to the applications folder
 if ! quit_and_track_application 'info.puredata.pd.pd-gui'; then
-  hdiutil detach "$MOUNT_POINT" || { sleep 2; hdiutil detach "$MOUNT_POINT"; } || hdiutil detach -force "$MOUNT_POINT" || true
+  detach_dmg "$MOUNT_POINT"
   exit 1
 fi
 if [ -d "$APPDIR/$APP_NAME" ]; then
@@ -220,8 +242,8 @@ if ! sudo cp -R "$APP_BUNDLE" "$APPDIR"; then
   if [ -d "$TMPDIR/$APP_NAME.bkp" ]; then
     sudo mv "$TMPDIR/$APP_NAME.bkp" "$APPDIR/$APP_NAME"
   fi
-  hdiutil detach "$MOUNT_POINT" || { sleep 2; hdiutil detach "$MOUNT_POINT"; } || hdiutil detach -force "$MOUNT_POINT" || true
+  detach_dmg "$MOUNT_POINT"
   exit 1
 fi
-hdiutil detach "$MOUNT_POINT" || { sleep 2; hdiutil detach "$MOUNT_POINT"; } || hdiutil detach -force "$MOUNT_POINT" || true
+detach_dmg "$MOUNT_POINT"
 relaunch_application 'info.puredata.pd.pd-gui'

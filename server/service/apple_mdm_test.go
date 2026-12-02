@@ -2977,9 +2977,9 @@ func TestGetMDMManualEnrollmentProfileStaticChallenge(t *testing.T) {
 }
 
 func TestCertIsFromNewEnrollment(t *testing.T) {
-	require.False(t, certIsFromNewEnrollment(nil))
-	require.False(t, certIsFromNewEnrollment(&x509.Certificate{Subject: pkix.Name{OrganizationalUnit: []string{"Some Other OU"}}}))
-	require.True(t, certIsFromNewEnrollment(&x509.Certificate{Subject: pkix.Name{OrganizationalUnit: []string{apple_mdm.FleetEnrollmentSubjectOU}}}))
+	require.False(t, apple_mdm.CertIsFromNewEnrollment(nil))
+	require.False(t, apple_mdm.CertIsFromNewEnrollment(&x509.Certificate{Subject: pkix.Name{OrganizationalUnit: []string{"Some Other OU"}}}))
+	require.True(t, apple_mdm.CertIsFromNewEnrollment(&x509.Certificate{Subject: pkix.Name{OrganizationalUnit: []string{apple_mdm.FleetEnrollmentSubjectOU}}}))
 
 	// a bound certificate is decided by its purpose, whatever its OU says
 	for purpose, fresh := range map[fleet.AppleMDMCertPurpose]bool{
@@ -2991,8 +2991,8 @@ func TestCertIsFromNewEnrollment(t *testing.T) {
 		fleet.AppleMDMCertPurposeACMERenewal: false,
 	} {
 		binding := &apple_mdm.AppleMDMCertificateBindingExtension{Purpose: purpose}
-		require.Equal(t, fresh, certIsFromNewEnrollment(newBindingCert(t, binding)), purpose)
-		require.Equal(t, fresh, certIsFromNewEnrollment(newBindingCert(t, binding, apple_mdm.FleetEnrollmentSubjectOU)), purpose)
+		require.Equal(t, fresh, apple_mdm.CertIsFromNewEnrollment(newBindingCert(t, binding)), purpose)
+		require.Equal(t, fresh, apple_mdm.CertIsFromNewEnrollment(newBindingCert(t, binding, apple_mdm.FleetEnrollmentSubjectOU)), purpose)
 	}
 }
 

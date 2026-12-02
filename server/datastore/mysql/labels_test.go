@@ -91,6 +91,7 @@ func TestLabels(t *testing.T) {
 		{"Save", testLabelsSave},
 		{"QueriesForLinuxPlatformLabel", testLabelsQueriesForLinuxPlatformLabel},
 		{"RecordNonExistentQueryLabelExecution", testLabelsRecordNonexistentQueryLabelExecution},
+		{"RecordLabelQueryExecutionsReportsChanges", testRecordLabelQueryExecutionsReportsChanges},
 		{"RecordLabelQueryExecutionsQueryErrorKeepsMembership", testRecordLabelQueryExecutionsQueryErrorKeepsMembership},
 		{"DeleteLabel", testDeleteLabel},
 		{"DeleteLabelMembership", testDeleteLabelMembership},
@@ -114,6 +115,7 @@ func TestLabels(t *testing.T) {
 		{"LabelNamesSharedAcrossFleets", testLabelNamesSharedAcrossFleets},
 		{"ApplyLabelSpecsCannotModifyBuiltInLabel", testApplyLabelSpecsCannotModifyBuiltInLabel},
 		{"ApplyLabelSpecsManualNilHosts", testApplyLabelSpecsManualNilHosts},
+		{"ApplyLabelSpecsIgnoresBlankHostIdentifiers", testApplyLabelSpecsIgnoresBlankHostIdentifiers},
 		{"ListLabelsOrderKeys", testListLabelsOrderKeys},
 		{"LabelMembershipHostIDs", testLabelMembershipHostIDs},
 		{"GetSpecHostsTeamFiltered", testLabelsGetSpecHostsTeamFiltered},
@@ -1441,6 +1443,56 @@ func testLabelsRecordNonexistentQueryLabelExecution(t *testing.T, db *Datastore)
 	require.Nil(t, err)
 
 	require.NoError(t, db.RecordLabelQueryExecutions(context.Background(), h1, map[uint]*bool{99999: ptr.Bool(true)}, time.Now(), false))
+}
+
+func testRecordLabelQueryExecutionsReportsChanges(t *testing.T, db *Datastore) {
+	ctx := t.Context()
+	host, err := db.NewHost(ctx, &fleet.Host{
+		DetailUpdatedAt: time.Now(),
+		LabelUpdatedAt:  time.Now(),
+		PolicyUpdatedAt: time.Now(),
+		SeenTime:        time.Now(),
+		OsqueryHostID:   new("reports-changes"),
+		NodeKey:         new("reports-changes"),
+		UUID:            "reports-changes",
+		Hostname:        "reports-changes.local",
+	})
+	require.NoError(t, err)
+	l1, err := db.NewLabel(ctx, &fleet.Label{Name: "reports changes 1", Query: "SELECT 1"})
+	require.NoError(t, err)
+	l2, err := db.NewLabel(ctx, &fleet.Label{Name: "reports changes 2", Query: "SELECT 2"})
+	require.NoError(t, err)
+
+	steps := []struct {
+		name        string
+		results     map[uint]*bool
+		deferred    bool
+		wantChanged bool
+	}{
+		{"first match is added", map[uint]*bool{l1.ID: new(true), l2.ID: new(false)}, false, true},
+		{"same results again", map[uint]*bool{l1.ID: new(true), l2.ID: new(false)}, false, false},
+		{"existing match only", map[uint]*bool{l1.ID: new(true)}, false, false},
+		{"non-match for a non-member", map[uint]*bool{l2.ID: new(false)}, false, false},
+		{"query error leaves membership", map[uint]*bool{l1.ID: nil}, false, false},
+		{"member stops matching", map[uint]*bool{l1.ID: new(false)}, false, true},
+		{"deferred add", map[uint]*bool{l1.ID: new(true), l2.ID: new(true)}, true, true},
+		{"deferred unchanged", map[uint]*bool{l1.ID: new(true), l2.ID: new(true)}, true, false},
+		{"mixed add and remove", map[uint]*bool{l1.ID: new(false), l2.ID: new(true)}, false, true},
+	}
+	// Each label run happens at a later time; a same-second rewrite would
+	// report a change.
+	runAt := time.Now()
+	for _, step := range steps {
+		runAt = runAt.Add(time.Minute)
+		changed, err := db.RecordLabelQueryExecutionsWithChanges(ctx, host, step.results, runAt, step.deferred)
+		require.NoError(t, err, step.name)
+		require.Equal(t, step.wantChanged, changed, step.name)
+	}
+
+	labels, err := db.ListLabelsForHost(ctx, host.ID)
+	require.NoError(t, err)
+	require.Len(t, labels, 1)
+	require.Equal(t, l2.ID, labels[0].ID)
 }
 
 func testRecordLabelQueryExecutionsQueryErrorKeepsMembership(t *testing.T, db *Datastore) {
@@ -4469,6 +4521,70 @@ func testApplyLabelSpecsWithManualTeamLabels(t *testing.T, ds *Datastore) {
 		require.NoError(t, err)
 		require.Len(t, hosts, 1)
 		require.Equal(t, h1t1.ID, hosts[0].ID)
+	}
+}
+
+func testApplyLabelSpecsIgnoresBlankHostIdentifiers(t *testing.T, ds *Datastore) {
+	ctx := t.Context()
+	teamFilter := fleet.TeamFilter{User: test.UserAdmin}
+
+	t1, err := ds.NewTeam(ctx, &fleet.Team{Name: "team1"})
+	require.NoError(t, err)
+	t2, err := ds.NewTeam(ctx, &fleet.Team{Name: "team2"})
+	require.NoError(t, err)
+
+	newHost := func(name, serial string, teamID *uint) *fleet.Host {
+		h, err := ds.NewHost(ctx, &fleet.Host{
+			OsqueryHostID:  new(name),
+			NodeKey:        new(name),
+			UUID:           "uuid-" + name,
+			Hostname:       name,
+			HardwareSerial: serial,
+			Platform:       "linux",
+			TeamID:         teamID,
+		})
+		require.NoError(t, err)
+		return h
+	}
+	h1 := newHost("h1", "", &t1.ID)
+	newHost("h2", "", &t2.ID)
+	newHost("h3", "", nil)
+	h4 := newHost("h4", "serial-h4", &t1.ID)
+
+	membership := func(name string) []uint {
+		l := labelByName(t, ds, name, teamFilter)
+		require.NotNil(t, l)
+		hosts, err := ds.ListHostsInLabel(ctx, teamFilter, l.ID, fleet.HostListOptions{})
+		require.NoError(t, err)
+		var ids []uint
+		for _, h := range hosts {
+			ids = append(ids, h.ID)
+		}
+		return ids
+	}
+
+	for _, tc := range []struct {
+		name     string
+		teamID   *uint
+		hosts    fleet.HostsSlice
+		expected []uint
+	}{
+		{"global empty", nil, fleet.HostsSlice{""}, nil},
+		{"global whitespace", nil, fleet.HostsSlice{" ", "\t"}, nil},
+		{"global mixed", nil, fleet.HostsSlice{"", h1.UUID, " "}, []uint{h1.ID}},
+		{"team empty", &t1.ID, fleet.HostsSlice{""}, nil},
+		{"team mixed", &t1.ID, fleet.HostsSlice{" ", h4.HardwareSerial}, []uint{h4.ID}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			err := ds.ApplyLabelSpecs(ctx, []*fleet.LabelSpec{{
+				Name:                "blank " + tc.name,
+				LabelMembershipType: fleet.LabelMembershipTypeManual,
+				Hosts:               tc.hosts,
+				TeamID:              tc.teamID,
+			}})
+			require.NoError(t, err)
+			assert.ElementsMatch(t, tc.expected, membership("blank "+tc.name))
+		})
 	}
 }
 
