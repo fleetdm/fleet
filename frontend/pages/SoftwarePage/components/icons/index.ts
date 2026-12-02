@@ -454,6 +454,7 @@ import GitHubDesktop from "./png/GitHubDesktop.png";
 import Gitify from "./png/Gitify.png";
 import GitKraken from "./png/GitKraken.png";
 import GitupApp from "./png/GitupApp.png";
+import Glean from "./png/Glean.png";
 import Glyphs from "./png/Glyphs.png";
 import Gnupg from "./png/Gnupg.png";
 import Go2Shell from "./png/Go2Shell.png";
@@ -593,6 +594,7 @@ import LenovoDockManager from "./png/LenovoDockManager.png";
 import LenovoSuhelper from "./png/LenovoSuhelper.png";
 import LenovoSystemUpdate from "./png/LenovoSystemUpdate.png";
 import Lens from "./png/Lens.png";
+import LevelScreenRecorder from "./png/LevelScreenRecorder.png";
 import LibreOffice from "./png/LibreOffice.png";
 import Lightburn from "./png/Lightburn.png";
 import Linear from "./png/Linear.png";
@@ -658,6 +660,7 @@ import MerlinProject from "./png/MerlinProject.png";
 import Microsoft365Copilot from "./png/Microsoft365Copilot.png";
 import MicrosoftAutoUpdate from "./png/MicrosoftAutoUpdate.png";
 import MicrosoftAzureStorageExplorer from "./png/MicrosoftAzureStorageExplorer.png";
+import MicrosoftCopilot from "./png/MicrosoftCopilot.png";
 import MicrosoftDefender from "./png/MicrosoftDefender.png";
 import MicrosoftDotnetRuntime from "./png/MicrosoftDotnetRuntime.png";
 import MicrosoftEdge from "./png/MicrosoftEdge.png";
@@ -807,6 +810,7 @@ import PlexMediaServer from "./png/PlexMediaServer.png";
 import PlisteditPro from "./png/PlisteditPro.png";
 import Plugdata from "./png/Plugdata.png";
 import PodmanDesktop from "./png/PodmanDesktop.png";
+import PolyStudio from "./png/PolyStudio.png";
 import Popchar from "./png/Popchar.png";
 import Popclip from "./png/Popclip.png";
 import Popsql from "./png/Popsql.png";
@@ -1644,6 +1648,7 @@ export const SOFTWARE_NAME_TO_ICON_MAP = {
   gitify: Gitify,
   gitkraken: GitKraken,
   gitup: GitupApp,
+  glean: Glean,
   glyphs: Glyphs,
   "gnu privacy guard": Gnupg,
   go: Go,
@@ -1677,6 +1682,7 @@ export const SOFTWARE_NAME_TO_ICON_MAP = {
   grepwin: Grepwin,
   grids: Grids,
   "grok bot": GrokBot,
+  "grok build": Cursor,
   "groove omnidialer": GrooveOmniDialer,
   hammerspoon: Hammerspoon,
   handbrake: HandbrakeApp,
@@ -1789,6 +1795,7 @@ export const SOFTWARE_NAME_TO_ICON_MAP = {
   "lenovo suhelper": LenovoSuhelper,
   "lenovo system update": LenovoSystemUpdate,
   lens: Lens,
+  "level screen recorder": LevelScreenRecorder,
   libreoffice: LibreOffice,
   lightburn: Lightburn,
   linear: Linear,
@@ -1857,6 +1864,7 @@ export const SOFTWARE_NAME_TO_ICON_MAP = {
   "microsoft auto update": MicrosoftAutoUpdate,
   "microsoft autoupdate": MicrosoftAutoUpdate,
   "microsoft azure storage explorer": MicrosoftAzureStorageExplorer,
+  "microsoft copilot": MicrosoftCopilot,
   "microsoft defender": MicrosoftDefender,
   "microsoft edge": Edge,
   "microsoft excel": Excel,
@@ -2020,6 +2028,7 @@ export const SOFTWARE_NAME_TO_ICON_MAP = {
   "plistedit pro": PlisteditPro,
   plugdata: Plugdata,
   "podman desktop": PodmanDesktop,
+  "poly studio": PolyStudio,
   "popchar x": Popchar,
   popclip: Popclip,
   popsql: Popsql,
@@ -2418,6 +2427,8 @@ export const PLATFORM_NAME_TO_ICON_MAP = {
   chrome: ChromeOS,
   ios: iOS,
   ipados: iPadOS,
+  // TODO: swap for a dedicated tvOS glyph when design provides one.
+  tvos: MacOS,
   android: AndroidOS,
 } as const;
 
@@ -2436,6 +2447,7 @@ export const SOFTWARE_SOURCE_TO_ICON_MAP = {
   apps: MacOS,
   ios_apps: MacOS,
   ipados_apps: MacOS,
+  tvos_apps: MacOS,
   programs: WindowsOS,
   android_apps: AndroidOS,
   chrome_extensions: Extension,

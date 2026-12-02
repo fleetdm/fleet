@@ -10503,7 +10503,6 @@ For self-service profiles, the counts include only hosts that opted in. Hosts th
 - [Create setup experience script](#create-setup-experience-script)
 - [Get or download setup experience script](#get-or-download-setup-experience-script)
 - [Delete setup experience script](#delete-setup-experience-script)
-- [Update managed local account](#update-managed-local-account)
 
 
 
@@ -11357,42 +11356,6 @@ Delete a script that will automatically run during macOS setup.
 ##### Default response
 
 `Status: 200`
-
-### Update managed local account
-
-((Admin)) ((Maintainer)) ((GitOps))
-
-_Available in Fleet Premium_
-
-Edit managed local account enforcement settings for eligible hosts.
-
-`POST /api/v1/fleet/managed_local_account`
-
-#### Parameters
-
-| Name                                 | Type    | In    | Description                                                                          |
-| ------------------------------------ | ------  | ----  | -------------------------------------------------------------------------------------|
-| fleet_id                             | integer | body  | The fleet ID to apply the settings to. If omitted, settings apply to unassigned hosts.|
-| enable_managed_local_account         | boolean | body  | _Available in Fleet Premium._ During Setup experience, a managed local account will be created on eligible hosts if set to true. |
-| end_user_local_account_type          | string  | body  | Specifies the type of local end user account created. (Default: `"admin"`) `enable_managed_local_account` must be true. |
-
-#### Example
-
-`POST /api/v1/fleet/managed_local_account`
-
-##### Request body
-
-```json
-{
-  "fleet_id": 3,
-  "enable_managed_local_account": true,
-  "end_user_local_account_type": "admin"
-}
-```
-
-##### Default response
-
-`Status: 204`
 
 ---
 
@@ -20714,7 +20677,7 @@ Creates an API-only user that does not have access to the UI.
 | name    | string  | body | The display name for the API-only user. |                                         
 | global_role | string | body | The role assigned to the user. If `global_role` is specified, `fleets` cannot be specified. For more information, see [manage access](https://fleetdm.com/docs/using-fleet/manage-access). |
 | fleets      | array   | body | _Available in Fleet Premium_. The fleets and respective roles assigned to the user. Should contain an array of objects in which each object includes the fleet's `id` and the user's `role` on each fleet. If `fleets` is specified, `global_role` cannot be specified. For more information, see [manage access](https://fleetdm.com/docs/using-fleet/manage-access). |
-| api_endpoints | array   | body | _Available in Fleet Premium_. A list of `id`s of API endpoints this user will have access to. For available endpoints, see [List API endpoints for API-only user permissions](#list-api-endpoints-for-api-only-user-permissions). |
+| api_endpoints | array   | body | _Available in Fleet Premium_. The API endpoints this user will have access to. Should contain an array of objects in which each object includes the endpoint's `method` and `path`. For available endpoints, see [List API endpoints for API-only user permissions](#list-api-endpoints-for-api-only-user-permissions). Omit to give the user access to all API endpoints. An empty array isn't allowed. |
 
 If `api_endpoints` is specified, these do not grant additional permissions otherwise forbidden by the user's `role`.
 
@@ -20738,7 +20701,12 @@ If `api_endpoints` is specified, these do not grant additional permissions other
       "role": "maintainer"
     }
   ], 
-  "api_endpoints": [1,5,7,32]
+  "api_endpoints": [
+    {
+      "method": "GET",
+      "path": "/api/v1/fleet/hosts/:id"
+    }
+  ]
 }
 ```
 
@@ -20771,7 +20739,12 @@ If `api_endpoints` is specified, these do not grant additional permissions other
         "role": "maintainer"
       }
     ], 
-    "api_endpoints": [1,5,7,32]
+    "api_endpoints": [
+      {
+        "method": "GET",
+        "path": "/api/v1/fleet/hosts/:id"
+      }
+    ]
   },
   "token": "{API key}"
 }

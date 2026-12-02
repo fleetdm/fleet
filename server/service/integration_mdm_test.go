@@ -1414,8 +1414,11 @@ func (s *integrationMDMTestSuite) createAppleMobileHostThenEnrollMDM(platform st
 	t := s.T()
 
 	model := "iPhone14,6"
-	if platform == "ipados" {
+	switch platform {
+	case "ipados":
 		model = "iPad13,18"
+	case "tvos":
+		model = "AppleTV14,1"
 	}
 
 	// create a host with minimal information and the serial, no uuid/osquery id
@@ -1504,7 +1507,7 @@ func enrollWindowsHostInMDMViaOrbit(t *testing.T, host *fleet.Host, ds fleet.Dat
 	mdmDevice := mdmtest.NewTestMDMClientWindowsProgramatic(fleetServerURL, *host.OrbitNodeKey)
 	err := mdmDevice.Enroll()
 	require.NoError(t, err)
-	_, err = ds.UpdateMDMWindowsEnrollmentsHostUUID(context.Background(), host.UUID, mdmDevice.DeviceID)
+	_, err = ds.UpdateMDMWindowsEnrollmentsHostUUID(t.Context(), host.ID, host.UUID, mdmDevice.DeviceID)
 	require.NoError(t, err)
 	err = ds.SetOrUpdateMDMData(context.Background(), host.ID, false, true, fleetServerURL, false, fleet.WellKnownMDMFleet, "", fleet.PersonalEnrollmentTypeNone)
 	require.NoError(t, err)

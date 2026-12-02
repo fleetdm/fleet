@@ -12,7 +12,6 @@
   // inline from a container-width observer so it tracks the sibling
   // checkerboard's cell-grid height as the card resizes.
   &__chart-container {
-    min-height: 250px;
     display: flex;
     align-items: center;
     justify-content: center;

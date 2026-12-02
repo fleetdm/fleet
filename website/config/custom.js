@@ -42,16 +42,6 @@ module.exports.custom = {
 
   /**************************************************************************
   *                                                                         *
-  * How many requests each Fleet Free registration can make to the          *
-  * configuration profile generator in a UTC calendar month.  Fleet         *
-  * Premium is not limited.                                                 *
-  *                                                                         *
-  **************************************************************************/
-  profileGeneratorMonthlyProfileLimit: 15,
-  profileGeneratorMonthlyNameAndDescriptionLimit: 45,
-
-  /**************************************************************************
-  *                                                                         *
   * Automated email configuration                                           *
   *                                                                         *
   * Sandbox Sendgrid credentials for use during development, as well as any *
@@ -133,8 +123,9 @@ module.exports.custom = {
     'tools/api': 'lukeheath', //« Scripts used to interact with the Fleet API
 
     // ⚗️ Reference, config surface, built-in queries, API, and other documentation
-    // 'docs/Using-Fleet/REST-API.md': '',              // « Covered in CODEOWNERS (2023-07-22)
-    // 'docs/Contributing/reference/api-for-contributors.md': '', // « Covered in CODEOWNERS (2023-07-22)
+    'docs/Configuration': 'noahtalerman', //« Interim API design DRI. Not a required reviewer (no CODEOWNERS entry), so anyone at Fleet can approve.
+    'docs/API/rest-api.md': 'noahtalerman', //« Interim API design DRI. Not a required reviewer.
+    'docs/Contributing/reference/api-for-contributors.md': 'noahtalerman', //« Interim API design DRI. Required reviewers are the /docs/Contributing owners in CODEOWNERS.
     'schema': 'noahtalerman',                               // Data tables (osquery/fleetd schema) documentation
     'docs/01-Using-Fleet/standard-query-library/standard-query-library.yml': 'noahtalerman', //« Built-in queries
     'docs/get-started/faq': 'zayhanlon',
@@ -192,7 +183,7 @@ module.exports.custom = {
     'handbook/finance': 'rfoo2015',
     'handbook/people': 'ireedy',
     'handbook/it': 'allenhouchins',
-    'handbook/sales': 'sampfluger88',
+    'handbook/sales': 'chazmac6',
     'handbook/customer-success': 'zayhanlon',
     'handbook/marketing': 'ireedy',
     'handbook/ceo': 'mikermcneil',
@@ -202,7 +193,7 @@ module.exports.custom = {
     'handbook/company/communications.md': 'ireedy',
     'handbook/company/leadership.md': 'mikermcneil',
     'handbook/it/security.md': 'allenhouchins',
-    'handbook/company/go-to-market-operations.md': 'sampfluger88',
+    'handbook/company/go-to-market-operations.md': 'eashaw',
     'handbook/company/brand.md': 'mike-j-thomas',
 
     // 🫧 Other brandfronts
@@ -289,8 +280,8 @@ module.exports.custom = {
     'website/config/policies.js': ['eashaw', 'mikermcneil'],// (for adding new pages and managing permissions)
     'website/api/controllers': ['eashaw', 'mike-j-thomas'],
     'website/api/controllers/landing-pages': ['eashaw', 'mike-j-thomas', 'thomcrowe'],
-    'website/api/controllers/webhooks/receive-from-clay.js': ['sampfluger88'],
-    'website/api/helpers/salesforce': ['sampfluger88'],
+    'website/api/controllers/webhooks/receive-from-clay.js': ['eashaw','sampfluger88'],
+    'website/api/helpers/salesforce': ['eashaw','sampfluger88'],
 
     // 🫧 Vulnerability dashboard
     'ee/vulnerability-dashboard': ['eashaw', 'mikermcneil'],// (catch-all)
@@ -386,7 +377,7 @@ module.exports.custom = {
     '.github/ISSUE_TEMPLATE/fasttrack.md': ['zayhanlon', 'ireedy', 'ddribeiro', 'mikermcneil'],
 
     // GTM
-    'go-to-market': ['sampfluger88'],
+    'go-to-market': ['eashaw','sampfluger88'],
 
     // Repo automation and change control settings
     'CODEOWNERS': ['mikermcneil', 'sampfluger88', 'lukeheath', 'ireedy'], // (« for changing who reviews is automatically requested from for given paths)

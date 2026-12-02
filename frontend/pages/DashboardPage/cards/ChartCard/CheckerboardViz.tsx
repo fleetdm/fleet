@@ -455,23 +455,27 @@ const CheckerboardViz = ({
               className={`${baseClass}__legend-swatch ${baseClass}__cell--level-0`}
             />
             <span className={`${baseClass}__legend-label`}>Less</span>
-            {[1, 2, 3, 4, 5].map((level) => (
-              <span
-                key={level}
-                className={`${baseClass}__legend-swatch ${baseClass}__cell--level-${level}`}
-              />
-            ))}
+            <span className={`${baseClass}__legend-swatches`}>
+              {[1, 2, 3, 4, 5].map((level) => (
+                <span
+                  key={level}
+                  className={`${baseClass}__legend-swatch ${baseClass}__cell--level-${level}`}
+                />
+              ))}
+            </span>
             <span className={`${baseClass}__legend-label`}>More</span>
           </>
         ) : (
           <>
             <span className={`${baseClass}__legend-label`}>Offline</span>
-            <span
-              className={`${baseClass}__legend-swatch ${baseClass}__cell--level-0`}
-            />
-            <span
-              className={`${baseClass}__legend-swatch ${baseClass}__cell--level-5`}
-            />
+            <span className={`${baseClass}__legend-swatches`}>
+              <span
+                className={`${baseClass}__legend-swatch ${baseClass}__cell--level-0`}
+              />
+              <span
+                className={`${baseClass}__legend-swatch ${baseClass}__cell--level-5`}
+              />
+            </span>
             <span className={`${baseClass}__legend-label`}>Online</span>
           </>
         )}

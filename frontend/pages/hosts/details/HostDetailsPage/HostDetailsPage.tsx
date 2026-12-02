@@ -80,6 +80,7 @@ import {
   isAppleDevice,
   isMacOS,
   isAndroid,
+  isAppleMdmOnlyPlatform,
   isIPadOrIPhone,
   isLinuxLike,
   isWindows,
@@ -209,6 +210,7 @@ const fullWidthCardClass = `${baseClass}__card--full-width`;
 const tripleHeightCardClass = `${baseClass}__card--triple-height`;
 
 export const REFETCH_HOST_DETAILS_POLLING_INTERVAL = 2000; // 2 seconds
+export const REFETCH_HOST_DETAILS_TIMEOUT = 60000; // 60 seconds
 const ANDROID_SW_INSTALL_LEARN_MORE_LINK =
   "https://fleetdm.com/learn-more-about/install-google-play-apps";
 const NIXOS_PACKAGE_MANAGEMENT_LINK =
@@ -263,6 +265,30 @@ export const getMDMCommandsToggleLocalState = (): boolean =>
 
 export const setMDMCommandsToggleLocalState = (show: boolean): void => {
   local.setItem(SHOW_MDM_COMMANDS_STORAGE_KEY, show ? "true" : "false");
+};
+
+const refetchTimedOutStorageKey = (hostId: number) =>
+  `fleet:host-refetch-timed-out:${hostId}`;
+
+const hasRefetchTimedOut = (hostId: number): boolean => {
+  try {
+    return sessionStorage.getItem(refetchTimedOutStorageKey(hostId)) !== null;
+  } catch {
+    // If sessionStorage is unavailable for some reason, assume the refetch has not timed out.
+    return false;
+  }
+};
+
+const setRefetchTimedOut = (hostId: number, timedOut: boolean): void => {
+  try {
+    if (timedOut) {
+      sessionStorage.setItem(refetchTimedOutStorageKey(hostId), "true");
+    } else {
+      sessionStorage.removeItem(refetchTimedOutStorageKey(hostId));
+    }
+  } catch {
+    // Nothing to do.
+  }
 };
 
 interface IHostDetailsProps {
@@ -457,10 +483,6 @@ const HostDetailsPage = ({
   // Holds the pending next-poll timer so a focus-triggered re-entry into
   // `onSuccess` can replace it instead of stacking a second loop.
   const pollingTimerRef = useRef<NodeJS.Timeout | null>(null);
-  // Last hostId whose refetch cycle timed out. Blocks the focus-triggered
-  // "timer just started" branch from restarting a cycle on a stale server
-  // `refetch_requested: true` after give-up.
-  const timedOutHostIdRef = useRef<number | null>(null);
   const [showRefetchSpinner, setShowRefetchSpinner] = useState(false);
   const [usersState, setUsersState] = useState<{ username: string }[]>([]);
   const [usersSearchString, setUsersSearchString] = useState("");
@@ -637,22 +659,15 @@ const HostDetailsPage = ({
       retry: false,
       select: (data: IHostResponse) => data.host,
       onSuccess: (returnedHost) => {
-        // Server flipped THIS host's refetch_requested back to false, so a prior
-        // timeout for this host is no longer "sticky". Scope the clear to the
-        // current host so navigating A (timed out) -> B -> A doesn't forget A's
-        // timeout and restart its cycle.
-        if (
-          !returnedHost.refetch_requested &&
-          timedOutHostIdRef.current === hostIdFromURL
-        ) {
-          timedOutHostIdRef.current = null;
+        // The host responded, so a prior timeout for it is no longer sticky.
+        if (!returnedHost.refetch_requested) {
+          setRefetchTimedOut(hostIdFromURL, false);
         }
         // If this host's previous refetch cycle gave up and the server still reports
         // refetch_requested: true (common with slow hosts), skip the restart path so a
-        // focus-triggered re-entry doesn't open a fresh 60s window + repeat toast.
+        // focus refetch, remount, or reload doesn't open a fresh 60s window + repeat toast.
         const alreadyTimedOut =
-          timedOutHostIdRef.current === hostIdFromURL &&
-          refetchStartTime === null;
+          hasRefetchTimedOut(hostIdFromURL) && refetchStartTime === null;
         // If API returns refetch_requested: true,
         // only set timer if *not* already set!
         // Pending hosts carry the flag from the moment they're created, so ignore it unless the host has enrolled and
@@ -685,17 +700,17 @@ const HostDetailsPage = ({
               // Timer just started - poll again after interval!
               if (
                 returnedHost.status === "online" ||
-                isIPadOrIPhone(returnedHost.platform)
+                isAppleMdmOnlyPlatform(returnedHost.platform)
               ) {
                 scheduleNextPoll();
               } else {
                 resetHostRefetchStates();
               }
-            } else if (totalElapsedTime < 60000) {
+            } else if (totalElapsedTime < REFETCH_HOST_DETAILS_TIMEOUT) {
               // Timer running, still inside poll window
               if (
                 returnedHost.status === "online" ||
-                isIPadOrIPhone(returnedHost.platform)
+                isAppleMdmOnlyPlatform(returnedHost.platform)
               ) {
                 scheduleNextPoll();
               } else {
@@ -713,7 +728,7 @@ const HostDetailsPage = ({
                   `Refetch sent but vitals are taking longer than expected to load. You’ll see an update when the host responds.`
                 );
               }
-              timedOutHostIdRef.current = hostIdFromURL;
+              setRefetchTimedOut(hostIdFromURL, true);
               resetHostRefetchStates();
             }
           }
@@ -1090,7 +1105,7 @@ const HostDetailsPage = ({
 
       try {
         await hostAPI.refetch(host).then(() => {
-          timedOutHostIdRef.current = null;
+          setRefetchTimedOut(hostIdFromURL, false);
           setRefetchStart({
             hostId: hostIdFromURL,
             at: Date.now(),
@@ -1658,15 +1673,18 @@ const HostDetailsPage = ({
 
   const isMacOSHost = isMacOS(host.platform);
   const isIosOrIpadosHost = isIPadOrIPhone(host.platform);
+  const isMdmOnlyAppleHost = isAppleMdmOnlyPlatform(host.platform);
   const isAndroidHost = isAndroid(host.platform);
   const isWindowsHost = isWindows(host.platform);
   const isLinuxHost = isLinuxLike(host.platform);
   const isAppleDeviceHost = isAppleDevice(host.platform);
   const isChromeOsHost = host?.platform === "chrome";
 
+  // Reports and policies both need osquery, which the MDM-only Apple platforms
+  // and Android don't have.
   const showReportsTab =
-    !isIosOrIpadosHost && !isAndroidHost && !isChromeOsHost;
-  const showPoliciesTab = !isIosOrIpadosHost && !isAndroidHost;
+    !isMdmOnlyAppleHost && !isAndroidHost && !isChromeOsHost;
+  const showPoliciesTab = !isMdmOnlyAppleHost && !isAndroidHost;
 
   const failedControlsCount = countFailedControls(controls);
 
@@ -1862,8 +1880,8 @@ const HostDetailsPage = ({
     host.platform
   );
   const showReportsEmptyState = host.mdm?.enrollment_status === "Pending";
-  const showAgentOptionsCard = !isIosOrIpadosHost && !isAndroidHost;
-  const showLocalUserAccountsCard = !isIosOrIpadosHost && !isAndroidHost;
+  const showAgentOptionsCard = !isMdmOnlyAppleHost && !isAndroidHost;
+  const showLocalUserAccountsCard = !isMdmOnlyAppleHost && !isAndroidHost;
   const showCertificatesCard =
     (isAppleDeviceHost || isWindowsHost) &&
     (isErrorHostCertificates || !!hostCertificates?.certificates.length);

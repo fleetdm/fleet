@@ -23,6 +23,7 @@ import (
 	"github.com/fleetdm/fleet/v4/pkg/spec"
 	"github.com/fleetdm/fleet/v4/server/fleet"
 	maintained_apps "github.com/fleetdm/fleet/v4/server/mdm/maintainedapps"
+	"github.com/fleetdm/fleet/v4/server/ptr"
 	"github.com/fleetdm/fleet/v4/server/service"
 	"github.com/ghodss/yaml"
 	"github.com/urfave/cli/v2"
@@ -548,6 +549,7 @@ func (cmd *GenerateGitopsCommand) Run() error {
 			MacOSUpdates:               cmd.AppConfig.MDM.MacOSUpdates,
 			IOSUpdates:                 cmd.AppConfig.MDM.IOSUpdates,
 			IPadOSUpdates:              cmd.AppConfig.MDM.IPadOSUpdates,
+			TvOSUpdates:                cmd.AppConfig.MDM.TvOSUpdates,
 			WindowsUpdates:             cmd.AppConfig.MDM.WindowsUpdates,
 			MacOSSetup:                 cmd.AppConfig.MDM.MacOSSetup,
 			WindowsSettings:            cmd.AppConfig.MDM.WindowsSettings,
@@ -1775,6 +1777,7 @@ func (cmd *GenerateGitopsCommand) generateControls(teamId *uint, teamName string
 			result[jsonFieldName(mdmT, "MacOSUpdates")] = teamMdm.MacOSUpdates
 			result[jsonFieldName(mdmT, "IOSUpdates")] = teamMdm.IOSUpdates
 			result[jsonFieldName(mdmT, "IPadOSUpdates")] = teamMdm.IPadOSUpdates
+			result[jsonFieldName(mdmT, "TvOSUpdates")] = teamMdm.TvOSUpdates
 			result[jsonFieldName(mdmT, "WindowsUpdates")] = teamMdm.WindowsUpdates
 
 			macosSettings[jsonFieldName(macosSettingsT, "EnableDiskEncryption")] = teamMdm.MacOSSettings.EnableDiskEncryption.Value
@@ -2297,9 +2300,19 @@ func (r *fmaSlugResolver) resolve(fmaID uint) (string, error) {
 	return r.byID[fmaID], nil
 }
 
+// inHouseAppKey identifies the .ipa an in-house app title came from. An iOS
+// .ipa has an iOS and an iPadOS title. A tvOS .ipa is a different archive with
+// one title, and it can have the same bundle identifier as the iOS one.
+func inHouseAppKey(bundleIdentifier *string, platform string) string {
+	if platform == string(fleet.TVOSPlatform) {
+		return ptr.ValOrZero(bundleIdentifier) + "\x00" + platform
+	}
+	return ptr.ValOrZero(bundleIdentifier)
+}
+
 // isDuplicateInHouseApp returns true if this in-house app (.ipa) has already
-// been seen, tracking by filename. In-house apps generate two software titles
-// (one for iOS, one for iPadOS) so we deduplicate them.
+// been seen. An iOS in-house app generates two software titles (one for iOS,
+// one for iPadOS) so we deduplicate them.
 func isDuplicateInHouseApp(sw fleet.SoftwareTitleListResult, seen map[string]struct{}) bool {
 	if len(sw.Packages) == 0 {
 		return false
@@ -2307,10 +2320,11 @@ func isDuplicateInHouseApp(sw fleet.SoftwareTitleListResult, seen map[string]str
 	if filepath.Ext(sw.Packages[0].Name) != ".ipa" {
 		return false
 	}
-	if _, ok := seen[sw.Packages[0].Name]; ok {
+	key := inHouseAppKey(sw.BundleIdentifier, sw.Packages[0].Platform)
+	if _, ok := seen[key]; ok {
 		return true
 	}
-	seen[sw.Packages[0].Name] = struct{}{}
+	seen[key] = struct{}{}
 	return false
 }
 
@@ -2545,21 +2559,22 @@ func (cmd *GenerateGitopsCommand) generateSoftware(filePath string, teamID uint,
 
 	// Fill in InstallDuringSetup for software, as that information is only available
 	// from the setup experience endpoint
-	platforms := "macos,windows,linux,ios,ipados,android"
+	platforms := "macos,windows,linux,ios,ipados,tvos,android"
 	setupSoftware, err := cmd.Client.GetSetupExperienceSoftware(platforms, teamID)
 	if err != nil {
 		fmt.Fprintf(cmd.CLI.App.ErrWriter, "Error getting setup software: %s\n", err)
 		return nil, err
 	}
 	// Each .ipa produces one title per platform but is deduplicated to a single
-	// YAML entry below, so collect its selections keyed by filename and emit
+	// YAML entry below, so collect its selections keyed by archive and emit
 	// them as setup_experience_platform instead of the setup_experience boolean.
-	inHouseSetupPlatformsByFilename := make(map[string][]string)
+	inHouseSetupPlatformsByApp := make(map[string][]string)
 	for _, software := range setupSoftware {
 		if len(software.Packages) > 0 && software.Packages[0].InstallDuringSetup != nil && *software.Packages[0].InstallDuringSetup {
 			pkg := software.Packages[0]
 			if filepath.Ext(pkg.Name) == ".ipa" {
-				inHouseSetupPlatformsByFilename[pkg.Name] = append(inHouseSetupPlatformsByFilename[pkg.Name], pkg.Platform)
+				key := inHouseAppKey(software.BundleIdentifier, pkg.Platform)
+				inHouseSetupPlatformsByApp[key] = append(inHouseSetupPlatformsByApp[key], pkg.Platform)
 			} else {
 				setupSoftwareBySoftwareTitle[software.ID] = struct{}{}
 			}
@@ -2604,6 +2619,7 @@ func (cmd *GenerateGitopsCommand) generateSoftware(filePath string, teamID uint,
 	appStoreApps := make([]map[string]any, 0)
 	fmas := make([]map[string]any, 0)
 	dedupeInHouseApps := make(map[string]struct{})
+	takenFilenamePrefixes := make(map[string]bool)
 	slugResolver := &fmaSlugResolver{client: cmd.Client, teamID: teamID}
 	for _, sw := range software {
 		if isDuplicateInHouseApp(sw, dedupeInHouseApps) {
@@ -2663,7 +2679,7 @@ func (cmd *GenerateGitopsCommand) generateSoftware(filePath string, teamID uint,
 
 		if len(softwareTitle.Packages) > 0 {
 			firstPackage := &softwareTitle.Packages[0]
-			filenamePrefix := generateFilename(sw.Name) + "-" + firstPackage.Platform
+			filenamePrefix := uniqueFilename(generateFilename(sw.Name)+"-"+firstPackage.Platform, takenFilenamePrefixes)
 			scriptExtension := scriptExtensionForPlatform(firstPackage.Platform)
 
 			var fmaInstallScriptModified, fmaUninstallScriptModified bool
@@ -2796,7 +2812,7 @@ func (cmd *GenerateGitopsCommand) generateSoftware(filePath string, teamID uint,
 
 		if len(softwareTitle.AppStoreApps) > 0 {
 			firstAppStoreApp := softwareTitle.AppStoreApps[0]
-			filenamePrefix := generateFilename(sw.Name) + "-" + string(firstAppStoreApp.Platform)
+			filenamePrefix := uniqueFilename(generateFilename(sw.Name)+"-"+string(firstAppStoreApp.Platform), takenFilenamePrefixes)
 			softwareSpec["platform"] = firstAppStoreApp.Platform
 
 			if tok := firstAppStoreApp.VPPToken; tok != nil && firstAppStoreApp.Platform != fleet.AndroidPlatform {
@@ -2847,6 +2863,7 @@ func (cmd *GenerateGitopsCommand) generateSoftware(filePath string, teamID uint,
 						versionFilenamePrefix += fmt.Sprintf("-%d", version.VPPAppsTeamsID)
 					}
 					usedVersionFilenamePrefixes[versionFilenamePrefix] = struct{}{}
+					versionFilenamePrefix = uniqueFilename(versionFilenamePrefix, takenFilenamePrefixes)
 				}
 
 				if version.SelfService {
@@ -2866,8 +2883,8 @@ func (cmd *GenerateGitopsCommand) generateSoftware(filePath string, teamID uint,
 				if config != nil && !slices.Equal(config, json.RawMessage("{}")) {
 					// all per-team software-related artifacts are generated in lib/{team}/software
 					switch version.Platform {
-					case fleet.IOSPlatform, fleet.IPadOSPlatform:
-						// iOS/iPadOS configuration is returned as a JSON-encoded
+					case fleet.IOSPlatform, fleet.IPadOSPlatform, fleet.TVOSPlatform:
+						// iOS/iPadOS/tvOS configuration is returned as a JSON-encoded
 						// string of XML; unwrap and write the raw XML.
 						var xmlStr string
 						if err := json.Unmarshal(config, &xmlStr); err != nil {
@@ -2902,7 +2919,7 @@ func (cmd *GenerateGitopsCommand) generateSoftware(filePath string, teamID uint,
 				// export auto-update schedule settings for iOS/iPadOS VPP apps when present.
 				// only VPP apps (those with an AdamID) support auto-update schedules.
 				if version.AutoUpdateEnabled != nil || version.AutoUpdateStartTime != nil || version.AutoUpdateEndTime != nil {
-					if (version.Platform == fleet.IOSPlatform || version.Platform == fleet.IPadOSPlatform) && version.AdamID != "" {
+					if fleet.IsAppleMDMOnlyPlatform(string(version.Platform)) && version.AdamID != "" {
 						if version.AutoUpdateEnabled != nil {
 							versionSpec["auto_update_enabled"] = *version.AutoUpdateEnabled
 						}
@@ -2934,7 +2951,8 @@ func (cmd *GenerateGitopsCommand) generateSoftware(filePath string, teamID uint,
 			// Never set together with the cross-selection emission above: .ipa
 			// titles can't be cross-selected because the setup experience listing
 			// excludes them for any non-mobile target platform.
-			if inHousePlatforms, ok := inHouseSetupPlatformsByFilename[sp.Name]; ok && len(inHousePlatforms) > 0 {
+			inHousePlatforms, ok := inHouseSetupPlatformsByApp[inHouseAppKey(softwareTitle.BundleIdentifier, sp.Platform)]
+			if ok && filepath.Ext(sp.Name) == ".ipa" && len(inHousePlatforms) > 0 {
 				slices.Sort(inHousePlatforms)
 				softwareSpec["setup_experience_platform"] = strings.Join(inHousePlatforms, ",")
 			}

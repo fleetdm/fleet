@@ -121,12 +121,14 @@ func testMDMCommands(t *testing.T, ds *Datastore) {
 		MDMEnrollClientVersion: "10.0.19045.2965",
 		MDMNotInOOBE:           false,
 		HostUUID:               windowsH.UUID,
+		LinkedHostID:           &windowsH.ID,
 	}
 	err = ds.MDMWindowsInsertEnrolledDevice(ctx, windowsEnrollment)
 	require.NoError(t, err)
 	windowsEnrollment.ID = mdmWindowsEnrollmentIDByHardwareID(ctx, t, ds, windowsEnrollment.MDMHardwareID)
 	_, err = ds.UpdateMDMWindowsEnrollmentsHostUUID(
 		ctx,
+		windowsH.ID,
 		windowsEnrollment.HostUUID,
 		windowsEnrollment.MDMDeviceID,
 	)
@@ -455,7 +457,7 @@ func testMDMCommands(t *testing.T, ds *Datastore) {
 		},
 	)
 	require.Error(t, err)
-	require.ErrorContains(t, err, `"command_status" filter is only available for macOS, iOS, iPadOS, and Android hosts`)
+	require.ErrorContains(t, err, `"command_status" filter is only available for macOS, iOS, iPadOS, tvOS, and Android hosts`)
 	require.Nil(t, cmds)
 	require.Nil(t, total)
 
@@ -4068,6 +4070,7 @@ func testMDMProfilesSummaryAndHostFilters(t *testing.T, ds *Datastore) {
 				MDMEnrollClientVersion: "10.0.19045.2965",
 				MDMNotInOOBE:           false,
 				HostUUID:               h.UUID,
+				LinkedHostID:           &h.ID,
 			}
 			err = ds.MDMWindowsInsertEnrolledDevice(ctx, windowsEnrollment)
 			require.NoError(t, err)
@@ -4330,6 +4333,7 @@ func testAreHostsConnectedToFleetMDM(t *testing.T, ds *Datastore) {
 		MDMEnrollClientVersion: "10.0.19045.2965",
 		MDMNotInOOBE:           false,
 		HostUUID:               connectedWin.UUID,
+		LinkedHostID:           &connectedWin.ID,
 	}
 	err = ds.MDMWindowsInsertEnrolledDevice(ctx, windowsEnrollment)
 	require.NoError(t, err)
@@ -4356,6 +4360,7 @@ func testAreHostsConnectedToFleetMDM(t *testing.T, ds *Datastore) {
 		MDMEnrollClientVersion: "10.0.19045.2965",
 		MDMNotInOOBE:           false,
 		HostUUID:               disconnectedWithoutCheckoutWin.UUID,
+		LinkedHostID:           &disconnectedWithoutCheckoutWin.ID,
 	}
 	err = ds.MDMWindowsInsertEnrolledDevice(ctx, windowsEnrollmentDisconnectedWithoutCheckout)
 	require.NoError(t, err)
@@ -4513,6 +4518,26 @@ func testIsHostConnectedToFleetMDM(t *testing.T, ds *Datastore) {
 
 	requireConnected(t, byodIpadH, true)
 
+	// An Apple TV enrolls over MDM like any other Apple device. Leaving tvos out
+	// of the platform switch makes every MDM-gated action (wipe, install, MDM
+	// commands) report the host as not enrolled.
+	tvOSH, err := ds.NewHost(ctx, &fleet.Host{
+		Hostname:      "tvos-test",
+		OsqueryHostID: new("osquery-tvos"),
+		NodeKey:       new("node-key-tvos"),
+		UUID:          uuid.NewString(),
+		Platform:      "tvos",
+	})
+	require.NoError(t, err)
+
+	requireConnected(t, tvOSH, false)
+
+	nanoEnroll(t, ds, tvOSH, false)
+	err = ds.SetOrUpdateMDMData(ctx, tvOSH.ID, false, true, "http://foo.com", false, "foo", "", fleet.PersonalEnrollmentTypeNone)
+	require.NoError(t, err)
+
+	requireConnected(t, tvOSH, true)
+
 	windowsH, err := ds.NewHost(ctx, &fleet.Host{
 		Hostname:      "windows-test",
 		OsqueryHostID: ptr.String("osquery-windows"),
@@ -4535,6 +4560,7 @@ func testIsHostConnectedToFleetMDM(t *testing.T, ds *Datastore) {
 		MDMEnrollClientVersion: "10.0.19045.2965",
 		MDMNotInOOBE:           false,
 		HostUUID:               windowsH.UUID,
+		LinkedHostID:           &windowsH.ID,
 	}
 	err = ds.MDMWindowsInsertEnrolledDevice(ctx, windowsEnrollment)
 	require.NoError(t, err)

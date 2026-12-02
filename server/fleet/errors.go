@@ -39,6 +39,8 @@ var (
 	CantClearPasscodePersonalHostsMessage        = "Unlock token is not available for this device. Unable to issue ClearPasscode command."
 	CantClearPasscodeAccessRightsMessage         = "Clear passcode permissions are disabled for this host. Unable to issue ClearPasscode command."
 	CantLockManualIOSIpadOSHostsMessage          = "Couldn't lock. This command isn't available for manually enrolled iOS/iPadOS hosts."
+	CantLockTvOSHostsMessage                     = "Couldn't lock. Apple TVs don't support lock."
+	CantUnlockTvOSHostsMessage                   = "Couldn't unlock. Apple TVs don't support lock."
 	CantDisableDiskEncryptionIfPINRequiredErrMsg = "Couldn't disable disk encryption, you need to disable the BitLocker PIN requirement first."
 	CantEnablePINRequiredIfDiskEncryptionEnabled = "Couldn't enable BitLocker PIN requirement, you must enable disk encryption first."
 	CantResendAppleDeclarationProfilesMessage    = "Can't resend declaration (DDM) profiles. Unlike configuration profiles (.mobileconfig), the host automatically checks in to get the latest DDM profiles."
@@ -774,6 +776,31 @@ func (e *ABOnlyEnrollmentForbiddenError) Internal() string {
 		return e.InternalErr.Error()
 	}
 	return ""
+}
+
+// PersonalEnrollmentForbiddenError is returned by device-facing enrollment endpoints when a company-owned device
+// asks to enroll as personal.
+type PersonalEnrollmentForbiddenError struct {
+	ErrorWithUUID
+	InternalErr error
+}
+
+func (e *PersonalEnrollmentForbiddenError) Error() string {
+	return "Personal enrollment is not available. This device is company-owned. Please contact your IT administrator."
+}
+
+func (e *PersonalEnrollmentForbiddenError) StatusCode() int { return http.StatusForbidden }
+
+func (e *PersonalEnrollmentForbiddenError) Internal() string {
+	if e.InternalErr != nil {
+		return e.InternalErr.Error()
+	}
+	return ""
+}
+
+// IsClientError implements ErrWithIsClientError.
+func (e *PersonalEnrollmentForbiddenError) IsClientError() bool {
+	return true
 }
 
 // AutomaticEnrollmentRefusedError is returned when the Apple automatic enrollment profile request is refused. Setup

@@ -1,0 +1,10 @@
+{
+  "name": "Glean",
+  "unique_identifier": "com.glean.desktop",
+  "token": "glean",
+  "installer_format": "zip",
+  "slug": "glean/darwin",
+  "default_categories": [
+    "Productivity"
+  ]
+}

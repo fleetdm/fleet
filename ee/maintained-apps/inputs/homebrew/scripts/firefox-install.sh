@@ -14,6 +14,28 @@ app_process_running() {
   return 1
 }
 
+attach_dmg() {
+  local major minor
+  IFS=. read -r major minor _ <<< "$(sw_vers -productVersion)"
+  if [[ "$major" -gt 27 || ( "$major" -eq 27 && "$minor" -ge 2 ) ]]; then
+    { yes || true; } | diskutil image attach --plist --readOnly --mountOptions nobrowse --mountPoint "$2" "$1"
+  else
+    { yes || true; } | hdiutil attach -plist -nobrowse -readonly -mountpoint "$2" "$1"
+  fi
+}
+
+detach_dmg() {
+  local mount_point="$1" disk major minor
+  IFS=. read -r major minor _ <<< "$(sw_vers -productVersion)"
+  if [[ "$major" -gt 27 || ( "$major" -eq 27 && "$minor" -ge 2 ) ]]; then
+    disk=$(diskutil info -plist "$mount_point" 2>/dev/null | plutil -extract ParentWholeDisk raw -o - - 2>/dev/null) || disk=""
+    diskutil eject "$mount_point" || { sleep 2; diskutil eject "$mount_point"; } ||
+      { [[ "$disk" =~ ^disk[0-9]+$ ]] && diskutil unmount force "$mount_point" && diskutil eject "$disk"; } || true
+  else
+    hdiutil detach "$mount_point" || { sleep 2; hdiutil detach "$mount_point"; } || hdiutil detach -force "$mount_point" || true
+  fi
+}
+
 app_pids() {
   local bundle_id="$1" uid out pid puid exe
   uid=$(id -u "$2") || return 1
@@ -185,25 +207,57 @@ relaunch_application() {
 }
 
 
+# Firefox reopens the previous windows and tabs once when this pref is set,
+# as it does after restarting for its own updates.
+firefox_profiles_in_use() {
+  local bundle_id="$1" uid pid puid exe
+  uid=$(id -u "$(stat -f "%Su" /dev/console)") || return 0
+  while read -r pid puid exe; do
+    [[ "$puid" == "$uid" && "$exe" == *.app/Contents/MacOS/* ]] || continue
+    grep -qixF -- "$bundle_id" <<< "$(defaults read "${exe%/Contents/MacOS/*}/Contents/Info" CFBundleIdentifier 2>/dev/null)" || continue
+    lsof -p "$pid" -Fn 2>/dev/null | sed -nE 's#^n(/.+)/(\.parentlock|places\.sqlite)$#\1#p'
+  done < <(ps -axo pid=,uid=,comm=) | sort -u
+}
+
+restore_firefox_session_once() {
+  local bundle_id="$1" profiles="$2" console_user profile was_running
+  local var_name="APP_WAS_RUNNING_${bundle_id//[^[:alnum:]_]/_}"
+  eval "was_running=\${$var_name:-0}"
+  [[ "$was_running" == "1" && -n "$profiles" ]] || return 0
+  console_user=$(stat -f "%Su" /dev/console)
+  local writer=(/bin/sh -c '[ -f "$1/prefs.js" ] && printf "\nuser_pref(\"browser.sessionstore.resume_session_once\", true);\n" >> "$1/prefs.js"' _)
+  [[ $EUID -ne 0 ]] || writer=(sudo -u "$console_user" "${writer[@]}")
+  while IFS= read -r profile; do
+    if "${writer[@]}" "$profile"; then
+      echo "Firefox will reopen its windows and tabs for profile '$profile'."
+    else
+      echo "Couldn't set Firefox to reopen its windows and tabs for profile '$profile'."
+    fi
+  done <<< "$profiles"
+}
+
+
 MOUNT_POINT=$(mktemp -d /tmp/dmg_mount_XXXXXX)
-yes | hdiutil attach -plist -nobrowse -readonly -mountpoint "$MOUNT_POINT" "$INSTALLER_PATH" || exit 1
-if ! sudo cp -R "$MOUNT_POINT"/* "$TMPDIR"; then
-	hdiutil detach "$MOUNT_POINT" || { sleep 2; hdiutil detach "$MOUNT_POINT"; } || hdiutil detach -force "$MOUNT_POINT" || true
+attach_dmg "$INSTALLER_PATH" "$MOUNT_POINT" || exit 1
+if ! cp -R "$MOUNT_POINT"/* "$TMPDIR"; then
+	detach_dmg "$MOUNT_POINT"
 	exit 1
 fi
-hdiutil detach "$MOUNT_POINT" || { sleep 2; hdiutil detach "$MOUNT_POINT"; } || hdiutil detach -force "$MOUNT_POINT" || true
+detach_dmg "$MOUNT_POINT"
+FIREFOX_PROFILES=$(firefox_profiles_in_use 'org.mozilla.firefox')
 quit_and_track_application 'org.mozilla.firefox' || exit 1
+restore_firefox_session_once 'org.mozilla.firefox' "$FIREFOX_PROFILES"
 if [ -d "$APPDIR/Firefox.app" ]; then
-	sudo mv "$APPDIR/Firefox.app" "$TMPDIR/Firefox.app.bkp" || exit $?
+	mv "$APPDIR/Firefox.app" "$TMPDIR/Firefox.app.bkp" || exit $?
 fi
-if ! sudo cp -R "$TMPDIR/Firefox.app" "$APPDIR"; then
-	sudo rm -rf "$APPDIR/Firefox.app"
+if ! cp -R "$TMPDIR/Firefox.app" "$APPDIR"; then
+	rm -rf "$APPDIR/Firefox.app"
 	if [ -d "$TMPDIR/Firefox.app.bkp" ]; then
-		sudo mv "$TMPDIR/Firefox.app.bkp" "$APPDIR/Firefox.app"
+		mv "$TMPDIR/Firefox.app.bkp" "$APPDIR/Firefox.app"
 	fi
 	exit 1
 fi
-if ! sudo chown -R root:admin "$APPDIR/Firefox.app" || ! sudo chmod -R a+rX,a-st,ug+w,o-w "$APPDIR/Firefox.app"; then
+if ! chown -R root:admin "$APPDIR/Firefox.app" || ! chmod -R a+rX,a-st,ug+w,o-w "$APPDIR/Firefox.app"; then
 	echo "Failed to set ownership and permissions on Firefox.app; Firefox will prompt for its helper tool before it can update."
 fi
 
