@@ -38,7 +38,7 @@ Security engineers can now see the AI tools in their software inventory and the 
 
 Open a host's details page to see its AI sessions.
 
-Learn more: TODO
+Learn more in the [software inventory reference](https://fleetdm.com/guides/software-inventory-reference#ai-tools).
 
 GitHub issues: [#51599](https://github.com/fleetdm/fleet/issues/51599), [#51383](https://github.com/fleetdm/fleet/issues/51383), [#51825](https://github.com/fleetdm/fleet/issues/51825)
 
