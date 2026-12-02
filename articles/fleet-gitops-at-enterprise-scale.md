@@ -10,11 +10,11 @@
 
 - **CODEOWNERS turns a directory structure into an ownership model.** Map each fleet file and platform folder to the team responsible for it, and let your security team own policies everywhere, so the right people review every change automatically.
 
-- **Branch protection makes review mandatory, not polite.** Require pull requests, approvals from code owners, and fresh approvals after new commits, and block direct and force pushes to your default branch.
+- **Branch protection makes review mandatory.** Require pull requests, approvals from code owners, and fresh approvals after new commits, and block direct and force pushes to your default branch.
 
 - **A dry run that must pass catches mistakes before any device sees them.** Mark the `fleetctl gitops --dry-run` check as required, keep branches up to date before merge, and a broken profile or invalid policy can't reach production.
 
-- **Least-privilege tokens and GitOps mode close the side doors.** A dedicated API-only GitOps user per pipeline limits the blast radius of a leaked token, and GitOps mode stops anyone from quietly undoing a reviewed change in the UI.
+- **Least-privilege tokens and GitOps mode close the side doors.** A dedicated API-only GitOps user per pipeline limits the blast radius of a leaked token, and GitOps mode stops anyone from undoing a reviewed change in the UI.
 
 <a purpose="cta-button" href="https://fleetdm.com/docs/configuration/yaml-files">See the GitOps reference</a>
 
@@ -87,7 +87,7 @@ In a multi-team repo, split ownership along the same lines as your directory str
 /platforms/*/policies/        @acme/security
 ```
 
-A few details make the difference between CODEOWNERS that works and CODEOWNERS that quietly doesn't:
+A few details make the difference between CODEOWNERS that works and CODEOWNERS that doesn't:
 
 - The last matching pattern wins. Put broad rules first and specific ones after. In the example above, macOS policies belong to `@acme/security`, not `@acme/mac-engineering`, because the policies rule comes later.
 - Multiple owners on one line means any one of them can approve. If both the platform team and security need to sign off on a policy, CODEOWNERS alone won't enforce that. Add the second check as a required reviewer team or a team agreement.
@@ -100,7 +100,7 @@ On GitLab, code owner approvals on protected branches require GitLab Premium or 
 
 CODEOWNERS decides who should review. Branch protection makes the review mandatory. On GitHub, configure a branch protection rule or ruleset for `main` (**Settings** > **Branches** or **Settings** > **Rules** > **Rulesets**) with at least these settings:
 
-- **Require a pull request before merging**, with **Require approvals** set to at least one. Many enterprises use two for production repos.
+- **Require a pull request before merging**, with **Require approvals** set to at least one. Many larger enterprises use two for production repos.
 - **Require review from Code Owners**, so each changed file needs approval from its owning team.
 - **Dismiss stale pull request approvals when new commits are pushed**, so an approval covers the code that's merging.
 - **Require approval of the most recent reviewable push**, so the person who pushed the last change can't be the one who approves it.
@@ -152,8 +152,6 @@ Without it, an admin with UI access can undo a change that three reviewers appro
 None of this requires exotic tooling. It's a directory layout, a CODEOWNERS file, a few branch protection settings, and a workflow Fleet already generates for you. The difference at enterprise scale is whether those guardrails exist before ten engineers start merging changes that reach every device, or get added after the first incident shows why they matter.
 
 ## See it live
-
-Read [Set up Fleet GitOps for staging and production](https://fleetdm.com/guides/set-up-gitops-for-staging-and-production) to add environment separation on top of this structure.
 
 - **Get a demo** of Fleet: [fleetdm.com/contact](https://fleetdm.com/contact)
 - **Join a free GitOps workshop**: [fleetdm.com/gitops-workshop](https://fleetdm.com/gitops-workshop)
