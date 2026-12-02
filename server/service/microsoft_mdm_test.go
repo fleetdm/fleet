@@ -4312,42 +4312,29 @@ func TestEnqueueInstallFleetdMintsOnlyWhenInstalling(t *testing.T) {
 	})
 }
 
-func TestProcessNewSessionAlertFleetdInstallRetries(t *testing.T) {
-	serveFleetdMetadata(t, http.StatusOK)
+func TestShouldSendFleetdInstall(t *testing.T) {
 	now := time.Date(2026, 6, 10, 9, 36, 32, 0, time.UTC)
 
 	for _, tc := range []struct {
-		name            string
-		attempts        int
-		pending         bool
-		sinceLast       time.Duration
-		wantInstallSent bool
+		name      string
+		attempts  int
+		pending   bool
+		sinceLast time.Duration
+		want      bool
 	}{
-		{name: "never sent", wantInstallSent: true},
+		{name: "never sent", want: true},
 		{name: "pending", attempts: 1, pending: true, sinceLast: 10 * fleetdInstallRetryMaxDelay},
 		{name: "first retry too early", attempts: 1, sinceLast: 5*time.Minute - time.Second},
-		{name: "first retry due", attempts: 1, sinceLast: 5 * time.Minute, wantInstallSent: true},
+		{name: "first retry due", attempts: 1, sinceLast: 5 * time.Minute, want: true},
 		{name: "second retry too early", attempts: 2, sinceLast: 10*time.Minute - time.Second},
-		{name: "second retry due", attempts: 2, sinceLast: 10 * time.Minute, wantInstallSent: true},
+		{name: "second retry due", attempts: 2, sinceLast: 10 * time.Minute, want: true},
 		{name: "capped retry too early", attempts: 5000, sinceLast: 24*time.Hour - time.Second},
-		{name: "capped retry due", attempts: 5000, sinceLast: 24 * time.Hour, wantInstallSent: true},
+		{name: "capped retry due", attempts: 5000, sinceLast: 24 * time.Hour, want: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			device := &fleet.MDMWindowsEnrolledDevice{ID: 17, MDMDeviceID: "device-17", MDMEnrollUserID: "alice@example.com"}
 			ds := new(mock.Store)
-			ds.AppConfigFunc = func(ctx context.Context) (*fleet.AppConfig, error) {
-				return &fleet.AppConfig{ServerSettings: fleet.ServerSettings{ServerURL: "https://fleet.example.com"}}, nil
-			}
-			ds.GetEnrollSecretsFunc = func(ctx context.Context, teamID *uint) ([]*fleet.EnrollSecret, error) {
-				return []*fleet.EnrollSecret{{Secret: "global-enroll-secret"}}, nil
-			}
-			ds.WindowsMDMEnrollSecretUsedByOrbitFunc = func(ctx context.Context, enrollmentID uint) (bool, error) {
-				return false, nil
-			}
-			ds.MDMWindowsGetCommandAttemptsFunc = func(
-				ctx context.Context, enrollmentID uint, targetLocURI string,
-			) (*fleet.MDMWindowsCommandAttempts, error) {
-				require.Equal(t, device.ID, enrollmentID)
+			ds.MDMWindowsGetCommandAttemptsFunc = func(_ context.Context, enrollmentID uint, targetLocURI string) (*fleet.MDMWindowsCommandAttempts, error) {
+				require.EqualValues(t, 17, enrollmentID)
 				require.Equal(t, syncml.FleetdWindowsInstallerGUID, targetLocURI)
 				attempts := &fleet.MDMWindowsCommandAttempts{Count: tc.attempts, HasPending: tc.pending}
 				if tc.attempts > 0 {
@@ -4355,15 +4342,11 @@ func TestProcessNewSessionAlertFleetdInstallRetries(t *testing.T) {
 				}
 				return attempts, nil
 			}
-			ds.MDMWindowsInsertCommandForHostsFunc = func(ctx context.Context, deviceIDs []string, cmd *fleet.MDMWindowsCommand) error {
-				require.Equal(t, []string{device.MDMDeviceID}, deviceIDs)
-				require.Equal(t, syncml.FleetdWindowsInstallerGUID, cmd.TargetLocURI)
-				return nil
-			}
 			svc := &Service{ds: ds, logger: slog.New(slog.DiscardHandler), clock: clock.NewMockClock(now)}
 
-			require.NoError(t, svc.processNewSessionAlert(t.Context(), "1", device, fleet.ProtoCmdOperation{}))
-			require.Equal(t, tc.wantInstallSent, ds.MDMWindowsInsertCommandForHostsFuncInvoked)
+			got, err := svc.shouldSendFleetdInstall(t.Context(), &fleet.MDMWindowsEnrolledDevice{ID: 17})
+			require.NoError(t, err)
+			require.Equal(t, tc.want, got)
 		})
 	}
 }

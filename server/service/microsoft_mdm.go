@@ -1666,7 +1666,7 @@ func (svc *Service) shouldSendFleetdInstall(ctx context.Context, enrolledDevice 
 	if svc.clock.Now().Sub(*attempts.LastAttemptAt) < fleetdInstallRetryDelay(attempts.Count) {
 		return false, nil
 	}
-	svc.logger.WarnContext(ctx, "windows mdm: fleetd still not seen on the device after earlier installs, retrying",
+	svc.logger.InfoContext(ctx, "windows mdm: fleetd still not seen on the device after earlier installs, retrying",
 		"device_id", enrolledDevice.MDMDeviceID, "host_uuid", enrolledDevice.HostUUID, "attempts", attempts.Count,
 		"last_attempt_at", *attempts.LastAttemptAt, "last_status", attempts.LastStatus)
 	return true, nil

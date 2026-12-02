@@ -509,7 +509,8 @@ func (s *integrationMDMTestSuite) TestTurnOnLifecycleEventsWindows() {
 				err = s.ds.SetOrUpdateMDMData(context.Background(), host.ID, false, true, s.server.URL, false, fleet.WellKnownMDMFleet, "", fleet.PersonalEnrollmentTypeNone)
 				require.NoError(t, err)
 
-				// DrainEnrollBacklog doesn't apply: every action re-enrolls an automatic enrollment.
+				// No DrainEnrollBacklog here: every action re-enrolls the device, so both recorded sessions get the enroll-time
+				// commands.
 				assertAction(t, host, device, tt.Action)
 			})
 		})

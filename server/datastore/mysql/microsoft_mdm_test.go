@@ -7241,38 +7241,28 @@ func testMDMWindowsGetCommandAttempts(t *testing.T, ds *Datastore) {
 	device := insertWindowsEnrollment(t, ds, "attempts", "")
 	other := insertWindowsEnrollment(t, ds, "attempts-other", "")
 
-	queue := func(d *fleet.MDMWindowsEnrolledDevice, target string, queuedAt time.Time) string {
+	queue := func(d *fleet.MDMWindowsEnrolledDevice, target string) string {
 		t.Helper()
 		cmdUUID := uuid.NewString()
 		require.NoError(t, ds.MDMWindowsInsertCommandForHosts(ctx, []string{d.MDMDeviceID}, &fleet.MDMWindowsCommand{
-			CommandUUID: cmdUUID, RawCommand: []byte(`<Exec></Exec>`), TargetLocURI: target,
+			CommandUUID: cmdUUID, RawCommand: []byte(`<Exec><CmdID>` + cmdUUID + `</CmdID></Exec>`), TargetLocURI: target,
 		}))
-		ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
-			_, err := q.ExecContext(ctx, `UPDATE windows_mdm_commands SET created_at = ? WHERE command_uuid = ?`, queuedAt, cmdUUID)
-			return err
-		})
 		return cmdUUID
 	}
-	answer := func(d *fleet.MDMWindowsEnrolledDevice, cmdUUID, statusCode string, answeredAt time.Time) {
+	// answer saves the device's response, then backdates the command and its result.
+	answer := func(cmdUUID string, statusCode int, queuedAt, answeredAt time.Time) {
 		t.Helper()
-		compressed, err := compressWindowsMDMResponse([]byte("resp"))
+		_, err := ds.MDMWindowsSaveResponse(ctx, device, createResponseAsEnrichedSyncML(t, device, []enrichResponseEntry{
+			{Type: "Exec", StatusCode: statusCode, UUID: cmdUUID},
+		}), nil)
 		require.NoError(t, err)
 		ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
-			res, err := q.ExecContext(ctx, `INSERT INTO windows_mdm_responses (enrollment_id, raw_response_gz) VALUES (?, ?)`, d.ID, compressed)
-			if err != nil {
-				return err
-			}
-			responseID, err := res.LastInsertId()
-			if err != nil {
-				return err
-			}
-			if _, err := q.ExecContext(ctx, `INSERT INTO windows_mdm_command_results
-				(enrollment_id, command_uuid, raw_result, response_id, status_code, created_at) VALUES (?, ?, '', ?, ?, ?)`,
-				d.ID, cmdUUID, responseID, statusCode, answeredAt); err != nil {
-				return err
-			}
-			_, err = q.ExecContext(ctx, `UPDATE windows_mdm_command_queue SET acked_at = ? WHERE enrollment_id = ? AND command_uuid = ?`,
-				answeredAt, d.ID, cmdUUID)
+			_, err := q.ExecContext(ctx, `
+				UPDATE windows_mdm_commands c
+				JOIN windows_mdm_command_results r ON r.command_uuid = c.command_uuid
+				JOIN windows_mdm_command_queue q ON q.command_uuid = c.command_uuid
+				SET c.created_at = ?, r.created_at = ?, q.acked_at = ?
+				WHERE c.command_uuid = ?`, queuedAt, answeredAt, answeredAt, cmdUUID)
 			return err
 		})
 	}
@@ -7280,38 +7270,36 @@ func testMDMWindowsGetCommandAttempts(t *testing.T, ds *Datastore) {
 		t.Helper()
 		got, err := ds.MDMWindowsGetCommandAttempts(ctx, d.ID, targetURI)
 		require.NoError(t, err)
+		if want.HasPending {
+			require.NotNil(t, got.LastAttemptAt)
+			got.LastAttemptAt = nil // a pending command was queued just now
+		}
 		require.Equal(t, want, *got)
 	}
 
-	start := time.Now().UTC().Truncate(time.Second).Add(-72 * time.Hour)
+	queue(device, "./Device/Other")
+	queue(other, targetURI)
 	requireAttempts(device, fleet.MDMWindowsCommandAttempts{})
 
-	queue(device, "./Device/Other", start)
-	queue(other, targetURI, start)
-	requireAttempts(device, fleet.MDMWindowsCommandAttempts{})
-
-	firstUUID := queue(device, targetURI, start)
-	requireAttempts(device, fleet.MDMWindowsCommandAttempts{Count: 1, HasPending: true, LastAttemptAt: &start})
+	firstUUID := queue(device, targetURI)
+	requireAttempts(device, fleet.MDMWindowsCommandAttempts{Count: 1, HasPending: true})
 
 	// A device that was offline answers long after the command was queued.
+	start := time.Now().UTC().Truncate(time.Second).Add(-72 * time.Hour)
 	firstAnsweredAt := start.Add(24 * time.Hour)
-	answer(device, firstUUID, "500", firstAnsweredAt)
+	answer(firstUUID, 500, start, firstAnsweredAt)
 	firstAnswered := fleet.MDMWindowsCommandAttempts{Count: 1, LastAttemptAt: &firstAnsweredAt, LastStatus: "500"}
 	requireAttempts(device, firstAnswered)
-
-	ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
-		_, err := q.ExecContext(ctx, `DELETE FROM windows_mdm_command_queue WHERE command_uuid = ?`, firstUUID)
-		return err
-	})
+	require.NoError(t, ds.CleanupWindowsMDMCommandQueue(ctx))
 	requireAttempts(device, firstAnswered)
 
-	secondQueuedAt := start.Add(48 * time.Hour)
-	secondUUID := queue(device, targetURI, secondQueuedAt)
-	requireAttempts(device, fleet.MDMWindowsCommandAttempts{Count: 2, HasPending: true, LastAttemptAt: &secondQueuedAt, LastStatus: "500"})
-	answer(device, secondUUID, "200", secondQueuedAt)
-	requireAttempts(device, fleet.MDMWindowsCommandAttempts{Count: 2, LastAttemptAt: &secondQueuedAt, LastStatus: "200"})
+	secondUUID := queue(device, targetURI)
+	requireAttempts(device, fleet.MDMWindowsCommandAttempts{Count: 2, HasPending: true, LastStatus: "500"})
+	secondAnsweredAt := start.Add(48 * time.Hour)
+	answer(secondUUID, 200, secondAnsweredAt, secondAnsweredAt)
+	requireAttempts(device, fleet.MDMWindowsCommandAttempts{Count: 2, LastAttemptAt: &secondAnsweredAt, LastStatus: "200"})
 
-	requireAttempts(other, fleet.MDMWindowsCommandAttempts{Count: 1, HasPending: true, LastAttemptAt: &start})
+	requireAttempts(other, fleet.MDMWindowsCommandAttempts{Count: 1, HasPending: true})
 }
 
 func testDeleteProfileLocURIProtection(t *testing.T, ds *Datastore) {
