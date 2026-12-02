@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "2.2.01",
+      "version": "2.2.02",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'com.LightBurnSoftware.LightBurn';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.LightBurnSoftware.LightBurn' AND version_compare(bundle_short_version, '2.2.01') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.LightBurnSoftware.LightBurn' AND version_compare(bundle_short_version, '2.2.02') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'com.LightBurnSoftware.LightBurn' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://release.lightburnsoftware.com/LightBurn/Release/LightBurn-v2.2.01/LightBurn.V2.2.01.dmg",
+      "installer_url": "https://release.lightburnsoftware.com/LightBurn/Release/LightBurn-v2.2.02/LightBurn.V2.2.02.dmg",
       "install_script_ref": "bc1fbdfc",
       "uninstall_script_ref": "15019952",
-      "sha256": "62cea610010c0bc34b7a78269f3da7aacdd3c214da7f46b3ad0c94fb58436412",
+      "sha256": "f8b11fbff4cffd0277185a55ee6b660167466f95ccc0c65440d0a6c2d7efc567",
       "default_categories": [
         "Productivity"
       ]

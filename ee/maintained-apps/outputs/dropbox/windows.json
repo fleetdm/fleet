@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "280.4.5053",
+      "version": "281.4.5455",
       "queries": {
         "exists": "SELECT 1 FROM programs WHERE name = 'Dropbox' AND publisher = 'Dropbox, Inc.';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'Dropbox' AND publisher = 'Dropbox, Inc.' AND version_compare(version, '280.4.5053') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'Dropbox' AND publisher = 'Dropbox, Inc.' AND version_compare(version, '281.4.5455') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'dropbox.exe');"
       },
-      "installer_url": "https://edge.dropboxstatic.com/dbx-releng/client/Dropbox%20280.4.5053%20Enterprise%20Installer.x64.msi",
+      "installer_url": "https://edge.dropboxstatic.com/dbx-releng/client/Dropbox%20281.4.5455%20Enterprise%20Installer.x64.msi",
       "install_script_ref": "22e48c46",
       "uninstall_script_ref": "eb1e0483",
-      "sha256": "84bc2e5d8bc63dc7b16ff4999c45cbb1e7d55e691d836f8d9308236608dfdfff",
+      "sha256": "e76c68650959ba27182b9d4cc55c022d51f5a386a2834ec59d8c599e2254e5e2",
       "default_categories": [
         "Productivity"
       ],
