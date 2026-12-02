@@ -17,6 +17,7 @@ try {
     Where-Object { $_.PSChildName -like "${packageName}_*" } |
     Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
 
+  $installStart = Get-Date
   $process = Start-Process -FilePath $exeFilePath -ArgumentList "--quiet --provision" -PassThru
   # Keeps .ExitCode readable after the process ends.
   $null = $process.Handle
@@ -26,7 +27,17 @@ try {
     Exit 1
   }
   Write-Host "Install exit code: $($process.ExitCode)"
-  if ($process.ExitCode -ne 0) { Exit $process.ExitCode }
+  if ($process.ExitCode -ne 0) {
+    # The exit code alone doesn't say what failed; the bootstrapper's log does.
+    $log = Get-ChildItem "$env:TEMP", "$env:SystemRoot\Temp" -Filter "xpd_M365CopilotDesktopInstaller_*.log" -ErrorAction SilentlyContinue |
+      Where-Object { $_.LastWriteTime -ge $installStart } |
+      Sort-Object LastWriteTime -Descending | Select-Object -First 1
+    if ($log) {
+      Write-Host "Installer log ($($log.FullName)):"
+      Get-Content $log.FullName -Tail 40 | ForEach-Object { Write-Host $_ }
+    }
+    Exit $process.ExitCode
+  }
 
   $provisioned = Get-AppxProvisionedPackage -Online | Where-Object { $_.DisplayName -eq $packageName }
   if (-not $provisioned) {
