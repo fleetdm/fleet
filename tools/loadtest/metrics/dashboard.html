@@ -175,13 +175,14 @@
 /* =========================================================================
  * Metric registry — mirrors the definitions in compare-metrics.sh.
  * path: dot path into the run JSON (numeric segments index arrays)
- * unit: '%', 's', 'ms', 'min', 'bytes', '' (count)
+ * unit: '%', 's', 'ms', 'min', 'dur' (seconds shown as 13m02s), 'bytes', '' (count)
  * warn/alert: percent-change grading thresholds (vs previous run)
  * abs: absolute "should stay below" threshold, drawn on the chart
  * floor: min absolute |change| before grading applies (noise floor)
  * rate: divide by the run's interval hours (window-length-dependent sums)
  * dir: 'invert' (decrease is bad) | 'info' (context only, never graded)
  * zero: going 0 -> non-zero is always an alert
+ * lb: path of a lower bound (cron unfinished_s) used instead when it is larger
  * ======================================================================= */
 const REGISTRY = [
   { group: 'Fleet Server', name: 'Fleet CPU', path: 'fleet_server.cpu_utilization.Average', unit: '%', warn: 10, alert: 30, abs: 80, floor: 5 },
@@ -253,6 +254,13 @@ const REGISTRY = [
   { group: 'Errors & Restarts', name: 'Fleet Container Stops', path: 'container_health.fleet_abnormal_stops', unit: '', zero: true },
   { group: 'Errors & Restarts', name: 'Failed Health Checks', path: 'container_health.failed_health_checks', unit: '', zero: true },
   { group: 'Errors & Restarts', name: 'Placement Failures', path: 'container_health.unable_to_place', unit: '', zero: true },
+
+  // Cron timings from the Fleet log group. Any other schedule or job is
+  // chartable via the raw path cron_jobs.<schedule>.<job>.max_s.
+  { group: 'Cron', name: 'cleanups_then_aggregation run (max)', path: 'cron_schedules.cleanups_then_aggregation.max_s', lb: 'cron_schedules.cleanups_then_aggregation.unfinished_s', unit: 'dur', warn: 50, alert: 100, floor: 60, abs: 600 },
+  { group: 'Cron', name: 'query_aggregated_stats job (max)', path: 'cron_jobs.cleanups_then_aggregation.query_aggregated_stats.max_s', lb: 'cron_jobs.cleanups_then_aggregation.query_aggregated_stats.unfinished_s', unit: 'dur', warn: 50, alert: 100, floor: 60, abs: 600 },
+  { group: 'Cron', name: 'cron_vulnerabilities job (max)', path: 'cron_jobs.vulnerabilities.cron_vulnerabilities.max_s', lb: 'cron_jobs.vulnerabilities.cron_vulnerabilities.unfinished_s', unit: 'dur', warn: 50, alert: 100, floor: 60 },
+  { group: 'Cron', name: 'Vuln scan, all phases (max)', path: 'vuln_phases.total.max_s', unit: 'dur', warn: 50, alert: 100, floor: 60 },
 ];
 
 /* ============================ state ============================ */
@@ -310,6 +318,14 @@ function fmtVal(v, unit) {
     case 's':   return v.toFixed(3) + 's';
     case 'ms':  return v.toFixed(1) + 'ms';
     case 'min': return v.toFixed(1) + 'min';
+    case 'dur': {
+      if (av < 1) return Math.round(v * 1000) + 'ms';
+      if (av < 10) return v.toFixed(2) + 's';
+      if (av < 60) return v.toFixed(1) + 's';
+      const r = Math.round(v);
+      if (av < 3600) return Math.floor(r / 60) + 'm' + String(r % 60).padStart(2, '0') + 's';
+      return Math.floor(r / 3600) + 'h' + String(Math.floor((r % 3600) / 60)).padStart(2, '0') + 'm';
+    }
     case 'bytes':
       if (av >= 2 ** 30) return (v / 2 ** 30).toFixed(1) + 'GB';
       if (av >= 2 ** 20) return (v / 2 ** 20).toFixed(1) + 'MB';
@@ -331,23 +347,58 @@ function coveragePath(path) {
   return null;
 }
 
+// A run whose cron collection missed data (failed or truncated queries, or a
+// window the log group only partly holds) can't anchor a cron growth grade.
+function cronPartial(data) {
+  const c = (data && data.cron_collection) || {};
+  return (c.failed_queries || 0) > 0 || c.truncated === true || (c.clipped_s || 0) > 0;
+}
+
 /* Build the chronological series for a metric across the selected runs. */
 function buildSeries(metric) {
+  const isCron = /^(cron_|vuln_phases\.)/.test(metric.path);
   const covP = coveragePath(metric.path);
   return state.runs
     .filter((r) => state.selected.has(r.id))
     .map((r) => {
       let value = getPath(r.data, metric.path);
       if (metric.knownBadZero && value === 0) value = null; // pre-4.90 rounding bug recorded 0
+      // A cron job still running at the window end has only a lower bound.
+      let lowerBound = false;
+      const lbVal = metric.lb ? getPath(r.data, metric.lb) : null;
+      if (lbVal != null && (value == null || lbVal > value)) { value = lbVal; lowerBound = true; }
       if (value != null && metric.rate) value = value / r.hours;
       const cov = covP ? getPath(r.data, covP) : null;
-      return { run: r, value, lowCov: cov != null && cov < 0.75 };
+      return { run: r, value, lowCov: cov != null && cov < 0.75, lowerBound, partial: isCron && cronPartial(r.data) };
     });
 }
 
 /* Grade the latest movement: compare the last two non-null points.
- * Returns {status: 'ok'|'warn'|'alert'|'info'|'na', deltaLabel} */
+ * Returns {status: 'ok'|'warn'|'alert'|'info'|'na', deltaLabel}
+ * Same rules as compare-metrics.sh: an older lower bound caps the real change
+ * ("≤", a rise is not graded), a newer one floors it ("≥", "ok" is not
+ * graded), both make it unknown, and a partial cron collection on either side
+ * leaves it ungraded. */
 function grade(metric, series) {
+  const g = gradeChange(metric, series);
+  const pts = series.filter((p) => p.value != null);
+  if (pts.length < 2 || !g.deltaLabel) return g;
+  const prev = pts[pts.length - 2], last = pts[pts.length - 1];
+  if (prev.lowerBound && last.lowerBound) {
+    g.deltaLabel = '?';
+    g.status = 'na';
+  } else if (prev.lowerBound) {
+    g.deltaLabel = '≤' + g.deltaLabel;
+    if (g.status === 'warn' || g.status === 'alert') g.status = 'na';
+  } else if (last.lowerBound) {
+    g.deltaLabel = '≥' + g.deltaLabel;
+    if (g.status === 'ok') g.status = 'na';
+  }
+  if ((prev.partial || last.partial) && ['ok', 'warn', 'alert'].includes(g.status)) g.status = 'na';
+  return g;
+}
+
+function gradeChange(metric, series) {
   const pts = series.filter((p) => p.value != null);
   if (metric.dir === 'info') return { status: 'info', deltaLabel: '' };
   if (pts.length < 2) return { status: 'na', deltaLabel: '' };
@@ -524,7 +575,7 @@ function renderOverview() {
       const series = buildSeries(m);
       const g = grade(m, series);
       const lastPt = [...series].reverse().find((p) => p.value != null);
-      return { m, series, g, lastVal: lastPt ? lastPt.value : null };
+      return { m, series, g, lastVal: lastPt ? lastPt.value : null, lastLb: !!(lastPt && lastPt.lowerBound) };
     })
     .filter((c) => c.series.some((p) => p.value != null));
   cards.sort((a, b) => (order[a.g.status] - order[b.g.status]) || (REGISTRY.indexOf(a.m) - REGISTRY.indexOf(b.m)));
@@ -535,7 +586,7 @@ function renderOverview() {
     div.className = 'card s-' + s;
     div.innerHTML =
       '<div class="name">' + c.m.group + ' · ' + c.m.name + '</div>' +
-      '<div class="row"><span class="val">' + fmtVal(c.lastVal, c.m.unit) + '</span>' +
+      '<div class="row"><span class="val">' + (c.lastLb ? '≥' : '') + fmtVal(c.lastVal, c.m.unit) + '</span>' +
       '<span class="delta d-' + s + '">' + (c.g.deltaLabel || (c.g.status === 'info' ? 'info' : '')) + '</span></div>' +
       sparkline(c.series, c.g.status);
     div.onclick = () => { state.metric = c.m; state.view = 'detail'; renderAll(); };
@@ -698,8 +749,13 @@ function renderDetail() {
       }
       tip.append(m.name + ': ');
       const val = document.createElement('b');
-      val.textContent = fmtVal(p.value, m.unit);
+      val.textContent = (p.lowerBound ? '≥' : '') + fmtVal(p.value, m.unit);
       tip.appendChild(val);
+      if (p.lowerBound) tip.append(' (still running at the window end)');
+      if (p.partial) {
+        tip.appendChild(document.createElement('br'));
+        tip.append('⚠ cron collection was partial — growth not graded');
+      }
       if (m.rate) tip.append(' (per hour)');
       if (p.lowCov) {
         tip.appendChild(document.createElement('br'));
@@ -719,6 +775,7 @@ function renderCaveats() {
     'Hollow points had CloudWatch datapoints for <75% of the run’s window — treat with caution.',
     'Metrics ending in “/h” are normalized by each run’s lookback interval so different window lengths compare fairly.',
     'Migration and MDM runs exercise different workloads than baselines — mixing categories can make stable metrics look noisy.',
+    'Cron job timings exist only for runs collected with debug logging on; whole-run and vulnerabilities-phase timings need info logging. Runs collected before cron timings were added show none. “≥” marks a cron job still running at its window end (a lower bound), so the change from or to it is only bounded one way; growth is not graded when it cannot be established, or when a run’s cron collection was partial.',
   ];
   $('#caveats').innerHTML = items.map((t) => '<li>' + t + '</li>').join('');
 }

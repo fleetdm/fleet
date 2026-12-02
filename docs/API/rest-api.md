@@ -10101,7 +10101,6 @@ For self-service profiles, the counts include only hosts that opted in. Hosts th
 - [Download EULA](#download-eula)
 - [List setup experience software](#list-setup-experience-software)
 - [Update setup experience software (setup experience)](#update-setup-experience-software)
-- [Update managed local account](#update-managed-local-account)
 
 
 
@@ -10852,42 +10851,6 @@ Set software that will be automatically installed during setup. Software that is
 ```json
 {}
 ```
-
-### Update managed local account
-
-((Admin)) ((Maintainer)) ((GitOps))
-
-_Available in Fleet Premium_
-
-Edit managed local account enforcement settings for eligible hosts.
-
-`POST /api/v1/fleet/managed_local_account`
-
-#### Parameters
-
-| Name                                 | Type    | In    | Description                                                                          |
-| ------------------------------------ | ------  | ----  | -------------------------------------------------------------------------------------|
-| fleet_id                             | integer | body  | The fleet ID to apply the settings to. If omitted, settings apply to unassigned hosts.|
-| enable_managed_local_account         | boolean | body  | _Available in Fleet Premium._ During Setup experience, a managed local account will be created on eligible hosts if set to true. |
-| end_user_local_account_type          | string  | body  | Specifies the type of local end user account created. (Default: `"admin"`) `enable_managed_local_account` must be true. |
-
-#### Example
-
-`POST /api/v1/fleet/managed_local_account`
-
-##### Request body
-
-```json
-{
-  "fleet_id": 3,
-  "enable_managed_local_account": true,
-  "end_user_local_account_type": "admin"
-}
-```
-
-##### Default response
-
-`Status: 204`
 
 ---
 
