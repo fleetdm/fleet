@@ -50,9 +50,14 @@ func listActivitiesEndpoint(ctx context.Context, request any, svc api.Service) p
 		return api_http.ListActivitiesResponse{Err: err}
 	}
 
+	var count uint
+	if meta != nil {
+		count = meta.TotalResults
+	}
 	return api_http.ListActivitiesResponse{
 		Meta:       meta,
 		Activities: activities,
+		Count:      count,
 	}
 }
 

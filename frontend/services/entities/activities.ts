@@ -15,6 +15,7 @@ const DEFAULT_SEARCH_QUERY = "";
 
 export interface IActivitiesResponse {
   activities: IActivity[] | null;
+  count?: number;
   meta: {
     has_next_results: boolean;
     has_previous_results: boolean;

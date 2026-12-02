@@ -39,7 +39,7 @@ interface IRowProps extends Row {
 
 const SOFTWARE_DEFAULT_SORT_DIRECTION = "desc";
 const SOFTWARE_DEFAULT_SORT_HEADER = "hosts_count";
-const SOFTWARE_DEFAULT_PAGE_SIZE = 8;
+const SOFTWARE_DEFAULT_PAGE_SIZE = 6;
 
 const baseClass = "home-software";
 
@@ -103,6 +103,8 @@ const Software = ({
                   showMarkAllPages={false}
                   isAllPagesSelected={false}
                   disableCount
+                  numberedPagination
+                  totalCount={software?.count}
                   pageSize={SOFTWARE_DEFAULT_PAGE_SIZE}
                   onQueryChange={onQueryChange}
                   disableMultiRowSelect
@@ -128,6 +130,8 @@ const Software = ({
                   showMarkAllPages={false}
                   isAllPagesSelected={false}
                   disableCount
+                  numberedPagination
+                  totalCount={software?.count}
                   pageSize={SOFTWARE_DEFAULT_PAGE_SIZE}
                   onQueryChange={onQueryChange}
                   disableMultiRowSelect

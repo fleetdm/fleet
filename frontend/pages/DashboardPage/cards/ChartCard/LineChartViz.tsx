@@ -1,8 +1,8 @@
 import { format, parseISO } from "date-fns";
 import React, { useCallback } from "react";
 import {
-  LineChart,
-  Line,
+  AreaChart,
+  Area,
   XAxis,
   YAxis,
   CartesianGrid,
@@ -19,9 +19,9 @@ interface ILineChartVizProps {
   selectedDays: number;
 }
 
-// Use the design-system accent token via CSS custom property so recharts
-// picks up the themed value for the SVG stroke.
-const LINE_STROKE = "var(--core-vibrant-blue)";
+// CSS custom properties so recharts picks up the themed values for SVG paint.
+const LINE_COLOR = "var(--core-fleet-green)";
+const GRID_COLOR = "var(--ui-fleet-black-10)";
 
 const LineChartViz = ({
   data,
@@ -39,8 +39,6 @@ const LineChartViz = ({
     [selectedDays]
   );
 
-  const formatYAxisTick = (val: number): string => `${val}%`;
-
   const renderTooltip = useCallback((props: any) => {
     const { active, payload } = props;
     if (!active || !payload?.length) return null;
@@ -49,41 +47,74 @@ const LineChartViz = ({
       <div className={`${baseClass}__tooltip`}>
         <div className={`${baseClass}__tooltip-label`}>{point.label}</div>
         <div className={`${baseClass}__tooltip-value`}>
-          {point.percentage}% ({point.value.toLocaleString()} hosts)
+          {point.value.toLocaleString()} host{point.value === 1 ? "" : "s"}
         </div>
       </div>
     );
   }, []);
 
-  const tickInterval = Math.max(1, Math.floor(data.length / 8));
+  const tickInterval = Math.max(1, Math.floor(data.length / 6));
 
   return (
-    <ResponsiveContainer width="100%" height={280}>
-      <LineChart data={data}>
-        <CartesianGrid strokeDasharray="3 3" vertical={false} />
-        <XAxis
-          dataKey="timestamp"
-          tickFormatter={formatXAxis}
-          interval={tickInterval}
-          tick={{ fontSize: 12 }}
-        />
-        <YAxis
-          tick={{ fontSize: 12 }}
-          width={50}
-          domain={[0, 100]}
-          tickFormatter={formatYAxisTick}
-        />
-        <Tooltip content={renderTooltip} />
-        <Line
-          type="monotone"
-          dataKey="percentage"
-          stroke={LINE_STROKE}
-          strokeWidth={2}
-          dot={false}
-          activeDot={{ r: 4 }}
-        />
-      </LineChart>
-    </ResponsiveContainer>
+    <div className={`${baseClass}__line-chart`}>
+      <div className={`${baseClass}__line-chart-axis-title`}>Hosts</div>
+      <ResponsiveContainer width="100%" height={195}>
+        <AreaChart
+          data={data}
+          margin={{ top: 8, right: 8, bottom: 0, left: 0 }}
+        >
+          <CartesianGrid stroke={GRID_COLOR} vertical={false} />
+          <XAxis
+            dataKey="timestamp"
+            tickFormatter={formatXAxis}
+            interval={tickInterval}
+            tick={{ fontSize: 12 }}
+            tickMargin={12}
+            tickLine={false}
+            axisLine={{ stroke: GRID_COLOR }}
+          />
+          <YAxis
+            // Left-aligned at the chart's left edge so the numbers line up
+            // with the "Hosts" axis title above them.
+            tick={(props: any) => (
+              <text x={0} y={props.y} dy={4} textAnchor="start" fontSize={12}>
+                {props.payload.value}
+              </text>
+            )}
+            width={40}
+            allowDecimals={false}
+            domain={[0, "auto"]}
+            tickLine={false}
+            axisLine={false}
+          />
+          <Tooltip
+            content={renderTooltip}
+            cursor={{
+              stroke: "var(--ui-fleet-black-50)",
+              strokeDasharray: "3 3",
+            }}
+            isAnimationActive={false}
+          />
+          {/* recharts' left-to-right draw is replaced by a CSS fade (see _styles.scss). */}
+          <Area
+            isAnimationActive={false}
+            type="linear"
+            dataKey="value"
+            stroke={LINE_COLOR}
+            strokeWidth={2}
+            fill={LINE_COLOR}
+            fillOpacity={0.08}
+            dot={false}
+            activeDot={{
+              r: 5,
+              fill: "var(--core-fleet-white)",
+              stroke: LINE_COLOR,
+              strokeWidth: 2,
+            }}
+          />
+        </AreaChart>
+      </ResponsiveContainer>
+    </div>
   );
 };
 

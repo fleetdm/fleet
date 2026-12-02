@@ -1,0 +1,23 @@
+.page-loading-spinner {
+  position: fixed;
+  // Centered in the area below the top nav.
+  top: 50px; // SiteTopNav height
+  bottom: 0;
+  left: 0;
+  // Viewport width including the scrollbar, so the spinner doesn't shift
+  // sideways when the page grows tall enough to scroll.
+  width: 100vw;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+
+  &--fade {
+    animation: fade-in 200ms ease-out;
+  }
+
+  .circular,
+  .path {
+    animation-delay: var(--page-spinner-offset, 0ms);
+  }
+}

@@ -48,7 +48,11 @@ function SideNav<T = IAppConfigFormProps>({
               ))}
           </ul>
         </nav>
-        <div className={`${baseClass}__card-container`}>{CurrentCard}</div>
+        {/* Keyed so each section gets a fresh container, which MainContent
+        fades in once its data loads, like a tab switch. */}
+        <div key={activeItem} className={`${baseClass}__card-container`}>
+          {CurrentCard}
+        </div>
       </div>
     </div>
   );

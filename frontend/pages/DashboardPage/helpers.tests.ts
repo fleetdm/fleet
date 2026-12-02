@@ -1,4 +1,4 @@
-import { getPlatformHostCounts } from "./helpers";
+import getPlatformHostCounts from "./helpers";
 
 describe("getPlatformHostCounts", () => {
   it("adds every Linux distribution to the Linux total", () => {

@@ -118,9 +118,9 @@ const DefaultAvatar = ({ className }: IAPIOnlyAvatar) => {
       <circle
         cx="16"
         cy="16"
-        r="15"
-        stroke={COLORS["ui-fleet-black-25"]}
-        strokeWidth="2"
+        r="15.25"
+        stroke={COLORS["ui-fleet-black-50"]}
+        strokeWidth="1.5"
       />
       <circle
         cx="16"
@@ -188,7 +188,7 @@ const Avatar = ({
     avatar = <FleetAvatar className={avatarClasses} />;
   } else if (useApiOnlyAvatar) {
     avatar = <APIOnlyAvatar className={avatarClasses} />;
-  } else if (gravatar_url) {
+  } else if (gravatar_url && !isError) {
     avatar = (
       <img
         alt="User avatar"

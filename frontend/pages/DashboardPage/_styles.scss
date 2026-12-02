@@ -1,5 +1,8 @@
 .dashboard-page {
   @include vertical-page-layout;
+  // Cards sit closer together than other pages' sections; the header keeps
+  // the usual 24px below it.
+  gap: $pad-medium;
 
   h2 {
     font-size: $small;
@@ -12,8 +15,76 @@
 
   &__header {
     @include normalize-team-header;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: $pad-medium;
+    margin-bottom: $pad-small;
+
     .Select-control {
       background-color: $ui-off-white !important;
+    }
+  }
+
+  &__columns {
+    width: 100%;
+    display: grid;
+    row-gap: $pad-medium;
+    align-items: start;
+
+    @media screen and (min-width: $break-md) {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      column-gap: $pad-medium;
+    }
+  }
+
+  // Cards snap to a grid of 120px rows: a card spanning n rows is n × 120px
+  // minus the 16px gap, so cards side by side or stacked always line up.
+  @media screen and (min-width: $break-md) {
+    &__card--rows-3 {
+      height: 3 * 120px - 16px;
+    }
+
+    &__card--rows-4 {
+      height: 4 * 120px - 16px;
+    }
+
+    &__card--rows-5 {
+      height: 5 * 120px - 16px;
+    }
+  }
+
+  &__column {
+    display: flex;
+    flex-direction: column;
+    gap: $pad-medium;
+    min-width: 0;
+  }
+
+  &__columns--equal {
+    align-items: stretch;
+
+    .dashboard-page__column > .card {
+      flex: 1;
+    }
+  }
+
+  // Activity matches the left column's height (vulnerability exposure +
+  // vulnerable software) so both cards' pagination share a baseline. A zero
+  // height keeps the feed from growing the row; min-height then fills it.
+  @media screen and (min-width: $break-md) {
+    &__columns--match-left {
+      align-items: stretch;
+
+      .dashboard-page__column--activity {
+        height: 0;
+        min-height: 100%;
+
+        > .card {
+          flex: 1;
+          min-height: 0;
+        }
+      }
     }
   }
 
@@ -37,23 +108,6 @@
     overflow-x: hidden;
   }
 
-  &__platforms {
-    display: flex;
-    align-items: center;
-
-    span {
-      font-size: $small;
-    }
-    .Select-control,
-    .Select-value {
-      background-color: $core-fleet-white !important;
-    }
-  }
-
-  &__platform-filter {
-    width: 138px;
-  }
-
   &__section {
     width: 100%;
     display: grid;
@@ -68,35 +122,6 @@
       .dashboard-info-card:nth-child(odd):last-child {
         grid-column-start: span 2;
       }
-    }
-  }
-
-  &__host-sections {
-    display: flex;
-    flex-direction: column;
-  }
-
-  &__charts-row {
-    display: grid;
-    row-gap: $gap-page-component;
-
-    @media screen and (min-width: $break-md) {
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-      column-gap: $gap-page-component;
-    }
-  }
-
-  // >= 320px 12 pt gap
-  @media (min-width: $break-mobile-xs) {
-    .dashboard-page__host-sections {
-      gap: $gap-page-component-responsiveness;
-    }
-  }
-
-  // >= 880px 16pt gap
-  @media (min-width: $break-sm) {
-    .dashboard-page__host-sections {
-      gap: $gap-page-component;
     }
   }
 

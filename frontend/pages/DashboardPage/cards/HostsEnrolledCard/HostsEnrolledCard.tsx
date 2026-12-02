@@ -16,6 +16,8 @@ import { getBuiltinPlatformLabelId, ILabelSummary } from "interfaces/label";
 import PATHS from "router/paths";
 import { getPathWithQueryParams } from "utilities/url";
 
+import { PLOT_HEIGHT } from "../ChartCard/CheckerboardViz";
+
 const baseClass = "hosts-enrolled-card";
 
 // Use design-system color tokens via CSS custom properties so recharts picks
@@ -23,23 +25,8 @@ const baseClass = "hosts-enrolled-card";
 const BAR_COLOR = "var(--core-fleet-green)";
 const BAR_HOVER_COLOR = "var(--core-fleet-green-over)";
 
-// Mirror the sibling checkerboard's cell-grid height so the bar plot lines up
-// with the cells next to it. Formula, constants, and 30-day column count come
-// from CheckerboardViz.tsx; keep them in sync if they change there. The
-// sibling's y-axis gutter (Y_AXIS_WIDTH, 40) is subtracted from our container
-// width to recover its scroll-wrapper width, since both cards are equal-width
-// columns in __charts-row.
-const CELL_W = 16.75;
-const CELL_H = 19;
-const CELL_MAX_SCALE = 2;
-const CELL_GAP = 2;
-const CHECKERBOARD_Y_AXIS_WIDTH = 40;
-const CHECKERBOARD_NUM_COLS = 30;
-const CHECKERBOARD_NUM_ROWS = 8;
-
-// Recharts' XAxis reserves space inside the ResponsiveContainer, so the bar
-// plot area = chartHeight - X_AXIS_HEIGHT. Add it back on top of the
-// checkerboard-matched plot height to keep plot ↔ cell-grid alignment.
+// Recharts' XAxis reserves space inside the ResponsiveContainer, so add it on
+// top of the heat map's plot height to line the bar plot up with its cells.
 const X_AXIS_HEIGHT = 30;
 
 // ChromeOS is the widest y-axis label and clips at 12px medium weight without
@@ -248,21 +235,7 @@ const HostsEnrolledCard = ({
     return () => observer.disconnect();
   }, []);
 
-  // Reproduce the sibling checkerboard's cellW clamp on its scroll-wrapper
-  // width (our container width minus its y-axis gutter), then scale cellH
-  // proportionally and sum up the 8 rows + 7 gaps. The axis allocation is
-  // added on top so the plot area (not the whole container) matches the grid.
-  const wrapperWidth = Math.max(0, containerWidth - CHECKERBOARD_Y_AXIS_WIDTH);
-  const idealCellW =
-    wrapperWidth > 0
-      ? (wrapperWidth - CELL_GAP * (CHECKERBOARD_NUM_COLS - 1)) /
-        CHECKERBOARD_NUM_COLS
-      : CELL_W;
-  const cellW = Math.max(CELL_W, Math.min(idealCellW, CELL_W * CELL_MAX_SCALE));
-  const cellH = cellW * (CELL_H / CELL_W);
-  const plotHeight =
-    cellH * CHECKERBOARD_NUM_ROWS + CELL_GAP * (CHECKERBOARD_NUM_ROWS - 1);
-  const chartHeight = plotHeight + X_AXIS_HEIGHT;
+  const chartHeight = PLOT_HEIGHT + X_AXIS_HEIGHT;
 
   const tickFontSize = 12;
   const yAxisWidth = containerWidth >= WIDE_YAXIS_THRESHOLD ? 90 : 84;
@@ -270,6 +243,7 @@ const HostsEnrolledCard = ({
   return (
     <div className={baseClass} ref={containerRef}>
       <h2 className={`${baseClass}__title`}>Hosts enrolled</h2>
+      <div className={`${baseClass}__axis-title`}>Platforms</div>
       <div className={`${baseClass}__chart-container`}>
         <ResponsiveContainer width="100%" height={chartHeight}>
           <BarChart

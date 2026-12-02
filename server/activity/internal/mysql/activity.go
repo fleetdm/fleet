@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"strings"
 	"time"
 
 	"github.com/fleetdm/fleet/v4/server/activity/api"
@@ -128,6 +129,19 @@ func (ds *Datastore) ListActivities(ctx context.Context, opt types.ListOptions) 
 		args = append(args, time.Now().UTC())
 	}
 
+	countQ := strings.Replace(activitiesQ, `
+		SELECT
+			a.id,
+			a.user_id,
+			a.created_at,
+			a.activity_type,
+			a.user_name as name,
+			a.streamed,
+			a.user_email,
+			a.fleet_initiated
+		FROM`, "SELECT COUNT(*) FROM", 1)
+	countArgs := append([]any{}, args...)
+
 	// Apply pagination, validating the order key against an allowlist.
 	activitiesQ, args, err := platform_mysql.AppendListOptionsWithParamsSecure(activitiesQ, args, &opt, activitiesAllowedOrderKeys)
 	if err != nil {
@@ -156,6 +170,9 @@ func (ds *Datastore) ListActivities(ctx context.Context, opt types.ListOptions) 
 		if uint(len(activities)) > opt.PerPage && opt.PerPage > 0 {
 			meta.HasNextResults = true
 			activities = activities[:len(activities)-1]
+		}
+		if err := sqlx.GetContext(ctx, ds.reader(ctx), &meta.TotalResults, countQ, countArgs...); err != nil {
+			return nil, nil, ctxerr.Wrap(ctx, err, "count activities")
 		}
 	}
 

@@ -8,11 +8,18 @@
     align-items: center;
   }
 
+  &__axis-title {
+    font-size: $xx-small;
+    line-height: 15px;
+    color: $ui-fleet-black-75;
+    margin-bottom: $pad-small;
+  }
+
   // The bar chart's plot height (chartHeight in HostsEnrolledCard.tsx) is set
   // inline from a container-width observer so it tracks the sibling
   // checkerboard's cell-grid height as the card resizes.
   &__chart-container {
-    min-height: 250px;
+    min-height: 196px;
     display: flex;
     align-items: center;
     justify-content: center;
