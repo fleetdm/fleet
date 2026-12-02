@@ -4,7 +4,9 @@
    <iframe src="https://www.youtube.com/embed/TODO" title="0" allowfullscreen></iframe>
 </div> -->
 
-Fleet 5.0.0 is now available. See the complete [changelog](https://github.com/fleetdm/fleet/releases/tag/fleet-v5.0.0) or read on for highlights. For upgrade instructions, visit the [upgrade guide](https://fleetdm.com/docs/deploying/upgrading-fleet) in the Fleet docs. Fleet 5 includes breaking changes, so read [Upgrade to Fleet 5](https://fleetdm.com/guides/upgrade-to-fleet-5) before you upgrade.
+Fleet 5.0.0 is now available. See the complete [changelog](https://github.com/fleetdm/fleet/releases/tag/fleet-v5.0.0) or read on for highlights. For upgrade instructions, visit the [upgrade guide](https://fleetdm.com/docs/deploying/upgrading-fleet) in the Fleet docs. 
+
+Fleet 5 includes breaking changes. Please review [Upgrade to Fleet 5](https://fleetdm.com/guides/upgrade-to-fleet-5) before you upgrade.
 
 ## Highlights
 
