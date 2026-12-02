@@ -593,6 +593,7 @@ import LenovoDockManager from "./png/LenovoDockManager.png";
 import LenovoSuhelper from "./png/LenovoSuhelper.png";
 import LenovoSystemUpdate from "./png/LenovoSystemUpdate.png";
 import Lens from "./png/Lens.png";
+import LevelScreenRecorder from "./png/LevelScreenRecorder.png";
 import LibreOffice from "./png/LibreOffice.png";
 import Lightburn from "./png/Lightburn.png";
 import Linear from "./png/Linear.png";
@@ -1790,6 +1791,7 @@ export const SOFTWARE_NAME_TO_ICON_MAP = {
   "lenovo suhelper": LenovoSuhelper,
   "lenovo system update": LenovoSystemUpdate,
   lens: Lens,
+  "level screen recorder": LevelScreenRecorder,
   libreoffice: LibreOffice,
   lightburn: Lightburn,
   linear: Linear,
