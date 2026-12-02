@@ -84,9 +84,9 @@ Fleet UI:
 
 2. Choose which fleet you want to add a configuration profile to by selecting the desired fleet in the fleets dropdown in the upper left corner. Fleets are available in Fleet Premium.
 
-3. Select either **Profiles** or **Assets** from the sub menu.
+3. Add a configuration profile or an asset:
   - To add a configuration profile, select **Add profile**. On the **Add profile** page, select **Upload a profile** or paste your profile into the editor. Fleet detects the profile type from its contents.
-  - To add an asset, select **Add asset** and choose your asset.
+  - To add an asset, select **Advanced** (next to **Add profile**) and choose your asset in the **Add asset** modal.
 
 4. For a configuration profile, you can enter a **Name** and **Description** (optional). If you leave **Name** empty, Fleet uses the profile's `PayloadDisplayName` (.mobileconfig) or file name (.json and .xml).
 
