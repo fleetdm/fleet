@@ -372,21 +372,26 @@ If your organisation's policy is to harden rather than remove OpenClaw, the proj
 
 Download the two YAML files and place them in your Fleet GitOps repository's `lib/` folder:
 
-- [`openclaw-detection.policies.yml`](https://github.com/fleetdm/fleet/tree/main/docs/solutions/all/policies/openclaw-detection.policies.yml) contains three platform-specific detection policies (macOS, Linux, Windows)
+- [`openclaw-detection.policies.`](https://github.com/fleetdm/fleet/tree/main/docs/solutions/all/policies/openclaw-detection.policies.yml) contains three platform-specific detection policies (macOS, Linux, Windows)
 - [`openclaw-detection.queries.yml`](https://github.com/fleetdm/fleet/blob/main/docs/solutions/all/queries/openclaw-detection.queries.yml) contains eleven investigation queries and twelve threat hunting queries with differential logging
 
-Reference them from your fleet YAML:
+Reference them from your team YAML:
 
 ```yaml
 policies:
   - path: ../lib/openclaw-detection.policies.yml
-reports:
+queries:
   - path: ../lib/openclaw-detection.queries.yml
 ```
 
-Then run `fleetctl gitops` (or let your GitOps workflow run) to apply them.
+Or apply directly:
 
-osquery tables like `docker_images`, `docker_containers`, and `npm_packages` return zero rows when Docker or Node.js isn't installed rather than erroring. The CTEs that check those tables simply contribute 0 to the score. On Linux, `deb_packages` returns nothing on RPM-based distros and vice versa; both are included so the policy works across all distributions. Test against a canary fleet first to confirm behaviour in your environment.
+```bash
+fleetctl apply -f openclaw-detection.policies.yml
+fleetctl apply -f openclaw-detection.queries.yml
+```
+
+osquery tables like `docker_images`, `docker_containers`, and `npm_packages` return zero rows when Docker or Node.js isn't installed rather than erroring. The CTEs that check those tables simply contribute 0 to the score. On Linux, `deb_packages` returns nothing on RPM-based distros and vice versa; both are included so the policy works across all distributions. Test against a canary team first to confirm behaviour in your environment.
 
 Personal AI assistants are here to stay. The goal in a managed environment is to understand what's running to make informed decisions on governance and use. Get in touch with [Fleet](https://fleetdm.com/) to learn more about how our modern, powerful device management and data observation capabilities can help any organization navigate the challenges IT faces today.
 
