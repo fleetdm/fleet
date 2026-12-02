@@ -1634,9 +1634,9 @@ func (svc *Service) generateWindowsEUAToken(ctx context.Context, deviceID string
 }
 
 const (
-	// fleetdInstallRetryBaseDelay leaves the device time for the install's own timeout and retry (see Enforcement in
-	// buildFleetdInstallCommand), and fleetd time to enroll.
-	fleetdInstallRetryBaseDelay = 30 * time.Minute
+	// fleetdInstallRetryBaseDelay leaves time for a typical install and for fleetd to enroll. It is short because a user may be
+	// waiting on the install during Autopilot.
+	fleetdInstallRetryBaseDelay = 5 * time.Minute
 	fleetdInstallRetryMaxDelay  = 24 * time.Hour
 )
 

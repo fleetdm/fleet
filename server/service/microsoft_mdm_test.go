@@ -4325,10 +4325,10 @@ func TestProcessNewSessionAlertFleetdInstallRetries(t *testing.T) {
 	}{
 		{name: "never sent", wantInstallSent: true},
 		{name: "pending", attempts: 1, pending: true, sinceLast: 10 * fleetdInstallRetryMaxDelay},
-		{name: "first retry too early", attempts: 1, sinceLast: 30*time.Minute - time.Second},
-		{name: "first retry due", attempts: 1, sinceLast: 30 * time.Minute, wantInstallSent: true},
-		{name: "second retry too early", attempts: 2, sinceLast: time.Hour - time.Second},
-		{name: "second retry due", attempts: 2, sinceLast: time.Hour, wantInstallSent: true},
+		{name: "first retry too early", attempts: 1, sinceLast: 5*time.Minute - time.Second},
+		{name: "first retry due", attempts: 1, sinceLast: 5 * time.Minute, wantInstallSent: true},
+		{name: "second retry too early", attempts: 2, sinceLast: 10*time.Minute - time.Second},
+		{name: "second retry due", attempts: 2, sinceLast: 10 * time.Minute, wantInstallSent: true},
 		{name: "capped retry too early", attempts: 5000, sinceLast: 24*time.Hour - time.Second},
 		{name: "capped retry due", attempts: 5000, sinceLast: 24 * time.Hour, wantInstallSent: true},
 	} {
