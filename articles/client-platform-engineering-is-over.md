@@ -11,7 +11,7 @@
 - **AI-native device management runs on guardrails, not perfection.** AI makes mistakes, and so do people. Config in Git, human review, staged rollouts, and one-commit rollbacks keep the blast radius small no matter who got it wrong.
 - **Start moving now.** The teams building these habits today will be designing systems while everyone else is still clicking.
 
-<a purpose="cta-button" href="https://fleetdm.com/infrastructure-as-code">See config-as-code in Fleet</a>
+<a purpose="cta-button" href="https://fleetdm.com/ai">See AI in Fleet</a>
 
 Ten years ago, I stood on a stage at the Penn State MacAdmins conference and told the room that imaging macOS was dead. A lot of people told me I was wrong. Some of them were polite about it. Imaging was how you built a Mac, and it had been for as long as most of us had been doing the job.
 
