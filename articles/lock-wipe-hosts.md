@@ -23,7 +23,7 @@ Lock works differently on each platform:
   - It only keeps the end user out if their account is also disabled. For [Microsoft Entra joined](https://learn.microsoft.com/en-us/entra/identity/devices/concept-directory-join) hosts, disable the end user's account in Entra first, then lock the host. All hosts that [automatically enroll](https://fleetdm.com/guides/windows-mdm-setup#automatic-enrollment) are Entra joined. For hosts that use Active Directory, disable the account there.
   - If you unlock a host that's off your network and uses an on-premises Active Directory account, the end user might not be able to sign in. Fleet turns cached logins back on, but the end user's credentials are no longer cached, and the host can't reach your domain controller to cache them again. To recover, sign in with a local account, connect to your VPN, and have the end user sign in so their credentials are cached again.
 - **Linux**: The host may reboot about 10 seconds after it locks.
-- **Android**: Available on company-owned and BYOD hosts. Fleet replaces the host's PIN or password with one it generates, so the end user needs the new one to unlock. On company-owned hosts, the whole device locks. On BYOD hosts, only the work profile locks, and the personal unlock doesn't change. If a BYOD host uses one lock for both, Android gives the work profile its own lock with Fleet's PIN, and the screen doesn't lock. There's no **Locked** badge. To get the PIN, see [Unlock a host](#unlock-a-host).
+- **Android**: Available on company-owned and BYOD hosts. Fleet sets a PIN or password that it generates. On company-owned hosts, the whole device locks. On BYOD hosts, only the work profile locks, and the personal unlock doesn't change. There's no **Locked** badge. To get the PIN, see [Unlock a host](#unlock-a-host).
 
 ### Find a lost Android host
 
@@ -181,7 +181,7 @@ Deleting the host before the reset runs may hide the "Reset pending" badge, but 
 Unlock works differently on each platform:
 
 - **Linux**: The host reboots about 10 seconds after it unlocks, to restore the user interface. If the host loses connection to Fleet, the unlock may run again and reboot the host again.
-- **Android**: **View unlock PIN** appears once the host acknowledges the lock, unless the host re-enrolled since. The PIN is 6 digits unless the host's password policy requires more, like letters or a longer code. Viewing the PIN is logged as an `unlocked_host` activity. You can also get the PIN with `fleetctl mdm unlock` or the [REST API](https://fleetdm.com/docs/rest-api/rest-api#unlock-host).
+- **Android**: **View unlock PIN** isn't available until the host acknowledges the lock, or after the host re-enrolls. The PIN is 6 digits unless the host's password policy requires more, like letters or a longer code. Viewing the PIN is logged as an `unlocked_host` activity. You can also get the PIN with `fleetctl mdm unlock` or the [REST API](https://fleetdm.com/docs/rest-api/rest-api#unlock-host).
 
 ### How to unlock offline iOS and iPadOS hosts
 
