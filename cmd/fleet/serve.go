@@ -123,6 +123,9 @@ const (
 	// orbitConfigHostsBatchWindow merges the per-host orbit config wake-ups
 	// fired within it into one publish: datastore writers fire one per host.
 	orbitConfigHostsBatchWindow = 100 * time.Millisecond
+	// desktopHostsNotifyDelay delays the per-host desktop wake-ups past
+	// typical read replica lag, and batches them.
+	desktopHostsNotifyDelay = time.Second
 )
 
 type initializer interface {
@@ -378,6 +381,9 @@ func runServeCmd(cmd *cobra.Command, configManager configpkg.Manager, debug, dev
 			// nudged inside the fence each do a full config build that can't
 			// be stored as an ETag.
 			OsqueryConfigScope: redis_config_etag.DefaultFenceTTL,
+			// The Fleet Desktop summary reads policy results from the read
+			// replica: wait out typical replica lag (1s).
+			DesktopHosts: desktopHostsNotifyDelay,
 		}, logger.With("component", "agent-notifier"))
 		if config.WebSocket.OrbitConfigEnabled {
 			mds.WithOrbitConfigNotifier(delayedAgentNotifier)
@@ -385,6 +391,9 @@ func runServeCmd(cmd *cobra.Command, configManager configpkg.Manager, debug, dev
 		}
 		if config.WebSocket.OsqueryConfigEnabled {
 			ds = osqueryconfig_notify.New(ds, delayedAgentNotifier, logger.With("component", "osqueryconfig-notify"))
+		}
+		if config.WebSocket.DesktopEnabled {
+			mds.WithDesktopNotifier(delayedAgentNotifier)
 		}
 	}
 
@@ -785,7 +794,7 @@ func runServeCmd(cmd *cobra.Command, configManager configpkg.Manager, debug, dev
 			switch {
 			case n.Scope != "":
 				agentWSHub.QueueScope(agentws.ScopedNotification{MsgType: n.Type, Reason: n.Reason, Scope: n.Scope})
-			case n.Type == fleet.AgentWSMessageTypeOrbitConfig, n.Type == fleet.AgentWSMessageTypeOsqueryConfig:
+			case n.Type == fleet.AgentWSMessageTypeOrbitConfig, n.Type == fleet.AgentWSMessageTypeOsqueryConfig, n.Type == fleet.AgentWSMessageTypeDesktop:
 				// Paced: a write can target thousands of hosts at once (e.g. a
 				// fleet-wide Windows MDM command, or hosts moved between fleets).
 				agentWSHub.NotifyPaced(n.Type, n.Reason, n.HostIDs)

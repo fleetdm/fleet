@@ -972,6 +972,12 @@ func (svc *Service) GetOrbitConfig(ctx context.Context) (fleet.OrbitConfig, erro
 		if svc.config.WebSocket.OsqueryConfigEnabled && !onboarding {
 			wsTransport.OsqueryConfigPollInterval = new(int(svc.config.WebSocket.OsqueryConfigPollInterval.Seconds()))
 		}
+		// No onboarding gate: Fleet Desktop doesn't depend on osquery
+		// enrollment, and its inputs ingested from osquery reach it on the
+		// fallback poll either way.
+		if svc.config.WebSocket.DesktopEnabled {
+			wsTransport.DesktopPollInterval = new(int(svc.config.WebSocket.DesktopPollInterval.Seconds()))
+		}
 	}
 
 	entraDeviceTokenReq, err := svc.entraDeviceTokenRequest(ctx, host)

@@ -1090,6 +1090,12 @@ type WebSocketConfig struct {
 	// notified of a change and every OsqueryConfigPollInterval as a fallback.
 	OsqueryConfigEnabled      bool          `yaml:"osquery_config_enabled"`
 	OsqueryConfigPollInterval time.Duration `yaml:"osquery_config_poll_interval"`
+	// DesktopEnabled turns on desktop nudges: while connected, orbit tells
+	// Fleet Desktop to fetch its summary when notified of a change, and every
+	// DesktopPollInterval as a fallback, and Fleet Desktop stops pinging the
+	// server.
+	DesktopEnabled      bool          `yaml:"desktop_enabled"`
+	DesktopPollInterval time.Duration `yaml:"desktop_poll_interval"`
 }
 
 // ScopedNotificationsEnabled reports whether any nudge type targeting a whole
@@ -1105,6 +1111,10 @@ const minOrbitConfigPollInterval = 30 * time.Second
 // minOsqueryConfigPollInterval is osquery's default config refresh with fleetd.
 const minOsqueryConfigPollInterval = time.Minute
 
+// minDesktopPollInterval is Fleet Desktop's summary interval when it doesn't
+// rely on orbit: connecting must never add load.
+const minDesktopPollInterval = 5 * time.Minute
+
 // Validate checks that the WebSocketConfig has valid values. The values feed
 // tickers and batch loops, so zero or negative values would panic or spin.
 func (w WebSocketConfig) Validate(initFatal func(err error, msg string)) {
@@ -1114,6 +1124,9 @@ func (w WebSocketConfig) Validate(initFatal func(err error, msg string)) {
 		}
 		if w.OsqueryConfigEnabled {
 			initFatal(errors.New("requires websocket.transport_enabled"), "websocket.osquery_config_enabled")
+		}
+		if w.DesktopEnabled {
+			initFatal(errors.New("requires websocket.transport_enabled"), "websocket.desktop_enabled")
 		}
 		return
 	}
@@ -1125,6 +1138,11 @@ func (w WebSocketConfig) Validate(initFatal func(err error, msg string)) {
 	if w.OsqueryConfigEnabled {
 		if w.OsqueryConfigPollInterval < minOsqueryConfigPollInterval {
 			initFatal(fmt.Errorf("must be at least %s", minOsqueryConfigPollInterval), "websocket.osquery_config_poll_interval")
+		}
+	}
+	if w.DesktopEnabled {
+		if w.DesktopPollInterval < minDesktopPollInterval {
+			initFatal(fmt.Errorf("must be at least %s", minDesktopPollInterval), "websocket.desktop_poll_interval")
 		}
 	}
 	if w.ScopedNotificationsEnabled() && w.OrbitConfigSpread < 0 {
@@ -2372,6 +2390,10 @@ func (man Manager) addConfigs() {
 		"Notify connected agents of osquery config changes so they can poll it less often (requires websocket.transport_enabled)")
 	man.addConfigDuration("websocket.osquery_config_poll_interval", 10*time.Minute,
 		"Fallback osquery config poll interval of connected agents, when websocket.osquery_config_enabled is set")
+	man.addConfigBool("websocket.desktop_enabled", false,
+		"Notify connected agents of Fleet Desktop changes so Fleet Desktop stops polling the server (requires websocket.transport_enabled)")
+	man.addConfigDuration("websocket.desktop_poll_interval", 10*time.Minute,
+		"Fallback Fleet Desktop summary poll interval of connected agents, when websocket.desktop_enabled is set")
 
 	for _, e := range removednames.Filter(removednames.KindConfigKey, 0) {
 		man.addConfigString(e.Old, "", "Removed in Fleet 5") // need to register it to see the --flag format come through and show the Fleet 5 message.
@@ -2790,6 +2812,9 @@ func (man Manager) LoadConfig() (FleetConfig, error) {
 
 			OsqueryConfigEnabled:      man.getConfigBool("websocket.osquery_config_enabled"),
 			OsqueryConfigPollInterval: man.getConfigDuration("websocket.osquery_config_poll_interval"),
+
+			DesktopEnabled:      man.getConfigBool("websocket.desktop_enabled"),
+			DesktopPollInterval: man.getConfigDuration("websocket.desktop_poll_interval"),
 		},
 	}
 
@@ -3202,6 +3227,8 @@ func TestConfig() FleetConfig {
 			OrbitConfigSpread:       30 * time.Second,
 
 			OsqueryConfigPollInterval: 10 * time.Minute,
+
+			DesktopPollInterval: 10 * time.Minute,
 		},
 	}
 }

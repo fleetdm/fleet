@@ -811,7 +811,7 @@ func (ds *Datastore) RecordPolicyQueryExecutions(ctx context.Context, host *flee
 	// change" rather than "last reported"; hosts.policy_updated_at remains the
 	// per-host "last reported" signal and is updated below regardless. The same
 	// read yields the stale policy IDs returned to the caller.
-	needsWrite, stalePolicyIDs, err := ds.policiesNeedingMembershipWrite(ctx, host.ID, results)
+	needsWrite, stalePolicyIDs, failingChanged, err := ds.policiesNeedingMembershipWrite(ctx, host.ID, results)
 	if err != nil {
 		return nil, err
 	}
@@ -888,6 +888,10 @@ func (ds *Datastore) RecordPolicyQueryExecutions(ctx context.Context, host *flee
 		return nil, err
 	}
 
+	if failingChanged {
+		ds.notifyDesktop(ctx, fleet.AgentWSReasonPolicy, host.ID)
+	}
+
 	if deferredSaveHost {
 		errCh := make(chan error, 1)
 		defer close(errCh)
@@ -916,6 +920,10 @@ func (ds *Datastore) RecordPolicyQueryExecutions(ctx context.Context, host *flee
 //   - Existing row matches incoming (both NULL or same bool): skip (no-op).
 //   - Existing row differs from incoming (incl. transitions to/from NULL): write.
 //
+// failingChanged reports whether the host's failing policies count changes:
+// a policy goes from failing to not failing (passing, or NULL for "didn't
+// run") or back, or a stale row the caller is about to delete is failing.
+//
 // It also returns the host's stale policy IDs: policies with a stored
 // policy_membership row but no incoming result. When incoming is the complete
 // set of policy results for the host's reporting cycle, those policies are no
@@ -924,7 +932,7 @@ func (ds *Datastore) RecordPolicyQueryExecutions(ctx context.Context, host *flee
 //
 // The read is an indexed lookup on host_id and is cheap relative to the
 // writes it lets us avoid; this is the optimization #44191 is about.
-func (ds *Datastore) policiesNeedingMembershipWrite(ctx context.Context, hostID uint, incoming map[uint]*bool) (needsWrite map[uint]struct{}, stalePolicyIDs []uint, err error) {
+func (ds *Datastore) policiesNeedingMembershipWrite(ctx context.Context, hostID uint, incoming map[uint]*bool) (needsWrite map[uint]struct{}, stalePolicyIDs []uint, failingChanged bool, err error) {
 	needsWrite = make(map[uint]struct{}, len(incoming))
 
 	type membershipRow struct {
@@ -934,18 +942,25 @@ func (ds *Datastore) policiesNeedingMembershipWrite(ctx context.Context, hostID 
 	var stored []membershipRow
 	selectQuery := `SELECT policy_id, passes FROM policy_membership WHERE host_id = ?`
 	if err := sqlx.SelectContext(ctx, ds.reader(ctx), &stored, selectQuery, hostID); err != nil {
-		return nil, nil, ctxerr.Wrap(ctx, err, "select policy_membership for delta")
+		return nil, nil, false, ctxerr.Wrap(ctx, err, "select policy_membership for delta")
 	}
 	storedByID := make(map[uint]sql.NullBool, len(stored))
 	for _, r := range stored {
 		storedByID[r.PolicyID] = r.Passes
 		if _, ok := incoming[r.PolicyID]; !ok {
 			stalePolicyIDs = append(stalePolicyIDs, r.PolicyID)
+			if r.Passes.Valid && !r.Passes.Bool {
+				failingChanged = true
+			}
 		}
 	}
 
 	for policyID, incomingValue := range incoming {
 		storedValue, hasRow := storedByID[policyID]
+		wasFailing := hasRow && storedValue.Valid && !storedValue.Bool
+		if isFailing := incomingValue != nil && !*incomingValue; isFailing != wasFailing {
+			failingChanged = true
+		}
 		switch {
 		case !hasRow && incomingValue != nil:
 			// First-run anything → write.
@@ -962,7 +977,7 @@ func (ds *Datastore) policiesNeedingMembershipWrite(ctx context.Context, hostID 
 			needsWrite[policyID] = struct{}{}
 		}
 	}
-	return needsWrite, stalePolicyIDs, nil
+	return needsWrite, stalePolicyIDs, failingChanged, nil
 }
 
 func (ds *Datastore) ClearSoftwareInstallerAutoInstallPolicyStatusForHosts(ctx context.Context, installerID uint, hostIDs []uint) error {

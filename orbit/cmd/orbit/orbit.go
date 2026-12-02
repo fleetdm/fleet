@@ -41,6 +41,7 @@ import (
 	"github.com/fleetdm/fleet/v4/orbit/pkg/build"
 	"github.com/fleetdm/fleet/v4/orbit/pkg/cabundle"
 	"github.com/fleetdm/fleet/v4/orbit/pkg/constant"
+	"github.com/fleetdm/fleet/v4/orbit/pkg/desktopstate"
 	"github.com/fleetdm/fleet/v4/orbit/pkg/entratoken"
 	"github.com/fleetdm/fleet/v4/orbit/pkg/execuser"
 	"github.com/fleetdm/fleet/v4/orbit/pkg/insecure"
@@ -1785,6 +1786,13 @@ func orbitAction(c *cli.Context) error {
 		)),
 	}
 
+	// A previous run's file (e.g. after a crash) must not be trusted: this run
+	// writes it again once the server's directive enables it.
+	desktopStatePath := filepath.Join(c.String("root-dir"), desktopstate.FileName)
+	if err := desktopstate.Remove(desktopStatePath); err != nil {
+		log.Error().Err(err).Msg("remove desktop state")
+	}
+
 	if wsTransportEnabled {
 		parsedFleetURL, err := url.Parse(fleetURL)
 		if err != nil {
@@ -1792,6 +1800,8 @@ func orbitAction(c *cli.Context) error {
 		}
 		var wsManager *wstransport.Manager
 		connected := func() bool { return wsManager.Connected() }
+		onConnect := []func(){orbitClient.TransportConnected}
+		onDisconnect := []func(){orbitClient.TransportDisconnected}
 		managerOpts := wstransport.Options{
 			ServerURL:          parsedFleetURL,
 			RootCA:             c.String("fleet-certificate"),
@@ -1801,16 +1811,33 @@ func orbitAction(c *cli.Context) error {
 			Client:             orbitClient,
 			Cache:              wstransport.NewQueryCache(),
 			OnOrbitConfig:      orbitClient.TriggerConfigRefresh,
-			OnConnect:          orbitClient.TransportConnected,
-			OnDisconnect:       orbitClient.TransportDisconnected,
+		}
+		if c.Bool("fleet-desktop") {
+			desktopState := desktopstate.NewWriter(desktopStatePath)
+			managerOpts.OnDesktop = desktopState.Nudge
+			onConnect = append(onConnect, func() { desktopState.SetConnected(true) })
+			onDisconnect = append(onDisconnect, func() { desktopState.SetConnected(false) })
+			orbitClient.RegisterConfigReceiver(fleet.OrbitConfigReceiverFunc(func(cfg *fleet.OrbitConfig) error {
+				var pollInterval int
+				if ws := cfg.WebSocketTransport; ws != nil && ws.DesktopPollInterval != nil {
+					pollInterval = *ws.DesktopPollInterval
+				}
+				desktopState.SetPollInterval(pollInterval)
+				return nil
+			}))
+			ctx, cancel := context.WithCancel(context.Background())
+			addSubsystem(&g, "desktop state", &wrapSubsystem{
+				execute: func() error {
+					desktopState.Run(ctx)
+					return nil
+				},
+				interrupt: func(err error) { cancel() },
+			})
 		}
 		if serveOsqueryConfig {
 			configFetcher := wstransport.NewConfigFetcher(orbitClient, connected, wstransport.ServerConfigRefresh(wsUserFlags))
 			managerOpts.OnOsqueryConfig = configFetcher.Nudge
-			managerOpts.OnDisconnect = func() {
-				orbitClient.TransportDisconnected()
-				configFetcher.Disconnected()
-			}
+			onDisconnect = append(onDisconnect, configFetcher.Disconnected)
 			orbitClient.RegisterConfigReceiver(fleet.OrbitConfigReceiverFunc(func(cfg *fleet.OrbitConfig) error {
 				if ws := cfg.WebSocketTransport; ws != nil && ws.OsqueryConfigPollInterval != nil {
 					configFetcher.SetPollInterval(time.Duration(*ws.OsqueryConfigPollInterval) * time.Second)
@@ -1818,6 +1845,16 @@ func orbitAction(c *cli.Context) error {
 				return nil
 			}))
 			extensionOpts = append(extensionOpts, table.WithPlugin(wstransport.NewConfigPlugin(configFetcher)))
+		}
+		managerOpts.OnConnect = func() {
+			for _, f := range onConnect {
+				f()
+			}
+		}
+		managerOpts.OnDisconnect = func() {
+			for _, f := range onDisconnect {
+				f()
+			}
 		}
 		wsManager = wstransport.NewManager(managerOpts)
 		orbitClient.SetTransportConnectedFunc(wsManager.Connected)

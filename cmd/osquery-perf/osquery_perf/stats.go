@@ -87,6 +87,11 @@ type Stats struct {
 	orbitConfigNudgeLatMax   time.Duration
 	orbitConfigNudgeLatCount int
 
+	// Fleet Desktop pings, and summary fetches by cause (nudge, fallback,
+	// legacy)
+	desktopPings     int
+	desktopSummaries map[string]int
+
 	// ETag / conditional config stats
 	configFullResponses       int64
 	configNotModified         int64
@@ -597,6 +602,23 @@ func (s *Stats) IncrementWebSocketErrors() {
 	s.websocketErrors++
 }
 
+// IncrementDesktopPings counts a Fleet Desktop ping.
+func (s *Stats) IncrementDesktopPings() {
+	s.l.Lock()
+	defer s.l.Unlock()
+	s.desktopPings++
+}
+
+// IncrementDesktopSummaries counts a Fleet Desktop summary fetch by cause.
+func (s *Stats) IncrementDesktopSummaries(cause string) {
+	s.l.Lock()
+	defer s.l.Unlock()
+	if s.desktopSummaries == nil {
+		s.desktopSummaries = make(map[string]int)
+	}
+	s.desktopSummaries[cause]++
+}
+
 // IncrementOrbitConfigFetches counts an orbit config fetch by cause.
 func (s *Stats) IncrementOrbitConfigFetches(cause string) {
 	s.l.Lock()
@@ -668,7 +690,8 @@ func (s *Stats) Log() {
 	fmt.Fprintf(&b, "    script execs:        %d (errs: %d)\n", s.scriptExecs, s.scriptExecErrs)
 	fmt.Fprintf(&b, "    software installs:   %d (errs: %d)\n", s.softwareInstalls, s.softwareInstallErrs)
 	fmt.Fprintf(&b, "    orbit errors:        %d\n", s.orbitErrors)
-	fmt.Fprintf(&b, "    desktop errors:      %d\n", s.desktopErrors)
+	fmt.Fprintf(&b, "    desktop:             pings=%d summaries: nudge=%d fallback=%d legacy=%d (errs: %d)\n",
+		s.desktopPings, s.desktopSummaries["nudge"], s.desktopSummaries["fallback"], s.desktopSummaries["legacy"], s.desktopErrors)
 
 	// --- MDM ----------------------------------------------------------------
 	b.WriteString("  [MDM]\n")

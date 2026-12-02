@@ -96,6 +96,11 @@ func (n *RedisAgentNotifier) NotifyOsqueryConfigScope(ctx context.Context, scope
 	})
 }
 
+// NotifyDesktopHosts publishes a desktop wake-up for hostIDs.
+func (n *RedisAgentNotifier) NotifyDesktopHosts(ctx context.Context, hostIDs []uint, reason string) error {
+	return n.publishHosts(ctx, fleet.AgentWSMessageTypeDesktop, reason, hostIDs)
+}
+
 func (n *RedisAgentNotifier) publishHosts(ctx context.Context, msgType, reason string, hostIDs []uint) error {
 	for chunk := range slices.Chunk(hostIDs, publishHostIDsChunkSize) {
 		if err := n.publish(ctx, AgentNotification{Type: msgType, HostIDs: chunk, Reason: reason}); err != nil {
@@ -275,6 +280,10 @@ type AgentNotifierDelays struct {
 	// until the caches the osquery config is built from expire, including the
 	// service's pack config cache.
 	OsqueryConfigScope time.Duration
+	// DesktopHosts delays per-host desktop notifications until the change is
+	// likely visible on the read replica, which the Fleet Desktop summary
+	// reads. It is also their batching window.
+	DesktopHosts time.Duration
 }
 
 func NewDelayedAgentNotifier(inner fleet.AgentCheckInNotifier, delays AgentNotifierDelays, logger *slog.Logger) *DelayedAgentNotifier {
@@ -309,6 +318,12 @@ func (n *DelayedAgentNotifier) NotifyOrbitConfigHosts(ctx context.Context, hostI
 // counterpart.
 func (n *DelayedAgentNotifier) NotifyOsqueryConfigHosts(ctx context.Context, hostIDs []uint, reason string) error {
 	n.batchHosts(ctx, fleet.AgentWSMessageTypeOsqueryConfig, reason, hostIDs, n.delays.OsqueryConfigHosts, n.inner.NotifyOsqueryConfigHosts)
+	return nil
+}
+
+// NotifyDesktopHosts is NotifyOrbitConfigHosts's desktop counterpart.
+func (n *DelayedAgentNotifier) NotifyDesktopHosts(ctx context.Context, hostIDs []uint, reason string) error {
+	n.batchHosts(ctx, fleet.AgentWSMessageTypeDesktop, reason, hostIDs, n.delays.DesktopHosts, n.inner.NotifyDesktopHosts)
 	return nil
 }
 
