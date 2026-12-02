@@ -317,6 +317,17 @@ module.exports.custom = {
     '.github/workflows': ['lukeheath', 'mikermcneil'],//« CI/CD workflows & misc GitHub Actions. Note that some are also addressed more specifically below in relevant sections)
     '.github/workflows/dogfood-automated-policy-updates.yml': 'allenhouchins',
     '.github/workflows/dogfood-gitops.yml': 'allenhouchins',
+    // Read-only FMA validation workflows and their helper scripts (not ingest/sync, which push changes and open PRs)
+    '.github/workflows/test-fma-darwin.yml': 'allenhouchins',
+    '.github/workflows/test-fma-darwin-pr-only.yml': 'allenhouchins',
+    '.github/workflows/test-fma-darwin-validate.yml': 'allenhouchins',
+    '.github/workflows/test-fma-windows.yml': 'allenhouchins',
+    '.github/workflows/test-fma-windows-pr-only.yml': 'allenhouchins',
+    '.github/workflows/test-fma-windows-validate.yml': 'allenhouchins',
+    '.github/workflows/validate-maintained-apps-inputs.yml': 'allenhouchins',
+    '.github/scripts/partition-fma-apps.sh': 'allenhouchins',
+    '.github/scripts/detect-new-fmas-in-pr.sh': 'allenhouchins',
+    '.github/scripts/filter-apps-json.sh': 'allenhouchins',
 
     // Repo automation and change control settings
     'CODEOWNERS': ['mikermcneil', 'sampfluger88', 'lukeheath', 'ireedy'],// (« for changing who reviews is automatically requested from for given paths)
