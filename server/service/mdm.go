@@ -11,6 +11,7 @@ import (
 	"encoding/pem"
 	"errors"
 	"fmt"
+	"github.com/fleetdm/fleet/v4/pkg/str"
 	"io"
 	"mime"
 	"mime/multipart"
@@ -3777,9 +3778,11 @@ func validateProfiles(profiles map[int]fleet.MDMProfileBatchPayload) error {
 ////////////////////////////////////////////////////////////////////////////////
 
 type listMDMConfigProfilesRequest struct {
-	TeamID      *uint             `query:"fleet_id,optional"`
-	LabelID     *uint             `query:"label_id,optional"`
-	ListOptions fleet.ListOptions `url:"list_options"`
+	TeamID *uint `query:"fleet_id,optional"`
+	// Comma-separated label IDs, matching the dashboard chart filters.
+	LabelIDs        string            `query:"label_ids,optional"`
+	ExcludeLabelIDs string            `query:"exclude_label_ids,optional"`
+	ListOptions     fleet.ListOptions `url:"list_options"`
 }
 
 type listMDMConfigProfilesResponse struct {
@@ -3793,7 +3796,10 @@ func (r listMDMConfigProfilesResponse) Error() error { return r.Err }
 func listMDMConfigProfilesEndpoint(ctx context.Context, request interface{}, svc fleet.Service) (fleet.Errorer, error) {
 	req := request.(*listMDMConfigProfilesRequest)
 
-	profs, meta, err := svc.ListMDMConfigProfiles(ctx, req.TeamID, req.LabelID, req.ListOptions)
+	profs, meta, err := svc.ListMDMConfigProfiles(ctx, req.TeamID, fleet.MDMConfigProfileLabelFilter{
+		LabelIDs:        str.ParseUintList(req.LabelIDs),
+		ExcludeLabelIDs: str.ParseUintList(req.ExcludeLabelIDs),
+	}, req.ListOptions)
 	if err != nil {
 		return &listMDMConfigProfilesResponse{Err: err}, nil
 	}
@@ -3806,7 +3812,7 @@ func listMDMConfigProfilesEndpoint(ctx context.Context, request interface{}, svc
 	return &res, nil
 }
 
-func (svc *Service) ListMDMConfigProfiles(ctx context.Context, teamID *uint, labelID *uint, opt fleet.ListOptions) ([]*fleet.MDMConfigProfilePayload, *fleet.PaginationMetadata, error) {
+func (svc *Service) ListMDMConfigProfiles(ctx context.Context, teamID *uint, labelFilter fleet.MDMConfigProfileLabelFilter, opt fleet.ListOptions) ([]*fleet.MDMConfigProfilePayload, *fleet.PaginationMetadata, error) {
 	if err := svc.authz.Authorize(ctx, &fleet.MDMConfigProfileAuthz{TeamID: teamID}, fleet.ActionRead); err != nil {
 		return nil, nil, ctxerr.Wrap(ctx, err)
 	}
@@ -3826,7 +3832,7 @@ func (svc *Service) ListMDMConfigProfiles(ctx context.Context, teamID *uint, lab
 	// always include metadata for profiles
 	opt.IncludeMetadata = true
 
-	return svc.ds.ListMDMConfigProfiles(ctx, teamID, labelID, opt)
+	return svc.ds.ListMDMConfigProfiles(ctx, teamID, labelFilter, opt)
 }
 
 ////////////////////////////////////////////////////////////////////////////////

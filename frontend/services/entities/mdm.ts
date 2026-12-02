@@ -33,7 +33,10 @@ export interface IGetProfilesApiParams {
   per_page?: number;
   fleet_id?: number;
   query?: string;
-  label_id?: number;
+  /** Comma-separated label IDs */
+  label_ids?: string;
+  /** Comma-separated label IDs */
+  exclude_label_ids?: string;
 }
 
 export interface IMdmProfilesResponse {

@@ -800,6 +800,15 @@ func (m MDMConfigProfileAuthz) AuthzType() string {
 
 // MDMConfigProfilePayload is the platform-agnostic struct returned by
 // endpoints that return MDM configuration profiles (get/list profiles).
+// MDMConfigProfileLabelFilter filters configuration profiles by the labels
+// they target. Each list matches profiles that target any of its labels.
+type MDMConfigProfileLabelFilter struct {
+	// LabelIDs matches profiles that include these labels (include all or include any).
+	LabelIDs []uint
+	// ExcludeLabelIDs matches profiles that exclude these labels.
+	ExcludeLabelIDs []uint
+}
+
 type MDMConfigProfilePayload struct {
 	ProfileUUID string `json:"profile_uuid" db:"profile_uuid"`
 	TeamID      *uint  `json:"fleet_id" db:"team_id"` // null for no-team

@@ -1169,19 +1169,23 @@ func (s *integrationMDMTestSuite) TestListMDMConfigProfiles() {
 		},
 	}, listResp.Profiles[2])
 
-	// filter team 2 by label: baz only targets tH
-	listResp = listMDMConfigProfilesResponse{}
-	s.DoJSON("GET", "/api/latest/fleet/configuration_profiles", nil, http.StatusOK, &listResp,
-		"fleet_id", fmt.Sprint(tm2.ID), "label_id", fmt.Sprint(lblBaz.ID))
-	require.Len(t, listResp.Profiles, 1)
-	require.Equal(t, tm2ProfH.ProfileUUID, listResp.Profiles[0].ProfileUUID)
-
-	// filter team 2 by label and name: bar targets tF, tG and tH
-	listResp = listMDMConfigProfilesResponse{}
-	s.DoJSON("GET", "/api/latest/fleet/configuration_profiles", nil, http.StatusOK, &listResp,
-		"fleet_id", fmt.Sprint(tm2.ID), "label_id", fmt.Sprint(lblBar.ID), "query", "tg")
-	require.Len(t, listResp.Profiles, 1)
-	require.Equal(t, tm2ProfG.ProfileUUID, listResp.Profiles[0].ProfileUUID)
+	listTeam2Names := func(params ...string) []string {
+		var resp listMDMConfigProfilesResponse
+		s.DoJSON("GET", "/api/latest/fleet/configuration_profiles", nil, http.StatusOK, &resp,
+			append([]string{"fleet_id", fmt.Sprint(tm2.ID)}, params...)...)
+		names := make([]string, 0, len(resp.Profiles))
+		for _, p := range resp.Profiles {
+			names = append(names, p.Name)
+		}
+		return names
+	}
+	// tG and tH include bar, tF excludes it; only tH includes baz.
+	require.Equal(t, []string{"tH"}, listTeam2Names("label_ids", fmt.Sprint(lblBaz.ID)))
+	require.Equal(t, []string{"tG", "tH"}, listTeam2Names("label_ids", fmt.Sprint(lblBar.ID)))
+	require.Equal(t, []string{"tG", "tH"}, listTeam2Names("label_ids", fmt.Sprintf("%d,%d", lblBar.ID, lblBaz.ID)))
+	require.Equal(t, []string{"tF"}, listTeam2Names("exclude_label_ids", fmt.Sprint(lblBar.ID)))
+	require.Equal(t, []string{}, listTeam2Names("label_ids", fmt.Sprint(lblBaz.ID), "exclude_label_ids", fmt.Sprint(lblBar.ID)))
+	require.Equal(t, []string{"tG"}, listTeam2Names("label_ids", fmt.Sprint(lblBar.ID), "query", "tg"))
 
 	// get the specific include-all label-based profile returns the information
 	var getProfResp getMDMConfigProfileResponse

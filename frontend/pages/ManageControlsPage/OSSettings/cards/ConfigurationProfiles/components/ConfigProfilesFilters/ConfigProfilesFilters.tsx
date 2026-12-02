@@ -11,6 +11,9 @@ import labelsAPI, { getCustomLabels } from "services/entities/labels";
 const baseClass = "config-profiles-filters";
 
 const ALL_LABELS_VALUE = "all";
+// Shown when the URL's label filters can't be expressed as a single choice,
+// e.g. several labels or excluded labels from a link on another page.
+const CUSTOM_LABELS_VALUE = "custom";
 
 // Sizes the label dropdown to its longest option at 13px, plus room for the
 // filter icon, chevron, and padding, so names don't truncate.
@@ -41,7 +44,8 @@ interface IConfigProfilesFiltersProps {
   showTypeFilter: boolean;
   searchQuery: string;
   typeFilter: ConfigProfilesTypeFilter;
-  labelId?: number;
+  labelIds: number[];
+  excludeLabelIds: number[];
   onSearchQueryChange: (query: string) => void;
   onTypeFilterChange: (type: ConfigProfilesTypeFilter) => void;
   onLabelIdChange: (labelId: number | undefined) => void;
@@ -52,7 +56,8 @@ const ConfigProfilesFilters = ({
   showTypeFilter,
   searchQuery,
   typeFilter,
-  labelId,
+  labelIds,
+  excludeLabelIds,
   onSearchQueryChange,
   onTypeFilterChange,
   onLabelIdChange,
@@ -73,6 +78,26 @@ const ConfigProfilesFilters = ({
       label: label.name,
     })),
   ];
+
+  const getLabelValue = () => {
+    if (!labelIds.length && !excludeLabelIds.length) {
+      return ALL_LABELS_VALUE;
+    }
+    const singleLabel =
+      labelIds.length === 1 && !excludeLabelIds.length
+        ? labelOptions.find((option) => option.value === String(labelIds[0]))
+        : undefined;
+    if (singleLabel) {
+      return singleLabel.value;
+    }
+    labelOptions.push({
+      value: CUSTOM_LABELS_VALUE,
+      label: "Custom label filter",
+      isDisabled: true,
+    });
+    return CUSTOM_LABELS_VALUE;
+  };
+  const labelValue = getLabelValue();
 
   const labelDropdownWidth = getLabelDropdownWidth(
     labelOptions.map((option) => String(option.label))
@@ -111,7 +136,7 @@ const ConfigProfilesFilters = ({
           name="config-profiles-label-filter"
           ariaLabel="Filter by label"
           options={labelOptions}
-          value={labelId === undefined ? ALL_LABELS_VALUE : String(labelId)}
+          value={labelValue}
           onChange={onLabelChange}
           variant="table-filter"
         />

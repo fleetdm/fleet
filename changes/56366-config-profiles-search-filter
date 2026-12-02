@@ -1,1 +1,2 @@
-- Added search by name and a label filter to the configuration profiles list (Controls > OS settings > Configuration profiles), and `query` and `label_id` parameters to `GET /api/v1/fleet/configuration_profiles`.
+- Added search by name plus label and type filters to the configuration profiles list (Controls > OS settings > Configuration profiles). Filters are kept in the URL so links can open a filtered list.
+- Added `query`, `label_ids`, and `exclude_label_ids` parameters to `GET /api/v1/fleet/configuration_profiles`.

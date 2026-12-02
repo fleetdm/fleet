@@ -1,4 +1,4 @@
-import React, { useCallback, useContext, useRef, useState } from "react";
+import React, { useContext, useRef, useState } from "react";
 import { useQuery } from "react-query";
 
 import Button from "components/buttons/Button";
@@ -39,6 +39,14 @@ const PROFILES_PER_PAGE = 10;
 
 const baseClass = "configuration-profiles";
 
+const TYPE_FILTERS: ConfigProfilesTypeFilter[] = ["all", "profile", "asset"];
+
+const parseIdList = (value?: string) =>
+  (value ?? "")
+    .split(",")
+    .map(Number)
+    .filter((id) => Number.isInteger(id) && id > 0);
+
 type IConfigProfilesListItem =
   | { key: string; kind: "profile"; profile: IMdmProfile }
   | { key: string; kind: "asset"; asset: IMdmAsset };
@@ -52,6 +60,7 @@ const ConfigurationProfiles = ({
   router,
   currentPage = 0,
   onMutation,
+  locationQuery = {},
 }: IConfigurationProfilesProps) => {
   const {
     config,
@@ -85,14 +94,18 @@ const ConfigurationProfiles = ({
   const [showDeleteAssetModal, setShowDeleteAssetModal] = useState(false);
   const [isDeletingAsset, setIsDeletingAsset] = useState(false);
 
-  const [searchQuery, setSearchQuery] = useState("");
-  const [labelIdFilter, setLabelIdFilter] = useState<number | undefined>();
-  const [typeFilter, setTypeFilter] = useState<ConfigProfilesTypeFilter>("all");
+  // Filters live in the URL so other pages can link to a filtered list.
+  const searchQuery = locationQuery.query ?? "";
+  const labelIds = parseIdList(locationQuery.label_ids);
+  const excludeLabelIds = parseIdList(locationQuery.exclude_label_ids);
+  const typeFilter =
+    TYPE_FILTERS.find((t) => t === locationQuery.type) ?? "all";
+  const hasLabelFilter = labelIds.length > 0 || excludeLabelIds.length > 0;
   const hasActiveFilters =
-    searchQuery !== "" || labelIdFilter !== undefined || typeFilter !== "all";
+    searchQuery !== "" || hasLabelFilter || typeFilter !== "all";
   // Assets have no label targets, so a label filter excludes them.
   const showAssets =
-    assetsEnabled && typeFilter !== "profile" && labelIdFilter === undefined;
+    assetsEnabled && typeFilter !== "profile" && !hasLabelFilter;
   const showProfiles = typeFilter !== "asset";
 
   const selectedProfile = useRef<IMdmProfile | null>(null);
@@ -113,7 +126,8 @@ const ConfigurationProfiles = ({
         page: currentPage,
         per_page: PROFILES_PER_PAGE,
         query: searchQuery,
-        label_id: labelIdFilter,
+        label_ids: labelIds.join(","),
+        exclude_label_ids: excludeLabelIds.join(","),
       },
     ],
     () =>
@@ -122,7 +136,8 @@ const ConfigurationProfiles = ({
         page: currentPage,
         per_page: PROFILES_PER_PAGE,
         query: searchQuery,
-        label_id: labelIdFilter,
+        label_ids: labelIds.join(","),
+        exclude_label_ids: excludeLabelIds.join(","),
       }),
     {
       enabled: mdmEnabled && showProfiles,
@@ -220,38 +235,47 @@ const ConfigurationProfiles = ({
     }
   };
 
-  // pagination controls
-  const path = PATHS.CONTROLS_CUSTOM_SETTINGS;
-  const queryString = isPremiumTier ? `?fleet_id=${currentTeamId}&` : "?";
+  const listQueryParams = {
+    ...fleetQuery,
+    query: searchQuery || undefined,
+    label_ids: labelIds.join(",") || undefined,
+    exclude_label_ids: excludeLabelIds.join(",") || undefined,
+    type: typeFilter === "all" ? undefined : typeFilter,
+  };
+  const getListPath = (params: Partial<typeof listQueryParams>, page: number) =>
+    getPathWithQueryParams(PATHS.CONTROLS_CUSTOM_SETTINGS, {
+      ...params,
+      page: page || undefined,
+    });
 
-  const onPrevPage = useCallback(() => {
-    router.push(path.concat(`${queryString}page=${currentPage - 1}`));
-  }, [router, path, currentPage, queryString]);
+  const onPrevPage = () => {
+    router.push(getListPath(listQueryParams, currentPage - 1));
+  };
 
-  const onNextPage = useCallback(() => {
-    router.push(path.concat(`${queryString}page=${currentPage + 1}`));
-  }, [router, path, currentPage, queryString]);
+  const onNextPage = () => {
+    router.push(getListPath(listQueryParams, currentPage + 1));
+  };
 
-  // Filters change the result set, so go back to the first page.
-  const resetToFirstPage = () => {
-    if (currentPage !== 0) {
-      router.replace(path.concat(`${queryString}page=0`));
-    }
+  // A filter change gives a new result set, so it goes back to the first
+  // page. Replace, not push, so typing a search doesn't flood history.
+  const updateFilters = (changes: Partial<typeof listQueryParams>) => {
+    router.replace(getListPath({ ...listQueryParams, ...changes }, 0));
   };
 
   const onSearchQueryChange = (value: string) => {
-    setSearchQuery(value.trim());
-    resetToFirstPage();
+    updateFilters({ query: value.trim() || undefined });
   };
 
   const onTypeFilterChange = (type: ConfigProfilesTypeFilter) => {
-    setTypeFilter(type);
-    resetToFirstPage();
+    updateFilters({ type: type === "all" ? undefined : type });
   };
 
+  // The dropdown picks one included label and clears any other label filters.
   const onLabelIdChange = (labelId: number | undefined) => {
-    setLabelIdFilter(labelId);
-    resetToFirstPage();
+    updateFilters({
+      label_ids: labelId === undefined ? undefined : String(labelId),
+      exclude_label_ids: undefined,
+    });
   };
 
   const onClickInfo = (profile: IMdmProfile) => {
@@ -464,7 +488,8 @@ const ConfigurationProfiles = ({
               showTypeFilter={assetsEnabled}
               searchQuery={searchQuery}
               typeFilter={typeFilter}
-              labelId={labelIdFilter}
+              labelIds={labelIds}
+              excludeLabelIds={excludeLabelIds}
               onSearchQueryChange={onSearchQueryChange}
               onTypeFilterChange={onTypeFilterChange}
               onLabelIdChange={onLabelIdChange}

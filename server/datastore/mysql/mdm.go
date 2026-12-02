@@ -698,7 +698,7 @@ func batchTrackUpdateConfigProfilesDB(ctx context.Context, tx sqlx.ExtContext, t
 	return nil
 }
 
-func (ds *Datastore) ListMDMConfigProfiles(ctx context.Context, teamID *uint, labelID *uint, opt fleet.ListOptions) ([]*fleet.MDMConfigProfilePayload, *fleet.PaginationMetadata, error) {
+func (ds *Datastore) ListMDMConfigProfiles(ctx context.Context, teamID *uint, labelFilter fleet.MDMConfigProfileLabelFilter, opt fleet.ListOptions) ([]*fleet.MDMConfigProfilePayload, *fleet.PaginationMetadata, error) {
 	// this lists custom profiles, it explicitly filters out the fleet-reserved
 	// ones (reserved identifiers for Apple profiles, reserved names for Windows).
 
@@ -818,23 +818,28 @@ FROM (
 	args := []any{globalOrTeamID, fleetIdentifiers, globalOrTeamID, fleetNames, globalOrTeamID, fleetNames, globalOrTeamID, fleetNames}
 	stmt := selectStmt + " WHERE TRUE"
 	stmt, args = searchLike(stmt, args, opt.MatchQuery, "name")
-	if labelID != nil {
-		// Matches include and exclude label targets alike. Profile UUIDs are
-		// unique across platforms, so one IN list covers all profile tables.
-		stmt += `
+	// Profile UUIDs are unique across platforms, so matching profile_uuid
+	// covers every profile table.
+	const labelTargetFilter = `
 	AND (
-        profile_uuid IN (
-                SELECT COALESCE(apple_profile_uuid, windows_profile_uuid, android_profile_uuid)
-                FROM mdm_configuration_profile_labels
-                WHERE label_id = ?
-        )
-        OR profile_uuid IN (
-                SELECT apple_declaration_uuid
-                FROM mdm_declaration_labels
-                WHERE label_id = ?
-        )
+		profile_uuid IN (
+			SELECT COALESCE(apple_profile_uuid, windows_profile_uuid, android_profile_uuid)
+			FROM mdm_configuration_profile_labels
+			WHERE label_id IN (?) AND exclude = ?
+		)
+		OR profile_uuid IN (
+			SELECT apple_declaration_uuid
+			FROM mdm_declaration_labels
+			WHERE label_id IN (?) AND exclude = ?
+		)
 	)`
-		args = append(args, *labelID, *labelID)
+	if len(labelFilter.LabelIDs) > 0 {
+		stmt += labelTargetFilter
+		args = append(args, labelFilter.LabelIDs, false, labelFilter.LabelIDs, false)
+	}
+	if len(labelFilter.ExcludeLabelIDs) > 0 {
+		stmt += labelTargetFilter
+		args = append(args, labelFilter.ExcludeLabelIDs, true, labelFilter.ExcludeLabelIDs, true)
 	}
 	stmt, args, err := appendListOptionsWithCursorToSQLSecure(stmt, args, &opt, mdmConfigProfilesAllowedOrderKeys)
 	if err != nil {
