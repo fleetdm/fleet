@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "26.05.6",
+      "version": "26.05.7",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'com.teradici.pcoipclient';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.teradici.pcoipclient' AND version_compare(bundle_short_version, '26.05.6') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.teradici.pcoipclient' AND version_compare(bundle_short_version, '26.05.7') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'com.teradici.pcoipclient' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://dl.anyware.hp.com/pcoip-client/raw/names/pcoip-client-dmg/versions/26.05.6/pcoip-client_26.05.6.dmg",
+      "installer_url": "https://dl.anyware.hp.com/pcoip-client/raw/names/pcoip-client-dmg/versions/26.05.7/pcoip-client_26.05.7.dmg",
       "install_script_ref": "ca96b5a8",
       "uninstall_script_ref": "6c71aa93",
-      "sha256": "d72125ccf16b170248b190cad6e31ce09ac49db841780cd066d9fe80e0859f04",
+      "sha256": "cc3818bea13d7b9de7bafa756a2497c988729f088c30523df2ee61637a32fc2a",
       "default_categories": [
         "Productivity"
       ]
