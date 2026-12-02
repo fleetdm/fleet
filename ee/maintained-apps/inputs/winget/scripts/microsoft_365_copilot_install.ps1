@@ -1,0 +1,80 @@
+# The installer is a bootstrapper that downloads the latest Microsoft 365 Copilot MSIX
+# and, with --provision, provisions it for every user on the host. Windows registers a
+# provisioned package for the signed-in user; if it doesn't, register it for them.
+
+$exeFilePath = "${env:INSTALLER_PATH}"
+$packageName = "Microsoft.MicrosoftOfficeHub"
+$packageFamilyName = "Microsoft.MicrosoftOfficeHub_8wekyb3d8bbwe"
+$taskName = "fleet-install-microsoft-365-copilot"
+$installTimeoutSeconds = 900
+
+try {
+
+  # Uninstalling for all users leaves that version marked for removal at each user's
+  # next sign-in. Clear those marks so reinstalling the same version isn't undone.
+  Get-ChildItem 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Appx\AppxAllUserStore\EndOfLife' -ErrorAction SilentlyContinue |
+    Get-ChildItem -ErrorAction SilentlyContinue |
+    Where-Object { $_.PSChildName -like "${packageName}_*" } |
+    Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
+
+  $process = Start-Process -FilePath $exeFilePath -ArgumentList "--quiet --provision" -PassThru
+  # Keeps .ExitCode readable after the process ends.
+  $null = $process.Handle
+  if (-not $process.WaitForExit($installTimeoutSeconds * 1000)) {
+    Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue
+    Write-Host "Error: the installer did not finish within ${installTimeoutSeconds}s."
+    Exit 1
+  }
+  Write-Host "Install exit code: $($process.ExitCode)"
+  if ($process.ExitCode -ne 0) { Exit $process.ExitCode }
+
+  $provisioned = Get-AppxProvisionedPackage -Online | Where-Object { $_.DisplayName -eq $packageName }
+  if (-not $provisioned) {
+    Write-Host "Error: $packageName isn't provisioned after the install."
+    Exit 1
+  }
+  Write-Host "Provisioned $packageName $(@($provisioned)[0].Version)."
+
+  $userName = (Get-CimInstance Win32_ComputerSystem).UserName
+  if (-not $userName -or $userName -notlike "*\*") {
+    Write-Host "No interactive user logged on; each user gets the app at sign-in."
+    Exit 0
+  }
+
+  $registered = { Get-AppxPackage -User $userName -Name $packageName }
+  $startDate = Get-Date
+  while (-not (& $registered) -and (New-TimeSpan -Start $startDate).TotalSeconds -lt 30) {
+    Start-Sleep -Seconds 2
+  }
+  if (& $registered) {
+    Write-Host "Registered for '$userName'."
+    Exit 0
+  }
+
+  Write-Host "Registering $packageFamilyName for '$userName' via scheduled task..."
+  $action = New-ScheduledTaskAction -Execute "powershell.exe" `
+    -Argument "-NoProfile -WindowStyle Hidden -Command `"Add-AppxPackage -RegisterByFamilyName -MainPackage '$packageFamilyName'`""
+  $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
+  $principal = New-ScheduledTaskPrincipal -UserId $userName -RunLevel Highest
+  $task = New-ScheduledTask -Action $action -Settings $settings -Principal $principal
+  Register-ScheduledTask -TaskName $taskName -InputObject $task -User $userName -Force | Out-Null
+  Start-ScheduledTask -TaskName $taskName
+
+  $startDate = Get-Date
+  while (-not (& $registered)) {
+    if ((New-TimeSpan -Start $startDate).TotalSeconds -gt 90) {
+      Stop-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue
+      Write-Host "Error: Microsoft 365 Copilot wasn't registered for '$userName' within 90s."
+      Exit 1
+    }
+    Start-Sleep -Seconds 2
+  }
+  Write-Host "Registered for '$userName'."
+  Exit 0
+
+} catch {
+  Write-Host "Error: $_"
+  Exit 1
+} finally {
+  Unregister-ScheduledTask -TaskName $taskName -Confirm:$false -ErrorAction SilentlyContinue | Out-Null
+}
