@@ -1076,6 +1076,11 @@ type VPPBatchPayload struct {
 	AutoUpdateEnabled   *bool                     `json:"auto_update_enabled,omitempty"`
 	AutoUpdateStartTime *string                   `json:"auto_update_window_start,omitempty"`
 	AutoUpdateEndTime   *string                   `json:"auto_update_window_end,omitempty"`
+	// Microsoft Store apps only. Nil or empty install and uninstall scripts use the defaults.
+	InstallScript     *string `json:"install_script,omitempty"`
+	UninstallScript   *string `json:"uninstall_script,omitempty"`
+	PreInstallQuery   *string `json:"pre_install_query,omitempty"` //nolint:apiparamcheck // SQL precondition for install
+	PostInstallScript *string `json:"post_install_script,omitempty"`
 }
 
 type VPPBatchPayloadWithPlatform struct {
@@ -1095,6 +1100,10 @@ type VPPBatchPayloadWithPlatform struct {
 	AutoUpdateEnabled   *bool           `json:"auto_update_enabled,omitempty"`
 	AutoUpdateStartTime *string         `json:"auto_update_window_start,omitempty"`
 	AutoUpdateEndTime   *string         `json:"auto_update_window_end,omitempty"`
+	InstallScript       *string         `json:"install_script,omitempty"`
+	UninstallScript     *string         `json:"uninstall_script,omitempty"`
+	PreInstallQuery     *string         `json:"pre_install_query,omitempty"` //nolint:apiparamcheck // SQL precondition for install
+	PostInstallScript   *string         `json:"post_install_script,omitempty"`
 }
 
 type SoftwareCategory struct {
