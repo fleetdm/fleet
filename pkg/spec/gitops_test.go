@@ -4717,6 +4717,18 @@ software:
 				want:   []string{`The "org_settings.server_settings.scripts_disabled" key is not available anymore.`},
 			},
 			{
+				name: "org_settings features detail_query_overrides", file: "default.yml",
+				config: orgInfoFile("  features:\n    detail_query_overrides:\n      users: null\n"),
+				want: []string{
+					`The "org_settings.features.detail_query_overrides" key is not available anymore. What to use instead: https://fleetdm.com/learn-more-about/fleet-5-upgrade`,
+				},
+			},
+			{
+				name: "fleet settings features detail_query_overrides", file: "workstations.yml",
+				config: fleetFile("", "  features:\n    Detail_Query_Overrides:\n      users: null\n"),
+				want:   []string{`The "settings.features.detail_query_overrides" key is not available anymore.`},
+			},
+			{
 				name: "org_settings report server settings", file: "default.yml",
 				config: scriptsDisabledFile("    live_query_disabled: false\n    query_reports_disabled: true\n    Query_Report_Cap: 2000\n"),
 				want: []string{
