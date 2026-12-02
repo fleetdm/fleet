@@ -90,6 +90,11 @@ func TestAccountIdentifier(t *testing.T) {
 			want:  "bob-gh",
 		},
 		{
+			name: "commented config.json with CR line endings stops line comment at CR", agent: agentCopilotCLI,
+			files: map[string]string{".copilot/config.json": "// header comment\r" + `{"lastLoggedInUser":{"login":"alice-gh"}}`},
+			want:  "alice-gh",
+		},
+		{
 			name: "ChatGPT sign-in", agent: agentCodexCLI,
 			files: map[string]string{".codex/auth.json": `{"auth_mode":"chatgpt","OPENAI_API_KEY":null,"tokens":{"id_token":"` + aliceToken + `","access_token":"FAKE-ACCESS","refresh_token":"FAKE-REFRESH"}}`},
 			want:  "alice@example.com",

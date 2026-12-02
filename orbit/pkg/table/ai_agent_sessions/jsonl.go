@@ -553,7 +553,7 @@ func stripJSONComments(b []byte) []byte {
 		if c == '/' && i+1 < len(b) {
 			if b[i+1] == '/' {
 				i += 2
-				for i < len(b) && b[i] != '\n' {
+				for i < len(b) && b[i] != '\n' && b[i] != '\r' {
 					i++
 				}
 				continue
