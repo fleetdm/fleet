@@ -5112,6 +5112,13 @@
       "description": "Lens is a Kubernetes IDE."
     },
     {
+      "name": "Level Screen Recorder",
+      "slug": "level-screen-recorder/windows",
+      "platform": "windows",
+      "unique_identifier": "Level Screen Recorder (Machine - MSI)",
+      "description": "Level Screen Recorder is a desktop capture tool that records agent screen activity during customer interactions."
+    },
+    {
       "name": "LibreOffice",
       "slug": "libreoffice/darwin",
       "platform": "darwin",
