@@ -211,7 +211,7 @@ relaunch_application() {
 # accepts; otherwise the attach is canceled and nothing gets installed.
 MOUNT_POINT=$(mktemp -d /tmp/dmg_mount_XXXXXX)
 attach_dmg "$INSTALLER_PATH" "$MOUNT_POINT" || exit 1
-if ! sudo cp -R "$MOUNT_POINT"/* "$TMPDIR"; then
+if ! cp -R "$MOUNT_POINT"/* "$TMPDIR"; then
 	detach_dmg "$MOUNT_POINT"
 	exit 1
 fi
@@ -219,14 +219,14 @@ detach_dmg "$MOUNT_POINT"
 # copy to the applications folder
 quit_and_track_application 'com.cycling74.Max' || exit 1
 if [ -d "$APPDIR/Max.app" ]; then
-	sudo mv "$APPDIR/Max.app" "$TMPDIR/Max.app.bkp" || exit $?
+	mv "$APPDIR/Max.app" "$TMPDIR/Max.app.bkp" || exit $?
 fi
-if ! sudo cp -R "$TMPDIR/Max.app" "$APPDIR"; then
+if ! cp -R "$TMPDIR/Max.app" "$APPDIR"; then
 	# remove the partial copy so a failed install isn't inventoried as the new
 	# version, then restore the previous version if there was one
-	sudo rm -rf "$APPDIR/Max.app"
+	rm -rf "$APPDIR/Max.app"
 	if [ -d "$TMPDIR/Max.app.bkp" ]; then
-		sudo mv "$TMPDIR/Max.app.bkp" "$APPDIR/Max.app"
+		mv "$TMPDIR/Max.app.bkp" "$APPDIR/Max.app"
 	fi
 	exit 1
 fi
