@@ -5,7 +5,7 @@
   "installer_format": "dmg",
   "slug": "garmin-express/darwin",
   "post_uninstall_scripts": [
-    "sudo rm -rf '/Applications/Garmin Express.app'"
+    "rm -rf '/Applications/Garmin Express.app'"
   ],
   "default_categories": [
     "Productivity"
