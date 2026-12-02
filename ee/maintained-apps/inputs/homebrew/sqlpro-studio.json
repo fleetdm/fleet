@@ -2,7 +2,7 @@
   "name": "SQLPro Studio",
   "unique_identifier": "com.hankinsoft.osx.sqlprostudio",
   "token": "sqlpro-studio",
-  "installer_format": "zip",
+  "installer_format": "dmg",
   "slug": "sqlpro-studio/darwin",
   "default_categories": [
     "Developer tools"

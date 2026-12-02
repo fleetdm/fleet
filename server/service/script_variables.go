@@ -189,6 +189,31 @@ func (svc *Service) scriptNDESChallenge(ctx context.Context, ca fleet.NDESSCEPPr
 	return challenge, "", nil
 }
 
+func (svc *Service) expandScriptCustomHostVitals(ctx context.Context, hostID uint, contents string) (expanded string, failureMessage string, err error) {
+	expanded, err = svc.ds.ExpandCustomHostVitals(ctx, hostID, contents)
+	if missing, ok := errors.AsType[*fleet.MissingCustomHostVitalValueError](err); ok {
+		return "", missing.Error(), nil
+	}
+	return expanded, "", err
+}
+
+// Fleet variables expand last: their values are end-user-influenced (IdP data),
+// so any $FLEET_SECRET_* or $FLEET_HOST_VITAL_* text they carry must stay literal.
+func (svc *Service) expandScriptHostValues(ctx context.Context, host *fleet.Host, contents string) (expanded string, failureMessage string, err error) {
+	expanded, failureMessage, err = svc.expandScriptCustomHostVitals(ctx, host.ID, contents)
+	if err != nil {
+		return "", "", ctxerr.Wrap(ctx, err, "expand custom host vitals")
+	}
+	if failureMessage != "" {
+		return "", failureMessage, nil
+	}
+	expanded, failureMessage, err = svc.maybeExpandScriptFleetVariables(ctx, host, expanded)
+	if err != nil {
+		return "", "", ctxerr.Wrap(ctx, err, "expand fleet variables")
+	}
+	return expanded, failureMessage, nil
+}
+
 func nulValueMsg(name string) string {
 	return fmt.Sprintf("The value for $FLEET_VAR_%s contains an invalid character. Fleet couldn't populate it.", name)
 }

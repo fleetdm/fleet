@@ -60,7 +60,7 @@
   frequency: "Monthly"
   description: "Review and clear mail incurring storage fees"
   moreInfoUrl: null
-  dri: "rfoo2015"
+  dri: "bigaapl"
   autoIssue:
     labels: [":help-finance"]
     repo: "confidential"
@@ -128,55 +128,16 @@
   moreInfoUrl:
   dri: "rfoo2015"
 - task: "Prepare for OCV meeting"
-  startedOn: "2025-11-14"
-  frequency: "Weekly"
+  startedOn: "2025-12-21"
+  frequency: "Monthly"
   description: "The CFO follows the steps to prepare for the OCV meeting."
   moreInfoUrl: "https://fleetdm.com/handbook/finance#prepare-for-ocv-meeting"
   dri: "rfoo2015"
   autoIssue:
     labels: [":help-finance"]
     repo: "confidential"
-- task: "Complete GTM KPIs"
-  startedOn: "2024-08-30"
-  frequency: "Weekly"
-  description: "Complete GTM KPIs for this week"
-  moreInfoUrl:
-  dri: "sampfluger88"
-  autoIssue:
-    labels: [":help-gtm-ops"]
-    repo: "fleet"
-- task: "Measure intent signals"
-  startedOn: "2024-08-09"
-  frequency: "Daily"
-  description: "Using the instructions in the [🦄⚡️🌐 Go-To-Market strategy doc](https://github.com/fleetdm/confidential/blob/main/go-to-market-strategy.md#daily), measure intent signals."
-  moreInfoUrl: "https://fleetdm.com/handbook/marketing#measure-intent-signals"
-  dri: "Sampfluger88"
-- task: "Manage duplicates in CRM"
-  startedOn: "2025-08-08"
-  frequency: "Daily"
-  description: "Daily, clean up any duplicate accounts."
-  moreInfoUrl: "https://fleetdm.com/handbook/marketing#manage-duplicates-in-crm"
-  dri: "Sampfluger88"
 - task: "Prepare board deck"
   startedOn: "2023-09-25"
   frequency: "Quarterly"
   description: "Prepare slide deck for the next board meeting."
   dri: "rfoo2015"
-- task: "Update Salesforce placards"
-  startedOn: "2026-07-15"
-  frequency: "Quarterly"
-  description: "Sam Pfluger and Tina Ong meet to update the Salesforce placards and thermometer guidelines using numbers from the operating model, ensuring all reps, CSMs, and fleeties see accurate data before the new quarter begins."
-  moreInfoUrl: "https://fleetdm.com/handbook/finance#update-salesforce-placards"
-  dri: "sampfluger88"
-  autoIssue:
-    labels: [":help-gtm-ops"]
-    repo: "confidential"
-- task: "Check Talk to us Calendly links"
-  startedOn: "2026-06-12"
-  frequency: "Weekly"
-  description: "Sam Pfluger checks all Talk to us Calendly links to ensure demos can be booked."
-  moreInfoUrl:
-  dri: "sampfluger88"
-  autoIssue:
-    labels: [":help-gtm-ops"]
-    repo: "confidential"

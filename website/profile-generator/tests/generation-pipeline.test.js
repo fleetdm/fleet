@@ -168,6 +168,48 @@ describe('configuration profile generation pipeline', function() {
 
   });
 
+  describe('keeps a declaration\'s Identifier within the 64 bytes Apple allows', function() {
+
+    let osUpdate = {
+      Type: 'com.apple.configuration.softwareupdate.enforcement.specific',
+      Identifier: 'com.example.configuration.softwareupdate.enforcement.specific.ios-18-4-0',
+      Payload: { TargetOSVersion: '18.4', TargetLocalDateTime: '2026-12-26T00:00:00' },
+    };
+
+    it('replacing a longer one with one derived from the declaration type', async function() {
+      generationOutcomes = [responseWith(JSON.stringify(osUpdate))];
+      let result = await generate('ddm', true);
+      assert.strictEqual(result.couldNotGenerateProfile, false);
+      let declaration = JSON.parse(result.generatedProfile.profile);
+      assert.match(declaration.Identifier, /^com\.example\.softwareupdate\.enforcement\.specific\.[0-9a-f]{8}$/);
+      assert.deepStrictEqual(declaration.Payload, osUpdate.Payload);
+    });
+
+    it('replacing them differently for two declarations of the same type, which an MDM would otherwise reject as one', async function() {
+      let laterUpdate = Object.assign({}, osUpdate, { Payload: { TargetOSVersion: '27.1', TargetLocalDateTime: '2027-01-31T00:00:00' } });
+      generationOutcomes = [responseWith(JSON.stringify(osUpdate)), responseWith(JSON.stringify(laterUpdate))];
+      let identifiers = [];
+      for (let result of [await generate('ddm', true), await generate('ddm', true)]) {
+        identifiers.push(JSON.parse(result.generatedProfile.profile).Identifier);
+      }
+      assert.notStrictEqual(identifiers[0], identifiers[1]);
+    });
+
+    it('leaving one that fits as the model wrote it', async function() {
+      let fits = JSON.stringify(Object.assign({}, osUpdate, { Identifier: 'com.acme.os-update' }));
+      generationOutcomes = [responseWith(fits)];
+      let result = await generate('ddm', true);
+      assert.strictEqual(result.generatedProfile.profile, fits);
+    });
+
+    it('adding one when there is none, cut without an empty segment for a Type longer than any Apple publishes', async function() {
+      generationOutcomes = [responseWith(JSON.stringify({ Type: `com.apple.configuration.${'a'.repeat(42)}.${'b'.repeat(30)}`, Payload: {} }))];
+      let result = await generate('ddm');
+      assert.match(JSON.parse(result.generatedProfile.profile).Identifier, /^com\.example\.a{42}\.[0-9a-f]{8}$/);
+    });
+
+  });
+
   describe('the declaration schema Fleet is given', function() {
 
     it('has no asset references at any depth, and keeps the rest of a type that only nests them', async function() {

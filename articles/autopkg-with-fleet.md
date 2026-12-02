@@ -117,7 +117,7 @@ By default, FleetImporter writes software YAML files to `lib/macos/software/` an
 Input:
   GITOPS_MODE: true
   FLEET_GITOPS_SOFTWARE_DIR: "software/macos"
-  FLEET_GITOPS_TEAM_YAML_PATH: "teams/engineering.yml"
+  FLEET_GITOPS_TEAM_YAML_PATH: "fleets/engineering.yml"
 ```
 
 This lets you adopt fleet-recipes into an existing GitOps repo without reorganizing it.

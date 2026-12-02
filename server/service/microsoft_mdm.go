@@ -23,6 +23,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/fleetdm/fleet/v4/ee/server/service/scep"
 	"github.com/fleetdm/fleet/v4/pkg/fleetdbase"
@@ -1553,8 +1554,13 @@ func (svc *Service) isFleetdPresentOnDevice(ctx context.Context, enrolledDevice 
 			isPresent = usedByOrbit
 		}
 		if isPresent {
-			// Best effort: if this fails, the next session checks again.
-			if err := svc.ds.MDMWindowsSetEnrollmentFleetdPresent(ctx, enrolledDevice.ID, enrolledDevice.HostUUID); err != nil {
+			// Queued before presence is recorded, so the next session retries it if this fails.
+			if err := svc.deleteRegistryEnrollSecretPolicy(ctx, enrolledDevice); err != nil {
+				svc.logger.ErrorContext(ctx, "windows mdm: failed to queue the enroll secret policy removal", "err", err,
+					"device_id", enrolledDevice.MDMDeviceID)
+				ctxerr.Handle(ctx, err)
+			} else if err := svc.ds.MDMWindowsSetEnrollmentFleetdPresent(ctx, enrolledDevice.ID, enrolledDevice.HostUUID); err != nil {
+				// Best effort: if this fails, the next session checks again.
 				svc.logger.ErrorContext(ctx, "windows mdm: failed to record fleetd present", "err", err, "device_id", enrolledDevice.MDMDeviceID)
 				ctxerr.Handle(ctx, err)
 			}
@@ -1563,6 +1569,35 @@ func (svc *Service) isFleetdPresentOnDevice(ctx context.Context, enrolledDevice 
 	}
 
 	return true, nil
+}
+
+// deleteRegistryEnrollSecretPolicy queues the removal of the policy that sent the enroll secret through the registry, once fleetd
+// has it. While the policy exists, Windows writes the value back on every check-in, and fleetd loads it again at each start.
+func (svc *Service) deleteRegistryEnrollSecretPolicy(ctx context.Context, enrolledDevice *fleet.MDMWindowsEnrolledDevice) error {
+	// With one-time enroll secrets, the Fleet-managed enroll secret profile owns this policy.
+	if svc.config.MDM.WindowsOneTimeEnrollSecrets {
+		return nil
+	}
+	// Only an install that sent the secret through the registry leaves the policy behind, and a Delete on a device without it fails
+	// with 404: a device that already had fleetd, or one whose host was deleted and whose fleetd re-enrolled on its own. Read from
+	// the primary: the install was queued or answered recently, and a missed one is never retried.
+	sent, err := svc.ds.MDMWindowsEnrollSecretPolicySentSinceDelete(ctxdb.RequirePrimary(ctx, true), enrolledDevice.ID,
+		syncml.FleetdWindowsInstallerGUID, windowsEnrollSecretPolicyURI)
+	if err != nil {
+		return ctxerr.Wrap(ctx, err, "checking for an enroll secret sent through the registry")
+	}
+	if !sent {
+		return nil
+	}
+	cmdUUID := uuid.NewString()
+	rawDelete := `<Delete><CmdID>` + cmdUUID + `</CmdID><Item><Target><LocURI>` + windowsEnrollSecretPolicyURI +
+		`</LocURI></Target></Item></Delete>`
+	err = svc.ds.MDMWindowsInsertCommandForHosts(ctx, []string{enrolledDevice.MDMDeviceID}, &fleet.MDMWindowsCommand{
+		CommandUUID:  cmdUUID,
+		RawCommand:   []byte(rawDelete),
+		TargetLocURI: windowsEnrollSecretPolicyURI,
+	})
+	return ctxerr.Wrap(ctx, err, "insert command to delete the enroll secret policy")
 }
 
 // generateWindowsEUAToken returns a Fleet-signed EUA token for the given Windows
@@ -1606,12 +1641,29 @@ func (svc *Service) enqueueInstallFleetdCommand(ctx context.Context, enrolledDev
 	return nil
 }
 
+// isXMLChar reports whether XML 1.0 allows r in a document (its Char production).
+func isXMLChar(r rune) bool {
+	return r == '\t' || r == '\n' || r == '\r' || (r >= 0x20 && r <= 0xD7FF) || (r >= 0xE000 && r <= 0xFFFD) || (r >= 0x10000 && r <= 0x10FFFF)
+}
+
+// msiCantCarrySecret reports whether the fleetd installer would store a different secret than the one passed in FLEET_SECRET:
+// msiexec ends the value at a ", a trailing \ escapes the closing quote, and the installer writes the file in the system code
+// page, which changes non-ASCII characters.
+func msiCantCarrySecret(secret string) bool {
+	return strings.ContainsRune(secret, '"') || strings.HasSuffix(secret, `\`) ||
+		strings.ContainsFunc(secret, func(r rune) bool { return r > unicode.MaxASCII })
+}
+
+// fleetdEnrollSecretCmdIDPrefix marks the commands that write an enroll secret to the registry ahead of the fleetd install.
+const fleetdEnrollSecretCmdIDPrefix = fleet.FleetInternalCmdIDPrefix + "fleetd-enroll-secret-"
+
 // buildFleetdInstallCommand returns the command that installs fleetd on the device, or nil when it cannot be built yet, which
 // the next session retries. With one-time enroll secrets the command carries a placeholder, resolved at delivery.
 func (svc *Service) buildFleetdInstallCommand(ctx context.Context, enrolledDevice *fleet.MDMWindowsEnrolledDevice) (*fleet.MDMWindowsCommand, error) {
 	deviceID := enrolledDevice.MDMDeviceID
 
-	enrollSecret := fleet.HostSecretPlaceholder(fleet.HostSecretEnrollSecret)
+	enrollSecretArg := ` FLEET_SECRET="` + fleet.HostSecretPlaceholder(fleet.HostSecretEnrollSecret) + `"`
+	var rawEnrollSecretCmds []byte
 	if !svc.config.MDM.WindowsOneTimeEnrollSecrets {
 		secrets, err := svc.ds.GetEnrollSecrets(ctx, nil)
 		if err != nil {
@@ -1622,7 +1674,34 @@ func (svc *Service) buildFleetdInstallCommand(ctx context.Context, enrolledDevic
 			svc.logger.WarnContext(ctx, "unable to find a global enroll secret to install fleetd")
 			return nil, nil
 		}
-		enrollSecret = secrets[0].Secret
+		secret := secrets[0].Secret
+		// Escaping would replace characters XML can't carry, such as 0x01, and fleetd would enroll with the wrong secret.
+		if strings.ContainsFunc(secret, func(r rune) bool { return !isXMLChar(r) }) {
+			svc.logger.WarnContext(ctx, "the global enroll secret has characters XML can't carry, not installing fleetd")
+			return nil, nil
+		}
+		// Delivery expands these variables in the whole command, so fleetd would get a different secret.
+		if len(fleet.ContainsPrefixVars(secret, fleet.ServerSecretPrefix)) > 0 ||
+			len(fleet.ContainsPrefixVars(secret, fleet.HostSecretPrefix)) > 0 {
+			svc.logger.WarnContext(ctx, "the global enroll secret references a Fleet variable, not installing fleetd")
+			return nil, nil
+		}
+		if msiCantCarrySecret(secret) {
+			// Sent ahead of the install instead, to the registry value orbit reads before secret.txt. Without FLEET_SECRET, the
+			// installer keeps its "dummy" default and doesn't write secret.txt.
+			rawEnrollSecretCmds, err = windowsEnrollSecretSyncML(secret, fleetdEnrollSecretCmdIDPrefix)
+			if err != nil {
+				return nil, ctxerr.Wrap(ctx, err, "building enroll secret commands")
+			}
+			enrollSecretArg = ""
+		} else {
+			// The secret is pasted into the command's XML, where an & or < would make it unparseable and so never delivered.
+			var escaped bytes.Buffer
+			if err := xml.EscapeText(&escaped, []byte(secret)); err != nil {
+				return nil, ctxerr.Wrap(ctx, err, "escaping enroll secret")
+			}
+			enrollSecretArg = ` FLEET_SECRET="` + escaped.String() + `"`
+		}
 	}
 
 	// it's okay to skip the installation if we're not able to retrieve the
@@ -1681,7 +1760,7 @@ func (svc *Service) buildFleetdInstallCommand(ctx context.Context, enrolledDevic
 					<FileHash>` + fleetdMetadata.MSISha256 + `</FileHash>
 				</Validation>
 				<Enforcement>
-					<CommandLine>/quiet FLEET_URL="` + fleetURL + `" FLEET_SECRET="` + enrollSecret + `" ENABLE_SCRIPTS="True"` + euaTokenArg + `</CommandLine>
+					<CommandLine>/quiet FLEET_URL="` + fleetURL + `"` + enrollSecretArg + ` ENABLE_SCRIPTS="True"` + euaTokenArg + `</CommandLine>
 					<TimeOut>10</TimeOut>
 					<RetryCount>1</RetryCount>
 					<RetryInterval>5</RetryInterval>
@@ -1699,8 +1778,9 @@ func (svc *Service) buildFleetdInstallCommand(ctx context.Context, enrolledDevic
 
 	// Deliver the Add and Exec as a SINGLE command so they ride in one SyncML body with Add textually before Exec. As
 	// two separate queued commands they can be reordered when they are applied in the same second, we must manually
-	// guarantee the ordering.
-	rawCombinedCmd := slices.Concat(rawAddCmd, rawExecCmd)
+	// guarantee the ordering. An enroll secret sent through the registry goes first, so it is in place before the installer
+	// starts orbit.
+	rawCombinedCmd := slices.Concat(rawEnrollSecretCmds, rawAddCmd, rawExecCmd)
 	fleetdInstallCmd := &fleet.MDMWindowsCommand{
 		CommandUUID:  execCommandUUID,
 		RawCommand:   rawCombinedCmd,
@@ -1932,6 +2012,9 @@ scan:
 	if svc.windowsHostClaimedByOtherHardware(ctx, enrolledDevice, host.UUID, "hardware_serial", serial) {
 		return false
 	}
+	if svc.windowsHostEnrolledByAgent(ctx, enrolledDevice, host.ID, "hardware_serial", serial) {
+		return false
+	}
 
 	updated, err := osquery_utils.LinkWindowsHostMDMEnrollment(ctx, svc.logger, svc.ds, host.ID, host.UUID, enrolledDevice.MDMDeviceID, false)
 	if err != nil {
@@ -1973,6 +2056,56 @@ func (svc *Service) windowsHostClaimedByOtherHardware(ctx context.Context, enrol
 	return false
 }
 
+// windowsUnlinkedEnrollmentRefetchWindow bounds how long after enrolling an unlinked enrollment can request a refetch of the host it
+// names. Past it, the host's regular detail queries would have reported the MDM device ID anyway.
+const windowsUnlinkedEnrollmentRefetchWindow = time.Hour
+
+// windowsHostEnrolledByAgent reports whether linking the enrollment to hostID by an identifier the device asserts must be refused
+// because an agent has enrolled as the host, failing closed when that cannot be determined. With nothing to corroborate it, such an
+// identifier can claim only a host no agent has enrolled as, like one back from a wipe or reset. An enrolled host is linked by its
+// own agent instead: osquery's directIngestMDMDeviceIDWindows reports this enrollment's MDM device ID, and a refetch makes it
+// report now rather than at its next detail interval.
+func (svc *Service) windowsHostEnrolledByAgent(ctx context.Context, enrolledDevice *fleet.MDMWindowsEnrolledDevice, hostID uint,
+	logAttrs ...any,
+) bool {
+	// The primary, because the agent may have enrolled moments ago.
+	enrolled, err := svc.ds.HostAgentEnrolled(ctxdb.RequirePrimary(ctx, true), hostID)
+	if err != nil {
+		svc.logger.ErrorContext(ctx, "windows mdm: host agent enrollment lookup failed",
+			"err", err, "device_id", enrolledDevice.MDMDeviceID, "host_id", hostID)
+		ctxerr.Handle(ctx, err)
+		return true
+	}
+	if enrolled {
+		// Debug, since an unlinked enrollment comes through here on every message until osquery links it.
+		svc.logger.DebugContext(ctx, "windows mdm: not linking enrollment by a device-reported identifier to a host an agent enrolled as",
+			append([]any{"device_id", enrolledDevice.MDMDeviceID, "host_id", hostID}, logAttrs...)...)
+		if time.Since(enrolledDevice.CreatedAt) < windowsUnlinkedEnrollmentRefetchWindow {
+			svc.requestRefetchToLinkWindowsEnrollment(ctx, enrolledDevice, hostID)
+		}
+	}
+	return enrolled
+}
+
+// requestRefetchToLinkWindowsEnrollment requests one refetch per enrollment, since the identifier naming the host is unverified and
+// every message of an unlinked enrollment comes through here. The key is per enrollment row, not per MDM device ID: a device keeps
+// its MDM device ID when it enrolls again, and its new enrollment needs its own refetch.
+func (svc *Service) requestRefetchToLinkWindowsEnrollment(ctx context.Context, enrolledDevice *fleet.MDMWindowsEnrolledDevice, hostID uint) {
+	key := fleet.WindowsMDMUnlinkedEnrollmentRefetchPrefix + strconv.FormatUint(uint64(enrolledDevice.ID), 10)
+	requested, err := svc.keyValueStore.Get(ctx, key)
+	if err == nil && requested == nil {
+		// Marked before the refetch, so a failure falls back to the host's next detail queries instead of retrying every message.
+		err = svc.keyValueStore.Set(ctx, key, strconv.FormatUint(uint64(hostID), 10), windowsUnlinkedEnrollmentRefetchWindow)
+		if err == nil {
+			err = svc.ds.UpdateHostRefetchRequested(ctx, hostID, true)
+		}
+	}
+	if err != nil {
+		svc.logger.WarnContext(ctx, "windows mdm: requesting host refetch to link enrollment failed",
+			"err", err, "device_id", enrolledDevice.MDMDeviceID, "host_id", hostID)
+	}
+}
+
 // linkWindowsHostMDMEnrollmentByHostID links an enrollment to a host resolved by an identifier other than the serial.
 func (svc *Service) linkWindowsHostMDMEnrollmentByHostID(ctx context.Context, enrolledDevice *fleet.MDMWindowsEnrolledDevice, hostID uint) bool {
 	// RequirePrimary because orbit just enrolled, and we want to make sure we get latest data.
@@ -1984,14 +2117,17 @@ func (svc *Service) linkWindowsHostMDMEnrollmentByHostID(ctx context.Context, en
 		return false
 	}
 	// Linking is keyed on the host UUID, and a pending Autopilot host has none until fleetd enrolls and supplies
-	// one. The enrollment stays unlinked, so this path runs again on every message. Wait for the UUID instead of
-	// proceeding.
+	// one. fleetd's enrollment then links it (by one-time secret or reverse link), so this path links only a host
+	// back from a wipe or reset.
 	if host.UUID == "" {
 		svc.logger.DebugContext(ctx, "windows mdm: autopilot host has no uuid yet, deferring link until fleetd enrolls",
 			"device_id", enrolledDevice.MDMDeviceID, "host_id", hostID)
 		return false
 	}
 	if svc.windowsHostClaimedByOtherHardware(ctx, enrolledDevice, host.UUID, "host_id", hostID) {
+		return false
+	}
+	if svc.windowsHostEnrolledByAgent(ctx, enrolledDevice, hostID, "ztd_registration_id", enrolledDevice.ZTDRegistrationID) {
 		return false
 	}
 
@@ -2160,7 +2296,17 @@ func (svc *Service) processIncomingMDMCmds(ctx context.Context, enrolledDevice *
 
 	// Iterate over the operations and process them
 	for _, protoCMD := range reqMsg.GetOrderedCmds() {
-		if protoCMD.Cmd.Data != nil && *protoCMD.Cmd.Data == "418" && protoCMD.Cmd.CmdRef != nil {
+		// Results for these Fleet-internal commands aren't saved, so a failure to write the enroll secret is only visible here. Without
+		// it, fleetd installs but can't enroll.
+		if protoCMD.Verb == mdm_types.CmdStatus && protoCMD.Cmd.Data != nil && protoCMD.Cmd.CmdRef != nil &&
+			strings.HasPrefix(*protoCMD.Cmd.CmdRef, fleetdEnrollSecretCmdIDPrefix) &&
+			!strings.HasPrefix(*protoCMD.Cmd.Data, "2") && *protoCMD.Cmd.Data != "418" {
+			svc.logger.WarnContext(ctx, "windows mdm: the device didn't apply the enroll secret for the fleetd install", "device_id", deviceID,
+				"cmd_ref", *protoCMD.Cmd.CmdRef, "status", *protoCMD.Cmd.Data)
+		}
+		// An already ingested enroll secret ADMX is fine as is, and resending it would clone the whole fleetd install.
+		if protoCMD.Cmd.Data != nil && *protoCMD.Cmd.Data == "418" && protoCMD.Cmd.CmdRef != nil &&
+			!strings.HasPrefix(*protoCMD.Cmd.CmdRef, fleetdEnrollSecretCmdIDPrefix) {
 			// 418 = Already exists, and indicate that an <Add> failed due to the item already existing on the device
 			// We need to re-issue a <Replace> command for this item
 			alreadyExistsCmdIDs = append(alreadyExistsCmdIDs, *protoCMD.Cmd.CmdRef)
@@ -3432,7 +3578,8 @@ func (svc *Service) checkWindowsMDMEnrollmentOwner(ctx context.Context, existing
 	id, hostUUID, entraDeviceID string,
 ) (keptEntraDeviceID string, err error) {
 	if hostUUID != "" {
-		if existing.HostUUID == hostUUID {
+		// Host UUID columns compare case-insensitively, so HostByUUID below would find this same host under either spelling.
+		if strings.EqualFold(existing.HostUUID, hostUUID) {
 			return existing.EntraDeviceID, nil
 		}
 		// An unlinked enrollment bound to an Entra device is still protected, since no host can prove it is that device.

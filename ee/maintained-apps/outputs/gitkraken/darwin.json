@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "12.7.0",
+      "version": "12.7.1",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'com.axosoft.gitkraken';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.axosoft.gitkraken' AND version_compare(bundle_short_version, '12.7.0') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.axosoft.gitkraken' AND version_compare(bundle_short_version, '12.7.1') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'com.axosoft.gitkraken' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://api.gitkraken.dev/releases/production/darwin/arm64/12.7.0/GitKraken-v12.7.0.zip",
+      "installer_url": "https://api.gitkraken.dev/releases/production/darwin/arm64/12.7.1/GitKraken-v12.7.1.zip",
       "install_script_ref": "bc79be40",
       "uninstall_script_ref": "2cf8d080",
-      "sha256": "9d0f346968f97c4f6726a39138c9868a99624b223197d030ec89137415afcef1",
+      "sha256": "59d4c439fa3372f7a5dd93975af047d1dc0e63bb633a69a3dded310c219bb967",
       "default_categories": [
         "Developer tools"
       ]

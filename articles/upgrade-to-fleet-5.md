@@ -1516,6 +1516,8 @@ By default, manual enrollment profiles you downloaded before the upgrade stop wo
 1. If you use the [manual enrollment profile endpoint](https://fleetdm.com/docs/rest-api/rest-api#get-manual-enrollment-profile), set `mdm.apple_scep_static_challenge_enabled` (`FLEET_MDM_APPLE_SCEP_STATIC_CHALLENGE_ENABLED`) to `true`.
    - That turns the static SCEP challenge back on for all Apple MDM enrollments, so anyone with the challenge can turn on MDM for any host.
    - Manual enrollment profiles you downloaded before the upgrade work again.
+1. If a fleet requires [IdP authentication](https://fleetdm.com/guides/setup-experience#require-idp-authentication), don't send end users a manual enrollment profile. Have them [turn on MDM from **My device**](https://fleetdm.com/guides/apple-mdm-setup#turn-on-mdm-on-a-host) instead. The `/enroll` link it opens asks them to sign in with your IdP and works with the setting off.
+1. If your automatic enrollment profile's `configuration_web_url` points to a [custom web application](https://github.com/fleetdm/fleet/blob/main/docs/Contributing/mdm/custom-configuration-web-url.md) that sends end users a manual enrollment profile, set `mdm.apple_scep_static_challenge_enabled` to `true`. Otherwise, the application can't get the profile, and Macs can't turn on MDM in Setup Assistant.
 
 GitHub issue: [#54190](https://github.com/fleetdm/fleet/issues/54190)
 
@@ -1655,7 +1657,9 @@ GitHub issue: [#53926](https://github.com/fleetdm/fleet/issues/53926)
    - Repairing fleetd from the installer brings "Fleet osquery" back until fleetd renames it again.
    - On upgraded Fleet servers, the Software page keeps listing it as "Fleet osquery". New Fleet 5 servers list "Fleet".
 
-GitHub issue: [#56803](https://github.com/fleetdm/fleet/issues/56803)
+On macOS, the process name changes in a later release. You can get ready now by adding the new path, `/opt/orbit/bin/orbit/macos/stable/Fleet`, to your Full Disk Access profile. If you're using a custom channel such as `edge`, you need to set the path as `/opt/orbit/bin/orbit/macos/<channel>/Fleet`. Fleet's [sample profile](https://github.com/fleetdm/fleet/blob/main/docs/solutions/macos/configuration-profiles/allow-fleetd-full-disk-access.mobileconfig) lists both the old and new paths, so you can deploy it before the change. fleetd only switches to the new name once your profile allows the new path, so it keeps Full Disk Access.
+
+GitHub issues: [#56803](https://github.com/fleetdm/fleet/issues/56803), [#59166](https://github.com/fleetdm/fleet/issues/59166)
 
 ### Older fleetd can't find the organization logo
 
@@ -1668,6 +1672,18 @@ GitHub issue: [#56803](https://github.com/fleetdm/fleet/issues/56803)
 Update fleetd to 1.56.2 or later before you upgrade to Fleet 5.
 
 GitHub issue: [#52800](https://github.com/fleetdm/fleet/issues/52800)
+
+### Kolide launcher support removed
+
+| Fleet 4 | Fleet 5 |
+|:--|:--|
+| Hosts could connect to Fleet with [Kolide's launcher](https://github.com/kolide/launcher) agent over gRPC | Removed. Hosts running launcher can't enroll, get config, run reports, or send results. |
+
+#### What to do
+
+If any hosts connect to Fleet with launcher, replace it with [fleetd](https://fleetdm.com/docs/get-started/anatomy#fleetd) before you upgrade.
+
+GitHub pull request: [#59895](https://github.com/fleetdm/fleet/pull/59895)
 
 
 ## Fleet UI
