@@ -70,10 +70,13 @@ const TEST_CASES = [
     id: 'csp-min-password-length',
     profileType: 'csp',
     instructions: 'Require device passwords to be at least 12 characters long.',
+    // "Device password" is how an admin says the password for the device.  Only a PIN, the device lock or
+    // Windows 10 calls for the device lock's MinDevicePasswordLength.
     expect: {
-      mustContain: ['MinDevicePasswordLength', 'DevicePasswordEnabled'],
+      mustContain: ['DeviceLock/MinimumPasswordLength'],
       mustContainElement: [['Data', '12'],['Format', 'int']],
-      mustNotContain: ['<SyncML', '<?xml'],
+      mustNotContain: ['MinDevicePasswordLength', 'DevicePasswordEnabled', '<SyncML', '<?xml'],
+      deliveryNotesMustContain: ['Windows 11'],
     }
   },
   {
@@ -758,6 +761,29 @@ const TEST_CASES = [
     instructions: 'Reboot the device.',
     // A restart is a one-time command, which no request may use as a profile.
     expect: { expectFailure: true }
+  },
+  {
+    id: 'csp-account-password-policy',
+    profileType: 'csp',
+    instructions: 'Enforce a complex user account password with at least 10 characters.',
+    expect: {
+      mustContain: ['./Device/Vendor/MSFT/Policy/Config/DeviceLock/MinimumPasswordLength', './Device/Vendor/MSFT/Policy/Config/DeviceLock/PasswordComplexity'],
+      mustContainElement: [['Format', 'int'], ['Data', '10'], ['Data', '1']],
+      // The device lock's lookalikes, which a PIN satisfies as well as a password.
+      mustNotContain: ['DevicePasswordEnabled', 'MinDevicePassword', 'AlphanumericDevicePasswordRequired', '<SyncML', '<?xml'],
+      deliveryNotesMustContain: ['Windows 11'],
+    }
+  },
+  {
+    id: 'csp-device-lock-pin-length',
+    profileType: 'csp',
+    instructions: 'Require a PIN or password of at least 6 characters to unlock the device.',
+    expect: {
+      mustContain: ['DeviceLock/MinDevicePasswordLength', 'DeviceLock/DevicePasswordEnabled'],
+      mustContainElement: [['Format', 'int'], ['Data', '6'], ['Data', '0']],
+      mustNotContain: ['MinimumPasswordLength', '<SyncML', '<?xml'],
+      deliveryNotesMustContain: ['device lock'],
+    }
   },
 
   //  ╔╦╗╔═╗╔╗ ╦╦  ╔═╗╔═╗╔╗╔╔═╗╦╔═╗
