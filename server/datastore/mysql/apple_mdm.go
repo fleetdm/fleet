@@ -5492,7 +5492,7 @@ func (ds *Datastore) MDMResetEnrollment(ctx context.Context, hostUUID string, sc
 
 			_, err = tx.ExecContext(
 				ctx,
-				"UPDATE nano_enrollments SET hardware_attested = false WHERE id = ? AND enabled = 1",
+				"UPDATE nano_enrollments SET hardware_attested = false WHERE id = ?",
 				hostUUID,
 			)
 			if err != nil {

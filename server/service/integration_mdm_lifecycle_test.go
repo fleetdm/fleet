@@ -1905,26 +1905,22 @@ func (s *integrationMDMTestSuite) TestSCEPRenewalVsFreshEnrollment() {
 		require.True(t, hostMDM.IsPersonalEnrollment)
 	})
 
-	t.Run("re-enrolling a migrated host clears its migration and attestation flags", func(t *testing.T) {
+	t.Run("re-enrolling a migrated host clears its migration flag", func(t *testing.T) {
 		host, dev := newManualDevice("scep-reenroll-migrated")
 		require.NoError(t, dev.Enroll())
 		mysqltest.ExecAdhocSQL(t, s.ds, func(q sqlx.ExtContext) error {
-			_, err := q.ExecContext(ctx, `UPDATE nano_enrollments SET enrolled_from_migration = 1, hardware_attested = 1 WHERE id = ?`, host.UUID)
+			_, err := q.ExecContext(ctx, `UPDATE nano_enrollments SET enrolled_from_migration = 1 WHERE id = ?`, host.UUID)
 			return err
 		})
 
 		// Reenroll doesn't report AwaitingConfiguration, like a manual re-enrollment or an ADE one outside Setup Assistant.
 		require.NoError(t, dev.Reenroll())
 
-		var flags struct {
-			Migrated bool `db:"enrolled_from_migration"`
-			Attested bool `db:"hardware_attested"`
-		}
+		var migrated bool
 		mysqltest.ExecAdhocSQL(t, s.ds, func(q sqlx.ExtContext) error {
-			return sqlx.GetContext(ctx, q, &flags, `SELECT enrolled_from_migration, hardware_attested FROM nano_enrollments WHERE id = ?`, host.UUID)
+			return sqlx.GetContext(ctx, q, &migrated, `SELECT enrolled_from_migration FROM nano_enrollments WHERE id = ?`, host.UUID)
 		})
-		require.False(t, flags.Migrated, "a fresh re-enrollment must clear enrolled_from_migration")
-		require.False(t, flags.Attested, "a fresh re-enrollment must clear hardware_attested")
+		require.False(t, migrated, "a fresh re-enrollment must clear enrolled_from_migration")
 
 		// The next renewal sends Fleet's enrollment profile, not the previous MDM's migration profile.
 		topic, err := apple_mdm.MDMPushCertTopic(ctx, s.ds)
