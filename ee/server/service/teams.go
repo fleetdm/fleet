@@ -45,15 +45,22 @@ func obfuscateSecrets(user *fleet.User, teams []*fleet.Team) error {
 		return t.Role == fleet.RoleAdmin || t.Role == fleet.RoleMaintainer
 	})
 
+	canReadGlobalWebhooks := user.GlobalRole != nil && *user.GlobalRole == fleet.RoleAdmin
+	canReadTeamWebhooks := user.TeamMembership(func(t fleet.UserTeam) bool {
+		return t.Role == fleet.RoleAdmin
+	})
+
 	for _, t := range teams {
 		if t == nil {
 			continue
 		}
-		if canReadGlobal || canReadTeam[t.ID] {
-			continue
+		if !canReadGlobal && !canReadTeam[t.ID] {
+			for _, s := range t.Secrets {
+				s.Secret = fleet.MaskedPassword
+			}
 		}
-		for _, s := range t.Secrets {
-			s.Secret = fleet.MaskedPassword
+		if !canReadGlobalWebhooks && !canReadTeamWebhooks[t.ID] {
+			t.Config.WebhookSettings.MaskDestinationURLs()
 		}
 	}
 	return nil
@@ -1294,6 +1301,9 @@ func (svc *Service) GetTeam(ctx context.Context, teamID uint) (*fleet.Team, erro
 			ID:     0,
 			Name:   fleet.DisplayNameNoTeam,
 			Config: *config,
+		}
+		if err := obfuscateSecrets(authz.UserFromContext(ctx), []*fleet.Team{team}); err != nil {
+			return nil, err
 		}
 
 		return team, nil

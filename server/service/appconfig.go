@@ -321,6 +321,10 @@ func (svc *Service) AppConfigObfuscated(ctx context.Context) (*fleet.AppConfig, 
 
 	ac.Obfuscate()
 
+	if vc, ok := viewer.FromContext(ctx); !ok || vc.User == nil || vc.User.GlobalRole == nil || *vc.User.GlobalRole != fleet.RoleAdmin {
+		ac.WebhookSettings.MaskDestinationURLs()
+	}
+
 	return ac, nil
 }
 

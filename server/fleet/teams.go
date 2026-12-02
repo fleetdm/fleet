@@ -425,6 +425,20 @@ type HostActivitiesWebhookSettings struct {
 	DestinationURL string `json:"destination_url"`
 }
 
+func (w *TeamWebhookSettings) MaskDestinationURLs() {
+	if w.HostStatusWebhook != nil {
+		hostStatus := *w.HostStatusWebhook
+		hostStatus.DestinationURL = maskURL(hostStatus.DestinationURL)
+		w.HostStatusWebhook = &hostStatus
+	}
+	w.FailingPoliciesWebhook.DestinationURL = maskURL(w.FailingPoliciesWebhook.DestinationURL)
+	if w.HostActivitiesWebhook != nil {
+		hostActivities := *w.HostActivitiesWebhook
+		hostActivities.DestinationURL = maskURL(hostActivities.DestinationURL)
+		w.HostActivitiesWebhook = &hostActivities
+	}
+}
+
 // HostActivitiesWebhookLookup is the subset of Datastore reads needed to
 // resolve the host-activities webhooks of the fleets a set of hosts belong to.
 type HostActivitiesWebhookLookup interface {

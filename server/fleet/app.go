@@ -1482,6 +1482,21 @@ type VulnerabilitiesWebhookSettings struct {
 	HostBatchSize int `json:"host_batch_size"`
 }
 
+func maskURL(rawURL string) string {
+	u, err := url.Parse(rawURL)
+	if err != nil || u.Scheme == "" || u.Host == "" {
+		return ""
+	}
+	return (&url.URL{Scheme: u.Scheme, Host: u.Host}).String()
+}
+
+func (w *WebhookSettings) MaskDestinationURLs() {
+	w.ActivitiesWebhook.DestinationURL = maskURL(w.ActivitiesWebhook.DestinationURL)
+	w.HostStatusWebhook.DestinationURL = maskURL(w.HostStatusWebhook.DestinationURL)
+	w.FailingPoliciesWebhook.DestinationURL = maskURL(w.FailingPoliciesWebhook.DestinationURL)
+	w.VulnerabilitiesWebhook.DestinationURL = maskURL(w.VulnerabilitiesWebhook.DestinationURL)
+}
+
 func (c *AppConfig) ApplyDefaultsForNewInstalls() {
 	c.ServerSettings.EnableAnalytics = true
 

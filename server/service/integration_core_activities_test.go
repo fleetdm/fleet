@@ -13,11 +13,13 @@ import (
 	"fmt"
 	"net/http"
 	"strconv"
+	"testing"
 	"time"
 
 	activity_api "github.com/fleetdm/fleet/v4/server/activity/api"
 	"github.com/fleetdm/fleet/v4/server/datastore/mysql/mysqltest"
 	"github.com/fleetdm/fleet/v4/server/fleet"
+	"github.com/fleetdm/fleet/v4/server/test"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -213,6 +215,72 @@ func (s *integrationTestSuite) TestActivitiesWebhookConfig() {
 		`{"webhook_url": "http://some/url"}`,
 		0,
 	)
+}
+
+func (s *integrationTestSuite) TestWebhookDestinationURLsByRole() {
+	t := s.T()
+	ctx := t.Context()
+
+	const fullURL = "https://user:pass@hooks.example.com:8443/services/T000/B000/abc?token=xyz" //nolint:gosec // G101: test value, not a real credential
+	const originURL = "https://hooks.example.com:8443"
+	setWebhookURLs := func(destinationURL string) {
+		s.DoRaw("PATCH", "/api/latest/fleet/config", fmt.Appendf(nil, `{"webhook_settings": {
+			"activities_webhook": {"destination_url": %[1]q},
+			"host_status_webhook": {"destination_url": %[1]q},
+			"failing_policies_webhook": {"destination_url": %[1]q},
+			"vulnerabilities_webhook": {"destination_url": %[1]q}
+		}}`, destinationURL), http.StatusOK)
+	}
+	original := s.getConfig().WebhookSettings
+	setWebhookURLs(fullURL)
+	t.Cleanup(func() {
+		s.DoJSON("PATCH", "/api/latest/fleet/config", map[string]any{"webhook_settings": original}, http.StatusOK, &appConfigResponse{})
+	})
+
+	team, err := s.ds.NewTeam(ctx, &fleet.Team{Name: t.Name()})
+	require.NoError(t, err)
+
+	newUser := func(email string, globalRole *string, teams []fleet.UserTeam) string {
+		u := &fleet.User{Name: email, Email: email, GlobalRole: globalRole, Teams: teams}
+		require.NoError(t, u.SetPassword(test.GoodPassword, 10, 10))
+		_, err := s.ds.NewUser(ctx, u)
+		require.NoError(t, err)
+		return email
+	}
+	gitOpsEmail := newUser("webhook-urls-gitops@example.com", new(fleet.RoleGitOps), nil)
+	teamAdminEmail := newUser("webhook-urls-team-admin@example.com", nil, []fleet.UserTeam{{Team: *team, Role: fleet.RoleAdmin}})
+
+	cases := []struct {
+		name     string
+		email    string
+		expected string
+	}{
+		{"global admin", TestAdminUserEmail, fullURL},
+		{"global gitops", gitOpsEmail, originURL},
+		{"global maintainer", TestMaintainerUserEmail, originURL},
+		{"global observer", TestObserverUserEmail, originURL},
+		{"fleet admin", teamAdminEmail, originURL},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			s.setTokenForTest(t, c.email, test.GoodPassword)
+			webhooks := s.getConfig().WebhookSettings
+			assert.Equal(t, c.expected, webhooks.ActivitiesWebhook.DestinationURL)
+			assert.Equal(t, c.expected, webhooks.HostStatusWebhook.DestinationURL)
+			assert.Equal(t, c.expected, webhooks.FailingPoliciesWebhook.DestinationURL)
+			assert.Equal(t, c.expected, webhooks.VulnerabilitiesWebhook.DestinationURL)
+		})
+	}
+
+	t.Run("unrelated config update keeps the stored URLs", func(t *testing.T) {
+		s.DoRaw("PATCH", "/api/latest/fleet/config", []byte(`{"org_info": {"org_name": "FleetTest"}}`), http.StatusOK)
+		stored, err := s.ds.AppConfig(ctx)
+		require.NoError(t, err)
+		assert.Equal(t, fullURL, stored.WebhookSettings.ActivitiesWebhook.DestinationURL)
+		assert.Equal(t, fullURL, stored.WebhookSettings.HostStatusWebhook.DestinationURL)
+		assert.Equal(t, fullURL, stored.WebhookSettings.FailingPoliciesWebhook.DestinationURL)
+		assert.Equal(t, fullURL, stored.WebhookSettings.VulnerabilitiesWebhook.DestinationURL)
+	})
 }
 
 func (s *integrationTestSuite) TestHostStatusWebhookConfig() {

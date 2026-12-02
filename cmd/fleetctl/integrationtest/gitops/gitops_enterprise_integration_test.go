@@ -7919,3 +7919,111 @@ reports:
 		assert.Equal(t, "p2", ac.SMTPSettings.SMTPPassword)
 	})
 }
+
+func (s *enterpriseIntegrationGitopsTestSuite) TestGitOpsKeepsWebhookDestinationURLs() {
+	t := s.T()
+	ctx := t.Context()
+
+	user := s.createGitOpsUser(t)
+	fleetctlConfig := s.createFleetctlConfig(t, user)
+	t.Setenv("FLEET_URL", s.Server.URL)
+
+	const destinationURL = "https://hooks.example.com/services/T000/B000/abc?token=xyz"
+	teamName := "Webhook URLs " + uuid.NewString()
+
+	dir := t.TempDir()
+	globalFile := filepath.Join(dir, "default.yml")
+	teamFile := filepath.Join(dir, "team.yml")
+	noTeamFile := filepath.Join(dir, "unassigned.yml")
+	require.NoError(t, os.WriteFile(globalFile, fmt.Appendf(nil, `
+agent_options:
+controls:
+org_settings:
+  server_settings:
+    server_url: $FLEET_URL
+  org_info:
+    org_name: Fleet
+  secrets:
+  webhook_settings:
+    activities_webhook:
+      enable_activities_webhook: true
+      destination_url: %[1]s
+    host_status_webhook:
+      enable_host_status_webhook: true
+      destination_url: %[1]s
+      days_count: 3
+      host_percentage: 2
+    failing_policies_webhook:
+      enable_failing_policies_webhook: true
+      destination_url: %[1]s
+      host_batch_size: 4
+    vulnerabilities_webhook:
+      enable_vulnerabilities_webhook: true
+      destination_url: %[1]s
+      host_batch_size: 4
+policies:
+reports:
+`, destinationURL), 0o644))
+	require.NoError(t, os.WriteFile(teamFile, fmt.Appendf(nil, `
+name: %[1]s
+settings:
+  secrets: [{"secret":"%[1]s"}]
+  webhook_settings:
+    host_status_webhook:
+      enable_host_status_webhook: true
+      destination_url: %[2]s
+      days_count: 3
+      host_percentage: 2
+    failing_policies_webhook:
+      enable_failing_policies_webhook: true
+      destination_url: %[2]s
+      host_batch_size: 4
+    host_activities_webhook:
+      enable_host_activities_webhook: true
+      destination_url: %[2]s
+controls:
+software:
+reports:
+policies:
+agent_options:
+`, teamName, destinationURL), 0o644))
+	require.NoError(t, os.WriteFile(noTeamFile, fmt.Appendf(nil, `
+name: Unassigned
+policies:
+controls:
+software:
+settings:
+  webhook_settings:
+    failing_policies_webhook:
+      enable_failing_policies_webhook: true
+      destination_url: %[1]s
+      host_batch_size: 4
+    host_activities_webhook:
+      enable_host_activities_webhook: true
+      destination_url: %[1]s
+`, destinationURL), 0o644))
+
+	s.assertRealRunOutput(t, fleetctltest.RunAppForTest(t,
+		[]string{"gitops", "--config", fleetctlConfig.Name(), "-f", globalFile, "-f", teamFile, "-f", noTeamFile}))
+
+	appConfig, err := s.DS.AppConfig(ctx)
+	require.NoError(t, err)
+	assert.Equal(t, destinationURL, appConfig.WebhookSettings.ActivitiesWebhook.DestinationURL)
+	assert.Equal(t, destinationURL, appConfig.WebhookSettings.HostStatusWebhook.DestinationURL)
+	assert.Equal(t, destinationURL, appConfig.WebhookSettings.FailingPoliciesWebhook.DestinationURL)
+	assert.Equal(t, destinationURL, appConfig.WebhookSettings.VulnerabilitiesWebhook.DestinationURL)
+
+	team, err := s.DS.TeamByName(ctx, teamName)
+	require.NoError(t, err)
+	require.NotNil(t, team.Config.WebhookSettings.HostStatusWebhook)
+	assert.Equal(t, destinationURL, team.Config.WebhookSettings.HostStatusWebhook.DestinationURL)
+	assert.Equal(t, destinationURL, team.Config.WebhookSettings.FailingPoliciesWebhook.DestinationURL)
+	require.NotNil(t, team.Config.WebhookSettings.HostActivitiesWebhook)
+	assert.Equal(t, destinationURL, team.Config.WebhookSettings.HostActivitiesWebhook.DestinationURL)
+
+	noTeamConfig, err := s.DS.DefaultTeamConfig(ctx)
+	require.NoError(t, err)
+	assert.Equal(t, destinationURL, noTeamConfig.WebhookSettings.FailingPoliciesWebhook.DestinationURL)
+	require.NotNil(t, noTeamConfig.WebhookSettings.HostActivitiesWebhook)
+	assert.Equal(t, destinationURL, noTeamConfig.WebhookSettings.HostActivitiesWebhook.DestinationURL)
+}

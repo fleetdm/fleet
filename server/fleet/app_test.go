@@ -1209,3 +1209,47 @@ func TestGetEffectiveQueryReportCap(t *testing.T) {
 		require.Equal(t, c.want, s.GetEffectiveQueryReportCap(c.hostCount), "cap=%d hosts=%d", c.configCap, c.hostCount)
 	}
 }
+
+func TestMaskURL(t *testing.T) {
+	cases := []struct {
+		name     string
+		in       string
+		expected string
+	}{
+		{"empty", "", ""},
+		{"path and query", "https://hooks.example.com/services/T000/B000/abc?token=xyz", "https://hooks.example.com"},
+		{"userinfo and port", "http://user:pass@hooks.example.com:8080/path", "http://hooks.example.com:8080"},
+		{"host only", "https://hooks.example.com", "https://hooks.example.com"},
+		{"no scheme", "hooks.example.com/path", ""},
+		{"unparsable", "https://hooks.example.com/%zz", ""},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			require.Equal(t, c.expected, maskURL(c.in))
+		})
+	}
+}
+
+func TestTeamWebhookSettingsMaskDestinationURLs(t *testing.T) {
+	const fullURL = "https://hooks.example.com/secret-path"
+	hostStatus := &HostStatusWebhookSettings{DestinationURL: fullURL}
+	hostActivities := &HostActivitiesWebhookSettings{DestinationURL: fullURL}
+	settings := TeamWebhookSettings{
+		HostStatusWebhook:      hostStatus,
+		FailingPoliciesWebhook: FailingPoliciesWebhookSettings{DestinationURL: fullURL},
+		HostActivitiesWebhook:  hostActivities,
+	}
+
+	settings.MaskDestinationURLs()
+
+	require.Equal(t, "https://hooks.example.com", settings.HostStatusWebhook.DestinationURL)
+	require.Equal(t, "https://hooks.example.com", settings.FailingPoliciesWebhook.DestinationURL)
+	require.Equal(t, "https://hooks.example.com", settings.HostActivitiesWebhook.DestinationURL)
+	require.Equal(t, fullURL, hostStatus.DestinationURL)
+	require.Equal(t, fullURL, hostActivities.DestinationURL)
+
+	var empty TeamWebhookSettings
+	empty.MaskDestinationURLs()
+	require.Nil(t, empty.HostStatusWebhook)
+	require.Nil(t, empty.HostActivitiesWebhook)
+}

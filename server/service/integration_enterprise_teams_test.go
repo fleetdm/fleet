@@ -20,6 +20,7 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"testing"
 	"time"
 
 	"github.com/docker/go-units"
@@ -2853,6 +2854,115 @@ func (s *integrationEnterpriseTestSuite) TestNoTeamWebhookConfig() {
 			Enable: false,
 		},
 	}}, http.StatusOK, &defaultTeamResp)
+}
+
+func (s *integrationEnterpriseTestSuite) TestTeamWebhookDestinationURLsByRole() {
+	t := s.T()
+	ctx := t.Context()
+
+	const fullURL = "https://hooks.example.com/services/T000/B000/abc?token=xyz"
+	const originURL = "https://hooks.example.com"
+
+	team, err := s.ds.NewTeam(ctx, &fleet.Team{Name: t.Name()})
+	require.NoError(t, err)
+	otherTeam, err := s.ds.NewTeam(ctx, &fleet.Team{Name: t.Name() + " other"})
+	require.NoError(t, err)
+
+	s.DoJSON("PATCH", fmt.Sprintf("/api/latest/fleet/fleets/%d", team.ID), fleet.TeamPayload{WebhookSettings: &fleet.TeamSpecWebhookSettings{
+		HostStatusWebhook:      &fleet.HostStatusWebhookSettings{DestinationURL: fullURL},
+		FailingPoliciesWebhook: &fleet.FailingPoliciesWebhookSettings{DestinationURL: fullURL},
+		HostActivitiesWebhook:  &fleet.HostActivitiesWebhookSettings{DestinationURL: fullURL},
+	}}, http.StatusOK, &teamResponse{})
+	setUnassignedWebhookURLs := func(destinationURL string) {
+		s.DoJSON("PATCH", "/api/latest/fleet/fleets/0", fleet.TeamPayload{WebhookSettings: &fleet.TeamSpecWebhookSettings{
+			FailingPoliciesWebhook: &fleet.FailingPoliciesWebhookSettings{DestinationURL: destinationURL},
+			HostActivitiesWebhook:  &fleet.HostActivitiesWebhookSettings{DestinationURL: destinationURL},
+		}}, http.StatusOK, &defaultTeamResponse{})
+	}
+	var originalUnassigned defaultTeamResponse
+	s.DoJSON("GET", "/api/latest/fleet/fleets/0", nil, http.StatusOK, &originalUnassigned)
+	setUnassignedWebhookURLs(fullURL)
+	t.Cleanup(func() {
+		original := originalUnassigned.Team.WebhookSettings
+		s.DoJSON("PATCH", "/api/latest/fleet/fleets/0", fleet.TeamPayload{WebhookSettings: &fleet.TeamSpecWebhookSettings{
+			FailingPoliciesWebhook: &original.FailingPoliciesWebhook,
+			HostActivitiesWebhook:  original.HostActivitiesWebhook,
+		}}, http.StatusOK, &defaultTeamResponse{})
+	})
+
+	newUser := func(email string, globalRole *string, teams []fleet.UserTeam) string {
+		u := &fleet.User{Name: email, Email: email, GlobalRole: globalRole, Teams: teams}
+		require.NoError(t, u.SetPassword(test.GoodPassword, 10, 10))
+		_, err := s.ds.NewUser(ctx, u)
+		require.NoError(t, err)
+		return email
+	}
+
+	cases := []struct {
+		name            string
+		email           string
+		fleetURL        string
+		unassignedURL   string
+		cannotReadFleet bool
+	}{
+		{name: "global admin", email: "admin1@example.com", fleetURL: fullURL, unassignedURL: fullURL},
+		{name: "global gitops", email: newUser("webhook-urls-global-gitops@example.com", new(fleet.RoleGitOps), nil), unassignedURL: originURL, cannotReadFleet: true},
+		{name: "global maintainer", email: newUser("webhook-urls-global-maintainer@example.com", new(fleet.RoleMaintainer), nil), fleetURL: originURL, unassignedURL: originURL},
+		{name: "global observer", email: newUser("webhook-urls-global-observer@example.com", new(fleet.RoleObserver), nil), fleetURL: originURL, unassignedURL: originURL},
+		{name: "fleet admin", email: newUser("webhook-urls-fleet-admin@example.com", nil, []fleet.UserTeam{{Team: *team, Role: fleet.RoleAdmin}}), fleetURL: fullURL, unassignedURL: originURL},
+		{name: "fleet maintainer", email: newUser("webhook-urls-fleet-maintainer@example.com", nil, []fleet.UserTeam{{Team: *team, Role: fleet.RoleMaintainer}}), fleetURL: originURL, unassignedURL: originURL},
+		{name: "fleet observer", email: newUser("webhook-urls-fleet-observer@example.com", nil, []fleet.UserTeam{{Team: *team, Role: fleet.RoleObserver}}), fleetURL: originURL, unassignedURL: originURL},
+		{name: "admin of another fleet", email: newUser("webhook-urls-other-fleet-admin@example.com", nil, []fleet.UserTeam{
+			{Team: *team, Role: fleet.RoleObserver},
+			{Team: *otherTeam, Role: fleet.RoleAdmin},
+		}), fleetURL: originURL, unassignedURL: originURL},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			s.setTokenForTest(t, c.email, test.GoodPassword)
+
+			var unassignedResp defaultTeamResponse
+			s.DoJSON("GET", "/api/latest/fleet/fleets/0", nil, http.StatusOK, &unassignedResp)
+			unassignedWebhooks := unassignedResp.Team.WebhookSettings
+			assert.Equal(t, c.unassignedURL, unassignedWebhooks.FailingPoliciesWebhook.DestinationURL)
+			require.NotNil(t, unassignedWebhooks.HostActivitiesWebhook)
+			assert.Equal(t, c.unassignedURL, unassignedWebhooks.HostActivitiesWebhook.DestinationURL)
+
+			if c.cannotReadFleet {
+				s.Do("GET", fmt.Sprintf("/api/latest/fleet/fleets/%d", team.ID), nil, http.StatusForbidden)
+				return
+			}
+
+			assertFleetWebhooks := func(webhooks fleet.TeamWebhookSettings) {
+				require.NotNil(t, webhooks.HostStatusWebhook)
+				assert.Equal(t, c.fleetURL, webhooks.HostStatusWebhook.DestinationURL)
+				assert.Equal(t, c.fleetURL, webhooks.FailingPoliciesWebhook.DestinationURL)
+				require.NotNil(t, webhooks.HostActivitiesWebhook)
+				assert.Equal(t, c.fleetURL, webhooks.HostActivitiesWebhook.DestinationURL)
+			}
+
+			var getResp getTeamResponse
+			s.DoJSON("GET", fmt.Sprintf("/api/latest/fleet/fleets/%d", team.ID), nil, http.StatusOK, &getResp)
+			assertFleetWebhooks(getResp.Team.Config.WebhookSettings)
+
+			var listResp listTeamsResponse
+			s.DoJSON("GET", "/api/latest/fleet/fleets", nil, http.StatusOK, &listResp)
+			var listed *fleet.Team
+			for i := range listResp.Teams {
+				if listResp.Teams[i].ID == team.ID {
+					listed = &listResp.Teams[i]
+				}
+			}
+			require.NotNil(t, listed)
+			assertFleetWebhooks(listed.Config.WebhookSettings)
+		})
+	}
+
+	stored, err := s.ds.TeamWithExtras(ctx, team.ID)
+	require.NoError(t, err)
+	assert.Equal(t, fullURL, stored.Config.WebhookSettings.FailingPoliciesWebhook.DestinationURL)
+	require.NotNil(t, stored.Config.WebhookSettings.HostActivitiesWebhook)
+	assert.Equal(t, fullURL, stored.Config.WebhookSettings.HostActivitiesWebhook.DestinationURL)
 }
 
 func (s *integrationEnterpriseTestSuite) TestTeamConfigIgnoresStoredDetailQueryOverrides() {
