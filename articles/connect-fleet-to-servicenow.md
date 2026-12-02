@@ -34,7 +34,7 @@ Until publisher and install date ship, the integration leaves those ServiceNow f
 
 ## How the integration works
 
-In Fleet, head to **Settings > Integrations > Asset management**, select **Add tool**, choose **ServiceNow**, and enter your ServiceNow instance URL and API key, the same way you connect Fleet's other integrations. Fleet syncs host vitals every hour. If a sync fails, Fleet records an activity. Learn more in [Sync schedule and host lifecycle](#sync-schedule-and-host-lifecycle).
+In Fleet, head to **Settings > Integrations > Asset management**, select **Add tool**, choose **ServiceNow**, and enter your ServiceNow instance URL and API key, the same way you connect Fleet's other integrations. Fleet syncs host vitals every hour. The first sync sends all hosts and software. After that, each sync sends only what changed. If a sync fails, Fleet records an activity. Learn more in [Sync schedule and host lifecycle](#sync-schedule-and-host-lifecycle).
 
 Fleet writes every record through ServiceNow's [Identification and Reconciliation Engine (IRE)](https://www.servicenow.com/docs/csh?topicname=identification-reconciliation.html) with **Fleet** as the discovery source. IRE matches Fleet's data to existing configuration items (CIs) instead of creating duplicates. A CI is ServiceNow's record for a computer, software install, or other asset. IRE also lets Fleet run alongside other discovery sources such as SCCM, Intune, or Jamf.
 
@@ -43,7 +43,7 @@ Fleet writes every record through ServiceNow's [Identification and Reconciliatio
 Before you connect Fleet, a ServiceNow admin should complete these steps. Field and table names in this guide are ServiceNow defaults. If your instance uses different names, map Fleet's data to your fields instead.
 
 1. **Create a discovery source** named `Fleet` (the `discovery_source` choice list on `cmdb_ci`).
-2. **Confirm the identification rule for computers** includes `serial_number`. Fleet uses serial number as the primary match. The fallback is hardware UUID, or enrollment ID on personal (BYOD) iPhones, iPads, and Android hosts.
+2. **Confirm the identification rule for computers** includes serial number, with or without serial number type. Fleet sends the serial number with its type, so rules that match on the Serial Number table (`cmdb_serial_number`) can use both. Fleet uses serial number as the primary match. The fallback is hardware UUID, or enrollment ID on personal (BYOD) iPhones, iPads, and Android hosts.
 3. **Add a custom field** on `cmdb_ci_computer`: `u_fleet_host_id` (Fleet's host ID, used to link back to the host in Fleet).
 4. **Add custom fields** on the software installation table (`cmdb_sam_sw_install`): `u_bundle_identifier` and `u_apple_team_id`.
 5. **Store your IdP's user ID on `sys_user`**, for example the Okta user ID, if it isn't there already. Fleet matches end users by this ID first.
@@ -124,13 +124,14 @@ Learn which software Fleet collects on each platform in the [software inventory 
 - **Offline hosts:** **Most recent discovery** (`last_discovered`) stops updating. Use it to find stale CIs.
 - **Deleted hosts:** When a host is deleted from Fleet, Fleet stops updating its CI but doesn't delete it, so your audit history stays intact. Use your normal CMDB process to retire it.
 - **Removed software:** When software is no longer installed, Fleet sets the installation record's `active` field to `false` instead of deleting it.
+- **Changes only:** The first sync sends all hosts and software. After that, each hourly sync sends only the computers and software installation records that changed since the last successful sync. Every write goes through IRE, so this keeps the load on your ServiceNow instance low. If a sync fails, the next sync catches up on everything that changed since the last success. **Last used** is compared by day, so an app opened many times in one day is updated at most once.
 - **Failed syncs:** If a sync fails, Fleet records a `failed_servicenow_sync` activity in the activity feed with ServiceNow's error response. To avoid noise, Fleet records it once when syncs start failing, not on every hourly run. Fleet records it again only if a sync succeeds and then fails again. Fleet keeps retrying every hour, and the Fleet server logs include details for debugging. To get alerts, [stream activities](https://fleetdm.com/docs/configuration/fleet-server-configuration#activity-enable-audit-log) to your log destination or SIEM.
 
 ## Field mapping reference
 
 | Section | Fleet field (API) | ServiceNow field | Role or match | Notes | Availability |
 | --- | --- | --- | --- | --- | --- |
-| Computers | `hardware_serial` | `serial_number` | Primary identifier | Blank or placeholder serials (virtual machines, some Linux hosts) aren't used for matching. | Coming soon (5.2.0) |
+| Computers | `hardware_serial` | `serial_number`, and `serial_number` with `serial_number_type` in the Serial Number table (`cmdb_serial_number`) | Primary identifier | Sent with its serial number type so IRE can match on serial number and type. Blank or placeholder serials (virtual machines, some Linux hosts) aren't used for matching. | Coming soon (5.2.0) |
 | Computers | `uuid` | `correlation_id` | Secondary identifier | Used when the serial number is missing. On personal (BYOD) iPhones, iPads, and Android hosts, this is the enrollment ID. | Coming soon (5.2.0) |
 | Computers | `id` | `u_fleet_host_id` (custom) | Reference | Fleet host ID, used to link back to the host in Fleet. | Coming soon (5.2.0) |
 | Computers | `computer_name` | `name` | Attribute | | Coming soon (5.2.0) |
@@ -154,7 +155,7 @@ Learn which software Fleet collects on each platform in the [software inventory 
 | Software installations | `installed_versions[].signature_information[].team_identifier` | `u_apple_team_id` (custom) | Attribute | macOS Apple Developer Team ID. | Coming soon (5.2.0) |
 | Software installations | `installed_versions[].installed_paths` | `install_location` | Attribute | | Coming soon (5.2.0) |
 | Software installations | Not collected yet | `install_date` | Attribute | Left blank until [#54912](https://github.com/fleetdm/fleet/issues/54912) ships. Fleet doesn't guess a date. | Coming soon (5.2.0) |
-| Software installations | `installed_versions[].last_opened_at` | `last_used` | Attribute | Reliable on macOS. Approximate on Windows and Linux. | Coming soon (5.2.0) |
+| Software installations | `installed_versions[].last_opened_at` | `last_used` | Attribute | Reliable on macOS. Approximate on Windows and Linux. Compared by day, so it's updated at most once a day. | Coming soon (5.2.0) |
 | Software installations | Present in Fleet's latest inventory | `active` | Attribute | Set to `false` when the software is no longer installed. The record isn't deleted. | Coming soon (5.2.0) |
 | Software installations | `Fleet` | `discovery_source` | Attribute | | Coming soon (5.2.0) |
 | Software installations | `detail_updated_at` (host) | `last_scanned` | Attribute | When Fleet last refreshed the host's vitals. | Coming soon (5.2.0) |
