@@ -5609,6 +5609,13 @@
       "description": "Microsoft Azure Storage Explorer is an explorer for Azure Storage."
     },
     {
+      "name": "Microsoft Copilot",
+      "slug": "microsoft-copilot/windows",
+      "platform": "windows",
+      "unique_identifier": "Copilot",
+      "description": "Microsoft Copilot is an AI assistant for work and everyday tasks."
+    },
+    {
       "name": "Microsoft Defender",
       "slug": "microsoft-defender/darwin",
       "platform": "darwin",
