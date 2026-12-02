@@ -19,6 +19,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/fleetdm/fleet/v4/pkg/str"
 	"github.com/fleetdm/fleet/v4/server/config"
@@ -2087,6 +2088,11 @@ func mergeHomebrewExecutableHashes(mainSoftwareResults, results []map[string]str
 // By normalizing both sides (lowercase, trailing backslash) and checking whether the
 // exe's parent directory starts with a known install_location, we correctly match
 // executables at any depth beneath a program's install root.
+//
+// Many programs entries have no install_location, so an exe is also a duplicate when a folder
+// between Program Files and the exe has the name of a programs entry:
+// "C:\Program Files\7-Zip\7z.exe" belongs to "7-Zip 26.06 (x64 edition)". Uninstallers and
+// Windows component folders are never reported (see skipProgramFilesScanExe).
 func processProgramFilesScan(mainSoftwareResults, fileScanResults []map[string]string) []map[string]string {
 	if len(fileScanResults) == 0 {
 		return mainSoftwareResults
@@ -2107,9 +2113,13 @@ func processProgramFilesScan(mainSoftwareResults, fileScanResults []map[string]s
 		`\program files (x86)\`: {},
 	}
 	knownPaths := make(map[string]struct{})
+	knownNames := make(map[string]struct{})
 	for _, row := range mainSoftwareResults {
 		if row["source"] != "programs" {
 			continue
+		}
+		if name := programNameMatchKey(row["name"]); name != "" {
+			knownNames[name] = struct{}{}
 		}
 		p := normalizeWindowsDir(row["installed_path"])
 		if p == "" {
@@ -2130,6 +2140,11 @@ func processProgramFilesScan(mainSoftwareResults, fileScanResults []map[string]s
 			continue
 		}
 
+		dirs := programFilesScanDirs(exePath)
+		if skipProgramFilesScanExe(row["filename"], dirs) {
+			continue
+		}
+
 		// Extract and normalize the directory containing the exe.
 		exeDir := normalizeWindowsDir(windowsDirname(exePath))
 
@@ -2141,6 +2156,14 @@ func processProgramFilesScan(mainSoftwareResults, fileScanResults []map[string]s
 			if strings.HasPrefix(exeDir, knownPath) {
 				duplicate = true
 				break
+			}
+		}
+		if !duplicate {
+			for _, dir := range dirs {
+				if _, ok := knownNames[programNameMatchKey(dir)]; ok {
+					duplicate = true
+					break
+				}
 			}
 		}
 		if duplicate {
@@ -2170,6 +2193,100 @@ func processProgramFilesScan(mainSoftwareResults, fileScanResults []map[string]s
 
 	return mainSoftwareResults
 }
+
+// programFilesScanExclusion matches scanned executables that are never applications of their own.
+// An empty dir or filePrefix matches anything.
+type programFilesScanExclusion struct {
+	dir        string // folder under Program Files, lowercase
+	filePrefix string // file name prefix, lowercase
+	except     string // file name that is still reported, lowercase
+}
+
+var programFilesScanExclusions = []programFilesScanExclusion{
+	{filePrefix: "unins"}, // uninstallers
+
+	// Folders Windows itself installs under Program Files. Their executables are parts of the OS.
+	{dir: `internet explorer`},
+	// MsMpEng.exe stands for Windows Defender, which has no uninstall entry.
+	{dir: `windows defender`, except: "msmpeng.exe"},
+	{dir: `windows defender advanced threat protection`},
+	{dir: `windows mail`},
+	{dir: `windows media player`},
+	{dir: `windows multimedia platform`},
+	{dir: `windows nt`},
+	{dir: `windows photo viewer`},
+	{dir: `windows portable devices`},
+	{dir: `windows security`},
+	{dir: `windows sidebar`},
+	{dir: `windowspowershell`},
+
+	// The Windows folders under Common Files. The rest of it holds third-party components, which
+	// are still reported.
+	{dir: `common files\microsoft shared`},
+	{dir: `common files\services`},
+	{dir: `common files\speechengines`},
+	{dir: `common files\system`},
+}
+
+// skipProgramFilesScanExe reports whether a scanned executable matches a programFilesScanExclusions
+// rule. dirs are the executable's folders as programFilesScanDirs returns them.
+func skipProgramFilesScanExe(filename string, dirs []string) bool {
+	filename = strings.ToLower(filename)
+	// The trailing backslash keeps a rule for "windows mail" from matching "windows mail sync".
+	relDir := strings.Join(dirs, `\`) + `\`
+	for _, rule := range programFilesScanExclusions {
+		if rule.dir != "" && !strings.HasPrefix(relDir, rule.dir+`\`) {
+			continue
+		}
+		if !strings.HasPrefix(filename, rule.filePrefix) {
+			continue
+		}
+		if rule.except != "" && filename == rule.except {
+			continue
+		}
+		return true
+	}
+	return false
+}
+
+// programFilesScanDirs returns the folders between Program Files and the executable, lowercased and
+// outermost first.
+func programFilesScanDirs(exePath string) []string {
+	_, rel, ok := strings.Cut(strings.ToLower(exePath), `\program files\`)
+	if !ok {
+		return nil
+	}
+	parts := strings.Split(rel, `\`)
+	return parts[:len(parts)-1]
+}
+
+// programNameMatchKey reduces a program or folder name to the form both share: lowercase letters and
+// digits, without trailing parenthesized parts or versions ("7-Zip 26.06 (x64 edition)" and "7-Zip"
+// give "7zip"). Only dotted versions and years count as versions, so "Autodesk 3ds Max 2026" keeps
+// "3ds" and "Microsoft 365 Apps" keeps "365".
+func programNameMatchKey(name string) string {
+	name = strings.TrimSpace(name)
+	for {
+		trimmed := strings.TrimSpace(programNameTrailingParenthesized.ReplaceAllString(name, ""))
+		trimmed = strings.TrimSpace(programNameTrailingVersion.ReplaceAllString(trimmed, ""))
+		if trimmed == name {
+			break
+		}
+		name = trimmed
+	}
+	var b strings.Builder
+	for _, r := range strings.ToLower(name) {
+		if unicode.IsLetter(r) || unicode.IsDigit(r) {
+			b.WriteRune(r)
+		}
+	}
+	return b.String()
+}
+
+var (
+	programNameTrailingParenthesized = regexp.MustCompile(`\s*\([^()]*\)$`)
+	programNameTrailingVersion       = regexp.MustCompile(`(?i)[\s._-]+v?(\d+(\.\d+)+|(19|20)\d{2})$`)
+)
 
 // windowsDirname returns the directory portion of a Windows path (everything before the last backslash).
 func windowsDirname(path string) string {

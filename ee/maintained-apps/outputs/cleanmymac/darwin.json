@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "5.7.4",
+      "version": "5.7.5",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'com.macpaw.CleanMyMac5';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.macpaw.CleanMyMac5' AND version_compare(bundle_short_version, '5.7.4') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.macpaw.CleanMyMac5' AND version_compare(bundle_short_version, '5.7.5') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'com.macpaw.CleanMyMac5' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://updates.cleanmymac.com/com.macpaw.cleanmymac5/releases/CleanMyMac5_50704.0.2611060828.zip",
+      "installer_url": "https://updates.cleanmymac.com/com.macpaw.cleanmymac5/releases/CleanMyMac5_50705.0.2612010949.zip",
       "install_script_ref": "184341e7",
       "uninstall_script_ref": "36991f8a",
-      "sha256": "c7375145a3849260b9b0f2ffae829ae784892db623b8419253cd8e5c82d30a47",
+      "sha256": "a26df5c3a810b010dc07e85b0a247a1de6715a8edb4d7e372b4191ab1d07a567",
       "default_categories": [
         "Productivity"
       ]

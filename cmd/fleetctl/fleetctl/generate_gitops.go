@@ -2300,9 +2300,19 @@ func (r *fmaSlugResolver) resolve(fmaID uint) (string, error) {
 	return r.byID[fmaID], nil
 }
 
+// inHouseAppKey identifies the .ipa an in-house app title came from. An iOS
+// .ipa has an iOS and an iPadOS title. A tvOS .ipa is a different archive with
+// one title, and it can have the same bundle identifier as the iOS one.
+func inHouseAppKey(bundleIdentifier *string, platform string) string {
+	if platform == string(fleet.TVOSPlatform) {
+		return ptr.ValOrZero(bundleIdentifier) + "\x00" + platform
+	}
+	return ptr.ValOrZero(bundleIdentifier)
+}
+
 // isDuplicateInHouseApp returns true if this in-house app (.ipa) has already
-// been seen, tracking by bundle identifier. In-house apps generate two software
-// titles (one for iOS, one for iPadOS) so we deduplicate them.
+// been seen. An iOS in-house app generates two software titles (one for iOS,
+// one for iPadOS) so we deduplicate them.
 func isDuplicateInHouseApp(sw fleet.SoftwareTitleListResult, seen map[string]struct{}) bool {
 	if len(sw.Packages) == 0 {
 		return false
@@ -2310,11 +2320,11 @@ func isDuplicateInHouseApp(sw fleet.SoftwareTitleListResult, seen map[string]str
 	if filepath.Ext(sw.Packages[0].Name) != ".ipa" {
 		return false
 	}
-	bundleIdentifier := ptr.ValOrZero(sw.BundleIdentifier)
-	if _, ok := seen[bundleIdentifier]; ok {
+	key := inHouseAppKey(sw.BundleIdentifier, sw.Packages[0].Platform)
+	if _, ok := seen[key]; ok {
 		return true
 	}
-	seen[bundleIdentifier] = struct{}{}
+	seen[key] = struct{}{}
 	return false
 }
 
@@ -2556,15 +2566,15 @@ func (cmd *GenerateGitopsCommand) generateSoftware(filePath string, teamID uint,
 		return nil, err
 	}
 	// Each .ipa produces one title per platform but is deduplicated to a single
-	// YAML entry below, so collect its selections keyed by bundle identifier and
-	// emit them as setup_experience_platform instead of the setup_experience boolean.
-	inHouseSetupPlatformsByBundleIdentifier := make(map[string][]string)
+	// YAML entry below, so collect its selections keyed by archive and emit
+	// them as setup_experience_platform instead of the setup_experience boolean.
+	inHouseSetupPlatformsByApp := make(map[string][]string)
 	for _, software := range setupSoftware {
 		if len(software.Packages) > 0 && software.Packages[0].InstallDuringSetup != nil && *software.Packages[0].InstallDuringSetup {
 			pkg := software.Packages[0]
 			if filepath.Ext(pkg.Name) == ".ipa" {
-				bundleIdentifier := ptr.ValOrZero(software.BundleIdentifier)
-				inHouseSetupPlatformsByBundleIdentifier[bundleIdentifier] = append(inHouseSetupPlatformsByBundleIdentifier[bundleIdentifier], pkg.Platform)
+				key := inHouseAppKey(software.BundleIdentifier, pkg.Platform)
+				inHouseSetupPlatformsByApp[key] = append(inHouseSetupPlatformsByApp[key], pkg.Platform)
 			} else {
 				setupSoftwareBySoftwareTitle[software.ID] = struct{}{}
 			}
@@ -2941,7 +2951,7 @@ func (cmd *GenerateGitopsCommand) generateSoftware(filePath string, teamID uint,
 			// Never set together with the cross-selection emission above: .ipa
 			// titles can't be cross-selected because the setup experience listing
 			// excludes them for any non-mobile target platform.
-			inHousePlatforms, ok := inHouseSetupPlatformsByBundleIdentifier[ptr.ValOrZero(softwareTitle.BundleIdentifier)]
+			inHousePlatforms, ok := inHouseSetupPlatformsByApp[inHouseAppKey(softwareTitle.BundleIdentifier, sp.Platform)]
 			if ok && filepath.Ext(sp.Name) == ".ipa" && len(inHousePlatforms) > 0 {
 				slices.Sort(inHousePlatforms)
 				softwareSpec["setup_experience_platform"] = strings.Join(inHousePlatforms, ",")

@@ -2871,8 +2871,9 @@ type Datastore interface {
 
 	// UpdateMDMWindowsEnrollmentsHostUUID links the enrollment with the MDM device ID to the host, which claims the Windows MDM
 	// ownership of its UUID in the same transaction. It returns true when the host UUID changed, or when the enrollment's host was
-	// deleted and this is its first link since. It returns a *WindowsMDMUUIDOwnedByOtherHostError, and links nothing, if another
-	// host owns the UUID.
+	// deleted and this is its first link since. When the enrollment is already linked to a different host that still exists, the
+	// link is refused (returns false, nil). It returns a *WindowsMDMUUIDOwnedByOtherHostError, and links nothing, if another host
+	// owns the UUID.
 	UpdateMDMWindowsEnrollmentsHostUUID(ctx context.Context, hostID uint, hostUUID string, mdmDeviceID string) (bool, error)
 
 	// GetWindowsMDMUUIDOwner returns the ID of the host that owns the Windows MDM state of the hardware UUID, or 0 if none does.

@@ -102,6 +102,7 @@ func TestWindowsWixTemplateServiceEnvironment(t *testing.T) {
 		opt.UpdateURL = "https://tuf.example.com"
 		opt.UpdateTLSServerCertificate = "update.pem"
 		opt.DisableUpdates = true
+		opt.DisableKeystore = true
 		opt.FleetDesktopAlternativeBrowserHost = "localhost:8080"
 		opt.HostIdentifier = "instance"
 		opt.EnableEndUserEmailProperty = true
@@ -118,6 +119,7 @@ func TestWindowsWixTemplateServiceEnvironment(t *testing.T) {
 			"ORBIT_UPDATE_URL=https://tuf.example.com",
 			"ORBIT_UPDATE_TLS_CERTIFICATE=[ORBITROOT]update.pem",
 			"ORBIT_DISABLE_UPDATES=true",
+			"ORBIT_DISABLE_KEYSTORE=true",
 			"ORBIT_FLEET_DESKTOP_ALTERNATIVE_BROWSER_HOST=localhost:8080",
 			"ORBIT_HOST_IDENTIFIER=instance",
 			"ORBIT_END_USER_EMAIL=[END_USER_EMAIL]",
