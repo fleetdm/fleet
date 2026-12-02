@@ -26,21 +26,21 @@ GitHub issue: [#54907](https://github.com/fleetdm/fleet/issues/54907)
 
 ### AI-native configuration profile builder
 
-IT admins can now generate any kind of configuration profile right in the Fleet UI. Describe what you want in plain English and get a validated profile for Apple and Windows, including CSPs and ADMX. Use your company's approved LLM.
+IT admins can now generate any kind of configuration profile right in the Fleet UI. Describe what you want in plain English and get a validated profile for Apple and Windows, including CSPs and ADMX. Using your company's approved LLM is [coming soon](https://github.com/fleetdm/fleet/issues/51815).
 
 Go to the **Add configuration profile** page and enter a prompt. To turn AI features off, set `server_settings.ai_features_disabled` to `true` in GitOps. See [AI in Fleet](https://fleetdm.com/guides/ai-in-fleet).
 
-GitHub issues: [#51813](https://github.com/fleetdm/fleet/issues/51813), [#51979](https://github.com/fleetdm/fleet/issues/51979), [#51815](https://github.com/fleetdm/fleet/issues/51815)
+GitHub issues: [#51813](https://github.com/fleetdm/fleet/issues/51813), [#51979](https://github.com/fleetdm/fleet/issues/51979)
 
 ### AI governance
 
-Security engineers can now see the AI tools and AI skills in their software inventory, and the AI agent sessions on each host. When you investigate suspicious activity on a host, you can see what AI tools were doing there.
+Security engineers can now see the AI tools in their software inventory and the AI agent sessions on each host. When you investigate suspicious activity on a host, you can see what AI tools were doing there. AI skills in software inventory are [coming soon](https://github.com/fleetdm/fleet/issues/51288).
 
 Open a host's details page to see its AI sessions.
 
 Learn more: TODO
 
-GitHub issues: [#51599](https://github.com/fleetdm/fleet/issues/51599), [#51288](https://github.com/fleetdm/fleet/issues/51288), [#51383](https://github.com/fleetdm/fleet/issues/51383), [#51825](https://github.com/fleetdm/fleet/issues/51825)
+GitHub issues: [#51599](https://github.com/fleetdm/fleet/issues/51599), [#51383](https://github.com/fleetdm/fleet/issues/51383), [#51825](https://github.com/fleetdm/fleet/issues/51825)
 
 ### Fleet's MCP server
 
