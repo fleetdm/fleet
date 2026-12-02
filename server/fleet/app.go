@@ -1739,6 +1739,7 @@ type Features struct {
 	EnableSoftwareInventory bool                   `json:"enable_software_inventory"`
 	AdditionalQueries       *json.RawMessage       `json:"additional_queries,omitempty"` //nolint:apiparamcheck // osquery host-details queries
 	HistoricalData          HistoricalDataSettings `json:"historical_data"`
+	_                       struct{}               `json:"-" removedkey:"detail_query_overrides" renamescope:"features,host_settings"`
 
 	// VulnerabilityExposureHistoricalReporting holds the GitOps-managed default
 	// filter state for the Vulnerability exposure dashboard chart. It is a

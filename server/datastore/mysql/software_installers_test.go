@@ -233,33 +233,23 @@ func testGetSoftwareInstallDetailsCustomHostVitals(t *testing.T, ds *Datastore) 
 		return id
 	}
 
-	token := fmt.Sprintf("$%s%d", fleet.CustomHostVitalPrefix, assetTag.ID)
+	// Vitals are resolved by the service, which turns a missing value into a
+	// failed result; the datastore must leave the tokens for it untouched.
+	dept, err := ds.CreateCustomHostVital(ctx, "Department")
+	require.NoError(t, err)
+	withValue := fmt.Sprintf("$%s%d", fleet.CustomHostVitalPrefix, assetTag.ID)
+	withoutValue := fmt.Sprintf("${%s%d}", fleet.CustomHostVitalPrefix, dept.ID)
 	installerID := newInstaller(t, "chv-storage-1", map[string]string{
-		"install": "install " + token, "post": "post " + token, "uninstall": "uninstall " + token,
+		"install": "install " + withValue, "post": "post " + withoutValue, "uninstall": "uninstall " + withValue,
 	})
 	execID, err := ds.InsertSoftwareInstallRequest(ctx, host.ID, installerID, fleet.HostSoftwareInstallOptions{})
 	require.NoError(t, err)
 
 	details, err := ds.GetSoftwareInstallDetails(ctx, execID)
 	require.NoError(t, err)
-	require.Equal(t, "install A-123", details.InstallScript)
-	require.Equal(t, "post A-123", details.PostInstallScript)
-	require.Equal(t, "uninstall A-123", details.UninstallScript)
-
-	// A referenced vital with no value for the host fails delivery.
-	dept, err := ds.CreateCustomHostVital(ctx, "Department")
-	require.NoError(t, err)
-	installerID2 := newInstaller(t, "chv-storage-2", map[string]string{
-		"install": fmt.Sprintf("install $%s%d", fleet.CustomHostVitalPrefix, dept.ID),
-	})
-	execID2, err := ds.InsertSoftwareInstallRequest(ctx, host.ID, installerID2, fleet.HostSoftwareInstallOptions{})
-	require.NoError(t, err)
-
-	_, err = ds.GetSoftwareInstallDetails(ctx, execID2)
-	var missing *fleet.MissingCustomHostVitalValueError
-	require.ErrorAs(t, err, &missing)
-	require.Equal(t, []uint{dept.ID}, missing.MissingIDs)          //nolint:nilaway // cannot be nil due to require.ErrorAs above
-	require.Equal(t, []string{"Department"}, missing.MissingNames) //nolint:nilaway // cannot be nil due to require.ErrorAs above
+	require.Equal(t, "install "+withValue, details.InstallScript)
+	require.Equal(t, "post "+withoutValue, details.PostInstallScript)
+	require.Equal(t, "uninstall "+withValue, details.UninstallScript)
 }
 
 func testListPendingSoftwareInstalls(t *testing.T, ds *Datastore) {
@@ -3365,6 +3355,33 @@ func testGetHostLastInstallData(t *testing.T, ds *Datastore) {
 	host2LastInstall, err = ds.GetHostLastInstallData(ctx, host2.ID, softwareInstallerID2)
 	require.NoError(t, err)
 	require.Nil(t, host2LastInstall)
+
+	// Check the execution status of the pending installer1.pkg request, it should be pending.
+	installUUID4, err := ds.InsertSoftwareInstallRequest(ctx, host1.ID, softwareInstallerID1, fleet.HostSoftwareInstallOptions{})
+	require.NoError(t, err)
+	host1LastInstall, err = ds.GetHostLastInstallData(ctx, host1.ID, softwareInstallerID1)
+	require.NoError(t, err)
+	require.NotNil(t, host1LastInstall)
+	require.Equal(t, installUUID4, host1LastInstall.ExecutionID)
+	require.NotNil(t, host1LastInstall.ExecutionStatus)
+	require.Equal(t, fleet.SoftwareInstallPending, *host1LastInstall.ExecutionStatus)
+
+	// Mark the successful installer2.pkg install on host1 as removed from inventory, the status
+	// should be nil and the execution status should be installed.
+	var installer2TitleID uint
+	ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+		return sqlx.GetContext(ctx, q, &installer2TitleID, `SELECT title_id FROM software_installers WHERE id = ?`, softwareInstallerID2)
+	})
+	err = markHostSoftwareInstallsRemoved(ctx, ds.writer(ctx), host1.ID, []uint{installer2TitleID})
+	require.NoError(t, err)
+	host1LastInstall, err = ds.GetHostLastInstallData(ctx, host1.ID, softwareInstallerID2)
+	require.NoError(t, err)
+	require.NotNil(t, host1LastInstall)
+	require.Equal(t, installUUID2, host1LastInstall.ExecutionID)
+	require.Nil(t, host1LastInstall.Status)
+	require.NotNil(t, host1LastInstall.ExecutionStatus)
+	require.Equal(t, fleet.SoftwareInstalled, *host1LastInstall.ExecutionStatus)
+	require.False(t, host1LastInstall.CreatedAt.IsZero())
 }
 
 // The two batch reads RemindAndInstallDuePatches does before deciding whether a software title

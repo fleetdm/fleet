@@ -3,7 +3,7 @@ package removednames
 func init() { register(asyncHostProcessingEntries...) }
 
 var asyncHostProcessingEntries = []Entry{
-	serverConfigEntry("osquery.enable_async_host_processing", ""),
+	serverConfigBoolEntry("osquery.enable_async_host_processing"),
 	serverConfigEntry("osquery.async_host_collect_interval", ""),
 	serverConfigEntry("osquery.async_host_collect_max_jitter_percent", ""),
 	serverConfigEntry("osquery.async_host_collect_lock_timeout", ""),

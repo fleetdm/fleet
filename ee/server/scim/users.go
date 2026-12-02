@@ -167,14 +167,19 @@ func (u *UserHandler) createUserFromAttributes(
 	}
 	userEmails := make([]fleet.ScimUserEmail, 0, len(emails))
 	for _, email := range emails {
-		userEmail := fleet.ScimUserEmail{}
-		userEmail.Email, err = getRequiredResource[string](email, valueAttr)
+		value, err := getOptionalResource[string](email, valueAttr)
 		if err != nil {
 			return nil, err
 		}
+		// Okta clears a mapped email attribute (e.g. a secondary email) by sending
+		// its entry with an empty value, so treat it as absent rather than invalid.
+		if value == nil || strings.TrimSpace(*value) == "" {
+			continue
+		}
+		userEmail := fleet.ScimUserEmail{}
 		// Service providers SHOULD canonicalize the value according to [RFC5321]
 		// https://datatracker.ietf.org/doc/html/rfc7643#section-4.1.2
-		userEmail.Email, err = normalizeEmail(userEmail.Email)
+		userEmail.Email, err = normalizeEmail(*value)
 		if err != nil {
 			return nil, scimerrors.ScimErrorBadParams([]string{valueAttr})
 		}

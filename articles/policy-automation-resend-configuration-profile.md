@@ -17,11 +17,11 @@ Fleet can automatically resend a configuration profile to a host when it fails a
 SELECT 1 FROM disk_encryption WHERE encrypted = 1;
 ```
 
-3. **Set the automation**: In the **Save policy** modal, click **Add automations**, then click the checkbox next to **Resend configuration profile**. From the dropdown, select the profile you want to resend. Click **Save**.
+3. **Set the automation**: In the **Save policy** modal, choose **Resend configuration profile** from the **Automation** dropdown, then select the profile you want to resend. Click **Save**.
 
 When a host fails the selected policy, Fleet will resend the configuration profile to the host.
 
-If you need to retrigger the automation on hosts that had previously failed, deselect the policy in the **Policies > Manage automations** modal, click Save, and then reselect the policy. This will reset the policy's host passing and failing host counts and retrigger the resend.
+If you need to retrigger the automation on hosts that had previously failed, open the policy's details page and click **Reset policy** in the **Automation runs** section. This clears the policy's pass and fail results, and Fleet resends the profile to hosts that fail the policy at their next check-in.
 
 ## How does it work?
 - Online hosts report policy status on a configurable cadence, with hourly default.

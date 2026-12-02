@@ -49,6 +49,10 @@ func FleetErrorEncoder(ctx context.Context, err error, w http.ResponseWriter, en
 		for _, reason := range e.MoreReasons {
 			jsonErr.Errors = append(jsonErr.Errors, map[string]string{"name": e.Field, "reason": reason})
 		}
+		if e.Limit > 0 {
+			enc.Encode(autofillLimitJSONError{JsonError: *jsonErr, Limit: e.Limit}) //nolint:errcheck
+			return true
+		}
 		enc.Encode(jsonErr) //nolint:errcheck
 		return true
 
@@ -101,6 +105,13 @@ type deviceSSORequiredJSONError struct {
 	SSORequired bool `json:"sso_required"`
 }
 
+// autofillLimitJSONError is the standard error envelope plus the monthly limit
+// fleetdm.com reported, which the limit banner shows.
+type autofillLimitJSONError struct {
+	endpointer.JsonError
+	Limit int `json:"limit"`
+}
+
 // MailError is set when an error performing mail operations
 type MailError struct {
 	Message string
@@ -113,16 +124,29 @@ func (e MailError) Error() string {
 // OsqueryError is the error returned to osquery agents.
 type OsqueryError struct {
 	message     string
+	internal    string
 	nodeInvalid bool
 	StatusCode  int
 	platform_http.ErrorWithUUID
 }
 
-var _ platform_http.ErrorUUIDer = (*OsqueryError)(nil)
+var (
+	_ platform_http.ErrorUUIDer      = (*OsqueryError)(nil)
+	_ platform_http.ErrWithLogFields = (*OsqueryError)(nil)
+)
 
 // Error implements the error interface.
 func (e *OsqueryError) Error() string {
 	return e.message
+}
+
+// Not ErrWithInternal: LoggingContext.Log would then log Internal() in place of Error() for
+// every OsqueryError, and most have no internal detail.
+func (e *OsqueryError) LogFields() []any {
+	if e.internal == "" {
+		return nil
+	}
+	return []any{"internal", e.internal}
 }
 
 // NodeInvalid returns whether the error returned to osquery

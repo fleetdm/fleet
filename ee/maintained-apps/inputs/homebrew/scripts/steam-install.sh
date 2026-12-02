@@ -196,14 +196,14 @@ tar -xzf "$TARBALL" -C "$TMPDIR" || exit 1
 # copy to the applications folder
 quit_and_track_application 'com.valvesoftware.steam' || exit 1
 if [ -d "$APPDIR/Steam.app" ]; then
-	sudo mv "$APPDIR/Steam.app" "$TMPDIR/Steam.app.bkp" || exit $?
+	mv "$APPDIR/Steam.app" "$TMPDIR/Steam.app.bkp" || exit $?
 fi
-if ! sudo cp -R "$TMPDIR/Steam.app" "$APPDIR"; then
+if ! cp -R "$TMPDIR/Steam.app" "$APPDIR"; then
 	# remove the partial copy so a failed install isn't inventoried as the new
 	# version, then restore the previous version if there was one
-	sudo rm -rf "$APPDIR/Steam.app"
+	rm -rf "$APPDIR/Steam.app"
 	if [ -d "$TMPDIR/Steam.app.bkp" ]; then
-		sudo mv "$TMPDIR/Steam.app.bkp" "$APPDIR/Steam.app"
+		mv "$TMPDIR/Steam.app.bkp" "$APPDIR/Steam.app"
 	fi
 	exit 1
 fi
