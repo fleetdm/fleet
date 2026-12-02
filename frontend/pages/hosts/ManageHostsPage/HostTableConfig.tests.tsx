@@ -216,6 +216,63 @@ describe("HostTableConfig - Host column", () => {
   });
 });
 
+describe.each([
+  ["Hostname", "hostname"],
+  ["Computer name", "computer_name"],
+])("HostTableConfig - %s column", (_title, columnId) => {
+  const LONG_NAME = `DESKTOP-${"0123456789ABCDEF".repeat(8)}`;
+
+  const renderNameCell = (value: string | null) => {
+    const column = generateAvailableTableHeaders({
+      isFreeTier: false,
+      isOnlyObserver: false,
+    }).find((h) => (h as Column<IHost>).id === columnId) as IColumnWithCell;
+    const Cell = column.Cell as React.ElementType;
+    return render(<Cell cell={{ value }} />);
+  };
+
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
+
+  it("enables the full-name tooltip when the name is truncated", () => {
+    mockTruncatedTextLayout();
+
+    const { container } = renderNameCell(LONG_NAME);
+
+    expect(
+      screen.getByText(LONG_NAME, {
+        selector: ".data-table__tooltip-truncated-text",
+      })
+    ).toBeVisible();
+    expect(
+      container
+        .querySelector(".data-table__tooltip-truncated-text-container")
+        ?.getAttribute("data-tip-disable")
+    ).toBe("false");
+  });
+
+  it("disables the tooltip when the name fits", () => {
+    const { container } = renderNameCell("DESKTOP-U3RE7T8");
+
+    expect(
+      container
+        .querySelector(".data-table__tooltip-truncated-text-container")
+        ?.getAttribute("data-tip-disable")
+    ).toBe("true");
+  });
+
+  it("renders the default empty value when there is no name", () => {
+    renderNameCell(null);
+
+    expect(
+      screen.getByText("---", {
+        selector: ".data-table__tooltip-truncated-text",
+      })
+    ).toBeVisible();
+  });
+});
+
 describe("HostTableConfig - User email column", () => {
   const getDeviceMappingColumn = () => {
     const columns = generateAvailableTableHeaders({
