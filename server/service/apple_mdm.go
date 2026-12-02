@@ -4408,7 +4408,7 @@ func certIsFromNewEnrollment(cert *x509.Certificate) bool {
 // personalEnrollmentRefusal returns why a host can't enroll as personal, or "" when it can. A Mac assigned to
 // Fleet in Apple Business is company-owned, and a host already enrolled in Fleet as company-owned has to
 // unenroll first: personal enrollment removes lock and wipe.
-func (svc *MDMAppleCheckinAndCommandService) personalEnrollmentRefusal(ctx context.Context, info *fleet.HostMDMCheckinInfo, serial string) (string, error) {
+func personalEnrollmentRefusal(ctx context.Context, ds fleet.Datastore, info *fleet.HostMDMCheckinInfo, serial string) (string, error) {
 	if info != nil {
 		if info.DEPAssignedToFleet {
 			return "host is assigned to Fleet in Apple Business", nil
@@ -4420,7 +4420,7 @@ func (svc *MDMAppleCheckinAndCommandService) personalEnrollmentRefusal(ctx conte
 	if serial == "" {
 		return "", nil
 	}
-	assignments, err := svc.ds.GetHostDEPAssignmentsBySerial(ctx, serial)
+	assignments, err := ds.GetHostDEPAssignmentsBySerial(ctx, serial)
 	if err != nil {
 		return "", ctxerr.Wrap(ctx, err, "getting DEP assignments for personal enrollment")
 	}
@@ -4520,9 +4520,9 @@ func (svc *MDMAppleCheckinAndCommandService) Authenticate(r *mdm.Request, m *mdm
 	// the end user chose "Personal (BYOD)" on the /enroll page; nanomdm surfaces it here.
 	isPersonal := r.Params != nil && r.Params[apple_mdm.FleetPersonalEnrollmentKey] == "1"
 	if isPersonal && !scepRenewalInProgress {
-		// The query params come from the URL the device sends, so byod=1 is only the device's claim. A renewal
-		// doesn't write the host's personal state.
-		reason, err := svc.personalEnrollmentRefusal(r.Context, existingDeviceInfo, m.SerialNumber)
+		// personalEnrollmentCheckinService refuses this before it gets here; this keeps a company-owned host
+		// from being recorded as personal if it doesn't.
+		reason, err := personalEnrollmentRefusal(r.Context, svc.ds, existingDeviceInfo, m.SerialNumber)
 		if err != nil {
 			return err
 		}
@@ -8773,6 +8773,14 @@ func (svc *Service) MDMAppleProcessOTAEnrollment(
 	// if the root signer was issued by Apple's CA, it means we're in the
 	// first phase and we should return a SCEP payload.
 	if err := apple_mdm.VerifyFromAppleIphoneDeviceCA(rootSigner); err == nil {
+		// Refuse here, while the serial is Apple-signed and before the device installs a profile without lock
+		// and erase.
+		if personal {
+			if err := refusePersonalEnrollment(ctx, svc.ds, deviceInfo.UDID, deviceInfo.Serial); err != nil {
+				return nil, err
+			}
+		}
+
 		scepURL, err := apple_mdm.ResolveAppleSCEPURL(mdmURL)
 		if err != nil {
 			return nil, ctxerr.Wrap(ctx, err, "resolve Apple SCEP url")
