@@ -188,6 +188,9 @@ func TestInsertPreamblePowerShellPlacement(t *testing.T) {
 
 		// a default can't reference a variable the preamble defines below it
 		{"param default uses a variable", "param($Foo = $FLEET_VAR_HOST_UUID)\r\n", ""},
+		{"param default uses a braced variable", "param($Foo = \"${FLEET_VAR_HOST_UUID}\")\r\n", ""},
+		{"param default uses a custom host vital", "param($Foo = \"$FLEET_HOST_VITAL_1\")\r\n", ""},
+		{"param default uses a braced custom host vital", "param($Foo = ${FLEET_HOST_VITAL_1})\r\n", ""},
 		{"unterminated param", "param($Foo\r\nWrite-Output hi\r\n", ""},
 
 		{"ordinary script", "Write-Output hi\r\n", pre + "Write-Output hi\r\n"},

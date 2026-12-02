@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/fleetdm/fleet/v4/ee/server/service/scep"
@@ -16,7 +17,7 @@ import (
 )
 
 const (
-	powerShellParamBlockMsg = "Fleet couldn't run this script because Fleet variables aren't supported inside a PowerShell param() block. Use the variable in the script body instead."
+	powerShellParamBlockMsg = "Fleet couldn't run this script because Fleet variables and custom host vitals aren't supported inside a PowerShell param() block. Use the variable in the script body instead."
 	unsupportedInterpMsg    = "Fleet couldn't run this script because its interpreter isn't supported."
 	noPlatformMsg           = "There is no platform for this host. Fleet couldn't populate Fleet variables."
 )
@@ -132,7 +133,7 @@ func (svc *Service) expandScriptHostValues(ctx context.Context, host *fleet.Host
 	}
 
 	if len(vitalIDs) > 0 {
-		vitalFailures, err := svc.resolveScriptCustomHostVitals(ctx, host.ID, vitalIDs, resolved)
+		vitalFailures, err := svc.resolveScriptCustomHostVitals(ctx, host.ID, contents, vitalIDs, resolved)
 		if err != nil {
 			return "", "", err
 		}
@@ -218,7 +219,7 @@ func (svc *Service) scriptNDESChallenge(ctx context.Context, ca fleet.NDESSCEPPr
 // resolveScriptCustomHostVitals adds the host's value for each referenced
 // custom host vital to resolved, and returns a failure line for the vitals it
 // couldn't resolve.
-func (svc *Service) resolveScriptCustomHostVitals(ctx context.Context, hostID uint, vitalIDs []uint, resolved map[string]string) ([]string, error) {
+func (svc *Service) resolveScriptCustomHostVitals(ctx context.Context, hostID uint, contents string, vitalIDs []uint, resolved map[string]string) ([]string, error) {
 	hostVitals, err := svc.ds.GetHostCustomHostVitals(ctx, hostID)
 	if err != nil {
 		return nil, ctxerr.Wrap(ctx, err, "get custom host vitals for script")
@@ -226,6 +227,17 @@ func (svc *Service) resolveScriptCustomHostVitals(ctx context.Context, hostID ui
 	byID := make(map[uint]fleet.HostCustomHostVital, len(hostVitals))
 	for _, v := range hostVitals {
 		byID[v.CustomHostVitalID] = v
+	}
+
+	// a reference may zero-pad its ID ($FLEET_HOST_VITAL_01), and the script
+	// reads the variable by that spelling, so each spelling gets the value
+	spellings := make(map[uint][]string, len(vitalIDs))
+	for _, suffix := range fleet.ContainsPrefixVars(contents, fleet.CustomHostVitalPrefix) {
+		id, err := strconv.ParseUint(suffix, 10, strconv.IntSize)
+		if err != nil || id == 0 || slices.Contains(spellings[uint(id)], suffix) {
+			continue
+		}
+		spellings[uint(id)] = append(spellings[uint(id)], suffix)
 	}
 
 	var failures []string
@@ -243,7 +255,9 @@ func (svc *Service) resolveScriptCustomHostVitals(ctx context.Context, hostID ui
 			failures = append(failures, nulValueMsg(name))
 			continue
 		}
-		resolved[name] = vital.Value
+		for _, suffix := range spellings[id] {
+			resolved[fleet.CustomHostVitalPrefix+suffix] = vital.Value
+		}
 	}
 	if len(missing.MissingIDs) > 0 {
 		failures = append(failures, missing.Error())

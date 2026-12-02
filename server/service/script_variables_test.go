@@ -310,6 +310,34 @@ func TestExpandScriptHostValues(t *testing.T) {
 			require.Equal(t, "$FLEET_HOST_VITAL_1 = "+variables.PowerShellCharArray("Cost $100")+"\r\n"+body, expanded)
 		})
 
+		t.Run("zero-padded references get the value", func(t *testing.T) {
+			svc, ctx, ds := newSvcAndCtx(fleet.TierPremium)
+			mockVitals(ds, vitals...)
+			const body = "echo $FLEET_HOST_VITAL_01 ${FLEET_HOST_VITAL_1}\n"
+			expanded, failMsg, err := svc.expandScriptHostValues(ctx, host, body)
+			require.NoError(t, err)
+			require.Empty(t, failMsg)
+			requireNamedVarsDelivered(t, expanded, body, map[string]string{
+				"FLEET_HOST_VITAL_01": "Cost $100",
+				"FLEET_HOST_VITAL_1":  "Cost $100",
+			})
+
+			expanded, failMsg, err = svc.expandScriptHostValues(ctx, host, "#!/usr/bin/env python3\nprint(\"$FLEET_HOST_VITAL_01\")\n")
+			require.NoError(t, err)
+			require.Empty(t, failMsg)
+			require.Equal(t, "#!/usr/bin/env python3\nprint(\""+variables.PythonEscape("Cost $100")+"\")\n", expanded)
+		})
+
+		t.Run("vitals in a PowerShell param() default fail the script", func(t *testing.T) {
+			svc, ctx, ds := newSvcAndCtx(fleet.TierPremium)
+			mockVitals(ds, vitals...)
+			h := *host
+			h.Platform = "windows"
+			_, failMsg, err := svc.expandScriptHostValues(ctx, &h, "param($Tag = \"$FLEET_HOST_VITAL_1\")\r\nWrite-Output $Tag\r\n")
+			require.NoError(t, err)
+			require.Equal(t, powerShellParamBlockMsg, failMsg)
+		})
+
 		t.Run("python gets escaped values without corrupting longer ids", func(t *testing.T) {
 			svc, ctx, ds := newSvcAndCtx(fleet.TierPremium)
 			mockVitals(ds, vitals...)

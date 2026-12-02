@@ -176,7 +176,7 @@ func powerShellPreamblePos(contents string) (int, error) {
 			if hasKeyword(trimmed, "param") {
 				n, ok := skipParamBlock(trimmed)
 				// a default can't use a variable the preamble defines below it
-				if !ok || strings.Contains(trimmed[:n], "$FLEET_VAR_") {
+				if !ok || referencesPreambleVariable(trimmed[:n]) {
 					return 0, ErrPowerShellLeadingParamBlock
 				}
 				return startOfNextLine(contents, pos+n), nil
@@ -184,6 +184,15 @@ func powerShellPreamblePos(contents string) (int, error) {
 			return insert, nil
 		}
 	}
+}
+
+func referencesPreambleVariable(s string) bool {
+	for _, prefix := range []string{"FLEET_VAR_", "FLEET_HOST_VITAL_"} {
+		if strings.Contains(s, "$"+prefix) || strings.Contains(s, "${"+prefix) {
+			return true
+		}
+	}
+	return false
 }
 
 // startOfNextLine advances past the rest of the line at i.
