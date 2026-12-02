@@ -649,8 +649,14 @@ const HostSoftwareLibrary = ({
         <SoftwareInstallDetailsModal
           details={{
             host_display_name: hostDisplayName,
+            // Microsoft Store installs populate install_uuid on the
+            // app_store_app leg (CommandUUID is empty there); VPP populates
+            // command_uuid instead and lands in VppInstallDetailsModal.
             install_uuid:
-              selectedHostSWInstallDetails.package?.last_install?.install_uuid, // slightly redundant, see explanation in `SoftwareInstallDetailsModal
+              selectedHostSWInstallDetails.package?.last_install
+                ?.install_uuid ||
+              selectedHostSWInstallDetails.app_store_app?.last_install
+                ?.install_uuid, // slightly redundant, see explanation in `SoftwareInstallDetailsModal
             skipped_install: selectedHostSWInstallDetails.skipped_install,
           }}
           hostSoftware={selectedHostSWInstallDetails}

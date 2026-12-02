@@ -1141,8 +1141,13 @@ export interface ISoftwareLastInstall {
   installed_at: string;
 }
 
+/** VPP/Apple App Store installs carry `command_uuid` (MDM command). Microsoft
+ * Store installs carry `install_uuid` (fleetd script run) and leave command_uuid
+ * empty. BE serializes both on `HostSoftwareInstall` with `omitempty`, so FE
+ * must read whichever is set rather than assume one. */
 export interface IAppLastInstall {
-  command_uuid: string;
+  command_uuid?: string;
+  install_uuid?: string;
   installed_at: string;
 }
 
@@ -1191,6 +1196,9 @@ export interface IHostAppStoreApp {
   icon_url: string;
   version: string;
   last_install: IAppLastInstall | null;
+  /** Populated only for Microsoft Store apps, which uninstall via a fleetd
+   * script. VPP/Apple App Store apps leave this null. */
+  last_uninstall?: ISoftwareLastUninstall | null;
   categories?: SoftwareCategory[] | null;
   automatic_install_policies?: ISoftwareInstallPolicy[] | null;
   /** Id of the admin version this host received; null when none delivered. Backend emits as `version_id` on `SoftwarePackageOrApp`. */
