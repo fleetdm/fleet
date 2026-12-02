@@ -130,7 +130,10 @@ type OsqueryError struct {
 	platform_http.ErrorWithUUID
 }
 
-var _ platform_http.ErrorUUIDer = (*OsqueryError)(nil)
+var (
+	_ platform_http.ErrorUUIDer     = (*OsqueryError)(nil)
+	_ platform_http.ErrWithInternal = (*OsqueryError)(nil)
+)
 
 // Error implements the error interface.
 func (e *OsqueryError) Error() string {
