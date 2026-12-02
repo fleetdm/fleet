@@ -2572,7 +2572,7 @@ func (s *integrationMDMTestSuite) TestWindowsMDMLinkAtFleetdEnrollment() {
 	t := s.T()
 	ctx := t.Context()
 
-	const globalSecret = "link-at-fleetd-enrollment-global"
+	globalSecret := uuid.NewString()
 	s.DoJSON("POST", "/api/latest/fleet/spec/enroll_secret", applyEnrollSecretSpecRequest{
 		Spec: &fleet.EnrollSecretSpec{Secrets: []*fleet.EnrollSecret{{Secret: globalSecret}}},
 	}, http.StatusOK, &applyEnrollSecretSpecResponse{})
@@ -2689,7 +2689,7 @@ func (s *integrationMDMTestSuite) TestWindowsMDMLinkAtFleetdEnrollment() {
 		hostSecret := uuid.NewString()
 		hostTeam, err := s.ds.NewTeam(ctx, &fleet.Team{Name: t.Name(), Secrets: []*fleet.EnrollSecret{{Secret: hostSecret}}})
 		require.NoError(t, err)
-		const secretValue = "link-at-fleetd-enrollment-secret-value"
+		secretValue := uuid.NewString()
 		s.DoJSON("PUT", "/api/latest/fleet/spec/secret_variables", fleet.CreateSecretVariablesRequest{
 			SecretVariables: []fleet.SecretVariable{{Name: "FLEET_SECRET_LINK_AT_FLEETD_ENROLLMENT", Value: secretValue}},
 		}, http.StatusOK, &fleet.CreateSecretVariablesResponse{})
