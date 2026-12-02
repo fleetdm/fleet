@@ -140,7 +140,9 @@ const generateTableConfig = (
 
         const title = cellProps.row.original;
         if (platform === "windows" && isMsStoreApp(title.app_store_apps?.[0])) {
-          return <TextCell value={<MsStoreLatestVersionWithTooltip />} />;
+          // Skip TextCell wrapping so the tooltip's 1px border-bottom underline
+          // isn't clipped by .text-cell { overflow: hidden }.
+          return <MsStoreLatestVersionWithTooltip />;
         }
 
         let displayedVersion =

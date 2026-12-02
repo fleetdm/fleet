@@ -220,7 +220,9 @@ export const generateHostSWLibraryTableHeaders = ({
         }
 
         if (isMsStoreApp(softwareTitle.app_store_app)) {
-          return <TextCell value={<MsStoreLatestVersionWithTooltip />} />;
+          // Skip TextCell wrapping so the tooltip's 1px border-bottom underline
+          // isn't clipped by .text-cell { overflow: hidden }.
+          return <MsStoreLatestVersionWithTooltip />;
         }
 
         return (
