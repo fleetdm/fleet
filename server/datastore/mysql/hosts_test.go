@@ -5565,15 +5565,59 @@ func testHostsListSoftwareFiltersInaccessibleFleet(t *testing.T, ds *Datastore) 
 		AppStoreAppVersionIDFilter: &madeUpID,
 	}, 0)
 
+	// Plant a host in the accessible fleet with the Unassigned title's
+	// software installed. The caller can see this host (team clamp allows it)
+	// and the title-only EXISTS would match. The status / child+status filter
+	// paths must not silently drop to the title-only fallback and return it.
+	host, err := ds.NewHost(ctx, &fleet.Host{
+		DetailUpdatedAt: time.Now(),
+		LabelUpdatedAt:  time.Now(),
+		PolicyUpdatedAt: time.Now(),
+		SeenTime:        time.Now(),
+		OsqueryHostID:   ptr.String("fs-56929-host"),
+		NodeKey:         ptr.String("fs-56929-host"),
+		UUID:            "fs-56929-host",
+		Hostname:        "fs-56929-host.local",
+		Platform:        "darwin",
+	})
+	require.NoError(t, err)
+	require.NoError(t, ds.AddHostsToTeam(ctx, fleet.NewAddHostsToTeamParams(&accessibleTeam.ID, []uint{host.ID})))
+	_, err = ds.UpdateHostSoftware(ctx, host.ID, []fleet.Software{
+		{Name: "fs-56929-unassigned-title", Version: "1.0", Source: "apps"},
+	})
+	require.NoError(t, err)
+	ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+		_, err := q.ExecContext(ctx,
+			`UPDATE software SET title_id = ? WHERE name = 'fs-56929-unassigned-title' AND source = 'apps'`,
+			unassignedTitleID)
+		return err
+	})
+
+	// Sanity: title-only match returns the host (so the three status cases
+	// below really do prove the status filter is enforced, not accidentally
+	// zeroed by an unrelated join).
+	listHostsCheckCount(t, ds, filter, fleet.HostListOptions{
+		SoftwareTitleIDFilter: &unassignedTitleID,
+	}, 1)
+
+	// The three status composings a team-only caller with no fleet_id could
+	// use to probe the Unassigned inventory. All must return 0: a title-only
+	// fallback that ignores status would (wrongly) return the planted host.
+	listHostsCheckCount(t, ds, filter, fleet.HostListOptions{
+		SoftwareTitleIDFilter: &unassignedTitleID,
+		SoftwareStatusFilter:  &installed,
+	}, 0)
+
+	listHostsCheckCount(t, ds, filter, fleet.HostListOptions{
+		SoftwareTitleIDFilter:     &unassignedTitleID,
+		SoftwareInstallerIDFilter: &unassignedInstallerID,
+		SoftwareStatusFilter:      &installed,
+	}, 0)
+
 	listHostsCheckCount(t, ds, filter, fleet.HostListOptions{
 		SoftwareTitleIDFilter:      &unassignedTitleID,
 		AppStoreAppVersionIDFilter: &madeUpID,
 		SoftwareStatusFilter:       &installed,
-	}, 0)
-
-	listHostsCheckCount(t, ds, filter, fleet.HostListOptions{
-		SoftwareTitleIDFilter: &unassignedTitleID,
-		SoftwareStatusFilter:  &installed,
 	}, 0)
 }
 

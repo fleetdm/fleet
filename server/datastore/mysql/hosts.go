@@ -1396,6 +1396,13 @@ func (ds *Datastore) applyHostFilters(
 				// no installer found, return as was done before
 				softwareFilter = "FALSE"
 			}
+		} else if opt.SoftwareStatusFilter != nil {
+			// status (or child id composed with status) can only be checked by
+			// probing the target fleet's inventory, which this viewer can't
+			// read. The post-block installer/vpp EXISTS checks skip when
+			// status is set, so a title-only fallback would silently drop the
+			// status filter and return hosts regardless of install state.
+			softwareFilter = "FALSE"
 		} else {
 			softwareFilter = "EXISTS (SELECT 1 FROM host_software hs INNER JOIN software sw ON hs.software_id = sw.id WHERE hs.host_id = h.id AND sw.title_id = ?)"
 			whereParams = append(whereParams, *opt.SoftwareTitleIDFilter)
