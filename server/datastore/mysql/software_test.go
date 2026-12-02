@@ -741,7 +741,7 @@ func testListSoftwarePagingTies(t *testing.T, ds *Datastore) {
 			CVSSScore:        new(float64(5 + 4*(i%2))),
 			EPSSProbability:  new(0.1 + 0.8*float64(i%2)),
 			CISAKnownExploit: new(i%10 == 0),
-			Published:        ptr.Time(published.Add(time.Duration(i%2) * time.Hour)),
+			Published:        new(published.Add(time.Duration(i%2) * time.Hour)),
 		})
 	}
 	require.NoError(t, ds.InsertCVEMeta(ctx, cveMeta))
