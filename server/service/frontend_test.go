@@ -132,6 +132,9 @@ func TestServeStaticAssetsNotFound(t *testing.T) {
 			if tc.body != "" {
 				require.Equal(t, tc.body, rec.Body.String())
 			}
+			if tc.status != http.StatusOK {
+				require.Equal(t, "no-cache", rec.Header().Get("Cache-Control"))
+			}
 			require.NotContains(t, rec.Body.String(), "bundle.js")
 			require.NotContains(t, rec.Body.String(), "inter")
 		})

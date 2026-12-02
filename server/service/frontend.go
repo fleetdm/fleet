@@ -324,7 +324,7 @@ func serveStaticAssets(path string, serveCSP bool, assets http.FileSystem, notFo
 	assets = noDirListingFS{assets}
 	contentTypes := []string{"text/javascript", "text/css"}
 	staticAssetsServer := endpointer.BrowserSecurityHeadersHandler(serveCSP, http.FileServer(assets))
-	var fileHandler http.Handler = http.StripPrefix(path, assetCacheControl(staticAssetsServer))
+	fileHandler := http.StripPrefix(path, assetCacheControl(staticAssetsServer))
 
 	withOpts, err := gzhttp.NewWrapper(gzhttp.ContentTypes(contentTypes))
 	if err == nil { // fall back to serving without gzip if serving with gzip somehow fails
@@ -335,6 +335,7 @@ func serveStaticAssets(path string, serveCSP bool, assets http.FileSystem, notFo
 		if name, ok := strings.CutPrefix(r.URL.Path, path); ok {
 			f, err := assets.Open(pathpkg.Clean("/" + name))
 			if errors.Is(err, fs.ErrNotExist) {
+				w.Header().Set("Cache-Control", "no-cache")
 				notFound.ServeHTTP(&notFoundStatusWriter{ResponseWriter: w}, r)
 				return
 			}
