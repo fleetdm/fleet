@@ -56,8 +56,6 @@ Fleet 5 renames and removes some API endpoints, parameters, and YAML keys, so na
 
 Fleet 5 includes breaking changes. Please review [Upgrade to Fleet 5](https://fleetdm.com/guides/upgrade-to-fleet-5) before you upgrade.
 
-GitHub issues: [5.0.0 milestone](https://github.com/fleetdm/fleet/milestone/295)
-
 ## Changes
 
 TODO
