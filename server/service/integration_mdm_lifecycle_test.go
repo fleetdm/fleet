@@ -1933,7 +1933,7 @@ func (s *integrationMDMTestSuite) TestSCEPRenewalVsFreshEnrollment() {
 
 		var renewalProfile []byte
 		cmd, err := dev.Idle()
-		for cmd != nil && err == nil && renewalProfile == nil {
+		for cmd != nil && err == nil {
 			if cmd.Command.RequestType == "InstallProfile" {
 				var fullCmd micromdm.CommandPayload
 				require.NoError(t, plist.Unmarshal(cmd.Raw, &fullCmd))
