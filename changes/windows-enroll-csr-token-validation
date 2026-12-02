@@ -1,0 +1,1 @@
+- Fleet now validates the structure of the certificate signing request token sent during Windows MDM enrollment before parsing it.

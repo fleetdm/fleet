@@ -1,6 +1,7 @@
 package microsoft_mdm
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha1" //nolint:gosec
 	"crypto/x509"
@@ -493,4 +494,29 @@ func TestPopulateClientCertValidityAndNotBefore(t *testing.T) {
 	require.NoError(t, err)
 	expectedRenewalDays := fmt.Sprintf("%d", renewalSecs/(24*60*60))
 	require.Equal(t, expectedRenewalDays, syncml.WstepCertRenewalPeriodInDays)
+}
+
+func TestGetClientCSRRejectsDeepPKCS7Nesting(t *testing.T) {
+	nestedIndefiniteSequences := func(depth int) string {
+		payload := append(bytes.Repeat([]byte{0x30, 0x80}, depth), bytes.Repeat([]byte{0x00, 0x00}, depth)...)
+		return base64.StdEncoding.EncodeToString(payload)
+	}
+
+	cases := []struct {
+		name        string
+		depth       int
+		wantTooDeep bool
+	}{
+		{name: "at depth cap reaches the PKCS7 parser", depth: cryptoutil.MaxBERDepth, wantTooDeep: false},
+		{name: "one over depth cap is rejected before parsing", depth: cryptoutil.MaxBERDepth + 1, wantTooDeep: true},
+		{name: "far over depth cap is rejected before parsing", depth: 100_000, wantTooDeep: true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			csr, err := GetClientCSR(nestedIndefiniteSequences(tc.depth), syncml.EnrollReqTypePKCS7)
+			require.Error(t, err)
+			require.Nil(t, csr)
+			require.Equal(t, tc.wantTooDeep, errors.Is(err, cryptoutil.ErrBERTooDeep))
+		})
+	}
 }
