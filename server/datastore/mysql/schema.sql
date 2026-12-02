@@ -3118,6 +3118,7 @@ CREATE TABLE `policies` (
   `hidden` tinyint(1) NOT NULL DEFAULT '0',
   `patch_deadline` tinyint(1) NOT NULL DEFAULT '0',
   `webhooks_and_tickets_enabled` tinyint(1) NOT NULL DEFAULT '0',
+  `pending_deletion` tinyint(1) NOT NULL DEFAULT '0',
   PRIMARY KEY (`id`),
   UNIQUE KEY `idx_policies_checksum` (`checksum`),
   UNIQUE KEY `idx_team_id_patch_software_title_id` (`team_id`,`patch_software_title_id`),

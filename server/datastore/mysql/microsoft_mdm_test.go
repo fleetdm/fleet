@@ -10550,6 +10550,16 @@ func testDeleteMDMWindowsConfigProfileWithPolicyAutomation(t *testing.T, ds *Dat
 		ProfileUUID: &profA.ProfileUUID,
 	})
 	require.NoError(t, err)
+	// a deleted policy lets go of its profile right away, before the cleanup that removes the policy runs
+	polB, err := ds.NewTeamPolicy(ctx, tm.ID, nil, fleet.PolicyPayload{
+		Name:        "resend B",
+		Query:       "SELECT 1;",
+		Platform:    "windows",
+		ProfileUUID: &profB.ProfileUUID,
+	})
+	require.NoError(t, err)
+	_, err = ds.DeleteTeamPolicies(ctx, tm.ID, []uint{polB.ID})
+	require.NoError(t, err)
 
 	batchSet := func(profiles []*fleet.MDMWindowsConfigProfile) error {
 		return ds.withRetryTxx(ctx, func(tx sqlx.ExtContext) error {
