@@ -61,6 +61,7 @@ module.exports = {
     userNotFound: {description: 'No user matching the provided userPrincipalName was found in the tenant\'s Microsoft Entra directory.', responseType: 'notFound'},
     microsoftApiRequestFailed: {description: 'An error occurred when sending a request to the Microsoft API.'},
     microsoftApiError: {description: 'The Microsoft API returned an unexpected response.'},
+    setupNotCompleted: {description: 'This Microsoft complaince tenant has an incomplete setup.', responseType: 'badRequest'},
   },
 
 
@@ -71,6 +72,11 @@ module.exports = {
     if(!informationAboutThisTenant) {
       throw 'unauthorized';
     }
+
+    if(!informationAboutThisTenant.setupCompleted){
+      throw 'setupNotCompleted';
+    }
+
 
     if(os.toLowerCase() === 'windows') {
       // If this request is for a Windows device, get a graph API token for this tenant to send the compliance status update request.

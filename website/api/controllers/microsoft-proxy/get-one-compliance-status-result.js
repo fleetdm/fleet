@@ -28,6 +28,7 @@ module.exports = {
     unauthorized: { description: 'A request contained an invalid entraTenantId/fleetServerSecret combination.', responseType: 'unauthorized'},
     microsoftApiRequestFailed: {description: 'An error occurred when sending a request to the Microsoft API.'},
     microsoftApiError: {description: 'The Microsoft API returned an unexpected response.'},
+    setupNotCompleted: {description: 'This Microsoft complaince tenant has an incomplete setup.', responseType: 'badRequest'},
   },
 
 
@@ -36,6 +37,10 @@ module.exports = {
     let informationAboutThisTenant = await MicrosoftComplianceTenant.findOne({entraTenantId: entraTenantId, fleetServerSecret: fleetServerSecret});
     if(!informationAboutThisTenant) {
       throw 'unauthorized';
+    }
+
+    if(!informationAboutThisTenant.setupCompleted){
+      throw 'setupNotCompleted';
     }
 
     let tokenAndApiUrls = await sails.helpers.microsoftProxy.getAccessTokenAndApiUrls.with({
