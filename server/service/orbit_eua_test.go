@@ -407,7 +407,7 @@ func TestEnrollOrbitWindowsEUATokenLink(t *testing.T) {
 	}
 
 	// expectLink sets up a successful link of the enrollment for deviceID with the given host_uuid.
-	expectLink := func(ds *enrollOrbitStore, enrollmentHostUUID string) *fleet.MDMWindowsEnrolledDevice {
+	expectLink := func(t *testing.T, ds *enrollOrbitStore, enrollmentHostUUID string) *fleet.MDMWindowsEnrolledDevice {
 		device := &fleet.MDMWindowsEnrolledDevice{
 			ID:              1,
 			MDMDeviceID:     deviceID,
@@ -470,7 +470,7 @@ func TestEnrollOrbitWindowsEUATokenLink(t *testing.T) {
 
 	t.Run("unlinked enrollment named by the token: linked and default fleet assigned before returning", func(t *testing.T) {
 		svc, ds, serverOpts := newSvc(t, true)
-		expectLink(ds, "")
+		expectLink(t, ds, "")
 		var enrolledActivity *fleet.ActivityTypeMDMEnrolled
 		serverOpts.ActivityMock.NewActivityFunc = func(_ context.Context, _ *activity_api.User, act activity_api.ActivityDetails) error {
 			if a, ok := act.(*fleet.ActivityTypeMDMEnrolled); ok {
@@ -498,7 +498,7 @@ func TestEnrollOrbitWindowsEUATokenLink(t *testing.T) {
 
 	t.Run("enrollment already on this host's UUID in another case: linked", func(t *testing.T) {
 		svc, ds, _ := newSvc(t, true)
-		expectLink(ds, "HOST-UUID-1")
+		expectLink(t, ds, "HOST-UUID-1")
 		agentEnrolledBefore(ds) // a re-enrollment of the same host
 
 		_, err := svc.EnrollOrbit(t.Context(), hostInfo, "secret", token)
@@ -534,7 +534,7 @@ func TestEnrollOrbitWindowsEUATokenLink(t *testing.T) {
 	} {
 		t.Run(tc.name+": enrollment succeeds without linking", func(t *testing.T) {
 			svc, ds, _ := newSvc(t, tc.withWSTEP)
-			expectLink(ds, "")
+			expectLink(t, ds, "")
 
 			nodeKey, err := svc.EnrollOrbit(t.Context(), hostInfo, "secret", tc.token)
 			require.NoError(t, err)
@@ -559,7 +559,7 @@ func TestEnrollOrbitWindowsEUATokenLink(t *testing.T) {
 
 	t.Run("non-Windows host with a token: no link attempted", func(t *testing.T) {
 		svc, ds, _ := newSvc(t, true)
-		expectLink(ds, "")
+		expectLink(t, ds, "")
 		ds.enrollOrbitFunc = func(ctx context.Context, opts ...fleet.DatastoreEnrollOrbitOption) (*fleet.Host, error) {
 			return &fleet.Host{ID: 42, UUID: "host-uuid-1", Platform: "ubuntu"}, nil
 		}
@@ -594,7 +594,7 @@ func TestEnrollOrbitWindowsEUATokenLink(t *testing.T) {
 
 	t.Run("enrollment linked to another host: not moved", func(t *testing.T) {
 		svc, ds, _ := newSvc(t, true)
-		expectLink(ds, "other-host-uuid")
+		expectLink(t, ds, "other-host-uuid")
 
 		_, err := svc.EnrollOrbit(t.Context(), hostInfo, "secret", token)
 		require.NoError(t, err)
@@ -605,7 +605,7 @@ func TestEnrollOrbitWindowsEUATokenLink(t *testing.T) {
 
 	t.Run("unlinked enrollment and a host an agent already enrolled as: not linked", func(t *testing.T) {
 		svc, ds, _ := newSvc(t, true)
-		expectLink(ds, "")
+		expectLink(t, ds, "")
 		agentEnrolledBefore(ds)
 
 		nodeKey, err := svc.EnrollOrbit(t.Context(), hostInfo, "secret", token)
@@ -627,7 +627,7 @@ func TestEnrollOrbitWindowsEUATokenLink(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			svc, ds, _ := newSvc(t, true)
-			device := expectLink(ds, "")
+			device := expectLink(t, ds, "")
 			device.HardwareSerial = &tc.reported
 
 			enrolling := hostInfo
@@ -640,7 +640,7 @@ func TestEnrollOrbitWindowsEUATokenLink(t *testing.T) {
 
 	t.Run("one-time enroll secrets on: a shared secret with the token doesn't link", func(t *testing.T) {
 		svc, ds, _ := newSvc(t, true, func(c *config.FleetConfig) { c.MDM.WindowsOneTimeEnrollSecrets = true })
-		expectLink(ds, "")
+		expectLink(t, ds, "")
 		ds.GetHostOneTimeEnrollSecretFunc = func(ctx context.Context, secret string) (*fleet.HostOneTimeEnrollSecret, error) {
 			return nil, newNotFoundError()
 		}
@@ -662,7 +662,7 @@ func TestEnrollOrbitWindowsEUATokenLink(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			svc, ds, _ := newSvc(t, true)
-			device := expectLink(ds, "")
+			device := expectLink(t, ds, "")
 			device.MDMEnrollUserID = tc.enrollUser
 
 			_, err := svc.EnrollOrbit(t.Context(), hostInfo, "secret", token)
@@ -686,7 +686,7 @@ func TestEnrollOrbitWindowsEUATokenLink(t *testing.T) {
 	} {
 		t.Run("end user authentication required with "+tc.name, func(t *testing.T) {
 			svc, ds, _ := newSvc(t, true, func(c *config.FleetConfig) { c.MDM.WindowsOneTimeEnrollSecrets = tc.oneTimeSecrets })
-			expectLink(ds, "")
+			expectLink(t, ds, "")
 			if tc.agentEnrolledBefore {
 				agentEnrolledBefore(ds)
 			}
@@ -723,7 +723,7 @@ func TestEnrollOrbitWindowsEUATokenLink(t *testing.T) {
 
 	t.Run("host held by an enrollment from other hardware: refused", func(t *testing.T) {
 		svc, ds, _ := newSvc(t, true)
-		expectLink(ds, "")
+		expectLink(t, ds, "")
 		ds.MDMWindowsConflictingEnrollmentHardwareIDFunc = func(ctx context.Context, hostUUID, mdmHardwareID string) (bool, string, error) {
 			require.Equal(t, "host-uuid-1", hostUUID)
 			require.Equal(t, "hardware-1", mdmHardwareID)

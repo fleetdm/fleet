@@ -10418,6 +10418,7 @@ func testMDMWindowsUnlinkedEnrollmentHardwareSerial(t *testing.T, ds *Datastore)
 	linked := newEnrollment("11111111-1111-1111-1111-111111111111")
 	require.NoError(t, ds.MDMWindowsSaveUnlinkedEnrollmentHardwareSerial(ctx, linked.MDMDeviceID, "SER-2"))
 	require.Nil(t, serialOf(linked.MDMDeviceID))
+	require.Equal(t, "SER-1", *serialOf(unlinked.MDMDeviceID))
 }
 
 func testWindowsEnrollmentDefaultFleet(t *testing.T, ds *Datastore) {
