@@ -67,8 +67,9 @@ func (s *integrationTestSuite) TestAppConfigDetailQueryOverridesRemoved() {
 
 	res := s.Do("PATCH", "/api/latest/fleet/config", map[string]any{
 		"features": map[string]any{"detail_query_overrides": map[string]any{"users": nil}},
-	}, http.StatusBadRequest)
-	require.Contains(t, extractServerErrorText(res.Body), `unsupported key provided: "detail_query_overrides"`)
+	}, http.StatusUnprocessableEntity)
+	require.Contains(t, extractServerErrorText(res.Body),
+		`The "detail_query_overrides" parameter is not available anymore. What to use instead: https://fleetdm.com/learn-more-about/fleet-5-upgrade`)
 
 	s.applyConfig([]byte(`
   features:
