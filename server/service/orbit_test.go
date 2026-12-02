@@ -651,9 +651,6 @@ func TestGetSoftwareInstallDetails(t *testing.T) {
 				HostID: 1,
 			}, nil
 		}
-		ds.ExpandCustomHostVitalsFunc = func(ctx context.Context, hostID uint, document string) (string, error) {
-			return document, nil
-		}
 
 		ds.GetHostMDMFunc = func(ctx context.Context, hostID uint) (*fleet.HostMDM, error) {
 			return &fleet.HostMDM{
