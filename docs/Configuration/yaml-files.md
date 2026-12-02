@@ -184,6 +184,10 @@ To trigger a configuration profile resend when a policy fails, specify:
 
 > When the configuration profile automation is added or changed, the policy's status will reset for associated hosts. This allows the resend to trigger on hosts that had previously failed the policy.
 
+##### Webhook or ticket
+
+To send hosts that start failing the policy to the [failing policies webhook](#failing-policies-webhook), Jira, or Zendesk, set `webhooks_and_tickets_enabled` to `true`. The destination is whichever one is turned on in the fleet's `webhook_settings` or `integrations`.
+
 ##### Example
 
 ##### Inline
@@ -1099,7 +1103,7 @@ A `path:`/`paths:` file can define more than one app, so related apps can be gro
 
 ## org_settings and settings
 
-Currently, managing users and ticket destinations (Jira and Zendesk) are only supported using Fleet's UI or [API](https://fleetdm.com/docs/rest-api/rest-api).
+Currently, managing users is only supported using Fleet's UI or [API](https://fleetdm.com/docs/rest-api/rest-api). Ticket destinations (Jira and Zendesk) for "All fleets" are managed in [`integrations`](#integrations). For specific fleets or "Unassigned" hosts, use the API.
 
 ### features
 
@@ -1337,7 +1341,7 @@ org_settings:
 
 ### integrations
 
-The `integrations` section lets you configure your Google Calendar, Conditional access (enabling/disabling for hosts in "Unassigned"), Jira, Zendesk, and the identity checks applied to the [Request certificate](https://fleetdm.com/docs/rest-api/rest-api#request-certificate) API. After configuration, you can enable [automations](https://fleetdm.com/docs/using-fleet/automations) like calendar event and ticket creation for failing policies. Currently, enabling ticket creation is only available using Fleet's UI or [API](https://fleetdm.com/docs/rest-api/rest-api) (YAML files coming soon).
+The `integrations` section lets you configure your Google Calendar, Conditional access (enabling/disabling for hosts in "Unassigned"), Jira, Zendesk, and the identity checks applied to the [Request certificate](https://fleetdm.com/docs/rest-api/rest-api#request-certificate) API. After configuration, you can enable [automations](https://fleetdm.com/docs/using-fleet/automations) like calendar event and ticket creation for failing policies. To create tickets for failing policies, set `enable_failing_policies` to `true` on one Jira or Zendesk integration, then set [`webhooks_and_tickets_enabled`](#webhook-or-ticket) to `true` on each policy. Only one of the failing policies webhook, Jira, or Zendesk can be on at a time.
 
 This section also lets you connect Google Workspace to sync identity provider (IdP) host vitals directly from your directory.
 
@@ -1436,15 +1440,17 @@ Can be configured for "All fleets" (`org_settings`).
 - `username` is the username of your Jira account (default: `""`).
 - `api_token` is the Jira API token (default: `""`). Atlassian API tokens [expire after one year at most](https://support.atlassian.com/atlassian-account/docs/manage-api-tokens-for-your-atlassian-account/), so you'll have to create a new token and update this integration every year.
 - `project_key` is the project key location in your Jira project's URL. For example, in "jira.example.com/projects/EXMPL," "EXMPL" is the project key (default: `""`).
+- `enable_failing_policies` creates Jira tickets for policies with [`webhooks_and_tickets_enabled`](#webhook-or-ticket) set to `true` (default: `false`).
 
 Can be configured for "All fleets" (`org_settings`). Use API to configure Jira for specific fleets or "Unassigned" hosts.
 
 #### zendesk
 
 - `url` is the URL of your Zendesk (default: `""`)
-- `username` is the username of your Zendesk account (default: `""`).
+- `email` is the email address of your Zendesk account (default: `""`).
 - `api_token` is the Zendesk API token (default: `""`).
 - `group_id`is found by selecting **Admin > People > Groups** in Zendesk. Find your group and select it. The group ID will appear in the search field.
+- `enable_failing_policies` creates Zendesk tickets for policies with [`webhooks_and_tickets_enabled`](#webhook-or-ticket) set to `true` (default: `false`).
 
 Can be configured for "All fleets" (`org_settings`). Use API to configure Zendesk for specific fleets or "Unassigned" hosts.
 
@@ -1679,7 +1685,7 @@ team_settings:
 
 - `enable_failing_policies_webhook` (default: `false`)
 - `destination_url` is the URL to `POST` to when the condition for the webhook triggers (default: `""`).
-- `policy_ids` is the list of policies that will trigger a webhook.
+- `policy_ids` is the list of policies that will trigger a webhook. Deprecated: set [`webhooks_and_tickets_enabled`](#webhook-or-ticket) to `true` on each policy instead. You can't use both.
 - `host_batch_size` is the maximum number of host identifiers to send in one webhook request. A value of `0` means all host identifiers with a failing policy will be sent in a single request.
 
 #### Example
@@ -1691,10 +1697,6 @@ org_settings:
       enable_failing_policies_webhook: true
       destination_url: https://example.org/webhook_handler
       host_batch_size: 0
-      policy_ids:
-        - 1
-        - 2
-        - 3
 ```
 
 #### host_status_webhook
