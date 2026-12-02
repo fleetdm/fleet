@@ -183,7 +183,7 @@ module.exports.custom = {
     'handbook/finance': 'rfoo2015',
     'handbook/people': 'ireedy',
     'handbook/it': 'allenhouchins',
-    'handbook/sales': 'sampfluger88',
+    'handbook/sales': 'chazmac6',
     'handbook/customer-success': 'zayhanlon',
     'handbook/marketing': 'ireedy',
     'handbook/ceo': 'mikermcneil',
@@ -193,7 +193,7 @@ module.exports.custom = {
     'handbook/company/communications.md': 'ireedy',
     'handbook/company/leadership.md': 'mikermcneil',
     'handbook/it/security.md': 'allenhouchins',
-    'handbook/company/go-to-market-operations.md': 'sampfluger88',
+    'handbook/company/go-to-market-operations.md': 'eashaw',
     'handbook/company/brand.md': 'mike-j-thomas',
 
     // 🫧 Other brandfronts
@@ -268,6 +268,7 @@ module.exports.custom = {
     // Website (fleetdm.com)
     'website': ['mikermcneil', 'eashaw'],// (default for website)
     'website/views': ['eashaw', 'mike-j-thomas'],
+    'website/views/emails/newsletter': ['eashaw', 'mike-j-thomas', 'allenhouchins'],
     'website/generators': 'eashaw',
     'website/assets': 'eashaw',
     'website/assets/js/pages': ['eashaw','mike-j-thomas'],
@@ -280,8 +281,8 @@ module.exports.custom = {
     'website/config/policies.js': ['eashaw', 'mikermcneil'],// (for adding new pages and managing permissions)
     'website/api/controllers': ['eashaw', 'mike-j-thomas'],
     'website/api/controllers/landing-pages': ['eashaw', 'mike-j-thomas', 'thomcrowe'],
-    'website/api/controllers/webhooks/receive-from-clay.js': ['sampfluger88'],
-    'website/api/helpers/salesforce': ['sampfluger88'],
+    'website/api/controllers/webhooks/receive-from-clay.js': ['eashaw','sampfluger88'],
+    'website/api/helpers/salesforce': ['eashaw','sampfluger88'],
 
     // 🫧 Vulnerability dashboard
     'ee/vulnerability-dashboard': ['eashaw', 'mikermcneil'],// (catch-all)
@@ -316,6 +317,17 @@ module.exports.custom = {
     '.github/workflows': ['lukeheath', 'mikermcneil'],//« CI/CD workflows & misc GitHub Actions. Note that some are also addressed more specifically below in relevant sections)
     '.github/workflows/dogfood-automated-policy-updates.yml': 'allenhouchins',
     '.github/workflows/dogfood-gitops.yml': 'allenhouchins',
+    // Read-only FMA validation workflows and their helper scripts (not ingest/sync, which push changes and open PRs)
+    '.github/workflows/test-fma-darwin.yml': 'allenhouchins',
+    '.github/workflows/test-fma-darwin-pr-only.yml': 'allenhouchins',
+    '.github/workflows/test-fma-darwin-validate.yml': 'allenhouchins',
+    '.github/workflows/test-fma-windows.yml': 'allenhouchins',
+    '.github/workflows/test-fma-windows-pr-only.yml': 'allenhouchins',
+    '.github/workflows/test-fma-windows-validate.yml': 'allenhouchins',
+    '.github/workflows/validate-maintained-apps-inputs.yml': 'allenhouchins',
+    '.github/scripts/partition-fma-apps.sh': 'allenhouchins',
+    '.github/scripts/detect-new-fmas-in-pr.sh': 'allenhouchins',
+    '.github/scripts/filter-apps-json.sh': 'allenhouchins',
 
     // Repo automation and change control settings
     'CODEOWNERS': ['mikermcneil', 'sampfluger88', 'lukeheath', 'ireedy'],// (« for changing who reviews is automatically requested from for given paths)
@@ -377,7 +389,7 @@ module.exports.custom = {
     '.github/ISSUE_TEMPLATE/fasttrack.md': ['zayhanlon', 'ireedy', 'ddribeiro', 'mikermcneil'],
 
     // GTM
-    'go-to-market': ['sampfluger88'],
+    'go-to-market': ['eashaw','sampfluger88'],
 
     // Repo automation and change control settings
     'CODEOWNERS': ['mikermcneil', 'sampfluger88', 'lukeheath', 'ireedy'], // (« for changing who reviews is automatically requested from for given paths)

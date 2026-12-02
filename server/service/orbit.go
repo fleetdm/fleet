@@ -139,7 +139,11 @@ func (svc *Service) reverseLinkWindowsMDMEnrollment(ctx context.Context, host *f
 		if svc.windowsHostClaimedByOtherHardware(ctx, device, host.UUID, lookup.idKey, lookup.id) {
 			return
 		}
-		if _, err := osquery_utils.LinkWindowsHostMDMEnrollment(ctx, svc.logger, svc.ds, host.ID, host.UUID, device.MDMDeviceID, true); err != nil {
+		_, err = osquery_utils.LinkWindowsHostMDMEnrollment(ctx, svc.logger, svc.ds, host.ID, host.UUID, device.MDMDeviceID, true)
+		if osquery_utils.IsWindowsMDMLinkRefused(err) {
+			return
+		}
+		if err != nil {
 			svc.logger.ErrorContext(ctx, "failed to reverse-link windows mdm enrollment at orbit enroll",
 				"err", err, "host_uuid", host.UUID, "device_id", device.MDMDeviceID)
 			ctxerr.Handle(ctx, err)
@@ -798,14 +802,29 @@ func (svc *Service) GetOrbitConfig(ctx context.Context) (fleet.OrbitConfig, erro
 
 	// set the host's orbit notifications for Windows MDM
 	if appConfig.MDM.WindowsEnabledAndConfigured && !appConfig.MDM.EnableTurnOnWindowsMDMManually {
-		if isEligibleForWindowsMDMEnrollment(host, mdmInfo) {
+		needsEnrollment := isEligibleForWindowsMDMEnrollment(host, mdmInfo)
+		needsMigration := !needsEnrollment && appConfig.MDM.WindowsMigrationEnabled && isEligibleForWindowsMDMMigration(host, mdmInfo)
+		if needsEnrollment || needsMigration {
+			// checkWindowsMDMUUIDOwner would refuse the enrollment, and fleetd would retry it on every config fetch. A migration would
+			// also unenroll the device from its current MDM first.
+			ownerID, err := svc.ds.GetWindowsMDMUUIDOwner(ctx, host.UUID)
+			if err != nil {
+				return fleet.OrbitConfig{}, ctxerr.Wrap(ctx, err, "get windows mdm owner of host uuid")
+			}
+			if ownerID != 0 && ownerID != host.ID {
+				svc.logger.DebugContext(ctx, "not asking host to enroll in windows mdm: another host with the same hardware UUID owns its MDM",
+					"host_id", host.ID, "host_uuid", host.UUID, "owner_host_id", ownerID, "migration", needsMigration)
+				needsEnrollment, needsMigration = false, false
+			}
+		}
+		if needsEnrollment {
 			discoURL, err := microsoft_mdm.ResolveWindowsMDMDiscovery(appConfig.ServerSettings.ServerURL)
 			if err != nil {
 				return fleet.OrbitConfig{}, err
 			}
 			notifs.WindowsMDMDiscoveryEndpoint = discoURL
 			notifs.NeedsProgrammaticWindowsMDMEnrollment = true
-		} else if appConfig.MDM.WindowsMigrationEnabled && isEligibleForWindowsMDMMigration(host, mdmInfo) {
+		} else if needsMigration {
 			notifs.NeedsMDMMigration = true
 
 			// Set the host to refetch the "critical queries" quickly for some time,
@@ -1454,15 +1473,8 @@ func (svc *Service) GetHostScript(ctx context.Context, execID string) (*fleet.Ho
 		return nil, ctxerr.Wrap(ctx, err, fmt.Sprintf("expand embedded secrets for host %d and script %s", host.ID, execID))
 	}
 
-	script.ScriptContents, err = svc.ds.ExpandCustomHostVitals(ctx, host.ID, script.ScriptContents)
-	if err != nil {
-		return nil, ctxerr.Wrap(ctx, err, fmt.Sprintf("expand custom host vitals for host %d and script %s", host.ID, execID))
-	}
-
-	// Fleet variables expand last: values are end-user-influenced (IdP data),
-	// so any $FLEET_SECRET_* or $FLEET_HOST_VITAL_* text they carry must stay
-	// literal rather than go through the expansions above. Skip executions
-	// that already have a result so a re-fetch can't record a second one.
+	// Custom host vitals and Fleet variables expand only for executions without
+	// a result, so a re-fetch can't record a second one.
 	if script.ExitCode == nil {
 		var expanded string
 		var failureMessage string
@@ -1481,9 +1493,9 @@ func (svc *Service) GetHostScript(ctx context.Context, execID string) (*fleet.Ho
 				expanded, failureMessage = svc.expandNotificationURL(ctx, host, script, notificationUUID)
 			}
 		} else {
-			expanded, failureMessage, err = svc.maybeExpandScriptFleetVariables(ctx, host, script.ScriptContents)
+			expanded, failureMessage, err = svc.expandScriptHostValues(ctx, host, script.ScriptContents)
 			if err != nil {
-				return nil, ctxerr.Wrap(ctx, err, fmt.Sprintf("expand fleet variables for host %d and script %s", host.ID, execID))
+				return nil, ctxerr.Wrap(ctx, err, fmt.Sprintf("expand variables for host %d and script %s", host.ID, execID))
 			}
 		}
 		if failureMessage != "" {
@@ -2181,13 +2193,11 @@ func (svc *Service) GetSoftwareInstallDetails(ctx context.Context, installUUID s
 		return nil, ctxerr.Wrap(ctx, newNotFoundError(), "no installer found for this host")
 	}
 
-	// resolve Fleet variables in the installer's scripts for this host, after
-	// the secrets and custom host vitals expansions done by the datastore
 	var failures []string
 	for _, script := range []*string{&details.InstallScript, &details.PostInstallScript, &details.UninstallScript} {
-		expanded, failureMessage, err := svc.maybeExpandScriptFleetVariables(ctx, host, *script)
+		expanded, failureMessage, err := svc.expandScriptHostValues(ctx, host, *script)
 		if err != nil {
-			return nil, ctxerr.Wrap(ctx, err, fmt.Sprintf("expand fleet variables for host %d and install %s", host.ID, installUUID))
+			return nil, ctxerr.Wrap(ctx, err, fmt.Sprintf("expand variables for host %d and install %s", host.ID, installUUID))
 		}
 		if failureMessage != "" {
 			if !slices.Contains(failures, failureMessage) {

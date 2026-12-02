@@ -238,7 +238,7 @@ version_newer() {
 # extract contents
 MOUNT_POINT=$(mktemp -d /tmp/dmg_mount_XXXXXX)
 attach_dmg "$INSTALLER_PATH" "$MOUNT_POINT" || exit 1
-if ! sudo cp -R "$MOUNT_POINT"/* "$TMPDIR"; then
+if ! cp -R "$MOUNT_POINT"/* "$TMPDIR"; then
 	detach_dmg "$MOUNT_POINT"
 	exit 1
 fi
@@ -269,5 +269,5 @@ done
 
 # install pkg files
 quit_and_track_application 'com.adobe.Reader' || exit 1
-sudo installer -pkg "$PKG" -target / || exit $?
+installer -pkg "$PKG" -target / || exit $?
 relaunch_application 'com.adobe.Reader'

@@ -146,14 +146,13 @@ func (s *integrationMDMTestSuite) TestPersonalEnrollmentFlagFromDevice() {
 		return hostMDM.IsPersonalEnrollment
 	}
 
-	t.Run("a company-owned host stays company-owned", func(t *testing.T) {
+	t.Run("a company-owned host can't re-enroll as personal", func(t *testing.T) {
 		host, device := enrollMac(s.server.URL + apple_mdm.MDMPath)
 		require.False(t, isPersonal(host))
 
-		// The device repeats Authenticate and TokenUpdate, with its own identity, to the URL a personal profile has.
+		// The device repeats Authenticate, with its own identity, to the URL a personal profile has.
 		device.EnrollInfo.MDMURL = s.server.URL + apple_mdm.MDMPath + "?" + apple_mdm.FleetPersonalEnrollmentKey + "=1"
-		require.NoError(t, device.Authenticate())
-		require.NoError(t, device.TokenUpdate(false))
+		require.ErrorContains(t, device.Authenticate(), "403")
 
 		require.False(t, isPersonal(host))
 		var permissions int
@@ -185,15 +184,54 @@ func (s *integrationMDMTestSuite) TestPersonalEnrollmentFlagFromDevice() {
 		require.True(t, isPersonal(host))
 	})
 
-	t.Run("a company-owned host stays company-owned over the air", func(t *testing.T) {
+	t.Run("a company-owned host can't re-enroll as personal over the air", func(t *testing.T) {
 		corporate := mdmtest.NewTestMDMClientAppleOTA(s.server.URL, secret, "MacBookPro16,1")
 		host := enrollOTA(corporate)
 		require.False(t, isPersonal(host))
 
 		personal := mdmtest.NewTestMDMClientAppleOTA(s.server.URL, secret, "MacBookPro16,1", mdmtest.WithOTAPersonal())
 		personal.UUID, personal.SerialNumber = corporate.UUID, corporate.SerialNumber
-		host = enrollOTA(personal)
+		require.ErrorContains(t, personal.Enroll(), "403")
 		require.False(t, isPersonal(host))
+	})
+
+	abmToken, err := s.ds.InsertABMToken(ctx, &fleet.ABMToken{OrganizationName: "personal-flag-org", EncryptedToken: []byte(uuid.NewString()), RenewAt: time.Now().Add(24 * time.Hour)})
+	require.NoError(t, err)
+	assignInAppleBusiness := func(serial string) {
+		host, err := s.ds.NewHost(ctx, &fleet.Host{
+			Hostname: serial, OsqueryHostID: new(serial), NodeKey: new(serial), UUID: serial, HardwareSerial: serial, Platform: "darwin",
+		})
+		require.NoError(t, err)
+		require.NoError(t, s.ds.UpsertMDMAppleHostDEPAssignments(ctx, []fleet.Host{*host}, abmToken.ID, nil))
+	}
+	requireNotEnrolled := func(udid string) {
+		var enrolled, permissions int
+		mysqltest.ExecAdhocSQL(t, s.ds, func(q sqlx.ExtContext) error {
+			if err := sqlx.GetContext(ctx, q, &enrolled, `SELECT COUNT(*) FROM nano_enrollments WHERE device_id = ? AND enabled = 1`, udid); err != nil {
+				return err
+			}
+			return sqlx.GetContext(ctx, q, &permissions, `SELECT COUNT(*) FROM host_mdm_apple_enrollment_permissions WHERE host_uuid = ?`, udid)
+		})
+		require.Zero(t, enrolled)
+		require.Zero(t, permissions)
+	}
+
+	t.Run("an Apple Business-assigned Mac can't enroll as personal over the air", func(t *testing.T) {
+		device := mdmtest.NewTestMDMClientAppleOTA(s.server.URL, secret, "MacBookPro16,1", mdmtest.WithOTAPersonal())
+		assignInAppleBusiness(device.SerialNumber)
+		require.ErrorContains(t, device.Enroll(), "403")
+		requireNotEnrolled(device.UUID)
+	})
+
+	t.Run("an Apple Business-assigned Mac can't enroll with a personal profile", func(t *testing.T) {
+		device := mdmtest.NewTestMDMClientAppleDirect(mdmtest.AppleEnrollInfo{
+			SCEPChallenge: s.scepChallenge,
+			SCEPURL:       s.server.URL + apple_mdm.SCEPPath,
+			MDMURL:        s.server.URL + apple_mdm.MDMPath + "?" + apple_mdm.FleetPersonalEnrollmentKey + "=1",
+		}, "MacBookPro16,1")
+		assignInAppleBusiness(device.SerialNumber)
+		require.ErrorContains(t, device.Enroll(), "403")
+		requireNotEnrolled(device.UUID)
 	})
 }
 

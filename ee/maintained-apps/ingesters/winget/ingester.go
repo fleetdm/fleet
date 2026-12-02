@@ -241,13 +241,21 @@ func (i *wingetIngester) wingetManifests(ctx context.Context, input inputApp) (i
 			return installerManifest{}, localeManifest{}, ctxerr.Wrap(ctx, err, "unmarshaling winget manifest")
 		}
 
-		localeManifestPath := path.Join(dirPath, vName, fmt.Sprintf("%s.locale.en-US.yaml", input.PackageIdentifier))
-		fileContents, _, _, err = i.githubClient.Repositories.GetContents(ctx,
-			"microsoft",
-			"winget-pkgs",
-			localeManifestPath,
-			i.ghClientOpts,
-		)
+		// Most packages ship an en-US locale; a few (Microsoft.365Copilot) ship only "en".
+		for _, locale := range []string{"en-US", "en"} {
+			localeManifestPath := path.Join(dirPath, vName, fmt.Sprintf("%s.locale.%s.yaml", input.PackageIdentifier, locale))
+			fileContents, _, _, err = i.githubClient.Repositories.GetContents(ctx,
+				"microsoft",
+				"winget-pkgs",
+				localeManifestPath,
+				i.ghClientOpts,
+			)
+			if ghErr, ok := errors.AsType[*github.ErrorResponse](err); ok && locale != "en" &&
+				ghErr.Response != nil && ghErr.Response.StatusCode == http.StatusNotFound {
+				continue
+			}
+			break
+		}
 		if err != nil {
 			return installerManifest{}, localeManifest{}, ctxerr.Wrap(ctx, err, "getting winget manifest locale file contents")
 		}

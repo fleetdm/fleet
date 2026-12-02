@@ -193,14 +193,15 @@ const EditConfigurationModal = ({
           <CustomLink
             newTab
             text="Learn more"
-            url={`${LEARN_MORE_ABOUT_BASE_LINK}/ios-software-managed-configuration`}
+            url={`${LEARN_MORE_ABOUT_BASE_LINK}/app-managed-configuration`}
           />
         </div>
       );
     }
     return (
       <div className={`${baseClass}__help-text`}>
-        The Android app&apos;s configuration in JSON format.{" "}
+        Customize end user experience, grant permissions, or enable auto
+        updates. Changes update the app on all hosts in scope.{" "}
         <CustomLink
           newTab
           text="Learn more"

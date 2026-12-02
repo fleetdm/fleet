@@ -3070,6 +3070,13 @@ func (c *MockClientInHouseApp) ListSoftwareTitles(query string) ([]fleet.Softwar
 				HashSHA256:       new("hello-pkg-hash"),
 				Packages:         []fleet.SoftwarePackageListItem{{Name: "HelloWorld.pkg", Platform: "darwin", Version: "1.0"}},
 			},
+			{
+				ID:               35,
+				Name:             "Hello World",
+				BundleIdentifier: new("com.example.hello"),
+				HashSHA256:       new("hello-tvos-ipa-hash"),
+				Packages:         []fleet.SoftwarePackageListItem{{Name: "HelloWorld.ipa", Platform: "tvos", Version: "1.0"}},
+			},
 		}, nil
 	}
 	if query == "available_for_install=1&fleet_id=11&order_key=name" {
@@ -3128,6 +3135,13 @@ func (c *MockClientInHouseApp) GetSoftwareTitleByID(id uint, teamID *uint) (*fle
 			BundleIdentifier: new("com.example.hello"),
 			Packages:         []fleet.SoftwareInstaller{{Name: "HelloWorld.pkg", Platform: "darwin", URL: "https://example.com/hello/HelloWorld.pkg"}},
 		}, nil
+	case 35:
+		return &fleet.SoftwareTitle{
+			ID:               35,
+			Name:             "Hello World",
+			BundleIdentifier: new("com.example.hello"),
+			Packages:         []fleet.SoftwareInstaller{{Name: "HelloWorld.ipa", Platform: "tvos", URL: "https://example.com/hello-tvos/HelloWorld.ipa"}},
+		}, nil
 	case 40:
 		return &fleet.SoftwareTitle{
 			ID:               40,
@@ -3180,6 +3194,13 @@ func (c *MockClientInHouseApp) GetSetupExperienceSoftware(platform string, teamI
 				BundleIdentifier: new("com.example.other"),
 				HashSHA256:       new("other-ipa-hash"),
 				Packages:         []fleet.SoftwarePackageListItem{{Name: "HelloWorld.ipa", Platform: "ipados", Version: "1.0", InstallDuringSetup: new(false)}},
+			},
+			{
+				ID:               35,
+				Name:             "Hello World",
+				BundleIdentifier: new("com.example.hello"),
+				HashSHA256:       new("hello-tvos-ipa-hash"),
+				Packages:         []fleet.SoftwarePackageListItem{{Name: "HelloWorld.ipa", Platform: "tvos", Version: "1.0", InstallDuringSetup: new(true)}},
 			},
 		}, nil
 	}
@@ -3243,19 +3264,22 @@ func TestGenerateSoftwareInHouseAppSetupExperience(t *testing.T) {
 
 	// Generate a fleet with two in-house apps that share the HelloWorld.ipa filename but have
 	// different bundle identifiers, each app should get its own entry and setup platform. A macOS
-	// package with the same bundle identifier as an in-house app should get no setup platform.
+	// package with the same bundle identifier as an in-house app should get no setup platform. A
+	// tvOS .ipa with the same bundle identifier as an iOS one is a separate archive with its own entry.
 	cmd.FilesToWrite["fleets/same-filename.yml"] = map[string]any{}
 	res, err = cmd.generateSoftware("fleets/same-filename.yml", 10, "same-filename", false)
 	require.NoError(t, err)
 	packages, ok = res["packages"].([]map[string]any)
 	require.True(t, ok, "expected packages in result")
-	require.Len(t, packages, 3)
+	require.Len(t, packages, 4)
 	require.Equal(t, "https://example.com/hello/HelloWorld.ipa", packages[0]["url"])
 	require.Equal(t, "ipados", packages[0]["setup_experience_platform"])
 	require.Equal(t, "https://example.com/other/HelloWorld.ipa", packages[1]["url"])
 	require.Equal(t, "ios", packages[1]["setup_experience_platform"])
 	require.Equal(t, "https://example.com/hello/HelloWorld.pkg", packages[2]["url"])
 	require.NotContains(t, packages[2], "setup_experience_platform")
+	require.Equal(t, "https://example.com/hello-tvos/HelloWorld.ipa", packages[3]["url"])
+	require.Equal(t, "tvos", packages[3]["setup_experience_platform"])
 
 	// Generate a fleet with two in-house apps that have the same title name and platform,
 	// each app should get its own configuration file.

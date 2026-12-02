@@ -25,5 +25,5 @@ for app in "$APPDIR"/QGIS-final-*.app; do
   [[ -d "$app" ]] || continue
   quit_app_at_path "$app"
   echo "Removing $app"
-  sudo rm -rf "$app"
+  rm -rf "$app"
 done

@@ -94,7 +94,7 @@ func TestPreamble(t *testing.T) {
 	})
 
 	t.Run("posix is sorted and locale-guarded", func(t *testing.T) {
-		got := Preamble(map[string]string{"HOST_UUID": "u", "HOST_HARDWARE_SERIAL": "s"}, DialectPOSIX)
+		got := Preamble(map[string]string{"FLEET_VAR_HOST_UUID": "u", "FLEET_VAR_HOST_HARDWARE_SERIAL": "s"}, DialectPOSIX)
 		require.Equal(t,
 			"__fleet_lc=${LC_ALL-}; __fleet_lg=${LANG-}; LC_ALL=C; LANG=C\n"+
 				"export FLEET_VAR_HOST_HARDWARE_SERIAL='s' FLEET_VAR_HOST_UUID='u'\n"+
@@ -104,14 +104,14 @@ func TestPreamble(t *testing.T) {
 	// a missing guard is invisible on a UTF-8-only machine
 	t.Run("posix always emits the locale guard", func(t *testing.T) {
 		for name, value := range payloadCorpus() {
-			got := Preamble(map[string]string{"HOST_UUID": value}, DialectPOSIX)
+			got := Preamble(map[string]string{"FLEET_VAR_HOST_UUID": value}, DialectPOSIX)
 			require.Contains(t, got, "LC_ALL=C; LANG=C", name)
 			require.Contains(t, got, "LC_ALL=${__fleet_lc}", name)
 		}
 	})
 
 	t.Run("powershell is one CRLF line per variable", func(t *testing.T) {
-		got := Preamble(map[string]string{"HOST_UUID": "AB", "HOST_PLATFORM": "w"}, DialectPowerShell)
+		got := Preamble(map[string]string{"FLEET_VAR_HOST_UUID": "AB", "FLEET_VAR_HOST_PLATFORM": "w"}, DialectPowerShell)
 		require.Equal(t,
 			"$FLEET_VAR_HOST_PLATFORM = ([char[]](119) -join '')\r\n"+
 				"$FLEET_VAR_HOST_UUID = ([char[]](65,66) -join '')\r\n", got)
@@ -188,6 +188,9 @@ func TestInsertPreamblePowerShellPlacement(t *testing.T) {
 
 		// a default can't reference a variable the preamble defines below it
 		{"param default uses a variable", "param($Foo = $FLEET_VAR_HOST_UUID)\r\n", ""},
+		{"param default uses a braced variable", "param($Foo = \"${FLEET_VAR_HOST_UUID}\")\r\n", ""},
+		{"param default uses a custom host vital", "param($Foo = \"$FLEET_HOST_VITAL_1\")\r\n", ""},
+		{"param default uses a braced custom host vital", "param($Foo = ${FLEET_HOST_VITAL_1})\r\n", ""},
 		{"unterminated param", "param($Foo\r\nWrite-Output hi\r\n", ""},
 
 		{"ordinary script", "Write-Output hi\r\n", pre + "Write-Output hi\r\n"},

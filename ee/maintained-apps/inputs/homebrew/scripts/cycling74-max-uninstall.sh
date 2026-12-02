@@ -88,7 +88,7 @@ trash() {
   fi
 }
 
-sudo rm -rf "$APPDIR/Max.app"
+rm -rf "$APPDIR/Max.app"
 trash "$LOGGED_IN_USER" '/Users/Shared/Max 9'
 trash "$LOGGED_IN_USER" '~/Documents/Max 9'
 # The company name "Cycling '74" contains an apostrophe, so this path must use
