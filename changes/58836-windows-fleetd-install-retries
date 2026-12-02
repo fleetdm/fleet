@@ -1,0 +1,1 @@
+- Fixed Windows MDM queuing a new fleetd install command on every MDM session while fleetd looked absent. Fleet now waits for a pending install, then retries with increasing delays, from 30 minutes up to 24 hours.

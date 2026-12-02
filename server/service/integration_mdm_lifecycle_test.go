@@ -420,7 +420,7 @@ func (s *integrationMDMTestSuite) TestTurnOnLifecycleEventsWindows() {
 					require.Error(t, device.Enroll())
 				}
 			},
-			true, // action does not re-enroll, so consume the enroll-time backlog before recording
+			true, // a programmatic enrollment does not re-enroll, so consume the enroll-time backlog before recording
 		},
 		{
 			"host is deleted then osquery enrolls then turns on MDM",
@@ -509,9 +509,7 @@ func (s *integrationMDMTestSuite) TestTurnOnLifecycleEventsWindows() {
 				err = s.ds.SetOrUpdateMDMData(context.Background(), host.ID, false, true, s.server.URL, false, fleet.WellKnownMDMFleet, "", fleet.PersonalEnrollmentTypeNone)
 				require.NoError(t, err)
 
-				if tt.DrainEnrollBacklog {
-					s.recordWindowsHostStatus(host, device)
-				}
+				// DrainEnrollBacklog doesn't apply: every action re-enrolls an automatic enrollment.
 				assertAction(t, host, device, tt.Action)
 			})
 		})

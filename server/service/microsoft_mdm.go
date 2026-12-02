@@ -1633,6 +1633,45 @@ func (svc *Service) generateWindowsEUAToken(ctx context.Context, deviceID string
 	return token
 }
 
+const (
+	// fleetdInstallRetryBaseDelay leaves the device time for the install's own timeout and retry (see Enforcement in
+	// buildFleetdInstallCommand), and fleetd time to enroll.
+	fleetdInstallRetryBaseDelay = 30 * time.Minute
+	fleetdInstallRetryMaxDelay  = 24 * time.Hour
+)
+
+// fleetdInstallRetryDelay returns how long to wait after the last of the given number of fleetd installs before sending another.
+func fleetdInstallRetryDelay(attempts int) time.Duration {
+	delay := fleetdInstallRetryBaseDelay
+	for i := 1; i < attempts && delay < fleetdInstallRetryMaxDelay; i++ {
+		delay *= 2
+	}
+	return min(delay, fleetdInstallRetryMaxDelay)
+}
+
+// shouldSendFleetdInstall reports whether a device without fleetd is due for an install: none is pending, and the last one had
+// time to work. fleetd can also look absent while it is installed but hasn't enrolled, or its host isn't linked to the MDM
+// enrollment yet. A device that enrolls in MDM again starts over, since its attempts are deleted with the old enrollment.
+func (svc *Service) shouldSendFleetdInstall(ctx context.Context, enrolledDevice *fleet.MDMWindowsEnrolledDevice) (bool, error) {
+	attempts, err := svc.ds.MDMWindowsGetCommandAttempts(ctx, enrolledDevice.ID, syncml.FleetdWindowsInstallerGUID)
+	if err != nil {
+		return false, ctxerr.Wrap(ctx, err, "get fleetd install attempts")
+	}
+	if attempts.HasPending {
+		return false, nil
+	}
+	if attempts.Count == 0 || attempts.LastAttemptAt == nil {
+		return true, nil
+	}
+	if svc.clock.Now().Sub(*attempts.LastAttemptAt) < fleetdInstallRetryDelay(attempts.Count) {
+		return false, nil
+	}
+	svc.logger.WarnContext(ctx, "windows mdm: fleetd still not seen on the device after earlier installs, retrying",
+		"device_id", enrolledDevice.MDMDeviceID, "host_uuid", enrolledDevice.HostUUID, "attempts", attempts.Count,
+		"last_attempt_at", *attempts.LastAttemptAt, "last_status", attempts.LastStatus)
+	return true, nil
+}
+
 func (svc *Service) enqueueInstallFleetdCommand(ctx context.Context, enrolledDevice *fleet.MDMWindowsEnrolledDevice) error {
 	fleetdInstallCmd, err := svc.buildFleetdInstallCommand(ctx, enrolledDevice)
 	if err != nil || fleetdInstallCmd == nil {
@@ -1667,6 +1706,9 @@ func msiCantCarrySecret(secret string) bool {
 
 // fleetdEnrollSecretCmdIDPrefix marks the commands that write an enroll secret to the registry ahead of the fleetd install.
 const fleetdEnrollSecretCmdIDPrefix = fleet.FleetInternalCmdIDPrefix + "fleetd-enroll-secret-"
+
+// fleetdInstallAddCmdID is the Add that creates the fleetd installer's node ahead of the Exec that runs it.
+const fleetdInstallAddCmdID = fleet.FleetInternalCmdIDPrefix + "fleetd-install-add"
 
 // buildFleetdInstallCommand returns the command that installs fleetd on the device, or nil when it cannot be built yet, which
 // the next session retries. With one-time enroll secrets the command carries a placeholder, resolved at delivery.
@@ -1731,7 +1773,7 @@ func (svc *Service) buildFleetdInstallCommand(ctx context.Context, enrolledDevic
 	fleetURL := appCfg.ServerSettings.ServerURL
 	// Fleet-internal CmdID: the Add is injected inline and is never its own tracked queue command. The Exec command is
 	// the important one, and we only track that.
-	addCommandUUID := fleet.FleetInternalCmdIDPrefix + "fleetd-install-add"
+	addCommandUUID := fleetdInstallAddCmdID
 	execCommandUUID := uuid.NewString()
 
 	euaTokenArg := ""
@@ -1821,12 +1863,14 @@ func (svc *Service) processNewSessionAlert(ctx context.Context, messageID string
 		return err
 	}
 
-	if !fleetdPresent {
-		if err := svc.enqueueInstallFleetdCommand(ctx, enrolledDevice); err != nil {
-			return err
-		}
+	if fleetdPresent {
+		return nil
 	}
-	return nil
+	shouldSend, err := svc.shouldSendFleetdInstall(ctx, enrolledDevice)
+	if err != nil || !shouldSend {
+		return err
+	}
+	return svc.enqueueInstallFleetdCommand(ctx, enrolledDevice)
 }
 
 // failInterruptedWindowsReset logs failed_reset when a session shows the host's acknowledged reset was rolled back. It's
@@ -2321,9 +2365,10 @@ func (svc *Service) processIncomingMDMCmds(ctx context.Context, enrolledDevice *
 			svc.logger.WarnContext(ctx, "windows mdm: the device didn't apply the enroll secret for the fleetd install", "device_id", deviceID,
 				"cmd_ref", *protoCMD.Cmd.CmdRef, "status", *protoCMD.Cmd.Data)
 		}
-		// An already ingested enroll secret ADMX is fine as is, and resending it would clone the whole fleetd install.
+		// An already ingested enroll secret ADMX or existing installer node is fine as is, and resending it would clone the whole
+		// fleetd install.
 		if protoCMD.Cmd.Data != nil && *protoCMD.Cmd.Data == "418" && protoCMD.Cmd.CmdRef != nil &&
-			!strings.HasPrefix(*protoCMD.Cmd.CmdRef, fleetdEnrollSecretCmdIDPrefix) {
+			*protoCMD.Cmd.CmdRef != fleetdInstallAddCmdID && !strings.HasPrefix(*protoCMD.Cmd.CmdRef, fleetdEnrollSecretCmdIDPrefix) {
 			// 418 = Already exists, and indicate that an <Add> failed due to the item already existing on the device
 			// We need to re-issue a <Replace> command for this item
 			alreadyExistsCmdIDs = append(alreadyExistsCmdIDs, *protoCMD.Cmd.CmdRef)

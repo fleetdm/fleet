@@ -508,6 +508,30 @@ func (ds *Datastore) MDMWindowsEnrollSecretPolicySentSinceDelete(ctx context.Con
 	return sent, nil
 }
 
+// MDMWindowsGetCommandAttempts implements fleet.Datastore. It reads the results too, because answered commands leave the queue after
+// an hour.
+func (ds *Datastore) MDMWindowsGetCommandAttempts(ctx context.Context, enrollmentID uint, targetLocURI string) (*fleet.MDMWindowsCommandAttempts, error) {
+	var attempts fleet.MDMWindowsCommandAttempts
+	if err := sqlx.GetContext(ctx, ds.reader(ctx), &attempts, `
+		SELECT
+			COUNT(DISTINCT c.command_uuid) AS attempts,
+			COALESCE(MAX(ec.pending), FALSE) AS has_pending,
+			MAX(GREATEST(c.created_at, COALESCE(r.created_at, c.created_at))) AS last_attempt_at,
+			COALESCE(SUBSTRING_INDEX(GROUP_CONCAT(r.status_code ORDER BY c.id DESC), ',', 1), '') AS last_status
+		FROM (
+			SELECT command_uuid, acked_at IS NULL AS pending FROM windows_mdm_command_queue WHERE enrollment_id = ?
+			UNION
+			SELECT command_uuid, FALSE AS pending FROM windows_mdm_command_results WHERE enrollment_id = ?
+		) ec
+		JOIN windows_mdm_commands c ON c.command_uuid = ec.command_uuid
+		LEFT JOIN windows_mdm_command_results r ON r.enrollment_id = ? AND r.command_uuid = ec.command_uuid
+		WHERE c.target_loc_uri = ?`,
+		enrollmentID, enrollmentID, enrollmentID, targetLocURI); err != nil {
+		return nil, ctxerr.Wrap(ctx, err, "get windows mdm command attempts")
+	}
+	return &attempts, nil
+}
+
 // MDMWindowsGetUnlinkedEnrolledDeviceWithHardwareSerial returns the unlinked (host_uuid = "") Windows MDM enrollment whose
 // device-reported SMBIOS serial matches. If more than one unlinked enrollment shares the serial the caller cannot pick
 // safely, so we return NotFound rather than guess, matching WindowsHostLiteByHardwareSerial.

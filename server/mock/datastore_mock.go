@@ -2190,6 +2190,8 @@ type WindowsMDMEnrollSecretPushedFunc func(ctx context.Context, enrollmentID uin
 
 type MDMWindowsEnrollSecretPolicySentSinceDeleteFunc func(ctx context.Context, enrollmentID uint, installLocURI string, policyLocURI string) (bool, error)
 
+type MDMWindowsGetCommandAttemptsFunc func(ctx context.Context, enrollmentID uint, targetLocURI string) (*fleet.MDMWindowsCommandAttempts, error)
+
 type CreateCustomHostVitalFunc func(ctx context.Context, name string) (fleet.CustomHostVital, error)
 
 type ListCustomHostVitalsFunc func(ctx context.Context, opt fleet.ListOptions) (customHostVitals []fleet.CustomHostVital, meta *fleet.PaginationMetadata, count int, err error)
@@ -5927,6 +5929,9 @@ type DataStore struct {
 
 	MDMWindowsEnrollSecretPolicySentSinceDeleteFunc        MDMWindowsEnrollSecretPolicySentSinceDeleteFunc
 	MDMWindowsEnrollSecretPolicySentSinceDeleteFuncInvoked bool
+
+	MDMWindowsGetCommandAttemptsFunc        MDMWindowsGetCommandAttemptsFunc
+	MDMWindowsGetCommandAttemptsFuncInvoked bool
 
 	CreateCustomHostVitalFunc        CreateCustomHostVitalFunc
 	CreateCustomHostVitalFuncInvoked bool
@@ -14242,6 +14247,13 @@ func (s *DataStore) MDMWindowsEnrollSecretPolicySentSinceDelete(ctx context.Cont
 	s.MDMWindowsEnrollSecretPolicySentSinceDeleteFuncInvoked = true
 	s.mu.Unlock()
 	return s.MDMWindowsEnrollSecretPolicySentSinceDeleteFunc(ctx, enrollmentID, installLocURI, policyLocURI)
+}
+
+func (s *DataStore) MDMWindowsGetCommandAttempts(ctx context.Context, enrollmentID uint, targetLocURI string) (*fleet.MDMWindowsCommandAttempts, error) {
+	s.mu.Lock()
+	s.MDMWindowsGetCommandAttemptsFuncInvoked = true
+	s.mu.Unlock()
+	return s.MDMWindowsGetCommandAttemptsFunc(ctx, enrollmentID, targetLocURI)
 }
 
 func (s *DataStore) CreateCustomHostVital(ctx context.Context, name string) (fleet.CustomHostVital, error) {
