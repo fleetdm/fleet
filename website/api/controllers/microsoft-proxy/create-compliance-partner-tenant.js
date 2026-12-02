@@ -25,6 +25,9 @@ module.exports = {
 
   fn: async function ({entraTenantId}) {
 
+    // Records are matched on the exact tenant ID string, so normalize its case.
+    entraTenantId = entraTenantId.toLowerCase();
+
     // Return a badRequest response if the origin header is missing.
     if(!this.req.get('origin')) {// Note: req.get() is case insensitive.
       throw 'missingOriginHeader';

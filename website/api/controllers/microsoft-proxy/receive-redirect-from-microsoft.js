@@ -59,6 +59,9 @@ module.exports = {
       throw 'badRequest';
     }
 
+    // Records are matched on the exact tenant ID string, so normalize its case.
+    tenant = tenant.toLowerCase();
+
     let informationAboutThisTenant = await MicrosoftComplianceTenant.findOne({entraTenantId: tenant, stateTokenForAdminConsent: state});
     // If no tenant was found that matches the provided tenant id and state, return a not found response.
     if(!informationAboutThisTenant) {

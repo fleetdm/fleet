@@ -34,6 +34,9 @@ module.exports = {
 
   fn: async function ({entraTenantId, fleetServerSecret}) {
 
+    // Records are matched on the exact tenant ID string, so normalize its case.
+    entraTenantId = entraTenantId.toLowerCase();
+
     let informationAboutThisTenant = await MicrosoftComplianceTenant.findOne({entraTenantId: entraTenantId, fleetServerSecret: fleetServerSecret});
     if(!informationAboutThisTenant) {
       throw 'tenantNotFound';
