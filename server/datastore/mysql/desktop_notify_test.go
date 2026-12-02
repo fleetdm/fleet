@@ -76,13 +76,20 @@ func TestDesktopNotifyPolicyResults(t *testing.T) {
 		{"didn't run to fail", map[uint]*bool{p1.ID: new(true), p2.ID: new(false)}, nudged},
 		{"fail to pass", map[uint]*bool{p1.ID: new(true), p2.ID: new(true)}, nudged},
 		{"fail again", map[uint]*bool{p1.ID: new(true), p2.ID: new(false)}, nudged},
-		// p2 no longer reported: its failing row is stale and the caller
-		// deletes it, so the count drops.
-		{"failing policy out of scope", map[uint]*bool{p1.ID: new(true)}, nudged},
+		// p2 no longer reported: its failing row is stale, but the count only
+		// drops if the caller deletes it.
+		{"failing policy out of scope", map[uint]*bool{p1.ID: new(true)}, nil},
 	} {
 		record(step.results)
 		require.Equal(t, step.want, notifier.take(), step.name)
 	}
+
+	// Deleting the failing stale row drops the count; deleting a passing one
+	// doesn't.
+	require.NoError(t, ds.ClearHostPolicyMembershipForPolicies(ctx, host.ID, []uint{p2.ID}))
+	require.Equal(t, nudged, notifier.take())
+	require.NoError(t, ds.ClearHostPolicyMembershipForPolicies(ctx, host.ID, []uint{p1.ID}))
+	require.Nil(t, notifier.take())
 
 	// A new host's first failing result changes its count from 0.
 	host2 := test.NewHost(t, ds, "desktop-notify-2", "", "desktop-notify-key-2", "desktop-notify-uuid-2", time.Now())

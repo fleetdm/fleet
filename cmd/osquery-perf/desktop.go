@@ -33,6 +33,8 @@ type desktopSim struct {
 // minutes.
 func (a *agent) desktopTick(d *desktopSim, client *fleetclient.DeviceClient) {
 	now := time.Now()
+	// Like Desktop, a summary clears the offline icon right away.
+	offlineShown := d.failedPings >= desktopOfflineAfterFailedPings
 	if interval := a.desktopPollInterval.Load(); interval > 0 && a.wsConnected() {
 		d.failedPings = 0
 		generation := a.desktopGeneration.Load()
@@ -40,6 +42,8 @@ func (a *agent) desktopTick(d *desktopSim, client *fleetclient.DeviceClient) {
 		switch {
 		case generation != d.lastGeneration:
 			cause = "nudge"
+		case offlineShown:
+			cause = "recovery"
 		case now.Sub(d.lastSummary) >= max(desktopLegacySummaryInterval, time.Duration(float64(interval)*float64(time.Second)*d.jitter))-desktopTickSlack:
 			cause = "fallback"
 		default:
@@ -67,10 +71,14 @@ func (a *agent) desktopTick(d *desktopSim, client *fleetclient.DeviceClient) {
 		return
 	}
 	d.failedPings = 0
-	if now.Sub(d.lastSummary) < desktopLegacySummaryInterval-desktopTickSlack {
+	cause := "legacy"
+	switch {
+	case offlineShown:
+		cause = "recovery"
+	case now.Sub(d.lastSummary) < desktopLegacySummaryInterval-desktopTickSlack:
 		return
 	}
-	a.desktopSummary(d, client, "legacy", now)
+	a.desktopSummary(d, client, cause, now)
 }
 
 func (a *agent) desktopSummary(d *desktopSim, client *fleetclient.DeviceClient, cause string, now time.Time) {

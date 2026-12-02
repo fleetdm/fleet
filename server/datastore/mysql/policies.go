@@ -922,7 +922,8 @@ func (ds *Datastore) RecordPolicyQueryExecutions(ctx context.Context, host *flee
 //
 // failingChanged reports whether the host's failing policies count changes:
 // a policy goes from failing to not failing (passing, or NULL for "didn't
-// run") or back, or a stale row the caller is about to delete is failing.
+// run") or back. Stale rows don't count: the caller may keep them, and
+// ClearHostPolicyMembershipForPolicies notifies when it deletes a failing one.
 //
 // It also returns the host's stale policy IDs: policies with a stored
 // policy_membership row but no incoming result. When incoming is the complete
@@ -949,9 +950,6 @@ func (ds *Datastore) policiesNeedingMembershipWrite(ctx context.Context, hostID 
 		storedByID[r.PolicyID] = r.Passes
 		if _, ok := incoming[r.PolicyID]; !ok {
 			stalePolicyIDs = append(stalePolicyIDs, r.PolicyID)
-			if r.Passes.Valid && !r.Passes.Bool {
-				failingChanged = true
-			}
 		}
 	}
 
@@ -1617,12 +1615,28 @@ func (ds *Datastore) ClearHostPolicyMembershipForPolicies(ctx context.Context, h
 	if len(policyIDs) == 0 {
 		return nil
 	}
-	stmt, args, err := sqlx.In(`DELETE FROM policy_membership WHERE host_id = ? AND policy_id IN (?)`, hostID, policyIDs)
-	if err != nil {
-		return ctxerr.Wrap(ctx, err, "build clear host policy membership statement")
+	// Failing rows first, to tell Fleet Desktop when its count drops.
+	var failingDeleted bool
+	for _, failingOnly := range []bool{true, false} {
+		query := `DELETE FROM policy_membership WHERE host_id = ? AND policy_id IN (?)`
+		if failingOnly {
+			query += ` AND passes = 0`
+		}
+		stmt, args, err := sqlx.In(query, hostID, policyIDs)
+		if err != nil {
+			return ctxerr.Wrap(ctx, err, "build clear host policy membership statement")
+		}
+		res, err := ds.writer(ctx).ExecContext(ctx, stmt, args...)
+		if err != nil {
+			return ctxerr.Wrap(ctx, err, "clear host policy membership for policies")
+		}
+		if failingOnly {
+			n, _ := res.RowsAffected()
+			failingDeleted = n > 0
+		}
 	}
-	if _, err := ds.writer(ctx).ExecContext(ctx, stmt, args...); err != nil {
-		return ctxerr.Wrap(ctx, err, "clear host policy membership for policies")
+	if failingDeleted {
+		ds.notifyDesktop(ctx, fleet.AgentWSReasonPolicy, hostID)
 	}
 	return nil
 }

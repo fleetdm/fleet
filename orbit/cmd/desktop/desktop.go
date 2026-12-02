@@ -399,7 +399,9 @@ func main() {
 				pingTicker.Reset(tickInterval)
 
 				now := time.Now()
-				forced := fleetDesktopCheckTrigger.Load()
+				// Consumed here: a click forces one attempt, not a retry on every
+				// tick while the server is unreachable.
+				forced := fleetDesktopCheckTrigger.Swap(false)
 				offlineShown := menuManager.IsOfflineIndicatorDisplayed()
 				state := desktopstate.Read(statePath, now)
 				prevGeneration := lastGeneration
@@ -437,7 +439,6 @@ func main() {
 				}
 
 				lastDesktopSummaryCheck = now
-				fleetDesktopCheckTrigger.Store(false)
 				// We set offlineIndicatorDisplayed to false because we do not want to retry the
 				// Fleet Desktop summary every 10s if Ping works but DesktopSummary doesn't
 				// (to avoid server load issues).

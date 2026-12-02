@@ -75,3 +75,39 @@ func TestDesktopTick(t *testing.T) {
 	a.desktopTick(&d, client)
 	require.EqualValues(t, 3, pings.Load())
 }
+
+func TestDesktopTickRecovery(t *testing.T) {
+	var summaries atomic.Int64
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/desktop") {
+			summaries.Add(1)
+			_, _ = w.Write([]byte(`{}`))
+			return
+		}
+		w.WriteHeader(http.StatusOK)
+	}))
+	t.Cleanup(srv.Close)
+
+	client, err := fleetclient.NewDeviceClient(srv.URL, true, "", nil, "")
+	require.NoError(t, err)
+	a := &agent{
+		stats:               &osquery_perf.Stats{},
+		deviceAuthToken:     new("token"),
+		desktopPingInterval: time.Minute,
+	}
+
+	// Offline shown: the first successful ping fetches the summary right away.
+	d := desktopSim{lastSummary: time.Now(), jitter: 1, failedPings: desktopOfflineAfterFailedPings}
+	a.desktopTick(&d, client)
+	require.EqualValues(t, 1, summaries.Load())
+
+	// Same when orbit's WebSocket connects while offline is shown.
+	a.ws = newWSTransport(a)
+	a.ws.connected.Store(true)
+	a.desktopPollInterval.Store(600)
+	d.failedPings = desktopOfflineAfterFailedPings
+	a.desktopTick(&d, client)
+	require.EqualValues(t, 2, summaries.Load())
+	a.desktopTick(&d, client)
+	require.EqualValues(t, 2, summaries.Load())
+}

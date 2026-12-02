@@ -282,7 +282,8 @@ type AgentNotifierDelays struct {
 	OsqueryConfigScope time.Duration
 	// DesktopHosts delays per-host desktop notifications until the change is
 	// likely visible on the read replica, which the Fleet Desktop summary
-	// reads. It is also their batching window.
+	// reads. It is also their batching window, and each batch waits it again
+	// after closing, so a host added late in the window gets the full delay.
 	DesktopHosts time.Duration
 }
 
@@ -310,24 +311,26 @@ func (n *DelayedAgentNotifier) NotifyAgentsForLiveQuery(ctx context.Context, hos
 // NotifyOrbitConfigHosts queues the notification, merging it with the others
 // of the same reason until the batching window ends, and returns immediately.
 func (n *DelayedAgentNotifier) NotifyOrbitConfigHosts(ctx context.Context, hostIDs []uint, reason string) error {
-	n.batchHosts(ctx, fleet.AgentWSMessageTypeOrbitConfig, reason, hostIDs, n.delays.OrbitConfigHosts, n.inner.NotifyOrbitConfigHosts)
+	n.batchHosts(ctx, fleet.AgentWSMessageTypeOrbitConfig, reason, hostIDs, n.delays.OrbitConfigHosts, 0, n.inner.NotifyOrbitConfigHosts)
 	return nil
 }
 
 // NotifyOsqueryConfigHosts is NotifyOrbitConfigHosts's osquery/config
 // counterpart.
 func (n *DelayedAgentNotifier) NotifyOsqueryConfigHosts(ctx context.Context, hostIDs []uint, reason string) error {
-	n.batchHosts(ctx, fleet.AgentWSMessageTypeOsqueryConfig, reason, hostIDs, n.delays.OsqueryConfigHosts, n.inner.NotifyOsqueryConfigHosts)
+	n.batchHosts(ctx, fleet.AgentWSMessageTypeOsqueryConfig, reason, hostIDs, n.delays.OsqueryConfigHosts, 0, n.inner.NotifyOsqueryConfigHosts)
 	return nil
 }
 
 // NotifyDesktopHosts is NotifyOrbitConfigHosts's desktop counterpart.
 func (n *DelayedAgentNotifier) NotifyDesktopHosts(ctx context.Context, hostIDs []uint, reason string) error {
-	n.batchHosts(ctx, fleet.AgentWSMessageTypeDesktop, reason, hostIDs, n.delays.DesktopHosts, n.inner.NotifyDesktopHosts)
+	n.batchHosts(ctx, fleet.AgentWSMessageTypeDesktop, reason, hostIDs, n.delays.DesktopHosts, n.delays.DesktopHosts, n.inner.NotifyDesktopHosts)
 	return nil
 }
 
-func (n *DelayedAgentNotifier) batchHosts(ctx context.Context, msgType, reason string, hostIDs []uint, delay time.Duration,
+// batchHosts merges the hosts notified within window into one publish, sent
+// lag after the window closes.
+func (n *DelayedAgentNotifier) batchHosts(ctx context.Context, msgType, reason string, hostIDs []uint, window, lag time.Duration,
 	notify func(ctx context.Context, hostIDs []uint, reason string) error,
 ) {
 	n.mu.Lock()
@@ -337,12 +340,18 @@ func (n *DelayedAgentNotifier) batchHosts(ctx context.Context, msgType, reason s
 	if !ok {
 		pending = make(map[uint]struct{}, len(hostIDs))
 		n.pendingHosts[key] = pending
-		n.after(ctx, delay, func(ctx context.Context) error {
+		n.after(ctx, window, func(ctx context.Context) error {
 			n.mu.Lock()
 			ids := slices.Sorted(maps.Keys(n.pendingHosts[key]))
 			delete(n.pendingHosts, key)
 			n.mu.Unlock()
-			return notify(ctx, ids, reason)
+			if lag <= 0 {
+				return notify(ctx, ids, reason)
+			}
+			n.after(ctx, lag, func(ctx context.Context) error {
+				return notify(ctx, ids, reason)
+			}, "delayed notify hosts", "type", msgType, "reason", reason)
+			return nil
 		}, "delayed notify hosts", "type", msgType, "reason", reason)
 	}
 	for _, id := range hostIDs {

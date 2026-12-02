@@ -1416,7 +1416,7 @@ func (a *agent) runOrbitLoop() {
 	fleetDesktopTicker := time.Tick(10 * time.Second)
 	// The summary fetched by Fleet Desktop's token check at startup counts as
 	// the first one.
-	desktop := desktopSim{lastSummary: time.Now(), jitter: 1}
+	desktop := desktopSim{lastSummary: time.Now(), jitter: 0.5 + rand.Float64()} //nolint:gosec // ignore weak randomizer
 
 	var lastEnrollAttempt time.Time
 

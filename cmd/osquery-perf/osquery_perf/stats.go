@@ -690,8 +690,8 @@ func (s *Stats) Log() {
 	fmt.Fprintf(&b, "    script execs:        %d (errs: %d)\n", s.scriptExecs, s.scriptExecErrs)
 	fmt.Fprintf(&b, "    software installs:   %d (errs: %d)\n", s.softwareInstalls, s.softwareInstallErrs)
 	fmt.Fprintf(&b, "    orbit errors:        %d\n", s.orbitErrors)
-	fmt.Fprintf(&b, "    desktop:             pings=%d summaries: nudge=%d fallback=%d legacy=%d (errs: %d)\n",
-		s.desktopPings, s.desktopSummaries["nudge"], s.desktopSummaries["fallback"], s.desktopSummaries["legacy"], s.desktopErrors)
+	fmt.Fprintf(&b, "    desktop:             pings=%d summaries: nudge=%d fallback=%d legacy=%d recovery=%d (errs: %d)\n",
+		s.desktopPings, s.desktopSummaries["nudge"], s.desktopSummaries["fallback"], s.desktopSummaries["legacy"], s.desktopSummaries["recovery"], s.desktopErrors)
 
 	// --- MDM ----------------------------------------------------------------
 	b.WriteString("  [MDM]\n")
