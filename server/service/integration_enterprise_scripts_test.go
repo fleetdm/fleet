@@ -31,6 +31,7 @@ import (
 	"github.com/fleetdm/fleet/v4/server/datastore/mysql/mysqltest"
 	"github.com/fleetdm/fleet/v4/server/fleet"
 	"github.com/fleetdm/fleet/v4/server/test"
+	"github.com/fleetdm/fleet/v4/server/variables"
 	"github.com/google/uuid"
 	"github.com/jmoiron/sqlx"
 	"github.com/stretchr/testify/require"
@@ -2375,6 +2376,11 @@ func (s *integrationEnterpriseTestSuite) TestScriptCustomHostVitalsExecution() {
 
 		fetched := orbitFetchScript(runResp.ExecutionID)
 		require.Nil(t, fetched.ExitCode)
+		require.Equal(t, variables.Preamble(map[string]string{
+			fmt.Sprintf("FLEET_HOST_VITAL_%d", quotes):   `Desk "A" 12`,
+			fmt.Sprintf("FLEET_HOST_VITAL_%d", dollar):   "Cost $100",
+			fmt.Sprintf("FLEET_HOST_VITAL_%d", backtick): "Brayan`s Mac",
+		}, variables.DialectPOSIX)+contents, fetched.ScriptContents)
 
 		path := filepath.Join(t.TempDir(), "script.sh")
 		require.NoError(t, os.WriteFile(path, []byte(fetched.ScriptContents), 0o600))

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os/exec"
 	"slices"
 	"strings"
 	"testing"
@@ -348,6 +349,14 @@ func TestExpandScriptHostValues(t *testing.T) {
 			require.Equal(t, "#!/usr/bin/env python3\nprint(\""+
 				variables.PythonEscape("Cost $100")+" "+variables.PythonEscape("Desk \"A\" 12")+" "+variables.PythonEscape("ABC-123")+
 				"\")\n", expanded)
+
+			python, err := exec.LookPath("python3")
+			if err != nil {
+				t.Skip("python3 not installed")
+			}
+			out, err := exec.CommandContext(ctx, python, "-c", expanded).Output()
+			require.NoError(t, err)
+			require.Equal(t, "Cost $100 Desk \"A\" 12 ABC-123\n", string(out))
 		})
 
 		t.Run("missing values fail alongside Fleet variable failures", func(t *testing.T) {
