@@ -1615,8 +1615,8 @@ func (ds *Datastore) ClearHostPolicyMembershipForPolicies(ctx context.Context, h
 	if len(policyIDs) == 0 {
 		return nil
 	}
-	// Failing rows first, to tell Fleet Desktop when its count drops.
-	var failingDeleted bool
+	// Failing rows first, to tell Fleet Desktop when its count drops: they're
+	// gone even if the second delete fails.
 	for _, failingOnly := range []bool{true, false} {
 		query := `DELETE FROM policy_membership WHERE host_id = ? AND policy_id IN (?)`
 		if failingOnly {
@@ -1630,13 +1630,9 @@ func (ds *Datastore) ClearHostPolicyMembershipForPolicies(ctx context.Context, h
 		if err != nil {
 			return ctxerr.Wrap(ctx, err, "clear host policy membership for policies")
 		}
-		if failingOnly {
-			n, _ := res.RowsAffected()
-			failingDeleted = n > 0
+		if n, _ := res.RowsAffected(); failingOnly && n > 0 {
+			ds.notifyDesktop(ctx, fleet.AgentWSReasonPolicy, hostID)
 		}
-	}
-	if failingDeleted {
-		ds.notifyDesktop(ctx, fleet.AgentWSReasonPolicy, hostID)
 	}
 	return nil
 }
