@@ -397,6 +397,34 @@ func testOneTimeEnrollSecretRejectShared(t *testing.T, ds *Datastore) {
 		requireEnrollmentRejected(t, err, fleet.EnrollmentRejectedSharedSecretForMDMManagedHost, &h.ID)
 	})
 
+	t.Run("serial of a Fleet MDM enrolled Mac under another UUID", func(t *testing.T) {
+		h := newOneTimeSecretTestHost(t, ds, "darwin", nil)
+		nanoEnroll(t, ds, h, false)
+		other := &fleet.Host{UUID: strings.ToUpper(uuid.NewString()), HardwareSerial: h.HardwareSerial, Platform: "ubuntu"}
+
+		_, err := ds.EnrollOrbit(ctx, orbitEnrollOpts(other, nil, reject)...)
+		requireEnrollmentRejected(t, err, fleet.EnrollmentRejectedSharedSecretForMDMManagedHost, &h.ID)
+		_, err = ds.EnrollOsquery(ctx, osqueryEnrollOpts(other, nil, rejectOsquery)...)
+		requireEnrollmentRejected(t, err, fleet.EnrollmentRejectedSharedSecretForMDMManagedHost, &h.ID)
+
+		// flag off: it enrolls as a host of its own
+		enrolled, err := ds.EnrollOrbit(ctx, orbitEnrollOpts(other, nil)...)
+		require.NoError(t, err)
+		require.NotEqual(t, h.ID, enrolled.ID)
+	})
+
+	t.Run("serial of a Mac not in Fleet MDM under another UUID", func(t *testing.T) {
+		h := newOneTimeSecretTestHost(t, ds, "darwin", nil)
+		other := &fleet.Host{UUID: strings.ToUpper(uuid.NewString()), HardwareSerial: h.HardwareSerial, Platform: "darwin"}
+
+		enrolled, err := ds.EnrollOrbit(ctx, orbitEnrollOpts(other, nil, reject)...)
+		require.NoError(t, err)
+		require.NotEqual(t, h.ID, enrolled.ID)
+		enrolled, err = ds.EnrollOsquery(ctx, osqueryEnrollOpts(other, nil, rejectOsquery)...)
+		require.NoError(t, err)
+		require.NotEqual(t, h.ID, enrolled.ID)
+	})
+
 	t.Run("a deleted Fleet MDM Mac is recreated with a shared secret", func(t *testing.T) {
 		// Deleting a host keeps its nano_enrollments row, and macOS hosts are only
 		// recreated by fleetd enrolling again, so the insert branch must accept
@@ -817,9 +845,9 @@ func insertWindowsEnrollment(t *testing.T, ds *Datastore, hardwareID, hostUUID s
 }
 
 // linkWindowsEnrollment links an existing enrollment to a host, as fleetd enrolling does.
-func linkWindowsEnrollment(t *testing.T, ds *Datastore, device *fleet.MDMWindowsEnrolledDevice, hostUUID string) {
+func linkWindowsEnrollment(t *testing.T, ds *Datastore, device *fleet.MDMWindowsEnrolledDevice, host *fleet.Host) {
 	t.Helper()
-	_, err := ds.UpdateMDMWindowsEnrollmentsHostUUID(t.Context(), hostUUID, device.MDMDeviceID)
+	_, err := ds.UpdateMDMWindowsEnrollmentsHostUUID(t.Context(), host.ID, host.UUID, device.MDMDeviceID)
 	require.NoError(t, err)
 }
 
@@ -874,8 +902,8 @@ func testOneTimeEnrollSecretWindowsMint(t *testing.T, ds *Datastore) {
 	usedByOrbit, err := ds.WindowsMDMEnrollSecretUsedByOrbit(ctx, device.ID)
 	require.NoError(t, err)
 	require.False(t, usedByOrbit)
-	h := newOneTimeSecretTestHost(t, ds, "windows", nil)
-	_, err = ds.EnrollOrbit(ctx, orbitEnrollOpts(h, nil, fleet.WithEnrollOrbitOneTimeEnrollSecret(stored.ID))...)
+	newDevice := &fleet.Host{UUID: strings.ToUpper(uuid.NewString()), Platform: "windows"}
+	_, err = ds.EnrollOrbit(ctx, orbitEnrollOpts(newDevice, nil, fleet.WithEnrollOrbitOneTimeEnrollSecret(stored.ID))...)
 	require.NoError(t, err)
 	usedByOrbit, err = ds.WindowsMDMEnrollSecretUsedByOrbit(ctx, device.ID)
 	require.NoError(t, err)
@@ -1028,7 +1056,7 @@ func testOneTimeEnrollSecretWindowsHostBinding(t *testing.T, ds *Datastore) {
 		require.NoError(t, ds.MintWindowsMDMOneTimeEnrollSecret(ctx, device.ID))
 		before := liveWindowsSecret(t, ds, device.ID)
 
-		linkWindowsEnrollment(t, ds, device, host.UUID)
+		linkWindowsEnrollment(t, ds, device, host)
 		require.NoError(t, ds.MintWindowsMDMOneTimeEnrollSecret(ctx, device.ID))
 		after := liveWindowsSecret(t, ds, device.ID)
 		require.Equal(t, before.Secret, after.Secret, "reused, not replaced")
@@ -1047,9 +1075,9 @@ func testOneTimeEnrollSecretWindowsHostBinding(t *testing.T, ds *Datastore) {
 
 		sharedAgain := strings.ToUpper(uuid.NewString())
 		lowest := newWindowsHost(sharedAgain, "instance-a-"+sharedAgain[:8])
-		_ = newWindowsHost(sharedAgain, "instance-b-"+sharedAgain[:8])
+		highest := newWindowsHost(sharedAgain, "instance-b-"+sharedAgain[:8])
 		deviceAgain := insertWindowsEnrollment(t, ds, "hw-bind-dup-again", sharedAgain)
-		require.Equal(t, lowest.ID, *deviceAgain.LinkedHostID, "hosts sharing a UUID must not multiply the enrollment row")
+		require.Equal(t, highest.ID, *deviceAgain.LinkedHostID, "hosts sharing a UUID must not multiply the enrollment row")
 		require.NoError(t, ds.MintWindowsMDMOneTimeEnrollSecret(ctx, deviceAgain.ID))
 		require.Equal(t, lowest.ID, *liveWindowsSecret(t, ds, deviceAgain.ID).HostID, "with no identifier match, the lowest id")
 	})
@@ -1057,17 +1085,17 @@ func testOneTimeEnrollSecretWindowsHostBinding(t *testing.T, ds *Datastore) {
 	t.Run("a spent secret is swept by host once a resend supersedes it", func(t *testing.T) {
 		// The first-install secret is minted unbound, and consuming it records the host. That is what lets the host-keyed sweep
 		// the Apple path uses cover Windows too.
-		h := newOneTimeSecretTestHost(t, ds, "windows", nil)
 		device := insertWindowsEnrollment(t, ds, "hw-bind-sweep", "")
 		require.NoError(t, ds.MintWindowsMDMOneTimeEnrollSecret(ctx, device.ID))
 		spent := liveWindowsSecret(t, ds, device.ID)
-		_, err := ds.EnrollOrbit(ctx, orbitEnrollOpts(h, nil, fleet.WithEnrollOrbitOneTimeEnrollSecret(spent.ID))...)
+		newDevice := &fleet.Host{UUID: strings.ToUpper(uuid.NewString()), Platform: "windows"}
+		h, err := ds.EnrollOrbit(ctx, orbitEnrollOpts(newDevice, nil, fleet.WithEnrollOrbitOneTimeEnrollSecret(spent.ID))...)
 		require.NoError(t, err)
 		consumed, err := ds.GetHostOneTimeEnrollSecret(ctx, spent.Secret)
 		require.NoError(t, err)
 		require.Equal(t, h.ID, *consumed.HostID)
 
-		linkWindowsEnrollment(t, ds, device, h.UUID)
+		linkWindowsEnrollment(t, ds, device, h)
 		require.NoError(t, ds.MintWindowsMDMOneTimeEnrollSecret(ctx, device.ID))
 		live := liveWindowsSecret(t, ds, device.ID)
 
@@ -1083,27 +1111,65 @@ func testOneTimeEnrollSecretWindowsHostBinding(t *testing.T, ds *Datastore) {
 		require.NoError(t, err, "the live secret must survive the sweep")
 	})
 
-	t.Run("a first-install secret cannot take over a host another enrollment claims", func(t *testing.T) {
+	t.Run("a first-install secret cannot take over a host another enrollment claims or an agent enrolled as", func(t *testing.T) {
 		// The attacker's device is legitimately enrolled in MDM, so it is handed a first-install secret over its own channel,
-		// but its orbit presents the victim's identifiers. Nothing binds that secret to a host.
-		victim := newOneTimeSecretTestHost(t, ds, "windows", nil)
-		insertWindowsEnrollment(t, ds, "hw-claim-victim", victim.UUID)
-		attacker := insertWindowsEnrollment(t, ds, "hw-claim-attacker", "")
-		require.NoError(t, ds.MintWindowsMDMOneTimeEnrollSecret(ctx, attacker.ID))
-		row := liveWindowsSecret(t, ds, attacker.ID)
-		before, err := ds.Host(ctx, victim.ID)
-		require.NoError(t, err)
+		// but its agent presents the victim's identifiers. Nothing binds that secret to a host.
+		cases := []struct {
+			name            string
+			claimed         bool
+			orbitEnrolled   bool
+			osqueryEnrolled bool
+		}{
+			{name: "another enrollment claims it", claimed: true},
+			{name: "orbit enrolled as it", orbitEnrolled: true},
+			{name: "osquery enrolled as it", osqueryEnrolled: true},
+		}
+		for _, c := range cases {
+			t.Run(c.name, func(t *testing.T) {
+				victim := newOneTimeSecretTestHost(t, ds, "windows", nil)
+				ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+					_, err := q.ExecContext(ctx, `UPDATE hosts SET orbit_node_key = IF(?, CONCAT('onk-', uuid), NULL),
+						node_key = IF(?, CONCAT('nk-', uuid), NULL) WHERE id = ?`, c.orbitEnrolled, c.osqueryEnrolled, victim.ID)
+					return err
+				})
+				if c.claimed {
+					insertWindowsEnrollment(t, ds, "hw-claim-victim", victim.UUID)
+				}
+				attacker := insertWindowsEnrollment(t, ds, "hw-claim-attacker-"+victim.UUID, "")
+				require.NoError(t, ds.MintWindowsMDMOneTimeEnrollSecret(ctx, attacker.ID))
+				row := liveWindowsSecret(t, ds, attacker.ID)
+				before, err := ds.Host(ctx, victim.ID)
+				require.NoError(t, err)
 
-		_, err = ds.EnrollOrbit(ctx, orbitEnrollOpts(victim, nil, fleet.WithEnrollOrbitOneTimeEnrollSecret(row.ID))...)
-		requireEnrollmentRejected(t, err, fleet.EnrollmentRejectedOneTimeSecretIdentifierMismatch, &victim.ID)
-		_, err = ds.EnrollOsquery(ctx, osqueryEnrollOpts(victim, nil, fleet.WithEnrollOsqueryOneTimeEnrollSecret(row.ID))...)
-		requireEnrollmentRejected(t, err, fleet.EnrollmentRejectedOneTimeSecretIdentifierMismatch, &victim.ID)
+				// Either plane can go first.
+				_, err = ds.EnrollOsquery(ctx, osqueryEnrollOpts(victim, nil, fleet.WithEnrollOsqueryOneTimeEnrollSecret(row.ID))...)
+				requireEnrollmentRejected(t, err, fleet.EnrollmentRejectedOneTimeSecretIdentifierMismatch, &victim.ID)
+				_, err = ds.EnrollOrbit(ctx, orbitEnrollOpts(victim, nil, fleet.WithEnrollOrbitOneTimeEnrollSecret(row.ID))...)
+				requireEnrollmentRejected(t, err, fleet.EnrollmentRejectedOneTimeSecretIdentifierMismatch, &victim.ID)
 
-		after, err := ds.Host(ctx, victim.ID)
+				after, err := ds.Host(ctx, victim.ID)
+				require.NoError(t, err)
+				require.Equal(t, before.OrbitNodeKey, after.OrbitNodeKey, "the refused enrollment must not rotate the victim's node key")
+				require.Equal(t, before.NodeKey, after.NodeKey)
+				require.Equal(t, row.Secret, liveWindowsSecret(t, ds, attacker.ID).Secret, "a refused attempt must not spend the secret")
+			})
+		}
+	})
+
+	t.Run("a first-install secret lands on an enrolled host that its agent linked to the enrollment", func(t *testing.T) {
+		// fleetd was on the device before it turned on MDM, and osquery reported the enrollment's MDM device ID after the mint.
+		h := newOneTimeSecretTestHost(t, ds, "windows", nil)
+		device := insertWindowsEnrollment(t, ds, "hw-agent-linked", "")
+		require.NoError(t, ds.MintWindowsMDMOneTimeEnrollSecret(ctx, device.ID))
+		row := liveWindowsSecret(t, ds, device.ID)
+		require.Nil(t, row.HostID)
+		linkWindowsEnrollment(t, ds, device, h)
+
+		enrolled, err := ds.EnrollOrbit(ctx, orbitEnrollOpts(h, nil, fleet.WithEnrollOrbitOneTimeEnrollSecret(row.ID))...)
 		require.NoError(t, err)
-		require.Equal(t, before.OrbitNodeKey, after.OrbitNodeKey, "the refused enrollment must not rotate the victim's node key")
-		require.Equal(t, before.NodeKey, after.NodeKey)
-		require.Equal(t, row.Secret, liveWindowsSecret(t, ds, attacker.ID).Secret, "a refused attempt must not spend the secret")
+		require.Equal(t, h.ID, enrolled.ID)
+		_, err = ds.EnrollOsquery(ctx, osqueryEnrollOpts(h, nil, fleet.WithEnrollOsqueryOneTimeEnrollSecret(row.ID))...)
+		require.NoError(t, err)
 	})
 
 	t.Run("a first-install secret cannot take over a host that isn't Windows", func(t *testing.T) {
@@ -1320,12 +1386,12 @@ func testOneTimeEnrollSecretWindowsDeletedHostFleet(t *testing.T, ds *Datastore)
 			enrolled, err := ds.MDMWindowsGetEnrolledDeviceWithDeviceID(ctx, device.MDMDeviceID)
 			require.NoError(t, err)
 			require.Equal(t, recordedTeam(t, device.ID), enrolled.DeletedHostTeamID)
-			updated, err := ds.UpdateMDMWindowsEnrollmentsHostUUID(ctx, h.UUID, device.MDMDeviceID)
+			updated, err := ds.UpdateMDMWindowsEnrollmentsHostUUID(ctx, h.ID, h.UUID, device.MDMDeviceID)
 			require.NoError(t, err)
 			require.Equal(t, !tc.notRecorded, updated)
 			require.NoError(t, ds.MDMWindowsClearDeletedHostTeam(ctx, device.MDMDeviceID))
 			require.Nil(t, recordedTeam(t, device.ID))
-			updated, err = ds.UpdateMDMWindowsEnrollmentsHostUUID(ctx, h.UUID, device.MDMDeviceID)
+			updated, err = ds.UpdateMDMWindowsEnrollmentsHostUUID(ctx, h.ID, h.UUID, device.MDMDeviceID)
 			require.NoError(t, err)
 			require.False(t, updated)
 		})

@@ -388,7 +388,7 @@ Whether or not to duplicate results to another Redis channel named `LQDuplicate`
 
 Timeout for redis connection.
 
-- Default value: 5s
+- Default value: `5s`
 - Environment variable: `FLEET_REDIS_CONNECT_TIMEOUT`
 - Config file format:
   ```yaml
@@ -400,7 +400,7 @@ Timeout for redis connection.
 
 The interval between keep-alive probes.
 
-- Default value: 10s
+- Default value: `10s`
 - Environment variable: `FLEET_REDIS_KEEP_ALIVE`
 - Config file format:
   ```yaml
@@ -503,7 +503,7 @@ The server name or IP address used by the client certificate.
 
 The timeout for the Redis TLS handshake part of the connection. A value of 0 means no timeout.
 
-- Default value: 10s
+- Default value: `10s`
 - Environment variable: `FLEET_REDIS_TLS_HANDSHAKE_TIMEOUT`
 - Config file format:
   ```yaml
@@ -551,7 +551,7 @@ The maximum time a Redis connection may be reused. A value of 0 means no limit.
 
 The maximum time a Redis connection may stay idle. A value of 0 means no limit.
 
-- Default value: 240s
+- Default value: `4m`
 - Environment variable: `FLEET_REDIS_IDLE_TIMEOUT`
 - Config file format:
   ```yaml
@@ -577,7 +577,7 @@ limit is reached. A value of 0 means no wait.
 The maximum time to wait to receive a response from a Redis server.
 A value of 0 means no timeout.
 
-- Default value: 10s
+- Default value: `10s`
 - Environment variable: `FLEET_REDIS_READ_TIMEOUT`
 - Config file format:
   ```yaml
@@ -590,7 +590,7 @@ A value of 0 means no timeout.
 The maximum time to wait to send a command to a Redis server.
 A value of 0 means no timeout.
 
-- Default value: 10s
+- Default value: `10s`
 - Environment variable: `FLEET_REDIS_WRITE_TIMEOUT`
 - Config file format:
   ```yaml
@@ -619,7 +619,7 @@ Base TTL for entries in the Redis-backed host lookup cache. Each entry's actual 
 by ±10% to avoid synchronized expiry waves. Must be greater than 0 when `redis_host_cache_enabled`
 is true; to disable the cache, set `redis_host_cache_enabled=false` instead of zeroing this value.
 
-- Default value: 60s
+- Default value: `1m`
 - Environment variable: `FLEET_REDIS_HOST_CACHE_TTL`
 - Config file format:
   ```yaml
@@ -951,7 +951,7 @@ This is only supported as an environment variable.
 
 Minimum time since a script run recorded its result before Fleet's hourly cleanup deletes it. Runs still waiting on a host are kept, as are runs a host lock, wipe, unlock, setup experience, software uninstall, or batch run depends on. Set to 0 to disable the cleanup.
 
-- Default value: 720h
+- Default value: `720h` (30 days)
 - Environment variable: `FLEET_SERVER_SCRIPT_RESULTS_RETENTION`
 - Config file format:
   ```yaml
@@ -963,7 +963,7 @@ Minimum time since a script run recorded its result before Fleet's hourly cleanu
 
 Minimum time since a software install or uninstall finished before Fleet's hourly cleanup deletes its record. Records a host is still working on are kept, as are records setup experience depends on and the most recent install and uninstall per host and package. Set to 0 to disable the cleanup.
 
-- Default value: 720h
+- Default value: `720h` (30 days)
 - Environment variable: `FLEET_SERVER_SOFTWARE_INSTALL_RESULTS_RETENTION`
 - Config file format:
   ```yaml
@@ -975,7 +975,7 @@ Minimum time since a software install or uninstall finished before Fleet's hourl
 
 Minimum time since a certificate was removed from a host before Fleet's hourly cleanup permanently deletes Fleet's record of it. Certificates still on a host are never deleted. Set to 0 to disable the cleanup.
 
-- Default value: 720h
+- Default value: `720h` (30 days)
 - Environment variable: `FLEET_SERVER_DELETED_HOST_CERTIFICATES_RETENTION`
 - Config file format:
   ```yaml
@@ -1087,12 +1087,12 @@ Size of generated app tokens.
 
 How long invite tokens should be valid for.
 
-- Default value: `5d` (5 days)
+- Default value: `120h` (5 days)
 - Environment variable: `FLEET_APP_INVITE_TOKEN_VALIDITY_PERIOD`
 - Config file format:
   ```yaml
   app:
-    invite_token_validity_period: 1d
+    invite_token_validity_period: 24h
   ```
 
 ### app_enable_report_stats
@@ -1147,9 +1147,7 @@ How long a session can be idle before it expires. Every authenticated request re
 
 In the Fleet UI, the browser cookie is set at login to expire after this duration and isn't refreshed. UI users are logged out when the cookie expires, even if they're active.
 
-Valid time units are `s`, `m`, `h`.
-
-- Default value: `5d` (5 days)
+- Default value: `120h` (5 days)
 - Environment variable: `FLEET_SESSION_DURATION`
 - Config file format:
   ```yaml
@@ -1211,8 +1209,6 @@ Setting this to a higher value can reduce baseline load on the Fleet server in l
 
 > Setting this to a lower value can increase baseline load significantly and cause performance issues or even outages. Proceed with caution.
 
-Valid time units are `s`, `m`, `h`.
-
 - Default value: `1h`
 - Environment variable: `FLEET_OSQUERY_LABEL_UPDATE_INTERVAL`
 - Config file format:
@@ -1229,8 +1225,6 @@ Setting this to a higher value can reduce baseline load on the Fleet server in l
 
 > Setting this to a lower value can increase baseline load significantly and cause performance issues or even outages. Proceed with caution.
 
-Valid time units are `s`, `m`, `h`.
-
 - Default value: `1h`
 - Environment variable: `FLEET_OSQUERY_POLICY_UPDATE_INTERVAL`
 - Config file format:
@@ -1246,8 +1240,6 @@ The interval at which Fleet will ask Fleet's agent (fleetd) to update host detai
 Setting this to a higher value can reduce baseline load on the Fleet server in larger deployments.
 
 > Setting this to a lower value can increase baseline load significantly and cause performance issues or even outages. Proceed with caution.
-
-Valid time units are `s`, `m`, `h`.
 
 - Default value: `1h`
 - Environment variable: `FLEET_OSQUERY_DETAIL_UPDATE_INTERVAL`
@@ -1393,7 +1385,7 @@ This setting only applies in legacy body-auth mode (`osquery_allow_body_auth_fal
 
 Caches the scheduled-report section of the osquery config in memory, so that Fleet doesn't rebuild it from the database on every config check-in. Disabled by default.
 
-When enabled, the cache holds that section for one minute, keyed by fleet and the `server_settings.discard_reports_data` setting, which reduces database reads on config check-ins. It covers only the `packs` key of the response; the rest of the config is rebuilt on every check-in. It's also used only where it can't change what a host receives: hosts with 2017 packs, and fleets with label-scoped reports (whose configs differ per host), always build from the database.
+When enabled, the cache holds that section for one minute, keyed by fleet and the `server_settings.discard_reports_data` setting, which reduces database reads on config check-ins. It covers only the `packs` key of the response; the rest of the config is rebuilt on every check-in. It's also used only where it can't change what a host receives: fleets with label-scoped reports (whose configs differ per host) always build from the database.
 
 When disabled, every check-in builds that section from the database.
 
@@ -1441,9 +1433,9 @@ Setting this to `false` is the escape hatch that disables the feature entirely: 
 
 Enables the Redis-backed ETag short circuit for the osquery config endpoint (`/api/osquery/config`). Disabled by default.
 
-When enabled, Fleet stores config ETags in Redis. When an agent's config request body carries an `"etag"` field matching the stored validator, Fleet answers with the minimal `{"etag":"ok"}` body directly from Redis **without building the config** — skipping that request's database reads entirely. Fleets whose config is uniform share one ETag per fleet and platform; fleets with label-scoped reports (whose configs are host-specific) use isolated per-host ETags that are invalidated whenever a host's label results are recorded. Qualifying changes (agent options, features, report schedules, label deletion, 2017 packs, fleet changes) invalidate the stored ETags immediately; a short "write fence" window after each change keeps Fleet's in-memory caches from repopulating Redis with stale data.
+When enabled, Fleet stores config ETags in Redis. When an agent's config request body carries an `"etag"` field matching the stored validator, Fleet answers with the minimal `{"etag":"ok"}` body directly from Redis **without building the config** — skipping that request's database reads entirely. Fleets whose config is uniform share one ETag per fleet and platform; fleets with label-scoped reports (whose configs are host-specific) use isolated per-host ETags that are invalidated whenever a host's label results are recorded. Qualifying changes (agent options, features, report schedules, label deletion, fleet changes) invalidate the stored ETags immediately; a short "write fence" window after each change keeps Fleet's in-memory caches from repopulating Redis with stale data.
 
-The short circuit is automatically bypassed — falling back to a normal full config build — when the deployment has user-created 2017 packs, when the agent sends no (or an empty) etag, or on any Redis error (the feature fails open and can never block config delivery). Requires Redis; has no effect without it. It also requires `osquery_config_etags` (above): when that is `false`, this option is forced off with a startup warning, and no config ETag Redis traffic occurs at all. Agents that don't send the `"etag"` field receive the config exactly as before this feature existed, with no etag in the response.
+The short circuit is automatically bypassed — falling back to a normal full config build — when the agent sends no (or an empty) etag, or on any Redis error (the feature fails open and can never block config delivery). Requires Redis; has no effect without it. It also requires `osquery_config_etags` (above): when that is `false`, this option is forced off with a startup warning, and no config ETag Redis traffic occurs at all. Agents that don't send the `"etag"` field receive the config exactly as before this feature existed, with no etag in the response.
 
 When disabled, every config request takes the full-build path, identical to the behavior before this feature existed — use this to A/B test the feature or to rule it out when debugging config delivery.
 
@@ -1551,7 +1543,7 @@ The amount of time to keep an error. Unique instances of errors are stored tempo
 with troubleshooting, this setting controls that duration. Set to 0 to keep them without expiration,
 and a negative value to disable storage of errors in Redis.
 
-- Default value: 24h
+- Default value: `24h` (1 day)
 - Environment variable: `FLEET_LOGGING_ERROR_RETENTION_PERIOD`
 - Config file format:
   ```yaml
@@ -2587,9 +2579,9 @@ This flag only has effect if one of the following is true:
 - `osquery_result_log_plugin` or `osquery_status_log_plugin` are set to `nats`.
 - `activity_audit_log_plugin` is set to `nats` and `activity_enable_audit_log` is set to `true`.
 
-Timeout for NATS publish operations. Valid time units are `s`, `m`, `h`.
+Timeout for NATS publish operations.
 
-- Default value: 30s
+- Default value: `30s`
 - Environment variable: `FLEET_NATS_TIMEOUT`
 - Config file format:
   ```yaml
@@ -3819,7 +3811,7 @@ Set this to `true` to accept the static challenge and make the manual enrollment
 
 The duration between DEP device syncing (fetching and setting of DEP profiles). Only relevant if Apple Business (AB) is configured.
 
-- Default value: 1m
+- Default value: `1m`
 - Environment variable: `FLEET_MDM_APPLE_DEP_SYNC_PERIODICITY`
 - Config file format:
   ```yaml
@@ -3835,7 +3827,7 @@ Fleet only deletes a command after the host responds with a final status (`Ackno
 
 Set to `0` to turn off this cleanup. Otherwise, the minimum is `1h`. Lower values fail validation.
 
-- Default value: 24h
+- Default value: `24h` (1 day)
 - Environment variable: `FLEET_MDM_APPLE_COMMAND_CLEANUP_SHORT_RETENTION`
 - Config file format:
   ```yaml
@@ -3851,7 +3843,7 @@ Fleet never deletes commands it needs to determine a host's state, such as `Devi
 
 Set to `0` to turn off this cleanup. Otherwise, the minimum is `1h`. Lower values fail validation.
 
-- Default value: 720h (30 days)
+- Default value: `720h` (30 days)
 - Environment variable: `FLEET_MDM_APPLE_COMMAND_CLEANUP_STANDARD_RETENTION`
 - Config file format:
   ```yaml
@@ -3923,7 +3915,7 @@ The minimum time since Windows MDM command history was recorded, or last updated
 
 Two things are kept regardless of age: commands still queued for a device that hasn't acknowledged them, and the wipe command a host's wiped status depends on. Set it to `0` to disable the cleanup.
 
-- Default value: 720h (30 days)
+- Default value: `720h` (30 days)
 - Environment variable: `FLEET_MDM_WINDOWS_COMMAND_RETENTION`
 - Config file format:
   ```yaml
@@ -3939,7 +3931,7 @@ Fleet only deletes a command after the host responds with a final status (`Ackno
 
 Set to `0` to turn off this cleanup. Otherwise, the minimum is `1h`. Lower values fail validation.
 
-- Default value: 24h
+- Default value: `24h` (1 day)
 - Environment variable: `FLEET_MDM_APPLE_COMMAND_CLEANUP_SHORT_RETENTION`
 - Config file format:
   ```yaml
@@ -3955,7 +3947,7 @@ Fleet never deletes commands it needs to determine a host's state, such as `Devi
 
 Set to `0` to turn off this cleanup. Otherwise, the minimum is `1h`. Lower values fail validation.
 
-- Default value: 720h (30 days)
+- Default value: `720h` (30 days)
 - Environment variable: `FLEET_MDM_APPLE_COMMAND_CLEANUP_STANDARD_RETENTION`
 - Config file format:
   ```yaml
@@ -3995,7 +3987,7 @@ How long Fleet keeps a Windows MDM enrollment that is orphaned or superseded bef
 
 Enrollments are kept after a host is deleted so that a device that's still online relinks to a new host record when fleetd re-enrolls it. If you use host expiry, a device that stays offline for longer than the expiry window plus this value has to be unenrolled and re-enrolled manually. Set it to `0` to disable the cleanup.
 
-- Default value: 720h (30 days)
+- Default value: `720h` (30 days)
 - Environment variable: `FLEET_MDM_WINDOWS_ENROLLMENT_RETENTION`
 - Config file format:
   ```yaml
@@ -4110,13 +4102,13 @@ You can remove an activation you already added, whether or not this setting is t
 
 ### mdm.allow_orbit_end_user_auth_bypass
 
-When a fleet requires [end user authentication](https://fleetdm.com/guides/end-user-authentication), Fleet gates Orbit enrollment on end user authentication. `fleetd`/Orbit versions that predate end user authentication support cannot complete that flow, installers built with `fleetctl package --bypass-end-user-auth` intentionally skip it, and on macOS end user authentication normally happens during automatic (ADE) MDM enrollment rather than during `fleetd` enrollment.
+Controls whether fleetd can enroll a host into a fleet that requires [end user authentication](https://fleetdm.com/guides/end-user-authentication) without the end user signing in to your identity provider (IdP).
 
-By default (`true`), Fleet allows those hosts to enroll into a fleet that requires end user authentication without completing it. Because the enrollment request's platform and capabilities are supplied by the client, anyone holding an enroll secret can craft a request that enrolls a host without end user authentication while this setting is `true`.
+When `true` (default), Fleet skips sign-in for hosts whose fleetd can't prompt for it: fleetd older than 1.50.0, installers built with `fleetctl package --bypass-end-user-auth`, and macOS hosts. Anyone with the fleet's enroll secret can use this to skip sign-in.
 
-Set this to `false` to strictly enforce end user authentication for all Orbit enrollments on every platform. A host is then only enrolled if Fleet has a record that end user authentication was completed for it (for example, the IdP account linked during macOS ADE enrollment or the Windows end-user-auth token), or if it previously enrolled. Hosts that do not complete end user authentication, including `--bypass-end-user-auth` installers, pre-end-user-auth agents, and macOS hosts that install `fleetd` before turning on MDM, are blocked with `END_USER_AUTH_REQUIRED`. On Linux and Windows, `fleetd` prompts the end user to sign in with the IdP. On macOS, `fleetd` doesn't support IdP sign-in, so the host can't enroll until it enrolls in MDM through automatic enrollment (ADE) or manual enrollment, which require IdP sign-in.
+When `false`, Fleet blocks those hosts with `END_USER_AUTH_REQUIRED`. Linux and Windows hosts need fleetd 1.50.0 or later. macOS hosts can only enroll by turning on MDM through automatic enrollment (ADE) or the `/enroll` link, which both require sign-in.
 
-Hosts that already enrolled before end user authentication was enabled are always allowed to re-enroll regardless of this setting. Windows hosts that present a valid end-user-auth token from MDM enrollment always complete end user authentication regardless of this setting.
+Either way, hosts that already enrolled, and Windows hosts that signed in during MDM enrollment, aren't prompted again.
 
 - Default value: `true`
 - Environment variable: `FLEET_MDM_ALLOW_ORBIT_END_USER_AUTH_BYPASS`
@@ -4233,25 +4225,6 @@ This configuration allows Fleet to correctly parse the serial number regardless 
   ```yaml
   conditional_access:
     cert_serial_format: decimal
-  ```
-
-### microsoft_compliance_partner_windows_trusted_device_id_only
-
-When enabled, Fleet uses a Windows host's Entra device ID for Microsoft Entra conditional access only if it comes from:
-
-- The device certificate of an Entra joined or hybrid joined host.
-- A device certificate whose device ID matches the one Microsoft issued when the host enrolled to Fleet's MDM through Entra, or the one in the host's Windows Autopilot record.
-
-Hosts that are only registered with Entra (**Settings > Accounts > Access work or school > Connect**) and didn't enroll to MDM through Entra aren't reported to Entra.
-
-When a host stops reporting a device ID that Fleet already reported to Entra, Fleet stops reporting it. Entra keeps the last status Fleet reported for that device, so Fleet adds a [`stopped_reporting_microsoft_entra_device_id`](https://fleetdm.com/docs/api/global-audit-logs#stopped-reporting-microsoft-entra-device-id) activity to the host and logs a warning with the same device ID. After you turn this option on, watch for these activities for at least an hour, since hosts check in hourly. For what to do when you see one, see [Conditional access: Entra](https://fleetdm.com/guides/entra-conditional-access-integration#stopped-reporting-a-device-id).
-
-- Default value: `false`
-- Environment variable: `FLEET_MICROSOFT_COMPLIANCE_PARTNER_WINDOWS_TRUSTED_DEVICE_ID_ONLY`
-- Config file format:
-  ```yaml
-  microsoft_compliance_partner:
-    windows_trusted_device_id_only: true
   ```
 
 ## Partnerships

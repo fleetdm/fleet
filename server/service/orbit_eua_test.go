@@ -363,6 +363,9 @@ func TestEnrollOrbitWindowsReverseLink(t *testing.T) {
 			return cfg, nil
 		}
 		inner.MaybeAssociateHostWithScimUserFunc = func(ctx context.Context, hostID uint) error { return nil }
+		inner.ClearEndUserAfterWindowsResetFunc = func(ctx context.Context, opts ...fleet.DatastoreEnrollOrbitOption) (bool, error) {
+			return false, nil
+		}
 		// A reverse-link is the moment an Entra enrollment first has a host, so it is also when its deferred
 		// mdm_enrolled activity gets recorded.
 		inner.ListHostsLiteByUUIDsFunc = func(ctx context.Context, _ fleet.TeamFilter, uuids []string) ([]*fleet.Host, error) {
@@ -430,7 +433,7 @@ func TestEnrollOrbitWindowsReverseLink(t *testing.T) {
 			return device, nil
 		}
 		ds.MDMWindowsClearDeletedHostTeamFunc = func(ctx context.Context, mdmDeviceID string) error { return nil }
-		ds.UpdateMDMWindowsEnrollmentsHostUUIDFunc = func(ctx context.Context, hostUUID string, deviceID string) (bool, error) {
+		ds.UpdateMDMWindowsEnrollmentsHostUUIDFunc = func(ctx context.Context, _ uint, hostUUID string, deviceID string) (bool, error) {
 			require.Equal(t, "host-uuid-1", hostUUID)
 			require.Equal(t, "device-1", deviceID)
 			return true, nil

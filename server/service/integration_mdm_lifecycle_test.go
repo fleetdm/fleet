@@ -286,6 +286,68 @@ func (s *integrationMDMTestSuite) TestTurnOnLifecycleEventsWindows() {
 	t := s.T()
 	s.setupLifecycleSettings()
 
+	// A host comes back from a wipe or a reset the same way: the command is acknowledged, then fleetd reports it
+	// un-enrolled and it turns MDM on again.
+	wipedHostTurnsOnMDM := func(action, node string) mdmLifecycleAssertion[*mdmtest.TestWindowsMDMClient] {
+		return func(t *testing.T, host *fleet.Host, device *mdmtest.TestWindowsMDMClient) {
+			s.Do("POST", fmt.Sprintf("/api/latest/fleet/hosts/%d/%s", host.ID, action), nil, http.StatusOK)
+
+			status, err := s.ds.GetHostLockWipeStatus(t.Context(), host)
+			require.NoError(t, err)
+
+			cmds, err := device.StartManagementSession()
+			require.NoError(t, err)
+
+			// two status + the wipe command we enqueued
+			require.Len(t, cmds, 3)
+			wipeCmd := cmds[status.WipeMDMCommand.CommandUUID]
+			require.NotNil(t, wipeCmd)
+			require.Equal(t, fleet.CmdExec, wipeCmd.Verb)
+			require.Len(t, wipeCmd.Cmd.Items, 1)
+			require.Equal(t, "./Device/Vendor/MSFT/RemoteWipe/"+node, *wipeCmd.Cmd.Items[0].Target)
+
+			msgID, err := device.GetCurrentMsgID()
+			require.NoError(t, err)
+
+			device.AppendResponse(fleet.SyncMLCmd{
+				XMLName: xml.Name{Local: fleet.CmdStatus},
+				MsgRef:  &msgID,
+				CmdRef:  &status.WipeMDMCommand.CommandUUID,
+				Cmd:     new("Exec"),
+				Data:    new("200"),
+				Items:   nil,
+				CmdID:   fleet.CmdID{Value: uuid.NewString()},
+			})
+			cmds, err = device.SendResponse()
+			require.NoError(t, err)
+			// the ack of the message should be the only returned command
+			require.Len(t, cmds, 1)
+
+			// Simulate the host having fleetd installed and reporting back in as un-enrolled
+			mysqltest.ExecAdhocSQL(t, s.ds, func(q sqlx.ExtContext) error {
+				_, err := q.ExecContext(t.Context(), `
+              UPDATE host_mdm
+              SET enrolled = 0, server_url = ''
+              WHERE host_id = ?
+	`, host.ID)
+				return err
+			})
+
+			// re-enroll
+			require.NoError(t, device.Enroll())
+
+			status, err = s.ds.GetHostLockWipeStatus(t.Context(), host)
+			require.NoError(t, err)
+			require.False(t, status.IsWiped(), "re-enrolling in MDM clears the wiped status")
+			var wipeRefs int
+			mysqltest.ExecAdhocSQL(t, s.ds, func(q sqlx.ExtContext) error {
+				return sqlx.GetContext(t.Context(), q, &wipeRefs,
+					`SELECT COUNT(*) FROM host_mdm_actions WHERE host_id = ? AND wipe_ref IS NOT NULL`, host.ID)
+			})
+			require.Zero(t, wipeRefs, "re-enrolling in MDM clears the wipe reference")
+		}
+	}
+
 	testCases := []struct {
 		Name   string
 		Action mdmLifecycleAssertion[*mdmtest.TestWindowsMDMClient]
@@ -304,62 +366,8 @@ func (s *integrationMDMTestSuite) TestTurnOnLifecycleEventsWindows() {
 		// invariant the test exists to prove. Draining would turn that into statuses-vs-installs and fail spuriously.
 		DrainEnrollBacklog bool
 	}{
-		{
-			"wiped host turns on MDM",
-			func(t *testing.T, host *fleet.Host, device *mdmtest.TestWindowsMDMClient) {
-				s.Do(
-					"POST",
-					fmt.Sprintf("/api/latest/fleet/hosts/%d/wipe", host.ID),
-					json.RawMessage(`{ "windows": {"wipe_type": "doWipe"}}`),
-					http.StatusOK,
-				)
-
-				status, err := s.ds.GetHostLockWipeStatus(context.Background(), host)
-				require.NoError(t, err)
-
-				cmds, err := device.StartManagementSession()
-				require.NoError(t, err)
-
-				// two status + the wipe command we enqueued
-				require.Len(t, cmds, 3)
-				wipeCmd := cmds[status.WipeMDMCommand.CommandUUID]
-				require.NotNil(t, wipeCmd)
-				require.Equal(t, wipeCmd.Verb, fleet.CmdExec)
-				require.Len(t, wipeCmd.Cmd.Items, 1)
-				require.EqualValues(t, "./Device/Vendor/MSFT/RemoteWipe/doWipe", *wipeCmd.Cmd.Items[0].Target)
-
-				msgID, err := device.GetCurrentMsgID()
-				require.NoError(t, err)
-
-				device.AppendResponse(fleet.SyncMLCmd{
-					XMLName: xml.Name{Local: fleet.CmdStatus},
-					MsgRef:  &msgID,
-					CmdRef:  &status.WipeMDMCommand.CommandUUID,
-					Cmd:     ptr.String("Exec"),
-					Data:    ptr.String("200"),
-					Items:   nil,
-					CmdID:   fleet.CmdID{Value: uuid.NewString()},
-				})
-				cmds, err = device.SendResponse()
-				require.NoError(t, err)
-				// the ack of the message should be the only returned command
-				require.Len(t, cmds, 1)
-
-				// Simulate the host having fleetd installed and reporting back in as un-enrolled
-				mysqltest.ExecAdhocSQL(t, s.ds, func(q sqlx.ExtContext) error {
-					_, err := q.ExecContext(context.Background(), `
-	              UPDATE host_mdm
-	              SET enrolled = 0, server_url = ''
-	              WHERE host_id = ?
-		`, host.ID)
-					return err
-				})
-
-				// re-enroll
-				require.NoError(t, device.Enroll())
-			},
-			false,
-		},
+		{"wiped host turns on MDM", wipedHostTurnsOnMDM("wipe", fleet.WindowsRemoteWipeProtected), false},
+		{"wiped host turns on MDM after a reset", wipedHostTurnsOnMDM("reset", fleet.WindowsRemoteWipePersistProvisionedData), false},
 		{
 			"locked host turns on MDM",
 			func(t *testing.T, host *fleet.Host, device *mdmtest.TestWindowsMDMClient) {
@@ -1749,10 +1757,32 @@ func (s *integrationMDMTestSuite) TestSCEPRenewalVsFreshEnrollment() {
 		firstEnrollID := lastEnrolledActivityID()
 
 		forcePendingRenewal(host.UUID)
+		queuedCmd := uuid.NewString()
+		require.NoError(t, s.mdmCommander.EnqueueCommand(ctx, []string{host.UUID}, fmt.Sprintf(`<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>Command</key>
+	<dict>
+		<key>RequestType</key>
+		<string>ProfileList</string>
+	</dict>
+	<key>CommandUUID</key>
+	<string>%s</string>
+</dict>
+</plist>`, queuedCmd)))
 
 		// The device re-enrolls fresh (hits the enroll endpoint again) rather than processing the
 		// pending renewal command.
 		require.NoError(t, dev.Reenroll())
+
+		// Unlike a renewal, a fresh re-enrollment clears the commands queued for the old enrollment.
+		var stillQueued bool
+		mysqltest.ExecAdhocSQL(t, s.ds, func(q sqlx.ExtContext) error {
+			return sqlx.GetContext(ctx, q, &stillQueued,
+				`SELECT EXISTS (SELECT 1 FROM nano_enrollment_queue WHERE id = ? AND command_uuid = ? AND active = 1)`, host.UUID, queuedCmd)
+		})
+		require.False(t, stillQueued, "a fresh re-enrollment must clear the queue")
 
 		// The stale renewal ref is cleared and a NEW mdm_enrolled activity fired.
 		require.False(t, renewalPending(host.UUID), "renew refs should be cleared for a fresh re-enrollment")
@@ -1850,6 +1880,29 @@ func (s *integrationMDMTestSuite) TestSCEPRenewalVsFreshEnrollment() {
 		require.NoError(t, dev.Reenroll())
 		require.False(t, renewalPending(host.UUID), "renew refs should be cleared for a fresh ACME re-enrollment")
 		require.Greater(t, lastEnrolledActivityID(), firstEnrollID, "a fresh ACME re-enrollment must emit a new mdm_enrolled activity")
+	})
+
+	t.Run("a personal host assigned in Apple Business after enrolling can still renew", func(t *testing.T) {
+		dev := mdmtest.NewTestMDMClientAppleDirect(mdmtest.AppleEnrollInfo{
+			SCEPChallenge: s.scepChallenge,
+			SCEPURL:       s.server.URL + apple_mdm.SCEPPath,
+			MDMURL:        s.server.URL + apple_mdm.MDMPath + "?" + apple_mdm.FleetPersonalEnrollmentKey + "=1",
+		}, "MacBookPro16,1")
+		require.NoError(t, dev.Enroll())
+		host, err := s.ds.HostByIdentifier(ctx, dev.UUID)
+		require.NoError(t, err)
+
+		abmToken, err := s.ds.InsertABMToken(ctx, &fleet.ABMToken{OrganizationName: "personal-renewal-org", EncryptedToken: []byte(uuid.NewString()), RenewAt: time.Now().Add(24 * time.Hour)})
+		require.NoError(t, err)
+		require.NoError(t, s.ds.UpsertMDMAppleHostDEPAssignments(ctx, []fleet.Host{*host}, abmToken.ID, nil))
+
+		// The renewal profile keeps byod=1, and the renewal must not be refused as a personal enrollment.
+		forcePendingRenewal(host.UUID)
+		renewWithPushedProfile(dev)
+		require.False(t, renewalPending(host.UUID))
+		hostMDM, err := s.ds.GetHostMDM(ctx, host.ID)
+		require.NoError(t, err)
+		require.True(t, hostMDM.IsPersonalEnrollment)
 	})
 }
 

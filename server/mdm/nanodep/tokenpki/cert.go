@@ -72,6 +72,9 @@ func PEMRSAPrivateKey(key *rsa.PrivateKey) []byte {
 // RSAKeyFromPEM decodes a PEM RSA private key.
 func RSAKeyFromPEM(key []byte) (*rsa.PrivateKey, error) {
 	block, _ := pem.Decode(key)
+	if block == nil {
+		return nil, errors.New("no PEM block found")
+	}
 	if block.Type != "RSA PRIVATE KEY" {
 		return nil, errors.New("PEM type is not RSA PRIVATE KEY")
 	}
@@ -90,6 +93,9 @@ func PEMCertificate(derBytes []byte) []byte {
 // CertificateFromPEM decodes a PEM certificate.
 func CertificateFromPEM(cert []byte) (*x509.Certificate, error) {
 	block, _ := pem.Decode(cert)
+	if block == nil {
+		return nil, errors.New("no PEM block found")
+	}
 	if block.Type != "CERTIFICATE" {
 		return nil, errors.New("PEM type is not CERTIFICATE")
 	}

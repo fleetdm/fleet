@@ -93,7 +93,18 @@ describe("AddVersionModal", () => {
 
   it("shows the Auto updates section on iOS titles", () => {
     renderModal();
-    expect(screen.getByText(/Enable auto updates/i)).toBeInTheDocument();
+    expect(screen.getByLabelText(/Enable auto updates/i)).toBeInTheDocument();
+  });
+
+  it("shows Category without a Self-service toggle on tvOS titles", () => {
+    const tvosApp = createMockAppStoreAppVersionIos({ platform: "tvos" });
+    renderModal({ appStore: tvosApp });
+    expect(screen.queryByRole("switch")).not.toBeInTheDocument();
+    expect(screen.getByText("Category")).toBeInTheDocument();
+    // The preview shows self-service, which tvOS doesn't have.
+    expect(
+      screen.queryByRole("button", { name: "View end user experience" })
+    ).not.toBeInTheDocument();
   });
 
   it("hides the Auto updates section on Android titles", () => {
@@ -102,7 +113,9 @@ describe("AddVersionModal", () => {
       app_store_id: "com.example.app",
     });
     renderModal({ appStore: androidApp });
-    expect(screen.queryByText(/Enable auto updates/i)).not.toBeInTheDocument();
+    expect(
+      screen.queryByLabelText(/Enable auto updates/i)
+    ).not.toBeInTheDocument();
   });
 
   it("surfaces the Configuration editor error when Android JSON is invalid", async () => {

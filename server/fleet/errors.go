@@ -39,6 +39,8 @@ var (
 	CantClearPasscodePersonalHostsMessage        = "Unlock token is not available for this device. Unable to issue ClearPasscode command."
 	CantClearPasscodeAccessRightsMessage         = "Clear passcode permissions are disabled for this host. Unable to issue ClearPasscode command."
 	CantLockManualIOSIpadOSHostsMessage          = "Couldn't lock. This command isn't available for manually enrolled iOS/iPadOS hosts."
+	CantLockTvOSHostsMessage                     = "Couldn't lock. Apple TVs don't support lock."
+	CantUnlockTvOSHostsMessage                   = "Couldn't unlock. Apple TVs don't support lock."
 	CantDisableDiskEncryptionIfPINRequiredErrMsg = "Couldn't disable disk encryption, you need to disable the BitLocker PIN requirement first."
 	CantEnablePINRequiredIfDiskEncryptionEnabled = "Couldn't enable BitLocker PIN requirement, you must enable disk encryption first."
 	CantResendAppleDeclarationProfilesMessage    = "Can't resend declaration (DDM) profiles. Unlike configuration profiles (.mobileconfig), the host automatically checks in to get the latest DDM profiles."
@@ -67,7 +69,7 @@ var (
 	DDMCustomActivationPremiumCauseMsg           = "Custom activations for declaration (DDM) profiles"
 )
 
-const Fleet5MigrationGuide = "https://fleetdm.com/learn-more-about/fleet-5-migration"
+const Fleet5MigrationGuide = "https://fleetdm.com/learn-more-about/fleet-5-upgrade"
 
 // ErrWithStatusCode is an interface for errors that should set a specific HTTP
 // status code.
@@ -194,7 +196,7 @@ func NewParamRequiredDeprecationError(param string) *ParamRequiredDeprecationErr
 }
 
 func (e *ParamRequiredDeprecationError) Error() string {
-	return fmt.Sprintf(`The %q parameter is now required. Learn more: https://fleetdm.com/learn-more-about/fleet-5-migration`, e.Param)
+	return fmt.Sprintf(`The %q parameter is now required. Learn more: https://fleetdm.com/learn-more-about/fleet-5-upgrade`, e.Param)
 }
 
 // Messages returned to GitOps users for actions the role lost in Fleet 5.
@@ -614,9 +616,9 @@ func IsOrbitIDPAuthRequired(err error) bool {
 // Messages that may be surfaced by the server or the fleetctl client.
 const (
 	// Hosts, general
-	HostNotFoundErrMsg           = "Host doesn't exist. Make sure you provide a valid hostname, UUID, or serial number. Learn more about host identifiers: https://fleetdm.com/learn-more-about/host-identifiers"
+	HostNotFoundErrMsg           = "Host doesn't exist. Make sure you provide a valid host ID, hostname, UUID, or serial number. Learn more about host identifiers: https://fleetdm.com/learn-more-about/host-identifiers"
 	NoHostsTargetedErrMsg        = "No hosts targeted. Make sure you provide a valid hostname, UUID, or serial number. Learn more about host identifiers: https://fleetdm.com/learn-more-about/host-identifiers"
-	TargetedHostsDontExistErrMsg = "One or more targeted hosts don't exist. Make sure you provide a valid hostname, UUID, or serial number. Learn more about host identifiers: https://fleetdm.com/learn-more-about/host-identifiers"
+	TargetedHostsDontExistErrMsg = "One or more targeted hosts don't exist. Make sure you provide a valid host ID, hostname, UUID, or serial number. Learn more about host identifiers: https://fleetdm.com/learn-more-about/host-identifiers"
 
 	// Scripts
 	RunScriptInvalidTypeErrMsg      = "File type not supported. Only .sh (Shell), .py (Python), and .ps1 (PowerShell) file types are allowed."
@@ -705,22 +707,6 @@ func (e *HostGoogleDeviceIDConflictError) Status() int { return http.StatusConfl
 
 func (e *HostGoogleDeviceIDConflictError) IsClientError() bool { return true }
 
-// EJBCANameInUseError is returned when a certificate authority name would be shared by an EJBCA certificate authority and another
-// certificate authority. The name of an EJBCA CA has to be unique among all the CAs.
-type EJBCANameInUseError struct {
-	Name string
-}
-
-func (e EJBCANameInUseError) Error() string {
-	return fmt.Sprintf("%q name is already used by another certificate authority, and the name of an EJBCA certificate authority can't be shared. "+
-		"Please choose a different name and try again.", e.Name)
-}
-
-// StatusCode implements the kithttp.StatusCoder interface.
-func (e EJBCANameInUseError) StatusCode() int {
-	return http.StatusConflict
-}
-
 // CertificateAuthorityTransientError is the 503 for a certificate request the CA could not
 // serve for a reason expected to clear on its own, such as no response or an HTTP 5xx.
 // Retry-After tells callers such as curl --retry when to try again.
@@ -790,6 +776,31 @@ func (e *ABOnlyEnrollmentForbiddenError) Internal() string {
 		return e.InternalErr.Error()
 	}
 	return ""
+}
+
+// PersonalEnrollmentForbiddenError is returned by device-facing enrollment endpoints when a company-owned device
+// asks to enroll as personal.
+type PersonalEnrollmentForbiddenError struct {
+	ErrorWithUUID
+	InternalErr error
+}
+
+func (e *PersonalEnrollmentForbiddenError) Error() string {
+	return "Personal enrollment is not available. This device is company-owned. Please contact your IT administrator."
+}
+
+func (e *PersonalEnrollmentForbiddenError) StatusCode() int { return http.StatusForbidden }
+
+func (e *PersonalEnrollmentForbiddenError) Internal() string {
+	if e.InternalErr != nil {
+		return e.InternalErr.Error()
+	}
+	return ""
+}
+
+// IsClientError implements ErrWithIsClientError.
+func (e *PersonalEnrollmentForbiddenError) IsClientError() bool {
+	return true
 }
 
 // AutomaticEnrollmentRefusedError is returned when the Apple automatic enrollment profile request is refused. Setup

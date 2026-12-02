@@ -147,6 +147,8 @@ This activity does not contain any detail fields.
 - [edited_ejbca](#edited-ejbca)
 - [deleted_ejbca](#deleted-ejbca)
 - [resent_certificate](#resent-certificate)
+- [added_certificate](#added-certificate)
+- [deleted_certificate](#deleted-certificate)
 
 ### edited_android_certificate
 
@@ -556,6 +558,44 @@ This activity contains the following fields:
 }
 ```
 
+### added_certificate
+
+Generated when a user adds a certificate template for Android hosts.
+
+This activity contains the following fields:
+- "name": Name of the certificate template.
+- "fleet_id": The ID of the fleet that the certificate template applies to, `null` if it applies to devices that are not in a fleet ("Unassigned").
+- "fleet_name": The name of the fleet that the certificate template applies to, `null` if it applies to devices that are not in a fleet ("Unassigned").
+
+#### Example
+
+```json
+{
+  "name": "WiFi cert",
+  "fleet_id": 123,
+  "fleet_name": "Workstations"
+}
+```
+
+### deleted_certificate
+
+Generated when a user deletes a certificate template for Android hosts.
+
+This activity contains the following fields:
+- "name": Name of the certificate template.
+- "fleet_id": The ID of the fleet that the certificate template applied to, `null` if it applied to devices that are not in a fleet ("Unassigned").
+- "fleet_name": The name of the fleet that the certificate template applied to, `null` if it applied to devices that are not in a fleet ("Unassigned").
+
+#### Example
+
+```json
+{
+  "name": "WiFi cert",
+  "fleet_id": 123,
+  "fleet_name": "Workstations"
+}
+```
+
 ## Charts
 
 - [enabled_historical_dataset](#enabled-historical-dataset)
@@ -605,9 +645,13 @@ This activity contains the following fields:
 - [deleted_conditional_access_integration_microsoft](#deleted-conditional-access-integration-microsoft)
 - [added_conditional_access_okta](#added-conditional-access-okta)
 - [deleted_conditional_access_okta](#deleted-conditional-access-okta)
+- [added_conditional_access_integration_google](#added-conditional-access-integration-google)
+- [edited_conditional_access_integration_google](#edited-conditional-access-integration-google)
+- [deleted_conditional_access_integration_google](#deleted-conditional-access-integration-google)
 - [enabled_conditional_access_automations](#enabled-conditional-access-automations)
 - [disabled_conditional_access_automations](#disabled-conditional-access-automations)
-- [stopped_reporting_microsoft_entra_device_id](#stopped-reporting-microsoft-entra-device-id)
+- [update_conditional_access_bypass](#update-conditional-access-bypass)
+- [host_bypassed_conditional_access](#host-bypassed-conditional-access)
 
 ### added_conditional_access_integration_microsoft
 
@@ -630,6 +674,26 @@ This activity does not contain any detail fields.
 ### deleted_conditional_access_okta
 
 Generated when Okta conditional access configuration is removed.
+
+This activity does not contain any detail fields.
+
+### added_conditional_access_integration_google
+
+Generated when Google conditional access is configured.
+
+This activity does not contain any detail fields.
+
+### edited_conditional_access_integration_google
+
+Generated when the Google customer ID, the admin email, or the service account key of a connected Google conditional access integration is changed.
+
+This activity does not contain any detail fields.
+
+### deleted_conditional_access_integration_google
+
+Generated when Google conditional access is removed. Hosts stay marked as managed in Google.
+
+Also generated when a change of Google customer ID disconnects Fleet from the previous customer and Fleet can't connect to the new one. The next successful connection generates `added_conditional_access_integration_google`.
 
 This activity does not contain any detail fields.
 
@@ -667,26 +731,37 @@ This activity contains the following field:
 }
 ```
 
-### stopped_reporting_microsoft_entra_device_id
+### update_conditional_access_bypass
 
-Generated when Fleet, with [`microsoft_compliance_partner.windows_trusted_device_id_only`](https://fleetdm.com/docs/configuration/fleet-server-configuration#microsoft-compliance-partner-windows-trusted-device-id-only) set, stops reporting a Windows host's Microsoft Entra device ID that it already reported to Entra. Entra keeps the last status Fleet reported for that device. To check it, see [Conditional access: Entra](https://fleetdm.com/guides/entra-conditional-access-integration#stopped-reporting-a-device-id). The activity is associated with the host.
+Generated when conditional access bypass settings are updated.
+
+This activity contains the following field:
+- "bypass_disabled": Whether conditional access bypass was disabled.
+
+#### Example
+
+```json
+{
+  "bypass_disabled": true
+}
+```
+
+### host_bypassed_conditional_access
+
+Generated when a host bypasses conditional access.
 
 This activity contains the following fields:
 - "host_id": ID of the host.
 - "host_display_name": Display name of the host.
-- "entra_device_id": The Entra device ID Fleet stopped reporting.
-- "reason": `no_trusted_certificate` if the host no longer has a trusted certificate for the device ID, or `replaced` if it now reports a different one.
-- "new_entra_device_id": The device ID the host now reports. Only included when "reason" is `replaced`.
+- "idp_full_name": The end user's full name from the identity provider. "An end user" if Fleet doesn't have a name.
 
 #### Example
 
 ```json
 {
   "host_id": 123,
-  "host_display_name": "WIN-ANNA",
-  "entra_device_id": "9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d",
-  "reason": "replaced",
-  "new_entra_device_id": "4f1c2a3b-5d6e-4f70-8a9b-0c1d2e3f4a5b"
+  "host_display_name": "Anna's MacBook Pro",
+  "idp_full_name": "Anna Chao"
 }
 ```
 
@@ -707,6 +782,12 @@ This activity contains the following fields:
 - [disabled_windows_mdm_migration](#disabled-windows-mdm-migration)
 - [edited_enroll_secrets](#edited-enroll-secrets)
 - [edited_windows_enrollment_default_fleet](#edited-windows-enrollment-default-fleet)
+- [added_microsoft_entra_tenant](#added-microsoft-entra-tenant)
+- [deleted_microsoft_entra_tenant](#deleted-microsoft-entra-tenant)
+- [added_microsoft_entra_client_id](#added-microsoft-entra-client-id)
+- [deleted_microsoft_entra_client_id](#deleted-microsoft-entra-client-id)
+- [changed_org_logo](#changed-org-logo)
+- [deleted_org_logo](#deleted-org-logo)
 
 ### edited_agent_options
 
@@ -851,6 +932,96 @@ This activity contains the following fields:
 }
 ```
 
+### added_microsoft_entra_tenant
+
+Generated when a Microsoft Entra tenant is added. Fleet generates one activity for each tenant added.
+
+This activity contains the following field:
+- "tenant_id": The ID of the Entra tenant.
+
+#### Example
+
+```json
+{
+  "tenant_id": "ada00076-06f6-459b-8c45-88a843a2271f"
+}
+```
+
+### deleted_microsoft_entra_tenant
+
+Generated when a Microsoft Entra tenant is deleted. Fleet generates one activity for each tenant deleted.
+
+This activity contains the following field:
+- "tenant_id": The ID of the Entra tenant.
+
+#### Example
+
+```json
+{
+  "tenant_id": "ada00076-06f6-459b-8c45-88a843a2271f"
+}
+```
+
+### added_microsoft_entra_client_id
+
+Generated when a Microsoft Entra client ID is added. Fleet generates one activity for each client ID added.
+
+This activity contains the following field:
+- "client_id": The Entra client ID.
+
+#### Example
+
+```json
+{
+  "client_id": "5f0a1b2c-3d4e-4f5a-8b6c-7d8e9f0a1b2c"
+}
+```
+
+### deleted_microsoft_entra_client_id
+
+Generated when a Microsoft Entra client ID is deleted. Fleet generates one activity for each client ID deleted.
+
+This activity contains the following field:
+- "client_id": The Entra client ID.
+
+#### Example
+
+```json
+{
+  "client_id": "5f0a1b2c-3d4e-4f5a-8b6c-7d8e9f0a1b2c"
+}
+```
+
+### changed_org_logo
+
+Generated when a user uploads or changes the organization logo.
+
+This activity contains the following field:
+- "mode": The logo that was changed. Options are "light", "dark", or "all".
+
+#### Example
+
+```json
+{
+  "mode": "light"
+}
+```
+
+### deleted_org_logo
+
+Generated when the organization logo is deleted. Also generated when changing the logo URL in the organization settings removes a logo that Fleet hosted.
+
+This activity contains the following field:
+- "mode": The logo that was deleted. Options are "light", "dark", or "all".
+
+#### Example
+
+```json
+{
+  "mode": "dark"
+}
+```
+
 ## Hosts
 
 - [transferred_hosts](#transferred-hosts)
@@ -871,6 +1042,7 @@ This activity contains the following fields:
 - [rotated_disk_encryption_key](#rotated-disk-encryption-key)
 - [failed_to_rotate_disk_encryption_key](#failed-to-rotate-disk-encryption-key)
 - [bound_host_to_idp_account](#bound-host-to-idp-account)
+- [unbound_host_from_idp_account](#unbound-host-from-idp-account)
 - [refused_host_idp_account_change](#refused-host-idp-account-change)
 - [set_host_google_device_id](#set-host-google-device-id)
 - [deleted_host_google_device_id](#deleted-host-google-device-id)
@@ -1276,7 +1448,7 @@ This activity contains the following fields:
 }
 ```
 
-## unbound_host_from_idp_account
+### unbound_host_from_idp_account
 
 Generated when a host's link to an identity provider (IdP) account is removed, for example when the host re-enrolls without end user authentication. Fleet records this activity, so it does not include a user.
 
@@ -1314,12 +1486,15 @@ This activity contains the following fields:
 
 ### set_host_google_device_id
 
-Generated when a host is marked as company-owned in Google by saving its Google device ID, for example by the registration page from the Google conditional access guide. Not generated when the same ID is set again.
+Generated when a host is marked as company-owned in Google by saving its Google device ID. Not generated when the same ID is set again.
+
+The activity has no Fleet user when the end user's Google sign-in registered the host (iOS and iPadOS) or when Fleet registered it automatically (Android).
 
 This activity contains the following fields:
 - "host_id": ID of the host.
 - "host_display_name": Display name of the host.
 - "google_device_id": The host's device ID in Google.
+- "google_email": The Google account that signed in. Only present when the end user's Google sign-in registered the host.
 
 #### Example
 
@@ -1327,13 +1502,14 @@ This activity contains the following fields:
 {
   "host_id": 1,
   "host_display_name": "Anna's iPhone",
-  "google_device_id": "c3d1a9e2-7b4f-4e8a-9f1d-2a6b8c0e4f12"
+  "google_device_id": "c3d1a9e2-7b4f-4e8a-9f1d-2a6b8c0e4f12",
+  "google_email": "anna@example.com"
 }
 ```
 
 ### deleted_host_google_device_id
 
-Generated when a user unmarks a host as company-owned in Google by removing its Google device ID. Not generated when the host has no Google device ID.
+Generated when a user removes a host's Google device ID. Fleet unmarks the host in Google within 5 minutes. Not generated when the host has no Google device ID, or when Fleet unmarks a host because it was deleted or unenrolled.
 
 This activity contains the following fields:
 - "host_id": ID of the host.
@@ -1685,8 +1861,6 @@ This activity contains the following fields:
 - [created_macos_profile](#created-macos-profile)
 - [deleted_macos_profile](#deleted-macos-profile)
 - [edited_macos_profile](#edited-macos-profile)
-- [enabled_macos_disk_encryption](#enabled-macos-disk-encryption)
-- [disabled_macos_disk_encryption](#disabled-macos-disk-encryption)
 - [created_windows_profile](#created-windows-profile)
 - [deleted_windows_profile](#deleted-windows-profile)
 - [edited_windows_profile](#edited-windows-profile)
@@ -1905,42 +2079,6 @@ This activity contains the following fields:
 {
   "profile_name": "Custom settings 1",
   "profile_identifier": "com.my.profile",
-  "fleet_id": 123,
-  "fleet_name": "Workstations"
-}
-```
-
-### enabled_macos_disk_encryption
-> **Deprecated:** Use `edited_disk_encryption_settings` instead.
-
-Generated when a user turns on disk encryption for a fleet (or no fleet).
-
-This activity contains the following fields:
-- "fleet_id": The ID of the fleet that disk encryption applies to, `null` if it applies to devices that are not in a fleet ("Unassigned").
-- "fleet_name": The name of the fleet that disk encryption applies to, `null` if it applies to devices that are not in a fleet ("Unassigned").
-
-#### Example
-
-```json
-{
-  "fleet_id": 123,
-  "fleet_name": "Workstations"
-}
-```
-
-### disabled_macos_disk_encryption
-> **Deprecated:** Use `edited_disk_encryption_settings` instead.
-
-Generated when a user turns off disk encryption for a fleet (or no fleet).
-
-This activity contains the following fields:
-- "fleet_id": The ID of the fleet that disk encryption applies to, `null` if it applies to devices that are not in a fleet ("Unassigned").
-- "fleet_name": The name of the fleet that disk encryption applies to, `null` if it applies to devices that are not in a fleet ("Unassigned").
-
-#### Example
-
-```json
-{
   "fleet_id": 123,
   "fleet_name": "Workstations"
 }
@@ -2288,7 +2426,7 @@ Generated when a user edits disk encryption settings for hosts on a fleet (or un
 This activity contains the following fields:
 - "fleet_id": The ID of the fleet, `null` if it applies to hosts that are not in a fleet ("Unassigned").
 - "fleet_name": The name of the fleet, `null` if it applies to devices that are not in a fleet ("Unassigned").
-- "platform": The platform that disk encryption settings were updated for. Options are "macos", "windows", or "linux".
+- "platform": The platform that disk encryption settings were updated for. Options are "macos", "windows", or "linux". `null` for activities generated before Fleet 4.92, when one setting applied to all platforms.
 
 #### Example
 
@@ -3790,7 +3928,7 @@ This activity contains the following fields:
 - "labels_include_any": Target hosts that have any label in the array.
 - "labels_exclude_any": Target hosts that don't have any label in the array.
 - "version_name": Name of the admin-created App Store app version. Defaults to "Default version" when the admin didn't set one.
-- "configuration": The app's managed configuration, if set. For iOS and iPadOS apps it is in XML format, and for Android Play Store apps it is in JSON format.
+- "configuration": The app's managed configuration, if set. For iOS and iPadOS apps it is in XML format, and for Google Play Store apps it is in JSON format.
 - "auto_update_enabled": Whether automatic updates are enabled for this version (iOS and iPadOS only; omitted when unset).
 - "auto_update_window_start": Start of the auto-update maintenance window in `HH:MM` host local time (omitted when unset).
 - "auto_update_window_end": End of the auto-update maintenance window in `HH:MM` host local time (omitted when unset).
@@ -3840,7 +3978,7 @@ This activity contains the following fields:
 - "labels_include_any": Target hosts that have any label in the array.
 - "labels_exclude_any": Target hosts that don't have any label in the array.
 - "version_name": Name of the admin-created App Store app version that was deleted. Defaults to "Default version" when the admin didn't set one.
-- "configuration": The app's managed configuration, if set. For iOS and iPadOS apps it is in XML format, and for Android Play Store apps it is in JSON format.
+- "configuration": The app's managed configuration, if set. For iOS and iPadOS apps it is in XML format, and for Google Play Store apps it is in JSON format.
 
 #### Example
 
@@ -3974,7 +4112,7 @@ This activity contains the following fields:
 - "auto_update_window_start": Update window start time (local time of the device) when automatic updates will take place for iOS/iPadOS App Store (VPP) apps, formatted as HH:MM.
 - "auto_update_window_end": Update window end time (local time of the device) when automatic updates will take place for iOS/iPadOS App Store (VPP) apps, formatted as HH:MM.
 - "version_name": Name of the admin-created App Store app version that was edited. Defaults to "Default version" when the admin didn't set one.
-- "configuration": The app's managed configuration, if set. For iOS and iPadOS apps it is in XML format, and for Android Play Store apps it is in JSON format.
+- "configuration": The app's managed configuration, if set. For iOS and iPadOS apps it is in XML format, and for Google Play Store apps it is in JSON format.
 
 
 #### Example
@@ -4403,6 +4541,63 @@ This activity contains the following fields:
 {
   "custom_variable_id": 123,
   "custom_variable_name": "SOME_API_KEY"
+}
+```
+
+## Custom host vitals
+
+- [created_custom_host_vital](#created-custom-host-vital)
+- [edited_custom_host_vital](#edited-custom-host-vital)
+- [deleted_custom_host_vital](#deleted-custom-host-vital)
+
+### created_custom_host_vital
+
+Generated when a user creates a custom host vital.
+
+This activity contains the following fields:
+- "custom_host_vital_id": ID of the custom host vital.
+- "custom_host_vital_name": Name of the custom host vital.
+
+#### Example
+
+```json
+{
+  "custom_host_vital_id": 12,
+  "custom_host_vital_name": "Asset tag"
+}
+```
+
+### edited_custom_host_vital
+
+Generated when a user edits a custom host vital.
+
+This activity contains the following fields:
+- "custom_host_vital_id": ID of the custom host vital.
+- "custom_host_vital_name": Name of the custom host vital.
+
+#### Example
+
+```json
+{
+  "custom_host_vital_id": 12,
+  "custom_host_vital_name": "Asset tag"
+}
+```
+
+### deleted_custom_host_vital
+
+Generated when a user deletes a custom host vital.
+
+This activity contains the following fields:
+- "custom_host_vital_id": ID of the custom host vital.
+- "custom_host_vital_name": Name of the custom host vital.
+
+#### Example
+
+```json
+{
+  "custom_host_vital_id": 12,
+  "custom_host_vital_name": "Asset tag"
 }
 ```
 

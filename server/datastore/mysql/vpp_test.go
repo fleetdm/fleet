@@ -43,6 +43,7 @@ func TestVPP(t *testing.T) {
 		{"VPPTokenAppTeamAssociations", testVPPTokenAppTeamAssociations},
 		{"VPPTokenReassignTeamsToAllTeams", testVPPTokenReassignTeamsToAllTeams},
 		{"GetOrInsertSoftwareTitleForVPPApp", testGetOrInsertSoftwareTitleForVPPApp},
+		{"GetOrInsertSoftwareTitleForVPPAppMatchesPlatformSource", testGetOrInsertSoftwareTitleForVPPAppMatchesPlatformSource},
 		{"DeleteVPPAssignedToPolicy", testDeleteVPPAssignedToPolicy},
 		{"TestVPPTokenTeamAssignment", testVPPTokenTeamAssignment},
 		{"TestGetAllVPPApps", testGetAllVPPApps},
@@ -1257,14 +1258,14 @@ func testVPPTokensCRUD(t *testing.T, ds *Datastore) {
 	assert.Len(t, upTok.Teams, 1)
 	assert.Equal(t, tokID, upTok.ID)
 	assert.Equal(t, uint(0), upTok.Teams[0].ID)
-	assert.Equal(t, fleet.TeamNameNoTeam, upTok.Teams[0].Name)
+	assert.Equal(t, fleet.DisplayNameNoTeam, upTok.Teams[0].Name)
 
 	tok, err = ds.GetVPPToken(ctx, tok.ID)
 	assert.NoError(t, err)
 	assert.Len(t, tok.Teams, 1)
 	assert.Equal(t, tokID, tok.ID)
 	assert.Equal(t, uint(0), tok.Teams[0].ID)
-	assert.Equal(t, fleet.TeamNameNoTeam, tok.Teams[0].Name)
+	assert.Equal(t, fleet.DisplayNameNoTeam, tok.Teams[0].Name)
 
 	toks, err = ds.ListVPPTokens(ctx)
 	assert.NoError(t, err)
@@ -1272,7 +1273,7 @@ func testVPPTokensCRUD(t *testing.T, ds *Datastore) {
 	assert.Len(t, toks[0].Teams, 1)
 	assert.Equal(t, tokID, toks[0].ID)
 	assert.Equal(t, uint(0), toks[0].Teams[0].ID)
-	assert.Equal(t, fleet.TeamNameNoTeam, toks[0].Teams[0].Name)
+	assert.Equal(t, fleet.DisplayNameNoTeam, toks[0].Teams[0].Name)
 
 	teamTok, err = ds.GetVPPTokenByTeamID(ctx, nil)
 	assert.NoError(t, err)
@@ -1283,7 +1284,7 @@ func testVPPTokensCRUD(t *testing.T, ds *Datastore) {
 	assert.Equal(t, location, teamTok.Location)
 	assert.Len(t, teamTok.Teams, 1)
 	assert.Equal(t, uint(0), teamTok.Teams[0].ID)
-	assert.Equal(t, fleet.TeamNameNoTeam, teamTok.Teams[0].Name)
+	assert.Equal(t, fleet.DisplayNameNoTeam, teamTok.Teams[0].Name)
 
 	_, err = ds.GetVPPTokenByTeamID(ctx, &team.ID)
 	assert.Error(t, err)
@@ -1511,7 +1512,7 @@ func testVPPTokensCRUD(t *testing.T, ds *Datastore) {
 	assert.NoError(t, err)
 	assert.Len(t, tokTeams.Teams, 2)
 	assert.Contains(t, tokTeams.Teams, fleet.TeamTuple{ID: team2.ID, Name: team2.Name})
-	assert.Contains(t, tokTeams.Teams, fleet.TeamTuple{ID: 0, Name: fleet.TeamNameNoTeam})
+	assert.Contains(t, tokTeams.Teams, fleet.TeamTuple{ID: 0, Name: fleet.DisplayNameNoTeam})
 
 	// add an app with an automation to no team
 	noTeamApp, err := ds.InsertVPPAppWithTeam(ctx, &fleet.VPPApp{
@@ -1618,7 +1619,7 @@ func testVPPTokensCRUD(t *testing.T, ds *Datastore) {
 	assert.Equal(t, tokTeam2.ID, tokTeam2.ID)
 	assert.Len(t, tokTeam2.Teams, 2)
 	assert.Contains(t, tokTeam2.Teams, fleet.TeamTuple{ID: team2.ID, Name: team2.Name})
-	assert.Contains(t, tokTeam2.Teams, fleet.TeamTuple{ID: 0, Name: fleet.TeamNameNoTeam})
+	assert.Contains(t, tokTeam2.Teams, fleet.TeamTuple{ID: 0, Name: fleet.DisplayNameNoTeam})
 
 	////
 
@@ -1695,7 +1696,7 @@ func testVPPTokensCRUD(t *testing.T, ds *Datastore) {
 	// duplicate IDs are stored once, including repeated "No fleet"
 	upTok, err = ds.UpdateVPPTokenTeams(ctx, tokNone.ID, []uint{team.ID, team.ID, 0, 0})
 	require.NoError(t, err)
-	require.ElementsMatch(t, []fleet.TeamTuple{{ID: team.ID, Name: team.Name}, {ID: 0, Name: fleet.TeamNameNoTeam}}, upTok.Teams)
+	require.ElementsMatch(t, []fleet.TeamTuple{{ID: team.ID, Name: team.Name}, {ID: 0, Name: fleet.DisplayNameNoTeam}}, upTok.Teams)
 	var rows int
 	require.NoError(t, sqlx.GetContext(ctx, ds.writer(ctx), &rows, `SELECT COUNT(*) FROM vpp_token_teams WHERE vpp_token_id = ?`, tokNone.ID))
 	assert.Equal(t, 2, rows)
@@ -2018,6 +2019,64 @@ func testGetOrInsertSoftwareTitleForVPPApp(t *testing.T, ds *Datastore) {
 				}
 			})
 		}
+	}
+}
+
+// Apple hosts inventory their apps into a per-platform source (ios_apps,
+// ipados_apps, tvos_apps), each of which gets its own software title because
+// additional_identifier discriminates them. Adding the same app from the App
+// Store has to resolve to that platform's existing title: a lookup that ignores
+// the source finds the macOS title instead, and then the insert collides with
+// the real row on the bundle_identifier unique key.
+func testGetOrInsertSoftwareTitleForVPPAppMatchesPlatformSource(t *testing.T, ds *Datastore) {
+	ctx := context.Background()
+
+	for _, tc := range []struct {
+		platform fleet.InstallableDevicePlatform
+		source   string
+	}{
+		{fleet.IOSPlatform, "ios_apps"},
+		{fleet.IPadOSPlatform, "ipados_apps"},
+		{fleet.TVOSPlatform, "tvos_apps"},
+	} {
+		t.Run(string(tc.platform), func(t *testing.T) {
+			bundleID := "com.example." + string(tc.platform)
+			name := "Shared Name " + string(tc.platform)
+
+			// The macOS title shares the bundle identifier, which is what an
+			// unscoped lookup would wrongly match.
+			macHost := test.NewHost(t, ds, "mac-"+string(tc.platform), "", "mackey-"+string(tc.platform),
+				"macuuid-"+string(tc.platform), time.Now())
+			_, err := ds.UpdateHostSoftware(ctx, macHost.ID, []fleet.Software{
+				{Name: name, Version: "1.0", Source: "apps", BundleIdentifier: bundleID},
+			})
+			require.NoError(t, err)
+
+			mdmHost := test.NewHost(t, ds, "mdm-"+string(tc.platform), "", "mdmkey-"+string(tc.platform),
+				"mdmuuid-"+string(tc.platform), time.Now())
+			_, err = ds.UpdateHostSoftware(ctx, mdmHost.ID, []fleet.Software{
+				{Name: name, Version: "1.0", Source: tc.source, BundleIdentifier: bundleID},
+			})
+			require.NoError(t, err)
+			require.NoError(t, ds.SyncHostsSoftware(ctx, time.Now()))
+			require.NoError(t, ds.SyncHostsSoftwareTitles(ctx, time.Now()))
+
+			var wantTitleID uint
+			require.NoError(t, sqlx.GetContext(ctx, ds.reader(ctx), &wantTitleID,
+				`SELECT id FROM software_titles WHERE bundle_identifier = ? AND source = ?`, bundleID, tc.source))
+
+			var gotTitleID uint
+			require.NoError(t, ds.withTx(ctx, func(tx sqlx.ExtContext) error {
+				var err error
+				gotTitleID, err = ds.getOrInsertSoftwareTitleForVPPApp(ctx, tx, &fleet.VPPApp{
+					Name:             name,
+					BundleIdentifier: bundleID,
+					Platform:         tc.platform,
+				})
+				return err
+			}))
+			require.Equal(t, wantTitleID, gotTitleID)
+		})
 	}
 }
 

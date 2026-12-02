@@ -64,7 +64,7 @@ If you want to change the name of a report, you must first create a new report w
 
 ## Labels
 
-The following file describes the labels which hosts should be automatically grouped into. The label resource should include the actual SQL query so that the label is self-contained:
+The following file describes the labels which hosts should be automatically grouped into. The label resource should include the actual SQL query so that the label is self-contained. A label's `name` and `description` must be 255 characters or fewer.
 
 ```yaml
 apiVersion: v1
@@ -194,7 +194,7 @@ spec:
         apple_setup_assistant: ""
         macos_manual_agent_install: false
         macos_require_all_software: false
-        script: ""
+        macos_script: ""
         software: []
       macos_updates:
         deadline: ""
@@ -473,7 +473,7 @@ spec:
     cve_feed_prefix_url: ""
     disable_schedule: false
     disable_data_sync: false
-    recent_vulnerability_max_age: 30d
+    recent_vulnerability_max_age: 720h
     disable_win_os_vulnerabilities: false
   webhook_settings:
     failing_policies_webhook:

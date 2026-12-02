@@ -169,23 +169,20 @@ In the Google Admin console:
 
 ## Unenroll
 
-Unenroll a host when Fleet should stop managing it, for example when you repurpose the device or give it to an employee through a buyback program.
+Unenroll a host when Fleet should stop managing it, for example when you give it to an employee through a buyback program.
 
-1. Determine if your host has MDM features turned on by looking at the **MDM status** on the host's **Host details** page. 
+To unenroll a company-owned host, wipe it to remove all company data and disconnect it from Fleet:
 
-2. If MDM is turned on, turn it off:
-  - Windows: Skip to step 3 (Uninstall Fleet's agent).
-  - macOS: On the **Host details** page, select **Actions > Turn off MDM**.
-  - iOS/iPadOS and personal (BYOD) Android: On the **Host details** page, select **Actions > Unenroll**.
-  - Company-owned Android: On the **Host details** page, select **Actions > Wipe**.
+1. If the host automatically enrolls, remove it from Apple Business (AB) or Windows Autopilot:
+  - For AB hosts, [release](https://fleetdm.com/guides/apple-mdm-setup#release-a-host-from-apple-business) or reassign the device in AB.
+  - For Autopilot hosts, de-register the device from Windows Autopilot.
+2. On the **Host details** page, select **Actions > Wipe**.
 
-3. For macOS, Windows, and Linux hosts, [uninstall Fleet's agent](https://fleetdm.com/guides/how-to-uninstall-fleetd). 
+To unenroll a personal (BYOD) iOS, iPadOS, or Android host, go to the **Host details** page and select **Actions > Unenroll** instead of wiping it.
 
-4. For Apple Business (AB) hosts, release or reassign the device in AB.
+To test MDM features on a macOS host, you can turn MDM off without unenrolling it. On the **Host details** page, select **Actions > Turn off MDM**. The host stays in Fleet.
 
-5. Select **Actions > Delete** to [delete the host](https://fleetdm.com/guides/enroll-hosts#delete-a-host) from Fleet.
-
-> Delete the host from Fleet before re-enrolling to clear labels, prevent pending actions, and avoid showing stale vitals. **Apple Business (AB) hosts and Android hosts are the exception**. Fleet automatically clears stale state on re-enrollment, so deletion isn't needed. See the [Apple MDM setup guide](https://fleetdm.com/guides/macos-mdm-setup#re-enrolling-ab-hosts) and the [Android MDM setup guide](https://fleetdm.com/guides/android-mdm-setup#re-enrolling-android-hosts) for details.
+> Delete the host from Fleet before re-enrolling to clear labels, prevent pending actions, and avoid showing stale vitals. **Apple Business (AB) hosts and Android hosts are the exception**. Fleet automatically clears stale state on re-enrollment, so deletion isn't needed. See the [Apple MDM setup guide](https://fleetdm.com/guides/macos-mdm-setup#re-enrolling-ab-hosts) and the [Android MDM setup guide](https://fleetdm.com/guides/android-mdm-setup#re-enrolling-android-hosts) for details. This functionality is coming soon for [Windows](https://github.com/fleetdm/fleet/issues/49581) and [Linux](https://github.com/fleetdm/fleet/issues/59923).
 
 ### Delete a host
 
@@ -253,8 +250,6 @@ For a DEP host with a spent secret, wipe the host and re-run the DEP install.
 - [macOS Migration Assistant](#macos-migration-assistant)
 
 ### One-time enroll secrets
-
-> Applies only to Fleet Premium
 
 When the [`mdm.apple_one_time_enroll_secrets`](https://fleetdm.com/docs/configuration/fleet-server-configuration#mdm-apple-one-time-enroll-secrets) server configuration is enabled, Fleet delivers a one-time, device-scoped enroll secret to each Apple host with MDM turned on instead of a global or fleet-level enroll secret. The secret is embedded in the "Fleetd configuration" profile and is bound to the host's hardware UUID and serial number, so it can't be used to enroll any other device. Orbit and osquery can each use it once.
 

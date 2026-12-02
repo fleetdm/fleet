@@ -181,9 +181,10 @@ The `AppAllowList` entry lets fleetd ask Entra for a token that proves the host'
 
 Next, add policies in Fleet that will determine whether a device is marked as "compliant" or "not compliant" in Entra.
 
-Head to **Policies > Automations > Conditional access**.
-1. Make sure the feature is enabled for the fleet.
-2. Select the policies you want enforce conditional access with.
+Head to **Policies** and select the fleet that you want to enable conditional access for.
+
+1. Click **Manage automations**, turn on **Conditional access**, and click **Save**.
+2. For each policy you want to enforce conditional access with, click its **Automation** column, select **Conditional access** from the **Automation** dropdown, and click **Save**.
 
 ## Step 6: Add Entra policies
 
@@ -203,16 +204,14 @@ If Fleet can't connect to Entra:
 
 To see the underlying error, check the Fleet server logs for `setup is not done`, or the `setup_error` field in the `POST /api/latest/fleet/conditional-access/microsoft/confirm` response. If it keeps failing, [reach out to support](https://fleetdm.com/support).
 
-### Stopped reporting a device ID
+### Fleet doesn't report a Mac's compliance to Intune
 
-With `microsoft_compliance_partner.windows_trusted_device_id_only` set, a host's activity feed can show **Fleet stopped reporting Microsoft Entra device ID**. Fleet no longer reports that device to Entra, but Entra keeps the last status Fleet reported for it, which might be compliant.
+Fleet reports a Mac's compliance only after fleetd sends the Mac's Entra device ID. Check that:
 
-To make sure the device can't pass conditional access with that status:
-
-1. In Microsoft Entra, go to **Devices > All devices** and search for the device ID from the activity.
-2. If the device isn't this host, or it's this host's old device from before it rejoined Entra, select it and select **Disable**.
-
-If the activity says the host now reports a new device ID, the host keeps its access through the new one.
+- The Mac has fleetd 1.64.0 or later.
+- The Platform SSO profile from [step 4](#step-4-deploy-company-portal-and-the-platform-sso-configuration-profile) allows `com.fleetdm.orbit` in `AppAllowList`.
+- The end user is signed in to Platform SSO.
+- No other host in Fleet has the same Entra device ID. An Entra device ID can belong to only one host. If you re-enrolled the device as a new host, delete the old host in Fleet.
 
 ## Disable
 
@@ -238,8 +237,6 @@ Fleet also updates Intune on its own once it has verified the host's Entra devic
 
 Users enroll their hosts to Entra via the [Settings > Access work or school workflow](
 https://support.microsoft.com/en-us/account-billing/join-your-work-device-to-your-work-or-school-network-ef4d6adb-5095-4e51-829e-5457430f3973).
-
-If your Fleet server sets [`microsoft_compliance_partner.windows_trusted_device_id_only`](https://fleetdm.com/docs/configuration/fleet-server-configuration#microsoft-compliance-partner-windows-trusted-device-id-only), only Entra joined or hybrid joined hosts, and registered hosts that enrolled to Fleet's MDM through Entra, are reported to Entra. Other registered hosts are blocked by Entra policies that require a compliant device.
 
 ### Access blocked experience
 
