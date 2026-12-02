@@ -8,6 +8,8 @@ In Fleet, you can install Apple App Store apps on your macOS, iOS, iPadOS, and t
 
 You can also manage which Google Play Store apps are available for self-service in your end user's Android work profiles. Google only allows free Google Play Store apps. [Paid apps aren't supported](https://www.androidenterprise.community/discussions/conversations/distributing-paid-apps/653).
 
+On Windows hosts, you can install Microsoft Store apps.
+
 ## Add an app
 
 ### Apple (VPP)
@@ -58,6 +60,32 @@ curl -X POST https://<your_fleet_server_url>/api/v1/fleet/software/web_apps \
   -F 'icon=@/path/to/app-icon.png'
 ```
 
+### Microsoft Store (Windows)
+
+1. Head to the [Microsoft Store](https://apps.microsoft.com), find the app, and copy the ID at the end of the URL (e.g. "9PLM9XGG6VKS" from `https://apps.microsoft.com/detail/9PLM9XGG6VKS`).
+
+2. In Fleet, head to the **Software** page and select a fleet in the fleets dropdown.
+
+3. Select **Add software > App store**, choose the Windows platform, then enter the application ID.
+
+4. Optionally, turn on **Self-service**, use the **Target** option to limit which hosts can install the app, and expand **Advanced options** to edit the pre-install query and the install, post-install, and uninstall scripts.
+
+Fleet adds default install and uninstall scripts that install and uninstall the app for all users on the host through the Microsoft Store. In the scripts, Fleet replaces `$MICROSOFT_STORE_ID` with the app's Microsoft Store ID and `$PACKAGE_ID` with its package family name. To go back to the default scripts, delete the app and add it again.
+
+> If an app is also available as a [Fleet-maintained app](https://fleetdm.com/guides/fleet-maintained-apps), use the Fleet-maintained app. Fleet knows its version, and you can [patch it](https://fleetdm.com/guides/patching-end-user-experience).
+
+
+#### Supported Microsoft Store apps
+
+Fleet supports modern (MSIX) apps from the Microsoft Store. Some apps in the Microsoft Store use their own installer (e.g. MSI or EXE) instead, and Fleet can't add them. To install one of these apps, add it as a [Fleet-maintained app](https://fleetdm.com/guides/fleet-maintained-apps) or a [custom package](https://fleetdm.com/guides/deploy-software-packages).
+
+To check an app before you add it, look at the ID at the end of its Microsoft Store URL:
+
+- IDs that start with `9` (e.g. `9PLM9XGG6VKS`) are usually MSIX apps.
+- IDs that start with `XP` (e.g. `XP99J3KP4XZ4VV`) are usually apps with their own installer.
+
+> Some Microsoft Store listings can't be installed by Fleet because Microsoft doesn't provide a package for them. This is common for games and for apps that are no longer available in the Microsoft Store.
+
 ## Edit or delete the app
 
 1. In Fleet, head to the **Software** page and select a fleet in the fleets dropdown.
@@ -72,7 +100,9 @@ curl -X POST https://<your_fleet_server_url>/api/v1/fleet/software/web_apps \
 
 ## Configure automatic updates for an app (iOS / iPadOS / tvOS only)
 
-> Currently, Fleet doesn't patch Android apps. Google Play updates them automatically, or the end user can update them from the Play Store in their work profile.
+### Apple (VPP)
+
+You can configure automatic updates for iOS and iPadOS apps:
 
 1. In Fleet, head to the **Software** page and select a fleet in the fleets dropdown.
 
@@ -82,28 +112,137 @@ curl -X POST https://<your_fleet_server_url>/api/v1/fleet/software/web_apps \
 
 4. In the modal dialog that opens, click **Enable auto updates** and configure an update window of at least one hour.
 
+### Google Play (Android)
+
+Currently, Fleet doesn't patch Android apps. Google Play updates them automatically, or the end user can update them from the Play Store in their work profile.
+
+### Microsoft Store (Windows)
+
+The Microsoft Store doesn't share version numbers for modern (MSIX) apps, so Fleet shows **Latest** as the app's version. Each install gets the latest version available in the Microsoft Store.
+
+The Microsoft Store updates apps automatically. To make sure automatic updates stay on, [deploy the Windows configuration profile](https://fleetdm.com/guides/custom-os-settings) below:
+
+```xml
+<Replace>
+  <Item>
+    <Meta>
+      <Format xmlns="syncml:metinf">int</Format>
+    </Meta>
+    <Target>
+      <LocURI>./Device/Vendor/MSFT/Policy/Config/ApplicationManagement/AllowAppStoreAutoUpdate</LocURI>
+    </Target>
+    <Data>1</Data>
+  </Item>
+</Replace>
+```
+
+After the profile is applied, **App updates** in the Microsoft Store's **Settings** is turned on and grayed out, so end users can't turn it off. To let end users turn automatic updates on or off again, delete the profile.
+
+To update an app right away (if a new version is available), select **Reinstall** on the host's **Host details** page. Fleet installs the latest version from the Microsoft Store.
+
 ## Managed configuration
+
+Currently, managed configuration isn't supported for Microsoft Store apps.
 
 ### Apple (VPP)
 
 Currently, configuration for Apple hosts is supported on iOS, iPadOS, and tvOS. Managed configuration is often referred to as App Config.
 
-Fleet supports any option provided by the app's developer. Each app supports different options. To find the supported options, check the app documentation.
+The **Configuration** field does more than set the app's managed configuration (App Config). It can also set options in the install command Fleet sends to the host, like per-app VPN or keeping the app after the host unenrolls.
 
-New or updated configuration isn't applied until the end user fully quits and reopens the app.
+New or updated configuration isn't applied until the end user fully quits and reopens the app. If the app is in the foreground when the configuration is sent and a newer version of the app is available, the end user sees a prompt to update the app. The configuration is applied whether or not the end user accepts the prompt.
 
-If the app is in the foreground when the configuration is sent and a newer version of the app is available, the end user sees a prompt to update the app. The configuration is applied whether or not the end user accepts the prompt.
+For App Store apps, Fleet sends the updated configuration to hosts in scope when you save it. For [in-house apps (.ipa)](https://fleetdm.com/guides/deploy-software-packages), the field works the same way, but changes apply only the next time the app is installed or updated on each host.
 
-This example Zoom configuration ensures that the end user has only the SSO login option, and it pre-populates the login URL to `example.zoom.us`. For more information, visit [Zoom docs](https://support.zoom.com/hc/en/article?id=zm_kb&sysparm_article=KB0064102).
+Write the configuration as a `<dict>` whose only key is `Command`. Put the app's managed configuration under `Configuration`, and add install options next to it.
+
+Fleet supports any managed configuration option provided by the app's developer. Each app supports different options. To find the supported options, check the app documentation.
+
+This example Zoom configuration ensures that the end user has only the SSO login option, and it pre-populates the login URL to `example.zoom.us`. For more information, visit [Zoom docs](https://support.zoom.com/hc/en/article?id=zm_kb&sysparm_article=KB0064102). It also keeps Zoom on the host after it unenrolls, and sends Zoom's traffic through a per-app VPN.
 
 ```xml
 <dict>
-  <key>ForceLoginWithSSO</key>
-  <true />
-  <key>SetSSOURL</key>
-  <string>example</string>
+  <key>Command</key>
+  <dict>
+    <key>Configuration</key>
+    <dict>
+      <key>ForceLoginWithSSO</key>
+      <true />
+      <key>SetSSOURL</key>
+      <string>example</string>
+    </dict>
+    <key>ManagementFlags</key>
+    <integer>0</integer>
+    <key>Attributes</key>
+    <dict>
+      <key>VPNUUID</key>
+      <string>5C2F8F4E-2B7A-4C3D-9E1F-0A6B8D3C7E21</string>
+    </dict>
+  </dict>
 </dict>
 ```
+
+You can use [built-in variables](https://fleetdm.com/guides/fleet-variables) (`$FLEET_VAR_HOST_*`) and [custom host vitals](https://fleetdm.com/guides/custom-host-vitals) (`$FLEET_HOST_VITAL_*`) in the configuration. Fleet fills them in for each host when it sends the app.
+
+`Command` supports these keys. Fleet rejects any other key.
+
+| Key | What it does |
+| --- | ------------ |
+| `Configuration` | The app's managed configuration, as a `<dict>`. |
+| `ManagementFlags` | What happens to the app when the host unenrolls. `1` (default) removes the app. `0` keeps it. `4` prevents backup of the app's data, and `5` does both `1` and `4`. |
+| `Attributes` | App attributes from Apple's [InstallApplication command](https://developer.apple.com/documentation/devicemanagement/install-application-command), as a `<dict>`: `VPNUUID`, `DNSProxyUUID`, `ContentFilterUUID`, `RelayUUID`, `CellularSliceUUID`, `AssociatedDomains`, `AssociatedDomainsEnableDirectDownloads`, `Removable`, `Hideable`, `Lockable`, and `TapToPayScreenLock`. |
+
+If you leave out a key, Fleet uses its default. Fleet always sets the rest of the install command itself, like the app's ID and `ChangeManagementState`.
+
+<details>
+<summary>Fleet's default install command</summary>
+
+This is the `InstallApplication` command Fleet sends to install an app. Keys you set in `Command` replace or add to these keys. Fleet fills in the placeholders:
+
+- `APP_STORE_ID` is the app's App Store ID. For [in-house apps (.ipa)](https://fleetdm.com/guides/deploy-software-packages), Fleet sends `ManifestURL` instead of `iTunesStoreID`.
+- `Configuration` is the `Configuration` from your `Command`. If you don't set one, Fleet leaves it out.
+- `COMMAND_UUID` is a unique ID Fleet generates for each command.
+
+On personal (BYOD) hosts, Fleet leaves out `ChangeManagementState`, because Apple rejects it there.
+
+```xml
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Command</key>
+  <dict>
+    <key>InstallAsManaged</key>
+    <true/>
+    <key>ManagementFlags</key>
+    <integer>1</integer>
+    <key>ChangeManagementState</key>
+    <string>Managed</string>
+    <key>Options</key>
+    <dict>
+      <key>PurchaseMethod</key>
+      <integer>1</integer>
+    </dict>
+    <key>Configuration</key>
+    <dict>
+      <!-- The app's managed configuration -->
+    </dict>
+    <key>RequestType</key>
+    <string>InstallApplication</string>
+    <key>iTunesStoreID</key>
+    <integer>APP_STORE_ID</integer>
+  </dict>
+  <key>CommandUUID</key>
+  <string>COMMAND_UUID</string>
+</dict>
+</plist>
+```
+
+</details>
+
+> **Note:** On personal (BYOD) hosts, Apple always removes managed apps when the host unenrolls, even if `ManagementFlags` is `0`.
+
+> **Note:** Fleet sends attributes even if the host's iOS or iPadOS version doesn't support them yet. If the host rejects the install, the error shows in the install details on **Host details > Activity**.
 
 ### Google Play (Android)
 
@@ -149,9 +288,16 @@ On Android 14 and above, third-party credential providers are blocked in the wor
 
 ## Multiple app instances
 
-Fleet supports adding multiple instances of each app, so that each can have its own configuration, automatic update schedule, label scoping, categories and self-service flag. 
+You can add more than one instance (version) of the same app to a fleet. Each version has its own settings and targets, so different groups of hosts can get different settings without a separate fleet. Fleet always installs the latest version available in the store, so versions don't differ by the app version that's installed.
 
-Hosts that install the app or already have it installed will get the configuration of the version they're scoped to by labels. If a host is scoped to multiple versions, Fleet installs the version that was added first.
+Use multiple versions to:
+
+- Give each group a different managed configuration on iOS, iPadOS, and Android. For example, a VPN app with a different VPN configuration for each department.
+- Run a different install or post-install script for each group on Windows. For example, a post-install script that applies department-specific settings.
+- Make the app available in self service for some hosts and install it automatically on others.
+- [Test a change on a few hosts](#test-a-change-on-a-few-hosts-first) before you apply it to all of them.
+
+Each host gets the settings of the version it's targeted by. If a host is targeted by more than one version, Fleet installs the version that was added first.
 
 ### Add a version
 
@@ -159,7 +305,7 @@ Hosts that install the app or already have it installed will get the configurati
 
 2. Click **Add version** and enter a **Name**. The name must be unique for the app in the fleet.
 
-3. Add a **Configuration**, set the version's other options, select which hosts the version targets, and click **Add**.
+3. Set the version's options, like **Configuration** on iOS, iPadOS, and Android, or the scripts in **Advanced options** on Windows. Then select which hosts the version targets and click **Add**.
 
 ### Edit or delete a version
 
@@ -168,6 +314,20 @@ Hosts that install the app or already have it installed will get the configurati
 2. To edit the version, click on the pencil (edit) icon to the right. Alternatively, click on the self-service or the label icon.
 
 3. To delete the version, click on the trash (delete) icon to the right.
+
+### Test a change on a few hosts first
+
+To try a new configuration or script on a few hosts before all of them get it:
+
+1. [Create a label](https://fleetdm.com/guides/managing-labels-in-fleet) for the test hosts (e.g. your IT team's hosts).
+
+2. Edit the existing version and change its target to exclude the test label. Otherwise the existing version, which was added first, wins on the test hosts.
+
+3. Add a version with the new configuration or script that targets only the test label.
+
+4. When the change works as expected, apply it to the existing version, remove the label exclusion, and delete the test version.
+
+On iOS, iPadOS, and Android, Fleet sends the new configuration to hosts that already have the app. On Windows, new scripts run the next time the app is installed on a host. To run them right away, select **Reinstall** on the host's **Host details** page.
 
 ## Install an app
 
@@ -213,6 +373,39 @@ Apps can't be updated while in Single App Mode. To update iOS and iPadOS apps, t
 
 Android apps can be installed via self-service in the end user's managed Google Play Store (work profile).
 
+### Microsoft Store (Windows)
+
+Apps can be installed and uninstalled manually on each host's **Host details** page, via self-service on the end user's **Fleet Desktop > My device** page, or [automatically via policy automation](https://fleetdm.com/guides/automatic-software-install-in-fleet). They can also be installed during [setup experience](https://fleetdm.com/guides/setup-experience).
+
+Fleet runs the install, post-install, and uninstall scripts as the system, like other software. Apps are installed for all users on the host, including users who sign in later. No user needs to be logged in. The first time a user signs in after an install, the app can take a few seconds to appear in their Start menu. Uninstalling an app removes it for all users. If the app is open, its window can stay open until the user closes it.
+
+If an end user already installed the app themselves, Fleet installs it for all users, so you don't need to uninstall it first. When you select **Reinstall**, Fleet installs the latest version from the Microsoft Store. App settings and data are kept.
+
+If the app is open during a reinstall, the Microsoft Store closes it to install the update. The app doesn't open again on its own.
+
+Only free apps are supported. Paid apps fail to install with a licensing error.
+
+#### Let end users install only the apps you allow
+
+To prevent end users from installing apps themselves, you can block access to the Microsoft Store. [Deploy the Windows configuration profile](https://fleetdm.com/guides/custom-os-settings) below to block it. Then add the apps you allow to self-service, so end users install them from **Fleet Desktop > My device**.
+
+> This profile is only supported on Windows Enterprise and Education.
+
+```xml
+<Replace>
+  <Item>
+    <Meta>
+      <Format xmlns="syncml:metinf">chr</Format>
+    </Meta>
+    <Target>
+      <LocURI>./Device/Vendor/MSFT/Policy/Config/ADMX_WindowsStore/RemoveWindowsStore_2</LocURI>
+    </Target>
+    <Data><![CDATA[<enabled/>]]></Data>
+  </Item>
+</Replace>
+```
+
+
 ## API and GitOps
 
 Fleet also provides a REST API for managing app store apps programmatically. Learn more in the API [reference docs](https://fleetdm.com/docs/rest-api/rest-api#add-app-store-app).
@@ -224,4 +417,4 @@ To manage App Store apps using Fleet's best practice GitOps, check out the `app_
 <meta name="authorGitHubUsername" value="jahzielv">
 <meta name="category" value="guides">
 <meta name="publishedOn" value="2026-01-08">
-<meta name="description" value="This guide will walk you through installing Apple App Store and Google Play Store apps on macOS, iOS, iPadOS, tvOS, and Android hosts.">
+<meta name="description" value="Install Apple App Store, Google Play Store, and Microsoft Store apps on macOS, iOS, iPadOS, tvOS, Android, and Windows hosts.">

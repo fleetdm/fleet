@@ -334,6 +334,8 @@ Fleet supports the [latest version of osquery](https://github.com/osquery/osquer
 
 When end users want to have a dual-boot environment (e.g. Windows and Linux on one computer) or have VMs that share hardware identifiers (UUIDs), the best practice is to install fleetd, that uses `--host-identifier=instance`, on both operating systems. This enrolls two hosts, one per operating system, in Fleet.
 
+When Windows hosts share a hardware UUID, only one of them can have Windows MDM turned on. [Learn how Fleet picks it](https://fleetdm.com/guides/windows-mdm-setup#hosts-that-share-a-hardware-uuid).
+
 ### fleetd components
 
 ```mermaid
