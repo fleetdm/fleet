@@ -1,0 +1,1 @@
+- Fixed GitOps and `fleetctl apply` adding every host with an empty serial number to a manual label when a host identifier was blank, for example from an unset environment variable. Blank identifiers now match no hosts.

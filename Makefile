@@ -522,9 +522,10 @@ update-go-cloner:
 	go run ./tools/cloner-check/main.go --update
 
 .help-short--migration:
-	@echo "Create a database migration file (supply name=TheNameOfYourMigration)"
+	@echo "Create a database migration file (supply name=TheNameOfYourMigration title=\"Sentence case title\")"
 migration:
-	go run ./server/goose/cmd/goose -dir server/datastore/mysql/migrations/tables create $(name)
+	@if [ -z "$(name)" ] || [ -z "$$title" ]; then echo 'Usage: make migration name=CamelCaseName title="Sentence case title"'; exit 1; fi
+	go run ./server/goose/cmd/goose -dir server/datastore/mysql/migrations/tables create $(name) "$$title"
 	gofmt -w server/datastore/mysql/migrations/tables/*_$(name)*.go
 
 .help-short--clean:
@@ -1148,7 +1149,8 @@ UPDATE_GO_MODS := \
 	./tools/hangar/go.mod \
 	./tools/dibble/go.mod \
 	./tools/gitops-auto-complete/go.mod \
-	./tools/upgrade/go.mod
+	./tools/upgrade/go.mod \
+	./tools/mdm/migration/micromdm/touchless/go.mod
 # The index digest is scraped from the default `imagetools inspect` output rather than requested with
 # `--format '{{.Manifest.Digest}}'`: buildx >= v0.32 silently ignores that template and prints the full
 # report, which then gets written into the Dockerfile as the digest.

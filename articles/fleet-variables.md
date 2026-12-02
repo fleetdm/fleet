@@ -1,18 +1,22 @@
-# Built-in variables
+# Variables
 
 _Available in Fleet Premium_
 
-Fleet supports built-in variables (prefixed with `$FLEET_VAR_`) to inject host vitals into [scripts](https://fleetdm.com/guides/scripts), [configuration profiles](https://fleetdm.com/guides/custom-os-settings) or [managed app configurations](https://fleetdm.com/guides/install-app-store-apps#managed-configuration) (iOS, iPadOS, and Android). 
+Variables let you use one script, configuration profile, or managed app configuration across many hosts. Fleet fills in the right value for each host.
 
-You can also create [custom variables](https://fleetdm.com/guides/secrets-in-scripts-and-configuration-profiles) (prefixed with `$FLEET_SECRET_`) to define your own key-value pairs. 
+Fleet has three types of variables:
 
-To store a different value per host, create [custom host vitals](https://fleetdm.com/guides/custom-host-vitals) (prefixed with `$FLEET_HOST_VITAL_`) and reference them in scripts and configuration profiles. 
+- [Built-in variables](#built-in-variables) (`$FLEET_VAR_`): values Fleet already knows, like the host's serial number or the end user's IdP username.
+- [Custom variables](https://fleetdm.com/guides/secrets-in-scripts-and-configuration-profiles) (`$FLEET_SECRET_`): values you define once and share across all hosts, like an API token. Fleet hides their values in the UI and API.
+- [Custom host vitals](https://fleetdm.com/guides/custom-host-vitals) (`$FLEET_HOST_VITAL_`): fields you define, with a different value for each host, like an asset tag.
+
+Each type works in different places. Learn more in [Where variables work](#where-variables-work).
 
 For macOS configuration profiles, you can also use any of Apple's [built-in variables](https://support.apple.com/en-my/guide/deployment/dep04666af94/1/web/1.0) in [Automated Certificate Management Environment (ACME)](https://developer.apple.com/documentation/devicemanagement/acmecertificate), [Simple Certificate Enrolment Protocol (SCEP)](https://developer.apple.com/documentation/devicemanagement/scep), or [VPN](https://developer.apple.com/documentation/devicemanagement/vpn) payloads.
 
-When the variable's value changes, Fleet automatically resends configuration profiles. For managed app configurations, changes apply on next app install or update. For scripts, variables are resolved at execution time.
+Scripts use a variable's current value each time they run. When a value changes, Fleet resends the configuration profiles and managed app configurations that use it. Resending Windows profiles when a custom variable changes is [coming soon](https://github.com/fleetdm/fleet/issues/44852).
 
-Built-in variables:
+## Built-in variables
 
 | Name | Scripts | Configuration profiles | Managed app configuration | Description |
 |---|---|---|---|---|
@@ -37,6 +41,7 @@ Built-in variables:
 | `$FLEET_VAR_SMALLSTEP_SCEP_PROXY_URL_<CA_NAME>` | None | macOS, iOS, iPadOS | None | Fleet-managed Smallstep SCEP proxy endpoint URL used during SCEP certificate configuration profile deployment. |
 | `$FLEET_VAR_NDES_SCEP_CHALLENGE` | macOS, Windows, Linux | macOS, iOS, iPadOS, Windows | None | Fleet-managed one-time NDES challenge password used during SCEP certificate configuration profile deployment. |
 | `$FLEET_VAR_NDES_SCEP_PROXY_URL` | None | macOS, iOS, iPadOS, Windows | None | Fleet-managed NDES SCEP proxy endpoint URL used during SCEP certificate configuration profile deployment. |
+| `$FLEET_VAR_PSSO_DEVICE_REGISTRATION_TOKEN` | None | macOS | None | Fleet-managed, per-host registration token for [Platform SSO with Fleet's SSO extension](https://fleetdm.com/guides/deploying-apple-account-provisioning-with-fleet). It's only allowed in the `RegistrationToken` key of a Fleet SSO extension payload. |
 | `$FLEET_VAR_CONDITIONAL_ACCESS_SCEP_URL` | None | macOS, Windows | None | Fleet's conditional access SCEP endpoint URL, used in the certificate profile for [Okta conditional access](https://fleetdm.com/guides/okta-conditional-access-integration). It must be the whole value of the SCEP payload's `URL` field (macOS) or the `ServerURL` field (Windows). The profile must also include `$FLEET_VAR_CERTIFICATE_RENEWAL_ID`. |
 | `$FLEET_VAR_CONDITIONAL_ACCESS_SCEP_CHALLENGE` | None | macOS, Windows | None | Fleet-managed one-time challenge for [Okta conditional access](https://fleetdm.com/guides/okta-conditional-access-integration). Fleet creates it for each host when it sends the profile, and it only works for that host. It must be the whole value of the SCEP payload's `Challenge` field (macOS) or the `Challenge` field (Windows). The profile must also include `$FLEET_VAR_CONDITIONAL_ACCESS_SCEP_URL`. |
 
@@ -50,10 +55,27 @@ If certificate authority (CA) variables (ex. `$FLEET_VAR_DIGICERT_DATA_<CA_NAME>
 
 > If Fleet can't fill in a variable in an app's managed configuration, Fleet doesn't send the app or its configuration to that host. Learn more in the [App Store apps guide](https://fleetdm.com/guides/install-app-store-apps#variables).
 
+## Where variables work
+
+| Where | Built-in variables (`$FLEET_VAR_`) | Custom variables (`$FLEET_SECRET_`) | Custom host vitals (`$FLEET_HOST_VITAL_`) |
+|---|---|---|---|
+| [Scripts](https://fleetdm.com/guides/scripts) (macOS, Windows, and Linux), including software install, post-install, and uninstall scripts, and setup experience scripts | ✅ (only `$FLEET_VAR_HOST_*` and `$FLEET_VAR_NDES_SCEP_CHALLENGE`) | ✅ | ✅ |
+| Apple (macOS, iOS, and iPadOS) configuration profiles | ✅ (only `$FLEET_VAR_HOST_*` in declarations (`.json`)) | ✅ (not in `PayloadDisplayName`) | ✅ (not in certificate authority payloads) |
+| Windows configuration profiles (`.xml`) | ✅ | ✅ | ✅ |
+| Android configuration profiles (`.json`) | ✅ (only `$FLEET_VAR_HOST_*`) | ❌ | ✅ |
+| iOS and iPadOS [managed app configuration](https://fleetdm.com/guides/install-app-store-apps#managed-configuration) | ✅ (only `$FLEET_VAR_HOST_*`) | ❌ | ❌ ([coming soon](https://github.com/fleetdm/fleet/issues/59460)) |
+| Android [managed app configuration](https://fleetdm.com/guides/install-app-store-apps#managed-configuration) | ✅ (only `$FLEET_VAR_HOST_*`) | ❌ | ✅ |
+| [Host name templates](https://fleetdm.com/guides/rename-hosts-with-a-naming-template) (macOS, iOS, and iPadOS) | ✅ (only `$FLEET_VAR_HOST_*`) | ✅ | ✅ |
+| DigiCert and EJBCA certificate authority fields | ✅ (only `$FLEET_VAR_HOST_*`) | ❌ | ❌ |
+
+`$FLEET_VAR_HOST_*` are the host and IdP variables: `$FLEET_VAR_HOST_HARDWARE_SERIAL`, `$FLEET_VAR_HOST_UUID`, `$FLEET_VAR_HOST_PLATFORM`, and the `$FLEET_VAR_HOST_END_USER_IDP_*` variables.
+
+Fleet shows an error when you save a script, profile, or configuration that uses a variable where it isn't supported, with two exceptions. Fleet doesn't block custom host vitals in iOS and iPadOS managed app configurations, or custom variables in Android configuration profiles and managed app configurations. In these places, Fleet sends the variable to the host as written, without its value.
+
 
 <meta name="category" value="guides">
 <meta name="authorGitHubUsername" value="marko-lisica">
 <meta name="authorFullName" value="Marko Lisica">
 <meta name="publishedOn" value="2026-04-08">
-<meta name="articleTitle" value="Built-in variables">
+<meta name="articleTitle" value="Variables">
 <meta name="description" value="Use variables to add IdP or host data to scripts, configuration profiles, or managed app configs for device-specific settings.">

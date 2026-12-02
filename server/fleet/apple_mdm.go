@@ -20,7 +20,6 @@ import (
 	"github.com/fleetdm/fleet/v4/pkg/optjson"
 	"github.com/fleetdm/fleet/v4/server/mdm"
 	"github.com/fleetdm/fleet/v4/server/mdm/apple/mobileconfig"
-	"github.com/fleetdm/fleet/v4/server/mdm/nanodep/godep"
 )
 
 const ADUEEnrollmentChallengeExpiration = 1 * time.Hour
@@ -149,32 +148,6 @@ func (m MDMAppleManualEnrollmentProfile) AuthzType() string {
 type MDMAppleDEPKeyPair struct {
 	PublicKey  []byte `json:"public_key"`
 	PrivateKey []byte `json:"private_key"`
-}
-
-// MDMAppleDevice represents an MDM enrolled Apple device.
-type MDMAppleDevice struct {
-	// ID is the device hardware UUID.
-	ID string `json:"id" db:"id"`
-	// SerialNumber is the serial number of the Apple device.
-	SerialNumber string `json:"serial_number" db:"serial_number"`
-	// Enabled indicates whether the device is currently enrolled.
-	// It's set to false when a device unenrolls from Fleet.
-	Enabled bool `json:"enabled" db:"enabled"`
-}
-
-// AuthzType implements authz.AuthzTyper.
-func (m MDMAppleDevice) AuthzType() string {
-	return "mdm_apple_device"
-}
-
-// MDMAppleDEPDevice represents an Apple device in Apple Business (AB).
-type MDMAppleDEPDevice struct {
-	godep.Device
-}
-
-// AuthzType implements authz.AuthzTyper.
-func (m MDMAppleDEPDevice) AuthzType() string {
-	return "mdm_apple_dep_device"
 }
 
 // These following types are copied from nanomdm.
@@ -825,8 +798,21 @@ type HostDEPAssignment struct {
 	AssignProfileResponse *DEPAssignProfileResponseStatus `db:"assign_profile_response" json:"assign_profile_response,omitempty"`
 	// ResponseUpdatedAt is the timestamp when AssignProfileResponse was last updated.
 	ResponseUpdatedAt *time.Time `db:"response_updated_at" json:"response_updated_at,omitempty"`
+	// ThrottledRetryAfter is when Apple allows a THROTTLED assignment to be retried, or nil if Apple
+	// didn't say, in which case Fleet retries after a fixed cooldown.
+	ThrottledRetryAfter *time.Time `db:"throttled_retry_after" json:"throttled_retry_after"`
 	// HardwareSerial is omitted from JSON to avoid overpopulating old responses.
 	HardwareSerial string `db:"hardware_serial" json:"-"`
+	// DeviceFamily is the device_family Apple Business reported for the device, nil if Fleet hasn't recorded it.
+	DeviceFamily *string `db:"device_family" json:"-"`
+}
+
+// DEPDeviceFamilyAppleTV is the device_family Apple Business reports for Apple TVs.
+const DEPDeviceFamilyAppleTV = "AppleTV"
+
+// IsAppleTV reports whether Apple Business reported the device as an Apple TV.
+func (h *HostDEPAssignment) IsAppleTV() bool {
+	return h != nil && h.DeviceFamily != nil && *h.DeviceFamily == DEPDeviceFamilyAppleTV
 }
 
 func (h *HostDEPAssignment) IsDEPAssignedToFleet() bool {
@@ -1646,8 +1632,8 @@ func IsPrefixedIdentifier(modelIdentifier string, prefix string) (bool, string, 
 }
 
 // IsMacAppleSilicon determines whether the device is an Apple Silicon Mac. If the model identifier
-// starts with iPhone, iPod, or iPad, it returns false with no error; however, other non-Mac Apple
-// devices like AppleTV will return an error.
+// belongs to one of the non-Mac Apple platforms Fleet manages (iPhone, iPod, iPad, AppleTV), it
+// returns false with no error; unrecognized identifiers return an error.
 func IsMacAppleSilicon(modelIdentifier string) (bool, error) {
 	isMac, family, major, err := IsMacIdentifier(modelIdentifier)
 	if err != nil {
@@ -1706,6 +1692,19 @@ func IsA11ChipDevice(modelIdentifier string) (bool, error) {
 	}
 
 	return major >= threshold, nil
+}
+
+// appleTVAttestationMajorThreshold is the model identifier major version of the first Apple TV that supports hardware
+// attestation: AppleTV11,1 (Apple TV 4K, 2nd generation).
+const appleTVAttestationMajorThreshold = 11
+
+// IsAttestationCapableAppleTV reports whether the model identifier is an Apple TV that supports hardware attestation.
+func IsAttestationCapableAppleTV(modelIdentifier string) (bool, error) {
+	isAppleTV, _, major, err := IsPrefixedIdentifier(modelIdentifier, "AppleTV")
+	if err != nil {
+		return false, err
+	}
+	return isAppleTV && major >= appleTVAttestationMajorThreshold, nil
 }
 
 // MDMAppleAccountDrivenUserEnrollDeviceInfo is a more minimal version of DeviceInfo sent on Account
@@ -1879,7 +1878,10 @@ type HostRecoveryLockPasswordPayload struct {
 }
 
 type HostRecoveryLockPending struct {
-	HasCurrentPassword       bool             `db:"has_current_password"` // Whether or not encrypted_password contains a value
+	HasCurrentPassword bool `db:"has_current_password"` // Whether or not encrypted_password contains a value
+	// SetsNewPassword is true when the pending install delivers a new password outside a rotation: a first set,
+	// or a set after re-enrollment, which keeps the last known password as current.
+	SetsNewPassword          bool             `db:"sets_new_password"`
 	PendingSetCommandUUID    *string          `db:"pending_set_command_uuid"`
 	PendingVerifyCommandUUID *string          `db:"pending_verify_command_uuid"`
 	OperationType            MDMOperationType `db:"operation_type"`

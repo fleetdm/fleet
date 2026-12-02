@@ -128,6 +128,10 @@ org_settings:
     google_calendar:
     - api_key_json: # TODO: Add your Google Calendar API key JSON here
       domain: fleetdm.com
+    google_conditional_access:
+      admin_email: admin@fleetdm.com
+      api_key_json: # TODO: Add your Google service account key JSON here
+      customer_id: C02cajzvg
     google_workspace:
     - api_key_json: # TODO: Add your Google Workspace API key JSON here
       domain: fleetdm.com
@@ -154,11 +158,13 @@ org_settings:
       ipados_fleet: "📱🏢 Company-owned mobile devices"
       macos_fleet: "💻 Workstations"
       organization_name: Fleet Device Management Inc.
+      tvos_fleet: "📺 Conference room Apple TVs"
     - byod_fleet:
       ios_fleet:
       ipados_fleet:
       macos_fleet: "💻 Workstations"
       organization_name: Second Org LLC
+      tvos_fleet:
     apple_server_url: http://some-apple-server-url.com
     end_user_authentication:
       entity_id: some-mdm-entity-id.com
@@ -186,6 +192,7 @@ org_settings:
   - secret: # TODO: Add your enroll secrets here
   server_settings:
     ai_features_disabled: false
+    ai_sessions_disabled: false
     debug_host_ids:
     - 1
     - 3
