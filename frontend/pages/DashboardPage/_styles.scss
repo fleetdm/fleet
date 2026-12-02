@@ -59,6 +59,11 @@
     flex-direction: column;
     gap: $pad-medium;
     min-width: 0;
+
+    // e.g. no Activity when a fleet is selected
+    &:only-child {
+      grid-column: 1 / -1;
+    }
   }
 
   &__columns--equal {
