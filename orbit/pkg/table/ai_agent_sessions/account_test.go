@@ -74,6 +74,22 @@ func TestAccountIdentifier(t *testing.T) {
 			want:  "alice",
 		},
 		{
+			name: "commented config.json (JSONC)", agent: agentCopilotCLI,
+			files: map[string]string{".copilot/config.json": `// User settings belong in settings.json.
+// This file is managed automatically.
+/* block comment */ {
+  "lastLoggedInUser": { "host": "https://github.com", "login": "alice-gh" }, // inline comment
+  "loggedInUsers": [ { "host": "https://github.com", "login": "bob-gh", "kind": "user" } ],
+  "authTokens": { "https://github.com:alice-gh": "gho_FAKE_TOKEN" }
+}`},
+			want: "alice-gh",
+		},
+		{
+			name: "commented config.json falls back to loggedInUsers when lastLoggedInUser login is empty", agent: agentCopilotCLI,
+			files: map[string]string{".copilot/config.json": "// header comment\n" + `{"lastLoggedInUser":{},"loggedInUsers":[{"login":"bob-gh"}]}`},
+			want:  "bob-gh",
+		},
+		{
 			name: "ChatGPT sign-in", agent: agentCodexCLI,
 			files: map[string]string{".codex/auth.json": `{"auth_mode":"chatgpt","OPENAI_API_KEY":null,"tokens":{"id_token":"` + aliceToken + `","access_token":"FAKE-ACCESS","refresh_token":"FAKE-REFRESH"}}`},
 			want:  "alice@example.com",

@@ -511,13 +511,74 @@ func firstRecord(sc *scope, path string, v any) bool {
 	return len(line) > 0 && json.Unmarshal(line, v) == nil
 }
 
-// readJSON decodes a whole, bounded JSON file into v.
+// readJSON decodes a whole, bounded JSON or JSONC file into v.
 func readJSON(sc *scope, path string, v any) bool {
 	b, err := sc.readAll(path, maxDocumentBytes)
 	if err != nil {
 		return false
 	}
-	return json.Unmarshal(b, v) == nil
+	if json.Unmarshal(b, v) == nil {
+		return true
+	}
+	return json.Unmarshal(stripJSONComments(b), v) == nil
+}
+
+// stripJSONComments removes UTF-8 BOM, `//` line comments, and `/* ... */`
+// block comments outside string literals so JSONC agent configs still decode.
+func stripJSONComments(b []byte) []byte {
+	b = bytes.TrimPrefix(b, []byte("\xef\xbb\xbf"))
+	out := make([]byte, 0, len(b))
+	inString := false
+	for i := 0; i < len(b); {
+		c := b[i]
+		if inString {
+			out = append(out, c)
+			if c == '\\' && i+1 < len(b) {
+				out = append(out, b[i+1])
+				i += 2
+				continue
+			}
+			if c == '"' {
+				inString = false
+			}
+			i++
+			continue
+		}
+		if c == '"' {
+			inString = true
+			out = append(out, c)
+			i++
+			continue
+		}
+		if c == '/' && i+1 < len(b) {
+			if b[i+1] == '/' {
+				i += 2
+				for i < len(b) && b[i] != '\n' {
+					i++
+				}
+				continue
+			}
+			if b[i+1] == '*' {
+				i += 2
+				for i+1 < len(b) && !(b[i] == '*' && b[i+1] == '/') {
+					if b[i] == '\n' {
+						out = append(out, '\n')
+					}
+					i++
+				}
+				if i+1 < len(b) {
+					i += 2
+				} else {
+					i = len(b)
+				}
+				out = append(out, ' ')
+				continue
+			}
+		}
+		out = append(out, c)
+		i++
+	}
+	return out
 }
 
 // readText returns up to limit bytes of a small text file, trimmed.
