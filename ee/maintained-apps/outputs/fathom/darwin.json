@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "3.15.0",
+      "version": "3.15.1",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'video.fathom.electron';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'video.fathom.electron' AND version_compare(bundle_short_version, '3.15.0') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'video.fathom.electron' AND version_compare(bundle_short_version, '3.15.1') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'video.fathom.electron' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://electron-update.fathom.video/download/file/Fathom-darwin-arm64-3.15.0.dmg",
+      "installer_url": "https://electron-update.fathom.video/download/file/Fathom-darwin-arm64-3.15.1.dmg",
       "install_script_ref": "39c2c952",
       "uninstall_script_ref": "29d93448",
-      "sha256": "73f8ab87e7fc86a0df477a7c9dca6b1a992292714e3fabcfac2ca78383bc1813",
+      "sha256": "3b291688dbe524197e0a5f9d81967a9bd541418ee605abb10bdea4440ed1751e",
       "default_categories": [
         "Productivity"
       ]
