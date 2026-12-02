@@ -12300,7 +12300,7 @@ func TestGetDeviceMDMAppleEnrollmentProfilePlatformAndEnrollment(t *testing.T) {
 		u, err := svc.GetDeviceMDMAppleEnrollmentProfile(hostCtx("darwin"))
 		require.NoError(t, err)
 		require.Equal(t, "abcd", u.Query().Get("enroll_secret"))
-		require.False(t, ds.GetHostMDMFuncInvoked)
+		require.False(t, ds.GetNanoMDMEnrollmentFuncInvoked)
 	})
 
 	t.Run("one-time secrets enabled", func(t *testing.T) {
