@@ -278,10 +278,10 @@ labels:
     SELECT 1 FROM apps WHERE bundle_identifier = 'com.microsoft.CompanyPortalMac'
 org_settings:
   integrations:
-    conditional_access_enabled: true # enables setting for "Unassgined"
+    conditional_access_enabled: true # enables setting for "Unassigned"
 ```
 
-`fleets/fleet-name.yml` (should be the same for `fleet/unassigned.yml` with the `settings` removed):
+`fleets/fleet-name.yml` (should be the same for `fleets/unassigned.yml` with the `settings` removed):
 ```yml
 settings:
   integrations:
@@ -323,7 +323,7 @@ software:
       path: ../lib/fleet-name/scripts/company-portal-darwin-uninstall
 ```
 
-For `lib/fleet-name/profiles/company-portal-single-signon-extension.mobileconfig`: See [Platform SSO configuration profile](#platform-sso-configuration-profile).
+For `lib/fleet-name/profiles/company-portal-single-signon-extension.mobileconfig`: See [Platform SSO configuration profile](#deploy-platform-sso-configuration-profile).
 
 <meta name="articleTitle" value="Conditional access: Entra">
 <meta name="authorFullName" value="Lucas Manuel Rodriguez">
