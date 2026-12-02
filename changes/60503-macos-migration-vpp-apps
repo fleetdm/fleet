@@ -1,0 +1,1 @@
+* Fixed macOS hosts losing App Store apps set to install during setup when they migrate to Fleet from another MDM through Apple Business. Fleet now sends those apps before releasing the host.
