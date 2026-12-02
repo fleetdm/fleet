@@ -4,6 +4,8 @@ Add the Zscaler Client Connector installers from your Zscaler tenant to Fleet as
 
 This guide covers the core install, Zscaler's root certificate for SSL inspection, and the traffic Zscaler must leave alone so Fleet keeps managing your hosts. Optional Zscaler features, like Endpoint DLP and anti-tampering, need extra configuration profiles. Zscaler's documentation for each feature lists the settings they need.
 
+Thank you to [alt-Rational](https://github.com/alt-Rational) for testing this setup on real hosts and sharing the logs and fixes that shaped this guide.
+
 ## Prerequisites
 
 - Fleet Premium.
@@ -307,6 +309,6 @@ If you use `hash_sha256`, confirm the installer was added to Fleet and the hash 
 <meta name="articleTitle" value="Deploy Zscaler Client Connector with Fleet">
 <meta name="authorFullName" value="Kitzy">
 <meta name="authorGitHubUsername" value="kitzy">
-<meta name="publishedOn" value="2026-11-20">
+<meta name="publishedOn" value="2026-12-02">
 <meta name="category" value="guides">
 <meta name="description" value="Install Zscaler Client Connector on macOS and Windows with Fleet, including install parameters and the profiles macOS needs.">
