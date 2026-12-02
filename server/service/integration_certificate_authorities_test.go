@@ -499,7 +499,7 @@ func (s *integrationMDMTestSuite) TestBatchApplyCertificateAuthorities() {
 			res := s.Do("POST", "/api/v1/fleet/spec/certificate_authorities", duplicateReq, http.StatusUnprocessableEntity)
 			errMsg := extractServerErrorText(res.Body)
 			require.Contains(t, errMsg, "certificate_authorities.digicert")
-			require.Contains(t, errMsg, "already exists")
+			require.Contains(t, errMsg, "name is already used by another certificate authority")
 
 			// digicert can't have the same name as a custom scep
 			testCopy = goodDigiCertCA
@@ -514,7 +514,7 @@ func (s *integrationMDMTestSuite) TestBatchApplyCertificateAuthorities() {
 				DryRun: false,
 			}
 			res = s.Do("POST", "/api/v1/fleet/spec/certificate_authorities", duplicateReq, http.StatusUnprocessableEntity)
-			require.Contains(t, extractServerErrorText(res.Body), "already exists")
+			require.Contains(t, extractServerErrorText(res.Body), "name is already used by another certificate authority")
 		})
 
 		t.Run("digicert more than 1 user principal name", func(t *testing.T) {
@@ -829,7 +829,7 @@ func (s *integrationMDMTestSuite) TestBatchApplyCertificateAuthorities() {
 			res := s.Do("POST", "/api/v1/fleet/spec/certificate_authorities", duplicateReq, http.StatusUnprocessableEntity)
 			errMsg := extractServerErrorText(res.Body)
 			require.Contains(t, errMsg, "certificate_authorities.custom_scep_proxy")
-			require.Contains(t, errMsg, "already exists")
+			require.Contains(t, errMsg, "name is already used by another certificate authority")
 		})
 
 		t.Run("custom_scep challenge not set", func(t *testing.T) {
@@ -1009,7 +1009,7 @@ func (s *integrationMDMTestSuite) TestBatchApplyCertificateAuthorities() {
 			res := s.Do("POST", "/api/v1/fleet/spec/certificate_authorities", duplicateReq, http.StatusUnprocessableEntity)
 			errMsg := extractServerErrorText(res.Body)
 			require.Contains(t, errMsg, "certificate_authorities.smallstep")
-			require.Contains(t, errMsg, "already exists")
+			require.Contains(t, errMsg, "name is already used by another certificate authority")
 		})
 
 		t.Run("smallstep url not set", func(t *testing.T) {
@@ -1224,7 +1224,7 @@ func (s *integrationMDMTestSuite) TestBatchApplyCertificateAuthorities() {
 			res := s.Do("POST", "/api/v1/fleet/spec/certificate_authorities", duplicateReq, http.StatusUnprocessableEntity)
 			errMsg := extractServerErrorText(res.Body)
 			require.Contains(t, errMsg, "certificate_authorities.hydrant")
-			require.Contains(t, errMsg, "already exists")
+			require.Contains(t, errMsg, "name is already used by another certificate authority")
 		})
 
 		// TODO(hca): hydrant happy path and other specific tests
@@ -1286,7 +1286,7 @@ func (s *integrationMDMTestSuite) TestBatchApplyCertificateAuthorities() {
 			res := s.Do("POST", "/api/v1/fleet/spec/certificate_authorities", duplicateReq, http.StatusUnprocessableEntity)
 			errMsg := extractServerErrorText(res.Body)
 			require.Contains(t, errMsg, "certificate_authorities.google_cas")
-			require.Contains(t, errMsg, "already exists")
+			require.Contains(t, errMsg, "name is already used by another certificate authority")
 		})
 
 		t.Run("google cas happy path with activities add then modify then delete", func(t *testing.T) {
@@ -1429,7 +1429,7 @@ func (s *integrationMDMTestSuite) TestBatchApplyCertificateAuthorities() {
 			res := s.Do("POST", "/api/v1/fleet/spec/certificate_authorities", duplicateReq, http.StatusUnprocessableEntity)
 			errMsg := extractServerErrorText(res.Body)
 			require.Contains(t, errMsg, "certificate_authorities.custom_est_proxy")
-			require.Contains(t, errMsg, "already exists")
+			require.Contains(t, errMsg, "name is already used by another certificate authority")
 		})
 	})
 
@@ -1514,7 +1514,7 @@ func (s *integrationMDMTestSuite) TestBatchApplyCertificateAuthorities() {
 		} {
 			errMsg := extractServerErrorText(apply(tc.cas, http.StatusUnprocessableEntity).Body)
 			require.Contains(t, errMsg, "certificate_authorities."+tc.caType)
-			require.Contains(t, errMsg, "already exists")
+			require.Contains(t, errMsg, "name is already used by another certificate authority")
 		}
 		s.checkAppliedCAs(t, s.ds, named("case_x"))
 	})
@@ -1671,7 +1671,8 @@ func (s *integrationMDMTestSuite) TestGoogleCASCertificateAuthorities() {
 
 	// The same name is already used.
 	res := s.Do("POST", "/api/latest/fleet/certificate_authorities", createReq("GOOGLE_WIFI"), http.StatusConflict)
-	require.Contains(t, extractServerErrorText(res.Body), `CertificateAuthority "GOOGLE_WIFI" already exists`)
+	require.Contains(t, extractServerErrorText(res.Body),
+		`Couldn't add certificate authority. "GOOGLE_WIFI" name is already used by another certificate authority. Please choose a different name and try again.`)
 
 	// A CA pool Google rejects is not stored.
 	verifyErr = errors.New("The service account can't access the CA pool.")
@@ -2859,8 +2860,26 @@ func (s *integrationMDMTestSuite) TestCertificateAuthorityNamesAreUnique() {
 	})
 	require.NoError(t, err)
 	t.Cleanup(func() { _, _ = s.ds.DeleteCertificateAuthority(context.Background(), scep.ID) })
+	otherSCEP, err := s.ds.NewCertificateAuthority(ctx, &fleet.CertificateAuthority{
+		Type: string(fleet.CATypeCustomSCEPProxy), Name: new("SCEP_VPN"), URL: new("https://scep.example.com"), Challenge: new("c"),
+	})
+	require.NoError(t, err)
+	t.Cleanup(func() { _, _ = s.ds.DeleteCertificateAuthority(context.Background(), otherSCEP.ID) })
 	patch := func(id uint, body map[string]any, status int) string {
 		return extractServerErrorText(s.Do("PATCH", fmt.Sprintf("/api/latest/fleet/certificate_authorities/%d", id), body, status).Body)
+	}
+	nameInUse := func(name string) string {
+		return fmt.Sprintf("%q name is already used by another certificate authority. Please choose a different name and try again.", name)
+	}
+
+	scepServer := scep_server.StartTestSCEPServer(t)
+	for _, name := range []string{"scep_wifi", "ejbca_wifi"} {
+		res := s.Do("POST", "/api/latest/fleet/certificate_authorities", map[string]any{"custom_scep_proxy": map[string]any{
+			"name": name, "url": scepServer.URL + "/scep", "challenge": "c",
+		}}, http.StatusConflict)
+		field, reason := extractServerErrorNameReason(res.Body)
+		require.Equal(t, "name", field)
+		require.Contains(t, reason, "Couldn't add certificate authority. "+nameInUse(name))
 	}
 
 	for _, tc := range []struct {
@@ -2871,7 +2890,9 @@ func (s *integrationMDMTestSuite) TestCertificateAuthorityNamesAreUnique() {
 		wantErr string
 	}{
 		{"SCEP takes an EJBCA name in another case", scep.ID, map[string]any{"custom_scep_proxy": map[string]any{"name": "ejbca_wifi"}},
-			http.StatusConflict, `CertificateAuthority "ejbca_wifi" already exists`},
+			http.StatusConflict, "Couldn't edit certificate authority. " + nameInUse("ejbca_wifi")},
+		{"SCEP takes another SCEP name in another case", otherSCEP.ID, map[string]any{"custom_scep_proxy": map[string]any{"name": "scep_wifi"}},
+			http.StatusConflict, "Couldn't edit certificate authority. " + nameInUse("scep_wifi")},
 		{"SCEP takes the NDES name", scep.ID, map[string]any{"custom_scep_proxy": map[string]any{"name": "ndes"}},
 			http.StatusUnprocessableEntity, "Couldn't edit certificate authority. CA name cannot be NDES"},
 	} {
@@ -2895,7 +2916,7 @@ func (s *integrationMDMTestSuite) TestCertificateAuthorityNamesAreUnique() {
 
 		// Any edit of either CA fails, even one that doesn't change the name, until one of them is renamed.
 		require.Contains(t, patch(legacy.ID, map[string]any{"hydrant": map[string]any{"client_id": "other"}}, http.StatusConflict),
-			`CertificateAuthority "LEGACY_WIFI" already exists`)
+			"Couldn't edit certificate authority. "+nameInUse("LEGACY_WIFI"))
 		patch(scep.ID, map[string]any{"custom_scep_proxy": map[string]any{"name": "RENAMED_WIFI"}}, http.StatusOK)
 		patch(legacy.ID, map[string]any{"hydrant": map[string]any{"client_id": "other"}}, http.StatusOK)
 	})
@@ -2911,7 +2932,31 @@ func (s *integrationMDMTestSuite) TestCertificateAuthorityNamesAreUnique() {
 
 		require.Contains(t, patch(legacy.ID, map[string]any{"hydrant": map[string]any{"client_id": "other"}}, http.StatusUnprocessableEntity),
 			"Couldn't edit certificate authority. CA name cannot be NDES")
+
+		// The NDES CA's name can't be changed, so adding or editing it isn't answered with a request for a different name.
+		const ndesNameInUse = `CertificateAuthority "NDES" already exists`
+		mysqltest.ExecAdhocSQL(t, s.ds, func(q sqlx.ExtContext) error {
+			_, err := q.ExecContext(ctx, `DELETE FROM certificate_authorities WHERE type = ?`, string(fleet.CATypeNDESSCEPProxy))
+			return err
+		})
+		ndesReq := fleet.CertificateAuthorityPayload{NDESSCEPProxy: &fleet.NDESSCEPProxyCA{
+			URL:      sceptest.NewTestSCEPServer(t).URL + "/scep",
+			AdminURL: sceptest.NewTestNDESAdminServer(t, "mscep_admin_password", http.StatusOK).URL + "/mscep_admin/",
+			Username: "username", Password: "password",
+		}}
+		res := s.Do("POST", "/api/latest/fleet/certificate_authorities", ndesReq, http.StatusConflict)
+		require.Contains(t, extractServerErrorText(res.Body), ndesNameInUse)
+
 		patch(legacy.ID, map[string]any{"hydrant": map[string]any{"name": "RENAMED_NDES", "client_id": "other"}}, http.StatusOK)
+		var ndes createCertificateAuthorityResponse
+		s.DoJSON("POST", "/api/latest/fleet/certificate_authorities", ndesReq, http.StatusOK, &ndes)
+		t.Cleanup(func() { _, _ = s.ds.DeleteCertificateAuthority(context.Background(), ndes.ID) })
+		mysqltest.ExecAdhocSQL(t, s.ds, func(q sqlx.ExtContext) error {
+			_, err := q.ExecContext(ctx, `UPDATE certificate_authorities SET name = 'ndes' WHERE id = ?`, legacy.ID)
+			return err
+		})
+		require.Contains(t, patch(ndes.ID, map[string]any{"ndes_scep_proxy": map[string]any{"password": "other"}}, http.StatusConflict),
+			ndesNameInUse)
 	})
 }
 
@@ -3044,7 +3089,7 @@ func (s *integrationMDMTestSuite) TestBatchApplyEJBCACertificateAuthorities() {
 			}
 			errText := applyCAs(batchApplyCertificateAuthoritiesRequest{CertificateAuthorities: grouped, DryRun: true},
 				http.StatusUnprocessableEntity)
-			require.Contains(t, errText, fmt.Sprintf("CertificateAuthority %q already exists", tc.scepName+tc.googleCASName))
+			require.Contains(t, errText, fmt.Sprintf("%q name is already used by another certificate authority", tc.scepName+tc.googleCASName))
 		})
 	}
 	// The name of the NDES CA is reserved in any case, whether or not an NDES CA is configured.

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"net/http"
 	"net/url"
 	"regexp"
 	"slices"
@@ -181,6 +182,9 @@ func (svc *Service) NewCertificateAuthority(ctx context.Context, p fleet.Certifi
 
 	createdCA, err := svc.ds.NewCertificateAuthority(ctx, caToCreate)
 	if err != nil {
+		if _, ok := errors.AsType[fleet.AlreadyExistsError](err); ok && caToCreate.Type != string(fleet.CATypeNDESSCEPProxy) {
+			return nil, caNameInUseError(errPrefix, *caToCreate.Name)
+		}
 		return nil, err
 	}
 
@@ -625,8 +629,7 @@ func (svc *Service) getCertificateAuthoritiesBatchOperations(ctx context.Context
 		}
 		key := caNameKey(name)
 		if _, seen := allNames[key]; seen {
-			return fleet.NewInvalidArgumentError("name",
-				fmt.Sprintf("certificate_authorities.%s.name: CertificateAuthority %q already exists", caType, name))
+			return fleet.NewInvalidArgumentError("name", fmt.Sprintf("certificate_authorities.%s.name: %s", caType, caNameInUseMessage(name)))
 		}
 		allNames[key] = struct{}{}
 		return nil
@@ -784,6 +787,16 @@ func (svc *Service) processNDESSCEP(ctx context.Context, batchOps *fleet.Certifi
 	})
 
 	return nil
+}
+
+func caNameInUseMessage(name string) string {
+	return fmt.Sprintf("%q name is already used by another certificate authority. Please choose a different name and try again.", name)
+}
+
+// caNameInUseError is the 409 for a name that a stored CA already has, on the name field so the UI can show it there. Not for the
+// NDES CA: its name is fixed, so asking for a different one doesn't apply.
+func caNameInUseError(errPrefix, name string) error {
+	return fleet.NewInvalidArgumentError("name", errPrefix+caNameInUseMessage(name)).WithStatus(http.StatusConflict)
 }
 
 // caNameKey is how batch planning compares CA names. Names are ASCII (see validateCAName) and the
@@ -1480,6 +1493,9 @@ func (svc *Service) UpdateCertificateAuthority(ctx context.Context, id uint, p f
 	}
 
 	if err := svc.ds.UpdateCertificateAuthorityByID(ctx, id, &caToUpdate); err != nil {
+		if _, ok := errors.AsType[fleet.AlreadyExistsError](err); ok && oldCA.Type != string(fleet.CATypeNDESSCEPProxy) {
+			return caNameInUseError(errPrefix, cmp.Or(ptr.ValOrZero(caToUpdate.Name), ptr.ValOrZero(oldCA.Name)))
+		}
 		return err
 	}
 
