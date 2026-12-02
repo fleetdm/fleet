@@ -24,9 +24,6 @@ export interface IPaginationProps {
   pageSize?: number;
   totalCount?: number;
   onPageChange?: (pageIndex: number) => void;
-  /** Numbered mode: index of the first item shown, when pages don't start
-   * at pageIndex × pageSize. */
-  startIndex?: number;
 }
 
 type PageSlot = number | "ellipsis-start" | "ellipsis-end";
@@ -73,7 +70,6 @@ const Pagination = ({
   pageSize,
   totalCount,
   onPageChange,
-  startIndex,
 }: IPaginationProps) => {
   if (hidePagination) {
     return null;
@@ -88,7 +84,7 @@ const Pagination = ({
   if (isNumbered) {
     const pageCount = Math.max(1, Math.ceil(totalCount / pageSize));
     const current = pageIndex + 1;
-    const firstIndex = startIndex ?? pageIndex * pageSize;
+    const firstIndex = pageIndex * pageSize;
     const rangeStart = totalCount === 0 ? 0 : firstIndex + 1;
     const rangeEnd = Math.min(firstIndex + pageSize, totalCount);
 

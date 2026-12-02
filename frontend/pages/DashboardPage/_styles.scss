@@ -88,6 +88,45 @@
     }
   }
 
+  // Staggered entrance, row by row once the page's data has loaded.
+  &.main-content--enter {
+    .dashboard-page__header {
+      @include main-content-enter(0);
+    }
+
+    .dashboard-page__section > * {
+      @include main-content-enter(1);
+    }
+
+    .dashboard-page__columns--top {
+      .dashboard-page__column > .card:nth-child(1) {
+        @include main-content-enter(1);
+      }
+
+      .dashboard-page__column > .card:nth-child(2) {
+        @include main-content-enter(2);
+      }
+
+      .dashboard-page__column--activity:not(:first-child) > .card {
+        @include main-content-enter(1, 1);
+      }
+    }
+
+    .dashboard-page__columns--equal {
+      .dashboard-page__column:nth-child(1) > .card {
+        @include main-content-enter(3);
+      }
+
+      .dashboard-page__column:nth-child(2) > .card {
+        @include main-content-enter(3, 1);
+      }
+    }
+
+    > .card {
+      @include main-content-enter(4);
+    }
+  }
+
   &__title {
     .fleeticon {
       color: $core-fleet-blue;

@@ -3,7 +3,6 @@ import React, {
   ReactNode,
   useContext,
   useEffect,
-  useLayoutEffect,
   useRef,
   useState,
 } from "react";
@@ -19,12 +18,10 @@ import PageLoadingSpinner from "components/PageLoadingSpinner";
 import { AppContext } from "context/app";
 import { hasLicenseExpired } from "utilities/helpers";
 
-import animatePageEntrance from "./animatePageEntrance";
 import EJBCACertRenewalMessage from "./banners/EJBCACertRenewalMessage";
 import LicenseHostLimitMessage from "./banners/LicenseHostLimitMessage";
 import MicrosoftGraphCredentialInvalidMessage from "./banners/MicrosoftGraphCredentialInvalidMessage";
 import VppRenewalMessage from "./banners/VppRenewalMessage";
-import useTabContentFade from "./useTabContentFade";
 
 export interface IMainContentConfig {
   renderedBanner: boolean;
@@ -42,8 +39,9 @@ interface IMainContentProps {
    * This can be used to apply styles directly onto the main content div
    */
   className?: string;
-  /** On page load, blocks fade and rise in one after another instead of the
-   * page fading in as a whole. For card layouts like the dashboard. */
+  /** The page styles its own entrance (see `main-content-enter` in
+   * _styles.scss) instead of fading in as a whole. For card layouts like the
+   * dashboard. */
   staggeredEntrance?: boolean;
 }
 
@@ -66,27 +64,11 @@ const MainContent = ({
   staggeredEntrance = false,
 }: IMainContentProps): JSX.Element => {
   // Each page holds its content invisible (but mounted, so its queries run)
-  // until data settles, then fades it in top to bottom. This replaces the
-  // jumps of sections popping in one by one as their requests finish.
+  // until data settles, then fades it in (see _styles.scss). This replaces
+  // the jumps of sections popping in one by one as their requests finish.
   const [enterState, setEnterState] = useState<"hold" | "enter">("hold");
   const fetchingCount = useIsFetching();
   const sawFetch = useRef(false);
-  const rootRef = useRef<HTMLDivElement>(null);
-  // Pages that render their own top-level loading spinner get the shared one
-  // instead (theirs is hidden by CSS), so the spinner never jumps position.
-  const [pageShowsSpinner, setPageShowsSpinner] = useState(false);
-
-  useEffect(() => {
-    const root = rootRef.current;
-    if (!root) return undefined;
-    const check = () =>
-      setPageShowsSpinner(!!root.querySelector(":scope > .loading-spinner"));
-    check();
-    const observer = new MutationObserver(check);
-    observer.observe(root, { childList: true });
-    return () => observer.disconnect();
-  }, []);
-
   useEffect(() => {
     if (enterState !== "hold") return undefined;
     if (fetchingCount > 0) {
@@ -106,22 +88,10 @@ const MainContent = ({
     return () => clearTimeout(cap);
   }, []);
 
-  // Before paint, in the same frame the hold lifts, so no block shows early.
-  useLayoutEffect(() => {
-    if (enterState === "enter" && rootRef.current) {
-      animatePageEntrance(rootRef.current, staggeredEntrance);
-    }
-  }, [enterState, staggeredEntrance]);
-
-  const tabHolding = useTabContentFade(
-    rootRef,
-    enterState === "enter",
-    fetchingCount
-  );
-
   const classes = classnames(baseClass, className, {
     [`${baseClass}--holding`]: enterState === "hold",
     [`${baseClass}--enter`]: enterState === "enter",
+    [`${baseClass}--staggered`]: staggeredEntrance,
   });
   const {
     config,
@@ -207,10 +177,8 @@ const MainContent = ({
   };
 
   return (
-    <div className={classes} ref={rootRef}>
-      {(enterState === "hold" || pageShowsSpinner || tabHolding) && (
-        <PageLoadingSpinner />
-      )}
+    <div className={classes}>
+      {enterState === "hold" && <PageLoadingSpinner />}
       {appWideBanner}
       {typeof children === "function" ? children(mainContentConfig) : children}
     </div>

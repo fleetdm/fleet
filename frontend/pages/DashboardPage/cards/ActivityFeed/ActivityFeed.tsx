@@ -285,16 +285,18 @@ const ActivityFeed = ({
       if (offset === 0) return load(block);
       return Promise.all([load(block), load(block + 1)]).then(
         ([first, second]) => {
-          const count = first.count ?? 0;
+          const stitched = [
+            ...(first.activities ?? []),
+            ...(second.activities ?? []),
+          ];
           return {
             ...first,
-            activities: [
-              ...(first.activities ?? []),
-              ...(second.activities ?? []),
-            ].slice(offset, offset + perPage),
+            activities: stitched.slice(offset, offset + perPage),
             meta: {
               has_previous_results: start > 0,
-              has_next_results: start + perPage < count,
+              has_next_results:
+                stitched.length > offset + perPage ||
+                second.meta.has_next_results,
             },
           };
         }
@@ -508,16 +510,11 @@ const ActivityFeed = ({
   const opacity = isFetchingActivities ? { opacity: 0.4 } : { opacity: 1 };
 
   const activities = activitiesData?.activities;
-  const totalActivities = activitiesData?.count;
-  // Without a total, fall back to the API's own page flags.
-  const hasPrevious =
-    totalActivities !== undefined
-      ? startIndex > 0
-      : !!activitiesData?.meta.has_previous_results;
+  const hasPrevious = !!activitiesData?.meta.has_previous_results;
+  // Activities loaded but not shown (they didn't fit) are still to come.
   const hasNext =
-    totalActivities !== undefined
-      ? startIndex + pageSize < totalActivities
-      : !!activitiesData?.meta.has_next_results;
+    (activities?.length ?? 0) > pageSize ||
+    !!activitiesData?.meta.has_next_results;
 
   return (
     <div className={baseClass}>
@@ -562,11 +559,6 @@ const ActivityFeed = ({
             hidePagination={!isFetchingActivities && !hasPrevious && !hasNext}
             onPrevPage={onLoadPrevious}
             onNextPage={onLoadNext}
-            pageIndex={pageIndex}
-            startIndex={startIndex}
-            pageSize={pageSize}
-            totalCount={totalActivities}
-            onPageChange={setPageIndex}
           />
         )}
       {showShowQueryModal && (
