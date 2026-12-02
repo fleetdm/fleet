@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os/exec"
 	"slices"
 	"strings"
 	"testing"
@@ -19,7 +20,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestMaybeExpandScriptFleetVariables(t *testing.T) {
+func TestExpandScriptHostValues(t *testing.T) {
 	newSvcAndCtx := func(tier string) (*Service, context.Context, *mock.Store) {
 		ds := new(mock.Store)
 		svc := &Service{ds: ds}
@@ -62,7 +63,7 @@ func TestMaybeExpandScriptFleetVariables(t *testing.T) {
 			"echo $OTHER_VAR",
 			"",
 		} {
-			expanded, failMsg, err := svc.maybeExpandScriptFleetVariables(ctx, host, contents)
+			expanded, failMsg, err := svc.expandScriptHostValues(ctx, host, contents)
 			require.NoError(t, err)
 			require.Empty(t, failMsg)
 			require.Equal(t, contents, expanded)
@@ -72,7 +73,7 @@ func TestMaybeExpandScriptFleetVariables(t *testing.T) {
 	t.Run("host variables are defined, not substituted", func(t *testing.T) {
 		svc, ctx, _ := newSvcAndCtx(fleet.TierPremium)
 		const body = "echo $FLEET_VAR_HOST_UUID $FLEET_VAR_HOST_HARDWARE_SERIAL ${FLEET_VAR_HOST_PLATFORM}"
-		expanded, failMsg, err := svc.maybeExpandScriptFleetVariables(ctx, host, body)
+		expanded, failMsg, err := svc.expandScriptHostValues(ctx, host, body)
 		require.NoError(t, err)
 		require.Empty(t, failMsg)
 		requireVarsDelivered(t, expanded, body, map[string]string{
@@ -85,7 +86,7 @@ func TestMaybeExpandScriptFleetVariables(t *testing.T) {
 		for platform, want := range map[string]string{"ubuntu": "ubuntu", "rhel": "rhel"} {
 			h := *host
 			h.Platform = platform
-			expanded, failMsg, err := svc.maybeExpandScriptFleetVariables(ctx, &h, "echo $FLEET_VAR_HOST_PLATFORM")
+			expanded, failMsg, err := svc.expandScriptHostValues(ctx, &h, "echo $FLEET_VAR_HOST_PLATFORM")
 			require.NoError(t, err)
 			require.Empty(t, failMsg)
 			requireVarsDelivered(t, expanded, "echo $FLEET_VAR_HOST_PLATFORM", map[string]string{"HOST_PLATFORM": want})
@@ -101,7 +102,7 @@ func TestMaybeExpandScriptFleetVariables(t *testing.T) {
 			"groups: $FLEET_VAR_HOST_END_USER_IDP_GROUPS\n" +
 			"dept: $FLEET_VAR_HOST_END_USER_IDP_DEPARTMENT\n" +
 			"external id: $FLEET_VAR_HOST_END_USER_IDP_EXTERNAL_ID\n"
-		expanded, failMsg, err := svc.maybeExpandScriptFleetVariables(ctx, host, body)
+		expanded, failMsg, err := svc.expandScriptHostValues(ctx, host, body)
 		require.NoError(t, err)
 		require.Empty(t, failMsg)
 		requireVarsDelivered(t, expanded, body, map[string]string{
@@ -132,7 +133,7 @@ func TestMaybeExpandScriptFleetVariables(t *testing.T) {
 				u.Department = &payload
 				mockScimUser(ds, &u)
 				const body = "echo \"dept: $FLEET_VAR_HOST_END_USER_IDP_DEPARTMENT\""
-				expanded, failMsg, err := svc.maybeExpandScriptFleetVariables(ctx, host, body)
+				expanded, failMsg, err := svc.expandScriptHostValues(ctx, host, body)
 				require.NoError(t, err)
 				require.Empty(t, failMsg)
 				requireVarsDelivered(t, expanded, body, map[string]string{"HOST_END_USER_IDP_DEPARTMENT": payload})
@@ -143,7 +144,7 @@ func TestMaybeExpandScriptFleetVariables(t *testing.T) {
 				h := *host
 				h.HardwareSerial = payload
 				const body = "echo \"serial: $FLEET_VAR_HOST_HARDWARE_SERIAL\""
-				expanded, failMsg, err := svc.maybeExpandScriptFleetVariables(ctx, &h, body)
+				expanded, failMsg, err := svc.expandScriptHostValues(ctx, &h, body)
 				require.NoError(t, err)
 				require.Empty(t, failMsg)
 				requireVarsDelivered(t, expanded, body, map[string]string{"HOST_HARDWARE_SERIAL": payload})
@@ -154,7 +155,7 @@ func TestMaybeExpandScriptFleetVariables(t *testing.T) {
 				h := *host
 				h.UUID = payload
 				const body = "echo \"uuid: $FLEET_VAR_HOST_UUID\""
-				expanded, failMsg, err := svc.maybeExpandScriptFleetVariables(ctx, &h, body)
+				expanded, failMsg, err := svc.expandScriptHostValues(ctx, &h, body)
 				require.NoError(t, err)
 				require.Empty(t, failMsg)
 				requireVarsDelivered(t, expanded, body, map[string]string{"HOST_UUID": payload})
@@ -167,7 +168,7 @@ func TestMaybeExpandScriptFleetVariables(t *testing.T) {
 		h := *host
 		h.Platform = "windows"
 		const body = "Write-Output \"$FLEET_VAR_HOST_UUID ${FLEET_VAR_HOST_UUID}\""
-		expanded, failMsg, err := svc.maybeExpandScriptFleetVariables(ctx, &h, body)
+		expanded, failMsg, err := svc.expandScriptHostValues(ctx, &h, body)
 		require.NoError(t, err)
 		require.Empty(t, failMsg)
 		require.Equal(t, "$FLEET_VAR_HOST_UUID = "+variables.PowerShellCharArray("ABC-123")+"\r\n"+body, expanded)
@@ -181,7 +182,7 @@ func TestMaybeExpandScriptFleetVariables(t *testing.T) {
 		h := *host
 		h.Platform = "windows"
 		const body = "param($Foo = \"bar\")\r\nWrite-Output $FLEET_VAR_HOST_UUID\r\n"
-		expanded, failMsg, err := svc.maybeExpandScriptFleetVariables(ctx, &h, body)
+		expanded, failMsg, err := svc.expandScriptHostValues(ctx, &h, body)
 		require.NoError(t, err)
 		require.Empty(t, failMsg)
 		require.Equal(t, "param($Foo = \"bar\")\r\n"+
@@ -193,7 +194,7 @@ func TestMaybeExpandScriptFleetVariables(t *testing.T) {
 		svc, ctx, _ := newSvcAndCtx(fleet.TierPremium)
 		h := *host
 		h.Platform = "windows"
-		expanded, failMsg, err := svc.maybeExpandScriptFleetVariables(ctx, &h,
+		expanded, failMsg, err := svc.expandScriptHostValues(ctx, &h,
 			"param($Foo = $FLEET_VAR_HOST_UUID)\r\nWrite-Output $Foo\r\n")
 		require.NoError(t, err)
 		require.Empty(t, expanded)
@@ -205,7 +206,7 @@ func TestMaybeExpandScriptFleetVariables(t *testing.T) {
 		for _, shebang := range []string{
 			"#!/usr/bin/env python3", "#!/usr/bin/python3", "#!/opt/homebrew/bin/python3.12",
 		} {
-			expanded, failMsg, err := svc.maybeExpandScriptFleetVariables(ctx, host,
+			expanded, failMsg, err := svc.expandScriptHostValues(ctx, host,
 				shebang+"\nprint(\"uuid: $FLEET_VAR_HOST_UUID\")\n")
 			require.NoError(t, err)
 			require.Empty(t, failMsg)
@@ -228,7 +229,7 @@ func TestMaybeExpandScriptFleetVariables(t *testing.T) {
 
 		// map iteration order is unspecified, so a single pass can pass by luck
 		for range 100 {
-			expanded, failMsg, err := svc.maybeExpandScriptFleetVariables(ctx, host, body)
+			expanded, failMsg, err := svc.expandScriptHostValues(ctx, host, body)
 			require.NoError(t, err)
 			require.Empty(t, failMsg)
 			require.Equal(t, want, expanded)
@@ -241,7 +242,7 @@ func TestMaybeExpandScriptFleetVariables(t *testing.T) {
 		u := *scimUser
 		u.Department = &payload
 		mockScimUser(ds, &u)
-		expanded, failMsg, err := svc.maybeExpandScriptFleetVariables(ctx, host,
+		expanded, failMsg, err := svc.expandScriptHostValues(ctx, host,
 			"#!/usr/bin/env python3\nprint(\"$FLEET_VAR_HOST_END_USER_IDP_DEPARTMENT\")\n")
 		require.NoError(t, err)
 		require.Empty(t, failMsg)
@@ -252,17 +253,141 @@ func TestMaybeExpandScriptFleetVariables(t *testing.T) {
 	t.Run("python scripts without variables are unchanged", func(t *testing.T) {
 		svc, ctx, _ := newSvcAndCtx(fleet.TierPremium)
 		const contents = "#!/usr/bin/env python3\nprint(\"hello\")\n"
-		expanded, failMsg, err := svc.maybeExpandScriptFleetVariables(ctx, host, contents)
+		expanded, failMsg, err := svc.expandScriptHostValues(ctx, host, contents)
 		require.NoError(t, err)
 		require.Empty(t, failMsg)
 		require.Equal(t, contents, expanded)
+	})
+
+	t.Run("custom host vitals", func(t *testing.T) {
+		mockVitals := func(ds *mock.Store, vitals ...fleet.HostCustomHostVital) {
+			ds.GetHostCustomHostVitalsFunc = func(ctx context.Context, hostID uint) ([]fleet.HostCustomHostVital, error) {
+				require.Equal(t, host.ID, hostID)
+				return vitals, nil
+			}
+		}
+		vitals := []fleet.HostCustomHostVital{
+			{CustomHostVitalID: 1, Name: "Asset tag", Value: "Cost $100"},
+			{CustomHostVitalID: 12, Name: "Desk", Value: "Desk \"A\" 12"},
+			{CustomHostVitalID: 7, Name: "Owner", Value: "Brayan`s Mac"},
+			{CustomHostVitalID: 9, Name: "Serial tag"},
+		}
+
+		t.Run("values are defined ahead of the body", func(t *testing.T) {
+			svc, ctx, ds := newSvcAndCtx(fleet.TierPremium)
+			mockVitals(ds, vitals...)
+			const body = "#!/bin/sh\necho \"[$FLEET_HOST_VITAL_1]\" \"[${FLEET_HOST_VITAL_12}]\" \"[$FLEET_HOST_VITAL_7]\" $FLEET_VAR_HOST_UUID\n"
+			expanded, failMsg, err := svc.expandScriptHostValues(ctx, host, body)
+			require.NoError(t, err)
+			require.Empty(t, failMsg)
+			requireNamedVarsDelivered(t, expanded, body, map[string]string{
+				"FLEET_HOST_VITAL_1":  "Cost $100",
+				"FLEET_HOST_VITAL_12": "Desk \"A\" 12",
+				"FLEET_HOST_VITAL_7":  "Brayan`s Mac",
+				"FLEET_VAR_HOST_UUID": "ABC-123",
+			})
+		})
+
+		// custom host vitals work on Free; only Fleet variables require Premium
+		t.Run("vitals alone resolve without Premium", func(t *testing.T) {
+			svc, ctx, ds := newSvcAndCtx(fleet.TierFree)
+			mockVitals(ds, vitals...)
+			const body = "echo $FLEET_HOST_VITAL_1\n"
+			expanded, failMsg, err := svc.expandScriptHostValues(ctx, host, body)
+			require.NoError(t, err)
+			require.Empty(t, failMsg)
+			requireNamedVarsDelivered(t, expanded, body, map[string]string{"FLEET_HOST_VITAL_1": "Cost $100"})
+		})
+
+		t.Run("windows hosts get PowerShell assignments", func(t *testing.T) {
+			svc, ctx, ds := newSvcAndCtx(fleet.TierPremium)
+			mockVitals(ds, vitals...)
+			h := *host
+			h.Platform = "windows"
+			const body = "Write-Output \"[$FLEET_HOST_VITAL_1]\""
+			expanded, failMsg, err := svc.expandScriptHostValues(ctx, &h, body)
+			require.NoError(t, err)
+			require.Empty(t, failMsg)
+			require.Equal(t, "$FLEET_HOST_VITAL_1 = "+variables.PowerShellCharArray("Cost $100")+"\r\n"+body, expanded)
+		})
+
+		t.Run("zero-padded references get the value", func(t *testing.T) {
+			svc, ctx, ds := newSvcAndCtx(fleet.TierPremium)
+			mockVitals(ds, vitals...)
+			const body = "echo $FLEET_HOST_VITAL_01 ${FLEET_HOST_VITAL_1}\n"
+			expanded, failMsg, err := svc.expandScriptHostValues(ctx, host, body)
+			require.NoError(t, err)
+			require.Empty(t, failMsg)
+			requireNamedVarsDelivered(t, expanded, body, map[string]string{
+				"FLEET_HOST_VITAL_01": "Cost $100",
+				"FLEET_HOST_VITAL_1":  "Cost $100",
+			})
+
+			expanded, failMsg, err = svc.expandScriptHostValues(ctx, host, "#!/usr/bin/env python3\nprint(\"$FLEET_HOST_VITAL_01\")\n")
+			require.NoError(t, err)
+			require.Empty(t, failMsg)
+			require.Equal(t, "#!/usr/bin/env python3\nprint(\""+variables.PythonEscape("Cost $100")+"\")\n", expanded)
+		})
+
+		t.Run("vitals in a PowerShell param() default fail the script", func(t *testing.T) {
+			svc, ctx, ds := newSvcAndCtx(fleet.TierPremium)
+			mockVitals(ds, vitals...)
+			h := *host
+			h.Platform = "windows"
+			_, failMsg, err := svc.expandScriptHostValues(ctx, &h, "param($Tag = \"$FLEET_HOST_VITAL_1\")\r\nWrite-Output $Tag\r\n")
+			require.NoError(t, err)
+			require.Equal(t, powerShellParamBlockMsg, failMsg)
+		})
+
+		t.Run("python gets escaped values without corrupting longer ids", func(t *testing.T) {
+			svc, ctx, ds := newSvcAndCtx(fleet.TierPremium)
+			mockVitals(ds, vitals...)
+			expanded, failMsg, err := svc.expandScriptHostValues(ctx, host,
+				"#!/usr/bin/env python3\nprint(\"$FLEET_HOST_VITAL_1 ${FLEET_HOST_VITAL_12} $FLEET_VAR_HOST_UUID\")\n")
+			require.NoError(t, err)
+			require.Empty(t, failMsg)
+			require.Equal(t, "#!/usr/bin/env python3\nprint(\""+
+				variables.PythonEscape("Cost $100")+" "+variables.PythonEscape("Desk \"A\" 12")+" "+variables.PythonEscape("ABC-123")+
+				"\")\n", expanded)
+
+			python, err := exec.LookPath("python3")
+			if err != nil {
+				t.Skip("python3 not installed")
+			}
+			out, err := exec.CommandContext(ctx, python, "-c", expanded).Output()
+			require.NoError(t, err)
+			require.Equal(t, "Cost $100 Desk \"A\" 12 ABC-123\n", string(out))
+		})
+
+		t.Run("missing values fail alongside Fleet variable failures", func(t *testing.T) {
+			svc, ctx, ds := newSvcAndCtx(fleet.TierPremium)
+			mockVitals(ds, vitals[0], fleet.HostCustomHostVital{CustomHostVitalID: 12, Name: "Desk"}, vitals[3])
+			mockScimUser(ds, nil)
+			expanded, failMsg, err := svc.expandScriptHostValues(ctx, host,
+				"echo $FLEET_HOST_VITAL_9 $FLEET_HOST_VITAL_1 $FLEET_HOST_VITAL_12 $FLEET_VAR_HOST_END_USER_IDP_USERNAME")
+			require.NoError(t, err)
+			require.Empty(t, expanded)
+			require.Equal(t, []string{
+				"There is no IdP username for this host. Fleet couldn't populate $FLEET_VAR_HOST_END_USER_IDP_USERNAME.",
+				"Couldn't populate the custom host vitals Serial tag ($FLEET_HOST_VITAL_9), Desk ($FLEET_HOST_VITAL_12) because there's no value set for this host.",
+			}, strings.Split(failMsg, "\n"))
+		})
+
+		t.Run("a NUL in a value fails", func(t *testing.T) {
+			svc, ctx, ds := newSvcAndCtx(fleet.TierPremium)
+			mockVitals(ds, fleet.HostCustomHostVital{CustomHostVitalID: 3, Name: "Bad", Value: "a\x00b"})
+			expanded, failMsg, err := svc.expandScriptHostValues(ctx, host, "echo $FLEET_HOST_VITAL_3")
+			require.NoError(t, err)
+			require.Empty(t, expanded)
+			require.Equal(t, "The value for $FLEET_HOST_VITAL_3 contains an invalid character. Fleet couldn't populate it.", failMsg)
+		})
 	})
 
 	t.Run("unknown platform fails instead of guessing an interpreter", func(t *testing.T) {
 		svc, ctx, _ := newSvcAndCtx(fleet.TierPremium)
 		h := *host
 		h.Platform = ""
-		expanded, failMsg, err := svc.maybeExpandScriptFleetVariables(ctx, &h, "echo $FLEET_VAR_HOST_UUID")
+		expanded, failMsg, err := svc.expandScriptHostValues(ctx, &h, "echo $FLEET_VAR_HOST_UUID")
 		require.NoError(t, err)
 		require.Empty(t, expanded)
 		require.Equal(t, noPlatformMsg, failMsg)
@@ -273,7 +398,7 @@ func TestMaybeExpandScriptFleetVariables(t *testing.T) {
 		u := *scimUser
 		u.Department = new("Eng\x00ineering")
 		mockScimUser(ds, &u)
-		expanded, failMsg, err := svc.maybeExpandScriptFleetVariables(ctx, host,
+		expanded, failMsg, err := svc.expandScriptHostValues(ctx, host,
 			"echo $FLEET_VAR_HOST_END_USER_IDP_DEPARTMENT")
 		require.NoError(t, err)
 		require.Empty(t, expanded)
@@ -283,7 +408,7 @@ func TestMaybeExpandScriptFleetVariables(t *testing.T) {
 	t.Run("missing IdP user is a resolution failure", func(t *testing.T) {
 		svc, ctx, ds := newSvcAndCtx(fleet.TierPremium)
 		mockScimUser(ds, nil)
-		expanded, failMsg, err := svc.maybeExpandScriptFleetVariables(ctx, host,
+		expanded, failMsg, err := svc.expandScriptHostValues(ctx, host,
 			"echo $FLEET_VAR_HOST_END_USER_IDP_USERNAME")
 		require.NoError(t, err)
 		require.Empty(t, expanded)
@@ -295,7 +420,7 @@ func TestMaybeExpandScriptFleetVariables(t *testing.T) {
 		u := *scimUser
 		u.ExternalID = nil
 		mockScimUser(ds, &u)
-		expanded, failMsg, err := svc.maybeExpandScriptFleetVariables(ctx, host,
+		expanded, failMsg, err := svc.expandScriptHostValues(ctx, host,
 			"echo $FLEET_VAR_HOST_END_USER_IDP_EXTERNAL_ID")
 		require.NoError(t, err)
 		require.Empty(t, expanded)
@@ -307,7 +432,7 @@ func TestMaybeExpandScriptFleetVariables(t *testing.T) {
 		mockScimUser(ds, nil)
 		h := *host
 		h.HardwareSerial = ""
-		_, failMsg, err := svc.maybeExpandScriptFleetVariables(ctx, &h,
+		_, failMsg, err := svc.expandScriptHostValues(ctx, &h,
 			"echo $FLEET_VAR_HOST_HARDWARE_SERIAL $FLEET_VAR_HOST_END_USER_IDP_USERNAME")
 		require.NoError(t, err)
 		require.Contains(t, failMsg, "There is no hardware serial for this host.")
@@ -318,14 +443,14 @@ func TestMaybeExpandScriptFleetVariables(t *testing.T) {
 	t.Run("unsupported variable names are left untouched", func(t *testing.T) {
 		svc, ctx, _ := newSvcAndCtx(fleet.TierPremium)
 		const body = "echo $FLEET_VAR_SOMETHING_ELSE and $FLEET_VAR_HOST_UUID"
-		expanded, failMsg, err := svc.maybeExpandScriptFleetVariables(ctx, host, body)
+		expanded, failMsg, err := svc.expandScriptHostValues(ctx, host, body)
 		require.NoError(t, err)
 		require.Empty(t, failMsg)
 		requireVarsDelivered(t, expanded, body, map[string]string{"HOST_UUID": "ABC-123"})
 
 		// only unsupported names means no preamble at all, on any interpreter
 		const onlyUnsupported = "#!/usr/bin/env python3\nprint(\"$FLEET_VAR_SOMETHING_ELSE\")\n"
-		expanded, failMsg, err = svc.maybeExpandScriptFleetVariables(ctx, host, onlyUnsupported)
+		expanded, failMsg, err = svc.expandScriptHostValues(ctx, host, onlyUnsupported)
 		require.NoError(t, err)
 		require.Empty(t, failMsg)
 		require.Equal(t, onlyUnsupported, expanded)
@@ -333,13 +458,13 @@ func TestMaybeExpandScriptFleetVariables(t *testing.T) {
 
 	t.Run("variables on free license fail instead of expanding", func(t *testing.T) {
 		svc, ctx, _ := newSvcAndCtx(fleet.TierFree)
-		expanded, failMsg, err := svc.maybeExpandScriptFleetVariables(ctx, host, "echo $FLEET_VAR_HOST_UUID")
+		expanded, failMsg, err := svc.expandScriptHostValues(ctx, host, "echo $FLEET_VAR_HOST_UUID")
 		require.NoError(t, err)
 		require.Empty(t, expanded)
 		require.Contains(t, failMsg, "Fleet Premium license")
 
 		// variable-free content is unaffected on free
-		expanded, failMsg, err = svc.maybeExpandScriptFleetVariables(ctx, host, "echo hello")
+		expanded, failMsg, err = svc.expandScriptHostValues(ctx, host, "echo hello")
 		require.NoError(t, err)
 		require.Empty(t, failMsg)
 		require.Equal(t, "echo hello", expanded)
@@ -382,25 +507,25 @@ func TestMaybeExpandScriptFleetVariables(t *testing.T) {
 			svc, ctx, _, calls := newNDESSvc(t, ndesCA, nil)
 			h := *host
 			h.Platform = "ubuntu"
-			expanded, failMsg, err := svc.maybeExpandScriptFleetVariables(ctx, &h, body)
+			expanded, failMsg, err := svc.expandScriptHostValues(ctx, &h, body)
 			require.NoError(t, err)
 			require.Empty(t, failMsg)
 			requireVarsDelivered(t, expanded, body, map[string]string{"NDES_SCEP_CHALLENGE": challenge})
 
 			h.Platform = "windows"
-			expanded, failMsg, err = svc.maybeExpandScriptFleetVariables(ctx, &h, body)
+			expanded, failMsg, err = svc.expandScriptHostValues(ctx, &h, body)
 			require.NoError(t, err)
 			require.Empty(t, failMsg)
 			require.Equal(t, "$FLEET_VAR_NDES_SCEP_CHALLENGE = "+variables.PowerShellCharArray(challenge)+"\r\n"+body, expanded)
 
 			// a param() block without variables keeps its place ahead of the value
-			expanded, failMsg, err = svc.maybeExpandScriptFleetVariables(ctx, &h, "param($Foo = \"bar\")\r\n"+body)
+			expanded, failMsg, err = svc.expandScriptHostValues(ctx, &h, "param($Foo = \"bar\")\r\n"+body)
 			require.NoError(t, err)
 			require.Empty(t, failMsg)
 			require.Equal(t, "param($Foo = \"bar\")\r\n$FLEET_VAR_NDES_SCEP_CHALLENGE = "+variables.PowerShellCharArray(challenge)+"\r\n"+body, expanded)
 
 			h.Platform = "ubuntu"
-			expanded, failMsg, err = svc.maybeExpandScriptFleetVariables(ctx, &h,
+			expanded, failMsg, err = svc.expandScriptHostValues(ctx, &h,
 				"#!/usr/bin/env python3\nprint(\"$FLEET_VAR_NDES_SCEP_CHALLENGE\")\n")
 			require.NoError(t, err)
 			require.Empty(t, failMsg)
@@ -413,7 +538,7 @@ func TestMaybeExpandScriptFleetVariables(t *testing.T) {
 		t.Run("referenced twice consumes one challenge", func(t *testing.T) {
 			const body = "a=$FLEET_VAR_NDES_SCEP_CHALLENGE\nb=${FLEET_VAR_NDES_SCEP_CHALLENGE}\necho $FLEET_VAR_HOST_UUID"
 			svc, ctx, _, calls := newNDESSvc(t, ndesCA, nil)
-			expanded, failMsg, err := svc.maybeExpandScriptFleetVariables(ctx, host, body)
+			expanded, failMsg, err := svc.expandScriptHostValues(ctx, host, body)
 			require.NoError(t, err)
 			require.Empty(t, failMsg)
 			requireVarsDelivered(t, expanded, body, map[string]string{"NDES_SCEP_CHALLENGE": challenge, "HOST_UUID": "ABC-123"})
@@ -423,7 +548,7 @@ func TestMaybeExpandScriptFleetVariables(t *testing.T) {
 		t.Run("scripts without it never look up the CA", func(t *testing.T) {
 			svc, ctx, _, calls := newNDESSvc(t, ndesCA, nil)
 			for _, contents := range []string{"echo hello", "echo $FLEET_VAR_HOST_UUID", "echo $FLEET_VAR_NDES_SCEP_PROXY_URL"} {
-				_, failMsg, err := svc.maybeExpandScriptFleetVariables(ctx, host, contents)
+				_, failMsg, err := svc.expandScriptHostValues(ctx, host, contents)
 				require.NoError(t, err)
 				require.Empty(t, failMsg)
 			}
@@ -433,14 +558,14 @@ func TestMaybeExpandScriptFleetVariables(t *testing.T) {
 
 		t.Run("NDES not configured", func(t *testing.T) {
 			svc, ctx, ds, calls := newNDESSvc(t, nil, nil)
-			expanded, failMsg, err := svc.maybeExpandScriptFleetVariables(ctx, host, "echo $FLEET_VAR_NDES_SCEP_CHALLENGE")
+			expanded, failMsg, err := svc.expandScriptHostValues(ctx, host, "echo $FLEET_VAR_NDES_SCEP_CHALLENGE")
 			require.NoError(t, err)
 			require.Empty(t, expanded)
 			require.Equal(t, fleet.NDESNotConfiguredMsg, failMsg)
 
 			// accumulates with other failures like any unresolvable variable
 			mockScimUser(ds, nil)
-			_, failMsg, err = svc.maybeExpandScriptFleetVariables(ctx, host,
+			_, failMsg, err = svc.expandScriptHostValues(ctx, host,
 				"echo $FLEET_VAR_NDES_SCEP_CHALLENGE $FLEET_VAR_HOST_END_USER_IDP_USERNAME")
 			require.NoError(t, err)
 			require.ElementsMatch(t, []string{
@@ -454,7 +579,7 @@ func TestMaybeExpandScriptFleetVariables(t *testing.T) {
 		t.Run("challenge failure is a failed run", func(t *testing.T) {
 			challengeErr := scep.NewNDESTransientError("NDES admin URL returned status 503")
 			svc, ctx, _, calls := newNDESSvc(t, ndesCA, challengeErr)
-			expanded, failMsg, err := svc.maybeExpandScriptFleetVariables(ctx, host, "echo $FLEET_VAR_NDES_SCEP_CHALLENGE")
+			expanded, failMsg, err := svc.expandScriptHostValues(ctx, host, "echo $FLEET_VAR_NDES_SCEP_CHALLENGE")
 			require.NoError(t, err)
 			require.Empty(t, expanded)
 			// scripts get the variant that doesn't promise a retry
@@ -465,14 +590,14 @@ func TestMaybeExpandScriptFleetVariables(t *testing.T) {
 		t.Run("no challenge is consumed when the script can't run anyway", func(t *testing.T) {
 			svc, ctx, ds, calls := newNDESSvc(t, ndesCA, nil)
 			mockScimUser(ds, nil)
-			_, failMsg, err := svc.maybeExpandScriptFleetVariables(ctx, host,
+			_, failMsg, err := svc.expandScriptHostValues(ctx, host,
 				"echo $FLEET_VAR_NDES_SCEP_CHALLENGE $FLEET_VAR_HOST_END_USER_IDP_USERNAME")
 			require.NoError(t, err)
 			require.Equal(t, "There is no IdP username for this host. Fleet couldn't populate $FLEET_VAR_HOST_END_USER_IDP_USERNAME.", failMsg)
 
 			h := *host
 			h.Platform = "windows"
-			_, failMsg, err = svc.maybeExpandScriptFleetVariables(ctx, &h,
+			_, failMsg, err = svc.expandScriptHostValues(ctx, &h,
 				"param($Foo = $FLEET_VAR_HOST_UUID)\r\nWrite-Output $FLEET_VAR_NDES_SCEP_CHALLENGE\r\n")
 			require.NoError(t, err)
 			require.Equal(t, powerShellParamBlockMsg, failMsg)
@@ -487,7 +612,7 @@ func TestMaybeExpandScriptFleetVariables(t *testing.T) {
 				cancel()
 				return "", ctx.Err()
 			}
-			_, failMsg, err := svc.maybeExpandScriptFleetVariables(ctx, host, "echo $FLEET_VAR_NDES_SCEP_CHALLENGE")
+			_, failMsg, err := svc.expandScriptHostValues(ctx, host, "echo $FLEET_VAR_NDES_SCEP_CHALLENGE")
 			require.ErrorIs(t, err, context.Canceled)
 			require.Empty(t, failMsg)
 		})
@@ -497,7 +622,7 @@ func TestMaybeExpandScriptFleetVariables(t *testing.T) {
 			ds.GetGroupedCertificateAuthoritiesFunc = func(ctx context.Context, includeSecrets bool) (*fleet.GroupedCertificateAuthorities, error) {
 				return nil, errors.New("db down")
 			}
-			_, failMsg, err := svc.maybeExpandScriptFleetVariables(ctx, host, "echo $FLEET_VAR_NDES_SCEP_CHALLENGE")
+			_, failMsg, err := svc.expandScriptHostValues(ctx, host, "echo $FLEET_VAR_NDES_SCEP_CHALLENGE")
 			require.ErrorContains(t, err, "db down")
 			require.Empty(t, failMsg)
 			require.Zero(t, calls.fetches)
@@ -509,8 +634,19 @@ func TestMaybeExpandScriptFleetVariables(t *testing.T) {
 // the body still carries its tokens, and that no value leaked into the body.
 func requireVarsDelivered(t *testing.T, expanded, wantBody string, vars map[string]string) {
 	t.Helper()
+	named := make(map[string]string, len(vars))
 	for name, value := range vars {
-		require.Contains(t, expanded, "FLEET_VAR_"+name+"="+variables.PosixQuote(value))
+		named[fleet.ServerVarPrefix+name] = value
+	}
+	requireNamedVarsDelivered(t, expanded, wantBody, named)
+}
+
+// requireNamedVarsDelivered is requireVarsDelivered keyed by the full variable
+// name, for custom host vitals.
+func requireNamedVarsDelivered(t *testing.T, expanded, wantBody string, vars map[string]string) {
+	t.Helper()
+	for name, value := range vars {
+		require.Contains(t, expanded, name+"="+variables.PosixQuote(value))
 	}
 	body := stripPreamble(t, expanded)
 	require.Equal(t, wantBody, body)
@@ -560,9 +696,6 @@ func TestGetHostScriptFleetVariables(t *testing.T) {
 			}, nil
 		}
 		ds.ExpandEmbeddedSecretsFunc = func(ctx context.Context, document string) (string, error) {
-			return document, nil
-		}
-		ds.ExpandCustomHostVitalsFunc = func(ctx context.Context, hostID uint, document string) (string, error) {
 			return document, nil
 		}
 		return svc, ctx, ds
@@ -623,8 +756,8 @@ func TestGetHostScriptFleetVariables(t *testing.T) {
 			"custom host vital without a value": {
 				contents: "echo \"[$FLEET_HOST_VITAL_9]\"",
 				setup: func(ds *mock.Store) {
-					ds.ExpandCustomHostVitalsFunc = func(ctx context.Context, hostID uint, document string) (string, error) {
-						return "", &fleet.MissingCustomHostVitalValueError{MissingIDs: []uint{9}, MissingNames: []string{"Serial tag"}}
+					ds.GetHostCustomHostVitalsFunc = func(ctx context.Context, hostID uint) ([]fleet.HostCustomHostVital, error) {
+						return []fleet.HostCustomHostVital{{CustomHostVitalID: 9, Name: "Serial tag"}}, nil
 					}
 				},
 				wantOutput: "Couldn't populate the custom host vital Serial tag ($FLEET_HOST_VITAL_9) because there's no value set for this host.",
@@ -705,10 +838,9 @@ func TestGetSoftwareInstallDetailsFleetVariables(t *testing.T) {
 		svc, ctx := newTestService(t, ds, nil, nil, &TestServerOpts{License: lic, SkipCreateTestUsers: true, SCEPConfigService: scepConfig})
 		ctx = test.HostContext(ctx, host)
 		ds.GetSoftwareInstallDetailsFunc = func(ctx context.Context, executionID string) (*fleet.SoftwareInstallDetails, error) {
-			return details, nil
-		}
-		ds.ExpandCustomHostVitalsFunc = func(ctx context.Context, hostID uint, document string) (string, error) {
-			return document, nil
+			// a copy, since the service expands the scripts in place
+			fetched := *details
+			return &fetched, nil
 		}
 		return svc, ctx, ds
 	}
@@ -800,19 +932,18 @@ func TestGetSoftwareInstallDetailsFleetVariables(t *testing.T) {
 		require.Equal(t, "There is no IdP username for this host. Fleet couldn't populate $FLEET_VAR_HOST_END_USER_IDP_USERNAME.", *savedResult.InstallScriptOutput)
 	})
 
-	t.Run("custom host vital without a value records a failed install", func(t *testing.T) {
+	t.Run("custom host vitals resolve, and a missing value records a failed install", func(t *testing.T) {
 		svc, ctx, ds := newSvcAndCtx(t, &fleet.SoftwareInstallDetails{
 			HostID:            host.ID,
 			ExecutionID:       "install-1",
-			InstallScript:     "install",
+			InstallScript:     "install \"$FLEET_HOST_VITAL_1\"",
 			PostInstallScript: "post \"$FLEET_HOST_VITAL_9\"",
 		}, nil)
-		ds.ExpandCustomHostVitalsFunc = func(ctx context.Context, hostID uint, document string) (string, error) {
-			require.Equal(t, host.ID, hostID)
-			if strings.Contains(document, "$FLEET_HOST_VITAL_9") {
-				return "", &fleet.MissingCustomHostVitalValueError{MissingIDs: []uint{9}, MissingNames: []string{"Serial tag"}}
-			}
-			return document, nil
+		ds.GetHostCustomHostVitalsFunc = func(ctx context.Context, hostID uint) ([]fleet.HostCustomHostVital, error) {
+			return []fleet.HostCustomHostVital{
+				{CustomHostVitalID: 1, Name: "Asset tag", Value: "Cost $100"},
+				{CustomHostVitalID: 9, Name: "Serial tag"},
+			}, nil
 		}
 		ds.GetSoftwareInstallResultsFunc = func(ctx context.Context, installUUID string) (*fleet.HostSoftwareInstallerResult, error) {
 			return &fleet.HostSoftwareInstallerResult{InstallUUID: installUUID, HostID: host.ID, Status: fleet.SoftwareInstallPending}, nil
@@ -832,6 +963,18 @@ func TestGetSoftwareInstallDetailsFleetVariables(t *testing.T) {
 		require.Equal(t, fleet.ExitCodeFleetVarResolutionFailed, *savedResult.InstallScriptExitCode)
 		require.Equal(t, "Couldn't populate the custom host vital Serial tag ($FLEET_HOST_VITAL_9) because there's no value set for this host.",
 			*savedResult.InstallScriptOutput)
+
+		// once the host has a value, every script gets it defined ahead of its body
+		ds.GetHostCustomHostVitalsFunc = func(ctx context.Context, hostID uint) ([]fleet.HostCustomHostVital, error) {
+			return []fleet.HostCustomHostVital{
+				{CustomHostVitalID: 1, Name: "Asset tag", Value: "Cost $100"},
+				{CustomHostVitalID: 9, Name: "Serial tag", Value: "Brayan`s Mac"},
+			}, nil
+		}
+		details, err := svc.GetSoftwareInstallDetails(ctx, "install-1")
+		require.NoError(t, err)
+		requireNamedVarsDelivered(t, details.InstallScript, "install \"$FLEET_HOST_VITAL_1\"", map[string]string{"FLEET_HOST_VITAL_1": "Cost $100"})
+		requireNamedVarsDelivered(t, details.PostInstallScript, "post \"$FLEET_HOST_VITAL_9\"", map[string]string{"FLEET_HOST_VITAL_9": "Brayan`s Mac"})
 	})
 
 	t.Run("already-recorded install failure is not re-recorded", func(t *testing.T) {
