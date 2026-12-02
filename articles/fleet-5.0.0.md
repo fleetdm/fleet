@@ -28,7 +28,7 @@ GitHub issue: [#54907](https://github.com/fleetdm/fleet/issues/54907)
 
 IT admins can now generate any kind of configuration profile right in the Fleet UI. Describe what you want in plain English and get a validated profile for Apple and Windows, including ADMX. Android profiles are [coming soon](https://github.com/fleetdm/fleet/issues/54801). Using your company's approved LLM (BYO AI) is also [coming soon](https://github.com/fleetdm/fleet/issues/51815).
 
-Go to the **Add configuration profile** page and enter a prompt. If you already turned AI features off, the profile builder is off too. To turn AI features off, set `server_settings.ai_features_disabled` to `true` in GitOps. See [AI in Fleet](https://fleetdm.com/guides/ai-in-fleet).
+Go to the **Add configuration profile** page and enter a prompt. If you already [turned AI features off](https://fleetdm.com/guides/ai-in-fleet#turn-off-ai-features), the profile builder is off too.
 
 GitHub issues: [#51813](https://github.com/fleetdm/fleet/issues/51813), [#51979](https://github.com/fleetdm/fleet/issues/51979)
 
