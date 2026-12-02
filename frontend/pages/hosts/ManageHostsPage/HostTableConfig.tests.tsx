@@ -3,7 +3,9 @@ import userEvent from "@testing-library/user-event";
 import React from "react";
 import { Column } from "react-table";
 
+import createMockHost from "__mocks__/hostMock";
 import { IHost } from "interfaces/host";
+import { HostPlatform } from "interfaces/platform";
 import {
   expectTruncationTooltip,
   mockTruncatedTextLayout,
@@ -362,6 +364,43 @@ describe("HostTableConfig - Serial number column", () => {
     });
     expect(screen.getByText("Not supported")).toBeInTheDocument();
     expect(screen.queryByText("IPHONE123")).not.toBeInTheDocument();
+  });
+});
+
+describe("HostTableConfig - Disk space available column", () => {
+  const renderDiskCell = (platform: HostPlatform, gigsAvailable: number) => {
+    const diskColumn = generateAvailableTableHeaders({
+      isFreeTier: false,
+      isOnlyObserver: false,
+    }).find(
+      (h) => (h as Column<IHost>).id === "gigs_disk_space_available"
+    ) as IColumnWithCell;
+    const Cell = diskColumn.Cell as React.ElementType;
+    return render(
+      <Cell
+        cell={{ value: gigsAvailable }}
+        row={{
+          original: createMockHost({
+            platform,
+            gigs_disk_space_available: gigsAvailable,
+            percent_disk_space_available: 0,
+          }),
+        }}
+      />
+    );
+  };
+
+  it.each<HostPlatform>(["chrome", "tvos"])(
+    "shows 'Not supported' for a %s host",
+    (platform) => {
+      renderDiskCell(platform, 0);
+      expect(screen.getByText("Not supported")).toBeInTheDocument();
+    }
+  );
+
+  it("shows 'No data available' for an iPadOS host that hasn't reported yet", () => {
+    renderDiskCell("ipados", 0);
+    expect(screen.getByText("No data available")).toBeInTheDocument();
   });
 });
 

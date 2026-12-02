@@ -627,8 +627,8 @@ func (a ActivityTypeEditedIPadOSMinVersion) ActivityName() string {
 }
 
 type ActivityTypeEditedTvOSMinVersion struct {
-	TeamID         *uint   `json:"team_id" renameto:"fleet_id"`
-	TeamName       *string `json:"team_name" renameto:"fleet_name"`
+	TeamID         *uint   `json:"fleet_id"`
+	TeamName       *string `json:"fleet_name"`
 	MinimumVersion string  `json:"minimum_version"`
 	Deadline       string  `json:"deadline"`
 }
