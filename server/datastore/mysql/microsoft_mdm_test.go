@@ -10217,6 +10217,9 @@ func testUpdateMDMWindowsEnrollmentsHostUUIDLiveHostGuard(t *testing.T, ds *Data
 		updated, err := ds.UpdateMDMWindowsEnrollmentsHostUUID(ctx, attacker.ID, attacker.UUID, device.MDMDeviceID)
 		require.NoError(t, err)
 		require.False(t, updated, "relink to a different host must be refused when the current host is live")
+		ownerID, err := ds.GetWindowsMDMUUIDOwner(ctx, attacker.UUID)
+		require.NoError(t, err)
+		require.Zero(t, ownerID, "a refused link must not claim the UUID")
 
 		// Verify enrollment still belongs to victim.
 		got, err := ds.MDMWindowsGetEnrolledDeviceWithDeviceID(ctx, device.MDMDeviceID)

@@ -2359,8 +2359,8 @@ func (ds *Datastore) UpdateMDMWindowsEnrollmentsHostUUID(ctx context.Context, ho
 		updated = aff > 0
 		// Claim only when the enrollment ends up linked to this host, or an unlinked UUID would lock out the host that has one. Claimed
 		// even when the link is unchanged, so a linked UUID left without an owner gets one on the next osquery check-in. A refused claim
-		// rolls back the link.
-		if updated || slices.Contains(linkedUUIDs, hostUUID) {
+		// rolls back the link. EqualFold matches the case-insensitive collation of host_uuid.
+		if updated || slices.ContainsFunc(linkedUUIDs, func(linked string) bool { return strings.EqualFold(linked, hostUUID) }) {
 			return claimWindowsMDMUUIDOwnerDB(ctx, tx, hostUUID, hostID, windowsMDMOwnerClaimedByLink)
 		}
 		return nil

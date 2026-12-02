@@ -575,7 +575,7 @@ func deleteHosts(ctx context.Context, tx sqlx.ExtContext, hostIDs []uint) error 
 	stmt, args, err := sqlx.In(`
 		SELECT h.id, h.uuid, h.platform, h.team_id, h.osquery_host_id, (
 			SELECT hmuo.host_id FROM host_mdm_uuid_owners hmuo
-			WHERE hmuo.host_uuid = h.uuid AND hmuo.mdm_platform = 'windows' AND h.uuid <> ''
+			WHERE hmuo.host_uuid = h.uuid AND hmuo.mdm_platform = 'windows' AND h.uuid <> '' AND `+windowsMDMOwnerIsLive+`
 		) AS windows_owner_host_id
 		FROM hosts h WHERE h.id IN (?) ORDER BY h.id`, hostIDs)
 	if err != nil {
@@ -2313,14 +2313,14 @@ func recordDeletedWindowsHostFleetsDB(ctx context.Context, tx sqlx.ExtContext, h
 	})
 	for _, key := range keys {
 		// A host that isn't the owner never replaces a recorded fleet, such as the one its owner's deletion recorded.
-		keepMarker := ""
+		fleetValue := "?"
 		if !key.isOwner {
-			keepMarker = " AND deleted_host_team_id IS NULL"
+			fleetValue = "COALESCE(deleted_host_team_id, ?)"
 		}
 		for uuids := range slices.Chunk(uuidsByTeam[key], 5000) {
 			stmt, args, err := sqlx.In(`
-				UPDATE mdm_windows_enrollments SET updated_at = CURRENT_TIMESTAMP, deleted_host_team_id = ?, fleetd_present_at = NULL
-				WHERE host_uuid IN (?)`+keepMarker,
+				UPDATE mdm_windows_enrollments SET updated_at = CURRENT_TIMESTAMP, deleted_host_team_id = `+fleetValue+`, fleetd_present_at = NULL
+				WHERE host_uuid IN (?)`,
 				key.teamID, uuids)
 			if err != nil {
 				return ctxerr.Wrap(ctx, err, "build record of deleted windows hosts' fleets")
@@ -2377,7 +2377,7 @@ func (ds *Datastore) CleanupIncomingHosts(ctx context.Context, now time.Time) ([
 			WHERE h.platform = 'windows' AND h.uuid <> '' AND h.id IN (SELECT id FROM (%s) incoming)
 				AND NOT EXISTS (
 					SELECT 1 FROM host_mdm_uuid_owners hmuo
-					WHERE hmuo.host_uuid = h.uuid AND hmuo.mdm_platform = 'windows' AND hmuo.host_id <> h.id
+					WHERE hmuo.host_uuid = h.uuid AND hmuo.mdm_platform = 'windows' AND hmuo.host_id <> h.id AND `+windowsMDMOwnerIsLive+`
 				)
 			ORDER BY h.id`, selectIDs), now); err != nil {
 			return ctxerr.Wrap(ctx, err, "load incoming windows hosts")

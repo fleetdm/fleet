@@ -2,6 +2,7 @@ package mysql
 
 import (
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -95,6 +96,17 @@ func testWindowsMDMUUIDOwners(t *testing.T, ds *Datastore) {
 		_, err = link(second, clone)
 		requireOwnedByOther(t, err, first)
 		assert.Empty(t, loadDevice(t, clone.MDMDeviceID).HostUUID)
+	})
+
+	t.Run("an unchanged link claims an unowned UUID regardless of case", func(t *testing.T) {
+		host := newHost(strings.ToUpper(uuid.NewString()))
+		device := insertWindowsEnrollment(t, ds, uuid.NewString(), strings.ToLower(host.UUID))
+		execSQL(t, `DELETE FROM host_mdm_uuid_owners WHERE host_uuid = ?`, host.UUID)
+
+		updated, err := link(host, device)
+		require.NoError(t, err)
+		assert.False(t, updated)
+		assert.Equal(t, host.ID, ownerOf(t, host.UUID))
 	})
 
 	t.Run("a fleetd enrollment claims for the enrolling host", func(t *testing.T) {
@@ -243,9 +255,11 @@ func testWindowsMDMUUIDOwners(t *testing.T, ds *Datastore) {
 		assert.Equal(t, new(uint(0)), loadDevice(t, deviceID).DeletedHostTeamID)
 		assert.Zero(t, ownerOf(t, sharedUUID))
 
-		// A host deleted after the owner keeps the fleet the owner's deletion recorded.
+		// A host deleted after the owner keeps the fleet the owner's deletion recorded, and restarts the retention window.
+		execSQL(t, `UPDATE mdm_windows_enrollments SET updated_at = NOW() - INTERVAL 1 DAY WHERE mdm_device_id = ?`, deviceID)
 		require.NoError(t, ds.DeleteHost(ctx, later.ID))
 		assert.Equal(t, new(uint(0)), loadDevice(t, deviceID).DeletedHostTeamID)
+		assert.WithinDuration(t, time.Now(), loadDevice(t, deviceID).UpdatedAt, time.Hour)
 
 		// Deleting the owner is how an admin hands the device to the host that remains.
 		updated, err := ds.UpdateMDMWindowsEnrollmentsHostUUID(ctx, next.ID, next.UUID, deviceID)
@@ -276,5 +290,22 @@ func testWindowsMDMUUIDOwners(t *testing.T, ds *Datastore) {
 		require.Contains(t, removed, incoming.ID)
 		assert.Nil(t, loadDevice(t, incomingDeviceID).DeletedHostTeamID)
 		assert.Equal(t, incomingOwner.ID, ownerOf(t, incomingUUID))
+
+		// An owner whose UUID changed no longer owns the old one, so deleting a host with the old UUID records its fleet.
+		execSQL(t, `UPDATE hosts SET uuid = ? WHERE id = ?`, uuid.NewString(), incomingOwner.ID)
+		formerTeam := newTeam(t)
+		former := newHost(incomingUUID, test.WithTeamID(formerTeam.ID))
+		require.NoError(t, ds.DeleteHost(ctx, former.ID))
+		assert.Equal(t, new(formerTeam.ID), loadDevice(t, incomingDeviceID).DeletedHostTeamID)
+
+		// Nor does it keep incoming-host cleanup from recording the fleet.
+		execSQL(t, `UPDATE mdm_windows_enrollments SET deleted_host_team_id = NULL WHERE mdm_device_id = ?`, incomingDeviceID)
+		incoming = newHost(incomingUUID, test.WithTeamID(formerTeam.ID))
+		execSQL(t, `UPDATE hosts SET hostname = '', osquery_version = '', hardware_serial = '', created_at = NOW() - INTERVAL 1 HOUR
+			WHERE id = ?`, incoming.ID)
+		removed, err = ds.CleanupIncomingHosts(ctx, time.Now())
+		require.NoError(t, err)
+		require.Contains(t, removed, incoming.ID)
+		assert.Equal(t, new(formerTeam.ID), loadDevice(t, incomingDeviceID).DeletedHostTeamID)
 	})
 }
