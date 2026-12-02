@@ -477,7 +477,6 @@ func (svc *Service) validateVPPVersionNamesUnderCollation(ctx context.Context, v
 // validateVPPBatchPayloadPlatform rejects a platform that cannot carry App
 // Store apps and the Fleet agent package, which Fleet manages itself.
 func validateVPPBatchPayloadPlatform(platform fleet.InstallableDevicePlatform, appStoreID string) error {
-	// GitOps doesn't support Microsoft Store apps yet.
 	if !platform.SupportsAppStoreApps() || platform == fleet.WindowsPlatform {
 		return fleet.NewInvalidArgumentError("app_store_apps.platform",
 			fmt.Sprintf("platform must be one of '%s', '%s', '%s', or '%s'", fleet.IOSPlatform, fleet.IPadOSPlatform, fleet.MacOSPlatform, fleet.AndroidPlatform))
