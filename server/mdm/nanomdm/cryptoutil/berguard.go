@@ -12,6 +12,7 @@ var ErrBERTooDeep = errors.New("BER structure exceeds maximum nesting depth")
 // frame describes an open BER constructed-tag container.
 type berFrame struct {
 	indefinite bool
+	hasChild   bool
 	end        int // absolute byte offset where the container's content ends; ignored if indefinite.
 }
 
@@ -36,9 +37,9 @@ func ValidateBERDepth(data []byte, maxDepth int) error {
 			stack = stack[:len(stack)-1]
 		}
 
-		// Inside an indefinite-length frame, two consecutive zero bytes are
-		// the end-of-contents marker and close the frame.
-		if len(stack) > 0 && stack[len(stack)-1].indefinite {
+		// Inside an indefinite-length frame, two consecutive zero bytes are the end-of-contents marker and close the frame. pkcs7's
+		// decoder always reads one child before checking for the marker, so a leading 00 00 is a child there, not a terminator.
+		if len(stack) > 0 && stack[len(stack)-1].indefinite && stack[len(stack)-1].hasChild {
 			if offset+1 < len(data) && data[offset] == 0x00 && data[offset+1] == 0x00 {
 				offset += 2
 				stack = stack[:len(stack)-1]
@@ -49,6 +50,9 @@ func ValidateBERDepth(data []byte, maxDepth int) error {
 		// Parse the tag.
 		if offset >= len(data) {
 			return nil
+		}
+		if len(stack) > 0 {
+			stack[len(stack)-1].hasChild = true
 		}
 		tagByte := data[offset]
 		offset++

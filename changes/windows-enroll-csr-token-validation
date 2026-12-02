@@ -1,1 +1,1 @@
-- Fleet now validates the structure of the certificate signing request token sent during Windows MDM enrollment before parsing it.
+- Improved validation of nested PKCS#7 data received from devices during Windows MDM enrollment, Apple MDM check-in and enrollment, and SCEP requests, so malformed data is rejected before parsing.

@@ -497,23 +497,29 @@ func TestPopulateClientCertValidityAndNotBefore(t *testing.T) {
 }
 
 func TestGetClientCSRRejectsDeepPKCS7Nesting(t *testing.T) {
-	nestedIndefiniteSequences := func(depth int) string {
-		payload := append(bytes.Repeat([]byte{0x30, 0x80}, depth), bytes.Repeat([]byte{0x00, 0x00}, depth)...)
-		return base64.StdEncoding.EncodeToString(payload)
+	nestedIndefiniteSequences := func(depth int) []byte {
+		return append(bytes.Repeat([]byte{0x30, 0x80}, depth), bytes.Repeat([]byte{0x00, 0x00}, depth)...)
+	}
+	// The PKCS7 decoder reads one child before checking for a terminator, so each empty SEQUENCE here nests one level deeper.
+	chainedEmptyIndefiniteSequences := func(depth int) []byte {
+		payload := append(bytes.Repeat([]byte{0x30, 0x80, 0x00, 0x00}, depth), 0x02, 0x01, 0x01)
+		return append(payload, bytes.Repeat([]byte{0x00, 0x00}, depth)...)
 	}
 
 	cases := []struct {
 		name        string
-		depth       int
+		payload     []byte
 		wantTooDeep bool
 	}{
-		{name: "at depth cap reaches the PKCS7 parser", depth: cryptoutil.MaxBERDepth, wantTooDeep: false},
-		{name: "one over depth cap is rejected before parsing", depth: cryptoutil.MaxBERDepth + 1, wantTooDeep: true},
-		{name: "far over depth cap is rejected before parsing", depth: 100_000, wantTooDeep: true},
+		{name: "nested at depth cap reaches the PKCS7 parser", payload: nestedIndefiniteSequences(cryptoutil.MaxBERDepth)},
+		{name: "nested one over depth cap", payload: nestedIndefiniteSequences(cryptoutil.MaxBERDepth + 1), wantTooDeep: true},
+		{name: "nested far over depth cap", payload: nestedIndefiniteSequences(100_000), wantTooDeep: true},
+		{name: "chained empty sequences at depth cap reach the PKCS7 parser", payload: chainedEmptyIndefiniteSequences(cryptoutil.MaxBERDepth)},
+		{name: "chained empty sequences far over depth cap", payload: chainedEmptyIndefiniteSequences(100_000), wantTooDeep: true},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			csr, err := GetClientCSR(nestedIndefiniteSequences(tc.depth), syncml.EnrollReqTypePKCS7)
+			csr, err := GetClientCSR(base64.StdEncoding.EncodeToString(tc.payload), syncml.EnrollReqTypePKCS7)
 			require.Error(t, err)
 			require.Nil(t, csr)
 			require.Equal(t, tc.wantTooDeep, errors.Is(err, cryptoutil.ErrBERTooDeep))

@@ -126,3 +126,32 @@ func TestValidateBERDepth_MixedDefiniteAndIndefinite(t *testing.T) {
 		t.Fatalf("expected ErrBERTooDeep with cap=1, got: %v", err)
 	}
 }
+
+// buildChainedEmptyIndefiniteSequences returns N empty indefinite-length SEQUENCEs followed by an INTEGER and N end-of-contents markers.
+// pkcs7's decoder reads one child before looking for a terminator, so it parses this as N nested levels.
+func buildChainedEmptyIndefiniteSequences(depth int) []byte {
+	out := bytes.Repeat([]byte{0x30, 0x80, 0x00, 0x00}, depth)
+	out = append(out, 0x02, 0x01, 0x01)
+	return append(out, bytes.Repeat(eoc, depth)...)
+}
+
+func TestValidateBERDepth_EmptyIndefiniteSequencesCountAsNested(t *testing.T) {
+	cases := []struct {
+		name        string
+		payload     []byte
+		wantTooDeep bool
+	}{
+		{name: "at cap", payload: buildChainedEmptyIndefiniteSequences(MaxBERDepth), wantTooDeep: false},
+		{name: "one over cap", payload: buildChainedEmptyIndefiniteSequences(MaxBERDepth + 1), wantTooDeep: true},
+		{name: "far over cap", payload: buildChainedEmptyIndefiniteSequences(100_000), wantTooDeep: true},
+		{name: "empty container closed by second marker", payload: []byte{0x30, 0x80, 0x00, 0x00, 0x00, 0x00}, wantTooDeep: false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			err := ValidateBERDepth(tc.payload, MaxBERDepth)
+			if got := errors.Is(err, ErrBERTooDeep); got != tc.wantTooDeep {
+				t.Fatalf("ErrBERTooDeep = %v, want %v (err: %v)", got, tc.wantTooDeep, err)
+			}
+		})
+	}
+}
