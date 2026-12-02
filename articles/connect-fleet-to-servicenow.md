@@ -34,7 +34,7 @@ Until publisher and install date ship, the integration leaves those ServiceNow f
 
 ## How the integration works
 
-In Fleet, head to **Settings > Integrations > Asset management**, select **Add tool**, choose **ServiceNow**, and enter your ServiceNow instance URL and API key. Fleet syncs host vitals every hour.
+In Fleet, head to **Settings > Integrations > Asset management**, select **Add tool**, choose **ServiceNow**, and enter your ServiceNow instance URL and API key, the same way you connect Fleet's other integrations. Fleet syncs host vitals every hour. If a sync fails, Fleet records an activity. Learn more in [Sync schedule and host lifecycle](#sync-schedule-and-host-lifecycle).
 
 Fleet writes every record through ServiceNow's [Identification and Reconciliation Engine (IRE)](https://www.servicenow.com/docs/csh?topicname=identification-reconciliation.html) with **Fleet** as the discovery source. IRE matches Fleet's data to existing configuration items (CIs) instead of creating duplicates. A CI is ServiceNow's record for a computer, software install, or other asset. IRE also lets Fleet run alongside other discovery sources such as SCCM, Intune, or Jamf.
 
@@ -124,7 +124,7 @@ Learn which software Fleet collects on each platform in the [software inventory 
 - **Offline hosts:** **Most recent discovery** (`last_discovered`) stops updating. Use it to find stale CIs.
 - **Deleted hosts:** When a host is deleted from Fleet, Fleet stops updating its CI but doesn't delete it, so your audit history stays intact. Use your normal CMDB process to retire it.
 - **Removed software:** When software is no longer installed, Fleet sets the installation record's `active` field to `false` instead of deleting it.
-
+- **Failed syncs:** If a sync fails, Fleet records a `failed_servicenow_sync` activity in the activity feed with ServiceNow's error response. To avoid noise, Fleet records it once when syncs start failing, not on every hourly run. Fleet records it again only if a sync succeeds and then fails again. Fleet keeps retrying every hour, and the Fleet server logs include details for debugging. To get alerts, [stream activities](https://fleetdm.com/docs/configuration/fleet-server-configuration#activity-enable-audit-log) to your log destination or SIEM.
 
 ## Field mapping reference
 
