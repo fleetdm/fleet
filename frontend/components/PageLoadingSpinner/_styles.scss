@@ -13,7 +13,7 @@
   pointer-events: none;
 
   &--fade {
-    animation: fade-in 200ms ease-out;
+    animation: fade-in 200ms ease-in;
   }
 
   .circular,
