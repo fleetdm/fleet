@@ -35,37 +35,37 @@ This works with Fleet's default automation behavior. Fleet triggers an install w
 
 ### Write the policy queries
 
-Replace the placeholders with the names your hosts report. Find them on the host's **Software** tab or in the [software inventory](https://fleetdm.com/guides/software-inventory-reference).
+The macOS and Windows examples use real prerequisite and app pairs: BasicTeX before TeXShop on macOS, and Git before TortoiseGit on Windows. For your own software, use the names your hosts report. Find them on the host's **Software** tab or in the [software inventory](https://fleetdm.com/guides/software-inventory-reference).
 
-**macOS** uses the `apps` table:
+**macOS** uses the `apps` table for apps. BasicTeX is a package with no app bundle, so its check looks for a file it installs:
 
 ```sql
--- Prerequisite: passes when the prerequisite is installed
-SELECT 1 FROM apps WHERE bundle_identifier = '<PREREQ_BUNDLE_ID>';
+-- BasicTeX: passes when BasicTeX is installed
+SELECT 1 FROM file WHERE path = '/Library/TeX/texbin/pdflatex';
 
--- App: passes when the prerequisite is missing or the app is installed
+-- TeXShop: passes when BasicTeX is missing or TeXShop is installed
 SELECT 1 WHERE NOT EXISTS (
-  SELECT 1 FROM apps WHERE bundle_identifier = '<PREREQ_BUNDLE_ID>'
+  SELECT 1 FROM file WHERE path = '/Library/TeX/texbin/pdflatex'
 ) OR EXISTS (
-  SELECT 1 FROM apps WHERE bundle_identifier = '<APP_BUNDLE_ID>'
+  SELECT 1 FROM apps WHERE bundle_identifier = 'TeXShop'
 );
 ```
 
-If the prerequisite is a package without an app bundle (for example, a command-line runtime), check the `package_receipts` table instead: `SELECT 1 FROM package_receipts WHERE package_id = '<PREREQ_PACKAGE_ID>'`. Use the same check in the app policy's `NOT EXISTS` clause.
+When the prerequisite is an app, check `apps` by `bundle_identifier`, like the TeXShop check. For a package, you can also check the `package_receipts` table by package ID (`SELECT 1 FROM package_receipts WHERE package_id = '<PACKAGE_ID>'`), but a file check is often more reliable. BasicTeX's package ID, for example, changes every year (`org.tug.mactex.basictex2026`).
 
-> **Note:** Until the fix from [osquery#9235](https://github.com/osquery/osquery/pull/9235) ships in fleetd, `package_receipts` may not show a newly installed package until fleetd restarts or the host reboots, so the app won't install until then. Consider checking for a file the prerequisite installs instead: `SELECT 1 FROM file WHERE path = '<PATH_INSTALLED_BY_PREREQUISITE>';`
+> **Note:** Until the fix from [osquery#9235](https://github.com/osquery/osquery/pull/9235) ships in fleetd, `package_receipts` may not show a newly installed package until fleetd restarts or the host reboots, so the app won't install until then.
 
 **Windows** uses the `programs` table:
 
 ```sql
--- Prerequisite
-SELECT 1 FROM programs WHERE name LIKE '<PREREQ_NAME>%' AND publisher = '<PREREQ_PUBLISHER>';
+-- Git
+SELECT 1 FROM programs WHERE name LIKE 'Git%' AND publisher = 'The Git Development Community';
 
--- App
+-- TortoiseGit
 SELECT 1 WHERE NOT EXISTS (
-  SELECT 1 FROM programs WHERE name LIKE '<PREREQ_NAME>%' AND publisher = '<PREREQ_PUBLISHER>'
+  SELECT 1 FROM programs WHERE name LIKE 'Git%' AND publisher = 'The Git Development Community'
 ) OR EXISTS (
-  SELECT 1 FROM programs WHERE name LIKE '<APP_NAME>%'
+  SELECT 1 FROM programs WHERE name LIKE 'TortoiseGit %' AND publisher = 'TortoiseGit'
 );
 ```
 
@@ -91,43 +91,43 @@ SELECT 1 WHERE NOT EXISTS (
 
 1. Add the prerequisite and the app to the same fleet. Go to **Software**, select the fleet, and select **Add software**. Add each item from the **Fleet-maintained**, **App store**, or **Custom package** tab. See [Deploy software](https://fleetdm.com/guides/deploy-software-packages) and [Fleet-maintained apps](https://fleetdm.com/guides/fleet-maintained-apps) for details.
 2. Go to **Policies**, select the same fleet, and select **Add policy**.
-3. Enter the prerequisite's query, select the platform, and select **Save**. Enter a name like "Windows - <Prerequisite> installed" and select **Save** again.
-4. Repeat steps 2 and 3 for the app, using the app's query. Name it like "Windows - <App> installed".
+3. Enter the prerequisite's query, select the platform, and select **Save**. Enter a name like "Windows - Git installed" and select **Save** again.
+4. Repeat steps 2 and 3 for the app, using the app's query. Name it like "Windows - TortoiseGit installed".
 5. On the **Policies** page, find the prerequisite's policy and select its cell in the **Automations** column.
 6. In the **Manage automations** dialog, select **Install software**, choose the prerequisite from the dropdown, and select **Save**.
 7. Repeat steps 5 and 6 for the app's policy, choosing the app.
 
 ### Add the software and policies with GitOps
 
-In `fleets/fleet-name.yml`, add both software items and both policies. This example installs a custom package prerequisite and a Fleet-maintained app on Windows:
+In `fleets/fleet-name.yml`, add both software items and both policies. This example installs BasicTeX as a custom package and TeXShop as a Fleet-maintained app on macOS:
 
 ```yaml
 software:
   packages:
-    - path: ../lib/windows/software/prereq.package.yml
+    - path: ../lib/macos/software/basictex.package.yml
   fleet_maintained_apps:
-    - slug: <app-slug>/windows
+    - slug: texshop/darwin
 
 policies:
-  - name: Windows - <Prerequisite> installed
-    platform: windows
-    description: Checks that <Prerequisite> is installed.
-    resolution: Fleet installs <Prerequisite> automatically.
-    query: "SELECT 1 FROM programs WHERE name LIKE '<PREREQ_NAME>%' AND publisher = '<PREREQ_PUBLISHER>';"
+  - name: macOS - BasicTeX installed
+    platform: darwin
+    description: Checks that BasicTeX is installed.
+    resolution: Fleet installs BasicTeX automatically.
+    query: "SELECT 1 FROM file WHERE path = '/Library/TeX/texbin/pdflatex';"
     install_software:
-      package_path: ../lib/windows/software/prereq.package.yml
-  - name: Windows - <App> installed
-    platform: windows
-    description: Checks that <App> is installed. Passes until <Prerequisite> is installed.
-    resolution: Fleet installs <App> automatically after <Prerequisite> is installed.
+      package_path: ../lib/macos/software/basictex.package.yml
+  - name: macOS - TeXShop installed
+    platform: darwin
+    description: Checks that TeXShop is installed. Passes until BasicTeX is installed.
+    resolution: Fleet installs TeXShop automatically after BasicTeX is installed.
     query: >-
-      SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name LIKE '<PREREQ_NAME>%' AND publisher = '<PREREQ_PUBLISHER>')
-      OR EXISTS (SELECT 1 FROM programs WHERE name LIKE '<APP_NAME>%');
+      SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM file WHERE path = '/Library/TeX/texbin/pdflatex')
+      OR EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'TeXShop');
     install_software:
-      fleet_maintained_app_slug: <app-slug>/windows
+      fleet_maintained_app_slug: texshop/darwin
 ```
 
-Use the same shape on macOS and Linux with the matching `platform` (`darwin` or `linux`) and query. To install an App Store app on macOS, use `install_software.app_store_id` instead. See the [policies reference](https://fleetdm.com/docs/configuration/yaml-files#policies) for every `install_software` option.
+Use the same shape on Windows and Linux with the matching `platform` (`windows` or `linux`) and query. To install an App Store app on macOS, use `install_software.app_store_id` instead. See the [policies reference](https://fleetdm.com/docs/configuration/yaml-files#policies) for every `install_software` option.
 
 On ARM64 Windows hosts, some Fleet-maintained apps use a separate slug (for example, `tortoisegit-arm64/windows`). Check the [app list](https://github.com/fleetdm/fleet/tree/main/ee/maintained-apps/outputs) for the slug that matches your hosts.
 
@@ -148,61 +148,54 @@ Before you write the script:
 
 ### Write the install script
 
-Each script skips the prerequisite if it's already installed and exits with an error if the prerequisite install fails, so Fleet reports the app install as failed.
+Each script installs the prerequisite only if it's missing, then continues into the app's default install script. If the prerequisite install fails, the script exits with an error, so Fleet reports the app install as failed.
 
-**macOS** (`lib/macos/scripts/app-install.sh`):
+**macOS** (`lib/macos/scripts/texshop-install.sh`) installs BasicTeX before TeXShop:
 
 ```sh
 #!/bin/sh
-set -e
 
-PREREQ_URL="https://example.com/prereq.pkg"
-PREREQ_PKG_ID="<PREREQ_PACKAGE_ID>"
-
-if ! pkgutil --pkg-info "$PREREQ_PKG_ID" >/dev/null 2>&1; then
+if [ ! -e /Library/TeX/texbin/pdflatex ]; then
   TMP_DIR="$(mktemp -d)"
-  curl -fsSL "$PREREQ_URL" -o "$TMP_DIR/prereq.pkg"
-  installer -pkg "$TMP_DIR/prereq.pkg" -target /
+  curl -fsSL "https://mirror.ctan.org/systems/mac/mactex/BasicTeX.pkg" -o "$TMP_DIR/BasicTeX.pkg" || exit 1
+  installer -pkg "$TMP_DIR/BasicTeX.pkg" -target / || exit 1
   rm -rf "$TMP_DIR"
 fi
 
-# Replace with the app's default install script
-installer -pkg "$INSTALLER_PATH" -target /
+# Paste TeXShop's default install script below, without its #! line.
 ```
 
-**Windows** (`lib/windows/scripts/app-install.ps1`):
+**Windows** (`lib/windows/scripts/rstudio-install.ps1`) installs R before RStudio:
 
 ```powershell
-$prereqUrl = "https://example.com/prereq.msi"
-$prereqName = "<PREREQ_NAME>*"
-$prereqPublisher = "<PREREQ_PUBLISHER>"
+$rUrl = "https://cloud.r-project.org/bin/windows/base/old/4.6.2/R-4.6.2-win.exe"
 $successCodes = @(0, 3010, 1641)
 
 $uninstallKeys = @(
   "HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*",
   "HKLM:\Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*"
 )
-$prereqInstalled = Get-ItemProperty $uninstallKeys -ErrorAction SilentlyContinue |
-  Where-Object { $_.DisplayName -like $prereqName -and $_.Publisher -eq $prereqPublisher }
+$rInstalled = Get-ItemProperty $uninstallKeys -ErrorAction SilentlyContinue |
+  Where-Object { $_.DisplayName -like "R for Windows *" -and $_.Publisher -eq "R Core Team" }
 
-try {
-  if (-not $prereqInstalled) {
-    $prereqPath = Join-Path $env:TEMP "prereq.msi"
-    Invoke-WebRequest -Uri $prereqUrl -OutFile $prereqPath -UseBasicParsing
-    $prereq = Start-Process msiexec.exe -ArgumentList "/i `"$prereqPath`" /quiet /norestart" -Wait -PassThru
-    Remove-Item $prereqPath -Force
-    if ($successCodes -notcontains $prereq.ExitCode) { Exit $prereq.ExitCode }
+if (-not $rInstalled) {
+  try {
+    $ProgressPreference = "SilentlyContinue"
+    $rPath = Join-Path $env:TEMP "R-win.exe"
+    Invoke-WebRequest -Uri $rUrl -OutFile $rPath -UseBasicParsing
+    $r = Start-Process $rPath -ArgumentList "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART" -Wait -PassThru
+    Remove-Item $rPath -Force
+  } catch {
+    Write-Host "Error installing R: $_"
+    Exit 1
   }
-
-  # Replace with the app's default install script
-  $app = Start-Process msiexec.exe -ArgumentList "/i `"$env:INSTALLER_PATH`" /quiet /norestart" -Wait -PassThru
-  if ($successCodes -contains $app.ExitCode) { Exit 0 }
-  Exit $app.ExitCode
-} catch {
-  Write-Host "Error: $_"
-  Exit 1
+  if ($successCodes -notcontains $r.ExitCode) { Exit $r.ExitCode }
 }
+
+# Paste RStudio's default install script below.
 ```
+
+The URL pins an R version. CRAN keeps every release at its `old/` path, so the URL keeps working. Update it when you want a newer R. RStudio's default script, from its [metadata](https://github.com/fleetdm/fleet/blob/main/ee/maintained-apps/outputs/rstudio/windows.json), stops running RStudio processes, installs with `/S /allusers`, and retries if setup exits with code 2, so paste all of it.
 
 **Linux** (`lib/linux/scripts/app-install.sh`), for a Debian-based host where the prerequisite is in the host's package repositories:
 
@@ -225,7 +218,7 @@ On RPM-based hosts, use `dnf install --assumeyes` for both lines and drop `apt-g
 2. To add a Fleet-maintained app, select the app on the **Fleet-maintained** tab. To add a custom package, select the **Custom package** tab and choose the file.
 3. Select **Advanced options**, replace the contents of the **Install script** field with your script, and select **Add software**.
 4. Go to **Policies**, select the same fleet, and select **Add policy**.
-5. Enter a query that passes when the app is installed, for example `SELECT 1 FROM programs WHERE name LIKE '<APP_NAME>%';` on Windows. Select the platform and select **Save**, then name the policy and select **Save** again.
+5. Enter a query that passes when the app is installed, for example `SELECT 1 FROM programs WHERE name = 'RStudio' AND publisher = 'Posit Software';` on Windows. Select the platform and select **Save**, then name the policy and select **Save** again.
 6. In the **Automations** column, select the policy's cell. In the **Manage automations** dialog, select **Install software**, choose the app from the dropdown, and select **Save**.
 
 To change the script on software you already added, go to the software's details page, select the edit icon next to the package in the **Library** section, and open **Advanced options**.
@@ -237,18 +230,18 @@ Save the script in your repository. For a Fleet-maintained app, set `install_scr
 ```yaml
 software:
   fleet_maintained_apps:
-    - slug: <app-slug>/windows
+    - slug: rstudio/windows
       install_script:
-        path: ../lib/windows/scripts/app-install.ps1
+        path: ../lib/windows/scripts/rstudio-install.ps1
 
 policies:
-  - name: Windows - <App> installed
+  - name: Windows - RStudio installed
     platform: windows
-    description: Checks that <App> is installed.
-    resolution: Fleet installs <Prerequisite> and <App> automatically.
-    query: "SELECT 1 FROM programs WHERE name LIKE '<APP_NAME>%';"
+    description: Checks that RStudio is installed.
+    resolution: Fleet installs R and RStudio automatically.
+    query: "SELECT 1 FROM programs WHERE name = 'RStudio' AND publisher = 'Posit Software';"
     install_software:
-      fleet_maintained_app_slug: <app-slug>/windows
+      fleet_maintained_app_slug: rstudio/windows
 ```
 
 For a custom package, set `install_script.path` in the package YAML file instead:
@@ -285,7 +278,7 @@ The host can't reach the prerequisite's URL. Confirm the URL is reachable from t
 
 **The app installed but the prerequisite didn't (Option 2)**
 
-The script's "already installed" check returned a false positive. Run the check on its own on the host (`pkgutil --pkg-info` on macOS, or the registry lookup on Windows) and tighten the name, publisher, or package ID.
+The script's "already installed" check returned a false positive. Run the check on its own on the host (the file check on macOS, or the registry lookup on Windows) and tighten the path, name, or publisher.
 
 ## Further reading
 
@@ -297,5 +290,5 @@ The script's "already installed" check returned a false positive. Run the check 
 <meta name="authorFullName" value="Kitzy">
 <meta name="authorGitHubUsername" value="kitzy">
 <meta name="category" value="guides">
-<meta name="publishedOn" value="2026-10-20">
+<meta name="publishedOn" value="2026-12-02">
 <meta name="description" value="Install a prerequisite before the app that depends on it on macOS, Windows, and Linux using gated policies or a custom install script.">
