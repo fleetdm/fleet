@@ -137,7 +137,7 @@ func newPBTESPSvc(
 		trace.callOrder = append(trace.callOrder, "cancel-status")
 		return nil
 	}
-	ds.MDMWindowsInsertCommandsForHostFunc = func(ctx context.Context, hostUUIDOrDeviceID string, cmds []*fleet.MDMWindowsCommand) error {
+	ds.MDMWindowsInsertCommandsForEnrollmentFunc = func(ctx context.Context, enrollmentID uint, cmds []*fleet.MDMWindowsCommand) error {
 		trace.callOrder = append(trace.callOrder, "persist")
 		for _, c := range cmds {
 			trace.persistedCmdUUIDs = append(trace.persistedCmdUUIDs, c.CommandUUID)

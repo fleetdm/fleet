@@ -191,10 +191,10 @@ func (ds *Datastore) setMDMWindowsEnrollmentPollScheduleRelaxedDB(ctx context.Co
 // MDMWindowsEnqueuePollScheduleCommand enqueues the DMClient poll-schedule Replace command and records the intended relaxed state for the
 // enrollment in a single transaction.
 func (ds *Datastore) MDMWindowsEnqueuePollScheduleCommand(
-	ctx context.Context, mdmDeviceID string, enrollmentID uint, cmd *fleet.MDMWindowsCommand, relaxed bool,
+	ctx context.Context, enrollmentID uint, cmd *fleet.MDMWindowsCommand, relaxed bool,
 ) error {
 	return ds.withRetryTxx(ctx, func(tx sqlx.ExtContext) error {
-		if err := ds.mdmWindowsInsertCommandForHostsDB(ctx, tx, []string{mdmDeviceID}, cmd); err != nil {
+		if err := ds.mdmWindowsInsertCommandForEnrollmentIDsDB(ctx, tx, []uint{enrollmentID}, cmd); err != nil {
 			return ctxerr.Wrap(ctx, err, "enqueue windows MDM poll schedule command")
 		}
 		if err := ds.setMDMWindowsEnrollmentPollScheduleRelaxedDB(ctx, tx, enrollmentID, relaxed); err != nil {
@@ -1237,13 +1237,13 @@ func (ds *Datastore) MDMWindowsEnqueueCommandAndUpsertHostProfiles(ctx context.C
 	return nil
 }
 
-func (ds *Datastore) MDMWindowsInsertCommandForHosts(ctx context.Context, hostUUIDsOrDeviceIDs []string, cmd *fleet.MDMWindowsCommand) error {
-	if len(hostUUIDsOrDeviceIDs) == 0 {
+func (ds *Datastore) MDMWindowsInsertCommandForHosts(ctx context.Context, hostUUIDs []string, cmd *fleet.MDMWindowsCommand) error {
+	if len(hostUUIDs) == 0 {
 		return nil
 	}
 
 	return ds.withRetryTxx(ctx, func(tx sqlx.ExtContext) error {
-		return ds.mdmWindowsInsertCommandForHostsDB(ctx, tx, hostUUIDsOrDeviceIDs, cmd)
+		return ds.mdmWindowsInsertCommandForHostUUIDsDB(ctx, tx, hostUUIDs, cmd)
 	})
 }
 
@@ -1259,30 +1259,16 @@ func (ds *Datastore) MDMWindowsInsertCommandForHostUUIDs(ctx context.Context, ho
 	})
 }
 
-// MDMWindowsInsertCommandsForHost atomically inserts a batch of Windows MDM commands targeting a single host
-// (identified by host UUID or MDM device ID). All commands are inserted in one transaction: either every row
-// is committed or none. Used by the ESP finalize path so the dropped-response retry safety net can't end up
-// partially written on a transient DB error -- a partial write followed by a fresh-UUID retry would leave
-// orphan rows in the queue.
-//
-// Returns notFound("MDMWindowsEnrolledDevice") if the identifier resolves to zero enrollments. Without this
-// guard, mdmWindowsInsertCommandForEnrollmentIDsDB would still INSERT each row into windows_mdm_commands and
-// return success while leaving the rows targeted at no host -- the ESP finalize would silently drop the
-// retry safety net.
-func (ds *Datastore) MDMWindowsInsertCommandsForHost(ctx context.Context, hostUUIDOrDeviceID string, cmds []*fleet.MDMWindowsCommand) error {
+// MDMWindowsInsertCommandsForEnrollment atomically inserts a batch of Windows MDM commands for one enrollment: either every row is
+// committed or none, so a partial write followed by a fresh-UUID retry can't leave orphan rows in the queue. A missing enrollment
+// fails the queue insert's foreign key and rolls back the batch.
+func (ds *Datastore) MDMWindowsInsertCommandsForEnrollment(ctx context.Context, enrollmentID uint, cmds []*fleet.MDMWindowsCommand) error {
 	if len(cmds) == 0 {
 		return nil
 	}
 	return ds.withRetryTxx(ctx, func(tx sqlx.ExtContext) error {
-		enrollmentIDs, err := ds.getEnrollmentIDsByHostUUIDOrDeviceIDDB(ctx, tx, []string{hostUUIDOrDeviceID})
-		if err != nil {
-			return ctxerr.Wrap(ctx, err, "fetching enrollment IDs for command queue")
-		}
-		if len(enrollmentIDs) == 0 {
-			return ctxerr.Wrap(ctx, notFound("MDMWindowsEnrolledDevice").WithName(hostUUIDOrDeviceID))
-		}
 		for _, cmd := range cmds {
-			if err := ds.mdmWindowsInsertCommandForEnrollmentIDsDB(ctx, tx, enrollmentIDs, cmd); err != nil {
+			if err := ds.mdmWindowsInsertCommandForEnrollmentIDsDB(ctx, tx, []uint{enrollmentID}, cmd); err != nil {
 				return err
 			}
 		}
@@ -1290,19 +1276,8 @@ func (ds *Datastore) MDMWindowsInsertCommandsForHost(ctx context.Context, hostUU
 	})
 }
 
-func (ds *Datastore) mdmWindowsInsertCommandForHostsDB(ctx context.Context, tx sqlx.ExtContext, hostUUIDsOrDeviceIDs []string, cmd *fleet.MDMWindowsCommand) error {
-	// Resolve host UUIDs / device IDs to enrollment IDs using the general-purpose
-	// lookup (supports both host_uuid and mdm_device_id via subquery).
-	enrollmentIDs, err := ds.getEnrollmentIDsByHostUUIDOrDeviceIDDB(ctx, tx, hostUUIDsOrDeviceIDs)
-	if err != nil {
-		return ctxerr.Wrap(ctx, err, "fetching enrollment IDs for command queue")
-	}
-	return ds.mdmWindowsInsertCommandForEnrollmentIDsDB(ctx, tx, enrollmentIDs, cmd)
-}
-
-// mdmWindowsInsertCommandForHostUUIDsDB is the fast path for bulk operations
-// that always have host UUIDs (not device IDs). Uses an indexed batch SELECT
-// instead of per-row subqueries.
+// mdmWindowsInsertCommandForHostUUIDsDB queues the command for each host's latest enrollment. Never resolve a host by mdm_device_id: the
+// enrolling client chooses it, so it can equal another host's UUID.
 func (ds *Datastore) mdmWindowsInsertCommandForHostUUIDsDB(ctx context.Context, tx sqlx.ExtContext, hostUUIDs []string, cmd *fleet.MDMWindowsCommand) error {
 	enrollmentIDs, err := ds.getEnrollmentIDsByHostUUIDDB(ctx, tx, hostUUIDs)
 	if err != nil {
@@ -1382,56 +1357,6 @@ func withoutEmptyWindowsMDMIdentifiers(ids []string) []string {
 		return ids
 	}
 	return slices.DeleteFunc(slices.Clone(ids), isBlankHostUUID)
-}
-
-// getEnrollmentIDsByHostUUIDOrDeviceIDDB resolves each host UUID or MDM device ID to its latest enrollment (by created_at, then id),
-// skipping identifiers that match no enrollment. The result follows the order of the input.
-func (ds *Datastore) getEnrollmentIDsByHostUUIDOrDeviceIDDB(ctx context.Context, tx sqlx.ExtContext, hostUUIDsOrDeviceIDs []string) ([]uint, error) {
-	type enrollmentRow struct {
-		ID          uint      `db:"id"`
-		HostUUID    string    `db:"host_uuid"`
-		MDMDeviceID string    `db:"mdm_device_id"`
-		CreatedAt   time.Time `db:"created_at"`
-	}
-
-	hostUUIDsOrDeviceIDs = withoutEmptyWindowsMDMIdentifiers(hostUUIDsOrDeviceIDs)
-	allIDs := make([]uint, 0, len(hostUUIDsOrDeviceIDs))
-	err := common_mysql.BatchProcessSimple(hostUUIDsOrDeviceIDs, windowsMDMCommandQueueBatchSize, func(batch []string) error {
-		stmt, args, err := sqlx.In(
-			`SELECT id, host_uuid, mdm_device_id, created_at FROM mdm_windows_enrollments WHERE host_uuid IN (?) OR mdm_device_id IN (?)`,
-			batch, batch,
-		)
-		if err != nil {
-			return ctxerr.Wrap(ctx, err, "building enrollment lookup")
-		}
-		var rows []enrollmentRow
-		if err := sqlx.SelectContext(ctx, tx, &rows, stmt, args...); err != nil {
-			return ctxerr.Wrap(ctx, err, "looking up enrollment IDs")
-		}
-
-		latest := make(map[string]enrollmentRow, len(batch))
-		consider := func(key string, row enrollmentRow) {
-			if cur, ok := latest[key]; !ok || row.CreatedAt.After(cur.CreatedAt) ||
-				(row.CreatedAt.Equal(cur.CreatedAt) && row.ID > cur.ID) {
-				latest[key] = row
-			}
-		}
-		// The columns are utf8mb4_unicode_ci, so the match here has to be case-insensitive too.
-		for _, row := range rows {
-			consider(strings.ToLower(row.HostUUID), row)
-			consider(strings.ToLower(row.MDMDeviceID), row)
-		}
-		for _, id := range batch {
-			if row, ok := latest[strings.ToLower(id)]; ok {
-				allIDs = append(allIDs, row.ID)
-			}
-		}
-		return nil
-	})
-	if err != nil {
-		return nil, err
-	}
-	return allIDs, nil
 }
 
 // MDMWindowsGetPendingCommands retrieves all commands awaiting execution for the given enrollment.
@@ -4400,7 +4325,7 @@ func (ds *Datastore) WipeHostViaWindowsMDM(ctx context.Context, host *fleet.Host
 				"Host has pending wipe request. The host will be wiped when it comes online."))
 		}
 
-		if err := ds.mdmWindowsInsertCommandForHostsDB(ctx, tx, []string{host.UUID}, cmd); err != nil {
+		if err := ds.mdmWindowsInsertCommandForHostUUIDsDB(ctx, tx, []string{host.UUID}, cmd); err != nil {
 			return err
 		}
 		if keepWipeRef {
@@ -4641,7 +4566,7 @@ func (ds *Datastore) ResendWindowsMDMCommand(ctx context.Context, mdmDeviceId st
 			return ctxerr.Wrap(ctx, err, "deleting existing command queue entries for old command")
 		}
 
-		if err := ds.mdmWindowsInsertCommandForHostsDB(ctx, tx, []string{mdmDeviceId}, newCmd); err != nil {
+		if err := ds.mdmWindowsInsertCommandForEnrollmentIDsDB(ctx, tx, []uint{enrollment.ID}, newCmd); err != nil {
 			return ctxerr.Wrap(ctx, err, "inserting new windows mdm command for hosts")
 		}
 

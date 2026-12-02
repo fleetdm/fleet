@@ -1538,7 +1538,7 @@ type MDMWindowsGetEnrolledDeviceWithDeviceIDFunc func(ctx context.Context, mdmDe
 
 type MDMWindowsGetEnrolledDeviceWithHardwareIDFunc func(ctx context.Context, mdmHardwareID string) (*fleet.MDMWindowsEnrolledDevice, error)
 
-type MDMWindowsEnqueuePollScheduleCommandFunc func(ctx context.Context, mdmDeviceID string, enrollmentID uint, cmd *fleet.MDMWindowsCommand, relaxed bool) error
+type MDMWindowsEnqueuePollScheduleCommandFunc func(ctx context.Context, enrollmentID uint, cmd *fleet.MDMWindowsCommand, relaxed bool) error
 
 type SetMDMWindowsEnrollmentLoginStatusFunc func(ctx context.Context, enrollmentID uint, status *fleet.WindowsMDMLoginStatus) error
 
@@ -1586,7 +1586,7 @@ type MDMWindowsInsertCommandForHostsFunc func(ctx context.Context, hostUUIDs []s
 
 type MDMWindowsInsertCommandForHostUUIDsFunc func(ctx context.Context, hostUUIDs []string, cmd *fleet.MDMWindowsCommand) error
 
-type MDMWindowsInsertCommandsForHostFunc func(ctx context.Context, hostUUIDOrDeviceID string, cmds []*fleet.MDMWindowsCommand) error
+type MDMWindowsInsertCommandsForEnrollmentFunc func(ctx context.Context, enrollmentID uint, cmds []*fleet.MDMWindowsCommand) error
 
 type MDMWindowsBulkInsertCommandsFunc func(ctx context.Context, cmds []*fleet.MDMWindowsCommand) error
 
@@ -2182,7 +2182,7 @@ type WindowsMDMEnrollSecretUsedByOrbitFunc func(ctx context.Context, enrollmentI
 
 type MintWindowsMDMOneTimeEnrollSecretFunc func(ctx context.Context, enrollmentID uint) error
 
-type QueueWindowsMDMEnrollSecretPushFunc func(ctx context.Context, enrollmentID uint, mdmDeviceID string, pushCmd *fleet.MDMWindowsCommand, installCmd *fleet.MDMWindowsCommand) (bool, error)
+type QueueWindowsMDMEnrollSecretPushFunc func(ctx context.Context, enrollmentID uint, pushCmd *fleet.MDMWindowsCommand, installCmd *fleet.MDMWindowsCommand) (bool, error)
 
 type DeleteUnusedWindowsMDMOneTimeEnrollSecretsFunc func(ctx context.Context, enrollmentID uint) error
 
@@ -5022,8 +5022,8 @@ type DataStore struct {
 	MDMWindowsInsertCommandForHostUUIDsFunc        MDMWindowsInsertCommandForHostUUIDsFunc
 	MDMWindowsInsertCommandForHostUUIDsFuncInvoked bool
 
-	MDMWindowsInsertCommandsForHostFunc        MDMWindowsInsertCommandsForHostFunc
-	MDMWindowsInsertCommandsForHostFuncInvoked bool
+	MDMWindowsInsertCommandsForEnrollmentFunc        MDMWindowsInsertCommandsForEnrollmentFunc
+	MDMWindowsInsertCommandsForEnrollmentFuncInvoked bool
 
 	MDMWindowsBulkInsertCommandsFunc        MDMWindowsBulkInsertCommandsFunc
 	MDMWindowsBulkInsertCommandsFuncInvoked bool
@@ -11962,11 +11962,11 @@ func (s *DataStore) MDMWindowsGetEnrolledDeviceWithHardwareID(ctx context.Contex
 	return s.MDMWindowsGetEnrolledDeviceWithHardwareIDFunc(ctx, mdmHardwareID)
 }
 
-func (s *DataStore) MDMWindowsEnqueuePollScheduleCommand(ctx context.Context, mdmDeviceID string, enrollmentID uint, cmd *fleet.MDMWindowsCommand, relaxed bool) error {
+func (s *DataStore) MDMWindowsEnqueuePollScheduleCommand(ctx context.Context, enrollmentID uint, cmd *fleet.MDMWindowsCommand, relaxed bool) error {
 	s.mu.Lock()
 	s.MDMWindowsEnqueuePollScheduleCommandFuncInvoked = true
 	s.mu.Unlock()
-	return s.MDMWindowsEnqueuePollScheduleCommandFunc(ctx, mdmDeviceID, enrollmentID, cmd, relaxed)
+	return s.MDMWindowsEnqueuePollScheduleCommandFunc(ctx, enrollmentID, cmd, relaxed)
 }
 
 func (s *DataStore) SetMDMWindowsEnrollmentLoginStatus(ctx context.Context, enrollmentID uint, status *fleet.WindowsMDMLoginStatus) error {
@@ -12130,11 +12130,11 @@ func (s *DataStore) MDMWindowsInsertCommandForHostUUIDs(ctx context.Context, hos
 	return s.MDMWindowsInsertCommandForHostUUIDsFunc(ctx, hostUUIDs, cmd)
 }
 
-func (s *DataStore) MDMWindowsInsertCommandsForHost(ctx context.Context, hostUUIDOrDeviceID string, cmds []*fleet.MDMWindowsCommand) error {
+func (s *DataStore) MDMWindowsInsertCommandsForEnrollment(ctx context.Context, enrollmentID uint, cmds []*fleet.MDMWindowsCommand) error {
 	s.mu.Lock()
-	s.MDMWindowsInsertCommandsForHostFuncInvoked = true
+	s.MDMWindowsInsertCommandsForEnrollmentFuncInvoked = true
 	s.mu.Unlock()
-	return s.MDMWindowsInsertCommandsForHostFunc(ctx, hostUUIDOrDeviceID, cmds)
+	return s.MDMWindowsInsertCommandsForEnrollmentFunc(ctx, enrollmentID, cmds)
 }
 
 func (s *DataStore) MDMWindowsBulkInsertCommands(ctx context.Context, cmds []*fleet.MDMWindowsCommand) error {
@@ -14216,11 +14216,11 @@ func (s *DataStore) MintWindowsMDMOneTimeEnrollSecret(ctx context.Context, enrol
 	return s.MintWindowsMDMOneTimeEnrollSecretFunc(ctx, enrollmentID)
 }
 
-func (s *DataStore) QueueWindowsMDMEnrollSecretPush(ctx context.Context, enrollmentID uint, mdmDeviceID string, pushCmd *fleet.MDMWindowsCommand, installCmd *fleet.MDMWindowsCommand) (bool, error) {
+func (s *DataStore) QueueWindowsMDMEnrollSecretPush(ctx context.Context, enrollmentID uint, pushCmd *fleet.MDMWindowsCommand, installCmd *fleet.MDMWindowsCommand) (bool, error) {
 	s.mu.Lock()
 	s.QueueWindowsMDMEnrollSecretPushFuncInvoked = true
 	s.mu.Unlock()
-	return s.QueueWindowsMDMEnrollSecretPushFunc(ctx, enrollmentID, mdmDeviceID, pushCmd, installCmd)
+	return s.QueueWindowsMDMEnrollSecretPushFunc(ctx, enrollmentID, pushCmd, installCmd)
 }
 
 func (s *DataStore) DeleteUnusedWindowsMDMOneTimeEnrollSecrets(ctx context.Context, enrollmentID uint) error {
