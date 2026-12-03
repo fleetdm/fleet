@@ -55,9 +55,12 @@ func (ds *Datastore) ConfirmPendingEmailChange(ctx context.Context, id uint, tok
 	}{}
 
 	err = ds.withRetryTxx(ctx, func(tx sqlx.ExtContext) error {
+		// Locked so a concurrent password change or newer request can't delete the token between this
+		// read and the email update, which would let a revoked change still apply.
 		err := sqlx.GetContext(ctx, tx, &changeRecord, `
 			SELECT id, user_id, token, new_email FROM email_changes
-			WHERE token = ? AND user_id = ? AND NOW(6) < expires_at`,
+			WHERE token = ? AND user_id = ? AND NOW(6) < expires_at
+			FOR UPDATE`,
 			token, id)
 		if err != nil {
 			if err == sql.ErrNoRows {

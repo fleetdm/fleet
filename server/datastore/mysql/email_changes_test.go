@@ -8,6 +8,7 @@ import (
 	"github.com/fleetdm/fleet/v4/server/ptr"
 
 	"github.com/fleetdm/fleet/v4/server/fleet"
+	"github.com/jmoiron/sqlx"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -24,6 +25,7 @@ func TestEmailChanges(t *testing.T) {
 		{"CleanupExpired", testEmailChangesCleanupExpired},
 		{"NewRequestReplacesPending", testEmailChangesNewRequestReplacesPending},
 		{"DeleteForUser", testEmailChangesDeleteForUser},
+		{"ConfirmLosesToConcurrentRevocation", testEmailChangesConfirmLosesToConcurrentRevocation},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -177,4 +179,36 @@ func testEmailChangesDeleteForUser(t *testing.T, ds *Datastore) {
 	newEmail, err := ds.ConfirmPendingEmailChange(ctx, otherUser.ID, "untouched-token")
 	require.NoError(t, err)
 	assert.Equal(t, "untouched-new@example.com", newEmail)
+}
+
+func testEmailChangesConfirmLosesToConcurrentRevocation(t *testing.T, ds *Datastore) {
+	ctx := t.Context()
+	user := newEmailChangeTestUser(t, ds, "raced@example.com")
+	require.NoError(t, ds.PendingEmailChange(ctx, user.ID, "raced-new@example.com", "raced-token"))
+
+	// Revoke without committing, so the confirmation has to wait on the token row.
+	revokeTx, err := ds.writer(ctx).BeginTxx(ctx, nil)
+	require.NoError(t, err)
+	defer func() { _ = revokeTx.Rollback() }()
+	require.NoError(t, deletePendingEmailChanges(ctx, revokeTx, user.ID))
+
+	confirmErr := make(chan error, 1)
+	go func() {
+		_, err := ds.ConfirmPendingEmailChange(ctx, user.ID, "raced-token")
+		confirmErr <- err
+	}()
+	// innodb_trx only refreshes when it hasn't been read for 100ms, so poll slower than that.
+	require.Eventually(t, func() bool {
+		var waiting int
+		err := sqlx.GetContext(ctx, ds.writer(ctx), &waiting, `SELECT COUNT(*) FROM information_schema.innodb_trx WHERE trx_state = 'LOCK WAIT'`)
+		return err == nil && waiting > 0
+	}, 5*time.Second, 250*time.Millisecond)
+
+	require.NoError(t, revokeTx.Commit())
+	err = <-confirmErr
+	require.True(t, fleet.IsNotFound(err), "expected not found, got: %v", err)
+
+	user, err = ds.UserByID(ctx, user.ID)
+	require.NoError(t, err)
+	assert.Equal(t, "raced@example.com", user.Email)
 }

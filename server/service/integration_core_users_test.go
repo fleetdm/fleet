@@ -1590,6 +1590,59 @@ func (s *integrationTestSuite) TestChangeUserEmailTokenLifecycle() {
 			requireEmail(t, user.ID, user.Email)
 		})
 	}
+
+	combinedChanges := []struct {
+		name    string
+		email   string
+		role    string
+		payload func(newEmail string) fleet.UserPayload
+		asAdmin bool
+	}{
+		{
+			name:  "user",
+			email: "lifecycle-combined-self@example.com",
+			role:  fleet.RoleObserver,
+			payload: func(newEmail string) fleet.UserPayload {
+				return fleet.UserPayload{Email: new(newEmail), Password: new(test.GoodPassword), NewPassword: new(test.GoodPassword2)}
+			},
+		},
+		{
+			name:  "admin demoting a global admin",
+			email: "lifecycle-combined-demoted@example.com",
+			role:  fleet.RoleAdmin,
+			payload: func(newEmail string) fleet.UserPayload {
+				return fleet.UserPayload{Email: new(newEmail), NewPassword: new(test.GoodPassword2), GlobalRole: new(fleet.RoleObserver)}
+			},
+			asAdmin: true,
+		},
+	}
+	for _, combined := range combinedChanges {
+		t.Run(combined.name+" changing email and password together gets a working link", func(t *testing.T) {
+			user := newUser(t, combined.email)
+			user.GlobalRole = new(combined.role)
+			require.NoError(t, s.ds.SaveUser(ctx, user))
+			newEmail := "new-" + combined.email
+
+			if combined.asAdmin {
+				s.token = s.getTestAdminToken()
+			} else {
+				s.token = s.getTestToken(user.Email, test.GoodPassword)
+			}
+			var modResp modifyUserResponse
+			s.DoJSON("PATCH", fmt.Sprintf("/api/latest/fleet/users/%d", user.ID), combined.payload(newEmail), http.StatusOK, &modResp)
+
+			var token string
+			mysqltest.ExecAdhocSQL(t, s.ds, func(q sqlx.ExtContext) error {
+				return sqlx.GetContext(ctx, q, &token, `SELECT token FROM email_changes WHERE user_id = ? AND new_email = ?`, user.ID, newEmail)
+			})
+			require.NotEmpty(t, token)
+
+			s.token = s.getTestToken(user.Email, test.GoodPassword2)
+			changeResp := confirmEmailChange(token, http.StatusOK)
+			require.Equal(t, newEmail, changeResp.NewEmail)
+			requireEmail(t, user.ID, newEmail)
+		})
+	}
 }
 
 func (s *integrationTestSuite) TestModifyUser() {

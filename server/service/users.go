@@ -851,9 +851,9 @@ func (svc *Service) ModifyUser(ctx context.Context, userID uint, p fleet.UserPay
 		user.Name = *p.Name
 	}
 
-	if p.Email != nil && *p.Email != user.Email {
-		err = svc.modifyEmailAddress(ctx, user, *p.Email, p.Password)
-		if err != nil {
+	emailChanged := p.Email != nil && *p.Email != user.Email
+	if emailChanged {
+		if err := svc.validateEmailChange(ctx, user, *p.Email, p.Password); err != nil {
 			return nil, err
 		}
 	}
@@ -960,6 +960,13 @@ func (svc *Service) ModifyUser(ctx context.Context, userID uint, p fleet.UserPay
 	}
 	if err != nil {
 		return nil, err
+	}
+
+	// Requested after the password is saved, because a password change deletes pending email changes.
+	if emailChanged {
+		if err := svc.requestEmailChange(ctx, user, *p.Email); err != nil {
+			return nil, err
+		}
 	}
 
 	// Load user again to get team-details like names.
@@ -1329,7 +1336,7 @@ func isAdminOfTheModifiedTeams(currentUser *fleet.User, originalUserTeams, newUs
 	return true
 }
 
-func (svc *Service) modifyEmailAddress(ctx context.Context, user *fleet.User, email string, password *string) error {
+func (svc *Service) validateEmailChange(ctx context.Context, user *fleet.User, email string, password *string) error {
 	// password requirement handled in validation middleware
 	if password != nil {
 		err := user.ValidatePassword(*password)
@@ -1337,29 +1344,33 @@ func (svc *Service) modifyEmailAddress(ctx context.Context, user *fleet.User, em
 			return fleet.NewPermissionError("incorrect password")
 		}
 	}
+
+	switch _, err := svc.ds.UserByEmail(ctx, email); {
+	case err == nil:
+		return ctxerr.Wrap(ctx, newAlreadyExistsError())
+	case errors.Is(err, sql.ErrNoRows):
+		// OK
+	default:
+		return ctxerr.Wrap(ctx, err)
+	}
+
+	switch _, err := svc.ds.InviteByEmail(ctx, email); {
+	case err == nil:
+		return ctxerr.Wrap(ctx, newAlreadyExistsError())
+	case errors.Is(err, sql.ErrNoRows):
+		// OK
+	default:
+		return ctxerr.Wrap(ctx, err)
+	}
+	return nil
+}
+
+func (svc *Service) requestEmailChange(ctx context.Context, user *fleet.User, email string) error {
 	random, err := server.GenerateRandomText(svc.config.App.TokenKeySize)
 	if err != nil {
 		return err
 	}
 	token := base64.URLEncoding.EncodeToString([]byte(random))
-
-	switch _, err = svc.ds.UserByEmail(ctx, email); {
-	case err == nil:
-		return ctxerr.Wrap(ctx, newAlreadyExistsError())
-	case errors.Is(err, sql.ErrNoRows):
-		// OK
-	default:
-		return ctxerr.Wrap(ctx, err)
-	}
-
-	switch _, err = svc.ds.InviteByEmail(ctx, email); {
-	case err == nil:
-		return ctxerr.Wrap(ctx, newAlreadyExistsError())
-	case errors.Is(err, sql.ErrNoRows):
-		// OK
-	default:
-		return ctxerr.Wrap(ctx, err)
-	}
 
 	err = svc.ds.PendingEmailChange(ctx, user.ID, email, token)
 	if err != nil {
