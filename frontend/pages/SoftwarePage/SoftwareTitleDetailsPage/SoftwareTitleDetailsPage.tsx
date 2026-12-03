@@ -9,6 +9,7 @@ import { RouteComponentProps } from "react-router";
 import Button from "components/buttons/Button";
 import MainContent from "components/MainContent";
 import AndroidLatestVersionWithTooltip from "components/MDM/AndroidLatestVersionWithTooltip";
+import MsStoreLatestVersionWithTooltip from "components/MDM/MsStoreLatestVersionWithTooltip";
 import PageDescription from "components/PageDescription";
 import SectionHeader from "components/SectionHeader";
 import Spinner from "components/Spinner";
@@ -518,11 +519,7 @@ const SoftwareTitleDetailsPage = ({
           );
         }
         if (isMsStoreApp(appStore)) {
-          return (
-            <TooltipWrapper tipContent="Fleet installs the latest version available in the Microsoft Store.">
-              Latest
-            </TooltipWrapper>
-          );
+          return <MsStoreLatestVersionWithTooltip />;
         }
         return (
           <TooltipWrapper tipContent={<span>Updated every hour.</span>}>

@@ -259,7 +259,7 @@ export const StatusMessage = ({
     ) : (
       <>
         {" "}
-        ({software_package}) on {formattedHost}
+        {software_package && `(${software_package}) `}on {formattedHost}
         {status === "pending_install"
           ? " when it comes online"
           : displayTimeStamp}
@@ -359,8 +359,12 @@ export const SoftwareInstallDetailsModal = ({
     setShowInstallDetails((prev) => !prev);
   };
 
+  // Microsoft Store installs ride through app_store_app.last_install with an
+  // install_uuid (script-driven); VPP uses command_uuid there (MDM-driven) and
+  // has its own modal. The install_uuid presence is the discriminator.
   const isInstalledByFleet = hostSoftware
-    ? !!hostSoftware.package?.last_install
+    ? !!hostSoftware.package?.last_install ||
+      !!hostSoftware.app_store_app?.last_install?.install_uuid
     : true; // if no hostSoftware passed in, can assume this is the activity feed, meaning this can only refer to a Fleet-handled install
 
   const { data: swInstallResult, isLoading, isError, error } = useQuery<

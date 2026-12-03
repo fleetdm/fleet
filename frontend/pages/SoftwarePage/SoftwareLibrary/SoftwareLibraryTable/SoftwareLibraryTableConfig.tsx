@@ -2,6 +2,7 @@ import React from "react";
 import { InjectedRouter } from "react-router";
 import { CellProps, Column } from "react-table";
 
+import MsStoreLatestVersionWithTooltip from "components/MDM/MsStoreLatestVersionWithTooltip";
 import HeaderCell from "components/TableContainer/DataTable/HeaderCell";
 import SoftwareNameCell from "components/TableContainer/DataTable/SoftwareNameCell";
 import TextCell from "components/TableContainer/DataTable/TextCell";
@@ -167,7 +168,13 @@ const generateTableHeaders = (
       // Use a unique id since we can't use the same accessor twice
       id: "library_version",
       Cell: (cellProps: CellProps<ISoftwareTitle>) => {
-        const version = getLibraryVersion(cellProps.row.original);
+        const softwareTitle = cellProps.row.original;
+        if (isMsStoreApp(softwareTitle.app_store_apps?.[0])) {
+          // Render directly (no TextCell wrap) so the TooltipWrapper's 1px
+          // border-bottom underline isn't clipped by .text-cell { overflow: hidden }.
+          return <MsStoreLatestVersionWithTooltip />;
+        }
+        const version = getLibraryVersion(softwareTitle);
         return <TextCell value={version || "---"} grey={!version} />;
       },
     },

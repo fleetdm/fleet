@@ -314,7 +314,10 @@ const ActivityFeed = ({
               });
         }
         break;
+      // Microsoft Store uninstalls carry the same shape (script_execution_id
+      // for the fleetd-run uninstall script) and open the same modal.
       case ActivityType.UninstalledSoftware:
+      case ActivityType.UninstalledAppStoreApp:
         setPackageUninstallDetails({
           ...details,
           softwareName: getDisplayedSoftwareName(
@@ -327,14 +330,22 @@ const ActivityFeed = ({
         });
         break;
       case ActivityType.InstalledAppStoreApp:
-        // Apple VPP + Android installs. Envelope actor fields ride along so
-        // the modal can render the actor-driven failure copy per Figma.
-        setVppInstallDetails({
-          ...details,
-          actor_full_name,
-          fleet_initiated,
-          activity_created_at: created_at,
-        });
+        // Microsoft Store rides the script-run path (install_uuid set,
+        // command_uuid empty) and belongs in the standard install details
+        // modal. Apple VPP + Android keep command_uuid and get the VPP modal.
+        if (details?.install_uuid) {
+          setPackageInstallDetails({
+            ...details,
+            activity_created_at: created_at,
+          });
+        } else {
+          setVppInstallDetails({
+            ...details,
+            actor_full_name,
+            fleet_initiated,
+            activity_created_at: created_at,
+          });
+        }
         break;
       case ActivityType.EnabledActivityAutomations:
       case ActivityType.EditedActivityAutomations:

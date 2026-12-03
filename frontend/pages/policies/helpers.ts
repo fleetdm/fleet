@@ -5,6 +5,7 @@ import {
   INSTALLABLE_SOURCE_PLATFORM_CONVERSION,
   ISoftwarePackage,
   ISoftwareTitle,
+  isMsStoreApp,
 } from "interfaces/software";
 import { ITeamConfig } from "interfaces/team";
 import { addedFromNow } from "utilities/date_format";
@@ -55,6 +56,10 @@ export const generateSoftwareOptionHelpText = (
       ? ` • ${firstAppStoreApp.version}`
       : "";
     return `macOS (App Store)${version}`;
+  }
+
+  if (isMsStoreApp(firstAppStoreApp)) {
+    return "Windows (Microsoft Store)";
   }
 
   const platform: Platform | null =

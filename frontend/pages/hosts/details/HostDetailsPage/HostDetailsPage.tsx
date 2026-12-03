@@ -1237,7 +1237,10 @@ const HostDetailsPage = ({
             });
           }
           break;
+        // Microsoft Store uninstalls carry the same shape (script_execution_id
+        // for the fleetd-run uninstall script) and open the same modal.
         case "uninstalled_software":
+        case "uninstalled_app_store_app":
           setPackageUninstallDetails({
             ...details,
             softwareName: getDisplayedSoftwareName(
@@ -1250,27 +1253,41 @@ const HostDetailsPage = ({
           });
           break;
         case "installed_app_store_app":
-          setActivityVPPInstallDetails({
-            appName: getDisplayedSoftwareName(
-              details?.software_title,
-              details?.software_display_name
-            ),
-            fleetInstallStatus: (details?.status ||
-              "pending_install") as SoftwareInstallUninstallStatus,
-            commandUuid: details?.command_uuid || "",
-            // FIXME: It seems like the backend is not using the correct display name when it returns
-            // upcoming install activities. As a workaround, we'll prefer the display name from
-            // the host object if it's available.
-            hostDisplayName:
-              host?.display_name || details?.host_display_name || "",
-            platform: details?.host_platform || host?.platform,
-            failureReason: details?.failure_reason,
-            actorFullName: actor_full_name,
-            fleetInitiated: fleet_initiated,
-            selfService: details?.self_service,
-            vppTokenLocation: details?.vpp_token?.location,
-            activityCreatedAt: created_at,
-          });
+          // Microsoft Store installs ride through the script-run path, so they
+          // carry install_uuid instead of command_uuid and belong in the
+          // standard install details modal (which renders pre/install/post
+          // script output). VPP keeps the command_uuid branch for its own
+          // MDM-flavored modal.
+          if (details?.install_uuid) {
+            setPackageInstallDetails({
+              ...details,
+              host_display_name:
+                host?.display_name || details?.host_display_name || "",
+              activity_created_at: created_at,
+            });
+          } else {
+            setActivityVPPInstallDetails({
+              appName: getDisplayedSoftwareName(
+                details?.software_title,
+                details?.software_display_name
+              ),
+              fleetInstallStatus: (details?.status ||
+                "pending_install") as SoftwareInstallUninstallStatus,
+              commandUuid: details?.command_uuid || "",
+              // FIXME: It seems like the backend is not using the correct display name when it returns
+              // upcoming install activities. As a workaround, we'll prefer the display name from
+              // the host object if it's available.
+              hostDisplayName:
+                host?.display_name || details?.host_display_name || "",
+              platform: details?.host_platform || host?.platform,
+              failureReason: details?.failure_reason,
+              actorFullName: actor_full_name,
+              fleetInitiated: fleet_initiated,
+              selfService: details?.self_service,
+              vppTokenLocation: details?.vpp_token?.location,
+              activityCreatedAt: created_at,
+            });
+          }
           break;
         case "installed_certificate":
           setCertificateInstallDetails({

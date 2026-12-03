@@ -800,7 +800,10 @@ const SoftwareSelfService = ({
           details={{
             host_display_name: hostDisplayName,
             install_uuid:
-              selectedHostSWInstallDetails.package?.last_install?.install_uuid,
+              selectedHostSWInstallDetails.package?.last_install
+                ?.install_uuid ||
+              selectedHostSWInstallDetails.app_store_app?.last_install
+                ?.install_uuid,
           }}
           onRetry={onClickInstallAction}
           onCancel={() => setSelectedHostSWInstallDetails(undefined)}

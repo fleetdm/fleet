@@ -4,6 +4,7 @@ import { CellProps, Column } from "react-table";
 
 import { ISWUninstallDetailsParentState } from "components/ActivityDetails/InstallDetails/SoftwareUninstallDetailsModal/SoftwareUninstallDetailsModal";
 import AndroidLatestVersionWithTooltip from "components/MDM/AndroidLatestVersionWithTooltip";
+import MsStoreLatestVersionWithTooltip from "components/MDM/MsStoreLatestVersionWithTooltip";
 import HeaderCell from "components/TableContainer/DataTable/HeaderCell/HeaderCell";
 import SoftwareNameCell from "components/TableContainer/DataTable/SoftwareNameCell";
 import TextCell from "components/TableContainer/DataTable/TextCell";
@@ -14,6 +15,7 @@ import {
   IHostSoftware,
   IVPPHostSoftware,
   isIpadOrIphoneSoftwareSource,
+  isMsStoreApp,
 } from "interfaces/software";
 import VersionCell, {
   VersionsColumnCell,
@@ -202,7 +204,6 @@ export const generateHostSWLibraryTableHeaders = ({
           !!softwareTitle.app_store_app &&
           softwareTitle.source === "android_apps";
 
-        // For Android Play Store apps, we show "Latest" in the UI
         if (isAndroidPlayStoreApp) {
           const androidPlayStoreId =
             cellProps.row.original.app_store_app?.app_store_id;
@@ -216,6 +217,12 @@ export const generateHostSWLibraryTableHeaders = ({
               }
             />
           );
+        }
+
+        if (isMsStoreApp(softwareTitle.app_store_app)) {
+          // Skip TextCell wrapping so the tooltip's 1px border-bottom underline
+          // isn't clipped by .text-cell { overflow: hidden }.
+          return <MsStoreLatestVersionWithTooltip />;
         }
 
         return (
