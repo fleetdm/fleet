@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "6.12.0",
+      "version": "6.12.1",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'com.meetfranz.franz';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.meetfranz.franz' AND version_compare(bundle_short_version, '6.12.0') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.meetfranz.franz' AND version_compare(bundle_short_version, '6.12.1') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'com.meetfranz.franz' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://github.com/meetfranz/franz-6/releases/download/v6.12.0/Franz-arm64.dmg",
+      "installer_url": "https://github.com/meetfranz/franz-6/releases/download/v6.12.1/Franz-arm64.dmg",
       "install_script_ref": "d0491704",
       "uninstall_script_ref": "6d9fd47d",
-      "sha256": "221a8d6af72b836163de4ec81c3cabd8117c492032584a2b17124545052c05ac",
+      "sha256": "70c0d7890fd6d1ba2554e06fbab2b33dff387bad507d8e1f24b12859d0c83bda",
       "default_categories": [
         "Communication"
       ]
