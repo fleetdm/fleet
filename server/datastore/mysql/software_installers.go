@@ -2553,7 +2553,7 @@ FROM upcoming
 
 // vppAppJoin builds the status-join for a VPP app title. When vppAppTeamID is
 // non-nil, it matches the hosts counted in that version's status summary.
-func (ds *Datastore) vppAppJoin(ctx context.Context, appID fleet.VPPAppID, vppAppTeamID *uint, status fleet.SoftwareInstallerStatus) (string, []any, error) {
+func (ds *Datastore) vppAppJoin(ctx context.Context, appID fleet.VPPAppID, vppAppTeamID *uint, globalOrTeamID uint, status fleet.SoftwareInstallerStatus) (string, []any, error) {
 	if vppAppTeamID != nil {
 		// TODO: Update this when VPP supports uninstall, for now we map the generic and uninstall statuses to the install statuses
 		switch status {
@@ -2599,6 +2599,7 @@ FROM (
 	SELECT host_id
 	FROM upcoming_activities ua
 		JOIN vpp_app_upcoming_activities vppua ON ua.id = vppua.upcoming_activity_id
+		JOIN vpp_apps_teams vat ON vat.id = vppua.vpp_app_team_id
 	WHERE
 		%s
 
@@ -2606,16 +2607,18 @@ FROM (
 
 	SELECT host_id
 	FROM host_vpp_software_installs hvsi
+		JOIN vpp_apps_teams vat ON vat.id = hvsi.vpp_app_team_id
 	WHERE
 		hvsi.adam_id = ? AND
 		hvsi.platform = ? AND
+		vat.global_or_team_id = ? AND
 		hvsi.platform = 'android' AND
 		hvsi.verification_at IS NULL AND
 		hvsi.verification_failed_at IS NULL
 	) combined_pending
 ) hss ON hss.host_id = h.id`
 
-		filter := "vppua.adam_id = ? AND vppua.platform = ?"
+		filter := "vppua.adam_id = ? AND vppua.platform = ? AND vat.global_or_team_id = ?"
 		switch status {
 		case fleet.SoftwareInstallPending:
 			filter += " AND ua.activity_type = 'vpp_app_install'"
@@ -2627,7 +2630,7 @@ FROM (
 			// activity type that is associated with the app (i.e. both install and uninstall)
 		}
 
-		return fmt.Sprintf(stmt, filter), []any{appID.AdamID, appID.Platform, appID.AdamID, appID.Platform}, nil
+		return fmt.Sprintf(stmt, filter), []any{appID.AdamID, appID.Platform, globalOrTeamID, appID.AdamID, appID.Platform, globalOrTeamID}, nil
 	}
 
 	// TODO: Update this when VPP supports uninstall so that we map for now we map the generic failed status to the install statuses
@@ -2656,9 +2659,11 @@ FROM (
 		) AS rn
 	FROM
 		host_vpp_software_installs hvsi
+		JOIN vpp_apps_teams vat ON vat.id = hvsi.vpp_app_team_id
 	WHERE
 		hvsi.adam_id = :adam_id
 		AND hvsi.platform = :platform
+		AND vat.global_or_team_id = :global_or_team_id
 		AND hvsi.canceled = 0
 ) ranked
 LEFT JOIN
@@ -2678,9 +2683,11 @@ WHERE
 		FROM
 			upcoming_activities ua
 			JOIN vpp_app_upcoming_activities vaua ON ua.id = vaua.upcoming_activity_id
+			JOIN vpp_apps_teams vat ON vat.id = vaua.vpp_app_team_id
 		WHERE
 			vaua.adam_id = :adam_id
 			AND vaua.platform = :platform
+			AND vat.global_or_team_id = :global_or_team_id
 			AND ua.activity_type = 'vpp_app_install'
 	)
 ) hss ON hss.host_id = h.id
@@ -2690,6 +2697,7 @@ WHERE
 		"status":                    status,
 		"adam_id":                   appID.AdamID,
 		"platform":                  appID.Platform,
+		"global_or_team_id":         globalOrTeamID,
 		"software_status_installed": fleet.SoftwareInstalled,
 		"software_status_failed":    fleet.SoftwareInstallFailed,
 		"software_status_pending":   fleet.SoftwareInstallPending,
