@@ -722,6 +722,9 @@ ${COULD_NOT_GENERATE_SHAPE}`;
           'Beyond the nodes the request names and the nodes those depend on, a node\'s presence in the provided list is not a reason to set it.  A WiFi profile never needs ProfileSource, for one: it defaults to Enterprise.',
           'When one node already does everything the request asks, set that node alone.  Do not add narrower nodes that each cover part of what it already covers: they change nothing, and each one is another setting for a different profile to conflict with.  A request to turn a feature off "completely", "entirely" or "everywhere" is asking for that one node, not for every node that mentions the feature: the nodes for one place the feature shows up -- the lock screen, Windows setup -- are the narrower ones.',
           'Record the minimum OS build and the Windows editions each node applies to in "caveats".  A valid setting aimed at the wrong SKU is a silent no-op, not an error.',
+          ...(isWrittenFromSettings ? [
+            'A note naming each node you set that is marked `deprecated` in the provided list is added to "deliveryNotes" for you, so do not write one.',
+          ] : []),
           // Embedded values.
           ...(isWrittenFromSettings ? [
             'A "wifi" network given only a password is WPA2Personal.  One that names 802.1X, RADIUS, or an EAP method without a WPA version is WPA2Enterprise.  An enterprise network needs its EAP method: when the instructions do not name one, return the "couldNotGenerateProfile" shape and say which are available (PEAP, TLS, TTLS).  No other method can be written here, so for EAP-FAST, EAP-SIM, TTLS with PAP and the like, return the "couldNotGenerateProfile" shape naming the method.  When the instructions give no RADIUS server names or root CA, a note asking for them is added to "deliveryNotes" for you, so do not write one.',
@@ -1029,6 +1032,9 @@ first; name the Policy area too only if the request also asks to allow or block 
 
 Microsoft Defender's settings are split between the Policy CSP's Defender area and the Defender CSP, and
 many of the newer ones exist only in the Defender CSP.  For a request about Defender, name both.
+
+ApplicationManagement's AllowStore is deprecated, and the policy that turns off the Microsoft Store app is
+in ADMX_WindowsStore.  For a request to block or turn off the Store, name ADMX_WindowsStore.
 
 What the sign-in screen shows -- a message or title before sign-in, the last signed-in user's name -- is set
 by interactive logon security options, which are in LocalPoliciesSecurityOptions.

@@ -287,6 +287,18 @@ describe('profile builders', function() {
       assert.ok(_.contains(built.unusableCommands[1], 'The Wi-Fi network "Corp" could not be written'));
     });
 
+    it('notes each deprecated node it writes, once', function() {
+      let built = build([
+        { verb: 'Replace', locURI: './Device/Vendor/MSFT/Policy/Config/ApplicationManagement/AllowStore', data: 0 },
+        { verb: 'Replace', locURI: './User/Vendor/MSFT/Policy/Config/WindowsAI/TurnOffWindowsCopilot', data: 1 },
+        { verb: 'Replace', locURI: './Device/Vendor/MSFT/Policy/Config/Camera/AllowCamera', data: 0 },
+        { verb: 'Replace', locURI: './Device/Vendor/MSFT/Policy/Config/ApplicationManagement/AllowStore', data: 0 },
+      ]);
+      assert.deepStrictEqual(built.unusableCommands, []);
+      assert.deepStrictEqual(built.deliveryNotes, ['Microsoft has deprecated ApplicationManagement/AllowStore and WindowsAI/TurnOffWindowsCopilot, so they may have no effect on current versions of Windows.']);
+      assert.deepStrictEqual(build([{ verb: 'Replace', locURI: './Device/Vendor/MSFT/Policy/Config/Camera/AllowCamera', data: 0 }]).deliveryNotes, []);
+    });
+
   });
 
 

@@ -45,9 +45,10 @@ policy surface, and read the diff before committing.`,
     let LEARN_BASE_URL = 'https://learn.microsoft.com/en-us/windows/client-management/mdm';
 
     // Every node the profile generator's own test cases depend on, plus one from each shape of DDF page
-    // (TenantLockdown's has no MgmtTree wrapper, WiFi's has dynamic nodes in both scopes).  These are the
-    // assertions that were failing before this file existed, so if the parser stops finding any of them it
-    // has regressed in exactly the way that matters, whatever the total node count says.
+    // (TenantLockdown's has no MgmtTree wrapper, WiFi's has dynamic nodes in both scopes), plus two retired
+    // Policy nodes.  These are the assertions that were failing before this file existed, so if the parser
+    // stops finding any of them it has regressed in exactly the way that matters, whatever the total node
+    // count says.
     let NODES_THAT_MUST_PARSE = {
       './Device/Vendor/MSFT/Policy/Config/DeviceLock/DevicePasswordEnabled': {format: 'int'},
       './Device/Vendor/MSFT/Policy/Config/DeviceLock/MinDevicePasswordLength': {format: 'int'},
@@ -70,6 +71,8 @@ policy surface, and read the diff before committing.`,
       './Vendor/MSFT/Firewall/MdmStore/DomainProfile/DefaultInboundAction': {format: 'int'},
       './Vendor/MSFT/Firewall/MdmStore/PublicProfile/AllowLocalIpsecPolicyMerge': {format: 'bool'},
       './Device/Vendor/MSFT/PassportForWork/Biometrics/FacialFeaturesUseEnhancedAntiSpoofing': {format: 'bool'},
+      './Device/Vendor/MSFT/Policy/Config/ApplicationManagement/AllowStore': {format: 'int', deprecated: true},
+      './User/Vendor/MSFT/Policy/Config/WindowsAI/TurnOffWindowsCopilot': {format: 'int', deprecated: true},
     };
 
     // A scrape that half-works is worse than one that fails, because it writes a file that looks fine and
@@ -205,6 +208,8 @@ policy surface, and read the diff before committing.`,
         missing.push(`${expectedLocUri} -- not found at all`);
       } else if(found.format !== NODES_THAT_MUST_PARSE[expectedLocUri].format) {
         missing.push(`${expectedLocUri} -- parsed format "${found.format}", expected "${NODES_THAT_MUST_PARSE[expectedLocUri].format}"`);
+      } else if(NODES_THAT_MUST_PARSE[expectedLocUri].deprecated && !found.deprecated) {
+        missing.push(`${expectedLocUri} -- not parsed as deprecated`);
       }
     }
 
@@ -501,6 +506,13 @@ function parseAreaPage(pageHtml) {
     let lastLocUriCellAt = _.findLastIndex(cells, (cell)=>{ return /^\.\/(?:Device|User)\/Vendor\/MSFT\/Policy\/Config\//.test(cell); });
     let propertiesTableAt = _.indexOf(cells, 'Description framework properties');
     let descriptionCells = (lastLocUriCellAt !== -1 && propertiesTableAt > lastLocUriCellAt) ? cells.slice(lastLocUriCellAt + 1, propertiesTableAt) : [];
+    let description = summarizeDescription(descriptionCells.join(' '));
+
+    // A retired policy carries a note between its heading and its applicability table -- TurnOffWindowsCopilot's
+    // description never says so -- or, for a few, only says it at the start of its description.
+    let firstLocUriCellAt = _.findIndex(cells, (cell)=>{ return /^\.\/(?:Device|User)\/Vendor\/MSFT\/Policy\/Config\//.test(cell); });
+    let hasDeprecationNote = firstLocUriCellAt !== -1 && _.any(cells.slice(0, firstLocUriCellAt), (cell)=>{ return /^This policy is deprecated\b/i.test(cell); });
+    let descriptionSaysDeprecated = /^This policy(?: setting)? (?:is|has been) deprecated\b/i.test(description || '');
 
     // An int node's bounds sit in the properties table as "Allowed Values | Range: | [4-16]" -- capital V,
     // unlike the "Allowed values" heading of the enum table above -- and the label and the bracket are
@@ -514,7 +526,7 @@ function parseAreaPage(pageHtml) {
       area: locUri.split('/')[6],
       name: heading.name,
       locUri,
-      description: summarizeDescription(descriptionCells.join(' ')),
+      description,
       scopes: (deviceScoped.length > 0 ? ['Device'] : []).concat(userScoped.length > 0 ? ['User'] : []),
       format: propertyNamed('Format'),
       accessType: propertyNamed('Access Type'),
@@ -527,6 +539,7 @@ function parseAreaPage(pageHtml) {
       // Ten nodes carry this, all of them passcode policy.  Getting it wrong is a delivery failure rather
       // than a silent no-op, which makes it worth the byte it costs.
       mustBeWrappedInAtomic: _.contains(sectionHtml, 'must be wrapped in an Atomic command'),
+      deprecated: hasDeprecationNote || descriptionSaysDeprecated || undefined,
     });
   }
 
