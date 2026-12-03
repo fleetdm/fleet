@@ -153,7 +153,7 @@ Learn more in the [`auth.require_http_message_signature`](https://fleetdm.com/do
 
 ### Reject certificate renewals from older fleetd
 
-Available in Fleet 5.0.0 or later. Requires the next fleetd release, which isn't out yet.
+Available in Fleet 5.0.0 or later.
 
 fleetd renews its host identity certificate before the certificate expires. The next fleetd release signs each renewal with the new key. After that, you can reject renewals from older fleetd versions. Update every host to the new fleetd first, then set the option:
 
