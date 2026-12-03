@@ -325,8 +325,9 @@ resource "aws_ecs_task_definition" "driver" {
   task_role_arn            = aws_iam_role.task.arn
 
   container_definitions = jsonencode([{
-    name      = "driver"
-    image     = docker_registry_image.driver.name
+    name = "driver"
+    # By digest, so a rebuilt image under the same tag rolls the task.
+    image     = "${docker_registry_image.driver.name}@${docker_registry_image.driver.sha256_digest}"
     essential = true
 
     command = concat(
