@@ -4220,12 +4220,7 @@ This configuration allows Fleet to correctly parse the serial number regardless 
 
 ### microsoft_compliance_partner_windows_trusted_device_id_only
 
-By default, Fleet uses a Windows host's Entra device ID for Microsoft Entra conditional access only if it comes from a source the end user can't fake:
-
-- The device certificate of an Entra joined or hybrid joined host.
-- A device certificate whose device ID matches the one Microsoft issued when the host enrolled to Fleet's MDM through Entra, or the one in the host's Windows Autopilot record.
-
-Fleet doesn't report other hosts to Entra. If Fleet has never reported a host, Entra policies that require a compliant device block it. To also report these hosts, set this option to `false`. See [when to turn it off](#when-to-turn-it-off).
+By default, Fleet reports a Windows host to Microsoft Entra only if it can confirm the host's Entra device ID. Whether it can depends on how the host enrolled to Fleet. [Learn which Windows hosts Fleet reports](https://fleetdm.com/guides/entra-conditional-access-integration#which-windows-hosts-fleet-reports). To also report hosts Fleet can't confirm, set this option to `false`.
 
 Fleet also stops reporting a device ID it already reported if it can no longer trust it. [Learn more](https://fleetdm.com/guides/entra-conditional-access-integration#stopped-reporting-a-device-id).
 
@@ -4233,9 +4228,9 @@ Fleet also stops reporting a device ID it already reported if it can no longer t
 
 #### When to turn it off
 
-Set this option to `false` if your hosts are registered with Entra (**Settings > Accounts > Access work or school > Connect**) but not joined, and Microsoft didn't issue Fleet a device ID for them. Common cases:
+Set this option to `false` if you use conditional access on Windows hosts whose end users connected their work account in **Settings > Accounts > Access work or school**, but Fleet can't confirm their device ID. Common cases:
 
-- **The host enrolled to Fleet's MDM with fleetd instead of through Entra.** This includes hosts set up with a provisioning package or an OEM zero-touch service. It doesn't matter whether the end user connected their work account before or after. The MDM enrollment didn't go through Entra, so Fleet has no device ID from Microsoft to check the certificate against.
+- **The host enrolled by installing fleetd, and the end user connected their work account before or after.** This includes hosts set up with a provisioning package or an OEM zero-touch service. The enrollment didn't go through Entra, so Fleet has no device ID from Microsoft to check against.
 - **The host doesn't use Fleet's MDM.** Hosts with only fleetd installed that are registered with Entra.
 - **The host runs Windows Home.** Windows Home can register with Entra, but it can't join Entra or enroll to an MDM.
 - **The host enrolled to Fleet's MDM through Entra before Fleet 4.94.0.** Fleet started recording the device ID Microsoft issues at enrollment in 4.94.0. Hosts enrolled earlier are reported again after they re-enroll.
