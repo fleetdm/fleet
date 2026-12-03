@@ -662,36 +662,30 @@ func (c MockClient) mockPolicies(teamID *uint) ([]*fleet.Policy, error) {
 		policies = append(
 			policies,
 			&fleet.Policy{
-				PolicyData: fleet.PolicyData{
-					ID:       20,
-					Name:     "Team install policy for first package",
-					Platform: "linux",
-					Type:     fleet.PolicyTypeDynamic,
-				},
+				ID:       20,
+				Name:     "Team install policy for first package",
+				Platform: "linux",
+				Type:     fleet.PolicyTypeDynamic,
 				InstallSoftware: &fleet.PolicySoftwareTitle{
 					SoftwareTitleID:     14,
 					SoftwareInstallerID: new(uint(200)),
 				},
 			},
 			&fleet.Policy{
-				PolicyData: fleet.PolicyData{
-					ID:       21,
-					Name:     "Team install policy for second package",
-					Platform: "linux",
-					Type:     fleet.PolicyTypeDynamic,
-				},
+				ID:       21,
+				Name:     "Team install policy for second package",
+				Platform: "linux",
+				Type:     fleet.PolicyTypeDynamic,
 				InstallSoftware: &fleet.PolicySoftwareTitle{
 					SoftwareTitleID:     14,
 					SoftwareInstallerID: new(uint(201)),
 				},
 			},
 			&fleet.Policy{
-				PolicyData: fleet.PolicyData{
-					ID:       22,
-					Name:     "Team install policy for missing package",
-					Platform: "linux",
-					Type:     fleet.PolicyTypeDynamic,
-				},
+				ID:       22,
+				Name:     "Team install policy for missing package",
+				Platform: "linux",
+				Type:     fleet.PolicyTypeDynamic,
 				InstallSoftware: &fleet.PolicySoftwareTitle{
 					SoftwareTitleID:     14,
 					SoftwareInstallerID: new(uint(999)),
@@ -3577,7 +3571,7 @@ func TestGeneratePolicies(t *testing.T) {
 
 		// a policy pinned to an installer that is not on the title gets the hash placeholder and a note
 		require.Equal(t, "Team install policy for missing package", multiPackagePolicies[2]["name"])
-		missingPackageInstall, ok := multiPackagePolicies[2]["install_software"].(map[string]interface{})
+		missingPackageInstall, ok := multiPackagePolicies[2]["install_software"].(map[string]any)
 		require.True(t, ok)
 		require.Contains(t, missingPackageInstall["hash_sha256"], "___GITOPS_COMMENT_")
 		require.Len(t, cmd.Messages.Notes, 1)
