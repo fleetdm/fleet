@@ -7,10 +7,10 @@
         "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.naotanhaocan.BetterMouse' AND version_compare(bundle_short_version, '1.7') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'com.naotanhaocan.BetterMouse' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://better-mouse.com/wp-content/uploads/BetterMouse.1.7.9092.zip",
+      "installer_url": "https://better-mouse.com/wp-content/uploads/BetterMouse.1.7.9171.zip",
       "install_script_ref": "07b0705d",
       "uninstall_script_ref": "f84add96",
-      "sha256": "3fdad25aa5f68c091f33d708158f468a4f93dc24020ad586ddc6741a43efddce",
+      "sha256": "25fbb46bc0954fadcd44ab22af3d78dd8fd4c54d17001b3e9b181a60b8519650",
       "default_categories": [
         "Productivity"
       ]

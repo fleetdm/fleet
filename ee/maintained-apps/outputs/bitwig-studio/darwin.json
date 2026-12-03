@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "6.1.7",
+      "version": "6.1.10",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'com.bitwig.studio';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.bitwig.studio' AND version_compare(bundle_short_version, '6.1.7') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.bitwig.studio' AND version_compare(bundle_short_version, '6.1.10') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'com.bitwig.studio' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://www.bitwig.com/dl/Bitwig%20Studio/6.1.7/installer_mac",
+      "installer_url": "https://www.bitwig.com/dl/Bitwig%20Studio/6.1.10/installer_mac",
       "install_script_ref": "bb4d1567",
       "uninstall_script_ref": "662efa7d",
-      "sha256": "a02c24432010b64ab2408e5798dc5ec4c38a8f32ddb0859a1e2d808831dbda00",
+      "sha256": "e7d3a971cac3446774bcde8bba8074f92861ac6f14eb0189b55ecd8ff3624a8e",
       "default_categories": [
         "Productivity"
       ]

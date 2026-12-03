@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "1.9.2",
+      "version": "1.9.3",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'me.kopiro.soundanchor';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'me.kopiro.soundanchor' AND version_compare(bundle_short_version, '1.9.2') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'me.kopiro.soundanchor' AND version_compare(bundle_short_version, '1.9.3') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'me.kopiro.soundanchor' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://cdn.kopiro.me/soundanchor/soundanchor-1.9.2.dmg",
+      "installer_url": "https://cdn.kopiro.me/soundanchor/soundanchor-1.9.3.dmg",
       "install_script_ref": "f11fc3e0",
       "uninstall_script_ref": "2fe222fc",
-      "sha256": "2fc13d93771633323d33ab95643577d9ae3508613b69311935d383db49de8676",
+      "sha256": "11bf695e639e06770d5fdf41947f771345263014d29f4961c3b2ea961adb6fe9",
       "default_categories": [
         "Utilities"
       ]
