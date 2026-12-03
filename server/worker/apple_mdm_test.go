@@ -54,6 +54,9 @@ type mockVPPInstaller struct {
 	installedApps       []*fleet.VPPApp
 	appInstallResponses map[string]installAppResponse
 	checkErr            error
+	// queueInDatastore queues the install as an upcoming activity, as the service does, so that
+	// activation (and the nano command it enqueues) is exercised.
+	queueInDatastore bool
 }
 
 func (m *mockVPPInstaller) CheckCanInstallVPPApps(ctx context.Context, appleDevice bool, host *fleet.Host) error {
@@ -86,7 +89,9 @@ func (m *mockVPPInstaller) InstallVPPAppPostValidation(ctx context.Context, host
 	resp, ok := m.appInstallResponses[vppApp.AdamID]
 	require.True(m.t, ok)
 	m.installedApps = append(m.installedApps, vppApp)
-	if resp.Error == nil {
+	if resp.Error == nil && m.queueInDatastore {
+		require.NoError(m.t, m.ds.InsertHostVPPSoftwareInstall(ctx, host.ID, vppApp.VPPAppID, resp.CommandUUID, "", opts))
+	} else if resp.Error == nil {
 		mysqltest.ExecAdhocSQL(m.t, m.ds, func(q sqlx.ExtContext) error {
 			_, err := q.ExecContext(ctx, `
           INSERT INTO nano_commands (command_uuid, request_type, command)
@@ -2403,8 +2408,7 @@ func TestAppleMDMAppStoreAppsDuringMigration(t *testing.T) {
 		return app
 	}
 
-	run := func(ctx context.Context, t *testing.T, h *fleet.Host, teamID *uint, fromMDMMigration bool, responses map[string]installAppResponse) (*mockVPPInstaller, *fleet.Job) {
-		vppInstaller := &mockVPPInstaller{t: t, ds: ds, appInstallResponses: responses}
+	runWith := func(ctx context.Context, t *testing.T, h *fleet.Host, teamID *uint, fromMDMMigration bool, vppInstaller *mockVPPInstaller) (*mockVPPInstaller, *fleet.Job) {
 		w := NewWorker(ds, log)
 		w.Register(&AppleMDM{
 			Datastore:    ds,
@@ -2426,6 +2430,9 @@ func TestAppleMDMAppStoreAppsDuringMigration(t *testing.T) {
 		}
 		require.NotNil(t, releaseJob)
 		return vppInstaller, releaseJob
+	}
+	run := func(ctx context.Context, t *testing.T, h *fleet.Host, teamID *uint, fromMDMMigration bool, responses map[string]installAppResponse) (*mockVPPInstaller, *fleet.Job) {
+		return runWith(ctx, t, h, teamID, fromMDMMigration, &mockVPPInstaller{t: t, ds: ds, appInstallResponses: responses})
 	}
 
 	installedAdamIDs := func(m *mockVPPInstaller) []string {
@@ -2463,6 +2470,30 @@ func TestAppleMDMAppStoreAppsDuringMigration(t *testing.T) {
 		}
 		for _, resp := range responses {
 			require.Contains(t, string(*releaseJob.Args), resp.CommandUUID)
+		}
+	})
+
+	t.Run("sends every setup app to the device at once", func(t *testing.T) {
+		mysqltest.SetTestABMAssets(t, ds, testOrgName)
+		test.CreateInsertGlobalVPPToken(t, ds)
+		defer mysqltest.TruncateTables(t, ds)
+
+		h := createEnrolledAppleHost(t, ds, 1, nil, true, "darwin")
+		responses := map[string]installAppResponse{}
+		for _, adamID := range []string{"mac-setup-a", "mac-setup-b", "mac-setup-c"} {
+			insertApp(t, nil, adamID, fleet.MacOSPlatform, true)
+			responses[adamID] = installAppResponse{CommandUUID: uuid.NewString()}
+		}
+		runWith(premiumCtx, t, h, nil, true, &mockVPPInstaller{t: t, ds: ds, appInstallResponses: responses, queueInDatastore: true})
+
+		// None of the installs has reported back, yet all of them are queued for the device.
+		var queued []string
+		mysqltest.ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+			return sqlx.SelectContext(t.Context(), q, &queued,
+				`SELECT command_uuid FROM nano_enrollment_queue WHERE id = ? AND active = 1`, h.UUID)
+		})
+		for adamID, resp := range responses {
+			require.Contains(t, queued, resp.CommandUUID, adamID)
 		}
 	})
 

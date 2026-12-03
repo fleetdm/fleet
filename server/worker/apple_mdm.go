@@ -827,13 +827,22 @@ func (a *AppleMDM) installSetupExperienceAppStoreAppsForMigration(ctx context.Co
 		}
 		seen[app.AdamID] = struct{}{}
 
-		cmdUUID, err := a.installSoftwareFromVPP(ctx, host, &fleet.VPPApp{VPPAppTeam: app}, true, fleet.HostSoftwareInstallOptions{ForSetupExperience: true})
+		// Activated one by one, only the first is sent until it reports back, which can be after the
+		// release fallback; queue them all and activate them as one batch below.
+		opts := fleet.HostSoftwareInstallOptions{ForSetupExperience: true, DeferActivation: true}
+		cmdUUID, err := a.installSoftwareFromVPP(ctx, host, &fleet.VPPApp{VPPAppTeam: app}, true, opts)
 		if err != nil {
 			a.Log.ErrorContext(ctx, "failed to send App Store app install during MDM migration",
 				"host_uuid", hostUUID, "adam_id", app.AdamID, "err", err)
 			continue
 		}
 		cmdUUIDs = append(cmdUUIDs, cmdUUID)
+	}
+
+	if len(cmdUUIDs) > 0 {
+		if err := a.Datastore.ActivateNextUpcomingActivityForHost(ctx, host.ID, ""); err != nil {
+			return nil, ctxerr.Wrap(ctx, err, "activating App Store app installs during MDM migration")
+		}
 	}
 	return cmdUUIDs, nil
 }
