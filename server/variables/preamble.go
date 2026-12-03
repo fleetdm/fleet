@@ -52,8 +52,8 @@ func PowerShellCharArray(value string) string {
 	return b.String()
 }
 
-// Preamble builds the assignments defining vars, keyed by name without the
-// FLEET_VAR_ prefix. Output is ordered by name.
+// Preamble builds the assignments defining vars, keyed by the full variable
+// name (e.g. FLEET_VAR_HOST_UUID). Output is ordered by name.
 func Preamble(vars map[string]string, dialect Dialect) string {
 	if len(vars) == 0 || dialect == DialectPython {
 		return ""
@@ -67,7 +67,7 @@ func Preamble(vars map[string]string, dialect Dialect) string {
 	var b strings.Builder
 	if dialect == DialectPowerShell {
 		for _, name := range names {
-			b.WriteString("$FLEET_VAR_")
+			b.WriteByte('$')
 			b.WriteString(name)
 			b.WriteString(" = ")
 			b.WriteString(PowerShellCharArray(vars[name]))
@@ -80,7 +80,7 @@ func Preamble(vars map[string]string, dialect Dialect) string {
 	b.WriteString("__fleet_lc=${LC_ALL-}; __fleet_lg=${LANG-}; LC_ALL=C; LANG=C\n")
 	b.WriteString("export")
 	for _, name := range names {
-		b.WriteString(" FLEET_VAR_")
+		b.WriteByte(' ')
 		b.WriteString(name)
 		b.WriteByte('=')
 		b.WriteString(PosixQuote(vars[name]))
@@ -176,7 +176,7 @@ func powerShellPreamblePos(contents string) (int, error) {
 			if hasKeyword(trimmed, "param") {
 				n, ok := skipParamBlock(trimmed)
 				// a default can't use a variable the preamble defines below it
-				if !ok || strings.Contains(trimmed[:n], "$FLEET_VAR_") {
+				if !ok || referencesPreambleVariable(trimmed[:n]) {
 					return 0, ErrPowerShellLeadingParamBlock
 				}
 				return startOfNextLine(contents, pos+n), nil
@@ -184,6 +184,15 @@ func powerShellPreamblePos(contents string) (int, error) {
 			return insert, nil
 		}
 	}
+}
+
+func referencesPreambleVariable(s string) bool {
+	for _, prefix := range []string{"FLEET_VAR_", "FLEET_HOST_VITAL_"} {
+		if strings.Contains(s, "$"+prefix) || strings.Contains(s, "${"+prefix) {
+			return true
+		}
+	}
+	return false
 }
 
 // startOfNextLine advances past the rest of the line at i.

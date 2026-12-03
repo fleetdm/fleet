@@ -718,9 +718,9 @@ ${COULD_NOT_GENERATE_SHAPE}`;
             'Use Replace for Policy CSP leaf nodes that hold a value.  Reserve Add for nodes that do not exist until you create them, such as ADMXInstall, certificate installs, and WiFi or VPN profile instances.  A WiFi profile instance is created by the Add of its WlanXml leaf -- never Add the WiFi/Profile/{SSID} node on its own.  When a node\'s AccessType permits both, choose Replace, because the profile may reach a host where the value is already set and Add can fail there.',
           ]),
           'Only use an Add or Replace verb on a node whose AccessType permits it.  Roughly 500 leaf nodes accept only Get, and a Replace against one is accepted, deploys, and then fails on the device.',
-          'Include the nodes the requested setting depends on.  DeviceLock/MinDevicePasswordLength has no effect unless DeviceLock/DevicePasswordEnabled is also set.',
+          'Include the nodes the requested setting depends on.  DeviceLock/MaxInactivityTimeDeviceLock has no effect unless DeviceLock/DevicePasswordEnabled is also set.',
           'Beyond the nodes the request names and the nodes those depend on, a node\'s presence in the provided list is not a reason to set it.  A WiFi profile never needs ProfileSource, for one: it defaults to Enterprise.',
-          'When one node already does everything the request asks, set that node alone.  Do not add narrower nodes that each cover part of what it already covers: they change nothing, and each one is another setting for a different profile to conflict with.',
+          'When one node already does everything the request asks, set that node alone.  Do not add narrower nodes that each cover part of what it already covers: they change nothing, and each one is another setting for a different profile to conflict with.  A request to turn a feature off "completely", "entirely" or "everywhere" is asking for that one node, not for every node that mentions the feature: the nodes for one place the feature shows up -- the lock screen, Windows setup -- are the narrower ones.',
           'Record the minimum OS build and the Windows editions each node applies to in "caveats".  A valid setting aimed at the wrong SKU is a silent no-op, not an error.',
           // Embedded values.
           ...(isWrittenFromSettings ? [
@@ -747,6 +747,10 @@ ${COULD_NOT_GENERATE_SHAPE}`;
           'A key that stops users changing a setting (an allow*Modification key) leaves the setting in whatever state it is already in.  When the request is to turn that setting on or off and the lock is the only documented key for it, generate the lock and say in "deliveryNotes" that it does not change the current state, naming what does (a script, launchctl, systemsetup).  Hiding a whole System Settings pane with DisabledSystemSettings is not a lock on one setting, so never use it to stand in for one.',
           // Third-party payloads.
           'If this is an attempt to change a third-party application\'s settings, use that application\'s preference domain -- com.google.Chrome, us.zoom.config and its keys must come from the ProfileManifests reference.',
+          // Only when the model is given the PPPC payload.  None provided means it was given the whole schema.
+          ...(applePayloadTypesProvided.length === 0 || _.contains(applePayloadTypesProvided, 'com.apple.TCC.configuration-profile-policy') ? [
+            'fleetd, Fleet\'s agent (also called orbit), is not an app bundle, so a Privacy Preferences Policy Control entry for it identifies it by path, never by bundle ID.  For each service granted or denied to it, write four entries, one for each of its executables: /opt/orbit/bin/orbit/macos/stable/orbit, /opt/orbit/bin/orbit/macos/edge/orbit, /opt/orbit/bin/orbit/macos/stable/Fleet, and /opt/orbit/bin/orbit/macos/edge/Fleet.  Each has IdentifierType path and the CodeRequirement `identifier "com.fleetdm.orbit" and anchor apple generic and certificate 1[field.1.2.840.113635.100.6.2.6] /* exists */ and certificate leaf[field.1.2.840.113635.100.6.1.13] /* exists */ and certificate leaf[subject.OU] = "8VBZ3948LU"`.',
+          ] : []),
           // Document shape.
           ...(isWrittenFromSettings ? [
             'Return the payloads and the settings each one sets, not the property list.  The .mobileconfig is written from "payloads" and "profileSettings" after you return it, with PayloadType, PayloadUUID, PayloadIdentifier, PayloadVersion, and PayloadDisplayName added to every dict, so never write XML and never set those keys yourself.',
@@ -1127,6 +1131,12 @@ ${naturalLanguageInstructions}
         }
       }
 
+      // A PIN rule asked of PassportForWork without a tenant ID is met with the device lock's nodes instead (see the
+      // PassportForWork rule), so the model is shown them too.
+      if(_.contains(windowsCspAreasProvided, 'PassportForWork CSP') && !_.contains(windowsCspAreasProvided, 'DeviceLock')) {
+        windowsCspAreasProvided.push('DeviceLock');
+      }
+
       // Record which templates' policies the model is being shown, for the caller.
       admxTemplatesProvided = _.uniq(_.compact(_.map(windowsCspAreasProvided, (areaName)=>{ return _.first(nodesByArea[areaName]).admxTemplate; })));
 
@@ -1212,7 +1222,14 @@ ${naturalLanguageInstructions}
               parts.push(`d=${node.defaultValue}`);
             }
             if(node.dependsOn) {
-              parts.push(`needs ${node.dependsOn.locUri.split('/').slice(-2).join('/')}${node.dependsOn.allowedValue !== undefined ? `=${node.dependsOn.allowedValue}` : ''}`);
+              // A node that depends on several nodes publishes their LocURIs space-separated, with their values in the same order.
+              let dependencyLocUris = node.dependsOn.locUri.trim().split(/\s+/);
+              let dependencyValues = node.dependsOn.allowedValue === undefined ? [] : String(node.dependsOn.allowedValue).trim().split(/\s+/);
+              let hasOneValuePerDependency = dependencyValues.length === dependencyLocUris.length;
+              _.each(dependencyLocUris, (dependencyLocUri, idx)=>{
+                let dependencyValue = hasOneValuePerDependency ? dependencyValues[idx] : node.dependsOn.allowedValue;
+                parts.push(`needs ${dependencyLocUri.split('/').slice(-2).join('/')}${dependencyValue !== undefined ? `=${dependencyValue}` : ''}`);
+              });
             }
             // Add the fragment that enables a template's policy, since it takes <data> elements rather than a single value.
             if(node.admxElements) {
@@ -1318,7 +1335,18 @@ to the profile automatically after you return it.`;
           // The template is ~250-450KB of XML, far past what a response can hold, so the model cannot write
           // the install command -- and what it writes in trying is a truncated or invented template.
           'Never write a ConfigOperations/ADMXInstall item, and never reproduce any part of a template.  The install command for each third-party template a profile uses is added after you return it.',
-        ] : []).concat(promptConfig.rules);
+        ] : []).concat(promptConfig.rules).concat(_.contains(windowsCspAreasProvided, 'DeviceLock') ? [
+          // Both sets sit in one area under lookalike names, and only one of them is the account password policy.
+          'The DeviceLock area holds two separate sets of password nodes, and they are not interchangeable.  MinimumPasswordLength, PasswordComplexity, PasswordHistorySize, MaximumPasswordAge and MinimumPasswordAge are Windows\' own password policy for user accounts.  Use them for any request about what a password must be -- its length, complexity, history or age -- however it names the password: "password", "account password", "login password" and "device password" all mean this.  They do not depend on DevicePasswordEnabled, so set them without it.  The one node they can need is RelaxMinimumPasswordLengthLimits: Windows holds MinimumPasswordLength to 14 unless that node is also set to 1, so set it when the requested length is above 14 and leave it out otherwise.  Say in "caveats" that they apply only from Windows 11, version 22H2 or 23H2 with KB5053657, and version 24H2.  DevicePasswordEnabled and the nodes that need it (MinDevicePasswordLength, AlphanumericDevicePasswordRequired, MinDevicePasswordComplexCharacters and the rest) are the device lock, whose rules apply to a PIN as well as a password.  Use them for password requirements only when the request names a PIN, the device lock, or Windows 10, which the account nodes do not reach.  A request for something only the device lock has -- requiring a password to unlock the device at all, locking after idle time, acting on failed attempts -- still uses its nodes.  Never set nodes from both sets for the same requirement.  A note saying which set the profile used, and how to ask for the other, is added to "deliveryNotes" for you, so do not write one.',
+          // Written from commands, the builder puts them in this order itself.
+          ...(isWrittenFromSettings ? [] : [
+            'Write DeviceLock/DevicePasswordEnabled first and DeviceLock/AlphanumericDevicePasswordRequired next, ahead of every other node.  Setting either one resets MinDevicePasswordLength and MinDevicePasswordComplexCharacters, so a value written before them is lost.',
+          ]),
+        ] : []).concat(_.contains(windowsCspAreasProvided, 'PassportForWork CSP') ? [
+          // {TenantId} is the Entra tenant the device is joined to.  Neither the generator nor Fleet knows it for every
+          // host, and the placeholder deploys without complaint and enforces nothing.
+          'Every PassportForWork node under {TenantId} -- UsePassportForWork, the PINComplexity nodes, EnablePinRecovery and the rest -- applies only to devices joined to that Microsoft Entra tenant, and {TenantId} must be replaced with the tenant\'s ID: a GUID, written without braces.  Use these nodes only when the instructions give the tenant ID.  Otherwise never write one, and never write a placeholder in place of the ID.  Without a tenant ID, a PIN rule the device lock also has -- a minimum length, a numeric or alphanumeric PIN, history, expiration -- uses the device lock\'s nodes, with DevicePasswordEnabled set to 0.  Anything else under {TenantId} returns the "couldNotGenerateProfile" shape, saying that the instructions need to include the Microsoft Entra tenant ID.  PassportForWork nodes outside {TenantId}, such as Biometrics and DynamicLock, need no tenant ID.  Notes about the tenant and the device lock are added to "deliveryNotes" for you, so do not write one.',
+        ] : []);
         // The URL stays useful as somewhere a human can check the work, but it is no longer where the
         // model is being told to get the settings from.
         promptConfig.references = [

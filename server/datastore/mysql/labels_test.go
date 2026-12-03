@@ -115,6 +115,7 @@ func TestLabels(t *testing.T) {
 		{"LabelNamesSharedAcrossFleets", testLabelNamesSharedAcrossFleets},
 		{"ApplyLabelSpecsCannotModifyBuiltInLabel", testApplyLabelSpecsCannotModifyBuiltInLabel},
 		{"ApplyLabelSpecsManualNilHosts", testApplyLabelSpecsManualNilHosts},
+		{"ApplyLabelSpecsIgnoresBlankHostIdentifiers", testApplyLabelSpecsIgnoresBlankHostIdentifiers},
 		{"ListLabelsOrderKeys", testListLabelsOrderKeys},
 		{"LabelMembershipHostIDs", testLabelMembershipHostIDs},
 		{"GetSpecHostsTeamFiltered", testLabelsGetSpecHostsTeamFiltered},
@@ -4520,6 +4521,70 @@ func testApplyLabelSpecsWithManualTeamLabels(t *testing.T, ds *Datastore) {
 		require.NoError(t, err)
 		require.Len(t, hosts, 1)
 		require.Equal(t, h1t1.ID, hosts[0].ID)
+	}
+}
+
+func testApplyLabelSpecsIgnoresBlankHostIdentifiers(t *testing.T, ds *Datastore) {
+	ctx := t.Context()
+	teamFilter := fleet.TeamFilter{User: test.UserAdmin}
+
+	t1, err := ds.NewTeam(ctx, &fleet.Team{Name: "team1"})
+	require.NoError(t, err)
+	t2, err := ds.NewTeam(ctx, &fleet.Team{Name: "team2"})
+	require.NoError(t, err)
+
+	newHost := func(name, serial string, teamID *uint) *fleet.Host {
+		h, err := ds.NewHost(ctx, &fleet.Host{
+			OsqueryHostID:  new(name),
+			NodeKey:        new(name),
+			UUID:           "uuid-" + name,
+			Hostname:       name,
+			HardwareSerial: serial,
+			Platform:       "linux",
+			TeamID:         teamID,
+		})
+		require.NoError(t, err)
+		return h
+	}
+	h1 := newHost("h1", "", &t1.ID)
+	newHost("h2", "", &t2.ID)
+	newHost("h3", "", nil)
+	h4 := newHost("h4", "serial-h4", &t1.ID)
+
+	membership := func(name string) []uint {
+		l := labelByName(t, ds, name, teamFilter)
+		require.NotNil(t, l)
+		hosts, err := ds.ListHostsInLabel(ctx, teamFilter, l.ID, fleet.HostListOptions{})
+		require.NoError(t, err)
+		var ids []uint
+		for _, h := range hosts {
+			ids = append(ids, h.ID)
+		}
+		return ids
+	}
+
+	for _, tc := range []struct {
+		name     string
+		teamID   *uint
+		hosts    fleet.HostsSlice
+		expected []uint
+	}{
+		{"global empty", nil, fleet.HostsSlice{""}, nil},
+		{"global whitespace", nil, fleet.HostsSlice{" ", "\t"}, nil},
+		{"global mixed", nil, fleet.HostsSlice{"", h1.UUID, " "}, []uint{h1.ID}},
+		{"team empty", &t1.ID, fleet.HostsSlice{""}, nil},
+		{"team mixed", &t1.ID, fleet.HostsSlice{" ", h4.HardwareSerial}, []uint{h4.ID}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			err := ds.ApplyLabelSpecs(ctx, []*fleet.LabelSpec{{
+				Name:                "blank " + tc.name,
+				LabelMembershipType: fleet.LabelMembershipTypeManual,
+				Hosts:               tc.hosts,
+				TeamID:              tc.teamID,
+			}})
+			require.NoError(t, err)
+			assert.ElementsMatch(t, tc.expected, membership("blank "+tc.name))
+		})
 	}
 }
 

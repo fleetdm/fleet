@@ -2715,7 +2715,9 @@ type Datastore interface {
 	// WSTEPAssociateCertHash associates a certificate hash with a device.
 	WSTEPAssociateCertHash(ctx context.Context, deviceUUID string, hash string) error
 
-	// MDMWindowsInsertEnrolledDevice inserts a new MDMWindowsEnrolledDevice in the database
+	// MDMWindowsInsertEnrolledDevice inserts a new MDMWindowsEnrolledDevice in the database. When HostUUID is set, LinkedHostID must
+	// name the enrolling host, which claims the Windows MDM ownership of the UUID in the same transaction. It returns a
+	// *WindowsMDMUUIDOwnedByOtherHostError if another host owns it.
 	MDMWindowsInsertEnrolledDevice(ctx context.Context, device *MDMWindowsEnrolledDevice) error
 
 	// MDMWindowsDeleteEnrolledDeviceOnReenrollment deletes a given windows device enrollment entry from the database using the HW
@@ -2775,16 +2777,8 @@ type Datastore interface {
 	WindowsHostLiteByUUID(ctx context.Context, hostUUID string) (*HostLite, error)
 
 	// MDMWindowsSaveUnlinkedEnrollmentHardwareSerial stores the SMBIOS serial reported over OMA-DM (DevDetail) on a still-unlinked
-	// Windows MDM enrollment, so the orbit enrollment path can reverse-link the enrollment once the host record exists.
+	// Windows MDM enrollment, so a one-time enroll secret minted for the enrollment captures it.
 	MDMWindowsSaveUnlinkedEnrollmentHardwareSerial(ctx context.Context, mdmDeviceID string, hardwareSerial string) error
-
-	// MDMWindowsGetUnlinkedEnrolledDeviceWithHardwareSerial returns the most recent unlinked (host_uuid = "") Windows
-	// MDM enrollment whose device-reported SMBIOS serial matches. Returns a NotFound error when there is none.
-	MDMWindowsGetUnlinkedEnrolledDeviceWithHardwareSerial(ctx context.Context, hardwareSerial string) (*MDMWindowsEnrolledDevice, error)
-
-	// MDMWindowsGetUnlinkedEnrolledDeviceWithZTDRegistrationID returns the unlinked Windows MDM enrollment
-	// whose Autopilot device ID (ZTDID) matches. Returns a NotFound error when there is none.
-	MDMWindowsGetUnlinkedEnrolledDeviceWithZTDRegistrationID(ctx context.Context, ztdRegistrationID string) (*MDMWindowsEnrolledDevice, error)
 
 	// MDMWindowsConflictingEnrollmentHardwareID returns the mdm_hardware_id of an enrollment already linked to hostUUID
 	// that belongs to hardware other than mdmHardwareID, or "" when the host is unclaimed or claimed by this same
@@ -2867,9 +2861,15 @@ type Datastore interface {
 	// GetMDMWindowsCommands returns the results of command
 	GetMDMWindowsCommandResults(ctx context.Context, commandUUID string, hostUUID string) ([]*MDMCommandResult, error)
 
-	// UpdateMDMWindowsEnrollmentsHostUUID updates the host UUID for a given MDM device ID. It returns true when the host UUID
-	// changed, or when the enrollment's host was deleted and this is its first link since.
-	UpdateMDMWindowsEnrollmentsHostUUID(ctx context.Context, hostUUID string, mdmDeviceID string) (bool, error)
+	// UpdateMDMWindowsEnrollmentsHostUUID links the enrollment with the MDM device ID to the host, which claims the Windows MDM
+	// ownership of its UUID in the same transaction. It returns true when the host UUID changed, or when the enrollment's host was
+	// deleted and this is its first link since. When the enrollment is already linked to a different host that still exists, the
+	// link is refused (returns false, nil). It returns a *WindowsMDMUUIDOwnedByOtherHostError, and links nothing, if another host
+	// owns the UUID.
+	UpdateMDMWindowsEnrollmentsHostUUID(ctx context.Context, hostID uint, hostUUID string, mdmDeviceID string) (bool, error)
+
+	// GetWindowsMDMUUIDOwner returns the ID of the host that owns the Windows MDM state of the hardware UUID, or 0 if none does.
+	GetWindowsMDMUUIDOwner(ctx context.Context, hostUUID string) (uint, error)
 
 	// MDMWindowsClearDeletedHostTeam clears the deleted host marker of the device's enrollments.
 	MDMWindowsClearDeletedHostTeam(ctx context.Context, mdmDeviceID string) error
@@ -4291,7 +4291,7 @@ type Datastore interface {
 	// Emails and groups are NOT populated in this method.
 	ScimUserByUserNameOrEmail(ctx context.Context, userName string, email string) (*ScimUser, error)
 	// ScimUserByHostID retrieves a SCIM user associated with a host ID
-	ScimUserByHostID(ctx context.Context, hostID uint) (*ScimUser, error)
+	ScimUserByHostID(ctx context.Context, hostID uint) (*HostScimUser, error)
 	// ExistingScimUserIDs returns the subset of the provided SCIM user IDs that exist.
 	ExistingScimUserIDs(ctx context.Context, ids []uint) (map[uint]struct{}, error)
 	// ExistingScimGroupIDs returns the subset of the provided SCIM group IDs that exist.

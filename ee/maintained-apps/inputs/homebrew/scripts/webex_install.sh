@@ -227,7 +227,7 @@ remove_stale_upgrade_bundles() {
 # extract contents
 MOUNT_POINT=$(mktemp -d /tmp/dmg_mount_XXXXXX)
 attach_dmg "$INSTALLER_PATH" "$MOUNT_POINT" || exit 1
-if ! sudo cp -R "$MOUNT_POINT"/* "$TMPDIR"; then
+if ! cp -R "$MOUNT_POINT"/* "$TMPDIR"; then
 	detach_dmg "$MOUNT_POINT"
 	exit 1
 fi
@@ -235,14 +235,14 @@ detach_dmg "$MOUNT_POINT"
 # copy to the applications folder
 quit_and_track_application 'Cisco-Systems.Spark' || exit 1
 if [ -d "$APPDIR/Webex.app" ]; then
-	sudo mv "$APPDIR/Webex.app" "$TMPDIR/Webex.app.bkp" || exit $?
+	mv "$APPDIR/Webex.app" "$TMPDIR/Webex.app.bkp" || exit $?
 fi
-if ! sudo cp -R "$TMPDIR/Webex.app" "$APPDIR"; then
+if ! cp -R "$TMPDIR/Webex.app" "$APPDIR"; then
 	# remove the partial copy so a failed install isn't inventoried as the new
 	# version, then restore the previous version if there was one
-	sudo rm -rf "$APPDIR/Webex.app"
+	rm -rf "$APPDIR/Webex.app"
 	if [ -d "$TMPDIR/Webex.app.bkp" ]; then
-		sudo mv "$TMPDIR/Webex.app.bkp" "$APPDIR/Webex.app"
+		mv "$TMPDIR/Webex.app.bkp" "$APPDIR/Webex.app"
 	fi
 	exit 1
 fi

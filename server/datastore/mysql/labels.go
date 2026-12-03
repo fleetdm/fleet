@@ -324,13 +324,18 @@ DELETE FROM label_membership WHERE label_id = ?
 				return ctxerr.Wrap(ctx, err, "clear membership for ID")
 			}
 
-			if len(s.Hosts) == 0 {
+			// A blank identifier would match every host with an empty serial or UUID (whitespace-only
+			// ones too, since these columns use PAD SPACE collations).
+			hostIdentifiers := slices.DeleteFunc(slices.Clone(s.Hosts), func(ident string) bool {
+				return strings.TrimSpace(ident) == ""
+			})
+			if len(hostIdentifiers) == 0 {
 				continue
 			}
 
 			intRegex := regexp.MustCompile(`^[0-9]+$`)
 			// Split hostnames into batches to avoid parameter limit in MySQL.
-			for _, hostIdentifiersBatch := range batchHostnames(s.Hosts) {
+			for _, hostIdentifiersBatch := range batchHostnames(hostIdentifiers) {
 				var stringIdents []string
 				// Start with 0 so id IN (?) always has at least one element.
 				// id = 0 never matches any real host.
@@ -1496,7 +1501,7 @@ func (ds *Datastore) applyHostLabelFilters(ctx context.Context, filter fleet.Tea
 		opt.OSSettingsDiskEncryptionFilter.IsValid() {
 		query += `
 		  LEFT JOIN nano_enrollments ne ON ne.id = h.uuid AND ne.enabled = 1 AND ne.type IN ('Device', 'User Enrollment (Device)')
-		  LEFT JOIN mdm_windows_enrollments mwe ON mwe.host_uuid = h.uuid AND mwe.device_state = ?
+		  LEFT JOIN mdm_windows_enrollments mwe ON mwe.host_uuid = h.uuid AND mwe.device_state = ? AND ` + hostIsWindowsMDMOwner + `
 		  LEFT JOIN android_devices ad ON ad.host_id = h.id`
 		joinParams = append(joinParams, microsoft_mdm.MDMDeviceStateEnrolled)
 	}

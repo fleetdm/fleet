@@ -1593,11 +1593,10 @@ func TestReconcileWindowsProfilesWithOneHostFailingStillAddsManagedCertificate(t
 		return []uint{2}, nil
 	}
 
-	ds.ScimUserByHostIDFunc = func(ctx context.Context, hostID uint) (*fleet.ScimUser, error) {
+	ds.ScimUserByHostIDFunc = func(ctx context.Context, hostID uint) (*fleet.HostScimUser, error) {
 		if hostID == 1 {
-			return &fleet.ScimUser{
-				UserName: "test@example.com",
-			}, nil
+			return &fleet.HostScimUser{
+				UserName: "test@example.com"}, nil
 		}
 		return nil, nil
 	}
