@@ -4,8 +4,11 @@ ARG TAG
 # the server's version. The driver itself may live on another branch.
 ARG FLEETCTL_TAG=$TAG
 RUN apk add git
+# The commit each ref points at, so the clones below rebuild when a branch moves instead of reusing a cached layer.
+ADD https://api.github.com/repos/fleetdm/fleet/commits/$TAG /tmp/driver-ref.json
 RUN git clone -b $TAG --depth=1 --no-tags --progress --no-recurse-submodules https://github.com/fleetdm/fleet.git
 RUN cd /go/fleet && go build -o /go/bin/driver ./tools/loadtest/qa/driver
+ADD https://api.github.com/repos/fleetdm/fleet/commits/$FLEETCTL_TAG /tmp/fleetctl-ref.json
 RUN git clone -b $FLEETCTL_TAG --depth=1 --no-tags --progress --no-recurse-submodules https://github.com/fleetdm/fleet.git /go/fleetctl-src \
   && cd /go/fleetctl-src \
   && go build -o /go/bin/fleetctl -ldflags "-X github.com/fleetdm/fleet/v4/server/version.version=$FLEETCTL_TAG -X github.com/fleetdm/fleet/v4/server/version.branch=$FLEETCTL_TAG -X github.com/fleetdm/fleet/v4/server/version.revision=$(git rev-parse HEAD)" ./cmd/fleetctl
