@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "160.0.1",
+      "version": "161.0.1",
       "queries": {
         "exists": "SELECT 1 WHERE EXISTS (SELECT 1 FROM programs WHERE name = 'Mozilla Firefox (AArch64 en-US)' AND publisher = 'Mozilla') OR NOT EXISTS (SELECT 1 FROM system_info WHERE cpu_type LIKE 'ARM%');",
-        "patched": "SELECT 1 WHERE EXISTS (SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'Mozilla Firefox (AArch64 en-US)' AND publisher = 'Mozilla' AND version_compare(version, '160.0.1') < 0)) OR NOT EXISTS (SELECT 1 FROM system_info WHERE cpu_type LIKE 'ARM%');",
+        "patched": "SELECT 1 WHERE EXISTS (SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'Mozilla Firefox (AArch64 en-US)' AND publisher = 'Mozilla' AND version_compare(version, '161.0.1') < 0)) OR NOT EXISTS (SELECT 1 FROM system_info WHERE cpu_type LIKE 'ARM%');",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'firefox.exe');"
       },
-      "installer_url": "https://download-installer.cdn.mozilla.net/pub/firefox/releases/160.0.1/win64-aarch64/en-US/Firefox%20Setup%20160.0.1.exe",
+      "installer_url": "https://download-installer.cdn.mozilla.net/pub/firefox/releases/161.0.1/win64-aarch64/en-US/Firefox%20Setup%20161.0.1.exe",
       "install_script_ref": "8c6800a6",
       "uninstall_script_ref": "2671caaf",
-      "sha256": "ea224e8dd160d007d7b1075a5e129127f551728915dd1800f29edc27ec9c9145",
+      "sha256": "eec49e45799ab5b9849376aa8bf25e877c524b3c889617ce81dccc0377fa5cff",
       "default_categories": [
         "Browsers"
       ]

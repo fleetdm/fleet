@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "4.4.0",
+      "version": "4.4.1",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'com.caldis.Mos';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.caldis.Mos' AND version_compare(bundle_short_version, '4.4.0') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.caldis.Mos' AND version_compare(bundle_short_version, '4.4.1') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'com.caldis.Mos' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://github.com/Caldis/Mos/releases/download/4.4.0/Mos.Versions.4.4.0-20261202.1.zip",
+      "installer_url": "https://github.com/Caldis/Mos/releases/download/4.4.1/Mos.Versions.4.4.1-20261204.4.zip",
       "install_script_ref": "a96d82fa",
       "uninstall_script_ref": "76d9bcdc",
-      "sha256": "8ae499556b33e07613e0f1090480f5aa61a6519c2e13bc672dc10489444db732",
+      "sha256": "afe26832ecc154bf85d7c44e112f6c2baf3d6a42adcea9fed3e2603b0caf6c35",
       "default_categories": [
         "Productivity"
       ]
