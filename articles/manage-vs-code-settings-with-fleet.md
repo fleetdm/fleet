@@ -275,6 +275,6 @@ Run the script again from the host's details page and check the output. The poli
 <meta name="articleTitle" value="Manage VS Code settings with Fleet">
 <meta name="authorFullName" value="Kitzy">
 <meta name="authorGitHubUsername" value="kitzy">
-<meta name="publishedOn" value="2026-12-04">
+<meta name="publishedOn" value="YYYY-MM-DD">
 <meta name="category" value="guides">
 <meta name="description" value="Deploy VS Code policies with Fleet to control extensions and MCP servers, keep hosts in line, and review what users run.">
