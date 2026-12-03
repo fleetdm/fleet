@@ -300,9 +300,10 @@ module.exports = {
       } else if(setsAccountPasswordPolicy) {
         passwordPolicyNote = `These are Windows' password policy settings for user accounts, which ${ACCOUNT_PASSWORD_POLICY_REACH}. To cover Windows 10 or set rules for a PIN, ask for the device lock's password settings instead.`;
       } else if(setsDeviceLockPassword && /\bPINs?\b/i.test(naturalLanguageInstructions)) {
-        // A PIN asked for without a tenant ID gets the device lock, and the admin isn't told the Windows Hello for
-        // Business rules exist, or that where they are set they win.
-        passwordPolicyNote = `These are the device lock's password settings, which ${DEVICE_LOCK_PASSWORD_EFFECT}. For a Windows Hello for Business PIN policy on devices joined to Microsoft Entra, which takes precedence over these, ask again with your Entra tenant ID.`;
+        // A PIN asked for without a tenant ID gets the device lock, and nothing else tells the admin the Windows Hello
+        // for Business rules exist.  Which of the two wins isn't stated: Microsoft's PassportForWork CSP page says its
+        // values take precedence, and its Windows Hello for Business configuration page says the strictest applies.
+        passwordPolicyNote = `These are the device lock's password settings, which ${DEVICE_LOCK_PASSWORD_EFFECT}. For a Windows Hello for Business PIN policy on devices joined to Microsoft Entra, ask again with your Entra tenant ID.`;
       } else if(setsDeviceLockPassword) {
         passwordPolicyNote = `These are the device lock's password settings, which ${DEVICE_LOCK_PASSWORD_EFFECT}. To set the password policy for user accounts instead, ask for an account password policy.`;
       }

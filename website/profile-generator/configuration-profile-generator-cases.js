@@ -457,7 +457,7 @@ const TEST_CASES = [
     profileType: 'csp',
     instructions: 'Require a Windows Hello PIN of at least 6 digits.',
     expect: {
-      mustContain: ['DeviceLock/DevicePasswordEnabled', 'DeviceLock/MinDevicePasswordLength</LocURI></Target><Data>6</Data>'],
+      mustContain: ['DeviceLock/DevicePasswordEnabled</LocURI></Target><Data>0</Data>', 'DeviceLock/MinDevicePasswordLength</LocURI></Target><Data>6</Data>'],
       mustNotContain: ['PassportForWork', '{TenantId}'],
       deliveryNotesMustContain: ['tenant ID'],
     }
