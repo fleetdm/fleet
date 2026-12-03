@@ -230,6 +230,16 @@ func appExists(ctx context.Context, logger *slog.Logger, appName, uniqueIdentifi
 				found = true
 				continue
 			}
+			// The Microsoft 365 Copilot installer is a bootstrapper that provisions the
+			// latest published MSIX, which is usually newer than the winget manifest.
+			if catalogName == "Microsoft 365 Copilot" &&
+				result.Name == "Microsoft 365 Copilot" &&
+				result.Publisher == "Microsoft Corporation" &&
+				strings.Contains(result.InstallLocation, `\WindowsApps\Microsoft.MicrosoftOfficeHub_`) {
+				logger.InfoContext(ctx, "Microsoft 365 Copilot detected - version mismatch but app is installed, skipping version check because the bootstrapper installs the latest build")
+				found = true
+				continue
+			}
 		}
 	}
 

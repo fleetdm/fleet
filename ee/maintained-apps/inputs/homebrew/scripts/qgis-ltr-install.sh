@@ -126,20 +126,20 @@ fi
 
 quit_app_at_path "$APP_PATH"
 
-sudo rm -rf "$TMPDIR/QGIS-LTR.app.bkp"
+rm -rf "$TMPDIR/QGIS-LTR.app.bkp"
 if [[ -d "$APP_PATH" ]]; then
-  sudo mv "$APP_PATH" "$TMPDIR/QGIS-LTR.app.bkp" || exit $?
+  mv "$APP_PATH" "$TMPDIR/QGIS-LTR.app.bkp" || exit $?
 fi
-if ! sudo cp -R "$MOUNT_POINT/QGIS.app" "$APP_PATH"; then
+if ! cp -R "$MOUNT_POINT/QGIS.app" "$APP_PATH"; then
   # remove the partial copy so a failed install isn't inventoried as the new
   # version, then restore the previous version if there was one
-  sudo rm -rf "$APP_PATH"
+  rm -rf "$APP_PATH"
   if [[ -d "$TMPDIR/QGIS-LTR.app.bkp" ]]; then
-    sudo mv "$TMPDIR/QGIS-LTR.app.bkp" "$APP_PATH"
+    mv "$TMPDIR/QGIS-LTR.app.bkp" "$APP_PATH"
   fi
   exit 1
 fi
-sudo rm -rf "$TMPDIR/QGIS-LTR.app.bkp"
+rm -rf "$TMPDIR/QGIS-LTR.app.bkp"
 
 echo "Installed $APP_PATH"
 

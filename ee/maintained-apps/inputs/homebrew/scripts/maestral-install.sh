@@ -262,7 +262,7 @@ stop_processes_in_bundle() {
 # extract contents
 MOUNT_POINT=$(mktemp -d /tmp/dmg_mount_XXXXXX)
 attach_dmg "$INSTALLER_PATH" "$MOUNT_POINT" || exit 1
-if ! sudo cp -R "$MOUNT_POINT"/* "$TMPDIR"; then
+if ! cp -R "$MOUNT_POINT"/* "$TMPDIR"; then
 	detach_dmg "$MOUNT_POINT"
 	exit 1
 fi
@@ -271,14 +271,14 @@ detach_dmg "$MOUNT_POINT"
 quit_and_track_application 'com.samschott.maestral' || exit 1
 stop_processes_in_bundle "${APPDIR%/}/Maestral.app" || exit 1
 if [ -d "$APPDIR/Maestral.app" ]; then
-	sudo mv "$APPDIR/Maestral.app" "$TMPDIR/Maestral.app.bkp" || exit $?
+	mv "$APPDIR/Maestral.app" "$TMPDIR/Maestral.app.bkp" || exit $?
 fi
-if ! sudo cp -R "$TMPDIR/Maestral.app" "$APPDIR"; then
+if ! cp -R "$TMPDIR/Maestral.app" "$APPDIR"; then
 	# remove the partial copy so a failed install isn't inventoried as the new
 	# version, then restore the previous version if there was one
-	sudo rm -rf "$APPDIR/Maestral.app"
+	rm -rf "$APPDIR/Maestral.app"
 	if [ -d "$TMPDIR/Maestral.app.bkp" ]; then
-		sudo mv "$TMPDIR/Maestral.app.bkp" "$APPDIR/Maestral.app"
+		mv "$TMPDIR/Maestral.app.bkp" "$APPDIR/Maestral.app"
 	fi
 	exit 1
 fi

@@ -77,7 +77,7 @@ module.exports = {
       emailAddress: emailAddress,
       firstName: firstName,
       lastName: lastName,
-      psychologicalStage: '4 - Has use case',
+      psychologicalStage: '4 - Enthusiastic',
       psychologicalStageChangeReason: 'Website - Contact forms',
       marketingAttributionCookie: attributionCookieOrUndefined
     };

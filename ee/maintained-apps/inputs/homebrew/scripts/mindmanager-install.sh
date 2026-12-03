@@ -209,7 +209,7 @@ relaunch_application() {
 # extract contents
 MOUNT_POINT=$(mktemp -d /tmp/dmg_mount_XXXXXX)
 attach_dmg "$INSTALLER_PATH" "$MOUNT_POINT" || exit 1
-if ! sudo cp -R "$MOUNT_POINT"/* "$TMPDIR"; then
+if ! cp -R "$MOUNT_POINT"/* "$TMPDIR"; then
 	detach_dmg "$MOUNT_POINT"
 	exit 1
 fi
@@ -254,17 +254,17 @@ reopen_quit_apps() {
 	fi
 }
 if [ -d "$APPDIR/MindManager.app" ]; then
-	if ! sudo mv "$APPDIR/MindManager.app" "$TMPDIR/MindManager.app.bkp"; then
+	if ! mv "$APPDIR/MindManager.app" "$TMPDIR/MindManager.app.bkp"; then
 		reopen_quit_apps 1
 		exit 1
 	fi
 fi
-if ! sudo cp -R "$TMPDIR/MindManager.app" "$APPDIR"; then
+if ! cp -R "$TMPDIR/MindManager.app" "$APPDIR"; then
 	# remove the partial copy so a failed install isn't inventoried as the new
 	# version, then restore the previous version if there was one
-	sudo rm -rf "$APPDIR/MindManager.app"
+	rm -rf "$APPDIR/MindManager.app"
 	restored=0
-	if [ -d "$TMPDIR/MindManager.app.bkp" ] && sudo mv "$TMPDIR/MindManager.app.bkp" "$APPDIR/MindManager.app"; then
+	if [ -d "$TMPDIR/MindManager.app.bkp" ] && mv "$TMPDIR/MindManager.app.bkp" "$APPDIR/MindManager.app"; then
 		restored=1
 	fi
 	reopen_quit_apps "$restored"

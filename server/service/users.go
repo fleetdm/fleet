@@ -1020,6 +1020,12 @@ func (svc *Service) DeleteUser(ctx context.Context, id uint) (*fleet.User, error
 	}
 
 	adminUser := authz.UserFromContext(ctx)
+	if adminUser != nil && adminUser.ID == user.ID {
+		// The actor no longer exists in users, so the activity must not reference its ID (FK).
+		deletedActor := *adminUser
+		deletedActor.Deleted = true
+		adminUser = &deletedActor
+	}
 	if err := svc.NewActivity(
 		ctx,
 		adminUser,

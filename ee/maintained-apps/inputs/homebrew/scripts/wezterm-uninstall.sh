@@ -131,6 +131,6 @@ trash() {
 }
 
 quit_wezterm || exit 1
-sudo rm -rf "$APPDIR/WezTerm.app"
+rm -rf "$APPDIR/WezTerm.app"
 trash "$LOGGED_IN_USER" '~/.local/share/wezterm'
 trash "$LOGGED_IN_USER" '~/Library/Saved Application State/com.github.wez.wezterm.savedState'

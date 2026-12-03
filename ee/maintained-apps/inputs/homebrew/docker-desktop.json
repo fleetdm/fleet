@@ -5,7 +5,7 @@
   "token": "docker-desktop",
   "installer_format": "dmg",
   "post_uninstall_scripts": [
-    "sudo rm -rf '/Applications/Docker.app.back'",
+    "rm -rf '/Applications/Docker.app.back'",
     "# Root removes the per-user update staging from a pinned working directory after",
     "# checking its kernel path (/bin/pwd): the home's owner controls this tree, so root",
     "# following a symlink they swapped in could otherwise delete files anywhere.",
