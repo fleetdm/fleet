@@ -226,7 +226,7 @@ func TestMicrosoftStoreRetryNilSafety(t *testing.T) {
 
 func TestMicrosoftStoreUninstallResult(t *testing.T) {
 	for _, tc := range []struct {
-		name       string
+		name        string
 		appStoreID  *string
 		versionName string
 		exitCode    int
