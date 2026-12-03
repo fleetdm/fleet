@@ -185,7 +185,7 @@ Make sure to assign the "Fleet conditional access" group to the Entra policy.
 
 ## Supported Windows hosts
 
-Conditional access works on a Windows host only if Fleet can confirm which Entra device the host is. Otherwise, an end user could make Fleet report their host's compliance for a different device.
+Conditional access works on a Windows host only if Fleet can confirm which Entra device the host is. Otherwise, an end user could make Fleet report their host's compliance for a different device. [Learn more](#stopped-reporting-a-device-id).
 
 Supported:
 
