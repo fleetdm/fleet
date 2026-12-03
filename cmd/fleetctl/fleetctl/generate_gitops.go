@@ -57,6 +57,7 @@ type FileToWrite struct {
 
 type Software struct {
 	Hash            string
+	HashByInstaller map[uint]string
 	AppStoreId      string
 	Comment         string
 	MaintainedAppID uint
@@ -2173,8 +2174,12 @@ func (cmd *GenerateGitopsCommand) generatePolicies(teamId *uint, filePath string
 						"fleet_maintained_app_slug": software.Slug,
 					}
 				case software.Hash != "":
+					hash := software.Hash
+					if policy.InstallSoftware.SoftwareInstallerID != nil && software.HashByInstaller[*policy.InstallSoftware.SoftwareInstallerID] != "" {
+						hash = software.HashByInstaller[*policy.InstallSoftware.SoftwareInstallerID]
+					}
 					policySpec["install_software"] = map[string]any{
-						"hash_sha256": software.Hash + " " + software.Comment,
+						"hash_sha256": hash + " " + software.Comment,
 					}
 				case software.AppStoreId != "":
 					policySpec["install_software"] = map[string]any{
@@ -2373,43 +2378,38 @@ func generateSoftwareForValidation(client generateGitopsClient, appConfig *fleet
 			continue
 		}
 
-		spec := make(map[string]any)
 		titleID := sw.ID
 
 		switch {
 		case len(sw.Packages) > 0:
-			firstPackage := sw.Packages[0]
-			installer := fleet.SoftwarePackageResponse{TitleID: &titleID}
-			if firstPackage.PackageURL != nil {
-				installer.URL = *firstPackage.PackageURL
-			}
-			if sw.HashSHA256 != nil {
-				installer.HashSHA256 = *sw.HashSHA256
-			}
+			for _, pkg := range sw.Packages {
+				spec := make(map[string]any)
+				installer := fleet.SoftwarePackageResponse{TitleID: &titleID, InstallerID: pkg.InstallerID, HashSHA256: pkg.HashSHA256}
+				if pkg.PackageURL != nil {
+					installer.URL = *pkg.PackageURL
+				}
 
-			if firstPackage.FleetMaintainedAppID != nil {
-				slug, err := slugResolver.resolve(*firstPackage.FleetMaintainedAppID)
-				if err != nil {
-					return nil, nil, nil, err
+				if pkg.FleetMaintainedAppID != nil {
+					slug, err := slugResolver.resolve(*pkg.FleetMaintainedAppID)
+					if err != nil {
+						return nil, nil, nil, err
+					}
+					spec["slug"] = slug
+					installer.Slug = slug
+					fmas = append(fmas, spec)
+				} else {
+					// hash_sha256 and url are only valid for packages, not FMAs.
+					spec["hash_sha256"] = pkg.HashSHA256
+					if pkg.PackageURL != nil {
+						spec["url"] = *pkg.PackageURL
+					}
+					packages = append(packages, spec)
 				}
-				spec["slug"] = slug
-				installer.Slug = slug
-				fmas = append(fmas, spec)
-			} else {
-				// hash_sha256 and url are only valid for packages, not FMAs.
-				if sw.HashSHA256 != nil {
-					spec["hash_sha256"] = *sw.HashSHA256
-				}
-				if firstPackage.PackageURL != nil {
-					spec["url"] = *firstPackage.PackageURL
-				}
-				packages = append(packages, spec)
+				installers = append(installers, installer)
 			}
-			installers = append(installers, installer)
 
 		case len(sw.AppStoreApps) > 0:
-			spec["app_store_id"] = sw.AppStoreApps[0].AppStoreID
-			appStoreApps = append(appStoreApps, spec)
+			appStoreApps = append(appStoreApps, map[string]any{"app_store_id": sw.AppStoreApps[0].AppStoreID})
 			vppApps = append(vppApps, fleet.VPPAppResponse{
 				TitleID:    &titleID,
 				AppStoreID: sw.AppStoreApps[0].AppStoreID,
@@ -2494,8 +2494,12 @@ func (cmd *GenerateGitopsCommand) addToSoftwareList(filePath string, sw fleet.So
 			return comment, nil
 		}
 		swEntry := Software{
-			Hash:    *sw.HashSHA256,
-			Comment: comment,
+			Hash:            *sw.HashSHA256,
+			HashByInstaller: make(map[uint]string),
+			Comment:         comment,
+		}
+		for _, pkg := range sw.Packages {
+			swEntry.HashByInstaller[pkg.InstallerID] = pkg.HashSHA256
 		}
 		if sw.Packages[0].FleetMaintainedAppID != nil {
 			swEntry.MaintainedAppID = *sw.Packages[0].FleetMaintainedAppID

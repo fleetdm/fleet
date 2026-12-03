@@ -710,6 +710,7 @@ func (ds *Datastore) GetSoftwarePackagesForTitles(ctx context.Context, teamID *u
 SELECT
 	si.title_id,
 	si.id AS installer_id,
+	si.storage_id AS hash_sha256,
 	si.filename AS name,
 	si.version,
 	si.platform,
@@ -726,6 +727,7 @@ ORDER BY si.id ASC`
 	type packageRow struct {
 		TitleID              uint      `db:"title_id"`
 		InstallerID          uint      `db:"installer_id"`
+		HashSHA256           string    `db:"hash_sha256"`
 		Name                 string    `db:"name"`
 		Version              string    `db:"version"`
 		Platform             string    `db:"platform"`
@@ -750,6 +752,7 @@ ORDER BY si.id ASC`
 			selfService := r.SelfService
 			ret[r.TitleID] = append(ret[r.TitleID], fleet.SoftwarePackageListItem{
 				InstallerID:          r.InstallerID,
+				HashSHA256:           r.HashSHA256,
 				Name:                 r.Name,
 				Version:              r.Version,
 				Platform:             r.Platform,
