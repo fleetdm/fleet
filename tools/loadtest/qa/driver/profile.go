@@ -8,9 +8,9 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// profile is the private part of the workload: a customer's measured activity per day and the growth to apply on
-// top. It lives outside the repository (a local file, or an object the ECS task reads), and the driver never logs
-// its numbers.
+// profile is the measured part of the workload: activity per day and the growth to apply on top. The public one
+// is ../profiles/large-fleet.yaml (rounded); one with exact customer numbers lives outside the repository, and the
+// driver never logs a profile's numbers.
 //
 //	growth: 1.3
 //	rates:

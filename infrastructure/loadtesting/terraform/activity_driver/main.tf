@@ -338,6 +338,7 @@ resource "aws_ecs_task_definition" "driver" {
         "-log_json",
       ],
       var.notify ? ["-notify_url_env", "DRIVER_NOTIFY_URL"] : [],
+      !var.with_profile && var.profile_path != "" ? ["-profile", var.profile_path] : [],
       var.extra_flags,
     )
 

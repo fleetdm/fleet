@@ -19,6 +19,7 @@ RUN addgroup -S driver && adduser -S driver -G driver
 
 COPY --from=0 /go/bin/driver /go/bin/fleetctl /usr/local/bin/
 COPY --from=0 /go/fleet/tools/loadtest/qa/scenarios/ /scenarios/
+COPY --from=0 /go/fleet/tools/loadtest/qa/profiles/ /profiles/
 COPY activity-driver-entrypoint.sh /usr/local/bin/activity-driver-entrypoint.sh
 
 USER driver

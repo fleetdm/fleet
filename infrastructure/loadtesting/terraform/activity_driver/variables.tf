@@ -33,9 +33,15 @@ variable "gitops_bundle_key" {
 }
 
 variable "with_profile" {
-  description = "Pass the private profile secret (the customer's measured rates). Without it, every spec runs at its public start rate."
+  description = "Pass a private profile from a secret (exact customer numbers, set by hand). When false, the driver uses profile_path."
   type        = bool
-  default     = true
+  default     = false
+}
+
+variable "profile_path" {
+  description = "Profile in the image, used when with_profile is false. Empty: every spec runs at its start rate."
+  type        = string
+  default     = "/profiles/large-fleet.yaml"
 }
 
 variable "notify" {

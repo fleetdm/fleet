@@ -7,11 +7,11 @@ the laptop's files replaced:
 | On a laptop | In ECS |
 |---|---|
 | fleetctl context's token | Secrets Manager (`token`, set by hand) |
-| private profile file | Secrets Manager (`profile`, set by hand) |
+| `-profile` file | `/profiles/large-fleet.yaml` in the image (`profile_path`), or a private one from Secrets Manager (`with_profile = true`, set by hand) |
 | `~/.fleet-driver/<host>/users.json` | passwords derived from a generated secret (`-users_secret_env`) |
 | `STOP` file | `s3://<bucket>/STOP` |
 | events file and `driver.log` | the `fleet-<workspace>-activity-driver` log group (events are the JSON lines) |
-| `-on_trip` script | a webhook (`notify = true`, Slack incoming-webhook URL set by hand) |
+| `-on_trip` script | a webhook (`notify = true`): a Slack incoming webhook, or a Workflow Builder webhook trigger with a `text` variable, URL set by hand |
 | local GitOps repo | a tarball in the bucket, with its own `apply.sh` |
 
 The task reads the instance (ECS service, CloudWatch metrics, Logs Insights on the Fleet log group) and its own
@@ -33,7 +33,7 @@ Then set the secrets' values (`terraform output secrets` names them), without pu
 ```sh
 # An admin API-only user's token (create the user with fleetctl user create --api-only --global-role admin).
 aws secretsmanager put-secret-value --secret-id <token secret> --secret-string file://token.txt
-# The private profile YAML. Never commit it.
+# Only with -var with_profile=true: a private profile YAML with exact customer numbers. Never commit it.
 aws secretsmanager put-secret-value --secret-id <profile secret> --secret-string file://profile.yaml
 ```
 

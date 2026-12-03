@@ -28,9 +28,10 @@ The token is an admin API token, read from `$FLEET_DRIVER_TOKEN` (`-token_env` t
 
 Each spec has `rate: {start: <guess>, profile: <key>, share: <0-1>}`. With `-profile`, the driver uses the
 profile's rate for the key, times its `growth`, times the spec's `share`; without one, or for a key the profile
-doesn't have, it uses the start guess. The profile holds a real customer's measured activity, so it lives outside
-the repository and its numbers never go in events or logs (the `-dry_run` table shows them, so keep that output
-private).
+doesn't have, it uses the start guess. [`../profiles/large-fleet.yaml`](../profiles/large-fleet.yaml) is the
+measured activity of a large production deployment, rounded, and is what the load tests run. A profile with exact
+customer numbers stays outside the repository: the driver never puts its numbers in events or logs, but the
+`-dry_run` table shows them.
 
 ```yaml
 growth: 1.3                       # target = measured × growth
