@@ -748,7 +748,7 @@ Turning off keepalives has helped reduce outstanding TCP connections in some dep
 
 ### server_trusted_proxies (Fleet 4.80.1+)
 
-Sets the strategy that Fleet uses to determine the IP address of the client making a request. This address is used for rate-limiting purposes. Options are:
+Sets the strategy that Fleet uses to determine the IP address of the client making a request. Fleet uses this address for rate limiting and as the host's public IP address (`public_ip`). That includes iOS, iPadOS, and tvOS hosts, which connect to Fleet over MDM. Options are:
 
 - `none`: always take the IP from the remote address of the request
 - A comma-delimited set of IP addresses or ranges: parse the `x-forwarded-for` or `forwarded` header (if any) in the request and take the right-most IP _not_ in the list
@@ -3509,8 +3509,9 @@ in your Fleet). Setting this to true will cause Fleet to skip both processes.
 ### database_path
 
 The path to a valid Maxmind GeoIP database (mmdb). Support exists for the country & city versions of the database. If city database is supplied
-then Fleet will attempt to resolve the location via the city lookup, otherwise it defaults to the country lookup. The IP address used
-to determine location is extracted via HTTP headers in the following order: `True-Client-IP`, `X-Real-IP`, and finally `X-FORWARDED-FOR` [headers](https://developer.mozilla.org/en-US/docs/Web/HTTP/Headers/X-Forwarded-For)
+then Fleet will attempt to resolve the location via the city lookup, otherwise it defaults to the country lookup. The city database also provides the host's state or region.
+
+Fleet determines location from the host's public IP address. How Fleet finds that address behind a proxy or load balancer depends on the `server_trusted_proxies` setting. By default, it's extracted via HTTP headers in the following order: `True-Client-IP`, `X-Real-IP`, and finally `X-FORWARDED-FOR` [headers](https://developer.mozilla.org/en-US/docs/Web/HTTP/Headers/X-Forwarded-For)
 on the Fleet web server.
 
 You can get a copy of the
