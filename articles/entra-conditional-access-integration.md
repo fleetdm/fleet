@@ -193,7 +193,7 @@ Supported:
 - Hosts where the end user turned on MDM by signing in with their work account in **Settings > Accounts > Access work or school**.
 - Hosts that are joined to Entra or hybrid joined, however they enrolled to Fleet.
 
-Not supported: hosts that enrolled to Fleet by installing fleetd ([manual enrollment](https://fleetdm.com/guides/windows-mdm-setup#manual-enrollment)) and aren't joined to Entra, even if the end user connected their work account in **Access work or school**.
+Not supported: hosts that enrolled to Fleet by installing fleetd ([manual enrollment](https://fleetdm.com/guides/windows-mdm-setup#manual-enrollment)) and aren't joined to Entra, even if the end user connected their work account in **Access work or school**. This includes hosts set up with a provisioning package or an OEM zero-touch service.
 
 To see which hosts aren't joined to Entra, add this [policy](https://fleetdm.com/securing/what-are-fleet-policies). Hosts that aren't joined fail it. Hosts where the end user turned on MDM in **Access work or school** also fail, but they're supported.
 
@@ -202,9 +202,23 @@ SELECT 1 FROM registry
 WHERE key LIKE 'HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Control\CloudDomainJoin\JoinInfo\%';
 ```
 
-Fleet doesn't report unsupported hosts to Entra, so Entra policies that require a compliant device block them. To support them, set [`microsoft_compliance_partner.windows_trusted_device_id_only`](https://fleetdm.com/docs/configuration/fleet-server-configuration#microsoft-compliance-partner-windows-trusted-device-id-only) to `false`. A few supported hosts can still end up unsupported, like hosts that turned on MDM before Fleet 4.94.0. [Learn when to turn it off](https://fleetdm.com/docs/configuration/fleet-server-configuration#when-to-turn-it-off).
+Fleet doesn't report unsupported hosts to Entra, so Entra policies that require a compliant device block them. To support them, join them to Entra or turn on MDM through Entra.
+
+You can also set [`microsoft_compliance_partner.windows_trusted_device_id_only`](https://fleetdm.com/docs/configuration/fleet-server-configuration#microsoft-compliance-partner-windows-trusted-device-id-only) to `false` to report them anyway. Then an end user on a host that isn't joined to Entra can place a certificate in their own certificate store and make Fleet report their host's status under another device's Entra ID. Hosts that are joined to Entra or hybrid joined are protected either way.
+
+Some supported hosts still aren't reported. [Learn why](#supported-host-not-reported).
 
 ## Troubleshooting
+
+### Supported host not reported
+
+A host that turned on MDM through Entra isn't reported if:
+
+- **It turned on MDM before Fleet 4.94.0.** Fleet started recording the device ID Microsoft issues when MDM is turned on in 4.94.0.
+- **Your Entra app doesn't send the `deviceid` claim.** Fleet reads the device ID from the access token Windows sends when the host turns on MDM. If you connected Fleet to Entra before Fleet 4.94.0 and didn't add `deviceid` to the app's manifest, the token might not include it. When it's missing, the Fleet server logs `Entra access token has no deviceid claim` each time a host turns on MDM. Add the claim by following step 20 in [Connect Fleet to Microsoft Entra ID](https://fleetdm.com/guides/windows-mdm-setup#step-2-connect-fleet-to-microsoft-entra-id).
+- **The end user disconnected and reconnected their work account after MDM was turned on.** Entra issued a new device ID that doesn't match the one from when MDM was turned on.
+
+To report the host, turn MDM off and on again.
 
 ### Stopped reporting a device ID
 
@@ -219,7 +233,7 @@ To make sure the device can't pass conditional access with that status:
 
 If the activity says the host now reports a new device ID, the host keeps its access through the new one.
 
-If the activity says the host has no trusted certificate and the device is this host, the host is registered with Entra but Fleet can't confirm its device ID. To report it again, see [when to turn off `windows_trusted_device_id_only`](https://fleetdm.com/docs/configuration/fleet-server-configuration#when-to-turn-it-off).
+If the activity says the host has no trusted certificate and the device is this host, the host isn't [supported](#supported-windows-hosts) or [isn't reported](#supported-host-not-reported).
 
 ## Disable
 

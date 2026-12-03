@@ -4220,27 +4220,9 @@ This configuration allows Fleet to correctly parse the serial number regardless 
 
 ### microsoft_compliance_partner_windows_trusted_device_id_only
 
-By default, Fleet reports a Windows host to Microsoft Entra only if it can confirm the host's Entra device ID. Whether it can depends on how the host enrolled to Fleet and turned on MDM. [Learn which Windows hosts are supported](https://fleetdm.com/guides/entra-conditional-access-integration#supported-windows-hosts). To also report hosts Fleet can't confirm, set this option to `false`.
+When `true`, Fleet reports a Windows host to Microsoft Entra only if it can confirm the host's Entra device ID. Set it to `false` to also report hosts Fleet can't confirm. [Learn which Windows hosts are supported](https://fleetdm.com/guides/entra-conditional-access-integration#supported-windows-hosts).
 
-Fleet also stops reporting a device ID it already reported if it can no longer trust it. [Learn more](https://fleetdm.com/guides/entra-conditional-access-integration#stopped-reporting-a-device-id).
-
-> Upgrading from a version before Fleet 5.1: earlier versions also reported the hosts listed below. After the upgrade, Fleet stops reporting each of them the next time it refetches the host (within an hour by default) and adds a `stopped_reporting_microsoft_entra_device_id` activity. Entra keeps the last status Fleet reported. A host that was compliant keeps its access, even if it later fails a policy. A host that wasn't compliant stays blocked, even after it's fixed. To keep reporting them, set this option to `false` before you upgrade.
-
-#### When to turn it off
-
-Set this option to `false` if you use conditional access on Windows hosts whose end users connected their work account in **Settings > Accounts > Access work or school**, but Fleet can't confirm their device ID. Common cases:
-
-- **The host enrolled to Fleet by installing fleetd, and the end user connected their work account before or after.** This includes hosts set up with a provisioning package or an OEM zero-touch service. MDM wasn't turned on through Entra, so Fleet has no device ID from Microsoft to check against.
-- **MDM isn't turned on.** The host is enrolled to Fleet with MDM off, and the end user connected their work account.
-- **The host turned on MDM through Entra before Fleet 4.94.0.** Fleet started recording the device ID Microsoft issues when MDM is turned on in 4.94.0. These hosts are reported again after MDM is turned off and on again.
-- **Your Entra app doesn't send the `deviceid` claim.** Fleet reads the device ID from the access token Windows sends when it turns on MDM. If you connected Fleet to Entra before Fleet 4.94.0 and didn't add `deviceid` to the app's manifest, the token might not include it. When it's missing, the Fleet server logs `Entra access token has no deviceid claim` each time a host turns on MDM. Add the claim by following step 20 in [Connect Fleet to Microsoft Entra ID](https://fleetdm.com/guides/windows-mdm-setup#step-2-connect-fleet-to-microsoft-entra-id), then turn MDM off and on again on the hosts.
-- **The end user disconnected and reconnected their work account after MDM was turned on.** Entra issues a new device ID that doesn't match the one from when MDM was turned on, so Fleet keeps the old one. The host is reported again under the new ID after MDM is turned off and on again.
-
-Instead of turning it off, you can join these hosts to Entra, or turn on MDM through Entra.
-
-To see which hosts aren't joined to Entra, see [Supported Windows hosts](https://fleetdm.com/guides/entra-conditional-access-integration#supported-windows-hosts).
-
-> When this option is `false`, an end user on a registered host can place a certificate in their own certificate store and make Fleet report their host's status under another device's Entra ID. Entra joined and hybrid joined hosts are protected either way, because Fleet always prefers their join certificate.
+> Upgrading from a version before Fleet 5.1: earlier versions also reported hosts Fleet can't confirm. After the upgrade, Fleet stops reporting each of them the next time it refetches the host (within an hour by default) and adds a `stopped_reporting_microsoft_entra_device_id` activity. Entra keeps the last status Fleet reported. A host that was compliant keeps its access, even if it later fails a policy. A host that wasn't compliant stays blocked, even after it's fixed. To keep reporting them, set this option to `false` before you upgrade.
 
 - Default value: `true`
 - Environment variable: `FLEET_MICROSOFT_COMPLIANCE_PARTNER_WINDOWS_TRUSTED_DEVICE_ID_ONLY`
