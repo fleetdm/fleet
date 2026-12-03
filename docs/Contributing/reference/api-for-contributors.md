@@ -4206,6 +4206,75 @@ Body: <blob>
 
 ## Certificates
 
+### Batch-apply certificate authorities
+
+_Available in Fleet Premium_
+
+`POST /api/v1/fleet/spec/certificate_authorities`
+
+Used by `fleetctl gitops`.
+
+#### Parameters
+
+| Name                    | Type    | In   | Description |
+| ----------------------- | ------- | ---- | ----------- |
+| certificate_authorities | object  | body | The certificate authorities, grouped by type, as in the `certificate_authorities` section of a GitOps YAML file: `digicert`, `ndes_scep_proxy`, `custom_scep_proxy`, `hydrant`, `custom_est_proxy`, `smallstep`, `ejbca`, and `google_cas`. |
+| dry_run                 | boolean | body | Validate the certificate authorities and return the changes, but don't apply them. |
+| skip_deletes            | boolean | body | Don't delete the certificate authorities that aren't in the request. A certificate authority whose name a certificate authority of another type in the request takes is still deleted. |
+
+> This endpoint replaces all certificate authorities. Any certificate authority that isn't in the request is deleted, unless `skip_deletes` is `true`. When a certificate authority's name moves to a certificate authority of another type, the old one is deleted, together with the Android certificate templates that use it.
+
+#### Example
+
+`POST /api/v1/fleet/spec/certificate_authorities`
+
+##### Request body
+
+```json
+{
+  "certificate_authorities": {
+    "smallstep": [
+      {
+        "name": "WIFI",
+        "url": "https://smallstep.example.com/scep/fleet",
+        "challenge_url": "https://smallstep.example.com/webhooks/challenge",
+        "username": "fleet",
+        "password": "<PASSWORD>"
+      }
+    ]
+  },
+  "dry_run": true
+}
+```
+
+##### Default response
+
+`Status: 200`
+
+The certificate authorities that the request added, updated, and deleted, or would have with `dry_run`.
+
+```json
+{
+  "added": [
+    {
+      "type": "smallstep",
+      "name": "WIFI"
+    }
+  ],
+  "updated": [],
+  "deleted": [
+    {
+      "type": "custom_scep_proxy",
+      "name": "VPN"
+    },
+    {
+      "type": "custom_scep_proxy",
+      "name": "WIFI"
+    }
+  ]
+}
+```
+
 ### Apply certificate templates
 
 _Available in Fleet Premium_
