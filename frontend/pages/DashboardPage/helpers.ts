@@ -30,12 +30,13 @@ const getPlatformHostCounts = (
 
 export default getPlatformHostCounts;
 
-// Cards snap to 100px grid rows: a card spanning n rows is n × 100px minus the
-// 16px gap, so cards side by side or stacked always line up.
-export const GRID_ROW_HEIGHT = 100;
+// Cards snap to 80px grid rows: a card spanning n rows is n × 80px minus the
+// 16px gap, so cards side by side or stacked always line up, and every height
+// lands on the 8px spacing scale.
+export const GRID_ROW_HEIGHT = 80;
 export const GRID_GAP = 16;
-const HALF_CARD_ROWS = 4;
-const ACTIVITY_ROWS = 8;
+const HALF_CARD_ROWS = 5;
+const ACTIVITY_ROWS = 10;
 
 /** Rounds a card's natural height up to the next whole number of grid rows. */
 export const snapToGridRows = (height: number): number =>

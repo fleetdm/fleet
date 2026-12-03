@@ -26,8 +26,8 @@
     }
   }
 
-  // Cards snap to 100px rows (see GRID_ROW_HEIGHT in helpers.ts): a card
-  // spanning n rows is n × 100px − 16px. Placement comes from
+  // Cards snap to 80px rows (see GRID_ROW_HEIGHT in helpers.ts): a card
+  // spanning n rows is n × 80px − 16px. Placement comes from
   // getDashboardGridLayout via --grid-column and --grid-row.
   &__grid {
     width: 100%;
@@ -36,7 +36,7 @@
 
     @media screen and (min-width: $break-md) {
       grid-template-columns: repeat(2, minmax(0, 1fr));
-      grid-auto-rows: calc(100px - #{$pad-medium});
+      grid-auto-rows: calc(80px - #{$pad-medium});
     }
   }
 

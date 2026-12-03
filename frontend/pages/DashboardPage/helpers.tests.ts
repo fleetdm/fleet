@@ -30,10 +30,11 @@ describe("getPlatformHostCounts", () => {
 });
 
 describe("snapToGridRows", () => {
-  it("rounds up to whole 100px rows minus the gap", () => {
-    expect(snapToGridRows(300)).toBe(384);
+  it("rounds up to whole 80px rows minus the gap", () => {
+    expect(snapToGridRows(300)).toBe(304);
     expect(snapToGridRows(384)).toBe(384);
-    expect(snapToGridRows(385)).toBe(484);
+    expect(snapToGridRows(385)).toBe(464);
+    expect(snapToGridRows(503)).toBe(544);
   });
 });
 
@@ -47,11 +48,11 @@ describe("getDashboardGridLayout", () => {
     expect(
       summarize({ showExposure: true, showSoftware: true, showActivity: true })
     ).toEqual([
-      "activity:right:1+8",
-      "exposure:left:1+4",
-      "software:left:5+4",
-      "hostsEnrolled:left:9+4",
-      "hostsOnline:right:9+4",
+      "activity:right:1+10",
+      "exposure:left:1+5",
+      "software:left:6+5",
+      "hostsEnrolled:left:11+5",
+      "hostsOnline:right:11+5",
     ]);
   });
 
@@ -59,10 +60,10 @@ describe("getDashboardGridLayout", () => {
     expect(
       summarize({ showExposure: true, showSoftware: true, showActivity: false })
     ).toEqual([
-      "exposure:left:1+4",
-      "software:right:1+4",
-      "hostsEnrolled:left:5+4",
-      "hostsOnline:right:5+4",
+      "exposure:left:1+5",
+      "software:right:1+5",
+      "hostsEnrolled:left:6+5",
+      "hostsOnline:right:6+5",
     ]);
   });
 
@@ -70,10 +71,10 @@ describe("getDashboardGridLayout", () => {
     expect(
       summarize({ showExposure: true, showSoftware: false, showActivity: true })
     ).toEqual([
-      "exposure:full:1+4",
-      "activity:right:5+8",
-      "hostsEnrolled:left:5+4",
-      "hostsOnline:left:9+4",
+      "exposure:full:1+5",
+      "activity:right:6+10",
+      "hostsEnrolled:left:6+5",
+      "hostsOnline:left:11+5",
     ]);
     expect(
       summarize({
@@ -82,9 +83,9 @@ describe("getDashboardGridLayout", () => {
         showActivity: false,
       })
     ).toEqual([
-      "software:full:1+4",
-      "hostsEnrolled:left:5+4",
-      "hostsOnline:right:5+4",
+      "software:full:1+5",
+      "hostsEnrolled:left:6+5",
+      "hostsOnline:right:6+5",
     ]);
   });
 
@@ -96,9 +97,9 @@ describe("getDashboardGridLayout", () => {
         showActivity: true,
       })
     ).toEqual([
-      "activity:right:1+8",
-      "hostsEnrolled:left:1+4",
-      "hostsOnline:left:5+4",
+      "activity:right:1+10",
+      "hostsEnrolled:left:1+5",
+      "hostsOnline:left:6+5",
     ]);
   });
 });
