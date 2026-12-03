@@ -48,9 +48,9 @@ describe("getDashboardGridLayout", () => {
     expect(
       summarize({ showExposure: true, showSoftware: true, showActivity: true })
     ).toEqual([
-      "activity:right:1+10",
       "exposure:left:1+5",
       "software:left:6+5",
+      "activity:right:1+10",
       "hostsEnrolled:left:11+5",
       "hostsOnline:right:11+5",
     ]);
@@ -72,9 +72,9 @@ describe("getDashboardGridLayout", () => {
       summarize({ showExposure: true, showSoftware: false, showActivity: true })
     ).toEqual([
       "exposure:full:1+5",
-      "activity:right:6+10",
       "hostsEnrolled:left:6+5",
       "hostsOnline:left:11+5",
+      "activity:right:6+10",
     ]);
     expect(
       summarize({
@@ -97,9 +97,9 @@ describe("getDashboardGridLayout", () => {
         showActivity: true,
       })
     ).toEqual([
-      "activity:right:1+10",
       "hostsEnrolled:left:1+5",
       "hostsOnline:left:6+5",
+      "activity:right:1+10",
     ]);
   });
 });

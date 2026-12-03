@@ -97,13 +97,6 @@ export const getDashboardGridLayout = ({
   }
 
   if (showActivity) {
-    placements.push({
-      card: "activity",
-      column: "right",
-      row,
-      rowSpan: ACTIVITY_ROWS,
-      band,
-    });
     halfCards.splice(0, 2).forEach((card, i) => {
       placements.push({
         card,
@@ -112,6 +105,15 @@ export const getDashboardGridLayout = ({
         rowSpan: HALF_CARD_ROWS,
         band: band + i,
       });
+    });
+    // After its left-hand neighbors, so stacked and keyboard order read
+    // left to right.
+    placements.push({
+      card: "activity",
+      column: "right",
+      row,
+      rowSpan: ACTIVITY_ROWS,
+      band,
     });
     row += ACTIVITY_ROWS;
     band += 2;
