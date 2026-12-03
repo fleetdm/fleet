@@ -275,6 +275,6 @@ Check the host's osquery version. Versions before 5.24.0 don't read `~/.devin/ex
 <meta name="articleTitle" value="Manage Windsurf (Devin Desktop) settings with Fleet">
 <meta name="authorFullName" value="Kitzy">
 <meta name="authorGitHubUsername" value="kitzy">
-<meta name="publishedOn" value="2026-11-23">
+<meta name="publishedOn" value="YYYY-MM-DD">
 <meta name="category" value="guides">
 <meta name="description" value="Deploy Windsurf (Devin Desktop) policies with Fleet to control extensions, keep hosts in line, and review the extensions and MCP servers users run.">
