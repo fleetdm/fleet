@@ -20,14 +20,18 @@ The [`certificates`](https://fleetdm.com/tables/certificates) table lists certif
    SELECT common_name, issuer, key_algorithm, key_strength, signing_algorithm,
      datetime(CAST(not_valid_after AS INTEGER), 'unixepoch') AS expires, path
    FROM certificates
-   WHERE ca = '0';
+   WHERE ca = '0'
+     AND issuer NOT LIKE '%O=System Identity%'
+     AND path NOT LIKE '%/apsd.keychain';
    ```
 
 3. Name it "Certificates by key algorithm", set the platforms to macOS, Windows, and Linux, and select **Save**.
 
 RSA certificates report `rsaEncryption` as the key algorithm and the key size in bits as the key strength. Elliptic-curve certificates report `id-ecPublicKey`, and on macOS the key strength is the curve name (for example, `prime256v1` or `secp384r1`) instead of a bit count.
 
-> **Note:** Without `WHERE ca = '0'`, the results include every root certificate in the operating system's trust store, hundreds of rows per host. Your OS vendor replaces those through OS updates. To include your own internal certificate authorities, add `OR issuer LIKE '%Your CA name%'` to the `WHERE` clause.
+> **Note:** Without `ca = '0'`, the results include every root certificate in the operating system's trust store, hundreds of rows per host. Your OS vendor replaces those through OS updates. To include your own internal certificate authorities, replace `ca = '0'` with `(ca = '0' OR issuer LIKE '%Your CA name%')`.
+
+> **Note:** The last two `WHERE` lines skip certificates that macOS creates and manages on every Mac: the `com.apple.systemdefault` and `com.apple.kerberos.kdc` system identities and the Apple Push Notification service certificate. You can't reissue them, so they'd only add noise.
 
 ## Find SSH keys by type
 
@@ -110,7 +114,7 @@ If you manage Fleet with GitOps, save the reports in a file instead of creating 
    ```yaml
    - name: Certificates by key algorithm
      description: Non-CA certificates with their key algorithm, key strength, and expiration, for post-quantum migration planning.
-     query: SELECT common_name, issuer, key_algorithm, key_strength, signing_algorithm, datetime(CAST(not_valid_after AS INTEGER), 'unixepoch') AS expires, path FROM certificates WHERE ca = '0';
+     query: SELECT common_name, issuer, key_algorithm, key_strength, signing_algorithm, datetime(CAST(not_valid_after AS INTEGER), 'unixepoch') AS expires, path FROM certificates WHERE ca = '0' AND issuer NOT LIKE '%O=System Identity%' AND path NOT LIKE '%/apsd.keychain';
      platform: darwin,windows,linux
      interval: 86400
    - name: SSH private keys by type
@@ -159,7 +163,7 @@ The host is running fleetd older than 1.64.0, or OpenSSH server isn't installed.
 
 **Thousands of certificate rows per host**
 
-The `WHERE ca = '0'` filter is missing, so the results include the operating system's trust store.
+The `ca = '0'` filter is missing, so the results include the operating system's trust store.
 
 ## Further reading
 
