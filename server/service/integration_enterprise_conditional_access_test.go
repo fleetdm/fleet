@@ -23,6 +23,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -1082,6 +1083,128 @@ func (s *integrationEnterpriseTestSuite) TestConditionalAccessPoliciesEntraResul
 	require.False(t, *h1s.Managed) // not MDM enrolled
 	require.NotNil(t, h1s.Compliant)
 	require.False(t, *h1s.Compliant) // one policy is failing
+}
+
+func (s *integrationEnterpriseTestSuite) TestConditionalAccessPoliciesEntraUserNotFound() {
+	t := s.T()
+	ctx := t.Context()
+	signer := newTestEntraSigner(t)
+
+	mockedConditionalAccessMicrosoftProxyInstance.getResponse = &conditional_access_microsoft_proxy.GetResponse{
+		TenantID:        testEntraTenantID,
+		SetupDone:       false,
+		AdminConsentURL: "https://example.com",
+	}
+	mockedConditionalAccessMicrosoftProxyInstance.createResponse = &conditional_access_microsoft_proxy.CreateResponse{
+		TenantID: testEntraTenantID,
+		Secret:   "secret",
+	}
+	var r conditionalAccessMicrosoftCreateResponse
+	s.DoJSON("POST", "/api/latest/fleet/conditional-access/microsoft", conditionalAccessMicrosoftCreateRequest{
+		MicrosoftTenantID: testEntraTenantID,
+	}, http.StatusOK, &r)
+	mockedConditionalAccessMicrosoftProxyInstance.getResponse = &conditional_access_microsoft_proxy.GetResponse{
+		TenantID:  testEntraTenantID,
+		SetupDone: true,
+	}
+	var c conditionalAccessMicrosoftConfirmResponse
+	s.DoJSON("POST", "/api/latest/fleet/conditional-access/microsoft/confirm", conditionalAccessMicrosoftConfirmRequest{}, http.StatusOK, &c)
+	require.True(t, c.ConfigurationCompleted)
+
+	t1, err := s.ds.NewTeam(ctx, &fleet.Team{Name: t.Name()})
+	require.NoError(t, err)
+	var tmResp teamResponse
+	s.DoJSON("PATCH", fmt.Sprintf("/api/latest/fleet/fleets/%d", t1.ID), map[string]any{
+		"integrations": map[string]any{"conditional_access_enabled": true},
+	}, http.StatusOK, &tmResp)
+
+	var pr fleet.CreatePolicyResponse
+	s.DoJSON("POST", "/api/latest/fleet/policies", fleet.CreatePolicyRequest{
+		TeamID:         new(t1.ID),
+		Query:          "SELECT 1;",
+		Name:           "Compliance check",
+		Platform:       "darwin",
+		AutomationType: new(fleet.PolicyAutomationConditionalAccess),
+	}, http.StatusOK, &pr)
+	cp := pr.Policy
+
+	h := test.NewHost(t, s.ds, t.Name(), "", uuid.NewString(), uuid.NewString(), time.Now(), test.WithTeamID(t1.ID))
+	orbitKey := setOrbitEnrollment(t, h, s.ds)
+	h.OrbitNodeKey = &orbitKey
+	deviceID := uuid.NewString()
+	require.NotNil(t, s.reportEntraDeviceToken(signer, h, deviceID, "deleted@example.com", http.StatusOK))
+
+	var statusCode atomic.Int32
+	pushedUPNs := make(chan string, 10)
+	mockedConditionalAccessMicrosoftProxyInstance.setComplianceStatusFunc = func(
+		ctx context.Context,
+		tenantID string, secret string,
+		deviceID string,
+		userPrincipalName string,
+		mdmEnrolled bool,
+		deviceName, osName, osVersion string,
+		compliant bool,
+		lastCheckInTime time.Time,
+	) (*conditional_access_microsoft_proxy.SetComplianceStatusResponse, error) {
+		pushedUPNs <- userPrincipalName
+		// Wrapped the same way Proxy.SetComplianceStatus wraps it.
+		return nil, fmt.Errorf("set compliance status response failed: %w",
+			&conditional_access_microsoft_proxy.StatusError{Code: int(statusCode.Load()), RespErr: http.StatusText(int(statusCode.Load()))})
+	}
+
+	submitFailingPolicy := func() {
+		var resp submitDistributedQueryResultsResponse
+		s.DoJSON("POST", "/api/osquery/distributed/write",
+			genDistributedReqWithPolicyResults(h, map[uint]*bool{cp.ID: new(false)}), http.StatusOK, &resp)
+	}
+	requirePush := func(upn string) {
+		select {
+		case got := <-pushedUPNs:
+			require.Equal(t, upn, got)
+		case <-time.After(10 * time.Second):
+			t.Fatal("timeout waiting for compliance push")
+		}
+	}
+	failedActivityName := fleet.ActivityTypeFailedAutomationConditionalAccess{}.ActivityName()
+	requireFailures := func(n int) {
+		require.Eventually(t, func() bool {
+			return s.countHostActivitiesOfType(h.ID, failedActivityName) == n
+		}, 10*time.Second, 100*time.Millisecond)
+	}
+
+	// Other errors are retried on the next policy evaluation.
+	statusCode.Store(http.StatusInternalServerError)
+	submitFailingPolicy()
+	requirePush("deleted@example.com")
+	requireFailures(1)
+	submitFailingPolicy()
+	requirePush("deleted@example.com")
+	requireFailures(2)
+
+	// A user that doesn't exist in Entra fails once, and isn't retried while the host's state stays the same.
+	statusCode.Store(http.StatusNotFound)
+	submitFailingPolicy()
+	requirePush("deleted@example.com")
+	requireFailures(3)
+	require.Eventually(t, func() bool {
+		st, err := s.ds.LoadHostConditionalAccessStatus(ctx, h.ID)
+		require.NoError(t, err)
+		return st.Compliant != nil && !*st.Compliant && st.Managed != nil && !*st.Managed
+	}, 10*time.Second, 100*time.Millisecond)
+
+	submitFailingPolicy()
+	select {
+	case upn := <-pushedUPNs:
+		t.Fatalf("unexpected compliance push for %s", upn)
+	case <-time.After(2 * time.Second):
+	}
+	require.Equal(t, 3, s.countHostActivitiesOfType(h.ID, failedActivityName))
+
+	// A different user is pushed again.
+	require.NotNil(t, s.reportEntraDeviceToken(signer, h, deviceID, "new@example.com", http.StatusOK))
+	submitFailingPolicy()
+	requirePush("new@example.com")
+	requireFailures(4)
 }
 
 func (s *integrationEnterpriseTestSuite) TestAppConfigOktaConditionalAccess() {

@@ -3882,10 +3882,10 @@ func (svc *Service) setHostConditionalAccess(
 	)
 	if err != nil {
 		recordConditionalAccessFailureActivity(ctx, svc.activitySvc, hostID, failingPolicyIDs, err, logger)
-		if conditional_access_microsoft_proxy.IsUserNotFound(err) {
-			// Store the attempted state so the push is retried only when the host's
-			// state changes, instead of on every policy evaluation. A new UPN resets
-			// the stored state.
+		// The proxy answers 404 (with no body) only when the host's UPN doesn't
+		// exist in Entra, which retrying can't fix. Store the attempted state so
+		// the push is retried only when the host's state or UPN changes.
+		if se, ok := errors.AsType[*conditional_access_microsoft_proxy.StatusError](err); ok && se.Code == http.StatusNotFound {
 			if dsErr := svc.ds.SetHostConditionalAccessStatus(ctx, hostID, managed, compliant); dsErr != nil {
 				logger.ErrorContext(ctx, "set conditional access status after entra user not found", "err", dsErr)
 			}

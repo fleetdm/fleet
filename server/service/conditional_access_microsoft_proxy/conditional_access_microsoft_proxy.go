@@ -5,7 +5,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -313,15 +312,6 @@ func (e *StatusError) StatusCode() int { return e.Code }
 
 // Body returns the remote response body.
 func (e *StatusError) Body() string { return e.RespErr }
-
-// IsUserNotFound returns true if the MS proxy reported that the user principal
-// name in a SetComplianceStatus request doesn't exist in the tenant's Entra
-// directory. The proxy's 404 has no body, so the status code is the only
-// signal: use it only on errors returned by SetComplianceStatus.
-func IsUserNotFound(err error) bool {
-	se, ok := errors.AsType[*StatusError](err)
-	return ok && se.Code == http.StatusNotFound
-}
 
 // newStatusError reads up to str.MaxErrorResponseBytes of the response body
 // and returns a StatusError. When the body is larger the stored string ends
