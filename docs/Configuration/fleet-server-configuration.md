@@ -4227,7 +4227,7 @@ By default, Fleet uses a Windows host's Entra device ID for Microsoft Entra cond
 
 Fleet doesn't report other hosts to Entra. If Fleet has never reported a host, Entra policies that require a compliant device block it. To also report these hosts, set this option to `false`. See [when to turn it off](#when-to-turn-it-off).
 
-When a host no longer has a trusted certificate for a device ID that Fleet already reported to Entra, or reports a different one, Fleet stops reporting that device ID. Entra keeps the last status Fleet reported for that device, which might be compliant, so Fleet adds a [`stopped_reporting_microsoft_entra_device_id`](https://fleetdm.com/docs/api/global-audit-logs#stopped-reporting-microsoft-entra-device-id) activity to the host and logs a warning with the same device ID. For what to do when you see one, see [Conditional access: Entra](https://fleetdm.com/guides/entra-conditional-access-integration#stopped-reporting-a-device-id).
+Fleet also stops reporting a device ID it already reported if it can no longer trust it. [Learn more](https://fleetdm.com/guides/entra-conditional-access-integration#stopped-reporting-a-device-id).
 
 > Upgrading from a version before Fleet 5.1: earlier versions also reported the hosts listed below. After the upgrade, Fleet stops reporting each of them the next time it refetches the host (within an hour by default) and adds a `stopped_reporting_microsoft_entra_device_id` activity. Entra keeps the last status Fleet reported. A host that was compliant keeps its access, even if it later fails a policy. A host that wasn't compliant stays blocked, even after it's fixed. To keep reporting them, set this option to `false` before you upgrade.
 

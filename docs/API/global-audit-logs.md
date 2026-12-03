@@ -579,7 +579,7 @@ This activity contains the following field:
 
 ### stopped_reporting_microsoft_entra_device_id
 
-Generated when Fleet stops reporting a Windows host's Microsoft Entra device ID that it already reported to Entra, because the host no longer has a trusted certificate for it or now reports a different one. Not generated when [`microsoft_compliance_partner.windows_trusted_device_id_only`](https://fleetdm.com/docs/configuration/fleet-server-configuration#microsoft-compliance-partner-windows-trusted-device-id-only) is `false`. Entra keeps the last status Fleet reported for that device. To check it, see [Conditional access: Entra](https://fleetdm.com/guides/entra-conditional-access-integration#stopped-reporting-a-device-id). The activity is associated with the host.
+Generated when Fleet stops reporting a Windows host's Microsoft Entra device ID to Entra. [Learn more](https://fleetdm.com/guides/entra-conditional-access-integration#stopped-reporting-a-device-id). The activity is associated with the host.
 
 This activity contains the following fields:
 - "host_id": ID of the host.

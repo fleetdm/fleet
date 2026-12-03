@@ -187,7 +187,9 @@ Make sure to assign the "Fleet conditional access" group to the Entra policy.
 
 ### Stopped reporting a device ID
 
-A host's activity feed can show **Fleet stopped reporting Microsoft Entra device ID**. Fleet no longer reports that device to Entra, but Entra keeps the last status Fleet reported for it, which might be compliant.
+By default, Fleet only reports a Windows host's Entra device ID if it can confirm the ID belongs to that host. This keeps an end user from making Fleet report their host's status under another device's ID. If a host no longer has a trusted certificate for a device ID that Fleet already reported, or now reports a different one, Fleet stops reporting that device ID. Fleet then adds a **Fleet stopped reporting Microsoft Entra device ID** activity to the host and logs a warning with the same device ID.
+
+Stopping isn't enough on its own: Entra keeps the last status Fleet reported for that device, which might be compliant.
 
 To make sure the device can't pass conditional access with that status:
 
