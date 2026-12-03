@@ -197,7 +197,7 @@ Supported only if you set [`microsoft_compliance_partner.windows_trusted_device_
 
 - Hosts that enrolled to Fleet by installing fleetd ([manual enrollment](https://fleetdm.com/guides/windows-mdm-setup#manual-enrollment)) and aren't joined to Entra, even if the end user connected their work account in **Access work or school**. This includes hosts set up with a provisioning package or an OEM zero-touch service.
 
-With the option off, an end user on a host that isn't joined to Entra can place a certificate in their own certificate store and make Fleet report their host's status under another device's Entra ID. Hosts that are joined to Entra or hybrid joined are protected either way. To support these hosts without turning the option off, join them to Entra or turn on MDM through Entra. Until you do, Fleet doesn't report them, so Entra policies that require a compliant device block them.
+With the option off, an end user on a host that isn't joined to Entra can place a certificate in their own certificate store and make Fleet report their host's status under another device's Entra ID. Hosts that are joined to Entra or hybrid joined are protected either way. To support these hosts without turning the option off, join them to Entra. Until you do, Fleet doesn't report them, so Entra policies that require a compliant device block them.
 
 To see which hosts aren't joined to Entra, add this [policy](https://fleetdm.com/securing/what-are-fleet-policies). Hosts that aren't joined fail it. Hosts where the end user turned on MDM in **Access work or school** also fail, but they're supported by default.
 
@@ -212,7 +212,7 @@ Some hosts that are supported by default still aren't reported. [Learn why](#sup
 
 ### Supported host not reported
 
-A host that turned on MDM through Entra isn't reported if:
+A host where the end user turned on MDM in **Access work or school** isn't reported if:
 
 - **It turned on MDM before Fleet 4.94.0.** Fleet started recording the device ID Microsoft issues when MDM is turned on in 4.94.0.
 - **Your Entra app doesn't send the `deviceid` claim.** Fleet reads the device ID from the access token Windows sends when the host turns on MDM. If you connected Fleet to Entra before Fleet 4.94.0 and didn't add `deviceid` to the app's manifest, the token might not include it. When it's missing, the Fleet server logs `Entra access token has no deviceid claim` each time a host turns on MDM. Add the claim by following step 20 in [Connect Fleet to Microsoft Entra ID](https://fleetdm.com/guides/windows-mdm-setup#step-2-connect-fleet-to-microsoft-entra-id).
