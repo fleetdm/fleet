@@ -495,6 +495,15 @@ The goal of a slide deck is not necessarily to walk every customer through it.  
 - [Fleet for partners (PDF)](https://docs.google.com/presentation/d/1iNvn5EYnkklKxguYzrOh6ZNvZee53OqAlF3rc_Da_Us/edit?slide=id.g3871afd58d8_0_0#slide=id.g3871afd58d8_0_0)
 - [Zero touch, $0 (PDF)](https://drive.google.com/file/d/1Vm2e1JXxe1MNrxm08YSeikFuYgq2mnTC/view)
 
+### Update a PDF
+
+Each PDF above is exported from a Keynote file, so you can make changes yourself without waiting for design.
+
+1. Download the Keynote file from the [Keynote source folder](https://drive.google.com/drive/folders/1fs8Da68Zirgr6gGcZ6zDOQOlMKgocq8a) (internal), make your changes, and upload the updated Keynote file back to the same folder.
+2. In Keynote, select **File** > **Export To** > **PDF**. Set **Image Quality** to **Best** and leave **Include skipped slides** unchecked.
+3. Rename the exported PDF to match the current filename exactly (for example, `fleet-fast-track.pdf`). Links on fleetdm.com and in past emails point to that filename, so a new name breaks them.
+4. Upload the PDF to [`website/assets/pdfs/`](https://github.com/fleetdm/fleet/tree/main/website/assets/pdfs) in GitHub (**Add file** > **Upload files**). Uploading a file with the same name replaces the old one. Open a pull request and request a review from Mike T or Eric (see [Making a pull request](https://fleetdm.com/handbook/company/writing#making-a-pull-request)).
+5. After the pull request merges, open the PDF's fleetdm.com URL in a private browser window to confirm the new version is live. A regular window may show the old, cached version.
 
 ## Go-To-Market runbook
 
