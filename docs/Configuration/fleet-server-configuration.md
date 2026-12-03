@@ -4232,12 +4232,11 @@ Set this option to `false` if you use conditional access on Windows hosts whose 
 
 - **The host enrolled to Fleet by installing fleetd, and the end user connected their work account before or after.** This includes hosts set up with a provisioning package or an OEM zero-touch service. MDM wasn't turned on through Entra, so Fleet has no device ID from Microsoft to check against.
 - **MDM isn't turned on.** The host is enrolled to Fleet with MDM off, and the end user connected their work account.
-- **The host runs Windows Home.** Windows Home can register with Entra, but it can't join Entra or turn on MDM.
 - **The host turned on MDM through Entra before Fleet 4.94.0.** Fleet started recording the device ID Microsoft issues when MDM is turned on in 4.94.0. These hosts are reported again after MDM is turned off and on again.
 - **Your Entra app doesn't send the `deviceid` claim.** Fleet reads the device ID from the access token Windows sends when it turns on MDM. If you connected Fleet to Entra before Fleet 4.94.0 and didn't add `deviceid` to the app's manifest, the token might not include it. When it's missing, the Fleet server logs `Entra access token has no deviceid claim` each time a host turns on MDM. Add the claim by following step 20 in [Connect Fleet to Microsoft Entra ID](https://fleetdm.com/guides/windows-mdm-setup#step-2-connect-fleet-to-microsoft-entra-id), then turn MDM off and on again on the hosts.
 - **The end user disconnected and reconnected their work account after MDM was turned on.** Entra issues a new device ID that doesn't match the one from when MDM was turned on, so Fleet keeps the old one. The host is reported again under the new ID after MDM is turned off and on again.
 
-Instead of turning it off, you can join these hosts to Entra, or turn on MDM through Entra. Windows Home hosts can't do either.
+Instead of turning it off, you can join these hosts to Entra, or turn on MDM through Entra.
 
 To find hosts that are registered with Entra but not joined, run this report on your Windows hosts. The list includes registered hosts that Fleet still reports, because they turned on MDM through Entra and none of the cases above apply. A registered host's certificate is in its end user's certificate store, so the report only finds the host while that end user is signed in to Windows.
 

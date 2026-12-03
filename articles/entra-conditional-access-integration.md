@@ -193,10 +193,7 @@ Supported:
 - Hosts where the end user turned on MDM by signing in with their work account in **Settings > Accounts > Access work or school**.
 - Hosts that are joined to Entra or hybrid joined, however they enrolled to Fleet.
 
-Not supported:
-
-- Hosts that enrolled to Fleet by installing fleetd ([manual enrollment](https://fleetdm.com/guides/windows-mdm-setup#manual-enrollment)) and aren't joined to Entra. This includes hosts where the end user connected their work account in **Access work or school**.
-- Windows Home hosts.
+Not supported: hosts that enrolled to Fleet by installing fleetd ([manual enrollment](https://fleetdm.com/guides/windows-mdm-setup#manual-enrollment)) and aren't joined to Entra, even if the end user connected their work account in **Access work or school**.
 
 Fleet doesn't report unsupported hosts to Entra, so Entra policies that require a compliant device block them. To support them, set [`microsoft_compliance_partner.windows_trusted_device_id_only`](https://fleetdm.com/docs/configuration/fleet-server-configuration#microsoft-compliance-partner-windows-trusted-device-id-only) to `false`. A few supported hosts can still end up unsupported, like hosts that turned on MDM before Fleet 4.94.0. [Learn when to turn it off](https://fleetdm.com/docs/configuration/fleet-server-configuration#when-to-turn-it-off).
 
