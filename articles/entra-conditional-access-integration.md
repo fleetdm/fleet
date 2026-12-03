@@ -185,28 +185,28 @@ Make sure to assign the "Fleet conditional access" group to the Entra policy.
 
 ## Supported Windows hosts
 
-By default, conditional access supports a Windows host only if Fleet can confirm which Entra device the host is. This keeps an end user from making Fleet report their host's compliance for a different device. [Learn more](#stopped-reporting-a-device-id).
+By default, Fleet only reports a Windows host to Entra if it can confirm the host's Entra device ID. This stops end users from reporting compliance for another device. [Learn more](#stopped-reporting-a-device-id).
 
 Supported by default:
 
-- Hosts that enrolled to Fleet with [automatic enrollment](https://fleetdm.com/guides/windows-mdm-setup#automatic-enrollment) or [Windows Autopilot](https://fleetdm.com/guides/windows-mdm-setup#windows-autopilot).
-- Hosts where the end user turned on MDM by signing in with their work account in **Settings > Accounts > Access work or school**.
-- Hosts that are joined to Entra or hybrid joined, however they enrolled to Fleet.
+- Hosts enrolled with [automatic enrollment](https://fleetdm.com/guides/windows-mdm-setup#automatic-enrollment) or [Windows Autopilot](https://fleetdm.com/guides/windows-mdm-setup#windows-autopilot).
+- Hosts where the end user turned on MDM by signing in to **Settings > Accounts > Access work or school**.
+- Hosts joined or hybrid joined to Entra.
 
 Supported only if you set [`microsoft_compliance_partner.windows_trusted_device_id_only`](https://fleetdm.com/docs/configuration/fleet-server-configuration#microsoft-compliance-partner-windows-trusted-device-id-only) to `false`:
 
-- Hosts that enrolled to Fleet by installing fleetd ([manual enrollment](https://fleetdm.com/guides/windows-mdm-setup#manual-enrollment)) and aren't joined to Entra, even if the end user connected their work account in **Access work or school**. This includes hosts set up with a provisioning package or an OEM zero-touch service.
+- Hosts enrolled by installing fleetd ([manual enrollment](https://fleetdm.com/guides/windows-mdm-setup#manual-enrollment)) that aren't joined to Entra, including hosts set up with a provisioning package or an OEM zero-touch service.
 
-With the option off, an end user on a host that isn't joined to Entra can place a certificate in their own certificate store and make Fleet report their host's status under another device's Entra ID. Hosts that are joined to Entra or hybrid joined are protected either way. To support these hosts without turning the option off, join them to Entra. Until you do, Fleet doesn't report them, so Entra policies that require a compliant device block them.
+With the option on, Entra policies that require a compliant device block these hosts. Join them to Entra to support them. With the option off, an end user on these hosts can make Fleet report their status under another device's Entra ID.
 
-To see which hosts aren't joined to Entra, add this [policy](https://fleetdm.com/securing/what-are-fleet-policies). Hosts that aren't joined fail it. Hosts where the end user turned on MDM in **Access work or school** also fail, but they're supported by default.
+To find hosts that aren't joined, add this [policy](https://fleetdm.com/securing/what-are-fleet-policies). Hosts that turned on MDM in **Access work or school** fail it too, but are supported.
 
 ```sql
 SELECT 1 FROM registry
 WHERE key LIKE 'HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Control\CloudDomainJoin\JoinInfo\%';
 ```
 
-Some hosts that are supported by default still aren't reported. [Learn why](#supported-host-not-reported).
+Some supported hosts still aren't reported. [Learn why](#supported-host-not-reported).
 
 ## Troubleshooting
 
@@ -214,26 +214,22 @@ Some hosts that are supported by default still aren't reported. [Learn why](#sup
 
 A host where the end user turned on MDM in **Access work or school** isn't reported if:
 
-- **It turned on MDM before Fleet 4.94.0.** Fleet started recording the device ID Microsoft issues when MDM is turned on in 4.94.0.
-- **Your Entra app doesn't send the `deviceid` claim.** Fleet reads the device ID from the access token Windows sends when the host turns on MDM. If you connected Fleet to Entra before Fleet 4.94.0 and didn't add `deviceid` to the app's manifest, the token might not include it. When it's missing, the Fleet server logs `Entra access token has no deviceid claim` each time a host turns on MDM. Add the claim by following step 20 in [Connect Fleet to Microsoft Entra ID](https://fleetdm.com/guides/windows-mdm-setup#step-2-connect-fleet-to-microsoft-entra-id).
-- **The end user disconnected and reconnected their work account after MDM was turned on.** Entra issued a new device ID that doesn't match the one from when MDM was turned on.
+- **It turned on MDM before Fleet 4.94.0.**
+- **Your Entra app doesn't send the `deviceid` claim.** This can happen if you connected Fleet to Entra before 4.94.0. Fleet logs `Entra access token has no deviceid claim` when the host turns on MDM. To add the claim, follow step 20 in [Connect Fleet to Microsoft Entra ID](https://fleetdm.com/guides/windows-mdm-setup#step-2-connect-fleet-to-microsoft-entra-id).
+- **The end user reconnected their work account after MDM was turned on.** Entra issued a new device ID.
 
-To report the host, turn MDM off and on again.
+To fix it, turn MDM off and on again.
 
 ### Stopped reporting a device ID
 
-Fleet only reports a Windows host's Entra device ID if it can [confirm it](#supported-windows-hosts). If a host no longer has a trusted certificate for a device ID that Fleet already reported, or now reports a different one, Fleet stops reporting that device ID. Fleet then adds a **Fleet stopped reporting Microsoft Entra device ID** activity to the host and logs a warning with the same device ID.
+Fleet stops reporting a device ID if the host loses its trusted certificate for it or reports a different one. Fleet then adds a **Fleet stopped reporting Microsoft Entra device ID** activity to the host and logs a warning.
 
-Stopping isn't enough on its own: Entra keeps the last status Fleet reported for that device, which might be compliant.
+Entra keeps the last status Fleet reported for that device, which might be compliant. To block it:
 
-To make sure the device can't pass conditional access with that status:
+1. In Entra, go to **Devices > All devices** and search for the device ID from the activity.
+2. If the device isn't this host, or is this host's old device from before it rejoined Entra, select it and select **Disable**.
 
-1. In Microsoft Entra, go to **Devices > All devices** and search for the device ID from the activity.
-2. If the device isn't this host, or it's this host's old device from before it rejoined Entra, select it and select **Disable**.
-
-If the activity says the host now reports a new device ID, the host keeps its access through the new one.
-
-If the activity says the host has no trusted certificate and the device is this host, the host isn't [supported by default](#supported-windows-hosts) or [isn't reported](#supported-host-not-reported).
+If the host now reports a new device ID, it keeps access through the new one. If the host has no trusted certificate and the device is this host, see [Supported Windows hosts](#supported-windows-hosts) and [Supported host not reported](#supported-host-not-reported).
 
 ## Disable
 
@@ -258,7 +254,7 @@ On that scenario, after hitting "Continue" the user will be redirected to https:
 Users enroll their hosts to Entra via the [Settings > Access work or school workflow](
 https://support.microsoft.com/en-us/account-billing/join-your-work-device-to-your-work-or-school-network-ef4d6adb-5095-4e51-829e-5457430f3973).
 
-Depending on how the host enrolled to Fleet and turned on MDM, Entra might block it. [Learn which Windows hosts are supported](#supported-windows-hosts).
+Some Windows hosts aren't supported by default. [Learn more](#supported-windows-hosts).
 
 ### Access blocked experience
 
