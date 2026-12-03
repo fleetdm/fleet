@@ -1084,9 +1084,11 @@ software:
 	require.Len(t, groupedCAs.CustomScepProxy, 1)
 	require.Equal(t, "OTHER", groupedCAs.CustomScepProxy[0].Name)
 	require.Equal(t, "OTHER", templateCAName())
-	mu.Lock()
-	require.Equal(t, []string{"CA Replace Team", "CA Replace Team"}, edited)
-	mu.Unlock()
+	func() {
+		mu.Lock()
+		defer mu.Unlock()
+		require.Equal(t, []string{"CA Replace Team", "CA Replace Team"}, edited)
+	}()
 
 	// Applying the same CAs again lists no CA change.
 	out = apply(moved, "OTHER")
