@@ -65,7 +65,8 @@ fi
 # Discover and select JSON files to compare
 # ---------------------------------------------------------------------------
 
-# Collect all candidate files, sorted by collected_at timestamp (newest first)
+# Collect all candidate files, newest window first. A run is placed by the end of its window,
+# so a past window collected today sorts where it happened (collected_at for older runs).
 gather_files() {
   local dir="$1"
   if [[ ! -d "$dir" ]]; then
@@ -73,15 +74,15 @@ gather_files() {
     exit 1
   fi
 
-  # Find all .json files, extract collected_at, sort descending by timestamp
+  # Find all .json files, extract the window end, sort descending by timestamp
   local tmpfile
   tmpfile=$(mktemp)
   trap 'rm -f "$tmpfile"' EXIT
 
   while IFS= read -r f; do
-    # Extract collected_at from metadata; skip files that aren't valid metric files
+    # Skip files that aren't valid metric files
     local ts workspace
-    ts=$(jq -r '.metadata.collected_at // empty' "$f" 2>/dev/null) || continue
+    ts=$(jq -r '.metadata.time_window.end // .metadata.collected_at // empty' "$f" 2>/dev/null) || continue
     workspace=$(jq -r '.metadata.workspace // empty' "$f" 2>/dev/null) || continue
     [[ -z "$ts" || -z "$workspace" ]] && continue
 
@@ -284,9 +285,11 @@ ALB_DEFS=(
   ".alb.http_5xx_count.Sum|ALB Target 5xx/h||0|0|true|eq|0|rate|"
   ".alb.http_elb_5xx_count.Sum|ALB ELB 5xx/h||0|0|true|eq|0|rate|"
   # Target + ALB 5xx, already per hour. collect-metrics.sh fails a run at 60/h.
-  ".alb.http_5xx_per_hour|ALB 5xx/h (total)||50|100|true|lt|60||"
+  # Every load balancer of the instance (older runs: the busiest one only).
+  ".alb.http_5xx_per_hour_all // .alb.http_5xx_per_hour|ALB 5xx/h (total)||50|100|true|lt|60||"
   ".alb.request_count.Sum|ALB Requests/h||0|0|false|||rate|"
   ".alb.rejected_connections.Sum|ALB Rejected Conns||0|0|true|eq|0||"
+  ".alb.rejected_connections_all|ALB Rejected Conns (all LBs)||0|0|true|eq|0||"
   # Includes 460: the client closed the connection before Fleet answered.
   ".alb.http_elb_4xx_count.Sum|ALB ELB 4xx/h (incl. 460)||50|100|false|||rate|100"
   ".alb.active_connections.Maximum|ALB Active Conns (peak)||25|50|false||||1000"
@@ -308,6 +311,7 @@ RDS_WRITER_EXT_DEFS=(
   # Per-second sessions waiting on InnoDB row locks (Performance Insights).
   ".rds_writer_extended.row_lock_waits.peak_sessions|Row-lock Waits (peak)||50|100|false||||5"
   ".rds_writer_extended.row_lock_waits.longest_stall_seconds|Row-lock Stall (longest)|s|50|100|true|lt|30||5"
+  ".rds_writer_extended.row_lock_waits.longest_wait_seconds|Row-lock Wait (longest)|s|50|100|false|lt|30||5"
 )
 
 # RDS Reader extended (first reader)
@@ -334,6 +338,12 @@ OTHER_DEFS=(
   ".container_health.fleet_abnormal_stops|Fleet Container Stops||0|0|true|eq|0||"
   ".container_health.failed_health_checks|Failed Health Checks||0|0|true|eq|0||"
   ".container_health.unable_to_place|Placement Failures||0|0|true|eq|0||"
+  ".container_health.stop_kinds.oom|OOM Kills||0|0|true|eq|0||"
+  # Software installer downloads (ALB access logs + Fleet logs); fleetdm/fleet#51086.
+  ".egress.gb_per_hour|Installer GB/h||50|100|false||||0.5"
+  ".egress.repeating_hosts_pct|Installer Repeating Hosts|%|50|100|false||||5"
+  ".egress.est_cdn_cost.usd_per_day|Installers est. CDN USD/day||50|100|false||||5"
+  ".egress.est_cdn_cost.repeats_usd_per_day|Re-downloads est. CDN USD/day||50|100|false|lt|50||5"
 )
 
 # ---------------------------------------------------------------------------

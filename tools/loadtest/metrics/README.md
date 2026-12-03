@@ -10,8 +10,9 @@ against each other to catch regressions release-over-release.
   Covers ECS (Fleet server + loadtest containers), RDS writer/readers (including
   Performance Insights top SQL and active sessions), Redis, ALB (avg/p95/p99 latency,
   target and ELB 5xx, request/traffic volume), Fleet server log errors, container
-  restart health, and [Fleet cron timings](#cron-timings) (each schedule's runs and jobs,
-  and the vulnerabilities cron's phases). Each CloudWatch metric records a `data_coverage`
+  restart health, [software installer egress](#software-installer-egress) and its estimated
+  CDN cost, and [Fleet cron timings](#cron-timings) (each schedule's runs and jobs, and the
+  vulnerabilities cron's phases). Each CloudWatch metric records a `data_coverage`
   ratio (fraction of the window with datapoints) so partial-window runs are detectable.
   Each run ends with a verdict: PASS, or FAIL with the thresholds that failed, and the
   exit status is 2 on FAIL.
@@ -74,7 +75,7 @@ several runs, and a preview shows each run's synopsis. Without it, or with
 ./collect-metrics.sh --workspace 486loadtest --interval 15m --end 2026-08-28T02:28:58Z
 
 # Or give both ends
-./collect-metrics.sh --workspace 493loadtest --from 2026-10-01T17:45:00Z --end 2026-10-01T19:30:00Z
+./collect-metrics.sh --workspace 493loadtest --from 2026-10-01T17:45:00Z --to 2026-10-01T19:30:00Z
 # annotate what the run was exercising
 ./collect-metrics.sh --workspace 483applemdm --category mdm \
   --note "300k hosts, APNs push storm at t+40m"
@@ -88,6 +89,7 @@ Key flags (`--help` for the full list):
 | `-i, --interval`  | Window length: `<N>h`, `<N>m`, or a bare integer (hours). Default `3h`. |
 | `-e, --end`       | End of the window: an absolute UTC timestamp (`2026-08-28T02:28:58Z`) or a relative age (`2h`, `90m`). Default: now. Combine with `--interval` to collect any past range. |
 | `-f, --from`      | Start of the window, as an absolute UTC timestamp. Use instead of `--interval`. |
+| `-t, --to`        | End of the window, as an absolute UTC timestamp: `--end` with a timestamp. |
 | `-c, --category`  | File the run under a category: `baseline` \| `migration` \| `mdm` \| `long-running` \| `ticket`. |
 | `-n, --note`      | Free-form note about the run, embedded as `metadata.note`. Shown in the synopsis and dashboard; never compared. |
 | `-o, --output`    | Override the output file path. |
@@ -111,15 +113,30 @@ catch outages that averages and error logs miss (an OOM kill logs no error):
   tasks (about an hour). Periods where desired changed or a deployment ran don't count.
 - **Hottest task.** `fleet_server.per_task` is the busiest single Fleet task's CPU and memory.
   The service-wide averages hide one task at 100%, which is the one that gets OOM-killed.
-- **5xx per hour.** `alb.http_5xx_per_hour` adds target and load-balancer 5xx.
+- **5xx per hour.** `alb.http_5xx_per_hour_all` adds target and load-balancer 5xx on every load
+  balancer of the instance (`alb.load_balancers` lists each one); `alb.http_5xx_per_hour` is the
+  busiest one's. The public load balancer carries little traffic, but its 5xx are what admins and
+  API clients get. Rejected connections are summed the same way.
 - **Replica lag (max).** Around 10 ms at idle; seconds mean readers serve stale data.
 - **Writer CPU (max).** A saturated writer queues every write, even when the average looks fine.
 - **Row-lock stalls.** `rds_writer_extended.row_lock_waits` counts sessions waiting on InnoDB
   row locks every second (Performance Insights), since a minute average flattens a 20-second
   pile-up. A stall is consecutive seconds with 5 or more sessions waiting; the run fails on a
-  stall of 30 seconds or more (provisional until calibrated on a load test).
+  stall of 30 seconds or more. `longest_wait_seconds` is the longest run of seconds with any
+  session waiting, which catches one statement stuck behind another's lock (a live query behind
+  a host transfer waited 50 s and failed); the run fails at 30 seconds, below InnoDB's 50-second
+  lock wait timeout. Both are provisional until calibrated on more load tests. Windows up to
+  6 hours use per-second data; longer ones use minute data, where a "second" of waiting is a
+  minute in which sessions averaged at least half a session waiting.
 - **Load balancer connections.** Rejected connections must stay at 0. `http_elb_4xx_count`
   includes 460s (the client gave up before Fleet answered), which have no metric of their own.
+- **Stopped tasks.** `container_health` counts Fleet and osquery-perf tasks that stopped
+  abnormally in the window, and `stop_kinds` says why: `oom` (killed for memory), `health_check`
+  (replaced after failing a health check, even with exit code 0) or `exit_code` (any other
+  non-zero exit). `stopped_tasks` keeps up to 10 of them with ECS's reason. ECS forgets stopped
+  tasks after about an hour, so only a run that ends near "now" sees them; for older windows,
+  "tasks below desired" is what shows a crash loop.
+- **Installer re-downloads.** See [Software installer egress](#software-installer-egress).
 
 `context_canceled` counts Fleet's "context canceled" log lines per endpoint, with IDs collapsed
 and tokens redacted. They're the server side of a client giving up, so the top endpoints are
@@ -127,7 +144,7 @@ the slow ones. It isn't a threshold: deploys produce them too.
 
 When an instance has several load balancers (the infra module has a public one and an internal
 `-int` one that carries the hosts), the collector uses the one that served the most requests in
-the window and records it as `alb.load_balancer`. osquery-perf runs as one service per container
+the window for latency and traffic and records it as `alb.load_balancer`. osquery-perf runs as one service per container
 when `stable_host_identities` is on (`osquery_perf_0`, `osquery_perf_1`, ...), and the collector
 sums them.
 
@@ -144,6 +161,39 @@ can't be guessed, so ALB checks are skipped.
 > The `--workspace` value is not free-form — `collect-metrics.sh` derives AWS resource
 > names from it (`fleet-<ws>-backend`, `fleetdm-<ws>-mysql`, `fleet-<ws>-redis`,
 > `fleet-<ws>-apns-mock`, …), so it must match the actual Terraform workspace.
+
+### Software installer egress
+
+`egress` measures the software installers Fleet serves to hosts, and what they would cost a
+customer serving them from a CDN. In fleetdm/fleet#51086, continuous policy automations
+re-downloaded a ~300 MB installer about 3 times per host per hour, tens of TB a day, and only the
+CloudFront bill showed it.
+
+- **Bytes and requests** (`egress.installer_downloads`) come from the load balancers' access
+  logs, through the instance's Athena workgroup (`fleet-<ws>-logs`, table
+  `partitioned_alb_logs`): downloads from `/api/fleet/orbit/software_install/package`, their bytes
+  and largest response, plus admin downloads from the UI or API (`admin_downloads`). Athena
+  bills per byte scanned, and each UTC day in the window is one partition: about 12 GB a day at
+  10k hosts, ~$0.06 (`athena_scanned_gb`).
+- **Hosts that keep downloading** (`egress.hosts`) come from Fleet's request log lines, which
+  carry `host_id`. They're debug-level, so this needs debug logging (the load test default). A
+  host is repeating when it averaged 2 or more downloads an hour across the window, and at least
+  6 (`repeat_min_downloads`). A 1-hour window can't tell 3 downloads an hour from a host
+  installing 3 apps, so use 3 hours or more to see a #51086-style loop, and compare the share of
+  repeating hosts only between windows of the same length.
+- **Cost** (`egress.est_cdn_cost`) is an estimate at CloudFront's US price for the first 10 TB a
+  month ($0.085/GB, AWS Price List API, December 2026; larger volumes are cheaper):
+  `usd_per_day` for all installer bytes at the window's rate, `repeats_usd_per_day` for the
+  repeating hosts' downloads (their count times the average download size). On the load test
+  itself the bytes stay inside the VPC and cost little.
+
+The verdict fails when `repeats_usd_per_day` is $50 or more (provisional); #51086's loop cost
+thousands a day. osquery-perf's policies return random results, so continuous automations keep
+reinstalling on some hosts every hour even after a successful install: expect repeating hosts on
+a load test, and look at their cost. If Fleet hands out CloudFront URLs
+(`FLEET_S3_SOFTWARE_INSTALLERS_CLOUDFRONT_URL`), the bytes never reach the load balancer;
+`cloudfront_serves_installers` is `true` and the byte counts only cover the requests for the
+URLs. Load tests don't use CloudFront by default.
 
 ### MDM runs
 

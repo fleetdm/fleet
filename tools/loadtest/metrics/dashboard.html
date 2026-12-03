@@ -232,6 +232,7 @@ const REGISTRY = [
   { group: 'RDS Writer', name: 'IOPS Utilization', path: 'rds_writer_extended.iops_utilization.utilization_pct', unit: '%', warn: 15, alert: 30, abs: 80, floor: 5 },
   { group: 'RDS Writer', name: 'Row-lock Waits (peak)', path: 'rds_writer_extended.row_lock_waits.peak_sessions', unit: '', warn: 50, alert: 100, floor: 5 },
   { group: 'RDS Writer', name: 'Row-lock Stall (longest)', path: 'rds_writer_extended.row_lock_waits.longest_stall_seconds', unit: 's', warn: 50, alert: 100, abs: 30, floor: 5, zero: true },
+  { group: 'RDS Writer', name: 'Row-lock Wait (longest)', path: 'rds_writer_extended.row_lock_waits.longest_wait_seconds', unit: 's', warn: 50, alert: 100, abs: 30, floor: 5 },
 
   { group: 'RDS Readers', name: 'Replica Lag', path: 'rds_readers_extended.0.aurora_replica_lag.Average', unit: 'ms', warn: 50, alert: 100, floor: 5 },
   { group: 'RDS Readers', name: 'Replica Lag (max)', path: 'rds_readers_extended.0.aurora_replica_lag.Maximum', unit: 'ms', warn: 50, alert: 100, abs: 1000, floor: 50 },
@@ -255,6 +256,7 @@ const REGISTRY = [
   { group: 'ALB', name: 'Target 5xx/h', path: 'alb.http_5xx_count.Sum', unit: '', zero: true, rate: true },
   { group: 'ALB', name: 'ELB 5xx/h', path: 'alb.http_elb_5xx_count.Sum', unit: '', zero: true, rate: true },
   { group: 'ALB', name: '5xx/h (total)', path: 'alb.http_5xx_per_hour', unit: '', warn: 50, alert: 100, abs: 60, zero: true },
+  { group: 'ALB', name: '5xx/h (all load balancers)', path: 'alb.http_5xx_per_hour_all', unit: '', warn: 50, alert: 100, abs: 60, zero: true },
   { group: 'ALB', name: 'Requests/h', path: 'alb.request_count.Sum', unit: '', dir: 'info', rate: true },
   { group: 'ALB', name: 'Rejected Conns', path: 'alb.rejected_connections.Sum', unit: '', zero: true },
   { group: 'ALB', name: 'ELB 4xx/h (incl. 460)', path: 'alb.http_elb_4xx_count.Sum', unit: '', warn: 50, alert: 100, floor: 100, rate: true },
@@ -268,6 +270,13 @@ const REGISTRY = [
   { group: 'Errors & Restarts', name: 'Fleet Container Stops', path: 'container_health.fleet_abnormal_stops', unit: '', zero: true },
   { group: 'Errors & Restarts', name: 'Failed Health Checks', path: 'container_health.failed_health_checks', unit: '', zero: true },
   { group: 'Errors & Restarts', name: 'Placement Failures', path: 'container_health.unable_to_place', unit: '', zero: true },
+  { group: 'Errors & Restarts', name: 'OOM Kills', path: 'container_health.stop_kinds.oom', unit: '', zero: true },
+
+  // Software installer downloads (ALB access logs + Fleet logs); fleetdm/fleet#51086.
+  { group: 'Installers', name: 'Installer GB/h', path: 'egress.gb_per_hour', unit: '', warn: 50, alert: 100, floor: 0.5 },
+  { group: 'Installers', name: 'Repeating Hosts', path: 'egress.repeating_hosts_pct', unit: '%', warn: 50, alert: 100, floor: 5 },
+  { group: 'Installers', name: 'Est. CDN USD/day', path: 'egress.est_cdn_cost.usd_per_day', unit: '', warn: 50, alert: 100, floor: 5 },
+  { group: 'Installers', name: 'Re-downloads est. CDN USD/day', path: 'egress.est_cdn_cost.repeats_usd_per_day', unit: '', warn: 50, alert: 100, abs: 50, floor: 5 },
 
   // Cron timings from the Fleet log group. Any other schedule or job is
   // chartable via the raw path cron_jobs.<schedule>.<job>.max_s.
@@ -279,7 +288,7 @@ const REGISTRY = [
 
 /* ============================ state ============================ */
 const state = {
-  runs: [],                 // {id, workspace, category, collectedAt, interval, hours, note, data}
+  runs: [],                 // {id, workspace, category, collectedAt, windowEnd, interval, hours, note, data}
   selected: new Set(),      // run ids
   metric: REGISTRY[0],      // registry entry or {name, path, raw:true}
   view: 'overview',
@@ -310,11 +319,13 @@ function intervalHours(interval) {
   return m[2] === 'm' ? +m[1] / 60 : +m[1];
 }
 
+const CATEGORIES = ['baseline', 'migration', 'mdm', 'long-running', 'ticket'];
+
 function inferCategory(relPath, workspace, explicit) {
   // Backfilled runs carry an explicit metadata.category — trust it first.
-  if (['baseline', 'migration', 'mdm', 'other'].includes(explicit)) return explicit;
+  if ([...CATEGORIES, 'other'].includes(explicit)) return explicit;
   const p = (relPath || '').toLowerCase();
-  for (const c of ['baseline', 'migration', 'mdm']) {
+  for (const c of CATEGORIES) {
     if (p.includes('/' + c + '/') || p.startsWith(c + '/')) return c;
   }
   const ws = (workspace || '').toLowerCase();
@@ -471,6 +482,8 @@ async function ingestFiles(fileRecs) {
     if (state.runs.some((r) => r.id === id)) { skipped++; continue; }
     state.runs.push({
       id, workspace: ws, collectedAt: ts, interval,
+      // Runs are placed by the end of their window, so a past window collected today sorts where it happened.
+      windowEnd: data.metadata.time_window?.end || ts,
       hours: intervalHours(interval),
       // Optional free-form annotation from `collect-metrics.sh --note`; absent on
       // un-annotated runs. Displayed only — never charted or compared.
@@ -480,7 +493,7 @@ async function ingestFiles(fileRecs) {
     });
     added++;
   }
-  state.runs.sort((a, b) => a.collectedAt.localeCompare(b.collectedAt));
+  state.runs.sort((a, b) => a.windowEnd.localeCompare(b.windowEnd));
   if (added > 0 && state.selected.size === 0) {
     const baselines = state.runs.filter((r) => r.category === 'baseline');
     (baselines.length > 0 ? baselines : state.runs).forEach((r) => state.selected.add(r.id));
@@ -513,7 +526,7 @@ function renderRunList() {
   for (const r of state.runs) (byCat[r.category] ||= []).push(r);
   const el = $('#run-list');
   el.innerHTML = '';
-  for (const cat of ['baseline', 'migration', 'mdm', 'other']) {
+  for (const cat of [...CATEGORIES, 'other']) {
     const runs = byCat[cat];
     if (!runs) continue;
     const h = document.createElement('h2');
@@ -542,9 +555,9 @@ function renderRunList() {
       lb.append(r.workspace + ' ');
       const dt = document.createElement('span');
       dt.className = 'date';
-      dt.textContent = r.collectedAt.slice(0, 10) + ' · ' + r.interval;
+      dt.textContent = r.windowEnd.slice(0, 10) + ' · ' + r.interval;
       lb.appendChild(dt);
-      lb.title = r.workspace + ' — collected ' + r.collectedAt + ' (' + r.interval + ' window)'
+      lb.title = r.workspace + ' — window ending ' + r.windowEnd + ' (' + r.interval + '), collected ' + r.collectedAt
         + (r.note ? '\n\n' + r.note : '');
       div.append(cb, lb);
       el.appendChild(div);
@@ -724,7 +737,7 @@ function renderDetail() {
     const x = xs(i);
     svg += '<g class="axis" transform="translate(' + x + ',' + (H - B + 18) + ') rotate(-32)">' +
       '<text text-anchor="end">' + esc(p.run.workspace) + '</text></g>';
-    svg += '<g class="axis"><text x="' + x + '" y="' + (H - 6) + '" text-anchor="middle">' + esc(p.run.collectedAt.slice(2, 10)) + '</text></g>';
+    svg += '<g class="axis"><text x="' + x + '" y="' + (H - 6) + '" text-anchor="middle">' + esc(p.run.windowEnd.slice(2, 10)) + '</text></g>';
   });
   // series line (broken at gaps)
   let d = '', pen = false;
@@ -753,7 +766,7 @@ function renderDetail() {
       trun.className = 't-run';
       trun.textContent = p.run.workspace;
       tip.appendChild(trun);
-      tip.append(p.run.collectedAt + ' · ' + p.run.interval + ' window');
+      tip.append('window ending ' + p.run.windowEnd + ' · ' + p.run.interval);
       tip.appendChild(document.createElement('br'));
       if (p.run.note) {
         const tn = document.createElement('em');
