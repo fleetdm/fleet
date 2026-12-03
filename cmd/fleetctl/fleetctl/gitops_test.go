@@ -10569,10 +10569,10 @@ func TestGitOpsPatchPolicyOptions(t *testing.T) {
 			return nil, 0, nil, nil
 		}
 		return []fleet.SoftwareTitleListResult{
-			{ID: 50, Name: "Maccy", HashSHA256: new("bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"), Packages: []fleet.SoftwarePackageListItem{{Name: "maccy.pkg", Platform: "darwin", FleetMaintainedAppID: new(uint(101))}}},
-			{ID: 60, Name: "Slack", HashSHA256: new("cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"), Packages: []fleet.SoftwarePackageListItem{{Name: "slack.pkg", Platform: "darwin", FleetMaintainedAppID: new(uint(102))}}},
-			{ID: 70, Name: "Chrome", HashSHA256: new("dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"), Packages: []fleet.SoftwarePackageListItem{{Name: "chrome.pkg", Platform: "darwin", FleetMaintainedAppID: new(uint(103))}}},
-			{ID: 80, Name: "Firefox", HashSHA256: new("eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"), Packages: []fleet.SoftwarePackageListItem{{Name: "firefox.pkg", Platform: "darwin", FleetMaintainedAppID: new(uint(104))}}},
+			{ID: 50, Name: "Maccy", HashSHA256: new("bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"), Packages: []fleet.SoftwarePackageListItem{{Name: "maccy.pkg", HashSHA256: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", Platform: "darwin", FleetMaintainedAppID: new(uint(101))}}},
+			{ID: 60, Name: "Slack", HashSHA256: new("cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"), Packages: []fleet.SoftwarePackageListItem{{Name: "slack.pkg", HashSHA256: "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc", Platform: "darwin", FleetMaintainedAppID: new(uint(102))}}},
+			{ID: 70, Name: "Chrome", HashSHA256: new("dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"), Packages: []fleet.SoftwarePackageListItem{{Name: "chrome.pkg", HashSHA256: "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd", Platform: "darwin", FleetMaintainedAppID: new(uint(103))}}},
+			{ID: 80, Name: "Firefox", HashSHA256: new("eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"), Packages: []fleet.SoftwarePackageListItem{{Name: "firefox.pkg", HashSHA256: "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee", Platform: "darwin", FleetMaintainedAppID: new(uint(104))}}},
 		}, 4, nil, nil
 	}
 	ds.ListAvailableFleetMaintainedAppsFunc = func(ctx context.Context, teamID *uint, opt fleet.MaintainedAppListOptions) ([]fleet.MaintainedApp, *fleet.PaginationMetadata, error) {

@@ -3012,6 +3012,7 @@ func testListSoftwareTitlesInHouseApps(t *testing.T, ds *Datastore) {
 	_, _, err = ds.MatchOrCreateSoftwareInstaller(ctx, &fleet.UploadSoftwareInstallerPayload{
 		Title:            "in-house1",
 		Filename:         "in-house1.ipa",
+		StorageID:        "in-house1-storage-id",
 		BundleIdentifier: "in-house1",
 		Extension:        "ipa",
 		UserID:           user.ID,
@@ -3023,6 +3024,7 @@ func testListSoftwareTitlesInHouseApps(t *testing.T, ds *Datastore) {
 	_, _, err = ds.MatchOrCreateSoftwareInstaller(ctx, &fleet.UploadSoftwareInstallerPayload{
 		Title:            "in-house2",
 		Filename:         "in-house2.ipa",
+		StorageID:        "in-house2-storage-id",
 		BundleIdentifier: "in-house2",
 		Extension:        "ipa",
 		UserID:           user.ID,
