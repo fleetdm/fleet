@@ -1,0 +1,93 @@
+# Temporary QA environment for the Fleet 5 dashboard (#60573). Delete with the branch.
+services:
+  - name: dashboard-qa-fleet
+    plan: standard
+    type: web
+    runtime: image
+    image:
+      url: 'docker.io/fleetdm/fleet:fleet5-dashboard-concept'
+    preDeployCommand: "fleet prepare --no-prompt=true db"
+    dockerCommand: "fleet serve --dev_license"
+    healthCheckPath: /healthz
+    envVars:
+      - key: FLEET_SERVER_PRIVATE_KEY
+        generateValue: true
+      - key: FLEET_MYSQL_ADDRESS
+        fromService:
+          name: dashboard-qa-mysql
+          type: pserv
+          property: hostport
+      - key: FLEET_MYSQL_DATABASE
+        fromService:
+          name: dashboard-qa-mysql
+          type: pserv
+          envVarKey: MYSQL_DATABASE
+      - key: FLEET_MYSQL_PASSWORD
+        fromService:
+          name: dashboard-qa-mysql
+          type: pserv
+          envVarKey: MYSQL_PASSWORD
+      - key: FLEET_MYSQL_USERNAME
+        fromService:
+          name: dashboard-qa-mysql
+          type: pserv
+          envVarKey: MYSQL_USER
+      - key: FLEET_REDIS_ADDRESS
+        fromService:
+          name: dashboard-qa-redis
+          type: redis
+          property: connectionString
+      - key: FLEET_SERVER_TLS
+        value: 'false'
+      - key: PORT
+        value: 8080
+
+  - name: dashboard-qa-mysql
+    plan: standard
+    type: pserv
+    runtime: image
+    image:
+      url: 'docker.io/library/mysql:8.0.44'
+    disk:
+      name: mysql
+      mountPath: /var/lib/mysql
+      sizeGB: 10
+    envVars:
+      - key: MYSQL_DATABASE
+        value: fleet
+      - key: MYSQL_PASSWORD
+        generateValue: true
+      - key: MYSQL_ROOT_PASSWORD
+        generateValue: true
+      - key: MYSQL_USER
+        value: fleet
+
+  - name: dashboard-qa-redis
+    plan: starter
+    type: redis
+    maxmemoryPolicy: allkeys-lru
+    ipAllowList: []
+
+  # Simulated hosts, so the dashboard has live data.
+  - name: dashboard-qa-hosts
+    plan: starter
+    type: worker
+    runtime: docker
+    dockerfilePath: ./infrastructure/loadtesting/terraform/docker/loadtest.Dockerfile
+    dockerContext: ./infrastructure/loadtesting/terraform/docker
+    dockerCommand: >-
+      /bin/sh -c "/go/osquery-perf --server_url http://$FLEET_HOSTPORT
+      --enroll_secret $ENROLL_SECRET
+      --os_templates macos_14.1.2:22,macos_13.6.2:8,windows_11:14,windows_11_22H2_3007:4,ubuntu_22.04:8,rhel_9:4
+      --host_count 60 --start_period 60s
+      --vulnerable_software_count -1 --software_query_fail_prob 0 --orbit_prob 0.5 --http_message_signature_prob 0"
+    envVars:
+      - key: TAG
+        value: fleet5-dashboard-concept
+      - key: ENROLL_SECRET
+        sync: false
+      - key: FLEET_HOSTPORT
+        fromService:
+          name: dashboard-qa-fleet
+          type: web
+          property: hostport
