@@ -136,6 +136,6 @@ The agent needs a TPM to attest with Smallstep. Hosts without one can't complete
 <meta name="articleTitle" value="Deploy the Smallstep agent on Linux with Fleet">
 <meta name="authorFullName" value="kitzy">
 <meta name="authorGitHubUsername" value="kitzy">
-<meta name="publishedOn" value="2026-11-30">
+<meta name="publishedOn" value="YYYY-MM-DD">
 <meta name="category" value="guides">
 <meta name="description" value="Deploy and register the Smallstep agent on Linux hosts using Fleet's software feature and TPM attestation.">
