@@ -2511,9 +2511,7 @@ func (cmd *GenerateGitopsCommand) addToSoftwareList(filePath string, sw fleet.So
 			}
 			swEntry.Packages[pkg.InstallerID] = swPackage
 		}
-		if sw.HashSHA256 != nil {
-			cmd.SoftwareList[sw.ID] = swEntry
-		}
+		cmd.SoftwareList[sw.ID] = swEntry
 	case len(sw.AppStoreApps) > 0:
 		cmd.SoftwareList[sw.ID] = Software{
 			AppStoreId: sw.AppStoreApps[0].AppStoreID,
