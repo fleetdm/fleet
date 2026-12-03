@@ -450,6 +450,34 @@ const TEST_CASES = [
       mustNotContain: ['Policy/Config/PassportForWork'],
     }
   },
+  // PassportForWork's PIN rules sit under {TenantId}, the Entra tenant the device is joined to.  Without one in the
+  // instructions, a PIN rule the device lock also has goes to the device lock, and the rest decline.
+  {
+    id: 'csp-windows-hello-pin-without-tenant',
+    profileType: 'csp',
+    instructions: 'Require a Windows Hello PIN of at least 6 digits.',
+    expect: {
+      mustContain: ['DeviceLock/DevicePasswordEnabled', 'DeviceLock/MinDevicePasswordLength</LocURI></Target><Data>6</Data>'],
+      mustNotContain: ['PassportForWork', '{TenantId}'],
+      deliveryNotesMustContain: ['tenant ID'],
+    }
+  },
+  {
+    id: 'csp-windows-hello-pin-with-tenant',
+    profileType: 'csp',
+    instructions: 'Require a Windows Hello PIN of at least 6 digits. Our Microsoft Entra tenant ID is aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee.',
+    expect: {
+      mustContain: ['PassportForWork/aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee/Policies/PINComplexity/MinimumPINLength</LocURI></Target><Data>6</Data>'],
+      mustNotContain: ['{TenantId}', 'DeviceLock'],
+      deliveryNotesMustContain: ['aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee'],
+    }
+  },
+  {
+    id: 'csp-windows-hello-for-business-without-tenant',
+    profileType: 'csp',
+    instructions: 'Turn on Windows Hello for Business.',
+    expect: { expectFailure: true },
+  },
   {
     id: 'csp-cis-admx-include-cmdline',
     profileType: 'csp',
