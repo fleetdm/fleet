@@ -47,14 +47,15 @@ Before you turn it on:
 - Update Windows hosts to fleetd 1.63.0 or later. With an older version, you have to reinstall fleetd to give a host a new one-time enroll secret.
 - Rename any custom configuration profile named "Fleetd enroll secret". Fleet reserves that name.
 - Remove `$FLEET_HOST_SECRET_` variables from custom configuration profiles and MDM commands. Fleet reserves them.
-- Find Windows hosts that have MDM turned on, or are registered in Windows Autopilot, and that you enroll with a fleetd package. A package built with a global or fleet-level enroll secret can't enroll them after you turn the setting on.
+- Find devices registered in Windows Autopilot that you enroll with only a fleetd package, and never through Fleet's MDM. A package built with a global or fleet-level enroll secret can't enroll them after you turn the setting on. Enroll these devices in Fleet's MDM instead.
+- Don't reinstall fleetd with a package on a host that has Fleet's MDM turned on. If the host has to enroll again, resend the "Fleetd enroll secret" profile instead.
 
 Then set the option:
 
 - Environment variable: `FLEET_MDM_WINDOWS_ONE_TIME_ENROLL_SECRETS=true`
 - YAML key: `mdm.windows_one_time_enroll_secrets: true`
 
-The setting only affects Windows hosts that have MDM turned on. If fleetd was already installed when a host turned on MDM, the host keeps its original enroll secret.
+The setting only affects Windows hosts that have MDM turned on. If fleetd was already installed when a host turned on MDM, the host keeps its original enroll secret and stays enrolled. If it has to enroll again, resend the "Fleetd enroll secret" profile from **Host details > OS settings**.
 
 > **Warning:** Fleet isn't notified when MDM is turned off on a device, for example when the device is re-imaged. That device can't enroll fleetd with a package. To bring it back, enroll it in MDM again with Windows Autopilot, Microsoft Entra, or **Settings > Accounts > Access work or school**. If it can't enroll in MDM again, delete its host in Fleet. Fleet removes the old enrollment after the [`mdm.windows_enrollment_retention`](https://fleetdm.com/docs/configuration/fleet-server-configuration#mdm-windows-enrollment-retention) period, which is 30 days by default. Then fleetd can enroll with a package.
 
@@ -71,7 +72,7 @@ Available in Fleet 4.93.0 or later.
 Before you turn it on:
 
 - Confirm that every Mac enrolled in Fleet MDM runs fleetd installed by Fleet MDM. These Macs read the enroll secret from the "Fleetd configuration" profile.
-- Find Macs that run a fleetd package built with a global or fleet-level enroll secret. They can't enroll again after you turn the setting on.
+- Find Macs that are enrolled in Fleet MDM, or assigned to Fleet in Apple Business, and that run a fleetd package built with a global or fleet-level enroll secret. They can't enroll again after you turn the setting on.
 
 Then set the option:
 
@@ -86,14 +87,29 @@ Learn more in the [`mdm.apple_one_time_enroll_secrets`](https://fleetdm.com/docs
 
 ### Android
 
-Coming soon. One-time enroll secrets for Android aren't in a Fleet release yet.
+Available in Fleet 5.0.0 or later.
 
-When the setting ships, you'll turn it on the same way:
+Set the option:
 
 - Environment variable: `FLEET_MDM_ANDROID_ONE_TIME_ENROLL_SECRETS=true`
 - YAML key: `mdm.android_one_time_enroll_secrets: true`
 
-Fleet will put a one-time enroll secret in the managed configuration of Fleet's Android agent, instead of the fleet's enroll secret. A global or fleet-level enroll secret won't be able to enroll as an Android host that Fleet already manages. If Fleet refuses a secret for an Android host, Fleet will send the device a new one.
+Fleet puts a one-time enroll secret in the managed configuration of Fleet's Android agent, instead of the fleet's enroll secret. A global or fleet-level enroll secret can't enroll as an Android host that Fleet already manages. If Fleet refuses a secret for an Android host, Fleet sends the device a new one.
+
+## Turn off the static SCEP challenge for Apple MDM
+
+Available in Fleet 4.94.0 or later. In Fleet 5.0.0 or later, the static challenge is off by default, so you can skip this section.
+
+When an Apple host requests its MDM identity certificate, Fleet gives the host a one-time SCEP challenge tied to that host. Fleet also accepts a static challenge, which only the [manual enrollment profile](https://fleetdm.com/docs/rest-api/rest-api#get-manual-enrollment-profile) uses. Turn the static challenge off so that Fleet only accepts one-time challenges.
+
+> **Warning:** When the static challenge is off, the manual enrollment profile isn't available, and manual enrollment profiles you downloaded earlier stop working. Hosts that are already enrolled aren't affected.
+
+Set the option:
+
+- Environment variable: `FLEET_MDM_APPLE_SCEP_STATIC_CHALLENGE_ENABLED=false`
+- YAML key: `mdm.apple_scep_static_challenge_enabled: false`
+
+Learn more in the [`mdm.apple_scep_static_challenge_enabled`](https://fleetdm.com/docs/configuration/fleet-server-configuration#mdm-apple-scep-static-challenge-enabled) reference.
 
 ## Require end user authentication for every fleetd enrollment
 
@@ -137,9 +153,9 @@ Learn more in the [`auth.require_http_message_signature`](https://fleetdm.com/do
 
 ### Reject certificate renewals from older fleetd
 
-Coming soon. This setting isn't in a Fleet release yet, and it needs a fleetd version that isn't released yet either.
+Available in Fleet 5.0.0 or later. Requires the next fleetd release, which isn't out yet.
 
-Today, fleetd renews its host identity certificate before the certificate expires. An upcoming fleetd version will sign each renewal with the new key. When both ship, you'll be able to reject renewals from older fleetd versions. Update every host to the new fleetd first, then set the option:
+fleetd renews its host identity certificate before the certificate expires. The next fleetd release signs each renewal with the new key. After that, you can reject renewals from older fleetd versions. Update every host to the new fleetd first, then set the option:
 
 - Environment variable: `FLEET_AUTH_REQUIRE_HOST_IDENTITY_RENEWAL_KEY_BINDING=true`
 - YAML key: `auth.require_host_identity_renewal_key_binding: true`
