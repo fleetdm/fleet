@@ -2158,16 +2158,17 @@ const TAGGED_TEMPLATES = {
       software_title,
       software_display_name,
       host_display_name: hostName,
-      host_platform: hostPlatform,
       version_name: versionName,
     } = activity.details || {};
     const title = getDisplayedSoftwareName(
       software_title,
       software_display_name
     );
+    // canceled_uninstall_app_store_app is MS-Store-only, so the activity type
+    // alone gates platform.
     const versionSuffix =
-      activity.type === ActivityType.CanceledUninstallAppStoreApp
-        ? makeVersionSuffix(hostPlatform, versionName, true)
+      activity.type === ActivityType.CanceledUninstallAppStoreApp && versionName
+        ? ` (${versionName})`
         : "";
     return (
       <>

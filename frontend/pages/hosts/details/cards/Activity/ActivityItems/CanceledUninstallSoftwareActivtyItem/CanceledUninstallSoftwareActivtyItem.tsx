@@ -12,11 +12,10 @@ const CanceledUninstallSoftwareActivtyItem = ({
   activity,
 }: IHostActivityItemComponentProps) => {
   const versionName = activity.details?.version_name;
-  const hostPlatform = activity.details?.host_platform;
+  // canceled_uninstall_app_store_app is MS-Store-only, so the activity type
+  // alone gates platform.
   const versionSuffix =
-    activity.type === ActivityType.CanceledUninstallAppStoreApp &&
-    hostPlatform === "windows" &&
-    versionName
+    activity.type === ActivityType.CanceledUninstallAppStoreApp && versionName
       ? ` (${versionName})`
       : "";
 
