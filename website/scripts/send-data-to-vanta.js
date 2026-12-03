@@ -465,25 +465,7 @@ module.exports = {
                 signaturesUpToDate: row.columns.signatures_up_to_date === '1',
               });
             }
-            // Security Center health is the same on every row for a host, so we use the first row. osquery reports values like "Good" and "Not Monitored".
-            let firstRowColumns = windowsSecurityCenterRowsForThisHost[0].columns;
-            let windowsSecurityCenterHealth = _.mapValues({
-              firewall: firstRowColumns.wsc_firewall,
-              autoupdate: firstRowColumns.wsc_autoupdate,
-              antivirus: firstRowColumns.wsc_antivirus,
-              internetSetting: firstRowColumns.wsc_internet_settings,
-              userAccountControl: firstRowColumns.wsc_user_account_control,
-              windowsSecurityCenterService: firstRowColumns.wsc_windows_security_center_service,
-            }, (value)=>{
-              return _.isString(value) ? value.toUpperCase().replace(/ /g, '_') : '';
-            });
-            // Vanta requires every health value, so only send them if all of them are values Vanta accepts.
-            let allHealthValuesAreValid = _.values(windowsSecurityCenterHealth).every((value)=>{
-              return ['GOOD', 'POOR', 'SNOOZED', 'NOT_MONITORED', 'ERROR'].includes(value);
-            });
-            if(allHealthValuesAreValid) {
-              windowsHostToSyncWithVanta.windowsSecurityCenter = windowsSecurityCenterHealth;
-            }
+            // Note: We don't send windowsSecurityCenter health. osquery reports User Account Control as "Poor" on hosts whose UAC settings are at Windows defaults, so it isn't reliable evidence.
           }
           // Add the host to the array of macOS hosts to sync with Vanta
           windowsHostsToSyncWithVanta.push(windowsHostToSyncWithVanta);
