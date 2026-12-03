@@ -1269,7 +1269,8 @@ func (svc *Service) handleDeclarationAssetReferences(ctx context.Context, decl *
 		assetUUID, ok := assetsByIdentifier[ref]
 		if !ok {
 			return nil, &fleet.BadRequestError{
-				Message: fmt.Sprintf("Couldn't add. Asset (%q) doesn't exist. Make sure the asset is uploaded in OS Settings > Configuration profiles > Assets before referencing it in a profile.", ref),
+				Message:     fmt.Sprintf("Couldn't add. Asset (%q) doesn't exist. Make sure the asset is uploaded in OS Settings > Configuration profiles > Assets before referencing it in a profile.", ref),
+				InternalErr: fleet.ErrDDMAssetNotFound,
 			}
 		}
 		assetReferenceUUIDs = append(assetReferenceUUIDs, assetUUID)
