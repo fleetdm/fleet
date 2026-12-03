@@ -27,6 +27,8 @@ import (
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/trace"
+	"golang.org/x/text/cases"
+	"golang.org/x/text/unicode/norm"
 )
 
 type softwareSummary struct {
@@ -1083,7 +1085,8 @@ func (ds *Datastore) getIncomingSoftwareChecksumsToExistingTitles(
 			// resolves to upgrade_code for a program, so this lookup reuses idx_unique_sw_titles.
 			if sw.Source == "programs" && sw.UpgradeCode != nil && *sw.UpgradeCode != "" {
 				argsProgramUpgradeCode = append(argsProgramUpgradeCode, *sw.UpgradeCode, sw.Source, sw.ExtensionFor)
-				upgradeCodeToChecksums[*sw.UpgradeCode] = append(upgradeCodeToChecksums[*sw.UpgradeCode], checksum)
+				normUC := normalizeForCollation(*sw.UpgradeCode)
+				upgradeCodeToChecksums[normUC] = append(upgradeCodeToChecksums[normUC], checksum)
 			}
 		}
 		// Map software title identifier to software checksums so that we can map checksums to actual titles later.
@@ -1171,7 +1174,7 @@ func (ds *Datastore) getIncomingSoftwareChecksumsToExistingTitles(
 			if titleSummary.UpgradeCode == nil || *titleSummary.UpgradeCode == "" {
 				continue
 			}
-			for _, checksum := range upgradeCodeToChecksums[*titleSummary.UpgradeCode] {
+			for _, checksum := range upgradeCodeToChecksums[normalizeForCollation(*titleSummary.UpgradeCode)] {
 				incomingChecksumsToTitleSummaries[checksum] = titleSummary
 			}
 		}
@@ -1214,31 +1217,203 @@ func BundleIdentifierOrName(bundleIdentifier, name string) string {
 	return name
 }
 
-// normalizeForCollation strips Unicode characters that MySQL's utf8mb4_unicode_ci collation
-// ignores during comparison. This includes format characters (category Cf) like RTL/LTR marks
-// and zero-width characters, as well as control characters (category Cc). This ensures that
-// Go's map lookups behave consistently with MySQL's collation-based matching.
+var collationCaseFolder = cases.Fold()
+
+// utf8mb4UnicodeZeroWeight lists all BMP code points that have zero primary weight in
+// MySQL's utf8mb4_unicode_ci collation (UCA 4.0.0). Unlike generic Cc/Cf/Mn checks, this
+// preserves characters that MySQL gives non-zero weights to (such as \t-\r, U+00AD soft
+// hyphen, Indic vowel signs, and post-UCA-4.0 combining marks) while stripping all zero-weight
+// control/format characters, combining diacritics, kana sound marks, and variation selectors.
+var utf8mb4UnicodeZeroWeight = &unicode.RangeTable{
+	R16: []unicode.Range16{
+		{Lo: 0x0000, Hi: 0x0008, Stride: 1},
+		{Lo: 0x000e, Hi: 0x001f, Stride: 1},
+		{Lo: 0x007f, Hi: 0x0084, Stride: 1},
+		{Lo: 0x0086, Hi: 0x009f, Stride: 1},
+		{Lo: 0x0300, Hi: 0x0357, Stride: 1},
+		{Lo: 0x035d, Hi: 0x0362, Stride: 1},
+		{Lo: 0x0483, Hi: 0x0486, Stride: 1},
+		{Lo: 0x0488, Hi: 0x0489, Stride: 1},
+		{Lo: 0x0591, Hi: 0x05a1, Stride: 1},
+		{Lo: 0x05a3, Hi: 0x05b9, Stride: 1},
+		{Lo: 0x05bb, Hi: 0x05bd, Stride: 1},
+		{Lo: 0x05bf, Hi: 0x05bf, Stride: 1},
+		{Lo: 0x05c1, Hi: 0x05c2, Stride: 1},
+		{Lo: 0x05c4, Hi: 0x05c4, Stride: 1},
+		{Lo: 0x0600, Hi: 0x0603, Stride: 1},
+		{Lo: 0x0610, Hi: 0x0615, Stride: 1},
+		{Lo: 0x064b, Hi: 0x0658, Stride: 1},
+		{Lo: 0x0670, Hi: 0x0670, Stride: 1},
+		{Lo: 0x06d6, Hi: 0x06e4, Stride: 1},
+		{Lo: 0x06e7, Hi: 0x06e8, Stride: 1},
+		{Lo: 0x06ea, Hi: 0x06ed, Stride: 1},
+		{Lo: 0x070f, Hi: 0x070f, Stride: 1},
+		{Lo: 0x0711, Hi: 0x0711, Stride: 1},
+		{Lo: 0x0730, Hi: 0x074a, Stride: 1},
+		{Lo: 0x0901, Hi: 0x0903, Stride: 1},
+		{Lo: 0x093c, Hi: 0x093c, Stride: 1},
+		{Lo: 0x0951, Hi: 0x0954, Stride: 1},
+		{Lo: 0x0981, Hi: 0x0983, Stride: 1},
+		{Lo: 0x09bc, Hi: 0x09bc, Stride: 1},
+		{Lo: 0x0a01, Hi: 0x0a03, Stride: 1},
+		{Lo: 0x0a3c, Hi: 0x0a3c, Stride: 1},
+		{Lo: 0x0a70, Hi: 0x0a71, Stride: 1},
+		{Lo: 0x0a81, Hi: 0x0a83, Stride: 1},
+		{Lo: 0x0abc, Hi: 0x0abc, Stride: 1},
+		{Lo: 0x0b01, Hi: 0x0b03, Stride: 1},
+		{Lo: 0x0b3c, Hi: 0x0b3c, Stride: 1},
+		{Lo: 0x0b82, Hi: 0x0b82, Stride: 1},
+		{Lo: 0x0c01, Hi: 0x0c03, Stride: 1},
+		{Lo: 0x0c82, Hi: 0x0c83, Stride: 1},
+		{Lo: 0x0cbc, Hi: 0x0cbc, Stride: 1},
+		{Lo: 0x0d02, Hi: 0x0d03, Stride: 1},
+		{Lo: 0x0d82, Hi: 0x0d83, Stride: 1},
+		{Lo: 0x0e47, Hi: 0x0e4b, Stride: 1},
+		{Lo: 0x0e4e, Hi: 0x0e4e, Stride: 1},
+		{Lo: 0x0ec8, Hi: 0x0ecb, Stride: 1},
+		{Lo: 0x0f18, Hi: 0x0f19, Stride: 1},
+		{Lo: 0x0f35, Hi: 0x0f35, Stride: 1},
+		{Lo: 0x0f37, Hi: 0x0f37, Stride: 1},
+		{Lo: 0x0f39, Hi: 0x0f39, Stride: 1},
+		{Lo: 0x0f7e, Hi: 0x0f7f, Stride: 1},
+		{Lo: 0x0f82, Hi: 0x0f83, Stride: 1},
+		{Lo: 0x0f86, Hi: 0x0f87, Stride: 1},
+		{Lo: 0x0fc6, Hi: 0x0fc6, Stride: 1},
+		{Lo: 0x1036, Hi: 0x1038, Stride: 1},
+		{Lo: 0x17c6, Hi: 0x17d1, Stride: 1},
+		{Lo: 0x17d3, Hi: 0x17d3, Stride: 1},
+		{Lo: 0x17dd, Hi: 0x17dd, Stride: 1},
+		{Lo: 0x180b, Hi: 0x180e, Stride: 1},
+		{Lo: 0x1939, Hi: 0x193b, Stride: 1},
+		{Lo: 0x200b, Hi: 0x200f, Stride: 1},
+		{Lo: 0x202a, Hi: 0x202e, Stride: 1},
+		{Lo: 0x2060, Hi: 0x2063, Stride: 1},
+		{Lo: 0x206a, Hi: 0x206f, Stride: 1},
+		{Lo: 0x20d0, Hi: 0x20ea, Stride: 1},
+		{Lo: 0x302a, Hi: 0x302f, Stride: 1},
+		{Lo: 0x3099, Hi: 0x309a, Stride: 1},
+		{Lo: 0xfb1e, Hi: 0xfb1e, Stride: 1},
+		{Lo: 0xfc5e, Hi: 0xfc63, Stride: 1},
+		{Lo: 0xfcf2, Hi: 0xfcf4, Stride: 1},
+		{Lo: 0xfe00, Hi: 0xfe0f, Stride: 1},
+		{Lo: 0xfe20, Hi: 0xfe23, Stride: 1},
+		{Lo: 0xfe70, Hi: 0xfe74, Stride: 1},
+		{Lo: 0xfe76, Hi: 0xfe7f, Stride: 1},
+		{Lo: 0xfeff, Hi: 0xfeff, Stride: 1},
+		{Lo: 0xff9e, Hi: 0xff9f, Stride: 1},
+		{Lo: 0xfff9, Hi: 0xfffb, Stride: 1},
+	},
+	LatinOffset: 4,
+}
+
+func isASCIIFastPathForCollation(s string) (allASCII, hasUpper bool) {
+	for i := 0; i < len(s); i++ {
+		b := s[i]
+		if (b < 0x20 && (b < '\t' || b > '\r')) || b >= 0x7F {
+			return false, false
+		}
+		if b >= 'A' && b <= 'Z' {
+			hasUpper = true
+		}
+	}
+	return true, hasUpper
+}
+
+func skipNFKDInCollation(r rune) bool {
+	if unicode.Is(unicode.Sk, r) {
+		return true
+	}
+	switch {
+	case r >= 0xAC00 && r <= 0xD7A3: // Hangul syllables keep precomposed weights in UCA 4.0.0
+		return true
+	case r >= 0x0400 && r <= 0x04FF: // Cyrillic except Ѐ, Ё, Ѝ keeps distinct precomposed weights (e.g. Й != И)
+		return r != 0x0400 && r != 0x0401 && r != 0x040D &&
+			r != 0x0450 && r != 0x0451 && r != 0x045D
+	case r >= 0x0600 && r <= 0x06FF: // Precomposed Arabic letters (e.g. أ) keep distinct weights
+		return true
+	case r >= 0x0900 && r <= 0x109F: // Indic/Tibetan/Myanmar split vowels keep distinct weights
+		return true
+	case r >= 0x1B00 && r <= 0x1B7F: // Balinese split vowels keep distinct weights
+		return true
+	}
+	return false
+}
+
+// normalizeForCollation normalizes a string to match MySQL's utf8mb4_unicode_ci collation
+// comparison semantics: case-folding (including ß->ss), compatibility decomposition of accents
+// and Unicode spaces (including U+00A0 NBSP -> ASCII space), stripping zero-weight control,
+// format, and combining characters, mapping supplementary-plane characters to U+FFFD, and
+// trimming trailing ASCII spaces (matching PAD SPACE) after ignorable characters are removed.
 func normalizeForCollation(s string) string {
+	if allASCII, hasUpper := isASCIIFastPathForCollation(s); allASCII {
+		trimmed := strings.TrimRight(s, " ")
+		if !hasUpper {
+			return trimmed
+		}
+		return strings.ToLower(trimmed)
+	}
+
 	var result strings.Builder
 	result.Grow(len(s))
 	for _, r := range s {
-		// Skip format characters (Cf) and control characters (Cc)
-		// These have zero primary weight in Unicode collation and are ignored by MySQL
-		if !unicode.Is(unicode.Cf, r) && !unicode.Is(unicode.Cc, r) {
+		if r < 0x80 {
+			if unicode.Is(utf8mb4UnicodeZeroWeight, r) {
+				continue
+			}
+			if r >= 'A' && r <= 'Z' {
+				r += 'a' - 'A'
+			}
 			result.WriteRune(r)
+			continue
+		}
+		if r > 0xFFFF {
+			// UCA 4.0.0 maps all supplementary-plane code points to U+FFFD.
+			result.WriteRune(0xFFFD)
+			continue
+		}
+		if unicode.Is(utf8mb4UnicodeZeroWeight, r) {
+			continue
+		}
+		switch r {
+		case 'Œ', 'œ':
+			result.WriteString("oe")
+			continue
+		case 'ͺ': // U+037A Greek ypogegrammeni
+			result.WriteRune('ι')
+			continue
+		}
+
+		var folded string
+		if skipNFKDInCollation(r) {
+			folded = collationCaseFolder.String(string(r))
+		} else {
+			decomposed := norm.NFKD.String(string(r))
+			if len(decomposed) > 1 && decomposed[0] == ' ' {
+				// Spacing clones of combining marks (e.g. U+2017, U+203E, U+FE49..U+FE4C)
+				// decompose to ' ' + mark; keep them distinct from space.
+				folded = collationCaseFolder.String(string(r))
+			} else {
+				folded = norm.NFKD.String(collationCaseFolder.String(decomposed))
+			}
+		}
+
+		for _, fr := range folded {
+			if fr > 0xFFFF {
+				result.WriteRune(0xFFFD)
+			} else if !unicode.Is(utf8mb4UnicodeZeroWeight, fr) {
+				result.WriteRune(fr)
+			}
 		}
 	}
-	return result.String()
+	return strings.TrimRight(result.String(), " ")
 }
 
-// UniqueSoftwareTitleStr creates a unique string representation of the software title.
-// Returns lowercase and normalized to ensure matching that is consistent with MySQL's
-// utf8mb4_unicode_ci collation, which is case-insensitive and ignores certain Unicode
-// control/format characters.
+// UniqueSoftwareTitleStr creates a unique string representation of the software title
+// normalized to match MySQL's utf8mb4_unicode_ci collation.
 func UniqueSoftwareTitleStr(values ...string) string {
 	normalized := make([]string, len(values))
 	for i, v := range values {
-		normalized[i] = strings.ToLower(normalizeForCollation(v))
+		normalized[i] = normalizeForCollation(v)
 	}
 	return strings.Join(normalized, fleet.SoftwareFieldSeparator)
 }
@@ -1338,11 +1513,11 @@ func windowsFMAPrefixes(fmas []fleet.MaintainedApp) []windowsFMAPrefix {
 	return prefixes
 }
 
-// normalizeSoftwareNameForMatch lowercases and strips the Unicode format and control
-// characters that MySQL's utf8mb4_unicode_ci collation ignores, so a Go-side name
-// comparison agrees with the collation the software_titles unique index uses.
+// normalizeSoftwareNameForMatch normalizes a software name to match MySQL's
+// utf8mb4_unicode_ci collation, so Go-side name comparisons agree with the
+// software_titles unique index.
 func normalizeSoftwareNameForMatch(s string) string {
-	return strings.ToLower(normalizeForCollation(s))
+	return normalizeForCollation(s)
 }
 
 // matchWindowsFMATitle returns the software title a reported Windows program name
@@ -1415,9 +1590,9 @@ func (ds *Datastore) preInsertSoftwareInventory(
 
 			if sw.BundleIdentifier != "" {
 				key := titleKey{
-					bundleID:     sw.BundleIdentifier,
-					source:       sw.Source,
-					extensionFor: sw.ExtensionFor,
+					bundleID:     normalizeForCollation(sw.BundleIdentifier),
+					source:       normalizeForCollation(sw.Source),
+					extensionFor: normalizeForCollation(sw.ExtensionFor),
 				}
 				bundleGroups[key] = append(bundleGroups[key], sw.Name)
 			}
@@ -1502,9 +1677,9 @@ func (ds *Datastore) preInsertSoftwareInventory(
 					} else {
 						// Fall back to computed best name from osquery reports
 						key := titleKey{
-							bundleID:     sw.BundleIdentifier,
-							source:       sw.Source,
-							extensionFor: sw.ExtensionFor,
+							bundleID:     normalizeForCollation(sw.BundleIdentifier),
+							source:       normalizeForCollation(sw.Source),
+							extensionFor: normalizeForCollation(sw.ExtensionFor),
 						}
 						if computedName, exists := bestTitleNames[key]; exists {
 							newTitleName = computedName
@@ -1562,10 +1737,10 @@ func (ds *Datastore) preInsertSoftwareInventory(
 					}
 					key := titleKey{
 						// adjust for matching MySQL collation
-						name:         strings.ToLower(normalizeForCollation(title.Name)),
-						source:       title.Source,
-						extensionFor: title.ExtensionFor,
-						bundleID:     bundleID,
+						name:         normalizeForCollation(title.Name),
+						source:       normalizeForCollation(title.Source),
+						extensionFor: normalizeForCollation(title.ExtensionFor),
+						bundleID:     normalizeForCollation(bundleID),
 						isKernel:     title.IsKernel,
 					}
 					if _, exists := uniqueTitles[key]; !exists {
@@ -1662,24 +1837,23 @@ func (ds *Datastore) preInsertSoftwareInventory(
 						}
 						// For apps with bundle_identifier, match by bundle_identifier (since we may have picked a different name)
 						// For Windows programs with upgrade_code, match by upgrade_code (names may differ between versions)
-						// For others, match by name (case-insensitive to match MySQL collation)
-						// We normalize names by trimming whitespace and stripping Unicode format/control characters
-						// to match MySQL's utf8mb4_unicode_ci collation behavior.
-						nameMatches := strings.EqualFold(normalizeForCollation(strings.TrimSpace(titleSummary.Name)), normalizeForCollation(strings.TrimSpace(title.Name)))
+						// For others, match by name under MySQL's utf8mb4_unicode_ci collation rules.
+						nameMatches := normalizeForCollation(titleSummary.Name) == normalizeForCollation(title.Name)
 						if bundleID != "" && titleBundleID != "" {
 							// Both have bundle_identifier - match by bundle_identifier instead of name
 							nameMatches = true
 						}
-						if titleUpgradeCode != "" && titleSummaryUpgradeCode != "" && titleUpgradeCode == titleSummaryUpgradeCode {
+						if titleUpgradeCode != "" && titleSummaryUpgradeCode != "" &&
+							normalizeForCollation(titleUpgradeCode) == normalizeForCollation(titleSummaryUpgradeCode) {
 							// Both have non-empty upgrade_code and they match: consider it a match
 							// This handles the case where different versions of Windows software have
 							// different names (e.g., "7-Zip 24.08 (x64)" vs "7-Zip 24.09 (x64 edition)") but share the same upgrade_code
 							nameMatches = true
 						}
-						// Use case-insensitive comparison for bundle_identifier to match MySQL's collation and Apple's specification
-						// that bundle IDs are case-insensitive (https://developer.apple.com/help/glossary/bundle-id/)
-						if nameMatches && titleSummary.Source == title.Source && titleSummary.ExtensionFor == title.ExtensionFor && strings.EqualFold(bundleID,
-							titleBundleID) {
+						if nameMatches &&
+							normalizeForCollation(titleSummary.Source) == normalizeForCollation(title.Source) &&
+							normalizeForCollation(titleSummary.ExtensionFor) == normalizeForCollation(title.ExtensionFor) &&
+							normalizeForCollation(bundleID) == normalizeForCollation(titleBundleID) {
 							titleIDsByChecksum[checksum] = titleSummary.ID
 							// Don't break here - multiple checksums can map to the same title
 							// (e.g., when software has same truncated name but different versions (very rare))
@@ -1697,8 +1871,9 @@ func (ds *Datastore) preInsertSoftwareInventory(
 					}
 					if title.ApplicationID != nil && *title.ApplicationID != "" && title.Source == "android_apps" {
 						appID := *title.ApplicationID
+						normAppID := normalizeForCollation(appID)
 						unmatchedAppIDs = append(unmatchedAppIDs, appID)
-						unmatchedByAppID[appID] = append(unmatchedByAppID[appID], checksum)
+						unmatchedByAppID[normAppID] = append(unmatchedByAppID[normAppID], checksum)
 					}
 				}
 
@@ -1722,7 +1897,7 @@ func (ds *Datastore) preInsertSoftwareInventory(
 						if titleSummary.ApplicationID == nil {
 							continue
 						}
-						checksums, ok := unmatchedByAppID[*titleSummary.ApplicationID]
+						checksums, ok := unmatchedByAppID[normalizeForCollation(*titleSummary.ApplicationID)]
 						if !ok {
 							continue
 						}

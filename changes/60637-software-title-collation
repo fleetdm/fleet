@@ -1,0 +1,1 @@
+Fixed an issue where software versions whose names or bundle identifiers differed only by accents, combining marks, non-breaking spaces, or trailing spaces after stripping ignorable characters were saved without a software title.

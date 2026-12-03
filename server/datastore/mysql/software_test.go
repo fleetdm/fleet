@@ -18,6 +18,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode"
 
 	"github.com/fleetdm/fleet/v4/server/fleet"
 	"github.com/fleetdm/fleet/v4/server/platform/logging"
@@ -167,6 +168,7 @@ func TestSoftware(t *testing.T) {
 		{"CreateIntermediateInstallFailureRecordAfterDeletion", testCreateIntermediateInstallFailureRecordAfterDeletion},
 		{"ListHostSoftwareSortByDisplayName", testListHostSoftwareSortByDisplayName},
 		{"CleanupUnusedSoftwareBatches", testCleanupUnusedSoftwareBatches},
+		{"UpdateHostSoftwareCollationMatching", testUpdateHostSoftwareCollationMatching},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -13587,13 +13589,75 @@ func testListHostSoftwarePaginationWithMultipleInstallers(t *testing.T, ds *Data
 }
 
 // TestUniqueSoftwareTitleStrNormalization tests that UniqueSoftwareTitleStr
-// produces consistent keys regardless of Unicode format characters (like RTL mark)
-// which MySQL's utf8mb4_unicode_ci collation ignores.
+// produces consistent keys aligned with MySQL's utf8mb4_unicode_ci collation.
 func TestUniqueSoftwareTitleStrNormalization(t *testing.T) {
-	// With RTL mark (U+200F) - the actual bug case from production
-	keyWithRTL := UniqueSoftwareTitleStr("\u200fSmart Connect", "programs", "")
-	keyWithoutRTL := UniqueSoftwareTitleStr("Smart Connect", "programs", "")
-	assert.Equal(t, keyWithoutRTL, keyWithRTL, "RTL mark should be stripped")
+	equalPairs := []struct {
+		name string
+		a    string
+		b    string
+	}{
+		{"RTL mark", "\u200fSmart Connect", "Smart Connect"},
+		{"zero-width space", "Smart\u200bConnect", "SmartConnect"},
+		{"BOM", "\ufeffSmart Connect", "Smart Connect"},
+		{"accented latin precomposed", "Café App", "Cafe App"},
+		{"accented latin decomposed", "Cafe\u0301 App", "Cafe App"},
+		{"accented latin case", "CAFÉ APP", "cafe\u0301 app"},
+		{"diaeresis and ring", "Ångström naïve", "Angstrom naive"},
+		{"sharp s folding", "Straße", "Strasse"},
+		{"capital sharp s folding", "STRAẞE", "Strasse"},
+		{"oe ligature", "Œuvre", "Oeuvre"},
+		{"fi ligature", "ﬁle", "file"},
+		{"superscript digit", "App²", "App2"},
+		{"trademark symbol", "App™", "AppTM"},
+		{"turkish dotted I", "İnfo", "info"},
+		{"cyrillic yo", "Ёлка", "Елка"},
+		{"kana dakuten", "日本語ゾフト", "日本語ソフト"},
+		{"halfwidth katakana", "ﾊﾟｿｺﾝ", "パソコン"},
+		{"variation selector", "🖥️", "🖥"},
+		{"supplementary plane emoji", "App 🚀", "App 🔥"},
+		{"non-breaking space", "Google\u00a0Drive", "Google Drive"},
+		{"em space", "Google\u2003Drive", "Google Drive"},
+		{"narrow NBSP", "Google\u202fDrive", "Google Drive"},
+		{"ideographic space", "Google\u3000Drive", "Google Drive"},
+		{"trailing space", "App ", "App"},
+		{"trailing space before zero-width", "App \u200b", "App"},
+		{"trailing NBSP before zero-width", "App\u00a0\u200b", "App"},
+		{"trailing NBSP", "App\u00a0", "App"},
+		{"trailing combining mark after space", "App \u0301", "App"},
+		{"leading space with zero-width", " \u200bApp", " App"},
+		{"leading NBSP equals leading space", "\u00a0App", " App"},
+		{"embedded NUL stripped", "foo\x00bar", "foobar"},
+	}
+	for _, tc := range equalPairs {
+		t.Run("equal/"+tc.name, func(t *testing.T) {
+			assert.Equal(t,
+				UniqueSoftwareTitleStr(tc.b, "programs", ""),
+				UniqueSoftwareTitleStr(tc.a, "programs", ""),
+			)
+		})
+	}
+
+	distinctPairs := []struct {
+		name string
+		a    string
+		b    string
+	}{
+		{"leading space is distinct", " App", "App"},
+		{"cyrillic short i vs i", "Йошкар", "Иошкар"},
+		{"devanagari vowel sign kept", "कि", "क"},
+		{"ascii tab is distinct", "App\t", "App"},
+		{"soft hyphen is distinct", "foo\u00adbar", "foobar"},
+		{"spacing acute not space", "App´", "App "},
+		{"hangul not decomposed", "한글", "ㅎㅏㄴㄱㅡㄹ"},
+	}
+	for _, tc := range distinctPairs {
+		t.Run("distinct/"+tc.name, func(t *testing.T) {
+			assert.NotEqual(t,
+				UniqueSoftwareTitleStr(tc.b, "programs", ""),
+				UniqueSoftwareTitleStr(tc.a, "programs", ""),
+			)
+		})
+	}
 
 	// Verify regular unicode is preserved
 	keyJapanese := UniqueSoftwareTitleStr("日本語ソフト", "apps", "")
@@ -13633,6 +13697,7 @@ func TestMatchWindowsFMATitle(t *testing.T) {
 	dupTitleID := uint(10)
 	sameTitleA := fleet.MaintainedApp{Name: "Dup A", UniqueIdentifier: "Dup", Platform: "windows", TitleID: &dupTitleID, TitleName: "Dup"}
 	sameTitleB := fleet.MaintainedApp{Name: "Dup B", UniqueIdentifier: "Dup", Platform: "windows", TitleID: &dupTitleID, TitleName: "Dup"}
+	cafe := win(11, "Café", "Café")
 
 	cases := []struct {
 		name        string
@@ -13663,10 +13728,13 @@ func TestMatchWindowsFMATitle(t *testing.T) {
 		{"renamed catalog: matches old name", "Zoom 6.1.0", []fleet.MaintainedApp{renamed}, "Zoom", 9, true},
 		{"renamed catalog: matches new name", "Zoom Workplace 7.0", []fleet.MaintainedApp{renamed}, "Zoom", 9, true},
 
-		// MySQL's utf8mb4_unicode_ci ignores Unicode format characters, so Go-side
-		// matching must too or a name carrying one silently stops matching.
+		// MySQL's utf8mb4_unicode_ci ignores Unicode format characters, accents, and
+		// maps compatibility spaces like NBSP to ASCII space, so Go-side matching must too.
 		{"reported name with RTL mark", "Granola\u200f 7.373.2", []fleet.MaintainedApp{granola}, "Granola", 1, true},
 		{"zero-width joiner in reported name", "Gran\u200dola 7.373.2", []fleet.MaintainedApp{granola}, "Granola", 1, true},
+		{"NBSP separator in reported name", "Zoom\u00a01.0", []fleet.MaintainedApp{zoom}, "Zoom", 2, true},
+		{"trailing space and ZWSP", "Zoom \u200b", []fleet.MaintainedApp{zoom}, "Zoom", 2, true},
+		{"accented FMA matched without accent", "Cafe\u00a01.0", []fleet.MaintainedApp{cafe}, "Café", 11, true},
 	}
 
 	for _, c := range cases {
@@ -17136,5 +17204,287 @@ func testSoftwareListSharedCVEs(t *testing.T, ds *Datastore) {
 		require.Len(t, got, 2)
 		// The CVSS filter selects software, not the CVEs listed on it.
 		require.Len(t, got["alpha 1.0"].Vulnerabilities, 2)
+	})
+}
+
+func testUpdateHostSoftwareCollationMatching(t *testing.T, ds *Datastore) {
+	ctx := t.Context()
+
+	assertNoNullTitleID := func(t *testing.T) {
+		t.Helper()
+		var nullCount int
+		err := sqlx.GetContext(ctx, ds.reader(ctx), &nullCount, `SELECT COUNT(*) FROM software WHERE title_id IS NULL`)
+		require.NoError(t, err)
+		require.Zero(t, nullCount, "no software rows should have NULL title_id")
+	}
+
+	t.Run("accents and combining marks in name", func(t *testing.T) {
+		defer TruncateTables(t, ds)
+
+		hostA := test.NewHost(t, ds, "accent-a", "", "accent-key-a", "accent-uuid-a", time.Now())
+		hostB := test.NewHost(t, ds, "accent-b", "", "accent-key-b", "accent-uuid-b", time.Now())
+		hostC := test.NewHost(t, ds, "accent-c", "", "accent-key-c", "accent-uuid-c", time.Now())
+
+		_, err := ds.UpdateHostSoftware(ctx, hostA.ID, []fleet.Software{
+			{Name: "Café App", Version: "1.0", Source: "programs"},
+			{Name: "PlainFirst", Version: "1.0", Source: "programs"},
+		})
+		require.NoError(t, err)
+
+		_, err = ds.UpdateHostSoftware(ctx, hostB.ID, []fleet.Software{
+			{Name: "Cafe App", Version: "2.0", Source: "programs"},
+			{Name: "PláinFirst", Version: "2.0", Source: "programs"},
+		})
+		require.NoError(t, err)
+
+		_, err = ds.UpdateHostSoftware(ctx, hostC.ID, []fleet.Software{
+			{Name: "Cafe\u0301 App", Version: "3.0", Source: "programs"},
+		})
+		require.NoError(t, err)
+
+		assertNoNullTitleID(t)
+
+		var titles []fleet.SoftwareTitleSummary
+		err = sqlx.SelectContext(ctx, ds.reader(ctx), &titles,
+			`SELECT id, name, source, extension_for FROM software_titles WHERE source = 'programs' ORDER BY id`)
+		require.NoError(t, err)
+		require.Len(t, titles, 2)
+		require.Equal(t, "Café App", titles[0].Name)
+		require.Equal(t, "PlainFirst", titles[1].Name)
+
+		var cafeSoftware []struct {
+			Name    string `db:"name"`
+			Version string `db:"version"`
+			TitleID uint   `db:"title_id"`
+		}
+		err = sqlx.SelectContext(ctx, ds.reader(ctx), &cafeSoftware,
+			`SELECT name, version, title_id FROM software WHERE title_id = ? ORDER BY version`, titles[0].ID)
+		require.NoError(t, err)
+		require.Len(t, cafeSoftware, 3)
+		require.Equal(t, "1.0", cafeSoftware[0].Version)
+		require.Equal(t, "2.0", cafeSoftware[1].Version)
+		require.Equal(t, "3.0", cafeSoftware[2].Version)
+
+		// Verify host isolation: each host retains only its own installed software.
+		require.NoError(t, ds.LoadHostSoftware(ctx, hostA, false))
+		require.Len(t, hostA.Software, 2)
+		require.NoError(t, ds.LoadHostSoftware(ctx, hostB, false))
+		require.Len(t, hostB.Software, 2)
+		require.NoError(t, ds.LoadHostSoftware(ctx, hostC, false))
+		require.Len(t, hostC.Software, 1)
+		require.Equal(t, "3.0", hostC.Software[0].Version)
+	})
+
+	t.Run("preInsertSoftwareInventory resolves collation-equal existing titles when pre-lookup is empty", func(t *testing.T) {
+		defer TruncateTables(t, ds)
+
+		host := test.NewHost(t, ds, "preinsert-race", "", "preinsert-race-key", "preinsert-race-uuid", time.Now())
+		_, err := ds.UpdateHostSoftware(ctx, host.ID, []fleet.Software{
+			{Name: "Café App", Version: "1.0", Source: "programs"},
+			{Name: "Google\u00a0Drive", Version: "105.0.0.0", Source: "programs"},
+			{Name: "Trailing \u200b", Version: "1.0", Source: "programs"},
+			{Name: "BundleApp", Version: "1.0", Source: "apps", BundleIdentifier: "com.example.cafe\u0301"},
+		})
+		require.NoError(t, err)
+
+		incoming := []fleet.Software{
+			{Name: "Cafe App", Version: "2.0", Source: "programs"},
+			{Name: "Google Drive", Version: "105.0.1.0", Source: "programs"},
+			{Name: "Trailing", Version: "2.0", Source: "programs"},
+			{Name: "BundleApp", Version: "2.0", Source: "apps", BundleIdentifier: "com.example.cafe"},
+		}
+		incomingByChecksum := make(map[string]fleet.Software, len(incoming))
+		for _, sw := range incoming {
+			cs, err := sw.ComputeRawChecksum()
+			require.NoError(t, err)
+			incomingByChecksum[string(cs)] = sw
+		}
+
+		// Simulate a concurrent insert race by passing nil for incomingChecksumsToExistingTitleSummaries
+		// so preInsertSoftwareInventory runs INSERT IGNORE + SELECT + Go-side matching directly.
+		require.NoError(t, ds.preInsertSoftwareInventory(ctx, nil, incomingByChecksum, nil))
+		assertNoNullTitleID(t)
+
+		var titleCount int
+		err = sqlx.GetContext(ctx, ds.reader(ctx), &titleCount, `SELECT COUNT(*) FROM software_titles`)
+		require.NoError(t, err)
+		require.Equal(t, 4, titleCount)
+	})
+
+	t.Run("non-breaking space and trailing space before ignorable characters", func(t *testing.T) {
+		defer TruncateTables(t, ds)
+
+		hostA := test.NewHost(t, ds, "nbsp-a", "", "nbsp-key-a", "nbsp-uuid-a", time.Now())
+		hostB := test.NewHost(t, ds, "nbsp-b", "", "nbsp-key-b", "nbsp-uuid-b", time.Now())
+
+		_, err := ds.UpdateHostSoftware(ctx, hostA.ID, []fleet.Software{
+			{Name: "Google\u00a0Drive", Version: "105.0.0.0", Source: "programs"},
+			{Name: "TrailingApp \u200b", Version: "1.0", Source: "programs"},
+			{Name: "NBSPApp\u00a0", Version: "1.0", Source: "programs"},
+		})
+		require.NoError(t, err)
+
+		_, err = ds.UpdateHostSoftware(ctx, hostB.ID, []fleet.Software{
+			{Name: "Google Drive", Version: "105.0.1.0", Source: "programs"},
+			{Name: "TrailingApp", Version: "2.0", Source: "programs"},
+			{Name: "NBSPApp", Version: "2.0", Source: "programs"},
+		})
+		require.NoError(t, err)
+
+		assertNoNullTitleID(t)
+
+		var titleCount int
+		err = sqlx.GetContext(ctx, ds.reader(ctx), &titleCount, `SELECT COUNT(*) FROM software_titles WHERE source = 'programs'`)
+		require.NoError(t, err)
+		require.Equal(t, 3, titleCount)
+
+		var gdriveTitleIDs []uint
+		err = sqlx.SelectContext(ctx, ds.reader(ctx), &gdriveTitleIDs,
+			`SELECT DISTINCT title_id FROM software WHERE name LIKE 'Google%Drive' AND source = 'programs'`)
+		require.NoError(t, err)
+		require.Len(t, gdriveTitleIDs, 1)
+	})
+
+	t.Run("combining mark and accent in bundle identifier", func(t *testing.T) {
+		defer TruncateTables(t, ds)
+
+		hostA := test.NewHost(t, ds, "bundle-cm-a", "", "bundle-cm-key-a", "bundle-cm-uuid-a", time.Now())
+		hostB := test.NewHost(t, ds, "bundle-cm-b", "", "bundle-cm-key-b", "bundle-cm-uuid-b", time.Now())
+		hostC := test.NewHost(t, ds, "bundle-cm-c", "", "bundle-cm-key-c", "bundle-cm-uuid-c", time.Now())
+
+		_, err := ds.UpdateHostSoftware(ctx, hostA.ID, []fleet.Software{
+			{Name: "Café", Version: "1.0", Source: "apps", BundleIdentifier: "com.example.cafe\u0301"},
+		})
+		require.NoError(t, err)
+
+		_, err = ds.UpdateHostSoftware(ctx, hostB.ID, []fleet.Software{
+			{Name: "Cafe", Version: "2.0", Source: "apps", BundleIdentifier: "com.example.cafe"},
+		})
+		require.NoError(t, err)
+
+		_, err = ds.UpdateHostSoftware(ctx, hostC.ID, []fleet.Software{
+			{Name: "Café", Version: "3.0", Source: "apps", BundleIdentifier: "com.example.café"},
+		})
+		require.NoError(t, err)
+
+		assertNoNullTitleID(t)
+
+		var titles []fleet.SoftwareTitleSummary
+		err = sqlx.SelectContext(ctx, ds.reader(ctx), &titles,
+			`SELECT id, name, source, extension_for, bundle_identifier FROM software_titles WHERE source = 'apps'`)
+		require.NoError(t, err)
+		require.Len(t, titles, 1)
+
+		var versionsCount int
+		err = sqlx.GetContext(ctx, ds.reader(ctx), &versionsCount,
+			`SELECT COUNT(*) FROM software WHERE title_id = ?`, titles[0].ID)
+		require.NoError(t, err)
+		require.Equal(t, 3, versionsCount)
+	})
+
+	t.Run("same batch variants and distinct collation neighbors", func(t *testing.T) {
+		defer TruncateTables(t, ds)
+
+		host := test.NewHost(t, ds, "batch-collation", "", "batch-collation-key", "batch-collation-uuid", time.Now())
+
+		_, err := ds.UpdateHostSoftware(ctx, host.ID, []fleet.Software{
+			// Should collapse onto one title each
+			{Name: "Batch Café", Version: "1.0", Source: "programs"},
+			{Name: "Batch Cafe", Version: "2.0", Source: "programs"},
+			{Name: "Batch\u00a0Space", Version: "1.0", Source: "programs"},
+			{Name: "Batch Space", Version: "2.0", Source: "programs"},
+			{Name: "BatchApp", Version: "1.0", Source: "apps", BundleIdentifier: "com.batch.cafe\u0301"},
+			{Name: "BatchApp", Version: "2.0", Source: "apps", BundleIdentifier: "com.batch.cafe"},
+			// Must remain distinct titles (MySQL utf8mb4_unicode_ci treats each pair as unequal)
+			{Name: " LeadingSpace", Version: "1.0", Source: "programs"},
+			{Name: "LeadingSpace", Version: "2.0", Source: "programs"},
+			{Name: "Йошкар", Version: "1.0", Source: "programs"},
+			{Name: "Иошкар", Version: "2.0", Source: "programs"},
+			{Name: "कि", Version: "1.0", Source: "programs"},
+			{Name: "क", Version: "2.0", Source: "programs"},
+		})
+		require.NoError(t, err)
+
+		assertNoNullTitleID(t)
+
+		var titleCount int
+		err = sqlx.GetContext(ctx, ds.reader(ctx), &titleCount, `SELECT COUNT(*) FROM software_titles`)
+		require.NoError(t, err)
+		require.Equal(t, 9, titleCount, "3 collapsed pairs + 6 distinct items = 9 titles")
+	})
+
+	t.Run("mysql utf8mb4_unicode_ci parity", func(t *testing.T) {
+		// Verify utf8mb4UnicodeZeroWeight matches MySQL's WEIGHT_STRING across all BMP code points.
+		const zeroWeightSQL = `
+WITH RECURSIVE
+	d1(n) AS (
+		SELECT 0 UNION ALL SELECT 1 UNION ALL SELECT 2 UNION ALL SELECT 3
+		UNION ALL SELECT 4 UNION ALL SELECT 5 UNION ALL SELECT 6 UNION ALL SELECT 7
+		UNION ALL SELECT 8 UNION ALL SELECT 9 UNION ALL SELECT 10 UNION ALL SELECT 11
+		UNION ALL SELECT 12 UNION ALL SELECT 13 UNION ALL SELECT 14 UNION ALL SELECT 15
+	),
+	seq(cp) AS (
+		SELECT a.n*4096 + b.n*256 + c.n*16 + d.n
+		FROM d1 a CROSS JOIN d1 b CROSS JOIN d1 c CROSS JOIN d1 d
+	)
+SELECT cp
+FROM seq
+WHERE cp NOT BETWEEN 0xD800 AND 0xDFFF
+  AND WEIGHT_STRING(CONVERT(CONVERT(UNHEX(LPAD(HEX(cp), 8, '0')) USING utf32) USING utf8mb4) COLLATE utf8mb4_unicode_ci) = _binary ''
+ORDER BY cp`
+		var mysqlZeroCPs []uint16
+		err := sqlx.SelectContext(ctx, ds.reader(ctx), &mysqlZeroCPs, zeroWeightSQL)
+		require.NoError(t, err)
+
+		mysqlZeroSet := make(map[rune]struct{}, len(mysqlZeroCPs))
+		for _, cp := range mysqlZeroCPs {
+			mysqlZeroSet[rune(cp)] = struct{}{}
+		}
+		for cp := rune(0); cp <= 0xFFFF; cp++ {
+			if cp >= 0xD800 && cp <= 0xDFFF {
+				continue
+			}
+			_, wantZero := mysqlZeroSet[cp]
+			require.Equalf(t, wantZero, unicode.Is(utf8mb4UnicodeZeroWeight, cp),
+				"zero-weight mismatch for U+%04X", cp)
+		}
+
+		// Verify string pair equality matches MySQL's utf8mb4_unicode_ci directly.
+		pairs := [][2]string{
+			{"Café App", "Cafe App"},
+			{"Cafe\u0301 App", "Cafe App"},
+			{"Google\u00a0Drive", "Google Drive"},
+			{"App \u200b", "App"},
+			{"App\u00a0\u200b", "App"},
+			{" App", "App"},
+			{"\u00a0App", " App"},
+			{"Straße", "Strasse"},
+			{"Œuvre", "Oeuvre"},
+			{"ﬁle", "file"},
+			{"App²", "App2"},
+			{"App™", "AppTM"},
+			{"Ёлка", "Елка"},
+			{"Йошкар", "Иошкар"},
+			{"И\u0306ошкар", "Иошкар"},
+			{"🖥️", "🖥"},
+			{"App 🚀", "App 🔥"},
+			{"कि", "क"},
+			{"a\t", "a"},
+			{"foo\u00adbar", "foobar"},
+			{"日本語ゾフト", "日本語ソフト"},
+			{"ﾊﾟｿｺﾝ", "パソコン"},
+			{"한글", "ㅎㅏㄴㄱㅡㄹ"},
+			{"com.example.cafe\u0301", "com.example.cafe"},
+		}
+		for _, p := range pairs {
+			var mysqlEq bool
+			err := sqlx.GetContext(ctx, ds.reader(ctx), &mysqlEq,
+				`SELECT CAST(? AS CHAR CHARACTER SET utf8mb4) COLLATE utf8mb4_unicode_ci = CAST(? AS CHAR CHARACTER SET utf8mb4) COLLATE utf8mb4_unicode_ci`,
+				p[0], p[1],
+			)
+			require.NoError(t, err)
+			goEq := normalizeForCollation(p[0]) == normalizeForCollation(p[1])
+			require.Equalf(t, mysqlEq, goEq, "parity mismatch for %q vs %q", p[0], p[1])
+		}
 	})
 }
