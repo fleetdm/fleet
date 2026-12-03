@@ -299,6 +299,13 @@ describe('configuration profile generation pipeline', function() {
       assert.match(result.generatedProfile.deliveryNotes, /one user per Mac/);
     });
 
+    it('with who gets it and how to scope it, when the model only names the channel', async function() {
+      generationOutcomes = [_.extend(responseWith(calDav), { deliveryNotes: 'Install this through the user channel.' })];
+      let result = await generate('ddm', true);
+      assert.match(result.generatedProfile.deliveryNotes, /one user per Mac/);
+      assert.match(result.generatedProfile.deliveryNotes, /label/);
+    });
+
     it('in place of another scope, which would deliver it to the device channel', async function() {
       generationOutcomes = [responseWith(JSON.stringify(Object.assign(JSON.parse(calDav), { PayloadScope: 'System' })))];
       let result = await generate('ddm', true);
@@ -364,6 +371,20 @@ describe('configuration profile generation pipeline', function() {
       let result = await generate('mobileconfig', true);
       assert.strictEqual(result.couldNotGenerateProfile, true);
       assert.strictEqual(result.reasonWhyAProfileCouldNotBeGenerated, 'On a Mac, Apple installs Web Clip only for one user and Screensaver only for the whole Mac, so they can\'t share a profile. Generate each one on its own.');
+    });
+
+    it('and fails one with com.apple.MCX settings from an entry Apple only installs on the device channel', async function() {
+      generationOutcomes = [settingsResponse([webClip, { payloadType: 'com.apple.MCX', settings: { timeServer: 'time.example.com' } }])];
+      let result = await generate('mobileconfig', true);
+      assert.strictEqual(result.couldNotGenerateProfile, true);
+      assert.strictEqual(result.reasonWhyAProfileCouldNotBeGenerated, 'On a Mac, Apple installs Web Clip only for one user and Time Server only for the whole Mac, so they can\'t share a profile. Generate each one on its own.');
+    });
+
+    it('with who gets it and how to scope it, when the model only names the channel', async function() {
+      generationOutcomes = [_.extend(settingsResponse([webClip]), { deliveryNotes: 'Install this through the user channel.' })];
+      let result = await generate('mobileconfig', true);
+      assert.match(result.generatedProfile.deliveryNotes, /one user per Mac/);
+      assert.match(result.generatedProfile.deliveryNotes, /label/);
     });
 
   });

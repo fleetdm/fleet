@@ -75,7 +75,10 @@ leave either out.`,
       let {Type, Identifier} = declaration;
       profile = JSON.stringify(Object.assign({Type, Identifier, PayloadScope: 'User'}, _.omit(declaration, ['Type', 'Identifier', 'PayloadScope'])), null, 2);
     }
-    if(!/user channel/i.test(deliveryNotes)) {
+    // The model is asked to write this note too, and can name the channel without saying who gets the declaration or
+    // that it needs a label.
+    let notesSayWhoGetsItAndHowToScopeIt = /user channel/i.test(deliveryNotes) && /one user/i.test(deliveryNotes) && /\blabel/i.test(deliveryNotes);
+    if(!notesSayWhoGetsItAndHowToScopeIt) {
       deliveryNotes = _.compact([deliveryNotes, 'Fleet delivers this declaration through the Mac\'s user channel, so it reaches one user per Mac: the user created during setup on a Mac that enrolled automatically, or the user who turned on MDM from My device. It fails on iPhones and iPads, so scope it to Macs with a label.']).join(' ');
     }
     return {profile, deliveryNotes};

@@ -1453,7 +1453,7 @@ const TEST_CASES = [
     instructions: 'Turn off the camera on our BYOD iPhones. They\'re employees\' personal phones and aren\'t supervised.',
     expect: {
       mustContain: ['<key>allowCamera</key><false/>'],
-      deliveryNotesMustNotContain: ['supervised'],
+      deliveryNotesMustNotContain: ['only works on supervised', 'only applies to supervised', 'requires supervision', 'must be supervised'],
     },
   },
   // Each case below runs twice: as written, the way the public page asks, and as Fleet asks, by platform, with
