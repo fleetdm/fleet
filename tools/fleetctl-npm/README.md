@@ -6,6 +6,8 @@ Use the `fleetctl` CLI to interact with Fleet, the lightweight telemetry platfor
 
 From the command line, install `fleetctl` with `npm install -g fleetctl`.
 
+Requires Node.js 22 or later. On older versions, install `fleetctl` from [fleetdm.com/download](https://fleetdm.com/download) instead.
+
 See the [documentation on enrolling hosts](https://fleetdm.com/guides/enroll-hosts#cli) for additional requirements for using `fleetctl package`.
 
 ## Usage
