@@ -88,6 +88,9 @@ Run this when Apple publishes new payloads or declarations, and read the diff be
         // Sized off the current published set, with headroom for Apple adding or retiring payloads.
         minimumPlausibleCount: 100,
         mustInclude: ['com.apple.loginwindow/SHOWFULLNAME', 'com.apple.mobiledevice.passwordpolicy/forcePIN', 'com.apple.applicationaccess/allowCamera'],
+        // A profile is installed on one channel, so a payload Apple only accepts on the user channel cannot share a
+        // profile with one it only accepts on the device channel.
+        recordPlatformsOnlyOnChannels: ['user', 'device'],
       },
       {
         label: 'ddm declarations',
@@ -100,8 +103,9 @@ Run this when Apple publishes new payloads or declarations, and read the diff be
         minimumPlausibleCount: 40,
         mustInclude: ['com.apple.configuration.migration-assistant.settings/ExcludedPaths', 'com.apple.configuration.passcode.settings/MinimumLength'],
         // MDMs deliver declarations to the device channel unless told otherwise, so a declaration Apple only
-        // accepts on the user channel does nothing until it is scoped to the user.
-        recordUserChannelOnlyPlatforms: true,
+        // accepts on the user channel does nothing until it is scoped to the user.  Device-only is not recorded:
+        // it is nearly every declaration, and a declaration has no other payload to conflict with.
+        recordPlatformsOnlyOnChannels: ['user'],
       },
     ];
 
@@ -175,9 +179,10 @@ Run this when Apple publishes new payloads or declarations, and read the diff be
             title: doc.title,
             description: doc.description ? squash(doc.description, 200) : undefined,
             platforms: supportedPlatforms(doc),
-            supportedOS: lifecycleBySupportedOS(doc.payload && doc.payload.supportedOS),
-            userChannelOnly: schemaToBuild.recordUserChannelOnlyPlatforms ? userChannelOnlyPlatforms(doc) : undefined,
-            keys: extractKeys(doc.payloadkeys, 0, [], lifecycleBySupportedOS(doc.payload && doc.payload.supportedOS)),
+            supportedOS: availabilityBySupportedOS(doc.payload && doc.payload.supportedOS),
+            userChannelOnly: _.contains(schemaToBuild.recordPlatformsOnlyOnChannels, 'user') ? platformsOnlyOnChannel(doc, 'user') : undefined,
+            deviceChannelOnly: _.contains(schemaToBuild.recordPlatformsOnlyOnChannels, 'device') ? platformsOnlyOnChannel(doc, 'device') : undefined,
+            keys: extractKeys(doc.payloadkeys, 0, [], availabilityBySupportedOS(doc.payload && doc.payload.supportedOS)),
           }, _.isUndefined));
         });
       }
@@ -252,9 +257,10 @@ Run this when Apple publishes new payloads or declarations, and read the diff be
 /**
  * Pull the keys worth keeping out of one payload's `payloadkeys`.
  *
- * Apple's manifests carry far more than a generator needs -- supervision and enrollment modes, titles,
- * update behaviour -- so this keeps the name, the type, whether it is required, whatever constrains the
- * value, and the OS versions the key was introduced, deprecated, and removed in, and drops the rest.
+ * Apple's manifests carry far more than a generator needs -- enrollment modes, titles, update behaviour --
+ * so this keeps the name, the type, whether it is required, whatever constrains the value, the OS versions
+ * the key was introduced, deprecated, and removed in, and whether it needs a supervised device, and drops
+ * the rest.
  *
  * A key's supportedOS in Apple's YAML lists only what differs from the payload or key it sits in, so it is
  * merged over the lifecycle it inherits, and kept only where that changes something: a key with no
@@ -296,7 +302,7 @@ function extractKeys(payloadKeys, depth, alreadyVisited, inheritedSupportedOS) {
       description: describe(payloadKey, _.without(_.pluck(payloadKeys, 'key'), payloadKey.key)),
     };
     let supportedOS = inheritedSupportedOS;
-    let ownSupportedOS = lifecycleBySupportedOS(payloadKey.supportedOS);
+    let ownSupportedOS = availabilityBySupportedOS(payloadKey.supportedOS);
     if(ownSupportedOS) {
       supportedOS = {};
       for (let platformName of _.union(Object.keys(inheritedSupportedOS || {}), Object.keys(ownSupportedOS))) {
@@ -317,27 +323,42 @@ function extractKeys(payloadKeys, depth, alreadyVisited, inheritedSupportedOS) {
 
 
 /**
- * The OS versions something was introduced, deprecated, and removed in, by platform.
+ * The OS versions something was introduced, deprecated, and removed in, by platform, and whether it only
+ * applies to supervised devices there.
  *
  * `introduced: n/a` is kept rather than dropped: on a key, it is how Apple says the key does not exist on a
  * platform its payload does.  Versions are kept as strings, which cannot repair one YAML read as a number: an
  * unquoted 26.0 has already become 26 by the time it gets here.
  *
- * @param  {Dictionary} supportedOS  Apple's supportedOS, e.g. {macOS: {introduced: '11.3', deprecated: '26.0', removed: '27.0', userenrollment: {...}}}
- * @returns {Dictionary|undefined}  e.g. {macOS: {introduced: '11.3', deprecated: '26.0', removed: '27.0'}}
+ * .mobileconfig manifests say `supervised: true`.  Declarations list the enrollment types they work in instead,
+ * and one that lists neither device nor user enrollment needs a supervised device.  Their macOS and watchOS
+ * entries never list device enrollment, though, even for declarations that work on any enrolled Mac, so
+ * those two platforms are not read that way.
+ *
+ * @param  {Dictionary} supportedOS  Apple's supportedOS, e.g. {iOS: {introduced: '7.0', supervised: true, userenrollment: {...}}}
+ * @returns {Dictionary|undefined}  e.g. {iOS: {introduced: '7.0', supervised: true}}
  */
-function lifecycleBySupportedOS(supportedOS) {
+function availabilityBySupportedOS(supportedOS) {
   if(!_.isObject(supportedOS)) {
     return undefined;
   }
-  let lifecycle = {};
+  const PLATFORMS_WHOSE_DECLARATIONS_NEVER_LIST_DEVICE_ENROLLMENT = ['macOS', 'watchOS'];
+  let availability = {};
   for (let platformName of Object.keys(supportedOS)) {
-    let versions = _.pick(supportedOS[platformName] || {}, ['introduced', 'deprecated', 'removed']);
-    if(!_.isEmpty(versions)) {
-      lifecycle[platformName] = _.mapValues(versions, String);
+    let support = supportedOS[platformName] || {};
+    let platformAvailability = _.mapValues(_.pick(support, ['introduced', 'deprecated', 'removed']), String);
+    let enrollments = support['allowed-enrollments'];
+    let declarationNeedsSupervision = _.isArray(enrollments) &&
+      !_.contains(PLATFORMS_WHOSE_DECLARATIONS_NEVER_LIST_DEVICE_ENROLLMENT, platformName) &&
+      _.intersection(enrollments, ['device', 'user']).length === 0;
+    if(support.supervised === true || declarationNeedsSupervision) {
+      platformAvailability.supervised = true;
+    }
+    if(!_.isEmpty(platformAvailability)) {
+      availability[platformName] = platformAvailability;
     }
   }
-  return _.isEmpty(lifecycle) ? undefined : lifecycle;
+  return _.isEmpty(availability) ? undefined : availability;
 }
 
 
@@ -368,16 +389,26 @@ function supportedPlatforms(doc) {
 
 
 /**
- * List the platforms where Apple only accepts a payload on the user channel.
+ * List the platforms where Apple only accepts a payload on one MDM channel.
+ *
+ * .mobileconfig manifests say which channels a payload installs on.  Declarations list the scopes they apply in
+ * instead, where "system" is the device channel.
  *
  * @param  {Dictionary} doc
+ * @param  {String} channel  'user' or 'device'
  * @returns {Array|undefined}  e.g. ['macOS']
  */
-function userChannelOnlyPlatforms(doc) {
+function platformsOnlyOnChannel(doc, channel) {
   let supportedOS = (doc.payload && doc.payload.supportedOS) || {};
   let platforms = _.filter(Object.keys(supportedOS), (platformName)=>{
     let support = supportedOS[platformName] || {};
-    return support.introduced && support.introduced !== 'n/a' && _.isEqual(support['allowed-scopes'], ['user']);
+    if(!support.introduced || support.introduced === 'n/a') {
+      return false;
+    }
+    let channels = _.isArray(support['allowed-scopes']) ?
+      _.map(support['allowed-scopes'], (scope)=>{ return scope === 'system' ? 'device' : scope; }) :
+      _.filter(['device', 'user'], (channelName)=>{ return support[`${channelName}channel`] === true; });
+    return _.isEqual(channels, [channel]);
   });
   return platforms.length > 0 ? platforms : undefined;
 }
