@@ -68,6 +68,6 @@ Fleet Desktop hasn't started in the user's session yet, or the host runs Windows
 <meta name="articleTitle" value="Show the Fleet Desktop icon in the Windows taskbar">
 <meta name="authorFullName" value="Kitzy">
 <meta name="authorGitHubUsername" value="kitzy">
-<meta name="publishedOn" value="2026-12-03">
+<meta name="publishedOn" value="YYYY-MM-DD">
 <meta name="category" value="guides">
 <meta name="description" value="Pin the Fleet Desktop icon to the Windows 11 taskbar for every user with a Fleet script, and keep it there with a policy.">
