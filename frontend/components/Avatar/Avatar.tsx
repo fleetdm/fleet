@@ -1,5 +1,5 @@
 import classnames from "classnames";
-import React, { useState, useCallback } from "react";
+import React, { useState, useCallback, useEffect } from "react";
 
 import { COLORS } from "styles/var/colors";
 
@@ -176,12 +176,16 @@ const Avatar = ({
     setIsError(true);
   }, []);
 
+  const { gravatar_url } = user;
+  useEffect(() => {
+    setIsLoading(true);
+    setIsError(false);
+  }, [gravatar_url]);
+
   const avatarClasses = classnames(baseClass, className, {
     [`${baseClass}--${size?.toLowerCase()}`]: !!size,
     "has-white-background": !!hasWhiteBackground && !useApiOnlyAvatar,
   });
-  const { gravatar_url } = user;
-
   let avatar;
 
   if (useFleetAvatar) {

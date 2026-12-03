@@ -137,7 +137,6 @@ const ActivityFeed = ({
   const itemsRef = useRef<HTMLDivElement>(null);
   // Where earlier pages started, so Previous returns to exactly those pages.
   const previousStarts = useRef<number[]>([]);
-  const pageIndex = Math.floor(startIndex / pageSize);
   const goToStart = (start: number) => {
     setStartIndex(start);
     setPageSize(MAX_PAGE_SIZE);
@@ -553,16 +552,15 @@ const ActivityFeed = ({
           </div>
         </>
       )}
-      {!errorActivities &&
-        (!isEmpty(activities) || (isEmpty(activities) && pageIndex > 0)) && (
-          <Pagination
-            disablePrev={isFetchingActivities || !hasPrevious}
-            disableNext={isFetchingActivities || !hasNext}
-            hidePagination={!isFetchingActivities && !hasPrevious && !hasNext}
-            onPrevPage={onLoadPrevious}
-            onNextPage={onLoadNext}
-          />
-        )}
+      {!errorActivities && (!isEmpty(activities) || startIndex > 0) && (
+        <Pagination
+          disablePrev={isFetchingActivities || !hasPrevious}
+          disableNext={isFetchingActivities || !hasNext}
+          hidePagination={!isFetchingActivities && !hasPrevious && !hasNext}
+          onPrevPage={onLoadPrevious}
+          onNextPage={onLoadNext}
+        />
+      )}
       {showShowQueryModal && (
         <ShowQueryModal
           query={queryShown.current}

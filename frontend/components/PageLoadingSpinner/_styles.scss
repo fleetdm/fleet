@@ -16,8 +16,9 @@
     animation: fade-in 200ms ease-in;
   }
 
-  .circular,
-  .path {
+  // Two classes deep so this outranks Spinner's animation shorthands.
+  .loading-spinner .circular,
+  .loading-spinner .path {
     animation-delay: var(--page-spinner-offset, 0ms);
   }
 }
