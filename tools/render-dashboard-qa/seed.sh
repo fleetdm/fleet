@@ -14,4 +14,8 @@ fi
 if [ -n "$REPEAT_SQL" ]; then
   run_sql "$REPEAT_SQL"
 fi
+# Ad hoc shell for one-off data shaping; DSN and run_sql are available to it.
+if [ -n "$SEED_SCRIPT" ]; then
+  eval "$SEED_SCRIPT"
+fi
 echo "seed finished"

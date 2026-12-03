@@ -107,6 +107,8 @@ services:
         sync: false
       - key: REPEAT_SQL
         sync: false
+      - key: SEED_SCRIPT
+        sync: false
       - key: MYSQL_HOSTPORT
         fromService:
           name: dashboard-qa-mysql
