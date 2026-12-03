@@ -755,6 +755,27 @@ const TEST_CASES = [
       deliveryNotesMustContain: ['Disk encryption'],
     }
   },
+  // User-only Policy nodes exist only under ./User; under ./Device, Fleet rejects them.
+  {
+    id: 'csp-fleet-user-control-panel',
+    profileType: 'csp',
+    forFleet: true,
+    instructions: 'Block users from opening Control Panel and the Settings app on Windows.',
+    expect: {
+      mustContain: ['./User/Vendor/MSFT/Policy/Config/ADMX_ControlPanel/NoControlPanel'],
+      mustNotContain: ['./Device/Vendor/MSFT/Policy/Config/ADMX_ControlPanel/'],
+    }
+  },
+  {
+    id: 'csp-fleet-user-wallpaper-lock',
+    profileType: 'csp',
+    forFleet: true,
+    instructions: 'Prevent users from changing the desktop wallpaper on Windows.',
+    expect: {
+      mustContain: ['./User/Vendor/MSFT/Policy/Config/ADMX_ControlPanelDisplay/CPL_Personalization_NoDesktopBackgroundUI'],
+      mustNotContain: ['./Device/Vendor/MSFT/Policy/Config/ADMX_ControlPanelDisplay/'],
+    }
+  },
   {
     id: 'csp-public-reboot',
     profileType: 'csp',

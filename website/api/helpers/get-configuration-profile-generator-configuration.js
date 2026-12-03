@@ -1251,8 +1251,9 @@ ${naturalLanguageInstructions}
 `Provided context: the Windows CSP nodes this request looks like it needs, straight from Microsoft's
 published reference.  Each group is either a Policy CSP area or a whole standalone CSP, named "<Name> CSP".
 
-In a Policy CSP area, a node's LocURI is ./Device/Vendor/MSFT/Policy/Config/<Area>/<NodeName> -- never a
-shortened form of that path, and never an area segment you inferred from a policy's name.  In a standalone
+In a Policy CSP area, a node's LocURI is ./Device/Vendor/MSFT/Policy/Config/<Area>/<NodeName>, or
+./User/Vendor/MSFT/Policy/Config/<Area>/<NodeName> for a node marked \`@User\` -- never a shortened form of
+that path, and never an area segment you inferred from a policy's name.  In a standalone
 CSP, each line starts with the node's full LocURI instead, because those paths follow no single pattern:
 Firewall's start ./Vendor/MSFT/Firewall/, WiFi's ./Device/Vendor/MSFT/WiFi/ or ./User/Vendor/MSFT/WiFi/.
 Copy them exactly.  A {Braced} segment is a dynamic node: replace it, braces included, with the instance
@@ -1261,8 +1262,8 @@ name the request calls for (an SSID, a VPN profile name, a rule ID), and create 
 Format is a group, then one node per line:
   <NodeName or LocURI> <format> [flags] [values, range or default] [dependency] [-- what it does]
 \`-- …\` is Microsoft's description of what the node does, given where its values alone do not say; when
-two nodes' names both fit the request, it decides between them.  \`*\` marks a value as that node's default.  \`@User\` marks a Policy node that exists only under ./User/ --
-writing it under ./Device/ deploys cleanly and enforces nothing.  \`atomic\` marks a node Microsoft
+two nodes' names both fit the request, it decides between them.  \`*\` marks a value as that node's default.  \`@User\` marks a Policy node that exists only under ./User/, so
+its LocURI starts ./User/ -- writing it under ./Device/ deploys cleanly and enforces nothing.  \`atomic\` marks a node Microsoft
 documents as requiring an <Atomic> wrapper.  \`deprecated\` marks a node Microsoft has retired; prefer
 another node that does the same thing.  \`range=[a-b]\` is the node's allowed numeric range.  \`needs X=Y\`
 is a node the setting depends on, which belongs in the profile alongside it.  The format on each line is
