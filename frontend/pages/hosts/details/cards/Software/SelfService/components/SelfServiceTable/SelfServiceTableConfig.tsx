@@ -5,7 +5,6 @@ import { ISWUninstallDetailsParentState } from "components/ActivityDetails/Insta
 import MsStoreLatestVersionWithTooltip from "components/MDM/MsStoreLatestVersionWithTooltip";
 import HeaderCell from "components/TableContainer/DataTable/HeaderCell/HeaderCell";
 import SoftwareNameCell from "components/TableContainer/DataTable/SoftwareNameCell";
-import TextCell from "components/TableContainer/DataTable/TextCell";
 import { IHeaderProps, IStringCellProps } from "interfaces/datatable_config";
 import {
   IDeviceSoftware,
