@@ -332,6 +332,6 @@ Check that the hashes in the policy are lowercase. osquery reports `sha256` in l
 <meta name="articleTitle" value="Manage Gemini CLI settings with Fleet">
 <meta name="authorFullName" value="Kitzy">
 <meta name="authorGitHubUsername" value="kitzy">
-<meta name="publishedOn" value="2026-11-23">
+<meta name="publishedOn" value="YYYY-MM-DD">
 <meta name="category" value="guides">
 <meta name="description" value="Deploy Gemini CLI system settings and admin policies with Fleet, keep them in line, and review MCP servers and sign-ins on your hosts.">
