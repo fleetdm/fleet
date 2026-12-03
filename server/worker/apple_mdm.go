@@ -511,7 +511,8 @@ func (a *AppleMDM) runPostDEPReleaseDevice(ctx context.Context, args appleMDMArg
 	// used to cross reference against the setup experience statuses below
 	notNowCmdUUIDs := make(map[string]any)
 
-	// primary, so replica lag can't make a just-queued command look removed
+	// primary, so replica lag can't make a just-queued command look removed or
+	// hide a profile queued to replace one
 	primaryCtx := ctxdb.RequirePrimary(ctx, true)
 	var hostID *uint
 	for _, cmdUUID := range args.EnrollmentCommands {
@@ -584,7 +585,7 @@ func (a *AppleMDM) runPostDEPReleaseDevice(ctx context.Context, args appleMDMArg
 	}
 
 	// all DEP-enrollment commands are done, check the host's profiles
-	profs, err := a.Datastore.GetHostMDMAppleProfiles(ctx, args.HostUUID)
+	profs, err := a.Datastore.GetHostMDMAppleProfiles(primaryCtx, args.HostUUID)
 	if err != nil {
 		return ctxerr.Wrap(ctx, err, "failed to get host MDM profiles")
 	}
@@ -619,7 +620,7 @@ func (a *AppleMDM) runPostDEPReleaseDevice(ctx context.Context, args appleMDMArg
 		)
 	}
 
-	profilesMissingInstallation, _, err := apple_mdm.PendingProfilesForHost(ctx, a.Datastore, args.HostUUID) // Get profiles that are missing to be installed on this host
+	profilesMissingInstallation, _, err := apple_mdm.PendingProfilesForHost(primaryCtx, a.Datastore, args.HostUUID) // Get profiles that are missing to be installed on this host
 	if err != nil {
 		return ctxerr.Wrap(ctx, err, "failed to list profiles missing installation")
 	}
