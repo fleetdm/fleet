@@ -1651,18 +1651,8 @@ func (ds *Datastore) MDMWindowsSaveResponse(ctx context.Context, enrolledDevice 
 				statusCode = *status.Data
 				// A SCEP status probe isn't a profile command; its answer is applied below.
 				if status.Cmd != nil && !isSCEPStatusProbe {
-					// The raw MDM command may contain a $FLEET_SECRET_XXX, which should never be exposed or stored unencrypted.
-					// Note: As of 2024/12/17, on <Add>, <Replace>, and <Exec> commands are exposed to Windows MDM users, so we should not see any secrets in <Atomic> commands. This code is here for future-proofing.
-					rawCommandStr := string(cmd.RawCommand)
-					rawCommandWithSecret, err := ds.ExpandEmbeddedSecrets(ctx, rawCommandStr)
-					if err != nil {
-						// This error should never happen since we validate the presence of needed secrets on profile upload.
-						return ctxerr.Wrap(ctx, err, "expanding embedded secrets")
-					}
-					// Secret may be found in the command, so we make a new struct with the expanded secret.
-					cmdWithSecret := cmd
-					cmdWithSecret.RawCommand = []byte(rawCommandWithSecret)
-					pp, err := fleet.BuildMDMWindowsProfilePayloadFromMDMResponse(cmdWithSecret, enrichedSyncML.CmdRefUUIDToStatus,
+					// Use the command as stored, custom variables unexpanded: the payload's detail quotes it.
+					pp, err := fleet.BuildMDMWindowsProfilePayloadFromMDMResponse(cmd, enrichedSyncML.CmdRefUUIDToStatus,
 						enrolledDevice.HostUUID, cmdOperationTypes[cmd.CommandUUID] == fleet.MDMOperationTypeRemove)
 					if err != nil {
 						return ctxerr.Wrap(ctx, err, "building profile payload from MDM response")
