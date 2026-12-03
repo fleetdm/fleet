@@ -1575,7 +1575,7 @@ GitHub issue: [#54009](https://github.com/fleetdm/fleet/issues/54009)
 
 1. Remove the option from your server configuration before you upgrade.
    - Fleet 5 doesn't start if it's still set as a config file key, environment variable, or command-line flag, even if the value is `false`.
-2. Run `fleet prepare db` before you start any Fleet 5 server.
+2. [Run `fleet prepare db`](https://fleetdm.com/docs/deploy/upgrading-fleet#prepare-the-database) before you start any Fleet 5 server.
 
 GitHub issue: [#60443](https://github.com/fleetdm/fleet/issues/60443)
 
