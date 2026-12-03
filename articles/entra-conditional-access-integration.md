@@ -199,11 +199,19 @@ Supported only if you set [`microsoft_compliance_partner.windows_trusted_device_
 
 With the option on, Entra policies that require a compliant device block these hosts. Join them to Entra to support them. With the option off, an end user on these hosts can make Fleet report their status under another device's Entra ID.
 
-To find hosts that aren't joined, add this [policy](https://fleetdm.com/securing/what-are-fleet-policies). Hosts that turned on MDM in **Access work or school** fail it too, but are supported.
+To find hosts that won't work by default, add this [policy](https://fleetdm.com/securing/what-are-fleet-policies). Hosts that fail it are only supported with the option off.
 
 ```sql
-SELECT 1 FROM registry
-WHERE key LIKE 'HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Control\CloudDomainJoin\JoinInfo\%';
+SELECT 1 WHERE EXISTS (
+  SELECT 1 FROM registry
+  WHERE key LIKE 'HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Control\CloudDomainJoin\JoinInfo\%'
+) OR EXISTS (
+  SELECT 1 FROM registry
+  WHERE key LIKE 'HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Enrollments\%'
+  GROUP BY key
+  HAVING MAX(name = 'ProviderID' AND data = 'Fleet') = 1
+    AND MAX(name = 'AADResourceID' AND data != '') = 1
+);
 ```
 
 Some supported hosts still aren't reported. [Learn why](#supported-host-not-reported).
