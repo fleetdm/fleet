@@ -782,6 +782,18 @@ const TEST_CASES = [
     }
   },
   {
+    id: 'csp-fleet-user-wallpaper-lock-current',
+    profileType: 'csp',
+    forFleet: true,
+    // Asking to lock the wallpaper that's there, rather than to stop changes, reads as needing an image to lock.
+    instructions: 'Lock the wallpaper so the user can\'t change it.',
+    expect: {
+      mustContain: ['./User/Vendor/MSFT/Policy/Config/ADMX_ControlPanelDisplay/CPL_Personalization_NoDesktopBackgroundUI</LocURI></Target><Data><![CDATA[<enabled/>]]></Data>'],
+      mustNotContain: ['./Device/Vendor/MSFT/Policy/Config/ADMX_ControlPanelDisplay/', '<disabled/>', 'ADMX_Desktop/Wallpaper', 'Personalization/DesktopImageUrl'],
+      deliveryNotesMustContain: ['ADMX_Desktop/Wallpaper'],
+    }
+  },
+  {
     id: 'csp-public-reboot',
     profileType: 'csp',
     instructions: 'Reboot the device.',

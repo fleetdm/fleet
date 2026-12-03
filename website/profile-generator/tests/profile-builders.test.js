@@ -179,6 +179,25 @@ describe('profile builders', function() {
       assert.ok(!/<Atomic>/.test(profile));
     });
 
+    it('takes a Policy node\'s scope from the CSP reference when it has only one, and the model\'s when it has both', function() {
+      let built = build([
+        { verb: 'Replace', locURI: './Device/Vendor/MSFT/Policy/Config/ADMX_ControlPanel/NoControlPanel', data: '<enabled/>' },
+        { verb: 'Replace', locURI: './Vendor/MSFT/Policy/Config/ADMX_ControlPanelDisplay/CPL_Personalization_NoDesktopBackgroundUI', data: '<enabled/>' },
+        { verb: 'Replace', locURI: './User/Vendor/MSFT/Policy/Config/Camera/AllowCamera', data: 0 },
+        { verb: 'Replace', locURI: './User/Vendor/MSFT/Policy/Config/Autoplay/TurnOffAutoPlay', data: '<enabled/>' },
+        { verb: 'Replace', locURI: './Device/Vendor/MSFT/Policy/Config/Autoplay/DisallowAutoplayForNonVolumeDevices', data: '<enabled/>' },
+      ]);
+      assert.deepStrictEqual(built.unusableCommands, []);
+      let locUris = Array.from(built.profile.matchAll(/<LocURI>([^<]*)<\/LocURI>/g), (match)=>{ return match[1]; });
+      assert.deepStrictEqual(locUris, [
+        './User/Vendor/MSFT/Policy/Config/ADMX_ControlPanel/NoControlPanel',
+        './User/Vendor/MSFT/Policy/Config/ADMX_ControlPanelDisplay/CPL_Personalization_NoDesktopBackgroundUI',
+        './Device/Vendor/MSFT/Policy/Config/Camera/AllowCamera',
+        './User/Vendor/MSFT/Policy/Config/Autoplay/TurnOffAutoPlay',
+        './Device/Vendor/MSFT/Policy/Config/Autoplay/DisallowAutoplayForNonVolumeDevices',
+      ]);
+    });
+
     it('takes a SyncML format or a common alias from the model for a node the reference does not list, and rejects anything else', function() {
       let built = build([
         { verb: 'Replace', locURI: './Device/Vendor/MSFT/Example/Unlisted/Count', data: 5, format: 'integer' },

@@ -128,6 +128,11 @@ than anything else, and a value that does not fit its node's Format makes the co
         isAtomic = true;
       }
       let locUri = command.locURI.trim();
+      // Like its format, a Policy node's scope comes from the reference when it has only one: under the other
+      // scope it deploys and enforces nothing, and Fleet rejects it.
+      if(node && node.csp === 'Policy' && _.isArray(node.scopes) && node.scopes.length === 1) {
+        locUri = locUri.replace(/^\.\/(?:(?:Device|User)\/)?Vendor\//i, `./${node.scopes[0]}/Vendor/`);
+      }
       let hasData = command.data !== undefined && command.data !== null;
       let format;
       if(node) {
