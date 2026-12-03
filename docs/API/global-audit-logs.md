@@ -3958,6 +3958,7 @@ This activity contains the following fields:
 - "software_display_name": Custom name that's displayed in the UI. Empty ("") when not set.
 - "software_title_id": ID of the software title.
 - "from_setup_experience": Whether the install was part of the setup experience.
+- "host_platform": Platform of the host (e.g., "darwin", "ios", "ipados", "android", "windows").
 - "version_name": Name of the app version whose install was canceled. Omitted when the version was deleted.
 
 #### Example
@@ -3969,6 +3970,7 @@ This activity contains the following fields:
   "software_title": "Adobe Acrobat.app",
   "software_display_name": "Adobe Acrobat.app",
   "software_title_id": 12334,
+  "host_platform": "darwin",
   "version_name": "Default version"
 }
 ```
