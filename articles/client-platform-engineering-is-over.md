@@ -103,6 +103,6 @@ Start with [Connect your AI tool to Fleet](https://fleetdm.com/guides/connect-yo
 <meta name="articleTitle" value="Client platform engineering is over">
 <meta name="authorFullName" value="Kitzy">
 <meta name="authorGitHubUsername" value="kitzy">
-<meta name="publishedOn" value="2026-12-04">
+<meta name="publishedOn" value="YYYY-MM-DD">
 <meta name="description" value="AI is making hand-built device config obsolete. The future of client platform teams is architecture across devices, identity, and security.">
 <meta name="category" value="articles">
