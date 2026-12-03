@@ -511,13 +511,15 @@ func (a *AppleMDM) runPostDEPReleaseDevice(ctx context.Context, args appleMDMArg
 	// used to cross reference against the setup experience statuses below
 	notNowCmdUUIDs := make(map[string]any)
 
+	// primary, so replica lag can't make a just-queued command look removed
+	primaryCtx := ctxdb.RequirePrimary(ctx, true)
+	var hostID *uint
 	for _, cmdUUID := range args.EnrollmentCommands {
 		if cmdUUID == "" {
 			continue
 		}
 
-		// primary, so replica lag can't make a just-queued command look removed
-		res, err := a.Datastore.GetMDMAppleCommandResults(ctxdb.RequirePrimary(ctx, true), cmdUUID, args.HostUUID)
+		res, err := a.Datastore.GetMDMAppleCommandResults(primaryCtx, cmdUUID, args.HostUUID)
 		if err != nil {
 			return ctxerr.Wrap(ctx, err, "failed to get MDM command results")
 		}
@@ -526,7 +528,25 @@ func (a *AppleMDM) runPostDEPReleaseDevice(ctx context.Context, args appleMDMArg
 		// rows means it was removed from the queue unanswered (e.g. the profiles
 		// reconciler dropped the install of a profile that no longer applies),
 		// so the device will never answer it and it must not hold the release.
+		// The exception is an install still waiting in the host's upcoming
+		// activities: it has no MDM command until it's activated.
 		completed := len(res) == 0
+		if completed {
+			if hostID == nil {
+				h, err := a.Datastore.HostLiteByIdentifier(primaryCtx, args.HostUUID)
+				if err != nil {
+					return ctxerr.Wrap(ctx, err, "get host to check upcoming activities")
+				}
+				hostID = &h.ID
+			}
+			meta, err := a.Datastore.GetHostUpcomingActivityMeta(primaryCtx, *hostID, cmdUUID)
+			switch {
+			case err == nil && meta.ActivatedAt == nil:
+				completed = false
+			case err != nil && !fleet.IsNotFound(err):
+				return ctxerr.Wrap(ctx, err, "get upcoming activity for MDM command")
+			}
+		}
 		if completed {
 			a.Log.DebugContext(
 				ctx,

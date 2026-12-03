@@ -1011,6 +1011,53 @@ func TestAppleMDM(t *testing.T) {
 		require.Len(t, jobs, 0)
 	})
 
+	t.Run("automatic release waits for an install not yet activated", func(t *testing.T) {
+		mysqltest.SetTestABMAssets(t, ds, testOrgName)
+		defer mysqltest.TruncateTables(t, ds)
+
+		h := createEnrolledHost(t, 1, nil, true, "darwin")
+
+		mdmWorker := &AppleMDM{
+			Datastore: ds,
+			Log:       slogLog,
+			Commander: apple_mdm.NewMDMAppleCommander(mdmStorage, mockPusher{}),
+		}
+		w := NewWorker(ds, slogLog)
+		w.Register(mdmWorker)
+
+		// an install queued behind another activity has no MDM command yet
+		execID := uuid.NewString()
+		mysqltest.ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+			_, err := q.ExecContext(ctx, `INSERT INTO upcoming_activities (host_id, activity_type, execution_id, payload)
+				VALUES (?, 'vpp_app_install', ?, '{}')`, h.ID, execID)
+			return err
+		})
+
+		err := QueueAppleMDMJob(ctx, ds, slogLog, AppleMDMPostDEPReleaseDeviceTask, h.UUID, "darwin", nil, "", false, true, execID)
+		require.NoError(t, err)
+		runReleaseJob := func() {
+			jobs, err := ds.GetQueuedJobs(ctx, 1, time.Now().UTC().Add(time.Minute))
+			require.NoError(t, err)
+			require.Len(t, jobs, 1)
+			jobs[0].NotBefore = time.Now().UTC().Add(-time.Minute)
+			_, err = ds.UpdateJob(ctx, jobs[0].ID, jobs[0])
+			require.NoError(t, err)
+			require.NoError(t, w.ProcessJobs(ctx))
+		}
+		runReleaseJob()
+
+		require.Empty(t, getEnqueuedCommandTypes(t))
+
+		// once it's no longer upcoming and has no MDM command, it no longer holds the release
+		mysqltest.ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+			_, err := q.ExecContext(ctx, `DELETE FROM upcoming_activities WHERE execution_id = ?`, execID)
+			return err
+		})
+		runReleaseJob()
+
+		require.ElementsMatch(t, []string{"DeviceConfigured"}, getEnqueuedCommandTypes(t))
+	})
+
 	t.Run("installs enqueued VPP apps", func(t *testing.T) {
 		mysqltest.SetTestABMAssets(t, ds, testOrgName)
 		test.CreateInsertGlobalVPPToken(t, ds)
