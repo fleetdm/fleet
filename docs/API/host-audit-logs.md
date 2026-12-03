@@ -1115,6 +1115,7 @@ This activity contains the following fields:
 - "self_service": Whether the uninstall was initiated by the end user from the My device UI.
 - "status": Status of the uninstall.
 - "host_platform": Platform of the host ("windows").
+- "version_name": Name of the app version that was uninstalled. Omitted when the version was deleted.
 
 #### Example
 
@@ -1127,7 +1128,8 @@ This activity contains the following fields:
   "script_execution_id": "ece8d99d-4313-446a-9af2-e152cd1bad1e",
   "self_service": false,
   "status": "uninstalled",
-  "host_platform": "windows"
+  "host_platform": "windows",
+  "version_name": "Default version"
 }
 ```
 
@@ -1187,6 +1189,8 @@ This activity contains the following fields:
 - "software_display_name": Custom display name of the software, if one is set. Omitted otherwise.
 - "software_title_id": ID of the software title.
 - "from_setup_experience": Whether the install was part of the setup experience.
+- "host_platform": Platform of the host (e.g., "darwin", "ios", "ipados", "android", "windows").
+- "version_name": Name of the app version whose install was canceled. Omitted when the version was deleted.
 
 #### Example
 
@@ -1195,7 +1199,9 @@ This activity contains the following fields:
   "host_id": 123,
   "host_display_name": "Anna's MacBook Pro",
   "software_title": "Adobe Acrobat.app",
-  "software_title_id": 12334
+  "software_title_id": 12334,
+  "host_platform": "darwin",
+  "version_name": "Default version"
 }
 ```
 
@@ -1209,6 +1215,7 @@ This activity contains the following fields:
 - "software_title": Name of the software.
 - "software_display_name": Custom display name of the software, if one is set. Omitted otherwise.
 - "software_title_id": ID of the software title.
+- "version_name": Name of the app version whose uninstall was canceled. Omitted when the version was deleted.
 
 #### Example
 
@@ -1217,7 +1224,8 @@ This activity contains the following fields:
   "host_id": 123,
   "host_display_name": "Anna's Surface Laptop",
   "software_title": "ChatGPT",
-  "software_title_id": 12334
+  "software_title_id": 12334,
+  "version_name": "Default version"
 }
 ```
 
