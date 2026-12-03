@@ -88,6 +88,21 @@ Run this when Apple publishes new payloads or declarations, and read the diff be
         // Sized off the current published set, with headroom for Apple adding or retiring payloads.
         minimumPlausibleCount: 100,
         mustInclude: ['com.apple.loginwindow/SHOWFULLNAME', 'com.apple.mobiledevice.passwordpolicy/forcePIN', 'com.apple.applicationaccess/allowCamera'],
+        // Real keys Apple's manifests leave out, so without them the generator offers only a lookalike.
+        // Each is one Fleet's own profiles already use.  Dropped for a payload once Apple documents the key.
+        // FUTURE: read these from usnistgov/macos_security instead (see the commented-out CIS test cases).
+        addedKeys: {
+          'com.apple.loginwindow': [
+            {
+              key: 'com.apple.login.mcx.DisableAutoLoginClient',
+              type: 'boolean',
+              default: false,
+              // DisableFDEAutoLogin, the lookalike, only covers Macs with FileVault on.
+              description: 'If true, the system turns off automatic login, so users must log in at startup. Unlike DisableFDEAutoLogin, applies whether or not FileVault is on.',
+              gloss: 'If true, automatic login is turned off whether or not FileVault is on. DisableFDEAutoLogin only covers FileVault.',
+            },
+          ],
+        },
       },
       {
         label: 'ddm declarations',
@@ -194,6 +209,18 @@ Run this when Apple publishes new payloads or declarations, and read the diff be
           `the ${schemaToBuild.minimumPlausibleCount} floor.  Apple has most likely changed the shape of these ` +
           `files, so the parser needs updating rather than the data.`
         );
+      }
+
+      for (let [entryName, addedKeys] of _.pairs(schemaToBuild.addedKeys || {})) {
+        let entry = _.find(entries, { name: entryName });
+        if(!entry) {
+          throw new Error(`Refusing to overwrite ${schemaToBuild.outputFilename}: ${entryName}, which keys are added to, did not parse.`);
+        }
+        for (let addedKey of addedKeys) {
+          if(!_.find(entry.keys, { key: addedKey.key })) {
+            entry.keys.push(addedKey);
+          }
+        }
       }
 
       let missing = [];

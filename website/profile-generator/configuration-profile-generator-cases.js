@@ -1183,6 +1183,17 @@ const TEST_CASES = [
       mustNotContain: ['<key>RetriesUntilHint</key><false/>'],
     }
   },
+  {
+    id: 'mobileconfig-cis-disable-automatic-login',
+    profileType: 'mobileconfig',
+    instructions: 'Turn off automatic login on our Macs.',
+    // DisableFDEAutoLogin is the lookalike, which only covers Macs with FileVault on.  The key that works for every
+    // Mac isn't in Apple's manifests, so the schema script adds it.
+    expect: {
+      mustContain: ['com.apple.loginwindow', '<key>com.apple.login.mcx.DisableAutoLoginClient</key><true/>'],
+      mustNotContainElement: [['string', 'true']],
+    }
+  },
   // Apple preference domains with no payload manifest, so not in the provided schema and answered
   // from recall.  The domain casing is the trap: com.apple.Safari, not com.apple.safari.
   // 2026-10-01: eashaw: I commented out the four cases below because they rely on settings not included in the schema we are currently sending the LLM.
