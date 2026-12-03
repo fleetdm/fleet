@@ -33,11 +33,18 @@ type guard struct {
 	mu        sync.Mutex
 	tripped   string
 	isPaused  bool
-	markerErr bool   // the last marker read failed (logged once)
-	unmarked  bool   // a trip couldn't write the marker, so only a restart resumes
-	recent    []bool // the last outcomes, true = broken on the server's side
+	markerErr bool      // the last marker read failed (logged once)
+	unmarked  bool      // a trip couldn't write the marker, so only a restart resumes
+	recent    []outcome // the last actions' outcomes
 	hzFails   int
 	hz        []healthzReading // the last two hours, for the healthz.p99 check
+}
+
+// outcome is one action's result as the broken-actions wire sees it.
+type outcome struct {
+	broken bool // a 5xx or no response
+	id     string
+	err    string
 }
 
 type healthzReading struct {
@@ -109,26 +116,65 @@ func (g *guard) paused(ctx context.Context) (bool, string) {
 }
 
 // record counts an action's outcome toward the broken-actions wire.
-func (g *guard) record(ctx context.Context, r result) {
+func (g *guard) record(ctx context.Context, id string, r result) {
 	if r.offline {
 		return
 	}
-	broken := r.err != nil && (r.status == 0 || r.status >= 500) && ctx.Err() == nil
+	o := outcome{broken: r.err != nil && (r.status == 0 || r.status >= 500) && ctx.Err() == nil, id: id}
+	if o.broken {
+		o.err = r.err.Error()
+	}
 	g.mu.Lock()
-	g.recent = append(g.recent, broken)
+	g.recent = append(g.recent, o)
 	if len(g.recent) > brokenWindow {
 		g.recent = g.recent[1:]
 	}
 	n := 0
-	for _, b := range g.recent {
-		if b {
+	for _, o := range g.recent {
+		if o.broken {
 			n++
 		}
 	}
+	reason := fmt.Sprintf("%d of the last %d actions got a 5xx or no response (%s)", n, len(g.recent), brokenSummary(g.recent))
 	g.mu.Unlock()
 	if n >= brokenTrip {
-		g.trip(ctx, fmt.Sprintf("%d of the last %d actions got a 5xx or no response", n, len(g.recent)))
+		g.trip(ctx, reason)
 	}
+}
+
+// brokenSummary names the specs behind the broken outcomes, most first, each with its last error, so a trip message
+// says what failed without anyone opening the logs.
+func brokenSummary(outcomes []outcome) string {
+	type spec struct {
+		id      string
+		n       int
+		lastErr string
+	}
+	var specs []*spec
+	byID := map[string]*spec{}
+	for _, o := range outcomes {
+		if !o.broken {
+			continue
+		}
+		s := byID[o.id]
+		if s == nil {
+			s = &spec{id: o.id}
+			byID[o.id] = s
+			specs = append(specs, s)
+		}
+		s.n++
+		s.lastErr = o.err
+	}
+	slices.SortStableFunc(specs, func(a, b *spec) int { return b.n - a.n })
+	parts := make([]string, 0, len(specs))
+	for _, s := range specs {
+		e := strings.Join(strings.Fields(s.lastErr), " ")
+		if r := []rune(e); len(r) > 120 {
+			e = string(r[:120]) + "…"
+		}
+		parts = append(parts, fmt.Sprintf("%s ×%d: %s", s.id, s.n, e))
+	}
+	return strings.Join(parts, "; ")
 }
 
 // watchHealthz trips after healthzTrip readings in a row that fail or take healthzSlow or longer. A reading that got

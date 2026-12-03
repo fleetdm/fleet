@@ -15,7 +15,8 @@ the laptop's files replaced:
 | local GitOps repo | a tarball in the bucket, with its own `apply.sh` |
 
 The task reads the instance (ECS service, CloudWatch metrics, Logs Insights on the Fleet log group) and its own
-bucket; it can't change Fleet's infrastructure. It calls Fleet's admin API through the internal load balancer.
+bucket; it can't change Fleet's infrastructure. It calls Fleet's admin API at the load test's public https URL, the way an admin
+does (Fleet's client refuses plain http for live queries).
 
 ## Deploy
 

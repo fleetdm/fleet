@@ -21,7 +21,7 @@ variable "desired_count" {
 }
 
 variable "fleet_url" {
-  description = "Fleet's URL for the admin API. Default: the load test's internal load balancer."
+  description = "Fleet's https URL for the admin API. Default: the load test's public URL."
   type        = string
   default     = ""
 }

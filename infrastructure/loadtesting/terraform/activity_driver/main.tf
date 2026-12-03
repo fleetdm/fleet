@@ -91,7 +91,8 @@ locals {
   customer  = "fleet-${terraform.workspace}"
   name      = "${local.customer}-activity-driver"
   image_tag = replace("${var.git_ref}-${coalesce(var.fleetctl_ref, var.git_ref)}", "/", "-")
-  fleet_url = var.fleet_url != "" ? var.fleet_url : "http://${data.terraform_remote_state.infra.outputs.internal_alb_dns_name}"
+  # The public https URL, as admins use: Fleet's client refuses plain http for live queries (results websocket).
+  fleet_url = var.fleet_url != "" ? var.fleet_url : data.terraform_remote_state.infra.outputs.server_url
 }
 
 # ---- Image: the driver from git_ref, fleetctl from fleetctl_ref ----

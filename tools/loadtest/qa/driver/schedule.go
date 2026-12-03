@@ -149,7 +149,7 @@ func (wl *workload) run(ctx context.Context) {
 		wg.Add(1)
 		go func() {
 			defer func() { busy[i].Store(false); <-sem; wg.Done() }()
-			wl.guard.record(ctx, runOne(ctx, s, wl.env, wl.events))
+			wl.guard.record(ctx, s.ID, runOne(ctx, s, wl.env, wl.events))
 		}()
 	}
 }

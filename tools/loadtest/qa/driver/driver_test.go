@@ -398,7 +398,7 @@ func TestNetProbeAndOfflineActions(t *testing.T) {
 	g := &guard{events: events, logger: slog.New(slog.DiscardHandler), api: &api{}}
 	s := &spec{ID: "X", Verb: "x", verb: fixedVerb{r: result{err: errors.New("dial tcp: no route to host")}}}
 	for range brokenTrip {
-		g.record(t.Context(), runOne(t.Context(), s, &env{net: dead}, events))
+		g.record(t.Context(), s.ID, runOne(t.Context(), s, &env{net: dead}, events))
 	}
 	assert.Empty(t, g.tripped, "no-response failures while offline don't trip")
 	var e event
@@ -449,4 +449,25 @@ func TestCanLogInWaitsOutRateLimit(t *testing.T) {
 	require.NoError(t, err)
 	assert.False(t, ok, "a 401 after the 429s means the password is wrong")
 	assert.Equal(t, 3, logins)
+}
+
+func TestTripReasonNamesBrokenSpecs(t *testing.T) {
+	var buf bytes.Buffer
+	g := &guard{events: newEventLog("test", &buf), logger: slog.New(slog.DiscardHandler), api: &api{}}
+	ok := result{status: 200}
+	lq := result{err: errors.New("address must start with https://\nfor remote connections")}
+	gw := result{status: 502, err: errors.New("POST /api/latest/fleet/spec/labels: 502")}
+	for i := range brokenWindow {
+		switch {
+		case i < 2:
+			g.record(t.Context(), "W-LABEL-01", gw)
+		case i%2 == 0:
+			g.record(t.Context(), "W-LIVEQ-01", lq)
+		default:
+			g.record(t.Context(), "W-IDP-01", ok)
+		}
+	}
+	assert.Equal(t, "10 of the last 17 actions got a 5xx or no response "+
+		"(W-LIVEQ-01 ×8: address must start with https:// for remote connections; "+
+		"W-LABEL-01 ×2: POST /api/latest/fleet/spec/labels: 502)", g.tripped)
 }
