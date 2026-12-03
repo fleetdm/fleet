@@ -4,7 +4,8 @@ import { noop } from "lodash";
 import React from "react";
 
 import createMockHost from "__mocks__/hostMock";
-import { IHost } from "interfaces/host";
+import { HostStatus, IHost } from "interfaces/host";
+import { generateTableHeaders as generateLabelTableHeaders } from "pages/labels/components/ManualLabelForm/LabelHostTargetTableConfig";
 
 import TargetsInput from "./TargetsInput";
 import {
@@ -284,6 +285,54 @@ describe("TargetsInput", () => {
     expect(
       screen.queryByRole("button", { name: "Next" })
     ).not.toBeInTheDocument();
+  });
+
+  describe("truncated host name tooltip", () => {
+    // jsdom has no layout, so report the text as wider than its box.
+    beforeEach(() => {
+      jest
+        .spyOn(HTMLElement.prototype, "scrollWidth", "get")
+        .mockReturnValue(500);
+    });
+    afterEach(() => {
+      jest.restoreAllMocks();
+    });
+
+    it.each<[string, () => ITargestInputHostTableConfig[], HostStatus]>([
+      [
+        "report and policy picker, offline host",
+        generateTableHeaders,
+        "offline",
+      ],
+      ["report and policy picker, online host", generateTableHeaders, "online"],
+      ["label forms", generateLabelTableHeaders, "offline"],
+    ])(
+      "doesn't add the host when the tooltip is clicked (%s)",
+      async (_, columns, status) => {
+        const handleRowSelect = jest.fn();
+        render(
+          <TargetsInput
+            searchText="host"
+            searchResults={[
+              createMockHost({ id: 3, display_name: "resultHost", status }),
+            ]}
+            isTargetsLoading={false}
+            hasFetchError={false}
+            targetedHosts={[]}
+            tableConfig={columns()}
+            setSearchText={noop}
+            handleRowSelect={handleRowSelect}
+            handleRowRemove={noop}
+          />
+        );
+
+        await userEvent.hover(getHostCell("resultHost"));
+        const tooltip = await screen.findByRole("tooltip");
+        expect(tooltip).toHaveTextContent("resultHost");
+        await userEvent.click(tooltip);
+        expect(handleRowSelect).not.toHaveBeenCalled();
+      }
+    );
   });
 
   it("doesn't add a host from the previous results while a new search loads", async () => {

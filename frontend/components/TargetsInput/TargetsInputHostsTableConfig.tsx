@@ -14,10 +14,11 @@ import { getHostOSDisplayName } from "utilities/helpers";
 export type ITargestInputHostTableConfig = Column<IHost>;
 type ITableStringCellProps = IStringCellProps<IHost>;
 
-// Empty values keep TextCell's grey italic placeholder.
+// Empty values keep TextCell's grey italic placeholder. Rows add their host on
+// click, so the tooltip renders outside the row, as it does inside a link.
 export const renderTruncatedCell = (value?: string) =>
   value ? (
-    <TooltipTruncatedTextCell value={value} className="w250" />
+    <TooltipTruncatedTextCell value={value} className="w250" isInsideLink />
   ) : (
     <TextCell />
   );

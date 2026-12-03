@@ -16,7 +16,14 @@ const LiveQueryIssueCell = ({
   status,
 }: ILiveQueryIssueCellProps): JSX.Element => {
   if (distributedInterval < 60 && status === "online") {
-    return <TooltipTruncatedTextCell value={displayName} className="w250" />;
+    // Clicking the tooltip must not click the row, as inside a link.
+    return (
+      <TooltipTruncatedTextCell
+        value={displayName}
+        className="w250"
+        isInsideLink
+      />
+    );
   }
 
   const issueIcon = (
@@ -52,6 +59,7 @@ const LiveQueryIssueCell = ({
       value={displayName}
       suffix={issueIcon}
       className="w250"
+      isInsideLink
     />
   );
 };
