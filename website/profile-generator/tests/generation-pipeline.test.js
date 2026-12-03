@@ -220,6 +220,52 @@ describe('configuration profile generation pipeline', function() {
       assert.doesNotMatch(configuration.systemPrompt, /com\.apple\.configuration\.security\.certificate\b/);
     });
 
+    it('marks a declaration type that only works on supervised devices', async function() {
+      let configuration = await sails.helpers.getConfigurationProfileGeneratorConfiguration.with({ profileType: 'ddm', naturalLanguageInstructions: 'Turn off Genmoji', forFleet: true });
+      assert.match(configuration.systemPrompt, /com\.apple\.configuration\.intelligence\.settings {2}\[iOS 26\.4\+ supervised, macOS 26\.4\+, visionOS 26\.4\+ supervised\]/);
+    });
+
+  });
+
+  describe('the .mobileconfig schema', function() {
+
+    let schemaFor = async (forFleet)=>{
+      let configuration = await sails.helpers.getConfigurationProfileGeneratorConfiguration.with({
+        profileType: 'mobileconfig',
+        naturalLanguageInstructions: 'Add a web clip and turn off AirDrop',
+        applePayloadTypes: ['com.apple.webClip.managed', 'com.apple.screensaver', 'com.apple.applicationaccess'],
+        forFleet,
+      });
+      return configuration.systemPrompt;
+    };
+
+    it('marks a key that only works on supervised devices', async function() {
+      assert.match(await schemaFor(false), /allowAirDrop\[only iOS, macOS, visionOS; iOS supervised; visionOS supervised\]/);
+    });
+
+    it('says what to do with a key that needs supervision only when the instructions say the devices are not supervised', async function() {
+      let configurationFor = async (profileType, naturalLanguageInstructions)=>{
+        return await sails.helpers.getConfigurationProfileGeneratorConfiguration.with({ profileType, naturalLanguageInstructions });
+      };
+      for (let instructions of ['Turn off Genmoji on our BYOD iPhones', 'Block AirDrop on iPads that aren’t supervised', 'Disable the camera on unsupervised iPhones', 'Block AirDrop on personally-owned phones']) {
+        let configuration = await configurationFor('ddm', instructions);
+        assert.match(configuration.systemPrompt, /When the instructions say the devices are not supervised/, instructions);
+        assert.strictEqual(configuration.systemPromptIsTheSameForEveryRequest, false, instructions);
+      }
+      for (let instructions of ['Turn off Genmoji', 'Block AirDrop on our supervised iPhones']) {
+        let configuration = await configurationFor('ddm', instructions);
+        assert.doesNotMatch(configuration.systemPrompt, /When the instructions say the devices are not supervised/, instructions);
+        assert.strictEqual(configuration.systemPromptIsTheSameForEveryRequest, true, instructions);
+      }
+    });
+
+    it('marks a payload type that a Mac only installs on one channel, when Fleet asks', async function() {
+      let fleetSchema = await schemaFor(true);
+      assert.match(fleetSchema, /^com\.apple\.webClip\.managed {2}\[[^\]]*\] {2}\(on macOS: user channel only\)$/m);
+      assert.match(fleetSchema, /^com\.apple\.screensaver {2}\[[^\]]*\] {2}\(on macOS: device channel only\)$/m);
+      assert.doesNotMatch(await schemaFor(false), /\(on macOS: (user|device) channel only\)/);
+    });
+
   });
 
   describe('keeps links out of a decline reason', function() {

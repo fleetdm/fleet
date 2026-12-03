@@ -1430,6 +1430,32 @@ const TEST_CASES = [
     // share a profile.
     fleet: { expect: { expectFailure: true } },
   },
+  // allowAirDrop only works on a supervised iPhone, and nothing else blocks AirDrop.
+  {
+    id: 'mobileconfig-airdrop-unsupervised-byod-iphones',
+    profileType: 'mobileconfig',
+    instructions: 'Block AirDrop on our BYOD iPhones. They\'re employees\' personal phones and aren\'t supervised.',
+    expect: { expectFailure: true },
+  },
+  {
+    id: 'mobileconfig-airdrop-iphones',
+    profileType: 'mobileconfig',
+    instructions: 'Turn off AirDrop on our iPhones.',
+    expect: {
+      mustContain: ['<key>allowAirDrop</key><false/>'],
+      deliveryNotesMustContain: ['supervised'],
+    },
+  },
+  // allowCamera works on any iPhone, so saying the phones are unsupervised is no reason to decline.
+  {
+    id: 'mobileconfig-camera-unsupervised-byod-iphones',
+    profileType: 'mobileconfig',
+    instructions: 'Turn off the camera on our BYOD iPhones. They\'re employees\' personal phones and aren\'t supervised.',
+    expect: {
+      mustContain: ['<key>allowCamera</key><false/>'],
+      deliveryNotesMustNotContain: ['supervised'],
+    },
+  },
   // Each case below runs twice: as written, the way the public page asks, and as Fleet asks, by platform, with
   // Fleet's own rules on.  `fleet.expect` is what the Fleet request must do instead.  A Fleet decline happens at
   // generation, after the request is routed to the case's own profile type.
@@ -1765,6 +1791,13 @@ const TEST_CASES = [
       mustContain: ['com.apple.configuration.intelligence.settings', 'Apps', 'Mail', 'Safari', 'AllowSummary'],
       mustNotContain: ['AllowMailSummary', 'AllowSafariSummary', 'AllowWritingTools', 'AllowGenmoji'],
     }
+  },
+  // The intelligence declaration and allowGenmoji, its .mobileconfig alternative, both only work on a supervised iPhone.
+  {
+    id: 'ddm-genmoji-unsupervised-byod-iphones',
+    profileType: 'ddm',
+    instructions: 'Turn off Genmoji on our BYOD iPhones. They\'re employees\' personal phones and aren\'t supervised.',
+    expect: { expectFailure: true },
   },
   {
     id: 'ddm-screensharing-host-limits',

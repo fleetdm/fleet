@@ -89,9 +89,10 @@ module.exports = {
     // How the Apple schemas mark availability, for the description of each.
     let availabilityLegend = (whatIsListed)=>{
       return `A ${whatIsListed}'s \`[...]\` gives the platforms it applies to and the OS version each introduced it in,
-with the versions Apple deprecated or removed it in where it has.  A key's \`[...]\` says only how the key
-differs from what it sits in: \`[only iOS]\` means the key does nothing on any other platform, and
-\`[macOS removed 27.0]\` means it does nothing on macOS 27 or later.`;
+with the versions Apple deprecated or removed it in where it has, and \`supervised\` where it only applies to
+supervised devices.  A key's \`[...]\` says only how the key differs from what it sits in: \`[only iOS]\` means
+the key does nothing on any other platform, \`[macOS removed 27.0]\` means it does nothing on macOS 27 or
+later, and \`[iOS supervised]\` means it does nothing on an iPhone or iPad that is not supervised.`;
     };
 
     let appleSchema;
@@ -141,8 +142,8 @@ differs from what it sits in: \`[only iOS]\` means the key does nothing on any o
       // YAML rather than anything the model has to get right.
       const MAX_DEPTH = 3;
 
-      // Where a payload type or declaration applies, and when Apple introduced, deprecated, or removed it
-      // there, e.g. "iOS 17.0+, macOS 14.0+ deprecated 26.0 removed 27.0".
+      // Where a payload type or declaration applies, when Apple introduced, deprecated, or removed it there,
+      // and whether it needs a supervised device, e.g. "iOS 17.0+ supervised, macOS 14.0+ deprecated 26.0".
       let availabilityText = (supportedOS)=>{
         return _.map(_.filter(Object.keys(supportedOS || {}), (platformName)=>{
           return supportedOS[platformName].introduced && supportedOS[platformName].introduced !== 'n/a';
@@ -150,6 +151,7 @@ differs from what it sits in: \`[only iOS]\` means the key does nothing on any o
           let versions = supportedOS[platformName];
           return _.compact([
             `${platformName} ${versions.introduced}+`,
+            versions.supervised ? 'supervised' : undefined,
             versions.deprecated ? `deprecated ${versions.deprecated}` : undefined,
             versions.removed ? `removed ${versions.removed}` : undefined,
           ]).join(' ');
@@ -157,8 +159,8 @@ differs from what it sits in: \`[only iOS]\` means the key does nothing on any o
       };
 
       // How a key's availability differs from the payload type, declaration, or key it sits in, e.g.
-      // "[only iOS]" or "[macOS removed 27.0]".  Empty for most keys, which have nothing of their own: a
-      // key with no supportedOS has its nearest ancestor's.
+      // "[only iOS]", "[iOS supervised]" or "[macOS removed 27.0]".  Empty for most keys, which have nothing
+      // of their own: a key with no supportedOS has its nearest ancestor's.
       let lifecycleMarker = (supportedOS, inheritedSupportedOS)=>{
         if(!supportedOS) {
           return '';
@@ -177,6 +179,7 @@ differs from what it sits in: \`[only iOS]\` means the key does nothing on any o
           let versions = supportedOS[platformName];
           let inheritedVersions = (inheritedSupportedOS || {})[platformName] || {};
           let changes = _.compact([
+            versions.supervised && !inheritedVersions.supervised ? 'supervised' : undefined,
             versions.deprecated && versions.deprecated !== inheritedVersions.deprecated ? `deprecated ${versions.deprecated}` : undefined,
             versions.removed && versions.removed !== inheritedVersions.removed ? `removed ${versions.removed}` : undefined,
           ]);
@@ -675,6 +678,17 @@ ${COULD_NOT_GENERATE_SHAPE}`;
       'One sentence per action, addressed to the admin, and no more than two sentences in total.  For example: "Replace the passphrase with a secret variable before committing this to a repository."',
     ];
 
+    // Only given when the instructions say the devices are not supervised.  In every prompt, it made the model
+    // decline requests it was unsure of for other reasons: Okta Platform SSO passed 10 of 21 runs with it, and 17
+    // of 24 with only the `supervised` marks.
+    const SAYS_DEVICES_ARE_NOT_SUPERVISED = /\b(un|non-?)supervised\b|\bnot\s+supervised\b|n['’]t\s+supervised\b|\bBYOD\b|\bbring[- ]your[- ]own\b|\bpersonal(ly)?[- ]owned\b|\bpersonal\s+(phones?|devices?|iPhones?|iPads?|Macs?|computers?|laptops?)\b/i;
+    let isGivenTheSupervisionRule = (profileType === 'mobileconfig' || profileType === 'ddm') && SAYS_DEVICES_ARE_NOT_SUPERVISED.test(naturalLanguageInstructions);
+    let appleSupervisionRules = (whatIsMarked)=>{
+      return isGivenTheSupervisionRule ? [
+        `When the instructions say the devices are not supervised -- personal or BYOD devices, for one -- and every ${whatIsMarked} or key that does what was asked is marked \`supervised\` for their platform, it would do nothing on them: return the "couldNotGenerateProfile" shape and say it only works on supervised devices, rather than substituting a different setting.  In every other case, use a ${whatIsMarked} or key marked \`supervised\` as usual and write no note about it: one is added to "deliveryNotes" for you.`,
+      ] : [];
+    };
+
     let promptConfigByProfileType = {
 
       'csp': {
@@ -796,6 +810,7 @@ ${COULD_NOT_GENERATE_SHAPE}`;
           // Availability.
           'A key marked `[only <platforms>]` does nothing on any other platform.  When the request names a platform the key does not list, do not use the key.  When the request names no platform, use it as you would any other key: a device it does nothing on ignores it.',
           'A payload type or key marked deprecated still works, and one marked removed does nothing on that OS version and later.  Prefer a key that is neither.  When the only key for a setting is deprecated or removed, use it anyway and never decline because of it: a note about it is added to "deliveryNotes" for you, so do not write one.',
+          ...appleSupervisionRules('payload type'),
 
 
         ],
@@ -836,6 +851,7 @@ This is the complete set.  A declaration type or key that does not appear here d
           'A declaration file holds exactly one declaration: one JSON object with Type, Identifier, and Payload.  Never return an array or several objects.  Settings that share a declaration type go in that one Payload.  When the request needs more than one declaration type, return the "couldNotGenerateProfile" shape, name each declaration type the request needs, and say that each one must be generated and uploaded as its own file.',
           // Availability.
           'A key marked `[only <platforms>]` does nothing on any other platform.  When the request names a platform the key does not list, do not use the key.  When the request names no platform, use it as you would any other key: a device it does nothing on ignores it.',
+          ...appleSupervisionRules('declaration type'),
         ],
       },
 
@@ -1455,8 +1471,9 @@ ${uuidsToUse}${hexEncodingsToUse}
 
     // Only these profile types' system prompts never vary: DDM and Android always get their whole schema, and
     // a .mobileconfig gets the whole schema whenever the lookup did not narrow it.  Every other system prompt
-    // carries the schema narrowed for this one request, so caching it would only pay for writes.
-    let systemPromptIsTheSameForEveryRequest = profileType === 'ddm' || profileType === 'android' || (profileType === 'mobileconfig' && applePayloadTypesProvided.length === 0);
+    // carries the schema narrowed for this one request, so caching it would only pay for writes.  The rule for
+    // devices that are not supervised is added for a few requests, so those are not cached either.
+    let systemPromptIsTheSameForEveryRequest = !isGivenTheSupervisionRule && (profileType === 'ddm' || profileType === 'android' || (profileType === 'mobileconfig' && applePayloadTypesProvided.length === 0));
 
     // suppliedPayloadUuids so a caller can check what the model was given.
     // windowsCspAreasProvided so a caller can tell a profile that was written from the wrong areas from one
