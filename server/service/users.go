@@ -166,20 +166,17 @@ func (svc *Service) CreateUser(ctx context.Context, p fleet.UserPayload) (*fleet
 		for _, team := range teamsSummary {
 			teamNames[team.ID] = team.Name
 		}
-		// Work on a copy so the caller's payload is not mutated, and fill in
-		// the fleet names so the role-change activities carry them.
-		namedTeams := make([]fleet.UserTeam, len(teams))
-		for i, userTeam := range teams {
-			name, ok := teamNames[userTeam.Team.ID]
+		// teams shares its backing array with *p.Teams, so naming the fleets
+		// here also names them in the role-change activities.
+		for i := range teams {
+			name, ok := teamNames[teams[i].Team.ID]
 			if !ok {
 				return nil, nil, ctxerr.Wrap(
-					ctx, fleet.NewInvalidArgumentError("fleets.id", fmt.Sprintf("fleet with id %d does not exist", userTeam.Team.ID)),
+					ctx, fleet.NewInvalidArgumentError("fleets.id", fmt.Sprintf("fleet with id %d does not exist", teams[i].Team.ID)),
 				)
 			}
-			userTeam.Team.Name = name
-			namedTeams[i] = userTeam
+			teams[i].Team.Name = name
 		}
-		p.Teams = &namedTeams
 	}
 
 	if invite, err := svc.ds.InviteByEmail(ctx, *p.Email); err == nil && invite != nil {

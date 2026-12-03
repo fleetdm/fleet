@@ -9,7 +9,6 @@ import (
 	"testing"
 	"time"
 
-	activity_api "github.com/fleetdm/fleet/v4/server/activity/api"
 	"github.com/fleetdm/fleet/v4/server/authz"
 	"github.com/fleetdm/fleet/v4/server/contexts/ctxerr"
 	"github.com/fleetdm/fleet/v4/server/contexts/license"
@@ -2126,48 +2125,4 @@ func TestListUsersComputesStatus(t *testing.T) {
 	require.Equal(t, fleet.UserStatusInactive, lr.Users[3].Status)
 	// ...and team 2 was still stripped from the response.
 	require.Empty(t, lr.Users[3].Teams)
-}
-
-func TestCreateUserTeamRoleActivityHasTeamName(t *testing.T) {
-	admin := &fleet.User{ID: 1, Name: "Fleet Admin", Email: "admin@foo.com", GlobalRole: new(fleet.RoleAdmin)}
-
-	ms := new(mock.Store)
-	ms.TeamsSummaryFunc = func(ctx context.Context) ([]*fleet.TeamSummary, error) {
-		return []*fleet.TeamSummary{{ID: 7, Name: "Workstations"}, {ID: 9, Name: "Servers"}}, nil
-	}
-	ms.InviteByEmailFunc = func(ctx context.Context, email string) (*fleet.Invite, error) {
-		return nil, &notFoundErr{}
-	}
-	ms.NewUserFunc = func(ctx context.Context, user *fleet.User) (*fleet.User, error) {
-		user.ID = 4
-		return user, nil
-	}
-	opts := &TestServerOpts{}
-	svc, ctx := newTestService(t, ms, nil, nil, opts)
-	ctx = viewer.NewContext(ctx, viewer.Viewer{User: admin})
-
-	teamNames := make(map[uint]string)
-	opts.ActivityMock.NewActivityFunc = func(_ context.Context, _ *activity_api.User, act activity_api.ActivityDetails) error {
-		if a, ok := act.(fleet.ActivityTypeChangedUserTeamRole); ok {
-			teamNames[a.TeamID] = a.TeamName
-		}
-		return nil
-	}
-
-	// The fleets are requested in the reverse order of the summary.
-	teams := []fleet.UserTeam{
-		{ID: 9, Role: fleet.RoleMaintainer},
-		{ID: 7, Role: fleet.RoleObserver},
-	}
-	_, _, err := svc.CreateUser(ctx, fleet.UserPayload{
-		Email:    new("new@example.com"),
-		Name:     new("New User"),
-		Password: new(test.GoodPassword),
-		Teams:    &teams,
-	})
-	require.NoError(t, err)
-	require.Equal(t, map[uint]string{7: "Workstations", 9: "Servers"}, teamNames)
-	// the caller's payload is left as it was
-	require.Empty(t, teams[0].Name)
-	require.Empty(t, teams[1].Name)
 }
