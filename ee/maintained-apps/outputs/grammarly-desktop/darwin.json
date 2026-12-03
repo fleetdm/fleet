@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "1.214.0",
+      "version": "1.215.0",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'com.grammarly.ProjectLlama';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.grammarly.ProjectLlama' AND version_compare(bundle_short_version, '1.214.0') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.grammarly.ProjectLlama' AND version_compare(bundle_short_version, '1.215.0') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'com.grammarly.ProjectLlama' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://download-mac.grammarly.com/versions/1.214.0.0/Grammarly.dmg",
+      "installer_url": "https://download-mac.grammarly.com/versions/1.215.0.0/Grammarly.dmg",
       "install_script_ref": "6f3c2847",
       "uninstall_script_ref": "2e2d74cc",
-      "sha256": "db42e7f5ede7c0738fda1fb055e16d06d81c8231795d09ca8f9268ae69d4b4d9",
+      "sha256": "488ce8266b4971ae18268142acc2fe9d100c8b722b6626bd8c15b0c10e339f47",
       "default_categories": [
         "Productivity"
       ]
