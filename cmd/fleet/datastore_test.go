@@ -72,12 +72,6 @@ func TestEvalMigrationStatus(t *testing.T) {
 			wantOut:  "migrations from a newer Fleet release",
 		},
 		{
-			name:     "unknown migrations older than the fleet 5 baseline",
-			status:   &fleet.MigrationStatus{StatusCode: fleet.UnknownMigrations, UnknownTable: []int64{tables.Fleet5BaselineVersion - 1, tables.Fleet5BaselineVersion + 1}},
-			wantExit: false,
-			wantOut:  "unrecognized migrations",
-		},
-		{
 			name:     "some migrations completed always exits",
 			status:   &fleet.MigrationStatus{StatusCode: fleet.SomeMigrationsCompleted, MissingTable: []int64{7}},
 			wantExit: true,

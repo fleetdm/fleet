@@ -5,12 +5,10 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
-	"slices"
 
 	"github.com/WatchBeam/clock"
 	"github.com/fleetdm/fleet/v4/server/config"
 	"github.com/fleetdm/fleet/v4/server/datastore/mysql"
-	"github.com/fleetdm/fleet/v4/server/datastore/mysql/migrations/tables"
 	"github.com/fleetdm/fleet/v4/server/dev_mode"
 	"github.com/fleetdm/fleet/v4/server/fleet"
 	"github.com/spf13/cobra"
@@ -108,18 +106,13 @@ To setup Fleet infrastructure, use one of the available commands.
 }
 
 func printUnknownMigrationsMessage(versions []int64) {
-	explanation := "#   Your Fleet database has unrecognized migrations. This could happen when\n" +
-		"#   running an older version of Fleet on a newer migrated database.\n"
-	// Migrations newer than the baseline also come from Fleet 4 releases after
-	// 4.95.0, which can be released after the Fleet 5 version an admin upgrades to.
-	if len(versions) > 0 && slices.Min(versions) > tables.Fleet5BaselineVersion {
-		explanation = "#   Your Fleet database has migrations from a newer Fleet release, such as a\n" +
-			"#   newer Fleet 5 release or a Fleet 4 release after 4.95.0 (4.95.1, 4.96.0,\n" +
-			"#   etc.). Upgrade to the latest Fleet 5 release.\n"
-	}
+	// MigrationStatus ignores unknown versions older than the Fleet 5 baseline,
+	// so these come from a release newer than this binary.
 	fmt.Printf("################################################################################\n"+
 		"# WARNING:\n"+
-		explanation+
+		"#   Your Fleet database has unrecognized migrations from a newer Fleet release,\n"+
+		"#   such as a newer Fleet 5 release or a Fleet 4 release after 4.95.0 (4.95.1,\n"+
+		"#   4.96.0, etc.). Upgrade to the latest Fleet 5 release.\n"+
 		"#\n"+
 		"#   Unknown migrations: %s.\n"+
 		"################################################################################\n",
