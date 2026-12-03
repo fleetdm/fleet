@@ -48,9 +48,6 @@ func TestWhenCreatingNewLabelsPlatformIsValidated(t *testing.T) {
 	ds.HostIDsByLabelIdentifierFunc = func(ctx context.Context, filter fleet.TeamFilter, hostIdentifiers []string) ([]uint, error) {
 		return nil, nil
 	}
-	ds.UpdateLabelMembershipByHostIDsFunc = func(ctx context.Context, label fleet.Label, hostIds []uint, teamFilter fleet.TeamFilter) (*fleet.Label, []uint, error) {
-		return nil, nil, nil
-	}
 	ds.LabelsByNameFunc = func(ctx context.Context, names []string, filter fleet.TeamFilter) (map[string]*fleet.Label, error) {
 		return map[string]*fleet.Label{}, nil
 	}
@@ -1362,21 +1359,17 @@ func TestNewManualLabel(t *testing.T) {
 	svc, ctx := newTestService(t, ds, nil, nil)
 	ctx = viewer.NewContext(ctx, viewer.Viewer{User: &fleet.User{GlobalRole: ptr.String(fleet.RoleAdmin)}})
 
-	ds.NewLabelFunc = func(ctx context.Context, lbl *fleet.Label, opts ...fleet.OptionalArg) (*fleet.Label, error) {
-		lbl.ID = 1
-		lbl.LabelMembershipType = fleet.LabelMembershipTypeManual
-		return lbl, nil
-	}
 	ds.HostIDsByLabelIdentifierFunc = func(ctx context.Context, filter fleet.TeamFilter, hostIdentifiers []string) ([]uint, error) {
 		return []uint{99, 100}, nil
 	}
 	mockListHostsLiteByIDs(ds)
 
 	t.Run("using host identifiers", func(t *testing.T) {
-		ds.UpdateLabelMembershipByHostIDsFunc = func(ctx context.Context, label fleet.Label, hostIds []uint, teamFilter fleet.TeamFilter) (*fleet.Label, []uint, error) {
-			require.Equal(t, uint(1), label.ID)
-			require.Equal(t, []uint{99, 100}, hostIds)
-			return nil, nil, nil
+		ds.NewManualLabelFunc = func(ctx context.Context, label *fleet.Label, hostIDs []uint, teamFilter fleet.TeamFilter) (*fleet.Label, []uint, error) {
+			require.Equal(t, "foo", label.Name)
+			require.Equal(t, fleet.LabelMembershipTypeManual, label.LabelMembershipType)
+			require.Equal(t, []uint{99, 100}, hostIDs)
+			return label, hostIDs, nil
 		}
 		_, _, err := svc.NewLabel(ctx, fleet.LabelPayload{
 			Name:  "foo",
@@ -1386,10 +1379,11 @@ func TestNewManualLabel(t *testing.T) {
 	})
 
 	t.Run("using IDs", func(t *testing.T) {
-		ds.UpdateLabelMembershipByHostIDsFunc = func(ctx context.Context, label fleet.Label, hostIds []uint, teamFilter fleet.TeamFilter) (*fleet.Label, []uint, error) {
-			require.Equal(t, uint(1), label.ID)
-			require.Equal(t, []uint{1, 2}, hostIds)
-			return nil, nil, nil
+		ds.NewManualLabelFunc = func(ctx context.Context, label *fleet.Label, hostIDs []uint, teamFilter fleet.TeamFilter) (*fleet.Label, []uint, error) {
+			require.Equal(t, "foo", label.Name)
+			require.Equal(t, fleet.LabelMembershipTypeManual, label.LabelMembershipType)
+			require.Equal(t, []uint{1, 2}, hostIDs)
+			return label, hostIDs, nil
 		}
 		_, _, err := svc.NewLabel(ctx, fleet.LabelPayload{
 			Name:    "foo",
@@ -1703,6 +1697,32 @@ func TestLabelActivities(t *testing.T) {
 		require.Equal(t, "global1", got.Name)
 		require.Nil(t, got.FleetID)
 		require.Nil(t, got.FleetName)
+	})
+
+	t.Run("create manual label via UI emits created_label only on success", func(t *testing.T) {
+		activities = activities[:0]
+		mockListHostsLiteByIDs(ds)
+		payload := fleet.LabelPayload{Name: "manual1", HostIDs: []uint{1, 2}}
+
+		ds.NewManualLabelFunc = func(
+			ctx context.Context, lbl *fleet.Label, hostIDs []uint, filter fleet.TeamFilter,
+		) (*fleet.Label, []uint, error) {
+			return nil, nil, assert.AnError
+		}
+		_, _, err := svc.NewLabel(ctx, payload)
+		require.ErrorIs(t, err, assert.AnError)
+		require.Empty(t, activities)
+
+		ds.NewManualLabelFunc = func(
+			ctx context.Context, lbl *fleet.Label, hostIDs []uint, filter fleet.TeamFilter,
+		) (*fleet.Label, []uint, error) {
+			lbl.ID = 102
+			return lbl, hostIDs, nil
+		}
+		_, hostIDs, err := svc.NewLabel(ctx, payload)
+		require.NoError(t, err)
+		require.Equal(t, payload.HostIDs, hostIDs)
+		require.Equal(t, []activity_api.ActivityDetails{fleet.ActivityTypeCreatedLabel{ID: 102, Name: "manual1"}}, activities)
 	})
 
 	t.Run("modify label via UI emits edited_label with team info", func(t *testing.T) {

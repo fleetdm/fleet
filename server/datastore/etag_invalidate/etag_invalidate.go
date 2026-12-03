@@ -311,15 +311,15 @@ func (d *Datastore) SaveLabel(ctx context.Context, label *fleet.Label, hostIDs [
 	return l, ids, nil
 }
 
-// UpdateLabelMembershipByHostIDs replaces a manual label's membership with
-// the given host list — same removal blindness as SaveLabel, same
-// deployment-wide answer.
-func (d *Datastore) UpdateLabelMembershipByHostIDs(ctx context.Context, label fleet.Label, hostIds []uint, teamFilter fleet.TeamFilter) (*fleet.Label, []uint, error) {
-	l, ids, err := d.Datastore.UpdateLabelMembershipByHostIDs(ctx, label, hostIds, teamFilter)
+// NewManualLabel creates a label together with its members: an infrequent
+// administrative operation, so it uses the deployment-wide invalidation like
+// SaveLabel.
+func (d *Datastore) NewManualLabel(ctx context.Context, label *fleet.Label, hostIDs []uint, teamFilter fleet.TeamFilter) (*fleet.Label, []uint, error) {
+	l, ids, err := d.Datastore.NewManualLabel(ctx, label, hostIDs, teamFilter)
 	if err != nil {
 		return nil, nil, err
 	}
-	d.invalidate(ctx, "UpdateLabelMembershipByHostIDs")
+	d.invalidate(ctx, "NewManualLabel")
 	return l, ids, nil
 }
 

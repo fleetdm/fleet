@@ -237,9 +237,6 @@ type Datastore interface {
 	// If a host is already not a member of a label then such label will be ignored.
 	RemoveLabelsFromHost(ctx context.Context, hostID uint, labelIDs []uint) error
 
-	// UpdateLabelMembershipByHostIDs updates the label membership for the given label with host
-	// IDs, applied in batches, then returns the updated label
-	UpdateLabelMembershipByHostIDs(ctx context.Context, label Label, hostIds []uint, teamFilter TeamFilter) (*Label, []uint, error)
 	// UpdateLabelMembershipByHostCriteria updates the label membership for the given label.
 	// It returns the IDs of hosts whose membership actually changed (added or
 	// removed), computed inside the update transaction, so callers (the
@@ -251,6 +248,9 @@ type Datastore interface {
 	UpdateLabelMembershipByHostCriteria(ctx context.Context, hvl HostVitalsLabel) (*Label, []uint, error)
 
 	NewLabel(ctx context.Context, label *Label, opts ...OptionalArg) (*Label, error)
+	// NewManualLabel creates a manual label with the given hosts as members, or fails without creating the label.
+	// It returns the label and the host IDs of its members.
+	NewManualLabel(ctx context.Context, label *Label, hostIDs []uint, teamFilter TeamFilter) (*Label, []uint, error)
 	// SaveLabel updates the label and returns the label and an array of host IDs
 	// members of this label, or an error. When hostIDs is non-nil, the label's
 	// manual membership is replaced with exactly those hosts.
