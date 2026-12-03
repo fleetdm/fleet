@@ -266,12 +266,17 @@ differs from what it sits in: \`[only iOS]\` means the key does nothing on any o
       // With describeKeys, which is only affordable once the payload types have been narrowed, every key
       // gets a line and Apple's description of it.  A gloss wins over the description where there is one,
       // since glosses are kept longer precisely because the constraint is in their second sentence.
-      let renderEntries = (entries, {describeKeys, markUserChannelOnly})=>{
+      let renderEntries = (entries, {describeKeys, markChannelOnly})=>{
         let lines = [];
         for (let entry of entries) {
           let availability = availabilityText(entry.supportedOS);
-          let userChannelOnly = markUserChannelOnly && entry.userChannelOnly ? `  (on ${entry.userChannelOnly.join(', ')}: user channel only)` : '';
-          lines.push((availability ? `${entry.name}  [${availability}]` : entry.name) + userChannelOnly);
+          let channelOnly = '';
+          if(markChannelOnly && entry.userChannelOnly) {
+            channelOnly = `  (on ${entry.userChannelOnly.join(', ')}: user channel only)`;
+          } else if(markChannelOnly && entry.deviceChannelOnly) {
+            channelOnly = `  (on ${entry.deviceChannelOnly.join(', ')}: device channel only)`;
+          }
+          lines.push((availability ? `${entry.name}  [${availability}]` : entry.name) + channelOnly);
 
           let plainKeys = [];
           let keysWithTheirOwnLine = [];
@@ -400,7 +405,7 @@ ${naturalLanguageInstructions}
         let entriesToRender = _.filter(schemaFile.entries, (entry)=>{
           return _.contains(ALWAYS_PROVIDED_ENTRY_NAMES, entry.name) || _.contains(applePayloadTypesProvided, entry.name);
         });
-        appleSchema = `${renderEntries(entriesToRender, {describeKeys: true})}\n\nAll payload types: ${_.uniq(_.pluck(schemaFile.entries, 'name')).sort().join(' ')}`;
+        appleSchema = `${renderEntries(entriesToRender, {describeKeys: true, markChannelOnly: forFleet})}\n\nAll payload types: ${_.uniq(_.pluck(schemaFile.entries, 'name')).sort().join(' ')}`;
         appleSchemaDescription =
 `Provided context: the payload types this request looks like it needs, and every key each one accepts,
 taken from Apple's own manifests.  Format is a payload type followed by one key per line: the key, what
@@ -424,7 +429,7 @@ domain in neither list is an Apple preference domain with no MDM manifest, or a 
 the ProfileManifests reference.  Fall back to one of those only when nothing listed covers the setting,
 and if you cannot recall its keys, return the "couldNotGenerateProfile" shape rather than guessing.`;
       } else {
-        appleSchema = renderEntries(schemaFile.entries, {describeKeys: false, markUserChannelOnly: profileType === 'ddm' && forFleet});
+        appleSchema = renderEntries(schemaFile.entries, {describeKeys: false, markChannelOnly: forFleet});
         appleSchemaDescription =
 `Provided context: every payload type Apple publishes a manifest for, and the keys each one accepts, taken
 from Apple's own manifests.  Format is a payload type followed by its keys, where \`*\` marks a required key, \`{}\` is a
@@ -1361,6 +1366,7 @@ to the profile automatically after you return it.`;
     // disagree, e.g. the CSP rules list <Exec> as a valid command.
     let fleetRules = [];
     if(forFleet) {
+      let userChannelNoteRule = 'Say in "deliveryNotes" that Fleet delivers it through the Mac\'s user channel, so it reaches one user per Mac -- the user created during setup on a Mac that enrolled automatically, or the user who turned on MDM from My device -- and that it fails on iPhones and iPads, so it should be scoped to Macs with a label.';
       fleetRules = [
         'This profile is for Fleet.  The rules from here on are Fleet\'s, and they override any rule above that they contradict.',
         'Return the "couldNotGenerateProfile" shape for any request to enroll or install a certificate identity: SCEP, ACME, PKCS12, or a Wi-Fi or VPN network that authenticates with a client certificate (EAP-TLS).  Fleet configures those with its own certificate authority integrations.',
@@ -1373,7 +1379,11 @@ to the profile automatically after you return it.`;
         ],
         ddm: [
           'Never write a key that ends in AssetReference, since Fleet cannot deliver the asset declaration it points to.  If the setting needs one, return the "couldNotGenerateProfile" shape rather than describing the asset in "deliveryNotes".',
-          'A declaration type marked "(on macOS: user channel only)" does nothing on a Mac unless Fleet delivers it to the user, so add a top-level "PayloadScope": "User" key beside Type, Identifier and Payload.  Say in "deliveryNotes" that the declaration needs the Mac\'s user channel, which Fleet creates for Macs that enroll automatically, and fails on iPhones and iPads, so it should be scoped to those Macs with a label.  When the instructions name only iPhones or iPads, leave "PayloadScope" out.',
+          `A declaration type marked "(on macOS: user channel only)" does nothing on a Mac unless Fleet delivers it to the user, so add a top-level "PayloadScope": "User" key beside Type, Identifier and Payload.  ${userChannelNoteRule}  When the instructions name only iPhones or iPads, leave "PayloadScope" out.`,
+        ],
+        mobileconfig: [
+          `A payload type marked "(on macOS: user channel only)" does nothing on a Mac unless Fleet delivers the profile to the user, so set ${isWrittenFromSettings ? '"PayloadScope": "User" in "profileSettings"' : 'PayloadScope to User on the root dict'}.  ${userChannelNoteRule}  When the instructions name only iPhones or iPads, leave PayloadScope out.`,
+          'A Mac installs a profile on one channel, so a payload type marked "(on macOS: device channel only)" cannot share a profile with one marked "(on macOS: user channel only)".  When a setting is in one of each, such as idleTime in com.apple.screensaver and com.apple.screensaver.user, use the device channel one, which applies to every user of the Mac.  When the request needs a payload type of each kind, return the "couldNotGenerateProfile" shape, name them, and say each must be generated as its own profile.',
         ],
       }[profileType] || []);
     }

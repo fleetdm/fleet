@@ -250,6 +250,7 @@ describe('configuration profile generation pipeline', function() {
       assert.strictEqual(JSON.parse(result.generatedProfile.profile).PayloadScope, 'User');
       assert.match(result.generatedProfile.deliveryNotes, /label/);
       assert.match(result.generatedProfile.deliveryNotes, /user channel/);
+      assert.match(result.generatedProfile.deliveryNotes, /one user per Mac/);
     });
 
     it('in place of another scope, which would deliver it to the device channel', async function() {
@@ -269,6 +270,54 @@ describe('configuration profile generation pipeline', function() {
       generationOutcomes = [responseWith(calDav)];
       let result = await generate('ddm');
       assert.strictEqual(JSON.parse(result.generatedProfile.profile).PayloadScope, undefined);
+    });
+
+  });
+
+  describe('scopes a .mobileconfig with a user-channel-only payload to the user', function() {
+
+    let webClip = { payloadType: 'com.apple.webClip.managed', settings: { URL: 'https://help.example.com', Label: 'IT Help' } };
+    let settingsResponse = (payloads, profileSettings = {})=>{
+      return { profileFilename: 'web-clip.mobileconfig', profileDisplayName: 'IT Help Web Clip', deliveryNotes: '', profileSettings, payloads };
+    };
+    let payloadScopeOf = (result)=>{
+      let match = result.generatedProfile.profile.match(/<key>PayloadScope<\/key>\s*<string>([^<]*)<\/string>/);
+      return match ? match[1] : undefined;
+    };
+
+    it('when Fleet asks', async function() {
+      generationOutcomes = [settingsResponse([webClip])];
+      let result = await generate('mobileconfig', true, 'Add a web clip for our IT help portal for every user on our Macs');
+      assert.strictEqual(result.couldNotGenerateProfile, false, result.reasonWhyAProfileCouldNotBeGenerated);
+      assert.strictEqual(payloadScopeOf(result), 'User');
+      assert.match(result.generatedProfile.deliveryNotes, /one user per Mac/);
+      assert.match(result.generatedProfile.deliveryNotes, /label/);
+    });
+
+    it('in place of another scope, beside a payload that installs on either channel', async function() {
+      generationOutcomes = [settingsResponse([webClip, { payloadType: 'com.apple.applicationaccess', settings: { allowCamera: false } }], { PayloadScope: 'System' })];
+      let result = await generate('mobileconfig', true);
+      assert.strictEqual(payloadScopeOf(result), 'User');
+    });
+
+    it('but not when the request names only iPhones or iPads, where a web clip installs on the device channel', async function() {
+      generationOutcomes = [settingsResponse([webClip])];
+      let result = await generate('mobileconfig', true, 'Add a web clip for our IT help portal on iPhones');
+      assert.strictEqual(payloadScopeOf(result), undefined);
+      assert.doesNotMatch(result.generatedProfile.deliveryNotes || '', /label/);
+    });
+
+    it('but not for the profile generator page', async function() {
+      generationOutcomes = [settingsResponse([webClip])];
+      let result = await generate('mobileconfig');
+      assert.strictEqual(payloadScopeOf(result), undefined);
+    });
+
+    it('and fails a profile that also has a payload Apple only installs on the device channel', async function() {
+      generationOutcomes = [settingsResponse([webClip, { payloadType: 'com.apple.screensaver', settings: { moduleName: 'Flurry', idleTime: 600 } }])];
+      let result = await generate('mobileconfig', true);
+      assert.strictEqual(result.couldNotGenerateProfile, true);
+      assert.strictEqual(result.reasonWhyAProfileCouldNotBeGenerated, 'On a Mac, Apple installs Web Clip only for one user and Screensaver only for the whole Mac, so they can\'t share a profile. Generate each one on its own.');
     });
 
   });

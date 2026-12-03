@@ -76,7 +76,7 @@ leave either out.`,
       profile = JSON.stringify(Object.assign({Type, Identifier, PayloadScope: 'User'}, _.omit(declaration, ['Type', 'Identifier', 'PayloadScope'])), null, 2);
     }
     if(!/user channel/i.test(deliveryNotes)) {
-      deliveryNotes = _.compact([deliveryNotes, 'This declaration needs the Mac\'s user channel, which Fleet creates for Macs that enroll automatically, and fails on iPhones and iPads, so scope it to those Macs with a label.']).join(' ');
+      deliveryNotes = _.compact([deliveryNotes, 'Fleet delivers this declaration through the Mac\'s user channel, so it reaches one user per Mac: the user created during setup on a Mac that enrolled automatically, or the user who turned on MDM from My device. It fails on iPhones and iPads, so scope it to Macs with a label.']).join(' ');
     }
     return {profile, deliveryNotes};
 

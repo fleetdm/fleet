@@ -191,11 +191,27 @@ module.exports = {
       timings: { routingMs: routedAt - startedAt, configurationMs: configuredAt - routedAt, generationMs: generatedAt - configuredAt },
     };
 
+    let applePlatformsNamed = ()=>{
+      return route ? route.platformsNamed : sails.helpers.getApplePlatformsNamed.with({ naturalLanguageInstructions });
+    };
+
     // What the model returned, with the document written from its settings where it returned settings, so
     // rawResult stays exactly what the model said.
     let response = rawResult;
     if(writeProfilesFromSettings && (profileType === 'mobileconfig' || profileType === 'csp') && _.isObject(rawResult) && !rawResult.couldNotGenerateProfile) {
-      response = _.extend({}, rawResult, profileType === 'mobileconfig' ? mobileconfigWrittenFromPayloadSettings(rawResult) : windowsProfileWrittenFromCommands(rawResult));
+      let settingsResponse = rawResult;
+      if(profileType === 'mobileconfig' && forFleet && _.isArray(rawResult.payloads)) {
+        let withUserScope = sails.helpers.addUserPayloadScopeToMobileconfigSettings.with({
+          payloads: rawResult.payloads,
+          profileSettings: _.isPlainObject(rawResult.profileSettings) ? rawResult.profileSettings : {},
+          deliveryNotes: _.isString(rawResult.deliveryNotes) ? rawResult.deliveryNotes : '',
+          platformsNamed: applePlatformsNamed(),
+        });
+        settingsResponse = withUserScope.reasonWhyAProfileCouldNotBeGenerated ?
+          { couldNotGenerateProfile: true, reasonWhyAProfileCouldNotBeGenerated: withUserScope.reasonWhyAProfileCouldNotBeGenerated } :
+          _.extend({}, rawResult, withUserScope);
+      }
+      response = settingsResponse.couldNotGenerateProfile ? settingsResponse : _.extend({}, settingsResponse, profileType === 'mobileconfig' ? mobileconfigWrittenFromPayloadSettings(settingsResponse) : windowsProfileWrittenFromCommands(settingsResponse));
     }
 
     // A response missing any of these is not a usable profile, whatever else it holds.
@@ -252,7 +268,7 @@ module.exports = {
       let withUserScope = await sails.helpers.addUserPayloadScopeToDeclaration.with({
         profile: result.generatedProfile.profile,
         deliveryNotes: result.generatedProfile.deliveryNotes || '',
-        platformsNamed: route ? route.platformsNamed : sails.helpers.getApplePlatformsNamed.with({ naturalLanguageInstructions }),
+        platformsNamed: applePlatformsNamed(),
       });
       result.generatedProfile.profile = withUserScope.profile;
       result.generatedProfile.deliveryNotes = withUserScope.deliveryNotes;
@@ -263,7 +279,7 @@ module.exports = {
       let lifecycleNotes = sails.helpers.addLifecycleNotesToAppleProfile.with({
         profileType,
         profile: result.generatedProfile.profile,
-        platformsNamed: route ? route.platformsNamed : sails.helpers.getApplePlatformsNamed.with({ naturalLanguageInstructions }),
+        platformsNamed: applePlatformsNamed(),
         mobileconfigAlternative: route ? route.mobileconfigAlternative : [],
         payloads: wasWrittenFromPayloads ? rawResult.payloads : undefined,
         profileSettings: wasWrittenFromPayloads && _.isPlainObject(rawResult.profileSettings) ? rawResult.profileSettings : undefined,
