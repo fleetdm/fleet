@@ -89,7 +89,6 @@ func selectSoftwareWithOldChecksum20261201175537(tx *sql.Tx) ([]softwareWithOldC
 	var (
 		oldRows []softwareWithOldChecksum20261201175537
 		lastID  uint64
-		seen    = make(map[[md5.Size]byte]struct{})
 	)
 	for {
 		// Both primary keys are forced: left to itself the optimizer hash joins the two tables
@@ -119,11 +118,6 @@ func selectSoftwareWithOldChecksum20261201175537(tx *sql.Tx) ([]softwareWithOldC
 					return nil
 				}
 				current := f.currentChecksum()
-				// Two rows can't take the same checksum.
-				if _, ok := seen[current]; ok {
-					return nil
-				}
-				seen[current] = struct{}{}
 				oldRows = append(oldRows, softwareWithOldChecksum20261201175537{id: lastID, checksum: current[:]})
 				return nil
 			})
