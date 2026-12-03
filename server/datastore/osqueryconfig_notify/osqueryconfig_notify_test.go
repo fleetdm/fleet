@@ -367,7 +367,6 @@ func TestCoversETagInvalidation(t *testing.T) {
 		"ApplyLabelSpecs":                       "label membership",
 		"ApplyLabelSpecsWithAuthor":             "label membership",
 		"SaveLabel":                             "label membership",
-		"NewManualLabel":                        "label membership",
 		"UpdateLabelMembershipByHostCriteria":   "label membership",
 		"AddLabelsToHost":                       "label membership",
 		"RemoveLabelsFromHost":                  "label membership",

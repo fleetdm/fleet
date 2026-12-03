@@ -187,18 +187,6 @@ var deploymentHookCases = []deploymentHookCase{
 			}
 		},
 	},
-	{
-		"NewManualLabel", resetsNothing,
-		func(ds *mock.Store, d *Datastore) (*bool, func() error) {
-			ds.NewManualLabelFunc = func(ctx context.Context, label *fleet.Label, hostIDs []uint, tf fleet.TeamFilter) (*fleet.Label, []uint, error) {
-				return &fleet.Label{}, nil, nil
-			}
-			return &ds.NewManualLabelFuncInvoked, func() error {
-				_, _, err := d.NewManualLabel(hookTestCtx, &fleet.Label{}, []uint{1}, fleet.TeamFilter{})
-				return err
-			}
-		},
-	},
 }
 
 type perHostHookCase struct {

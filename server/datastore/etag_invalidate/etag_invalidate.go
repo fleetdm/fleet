@@ -311,18 +311,6 @@ func (d *Datastore) SaveLabel(ctx context.Context, label *fleet.Label, hostIDs [
 	return l, ids, nil
 }
 
-// NewManualLabel creates a label together with its members: an infrequent
-// administrative operation, so it uses the deployment-wide invalidation like
-// SaveLabel.
-func (d *Datastore) NewManualLabel(ctx context.Context, label *fleet.Label, hostIDs []uint, teamFilter fleet.TeamFilter) (*fleet.Label, []uint, error) {
-	l, ids, err := d.Datastore.NewManualLabel(ctx, label, hostIDs, teamFilter)
-	if err != nil {
-		return nil, nil, err
-	}
-	d.invalidate(ctx, "NewManualLabel")
-	return l, ids, nil
-}
-
 // UpdateLabelMembershipByHostCriteria recomputes a host-vitals label's
 // membership. It runs from a 5-MINUTE CRON for every host-vitals label, so
 // it must follow the HARD RULE like the routine osquery paths: never the
