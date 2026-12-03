@@ -72,14 +72,14 @@ Available in Fleet 4.93.0 or later.
 Before you turn it on:
 
 - Confirm that every Mac enrolled in Fleet MDM runs fleetd installed by Fleet MDM. These Macs read the enroll secret from the "Fleetd configuration" profile.
-- Find Macs that are enrolled in Fleet MDM, or assigned to Fleet in Apple Business, and that run a fleetd package built with a global or fleet-level enroll secret. They can't enroll again after you turn the setting on.
+- Find Macs that are enrolled in Fleet MDM, or assigned to Fleet in Apple Business, and that run a fleetd package built with a global or fleet-level enroll secret. They can't enroll again with that secret after you turn the setting on. To enroll one again, resend the "Fleetd configuration" profile, or delete its host in Fleet and reinstall fleetd.
 
 Then set the option:
 
 - Environment variable: `FLEET_MDM_APPLE_ONE_TIME_ENROLL_SECRETS=true`
 - YAML key: `mdm.apple_one_time_enroll_secrets: true`
 
-Fleet binds each secret to the host's hardware UUID and serial number, so it can't enroll another device. Fleet also refuses a global or fleet-level enroll secret for a Mac enrolled in Fleet MDM. The same applies to a Mac assigned to Fleet in Apple Business.
+Fleet binds each secret to the host's hardware UUID and serial number, so it can't enroll another device. Fleet also refuses a global or fleet-level enroll secret for a Mac enrolled in Fleet MDM. The same applies to a Mac assigned to Fleet in Apple Business. The setting covers every Mac that has MDM turned on, whether it enrolled through Apple Business or with a manual enrollment profile.
 
 > **Note:** If you delete a Mac that has MDM turned on, Fleet also deletes its one-time enroll secret. See [Delete a host](https://fleetdm.com/guides/enroll-hosts#delete-a-host) for how to enroll it again.
 
