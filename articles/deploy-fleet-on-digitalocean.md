@@ -305,6 +305,6 @@ Check that the CNAME record points to the `ondigitalocean.app` target shown unde
 <meta name="articleTitle" value="Deploy Fleet on DigitalOcean">
 <meta name="authorFullName" value="Kitzy">
 <meta name="authorGitHubUsername" value="kitzy">
-<meta name="publishedOn" value="2026-11-30">
+<meta name="publishedOn" value="YYYY-MM-DD">
 <meta name="category" value="guides">
 <meta name="description" value="Run Fleet on DigitalOcean App Platform with a managed MySQL database, Redis, and automatic TLS, for about $30 per month.">
