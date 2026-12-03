@@ -1,5 +1,5 @@
 import classnames from "classnames";
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 
 import Spinner from "components/Spinner";
 
@@ -53,15 +53,22 @@ const PageLoadingSpinner = (): JSX.Element | null => {
     };
   }, []);
 
+  const offset = useRef<number | null>(null);
+
   if (!visible) return null;
 
-  // A negative delay keeps the rotation in phase across instances.
-  const elapsed = Math.round(performance.now() - startedAt);
+  // A negative delay keeps the rotation in phase across instances. It's set
+  // once, since changing it on a running animation would shift the rotation.
+  if (offset.current === null) {
+    offset.current = Math.round(performance.now() - startedAt);
+  }
   return (
     <div
       className={classnames(baseClass, { [`${baseClass}--fade`]: !continued })}
       style={
-        { "--page-spinner-offset": `-${elapsed}ms` } as React.CSSProperties
+        {
+          "--page-spinner-offset": `-${offset.current}ms`,
+        } as React.CSSProperties
       }
     >
       <Spinner delay={0} centered={false} />

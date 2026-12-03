@@ -1,5 +1,5 @@
 import classnames from "classnames";
-import React, { useState, useCallback, useEffect } from "react";
+import React, { useState, useCallback, useLayoutEffect } from "react";
 
 import { COLORS } from "styles/var/colors";
 
@@ -177,7 +177,8 @@ const Avatar = ({
   }, []);
 
   const { gravatar_url } = user;
-  useEffect(() => {
+  // A layout effect, so the reset can't land after the new image's load or error event.
+  useLayoutEffect(() => {
     setIsLoading(true);
     setIsError(false);
   }, [gravatar_url]);
