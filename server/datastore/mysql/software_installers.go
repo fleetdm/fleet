@@ -2472,9 +2472,11 @@ upcoming AS (
 			upcoming_activities ua
 			JOIN software_install_upcoming_activities siua ON ua.id = siua.upcoming_activity_id
 			JOIN hosts h ON ua.host_id = h.id
+			JOIN software_installers si ON si.id = siua.software_installer_id
 		WHERE
 			ua.activity_type IN('software_install', 'software_uninstall')
 			AND siua.software_installer_id = :installer_id
+			AND COALESCE(h.team_id, 0) = si.global_or_team_id
 	) ranked
 	WHERE rn = 1
 ),
@@ -2501,8 +2503,10 @@ past AS (
 			AND hsi.canceled = 0
 	) ranked
 	JOIN hosts h ON h.id = ranked.host_id
+	JOIN software_installers si ON si.id = :installer_id
 	WHERE
 		ranked.rn = 1
+		AND COALESCE(h.team_id, 0) = si.global_or_team_id
 		AND ranked.host_id NOT IN(SELECT host_id FROM upcoming) -- antijoin to exclude hosts with upcoming activities
 )
 
@@ -2700,7 +2704,7 @@ WHERE
 // scoped to that specific installer so composition with the status filter picks
 // the host's latest row FOR THAT INSTALLER (not the title as a whole) and the
 // pending-install path only matches queued installs of that installer.
-func (ds *Datastore) softwareInstallerJoin(titleID uint, installerID *uint, status fleet.SoftwareInstallerStatus) (string, []any, error) {
+func (ds *Datastore) softwareInstallerJoin(titleID uint, installerID *uint, globalOrTeamID uint, status fleet.SoftwareInstallerStatus) (string, []any, error) {
 	// for pending status, we'll join through upcoming_activities
 	if status == fleet.SoftwarePending || status == fleet.SoftwareInstallPending || status == fleet.SoftwareUninstallPending {
 		stmt := `JOIN (
@@ -2709,11 +2713,12 @@ SELECT DISTINCT
 FROM
 	upcoming_activities ua
 	JOIN software_install_upcoming_activities siua ON ua.id = siua.upcoming_activity_id
+	JOIN software_installers si ON si.id = siua.software_installer_id
 WHERE
 	%s) hss ON hss.host_id = h.id`
 
-		filter := "siua.software_title_id = ?"
-		args := []any{titleID}
+		filter := "siua.software_title_id = ? AND si.global_or_team_id = ?"
+		args := []any{titleID, globalOrTeamID}
 		if installerID != nil {
 			filter += " AND siua.software_installer_id = ?"
 			args = append(args, *installerID)
@@ -2763,8 +2768,10 @@ FROM (
 		) AS rn
 	FROM
 		host_software_installs hsi
+		JOIN software_installers si ON si.id = hsi.software_installer_id
 	WHERE
 		hsi.software_title_id = :title_id
+		AND si.global_or_team_id = :global_or_team_id
 		%s
 		AND hsi.removed = 0
 		AND hsi.canceled = 0
@@ -2780,8 +2787,10 @@ WHERE
 		FROM
 			upcoming_activities ua
 			JOIN software_install_upcoming_activities siua ON ua.id = siua.upcoming_activity_id
+			JOIN software_installers si ON si.id = siua.software_installer_id
 		WHERE
 			siua.software_title_id = :title_id
+			AND si.global_or_team_id = :global_or_team_id
 			%s
 			AND ua.activity_type = 'software_install'
 	)
@@ -2789,10 +2798,11 @@ WHERE
 `, installerScope, statusFilter, pendingInstallerScope)
 
 	named := map[string]any{
-		"status":          status,
-		"installFailed":   fleet.SoftwareInstallFailed,
-		"uninstallFailed": fleet.SoftwareUninstallFailed,
-		"title_id":        titleID,
+		"status":            status,
+		"installFailed":     fleet.SoftwareInstallFailed,
+		"uninstallFailed":   fleet.SoftwareUninstallFailed,
+		"title_id":          titleID,
+		"global_or_team_id": globalOrTeamID,
 	}
 	if installerID != nil {
 		named["installer_id"] = *installerID
