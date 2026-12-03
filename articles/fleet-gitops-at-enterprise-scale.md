@@ -223,5 +223,5 @@ None of this requires exotic tooling. It's a directory layout, a CODEOWNERS file
 <meta name="authorFullName" value="Kitzy">
 <meta name="authorGitHubUsername" value="kitzy">
 <meta name="category" value="articles">
-<meta name="publishedOn" value="2026-11-25">
+<meta name="publishedOn" value="YYYY-MM-DD">
 <meta name="description" value="Repo layout, CODEOWNERS, branch protection, and required dry runs for running Fleet GitOps across many teams and fleets.">
