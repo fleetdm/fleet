@@ -1,5 +1,5 @@
 import { format, parseISO } from "date-fns";
-import React, { useCallback } from "react";
+import React, { useCallback, useMemo } from "react";
 import {
   AreaChart,
   Area,
@@ -23,10 +23,27 @@ interface ILineChartVizProps {
 const LINE_COLOR = "var(--core-fleet-green)";
 const GRID_COLOR = "var(--ui-fleet-black-10)";
 
+const dayKey = (timestamp: string) => format(parseISO(timestamp), "yyyy-MM-dd");
+
+const formatYAxis = (value: number) =>
+  value.toLocaleString(undefined, {
+    notation: "compact",
+    maximumFractionDigits: 1,
+  });
+
 const LineChartViz = ({
-  data,
+  data: allData,
   selectedDays,
 }: ILineChartVizProps): JSX.Element => {
+  // The caller requests an extra day so the last `selectedDays` local days
+  // are complete; drop the leading partial day(s).
+  const data = useMemo(() => {
+    const days = Array.from(new Set(allData.map((p) => dayKey(p.timestamp))));
+    if (days.length <= selectedDays) return allData;
+    const firstDay = days.sort()[days.length - selectedDays];
+    return allData.filter((p) => dayKey(p.timestamp) >= firstDay);
+  }, [allData, selectedDays]);
+
   const formatXAxis = useCallback(
     (timestamp: string) => {
       try {
@@ -78,7 +95,7 @@ const LineChartViz = ({
             // with the "Hosts" axis title above them.
             tick={(props: any) => (
               <text x={0} y={props.y} dy={4} textAnchor="start" fontSize={12}>
-                {props.payload.value}
+                {formatYAxis(props.payload.value)}
               </text>
             )}
             width={40}

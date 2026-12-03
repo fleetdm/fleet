@@ -346,6 +346,8 @@ const ActivityFeed = ({
       if (el.clientWidth !== width || el.clientHeight > height) {
         setPageSize(MAX_PAGE_SIZE);
       }
+      // Earlier pages were sized for the old box; step back by what fits now.
+      previousStarts.current = [];
       width = el.clientWidth;
       height = el.clientHeight;
       setItemsBox(`${width}x${height}`);
@@ -356,7 +358,7 @@ const ActivityFeed = ({
 
   const onLoadPrevious = () => {
     goToStart(
-      previousStarts.current.pop() ?? Math.max(0, startIndex - MAX_PAGE_SIZE)
+      previousStarts.current.pop() ?? Math.max(0, startIndex - pageSize)
     );
   };
 

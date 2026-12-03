@@ -12,6 +12,7 @@ import { useQuery } from "react-query";
 import { InjectedRouter } from "react-router";
 
 import Card from "components/Card";
+import DataError from "components/DataError";
 import FleetsDropdown from "components/FleetsDropdown";
 import LastUpdatedText from "components/LastUpdatedText";
 import MainContent from "components/MainContent";
@@ -184,7 +185,11 @@ const DashboardPage = ({ router, location }: IDashboardProps): JSX.Element => {
       data.fleets.sort((a, b) => sortUtils.caseInsensitiveAsc(a.name, b.name)),
   });
 
-  const { data: hostSummaryData } = useQuery<IHostSummary, Error, IHostSummary>(
+  const { data: hostSummaryData, error: errorHosts } = useQuery<
+    IHostSummary,
+    Error,
+    IHostSummary
+  >(
     ["host summary", teamIdForApi],
     () => hostSummaryAPI.getSummary({ teamId: teamIdForApi }),
     {
@@ -644,13 +649,17 @@ const DashboardPage = ({ router, location }: IDashboardProps): JSX.Element => {
 
   const HostsEnrolledCardElement = (
     <Card paddingSize="xlarge" className={`${baseClass}__card--rows-3`}>
-      <HostsEnrolledCard
-        counts={totalCounts}
-        totalHostCount={hostSummaryData?.totals_hosts_count || 0}
-        builtInLabels={labels}
-        currentTeamId={teamIdForApi}
-        router={router}
-      />
+      {errorHosts ? (
+        <DataError verticalPaddingSize="pad-large" />
+      ) : (
+        <HostsEnrolledCard
+          counts={totalCounts}
+          totalHostCount={hostSummaryData?.totals_hosts_count || 0}
+          builtInLabels={labels}
+          currentTeamId={teamIdForApi}
+          router={router}
+        />
+      )}
     </Card>
   );
 
