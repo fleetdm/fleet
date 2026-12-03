@@ -76,11 +76,11 @@ services:
     dockerfilePath: ./infrastructure/loadtesting/terraform/docker/loadtest.Dockerfile
     dockerContext: ./infrastructure/loadtesting/terraform/docker
     dockerCommand: >-
-      /bin/sh -c "/go/osquery-perf --server_url http://$FLEET_HOSTPORT
+      /go/osquery-perf --server_url http://$FLEET_HOSTPORT
       --enroll_secret $ENROLL_SECRET
       --os_templates macos_14.1.2:22,macos_13.6.2:8,windows_11:14,windows_11_22H2_3007:4,ubuntu_22.04:8,rhel_9:4
       --host_count 60 --start_period 60s
-      --vulnerable_software_count -1 --software_query_fail_prob 0 --orbit_prob 0.5 --http_message_signature_prob 0"
+      --vulnerable_software_count -1 --software_query_fail_prob 0 --orbit_prob 0.5 --http_message_signature_prob 0
     envVars:
       - key: TAG
         value: fleet5-dashboard-concept
@@ -100,12 +100,6 @@ services:
     runtime: docker
     dockerfilePath: ./tools/render-dashboard-qa/seed.Dockerfile
     dockerContext: ./tools/render-dashboard-qa
-    dockerCommand: >-
-      /bin/sh -c "DSN=\"$MYSQL_USER:$MYSQL_PASSWORD@tcp($MYSQL_HOSTPORT)/fleet?parseTime=true\";
-      charts-backfill --dataset uptime --days 30 --mysql-dsn \"$DSN\" &&
-      charts-backfill --dataset cve --days 30 --use-tracked-cves --mysql-dsn \"$DSN\";
-      if [ -n \"$SEED_SQL\" ]; then mysql --skip-ssl -h ${MYSQL_HOSTPORT%:*} -u $MYSQL_USER -p$MYSQL_PASSWORD fleet -e \"$SEED_SQL\"; fi;
-      echo seed finished"
     envVars:
       - key: TAG
         value: fleet5-dashboard-concept
