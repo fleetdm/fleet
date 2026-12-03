@@ -5045,8 +5045,8 @@ func TestProcessIncomingMDMCmdsWipeFailedActivity(t *testing.T) {
 		return nil, nil
 	}
 
-	// HostByIdentifier returns a test host.
-	ds.HostByIdentifierFunc = func(ctx context.Context, identifier string) (*fleet.Host, error) {
+	// HostByUUID returns a test host.
+	ds.HostByUUIDFunc = func(ctx context.Context, identifier string) (*fleet.Host, error) {
 		require.Equal(t, testHostUUID, identifier)
 		return &fleet.Host{
 			ID:           testHostID,
@@ -5121,7 +5121,7 @@ func TestProcessIncomingMDMCmdsWipeFailedActivity(t *testing.T) {
 				},
 			}, nil
 		}
-		ds.HostByIdentifierFunc = func(ctx context.Context, identifier string) (*fleet.Host, error) {
+		ds.HostByUUIDFunc = func(ctx context.Context, identifier string) (*fleet.Host, error) {
 			return nil, errors.New("host not found")
 		}
 		opts.ActivityMock.NewActivityFuncInvoked = false

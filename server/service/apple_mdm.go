@@ -5072,9 +5072,9 @@ func (svc *MDMAppleCheckinAndCommandService) CommandAndReportResults(r *mdm.Requ
 			}
 			// If succesful or only if failed on non user-enrollment, as those always fail but never wipe.
 			if requestType == "EraseDevice" && (succeeded || (failed && r.Type == mdm.Device)) {
-				host, err := svc.ds.HostByIdentifier(r.Context, cmdResult.Identifier())
+				host, err := svc.ds.HostByUUID(r.Context, cmdResult.Identifier())
 				if err != nil {
-					return nil, ctxerr.Wrap(r.Context, err, "EraseDevice: get host by identifier")
+					return nil, ctxerr.Wrap(r.Context, err, "EraseDevice: get host by uuid")
 				}
 				err = cancelActivitiesAndNotificationsForHost(r.Context, svc.ds, svc.notificationsSvc, svc.logger, host.ID)
 				if err != nil {
@@ -5089,9 +5089,9 @@ func (svc *MDMAppleCheckinAndCommandService) CommandAndReportResults(r *mdm.Requ
 			cmdResult.Status == fleet.MDMAppleStatusError ||
 			cmdResult.Status == fleet.MDMAppleStatusCommandFormatError {
 
-			host, err := svc.ds.HostByIdentifier(r.Context, cmdResult.Identifier())
+			host, err := svc.ds.HostByUUID(r.Context, cmdResult.Identifier())
 			if err != nil {
-				return nil, ctxerr.Wrap(r.Context, err, "DisableLostMode: get host by identifier")
+				return nil, ctxerr.Wrap(r.Context, err, "DisableLostMode: get host by uuid")
 			}
 
 			if err := svc.ds.DeleteHostLocationData(r.Context, host.ID); err != nil {
@@ -5294,9 +5294,9 @@ func (svc *MDMAppleCheckinAndCommandService) CommandAndReportResults(r *mdm.Requ
 		}
 	case "InstalledApplicationList":
 		svc.logger.DebugContext(r.Context, "calling handlers for InstalledApplicationList")
-		host, err := svc.ds.HostByIdentifier(r.Context, cmdResult.Identifier())
+		host, err := svc.ds.HostByUUID(r.Context, cmdResult.Identifier())
 		if err != nil {
-			return nil, ctxerr.Wrap(r.Context, err, "get host by identifier")
+			return nil, ctxerr.Wrap(r.Context, err, "get host by uuid")
 		}
 		res, err := NewInstalledApplicationListResult(r.Context, cmdResult.Raw, cmdResult.CommandUUID, cmdResult.Identifier(), host.Platform)
 		if err != nil {
@@ -5311,9 +5311,9 @@ func (svc *MDMAppleCheckinAndCommandService) CommandAndReportResults(r *mdm.Requ
 
 	case fleet.DeviceLocationCmdName:
 		if cmdResult.Status == fleet.MDMAppleStatusAcknowledged {
-			host, err := svc.ds.HostByIdentifier(r.Context, cmdResult.Identifier())
+			host, err := svc.ds.HostByUUID(r.Context, cmdResult.Identifier())
 			if err != nil {
-				return nil, ctxerr.Wrap(r.Context, err, "device location command result: get host by identifier")
+				return nil, ctxerr.Wrap(r.Context, err, "device location command result: get host by uuid")
 			}
 
 			res, err := NewDeviceLocationResult(cmdResult, host.ID)
@@ -5550,9 +5550,9 @@ func (svc *MDMAppleCheckinAndCommandService) maybeRefetchForManagedLocalAccountU
 
 func (svc *MDMAppleCheckinAndCommandService) handleRefetch(r *mdm.Request, cmdResult *mdm.CommandResults) (*mdm.Command, error) {
 	ctx := r.Context
-	host, err := svc.ds.HostByIdentifier(ctx, cmdResult.Identifier())
+	host, err := svc.ds.HostByUUID(ctx, cmdResult.Identifier())
 	if err != nil {
-		return nil, ctxerr.Wrap(ctx, err, "failed to get host by identifier")
+		return nil, ctxerr.Wrap(ctx, err, "failed to get host by uuid")
 	}
 
 	switch {
