@@ -24,7 +24,12 @@ func (m *mockAuthorizer) Authorize(ctx context.Context, subject platform_authz.A
 }
 
 type mockUserProvider struct {
-	users map[uint]*activity.User
+	users       map[uint]*activity.User
+	globalAdmin bool
+}
+
+func (m *mockUserProvider) ViewerIsGlobalAdmin(ctx context.Context) bool {
+	return m.globalAdmin
 }
 
 func newMockUserProvider() *mockUserProvider {

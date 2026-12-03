@@ -163,6 +163,10 @@ func (us *UserSettings) Scan(val interface{}) error {
 	}
 }
 
+func (u *User) IsGlobalAdmin() bool {
+	return u != nil && u.GlobalRole != nil && *u.GlobalRole == RoleAdmin
+}
+
 // IsGlobalObserver returns true if user is either a Global Observer or a Global Observer+
 func (u *User) IsGlobalObserver() bool {
 	if u.GlobalRole == nil {

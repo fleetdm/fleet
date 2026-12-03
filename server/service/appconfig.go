@@ -321,11 +321,15 @@ func (svc *Service) AppConfigObfuscated(ctx context.Context) (*fleet.AppConfig, 
 
 	ac.Obfuscate()
 
-	if vc, ok := viewer.FromContext(ctx); !ok || vc.User == nil || vc.User.GlobalRole == nil || *vc.User.GlobalRole != fleet.RoleAdmin {
-		ac.WebhookSettings.MaskDestinationURLs()
-	}
+	maskWebhookURLsForViewer(ctx, &ac.WebhookSettings)
 
 	return ac, nil
+}
+
+func maskWebhookURLsForViewer(ctx context.Context, webhooks *fleet.WebhookSettings) {
+	if vc, ok := viewer.FromContext(ctx); !ok || !vc.User.IsGlobalAdmin() {
+		webhooks.MaskDestinationURLs()
+	}
 }
 
 func (svc *Service) AppConfigUrls(ctx context.Context) (*fleet.AppConfigUrls, error) {
@@ -380,6 +384,7 @@ func modifyAppConfigEndpoint(ctx context.Context, request interface{}, svc fleet
 	}
 
 	response.Obfuscate()
+	maskWebhookURLsForViewer(ctx, &response.WebhookSettings)
 
 	if lic == nil || (!lic.IsPremium()) || response.FleetDesktop.TransparencyURL == "" {
 		response.FleetDesktop.TransparencyURL = fleet.DefaultTransparencyURL

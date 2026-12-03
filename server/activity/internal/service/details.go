@@ -8,6 +8,7 @@ import (
 
 	"github.com/fleetdm/fleet/v4/pkg/removednames"
 	"github.com/fleetdm/fleet/v4/server/activity/api"
+	platform_http "github.com/fleetdm/fleet/v4/server/platform/http"
 )
 
 // Note: Drop this translation in Fleet 6.
@@ -69,6 +70,32 @@ func translateStoredDetails(activities []*api.Activity) {
 			continue
 		}
 		raw := json.RawMessage(translated)
+		a.Details = &raw
+	}
+}
+
+var webhookURLActivityTypes = []string{"enabled_activity_automations", "edited_activity_automations"}
+
+func maskWebhookURLs(activities []*api.Activity) {
+	for _, a := range activities {
+		if a.Details == nil || !slices.Contains(webhookURLActivityTypes, a.Type) {
+			continue
+		}
+		var details map[string]json.RawMessage
+		var webhookURL string
+		if err := json.Unmarshal(*a.Details, &details); err != nil || json.Unmarshal(details["webhook_url"], &webhookURL) != nil {
+			continue
+		}
+		maskedURL, err := json.Marshal(platform_http.MaskURL(webhookURL))
+		if err != nil {
+			continue
+		}
+		details["webhook_url"] = maskedURL
+		masked, err := json.Marshal(details)
+		if err != nil {
+			continue
+		}
+		raw := json.RawMessage(masked)
 		a.Details = &raw
 	}
 }

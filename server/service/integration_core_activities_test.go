@@ -10,6 +10,7 @@ package service
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"strconv"
@@ -281,6 +282,68 @@ func (s *integrationTestSuite) TestWebhookDestinationURLsByRole() {
 		assert.Equal(t, fullURL, stored.WebhookSettings.FailingPoliciesWebhook.DestinationURL)
 		assert.Equal(t, fullURL, stored.WebhookSettings.VulnerabilitiesWebhook.DestinationURL)
 	})
+
+	for _, c := range []struct {
+		name     string
+		email    string
+		expected string
+	}{
+		{"config update response as global admin", TestAdminUserEmail, fullURL},
+		{"config update response as global gitops", gitOpsEmail, originURL},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			s.setTokenForTest(t, c.email, test.GoodPassword)
+			for _, dryRun := range []string{"false", "true"} {
+				var resp appConfigResponse
+				s.DoJSON("PATCH", "/api/latest/fleet/config", json.RawMessage(`{}`), http.StatusOK, &resp, "dry_run", dryRun)
+				webhooks := resp.WebhookSettings
+				assert.Equal(t, c.expected, webhooks.ActivitiesWebhook.DestinationURL, "dry_run=%s", dryRun)
+				assert.Equal(t, c.expected, webhooks.HostStatusWebhook.DestinationURL, "dry_run=%s", dryRun)
+				assert.Equal(t, c.expected, webhooks.FailingPoliciesWebhook.DestinationURL, "dry_run=%s", dryRun)
+				assert.Equal(t, c.expected, webhooks.VulnerabilitiesWebhook.DestinationURL, "dry_run=%s", dryRun)
+			}
+		})
+	}
+
+	const editedURL = fullURL + "&edited=1"
+	disableActivitiesWebhook := []byte(`{"webhook_settings": {"activities_webhook": {"enable_activities_webhook": false}}}`)
+	// Enabling only records an activity when the webhook was disabled before.
+	s.DoRaw("PATCH", "/api/latest/fleet/config", disableActivitiesWebhook, http.StatusOK)
+	s.DoRaw("PATCH", "/api/latest/fleet/config", fmt.Appendf(nil,
+		`{"webhook_settings": {"activities_webhook": {"enable_activities_webhook": true, "destination_url": %q}}}`, fullURL), http.StatusOK)
+	s.DoRaw("PATCH", "/api/latest/fleet/config", fmt.Appendf(nil,
+		`{"webhook_settings": {"activities_webhook": {"enable_activities_webhook": true, "destination_url": %q}}}`, editedURL), http.StatusOK)
+	s.DoRaw("PATCH", "/api/latest/fleet/config", disableActivitiesWebhook, http.StatusOK)
+	for _, c := range []struct {
+		name       string
+		email      string
+		editedURL  string
+		enabledURL string
+	}{
+		{"activity feed as global admin", TestAdminUserEmail, editedURL, fullURL},
+		{"activity feed as global observer", TestObserverUserEmail, originURL, originURL},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			s.setTokenForTest(t, c.email, test.GoodPassword)
+			var listResp listActivitiesResponse
+			s.DoJSON("GET", "/api/latest/fleet/activities", nil, http.StatusOK, &listResp, "order_key", "id", "order_direction", "desc", "per_page", "20")
+			latestURL := func(activityType string) string {
+				for _, a := range listResp.Activities {
+					if a.Type == activityType {
+						var details struct {
+							WebhookURL string `json:"webhook_url"`
+						}
+						require.NoError(t, json.Unmarshal(*a.Details, &details))
+						return details.WebhookURL
+					}
+				}
+				t.Fatalf("no %s activity", activityType)
+				return ""
+			}
+			assert.Equal(t, c.editedURL, latestURL(fleet.ActivityTypeEditedActivityAutomations{}.ActivityName()))
+			assert.Equal(t, c.enabledURL, latestURL(fleet.ActivityTypeEnabledActivityAutomations{}.ActivityName()))
+		})
+	}
 }
 
 func (s *integrationTestSuite) TestHostStatusWebhookConfig() {

@@ -1,1 +1,1 @@
-- Webhook destination URLs in global and fleet settings are now shown in full only to admins; other roles see only the scheme and host.
+- Webhook destination URLs in global and fleet settings and in the activity feed are now shown in full only to admins; other roles see only the scheme and host.

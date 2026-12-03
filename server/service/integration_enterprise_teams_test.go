@@ -2958,6 +2958,25 @@ func (s *integrationEnterpriseTestSuite) TestTeamWebhookDestinationURLsByRole() 
 		})
 	}
 
+	unassignedGitOpsEmail := newUser("webhook-urls-unassigned-gitops@example.com", new(fleet.RoleGitOps), nil)
+	for _, c := range []struct {
+		name     string
+		email    string
+		expected string
+	}{
+		{"unassigned update response as global admin", "admin1@example.com", fullURL},
+		{"unassigned update response as global gitops", unassignedGitOpsEmail, originURL},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			s.setTokenForTest(t, c.email, test.GoodPassword)
+			var resp defaultTeamResponse
+			s.DoJSON("PATCH", "/api/latest/fleet/fleets/0", json.RawMessage(`{}`), http.StatusOK, &resp)
+			assert.Equal(t, c.expected, resp.Team.WebhookSettings.FailingPoliciesWebhook.DestinationURL)
+			require.NotNil(t, resp.Team.WebhookSettings.HostActivitiesWebhook)
+			assert.Equal(t, c.expected, resp.Team.WebhookSettings.HostActivitiesWebhook.DestinationURL)
+		})
+	}
+
 	stored, err := s.ds.TeamWithExtras(ctx, team.ID)
 	require.NoError(t, err)
 	assert.Equal(t, fullURL, stored.Config.WebhookSettings.FailingPoliciesWebhook.DestinationURL)

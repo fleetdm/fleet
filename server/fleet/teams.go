@@ -10,6 +10,7 @@ import (
 	"unicode"
 
 	"github.com/fleetdm/fleet/v4/pkg/optjson"
+	platform_http "github.com/fleetdm/fleet/v4/server/platform/http"
 	"golang.org/x/text/cases"
 	"golang.org/x/text/unicode/norm"
 )
@@ -428,13 +429,13 @@ type HostActivitiesWebhookSettings struct {
 func (w *TeamWebhookSettings) MaskDestinationURLs() {
 	if w.HostStatusWebhook != nil {
 		hostStatus := *w.HostStatusWebhook
-		hostStatus.DestinationURL = maskURL(hostStatus.DestinationURL)
+		hostStatus.DestinationURL = platform_http.MaskURL(hostStatus.DestinationURL)
 		w.HostStatusWebhook = &hostStatus
 	}
-	w.FailingPoliciesWebhook.DestinationURL = maskURL(w.FailingPoliciesWebhook.DestinationURL)
+	w.FailingPoliciesWebhook.DestinationURL = platform_http.MaskURL(w.FailingPoliciesWebhook.DestinationURL)
 	if w.HostActivitiesWebhook != nil {
 		hostActivities := *w.HostActivitiesWebhook
-		hostActivities.DestinationURL = maskURL(hostActivities.DestinationURL)
+		hostActivities.DestinationURL = platform_http.MaskURL(hostActivities.DestinationURL)
 		w.HostActivitiesWebhook = &hostActivities
 	}
 }

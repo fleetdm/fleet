@@ -49,3 +49,12 @@ func MaskURLError(e error) error {
 	ue.URL = MaskSecretURLParams(ue.URL)
 	return ue
 }
+
+// MaskURL keeps only the scheme and host (with port) of rawURL, and returns an empty string when rawURL has neither.
+func MaskURL(rawURL string) string {
+	u, err := url.Parse(rawURL)
+	if err != nil || u.Scheme == "" || u.Host == "" {
+		return ""
+	}
+	return (&url.URL{Scheme: u.Scheme, Host: u.Host}).String()
+}

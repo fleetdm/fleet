@@ -10,6 +10,7 @@ import (
 	"context"
 
 	"github.com/fleetdm/fleet/v4/server/activity"
+	"github.com/fleetdm/fleet/v4/server/contexts/viewer"
 	"github.com/fleetdm/fleet/v4/server/fleet"
 )
 
@@ -66,6 +67,11 @@ func (a *FleetServiceAdapter) UsersByIDs(ctx context.Context, ids []uint) ([]*ac
 		result = append(result, convertUser(u))
 	}
 	return result, nil
+}
+
+func (a *FleetServiceAdapter) ViewerIsGlobalAdmin(ctx context.Context) bool {
+	vc, ok := viewer.FromContext(ctx)
+	return ok && vc.User.IsGlobalAdmin()
 }
 
 // FindUserIDs searches for users by name/email prefix and returns their IDs.

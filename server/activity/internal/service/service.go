@@ -100,6 +100,10 @@ func (s *Service) ListActivities(ctx context.Context, opt api.ListOptions) ([]*a
 
 	translateStoredDetails(activities)
 
+	if !s.providers.ViewerIsGlobalAdmin(ctx) {
+		maskWebhookURLs(activities)
+	}
+
 	// Enrich activities with user data via ACL.
 	if err := s.enrichWithUserData(ctx, activities); err != nil {
 		return nil, nil, ctxerr.Wrap(ctx, err, "failed to enrich activities with user data")

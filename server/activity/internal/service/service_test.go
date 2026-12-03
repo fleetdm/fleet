@@ -85,6 +85,11 @@ type mockUserProvider struct {
 	searchErr     error
 	lastIDs       []uint
 	lastQuery     string
+	globalAdmin   bool
+}
+
+func (m *mockUserProvider) ViewerIsGlobalAdmin(ctx context.Context) bool {
+	return m.globalAdmin
 }
 
 func (m *mockUserProvider) UsersByIDs(ctx context.Context, ids []uint) ([]*activity.User, error) {
@@ -275,6 +280,41 @@ func TestListActivitiesTranslatesStoredDetails(t *testing.T) {
 			require.NoError(t, err)
 			assert.Equal(t, c.want, string(*activities[0].Details))
 			assert.Nil(t, activities[1].Details)
+		})
+	}
+}
+
+func TestListActivitiesMasksWebhookURLs(t *testing.T) {
+	t.Parallel()
+	const fullURL = "https://hooks.example.com/services/T000/B000/abc?token=xyz"
+	newActivities := func() []*api.Activity {
+		enabled := json.RawMessage(`{"webhook_url": "` + fullURL + `"}`)
+		edited := json.RawMessage(`{"webhook_url": "` + fullURL + `"}`)
+		return []*api.Activity{
+			{ID: 1, Type: "enabled_activity_automations", Details: &enabled},
+			{ID: 2, Type: "edited_activity_automations", Details: &edited},
+		}
+	}
+	cases := []struct {
+		name        string
+		globalAdmin bool
+		wantURL     string
+	}{
+		{"global admin", true, fullURL},
+		{"other roles", false, "https://hooks.example.com"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			ts := setupTest(withActivities(newActivities()))
+			ts.providers.mockUserProvider.globalAdmin = c.globalAdmin
+			activities, _, err := ts.svc.ListActivities(t.Context(), api.ListOptions{PerPage: 10})
+			require.NoError(t, err)
+			require.Len(t, activities, 2)
+			for _, a := range activities {
+				var details map[string]string
+				require.NoError(t, json.Unmarshal(*a.Details, &details))
+				assert.Equal(t, c.wantURL, details["webhook_url"], a.Type)
+			}
 		})
 	}
 }

@@ -45,7 +45,7 @@ func obfuscateSecrets(user *fleet.User, teams []*fleet.Team) error {
 		return t.Role == fleet.RoleAdmin || t.Role == fleet.RoleMaintainer
 	})
 
-	canReadGlobalWebhooks := user.GlobalRole != nil && *user.GlobalRole == fleet.RoleAdmin
+	canReadGlobalWebhooks := user.IsGlobalAdmin()
 	canReadTeamWebhooks := user.TeamMembership(func(t fleet.UserTeam) bool {
 		return t.Role == fleet.RoleAdmin
 	})
@@ -3160,6 +3160,9 @@ func (svc *Service) modifyDefaultTeamConfig(ctx context.Context, payload fleet.T
 		ID:     0,
 		Name:   fleet.DisplayNameNoTeam,
 		Config: *config,
+	}
+	if err := svc.maskTeamSecretsForViewer(ctx, team); err != nil {
+		return nil, err
 	}
 
 	return team, nil

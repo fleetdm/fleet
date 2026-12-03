@@ -22,4 +22,5 @@ type UserProvider interface {
 	// FindUserIDs searches for users by name/email prefix and returns their IDs.
 	// Used for the `query` parameter search functionality.
 	FindUserIDs(ctx context.Context, query string) ([]uint, error)
+	ViewerIsGlobalAdmin(ctx context.Context) bool
 }

@@ -11,6 +11,25 @@ import (
 	"golang.org/x/crypto/bcrypt"
 )
 
+func TestIsGlobalAdmin(t *testing.T) {
+	cases := []struct {
+		name     string
+		user     *User
+		expected bool
+	}{
+		{"nil user", nil, false},
+		{"no global role", &User{Teams: []UserTeam{{Role: RoleAdmin}}}, false},
+		{"global admin", &User{GlobalRole: new(RoleAdmin)}, true},
+		{"global gitops", &User{GlobalRole: new(RoleGitOps)}, false},
+		{"global maintainer", &User{GlobalRole: new(RoleMaintainer)}, false},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			assert.Equal(t, c.expected, c.user.IsGlobalAdmin())
+		})
+	}
+}
+
 func TestIsGlobalObserver(t *testing.T) {
 	testCases := []struct {
 		GlobalRole *string
