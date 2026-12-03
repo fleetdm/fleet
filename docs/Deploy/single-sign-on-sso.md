@@ -163,16 +163,17 @@ To set a user's Fleet role from their authentik group when they sign in, send th
     if ak_is_group_member(request.user, name="Fleet Maintainers"):
         return "maintainer"
     ```
-    The expression returns the first role that matches, so list the highest role first. A user in more than one group is assigned that role.
 
-    Users who can sign in to the application but aren't in any of these groups keep their existing Fleet role, and new users are created as global observers. Removing someone from a group doesn't change their Fleet role. To stop someone from signing in with SSO, remove their access to the application in authentik. To change or remove their account, update it in Fleet. Assigning the application only to these groups means removing someone from them also removes their access.
+    The expression returns the first group that matches, so list the highest role first.
 
-    > This attribute sets a global role. Users who have a fleet-specific role in Fleet become global users the next time they sign in.
-   
-6. Navigate to **Applications -> Providers**, click **Edit** on the Fleet provider, and in **Advanced protocol settings**, add the following to **Property Mappings**:
+    Users who aren't in any of these groups don't get a role from authentik, so existing users keep their Fleet role. To stop someone from signing in, remove their access to the Fleet application in authentik.
+
+    > Users in these groups who have a fleet-specific role become global users the next time they sign in.
+
+5. Navigate to **Applications -> Providers**, click **Edit** on the Fleet provider, and in **Advanced protocol settings**, add the following to **Property Mappings**:
     - **Fleet global role**
     - `authentik default SAML Mapping: Name`, so that Fleet receives the user's full name.
-7. Proceed to [Fleet configuration](#fleet-configuration).
+6. Proceed to [Fleet configuration](#fleet-configuration).
 
 
 ## Other IdPs
