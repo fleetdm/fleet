@@ -762,7 +762,7 @@ const TEST_CASES = [
     forFleet: true,
     instructions: 'Block users from opening Control Panel and the Settings app on Windows.',
     expect: {
-      mustContain: ['./User/Vendor/MSFT/Policy/Config/ADMX_ControlPanel/NoControlPanel', '<![CDATA[', '<enabled/>'],
+      mustContain: ['./User/Vendor/MSFT/Policy/Config/ADMX_ControlPanel/NoControlPanel</LocURI></Target><Data><![CDATA[<enabled/>]]></Data>'],
       mustContainElement: [['Format', 'chr']],
       mustNotContain: ['./Device/Vendor/MSFT/Policy/Config/ADMX_ControlPanel/', '<disabled/>'],
     }
@@ -772,10 +772,13 @@ const TEST_CASES = [
     profileType: 'csp',
     forFleet: true,
     instructions: 'Prevent users from changing the desktop wallpaper on Windows.',
+    // The lock only holds once an image is set too, and no image was given, so the lock comes alone with a note
+    // saying what it still needs, rather than with an invented image path.
     expect: {
-      mustContain: ['./User/Vendor/MSFT/Policy/Config/ADMX_ControlPanelDisplay/CPL_Personalization_NoDesktopBackgroundUI', '<![CDATA[', '<enabled/>'],
+      mustContain: ['./User/Vendor/MSFT/Policy/Config/ADMX_ControlPanelDisplay/CPL_Personalization_NoDesktopBackgroundUI</LocURI></Target><Data><![CDATA[<enabled/>]]></Data>'],
       mustContainElement: [['Format', 'chr']],
-      mustNotContain: ['./Device/Vendor/MSFT/Policy/Config/ADMX_ControlPanelDisplay/', '<disabled/>'],
+      mustNotContain: ['./Device/Vendor/MSFT/Policy/Config/ADMX_ControlPanelDisplay/', '<disabled/>', 'ADMX_Desktop/Wallpaper', 'Personalization/DesktopImageUrl'],
+      deliveryNotesMustContain: ['ADMX_Desktop/Wallpaper'],
     }
   },
   {
@@ -1212,6 +1215,7 @@ const TEST_CASES = [
     instructions: 'Turn off automatic login on our Macs.',
     // DisableFDEAutoLogin is the lookalike, which only covers Macs with FileVault on.  The key that works for every
     // Mac isn't in Apple's manifests, so the schema script adds it.
+    readByEye: 'com.apple.login.mcx.DisableAutoLoginClient must sit in the com.apple.loginwindow dict, not a com.apple.MCX one despite the mcx in its name.',
     expect: {
       mustContain: ['com.apple.loginwindow', '<key>com.apple.login.mcx.DisableAutoLoginClient</key><true/>'],
       mustNotContainElement: [['string', 'true']],

@@ -398,6 +398,45 @@ describe('configuration profile generation pipeline', function() {
 
   });
 
+  describe('notes that a wallpaper lock needs an image', function() {
+
+    let userPolicy = (area, name, data)=>{
+      return `<Replace><Item><Meta><Format xmlns="syncml:metinf">chr</Format></Meta><Target><LocURI>./User/Vendor/MSFT/Policy/Config/${area}/${name}</LocURI></Target><Data><![CDATA[${data}]]></Data></Item></Replace>`;
+    };
+    let wallpaperLock = userPolicy('ADMX_ControlPanelDisplay', 'CPL_Personalization_NoDesktopBackgroundUI', '<enabled/>');
+    let generateWindows = async (profile, deliveryNotes = '')=>{
+      generationOutcomes = [Object.assign(responseWith(profile), { deliveryNotes })];
+      return await generate('csp', true, 'Prevent users from changing the desktop wallpaper');
+    };
+
+    it('when the profile only locks it, after the model\'s own note', async function() {
+      let result = await generateWindows(wallpaperLock, 'A note from the model.');
+      assert.match(result.generatedProfile.deliveryNotes, /^A note from the model\. Users can still change the wallpaper/);
+      assert.match(result.generatedProfile.deliveryNotes, /ADMX_Desktop\/Wallpaper/);
+      assert.match(result.generatedProfile.deliveryNotes, /DesktopImageUrl/);
+    });
+
+    it('but not when the profile also sets an image, either way', async function() {
+      let desktopImageUrl = '<Replace><Item><Meta><Format xmlns="syncml:metinf">chr</Format></Meta><Target><LocURI>./Vendor/MSFT/Personalization/DesktopImageUrl</LocURI></Target><Data>https://example.com/wallpaper.jpg</Data></Item></Replace>';
+      for (let image of [userPolicy('ADMX_Desktop', 'Wallpaper', '<enabled/><data id="WallpaperName" value="C:\\Wallpaper\\corp.jpg"/>'), desktopImageUrl]) {
+        let result = await generateWindows(wallpaperLock + image);
+        assert.strictEqual(result.generatedProfile.deliveryNotes, '');
+      }
+    });
+
+    it('but not when the model already explained it', async function() {
+      let modelNote = 'Also enable ADMX_Desktop/Wallpaper with an image path to stop users changing it.';
+      let result = await generateWindows(wallpaperLock, modelNote);
+      assert.strictEqual(result.generatedProfile.deliveryNotes, modelNote);
+    });
+
+    it('but not when the lock is disabled', async function() {
+      let result = await generateWindows(userPolicy('ADMX_ControlPanelDisplay', 'CPL_Personalization_NoDesktopBackgroundUI', '<disabled/>'));
+      assert.strictEqual(result.generatedProfile.deliveryNotes, '');
+    });
+
+  });
+
   describe('retries a failed generation once', function() {
 
     for (let statusCode of [429, 529, 500]) {
