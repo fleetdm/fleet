@@ -568,6 +568,7 @@ type activityToCancel struct {
 	Activated           bool    `db:"activated"`
 	IsStoreApp          bool    `db:"is_store_app"`
 	VersionName         *string `db:"version_name"`
+	HostPlatform        string  `db:"host_platform"`
 }
 
 func (ds *Datastore) cancelHostUpcomingActivity(ctx context.Context, tx sqlx.ExtContext, hostID uint, executionID string, activateNext bool) (fleet.ActivityDetails, error) {
@@ -582,7 +583,8 @@ func (ds *Datastore) cancelHostUpcomingActivity(ctx context.Context, tx sqlx.Ext
 		NULL as canceled_id, -- no ID for scripts in the canceled activity
 		IF(ua.activated_at IS NULL, 0, 1) as activated,
 		0 as is_store_app,
-		NULL as version_name
+		NULL as version_name,
+		'' as host_platform
 	FROM
 		upcoming_activities ua
 	INNER JOIN
@@ -609,7 +611,8 @@ func (ds *Datastore) cancelHostUpcomingActivity(ctx context.Context, tx sqlx.Ext
 		st.id as canceled_id,
 		IF(ua.activated_at IS NULL, 0, 1) as activated,
 		siua.vpp_app_team_id IS NOT NULL as is_store_app,
-		vat.name as version_name
+		vat.name as version_name,
+		COALESCE(h.platform, '') as host_platform
 	FROM
 		upcoming_activities ua
 	INNER JOIN
@@ -646,7 +649,8 @@ func (ds *Datastore) cancelHostUpcomingActivity(ctx context.Context, tx sqlx.Ext
 		st.id as canceled_id,
 		IF(ua.activated_at IS NULL, 0, 1) as activated,
 		siua.vpp_app_team_id IS NOT NULL as is_store_app,
-		vat.name as version_name
+		vat.name as version_name,
+		COALESCE(h.platform, '') as host_platform
 	FROM
 		upcoming_activities ua
 	INNER JOIN
@@ -683,7 +687,8 @@ func (ds *Datastore) cancelHostUpcomingActivity(ctx context.Context, tx sqlx.Ext
 		st.id as canceled_id,
 		IF(ua.activated_at IS NULL, 0, 1) as activated,
 		0 as is_store_app,
-		vat.name as version_name
+		vat.name as version_name,
+		COALESCE(h.platform, '') as host_platform
 	FROM
 		upcoming_activities ua
 	INNER JOIN
@@ -718,7 +723,8 @@ func (ds *Datastore) cancelHostUpcomingActivity(ctx context.Context, tx sqlx.Ext
 		st.id as canceled_id,
 		IF(ua.activated_at IS NULL, 0, 1) as activated,
 		0 as is_store_app,
-		NULL as version_name
+		NULL as version_name,
+		COALESCE(h.platform, '') as host_platform
 	FROM
 		upcoming_activities ua
 	INNER JOIN
@@ -915,6 +921,7 @@ func cancelHostVPPAppInstallUpcomingActivity(ctx context.Context, tx sqlx.ExtCon
 		SoftwareDisplayName: ptr.ValOrZero(act.CanceledDisplayName),
 		SoftwareTitleID:     titleID,
 		VersionName:         ptr.ValOrZero(act.VersionName),
+		HostPlatform:        act.HostPlatform,
 	}, nil
 }
 
@@ -987,6 +994,7 @@ func cancelHostSoftwareInstallUpcomingActivity(ctx context.Context, tx sqlx.ExtC
 			SoftwareDisplayName: ptr.ValOrZero(act.CanceledDisplayName),
 			SoftwareTitleID:     titleID,
 			VersionName:         ptr.ValOrZero(act.VersionName),
+			HostPlatform:        act.HostPlatform,
 		}, nil
 	}
 	return fleet.ActivityTypeCanceledInstallSoftware{

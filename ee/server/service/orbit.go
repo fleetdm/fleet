@@ -169,7 +169,7 @@ func (svc *Service) GetOrbitSetupExperienceStatus(ctx context.Context, orbitNode
 		}
 	}
 
-	if err = svc.recordCanceledSetupExperienceSoftwareActivities(ctx, host.ID, host.UUID, host.DisplayName(), host.TeamID, res); err != nil {
+	if err = svc.recordCanceledSetupExperienceSoftwareActivities(ctx, host.ID, host.UUID, host.DisplayName(), host.Platform, host.TeamID, res); err != nil {
 		return nil, ctxerr.Wrap(ctx, err, "recording cancelled setup experience installs")
 	}
 
@@ -232,6 +232,7 @@ func (svc *Service) recordCanceledSetupExperienceSoftwareActivities(
 	hostID uint,
 	hostUUID string,
 	hostDisplayName string,
+	hostPlatform string,
 	teamID *uint,
 	results []*fleet.SetupExperienceStatusResult,
 ) error {
@@ -273,6 +274,7 @@ func (svc *Service) recordCanceledSetupExperienceSoftwareActivities(
 				SoftwareTitleID:     ptr.ValOrZero(r.SoftwareTitleID),
 				FromSetupExperience: true,
 				VersionName:         ptr.ValOrZero(r.VPPAppVersionName),
+				HostPlatform:        hostPlatform,
 			}); err != nil {
 				return ctxerr.Wrap(ctx, err, "creating activity for canceled setup experience VPP app install")
 			}

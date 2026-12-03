@@ -233,6 +233,7 @@ func testMicrosoftStoreCancel(t *testing.T, ds *Datastore) {
 		SoftwareTitle:   "ChatGPT",
 		SoftwareTitleID: f.app.TitleID,
 		VersionName:     fleet.DefaultAppStoreAppVersionName,
+		HostPlatform:    f.host.Platform,
 	}
 
 	act, err := ds.CancelHostUpcomingActivity(ctx, f.host.ID, execQueued)

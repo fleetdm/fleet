@@ -795,6 +795,7 @@ func (s *integrationEnterpriseTestSuite) TestMicrosoftStoreInstallCancelActiviti
 	require.Len(t, can, 1)
 	assert.EqualValues(t, env.added.TitleID, can[0]["software_title_id"])
 	assert.Equal(t, fleet.DefaultAppStoreAppVersionName, can[0]["version_name"])
+	assert.Equal(t, "windows", can[0]["host_platform"])
 	assert.Empty(t, s.msiActivities(fleet.ActivityTypeCanceledInstallSoftware{}.ActivityName(), h.ID))
 
 	// A canceled install is gone from the upcoming list and the next install queues fresh.

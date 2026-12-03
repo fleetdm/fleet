@@ -2158,6 +2158,7 @@ type ActivityTypeCanceledInstallAppStoreApp struct {
 	SoftwareTitleID     uint   `json:"software_title_id"`
 	FromSetupExperience bool   `json:"from_setup_experience"`
 	VersionName         string `json:"version_name,omitempty"`
+	HostPlatform        string `json:"host_platform"`
 }
 
 func (a ActivityTypeCanceledInstallAppStoreApp) HostIDs() []uint {
