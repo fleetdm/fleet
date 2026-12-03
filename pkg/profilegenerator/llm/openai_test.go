@@ -3,6 +3,9 @@ package llm
 import (
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strconv"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -15,7 +18,7 @@ const openAIAnswer = `{
     {"type": "reasoning", "summary": []},
     {"type": "message", "role": "assistant", "content": [{"type": "output_text", "text": "{\"name\": \"Disable AirDrop\"}"}]}
   ],
-  "usage": {"input_tokens": 2048, "output_tokens": 12, "input_tokens_details": {"cached_tokens": 1920}}
+  "usage": {"input_tokens": 2048, "output_tokens": 12, "input_tokens_details": {"cached_tokens": 1920, "cache_write_tokens": 128}}
 }`
 
 func newServer(t *testing.T, handler http.Handler) *httptest.Server {
@@ -37,7 +40,7 @@ func TestOpenAIPrompt(t *testing.T) {
 	})
 	require.NoError(t, err)
 	assert.JSONEq(t, `{"name": "Disable AirDrop"}`, string(resp.JSON))
-	assert.Equal(t, Usage{InputTokens: 2048, OutputTokens: 12, CacheReadTokens: 1920}, resp.Usage)
+	assert.Equal(t, Usage{InputTokens: 2048, OutputTokens: 12, CacheReadTokens: 1920, CacheWriteTokens: 128}, resp.Usage)
 
 	posts := fake.posts()
 	require.Len(t, posts, 1)
@@ -48,9 +51,17 @@ func TestOpenAIPrompt(t *testing.T) {
 		"instructions": "Stable instructions.\n\nPer-request instructions.",
 		"input": `+jsonString(testPrompt+jsonPromptSuffix)+`,
 		"max_output_tokens": 8192,
+		"prompt_cache_key": "fleet-7ddecd0cd360558157060fcc1b96bbe4",
 		"store": false,
 		"reasoning": {"effort": "low"}
 	}`, toJSON(t, posts[0].body))
+
+	// The cache key depends only on the cached part, so requests that share it share a cache.
+	_, err = newTestClient(ProviderOpenAI, srv.URL).Prompt(t.Context(), Request{Model: "gpt-6-mini", CachedSystemPrompt: "Stable instructions.", SystemPrompt: "Other.", Prompt: "Other."})
+	require.NoError(t, err)
+	posts = fake.posts()
+	require.Len(t, posts, 2)
+	assert.Equal(t, posts[0].body["prompt_cache_key"], posts[1].body["prompt_cache_key"])
 }
 
 func TestOpenAIStoreIsAlwaysSent(t *testing.T) {
@@ -64,56 +75,118 @@ func TestOpenAIStoreIsAlwaysSent(t *testing.T) {
 	assert.Equal(t, false, body["store"])
 	assert.NotContains(t, body, "reasoning")
 	assert.NotContains(t, body, "instructions")
+	assert.NotContains(t, body, "prompt_cache_key")
+}
+
+// A model that rejects a reasoning setting still answers, and later requests don't send that setting again.
+// recorded is a response recorded from OpenAI (see testdata/README.md), named for its HTTP status.
+func recorded(t *testing.T, name string) fakeResponse {
+	t.Helper()
+	body, err := os.ReadFile(filepath.Join("testdata", "openai", name+".json"))
+	require.NoError(t, err)
+	status, err := strconv.Atoi(name[:3])
+	require.NoError(t, err)
+	return fakeResponse{status: status, body: string(body)}
 }
 
 // A model that rejects a reasoning setting still answers, and later requests don't send that setting again.
 func TestOpenAIUnsupportedReasoning(t *testing.T) {
-	rejected := fakeResponse{status: http.StatusBadRequest, body: `{"error": {"message": "Unsupported value: 'reasoning.effort' does not support 'none' with this model.", "type": "invalid_request_error", "param": "reasoning.effort", "code": "unsupported_value"}}`}
-	unsupported := fakeResponse{status: http.StatusBadRequest, body: `{"error": {"message": "Unsupported parameter: 'reasoning.effort' is not supported with this model.", "type": "invalid_request_error", "param": "reasoning.effort", "code": "unsupported_parameter"}}`}
-	answered := fakeResponse{status: http.StatusOK, body: openAIAnswer}
+	answered := recorded(t, "200-answer")
 
-	t.Run("thinking off falls back to the requested effort", func(t *testing.T) {
+	t.Run("thinking off falls back to minimal on a model without none", func(t *testing.T) {
 		resetCaches(t)
-		fake, srv := newFakeProvider(t, rejected, answered)
+		fake, srv := newFakeProvider(t, recorded(t, "400-reasoning-none-unsupported-value"), answered)
 		client := newTestClient(ProviderOpenAI, srv.URL)
-		_, err := client.Prompt(t.Context(), Request{Model: "gpt-6", Prompt: testPrompt, Effort: EffortLow, DisableThinking: true})
+		_, err := client.Prompt(t.Context(), Request{Model: "gpt-5-nano", Prompt: testPrompt, Effort: EffortLow, DisableThinking: true})
 		require.NoError(t, err)
 		posts := fake.posts()
 		require.Len(t, posts, 2)
 		assert.Equal(t, map[string]any{"effort": "none"}, posts[0].body["reasoning"])
-		assert.Equal(t, map[string]any{"effort": "low"}, posts[1].body["reasoning"])
+		assert.Equal(t, map[string]any{"effort": "minimal"}, posts[1].body["reasoning"])
 
-		_, err = client.Prompt(t.Context(), Request{Model: "gpt-6", Prompt: testPrompt, Effort: EffortLow, DisableThinking: true})
+		_, err = client.Prompt(t.Context(), Request{Model: "gpt-5-nano", Prompt: testPrompt, Effort: EffortLow, DisableThinking: true})
 		require.NoError(t, err)
 		posts = fake.posts()
 		require.Len(t, posts, 3, "the rejected setting isn't sent again")
-		assert.Equal(t, map[string]any{"effort": "low"}, posts[2].body["reasoning"])
+		assert.Equal(t, map[string]any{"effort": "minimal"}, posts[2].body["reasoning"])
 	})
 
-	t.Run("a model without reasoning answers without it", func(t *testing.T) {
+	t.Run("thinking off falls back to the requested effort when minimal is rejected too", func(t *testing.T) {
 		resetCaches(t)
-		fake, srv := newFakeProvider(t, rejected, unsupported, answered)
-		client := newTestClient(ProviderOpenAI, srv.URL)
-		_, err := client.Prompt(t.Context(), Request{Model: "gpt-6-chat", Prompt: testPrompt, Effort: EffortLow, DisableThinking: true})
+		rejectedValue := recorded(t, "400-reasoning-none-unsupported-value")
+		fake, srv := newFakeProvider(t, rejectedValue, rejectedValue, answered)
+		_, err := newTestClient(ProviderOpenAI, srv.URL).Prompt(t.Context(), Request{Model: "gpt-6", Prompt: testPrompt, Effort: EffortLow, DisableThinking: true})
 		require.NoError(t, err)
 		posts := fake.posts()
 		require.Len(t, posts, 3)
-		assert.NotContains(t, posts[2].body, "reasoning")
+		assert.Equal(t, map[string]any{"effort": "low"}, posts[2].body["reasoning"])
+	})
 
-		_, err = client.Prompt(t.Context(), Request{Model: "gpt-6-chat", Prompt: testPrompt, Effort: EffortHigh})
+	t.Run("a model without reasoning answers without it after one rejection", func(t *testing.T) {
+		resetCaches(t)
+		fake, srv := newFakeProvider(t, recorded(t, "400-reasoning-unsupported-parameter"), recorded(t, "200-answer-non-reasoning-model"))
+		client := newTestClient(ProviderOpenAI, srv.URL)
+		_, err := client.Prompt(t.Context(), Request{Model: "gpt-4.1-mini", Prompt: testPrompt, Effort: EffortLow, DisableThinking: true})
+		require.NoError(t, err)
+		posts := fake.posts()
+		require.Len(t, posts, 2)
+		assert.NotContains(t, posts[1].body, "reasoning")
+
+		_, err = client.Prompt(t.Context(), Request{Model: "gpt-4.1-mini", Prompt: testPrompt, Effort: EffortHigh})
 		require.NoError(t, err)
 		posts = fake.posts()
-		require.Len(t, posts, 4)
-		assert.NotContains(t, posts[3].body, "reasoning")
+		require.Len(t, posts, 3)
+		assert.NotContains(t, posts[2].body, "reasoning")
 	})
 
 	t.Run("a rejection without reasoning sent is an error", func(t *testing.T) {
 		resetCaches(t)
-		fake, srv := newFakeProvider(t, unsupported)
-		_, err := newTestClient(ProviderOpenAI, srv.URL).Prompt(t.Context(), Request{Model: "gpt-6", Prompt: testPrompt, Effort: EffortLow})
+		fake, srv := newFakeProvider(t, recorded(t, "400-reasoning-unsupported-parameter"))
+		_, err := newTestClient(ProviderOpenAI, srv.URL).Prompt(t.Context(), Request{Model: "gpt-4.1-mini", Prompt: testPrompt, Effort: EffortLow})
 		requireCategory(t, err, CategoryUnreadable)
 		assert.Len(t, fake.posts(), 2)
 	})
+}
+
+func TestOpenAIRecordedResponses(t *testing.T) {
+	for _, tc := range []struct {
+		fixture  string
+		category Category
+	}{
+		{"401-invalid-key", CategoryInvalidKey},
+		{"401-invalid-key-at-generation", CategoryInvalidKey},
+		{"404-model-lookup-not-found", CategoryModelNotFound},
+		{"404-model-not-found-at-generation", CategoryModelNotFound},
+		// A non-text model the name list misses fails at generation as not found.
+		{"404-embedding-model-at-generation", CategoryModelNotFound},
+	} {
+		t.Run(tc.fixture, func(t *testing.T) {
+			resetCaches(t)
+			_, srv := newFakeProvider(t, recorded(t, tc.fixture))
+			_, err := newTestClient(ProviderOpenAI, srv.URL).Prompt(t.Context(), Request{Model: "gpt-5.4-nano", Prompt: testPrompt})
+			requireCategory(t, err, tc.category)
+		})
+	}
+
+	for _, fixture := range []string{"200-answer", "200-answer-non-reasoning-model"} {
+		resetCaches(t)
+		_, srv := newFakeProvider(t, recorded(t, fixture))
+		resp, err := newTestClient(ProviderOpenAI, srv.URL).Prompt(t.Context(), Request{Model: "gpt-5.4-nano", Prompt: testPrompt})
+		require.NoError(t, err, fixture)
+		assert.JSONEq(t, `{"ok": true}`, string(resp.JSON), fixture)
+		assert.Positive(t, resp.Usage.InputTokens, fixture)
+	}
+
+	mux := http.NewServeMux()
+	lookup, notFound := recorded(t, "200-model-lookup"), recorded(t, "404-model-lookup-not-found")
+	mux.HandleFunc("GET /v1/models/gpt-5.4-nano", func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write([]byte(lookup.body)) })
+	mux.HandleFunc("GET /v1/models/gpt-nope-60244", func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(notFound.status)
+		_, _ = w.Write([]byte(notFound.body))
+	})
+	problems, err := newTestClient(ProviderOpenAI, newServer(t, mux).URL).CheckSettings(t.Context(), "gpt-5.4-nano", "gpt-nope-60244")
+	require.NoError(t, err)
+	assert.Equal(t, map[string]Category{"gpt-nope-60244": CategoryModelNotFound}, problems)
 }
 
 func TestOpenAIErrors(t *testing.T) {
@@ -235,11 +308,12 @@ func TestOpenAINonTextModels(t *testing.T) {
 	for _, model := range []string{
 		"text-embedding-3-small", "text-embedding-3-large", "tts-1", "tts-1-hd", "whisper-1", "dall-e-3", "gpt-image-1",
 		"sora-2", "omni-moderation-latest", "gpt-4o-transcribe", "gpt-4o-mini-transcribe", "gpt-4o-mini-tts",
-		"gpt-realtime", "gpt-4o-realtime-preview", "gpt-audio",
+		"gpt-realtime", "gpt-4o-realtime-preview", "gpt-audio", "gpt-live-1", "gpt-live-transcribe", "gpt-transcribe",
+		"gpt-realtime-whisper", "text-embedding-ada-002", "gpt-image-2.5-flare",
 	} {
 		assert.True(t, isOpenAINonTextModel(model), model)
 	}
-	for _, model := range []string{"gpt-6", "gpt-6-mini", "gpt-6-chat", "o5-mini", "ft:gpt-6:my-org::abc123", "ft:gpt-4o-mini:org:custom:id"} {
+	for _, model := range []string{"gpt-6", "gpt-6-mini", "gpt-6-chat", "gpt-6.2-sol", "gpt-5.4-nano", "gpt-4.1-mini", "o3", "chat-latest", "ft:gpt-6:my-org::abc123", "ft:gpt-4o-mini:org:custom:id"} {
 		assert.False(t, isOpenAINonTextModel(model), model)
 	}
 }

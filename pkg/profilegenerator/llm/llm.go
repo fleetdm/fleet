@@ -51,7 +51,7 @@ type Request struct {
 	// Effort is one of the Effort constants, or empty for the model's default.
 	Effort string
 	// DisableThinking turns thinking off where the model allows it. OpenAI does that with reasoning effort "none",
-	// so there it replaces Effort, unless the model rejects "none".
+	// or "minimal" on models without it, so there it replaces Effort unless the model rejects both.
 	DisableThinking bool
 	// MaxOutputTokens defaults to defaultMaxOutputTokens.
 	MaxOutputTokens int

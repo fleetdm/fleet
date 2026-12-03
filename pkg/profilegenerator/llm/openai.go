@@ -2,6 +2,8 @@ package llm
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -20,7 +22,7 @@ type openAIClient struct {
 var (
 	openAINonTextModelPrefixes = []string{
 		"text-embedding-", "tts-", "whisper-", "dall-e-", "gpt-image-", "chatgpt-image-", "sora-",
-		"omni-moderation-", "text-moderation-", "gpt-realtime", "gpt-audio",
+		"omni-moderation-", "text-moderation-", "gpt-realtime", "gpt-audio", "gpt-live",
 	}
 	openAINonTextModelInfixes = []string{"-realtime", "-transcribe", "-tts"}
 )
@@ -48,8 +50,10 @@ func isOpenAINonTextModel(model string) bool {
 var openAIReasoningSupport sync.Map // model ID -> openAIReasoningLimits
 
 type openAIReasoningLimits struct {
-	// noNone: the model rejects reasoning effort "none", the way thinking is turned off.
-	noNone bool
+	// noNone and noMinimal: the model rejects these reasoning efforts, the ways thinking is turned off or kept to
+	// a minimum.
+	noNone    bool
+	noMinimal bool
 	// noReasoning: the model rejects reasoning settings altogether.
 	noReasoning bool
 }
@@ -106,6 +110,7 @@ type openAIRequest struct {
 	Instructions    string `json:"instructions,omitempty"`
 	Input           string `json:"input"`
 	MaxOutputTokens int    `json:"max_output_tokens"`
+	PromptCacheKey  string `json:"prompt_cache_key,omitempty"`
 	// Always sent: OpenAI keeps responses by default.
 	Store     bool             `json:"store"`
 	Reasoning *openAIReasoning `json:"reasoning,omitempty"`
@@ -131,7 +136,8 @@ type openAIResponse struct {
 		InputTokens        int `json:"input_tokens"`
 		OutputTokens       int `json:"output_tokens"`
 		InputTokensDetails struct {
-			CachedTokens int `json:"cached_tokens"`
+			CachedTokens     int `json:"cached_tokens"`
+			CacheWriteTokens int `json:"cache_write_tokens"`
 		} `json:"input_tokens_details"`
 	} `json:"usage"`
 }
@@ -162,9 +168,15 @@ func (c *openAIClient) promptWithSupportedReasoning(ctx context.Context, req Req
 		if body.Reasoning == nil {
 			return nil, rejected.err
 		}
-		if body.Reasoning.Effort == "none" {
+		switch {
+		// The model takes no reasoning setting at all, rather than not this value.
+		case rejected.parameterUnsupported:
+			limits.noReasoning = true
+		case body.Reasoning.Effort == "none":
 			limits.noNone = true
-		} else {
+		case body.Reasoning.Effort == "minimal":
+			limits.noMinimal = true
+		default:
 			limits.noReasoning = true
 		}
 		openAIReasoningSupport.Store(req.Model, limits)
@@ -190,11 +202,19 @@ func (c *openAIClient) buildRequest(req Request, limits openAIReasoningLimits) o
 		MaxOutputTokens: maxTokens,
 		Store:           false,
 	}
+	// Models before GPT-5.6 only reuse a cached prefix for requests that share a key.
+	if req.CachedSystemPrompt != "" {
+		sum := sha256.Sum256([]byte(req.CachedSystemPrompt))
+		body.PromptCacheKey = "fleet-" + hex.EncodeToString(sum[:16])
+	}
 
-	// OpenAI turns thinking off with the lowest reasoning effort, "none", where the model has it.
+	// OpenAI turns thinking off with reasoning effort "none". Models without it, such as GPT-5, have "minimal".
 	effort := req.Effort
-	if req.DisableThinking && !limits.noNone {
+	switch {
+	case req.DisableThinking && !limits.noNone:
 		effort = "none"
+	case req.DisableThinking && !limits.noMinimal:
+		effort = "minimal"
 	}
 	if effort != "" && !limits.noReasoning {
 		body.Reasoning = &openAIReasoning{Effort: effort}
@@ -204,7 +224,8 @@ func (c *openAIClient) buildRequest(req Request, limits openAIReasoningLimits) o
 
 // openAIReasoningRejected is a request the model rejected for its reasoning setting.
 type openAIReasoningRejected struct {
-	err error
+	err                  error
+	parameterUnsupported bool
 }
 
 func (e *openAIReasoningRejected) Error() string { return e.err.Error() }
@@ -215,8 +236,8 @@ func (c *openAIClient) prompt(ctx context.Context, body openAIRequest) (*Respons
 		return nil, err
 	}
 	if resp.statusCode != http.StatusOK {
-		if resp.statusCode == http.StatusBadRequest && strings.HasPrefix(openAIErrorParam(resp), "reasoning") {
-			return nil, &openAIReasoningRejected{err: openAIError(resp)}
+		if body := parseOpenAIError(resp).Error; resp.statusCode == http.StatusBadRequest && strings.HasPrefix(body.Param, "reasoning") {
+			return nil, &openAIReasoningRejected{err: openAIError(resp), parameterUnsupported: body.Code == "unsupported_parameter"}
 		}
 		return nil, openAIError(resp)
 	}
@@ -251,9 +272,10 @@ func (c *openAIClient) prompt(ctx context.Context, body openAIRequest) (*Respons
 	return &Response{
 		JSON: parsed,
 		Usage: Usage{
-			InputTokens:     answer.Usage.InputTokens,
-			OutputTokens:    answer.Usage.OutputTokens,
-			CacheReadTokens: answer.Usage.InputTokensDetails.CachedTokens,
+			InputTokens:      answer.Usage.InputTokens,
+			OutputTokens:     answer.Usage.OutputTokens,
+			CacheReadTokens:  answer.Usage.InputTokensDetails.CachedTokens,
+			CacheWriteTokens: answer.Usage.InputTokensDetails.CacheWriteTokens,
 		},
 	}, nil
 }
@@ -271,10 +293,6 @@ func parseOpenAIError(resp *apiResponse) openAIErrorBody {
 	var body openAIErrorBody
 	_ = json.Unmarshal(resp.body, &body)
 	return body
-}
-
-func openAIErrorParam(resp *apiResponse) string {
-	return parseOpenAIError(resp).Error.Param
 }
 
 // No credits and every spend or usage cap: retrying doesn't help, and the admin fixes it with OpenAI.
