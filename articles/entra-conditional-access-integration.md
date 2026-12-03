@@ -18,7 +18,7 @@ To enforce conditional access, end users must be a member of a group called "Fle
 
 ## Step 2: Configure Fleet in Intune
 
-> For Windows, you can skip this step.
+> This step is required even if you only want conditional access on Windows hosts. Fleet connects macOS and Windows to Entra in one setup.
 
 Login to [Intune](https://intune.microsoft.com), and follow [this Microsoft guide](https://learn.microsoft.com/en-us/intune/intune-service/protect/device-compliance-partners#add-a-compliance-partner-to-intune) to add Fleet as compliance partner in Intune.
 
@@ -181,9 +181,12 @@ The `AppAllowList` entry lets fleetd ask Entra for a token that proves the host'
 
 Next, add policies in Fleet that will determine whether a device is marked as "compliant" or "not compliant" in Entra.
 
-Head to **Policies > Automations > Conditional access**.
-1. Make sure the feature is enabled for the fleet.
-2. Select the policies you want enforce conditional access with.
+Head to **Policies** and select the fleet that you want to enable conditional access for.
+
+1. Click **Manage automations**, turn on **Conditional access**, and click **Save**.
+2. For each policy you want to enforce conditional access with, click its **Automation** column, select **Conditional access** from the **Automation** dropdown, and click **Save**.
+
+To enforce conditional access only on Windows hosts, select only Windows policies. To enforce it only on macOS hosts, select only macOS policies.
 
 ## Step 6: Add Entra policies
 
@@ -202,6 +205,15 @@ If Fleet can't connect to Entra:
 2. Have an Entra admin who is also a Fleet admin sign in to Fleet, select **Connect**, and approve the permissions in the same session. Don't send Microsoft's consent link to someone else. Fleet creates a new link each time, and only the newest one works.
 
 To see the underlying error, check the Fleet server logs for `setup is not done`, or the `setup_error` field in the `POST /api/latest/fleet/conditional-access/microsoft/confirm` response. If it keeps failing, [reach out to support](https://fleetdm.com/support).
+
+### Fleet doesn't report a Mac's compliance to Intune
+
+Fleet reports a Mac's compliance only after fleetd sends the Mac's Entra device ID. Check that:
+
+- The Mac has fleetd 1.64.0 or later.
+- The Platform SSO profile from [step 4](#step-4-deploy-company-portal-and-the-platform-sso-configuration-profile) allows `com.fleetdm.orbit` in `AppAllowList`.
+- The end user is signed in to Platform SSO.
+- No other host in Fleet has the same Entra device ID. An Entra device ID can belong to only one host. If you re-enrolled the device as a new host, delete the old host in Fleet.
 
 ## Disable
 

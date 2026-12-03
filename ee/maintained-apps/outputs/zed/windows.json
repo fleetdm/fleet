@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "1.29.3",
+      "version": "1.31.0",
       "queries": {
         "exists": "SELECT 1 FROM programs WHERE name = 'Zed' AND publisher = 'Zed Industries';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'Zed' AND publisher = 'Zed Industries' AND version_compare(version, '1.29.3') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'Zed' AND publisher = 'Zed Industries' AND version_compare(version, '1.31.0') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'zed.exe');"
       },
-      "installer_url": "https://github.com/zed-industries/zed/releases/download/v1.29.3/Zed-x86_64.exe",
+      "installer_url": "https://github.com/zed-industries/zed/releases/download/v1.31.0/Zed-x86_64.exe",
       "install_script_ref": "acef6243",
       "uninstall_script_ref": "0cb35e5d",
-      "sha256": "f857495c6cdc4d74fb9bcda9ff5a23aebe1cc88e7aa10af13cfde5f45232b554",
+      "sha256": "03292dedf0ab8be2e83d5bac0b19a2f17efef2c6df025ec2b741d0cb166aa473",
       "default_categories": [
         "Developer tools"
       ]

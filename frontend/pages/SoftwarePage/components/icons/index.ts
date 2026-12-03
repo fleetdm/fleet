@@ -110,6 +110,7 @@ import Atext from "./png/Atext.png";
 import Audacity from "./png/Audacity.png";
 import AudioHijack from "./png/AudioHijack.png";
 import Audiveris from "./png/Audiveris.png";
+import AutoHotkey from "./png/AutoHotkey.png";
 import Autopsy from "./png/Autopsy.png";
 import AvastSecureBrowser from "./png/AvastSecureBrowser.png";
 import AviatrixVpnClient from "./png/AviatrixVpnClient.png";
@@ -129,6 +130,7 @@ import Badgeify from "./png/Badgeify.png";
 import BalenaEtcher from "./png/BalenaEtcher.png";
 import BalsamiqWireframes from "./png/BalsamiqWireframes.png";
 import BambuStudio from "./png/BambuStudio.png";
+import Bandicam from "./png/Bandicam.png";
 import Bandiview from "./png/Bandiview.png";
 import Bartender from "./png/Bartender.png";
 import Batfi from "./png/Batfi.png";
@@ -187,6 +189,8 @@ import Captain from "./png/Captain.png";
 import Capto from "./png/Capto.png";
 import CarbonCopyCloner from "./png/CarbonCopyCloner.png";
 import Cardhop from "./png/Cardhop.png";
+import CatoClient from "./png/CatoClient.png";
+import CatoEnterpriseBrowser from "./png/CatoEnterpriseBrowser.png";
 import Cavalry from "./png/Cavalry.png";
 import CertifyTheWeb from "./png/CertifyTheWeb.png";
 import Chalk from "./png/Chalk.png";
@@ -450,6 +454,7 @@ import GitHubDesktop from "./png/GitHubDesktop.png";
 import Gitify from "./png/Gitify.png";
 import GitKraken from "./png/GitKraken.png";
 import GitupApp from "./png/GitupApp.png";
+import Glean from "./png/Glean.png";
 import Glyphs from "./png/Glyphs.png";
 import Gnupg from "./png/Gnupg.png";
 import Go2Shell from "./png/Go2Shell.png";
@@ -487,6 +492,7 @@ import HarmonySase from "./png/HarmonySase.png";
 import Hazel from "./png/Hazel.png";
 import Hazeover from "./png/Hazeover.png";
 import Heidisql from "./png/Heidisql.png";
+import Herdr from "./png/Herdr.png";
 import HexFiend from "./png/HexFiend.png";
 import HeyDesktop from "./png/HeyDesktop.png";
 import Hiddenbar from "./png/Hiddenbar.png";
@@ -497,6 +503,7 @@ import HiveApp from "./png/HiveApp.png";
 import HomeAssistant from "./png/HomeAssistant.png";
 import Homebrew from "./png/Homebrew.png";
 import Homerow from "./png/Homerow.png";
+import Hoppscotch from "./png/Hoppscotch.png";
 import Hot from "./png/Hot.png";
 import Houdahspot from "./png/Houdahspot.png";
 import HpEasyAdmin from "./png/HpEasyAdmin.png";
@@ -551,6 +558,7 @@ import Joplin from "./png/Joplin.png";
 import JordanbairdIce from "./png/JordanbairdIce.png";
 import JuliaApp from "./png/JuliaApp.png";
 import JumpDesktop from "./png/JumpDesktop.png";
+import K6 from "./png/K6.png";
 import Kaleidoscope from "./png/Kaleidoscope.png";
 import Kap from "./png/Kap.png";
 import Kdenlive from "./png/Kdenlive.png";
@@ -586,6 +594,7 @@ import LenovoDockManager from "./png/LenovoDockManager.png";
 import LenovoSuhelper from "./png/LenovoSuhelper.png";
 import LenovoSystemUpdate from "./png/LenovoSystemUpdate.png";
 import Lens from "./png/Lens.png";
+import LevelScreenRecorder from "./png/LevelScreenRecorder.png";
 import LibreOffice from "./png/LibreOffice.png";
 import Lightburn from "./png/Lightburn.png";
 import Linear from "./png/Linear.png";
@@ -651,6 +660,7 @@ import MerlinProject from "./png/MerlinProject.png";
 import Microsoft365Copilot from "./png/Microsoft365Copilot.png";
 import MicrosoftAutoUpdate from "./png/MicrosoftAutoUpdate.png";
 import MicrosoftAzureStorageExplorer from "./png/MicrosoftAzureStorageExplorer.png";
+import MicrosoftCopilot from "./png/MicrosoftCopilot.png";
 import MicrosoftDefender from "./png/MicrosoftDefender.png";
 import MicrosoftDotnetRuntime from "./png/MicrosoftDotnetRuntime.png";
 import MicrosoftEdge from "./png/MicrosoftEdge.png";
@@ -800,10 +810,12 @@ import PlexMediaServer from "./png/PlexMediaServer.png";
 import PlisteditPro from "./png/PlisteditPro.png";
 import Plugdata from "./png/Plugdata.png";
 import PodmanDesktop from "./png/PodmanDesktop.png";
+import PolyStudio from "./png/PolyStudio.png";
 import Popchar from "./png/Popchar.png";
 import Popclip from "./png/Popclip.png";
 import Popsql from "./png/Popsql.png";
 import Portfolioperformance from "./png/Portfolioperformance.png";
+import Positron from "./png/Positron.png";
 import PostgresApp from "./png/PostgresApp.png";
 import Postgresql15 from "./png/Postgresql15.png";
 import Postgresql16 from "./png/Postgresql16.png";
@@ -1276,6 +1288,7 @@ export const SOFTWARE_NAME_TO_ICON_MAP = {
   audacity: Audacity,
   "audio hijack": AudioHijack,
   audiveris: Audiveris,
+  autohotkey: AutoHotkey,
   autopsy: Autopsy,
   avast: AvastSecureBrowser,
   "aviatrix vpn client": AviatrixVpnClient,
@@ -1297,6 +1310,7 @@ export const SOFTWARE_NAME_TO_ICON_MAP = {
   balenaetcher: BalenaEtcher,
   "balsamiq wireframes": BalsamiqWireframes,
   "bambu studio": BambuStudio,
+  bandicam: Bandicam,
   bandiview: Bandiview,
   bartender: Bartender,
   batfi: Batfi,
@@ -1358,6 +1372,9 @@ export const SOFTWARE_NAME_TO_ICON_MAP = {
   capto: Capto,
   "carbon copy cloner": CarbonCopyCloner,
   cardhop: Cardhop,
+  "cato browser": CatoEnterpriseBrowser,
+  "cato client": CatoClient,
+  "cato enterprise browser": CatoEnterpriseBrowser,
   cavalry: Cavalry,
   "certify the web": CertifyTheWeb,
   chalk: Chalk,
@@ -1470,6 +1487,7 @@ export const SOFTWARE_NAME_TO_ICON_MAP = {
   descript: Descript,
   deskpad: Deskpad,
   desktime: Desktime,
+  devin: DevinDesktop,
   "devin desktop": DevinDesktop,
   devknife: Devknife,
   "devolutions launcher": DevolutionsLauncher,
@@ -1630,6 +1648,7 @@ export const SOFTWARE_NAME_TO_ICON_MAP = {
   gitify: Gitify,
   gitkraken: GitKraken,
   gitup: GitupApp,
+  glean: Glean,
   glyphs: Glyphs,
   "gnu privacy guard": Gnupg,
   go: Go,
@@ -1663,6 +1682,7 @@ export const SOFTWARE_NAME_TO_ICON_MAP = {
   grepwin: Grepwin,
   grids: Grids,
   "grok bot": GrokBot,
+  "grok build": Cursor,
   "groove omnidialer": GrooveOmniDialer,
   hammerspoon: Hammerspoon,
   handbrake: HandbrakeApp,
@@ -1671,6 +1691,7 @@ export const SOFTWARE_NAME_TO_ICON_MAP = {
   hazel: Hazel,
   hazeover: Hazeover,
   heidisql: Heidisql,
+  herdr: Herdr,
   "hex fiend": HexFiend,
   hey: HeyDesktop,
   "hidden bar": Hiddenbar,
@@ -1681,6 +1702,7 @@ export const SOFTWARE_NAME_TO_ICON_MAP = {
   "home assistant": HomeAssistant,
   homebrew: Homebrew,
   homerow: Homerow,
+  hoppscotch: Hoppscotch,
   hot: Hot,
   houdahspot: Houdahspot,
   "hp easy admin": HpEasyAdmin,
@@ -1737,6 +1759,7 @@ export const SOFTWARE_NAME_TO_ICON_MAP = {
   joplin: Joplin,
   julia: JuliaApp,
   "jump desktop": JumpDesktop,
+  k6: K6,
   kaleidoscope: Kaleidoscope,
   kap: Kap,
   kdenlive: Kdenlive,
@@ -1772,6 +1795,7 @@ export const SOFTWARE_NAME_TO_ICON_MAP = {
   "lenovo suhelper": LenovoSuhelper,
   "lenovo system update": LenovoSystemUpdate,
   lens: Lens,
+  "level screen recorder": LevelScreenRecorder,
   libreoffice: LibreOffice,
   lightburn: Lightburn,
   linear: Linear,
@@ -1840,6 +1864,7 @@ export const SOFTWARE_NAME_TO_ICON_MAP = {
   "microsoft auto update": MicrosoftAutoUpdate,
   "microsoft autoupdate": MicrosoftAutoUpdate,
   "microsoft azure storage explorer": MicrosoftAzureStorageExplorer,
+  "microsoft copilot": MicrosoftCopilot,
   "microsoft defender": MicrosoftDefender,
   "microsoft edge": Edge,
   "microsoft excel": Excel,
@@ -2003,10 +2028,12 @@ export const SOFTWARE_NAME_TO_ICON_MAP = {
   "plistedit pro": PlisteditPro,
   plugdata: Plugdata,
   "podman desktop": PodmanDesktop,
+  "poly studio": PolyStudio,
   "popchar x": Popchar,
   popclip: Popclip,
   popsql: Popsql,
   "portfolio performance": Portfolioperformance,
+  positron: Positron,
   postgres: PostgresApp,
   "postgresql 15": Postgresql15,
   "postgresql 16": Postgresql16,
@@ -2400,6 +2427,8 @@ export const PLATFORM_NAME_TO_ICON_MAP = {
   chrome: ChromeOS,
   ios: iOS,
   ipados: iPadOS,
+  // TODO: swap for a dedicated tvOS glyph when design provides one.
+  tvos: MacOS,
   android: AndroidOS,
 } as const;
 
@@ -2418,6 +2447,7 @@ export const SOFTWARE_SOURCE_TO_ICON_MAP = {
   apps: MacOS,
   ios_apps: MacOS,
   ipados_apps: MacOS,
+  tvos_apps: MacOS,
   programs: WindowsOS,
   android_apps: AndroidOS,
   chrome_extensions: Extension,

@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strconv"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -17,6 +18,7 @@ import (
 	"github.com/fleetdm/fleet/v4/server/dev_mode"
 	"github.com/fleetdm/fleet/v4/server/fleet"
 	"github.com/fleetdm/fleet/v4/server/mdm/apple/mobileconfig"
+	"github.com/fleetdm/fleet/v4/server/mdm/microsoft/syncml"
 	"github.com/fleetdm/fleet/v4/server/test"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -114,6 +116,14 @@ func (s *integrationMDMTestSuite) TestAutofillConfigProfiles() {
 		require.Len(t, body.Errors, 1)
 		assert.Equal(t, field, body.Errors[0]["name"])
 		assert.Contains(t, body.Errors[0]["reason"], reasonContains)
+	}
+	requireContentErrorWithout := func(t *testing.T, params map[string]any, reasonExcludes string) {
+		t.Helper()
+		resp := s.Do("POST", "/api/latest/fleet/autofill/configuration_profile/content", params, http.StatusUnprocessableEntity)
+		var body autofillErrorBody
+		require.NoError(t, json.NewDecoder(resp.Body).Decode(&body))
+		require.Len(t, body.Errors, 1)
+		assert.NotContains(t, body.Errors[0]["reason"], reasonExcludes)
 	}
 
 	team, err := s.ds.NewTeam(ctx, &fleet.Team{Name: t.Name()})
@@ -224,6 +234,29 @@ func (s *integrationMDMTestSuite) TestAutofillConfigProfiles() {
 		mu.Lock()
 		assert.Equal(t, map[string]any{"naturalLanguageInstructions": "Turn off AirDrop", "platform": "apple", "fleetLicenseKey": "integration-license-key"}, lastRequest)
 		assert.Empty(t, lastAuthorization)
+		mu.Unlock()
+
+		// Its limit is relayed the same way, with fleetdm.com's number for a license.
+		setGenerationResponse(t, http.StatusTooManyRequests, `{"error": "generationLimitReached", "resetsAt": "`+time.Now().Add(time.Hour).UTC().Format(time.RFC3339)+`", "limit": 300}`)
+		for _, path := range []string{"/api/latest/fleet/autofill/configuration_profile/content", "/api/latest/fleet/autofill/configuration_profile/name_description"} {
+			req, err := http.NewRequestWithContext(ctx, http.MethodPost, premiumServer.URL+path, bytes.NewReader(reqBody))
+			require.NoError(t, err)
+			req.Header.Set("Authorization", "Bearer "+s.token)
+			limitResp, err := http.DefaultClient.Do(req)
+			require.NoError(t, err)
+			var body struct {
+				autofillErrorBody
+				Limit int `json:"limit"`
+			}
+			require.NoError(t, json.NewDecoder(limitResp.Body).Decode(&body))
+			limitResp.Body.Close()
+			assert.Equal(t, http.StatusTooManyRequests, limitResp.StatusCode, path)
+			assert.NotEmpty(t, limitResp.Header.Get("Retry-After"), path)
+			assert.Equal(t, []map[string]string{{"name": "base", "reason": fleet.AutofillConfigProfileLimitReachedReason}}, body.Errors, path)
+			assert.Equal(t, 300, body.Limit, path)
+		}
+		mu.Lock()
+		assert.Equal(t, "integration-license-key", lastRequest["fleetLicenseKey"])
 		mu.Unlock()
 	})
 
@@ -403,8 +436,16 @@ func (s *integrationMDMTestSuite) TestAutofillConfigProfiles() {
 	<key>PayloadUUID</key><string>3B2C3D4E-5F60-4718-8293-A4B5C6D7E8F9</string>
 	<key>PayloadVersion</key><integer>1</integer>
 </dict></plist>`, mobileconfig.FleetFileVaultPayloadType))
+		// The upload's "Couldn't add." is dropped, since the builder hasn't added anything.
 		requireContentError(t, map[string]any{"natural_language_instructions": "Turn on FileVault", "platform": "apple"},
-			"natural_language_instructions", mobileconfig.DiskEncryptionProfileRestrictionErrMsg)
+			"natural_language_instructions", strings.TrimPrefix(mobileconfig.DiskEncryptionProfileRestrictionErrMsg, "Couldn't add. "))
+		requireContentErrorWithout(t, map[string]any{"natural_language_instructions": "Turn on FileVault", "platform": "apple"}, "Couldn't add")
+
+		// BitLocker is reserved the same way on Windows.
+		generate("csp", `<Replace><Item><Meta><Format xmlns="syncml:metinf">int</Format></Meta><Target><LocURI>./Device/Vendor/MSFT/BitLocker/RequireDeviceEncryption</LocURI></Target><Data>1</Data></Item></Replace>`)
+		requireContentError(t, map[string]any{"natural_language_instructions": "Require BitLocker", "platform": "windows"},
+			"natural_language_instructions", strings.TrimPrefix(syncml.DiskEncryptionProfileRestrictionErrMsg, "Couldn't add. "))
+		requireContentErrorWithout(t, map[string]any{"natural_language_instructions": "Require BitLocker", "platform": "windows"}, "Couldn't add")
 
 		// OS updates configured on one fleet: the same declaration passes for the other fleet and fails for this one.
 		// Compared across two fleets rather than against Unassigned, whose OS updates other tests in the suite set.
@@ -418,11 +459,12 @@ func (s *integrationMDMTestSuite) TestAutofillConfigProfiles() {
 			"natural_language_instructions": "Update Macs to 26.1", "platform": "apple", "fleet_id": otherTeam.ID,
 		}, http.StatusOK)
 		requireContentError(t, map[string]any{"natural_language_instructions": "Update Macs to 26.1", "platform": "apple", "fleet_id": team.ID},
-			"natural_language_instructions", fleet.OSUpdatesAlreadyConfiguredErrorMessage)
+			"natural_language_instructions", strings.TrimPrefix(fleet.OSUpdatesAlreadyConfiguredErrorMessage, "Couldn't add profile. "))
+		requireContentErrorWithout(t, map[string]any{"natural_language_instructions": "Update Macs to 26.1", "platform": "apple", "fleet_id": team.ID}, "Couldn't add")
 
 		generate("csp", `<Replace><Item><Meta><Format xmlns="syncml:metinf">int</Format></Meta><Target><LocURI>./Device/Vendor/MSFT/Policy/Config/Update/DeferFeatureUpdatesPeriodInDays</LocURI></Target><Data>90</Data></Item></Replace>`)
 		requireContentError(t, map[string]any{"natural_language_instructions": "Defer feature updates by 90 days", "platform": "windows", "fleet_id": team.ID},
-			"natural_language_instructions", fleet.OSUpdatesAlreadyConfiguredErrorMessage)
+			"natural_language_instructions", strings.TrimPrefix(fleet.OSUpdatesAlreadyConfiguredErrorMessage, "Couldn't add profile. "))
 
 		// A declaration can't reference an asset that doesn't exist.
 		generate("ddm", `{"Type": "com.apple.configuration.account.caldav", "Identifier": "com.example.caldav", "Payload": {"HostName": "cal.example.com", "AuthenticationCredentialsAssetReference": "com.example.missing-asset"}}`)
@@ -515,7 +557,7 @@ func (s *integrationMDMTestSuite) TestAutofillConfigProfiles() {
 
 	t.Run("fleetdm.com's limit is a 429 with Retry-After on both endpoints", func(t *testing.T) {
 		resetsAt := time.Now().Add(72 * time.Hour).UTC().Truncate(time.Second)
-		setGenerationResponse(t, http.StatusTooManyRequests, `{"error": "generationLimitReached", "resetsAt": "`+resetsAt.Format(time.RFC3339)+`"}`)
+		setGenerationResponse(t, http.StatusTooManyRequests, `{"error": "generationLimitReached", "resetsAt": "`+resetsAt.Format(time.RFC3339)+`", "limit": 15}`)
 
 		for path, message := range map[string]string{
 			"/api/latest/fleet/autofill/configuration_profile/content":          fleet.AutofillConfigProfileContentErrorMessage,
@@ -525,11 +567,22 @@ func (s *integrationMDMTestSuite) TestAutofillConfigProfiles() {
 			retryAfter, err := strconv.Atoi(resp.Header.Get("Retry-After"))
 			require.NoError(t, err, "Retry-After is a number of seconds")
 			assert.InDelta(t, 72*60*60, retryAfter, 10)
-			var body autofillErrorBody
+			var body struct {
+				autofillErrorBody
+				Limit int `json:"limit"`
+			}
 			require.NoError(t, json.NewDecoder(resp.Body).Decode(&body))
 			assert.Equal(t, message, body.Message)
 			assert.Equal(t, []map[string]string{{"name": "base", "reason": fleet.AutofillConfigProfileLimitReachedReason}}, body.Errors)
+			assert.Equal(t, 15, body.Limit)
 		}
+
+		// Other errors keep the plain envelope.
+		setGenerationResponse(t, http.StatusBadRequest, `{"error": "couldNotGenerateProfile", "reason": "Platform SSO isn't supported yet."}`)
+		resp := s.Do("POST", "/api/latest/fleet/autofill/configuration_profile/content", map[string]any{"natural_language_instructions": "Turn off AirDrop", "platform": "apple"}, http.StatusUnprocessableEntity)
+		var raw map[string]any
+		require.NoError(t, json.NewDecoder(resp.Body).Decode(&raw))
+		assert.NotContains(t, raw, "limit")
 	})
 
 	t.Run("a rejected secret is unavailable and doesn't register again", func(t *testing.T) {

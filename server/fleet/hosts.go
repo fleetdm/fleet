@@ -325,6 +325,9 @@ type HostListOptions struct {
 	// DEPAssignProfileResponseFilter filters hosts by their exact DEP profile
 	// assignment response value (SUCCESS, FAILED, THROTTLED, NOT_ACCESSIBLE).
 	DEPAssignProfileResponseFilter *DEPAssignProfileResponseStatus
+
+	// SelectFields, when set, loads only these Host db fields (see HostCSVColumnFields).
+	SelectFields []string
 }
 
 // TODO(Sarah): Are we missing any filters here? Should all MDM filters be included?
@@ -1454,7 +1457,7 @@ func mustParseNeverTimestamp() time.Time {
 //
 // NOTE: As of Fleet 4.15 StatusMIA is deprecated and will be removed in Fleet 5.0
 func (h *Host) Status(now time.Time) HostStatus {
-	if IsMobilePlatform(h.Platform) {
+	if IsMobilePlatform(h.Platform) || IsAppleTVPlatform(h.Platform) {
 		return h.mobileStatus(now)
 	}
 
@@ -1537,7 +1540,7 @@ func (h *Host) SupportsOsquery() bool {
 
 // PlatformSupportsOsquery returns whether osquery is supported on this platform.
 func PlatformSupportsOsquery(platform string) bool {
-	return platform != "ios" && platform != "ipados" && platform != "android"
+	return platform != "ios" && platform != "ipados" && platform != "tvos" && platform != "android"
 }
 
 // HostLinuxOSs are the possible linux values for Host.Platform.
@@ -1572,6 +1575,7 @@ var HostLinuxOSs = []string{
 	"cachyos",
 	"omarchy",
 	"amd-ryzen-ai-developer-platform",
+	"chainguard",
 }
 
 // HostNeitherDebNorRpmPackageOSs are the list of known Linux platforms that support neither DEB nor RPM packages
@@ -1588,6 +1592,7 @@ var HostNeitherDebNorRpmPackageOSs = map[string]struct{}{
 	"coreos":      {},
 	"cachyos":     {},
 	"omarchy":     {},
+	"chainguard":  {},
 }
 
 // HostDebPackageOSs are the list of known Linux platforms that support DEB packages
@@ -1621,7 +1626,7 @@ func IsLinux(hostPlatform string) bool {
 }
 
 func IsApplePlatform(hostPlatform string) bool {
-	return hostPlatform == "darwin" || hostPlatform == "ios" || hostPlatform == "ipados"
+	return hostPlatform == "darwin" || IsAppleMDMOnlyPlatform(hostPlatform)
 }
 
 func IsMacOSPlatform(hostPlatform string) bool {
@@ -1631,6 +1636,16 @@ func IsMacOSPlatform(hostPlatform string) bool {
 // Return true if the platform is either iOS or iPadOS
 func IsAppleMobilePlatform(hostPlatform string) bool {
 	return hostPlatform == "ios" || hostPlatform == "ipados"
+}
+
+func IsAppleTVPlatform(hostPlatform string) bool {
+	return hostPlatform == "tvos"
+}
+
+// IsAppleMDMOnlyPlatform reports whether Fleet manages the platform exclusively over MDM (no osquery/fleetd).
+// IsAppleMobilePlatform stays narrow for what Apple TV lacks: passcodes, lost mode, location and battery.
+func IsAppleMDMOnlyPlatform(hostPlatform string) bool {
+	return IsAppleMobilePlatform(hostPlatform) || IsAppleTVPlatform(hostPlatform)
 }
 
 func IsAndroidPlatform(hostPlatform string) bool {
@@ -1672,6 +1687,7 @@ func PlatformFromHost(hostPlatform string) string {
 		hostPlatform == "chrome",
 		hostPlatform == "ios",
 		hostPlatform == "ipados",
+		hostPlatform == "tvos",
 		hostPlatform == "android":
 		return hostPlatform
 	default:

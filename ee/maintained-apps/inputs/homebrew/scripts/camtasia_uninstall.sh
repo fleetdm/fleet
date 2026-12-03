@@ -88,7 +88,7 @@ trash() {
   fi
 }
 
-sudo rm -rf "$APPDIR/Camtasia.app"
+rm -rf "$APPDIR/Camtasia.app"
 trash "$LOGGED_IN_USER" '/Users/Shared/TechSmith/Camtasia'
 trash "$LOGGED_IN_USER" '~/Library/Application Support/com.apple.sharedfilelist/com.apple.LSSharedFileList.ApplicationRecentDocuments/com.techsmith.camtasia26.sfl*'
 trash "$LOGGED_IN_USER" '~/Library/Application Support/com.apple.sharedfilelist/com.apple.LSSharedFileList.ApplicationRecentDocuments/com.techsmith.camtasia2026.sfl*'

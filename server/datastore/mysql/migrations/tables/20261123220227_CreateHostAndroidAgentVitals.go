@@ -7,7 +7,7 @@ import (
 )
 
 func init() {
-	MigrationClient.AddMigration(Up_20261123220227, Down_20261123220227)
+	MigrationClient.AddMigration("Create the table for vitals the Fleet Android agent reports", Up_20261123220227, Down_20261123220227)
 }
 
 func Up_20261123220227(tx *sql.Tx) error {

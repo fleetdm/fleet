@@ -71,14 +71,14 @@ func installScriptForApp(app inputApp, cask *brewCask) (string, error) {
 				appPath := shellDoubleQuoteEscape(appItem.String)
 				appBases = append(appBases, shellDoubleQuoteEscape(path.Base(appItem.String)))
 				sb.Writef(`if [ -d "$APPDIR/%[1]s" ]; then
-	sudo mv "$APPDIR/%[1]s" "$TMPDIR/%[1]s.bkp" || exit $?
+	mv "$APPDIR/%[1]s" "$TMPDIR/%[1]s.bkp" || exit $?
 fi`, appPath)
-				sb.Writef(`if ! sudo cp -R "$TMPDIR/%[1]s" "$APPDIR"; then
+				sb.Writef(`if ! cp -R "$TMPDIR/%[1]s" "$APPDIR"; then
 	# remove the partial copy so a failed install isn't inventoried as the new
 	# version, then restore the previous version if there was one
-	sudo rm -rf "$APPDIR/%[1]s"
+	rm -rf "$APPDIR/%[1]s"
 	if [ -d "$TMPDIR/%[1]s.bkp" ]; then
-		sudo mv "$TMPDIR/%[1]s.bkp" "$APPDIR/%[1]s"
+		mv "$TMPDIR/%[1]s.bkp" "$APPDIR/%[1]s"
 	fi
 	exit 1
 fi`, appPath)
@@ -166,7 +166,7 @@ func uninstallScriptForApp(app inputApp, cask *brewCask) string {
 			}
 			quitAppBeforeRemoval(sb, app.UniqueIdentifier, &appStopped)
 			// Remove all collected app paths. appPath is cask-controlled and lands
-			// inside a double-quoted `sudo rm -rf` argument, so escape it to stop
+			// inside a double-quoted `rm -rf` argument, so escape it to stop
 			// $(...)/backtick command substitution.
 			for _, appPath := range appPathsToRemove {
 				sb.RemoveFile(fmt.Sprintf(`"$APPDIR/%s"`, shellDoubleQuoteEscape(appPath)))
@@ -416,7 +416,9 @@ func processScript(script optjson.StringOr[map[string]any], sb *scriptBuilder, a
 		}
 
 		// fleetd runs the script as root, so this runs as root with or without
-		// sudo and doesn't depend on anyone being logged in.
+		// sudo and doesn't depend on anyone being logged in. sudo stays because
+		// this is the vendor's own tool, which Homebrew runs under sudo and may
+		// read sudo's environment (SUDO_USER and friends).
 		if needsSudo {
 			cmd = "sudo " + cmd
 		}
@@ -716,20 +718,17 @@ func (s *scriptBuilder) Extract(format string) {
 	switch format {
 	case "dmg":
 		s.Write("# extract contents")
-		// Pipe yes into hdiutil to auto-accept license agreements on licensed DMGs (Homebrew
-		// behavior). Harmless when the DMG has no license prompt.
+		s.AddFunction("attach_dmg", attachDmgFunc)
+		s.AddFunction("detach_dmg", detachDmgFunc)
 		// A partial copy would otherwise be installed over the working app, so stop
 		// before the existing app is backed up or replaced.
-		// A busy volume ("Resource busy") would stay attached after the DMG is deleted,
-		// holding its disk space until a restart, so retry once and then force it.
-		detach := `hdiutil detach "$MOUNT_POINT" || { sleep 2; hdiutil detach "$MOUNT_POINT"; } || hdiutil detach -force "$MOUNT_POINT" || true`
 		s.Write(`MOUNT_POINT=$(mktemp -d /tmp/dmg_mount_XXXXXX)
-yes | hdiutil attach -plist -nobrowse -readonly -mountpoint "$MOUNT_POINT" "$INSTALLER_PATH" || exit 1
-if ! sudo cp -R "$MOUNT_POINT"/* "$TMPDIR"; then
-	` + detach + `
+attach_dmg "$INSTALLER_PATH" "$MOUNT_POINT" || exit 1
+if ! cp -R "$MOUNT_POINT"/* "$TMPDIR"; then
+	detach_dmg "$MOUNT_POINT"
 	exit 1
 fi
-` + detach)
+detach_dmg "$MOUNT_POINT"`)
 
 	case "zip":
 		s.Write("# extract contents")
@@ -741,10 +740,9 @@ fi
 	}
 }
 
-// RemoveFile writes a command to remove a file or directory with sudo
-// privileges.
+// RemoveFile writes a command to remove a file or directory.
 func (s *scriptBuilder) RemoveFile(file string) {
-	s.Writef(`sudo rm -rf %s`, file)
+	s.Writef(`rm -rf %s`, file)
 }
 
 // InstallPkg writes a command to install a package using the macOS `installer` utility.
@@ -759,7 +757,7 @@ func (s *scriptBuilder) InstallPkg(pkg string, choices ...[]brewPkgConfig) error
 	// argument; escape it so command substitution can't survive.
 	pkg = shellDoubleQuoteEscape(pkg)
 	if len(choices) == 0 {
-		s.Writef(`sudo installer -pkg "$TMPDIR/%s" -target / || exit $?`, pkg)
+		s.Writef(`installer -pkg "$TMPDIR/%s" -target / || exit $?`, pkg)
 		return nil
 	}
 
@@ -783,7 +781,7 @@ cat << EOF > "$CHOICE_XML"
 %s
 EOF
 
-sudo installer -pkg "$TMPDIR/%s" -target / -applyChoiceChangesXML "$CHOICE_XML" || exit $?
+installer -pkg "$TMPDIR/%s" -target / -applyChoiceChangesXML "$CHOICE_XML" || exit $?
 `, xml, pkg)
 	} else {
 		s.Writef(`
@@ -791,7 +789,7 @@ CHOICE_XML=$(mktemp /tmp/choice_xml_XXX)
 
 printf '%%s\n' %s > "$CHOICE_XML"
 
-sudo installer -pkg "$TMPDIR/%s" -target / -applyChoiceChangesXML "$CHOICE_XML" || exit $?
+installer -pkg "$TMPDIR/%s" -target / -applyChoiceChangesXML "$CHOICE_XML" || exit $?
 `, shellSingleQuote(xml), pkg)
 	}
 
@@ -877,7 +875,7 @@ const removeLaunchctlServiceFunc = `remove_launchctl_service() {
   local booleans=("true" "false")
   local plist_status
   local paths
-  local should_sudo
+  local system_pass
 
   echo "Removing launchctl service ${service}"
 
@@ -919,8 +917,8 @@ const removeLaunchctlServiceFunc = `remove_launchctl_service() {
 
   local service_label
   for service_label in "${services[@]}"; do
-    for should_sudo in "${booleans[@]}"; do
-      if [[ $should_sudo == "false" && -n "$console_uid" ]]; then
+    for system_pass in "${booleans[@]}"; do
+      if [[ $system_pass == "false" && -n "$console_uid" ]]; then
         if launchctl print "gui/${console_uid}/${service_label}" &>/dev/null; then
           launchctl bootout "gui/${console_uid}/${service_label}"
           sleep 1
@@ -929,11 +927,7 @@ const removeLaunchctlServiceFunc = `remove_launchctl_service() {
         plist_status=$(launchctl list "${service_label}" 2>/dev/null)
 
         if [[ $plist_status == \{* ]]; then
-          if [[ $should_sudo == "true" ]]; then
-            sudo launchctl remove "${service_label}"
-          else
-            launchctl remove "${service_label}"
-          fi
+          launchctl remove "${service_label}"
           sleep 1
         fi
       fi
@@ -943,8 +937,8 @@ const removeLaunchctlServiceFunc = `remove_launchctl_service() {
         "/Library/LaunchDaemons/${service_label}.plist"
       )
 
-      # if not using sudo, prepend the home directory to the paths
-      if [[ $should_sudo == "false" ]]; then
+      # the user pass looks under the home directory
+      if [[ $system_pass == "false" ]]; then
         local user_home="${HOME}"
         if [[ -n "$console_uid" ]]; then
           user_home="/Users/${console_user}"
@@ -956,15 +950,47 @@ const removeLaunchctlServiceFunc = `remove_launchctl_service() {
 
       for path in "${paths[@]}"; do
         if [[ -e "$path" ]]; then
-          if [[ $should_sudo == "true" ]]; then
-            sudo rm -f -- "$path"
-          else
-            rm -f -- "$path"
-          fi
+          rm -f -- "$path"
         fi
       done
     done
   done
+}`
+
+// attachDmgFunc mounts a dmg read-only, hidden from Finder, at the given mount
+// point. hdiutil attach prints a deprecation warning on macOS 27, so 27.2 and
+// later use diskutil image. Earlier releases keep hdiutil, as in Homebrew:
+// before 27.2, diskutil image ignores standard input and blocks on a GUI prompt
+// for an image with a software license agreement. yes accepts that agreement,
+// which otherwise cancels the attach. yes dies of SIGPIPE once the attach
+// exits, so its status is dropped: under pipefail it would fail a good attach.
+// Both mount-point options need a single-volume image.
+const attachDmgFunc = `attach_dmg() {
+  local major minor
+  IFS=. read -r major minor _ <<< "$(sw_vers -productVersion)"
+  if [[ "$major" -gt 27 || ( "$major" -eq 27 && "$minor" -ge 2 ) ]]; then
+    { yes || true; } | diskutil image attach --plist --readOnly --mountOptions nobrowse --mountPoint "$2" "$1"
+  else
+    { yes || true; } | hdiutil attach -plist -nobrowse -readonly -mountpoint "$2" "$1"
+  fi
+}`
+
+// detachDmgFunc detaches a dmg mounted by attach_dmg, with the same tool. A
+// busy volume ("Resource busy") would stay attached after the dmg is deleted,
+// holding its disk space until a restart, so it retries once and then forces
+// it. diskutil eject has no force option and a forced unmount leaves the image
+// attached, so the image's disk is ejected after it. A failed detach doesn't
+// fail the install, even under set -e.
+const detachDmgFunc = `detach_dmg() {
+  local mount_point="$1" disk major minor
+  IFS=. read -r major minor _ <<< "$(sw_vers -productVersion)"
+  if [[ "$major" -gt 27 || ( "$major" -eq 27 && "$minor" -ge 2 ) ]]; then
+    disk=$(diskutil info -plist "$mount_point" 2>/dev/null | plutil -extract ParentWholeDisk raw -o - - 2>/dev/null) || disk=""
+    diskutil eject "$mount_point" || { sleep 2; diskutil eject "$mount_point"; } ||
+      { [[ "$disk" =~ ^disk[0-9]+$ ]] && diskutil unmount force "$mount_point" && diskutil eject "$disk"; } || true
+  else
+    hdiutil detach "$mount_point" || { sleep 2; hdiutil detach "$mount_point"; } || hdiutil detach -force "$mount_point" || true
+  fi
 }`
 
 // appProcessRunningFunc returns 0 if a process runs from an app bundle with the
@@ -1411,7 +1437,7 @@ const removeEmptyDirFunc = `remove_empty_dir() {
     dir="/Users/$logged_in_user${dir:1}"
   fi
 
-  sudo rmdir "$dir" 2>/dev/null || true
+  rmdir "$dir" 2>/dev/null || true
 }`
 
 // deleteUserPathFunc deletes a cask "delete" path under the console user's
@@ -1504,14 +1530,14 @@ remove_receipt_files() {
     FULL_INSTALL_LOCATION=$(echo "$FULL_INSTALL_LOCATION" | sed 's|//|/|g')
   fi
 
-  echo "sudo pkgutil --only-files --files \"$PKGID\" | sed \"s|^|${FULL_INSTALL_LOCATION}/|\" | tr '\\\\n' '\\\\0' | /usr/bin/sudo -u root -E -- /usr/bin/xargs -0 -- /bin/rm -rf"
-  sudo pkgutil --only-files --files "$PKGID" | sed "s|^|/${INSTALL_LOCATION}/|" | tr '\n' '\0' | /usr/bin/sudo -u root -E -- /usr/bin/xargs -0 -- /bin/rm -rf
+  echo "pkgutil --only-files --files \"$PKGID\" | sed \"s|^|${FULL_INSTALL_LOCATION}/|\" | tr '\\\\n' '\\\\0' | /usr/bin/xargs -0 -- /bin/rm -rf"
+  pkgutil --only-files --files "$PKGID" | sed "s|^|/${INSTALL_LOCATION}/|" | tr '\n' '\0' | /usr/bin/xargs -0 -- /bin/rm -rf
 
-  echo "sudo pkgutil --only-dirs --files \"$PKGID\" | sed \"s|^|${FULL_INSTALL_LOCATION}/|\" | grep '\\.app$' | tr '\\\\n' '\\\\0' | /usr/bin/sudo -u root -E -- /usr/bin/xargs -0 -- /bin/rm -rf"
-  sudo pkgutil --only-dirs --files "$PKGID" | sed "s|^|${FULL_INSTALL_LOCATION}/|" | grep '\.app$' | tr '\n' '\0' | /usr/bin/sudo -u root -E -- /usr/bin/xargs -0 -- /bin/rm -rf
+  echo "pkgutil --only-dirs --files \"$PKGID\" | sed \"s|^|${FULL_INSTALL_LOCATION}/|\" | grep '\\.app$' | tr '\\\\n' '\\\\0' | /usr/bin/xargs -0 -- /bin/rm -rf"
+  pkgutil --only-dirs --files "$PKGID" | sed "s|^|${FULL_INSTALL_LOCATION}/|" | grep '\.app$' | tr '\n' '\0' | /usr/bin/xargs -0 -- /bin/rm -rf
 
   root_app_dir=$(
-    sudo pkgutil --only-dirs --files "$PKGID" \
+    pkgutil --only-dirs --files "$PKGID" \
       | sed "s|^|${FULL_INSTALL_LOCATION}/|" \
       | grep 'Applications' \
       | awk '{ print length, $0 }' \
@@ -1520,8 +1546,8 @@ remove_receipt_files() {
       | cut -d' ' -f2-
   )
   if [ -n "$root_app_dir" ]; then
-    echo "sudo rmdir -p \"$root_app_dir\" 2>/dev/null || :"
-    sudo rmdir -p "$root_app_dir" 2>/dev/null || :
+    echo "rmdir -p \"$root_app_dir\" 2>/dev/null || :"
+    rmdir -p "$root_app_dir" 2>/dev/null || :
   fi
 }`
 
@@ -1532,5 +1558,5 @@ const forgetPkgFunc = `forget_pkg() {
 
 forget_receipt() {
   local PKGID="$1"
-  sudo pkgutil --forget "$PKGID"
+  pkgutil --forget "$PKGID"
 }`

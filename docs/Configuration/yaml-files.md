@@ -35,9 +35,9 @@ Labels can be specified in your `default.yml` and `fleets/fleet-name.yml` files 
 
 Labels support `path:` (single file) and `paths:` (glob pattern) references. See [`path:` vs `paths:`](#path-vs-paths-glob-patterns) for details. Filenames must not contain `*`, `?`, `[`, or `{` when using `path:`.
 
-- `name` specifies the label's name. Must be unique across all global and fleet labels.
+- `name` specifies the label's name. Must be unique across all global and fleet labels, and 255 characters or fewer.
     + Changing a label's `name` in GitOps will delete and re-create the label, temporarily clearing its membership. To avoid this, update the label name in the UI before making the change in YAML. 
-- `description` specifies the label's description.
+- `description` specifies the label's description. Must be 255 characters or fewer.
 - `platform` specifies platforms for the label to target. Provides an additional filter. Choices for platform are `darwin`, `windows`, `linux`, `ubuntu`, and `centos`. The `linux` option targets hosts on any Linux distribution. All platforms are included by default and this option is represented by an empty string. Only supported if `label_membership_type` is `dynamic`.
 - `label_membership_type` specifies label type which determines how hosts are added to the label. Choices for type are `dynamic` , `manual`, and `host_vitals` (default: `dynamic`).
 - `query` is the query in SQL syntax used to filter the hosts. Only supported if `label_membership_type` is `dynamic`.
@@ -184,6 +184,12 @@ To trigger a configuration profile resend when a policy fails, specify:
 
 > When the configuration profile automation is added or changed, the policy's status will reset for associated hosts. This allows the resend to trigger on hosts that had previously failed the policy.
 
+##### Webhook or ticket
+
+To send failing hosts to a webhook or create a ticket when a policy fails, specify:
+
+- `webhooks_and_tickets_enabled: true` (default: `false`). Fleet uses the [`failing_policies_webhook`](#failing-policies-webhook), Jira, or Zendesk destination configured for the policy's fleet (or "All fleets" for global policies).
+
 ##### Example
 
 ##### Inline
@@ -198,8 +204,7 @@ policies:
     query: "SELECT 1 FROM filevault_status WHERE status = 'FileVault is On.';"
     platform: darwin
     critical: false
-    calendar_events_enabled: false
-    conditional_access_enabled: true
+    webhooks_and_tickets_enabled: true
     hidden: false
     labels_include_any:
       - Engineering
@@ -1099,7 +1104,7 @@ A `path:`/`paths:` file can define more than one app, so related apps can be gro
 
 ## org_settings and settings
 
-Currently, managing users and ticket destinations (Jira and Zendesk) are only supported using Fleet's UI or [API](https://fleetdm.com/docs/rest-api/rest-api).
+Currently, managing users is only supported using Fleet's UI or [API](https://fleetdm.com/docs/rest-api/rest-api). Ticket destinations (Jira and Zendesk) for "All fleets" are managed in [`integrations`](#integrations). For specific fleets or "Unassigned" hosts, use the API.
 
 ### features
 
@@ -1337,7 +1342,7 @@ org_settings:
 
 ### integrations
 
-The `integrations` section lets you configure your Google Calendar, Conditional access (enabling/disabling for hosts in "Unassigned"), Jira, Zendesk, and the identity checks applied to the [Request certificate](https://fleetdm.com/docs/rest-api/rest-api#request-certificate) API. After configuration, you can enable [automations](https://fleetdm.com/docs/using-fleet/automations) like calendar event and ticket creation for failing policies. Currently, enabling ticket creation is only available using Fleet's UI or [API](https://fleetdm.com/docs/rest-api/rest-api) (YAML files coming soon).
+The `integrations` section lets you configure your Google Calendar, Conditional access (enabling/disabling for hosts in "Unassigned"), Jira, Zendesk, and the identity checks applied to the [Request certificate](https://fleetdm.com/docs/rest-api/rest-api#request-certificate) API. After configuration, you can enable [automations](https://fleetdm.com/docs/using-fleet/automations) like calendar event and ticket creation for failing policies. To create tickets for failing policies, set `enable_failing_policies` to `true` on one Jira or Zendesk integration, then set [`webhooks_and_tickets_enabled`](#webhook-or-ticket) to `true` on each policy. Only one of the failing policies webhook, Jira, or Zendesk can be on at a time.
 
 This section also lets you connect Google Workspace to sync identity provider (IdP) host vitals directly from your directory.
 
@@ -1358,6 +1363,10 @@ org_settings:
       - api_key_json: $GOOGLE_WORKSPACE_API_KEY_JSON
         domain: fleetdm.com
         impersonated_user_email: admin@example.com
+    google_conditional_access:
+      customer_id: C01234abc
+      admin_email: fleet-admin@example.com
+      api_key_json: $GOOGLE_CONDITIONAL_ACCESS_API_KEY_JSON
     jira:
       - url: https://example.atlassian.net
         username: user1
@@ -1377,7 +1386,9 @@ org_settings:
 
 `/fleets/fleet-name.yml`
 
-At the fleet level, there is the additional option to enable conditional access, which blocks third party app sign-ins on hosts failing policies. (Available in Fleet Premium. Must have Microsoft Entra connected.)
+At the fleet level, there is the additional option to enable conditional access, which blocks third party app sign-ins on hosts failing policies. (Available in Fleet Premium. Must have Okta or Microsoft Entra connected.)
+
+`conditional_access_enabled` only applies to the [Okta](https://fleetdm.com/guides/okta-conditional-access-integration) and [Microsoft Entra](https://fleetdm.com/guides/entra-conditional-access-integration) integrations. Google conditional access (`google_conditional_access`) doesn't use it.
 
 ```yaml
 integrations:
@@ -1408,21 +1419,39 @@ Connecting Google Workspace populates identity provider (IdP) host vitals direct
 
 Can be configured for "All fleets" (`org_settings`).
 
+#### google_conditional_access
+
+_Available in Fleet Premium._
+
+Turning on Google conditional access marks company-owned iOS, iPadOS, and Android hosts as managed in Google, so Google Context-Aware Access can block sign-in from hosts that aren't managed by Fleet. Learn more in the [Conditional access: Google](https://fleetdm.com/guides/google-conditional-access-integration) guide.
+
+- `customer_id` is your Google customer ID (for example, `C01234abc`). Find it in the Google Admin console under **Account > Account settings** (default: `""`).
+- `admin_email` is the email of the Google Workspace admin Fleet uses to mark hosts as managed (default: `""`).
+- `api_key_json` is the contents of the JSON file downloaded when you create your service account key. The service account must have domain-wide delegation for the `https://www.googleapis.com/auth/cloud-identity.devices` scope. If you leave it out, Fleet keeps the key that's already uploaded (default: `""`).
+
+Fleet checks the key with Google when it changes, including in a dry run (`fleetctl gitops --dry-run`).
+
+To turn off Google conditional access, remove `google_conditional_access`. This deletes the key, so you need to set `api_key_json` to turn it back on. It doesn't unmark hosts in Google. Learn how to [disable Google conditional access](https://fleetdm.com/guides/google-conditional-access-integration#disable).
+
+Can be configured for "All fleets" (`org_settings`).
+
 #### jira
 
 - `url` is the URL of your Jira (default: `""`)
 - `username` is the username of your Jira account (default: `""`).
 - `api_token` is the Jira API token (default: `""`). Atlassian API tokens [expire after one year at most](https://support.atlassian.com/atlassian-account/docs/manage-api-tokens-for-your-atlassian-account/), so you'll have to create a new token and update this integration every year.
 - `project_key` is the project key location in your Jira project's URL. For example, in "jira.example.com/projects/EXMPL," "EXMPL" is the project key (default: `""`).
+- `enable_failing_policies` creates Jira tickets for policies with [`webhooks_and_tickets_enabled`](#webhook-or-ticket) set to `true` (default: `false`).
 
 Can be configured for "All fleets" (`org_settings`). Use API to configure Jira for specific fleets or "Unassigned" hosts.
 
 #### zendesk
 
 - `url` is the URL of your Zendesk (default: `""`)
-- `username` is the username of your Zendesk account (default: `""`).
+- `email` is the email address of your Zendesk account (default: `""`).
 - `api_token` is the Zendesk API token (default: `""`).
 - `group_id`is found by selecting **Admin > People > Groups** in Zendesk. Find your group and select it. The group ID will appear in the search field.
+- `enable_failing_policies` creates Zendesk tickets for policies with [`webhooks_and_tickets_enabled`](#webhook-or-ticket) set to `true` (default: `false`).
 
 Can be configured for "All fleets" (`org_settings`). Use API to configure Zendesk for specific fleets or "Unassigned" hosts.
 
@@ -1657,7 +1686,7 @@ team_settings:
 
 - `enable_failing_policies_webhook` (default: `false`)
 - `destination_url` is the URL to `POST` to when the condition for the webhook triggers (default: `""`).
-- `policy_ids` is the list of policies that will trigger a webhook.
+- `policy_ids` is the list of policies that will trigger a webhook. Deprecated: set [`webhooks_and_tickets_enabled`](#webhook-or-ticket) to `true` on each policy instead. You can't use both.
 - `host_batch_size` is the maximum number of host identifiers to send in one webhook request. A value of `0` means all host identifiers with a failing policy will be sent in a single request.
 
 #### Example
@@ -1669,10 +1698,6 @@ org_settings:
       enable_failing_policies_webhook: true
       destination_url: https://example.org/webhook_handler
       host_batch_size: 0
-      policy_ids:
-        - 1
-        - 2
-        - 3
 ```
 
 #### host_status_webhook

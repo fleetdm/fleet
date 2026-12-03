@@ -176,6 +176,17 @@ func (i *brewIngester) ingestOne(ctx context.Context, input inputApp) (*maintain
 		// The patch policy generated below inherits this match.
 		out.Queries.Exists = fmt.Sprintf("SELECT 1 FROM apps WHERE %s;", chatGPTBundleMatch(""))
 	}
+	if input.Token == "adobe-acrobat-reader" {
+		// Adobe's updater can replace Reader with its single Acrobat app
+		// (com.adobe.Acrobat.Pro). Reader's installer refuses to run while that
+		// app is present, so count it as installed or the install policy retries
+		// forever. A separately installed Acrobat doesn't set the flag and
+		// coexists with Reader.
+		out.Queries.Exists = fmt.Sprintf(
+			"SELECT 1 FROM apps WHERE bundle_identifier = '%s' OR (bundle_identifier = 'com.adobe.Acrobat.Pro' AND EXISTS (SELECT 1 FROM plist WHERE path = '%s' AND key = 'bIsSingleClientApp' AND value IN ('1', 'true')));",
+			out.UniqueIdentifier, adobeSingleAppInstallerPlist,
+		)
+	}
 	if input.Token == "syncovery" {
 		// Syncovery.app/Contents/MacOS/BackgroundScheduler.app shares the app's
 		// bundle identifier but has its own version ("9"), which always sorts below
@@ -259,9 +270,10 @@ func (i *brewIngester) ingestOne(ctx context.Context, input inputApp) (*maintain
 
 	// create patch policy
 	out.Queries.Patched, err = patch_policy.GenerateQueryForManifest(patch_policy.PolicyData{
-		Platform:    "darwin",
-		Version:     out.Version,
-		ExistsQuery: out.Queries.Exists,
+		Platform:           "darwin",
+		Version:            out.Version,
+		ExistsQuery:        out.Queries.Exists,
+		ParenthesizedBuild: input.ParenthesizedBuildVersion,
 	})
 	if err != nil {
 		return nil, ctxerr.Wrap(ctx, err, "creating patch policy")
@@ -422,16 +434,19 @@ func (i *brewIngester) ingestOne(ctx context.Context, input inputApp) (*maintain
 	switch input.Token {
 	case "4k-slideshow-maker", "4k-stogram", "4k-video-downloader", "4k-video-to-mp3", "4k-youtube-to-mp3", "jasp",
 		"bitrix24", "chrome-remote-desktop-host", "crossover", "kdenlive", "malwarebytes", "plex-media-server", "sigmaos",
-		"axure-rp", "gotomeeting", "macvim-app", "syncmate", "google-earth-pro", "disk-drill", "redcine-x-pro":
+		"axure-rp", "gotomeeting", "macvim-app", "syncmate", "google-earth-pro", "disk-drill", "redcine-x-pro",
+		"zoom-for-it-admins", "zoom@government", "zoom-rooms", "cycling74-max", "cursorsense", "steermouse":
 		// CFBundleVersion carries the full cask version, but CFBundleShortVersionString
 		// drops part of it ("26.3" for cask "26.3.5", "0.99" for JASP's "0.99.0.0",
 		// "5.28.4" for Malwarebytes' "5.28.4.4244", "6.3" for Disk Drill's "6.3.2326",
 		// "65.2" for REDCINE-X PRO's "65.2.1"),
 		// which version_compare sorts below the cask version even for x.y.0 releases.
 		// Axure RP has no short version, and GoToMeeting's and MacVim's is a marketing
-		// version the cask doesn't track. Compare against caskVersion: a shortener in
-		// external_refs may have cut out.Version down to the short version inventory
-		// reports, which would let builds within the same short version pass.
+		// version the cask doesn't track. Zoom, Zoom Rooms, Max, CursorSense, and
+		// SteerMouse add a build in parentheses ("7.2.5 (90525)", "5.8.2(095C)").
+		// Compare against caskVersion: a shortener in external_refs may have cut
+		// out.Version down to the short version inventory reports, which would let
+		// builds within the same short version pass.
 		out.Queries.Patched = fmt.Sprintf(
 			"SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = '%s' AND version_compare(bundle_version, '%s') < 0);",
 			out.UniqueIdentifier, caskVersion,
@@ -444,6 +459,14 @@ func (i *brewIngester) ingestOne(ctx context.Context, input inputApp) (*maintain
 		// without deleting those older releases.
 		out.Queries.Patched = fmt.Sprintf(
 			"SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = '%[1]s') OR EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = '%[1]s' AND version_compare(bundle_short_version, '%[2]s') >= 0);",
+			out.UniqueIdentifier, out.Version,
+		)
+	}
+	if input.Token == "adobe-acrobat-reader" {
+		// Adobe's updater keeps its single Acrobat app current, and installing
+		// Reader can't update it, so only Reader's version is checked.
+		out.Queries.Patched = fmt.Sprintf(
+			"SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = '%s' AND version_compare(bundle_short_version, '%s') < 0);",
 			out.UniqueIdentifier, out.Version,
 		)
 	}
@@ -504,6 +527,14 @@ func (i *brewIngester) ingestOne(ctx context.Context, input inputApp) (*maintain
 		out.Queries.Patched = fmt.Sprintf(
 			"SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE (bundle_identifier = '%s' AND path = '/Applications/RoboForm.app') OR (bundle_identifier = '%s' AND version_compare(bundle_short_version, '%s') < 0));",
 			roboformLegacyBundleID, out.UniqueIdentifier, out.Version,
+		)
+	}
+	if input.Token == "beaver-notes" {
+		// Beaver Notes 4.x reports com.danielerolli.beaver-notes from the same path,
+		// and installing replaces it in place, so it's outdated.
+		out.Queries.Patched = fmt.Sprintf(
+			"SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE (bundle_identifier = '%s' AND path = '/Applications/Beaver Notes.app') OR (bundle_identifier = '%s' AND version_compare(bundle_short_version, '%s') < 0));",
+			beaverNotesLegacyBundleID, out.UniqueIdentifier, out.Version,
 		)
 	}
 	if input.Token == "firefox@developer-edition" {
@@ -572,6 +603,11 @@ func (i *brewIngester) ingestOne(ctx context.Context, input inputApp) (*maintain
 			"SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier IN ('%s', '%s') AND a.bundle_executable != '');",
 			out.UniqueIdentifier, roboformLegacyBundleID,
 		)
+	case "beaver-notes":
+		out.Queries.Open = fmt.Sprintf(
+			"SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier IN ('%s', '%s') AND a.bundle_executable != '');",
+			out.UniqueIdentifier, beaverNotesLegacyBundleID,
+		)
 	case "druva-insync", "druva-insync@govcloud":
 		// The app itself is a launch agent that's always running, so only the
 		// client window nested inside it counts as open.
@@ -599,11 +635,18 @@ const xquartzLegacyBundleID = "org.macosforge.xquartz.X11"
 // roboformLegacyBundleID is the bundle identifier RoboForm used before 10.0.
 const roboformLegacyBundleID = "com.SiberSystems.RoboForm"
 
+// beaverNotesLegacyBundleID is the bundle identifier Beaver Notes used before 5.0.
+const beaverNotesLegacyBundleID = "com.danielerolli.beaver-notes"
+
 // druvaInSyncClientBundleID is the client app nested in Druva inSync.app.
 const druvaInSyncClientBundleID = "com.druva.inSyncClient"
 
 // zenChannelLetters are trimmed from the end of Zen versions ("1.24.1b" → "1.24.1").
 const zenChannelLetters = "abcdefghijklmnopqrstuvwxyz"
+
+// adobeSingleAppInstallerPlist is where Adobe's single-app installer records
+// (bIsSingleClientApp) that Acrobat replaced Reader. Reader's preinstall reads it.
+const adobeSingleAppInstallerPlist = "/Library/Application Support/Adobe/Acrobat/DC/SupportFiles/Preferences/com.adobe.acrobat.scainstaller.plist"
 
 // qgisPathFilters tells QGIS and QGIS LTR apart by where their casks install them:
 // both report the org.qgis.qgis3 bundle identifier.
@@ -932,6 +975,10 @@ type inputApp struct {
 	// inputs/homebrew/custom-tap/). When empty, the ingester fetches from
 	// formulae.brew.sh.
 	CaskPath string `json:"cask_path"`
+	// ParenthesizedBuildVersion marks apps whose CFBundleShortVersionString carries
+	// the build in parentheses (e.g. "18.7 (2743)") and whose CFBundleVersion doesn't
+	// match the cask version, so the patch policy compares the release before it.
+	ParenthesizedBuildVersion bool `json:"parenthesized_build_version"`
 }
 
 type brewCask struct {

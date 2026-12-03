@@ -1,4 +1,4 @@
-import { omit, pick } from "lodash";
+import { noop, omit, pick } from "lodash";
 import React, {
   useContext,
   useState,
@@ -80,6 +80,7 @@ import {
   isAppleDevice,
   isMacOS,
   isAndroid,
+  isAppleMdmOnlyPlatform,
   isIPadOrIPhone,
   isLinuxLike,
   isWindows,
@@ -155,7 +156,6 @@ import LabelsCard from "../cards/Labels";
 import LocalUserAccountsCard from "../cards/LocalUserAccounts";
 import MunkiIssuesCard from "../cards/MunkiIssues";
 import PoliciesCard from "../cards/Policies";
-import PolicyDetailsModal from "../cards/Policies/HostPoliciesTable/PolicyDetailsModal";
 import SoftwareInventoryCard from "../cards/Software";
 import { parseHostSoftwareQueryParams } from "../cards/Software/HostSoftware";
 import UserCard from "../cards/User";
@@ -210,6 +210,7 @@ const fullWidthCardClass = `${baseClass}__card--full-width`;
 const tripleHeightCardClass = `${baseClass}__card--triple-height`;
 
 export const REFETCH_HOST_DETAILS_POLLING_INTERVAL = 2000; // 2 seconds
+export const REFETCH_HOST_DETAILS_TIMEOUT = 60000; // 60 seconds
 const ANDROID_SW_INSTALL_LEARN_MORE_LINK =
   "https://fleetdm.com/learn-more-about/install-google-play-apps";
 const NIXOS_PACKAGE_MANAGEMENT_LINK =
@@ -264,6 +265,30 @@ export const getMDMCommandsToggleLocalState = (): boolean =>
 
 export const setMDMCommandsToggleLocalState = (show: boolean): void => {
   local.setItem(SHOW_MDM_COMMANDS_STORAGE_KEY, show ? "true" : "false");
+};
+
+const refetchTimedOutStorageKey = (hostId: number) =>
+  `fleet:host-refetch-timed-out:${hostId}`;
+
+const hasRefetchTimedOut = (hostId: number): boolean => {
+  try {
+    return sessionStorage.getItem(refetchTimedOutStorageKey(hostId)) !== null;
+  } catch {
+    // If sessionStorage is unavailable for some reason, assume the refetch has not timed out.
+    return false;
+  }
+};
+
+const setRefetchTimedOut = (hostId: number, timedOut: boolean): void => {
+  try {
+    if (timedOut) {
+      sessionStorage.setItem(refetchTimedOutStorageKey(hostId), "true");
+    } else {
+      sessionStorage.removeItem(refetchTimedOutStorageKey(hostId));
+    }
+  } catch {
+    // Nothing to do.
+  }
 };
 
 interface IHostDetailsProps {
@@ -324,6 +349,13 @@ const HostDetailsPage = ({
     isMacMdmEnabledAndConfigured,
   } = useContext(AppContext);
 
+  // The host list the user came from, so leaving this page keeps their fleet and filters
+  const hostsListPath =
+    filteredHostsPath ||
+    getPathWithQueryParams(PATHS.MANAGE_HOSTS, {
+      fleet_id: location.query.fleet_id,
+    });
+
   const handlePageError = useErrorHandler();
 
   if (!hostIdFromURL) {
@@ -334,7 +366,6 @@ const HostDetailsPage = ({
   const [showTransferHostModal, setShowTransferHostModal] = useState(false);
   const [showSelectReportModal, setShowSelectReportModal] = useState(false);
   const [showScriptModalGroup, setShowScriptModalGroup] = useState(false);
-  const [showPolicyDetailsModal, setPolicyDetailsModal] = useState(false);
   const [showUnenrollMdmModal, setShowUnenrollMdmModal] = useState(false);
   const [showDiskEncryptionModal, setShowDiskEncryptionModal] = useState(false);
   const [
@@ -386,9 +417,6 @@ const HostDetailsPage = ({
 
   // Used in activities to show run script details modal
   const [scriptExecutionId, setScriptExecutiontId] = useState("");
-  const [selectedPolicy, setSelectedPolicy] = useState<IHostPolicy | null>(
-    null
-  );
   const [
     packageInstallDetails,
     setPackageInstallDetails,
@@ -455,10 +483,6 @@ const HostDetailsPage = ({
   // Holds the pending next-poll timer so a focus-triggered re-entry into
   // `onSuccess` can replace it instead of stacking a second loop.
   const pollingTimerRef = useRef<NodeJS.Timeout | null>(null);
-  // Last hostId whose refetch cycle timed out. Blocks the focus-triggered
-  // "timer just started" branch from restarting a cycle on a stale server
-  // `refetch_requested: true` after give-up.
-  const timedOutHostIdRef = useRef<number | null>(null);
   const [showRefetchSpinner, setShowRefetchSpinner] = useState(false);
   const [usersState, setUsersState] = useState<{ username: string }[]>([]);
   const [usersSearchString, setUsersSearchString] = useState("");
@@ -635,22 +659,15 @@ const HostDetailsPage = ({
       retry: false,
       select: (data: IHostResponse) => data.host,
       onSuccess: (returnedHost) => {
-        // Server flipped THIS host's refetch_requested back to false, so a prior
-        // timeout for this host is no longer "sticky". Scope the clear to the
-        // current host so navigating A (timed out) -> B -> A doesn't forget A's
-        // timeout and restart its cycle.
-        if (
-          !returnedHost.refetch_requested &&
-          timedOutHostIdRef.current === hostIdFromURL
-        ) {
-          timedOutHostIdRef.current = null;
+        // The host responded, so a prior timeout for it is no longer sticky.
+        if (!returnedHost.refetch_requested) {
+          setRefetchTimedOut(hostIdFromURL, false);
         }
         // If this host's previous refetch cycle gave up and the server still reports
         // refetch_requested: true (common with slow hosts), skip the restart path so a
-        // focus-triggered re-entry doesn't open a fresh 60s window + repeat toast.
+        // focus refetch, remount, or reload doesn't open a fresh 60s window + repeat toast.
         const alreadyTimedOut =
-          timedOutHostIdRef.current === hostIdFromURL &&
-          refetchStartTime === null;
+          hasRefetchTimedOut(hostIdFromURL) && refetchStartTime === null;
         // If API returns refetch_requested: true,
         // only set timer if *not* already set!
         // Pending hosts carry the flag from the moment they're created, so ignore it unless the host has enrolled and
@@ -683,17 +700,17 @@ const HostDetailsPage = ({
               // Timer just started - poll again after interval!
               if (
                 returnedHost.status === "online" ||
-                isIPadOrIPhone(returnedHost.platform)
+                isAppleMdmOnlyPlatform(returnedHost.platform)
               ) {
                 scheduleNextPoll();
               } else {
                 resetHostRefetchStates();
               }
-            } else if (totalElapsedTime < 60000) {
+            } else if (totalElapsedTime < REFETCH_HOST_DETAILS_TIMEOUT) {
               // Timer running, still inside poll window
               if (
                 returnedHost.status === "online" ||
-                isIPadOrIPhone(returnedHost.platform)
+                isAppleMdmOnlyPlatform(returnedHost.platform)
               ) {
                 scheduleNextPoll();
               } else {
@@ -711,7 +728,7 @@ const HostDetailsPage = ({
                   `Refetch sent but vitals are taking longer than expected to load. You’ll see an update when the host responds.`
                 );
               }
-              timedOutHostIdRef.current = hostIdFromURL;
+              setRefetchTimedOut(hostIdFromURL, true);
               resetHostRefetchStates();
             }
           }
@@ -918,6 +935,18 @@ const HostDetailsPage = ({
     }
   );
 
+  // Nil the MDM commands data when the host can't take MDM commands
+  // (non-Apple). The queries are disabled in that state, but keepPreviousData
+  // keeps the previous (Apple) host's results alive, which would otherwise
+  // leak into the command feed, the Upcoming badge count, and anywhere else
+  // downstream reads these.
+  const availablePastMDMCommands = canGetMDMCommands
+    ? pastMDMCommands
+    : undefined;
+  const availableUpcomingMDMCommands = canGetMDMCommands
+    ? upcomingMDMCommands
+    : undefined;
+
   const featuresConfig = host?.fleet_id
     ? teams?.find((t) => t.id === host.fleet_id)?.features
     : config?.features;
@@ -972,12 +1001,23 @@ const HostDetailsPage = ({
 
   const osqueryData = normalizeEmptyValues(pick(host, HOST_OSQUERY_DATA));
 
-  const togglePolicyDetailsModal = useCallback(
+  // The policy page filters its automation runs to this host when the policy
+  // has an automation, which it only knows once the policy loads.
+  const onClickPolicy = useCallback(
     (policy: IHostPolicy) => {
-      setPolicyDetailsModal(!showPolicyDetailsModal);
-      setSelectedPolicy(policy);
+      router.push({
+        pathname: PATHS.POLICY_DETAILS(policy.id),
+        // Inherited policies have no fleet, so keep the host's fleet, or No
+        // fleet (0) for an unassigned host. Free tier has no fleets.
+        query: {
+          fleet_id: isPremiumTier
+            ? policy.fleet_id ?? host?.fleet_id ?? 0
+            : undefined,
+        },
+        state: { hostSearch: host?.display_name },
+      });
     },
-    [showPolicyDetailsModal, setPolicyDetailsModal, setSelectedPolicy]
+    [router, isPremiumTier, host?.fleet_id, host?.display_name]
   );
 
   const toggleBootstrapPackageModal = useCallback(() => {
@@ -1015,11 +1055,6 @@ const HostDetailsPage = ({
     setShowClearPasscodeModal(!showClearPasscodeModal);
   }, [showClearPasscodeModal, setShowClearPasscodeModal]);
 
-  const onCancelPolicyDetailsModal = useCallback(() => {
-    setPolicyDetailsModal(false);
-    setSelectedPolicy(null);
-  }, [setPolicyDetailsModal, setSelectedPolicy]);
-
   const toggleUnenrollMdmModal = useCallback(() => {
     setShowUnenrollMdmModal(!showUnenrollMdmModal);
   }, [showUnenrollMdmModal, setShowUnenrollMdmModal]);
@@ -1038,7 +1073,7 @@ const HostDetailsPage = ({
         queryClient.removeQueries([{ scope: "hosts" }]);
         queryClient.removeQueries([{ scope: "hosts_count" }]);
         notify.success(`Host "${host.display_name}" was successfully deleted.`);
-        router.push(PATHS.MANAGE_HOSTS);
+        router.push(hostsListPath);
       } catch (error) {
         console.log(error);
         notify.error(`Host "${host.display_name}" could not be deleted.`, {
@@ -1070,7 +1105,7 @@ const HostDetailsPage = ({
 
       try {
         await hostAPI.refetch(host).then(() => {
-          timedOutHostIdRef.current = null;
+          setRefetchTimedOut(hostIdFromURL, false);
           setRefetchStart({
             hostId: hostIdFromURL,
             at: Date.now(),
@@ -1142,8 +1177,28 @@ const HostDetailsPage = ({
   }, [host?.id]);
 
   const onChangeActivityTab = (tabIndex: number) => {
-    setActiveActivityTab(tabIndex === 0 ? "past" : "upcoming");
+    const newTab = tabIndex === 0 ? "past" : "upcoming";
+    setActiveActivityTab(newTab);
     setActivityPage(0);
+    // Invalidate the destination tab's queries across all page keys so the
+    // re-render at page 0 refetches even within staleTime; manual refetch()
+    // would close over the pre-reset pageIndex. Upcoming is always
+    // invalidated (its counts power the badge visible from either tab). MDM
+    // command scopes are skipped when canGetMDMCommands is false: those
+    // queries are disabled, and an unguarded fetch with the command_status
+    // filter returns 400 on non-Apple hosts (server/datastore/mysql/mdm.go).
+    const scopes = new Set<string>(["upcoming-activities"]);
+    if (canGetMDMCommands) scopes.add("host-upcoming-mdm-commands");
+    if (newTab === "past") {
+      scopes.add("past-activities");
+      if (canGetMDMCommands) scopes.add("host-past-mdm-commands");
+    }
+    queryClient.invalidateQueries({
+      predicate: (query) =>
+        scopes.has(
+          (query.queryKey[0] as { scope?: string } | undefined)?.scope ?? ""
+        ),
+    });
   };
 
   const onShowActivityDetails = useCallback(
@@ -1618,15 +1673,18 @@ const HostDetailsPage = ({
 
   const isMacOSHost = isMacOS(host.platform);
   const isIosOrIpadosHost = isIPadOrIPhone(host.platform);
+  const isMdmOnlyAppleHost = isAppleMdmOnlyPlatform(host.platform);
   const isAndroidHost = isAndroid(host.platform);
   const isWindowsHost = isWindows(host.platform);
   const isLinuxHost = isLinuxLike(host.platform);
   const isAppleDeviceHost = isAppleDevice(host.platform);
   const isChromeOsHost = host?.platform === "chrome";
 
+  // Reports and policies both need osquery, which the MDM-only Apple platforms
+  // and Android don't have.
   const showReportsTab =
-    !isIosOrIpadosHost && !isAndroidHost && !isChromeOsHost;
-  const showPoliciesTab = !isIosOrIpadosHost && !isAndroidHost;
+    !isMdmOnlyAppleHost && !isAndroidHost && !isChromeOsHost;
+  const showPoliciesTab = !isMdmOnlyAppleHost && !isAndroidHost;
 
   const failedControlsCount = countFailedControls(controls);
 
@@ -1822,8 +1880,8 @@ const HostDetailsPage = ({
     host.platform
   );
   const showReportsEmptyState = host.mdm?.enrollment_status === "Pending";
-  const showAgentOptionsCard = !isIosOrIpadosHost && !isAndroidHost;
-  const showLocalUserAccountsCard = !isIosOrIpadosHost && !isAndroidHost;
+  const showAgentOptionsCard = !isMdmOnlyAppleHost && !isAndroidHost;
+  const showLocalUserAccountsCard = !isMdmOnlyAppleHost && !isAndroidHost;
   const showCertificatesCard =
     (isAppleDeviceHost || isWindowsHost) &&
     (isErrorHostCertificates || !!hostCertificates?.certificates.length);
@@ -1931,20 +1989,16 @@ const HostDetailsPage = ({
   };
 
   const renderContent = (mainContentConfig: IMainContentConfig) => {
+    const getActiveMDMCommands = () =>
+      activeActivityTab === "past"
+        ? availablePastMDMCommands
+        : availableUpcomingMDMCommands;
     return (
       <>
         <>
           {!mainContentConfig.renderedBanner && hostDetailsBanner}
           <div className={`${baseClass}__header-links`}>
-            <BackButton
-              text="Back to all hosts"
-              path={
-                filteredHostsPath ||
-                getPathWithQueryParams(PATHS.MANAGE_HOSTS, {
-                  fleet_id: location.query.fleet_id,
-                })
-              }
-            />
+            <BackButton text="Back to all hosts" path={hostsListPath} />
           </div>
           <div className={`${baseClass}__header-summary`}>
             <HostHeader
@@ -2013,21 +2067,19 @@ const HostDetailsPage = ({
                       ? pastActivities
                       : upcomingActivities
                   }
-                  commands={
-                    activeActivityTab === "past"
-                      ? pastMDMCommands
-                      : upcomingMDMCommands
-                  }
+                  commands={getActiveMDMCommands()}
                   isLoading={
                     activeActivityTab === "past"
                       ? pastActivitiesIsLoading ||
-                        pastMDMCommandsIsLoading ||
                         pastActivitiesIsPreviousData ||
-                        pastMDMCommandsIsPreviousData
+                        (canGetMDMCommands &&
+                          (pastMDMCommandsIsLoading ||
+                            pastMDMCommandsIsPreviousData))
                       : upcomingActivitiesIsLoading ||
-                        upcomingMDMCommandsIsLoading ||
                         upcomingActivitiesIsPreviousData ||
-                        upcomingMDMCommandsIsPreviousData
+                        (canGetMDMCommands &&
+                          (upcomingMDMCommandsIsLoading ||
+                            upcomingMDMCommandsIsPreviousData))
                   }
                   isError={
                     activeActivityTab === "past"
@@ -2041,8 +2093,8 @@ const HostDetailsPage = ({
                   onShowMDMCommands={() => updateShowMDMCommands(true)}
                   onHideMDMCommands={() => updateShowMDMCommands(false)}
                   upcomingCount={
-                    (upcomingActivities?.count || 0) +
-                    (upcomingMDMCommands?.count || 0)
+                    (upcomingActivities?.count ?? 0) +
+                    (availableUpcomingMDMCommands?.count ?? 0)
                   }
                   onChangeTab={onChangeActivityTab}
                   onNextPage={() => setActivityPage(activityPage + 1)}
@@ -2212,8 +2264,8 @@ const HostDetailsPage = ({
                   <PoliciesCard
                     policies={host?.policies || []}
                     isLoading={isLoadingHost}
-                    togglePolicyDetailsModal={togglePolicyDetailsModal}
-                    closePolicyDetailsModal={onCancelPolicyDetailsModal}
+                    togglePolicyDetailsModal={onClickPolicy}
+                    closePolicyDetailsModal={noop}
                     hostPlatform={host.platform}
                     currentTeamId={currentTeam?.id}
                     canManagePolicies={canManagePolicies}
@@ -2268,12 +2320,6 @@ const HostDetailsPage = ({
               hostsTeamId={host.fleet_id}
             />
           )}
-          {!!host && showPolicyDetailsModal && (
-            <PolicyDetailsModal
-              onCancel={onCancelPolicyDetailsModal}
-              policy={selectedPolicy}
-            />
-          )}
           {!!host && showReleaseFromABModal && (
             <ReleaseFromABModal
               host={{
@@ -2284,12 +2330,7 @@ const HostDetailsPage = ({
               onExit={() => setShowReleaseFromABModal(false)}
               onRelease={() => {
                 if (host.mdm.enrollment_status === "Pending") {
-                  router.push(
-                    filteredHostsPath ||
-                      getPathWithQueryParams(PATHS.MANAGE_HOSTS, {
-                        fleet_id: location.query.fleet_id,
-                      })
-                  );
+                  router.push(hostsListPath);
                   return;
                 }
                 refetchHostDetails();

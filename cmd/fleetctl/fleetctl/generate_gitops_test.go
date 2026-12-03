@@ -45,6 +45,7 @@ type MockClient struct {
 	WindowsEULAName string
 	// no EULA uploaded on either platform
 	WithoutEULAs bool
+	Exceptions   fleet.GitOpsExceptions
 }
 
 func (c MockClient) GetProfileActivation(profileID string) ([]byte, error) {
@@ -66,6 +67,7 @@ func (c *MockClient) GetAppConfig() (*fleet.EnrichedAppConfig, error) {
 	if c.IsFree == true {
 		appConfig.License.Tier = fleet.TierFree
 	}
+	appConfig.GitOpsConfig.Exceptions = c.Exceptions
 
 	if c.WithoutMDM {
 		appConfig.MDM.EnabledAndConfigured = false
@@ -455,6 +457,7 @@ var mockPolicyAutomations = map[string]fleet.PolicyAutomation{
 	"Team Profile policy":         fleet.PolicyAutomationConfigurationProfile,
 	"Team FMA install policy":     fleet.PolicyAutomationSoftware,
 	"Team package install policy": fleet.PolicyAutomationSoftware,
+	"Team force patch policy":     fleet.PolicyAutomationSoftware,
 }
 
 func (c MockClient) GetPolicies(teamID *uint) ([]*fleet.Policy, error) {
@@ -630,6 +633,21 @@ func (MockClient) mockPolicies(teamID *uint) ([]*fleet.Policy, error) {
 				},
 				InstallSoftware: &fleet.PolicySoftwareTitle{
 					SoftwareTitleID: 1,
+				},
+			},
+			&fleet.Policy{
+				ID:          8,
+				Name:        "Team force patch policy",
+				Resolution:  new("Install the latest version from self-service"),
+				Description: "This is a team patch policy that force patches",
+				Platform:    "windows",
+				Type:        fleet.PolicyTypePatch,
+				ForcePatch:  true,
+				PatchSoftware: &fleet.PolicySoftwareTitle{
+					SoftwareTitleID: 10,
+				},
+				InstallSoftware: &fleet.PolicySoftwareTitle{
+					SoftwareTitleID: 10,
 				},
 			},
 		)
@@ -1597,12 +1615,15 @@ func (noSoftwareMockClient) GetPolicies(*uint) ([]*fleet.Policy, error) {
 	return nil, nil
 }
 
-func generateGitopsInto(t *testing.T, client generateGitopsClient) (string, string) {
+func generateGitopsInto(t *testing.T, client generateGitopsClient, boolFlags ...string) (string, string) {
 	t.Helper()
 	buf := new(bytes.Buffer)
 	dir := t.TempDir()
 	flagSet := flag.NewFlagSet("test", flag.ContinueOnError)
 	flagSet.String("dir", dir, "")
+	for _, f := range boolFlags {
+		flagSet.Bool(f, true, "")
+	}
 	cliContext := cli.NewContext(&cli.App{Name: "test", Usage: "test", Writer: buf, ErrWriter: buf}, flagSet, nil)
 	require.NoError(t, createGenerateGitopsAction(client)(cliContext), buf.String())
 	return dir, buf.String()
@@ -1638,6 +1659,116 @@ func TestGenerateGitopsPatchDeadlineSettings(t *testing.T) {
 		b, err := os.ReadFile(filepath.Join(dir, "default.yml"))
 		require.NoError(t, err)
 		require.NotContains(t, string(b), "patch_deadline_settings")
+	})
+}
+
+func TestGenerateGitopsExceptions(t *testing.T) {
+	configureFMAManifestServer(t)
+
+	const teamFile = "fleets/team-a-👍.yml"
+	readYAML := func(t *testing.T, dir, file string) map[string]any {
+		b, err := os.ReadFile(filepath.Join(dir, file))
+		require.NoError(t, err)
+		var doc map[string]any
+		require.NoError(t, yaml.Unmarshal(b, &doc))
+		return doc
+	}
+	// The keys fleetctl gitops rejects for each excepted type.
+	keysByType := map[string][][2]string{
+		"labels":   {{"default.yml", "labels"}, {teamFile, "labels"}},
+		"secrets":  {{"default.yml", "org_settings.secrets"}, {teamFile, "settings.secrets"}},
+		"software": {{teamFile, "software"}, {"fleets/unassigned.yml", "software"}},
+	}
+	isExcepted := func(e fleet.GitOpsExceptions, typ string) bool {
+		return map[string]bool{"labels": e.Labels, "secrets": e.Secrets, "software": e.Software}[typ]
+	}
+	leftOutNote := func(typ string) string {
+		return fmt.Sprintf("%q is excepted from GitOps management and was left out", typ)
+	}
+	// Not Unassigned: the mock returns the fleet's patch policy for it too, so an
+	// Unassigned-only run fails on software it doesn't have.
+	fleetByFile := map[string]string{"default.yml": "", teamFile: "Team A 👍"}
+	printKey := func(t *testing.T, client generateGitopsClient, fleetName, key string) string {
+		buf := new(bytes.Buffer)
+		flagSet := flag.NewFlagSet("test", flag.ContinueOnError)
+		flagSet.String("key", key, "")
+		flagSet.String(fleetFlagName, fleetName, "")
+		require.NoError(t, createGenerateGitopsAction(client)(cli.NewContext(&cli.App{Name: "test", Usage: "test", Writer: buf, ErrWriter: buf}, flagSet, nil)), buf.String())
+		return buf.String()
+	}
+
+	baseDir, _ := generateGitopsInto(t, &MockClient{})
+	basePolicies := readYAML(t, baseDir, teamFile)["policies"]
+	require.NotEmpty(t, basePolicies)
+
+	for _, tc := range []struct {
+		name       string
+		exceptions fleet.GitOpsExceptions
+		insecure   bool
+	}{
+		{"labels", fleet.GitOpsExceptions{Labels: true}, false},
+		{"secrets", fleet.GitOpsExceptions{Secrets: true}, false},
+		{"secrets with insecure", fleet.GitOpsExceptions{Secrets: true}, true},
+		{"software", fleet.GitOpsExceptions{Software: true}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var flags []string
+			if tc.insecure {
+				flags = append(flags, "insecure")
+			}
+			dir, out := generateGitopsInto(t, &MockClient{Exceptions: tc.exceptions}, flags...)
+
+			for typ, keys := range keysByType {
+				excepted := isExcepted(tc.exceptions, typ)
+				for _, k := range keys {
+					_, ok := getValueAtKey(readYAML(t, dir, k[0]), k[1])
+					require.Equal(t, !excepted, ok, "%s in %s", k[1], k[0])
+				}
+				require.Equal(t, excepted, strings.Contains(out, leftOutNote(typ)), out)
+			}
+			if !tc.insecure {
+				require.Equal(t, !tc.exceptions.Secrets, strings.Contains(out, "default.yml: org_settings.secrets"), out)
+			}
+
+			// Software files are left out too, and policies still reference the software.
+			softwareFiles, err := filepath.Glob(filepath.Join(dir, "lib", "team-a-👍", "*", "my-*"))
+			require.NoError(t, err)
+			require.Equal(t, !tc.exceptions.Software, len(softwareFiles) > 0, softwareFiles)
+			require.Equal(t, basePolicies, readYAML(t, dir, teamFile)["policies"])
+
+			// --key prints the note for a left-out key, and "not found" for a key
+			// the file never holds.
+			for typ, keys := range keysByType {
+				if !isExcepted(tc.exceptions, typ) {
+					continue
+				}
+				for _, k := range keys {
+					fleetName, ok := fleetByFile[k[0]]
+					if !ok {
+						continue
+					}
+					out := printKey(t, &MockClient{Exceptions: tc.exceptions}, fleetName, k[1])
+					require.Contains(t, out, leftOutNote(typ), k)
+				}
+			}
+			require.Contains(t, printKey(t, &MockClient{Exceptions: tc.exceptions}, "", "settings.secrets"), "Key settings.secrets not found in default.yml")
+			// A parent key prints its value, plus the note when a key under it was left out.
+			for _, k := range [][2]string{{"default.yml", "org_settings"}, {teamFile, "settings"}} {
+				out := printKey(t, &MockClient{Exceptions: tc.exceptions}, fleetByFile[k[0]], k[1])
+				require.Contains(t, out, "features:", k)
+				require.Equal(t, tc.exceptions.Secrets, strings.Contains(out, leftOutNote("secrets")), out)
+			}
+		})
+	}
+
+	t.Run("free", func(t *testing.T) {
+		dir, out := generateGitopsInto(t, &MockClient{IsFree: true, Exceptions: fleet.GitOpsExceptions{Labels: true, Secrets: true, Software: true}})
+		doc := readYAML(t, dir, "default.yml")
+		for _, key := range []string{"labels", "org_settings.secrets"} {
+			_, ok := getValueAtKey(doc, key)
+			require.True(t, ok, key)
+		}
+		require.NotContains(t, out, "is excepted from GitOps management")
 	})
 }
 
@@ -2066,6 +2197,20 @@ func TestGenerateOrgSettingsInsecure(t *testing.T) {
 
 	// Compare.
 	require.Equal(t, expectedAppConfig, orgSettings)
+
+	// GET /config masks these integration secrets, so insecure mode must still warn instead of exporting the mask.
+	var warnedKeys []string
+	for _, w := range cmd.Messages.SecretWarnings {
+		warnedKeys = append(warnedKeys, w.Key)
+	}
+	for _, key := range []string{
+		"integrations.google_calendar.api_key_json",
+		"integrations.jira.api_token",
+		"integrations.zendesk.api_token",
+		"integrations.google_workspace.api_key_json",
+	} {
+		assert.Contains(t, warnedKeys, key)
+	}
 }
 
 func TestGenerateTeamSettings(t *testing.T) {
@@ -2888,6 +3033,70 @@ func (c *MockClientInHouseApp) ListSoftwareTitles(query string) ([]fleet.Softwar
 			},
 		}, nil
 	}
+	if query == "available_for_install=1&fleet_id=10&order_key=name" {
+		return []fleet.SoftwareTitleListResult{
+			{
+				ID:               30,
+				Name:             "Hello World",
+				BundleIdentifier: new("com.example.hello"),
+				HashSHA256:       new("hello-ipa-hash"),
+				Packages:         []fleet.SoftwarePackageListItem{{Name: "HelloWorld.ipa", Platform: "ios", Version: "1.0"}},
+			},
+			{
+				ID:               31,
+				Name:             "Hello World",
+				BundleIdentifier: new("com.example.hello"),
+				HashSHA256:       new("hello-ipa-hash"),
+				Packages:         []fleet.SoftwarePackageListItem{{Name: "HelloWorld.ipa", Platform: "ipados", Version: "1.0"}},
+			},
+			{
+				ID:               32,
+				Name:             "Hello Other",
+				BundleIdentifier: new("com.example.other"),
+				HashSHA256:       new("other-ipa-hash"),
+				Packages:         []fleet.SoftwarePackageListItem{{Name: "HelloWorld.ipa", Platform: "ios", Version: "1.0"}},
+			},
+			{
+				ID:               33,
+				Name:             "Hello Other",
+				BundleIdentifier: new("com.example.other"),
+				HashSHA256:       new("other-ipa-hash"),
+				Packages:         []fleet.SoftwarePackageListItem{{Name: "HelloWorld.ipa", Platform: "ipados", Version: "1.0"}},
+			},
+			{
+				ID:               34,
+				Name:             "Hello World Mac",
+				BundleIdentifier: new("com.example.hello"),
+				HashSHA256:       new("hello-pkg-hash"),
+				Packages:         []fleet.SoftwarePackageListItem{{Name: "HelloWorld.pkg", Platform: "darwin", Version: "1.0"}},
+			},
+			{
+				ID:               35,
+				Name:             "Hello World",
+				BundleIdentifier: new("com.example.hello"),
+				HashSHA256:       new("hello-tvos-ipa-hash"),
+				Packages:         []fleet.SoftwarePackageListItem{{Name: "HelloWorld.ipa", Platform: "tvos", Version: "1.0"}},
+			},
+		}, nil
+	}
+	if query == "available_for_install=1&fleet_id=11&order_key=name" {
+		return []fleet.SoftwareTitleListResult{
+			{
+				ID:               40,
+				Name:             "Budget",
+				BundleIdentifier: new("com.example.budget"),
+				HashSHA256:       new("budget-ipa-hash"),
+				Packages:         []fleet.SoftwarePackageListItem{{Name: "Budget.ipa", Platform: "ios", Version: "1.0"}},
+			},
+			{
+				ID:               41,
+				Name:             "Budget",
+				BundleIdentifier: new("com.example.budget.beta"),
+				HashSHA256:       new("budget-beta-ipa-hash"),
+				Packages:         []fleet.SoftwarePackageListItem{{Name: "BudgetBeta.ipa", Platform: "ios", Version: "1.1"}},
+			},
+		}, nil
+	}
 	return c.MockClient.ListSoftwareTitles(query)
 }
 
@@ -2905,13 +3114,97 @@ func (c *MockClientInHouseApp) GetSoftwareTitleByID(id uint, teamID *uint) (*fle
 			Name:     "Acme",
 			Packages: []fleet.SoftwareInstaller{{Name: "acme.ipa", Platform: "ipados", URL: "https://example.com/acme.ipa"}},
 		}, nil
+	case 30:
+		return &fleet.SoftwareTitle{
+			ID:               30,
+			Name:             "Hello World",
+			BundleIdentifier: new("com.example.hello"),
+			Packages:         []fleet.SoftwareInstaller{{Name: "HelloWorld.ipa", Platform: "ios", URL: "https://example.com/hello/HelloWorld.ipa"}},
+		}, nil
+	case 32:
+		return &fleet.SoftwareTitle{
+			ID:               32,
+			Name:             "Hello Other",
+			BundleIdentifier: new("com.example.other"),
+			Packages:         []fleet.SoftwareInstaller{{Name: "HelloWorld.ipa", Platform: "ios", URL: "https://example.com/other/HelloWorld.ipa"}},
+		}, nil
+	case 34:
+		return &fleet.SoftwareTitle{
+			ID:               34,
+			Name:             "Hello World Mac",
+			BundleIdentifier: new("com.example.hello"),
+			Packages:         []fleet.SoftwareInstaller{{Name: "HelloWorld.pkg", Platform: "darwin", URL: "https://example.com/hello/HelloWorld.pkg"}},
+		}, nil
+	case 35:
+		return &fleet.SoftwareTitle{
+			ID:               35,
+			Name:             "Hello World",
+			BundleIdentifier: new("com.example.hello"),
+			Packages:         []fleet.SoftwareInstaller{{Name: "HelloWorld.ipa", Platform: "tvos", URL: "https://example.com/hello-tvos/HelloWorld.ipa"}},
+		}, nil
+	case 40:
+		return &fleet.SoftwareTitle{
+			ID:               40,
+			Name:             "Budget",
+			BundleIdentifier: new("com.example.budget"),
+			Packages:         []fleet.SoftwareInstaller{{Name: "Budget.ipa", Platform: "ios", URL: "https://example.com/Budget.ipa", Configuration: json.RawMessage(`"<dict>budget</dict>"`)}},
+		}, nil
+	case 41:
+		return &fleet.SoftwareTitle{
+			ID:               41,
+			Name:             "Budget",
+			BundleIdentifier: new("com.example.budget.beta"),
+			Packages:         []fleet.SoftwareInstaller{{Name: "BudgetBeta.ipa", Platform: "ios", URL: "https://example.com/BudgetBeta.ipa", Configuration: json.RawMessage(`"<dict>budget beta</dict>"`)}},
+		}, nil
 	default:
 		return c.MockClient.GetSoftwareTitleByID(id, teamID)
 	}
 }
 
 func (c *MockClientInHouseApp) GetSetupExperienceSoftware(platform string, teamID uint) ([]fleet.SoftwareTitleListResult, error) {
-	if teamID != 9 {
+	if teamID == 11 {
+		return []fleet.SoftwareTitleListResult{}, nil
+	}
+	if teamID == 10 && strings.Contains(platform, "ios") {
+		return []fleet.SoftwareTitleListResult{
+			{
+				ID:               30,
+				Name:             "Hello World",
+				BundleIdentifier: new("com.example.hello"),
+				HashSHA256:       new("hello-ipa-hash"),
+				Packages:         []fleet.SoftwarePackageListItem{{Name: "HelloWorld.ipa", Platform: "ios", Version: "1.0", InstallDuringSetup: new(false)}},
+			},
+			{
+				ID:               31,
+				Name:             "Hello World",
+				BundleIdentifier: new("com.example.hello"),
+				HashSHA256:       new("hello-ipa-hash"),
+				Packages:         []fleet.SoftwarePackageListItem{{Name: "HelloWorld.ipa", Platform: "ipados", Version: "1.0", InstallDuringSetup: new(true)}},
+			},
+			{
+				ID:               32,
+				Name:             "Hello Other",
+				BundleIdentifier: new("com.example.other"),
+				HashSHA256:       new("other-ipa-hash"),
+				Packages:         []fleet.SoftwarePackageListItem{{Name: "HelloWorld.ipa", Platform: "ios", Version: "1.0", InstallDuringSetup: new(true)}},
+			},
+			{
+				ID:               33,
+				Name:             "Hello Other",
+				BundleIdentifier: new("com.example.other"),
+				HashSHA256:       new("other-ipa-hash"),
+				Packages:         []fleet.SoftwarePackageListItem{{Name: "HelloWorld.ipa", Platform: "ipados", Version: "1.0", InstallDuringSetup: new(false)}},
+			},
+			{
+				ID:               35,
+				Name:             "Hello World",
+				BundleIdentifier: new("com.example.hello"),
+				HashSHA256:       new("hello-tvos-ipa-hash"),
+				Packages:         []fleet.SoftwarePackageListItem{{Name: "HelloWorld.ipa", Platform: "tvos", Version: "1.0", InstallDuringSetup: new(true)}},
+			},
+		}, nil
+	}
+	if teamID != 9 && teamID != 10 {
 		return c.MockClient.GetSetupExperienceSoftware(platform, teamID)
 	}
 	// In-house apps surface whenever the platform list includes a mobile
@@ -2968,6 +3261,38 @@ func TestGenerateSoftwareInHouseAppSetupExperience(t *testing.T) {
 	assert.Equal(t, "ipados", pkg["setup_experience_platform"])
 	_, hasBoolean := pkg["setup_experience"]
 	assert.False(t, hasBoolean, "per-platform selection must not emit the setup_experience boolean")
+
+	// Generate a fleet with two in-house apps that share the HelloWorld.ipa filename but have
+	// different bundle identifiers, each app should get its own entry and setup platform. A macOS
+	// package with the same bundle identifier as an in-house app should get no setup platform. A
+	// tvOS .ipa with the same bundle identifier as an iOS one is a separate archive with its own entry.
+	cmd.FilesToWrite["fleets/same-filename.yml"] = map[string]any{}
+	res, err = cmd.generateSoftware("fleets/same-filename.yml", 10, "same-filename", false)
+	require.NoError(t, err)
+	packages, ok = res["packages"].([]map[string]any)
+	require.True(t, ok, "expected packages in result")
+	require.Len(t, packages, 4)
+	require.Equal(t, "https://example.com/hello/HelloWorld.ipa", packages[0]["url"])
+	require.Equal(t, "ipados", packages[0]["setup_experience_platform"])
+	require.Equal(t, "https://example.com/other/HelloWorld.ipa", packages[1]["url"])
+	require.Equal(t, "ios", packages[1]["setup_experience_platform"])
+	require.Equal(t, "https://example.com/hello/HelloWorld.pkg", packages[2]["url"])
+	require.NotContains(t, packages[2], "setup_experience_platform")
+	require.Equal(t, "https://example.com/hello-tvos/HelloWorld.ipa", packages[3]["url"])
+	require.Equal(t, "tvos", packages[3]["setup_experience_platform"])
+
+	// Generate a fleet with two in-house apps that have the same title name and platform,
+	// each app should get its own configuration file.
+	cmd.FilesToWrite["fleets/same-name.yml"] = map[string]any{}
+	res, err = cmd.generateSoftware("fleets/same-name.yml", 11, "same-name", false)
+	require.NoError(t, err)
+	packages, ok = res["packages"].([]map[string]any)
+	require.True(t, ok, "expected packages in result")
+	require.Len(t, packages, 2)
+	require.Equal(t, map[string]any{"path": "../lib/same-name/software/budget-ios-config.xml"}, packages[0]["configuration"])
+	require.Equal(t, map[string]any{"path": "../lib/same-name/software/budget-ios-2-config.xml"}, packages[1]["configuration"])
+	require.Equal(t, []byte("<dict>budget</dict>"), cmd.FilesToWrite["lib/same-name/software/budget-ios-config.xml"])
+	require.Equal(t, []byte("<dict>budget beta</dict>"), cmd.FilesToWrite["lib/same-name/software/budget-ios-2-config.xml"])
 }
 
 type MockClientMultiPackage struct {
@@ -3108,6 +3433,10 @@ func TestGeneratePolicies(t *testing.T) {
 			13: {
 				MaintainedAppID: 5,
 				Slug:            "fma5/darwin",
+			},
+			10: {
+				MaintainedAppID: 3,
+				Slug:            "fma3/windows",
 			},
 		},
 		ScriptList: map[uint]string{
