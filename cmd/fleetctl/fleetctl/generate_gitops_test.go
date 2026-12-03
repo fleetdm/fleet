@@ -40,6 +40,8 @@ type MockClient struct {
 	PatchDeadlineCalls int
 	// adds two Windows profiles whose names sanitize to the same file name
 	WithCollidingProfileNames bool
+	// adds team policies that install different packages of the same software title
+	WithMultiPackagePolicies bool
 	// override the stored EULA file names, which come from the uploader
 	EULAName        string
 	WindowsEULAName string
@@ -333,9 +335,11 @@ func (MockClient) ListSoftwareTitles(query string) ([]fleet.SoftwareTitleListRes
 				Name:       "My Software Package",
 				HashSHA256: ptr.String("software-package-hash"),
 				Packages: []fleet.SoftwarePackageListItem{{
-					Name:     "my-software.pkg",
-					Platform: "darwin",
-					Version:  "13.37",
+					InstallerID: 100,
+					HashSHA256:  "software-package-hash",
+					Name:        "my-software.pkg",
+					Platform:    "darwin",
+					Version:     "13.37",
 				}},
 			},
 			{
@@ -470,7 +474,7 @@ func (c MockClient) GetPolicies(teamID *uint) ([]*fleet.Policy, error) {
 	return policies, err
 }
 
-func (MockClient) mockPolicies(teamID *uint) ([]*fleet.Policy, error) {
+func (c MockClient) mockPolicies(teamID *uint) ([]*fleet.Policy, error) {
 	if teamID == nil {
 		return []*fleet.Policy{
 			{
@@ -490,7 +494,8 @@ func (MockClient) mockPolicies(teamID *uint) ([]*fleet.Policy, error) {
 					Type:                     fleet.PolicyTypeDynamic,
 				},
 				InstallSoftware: &fleet.PolicySoftwareTitle{
-					SoftwareTitleID: 1,
+					SoftwareTitleID:     1,
+					SoftwareInstallerID: new(uint(100)),
 				},
 			},
 			{
@@ -632,7 +637,8 @@ func (MockClient) mockPolicies(teamID *uint) ([]*fleet.Policy, error) {
 					Type:        fleet.PolicyTypeDynamic,
 				},
 				InstallSoftware: &fleet.PolicySoftwareTitle{
-					SoftwareTitleID: 1,
+					SoftwareTitleID:     1,
+					SoftwareInstallerID: new(uint(100)),
 				},
 			},
 			&fleet.Policy{
@@ -648,6 +654,47 @@ func (MockClient) mockPolicies(teamID *uint) ([]*fleet.Policy, error) {
 				},
 				InstallSoftware: &fleet.PolicySoftwareTitle{
 					SoftwareTitleID: 10,
+				},
+			},
+		)
+	}
+	if c.WithMultiPackagePolicies {
+		policies = append(
+			policies,
+			&fleet.Policy{
+				PolicyData: fleet.PolicyData{
+					ID:       20,
+					Name:     "Team install policy for first package",
+					Platform: "linux",
+					Type:     fleet.PolicyTypeDynamic,
+				},
+				InstallSoftware: &fleet.PolicySoftwareTitle{
+					SoftwareTitleID:     14,
+					SoftwareInstallerID: new(uint(200)),
+				},
+			},
+			&fleet.Policy{
+				PolicyData: fleet.PolicyData{
+					ID:       21,
+					Name:     "Team install policy for second package",
+					Platform: "linux",
+					Type:     fleet.PolicyTypeDynamic,
+				},
+				InstallSoftware: &fleet.PolicySoftwareTitle{
+					SoftwareTitleID:     14,
+					SoftwareInstallerID: new(uint(201)),
+				},
+			},
+			&fleet.Policy{
+				PolicyData: fleet.PolicyData{
+					ID:       22,
+					Name:     "Team install policy for missing package",
+					Platform: "linux",
+					Type:     fleet.PolicyTypeDynamic,
+				},
+				InstallSoftware: &fleet.PolicySoftwareTitle{
+					SoftwareTitleID:     14,
+					SoftwareInstallerID: new(uint(999)),
 				},
 			},
 		)
@@ -3305,7 +3352,10 @@ func (c *MockClientMultiPackage) ListSoftwareTitles(query string) ([]fleet.Softw
 			ID:         7,
 			Name:       "Santa",
 			HashSHA256: new(santaHashA),
-			Packages:   []fleet.SoftwarePackageListItem{{Name: "santa-2026.2.pkg", Platform: "darwin", Version: "2026.2"}},
+			Packages: []fleet.SoftwarePackageListItem{
+				{InstallerID: 71, HashSHA256: santaHashA, Name: "santa-2026.2.pkg", Platform: "darwin", Version: "2026.2"},
+				{InstallerID: 72, HashSHA256: santaHashB, Name: "santa-2026.4.pkg", Platform: "darwin", Version: "2026.4"},
+			},
 		}}, nil
 	}
 	return c.MockClient.ListSoftwareTitles(query)
@@ -3386,6 +3436,18 @@ func TestGenerateSoftwareMultiplePackages(t *testing.T) {
 	require.Equal(t, []string{"Productivity"}, list[1]["categories"])
 	require.Equal(t, []string{"macOS", "IT test team"}, list[1]["labels_include_all"])
 
+	// policies reference each package by its own installer ID, hash and comment
+	require.Len(t, cmd.SoftwareList[7].Packages, 2)
+	require.Equal(t, santaHashA, cmd.SoftwareList[7].Packages[71].Hash)
+	require.Equal(t, santaHashB, cmd.SoftwareList[7].Packages[72].Hash)
+	require.NotEqual(t, cmd.SoftwareList[7].Packages[71].Comment, cmd.SoftwareList[7].Packages[72].Comment)
+	commentsByToken := make(map[string]string)
+	for _, comment := range cmd.Comments {
+		commentsByToken[comment.Token] = comment.Comment
+	}
+	require.Contains(t, commentsByToken[cmd.SoftwareList[7].Packages[71].Comment], "version 2026.2")
+	require.Contains(t, commentsByToken[cmd.SoftwareList[7].Packages[72].Comment], "version 2026.4")
+
 	// each package's install script is written to its own file, referenced by a path
 	// relative to the package YAML file's directory
 	pkgDir := filepath.Dir(listPath)
@@ -3416,8 +3478,12 @@ func TestGeneratePolicies(t *testing.T) {
 		AppConfig:    appConfig,
 		SoftwareList: map[uint]Software{
 			1: {
-				Hash:    "team-software-hash",
-				Comment: "__TEAM_SOFTWARE_COMMENT_TOKEN__",
+				Packages: map[uint]SoftwarePackage{
+					100: {
+						Hash:    "team-software-hash",
+						Comment: "__TEAM_SOFTWARE_COMMENT_TOKEN__",
+					},
+				},
 			},
 			2: {
 				AppStoreId: "1234567890",
@@ -3487,6 +3553,36 @@ func TestGeneratePolicies(t *testing.T) {
 
 	// Compare.
 	require.Equal(t, expectedTeamPolicies, generatedTeamPolicies)
+
+	// Generate policies that install different packages of the same software title, for a
+	// team and for unassigned hosts. Each policy gets the hash and comment of its own package.
+	cmd.Client = &MockClient{WithMultiPackagePolicies: true}
+	cmd.SoftwareList[14] = Software{
+		Packages: map[uint]SoftwarePackage{
+			200: {Hash: "first-package-hash", Comment: "__FIRST_PACKAGE_COMMENT_TOKEN__"},
+			201: {Hash: "second-package-hash", Comment: "__SECOND_PACKAGE_COMMENT_TOKEN__"},
+		},
+	}
+
+	for _, multiPackageTeamID := range []uint{0, 1} {
+		cmd.Messages = Messages{}
+		policiesRaw, err = cmd.generatePolicies(new(multiPackageTeamID), "some_team")
+		require.NoError(t, err)
+		require.GreaterOrEqual(t, len(policiesRaw), 3)
+		multiPackagePolicies := policiesRaw[len(policiesRaw)-3:]
+		require.Equal(t, "Team install policy for first package", multiPackagePolicies[0]["name"])
+		require.Equal(t, map[string]any{"hash_sha256": "first-package-hash __FIRST_PACKAGE_COMMENT_TOKEN__"}, multiPackagePolicies[0]["install_software"])
+		require.Equal(t, "Team install policy for second package", multiPackagePolicies[1]["name"])
+		require.Equal(t, map[string]any{"hash_sha256": "second-package-hash __SECOND_PACKAGE_COMMENT_TOKEN__"}, multiPackagePolicies[1]["install_software"])
+
+		// a policy pinned to an installer that is not on the title gets the hash placeholder and a note
+		require.Equal(t, "Team install policy for missing package", multiPackagePolicies[2]["name"])
+		missingPackageInstall, ok := multiPackagePolicies[2]["install_software"].(map[string]interface{})
+		require.True(t, ok)
+		require.Contains(t, missingPackageInstall["hash_sha256"], "___GITOPS_COMMENT_")
+		require.Len(t, cmd.Messages.Notes, 1)
+		require.Contains(t, cmd.Messages.Notes[0].Note, "Team install policy for missing package")
+	}
 }
 
 func TestGenerateQueries(t *testing.T) {
@@ -4315,7 +4411,9 @@ func TestGeneratePoliciesPatchPolicyOrphanedFromFleetMaintainedApp(t *testing.T)
 		AppConfig:    appConfig,
 		SoftwareList: map[uint]Software{
 			8: {
-				Hash:            "demoted-installer-hash",
+				Packages: map[uint]SoftwarePackage{
+					100: {Hash: "demoted-installer-hash"},
+				},
 				MaintainedAppID: 0,
 			},
 		},

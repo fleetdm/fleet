@@ -456,6 +456,7 @@ func (ds *Datastore) processSoftwareTitleResults(
 
 			title.Packages = []fleet.SoftwarePackageListItem{{
 				InstallerID: ptr.ValOrZero(title.InHouseAppID),
+				HashSHA256:  ptr.ValOrZero(title.InHouseAppStorageID),
 				Name:        *title.InHouseAppName,
 				Version:     version,
 				Platform:    platform,

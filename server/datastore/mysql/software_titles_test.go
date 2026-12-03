@@ -961,6 +961,10 @@ func testListSoftwareTitlesMultiplePackages(t *testing.T, ds *Datastore) {
 	require.Equal(t, 1, count)
 	require.Equal(t, "Multi App", titles[0].Name)
 	require.Len(t, titles[0].Packages, 2)
+
+	// each package carries its own hash
+	require.Equal(t, "multi-a", titles[0].Packages[0].HashSHA256)
+	require.Equal(t, "multi-b", titles[0].Packages[1].HashSHA256)
 }
 
 // Regression guard for the per-installer policy dispatch loop in
@@ -3057,6 +3061,9 @@ func testListSoftwareTitlesInHouseApps(t *testing.T, ds *Datastore) {
 				require.Nil(t, sw.AppStoreApps)
 				require.NotNil(t, sw.SoftwarePackage)
 				require.Equal(t, want[i], sw.SoftwarePackage)
+				// the package carries the same hash as the title, including for in-house apps
+				require.Len(t, sw.Packages, 1)
+				require.Equal(t, ptr.ValOrZero(sw.HashSHA256), sw.Packages[0].HashSHA256)
 			}
 		}
 	}
