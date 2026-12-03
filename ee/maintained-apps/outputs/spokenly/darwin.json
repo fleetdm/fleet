@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "2.36.5",
+      "version": "2.36.6",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'app.spokenly';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'app.spokenly' AND version_compare(bundle_short_version, '2.36.5') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'app.spokenly' AND version_compare(bundle_short_version, '2.36.6') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'app.spokenly' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://cdn.spokenly.app/releases/macos/Spokenly-2.36.5.dmg",
+      "installer_url": "https://cdn.spokenly.app/releases/macos/Spokenly-2.36.6.dmg",
       "install_script_ref": "310b7fd6",
       "uninstall_script_ref": "03929f79",
-      "sha256": "8ab0c7120f20b9a40d1bdab0926428f5660ac922193bd76228659ffb5b383277",
+      "sha256": "cbbc4d809a268ea7fd70ed448f95b973147364900a56d14547d9662a48d8291a",
       "default_categories": [
         "Productivity"
       ]

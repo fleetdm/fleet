@@ -259,6 +259,21 @@ describe('profile builders', function() {
       assert.strictEqual(build([{ verb: 'Add', locURI: './Device/Vendor/MSFT/VPNv2/CorpVPN', data: 'x' }]).unusableCommands.length, 1);
     });
 
+    it('writes the DeviceLock nodes that reset the password length ahead of it, and leaves everything else in order', function() {
+      let deviceLock = (name, data)=>{ return { verb: 'Replace', locURI: `./Device/Vendor/MSFT/Policy/Config/DeviceLock/${name}`, data }; };
+      let built = build([
+        { verb: 'Replace', locURI: './Device/Vendor/MSFT/Policy/Config/Camera/AllowCamera', data: 0 },
+        deviceLock('MinDevicePasswordLength', 6),
+        deviceLock('AlphanumericDevicePasswordRequired', 1),
+        deviceLock('MinDevicePasswordComplexCharacters', 1),
+        deviceLock('DevicePasswordEnabled', 0),
+        deviceLock('MaxInactivityTimeDeviceLock', 15),
+      ]);
+      assert.deepStrictEqual(built.unusableCommands, []);
+      let nodeNames = Array.from(built.profile.matchAll(/\/([^/<]+)<\/LocURI>/g), (match)=>{ return match[1]; });
+      assert.deepStrictEqual(nodeNames, ['DevicePasswordEnabled', 'AlphanumericDevicePasswordRequired', 'AllowCamera', 'MinDevicePasswordLength', 'MinDevicePasswordComplexCharacters', 'MaxInactivityTimeDeviceLock']);
+    });
+
     it('wraps every command in one <Atomic> when asked to', function() {
       let built = build([
         { locURI: './Device/Vendor/MSFT/Policy/Config/Camera/AllowCamera', data: 0 },

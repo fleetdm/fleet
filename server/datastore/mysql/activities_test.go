@@ -3278,17 +3278,21 @@ func testListPolicyAutomationActivities(t *testing.T, ds *Datastore) {
 
 	// ── Script-run, software-install and VPP-install branches ─────────────────
 	// Disable FK checks so we can insert result rows without satisfying every
-	// foreign key in the test setup.
-	_, err = ds.writer(ctx).ExecContext(ctx, "SET FOREIGN_KEY_CHECKS=0")
+	// foreign key in the test setup. The setting is per connection, so these
+	// rows go through one dedicated connection rather than the pool.
+	conn, err := ds.writer(ctx).Connx(ctx)
 	require.NoError(t, err)
 	defer func() {
-		_, _ = ds.writer(ctx).ExecContext(ctx, "SET FOREIGN_KEY_CHECKS=1")
+		_, _ = conn.ExecContext(ctx, "SET FOREIGN_KEY_CHECKS=1")
+		_ = conn.Close()
 	}()
+	_, err = conn.ExecContext(ctx, "SET FOREIGN_KEY_CHECKS=0")
+	require.NoError(t, err)
 
 	// ── ran_script ────────────────────────────────────────────────────────────
 	scriptSuccessExecID := "script-success-exec-1"
 	scriptFailureExecID := "script-failure-exec-1"
-	_, err = ds.writer(ctx).ExecContext(ctx,
+	_, err = conn.ExecContext(ctx,
 		`INSERT INTO host_script_results (host_id, execution_id, output, exit_code, policy_id)
          VALUES (?, ?, 'script ok output', 0, ?), (?, ?, 'script fail output', 1, ?)`,
 		h1.ID, scriptSuccessExecID, policy.ID,
@@ -3310,7 +3314,7 @@ func testListPolicyAutomationActivities(t *testing.T, ds *Datastore) {
 	swSuccessExecID := "sw-success-exec-1"
 	swFailureExecID := "sw-failure-exec-1"
 	// insert_script_exit_code=0 → execution_status='installed'; exit_code=1 → 'failed_install'
-	_, err = ds.writer(ctx).ExecContext(ctx,
+	_, err = conn.ExecContext(ctx,
 		`INSERT INTO host_software_installs
             (host_id, execution_id, software_installer_id, install_script_exit_code,
              install_script_output, pre_install_query_output, post_install_script_output, policy_id)
@@ -3337,7 +3341,7 @@ func testListPolicyAutomationActivities(t *testing.T, ds *Datastore) {
 	// re-installed). The generated status column is NULL for such rows, so the
 	// outcome must come from the recorded details.status, not the live column.
 	swRemovedExecID := "sw-removed-exec-1"
-	_, err = ds.writer(ctx).ExecContext(ctx,
+	_, err = conn.ExecContext(ctx,
 		`INSERT INTO host_software_installs
             (host_id, execution_id, software_installer_id, install_script_exit_code,
              install_script_output, pre_install_query_output, post_install_script_output, policy_id, removed)
@@ -3360,12 +3364,12 @@ func testListPolicyAutomationActivities(t *testing.T, ds *Datastore) {
 	// outcomes would flip and the assertions below would fail.
 	vppSuccessCmdUUID := "vpp-success-cmd-1"
 	vppFailureCmdUUID := "vpp-failure-cmd-1"
-	_, err = ds.writer(ctx).ExecContext(ctx,
+	_, err = conn.ExecContext(ctx,
 		`INSERT INTO host_vpp_software_installs (host_id, adam_id, command_uuid, policy_id, platform, verification_failed_at)
          VALUES (?, 'A001', ?, ?, 'darwin', NOW())`,
 		h1.ID, vppSuccessCmdUUID, policy.ID)
 	require.NoError(t, err)
-	_, err = ds.writer(ctx).ExecContext(ctx,
+	_, err = conn.ExecContext(ctx,
 		`INSERT INTO host_vpp_software_installs (host_id, adam_id, command_uuid, policy_id, platform, verification_at)
          VALUES (?, 'A002', ?, ?, 'darwin', NOW())`,
 		h1.ID, vppFailureCmdUUID, policy.ID)
@@ -3586,7 +3590,7 @@ func testListPolicyAutomationActivities(t *testing.T, ds *Datastore) {
 		// must agree with the filters: it appears under "All" and status=success,
 		// never under status=error.
 		execID := "sw-no-status-exec-1"
-		_, err := ds.writer(ctx).ExecContext(ctx,
+		_, err := conn.ExecContext(ctx,
 			`INSERT INTO host_software_installs
                 (host_id, execution_id, software_installer_id, install_script_exit_code,
                  install_script_output, policy_id)

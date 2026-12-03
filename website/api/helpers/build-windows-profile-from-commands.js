@@ -162,7 +162,17 @@ than anything else, and a value that does not fit its node's Format makes the co
       }
     }
 
-    let renderedCommands = _.map(items, (item)=>{
+    // Microsoft's DeviceLock reference: setting DevicePasswordEnabled to 0 resets MinDevicePasswordLength and
+    // MinDevicePasswordComplexCharacters, and setting AlphanumericDevicePasswordRequired resets them again, so a value
+    // written ahead of either one is lost.  Those two go first, in that order, and every other command keeps its place.
+    const DEVICE_LOCK_NODES_THAT_RESET_OTHERS = ['devicepasswordenabled', 'alphanumericdevicepasswordrequired'];
+    let orderedItems = _.sortBy(items, (item)=>{
+      let deviceLockNode = /\/Policy\/Config\/DeviceLock\/([^/]+)$/i.exec(item.locUri);
+      let rank = deviceLockNode ? _.indexOf(DEVICE_LOCK_NODES_THAT_RESET_OTHERS, deviceLockNode[1].toLowerCase()) : -1;
+      return rank === -1 ? DEVICE_LOCK_NODES_THAT_RESET_OTHERS.length : rank;
+    });
+
+    let renderedCommands = _.map(orderedItems, (item)=>{
       let lines = [`<${item.verb}>`, '  <Item>'];
       if(item.format !== 'null') {
         lines.push('    <Meta>', `      <Format xmlns="syncml:metinf">${item.format}</Format>`, '    </Meta>');
