@@ -57,28 +57,35 @@ class DeviceVitalsWorker(context: Context, workerParams: WorkerParameters) : Cor
          * Watching the phone's service state rather than the cellular data network catches changes while data goes
          * over Wi-Fi too, and a SIM being inserted, removed or switched changes the service state. It only lives as
          * long as the process does; the periodic work is the backstop.
+         *
+         * [lastReported] is the last report Fleet accepted. Android calls the callback as soon as it's registered,
+         * so without it every process start would send a report.
          */
-        fun registerVitalsChangeCallback(context: Context) {
+        fun registerVitalsChangeCallback(context: Context, lastReported: DeviceVitals? = null) {
             val appContext = context.applicationContext
             if (!appContext.packageManager.hasSystemFeature(PackageManager.FEATURE_TELEPHONY)) return
             val telephonyManager = appContext.getSystemService(TelephonyManager::class.java) ?: return
-            telephonyManager.registerTelephonyCallback(
-                appContext.mainExecutor,
-                object : TelephonyCallback(), TelephonyCallback.ServiceStateListener {
-                    private var lastRoaming: Boolean? = null
-                    private var lastCarrier: String? = null
+            val callback = object : TelephonyCallback(), TelephonyCallback.ServiceStateListener {
+                private var lastRoaming: Boolean? = lastReported?.roaming
+                private var lastCarrier: String? = lastReported?.carrier
 
-                    override fun onServiceStateChanged(serviceState: ServiceState) {
-                        val roaming = serviceState.roaming
-                        // A SIM that isn't ready yet reads as null; the change is reported once it is.
-                        val carrier = CarrierReader.read(appContext) ?: lastCarrier
-                        if (roaming == lastRoaming && carrier == lastCarrier) return
-                        lastRoaming = roaming
-                        lastCarrier = carrier
-                        enqueueReport(appContext)
-                    }
-                },
-            )
+                override fun onServiceStateChanged(serviceState: ServiceState) {
+                    val roaming = serviceState.roaming
+                    // A SIM that isn't ready yet reads as null; the change is reported once it is.
+                    val carrier = CarrierReader.read(appContext) ?: lastCarrier
+                    if (roaming == lastRoaming && carrier == lastCarrier) return
+                    lastRoaming = roaming
+                    lastCarrier = carrier
+                    enqueueReport(appContext)
+                }
+            }
+            // This runs while the app starts, so a failure here would stop the agent's other work too; the
+            // periodic report still covers these vitals.
+            try {
+                telephonyManager.registerTelephonyCallback(appContext.mainExecutor, callback)
+            } catch (e: Exception) {
+                FleetLog.e(TAG, "couldn't watch for roaming and carrier changes", e)
+            }
         }
 
         /** Reports now, replacing a pending change-triggered report. Used by the debug screen's send button. */

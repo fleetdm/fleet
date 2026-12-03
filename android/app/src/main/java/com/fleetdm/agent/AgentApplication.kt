@@ -16,6 +16,7 @@ import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 /**
@@ -64,7 +65,16 @@ class AgentApplication : Application() {
         refreshEnrollmentCredentials()
         schedulePeriodicCertificateEnrollment()
         schedulePeriodicDeviceVitals()
-        DeviceVitalsWorker.registerVitalsChangeCallback(this)
+        registerVitalsChangeCallback()
+    }
+
+    private fun registerVitalsChangeCallback() {
+        applicationScope.launch {
+            val lastReported = runCatching { VitalsReportStatus.flow(this@AgentApplication).first().lastSent }
+                .onFailure { FleetLog.e(TAG, "couldn't read the last vitals report", it) }
+                .getOrNull()
+            DeviceVitalsWorker.registerVitalsChangeCallback(this@AgentApplication, lastReported)
+        }
     }
 
     private fun refreshEnrollmentCredentials() {

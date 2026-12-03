@@ -105,6 +105,44 @@ class VitalsChangeCallbackTest {
     }
 
     @Test
+    fun `reports on registration when nothing has been reported yet`() {
+        setSim(TelephonyManager.SIM_STATE_READY, "Fleet Mobile")
+        DeviceVitalsWorker.registerVitalsChangeCallback(context, lastReported = null)
+
+        setRoaming(false)
+        assertNotNull(pendingReportId())
+    }
+
+    @Test
+    fun `does not report on registration when nothing changed since the last report`() {
+        setSim(TelephonyManager.SIM_STATE_READY, "Fleet Mobile")
+        DeviceVitalsWorker.registerVitalsChangeCallback(
+            context,
+            lastReported = DeviceVitals(roaming = false, carrier = "Fleet Mobile", privateIp = "192.168.1.20"),
+        )
+
+        setRoaming(false)
+        assertNull(pendingReportId())
+
+        setRoaming(true)
+        assertNotNull(pendingReportId())
+    }
+
+    @Test
+    fun `reports on registration when roaming or the carrier changed since the last report`() {
+        setSim(TelephonyManager.SIM_STATE_READY, "Fleet Mobile")
+        DeviceVitalsWorker.registerVitalsChangeCallback(context, DeviceVitals(roaming = true, carrier = "Fleet Mobile"))
+        setRoaming(false)
+        val roamingChanged = pendingReportId()
+        assertNotNull(roamingChanged)
+
+        WorkManager.getInstance(context).cancelUniqueWork(DeviceVitalsWorker.ON_CHANGE_WORK_NAME).result.get()
+        DeviceVitalsWorker.registerVitalsChangeCallback(context, DeviceVitals(roaming = false, carrier = "Other Mobile"))
+        setRoaming(false)
+        assertNotNull(pendingReportId())
+    }
+
+    @Test
     fun `does nothing on devices without telephony`() {
         shadowOf(context.packageManager).setSystemFeature(PackageManager.FEATURE_TELEPHONY, false)
         DeviceVitalsWorker.registerVitalsChangeCallback(context)
