@@ -33,6 +33,8 @@ RSA certificates report `rsaEncryption` as the key algorithm and the key size in
 
 > **Note:** The last two `WHERE` lines skip certificates that macOS creates and manages on every Mac: the `com.apple.systemdefault` and `com.apple.kerberos.kdc` system identities and the Apple Push Notification service certificate. You can't reissue them, so they'd only add noise.
 
+> **Note:** On macOS, certificates from ACME configuration profiles can be bound to the Mac's hardware and don't appear in the `certificates` table. iPhones and iPads don't run fleetd, so this report doesn't cover them either. Fleet collects both over MDM: see them in each host's [certificates in host vitals](https://fleetdm.com/guides/view-certificates-in-host-vitals).
+
 ## Find SSH keys by type
 
 SSH keys need two reports: private keys in users' home directories, and public keys that are allowed to log in.
