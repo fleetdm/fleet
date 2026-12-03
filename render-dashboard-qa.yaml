@@ -91,3 +91,38 @@ services:
           name: dashboard-qa-fleet
           type: web
           property: hostport
+
+  # Run by hand to backfill chart history. The schedule is a placeholder.
+  - name: dashboard-qa-seed
+    plan: starter
+    type: cron
+    schedule: "0 0 1 1 *"
+    runtime: docker
+    dockerfilePath: ./tools/render-dashboard-qa/seed.Dockerfile
+    dockerContext: ./tools/render-dashboard-qa
+    dockerCommand: >-
+      /bin/sh -c "DSN=\"$MYSQL_USER:$MYSQL_PASSWORD@tcp($MYSQL_HOSTPORT)/fleet?parseTime=true\";
+      charts-backfill --dataset uptime --days 30 --mysql-dsn \"$DSN\" &&
+      charts-backfill --dataset cve --days 30 --use-tracked-cves --mysql-dsn \"$DSN\";
+      if [ -n \"$SEED_SQL\" ]; then mysql --skip-ssl -h ${MYSQL_HOSTPORT%:*} -u $MYSQL_USER -p$MYSQL_PASSWORD fleet -e \"$SEED_SQL\"; fi;
+      echo seed finished"
+    envVars:
+      - key: TAG
+        value: fleet5-dashboard-concept
+      - key: SEED_SQL
+        sync: false
+      - key: MYSQL_HOSTPORT
+        fromService:
+          name: dashboard-qa-mysql
+          type: pserv
+          property: hostport
+      - key: MYSQL_USER
+        fromService:
+          name: dashboard-qa-mysql
+          type: pserv
+          envVarKey: MYSQL_USER
+      - key: MYSQL_PASSWORD
+        fromService:
+          name: dashboard-qa-mysql
+          type: pserv
+          envVarKey: MYSQL_PASSWORD
