@@ -945,6 +945,9 @@ func (svc *Service) ModifyUser(ctx context.Context, userID uint, p fleet.UserPay
 			if err := svc.ds.DeletePasswordResetRequestsForUser(ctx, user.ID); err != nil {
 				return nil, ctxerr.Wrap(ctx, err, "deleting password reset requests after password change")
 			}
+			if err := svc.ds.DeletePendingEmailChanges(ctx, user.ID); err != nil {
+				return nil, ctxerr.Wrap(ctx, err, "deleting pending email changes after password change")
+			}
 			if err := svc.ds.DestroyAllSessionsForUser(ctx, user.ID); err != nil {
 				return nil, ctxerr.Wrap(ctx, err, "destroying sessions after password change")
 			}
@@ -1086,6 +1089,9 @@ func (svc *Service) RequirePasswordReset(ctx context.Context, uid uint, require 
 		// Clear all password reset tokens for good measure.
 		if err := svc.ds.DeletePasswordResetRequestsForUser(ctx, user.ID); err != nil {
 			return nil, ctxerr.Wrap(ctx, err, "deleting password reset requests after password change")
+		}
+		if err := svc.ds.DeletePendingEmailChanges(ctx, user.ID); err != nil {
+			return nil, ctxerr.Wrap(ctx, err, "deleting pending email changes")
 		}
 	}
 
@@ -1489,9 +1495,12 @@ func (svc *Service) setNewPassword(ctx context.Context, user *fleet.User, passwo
 		return ctxerr.Wrap(ctx, err, "saving changed password")
 	}
 
-	// Ensure that any existing links for password resets will no longer work.
+	// Ensure that any existing links for password resets or email changes will no longer work.
 	if err := svc.ds.DeletePasswordResetRequestsForUser(ctx, user.ID); err != nil {
 		return ctxerr.Wrap(ctx, err, "deleting password reset requests after password change")
+	}
+	if err := svc.ds.DeletePendingEmailChanges(ctx, user.ID); err != nil {
+		return ctxerr.Wrap(ctx, err, "deleting pending email changes after password change")
 	}
 
 	// Force the user to log in again with new password unless explicitly told not to.

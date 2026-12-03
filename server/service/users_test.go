@@ -60,6 +60,10 @@ func TestUserAuth(t *testing.T) {
 		return nil
 	}
 
+	ds.DeletePendingEmailChangesFunc = func(ctx context.Context, userID uint) error {
+		return nil
+	}
+
 	ds.DestroyAllSessionsForUserFunc = func(ctx context.Context, userID uint) error {
 		return nil
 	}
@@ -1811,7 +1815,7 @@ func TestModifyUserAPIOnlyStatusProtection(t *testing.T) {
 }
 
 func TestPasswordChangeClearsTokensAndSessions(t *testing.T) {
-	t.Run("ModifyUser with new password clears reset tokens and sessions", func(t *testing.T) {
+	t.Run("ModifyUser with new password clears reset tokens, email changes, and sessions", func(t *testing.T) {
 		adminUser := newAdminTestUser(nil)
 		err := adminUser.SetPassword(test.GoodPassword, 10, 10)
 		require.NoError(t, err)
@@ -1833,6 +1837,12 @@ func TestPasswordChangeClearsTokensAndSessions(t *testing.T) {
 			return nil
 		}
 
+		var deletedEmailChangesForUserID uint
+		ds.DeletePendingEmailChangesFunc = func(ctx context.Context, userID uint) error {
+			deletedEmailChangesForUserID = userID
+			return nil
+		}
+
 		var destroyedSessionsForUserID uint
 		ds.DestroyAllSessionsForUserFunc = func(ctx context.Context, userID uint) error {
 			destroyedSessionsForUserID = userID
@@ -1847,12 +1857,13 @@ func TestPasswordChangeClearsTokensAndSessions(t *testing.T) {
 
 		assert.True(t, ds.DeletePasswordResetRequestsForUserFuncInvoked, "DeletePasswordResetRequestsForUser should be called")
 		assert.Equal(t, adminUser.ID, deletedPasswordResetForUserID, "should delete password reset tokens for the correct user")
+		assert.Equal(t, adminUser.ID, deletedEmailChangesForUserID, "should delete pending email changes for the correct user")
 
 		assert.True(t, ds.DestroyAllSessionsForUserFuncInvoked, "DestroyAllSessionsForUser should be called")
 		assert.Equal(t, adminUser.ID, destroyedSessionsForUserID, "should destroy sessions for the correct user")
 	})
 
-	t.Run("ChangePassword clears reset tokens and sessions", func(t *testing.T) {
+	t.Run("ChangePassword clears reset tokens, email changes, and sessions", func(t *testing.T) {
 		adminUser := newAdminTestUser(nil)
 		err := adminUser.SetPassword(test.GoodPassword, 10, 10)
 		require.NoError(t, err)
@@ -1869,6 +1880,12 @@ func TestPasswordChangeClearsTokensAndSessions(t *testing.T) {
 			return nil
 		}
 
+		var deletedEmailChangesForUserID uint
+		ds.DeletePendingEmailChangesFunc = func(ctx context.Context, userID uint) error {
+			deletedEmailChangesForUserID = userID
+			return nil
+		}
+
 		var destroyedSessionsForUserID uint
 		ds.DestroyAllSessionsForUserFunc = func(ctx context.Context, userID uint) error {
 			destroyedSessionsForUserID = userID
@@ -1880,6 +1897,7 @@ func TestPasswordChangeClearsTokensAndSessions(t *testing.T) {
 
 		assert.True(t, ds.DeletePasswordResetRequestsForUserFuncInvoked, "DeletePasswordResetRequestsForUser should be called")
 		assert.Equal(t, adminUser.ID, deletedPasswordResetForUserID, "should delete password reset tokens for the correct user")
+		assert.Equal(t, adminUser.ID, deletedEmailChangesForUserID, "should delete pending email changes for the correct user")
 
 		assert.True(t, ds.DestroyAllSessionsForUserFuncInvoked, "DestroyAllSessionsForUser should be called")
 		assert.Equal(t, adminUser.ID, destroyedSessionsForUserID, "should destroy sessions for the correct user")
@@ -1969,6 +1987,12 @@ func TestPasswordChangeClearsTokensAndSessions(t *testing.T) {
 			return nil
 		}
 
+		var deletedEmailChangesForUserID uint
+		ds.DeletePendingEmailChangesFunc = func(ctx context.Context, userID uint) error {
+			deletedEmailChangesForUserID = userID
+			return nil
+		}
+
 		ds.ListSessionsForUserFunc = func(ctx context.Context, userID uint) ([]*fleet.Session, error) {
 			return []*fleet.Session{currentSession, otherSession}, nil
 		}
@@ -1984,6 +2008,7 @@ func TestPasswordChangeClearsTokensAndSessions(t *testing.T) {
 
 		assert.True(t, ds.DeletePasswordResetRequestsForUserFuncInvoked, "DeletePasswordResetRequestsForUser should be called")
 		assert.Equal(t, targetUser.ID, deletedPasswordResetForUserID, "should delete password reset tokens for the correct user")
+		assert.Equal(t, targetUser.ID, deletedEmailChangesForUserID, "should delete pending email changes for the correct user")
 
 		assert.False(t, ds.DestroyAllSessionsForUserFuncInvoked, "DestroyAllSessionsForUser should NOT be called")
 		assert.True(t, ds.ListSessionsForUserFuncInvoked, "ListSessionsForUser should be called")

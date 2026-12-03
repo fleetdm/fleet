@@ -96,6 +96,8 @@ type PendingEmailChangeFunc func(ctx context.Context, userID uint, newEmail stri
 
 type ConfirmPendingEmailChangeFunc func(ctx context.Context, userID uint, token string) (string, error)
 
+type DeletePendingEmailChangesFunc func(ctx context.Context, userID uint) error
+
 type UserSettingsFunc func(ctx context.Context, userID uint) (*fleet.UserSettings, error)
 
 type ApplyQueriesFunc func(ctx context.Context, authorID uint, queries []*fleet.Query, queriesToDiscardResults map[uint]struct{}) error
@@ -423,6 +425,8 @@ type FindPasswordResetByTokenFunc func(ctx context.Context, token string) (*flee
 type ResetPasswordFunc func(ctx context.Context, token string, user *fleet.User) error
 
 type CleanupExpiredPasswordResetRequestsFunc func(ctx context.Context) error
+
+type CleanupExpiredEmailChangesFunc func(ctx context.Context) error
 
 type SessionByKeyFunc func(ctx context.Context, key string) (*fleet.Session, error)
 
@@ -2787,6 +2791,9 @@ type DataStore struct {
 	ConfirmPendingEmailChangeFunc        ConfirmPendingEmailChangeFunc
 	ConfirmPendingEmailChangeFuncInvoked bool
 
+	DeletePendingEmailChangesFunc        DeletePendingEmailChangesFunc
+	DeletePendingEmailChangesFuncInvoked bool
+
 	UserSettingsFunc        UserSettingsFunc
 	UserSettingsFuncInvoked bool
 
@@ -3278,6 +3285,9 @@ type DataStore struct {
 
 	CleanupExpiredPasswordResetRequestsFunc        CleanupExpiredPasswordResetRequestsFunc
 	CleanupExpiredPasswordResetRequestsFuncInvoked bool
+
+	CleanupExpiredEmailChangesFunc        CleanupExpiredEmailChangesFunc
+	CleanupExpiredEmailChangesFuncInvoked bool
 
 	SessionByKeyFunc        SessionByKeyFunc
 	SessionByKeyFuncInvoked bool
@@ -6915,6 +6925,13 @@ func (s *DataStore) ConfirmPendingEmailChange(ctx context.Context, userID uint, 
 	return s.ConfirmPendingEmailChangeFunc(ctx, userID, token)
 }
 
+func (s *DataStore) DeletePendingEmailChanges(ctx context.Context, userID uint) error {
+	s.mu.Lock()
+	s.DeletePendingEmailChangesFuncInvoked = true
+	s.mu.Unlock()
+	return s.DeletePendingEmailChangesFunc(ctx, userID)
+}
+
 func (s *DataStore) UserSettings(ctx context.Context, userID uint) (*fleet.UserSettings, error) {
 	s.mu.Lock()
 	s.UserSettingsFuncInvoked = true
@@ -8061,6 +8078,13 @@ func (s *DataStore) CleanupExpiredPasswordResetRequests(ctx context.Context) err
 	s.CleanupExpiredPasswordResetRequestsFuncInvoked = true
 	s.mu.Unlock()
 	return s.CleanupExpiredPasswordResetRequestsFunc(ctx)
+}
+
+func (s *DataStore) CleanupExpiredEmailChanges(ctx context.Context) error {
+	s.mu.Lock()
+	s.CleanupExpiredEmailChangesFuncInvoked = true
+	s.mu.Unlock()
+	return s.CleanupExpiredEmailChangesFunc(ctx)
 }
 
 func (s *DataStore) SessionByKey(ctx context.Context, key string) (*fleet.Session, error) {

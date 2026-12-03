@@ -1449,6 +1449,149 @@ func (s *integrationTestSuite) TestChangeUserEmail() {
 	s.DoJSON("GET", "/api/latest/fleet/email/change/validtoken", nil, http.StatusNotFound, &changeResp)
 }
 
+func (s *integrationTestSuite) TestChangeUserEmailTokenLifecycle() {
+	t := s.T()
+	ctx := t.Context()
+	defer func() { s.token = s.getTestAdminToken() }()
+
+	newUser := func(t *testing.T, email string) *fleet.User {
+		user := &fleet.User{
+			Name:       email,
+			Email:      email,
+			GlobalRole: new(fleet.RoleObserver),
+		}
+		require.NoError(t, user.SetPassword(test.GoodPassword, 10, 10))
+		user, err := s.ds.NewUser(ctx, user)
+		require.NoError(t, err)
+		return user
+	}
+
+	// Requests the change through the API as the user and returns the token that would be emailed.
+	requestEmailChange := func(t *testing.T, user *fleet.User, rawPwd, newEmail string) string {
+		s.token = s.getTestToken(user.Email, rawPwd)
+		var modResp modifyUserResponse
+		s.DoJSON("PATCH", fmt.Sprintf("/api/latest/fleet/users/%d", user.ID), fleet.UserPayload{
+			Email:    new(newEmail),
+			Password: new(rawPwd),
+		}, http.StatusOK, &modResp)
+
+		var token string
+		mysqltest.ExecAdhocSQL(t, s.ds, func(q sqlx.ExtContext) error {
+			return sqlx.GetContext(ctx, q, &token, `SELECT token FROM email_changes WHERE user_id = ? AND new_email = ?`, user.ID, newEmail)
+		})
+		require.NotEmpty(t, token)
+		return token
+	}
+
+	confirmEmailChange := func(token string, expectedStatus int) changeEmailResponse {
+		var changeResp changeEmailResponse
+		s.DoJSON("GET", "/api/latest/fleet/email/change/"+token, nil, expectedStatus, &changeResp)
+		return changeResp
+	}
+
+	requireEmail := func(t *testing.T, userID uint, expectedEmail string) {
+		user, err := s.ds.UserByID(ctx, userID)
+		require.NoError(t, err)
+		require.Equal(t, expectedEmail, user.Email)
+	}
+
+	t.Run("a new request replaces the pending one", func(t *testing.T) {
+		user := newUser(t, "lifecycle-replace@example.com")
+		firstToken := requestEmailChange(t, user, test.GoodPassword, "lifecycle-replace-first@example.com")
+		secondToken := requestEmailChange(t, user, test.GoodPassword, "lifecycle-replace-second@example.com")
+
+		confirmEmailChange(firstToken, http.StatusNotFound)
+		requireEmail(t, user.ID, user.Email)
+
+		changeResp := confirmEmailChange(secondToken, http.StatusOK)
+		require.Equal(t, "lifecycle-replace-second@example.com", changeResp.NewEmail)
+		requireEmail(t, user.ID, "lifecycle-replace-second@example.com")
+	})
+
+	t.Run("an expired token is rejected", func(t *testing.T) {
+		user := newUser(t, "lifecycle-expired@example.com")
+		token := requestEmailChange(t, user, test.GoodPassword, "lifecycle-expired-new@example.com")
+		mysqltest.ExecAdhocSQL(t, s.ds, func(q sqlx.ExtContext) error {
+			_, err := q.ExecContext(ctx, `UPDATE email_changes SET expires_at = DATE_SUB(NOW(6), INTERVAL 1 HOUR) WHERE token = ?`, token)
+			return err
+		})
+
+		confirmEmailChange(token, http.StatusNotFound)
+		requireEmail(t, user.ID, user.Email)
+	})
+
+	passwordChanges := []struct {
+		name           string
+		email          string
+		changePassword func(t *testing.T, user *fleet.User)
+	}{
+		{
+			name:  "user changes own password",
+			email: "lifecycle-self@example.com",
+			changePassword: func(t *testing.T, user *fleet.User) {
+				s.token = s.getTestToken(user.Email, test.GoodPassword)
+				var resp changePasswordResponse
+				s.DoJSON("POST", "/api/latest/fleet/change_password", changePasswordRequest{
+					OldPassword: test.GoodPassword,
+					NewPassword: test.GoodPassword2,
+				}, http.StatusOK, &resp)
+			},
+		},
+		{
+			name:  "admin sets a new password",
+			email: "lifecycle-admin@example.com",
+			changePassword: func(t *testing.T, user *fleet.User) {
+				s.token = s.getTestAdminToken()
+				var resp modifyUserResponse
+				s.DoJSON("PATCH", fmt.Sprintf("/api/latest/fleet/users/%d", user.ID), fleet.UserPayload{
+					NewPassword: new(test.GoodPassword2),
+				}, http.StatusOK, &resp)
+			},
+		},
+		{
+			name:  "user resets password with a reset link",
+			email: "lifecycle-reset-link@example.com",
+			changePassword: func(t *testing.T, user *fleet.User) {
+				resetToken := "lifecycle-reset-link-token" // #nosec G101 - test data
+				_, err := s.ds.NewPasswordResetRequest(ctx, &fleet.PasswordResetRequest{UserID: user.ID, Token: resetToken})
+				require.NoError(t, err)
+				var resp resetPasswordResponse
+				s.DoJSONWithoutAuth("POST", "/api/latest/fleet/reset_password", resetPasswordRequest{
+					PasswordResetToken: resetToken,
+					NewPassword:        test.GoodPassword2,
+				}, http.StatusOK, &resp)
+			},
+		},
+		{
+			name:  "admin requires a password reset",
+			email: "lifecycle-required-reset@example.com",
+			changePassword: func(t *testing.T, user *fleet.User) {
+				s.token = s.getTestAdminToken()
+				var requireResp requirePasswordResetResponse
+				s.DoJSON("POST", fmt.Sprintf("/api/latest/fleet/users/%d/require_password_reset", user.ID),
+					map[string]bool{"require": true}, http.StatusOK, &requireResp)
+
+				s.token = s.getTestToken(user.Email, test.GoodPassword)
+				var performResp performRequiredPasswordResetResponse
+				s.DoJSON("POST", "/api/latest/fleet/perform_required_password_reset",
+					performRequiredPasswordResetRequest{Password: test.GoodPassword2}, http.StatusOK, &performResp)
+			},
+		},
+	}
+	for _, passwordChange := range passwordChanges {
+		t.Run(passwordChange.name+" invalidates the pending email change", func(t *testing.T) {
+			user := newUser(t, passwordChange.email)
+			token := requestEmailChange(t, user, test.GoodPassword, "new-"+passwordChange.email)
+
+			passwordChange.changePassword(t, user)
+
+			s.token = s.getTestToken(user.Email, test.GoodPassword2)
+			confirmEmailChange(token, http.StatusNotFound)
+			requireEmail(t, user.ID, user.Email)
+		})
+	}
+}
+
 func (s *integrationTestSuite) TestModifyUser() {
 	t := s.T()
 
