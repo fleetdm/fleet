@@ -60,6 +60,9 @@
   // goes above the pagination instead.
   .data-table__wrapper {
     flex: 0 0 auto;
+    // Keep the border inside the card's content width so the table lines up
+    // with the charts' edges.
+    box-sizing: border-box;
   }
   .data-table-block__footer {
     margin-top: auto;

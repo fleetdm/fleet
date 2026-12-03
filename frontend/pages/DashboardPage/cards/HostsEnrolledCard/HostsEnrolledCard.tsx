@@ -119,6 +119,45 @@ const HostsEnrolledTooltip = ({
   );
 };
 
+interface IXAxisTickProps {
+  x?: number;
+  y?: number;
+  payload?: { value: number };
+  index?: number;
+  visibleTicksCount?: number;
+  className?: string;
+  fontSize: number;
+}
+
+// The plot runs to the card's edges, so the first and last tick labels align
+// to their gridline instead of centering on it and overflowing the card.
+const EdgeAlignedXAxisTick = ({
+  x = 0,
+  y = 0,
+  payload,
+  index = 0,
+  visibleTicksCount = 0,
+  className,
+  fontSize,
+}: IXAxisTickProps): JSX.Element => {
+  if (!payload) return <g />;
+  let textAnchor = "middle";
+  if (index === 0) textAnchor = "start";
+  else if (index === visibleTicksCount - 1) textAnchor = "end";
+  return (
+    <text
+      x={x}
+      y={y}
+      dy="0.71em"
+      textAnchor={textAnchor}
+      fontSize={fontSize}
+      className={className}
+    >
+      {formatTick(payload.value)}
+    </text>
+  );
+};
+
 interface IYAxisTickProps {
   x?: number;
   y?: number;
@@ -237,7 +276,7 @@ const HostsEnrolledCard = ({
     return () => observer.disconnect();
   }, []);
 
-  const chartHeight = PLOT_HEIGHT + X_AXIS_HEIGHT;
+  const minChartHeight = PLOT_HEIGHT + X_AXIS_HEIGHT;
 
   const tickFontSize = 12;
   const yAxisWidth = containerWidth >= WIDE_YAXIS_THRESHOLD ? 90 : 84;
@@ -247,11 +286,15 @@ const HostsEnrolledCard = ({
       <h2 className={`${baseClass}__title`}>Hosts enrolled</h2>
       <div className={`${baseClass}__axis-title`}>Platforms</div>
       <div className={`${baseClass}__chart-container`}>
-        <ResponsiveContainer width="100%" height={chartHeight}>
+        <ResponsiveContainer
+          width="100%"
+          height="100%"
+          minHeight={minChartHeight}
+        >
           <BarChart
             data={data}
             layout="vertical"
-            margin={{ top: 0, right: 20, bottom: 0, left: 0 }}
+            margin={{ top: 0, right: 0, bottom: 0, left: 0 }}
             barCategoryGap="25%"
           >
             <CartesianGrid
@@ -273,11 +316,10 @@ const HostsEnrolledCard = ({
             <XAxis
               type="number"
               height={X_AXIS_HEIGHT}
-              tickFormatter={formatTick}
               axisLine={false}
               tickLine={false}
               tickMargin={6}
-              tick={{ fontSize: tickFontSize, fontWeight: 600 }}
+              tick={<EdgeAlignedXAxisTick fontSize={tickFontSize} />}
               allowDecimals={false}
             />
             <YAxis

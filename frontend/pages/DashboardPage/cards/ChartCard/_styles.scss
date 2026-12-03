@@ -157,6 +157,13 @@
 
   &__line-chart {
     width: 100%;
+    display: flex;
+    flex-direction: column;
+
+    // The plot runs to the card's edge; let the hover dot spill past it.
+    .recharts-surface {
+      overflow: visible;
+    }
 
     .recharts-wrapper text {
       fill: $ui-fleet-black-75;
