@@ -3,11 +3,18 @@ import userEvent from "@testing-library/user-event";
 import React from "react";
 import { Column } from "react-table";
 
+import createMockHost from "__mocks__/hostMock";
 import { IHost } from "interfaces/host";
+import { HostPlatform } from "interfaces/platform";
+import {
+  expectTruncationTooltip,
+  mockTruncatedTextLayout,
+} from "test/test-utils";
 
 import {
   generateAvailableTableHeaders,
   getPrimaryDeviceUser,
+  toFleetColumnId,
 } from "./HostTableConfig";
 
 // react-table's `Column` union includes group columns, which carry no `Cell`,
@@ -190,45 +197,79 @@ describe("HostTableConfig - Host column", () => {
   });
 
   it("shows the full host name in a tooltip when it is truncated", async () => {
-    // jsdom has no layout, so report a text box narrower than its content.
-    jest
-      .spyOn(HTMLElement.prototype, "offsetWidth", "get")
-      .mockReturnValue(352);
-    jest.spyOn(Element.prototype, "scrollWidth", "get").mockReturnValue(1000);
+    mockTruncatedTextLayout();
 
-    const { container } = renderHostCell(LONG_HOST_NAME);
+    renderHostCell(LONG_HOST_NAME);
 
-    expect(
-      container.querySelector(".data-table__tooltip-truncated-text-container")
-    ).toHaveAttribute("data-tip-disable", "false");
-    await userEvent.hover(
-      screen.getByText(LONG_HOST_NAME, {
-        selector: ".data-table__tooltip-truncated-text",
-      })
-    );
-    expect(
-      await screen.findByText(LONG_HOST_NAME, {
-        selector: ".truncated-tooltip.show",
-      })
-    ).toBeVisible();
+    await expectTruncationTooltip(userEvent, LONG_HOST_NAME);
   });
 
   it("does not show a tooltip when the host name fits", async () => {
-    const { container } = renderHostCell("DESKTOP-U3RE7T8");
+    renderHostCell("DESKTOP-U3RE7T8");
 
-    expect(
-      container.querySelector(".data-table__tooltip-truncated-text-container")
-    ).toHaveAttribute("data-tip-disable", "true");
     await userEvent.hover(
       screen.getByText("DESKTOP-U3RE7T8", {
         selector: ".data-table__tooltip-truncated-text",
       })
     );
+    expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
+  });
+});
+
+describe.each([
+  ["Hostname", "hostname"],
+  ["Computer name", "computer_name"],
+])("HostTableConfig - %s column", (_title, columnId) => {
+  const LONG_NAME = `DESKTOP-${"0123456789ABCDEF".repeat(8)}`;
+
+  const renderNameCell = (value: string | null) => {
+    const column = generateAvailableTableHeaders({
+      isFreeTier: false,
+      isOnlyObserver: false,
+    }).find((h) => (h as Column<IHost>).id === columnId) as IColumnWithCell;
+    const Cell = column.Cell as React.ElementType;
+    return render(<Cell cell={{ value }} />);
+  };
+
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
+
+  it("enables the full-name tooltip when the name is truncated", () => {
+    mockTruncatedTextLayout();
+
+    const { container } = renderNameCell(LONG_NAME);
+
     expect(
-      screen.queryByText("DESKTOP-U3RE7T8", {
-        selector: ".truncated-tooltip.show",
+      screen.getByText(LONG_NAME, {
+        selector: ".data-table__tooltip-truncated-text",
       })
-    ).not.toBeInTheDocument();
+    ).toBeVisible();
+    expect(
+      container
+        .querySelector(".data-table__tooltip-truncated-text-container")
+        ?.getAttribute("data-tip-disable")
+    ).toBe("false");
+  });
+
+  it("disables the tooltip when the name fits", () => {
+    const { container } = renderNameCell("DESKTOP-U3RE7T8");
+
+    expect(
+      container
+        .querySelector(".data-table__tooltip-truncated-text-container")
+        ?.getAttribute("data-tip-disable")
+    ).toBe("true");
+  });
+
+  it("renders the default empty value when there is no name", () => {
+    renderNameCell(null);
+
+    expect(
+      screen.getByText("---", {
+        selector: ".data-table__tooltip-truncated-text",
+      })
+    ).toBeVisible();
   });
 });
 
@@ -383,6 +424,84 @@ describe("HostTableConfig - Serial number column", () => {
   });
 });
 
+describe("HostTableConfig - Disk space available column", () => {
+  const renderDiskCell = (platform: HostPlatform, gigsAvailable: number) => {
+    const diskColumn = generateAvailableTableHeaders({
+      isFreeTier: false,
+      isOnlyObserver: false,
+    }).find(
+      (h) => (h as Column<IHost>).id === "gigs_disk_space_available"
+    ) as IColumnWithCell;
+    const Cell = diskColumn.Cell as React.ElementType;
+    return render(
+      <Cell
+        cell={{ value: gigsAvailable }}
+        row={{
+          original: createMockHost({
+            platform,
+            gigs_disk_space_available: gigsAvailable,
+            percent_disk_space_available: 0,
+          }),
+        }}
+      />
+    );
+  };
+
+  it.each<HostPlatform>(["chrome", "tvos"])(
+    "shows 'Not supported' for a %s host",
+    (platform) => {
+      renderDiskCell(platform, 0);
+      expect(screen.getByText("Not supported")).toBeInTheDocument();
+    }
+  );
+
+  it("shows 'No data available' for an iPadOS host that hasn't reported yet", () => {
+    renderDiskCell("ipados", 0);
+    expect(screen.getByText("No data available")).toBeInTheDocument();
+  });
+});
+
+describe("HostTableConfig - Operating system column", () => {
+  const renderOSCell = (osName: string, osVersion: string) => {
+    const osColumn = generateAvailableTableHeaders({
+      isFreeTier: false,
+      isOnlyObserver: false,
+    }).find((h) => (h as Column<IHost>).id === "os_version") as IColumnWithCell;
+    const Cell = osColumn.Cell as React.ElementType;
+    return render(
+      <Cell
+        cell={{ value: osVersion }}
+        row={{ original: { os_name: osName, os_version: osVersion } }}
+      />
+    );
+  };
+
+  it.each([
+    ["macOS", "15.2", "macOS 15.2"],
+    ["Omarchy", "4.0.0", "Omarchy 4.0.0"],
+    ["", "", "---"],
+  ])("renders %p %p as %p", (osName, osVersion, expected) => {
+    renderOSCell(osName, osVersion);
+    expect(
+      screen.getByText(expected, {
+        selector: ".data-table__tooltip-truncated-text",
+      })
+    ).toBeInTheDocument();
+  });
+
+  it("adds the rolling release tooltip to Arch-based hosts", async () => {
+    renderOSCell("CachyOS Linux", "rolling");
+
+    const osText = screen.getByText("CachyOS Linux", {
+      selector: ".data-table__tooltip-truncated-text",
+    });
+    await userEvent.hover(within(osText).getByText("rolling"));
+    expect(
+      await screen.findByText(/Version follows a rolling release model/)
+    ).toBeInTheDocument();
+  });
+});
+
 describe("HostTableConfig - Status column", () => {
   it("renders '---' with the Windows Autopilot tooltip for a pending Windows host", async () => {
     const statusColumn = generateAvailableTableHeaders({
@@ -411,5 +530,19 @@ describe("HostTableConfig - Status column", () => {
         "Device is pending enrollment in Windows Autopilot and status is not yet available."
       )
     ).toBeInTheDocument();
+  });
+});
+
+describe("HostTableConfig - Fleet column", () => {
+  it("is sorted and hidden by `fleet_name`, and saved `team_name` settings carry over", () => {
+    const ids = generateAvailableTableHeaders({
+      isFreeTier: false,
+      isOnlyObserver: false,
+    }).map((h) => (h as Column<IHost>).id);
+
+    expect(ids).toContain("fleet_name");
+    expect(ids).not.toContain("team_name");
+    expect(toFleetColumnId("team_name")).toBe("fleet_name");
+    expect(toFleetColumnId("hostname")).toBe("hostname");
   });
 });

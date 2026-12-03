@@ -9,6 +9,14 @@ import { createCustomRenderer } from "test/test-utils";
 
 import SiteTopNav from ".";
 
+// Render react-router's <Link> as a plain anchor so nav targets can be asserted
+// without a surrounding <Router>.
+jest.mock("react-router", () => ({
+  Link: ({ to, children }: { to: string; children: React.ReactNode }) => (
+    <a href={to}>{children}</a>
+  ),
+}));
+
 const urlLocation = {
   pathname: "queries/manage",
   search: "",
@@ -205,7 +213,7 @@ describe("SiteTopNav - component", () => {
         config={createMockConfig()}
         currentUser={createMockUser({
           global_role: "",
-          teams: [createMockTeam({ role: "admin" })],
+          fleets: [createMockTeam({ role: "admin" })],
         })}
         location={urlLocation}
         onLogoutUser={noop}
@@ -278,5 +286,48 @@ describe("SiteTopNav - component", () => {
     expect(screen.getByText(/policies/i)).toBeInTheDocument();
 
     expect(screen.queryByText(/controls/i)).not.toBeInTheDocument();
+  });
+
+  describe("Hosts link", () => {
+    const renderAt = (pathname: string, query = {}) => {
+      const render = createCustomRenderer({
+        context: { app: { isGlobalAdmin: true } },
+      });
+      render(
+        <SiteTopNav
+          config={createMockConfig()}
+          currentUser={createMockUser()}
+          location={{ pathname, query }}
+          onLogoutUser={noop}
+          onUserMenuItemClick={noop}
+        />
+      );
+      return screen.getByRole("link", { name: "Hosts" });
+    };
+
+    it.each([
+      "/hosts/12/details",
+      "/hosts/12/software/inventory",
+      "/hosts/12/reports/3",
+      "/hosts/999999/details",
+      "/hosts/abc/details",
+      "/hosts/-1/details",
+      "/hosts/abc",
+    ])("goes to the host list from %s", (pathname) => {
+      expect(renderAt(pathname)).toHaveAttribute("href", "/hosts/manage");
+    });
+
+    it("resets filters on the host list", () => {
+      expect(renderAt("/hosts/manage", { status: "online" })).toHaveAttribute(
+        "href",
+        "/hosts/manage"
+      );
+    });
+
+    it("keeps the label but resets filters on a label's host list", () => {
+      expect(
+        renderAt("/hosts/manage/labels/7", { status: "online" })
+      ).toHaveAttribute("href", "/hosts/manage/labels/7");
+    });
   });
 });

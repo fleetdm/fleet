@@ -1,9 +1,13 @@
 .chart-card {
+  display: flex;
+  flex-direction: column;
+  gap: $pad-medium;
+  height: 100%;
+
   &__header {
     display: flex;
     justify-content: space-between;
     align-items: center;
-    margin-bottom: $pad-medium;
     min-height: 28px;
   }
 
@@ -126,7 +130,7 @@
   }
 
   &__chart-container {
-    min-height: 280px;
+    flex: 1;
     display: flex;
     align-items: center;
     justify-content: center;
@@ -182,6 +186,9 @@
 .checkerboard-viz {
   width: 100%;
   position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: $pad-medium;
 
   &__chart-row {
     display: flex;
@@ -278,11 +285,14 @@
     display: flex;
     align-items: center;
     justify-content: flex-end;
-    gap: 4px;
-    margin-top: $pad-small;
+    gap: $pad-small;
     font-size: $xx-small;
     color: $ui-fleet-black-50;
-    padding-top: $pad-medium;
+  }
+
+  &__legend-swatches {
+    display: flex;
+    gap: $pad-xsmall;
   }
 
   &__legend-swatch {
@@ -290,18 +300,6 @@
     width: 14px;
     height: 14px;
     border-radius: 2px;
-  }
-
-  &__legend-label {
-    margin: 0 4px;
-
-    &:first-child {
-      margin-left: 0;
-    }
-
-    &:last-child {
-      margin-right: 0;
-    }
   }
 
   // Color levels for cells (SVG fill) and legend swatches (background-color).

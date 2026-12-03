@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"maps"
@@ -18,13 +19,14 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/fleetdm/fleet/v4/pkg/str"
 	"github.com/fleetdm/fleet/v4/server/config"
 	"github.com/fleetdm/fleet/v4/server/contexts/ctxdb"
 	"github.com/fleetdm/fleet/v4/server/contexts/ctxerr"
 	"github.com/fleetdm/fleet/v4/server/contexts/license"
-	"github.com/fleetdm/fleet/v4/server/contexts/logging"
+	"github.com/fleetdm/fleet/v4/server/contexts/preservedsources"
 	"github.com/fleetdm/fleet/v4/server/contexts/publicip"
 	"github.com/fleetdm/fleet/v4/server/fleet"
 	"github.com/fleetdm/fleet/v4/server/mdm"
@@ -34,7 +36,6 @@ import (
 	microsoft_mdm "github.com/fleetdm/fleet/v4/server/mdm/microsoft"
 
 	"github.com/fleetdm/fleet/v4/server/ptr"
-	"github.com/fleetdm/fleet/v4/server/service/async"
 	"github.com/google/uuid"
 	"github.com/spf13/cast"
 )
@@ -71,12 +72,7 @@ type DetailQuery struct {
 	IngestFunc func(ctx context.Context, logger *slog.Logger, host *fleet.Host, rows []map[string]string) error
 	// DirectIngestFunc gathers results from a query and directly works with the datastore to
 	// persist them. This is usually used for host data stored in a separate table.
-	// DirectTaskIngestFunc must not be set if this is set.
 	DirectIngestFunc func(ctx context.Context, logger *slog.Logger, host *fleet.Host, ds fleet.Datastore, rows []map[string]string) error
-	// DirectTaskIngestFunc is similar to DirectIngestFunc except that it uses a task to
-	// ingest the results. This is for ingestion that can be either sync or async.
-	// DirectIngestFunc must not be set if this is set.
-	DirectTaskIngestFunc func(ctx context.Context, logger *slog.Logger, host *fleet.Host, task *async.Task, rows []map[string]string) error
 }
 
 // RunsForPlatform determines whether this detail query should run on the given platform
@@ -203,6 +199,19 @@ var hostDetailQueries = map[string]DetailQuery{
 		Platforms:  []string{"chrome"},
 		IngestFunc: ingestNetworkInterface,
 	},
+	"timezone_unix": {
+		Description: "Reads the target of the `/etc/localtime` symlink, which requires osquery 5.17.0 or later. Hosts where `/etc/localtime` is a copied file report no timezone.",
+		Query:       `SELECT symlink_target_path FROM file WHERE path = '/etc/localtime'`,
+		Discovery:   `SELECT 1 FROM pragma_table_info('file') WHERE name = 'symlink_target_path'`,
+		Platforms:   append(fleet.HostLinuxOSs, "darwin"),
+		IngestFunc:  ingestTimezoneUnix,
+	},
+	"timezone_windows": {
+		Description: "Reads the Windows time zone name from the registry and maps it to an IANA name using the CLDR windowsZones table.",
+		Query:       `SELECT data FROM registry WHERE path = 'HKEY_LOCAL_MACHINE\\SYSTEM\\CurrentControlSet\\Control\\TimeZoneInformation\\TimeZoneKeyName'`,
+		Platforms:   []string{"windows"},
+		IngestFunc:  ingestTimezoneWindows,
+	},
 	"os_version": {
 		// Collect operating system information for the `hosts` table.
 		// Note that data for `operating_system` and `host_operating_system` tables are ingested via
@@ -260,14 +269,21 @@ var hostDetailQueries = map[string]DetailQuery{
 		// revision would make every fixed build in a security bulletin compare as newer
 		// than the host, reporting every CVE in it.
 		//
-		// display_version is not available in some versions of Windows (Server 2019). By
-		// including it using a JOIN it can return no rows and the query will still succeed.
+		// The DisplayVersion registry value was introduced in Windows 10 20H2. Older releases still in
+		// support (Windows 10 LTSC 2019 and LTSB 2016, Windows Server 2019 and 2016) only have ReleaseId,
+		// so it is the fallback. ReleaseId is frozen at "2009" from 20H2 onward, so it must not be preferred.
+		// Both are joined in so that a missing value returns no rows and the query still succeeds.
 		Description: "Reads the update build revision (UBR) from `os_version.revision`, which requires osquery 5.12.1 or later. Windows Server 2012 and 2012 R2 have no UBR and fall back to the `kernel_info` version.",
 		Query: `
 		WITH display_version_table AS (
 			SELECT data as display_version
 			FROM registry
 			WHERE path = 'HKEY_LOCAL_MACHINE\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\DisplayVersion'
+		),
+		release_id_table AS (
+			SELECT data AS release_id
+			FROM registry
+			WHERE path = 'HKEY_LOCAL_MACHINE\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\ReleaseId'
 		),
 		installation_type_table AS (
 			SELECT data AS installation_type
@@ -276,7 +292,7 @@ var hostDetailQueries = map[string]DetailQuery{
 		)
 		SELECT
 			os.name,
-			COALESCE(d.display_version, '') AS display_version,
+			COALESCE(NULLIF(d.display_version, ''), r.release_id, '') AS display_version,
 			CASE WHEN CAST(os.revision AS INTEGER) > 0 THEN os.version || '.' || os.revision ELSE k.version END AS version,
 			COALESCE(it.installation_type, '') AS installation_type
 		FROM
@@ -284,6 +300,8 @@ var hostDetailQueries = map[string]DetailQuery{
 			kernel_info k
 		LEFT JOIN
 			display_version_table d
+		LEFT JOIN
+			release_id_table r
 		LEFT JOIN
 			installation_type_table it`,
 		Platforms: []string{"windows"},
@@ -398,7 +416,13 @@ var hostDetailQueries = map[string]DetailQuery{
 				return err
 			}
 			host.Hostname = rows[0]["hostname"]
-			host.UUID = rows[0]["uuid"]
+			switch reported := rows[0]["uuid"]; {
+			case host.UUID == "":
+				host.UUID = reported
+			case !strings.EqualFold(host.UUID, reported):
+				logger.WarnContext(ctx, "ignoring a different UUID reported by the host",
+					"component", "service", "method", "IngestFunc", "host_id", host.ID, "uuid", host.UUID, "reported_uuid", reported)
+			}
 			host.CPUType = rows[0]["cpu_type"]
 			host.CPUSubtype = rows[0]["cpu_subtype"]
 			host.CPUBrand = rows[0]["cpu_brand"]
@@ -452,12 +476,15 @@ var hostDetailQueries = map[string]DetailQuery{
 	},
 	"disk_space_unix": {
 		// GROUP BY device collapses bind mounts so a filesystem mounted at multiple paths is counted once.
+		// On composefs (bootc) hosts "/" is a read-only overlay reporting the metadata image's size;
+		// the root filesystem is at /sysroot.
 		Query: fmt.Sprintf(`
 		SELECT (blocks_available * 100 / blocks) AS percent_disk_space_available,
 		       round((blocks_available * blocks_size * 10e-10),2) AS gigs_disk_space_available,
 		       round((blocks           * blocks_size * 10e-10),2) AS gigs_total_disk_space,
 					 (SELECT round(SUM(per_device_size) * 10e-10, 2) FROM (SELECT MAX(blocks * blocks_size) AS per_device_size FROM mounts %s GROUP BY device)) AS gigs_all_disk_space
-		FROM mounts WHERE path = '/' LIMIT 1;`, linuxGigsAllDiskSpaceSubQueryConditions),
+		FROM mounts WHERE path IN ('/', '/sysroot')
+		ORDER BY CASE WHEN path = '/' AND type != 'overlay' THEN 0 WHEN path = '/sysroot' THEN 1 ELSE 2 END LIMIT 1;`, linuxGigsAllDiskSpaceSubQueryConditions),
 		Platforms:        fleet.HostLinuxOSs,
 		DirectIngestFunc: directIngestDiskSpace,
 	},
@@ -500,6 +527,39 @@ FROM logical_drives WHERE file_system = 'NTFS' LIMIT 1;`,
 		IngestFunc: ingestKubequeryInfo,
 		Discovery:  discoveryTable("kubernetes_info"),
 	},
+}
+
+func ingestTimezoneUnix(ctx context.Context, logger *slog.Logger, host *fleet.Host, rows []map[string]string) error {
+	// macOS briefly removes /etc/localtime while switching zones, so zero rows is expected at times.
+	if len(rows) != 1 {
+		return nil
+	}
+	_, name, ok := strings.Cut(rows[0]["symlink_target_path"], "zoneinfo/")
+	if !ok {
+		return nil
+	}
+	name = strings.TrimPrefix(strings.TrimPrefix(name, "posix/"), "right/")
+	setHostTimezone(host, name)
+	return nil
+}
+
+func ingestTimezoneWindows(ctx context.Context, logger *slog.Logger, host *fleet.Host, rows []map[string]string) error {
+	if len(rows) != 1 {
+		return nil
+	}
+	setHostTimezone(host, windowsTimezones[strings.TrimSpace(rows[0]["data"])])
+	return nil
+}
+
+func setHostTimezone(host *fleet.Host, name string) {
+	// LoadLocation accepts "" (UTC), "Local", and "Factory" (zone not set), none of which names the host's zone.
+	if name == "" || name == "Local" || name == "Factory" {
+		return
+	}
+	if _, err := time.LoadLocation(name); err != nil {
+		return
+	}
+	host.TimeZone = &name
 }
 
 func ingestNetworkInterface(ctx context.Context, logger *slog.Logger, host *fleet.Host, rows []map[string]string) error {
@@ -714,15 +774,18 @@ var extraDetailQueries = map[string]DetailQuery{
 		// `os_version_windows` detail queries above. See os_version_windows for why the
 		// UBR comes from os_version.revision and why it is cast before being compared.
 		//
-		// DisplayVersion doesn't exist on all versions of Windows (Server 2019). To prevent
-		// the query from failing in those cases, we join the values in when they exist,
-		// alternatively the column is just empty.
+		// See os_version_windows for why display_version falls back to ReleaseId.
 		Description: "Reads the update build revision (UBR) from `os_version.revision`, which requires osquery 5.12.1 or later. Windows Server 2012 and 2012 R2 have no UBR and fall back to the `kernel_info` version.",
 		Query: `
 		WITH display_version_table AS (
 			SELECT data as display_version
 			FROM registry
 			WHERE path = 'HKEY_LOCAL_MACHINE\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\DisplayVersion'
+		),
+		release_id_table AS (
+			SELECT data AS release_id
+			FROM registry
+			WHERE path = 'HKEY_LOCAL_MACHINE\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\ReleaseId'
 		),
 		installation_type_table AS (
 			SELECT data AS installation_type
@@ -735,13 +798,15 @@ var extraDetailQueries = map[string]DetailQuery{
 			os.arch,
 			k.version as kernel_version,
 			CASE WHEN CAST(os.revision AS INTEGER) > 0 THEN os.version || '.' || os.revision ELSE k.version END AS version,
-			COALESCE(d.display_version, '') AS display_version,
+			COALESCE(NULLIF(d.display_version, ''), r.release_id, '') AS display_version,
 			COALESCE(it.installation_type, '') AS installation_type
 		FROM
 			os_version os,
 			kernel_info k
 		LEFT JOIN
 			display_version_table d
+		LEFT JOIN
+			release_id_table r
 		LEFT JOIN
 			installation_type_table it`,
 		Platforms:        []string{"windows"},
@@ -1011,16 +1076,6 @@ func withCachedUsers(query string) string {
 	return fmt.Sprintf(query, usersQueryStr)
 }
 
-// macOSEntraIDDetails holds the query and ingestion function for macOS for Microsoft "Conditional access" feature.
-var macOSEntraIDDetails = DetailQuery{
-	// The query ingests Entra's Device ID and User Principal Name of the account
-	// that logged in to the device (using Company Portal.app with the Platform SSO extension).
-	Query:            "SELECT * FROM app_sso_platform WHERE extension_identifier = 'com.microsoft.CompanyPortalMac.ssoextension' AND realm = 'KERBEROS.MICROSOFTONLINE.COM';",
-	Discovery:        discoveryTable("app_sso_platform"),
-	Platforms:        []string{"darwin"},
-	DirectIngestFunc: directIngestEntraIDDetails,
-}
-
 // entraDeviceCertIssuerLike matches the issuer of the certificate Windows stores for
 // an Entra-joined or Entra-registered device; its subject is the Entra device ID.
 const entraDeviceCertIssuerLike = "net + windows + MS-Organization-Access%"
@@ -1150,7 +1205,7 @@ SELECT
   version AS version,
   '' AS bundle_identifier,
   '' AS extension_id,
-  '' AS browser,
+  '' AS extension_for,
   'npm_packages' AS source,
   '' AS vendor,
   0 AS last_opened_at,
@@ -1194,7 +1249,7 @@ SELECT
 FROM cached_users CROSS JOIN vscode_extensions USING (uid)`),
 	Platforms: append(fleet.HostLinuxOSs, "darwin", "windows"),
 	Discovery: discoveryTable("vscode_extensions"),
-	// Has no IngestFunc, DirectIngestFunc or DirectTaskIngestFunc because
+	// Has no IngestFunc or DirectIngestFunc because
 	// the results of this query are appended to the results of the other software queries.
 }
 
@@ -1213,7 +1268,7 @@ SELECT
 FROM cached_users CROSS JOIN jetbrains_plugins USING (uid)`),
 	Platforms: append(fleet.HostLinuxOSs, "darwin", "windows"),
 	Discovery: discoveryTable("jetbrains_plugins"),
-	// Has no IngestFunc, DirectIngestFunc or DirectTaskIngestFunc because
+	// Has no IngestFunc or DirectIngestFunc because
 	// the results of this query are appended to the results of the other software queries.
 }
 
@@ -1231,7 +1286,7 @@ FROM cached_users CROSS JOIN jetbrains_plugins USING (uid)`),
 //
 // software_titles keys titles on (unique_identifier, source, extension_for) and on
 // (bundle_identifier, additional_identifier), where unique_identifier falls back to the name
-// and additional_identifier is 0 for every source except ios_apps and ipados_apps. Storing the
+// and additional_identifier is 0 for every source except ios_apps, ipados_apps and tvos_apps. Storing the
 // bundle id or the manifest's host applications therefore puts plugin titles on keys they can
 // collide with:
 //   - a plugin sharing a bundle id with a macOS app, which is keyed the same way;
@@ -1259,7 +1314,7 @@ SELECT
 FROM adobe_plugins`,
 	Platforms: []string{"darwin", "windows"},
 	Discovery: discoveryTable("adobe_plugins"),
-	// Has no IngestFunc, DirectIngestFunc or DirectTaskIngestFunc because
+	// Has no IngestFunc or DirectIngestFunc because
 	// the results of this query are appended to the results of the other software queries.
 }
 
@@ -1268,8 +1323,8 @@ var scheduledQueryStats = DetailQuery{
 			SELECT *,
 				(SELECT value from osquery_flags where name = 'pack_delimiter') AS delimiter
 			FROM osquery_schedule`,
-	DirectTaskIngestFunc: directIngestScheduledQueryStats,
-	Platforms:            append(fleet.HostLinuxOSs, "darwin", "windows"), // not chrome
+	DirectIngestFunc: directIngestScheduledQueryStats,
+	Platforms:        append(fleet.HostLinuxOSs, "darwin", "windows"), // not chrome
 }
 
 // softwareLinuxPacman splits pacman's "[epoch:]pkgver-pkgrel" version the way
@@ -1298,7 +1353,7 @@ SELECT
 FROM packages`,
 	Platforms: fleet.HostLinuxOSs,
 	Discovery: discoveryTable("fleetd_pacman_packages"),
-	// Has no IngestFunc, DirectIngestFunc or DirectTaskIngestFunc because
+	// Has no IngestFunc or DirectIngestFunc because
 	// the results of this query are appended to the results of the other software queries.
 }
 
@@ -1324,7 +1379,7 @@ SELECT
 FROM fleetd_nix_packages`,
 	Platforms: []string{"nixos"},
 	Discovery: discoveryTable("fleetd_nix_packages"),
-	// Has no IngestFunc, DirectIngestFunc or DirectTaskIngestFunc because
+	// Has no IngestFunc or DirectIngestFunc because
 	// the results of this query are appended to the results of the other software queries.
 }
 
@@ -1354,7 +1409,7 @@ SELECT
 FROM go_binaries`,
 	Platforms: append(fleet.HostLinuxOSs, "darwin", "windows"),
 	Discovery: discoveryTable("go_binaries"),
-	// Has no IngestFunc, DirectIngestFunc or DirectTaskIngestFunc because
+	// Has no IngestFunc or DirectIngestFunc because
 	// the results of this query are appended to the results of the other software queries.
 }
 
@@ -1406,7 +1461,7 @@ WHERE type IN ('agents', 'mcp_server', 'agent_instruction', 'skill', 'apps', 'id
   AND NOT (type = 'mcp_server' AND source = 'process')`,
 	Platforms: append(fleet.HostLinuxOSs, "darwin", "windows"),
 	Discovery: discoveryTable("ai_tools"),
-	// Has no IngestFunc, DirectIngestFunc or DirectTaskIngestFunc because preProcessSoftwareResults
+	// Has no IngestFunc or DirectIngestFunc because preProcessSoftwareResults
 	// merges its results into the main software query using AIToolsProcessResults, which needs the
 	// host's platform.
 }
@@ -2033,6 +2088,11 @@ func mergeHomebrewExecutableHashes(mainSoftwareResults, results []map[string]str
 // By normalizing both sides (lowercase, trailing backslash) and checking whether the
 // exe's parent directory starts with a known install_location, we correctly match
 // executables at any depth beneath a program's install root.
+//
+// Many programs entries have no install_location, so an exe is also a duplicate when a folder
+// between Program Files and the exe has the name of a programs entry:
+// "C:\Program Files\7-Zip\7z.exe" belongs to "7-Zip 26.06 (x64 edition)". Uninstallers and
+// Windows component folders are never reported (see skipProgramFilesScanExe).
 func processProgramFilesScan(mainSoftwareResults, fileScanResults []map[string]string) []map[string]string {
 	if len(fileScanResults) == 0 {
 		return mainSoftwareResults
@@ -2053,9 +2113,13 @@ func processProgramFilesScan(mainSoftwareResults, fileScanResults []map[string]s
 		`\program files (x86)\`: {},
 	}
 	knownPaths := make(map[string]struct{})
+	knownNames := make(map[string]struct{})
 	for _, row := range mainSoftwareResults {
 		if row["source"] != "programs" {
 			continue
+		}
+		if name := programNameMatchKey(row["name"]); name != "" {
+			knownNames[name] = struct{}{}
 		}
 		p := normalizeWindowsDir(row["installed_path"])
 		if p == "" {
@@ -2076,6 +2140,11 @@ func processProgramFilesScan(mainSoftwareResults, fileScanResults []map[string]s
 			continue
 		}
 
+		dirs := programFilesScanDirs(exePath)
+		if skipProgramFilesScanExe(row["filename"], dirs) {
+			continue
+		}
+
 		// Extract and normalize the directory containing the exe.
 		exeDir := normalizeWindowsDir(windowsDirname(exePath))
 
@@ -2087,6 +2156,14 @@ func processProgramFilesScan(mainSoftwareResults, fileScanResults []map[string]s
 			if strings.HasPrefix(exeDir, knownPath) {
 				duplicate = true
 				break
+			}
+		}
+		if !duplicate {
+			for _, dir := range dirs {
+				if _, ok := knownNames[programNameMatchKey(dir)]; ok {
+					duplicate = true
+					break
+				}
 			}
 		}
 		if duplicate {
@@ -2116,6 +2193,100 @@ func processProgramFilesScan(mainSoftwareResults, fileScanResults []map[string]s
 
 	return mainSoftwareResults
 }
+
+// programFilesScanExclusion matches scanned executables that are never applications of their own.
+// An empty dir or filePrefix matches anything.
+type programFilesScanExclusion struct {
+	dir        string // folder under Program Files, lowercase
+	filePrefix string // file name prefix, lowercase
+	except     string // file name that is still reported, lowercase
+}
+
+var programFilesScanExclusions = []programFilesScanExclusion{
+	{filePrefix: "unins"}, // uninstallers
+
+	// Folders Windows itself installs under Program Files. Their executables are parts of the OS.
+	{dir: `internet explorer`},
+	// MsMpEng.exe stands for Windows Defender, which has no uninstall entry.
+	{dir: `windows defender`, except: "msmpeng.exe"},
+	{dir: `windows defender advanced threat protection`},
+	{dir: `windows mail`},
+	{dir: `windows media player`},
+	{dir: `windows multimedia platform`},
+	{dir: `windows nt`},
+	{dir: `windows photo viewer`},
+	{dir: `windows portable devices`},
+	{dir: `windows security`},
+	{dir: `windows sidebar`},
+	{dir: `windowspowershell`},
+
+	// The Windows folders under Common Files. The rest of it holds third-party components, which
+	// are still reported.
+	{dir: `common files\microsoft shared`},
+	{dir: `common files\services`},
+	{dir: `common files\speechengines`},
+	{dir: `common files\system`},
+}
+
+// skipProgramFilesScanExe reports whether a scanned executable matches a programFilesScanExclusions
+// rule. dirs are the executable's folders as programFilesScanDirs returns them.
+func skipProgramFilesScanExe(filename string, dirs []string) bool {
+	filename = strings.ToLower(filename)
+	// The trailing backslash keeps a rule for "windows mail" from matching "windows mail sync".
+	relDir := strings.Join(dirs, `\`) + `\`
+	for _, rule := range programFilesScanExclusions {
+		if rule.dir != "" && !strings.HasPrefix(relDir, rule.dir+`\`) {
+			continue
+		}
+		if !strings.HasPrefix(filename, rule.filePrefix) {
+			continue
+		}
+		if rule.except != "" && filename == rule.except {
+			continue
+		}
+		return true
+	}
+	return false
+}
+
+// programFilesScanDirs returns the folders between Program Files and the executable, lowercased and
+// outermost first.
+func programFilesScanDirs(exePath string) []string {
+	_, rel, ok := strings.Cut(strings.ToLower(exePath), `\program files\`)
+	if !ok {
+		return nil
+	}
+	parts := strings.Split(rel, `\`)
+	return parts[:len(parts)-1]
+}
+
+// programNameMatchKey reduces a program or folder name to the form both share: lowercase letters and
+// digits, without trailing parenthesized parts or versions ("7-Zip 26.06 (x64 edition)" and "7-Zip"
+// give "7zip"). Only dotted versions and years count as versions, so "Autodesk 3ds Max 2026" keeps
+// "3ds" and "Microsoft 365 Apps" keeps "365".
+func programNameMatchKey(name string) string {
+	name = strings.TrimSpace(name)
+	for {
+		trimmed := strings.TrimSpace(programNameTrailingParenthesized.ReplaceAllString(name, ""))
+		trimmed = strings.TrimSpace(programNameTrailingVersion.ReplaceAllString(trimmed, ""))
+		if trimmed == name {
+			break
+		}
+		name = trimmed
+	}
+	var b strings.Builder
+	for _, r := range strings.ToLower(name) {
+		if unicode.IsLetter(r) || unicode.IsDigit(r) {
+			b.WriteRune(r)
+		}
+	}
+	return b.String()
+}
+
+var (
+	programNameTrailingParenthesized = regexp.MustCompile(`\s*\([^()]*\)$`)
+	programNameTrailingVersion       = regexp.MustCompile(`(?i)[\s._-]+v?(\d+(\.\d+)+|(19|20)\d{2})$`)
+)
 
 // windowsDirname returns the directory portion of a Windows path (everything before the last backslash).
 func windowsDirname(path string) string {
@@ -2252,36 +2423,9 @@ func directIngestOSUnixLike(ctx context.Context, logger *slog.Logger, host *flee
 	if len(rows) != 1 {
 		return ctxerr.Errorf(ctx, "directIngestOSUnixLike invalid number of rows: %d", len(rows))
 	}
-	name := rows[0]["name"]
-	// forceRollingVersion is set for Arch-based distributions that report their
-	// own release number but must still be recorded as "rolling". See the
-	// Omarchy case below for why the version cannot be derived in that case.
-	var forceRollingVersion bool
-	switch {
-	case strings.HasPrefix(name, "Arch Linux"):
-		name = strings.TrimSuffix(name, " ARM")
-	case name == "CachyOS Linux":
-		// CachyOS is an Arch-based rolling-release distribution; aggregate it
-		// onto the "Arch Linux" operating system row in the OS inventory. It
-		// reports BUILD_ID=rolling, so parseOSVersion already derives "rolling".
-		name = "Arch Linux"
-	case name == "Omarchy":
-		// Omarchy is also an Arch-based rolling-release distribution, but unlike
-		// CachyOS it reports a real release number in both VERSION_ID and
-		// BUILD_ID (e.g. "4.0.0"). parseOSVersion would therefore derive
-		// "4.0.0" and produce an "Arch Linux 4.0.0" row, a version that does not
-		// exist upstream and that does not merge with the "Arch Linux rolling"
-		// row these hosts occupied before Omarchy started shipping its own
-		// os-release ID.
-		//
-		// Pin the version explicitly rather than rewriting the ingested build
-		// value, so parseOSVersion still sees exactly what the host reported.
-		// Note this only affects the OS inventory: the separate os_version
-		// detail query keeps recording the true build on the host, which
-		// continues to display as "Omarchy 4.0.0" on the host details page.
-		name = "Arch Linux"
-		forceRollingVersion = true
-	}
+	// Arch Linux ARM is recorded as "Arch Linux" in the OS inventory. The host keeps its own name and version in
+	// hosts.os_version (the os_version detail query), which the host API returns.
+	name := fleet.InventoryOSName(rows[0]["name"])
 	version := rows[0]["version"]
 	major := rows[0]["major"]
 	minor := rows[0]["minor"]
@@ -2294,9 +2438,6 @@ func directIngestOSUnixLike(ctx context.Context, logger *slog.Logger, host *flee
 
 	hostOS := fleet.OperatingSystem{Name: name, Arch: arch, KernelVersion: kernelVersion, Platform: platform}
 	hostOS.Version = parseOSVersion(name, version, major, minor, patch, build, extra)
-	if forceRollingVersion {
-		hostOS.Version = "rolling"
-	}
 
 	if err := ds.UpdateHostOperatingSystem(ctx, host.ID, hostOS); err != nil {
 		return ctxerr.Wrap(ctx, err, "directIngestOSUnixLike update host operating system")
@@ -2309,9 +2450,10 @@ func directIngestOSUnixLike(ctx context.Context, logger *slog.Logger, host *flee
 func parseOSVersion(name string, version string, major string, minor string, patch string, build string, extra string) string {
 	var osVersion string
 	switch {
-	case strings.Contains(strings.ToLower(name), "ubuntu"):
+	case strings.Contains(strings.ToLower(name), "ubuntu"), strings.Contains(strings.ToLower(name), "zorin"):
 		// Ubuntu takes a different approach to updating patch IDs so we instead use
-		// the version string provided after removing the code name.
+		// the version string provided after removing the code name. Zorin OS keeps
+		// VERSION_ID at the major version, so major/minor/patch would read N.0.0.
 		regx := regexp.MustCompile(`\(.*\)`)
 		osVersion = strings.TrimSpace(regx.ReplaceAllString(version, ""))
 	case strings.Contains(strings.ToLower(name), "chrome"):
@@ -2432,6 +2574,11 @@ func directIngestEntraIDDetails(
 		// Device maybe hasn't logged in to Entra ID yet.
 		return nil
 	}
+	// Results are matched to detail queries by name only, and macOS hosts must prove their device ID
+	// with an Entra-signed token instead.
+	if host.Platform != "windows" {
+		return ctxerr.New(ctx, "Entra ID device_id is only accepted from Windows hosts")
+	}
 	row := rows[0]
 
 	deviceID := row["device_id"]
@@ -2439,14 +2586,8 @@ func directIngestEntraIDDetails(
 		return ctxerr.New(ctx, "empty Entra ID device_id")
 	}
 
-	// userPrincipalName can be empty on macOS workstations with e.g. two accounts:
-	// One logged in to Entra and the other one not logged in. While the second one is
-	// logged in, it would report the same Device ID but empty user principal name.
-	//
-	// userPrincipalName is empty on Windows devices.
-	userPrincipalName := row["user_principal_name"]
-
-	if err := ds.CreateHostConditionalAccessStatus(ctx, host.ID, deviceID, userPrincipalName); err != nil {
+	// The user principal name isn't reported on Windows.
+	if _, err := ds.CreateHostConditionalAccessStatus(ctx, host.ID, deviceID, "", false); err != nil {
 		return ctxerr.Wrap(ctx, err, "failed to create host conditional access status")
 	}
 	return nil
@@ -2483,7 +2624,7 @@ func directIngestEntraJoinUser(
 	return nil
 }
 
-func directIngestScheduledQueryStats(ctx context.Context, logger *slog.Logger, host *fleet.Host, task *async.Task, rows []map[string]string) error {
+func directIngestScheduledQueryStats(ctx context.Context, logger *slog.Logger, host *fleet.Host, ds fleet.Datastore, rows []map[string]string) error {
 	packs := map[string][]fleet.ScheduledQueryStats{}
 	for _, row := range rows {
 		providedName := row["name"]
@@ -2554,8 +2695,8 @@ func directIngestScheduledQueryStats(ctx context.Context, logger *slog.Logger, h
 			},
 		)
 	}
-	if err := task.RecordScheduledQueryStats(ctx, host.TeamID, host.ID, packStats, time.Now()); err != nil {
-		return ctxerr.Wrap(ctx, err, "record host pack stats")
+	if err := ds.SaveHostPackStats(ctx, host.TeamID, host.ID, packStats); err != nil {
+		return ctxerr.Wrap(ctx, err, "save host pack stats")
 	}
 
 	return nil
@@ -2674,7 +2815,8 @@ func directIngestSoftware(ctx context.Context, logger *slog.Logger, host *fleet.
 		}
 	}
 
-	result, err := ds.UpdateHostSoftware(ctx, host.ID, software)
+	result, err := ds.UpdateHostSoftware(ctx, host.ID, software,
+		fleet.PreserveSoftwareSources(preservedsources.FromContext(ctx)...))
 	if err != nil {
 		return ctxerr.Wrap(ctx, err, "update host software")
 	}
@@ -3304,12 +3446,18 @@ func directIngestMDMMac(ctx context.Context, logger *slog.Logger, host *fleet.Ho
 	// Fleet bakes byod=1 into the enrollment profile's ServerURL for personal
 	// (BYOD) enrollments (apple_mdm.AddPersonalEnrollmentToFleetURL). osquery
 	// reports that ServerURL here, so we read the flag back the same way we read
-	// the enroll reference above. Without this, the detail-query ingest would
-	// overwrite the personal enrollment type set by the Apple Authenticate flow.
-	// Must be read before RawQuery is cleared below.
+	// the enroll reference above, but only to keep the personal type the Apple
+	// Authenticate flow set, since the host reports the URL. Must be read before
+	// RawQuery is cleared below.
 	personalType := fleet.PersonalEnrollmentTypeNone
 	if mdmSolutionName == fleet.WellKnownMDMFleet && serverURL.Query().Get(apple_mdm.FleetPersonalEnrollmentKey) == "1" {
-		personalType = fleet.PersonalEnrollmentTypeManualProfile
+		hostMDM, err := ds.GetHostMDM(ctx, host.ID)
+		if err != nil && !fleet.IsNotFound(err) {
+			return ctxerr.Wrap(ctx, err, "getting host mdm for personal enrollment")
+		}
+		if hostMDM != nil && hostMDM.PersonalEnrollmentType == fleet.PersonalEnrollmentTypeManualProfile {
+			personalType = fleet.PersonalEnrollmentTypeManualProfile
+		}
 	}
 
 	// strip any query parameters from the URL
@@ -3438,13 +3586,19 @@ func directIngestMunkiInfo(ctx context.Context, logger *slog.Logger, host *fleet
 }
 
 func directIngestDiskEncryptionLinux(ctx context.Context, logger *slog.Logger, host *fleet.Host, ds fleet.Datastore, rows []map[string]string) error {
-	encrypted := false
+	// On composefs (bootc) hosts "/" is an overlay with no block device, so it has no row; the root
+	// filesystem is at /sysroot.
+	var hasRoot, rootEncrypted, sysrootEncrypted bool
 	for _, row := range rows {
-		if row["path"] == "/" && row["encrypted"] == "1" {
-			encrypted = true
-			break
+		switch row["path"] {
+		case "/":
+			hasRoot = true
+			rootEncrypted = rootEncrypted || row["encrypted"] == "1"
+		case "/sysroot":
+			sysrootEncrypted = sysrootEncrypted || row["encrypted"] == "1"
 		}
 	}
+	encrypted := rootEncrypted || (!hasRoot && sysrootEncrypted)
 
 	return ds.SetOrUpdateHostDisksEncryption(ctx, host.ID, encrypted, nil)
 }
@@ -3525,7 +3679,7 @@ func directIngestDiskEncryptionKeyFileDarwin(
 
 	// Only archive the key if disk encryption is enabled for this host (team / globally)
 	if !IsDiskEncryptionEscrowEnabledForHost(ctx, logger, ds, host) {
-		logger.DebugContext(ctx, "skipping key archival, disk encryption not enabled for host (team/globally)",
+		logger.DebugContext(ctx, "skipping key archival, disk encryption not enabled for host (fleet/globally)",
 			"component", "service",
 			"method", "directIngestDiskEncryptionKeyFileDarwin",
 			"host", host.Hostname)
@@ -3657,7 +3811,7 @@ func directIngestDiskEncryptionKeyFileLinesDarwin(
 
 	// Only archive the key if disk encryption is enabled for this host (team/globally)
 	if !IsDiskEncryptionEscrowEnabledForHost(ctx, logger, ds, host) {
-		logger.DebugContext(ctx, "skipping key archival, disk encryption not enabled for host team/globally",
+		logger.DebugContext(ctx, "skipping key archival, disk encryption not enabled for host fleet/globally",
 			"component", "service",
 			"method", "directIngestDiskEncryptionKeyFileLinesDarwin",
 			"host", host.Hostname)
@@ -3701,6 +3855,7 @@ func buildConfigProfilesMacOSQuery(ctx context.Context, logger *slog.Logger, hos
 	}
 
 	if username != "" {
+		// SQLite has no backslash escapes, so Go's %q can't quote this device-reported name.
 		query += fmt.Sprintf(`
 			UNION
 
@@ -3711,8 +3866,8 @@ func buildConfigProfilesMacOSQuery(ctx context.Context, logger *slog.Logger, hos
 			FROM
 				macos_user_profiles
 			WHERE
-				username = %q AND
-				type = "Configuration"`, username)
+				username = '%s' AND
+				type = "Configuration"`, strings.ReplaceAll(username, "'", "''"))
 	}
 	return query, true
 }
@@ -3798,7 +3953,17 @@ func directIngestMDMDeviceIDWindows(ctx context.Context, logger *slog.Logger, ho
 	// Covers edge case where plain osquery is enrolled in Fleet when end user enrolls in MDM.
 	fleetdOnDevice := host.OrbitNodeKey != nil && *host.OrbitNodeKey != ""
 	_, err := LinkWindowsHostMDMEnrollment(ctx, logger, ds, host.ID, host.UUID, rows[0]["data"], fleetdOnDevice)
+	if IsWindowsMDMLinkRefused(err) {
+		return nil
+	}
 	return err
+}
+
+// IsWindowsMDMLinkRefused reports whether LinkWindowsHostMDMEnrollment refused the link because another host sharing the UUID owns
+// its Windows MDM state. The refusal is already logged.
+func IsWindowsMDMLinkRefused(err error) bool {
+	_, ok := errors.AsType[*fleet.WindowsMDMUUIDOwnedByOtherHostError](err)
+	return ok
 }
 
 // LinkWindowsHostMDMEnrollment associates the Windows MDM enrollment for mdmDeviceID with the host identified by
@@ -3809,12 +3974,19 @@ func directIngestMDMDeviceIDWindows(ctx context.Context, logger *slog.Logger, ho
 // Returns true when UpdateMDMWindowsEnrollmentsHostUUID reported a new link, false when it did not. The "no change"
 // case covers two scenarios callers must not conflate with an error: (a) the enrollment was already linked to this
 // same hostUUID and its host was not deleted since; (b) no row matched mdmDeviceID at all (e.g. the enrollment was
-// deleted concurrently). Callers that depend on linkage being applied should re-read the enrollment
-// rather than infer it from the boolean alone.
+// deleted concurrently). Callers that depend on linkage being applied should re-read the enrollment rather than infer it from the
+// boolean alone. When another host sharing the UUID owns its Windows MDM state, nothing is linked and the error satisfies
+// IsWindowsMDMLinkRefused.
 func LinkWindowsHostMDMEnrollment(
 	ctx context.Context, logger *slog.Logger, ds fleet.Datastore, hostID uint, hostUUID, mdmDeviceID string, fleetdOnDevice bool,
 ) (bool, error) {
-	updated, err := ds.UpdateMDMWindowsEnrollmentsHostUUID(ctx, hostUUID, mdmDeviceID)
+	updated, err := ds.UpdateMDMWindowsEnrollmentsHostUUID(ctx, hostID, hostUUID, mdmDeviceID)
+	if ownedErr, ok := errors.AsType[*fleet.WindowsMDMUUIDOwnedByOtherHostError](err); ok {
+		logger.WarnContext(ctx, "not linking windows mdm enrollment: another host with the same hardware UUID owns its MDM; "+
+			"delete the stale host", "host_id", hostID, "host_uuid", hostUUID, "owner_host_id", ownedErr.OwnerHostID,
+			"device_id", mdmDeviceID)
+		return false, err
+	}
 	if err != nil {
 		return false, ctxerr.Wrap(ctx, err, "updating windows mdm device id")
 	}
@@ -3940,7 +4112,7 @@ func maybeAssignWindowsEnrollmentDefaultFleet(ctx context.Context, logger *slog.
 		return ctxerr.Wrap(ctx, err, "bulk set pending profiles after windows enrollment default fleet assignment")
 	}
 	logger.InfoContext(ctx, "assigned windows enrollment default fleet",
-		"host_id", hostID, "team_id", *teamID, "team_name", teamName, "mdm_device_id", device.MDMDeviceID)
+		"host_id", hostID, "fleet_id", *teamID, "fleet_name", teamName, "mdm_device_id", device.MDMDeviceID)
 	return nil
 }
 
@@ -4011,6 +4183,7 @@ var luksVerifyQuery = DetailQuery{
 		WITH RECURSIVE
 		devices AS (
 			SELECT
+				parent,
 				MAX(CASE WHEN key = 'path' THEN value ELSE NULL END) AS path,
 				MAX(CASE WHEN key = 'kname' THEN value ELSE NULL END) AS kname,
 				MAX(CASE WHEN key = 'pkname' THEN value ELSE NULL END) AS pkname,
@@ -4020,6 +4193,14 @@ var luksVerifyQuery = DetailQuery{
 			GROUP BY parent
 		HAVING path <> '' AND fstype <> ''
 		),
+		-- lsblk lists every mount point of a device under "mountpoints" and keeps only
+		-- one of them in "mountpoint". A btrfs root with subvolumes (Omarchy) mounts the
+		-- same device at /, /home and more, so '/' may appear only in the list.
+		root_devices AS (
+			SELECT substr(parent, 1, length(parent) - length('/mountpoints')) AS parent
+			FROM lsblk
+			WHERE parent LIKE '%/mountpoints' AND value = '/'
+		),
 		root_mount AS (
 			SELECT
 				path,
@@ -4028,7 +4209,7 @@ var luksVerifyQuery = DetailQuery{
 				CASE WHEN fstype = 'crypto_LUKS' THEN NULL ELSE pkname END as pkname,
 				fstype
 			FROM devices
-			WHERE mountpoint = '/'
+			WHERE mountpoint = '/' OR parent IN (SELECT parent FROM root_devices)
 		),
 		luks_h(path, kname, pkname, fstype) AS (
 			SELECT
@@ -4393,13 +4574,19 @@ func GetDetailQueries(
 	}
 
 	if integrations.ConditionalAccessMicrosoft {
-		generatedMap["conditional_access_microsoft_device_id"] = macOSEntraIDDetails
 		generatedMap["conditional_access_microsoft_device_id_windows"] = windowsEntraIDDetails
 	}
 
-	// IdP host vitals are a premium feature.
+	// IdP host vitals and AI agent sessions are premium features.
 	if license.IsPremium(ctx) {
 		generatedMap["entra_join_user_windows"] = windowsEntraJoinUser
+		if appConfig == nil || !appConfig.ServerSettings.AISessionsDisabled {
+			generatedMap["ai_agent_sessions"] = aiAgentSessions
+			if fleetConfig.Osquery.AISessionMaxToolCalls > 0 {
+				generatedMap["ai_agent_session_events"] = aiAgentSessionEventsQuery(
+					fleetConfig.Osquery.AISessionMaxToolCalls, fleetConfig.Osquery.AISessionMaxToolCallsPerRefresh)
+			}
+		}
 	}
 
 	// the host fleet's setting is effective when the host is on a fleet
@@ -4414,28 +4601,6 @@ func GetDetailQueries(
 			}
 		}(fleetConfig.Server.PrivateKey))
 		generatedMap["luks_verify"] = luksVerifyQuery
-	}
-
-	if features != nil {
-		var unknownQueries []string
-
-		for name, override := range features.DetailQueryOverrides {
-			query, ok := generatedMap[name]
-			if !ok {
-				unknownQueries = append(unknownQueries, name)
-				continue
-			}
-			if override == nil || *override == "" {
-				delete(generatedMap, name)
-			} else {
-				query.Query = *override
-				generatedMap[name] = query
-			}
-		}
-
-		if len(unknownQueries) > 0 {
-			logging.WithErr(ctx, ctxerr.New(ctx, fmt.Sprintf("detail_query_overrides: unknown queries: %s", strings.Join(unknownQueries, ","))))
-		}
 	}
 
 	return generatedMap

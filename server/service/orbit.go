@@ -25,6 +25,7 @@ import (
 	"github.com/fleetdm/fleet/v4/server/fleet"
 	"github.com/fleetdm/fleet/v4/server/mdm"
 	microsoft_mdm "github.com/fleetdm/fleet/v4/server/mdm/microsoft"
+	common_mysql "github.com/fleetdm/fleet/v4/server/platform/mysql"
 	"github.com/fleetdm/fleet/v4/server/ptr"
 	"github.com/fleetdm/fleet/v4/server/service/osquery_utils"
 	"github.com/fleetdm/fleet/v4/server/worker"
@@ -138,7 +139,11 @@ func (svc *Service) reverseLinkWindowsMDMEnrollment(ctx context.Context, host *f
 		if svc.windowsHostClaimedByOtherHardware(ctx, device, host.UUID, lookup.idKey, lookup.id) {
 			return
 		}
-		if _, err := osquery_utils.LinkWindowsHostMDMEnrollment(ctx, svc.logger, svc.ds, host.ID, host.UUID, device.MDMDeviceID, true); err != nil {
+		_, err = osquery_utils.LinkWindowsHostMDMEnrollment(ctx, svc.logger, svc.ds, host.ID, host.UUID, device.MDMDeviceID, true)
+		if osquery_utils.IsWindowsMDMLinkRefused(err) {
+			return
+		}
+		if err != nil {
 			svc.logger.ErrorContext(ctx, "failed to reverse-link windows mdm enrollment at orbit enroll",
 				"err", err, "host_uuid", host.UUID, "device_id", device.MDMDeviceID)
 			ctxerr.Handle(ctx, err)
@@ -421,9 +426,32 @@ func (svc *Service) EnrollOrbit(ctx context.Context, hostInfo fleet.OrbitHostInf
 		team, err := svc.ds.TeamLite(ctx, *enrollTeamID)
 		if err != nil {
 			recordErrorDetail(ctx, err)
-			return "", fleet.OrbitError{Message: "failed to get team config"}
+			return "", fleet.OrbitError{Message: "failed to get fleet config"}
 		}
 		isEndUserAuthRequired = team.Config.MDM.MacOSSetup.EnableEndUserAuthentication
+	}
+
+	var hostCreated bool
+	enrollOpts := append([]fleet.DatastoreEnrollOrbitOption{
+		fleet.WithEnrollOrbitMDMEnabled(appConfig.MDM.EnabledAndConfigured),
+		fleet.WithEnrollOrbitHostInfo(hostInfo),
+		fleet.WithEnrollOrbitNodeKey(orbitNodeKey),
+		fleet.WithEnrollOrbitTeamID(enrollTeamID),
+		fleet.WithEnrollOrbitIdentityCert(identityCert),
+		fleet.WithEnrollOrbitCreated(&hostCreated),
+		fleet.WithEnrollOrbitRejectSharedSecretForWindowsMDMHosts(rejectSharedSecretForWindowsMDMHosts(svc.config.MDM, appConfig)),
+		fleet.WithEnrollOrbitRejectSharedSecretForAndroidMDMHosts(rejectSharedSecretForAndroidMDMHosts(svc.config.MDM, appConfig)),
+	}, secretOpts...)
+
+	// A Windows host back from a reset belongs to its next end user, so the previous one is forgotten and the host doesn't
+	// count as already enrolled for end user authentication. The matched host's stored platform decides, not the reported one.
+	var windowsResetDone bool
+	if hostInfo.HardwareUUID != "" {
+		windowsResetDone, err = svc.ds.ClearEndUserAfterWindowsReset(ctx, enrollOpts...)
+		if err != nil {
+			recordErrorDetail(ctx, err)
+			return "", fleet.OrbitError{Message: "failed to clear end user after reset"}
+		}
 	}
 
 	var euaDeviceID, euaIdpAcctUUID string
@@ -478,7 +506,7 @@ func (svc *Service) EnrollOrbit(ctx context.Context, hostInfo fleet.OrbitHostInf
 					recordErrorDetail(ctx, err)
 					return "", fleet.OrbitError{Message: "failed to check for prior orbit enrollment"}
 				}
-				if !previouslyEnrolled {
+				if !previouslyEnrolled || windowsResetDone {
 					// Report the unauthenticated host and let Orbit handle it (e.g. by prompting the user to authenticate).
 					// Dereference the team ID so the log shows the numeric value; leave it nil for a global enroll secret.
 					var teamID any
@@ -490,7 +518,7 @@ func (svc *Service) EnrollOrbit(ctx context.Context, hostInfo fleet.OrbitHostInf
 						"host_uuid", hostInfo.HardwareUUID,
 						"hardware_serial", hostInfo.HardwareSerial,
 						"platform", platform,
-						"team_id", teamID,
+						"fleet_id", teamID,
 					)
 					return "", fleet.NewOrbitIDPAuthRequiredError()
 				}
@@ -500,20 +528,11 @@ func (svc *Service) EnrollOrbit(ctx context.Context, hostInfo fleet.OrbitHostInf
 		}
 	}
 
-	var hostCreated bool
-	enrollOpts := append([]fleet.DatastoreEnrollOrbitOption{
-		fleet.WithEnrollOrbitMDMEnabled(appConfig.MDM.EnabledAndConfigured),
-		fleet.WithEnrollOrbitHostInfo(hostInfo),
-		fleet.WithEnrollOrbitNodeKey(orbitNodeKey),
-		fleet.WithEnrollOrbitTeamID(enrollTeamID),
-		fleet.WithEnrollOrbitIdentityCert(identityCert),
-		fleet.WithEnrollOrbitCreated(&hostCreated),
-		fleet.WithEnrollOrbitRejectSharedSecretForWindowsMDMHosts(rejectSharedSecretForWindowsMDMHosts(svc.config.MDM, appConfig)),
-	}, secretOpts...)
 	host, err := svc.ds.EnrollOrbit(ctx, enrollOpts...)
 	if err != nil {
 		if rejected, ok := errors.AsType[*fleet.EnrollmentRejectedError](err); ok {
 			svc.recordEnrollmentRejected(ctx, rejected.Reason, rejectedHostID(rejected, oneTime), attempt)
+			svc.maybeResendAndroidAgentEnrollSecret(ctx, appConfig, rejected)
 			return "", fleet.NewAuthFailedError("invalid secret")
 		}
 		recordErrorDetail(ctx, err)
@@ -639,7 +658,7 @@ func (svc *Service) maybeStampOrbitDebugFromAgentOptions(ctx context.Context, ho
 	svc.logger.InfoContext(
 		ctx, "stamped orbit debug logging on enroll",
 		"host_id", host.ID,
-		"team_id", host.TeamID,
+		"fleet_id", host.TeamID,
 		"orbit_debug_until", until,
 		"duration", duration.String(),
 	)
@@ -783,14 +802,29 @@ func (svc *Service) GetOrbitConfig(ctx context.Context) (fleet.OrbitConfig, erro
 
 	// set the host's orbit notifications for Windows MDM
 	if appConfig.MDM.WindowsEnabledAndConfigured && !appConfig.MDM.EnableTurnOnWindowsMDMManually {
-		if isEligibleForWindowsMDMEnrollment(host, mdmInfo) {
+		needsEnrollment := isEligibleForWindowsMDMEnrollment(host, mdmInfo)
+		needsMigration := !needsEnrollment && appConfig.MDM.WindowsMigrationEnabled && isEligibleForWindowsMDMMigration(host, mdmInfo)
+		if needsEnrollment || needsMigration {
+			// checkWindowsMDMUUIDOwner would refuse the enrollment, and fleetd would retry it on every config fetch. A migration would
+			// also unenroll the device from its current MDM first.
+			ownerID, err := svc.ds.GetWindowsMDMUUIDOwner(ctx, host.UUID)
+			if err != nil {
+				return fleet.OrbitConfig{}, ctxerr.Wrap(ctx, err, "get windows mdm owner of host uuid")
+			}
+			if ownerID != 0 && ownerID != host.ID {
+				svc.logger.DebugContext(ctx, "not asking host to enroll in windows mdm: another host with the same hardware UUID owns its MDM",
+					"host_id", host.ID, "host_uuid", host.UUID, "owner_host_id", ownerID, "migration", needsMigration)
+				needsEnrollment, needsMigration = false, false
+			}
+		}
+		if needsEnrollment {
 			discoURL, err := microsoft_mdm.ResolveWindowsMDMDiscovery(appConfig.ServerSettings.ServerURL)
 			if err != nil {
 				return fleet.OrbitConfig{}, err
 			}
 			notifs.WindowsMDMDiscoveryEndpoint = discoURL
 			notifs.NeedsProgrammaticWindowsMDMEnrollment = true
-		} else if appConfig.MDM.WindowsMigrationEnabled && isEligibleForWindowsMDMMigration(host, mdmInfo) {
+		} else if needsMigration {
 			notifs.NeedsMDMMigration = true
 
 			// Set the host to refetch the "critical queries" quickly for some time,
@@ -892,7 +926,7 @@ func (svc *Service) GetOrbitConfig(ctx context.Context) (fleet.OrbitConfig, erro
 	}
 
 	// load the (active, ready to execute) pending script executions for that host
-	pending, err := svc.ds.ListReadyToExecuteScriptsForHost(ctx, host.ID, appConfig.ServerSettings.ScriptsDisabled)
+	pending, err := svc.ds.ListReadyToExecuteScriptsForHost(ctx, host.ID)
 	if err != nil {
 		return fleet.OrbitConfig{}, err
 	}
@@ -943,10 +977,25 @@ func (svc *Service) GetOrbitConfig(ctx context.Context) (fleet.OrbitConfig, erro
 		// Onboarding hosts keep the default poll interval: many flags depend
 		// on state ingested from osquery (host_mdm, the Windows MDM enrollment
 		// link), which doesn't notify agents.
-		onboarding := !host.IsOsqueryEnrolled() || svc.clock.Now().Sub(host.LastEnrolledAt) < orbitConfigOnboardingWindow
+		// Orbit and Apple MDM enrollment create the host before osquery
+		// enrolls, with osquery_host_id set and last_enrolled_at at the
+		// "never" sentinel; only osquery enrollment moves it.
+		osqueryEnrolled := host.IsOsqueryEnrolled() && host.LastEnrolledAt.After(common_mysql.GetDefaultNonZeroTime())
+		onboarding := !osqueryEnrolled || svc.clock.Now().Sub(host.LastEnrolledAt) < orbitConfigOnboardingWindow
 		if svc.config.WebSocket.OrbitConfigEnabled && !onboarding {
 			wsTransport.OrbitConfigPollInterval = new(int(svc.config.WebSocket.OrbitConfigPollInterval.Seconds()))
 		}
+		// Onboarding hosts keep osquery's TLS config plugin, which retries
+		// osquery enrollment on every refresh; orbit's doesn't. Switching
+		// restarts orbit once (the config plugin is a command-line flag).
+		if svc.config.WebSocket.OsqueryConfigEnabled && !onboarding {
+			wsTransport.OsqueryConfigPollInterval = new(int(svc.config.WebSocket.OsqueryConfigPollInterval.Seconds()))
+		}
+	}
+
+	entraDeviceTokenReq, err := svc.entraDeviceTokenRequest(ctx, host)
+	if err != nil {
+		return fleet.OrbitConfig{}, err
 	}
 
 	// team ID is not nil, get team specific flags and options
@@ -1017,13 +1066,14 @@ func (svc *Service) GetOrbitConfig(ctx context.Context) (fleet.OrbitConfig, erro
 		}
 
 		return fleet.OrbitConfig{
-			ScriptExeTimeout:   opts.ScriptExecutionTimeout,
-			Flags:              mergedFlags,
-			Extensions:         extensionsFiltered,
-			Notifications:      notifs,
-			UpdateChannels:     updateChannels,
-			DebugLogging:       debugLogging,
-			WebSocketTransport: wsTransport,
+			ScriptExeTimeout:        opts.ScriptExecutionTimeout,
+			Flags:                   mergedFlags,
+			Extensions:              extensionsFiltered,
+			Notifications:           notifs,
+			UpdateChannels:          updateChannels,
+			DebugLogging:            debugLogging,
+			WebSocketTransport:      wsTransport,
+			EntraDeviceTokenRequest: entraDeviceTokenReq,
 		}, nil
 	}
 
@@ -1073,20 +1123,21 @@ func (svc *Service) GetOrbitConfig(ctx context.Context) (fleet.OrbitConfig, erro
 	}
 
 	return fleet.OrbitConfig{
-		ScriptExeTimeout:   opts.ScriptExecutionTimeout,
-		Flags:              mergedFlags,
-		Extensions:         extensionsFiltered,
-		Notifications:      notifs,
-		UpdateChannels:     updateChannels,
-		DebugLogging:       debugLogging,
-		WebSocketTransport: wsTransport,
+		ScriptExeTimeout:        opts.ScriptExecutionTimeout,
+		Flags:                   mergedFlags,
+		Extensions:              extensionsFiltered,
+		Notifications:           notifs,
+		UpdateChannels:          updateChannels,
+		DebugLogging:            debugLogging,
+		WebSocketTransport:      wsTransport,
+		EntraDeviceTokenRequest: entraDeviceTokenReq,
 	}, nil
 }
 
 // windowsManagedLocalAccountEnabled reports whether the managed local account setting is enabled for the host's team.
 func (svc *Service) windowsManagedLocalAccountEnabled(ctx context.Context, host *fleet.Host, appConfig *fleet.AppConfig) (bool, error) {
 	if host.TeamID == nil {
-		return appConfig.MDM.WindowsSettings.EnableManagedLocalAccount.Value, nil
+		return appConfig.MDM.MacOSSetup.EnableManagedLocalAccountWindows.Value, nil
 	}
 	teamMDM, err := svc.ds.TeamMDMConfig(ctx, *host.TeamID)
 	if err != nil {
@@ -1095,7 +1146,7 @@ func (svc *Service) windowsManagedLocalAccountEnabled(ctx context.Context, host 
 	if teamMDM == nil {
 		return false, nil
 	}
-	return teamMDM.WindowsSettings.EnableManagedLocalAccount.Value, nil
+	return teamMDM.MacOSSetup.EnableManagedLocalAccountWindows.Value, nil
 }
 
 func (svc *Service) processReleaseDeviceForOldFleetd(ctx context.Context, host *fleet.Host) error {
@@ -1136,7 +1187,7 @@ func (svc *Service) processReleaseDeviceForOldFleetd(ctx context.Context, host *
 				RequestType:    "AccountConfiguration",
 			},
 		})
-		if err != nil {
+		if err != nil && !fleet.IsNotFound(err) {
 			return ctxerr.Wrap(ctx, err, "list AccountConfiguration commands")
 		}
 		var acctConfigCmdUUID string
@@ -1422,15 +1473,8 @@ func (svc *Service) GetHostScript(ctx context.Context, execID string) (*fleet.Ho
 		return nil, ctxerr.Wrap(ctx, err, fmt.Sprintf("expand embedded secrets for host %d and script %s", host.ID, execID))
 	}
 
-	script.ScriptContents, err = svc.ds.ExpandCustomHostVitals(ctx, host.ID, script.ScriptContents)
-	if err != nil {
-		return nil, ctxerr.Wrap(ctx, err, fmt.Sprintf("expand custom host vitals for host %d and script %s", host.ID, execID))
-	}
-
-	// Fleet variables expand last: values are end-user-influenced (IdP data),
-	// so any $FLEET_SECRET_* or $FLEET_HOST_VITAL_* text they carry must stay
-	// literal rather than go through the expansions above. Skip executions
-	// that already have a result so a re-fetch can't record a second one.
+	// Custom host vitals and Fleet variables expand only for executions without
+	// a result, so a re-fetch can't record a second one.
 	if script.ExitCode == nil {
 		var expanded string
 		var failureMessage string
@@ -1443,15 +1487,15 @@ func (svc *Service) GetHostScript(ctx context.Context, execID string) (*fleet.Ho
 				failureMessage = "Fleet couldn't find the notification this script belongs to."
 			}
 			if failureMessage == "" {
-				failureMessage = svc.setPatchNotificationPayloadForDisplay(ctx, notificationUUID)
+				failureMessage = svc.setPatchNotificationPayloadForDisplay(ctx, host.ID, notificationUUID)
 			}
 			if failureMessage == "" {
 				expanded, failureMessage = svc.expandNotificationURL(ctx, host, script, notificationUUID)
 			}
 		} else {
-			expanded, failureMessage, err = svc.maybeExpandScriptFleetVariables(ctx, host, script.ScriptContents)
+			expanded, failureMessage, err = svc.expandScriptHostValues(ctx, host, script.ScriptContents)
 			if err != nil {
-				return nil, ctxerr.Wrap(ctx, err, fmt.Sprintf("expand fleet variables for host %d and script %s", host.ID, execID))
+				return nil, ctxerr.Wrap(ctx, err, fmt.Sprintf("expand variables for host %d and script %s", host.ID, execID))
 			}
 		}
 		if failureMessage != "" {
@@ -1589,7 +1633,7 @@ func (svc *Service) SaveHostScriptResult(ctx context.Context, result *fleet.Host
 					HostID:              host.ID,
 					HostDisplayName:     host.DisplayName(),
 					SoftwareTitle:       softwareTitleName,
-					SoftwareDisplayName: softwareDisplayName,
+					SoftwareDisplayName: ptr.ValOrZero(softwareDisplayName),
 					ExecutionID:         hsr.ExecutionID,
 					Status:              activityStatus,
 					SelfService:         selfService,
@@ -1790,7 +1834,7 @@ func (svc *Service) SetOrUpdateDiskEncryptionKey(ctx context.Context, encryption
 	if !osquery_utils.IsDiskEncryptionEscrowEnabledForHost(ctx, svc.logger, svc.ds, host) {
 		svc.logger.DebugContext(
 			ctx,
-			"skipping key archival, disk encryption not enabled for host team/globally",
+			"skipping key archival, disk encryption not enabled for host fleet/globally",
 			"host_id", host.ID,
 		)
 		return nil
@@ -1865,6 +1909,10 @@ func (svc *Service) EscrowLUKSData(ctx context.Context, passphrase string, salt 
 		return newOsqueryError("internal error: missing host from request context")
 	}
 
+	if !host.IsLUKSSupported() {
+		return &fleet.BadRequestError{Message: "Fleet does not support LUKS disk encryption keys on this platform."}
+	}
+
 	if status != "" {
 		return svc.reportLinuxEscrowStatus(ctx, host.ID, status)
 	}
@@ -1877,7 +1925,7 @@ func (svc *Service) EscrowLUKSData(ctx context.Context, passphrase string, salt 
 	if !osquery_utils.IsDiskEncryptionEscrowEnabledForHost(ctx, svc.logger, svc.ds, host) {
 		svc.logger.DebugContext(
 			ctx,
-			"skipping LUKS key archival, disk encryption not enabled for host team/globally",
+			"skipping LUKS key archival, disk encryption not enabled for host fleet/globally",
 			"host_id", host.ID,
 		)
 		return nil
@@ -2145,13 +2193,11 @@ func (svc *Service) GetSoftwareInstallDetails(ctx context.Context, installUUID s
 		return nil, ctxerr.Wrap(ctx, newNotFoundError(), "no installer found for this host")
 	}
 
-	// resolve Fleet variables in the installer's scripts for this host, after
-	// the secrets and custom host vitals expansions done by the datastore
 	var failures []string
 	for _, script := range []*string{&details.InstallScript, &details.PostInstallScript, &details.UninstallScript} {
-		expanded, failureMessage, err := svc.maybeExpandScriptFleetVariables(ctx, host, *script)
+		expanded, failureMessage, err := svc.expandScriptHostValues(ctx, host, *script)
 		if err != nil {
-			return nil, ctxerr.Wrap(ctx, err, fmt.Sprintf("expand fleet variables for host %d and install %s", host.ID, installUUID))
+			return nil, ctxerr.Wrap(ctx, err, fmt.Sprintf("expand variables for host %d and install %s", host.ID, installUUID))
 		}
 		if failureMessage != "" {
 			if !slices.Contains(failures, failureMessage) {
@@ -2238,12 +2284,51 @@ func (svc *Service) SaveHostSoftwareInstallResult(ctx context.Context, result *f
 	// always use the authenticated host's ID as host_id
 	result.HostID = host.ID
 
+	// A pre-install query that returned no result stops fleetd before it downloads the
+	// package, so no attempt against the installer was made.
+	preInstallConditionFailed := result.Status() == fleet.SoftwareInstallFailed &&
+		result.PreInstallConditionOutput != nil && *result.PreInstallConditionOutput == ""
+
+	downloadAttempted := true
+	if preInstallConditionFailed {
+		downloadAttempted = false
+	} else if result.InstallScriptExitCode != nil {
+		// fleetd and the server set these exit codes before the installer is downloaded.
+		switch *result.InstallScriptExitCode {
+		case fleet.ExitCodeScriptsDisabled, fleet.ExitCodeInstallerNotFound, fleet.ExitCodeFleetVarResolutionFailed:
+			downloadAttempted = false
+		}
+	}
+
 	// If this is an intermediate failure that will be retried, handle it specially
 	if result.RetriesRemaining > 0 {
 		// Create a record while keeping the original pending
-		_, err := svc.ds.CreateIntermediateInstallFailureRecord(ctx, result)
+		_, originalInstall, err := svc.ds.CreateIntermediateInstallFailureRecord(ctx, result)
 		if err != nil {
 			return ctxerr.Wrap(ctx, err, "save intermediate install failure")
+		}
+
+		// Only setup experience installs are retried by fleetd, and each retry downloads the installer again.
+		if downloadAttempted && originalInstall.SoftwareInstallerID != nil && svc.installAttemptCounter != nil {
+			var attempts int
+			attempts, err = svc.installAttemptCounter.RecordAttempt(ctx, host.ID, *originalInstall.SoftwareInstallerID, fleet.PolicyAutomationInstallAttemptExpiry)
+			if err != nil {
+				svc.logger.ErrorContext(
+					ctx, "failed to record automatic software install attempt",
+					"host_id", host.ID,
+					"software_installer_id", *originalInstall.SoftwareInstallerID,
+					"err", err,
+				)
+			} else if attempts > fleet.MaxPolicyAutomationInstallAttempts {
+				svc.logger.ErrorContext(
+					ctx, "automatic software install attempt over the limit",
+					"host_id", host.ID,
+					"software_installer_id", *originalInstall.SoftwareInstallerID,
+					"install_uuid", result.InstallUUID,
+					"attempts", attempts,
+					"max_attempts", fleet.MaxPolicyAutomationInstallAttempts,
+				)
+			}
 		}
 
 		// Don't create activities for intermediate failures during setup experience.
@@ -2256,16 +2341,22 @@ func (svc *Service) SaveHostSoftwareInstallResult(ctx context.Context, result *f
 		return nil
 	}
 
+	existingInstall, err := svc.ds.GetSoftwareInstallResults(ctxdb.RequirePrimary(ctx, true), result.InstallUUID)
+	if err != nil && !fleet.IsNotFound(err) {
+		return ctxerr.Wrap(ctx, err, "get existing install")
+	}
+
+	// fleetd sends the final result again if the request fails, so the result can already be stored.
+	var resultAlreadyStored bool
+	if existingInstall != nil && existingInstall.Status != fleet.SoftwareInstallPending {
+		resultAlreadyStored = true
+	}
+
 	// Calculate attempt_number for retries by counting existing attempts
-	attemptNumber, err := svc.getSoftwareInstallerAttemptNumber(ctx, host, result.InstallUUID)
+	attemptNumber, err := svc.getSoftwareInstallerAttemptNumber(ctx, host, existingInstall)
 	if err != nil {
 		return err
 	}
-
-	// A pre-install query that returned no result stops fleetd before it downloads the
-	// package, so no attempt against the installer was made.
-	preInstallConditionFailed := result.Status() == fleet.SoftwareInstallFailed &&
-		result.PreInstallConditionOutput != nil && *result.PreInstallConditionOutput == ""
 
 	// A patch policy install whose managed app-open query returned no result means the app was
 	// open: a skip, not a failure. Key on the snapshotted override_pre_install_query flag on the
@@ -2273,33 +2364,16 @@ func (svc *Service) SaveHostSoftwareInstallResult(ctx context.Context, result *f
 	// between activation and this result callback (which nulls policy_id via ON DELETE SET NULL)
 	// still classifies as a skip. An ordinary empty pre_install_query on a non-patch install has
 	// override_pre_install_query = 0 and continues to fail and count toward the retry cap.
-	//
-	// Force read from primary: on a fresh activation the snapshot may not have replicated yet,
-	// and a stale/missing read would silently downgrade a real skip into an ordinary failure
-	// (consuming a retry attempt). Log rather than swallow a read error for the same reason.
-	isAppOpenSkip := false
-	if preInstallConditionFailed {
-		cur, curErr := svc.ds.GetSoftwareInstallResults(ctxdb.RequirePrimary(ctx, true), result.InstallUUID)
-		switch {
-		case curErr != nil:
-			svc.logger.ErrorContext(
-				ctx,
-				"failed to load install result for app-open skip classification; defaulting to failure",
-				"host_id", host.ID,
-				"install_uuid", result.InstallUUID,
-				"err", curErr,
-			)
-		case cur != nil:
-			isAppOpenSkip = cur.OverridePreInstallQuery
-		}
+	var isAppOpenSkip bool
+	if preInstallConditionFailed && existingInstall != nil {
+		isAppOpenSkip = existingInstall.OverridePreInstallQuery
 	}
 
 	// Check if a non-policy install failure will be retried so we can skip
 	// updating setup experience status during intermediate retries.
 	willRetryNonPolicyOnFailure := false
 	if attemptNumber != nil && *attemptNumber < fleet.MaxSoftwareInstallAttempts && result.Status() == fleet.SoftwareInstallFailed {
-		currentInstall, checkErr := svc.ds.GetSoftwareInstallResults(ctx, result.InstallUUID)
-		if checkErr == nil && currentInstall != nil && currentInstall.PolicyID == nil {
+		if existingInstall != nil && existingInstall.PolicyID == nil {
 			willRetryNonPolicyOnFailure = true
 		}
 	}
@@ -2345,10 +2419,44 @@ func (svc *Service) SaveHostSoftwareInstallResult(ctx context.Context, result *f
 		return ctxerr.Wrap(ctx, err, "save host software installation result")
 	}
 
+	// Count automatic installs that downloaded the installer, before anything below can fail.
+	var isAutomaticInstall, isNewDownload bool
+	var softwareInstallerID uint
+	if existingInstall != nil && existingInstall.SoftwareInstallerID != nil && !installWasCanceled && (existingInstall.PolicyID != nil || fromSetupExperience) {
+		isAutomaticInstall = true
+		softwareInstallerID = *existingInstall.SoftwareInstallerID // existingInstall shouldn't be nil anyway
+	}
+	if downloadAttempted && !resultAlreadyStored && result.Status() != fleet.SoftwareInstallPending {
+		isNewDownload = true
+	}
+
+	if isAutomaticInstall && isNewDownload && svc.installAttemptCounter != nil {
+		var attempts int
+		attempts, err = svc.installAttemptCounter.RecordAttempt(ctx, host.ID, softwareInstallerID, fleet.PolicyAutomationInstallAttemptExpiry)
+		if err != nil {
+			svc.logger.ErrorContext(
+				ctx, "failed to record automatic software install attempt",
+				"host_id", host.ID,
+				"software_installer_id", softwareInstallerID,
+				"err", err,
+			)
+		} else if attempts > fleet.MaxPolicyAutomationInstallAttempts {
+			svc.logger.ErrorContext(
+				ctx, "automatic software install attempt over the limit",
+				"host_id", host.ID,
+				"software_installer_id", softwareInstallerID,
+				"install_uuid", result.InstallUUID,
+				"attempts", attempts,
+				"max_attempts", fleet.MaxPolicyAutomationInstallAttempts,
+			)
+		}
+	}
+
 	// do not create a "past" activity if the status is not terminal or if the activity
 	// was canceled.
 	if status := result.Status(); status != fleet.SoftwareInstallPending && !installWasCanceled {
-		// Force read from primary to avoid replication lag issues where attempt_number might be NULL
+		// Force read from primary to avoid replication lag issues where attempt_number might be NULL, and so the
+		// host fleet read with the result reflects a transfer that just committed.
 		ctx = ctxdb.RequirePrimary(ctx, true)
 		hsi, err := svc.ds.GetSoftwareInstallResults(ctx, result.InstallUUID)
 		if err != nil {
@@ -2370,47 +2478,9 @@ func (svc *Service) SaveHostSoftwareInstallResult(ctx context.Context, result *f
 				policyName = &policy.Name // fall back to blank policy name if we can't retrieve the policy
 			}
 
-			failures := 0
-
-			// Only an attempt that downloaded and ran the installer counts, so an app-open
-			// skip or a pre-install query that did not pass records nothing.
-			if hsi.SoftwareInstallerID != nil && svc.installAttemptCounter != nil {
-				switch {
-				case status == fleet.SoftwareInstalled:
-					if err := svc.installAttemptCounter.ResetAttempts(ctx, host.ID, *hsi.SoftwareInstallerID); err != nil {
-						svc.logger.ErrorContext(
-							ctx, "failed to reset policy automation install attempts",
-							"host_id", host.ID,
-							"software_installer_id", *hsi.SoftwareInstallerID,
-							"err", err,
-						)
-					}
-				case status == fleet.SoftwareInstallFailed && !isAppOpenSkip && !preInstallConditionFailed:
-					attempts, err := svc.installAttemptCounter.RecordAttempt(ctx, host.ID, *hsi.SoftwareInstallerID, fleet.PolicyAutomationInstallAttemptExpiry)
-					if err != nil {
-						svc.logger.ErrorContext(
-							ctx, "failed to record policy automation install attempt",
-							"host_id", host.ID,
-							"software_installer_id", *hsi.SoftwareInstallerID,
-							"err", err,
-						)
-					} else {
-						failures = attempts
-					}
-				case status == fleet.SoftwareInstallFailed:
-					// Read the count without adding to it, since the retry check below still needs it.
-					attempts, err := svc.installAttemptCounter.CountAttempts(ctx, host.ID, *hsi.SoftwareInstallerID)
-					if err != nil {
-						svc.logger.ErrorContext(ctx, "failed to count policy automation install failures", "host_id", host.ID, "software_installer_id", *hsi.SoftwareInstallerID, "err", err)
-					} else {
-						failures = attempts
-					}
-				}
-			}
-
 			// Skip the immediate-retry ladder for app-open skips; the next continuous run re-fires.
 			if status == fleet.SoftwareInstallFailed && !isAppOpenSkip {
-				shouldRetry, err := svc.shouldRetryPolicyAutomationSoftwareInstall(ctx, host, hsi, failures)
+				shouldRetry, err := svc.shouldRetryPolicyAutomationSoftwareInstall(ctx, host, hsi)
 				if err != nil {
 					svc.logger.ErrorContext(
 						ctx,
@@ -2420,7 +2490,7 @@ func (svc *Service) SaveHostSoftwareInstallResult(ctx context.Context, result *f
 						"err", err,
 					)
 				} else if shouldRetry {
-					if err := svc.retryPolicyAutomationSoftwareInstall(ctx, host, hsi); err != nil {
+					if err := svc.retrySoftwareInstall(ctx, host, hsi, false); err != nil {
 						svc.logger.ErrorContext(
 							ctx,
 							"failed to queue policy automation software install retry",
@@ -2480,21 +2550,23 @@ func (svc *Service) SaveHostSoftwareInstallResult(ctx context.Context, result *f
 			ctx,
 			user,
 			fleet.ActivityTypeInstalledSoftware{
-				HostID:              host.ID,
-				HostDisplayName:     host.DisplayName(),
-				SoftwareTitle:       hsi.SoftwareTitle,
-				SoftwareDisplayName: softwareDisplayName,
-				SoftwarePackage:     hsi.SoftwarePackage,
-				HashSHA256:          hsi.HashSHA256,
-				InstallUUID:         result.InstallUUID,
-				Status:              string(status),
-				Source:              hsi.Source,
-				SelfService:         hsi.SelfService,
-				PolicyID:            hsi.PolicyID,
-				PolicyName:          policyName,
-				FromSetupExperience: fromSetupExperience,
-				SkippedInstall:      isAppOpenSkip,
-				PatchWhenClosed:     hsi.PatchWhenClosed,
+				HostID:               host.ID,
+				HostDisplayName:      host.DisplayName(),
+				SoftwareTitle:        hsi.SoftwareTitle,
+				SoftwareDisplayName:  ptr.ValOrZero(softwareDisplayName),
+				SoftwarePackage:      hsi.SoftwarePackage,
+				HashSHA256:           hsi.HashSHA256,
+				InstallUUID:          result.InstallUUID,
+				Status:               string(status),
+				Source:               hsi.Source,
+				SelfService:          hsi.SelfService,
+				PolicyID:             hsi.PolicyID,
+				PolicyName:           policyName,
+				FromSetupExperience:  fromSetupExperience,
+				SkippedInstall:       isAppOpenSkip,
+				PatchWhenClosed:      hsi.PatchWhenClosed,
+				NotifyBeforePatching: hsi.NotifyBeforePatching,
+				PatchDeadline:        hsi.PatchDeadline,
 			},
 		); err != nil {
 			return ctxerr.Wrap(ctx, err, "create activity for software installation")
@@ -2511,7 +2583,7 @@ func (svc *Service) SaveHostSoftwareInstallResult(ctx context.Context, result *f
 		// The install result and its activity are already recorded, so a failure
 		// here is logged rather than returned: failing the request would have orbit
 		// report the same result again and emit a second activity.
-		if isAppOpenSkip && hsi.NotifyBeforePatching {
+		if isAppOpenSkip && (hsi.NotifyBeforePatching || hsi.PatchDeadline) {
 			if err := svc.createPatchNotificationForEndUser(ctx, host, hsi); err != nil {
 				svc.logger.ErrorContext(
 					ctx,
@@ -2533,16 +2605,16 @@ func (svc *Service) SaveHostSoftwareInstallResult(ctx context.Context, result *f
 	return nil
 }
 
-func (svc *Service) installFailureLimitReached(ctx context.Context, hostID uint, softwareInstallerID uint, policyID uint) bool {
+func (svc *Service) installAttemptLimitReached(ctx context.Context, hostID uint, softwareInstallerID uint, policyID uint) bool {
 	if svc.installAttemptCounter == nil {
 		return false
 	}
 
-	failures, err := svc.installAttemptCounter.CountAttempts(ctx, hostID, softwareInstallerID)
+	attempts, err := svc.installAttemptCounter.CountAttempts(ctx, hostID, softwareInstallerID)
 	if err != nil {
 		// A Redis error is treated the same as a count of 0, so the install goes ahead.
 		svc.logger.ErrorContext(
-			ctx, "failed to count policy automation install failures",
+			ctx, "failed to count automatic software install attempts",
 			"host_id", hostID,
 			"software_installer_id", softwareInstallerID,
 			"err", err,
@@ -2550,24 +2622,24 @@ func (svc *Service) installFailureLimitReached(ctx context.Context, hostID uint,
 		return false
 	}
 
-	if failures < fleet.MaxPolicyAutomationInstallAttempts {
+	if attempts < fleet.MaxPolicyAutomationInstallAttempts {
 		return false
 	}
 
 	svc.logger.WarnContext(
-		ctx, "policy automation install has failed too many times for this host and installer",
+		ctx, "automatic software install was attempted too many times for this host and installer",
 		"host_id", hostID,
 		"policy_id", policyID,
 		"software_installer_id", softwareInstallerID,
-		"failures", failures,
-		"max_failures", fleet.MaxPolicyAutomationInstallAttempts,
+		"attempts", attempts,
+		"max_attempts", fleet.MaxPolicyAutomationInstallAttempts,
 	)
 	return true
 }
 
 // shouldRetryPolicyAutomationSoftwareInstall checks if a failed policy automation software install should be retried.
-// Returns true if retry should be queued. failures is the current failure count for this host and installer.
-func (svc *Service) shouldRetryPolicyAutomationSoftwareInstall(ctx context.Context, host *fleet.Host, hsi *fleet.HostSoftwareInstallerResult, failures int) (bool, error) {
+// Returns true if retry should be queued.
+func (svc *Service) shouldRetryPolicyAutomationSoftwareInstall(ctx context.Context, host *fleet.Host, hsi *fleet.HostSoftwareInstallerResult) (bool, error) {
 	if hsi.AttemptNumber == nil {
 		// should not happen
 		return false, ctxerr.New(ctx, "attempt_number is nil for policy automation install")
@@ -2575,11 +2647,24 @@ func (svc *Service) shouldRetryPolicyAutomationSoftwareInstall(ctx context.Conte
 
 	currentAttempt := *hsi.AttemptNumber
 
-	if failures >= fleet.MaxPolicyAutomationInstallAttempts {
+	if currentAttempt >= fleet.MaxPolicyAutomationRetries {
 		return false, nil
 	}
 
-	if currentAttempt >= fleet.MaxPolicyAutomationRetries {
+	if hsi.SoftwareInstallerID == nil {
+		return false, nil
+	}
+
+	if svc.installAttemptLimitReached(ctx, host.ID, *hsi.SoftwareInstallerID, *hsi.PolicyID) {
+		return false, nil
+	}
+
+	// use the policy query lookup to check if this policy is still in scope
+	inScopePolicies, err := svc.ds.PolicyQueriesForHostFiltered(ctx, host, []uint{*hsi.PolicyID})
+	if err != nil {
+		return false, ctxerr.Wrap(ctx, err, "check if policy is in scope for host")
+	}
+	if len(inScopePolicies) == 0 {
 		return false, nil
 	}
 
@@ -2592,8 +2677,16 @@ func (svc *Service) shouldRetryPolicyAutomationSoftwareInstall(ctx context.Conte
 	return policyFailing, nil
 }
 
-// retryPolicyAutomationSoftwareInstall queues a retry for a policy automation software install.
-func (svc *Service) retryPolicyAutomationSoftwareInstall(ctx context.Context, host *fleet.Host, hsi *fleet.HostSoftwareInstallerResult) error {
+// shouldRetrySoftwareInstall checks if a failed non-policy software install should be retried.
+func (svc *Service) shouldRetrySoftwareInstall(ctx context.Context, hsi *fleet.HostSoftwareInstallerResult) (bool, error) {
+	if hsi.AttemptNumber == nil {
+		return false, nil
+	}
+	return *hsi.AttemptNumber < fleet.MaxSoftwareInstallAttempts, nil
+}
+
+// retrySoftwareInstall queues a retry for a policy automation or non-policy software install.
+func (svc *Service) retrySoftwareInstall(ctx context.Context, host *fleet.Host, hsi *fleet.HostSoftwareInstallerResult, fromSetupExperience bool) error {
 	// Retry the version currently targeted by the title, not the (possibly
 	// superseded) installer this attempt was frozen on, so a retry after an
 	// auto-update installs the active version rather than looping on the old one.
@@ -2603,51 +2696,28 @@ func (svc *Service) retryPolicyAutomationSoftwareInstall(ctx context.Context, ho
 	}
 	svc.logger.InfoContext(
 		ctx,
-		"queuing policy automation software install retry",
-		"host_id", host.ID,
-		"policy_id", *hsi.PolicyID,
-		"software_installer_id", installerID,
-		"current_attempt", *hsi.AttemptNumber,
-	)
-	// The retry needs the same app open decision as the attempt it retries.
-	_, err = svc.ds.InsertSoftwareInstallRequest(ctx, host.ID, installerID, fleet.HostSoftwareInstallOptions{
-		PolicyID:                hsi.PolicyID,
-		OverridePreInstallQuery: hsi.OverridePreInstallQuery,
-		DeferActivation:         svc.deferFleetInitiatedActivation(),
-	})
-	return err
-}
-
-// shouldRetrySoftwareInstall checks if a failed non-policy software install should be retried.
-func (svc *Service) shouldRetrySoftwareInstall(ctx context.Context, hsi *fleet.HostSoftwareInstallerResult) (bool, error) {
-	if hsi.AttemptNumber == nil {
-		return false, nil
-	}
-	return *hsi.AttemptNumber < fleet.MaxSoftwareInstallAttempts, nil
-}
-
-// retrySoftwareInstall queues a retry for a non-policy software install.
-func (svc *Service) retrySoftwareInstall(ctx context.Context, host *fleet.Host, hsi *fleet.HostSoftwareInstallerResult, fromSetupExperience bool) error {
-	// Retry the version currently targeted by the title, not the (possibly
-	// superseded) installer this attempt was frozen on.
-	installerID, err := svc.ds.ResolveActiveInstallerForRetry(ctx, *hsi.SoftwareInstallerID)
-	if err != nil {
-		return err
-	}
-	svc.logger.InfoContext(
-		ctx,
 		"queuing software install retry",
 		"host_id", host.ID,
+		"policy_id", ptr.ValOrZero(hsi.PolicyID),
 		"software_installer_id", installerID,
 		"self_service", hsi.SelfService,
 		"current_attempt", *hsi.AttemptNumber,
 	)
-	_, err = svc.ds.InsertSoftwareInstallRequest(ctx, host.ID, installerID, fleet.HostSoftwareInstallOptions{
+	installOptions := fleet.HostSoftwareInstallOptions{
 		SelfService:        hsi.SelfService,
 		UserID:             hsi.UserID,
+		PolicyID:           hsi.PolicyID,
 		ForSetupExperience: fromSetupExperience,
-		WithRetries:        true,
-	})
+	}
+	// Delay policy automation retries like other Fleet-initiated installs and copy the app open
+	// decision. Their attempt number comes from counting rows, so with_retries is not set.
+	if hsi.PolicyID != nil {
+		installOptions.DeferActivation = svc.deferFleetInitiatedActivation()
+		installOptions.OverridePreInstallQuery = hsi.OverridePreInstallQuery
+	} else {
+		installOptions.WithRetries = true
+	}
+	_, err = svc.ds.InsertSoftwareInstallRequest(ctx, host.ID, installerID, installOptions)
 	return err
 }
 
@@ -2662,6 +2732,15 @@ func (svc *Service) shouldRetryPolicyAutomationScript(ctx context.Context, host 
 	currentAttempt := *hsr.AttemptNumber
 
 	if currentAttempt >= fleet.MaxPolicyAutomationRetries {
+		return false, nil
+	}
+
+	// use the policy query lookup to check if this policy is still in scope
+	inScopePolicies, err := svc.ds.PolicyQueriesForHostFiltered(ctx, host, []uint{*hsr.PolicyID})
+	if err != nil {
+		return false, ctxerr.Wrap(ctx, err, "check if policy is in scope for host")
+	}
+	if len(inScopePolicies) == 0 {
 		return false, nil
 	}
 
@@ -2719,12 +2798,7 @@ func (svc *Service) getPolicyAutomationScriptAttemptNumber(ctx context.Context, 
 
 // getSoftwareInstallerAttemptNumber calculates the attempt number for a software install.
 // Returns nil for installs that don't have a software_installer_id.
-func (svc *Service) getSoftwareInstallerAttemptNumber(ctx context.Context, host *fleet.Host, installUUID string) (*int, error) {
-	currentInstall, err := svc.ds.GetSoftwareInstallResults(ctx, installUUID)
-	if err != nil && !fleet.IsNotFound(err) {
-		return nil, ctxerr.Wrap(ctx, err, "get current install info for attempt number calculation")
-	}
-
+func (svc *Service) getSoftwareInstallerAttemptNumber(ctx context.Context, host *fleet.Host, currentInstall *fleet.HostSoftwareInstallerResult) (*int, error) {
 	if currentInstall == nil || currentInstall.SoftwareInstallerID == nil {
 		return nil, nil
 	}

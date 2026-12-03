@@ -139,11 +139,13 @@ export interface IDropdownWrapper {
   menuPlacement?: MenuPlacement;
 }
 
-const getOptionBackgroundColor = (
+export const getOptionBackgroundColor = (
   state: OptionProps<CustomOptionType, false>
 ) => {
-  if (state.isFocused) return COLORS["ui-fleet-black-5"];
-  if (state.isSelected) return COLORS["ui-fleet-black-10"];
+  // Per the design system, hovered and selected options share one shade; bold
+  // text marks the selected one. A separate selected shade made it jump when the
+  // pointer entered the menu, since react-select focuses the selected option.
+  if (state.isFocused || state.isSelected) return COLORS["ui-fleet-black-5"];
   return "transparent";
 };
 
@@ -188,7 +190,7 @@ export const generateCustomDropdownStyles = (
             color: COLORS["ui-fleet-black-75"],
           },
           ".dropdown-wrapper__indicator path": {
-            stroke: COLORS["ui-fleet-black-75"],
+            fill: COLORS["ui-fleet-black-75"],
           },
           ".filter-icon path": {
             fill: COLORS["ui-fleet-black-75"],
@@ -201,7 +203,7 @@ export const generateCustomDropdownStyles = (
             ? COLORS["core-fleet-black"]
             : COLORS["ui-fleet-black-25"],
           ".dropdown-wrapper__indicator path": {
-            stroke: COLORS["ui-fleet-black-75"],
+            fill: COLORS["ui-fleet-black-75"],
           },
           ".filter-icon path": {
             fill: COLORS["ui-fleet-black-75"],
@@ -212,7 +214,7 @@ export const generateCustomDropdownStyles = (
             color: COLORS["ui-fleet-black-75"],
           },
           ".dropdown-wrapper__indicator path": {
-            stroke: COLORS["ui-fleet-black-75"],
+            fill: COLORS["ui-fleet-black-75"],
           },
         }),
         ...(state.isDisabled && {
@@ -220,7 +222,7 @@ export const generateCustomDropdownStyles = (
             color: COLORS["ui-fleet-black-50"],
           },
           ".dropdown-wrapper__indicator path": {
-            stroke: COLORS["ui-fleet-black-50"],
+            fill: COLORS["ui-fleet-black-50"],
           },
           ".filter-icon path": {
             fill: COLORS["ui-fleet-black-50"],
@@ -231,7 +233,7 @@ export const generateCustomDropdownStyles = (
             color: COLORS["ui-fleet-black-75"],
           },
           ".dropdown-wrapper__indicator path": {
-            stroke: COLORS["ui-fleet-black-75"],
+            fill: COLORS["ui-fleet-black-75"],
           },
           ".filter-icon path": {
             fill: COLORS["ui-fleet-black-75"],
@@ -322,6 +324,8 @@ export const generateCustomDropdownStyles = (
       padding: "10px 8px",
       fontSize: "13px",
       borderRadius: "4px",
+      // Keeps a hovered option next to the selected one, which share a shade, from merging into one block.
+      "&:not(:last-child)": { marginBottom: "2px" },
       backgroundColor: getOptionBackgroundColor(state),
       fontWeight: state.isSelected ? "600" : "normal",
       color: COLORS["core-fleet-black"],

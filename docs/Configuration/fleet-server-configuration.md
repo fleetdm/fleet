@@ -388,7 +388,7 @@ Whether or not to duplicate results to another Redis channel named `LQDuplicate`
 
 Timeout for redis connection.
 
-- Default value: 5s
+- Default value: `5s`
 - Environment variable: `FLEET_REDIS_CONNECT_TIMEOUT`
 - Config file format:
   ```yaml
@@ -400,7 +400,7 @@ Timeout for redis connection.
 
 The interval between keep-alive probes.
 
-- Default value: 10s
+- Default value: `10s`
 - Environment variable: `FLEET_REDIS_KEEP_ALIVE`
 - Config file format:
   ```yaml
@@ -503,7 +503,7 @@ The server name or IP address used by the client certificate.
 
 The timeout for the Redis TLS handshake part of the connection. A value of 0 means no timeout.
 
-- Default value: 10s
+- Default value: `10s`
 - Environment variable: `FLEET_REDIS_TLS_HANDSHAKE_TIMEOUT`
 - Config file format:
   ```yaml
@@ -551,7 +551,7 @@ The maximum time a Redis connection may be reused. A value of 0 means no limit.
 
 The maximum time a Redis connection may stay idle. A value of 0 means no limit.
 
-- Default value: 240s
+- Default value: `4m`
 - Environment variable: `FLEET_REDIS_IDLE_TIMEOUT`
 - Config file format:
   ```yaml
@@ -577,7 +577,7 @@ limit is reached. A value of 0 means no wait.
 The maximum time to wait to receive a response from a Redis server.
 A value of 0 means no timeout.
 
-- Default value: 10s
+- Default value: `10s`
 - Environment variable: `FLEET_REDIS_READ_TIMEOUT`
 - Config file format:
   ```yaml
@@ -590,7 +590,7 @@ A value of 0 means no timeout.
 The maximum time to wait to send a command to a Redis server.
 A value of 0 means no timeout.
 
-- Default value: 10s
+- Default value: `10s`
 - Environment variable: `FLEET_REDIS_WRITE_TIMEOUT`
 - Config file format:
   ```yaml
@@ -619,7 +619,7 @@ Base TTL for entries in the Redis-backed host lookup cache. Each entry's actual 
 by ±10% to avoid synchronized expiry waves. Must be greater than 0 when `redis_host_cache_enabled`
 is true; to disable the cache, set `redis_host_cache_enabled=false` instead of zeroing this value.
 
-- Default value: 60s
+- Default value: `1m`
 - Environment variable: `FLEET_REDIS_HOST_CACHE_TTL`
 - Config file format:
   ```yaml
@@ -844,7 +844,9 @@ cloud providers that have limitations on their API gateways, such as GCP Cloud R
 
 ### server_private_key
 
-This key is required for enabling Apple, Windows, and Android MDM features and/or storing sensitive configs (passwords, API keys, etc.) in Fleet. If you are using the `FLEET_APPLE_APNS_*` and `FLEET_APPLE_SCEP_*` variables, Fleet will automatically encrypt the values of those variables using `FLEET_SERVER_PRIVATE_KEY` and save them in the database when you restart after updating.
+This key is required for enabling Apple, Windows, and Android MDM features and features that require third-party secrets, passwords, or API keys (ex. [maintenance windows](https://fleetdm.com/guides/using-maintenance-windows)). If you are using the `FLEET_APPLE_APNS_*` and `FLEET_APPLE_SCEP_*` variables, Fleet will automatically encrypt the values of those variables using `FLEET_SERVER_PRIVATE_KEY` and save them in the database when you restart after updating.
+
+Fleet also encrypts the disk encryption keys it escrows from Windows and Linux hosts with this key, so escrowing them requires it.
 
 The key must be at least 32 bytes long. Run `openssl rand -base64 32` in the Terminal app to generate one on macOS.
 
@@ -949,7 +951,7 @@ This is only supported as an environment variable.
 
 Minimum time since a script run recorded its result before Fleet's hourly cleanup deletes it. Runs still waiting on a host are kept, as are runs a host lock, wipe, unlock, setup experience, software uninstall, or batch run depends on. Set to 0 to disable the cleanup.
 
-- Default value: 720h
+- Default value: `720h` (30 days)
 - Environment variable: `FLEET_SERVER_SCRIPT_RESULTS_RETENTION`
 - Config file format:
   ```yaml
@@ -961,7 +963,7 @@ Minimum time since a script run recorded its result before Fleet's hourly cleanu
 
 Minimum time since a software install or uninstall finished before Fleet's hourly cleanup deletes its record. Records a host is still working on are kept, as are records setup experience depends on and the most recent install and uninstall per host and package. Set to 0 to disable the cleanup.
 
-- Default value: 720h
+- Default value: `720h` (30 days)
 - Environment variable: `FLEET_SERVER_SOFTWARE_INSTALL_RESULTS_RETENTION`
 - Config file format:
   ```yaml
@@ -973,7 +975,7 @@ Minimum time since a software install or uninstall finished before Fleet's hourl
 
 Minimum time since a certificate was removed from a host before Fleet's hourly cleanup permanently deletes Fleet's record of it. Certificates still on a host are never deleted. Set to 0 to disable the cleanup.
 
-- Default value: 720h
+- Default value: `720h` (30 days)
 - Environment variable: `FLEET_SERVER_DELETED_HOST_CERTIFICATES_RETENTION`
 - Config file format:
   ```yaml
@@ -1071,12 +1073,12 @@ Size of generated app tokens.
 
 How long invite tokens should be valid for.
 
-- Default value: `5d` (5 days)
+- Default value: `120h` (5 days)
 - Environment variable: `FLEET_APP_INVITE_TOKEN_VALIDITY_PERIOD`
 - Config file format:
   ```yaml
   app:
-    invite_token_validity_period: 1d
+    invite_token_validity_period: 24h
   ```
 
 ### app_enable_report_stats
@@ -1127,11 +1129,11 @@ The size of the session key.
 
 ### session_duration
 
-This is the amount of time that a session should last. Whenever a user logs in, the time is reset to the specified, or default, duration.
+How long a session can be idle before it expires. Every authenticated request resets the clock, so a session that's in use doesn't expire. There's no separate limit on total session length.
 
-Valid time units are `s`, `m`, `h`.
+In the Fleet UI, the browser cookie is set at login to expire after this duration and isn't refreshed. UI users are logged out when the cookie expires, even if they're active.
 
-- Default value: `5d` (5 days)
+- Default value: `120h` (5 days)
 - Environment variable: `FLEET_SESSION_DURATION`
 - Config file format:
   ```yaml
@@ -1193,8 +1195,6 @@ Setting this to a higher value can reduce baseline load on the Fleet server in l
 
 > Setting this to a lower value can increase baseline load significantly and cause performance issues or even outages. Proceed with caution.
 
-Valid time units are `s`, `m`, `h`.
-
 - Default value: `1h`
 - Environment variable: `FLEET_OSQUERY_LABEL_UPDATE_INTERVAL`
 - Config file format:
@@ -1211,8 +1211,6 @@ Setting this to a higher value can reduce baseline load on the Fleet server in l
 
 > Setting this to a lower value can increase baseline load significantly and cause performance issues or even outages. Proceed with caution.
 
-Valid time units are `s`, `m`, `h`.
-
 - Default value: `1h`
 - Environment variable: `FLEET_OSQUERY_POLICY_UPDATE_INTERVAL`
 - Config file format:
@@ -1228,8 +1226,6 @@ The interval at which Fleet will ask Fleet's agent (fleetd) to update host detai
 Setting this to a higher value can reduce baseline load on the Fleet server in larger deployments.
 
 > Setting this to a lower value can increase baseline load significantly and cause performance issues or even outages. Proceed with caution.
-
-Valid time units are `s`, `m`, `h`.
 
 - Default value: `1h`
 - Environment variable: `FLEET_OSQUERY_DETAIL_UPDATE_INTERVAL`
@@ -1314,7 +1310,7 @@ Applies only when `osquery_enable_async_host_processing` is enabled. Sets the in
 
 It can be set to a single duration value (e.g., "30s"), which defines the interval for all async host processing tasks, or it can be set for specific async tasks using a syntax similar to an URL query string or parameters in a Data Source Name (DSN) string, e.g., "label_membership=10s&policy_membership=1m". When using the per-task syntax, omitted tasks get the default value. See [osquery_enable_async_host_processing](#osquery_enable_async_host_processing) for the supported async task names.
 
-- Default value: 30s
+- Default value: `30s`
 - Environment variable: `FLEET_OSQUERY_ASYNC_HOST_COLLECT_INTERVAL`
 - Config file format:
   ```yaml
@@ -1340,7 +1336,7 @@ Applies only when `osquery_enable_async_host_processing` is enabled. Timeout of 
 
 It can be set to a single duration value (e.g., "1m"), which defines the lock timeout for all async host processing tasks, or it can be set for specific async tasks using a syntax similar to an URL query string or parameters in a Data Source Name (DSN) string, e.g., "label_membership=2m&policy_membership=5m". When using the per-task syntax, omitted tasks get the default value. See [osquery_enable_async_host_processing](#osquery_enable_async_host_processing) for the supported async task names.
 
-- Default value: 1m
+- Default value: `1m`
 - Environment variable: `FLEET_OSQUERY_ASYNC_HOST_COLLECT_LOCK_TIMEOUT`
 - Config file format:
   ```yaml
@@ -1352,7 +1348,7 @@ It can be set to a single duration value (e.g., "1m"), which defines the lock ti
 
 Applies only when `osquery_enable_async_host_processing` is enabled. Interval at which the host collection statistics are logged, 0 to disable logging of statistics. Note that logging is done at the "debug" level.
 
-- Default value: 1m
+- Default value: `1m`
 - Environment variable: `FLEET_OSQUERY_ASYNC_HOST_COLLECT_LOG_STATS_INTERVAL`
 - Config file format:
   ```yaml
@@ -1424,7 +1420,7 @@ Applies only when `osquery_enable_async_host_processing` is enabled. Order of ma
 
 The minimum time difference between the software's "last opened at" timestamp reported by osquery and the last timestamp saved for that software on that host helps minimize the number of updates required when a host reports its installed software information, resulting in less load on the database. If there is no existing timestamp for the software on that host (or if the software was not installed on that host previously), the new timestamp is automatically saved.
 
-- Default value: 1h
+- Default value: `1h`
 - Environment variable: `FLEET_OSQUERY_MIN_SOFTWARE_LAST_OPENED_AT_DIFF`
 - Config file format:
   ```yaml
@@ -1646,7 +1642,7 @@ The amount of time to keep an error. Unique instances of errors are stored tempo
 with troubleshooting, this setting controls that duration. Set to 0 to keep them without expiration,
 and a negative value to disable storage of errors in Redis.
 
-- Default value: 24h
+- Default value: `24h` (1 day)
 - Environment variable: `FLEET_LOGGING_ERROR_RETENTION_PERIOD`
 - Config file format:
   ```yaml
@@ -2682,9 +2678,9 @@ This flag only has effect if one of the following is true:
 - `osquery_result_log_plugin` or `osquery_status_log_plugin` are set to `nats`.
 - `activity_audit_log_plugin` is set to `nats` and `activity_enable_audit_log` is set to `true`.
 
-Timeout for NATS publish operations. Valid time units are `s`, `m`, `h`.
+Timeout for NATS publish operations.
 
-- Default value: 30s
+- Default value: `30s`
 - Environment variable: `FLEET_NATS_TIMEOUT`
 - Config file format:
   ```yaml
@@ -3177,6 +3173,90 @@ The previous name, `s3_software_installers_signed_url` (`FLEET_S3_SOFTWARE_INSTA
   ```yaml
   s3:
     software_installers_gcs_signed_url: true
+  ```
+
+### cloud_storage_azure_files_account_name
+
+*Available in Fleet Premium.*
+
+Azure Storage account name. Setting `cloud_storage_azure_files_container` enables Azure Blob Storage
+as the backend for software installers, bootstrap packages, software title icons, and org logos,
+in place of S3. Only one of `s3_software_installers_bucket` and `cloud_storage_azure_files_container`
+may be set.
+
+- Default value: none
+- Environment variable: `FLEET_CLOUD_STORAGE_AZURE_FILES_ACCOUNT_NAME`
+- Config file format:
+  ```yaml
+  cloud_storage:
+    azure:
+      files_account_name: myfleetstorageaccount
+  ```
+
+### cloud_storage_azure_files_account_key
+
+*Available in Fleet Premium.*
+
+Azure Storage account shared key, used to authenticate against the storage account.
+
+- Default value: none
+- Environment variable: `FLEET_CLOUD_STORAGE_AZURE_FILES_ACCOUNT_KEY`
+- Config file format:
+  ```yaml
+  cloud_storage:
+    azure:
+      files_account_key: <account key>
+  ```
+
+### cloud_storage_azure_files_container
+
+*Available in Fleet Premium.*
+
+Azure Storage container where uploaded software installers, bootstrap packages, software title
+icons, and org logos are stored.
+
+- Default value: none
+- Environment variable: `FLEET_CLOUD_STORAGE_AZURE_FILES_CONTAINER`
+- Config file format:
+  ```yaml
+  cloud_storage:
+    azure:
+      files_container: fleet-software-installers
+  ```
+
+### cloud_storage_azure_files_container_url
+
+*Available in Fleet Premium.*
+
+Azure Blob Storage endpoint override. Leave blank to use the default
+`https://<account>.blob.core.windows.net` endpoint. Used to point at the
+[Azurite](https://learn.microsoft.com/en-us/azure/storage/common/storage-use-azurite) emulator for
+testing.
+
+- Default value: none
+- Environment variable: `FLEET_CLOUD_STORAGE_AZURE_FILES_CONTAINER_URL`
+- Config file format:
+  ```yaml
+  cloud_storage:
+    azure:
+      files_container_url: http://127.0.0.1:10000/devstoreaccount1
+  ```
+
+### cloud_storage_azure_files_signed_url
+
+*Available in Fleet Premium.*
+
+When `true`, Fleet hands out [SAS-signed URLs](https://learn.microsoft.com/en-us/azure/storage/common/storage-sas-overview)
+for installer, in-house app, and bootstrap package downloads instead of proxying the bytes through
+Fleet.
+
+- Default value: false
+- Environment variable: `FLEET_CLOUD_STORAGE_AZURE_FILES_SIGNED_URL`
+- Config file format:
+  ```yaml
+  cloud_storage:  
+    azure:
+      files_signed_url: true
   ```
 
 ### s3_carves_bucket
@@ -3832,7 +3912,7 @@ In a future major release, the default will change to `false`.
 
 The duration between DEP device syncing (fetching and setting of DEP profiles). Only relevant if Apple Business (AB) is configured.
 
-- Default value: 1m
+- Default value: `1m`
 - Environment variable: `FLEET_MDM_APPLE_DEP_SYNC_PERIODICITY`
 - Config file format:
   ```yaml
@@ -3848,7 +3928,7 @@ Fleet only deletes a command after the host responds with a final status (`Ackno
 
 Set to `0` to turn off this cleanup. Otherwise, the minimum is `1h`. Lower values fail validation.
 
-- Default value: 24h
+- Default value: `24h` (1 day)
 - Environment variable: `FLEET_MDM_APPLE_COMMAND_CLEANUP_SHORT_RETENTION`
 - Config file format:
   ```yaml
@@ -3864,7 +3944,7 @@ Fleet never deletes commands it needs to determine a host's state, such as `Devi
 
 Set to `0` to turn off this cleanup. Otherwise, the minimum is `1h`. Lower values fail validation.
 
-- Default value: 720h (30 days)
+- Default value: `720h` (30 days)
 - Environment variable: `FLEET_MDM_APPLE_COMMAND_CLEANUP_STANDARD_RETENTION`
 - Config file format:
   ```yaml
@@ -3912,7 +3992,9 @@ The content of the Windows WSTEP identity certificate. An X.509 certificate, PEM
       -----END CERTIFICATE-----
   ```
 
-Fleet encrypts Windows BitLocker recovery keys with this certificate before storing them. If you change the certificate/key pair, every key escrowed against the old pair becomes permanently unrecoverable. Back up your pair, and treat replacing it as key loss for every Windows host that has already escrowed a key. Fleet doesn't detect this on its own. Viewing one of these keys on the **Host details** page returns an error rather than an incorrect key. To make affected hosts escrow a fresh key, move them to a team with disk encryption turned off, then move them back.
+Before Fleet 4.95.0, Fleet encrypted Windows BitLocker recovery keys with this certificate. Fleet now encrypts them with [`server_private_key`](#server-private-key), so replacing or renewing the certificate doesn't affect them.
+
+Fleet re-encrypts keys escrowed by an earlier version with `server_private_key` automatically, starting ten minutes after the upgraded server starts. This requires both `server_private_key` and this certificate and key. If the configured certificate and key can't decrypt one of these keys, the host shows "Enforcing" and escrows a new key when it comes online.
 
 ### mdm.windows_wstep_identity_key_bytes
 
@@ -3934,7 +4016,7 @@ The minimum time since Windows MDM command history was recorded, or last updated
 
 Two things are kept regardless of age: commands still queued for a device that hasn't acknowledged them, and the wipe command a host's wiped status depends on. Set it to `0` to disable the cleanup.
 
-- Default value: 720h (30 days)
+- Default value: `720h` (30 days)
 - Environment variable: `FLEET_MDM_WINDOWS_COMMAND_RETENTION`
 - Config file format:
   ```yaml
@@ -3950,7 +4032,7 @@ Fleet only deletes a command after the host responds with a final status (`Ackno
 
 Set to `0` to turn off this cleanup. Otherwise, the minimum is `1h`. Lower values fail validation.
 
-- Default value: 24h
+- Default value: `24h` (1 day)
 - Environment variable: `FLEET_MDM_APPLE_COMMAND_CLEANUP_SHORT_RETENTION`
 - Config file format:
   ```yaml
@@ -3966,7 +4048,7 @@ Fleet never deletes commands it needs to determine a host's state, such as `Devi
 
 Set to `0` to turn off this cleanup. Otherwise, the minimum is `1h`. Lower values fail validation.
 
-- Default value: 720h (30 days)
+- Default value: `720h` (30 days)
 - Environment variable: `FLEET_MDM_APPLE_COMMAND_CLEANUP_STANDARD_RETENTION`
 - Config file format:
   ```yaml
@@ -4006,7 +4088,7 @@ How long Fleet keeps a Windows MDM enrollment that is orphaned or superseded bef
 
 Enrollments are kept after a host is deleted so that a device that's still online relinks to a new host record when fleetd re-enrolls it. If you use host expiry, a device that stays offline for longer than the expiry window plus this value has to be unenrolled and re-enrolled manually. Set it to `0` to disable the cleanup.
 
-- Default value: 720h (30 days)
+- Default value: `720h` (30 days)
 - Environment variable: `FLEET_MDM_WINDOWS_ENROLLMENT_RETENTION`
 - Config file format:
   ```yaml
@@ -4179,11 +4261,18 @@ This setting requires that every Mac enrolled in Fleet MDM runs fleetd installed
 
 ### fleet_allow_bootstrap_package_during_migration
 
-When set to `1` or `true`, this environment variable enables Fleet to install bootstrap packages on hosts during MDM migration enrollments (i.e. non-DEP enrollments). By default, bootstrap packages are only installed for DEP-enrolled hosts. Setting this variable restores the previous behavior, ensuring all new enrollments receive the bootstrap package.
+> **Deprecated.** Use the **Install during migration** option in **Controls > Setup experience > Bootstrap package** (`macos_enable_bootstrap_package_during_migration` in [YAML](https://fleetdm.com/docs/configuration/yaml-files#setup-experience)) instead. This environment variable will be removed in a future major release.
+
+When set to `1` or `true`, this environment variable enables Fleet to install bootstrap packages on hosts assigned to Fleet in Apple Business during MDM migration, including re-enrollment via `sudo profiles renew -type enrollment`. It applies to all fleets, even if **Install during migration** isn't checked. It doesn't affect hosts that turn on MDM manually.
+
+When you upgrade to Fleet 4.95, if this variable is set, a one-time database migration checks **Install during migration** for every fleet that has a bootstrap package. If your fleets are managed with GitOps, the next GitOps run unchecks the option unless `macos_enable_bootstrap_package_during_migration: true` is in your YAML. While the variable is set, Fleet logs a deprecation warning on startup and installs the bootstrap package during migration either way.
+
+To stop using this variable, check **Install during migration**, or set `macos_enable_bootstrap_package_during_migration: true` in your YAML, for every fleet that has a bootstrap package. Then remove the variable.
 
 This is only supported as an environment variable.
 
 - Environment variable: `FLEET_ALLOW_BOOTSTRAP_PACKAGE_DURING_MIGRATION`
+
 
 ### silent_migration_enrollment_profile
 

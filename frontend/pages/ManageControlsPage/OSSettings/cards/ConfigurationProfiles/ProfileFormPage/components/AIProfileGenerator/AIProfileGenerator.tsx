@@ -19,6 +19,8 @@ import { AppContext } from "context/app";
 import { IMdmConfig } from "interfaces/config";
 import PATHS from "router/paths";
 import { AutofillConfigProfilePlatform } from "services/entities/autofill";
+import { LEARN_MORE_ABOUT_BASE_LINK } from "utilities/constants";
+import { pluralize } from "utilities/strings/stringUtils";
 
 import EditTargetsModal, { IProfileTargets } from "../EditTargetsModal";
 import GeneratedProfileSummary from "../GeneratedProfileSummary";
@@ -36,6 +38,7 @@ const baseClass = "ai-profile-generator";
 export const MAX_INSTRUCTIONS_LENGTH = 2000;
 
 const OS_SETTINGS_LEARN_MORE_URL = "https://fleetdm.com/os-settings";
+const LIMIT_LEARN_MORE_URL = `${LEARN_MORE_ABOUT_BASE_LINK}/build-configuration-profiles-with-ai`;
 
 // The arrow overlaps the default offset, leaving no gap above the button.
 const ACTION_TIP_OFFSET = 10;
@@ -51,7 +54,7 @@ const PLATFORM_OPTIONS: {
   label: string;
   value: AutofillConfigProfilePlatform;
 }[] = [
-  { label: "Apple (macOS, iOS, iPadOS)", value: "apple" },
+  { label: "Apple (macOS, iOS, iPadOS, tvOS)", value: "apple" },
   { label: "Windows", value: "windows" },
 ];
 
@@ -61,7 +64,7 @@ const isPlatformMDMOn = (
 ) =>
   platform === "apple"
     ? !!mdm?.enabled_and_configured
-    : !!mdm?.windows_enabled_and_configured;
+    : !!mdm?.windows_mdm_enabled;
 
 /** The platforms the AI can generate for with their MDM turned on. */
 export const getAIPlatformOptions = (mdm?: IMdmConfig) =>
@@ -69,7 +72,10 @@ export const getAIPlatformOptions = (mdm?: IMdmConfig) =>
 
 const countCharacters = (text: string) => Array.from(text).length;
 
-const getSendTooltip = (instructions: string) => {
+const getSendTooltip = (instructions: string, isLimited: boolean) => {
+  if (isLimited) {
+    return "You have reached the prompt limit.";
+  }
   if (!instructions.trim()) {
     return "Write instructions to generate a profile";
   }
@@ -79,10 +85,36 @@ const getSendTooltip = (instructions: string) => {
   return null;
 };
 
+interface ILimitMessageProps {
+  limit?: number;
+  retryAfterDays?: number;
+}
+
+const LimitMessage = ({ limit, retryAfterDays }: ILimitMessageProps) => (
+  <div className={`${baseClass}__error-message`}>
+    You have reached the monthly {limit ? `${limit} ` : ""}prompt limit.{" "}
+    {retryAfterDays ? (
+      <>
+        Try again in{" "}
+        <b>
+          {retryAfterDays} {pluralize(retryAfterDays, "day")}
+        </b>
+        , or use your own AI.{" "}
+      </>
+    ) : (
+      "Try again next month, or use your own AI. "
+    )}
+    <CustomLink url={LIMIT_LEARN_MORE_URL} text="Learn how" newTab />
+  </div>
+);
+
 const ErrorBanner = ({ error }: { error: IGenerationError }) => (
   <div className={`${baseClass}__error`} role="alert">
-    <Icon name="error-outline" color="ui-error" />
-    {error.kind === "decline" ? (
+    <Icon name="error" color="ui-error" />
+    {error.kind === "limit" && (
+      <LimitMessage limit={error.limit} retryAfterDays={error.retryAfterDays} />
+    )}
+    {error.kind === "decline" && (
       <div className={`${baseClass}__error-message`}>
         Your request could not be processed. {error.reason}{" "}
         <CustomLink
@@ -91,7 +123,8 @@ const ErrorBanner = ({ error }: { error: IGenerationError }) => (
           newTab
         />
       </div>
-    ) : (
+    )}
+    {error.kind === "failure" && (
       <div className={`${baseClass}__error-message`}>
         Couldn&apos;t generate configuration profile.
         {error.reason ? ` ${error.reason.replace(/\.$/, "")}.` : ""} Please try
@@ -173,6 +206,8 @@ interface IAIProfileGeneratorProps {
   listPath: string;
   /** Where Create manually and the timeout go. */
   manualLocation: { pathname: string; query: Record<string, unknown> };
+  /** Preselects this platform in the dropdown when its MDM is on. */
+  defaultPlatform?: string;
 }
 
 /** The default Add profile view: the admin describes a profile and reviews
@@ -185,10 +220,16 @@ const AIProfileGenerator = ({
   gitOpsModeEnabled,
   listPath,
   manualLocation,
+  defaultPlatform,
 }: IAIProfileGeneratorProps) => {
   const { config } = useContext(AppContext);
   const platformOptions = getAIPlatformOptions(config?.mdm);
-  const [platform, setPlatform] = useState(platformOptions[0]?.value);
+  const [platform, setPlatform] = useState(
+    (
+      platformOptions.find(({ value }) => value === defaultPlatform) ??
+      platformOptions[0]
+    )?.value
+  );
   const [instructions, setInstructions] = useState("");
   // Edits to the title and summary made before the profile arrives.
   const [edits, setEdits] = useState<{ name?: string; description?: string }>(
@@ -206,7 +247,9 @@ const AIProfileGenerator = ({
   });
   const { status, nameDescription, profile, error, step, runId } = generation;
 
-  const sendTooltip = getSendTooltip(instructions);
+  // Holds until the page unmounts: a run can't start after it to clear it.
+  const isLimited = error?.kind === "limit";
+  const sendTooltip = getSendTooltip(instructions, isLimited);
   const canSend = !sendTooltip && !!platform;
 
   const onGenerate = () => {
@@ -264,7 +307,7 @@ const AIProfileGenerator = ({
     >
       <Button
         variant="secondary"
-        icon="refresh"
+        icon="retry"
         ariaLabel="Retry"
         className={`${baseClass}__action-button`}
         // a save in flight would redirect away from the new generation

@@ -31,8 +31,22 @@ func installScriptForApp(app inputApp, cask *brewCask) (string, error) {
 	}
 
 	if needsQuitRelaunch {
+		sb.AddFunction("app_process_running", appProcessRunningFunc)
+		sb.AddFunction("force_quit_application", forceQuitApplicationFunc)
 		sb.AddFunction("quit_and_track_application", quitAndTrackApplicationFunc)
 		sb.AddFunction("relaunch_application", relaunchApplicationFunc)
+	}
+
+	// A cask can install apps from more than one artifact, and the relaunch only
+	// knows which bundle carries app.UniqueIdentifier when there is exactly one.
+	// Count across every artifact, not just the one being written.
+	totalApps := 0
+	for _, artifact := range cask.Artifacts {
+		for _, appItem := range artifact.App {
+			if appItem.String != "" {
+				totalApps++
+			}
+		}
 	}
 
 	for _, artifact := range cask.Artifacts {
@@ -43,6 +57,9 @@ func installScriptForApp(app inputApp, cask *brewCask) (string, error) {
 			// Stop if it won't quit: fleetd deletes $TMPDIR after the install, which
 			// would take the moved-aside bundle the app is still running from.
 			sb.Writef("quit_and_track_application '%s' || exit 1", app.UniqueIdentifier)
+			// 'cp -R "$TMPDIR/<path>" "$APPDIR"' installs the bundle's basename, so
+			// a nested artifact path is not where the app ends up.
+			var appBases []string
 			for _, appItem := range artifact.App {
 				// Only process string values (skip objects with target, those are handled by custom scripts)
 				if appItem.String == "" {
@@ -52,21 +69,28 @@ func installScriptForApp(app inputApp, cask *brewCask) (string, error) {
 				// strings alongside "$APPDIR"/"$TMPDIR"; escape it so a payload like
 				// $(...) can't reach the root-privileged mv/cp/rm below.
 				appPath := shellDoubleQuoteEscape(appItem.String)
+				appBases = append(appBases, shellDoubleQuoteEscape(path.Base(appItem.String)))
 				sb.Writef(`if [ -d "$APPDIR/%[1]s" ]; then
-	sudo mv "$APPDIR/%[1]s" "$TMPDIR/%[1]s.bkp" || exit $?
+	mv "$APPDIR/%[1]s" "$TMPDIR/%[1]s.bkp" || exit $?
 fi`, appPath)
-				sb.Writef(`if ! sudo cp -R "$TMPDIR/%[1]s" "$APPDIR"; then
+				sb.Writef(`if ! cp -R "$TMPDIR/%[1]s" "$APPDIR"; then
 	# remove the partial copy so a failed install isn't inventoried as the new
 	# version, then restore the previous version if there was one
-	sudo rm -rf "$APPDIR/%[1]s"
+	rm -rf "$APPDIR/%[1]s"
 	if [ -d "$TMPDIR/%[1]s.bkp" ]; then
-		sudo mv "$TMPDIR/%[1]s.bkp" "$APPDIR/%[1]s"
+		mv "$TMPDIR/%[1]s.bkp" "$APPDIR/%[1]s"
 	fi
 	exit 1
 fi`, appPath)
 			}
-			// Relaunch the app if it was running before installation
-			sb.Writef("relaunch_application '%s'", app.UniqueIdentifier)
+			// Relaunch the app if it was running before installation. Open it by
+			// path when the cask installs a single app; with several, which one has
+			// the bundle ID isn't known, so open it by bundle ID.
+			if totalApps == 1 && len(appBases) == 1 {
+				sb.Writef(`relaunch_application '%s' "$APPDIR/%s"`, app.UniqueIdentifier, appBases[0])
+			} else {
+				sb.Writef("relaunch_application '%s'", app.UniqueIdentifier)
+			}
 
 		case len(artifact.Pkg) > 0:
 			sb.Write("# install pkg files")
@@ -110,7 +134,13 @@ func uninstallScriptForApp(app inputApp, cask *brewCask) string {
 	appQuit := uninstallQuitsApp(cask, app.UniqueIdentifier)
 	appSignaled := uninstallSignalsApp(cask, app.UniqueIdentifier)
 	appStopped := app.UniqueIdentifier == "" || appQuit || appSignaled
-	quitFallsBackToSignal := appQuit && appSignaled
+
+	// The input's pre/post-uninstall scripts wrap the cask's uninstall stanza.
+	// A cask without one still gets them, around the whole removal.
+	hasUninstallStanza := slices.ContainsFunc(cask.Artifacts, func(a *brewArtifact) bool { return len(a.Uninstall) > 0 })
+	if !hasUninstallStanza && len(cask.PreUninstallScripts) > 0 {
+		sb.Write(strings.Join(cask.PreUninstallScripts, "\n"))
+	}
 
 	var rmDirs []string
 	for _, artifact := range cask.Artifacts {
@@ -136,7 +166,7 @@ func uninstallScriptForApp(app inputApp, cask *brewCask) string {
 			}
 			quitAppBeforeRemoval(sb, app.UniqueIdentifier, &appStopped)
 			// Remove all collected app paths. appPath is cask-controlled and lands
-			// inside a double-quoted `sudo rm -rf` argument, so escape it to stop
+			// inside a double-quoted `rm -rf` argument, so escape it to stop
 			// $(...)/backtick command substitution.
 			for _, appPath := range appPathsToRemove {
 				sb.RemoveFile(fmt.Sprintf(`"$APPDIR/%s"`, shellDoubleQuoteEscape(appPath)))
@@ -154,7 +184,7 @@ func uninstallScriptForApp(app inputApp, cask *brewCask) string {
 				sb.Write(strings.Join(cask.PreUninstallScripts, "\n"))
 			}
 			for _, u := range artifact.Uninstall {
-				processUninstallArtifact(u, sb, app.UniqueIdentifier, &appStopped, quitFallsBackToSignal)
+				processUninstallArtifact(u, sb, app.UniqueIdentifier, &appStopped, appSignaled)
 				rmDirs = append(rmDirs, stanzaNames(u.RmDir)...)
 			}
 			if len(cask.PostUninstallScripts) > 0 {
@@ -163,10 +193,13 @@ func uninstallScriptForApp(app inputApp, cask *brewCask) string {
 		case len(artifact.Zap) > 0:
 			sortUninstall(artifact.Zap)
 			for _, z := range artifact.Zap {
-				processUninstallArtifact(z, sb, app.UniqueIdentifier, nil, quitFallsBackToSignal)
+				processUninstallArtifact(z, sb, app.UniqueIdentifier, nil, appSignaled)
 				rmDirs = append(rmDirs, stanzaNames(z.RmDir)...)
 			}
 		}
+	}
+	if !hasUninstallStanza && len(cask.PostUninstallScripts) > 0 {
+		sb.Write(strings.Join(cask.PostUninstallScripts, "\n"))
 	}
 	removeEmptyDirs(sb, rmDirs)
 
@@ -383,7 +416,9 @@ func processScript(script optjson.StringOr[map[string]any], sb *scriptBuilder, a
 		}
 
 		// fleetd runs the script as root, so this runs as root with or without
-		// sudo and doesn't depend on anyone being logged in.
+		// sudo and doesn't depend on anyone being logged in. sudo stays because
+		// this is the vendor's own tool, which Homebrew runs under sudo and may
+		// read sudo's environment (SUDO_USER and friends).
 		if needsSudo {
 			cmd = "sudo " + cmd
 		}
@@ -419,7 +454,7 @@ const cdConsoleUserHome = `cd "/Users/$LOGGED_IN_USER" 2>/dev/null || cd /`
 
 // processUninstallArtifact writes an uninstall or zap directive. appStopped is
 // nil for zap, which runs after the app is removed.
-func processUninstallArtifact(u *brewUninstall, sb *scriptBuilder, bundleID string, appStopped *bool, quitFallsBackToSignal bool) {
+func processUninstallArtifact(u *brewUninstall, sb *scriptBuilder, bundleID string, appStopped *bool, appSignaled bool) {
 	process := func(target optjson.StringOr[[]string], f func(path string)) {
 		if target.IsOther {
 			for _, path := range target.Other {
@@ -446,6 +481,8 @@ func processUninstallArtifact(u *brewUninstall, sb *scriptBuilder, bundleID stri
 			return
 		}
 		quitIDs[appName] = struct{}{}
+		sb.AddFunction("app_process_running", appProcessRunningFunc)
+		sb.AddFunction("force_quit_application", forceQuitApplicationFunc)
 		sb.AddFunction("quit_application", quitApplicationFunc)
 		// Stop before the app's bundle is removed if the app itself won't quit.
 		// Other IDs (helpers, shared updaters like Microsoft AutoUpdate, other
@@ -453,9 +490,9 @@ func processUninstallArtifact(u *brewUninstall, sb *scriptBuilder, bundleID stri
 		// in the bundle being removed, and a helper that launchd relaunches would
 		// block the uninstall for good. A cask that also signals the app counts
 		// on the signal when the quit fails, so the app is checked after the
-		// signal instead.
+		// signal and the stanza's scripts instead.
 		var stop string
-		if quitTargetsApp(appName, bundleID) && !quitFallsBackToSignal {
+		if quitTargetsApp(appName, bundleID) && !appSignaled {
 			stop = " || exit 1"
 		}
 		// osascript can't resolve a wildcard application id, so the pattern is
@@ -476,22 +513,30 @@ func processUninstallArtifact(u *brewUninstall, sb *scriptBuilder, bundleID stri
 
 	// per the spec, signals can't have a different format. In the homebrew
 	// source code an error is raised when the format is different.
+	var signalsApp bool
 	if u.Signal.IsOther && len(u.Signal.Other) == 2 {
 		addUserVar()
 		sb.AddFunction("send_signal", sendSignalFunc)
 		sb.Writef(`send_signal %s %s "$LOGGED_IN_USER"`, shellSingleQuote(u.Signal.Other[0]), shellSingleQuote(u.Signal.Other[1]))
-		// send_signal doesn't report whether the app stopped: it may find no
-		// process to signal, or the app may ignore the signal.
-		if quitFallsBackToSignal && quitTargetsApp(u.Signal.Other[1], bundleID) {
-			sb.AddFunction("quit_application", quitApplicationFunc)
-			sb.Writef("quit_application %s || exit 1", shellSingleQuote(bundleID))
-		}
+		signalsApp = quitTargetsApp(u.Signal.Other[1], bundleID)
 	}
 
 	// brew runs early_script ahead of every other directive; keep that order so
 	// the commands that make removal possible run before anything is removed.
 	processScript(u.EarlyScript, sb, addUserVar)
 	processScript(u.Script, sb, addUserVar)
+
+	// send_signal doesn't report whether the app stopped: it may find no
+	// process to signal, or the app may ignore the signal. The check waits for
+	// the stanza's scripts, which can stop the app by process name when the
+	// signal finds no PID (Parallels' pkill), and still runs before the stanza
+	// removes anything.
+	if signalsApp {
+		sb.AddFunction("app_process_running", appProcessRunningFunc)
+		sb.AddFunction("force_quit_application", forceQuitApplicationFunc)
+		sb.AddFunction("quit_application", quitApplicationFunc)
+		sb.Writef("quit_application %s || exit 1", shellSingleQuote(bundleID))
+	}
 
 	process(u.PkgUtil, func(pkgID string) {
 		sb.AddFunction("expand_pkgid_and_map", expandWildcardPkgs)
@@ -517,6 +562,7 @@ func processUninstallArtifact(u *brewUninstall, sb *scriptBuilder, bundleID stri
 	process(u.Trash, func(path string) {
 		addUserVar()
 		sb.AddFunction("trash", trashFunc)
+		sb.AddFunction("remove_system_path", removeSystemPathFunc)
 		sb.Writef(`trash "$LOGGED_IN_USER" %s`, shellSingleQuote(path))
 	})
 }
@@ -620,6 +666,8 @@ func quitAppBeforeRemoval(sb *scriptBuilder, bundleID string, appStopped *bool) 
 		return
 	}
 	*appStopped = true
+	sb.AddFunction("app_process_running", appProcessRunningFunc)
+	sb.AddFunction("force_quit_application", forceQuitApplicationFunc)
 	sb.AddFunction("quit_application", quitApplicationFunc)
 	sb.Writef("quit_application %s || exit 1", shellSingleQuote(bundleID))
 }
@@ -670,23 +718,31 @@ func (s *scriptBuilder) Extract(format string) {
 	switch format {
 	case "dmg":
 		s.Write("# extract contents")
-		// Pipe yes into hdiutil to auto-accept license agreements on licensed DMGs (Homebrew
-		// behavior). Harmless when the DMG has no license prompt.
+		s.AddFunction("attach_dmg", attachDmgFunc)
+		s.AddFunction("detach_dmg", detachDmgFunc)
+		// A partial copy would otherwise be installed over the working app, so stop
+		// before the existing app is backed up or replaced.
 		s.Write(`MOUNT_POINT=$(mktemp -d /tmp/dmg_mount_XXXXXX)
-yes | hdiutil attach -plist -nobrowse -readonly -mountpoint "$MOUNT_POINT" "$INSTALLER_PATH" || exit 1
-sudo cp -R "$MOUNT_POINT"/* "$TMPDIR"
-hdiutil detach "$MOUNT_POINT" || true`)
+attach_dmg "$INSTALLER_PATH" "$MOUNT_POINT" || exit 1
+if ! cp -R "$MOUNT_POINT"/* "$TMPDIR"; then
+	detach_dmg "$MOUNT_POINT"
+	exit 1
+fi
+detach_dmg "$MOUNT_POINT"`)
 
 	case "zip":
 		s.Write("# extract contents")
-		s.Write(`unzip "$INSTALLER_PATH" -d "$TMPDIR"`)
+		// Zips built with `ditto -c -k` (no --sequesterRsrc) carry xattrs as inline
+		// ._ AppleDouble files. unzip writes those into the .app, which breaks its
+		// code signature; ditto merges them back into xattrs, as Homebrew does.
+		// A partial extraction would otherwise be installed over the working app.
+		s.Write(`ditto -x -k "$INSTALLER_PATH" "$TMPDIR" || exit 1`)
 	}
 }
 
-// RemoveFile writes a command to remove a file or directory with sudo
-// privileges.
+// RemoveFile writes a command to remove a file or directory.
 func (s *scriptBuilder) RemoveFile(file string) {
-	s.Writef(`sudo rm -rf %s`, file)
+	s.Writef(`rm -rf %s`, file)
 }
 
 // InstallPkg writes a command to install a package using the macOS `installer` utility.
@@ -701,7 +757,7 @@ func (s *scriptBuilder) InstallPkg(pkg string, choices ...[]brewPkgConfig) error
 	// argument; escape it so command substitution can't survive.
 	pkg = shellDoubleQuoteEscape(pkg)
 	if len(choices) == 0 {
-		s.Writef(`sudo installer -pkg "$TMPDIR/%s" -target / || exit $?`, pkg)
+		s.Writef(`installer -pkg "$TMPDIR/%s" -target / || exit $?`, pkg)
 		return nil
 	}
 
@@ -725,7 +781,7 @@ cat << EOF > "$CHOICE_XML"
 %s
 EOF
 
-sudo installer -pkg "$TMPDIR/%s" -target / -applyChoiceChangesXML "$CHOICE_XML" || exit $?
+installer -pkg "$TMPDIR/%s" -target / -applyChoiceChangesXML "$CHOICE_XML" || exit $?
 `, xml, pkg)
 	} else {
 		s.Writef(`
@@ -733,7 +789,7 @@ CHOICE_XML=$(mktemp /tmp/choice_xml_XXX)
 
 printf '%%s\n' %s > "$CHOICE_XML"
 
-sudo installer -pkg "$TMPDIR/%s" -target / -applyChoiceChangesXML "$CHOICE_XML" || exit $?
+installer -pkg "$TMPDIR/%s" -target / -applyChoiceChangesXML "$CHOICE_XML" || exit $?
 `, shellSingleQuote(xml), pkg)
 	}
 
@@ -810,14 +866,27 @@ func (s *scriptBuilder) String() string {
 // removeLaunchctlServiceFunc removes a launchctl service, it's a direct port
 // of the homebrew implementation
 // https://github.com/Homebrew/brew/blob/e1ff668957dd8a66304c0290dfa66083e6c7444e/Library/Homebrew/cask/artifact/abstract_uninstall.rb#L92
+//
+// Homebrew's user pass runs as the user, but Fleet runs uninstall scripts as
+// root, where launchctl list and remove only see the system domain. As root,
+// the user pass targets the console user's GUI domain and home folder instead.
 const removeLaunchctlServiceFunc = `remove_launchctl_service() {
   local service="$1"
   local booleans=("true" "false")
   local plist_status
   local paths
-  local should_sudo
+  local system_pass
 
   echo "Removing launchctl service ${service}"
+
+  local console_user
+  local console_uid=""
+  if [[ $EUID -eq 0 ]]; then
+    console_user=$(stat -f "%Su" /dev/console)
+    if [[ -n "$console_user" && "$console_user" != "root" && "$console_user" != "loginwindow" ]]; then
+      console_uid=$(id -u "$console_user")
+    fi
+  fi
 
   # A wildcard label can't be used with launchctl or as a plist name, so expand
   # it to the labels of currently loaded services that match the pattern.
@@ -834,7 +903,12 @@ const removeLaunchctlServiceFunc = `remove_launchctl_service() {
     # loaded-but-not-running jobs with a "-" in the PID column.
     while read -r _ _ id; do
       [[ "$id" =~ $regex ]] && services+=("$id")
-    done < <(launchctl list 2>/dev/null | tail -n +2)
+    done < <(
+      launchctl list 2>/dev/null | tail -n +2
+      if [[ -n "$console_uid" ]]; then
+        launchctl print "gui/${console_uid}" 2>/dev/null | awk '/^\tservices = [{]$/ { f = 1; next } f && /^\t[}]$/ { f = 0 } f'
+      fi
+    )
     if [[ ${#services[@]} -eq 0 ]]; then
       echo "No loaded launchctl service matches ${service}"
       return
@@ -843,16 +917,19 @@ const removeLaunchctlServiceFunc = `remove_launchctl_service() {
 
   local service_label
   for service_label in "${services[@]}"; do
-    for should_sudo in "${booleans[@]}"; do
-      plist_status=$(launchctl list "${service_label}" 2>/dev/null)
-
-      if [[ $plist_status == \{* ]]; then
-        if [[ $should_sudo == "true" ]]; then
-          sudo launchctl remove "${service_label}"
-        else
-          launchctl remove "${service_label}"
+    for system_pass in "${booleans[@]}"; do
+      if [[ $system_pass == "false" && -n "$console_uid" ]]; then
+        if launchctl print "gui/${console_uid}/${service_label}" &>/dev/null; then
+          launchctl bootout "gui/${console_uid}/${service_label}"
+          sleep 1
         fi
-        sleep 1
+      else
+        plist_status=$(launchctl list "${service_label}" 2>/dev/null)
+
+        if [[ $plist_status == \{* ]]; then
+          launchctl remove "${service_label}"
+          sleep 1
+        fi
       fi
 
       paths=(
@@ -860,40 +937,156 @@ const removeLaunchctlServiceFunc = `remove_launchctl_service() {
         "/Library/LaunchDaemons/${service_label}.plist"
       )
 
-      # if not using sudo, prepend the home directory to the paths
-      if [[ $should_sudo == "false" ]]; then
+      # the user pass looks under the home directory
+      if [[ $system_pass == "false" ]]; then
+        local user_home="${HOME}"
+        if [[ -n "$console_uid" ]]; then
+          user_home="/Users/${console_user}"
+        fi
         for i in "${!paths[@]}"; do
-          paths[i]="${HOME}${paths[i]}"
+          paths[i]="${user_home}${paths[i]}"
         done
       fi
 
       for path in "${paths[@]}"; do
         if [[ -e "$path" ]]; then
-          if [[ $should_sudo == "true" ]]; then
-            sudo rm -f -- "$path"
-          else
-            rm -f -- "$path"
-          fi
+          rm -f -- "$path"
         fi
       done
     done
   done
 }`
 
+// attachDmgFunc mounts a dmg read-only, hidden from Finder, at the given mount
+// point. hdiutil attach prints a deprecation warning on macOS 27, so 27.2 and
+// later use diskutil image. Earlier releases keep hdiutil, as in Homebrew:
+// before 27.2, diskutil image ignores standard input and blocks on a GUI prompt
+// for an image with a software license agreement. yes accepts that agreement,
+// which otherwise cancels the attach. yes dies of SIGPIPE once the attach
+// exits, so its status is dropped: under pipefail it would fail a good attach.
+// Both mount-point options need a single-volume image.
+const attachDmgFunc = `attach_dmg() {
+  local major minor
+  IFS=. read -r major minor _ <<< "$(sw_vers -productVersion)"
+  if [[ "$major" -gt 27 || ( "$major" -eq 27 && "$minor" -ge 2 ) ]]; then
+    { yes || true; } | diskutil image attach --plist --readOnly --mountOptions nobrowse --mountPoint "$2" "$1"
+  else
+    { yes || true; } | hdiutil attach -plist -nobrowse -readonly -mountpoint "$2" "$1"
+  fi
+}`
+
+// detachDmgFunc detaches a dmg mounted by attach_dmg, with the same tool. A
+// busy volume ("Resource busy") would stay attached after the dmg is deleted,
+// holding its disk space until a restart, so it retries once and then forces
+// it. diskutil eject has no force option and a forced unmount leaves the image
+// attached, so the image's disk is ejected after it. A failed detach doesn't
+// fail the install, even under set -e.
+const detachDmgFunc = `detach_dmg() {
+  local mount_point="$1" disk major minor
+  IFS=. read -r major minor _ <<< "$(sw_vers -productVersion)"
+  if [[ "$major" -gt 27 || ( "$major" -eq 27 && "$minor" -ge 2 ) ]]; then
+    disk=$(diskutil info -plist "$mount_point" 2>/dev/null | plutil -extract ParentWholeDisk raw -o - - 2>/dev/null) || disk=""
+    diskutil eject "$mount_point" || { sleep 2; diskutil eject "$mount_point"; } ||
+      { [[ "$disk" =~ ^disk[0-9]+$ ]] && diskutil unmount force "$mount_point" && diskutil eject "$disk"; } || true
+  else
+    hdiutil detach "$mount_point" || { sleep 2; hdiutil detach "$mount_point"; } || hdiutil detach -force "$mount_point" || true
+  fi
+}`
+
+// appProcessRunningFunc returns 0 if a process runs from an app bundle with the
+// given bundle ID, compared case-insensitively. A -600 quit only says the event
+// reached no process, so the quit helpers check this before counting it as
+// quit, and don't replace or remove a bundle that still has one running. It
+// reads ps and each bundle's Info.plist, not AppleScript's view of the app.
+const appProcessRunningFunc = `app_process_running() {
+  local bundle_id="$1" app
+  while IFS= read -r app; do
+    grep -qixF -- "$bundle_id" <<< "$(defaults read "$app/Contents/Info" CFBundleIdentifier 2>/dev/null)" && return 0
+  done < <(ps -axo comm= | sed -n 's|^ *\(.*\.app\)/Contents/MacOS/.*|\1|p' | sort -u)
+  return 1
+}
+`
+
+// forceQuitApplicationFunc stops an app that didn't quit when asked (a quit
+// prompt, a self-update that relaunches it, an app that ignores the event):
+// SIGTERM, then SIGKILL, for the console user's processes running from a bundle
+// with the given ID. Other users' sessions and root daemons that live in the
+// bundle are left alone. As root it signals as the console user, so a PID reused
+// since ps listed it can't be another user's or root's. If no process from the
+// bundle is left and 'is running' is now false, the app quit just after the
+// polite window and it returns 0; 'is running' must agree because ps can't see
+// an app whose process doesn't run from Contents/MacOS. Otherwise it returns 1
+// if a process is left or ps fails, so the caller doesn't replace or remove the
+// bundle under a running app. Needs app_process_running.
+const forceQuitApplicationFunc = `app_pids() {
+  local bundle_id="$1" uid out pid puid exe
+  uid=$(id -u "$2") || return 1
+  out=$(ps -axo pid=,uid=,comm=) || return 1
+  while read -r pid puid exe; do
+    [[ "$puid" == "$uid" && "$exe" == *.app/Contents/MacOS/* ]] || continue
+    if grep -qixF -- "$bundle_id" <<< "$(defaults read "${exe%/Contents/MacOS/*}/Contents/Info" CFBundleIdentifier 2>/dev/null)"; then
+      echo "$pid"
+    fi
+  done <<< "$out"
+}
+
+force_quit_application() {
+  local bundle_id="$1" console_user="$2" pids kill_cmd=(kill)
+  [[ $EUID -ne 0 ]] || kill_cmd=(sudo -u "$console_user" kill)
+  if ! pids=$(app_pids "$bundle_id" "$console_user"); then
+    echo "Couldn't check whether application '$bundle_id' is running."
+    return 1
+  fi
+  if [[ -z "$pids" ]]; then
+    if ! app_process_running "$bundle_id" &&
+      [[ "$(osascript -e 'on run argv' -e 'return application id (item 1 of argv) is running' -e 'end run' -- "$bundle_id" 2>/dev/null)" == "false" ]]; then
+      echo "Application '$bundle_id' is no longer running."
+      return 0
+    fi
+    echo "Found no process to stop for application '$bundle_id'."
+    return 1
+  fi
+  echo "Stopping application '$bundle_id'..."
+  "${kill_cmd[@]}" -TERM $pids 2>/dev/null
+  for _ in {1..10}; do
+    sleep 1
+    if pids=$(app_pids "$bundle_id" "$console_user") && [[ -z "$pids" ]]; then
+      echo "Application '$bundle_id' stopped."
+      return 0
+    fi
+  done
+  if [[ -n "$pids" ]]; then
+    echo "Application '$bundle_id' didn't stop; forcing it to quit."
+    "${kill_cmd[@]}" -KILL $pids 2>/dev/null
+    for _ in {1..5}; do
+      sleep 1
+      if pids=$(app_pids "$bundle_id" "$console_user") && [[ -z "$pids" ]]; then
+        echo "Application '$bundle_id' stopped."
+        return 0
+      fi
+    done
+  fi
+  echo "Application '$bundle_id' did not stop."
+  return 1
+}
+`
+
 // quitApplicationFunc quits a running application. It's a port of the
 // homebrew implementation
 // https://github.com/Homebrew/brew/blob/e1ff668957dd8a66304c0290dfa66083e6c7444e/Library/Homebrew/cask/artifact/abstract_uninstall.rb#L192
-// Returns 1 if the application is still running after the timeout. As in
+// An application still running after the timeout is stopped with
+// force_quit_application; returns 1 if that fails too. As in
 // quitAndTrackApplicationFunc, the quit is confirmed with 'is running' because
-// 'pgrep -f <bundle_id>' never matches. Both helpers pass the bundle ID to
-// osascript as a run handler argument, never in the AppleScript source, so it
-// can't inject AppleScript. The '--' stops osascript from parsing an ID that
-// starts with '-' as an option such as -e.
+// 'pgrep -f <bundle_id>' never matches. Both helpers count a -600 quit as quit
+// when app_process_running finds no process left: 'is running' can keep
+// reporting an app that has none. Both helpers pass the bundle ID to osascript
+// as a run handler argument, never in the AppleScript source, so it can't
+// inject AppleScript. The '--' stops osascript from parsing an ID that starts
+// with '-' as an option such as -e.
 const quitApplicationFunc = `quit_application() {
   local bundle_id="$1"
   local timeout_duration=10
 
-  # check if the application is running
   local app_running
   app_running=$(osascript -e 'on run argv' -e 'return application id (item 1 of argv) is running' -e 'end run' -- "$bundle_id" 2>/dev/null)
   if [[ "$app_running" != "true" ]]; then
@@ -909,11 +1102,15 @@ const quitApplicationFunc = `quit_application() {
 
   echo "Quitting application '$bundle_id'..."
 
-  # try to quit the application within the timeout period
-  local quit_success=false still_running
+  local quit_success=false still_running quit_error
   SECONDS=0
   while (( SECONDS < timeout_duration )); do
-    osascript -e 'on run argv' -e 'tell application id (item 1 of argv) to quit' -e 'end run' -- "$bundle_id" >/dev/null 2>&1
+    quit_error=$(osascript -e 'on run argv' -e 'tell application id (item 1 of argv) to quit' -e 'end run' -- "$bundle_id" 2>&1 >/dev/null)
+    if [[ "$quit_error" == *"(-600)" ]] && ! app_process_running "$bundle_id"; then
+      echo "Application '$bundle_id' isn't running."
+      quit_success=true
+      break
+    fi
     sleep 1
     if still_running=$(osascript -e 'on run argv' -e 'return application id (item 1 of argv) is running' -e 'end run' -- "$bundle_id" 2>/dev/null) && [[ "$still_running" == "false" ]]; then
       echo "Application '$bundle_id' quit successfully."
@@ -924,7 +1121,8 @@ const quitApplicationFunc = `quit_application() {
 
   if [[ "$quit_success" = false ]]; then
     echo "Application '$bundle_id' did not quit."
-    return 1
+    [[ -z "$quit_error" ]] || echo "Last quit error: $quit_error"
+    force_quit_application "$bundle_id" "$console_user" || return 1
   fi
 }
 `
@@ -1001,15 +1199,16 @@ ids.join("\n")'
 
 // quitAndTrackApplicationFunc quits a running application and tracks whether it was running
 // so it can be relaunched after installation. Sets APP_WAS_RUNNING_<bundle_id> environment variable.
-// Returns 1 if the application is still running after the timeout. The quit is
+// An application still running after the timeout is stopped with
+// force_quit_application; returns 1 if that fails too. The quit is
 // confirmed with 'is running' because a macOS app's command line is its
-// executable path, so 'pgrep -f <bundle_id>' never matches.
+// executable path, so 'pgrep -f <bundle_id>' never matches. An app whose first
+// quit gets -600 with no process left wasn't running, so it isn't relaunched.
 const quitAndTrackApplicationFunc = `quit_and_track_application() {
   local bundle_id="$1"
   local var_name="APP_WAS_RUNNING_${bundle_id//[^[:alnum:]_]/_}"
   local timeout_duration=10
 
-  # check if the application is running
   local app_running
   app_running=$(osascript -e 'on run argv' -e 'return application id (item 1 of argv) is running' -e 'end run' -- "$bundle_id" 2>/dev/null)
   if [[ "$app_running" != "true" ]]; then
@@ -1025,17 +1224,26 @@ const quitAndTrackApplicationFunc = `quit_and_track_application() {
     return
   fi
 
-  # App was running, mark it for relaunch
   eval "export $var_name=1"
   echo "Application '$bundle_id' was running; will relaunch after installation."
 
   echo "Quitting application '$bundle_id'..."
 
-  # try to quit the application within the timeout period
-  local quit_success=false still_running
+  local quit_success=false quit_sent=false still_running quit_error
   SECONDS=0
   while (( SECONDS < timeout_duration )); do
-    osascript -e 'on run argv' -e 'tell application id (item 1 of argv) to quit' -e 'end run' -- "$bundle_id" >/dev/null 2>&1
+    quit_error=$(osascript -e 'on run argv' -e 'tell application id (item 1 of argv) to quit' -e 'end run' -- "$bundle_id" 2>&1 >/dev/null)
+    if [[ "$quit_error" == *"(-600)" ]] && ! app_process_running "$bundle_id"; then
+      if [[ "$quit_sent" == false ]]; then
+        eval "export $var_name=0"
+        echo "Application '$bundle_id' isn't running; it won't be relaunched."
+      else
+        echo "Application '$bundle_id' quit successfully."
+      fi
+      quit_success=true
+      break
+    fi
+    quit_sent=true
     sleep 1
     if still_running=$(osascript -e 'on run argv' -e 'return application id (item 1 of argv) is running' -e 'end run' -- "$bundle_id" 2>/dev/null) && [[ "$still_running" == "false" ]]; then
       echo "Application '$bundle_id' quit successfully."
@@ -1046,25 +1254,33 @@ const quitAndTrackApplicationFunc = `quit_and_track_application() {
 
   if [[ "$quit_success" = false ]]; then
     echo "Application '$bundle_id' did not quit."
-    return 1
+    [[ -z "$quit_error" ]] || echo "Last quit error: $quit_error"
+    force_quit_application "$bundle_id" "$console_user" || return 1
   fi
 }
 `
 
-// relaunchApplicationFunc relaunches an application if it was running before installation.
-// Checks the APP_WAS_RUNNING_<bundle_id> environment variable set by quitAndTrackApplicationFunc.
-// The install script runs as root, but GUI apps must be launched in the logged-in
-// user's session (not root's) to appear in the user's Dock/GUI. We therefore use
-// 'sudo -u "$console_user" open' rather than 'osascript ... to activate', since
-// the latter fails when launching an app that isn't already running from a root
-// context.
+// relaunchApplicationFunc relaunches an app that quit_and_track_application quit
+// before the install. It checks the APP_WAS_RUNNING_<bundle_id> variable that
+// helper sets. The install script runs as root, but GUI apps must be launched in
+// the logged-in user's session to appear in their Dock, so it uses 'open' as the
+// console user rather than 'osascript ... to activate', which fails from a root
+// context for an app that isn't already running. With an app path it opens that
+// bundle, otherwise (pkg installs, casks with several apps) it opens the bundle
+// ID: opening by bundle ID right after the app is replaced has failed for some
+// apps (Affinity, Rider, Grammarly) where opening by path worked. Those reports
+// all say opening the app by hand straight afterwards works, so the retry budget
+// is 30 seconds; a longer one holds up the next queued install for no gain. A
+// relaunch that keeps failing doesn't fail the install.
 const relaunchApplicationFunc = `relaunch_application() {
   local bundle_id="$1"
+  local app_path="${2:-}"
   local var_name="APP_WAS_RUNNING_${bundle_id//[^[:alnum:]_]/_}"
   local was_running
 
-  # Check if the app was running before installation
-  eval "was_running=\$$var_name"
+  # Check if the app was running before installation. Default the variable so a
+  # script running under 'set -u' doesn't abort when the quit helper never ran.
+  eval "was_running=\${$var_name:-0}"
   if [[ "$was_running" != "1" ]]; then
     return
   fi
@@ -1083,20 +1299,39 @@ const relaunchApplicationFunc = `relaunch_application() {
   # Use 'launchctl asuser' to bootstrap into the console user's Mach namespace
   # and GUI session — 'sudo -u' alone doesn't do this, which can cause
   # LSOpenURLsWithRole() failures even when 'open' exits 0.
-  local open_status=0
-  if [[ $EUID -eq 0 ]]; then
-    local console_uid
-    console_uid=$(id -u "$console_user")
-    /bin/launchctl asuser "$console_uid" sudo -u "$console_user" open -b "$bundle_id" >/dev/null 2>&1 || open_status=$?
-  else
-    open -b "$bundle_id" >/dev/null 2>&1 || open_status=$?
-  fi
+  local open_args=(-b "$bundle_id")
+  [[ -z "$app_path" ]] || open_args=("$app_path")
+  local timeout_duration=30
+  local attempt=0 delay=2 open_status open_output
+  SECONDS=0
+  while true; do
+    attempt=$((attempt + 1))
+    open_status=0
+    if [[ $EUID -eq 0 ]]; then
+      local console_uid
+      console_uid=$(id -u "$console_user")
+      open_output=$(/bin/launchctl asuser "$console_uid" sudo -u "$console_user" open "${open_args[@]}" 2>&1) || open_status=$?
+    else
+      open_output=$(open "${open_args[@]}" 2>&1) || open_status=$?
+    fi
 
-  if [[ $open_status -eq 0 ]]; then
-    echo "Application '$bundle_id' relaunched successfully."
-  else
-    echo "Failed to relaunch application '$bundle_id'."
-  fi
+    if [[ $open_status -eq 0 ]]; then
+      echo "Application '$bundle_id' relaunched successfully."
+      return
+    fi
+    echo "Attempt $attempt to relaunch application '$bundle_id' failed (exit $open_status): $open_output"
+    # Back off 2, 4, 8, then 10 seconds. The budget bounds when the last
+    # attempt may start, not how long one takes: a slow 'open' is usually
+    # Gatekeeper checking the newly copied bundle, which is worth waiting out.
+    (( SECONDS + delay <= timeout_duration )) || break
+    sleep "$delay"
+    # sleep only guarantees at least $delay, so a late wake-up — the Mac
+    # suspending mid-sleep, say — can land past the budget. Check again rather
+    # than trusting the estimate above; landing exactly on it still retries.
+    (( SECONDS <= timeout_duration )) || break
+    delay=$(( delay * 2 > 10 ? 10 : delay * 2 ))
+  done
+  echo "Failed to relaunch application '$bundle_id'."
 }
 `
 
@@ -1107,19 +1342,18 @@ const trashFunc = `trash() {
   local rand="$(jot -r 1 0 99999)"
   local trash=""
 
-  # At the login window there's no user Trash to move files into, so user
-  # paths are skipped and system paths are deleted outright. Removal is
-  # best-effort and never fails the uninstall.
-  if [[ -z "$logged_in_user" || "$logged_in_user" == "root" || "$logged_in_user" == "loginwindow" ]]; then
-    if [[ "$target_file" == ~* ]]; then
+  # Paths in the user's home are moved to their Trash as the user: the user
+  # controls those paths and ~/.Trash, so as root the move could be redirected
+  # into a root-only directory. Other paths are deleted as root by
+  # remove_system_path. At the login window there's no user Trash, so home
+  # paths are skipped. Removal is best-effort and never fails the uninstall.
+  if [[ "$target_file" == ~* ]]; then
+    if [[ -z "$logged_in_user" || "$logged_in_user" == "root" || "$logged_in_user" == "loginwindow" ]]; then
       echo "Not logged into a non-root GUI; skipping $target_file."
       return
     fi
-  else
     # replace ~ with /Users/$logged_in_user
-    if [[ "$target_file" == ~* ]]; then
-      target_file="/Users/$logged_in_user${target_file:1}"
-    fi
+    target_file="/Users/$logged_in_user${target_file:1}"
     trash="/Users/$logged_in_user/.Trash"
   fi
 
@@ -1138,11 +1372,11 @@ const trashFunc = `trash() {
       file_name="$(basename "$file")"
       echo "removing $file."
       if [[ -z "$trash" ]]; then
-        rm -rf "$file" || echo "Failed to remove $file."
+        remove_system_path "$file"
       else
         # The per-match counter keeps matches that share a basename from
         # overwriting each other in the trash.
-        mv -f "$file" "$trash/${file_name}_${timestamp}_${rand}_${i}" || echo "Failed to move $file to the Trash."
+        sudo -u "$logged_in_user" mv -f "$file" "$trash/${file_name}_${timestamp}_${rand}_${i}" || echo "Failed to move $file to the Trash."
       fi
     done < <(compgen -G "$target_file" 2>/dev/null)
     if [[ "$matched" == false ]]; then
@@ -1156,13 +1390,38 @@ const trashFunc = `trash() {
   if [[ -e "$target_file" ]]; then
     echo "removing $target_file."
     if [[ -z "$trash" ]]; then
-      rm -rf "$target_file" || echo "Failed to remove $target_file."
+      remove_system_path "$target_file"
     else
-      mv -f "$target_file" "$trash/${file_name}_${timestamp}_${rand}" || echo "Failed to move $target_file to the Trash."
+      sudo -u "$logged_in_user" mv -f "$target_file" "$trash/${file_name}_${timestamp}_${rand}" || echo "Failed to move $target_file to the Trash."
     fi
   else
     echo "$target_file doesn't exist."
   fi
+}`
+
+// removeSystemPathFunc deletes a trash path outside the user's home as root.
+// rm -rf doesn't follow a symlink at the end of the path, but it does follow
+// one in a parent folder, which a user can plant in a world-writable folder
+// like /Users/Shared to redirect the delete. cd -P pins the real parent, and
+// the delete runs only if no folder below the top level is a symlink. Users
+// can't write to /, so top-level symlinks such as /tmp and /etc are trusted.
+const removeSystemPathFunc = `remove_system_path() {
+  local target="$1"
+  local parent name rel top expected
+  parent="$(dirname "$target")"
+  name="$(basename "$target")"
+  rel="${parent#/}"
+  top="/${rel%%/*}"
+  expected="$(cd -P "$top" 2>/dev/null && pwd -P)${parent#"$top"}"
+
+  (
+    cd -P "$parent" 2>/dev/null || exit 1
+    if [[ "$(pwd -P)" != "$expected" ]]; then
+      echo "Skipped $target: a folder in its path is a symlink."
+      exit 0
+    fi
+    rm -rf "./$name"
+  ) || echo "Failed to remove $target."
 }`
 
 // removeEmptyDirFunc keeps rmdir's empty-only semantics: casks use rmdir for
@@ -1178,7 +1437,7 @@ const removeEmptyDirFunc = `remove_empty_dir() {
     dir="/Users/$logged_in_user${dir:1}"
   fi
 
-  sudo rmdir "$dir" 2>/dev/null || true
+  rmdir "$dir" 2>/dev/null || true
 }`
 
 // deleteUserPathFunc deletes a cask "delete" path under the console user's
@@ -1271,14 +1530,14 @@ remove_receipt_files() {
     FULL_INSTALL_LOCATION=$(echo "$FULL_INSTALL_LOCATION" | sed 's|//|/|g')
   fi
 
-  echo "sudo pkgutil --only-files --files \"$PKGID\" | sed \"s|^|${FULL_INSTALL_LOCATION}/|\" | tr '\\\\n' '\\\\0' | /usr/bin/sudo -u root -E -- /usr/bin/xargs -0 -- /bin/rm -rf"
-  sudo pkgutil --only-files --files "$PKGID" | sed "s|^|/${INSTALL_LOCATION}/|" | tr '\n' '\0' | /usr/bin/sudo -u root -E -- /usr/bin/xargs -0 -- /bin/rm -rf
+  echo "pkgutil --only-files --files \"$PKGID\" | sed \"s|^|${FULL_INSTALL_LOCATION}/|\" | tr '\\\\n' '\\\\0' | /usr/bin/xargs -0 -- /bin/rm -rf"
+  pkgutil --only-files --files "$PKGID" | sed "s|^|/${INSTALL_LOCATION}/|" | tr '\n' '\0' | /usr/bin/xargs -0 -- /bin/rm -rf
 
-  echo "sudo pkgutil --only-dirs --files \"$PKGID\" | sed \"s|^|${FULL_INSTALL_LOCATION}/|\" | grep '\\.app$' | tr '\\\\n' '\\\\0' | /usr/bin/sudo -u root -E -- /usr/bin/xargs -0 -- /bin/rm -rf"
-  sudo pkgutil --only-dirs --files "$PKGID" | sed "s|^|${FULL_INSTALL_LOCATION}/|" | grep '\.app$' | tr '\n' '\0' | /usr/bin/sudo -u root -E -- /usr/bin/xargs -0 -- /bin/rm -rf
+  echo "pkgutil --only-dirs --files \"$PKGID\" | sed \"s|^|${FULL_INSTALL_LOCATION}/|\" | grep '\\.app$' | tr '\\\\n' '\\\\0' | /usr/bin/xargs -0 -- /bin/rm -rf"
+  pkgutil --only-dirs --files "$PKGID" | sed "s|^|${FULL_INSTALL_LOCATION}/|" | grep '\.app$' | tr '\n' '\0' | /usr/bin/xargs -0 -- /bin/rm -rf
 
   root_app_dir=$(
-    sudo pkgutil --only-dirs --files "$PKGID" \
+    pkgutil --only-dirs --files "$PKGID" \
       | sed "s|^|${FULL_INSTALL_LOCATION}/|" \
       | grep 'Applications' \
       | awk '{ print length, $0 }' \
@@ -1287,8 +1546,8 @@ remove_receipt_files() {
       | cut -d' ' -f2-
   )
   if [ -n "$root_app_dir" ]; then
-    echo "sudo rmdir -p \"$root_app_dir\" 2>/dev/null || :"
-    sudo rmdir -p "$root_app_dir" 2>/dev/null || :
+    echo "rmdir -p \"$root_app_dir\" 2>/dev/null || :"
+    rmdir -p "$root_app_dir" 2>/dev/null || :
   fi
 }`
 
@@ -1299,5 +1558,5 @@ const forgetPkgFunc = `forget_pkg() {
 
 forget_receipt() {
   local PKGID="$1"
-  sudo pkgutil --forget "$PKGID"
+  pkgutil --forget "$PKGID"
 }`

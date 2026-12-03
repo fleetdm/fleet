@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/fleetdm/fleet/v4/server/contexts/ctxdb"
 	"github.com/fleetdm/fleet/v4/server/fleet"
 	"github.com/fleetdm/fleet/v4/server/mock"
 	"github.com/stretchr/testify/require"
@@ -16,7 +17,6 @@ import (
 type stubStore struct {
 	fleet.ConfigETagStore
 	invalidateCalls       int
-	legacyResetCalls      int
 	labelScopesResetCalls int
 	hostInvalidations     []uint
 	invalidateErr         error
@@ -27,11 +27,6 @@ type stubStore struct {
 func (s *stubStore) Invalidate(ctx context.Context) error {
 	s.invalidateCalls++
 	return s.invalidateErr
-}
-
-func (s *stubStore) ResetLegacyPacksFlag(ctx context.Context) error {
-	s.legacyResetCalls++
-	return s.resetErr
 }
 
 func (s *stubStore) ResetLabelScopes(ctx context.Context) error {
@@ -54,8 +49,7 @@ func newTestDatastore() (*mock.Store, *stubStore, *Datastore) {
 // TestDeploymentHooksFireOnSuccess exercises every deployment-wide hook: the
 // write must delegate to the wrapped datastore and fire a deployment
 // invalidation on success. Query methods (and DeleteLabel) must additionally
-// reset the label-scope mode state; pack methods must reset the legacy-packs
-// gate flag.
+// reset the label-scope mode state.
 //
 // If you add a method to the etag_invalidate decorator, add a case here.
 
@@ -66,7 +60,6 @@ var hookTestCtx = context.Background()
 
 const (
 	resetsNothing = iota
-	resetsLegacyFlag
 	resetsLabelScopes
 )
 
@@ -80,8 +73,13 @@ var deploymentHookCases = []deploymentHookCase{
 	{
 		"SaveAppConfig", resetsNothing,
 		func(ds *mock.Store, d *Datastore) (*bool, func() error) {
+			ds.AppConfigFunc = func(ctx context.Context) (*fleet.AppConfig, error) {
+				return &fleet.AppConfig{OrgInfo: fleet.OrgInfo{OrgName: "old"}}, nil
+			}
 			ds.SaveAppConfigFunc = func(ctx context.Context, info *fleet.AppConfig) error { return nil }
-			return &ds.SaveAppConfigFuncInvoked, func() error { return d.SaveAppConfig(hookTestCtx, &fleet.AppConfig{}) }
+			return &ds.SaveAppConfigFuncInvoked, func() error {
+				return d.SaveAppConfig(hookTestCtx, &fleet.AppConfig{OrgInfo: fleet.OrgInfo{OrgName: "new"}})
+			}
 		},
 	},
 	{
@@ -120,7 +118,7 @@ var deploymentHookCases = []deploymentHookCase{
 			ds.NewQueryFunc = func(ctx context.Context, query *fleet.Query, opts ...fleet.OptionalArg) (*fleet.Query, error) {
 				return query, nil
 			}
-			return &ds.NewQueryFuncInvoked, func() error { _, err := d.NewQuery(hookTestCtx, &fleet.Query{}); return err }
+			return &ds.NewQueryFuncInvoked, func() error { _, err := d.NewQuery(hookTestCtx, &fleet.Query{Saved: true, Interval: 60}); return err }
 		},
 	},
 	{
@@ -142,59 +140,6 @@ var deploymentHookCases = []deploymentHookCase{
 		func(ds *mock.Store, d *Datastore) (*bool, func() error) {
 			ds.DeleteQueriesFunc = func(ctx context.Context, ids []uint) (uint, error) { return 1, nil }
 			return &ds.DeleteQueriesFuncInvoked, func() error { _, err := d.DeleteQueries(hookTestCtx, []uint{1}); return err }
-		},
-	},
-	{
-		"ApplyPackSpecs", resetsLegacyFlag,
-		func(ds *mock.Store, d *Datastore) (*bool, func() error) {
-			ds.ApplyPackSpecsFunc = func(ctx context.Context, specs []*fleet.PackSpec) error { return nil }
-			return &ds.ApplyPackSpecsFuncInvoked, func() error { return d.ApplyPackSpecs(hookTestCtx, nil) }
-		},
-	},
-	{
-		"NewPack", resetsLegacyFlag,
-		func(ds *mock.Store, d *Datastore) (*bool, func() error) {
-			ds.NewPackFunc = func(ctx context.Context, pack *fleet.Pack, opts ...fleet.OptionalArg) (*fleet.Pack, error) {
-				return pack, nil
-			}
-			return &ds.NewPackFuncInvoked, func() error { _, err := d.NewPack(hookTestCtx, &fleet.Pack{}); return err }
-		},
-	},
-	{
-		"SavePack", resetsLegacyFlag,
-		func(ds *mock.Store, d *Datastore) (*bool, func() error) {
-			ds.SavePackFunc = func(ctx context.Context, pack *fleet.Pack) error { return nil }
-			return &ds.SavePackFuncInvoked, func() error { return d.SavePack(hookTestCtx, &fleet.Pack{}) }
-		},
-	},
-	{
-		"DeletePack", resetsLegacyFlag,
-		func(ds *mock.Store, d *Datastore) (*bool, func() error) {
-			ds.DeletePackFunc = func(ctx context.Context, name string) error { return nil }
-			return &ds.DeletePackFuncInvoked, func() error { return d.DeletePack(hookTestCtx, "p") }
-		},
-	},
-	{
-		"NewScheduledQuery", resetsNothing,
-		func(ds *mock.Store, d *Datastore) (*bool, func() error) {
-			ds.NewScheduledQueryFunc = func(ctx context.Context, sq *fleet.ScheduledQuery, opts ...fleet.OptionalArg) (*fleet.ScheduledQuery, error) {
-				return sq, nil
-			}
-			return &ds.NewScheduledQueryFuncInvoked, func() error { _, err := d.NewScheduledQuery(hookTestCtx, &fleet.ScheduledQuery{}); return err }
-		},
-	},
-	{
-		"SaveScheduledQuery", resetsNothing,
-		func(ds *mock.Store, d *Datastore) (*bool, func() error) {
-			ds.SaveScheduledQueryFunc = func(ctx context.Context, sq *fleet.ScheduledQuery) (*fleet.ScheduledQuery, error) { return sq, nil }
-			return &ds.SaveScheduledQueryFuncInvoked, func() error { _, err := d.SaveScheduledQuery(hookTestCtx, &fleet.ScheduledQuery{}); return err }
-		},
-	},
-	{
-		"DeleteScheduledQuery", resetsNothing,
-		func(ds *mock.Store, d *Datastore) (*bool, func() error) {
-			ds.DeleteScheduledQueryFunc = func(ctx context.Context, id uint) error { return nil }
-			return &ds.DeleteScheduledQueryFuncInvoked, func() error { return d.DeleteScheduledQuery(hookTestCtx, 1) }
 		},
 	},
 	{
@@ -223,8 +168,8 @@ var deploymentHookCases = []deploymentHookCase{
 		// cascades query_labels away and can instantly unscope a report.
 		"DeleteLabel", resetsLabelScopes,
 		func(ds *mock.Store, d *Datastore) (*bool, func() error) {
-			ds.DeleteLabelFunc = func(ctx context.Context, name string, filter fleet.TeamFilter) error { return nil }
-			return &ds.DeleteLabelFuncInvoked, func() error { return d.DeleteLabel(hookTestCtx, "l", fleet.TeamFilter{}) }
+			ds.DeleteLabelFunc = func(ctx context.Context, id uint) error { return nil }
+			return &ds.DeleteLabelFuncInvoked, func() error { return d.DeleteLabel(hookTestCtx, 1) }
 		},
 	},
 	{
@@ -266,30 +211,19 @@ var perHostHookCases = []perHostHookCase{
 	{
 		"RecordLabelQueryExecutions", []uint{11},
 		func(ds *mock.Store, d *Datastore) (*bool, func() error) {
-			ds.RecordLabelQueryExecutionsFunc = func(ctx context.Context, host *fleet.Host, results map[uint]*bool, t time.Time, deferred bool) error {
-				return nil
-			}
-			return &ds.RecordLabelQueryExecutionsFuncInvoked, func() error {
+			ds.RecordLabelQueryExecutionsWithChangesFunc = membershipChanged(true, nil)
+			return &ds.RecordLabelQueryExecutionsWithChangesFuncInvoked, func() error {
 				return d.RecordLabelQueryExecutions(hookTestCtx, &fleet.Host{ID: 11}, nil, time.Now(), false)
 			}
 		},
 	},
 	{
-		// batch tuples are [labelID, hostID]; distinct hosts only
-		"AsyncBatchInsertLabelMembership", []uint{21, 22},
+		"RecordLabelQueryExecutionsWithChanges", []uint{12},
 		func(ds *mock.Store, d *Datastore) (*bool, func() error) {
-			ds.AsyncBatchInsertLabelMembershipFunc = func(ctx context.Context, batch [][2]uint) error { return nil }
-			return &ds.AsyncBatchInsertLabelMembershipFuncInvoked, func() error {
-				return d.AsyncBatchInsertLabelMembership(hookTestCtx, [][2]uint{{1, 21}, {2, 21}, {1, 22}})
-			}
-		},
-	},
-	{
-		"AsyncBatchDeleteLabelMembership", []uint{31},
-		func(ds *mock.Store, d *Datastore) (*bool, func() error) {
-			ds.AsyncBatchDeleteLabelMembershipFunc = func(ctx context.Context, batch [][2]uint) error { return nil }
-			return &ds.AsyncBatchDeleteLabelMembershipFuncInvoked, func() error {
-				return d.AsyncBatchDeleteLabelMembership(hookTestCtx, [][2]uint{{5, 31}})
+			ds.RecordLabelQueryExecutionsWithChangesFunc = membershipChanged(true, nil)
+			return &ds.RecordLabelQueryExecutionsWithChangesFuncInvoked, func() error {
+				_, err := d.RecordLabelQueryExecutionsWithChanges(hookTestCtx, &fleet.Host{ID: 12}, nil, time.Now(), false)
+				return err
 			}
 		},
 	},
@@ -336,14 +270,10 @@ func TestDeploymentHooksFireOnSuccess(t *testing.T) {
 			require.True(t, *invoked, "must delegate to the wrapped datastore")
 			require.Equal(t, 1, store.invalidateCalls, "must invalidate on success")
 			require.Empty(t, store.hostInvalidations, "deployment hooks must not fire per-host invalidations")
-			wantLegacy, wantScopes := 0, 0
-			switch c.resets {
-			case resetsLegacyFlag:
-				wantLegacy = 1
-			case resetsLabelScopes:
+			wantScopes := 0
+			if c.resets == resetsLabelScopes {
 				wantScopes = 1
 			}
-			require.Equal(t, wantLegacy, store.legacyResetCalls)
 			require.Equal(t, wantScopes, store.labelScopesResetCalls)
 		})
 	}
@@ -367,22 +297,9 @@ func TestPerHostHooksFireOnSuccess(t *testing.T) {
 			// deployment write fence.
 			require.Equal(t, 0, store.invalidateCalls,
 				"per-host hooks must never fire a deployment-wide invalidation")
-			require.Equal(t, 0, store.legacyResetCalls)
 			require.Equal(t, 0, store.labelScopesResetCalls)
 		})
 	}
-}
-
-// TestAsyncBatchUpdateLabelTimestampNotHooked: timestamp-only touches never
-// change membership and must not invalidate anything.
-func TestAsyncBatchUpdateLabelTimestampNotHooked(t *testing.T) {
-	ctx := context.Background()
-	ds, store, d := newTestDatastore()
-	ds.AsyncBatchUpdateLabelTimestampFunc = func(ctx context.Context, ids []uint, ts time.Time) error { return nil }
-
-	require.NoError(t, d.AsyncBatchUpdateLabelTimestamp(ctx, []uint{1, 2}, time.Now()))
-	require.Empty(t, store.hostInvalidations)
-	require.Equal(t, 0, store.invalidateCalls)
 }
 
 // TestNoInvalidationOnWriteError: a failed datastore write must NOT fire an
@@ -392,10 +309,9 @@ func TestNoInvalidationOnWriteError(t *testing.T) {
 	ds, store, d := newTestDatastore()
 
 	wantErr := errors.New("boom")
+	ds.AppConfigFunc = func(ctx context.Context) (*fleet.AppConfig, error) { return &fleet.AppConfig{}, nil }
 	ds.SaveAppConfigFunc = func(ctx context.Context, info *fleet.AppConfig) error { return wantErr }
-	ds.RecordLabelQueryExecutionsFunc = func(ctx context.Context, host *fleet.Host, results map[uint]*bool, t time.Time, deferred bool) error {
-		return wantErr
-	}
+	ds.RecordLabelQueryExecutionsWithChangesFunc = membershipChanged(false, wantErr)
 	ds.ApplyLabelSpecsWithAuthorFunc = func(ctx context.Context, specs []*fleet.LabelSpec, authorID *uint) error {
 		return wantErr
 	}
@@ -415,6 +331,21 @@ func TestNoInvalidationOnWriteError(t *testing.T) {
 	require.Equal(t, 0, store.labelScopesResetCalls)
 }
 
+// TestApplyQueriesInvalidatesOnWriteError: ApplyQueries commits in batches,
+// so a failure may follow committed changes.
+func TestApplyQueriesInvalidatesOnWriteError(t *testing.T) {
+	ds, store, d := newTestDatastore()
+	wantErr := errors.New("boom")
+	ds.ApplyQueriesFunc = func(ctx context.Context, authorID uint, queries []*fleet.Query, discard map[uint]struct{}) error {
+		return wantErr
+	}
+
+	err := d.ApplyQueries(t.Context(), 1, nil, nil)
+	require.ErrorIs(t, err, wantErr)
+	require.Equal(t, 1, store.invalidateCalls)
+	require.Equal(t, 1, store.labelScopesResetCalls)
+}
+
 // TestInvalidationErrorsAreSwallowed: Redis being down must never fail a
 // datastore write — the ETag machinery fails open and the backstop TTLs
 // bound any resulting staleness.
@@ -425,15 +356,103 @@ func TestInvalidationErrorsAreSwallowed(t *testing.T) {
 	store.resetErr = errors.New("redis down")
 	store.hostErr = errors.New("redis down")
 
-	ds.SavePackFunc = func(ctx context.Context, pack *fleet.Pack) error { return nil }
-	ds.RecordLabelQueryExecutionsFunc = func(ctx context.Context, host *fleet.Host, results map[uint]*bool, t time.Time, deferred bool) error {
+	ds.SaveQueryFunc = func(ctx context.Context, q *fleet.Query, shouldDiscardResults bool, shouldDeleteStats bool) error {
 		return nil
 	}
+	ds.RecordLabelQueryExecutionsWithChangesFunc = membershipChanged(true, nil)
 
-	require.NoError(t, d.SavePack(ctx, &fleet.Pack{}))
+	require.NoError(t, d.SaveQuery(ctx, &fleet.Query{}, false, false))
 	require.Equal(t, 1, store.invalidateCalls)
-	require.Equal(t, 1, store.legacyResetCalls)
+	require.Equal(t, 1, store.labelScopesResetCalls)
 
 	require.NoError(t, d.RecordLabelQueryExecutions(ctx, &fleet.Host{ID: 9}, nil, time.Now(), false))
 	require.Equal(t, []uint{9}, store.hostInvalidations)
+}
+
+func membershipChanged(changed bool, err error) mock.RecordLabelQueryExecutionsWithChangesFunc {
+	return func(ctx context.Context, host *fleet.Host, results map[uint]*bool, t time.Time, deferred bool) (bool, error) {
+		return changed, err
+	}
+}
+
+// TestNoInvalidationWithoutConfigChange covers writes that cannot change any
+// host's config: they must not invalidate, because each deployment-wide
+// invalidation rebuilds every host's config.
+func TestNoInvalidationWithoutConfigChange(t *testing.T) {
+	t.Run("unsaved live query", func(t *testing.T) {
+		ds, store, d := newTestDatastore()
+		ds.NewQueryFunc = func(ctx context.Context, query *fleet.Query, opts ...fleet.OptionalArg) (*fleet.Query, error) {
+			return query, nil
+		}
+		_, err := d.NewQuery(t.Context(), &fleet.Query{Saved: false})
+		require.NoError(t, err)
+		require.True(t, ds.NewQueryFuncInvoked)
+		require.Equal(t, 0, store.invalidateCalls)
+		require.Equal(t, 0, store.labelScopesResetCalls)
+	})
+
+	t.Run("unscheduled report", func(t *testing.T) {
+		ds, store, d := newTestDatastore()
+		ds.NewQueryFunc = func(ctx context.Context, query *fleet.Query, opts ...fleet.OptionalArg) (*fleet.Query, error) {
+			return query, nil
+		}
+		_, err := d.NewQuery(t.Context(), &fleet.Query{Saved: true, Interval: 0})
+		require.NoError(t, err)
+		require.True(t, ds.NewQueryFuncInvoked)
+		require.Equal(t, 0, store.invalidateCalls)
+		require.Equal(t, 0, store.labelScopesResetCalls)
+	})
+
+	t.Run("unchanged app config", func(t *testing.T) {
+		ds, store, d := newTestDatastore()
+		ds.AppConfigFunc = func(ctx context.Context) (*fleet.AppConfig, error) {
+			return &fleet.AppConfig{OrgInfo: fleet.OrgInfo{OrgName: "same"}}, nil
+		}
+		ds.SaveAppConfigFunc = func(ctx context.Context, info *fleet.AppConfig) error { return nil }
+		require.NoError(t, d.SaveAppConfig(t.Context(), &fleet.AppConfig{OrgInfo: fleet.OrgInfo{OrgName: "same"}}))
+		require.True(t, ds.SaveAppConfigFuncInvoked)
+		require.Equal(t, 0, store.invalidateCalls)
+	})
+
+	t.Run("app config comparison reads fresh primary data", func(t *testing.T) {
+		ds, _, d := newTestDatastore()
+		ds.AppConfigFunc = func(ctx context.Context) (*fleet.AppConfig, error) {
+			require.True(t, ctxdb.IsPrimaryRequired(ctx))
+			require.True(t, ctxdb.IsCachedMysqlBypassed(ctx))
+			return &fleet.AppConfig{}, nil
+		}
+		ds.SaveAppConfigFunc = func(ctx context.Context, info *fleet.AppConfig) error { return nil }
+		require.NoError(t, d.SaveAppConfig(t.Context(), &fleet.AppConfig{}))
+		require.True(t, ds.AppConfigFuncInvoked)
+	})
+
+	t.Run("unchanged label membership", func(t *testing.T) {
+		ds, store, d := newTestDatastore()
+		ds.RecordLabelQueryExecutionsWithChangesFunc = membershipChanged(false, nil)
+		require.NoError(t, d.RecordLabelQueryExecutions(t.Context(), &fleet.Host{ID: 3}, nil, time.Now(), false))
+		require.Empty(t, store.hostInvalidations)
+		require.Equal(t, 0, store.invalidateCalls)
+	})
+}
+
+// TestInvalidationWhenUnchangedCannotBeProven: when the stored app config
+// cannot be read, the save must still invalidate.
+func TestInvalidationWhenUnchangedCannotBeProven(t *testing.T) {
+	ds, store, d := newTestDatastore()
+	ds.AppConfigFunc = func(ctx context.Context) (*fleet.AppConfig, error) { return nil, errors.New("read failed") }
+	ds.SaveAppConfigFunc = func(ctx context.Context, info *fleet.AppConfig) error { return nil }
+	require.NoError(t, d.SaveAppConfig(t.Context(), &fleet.AppConfig{}))
+	require.Equal(t, 1, store.invalidateCalls)
+}
+
+// TestLabelInvalidationAfterDeferredWriteError: membership commits before the
+// deferred label_updated_at write, so a changed membership must invalidate
+// even when that later write fails.
+func TestLabelInvalidationAfterDeferredWriteError(t *testing.T) {
+	ds, store, d := newTestDatastore()
+	wantErr := errors.New("deferred write failed")
+	ds.RecordLabelQueryExecutionsWithChangesFunc = membershipChanged(true, wantErr)
+	err := d.RecordLabelQueryExecutions(t.Context(), &fleet.Host{ID: 8}, nil, time.Now(), true)
+	require.ErrorIs(t, err, wantErr)
+	require.Equal(t, []uint{8}, store.hostInvalidations)
 }

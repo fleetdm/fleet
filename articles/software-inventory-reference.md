@@ -1,8 +1,4 @@
-# Software inventory reference
-
-Software inventory in Fleet collects the apps, operating systems, browser extensions, packages, IDE extensions, plugins, and binaries installed on your hosts. [Vulnerability (CVE) processing](https://fleetdm.com/guides/vulnerability-processing#coverage) runs against this inventory, so software that isn't collected here can't be checked for vulnerabilities.
-
-Each software type below lists its `source`, and browser and IDE extensions also list `extension_for` (the browser or IDE the extension belongs to). Use these values to filter software in [Fleet's API](https://fleetdm.com/docs/rest-api/rest-api#list-software).
+# Software inventory
 
 ## Apps
 
@@ -30,11 +26,18 @@ Each software type below lists its `source`, and browser and IDE extensions also
 | OS | Name | Version | Architecture | Kernel version | Vulnerabilities | Caveats |
 | --- | --- | --- | --- | --- | --- | --- |
 | macOS | ✅ | ✅ | ✅ | ✅ | ✅ | — |
-| Windows 10, 11, and Server | ✅ | ✅ | ✅ | ✅ | ✅ Matched against Microsoft security bulletins. | Also reports display version, such as 23H2, and installation type. |
+| Windows 10, 11, and Server | ✅ | ✅ | ✅ | ✅ | ✅ Matched against Microsoft security bulletins. | Also reports display version, such as 23H2, and installation type. Windows IoT Enterprise is untested. |
 | Linux | ✅ | ✅ | ✅ | ✅ | ✅ Kernel vulnerabilities, on supported distributions. | Collected on recognized distributions only. See the table below. |
 | ChromeOS | ✅ | ✅ | ✅ | ✅ | ❌ | The kernel version repeats the OS version. |
-| Android | ✅ | ✅ | ❌ | ❌ | ✅ Matched against the Android security patch level. | — |
+| Android | ✅ | ✅ | ❌ | ✅ | ✅ Matched against the Android security patch level. | — |
 | iOS and iPadOS | ✅ | ✅ | ❌ | ❌ | ❌ | — |
+
+Fleet doesn't support these OSs:
+
+- tvOS. Enrolling Apple TV hosts is [coming soon](https://github.com/fleetdm/fleet/issues/38791).
+- Fire OS and Android (AOSP) devices, like desk phones and room devices. They don't have Google services, which Fleet uses to enroll Android hosts. AOSP support is requested in [#32525](https://github.com/fleetdm/fleet/issues/32525).
+- Windows Embedded, Windows CE, Windows IoT Core, AIX, Solaris, HP-UX, and VMware ESXi. Fleet's agent doesn't run on them.
+- Vendor-locked OSs on smart TVs, signage, network appliances, conferencing devices, and printers, like Tizen, webOS, Cisco IOS XE, PAN-OS, FortiOS, Cisco RoomOS, and HP FutureSmart. For network appliances, use the vendor's API or SNMP.
 
 ### Linux distributions
 
@@ -48,7 +51,7 @@ Fleet treats Linux as a first-class platform, not an afterthought. It's open sou
 | <img src="../website/assets/images/os-icon-nixos-40x40@2x.png" alt="NixOS logo" width="40" /> | | | | |
 | NixOS<br>Unstable | | | | |
 
-✅\* means Fleet collects software on the distribution, with a caveat in the notes below the table. Kernel vulnerability coverage varies by distribution. See [Linux coverage](https://fleetdm.com/guides/vulnerability-processing#linux-coverage).
+✅\* means Fleet collects software on the distribution, with a caveat in the notes below the table. Kernel vulnerability coverage varies by distribution. See [Linux coverage](https://fleetdm.com/guides/vulnerability-processing#linux-coverage). Untested means Fleet hasn't confirmed that it collects software on the distribution.
 
 | Distribution | Collected |
 | --- | --- |
@@ -85,6 +88,10 @@ Fleet treats Linux as a first-class platform, not an afterthought. It's open sou
 | AMD Ryzen AI Developer Platform | ✅ |
 | NVIDIA DGX OS (DGX Spark, DGX Station, and DGX servers) | ✅\* |
 | Raspberry Pi OS 64-bit | ✅\* |
+| Parrot OS | Untested |
+| UniFi OS | Untested |
+| Arista EOS | Untested |
+| Check Point Gaia | Untested |
 | Raspberry Pi OS 32-bit | ❌ |
 | Alpine | ❌ |
 | elementary OS | ❌ |
@@ -93,25 +100,30 @@ Fleet treats Linux as a first-class platform, not an afterthought. It's open sou
 | Clear Linux | ❌ |
 | Photon OS | ❌ |
 | Solus | ❌ |
-| Parrot OS | ❌ |
 | Vanilla OS | ❌ |
 | openSUSE MicroOS and Aeon | ❌ |
 | SteamOS | ❌ |
 | Bazzite, Bluefin, and Aurora | ❌ |
 | Fedora Atomic desktops (Silverblue, Kinoite, and others) | ❌ |
 | Ubuntu Core | ❌ |
+| AXIS OS | ❌ |
+| BrightSign OS | ❌ |
 | IGEL OS | ❌ |
+| Sailfish OS (Jolla Phone) | ❌ |
 | Any other distribution | ❌ |
 
 - Fedora, Rocky Linux, AlmaLinux, and Oracle Linux report as RHEL because they ship `/etc/redhat-release`. Fleet shows them under RHEL on the **Software** > **OS** page.
 - NVIDIA DGX OS reports as Ubuntu (DGX OS 7 as Ubuntu 24.04, DGX OS 6 as Ubuntu 22.04) because its `/etc/os-release` is Ubuntu's. Fleet doesn't read `/etc/dgx-release`, so the host appears as Ubuntu on the **Software** > **OS** page and the DGX OS version isn't reported. DGX Spark is arm64; use the `arm64` fleetd package.
 - NixOS hosts enroll with the NixOS module instead of a package from `fleetctl package`, and Fleet collects their software as [Nix packages](#packages). Learn how in [Enroll NixOS hosts](https://fleetdm.com/guides/enroll-hosts#enroll-nixos-hosts).
 - Raspberry Pi OS 64-bit reports as Debian and is covered. Raspberry Pi OS 32-bit reports as `raspbian`, which Fleet doesn't recognize.
-- Alpine, elementary OS, Deepin, Garuda, Clear Linux, Photon OS, Solus, Parrot OS, Vanilla OS, openSUSE MicroOS, Aeon, and any distribution not listed above: Fleet recognizes Linux by matching the platform value Fleet reads from `/etc/os-release` against a [fixed list](https://github.com/fleetdm/fleet/blob/main/server/fleet/hosts.go). Hosts with any other value enroll, but Fleet doesn't collect an OS entry or software inventory for them.
-- Fedora Atomic desktops, Bazzite, Bluefin, and Aurora use rpm-ostree, which keeps the OS read-only. Fleet's agent package can't be installed on them. Support is tracked in [#48694](https://github.com/fleetdm/fleet/issues/48694).
+- Alpine, elementary OS, Deepin, Garuda, Clear Linux, Photon OS, Solus, Vanilla OS, openSUSE MicroOS, Aeon, and any distribution not listed above: Fleet recognizes Linux by matching the platform value Fleet reads from `/etc/os-release` against a [fixed list](https://github.com/fleetdm/fleet/blob/main/server/fleet/hosts.go). Hosts with any other value enroll, but Fleet doesn't collect an OS entry or software inventory for them.
+- Fedora Atomic desktops, Bazzite, Bluefin, and Aurora use rpm-ostree, which keeps the OS read-only. Fleet's standard agent package can't be installed on them, but you can repackage it. Learn how in [Enroll rpm-ostree hosts](https://fleetdm.com/guides/enroll-hosts#enroll-rpm-ostree-hosts). On these hosts, Fleet collects RPM packages only after you add the `nobody` user to `/etc/passwd`, which is a step in that guide. Learn more in [#58969](https://github.com/fleetdm/fleet/issues/58969). Native rpm-ostree support is tracked in [#48694](https://github.com/fleetdm/fleet/issues/48694).
 - SteamOS also has a read-only OS, and Fleet's agent package can't be installed on it.
+- Fleet collects software on UniFi OS, Arista EOS, Check Point Gaia, and Parrot OS only if their platform value in `/etc/os-release` is on the [fixed list](https://github.com/fleetdm/fleet/blob/main/server/fleet/hosts.go). `parrot` is. Check with Check Point before you install software on a Gaia appliance.
+- AXIS OS 12 and later and BrightSign OS don't let you install Fleet's agent.
 - Ubuntu Core runs snaps only. Fleet's agent isn't packaged as a snap, so Ubuntu Core hosts can't enroll.
 - [IGEL OS](https://www.igel.com/secure-endpoint-os/) uses an immutable root filesystem, and software is delivered as IGEL apps through IGEL's App Portal. Fleet's agent isn't available as an IGEL app, so IGEL OS isn't supported.
+- [Sailfish OS](https://sailfishos.org/), used on the [Jolla Phone](https://commerce.jolla.com/products/jolla-phone-october-2026), reports its platform as `sailfishos`, which Fleet doesn't recognize. Fleet has no MDM support for Sailfish OS, and Android apps that run through Jolla AppSupport aren't collected.
 
 ## Browser extensions
 
@@ -203,9 +215,67 @@ If Fleet already collects an AI tool as another type, such as a macOS app or an 
 | macOS widgets (`source`: `apps`) | macOS, as part of their app | ✅ | ✅ | ✅ | ✅ | ✅ | Collected under Apps. Widgets are WidgetKit extensions that ship inside apps that already appear there. |
 | Shortcuts and Android ringtones | ❌ Not collected | ❌ | ❌ | ❌ | ❌ | ❌ | No MDM API exposes them. |
 
+## Drivers
+
+Fleet doesn't list drivers in software inventory, but you can query them in reports.
+
+| Type | Available in reports | Caveats |
+| --- | --- | --- |
+| Windows drivers | ✅ [drivers](https://fleetdm.com/tables/drivers), [amcache_driver_packages](https://fleetdm.com/tables/amcache_driver_packages), and [amcache_driver_binaries](https://fleetdm.com/tables/amcache_driver_binaries) | `drivers` lists drivers in use, with version, provider, and signing status. `amcache_driver_binaries` adds SHA-1 hashes. The Amcache tables need Fleet's agent 1.64.0 or later. |
+| macOS kernel and system extensions | ✅ [kernel_extensions](https://fleetdm.com/tables/kernel_extensions) and [system_extensions](https://fleetdm.com/tables/system_extensions) | System extensions include the Apple Developer Team ID. |
+| Linux kernel modules | ✅ [kernel_modules](https://fleetdm.com/tables/kernel_modules) | No version column. |
+
+- Fleet doesn't match drivers against vulnerabilities. To find vulnerable signed drivers, write a policy that compares `amcache_driver_binaries` hashes against Microsoft's [recommended driver block rules](https://learn.microsoft.com/en-us/windows/security/application-security/application-control/app-control-for-business/design/microsoft-recommended-driver-block-rules).
+- Fleet doesn't show available driver updates. Windows driver updates are requested in [#29903](https://github.com/fleetdm/fleet/issues/29903) and [#54997](https://github.com/fleetdm/fleet/issues/54997).
+
+## BIOS and firmware
+
+Fleet doesn't list firmware in software inventory, but you can query most of it in reports. **Shown in Fleet** means the value is in the Fleet UI or API.
+
+| Type | Shown in Fleet | Available in reports | Vulnerabilities | Caveats |
+| --- | --- | --- | --- | --- |
+| System firmware (BIOS or UEFI) | ❌ | ✅ macOS, Windows, Linux: [platform_info](https://fleetdm.com/tables/platform_info) | ❌ | Vendor, version, release date, and firmware type (UEFI, BIOS, or iBoot). |
+| SMBIOS structures | ❌ | ✅ macOS, Linux: [smbios_tables](https://fleetdm.com/tables/smbios_tables) | N/A | Intel-compatible hosts only. |
+| CPU microcode | ❌ | ✅ macOS, Windows, Linux: `cpu_microcode` in [system_info](https://fleetdm.com/tables/system_info) | ❌ | On Linux, microcode packages are collected and matched under [Packages](#packages). |
+| BIOS settings | ❌ | ✅ Windows: [wmi_bios_info](https://fleetdm.com/tables/wmi_bios_info) | N/A | Dell, HP, and Lenovo PCs. Some Dell PCs need Dell Command \| Monitor. Config-defined WMI tables are requested in [#59971](https://github.com/fleetdm/fleet/issues/59971). |
+| Firmware and BIOS passwords | ✅ macOS (Apple silicon): Recovery Lock password (Fleet Premium) | ✅ macOS (Intel): [firmwarepasswd](https://fleetdm.com/tables/firmwarepasswd) | N/A | Fleet sets, escrows, and rotates [Recovery Lock passwords](https://fleetdm.com/guides/recovery-lock-password). Setting a Windows BIOS password is [coming soon](https://github.com/fleetdm/fleet/issues/57800), and escrowing one per host is requested in [#59972](https://github.com/fleetdm/fleet/issues/59972). |
+| Secure Boot state | ❌ | ✅ macOS, Windows, Linux: [secureboot](https://fleetdm.com/tables/secureboot) | N/A | Columns vary by platform. |
+| Secure Boot certificates (db and dbx) | ❌ | ✅ Linux: [secureboot_certificates](https://fleetdm.com/tables/secureboot_certificates) | ❌ | Issuer, expiry date, and revocation status. Doesn't show dbx hash entries, which make up most revocations. |
+| TPM | ❌ | ✅ Windows: [tpm_info](https://fleetdm.com/tables/tpm_info) | ❌ | Manufacturer, firmware version, and whether it's activated, enabled, and owned. |
+| Intel Management Engine (ME) | ❌ | ✅ Windows, Linux: [intel_me_info](https://fleetdm.com/tables/intel_me_info) | ❌ | Version only. |
+| Mac security chip and component firmware | ❌ | ✅ macOS: [ibridge_info](https://fleetdm.com/tables/ibridge_info) and [device_firmware](https://fleetdm.com/tables/device_firmware) | ❌ | `ibridge_info` reports T1 and T2 firmware. `device_firmware` is best effort. |
+| Mac firmware integrity | ❌ | ✅ Intel Macs without a T2 chip: [firmware_eficheck_integrity_check](https://fleetdm.com/tables/firmware_eficheck_integrity_check) | N/A | Runs Apple's `eficheck`. |
+| iPhone and iPad modem firmware | ✅ iOS, iPadOS | N/A | ❌ | **Host details** > **Vitals** > **View all**. Not collected on personal (BYOD) hosts. |
+| Android bootloader | ✅ Android | N/A | ❌ | Bootloader lock state isn't collected. |
+| USB and peripheral devices | ❌ | ✅ macOS, Linux: [usb_devices](https://fleetdm.com/tables/usb_devices). Windows: [amcache_device_pnp](https://fleetdm.com/tables/amcache_device_pnp) | N/A | Vendor, model, and version, not firmware. `amcache_device_pnp` includes previously connected devices and needs Fleet's agent 1.64.0 or later. Windows USB inventory is requested in [#26953](https://github.com/fleetdm/fleet/issues/26953). |
+| PCI devices | ❌ | ✅ macOS, Linux: [pci_devices](https://fleetdm.com/tables/pci_devices) | N/A | Vendor, model, and driver, not firmware. |
+
+- Fleet doesn't read firmware for network adapters, SSDs, Thunderbolt, embedded controllers, AMD Secure Processor (PSP), or BMCs like iDRAC and iLO.
+- Fleet doesn't show available firmware updates:
+  - Windows: Fleet can install Dell Command Update, Lenovo System Update, and Lenovo Dock Manager as Fleet-maintained apps, but doesn't read their results. Running PC makers' update tools is requested in [#51145](https://github.com/fleetdm/fleet/issues/51145), and managing driver and firmware updates and BIOS settings in [#60037](https://github.com/fleetdm/fleet/issues/60037).
+  - macOS: [software_update](https://fleetdm.com/tables/software_update) lists pending macOS updates, which include Mac firmware. Needs Fleet's agent 1.63.0 or later.
+  - Linux: Fleet doesn't read fwupd.
+- [windows_update_history](https://fleetdm.com/tables/windows_update_history) shows whether Windows Update installs succeeded. Updates from PC makers' tools aren't included.
+- Microsoft UEFI CA 2011, which signs Linux boot loaders, expired on June 27, 2026. To find Linux hosts without the 2023 certificate, use `secureboot_certificates`. On Windows, a Secure Boot certificate update table is [coming soon](https://github.com/fleetdm/fleet/issues/51382). Until then, see [Microsoft is rotating every Windows PC's Secure Boot keys](https://fleetdm.com/articles/microsoft-is-rotating-every-windows-pcs-secure-boot-keys).
+- Fleet doesn't detect firmware implants, report DFCI support, or build a firmware SBOM.
+
+## Hardware
+
+The **Host details** page shows some hardware details. The API and the [system_info](https://fleetdm.com/tables/system_info) table have them all.
+
+| Detail | Host details page | API field |
+| --- | --- | --- |
+| Processor type, such as `x86_64` or `arm64e` | ✅ Not on iOS or iPadOS. | `cpu_type` |
+| CPU model, such as Apple M3 Pro | ❌ | `cpu_brand` |
+| CPU physical and logical cores | ❌ | `cpu_physical_cores` and `cpu_logical_cores` |
+| Hardware model and serial number | ✅ | `hardware_model` and `hardware_serial` |
+| Hardware vendor and version | ❌ | `hardware_vendor` and `hardware_version` |
+
+A CSV exported from the **Hosts** page includes only the visible columns. To export every field, call the [hosts report API](https://fleetdm.com/docs/rest-api/rest-api#get-hosts-report-in-csv) without `columns`.
+
 ## Data collected
 
-The tables above list what Fleet stores for each software type. Two things apply to every type:
+The tables above list what Fleet stores for each software type. This section doesn't apply to drivers, firmware, or hardware. Two things apply to every software type:
 
 - **Install count:** Fleet counts how many hosts in your Fleet run each title and each version.
 - **Vulnerability details:** Fleet Premium adds the CVE publish date, CVSS score, EPSS probability, and CISA KEV status.
@@ -248,5 +318,5 @@ Fleet refreshes software inventory on the same schedule as other host details. T
 <meta name="authorGitHubUsername" value="karmine05">
 <meta name="authorFullName" value="Dhruv Majumdar">
 <meta name="publishedOn" value="2026-09-11">
-<meta name="articleTitle" value="Software inventory reference">
-<meta name="description" value="Find out how Fleet collects software inventory and what software it covers on each platform.">
+<meta name="articleTitle" value="Software inventory">
+<meta name="description" value="Fleet collects the apps, operating systems, browser extensions, packages, IDE extensions, plugins, and binaries installed on your hosts.">

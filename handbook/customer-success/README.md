@@ -9,13 +9,13 @@ This handbook page details processes specific to working [with](#contact-us) and
 |:--------------------------------------|:------------------------------------------------------------------------------------------------------------------------|
 | SVP of Customer Success                | [Zay Hanlon](https://www.linkedin.com/in/zayhanlon/) _([@zayhanlon](https://github.com/zayhanlon))_
 | VP of Security Solutions              | [Dhruv Majumdar](https://www.linkedin.com/in/neondhruv/) _([@karmine05](https://github.com/karmine05))_
-| Infrastructure Engineer               | [Robert Fairburn](https://www.linkedin.com/in/robert-fairburn/) _([@rfairburn](https://github.com/rfairburn))_
-| Infrastructure Engineer               | [Fevzi Sahinler]() _([@fsahinler](https://github.com/fsahinler))_
+| Infrastructure Engineer               | [Robert Fairburn](https://www.linkedin.com/in/robert-fairburn/) _([@rfairburn](https://github.com/rfairburn))_ <br> [Fevzi Sahinler]() _([@fsahinler](https://github.com/fsahinler))_ <br> [Trai Compton](https://www.linkedin.com/in/trailynne/) _([@TraiLynne](https://github.com/trailynne))_
 | Technical Evangelist                  | [Zach Wasserman](https://www.linkedin.com/in/zacharywasserman/) _([@zwass](https://github.com/zwass))_
 | Manager of Customer Support and Solutions Architecture | [Dale Ribeiro](https://www.linkedin.com/in/daleribeiro/) _([@ddribeiro](https://github.com/ddribeiro))_
 | Customer Solutions Architect (CSA)    | [Jake Stenger](https://www.linkedin.com/in/jakestenger) _([@jakestenger](https://github.com/jakestenger))_ <br> [Adam Baali](https://uk.linkedin.com/in/adambaali) _([@AdamBaali](https://github.com/AdamBaali))_ <br> [Kitzy](https://linkedin.com/in/kitzy) _([@kitzy](https://github.com/kitzy))_ <br> [Jonathan Porter](https://linkedin.com/in/jp-cpe) _([@jp-cpe](https://github.com/jp-cpe))_
-| Customer Success Manager (CSM)        | [Josh Roskos](https://www.linkedin.com/in/jroskos/) <br> [Mike Pinto](https://www.linkedin.com/in/michael-pinto-a06b4515a/) <br> [Andreas Najjar](https://www.linkedin.com/in/andreasnajjar/) <br> [Sean Hannon](https://www.linkedin.com/in/sean-hannon-73b603105/) <br> [Kelly Kroening](https://www.linkedin.com/in/kelly-kroening)
-| Customer Support Engineer (CSE)       | [Ryn Satterlee](https://www.linkedin.com/in/rynsatterlee/) _([@rynsatterlee](https://github.com/rynsatterlee))_ <br> [Mason Buettner](https://www.linkedin.com/in/mason-buettner-b72959175/) _([@mason-buettner](https://github.com/mason-buettner))_ <br> [Gray Williams](https://linkedin.com/in/gwilliamsuk) _([@grayw](https://github.com/grayw))_ <br> [Matthew Thomas](https://linkedin.com/in/mthomas172) _([@adriant172](https://github.com/adriant172))_ <br> [Noel Rodriguez-Lebron](https://www.linkedin.com/in/noel-w-rl) _([@MrNRod](https://github.com/MrNRod))_
+| Customer Success Manager (CSM)        | [Josh Roskos](https://www.linkedin.com/in/jroskos/) <br> [Mike Pinto](https://www.linkedin.com/in/michael-pinto-a06b4515a/) <br> [Andreas Najjar](https://www.linkedin.com/in/andreasnajjar/) <br> [Sean Hannon](https://www.linkedin.com/in/sean-hannon-73b603105/) <br> [Kelly Kroening](https://www.linkedin.com/in/kelly-kroening) <br> [James Sorrenti](https://www.linkedin.com/in/jsorrenti/) _([@jamessorrenti](https://github.com/jamessorrenti))_
+| Customer Support Engineer Team Lead | [Ryn Satterlee](https://www.linkedin.com/in/rynsatterlee/) _([@rynsatterlee](https://github.com/rynsatterlee))_
+| Customer Support Engineer (CSE)       |  [Mason Buettner](https://www.linkedin.com/in/mason-buettner-b72959175/) _([@mason-buettner](https://github.com/mason-buettner))_ <br> [Gray Williams](https://linkedin.com/in/gwilliamsuk) _([@grayw](https://github.com/grayw))_ <br> [Matthew Thomas](https://linkedin.com/in/mthomas172) _([@adriant172](https://github.com/adriant172))_ <br> [Noel Rodriguez-Lebron](https://www.linkedin.com/in/noel-w-rl) _([@MrNRod](https://github.com/MrNRod))_
 
 ## Contact us
 
@@ -34,17 +34,7 @@ When a CS team member is unable to attend a scheduled customer call, they should
 
 If a CSM is having another team member cover their call, the CSM is responsible for preparing the customer agenda doc and debriefing their co-worker in advance of the meeting. If a CSA is having another technical resource cover their call, the CSA is responsible for debriefing that team member on the current status of the customer deployment.
 
-If you are working on issues that need follow-up while you're out, assign them to the Manager of Customer Support and Solutions Architecture in Unthread before you leave. Also create a thread in [#help-customers](https://fleetdm.slack.com/archives/C062D0THVV1) with an overview of the current status and next steps for these.
-
-
-### Respond to a "Contact us" job application submission
-
-1. Applications for open roles at Fleet come through the "Contact us" form.
-2. The contact form generates a new ticket in Unthread. 
-3. Within 4 business hours, the assigned CSE sends an email from their Gmail account to the applicant using the suggested response template under "Applying for open position" [in this internal file](https://docs.google.com/spreadsheets/d/1-wsYunAfr-BQZMBYizY4TMavi3X071D5KZ3mCYX4Uqs/edit?gid=695748028#gid=695748028). Remember that contact form messages cannot be replied to in Unthread. 
-5. CC the Interim Head of People on all job application emails.
-6. Remember to include the title of the position being applied for, as is requested in the response template.
-7. Add a closure note or include copy of your response as an internal note in the unthread ticket, and close the ticket.
+If you are working on issues that need follow-up while you're out, assign them to the Manager of Customer Support and Solutions Architecture in Pylon before you leave. Also create a thread in [#help-customers](https://fleetdm.slack.com/archives/C062D0THVV1) with an overview of the current status and next steps for these.
 
 
 ### Assign a customer codename
@@ -53,7 +43,7 @@ We track public issues for customers and prospects who wish to remain anonymous 
 
 1. The team member creating the issue will choose an appropriate minor planet name from this [minor planets page](https://minorplanetcenter.net//iau/lists/MPNames.html) (alphabetical).
 2. Create a label in the fleetdm/fleet and fleetdm/confidential repos which can be attached to current and future issues for the customer or prospect. As part of the label description in the fleetdm/confidential repo, add the customer or prospect name. This way, we maintain a confidential mapping of codename to customer or prospect.
-3. Navigate to the account in Salesforce. Edit the "GitHub label" field to include the customer or prospect label and save the record. This enables the "fleetdm/fleet" and "fleetdm/confidential" GitHub issue searches. 
+3. Navigate to the account in Salesforce. Edit the "GitHub label" field to include the customer or prospect label and save the record. This enables the "fleetdm/fleet" and "fleetdm/confidential" GitHub issue searches.
 
 
 ### Prepare for routine customer meeting
@@ -63,13 +53,15 @@ Before a routine customer call, the CSM prepares an agenda including the followi
 2. Release notes for the latest version of Fleet
 3. Update notes for which version of Fleet the customer is running (if self-hosted)
 4. Follow ups to the agenda from the previous call or Slack
-5. Provide updates to open feature requests (can be done monthly or quarterly)
+5. Provide updates to open feature requests and bug reports (can be done monthly)
+6. Share any news on upcoming Fleet events or webinars
+7. Discussing big ticket items in the next Fleet release
 
 
 ### Gather status updates for open issues
 
 When on call, CSEs/CSAs will start their day by following these steps to gather status updates for open issues:
-1. Search Unthread for open conversations by the customer name.
+1. Search Pylon for open conversations by the customer name.
 2. Search GitHub issues for `label:bug` and `label:customer-codename`.
 3. Debrief with any internal resources in order to gather information if needed, and be prepared to provide a status update.
 
@@ -77,11 +69,11 @@ When on call, CSEs/CSAs will start their day by following these steps to gather 
 
 The first CSE to sign on for the day is responsible for triaging new support issues that were reported after hours. The following actions are a general guideline for what should be checked during morning triage:
 1. Look at all new support requests and immediately respond to any urgent or high-priority issues.
-2. Check the osquery Slack channel/Unthread for support issues.
+2. Check the osquery Slack channel/Pylon for support issues.
 3. Check the MacAdmins Slack channel for support issues.
-   > FYI: MacAdmins Slack messages are not populated in Unthread.
-4. Check the "Unassigned" queue in Unthread and re-assign any issues from after hours to the appropriate resource.
-5. Check the "All" queue in Unthread for potential after-hours mis-assigned issues and re-assign them to the appropriate resource.
+   > FYI: MacAdmins Slack messages are not populated in Pylon.
+4. Check the "Unassigned" queue in Pylon and re-assign any issues from after hours to the appropriate resource.
+5. Check the "All" queue in Pylon for potential after-hours mis-assigned issues and re-assign them to the appropriate resource.
 6. Look at all customer meetings for the day to check that they can be attended by a CSE/CSA and that there are no scheduling conflicts.
 7. Update the [#help-customers](https://fleetdm.slack.com/archives/C062D0THVV1) Slack channel that morning triage is complete. Report any escalations or conflicts with customer meetings to the [Manager of Customer Success and Solutions Architecture](https://fleetdm.com/handbook/customer-success#team).
 
@@ -103,36 +95,46 @@ Sometimes there is a change in the champion within the customer's organization.
 
 ### Generate an expansion opportunity in Salesforce
 
-[Customer Success Managers (CSMs)](https://fleetdm.com/handbook/customer-success#team) are responsible for developing customer expansion opportunities that are not being worked on in conjunction with an Account Executive (AE). An AE may be assigned by the [Chief Revenue Officer (CRO)](https://fleetdm.com/handbook/sales#team) for large-scale expansion opportunities such as bringing on a new Fleet use case or bringing on a new group of hosts to an existing Fleet use case. CSMs manage expansion opportunities for things like host count increases for customer growth and price increases on renewals. Discuss examples of these scenarios with your manager to learn more. Moving forward, CSM's are responsible for keeping the stage, next steps, and date of next steps fields updated as the opportunity progresses through the sales cycle. Take the steps below when creating an expansion opportunity in Salesforce:
+[Customer Success Managers (CSMs)](https://fleetdm.com/handbook/customer-success#team) are responsible for developing customer expansion opportunities that are not being worked on in conjunction with an Account Executive (AE). An AE may be assigned for large-scale expansion opportunities such as bringing on a new Fleet use case or bringing on a new group of hosts to an existing Fleet use case, or they may carry over on any expansions that occur during year 1 of a new business deal they close. CSMs manage expansion opportunities for things like host count increases for customer growth and price increases on renewals, as well as anything beyond year 1. Discuss examples of these scenarios with your manager to learn more. Moving forward, CSM's are responsible for keeping the stage, next steps, and date of next steps fields updated as the opportunity progresses through the sales cycle. Take the steps below when creating an expansion opportunity in Salesforce:
 
 1. Navigate to the customer account record in [Salesforce](https://fleetdm.lightning.force.com/lightning/page/home).
 2. Scroll down to the "Upcoming renewal (± expansions)" table (in the "Customer" section) and click "New".
-3. Change the opportunity name to reflect the following naming structure: CustomerName_FleetProduct_Expansion_QuarterDue
-    - Example: ABCTestCompany_FleetPremiumMDM_HostExpansion_Q12025
-    - Example: ABCTestCompany_FleetPremium_PriceIncreaseExpansion_Q12025
-4. Fill out all the required fields making sure to pick "Expansion" in the  "Type" dropdown menu and then click "Save".
+3. Fill out all the required fields making sure to pick "Expansion" in the  "Type" dropdown menu and then click "Save".
+4. Estimate the close date to the best of your ability as opportunities greater than Stage 5 are forecasted to the SVP of Sales.
 
 
-### Monitor and respond to LinkedIn comments
+### Processing a renewal with Fleet Factory Direct discounts
 
-The Customer Support team monitors comments on Fleet's company LinkedIn page posts daily. Comments on tracked posts are surfaced in the [#_linkedin-comments-from-tracked-posts](https://fleetdm.slack.com/archives/C0AP1FM3ES2) Slack channel and sent to Unthread.
+Fleet Factory Direct lets a customer's Windows and Linux devices be enrolled in Fleet at the factory, and zero touch is effectively free. Fleet covers the cost of the OEM's factory enrollment product through a discount on the customer's bill. There is no rebate associated with this program. 
 
-To monitor and respond to LinkedIn comments:
-1. Address LinkedIn mentions and comments once within 1 day.
-2. From the Fleet LinkedIn company page, Like mentions and respond to any questions asked in comments.
-3. Repost content related to GitOps certification or from Fleeties.
-4. Flag comments requiring subject-matter expertise to the appropriate team member, get the answer, then respond.
+1. For renewals where a new business deal contained a Fleet Factory Direct (FFD) discount, ask the customer how many new Windows and Linux devices they expect to add during the following term. 
+2. The discount for the term is the factory enrollment rate multiplied by that estimate.
+3. The customer still pays their quoted Fleet host price. Host counts and true-ups work as usual. The factory enrollment discount is separate.
+4. Mismatches from the original order can be settled at renewal, within this discount only. This is expressly not a rebate. See notes below regarding mismatches. 
+5. At renewal, the account owner (CSM) compares the estimate to what actually happened by scheduling a call with the customer to discuss order estimates from their term start date vs actuals from their term end date. This will be handled manually by the CSM until reporting is in place. 
 
-
+Notes: 
+1. Overuse: if the customer adds more devices than estimated, they are never billed for the extra devices. At renewal, Fleet adds the extra devices' worth to their FFD discount.
+  Example:
+  - Customer estimates 100 devices but adds 150 during their 1 year term.
+  - On their renewal, they estimate an additional 100 devices to be added.
+  - A discount worth the agreed upon rate for those extra 50 devices will be applied to the renewal, for a discount worth 150 devices even though only 100 are being added in the new renewal term. 
+2. Underuse: if the customer adds fewer devices than estimated, the unused discount carries forward to renewal as credit toward this same discount only.
+  Example:
+  - Customer estimates 100 devices but adds 50 during their 1 year term.
+  - On their renewal, they estimate an additional 100 devices to be added.
+  - A discount worth the agreed upon rate for those 50 extra devices that were not purchased will be reduced from the total discount on the renewal. The new renewal term for an extra 100 devices will be discounted at the agreed upon rate for 50 devices instead. 
+    
 
 ### Schedule a Fast-track engagement
 
-Fast-track is Fleet's service delivery package for new MDM customers. Check with your team to learn about the options available and the differences between them (virtual vs on site, migration vs no migration). If your customer has a Fast-track engagement, it will be included in their contract. Follow the directions below to get a Fast-track set up and collect the training pre-requisites.
+Fast-track is Fleet's service delivery package for new MDM customers. Check with your team to learn about the options available and the differences between them (virtual vs on site, migration vs no migration). If your customer has a Fast-track engagement, it will be included in their contract. Follow the directions below to get a Fast-track set up and collect the training prerequisites.
 
 1. When a deal including Fast-track closes, add a TODO on the final page of the partnership kickoff presentation, to confirm the details around their services purchase and to coordinate scheduling. Be sure to make the customer aware that delays in confirming service delivery date can cause the date to move out further.
-2. Create a Fast-track issue on the help-customers board for tracking.
+2. Create a Fast-track issue on the help-customers board for tracking, and request a CSA assignment from the Manager of Customer Support and Solutions Architecture. 
 3. Prior to the Fast-track kickoff, schedule a Pre-requisite planning meeting with the customer and the assigned CSA. The CSM is responsible for scheduling this call, but the CSA is the DRI for running this call and collecting the following:
 - What is the target migration date and when does the previous MDM contract end?
+- Which AI tool is the organization permitted to use?
 - Which critical workflows will Fleet be used for?
   - Onboarding workflow?
   - Offboarding workflow?
@@ -147,16 +149,18 @@ Fast-track is Fleet's service delivery package for new MDM customers. Check with
   - Others?
 - Gather a list of which policies and profiles need to be replicated or replaced
 3. For managed cloud customers, send a request to the [:help-customers board](https://github.com/orgs/fleetdm/projects/79/views/1?filterQuery=) requesting that an infrastructure engineer double check the configuration variables to ensure they support the size and scale of the upcoming deployment. For self-hosted customers, schedule a dedicated session with the customer and the assigned CSA to review their server configuration and ensure that it supports the size and scale of the upcoming deployment.
+4. When Fast-track dates have been requested, check the "Fast-track Scheduling" artifact in Claude to reserve your time with the designated CSA. 
 
 
 ### Conduct a health check
 
-Health checks are conducted quarterly or bi-annually, in preparation for a quarterly business review (QBR). The purpose of a health check is to understand what features and functionality the customer is currently using in Fleet. This information will be used to provide guidance to the customer during their QBR. For more information around QBRs, please see the section below, titled "Conduct a quarterly business review".
+Health checks are conducted quarterly or bi-annually, in preparation for a quarterly business review (QBR) or Annual Business Review (ABR). The purpose of a health check is to understand what features and functionality the customer is currently using in Fleet. This information will be used to provide guidance to the customer during their QBR. For more information around QBRs, please see the section below, titled "Conduct a quarterly business review".
 
 1. Work with your champion to schedule the health check at a time when their Fleet admins and daily users are available. Be sure to take notes, and record the meeting if possible.
 2. During the meeting, ask the customer to share their screen and walk through their day-to-day use of Fleet.
-3. Ask the customer questions about the features they are using to understand the "why" behind their use cases for Fleet. Try not to provide guidance directly on this call.
+3. Ask the customer questions about the features they are using to understand the "why" behind their use cases for Fleet.
 4. Review your notes after the meeting, and find areas of improvement that you can highlight to help your partner more thoroughly utilize Fleet and add your findings to the QBR deck.
+5. If time permits, there may be opportunities to discuss features they're not using yet that they should be. You can also gather a list of features that they're interested in learning more about or having a technical session on. 
 
 
 ### Conduct a quarterly business review (QBR)
@@ -165,7 +169,7 @@ Business reviews are conducted quarterly or bi-annually to ensure initial succes
 1. Work with your champion to schedule the business review at a time their stakeholders are available (typically 90 days after kickoff and again, 90 days before renewal).
 2. Collect usage metrics from the [usage statistics Google sheet](https://docs.google.com/spreadsheets/d/1YVTgjabIHLt0bXAExMuxkOhFm1KPr0LhGHFiCDKmHRI/edit) (internal Fleet document) and the following:
     - Optionally schedule a health check with day to day admins prior to the QBR to better understand how the product is being used and which features have been adopted.
-    - Have a support engineer collect data on open and closed bugs from the previous quarter and highlight any P0 or P1 incidents along with a summary of the postmortem (search Unthread and GitHub for issues tagged with the customer codename and ':bug').
+    - Have a support engineer collect data on open and closed bugs from the previous quarter and highlight any P0 or P1 incidents along with a summary of the postmortem (search Pylon and GitHub for issues tagged with the customer codename and ':bug').
     - Summarize status updates for open feature requests and highlight delivered feature requests.
     - For managed cloud customers, reach out to #help-infrastructure to collect information on cloud uptime and any outages or alarms.
     - Provide one slide with information on the latest Fleet release and any upcoming big ticket features which can be found on the product board and current release board for any product or product group.
@@ -202,7 +206,7 @@ Submit a feature request to the CSA team for review following these steps:
     - What is the specific feature being requested?
     - Why is this impactful to the customer?
     - What priority is this issue to the customer?
-    - Any additional infromation that may be helpful for the CSA to understand your customer's request
+    - Any additional information that may be helpful for the CSA to understand your customer's request
 - Before pressing "Create", check the URL at the top of the submission box, and confirm you are submitting the issue to our confidential repo
 - Press the "Create" button to generate your request for a feature to the CSA team, who will then review and create the public FR for your customer
 
@@ -264,6 +268,21 @@ A single issue can sprawl across the customer channel, #help-customers, #help-en
 - **Coordinate internally** in a single #help-customers thread. This is the source of truth for the issue.
 - **When asking for help** in any channel other than #help-customers (e.g., #help-engineering or a product group channel), keep the post short: summarize the ask and link to the #help-customers thread. Ask responders to reply in the #help-customers thread, not in the post, so everyone has the most context at all times.
 
+### Escalate an issue to Apple
+
+Fleet has an AppleCare cooperative support agreement with Apple. It lets Fleet work a support case together with Apple for a customer we share. It does not let Fleet open cases for customers who don't have their own support agreement with Apple.
+
+When a customer reports a problem that's caused by Apple (for example, Setup Assistant behavior, Apple Business device assignment, or an OS bug), follow these steps:
+
+1. **Confirm it's an Apple issue.** If Fleet could be involved, [file a customer bug report](#file-a-customer-bug-report) first. Use the `~applecare-cooperative-support` label for these issues.
+2. **Ask if the customer has an AppleCare Enterprise (AppleCare OS Support) agreement.** Ask before you offer a cooperative case.
+   - **If they do:** Ask the customer to open a case at [enterprise.apple.com](https://enterprise.apple.com) and share the case number with Fleet. Fleet can then link a cooperative case to theirs and give Apple technical details from the Fleet side. If Apple asks for a Fleet reference, give them the related GitHub issue number.
+   - **If they don't:** Ask the customer to file a report with the Feedback Assistant app, ideally from an affected Mac right after the issue happens, and to share the feedback number with Fleet.
+3. **Decide whether Fleet should open a linked case.** Usually Apple contacts Fleet if it needs more information. Open a cooperative case from Fleet's side when Apple asks for one, or when Fleet can reproduce the issue, because a second reproduction strengthens the customer's case. The Customer Support Engineer Team Lead will coordinate opening the case.
+4. **File Fleet's own feedback when we can reproduce the issue.** Sign in to Feedback Assistant with your Fleet Apple Account so you can track its status. Contacts at Apple generally won't look into an issue that doesn't have a feedback number.
+5. **Collect logs remotely if Apple asks for them.** On iOS and iPadOS 27, customers can [trigger AppleCare log collection](https://fleetdm.com/guides/trigger-applecare-log-collection) with a custom MDM command in Fleet.
+6. **Track the Apple case and feedback numbers** in the #help-customers thread and on the GitHub issue.
+
 ### Troubleshooting a managed cloud or self-hosted customer suspected infrastructure issue
 
 ##### For managed cloud customers, CSE is responsible for doing an initial check on logs. Timebox 10 minutes to do the following: 
@@ -299,6 +318,17 @@ A single issue can sprawl across the customer channel, #help-customers, #help-en
   - The next steps in your process will be determined by what you find
   - Contact a Sr CSE to determine if this should be escalated to the infrastructure on-call engineer
   - If the infrastructure on-call engineer rules out infrastructure as the cause of the problem, begin a stub bug report and tag in the developer on-call engineer for assistance.
+
+### Monitor and respond to LinkedIn comments
+
+The Customer Support team monitors comments on Fleet's company LinkedIn page posts daily. Comments on tracked posts are surfaced in the [#_linkedin-comments-from-tracked-posts](https://fleetdm.slack.com/archives/C0AP1FM3ES2) Slack channel and sent to Pylon.
+
+To monitor and respond to LinkedIn comments:
+1. Address LinkedIn mentions and comments once within 1 day.
+2. From the Fleet LinkedIn company page, Like mentions and respond to any questions asked in comments.
+3. Repost content related to GitOps certification or from Fleeties.
+4. Flag comments requiring subject-matter expertise to the appropriate team member, get the answer, then respond.
+
 
 ### Accessing managed cloud customer environments
 
@@ -398,7 +428,7 @@ All infrastructure alarms (fleetdm.com and Managed Cloud) will go to #help-p1. W
 
 When Fleet [prioritizes](https://fleetdm.com/handbook/company/product-groups#feature-fest) a new customer request, the Product Designer (PD) brings one or more user stories through [drafting](https://fleetdm.com/handbook/product-design#drafting).
 
-After the user stories are released and reviewed at [confirm and celebrate](https://fleetdm.com/handbook/product-design#confirm-and-celebrate), it's up to the Customer Success Manager (CSM) to inform the customer and close the issue.
+After the user stories are released, the PD closes them during the [confirm and celebrate](https://fleetdm.com/handbook/product-design#confirm-and-celebrate) ritual.
 
 If we learn the improvements are missing something in order to meet the customer's needs, the CSM re-opens the issue, adds feedback in a comment (Gong snippet, Slack thread, or meetings notes), and @ mentions the HPD.
 
@@ -611,8 +641,8 @@ Once you submit the form, Stripe will refund the user's payment and cancel their
 
 When a user requests that we delete all data we have stored about them, their data will need to be removed from the following places:
 1. **fleetdm.com**
-    - Create a confidential website request issue
-    - If the user signed up for an account on fleetdm.com, you will need to create a confidential website request issue. A member of the #g-website product group will delete the account and let you know in a comment when the user account is deleted.
+    - Create a confidential #g-first-impressions request issue
+    - If the user signed up for an account on fleetdm.com, you will need to create a confidential #g-first-impressions request issue. A member of the #g-first-impressions product group will delete the account and let you know in a comment when the user account is deleted.
 2.  **Salesforce**
     1. Search Salesforce for the user's email address, delete the contact record, and any related historical event records associated with the user's contact record.
 3. **Stripe** 
