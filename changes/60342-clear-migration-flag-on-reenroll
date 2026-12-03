@@ -1,0 +1,1 @@
+- Fixed Macs that were migrated into Fleet and later re-enrolled getting the previous MDM's migration profile at certificate renewal, which they rejected.
