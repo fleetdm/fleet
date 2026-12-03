@@ -623,7 +623,9 @@ func TestEnrollOrbitWindowsEUATokenLink(t *testing.T) {
 	}{
 		{"device reported another serial over MDM: not linked", "SER-OTHER", testSerial, false},
 		{"device reported the same serial in another case: linked", strings.ToLower(testSerial), testSerial, true},
-		{"host reports a placeholder serial: linked", "SER-REAL", "Default string", true},
+		{"host reports a placeholder serial: not linked", "SER-REAL", "Default string", false},
+		{"host reports no serial: not linked", "SER-REAL", "", false},
+		{"device reported no serial over MDM and the host reports a placeholder: linked", "", "Default string", true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			svc, ds, _ := newSvc(t, true)
