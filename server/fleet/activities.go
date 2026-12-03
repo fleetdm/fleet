@@ -626,6 +626,17 @@ func (a ActivityTypeEditedIPadOSMinVersion) ActivityName() string {
 	return "edited_ipados_min_version"
 }
 
+type ActivityTypeEditedTvOSMinVersion struct {
+	TeamID         *uint   `json:"fleet_id"`
+	TeamName       *string `json:"fleet_name"`
+	MinimumVersion string  `json:"minimum_version"`
+	Deadline       string  `json:"deadline"`
+}
+
+func (a ActivityTypeEditedTvOSMinVersion) ActivityName() string {
+	return "edited_tvos_min_version"
+}
+
 type ActivityTypeReadHostDiskEncryptionKey struct {
 	HostID          uint   `json:"host_id"`
 	HostDisplayName string `json:"host_display_name"`
@@ -1142,6 +1153,20 @@ func (a ActivityTypeUnlockedHost) ActivityName() string {
 }
 
 func (a ActivityTypeUnlockedHost) HostIDs() []uint {
+	return []uint{a.HostID}
+}
+
+type ActivityTypeViewedHostUnlockPIN struct {
+	HostID          uint   `json:"host_id"`
+	HostDisplayName string `json:"host_display_name"`
+	HostPlatform    string `json:"host_platform"`
+}
+
+func (a ActivityTypeViewedHostUnlockPIN) ActivityName() string {
+	return "viewed_host_unlock_pin"
+}
+
+func (a ActivityTypeViewedHostUnlockPIN) HostIDs() []uint {
 	return []uint{a.HostID}
 }
 

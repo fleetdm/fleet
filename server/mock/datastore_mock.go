@@ -180,6 +180,8 @@ type SaveLabelFunc func(ctx context.Context, label *fleet.Label, hostIDs []uint,
 
 type DeleteLabelFunc func(ctx context.Context, id uint) error
 
+type CleanupOrphanedLabelMembershipFunc func(ctx context.Context) error
+
 type LabelFunc func(ctx context.Context, lid uint, teamFilter fleet.TeamFilter) (*fleet.LabelWithTeamName, []uint, error)
 
 type LabelMembershipHostIDsFunc func(ctx context.Context, labelID uint) ([]uint, error)
@@ -640,7 +642,7 @@ type SetHostSoftwareInstallResultFunc func(ctx context.Context, result *fleet.Ho
 
 type IncrementHostPolicyAutomationRunCountFunc func(ctx context.Context, policyID uint, hostID uint, activity fleet.ActivityDetails, succeeded bool) error
 
-type CreateIntermediateInstallFailureRecordFunc func(ctx context.Context, result *fleet.HostSoftwareInstallResultPayload) (string, error)
+type CreateIntermediateInstallFailureRecordFunc func(ctx context.Context, result *fleet.HostSoftwareInstallResultPayload) (string, *fleet.HostSoftwareInstallerResult, error)
 
 type ListSoftwareCategoriesFunc func(ctx context.Context, teamID uint) ([]fleet.SoftwareCategory, error)
 
@@ -848,6 +850,8 @@ type TeamPolicyFunc func(ctx context.Context, teamID uint, policyID uint) (*flee
 
 type CleanupPolicyMembershipFunc func(ctx context.Context, now time.Time) error
 
+type CleanupPendingPolicyMembershipFunc func(ctx context.Context) error
+
 type IsPolicyFailingFunc func(ctx context.Context, policyID uint, hostID uint) (bool, error)
 
 type CountHostSoftwareInstallAttemptsFunc func(ctx context.Context, hostID uint, softwareInstallerID uint, policyID uint) (int, error)
@@ -919,6 +923,8 @@ type FlippingPoliciesForHostFunc func(ctx context.Context, hostID uint, incoming
 type RecordPolicyQueryExecutionsFunc func(ctx context.Context, host *fleet.Host, results map[uint]*bool, updated time.Time, deferredSaveHost bool, newlyPassingPolicyIDs []uint) (stalePolicyIDs []uint, err error)
 
 type RecordLabelQueryExecutionsFunc func(ctx context.Context, host *fleet.Host, results map[uint]*bool, t time.Time, deferredSaveHost bool) error
+
+type RecordLabelQueryExecutionsWithChangesFunc func(ctx context.Context, host *fleet.Host, results map[uint]*bool, t time.Time, deferredSaveHost bool) (membershipChanged bool, err error)
 
 type SaveHostUsersFunc func(ctx context.Context, hostID uint, users []fleet.HostUser) error
 
@@ -1060,6 +1066,8 @@ type EnrollOrbitFunc func(ctx context.Context, opts ...fleet.DatastoreEnrollOrbi
 
 type HostPreviouslyOrbitEnrolledFunc func(ctx context.Context, hostInfo fleet.OrbitHostInfo, isMDMEnabled bool) (bool, error)
 
+type HostAgentEnrolledFunc func(ctx context.Context, hostID uint) (bool, error)
+
 type OtherMDMHostIDWithUUIDFunc func(ctx context.Context, uuid string, excludeHostID uint) (uint, error)
 
 type SerialUpdateHostFunc func(ctx context.Context, host *fleet.Host) error
@@ -1156,7 +1164,7 @@ type GetVPPCommandResultsFunc func(ctx context.Context, commandUUID string, host
 
 type UpsertMDMAppleHostDEPAssignmentsFunc func(ctx context.Context, hosts []fleet.Host, abmTokenID uint, mdmMigrationDeadlinesByHostID map[uint]time.Time) error
 
-type IngestMDMAppleDevicesFromDEPSyncFunc func(ctx context.Context, devices []godep.Device, abmTokenID uint, macOSTeam *fleet.Team, iosTeam *fleet.Team, ipadTeam *fleet.Team) (int64, error)
+type IngestMDMAppleDevicesFromDEPSyncFunc func(ctx context.Context, devices []godep.Device, abmTokenID uint, defaultTeams fleet.ABDefaultTeams) (int64, error)
 
 type SetHostMDMMigrationCompletedFunc func(ctx context.Context, hostID uint) error
 
@@ -1165,6 +1173,8 @@ type IngestMDMAppleDeviceFromOTAEnrollmentFunc func(ctx context.Context, teamID 
 type MDMAppleUpsertHostFunc func(ctx context.Context, mdmHost *fleet.Host, personalType fleet.PersonalEnrollmentType) error
 
 type GetAppleSerialEnrolledUnderAnotherUUIDFunc func(ctx context.Context, serial string, uuid string) (string, error)
+
+type GetAppleAccountDrivenEnrollmentIDTakenFunc func(ctx context.Context, enrollmentID string) (bool, error)
 
 type GetHostMDMAppleEnrollmentPermissionsFunc func(ctx context.Context, hostUUID string) (*fleet.HostMDMApplePermissions, error)
 
@@ -1183,6 +1193,10 @@ type ListMDMAppleDEPSerialsInHostIDsFunc func(ctx context.Context, hostIDs []uin
 type GetHostDEPAssignmentFunc func(ctx context.Context, hostID uint) (*fleet.HostDEPAssignment, error)
 
 type GetHostDEPAssignmentsBySerialFunc func(ctx context.Context, serial string) ([]*fleet.HostDEPAssignment, error)
+
+type SetHostDEPAssignmentsDeviceFamilyFunc func(ctx context.Context, abmTokenID uint, deviceFamily string, serials []string) error
+
+type ListDEPSerialsWithDeviceFamilyFunc func(ctx context.Context, deviceFamily string, serials []string) ([]string, error)
 
 type GetHostDEPAssignmentsByHostIDsFunc func(ctx context.Context, hostIDs []uint) ([]*fleet.HostDEPAssignment, error)
 
@@ -1383,6 +1397,10 @@ type SetMDMAppleSetupAssistantProfileUUIDFunc func(ctx context.Context, teamID *
 type SetMDMAppleDefaultSetupAssistantProfileUUIDFunc func(ctx context.Context, teamID *uint, profileUUID string, abmTokenOrgName string) error
 
 type GetMDMAppleDefaultSetupAssistantFunc func(ctx context.Context, teamID *uint, abmTokenOrgName string) (profileUUID string, updatedAt time.Time, err error)
+
+type GetMDMAppleSetupAssistantTvOSProfileUUIDFunc func(ctx context.Context, teamID *uint, custom bool, abmTokenOrgName string) (*string, error)
+
+type SetMDMAppleSetupAssistantTvOSProfileUUIDFunc func(ctx context.Context, teamID *uint, custom bool, mainProfileUUID string, tvOSProfileUUID string, abmTokenOrgName string) error
 
 type GetMatchingHostSerialsFunc func(ctx context.Context, serials []string) (map[string]*fleet.Host, error)
 
@@ -1590,7 +1608,9 @@ type MDMWindowsFailUndeliverableCommandFunc func(ctx context.Context, enrolledDe
 
 type GetMDMWindowsCommandResultsFunc func(ctx context.Context, commandUUID string, hostUUID string) ([]*fleet.MDMCommandResult, error)
 
-type UpdateMDMWindowsEnrollmentsHostUUIDFunc func(ctx context.Context, hostUUID string, mdmDeviceID string) (bool, error)
+type UpdateMDMWindowsEnrollmentsHostUUIDFunc func(ctx context.Context, hostID uint, hostUUID string, mdmDeviceID string) (bool, error)
+
+type GetWindowsMDMUUIDOwnerFunc func(ctx context.Context, hostUUID string) (uint, error)
 
 type MDMWindowsClearDeletedHostTeamFunc func(ctx context.Context, mdmDeviceID string) error
 
@@ -1661,6 +1681,8 @@ type GetMDMWindowsBitLockerStatusFunc func(ctx context.Context, host *fleet.Host
 type GetMDMWindowsProfilesSummaryFunc func(ctx context.Context, teamID *uint) (*fleet.MDMProfilesSummary, error)
 
 type ReconcileWindowsProfilesStatusFunc func(ctx context.Context) error
+
+type ReconcileAppleMDMStatusRollupsFunc func(ctx context.Context) error
 
 type GetWindowsMDMHostForReconcileFunc func(ctx context.Context, hostUUID string) (*fleet.WindowsHostReconcileInfo, error)
 
@@ -2166,6 +2188,8 @@ type DeleteUnusedWindowsMDMOneTimeEnrollSecretsFunc func(ctx context.Context, en
 
 type WindowsMDMEnrollSecretPushedFunc func(ctx context.Context, enrollmentID uint, pushLocURI string) (bool, error)
 
+type MDMWindowsEnrollSecretPolicySentSinceDeleteFunc func(ctx context.Context, enrollmentID uint, installLocURI string, policyLocURI string) (bool, error)
+
 type CreateCustomHostVitalFunc func(ctx context.Context, name string) (fleet.CustomHostVital, error)
 
 type ListCustomHostVitalsFunc func(ctx context.Context, opt fleet.ListOptions) (customHostVitals []fleet.CustomHostVital, meta *fleet.PaginationMetadata, count int, err error)
@@ -2266,7 +2290,7 @@ type ListPendingMDMAndroidCommandsFunc func(ctx context.Context, operationNamePr
 
 type FailPendingMDMAndroidCommandsOutsidePrefixFunc func(ctx context.Context, operationNamePrefix string, createdBefore time.Time, errorMessage string, limit int) (int64, error)
 
-type LockHostViaAndroidMDMFunc func(ctx context.Context, host *fleet.Host, cmd *android.MDMAndroidCommand) error
+type LockHostViaAndroidMDMFunc func(ctx context.Context, host *fleet.Host, cmd *android.MDMAndroidCommand, unlockPIN string) error
 
 type WipeHostViaAndroidMDMFunc func(ctx context.Context, host *fleet.Host, cmd *android.MDMAndroidCommand) error
 
@@ -2398,9 +2422,9 @@ type UpdateScimLastRequestFunc func(ctx context.Context, lastRequest *fleet.Scim
 
 type MaybeAssociateHostWithScimUserFunc func(ctx context.Context, hostID uint) error
 
-type NewChallengeFunc func(ctx context.Context) (string, error)
+type NewChallengeFunc func(ctx context.Context, scope fleet.ChallengeScope) (string, error)
 
-type ConsumeChallengeFunc func(ctx context.Context, challenge string) error
+type ConsumeChallengeFunc func(ctx context.Context, challenge string, scope fleet.ChallengeScope) error
 
 type CleanupExpiredChallengesFunc func(ctx context.Context) (int64, error)
 
@@ -2888,6 +2912,9 @@ type DataStore struct {
 
 	DeleteLabelFunc        DeleteLabelFunc
 	DeleteLabelFuncInvoked bool
+
+	CleanupOrphanedLabelMembershipFunc        CleanupOrphanedLabelMembershipFunc
+	CleanupOrphanedLabelMembershipFuncInvoked bool
 
 	LabelFunc        LabelFunc
 	LabelFuncInvoked bool
@@ -3891,6 +3918,9 @@ type DataStore struct {
 	CleanupPolicyMembershipFunc        CleanupPolicyMembershipFunc
 	CleanupPolicyMembershipFuncInvoked bool
 
+	CleanupPendingPolicyMembershipFunc        CleanupPendingPolicyMembershipFunc
+	CleanupPendingPolicyMembershipFuncInvoked bool
+
 	IsPolicyFailingFunc        IsPolicyFailingFunc
 	IsPolicyFailingFuncInvoked bool
 
@@ -3998,6 +4028,9 @@ type DataStore struct {
 
 	RecordLabelQueryExecutionsFunc        RecordLabelQueryExecutionsFunc
 	RecordLabelQueryExecutionsFuncInvoked bool
+
+	RecordLabelQueryExecutionsWithChangesFunc        RecordLabelQueryExecutionsWithChangesFunc
+	RecordLabelQueryExecutionsWithChangesFuncInvoked bool
 
 	SaveHostUsersFunc        SaveHostUsersFunc
 	SaveHostUsersFuncInvoked bool
@@ -4209,6 +4242,9 @@ type DataStore struct {
 	HostPreviouslyOrbitEnrolledFunc        HostPreviouslyOrbitEnrolledFunc
 	HostPreviouslyOrbitEnrolledFuncInvoked bool
 
+	HostAgentEnrolledFunc        HostAgentEnrolledFunc
+	HostAgentEnrolledFuncInvoked bool
+
 	OtherMDMHostIDWithUUIDFunc        OtherMDMHostIDWithUUIDFunc
 	OtherMDMHostIDWithUUIDFuncInvoked bool
 
@@ -4368,6 +4404,9 @@ type DataStore struct {
 	GetAppleSerialEnrolledUnderAnotherUUIDFunc        GetAppleSerialEnrolledUnderAnotherUUIDFunc
 	GetAppleSerialEnrolledUnderAnotherUUIDFuncInvoked bool
 
+	GetAppleAccountDrivenEnrollmentIDTakenFunc        GetAppleAccountDrivenEnrollmentIDTakenFunc
+	GetAppleAccountDrivenEnrollmentIDTakenFuncInvoked bool
+
 	GetHostMDMAppleEnrollmentPermissionsFunc        GetHostMDMAppleEnrollmentPermissionsFunc
 	GetHostMDMAppleEnrollmentPermissionsFuncInvoked bool
 
@@ -4394,6 +4433,12 @@ type DataStore struct {
 
 	GetHostDEPAssignmentsBySerialFunc        GetHostDEPAssignmentsBySerialFunc
 	GetHostDEPAssignmentsBySerialFuncInvoked bool
+
+	SetHostDEPAssignmentsDeviceFamilyFunc        SetHostDEPAssignmentsDeviceFamilyFunc
+	SetHostDEPAssignmentsDeviceFamilyFuncInvoked bool
+
+	ListDEPSerialsWithDeviceFamilyFunc        ListDEPSerialsWithDeviceFamilyFunc
+	ListDEPSerialsWithDeviceFamilyFuncInvoked bool
 
 	GetHostDEPAssignmentsByHostIDsFunc        GetHostDEPAssignmentsByHostIDsFunc
 	GetHostDEPAssignmentsByHostIDsFuncInvoked bool
@@ -4694,6 +4739,12 @@ type DataStore struct {
 
 	GetMDMAppleDefaultSetupAssistantFunc        GetMDMAppleDefaultSetupAssistantFunc
 	GetMDMAppleDefaultSetupAssistantFuncInvoked bool
+
+	GetMDMAppleSetupAssistantTvOSProfileUUIDFunc        GetMDMAppleSetupAssistantTvOSProfileUUIDFunc
+	GetMDMAppleSetupAssistantTvOSProfileUUIDFuncInvoked bool
+
+	SetMDMAppleSetupAssistantTvOSProfileUUIDFunc        SetMDMAppleSetupAssistantTvOSProfileUUIDFunc
+	SetMDMAppleSetupAssistantTvOSProfileUUIDFuncInvoked bool
 
 	GetMatchingHostSerialsFunc        GetMatchingHostSerialsFunc
 	GetMatchingHostSerialsFuncInvoked bool
@@ -5007,6 +5058,9 @@ type DataStore struct {
 	UpdateMDMWindowsEnrollmentsHostUUIDFunc        UpdateMDMWindowsEnrollmentsHostUUIDFunc
 	UpdateMDMWindowsEnrollmentsHostUUIDFuncInvoked bool
 
+	GetWindowsMDMUUIDOwnerFunc        GetWindowsMDMUUIDOwnerFunc
+	GetWindowsMDMUUIDOwnerFuncInvoked bool
+
 	MDMWindowsClearDeletedHostTeamFunc        MDMWindowsClearDeletedHostTeamFunc
 	MDMWindowsClearDeletedHostTeamFuncInvoked bool
 
@@ -5111,6 +5165,9 @@ type DataStore struct {
 
 	ReconcileWindowsProfilesStatusFunc        ReconcileWindowsProfilesStatusFunc
 	ReconcileWindowsProfilesStatusFuncInvoked bool
+
+	ReconcileAppleMDMStatusRollupsFunc        ReconcileAppleMDMStatusRollupsFunc
+	ReconcileAppleMDMStatusRollupsFuncInvoked bool
 
 	GetWindowsMDMHostForReconcileFunc        GetWindowsMDMHostForReconcileFunc
 	GetWindowsMDMHostForReconcileFuncInvoked bool
@@ -5867,6 +5924,9 @@ type DataStore struct {
 
 	WindowsMDMEnrollSecretPushedFunc        WindowsMDMEnrollSecretPushedFunc
 	WindowsMDMEnrollSecretPushedFuncInvoked bool
+
+	MDMWindowsEnrollSecretPolicySentSinceDeleteFunc        MDMWindowsEnrollSecretPolicySentSinceDeleteFunc
+	MDMWindowsEnrollSecretPolicySentSinceDeleteFuncInvoked bool
 
 	CreateCustomHostVitalFunc        CreateCustomHostVitalFunc
 	CreateCustomHostVitalFuncInvoked bool
@@ -7147,6 +7207,13 @@ func (s *DataStore) DeleteLabel(ctx context.Context, id uint) error {
 	s.DeleteLabelFuncInvoked = true
 	s.mu.Unlock()
 	return s.DeleteLabelFunc(ctx, id)
+}
+
+func (s *DataStore) CleanupOrphanedLabelMembership(ctx context.Context) error {
+	s.mu.Lock()
+	s.CleanupOrphanedLabelMembershipFuncInvoked = true
+	s.mu.Unlock()
+	return s.CleanupOrphanedLabelMembershipFunc(ctx)
 }
 
 func (s *DataStore) Label(ctx context.Context, lid uint, teamFilter fleet.TeamFilter) (*fleet.LabelWithTeamName, []uint, error) {
@@ -8759,7 +8826,7 @@ func (s *DataStore) IncrementHostPolicyAutomationRunCount(ctx context.Context, p
 	return s.IncrementHostPolicyAutomationRunCountFunc(ctx, policyID, hostID, activity, succeeded)
 }
 
-func (s *DataStore) CreateIntermediateInstallFailureRecord(ctx context.Context, result *fleet.HostSoftwareInstallResultPayload) (string, error) {
+func (s *DataStore) CreateIntermediateInstallFailureRecord(ctx context.Context, result *fleet.HostSoftwareInstallResultPayload) (string, *fleet.HostSoftwareInstallerResult, error) {
 	s.mu.Lock()
 	s.CreateIntermediateInstallFailureRecordFuncInvoked = true
 	s.mu.Unlock()
@@ -9487,6 +9554,13 @@ func (s *DataStore) CleanupPolicyMembership(ctx context.Context, now time.Time) 
 	return s.CleanupPolicyMembershipFunc(ctx, now)
 }
 
+func (s *DataStore) CleanupPendingPolicyMembership(ctx context.Context) error {
+	s.mu.Lock()
+	s.CleanupPendingPolicyMembershipFuncInvoked = true
+	s.mu.Unlock()
+	return s.CleanupPendingPolicyMembershipFunc(ctx)
+}
+
 func (s *DataStore) IsPolicyFailing(ctx context.Context, policyID uint, hostID uint) (bool, error) {
 	s.mu.Lock()
 	s.IsPolicyFailingFuncInvoked = true
@@ -9737,6 +9811,13 @@ func (s *DataStore) RecordLabelQueryExecutions(ctx context.Context, host *fleet.
 	s.RecordLabelQueryExecutionsFuncInvoked = true
 	s.mu.Unlock()
 	return s.RecordLabelQueryExecutionsFunc(ctx, host, results, t, deferredSaveHost)
+}
+
+func (s *DataStore) RecordLabelQueryExecutionsWithChanges(ctx context.Context, host *fleet.Host, results map[uint]*bool, t time.Time, deferredSaveHost bool) (membershipChanged bool, err error) {
+	s.mu.Lock()
+	s.RecordLabelQueryExecutionsWithChangesFuncInvoked = true
+	s.mu.Unlock()
+	return s.RecordLabelQueryExecutionsWithChangesFunc(ctx, host, results, t, deferredSaveHost)
 }
 
 func (s *DataStore) SaveHostUsers(ctx context.Context, hostID uint, users []fleet.HostUser) error {
@@ -10229,6 +10310,13 @@ func (s *DataStore) HostPreviouslyOrbitEnrolled(ctx context.Context, hostInfo fl
 	return s.HostPreviouslyOrbitEnrolledFunc(ctx, hostInfo, isMDMEnabled)
 }
 
+func (s *DataStore) HostAgentEnrolled(ctx context.Context, hostID uint) (bool, error) {
+	s.mu.Lock()
+	s.HostAgentEnrolledFuncInvoked = true
+	s.mu.Unlock()
+	return s.HostAgentEnrolledFunc(ctx, hostID)
+}
+
 func (s *DataStore) OtherMDMHostIDWithUUID(ctx context.Context, uuid string, excludeHostID uint) (uint, error) {
 	s.mu.Lock()
 	s.OtherMDMHostIDWithUUIDFuncInvoked = true
@@ -10565,11 +10653,11 @@ func (s *DataStore) UpsertMDMAppleHostDEPAssignments(ctx context.Context, hosts 
 	return s.UpsertMDMAppleHostDEPAssignmentsFunc(ctx, hosts, abmTokenID, mdmMigrationDeadlinesByHostID)
 }
 
-func (s *DataStore) IngestMDMAppleDevicesFromDEPSync(ctx context.Context, devices []godep.Device, abmTokenID uint, macOSTeam *fleet.Team, iosTeam *fleet.Team, ipadTeam *fleet.Team) (int64, error) {
+func (s *DataStore) IngestMDMAppleDevicesFromDEPSync(ctx context.Context, devices []godep.Device, abmTokenID uint, defaultTeams fleet.ABDefaultTeams) (int64, error) {
 	s.mu.Lock()
 	s.IngestMDMAppleDevicesFromDEPSyncFuncInvoked = true
 	s.mu.Unlock()
-	return s.IngestMDMAppleDevicesFromDEPSyncFunc(ctx, devices, abmTokenID, macOSTeam, iosTeam, ipadTeam)
+	return s.IngestMDMAppleDevicesFromDEPSyncFunc(ctx, devices, abmTokenID, defaultTeams)
 }
 
 func (s *DataStore) SetHostMDMMigrationCompleted(ctx context.Context, hostID uint) error {
@@ -10598,6 +10686,13 @@ func (s *DataStore) GetAppleSerialEnrolledUnderAnotherUUID(ctx context.Context, 
 	s.GetAppleSerialEnrolledUnderAnotherUUIDFuncInvoked = true
 	s.mu.Unlock()
 	return s.GetAppleSerialEnrolledUnderAnotherUUIDFunc(ctx, serial, uuid)
+}
+
+func (s *DataStore) GetAppleAccountDrivenEnrollmentIDTaken(ctx context.Context, enrollmentID string) (bool, error) {
+	s.mu.Lock()
+	s.GetAppleAccountDrivenEnrollmentIDTakenFuncInvoked = true
+	s.mu.Unlock()
+	return s.GetAppleAccountDrivenEnrollmentIDTakenFunc(ctx, enrollmentID)
 }
 
 func (s *DataStore) GetHostMDMAppleEnrollmentPermissions(ctx context.Context, hostUUID string) (*fleet.HostMDMApplePermissions, error) {
@@ -10661,6 +10756,20 @@ func (s *DataStore) GetHostDEPAssignmentsBySerial(ctx context.Context, serial st
 	s.GetHostDEPAssignmentsBySerialFuncInvoked = true
 	s.mu.Unlock()
 	return s.GetHostDEPAssignmentsBySerialFunc(ctx, serial)
+}
+
+func (s *DataStore) SetHostDEPAssignmentsDeviceFamily(ctx context.Context, abmTokenID uint, deviceFamily string, serials []string) error {
+	s.mu.Lock()
+	s.SetHostDEPAssignmentsDeviceFamilyFuncInvoked = true
+	s.mu.Unlock()
+	return s.SetHostDEPAssignmentsDeviceFamilyFunc(ctx, abmTokenID, deviceFamily, serials)
+}
+
+func (s *DataStore) ListDEPSerialsWithDeviceFamily(ctx context.Context, deviceFamily string, serials []string) ([]string, error) {
+	s.mu.Lock()
+	s.ListDEPSerialsWithDeviceFamilyFuncInvoked = true
+	s.mu.Unlock()
+	return s.ListDEPSerialsWithDeviceFamilyFunc(ctx, deviceFamily, serials)
 }
 
 func (s *DataStore) GetHostDEPAssignmentsByHostIDs(ctx context.Context, hostIDs []uint) ([]*fleet.HostDEPAssignment, error) {
@@ -11361,6 +11470,20 @@ func (s *DataStore) GetMDMAppleDefaultSetupAssistant(ctx context.Context, teamID
 	s.GetMDMAppleDefaultSetupAssistantFuncInvoked = true
 	s.mu.Unlock()
 	return s.GetMDMAppleDefaultSetupAssistantFunc(ctx, teamID, abmTokenOrgName)
+}
+
+func (s *DataStore) GetMDMAppleSetupAssistantTvOSProfileUUID(ctx context.Context, teamID *uint, custom bool, abmTokenOrgName string) (*string, error) {
+	s.mu.Lock()
+	s.GetMDMAppleSetupAssistantTvOSProfileUUIDFuncInvoked = true
+	s.mu.Unlock()
+	return s.GetMDMAppleSetupAssistantTvOSProfileUUIDFunc(ctx, teamID, custom, abmTokenOrgName)
+}
+
+func (s *DataStore) SetMDMAppleSetupAssistantTvOSProfileUUID(ctx context.Context, teamID *uint, custom bool, mainProfileUUID string, tvOSProfileUUID string, abmTokenOrgName string) error {
+	s.mu.Lock()
+	s.SetMDMAppleSetupAssistantTvOSProfileUUIDFuncInvoked = true
+	s.mu.Unlock()
+	return s.SetMDMAppleSetupAssistantTvOSProfileUUIDFunc(ctx, teamID, custom, mainProfileUUID, tvOSProfileUUID, abmTokenOrgName)
 }
 
 func (s *DataStore) GetMatchingHostSerials(ctx context.Context, serials []string) (map[string]*fleet.Host, error) {
@@ -12084,11 +12207,18 @@ func (s *DataStore) GetMDMWindowsCommandResults(ctx context.Context, commandUUID
 	return s.GetMDMWindowsCommandResultsFunc(ctx, commandUUID, hostUUID)
 }
 
-func (s *DataStore) UpdateMDMWindowsEnrollmentsHostUUID(ctx context.Context, hostUUID string, mdmDeviceID string) (bool, error) {
+func (s *DataStore) UpdateMDMWindowsEnrollmentsHostUUID(ctx context.Context, hostID uint, hostUUID string, mdmDeviceID string) (bool, error) {
 	s.mu.Lock()
 	s.UpdateMDMWindowsEnrollmentsHostUUIDFuncInvoked = true
 	s.mu.Unlock()
-	return s.UpdateMDMWindowsEnrollmentsHostUUIDFunc(ctx, hostUUID, mdmDeviceID)
+	return s.UpdateMDMWindowsEnrollmentsHostUUIDFunc(ctx, hostID, hostUUID, mdmDeviceID)
+}
+
+func (s *DataStore) GetWindowsMDMUUIDOwner(ctx context.Context, hostUUID string) (uint, error) {
+	s.mu.Lock()
+	s.GetWindowsMDMUUIDOwnerFuncInvoked = true
+	s.mu.Unlock()
+	return s.GetWindowsMDMUUIDOwnerFunc(ctx, hostUUID)
 }
 
 func (s *DataStore) MDMWindowsClearDeletedHostTeam(ctx context.Context, mdmDeviceID string) error {
@@ -12334,6 +12464,13 @@ func (s *DataStore) ReconcileWindowsProfilesStatus(ctx context.Context) error {
 	s.ReconcileWindowsProfilesStatusFuncInvoked = true
 	s.mu.Unlock()
 	return s.ReconcileWindowsProfilesStatusFunc(ctx)
+}
+
+func (s *DataStore) ReconcileAppleMDMStatusRollups(ctx context.Context) error {
+	s.mu.Lock()
+	s.ReconcileAppleMDMStatusRollupsFuncInvoked = true
+	s.mu.Unlock()
+	return s.ReconcileAppleMDMStatusRollupsFunc(ctx)
 }
 
 func (s *DataStore) GetWindowsMDMHostForReconcile(ctx context.Context, hostUUID string) (*fleet.WindowsHostReconcileInfo, error) {
@@ -14100,6 +14237,13 @@ func (s *DataStore) WindowsMDMEnrollSecretPushed(ctx context.Context, enrollment
 	return s.WindowsMDMEnrollSecretPushedFunc(ctx, enrollmentID, pushLocURI)
 }
 
+func (s *DataStore) MDMWindowsEnrollSecretPolicySentSinceDelete(ctx context.Context, enrollmentID uint, installLocURI string, policyLocURI string) (bool, error) {
+	s.mu.Lock()
+	s.MDMWindowsEnrollSecretPolicySentSinceDeleteFuncInvoked = true
+	s.mu.Unlock()
+	return s.MDMWindowsEnrollSecretPolicySentSinceDeleteFunc(ctx, enrollmentID, installLocURI, policyLocURI)
+}
+
 func (s *DataStore) CreateCustomHostVital(ctx context.Context, name string) (fleet.CustomHostVital, error) {
 	s.mu.Lock()
 	s.CreateCustomHostVitalFuncInvoked = true
@@ -14450,11 +14594,11 @@ func (s *DataStore) FailPendingMDMAndroidCommandsOutsidePrefix(ctx context.Conte
 	return s.FailPendingMDMAndroidCommandsOutsidePrefixFunc(ctx, operationNamePrefix, createdBefore, errorMessage, limit)
 }
 
-func (s *DataStore) LockHostViaAndroidMDM(ctx context.Context, host *fleet.Host, cmd *android.MDMAndroidCommand) error {
+func (s *DataStore) LockHostViaAndroidMDM(ctx context.Context, host *fleet.Host, cmd *android.MDMAndroidCommand, unlockPIN string) error {
 	s.mu.Lock()
 	s.LockHostViaAndroidMDMFuncInvoked = true
 	s.mu.Unlock()
-	return s.LockHostViaAndroidMDMFunc(ctx, host, cmd)
+	return s.LockHostViaAndroidMDMFunc(ctx, host, cmd, unlockPIN)
 }
 
 func (s *DataStore) WipeHostViaAndroidMDM(ctx context.Context, host *fleet.Host, cmd *android.MDMAndroidCommand) error {
@@ -14912,18 +15056,18 @@ func (s *DataStore) MaybeAssociateHostWithScimUser(ctx context.Context, hostID u
 	return s.MaybeAssociateHostWithScimUserFunc(ctx, hostID)
 }
 
-func (s *DataStore) NewChallenge(ctx context.Context) (string, error) {
+func (s *DataStore) NewChallenge(ctx context.Context, scope fleet.ChallengeScope) (string, error) {
 	s.mu.Lock()
 	s.NewChallengeFuncInvoked = true
 	s.mu.Unlock()
-	return s.NewChallengeFunc(ctx)
+	return s.NewChallengeFunc(ctx, scope)
 }
 
-func (s *DataStore) ConsumeChallenge(ctx context.Context, challenge string) error {
+func (s *DataStore) ConsumeChallenge(ctx context.Context, challenge string, scope fleet.ChallengeScope) error {
 	s.mu.Lock()
 	s.ConsumeChallengeFuncInvoked = true
 	s.mu.Unlock()
-	return s.ConsumeChallengeFunc(ctx, challenge)
+	return s.ConsumeChallengeFunc(ctx, challenge, scope)
 }
 
 func (s *DataStore) CleanupExpiredChallenges(ctx context.Context) (int64, error) {

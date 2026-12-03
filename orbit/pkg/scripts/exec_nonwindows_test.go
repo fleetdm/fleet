@@ -186,7 +186,7 @@ func TestExecCmdDoesNotExecuteFleetVariableValues(t *testing.T) {
 		{"shebang reference", "x`touch " + marker + "`", "#!/bin/sh -c $FLEET_VAR_HOST_UUID\nprintf %s \"$FLEET_VAR_HOST_UUID\"\n", true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			preamble := variables.Preamble(map[string]string{"HOST_UUID": tc.value}, variables.DialectPOSIX)
+			preamble := variables.Preamble(map[string]string{"FLEET_VAR_HOST_UUID": tc.value}, variables.DialectPOSIX)
 			script, err := variables.InsertPreamble(tc.contents, preamble, variables.DialectPOSIX)
 			require.NoError(t, err)
 
@@ -207,7 +207,7 @@ func TestExecCmdDoesNotExecuteFleetVariableValues(t *testing.T) {
 // An older agent decides how to run a script from its first line, so the
 // preamble has to leave that decision unchanged.
 func TestPreambleDoesNotChangeInterpreterChoice(t *testing.T) {
-	pre := variables.Preamble(map[string]string{"HOST_UUID": "ABC"}, variables.DialectPOSIX)
+	pre := variables.Preamble(map[string]string{"FLEET_VAR_HOST_UUID": "ABC"}, variables.DialectPOSIX)
 
 	for _, contents := range []string{
 		"echo hi\n",

@@ -1654,6 +1654,17 @@ func TestRemovedConfigKeys(t *testing.T) {
 				_, err := man.LoadConfig()
 				require.EqualError(t, err, want)
 			})
+
+			if removedKey.Bool {
+				t.Run("bare flag", func(t *testing.T) {
+					cmd, man := newManager(t, "")
+					require.NoError(t, cmd.ParseFlags([]string{"--" + flagNameFromConfigKey(removedKey.Old)}))
+
+					want := removedMessage(removedKey, func(s string) string { return "--" + flagNameFromConfigKey(s) })
+					_, err := man.LoadConfig()
+					require.EqualError(t, err, want)
+				})
+			}
 		})
 	}
 }

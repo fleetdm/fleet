@@ -332,8 +332,9 @@ type Service interface {
 	// GetLabelSpecs returns either all labels a user can see (no team ID), global labels only (team ID 0),
 	// or team-specific labels
 	GetLabelSpecs(ctx context.Context, teamID *uint) ([]*LabelSpec, error)
-	// GetLabelSpec gets the spec for the label with the given name.
-	GetLabelSpec(ctx context.Context, name string) (*LabelSpec, error)
+	// GetLabelSpec gets the spec for the label with the given name. A non-nil fleetID limits the lookup to the
+	// global labels and that fleet's labels.
+	GetLabelSpec(ctx context.Context, name string, fleetID *uint) (*LabelSpec, error)
 
 	NewLabel(ctx context.Context, p LabelPayload) (label *Label, hostIDs []uint, err error)
 	ModifyLabel(ctx context.Context, id uint, payload ModifyLabelPayload) (*LabelWithTeamName, []uint, error)
@@ -1049,8 +1050,8 @@ type Service interface {
 	// CountABMTokens counts the ABM tokens in Fleet.
 	CountABMTokens(ctx context.Context) (int, error)
 
-	// UpdateABMTokenTeams updates the default macOS, iOS, iPadOS, and BYOD team IDs for a given ABM token.
-	UpdateABMTokenTeams(ctx context.Context, tokenID uint, macOSTeamID, iOSTeamID, iPadOSTeamID, byodTeamID *uint) (*ABMToken, error)
+	// UpdateABMTokenTeams updates the per-platform default team IDs for a given Apple Business token.
+	UpdateABMTokenTeams(ctx context.Context, tokenID uint, teamIDs ABTokenTeamIDs) (*ABMToken, error)
 
 	// SetABMTokenDefault marks the given ABM token as the default one used to
 	// sign GetToken responses for devices not enrolled through ABM, or unsets
@@ -1064,6 +1065,10 @@ type Service interface {
 	RenewABMToken(ctx context.Context, token io.Reader, tokenID uint) (*ABMToken, error)
 
 	// MDMListHostConfigurationProfiles returns configuration profiles for a given host
+	//
+	// Deprecated: This returns a list of all known Apple configuration profiles on the fleet the host is assigned to, not the individual host profiles
+	// to get that, use the platform respective datastore method.
+	// To list config profiles on a given fleet use ListMDMConfigProfiles
 	MDMListHostConfigurationProfiles(ctx context.Context, hostID uint) ([]*MDMAppleConfigProfile, error)
 
 	// MDMAppleReconcileFileVaultProfile brings the FileVault configuration
@@ -1186,6 +1191,10 @@ type Service interface {
 
 	// TriggerCronSchedule attempts to trigger an ad-hoc run of the named cron schedule.
 	TriggerCronSchedule(ctx context.Context, name string) error
+
+	// TriggerPolicyMembershipCleanup starts the cleanup of the policy results that a policy change invalidated. It
+	// is for internal use after such a change, so it does no authorization, and only logs a failure.
+	TriggerPolicyMembershipCleanup(ctx context.Context)
 
 	// ResetAutomation sets the policies and all policies of the listed teams to fire again
 	// for all hosts that are already marked as failing.
@@ -1421,7 +1430,7 @@ type Service interface {
 
 	// Script-based methods (at least for some platforms, MDM-based for others)
 	LockHost(ctx context.Context, hostID uint, viewPIN bool) (unlockPIN string, err error)
-	UnlockHost(ctx context.Context, hostID uint) (unlockPIN string, err error)
+	UnlockHost(ctx context.Context, hostID uint) (*HostUnlockResult, error)
 	WipeHost(ctx context.Context, hostID uint) error
 	// ResetHost erases a Windows host but keeps its provisioning packages, so a host set up with one can re-enroll itself.
 	ResetHost(ctx context.Context, hostID uint) error
@@ -1842,6 +1851,18 @@ func (s ConfigETagLabelScopes) Any() bool {
 	return s.Global || len(s.TeamIDs) > 0
 }
 
+// ConfigETagLookup is the result of ConfigETagStore.LookupETag.
+type ConfigETagLookup struct {
+	// LabelScopesCached is false when the label-scope state was not cached;
+	// every other field is then zero and the caller must use LabelScopes.
+	LabelScopesCached bool
+	LabelScopes       ConfigETagLabelScopes
+	// ETag and Valid are for the shared or per-host record, whichever
+	// LabelScopes selects for the host.
+	ETag  string
+	Valid bool
+}
+
 // ErrConfigETagGateLoading is returned by ConfigETagStore.LabelScopes when
 // another request on this Fleet instance is already loading the missing gate
 // state. It signals NORMAL contention, not a fault: callers must treat the
@@ -1897,10 +1918,9 @@ type ConfigETagStore interface {
 	// InvalidateHost atomically deletes the host's PER-HOST record and arms
 	// its 30-second publish quarantine (one Lua script — a pipeline is not
 	// atomic and would let a straddling build republish stale membership
-	// between the DEL and the quarantine SET). Called conservatively after
-	// every successful persistence of the host's label results — no value
-	// diff required — and from manual membership paths where the affected
-	// host IDs are known.
+	// between the DEL and the quarantine SET). Called after every
+	// persistence of the host's label results that changed its membership,
+	// and from manual membership paths where the affected host IDs are known.
 	InvalidateHost(ctx context.Context, hostID uint) error
 
 	// LabelScopes returns the cached set of scopes containing label-scoped
@@ -1915,6 +1935,10 @@ type ConfigETagStore interface {
 	// invalidation hooks, where the answer may have just changed in either
 	// direction.
 	ResetLabelScopes(ctx context.Context) error
+
+	// LookupETag reads the cached label-scope state and the host's current
+	// record for the mode it selects.
+	LookupETag(ctx context.Context, hostID uint, fleetID *uint, scope, platform string) (ConfigETagLookup, error)
 }
 
 const (

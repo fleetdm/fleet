@@ -19,6 +19,7 @@ import { formatWeekdayList } from "interfaces/patch_deadline_settings";
 import {
   AppleDisplayPlatform,
   isAndroid,
+  isAppleTV,
   isIPadOrIPhone,
   isMobilePlatform,
   PLATFORM_DISPLAY_NAMES,
@@ -69,7 +70,7 @@ const getProfilesPlatformDisplayName = (
 ) => {
   switch (platform) {
     case "apple":
-      return "macOS, iOS, and iPadOS";
+      return "macOS, iOS, iPadOS, and tvOS";
     case "android":
       return "Android";
     case "windows":
@@ -188,7 +189,9 @@ const makeVersionSuffix = (
   platform: string | undefined,
   versionName: string | undefined
 ): string =>
-  versionName && isMobilePlatform(platform || "") ? ` (${versionName})` : "";
+  versionName && (isMobilePlatform(platform || "") || isAppleTV(platform || ""))
+    ? ` (${versionName})`
+    : "";
 
 const TAGGED_TEMPLATES = {
   liveQueryActivityTemplate: (activity: IActivity) => {
@@ -786,6 +789,14 @@ const TAGGED_TEMPLATES = {
         {" "}
         viewed the managed local account on{" "}
         <b>{activity.details?.host_display_name}</b>.
+      </>
+    );
+  },
+  viewedHostUnlockPin: (activity: IActivity) => {
+    return (
+      <>
+        {" "}
+        viewed the unlock PIN for <b>{activity.details?.host_display_name}</b>.
       </>
     );
   },
@@ -2499,6 +2510,9 @@ const TAGGED_TEMPLATES = {
       case "ipados":
         platformText = "iPadOS";
         break;
+      case "tvos":
+        platformText = "tvOS";
+        break;
       default:
         platformText = capitalize(platform); // e.g. Windows, Android
     }
@@ -2810,6 +2824,9 @@ const getDetail = (activity: IActivity, isPremiumTier: boolean) => {
     case ActivityType.EditedIpadosMinVersion: {
       return TAGGED_TEMPLATES.editedAppleosMinVersion("iPadOS", activity);
     }
+    case ActivityType.EditedTvosMinVersion: {
+      return TAGGED_TEMPLATES.editedAppleosMinVersion("tvOS", activity);
+    }
     case ActivityType.EnabledMacosUpdateNewHosts: {
       return TAGGED_TEMPLATES.enabledAppleosUpdateNewHosts("macOS", activity);
     }
@@ -2851,6 +2868,9 @@ const getDetail = (activity: IActivity, isPremiumTier: boolean) => {
     }
     case ActivityType.ViewedManagedLocalAccount: {
       return TAGGED_TEMPLATES.viewedManagedLocalAccount(activity);
+    }
+    case ActivityType.ViewedHostUnlockPin: {
+      return TAGGED_TEMPLATES.viewedHostUnlockPin(activity);
     }
     case ActivityType.CreatedManagedLocalAccount: {
       return TAGGED_TEMPLATES.createdManagedLocalAccount(activity);

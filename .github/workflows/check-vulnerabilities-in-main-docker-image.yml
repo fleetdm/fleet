@@ -9,7 +9,7 @@ name: Check critical vulnerabilities in main docker image
 on:
   workflow_dispatch:
   schedule:
-    - cron: "0 7 * * *"
+    - cron: "0 7 * * 1-5"
 
 # A newly queued run on the same ref interrupts an in-flight one. github.ref is
 # always defined (refs/heads/<default_branch> on schedule, the dispatched ref on
@@ -23,11 +23,12 @@ defaults:
     # fail-fast using bash -eo pipefail. See https://docs.github.com/en/actions/using-workflows/workflow-syntax-for-github-actions#exit-codes-and-error-action-preference
     shell: bash
 
-permissions:
-  contents: read
+permissions: {}
 
 jobs:
   build-and-check:
+    permissions:
+      contents: read
     runs-on: ubuntu-22.04
     steps:
       - name: Harden Runner
@@ -123,7 +124,7 @@ jobs:
           echo "cve_list=${cve_list:-(no CVE list available — check job logs)}" >> "$GITHUB_OUTPUT"
 
       - name: Slack notification
-        if: github.event.schedule == '0 7 * * *' && failure()
+        if: github.event_name == 'schedule' && failure()
         uses: slackapi/slack-github-action@e28cf165c92ffef168d23c5c9000cffc8a25e117 # v1.24.0
         with:
           payload: |
