@@ -7,7 +7,7 @@ Fleet supports two ways to enroll personal (BYOD) iPhones and iPads:
 
 > Neither works if [Allow only Apple Business enrollments](https://fleetdm.com/guides/apple-mdm-setup#turn-on-mdm-on-a-host) is on. Only devices assigned in Apple Business can enroll.
 
-Fleet only collects software inventory for apps installed through Fleet. Built-in apps (e.g. Calculator) and apps installed by the end user aren't included.
+For personal hosts, Fleet only collects software inventory for apps installed through Fleet. Built-in apps (e.g. Calculator) and apps installed by the end user aren't included.
 
 ## Profile-based enrollment
 
@@ -15,7 +15,7 @@ Fleet only collects software inventory for apps installed through Fleet. Built-i
 2. Select **Add hosts**, then the **iOS & iPadOS** tab. Select **Personal (BYOD)** and copy the enrollment link.
 3. Share the link with your end users. It walks them through downloading and installing Fleet's enrollment profile.
 
-> To enroll company-owned iPhones and iPads that aren't in Apple Business, select **Company-owned (fully-managed)** instead. These hosts show as **On (manual)**, and IT can wipe them and enforce all MDM restrictions.
+> To enroll company-owned iPhones and iPads that aren't in Apple Business, select **Company-owned (fully-managed)** instead. These hosts show as **On (manual)**, and IT can wipe them and enforce all MDM restrictions. They report all installed apps, the same as hosts enrolled with Apple Business.
 
 > Each fleet's link includes the fleet's enroll secret, which assigns hosts to the right fleet. If the enroll secret is wrong, end users can still download the profile, but enrollment fails with a 403 error.
 
