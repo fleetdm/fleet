@@ -317,6 +317,6 @@ Check that the hash in the policy is lowercase. osquery reports `sha256` in lowe
 <meta name="articleTitle" value="Manage Codex settings with Fleet">
 <meta name="authorFullName" value="Kitzy">
 <meta name="authorGitHubUsername" value="kitzy">
-<meta name="publishedOn" value="2026-11-23">
+<meta name="publishedOn" value="YYYY-MM-DD">
 <meta name="category" value="guides">
 <meta name="description" value="Enforce Codex requirements with Fleet using a macOS profile and scripts, keep hosts in line, and review MCP servers and settings users configure.">
