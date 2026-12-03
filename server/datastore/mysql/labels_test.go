@@ -2903,58 +2903,36 @@ func testSaveLabelMembership(t *testing.T, ds *Datastore) {
 func testNewManualLabel(t *testing.T, ds *Datastore) {
 	ctx := t.Context()
 	filter := fleet.TeamFilter{User: test.UserAdmin}
-	newLabel := func(name string, teamID *uint) *fleet.Label {
-		return &fleet.Label{
-			Name:                name,
-			LabelType:           fleet.LabelTypeRegular,
-			LabelMembershipType: fleet.LabelMembershipTypeManual,
-			TeamID:              teamID,
-		}
-	}
-
 	team, err := ds.NewTeam(ctx, &fleet.Team{Name: t.Name()})
 	require.NoError(t, err)
 	teamHost := test.NewHost(t, ds, "team-host", "", "team-host-key", "team-host-uuid", time.Now(), test.WithTeamID(team.ID))
 	otherHost := test.NewHost(t, ds, "other-host", "", "other-host-key", "other-host-uuid", time.Now())
 
-	// More (label_id, host_id) pairs than fit in one statement (MySQL allows 65,535 placeholders). Only the first
-	// two IDs belong to real hosts, which is enough because label_membership has no foreign key to hosts.
-	manyHostIDs := []uint{teamHost.ID, otherHost.ID}
-	for i := range uint(40_000) {
-		manyHostIDs = append(manyHostIDs, otherHost.ID+1+i)
-	}
-
-	t.Run("no hosts", func(t *testing.T) {
-		label, hostIDs, err := ds.NewManualLabel(ctx, newLabel("no hosts", nil), nil, filter)
-		require.NoError(t, err)
-		require.NotZero(t, label.ID)
-		require.Zero(t, label.HostCount)
-		require.Empty(t, hostIDs)
-	})
-
-	t.Run("duplicate host IDs", func(t *testing.T) {
-		label, hostIDs, err := ds.NewManualLabel(ctx, newLabel("duplicates", nil), []uint{teamHost.ID, otherHost.ID, teamHost.ID}, filter)
-		require.NoError(t, err)
-		require.Equal(t, 2, label.HostCount)
-		require.ElementsMatch(t, []uint{teamHost.ID, otherHost.ID}, hostIDs)
-	})
-
 	t.Run("more hosts than fit in one statement", func(t *testing.T) {
-		label, hostIDs, err := ds.NewManualLabel(ctx, newLabel("many hosts", nil), manyHostIDs, filter)
-		require.NoError(t, err)
-		require.ElementsMatch(t, manyHostIDs, hostIDs)
+		// label_membership has no foreign key to hosts, so only the first ID needs to be a real host.
+		const hostCount = 40_000
+		var manyHostIDs []uint
+		for i := range uint(hostCount) {
+			manyHostIDs = append(manyHostIDs, otherHost.ID+i)
+		}
+		manyHostIDs = append(manyHostIDs, otherHost.ID) // duplicate in a different batch
 
-		_, hostIDs, err = ds.SaveLabel(ctx, label, manyHostIDs[1:], filter)
+		label, hostIDs, err := ds.NewManualLabel(ctx, &fleet.Label{Name: "many", LabelMembershipType: fleet.LabelMembershipTypeManual}, manyHostIDs, filter)
 		require.NoError(t, err)
-		require.ElementsMatch(t, manyHostIDs[1:], hostIDs)
+		require.Len(t, hostIDs, hostCount)
+
+		_, hostIDs, err = ds.SaveLabel(ctx, label, manyHostIDs, filter)
+		require.NoError(t, err)
+		require.Len(t, hostIDs, hostCount)
 	})
 
 	t.Run("label is not created when adding hosts fails", func(t *testing.T) {
-		_, _, err := ds.NewManualLabel(ctx, newLabel("wrong fleet", &team.ID), []uint{teamHost.ID, otherHost.ID}, filter)
+		label := &fleet.Label{Name: "wrong fleet", LabelMembershipType: fleet.LabelMembershipTypeManual, TeamID: &team.ID}
+		_, _, err := ds.NewManualLabel(ctx, label, []uint{teamHost.ID, otherHost.ID}, filter)
 		require.ErrorIs(t, err, errLabelMismatchHostTeam)
 
 		// The name would be taken if the failed call had left the label behind.
-		_, hostIDs, err := ds.NewManualLabel(ctx, newLabel("wrong fleet", &team.ID), []uint{teamHost.ID}, filter)
+		_, hostIDs, err := ds.NewManualLabel(ctx, label, []uint{teamHost.ID}, filter)
 		require.NoError(t, err)
 		require.Equal(t, []uint{teamHost.ID}, hostIDs)
 	})

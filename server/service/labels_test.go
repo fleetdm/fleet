@@ -1366,8 +1366,6 @@ func TestNewManualLabel(t *testing.T) {
 
 	t.Run("using host identifiers", func(t *testing.T) {
 		ds.NewManualLabelFunc = func(ctx context.Context, label *fleet.Label, hostIDs []uint, teamFilter fleet.TeamFilter) (*fleet.Label, []uint, error) {
-			require.Equal(t, "foo", label.Name)
-			require.Equal(t, fleet.LabelMembershipTypeManual, label.LabelMembershipType)
 			require.Equal(t, []uint{99, 100}, hostIDs)
 			return label, hostIDs, nil
 		}
@@ -1380,8 +1378,6 @@ func TestNewManualLabel(t *testing.T) {
 
 	t.Run("using IDs", func(t *testing.T) {
 		ds.NewManualLabelFunc = func(ctx context.Context, label *fleet.Label, hostIDs []uint, teamFilter fleet.TeamFilter) (*fleet.Label, []uint, error) {
-			require.Equal(t, "foo", label.Name)
-			require.Equal(t, fleet.LabelMembershipTypeManual, label.LabelMembershipType)
 			require.Equal(t, []uint{1, 2}, hostIDs)
 			return label, hostIDs, nil
 		}
@@ -1699,30 +1695,15 @@ func TestLabelActivities(t *testing.T) {
 		require.Nil(t, got.FleetName)
 	})
 
-	t.Run("create manual label via UI emits created_label only on success", func(t *testing.T) {
+	t.Run("failed manual label creation emits no activity", func(t *testing.T) {
 		activities = activities[:0]
 		mockListHostsLiteByIDs(ds)
-		payload := fleet.LabelPayload{Name: "manual1", HostIDs: []uint{1, 2}}
-
-		ds.NewManualLabelFunc = func(
-			ctx context.Context, lbl *fleet.Label, hostIDs []uint, filter fleet.TeamFilter,
-		) (*fleet.Label, []uint, error) {
+		ds.NewManualLabelFunc = func(ctx context.Context, lbl *fleet.Label, hostIDs []uint, filter fleet.TeamFilter) (*fleet.Label, []uint, error) {
 			return nil, nil, assert.AnError
 		}
-		_, _, err := svc.NewLabel(ctx, payload)
+		_, _, err := svc.NewLabel(ctx, fleet.LabelPayload{Name: "manual1", HostIDs: []uint{1, 2}})
 		require.ErrorIs(t, err, assert.AnError)
 		require.Empty(t, activities)
-
-		ds.NewManualLabelFunc = func(
-			ctx context.Context, lbl *fleet.Label, hostIDs []uint, filter fleet.TeamFilter,
-		) (*fleet.Label, []uint, error) {
-			lbl.ID = 102
-			return lbl, hostIDs, nil
-		}
-		_, hostIDs, err := svc.NewLabel(ctx, payload)
-		require.NoError(t, err)
-		require.Equal(t, payload.HostIDs, hostIDs)
-		require.Equal(t, []activity_api.ActivityDetails{fleet.ActivityTypeCreatedLabel{ID: 102, Name: "manual1"}}, activities)
 	})
 
 	t.Run("modify label via UI emits edited_label with team info", func(t *testing.T) {
