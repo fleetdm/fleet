@@ -840,8 +840,11 @@ func (a *AppleMDM) installSetupExperienceAppStoreAppsForMigration(ctx context.Co
 	}
 
 	if len(cmdUUIDs) > 0 {
+		// Failing the job here would queue a second, untracked set of installs on retry; keep these
+		// on the release wait list instead, so the release fallback still bounds the wait.
 		if err := a.Datastore.ActivateNextUpcomingActivityForHost(ctx, host.ID, ""); err != nil {
-			return nil, ctxerr.Wrap(ctx, err, "activating App Store app installs during MDM migration")
+			a.Log.ErrorContext(ctx, "failed to activate App Store app installs during MDM migration",
+				"host_uuid", hostUUID, "err", err)
 		}
 	}
 	return cmdUUIDs, nil
