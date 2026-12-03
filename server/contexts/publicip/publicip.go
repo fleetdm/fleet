@@ -2,6 +2,8 @@ package publicip
 
 import (
 	"context"
+	"fmt"
+	"net"
 )
 
 type key int
@@ -20,4 +22,17 @@ func FromContext(ctx context.Context) string {
 		return ""
 	}
 	return ip
+}
+
+// ValidFromContext returns the remote ip from context if it is a valid IP address.
+// It returns "" if no ip is present, and "" with an error if the value is not an IP.
+func ValidFromContext(ctx context.Context) (string, error) {
+	ip := FromContext(ctx)
+	if ip == "" {
+		return "", nil
+	}
+	if net.ParseIP(ip) == nil {
+		return "", fmt.Errorf("expected an IP address, got %s", ip)
+	}
+	return ip, nil
 }
