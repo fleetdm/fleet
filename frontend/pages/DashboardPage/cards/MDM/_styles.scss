@@ -16,11 +16,6 @@
     display: none;
   }
 
-  // Header plus one page of rows, so the empty state fits the card's grid height.
-  .empty-state {
-    height: 280px;
-  }
-
   &__mdm-status-table {
     .data-table-block {
       .data-table__table {

@@ -52,10 +52,10 @@ interface ICheckerboardVizProps {
 // Minimum cell width and fixed cell height. Cells grow wider (not taller) to
 // fill the wrapper so the grid's right edge lines up with the card's padding.
 const CELL_W = 16.75;
-const CELL_H = 19;
+const CELL_H = 20;
 // Eight rows of CELL_H cells with CELL_GAP between them. HostsEnrolledCard's
 // bar plot uses the same height so the two cards line up.
-export const PLOT_HEIGHT = 166;
+export const PLOT_HEIGHT = 174;
 const COMPACT_MIN_SCALE = 0.93;
 const CELL_GAP = 2;
 const Y_AXIS_WIDTH = 40; // space for y-axis labels on the left

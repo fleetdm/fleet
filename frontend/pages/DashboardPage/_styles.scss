@@ -26,74 +26,91 @@
     }
   }
 
-  &__columns {
+  // Cards snap to 80px rows (see GRID_ROW_HEIGHT in helpers.ts): a card
+  // spanning n rows is n × 80px − 16px. Placement comes from
+  // getDashboardGridLayout via --grid-column and --grid-row.
+  &__grid {
     width: 100%;
     display: grid;
-    row-gap: $pad-medium;
-    align-items: start;
+    gap: $pad-medium;
 
     @media screen and (min-width: $break-md) {
       grid-template-columns: repeat(2, minmax(0, 1fr));
-      column-gap: $pad-medium;
+      grid-auto-rows: calc(80px - #{$pad-medium});
     }
   }
 
-  // Cards snap to a grid of 120px rows: a card spanning n rows is n × 120px
-  // minus the 16px gap, so cards side by side or stacked always line up.
-  @media screen and (min-width: $break-md) {
-    &__card--rows-3 {
-      height: 3 * 120px - 16px;
-    }
-
-    &__card--rows-4 {
-      height: 4 * 120px - 16px;
-    }
-
-    &__card--rows-5 {
-      height: 5 * 120px - 16px;
-    }
-  }
-
-  &__column {
+  &__grid-item {
     display: flex;
     flex-direction: column;
-    gap: $pad-medium;
     min-width: 0;
+    min-height: 0;
 
-    // e.g. no Activity when a fleet is selected
-    &:only-child {
-      grid-column: 1 / -1;
+    @media screen and (min-width: $break-md) {
+      grid-column: var(--grid-column);
+      grid-row: var(--grid-row);
     }
-  }
 
-  &__columns--equal {
-    align-items: stretch;
-
-    .dashboard-page__column > .card {
+    > .card {
       flex: 1;
+      min-height: 0;
     }
   }
 
-  // Activity matches the left column's height (vulnerability exposure +
-  // vulnerable software) so both cards' pagination share a baseline. A zero
-  // height keeps the feed from growing the row; min-height then fills it.
-  @media screen and (min-width: $break-md) {
-    &__columns--match-left {
+  // Empty states fill their grid card instead of the component's fixed height.
+  .activity-feed .empty-state,
+  .home-software .empty-state {
+    flex: 1;
+    height: auto;
+    min-height: 0;
+  }
+
+  // Charts stretch to fill their grid cards.
+  .chart-card {
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+
+    .chart-card__chart-container {
+      flex: 1;
+      min-height: 0;
       align-items: stretch;
+    }
+  }
 
-      .dashboard-page__column--activity {
-        height: 0;
-        min-height: 100%;
+  // Hosts online: the cells start level with Hosts enrolled's bars (below its
+  // "Platforms" axis title) and the legend sits at the bottom, level with the
+  // bar chart's axis labels.
+  .chart-card--checkerboard {
+    .checkerboard-viz__chart-row {
+      margin-top: calc(15px + #{$pad-small});
+    }
 
-        > .card {
-          flex: 1;
-          min-height: 0;
-        }
+    .checkerboard-viz__legend {
+      order: 1;
+      margin: auto 0 0;
+    }
+  }
+
+  &__mdm {
+    @media screen and (min-width: $break-md) {
+      height: var(--mdm-height, auto);
+      transition: height 300ms ease-in-out;
+
+      > .card {
+        height: 100%;
+        // Clip, don't scroll, while the height animates to new tab content.
+        overflow: hidden;
       }
     }
+
+    @media (prefers-reduced-motion: reduce) {
+      transition: none;
+    }
   }
 
-  // Staggered entrance, row by row once the page's data has loaded.
+  // Staggered entrance, row by row once the page's data has loaded. Bands
+  // come from getDashboardGridLayout; MDM takes the band after the last.
   &.main-content--enter {
     .dashboard-page__header {
       @include main-content-enter(0);
@@ -103,32 +120,12 @@
       @include main-content-enter(1);
     }
 
-    .dashboard-page__columns--top {
-      .dashboard-page__column > .card:nth-child(1) {
-        @include main-content-enter(1);
+    @for $band from 1 through 5 {
+      @for $column from 0 through 1 {
+        .dashboard-page__grid-item--enter-#{$band}-#{$column} {
+          @include main-content-enter($band, $column);
+        }
       }
-
-      .dashboard-page__column > .card:nth-child(2) {
-        @include main-content-enter(2);
-      }
-
-      .dashboard-page__column--activity:not(:first-child) > .card {
-        @include main-content-enter(1, 1);
-      }
-    }
-
-    .dashboard-page__columns--equal {
-      .dashboard-page__column:nth-child(1) > .card {
-        @include main-content-enter(3);
-      }
-
-      .dashboard-page__column:nth-child(2) > .card {
-        @include main-content-enter(3, 1);
-      }
-    }
-
-    > .card {
-      @include main-content-enter(4);
     }
   }
 

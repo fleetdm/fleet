@@ -65,7 +65,11 @@ import ActivityFeedAutomationsModal from "./components/ActivityFeedAutomationsMo
 import { IAFAMFormData } from "./components/ActivityFeedAutomationsModal/ActivityFeedAutomationsModal";
 import useInfoCard from "./components/InfoCard";
 import MdmSolutionModal from "./components/MdmSolutionModal";
-import getPlatformHostCounts from "./helpers";
+import getPlatformHostCounts, {
+  DashboardGridCard,
+  getDashboardGridLayout,
+  snapToGridRows,
+} from "./helpers";
 
 const baseClass = "dashboard-page";
 
@@ -119,6 +123,8 @@ const DashboardPage = ({ router, location }: IDashboardProps): JSX.Element => {
   const [showSoftwareCard, setShowSoftwareCard] = useState(false);
   const [showAddHostsModal, setShowAddHostsModal] = useState(false);
   const [showMdmSolutionModal, setShowMdmSolutionModal] = useState(false);
+  const [mdmHeight, setMdmHeight] = useState<number>();
+  const mdmRef = useRef<HTMLDivElement>(null);
   const [
     showActivityFeedAutomationsModal,
     setShowActivityFeedAutomationsModal,
@@ -269,7 +275,7 @@ const DashboardPage = ({ router, location }: IDashboardProps): JSX.Element => {
 
   const SOFTWARE_DEFAULT_SORT_DIRECTION = "desc";
   const SOFTWARE_DEFAULT_SORT_HEADER = "hosts_count";
-  const SOFTWARE_DEFAULT_PAGE_SIZE = 6;
+  const SOFTWARE_DEFAULT_PAGE_SIZE = 4;
 
   const {
     data: software,
@@ -519,7 +525,7 @@ const DashboardPage = ({ router, location }: IDashboardProps): JSX.Element => {
         router={router}
       />
     ),
-    className: "activity-feed-card",
+    className: `activity-feed-card ${baseClass}__grid-card`,
   });
 
   const SoftwareCard = useInfoCard({
@@ -547,7 +553,7 @@ const DashboardPage = ({ router, location }: IDashboardProps): JSX.Element => {
         softwarePageIndex={softwarePageIndex}
       />
     ),
-    className: `${baseClass}__card--rows-4`,
+    className: `${baseClass}__grid-card`,
   });
 
   const MDMCard = useInfoCard({
@@ -570,7 +576,6 @@ const DashboardPage = ({ router, location }: IDashboardProps): JSX.Element => {
         }}
       />
     ),
-    className: `${baseClass}__card--rows-5`,
   });
 
   const renderAddHostsModal = () => {
@@ -643,25 +648,87 @@ const DashboardPage = ({ router, location }: IDashboardProps): JSX.Element => {
       </div>
     ) : null;
 
+  // MDM's height follows its content (2-3 solutions is typical, Status has
+  // up to 6 rows), snapped up to whole grid rows. Its tab content can't simply
+  // be measured from the card, which stretches to the snapped height.
+  useEffect(() => {
+    const card = mdmRef.current?.firstElementChild as HTMLElement | null;
+    if (!card) return undefined;
+    const parts = () =>
+      card.querySelectorAll<HTMLElement>(
+        ":scope > div:first-child, .home-mdm > :not(.spinner)"
+      );
+    const measure = () => {
+      const { top } = card.getBoundingClientRect();
+      let contentBottom = 0;
+      parts().forEach((el) => {
+        contentBottom = Math.max(
+          contentBottom,
+          el.getBoundingClientRect().bottom - top
+        );
+      });
+      const paddingBottom = parseFloat(getComputedStyle(card).paddingBottom);
+      setMdmHeight(snapToGridRows(contentBottom + paddingBottom));
+    };
+    const observer = new ResizeObserver(measure);
+    observer.observe(card);
+    parts().forEach((el) => observer.observe(el));
+    measure();
+    return () => observer.disconnect();
+  }, [showMdmCard, isMdmFetching]);
+
   const showSoftware = isSoftwareFetching || showSoftwareCard;
   const showActivity = !isAnyTeamSelected && !!isOnGlobalTeam;
-  const hasLeftColumn = !!isPremiumTier || showSoftware;
 
-  const HostsEnrolledCardElement = (
-    <Card paddingSize="xlarge" className={`${baseClass}__card--rows-3`}>
-      {errorHosts ? (
-        <DataError verticalPaddingSize="pad-large" />
-      ) : (
-        <HostsEnrolledCard
-          counts={totalCounts}
-          totalHostCount={hostSummaryData?.totals_hosts_count || 0}
-          builtInLabels={labels}
+  const gridLayout = getDashboardGridLayout({
+    showExposure: !!isPremiumTier,
+    showSoftware,
+    showActivity,
+  });
+  const lastGridBand = Math.max(0, ...gridLayout.map((p) => p.band));
+
+  const gridCards: Record<DashboardGridCard, JSX.Element> = {
+    exposure: (
+      <Card paddingSize="xlarge" className={`${baseClass}__grid-card`}>
+        <ChartCard
+          metric="cve"
           currentTeamId={teamIdForApi}
-          router={router}
+          historicalDataEnabled={historicalDataEnabled}
+          historicalDataGloballyEnabled={historicalDataGloballyEnabled}
+          filterDefaults={
+            featuresConfig?.vulnerability_exposure_historical_reporting
+          }
         />
-      )}
-    </Card>
-  );
+      </Card>
+    ),
+    software: SoftwareCard,
+    activity: ActivityFeedCard,
+    hostsEnrolled: (
+      <Card paddingSize="xlarge" className={`${baseClass}__grid-card`}>
+        {errorHosts ? (
+          <DataError verticalPaddingSize="pad-large" />
+        ) : (
+          <HostsEnrolledCard
+            counts={totalCounts}
+            totalHostCount={hostSummaryData?.totals_hosts_count || 0}
+            builtInLabels={labels}
+            currentTeamId={teamIdForApi}
+            router={router}
+          />
+        )}
+      </Card>
+    ),
+    hostsOnline: (
+      <Card paddingSize="xlarge" className={`${baseClass}__grid-card`}>
+        <ChartCard
+          metric="uptime"
+          currentTeamId={teamIdForApi}
+          historicalDataEnabled={historicalDataEnabled}
+          historicalDataGloballyEnabled={historicalDataGloballyEnabled}
+        />
+      </Card>
+    ),
+  };
 
   return !isRouteOk ? (
     <PageLoadingSpinner />
@@ -676,62 +743,45 @@ const DashboardPage = ({ router, location }: IDashboardProps): JSX.Element => {
           </div>
         </div>
         {renderWelcomeCards()}
-        <div
-          className={classnames(
-            `${baseClass}__columns`,
-            `${baseClass}__columns--top`,
-            {
-              [`${baseClass}__columns--match-left`]: hasLeftColumn,
-            }
-          )}
-        >
-          {hasLeftColumn && (
-            <div className={`${baseClass}__column`}>
-              {isPremiumTier && (
-                <Card
-                  paddingSize="xlarge"
-                  className={`${baseClass}__card--rows-3`}
-                >
-                  <ChartCard
-                    metric="cve"
-                    currentTeamId={teamIdForApi}
-                    historicalDataEnabled={historicalDataEnabled}
-                    historicalDataGloballyEnabled={
-                      historicalDataGloballyEnabled
-                    }
-                    filterDefaults={
-                      featuresConfig?.vulnerability_exposure_historical_reporting
-                    }
-                  />
-                </Card>
-              )}
-              {showSoftware && SoftwareCard}
-            </div>
-          )}
-          {showActivity && (
+        <div className={`${baseClass}__grid`}>
+          {gridLayout.map(({ card, column, row, rowSpan, band }) => (
             <div
-              className={`${baseClass}__column ${baseClass}__column--activity`}
+              key={card}
+              className={classnames(
+                `${baseClass}__grid-item`,
+                `${baseClass}__grid-item--enter-${band}-${
+                  column === "right" ? 1 : 0
+                }`
+              )}
+              style={
+                {
+                  "--grid-column": { full: "1 / -1", left: "1", right: "2" }[
+                    column
+                  ],
+                  "--grid-row": `${row} / span ${rowSpan}`,
+                } as React.CSSProperties
+              }
             >
-              {ActivityFeedCard}
+              {gridCards[card]}
             </div>
-          )}
+          ))}
         </div>
-        <div className={`${baseClass}__columns ${baseClass}__columns--equal`}>
-          <div className={`${baseClass}__column`}>
-            {HostsEnrolledCardElement}
+        {showMdmCard && (
+          <div
+            ref={mdmRef}
+            className={classnames(
+              `${baseClass}__mdm`,
+              `${baseClass}__grid-item--enter-${lastGridBand + 1}-0`
+            )}
+            style={
+              mdmHeight
+                ? ({ "--mdm-height": `${mdmHeight}px` } as React.CSSProperties)
+                : undefined
+            }
+          >
+            {MDMCard}
           </div>
-          <div className={`${baseClass}__column`}>
-            <Card paddingSize="xlarge" className={`${baseClass}__card--rows-3`}>
-              <ChartCard
-                metric="uptime"
-                currentTeamId={teamIdForApi}
-                historicalDataEnabled={historicalDataEnabled}
-                historicalDataGloballyEnabled={historicalDataGloballyEnabled}
-              />
-            </Card>
-          </div>
-        </div>
-        {showMdmCard && MDMCard}
+        )}
         {showAddHostsModal && renderAddHostsModal()}
         {showMdmSolutionModal && renderMdmSolutionModal()}
         {showActivityFeedAutomationsModal && config && (
