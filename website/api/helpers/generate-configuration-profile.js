@@ -283,6 +283,7 @@ module.exports = {
         mobileconfigAlternative: route ? route.mobileconfigAlternative : [],
         payloads: wasWrittenFromPayloads ? rawResult.payloads : undefined,
         profileSettings: wasWrittenFromPayloads && _.isPlainObject(rawResult.profileSettings) ? rawResult.profileSettings : undefined,
+        deliveryNotes: result.generatedProfile.deliveryNotes || '',
       });
       result.generatedProfile.deliveryNotes = _.compact([result.generatedProfile.deliveryNotes].concat(lifecycleNotes)).join(' ');
     }

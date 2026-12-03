@@ -172,6 +172,11 @@ describe('Apple lifecycle notes', function() {
     assert.deepStrictEqual(notesFor({ profileType: 'mobileconfig', profile, payloads, platformsNamed: ['macOS'] }), []);
   });
 
+  it('does not say again what the notes already say about supervision', function() {
+    let notes = notesFor({ profileType: 'mobileconfig', profile: mobileconfigWith('com.apple.applicationaccess', ['allowWritingTools']), deliveryNotes: 'Writing Tools can only be turned off on supervised iPhones.' });
+    assert.deepStrictEqual(notes, ['Apple deprecated allowWritingTools in iOS, macOS, and visionOS 26.4; it still works for now.']);
+  });
+
   it('says a payload type or declaration only works on supervised devices without repeating it for each of its keys', function() {
     let homeScreen = notesFor({ profileType: 'mobileconfig', profile: mobileconfigWith('com.apple.homescreenlayout', ['Dock']), payloads: [{ payloadType: 'com.apple.homescreenlayout', settings: { Dock: [] } }], platformsNamed: ['iOS'] });
     assert.deepStrictEqual(homeScreen, ['com.apple.homescreenlayout only works on supervised iOS devices.']);

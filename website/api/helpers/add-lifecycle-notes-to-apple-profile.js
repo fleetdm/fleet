@@ -51,6 +51,12 @@ which keys Apple has retired, and wrote nothing about a removed software update 
       description: 'For a .mobileconfig written from settings, the keys it sets on the root dict.',
     },
 
+    deliveryNotes: {
+      type: 'string',
+      defaultsTo: '',
+      description: 'The notes the profile already has.  When they mention supervision, it is not mentioned again.',
+    },
+
   },
 
 
@@ -64,7 +70,7 @@ which keys Apple has retired, and wrote nothing about a removed software update 
   },
 
 
-  fn: function ({profileType, profile, platformsNamed, mobileconfigAlternative, payloads, profileSettings}) {
+  fn: function ({profileType, profile, platformsNamed, mobileconfigAlternative, payloads, profileSettings, deliveryNotes}) {
 
     // Keys are known by their full paths for a declaration and for a .mobileconfig written from settings; only a
     // property list the model wrote itself has to be read for bare key names.
@@ -192,7 +198,11 @@ which keys Apple has retired, and wrote nothing about a removed software update 
       notes.push(`Apple deprecated ${listed(names)} in ${where}; ${names.length === 1 ? 'it still works' : 'they still work'} for now.`);
     }
 
-    // One sentence per set of platforms, with the names that need supervision on the same ones run together.
+    // One sentence per set of platforms, with the names that need supervision on the same ones run together.  The
+    // model sees the same `supervised` marks and usually writes its own sentence; this one is for when it doesn't.
+    if(/supervis/i.test(deliveryNotes)) {
+      supervisedOnly = [];
+    }
     let platformsByName = {};
     for (let {name, platformName} of supervisedOnly) {
       platformsByName[name] = _.uniq((platformsByName[name] || []).concat([platformName]));
