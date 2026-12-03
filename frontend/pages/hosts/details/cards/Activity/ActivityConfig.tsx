@@ -9,6 +9,7 @@ import {
   IHostUpcomingActivity,
 } from "interfaces/activity";
 
+import AddedLabelToHostActivityItem from "./ActivityItems/AddedLabelToHostActivityItem";
 import CanceledInstallSoftwareActivityItem from "./ActivityItems/CanceledInstallSoftwareActivityItem";
 import CanceledMdmCommandActivityItem from "./ActivityItems/CanceledMdmCommandActivityItem";
 import CanceledRunScriptActivityItem from "./ActivityItems/CanceledRunScriptActivityItem";
@@ -39,6 +40,7 @@ import RanScriptActivityItem from "./ActivityItems/RanScriptActivityItem";
 import ReadHostDiskEncryptionKeyActivityItem from "./ActivityItems/ReadHostDiskEncryptionKey";
 import ReadHostRecoveryLockPasswordActivityItem from "./ActivityItems/ReadHostRecoveryLockPassword";
 import ReleasedFromABActivityItem from "./ActivityItems/ReleasedFromABActivityItem";
+import RemovedLabelFromHostActivityItem from "./ActivityItems/RemovedLabelFromHostActivityItem";
 import ResentCertificateActivityItem from "./ActivityItems/ResentCertificateActivityItem";
 import ResentConfigurationProfileActivityItem from "./ActivityItems/ResentConfigurationProfileActivityItem/ResentConfigurationProfileActivityItem";
 import ResetHostActivityItem from "./ActivityItems/ResetHostActivityItem";
@@ -139,6 +141,8 @@ export const pastActivityComponentMap: Record<
   [ActivityType.ResetPolicy]: ResetPolicyActivityItem,
   [ActivityType.HostEnrollmentRejected]: HostEnrollmentRejectedActivityItem,
   [ActivityType.StoppedReportingMicrosoftEntraDeviceId]: StoppedReportingMicrosoftEntraDeviceIdActivityItem,
+  [ActivityType.AddedLabelToHost]: AddedLabelToHostActivityItem,
+  [ActivityType.RemovedLabelFromHost]: RemovedLabelFromHostActivityItem,
 };
 
 export const upcomingActivityComponentMap: Record<

@@ -211,20 +211,20 @@ if ! is_app_owner "$target_user"; then
 	target_user=$(defaults read /Library/Preferences/com.apple.loginwindow lastUserName 2>/dev/null)
 fi
 if [ -d "$APPDIR/ChatGPT.app" ]; then
-	sudo mv "$APPDIR/ChatGPT.app" "$TMPDIR/ChatGPT.app.bkp" || exit $?
+	mv "$APPDIR/ChatGPT.app" "$TMPDIR/ChatGPT.app.bkp" || exit $?
 fi
-if ! sudo cp -R "$TMPDIR/ChatGPT.app" "$APPDIR"; then
+if ! cp -R "$TMPDIR/ChatGPT.app" "$APPDIR"; then
 	# remove the partial copy so a failed install isn't inventoried as the new
 	# version, then restore the previous version if there was one
-	sudo rm -rf "$APPDIR/ChatGPT.app"
+	rm -rf "$APPDIR/ChatGPT.app"
 	if [ -d "$TMPDIR/ChatGPT.app.bkp" ]; then
-		sudo mv "$TMPDIR/ChatGPT.app.bkp" "$APPDIR/ChatGPT.app"
+		mv "$TMPDIR/ChatGPT.app.bkp" "$APPDIR/ChatGPT.app"
 	fi
 	exit 1
 fi
 # Sparkle must be able to preserve bundle ownership, not just write its files.
 if is_app_owner "$target_user"; then
-	if ! sudo chown -R "$target_user":staff "$APPDIR/ChatGPT.app"; then
+	if ! chown -R "$target_user":staff "$APPDIR/ChatGPT.app"; then
 		echo "Failed to assign ownership of ChatGPT.app to '$target_user'; its updater may request administrator authentication."
 	fi
 else

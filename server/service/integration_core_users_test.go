@@ -269,6 +269,47 @@ func (s *integrationTestSuite) TestCreateAPIOnlyUser() {
 				require.Equal(t, "observer", *resp.User.GlobalRole)
 			},
 		},
+		{
+			name: "successful creation with email",
+			body: map[string]any{
+				"name":        "Email User",
+				"email":       "api-only-explicit@example.com",
+				"global_role": "observer",
+			},
+			wantStatus: http.StatusOK,
+			verify: func(t *testing.T, resp createAPIOnlyUserResponse) {
+				require.NotEmpty(t, resp.Token)
+				require.Equal(t, "api-only-explicit@example.com", resp.User.Email)
+				require.True(t, resp.User.APIOnly)
+			},
+		},
+		{
+			name: "email already in use",
+			body: map[string]any{
+				"name":        "Email User 2",
+				"email":       "api-only-explicit@example.com",
+				"global_role": "observer",
+			},
+			wantStatus: http.StatusConflict,
+		},
+		{
+			name: "invalid email",
+			body: map[string]any{
+				"name":        "Bad Email",
+				"email":       "not-an-email",
+				"global_role": "observer",
+			},
+			wantStatus: http.StatusUnprocessableEntity,
+		},
+		{
+			name: "empty email",
+			body: map[string]any{
+				"name":        "Empty Email",
+				"email":       "",
+				"global_role": "observer",
+			},
+			wantStatus: http.StatusUnprocessableEntity,
+		},
 	}
 
 	for _, tc := range cases {
@@ -280,6 +321,39 @@ func (s *integrationTestSuite) TestCreateAPIOnlyUser() {
 			}
 		})
 	}
+
+	// The "successful creation with email" case must not leak into other tests.
+	u, err := s.ds.UserByEmail(context.Background(), "api-only-explicit@example.com")
+	require.NoError(t, err)
+	s.Do("DELETE", fmt.Sprintf("/api/latest/fleet/users/%d", u.ID), nil, http.StatusOK)
+}
+
+func (s *integrationTestSuite) TestDeleteOwnUser() {
+	t := s.T()
+
+	var createResp createUserResponse
+	s.DoJSON("POST", "/api/latest/fleet/users/api_only", map[string]any{"name": "self-delete-admin", "global_role": "admin"},
+		http.StatusOK, &createResp)
+	require.NotNil(t, createResp.Token)
+	user := createResp.User
+
+	s.token = *createResp.Token
+	t.Cleanup(func() { s.token = s.getTestAdminToken() })
+	s.Do("DELETE", fmt.Sprintf("/api/latest/fleet/users/%d", user.ID), nil, http.StatusOK)
+
+	s.token = s.getTestAdminToken()
+	s.Do("GET", fmt.Sprintf("/api/latest/fleet/users/%d", user.ID), nil, http.StatusNotFound)
+
+	// The deleted actor keeps its name and email but not its ID.
+	var listResp listActivitiesResponse
+	s.DoJSON("GET", "/api/latest/fleet/activities", nil, http.StatusOK, &listResp, "order_key", "id", "order_direction", "desc", "per_page", "1")
+	require.Len(t, listResp.Activities, 1)
+	act := listResp.Activities[0]
+	require.NotNil(t, act.Details)
+	assert.Equal(t, fleet.ActivityTypeDeletedUser{}.ActivityName(), act.Type)
+	assert.Nil(t, act.ActorID)
+	assert.Equal(t, []*string{&user.Name, &user.Email}, []*string{act.ActorFullName, act.ActorEmail})
+	assert.JSONEq(t, fmt.Sprintf(`{"user_id": %d, "user_name": %q, "user_email": %q}`, user.ID, user.Name, user.Email), string(*act.Details))
 }
 
 func (s *integrationTestSuite) TestModifyAPIOnlyUser() {

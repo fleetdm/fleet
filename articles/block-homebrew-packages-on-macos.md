@@ -30,7 +30,7 @@ Store the blocked packages in [custom variables](https://fleetdm.com/guides/secr
 2. Add `HOMEBREW_FORBIDDEN_FORMULAE` with the formulae to block, like `telnet sshpass`.
 3. Add `HOMEBREW_FORBIDDEN_CASKS` with the casks to block, like `discord telegram`.
 
-Separate names with spaces and don't use quotes, because Homebrew reads quotes as part of the name. To look up a package's exact name, search [formulae.brew.sh](https://formulae.brew.sh) or run `brew search <keyword>`. To see what's already installed on your hosts, run the report in [Verify](#verify).
+Separate names with spaces and don't use quotes, because Homebrew reads quotes as part of the name. To look up a package's exact name, search [formulae.brew.sh](https://formulae.brew.sh) or run `brew search <keyword>`. To see what's already installed on your hosts, run the report in [Verify](https://fleetdm.com/guides/block-homebrew-packages-on-macos#verify).
 
 Scripts reference the variables as `$FLEET_SECRET_HOMEBREW_FORBIDDEN_FORMULAE` and `$FLEET_SECRET_HOMEBREW_FORBIDDEN_CASKS`. Fleet fills in the values when it sends a script to a host.
 
@@ -66,11 +66,11 @@ chmod 644 /etc/homebrew/brew.env /etc/homebrew/blocked-formulae.txt /etc/homebre
 > **Note:** Fleet replaces the `$FLEET_SECRET_` variables before the script reaches the host, so the quoted `'EOF'` is intentional. Homebrew doesn't expand variables in `brew.env`. To test the script outside Fleet, replace the variables with package names first.
 
 2. In Fleet, go to **Controls > Scripts** and upload the script.
-3. To run the script on a host, open the host's page and select **Actions > Run script**. To run it automatically on hosts that fail a policy, see [Run automatically with policies](#run-automatically-with-policies).
+3. To run the script on a host, open the host's page and select **Actions > Run script**. To run it automatically on hosts that fail a policy, see [Run automatically with policies](https://fleetdm.com/guides/block-homebrew-packages-on-macos#run-automatically-with-policies).
 
-The script also writes the blocked formulae and casks to `/etc/homebrew/blocked-formulae.txt` and `/etc/homebrew/blocked-casks.txt`, one per line, for the [policy](#run-automatically-with-policies) that checks for blocked packages. All three files are owned by root, so only admins can change them.
+The script also writes the blocked formulae and casks to `/etc/homebrew/blocked-formulae.txt` and `/etc/homebrew/blocked-casks.txt`, one per line, for the [policy](https://fleetdm.com/guides/block-homebrew-packages-on-macos#run-automatically-with-policies) that checks for blocked packages. All three files are owned by root, so only admins can change them.
 
-Blocking a package doesn't remove copies that are already installed. To remove them, see [Remove installed packages](#remove-installed-packages).
+Blocking a package doesn't remove copies that are already installed. To remove them, see [Remove installed packages](https://fleetdm.com/guides/block-homebrew-packages-on-macos#remove-installed-packages).
 
 ## Remove installed packages
 
@@ -137,11 +137,11 @@ exit $STATUS
 ```
 
 2. In Fleet, go to **Controls > Scripts** and upload the script.
-3. To run the script on a host, open the host's page and select **Actions > Run script**. To run it automatically on hosts that fail a policy, see [Run automatically with policies](#run-automatically-with-policies).
+3. To run the script on a host, open the host's page and select **Actions > Run script**. To run it automatically on hosts that fail a policy, see [Run automatically with policies](https://fleetdm.com/guides/block-homebrew-packages-on-macos#run-automatically-with-policies).
 
 If another installed formula or cask depends on a blocked formula, the script skips it and lists the packages that need it. The script run then shows as failed in Fleet.
 
-> **Note:** When the script skips a formula, it exits with an error, so the policy automation retries it, up to 3 attempts in total. If the formula is still needed after that, the host keeps failing the policy until you remove or block the dependent package.
+> **Note:** When the script skips a formula, it exits with an error, and the policy automation retries it, up to 3 attempts in total. After that, the host keeps failing the policy and Fleet doesn't run the script again, so blocked packages installed in the meantime aren't removed. Remove or block the packages that depend on the skipped formula, or remove it from your blocked list. To run the automation again right away, open the policy and select **Reset policy** under **Automation runs**. After the host passes the policy, the automation runs the next time the host fails it.
 
 When the script removes a formula, Homebrew also removes dependencies that were installed only for it. To turn this off, add `HOMEBREW_NO_AUTOREMOVE=1` to the `brew.env` lines in `homebrew-forbidden-packages.sh`.
 
@@ -182,19 +182,20 @@ To learn more, see [Automatically run scripts](https://fleetdm.com/guides/policy
 To manage these settings with [GitOps](https://fleetdm.com/docs/configuration/yaml-files):
 
 1. Add the package lists to your repository's secrets as `FLEET_SECRET_HOMEBREW_FORBIDDEN_FORMULAE` and `FLEET_SECRET_HOMEBREW_FORBIDDEN_CASKS`.
+
+> **Note:** If you run `fleetctl gitops` from your own computer, like for a local test, skip steps 1 and 2. Instead, set the variables in the same terminal window before you run `fleetctl gitops`:
+>
+> ```bash
+> export FLEET_SECRET_HOMEBREW_FORBIDDEN_FORMULAE="telnet sshpass"
+> export FLEET_SECRET_HOMEBREW_FORBIDDEN_CASKS="discord telegram"
+> ```
+
 2. Pass the secrets to your GitOps workflow:
 
 ```yaml
 env:
   FLEET_SECRET_HOMEBREW_FORBIDDEN_FORMULAE: ${{ secrets.FLEET_SECRET_HOMEBREW_FORBIDDEN_FORMULAE }}
   FLEET_SECRET_HOMEBREW_FORBIDDEN_CASKS: ${{ secrets.FLEET_SECRET_HOMEBREW_FORBIDDEN_CASKS }}
-```
-
-To run `fleetctl gitops` from your own computer instead, set the same variables in your terminal first:
-
-```bash
-export FLEET_SECRET_HOMEBREW_FORBIDDEN_FORMULAE="telnet sshpass"
-export FLEET_SECRET_HOMEBREW_FORBIDDEN_CASKS="discord telegram"
 ```
 
 3. Save the scripts in your GitOps repository and reference them in your fleet's YAML file:
@@ -264,7 +265,7 @@ Check these in order:
 1. Confirm the names in `/etc/homebrew/brew.env` aren't in quotes.
 2. Confirm `/etc/homebrew/brew.env` includes `HOMEBREW_SYSTEM_ENV_TAKES_PRIORITY=1`. Without it, users can unblock packages in their own `~/.homebrew/brew.env`.
 3. Check whether another script or policy automation also writes to the file, which would overwrite your settings.
-4. Admin users can edit or delete the blocking files. The [blocklist policy](#run-automatically-with-policies) puts deleted files back the next time the host checks in. To restore edited files, run `homebrew-forbidden-packages.sh` again.
+4. Admin users can edit or delete the blocking files. The [blocklist policy](https://fleetdm.com/guides/block-homebrew-packages-on-macos#run-automatically-with-policies) puts deleted files back the next time the policy runs. To restore edited files, run `homebrew-forbidden-packages.sh` again.
 
 **A host doesn't block a package you added**
 
@@ -276,7 +277,7 @@ Another installed formula or cask depends on it. Fleet retries the script up to 
 
 **A blocked package is still installed**
 
-Blocking doesn't remove packages that were already installed. Run `homebrew-package-removal.sh`, or set it to [run automatically](#run-automatically-with-policies).
+Blocking doesn't remove packages that were already installed. Run `homebrew-package-removal.sh`, or set it to [run automatically](https://fleetdm.com/guides/block-homebrew-packages-on-macos#run-automatically-with-policies).
 
 **The blocked tool still runs after you remove it**
 

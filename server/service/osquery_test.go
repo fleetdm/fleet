@@ -40,6 +40,7 @@ import (
 	"github.com/fleetdm/fleet/v4/server/live_query/live_query_mock"
 	"github.com/fleetdm/fleet/v4/server/mock"
 	mockresult "github.com/fleetdm/fleet/v4/server/mock/mockresult"
+	"github.com/fleetdm/fleet/v4/server/platform/endpointer"
 	"github.com/fleetdm/fleet/v4/server/ptr"
 	"github.com/fleetdm/fleet/v4/server/pubsub"
 	"github.com/fleetdm/fleet/v4/server/service/async"
@@ -1045,6 +1046,24 @@ func TestSubmitDistributedQueryResultsDecodeBodyDeadlineExceeded(t *testing.T) {
 	require.True(t, errors.As(err, &osqueryErr), "expected OsqueryError wrapping deadline exceeded")
 	require.True(t, osqueryErr.IsClientError(), "deadline exceeded during body read should be a client error")
 	require.Equal(t, http.StatusRequestTimeout, osqueryErr.StatusCode)
+	require.NotContains(t, osqueryErr.Error(), "i/o timeout")
+
+	var logs bytes.Buffer
+	handler := &endpointer.ErrorHandler{Logger: slog.New(slog.NewTextHandler(&logs, nil))}
+	handler.Handle(t.Context(), err)
+	require.Contains(t, logs.String(), `internal="request body read error: `+deadlineErr.Error()+`"`)
+	require.Contains(t, logs.String(), `err="request body read timed out"`)
+}
+
+func TestOsqueryErrorRequestLogKeepsMessage(t *testing.T) {
+	logCtx := &fleetLogging.LoggingContext{}
+	ctx := fleetLogging.NewContext(t.Context(), logCtx)
+	fleetLogging.WithErr(ctx, NewOsqueryError("invalid node key: abc", true))
+
+	var logs bytes.Buffer
+	logCtx.Log(ctx, slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug})))
+	require.Contains(t, logs.String(), `err="invalid node key: abc"`)
+	require.NotContains(t, logs.String(), "internal=")
 }
 
 // errorReader is an io.Reader that returns the given error on Read.
@@ -6780,9 +6799,9 @@ func TestProcessSoftwareForNewlyFailingPoliciesContinuousCooldown(t *testing.T) 
 	installed := fleet.SoftwareInstalled
 	failedInstall := fleet.SoftwareInstallFailed
 
-	setLastInstall := func(status *fleet.SoftwareInstallerStatus, updatedAt time.Time) {
+	setLastInstall := func(status *fleet.SoftwareInstallerStatus, installedAt time.Time) {
 		ds.GetHostLastInstallDataFunc = func(ctx context.Context, hostID, installerID uint) (*fleet.HostLastInstallData, error) {
-			return &fleet.HostLastInstallData{ExecutionID: "prev-exec", Status: status, UpdatedAt: updatedAt}, nil
+			return &fleet.HostLastInstallData{ExecutionID: "prev-exec", Status: status, ExecutionStatus: status, CreatedAt: installedAt, UpdatedAt: installedAt}, nil
 		}
 	}
 
@@ -6824,6 +6843,23 @@ func TestProcessSoftwareForNewlyFailingPoliciesContinuousCooldown(t *testing.T) 
 	}
 	require.NoError(t, svcImpl.processSoftwareForNewlyFailingPolicies(ctx, hostID, nil, "darwin", &orbitKey, "", failing, noNewlyFailing))
 	require.True(t, insertCalled, "install should fire when there is no prior install")
+
+	// Continuous re-fire with a recent successful install that was later marked removed => throttled.
+	insertCalled = false
+	ds.GetHostLastInstallDataFunc = func(ctx context.Context, hostID, installerID uint) (*fleet.HostLastInstallData, error) {
+		return &fleet.HostLastInstallData{ExecutionID: "prev-exec", ExecutionStatus: &installed, CreatedAt: now.Add(-10 * time.Minute), UpdatedAt: now.Add(-1 * time.Minute)}, nil
+	}
+	require.NoError(t, svcImpl.processSoftwareForNewlyFailingPolicies(ctx, hostID, nil, "darwin", &orbitKey, "", failing, noNewlyFailing))
+	require.False(t, insertCalled, "continuous install should be throttled when the recent install was marked removed")
+
+	// Continuous re-fire with a recent successful install of a package that was replaced after it => fires.
+	insertCalled = false
+	setLastInstall(&installed, now.Add(-10*time.Minute))
+	ds.GetSoftwareInstallerMetadataByIDFunc = func(ctx context.Context, id uint) (*fleet.SoftwareInstaller, error) {
+		return &fleet.SoftwareInstaller{InstallerID: installerID, TitleID: &titleID, Platform: "darwin", UploadedAt: now.Add(-5 * time.Minute)}, nil
+	}
+	require.NoError(t, svcImpl.processSoftwareForNewlyFailingPolicies(ctx, hostID, nil, "darwin", &orbitKey, "", failing, noNewlyFailing))
+	require.True(t, insertCalled, "continuous install should fire when the package was replaced after the recent install")
 }
 
 // TestProcessVPPForNewlyFailingPoliciesContinuousCooldown is the VPP analog of

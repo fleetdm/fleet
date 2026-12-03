@@ -143,7 +143,7 @@ Comparison articles use a separate article template that requires additional `<m
   - `introductionTextBlockOne` - The introduction paragraph for the comparison. This is a required meta tag because the article title and introduction text is displayed above the Markdown content of comparison articles.
   - `articleSlugInCategory` - The URL slug of the comparison article after `fleetdm.com/compare`. i.e., If an article has a `articleSlugInCategory` value set to `jamf`, it will be available at `fleetdm.com/compare/jamf` .
 - Optional `<meta>` tags: 
-  - `introductionTextBlockTwo` - A optional second introduction paragraph for the comparison. The contents of this meta tag are added as a separate paragraph to the introduction above the Markdown content.
+  - `introductionTextBlockTwo` - An optional second introduction paragraph for the comparison. The contents of this meta tag are added as a separate paragraph to the introduction above the Markdown content.
 
 
 **Example comparison article meta tag section**

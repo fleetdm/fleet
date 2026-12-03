@@ -6,16 +6,19 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"os"
 	"strings"
 	"testing"
 	"time"
 
 	hostidentity_types "github.com/fleetdm/fleet/v4/ee/pkg/hostidentity/types"
 	activity_api "github.com/fleetdm/fleet/v4/server/activity/api"
+	"github.com/fleetdm/fleet/v4/server/config"
 	"github.com/fleetdm/fleet/v4/server/fleet"
 	microsoft_mdm "github.com/fleetdm/fleet/v4/server/mdm/microsoft"
 	"github.com/fleetdm/fleet/v4/server/mock"
 	mysql_errors "github.com/fleetdm/fleet/v4/server/platform/mysql"
+	"github.com/golang-jwt/jwt/v4"
 	"github.com/stretchr/testify/require"
 )
 
@@ -327,11 +330,14 @@ func (s *enrollOrbitStore) EnrollOrbit(ctx context.Context, opts ...fleet.Datast
 	return s.enrollOrbitFunc(ctx, opts...)
 }
 
-// TestEnrollOrbitWindowsReverseLink covers the reverse-link-by-serial branch of EnrollOrbit: a still-unlinked user-driven Windows
-// MDM enrollment whose device-reported serial matches the enrolling host gets linked (and the Windows enrollment default fleet
-// applied) before the enroll response returns; lookup failures never fail the enrollment.
-func TestEnrollOrbitWindowsReverseLink(t *testing.T) {
-	const testSerial = "SER-123"
+// TestEnrollOrbitWindowsEUATokenLink covers the EUA token branch of EnrollOrbit: the still-unlinked user-driven Windows MDM enrollment
+// whose fleetd install command carried the token gets linked (and the Windows enrollment default fleet applied) before the enroll
+// response returns. No failure on that path fails the enrollment.
+func TestEnrollOrbitWindowsEUATokenLink(t *testing.T) {
+	const (
+		testSerial = "SER-123"
+		deviceID   = "device-1"
+	)
 	defaultTeamID := uint(7)
 
 	hostInfo := fleet.OrbitHostInfo{
@@ -341,7 +347,17 @@ func TestEnrollOrbitWindowsReverseLink(t *testing.T) {
 		Platform:       "windows",
 	}
 
-	newSvc := func(t *testing.T) (fleet.Service, *enrollOrbitStore, *TestServerOpts) {
+	// Signs with the key the service under test validates with.
+	certPEM, err := os.ReadFile("testdata/server.pem")
+	require.NoError(t, err)
+	keyPEM, err := os.ReadFile("testdata/server.key")
+	require.NoError(t, err)
+	signer, err := microsoft_mdm.NewCertManager(nil, certPEM, keyPEM)
+	require.NoError(t, err)
+	token, err := signer.NewEUAToken("user@example.com", deviceID)
+	require.NoError(t, err)
+
+	newSvc := func(t *testing.T, withWSTEP bool, configure ...func(*config.FleetConfig)) (fleet.Service, *enrollOrbitStore, *TestServerOpts) {
 		inner := new(mock.Store)
 		ds := &enrollOrbitStore{
 			Store: inner,
@@ -349,8 +365,16 @@ func TestEnrollOrbitWindowsReverseLink(t *testing.T) {
 				return &fleet.Host{ID: 42, UUID: "host-uuid-1", Platform: "windows"}, nil
 			},
 		}
+		cfg := config.TestConfig()
+		if withWSTEP {
+			cfg.MDM.WindowsWSTEPIdentityCert = "testdata/server.pem"
+			cfg.MDM.WindowsWSTEPIdentityKey = "testdata/server.key"
+		}
+		for _, c := range configure {
+			c(&cfg)
+		}
 		serverOpts := &TestServerOpts{}
-		svc, _ := newTestService(t, ds, nil, nil, serverOpts)
+		svc, _ := newTestServiceWithConfig(t, ds, cfg, nil, nil, serverOpts)
 		inner.VerifyEnrollSecretFunc = func(ctx context.Context, secret string) (*fleet.EnrollSecret, error) {
 			return &fleet.EnrollSecret{Secret: secret}, nil
 		}
@@ -366,8 +390,8 @@ func TestEnrollOrbitWindowsReverseLink(t *testing.T) {
 		inner.ClearEndUserAfterWindowsResetFunc = func(ctx context.Context, opts ...fleet.DatastoreEnrollOrbitOption) (bool, error) {
 			return false, nil
 		}
-		// A reverse-link is the moment an Entra enrollment first has a host, so it is also when its deferred
-		// mdm_enrolled activity gets recorded.
+		// The link is the moment an Entra enrollment first has a host, so it is also when its deferred mdm_enrolled activity gets
+		// recorded.
 		inner.ListHostsLiteByUUIDsFunc = func(ctx context.Context, _ fleet.TeamFilter, uuids []string) ([]*fleet.Host, error) {
 			require.Equal(t, []string{"host-uuid-1"}, uuids)
 			return []*fleet.Host{{ID: 42, UUID: "host-uuid-1", HardwareSerial: testSerial, Hostname: "DESKTOP-1"}}, nil
@@ -382,64 +406,25 @@ func TestEnrollOrbitWindowsReverseLink(t *testing.T) {
 		return svc, ds, serverOpts
 	}
 
-	t.Run("windows mdm not configured: no reverse-link attempted", func(t *testing.T) {
-		svc, ds, _ := newSvc(t)
-		ds.AppConfigFunc = func(ctx context.Context) (*fleet.AppConfig, error) {
-			return &fleet.AppConfig{}, nil
-		}
-
-		nodeKey, err := svc.EnrollOrbit(t.Context(), hostInfo, "secret", "")
-		require.NoError(t, err)
-		require.NotEmpty(t, nodeKey)
-		require.False(t, ds.MDMWindowsGetUnlinkedEnrolledDeviceWithHardwareSerialFuncInvoked)
-	})
-
-	t.Run("no unlinked enrollment: enrollment succeeds without linking", func(t *testing.T) {
-		svc, ds, _ := newSvc(t)
-		ds.MDMWindowsGetUnlinkedEnrolledDeviceWithHardwareSerialFunc = func(ctx context.Context, serial string) (*fleet.MDMWindowsEnrolledDevice, error) {
-			require.Equal(t, testSerial, serial)
-			return nil, newNotFoundError()
-		}
-
-		nodeKey, err := svc.EnrollOrbit(t.Context(), hostInfo, "secret", "")
-		require.NoError(t, err)
-		require.NotEmpty(t, nodeKey)
-		require.True(t, ds.enrollOrbitInvoked)
-		require.True(t, ds.MDMWindowsGetUnlinkedEnrolledDeviceWithHardwareSerialFuncInvoked)
-		require.False(t, ds.UpdateMDMWindowsEnrollmentsHostUUIDFuncInvoked)
-	})
-
-	t.Run("lookup error is non-fatal", func(t *testing.T) {
-		svc, ds, _ := newSvc(t)
-		ds.MDMWindowsGetUnlinkedEnrolledDeviceWithHardwareSerialFunc = func(ctx context.Context, serial string) (*fleet.MDMWindowsEnrolledDevice, error) {
-			return nil, errors.New("db unavailable")
-		}
-
-		nodeKey, err := svc.EnrollOrbit(t.Context(), hostInfo, "secret", "")
-		require.NoError(t, err, "a failed reverse-link lookup must not fail enrollment")
-		require.NotEmpty(t, nodeKey)
-		require.False(t, ds.UpdateMDMWindowsEnrollmentsHostUUIDFuncInvoked)
-	})
-
-	t.Run("unlinked enrollment found: linked and default fleet assigned before returning", func(t *testing.T) {
-		svc, ds, serverOpts := newSvc(t)
+	// expectLink sets up a successful link of the enrollment for deviceID with the given host_uuid.
+	expectLink := func(t *testing.T, ds *enrollOrbitStore, enrollmentHostUUID string) *fleet.MDMWindowsEnrolledDevice {
 		device := &fleet.MDMWindowsEnrolledDevice{
 			ID:              1,
-			MDMDeviceID:     "device-1",
+			MDMDeviceID:     deviceID,
+			MDMHardwareID:   "hardware-1",
 			MDMEnrollUserID: "user@example.com", // valid UPN: user-driven enrollment
+			HostUUID:        enrollmentHostUUID,
 			CreatedAt:       time.Now().UTC().Add(-2 * time.Minute),
 		}
-		ds.MDMWindowsGetUnlinkedEnrolledDeviceWithHardwareSerialFunc = func(ctx context.Context, serial string) (*fleet.MDMWindowsEnrolledDevice, error) {
+		ds.MDMWindowsGetEnrolledDeviceWithDeviceIDFunc = func(ctx context.Context, id string) (*fleet.MDMWindowsEnrolledDevice, error) {
+			require.Equal(t, deviceID, id)
 			return device, nil
 		}
 		ds.MDMWindowsClearDeletedHostTeamFunc = func(ctx context.Context, mdmDeviceID string) error { return nil }
-		ds.UpdateMDMWindowsEnrollmentsHostUUIDFunc = func(ctx context.Context, hostUUID string, deviceID string) (bool, error) {
+		ds.UpdateMDMWindowsEnrollmentsHostUUIDFunc = func(ctx context.Context, _ uint, hostUUID string, id string) (bool, error) {
 			require.Equal(t, "host-uuid-1", hostUUID)
-			require.Equal(t, "device-1", deviceID)
+			require.Equal(t, deviceID, id)
 			return true, nil
-		}
-		ds.MDMWindowsGetEnrolledDeviceWithDeviceIDFunc = func(ctx context.Context, deviceID string) (*fleet.MDMWindowsEnrolledDevice, error) {
-			return device, nil
 		}
 		ds.GetWindowsEnrollmentDefaultFleetFunc = func(ctx context.Context) (*uint, string, error) {
 			return &defaultTeamID, "Workstations", nil
@@ -447,10 +432,9 @@ func TestEnrollOrbitWindowsReverseLink(t *testing.T) {
 		ds.HostLiteByIDFunc = func(ctx context.Context, id uint) (*fleet.HostLite, error) {
 			return &fleet.HostLite{ID: id, CreatedAt: time.Now().UTC()}, nil
 		}
-		var assignedTeamID *uint
 		ds.AddHostsToTeamFunc = func(ctx context.Context, params *fleet.AddHostsToTeamParams) error {
-			assignedTeamID = params.TeamID
 			require.Equal(t, []uint{42}, params.HostIDs)
+			require.Equal(t, defaultTeamID, *params.TeamID)
 			return nil
 		}
 		ds.BulkSetPendingMDMHostProfilesFunc = func(ctx context.Context, hostIDs []uint, teamIDs []uint, profileUUIDs []string, hostUUIDs []string) (fleet.MDMProfilesUpdates, error) {
@@ -469,7 +453,24 @@ func TestEnrollOrbitWindowsReverseLink(t *testing.T) {
 			require.EqualValues(t, 1, enrollmentID)
 			return nil
 		}
+		return device
+	}
 
+	// agentEnrolledBefore makes the enrolling host one that orbit or osquery had already enrolled as.
+	agentEnrolledBefore := func(ds *enrollOrbitStore) {
+		ds.enrollOrbitFunc = func(ctx context.Context, opts ...fleet.DatastoreEnrollOrbitOption) (*fleet.Host, error) {
+			var cfg fleet.DatastoreEnrollOrbitConfig
+			for _, opt := range opts {
+				opt(&cfg)
+			}
+			*cfg.AgentEnrolledBefore = true
+			return &fleet.Host{ID: 42, UUID: "host-uuid-1", Platform: "windows"}, nil
+		}
+	}
+
+	t.Run("unlinked enrollment named by the token: linked and default fleet assigned before returning", func(t *testing.T) {
+		svc, ds, serverOpts := newSvc(t, true)
+		expectLink(t, ds, "")
 		var enrolledActivity *fleet.ActivityTypeMDMEnrolled
 		serverOpts.ActivityMock.NewActivityFunc = func(_ context.Context, _ *activity_api.User, act activity_api.ActivityDetails) error {
 			if a, ok := act.(*fleet.ActivityTypeMDMEnrolled); ok {
@@ -478,17 +479,15 @@ func TestEnrollOrbitWindowsReverseLink(t *testing.T) {
 			return nil
 		}
 
-		nodeKey, err := svc.EnrollOrbit(t.Context(), hostInfo, "secret", "")
+		nodeKey, err := svc.EnrollOrbit(t.Context(), hostInfo, "secret", token)
 		require.NoError(t, err)
 		require.NotEmpty(t, nodeKey)
 		require.True(t, ds.UpdateMDMWindowsEnrollmentsHostUUIDFuncInvoked)
 		require.True(t, ds.DeleteUnusedWindowsMDMOneTimeEnrollSecretsFuncInvoked, "orbit enrolling proves fleetd runs on the device")
 		require.True(t, ds.AddHostsToTeamFuncInvoked, "default fleet must be assigned before EnrollOrbit returns")
-		require.NotNil(t, assignedTeamID)
-		require.Equal(t, defaultTeamID, *assignedTeamID)
 
-		// The enrollment had no host when it was created, so this is where its mdm_enrolled activity is recorded, now
-		// carrying the host id and serial the Entra enrollment could not know.
+		// The enrollment had no host when it was created, so this is where its mdm_enrolled activity is recorded, now carrying the
+		// host id and serial the Entra enrollment could not know.
 		require.True(t, ds.MDMWindowsClaimEnrolledActivityFuncInvoked)
 		require.NotNil(t, enrolledActivity, "expected the deferred mdm_enrolled activity")
 		require.Equal(t, uint(42), enrolledActivity.HostID)
@@ -497,155 +496,249 @@ func TestEnrollOrbitWindowsReverseLink(t *testing.T) {
 		require.Equal(t, fleet.MDMPlatformMicrosoft, enrolledActivity.MDMPlatform)
 	})
 
-	t.Run("unlinked enrollment claims a host held by other hardware: refused", func(t *testing.T) {
-		svc, ds, _ := newSvc(t)
-		// The serial on the unlinked enrollment was asserted by that device over OMA-DM. If the host it names already
-		// belongs to different hardware, this reverse-link must not hand the host over.
-		ds.MDMWindowsGetUnlinkedEnrolledDeviceWithHardwareSerialFunc = func(ctx context.Context, serial string) (*fleet.MDMWindowsEnrolledDevice, error) {
-			return &fleet.MDMWindowsEnrolledDevice{
-				ID: 1, MDMDeviceID: "device-1", MDMHardwareID: "claimant-hardware-id", MDMEnrollUserID: "user@example.com",
-			}, nil
-		}
-		ds.MDMWindowsConflictingEnrollmentHardwareIDFunc = func(ctx context.Context, hostUUID, mdmHardwareID string) (bool, string, error) {
-			require.Equal(t, "host-uuid-1", hostUUID)
-			require.Equal(t, "claimant-hardware-id", mdmHardwareID)
-			return true, "incumbent-hardware-id", nil
-		}
+	t.Run("enrollment already on this host's UUID in another case: linked", func(t *testing.T) {
+		svc, ds, _ := newSvc(t, true)
+		expectLink(t, ds, "HOST-UUID-1")
+		agentEnrolledBefore(ds) // a re-enrollment of the same host
 
-		nodeKey, err := svc.EnrollOrbit(t.Context(), hostInfo, "secret", "")
-		require.NoError(t, err, "orbit enrollment itself must still succeed; only the reverse-link is refused")
-		require.NotEmpty(t, nodeKey)
-		require.True(t, ds.MDMWindowsConflictingEnrollmentHardwareIDFuncInvoked)
-		require.False(t, ds.UpdateMDMWindowsEnrollmentsHostUUIDFuncInvoked, "the host must not be relinked to the claimant")
-		require.False(t, ds.AddHostsToTeamFuncInvoked, "a refused link must not carry the default fleet with it")
+		_, err := svc.EnrollOrbit(t.Context(), hostInfo, "secret", token)
+		require.NoError(t, err)
+		require.True(t, ds.UpdateMDMWindowsEnrollmentsHostUUIDFuncInvoked)
 	})
 
-	const autopilotDeviceID = "efdb13f9-44d6-4f99-a93f-08833fccef82"
-	autopilotHostInfo := hostInfo
-	autopilotHostInfo.AutopilotDeviceID = strings.ToUpper(autopilotDeviceID)
+	expiredToken := func(t *testing.T) string {
+		claims := jwt.MapClaims{"upn": "user@example.com", "device_id": deviceID, "sub": "EUAToken",
+			"exp": time.Now().Add(-time.Minute).Unix(), "iat": time.Now().Add(-61 * time.Minute).Unix()}
+		key, err := jwt.ParseRSAPrivateKeyFromPEM(keyPEM)
+		require.NoError(t, err)
+		signed, err := jwt.NewWithClaims(jwt.SigningMethodRS256, claims).SignedString(key)
+		require.NoError(t, err)
+		return signed
+	}
+	otherSigner := newTestServiceWithWSTEP(t, new(mock.Store)).wstepCertManager
+	otherKeyToken, err := otherSigner.NewEUAToken("user@example.com", deviceID)
+	require.NoError(t, err)
 
-	ownsAutopilotRecord := func(ds *enrollOrbitStore, hostID uint) {
-		ds.HostIDByAutopilotDeviceIDFunc = func(ctx context.Context, id string) (uint, error) {
-			require.Equal(t, autopilotDeviceID, id)
-			return hostID, nil
-		}
+	// fleetd keeps the token it was installed with and sends it on every enrollment, so an expired token or one from another server
+	// is routine.
+	for _, tc := range []struct {
+		name      string
+		token     string
+		withWSTEP bool
+	}{
+		{"no token", "", true},
+		{"expired token", expiredToken(t), true},
+		{"token signed by another key", otherKeyToken, true},
+		{"malformed token", "not-a-jwt", true},
+		{"no WSTEP identity to validate with", token, false},
+	} {
+		t.Run(tc.name+": enrollment succeeds without linking", func(t *testing.T) {
+			svc, ds, _ := newSvc(t, tc.withWSTEP)
+			expectLink(t, ds, "")
+
+			nodeKey, err := svc.EnrollOrbit(t.Context(), hostInfo, "secret", tc.token)
+			require.NoError(t, err)
+			require.NotEmpty(t, nodeKey)
+			require.True(t, ds.enrollOrbitInvoked)
+			require.False(t, ds.MDMWindowsGetEnrolledDeviceWithDeviceIDFuncInvoked)
+			require.False(t, ds.UpdateMDMWindowsEnrollmentsHostUUIDFuncInvoked)
+		})
 	}
 
-	t.Run("the Autopilot device ID is tried before the serial", func(t *testing.T) {
-		svc, ds, _ := newSvc(t)
-		ownsAutopilotRecord(ds, 42)
-		ds.MDMWindowsGetUnlinkedEnrolledDeviceWithZTDRegistrationIDFunc = func(ctx context.Context, ztdRegistrationID string) (*fleet.MDMWindowsEnrolledDevice, error) {
-			require.Equal(t, autopilotDeviceID, ztdRegistrationID, "the device ID is normalized before it is looked up")
-			return &fleet.MDMWindowsEnrolledDevice{ID: 1, MDMDeviceID: "device-1", MDMHardwareID: "autopilot-hardware-id"}, nil
-		}
-		// Refuse the link so the test stops at the conflict check, which shows which enrollment was picked.
-		ds.MDMWindowsConflictingEnrollmentHardwareIDFunc = func(ctx context.Context, hostUUID, mdmHardwareID string) (bool, string, error) {
-			require.Equal(t, "autopilot-hardware-id", mdmHardwareID)
-			return true, "incumbent-hardware-id", nil
+	t.Run("windows mdm not configured: no link attempted", func(t *testing.T) {
+		svc, ds, _ := newSvc(t, true)
+		ds.AppConfigFunc = func(ctx context.Context) (*fleet.AppConfig, error) {
+			return &fleet.AppConfig{}, nil
 		}
 
-		_, err := svc.EnrollOrbit(t.Context(), autopilotHostInfo, "secret", "")
+		nodeKey, err := svc.EnrollOrbit(t.Context(), hostInfo, "secret", token)
 		require.NoError(t, err)
-		require.True(t, ds.MDMWindowsConflictingEnrollmentHardwareIDFuncInvoked)
-		require.False(t, ds.MDMWindowsGetUnlinkedEnrolledDeviceWithHardwareSerialFuncInvoked,
-			"a refused Autopilot match must not fall through to a weaker identifier")
+		require.NotEmpty(t, nodeKey)
+		require.False(t, ds.MDMWindowsGetEnrolledDeviceWithDeviceIDFuncInvoked)
 	})
 
-	// Only "not found" moves on to the serial. An error leaves the link to the next MDM session rather than guess.
+	t.Run("non-Windows host with a token: no link attempted", func(t *testing.T) {
+		svc, ds, _ := newSvc(t, true)
+		expectLink(t, ds, "")
+		ds.enrollOrbitFunc = func(ctx context.Context, opts ...fleet.DatastoreEnrollOrbitOption) (*fleet.Host, error) {
+			return &fleet.Host{ID: 42, UUID: "host-uuid-1", Platform: "ubuntu"}, nil
+		}
+
+		nodeKey, err := svc.EnrollOrbit(t.Context(), hostInfo, "secret", token)
+		require.NoError(t, err)
+		require.NotEmpty(t, nodeKey)
+		require.False(t, ds.MDMWindowsGetEnrolledDeviceWithDeviceIDFuncInvoked)
+		require.False(t, ds.UpdateMDMWindowsEnrollmentsHostUUIDFuncInvoked)
+	})
+
 	for _, tc := range []struct {
-		name           string
-		lookupErr      error
-		triesTheSerial bool
+		name      string
+		lookupErr error
 	}{
-		{"no enrollment carries the Autopilot device ID: falls back to the serial", newNotFoundError(), true},
-		{"Autopilot device ID lookup error: stops", errors.New("db unavailable"), false},
+		{"enrollment gone", newNotFoundError()},
+		{"lookup error", errors.New("db unavailable")},
 	} {
-		t.Run(tc.name, func(t *testing.T) {
-			svc, ds, _ := newSvc(t)
-			ownsAutopilotRecord(ds, 42)
-			ds.MDMWindowsGetUnlinkedEnrolledDeviceWithZTDRegistrationIDFunc = func(ctx context.Context, ztdRegistrationID string) (*fleet.MDMWindowsEnrolledDevice, error) {
+		t.Run(tc.name+": enrollment succeeds without linking", func(t *testing.T) {
+			svc, ds, _ := newSvc(t, true)
+			ds.MDMWindowsGetEnrolledDeviceWithDeviceIDFunc = func(ctx context.Context, id string) (*fleet.MDMWindowsEnrolledDevice, error) {
 				return nil, tc.lookupErr
 			}
-			ds.MDMWindowsGetUnlinkedEnrolledDeviceWithHardwareSerialFunc = func(ctx context.Context, serial string) (*fleet.MDMWindowsEnrolledDevice, error) {
-				require.Equal(t, testSerial, serial)
-				return nil, newNotFoundError()
-			}
 
-			_, err := svc.EnrollOrbit(t.Context(), autopilotHostInfo, "secret", "")
-			require.NoError(t, err, "a failed reverse link never fails the enrollment")
-			require.True(t, ds.MDMWindowsGetUnlinkedEnrolledDeviceWithZTDRegistrationIDFuncInvoked)
-			require.Equal(t, tc.triesTheSerial, ds.MDMWindowsGetUnlinkedEnrolledDeviceWithHardwareSerialFuncInvoked)
+			nodeKey, err := svc.EnrollOrbit(t.Context(), hostInfo, "secret", token)
+			require.NoError(t, err)
+			require.NotEmpty(t, nodeKey)
+			require.True(t, ds.MDMWindowsGetEnrolledDeviceWithDeviceIDFuncInvoked)
+			require.False(t, ds.UpdateMDMWindowsEnrollmentsHostUUIDFuncInvoked)
 		})
 	}
 
-	t.Run("an error checking who owns the Autopilot record stops the reverse link", func(t *testing.T) {
-		svc, ds, _ := newSvc(t)
-		ds.HostIDByAutopilotDeviceIDFunc = func(ctx context.Context, id string) (uint, error) {
-			return 0, errors.New("db unavailable")
-		}
+	t.Run("enrollment linked to another host: not moved", func(t *testing.T) {
+		svc, ds, _ := newSvc(t, true)
+		expectLink(t, ds, "other-host-uuid")
 
-		_, err := svc.EnrollOrbit(t.Context(), autopilotHostInfo, "secret", "")
+		_, err := svc.EnrollOrbit(t.Context(), hostInfo, "secret", token)
 		require.NoError(t, err)
-		require.False(t, ds.MDMWindowsGetUnlinkedEnrolledDeviceWithZTDRegistrationIDFuncInvoked)
-		require.False(t, ds.MDMWindowsGetUnlinkedEnrolledDeviceWithHardwareSerialFuncInvoked)
+		require.True(t, ds.MDMWindowsGetEnrolledDeviceWithDeviceIDFuncInvoked)
+		require.False(t, ds.UpdateMDMWindowsEnrollmentsHostUUIDFuncInvoked)
+		require.False(t, ds.AddHostsToTeamFuncInvoked)
 	})
 
-	// Another host owning the record means the ID is another device's. No record yet means nothing contradicts the ID, which then
-	// carries the same device-asserted trust as the serial.
+	t.Run("unlinked enrollment and a host an agent already enrolled as: not linked", func(t *testing.T) {
+		svc, ds, _ := newSvc(t, true)
+		expectLink(t, ds, "")
+		agentEnrolledBefore(ds)
+
+		nodeKey, err := svc.EnrollOrbit(t.Context(), hostInfo, "secret", token)
+		require.NoError(t, err)
+		require.NotEmpty(t, nodeKey)
+		require.True(t, ds.MDMWindowsGetEnrolledDeviceWithDeviceIDFuncInvoked)
+		require.False(t, ds.UpdateMDMWindowsEnrollmentsHostUUIDFuncInvoked)
+	})
+
 	for _, tc := range []struct {
-		name        string
-		owner       func(ctx context.Context, id string) (uint, error)
-		triesTheZTD bool
+		name       string
+		reported   string
+		hostSerial string
+		wantLinked bool
 	}{
-		{"an Autopilot device ID whose record another host owns is not used", func(ctx context.Context, id string) (uint, error) { return 7, nil }, false},
-		{"an Autopilot device ID with no record yet is used", func(ctx context.Context, id string) (uint, error) { return 0, newNotFoundError() }, true},
+		{"device reported another serial over MDM: not linked", "SER-OTHER", testSerial, false},
+		{"device reported the same serial in another case: linked", strings.ToLower(testSerial), testSerial, true},
+		{"host reports a placeholder serial: linked", "SER-REAL", "Default string", true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			svc, ds, _ := newSvc(t)
-			ds.HostIDByAutopilotDeviceIDFunc = tc.owner
-			ds.MDMWindowsGetUnlinkedEnrolledDeviceWithZTDRegistrationIDFunc = func(ctx context.Context, ztdRegistrationID string) (*fleet.MDMWindowsEnrolledDevice, error) {
-				return nil, newNotFoundError()
-			}
-			ds.MDMWindowsGetUnlinkedEnrolledDeviceWithHardwareSerialFunc = func(ctx context.Context, serial string) (*fleet.MDMWindowsEnrolledDevice, error) {
-				return nil, newNotFoundError()
-			}
+			svc, ds, _ := newSvc(t, true)
+			device := expectLink(t, ds, "")
+			device.HardwareSerial = &tc.reported
 
-			_, err := svc.EnrollOrbit(t.Context(), autopilotHostInfo, "secret", "")
+			enrolling := hostInfo
+			enrolling.HardwareSerial = tc.hostSerial
+			_, err := svc.EnrollOrbit(t.Context(), enrolling, "secret", token)
 			require.NoError(t, err)
-			require.Equal(t, tc.triesTheZTD, ds.MDMWindowsGetUnlinkedEnrolledDeviceWithZTDRegistrationIDFuncInvoked)
-			require.True(t, ds.MDMWindowsGetUnlinkedEnrolledDeviceWithHardwareSerialFuncInvoked)
+			require.Equal(t, tc.wantLinked, ds.UpdateMDMWindowsEnrollmentsHostUUIDFuncInvoked)
 		})
 	}
 
-	t.Run("an enrollment whose device reported a different serial is not linked", func(t *testing.T) {
-		svc, ds, _ := newSvc(t)
-		ownsAutopilotRecord(ds, 42)
-		otherSerial := "SER-OTHER"
-		ds.MDMWindowsGetUnlinkedEnrolledDeviceWithZTDRegistrationIDFunc = func(ctx context.Context, ztdRegistrationID string) (*fleet.MDMWindowsEnrolledDevice, error) {
-			return &fleet.MDMWindowsEnrolledDevice{ID: 1, MDMDeviceID: "device-1", MDMHardwareID: "other-hardware-id", HardwareSerial: &otherSerial}, nil
-		}
-		ds.MDMWindowsGetUnlinkedEnrolledDeviceWithHardwareSerialFunc = func(ctx context.Context, serial string) (*fleet.MDMWindowsEnrolledDevice, error) {
+	t.Run("one-time enroll secrets on: a shared secret with the token doesn't link", func(t *testing.T) {
+		svc, ds, _ := newSvc(t, true, func(c *config.FleetConfig) { c.MDM.WindowsOneTimeEnrollSecrets = true })
+		expectLink(t, ds, "")
+		ds.GetHostOneTimeEnrollSecretFunc = func(ctx context.Context, secret string) (*fleet.HostOneTimeEnrollSecret, error) {
 			return nil, newNotFoundError()
 		}
 
-		_, err := svc.EnrollOrbit(t.Context(), autopilotHostInfo, "secret", "")
+		nodeKey, err := svc.EnrollOrbit(t.Context(), hostInfo, "secret", token)
 		require.NoError(t, err)
-		require.False(t, ds.MDMWindowsConflictingEnrollmentHardwareIDFuncInvoked, "the mismatched enrollment is skipped before any link attempt")
-		require.False(t, ds.MDMWindowsGetUnlinkedEnrolledDeviceWithHardwareSerialFuncInvoked,
-			"identifiers that already disagree must not go on to link whatever enrollment carries the serial")
+		require.NotEmpty(t, nodeKey)
+		require.False(t, ds.MDMWindowsGetEnrolledDeviceWithDeviceIDFuncInvoked)
+		require.False(t, ds.UpdateMDMWindowsEnrollmentsHostUUIDFuncInvoked)
 	})
 
-	t.Run("a placeholder serial is never used to find an enrollment", func(t *testing.T) {
-		svc, ds, _ := newSvc(t)
-		placeholderHostInfo := hostInfo
-		placeholderHostInfo.HardwareSerial = "Default string"
+	for _, tc := range []struct {
+		name       string
+		enrollUser string
+		wantLinked bool
+	}{
+		{"newest enrollment with the token's device ID belongs to another user: not linked", "someone-else@example.com", false},
+		{"enrollment's user is the token's in another case: linked", "User@Example.COM", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			svc, ds, _ := newSvc(t, true)
+			device := expectLink(t, ds, "")
+			device.MDMEnrollUserID = tc.enrollUser
 
-		_, err := svc.EnrollOrbit(t.Context(), placeholderHostInfo, "secret", "")
-		require.NoError(t, err)
-		require.False(t, ds.MDMWindowsGetUnlinkedEnrolledDeviceWithHardwareSerialFuncInvoked)
+			_, err := svc.EnrollOrbit(t.Context(), hostInfo, "secret", token)
+			require.NoError(t, err)
+			require.True(t, ds.MDMWindowsGetEnrolledDeviceWithDeviceIDFuncInvoked)
+			require.Equal(t, tc.wantLinked, ds.UpdateMDMWindowsEnrollmentsHostUUIDFuncInvoked)
+		})
+	}
+
+	for _, tc := range []struct {
+		name                string
+		idpStored           bool
+		agentEnrolledBefore bool
+		oneTimeSecrets      bool
+		wantLinked          bool
+	}{
+		{name: "an IdP account already stored: linked from the token", idpStored: true, wantLinked: true},
+		{name: "the token signing in the end user of a new host: linked", wantLinked: true},
+		{name: "the token signing in the end user of a host an agent already enrolled as: not linked", agentEnrolledBefore: true},
+		{name: "one-time enroll secrets on and a shared secret: not linked", oneTimeSecrets: true},
+	} {
+		t.Run("end user authentication required with "+tc.name, func(t *testing.T) {
+			svc, ds, _ := newSvc(t, true, func(c *config.FleetConfig) { c.MDM.WindowsOneTimeEnrollSecrets = tc.oneTimeSecrets })
+			expectLink(t, ds, "")
+			if tc.agentEnrolledBefore {
+				agentEnrolledBefore(ds)
+			}
+			ds.AppConfigFunc = func(ctx context.Context) (*fleet.AppConfig, error) {
+				cfg := &fleet.AppConfig{}
+				cfg.MDM.WindowsEnabledAndConfigured = true
+				cfg.MDM.MacOSSetup.EnableEndUserAuthentication = true
+				return cfg, nil
+			}
+			// With the account stored by the setup experience sign-in, the end user authentication branch does not read the
+			// token.
+			ds.GetMDMIdPAccountByHostUUIDFunc = func(ctx context.Context, hostUUID string) (*fleet.MDMIdPAccount, error) {
+				if tc.idpStored {
+					return &fleet.MDMIdPAccount{UUID: "idp-account-1", Email: "user@example.com"}, nil
+				}
+				return nil, nil
+			}
+			ds.GetMDMIdPAccountByEmailFunc = func(ctx context.Context, email string) (*fleet.MDMIdPAccount, error) {
+				return &fleet.MDMIdPAccount{UUID: "idp-account-1", Email: email}, nil
+			}
+			ds.AssociateHostMDMIdPAccountFunc = func(ctx context.Context, hostUUID, acctUUID string) (string, error) {
+				return acctUUID, nil
+			}
+			ds.GetHostOneTimeEnrollSecretFunc = func(ctx context.Context, secret string) (*fleet.HostOneTimeEnrollSecret, error) {
+				return nil, newNotFoundError()
+			}
+
+			_, err := svc.EnrollOrbit(t.Context(), hostInfo, "secret", token)
+			require.NoError(t, err)
+			require.Equal(t, !tc.idpStored, ds.GetMDMIdPAccountByEmailFuncInvoked)
+			require.Equal(t, tc.wantLinked, ds.UpdateMDMWindowsEnrollmentsHostUUIDFuncInvoked)
+		})
+	}
+
+	t.Run("host held by an enrollment from other hardware: refused", func(t *testing.T) {
+		svc, ds, _ := newSvc(t, true)
+		expectLink(t, ds, "")
+		ds.MDMWindowsConflictingEnrollmentHardwareIDFunc = func(ctx context.Context, hostUUID, mdmHardwareID string) (bool, string, error) {
+			require.Equal(t, "host-uuid-1", hostUUID)
+			require.Equal(t, "hardware-1", mdmHardwareID)
+			return true, "incumbent-hardware-id", nil
+		}
+
+		nodeKey, err := svc.EnrollOrbit(t.Context(), hostInfo, "secret", token)
+		require.NoError(t, err, "orbit enrollment itself must still succeed; only the link is refused")
+		require.NotEmpty(t, nodeKey)
+		require.False(t, ds.UpdateMDMWindowsEnrollmentsHostUUIDFuncInvoked)
+		require.False(t, ds.AddHostsToTeamFuncInvoked, "a refused link must not carry the default fleet with it")
 	})
 
 	// A usable Autopilot device ID reaches the datastore normalized; anything else is dropped without failing the enrollment.
+	const autopilotDeviceID = "efdb13f9-44d6-4f99-a93f-08833fccef82"
 	for _, tc := range []struct {
 		name     string
 		platform string
@@ -657,8 +750,8 @@ func TestEnrollOrbitWindowsReverseLink(t *testing.T) {
 		{"a non-windows platform is dropped", "darwin", autopilotDeviceID, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			svc, ds, _ := newSvc(t)
-			// Without Windows MDM there is no reverse link, so only the matching input is under test.
+			svc, ds, _ := newSvc(t, true)
+			// Without Windows MDM there is no link, so only the matching input is under test.
 			ds.AppConfigFunc = func(ctx context.Context) (*fleet.AppConfig, error) { return &fleet.AppConfig{}, nil }
 			var received fleet.DatastoreEnrollOrbitConfig
 			ds.enrollOrbitFunc = func(ctx context.Context, opts ...fleet.DatastoreEnrollOrbitOption) (*fleet.Host, error) {

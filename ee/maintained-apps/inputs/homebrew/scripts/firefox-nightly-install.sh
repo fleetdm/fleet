@@ -14,6 +14,28 @@ app_process_running() {
   return 1
 }
 
+attach_dmg() {
+  local major minor
+  IFS=. read -r major minor _ <<< "$(sw_vers -productVersion)"
+  if [[ "$major" -gt 27 || ( "$major" -eq 27 && "$minor" -ge 2 ) ]]; then
+    { yes || true; } | diskutil image attach --plist --readOnly --mountOptions nobrowse --mountPoint "$2" "$1"
+  else
+    { yes || true; } | hdiutil attach -plist -nobrowse -readonly -mountpoint "$2" "$1"
+  fi
+}
+
+detach_dmg() {
+  local mount_point="$1" disk major minor
+  IFS=. read -r major minor _ <<< "$(sw_vers -productVersion)"
+  if [[ "$major" -gt 27 || ( "$major" -eq 27 && "$minor" -ge 2 ) ]]; then
+    disk=$(diskutil info -plist "$mount_point" 2>/dev/null | plutil -extract ParentWholeDisk raw -o - - 2>/dev/null) || disk=""
+    diskutil eject "$mount_point" || { sleep 2; diskutil eject "$mount_point"; } ||
+      { [[ "$disk" =~ ^disk[0-9]+$ ]] && diskutil unmount force "$mount_point" && diskutil eject "$disk"; } || true
+  else
+    hdiutil detach "$mount_point" || { sleep 2; hdiutil detach "$mount_point"; } || hdiutil detach -force "$mount_point" || true
+  fi
+}
+
 app_pids() {
   local bundle_id="$1" uid out pid puid exe
   uid=$(id -u "$2") || return 1
@@ -216,26 +238,26 @@ restore_firefox_session_once() {
 
 
 MOUNT_POINT=$(mktemp -d /tmp/dmg_mount_XXXXXX)
-yes | hdiutil attach -plist -nobrowse -readonly -mountpoint "$MOUNT_POINT" "$INSTALLER_PATH" || exit 1
-if ! sudo cp -R "$MOUNT_POINT"/* "$TMPDIR"; then
-	hdiutil detach "$MOUNT_POINT" || { sleep 2; hdiutil detach "$MOUNT_POINT"; } || hdiutil detach -force "$MOUNT_POINT" || true
+attach_dmg "$INSTALLER_PATH" "$MOUNT_POINT" || exit 1
+if ! cp -R "$MOUNT_POINT"/* "$TMPDIR"; then
+	detach_dmg "$MOUNT_POINT"
 	exit 1
 fi
-hdiutil detach "$MOUNT_POINT" || { sleep 2; hdiutil detach "$MOUNT_POINT"; } || hdiutil detach -force "$MOUNT_POINT" || true
+detach_dmg "$MOUNT_POINT"
 FIREFOX_PROFILES=$(firefox_profiles_in_use 'org.mozilla.nightly')
 quit_and_track_application 'org.mozilla.nightly' || exit 1
 restore_firefox_session_once 'org.mozilla.nightly' "$FIREFOX_PROFILES"
 if [ -d "$APPDIR/Firefox Nightly.app" ]; then
-	sudo mv "$APPDIR/Firefox Nightly.app" "$TMPDIR/Firefox Nightly.app.bkp" || exit $?
+	mv "$APPDIR/Firefox Nightly.app" "$TMPDIR/Firefox Nightly.app.bkp" || exit $?
 fi
-if ! sudo cp -R "$TMPDIR/Firefox Nightly.app" "$APPDIR"; then
-	sudo rm -rf "$APPDIR/Firefox Nightly.app"
+if ! cp -R "$TMPDIR/Firefox Nightly.app" "$APPDIR"; then
+	rm -rf "$APPDIR/Firefox Nightly.app"
 	if [ -d "$TMPDIR/Firefox Nightly.app.bkp" ]; then
-		sudo mv "$TMPDIR/Firefox Nightly.app.bkp" "$APPDIR/Firefox Nightly.app"
+		mv "$TMPDIR/Firefox Nightly.app.bkp" "$APPDIR/Firefox Nightly.app"
 	fi
 	exit 1
 fi
-if ! sudo chown -R root:admin "$APPDIR/Firefox Nightly.app" || ! sudo chmod -R a+rX,a-st,ug+w,o-w "$APPDIR/Firefox Nightly.app"; then
+if ! chown -R root:admin "$APPDIR/Firefox Nightly.app" || ! chmod -R a+rX,a-st,ug+w,o-w "$APPDIR/Firefox Nightly.app"; then
 	echo "Failed to set ownership and permissions on Firefox Nightly.app; Firefox will prompt for its helper tool before it can update."
 fi
 

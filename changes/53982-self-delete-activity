@@ -1,0 +1,1 @@
+- Fixed deleting your own user returning an error and not recording a "deleted user" activity, even though the user was deleted.

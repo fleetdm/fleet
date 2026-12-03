@@ -945,11 +945,6 @@ func (v VulnerabilitiesConfig) IsDisabledByInstanceCheck() bool {
 	return v.CurrentInstanceChecks == "no" || v.CurrentInstanceChecks == "0"
 }
 
-// UpgradesConfig defines configs related to fleet server upgrades.
-type UpgradesConfig struct {
-	AllowMissingMigrations bool `json:"allow_missing_migrations" yaml:"allow_missing_migrations"`
-}
-
 type SentryConfig struct {
 	Dsn string `json:"dsn"`
 }
@@ -1015,7 +1010,6 @@ type FleetConfig struct {
 	Splunk                     SplunkConfig
 	License                    LicenseConfig
 	Vulnerabilities            VulnerabilitiesConfig
-	Upgrades                   UpgradesConfig
 	Sentry                     SentryConfig
 	GeoIP                      GeoIPConfig
 	Prometheus                 PrometheusConfig
@@ -2230,10 +2224,6 @@ func (man Manager) addConfigs() {
 		"Maximum number of concurrent database queries to use for processing vulnerabilities.",
 	)
 
-	// Upgrades
-	man.addConfigBool("upgrades.allow_missing_migrations", false,
-		"Allow serve to run even if migrations are missing.")
-
 	// Sentry
 	man.addConfigString("sentry.dsn", "", "DSN for Sentry")
 
@@ -2380,6 +2370,10 @@ func (man Manager) addConfigs() {
 	for _, e := range removednames.Filter(removednames.KindConfigKey, 0) {
 		man.addConfigString(e.Old, "", "Removed in Fleet 5") // need to register it to see the --flag format come through and show the Fleet 5 message.
 		man.hideConfig(e.Old)
+		if e.Bool {
+			// Without a default, a bare --flag fails to parse before LoadConfig can show the Fleet 5 message.
+			man.command.PersistentFlags().Lookup(flagNameFromConfigKey(e.Old)).NoOptDefVal = "true"
+		}
 	}
 }
 
@@ -2689,9 +2683,6 @@ func (man Manager) LoadConfig() (FleetConfig, error) {
 			DisableWinOSVulnerabilities: man.getConfigBool("vulnerabilities.disable_win_os_vulnerabilities"),
 			OSVForVulnerabilities:       man.getConfigBool("vulnerabilities.osv_for_vulnerabilities"),
 			MaxConcurrency:              man.getConfigInt("vulnerabilities.max_concurrency"),
-		},
-		Upgrades: UpgradesConfig{
-			AllowMissingMigrations: man.getConfigBool("upgrades.allow_missing_migrations"),
 		},
 		Sentry: SentryConfig{
 			Dsn: man.getConfigString("sentry.dsn"),

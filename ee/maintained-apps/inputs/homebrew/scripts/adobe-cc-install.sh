@@ -8,6 +8,28 @@ app_process_running() {
   return 1
 }
 
+attach_dmg() {
+  local major minor
+  IFS=. read -r major minor _ <<< "$(sw_vers -productVersion)"
+  if [[ "$major" -gt 27 || ( "$major" -eq 27 && "$minor" -ge 2 ) ]]; then
+    { yes || true; } | diskutil image attach --plist --readOnly --mountOptions nobrowse --mountPoint "$2" "$1"
+  else
+    { yes || true; } | hdiutil attach -plist -nobrowse -readonly -mountpoint "$2" "$1"
+  fi
+}
+
+detach_dmg() {
+  local mount_point="$1" disk major minor
+  IFS=. read -r major minor _ <<< "$(sw_vers -productVersion)"
+  if [[ "$major" -gt 27 || ( "$major" -eq 27 && "$minor" -ge 2 ) ]]; then
+    disk=$(diskutil info -plist "$mount_point" 2>/dev/null | plutil -extract ParentWholeDisk raw -o - - 2>/dev/null) || disk=""
+    diskutil eject "$mount_point" || { sleep 2; diskutil eject "$mount_point"; } ||
+      { [[ "$disk" =~ ^disk[0-9]+$ ]] && diskutil unmount force "$mount_point" && diskutil eject "$disk"; } || true
+  else
+    hdiutil detach "$mount_point" || { sleep 2; hdiutil detach "$mount_point"; } || hdiutil detach -force "$mount_point" || true
+  fi
+}
+
 app_pids() {
   local bundle_id="$1" uid out pid puid exe
   uid=$(id -u "$2") || return 1
@@ -183,7 +205,7 @@ quit_and_track_application "com.adobe.acc.AdobeCreativeCloud" || exit 1
 
 # Mount to a known path to avoid space-in-volume issues
 MOUNT_POINT="$(mktemp -d "/tmp/adobe_cc.XXXXXX")"
-if ! hdiutil attach -nobrowse -readonly -mountpoint "$MOUNT_POINT" "$INSTALLER_PATH" >/dev/null 2>&1; then
+if ! attach_dmg "$INSTALLER_PATH" "$MOUNT_POINT" >/dev/null 2>&1; then
   rmdir "$MOUNT_POINT" >/dev/null 2>&1 || true
   echo "failed to mount dmg"
   exit 1
@@ -193,7 +215,7 @@ fi
 INSTALL_APP="$(/usr/bin/find "$MOUNT_POINT" -maxdepth 5 -type d \( -name "Install.app" -o -iname "*Install*.app" \) -print -quit)"
 
 if [ -z "$INSTALL_APP" ] || [ ! -d "$INSTALL_APP" ]; then
-  hdiutil detach "$MOUNT_POINT" >/dev/null 2>&1 || { sleep 2; hdiutil detach "$MOUNT_POINT" >/dev/null 2>&1; } || hdiutil detach -force "$MOUNT_POINT" >/dev/null 2>&1 || true
+  detach_dmg "$MOUNT_POINT" >/dev/null 2>&1
   rmdir "$MOUNT_POINT" >/dev/null 2>&1 || true
   echo "Install.app not found"
   exit 1
@@ -204,12 +226,12 @@ BIN="$INSTALL_APP/Contents/MacOS/Install"
 if [ ! -x "$BIN" ]; then
   BIN="$(/usr/bin/find "$INSTALL_APP/Contents/MacOS" -type f -perm +111 -print -quit 2>/dev/null)"
 fi
-[ -n "$BIN" ] && [ -x "$BIN" ] || { hdiutil detach "$MOUNT_POINT" >/dev/null 2>&1 || { sleep 2; hdiutil detach "$MOUNT_POINT" >/dev/null 2>&1; } || hdiutil detach -force "$MOUNT_POINT" >/dev/null 2>&1 || true; rmdir "$MOUNT_POINT" >/dev/null 2>&1 || true; echo "installer binary not found"; exit 1; }
+[ -n "$BIN" ] && [ -x "$BIN" ] || { detach_dmg "$MOUNT_POINT" >/dev/null 2>&1; rmdir "$MOUNT_POINT" >/dev/null 2>&1 || true; echo "installer binary not found"; exit 1; }
 
 # Try silent, fall back to normal if needed
 "$BIN" --mode=silent >/dev/null 2>&1 || "$BIN" >/dev/null 2>&1
 
-hdiutil detach "$MOUNT_POINT" >/dev/null 2>&1 || { sleep 2; hdiutil detach "$MOUNT_POINT" >/dev/null 2>&1; } || hdiutil detach -force "$MOUNT_POINT" >/dev/null 2>&1 || true
+detach_dmg "$MOUNT_POINT" >/dev/null 2>&1
 rmdir "$MOUNT_POINT" >/dev/null 2>&1 || true
 
 relaunch_application "com.adobe.acc.AdobeCreativeCloud"

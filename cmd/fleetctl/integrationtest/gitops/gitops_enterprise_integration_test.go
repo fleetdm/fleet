@@ -872,10 +872,11 @@ software:
 `)
 
 	// Apply both files to create the CA, team, and certificate template.
-	fleetctltest.RunAppForTest(t, []string{
+	out := fleetctltest.RunAppForTest(t, []string{
 		"gitops", "--config", fleetctlConfig.Name(),
 		"-f", globalFileWithCA, "-f", teamFileWithCert,
 	})
+	require.Contains(t, out, `[+] added certificate authority "TestSCEP" (custom_scep_proxy)`)
 
 	// Verify the CA was created via GitOps.
 	groupedCAs, err := s.DS.GetGroupedCertificateAuthorities(t.Context(), false)
@@ -946,10 +947,22 @@ reports:
 software:
 `)
 
-	fleetctltest.RunAppForTest(t, []string{
+	// A dry run lists the delete, which a real run defers until the fleets are applied, and changes nothing.
+	out = fleetctltest.RunAppForTest(t, []string{
+		"gitops", "--config", fleetctlConfig.Name(),
+		"-f", globalFileWithoutCA, "-f", teamFileWithoutCert, "--dry-run",
+	})
+	require.Contains(t, out, `[-] would've deleted certificate authority "TestSCEP" (custom_scep_proxy)`)
+	groupedCAs, err = s.DS.GetGroupedCertificateAuthorities(t.Context(), false)
+	require.NoError(t, err)
+	require.Len(t, groupedCAs.CustomScepProxy, 1)
+
+	out = fleetctltest.RunAppForTest(t, []string{
 		"gitops", "--config", fleetctlConfig.Name(),
 		"-f", globalFileWithoutCA, "-f", teamFileWithoutCert,
 	})
+	require.Equal(t, 1, strings.Count(out, `[-] deleted certificate authority "TestSCEP" (custom_scep_proxy)`))
+	require.Equal(t, 1, strings.Count(out, "certificate authority \""))
 
 	// Verify CA and certificate template are deleted.
 	groupedCAs, err = s.DS.GetGroupedCertificateAuthorities(t.Context(), false)
@@ -979,8 +992,8 @@ func (s *enterpriseIntegrationGitopsTestSuite) TestReplaceCAUsedByCertificateTem
 	scepCA := func(name string) string {
 		return fmt.Sprintf("      - name: %s\n        url: %s\n        challenge: challenge\n", name, scepURL)
 	}
-	// apply runs GitOps with the given CAs and a fleet certificate template that uses templateCA.
-	apply := func(certificateAuthorities, templateCA string) {
+	// apply runs GitOps with the given CAs and a fleet certificate template that uses templateCA, and returns the output.
+	apply := func(certificateAuthorities, templateCA string, flags ...string) string {
 		globalFile := s.writeConfigFile(t, fmt.Sprintf(`
 agent_options:
 controls:
@@ -1010,7 +1023,7 @@ policies:
 reports:
 software:
 `, templateCA))
-		fleetctltest.RunAppForTest(t, []string{"gitops", "--config", fleetctlConfig.Name(), "-f", globalFile, "-f", teamFile})
+		return fleetctltest.RunAppForTest(t, append([]string{"gitops", "--config", fleetctlConfig.Name(), "-f", globalFile, "-f", teamFile}, flags...))
 	}
 	templateCAName := func() string {
 		team, err := s.DS.TeamByName(ctx, "CA Replace Team")
@@ -1044,7 +1057,7 @@ software:
 
 	// WIFI becomes a DigiCert CA. The custom SCEP CA has to be deleted before its name can be taken, which takes its template with it, and
 	// then the fleet config adds the template back on the other CA. Each pass records an edit of the fleet's certificates.
-	apply(fmt.Sprintf(`    digicert:
+	moved := fmt.Sprintf(`    digicert:
       - name: WIFI
         url: %s
         api_token: digicert_api_token
@@ -1053,7 +1066,17 @@ software:
         certificate_user_principal_names: ["digicert_upn"]
         certificate_seat_id: digicert_seat_id
     custom_scep_proxy:
-`, digiCertServer.URL)+scepCA("OTHER"), "OTHER")
+`, digiCertServer.URL) + scepCA("OTHER")
+	// The dry run says that the custom SCEP CA would be deleted, and changes nothing.
+	out := apply(moved, "OTHER", "--dry-run")
+	require.Contains(t, out, `[-] would've deleted certificate authority "WIFI" (custom_scep_proxy)`)
+	require.Contains(t, out, `[+] would've added certificate authority "WIFI" (digicert)`)
+	require.Equal(t, "WIFI", templateCAName())
+	// The real run deletes the custom SCEP CA in its first pass, so its later pass for the deletes doesn't list it again.
+	out = apply(moved, "OTHER")
+	require.Equal(t, 1, strings.Count(out, `[-] deleted certificate authority "WIFI" (custom_scep_proxy)`))
+	require.Equal(t, 1, strings.Count(out, `[+] added certificate authority "WIFI" (digicert)`))
+	require.Equal(t, 2, strings.Count(out, "certificate authority \""))
 	groupedCAs, err := s.DS.GetGroupedCertificateAuthorities(ctx, false)
 	require.NoError(t, err)
 	require.Len(t, groupedCAs.DigiCert, 1)
@@ -1061,9 +1084,15 @@ software:
 	require.Len(t, groupedCAs.CustomScepProxy, 1)
 	require.Equal(t, "OTHER", groupedCAs.CustomScepProxy[0].Name)
 	require.Equal(t, "OTHER", templateCAName())
-	mu.Lock()
-	defer mu.Unlock()
-	require.Equal(t, []string{"CA Replace Team", "CA Replace Team"}, edited)
+	func() {
+		mu.Lock()
+		defer mu.Unlock()
+		require.Equal(t, []string{"CA Replace Team", "CA Replace Team"}, edited)
+	}()
+
+	// Applying the same CAs again lists no CA change.
+	out = apply(moved, "OTHER")
+	require.NotContains(t, out, "certificate authority \"")
 }
 
 func (s *enterpriseIntegrationGitopsTestSuite) writeConfigFile(t *testing.T, content string) string {
@@ -7902,11 +7931,11 @@ reports:
 		}
 
 		// The stored password must not follow the settings to another server.
-		const passwordRequired = "must be provided when changing server, port, user_name, or authentication_type"
+		const destinationChangeRejected = "smtp_settings.password must be provided when changing server, port, user_name, or authentication_type"
 		for _, extraArgs := range [][]string{{"--dry-run"}, nil} {
 			args := append([]string{"gitops", "--config", fleetctlConfig.Name(), "-f", smtpFile("    server: smtp2.example.com"), "-f", teamFile}, extraArgs...)
 			_, err := fleetctltest.RunAppNoChecks(args)
-			require.ErrorContains(t, err, passwordRequired)
+			require.ErrorContains(t, err, destinationChangeRejected)
 		}
 		ac, err = s.DS.AppConfig(ctx)
 		require.NoError(t, err)
