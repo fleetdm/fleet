@@ -22,6 +22,7 @@ import { AutofillConfigProfilePlatform } from "services/entities/autofill";
 import { LEARN_MORE_ABOUT_BASE_LINK } from "utilities/constants";
 import { pluralize } from "utilities/strings/stringUtils";
 
+import { getDiskEncryptionSettingsMessage } from "../../../components/ProfileUploader/helpers";
 import EditTargetsModal, { IProfileTargets } from "../EditTargetsModal";
 import GeneratedProfileSummary from "../GeneratedProfileSummary";
 import ProfileBottomBar from "../ProfileBottomBar";
@@ -116,7 +117,8 @@ const ErrorBanner = ({ error }: { error: IGenerationError }) => (
     )}
     {error.kind === "decline" && (
       <div className={`${baseClass}__error-message`}>
-        Your request could not be processed. {error.reason}{" "}
+        Your request could not be processed.{" "}
+        {getDiskEncryptionSettingsMessage(error.reason) ?? error.reason}{" "}
         <CustomLink
           url={OS_SETTINGS_LEARN_MORE_URL}
           text="Learn more about OS settings"
