@@ -13,7 +13,7 @@
 # would collide across platforms. Only running one OS? Delete the other two
 # platforms' blocks below; nothing else in this file depends on them.
 #
-# `platform` choices are `darwin`, `windows`, `linux`, `ubuntu`, `centos`.
+# `platform` choices are `darwin`, `windows`, and `linux`.
 # Linux rings use `linux`, which matches hosts on any Linux distribution.
  
 # ---- macOS --------------------------------------------------------------
