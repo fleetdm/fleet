@@ -11,7 +11,7 @@ Custom disk encryption profiles are allowed by default for macOS and Windows. To
 - Fleet Premium.
 - macOS or Windows MDM [turned on](https://fleetdm.com/guides/macos-mdm-setup).
 
-## Conflicts with Fleet's disk encryption enforcement
+## Turn on custom disk encryption profiles
 
 Fleet checks for conflicts per platform and per fleet. A custom FileVault profile conflicts only with **Enable disk encryption (FileVault)**, and a custom BitLocker profile conflicts only with **Enable disk encryption (BitLocker) and escrow recovery key**.
 
@@ -39,7 +39,9 @@ For the full upload workflow, including the API and GitOps, see [Configuration p
 You can upload a Windows configuration profile that targets any [BitLocker CSP](https://learn.microsoft.com/en-us/windows/client-management/mdm/bitlocker-csp), for example `./Device/Vendor/MSFT/BitLocker/AllowStandardUserEncryption`.
 
 1. In the Fleet UI, head to **Controls > OS settings > Configuration profiles**.
+
 2. Select the fleet you want to add the profile to.
+
 3. Select **Add profile** and choose your Windows configuration profile XML file.
 
 For the full upload workflow, including the API and GitOps, see [Configuration profiles](https://fleetdm.com/guides/custom-os-settings).
