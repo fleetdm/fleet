@@ -169,7 +169,7 @@ func testMDMCommands(t *testing.T, ds *Datastore) {
 		RawCommand:   []byte("<Exec></Exec>"),
 		TargetLocURI: "./test/uri",
 	}
-	err = insertWindowsMDMCommandForDeviceIDs(t, ds, []string{windowsEnrollment.MDMDeviceID}, winCmd)
+	err = insertWindowsMDMCommandForEnrollments(t, ds, winCmd, windowsEnrollment)
 	require.NoError(t, err)
 
 	// we get one result
@@ -265,9 +265,9 @@ func testMDMCommands(t *testing.T, ds *Datastore) {
 		RawCommand:   []byte("<Exec></Exec>"),
 		TargetLocURI: "./test/uri3",
 	}
-	err = insertWindowsMDMCommandForDeviceIDs(t, ds, []string{windowsEnrollment.MDMDeviceID}, winCmd2)
+	err = insertWindowsMDMCommandForEnrollments(t, ds, winCmd2, windowsEnrollment)
 	require.NoError(t, err)
-	err = insertWindowsMDMCommandForDeviceIDs(t, ds, []string{windowsEnrollment.MDMDeviceID}, winCmd3)
+	err = insertWindowsMDMCommandForEnrollments(t, ds, winCmd3, windowsEnrollment)
 	require.NoError(t, err)
 
 	// add more macos commands

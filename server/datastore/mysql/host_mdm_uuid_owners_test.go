@@ -368,7 +368,7 @@ func testWindowsMDMEmptyUUIDNeverMatchesUnlinkedEnrollment(t *testing.T, ds *Dat
 
 		// Queued for the enrollment, as a management session does before the enrollment is linked.
 		wipeCmd := newCmd(fleet.WindowsRemoteWipeLocURI(fleet.WindowsRemoteWipeProtected))
-		require.NoError(t, insertWindowsMDMCommandForDeviceIDs(t, ds, []string{unlinkedDevice.MDMDeviceID}, wipeCmd))
+		require.NoError(t, insertWindowsMDMCommandForEnrollments(t, ds, wipeCmd, unlinkedDevice))
 		pendingWipes, err := windowsHostsWithPendingRemoteWipeDB(ctx, ds.reader(ctx), blankHostUUIDs)
 		require.NoError(t, err)
 		assert.Empty(t, pendingWipes)
