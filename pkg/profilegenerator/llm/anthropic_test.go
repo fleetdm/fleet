@@ -282,3 +282,62 @@ func jsonString(s string) string {
 	b, _ := json.Marshal(s)
 	return string(b)
 }
+
+func TestAnthropicRecordedResponses(t *testing.T) {
+	for _, tc := range []struct {
+		fixture  string
+		category Category
+	}{
+		{"401-invalid-key", CategoryInvalidKey},
+		{"404-model-lookup-not-found", CategoryModelNotFound},
+	} {
+		t.Run(tc.fixture, func(t *testing.T) {
+			resetCaches(t)
+			fake, srv := newFakeProvider(t, recordedFrom(t, "anthropic", tc.fixture))
+			_, err := newTestClient(ProviderAnthropic, srv.URL).Prompt(t.Context(), Request{Model: "claude-haiku-5-5", Prompt: testPrompt})
+			requireCategory(t, err, tc.category)
+			assert.Empty(t, fake.posts(), "the lookup stops it before a generation")
+		})
+	}
+	for _, tc := range []struct {
+		fixture  string
+		category Category
+	}{
+		{"401-invalid-key-at-generation", CategoryInvalidKey},
+		{"404-model-not-found-at-generation", CategoryModelNotFound},
+	} {
+		t.Run(tc.fixture, func(t *testing.T) {
+			resetCaches(t)
+			_, srv := newFakeProvider(t, recordedFrom(t, "anthropic", "200-model-lookup-haiku-5-5"), recordedFrom(t, "anthropic", tc.fixture))
+			_, err := newTestClient(ProviderAnthropic, srv.URL).Prompt(t.Context(), Request{Model: "claude-haiku-5-5", Prompt: testPrompt})
+			requireCategory(t, err, tc.category)
+		})
+	}
+
+	// The capabilities each model reports give the same settings fleetdm.com sends by model name.
+	for _, tc := range []struct {
+		model        string
+		wantEffort   bool
+		wantThinking string
+	}{
+		{"haiku-5-5", true, "disabled"},
+		{"sonnet-5-5", true, "between_tools"},
+		{"haiku-4-5", false, "disabled"},
+	} {
+		t.Run(tc.model, func(t *testing.T) {
+			resetCaches(t)
+			fake, srv := newFakeProvider(t, recordedFrom(t, "anthropic", "200-model-lookup-"+tc.model), recordedFrom(t, "anthropic", "200-answer"))
+			resp, err := newTestClient(ProviderAnthropic, srv.URL).Prompt(t.Context(), Request{Model: "claude-" + tc.model, Prompt: testPrompt, Effort: EffortLow, DisableThinking: true})
+			require.NoError(t, err)
+			assert.JSONEq(t, `{"ok": true}`, string(resp.JSON))
+			posts := fake.posts()
+			require.Len(t, posts, 1)
+			if tc.wantEffort {
+				assert.Equal(t, map[string]any{"effort": "low"}, posts[0].body["output_config"])
+			} else {
+				assert.NotContains(t, posts[0].body, "output_config")
+			}
+			assert.Equal(t, map[string]any{"type": tc.wantThinking}, posts[0].body["thinking"])
+		})
+	}
+}

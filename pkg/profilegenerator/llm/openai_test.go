@@ -82,7 +82,12 @@ func TestOpenAIStoreIsAlwaysSent(t *testing.T) {
 // recorded is a response recorded from OpenAI (see testdata/README.md), named for its HTTP status.
 func recorded(t *testing.T, name string) fakeResponse {
 	t.Helper()
-	body, err := os.ReadFile(filepath.Join("testdata", "openai", name+".json"))
+	return recordedFrom(t, "openai", name)
+}
+
+func recordedFrom(t *testing.T, provider, name string) fakeResponse {
+	t.Helper()
+	body, err := os.ReadFile(filepath.Join("testdata", provider, name+".json"))
 	require.NoError(t, err)
 	status, err := strconv.Atoi(name[:3])
 	require.NoError(t, err)
