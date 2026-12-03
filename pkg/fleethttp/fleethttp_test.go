@@ -161,10 +161,10 @@ func TestAlwaysBlockedIPs(t *testing.T) {
 		{"10.0.0.1", false},    // RFC 1918 -- not in always-blocked
 		{"192.168.1.1", false}, // RFC 1918 -- not in always-blocked
 
-		{"100.100.100.200", true},  // Alibaba Cloud metadata
-		{"fd00:ec2::254", true},    // AWS IMDS over IPv6
-		{"100.100.100.201", false}, // shared address space -- private tier only
-		{"fd00:ec2::253", false},   // IPv6 unique local -- private tier only
+		{"fd00:ec2::254", true},  // AWS IMDS over IPv6
+		{"fd20:ce::254", true},   // GCP metadata server over IPv6
+		{"fd00:ec2::253", false}, // IPv6 unique local -- private tier only
+		{"fd20:ce::253", false},  // IPv6 unique local -- private tier only
 	}
 	for _, c := range cases {
 		t.Run(c.ip, func(t *testing.T) {
@@ -282,7 +282,7 @@ func TestPrivateNetworkBlockingDialContext(t *testing.T) {
 	})
 
 	t.Run("cloud metadata addresses blocked regardless of private network flag", func(t *testing.T) {
-		for _, target := range []string{"http://100.100.100.200/", "http://[fd00:ec2::254]/"} {
+		for _, target := range []string{"http://[fd00:ec2::254]/", "http://[fd20:ce::254]/"} {
 			for _, mode := range []NetworkBlockingMode{BlockingFull, BlockingPrivateAllowed} {
 				setBlockingMode(t, mode)
 				_, err := NewClient(WithTimeout(3 * time.Second)).Get(target)
