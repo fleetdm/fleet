@@ -1845,6 +1845,45 @@ func testMDMWindowsInsertCommandForHosts(t *testing.T, ds *Datastore) {
 	cmds, err = ds.MDMWindowsGetPendingCommands(ctx, spoofedID)
 	require.NoError(t, err)
 	require.Empty(t, cmds)
+
+	// MDMWindowsInsertCommandsForEnrollment targets exactly the given enrollment, even an older one sharing its host UUID, and is atomic
+	newCmd := func() *fleet.MDMWindowsCommand {
+		return &fleet.MDMWindowsCommand{CommandUUID: uuid.NewString(), RawCommand: []byte("<Exec></Exec>"), TargetLocURI: "./test/uri"}
+	}
+	commandExists := func(commandUUID string) bool {
+		var exists bool
+		ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+			return sqlx.GetContext(ctx, q, &exists, `SELECT EXISTS (SELECT 1 FROM windows_mdm_commands WHERE command_uuid = ?)`, commandUUID)
+		})
+		return exists
+	}
+	require.NoError(t, ds.MDMWindowsInsertCommandsForEnrollment(ctx, d1ID, []*fleet.MDMWindowsCommand{newCmd(), newCmd()}))
+	for _, want := range []struct {
+		name         string
+		enrollmentID uint
+		count        int
+	}{
+		{"d1", d1ID, 3},
+		{"d3", d3ID, 1},
+		{"spoofed", spoofedID, 0},
+	} {
+		cmds, err = ds.MDMWindowsGetPendingCommands(ctx, want.enrollmentID)
+		require.NoError(t, err)
+		require.Len(t, cmds, want.count, want.name)
+	}
+
+	missingEnrollmentCmd := newCmd()
+	require.Error(t, ds.MDMWindowsInsertCommandsForEnrollment(ctx, spoofedID+1000, []*fleet.MDMWindowsCommand{missingEnrollmentCmd}))
+	assert.False(t, commandExists(missingEnrollmentCmd.CommandUUID))
+
+	rolledBackCmd := newCmd()
+	err = ds.MDMWindowsInsertCommandsForEnrollment(ctx, d1ID, []*fleet.MDMWindowsCommand{rolledBackCmd, cmd})
+	var existsErr fleet.AlreadyExistsError
+	require.ErrorAs(t, err, &existsErr)
+	assert.False(t, commandExists(rolledBackCmd.CommandUUID))
+	cmds, err = ds.MDMWindowsGetPendingCommands(ctx, d1ID)
+	require.NoError(t, err)
+	require.Len(t, cmds, 3)
 }
 
 // insertWindowsMDMCommandForDeviceIDs queues cmd for the latest enrollment of each MDM device ID, for tests that set up commands on

@@ -2920,6 +2920,7 @@ func TestGetESPCommands(t *testing.T) {
 	t.Parallel()
 	const deviceID = "test-device-id"
 	const hostUUID = "test-host-uuid"
+	const enrollmentID = uint(42)
 
 	// newSvc returns a mock-backed Service with every datastore method handleESPRelease can call defaulted to a
 	// no-op success return. Tests override ONLY the methods whose specific behavior they care about, which
@@ -2962,7 +2963,8 @@ func TestGetESPCommands(t *testing.T) {
 		}
 		// Finalize side-effects: default no-op success. Tests that need to capture, fail, or assert ordering
 		// install their own override.
-		ds.MDMWindowsInsertCommandsForEnrollmentFunc = func(ctx context.Context, enrollmentID uint, cmds []*fleet.MDMWindowsCommand) error {
+		ds.MDMWindowsInsertCommandsForEnrollmentFunc = func(ctx context.Context, id uint, cmds []*fleet.MDMWindowsCommand) error {
+			assert.Equal(t, enrollmentID, id)
 			return nil
 		}
 		ds.SetMDMWindowsAwaitingConfigurationFunc = func(ctx context.Context, mdmDeviceID string, from, to fleet.WindowsMDMAwaitingConfiguration) (bool, error) {
@@ -2984,6 +2986,7 @@ func TestGetESPCommands(t *testing.T) {
 	// timestamp construct their own struct literal.
 	newActiveDevice := func() *fleet.MDMWindowsEnrolledDevice {
 		return &fleet.MDMWindowsEnrolledDevice{
+			ID:                    enrollmentID,
 			MDMDeviceID:           deviceID,
 			HostUUID:              hostUUID,
 			AwaitingConfiguration: fleet.WindowsMDMAwaitingConfigurationActive,
@@ -3249,7 +3252,8 @@ func TestGetESPCommands(t *testing.T) {
 		t.Run("acked 405 re-sends the user-scope Replace at session start", func(t *testing.T) {
 			ds, svc := newRetrySvc(t, fleet.MDMWindowsESPReleaseAckStatus{Attempted: true, LatestStatus: "405"})
 			var persistedUUIDs []string
-			ds.MDMWindowsInsertCommandsForEnrollmentFunc = func(ctx context.Context, enrollmentID uint, persistCmds []*fleet.MDMWindowsCommand) error {
+			ds.MDMWindowsInsertCommandsForEnrollmentFunc = func(ctx context.Context, id uint, persistCmds []*fleet.MDMWindowsCommand) error {
+				assert.Equal(t, enrollmentID, id)
 				for _, c := range persistCmds {
 					persistedUUIDs = append(persistedUUIDs, c.CommandUUID)
 				}
