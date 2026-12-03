@@ -54,6 +54,7 @@ func TestMDMWindows(t *testing.T) {
 		{"TestMDMWindowsCommandResultsWithPendingResult", testMDMWindowsCommandResultsWithPendingResult},
 		{"TestMDMWindowsProfileManagement", testMDMWindowsProfileManagement},
 		{"TestWindowsProfileRetryOnDeviceFailure", testWindowsProfileRetryOnDeviceFailure},
+		{"TestMDMWindowsSaveResponseFailedProfileDetail", testSaveResponseFailedProfileDetail},
 		{"TestMDMWindowsFailUndeliverableCommand", testMDMWindowsFailUndeliverableCommand},
 		{"TestBulkOperationsMDMWindowsHostProfiles", testBulkOperationsMDMWindowsHostProfiles},
 		{"TestBulkOperationsMDMWindowsHostProfilesBatch2", testBulkOperationsMDMWindowsHostProfilesBatch2},
@@ -10722,6 +10723,54 @@ func testWindowsProfileRetryOnDeviceFailure(t *testing.T, ds *Datastore) {
 
 	// Terminal failures must reach the rollup that GetMDMWindowsProfilesSummary reads.
 	require.Equal(t, string(fleet.MDMDeliveryFailed), readWindowsProfilesStatusRollup(t, ds)[host.UUID])
+}
+
+// testSaveResponseFailedProfileDetail covers the detail recorded when a device rejects a profile for good: each command's
+// LocURI as the profile wrote it, followed by the device's status.
+func testSaveResponseFailedProfileDetail(t *testing.T, ds *Datastore) {
+	ctx := t.Context()
+
+	_, _, err := ds.UpsertSecretVariables(ctx, []fleet.SecretVariable{{Name: "WIFI_SSID", Value: "corp-net"}})
+	require.NoError(t, err)
+
+	cases := []struct {
+		name   string
+		locURI string
+	}{
+		{"literal LocURI", "./Device/Vendor/MSFT/WiFi/Profile/guest/WlanXml"},
+		{"custom variable", "./Device/Vendor/MSFT/WiFi/Profile/$FLEET_SECRET_WIFI_SSID/WlanXml"},
+		{"custom variable that no longer exists", "./Device/Vendor/MSFT/WiFi/Profile/$FLEET_SECRET_DELETED/WlanXml"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			device := createEnrolledDevice(t, ds)
+			commandUUID := uuid.NewString()
+			require.NoError(t, ds.MDMWindowsInsertCommandForHosts(ctx, []string{device.MDMDeviceID}, &fleet.MDMWindowsCommand{
+				CommandUUID: commandUUID,
+				RawCommand: fmt.Appendf(nil,
+					`<Replace><CmdID>%s</CmdID><Item><Target><LocURI>%s</LocURI></Target><Data>x</Data></Item></Replace>`,
+					commandUUID, tc.locURI),
+			}))
+
+			// No retries left, so the rejection is terminal and its detail is kept.
+			profileUUID := "w" + uuid.NewString()
+			ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+				_, err := q.ExecContext(ctx, `
+INSERT INTO host_mdm_windows_profiles (host_uuid, status, operation_type, command_uuid, profile_name, profile_uuid, retries)
+VALUES (?, 'pending', 'install', ?, 'wifi', ?, ?)`, device.HostUUID, commandUUID, profileUUID, mdm.MaxWindowsProfileRetries)
+				return err
+			})
+
+			_, err := ds.MDMWindowsSaveResponse(ctx, device, createResponseAsEnrichedSyncML(t, device, []enrichResponseEntry{
+				{Type: "Replace", StatusCode: 400, UUID: commandUUID},
+			}), nil)
+			require.NoError(t, err)
+
+			status, detail, _ := readWindowsHostProfile(t, ds, device.HostUUID, profileUUID)
+			require.Equal(t, fleet.MDMDeliveryFailed, status)
+			require.Equal(t, tc.locURI+": status 400", detail)
+		})
+	}
 }
 
 func testMDMWindowsFailUndeliverableCommand(t *testing.T, ds *Datastore) {
