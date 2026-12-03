@@ -74,12 +74,15 @@ On endpoints, the inventory comes down to a few questions:
 - Which SSH servers offer post-quantum key exchange?
 - Which devices run OS, OpenSSH, and OpenSSL versions that support post-quantum key exchange, and which don't?
 
-Fleet can answer these across macOS, Windows, and Linux with data Fleet's agent already collects. For example, the [`certificates`](https://fleetdm.com/tables/certificates) table reports each certificate's key algorithm and key strength:
+Fleet can answer these across macOS, Windows, and Linux with data Fleet's agent already collects. For example, the [`certificates`](https://fleetdm.com/tables/certificates) table reports each certificate's key algorithm and key strength. This query skips the operating system's trust store and the certificates macOS manages itself:
 
 ```sql
-SELECT common_name, key_algorithm, key_strength, signing_algorithm, not_valid_after
+SELECT common_name, key_algorithm, key_strength, signing_algorithm,
+  datetime(CAST(not_valid_after AS INTEGER), 'unixepoch') AS expires
 FROM certificates
-WHERE key_algorithm LIKE '%rsa%' OR key_algorithm LIKE '%ec%';
+WHERE ca = '0'
+  AND issuer NOT LIKE '%O=System Identity%'
+  AND path NOT LIKE '%/apsd.keychain';
 ```
 
 The [`user_ssh_keys`](https://fleetdm.com/tables/user_ssh_keys) and [`sshd_config`](https://fleetdm.com/tables/sshd_config) tables cover SSH keys and server key exchange settings. Software and OS inventory shows which hosts are behind on the versions above. Turn those checks into policies, and readiness becomes a number you track every day instead of a spreadsheet you build once.
