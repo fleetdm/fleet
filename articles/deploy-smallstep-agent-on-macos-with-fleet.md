@@ -100,6 +100,6 @@ Confirm the Fleet API token used in the connection hasn't expired or been revoke
 <meta name="articleTitle" value="Deploy the Smallstep agent on macOS with Fleet">
 <meta name="authorFullName" value="kitzy">
 <meta name="authorGitHubUsername" value="kitzy">
-<meta name="publishedOn" value="2026-11-30">
+<meta name="publishedOn" value="YYYY-MM-DD">
 <meta name="category" value="guides">
 <meta name="description" value="Deploy and register the Smallstep agent on macOS hosts using a Fleet configuration profile and software.">
