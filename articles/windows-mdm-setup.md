@@ -71,6 +71,8 @@ With Windows MDM turned on, enroll a Windows host to Fleet by installing [Fleet'
 
 Windows MDM turns on after an end user signs in to the host. Windows completes MDM enrollment in the context of a signed-in user, so a host with no interactive user session (for example, a freshly imaged, kiosk, or shared device waiting at the lock screen) reports MDM as "Off", and any pending commands, configuration profiles, and disk encryption stay queued. Fleet retries enrollment automatically and finishes within about 30 seconds of the next sign-in.
 
+Windows ties the MDM enrollment to the user who is signed in when MDM turns on. That user is the only one who receives [user-scoped configuration profiles](https://fleetdm.com/guides/custom-os-settings#device-and-user-scope). If you install fleetd while signed in as an IT admin, MDM turns on for the IT admin's account. Deleting that user's account and profile removes the host from MDM, and Fleet still shows MDM as "On" for the host.
+
 > Windows [tamper protection](https://learn.microsoft.com/en-us/defender-endpoint/prevent-changes-to-security-settings-with-tamper-protection) is disabled on a host when MDM is turned on.
 
 ### Where Windows stores the MDM certificate
@@ -79,7 +81,7 @@ Fleet's MDM identity certificate isn't in `LocalMachine\My`. Windows chooses the
 
 `C:\Windows\System32\config\systemprofile\AppData\Roaming\Microsoft\SystemCertificates\My`
 
-A copy also appears in the personal store of the user who was signed in during enrollment. That copy has no private key. Both locations are expected. The private key is stored machine-wide, so removing a user profile doesn't affect MDM.
+A copy also appears in the personal store of the user who was signed in during enrollment. That copy has no private key. Both locations are expected. The private key is stored machine-wide, but the enrollment itself is tied to that user. Removing other users' profiles doesn't affect MDM. Deleting the account and profile of the user who was signed in during enrollment removes the host from MDM. Learn more in [Manual enrollment](#manual-enrollment).
 
 Hosts that enroll through Microsoft Entra ID or Autopilot use a device enrollment instead. Windows files their certificate in `LocalMachine\My`.
 
@@ -204,9 +206,11 @@ In Intune, select **Devices**, and under **Device onboarding**, open the **Enrol
 
 > To set up a new tenant, [follow the Microsoft Entra instructions](https://learn.microsoft.com/en-us/entra/fundamentals/create-new-tenant?tabs=workforce).
 
+> Entra requires a verified domain to set the **Application ID URI** in step 13. If your Fleet URL's parent domain (e.g. acme.com for fleet.acme.com) is already listed as **Verified** in **Domain names**, skip steps 5 and 6.
+
 5. At the top of the page, search "Domain names" and select **Domain names**. Select **+ Add custom domain**, type your Fleet URL (e.g. fleet.acme.com), and select **Add domain**.
 
-6. Use the information presented in Entra to create a new TXT/MX record with your domain registrar, then select **Verify**. If you're a managed-cloud customer, please reach out to Fleet to create a TXT/MX record for you.
+6. Use the information presented in Entra to create a new TXT/MX record with your domain registrar, then select **Verify**. If you're a managed-cloud customer, contact Fleet to create a TXT/MX record for you.
 
 7. At the top of the page, search for "Mobility" and select **Mobility (MDM and WIP)**.
 
@@ -374,11 +378,12 @@ By default, Windows hosts enrolled via Autopilot are added to "Unassigned". You 
 
 #### Via GitOps (YAML)
 
-Add the `windows_enrollment` key under `mdm` in your global (org) settings YAML file:
+Add the `windows_automatic_enrollment` key under `mdm` in your `default.yml` file:
 
 ```yaml
+org_settings:
   mdm:
-    windows_enrollment:
+    windows_automatic_enrollment:
       default_fleet: "💻 Workstations"
 ```
 
@@ -461,7 +466,7 @@ Fleet syncs every 5 minutes, so give it a cycle before your devices appear. To c
 
 > **Note:** Fleet matches Autopilot devices to hosts by hardware serial number. It skips any device whose serial is a factory placeholder, such as `Default string` or `To be filled by O.E.M.`. Those devices stay visible in Intune but won't appear in Fleet. Support for them is [planned](https://github.com/fleetdm/fleet/issues/51180).
 
-New pending hosts land in the fleet set as **Default fleet** in **Settings** > **Integrations** > **MDM** > **Windows MDM**. If you haven't set one, they land in **No team**. Enrolling the device doesn't move it, so a fleet you assign now survives enrollment.
+New pending hosts land in the fleet set as **Default fleet** in **Settings** > **Integrations** > **MDM** > **Windows MDM**. If you haven't set one, they land in "Unassigned". Enrolling the device doesn't move it, so a fleet you assign now survives enrollment.
 
 ## Automatic Windows MDM migration
 

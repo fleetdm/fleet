@@ -112,15 +112,15 @@ module.exports = {
 
     // Each profile type is generated with the cheapest configuration measured to clear the test suite's 95% bar
     // and its latency budget.  Sonnet 5.5 at low effort was the only model to clear both for every type when
-    // models were compared.  Haiku 5.5 with thinking off clears both for Android, at a tenth of the price and
-    // about half the time, and falls well short on every other type.  Turning Sonnet's thinking off roughly
-    // halves the slowest Windows and .mobileconfig generations without losing accuracy; DDM declarations are
-    // short enough that thinking does not make them slow.
+    // models were compared.  Haiku 5.5 with thinking off costs a tenth as much for Android, but it only just
+    // cleared the bar there and later fell below it, and it falls well short on every other type.  Turning
+    // Sonnet's thinking off roughly halves the slowest Windows and .mobileconfig generations without losing
+    // accuracy; DDM declarations are short enough that thinking does not make them slow.
     const GENERATION_SETTINGS_BY_PROFILE_TYPE = {
       mobileconfig: { baseModel: 'claude-sonnet-5-5', effort: 'low', disableThinking: true },
       ddm: { baseModel: 'claude-sonnet-5-5', effort: 'low', disableThinking: false },
       csp: { baseModel: 'claude-sonnet-5-5', effort: 'low', disableThinking: true },
-      android: { baseModel: 'claude-haiku-5-5', effort: 'low', disableThinking: true },
+      android: { baseModel: 'claude-sonnet-5-5', effort: 'low', disableThinking: true },
     };
 
     let productionSettings = GENERATION_SETTINGS_BY_PROFILE_TYPE[profileType];
@@ -221,6 +221,25 @@ module.exports = {
       return result;
     }
 
+    // The model cannot count bytes, and the prompt's rule on Identifier does not stop it writing one over the 64
+    // Apple allows: the longest declaration type is 59 on its own.  An MDM accepts that and the device rejects it.
+    // The replacement ends in a random segment, so two declarations of one type that both needed one stay apart:
+    // an MDM that keys declarations on Identifier, as Fleet does, rejects the second.
+    if(profileType === 'ddm') {
+      let declaration = JSON.parse(profile);
+      let {Type, Identifier} = declaration;
+      if(!_.isString(Identifier) || Identifier === '' || Buffer.byteLength(Identifier, 'utf8') > 64) {
+        let identifierPrefix = 'com.example.';
+        let identifierToken = require('crypto').randomBytes(4).toString('hex');
+        let typeSegment = Type
+        .replace(/^com\.apple\.(configuration\.)?/, '')
+        .replace(/[^A-Za-z0-9.-]/g, '')
+        .slice(0, 64 - identifierPrefix.length - '.'.length - identifierToken.length)
+        .replace(/^\.+|\.+$/g, '') || 'declaration';
+        profile = JSON.stringify(Object.assign({Type, Identifier: `${identifierPrefix}${typeSegment}.${identifierToken}`}, _.omit(declaration, ['Type', 'Identifier'])), null, 2);
+      }
+    }
+
     result.generatedProfile = {
       profile,
       profileFilename: response.profileFilename,
@@ -261,6 +280,41 @@ module.exports = {
         profile: result.generatedProfile.profile,
         deliveryNotes: result.generatedProfile.deliveryNotes,
       });
+
+      // The DeviceLock area holds two sets of password nodes under lookalike names, and nothing in the profile
+      // tells the admin which one they got or that the other exists.
+      const ACCOUNT_PASSWORD_POLICY_NODES = ['minimumpasswordlength', 'passwordcomplexity', 'passwordhistorysize', 'maximumpasswordage', 'minimumpasswordage'];
+      // Only the device lock nodes that have an account policy lookalike.  DevicePasswordEnabled, the idle lock and
+      // the failed-attempt limit have none, so a profile of those alone leaves the admin nothing to choose between.
+      const DEVICE_LOCK_PASSWORD_NODES = ['mindevicepasswordlength', 'mindevicepasswordcomplexcharacters', 'alphanumericdevicepasswordrequired', 'devicepasswordhistory', 'devicepasswordexpiration'];
+      let deviceLockNodesSet = _.map(String(result.generatedProfile.profile).match(/\/Policy\/Config\/DeviceLock\/[^/<\s]+(?=\s*<\/LocURI>)/gi) || [], (locUriEnd)=>{
+        return locUriEnd.split('/').pop().toLowerCase();
+      });
+      let setsAccountPasswordPolicy = _.intersection(deviceLockNodesSet, ACCOUNT_PASSWORD_POLICY_NODES).length > 0;
+      let setsDeviceLockPassword = _.intersection(deviceLockNodesSet, DEVICE_LOCK_PASSWORD_NODES).length > 0;
+      const ACCOUNT_PASSWORD_POLICY_REACH = 'apply only on Windows 11, version 22H2 or 23H2 with KB5053657, and version 24H2 and later';
+      const DEVICE_LOCK_PASSWORD_EFFECT = 'apply to a PIN as well as a password, and applying them makes every local account change its password at next sign-in';
+      let passwordPolicyNote;
+      if(setsAccountPasswordPolicy && setsDeviceLockPassword) {
+        passwordPolicyNote = `This profile sets both Windows' password policy for user accounts and the device lock's password settings. The account settings ${ACCOUNT_PASSWORD_POLICY_REACH}. The device lock settings ${DEVICE_LOCK_PASSWORD_EFFECT}.`;
+      } else if(setsAccountPasswordPolicy) {
+        passwordPolicyNote = `These are Windows' password policy settings for user accounts, which ${ACCOUNT_PASSWORD_POLICY_REACH}. To cover Windows 10 or set rules for a PIN, ask for the device lock's password settings instead.`;
+      } else if(setsDeviceLockPassword && /\bPINs?\b/i.test(naturalLanguageInstructions)) {
+        // A PIN asked for without a tenant ID gets the device lock, and nothing else tells the admin the Windows Hello
+        // for Business rules exist.  Which of the two wins isn't stated: Microsoft's PassportForWork CSP page says its
+        // values take precedence, and its Windows Hello for Business configuration page says the strictest applies.
+        passwordPolicyNote = `These are the device lock's password settings, which ${DEVICE_LOCK_PASSWORD_EFFECT}. For a Windows Hello for Business PIN policy on devices joined to Microsoft Entra, ask again with your Entra tenant ID.`;
+      } else if(setsDeviceLockPassword) {
+        passwordPolicyNote = `These are the device lock's password settings, which ${DEVICE_LOCK_PASSWORD_EFFECT}. To set the password policy for user accounts instead, ask for an account password policy.`;
+      }
+
+      // Nothing in a PassportForWork profile says it does nothing on a device outside the tenant it names.
+      let passportForWorkTenantIds = _.uniq(Array.from(String(result.generatedProfile.profile).matchAll(/\/Vendor\/MSFT\/PassportForWork\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\//gi), (match)=>{ return match[1].toLowerCase(); }));
+      let tenantNote;
+      if(passportForWorkTenantIds.length > 0) {
+        tenantNote = `These Windows Hello for Business settings apply only to devices joined to the Microsoft Entra tenant ${passportForWorkTenantIds.join(' or ')}, so scope this profile to those devices.`;
+      }
+      result.generatedProfile.deliveryNotes = _.compact([result.generatedProfile.deliveryNotes, passwordPolicyNote, tenantNote]).join(' ');
     }
 
     return result;

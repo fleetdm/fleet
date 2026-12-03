@@ -520,6 +520,7 @@ func autofillLimitError(ctx context.Context, message string, status int, body []
 	var limit struct {
 		Error    string    `json:"error"`
 		ResetsAt time.Time `json:"resetsAt"`
+		Limit    int       `json:"limit"`
 	}
 	if json.Unmarshal(body, &limit) != nil || limit.Error != "generationLimitReached" {
 		return nil
@@ -538,6 +539,7 @@ func autofillLimitError(ctx context.Context, message string, status int, body []
 		Reason:            fleet.AutofillConfigProfileLimitReachedReason,
 		Status:            http.StatusTooManyRequests,
 		RetryAfterSeconds: retryAfter,
+		Limit:             limit.Limit,
 	}, "profile generator limit reached")
 }
 
@@ -592,6 +594,10 @@ func autofillCheckError(ctx context.Context, err error) error {
 	var invalid interface{ Invalid() []map[string]string }
 	if errors.As(cause, &invalid) && len(invalid.Invalid()) > 0 {
 		reason = invalid.Invalid()[0]["reason"]
+	}
+	// The checks are the upload's, but nothing has been added yet.
+	for _, uploadPrefix := range []string{"Couldn't add profile. ", "Couldn't add. "} {
+		reason = strings.TrimPrefix(reason, uploadPrefix)
 	}
 	return ctxerr.Wrap(ctx, &fleet.AutofillConfigProfileError{
 		Message: fleet.AutofillConfigProfileContentErrorMessage,

@@ -293,9 +293,7 @@ function extractKeys(payloadKeys, depth, alreadyVisited, inheritedSupportedOS) {
       max: range.max,
       default: payloadKey.default,
       gloss: gloss(payloadKey),
-      // Capped well short of a gloss: com.apple.applicationaccess alone has ~250 keys, and at this length
-      // it still renders to ~25KB.
-      description: payloadKey.content ? wholeSentences(payloadKey.content, 150, _.without(_.pluck(payloadKeys, 'key'), payloadKey.key)) : undefined,
+      description: describe(payloadKey, _.without(_.pluck(payloadKeys, 'key'), payloadKey.key)),
     };
     let supportedOS = inheritedSupportedOS;
     let ownSupportedOS = lifecycleBySupportedOS(payloadKey.supportedOS);
@@ -420,6 +418,59 @@ function gloss(payloadKey) {
     return squash(content, 150);
   }
   return undefined;
+}
+
+
+/**
+ * Describe a key in Apple's words, short enough to give every key of a payload one.
+ *
+ * The cap leaves room for a third sentence, because that is where Apple says a key reaches further than
+ * its name: allowExplicitContent's first is about music and video from the iTunes Store, and its third
+ * says explicit podcasts are hidden too.  Cut before it, the only key left that mentions podcasts is the
+ * one that turns the Podcasts app off.
+ *
+ * A list of what each value means is kept whole however long the prose around it runs.  ratingMovies is
+ * an integer from 0 to 1000, and the list saying 300 is PG-13 comes after two sentences of prose -- cut
+ * to length along with them, it is the part that goes, and nothing else says which number is which.
+ *
+ * @param  {Dictionary} payloadKey
+ * @param  {Array} siblingKeyNames
+ * @returns {String|undefined}
+ */
+function describe(payloadKey, siblingKeyNames) {
+  let content = String(payloadKey.content || '');
+  if(!content) {
+    return undefined;
+  }
+
+  // com.apple.applicationaccess has ~210 keys, and at this length it renders to ~42KB.
+  const MAX_LENGTH = 300;
+  const MAX_VALUE_MEANING_LENGTH = 150;
+  // "- `300`: PG-13", "* `random`: Choose a parent at random.", "- `1` or `1.5`: Enables...",
+  // "- `AlwaysOn` - automatic downloads are always enabled."
+  const VALUE_BULLET = /^\s*[-*]\s+(\S+(?:\s+or\s+\S+)*)(?::|\s+[-–—])\s+(\S.*)$/;
+
+  let lines = content.split('\n');
+  let firstBulletIdx = _.findIndex(lines, (line)=>{ return VALUE_BULLET.test(line); });
+  let lastBulletIdx = _.findLastIndex(lines, (line)=>{ return VALUE_BULLET.test(line); });
+  let listLines = firstBulletIdx === -1 ? [] : _.filter(lines.slice(firstBulletIdx, lastBulletIdx + 1), (line)=>{ return line.trim() !== ''; });
+  // Anything else between the first bullet and the last makes this prose with bullets in it, not a list of values.
+  if(listLines.length < 2 || !_.every(listLines, (line)=>{ return VALUE_BULLET.test(line); })) {
+    return wholeSentences(content, MAX_LENGTH, siblingKeyNames);
+  }
+
+  let proseBeforeList = lines.slice(0, firstBulletIdx).join('\n').trim();
+  let proseAfterList = lines.slice(lastBulletIdx + 1).join('\n').trim();
+  // Not Apple's dashes: flattened onto one line, "300: PG-13 - 200: PG" can be read as pairing PG-13 with 200.
+  let valueMeanings = _.map(listLines, (line)=>{
+    let [, value, meaning] = line.match(VALUE_BULLET);
+    return `${value}=${wholeSentences(meaning, MAX_VALUE_MEANING_LENGTH, siblingKeyNames).replace(/\.$/, '')}`;
+  });
+  return squash(_.compact([
+    proseBeforeList ? wholeSentences(proseBeforeList, MAX_LENGTH, siblingKeyNames) : undefined,
+    `${valueMeanings.join('; ')}.`,
+    proseAfterList ? wholeSentences(proseAfterList, MAX_LENGTH, siblingKeyNames) : undefined,
+  ]).join(' '), Number.MAX_SAFE_INTEGER);
 }
 
 

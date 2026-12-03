@@ -13,7 +13,7 @@ This guide has two parts:
 - GitHub Copilot Business or Enterprise for the GitHub organization that owns the repository, and organization owner access to change its Copilot settings.
 - For Slack: a Slack workspace admin to install the GitHub app.
 - For Microsoft Teams: a Teams admin, if your organization restricts third-party apps.
-- To connect Fleet's MCP server: Fleet Premium 4.95 or later, and a Fleet admin account. Fleet 4.95 is [coming soon](https://github.com/fleetdm/fleet/issues/44448).
+- To connect Fleet's MCP server: Fleet Premium 4.95 or later, and a Fleet admin account.
 
 ## Add the fleet-gitops skill to your repository
 

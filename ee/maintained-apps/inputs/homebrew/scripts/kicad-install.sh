@@ -14,6 +14,28 @@ app_process_running() {
   return 1
 }
 
+attach_dmg() {
+  local major minor
+  IFS=. read -r major minor _ <<< "$(sw_vers -productVersion)"
+  if [[ "$major" -gt 27 || ( "$major" -eq 27 && "$minor" -ge 2 ) ]]; then
+    { yes || true; } | diskutil image attach --plist --readOnly --mountOptions nobrowse --mountPoint "$2" "$1"
+  else
+    { yes || true; } | hdiutil attach -plist -nobrowse -readonly -mountpoint "$2" "$1"
+  fi
+}
+
+detach_dmg() {
+  local mount_point="$1" disk major minor
+  IFS=. read -r major minor _ <<< "$(sw_vers -productVersion)"
+  if [[ "$major" -gt 27 || ( "$major" -eq 27 && "$minor" -ge 2 ) ]]; then
+    disk=$(diskutil info -plist "$mount_point" 2>/dev/null | plutil -extract ParentWholeDisk raw -o - - 2>/dev/null) || disk=""
+    diskutil eject "$mount_point" || { sleep 2; diskutil eject "$mount_point"; } ||
+      { [[ "$disk" =~ ^disk[0-9]+$ ]] && diskutil unmount force "$mount_point" && diskutil eject "$disk"; } || true
+  else
+    hdiutil detach "$mount_point" || { sleep 2; hdiutil detach "$mount_point"; } || hdiutil detach -force "$mount_point" || true
+  fi
+}
+
 quit_and_track_application() {
   local bundle_id="$1"
   local var_name="APP_WAS_RUNNING_${bundle_id//[^[:alnum:]_]/_}"
@@ -136,13 +158,9 @@ relaunch_application() {
 }
 
 
-detach_dmg() {
-  hdiutil detach "$MOUNT_POINT" >/dev/null 2>&1 || hdiutil detach -force "$MOUNT_POINT" >/dev/null 2>&1 || true
-}
-
 # detach the disk image, relaunch any app that was quit, and fail the install
 abort_install() {
-  detach_dmg
+  detach_dmg "$MOUNT_POINT" >/dev/null 2>&1
   local bundle_id
   for bundle_id in "${BUNDLE_IDS[@]}"; do
     relaunch_application "$bundle_id"
@@ -165,10 +183,10 @@ installed_bundle_ids() {
 
 # extract contents
 MOUNT_POINT=$(mktemp -d /tmp/dmg_mount_XXXXXX)
-yes | hdiutil attach -plist -nobrowse -readonly -mountpoint "$MOUNT_POINT" "$INSTALLER_PATH" >/dev/null || exit 1
+attach_dmg "$INSTALLER_PATH" "$MOUNT_POINT" >/dev/null || exit 1
 if [ ! -d "$MOUNT_POINT/KiCad" ]; then
 	echo "KiCad folder not found in the disk image."
-	detach_dmg
+	detach_dmg "$MOUNT_POINT" >/dev/null 2>&1
 	exit 1
 fi
 
@@ -182,18 +200,18 @@ done
 
 # copy to the applications folder
 if [ -d "$APPDIR/KiCad" ]; then
-	sudo mv "$APPDIR/KiCad" "$TMPDIR/KiCad.bkp" || abort_install
+	mv "$APPDIR/KiCad" "$TMPDIR/KiCad.bkp" || abort_install
 fi
-if ! sudo cp -R "$MOUNT_POINT/KiCad" "$APPDIR"; then
+if ! cp -R "$MOUNT_POINT/KiCad" "$APPDIR"; then
 	# remove the partial copy so a failed install isn't inventoried as the new
 	# version, then restore the previous version if there was one
-	sudo rm -rf "$APPDIR/KiCad"
+	rm -rf "$APPDIR/KiCad"
 	if [ -d "$TMPDIR/KiCad.bkp" ]; then
-		sudo mv "$TMPDIR/KiCad.bkp" "$APPDIR/KiCad"
+		mv "$TMPDIR/KiCad.bkp" "$APPDIR/KiCad"
 	fi
 	abort_install
 fi
-detach_dmg
+detach_dmg "$MOUNT_POINT" >/dev/null 2>&1
 
 # Apps in a subfolder of /Applications are only inventoried once LaunchServices
 # has registered them.

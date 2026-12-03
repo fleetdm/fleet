@@ -68,6 +68,7 @@ func TestSoftware(t *testing.T) {
 		{"UpdateHostBundleIDRenameOnlyNoNewSoftware", testUpdateHostBundleIDRenameOnlyNoNewSoftware},
 		{"UpdateHostBundleIDRenameWithNewSoftware", testUpdateHostBundleIDRenameWithNewSoftware},
 		{"UpdateHostBrowserExtensions", testUpdateHostBrowserExtensions},
+		{"UpdateHostSoftwareAfterMaintainedAppRename", testUpdateHostSoftwareAfterMaintainedAppRename},
 		{"ListSoftwareByHostIDShort", testListSoftwareByHostIDShort},
 		{"ListSoftwareVulnerabilitiesByHostIDsSource", testListSoftwareVulnerabilitiesByHostIDsSource},
 		{"InsertSoftwareVulnerability", testInsertSoftwareVulnerability},
@@ -107,6 +108,7 @@ func TestSoftware(t *testing.T) {
 		{"ListHostSoftwarePaginationWithMultipleInstallers", testListHostSoftwarePaginationWithMultipleInstallers},
 		{"ListLinuxHostSoftware", testListLinuxHostSoftware},
 		{"ListIOSHostSoftware", testListIOSHostSoftware},
+		{"ListTvOSHostSoftwareAvailableForInstall", testListTvOSHostSoftwareAvailableForInstall},
 		{"ListHostSoftwareWithVPPApps", testListHostSoftwareWithVPPApps},
 		{"ListHostSoftwareVPPSelfService", testListHostSoftwareVPPSelfService},
 		{"ListHostSoftwareVPPSelfServiceTeamFilter", testListHostSoftwareVPPSelfServiceTeamFilter},
@@ -2845,6 +2847,14 @@ func testListSoftwareByHostIDShort(t *testing.T, ds *Datastore) {
 	require.NoError(t, ds.LoadHostSoftware(context.Background(), host1, false))
 	require.NoError(t, ds.LoadHostSoftware(context.Background(), host2, false))
 
+	for _, list := range [][]fleet.Software{software1, software2} {
+		for i := range list {
+			checksum, err := list[i].ComputeRawChecksum()
+			require.NoError(t, err)
+			list[i].Checksum = string(checksum)
+		}
+	}
+
 	software, err := ds.ListSoftwareByHostIDShort(context.Background(), host1.ID)
 	require.NoError(t, err)
 	test.ElementsMatchSkipID(t, software1, software)
@@ -4678,7 +4688,7 @@ func TestSoftwareTitleUpgradeCodeDriftMatch(t *testing.T) {
 }
 
 func testListHostSoftwareMacOSApplicationsFilter(t *testing.T, ds *Datastore) {
-	ctx := context.Background()
+	ctx := t.Context()
 
 	host := test.NewHost(t, ds, "macos-apps-host", "", "macappskey", "macappsuuid", time.Now(), test.WithPlatform("darwin"))
 	linuxHost := test.NewHost(t, ds, "linux-apps-host", "", "linuxappskey", "linuxappsuuid", time.Now(), test.WithPlatform("ubuntu"))
@@ -4689,16 +4699,26 @@ func testListHostSoftwareMacOSApplicationsFilter(t *testing.T, ds *Datastore) {
 		{Name: "Helper", Version: "1.0", Source: "apps", BundleIdentifier: "com.example.helper"},
 		{Name: "SystemApp", Version: "1.0", Source: "apps", BundleIdentifier: "com.example.system"},
 		{Name: "UserApp", Version: "1.0", Source: "apps", BundleIdentifier: "com.example.user"},
+		{Name: "VendorFolderApp", Version: "1.0", Source: "apps", BundleIdentifier: "com.example.vendorfolder"},
+		{Name: "DeepFolderApp", Version: "1.0", Source: "apps", BundleIdentifier: "com.example.deepfolder"},
+		{Name: "WrappedIOSApp", Version: "1.0", Source: "apps", BundleIdentifier: "com.example.wrappedios"},
+		{Name: "UtilitiesApp", Version: "1.0", Source: "apps", BundleIdentifier: "com.example.utilities"},
+		{Name: "UtilitiesHelper", Version: "1.0", Source: "apps", BundleIdentifier: "com.example.utilitieshelper"},
 	}
 	mutationResults, err := ds.UpdateHostSoftware(ctx, host.ID, software)
 	require.NoError(t, err)
 	require.NoError(t, ds.LoadHostSoftware(ctx, host, false))
 
 	pathByName := map[string]string{
-		"TopLevel":  "/Applications/TopLevel.app",                             // kept
-		"Helper":    "/Applications/TopLevel.app/Contents/Helpers/Helper.app", // nested, dropped
-		"SystemApp": "/System/Applications/SystemApp.app",                     // system, dropped
-		"UserApp":   "/Users/alice/Applications/UserApp.app",                  // user-local, dropped
+		"TopLevel":        "/Applications/TopLevel.app",                                   // kept
+		"VendorFolderApp": "/Applications/Vendor/VendorFolderApp.app",                     // vendor folder, kept
+		"DeepFolderApp":   "/Applications/Vendor/Suite 2025/Tools/DeepFolderApp.app",      // any depth, kept
+		"Helper":          "/Applications/TopLevel.app/Contents/Helpers/Helper.app",       // nested, dropped
+		"WrappedIOSApp":   "/Applications/TopLevel.app/Wrapper/WrappedIOSApp.app",         // nested outside Contents, dropped
+		"UtilitiesApp":    "/Applications/Utilities/UtilitiesApp.app",                     // Utilities, dropped
+		"UtilitiesHelper": "/Applications/Utilities/Vendor Sync/Sync/UtilitiesHelper.app", // Utilities subfolder, dropped
+		"SystemApp":       "/System/Applications/SystemApp.app",                           // system, dropped
+		"UserApp":         "/Users/alice/Applications/UserApp.app",                        // user-local, dropped
 	}
 
 	swPaths := map[string]fleet.ExecutableHashes{}
@@ -4712,21 +4732,26 @@ func testListHostSoftwareMacOSApplicationsFilter(t *testing.T, ds *Datastore) {
 
 	baseOpts := fleet.HostSoftwareTitleListOptions{ListOptions: fleet.ListOptions{PerPage: 20, IncludeMetadata: true, OrderKey: "name"}}
 
-	// filter off: all four apps returned
+	// filter off: every app returned
 	opts := baseOpts
 	sw, meta, err := ds.ListHostSoftware(ctx, host, opts)
 	require.NoError(t, err)
-	require.Len(t, sw, 4)
-	require.EqualValues(t, 4, meta.TotalResults)
+	require.Len(t, sw, len(software))
+	require.NotNil(t, meta)
+	require.EqualValues(t, len(software), meta.TotalResults)
 
-	// filter on: only the top-level /Applications app
+	// filter on: only apps under /Applications that aren't nested in a bundle or in Utilities
 	opts = baseOpts
 	opts.MacOSApplicationsOnly = true
 	sw, meta, err = ds.ListHostSoftware(ctx, host, opts)
 	require.NoError(t, err)
-	require.Len(t, sw, 1)
-	require.Equal(t, "TopLevel", sw[0].Name)
-	require.EqualValues(t, 1, meta.TotalResults)
+	names := make([]string, 0, len(sw))
+	for _, s := range sw {
+		names = append(names, s.Name)
+	}
+	require.Equal(t, []string{"DeepFolderApp", "TopLevel", "VendorFolderApp"}, names)
+	require.NotNil(t, meta)
+	require.EqualValues(t, 3, meta.TotalResults)
 
 	// filter is ignored on a non-macOS host
 	linuxSoftware := []fleet.Software{
@@ -6278,6 +6303,48 @@ func testListLinuxHostSoftware(t *testing.T, ds *Datastore) {
 	})
 }
 
+// An Apple TV has no osquery, so everything it can install arrives over MDM.
+// Its team's tvOS App Store apps have to show up as available for install.
+func testListTvOSHostSoftwareAvailableForInstall(t *testing.T, ds *Datastore) {
+	ctx := context.Background()
+	host := test.NewHost(t, ds, "tvhost", "", "tvhostkey", "tvhostuuid", time.Now(), test.WithPlatform("tvos"))
+	nanoEnroll(t, ds, host, false)
+
+	test.CreateInsertGlobalVPPToken(t, ds)
+
+	tm, err := ds.NewTeam(ctx, &fleet.Team{Name: "apple tv team"})
+	require.NoError(t, err)
+	require.NoError(t, ds.AddHostsToTeam(ctx, fleet.NewAddHostsToTeamParams(&tm.ID, []uint{host.ID})))
+	host.TeamID = &tm.ID
+
+	_, err = ds.InsertVPPAppWithTeam(ctx, &fleet.VPPApp{
+		AdamID:           "adam_tvos_1",
+		Platform:         fleet.TVOSPlatform,
+		Name:             "tvapp1",
+		BundleIdentifier: "com.app.tvapp1",
+	}, &tm.ID, nil)
+	require.NoError(t, err)
+
+	opts := fleet.HostSoftwareTitleListOptions{
+		ListOptions:             fleet.ListOptions{PerPage: 10, IncludeMetadata: true, OrderKey: "name"},
+		OnlyAvailableForInstall: true,
+		IsMDMEnrolled:           true,
+	}
+	sw, _, err := ds.ListHostSoftware(ctx, host, opts)
+	require.NoError(t, err)
+	require.Len(t, sw, 1)
+	require.Equal(t, "tvapp1", sw[0].Name)
+	require.NotNil(t, sw[0].AppStoreApp)
+	require.Equal(t, string(fleet.TVOSPlatform), sw[0].AppStoreApp.Platform)
+
+	// Self-service is the one listing that keys off MDM enrollment, and an Apple
+	// TV has no end user interface to self-serve from, so it stays empty.
+	opts.SelfServiceOnly = true
+	sw, _, err = ds.ListHostSoftware(ctx, host, opts)
+	require.NoError(t, err)
+	require.Empty(t, sw)
+}
+
 func testListIOSHostSoftware(t *testing.T, ds *Datastore) {
 	ctx := context.Background()
 	host := test.NewHost(t, ds, "host1", "", "host1key", "host1uuid", time.Now(), test.WithPlatform("ios"))
@@ -7074,7 +7141,7 @@ func testCreateIntermediateInstallFailureRecord(t *testing.T, ds *Datastore) {
 	})
 
 	// Create an intermediate failure record
-	failedExecID, err := ds.CreateIntermediateInstallFailureRecord(ctx, &fleet.HostSoftwareInstallResultPayload{
+	failedExecID, originalInstall, err := ds.CreateIntermediateInstallFailureRecord(ctx, &fleet.HostSoftwareInstallResultPayload{
 		HostID:                host.ID,
 		InstallUUID:           "original-uuid",
 		InstallScriptExitCode: ptr.Int(1),
@@ -7083,6 +7150,13 @@ func testCreateIntermediateInstallFailureRecord(t *testing.T, ds *Datastore) {
 	})
 	require.NoError(t, err)
 	require.NotEmpty(t, failedExecID)
+
+	// Check the returned install, it should be the original row the failure record copied from
+	require.NotNil(t, originalInstall)
+	require.NotNil(t, originalInstall.SoftwareInstallerID)
+	require.Equal(t, installerID, *originalInstall.SoftwareInstallerID)
+	require.NotNil(t, originalInstall.UserID)
+	require.Equal(t, user.ID, *originalInstall.UserID)
 
 	// Verify original record is still pending using GetSoftwareInstallResults
 	originalResult, err := ds.GetSoftwareInstallResults(ctx, "original-uuid")
@@ -7121,7 +7195,7 @@ func testCreateIntermediateInstallFailureRecord(t *testing.T, ds *Datastore) {
 	require.Equal(t, 2, count)
 
 	// Test idempotency: calling again with same retries_remaining should return same UUID and not create new record
-	failedExecID2, err := ds.CreateIntermediateInstallFailureRecord(ctx, &fleet.HostSoftwareInstallResultPayload{
+	failedExecID2, _, err := ds.CreateIntermediateInstallFailureRecord(ctx, &fleet.HostSoftwareInstallResultPayload{
 		HostID:                host.ID,
 		InstallUUID:           "original-uuid",
 		InstallScriptExitCode: ptr.Int(1),
@@ -7143,7 +7217,7 @@ func testCreateIntermediateInstallFailureRecord(t *testing.T, ds *Datastore) {
 	require.Equal(t, "network timeout updated", *updatedResult.Output)
 
 	// Test with different retries_remaining creates new record
-	failedExecID3, err := ds.CreateIntermediateInstallFailureRecord(ctx, &fleet.HostSoftwareInstallResultPayload{
+	failedExecID3, _, err := ds.CreateIntermediateInstallFailureRecord(ctx, &fleet.HostSoftwareInstallResultPayload{
 		HostID:                host.ID,
 		InstallUUID:           "original-uuid",
 		InstallScriptExitCode: ptr.Int(1),
@@ -12065,6 +12139,126 @@ func testUpdateHostBrowserExtensions(t *testing.T, ds *Datastore) {
 	}
 }
 
+// testUpdateHostSoftwareAfterMaintainedAppRename covers software stored under its
+// Fleet-maintained app name while hosts report it under another one.
+func testUpdateHostSoftwareAfterMaintainedAppRename(t *testing.T, ds *Datastore) {
+	ctx := t.Context()
+
+	type pathRow struct {
+		ID            uint   `db:"id"`
+		SoftwareID    uint   `db:"software_id"`
+		InstalledPath string `db:"installed_path"`
+	}
+	installedPaths := func(t *testing.T, host *fleet.Host) []pathRow {
+		var rows []pathRow
+		require.NoError(t, sqlx.SelectContext(ctx, ds.writer(ctx), &rows,
+			`SELECT id, software_id, installed_path FROM host_software_installed_paths WHERE host_id = ? ORDER BY installed_path`, host.ID))
+		return rows
+	}
+	ingest := func(t *testing.T, host *fleet.Host, paths map[string]string, report ...fleet.Software) *fleet.UpdateHostSoftwareDBResult {
+		reported := make(map[string]fleet.ExecutableHashes, len(report))
+		for _, sw := range report {
+			key := fleet.HostSoftwareInstalledPathKey{InstalledPath: paths[sw.Name], TeamIdentifier: "TEAMID", SoftwareUniqueStr: sw.ToUniqueStr()}
+			reported[key.String()] = nil
+		}
+		res, err := ds.UpdateHostSoftware(ctx, host.ID, report)
+		require.NoError(t, err)
+		require.NoError(t, ds.UpdateHostSoftwareInstalledPaths(ctx, host.ID, reported, res))
+		return res
+	}
+	// software_updated_at has one-second precision, so it is backdated rather than waited on.
+	past := time.Date(2020, 1, 1, 0, 0, 0, 0, time.UTC)
+	requireUnchanged := func(t *testing.T, host *fleet.Host, paths map[string]string, report ...fleet.Software) {
+		before := installedPaths(t, host)
+		ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+			_, err := q.ExecContext(ctx, `UPDATE host_updates SET software_updated_at = ? WHERE host_id = ?`, past, host.ID)
+			return err
+		})
+
+		res := ingest(t, host, paths, report...)
+		require.Empty(t, res.Deleted)
+		require.Empty(t, res.Inserted)
+		require.Equal(t, before, installedPaths(t, host))
+		var updatedAt time.Time
+		require.NoError(t, sqlx.GetContext(ctx, ds.writer(ctx), &updatedAt,
+			`SELECT software_updated_at FROM host_updates WHERE host_id = ?`, host.ID))
+		require.True(t, past.Equal(updatedAt), "software_updated_at changed to %s", updatedAt)
+	}
+
+	t.Run("renamed by the reconcile job", func(t *testing.T) {
+		host := test.NewHost(t, ds, "reconciled-host", "", "reconciled-host-key", "reconciled-host-uuid", time.Now())
+		zoom := func(name string) fleet.Software {
+			return fleet.Software{Name: name, Version: "6.0.0", Source: "apps", BundleIdentifier: "us.zoom.xos"}
+		}
+		chrome := fleet.Software{Name: "Google Chrome", Version: "130.0", Source: "apps", BundleIdentifier: "com.google.Chrome"}
+		paths := map[string]string{
+			"zoom.us":       "/Applications/zoom.us.app",
+			"Zoom Copy":     "/Applications/Zoom Copy.app",
+			"Google Chrome": "/Applications/Google Chrome.app",
+		}
+
+		res := ingest(t, host, paths, zoom("zoom.us"), chrome)
+		require.Len(t, res.Inserted, 2)
+		_, err := ds.UpsertMaintainedApp(ctx, &fleet.MaintainedApp{
+			Name: "Zoom", Slug: "zoom/darwin", Platform: "darwin", UniqueIdentifier: "us.zoom.xos",
+		})
+		require.NoError(t, err)
+		require.NoError(t, ds.ReconcileMaintainedAppSoftwareNames(ctx))
+		require.Equal(t, []string{"Zoom"}, softwareNames(t, ds, "us.zoom.xos"))
+
+		requireUnchanged(t, host, paths, zoom("zoom.us"), chrome)
+
+		// The app moves on disk: its path is replaced and the host stays linked to the same row.
+		before := installedPaths(t, host)
+		require.Len(t, before, 2)
+		zoomID := before[1].SoftwareID
+		moved := map[string]string{"zoom.us": "/Applications/Video/zoom.us.app", "Google Chrome": paths["Google Chrome"]}
+		res = ingest(t, host, moved, zoom("zoom.us"), chrome)
+		require.Empty(t, res.Deleted)
+		require.Empty(t, res.Inserted)
+		after := installedPaths(t, host)
+		require.Len(t, after, 2)
+		require.Equal(t, before[0], after[0])
+		require.Equal(t, "/Applications/Video/zoom.us.app", after[1].InstalledPath)
+		require.Equal(t, zoomID, after[1].SoftwareID)
+
+		// A later last opened time is saved on the same row.
+		opened := time.Date(2025, 6, 1, 12, 0, 0, 0, time.UTC)
+		used := zoom("zoom.us")
+		used.LastOpenedAt = &opened
+		res = ingest(t, host, moved, used, chrome)
+		require.Empty(t, res.Deleted)
+		require.Empty(t, res.Inserted)
+		var lastOpenedAt time.Time
+		require.NoError(t, sqlx.GetContext(ctx, ds.writer(ctx), &lastOpenedAt,
+			`SELECT last_opened_at FROM host_software WHERE host_id = ? AND software_id = ?`, host.ID, zoomID))
+		require.True(t, opened.Equal(lastOpenedAt), "last_opened_at is %s", lastOpenedAt)
+
+		// Another app with the same bundle identifier and version is not the same software.
+		res = ingest(t, host, paths, zoom("Zoom Copy"), chrome)
+		require.Len(t, res.Deleted, 1)
+		require.Equal(t, zoomID, res.Deleted[0].ID)
+		require.Len(t, res.Inserted, 1)
+		require.NotEqual(t, zoomID, res.Inserted[0].ID)
+	})
+
+	t.Run("named after the catalog when first reported", func(t *testing.T) {
+		host := test.NewHost(t, ds, "catalog-host", "", "catalog-host-key", "catalog-host-uuid", time.Now())
+		_, err := ds.UpsertMaintainedApp(ctx, &fleet.MaintainedApp{
+			Name: "Microsoft Visual Studio Code", Slug: "visual-studio-code/darwin", Platform: "darwin", UniqueIdentifier: "com.microsoft.VSCode",
+		})
+		require.NoError(t, err)
+		code := fleet.Software{Name: "Code", Version: "1.85.0", Source: "apps", BundleIdentifier: "com.microsoft.VSCode"}
+		paths := map[string]string{"Code": "/Applications/Visual Studio Code.app"}
+
+		res := ingest(t, host, paths, code)
+		require.Len(t, res.Inserted, 1)
+		require.Equal(t, []string{"Microsoft Visual Studio Code"}, softwareNames(t, ds, "com.microsoft.VSCode"))
+
+		requireUnchanged(t, host, paths, code)
+	})
+}
+
 func testListHostSoftwareWithExtensionFor(t *testing.T, ds *Datastore) {
 	ctx := context.Background()
 
@@ -15328,7 +15522,7 @@ func testCreateIntermediateInstallFailureRecordAfterDeletion(t *testing.T, ds *D
 	require.Nil(t, removedInstall.InstallerID)
 	require.Nil(t, removedInstall.Status) // removed nulls the aggregate status
 
-	failedExecID, err := ds.CreateIntermediateInstallFailureRecord(ctx, &fleet.HostSoftwareInstallResultPayload{
+	failedExecID, _, err := ds.CreateIntermediateInstallFailureRecord(ctx, &fleet.HostSoftwareInstallResultPayload{
 		HostID:                host.ID,
 		InstallUUID:           "removed-installer-uuid",
 		InstallScriptExitCode: new(1),
@@ -15386,7 +15580,7 @@ func testCreateIntermediateInstallFailureRecordAfterDeletion(t *testing.T, ds *D
 	require.Nil(t, titleDeletedRow.TitleID)
 	require.Nil(t, titleDeletedRow.Status) // removed nulls the aggregate status
 
-	failedExecID2, err := ds.CreateIntermediateInstallFailureRecord(ctx, &fleet.HostSoftwareInstallResultPayload{
+	failedExecID2, _, err := ds.CreateIntermediateInstallFailureRecord(ctx, &fleet.HostSoftwareInstallResultPayload{
 		HostID:                host.ID,
 		InstallUUID:           "deleted-title-uuid",
 		InstallScriptExitCode: new(1),
@@ -15448,7 +15642,7 @@ func testCreateIntermediateInstallFailureRecordAfterDeletion(t *testing.T, ds *D
 	_, err = ds.GetSoftwareInstallResults(ctx, "pending-delete-uuid")
 	require.True(t, fleet.IsNotFound(err))
 
-	pendingDeleteExecID, err := ds.CreateIntermediateInstallFailureRecord(ctx, &fleet.HostSoftwareInstallResultPayload{
+	pendingDeleteExecID, _, err := ds.CreateIntermediateInstallFailureRecord(ctx, &fleet.HostSoftwareInstallResultPayload{
 		HostID:                host.ID,
 		InstallUUID:           "pending-delete-uuid",
 		InstallScriptExitCode: new(1),
@@ -15557,7 +15751,7 @@ func testCreateIntermediateInstallFailureRecordAfterDeletion(t *testing.T, ds *D
 	require.True(t, batchDoneRow.Removed)
 	require.Nil(t, batchDoneRow.Status) // removed nulls the aggregate status
 
-	batchPendingExecID, err := ds.CreateIntermediateInstallFailureRecord(ctx, &fleet.HostSoftwareInstallResultPayload{
+	batchPendingExecID, _, err := ds.CreateIntermediateInstallFailureRecord(ctx, &fleet.HostSoftwareInstallResultPayload{
 		HostID:                host.ID,
 		InstallUUID:           "batch-pending-uuid",
 		InstallScriptExitCode: new(1),

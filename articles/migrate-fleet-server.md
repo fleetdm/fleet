@@ -66,16 +66,23 @@ This creates all the necessary tables and imports your data.
 
 ## Configure S3 storage (if applicable)
 
-If you're using S3 for software installers, carves, or other file storage, add your S3 credentials to the new Fleet instance configuration.
+If you're using S3 for software installers, bootstrap packages, or file carves, point the new instance at the same buckets. The buckets and their contents don't need to be migrated.
 
-Your S3 bucket and its contents don't need to be migrated - just point the new instance to the same bucket by configuring these environment variables:
+Software installers and bootstrap packages use the `FLEET_S3_SOFTWARE_INSTALLERS_*` settings. File carves use the `FLEET_S3_CARVES_*` settings. Copy both sets from the old server's configuration:
 
 ```bash
-FLEET_S3_BUCKET=your-bucket-name
-FLEET_S3_REGION=us-east-1
-FLEET_S3_ACCESS_KEY_ID=your-access-key
-FLEET_S3_SECRET_ACCESS_KEY=your-secret-key
+FLEET_S3_SOFTWARE_INSTALLERS_BUCKET=your-installers-bucket
+FLEET_S3_SOFTWARE_INSTALLERS_REGION=us-east-1
+FLEET_S3_SOFTWARE_INSTALLERS_ACCESS_KEY_ID=your-access-key
+FLEET_S3_SOFTWARE_INSTALLERS_SECRET_ACCESS_KEY=your-secret-key
+
+FLEET_S3_CARVES_BUCKET=your-carves-bucket
+FLEET_S3_CARVES_REGION=us-east-1
+FLEET_S3_CARVES_ACCESS_KEY_ID=your-access-key
+FLEET_S3_CARVES_SECRET_ACCESS_KEY=your-secret-key
 ```
+
+Also copy any other `FLEET_S3_*` settings the old server uses, like a prefix, endpoint URL, or STS role. If you use Azure Blob Storage, copy the `FLEET_CLOUD_STORAGE_AZURE_FILES_*` settings instead. If the old server stores software installers on local disk (`FLEET_SOFTWARE_INSTALLER_STORE_DIR`), copy that directory to the new server.
 
 
 ## Start Fleet on the new instance
@@ -102,10 +109,10 @@ If you're using a load balancer, update the backend pool to point to the new ins
 
 After DNS propagates:
 
-1. **Check the Fleet UI.** Log in and verify your hosts, queries, policies, and settings are present.
+1. **Check the Fleet UI.** Log in and verify your hosts, reports, policies, and settings are present.
 2. **Monitor host check-ins.** Hosts should automatically reconnect to the new server as DNS propagates. The time this takes depends on your DNS TTL - if you set it to 5 minutes, most hosts should reconnect within 5-10 minutes. Check the *Hosts* page to watch them come online.
 3. **Test integrations.** If you have log forwarding, webhooks, or other integrations configured, verify they're working.
-4. **Run a live query.** Execute a simple query to confirm the query system is working.
+4. **Run a live report.** Run a simple query against a few hosts to confirm live reports are working.
 
 Once the migration is stable and all hosts have reconnected, you can raise your DNS TTL back to its previous value.
 

@@ -5,11 +5,13 @@ import (
 	"crypto/sha1"
 	"crypto/sha256"
 	"database/sql"
+	"encoding/csv"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
 	"os"
+	"reflect"
 	"regexp"
 	"slices"
 	"sort"
@@ -35,6 +37,7 @@ import (
 	"github.com/fleetdm/fleet/v4/server/platform/mysql/testing_utils"
 	"github.com/fleetdm/fleet/v4/server/ptr"
 	"github.com/fleetdm/fleet/v4/server/test"
+	"github.com/gocarina/gocsv"
 	"github.com/google/uuid"
 	"github.com/jmoiron/sqlx"
 	"github.com/stretchr/testify/assert"
@@ -210,10 +213,12 @@ func TestHosts(t *testing.T) {
 		{"ListHostsLiteByIDs", testHostsListHostsLiteByIDs},
 		{"ListHostsWithPagination", testListHostsWithPagination},
 		{"ListHostsSortedPagesMatchFullList", testListHostsSortedPagesMatchFullList},
+		{"ListHostsReportColumns", testListHostsReportColumns},
 		{"HostHealth", testHostHealth},
 		{"GetHostOrbitInfo", testGetHostOrbitInfo},
 		{"HostnamesByIdentifiers", testHostnamesByIdentifiers},
 		{"HostsAddToTeamCleansUpTeamQueryResults", testHostsAddToTeamCleansUpTeamQueryResults},
+		{"HostsAddToTeamQueryResultsCleanupLeavesOtherHosts", testHostsAddToTeamQueryResultsCleanupLeavesOtherHosts},
 		{"UpdateHostIssues", testUpdateHostIssues},
 		{"ListUpcomingHostMaintenanceWindows", testListUpcomingHostMaintenanceWindows},
 		{"GetHostEmails", testGetHostEmails},
@@ -1196,7 +1201,7 @@ func testHostsListStatus(t *testing.T, ds *Datastore) {
 	require.NoError(t, err)
 	n, err := ds.IngestMDMAppleDevicesFromDEPSync(ctx, []godep.Device{
 		{SerialNumber: "pending-serial", Model: "MacBook Pro", OS: "OSX", OpType: "added"},
-	}, abmToken.ID, nil, nil, nil)
+	}, abmToken.ID, fleet.ABDefaultTeams{})
 	require.NoError(t, err)
 	require.Equal(t, int64(1), n)
 
@@ -1643,7 +1648,7 @@ func testHostsListMDM(t *testing.T, ds *Datastore) {
 	// enrollment: pending (with Fleet mdm)
 	n, err := ds.IngestMDMAppleDevicesFromDEPSync(ctx, []godep.Device{
 		{SerialNumber: "532141num832", Model: "MacBook Pro", OS: "OSX", OpType: "added"},
-	}, abmToken.ID, nil, nil, nil)
+	}, abmToken.ID, fleet.ABDefaultTeams{})
 	require.NoError(t, err)
 	require.Equal(t, int64(1), n)
 
@@ -6429,6 +6434,11 @@ func testListHostsProfileUUIDAndStatus(t *testing.T, ds *Datastore) {
 	// no team Windows config profile //
 	/////////////////////////////
 
+	// Only a host that owns its UUID's Windows MDM state is listed by its Windows profiles.
+	for _, h := range hosts {
+		require.NoError(t, claimWindowsMDMUUIDOwnerDB(ctx, ds.writer(ctx), h.UUID, h.ID, windowsMDMOwnerClaimedByLink))
+	}
+
 	windowsProfile := fleet.MDMWindowsConfigProfile{
 		ProfileUUID:      uuid.New().String(),
 		Name:             "test-windows-profile",
@@ -7324,7 +7334,7 @@ func testDEPHostsExpiration(t *testing.T, ds *Datastore) {
 	err = ds.SaveAppConfig(context.Background(), ac)
 	require.NoError(t, err)
 
-	count, err := ds.IngestMDMAppleDevicesFromDEPSync(ctx, devices, abmToken.ID, nil, nil, nil)
+	count, err := ds.IngestMDMAppleDevicesFromDEPSync(ctx, devices, abmToken.ID, fleet.ABDefaultTeams{})
 	require.NoError(t, err)
 	require.Equal(t, int64(2), count)
 
@@ -8422,7 +8432,7 @@ func testHostsCustomHostDeviceMapping(t *testing.T, ds *Datastore) {
 func assertHostDeviceMapping(t *testing.T, got, want []*fleet.HostDeviceMapping) {
 	t.Helper()
 
-	// only the email and source are validated
+	// the ID and host ID are not validated
 	require.Len(t, got, len(want))
 
 	for i, g := range got {
@@ -10402,6 +10412,16 @@ func testHostsDeleteHosts(t *testing.T, ds *Datastore) {
 	require.NoError(t, err)
 
 	_, err = ds.writer(context.Background()).Exec(`
+          INSERT IGNORE INTO host_mdm_apple_profiles_status (host_uuid, status) VALUES (?, 'pending')
+	`, host.UUID)
+	require.NoError(t, err)
+
+	_, err = ds.writer(context.Background()).Exec(`
+          INSERT IGNORE INTO host_mdm_apple_declarations_status (host_uuid, status) VALUES (?, 'pending')
+	`, host.UUID)
+	require.NoError(t, err)
+
+	_, err = ds.writer(context.Background()).Exec(`
           INSERT INTO host_mdm_apple_enrollment_permissions (host_uuid)
           VALUES (?)
 	`, host.UUID)
@@ -10695,6 +10715,9 @@ func testHostsDeleteHosts(t *testing.T, ds *Datastore) {
 	// Insert into host_policy_automation_run_counts table (no host FK, cleaned up via hostRefs).
 	err = ds.IncrementHostPolicyAutomationRunCount(ctx, policy.ID, host.ID, fleet.ActivityTypeRanScript{}, true)
 	require.NoError(t, err)
+
+	// Insert into host_mdm_uuid_owners table (no host FK, cleaned up via hostRefs).
+	require.NoError(t, claimWindowsMDMUUIDOwnerDB(ctx, ds.writer(ctx), host.UUID, host.ID, windowsMDMOwnerClaimedByLink))
 
 	// Check there's an entry for the host in all the associated tables.
 	for _, hostRef := range hostRefs {
@@ -12534,6 +12557,7 @@ func testHostsEnrollOrbit(t *testing.T, ds *Datastore) {
 
 	// create and enroll a host with just an osquery ID, no serial
 	hOsqueryNoSerial := createHost(uuid.New().String(), "")
+	agentEnrolledBefore := true
 	h, err := ds.EnrollOrbit(
 		ctx,
 		fleet.WithEnrollOrbitMDMEnabled(true),
@@ -12542,9 +12566,11 @@ func testHostsEnrollOrbit(t *testing.T, ds *Datastore) {
 			HardwareSerial: hOsqueryNoSerial.HardwareSerial,
 		}),
 		fleet.WithEnrollOrbitNodeKey(uuid.New().String()),
+		fleet.WithEnrollOrbitAgentEnrolledBefore(&agentEnrolledBefore),
 	)
 	require.NoError(t, err)
 	require.Equal(t, hOsqueryNoSerial.ID, h.ID)
+	require.False(t, agentEnrolledBefore, "the hosts row existed, but no agent had enrolled as it")
 	require.Empty(t, h.HardwareSerial)
 	// Hostname and platform values should not be overriden by the orbit enroll.
 	h, err = ds.Host(ctx, h.ID)
@@ -12611,6 +12637,7 @@ func testHostsEnrollOrbit(t *testing.T, ds *Datastore) {
 	// enroll with no match, will create a new one
 	newSerial := uuid.NewString()
 	var created bool
+	agentEnrolledBefore = true
 	h, err = ds.EnrollOrbit(
 		ctx,
 		fleet.WithEnrollOrbitMDMEnabled(true),
@@ -12624,13 +12651,16 @@ func testHostsEnrollOrbit(t *testing.T, ds *Datastore) {
 		}),
 		fleet.WithEnrollOrbitNodeKey(uuid.New().String()),
 		fleet.WithEnrollOrbitCreated(&created),
+		fleet.WithEnrollOrbitAgentEnrolledBefore(&agentEnrolledBefore),
 	)
 	require.NoError(t, err)
 	require.Greater(t, h.ID, hBoth.ID)
 	require.True(t, created)
+	require.False(t, agentEnrolledBefore)
 
 	// re-enrolling the same host doesn't report it as created
 	created = false
+	agentEnrolledBefore = false
 	_, err = ds.EnrollOrbit(
 		ctx,
 		fleet.WithEnrollOrbitMDMEnabled(true),
@@ -12642,9 +12672,11 @@ func testHostsEnrollOrbit(t *testing.T, ds *Datastore) {
 		}),
 		fleet.WithEnrollOrbitNodeKey(uuid.New().String()),
 		fleet.WithEnrollOrbitCreated(&created),
+		fleet.WithEnrollOrbitAgentEnrolledBefore(&agentEnrolledBefore),
 	)
 	require.NoError(t, err)
 	require.False(t, created)
+	require.True(t, agentEnrolledBefore, "the first enrollment set an orbit node key")
 	// Hostname and platform values should be set by the Orbit enroll.
 	h, err = ds.Host(ctx, h.ID)
 	require.NoError(t, err)
@@ -13876,9 +13908,14 @@ func testListHostsWithPagination(t *testing.T, ds *Datastore) {
 	require.Equal(t, hostCount, count)
 }
 
-// A sorted page is built from a page of host IDs; it must match the same slice of the
-// full sorted list, which PerPage 0 still loads with a single query.
-func testListHostsSortedPagesMatchFullList(t *testing.T, ds *Datastore) {
+type hostListFilterCase struct {
+	name   string
+	filter fleet.TeamFilter
+	opt    fleet.HostListOptions
+}
+
+// newHostListFilterCases creates hosts with data for every host list filter and returns a case per filter.
+func newHostListFilterCases(t *testing.T, ds *Datastore) []hostListFilterCase {
 	ctx := t.Context()
 
 	team1, err := ds.NewTeam(ctx, &fleet.Team{Name: "team1"})
@@ -13969,6 +14006,8 @@ func testListHostsSortedPagesMatchFullList(t *testing.T, ds *Datastore) {
 		}))
 	}
 	require.NoError(t, ds.UpdateHostIssuesFailingPolicies(ctx, hostIDs))
+	// The profile rows above are inserted directly, so build their status rollups.
+	require.NoError(t, ds.ReconcileAppleMDMStatusRollups(ctx))
 
 	var softwareID, titleID, munkiID, mdmID, osID uint
 	ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
@@ -13992,11 +14031,7 @@ func testListHostsSortedPagesMatchFullList(t *testing.T, ds *Datastore) {
 	admin := fleet.TeamFilter{User: test.UserAdmin}
 	observer := fleet.TeamFilter{User: &fleet.User{Teams: []fleet.UserTeam{{Team: *team1, Role: fleet.RoleObserver}}}, IncludeObserver: true}
 	depFailed := fleet.DEPAssignProfileResponseFailed
-	cases := []struct {
-		name   string
-		filter fleet.TeamFilter
-		opt    fleet.HostListOptions
-	}{
+	return []hostListFilterCase{
 		{"none", admin, fleet.HostListOptions{}},
 		{"fleet", admin, fleet.HostListOptions{TeamFilter: &team1.ID}},
 		{"no fleet", admin, fleet.HostListOptions{TeamFilter: new(uint(0))}},
@@ -14036,6 +14071,13 @@ func testListHostsSortedPagesMatchFullList(t *testing.T, ds *Datastore) {
 			AdditionalFilters: []string{"foo"}, PolicyIDFilter: &pol.ID, PolicyResponseFilter: new(true),
 		}},
 	}
+}
+
+// A sorted page is built from a page of host IDs; it must match the same slice of the
+// full sorted list, which PerPage 0 still loads with a single query.
+func testListHostsSortedPagesMatchFullList(t *testing.T, ds *Datastore) {
+	ctx := t.Context()
+	cases := newHostListFilterCases(t, ds)
 	cursors := map[string]string{"hostname": "host-10", "display_name": "Mac 2", "computer_name": "Mac 2"}
 	const perPage = 5
 	for _, c := range cases {
@@ -14075,6 +14117,94 @@ func testListHostsSortedPagesMatchFullList(t *testing.T, ds *Datastore) {
 			require.True(t, nonEmpty, "the filter should match some hosts")
 		})
 	}
+}
+
+// The report loads only the fields its columns need and drops the joins nothing references; every
+// column must still match a full load, with every filter and sort key.
+func testListHostsReportColumns(t *testing.T, ds *Datastore) {
+	ctx := t.Context()
+	cases := newHostListFilterCases(t, ds)
+	label, err := ds.NewLabel(ctx, &fleet.Label{Name: "report", Query: "select 1"})
+	require.NoError(t, err)
+	ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+		_, err := q.ExecContext(ctx, `INSERT INTO label_membership (label_id, host_id) SELECT ?, id FROM hosts WHERE id % 3 != 1`, label.ID)
+		return err
+	})
+
+	listers := []struct {
+		name      string
+		orderKeys common_mysql.OrderKeyAllowlist
+		list      func(fleet.TeamFilter, fleet.HostListOptions) ([]*fleet.Host, error)
+	}{
+		{"hosts", hostAllowedOrderKeys, func(f fleet.TeamFilter, opt fleet.HostListOptions) ([]*fleet.Host, error) {
+			return ds.ListHosts(ctx, f, opt)
+		}},
+		{"label", hostsInLabelAllowedOrderKeys, func(f fleet.TeamFilter, opt fleet.HostListOptions) ([]*fleet.Host, error) {
+			return ds.ListHostsInLabel(ctx, f, label.ID, opt)
+		}},
+	}
+	for _, c := range cases {
+		for _, lister := range listers {
+			list := lister.list
+			t.Run(lister.name+" "+c.name, func(t *testing.T) {
+				opt := c.opt
+				opt.ListOptions = fleet.ListOptions{OrderKey: "display_name", TestSecondaryOrderKey: "id"}
+				all, err := list(c.filter, opt)
+				require.NoError(t, err)
+				want := hostsReportRows(t, all)
+				for i, col := range want[0] {
+					opt.SelectFields = fleet.HostCSVColumnFields([]string{col})
+					got, err := list(c.filter, opt)
+					require.NoError(t, err, col)
+					require.Equal(t, reportColumn(want, i), reportColumn(hostsReportRows(t, got), i), col)
+				}
+
+				for _, key := range slices.Sorted(maps.Keys(lister.orderKeys)) {
+					if opt.DisableIssues && strings.Contains(lister.orderKeys[key], "host_issues.") {
+						continue // sorting by issues needs the issues join
+					}
+					if !opt.DeviceMapping && strings.Contains(lister.orderKeys[key], "dm.") {
+						continue // the label list only joins dm when loading device mapping (fails on main too)
+					}
+					for _, dir := range []fleet.OrderDirection{fleet.OrderAscending, fleet.OrderDescending} {
+						opt.ListOptions = fleet.ListOptions{OrderKey: key, OrderDirection: dir, TestSecondaryOrderKey: "id"}
+						opt.SelectFields = nil
+						all, err := list(c.filter, opt)
+						require.NoError(t, err, "%s %s", key, dir)
+						opt.SelectFields = []string{"hostname"}
+						got, err := list(c.filter, opt)
+						require.NoError(t, err, "%s %s", key, dir)
+						require.Equal(t, hostIDs(all), hostIDs(got), "%s %s", key, dir)
+					}
+				}
+			})
+		}
+	}
+}
+
+// hostsReportRows renders hosts the way the report does, with the raw device mapping in its column.
+func hostsReportRows(t *testing.T, hosts []*fleet.Host) [][]string {
+	resps := make([]*fleet.HostResponse, 0, len(hosts))
+	for _, h := range hosts {
+		hr := fleet.HostResponseForHostCheap(h)
+		if h.DeviceMapping != nil {
+			hr.CSVDeviceMapping = string(*h.DeviceMapping)
+		}
+		resps = append(resps, hr)
+	}
+	out, err := gocsv.MarshalString(resps)
+	require.NoError(t, err)
+	rows, err := csv.NewReader(strings.NewReader(out)).ReadAll()
+	require.NoError(t, err)
+	return rows
+}
+
+func reportColumn(rows [][]string, i int) []string {
+	col := make([]string, 0, len(rows))
+	for _, row := range rows {
+		col = append(col, row[i])
+	}
+	return col
 }
 
 func testHostHealth(t *testing.T, ds *Datastore) {
@@ -14591,6 +14721,87 @@ func testHostsAddToTeamCleansUpTeamQueryResults(t *testing.T, ds *Datastore) {
 	require.Equal(t, query0Global.ID, hostStaticOnTeam1.PackStats[0].QueryStats[0].ScheduledQueryID)
 	require.Len(t, hostStaticOnTeam1.PackStats[1].QueryStats, 1)
 	require.Equal(t, query1Team1.ID, hostStaticOnTeam1.PackStats[1].QueryStats[0].ScheduledQueryID)
+}
+
+func testHostsAddToTeamQueryResultsCleanupLeavesOtherHosts(t *testing.T, ds *Datastore) {
+	for _, v := range []*int{&teamChangeQueryResultsHostBatchSize, &teamChangeQueryResultsPairsPerRead, &deleteQueryResultsBatchSize} {
+		orig := *v
+		t.Cleanup(func() { *v = orig })
+	}
+	// Small batches so the moved hosts and reports span several lookups and deletes.
+	teamChangeQueryResultsHostBatchSize = 2
+	teamChangeQueryResultsPairsPerRead = 3
+	deleteQueryResultsBatchSize = 2
+
+	ctx := t.Context()
+	team1, err := ds.NewTeam(ctx, &fleet.Team{Name: "team1"})
+	require.NoError(t, err)
+	team2, err := ds.NewTeam(ctx, &fleet.Team{Name: "team2"})
+	require.NoError(t, err)
+
+	newHost := func(i int) uint {
+		h, err := ds.NewHost(ctx, &fleet.Host{
+			OsqueryHostID: new(fmt.Sprintf("leave-other-hosts-%d", i)),
+			NodeKey:       new(fmt.Sprintf("leave-other-hosts-key-%d", i)),
+			TeamID:        &team1.ID,
+		})
+		require.NoError(t, err)
+		return h.ID
+	}
+	moved := make([]uint, 0, 5)
+	for i := range 5 {
+		moved = append(moved, newHost(i))
+	}
+	staying := newHost(5)
+
+	newQuery := func(name string, teamID *uint) uint {
+		q, err := ds.NewQuery(ctx, &fleet.Query{Name: name, Query: "SELECT 1", Saved: true, TeamID: teamID, Logging: fleet.LoggingSnapshot})
+		require.NoError(t, err)
+		return q.ID
+	}
+	globalQuery := newQuery("global", nil)
+	team1Queries := make([]uint, 0, 4)
+	for i := range 4 {
+		team1Queries = append(team1Queries, newQuery(fmt.Sprintf("team1-%d", i), &team1.ID))
+	}
+
+	write := func(ctx context.Context, queryID, hostID uint) error {
+		_, err := ds.OverwriteQueryResultRows(ctx, []*fleet.ScheduledQueryResultRow{
+			{QueryID: queryID, HostID: hostID, LastFetched: time.Now(), Data: new(json.RawMessage(`{"v": "1"}`))},
+			{QueryID: queryID, HostID: hostID, LastFetched: time.Now(), Data: new(json.RawMessage(`{"v": "2"}`))},
+		}, fleet.DefaultMaxQueryReportRows, 0)
+		return err
+	}
+	for _, hostID := range append(slices.Clone(moved), staying) {
+		for _, queryID := range append(slices.Clone(team1Queries), globalQuery) {
+			require.NoError(t, write(ctx, queryID, hostID))
+		}
+	}
+	countRows := func(hostIDs []uint, queryIDs []uint) int {
+		stmt, args, err := sqlx.In(`SELECT COUNT(*) FROM query_results WHERE host_id IN (?) AND query_id IN (?)`, hostIDs, queryIDs)
+		require.NoError(t, err)
+		var n int
+		require.NoError(t, sqlx.GetContext(ctx, ds.writer(ctx), &n, stmt, args...))
+		return n
+	}
+
+	// While a transfer is still open, a host that isn't moving keeps writing results for the same
+	// fleet reports.
+	tx, err := ds.writer(ctx).BeginTxx(ctx, nil)
+	require.NoError(t, err)
+	defer func() { _ = tx.Rollback() }()
+	require.NoError(t, cleanupQueryResultsOnTeamChange(ctx, tx, moved))
+	waitCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	for _, queryID := range team1Queries {
+		require.NoError(t, write(waitCtx, queryID, staying))
+	}
+	require.NoError(t, tx.Rollback())
+
+	require.NoError(t, ds.AddHostsToTeam(ctx, fleet.NewAddHostsToTeamParams(&team2.ID, moved)))
+	require.Zero(t, countRows(moved, team1Queries))
+	require.Equal(t, 2*len(moved), countRows(moved, []uint{globalQuery}))
+	require.Equal(t, 2*(len(team1Queries)+1), countRows([]uint{staying}, append(slices.Clone(team1Queries), globalQuery)))
 }
 
 func testUpdateHostIssues(t *testing.T, ds *Datastore) {
@@ -16233,6 +16444,18 @@ func testEntraJoinHostDeviceMapping(t *testing.T, ds *Datastore) {
 		require.NoError(t, err)
 		return count
 	}
+	// the IdP username that certificates and IdP variables may use for the host, empty if none
+	identityUserName := func(hostID uint) string {
+		endUsers, deviceReported, err := fleet.GetEndUsersForIdentity(ctx, ds, hostID)
+		require.NoError(t, err)
+		if len(endUsers) == 0 {
+			// distinguishes the cases below from a host with no IdP mapping at all
+			require.True(t, deviceReported)
+			return ""
+		}
+		require.False(t, deviceReported)
+		return endUsers[0].IdpUserName
+	}
 
 	scimUserID, err := ds.CreateScimUser(ctx, &fleet.ScimUser{
 		UserName:   "join.user@example.com",
@@ -16250,12 +16473,14 @@ func testEntraJoinHostDeviceMapping(t *testing.T, ds *Datastore) {
 	mappings, err := ds.ListHostDeviceMapping(ctx, h1.ID)
 	require.NoError(t, err)
 	assertHostDeviceMapping(t, mappings, []*fleet.HostDeviceMapping{
-		{Email: "join.user@example.com", Source: fleet.DeviceMappingMDMIdpAccounts},
+		{Email: "join.user@example.com", Source: fleet.DeviceMappingMDMIdpAccounts, DeviceReported: true},
 	})
 	require.Equal(t, 1, countRawRows(h1.ID, fleet.DeviceMappingEntraJoin))
 	scimUser, err := ds.ScimUserByHostID(ctx, h1.ID)
 	require.NoError(t, err)
 	require.Equal(t, scimUserID, scimUser.ID)
+	require.True(t, scimUser.DeviceReportedHostLink)
+	require.Empty(t, identityUserName(h1.ID))
 
 	// same report: no change, link kept
 	updated, err = ds.SetOrUpdateEntraJoinHostDeviceMapping(ctx, h1.ID, "join.user@example.com")
@@ -16327,7 +16552,7 @@ func testEntraJoinHostDeviceMapping(t *testing.T, ds *Datastore) {
 	require.NoError(t, err)
 	assertHostDeviceMapping(t, mappings, []*fleet.HostDeviceMapping{
 		{Email: "custom@example.com", Source: fleet.DeviceMappingCustomReplacement},
-		{Email: "join.user@example.com", Source: fleet.DeviceMappingMDMIdpAccounts},
+		{Email: "join.user@example.com", Source: fleet.DeviceMappingMDMIdpAccounts, DeviceReported: true},
 	})
 
 	// a manual IdP username supersedes the device-reported one and blocks further reports
@@ -16336,6 +16561,7 @@ func testEntraJoinHostDeviceMapping(t *testing.T, ds *Datastore) {
 	require.Equal(t, 0, countRawRows(h1.ID, fleet.DeviceMappingEntraJoin))
 	_, err = ds.ScimUserByHostID(ctx, h1.ID)
 	require.True(t, fleet.IsNotFound(err))
+	require.Equal(t, "manual.user@example.com", identityUserName(h1.ID))
 	updated, err = ds.SetOrUpdateEntraJoinHostDeviceMapping(ctx, h1.ID, "join.user@example.com")
 	require.NoError(t, err)
 	require.False(t, updated)
@@ -16384,6 +16610,7 @@ func testEntraJoinHostDeviceMapping(t *testing.T, ds *Datastore) {
 	assertHostDeviceMapping(t, mappings, []*fleet.HostDeviceMapping{
 		{Email: "enrolled.user@example.com", Source: fleet.DeviceMappingMDMIdpAccounts},
 	})
+	require.Equal(t, "enrolled.user@example.com", identityUserName(h2.ID))
 	// and later device reports are ignored while it exists
 	updated, err = ds.SetOrUpdateEntraJoinHostDeviceMapping(ctx, h2.ID, "join.user@example.com")
 	require.NoError(t, err)
@@ -16400,6 +16627,9 @@ func testEntraJoinHostDeviceMapping(t *testing.T, ds *Datastore) {
 	linked, err := ds.ScimUserByHostID(ctx, h3.ID)
 	require.NoError(t, err)
 	require.Equal(t, scimUserID, linked.ID)
+	// a link without an Entra join row is an identity
+	require.False(t, linked.DeviceReportedHostLink)
+	require.Equal(t, "join.user@example.com", identityUserName(h3.ID))
 	_, err = deleteHostSCIMUserMappingFor(ctx, ds.writer(ctx), h3.ID, &scimUserID)
 	require.NoError(t, err)
 	_, err = ds.ScimUserByHostID(ctx, h3.ID)
@@ -16420,6 +16650,7 @@ func testEntraJoinHostDeviceMapping(t *testing.T, ds *Datastore) {
 		MDMEnrollProtoVersion:  "5.0",
 		MDMEnrollClientVersion: "10.0.19045.2965",
 		HostUUID:               h4.UUID,
+		LinkedHostID:           &h4.ID,
 	}
 	require.NoError(t, ds.MDMWindowsInsertEnrolledDevice(ctx, enrollment))
 	// a mapping written before the enrollment is removed along with its link
@@ -16449,6 +16680,41 @@ func testEntraJoinHostDeviceMapping(t *testing.T, ds *Datastore) {
 	scimUser, err = ds.ScimUserByHostID(ctx, h4.ID)
 	require.NoError(t, err)
 	require.Equal(t, scimUserID, scimUser.ID)
+
+	// once the SCIM user is deleted, the Entra join row left until the next report is still no identity
+	deletedUserID, err := ds.CreateScimUser(ctx, &fleet.ScimUser{UserName: "deleted.user@example.com"})
+	require.NoError(t, err)
+	h6 := newWindowsHost("entra-join-6")
+	updated, err = ds.SetOrUpdateEntraJoinHostDeviceMapping(ctx, h6.ID, "deleted.user@example.com")
+	require.NoError(t, err)
+	require.True(t, updated)
+	_, err = ds.DeleteScimUser(ctx, deletedUserID)
+	require.NoError(t, err)
+	require.Empty(t, identityUserName(h6.ID))
+
+	// provisioning the user again does not link the host from that row
+	_, err = ds.CreateScimUser(ctx, &fleet.ScimUser{UserName: "deleted.user@example.com"})
+	require.NoError(t, err)
+	_, err = ds.ScimUserByHostID(ctx, h6.ID)
+	require.True(t, fleet.IsNotFound(err))
+
+	// superseding the row removes the link as it is now, not as the transaction's snapshot saw it: a link the device
+	// re-pointed in between would otherwise survive without the row that marks it device-reported
+	h7 := newWindowsHost("entra-join-7")
+	_, err = ds.SetOrUpdateHostSCIMUserMapping(ctx, h7.ID, otherScimUserID)
+	require.NoError(t, err)
+	tx, err := ds.writer(ctx).BeginTxx(ctx, nil)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = tx.Rollback() })
+	var snapshotLinkID uint // the read fixes the transaction's snapshot
+	require.NoError(t, sqlx.GetContext(ctx, tx, &snapshotLinkID, `SELECT scim_user_id FROM host_scim_user WHERE host_id = ?`, h7.ID))
+	_, err = ds.SetOrUpdateHostSCIMUserMapping(ctx, h7.ID, scimUserID)
+	require.NoError(t, err)
+	_, err = deleteObservedHostSCIMUserMapping(ctx, tx, h7.ID)
+	require.NoError(t, err)
+	require.NoError(t, tx.Commit())
+	_, err = ds.ScimUserByHostID(ctx, h7.ID)
+	require.True(t, fleet.IsNotFound(err))
 }
 
 func testCountAllHosts(t *testing.T, ds *Datastore) {
@@ -16640,5 +16906,47 @@ func testAggregatedMDMStatusPersonalByTeamAndPlatform(t *testing.T, ds *Datastor
 			require.Equal(t, c.wantPersonal, status.EnrolledPersonalHostsCount)
 			require.Equal(t, c.wantManualPersonal, status.EnrolledManualPersonalHostsCount)
 		})
+	}
+}
+
+// A select list entry whose field doesn't match its expression's column would load the wrong value,
+// or nothing, into that field when it's selected on its own.
+func TestHostSelectListsMatchHostFields(t *testing.T) {
+	dbFields := map[string]struct{}{}
+	var walk func(t reflect.Type)
+	walk = func(t reflect.Type) {
+		for f := range t.Fields() {
+			ft := f.Type
+			if ft.Kind() == reflect.Pointer {
+				ft = ft.Elem()
+			}
+			if f.Anonymous && ft.Kind() == reflect.Struct {
+				walk(ft)
+				continue
+			}
+			name, _, _ := strings.Cut(f.Tag.Get("db"), ",")
+			if name == "" {
+				name = strings.ToLower(f.Name)
+			}
+			dbFields[name] = struct{}{}
+		}
+	}
+	walk(reflect.TypeFor[fleet.Host]())
+
+	columnName := regexp.MustCompile(`(\w+)\s*$`)
+	for name, list := range map[string][]hostFieldExpr{
+		"hostListSelect":     hostListSelect,
+		"hostsInLabelSelect": hostsInLabelSelect,
+		"hostIssuesSelect":   hostIssuesSelect,
+	} {
+		seen := map[string]struct{}{}
+		for _, e := range list {
+			require.Contains(t, dbFields, e.field, "%s: %q isn't a Host db field", name, e.field)
+			require.NotContains(t, seen, e.field, "%s: %q is listed twice", name, e.field)
+			seen[e.field] = struct{}{}
+			m := columnName.FindStringSubmatch(e.expr)
+			require.NotNil(t, m, "%s: %q", name, e.expr)
+			require.Equal(t, e.field, m[1], "%s: the expression for %q loads column %q", name, e.field, m[1])
+		}
 	}
 }

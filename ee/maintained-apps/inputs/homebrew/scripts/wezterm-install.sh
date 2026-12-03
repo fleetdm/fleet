@@ -126,14 +126,14 @@ if [ -z "$SRC" ]; then
 fi
 quit_and_track_wezterm || exit 1
 if [ -d "$APPDIR/WezTerm.app" ]; then
-	sudo mv "$APPDIR/WezTerm.app" "$TMPDIR/WezTerm.app.bkp" || exit $?
+	mv "$APPDIR/WezTerm.app" "$TMPDIR/WezTerm.app.bkp" || exit $?
 fi
-if ! sudo cp -R "$SRC" "$APPDIR"; then
+if ! cp -R "$SRC" "$APPDIR"; then
 	# remove the partial copy so a failed install isn't inventoried as the new
 	# version, then restore the previous version if there was one
-	sudo rm -rf "$APPDIR/WezTerm.app"
+	rm -rf "$APPDIR/WezTerm.app"
 	if [ -d "$TMPDIR/WezTerm.app.bkp" ]; then
-		sudo mv "$TMPDIR/WezTerm.app.bkp" "$APPDIR/WezTerm.app"
+		mv "$TMPDIR/WezTerm.app.bkp" "$APPDIR/WezTerm.app"
 	fi
 	exit 1
 fi

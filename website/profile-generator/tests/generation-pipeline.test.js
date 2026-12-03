@@ -168,6 +168,48 @@ describe('configuration profile generation pipeline', function() {
 
   });
 
+  describe('keeps a declaration\'s Identifier within the 64 bytes Apple allows', function() {
+
+    let osUpdate = {
+      Type: 'com.apple.configuration.softwareupdate.enforcement.specific',
+      Identifier: 'com.example.configuration.softwareupdate.enforcement.specific.ios-18-4-0',
+      Payload: { TargetOSVersion: '18.4', TargetLocalDateTime: '2026-12-26T00:00:00' },
+    };
+
+    it('replacing a longer one with one derived from the declaration type', async function() {
+      generationOutcomes = [responseWith(JSON.stringify(osUpdate))];
+      let result = await generate('ddm', true);
+      assert.strictEqual(result.couldNotGenerateProfile, false);
+      let declaration = JSON.parse(result.generatedProfile.profile);
+      assert.match(declaration.Identifier, /^com\.example\.softwareupdate\.enforcement\.specific\.[0-9a-f]{8}$/);
+      assert.deepStrictEqual(declaration.Payload, osUpdate.Payload);
+    });
+
+    it('replacing them differently for two declarations of the same type, which an MDM would otherwise reject as one', async function() {
+      let laterUpdate = Object.assign({}, osUpdate, { Payload: { TargetOSVersion: '27.1', TargetLocalDateTime: '2027-01-31T00:00:00' } });
+      generationOutcomes = [responseWith(JSON.stringify(osUpdate)), responseWith(JSON.stringify(laterUpdate))];
+      let identifiers = [];
+      for (let result of [await generate('ddm', true), await generate('ddm', true)]) {
+        identifiers.push(JSON.parse(result.generatedProfile.profile).Identifier);
+      }
+      assert.notStrictEqual(identifiers[0], identifiers[1]);
+    });
+
+    it('leaving one that fits as the model wrote it', async function() {
+      let fits = JSON.stringify(Object.assign({}, osUpdate, { Identifier: 'com.acme.os-update' }));
+      generationOutcomes = [responseWith(fits)];
+      let result = await generate('ddm', true);
+      assert.strictEqual(result.generatedProfile.profile, fits);
+    });
+
+    it('adding one when there is none, cut without an empty segment for a Type longer than any Apple publishes', async function() {
+      generationOutcomes = [responseWith(JSON.stringify({ Type: `com.apple.configuration.${'a'.repeat(42)}.${'b'.repeat(30)}`, Payload: {} }))];
+      let result = await generate('ddm');
+      assert.match(JSON.parse(result.generatedProfile.profile).Identifier, /^com\.example\.a{42}\.[0-9a-f]{8}$/);
+    });
+
+  });
+
   describe('the declaration schema Fleet is given', function() {
 
     it('has no asset references at any depth, and keeps the rest of a type that only nests them', async function() {
@@ -309,6 +351,79 @@ describe('configuration profile generation pipeline', function() {
     it('but not when the homepage policy is disabled', async function() {
       let result = await generateWindows(chromeStartupPolicy('HomepageLocation', '<disabled/>'));
       assert.doesNotMatch(result.generatedProfile.deliveryNotes || '', /HomepageIsNewTabPage/);
+    });
+
+  });
+
+  describe('notes which set of password nodes a Windows profile used', function() {
+
+    let deviceLockPolicy = (name, data)=>{
+      return `<Replace><Item><Meta><Format xmlns="syncml:metinf">int</Format></Meta><Target><LocURI>./Device/Vendor/MSFT/Policy/Config/DeviceLock/${name}</LocURI></Target><Data>${data}</Data></Item></Replace>`;
+    };
+    let generateWindows = async (profile, deliveryNotes = '')=>{
+      generationOutcomes = [Object.assign(responseWith(profile), { deliveryNotes })];
+      return await generate('csp', false, 'Require passwords to be at least 10 characters long');
+    };
+
+    it('for the account password policy, after the model\'s own note', async function() {
+      let result = await generateWindows(deviceLockPolicy('MinimumPasswordLength', 10) + deviceLockPolicy('PasswordComplexity', 1), 'A note from the model.');
+      assert.match(result.generatedProfile.deliveryNotes, /^A note from the model\. These are Windows' password policy settings for user accounts/);
+      assert.match(result.generatedProfile.deliveryNotes, /Windows 11, version 22H2 or 23H2 with KB5053657/);
+      assert.match(result.generatedProfile.deliveryNotes, /ask for the device lock's password settings/);
+    });
+
+    it('for the device lock\'s password rules', async function() {
+      let result = await generateWindows(`<Atomic>${deviceLockPolicy('DevicePasswordEnabled', 0)}${deviceLockPolicy('MinDevicePasswordLength', 10)}</Atomic>`);
+      assert.match(result.generatedProfile.deliveryNotes, /^These are the device lock's password settings/);
+      assert.match(result.generatedProfile.deliveryNotes, /ask for an account password policy/);
+    });
+
+    it('for the device lock\'s password rules asked for as a PIN, offering Windows Hello for Business instead of the account policy', async function() {
+      generationOutcomes = [responseWith(`<Atomic>${deviceLockPolicy('DevicePasswordEnabled', 0)}${deviceLockPolicy('MinDevicePasswordLength', 6)}</Atomic>`)];
+      let result = await generate('csp', false, 'Require a 6 digit pin for unlock');
+      assert.match(result.generatedProfile.deliveryNotes, /^These are the device lock's password settings/);
+      assert.match(result.generatedProfile.deliveryNotes, /Windows Hello for Business PIN policy on devices joined to Microsoft Entra/);
+      assert.match(result.generatedProfile.deliveryNotes, /ask again with your Entra tenant ID/);
+      assert.doesNotMatch(result.generatedProfile.deliveryNotes, /account password policy/);
+    });
+
+    it('for both, without offering either as an alternative, when a profile sets both', async function() {
+      let result = await generateWindows(`<Atomic>${deviceLockPolicy('DevicePasswordEnabled', 0)}${deviceLockPolicy('MinDevicePasswordLength', 6)}${deviceLockPolicy('PasswordComplexity', 1)}</Atomic>`);
+      assert.match(result.generatedProfile.deliveryNotes, /^This profile sets both Windows' password policy for user accounts and the device lock's password settings/);
+      assert.match(result.generatedProfile.deliveryNotes, /Windows 11, version 22H2 or 23H2 with KB5053657/);
+      assert.match(result.generatedProfile.deliveryNotes, /every local account change its password at next sign-in/);
+      assert.doesNotMatch(result.generatedProfile.deliveryNotes, /ask for/);
+    });
+
+    it('but not for device lock settings that have no account policy counterpart', async function() {
+      let result = await generateWindows(`<Atomic>${deviceLockPolicy('DevicePasswordEnabled', 0)}${deviceLockPolicy('MaxInactivityTimeDeviceLock', 15)}</Atomic>`);
+      assert.strictEqual(result.generatedProfile.deliveryNotes, '');
+    });
+
+    it('nor for a lookalike node name', async function() {
+      let result = await generateWindows(deviceLockPolicy('MinimumPasswordLengthAudit', 12));
+      assert.strictEqual(result.generatedProfile.deliveryNotes, '');
+    });
+
+  });
+
+  describe('notes that a Windows Hello for Business profile applies only to its tenant', function() {
+
+    let tenantId = 'AAAAAAAA-BBBB-4CCC-8DDD-EEEEEEEEEEEE';
+    let pinComplexity = (locUriTenant, name, data)=>{
+      return `<Replace><Item><Meta><Format xmlns="syncml:metinf">int</Format></Meta><Target><LocURI>./Device/Vendor/MSFT/PassportForWork/${locUriTenant}/Policies/PINComplexity/${name}</LocURI></Target><Data>${data}</Data></Item></Replace>`;
+    };
+
+    it('naming the tenant once, however many of its nodes the profile sets', async function() {
+      generationOutcomes = [responseWith(pinComplexity(tenantId, 'MinimumPINLength', 6) + pinComplexity(tenantId, 'Digits', 1))];
+      let result = await generate('csp', false, `Require a Windows Hello PIN of at least 6 digits for Entra tenant ${tenantId}`);
+      assert.strictEqual(result.generatedProfile.deliveryNotes, `These Windows Hello for Business settings apply only to devices joined to the Microsoft Entra tenant ${tenantId.toLowerCase()}, so scope this profile to those devices.`);
+    });
+
+    it('but not for a PassportForWork node outside a tenant', async function() {
+      generationOutcomes = [responseWith('<Replace><Item><Meta><Format xmlns="syncml:metinf">bool</Format></Meta><Target><LocURI>./Device/Vendor/MSFT/PassportForWork/Biometrics/FacialFeaturesUseEnhancedAntiSpoofing</LocURI></Target><Data>true</Data></Item></Replace>')];
+      let result = await generate('csp', false, 'Require enhanced anti-spoofing for Windows Hello face recognition.');
+      assert.strictEqual(result.generatedProfile.deliveryNotes, '');
     });
 
   });

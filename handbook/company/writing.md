@@ -4,8 +4,13 @@ This page outlines how to write for Fleet, including how to contribute to Fleet'
 
 Writing using the principles on this page ensures that content on fleetdm.com, the docs, and the handbook looks consistent.
 
-> ### What is "markdown"?
-> Markdown itself is a simple formatting syntax used to write content on the web. In order to publish content like [docs](https://fleetdm.com/docs), [handbook entries](https://fleetdm.com/handbook), and [articles](https://fleetdm.com/articles), you must format your content in Markdown. 
+## If you read nothing else
+
+- "Read what you write. Shorten it. Repeat." —[Fleet values | Empathy](https://fleetdm.com/handbook/company#empathy)
+- "They won't read 80% of what you write, so cut 80% of what you write to increase your odds." —[@mikermcneil](https://github.com/mikermcneil)
+- "Always list the most important thing first. (When you write something like a list of bullets, or sentences on a page.)" —[@sytses](https://gitlab.com/sytses) (paraphrased)
+- "Remove outdated content so your writing is trustworthy, and write simply so it is outsider friendly." —[Fleet values | Openness](https://fleetdm.com/handbook/company#openness)
+- "You can always go back and find it in the revision history if it really matters." —[@sytses](https://gitlab.com/sytses) (paraphrased)
 
 
 ## Contributing to the handbook
@@ -18,6 +23,9 @@ To contribute to a handbook page:
 5. Click "Create pull request."
 
 All done! 
+
+> #### What is "markdown"?
+> Markdown itself is a simple formatting syntax used to write content on the web. In order to publish content like [docs](https://fleetdm.com/docs), [handbook entries](https://fleetdm.com/handbook), and [articles](https://fleetdm.com/articles), you must format your content in Markdown. 
 
 
 ### Adding a new handbook page
@@ -135,7 +143,7 @@ Comparison articles use a separate article template that requires additional `<m
   - `introductionTextBlockOne` - The introduction paragraph for the comparison. This is a required meta tag because the article title and introduction text is displayed above the Markdown content of comparison articles.
   - `articleSlugInCategory` - The URL slug of the comparison article after `fleetdm.com/compare`. i.e., If an article has a `articleSlugInCategory` value set to `jamf`, it will be available at `fleetdm.com/compare/jamf` .
 - Optional `<meta>` tags: 
-  - `introductionTextBlockTwo` - A optional second introduction paragraph for the comparison. The contents of this meta tag are added as a separate paragraph to the introduction above the Markdown content.
+  - `introductionTextBlockTwo` - An optional second introduction paragraph for the comparison. The contents of this meta tag are added as a separate paragraph to the introduction above the Markdown content.
 
 
 **Example comparison article meta tag section**

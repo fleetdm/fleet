@@ -626,6 +626,17 @@ func (a ActivityTypeEditedIPadOSMinVersion) ActivityName() string {
 	return "edited_ipados_min_version"
 }
 
+type ActivityTypeEditedTvOSMinVersion struct {
+	TeamID         *uint   `json:"fleet_id"`
+	TeamName       *string `json:"fleet_name"`
+	MinimumVersion string  `json:"minimum_version"`
+	Deadline       string  `json:"deadline"`
+}
+
+func (a ActivityTypeEditedTvOSMinVersion) ActivityName() string {
+	return "edited_tvos_min_version"
+}
+
 type ActivityTypeReadHostDiskEncryptionKey struct {
 	HostID          uint   `json:"host_id"`
 	HostDisplayName string `json:"host_display_name"`
@@ -2747,6 +2758,36 @@ type ActivityTypeDeletedLabel struct {
 
 func (a ActivityTypeDeletedLabel) ActivityName() string {
 	return "deleted_label"
+}
+
+type ActivityTypeAddedLabelToHost struct {
+	HostID          uint   `json:"host_id"`
+	HostDisplayName string `json:"host_display_name"`
+	LabelID         uint   `json:"label_id"`
+	LabelName       string `json:"label_name"`
+}
+
+func (a ActivityTypeAddedLabelToHost) ActivityName() string {
+	return "added_label_to_host"
+}
+
+func (a ActivityTypeAddedLabelToHost) HostIDs() []uint {
+	return []uint{a.HostID}
+}
+
+type ActivityTypeRemovedLabelFromHost struct {
+	HostID          uint   `json:"host_id"`
+	HostDisplayName string `json:"host_display_name"`
+	LabelID         uint   `json:"label_id"`
+	LabelName       string `json:"label_name"`
+}
+
+func (a ActivityTypeRemovedLabelFromHost) ActivityName() string {
+	return "removed_label_from_host"
+}
+
+func (a ActivityTypeRemovedLabelFromHost) HostIDs() []uint {
+	return []uint{a.HostID}
 }
 
 type ActivityTypeAddedSelfServiceCategory struct {

@@ -426,9 +426,9 @@ const (
 	// setup-experience install was in flight). Software install results only.
 	ExitCodeInstallerNotFound = -4
 	// ExitCodeFleetVarResolutionFailed is recorded by the server when it
-	// can't resolve one or more Fleet variables in a script or in a software
-	// installer's scripts for the target host; the result's output holds the
-	// reasons.
+	// can't resolve one or more Fleet variables or custom host vitals in a
+	// script or in a software installer's scripts for the target host; the
+	// result's output holds the reasons.
 	ExitCodeFleetVarResolutionFailed = -5
 )
 
@@ -920,7 +920,7 @@ func (s HostLockWipeStatus) IsWiped() bool {
 		// wiped if an MDM command was sent and succeeded
 		return s.WipeMDMCommand != nil && s.WipeMDMCommandResult != nil &&
 			strings.HasPrefix(s.WipeMDMCommandResult.Status, "2")
-	case "darwin", "ios", "ipados":
+	case "darwin", "ios", "ipados", "tvos":
 		// wiped if an MDM command was sent and succeeded
 		return s.WipeMDMCommand != nil && s.WipeMDMCommandResult != nil &&
 			s.WipeMDMCommandResult.Status == MDMAppleStatusAcknowledged

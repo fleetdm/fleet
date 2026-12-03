@@ -1041,7 +1041,7 @@
       "name": "Beaver Notes",
       "slug": "beaver-notes/darwin",
       "platform": "darwin",
-      "unique_identifier": "com.danielerolli.beaver-notes",
+      "unique_identifier": "com.beavernotes.beaver-notes",
       "description": "Beaver Notes is a privacy-focused note-taking app."
     },
     {
@@ -2172,25 +2172,25 @@
       "description": "Cube Browser is Rystad Energy’s client for querying and analyzing its energy data cubes."
     },
     {
-      "name": "Cursor (ARM64)",
+      "name": "Grok Build (ARM64)",
       "slug": "cursor-arm64/windows",
       "platform": "windows",
-      "unique_identifier": "Cursor",
-      "description": "Cursor (ARM64) is the native ARM64 build of Cursor, an AI code editor with context-aware code suggestions, explanations, and refactors."
+      "unique_identifier": "Grok Build",
+      "description": "Grok Build (ARM64) is the native ARM64 build of Grok Build (formerly Cursor), an AI code editor with context-aware code suggestions, explanations, and refactors."
     },
     {
-      "name": "Cursor",
+      "name": "Grok Build",
       "slug": "cursor/darwin",
       "platform": "darwin",
       "unique_identifier": "com.todesktop.230313mzl4w4u92",
-      "description": "Cursor AI boosts your coding productivity by giving smart, context-aware code suggestions, quick explanations, and easy refactors - all inside your editor."
+      "description": "Grok Build (formerly Cursor) boosts your coding productivity by giving smart, context-aware code suggestions, quick explanations, and easy refactors - all inside your editor."
     },
     {
-      "name": "Cursor",
+      "name": "Grok Build",
       "slug": "cursor/windows",
       "platform": "windows",
-      "unique_identifier": "Cursor",
-      "description": "Cursor AI boosts your coding productivity by giving smart, context-aware code suggestions, quick explanations, and easy refactors - all inside your editor."
+      "unique_identifier": "Grok Build",
+      "description": "Grok Build (formerly Cursor) boosts your coding productivity by giving smart, context-aware code suggestions, quick explanations, and easy refactors - all inside your editor."
     },
     {
       "name": "CursorSense",
@@ -2533,6 +2533,13 @@
       "slug": "devin-desktop/darwin",
       "platform": "darwin",
       "unique_identifier": "com.exafunction.windsurf",
+      "description": "Devin Desktop is an agentic IDE with an AI agent command center, formerly known as Windsurf."
+    },
+    {
+      "name": "Devin Desktop",
+      "slug": "devin-desktop/windows",
+      "platform": "windows",
+      "unique_identifier": "Devin",
       "description": "Devin Desktop is an agentic IDE with an AI agent command center, formerly known as Windsurf."
     },
     {
@@ -3148,7 +3155,7 @@
       "name": "Elmedia Player",
       "slug": "elmedia-player/darwin",
       "platform": "darwin",
-      "unique_identifier": "com.Eltima.ElmediaPlayer.LSSharedFileList",
+      "unique_identifier": "com.Eltima.ElmediaPlayer",
       "description": "Elmedia Player is a video and audio player."
     },
     {
@@ -3899,6 +3906,13 @@
       "platform": "darwin",
       "unique_identifier": "co.gitup.mac",
       "description": "GitUp is a git interface focused on visual interaction."
+    },
+    {
+      "name": "Glean",
+      "slug": "glean/darwin",
+      "platform": "darwin",
+      "unique_identifier": "com.glean.desktop",
+      "description": "Glean is a workplace search and AI assistant that finds information across company apps."
     },
     {
       "name": "Glyphs",
@@ -4965,13 +4979,6 @@
       "description": "kitty is a fast, feature-rich, GPU-based terminal emulator."
     },
     {
-      "name": "Klokki",
-      "slug": "klokki/darwin",
-      "platform": "darwin",
-      "unique_identifier": "com.klokki.macos",
-      "description": "Klokki is an automatic time-tracking solution."
-    },
-    {
       "name": "KNIME Analytics Platform",
       "slug": "knime/darwin",
       "platform": "darwin",
@@ -5110,6 +5117,13 @@
       "platform": "windows",
       "unique_identifier": "Lens",
       "description": "Lens is a Kubernetes IDE."
+    },
+    {
+      "name": "Level Screen Recorder",
+      "slug": "level-screen-recorder/windows",
+      "platform": "windows",
+      "unique_identifier": "Level Screen Recorder (Machine - MSI)",
+      "description": "Level Screen Recorder is a desktop capture tool that records agent screen activity during customer interactions."
     },
     {
       "name": "LibreOffice",
@@ -5588,6 +5602,13 @@
       "description": "Microsoft 365 Copilot is an AI-powered productivity assistant that integrates with Microsoft 365 apps."
     },
     {
+      "name": "Microsoft 365 Copilot",
+      "slug": "microsoft-365-copilot/windows",
+      "platform": "windows",
+      "unique_identifier": "Microsoft 365 Copilot",
+      "description": "Microsoft 365 Copilot is an AI-powered productivity assistant that integrates with Microsoft 365 apps."
+    },
+    {
       "name": "Microsoft Access Database Engine 2016 Redistributable",
       "slug": "microsoft-access-database-engine-2016/windows",
       "platform": "windows",
@@ -5607,6 +5628,13 @@
       "platform": "darwin",
       "unique_identifier": "com.microsoft.StorageExplorer",
       "description": "Microsoft Azure Storage Explorer is an explorer for Azure Storage."
+    },
+    {
+      "name": "Microsoft Copilot",
+      "slug": "microsoft-copilot/windows",
+      "platform": "windows",
+      "unique_identifier": "Copilot",
+      "description": "Microsoft Copilot is an AI assistant for work and everyday tasks."
     },
     {
       "name": "Microsoft Defender",
@@ -7007,6 +7035,13 @@
       "platform": "windows",
       "unique_identifier": "Podman Desktop",
       "description": "Podman Desktop is an open source tool for developers to work with containers and Kubernetes."
+    },
+    {
+      "name": "Poly Studio",
+      "slug": "poly-studio/windows",
+      "platform": "windows",
+      "unique_identifier": "Poly Studio",
+      "description": "Poly Studio is an app for configuring and updating Poly headsets, cameras, and conference devices."
     },
     {
       "name": "PopChar X",
@@ -8738,6 +8773,13 @@
       "description": "Superhuman is an email client."
     },
     {
+      "name": "Superhuman",
+      "slug": "superhuman/windows",
+      "platform": "windows",
+      "unique_identifier": "Superhuman",
+      "description": "Superhuman is an email client."
+    },
+    {
       "name": "Superkey",
       "slug": "superkey/darwin",
       "platform": "darwin",
@@ -8783,7 +8825,7 @@
       "name": "Suspicious Package",
       "slug": "suspicious-package/darwin",
       "platform": "darwin",
-      "unique_identifier": "com.mothersruin.SuspiciousPackage",
+      "unique_identifier": "com.mothersruin.SuspiciousPackageApp",
       "description": "Suspicious Package is an application for inspecting installer packages."
     },
     {
@@ -9956,13 +9998,6 @@
       "description": "Windscribe is a VPN client that encrypts network traffic and blocks ads and trackers."
     },
     {
-      "name": "Windsurf",
-      "slug": "windsurf/windows",
-      "platform": "windows",
-      "unique_identifier": "Windsurf",
-      "description": "Windsurf is an agentic IDE powered by AI Flow paradigm."
-    },
-    {
       "name": "Winlogbeat",
       "slug": "winlogbeat/windows",
       "platform": "windows",
@@ -10141,7 +10176,7 @@
       "name": "XnSoft XnConvert",
       "slug": "xnconvert/windows",
       "platform": "windows",
-      "unique_identifier": "XnConvert",
+      "unique_identifier": "XnConvert (x64)",
       "description": "XnSoft XnConvert is an image-converter and resiser tool."
     },
     {
