@@ -497,7 +497,7 @@ The goal of a slide deck is not necessarily to walk every customer through it.  
 
 ### Update a PDF
 
-Each PDF above is exported from a Keynote file, so you can make changes yourself without waiting for design.
+Each PDF above is exported from a Keynote file, so you can make changes yourself without waiting for the design team.
 
 1. Download the Keynote file from the [Keynote source folder](https://drive.google.com/drive/folders/1fs8Da68Zirgr6gGcZ6zDOQOlMKgocq8a) (internal), make your changes, and upload the updated Keynote file back to the same folder.
 2. In Keynote, select **File** > **Export To** > **PDF**. Set **Image Quality** to **Best** and leave **Include skipped slides** unchecked.
