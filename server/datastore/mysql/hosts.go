@@ -3832,17 +3832,27 @@ func (ds *Datastore) SearchHosts(ctx context.Context, filter fleet.TeamFilter, m
 		// Apply the team filter so that LIMIT 10 below only counts hosts the caller can access —
 		// without it, 10 high-ID hosts on inaccessible teams could crowd out all accessible results.
 		matchingHosts := "SELECT h.id FROM hosts h WHERE " + platformFilter + " AND " + ds.whereFilterHostsByTeams(filter, "h")
-		var args []interface{}
+		// Same for the omitted hosts, usually the ones the caller already selected: they must not use up the 10 results.
+		var omitArgs []any
+		if len(omit) > 0 {
+			matchingHosts += " AND h.id NOT IN (?)"
+			omitArgs = []any{omit}
+		}
 		// TODO: should search columns include display_name (requires join to host_display_names)?
-		searchHostsQuery, args := hostSearchLike(matchingHosts, args, matchQuery, hostSearchColumns...)
+		searchHostsQuery, args := hostSearchLike(matchingHosts, omitArgs, matchQuery, hostSearchColumns...)
 		if len(matchQuery) > 2 && hasNonASCIIRegex(matchQuery) {
-			union, wildCardArgs := hostSearchLikeAny(matchingHosts, args, matchQuery, wildCardableHostSearchColumns...)
+			// The UNION repeats matchingHosts, so it takes the omitted ids again.
+			union, wildCardArgs := hostSearchLikeAny(matchingHosts, append(args, omitArgs...), matchQuery, wildCardableHostSearchColumns...)
 			searchHostsQuery += " UNION " + union
 			args = wildCardArgs
 		}
 		searchHostsQuery += " ORDER BY id DESC LIMIT 10"
+		searchHostsQuery, args, err := sqlx.In(searchHostsQuery, args...)
+		if err != nil {
+			return nil, ctxerr.Wrap(ctx, err, "building host search query")
+		}
 		searchHostsQuery = ds.reader(ctx).Rebind(searchHostsQuery)
-		err := sqlx.SelectContext(ctx, ds.reader(ctx), &matchingHostIDs, searchHostsQuery, args...)
+		err = sqlx.SelectContext(ctx, ds.reader(ctx), &matchingHostIDs, searchHostsQuery, args...)
 		if err != nil {
 			return nil, ctxerr.Wrap(ctx, err, "searching hosts")
 		}

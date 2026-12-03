@@ -543,6 +543,7 @@ describe("SelectTargets - team disabling", () => {
 describe("SelectTargets - host selection (real QueryContext)", () => {
   const SEARCH_HOST = createMockHost({
     id: 99,
+    hostname: "searched-host",
     display_name: "searched-host",
     status: "online",
   });
@@ -597,7 +598,14 @@ describe("SelectTargets - host selection (real QueryContext)", () => {
   // Regression test for #46299: selecting a host and then clicking the "X" must
   // remove it. A bad effect dependency previously caused an infinite render loop
   // that froze the UI so the X did nothing.
-  it("removes a selected host when the X is clicked", async () => {
+  it("keeps a selected host in later searches and removes it when the X is clicked", async () => {
+    const searchBodies: unknown[] = [];
+    mockServer.use(
+      http.post(baseUrl("/hosts/search"), async ({ request }) => {
+        searchBodies.push(await request.json());
+        return HttpResponse.json({ hosts: [SEARCH_HOST] });
+      })
+    );
     const render = createCustomRenderer({
       withBackendMock: true,
       context: {
@@ -622,10 +630,10 @@ describe("SelectTargets - host selection (real QueryContext)", () => {
     );
     fireEvent.change(searchBox, { target: { value: "searched" } });
 
-    // Result shows up in the search dropdown; click it to select the host.
+    // Result shows up in the search results; click it to select the host.
     const resultCell = await screen.findByText(
       "searched-host",
-      {},
+      { selector: ".data-table__tooltip-truncated-text" },
       { timeout: 3000 }
     );
     fireEvent.click(resultCell);
@@ -634,6 +642,25 @@ describe("SelectTargets - host selection (real QueryContext)", () => {
     await waitFor(() => {
       expect(document.querySelectorAll(".delete__cell button")).toHaveLength(1);
     });
+
+    // Searching again excludes the selected host, which still shows its X.
+    fireEvent.change(searchBox, { target: { value: "searched-h" } });
+    await waitFor(
+      () => {
+        expect(searchBodies).toContainEqual(
+          expect.objectContaining({
+            query: "searched-h",
+            excluded_host_ids: [SEARCH_HOST.id],
+            exclude_mobile_hosts: true,
+          })
+        );
+      },
+      { timeout: 3000 }
+    );
+    await waitFor(() => {
+      expect(document.querySelectorAll(".delete__cell button")).toHaveLength(1);
+    });
+    fireEvent.change(searchBox, { target: { value: "" } });
 
     fireEvent.click(
       document.querySelectorAll(".delete__cell button")[0] as HTMLElement

@@ -1,6 +1,7 @@
 import React from "react";
 
 import Icon from "components/Icon";
+import TooltipTruncatedTextCell from "components/TableContainer/DataTable/TooltipTruncatedTextCell";
 import TooltipWrapper from "components/TooltipWrapper";
 
 interface ILiveQueryIssueCellProps {
@@ -15,38 +16,43 @@ const LiveQueryIssueCell = ({
   status,
 }: ILiveQueryIssueCellProps): JSX.Element => {
   if (distributedInterval < 60 && status === "online") {
-    return <>{displayName}</>;
+    return <TooltipTruncatedTextCell value={displayName} className="w250" />;
   }
 
-  return (
-    <>
-      {displayName}{" "}
-      <TooltipWrapper
-        tipContent={
-          <span className="tooltip__tooltip-text">
-            {status === "offline" ? (
-              <>Offline hosts will not respond to a live report.</>
-            ) : (
-              <>
-                This host might take up to {distributedInterval} seconds to
-                respond.
-              </>
-            )}
-          </span>
-        }
-        position="top"
-        underline={false}
-        showArrow
-        tipOffset={8}
-      >
-        <span className="host-issue tooltip tooltip__tooltip-icon">
-          <Icon
-            name="error"
-            color={status === "offline" ? "status-error" : "status-warning"}
-          />
+  const issueIcon = (
+    <TooltipWrapper
+      tipContent={
+        <span className="tooltip__tooltip-text">
+          {status === "offline" ? (
+            <>Offline hosts will not respond to a live report.</>
+          ) : (
+            <>
+              This host might take up to {distributedInterval} seconds to
+              respond.
+            </>
+          )}
         </span>
-      </TooltipWrapper>
-    </>
+      }
+      position="top"
+      underline={false}
+      showArrow
+      tipOffset={8}
+    >
+      <span className="host-issue tooltip tooltip__tooltip-icon">
+        <Icon
+          name="error"
+          color={status === "offline" ? "status-error" : "status-warning"}
+        />
+      </span>
+    </TooltipWrapper>
+  );
+
+  return (
+    <TooltipTruncatedTextCell
+      value={displayName}
+      suffix={issueIcon}
+      className="w250"
+    />
   );
 };
 
