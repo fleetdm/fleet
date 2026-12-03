@@ -51,7 +51,7 @@ import (
 
 func hostDetailResponseForHost(ctx context.Context, svc fleet.Service, host *fleet.HostDetail) (*fleet.HostDetailResponse, error) {
 	var isADEEnrolledIDevice bool
-	if host.Platform == "ipados" || host.Platform == "ios" {
+	if fleet.IsAppleMobilePlatform(host.Platform) {
 		ac, err := svc.AppConfigObfuscated(ctx)
 		if err != nil {
 			return nil, err
@@ -67,18 +67,19 @@ func hostDetailResponseForHost(ctx context.Context, svc fleet.Service, host *fle
 		}
 	}
 
-	// For ADE-enrolled iDevices, we get geolocation data via the MDM protocol
-	// and store it in Fleet.
-	var geoLoc *fleet.GeoLocation
+	// For ADE-enrolled iDevices, we get a more precise location via the MDM protocol if in lost mode and location is queried
+	// and store it in Fleet, if not found use the known public ip
+	geoLoc := svc.LookupGeoIP(ctx, host.PublicIP)
 	if isADEEnrolledIDevice {
 		var err error
-		geoLoc, err = svc.GetHostLocationData(ctx, host.ID)
+		hostLocationData, err := svc.GetHostLocationData(ctx, host.ID)
 		if err != nil && !fleet.IsNotFound(err) {
 			return nil, err
 		}
-	} else {
-		// For other types of hosts, use the MaxMind geoIP data (if it's enabled)
-		geoLoc = svc.LookupGeoIP(ctx, host.PublicIP)
+
+		if hostLocationData != nil {
+			geoLoc = hostLocationData
+		}
 	}
 
 	return &fleet.HostDetailResponse{
@@ -100,8 +101,11 @@ func (svc *Service) GetHostLocationData(ctx context.Context, hostID uint) (*flee
 	}
 
 	ret.Geometry = &fleet.Geometry{
+		Type:        fleet.PointGeometryType,
 		Coordinates: []float64{locData.Latitude, locData.Longitude},
 	}
+
+	ret.Source = fleet.DeviceLocationSource
 
 	return &ret, nil
 }
