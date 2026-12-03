@@ -65,7 +65,7 @@ examples: |-
 notes: |-
   This table is not a core osquery table. It is included as part of Fleet's agent ([fleetd](https://fleetdm.com/docs/get-started/anatomy#fleetd)).
 
-  - osquery 5.25.0 and later also have a built-in `sshd_config` table. It parses the configuration files as written, so settings left at their defaults don't appear, and it uses different columns. Use `fleetd_sshd_config` for the effective configuration.
+  - In fleetd 1.64.0, this table was named `sshd_config`. It was renamed because osquery 5.25.0 and later have a built-in `sshd_config` table, which replaces fleetd's table on those hosts. osquery's table parses the configuration files as written, so settings left at their defaults don't appear, and it uses different columns. Update reports and policies that query `sshd_config` for fleetd's columns to use `fleetd_sshd_config`.
   - The table reports configuration, not whether sshd is running. On macOS it returns the configuration Remote Login would use even while Remote Login is off. To check whether sshd is listening, use `listening_ports`, `systemd_units`, or `launchd`.
   - If sshd isn't installed, the table returns no rows. sshd is run from `/usr/sbin/sshd` on macOS, and from `/usr/sbin`, `/usr/bin`, `/sbin`, `/usr/local/sbin`, or `/run/current-system/sw/bin` on Linux. `$PATH` is never searched. Because fleetd runs sshd as root, a binary is skipped unless root owns it and every directory and symlink leading to it, and none of them can be modified by other users.
   - Results are reused for up to 5 seconds, so a configuration change can take that long to show up. Errors aren't reused.
