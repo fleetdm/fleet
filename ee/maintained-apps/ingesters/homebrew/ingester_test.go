@@ -234,7 +234,7 @@ func TestIngestValidations(t *testing.T) {
 		{"", inputApp{Token: "fluidvoice", UniqueIdentifier: "com.FluidApp.app", InstallerFormat: "dmg", Name: "FluidVoice", Slug: "fluidvoice/darwin"}},
 		{"", inputApp{Token: "syncovery", UniqueIdentifier: "com.company.Syncovery", InstallerFormat: "dmg", Name: "Syncovery", Slug: "syncovery/darwin"}},
 		// Slug differs from the real one so the network enricher is skipped.
-		{"", inputApp{Token: "adobe-acrobat-reader", UniqueIdentifier: "com.adobe.Reader", InstallerFormat: "dmg", Name: "Adobe Acrobat Reader", Slug: "adobe-acrobat-reader/test"}},
+		{"", inputApp{Token: "adobe-acrobat-reader", UniqueIdentifier: "com.adobe.Reader", InstallerFormat: "dmg", Name: "Adobe Acrobat Reader", Slug: "adobe-acrobat-reader/test"}}, //nolint:gosec // G101: cask token, not a credential
 		{"", inputApp{Token: "r-app", UniqueIdentifier: "org.R-project.R", InstallerFormat: "pkg", Name: "R for macOS", Slug: "r/darwin"}},
 		{"", inputApp{Token: "qgis", UniqueIdentifier: "org.qgis.qgis3", InstallerFormat: "dmg", Name: "QGIS", Slug: "qgis/darwin"}},
 		{"", inputApp{Token: "qgis@ltr", UniqueIdentifier: "org.qgis.qgis3", InstallerFormat: "dmg", Name: "QGIS LTR", Slug: "qgis@ltr/darwin"}},
