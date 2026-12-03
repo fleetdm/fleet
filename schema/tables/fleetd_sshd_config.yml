@@ -1,4 +1,4 @@
-name: sshd_config
+name: fleetd_sshd_config
 platforms:
   - darwin
   - linux
@@ -24,14 +24,14 @@ examples: |-
   Check the settings most security baselines look at.
 
   ```
-  SELECT keyword, value FROM sshd_config
+  SELECT keyword, value FROM fleetd_sshd_config
   WHERE keyword IN ('permitrootlogin', 'passwordauthentication', 'kbdinteractiveauthentication', 'permitemptypasswords', 'maxauthtries', 'x11forwarding');
   ```
 
   Find hosts still offering a CBC cipher or a SHA-1 or MD5 MAC.
 
   ```
-  SELECT keyword, value FROM sshd_config
+  SELECT keyword, value FROM fleetd_sshd_config
   WHERE (keyword = 'ciphers' AND value LIKE '%-cbc%')
      OR (keyword = 'macs' AND (value LIKE '%hmac-sha1%' OR value LIKE '%hmac-md5%'));
   ```
@@ -40,7 +40,7 @@ examples: |-
 
   ```
   SELECT 1 WHERE NOT EXISTS (
-    SELECT 1 FROM sshd_config
+    SELECT 1 FROM fleetd_sshd_config
     WHERE keyword = 'passwordauthentication' AND value != 'no'
   );
   ```
@@ -48,27 +48,28 @@ examples: |-
   Evaluate `Match` blocks for a specific connection.
 
   ```
-  SELECT keyword, value FROM sshd_config
+  SELECT keyword, value FROM fleetd_sshd_config
   WHERE connection_spec = 'user=root,host=bastion.example.com,addr=10.0.0.5'
     AND keyword IN ('permitrootlogin', 'passwordauthentication');
   ```
 
-  Get the effective `PasswordAuthentication` setting for every local account. Use `CROSS JOIN` with `sshd_config` on the right. With a plain `JOIN`, SQLite can scan `sshd_config` first, so the connection spec never reaches sshd and nothing matches.
+  Get the effective `PasswordAuthentication` setting for every local account. Use `CROSS JOIN` with `fleetd_sshd_config` on the right. With a plain `JOIN`, SQLite can scan `fleetd_sshd_config` first, so the connection spec never reaches sshd and nothing matches.
 
   ```
   SELECT u.username, c.value AS passwordauthentication
   FROM users u
-  CROSS JOIN sshd_config c ON c.connection_spec = 'user=' || u.username
+  CROSS JOIN fleetd_sshd_config c ON c.connection_spec = 'user=' || u.username
   WHERE u.uid >= 500 AND u.uid < 65534
     AND c.keyword = 'passwordauthentication';
   ```
 notes: |-
   This table is not a core osquery table. It is included as part of Fleet's agent ([fleetd](https://fleetdm.com/docs/get-started/anatomy#fleetd)).
 
+  - osquery 5.25.0 and later also have a built-in `sshd_config` table. It parses the configuration files as written, so settings left at their defaults don't appear, and it uses different columns. Use `fleetd_sshd_config` for the effective configuration.
   - The table reports configuration, not whether sshd is running. On macOS it returns the configuration Remote Login would use even while Remote Login is off. To check whether sshd is listening, use `listening_ports`, `systemd_units`, or `launchd`.
   - If sshd isn't installed, the table returns no rows. sshd is run from `/usr/sbin/sshd` on macOS, and from `/usr/sbin`, `/usr/bin`, `/sbin`, `/usr/local/sbin`, or `/run/current-system/sw/bin` on Linux. `$PATH` is never searched. Because fleetd runs sshd as root, a binary is skipped unless root owns it and every directory and symlink leading to it, and none of them can be modified by other users.
   - Results are reused for up to 5 seconds, so a configuration change can take that long to show up. Errors aren't reused.
-  - If sshd rejects its configuration, or a connection spec is invalid, the query fails with sshd's error message. A policy whose query fails has no result for that host, so a broken `sshd_config` shows up as a host with no policy response, not a failing host.
+  - If sshd rejects its configuration, or a connection spec is invalid, the query fails with sshd's error message. A policy whose query fails has no result for that host, so a broken sshd configuration shows up as a host with no policy response, not a failing host.
   - `sshd -G` was added in OpenSSH 9.3. On older sshd (Ubuntu 20.04 and 22.04, Debian 12), the table falls back to `sshd -T`, which also requires the host keys to exist. On Debian and Ubuntu, `sshd -T` also requires sshd to be running, because it needs `/run/sshd`. When these checks fail, the query fails with sshd's error.
   - A partial connection spec, such as `user=root`, requires OpenSSH 7.7 or later. Older sshd (RHEL 7, Amazon Linux 2, Ubuntu 18.04) requires `user`, `host`, and `addr` together.
   - Available keywords vary by OpenSSH version and platform. A keyword that a host's sshd doesn't support has no row.
