@@ -546,6 +546,14 @@ func (a *AppleMDM) runPostDEPReleaseDevice(ctx context.Context, args appleMDMArg
 				completed = false
 			case err != nil && !fleet.IsNotFound(err):
 				return ctxerr.Wrap(ctx, err, "get upcoming activity for MDM command")
+			default:
+				// it may have been activated (and even answered) since the results were
+				// read, so decide from results read after the upcoming activity
+				res, err = a.Datastore.GetMDMAppleCommandResults(primaryCtx, cmdUUID, args.HostUUID)
+				if err != nil {
+					return ctxerr.Wrap(ctx, err, "failed to get MDM command results")
+				}
+				completed = len(res) == 0
 			}
 		}
 		if completed {
