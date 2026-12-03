@@ -1,6 +1,6 @@
 # Harden your Fleet deployment
 
-Fleet's defaults keep existing deployments working when you upgrade. Some security settings are opt-in, because they change how hosts enroll or authenticate. This guide shows you which settings to turn on, what each one protects, and what to check first. These are server configuration options, and they apply to any Fleet server.
+Fleet's defaults keep existing deployments working when you upgrade. Some security settings are opt-in because they change how hosts enroll or authenticate. If your organization needs a stricter setup, this guide shows which settings to turn on, what each one protects, and what to check first. These are server configuration options, and they apply to any Fleet server.
 
 ## Before you begin
 
@@ -34,7 +34,7 @@ Every setting in this guide has an environment variable and a YAML key. Use whic
 
 ## Turn on one-time enroll secrets
 
-By default, when a host turns on MDM, Fleet installs fleetd with a global or fleet-level enroll secret. That secret is shared, so it can enroll any device. With one-time enroll secrets, Fleet gives each device its own enroll secret. Orbit and osquery can each use it once. Fleet also refuses a global or fleet-level enroll secret for a host that has MDM turned on.
+By default, when a host turns on MDM, Fleet installs fleetd with a global or fleet-level enroll secret. Every host in the fleet shares that secret, so anyone who gets it, for example from a fleetd package, can enroll a device to Fleet. With one-time enroll secrets, Fleet gives each device its own enroll secret. Orbit and osquery can each use it once. Fleet also refuses a global or fleet-level enroll secret for a host that has MDM turned on.
 
 Each platform has its own setting, so you can turn them on one at a time.
 
@@ -47,8 +47,8 @@ Before you turn it on:
 - Update Windows hosts to fleetd 1.63.0 or later. With an older version, you have to reinstall fleetd to give a host a new one-time enroll secret.
 - Rename any custom configuration profile named "Fleetd enroll secret". Fleet reserves that name.
 - Remove `$FLEET_HOST_SECRET_` variables from custom configuration profiles and MDM commands. Fleet reserves them.
-- Find devices registered in Windows Autopilot that you enroll with only a fleetd package, and never through Fleet's MDM. A package built with a global or fleet-level enroll secret can't enroll them after you turn the setting on. Enroll these devices in Fleet's MDM instead.
-- Don't reinstall fleetd with a package on a host that has Fleet's MDM turned on. If the host has to enroll again, resend the "Fleetd enroll secret" profile instead.
+- Find devices registered in Windows Autopilot that you enroll with only a fleetd package and never turn on MDM. A package built with a global or fleet-level enroll secret can't enroll them after you turn the setting on. Turn on MDM for these devices instead.
+- Don't reinstall fleetd with a package on a host that has MDM turned on. If the host has to enroll again, resend the "Fleetd enroll secret" profile instead.
 
 Then set the option:
 
@@ -71,15 +71,15 @@ Available in Fleet 4.93.0 or later.
 
 Before you turn it on:
 
-- Confirm that every Mac enrolled in Fleet MDM runs fleetd installed by Fleet MDM. These Macs read the enroll secret from the "Fleetd configuration" profile.
-- Find Macs that are enrolled in Fleet MDM, or assigned to Fleet in Apple Business, and that run a fleetd package built with a global or fleet-level enroll secret. They can't enroll again with that secret after you turn the setting on. To enroll one again, resend the "Fleetd configuration" profile, or delete its host in Fleet and reinstall fleetd.
+- Confirm that every Mac with MDM turned on runs the fleetd that Fleet installed when MDM was turned on. These Macs read the enroll secret from the "Fleetd configuration" profile.
+- Find Macs that have MDM turned on, or are assigned to Fleet in Apple Business, and that run a fleetd package built with a global or fleet-level enroll secret. They can't enroll again with that secret after you turn the setting on. To enroll one again, resend the "Fleetd configuration" profile, or delete its host in Fleet and reinstall fleetd.
 
 Then set the option:
 
 - Environment variable: `FLEET_MDM_APPLE_ONE_TIME_ENROLL_SECRETS=true`
 - YAML key: `mdm.apple_one_time_enroll_secrets: true`
 
-Fleet binds each secret to the host's hardware UUID and serial number, so it can't enroll another device. Fleet also refuses a global or fleet-level enroll secret for a Mac enrolled in Fleet MDM. The same applies to a Mac assigned to Fleet in Apple Business. The setting covers every Mac that has MDM turned on, whether it enrolled through Apple Business or with a manual enrollment profile.
+Fleet binds each secret to the host's hardware UUID and serial number, so it can't enroll another device. Fleet also refuses a global or fleet-level enroll secret for a Mac that has MDM turned on. The same applies to a Mac assigned to Fleet in Apple Business. The setting covers every Mac that has MDM turned on, whether it enrolled through Apple Business or with a manual enrollment profile.
 
 > **Note:** If you delete a Mac that has MDM turned on, Fleet also deletes its one-time enroll secret. See [Delete a host](https://fleetdm.com/guides/enroll-hosts#delete-a-host) for how to enroll it again.
 
