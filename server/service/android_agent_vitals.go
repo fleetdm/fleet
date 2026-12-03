@@ -61,16 +61,15 @@ func (svc *Service) SetAndroidAgentVitals(ctx context.Context, vitals fleet.Andr
 	// AMAPI reports neither IP. The public IP is the one this request came
 	// from, resolved through the trusted proxy settings as for osquery hosts,
 	// and it's what the host API's GeoIP lookup uses. An unparseable one (a
-	// misconfigured proxy header) leaves the last good value.
-	publicIP, primaryIP := host.PublicIP, host.PrimaryIP
-	if ip := publicip.FromContext(ctx); net.ParseIP(ip) != nil {
-		publicIP = ip
+	// misconfigured proxy header) leaves the last good value. The datastore
+	// keeps an IP that's left empty, since the host in the context comes from
+	// the host cache and can be stale.
+	publicIP := publicip.FromContext(ctx)
+	if net.ParseIP(publicIP) == nil {
+		publicIP = ""
 	}
-	if privateIP != "" {
-		primaryIP = privateIP
-	}
-	if publicIP == host.PublicIP && primaryIP == host.PrimaryIP {
+	if publicIP == "" && privateIP == "" {
 		return nil
 	}
-	return svc.ds.SetAndroidHostIPs(ctx, host.ID, publicIP, primaryIP)
+	return svc.ds.SetAndroidHostIPs(ctx, host.ID, publicIP, privateIP)
 }

@@ -1495,7 +1495,8 @@ type Datastore interface {
 	// vitals are written; the others keep their previous value.
 	SetHostAndroidAgentVitals(ctx context.Context, hostUUID string, vitals AndroidAgentVitals) error
 	// SetAndroidHostIPs sets the public and private IP addresses of an Android
-	// host, which AMAPI doesn't report and the Fleet Android agent does.
+	// host, which AMAPI doesn't report and the Fleet Android agent does. An
+	// empty IP keeps the host's current one.
 	SetAndroidHostIPs(ctx context.Context, hostID uint, publicIP, primaryIP string) error
 	// LoadHostMDMAndroidDeviceVitals populates host's
 	// HostMDMAndroidDeviceVitals fields from host_mdm_android_device_vitals

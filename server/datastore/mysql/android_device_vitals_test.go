@@ -345,6 +345,19 @@ func testSetAndroidHostIPs(t *testing.T, ds *Datastore) {
 	assert.Equal(t, "203.0.113.7", got.PublicIP)
 	assert.Equal(t, "192.168.1.20", got.PrimaryIP)
 
+	// An empty IP keeps the stored one.
+	require.NoError(t, ds.SetAndroidHostIPs(ctx, host.ID, "203.0.113.8", ""))
+	got, err = ds.Host(ctx, host.ID)
+	require.NoError(t, err)
+	assert.Equal(t, "203.0.113.8", got.PublicIP)
+	assert.Equal(t, "192.168.1.20", got.PrimaryIP)
+
+	require.NoError(t, ds.SetAndroidHostIPs(ctx, host.ID, "", "192.168.1.21"))
+	got, err = ds.Host(ctx, host.ID)
+	require.NoError(t, err)
+	assert.Equal(t, "203.0.113.8", got.PublicIP)
+	assert.Equal(t, "192.168.1.21", got.PrimaryIP)
+
 	other, err := ds.Host(ctx, otherHost.ID)
 	require.NoError(t, err)
 	assert.Empty(t, other.PublicIP)

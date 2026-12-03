@@ -165,7 +165,12 @@ func (ds *Datastore) SetHostAndroidAgentVitals(ctx context.Context, hostUUID str
 }
 
 func (ds *Datastore) SetAndroidHostIPs(ctx context.Context, hostID uint, publicIP, primaryIP string) error {
-	const stmt = `UPDATE hosts SET public_ip = ?, primary_ip = ? WHERE id = ?`
+	// An empty IP keeps the stored one here rather than in the service, which
+	// only has the host as the host cache last saw it.
+	const stmt = `UPDATE hosts SET
+		public_ip = COALESCE(NULLIF(?, ''), public_ip),
+		primary_ip = COALESCE(NULLIF(?, ''), primary_ip)
+		WHERE id = ?`
 	if _, err := ds.writer(ctx).ExecContext(ctx, stmt, publicIP, primaryIP, hostID); err != nil {
 		return ctxerr.Wrap(ctx, err, "set android host ips")
 	}
