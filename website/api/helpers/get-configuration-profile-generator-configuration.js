@@ -1131,6 +1131,12 @@ ${naturalLanguageInstructions}
         }
       }
 
+      // A PIN rule asked of PassportForWork without a tenant ID is met with the device lock's nodes instead (see the
+      // PassportForWork rule), so the model is shown them too.
+      if(_.contains(windowsCspAreasProvided, 'PassportForWork CSP') && !_.contains(windowsCspAreasProvided, 'DeviceLock')) {
+        windowsCspAreasProvided.push('DeviceLock');
+      }
+
       // Record which templates' policies the model is being shown, for the caller.
       admxTemplatesProvided = _.uniq(_.compact(_.map(windowsCspAreasProvided, (areaName)=>{ return _.first(nodesByArea[areaName]).admxTemplate; })));
 
@@ -1332,6 +1338,14 @@ to the profile automatically after you return it.`;
         ] : []).concat(promptConfig.rules).concat(_.contains(windowsCspAreasProvided, 'DeviceLock') ? [
           // Both sets sit in one area under lookalike names, and only one of them is the account password policy.
           'The DeviceLock area holds two separate sets of password nodes, and they are not interchangeable.  MinimumPasswordLength, PasswordComplexity, PasswordHistorySize, MaximumPasswordAge and MinimumPasswordAge are Windows\' own password policy for user accounts.  Use them for any request about what a password must be -- its length, complexity, history or age -- however it names the password: "password", "account password", "login password" and "device password" all mean this.  They do not depend on DevicePasswordEnabled, so set them without it.  The one node they can need is RelaxMinimumPasswordLengthLimits: Windows holds MinimumPasswordLength to 14 unless that node is also set to 1, so set it when the requested length is above 14 and leave it out otherwise.  Say in "caveats" that they apply only from Windows 11, version 22H2 or 23H2 with KB5053657, and version 24H2.  DevicePasswordEnabled and the nodes that need it (MinDevicePasswordLength, AlphanumericDevicePasswordRequired, MinDevicePasswordComplexCharacters and the rest) are the device lock, whose rules apply to a PIN as well as a password.  Use them for password requirements only when the request names a PIN, the device lock, or Windows 10, which the account nodes do not reach.  A request for something only the device lock has -- requiring a password to unlock the device at all, locking after idle time, acting on failed attempts -- still uses its nodes.  Never set nodes from both sets for the same requirement.  A note saying which set the profile used, and how to ask for the other, is added to "deliveryNotes" for you, so do not write one.',
+          // Written from commands, the builder puts them in this order itself.
+          ...(isWrittenFromSettings ? [] : [
+            'Write DeviceLock/DevicePasswordEnabled first and DeviceLock/AlphanumericDevicePasswordRequired next, ahead of every other node.  Setting either one resets MinDevicePasswordLength and MinDevicePasswordComplexCharacters, so a value written before them is lost.',
+          ]),
+        ] : []).concat(_.contains(windowsCspAreasProvided, 'PassportForWork CSP') ? [
+          // {TenantId} is the Entra tenant the device is joined to.  Neither the generator nor Fleet knows it for every
+          // host, and the placeholder deploys without complaint and enforces nothing.
+          'Every PassportForWork node under {TenantId} -- UsePassportForWork, the PINComplexity nodes, EnablePinRecovery and the rest -- applies only to devices joined to that Microsoft Entra tenant, and {TenantId} must be replaced with the tenant\'s ID: a GUID, written without braces.  Use these nodes only when the instructions give the tenant ID.  Otherwise never write one, and never write a placeholder in place of the ID.  Without a tenant ID, a PIN rule the device lock also has -- a minimum length, a numeric or alphanumeric PIN, history, expiration -- uses the device lock\'s nodes, with DevicePasswordEnabled set to 0.  Anything else under {TenantId} returns the "couldNotGenerateProfile" shape, saying that the instructions need to include the Microsoft Entra tenant ID.  PassportForWork nodes outside {TenantId}, such as Biometrics and DynamicLock, need no tenant ID.  Notes about the tenant and the device lock are added to "deliveryNotes" for you, so do not write one.',
         ] : []);
         // The URL stays useful as somewhere a human can check the work, but it is no longer where the
         // model is being told to get the settings from.
