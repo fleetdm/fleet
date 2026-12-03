@@ -286,6 +286,8 @@ type MDM struct {
 	AppleAllowUnattestedACME bool `json:"apple_allow_unattested_acme"`
 	// AppleAllowACMEAttestationDowngrade lets a host whose identity is attested renew it without attestation: its renewal is decided from the model and OS Fleet has for it and the other settings, as for a host that didn't attest. Off by default, so renewing an attested identity needs another attestation.
 	AppleAllowACMEAttestationDowngrade bool `json:"apple_allow_acme_attestation_downgrade"`
+	// AppleRequireACME refuses SCEP MDM identities without restricting enrollment to Apple Business. It needs AppleRequireHardwareAttestation.
+	AppleRequireACME bool `json:"apple_require_acme"`
 
 	WindowsEntraTenantIDs optjson.Slice[string] `json:"windows_entra_tenant_ids"`
 
@@ -341,7 +343,15 @@ type MDM struct {
 // IsAppleMDMSCEPBlocked reports whether Apple MDM SCEP endpoints are blocked altogether. This blocks enrollments
 // and renewals, plus those that might have a valid profile lying around with the static SCEP can't enroll.
 func (m MDM) IsAppleMDMSCEPBlocked() bool {
-	return m.OnlyAllowAppleBusinessEnrollment && m.AppleRequireHardwareAttestation
+	return m.AppleRequireHardwareAttestation && (m.OnlyAllowAppleBusinessEnrollment || m.AppleRequireACME)
+}
+
+// AppleMDMSCEPBlockedError is the error device-facing enrollment endpoints return when IsAppleMDMSCEPBlocked.
+func (m MDM) AppleMDMSCEPBlockedError() error {
+	if m.OnlyAllowAppleBusinessEnrollment {
+		return &ABOnlyEnrollmentForbiddenError{}
+	}
+	return &ACMEOnlyEnrollmentForbiddenError{}
 }
 
 type DiskEncryptionConfig struct {

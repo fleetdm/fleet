@@ -4469,7 +4469,7 @@ func TestGitOpsOnlyAllowAndroidZeroTouchEnrollment(t *testing.T) {
 func TestGitOpsAppleACMEControlsGlobalOnly(t *testing.T) {
 	t.Parallel()
 
-	for _, key := range []string{"apple_allow_unattested_acme", "apple_allow_acme_attestation_downgrade"} {
+	for _, key := range []string{"apple_allow_unattested_acme", "apple_allow_acme_attestation_downgrade", "apple_require_acme"} {
 		t.Run(key, func(t *testing.T) {
 			t.Parallel()
 			controls := "controls:\n  " + key + ": true\n"

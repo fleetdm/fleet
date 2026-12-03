@@ -7080,6 +7080,7 @@ func TestRenewACMECertificatesBranches(t *testing.T) {
 // blocked outright, so every host that can't renew over ACME is excluded from
 // future runs instead. With only the Apple Business restriction on, hosts
 // assigned to Fleet in Apple Business Manager still renew over SCEP.
+// apple_require_acme blocks SCEP the same way without the Apple Business restriction.
 func TestRenewSCEPCertificatesEnrollmentRestrictions(t *testing.T) {
 	const (
 		appleSiliconModel = "Mac13,1"
@@ -7100,13 +7101,16 @@ func TestRenewSCEPCertificatesEnrollmentRestrictions(t *testing.T) {
 
 	tests := []struct {
 		name                       string
+		onlyAppleBusiness          bool
 		requireHardwareAttestation bool
+		requireACME                bool
 		// wantCommands maps a host UUID to the name of the command it must receive.
 		wantCommands map[string]string
 		wantExcluded []string
 	}{
 		{
 			name:                       "Apple Business only and hardware attestation blocks every SCEP renewal",
+			onlyAppleBusiness:          true,
 			requireHardwareAttestation: true,
 			wantCommands: map[string]string{
 				"acme-capable":          "fl33t ACME enrollment",
@@ -7117,6 +7121,7 @@ func TestRenewSCEPCertificatesEnrollmentRestrictions(t *testing.T) {
 		},
 		{
 			name:                       "Apple Business only alone still renews DEP-assigned hosts over SCEP",
+			onlyAppleBusiness:          true,
 			requireHardwareAttestation: false,
 			wantCommands: map[string]string{
 				"acme-capable":          "fl33t enrollment",
@@ -7127,6 +7132,16 @@ func TestRenewSCEPCertificatesEnrollmentRestrictions(t *testing.T) {
 			// from-migration is DEP assigned, so it goes to the silent migration
 			// bucket instead of being excluded.
 			wantExcluded: []string{"not-dep-assigned", "user-device"},
+		},
+		{
+			name:                       "require ACME blocks every SCEP renewal without Apple Business only",
+			requireHardwareAttestation: true,
+			requireACME:                true,
+			wantCommands: map[string]string{
+				"acme-capable":          "fl33t ACME enrollment",
+				"acme-capable-with-ref": "fl33t ACME enrollment",
+			},
+			wantExcluded: []string{"scep-only", "scep-only-with-ref", "not-dep-assigned", "user-device", "from-migration"},
 		},
 	}
 
@@ -7144,8 +7159,9 @@ func TestRenewSCEPCertificatesEnrollmentRestrictions(t *testing.T) {
 				appCfg.OrgInfo.OrgName = "fl33t"
 				appCfg.ServerSettings.ServerURL = "https://foo.example.com"
 				appCfg.MDM.EnabledAndConfigured = true
-				appCfg.MDM.OnlyAllowAppleBusinessEnrollment = true
+				appCfg.MDM.OnlyAllowAppleBusinessEnrollment = tc.onlyAppleBusiness
 				appCfg.MDM.AppleRequireHardwareAttestation = tc.requireHardwareAttestation
+				appCfg.MDM.AppleRequireACME = tc.requireACME
 				return appCfg, nil
 			}
 			ds.GetHostCertAssociationsToExpireFunc = func(ctx context.Context, expiryDays int, limit int) ([]fleet.SCEPIdentityAssociation, error) {

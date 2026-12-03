@@ -2921,6 +2921,11 @@ func (c *Client) DoGitOps(
 			mdmAppConfig["apple_allow_acme_attestation_downgrade"] = false
 		}
 
+		mdmAppConfig["apple_require_acme"] = incoming.Controls.AppleRequireACME
+		if incoming.Controls.AppleRequireACME == nil {
+			mdmAppConfig["apple_require_acme"] = false
+		}
+
 		mdmAppConfig["android_enabled_and_configured"] = incoming.Controls.AndroidEnabledAndConfigured
 		if incoming.Controls.AndroidEnabledAndConfigured != nil {
 			mdmAppConfig["android_enabled_and_configured"] = incoming.Controls.AndroidEnabledAndConfigured

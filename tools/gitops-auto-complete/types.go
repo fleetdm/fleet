@@ -55,6 +55,7 @@ type ControlsWithTypes struct {
 	AppleAllowUnattestedACME            bool `json:"apple_allow_unattested_acme"`
 	AppleAllowACMEAttestationDowngrade  bool `json:"apple_allow_acme_attestation_downgrade"`
 	EnableProfileValidation             bool `json:"enable_profile_validation"`
+	AppleRequireACME                    bool `json:"apple_require_acme"`
 
 	// Remaining keys accept any value for now.
 	MacOSMigration                 any `json:"macos_migration"`

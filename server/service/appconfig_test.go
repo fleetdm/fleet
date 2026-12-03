@@ -4358,6 +4358,14 @@ func TestModifyAppConfigAppleBusinessEnrollmentCertRenewals(t *testing.T) {
 			expectNoActivity: "enabled_apple_business_only_enrollment",
 		},
 		{
+			// apple_require_acme blocks SCEP without Apple Business only, so it changes renewal eligibility too.
+			name:             "toggling require ACME resets renewals",
+			oldAttestation:   true,
+			payload:          `{"mdm":{"apple_require_acme":true}}`,
+			expectResetRenew: true,
+			expectNoActivity: "enabled_apple_business_only_enrollment",
+		},
+		{
 			name:             "re-saving the same values is a no-op",
 			oldOnlyAB:        true,
 			oldAttestation:   true,
@@ -4531,6 +4539,55 @@ func TestModifyAppConfigAndroidZeroTouchOnlyEnrollment(t *testing.T) {
 			require.Equal(t, tc.expectStored, dsAppConfig.MDM.OnlyAllowAndroidZeroTouchEnrollment)
 			require.Equal(t, tc.androidConfigured, dsAppConfig.MDM.AndroidEnabledAndConfigured)
 			require.Equal(t, tc.expectActivities, activities)
+		})
+	}
+}
+
+func TestModifyAppConfigAppleRequireACMEValidation(t *testing.T) {
+	admin := &fleet.User{GlobalRole: new(fleet.RoleAdmin)}
+
+	for _, tc := range []struct {
+		name         string
+		tier         string
+		oldRequire   bool
+		payload      string
+		wantError    string
+		expectStored bool
+	}{
+		{"with hardware attestation", fleet.TierPremium, false, `{"mdm":{"apple_require_acme":true,"apple_require_hardware_attestation":true}}`, "", true},
+		{"without hardware attestation", fleet.TierPremium, false, `{"mdm":{"apple_require_acme":true}}`, "apple_require_acme requires apple_require_hardware_attestation", false},
+		{"without Premium", fleet.TierFree, false, `{"mdm":{"apple_require_acme":true}}`, ErrMissingLicense.Error(), false},
+		// only apple_require_acme on: with apple_require_hardware_attestation too, Free's license check would refuse the save
+		{"off", fleet.TierFree, true, `{"mdm":{"apple_require_acme":false}}`, "", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ds := new(mock.Store)
+			svc, ctx := newTestService(t, ds, nil, nil, &TestServerOpts{License: &fleet.LicenseInfo{Tier: tc.tier}})
+			ctx = viewer.NewContext(ctx, viewer.Viewer{User: admin})
+
+			dsAppConfig := &fleet.AppConfig{
+				OrgInfo:        fleet.OrgInfo{OrgName: "Test"},
+				ServerSettings: fleet.ServerSettings{ServerURL: "https://example.org"},
+				MDM:            fleet.MDM{EnabledAndConfigured: true, AppleRequireACME: tc.oldRequire},
+			}
+			ds.AppConfigFunc = func(ctx context.Context) (*fleet.AppConfig, error) { return dsAppConfig, nil }
+			ds.SaveAppConfigFunc = func(ctx context.Context, conf *fleet.AppConfig) error { *dsAppConfig = *conf; return nil }
+			ds.ListVPPTokensFunc = func(ctx context.Context) ([]*fleet.VPPTokenDB, error) { return []*fleet.VPPTokenDB{}, nil }
+			ds.ListABMTokensFunc = func(ctx context.Context) ([]*fleet.ABMToken, error) { return []*fleet.ABMToken{}, nil }
+			ds.ClearCertRenewalExclusionsFunc = func(ctx context.Context) error { return nil }
+			ds.ResetPendingCertRenewalsFunc = func(ctx context.Context) error { return nil }
+
+			_, err := svc.ModifyAppConfig(ctx, []byte(tc.payload), fleet.ApplySpecOptions{})
+			if tc.wantError == "" {
+				require.NoError(t, err)
+				require.True(t, ds.SaveAppConfigFuncInvoked)
+				require.Equal(t, tc.expectStored, dsAppConfig.MDM.AppleRequireACME)
+				return
+			}
+			var invalid *fleet.InvalidArgumentError
+			require.ErrorAs(t, err, &invalid)
+			require.ErrorContains(t, err, tc.wantError)
+			require.False(t, ds.SaveAppConfigFuncInvoked)
 		})
 	}
 }

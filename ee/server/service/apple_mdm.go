@@ -56,6 +56,10 @@ func (svc *Service) GetMDMAppleAccountEnrollmentProfile(ctx context.Context, enr
 	if appConfig.MDM.OnlyAllowAppleBusinessEnrollment {
 		return nil, &fleet.ABOnlyEnrollmentForbiddenError{}
 	}
+	// The account-driven User Enrollment profile only carries a SCEP identity. Refuse before the challenge is used up.
+	if appConfig.MDM.IsAppleMDMSCEPBlocked() {
+		return nil, appConfig.MDM.AppleMDMSCEPBlockedError()
+	}
 
 	enrollChallenge, err := svc.ds.ConsumeADUEEnrollmentChallenge(ctx, enrollRef)
 	if err != nil {

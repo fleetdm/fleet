@@ -2746,7 +2746,7 @@ func (svc *Service) GetMDMAppleEnrollmentProfileByToken(ctx context.Context, tok
 	default:
 		if appConfig.MDM.IsAppleMDMSCEPBlocked() {
 			// do not allow falling through to SCEP when it's blocked via both require acme and only AB enrollments.
-			return nil, &fleet.ABOnlyEnrollmentForbiddenError{}
+			return nil, appConfig.MDM.AppleMDMSCEPBlockedError()
 		}
 		enrollProf, err = svc.generateMDMAppleSCEPEnrollProfile(ctx, machineInfo, appConfig.OrgInfo.OrgName, mdmURL, topic)
 	}
@@ -8667,6 +8667,10 @@ func (svc *Service) GetOTAProfile(ctx context.Context, enrollSecret, idpSessionI
 	if cfg.MDM.OnlyAllowAppleBusinessEnrollment {
 		return nil, &fleet.ABOnlyEnrollmentForbiddenError{}
 	}
+	// OTA enrollment only issues SCEP identities.
+	if cfg.MDM.IsAppleMDMSCEPBlocked() {
+		return nil, cfg.MDM.AppleMDMSCEPBlockedError()
+	}
 
 	requiresIDPUUID, err := shared_mdm.RequiresEnrollOTAAuthentication(ctx, svc.ds, enrollSecret, cfg.MDM.MacOSSetup.EnableEndUserAuthentication)
 	if err != nil {
@@ -8838,6 +8842,10 @@ func (svc *Service) MDMAppleProcessOTAEnrollment(
 
 	if appCfg.MDM.OnlyAllowAppleBusinessEnrollment {
 		return nil, &fleet.ABOnlyEnrollmentForbiddenError{}
+	}
+	// Both phases issue a SCEP identity.
+	if appCfg.MDM.IsAppleMDMSCEPBlocked() {
+		return nil, appCfg.MDM.AppleMDMSCEPBlockedError()
 	}
 
 	if len(certificates) == 0 {

@@ -211,6 +211,7 @@ github.com/fleetdm/fleet/v4/server/fleet/MDM	OnlyAllowAndroidZeroTouchEnrollment
 github.com/fleetdm/fleet/v4/server/fleet/MDM	EnableProfileValidation	bool
 github.com/fleetdm/fleet/v4/server/fleet/MDM	AppleAllowUnattestedACME	bool
 github.com/fleetdm/fleet/v4/server/fleet/MDM	AppleAllowACMEAttestationDowngrade	bool
+github.com/fleetdm/fleet/v4/server/fleet/MDM	AppleRequireACME	bool
 github.com/fleetdm/fleet/v4/server/fleet/MDM	WindowsEntraTenantIDs	optjson.Slice[string]
 github.com/fleetdm/fleet/v4/server/fleet/MDM	WindowsEntraClientIDs	optjson.Slice[string]
 github.com/fleetdm/fleet/v4/server/fleet/MDM	MicrosoftGraphCredentialInvalid	bool
