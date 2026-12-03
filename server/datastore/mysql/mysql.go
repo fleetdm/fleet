@@ -602,12 +602,17 @@ func compareMigrations(knownTable goose.Migrations, appliedTable []int64) *fleet
 		}
 	}
 
-	missingTable, unknownTable := compareVersions(getVersionsFromMigrations(knownTable), appliedTable)
-	// Databases upgraded from Fleet 4 keep their Fleet 4 migration records,
-	// including ones from pre-release builds, which the baseline migration
-	// already warned about.
-	unknownTable = slices.DeleteFunc(unknownTable, func(v int64) bool { return v < tables.Fleet5BaselineVersion })
-	if len(missingTable) == 0 && len(unknownTable) == 0 {
+	// Databases upgraded from Fleet 4.95 keep their Fleet 4 migration records.
+	fleet4 := make(map[int64]struct{}, len(tables.Fleet4Migrations)+len(tables.Fleet4OptionalMigrations))
+	for _, v := range slices.Concat(tables.Fleet4Migrations, tables.Fleet4OptionalMigrations) {
+		fleet4[v] = struct{}{}
+	}
+	missingTable, unknownTable, equalTable := compareVersions(
+		getVersionsFromMigrations(knownTable),
+		appliedTable,
+		fleet4,
+	)
+	if equalTable {
 		return &fleet.MigrationStatus{
 			StatusCode: fleet.AllMigrationsCompleted,
 		}
@@ -628,9 +633,19 @@ func compareMigrations(knownTable goose.Migrations, appliedTable []int64) *fleet
 	}
 }
 
+func unknownUnknowns(in []int64, knownUnknowns map[int64]struct{}) []int64 {
+	var result []int64
+	for _, t := range in {
+		if _, ok := knownUnknowns[t]; !ok {
+			result = append(result, t)
+		}
+	}
+	return result
+}
+
 // compareVersions returns any missing or extra elements in v2 with respect to v1
 // (v1 or v2 need not be ordered).
-func compareVersions(v1, v2 []int64) (missing []int64, unknown []int64) {
+func compareVersions(v1, v2 []int64, knownUnknowns map[int64]struct{}) (missing []int64, unknown []int64, equal bool) {
 	v1s := make(map[int64]struct{})
 	for _, m := range v1 {
 		v1s[m] = struct{}{}
@@ -649,7 +664,11 @@ func compareVersions(v1, v2 []int64) (missing []int64, unknown []int64) {
 			unknown = append(unknown, m)
 		}
 	}
-	return missing, unknown
+	unknown = unknownUnknowns(unknown, knownUnknowns)
+	if len(missing) == 0 && len(unknown) == 0 {
+		return nil, nil, true
+	}
+	return missing, unknown, false
 }
 
 func getVersionsFromMigrations(migrations goose.Migrations) []int64 {

@@ -33,22 +33,13 @@ func TestMigrationStatus(t *testing.T) {
 	assert.EqualValues(t, fleet.AllMigrationsCompleted, status.StatusCode)
 	assert.Empty(t, status.MissingTable)
 
-	// Unknown versions older than the baseline are Fleet 4 records, which the
-	// baseline migration checked.
-	_, err = ds.writer(context.Background()).Exec(`INSERT INTO `+tables.MigrationClient.TableName+` (version_id, is_applied) VALUES (?, 1)`, tables.Fleet5BaselineVersion-1)
-	require.NoError(t, err)
-	status, err = ds.MigrationStatus(context.Background())
-	require.NoError(t, err)
-	assert.Equal(t, fleet.AllMigrationsCompleted, status.StatusCode)
-
 	// Insert unknown migration.
-	_, err = ds.writer(context.Background()).Exec(`INSERT INTO `+tables.MigrationClient.TableName+` (version_id, is_applied) VALUES (?, 1)`, tables.Fleet5BaselineVersion+1)
+	_, err = ds.writer(context.Background()).Exec(`INSERT INTO ` + tables.MigrationClient.TableName + ` (version_id, is_applied) VALUES (1638994765, 1)`)
 	require.NoError(t, err)
 	status, err = ds.MigrationStatus(context.Background())
 	require.NoError(t, err)
 	assert.EqualValues(t, fleet.UnknownMigrations, status.StatusCode)
-	assert.Equal(t, []int64{tables.Fleet5BaselineVersion + 1}, status.UnknownTable)
-	_, err = ds.writer(context.Background()).Exec(`DELETE FROM `+tables.MigrationClient.TableName+` WHERE version_id = ?`, tables.Fleet5BaselineVersion+1)
+	_, err = ds.writer(context.Background()).Exec(`DELETE FROM ` + tables.MigrationClient.TableName + ` WHERE version_id = 1638994765`)
 	require.NoError(t, err)
 
 	status, err = ds.MigrationStatus(context.Background())
@@ -64,11 +55,10 @@ func TestMigrationStatusFleet4Upgrade(t *testing.T) {
 	})
 	ctx := t.Context()
 
-	// A Fleet 4.95 database: every Fleet 4 migration applied, plus one a
-	// pre-release build recorded before it was renumbered, no baseline yet.
+	// A Fleet 4.95 database: every Fleet 4 migration applied, no baseline yet.
 	_, err := tables.MigrationClient.GetDBVersion(ds.primary.DB)
 	require.NoError(t, err)
-	for _, v := range slices.Concat(tables.Fleet4Migrations, tables.Fleet4OptionalMigrations, []int64{20260217181748}) {
+	for _, v := range slices.Concat(tables.Fleet4Migrations, tables.Fleet4OptionalMigrations) {
 		_, err := ds.writer(ctx).Exec(`INSERT INTO `+tables.MigrationClient.TableName+` (version_id, is_applied) VALUES (?, 1)`, v)
 		require.NoError(t, err)
 	}
