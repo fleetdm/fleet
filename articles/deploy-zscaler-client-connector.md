@@ -309,6 +309,6 @@ If you use `hash_sha256`, confirm the installer was added to Fleet and the hash 
 <meta name="articleTitle" value="Deploy Zscaler Client Connector with Fleet">
 <meta name="authorFullName" value="Kitzy">
 <meta name="authorGitHubUsername" value="kitzy">
-<meta name="publishedOn" value="2026-12-02">
+<meta name="publishedOn" value="2026-12-04">
 <meta name="category" value="guides">
 <meta name="description" value="Install Zscaler Client Connector on macOS and Windows with Fleet, including install parameters and the profiles macOS needs.">
