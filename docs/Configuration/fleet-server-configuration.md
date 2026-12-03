@@ -4238,16 +4238,7 @@ Set this option to `false` if you use conditional access on Windows hosts whose 
 
 Instead of turning it off, you can join these hosts to Entra, or turn on MDM through Entra.
 
-To find hosts that are registered with Entra but not joined, run this report on your Windows hosts. The list includes registered hosts that Fleet still reports, because they turned on MDM through Entra and none of the cases above apply. A registered host's certificate is in its end user's certificate store, so the report only finds the host while that end user is signed in to Windows.
-
-```sql
-SELECT 1 FROM certificates
-WHERE issuer LIKE 'net + windows + MS-Organization-Access%'
-  AND NOT EXISTS (
-    SELECT 1 FROM registry
-    WHERE key LIKE 'HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Control\CloudDomainJoin\JoinInfo\%'
-  );
-```
+To see which hosts aren't joined to Entra, see [Supported Windows hosts](https://fleetdm.com/guides/entra-conditional-access-integration#supported-windows-hosts).
 
 > When this option is `false`, an end user on a registered host can place a certificate in their own certificate store and make Fleet report their host's status under another device's Entra ID. Entra joined and hybrid joined hosts are protected either way, because Fleet always prefers their join certificate.
 
