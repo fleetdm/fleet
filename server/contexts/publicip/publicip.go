@@ -2,7 +2,7 @@ package publicip
 
 import (
 	"context"
-	"fmt"
+	"errors"
 	"net"
 )
 
@@ -32,7 +32,7 @@ func ValidFromContext(ctx context.Context) (string, error) {
 		return "", nil
 	}
 	if net.ParseIP(ip) == nil {
-		return "", fmt.Errorf("expected an IP address, got %s", ip)
+		return "", errors.New("got an invalid ip address")
 	}
 	return ip, nil
 }
