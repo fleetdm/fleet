@@ -8,7 +8,10 @@ import { notify } from "components/ToastNotification";
 import useFormValidation, { IFormErrors } from "hooks/useFormValidation";
 import { IApiError } from "interfaces/errors";
 import conditionalAccessAPI from "services/entities/conditional_access";
+import { getErrorReason } from "interfaces/errors";
 import { LEARN_MORE_ABOUT_BASE_LINK } from "utilities/constants";
+
+import { getConditionalAccessErrorMessage } from "../../helpers";
 
 const baseClass = "entra-conditional-access-modal";
 
@@ -83,7 +86,10 @@ const EntraConditionalAccessModal = ({
         setServerErrors(fieldErrors);
       } else {
         notify.error(
-          "Could not update conditional access integration settings.",
+          getConditionalAccessErrorMessage(
+            "set up Entra conditional access",
+            getErrorReason(e)
+          ),
           { response: e }
         );
       }
