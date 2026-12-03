@@ -130,38 +130,10 @@
     background-color: $ui-off-white;
   }
 
-  &__banner {
-    display: flex;
-    align-items: flex-start;
-    gap: $pad-small;
-    padding: $pad-medium;
-    font-size: $x-small;
-    color: $core-fleet-black;
-    border: 1px solid;
-    border-radius: $border-radius;
-
-    // Overrides .icon's centering so the icon sits on the first line of a
-    // message that wraps, centered in a band one line tall.
-    .icon {
-      flex-shrink: 0;
-      align-self: flex-start;
-      align-items: center;
-      height: calc(#{$x-small} * #{$line-height});
-    }
-
-    &--error {
-      background-color: $ui-error-flash-bg;
-      border-color: $ui-error;
-    }
-
-    &--warning {
-      background-color: $ui-yellow-banner;
-      border-color: $ui-yellow-banner-outline;
-    }
-  }
-
-  // The AI's notes can quote long paths and placeholders with no spaces.
-  &__banner-message {
+  // The AI writes the notes: keep its line breaks, and break the long paths
+  // and placeholders it quotes, which have no spaces.
+  &__delivery-notes {
+    white-space: pre-line;
     overflow-wrap: anywhere;
   }
 

@@ -136,7 +136,7 @@ interface IProfileFormProps {
   /** Shows the AI's title and summary in place of the name and description
    * fields. Only when adding. */
   generated?: IGeneratedProfile;
-  /** Rendered between the title and summary and the editor. */
+  /** Rendered directly above the editor. */
   aboveEditor?: React.ReactNode;
   /** Rendered under the editor, given whether the profile is being saved. */
   renderBelowEditor?: (state: { isSubmitting: boolean }) => React.ReactNode;

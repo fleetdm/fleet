@@ -12,7 +12,7 @@ import Button from "components/buttons/Button";
 import CustomLink from "components/CustomLink";
 import DropdownWrapper from "components/forms/fields/DropdownWrapper";
 import FormField from "components/forms/FormField";
-import Icon from "components/Icon";
+import InfoBanner from "components/InfoBanner";
 import Spinner from "components/Spinner";
 import TooltipWrapper from "components/TooltipWrapper";
 import { AppContext } from "context/app";
@@ -109,49 +109,44 @@ const LimitMessage = ({ limit, retryAfterDays }: ILimitMessageProps) => (
   </>
 );
 
-interface IBannerProps {
-  variant: "error" | "warning";
-  children: React.ReactNode;
-}
-
-const Banner = ({ variant, children }: IBannerProps) => (
-  <div
-    className={`${baseClass}__banner ${baseClass}__banner--${variant}`}
-    role={variant === "error" ? "alert" : "note"}
-  >
-    {variant === "error" ? (
-      <Icon name="error" color="ui-error" />
-    ) : (
-      <Icon name="warning" />
-    )}
-    <div className={`${baseClass}__banner-message`}>{children}</div>
+// InfoBanner takes no role, so a wrapper carries it.
+const ErrorBanner = ({ error }: { error: IGenerationError }) => (
+  <div role="alert">
+    <InfoBanner color="red" icon="error" iconColor="ui-error">
+      {error.kind === "limit" && (
+        <LimitMessage
+          limit={error.limit}
+          retryAfterDays={error.retryAfterDays}
+        />
+      )}
+      {error.kind === "decline" && (
+        <>
+          Your request could not be processed.{" "}
+          {getDiskEncryptionSettingsMessage(error.reason) ?? error.reason}{" "}
+          <CustomLink
+            url={OS_SETTINGS_LEARN_MORE_URL}
+            text="Learn more about OS settings"
+            newTab
+          />
+        </>
+      )}
+      {error.kind === "failure" && (
+        <>
+          Couldn&apos;t generate configuration profile.
+          {error.reason ? ` ${error.reason.replace(/\.$/, "")}.` : ""} Please
+          try again, or create your profile manually.
+        </>
+      )}
+    </InfoBanner>
   </div>
 );
 
-const ErrorBanner = ({ error }: { error: IGenerationError }) => (
-  <Banner variant="error">
-    {error.kind === "limit" && (
-      <LimitMessage limit={error.limit} retryAfterDays={error.retryAfterDays} />
-    )}
-    {error.kind === "decline" && (
-      <>
-        Your request could not be processed.{" "}
-        {getDiskEncryptionSettingsMessage(error.reason) ?? error.reason}{" "}
-        <CustomLink
-          url={OS_SETTINGS_LEARN_MORE_URL}
-          text="Learn more about OS settings"
-          newTab
-        />
-      </>
-    )}
-    {error.kind === "failure" && (
-      <>
-        Couldn&apos;t generate configuration profile.
-        {error.reason ? ` ${error.reason.replace(/\.$/, "")}.` : ""} Please try
-        again, or create your profile manually.
-      </>
-    )}
-  </Banner>
+const DeliveryNotesBanner = ({ notes }: { notes: string }) => (
+  <div role="note" className={`${baseClass}__delivery-notes`}>
+    <InfoBanner color="yellow" icon="warning">
+      {notes}
+    </InfoBanner>
+  </div>
 );
 
 interface IPromptBoxProps {
@@ -368,7 +363,9 @@ const AIProfileGenerator = ({
           }}
           onTargetsChange={setTargets}
           aboveEditor={
-            deliveryNotes && <Banner variant="warning">{deliveryNotes}</Banner>
+            deliveryNotes ? (
+              <DeliveryNotesBanner notes={deliveryNotes} />
+            ) : undefined
           }
           renderBelowEditor={({ isSubmitting }) => (
             <PromptBox
