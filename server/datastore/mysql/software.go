@@ -1137,12 +1137,23 @@ func (ds *Datastore) getIncomingSoftwareChecksumsToExistingTitles(
 		); err != nil {
 			return nil, nil, ctxerr.Wrap(ctx, err, "get existing titles without bundle identifier")
 		}
+		bestNameMatchPriority := make(map[string]int, len(existingTitleSummariesForNewSoftwareWithoutBundleIdentifier))
 		for _, titleSummary := range existingTitleSummariesForNewSoftwareWithoutBundleIdentifier {
 			checksums, ok := uniqueTitleStrToChecksums[UniqueSoftwareTitleStr(titleSummary.Name, titleSummary.Source, titleSummary.ExtensionFor)]
-			if ok {
-				// Map all checksums that correspond to this title
-				for _, checksum := range checksums {
+			if !ok {
+				continue
+			}
+			// Map all checksums that correspond to this title unless upgrade codes conflict.
+			for _, checksum := range checksums {
+				sw := incomingChecksumToSoftware[checksum]
+				priority := upgradeCodeMatchPriority(sw.UpgradeCode, titleSummary.UpgradeCode)
+				if priority == 0 {
+					continue
+				}
+				prevPriority := bestNameMatchPriority[checksum]
+				if priority > prevPriority || (priority == prevPriority && titleSummary.ID < incomingChecksumsToTitleSummaries[checksum].ID) {
 					incomingChecksumsToTitleSummaries[checksum] = titleSummary
+					bestNameMatchPriority[checksum] = priority
 				}
 			}
 		}
@@ -1306,6 +1317,99 @@ var utf8mb4UnicodeZeroWeight = &unicode.RangeTable{
 	LatinOffset: 4,
 }
 
+// utf8mb4UnicodeDistinct lists BMP code points that must remain unchanged under
+// normalizeForCollation to match MySQL's utf8mb4_unicode_ci (UCA 4.0.0) weights:
+// post-UCA-4.0 code points with implicit weights (such as U+1E9E ẞ, which MySQL keeps
+// distinct from ß/ss, modifier letters, and CJK/punctuation additions), pre-4.0 letters
+// whose Unicode case-fold targets post-4.0 code points (Georgian Khutsuri and Cherokee),
+// and precomposed Arabic presentation forms that do not decompose in UCA 4.0.0.
+var utf8mb4UnicodeDistinct = &unicode.RangeTable{
+	R16: []unicode.Range16{
+		{Lo: 0x023a, Hi: 0x023b, Stride: 1},
+		{Lo: 0x023d, Hi: 0x023e, Stride: 1},
+		{Lo: 0x0241, Hi: 0x0243, Stride: 2},
+		{Lo: 0x0244, Hi: 0x0246, Stride: 1},
+		{Lo: 0x0248, Hi: 0x024e, Stride: 2},
+		{Lo: 0x0370, Hi: 0x0372, Stride: 2},
+		{Lo: 0x0376, Hi: 0x0376, Stride: 1},
+		{Lo: 0x037f, Hi: 0x037f, Stride: 1},
+		{Lo: 0x03cf, Hi: 0x03cf, Stride: 1},
+		{Lo: 0x03fd, Hi: 0x03ff, Stride: 1},
+		{Lo: 0x04c0, Hi: 0x04c0, Stride: 1},
+		{Lo: 0x04f6, Hi: 0x04f6, Stride: 1},
+		{Lo: 0x04fa, Hi: 0x04fe, Stride: 2},
+		{Lo: 0x0510, Hi: 0x052e, Stride: 2},
+		{Lo: 0x10a0, Hi: 0x10c5, Stride: 1},
+		{Lo: 0x10c7, Hi: 0x10c7, Stride: 1},
+		{Lo: 0x10cd, Hi: 0x10cd, Stride: 1},
+		{Lo: 0x10fc, Hi: 0x10fc, Stride: 1},
+		{Lo: 0x13a0, Hi: 0x13f5, Stride: 1},
+		{Lo: 0x13f8, Hi: 0x13fd, Stride: 1},
+		{Lo: 0x1c80, Hi: 0x1c89, Stride: 1},
+		{Lo: 0x1c90, Hi: 0x1cba, Stride: 1},
+		{Lo: 0x1cbd, Hi: 0x1cbf, Stride: 1},
+		{Lo: 0x1d4c, Hi: 0x1d4c, Stride: 1},
+		{Lo: 0x1d78, Hi: 0x1d78, Stride: 1},
+		{Lo: 0x1d9b, Hi: 0x1dbf, Stride: 1},
+		{Lo: 0x1e9e, Hi: 0x1e9e, Stride: 1},
+		{Lo: 0x1efa, Hi: 0x1efe, Stride: 2},
+		{Lo: 0x2090, Hi: 0x209c, Stride: 1},
+		{Lo: 0x2132, Hi: 0x2132, Stride: 1},
+		{Lo: 0x213c, Hi: 0x213c, Stride: 1},
+		{Lo: 0x2150, Hi: 0x2152, Stride: 1},
+		{Lo: 0x2183, Hi: 0x2183, Stride: 1},
+		{Lo: 0x2189, Hi: 0x2189, Stride: 1},
+		{Lo: 0x2c00, Hi: 0x2c2f, Stride: 1},
+		{Lo: 0x2c60, Hi: 0x2c62, Stride: 2},
+		{Lo: 0x2c63, Hi: 0x2c64, Stride: 1},
+		{Lo: 0x2c67, Hi: 0x2c6d, Stride: 2},
+		{Lo: 0x2c6e, Hi: 0x2c70, Stride: 1},
+		{Lo: 0x2c72, Hi: 0x2c72, Stride: 1},
+		{Lo: 0x2c75, Hi: 0x2c75, Stride: 1},
+		{Lo: 0x2c7c, Hi: 0x2c80, Stride: 1},
+		{Lo: 0x2c82, Hi: 0x2ce2, Stride: 2},
+		{Lo: 0x2ceb, Hi: 0x2ced, Stride: 2},
+		{Lo: 0x2cf2, Hi: 0x2cf2, Stride: 1},
+		{Lo: 0x2d6f, Hi: 0x2d6f, Stride: 1},
+		{Lo: 0x3244, Hi: 0x3247, Stride: 1},
+		{Lo: 0x327e, Hi: 0x327e, Stride: 1},
+		{Lo: 0x32ff, Hi: 0x32ff, Stride: 1},
+		{Lo: 0xa640, Hi: 0xa66c, Stride: 2},
+		{Lo: 0xa680, Hi: 0xa69c, Stride: 2},
+		{Lo: 0xa69d, Hi: 0xa69d, Stride: 1},
+		{Lo: 0xa722, Hi: 0xa72e, Stride: 2},
+		{Lo: 0xa732, Hi: 0xa770, Stride: 2},
+		{Lo: 0xa779, Hi: 0xa77d, Stride: 2},
+		{Lo: 0xa77e, Hi: 0xa786, Stride: 2},
+		{Lo: 0xa78b, Hi: 0xa78d, Stride: 2},
+		{Lo: 0xa790, Hi: 0xa792, Stride: 2},
+		{Lo: 0xa796, Hi: 0xa7aa, Stride: 2},
+		{Lo: 0xa7ab, Hi: 0xa7ae, Stride: 1},
+		{Lo: 0xa7b0, Hi: 0xa7b4, Stride: 1},
+		{Lo: 0xa7b6, Hi: 0xa7c4, Stride: 2},
+		{Lo: 0xa7c5, Hi: 0xa7c7, Stride: 1},
+		{Lo: 0xa7c9, Hi: 0xa7cb, Stride: 2},
+		{Lo: 0xa7cc, Hi: 0xa7dc, Stride: 2},
+		{Lo: 0xa7f1, Hi: 0xa7f5, Stride: 1},
+		{Lo: 0xa7f8, Hi: 0xa7f9, Stride: 1},
+		{Lo: 0xab5c, Hi: 0xab5f, Stride: 1},
+		{Lo: 0xab69, Hi: 0xab69, Stride: 1},
+		{Lo: 0xab70, Hi: 0xabbf, Stride: 1},
+		{Lo: 0xfa2e, Hi: 0xfa2f, Stride: 1},
+		{Lo: 0xfa6b, Hi: 0xfa6d, Stride: 1},
+		{Lo: 0xfa70, Hi: 0xfad9, Stride: 1},
+		{Lo: 0xfbea, Hi: 0xfbfb, Stride: 1},
+		{Lo: 0xfc00, Hi: 0xfc04, Stride: 1},
+		{Lo: 0xfc64, Hi: 0xfc69, Stride: 1},
+		{Lo: 0xfc97, Hi: 0xfc9b, Stride: 1},
+		{Lo: 0xfcdf, Hi: 0xfce0, Stride: 1},
+		{Lo: 0xfdfa, Hi: 0xfdfa, Stride: 1},
+		{Lo: 0xfe10, Hi: 0xfe19, Stride: 1},
+		{Lo: 0xfe81, Hi: 0xfe8c, Stride: 1},
+		{Lo: 0xfef5, Hi: 0xfefa, Stride: 1},
+	},
+}
+
 func isASCIIFastPathForCollation(s string) (allASCII, hasUpper bool) {
 	for i := 0; i < len(s); i++ {
 		b := s[i]
@@ -1374,6 +1478,10 @@ func normalizeForCollation(s string) string {
 		if unicode.Is(utf8mb4UnicodeZeroWeight, r) {
 			continue
 		}
+		if unicode.Is(utf8mb4UnicodeDistinct, r) {
+			result.WriteRune(r)
+			continue
+		}
 		switch r {
 		case 'Œ', 'œ':
 			result.WriteString("oe")
@@ -1393,7 +1501,15 @@ func normalizeForCollation(s string) string {
 				// decompose to ' ' + mark; keep them distinct from space.
 				folded = collationCaseFolder.String(string(r))
 			} else {
-				folded = norm.NFKD.String(collationCaseFolder.String(decomposed))
+				// Strip zero-weight marks before folding so ignorable marks from
+				// decomposition (such as U+0345 in ᾳ) do not gain weight during case folding.
+				var kept strings.Builder
+				for _, dr := range decomposed {
+					if !unicode.Is(utf8mb4UnicodeZeroWeight, dr) {
+						kept.WriteRune(dr)
+					}
+				}
+				folded = norm.NFKD.String(collationCaseFolder.String(kept.String()))
 			}
 		}
 
@@ -1557,6 +1673,107 @@ func matchWindowsFMATitle(name string, prefixes []windowsFMAPrefix) (windowsFMAP
 	return best, true
 }
 
+// upgradeCodeMatchPriority scores upgrade_code compatibility between an incoming entry
+// and a software_titles row: 3 when both carry the same non-empty upgrade code, 2 when
+// both are empty, 1 when only one side has a code, and 0 when two non-empty codes differ.
+func upgradeCodeMatchPriority(a, b *string) int {
+	var codeA, codeB string
+	if a != nil {
+		codeA = *a
+	}
+	if b != nil {
+		codeB = *b
+	}
+	if codeA != "" && codeB != "" {
+		if normalizeForCollation(codeA) == normalizeForCollation(codeB) {
+			return 3
+		}
+		return 0
+	}
+	if codeA == "" && codeB == "" {
+		return 2
+	}
+	return 1
+}
+
+// recoveredTitleMatchPriority scores how strongly a retrieved software_titles row matches a
+// pending new title after INSERT IGNORE, returning 0 when incompatible. Higher scores win so
+// name-only matches cannot overwrite upgrade-code matches regardless of UNION row order, and
+// conflicting non-empty upgrade codes are rejected.
+func recoveredTitleMatchPriority(title fleet.SoftwareTitle, summary fleet.SoftwareTitleSummary) int {
+	if normalizeForCollation(summary.Source) != normalizeForCollation(title.Source) ||
+		normalizeForCollation(summary.ExtensionFor) != normalizeForCollation(title.ExtensionFor) {
+		return 0
+	}
+
+	var titleBundleID, summaryBundleID string
+	if title.BundleIdentifier != nil {
+		titleBundleID = *title.BundleIdentifier
+	}
+	if summary.BundleIdentifier != nil {
+		summaryBundleID = *summary.BundleIdentifier
+	}
+	if normalizeForCollation(titleBundleID) != normalizeForCollation(summaryBundleID) {
+		return 0
+	}
+
+	// For apps with bundle_identifier, match by bundle_identifier (reported names may vary).
+	if titleBundleID != "" && summaryBundleID != "" {
+		return 3
+	}
+
+	ucPriority := upgradeCodeMatchPriority(title.UpgradeCode, summary.UpgradeCode)
+	if ucPriority == 0 || ucPriority == 3 {
+		// Reject conflicting non-empty upgrade codes even on equal names, and match
+		// matching non-empty upgrade codes even across drifted program names.
+		return ucPriority
+	}
+
+	if normalizeForCollation(summary.Name) != normalizeForCollation(title.Name) {
+		return 0
+	}
+	return ucPriority
+}
+
+func shortestDeterministicName(names []string) string {
+	best := names[0]
+	for _, name := range names[1:] {
+		if len(name) < len(best) || (len(name) == len(best) && name < best) {
+			best = name
+		}
+	}
+	return best
+}
+
+// selectBundleGroupTitleName picks a representative title name for a group of software entries
+// sharing a collated bundle identifier, source, and extension_for. When all reported names are
+// collation-equivalent, a complete reported spelling is returned rather than a byte common prefix.
+func selectBundleGroupTitleName(names []string) string {
+	if len(names) == 0 {
+		return ""
+	}
+	if len(names) == 1 {
+		return names[0]
+	}
+	firstNorm := normalizeForCollation(names[0])
+	allCollationEqual := true
+	for _, name := range names[1:] {
+		if normalizeForCollation(name) != firstNorm {
+			allCollationEqual = false
+			break
+		}
+	}
+	if allCollationEqual {
+		return shortestDeterministicName(names)
+	}
+	commonPrefix := longestCommonPrefix(names)
+	commonPrefix = trailingNonWordChars.ReplaceAllString(commonPrefix, "")
+	if len(commonPrefix) > 0 {
+		return commonPrefix
+	}
+	return shortestDeterministicName(names)
+}
+
 // preInsertSoftwareInventory pre-inserts software and software_titles outside the main transaction
 // to reduce lock contention. These operations are idempotent due to INSERT IGNORE.
 func (ds *Datastore) preInsertSoftwareInventory(
@@ -1570,6 +1787,7 @@ func (ds *Datastore) preInsertSoftwareInventory(
 		source       string
 		extensionFor string
 		bundleID     string
+		upgradeCode  string
 		isKernel     bool
 	}
 
@@ -1603,27 +1821,10 @@ func (ds *Datastore) preInsertSoftwareInventory(
 		return nil
 	}
 
-	bestTitleNames := make(map[titleKey]string)
+	bestTitleNames := make(map[titleKey]string, len(bundleGroups))
 	for key, names := range bundleGroups {
-		if len(names) > 1 {
-			// Pick the best represenative name for the group of names
-			commonPrefix := longestCommonPrefix(names)
-			commonPrefix = trailingNonWordChars.ReplaceAllString(commonPrefix, "")
-			if len(commonPrefix) > 0 {
-				bestTitleNames[key] = commonPrefix
-			} else {
-				// Fall back to shortest name
-				shortest := names[0]
-				for _, name := range names[1:] {
-					if len(name) < len(shortest) {
-						shortest = name
-					}
-				}
-				bestTitleNames[key] = shortest
-			}
-		} else if len(names) == 1 {
-			// Single title or no bundle_identifier
-			bestTitleNames[key] = names[0]
+		if best := selectBundleGroupTitleName(names); best != "" {
+			bestTitleNames[key] = best
 		}
 	}
 
@@ -1737,11 +1938,15 @@ func (ds *Datastore) preInsertSoftwareInventory(
 					}
 					key := titleKey{
 						// adjust for matching MySQL collation
-						name:         normalizeForCollation(title.Name),
 						source:       normalizeForCollation(title.Source),
 						extensionFor: normalizeForCollation(title.ExtensionFor),
 						bundleID:     normalizeForCollation(bundleID),
 						isKernel:     title.IsKernel,
+					}
+					if bundleID == "" && title.Source == "programs" && title.UpgradeCode != nil && *title.UpgradeCode != "" {
+						key.upgradeCode = normalizeForCollation(*title.UpgradeCode)
+					} else {
+						key.name = normalizeForCollation(title.Name)
 					}
 					if _, exists := uniqueTitles[key]; !exists {
 						uniqueTitles[key] = title
@@ -1816,45 +2021,19 @@ func (ds *Datastore) preInsertSoftwareInventory(
 					}
 				}
 
-				// Map the titles back to their checksums
+				// Map the titles back to their checksums, keeping stronger matches ahead of
+				// name-only fallbacks regardless of UNION row order.
+				bestRecoveryPriority := make(map[string]int, len(newTitlesNeeded))
 				for _, titleSummary := range retrievedTitleSummaries {
-					var bundleID string
-					if titleSummary.BundleIdentifier != nil {
-						bundleID = *titleSummary.BundleIdentifier
-					}
-					var titleSummaryUpgradeCode string
-					if titleSummary.UpgradeCode != nil {
-						titleSummaryUpgradeCode = *titleSummary.UpgradeCode
-					}
 					for checksum, title := range newTitlesNeeded {
-						var titleBundleID string
-						if title.BundleIdentifier != nil {
-							titleBundleID = *title.BundleIdentifier
+						priority := recoveredTitleMatchPriority(title, titleSummary)
+						if priority == 0 {
+							continue
 						}
-						var titleUpgradeCode string
-						if title.UpgradeCode != nil {
-							titleUpgradeCode = *title.UpgradeCode
-						}
-						// For apps with bundle_identifier, match by bundle_identifier (since we may have picked a different name)
-						// For Windows programs with upgrade_code, match by upgrade_code (names may differ between versions)
-						// For others, match by name under MySQL's utf8mb4_unicode_ci collation rules.
-						nameMatches := normalizeForCollation(titleSummary.Name) == normalizeForCollation(title.Name)
-						if bundleID != "" && titleBundleID != "" {
-							// Both have bundle_identifier - match by bundle_identifier instead of name
-							nameMatches = true
-						}
-						if titleUpgradeCode != "" && titleSummaryUpgradeCode != "" &&
-							normalizeForCollation(titleUpgradeCode) == normalizeForCollation(titleSummaryUpgradeCode) {
-							// Both have non-empty upgrade_code and they match: consider it a match
-							// This handles the case where different versions of Windows software have
-							// different names (e.g., "7-Zip 24.08 (x64)" vs "7-Zip 24.09 (x64 edition)") but share the same upgrade_code
-							nameMatches = true
-						}
-						if nameMatches &&
-							normalizeForCollation(titleSummary.Source) == normalizeForCollation(title.Source) &&
-							normalizeForCollation(titleSummary.ExtensionFor) == normalizeForCollation(title.ExtensionFor) &&
-							normalizeForCollation(bundleID) == normalizeForCollation(titleBundleID) {
+						prevPriority := bestRecoveryPriority[checksum]
+						if priority > prevPriority || (priority == prevPriority && titleSummary.ID < titleIDsByChecksum[checksum]) {
 							titleIDsByChecksum[checksum] = titleSummary.ID
+							bestRecoveryPriority[checksum] = priority
 							// Don't break here - multiple checksums can map to the same title
 							// (e.g., when software has same truncated name but different versions (very rare))
 						}
