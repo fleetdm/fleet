@@ -2399,10 +2399,7 @@ func TestAppleMDMAppStoreAppsDuringMigration(t *testing.T) {
 	insertApp := func(t *testing.T, teamID *uint, adamID string, platform fleet.InstallableDevicePlatform, installDuringSetup bool) *fleet.VPPApp {
 		app, err := ds.InsertVPPAppWithTeam(t.Context(), &fleet.VPPApp{
 			Name: adamID, LatestVersion: "1.0.0", BundleIdentifier: "com.example." + adamID,
-			VPPAppTeam: fleet.VPPAppTeam{
-				VPPAppID:           fleet.VPPAppID{AdamID: adamID, Platform: platform},
-				InstallDuringSetup: new(installDuringSetup),
-			},
+			AdamID: adamID, Platform: platform, InstallDuringSetup: new(installDuringSetup),
 		}, teamID, nil)
 		require.NoError(t, err)
 		return app
