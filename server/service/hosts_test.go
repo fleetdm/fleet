@@ -7943,8 +7943,10 @@ func TestHostDetailResponseGeolocation(t *testing.T) {
 		deviceLocation bool
 		want           *fleet.GeoLocation
 		wantDeviceRead bool
+		deviceStatus   string
 	}{
 		{name: "ADE iPhone with a device location uses it", platform: "ios", depAssignment: adeAssignment, deviceLocation: true, want: deviceGeo, wantDeviceRead: true},
+		{name: "ADE iPhone with a device location but wiped uses public ip", platform: "ios", depAssignment: adeAssignment, deviceLocation: true, want: publicIPGeo, wantDeviceRead: false, deviceStatus: string(fleet.DeviceStatusWiped)},
 		{name: "ADE iPad without a device location keeps the public IP", platform: "ipados", depAssignment: adeAssignment, want: publicIPGeo, wantDeviceRead: true},
 		{name: "non-ADE iPhone ignores a device location", platform: "ios", deviceLocation: true, want: publicIPGeo},
 		{name: "macOS uses the public IP", platform: "darwin", depAssignment: adeAssignment, deviceLocation: true, want: publicIPGeo},
@@ -7971,7 +7973,10 @@ func TestHostDetailResponseGeolocation(t *testing.T) {
 			ctx = viewer.NewContext(ctx, viewer.Viewer{User: test.UserAdmin})
 			stub := &publicIPGeoStub{Service: svc, geo: publicIPGeo}
 
-			host := &fleet.HostDetail{ID: hostID, Platform: tc.platform, PublicIP: "203.0.113.7"}
+			host := &fleet.HostDetail{ID: hostID, Platform: tc.platform, PublicIP: "203.0.113.7", MDM: fleet.MDMHostData{}}
+			if tc.deviceStatus != "" {
+				host.MDM.DeviceStatus = &tc.deviceStatus
+			}
 			resp, err := hostDetailResponseForHost(ctx, stub, host)
 			require.NoError(t, err)
 			require.Equal(t, "203.0.113.7", stub.lookedUp)

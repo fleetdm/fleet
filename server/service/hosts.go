@@ -70,7 +70,7 @@ func hostDetailResponseForHost(ctx context.Context, svc fleet.Service, host *fle
 	// For ADE-enrolled iDevices, we get a more precise location via the MDM protocol if in lost mode and location is queried
 	// and store it in Fleet, if not found use the known public ip
 	geoLoc := svc.LookupGeoIP(ctx, host.PublicIP)
-	if isADEEnrolledIDevice {
+	if isADEEnrolledIDevice && (host.MDM.DeviceStatus == nil || *host.MDM.DeviceStatus != string(fleet.DeviceStatusWiped)) {
 		var err error
 		hostLocationData, err := svc.GetHostLocationData(ctx, host.ID)
 		if err != nil && !fleet.IsNotFound(err) {
