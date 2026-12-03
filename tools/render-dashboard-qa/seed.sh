@@ -1,9 +1,17 @@
 #!/bin/sh
 set -e
 DSN="$MYSQL_USER:$MYSQL_PASSWORD@tcp($MYSQL_HOSTPORT)/fleet?parseTime=true"
-charts-backfill --dataset uptime --days 30 --mysql-dsn "$DSN"
-charts-backfill --dataset cve --days 30 --use-tracked-cves --mysql-dsn "$DSN"
+run_sql() {
+  mysql --skip-ssl -h "${MYSQL_HOSTPORT%:*}" -u "$MYSQL_USER" -p"$MYSQL_PASSWORD" fleet -e "$1"
+}
+# One-time seeding: set SEED_SQL, run once, then clear it.
 if [ -n "$SEED_SQL" ]; then
-  mysql --skip-ssl -h "${MYSQL_HOSTPORT%:*}" -u "$MYSQL_USER" -p"$MYSQL_PASSWORD" fleet -e "$SEED_SQL"
+  run_sql "$SEED_SQL"
+  charts-backfill --dataset uptime --days 30 --mysql-dsn "$DSN"
+  charts-backfill --dataset cve --days 30 --use-tracked-cves --mysql-dsn "$DSN"
+fi
+# Simulated hosts overwrite some seeded rows when they check in; reapply them.
+if [ -n "$REPEAT_SQL" ]; then
+  run_sql "$REPEAT_SQL"
 fi
 echo "seed finished"

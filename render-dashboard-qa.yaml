@@ -92,11 +92,11 @@ services:
           type: web
           property: hostport
 
-  # Run by hand to backfill chart history. The schedule is a placeholder.
+  # Seeds data the simulated hosts can't produce, and reapplies what they overwrite.
   - name: dashboard-qa-seed
     plan: starter
     type: cron
-    schedule: "0 0 1 1 *"
+    schedule: "*/10 * * * *"
     runtime: docker
     dockerfilePath: ./tools/render-dashboard-qa/seed.Dockerfile
     dockerContext: ./tools/render-dashboard-qa
@@ -104,6 +104,8 @@ services:
       - key: TAG
         value: fleet5-dashboard-concept
       - key: SEED_SQL
+        sync: false
+      - key: REPEAT_SQL
         sync: false
       - key: MYSQL_HOSTPORT
         fromService:
