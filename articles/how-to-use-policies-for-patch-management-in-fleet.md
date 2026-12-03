@@ -65,7 +65,7 @@ For all available options, see the [GitOps reference documentation](https://flee
 
 ### Via the API
 
-Set `type` to `"patch"` and provide `software_title_id` when [creating a policy](https://fleetdm.com/docs/rest-api/rest-api#create-policy).
+Set `type` to `"patch"` and provide `fleet_id` and `software_title_id` when [creating a policy](https://fleetdm.com/docs/rest-api/rest-api#create-policy). To patch the app when hosts fail the policy, also set `automation_type` to `"software"`. Without it, the policy only reports hosts that aren't running the latest version.
 
 ## Manual policies for custom packages
 
@@ -125,8 +125,8 @@ would deploy Slack to your endpoints the moment it comes out of the box, ensurin
 
 Fleet Premium customers can leverage the REST API for both approaches:
 
-- **Patch policies**: Set `type` to `"patch"` with `software_title_id` when [creating a policy](https://fleetdm.com/docs/rest-api/rest-api#create-policy).
-- **Manual policies**: Use `software_title_id` to link a policy to software that installs on failure.
+- **Patch policies**: Set `type` to `"patch"` with `fleet_id` and `software_title_id` when [creating a policy](https://fleetdm.com/docs/rest-api/rest-api#create-policy). Set `automation_type` to `"software"` to patch the app.
+- **Manual policies**: Set `automation_type` to `"software"` and use `software_title_id` to pick the software that installs on failure.
 
 See the [Upload software](https://fleetdm.com/docs/rest-api/rest-api#add-package) and [Create policy](https://fleetdm.com/docs/rest-api/rest-api#create-policy) API docs.
 

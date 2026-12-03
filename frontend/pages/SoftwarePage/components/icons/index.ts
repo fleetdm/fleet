@@ -454,6 +454,7 @@ import GitHubDesktop from "./png/GitHubDesktop.png";
 import Gitify from "./png/Gitify.png";
 import GitKraken from "./png/GitKraken.png";
 import GitupApp from "./png/GitupApp.png";
+import Glean from "./png/Glean.png";
 import Glyphs from "./png/Glyphs.png";
 import Gnupg from "./png/Gnupg.png";
 import Go2Shell from "./png/Go2Shell.png";
@@ -1647,6 +1648,7 @@ export const SOFTWARE_NAME_TO_ICON_MAP = {
   gitify: Gitify,
   gitkraken: GitKraken,
   gitup: GitupApp,
+  glean: Glean,
   glyphs: Glyphs,
   "gnu privacy guard": Gnupg,
   go: Go,

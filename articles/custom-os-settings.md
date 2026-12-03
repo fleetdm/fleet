@@ -86,9 +86,9 @@ Fleet UI:
 
 2. Choose which fleet you want to add a configuration profile to by selecting the desired fleet in the fleets dropdown in the upper left corner. Fleets are available in Fleet Premium.
 
-3. Select either **Profiles** or **Assets** from the sub menu.
+3. Add a configuration profile or an asset:
   - To add a configuration profile, select **Add profile**.
-  - To add an asset, select **Add asset** and choose your asset.
+  - To add an asset, select **Advanced** (next to **Add profile**) and choose your asset in the **Add asset** modal.
 
 4. Create the profile with AI or manually:
   - **With AI (Apple and Windows):** choose the **Platform**, describe the setting you want in **Instructions** (for example, "Require a passcode with at least 8 characters"), and select the arrow to generate the profile. Fleet fills in the name, description, and profile contents. You can edit the name and description while the profile generates. To stop, select the stop button. To change your instructions and generate again, edit them below the profile and select **Retry**.

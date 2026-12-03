@@ -1,0 +1,1 @@
+- Removed the `upgrades.allow_missing_migrations` server configuration option (`FLEET_UPGRADES_ALLOW_MISSING_MIGRATIONS`). `fleet serve` no longer starts until `fleet prepare db` has run all database migrations, and Fleet fails to start if the option is still set.

@@ -569,12 +569,13 @@ func (s *integrationInstallTestSuite) TestSoftwareInstallerCustomHostVitals() {
 		return resp.Notifications
 	}
 
-	// the stored script keeps the token; the details fetch fills in the host's value
+	// the stored script keeps the token; the details fetch delivers the host's value
 	s.Do("POST", fmt.Sprintf("/api/latest/fleet/hosts/%d/software/%d/install", host.ID, titleID), installSoftwareRequest{},
 		http.StatusAccepted)
 	installUUID := getLatestSoftwareInstallExecID(t, s.ds, host.ID)
 	details := fetchDetails(installUUID, http.StatusOK)
-	require.Equal(t, `post "A-123"`, details.PostInstallScript)
+	requireNamedVarsDelivered(t, details.PostInstallScript, fmt.Sprintf("post \"$FLEET_HOST_VITAL_%d\"", withValue),
+		map[string]string{fmt.Sprintf("%s%d", fleet.CustomHostVitalPrefix, withValue): "A-123"})
 	s.Do("POST", "/api/fleet/orbit/software_install/result", fleet.OrbitPostSoftwareInstallResultRequest{
 		OrbitNodeKey: *host.OrbitNodeKey,
 		HostSoftwareInstallResultPayload: &fleet.HostSoftwareInstallResultPayload{

@@ -3908,6 +3908,13 @@
       "description": "GitUp is a git interface focused on visual interaction."
     },
     {
+      "name": "Glean",
+      "slug": "glean/darwin",
+      "platform": "darwin",
+      "unique_identifier": "com.glean.desktop",
+      "description": "Glean is a workplace search and AI assistant that finds information across company apps."
+    },
+    {
       "name": "Glyphs",
       "slug": "glyphs/darwin",
       "platform": "darwin",
