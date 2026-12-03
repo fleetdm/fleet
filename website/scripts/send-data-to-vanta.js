@@ -246,7 +246,7 @@ module.exports = {
           // We'll use the first email address we find in this order of preference: the IdP username, then an email set via the API or a custom installer.
           let endUsersOfThisMacOsHost = detailedInformationAboutThisHost.host.end_users || [];
           let idpEndUserOfThisMacOsHost = _.find(endUsersOfThisMacOsHost, (endUser)=>{
-            return _.isString(endUser.idp_username) && /^[a-z0-9!#$%&'*+\/=?^_`{|}~-]+(?:\.[a-z0-9!#$%&'*+\/=?^_`{|}~-]+)*@(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/i.test(endUser.idp_username);
+            return _.isString(endUser.idp_username) && /^[a-z0-9!#$%&'*+/=?^_`{|}~-]+(?:\.[a-z0-9!#$%&'*+/=?^_`{|}~-]+)*@(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/itest(endUser.idp_username);
           });
           if(idpEndUserOfThisMacOsHost) {
             macOsHostToSyncWithVanta.owner = idpEndUserOfThisMacOsHost.idp_username;
@@ -255,7 +255,7 @@ module.exports = {
               return endUser.other_emails || [];
             }));
             let customEmailForThisMacOsHost = _.find(otherEmailsOfThisMacOsHost, (otherEmail)=>{
-              return otherEmail.source === 'custom' && _.isString(otherEmail.email) && /^[a-z0-9!#$%&'*+\/=?^_`{|}~-]+(?:\.[a-z0-9!#$%&'*+\/=?^_`{|}~-]+)*@(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/i.test(otherEmail.email);
+              return otherEmail.source === 'custom' && _.isString(otherEmail.email) && /^[a-z0-9!#$%&'*+/=?^_`{|}~-]+(?:\.[a-z0-9!#$%&'*+/=?^_`{|}~-]+)*@(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/itest(otherEmail.email);
             });
             if(customEmailForThisMacOsHost) {
               macOsHostToSyncWithVanta.owner = customEmailForThisMacOsHost.email;
@@ -371,7 +371,7 @@ module.exports = {
           // We'll use the first email address we find in this order of preference: the IdP username (which includes the Entra join user), then an email set via the API or a custom installer.
           let endUsersOfThisWindowsHost = detailedInformationAboutThisHost.host.end_users || [];
           let idpEndUserOfThisWindowsHost = _.find(endUsersOfThisWindowsHost, (endUser)=>{
-            return _.isString(endUser.idp_username) && /^[a-z0-9!#$%&'*+\/=?^_`{|}~-]+(?:\.[a-z0-9!#$%&'*+\/=?^_`{|}~-]+)*@(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/i.test(endUser.idp_username);
+            return _.isString(endUser.idp_username) && /^[a-z0-9!#$%&'*+/=?^_`{|}~-]+(?:\.[a-z0-9!#$%&'*+/=?^_`{|}~-]+)*@(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/itest(endUser.idp_username);
           });
           if(idpEndUserOfThisWindowsHost) {
             windowsHostToSyncWithVanta.owner = idpEndUserOfThisWindowsHost.idp_username;
@@ -380,7 +380,7 @@ module.exports = {
               return endUser.other_emails || [];
             }));
             let customEmailForThisWindowsHost = _.find(otherEmailsOfThisWindowsHost, (otherEmail)=>{
-              return otherEmail.source === 'custom' && _.isString(otherEmail.email) && /^[a-z0-9!#$%&'*+\/=?^_`{|}~-]+(?:\.[a-z0-9!#$%&'*+\/=?^_`{|}~-]+)*@(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/i.test(otherEmail.email);
+              return otherEmail.source === 'custom' && _.isString(otherEmail.email) && /^[a-z0-9!#$%&'*+/=?^_`{|}~-]+(?:\.[a-z0-9!#$%&'*+/=?^_`{|}~-]+)*@(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/itest(otherEmail.email);
             });
             if(customEmailForThisWindowsHost) {
               windowsHostToSyncWithVanta.owner = customEmailForThisWindowsHost.email;
