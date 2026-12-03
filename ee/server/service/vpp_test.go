@@ -3404,7 +3404,7 @@ func TestAddAppStoreAppMicrosoftStore(t *testing.T) {
 				require.True(t, got.SelfService)
 				require.Equal(t, msstore.DefaultInstallScript, *got.InstallScript)
 				require.Equal(t, msstore.DefaultUninstallScript, *got.UninstallScript)
-				require.Nil(t, got.PreInstallQuery)
+				require.Empty(t, ptr.ValOrZero(got.PreInstallQuery))
 				require.Equal(t, "Write-Host done", *got.PostInstallScript)
 
 				require.Len(t, fx.activities, 1)
@@ -3499,8 +3499,8 @@ func TestUpdateAppStoreAppMicrosoftStore(t *testing.T) {
 		got := inserted()
 		require.Equal(t, "new install", *got.InstallScript)
 		require.Equal(t, "stored uninstall", *got.UninstallScript)
-		require.Nil(t, got.PreInstallQuery)
-		require.Nil(t, got.PostInstallScript)
+		require.Empty(t, ptr.ValOrZero(got.PreInstallQuery))
+		require.Empty(t, ptr.ValOrZero(got.PostInstallScript))
 
 		require.Equal(t, fleet.WindowsPlatform, act.Platform)
 		require.Equal(t, "9PLM9XGG6VKS", act.AppStoreID)

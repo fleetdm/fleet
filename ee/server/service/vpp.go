@@ -1550,8 +1550,6 @@ func (svc *Service) AddAppStoreApp(ctx context.Context, teamID *uint, appID flee
 		if ptr.ValOrZero(appID.UninstallScript) == "" {
 			appID.UninstallScript = new(msstore.DefaultUninstallScript)
 		}
-		appID.PreInstallQuery = nilIfEmpty(appID.PreInstallQuery)
-		appID.PostInstallScript = nilIfEmpty(appID.PostInstallScript)
 
 		app = &fleet.VPPApp{
 			VPPAppTeam:       appID,
@@ -1781,13 +1779,6 @@ func appStoreAppScriptFieldsError(errPrefix string, platform fleet.InstallableDe
 		reason = "queries aren't supported on mobile"
 	}
 	return &fleet.BadRequestError{Message: fmt.Sprintf("%s %s isn't supported for %s apps, because %s.", errPrefix, field, platformName, reason)}
-}
-
-func nilIfEmpty(s *string) *string {
-	if s == nil || *s == "" {
-		return nil
-	}
-	return s
 }
 
 func (svc *Service) getVPPConfig(ctx context.Context) apple_apps.Config {
@@ -2040,14 +2031,9 @@ func (svc *Service) UpdateAppStoreApp(ctx context.Context, titleID uint, teamID 
 		}
 		installScript = cmp.Or(payload.InstallScript, meta.InstallScript)
 		uninstallScript = cmp.Or(payload.UninstallScript, meta.UninstallScript)
-		preInstallQuery = meta.PreInstallQuery
-		if payload.PreInstallQuery != nil {
-			preInstallQuery = nilIfEmpty(payload.PreInstallQuery)
-		}
-		postInstallScript = meta.PostInstallScript
-		if payload.PostInstallScript != nil {
-			postInstallScript = nilIfEmpty(payload.PostInstallScript)
-		}
+		// An empty pre-install query or post-install script clears it; the datastore stores "" as NULL.
+		preInstallQuery = cmp.Or(payload.PreInstallQuery, meta.PreInstallQuery)
+		postInstallScript = cmp.Or(payload.PostInstallScript, meta.PostInstallScript)
 	}
 
 	// datastoreConfig holds the decoded plist for iOS/iPadOS; payload.Configuration stays in its incoming form for the activity below.

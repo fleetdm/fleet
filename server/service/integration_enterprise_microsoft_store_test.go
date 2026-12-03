@@ -423,9 +423,10 @@ func (s *integrationEnterpriseTestSuite) TestMicrosoftStoreAppsEditScripts() {
 	assert.Equal(t, "edited install", *version(addedA.TitleID, env.fleetA.ID).InstallScript)
 	assert.Equal(t, "custom install", *version(addedB.TitleID, env.fleetB.ID).InstallScript)
 
-	// An empty string clears pre_install_query.
-	patch(map[string]any{"fleet_id": env.fleetA.ID, "pre_install_query": ""}, http.StatusOK)
+	// An empty string clears pre_install_query and post_install_script.
+	patch(map[string]any{"fleet_id": env.fleetA.ID, "pre_install_query": "", "post_install_script": ""}, http.StatusOK)
 	assert.Empty(t, version(addedA.TitleID, env.fleetA.ID).PreInstallQuery)
+	assert.Empty(t, version(addedA.TitleID, env.fleetA.ID).PostInstallScript)
 	assert.Equal(t, "SELECT 1", *version(addedB.TitleID, env.fleetB.ID).PreInstallQuery)
 
 	// An empty install_script is invalid.
