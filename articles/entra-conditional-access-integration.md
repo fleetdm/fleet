@@ -185,28 +185,28 @@ Make sure to assign the "Fleet conditional access" group to the Entra policy.
 
 ## Supported Windows hosts
 
-Conditional access works on a Windows host only if Fleet can confirm which Entra device the host is. Otherwise, an end user could make Fleet report their host's compliance for a different device. [Learn more](#stopped-reporting-a-device-id).
+By default, conditional access supports a Windows host only if Fleet can confirm which Entra device the host is. This keeps an end user from making Fleet report their host's compliance for a different device. [Learn more](#stopped-reporting-a-device-id).
 
-Supported:
+Supported by default:
 
 - Hosts that enrolled to Fleet with [automatic enrollment](https://fleetdm.com/guides/windows-mdm-setup#automatic-enrollment) or [Windows Autopilot](https://fleetdm.com/guides/windows-mdm-setup#windows-autopilot).
 - Hosts where the end user turned on MDM by signing in with their work account in **Settings > Accounts > Access work or school**.
 - Hosts that are joined to Entra or hybrid joined, however they enrolled to Fleet.
 
-Not supported: hosts that enrolled to Fleet by installing fleetd ([manual enrollment](https://fleetdm.com/guides/windows-mdm-setup#manual-enrollment)) and aren't joined to Entra, even if the end user connected their work account in **Access work or school**. This includes hosts set up with a provisioning package or an OEM zero-touch service.
+Supported only if you set [`microsoft_compliance_partner.windows_trusted_device_id_only`](https://fleetdm.com/docs/configuration/fleet-server-configuration#microsoft-compliance-partner-windows-trusted-device-id-only) to `false`:
 
-To see which hosts aren't joined to Entra, add this [policy](https://fleetdm.com/securing/what-are-fleet-policies). Hosts that aren't joined fail it. Hosts where the end user turned on MDM in **Access work or school** also fail, but they're supported.
+- Hosts that enrolled to Fleet by installing fleetd ([manual enrollment](https://fleetdm.com/guides/windows-mdm-setup#manual-enrollment)) and aren't joined to Entra, even if the end user connected their work account in **Access work or school**. This includes hosts set up with a provisioning package or an OEM zero-touch service.
+
+With the option off, an end user on a host that isn't joined to Entra can place a certificate in their own certificate store and make Fleet report their host's status under another device's Entra ID. Hosts that are joined to Entra or hybrid joined are protected either way. To support these hosts without turning the option off, join them to Entra or turn on MDM through Entra. Until you do, Fleet doesn't report them, so Entra policies that require a compliant device block them.
+
+To see which hosts aren't joined to Entra, add this [policy](https://fleetdm.com/securing/what-are-fleet-policies). Hosts that aren't joined fail it. Hosts where the end user turned on MDM in **Access work or school** also fail, but they're supported by default.
 
 ```sql
 SELECT 1 FROM registry
 WHERE key LIKE 'HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Control\CloudDomainJoin\JoinInfo\%';
 ```
 
-Fleet doesn't report unsupported hosts to Entra, so Entra policies that require a compliant device block them. To support them, join them to Entra or turn on MDM through Entra.
-
-You can also set [`microsoft_compliance_partner.windows_trusted_device_id_only`](https://fleetdm.com/docs/configuration/fleet-server-configuration#microsoft-compliance-partner-windows-trusted-device-id-only) to `false` to report them anyway. Then an end user on a host that isn't joined to Entra can place a certificate in their own certificate store and make Fleet report their host's status under another device's Entra ID. Hosts that are joined to Entra or hybrid joined are protected either way.
-
-Some supported hosts still aren't reported. [Learn why](#supported-host-not-reported).
+Some hosts that are supported by default still aren't reported. [Learn why](#supported-host-not-reported).
 
 ## Troubleshooting
 
@@ -233,7 +233,7 @@ To make sure the device can't pass conditional access with that status:
 
 If the activity says the host now reports a new device ID, the host keeps its access through the new one.
 
-If the activity says the host has no trusted certificate and the device is this host, the host isn't [supported](#supported-windows-hosts) or [isn't reported](#supported-host-not-reported).
+If the activity says the host has no trusted certificate and the device is this host, the host isn't [supported by default](#supported-windows-hosts) or [isn't reported](#supported-host-not-reported).
 
 ## Disable
 
