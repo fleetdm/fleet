@@ -203,3 +203,33 @@ func TestTriggerVulnerabilitiesWebhook(t *testing.T) {
 		}
 	})
 }
+
+func TestTriggerVulnerabilitiesWebhookMasksDestinationURL(t *testing.T) {
+	ds := new(mock.Store)
+	ds.HostVulnSummariesBySoftwareIDsFunc = func(ctx context.Context, softwareIDs []uint) ([]fleet.HostVulnerabilitySummary, error) {
+		return []fleet.HostVulnerabilitySummary{{ID: 1, Hostname: "h1", DisplayName: "d1"}}, nil
+	}
+
+	for _, tc := range failingDestinationCases(t) {
+		t.Run(tc.name, func(t *testing.T) {
+			args := VulnArgs{
+				Vulnerablities: []fleet.SoftwareVulnerability{{SoftwareID: 1, CVE: "CVE-2012-1234"}},
+				AppConfig: &fleet.AppConfig{
+					WebhookSettings: fleet.WebhookSettings{
+						VulnerabilitiesWebhook: fleet.VulnerabilitiesWebhookSettings{
+							Enable:         true,
+							DestinationURL: tc.destinationURL,
+						},
+					},
+					ServerSettings: fleet.ServerSettings{ServerURL: "https://fleet.example.com"},
+				},
+				Time: time.Now(),
+			}
+
+			err := TriggerVulnerabilitiesWebhook(t.Context(), ds, slog.New(slog.DiscardHandler), args, &Mapper{})
+			require.Error(t, err)
+			assert.NotContains(t, err.Error(), destinationTokenValue)
+			assert.Contains(t, err.Error(), "token=MASKED")
+		})
+	}
+}

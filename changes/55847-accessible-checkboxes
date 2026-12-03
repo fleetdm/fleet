@@ -1,0 +1,1 @@
+- Added accessible names to the Hosts page row checkboxes, the select-all checkbox, and the "Filter by platform or label" dropdown so screen readers announce them.

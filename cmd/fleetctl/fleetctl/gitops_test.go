@@ -5748,7 +5748,7 @@ software:
 	)
 	require.NoError(t, err)
 	_, err = runAppNoChecks([]string{"gitops", "-f", globalFileDetailQueryOverrides.Name()})
-	require.ErrorContains(t, err, `unknown key "org_settings.features.detail_query_overrides"`)
+	require.ErrorContains(t, err, `The "org_settings.features.detail_query_overrides" key is not available anymore.`)
 }
 
 func TestGitOpsHistoricalData(t *testing.T) {

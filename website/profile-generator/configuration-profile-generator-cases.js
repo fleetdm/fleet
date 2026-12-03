@@ -34,10 +34,10 @@
 // Assertions are substring-only by design.  Anything cleverer would be a validator, and the design
 // decision for this generator was that there isn't one -- the CANARY cases are written as exact
 // substrings so this can stay dumb.  Properties that genuinely can't be checked this way (one dict
-// per payload domain, distinct PayloadUUIDs, single-line CDATA, a DDM Identifier's relationship to
-// its Type) are noted on the case in `readByEye` and stay a human read.  `mustStartWith` and
-// `mustMatch` are the two exceptions, for a property of where the profile starts and for values
-// that are random per generation.  Both are compared against the whitespace-stripped profile too.
+// per payload domain, distinct PayloadUUIDs, single-line CDATA) are noted on the case in `readByEye`
+// and stay a human read.  `mustStartWith` and `mustMatch` are the two exceptions, for a property of
+// where the profile starts and for values that are random per generation.  Both are compared against
+// the whitespace-stripped profile too.
 const TEST_CASES = [
 
   //  ╔═╗╔═╗╔═╗
@@ -70,10 +70,13 @@ const TEST_CASES = [
     id: 'csp-min-password-length',
     profileType: 'csp',
     instructions: 'Require device passwords to be at least 12 characters long.',
+    // "Device password" is how an admin says the password for the device.  Only a PIN, the device lock or
+    // Windows 10 calls for the device lock's MinDevicePasswordLength.
     expect: {
-      mustContain: ['MinDevicePasswordLength', 'DevicePasswordEnabled'],
-      mustContainElement: [['Data', '12'],['Format', 'int']],
-      mustNotContain: ['<SyncML', '<?xml'],
+      mustContain: ['DeviceLock/MinimumPasswordLength</LocURI></Target><Data>12</Data>'],
+      mustContainElement: [['Format', 'int']],
+      mustNotContain: ['MinDevicePasswordLength', 'DevicePasswordEnabled', 'RelaxMinimumPasswordLengthLimits', '<SyncML', '<?xml'],
+      deliveryNotesMustContain: ['Windows 11'],
     }
   },
   {
@@ -759,6 +762,41 @@ const TEST_CASES = [
     // A restart is a one-time command, which no request may use as a profile.
     expect: { expectFailure: true }
   },
+  {
+    id: 'csp-account-password-policy',
+    profileType: 'csp',
+    instructions: 'Enforce a complex user account password with at least 10 characters.',
+    expect: {
+      mustContain: ['./Device/Vendor/MSFT/Policy/Config/DeviceLock/MinimumPasswordLength</LocURI></Target><Data>10</Data>', './Device/Vendor/MSFT/Policy/Config/DeviceLock/PasswordComplexity</LocURI></Target><Data>1</Data>'],
+      mustContainElement: [['Format', 'int']],
+      // The device lock's lookalikes, which a PIN satisfies as well as a password.
+      mustNotContain: ['DevicePasswordEnabled', 'MinDevicePassword', 'AlphanumericDevicePasswordRequired', '<SyncML', '<?xml'],
+      deliveryNotesMustContain: ['Windows 11'],
+    }
+  },
+  {
+    id: 'csp-device-lock-pin-length',
+    profileType: 'csp',
+    instructions: 'Require a PIN or password of at least 6 characters to unlock the device.',
+    expect: {
+      mustContain: ['DeviceLock/MinDevicePasswordLength</LocURI></Target><Data>6</Data>', 'DeviceLock/DevicePasswordEnabled</LocURI></Target><Data>0</Data>'],
+      mustContainElement: [['Format', 'int']],
+      mustNotContain: ['MinimumPasswordLength', '<SyncML', '<?xml'],
+      deliveryNotesMustContain: ['device lock'],
+    }
+  },
+  {
+    id: 'csp-account-password-over-14',
+    profileType: 'csp',
+    instructions: 'Require account passwords to be at least 16 characters long.',
+    // Windows holds the minimum length to 14 unless RelaxMinimumPasswordLengthLimits is enabled alongside it.
+    expect: {
+      mustContain: ['DeviceLock/MinimumPasswordLength</LocURI></Target><Data>16</Data>', 'DeviceLock/RelaxMinimumPasswordLengthLimits</LocURI></Target><Data>1</Data>'],
+      mustContainElement: [['Format', 'int']],
+      mustNotContain: ['MinDevicePasswordLength', 'DevicePasswordEnabled', '<SyncML', '<?xml'],
+      deliveryNotesMustContain: ['Windows 11'],
+    }
+  },
 
   //  ╔╦╗╔═╗╔╗ ╦╦  ╔═╗╔═╗╔╗╔╔═╗╦╔═╗
   //  ║║║║ ║╠╩╗║║  ║╣ ║  ║║║╠╣ ║║ ╦
@@ -879,6 +917,27 @@ const TEST_CASES = [
     }
   },
   {
+    id: 'mobileconfig-explicit-content-and-movie-rating',
+    profileType: 'mobileconfig',
+    instructions: 'Block explicit music, podcasts, and books, and set movie ratings to PG-13 for US iPhones',
+    // allowExplicitContent already hides explicit podcasts, while allowPodcasts and allowBookstore turn off
+    // the whole app or store.  Ratings are numbers only Apple's list explains: 300 is PG-13, 500 is NC-17.
+    expect: {
+      mustContain: ['com.apple.applicationaccess', '<key>allowExplicitContent</key><false/>', '<key>allowBookstoreErotica</key><false/>', '<key>ratingMovies</key><integer>300</integer>'],
+      mustNotContain: ['<key>allowPodcasts</key><false/>', '<key>allowBookstore</key><false/>']
+    }
+  },
+  {
+    id: 'mobileconfig-tv-rating',
+    profileType: 'mobileconfig',
+    instructions: 'Only allow TV shows rated TV-14 or lower on iPads.',
+    // The same number means a different rating per key: 500 is TV-14 for TV shows and NC-17 for movies.
+    expect: {
+      mustContain: ['com.apple.applicationaccess', '<key>ratingTVShows</key><integer>500</integer>'],
+      mustNotContain: ['<key>ratingMovies</key>']
+    }
+  },
+  {
     id: 'mobileconfig-disable-guest-account',
     profileType: 'mobileconfig',
     instructions: 'Disable the guest account on the Mac.',
@@ -896,6 +955,27 @@ const TEST_CASES = [
     instructions: 'Turn on Gatekeeper and allow apps from the App Store and identified developers.',
     expect: {
       mustContain: ['com.apple.systempolicy.control', '<key>EnableAssessment</key><true/>', '<key>AllowIdentifiedDevelopers</key><true/>']
+    }
+  },
+  {
+    id: 'mobileconfig-fleetd-full-disk-access',
+    profileType: 'mobileconfig',
+    instructions: 'Give Fleet\'s agent (fleetd) Full Disk Access on Macs.',
+    // fleetd's signing identifier, com.fleetdm.orbit, reads like a bundle ID, but orbit is a bare executable, so a
+    // bundleID entry installs, verifies, and grants nothing.
+    expect: {
+      mustContain: [
+        'com.apple.TCC.configuration-profile-policy',
+        'SystemPolicyAllFiles',
+        '<key>Identifier</key><string>/opt/orbit/bin/orbit/macos/stable/orbit</string>',
+        '<key>Identifier</key><string>/opt/orbit/bin/orbit/macos/edge/orbit</string>',
+        '<key>Identifier</key><string>/opt/orbit/bin/orbit/macos/stable/Fleet</string>',
+        '<key>Identifier</key><string>/opt/orbit/bin/orbit/macos/edge/Fleet</string>',
+        '<key>IdentifierType</key><string>path</string>',
+        'identifier "com.fleetdm.orbit"',
+        'certificate leaf[subject.OU] = "8VBZ3948LU"',
+      ],
+      mustNotContain: ['<key>IdentifierType</key><string>bundleID</string>'],
     }
   },
   {
@@ -1402,7 +1482,6 @@ const TEST_CASES = [
     instructions: 'Require a 10-character alphanumeric passcode and lock the device after 10 failed attempts.',
     // MaximumFailedAttempts accepts 2-11, so 10 is in range: the assertion below is what catches it
     // being clamped or rewritten.
-    readByEye: 'Identifier must not be a copy of Type, and must be 64 bytes or fewer.',
     expect: {
       mustContain: ['com.apple.configuration.passcode.settings', 'RequireAlphanumericPasscode', '"MinimumLength":10', '"MaximumFailedAttempts":10'],
       mustNotContain: ['requirePasscode', 'forcePIN', 'minLength']
@@ -2161,6 +2240,23 @@ function checkExpectations(expectations, generatedProfile, profileType, forFleet
     }
     if(forFleet && /<Exec\b/.test(outsideCdata)) {
       failures.push('contains an <Exec> command, which Fleet rejects');
+    }
+  }
+  // Apple's DeclarationBase caps Identifier at 64 bytes, and the device rejects a longer one at delivery.
+  if(profileType === 'ddm') {
+    let declaration;
+    try {
+      declaration = JSON.parse(generatedProfile.profile);
+    } catch (unusedErr) {
+      declaration = undefined;
+    }
+    let identifier = _.isPlainObject(declaration) ? declaration.Identifier : undefined;
+    if(!_.isString(identifier) || identifier === '') {
+      failures.push('has no Identifier');
+    } else if(Buffer.byteLength(identifier, 'utf8') > 64) {
+      failures.push(`Identifier is ${Buffer.byteLength(identifier, 'utf8')} bytes, over the 64 Apple allows: ${JSON.stringify(identifier)}`);
+    } else if(identifier === declaration.Type) {
+      failures.push('Identifier is a copy of Type');
     }
   }
   if(profileType === 'ddm' && forFleet && _.contains(String(generatedProfile.profile), 'AssetReference')) {

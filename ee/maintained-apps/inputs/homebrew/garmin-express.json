@@ -4,6 +4,9 @@
   "token": "garmin-express",
   "installer_format": "dmg",
   "slug": "garmin-express/darwin",
+  "post_uninstall_scripts": [
+    "rm -rf '/Applications/Garmin Express.app'"
+  ],
   "default_categories": [
     "Productivity"
   ]

@@ -973,8 +973,18 @@ type MDMWindowsEnrolledDevice struct {
 	CreatedAt       time.Time  `db:"created_at"`
 	UpdatedAt       time.Time  `db:"updated_at"`
 
-	// LinkedHostID is the host that has HostUUID
+	// LinkedHostID is the host that owns HostUUID's Windows MDM state. On insert, it is the enrolling host.
 	LinkedHostID *uint `db:"linked_host_id"`
+}
+
+// WindowsMDMUUIDOwnedByOtherHostError is returned when a host claims the Windows MDM state of a hardware UUID that another host owns.
+type WindowsMDMUUIDOwnedByOtherHostError struct {
+	HostUUID    string
+	OwnerHostID uint
+}
+
+func (e *WindowsMDMUUIDOwnedByOtherHostError) Error() string {
+	return fmt.Sprintf("the Windows MDM state of hardware UUID %s belongs to host %d", e.HostUUID, e.OwnerHostID)
 }
 
 // WindowsEnrollmentDefaultFleet is the cacheable shape of Datastore.GetWindowsEnrollmentDefaultFleet (see the cached_mysql
@@ -1826,13 +1836,13 @@ func (p HostMDMWindowsProfile) ToHostMDMProfile() HostMDMProfile {
 //   - The detail of the resulting command should be an aggregate of all the
 //     status responses for that given command
 func BuildMDMWindowsProfilePayloadFromMDMResponse(
-	// IMPORTANT: The cmdWithSecret.RawCommand may contain a Fleet secret variable value, so it should never be exposed or saved.
-	cmdWithSecret MDMWindowsCommand,
+	// storedCmd is the command as stored, with its custom variables unexpanded: the detail quotes its LocURIs.
+	storedCmd MDMWindowsCommand,
 	statuses map[string]SyncMLCmd,
 	hostUUID string,
 	isRemoveOperation bool,
 ) (*MDMWindowsProfilePayload, error) {
-	cmds, err := UnmarshallMultiTopLevelXMLProfile(cmdWithSecret.RawCommand)
+	cmds, err := UnmarshallMultiTopLevelXMLProfile(storedCmd.RawCommand)
 	if err != nil {
 		return nil, err
 	}
@@ -1850,9 +1860,9 @@ func BuildMDMWindowsProfilePayloadFromMDMResponse(
 	if len(cmds) == 0 { // nolint: gocritic // Switch does not make sense for the else-if where we also check the Cmd name
 		commandStatus = MDMDeliveryPending
 	} else if len(cmds) == 1 && cmds[0].XMLName.Local == CmdAtomic {
-		status, ok := statuses[cmdWithSecret.CommandUUID]
+		status, ok := statuses[storedCmd.CommandUUID]
 		if !ok {
-			return nil, fmt.Errorf("missing status for root command %s", cmdWithSecret.CommandUUID)
+			return nil, fmt.Errorf("missing status for root command %s", storedCmd.CommandUUID)
 		}
 		commandStatus = statusMapper(*status.Data)
 	} else {
@@ -1916,7 +1926,7 @@ func BuildMDMWindowsProfilePayloadFromMDMResponse(
 		Status:              &commandStatus,
 		OperationType:       "",
 		Detail:              detail,
-		CommandUUID:         cmdWithSecret.CommandUUID,
+		CommandUUID:         storedCmd.CommandUUID,
 		UserChannelRejected: userChannelRejected,
 	}, nil
 }

@@ -211,7 +211,7 @@ relaunch_application() {
 # extract contents
 MOUNT_POINT=$(mktemp -d /tmp/dmg_mount_XXXXXX)
 attach_dmg "$INSTALLER_PATH" "$MOUNT_POINT" || exit 1
-if ! sudo cp -R "$MOUNT_POINT"/* "$TMPDIR"; then
+if ! cp -R "$MOUNT_POINT"/* "$TMPDIR"; then
 	detach_dmg "$MOUNT_POINT"
 	exit 1
 fi
@@ -219,5 +219,5 @@ detach_dmg "$MOUNT_POINT"
 # install pkg files
 # Quit the inSync client window. The installer stops inSync's background agent itself.
 quit_and_track_application 'com.druva.inSyncClient' || exit 1
-sudo installer -pkg "$TMPDIR/Install inSync.pkg" -target / || exit $?
+installer -pkg "$TMPDIR/Install inSync.pkg" -target / || exit $?
 relaunch_application 'com.druva.inSyncClient'

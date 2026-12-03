@@ -189,14 +189,14 @@ ditto -xk --noqtn "$INSTALLER_PATH" "$TMPDIR" || exit $?
 # copy to the applications folder (do not modify the app bundle after extraction)
 quit_and_track_application 'com.github.GitHubClient' || exit 1
 if [ -d "$APPDIR/GitHub Desktop.app" ]; then
-  sudo mv "$APPDIR/GitHub Desktop.app" "$TMPDIR/GitHub Desktop.app.bkp" || exit $?
+  mv "$APPDIR/GitHub Desktop.app" "$TMPDIR/GitHub Desktop.app.bkp" || exit $?
 fi
-if ! sudo cp -R "$TMPDIR/GitHub Desktop.app" "$APPDIR"; then
+if ! cp -R "$TMPDIR/GitHub Desktop.app" "$APPDIR"; then
   # remove the partial copy so a failed install isn't inventoried as the new
   # version, then restore the previous version if there was one
-  sudo rm -rf "$APPDIR/GitHub Desktop.app"
+  rm -rf "$APPDIR/GitHub Desktop.app"
   if [ -d "$TMPDIR/GitHub Desktop.app.bkp" ]; then
-    sudo mv "$TMPDIR/GitHub Desktop.app.bkp" "$APPDIR/GitHub Desktop.app"
+    mv "$TMPDIR/GitHub Desktop.app.bkp" "$APPDIR/GitHub Desktop.app"
   fi
   exit 1
 fi

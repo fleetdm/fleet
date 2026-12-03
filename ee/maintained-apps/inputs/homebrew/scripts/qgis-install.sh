@@ -130,25 +130,25 @@ for app in "$APPDIR"/QGIS-final-*.app; do
   [[ -d "$app" ]] && quit_app_at_path "$app"
 done
 
-sudo rm -rf "$TMPDIR/$APP_NAME.bkp"
+rm -rf "$TMPDIR/$APP_NAME.bkp"
 if [[ -d "$APPDIR/$APP_NAME" ]]; then
-  sudo mv "$APPDIR/$APP_NAME" "$TMPDIR/$APP_NAME.bkp" || exit $?
+  mv "$APPDIR/$APP_NAME" "$TMPDIR/$APP_NAME.bkp" || exit $?
 fi
-if ! sudo cp -R "$NEW_APP" "$APPDIR/"; then
+if ! cp -R "$NEW_APP" "$APPDIR/"; then
   # remove the partial copy so a failed install isn't inventoried as the new
   # version, then restore the previous version if there was one
-  sudo rm -rf "$APPDIR/$APP_NAME"
+  rm -rf "$APPDIR/$APP_NAME"
   if [[ -d "$TMPDIR/$APP_NAME.bkp" ]]; then
-    sudo mv "$TMPDIR/$APP_NAME.bkp" "$APPDIR/$APP_NAME"
+    mv "$TMPDIR/$APP_NAME.bkp" "$APPDIR/$APP_NAME"
   fi
   exit 1
 fi
-sudo rm -rf "$TMPDIR/$APP_NAME.bkp"
+rm -rf "$TMPDIR/$APP_NAME.bkp"
 
 for app in "$APPDIR"/QGIS-final-*.app; do
   if [[ -d "$app" && "$(basename "$app")" != "$APP_NAME" ]]; then
     echo "Removing earlier release $app"
-    sudo rm -rf "$app"
+    rm -rf "$app"
   fi
 done
 

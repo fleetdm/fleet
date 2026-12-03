@@ -189,16 +189,16 @@ unzip "$INSTALLER_PATH" -d "$TMPDIR" || exit 1
 # copy to the applications folder
 quit_and_track_application 'com.torusknot.SourceTreeNotMAS' || exit 1
 if [ -d "$APPDIR/Sourcetree.app" ]; then
-	sudo mv "$APPDIR/Sourcetree.app" "$TMPDIR/Sourcetree.app.bkp" || exit $?
+	mv "$APPDIR/Sourcetree.app" "$TMPDIR/Sourcetree.app.bkp" || exit $?
 fi
 # The vendor zip stores owner-only permissions, so make the app readable by
 # non-root users after copying it.
-if ! sudo cp -R "$TMPDIR/Sourcetree.app" "$APPDIR" || ! sudo chmod -R go+rX "$APPDIR/Sourcetree.app"; then
+if ! cp -R "$TMPDIR/Sourcetree.app" "$APPDIR" || ! chmod -R go+rX "$APPDIR/Sourcetree.app"; then
 	# remove the partial copy so a failed install isn't inventoried as the new
 	# version, then restore the previous version if there was one
-	sudo rm -rf "$APPDIR/Sourcetree.app"
+	rm -rf "$APPDIR/Sourcetree.app"
 	if [ -d "$TMPDIR/Sourcetree.app.bkp" ]; then
-		sudo mv "$TMPDIR/Sourcetree.app.bkp" "$APPDIR/Sourcetree.app"
+		mv "$TMPDIR/Sourcetree.app.bkp" "$APPDIR/Sourcetree.app"
 	fi
 	exit 1
 fi

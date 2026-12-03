@@ -1,3 +1,4 @@
+import { AxiosError } from "axios";
 import { format } from "date-fns";
 import FileSaver from "file-saver";
 import { find, isEmpty, isEqual, omit } from "lodash";
@@ -613,14 +614,17 @@ const ManageHostsPage = ({
     data: policy,
     isLoading: isLoadingPolicy,
     error: errorPolicy,
-  } = useQuery<IStoredPolicyResponse, Error, IPolicy>(
+  } = useQuery<IStoredPolicyResponse, AxiosError, IPolicy>(
     ["policy", policyId],
     () => policiesAPI.load(policyId),
     {
       enabled: isRouteOk && !!policyId,
+      retry: (failureCount, error) => error.status !== 404 && failureCount < 3,
       select: (data) => data.policy,
     }
   );
+
+  const isPolicyNotFound = errorPolicy?.status === 404;
 
   const {
     data: scriptBatchSummary,
@@ -809,7 +813,7 @@ const ManageHostsPage = ({
   const hasErrors =
     !!errorHosts ||
     !!errorHostsCount ||
-    !!errorPolicy ||
+    (!!errorPolicy && !isPolicyNotFound) ||
     !!errorConfigProfile ||
     isErrorScriptBatchSummary;
 
@@ -2057,7 +2061,11 @@ const ManageHostsPage = ({
           </Button>
         ) : undefined,
       };
-      if (isTrulyEmpty) {
+      if (isPolicyNotFound) {
+        emptyHosts.header = "This policy doesn't exist";
+        emptyHosts.info = "It was deleted.";
+        emptyHosts.primaryButton = undefined;
+      } else if (isTrulyEmpty) {
         emptyHosts.header = "No hosts";
         if (canEnrollHosts) {
           emptyHosts.info = (
@@ -2264,6 +2272,7 @@ const ManageHostsPage = ({
             policyResponse,
             policyId,
             policy,
+            isPolicyNotFound,
             macSettingsStatus,
             softwareTitleId,
             softwareVersionId,
