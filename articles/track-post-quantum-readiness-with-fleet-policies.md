@@ -81,6 +81,8 @@ Set the platforms to macOS, Windows, and Linux.
 
 > **Note:** The last two `WHERE` lines skip certificates that macOS creates and manages: the `com.apple.systemdefault` and `com.apple.kerberos.kdc` system identities, which are valid until 2045, and the Apple Push Notification service certificate. Without them, every Mac fails.
 
+> **Note:** This policy can't see certificates from ACME configuration profiles that are bound to the Mac's hardware, or any certificates on iPhones and iPads. A host can pass while one of those is valid past 2035. Check the lifetime in the ACME profile or your certificate authority's template, and review those certificates in [host vitals](https://fleetdm.com/guides/view-certificates-in-host-vitals).
+
 Leave this policy without an automation at first. To fix a failing host, shorten the certificate lifetime in your certificate authority's template, then reissue the certificate. If the certificate comes from a SCEP or ACME configuration profile in Fleet, add a **Resend configuration profile** automation to the policy so failing hosts get a new certificate.
 
 ## Add the policies with GitOps
