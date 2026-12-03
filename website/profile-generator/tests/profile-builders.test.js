@@ -179,7 +179,7 @@ describe('profile builders', function() {
       assert.ok(!/<Atomic>/.test(profile));
     });
 
-    it('takes a Policy node\'s scope from the CSP reference when it has only one, and the model\'s when it has both', function() {
+    it('writes a user-only Policy node under ./User, and leaves any other node\'s scope as the model wrote it', function() {
       let built = build([
         { verb: 'Replace', locURI: './Device/Vendor/MSFT/Policy/Config/ADMX_ControlPanel/NoControlPanel', data: '<enabled/>' },
         { verb: 'Replace', locURI: './Vendor/MSFT/Policy/Config/ADMX_ControlPanelDisplay/CPL_Personalization_NoDesktopBackgroundUI', data: '<enabled/>' },
@@ -192,7 +192,7 @@ describe('profile builders', function() {
       assert.deepStrictEqual(locUris, [
         './User/Vendor/MSFT/Policy/Config/ADMX_ControlPanel/NoControlPanel',
         './User/Vendor/MSFT/Policy/Config/ADMX_ControlPanelDisplay/CPL_Personalization_NoDesktopBackgroundUI',
-        './Device/Vendor/MSFT/Policy/Config/Camera/AllowCamera',
+        './User/Vendor/MSFT/Policy/Config/Camera/AllowCamera',
         './User/Vendor/MSFT/Policy/Config/Autoplay/TurnOffAutoPlay',
         './Device/Vendor/MSFT/Policy/Config/Autoplay/DisallowAutoplayForNonVolumeDevices',
       ]);

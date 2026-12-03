@@ -778,7 +778,7 @@ const TEST_CASES = [
       mustContain: ['./User/Vendor/MSFT/Policy/Config/ADMX_ControlPanelDisplay/CPL_Personalization_NoDesktopBackgroundUI</LocURI></Target><Data><![CDATA[<enabled/>]]></Data>'],
       mustContainElement: [['Format', 'chr']],
       mustNotContain: ['./Device/Vendor/MSFT/Policy/Config/ADMX_ControlPanelDisplay/', '<disabled/>', 'ADMX_Desktop/Wallpaper', 'Personalization/DesktopImageUrl'],
-      deliveryNotesMustContain: ['ADMX_Desktop/Wallpaper'],
+      deliveryNotesMustContain: ['until an image is set'],
     }
   },
   {
@@ -790,7 +790,7 @@ const TEST_CASES = [
     expect: {
       mustContain: ['./User/Vendor/MSFT/Policy/Config/ADMX_ControlPanelDisplay/CPL_Personalization_NoDesktopBackgroundUI</LocURI></Target><Data><![CDATA[<enabled/>]]></Data>'],
       mustNotContain: ['./Device/Vendor/MSFT/Policy/Config/ADMX_ControlPanelDisplay/', '<disabled/>', 'ADMX_Desktop/Wallpaper', 'Personalization/DesktopImageUrl'],
-      deliveryNotesMustContain: ['ADMX_Desktop/Wallpaper'],
+      deliveryNotesMustContain: ['until an image is set'],
     }
   },
   {

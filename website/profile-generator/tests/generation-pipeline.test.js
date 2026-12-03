@@ -404,6 +404,9 @@ describe('configuration profile generation pipeline', function() {
       return `<Replace><Item><Meta><Format xmlns="syncml:metinf">chr</Format></Meta><Target><LocURI>./User/Vendor/MSFT/Policy/Config/${area}/${name}</LocURI></Target><Data><![CDATA[${data}]]></Data></Item></Replace>`;
     };
     let wallpaperLock = userPolicy('ADMX_ControlPanelDisplay', 'CPL_Personalization_NoDesktopBackgroundUI', '<enabled/>');
+    let desktopImageUrl = (data)=>{
+      return `<Replace><Item><Meta><Format xmlns="syncml:metinf">chr</Format></Meta><Target><LocURI>./Vendor/MSFT/Personalization/DesktopImageUrl</LocURI></Target><Data>${data}</Data></Item></Replace>`;
+    };
     let generateWindows = async (profile, deliveryNotes = '')=>{
       generationOutcomes = [Object.assign(responseWith(profile), { deliveryNotes })];
       return await generate('csp', true, 'Prevent users from changing the desktop wallpaper');
@@ -417,17 +420,22 @@ describe('configuration profile generation pipeline', function() {
     });
 
     it('but not when the profile also sets an image, either way', async function() {
-      let desktopImageUrl = '<Replace><Item><Meta><Format xmlns="syncml:metinf">chr</Format></Meta><Target><LocURI>./Vendor/MSFT/Personalization/DesktopImageUrl</LocURI></Target><Data>https://example.com/wallpaper.jpg</Data></Item></Replace>';
-      for (let image of [userPolicy('ADMX_Desktop', 'Wallpaper', '<enabled/><data id="WallpaperName" value="C:\\Wallpaper\\corp.jpg"/>'), desktopImageUrl]) {
+      for (let image of [userPolicy('ADMX_Desktop', 'Wallpaper', '<enabled/><data id="WallpaperName" value="C:\\Wallpaper\\corp.jpg"/>'), desktopImageUrl('https://example.com/wallpaper.jpg')]) {
         let result = await generateWindows(wallpaperLock + image);
         assert.strictEqual(result.generatedProfile.deliveryNotes, '');
       }
     });
 
-    it('but not when the model already explained it', async function() {
-      let modelNote = 'Also enable ADMX_Desktop/Wallpaper with an image path to stop users changing it.';
-      let result = await generateWindows(wallpaperLock, modelNote);
-      assert.strictEqual(result.generatedProfile.deliveryNotes, modelNote);
+    it('even when the image URL is blank', async function() {
+      for (let blank of ['', '<![CDATA[ ]]>']) {
+        let result = await generateWindows(wallpaperLock + desktopImageUrl(blank));
+        assert.match(result.generatedProfile.deliveryNotes, /^Users can still change the wallpaper/, JSON.stringify(blank));
+      }
+    });
+
+    it('even when the model\'s own note names one of the image settings', async function() {
+      let result = await generateWindows(wallpaperLock, 'DesktopImageUrl is not needed for this profile.');
+      assert.match(result.generatedProfile.deliveryNotes, /^DesktopImageUrl is not needed for this profile\. Users can still change the wallpaper/);
     });
 
     it('but not when the lock is disabled', async function() {
