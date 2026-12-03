@@ -1392,6 +1392,7 @@ to the profile automatically after you return it.`;
           'Never use <Exec>.  Fleet only accepts <Replace>, <Add>, and <Atomic>, so a request to run something on the device -- reboot it, wipe it, install an app -- returns the "couldNotGenerateProfile" shape.',
         ],
         ddm: [
+          'Fleet creates the activation for every declaration it delivers, so never mention activations in "deliveryNotes".',
           'Never write a key that ends in AssetReference, since Fleet cannot deliver the asset declaration it points to.  If the setting needs one, return the "couldNotGenerateProfile" shape rather than describing the asset in "deliveryNotes".',
           `A declaration type marked "(on macOS: user channel only)" does nothing on a Mac unless Fleet delivers it to the user, so add a top-level "PayloadScope": "User" key beside Type, Identifier and Payload.  ${userChannelNoteRule}  When the instructions name only iPhones or iPads, leave "PayloadScope" out.`,
         ],

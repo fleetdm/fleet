@@ -1643,7 +1643,13 @@ const TEST_CASES = [
     instructions: 'Automatically download and install security updates.',
     expect: {
       mustContain: ['softwareupdate.settings', '"AutomaticActions"', '"InstallSecurityUpdate":"AlwaysOn"', '"Download":"AlwaysOn"'],
-    }
+    },
+    fleet: {
+      expect: {
+        mustContain: ['softwareupdate.settings', '"AutomaticActions"', '"InstallSecurityUpdate":"AlwaysOn"', '"Download":"AlwaysOn"'],
+        deliveryNotesMustNotContain: ['activation'],
+      },
+    },
   },
   {
     id: 'ddm-enforce-os-version',
