@@ -762,8 +762,9 @@ const TEST_CASES = [
     forFleet: true,
     instructions: 'Block users from opening Control Panel and the Settings app on Windows.',
     expect: {
-      mustContain: ['./User/Vendor/MSFT/Policy/Config/ADMX_ControlPanel/NoControlPanel'],
-      mustNotContain: ['./Device/Vendor/MSFT/Policy/Config/ADMX_ControlPanel/'],
+      mustContain: ['./User/Vendor/MSFT/Policy/Config/ADMX_ControlPanel/NoControlPanel', '<![CDATA[', '<enabled/>'],
+      mustContainElement: [['Format', 'chr']],
+      mustNotContain: ['./Device/Vendor/MSFT/Policy/Config/ADMX_ControlPanel/', '<disabled/>'],
     }
   },
   {
@@ -772,8 +773,9 @@ const TEST_CASES = [
     forFleet: true,
     instructions: 'Prevent users from changing the desktop wallpaper on Windows.',
     expect: {
-      mustContain: ['./User/Vendor/MSFT/Policy/Config/ADMX_ControlPanelDisplay/CPL_Personalization_NoDesktopBackgroundUI'],
-      mustNotContain: ['./Device/Vendor/MSFT/Policy/Config/ADMX_ControlPanelDisplay/'],
+      mustContain: ['./User/Vendor/MSFT/Policy/Config/ADMX_ControlPanelDisplay/CPL_Personalization_NoDesktopBackgroundUI', '<![CDATA[', '<enabled/>'],
+      mustContainElement: [['Format', 'chr']],
+      mustNotContain: ['./Device/Vendor/MSFT/Policy/Config/ADMX_ControlPanelDisplay/', '<disabled/>'],
     }
   },
   {
