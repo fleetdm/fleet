@@ -424,3 +424,29 @@ func TestALB5xxPct(t *testing.T) {
 	_, ok = alb5xxPct(0, 0, 0, 0)
 	assert.False(t, ok)
 }
+
+func TestCanLogInWaitsOutRateLimit(t *testing.T) {
+	old := loginRateLimitWait
+	loginRateLimitWait = time.Millisecond
+	t.Cleanup(func() { loginRateLimitWait = old })
+
+	var logins int
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/latest/fleet/login" {
+			return
+		}
+		logins++
+		if logins <= 2 {
+			w.WriteHeader(http.StatusTooManyRequests)
+			return
+		}
+		w.WriteHeader(http.StatusUnauthorized)
+	}))
+	defer srv.Close()
+
+	e := &env{api: newAPI(srv.URL, "", false, 5*time.Second)}
+	ok, err := canLogIn(t.Context(), e, poolUser{Email: "driver-user-001@example.com", Password: "x"})
+	require.NoError(t, err)
+	assert.False(t, ok, "a 401 after the 429s means the password is wrong")
+	assert.Equal(t, 3, logins)
+}

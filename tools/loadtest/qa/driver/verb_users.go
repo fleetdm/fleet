@@ -15,6 +15,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 )
 
 // usersLogin logs one of the driver's own password users in, loads /me the way the UI does, and logs out now and
@@ -202,21 +203,34 @@ func saveUsers(path string, users map[string]poolUser) error {
 	return os.Rename(tmp, path)
 }
 
+// loginRateLimitWait is how long canLogIn waits when Fleet's login rate limit (10 a minute, burst 9) answers 429. A
+// pool check logs every pool user in at start, so a pool of 20 runs into it.
+var loginRateLimitWait = 15 * time.Second
+
 // canLogIn checks a pool user's password with a login (and logs the session out).
 func canLogIn(ctx context.Context, e *env, u poolUser) (bool, error) {
 	var login struct {
 		Token string `json:"token"`
 	}
-	status, err := e.api.doAs(ctx, "", http.MethodPost, "/api/latest/fleet/login", nil,
-		map[string]string{"email": u.Email, "password": u.Password}, &login)
-	switch {
-	case status == http.StatusUnauthorized:
-		return false, nil
-	case err != nil:
-		return false, err
+	for attempt := 1; ; attempt++ {
+		status, err := e.api.doAs(ctx, "", http.MethodPost, "/api/latest/fleet/login", nil,
+			map[string]string{"email": u.Email, "password": u.Password}, &login)
+		switch {
+		case status == http.StatusTooManyRequests && attempt < 8:
+			select {
+			case <-ctx.Done():
+				return false, ctx.Err()
+			case <-time.After(loginRateLimitWait):
+			}
+			continue
+		case status == http.StatusUnauthorized:
+			return false, nil
+		case err != nil:
+			return false, err
+		}
+		_, _ = e.api.doAs(ctx, login.Token, http.MethodPost, "/api/latest/fleet/logout", nil, nil, nil)
+		return true, nil
 	}
-	_, _ = e.api.doAs(ctx, login.Token, http.MethodPost, "/api/latest/fleet/logout", nil, nil, nil)
-	return true, nil
 }
 
 // derivePassword is the pool password for an email: the same on every run with the same secret, so the driver
