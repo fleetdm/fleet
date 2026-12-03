@@ -4618,7 +4618,7 @@ func (s *integrationEnterpriseTestSuite) TestInHouseAppCRUD() {
 			StorageID:     uuid.New().String(),
 			Configuration: []byte("not actually a plist"),
 		}
-		s.uploadSoftwareInstaller(t, invalidPayload, http.StatusUnprocessableEntity, "invalid plist")
+		s.uploadSoftwareInstaller(t, invalidPayload, http.StatusUnprocessableEntity, "The configuration isn't valid XML.")
 	})
 }
 

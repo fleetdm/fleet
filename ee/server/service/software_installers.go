@@ -2013,20 +2013,34 @@ func unresolvableAppConfigFailureReason(err error) string {
 }
 
 // precheckAppConfigResolvable resolves the managed app configuration's Fleet
-// variables for the host without mutating anything. It returns the substitution
-// error unchanged (callers check errors.Is(err, apple_mdm.ErrUnresolvableAppConfigVar)).
+// variables and checks that it is valid for the host without mutating anything.
+// It returns the substitution error unchanged, and an invalid configuration as an
+// UnresolvableAppConfigVarError. Callers check errors.Is(err, apple_mdm.ErrUnresolvableAppConfigVar).
 // cfg may be empty (no managed config), in which case it's a no-op.
 func (svc *Service) precheckAppConfigResolvable(ctx context.Context, host *fleet.Host, cfg []byte) error {
 	if len(cfg) == 0 {
 		return nil
 	}
-	_, err := apple_mdm.SubstituteFleetVarsInAppConfig(ctx, svc.ds, cfg, apple_mdm.AppConfigSubstitutionHost{
+	substituted, err := apple_mdm.SubstituteFleetVarsInAppConfig(ctx, svc.ds, cfg, apple_mdm.AppConfigSubstitutionHost{
 		HostID:         host.ID,
 		UUID:           host.UUID,
 		HardwareSerial: host.HardwareSerial,
 		Platform:       host.Platform,
 	})
-	return err
+	if err != nil {
+		return err
+	}
+
+	// We actually call BuildInstallApplicationCommand again when activating the install,
+	// but we check here because otherwise this activity wouldn't fail properly.
+	_, err = apple_mdm.BuildInstallApplicationCommand(apple_mdm.InstallApplicationParams{
+		HostPlatform:  host.Platform,
+		Configuration: substituted,
+	})
+	if err != nil {
+		return &apple_mdm.UnresolvableAppConfigVarError{Detail: fmt.Sprintf("The app's configuration isn't valid: %s", err)}
+	}
+	return nil
 }
 
 // recordFailedVPPInstall records a pre-flight-failed VPP install (no license

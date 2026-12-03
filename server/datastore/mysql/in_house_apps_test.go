@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"fmt"
 	"sort"
+	"strings"
 	"testing"
 	"time"
 
@@ -45,6 +46,7 @@ func TestInHouseApps(t *testing.T) {
 		{"BatchSetInHouseInstallersInstallDuringSetup", testBatchSetInHouseInstallersInstallDuringSetup},
 		{"ManifestURLUsesAppleServerURL", testInHouseAppManifestURLUsesAppleServerURL},
 		{"RemovePendingInstallsSkipsInstallWithDeletedUpcomingActivity", testRemovePendingInHouseAppInstallsSkipsInstallWithDeletedUpcomingActivity},
+		{"InstallCommandUsesUserConfiguration", testInHouseAppInstallCommandUsesUserConfiguration},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -2439,4 +2441,74 @@ func testRemovePendingInHouseAppInstallsSkipsInstallWithDeletedUpcomingActivity(
 		return sqlx.GetContext(ctx, q, &host1Canceled, `SELECT canceled FROM host_in_house_software_installs WHERE command_uuid = ?`, cmdUUID1)
 	})
 	require.False(t, host1Canceled)
+}
+
+func testInHouseAppInstallCommandUsesUserConfiguration(t *testing.T, ds *Datastore) {
+	ctx := t.Context()
+	user := test.NewUser(t, ds, "Alice", "alice@example.com", true)
+
+	// add an in-house app with a Command user configuration through the batch path GitOps uses
+	const userConfiguration = `<dict>
+	<key>Command</key>
+	<dict>
+		<key>ManagementFlags</key>
+		<integer>0</integer>
+		<key>Configuration</key>
+		<dict>
+			<key>HostUUID</key>
+			<string>$FLEET_VAR_HOST_UUID</string>
+		</dict>
+		<key>Attributes</key>
+		<dict>
+			<key>VPNUUID</key>
+			<string>3B7C0E5A-9D21-4F6B-8E3C-A51F02D7B6E4</string>
+		</dict>
+	</dict>
+</dict>`
+	err := ds.BatchSetInHouseAppsInstallers(ctx, nil, []*fleet.UploadSoftwareInstallerPayload{
+		{
+			StorageID:        "ipa0",
+			Filename:         "ipa0.ipa",
+			Title:            "ipa0",
+			Source:           "ios_apps",
+			Version:          "1.0.0",
+			UserID:           user.ID,
+			Platform:         "ios",
+			URL:              "https://example.com/0",
+			ValidatedLabels:  &fleet.LabelIdentsWithScope{},
+			BundleIdentifier: "com.ipa0",
+			Configuration:    []byte(userConfiguration),
+		},
+	})
+	require.NoError(t, err)
+
+	installers, err := ds.GetSoftwareInstallers(ctx, 0)
+	require.NoError(t, err)
+	require.Len(t, installers, 1)
+	ipa, err := ds.GetInHouseAppMetadataByTeamAndTitleID(ctx, nil, *installers[0].TitleID)
+	require.NoError(t, err)
+
+	host := test.NewHost(t, ds, "host1", "1", "host1key", "host1uuid", time.Now(), test.WithPlatform("ios"))
+	nanoEnroll(t, ds, host, false)
+
+	// install the app on the host, the command should contain the keys from the user configuration
+	// with the variable filled in, and the ManifestURL Fleet sets
+	cmdUUID := createInHouseAppInstallRequest(t, ds, host.ID, ipa.InstallerID, *installers[0].TitleID, user)
+
+	var rawCmd string
+	require.NoError(t, sqlx.GetContext(ctx, ds.reader(ctx), &rawCmd,
+		`SELECT command FROM nano_commands WHERE command_uuid = ?`, cmdUUID))
+
+	require.Contains(t, rawCmd, "<key>ManagementFlags</key>\n    <integer>0</integer>")
+	require.Contains(t, rawCmd, "<key>Configuration</key>")
+	require.Contains(t, rawCmd, "<key>HostUUID</key>")
+	require.Contains(t, rawCmd, "<string>host1uuid</string>")
+	require.NotContains(t, rawCmd, "$FLEET_VAR_HOST_UUID")
+	require.Contains(t, rawCmd, "<key>Attributes</key>")
+	require.Contains(t, rawCmd, "<key>VPNUUID</key>")
+	require.Contains(t, rawCmd, "<string>3B7C0E5A-9D21-4F6B-8E3C-A51F02D7B6E4</string>")
+	require.Contains(t, rawCmd, "<key>ManifestURL</key>")
+	require.NotContains(t, rawCmd, "<key>iTunesStoreID</key>")
+	commandKeyCount := strings.Count(rawCmd, "<key>Command</key>")
+	require.Equal(t, 1, commandKeyCount)
 }
