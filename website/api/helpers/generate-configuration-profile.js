@@ -299,10 +299,22 @@ module.exports = {
         passwordPolicyNote = `This profile sets both Windows' password policy for user accounts and the device lock's password settings. The account settings ${ACCOUNT_PASSWORD_POLICY_REACH}. The device lock settings ${DEVICE_LOCK_PASSWORD_EFFECT}.`;
       } else if(setsAccountPasswordPolicy) {
         passwordPolicyNote = `These are Windows' password policy settings for user accounts, which ${ACCOUNT_PASSWORD_POLICY_REACH}. To cover Windows 10 or set rules for a PIN, ask for the device lock's password settings instead.`;
+      } else if(setsDeviceLockPassword && /\bPINs?\b/i.test(naturalLanguageInstructions)) {
+        // A PIN asked for without a tenant ID gets the device lock, and nothing else tells the admin the Windows Hello
+        // for Business rules exist.  Which of the two wins isn't stated: Microsoft's PassportForWork CSP page says its
+        // values take precedence, and its Windows Hello for Business configuration page says the strictest applies.
+        passwordPolicyNote = `These are the device lock's password settings, which ${DEVICE_LOCK_PASSWORD_EFFECT}. For a Windows Hello for Business PIN policy on devices joined to Microsoft Entra, ask again with your Entra tenant ID.`;
       } else if(setsDeviceLockPassword) {
         passwordPolicyNote = `These are the device lock's password settings, which ${DEVICE_LOCK_PASSWORD_EFFECT}. To set the password policy for user accounts instead, ask for an account password policy.`;
       }
-      result.generatedProfile.deliveryNotes = _.compact([result.generatedProfile.deliveryNotes, passwordPolicyNote]).join(' ');
+
+      // Nothing in a PassportForWork profile says it does nothing on a device outside the tenant it names.
+      let passportForWorkTenantIds = _.uniq(Array.from(String(result.generatedProfile.profile).matchAll(/\/Vendor\/MSFT\/PassportForWork\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\//gi), (match)=>{ return match[1].toLowerCase(); }));
+      let tenantNote;
+      if(passportForWorkTenantIds.length > 0) {
+        tenantNote = `These Windows Hello for Business settings apply only to devices joined to the Microsoft Entra tenant ${passportForWorkTenantIds.join(' or ')}, so scope this profile to those devices.`;
+      }
+      result.generatedProfile.deliveryNotes = _.compact([result.generatedProfile.deliveryNotes, passwordPolicyNote, tenantNote]).join(' ');
     }
 
     return result;
