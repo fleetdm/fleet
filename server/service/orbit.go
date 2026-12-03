@@ -239,28 +239,50 @@ func (svc *Service) processWindowsEUAToken(ctx context.Context, hostUUID string,
 		return "", "", "", euaTokenError(ctx, err, "getting windows mdm enrollment for EUA token")
 	}
 
-	// Fetch or create the mdm_idp_accounts row for this email.
-	// Fetch first so we do not overwrite existing first/last names
-	// that may have been populated by SCIM provisioning.
+	idpAcctUUID, err = svc.ensureMDMIdPAccountForUPN(ctx, upn)
+	if err != nil {
+		return "", "", "", err
+	}
+	return upn, deviceID, idpAcctUUID, nil
+}
+
+// ensureMDMIdPAccountForUPN returns the UUID of the mdm_idp_accounts row for upn, creating it when missing.
+func (svc *Service) ensureMDMIdPAccountForUPN(ctx context.Context, upn string) (string, error) {
+	// Fetch first so we do not overwrite existing first/last names that may have been populated by SCIM provisioning.
 	acct, err := svc.ds.GetMDMIdPAccountByEmail(ctx, upn)
 	if err != nil && !fleet.IsNotFound(err) {
-		return "", "", "", euaTokenError(ctx, err, "getting mdm idp account by email for EUA token")
+		return "", euaTokenError(ctx, err, "getting mdm idp account by email for end user")
 	}
 	if fleet.IsNotFound(err) {
 		if err := svc.ds.InsertMDMIdPAccount(ctx, &fleet.MDMIdPAccount{Email: upn, Username: upn}); err != nil {
-			return "", "", "", euaTokenError(ctx, err, "inserting mdm idp account for EUA token")
+			return "", euaTokenError(ctx, err, "inserting mdm idp account for end user")
 		}
 		// Re-fetch to get the UUID assigned by the DB.
 		acct, err = svc.ds.GetMDMIdPAccountByEmail(ctx, upn)
 		if err != nil {
-			return "", "", "", euaTokenError(ctx, err, "re-fetching mdm idp account after insert for EUA token")
+			return "", euaTokenError(ctx, err, "re-fetching mdm idp account after insert for end user")
 		}
 	}
 	if acct == nil {
-		return "", "", "", fleet.OrbitError{Message: "mdm idp account not found for EUA token"}
+		return "", fleet.OrbitError{Message: "mdm idp account not found for end user"}
 	}
+	return acct.UUID, nil
+}
 
-	return upn, deviceID, acct.UUID, nil
+// windowsOneTimeSecretEndUser returns the IdP account of the end user who signed in to enroll the Windows MDM enrollment a
+// one-time enroll secret was minted for, or "" when that enrollment has no end user, such as a userless Autopilot enrollment.
+func (svc *Service) windowsOneTimeSecretEndUser(ctx context.Context, enrollmentID uint) (string, error) {
+	device, err := svc.ds.MDMWindowsGetEnrolledDeviceByID(ctx, enrollmentID)
+	switch {
+	case fleet.IsNotFound(err):
+		return "", nil
+	case err != nil:
+		return "", euaTokenError(ctx, err, "getting windows mdm enrollment of one-time enroll secret")
+	}
+	if !microsoft_mdm.IsValidUPN(device.MDMEnrollUserID) {
+		return "", nil
+	}
+	return svc.ensureMDMIdPAccountForUPN(ctx, device.MDMEnrollUserID)
 }
 
 // recordPendingEndUserAuth keeps the "Fleet asked this device's end user to sign
@@ -293,6 +315,12 @@ func (svc *Service) recordPendingEndUserAuth(ctx context.Context, hostUUID strin
 func (svc *Service) EnrollOrbit(ctx context.Context, hostInfo fleet.OrbitHostInfo, enrollSecret string, euaToken string) (nodeKey string, err error) {
 	// this is not a user-authenticated endpoint
 	svc.authz.SkipAuthorization(ctx)
+
+	// With Windows one-time enroll secrets, Fleet sends no EUA token, and one presented anyway isn't bound to the enrolling host.
+	// The one-time secret confirms the end user instead.
+	if svc.config.MDM.WindowsOneTimeEnrollSecrets {
+		euaToken = ""
+	}
 
 	var endUserAuthChecked bool
 	defer func() { svc.recordPendingEndUserAuth(ctx, hostInfo.HardwareUUID, err, endUserAuthChecked) }()
@@ -493,7 +521,18 @@ func (svc *Service) EnrollOrbit(ctx context.Context, hostInfo fleet.OrbitHostInf
 			// enforce end user auth on every platform.
 			mp, capsOK := capabilities.FromContext(ctx)
 			clientSupportsEUA := capsOK && mp.Has(fleet.CapabilityEndUserAuth)
+			// The end user signed in to enroll the MDM enrollment this secret was minted for, and the secret was delivered only over
+			// that enrollment's MDM channel and is single use.
+			var oneTimeSecretIdPAcctUUID string
+			if enrollmentID := oneTime.WindowsEnrollmentID(); enrollmentID != nil && platform == "windows" {
+				oneTimeSecretIdPAcctUUID, err = svc.windowsOneTimeSecretEndUser(ctx, *enrollmentID)
+				if err != nil {
+					return "", err
+				}
+			}
 			switch {
+			case oneTimeSecretIdPAcctUUID != "":
+				euaIdpAcctUUID = oneTimeSecretIdPAcctUUID
 			case platform == "windows" && euaToken != "":
 				// A Windows host already authenticated during MDM enrollment and the
 				// EUA token was passed by the MSI installer.
