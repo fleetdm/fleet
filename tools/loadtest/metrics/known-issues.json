@@ -11,7 +11,9 @@
     {
       "issue": "fleetdm/fleet#56357",
       "check": "alb_5xx",
-      "workspaces": ["lt2-longrunning-10k"],
+      "workspaces": [
+        "lt2-longrunning-10k"
+      ],
       "max": 200,
       "note": "On lt2 every 5xx minute in 24 hours was one of those Redis pool minutes (checked 2026-12-02). Known only below 200 per hour.",
       "added": "2026-12-03"
@@ -26,8 +28,8 @@
     {
       "issue": "fleetdm/fleet#59921",
       "check": "fleet_errors",
-      "match": "creating new Query: Error 1205",
-      "note": "Live query creation fails with a lock wait timeout while a host transfer runs.",
+      "match": "creating new Query: Error 1205|waiting for listener",
+      "note": "A transfer's cleanup locks `queries`: live query creation fails with Error 1205, or the query is created after its caller got an error and hosts' results are rejected (\"waiting for listener\").",
       "added": "2026-12-03"
     },
     {
