@@ -1,4 +1,4 @@
-import { screen, waitFor, fireEvent } from "@testing-library/react";
+import { screen, waitFor } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
 import React, { useContext, useState } from "react";
 
@@ -617,7 +617,7 @@ describe("SelectTargets - host selection (real QueryContext)", () => {
       },
     });
 
-    render(
+    const { user } = render(
       <QueryProvider>
         <LiveTargetsHarness />
       </QueryProvider>
@@ -628,7 +628,7 @@ describe("SelectTargets - host selection (real QueryContext)", () => {
       {},
       { timeout: 3000 }
     );
-    fireEvent.change(searchBox, { target: { value: "searched" } });
+    await user.type(searchBox, "searched");
 
     // Result shows up in the search results; click it to select the host.
     const resultCell = await screen.findByText(
@@ -636,7 +636,7 @@ describe("SelectTargets - host selection (real QueryContext)", () => {
       { selector: ".data-table__tooltip-truncated-text" },
       { timeout: 3000 }
     );
-    fireEvent.click(resultCell);
+    await user.click(resultCell);
 
     // Host is now in the selected-hosts table with a remove (X) button.
     await waitFor(() => {
@@ -644,7 +644,7 @@ describe("SelectTargets - host selection (real QueryContext)", () => {
     });
 
     // Searching again excludes the selected host, which still shows its X.
-    fireEvent.change(searchBox, { target: { value: "searched-h" } });
+    await user.type(searchBox, "searched-h");
     await waitFor(
       () => {
         expect(searchBodies).toContainEqual(
@@ -660,9 +660,9 @@ describe("SelectTargets - host selection (real QueryContext)", () => {
     await waitFor(() => {
       expect(document.querySelectorAll(".delete__cell button")).toHaveLength(1);
     });
-    fireEvent.change(searchBox, { target: { value: "" } });
+    await user.clear(searchBox);
 
-    fireEvent.click(
+    await user.click(
       document.querySelectorAll(".delete__cell button")[0] as HTMLElement
     );
 
