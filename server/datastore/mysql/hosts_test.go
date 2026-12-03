@@ -12557,6 +12557,7 @@ func testHostsEnrollOrbit(t *testing.T, ds *Datastore) {
 
 	// create and enroll a host with just an osquery ID, no serial
 	hOsqueryNoSerial := createHost(uuid.New().String(), "")
+	agentEnrolledBefore := true
 	h, err := ds.EnrollOrbit(
 		ctx,
 		fleet.WithEnrollOrbitMDMEnabled(true),
@@ -12565,9 +12566,11 @@ func testHostsEnrollOrbit(t *testing.T, ds *Datastore) {
 			HardwareSerial: hOsqueryNoSerial.HardwareSerial,
 		}),
 		fleet.WithEnrollOrbitNodeKey(uuid.New().String()),
+		fleet.WithEnrollOrbitAgentEnrolledBefore(&agentEnrolledBefore),
 	)
 	require.NoError(t, err)
 	require.Equal(t, hOsqueryNoSerial.ID, h.ID)
+	require.False(t, agentEnrolledBefore, "the hosts row existed, but no agent had enrolled as it")
 	require.Empty(t, h.HardwareSerial)
 	// Hostname and platform values should not be overriden by the orbit enroll.
 	h, err = ds.Host(ctx, h.ID)
@@ -12634,6 +12637,7 @@ func testHostsEnrollOrbit(t *testing.T, ds *Datastore) {
 	// enroll with no match, will create a new one
 	newSerial := uuid.NewString()
 	var created bool
+	agentEnrolledBefore = true
 	h, err = ds.EnrollOrbit(
 		ctx,
 		fleet.WithEnrollOrbitMDMEnabled(true),
@@ -12647,13 +12651,16 @@ func testHostsEnrollOrbit(t *testing.T, ds *Datastore) {
 		}),
 		fleet.WithEnrollOrbitNodeKey(uuid.New().String()),
 		fleet.WithEnrollOrbitCreated(&created),
+		fleet.WithEnrollOrbitAgentEnrolledBefore(&agentEnrolledBefore),
 	)
 	require.NoError(t, err)
 	require.Greater(t, h.ID, hBoth.ID)
 	require.True(t, created)
+	require.False(t, agentEnrolledBefore)
 
 	// re-enrolling the same host doesn't report it as created
 	created = false
+	agentEnrolledBefore = false
 	_, err = ds.EnrollOrbit(
 		ctx,
 		fleet.WithEnrollOrbitMDMEnabled(true),
@@ -12665,9 +12672,11 @@ func testHostsEnrollOrbit(t *testing.T, ds *Datastore) {
 		}),
 		fleet.WithEnrollOrbitNodeKey(uuid.New().String()),
 		fleet.WithEnrollOrbitCreated(&created),
+		fleet.WithEnrollOrbitAgentEnrolledBefore(&agentEnrolledBefore),
 	)
 	require.NoError(t, err)
 	require.False(t, created)
+	require.True(t, agentEnrolledBefore, "the first enrollment set an orbit node key")
 	// Hostname and platform values should be set by the Orbit enroll.
 	h, err = ds.Host(ctx, h.ID)
 	require.NoError(t, err)

@@ -962,7 +962,7 @@ type MDMWindowsEnrolledDevice struct {
 	// writer-side statements.
 	HasPendingCommands bool `db:"has_pending_commands"`
 	// HardwareSerial is the SMBIOS serial the device reported over OMA-DM (DevDetail), persisted while the enrollment
-	// is still unlinked so the orbit enrollment path can reverse-link it.
+	// is still unlinked so a one-time enroll secret minted for the enrollment captures it.
 	HardwareSerial *string `db:"hardware_serial"`
 	// EnrolledActivityAt is when the mdm_enrolled activity was recorded for this enrollment, and nil until it has been.
 	EnrolledActivityAt *time.Time `db:"enrolled_activity_at"`

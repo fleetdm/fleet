@@ -2777,16 +2777,8 @@ type Datastore interface {
 	WindowsHostLiteByUUID(ctx context.Context, hostUUID string) (*HostLite, error)
 
 	// MDMWindowsSaveUnlinkedEnrollmentHardwareSerial stores the SMBIOS serial reported over OMA-DM (DevDetail) on a still-unlinked
-	// Windows MDM enrollment, so the orbit enrollment path can reverse-link the enrollment once the host record exists.
+	// Windows MDM enrollment, so a one-time enroll secret minted for the enrollment captures it.
 	MDMWindowsSaveUnlinkedEnrollmentHardwareSerial(ctx context.Context, mdmDeviceID string, hardwareSerial string) error
-
-	// MDMWindowsGetUnlinkedEnrolledDeviceWithHardwareSerial returns the most recent unlinked (host_uuid = "") Windows
-	// MDM enrollment whose device-reported SMBIOS serial matches. Returns a NotFound error when there is none.
-	MDMWindowsGetUnlinkedEnrolledDeviceWithHardwareSerial(ctx context.Context, hardwareSerial string) (*MDMWindowsEnrolledDevice, error)
-
-	// MDMWindowsGetUnlinkedEnrolledDeviceWithZTDRegistrationID returns the unlinked Windows MDM enrollment
-	// whose Autopilot device ID (ZTDID) matches. Returns a NotFound error when there is none.
-	MDMWindowsGetUnlinkedEnrolledDeviceWithZTDRegistrationID(ctx context.Context, ztdRegistrationID string) (*MDMWindowsEnrolledDevice, error)
 
 	// MDMWindowsConflictingEnrollmentHardwareID returns the mdm_hardware_id of an enrollment already linked to hostUUID
 	// that belongs to hardware other than mdmHardwareID, or "" when the host is unclaimed or claimed by this same
