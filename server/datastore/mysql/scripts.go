@@ -729,10 +729,15 @@ func (ds *Datastore) cleanupScriptContent(ctx context.Context, tx sqlx.ExtContex
 			SELECT 1 FROM script_upcoming_activities WHERE script_content_id = ?
 			UNION ALL
 			SELECT 1 FROM host_script_results WHERE script_content_id = ?
+			UNION ALL
+			SELECT 1 FROM vpp_apps_teams WHERE
+				install_script_content_id = ?
+				OR uninstall_script_content_id = ?
+				OR post_install_script_content_id = ?
 		) t
 	`
 	err := sqlx.GetContext(ctx, tx, &usageCount, stmt,
-		contentID, contentID, contentID, contentID, contentID, contentID, contentID)
+		contentID, contentID, contentID, contentID, contentID, contentID, contentID, contentID, contentID, contentID)
 	if err != nil {
 		return ctxerr.Wrap(ctx, err, "checking script content usage for cleanup")
 	}
@@ -2685,6 +2690,10 @@ WHERE
   AND NOT EXISTS (
     SELECT 1 FROM script_upcoming_activities WHERE script_content_id = script_contents.id
 	)
+  AND NOT EXISTS (
+    SELECT 1 FROM vpp_apps_teams vat
+    WHERE script_contents.id IN (vat.install_script_content_id, vat.post_install_script_content_id, vat.uninstall_script_content_id)
+  )
 `
 	_, err := ds.writer(ctx).ExecContext(ctx, deleteStmt)
 	if err != nil {

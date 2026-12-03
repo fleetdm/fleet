@@ -71,6 +71,12 @@ type VPPAppTeam struct {
 	AutoUpdateEnabled   *bool   `db:"auto_update_enabled" json:"-"`
 	AutoUpdateStartTime *string `db:"auto_update_window_start" json:"-"`
 	AutoUpdateEndTime   *string `db:"auto_update_window_end" json:"-"`
+
+	// Microsoft Store apps only. Nil install and uninstall scripts on add mean the defaults.
+	InstallScript     *string `db:"install_script" json:"-"`
+	UninstallScript   *string `db:"uninstall_script" json:"-"`
+	PreInstallQuery   *string `db:"pre_install_query" json:"-"`
+	PostInstallScript *string `db:"post_install_script" json:"-"`
 }
 
 // VPPApp represents a VPP (Volume Purchase Program) application,
@@ -153,6 +159,12 @@ type VPPAppStoreApp struct {
 	Configuration json.RawMessage `json:"configuration,omitempty"`
 	// ConfigurationUpdatedAt is when the configuration last changed.
 	ConfigurationUpdatedAt *time.Time `db:"configuration_updated_at" json:"-"`
+
+	// Microsoft Store apps only; nil on other platforms.
+	InstallScript     *string `db:"install_script" json:"install_script,omitempty"`
+	UninstallScript   *string `db:"uninstall_script" json:"uninstall_script,omitempty"`
+	PreInstallQuery   *string `db:"pre_install_query" json:"pre_install_query,omitempty"` //nolint:apiparamcheck // SQL precondition for install
+	PostInstallScript *string `db:"post_install_script" json:"post_install_script,omitempty"`
 }
 
 const (
@@ -275,6 +287,11 @@ type AppStoreAppUpdatePayload struct {
 	DisplayName      *string
 	Configuration    []byte
 	SoftwareAutoUpdateConfig
+	// Microsoft Store apps only. Nil means unchanged.
+	InstallScript     *string
+	UninstallScript   *string
+	PreInstallQuery   *string
+	PostInstallScript *string
 }
 
 // VPPClientUserStatus is the lifecycle state of a row in vpp_client_users.

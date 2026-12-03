@@ -207,6 +207,21 @@ WHERE
 	return exists == 1, nil
 }
 
+func checkMicrosoftStoreAppExistsForTitle(ctx context.Context, q sqlx.QueryerContext, teamID *uint, titleID uint) (bool, error) {
+	var exists bool
+	err := sqlx.GetContext(ctx, q, &exists, `
+SELECT EXISTS (
+	SELECT 1
+	FROM vpp_apps va
+	JOIN vpp_apps_teams vat ON vat.adam_id = va.adam_id AND vat.platform = va.platform
+	WHERE va.title_id = ? AND va.platform = 'windows' AND vat.global_or_team_id = ?
+)`, titleID, ptr.ValOrZero(teamID))
+	if err != nil {
+		return false, ctxerr.Wrap(ctx, err, "check Microsoft Store app exists for title")
+	}
+	return exists, nil
+}
+
 func (ds *Datastore) MatchOrCreateSoftwareInstaller(ctx context.Context, payload *fleet.UploadSoftwareInstallerPayload) (installerID, titleID uint, err error) {
 	if payload.ValidatedLabels == nil {
 		// caller must ensure this is not nil; if caller intends no labels to be created,
@@ -3461,6 +3476,17 @@ WHERE global_or_team_id = ? AND title_id = ? AND fleet_maintained_app_id IS NULL
 			if err != nil {
 				return ctxerr.Wrapf(ctx, err, "get or generate software title id for installer with name %q", installer.Filename)
 			}
+			if installer.Platform == string(fleet.WindowsPlatform) {
+				exists, err := checkMicrosoftStoreAppExistsForTitle(ctx, tx, tmID, titleID)
+				if err != nil {
+					return err
+				}
+				if exists {
+					return ctxerr.Wrap(ctx, fleet.ConflictError{
+						Message: fmt.Sprintf(fleet.SoftwareAlreadyHasMicrosoftStoreAppMessage, installer.Title, teamName),
+					}, "software installer conflicts with existing Microsoft Store app")
+				}
+			}
 			titleIDs = append(titleIDs, titleID)
 			titleIDByInstaller[installer] = titleID
 			installersByTitle[titleID] = append(installersByTitle[titleID], installer)
@@ -4383,6 +4409,7 @@ func (ds *Datastore) HasSelfServiceSoftwareInstallers(ctx context.Context, hostP
 	if fleet.IsLinux(hostPlatform) {
 		hostPlatform = "linux"
 	}
+	// Microsoft Store apps can't be installed yet, so they don't make self-service available
 	stmt := `SELECT 1
 		WHERE EXISTS (
 			SELECT 1
@@ -4393,7 +4420,7 @@ func (ds *Datastore) HasSelfServiceSoftwareInstallers(ctx context.Context, hostP
 		) OR EXISTS (
 			SELECT 1
 			FROM vpp_apps_teams
-			WHERE self_service = 1 AND platform = ? AND global_or_team_id = ?
+			WHERE self_service = 1 AND platform = ? AND platform <> 'windows' AND global_or_team_id = ?
 		)`
 	var globalOrTeamID uint
 	if hostTeamID != nil {
@@ -5098,6 +5125,20 @@ func (ds *Datastore) checkSoftwareConflictsByIdentifier(ctx context.Context, pay
 		}
 		if exists {
 			return conflict(fleet.SoftwareAlreadyHasVPPAppMessage)
+		}
+	case string(fleet.WindowsPlatform):
+		titleID, err := ds.GetExistingSoftwareInstallerTitleID(ctx, payload)
+		if err != nil && !fleet.IsNotFound(err) {
+			return err
+		}
+		if err == nil {
+			exists, err := checkMicrosoftStoreAppExistsForTitle(ctx, ds.reader(ctx), payload.TeamID, titleID)
+			if err != nil {
+				return err
+			}
+			if exists {
+				return conflict(fleet.SoftwareAlreadyHasMicrosoftStoreAppMessage)
+			}
 		}
 	}
 

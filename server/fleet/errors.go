@@ -42,7 +42,7 @@ var (
 	CantDisableDiskEncryptionIfPINRequiredErrMsg = "Couldn't disable disk encryption, you need to disable the BitLocker PIN requirement first."
 	CantEnablePINRequiredIfDiskEncryptionEnabled = "Couldn't enable BitLocker PIN requirement, you must enable disk encryption first."
 	CantResendAppleDeclarationProfilesMessage    = "Can't resend declaration (DDM) profiles. Unlike configuration profiles (.mobileconfig), the host automatically checks in to get the latest DDM profiles."
-	CantAddSoftwareConflictMessage               = "Couldn't add software. %s already has an installer available for the %s fleet."
+	CantAddSoftwareConflictMessage               = "Couldn't add. %s already has a package available for the %s fleet."
 	// Args: the two conflicting app names (order not significant).
 	CantAddConflictingFMAMessage = "Couldn't add software. Only one of %s or %s can be added to the same fleet."
 	// Args: the Fleet-maintained app name.
@@ -52,10 +52,19 @@ var (
 	AddMaintainedAppTimeoutErrMsg = "Couldn't add. Downloading the installer took longer than Fleet's 15-minute limit. This can happen with very large installers or a slow connection to the vendor's content delivery network (CDN). Try again, and make sure any proxy, gateway, or load balancer in front of Fleet allows the request to run at least that long."
 	// AddMaintainedAppCanceledErrMsg is returned when an upstream proxy, gateway, or
 	// load balancer cancels the request before the download finishes (context.Canceled).
-	AddMaintainedAppCanceledErrMsg               = "Couldn't add. The request was canceled before the installer finished downloading. This usually means a proxy, gateway, or load balancer in front of Fleet (for example, Envoy, or an AWS/GCP load balancer) closed the connection first. Increase its request and idle timeout above the time it takes to download large installers."
-	SoftwarePackageHashConflictMessage           = "%s package is already added (same SHA-256 hash)."
-	SoftwarePackageTitleMismatchMessage          = "Couldn't add. %s doesn't match the software title. To add it, go to Software and add it as new software."
-	SoftwareAlreadyHasVPPAppMessage              = "%s already has an Apple App Store (VPP) on the %s fleet."
+	AddMaintainedAppCanceledErrMsg             = "Couldn't add. The request was canceled before the installer finished downloading. This usually means a proxy, gateway, or load balancer in front of Fleet (for example, Envoy, or an AWS/GCP load balancer) closed the connection first. Increase its request and idle timeout above the time it takes to download large installers."
+	SoftwarePackageHashConflictMessage         = "%s package is already added (same SHA-256 hash)."
+	SoftwarePackageTitleMismatchMessage        = "Couldn't add. %s doesn't match the software title. To add it, go to Software and add it as new software."
+	SoftwareAlreadyHasVPPAppMessage            = "%s already has an Apple App Store (VPP) on the %s fleet."
+	SoftwareAlreadyHasMicrosoftStoreAppMessage = "%s already has a Microsoft Store app on the %s fleet."
+	// Args: the app name, the store's article and name ("a Microsoft Store app", "an App Store app"), the fleet name.
+	AppStoreAppAlreadyAddedMessage        = "Couldn't add. %s already has %s on the %s fleet. To add another version, go to the software's details page and select Add version."
+	MicrosoftStorePlatformRequiredMessage = "Couldn't add software. platform is required for Microsoft Store apps."
+	MicrosoftStoreNoListingMessage        = "Couldn't add. This app isn't available in the Microsoft Store. Check the application ID and try again."
+	MicrosoftStoreNoPackageMessage        = "Couldn't add. Microsoft doesn't provide a package for this app, so Fleet can't install it. This is common for games."
+	MicrosoftStoreUnreachableMessage      = "Couldn't add. Fleet couldn't reach the Microsoft Store. Please try again."
+	// Args: the app name from the Microsoft Store.
+	MicrosoftStoreClassicAppMessage              = "Couldn't add. Fleet doesn't support %s as a Microsoft Store app. Add it as a Fleet-maintained app or a custom package instead."
 	SoftwareAlreadyHasFleetMaintainedAppMessage  = "%s already has a Fleet-maintained app on the %s fleet."
 	SoftwareAlreadyHasPackageMessage             = "%s already has a software package on the %s fleet."
 	SoftwarePackageLimitMessage                  = "%s already has %d versions. Before adding, delete one you no longer use."

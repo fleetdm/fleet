@@ -3985,14 +3985,24 @@ CREATE TABLE `vpp_apps_teams` (
   `start_time` char(5) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT '',
   `end_time` char(5) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT '',
   `configuration_updated_at` datetime(6) DEFAULT NULL,
+  `install_script_content_id` int unsigned DEFAULT NULL,
+  `uninstall_script_content_id` int unsigned DEFAULT NULL,
+  `post_install_script_content_id` int unsigned DEFAULT NULL,
+  `pre_install_query` text CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci,
   PRIMARY KEY (`id`),
   UNIQUE KEY `idx_global_or_team_id_adam_id_name` (`global_or_team_id`,`adam_id`,`platform`,`name`),
   KEY `team_id` (`team_id`),
   KEY `adam_id` (`adam_id`,`platform`),
   KEY `fk_vpp_apps_teams_vpp_token_id` (`vpp_token_id`),
+  KEY `fk_vpp_apps_teams_install_script` (`install_script_content_id`),
+  KEY `fk_vpp_apps_teams_uninstall_script` (`uninstall_script_content_id`),
+  KEY `fk_vpp_apps_teams_post_install_script` (`post_install_script_content_id`),
+  CONSTRAINT `fk_vpp_apps_teams_install_script` FOREIGN KEY (`install_script_content_id`) REFERENCES `script_contents` (`id`) ON DELETE RESTRICT ON UPDATE CASCADE,
+  CONSTRAINT `fk_vpp_apps_teams_post_install_script` FOREIGN KEY (`post_install_script_content_id`) REFERENCES `script_contents` (`id`) ON DELETE RESTRICT ON UPDATE CASCADE,
+  CONSTRAINT `fk_vpp_apps_teams_uninstall_script` FOREIGN KEY (`uninstall_script_content_id`) REFERENCES `script_contents` (`id`) ON DELETE RESTRICT ON UPDATE CASCADE,
   CONSTRAINT `vpp_apps_teams_ibfk_2` FOREIGN KEY (`team_id`) REFERENCES `teams` (`id`) ON DELETE CASCADE,
   CONSTRAINT `vpp_apps_teams_ibfk_3` FOREIGN KEY (`adam_id`, `platform`) REFERENCES `vpp_apps` (`adam_id`, `platform`) ON DELETE CASCADE
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+) /*!50100 TABLESPACE `innodb_system` */ ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 /*!40101 SET @saved_cs_client     = @@character_set_client */;
 /*!50503 SET character_set_client = utf8mb4 */;
