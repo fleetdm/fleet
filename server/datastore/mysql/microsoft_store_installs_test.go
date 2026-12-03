@@ -31,6 +31,7 @@ func TestMicrosoftStoreInstalls(t *testing.T) {
 		{"PolicyRunResults", testStorePolicyRunResults},
 		{"Retention", testStoreRetention},
 		{"HostSoftwareWithoutMDM", testStoreHostSoftwareWithoutMDM},
+		{"HostSoftwareInstalledVersions", testStoreHostSoftwareInstalledVersions},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -803,4 +804,39 @@ func testStoreHostSoftwareWithoutMDM(t *testing.T, ds *Datastore) {
 		return err
 	})
 	require.Nil(t, find(selfService))
+}
+
+func testStoreHostSoftwareInstalledVersions(t *testing.T, ds *Datastore) {
+	ctx := t.Context()
+	team, app := newStoreTestApp(t, ds, "fleet", false)
+	h := newStoreTestHost(t, ds, "h", &team.ID)
+
+	execID := storeInstall(t, ds, h.ID, app.AppTeamID, fleet.HostSoftwareInstallOptions{})
+	storeInstallResult(t, ds, h.ID, execID, 0, nil)
+
+	// the host's inventory reports the app on the Store title
+	_, err := ds.UpdateHostSoftware(ctx, h.ID, []fleet.Software{{Name: "ChatGPT", Version: "1.2025.1", Source: "programs"}})
+	require.NoError(t, err)
+	ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+		_, err := q.ExecContext(ctx, `UPDATE software SET title_id = ? WHERE name = 'ChatGPT' AND source = 'programs'`, app.TitleID)
+		return err
+	})
+
+	for name, opts := range map[string]fleet.HostSoftwareTitleListOptions{
+		"inventory": {ListOptions: fleet.ListOptions{PerPage: 10}},
+		"library":   {IncludeAvailableForInstall: true, ListOptions: fleet.ListOptions{PerPage: 10}},
+		"search":    {ListOptions: fleet.ListOptions{PerPage: 10, MatchQuery: "ChatGPT"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			sw, _, err := ds.ListHostSoftware(ctx, h, opts)
+			require.NoError(t, err)
+			require.Len(t, sw, 1)
+			require.Equal(t, app.TitleID, sw[0].ID)
+			require.NotNil(t, sw[0].AppStoreApp)
+			require.Equal(t, fleet.SoftwareInstalled, *sw[0].Status)
+			require.Len(t, sw[0].InstalledVersions, 1)
+			require.Equal(t, "1.2025.1", sw[0].InstalledVersions[0].Version)
+			require.Equal(t, "programs", sw[0].InstalledVersions[0].Source)
+		})
+	}
 }

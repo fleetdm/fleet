@@ -5320,9 +5320,42 @@ func hostInstalledVpps(ds *Datastore, ctx context.Context, hostID uint, globalOr
 			)
 		WHERE
 			hvsi.host_id = ?
+
+		UNION ALL
+
+		-- Microsoft Store apps installed by Fleet
+		SELECT
+			vpp_apps.title_id AS id,
+			hsi.execution_id AS last_install_install_uuid,
+			hsi.created_at AS last_install_installed_at,
+			vpp_apps.adam_id AS vpp_app_adam_id,
+			vpp_apps.latest_version AS vpp_app_version,
+			vpp_apps.platform as vpp_app_platform,
+			NULLIF(vpp_apps.icon_url, '') as vpp_app_icon_url,
+			vpp_apps_teams.self_service AS vpp_app_self_service,
+			'installed' AS status
+		FROM
+			host_software_installs hsi
+		INNER JOIN
+			vpp_apps_teams vat_install ON vat_install.id = hsi.vpp_app_team_id
+		INNER JOIN
+			vpp_apps ON vpp_apps.adam_id = vat_install.adam_id AND vpp_apps.platform = vat_install.platform
+		INNER JOIN
+			vpp_apps_teams ON vpp_apps_teams.id = (
+				SELECT vat_fleet.id FROM vpp_apps_teams vat_fleet
+				WHERE vat_fleet.adam_id = vat_install.adam_id AND vat_fleet.platform = vat_install.platform AND vat_fleet.global_or_team_id = ?
+				ORDER BY vat_fleet.id <=> hsi.vpp_app_team_id DESC, vat_fleet.id
+				LIMIT 1
+			)
+		WHERE
+			hsi.host_id = ? AND
+			hsi.software_installer_id IS NULL AND
+			hsi.uninstall = 0 AND
+			hsi.status = 'installed' AND
+			hsi.removed = 0 AND hsi.canceled = 0 AND hsi.host_deleted_at IS NULL
 	`
 	var vppInstalled []*hostSoftware
-	err := sqlx.SelectContext(ctx, ds.reader(ctx), &vppInstalled, vppInstalledStmt, globalOrTeamID, hostID)
+	err := sqlx.SelectContext(ctx, ds.reader(ctx), &vppInstalled, vppInstalledStmt, globalOrTeamID, hostID, globalOrTeamID, hostID)
 	if err != nil {
 		return nil, err
 	}
