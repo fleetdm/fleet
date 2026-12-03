@@ -1648,6 +1648,7 @@ module.exports.routes = {
   'GET /learn-more-about/build-configuration-profiles-with-ai': '/guides/build-configuration-profiles-with-ai',
   'GET /learn-more-about/microsoft-store-msix-apps': '/guides/install-app-store-apps#supported-microsoft-store-apps',
   'GET /learn-more-about/fleetctl-trigger': '/guides/trigger-fleet-schedules-on-demand',
+  'GET /learn-more-about/os-settings': '/os-settings',
 
 
   // Sitemap
