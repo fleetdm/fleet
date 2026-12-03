@@ -135,6 +135,6 @@ Confirm the software install succeeded on the host's **Software** tab in Fleet. 
 <meta name="articleTitle" value="Deploy the Smallstep agent on Windows with Fleet">
 <meta name="authorFullName" value="kitzy">
 <meta name="authorGitHubUsername" value="kitzy">
-<meta name="publishedOn" value="2026-11-30">
+<meta name="publishedOn" value="YYYY-MM-DD">
 <meta name="category" value="guides">
 <meta name="description" value="Deploy and register the Smallstep agent on Windows hosts using Fleet's software and scripts features.">
