@@ -678,9 +678,7 @@ ${COULD_NOT_GENERATE_SHAPE}`;
       'One sentence per action, addressed to the admin, and no more than two sentences in total.  For example: "Replace the passphrase with a secret variable before committing this to a repository."',
     ];
 
-    // Only given when the instructions say the devices are not supervised.  In every prompt, it made the model
-    // decline requests it was unsure of for other reasons: Okta Platform SSO passed 10 of 21 runs with it, and 17
-    // of 24 with only the `supervised` marks.
+    // Only given when the instructions say the devices are not supervised - otherwise it can confuse the model
     const SAYS_DEVICES_ARE_NOT_SUPERVISED = /\b(un|non-?)supervised\b|\bnot\s+supervised\b|n['’]t\s+supervised\b|\bBYOD\b|\bbring[- ]your[- ]own\b|\bpersonal(ly)?[- ]owned\b|\bpersonal\s+(phones?|devices?|iPhones?|iPads?|Macs?|computers?|laptops?)\b/i;
     let isGivenTheSupervisionRule = (profileType === 'mobileconfig' || profileType === 'ddm') && SAYS_DEVICES_ARE_NOT_SUPERVISED.test(naturalLanguageInstructions);
     let appleSupervisionRules = (whatIsMarked)=>{
