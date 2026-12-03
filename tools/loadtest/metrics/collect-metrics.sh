@@ -30,8 +30,9 @@
 # window can still be collected while CloudWatch keeps the data.
 #
 # Exit status: 0 when every threshold passes, 2 when any fails (the verdict says which),
-# 1 on usage or discovery errors. Warnings (Fleet server errors at 200 or more per 4 hours,
-# long cron jobs) are listed but never fail the run. Deadlocks fail at 5 or more per hour.
+# 1 on usage or discovery errors. Deadlocks fail at 5 or more per hour; Fleet server errors fail
+# at 1,000 or more per 4 hours and warn at any (the goal is 0). Warnings, including long cron
+# jobs, are listed but never fail the run.
 # Thresholds are calibrated on lt2-longrunning-10k (README, "Verdict and outages").
 #
 # Required: aws cli v2, jq
@@ -1793,7 +1794,7 @@ if [[ -n "$FLEET_LOG_GROUP" ]]; then
         --argjson hours "$(awk -v s="$INTERVAL_SECONDS" 'BEGIN { print s / 3600 }')" \
         '{
           error_count: $total,
-          errors_per_4h: ($total / $hours * 4 | round),
+          errors_per_4h: ($total / $hours * 4 * 10 | round / 10),
           sample_messages: $samples
         }')
       echo "  CloudWatch Logs: Found $logs_total errors"
@@ -3066,7 +3067,7 @@ echo '```'
 #   apns-mock Redis CPU       < 80% avg
 #   apns-mock Redis Memory    < 70% avg
 #   apns-mock Redis Evictions  == 0
-#   Fleet server errors       < 200 per 4 hours: a WARN, never part of the verdict
+#   Fleet server errors       < 1,000 per 4 hours; any error is a WARN (the goal is 0)
 #   apns-mock Errors          == 0
 #   IOPS Utilization          < 80% avg
 #   Container Abnormal Stops   == 0 (loadtest and fleet server, separately)
@@ -3131,6 +3132,10 @@ check_threshold "RDS Writer CPU avg"       '.rds_writer.cpu_utilization.Average'
 check_threshold "RDS Writer CPU max"       '.rds_writer.cpu_utilization.Maximum'          lt 95
 # lt2 over 7 days (incidents left out): 0 deadlocks in 148 of 159 hours, 1 in the rest.
 check_threshold "RDS Writer deadlocks per hour" '.rds_writer.deadlocks_per_hour'          lt 5
+# Saved runs sat at 0 errors through 4.92; steady runs since log up to ~250 per 4 hours, and lt2
+# up to 183 outside its Redis pool bursts (fleetdm/fleet#56357, 1,000-6,600 errors in a minute).
+# 1,000 fails the runs that were abnormal: 4.86's baseline, MDM profile storms, a push storm.
+check_threshold "Fleet server errors per 4 h" '.fleet_server_errors.errors_per_4h'     lt 1000
 # Provisional: calibrate on the next load test with Performance Insights.
 check_threshold "RDS Writer longest row-lock stall (s)" '.rds_writer_extended.row_lock_waits.longest_stall_seconds' lt 30
 # InnoDB gives up on a lock wait after 50 s (innodb_lock_wait_timeout).
@@ -3221,14 +3226,11 @@ warn() {
   jq -n --arg w "$1" '$w' >> "$WARNS_FILE"
 }
 
-# Fleet server errors warn, but never fail the run: they depend on the crons and the workload.
-# lt2 over 7 days, incidents and its Redis pool bursts left out: at most 183 per 4 hours, a
-# median of 4. A live query to every host there logs 1,000-6,600 Redis pool errors in a minute
-# (fleetdm/fleet#56357), so a window with one of those always warns.
-FLEET_ERRORS_WARN_PER_4H=200
+# Any Fleet server error warns: the goal is 0. 1,000 or more per 4 hours fails (above).
+errs_n=$(jq -r '.fleet_server_errors.error_count // empty' "$OUTPUT")
 errs_4h=$(jq -r '.fleet_server_errors.errors_per_4h // empty' "$OUTPUT")
-if [[ -n "$errs_4h" ]] && awk -v v="$errs_4h" -v t="$FLEET_ERRORS_WARN_PER_4H" 'BEGIN { exit !(v >= t) }'; then
-  warn "Fleet server errors = $errs_4h per 4 h (expected < $FLEET_ERRORS_WARN_PER_4H; top messages under Fleet Errors above)"
+if [[ -n "$errs_n" && -n "$errs_4h" ]] && awk -v n="$errs_n" -v v="$errs_4h" 'BEGIN { exit !(n > 0 && v < 1000) }'; then
+  warn "Fleet server errors = $errs_n ($errs_4h per 4 h; the goal is 0, 1,000 per 4 h fails; messages under Fleet Errors above)"
 fi
 
 cron_warns=$(jq -r "$JQ_FMT_DUR"'

@@ -187,7 +187,8 @@ echo ""
 #   - zero_alert:     "true" if going from 0 to non-zero is always an alert
 #   - abs_op:         absolute threshold operator: "lt" (value must be < threshold),
 #                     "eq" (value must equal threshold), "warn" (like lt, but only a
-#                     warning, and the change is graded WARN at most), or "" for none
+#                     warning, and the change is graded WARN at most), "lt0" (like lt,
+#                     plus a warning for any value above 0), or "" for none
 #   - abs_threshold:  the absolute threshold value. Each individual column value
 #                     is checked against this — a 🔴 appears inline next to any
 #                     value that violates. Delta/Status only reflects relative change.
@@ -333,8 +334,8 @@ REDIS_EXT_DEFS=(
 
 # Other
 OTHER_DEFS=(
-  # Errors per 4 hours, a warning only (they follow the crons and the workload).
-  "(.fleet_server_errors.error_count // empty) * 4|Fleet Errors/4h||50|100|false|warn|200|rate|50"
+  # Errors per 4 hours: 1,000 or more fails, any warns (the goal is 0).
+  "(.fleet_server_errors.error_count // empty) * 4|Fleet Errors/4h||50|100|false|lt0|1000|rate|50"
   ".context_canceled.total|Context Canceled/h||50|100|false|||rate|60"
   ".apns_mock_errors.error_count|apns-mock Errors||0|0|true|eq|0||"
   ".container_health.abnormal_stops|Container Stops||0|0|true|eq|0||"
@@ -493,6 +494,12 @@ check_abs_threshold() {
     eq) violated=$(awk -v v="$val" -v t="$threshold" 'BEGIN { print (v != t) ? "true" : "false" }') ;;
     gt) violated=$(awk -v v="$val" -v t="$threshold" 'BEGIN { print (v > t) ? "true" : "false" }') ;;
     warn) violated=$(awk -v v="$val" -v t="$threshold" 'BEGIN { print (v >= t) ? "true" : "false" }') ;;
+    lt0)
+      violated=$(awk -v v="$val" -v t="$threshold" 'BEGIN { print (v >= t) ? "true" : "false" }')
+      if [[ "$violated" == "false" ]] && awk -v v="$val" 'BEGIN { exit !(v > 0) }'; then
+        echo " ⚠️"
+        return
+      fi ;;
   esac
   if [[ "$violated" == "true" && "$op" == "warn" ]]; then
     echo " ⚠️"
@@ -601,10 +608,12 @@ compare_metric_set() {
       abs_icon=$(check_abs_threshold "$val" "$abs_op" "$abs_threshold")
       if [[ -n "$abs_icon" ]]; then
         row+=$(printf "  %9s%s" "$display" "$abs_icon")
-        if [[ "$abs_op" == "warn" ]]; then
+        if [[ "$abs_op" == "lt0" && "$abs_icon" == *⚠️* ]]; then
+          log_alert 2 "$name" "$display in $ws_name (goal 0; fails at ${abs_threshold})"
+        elif [[ "$abs_op" == "warn" ]]; then
           log_alert 2 "$name" "$display in $ws_name (warning at ${abs_threshold})"
         else
-          log_alert 1 "$name" "$display in $ws_name (threshold: ${abs_op} ${abs_threshold})"
+          log_alert 1 "$name" "$display in $ws_name (threshold: ${abs_op%0} ${abs_threshold})"
         fi
       else
         row+=$(printf "  %12s" "$display")

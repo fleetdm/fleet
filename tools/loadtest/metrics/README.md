@@ -143,14 +143,29 @@ catch outages that averages and error logs miss (an OOM kill logs no error):
   left out: no deadlock in 148 of 159 hours and one in the rest. 5 keeps a single deadlock in a
   15-minute window (4 an hour) passing.
 
+- **Fleet server errors per 4 hours.** `fleet_server_errors.errors_per_4h` fails at 1,000 or more.
+  Any error at all is a warning: the goal is 0. Benchmark from the saved runs (errors per 4 hours):
+
+  | Releases | Runs with a count | At 0 | Highest |
+  |---|---|---|---|
+  | 4.63–4.84 | 28 | 28 | 0 |
+  | 4.85–4.87 | 11 | 8 | 13,862 (486loadtest), 3,235 (485to486mig), 426 (487loadtest) |
+  | 4.89–4.92 | 40 | 36 | 816 (a QA ticket's 10-minute windows), 12 (490to491mig3) |
+  | 4.93–4.95, 5.0 RC | 17 | 5 | 254 steady (493loadtest-3); 1,136 (495apple, push storm) |
+  | MDM profile storms (mock-apns) | 5 | 1 | 678,072 |
+
+  Runs sat at 0 through 4.92 apart from 4.86–4.87 and one QA ticket; since 4.93 a steady run logs
+  up to ~250. On
+  lt2-longrunning-10k (7 days, 4-hour windows) every window had at least one error: at most 183
+  outside the minutes when a live query to every host exhausts Fleet's Redis pool
+  (fleetdm/fleet#56357, 1,000–6,600 errors in that minute). Those minutes put 9 of 42 windows over
+  1,000, so until #56357 is fixed, an lt2 window with such a live query fails. At these levels, 78
+  of the 101 saved runs pass, 17 warn and 6 fail (4.86's baseline and migration, three MDM
+  profile storms, the 4.95 push storm). A 15-minute window needs 63 errors to fail.
+
 **Warnings** are listed in the synopsis and in `verdict.warnings`, but never fail the run:
 
-- **Fleet server errors per 4 hours** (`fleet_server_errors.errors_per_4h`) warn at 200 or more.
-  Errors follow the crons and the workload, so they don't fail the run. On lt2 over 7 days, with
-  its incidents left out, a normal 4 hours had at most 183 errors (median 4). That leaves out the
-  minutes when a live query to every host exhausts Fleet's Redis pool, which log 1,000–6,600
-  errors each (fleetdm/fleet#56357): a window with one of those warns. The synopsis still lists the
-  latest error messages.
+- **Fleet server errors** below 1,000 per 4 hours. The synopsis lists the latest error messages.
 - **Cron jobs** over 10 minutes in a schedule that runs hourly or more often (see
   [Cron timings](#cron-timings)).
 

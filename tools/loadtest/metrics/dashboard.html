@@ -267,7 +267,7 @@ const REGISTRY = [
   { group: 'ALB', name: 'New Conns/h', path: 'alb.new_connections.Sum', unit: '', warn: 50, alert: 100, floor: 1000, rate: true },
   { group: 'ALB', name: 'Traffic/h', path: 'alb.processed_bytes.Sum', unit: 'bytes', dir: 'info', rate: true },
 
-  { group: 'Errors & Restarts', name: 'Fleet Errors/4h (warning)', path: 'fleet_server_errors.error_count', scale: 4, rate: true, unit: '', warn: 50, alert: 100, abs: 200, floor: 50, warnOnly: true },
+  { group: 'Errors & Restarts', name: 'Fleet Errors/4h', path: 'fleet_server_errors.error_count', scale: 4, rate: true, unit: '', warn: 50, alert: 100, abs: 1000, floor: 50 },
   { group: 'Errors & Restarts', name: 'Context Canceled/h', path: 'context_canceled.total', unit: '', warn: 50, alert: 100, floor: 60, rate: true },
   { group: 'Errors & Restarts', name: 'Container Stops', path: 'container_health.abnormal_stops', unit: '', zero: true },
   { group: 'Errors & Restarts', name: 'Fleet Container Stops', path: 'container_health.fleet_abnormal_stops', unit: '', zero: true },
