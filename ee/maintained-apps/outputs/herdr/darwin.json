@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "0.1.18",
+      "version": "0.1.19",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'dev.herdr.app';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'dev.herdr.app' AND version_compare(bundle_short_version, '0.1.18') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'dev.herdr.app' AND version_compare(bundle_short_version, '0.1.19') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'dev.herdr.app' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://releases.herdr.dev/app/0.1.18/Herdr.dmg",
+      "installer_url": "https://releases.herdr.dev/app/0.1.19/Herdr.dmg",
       "install_script_ref": "ff94d63c",
       "uninstall_script_ref": "45b09b7b",
-      "sha256": "694f37e062fca24a9e043867aebbbacdd94b53a14c3ada73b213b155e5b0a365",
+      "sha256": "4c6f5a6d687ddbbcfe92f0db2f5488079be11618866886ba2cb3d86573aaed35",
       "default_categories": [
         "Developer tools"
       ]
