@@ -104,7 +104,10 @@ go.mod @fleetdm/go
 # « docs/solutions: DRI (ddribeiro) is configured in website/config/custom.js (githubRepoDRIByPath), not here.
 #   This entry intentionally has no owners, so no one is a required reviewer and /docs above doesn't apply.
 /docs/solutions
-/docs/solutions/dex-dashboards                          @allenhouchins # « Required review for the DEX dashboard scripts, which customers run with their Fleet API token. An exception to the custom.js rule above.
+# « docs/mdm-commands.yml: auto-approvers (mikermcneil, noahtalerman) are configured in website/config/custom.js (githubRepoMaintainersByPath).
+#   This entry intentionally has no owners, so no one is a required reviewer and /docs above doesn't apply.
+/docs/mdm-commands.yml
+/docs/solutions/dex-dashboards                         @allenhouchins # « Required review for the DEX dashboard scripts, which customers run with their Fleet API token. An exception to the custom.js rule above.
 # « Configuration and REST API docs: no required reviewer, so anyone at Fleet can approve.
 #   noahtalerman (interim API design DRI) is auto-requested for review via githubRepoDRIByPath in website/config/custom.js.
 /docs/Configuration
