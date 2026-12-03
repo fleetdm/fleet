@@ -389,6 +389,6 @@ Quit and reopen Cursor, then check that `~/.cursor/policy.json` is valid JSON an
 <meta name="articleTitle" value="Manage Cursor settings with Fleet">
 <meta name="authorFullName" value="Kitzy">
 <meta name="authorGitHubUsername" value="kitzy">
-<meta name="publishedOn" value="2026-11-23">
+<meta name="publishedOn" value="YYYY-MM-DD">
 <meta name="category" value="guides">
 <meta name="description" value="Deploy Cursor policies and an MCP allowlist hook with Fleet, keep hosts in line, and review the extensions and MCP servers users run.">
