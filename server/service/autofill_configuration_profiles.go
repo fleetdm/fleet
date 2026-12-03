@@ -595,6 +595,10 @@ func autofillCheckError(ctx context.Context, err error) error {
 	if errors.As(cause, &invalid) && len(invalid.Invalid()) > 0 {
 		reason = invalid.Invalid()[0]["reason"]
 	}
+	// The checks are the upload's, but nothing has been added yet.
+	for _, uploadPrefix := range []string{"Couldn't add profile. ", "Couldn't add. "} {
+		reason = strings.TrimPrefix(reason, uploadPrefix)
+	}
 	return ctxerr.Wrap(ctx, &fleet.AutofillConfigProfileError{
 		Message: fleet.AutofillConfigProfileContentErrorMessage,
 		Field:   "natural_language_instructions",
