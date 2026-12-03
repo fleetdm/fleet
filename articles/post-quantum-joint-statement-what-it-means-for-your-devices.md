@@ -84,11 +84,15 @@ WHERE key_algorithm LIKE '%rsa%' OR key_algorithm LIKE '%ec%';
 
 The [`user_ssh_keys`](https://fleetdm.com/tables/user_ssh_keys) and [`sshd_config`](https://fleetdm.com/tables/sshd_config) tables cover SSH keys and server key exchange settings. Software and OS inventory shows which hosts are behind on the versions above. Turn those checks into policies, and readiness becomes a number you track every day instead of a spreadsheet you build once.
 
+For the full set of reports, ready to save in the Fleet UI or with GitOps, see [Inventory quantum-vulnerable cryptography with Fleet](https://fleetdm.com/guides/inventory-quantum-vulnerable-cryptography-with-fleet).
+
 ## The clock started this week
 
 Nothing broke on December 2. What changed is that governments and the companies running much of the internet now agree the migration can't wait for a quantum computer to show up. The organizations that handle this well will be the ones that already know where their keys live and can roll out a change to every device in days, not quarters.
 
 ## See it live
+
+Start with the guide to [inventory quantum-vulnerable cryptography with Fleet](https://fleetdm.com/guides/inventory-quantum-vulnerable-cryptography-with-fleet).
 
 - **Get a demo** of Fleet: [fleetdm.com/contact](https://fleetdm.com/contact)
 - **Browse Fleet's policy library**: [fleetdm.com/policies](https://fleetdm.com/policies)
