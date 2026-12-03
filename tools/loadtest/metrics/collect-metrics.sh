@@ -30,7 +30,9 @@
 # window can still be collected while CloudWatch keeps the data.
 #
 # Exit status: 0 when every threshold passes, 2 when any fails (the verdict says which),
-# 1 on usage or discovery errors.
+# 1 on usage or discovery errors. Warnings (Fleet server errors at 200 or more per 4 hours,
+# long cron jobs) are listed but never fail the run. Deadlocks fail at 5 or more per hour.
+# Thresholds are calibrated on lt2-longrunning-10k (README, "Verdict and outages").
 #
 # Required: aws cli v2, jq
 
@@ -1189,7 +1191,12 @@ if [[ -n "$RDS_WRITER_INSTANCE" ]]; then
     --argjson riops "$rds_w_riops" \
     --argjson wiops "$rds_w_wiops" \
     --argjson deadlocks "$rds_w_deadlocks" \
-    '{instance: "writer", cpu_utilization: $cpu, database_connections: $conns, read_iops: $riops, write_iops: $wiops, deadlocks: $deadlocks}')
+    --argjson hours "$(awk -v s="$INTERVAL_SECONDS" 'BEGIN { print s / 3600 }')" \
+    '{instance: "writer", cpu_utilization: $cpu, database_connections: $conns, read_iops: $riops, write_iops: $wiops,
+      deadlocks: $deadlocks,
+      # CloudWatch reports Deadlocks as a per-second rate each minute, so the count is Sum x 60.
+      deadlocks_count: (if $deadlocks.Sum != null then ($deadlocks.Sum * 60 | round) else null end),
+      deadlocks_per_hour: (if $deadlocks.Sum != null then ($deadlocks.Sum * 60 / $hours * 100 | round / 100) else null end)}')
 fi
 
 # ---------------------------------------------------------------------------
@@ -1783,8 +1790,10 @@ if [[ -n "$FLEET_LOG_GROUP" ]]; then
       LOGS_ERRORS=$(jq -n \
         --argjson total "$logs_total" \
         --argjson samples "$logs_samples" \
+        --argjson hours "$(awk -v s="$INTERVAL_SECONDS" 'BEGIN { print s / 3600 }')" \
         '{
           error_count: $total,
+          errors_per_4h: ($total / $hours * 4 | round),
           sample_messages: $samples
         }')
       echo "  CloudWatch Logs: Found $logs_total errors"
@@ -2756,6 +2765,7 @@ echo "Done! Metrics written to: $OUTPUT"
 # Markdown synopsis file — same name as JSON but .md extension
 MD_OUTPUT="${OUTPUT%.json}.md"
 ALERTS_FILE=$(mktemp)
+WARNS_FILE=$(mktemp)
 
 # Start building synopsis (goes to both stdout and markdown file)
 {
@@ -2838,7 +2848,7 @@ fi
 if jq -e '.rds_writer.cpu_utilization' "$OUTPUT" >/dev/null 2>&1; then
   rds_w_cpu_avg=$(jq -r '.rds_writer.cpu_utilization.Average // "N/A"' "$OUTPUT")
   rds_w_conns_avg=$(jq -r '.rds_writer.database_connections.Average // "N/A"' "$OUTPUT")
-  rds_w_deadlocks=$(jq -r '.rds_writer.deadlocks.Sum // "N/A"' "$OUTPUT")
+  rds_w_deadlocks=$(jq -r 'if .rds_writer.deadlocks_count != null then "\(.rds_writer.deadlocks_count) (\(.rds_writer.deadlocks_per_hour)/h)" else "N/A" end' "$OUTPUT")
   printf "RDS Writer:    CPU=%s%%  Connections=%s  Deadlocks=%s\n" "$rds_w_cpu_avg" "$rds_w_conns_avg" "$rds_w_deadlocks"
 fi
 
@@ -2892,7 +2902,7 @@ fi
 if jq -e '.fleet_server_errors.error_count' "$OUTPUT" >/dev/null 2>&1; then
   err_count=$(jq -r '.fleet_server_errors.error_count // "N/A"' "$OUTPUT")
   err_samples=$(jq -r '.fleet_server_errors.sample_messages // [] | length' "$OUTPUT")
-  printf "Fleet Errors:  Count=%s\n" "$err_count"
+  printf "Fleet Errors:  Count=%s (%s per 4 h)\n" "$err_count" "$(jq -r '.fleet_server_errors.errors_per_4h // "N/A"' "$OUTPUT")"
   # Show a few sample messages inline so the synopsis is actionable without
   # opening the JSON (which holds up to 10 full samples). Structured (JSON)
   # log lines are summarized to timestamp + endpoint + error detail; anything
@@ -3042,7 +3052,7 @@ echo '```'
 #   Fleet Server Memory       < 80% avg
 #   RDS Writer CPU            < 80% avg
 #   RDS Reader CPU            < 90% avg
-#   RDS Writer Deadlocks      == 0
+#   RDS Writer deadlocks      < 5 per hour (lt2's normal: 0-1 an hour)
 #   Redis CPU                 < 80% avg
 #   Redis Memory              < 70% avg
 #   Loadtest CPU              < 90% avg
@@ -3056,7 +3066,7 @@ echo '```'
 #   apns-mock Redis CPU       < 80% avg
 #   apns-mock Redis Memory    < 70% avg
 #   apns-mock Redis Evictions  == 0
-#   Fleet Server Errors       == 0
+#   Fleet server errors       < 200 per 4 hours: a WARN, never part of the verdict
 #   apns-mock Errors          == 0
 #   IOPS Utilization          < 80% avg
 #   Container Abnormal Stops   == 0 (loadtest and fleet server, separately)
@@ -3119,7 +3129,8 @@ check_threshold "Fleet Server CPU avg"     '.fleet_server.cpu_utilization.Averag
 check_threshold "Fleet Server Memory avg"  '.fleet_server.memory_utilization.Average'     lt 80
 check_threshold "RDS Writer CPU avg"       '.rds_writer.cpu_utilization.Average'          lt 80
 check_threshold "RDS Writer CPU max"       '.rds_writer.cpu_utilization.Maximum'          lt 95
-check_threshold "RDS Writer Deadlocks"     '.rds_writer.deadlocks.Sum'                   eq 0
+# lt2 over 7 days (incidents left out): 0 deadlocks in 148 of 159 hours, 1 in the rest.
+check_threshold "RDS Writer deadlocks per hour" '.rds_writer.deadlocks_per_hour'          lt 5
 # Provisional: calibrate on the next load test with Performance Insights.
 check_threshold "RDS Writer longest row-lock stall (s)" '.rds_writer_extended.row_lock_waits.longest_stall_seconds' lt 30
 # InnoDB gives up on a lock wait after 50 s (innodb_lock_wait_timeout).
@@ -3156,7 +3167,6 @@ for reader_label in $(jq -r '.rds_readers[].instance // empty' "$OUTPUT" 2>/dev/
     ".rds_readers_extended[] | select(.instance==\"$reader_label\") | .iops_utilization.utilization_pct" lt 80
 done
 
-check_threshold "Fleet Server Errors"      '.fleet_server_errors.error_count' eq 0
 check_threshold "apns-mock Errors"         '.apns_mock_errors.error_count' eq 0
 check_threshold "IOPS Utilization"         '.rds_writer_extended.iops_utilization.utilization_pct' lt 80
 check_threshold "Container Abnormal Stops"  '.container_health.abnormal_stops' eq 0
@@ -3204,7 +3214,23 @@ done
 # Cron: a job over 10 minutes in a schedule that runs hourly or more often
 # (unfinished_s counts: a job still running at the window end). Whole runs are
 # checked only for schedules without per-job data (no debug logging).
-CRON_WARN_COUNT=0
+WARN_COUNT=0
+warn() {
+  printf "  ⚠️  WARN: %s\n" "$1"
+  WARN_COUNT=$((WARN_COUNT + 1))
+  jq -n --arg w "$1" '$w' >> "$WARNS_FILE"
+}
+
+# Fleet server errors warn, but never fail the run: they depend on the crons and the workload.
+# lt2 over 7 days, incidents and its Redis pool bursts left out: at most 183 per 4 hours, a
+# median of 4. A live query to every host there logs 1,000-6,600 Redis pool errors in a minute
+# (fleetdm/fleet#56357), so a window with one of those always warns.
+FLEET_ERRORS_WARN_PER_4H=200
+errs_4h=$(jq -r '.fleet_server_errors.errors_per_4h // empty' "$OUTPUT")
+if [[ -n "$errs_4h" ]] && awk -v v="$errs_4h" -v t="$FLEET_ERRORS_WARN_PER_4H" 'BEGIN { exit !(v >= t) }'; then
+  warn "Fleet server errors = $errs_4h per 4 h (expected < $FLEET_ERRORS_WARN_PER_4H; top messages under Fleet Errors above)"
+fi
+
 cron_warns=$(jq -r "$JQ_FMT_DUR"'
   def eff: [.max_s, .unfinished_s] | map(. // 0) | max;
   def took: (eff | fmt_d) + (if (.unfinished_s // 0) > (.max_s // 0) then "+ (still running at window end)" else "" end);
@@ -3223,18 +3249,17 @@ cron_warns=$(jq -r "$JQ_FMT_DUR"'
 }
 while IFS= read -r cron_warn; do
   [[ -z "$cron_warn" ]] && continue
-  printf "  ⚠️  WARN: %s\n" "$cron_warn"
-  CRON_WARN_COUNT=$((CRON_WARN_COUNT + 1))
+  warn "$cron_warn"
 done <<< "$cron_warns"
 
-if [[ $ALERT_COUNT -eq 0 && $CRON_WARN_COUNT -eq 0 ]]; then
+if [[ $ALERT_COUNT -eq 0 && $WARN_COUNT -eq 0 ]]; then
   echo "  ✅ All metrics within expected thresholds"
-elif [[ $CRON_WARN_COUNT -eq 0 ]]; then
+elif [[ $WARN_COUNT -eq 0 ]]; then
   echo ""
   printf "  ⚠ %d alert(s) detected\n" "$ALERT_COUNT"
 else
   echo ""
-  printf "  ⚠ %d alert(s), %d warning(s) detected\n" "$ALERT_COUNT" "$CRON_WARN_COUNT"
+  printf "  ⚠ %d alert(s), %d warning(s) detected\n" "$ALERT_COUNT" "$WARN_COUNT"
 fi
 echo '```'
 echo ""
@@ -3247,6 +3272,12 @@ else
   echo ""
   jq -r -s '.[] | "- \(.check) = \(.value)"' "$ALERTS_FILE"
 fi
+if [[ $WARN_COUNT -gt 0 ]]; then
+  echo ""
+  echo "Warnings (not part of the verdict):"
+  echo ""
+  jq -r -s '.[] | "- " + .' "$WARNS_FILE"
+fi
 if [[ "$ECS_LIVE" == false ]]; then
   echo ""
   echo "_Collected after teardown: stopped tasks, service events and task uptime come only from the live ECS API, so they aren't checked._"
@@ -3255,9 +3286,11 @@ fi
 
 # The threshold checks ran in the pipeline's subshell, so the verdict comes back from the file.
 VERDICT_ALERTS=$(jq -s '.' "$ALERTS_FILE")
-rm -f "$ALERTS_FILE"
-jq --argjson alerts "$VERDICT_ALERTS" --argjson live "$ECS_LIVE" \
-  '. + {verdict: {result: (if ($alerts | length) == 0 then "pass" else "fail" end), failed_checks: $alerts, ecs_api: $live}}' \
+VERDICT_WARNS=$(jq -s '.' "$WARNS_FILE")
+rm -f "$ALERTS_FILE" "$WARNS_FILE"
+jq --argjson alerts "$VERDICT_ALERTS" --argjson warns "$VERDICT_WARNS" --argjson live "$ECS_LIVE" \
+  '. + {verdict: {result: (if ($alerts | length) == 0 then "pass" else "fail" end), failed_checks: $alerts,
+    warnings: $warns, ecs_api: $live}}' \
   "$OUTPUT" > "$OUTPUT.tmp" && mv "$OUTPUT.tmp" "$OUTPUT"
 
 echo ""

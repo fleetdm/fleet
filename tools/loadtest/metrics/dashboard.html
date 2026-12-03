@@ -180,6 +180,9 @@
  * abs: absolute "should stay below" threshold, drawn on the chart
  * floor: min absolute |change| before grading applies (noise floor)
  * rate: divide by the run's interval hours (window-length-dependent sums)
+ * scale: multiply the value first (e.g. 60 turns CloudWatch's per-second deadlock Sum into a count,
+ *        4 with rate makes a per-4-hours rate)
+ * warnOnly: a warning metric — its grade never goes past "warn"
  * dir: 'invert' (decrease is bad) | 'info' (context only, never graded)
  * zero: going 0 -> non-zero is always an alert
  * lb: path of a lower bound (cron unfinished_s) used instead when it is larger
@@ -222,7 +225,7 @@ const REGISTRY = [
   { group: 'RDS Writer', name: 'Writer Connections', path: 'rds_writer.database_connections.Average', unit: '', warn: 50, alert: 100, floor: 50 },
   { group: 'RDS Writer', name: 'Writer Read IOPS', path: 'rds_writer.read_iops.Average', unit: '', warn: 50, alert: 100, floor: 200 },
   { group: 'RDS Writer', name: 'Writer Write IOPS', path: 'rds_writer.write_iops.Average', unit: '', warn: 20, alert: 40, floor: 300 },
-  { group: 'RDS Writer', name: 'Deadlocks', path: 'rds_writer.deadlocks.Sum', unit: '', zero: true },
+  { group: 'RDS Writer', name: 'Deadlocks/h', path: 'rds_writer.deadlocks.Sum', scale: 60, rate: true, unit: '', warn: 50, alert: 100, abs: 5, floor: 1 },
   { group: 'RDS Writer', name: 'Cache Hit Ratio', path: 'rds_writer_extended.buffer_cache_hit_ratio.Average', unit: '%', warn: 1, alert: 3, dir: 'invert', floor: 0.5 },
   { group: 'RDS Writer', name: 'Freeable Memory', path: 'rds_writer_extended.freeable_memory.Average', unit: 'bytes', warn: 15, alert: 30, dir: 'invert', floor: 1073741824 },
   { group: 'RDS Writer', name: 'Select Latency', path: 'rds_writer_extended.select_latency.Average', unit: 'ms', warn: 50, alert: 100, floor: 2 },
@@ -264,7 +267,7 @@ const REGISTRY = [
   { group: 'ALB', name: 'New Conns/h', path: 'alb.new_connections.Sum', unit: '', warn: 50, alert: 100, floor: 1000, rate: true },
   { group: 'ALB', name: 'Traffic/h', path: 'alb.processed_bytes.Sum', unit: 'bytes', dir: 'info', rate: true },
 
-  { group: 'Errors & Restarts', name: 'Fleet Errors/h', path: 'fleet_server_errors.error_count', unit: '', zero: true, rate: true },
+  { group: 'Errors & Restarts', name: 'Fleet Errors/4h (warning)', path: 'fleet_server_errors.error_count', scale: 4, rate: true, unit: '', warn: 50, alert: 100, abs: 200, floor: 50, warnOnly: true },
   { group: 'Errors & Restarts', name: 'Context Canceled/h', path: 'context_canceled.total', unit: '', warn: 50, alert: 100, floor: 60, rate: true },
   { group: 'Errors & Restarts', name: 'Container Stops', path: 'container_health.abnormal_stops', unit: '', zero: true },
   { group: 'Errors & Restarts', name: 'Fleet Container Stops', path: 'container_health.fleet_abnormal_stops', unit: '', zero: true },
@@ -392,6 +395,7 @@ function buildSeries(metric) {
       let lowerBound = false;
       const lbVal = metric.lb ? getPath(r.data, metric.lb) : null;
       if (lbVal != null && (value == null || lbVal > value)) { value = lbVal; lowerBound = true; }
+      if (value != null && metric.scale) value = value * metric.scale;
       if (value != null && metric.rate) value = value / r.hours;
       const cov = covP ? getPath(r.data, covP) : null;
       return { run: r, value, lowCov: cov != null && cov < 0.75, lowerBound, partial: isCron && cronPartial(r.data) };
@@ -420,6 +424,7 @@ function grade(metric, series) {
     if (g.status === 'ok') g.status = 'na';
   }
   if ((prev.partial || last.partial) && ['ok', 'warn', 'alert'].includes(g.status)) g.status = 'na';
+  if (metric.warnOnly && g.status === 'alert') g.status = 'warn';
   return g;
 }
 
@@ -693,7 +698,7 @@ function renderDetail() {
   $('#detail-title').textContent = (m.group ? m.group + ' · ' : '') + m.name;
   const bits = [];
   if (m.rate) bits.push('normalized per hour of each run’s window');
-  if (m.abs != null) bits.push('expected < ' + fmtVal(m.abs, m.unit));
+  if (m.abs != null) bits.push((m.warnOnly ? 'warning at ' : 'expected < ') + fmtVal(m.abs, m.unit));
   if (m.zero) bits.push('expected 0');
   if (m.dir === 'invert') bits.push('lower is worse');
   if (m.dir === 'info') bits.push('context metric — not graded');
@@ -728,7 +733,7 @@ function renderDetail() {
   // abs threshold
   if (m.abs != null && m.abs <= dMax) {
     svg += '<line class="thresh" x1="' + L + '" x2="' + (W - R) + '" y1="' + ys(m.abs) + '" y2="' + ys(m.abs) + '"/>';
-    svg += '<text class="thresh-label" x="' + (W - R) + '" y="' + (ys(m.abs) - 5) + '" text-anchor="end">threshold ' + fmtVal(m.abs, m.unit) + '</text>';
+    svg += '<text class="thresh-label" x="' + (W - R) + '" y="' + (ys(m.abs) - 5) + '" text-anchor="end">' + (m.warnOnly ? 'warning ' : 'threshold ') + fmtVal(m.abs, m.unit) + '</text>';
   }
   // x labels — thin out when there are many runs so they stay readable
   const stride = Math.max(1, Math.ceil(series.length / 16));

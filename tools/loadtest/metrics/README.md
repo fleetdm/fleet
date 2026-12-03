@@ -137,6 +137,22 @@ catch outages that averages and error logs miss (an OOM kill logs no error):
   tasks after about an hour, so only a run that ends near "now" sees them; for older windows,
   "tasks below desired" is what shows a crash loop.
 - **Installer re-downloads.** See [Software installer egress](#software-installer-egress).
+- **Deadlocks per hour.** `rds_writer.deadlocks_per_hour` (and `deadlocks_count`; CloudWatch
+  reports deadlocks as a per-second rate each minute, so the count is the Sum times 60). The run
+  fails at 5 or more an hour. Calibrated on lt2-longrunning-10k over 7 days with its incidents
+  left out: no deadlock in 148 of 159 hours and one in the rest. 5 keeps a single deadlock in a
+  15-minute window (4 an hour) passing.
+
+**Warnings** are listed in the synopsis and in `verdict.warnings`, but never fail the run:
+
+- **Fleet server errors per 4 hours** (`fleet_server_errors.errors_per_4h`) warn at 200 or more.
+  Errors follow the crons and the workload, so they don't fail the run. On lt2 over 7 days, with
+  its incidents left out, a normal 4 hours had at most 183 errors (median 4). That leaves out the
+  minutes when a live query to every host exhausts Fleet's Redis pool, which log 1,000–6,600
+  errors each (fleetdm/fleet#56357): a window with one of those warns. The synopsis still lists the
+  latest error messages.
+- **Cron jobs** over 10 minutes in a schedule that runs hourly or more often (see
+  [Cron timings](#cron-timings)).
 
 `context_canceled` counts Fleet's "context canceled" log lines per endpoint, with IDs collapsed
 and tokens redacted. They're the server side of a client giving up, so the top endpoints are

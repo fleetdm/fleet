@@ -186,7 +186,8 @@ echo ""
 #   - alert_pct:      percentage change (delta) that triggers a 🔴 alert
 #   - zero_alert:     "true" if going from 0 to non-zero is always an alert
 #   - abs_op:         absolute threshold operator: "lt" (value must be < threshold),
-#                     "eq" (value must equal threshold), or "" for none
+#                     "eq" (value must equal threshold), "warn" (like lt, but only a
+#                     warning, and the change is graded WARN at most), or "" for none
 #   - abs_threshold:  the absolute threshold value. Each individual column value
 #                     is checked against this — a 🔴 appears inline next to any
 #                     value that violates. Delta/Status only reflects relative change.
@@ -227,7 +228,8 @@ RDS_WRITER_DEFS=(
   # Historically very stable (≤4% release-over-release) and proportional to
   # workload volume, so graded tighter than the other IOPS metrics.
   ".rds_writer.write_iops.Average|RDS Writer Write IOPS||20|40|false||||300"
-  ".rds_writer.deadlocks.Sum|RDS Deadlocks||0|0|true|eq|0||"
+  # Deadlocks per hour: CloudWatch's per-second Sum x 60 is the count. collect-metrics.sh fails at 5/h.
+  "(.rds_writer.deadlocks.Sum // empty) * 60|RDS Deadlocks/h||50|100|false|lt|5|rate|1"
 )
 
 REDIS_DEFS=(
@@ -331,7 +333,8 @@ REDIS_EXT_DEFS=(
 
 # Other
 OTHER_DEFS=(
-  ".fleet_server_errors.error_count|Fleet Errors/h||0|0|true|eq|0|rate|"
+  # Errors per 4 hours, a warning only (they follow the crons and the workload).
+  "(.fleet_server_errors.error_count // empty) * 4|Fleet Errors/4h||50|100|false|warn|200|rate|50"
   ".context_canceled.total|Context Canceled/h||50|100|false|||rate|60"
   ".apns_mock_errors.error_count|apns-mock Errors||0|0|true|eq|0||"
   ".container_health.abnormal_stops|Container Stops||0|0|true|eq|0||"
@@ -489,8 +492,11 @@ check_abs_threshold() {
     lt) violated=$(awk -v v="$val" -v t="$threshold" 'BEGIN { print (v >= t) ? "true" : "false" }') ;;
     eq) violated=$(awk -v v="$val" -v t="$threshold" 'BEGIN { print (v != t) ? "true" : "false" }') ;;
     gt) violated=$(awk -v v="$val" -v t="$threshold" 'BEGIN { print (v > t) ? "true" : "false" }') ;;
+    warn) violated=$(awk -v v="$val" -v t="$threshold" 'BEGIN { print (v >= t) ? "true" : "false" }') ;;
   esac
-  if [[ "$violated" == "true" ]]; then
+  if [[ "$violated" == "true" && "$op" == "warn" ]]; then
+    echo " ⚠️"
+  elif [[ "$violated" == "true" ]]; then
     echo " 🔴"
   else
     echo ""
@@ -595,7 +601,11 @@ compare_metric_set() {
       abs_icon=$(check_abs_threshold "$val" "$abs_op" "$abs_threshold")
       if [[ -n "$abs_icon" ]]; then
         row+=$(printf "  %9s%s" "$display" "$abs_icon")
-        log_alert 1 "$name" "$display in $ws_name (threshold: ${abs_op} ${abs_threshold})"
+        if [[ "$abs_op" == "warn" ]]; then
+          log_alert 2 "$name" "$display in $ws_name (warning at ${abs_threshold})"
+        else
+          log_alert 1 "$name" "$display in $ws_name (threshold: ${abs_op} ${abs_threshold})"
+        fi
       else
         row+=$(printf "  %12s" "$display")
       fi
@@ -628,6 +638,8 @@ compare_metric_set() {
     else
       icon=$(status_icon "$change" "$warn" "$alert" "$zero_alert" "$prev_val" "$last_val" "$direction")
     fi
+    # Warning-only metrics never grade past WARN.
+    [[ "$abs_op" == "warn" && "$icon" == *ALERT* ]] && icon="  WARN"
     row+="$icon"
 
     case "$icon" in
