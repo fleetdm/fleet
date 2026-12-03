@@ -63,6 +63,10 @@ var alwaysBlockedCIDRs = parseCIDRs([]string{
 	"0.0.0.0/8",      // "this" network (RFC 1122); 0.0.0.0 itself routes to loopback
 	"127.0.0.0/8",    // loopback
 	"169.254.0.0/16", // link-local (includes cloud IMDS at 169.254.169.254)
+	// Cloud metadata addresses outside link-local. Their enclosing ranges
+	// (100.64.0.0/10, fc00::/7) are only in the private tier.
+	"100.100.100.200/32", // Alibaba Cloud metadata
+	"fd00:ec2::254/128",  // AWS IMDS over IPv6
 	// Covers the unspecified address (::), IPv6 loopback (::1) and the
 	// deprecated IPv4-compatible form (::a.b.c.d, e.g. ::127.0.0.1).
 	"::/96",

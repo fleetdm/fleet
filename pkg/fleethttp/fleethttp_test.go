@@ -160,6 +160,11 @@ func TestAlwaysBlockedIPs(t *testing.T) {
 		{"8.8.8.8", false},     // public
 		{"10.0.0.1", false},    // RFC 1918 -- not in always-blocked
 		{"192.168.1.1", false}, // RFC 1918 -- not in always-blocked
+
+		{"100.100.100.200", true},  // Alibaba Cloud metadata
+		{"fd00:ec2::254", true},    // AWS IMDS over IPv6
+		{"100.100.100.201", false}, // shared address space -- private tier only
+		{"fd00:ec2::253", false},   // IPv6 unique local -- private tier only
 	}
 	for _, c := range cases {
 		t.Run(c.ip, func(t *testing.T) {
@@ -274,6 +279,16 @@ func TestPrivateNetworkBlockingDialContext(t *testing.T) {
 		client := NewClient(WithTimeout(5 * time.Second))
 		_, err := client.Get(ts.URL)
 		require.ErrorIs(t, err, ErrPrivateNetworkBlocked)
+	})
+
+	t.Run("cloud metadata addresses blocked regardless of private network flag", func(t *testing.T) {
+		for _, target := range []string{"http://100.100.100.200/", "http://[fd00:ec2::254]/"} {
+			for _, mode := range []NetworkBlockingMode{BlockingFull, BlockingPrivateAllowed} {
+				setBlockingMode(t, mode)
+				_, err := NewClient(WithTimeout(3 * time.Second)).Get(target)
+				require.ErrorIs(t, err, ErrPrivateNetworkBlocked, "%s in mode %v", target, mode)
+			}
+		}
 	})
 
 	t.Run("unspecified address cannot reach a loopback-only service", func(t *testing.T) {

@@ -1,0 +1,1 @@
+- Integration URLs pointing at the AWS IPv6 and Alibaba Cloud instance metadata addresses are now blocked even when private network integrations are allowed.
