@@ -101,6 +101,7 @@ go.mod @fleetdm/go
 # (see website/config/custom.js for DRIs of other paths not listed here)
 ##############################################################################################
 /docs                                                   @noahtalerman
+/docs/queries.yml                                       @rachaelshaw @noahtalerman
 # « docs/solutions: DRI (ddribeiro) is configured in website/config/custom.js (githubRepoDRIByPath), not here.
 #   This entry intentionally has no owners, so no one is a required reviewer and /docs above doesn't apply.
 /docs/solutions
