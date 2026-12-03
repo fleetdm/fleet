@@ -183,6 +183,8 @@
  * scale: multiply the value first (e.g. 60 turns CloudWatch's per-second deadlock Sum into a count,
  *        4 with rate makes a per-4-hours rate)
  * warnOnly: a warning metric — its grade never goes past "warn"
+ * check: collect-metrics.sh check id; when the newest run lists it under verdict.known_failures
+ *        (an open fleetdm/fleet issue covers the failure), the card says "known #N" instead
  * dir: 'invert' (decrease is bad) | 'info' (context only, never graded)
  * zero: going 0 -> non-zero is always an alert
  * lb: path of a lower bound (cron unfinished_s) used instead when it is larger
@@ -193,7 +195,7 @@ const REGISTRY = [
   { group: 'Fleet Server', name: 'Fleet Memory', path: 'fleet_server.memory_utilization.Average', unit: '%', warn: 15, alert: 30, abs: 80, floor: 5 },
   { group: 'Fleet Server', name: 'Fleet CPU (hottest task)', path: 'fleet_server.per_task.cpu.max_pct', unit: '%', warn: 20, alert: 40, abs: 95, floor: 5 },
   { group: 'Fleet Server', name: 'Fleet Memory (hottest task)', path: 'fleet_server.per_task.memory.max_pct', unit: '%', warn: 20, alert: 40, abs: 90, floor: 5 },
-  { group: 'Fleet Server', name: 'Fleet Tasks Below Desired', path: 'fleet_server.task_availability.below_desired_minutes', unit: 'min', zero: true },
+  { group: 'Fleet Server', name: 'Fleet Tasks Below Desired', path: 'fleet_server.task_availability.below_desired_minutes', unit: 'min', zero: true, check: 'fleet_tasks_below_desired' },
   { group: 'Fleet Server', name: 'Fleet Containers', path: 'fleet_server.task_counts.runningCount', unit: '', dir: 'info' },
 
   { group: 'Loadtest', name: 'Loadtest CPU', path: 'loadtest_containers.cpu_utilization.Average', unit: '%', warn: 20, alert: 40, abs: 90, floor: 5 },
@@ -225,7 +227,7 @@ const REGISTRY = [
   { group: 'RDS Writer', name: 'Writer Connections', path: 'rds_writer.database_connections.Average', unit: '', warn: 50, alert: 100, floor: 50 },
   { group: 'RDS Writer', name: 'Writer Read IOPS', path: 'rds_writer.read_iops.Average', unit: '', warn: 50, alert: 100, floor: 200 },
   { group: 'RDS Writer', name: 'Writer Write IOPS', path: 'rds_writer.write_iops.Average', unit: '', warn: 20, alert: 40, floor: 300 },
-  { group: 'RDS Writer', name: 'Deadlocks/h', path: 'rds_writer.deadlocks.Sum', scale: 60, rate: true, unit: '', warn: 50, alert: 100, abs: 5, floor: 1 },
+  { group: 'RDS Writer', name: 'Deadlocks/h', path: 'rds_writer.deadlocks.Sum', scale: 60, rate: true, unit: '', warn: 50, alert: 100, abs: 5, floor: 1, check: 'deadlocks' },
   { group: 'RDS Writer', name: 'Cache Hit Ratio', path: 'rds_writer_extended.buffer_cache_hit_ratio.Average', unit: '%', warn: 1, alert: 3, dir: 'invert', floor: 0.5 },
   { group: 'RDS Writer', name: 'Freeable Memory', path: 'rds_writer_extended.freeable_memory.Average', unit: 'bytes', warn: 15, alert: 30, dir: 'invert', floor: 1073741824 },
   { group: 'RDS Writer', name: 'Select Latency', path: 'rds_writer_extended.select_latency.Average', unit: 'ms', warn: 50, alert: 100, floor: 2 },
@@ -234,11 +236,11 @@ const REGISTRY = [
   { group: 'RDS Writer', name: 'Active Sessions', path: 'rds_writer_extended.threads_running.average', unit: '', warn: 25, alert: 50, floor: 2 },
   { group: 'RDS Writer', name: 'IOPS Utilization', path: 'rds_writer_extended.iops_utilization.utilization_pct', unit: '%', warn: 15, alert: 30, abs: 80, floor: 5 },
   { group: 'RDS Writer', name: 'Row-lock Waits (peak)', path: 'rds_writer_extended.row_lock_waits.peak_sessions', unit: '', warn: 50, alert: 100, floor: 5 },
-  { group: 'RDS Writer', name: 'Row-lock Stall (longest)', path: 'rds_writer_extended.row_lock_waits.longest_stall_seconds', unit: 's', warn: 50, alert: 100, abs: 30, floor: 5, zero: true },
-  { group: 'RDS Writer', name: 'Row-lock Wait (longest)', path: 'rds_writer_extended.row_lock_waits.longest_wait_seconds', unit: 's', warn: 50, alert: 100, abs: 30, floor: 5 },
+  { group: 'RDS Writer', name: 'Row-lock Stall (longest)', path: 'rds_writer_extended.row_lock_waits.longest_stall_seconds', unit: 's', warn: 50, alert: 100, abs: 30, floor: 5, zero: true, check: 'row_lock_stall' },
+  { group: 'RDS Writer', name: 'Row-lock Wait (longest)', path: 'rds_writer_extended.row_lock_waits.longest_wait_seconds', unit: 's', warn: 50, alert: 100, abs: 30, floor: 5, check: 'row_lock_wait' },
 
   { group: 'RDS Readers', name: 'Replica Lag', path: 'rds_readers_extended.0.aurora_replica_lag.Average', unit: 'ms', warn: 50, alert: 100, floor: 5 },
-  { group: 'RDS Readers', name: 'Replica Lag (max)', path: 'rds_readers_extended.0.aurora_replica_lag.Maximum', unit: 'ms', warn: 50, alert: 100, abs: 1000, floor: 50 },
+  { group: 'RDS Readers', name: 'Replica Lag (max)', path: 'rds_readers_extended.0.aurora_replica_lag.Maximum', unit: 'ms', warn: 50, alert: 100, abs: 1000, floor: 50, check: 'replica_lag' },
   { group: 'RDS Readers', name: 'Reader Cache Hit Ratio', path: 'rds_readers_extended.0.buffer_cache_hit_ratio.Average', unit: '%', warn: 1, alert: 3, dir: 'invert', floor: 0.5 },
   { group: 'RDS Readers', name: 'Reader IOPS Utilization', path: 'rds_readers_extended.0.iops_utilization.utilization_pct', unit: '%', warn: 15, alert: 30, abs: 80, floor: 5 },
   { group: 'RDS Readers', name: 'Reader 1 CPU', path: 'rds_readers.0.cpu_utilization.Average', unit: '%', warn: 15, alert: 30, abs: 90, floor: 5 },
@@ -259,7 +261,7 @@ const REGISTRY = [
   { group: 'ALB', name: 'Target 5xx/h', path: 'alb.http_5xx_count.Sum', unit: '', zero: true, rate: true },
   { group: 'ALB', name: 'ELB 5xx/h', path: 'alb.http_elb_5xx_count.Sum', unit: '', zero: true, rate: true },
   { group: 'ALB', name: '5xx/h (total)', path: 'alb.http_5xx_per_hour', unit: '', warn: 50, alert: 100, abs: 60, zero: true },
-  { group: 'ALB', name: '5xx/h (all load balancers)', path: 'alb.http_5xx_per_hour_all', unit: '', warn: 50, alert: 100, abs: 60, zero: true },
+  { group: 'ALB', name: '5xx/h (all load balancers)', path: 'alb.http_5xx_per_hour_all', unit: '', warn: 50, alert: 100, abs: 60, zero: true, check: 'alb_5xx' },
   { group: 'ALB', name: 'Requests/h', path: 'alb.request_count.Sum', unit: '', dir: 'info', rate: true },
   { group: 'ALB', name: 'Rejected Conns', path: 'alb.rejected_connections.Sum', unit: '', zero: true },
   { group: 'ALB', name: 'ELB 4xx/h (incl. 460)', path: 'alb.http_elb_4xx_count.Sum', unit: '', warn: 50, alert: 100, floor: 100, rate: true },
@@ -267,7 +269,7 @@ const REGISTRY = [
   { group: 'ALB', name: 'New Conns/h', path: 'alb.new_connections.Sum', unit: '', warn: 50, alert: 100, floor: 1000, rate: true },
   { group: 'ALB', name: 'Traffic/h', path: 'alb.processed_bytes.Sum', unit: 'bytes', dir: 'info', rate: true },
 
-  { group: 'Errors & Restarts', name: 'Fleet Errors/4h', path: 'fleet_server_errors.error_count', scale: 4, rate: true, unit: '', warn: 50, alert: 100, abs: 1000, floor: 50 },
+  { group: 'Errors & Restarts', name: 'Fleet Errors/4h', path: 'fleet_server_errors.error_count', scale: 4, rate: true, unit: '', warn: 50, alert: 100, abs: 1000, floor: 50, check: 'fleet_errors' },
   { group: 'Errors & Restarts', name: 'Context Canceled/h', path: 'context_canceled.total', unit: '', warn: 50, alert: 100, floor: 60, rate: true },
   { group: 'Errors & Restarts', name: 'Container Stops', path: 'container_health.abnormal_stops', unit: '', zero: true },
   { group: 'Errors & Restarts', name: 'Fleet Container Stops', path: 'container_health.fleet_abnormal_stops', unit: '', zero: true },
@@ -398,7 +400,10 @@ function buildSeries(metric) {
       if (value != null && metric.scale) value = value * metric.scale;
       if (value != null && metric.rate) value = value / r.hours;
       const cov = covP ? getPath(r.data, covP) : null;
-      return { run: r, value, lowCov: cov != null && cov < 0.75, lowerBound, partial: isCron && cronPartial(r.data) };
+      const known = metric.check
+        ? [...new Set(((r.data.verdict || {}).known_failures || []).filter((k) => k.check === metric.check).flatMap((k) => (k.issues || []).map((i) => i.issue)))].join(', ')
+        : '';
+      return { run: r, value, lowCov: cov != null && cov < 0.75, lowerBound, partial: isCron && cronPartial(r.data), known };
     });
 }
 
@@ -409,6 +414,9 @@ function buildSeries(metric) {
  * graded), both make it unknown, and a partial cron collection on either side
  * leaves it ungraded. */
 function grade(metric, series) {
+  // A failure an open issue covers isn't graded: the card names the issue instead.
+  const lastPt = [...series].reverse().find((p) => p.value != null);
+  if (lastPt && lastPt.known) return { status: 'known', deltaLabel: 'known ' + lastPt.known };
   const g = gradeChange(metric, series);
   const pts = series.filter((p) => p.value != null);
   if (pts.length < 2 || !g.deltaLabel) return g;
@@ -601,7 +609,7 @@ function sparkline(series, status) {
 function renderOverview() {
   const grid = $('#grid');
   grid.innerHTML = '';
-  const order = { alert: 0, warn: 1, ok: 2, na: 3, info: 4 };
+  const order = { alert: 0, warn: 1, known: 2, ok: 3, na: 4, info: 5 };
   const cards = REGISTRY
     .map((m) => {
       const series = buildSeries(m);

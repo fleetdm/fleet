@@ -22,6 +22,12 @@
 #                         Embedded as metadata.note; omitted from the JSON when not given.
 #   -o, --output FILE     Output file path (default: runs/[<category>/]<workspace>/<workspace>-<date>Z-<interval>.json)
 #   -r, --region REGION   AWS region (default: us-east-2)
+#   -k, --known-issues FILE  Failures that open fleetdm/fleet issues already cover (default:
+#                         known-issues.json next to this script; "none" turns them off). A
+#                         matched failure is KNOWN and doesn't fail the run; once its issue is
+#                         closed the check counts again.
+#   --notify-url-env VAR  Post the verdict to the webhook URL in environment variable VAR
+#                         (Slack incoming webhook or Workflow webhook, {"text": ...}).
 #   -h, --help            Show this help message
 #
 # The script discovers AWS resources by naming convention from the Terraform workspace name,
@@ -64,6 +70,8 @@ FROM_INPUT=""
 TO_INPUT=""
 CATEGORY=""
 NOTE=""
+KNOWN_FILE=""
+NOTIFY_ENV=""
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -76,6 +84,8 @@ while [[ $# -gt 0 ]]; do
     -n|--note)       NOTE="$2"; shift 2 ;;
     -o|--output)     OUTPUT="$2"; shift 2 ;;
     -r|--region)     REGION="$2"; shift 2 ;;
+    -k|--known-issues) KNOWN_FILE="$2"; shift 2 ;;
+    --notify-url-env) NOTIFY_ENV="$2"; shift 2 ;;
     -h|--help)       usage 0 ;;
     -*)              echo "Unknown option: $1" >&2; usage 1 ;;
     *)               echo "Unknown argument: $1. Use --workspace to specify the workspace name." >&2; usage 1 ;;
@@ -213,6 +223,43 @@ mkdir -p "$METRICS_DIR"
 END_STAMP="${END_TIME//:/}"
 END_STAMP="${END_STAMP/T/-}"
 OUTPUT="${OUTPUT:-${METRICS_DIR}/${WORKSPACE}-${END_STAMP}-${INTERVAL_LABEL}.json}"
+
+# ---------------------------------------------------------------------------
+# Known issues: failures that an open fleetdm/fleet issue already covers (known-issues.json).
+# A matched failure is reported as KNOWN and doesn't fail the run. When the issue is closed the
+# entry stops matching, so the check counts again and the synopsis says to remove the entry.
+# Unreachable GitHub: entries count as open, and the synopsis says the state wasn't checked.
+# ---------------------------------------------------------------------------
+KNOWN_FILE="${KNOWN_FILE:-$SCRIPT_DIR/known-issues.json}"
+KNOWN_ACTIVE="[]"
+KNOWN_CLOSED="[]"
+# issue_state <owner/repo#N>: {"state", "closed_at", "milestone"}, or nothing if GitHub can't be reached.
+issue_state() {
+  local repo="${1%%#*}" n="${1##*#}" out=""
+  if command -v gh >/dev/null 2>&1; then
+    out=$(gh api "repos/$repo/issues/$n" 2>/dev/null || true)
+  fi
+  if [[ -z "$out" ]]; then
+    out=$(curl -fsS -m 10 -H 'Accept: application/vnd.github+json' "https://api.github.com/repos/$repo/issues/$n" 2>/dev/null || true)
+  fi
+  [[ -n "$out" ]] && echo "$out" | jq -c '{state, closed_at, milestone: (.milestone.title // null)}' 2>/dev/null || true
+}
+if [[ "$KNOWN_FILE" != none && -f "$KNOWN_FILE" ]]; then
+  known_entries=$(jq -c --arg ws "$WORKSPACE" '[.entries[] | select((.workspaces // []) == [] or (.workspaces | index($ws)))]' "$KNOWN_FILE") \
+    || { echo "Error: can't read $KNOWN_FILE" >&2; exit 1; }
+  known_states="{}"
+  for ref in $(echo "$known_entries" | jq -r '.[].issue' | sort -u); do
+    st=$(issue_state "$ref")
+    known_states=$(jq -n --argjson s "$known_states" --arg r "$ref" --argjson v "${st:-null}" '$s + {($r): $v}')
+  done
+  KNOWN_ACTIVE=$(jq -n --argjson e "$known_entries" --argjson s "$known_states" \
+    '[$e[] | . + {state: ($s[.issue].state // "unchecked")} | select(.state != "closed")]')
+  KNOWN_CLOSED=$(jq -n --argjson e "$known_entries" --argjson s "$known_states" \
+    '[$e[] | select($s[.issue].state == "closed") | . + {closed_at: $s[.issue].closed_at, milestone: $s[.issue].milestone}]')
+  echo "Known issues ($KNOWN_FILE): $(echo "$KNOWN_ACTIVE" | jq length) open, $(echo "$KNOWN_CLOSED" | jq length) closed, $(echo "$KNOWN_ACTIVE" | jq '[.[] | select(.state == "unchecked")] | length') unchecked"
+elif [[ "$KNOWN_FILE" != none ]]; then
+  echo "Known issues: $KNOWN_FILE not found, none applied" >&2
+fi
 # Ensure the parent dir exists even when a custom --output path is given.
 mkdir -p "$(dirname "$OUTPUT")"
 
@@ -580,29 +627,78 @@ collect_lock_waits() {
     echo null
     return
   fi
-  jq -s --argjson period "$period" --argjson n "$LOCK_STALL_SESSIONS" "$JQ_TS_EPOCH"'
-    [.[].MetricList // [] | .[] | (.Key.Dimensions["db.wait_event.name"] // "") as $ev | select($ev | test("row_lock_wait"))
-     | .DataPoints[] | select(.Value != null) | {e: $ev, t: (.Timestamp | ts_epoch), v: .Value}]
-    | unique_by([.e, .t]) | group_by(.t) | map({t: .[0].t, v: (map(.v) | add)}) | sort_by(.t) as $pts
-    | (reduce $pts[] as $p ({run: 0, longest: 0, stalls: 0, last: null};
-        if $p.v >= $n then
-          (if .run > 0 and .last != null and ($p.t - .last) == $period then .run += 1 else .run = 1 | .stalls += 1 end)
-          | .longest = ([.longest, .run] | max) | .last = $p.t
-        else .run = 0 | .last = $p.t end)) as $r
+  local stats raw ev known sql_dir cs2 ce2 token2 m=0
+  stats='def lock_stats($pts; $period; $n):
+    (reduce $pts[] as $p ({run: 0, longest: 0, stalls: 0, last: null};
+      if $p.v >= $n then
+        (if .run > 0 and .last != null and ($p.t - .last) == $period then .run += 1 else .run = 1 | .stalls += 1 end)
+        | .longest = ([.longest, .run] | max) | .last = $p.t
+      else .run = 0 | .last = $p.t end)) as $r
     | (reduce $pts[] as $p ({run: 0, longest: 0, last: null};
-        if $p.v >= 0.5 then
-          (if .run > 0 and .last != null and ($p.t - .last) == $period then .run += 1 else .run = 1 end)
-          | .longest = ([.longest, .run] | max) | .last = $p.t
-        else .run = 0 | .last = $p.t end)) as $w
+      if $p.v >= 0.5 then
+        (if .run > 0 and .last != null and ($p.t - .last) == $period then .run += 1 else .run = 1 end)
+        | .longest = ([.longest, .run] | max) | .last = $p.t
+      else .run = 0 | .last = $p.t end)) as $w
     | {
-        resolution_seconds: $period,
         peak_sessions: ([$pts[].v] | max // 0 | . * 100 | round / 100),
-        stall_sessions: $n,
         stall_seconds: ([$pts[] | select(.v >= $n)] | length * $period),
         longest_stall_seconds: ($r.longest * $period),
         stalls: $r.stalls,
         longest_wait_seconds: ($w.longest * $period)
-      }' "$page_dir"/*.json 2>/dev/null || echo null
+      };'
+  raw=$(jq -s --argjson period "$period" --argjson n "$LOCK_STALL_SESSIONS" "$JQ_TS_EPOCH$stats"'
+    [.[].MetricList // [] | .[] | (.Key.Dimensions["db.wait_event.name"] // "") as $ev | select($ev | test("row_lock_wait"))
+     | .DataPoints[] | select(.Value != null) | {e: $ev, t: (.Timestamp | ts_epoch), v: .Value}]
+    | unique_by([.e, .t]) | group_by(.t) | map({t: .[0].t, v: (map(.v) | add)}) | sort_by(.t) as $pts
+    | {resolution_seconds: $period, stall_sessions: $n} + lock_stats($pts; $period; $n)' "$page_dir"/*.json 2>/dev/null || echo null)
+
+  # Known issues with a statement signature: Performance Insights gives the row-lock wait
+  # load per statement (the statement that waits, not the one holding the lock). The known
+  # statements' load is set apart and the checks are judged on the rest ("judged").
+  known=$(echo "$KNOWN_ACTIVE" | jq -c '[.[] | select(.check == "row_locks" and .match != null)]')
+  ev=$(jq -r -s '[.[].MetricList // [] | .[] | .Key.Dimensions["db.wait_event.name"] // empty | select(test("row_lock_wait"))] | unique | first // empty' "$page_dir"/*.json 2>/dev/null || true)
+  if [[ "$raw" != null && -n "$ev" && "$(echo "$known" | jq length)" -gt 0 ]]; then
+    sql_dir=$(mktemp -d)
+    local sql_query
+    sql_query=$(jq -nc --arg ev "$ev" '[{Metric: "db.load.avg", GroupBy: {Group: "db.sql_tokenized", Dimensions: ["db.sql_tokenized.statement"], Limit: 25}, Filter: {"db.wait_event.name": $ev}}]')
+    cs2=$START_EPOCH
+    while (( cs2 < END_EPOCH && m < 400 )); do
+      ce2=$(( cs2 + chunk < END_EPOCH ? cs2 + chunk : END_EPOCH ))
+      token2=""
+      while :; do
+        m=$((m + 1))
+        aws pi get-resource-metrics --service-type RDS --identifier "$rid" \
+          --start-time "$cs2" --end-time "$ce2" --period-in-seconds "$period" \
+          --metric-queries "$sql_query" ${token2:+--next-token "$token2"} \
+          --region "$REGION" --output json > "$sql_dir/$m.json" 2>/dev/null || { rm -f "$sql_dir/$m.json"; break; }
+        token2=$(jq -r '.NextToken // empty' "$sql_dir/$m.json")
+        [[ -z "$token2" || $m -ge 400 ]] && break
+      done
+      cs2=$ce2
+    done
+    if ls "$sql_dir"/*.json >/dev/null 2>&1; then
+      raw=$(jq -s --argjson raw "$raw" --argjson known "$known" --argjson period "$period" --argjson n "$LOCK_STALL_SESSIONS" \
+        "$JQ_TS_EPOCH$stats"'
+        [.[].MetricList // [] | .[]] as $ml
+        | [$ml[] | select((.Key.Dimensions // {})["db.sql_tokenized.statement"] == null) | .DataPoints[] | select(.Value != null)
+           | {t: (.Timestamp | ts_epoch), v: .Value}] | unique_by(.t) as $total
+        | [$ml[] | select((.Key.Dimensions // {})["db.sql_tokenized.statement"] != null)] as $stm
+        | ($known | map(.match) | join("|")) as $any
+        | ([$stm[] | select(.Key.Dimensions["db.sql_tokenized.statement"] | test($any))
+            | .DataPoints[] | select(.Value != null) | {t: (.Timestamp | ts_epoch), v: .Value}]
+           | group_by(.t) | map({key: (.[0].t | tostring), value: (map(.v) | add)}) | from_entries) as $kt
+        | [$total[] | {t, v: ([.v - ($kt[.t | tostring] // 0), 0] | max)}] | sort_by(.t) as $rest
+        | $raw + {
+            judged: lock_stats($rest; $period; $n),
+            known: [$known[] | .match as $re | {issue, match,
+              session_seconds: ([$stm[] | select(.Key.Dimensions["db.sql_tokenized.statement"] | test($re)) | .DataPoints[] | .Value // 0] | add // 0
+                                | . * $period | round),
+              statements: [$stm[] | .Key.Dimensions["db.sql_tokenized.statement"] | select(test($re)) | .[0:80]] | unique}]
+          }' "$sql_dir"/*.json 2>/dev/null || echo "$raw")
+    fi
+    rm -rf "$sql_dir"
+  fi
+  echo "$raw"
   rm -rf "$page_dir"
 }
 
@@ -2688,6 +2784,62 @@ fi
 
 
 # ---------------------------------------------------------------------------
+# Known Fleet errors: errors whose message matches a known issue's regex are counted per
+# issue, and the errors threshold is judged on the rest ("judged_count").
+# ---------------------------------------------------------------------------
+known_err=$(echo "$KNOWN_ACTIVE" | jq -c '[.[] | select(.check == "fleet_errors" and .match != null)]')
+if [[ -n "$FLEET_LOG_GROUP" && "$(echo "$known_err" | jq length)" -gt 0 ]] \
+    && [[ "$(echo "$LOGS_ERRORS" | jq '.error_count // 0 | . > 0')" == true ]]; then
+  echo "  CloudWatch Logs: Counting known errors ($(echo "$known_err" | jq length) known issue(s))..."
+  err_base='filter ispresent(error) or ispresent(err) or level = "error"
+| filter @message not like /fleet_detail_query_software/
+| filter @message not like /context canceled/
+| filter level != "debug"
+| filter level != "info"'
+  known_err_dir=$(mktemp -d)
+  known_err_ids=()
+  rest_q="$err_base"
+  for i in $(seq 0 $(( $(echo "$known_err" | jq length) - 1 ))); do
+    re=$(echo "$known_err" | jq -r --argjson i "$i" '.[$i].match | gsub("/"; "\\/")')
+    qid=$(aws logs start-query --log-group-name "$FLEET_LOG_GROUP" --region "$REGION" \
+      --start-time "$START_EPOCH" --end-time "$END_EPOCH" --output text --query queryId \
+      --query-string "$err_base
+| filter @message like /$re/
+| stats count(*) as n" 2>/dev/null || echo "")
+    known_err_ids+=("${qid:-none}")
+    rest_q+="
+| filter @message not like /$re/"
+  done
+  rest_id=$(aws logs start-query --log-group-name "$FLEET_LOG_GROUP" --region "$REGION" \
+    --start-time "$START_EPOCH" --end-time "$END_EPOCH" --output text --query queryId \
+    --query-string "$rest_q
+| stats count(*) as n" 2>/dev/null || echo "")
+  wait_ids=()
+  for qid in "${known_err_ids[@]}" "$rest_id"; do [[ -n "$qid" && "$qid" != none ]] && wait_ids+=("$qid"); done
+  [[ ${#wait_ids[@]} -gt 0 ]] && insights_wait "$known_err_dir" "${wait_ids[@]}"
+  count_of() {
+    [[ -s "$known_err_dir/$1.json" ]] || return 0
+    jq -r 'if .status == "Complete" then ([.results[0][]? | select(.field == "n") | .value | tonumber] | first // 0) else empty end' "$known_err_dir/$1.json" || true
+  }
+  known_counts="[]"
+  for i in "${!known_err_ids[@]}"; do
+    c=$(count_of "${known_err_ids[$i]}")
+    known_counts=$(jq -n --argjson a "$known_counts" --argjson e "$(echo "$known_err" | jq -c --argjson i "$i" '.[$i]')" --arg c "${c:-}" \
+      '$a + [{issue: $e.issue, match: $e.match, count: (if $c == "" then null else ($c | tonumber) end)}]')
+  done
+  rest_n=$(count_of "$rest_id")
+  if [[ -n "$rest_n" ]]; then
+    LOGS_ERRORS=$(echo "$LOGS_ERRORS" | jq --argjson known "$known_counts" --argjson judged "$rest_n" \
+      --argjson hours "$(awk -v s="$INTERVAL_SECONDS" 'BEGIN { print s / 3600 }')" \
+      '. + {known: $known, judged_count: $judged, judged_per_4h: ($judged / $hours * 4 * 10 | round / 10)}')
+    echo "  CloudWatch Logs: $rest_n errors not covered by a known issue"
+  else
+    echo "  CloudWatch Logs: known-error queries didn't complete; errors judged in full" >&2
+  fi
+  rm -rf "$known_err_dir"
+fi
+
+# ---------------------------------------------------------------------------
 # Assemble final JSON output
 # ---------------------------------------------------------------------------
 echo ""
@@ -2767,6 +2919,7 @@ echo "Done! Metrics written to: $OUTPUT"
 MD_OUTPUT="${OUTPUT%.json}.md"
 ALERTS_FILE=$(mktemp)
 WARNS_FILE=$(mktemp)
+KNOWN_FAILS_FILE=$(mktemp)
 
 # Start building synopsis (goes to both stdout and markdown file)
 {
@@ -3094,8 +3247,28 @@ echo '```'
 # ---------------------------------------------------------------------------
 ALERT_COUNT=0
 
+# fails <value> <op> <threshold>: "true" when the value breaks the threshold.
+fails() {
+  case "$2" in
+    lt) echo "$1 $3" | awk '{print ($1 >= $2) ? "true" : "false"}' ;;
+    eq) echo "$1 $3" | awk '{print ($1 != $2) ? "true" : "false"}' ;;
+    gt) echo "$1 $3" | awk '{print ($1 > $2) ? "true" : "false"}' ;;
+    ge) echo "$1 $3" | awk '{print ($1 < $2) ? "true" : "false"}' ;;
+  esac
+}
+
+# known_failure <label> <check id> <value> <issues JSON [{issue, state}]> <absorbed text>
+known_failure() {
+  printf "  🟡 KNOWN: %s = %s (%s; %s)\n" "$1" "$3" "$(echo "$4" | jq -r 'map(.issue + " " + (.state // "open")) | join(", ")')" "$5"
+  jq -n --arg l "$1" --arg c "$2" --arg v "$3" --argjson i "$4" --arg a "$5" \
+    '{check: $c, label: $l, value: ($v | tonumber? // $v), issues: $i, absorbed: $a}' >> "$KNOWN_FAILS_FILE"
+}
+
+# check_threshold <label> <jq path> <op> <threshold> [check id]. The id names the check in
+# known-issues.json; without one it's the label in lower case with _ for other characters.
 check_threshold() {
-  local label="$1" jq_path="$2" op="$3" threshold="$4"
+  local label="$1" jq_path="$2" op="$3" threshold="$4" id="${5:-}"
+  [[ -z "$id" ]] && id=$(echo "$label" | tr '[:upper:]' '[:lower:]' | sed -E 's/[^a-z0-9]+/_/g; s/^_+|_+$//g')
   local value
   value=$(jq -r "$jq_path" "$OUTPUT" 2>/dev/null)
 
@@ -3104,15 +3277,18 @@ check_threshold() {
     return
   fi
 
-  local failed=false
-  case "$op" in
-    lt)  failed=$(echo "$value $threshold" | awk '{print ($1 >= $2) ? "true" : "false"}') ;;
-    eq)  failed=$(echo "$value $threshold" | awk '{print ($1 != $2) ? "true" : "false"}') ;;
-    gt)  failed=$(echo "$value $threshold" | awk '{print ($1 > $2) ? "true" : "false"}') ;;
-    ge)  failed=$(echo "$value $threshold" | awk '{print ($1 < $2) ? "true" : "false"}') ;;
-  esac
+  local failed
+  failed=$(fails "$value" "$op" "$threshold")
 
   if [[ "$failed" == "true" ]]; then
+    # A known issue that covers the whole check (no signature), while the value stays under its cap.
+    local known
+    known=$(echo "$KNOWN_ACTIVE" | jq -c --arg id "$id" --arg v "$value" \
+      '[.[] | select(.check == $id and .match == null and (.max == null or ($v | tonumber) < .max)) | {issue, state}]')
+    if [[ "$known" != "[]" ]]; then
+      known_failure "$label" "$id" "$value" "$known" "the whole check$(echo "$KNOWN_ACTIVE" | jq -r --arg id "$id" '[.[] | select(.check == $id and .max != null) | .max] | first // empty | " while under \(.)"')"
+      return
+    fi
     case "$op" in
       lt) printf "  🔴 ALERT: %s = %s (expected < %s)\n" "$label" "$value" "$threshold" ;;
       eq) printf "  🔴 ALERT: %s = %s (expected %s)\n" "$label" "$value" "$threshold" ;;
@@ -3125,21 +3301,42 @@ check_threshold() {
   fi
 }
 
+# check_judged <label> <raw path> <judged path> <op> <threshold> <check id> <known path>: judges
+# what's left after a known issue's signature (judged path) and, when only the raw value fails,
+# reports a KNOWN failure for the issues at <known path> ([{issue, count|session_seconds}]).
+check_judged() {
+  local label="$1" raw_path="$2" judged_path="$3" op="$4" threshold="$5" id="$6" known_path="$7" raw judged issues
+  judged=$(jq -r "$judged_path // empty" "$OUTPUT")
+  if [[ -z "$judged" ]]; then
+    check_threshold "$label" "$raw_path" "$op" "$threshold" "$id"
+    return
+  fi
+  check_threshold "$label" "$judged_path" "$op" "$threshold" "$id"
+  raw=$(jq -r "$raw_path // empty" "$OUTPUT")
+  if [[ -n "$raw" && "$(fails "$raw" "$op" "$threshold")" == true && "$(fails "$judged" "$op" "$threshold")" == false ]]; then
+    issues=$(jq -c --argjson a "$KNOWN_ACTIVE" "[$known_path | select((.count // .session_seconds // 0) > 0)] | map(.issue as \$i | {issue: \$i, state: ([\$a[] | select(.issue == \$i) | .state] | first // \"open\")}) | unique" "$OUTPUT")
+    known_failure "$label" "$id" "$raw" "$issues" "$judged without them"
+  fi
+}
+
 # Standard thresholds
 check_threshold "Fleet Server CPU avg"     '.fleet_server.cpu_utilization.Average'        lt 80
 check_threshold "Fleet Server Memory avg"  '.fleet_server.memory_utilization.Average'     lt 80
-check_threshold "RDS Writer CPU avg"       '.rds_writer.cpu_utilization.Average'          lt 80
-check_threshold "RDS Writer CPU max"       '.rds_writer.cpu_utilization.Maximum'          lt 95
+check_threshold "RDS Writer CPU avg"       '.rds_writer.cpu_utilization.Average'          lt 80 writer_cpu_avg
+check_threshold "RDS Writer CPU max"       '.rds_writer.cpu_utilization.Maximum'          lt 95 writer_cpu_max
 # lt2 over 7 days (incidents left out): 0 deadlocks in 148 of 159 hours, 1 in the rest.
-check_threshold "RDS Writer deadlocks per hour" '.rds_writer.deadlocks_per_hour'          lt 5
+check_threshold "RDS Writer deadlocks per hour" '.rds_writer.deadlocks_per_hour'          lt 5 deadlocks
 # Saved runs sat at 0 errors through 4.92; steady runs since log up to ~250 per 4 hours, and lt2
 # up to 183 outside its Redis pool bursts (fleetdm/fleet#56357, 1,000-6,600 errors in a minute).
 # 1,000 fails the runs that were abnormal: 4.86's baseline, MDM profile storms, a push storm.
-check_threshold "Fleet server errors per 4 h" '.fleet_server_errors.errors_per_4h'     lt 1000
+check_judged "Fleet server errors per 4 h" '.fleet_server_errors.errors_per_4h' '.fleet_server_errors.judged_per_4h' \
+  lt 1000 fleet_errors '.fleet_server_errors.known[]?' 
 # Provisional: calibrate on the next load test with Performance Insights.
-check_threshold "RDS Writer longest row-lock stall (s)" '.rds_writer_extended.row_lock_waits.longest_stall_seconds' lt 30
+check_judged "RDS Writer longest row-lock stall (s)" '.rds_writer_extended.row_lock_waits.longest_stall_seconds' \
+  '.rds_writer_extended.row_lock_waits.judged.longest_stall_seconds' lt 30 row_lock_stall '.rds_writer_extended.row_lock_waits.known[]?' 
 # InnoDB gives up on a lock wait after 50 s (innodb_lock_wait_timeout).
-check_threshold "RDS Writer longest row-lock wait (s)"  '.rds_writer_extended.row_lock_waits.longest_wait_seconds' lt 30
+check_judged "RDS Writer longest row-lock wait (s)" '.rds_writer_extended.row_lock_waits.longest_wait_seconds' \
+  '.rds_writer_extended.row_lock_waits.judged.longest_wait_seconds' lt 30 row_lock_wait '.rds_writer_extended.row_lock_waits.known[]?' 
 check_threshold "Redis CPU avg"            '.redis[0].cpu_utilization.Average'            lt 80
 check_threshold "Redis Memory avg"         '.redis[0].memory_utilization.Average'         lt 70
 check_threshold "Loadtest CPU avg"         '.loadtest_containers.cpu_utilization.Average'  lt 90
@@ -3174,24 +3371,24 @@ done
 
 check_threshold "apns-mock Errors"         '.apns_mock_errors.error_count' eq 0
 check_threshold "IOPS Utilization"         '.rds_writer_extended.iops_utilization.utilization_pct' lt 80
-check_threshold "Container Abnormal Stops"  '.container_health.abnormal_stops' eq 0
-check_threshold "Fleet Server Abnormal Stops" '.container_health.fleet_abnormal_stops' eq 0
-check_threshold "Failed Health Check Events" '.container_health.failed_health_checks' eq 0
+check_threshold "Container Abnormal Stops"  '.container_health.abnormal_stops' eq 0 abnormal_stops
+check_threshold "Fleet Server Abnormal Stops" '.container_health.fleet_abnormal_stops' eq 0 fleet_abnormal_stops
+check_threshold "Failed Health Check Events" '.container_health.failed_health_checks' eq 0 failed_health_checks
 # fleetdm/fleet#51086's loop cost thousands of dollars a day. Provisional.
-check_threshold "Installer re-downloads, est. CDN USD/day" '.egress.est_cdn_cost.repeats_usd_per_day' lt 50
+check_threshold "Installer re-downloads, est. CDN USD/day" '.egress.est_cdn_cost.repeats_usd_per_day' lt 50 installer_redownloads
 check_threshold "Placement Failure Events"  '.container_health.unable_to_place' eq 0
 
 # Outages: these come from CloudWatch, so they still work for past windows and torn-down
 # instances, after ECS has forgotten the stopped tasks.
-check_threshold "Fleet tasks below desired (min)"        '.fleet_server.task_availability.below_desired_minutes' eq 0
-check_threshold "osquery-perf tasks below desired (min)" '.loadtest_containers.task_availability.below_desired_minutes' eq 0
-check_threshold "Fleet hottest task Memory"  '.fleet_server.per_task.memory.max_pct' lt 90
-check_threshold "Fleet hottest task CPU"     '.fleet_server.per_task.cpu.max_pct'    lt 95
-check_threshold "ALB 5xx per hour (all load balancers)" '.alb.http_5xx_per_hour_all // .alb.http_5xx_per_hour' lt 60
-check_threshold "ALB Rejected Connections (all)"        '.alb.rejected_connections_all // .alb.rejected_connections.Sum' eq 0
+check_threshold "Fleet tasks below desired (min)"        '.fleet_server.task_availability.below_desired_minutes' eq 0 fleet_tasks_below_desired
+check_threshold "osquery-perf tasks below desired (min)" '.loadtest_containers.task_availability.below_desired_minutes' eq 0 osquery_perf_tasks_below_desired
+check_threshold "Fleet hottest task Memory"  '.fleet_server.per_task.memory.max_pct' lt 90 fleet_hottest_memory
+check_threshold "Fleet hottest task CPU"     '.fleet_server.per_task.cpu.max_pct'    lt 95 fleet_hottest_cpu
+check_threshold "ALB 5xx per hour (all load balancers)" '.alb.http_5xx_per_hour_all // .alb.http_5xx_per_hour' lt 60 alb_5xx
+check_threshold "ALB Rejected Connections (all)"        '.alb.rejected_connections_all // .alb.rejected_connections.Sum' eq 0 alb_rejected
 for reader_label in $(jq -r '.rds_readers_extended[].instance // empty' "$OUTPUT" 2>/dev/null); do
   check_threshold "RDS $reader_label Replica Lag max (ms)" \
-    ".rds_readers_extended[] | select(.instance==\"$reader_label\") | .aurora_replica_lag.Maximum" lt 1000
+    ".rds_readers_extended[] | select(.instance==\"$reader_label\") | .aurora_replica_lag.Maximum" lt 1000 replica_lag
 done
 
 # Data coverage: if key metrics only have datapoints for part of the window,
@@ -3227,10 +3424,11 @@ warn() {
 }
 
 # Any Fleet server error warns: the goal is 0. 1,000 or more per 4 hours fails (above).
-errs_n=$(jq -r '.fleet_server_errors.error_count // empty' "$OUTPUT")
-errs_4h=$(jq -r '.fleet_server_errors.errors_per_4h // empty' "$OUTPUT")
+# Errors a known issue covers don't warn either (judged_count is what's left).
+errs_n=$(jq -r '.fleet_server_errors.judged_count // .fleet_server_errors.error_count // empty' "$OUTPUT")
+errs_4h=$(jq -r '.fleet_server_errors.judged_per_4h // .fleet_server_errors.errors_per_4h // empty' "$OUTPUT")
 if [[ -n "$errs_n" && -n "$errs_4h" ]] && awk -v n="$errs_n" -v v="$errs_4h" 'BEGIN { exit !(n > 0 && v < 1000) }'; then
-  warn "Fleet server errors = $errs_n ($errs_4h per 4 h; the goal is 0, 1,000 per 4 h fails; messages under Fleet Errors above)"
+  warn "Fleet server errors = $errs_n ($errs_4h per 4 h$(jq -r 'if .fleet_server_errors.judged_count != null then " not covered by a known issue" else "" end' "$OUTPUT"); the goal is 0, 1,000 per 4 h fails; messages under Fleet Errors above)"
 fi
 
 cron_warns=$(jq -r "$JQ_FMT_DUR"'
@@ -3280,6 +3478,24 @@ if [[ $WARN_COUNT -gt 0 ]]; then
   echo ""
   jq -r -s '.[] | "- " + .' "$WARNS_FILE"
 fi
+if [[ -s "$KNOWN_FAILS_FILE" || "$KNOWN_ACTIVE" != "[]" || "$KNOWN_CLOSED" != "[]" ]]; then
+  echo ""
+  echo "## Known issues"
+  echo ""
+  if [[ -s "$KNOWN_FAILS_FILE" ]]; then
+    echo "Failed, but filed and open, so not part of the verdict:"
+    echo ""
+    jq -r -s '.[] | "- \(.label) = \(.value): \(.issues | map(.issue + (if .state == "unchecked" then " (state not checked)" else "" end)) | join(", ")) (\(.absorbed))"' "$KNOWN_FAILS_FILE"
+    echo ""
+  fi
+  jq -r '[.fleet_server_errors.known[]? | select((.count // 0) > 0) | "- \(.issue): \(.count) Fleet errors matching /\(.match)/ set apart"]
+    + [.rds_writer_extended.row_lock_waits.known[]? | select(.session_seconds > 0) | "- \(.issue): \(.session_seconds) session-seconds of row-lock waits by \(.statements | join("; ")) set apart"]
+    | .[]' "$OUTPUT"
+  echo "$KNOWN_CLOSED" | jq -r '.[] | "- \(.issue) closed \(.closed_at[0:10])\(if .milestone then " (milestone \(.milestone))" else "" end): \(.check) re-enabled. Remove the entry from known-issues.json. An instance on a build without the fix still fails it."'
+  if [[ "$(echo "$KNOWN_ACTIVE" | jq '[.[] | select(.state == "unchecked")] | length')" -gt 0 ]]; then
+    echo "- GitHub wasn't reachable: $(echo "$KNOWN_ACTIVE" | jq -r '[.[] | select(.state == "unchecked") | .issue] | unique | join(", ")') counted as open without checking."
+  fi
+fi
 if [[ "$ECS_LIVE" == false ]]; then
   echo ""
   echo "_Collected after teardown: stopped tasks, service events and task uptime come only from the live ECS API, so they aren't checked._"
@@ -3289,11 +3505,42 @@ fi
 # The threshold checks ran in the pipeline's subshell, so the verdict comes back from the file.
 VERDICT_ALERTS=$(jq -s '.' "$ALERTS_FILE")
 VERDICT_WARNS=$(jq -s '.' "$WARNS_FILE")
-rm -f "$ALERTS_FILE" "$WARNS_FILE"
+VERDICT_KNOWN=$(jq -s '.' "$KNOWN_FAILS_FILE")
+rm -f "$ALERTS_FILE" "$WARNS_FILE" "$KNOWN_FAILS_FILE"
 jq --argjson alerts "$VERDICT_ALERTS" --argjson warns "$VERDICT_WARNS" --argjson live "$ECS_LIVE" \
+  --argjson known "$VERDICT_KNOWN" --argjson closed "$KNOWN_CLOSED" --argjson active "$KNOWN_ACTIVE" \
   '. + {verdict: {result: (if ($alerts | length) == 0 then "pass" else "fail" end), failed_checks: $alerts,
+    known_failures: $known,
+    reenabled: [$closed[] | {issue, check, closed_at, milestone}],
+    known_issues_unchecked: ([$active[] | select(.state == "unchecked") | .issue] | unique),
     warnings: $warns, ecs_api: $live}}' \
   "$OUTPUT" > "$OUTPUT.tmp" && mv "$OUTPUT.tmp" "$OUTPUT"
+
+# --notify-url-env: post the verdict to a webhook ({"text": ...}: Slack incoming webhook or a
+# Workflow webhook with a "text" variable).
+if [[ -n "$NOTIFY_ENV" ]]; then
+  notify_url="${!NOTIFY_ENV:-}"
+  if [[ -z "$notify_url" ]]; then
+    echo "Warning: --notify-url-env $NOTIFY_ENV is empty; nothing posted." >&2
+  else
+    notify_body=$(jq -c '
+      def link: "<https://github.com/" + (split("#") | .[0]) + "/issues/" + (split("#") | .[1]) + "|" + . + ">";
+      .verdict as $v | .metadata as $m
+      | ("Load test metrics: *" + $m.workspace + "*, " + $m.time_window.start + " → " + $m.time_window.end + " (" + $m.interval + "): *" + ($v.result | ascii_upcase) + "*"
+         + (if ($v.known_failures | length) > 0 and $v.result == "pass" then " with known failures" else "" end)
+         + (if ($v.failed_checks | length) > 0 then "\nFailed:\n" + ([$v.failed_checks[] | "• \(.check) = \(.value)"] | join("\n")) else "" end)
+         + (if ($v.known_failures | length) > 0 then "\nKnown (filed, not failing the run):\n" + ([$v.known_failures[] | "• \(.label) = \(.value): " + ([.issues[].issue | link] | join(", "))] | join("\n")) else "" end)
+         + (if ($v.reenabled | length) > 0 then "\nRe-enabled (issue closed, remove from known-issues.json):\n" + ([$v.reenabled[] | "• \(.check): " + (.issue | link) + " closed \(.closed_at[0:10])"] | join("\n")) else "" end)
+         + (if ($v.known_issues_unchecked | length) > 0 then "\nIssue states not checked (GitHub unreachable): " + ($v.known_issues_unchecked | join(", ")) else "" end)
+         + (if ($v.warnings | length) > 0 then "\nWarnings: \($v.warnings | length)" else "" end)) as $t
+      | {text: $t}' "$OUTPUT")
+    if curl -fsS -m 15 -H 'Content-Type: application/json' -d "$notify_body" "$notify_url" >/dev/null 2>&1; then
+      echo "Verdict posted to the webhook in \$$NOTIFY_ENV."
+    else
+      echo "Warning: posting the verdict to the webhook in \$$NOTIFY_ENV failed." >&2
+    fi
+  fi
+fi
 
 echo ""
 echo "Synopsis written to: $MD_OUTPUT"

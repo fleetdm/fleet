@@ -195,6 +195,9 @@ echo ""
 #   - rate:           "rate" to divide the value by the run's interval hours before
 #                     display/comparison. Use for window-length-dependent counters
 #                     (sums) so runs with different intervals stay comparable.
+#   - check:          (optional, 11th field) the collect-metrics.sh check id. A run whose
+#                     verdict lists that check under known_failures (an open fleetdm/fleet
+#                     issue covers it) shows the value as known (ᴷ), not as a failure.
 #   - min_grade:      minimum absolute |new − old| change (in the metric's own
 #                     unit) required before WARN/ALERT grading kicks in. Guards
 #                     against huge-percentage noise on near-zero values (e.g.
@@ -208,7 +211,7 @@ FLEET_DEFS=(
   # The hottest task is what gets OOM-killed; the averages above hide it.
   ".fleet_server.per_task.cpu.max_pct|Fleet CPU (hottest task)|%|20|40|false|lt|95||5"
   ".fleet_server.per_task.memory.max_pct|Fleet Memory (hottest task)|%|20|40|false|lt|90||5"
-  ".fleet_server.task_availability.below_desired_minutes|Fleet Tasks Below Desired|min|0|0|true|eq|0||"
+  ".fleet_server.task_availability.below_desired_minutes|Fleet Tasks Below Desired|min|0|0|true|eq|0|||fleet_tasks_below_desired"
   ".fleet_server.task_counts.runningCount|Fleet Containers||0|0|false||||"
 )
 
@@ -223,14 +226,14 @@ LOADTEST_DEFS=(
 
 RDS_WRITER_DEFS=(
   ".rds_writer.cpu_utilization.Average|RDS Writer CPU|%|15|30|false|lt|80||5"
-  ".rds_writer.cpu_utilization.Maximum|RDS Writer CPU (max)|%|20|40|false|lt|95||5"
+  ".rds_writer.cpu_utilization.Maximum|RDS Writer CPU (max)|%|20|40|false|lt|95||5|writer_cpu_max"
   ".rds_writer.database_connections.Average|RDS Writer Conns||50|100|false||||50"
   ".rds_writer.read_iops.Average|RDS Writer Read IOPS||50|100|false||||200"
   # Historically very stable (≤4% release-over-release) and proportional to
   # workload volume, so graded tighter than the other IOPS metrics.
   ".rds_writer.write_iops.Average|RDS Writer Write IOPS||20|40|false||||300"
   # Deadlocks per hour: CloudWatch's per-second Sum x 60 is the count. collect-metrics.sh fails at 5/h.
-  "(.rds_writer.deadlocks.Sum // empty) * 60|RDS Deadlocks/h||50|100|false|lt|5|rate|1"
+  "(.rds_writer.deadlocks.Sum // empty) * 60|RDS Deadlocks/h||50|100|false|lt|5|rate|1|deadlocks"
 )
 
 REDIS_DEFS=(
@@ -289,7 +292,7 @@ ALB_DEFS=(
   ".alb.http_elb_5xx_count.Sum|ALB ELB 5xx/h||0|0|true|eq|0|rate|"
   # Target + ALB 5xx, already per hour. collect-metrics.sh fails a run at 60/h.
   # Every load balancer of the instance (older runs: the busiest one only).
-  ".alb.http_5xx_per_hour_all // .alb.http_5xx_per_hour|ALB 5xx/h (total)||50|100|true|lt|60||"
+  ".alb.http_5xx_per_hour_all // .alb.http_5xx_per_hour|ALB 5xx/h (total)||50|100|true|lt|60|||alb_5xx"
   ".alb.request_count.Sum|ALB Requests/h||0|0|false|||rate|"
   ".alb.rejected_connections.Sum|ALB Rejected Conns||0|0|true|eq|0||"
   ".alb.rejected_connections_all|ALB Rejected Conns (all LBs)||0|0|true|eq|0||"
@@ -313,14 +316,14 @@ RDS_WRITER_EXT_DEFS=(
   ".rds_writer_extended.iops_utilization.utilization_pct|IOPS Utilization|%|15|30|false|lt|80||5"
   # Per-second sessions waiting on InnoDB row locks (Performance Insights).
   ".rds_writer_extended.row_lock_waits.peak_sessions|Row-lock Waits (peak)||50|100|false||||5"
-  ".rds_writer_extended.row_lock_waits.longest_stall_seconds|Row-lock Stall (longest)|s|50|100|true|lt|30||5"
-  ".rds_writer_extended.row_lock_waits.longest_wait_seconds|Row-lock Wait (longest)|s|50|100|false|lt|30||5"
+  ".rds_writer_extended.row_lock_waits.longest_stall_seconds|Row-lock Stall (longest)|s|50|100|true|lt|30||5|row_lock_stall"
+  ".rds_writer_extended.row_lock_waits.longest_wait_seconds|Row-lock Wait (longest)|s|50|100|false|lt|30||5|row_lock_wait"
 )
 
 # RDS Reader extended (first reader)
 RDS_READER_EXT_DEFS=(
   ".rds_readers_extended[0].aurora_replica_lag.Average|Aurora Replica Lag|ms|50|100|false||||5"
-  ".rds_readers_extended[0].aurora_replica_lag.Maximum|Aurora Replica Lag (max)|ms|50|100|false|lt|1000||50"
+  ".rds_readers_extended[0].aurora_replica_lag.Maximum|Aurora Replica Lag (max)|ms|50|100|false|lt|1000||50|replica_lag"
   ".rds_readers_extended[0].buffer_cache_hit_ratio.Average|Reader Cache Hit Ratio|%|1|3|false||||0.5"
   ".rds_readers_extended[0].iops_utilization.utilization_pct|Reader IOPS Utilization|%|15|30|false|lt|80||5"
 )
@@ -335,7 +338,7 @@ REDIS_EXT_DEFS=(
 # Other
 OTHER_DEFS=(
   # Errors per 4 hours: 1,000 or more fails, any warns (the goal is 0).
-  "(.fleet_server_errors.error_count // empty) * 4|Fleet Errors/4h||50|100|false|lt0|1000|rate|50"
+  "(.fleet_server_errors.error_count // empty) * 4|Fleet Errors/4h||50|100|false|lt0|1000|rate|50|fleet_errors"
   ".context_canceled.total|Context Canceled/h||50|100|false|||rate|60"
   ".apns_mock_errors.error_count|apns-mock Errors||0|0|true|eq|0||"
   ".container_health.abnormal_stops|Container Stops||0|0|true|eq|0||"
@@ -538,6 +541,7 @@ log_alert() {
 }
 
 LOW_COVERAGE_SEEN=false
+KNOWN_NOTES=()
 
 compare_metric_set() {
   local label="$1"
@@ -547,7 +551,7 @@ compare_metric_set() {
   local section_output=""
 
   for def in "${defs[@]}"; do
-    IFS='|' read -r path name unit warn alert zero_alert abs_op abs_threshold rate min_grade <<< "$def"
+    IFS='|' read -r path name unit warn alert zero_alert abs_op abs_threshold rate min_grade check_id <<< "$def"
 
     # Sibling data_coverage path for CloudWatch-statistic values. A value with
     # low coverage was averaged over only part of the window — mark it.
@@ -595,6 +599,7 @@ compare_metric_set() {
     row=$(printf "  %-28s" "$name")
 
     # Values for each file — check each against absolute threshold
+    local last_known=""
     for (( i=0; i<${#ORDERED_FILES[@]}; i++ )); do
       local val="${vals[$i]}" ws_name display
       ws_name=$(jq -r '.metadata.workspace' "${ORDERED_FILES[$i]}")
@@ -604,9 +609,17 @@ compare_metric_set() {
         display+="*"
         LOW_COVERAGE_SEEN=true
       fi
-      local abs_icon
+      local abs_icon known=""
       abs_icon=$(check_abs_threshold "$val" "$abs_op" "$abs_threshold")
-      if [[ -n "$abs_icon" ]]; then
+      # A failure an open issue covers (verdict.known_failures) is shown as known, not failed.
+      if [[ -n "$check_id" ]]; then
+        known=$(jq -r --arg c "$check_id" '[.verdict.known_failures[]? | select(.check == $c) | .issues[].issue] | unique | join(", ")' "${ORDERED_FILES[$i]}" 2>/dev/null || true)
+      fi
+      [[ $i -eq $(( ${#ORDERED_FILES[@]} - 1 )) ]] && last_known="$known"
+      if [[ -n "$known" ]]; then
+        row+=$(printf "  %12s" "${display}ᴷ")
+        KNOWN_NOTES+=("$name = $display in $ws_name ($(basename "${ORDERED_FILES[$i]}")): known, $known")
+      elif [[ -n "$abs_icon" ]]; then
         row+=$(printf "  %9s%s" "$display" "$abs_icon")
         if [[ "$abs_op" == "lt0" && "$abs_icon" == *⚠️* ]]; then
           log_alert 2 "$name" "$display in $ws_name (goal 0; fails at ${abs_threshold})"
@@ -647,8 +660,9 @@ compare_metric_set() {
     else
       icon=$(status_icon "$change" "$warn" "$alert" "$zero_alert" "$prev_val" "$last_val" "$direction")
     fi
-    # Warning-only metrics never grade past WARN.
+    # Warning-only metrics never grade past WARN; a known failure in the newest run isn't graded.
     [[ "$abs_op" == "warn" && "$icon" == *ALERT* ]] && icon="  WARN"
+    [[ -n "$last_known" && "$icon" == *ALERT* || -n "$last_known" && "$icon" == *WARN* ]] && icon="  KNOWN"
     row+="$icon"
 
     case "$icon" in
@@ -1012,6 +1026,11 @@ print_cron_section
 
 if [[ "$LOW_COVERAGE_SEEN" == true ]]; then
   echo "* value had <75% datapoint coverage in that run's window — treat with caution"
+  echo ""
+fi
+if [[ ${#KNOWN_NOTES[@]} -gt 0 ]]; then
+  echo "ᴷ failed, but an open fleetdm/fleet issue covers it, so that run didn't fail on it:"
+  printf '  %s\n' "${KNOWN_NOTES[@]}"
   echo ""
 fi
 

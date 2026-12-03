@@ -193,6 +193,44 @@ can't be guessed, so ALB checks are skipped.
 > names from it (`fleet-<ws>-backend`, `fleetdm-<ws>-mysql`, `fleet-<ws>-redis`,
 > `fleet-<ws>-apns-mock`, …), so it must match the actual Terraform workspace.
 
+### Known issues
+
+A failure that an open fleetdm/fleet issue already covers shouldn't fail every run until it's
+fixed, but it shouldn't disappear either. [`known-issues.json`](known-issues.json) lists them, and
+each run checks every entry's issue on GitHub (`gh api`, or the public REST API without it):
+
+- **Open:** the matched failure is reported as **KNOWN** in the synopsis ("Known issues") and in
+  `verdict.known_failures` (issue, check, value, what was set apart). The run passes if nothing
+  else failed (exit status 0).
+- **Closed:** the entry stops matching and the check counts again. The synopsis and
+  `verdict.reenabled` say "fleetdm/fleet#N closed <date> (milestone M): check re-enabled; remove
+  the entry". An instance running a build without the fix still fails it.
+- **GitHub unreachable:** entries count as open, and the synopsis and
+  `verdict.known_issues_unchecked` say their state wasn't checked.
+
+Each entry names one `check` and how its failure is recognized, so it sets apart only its own
+failure and any other failure of the same check still counts:
+
+| `check` | `match` | How |
+|---|---|---|
+| `fleet_errors` | regex on the error message | Matching errors are counted per issue (`fleet_server_errors.known`); the threshold and the warning use the rest (`judged_count`, `judged_per_4h`). |
+| `row_locks` | regex on the waiting statement | Performance Insights splits the row-lock wait load by statement (`db.sql_tokenized`). It's the statement that waits, not the one holding the lock. The stall and longest-wait checks use the rest (`row_lock_waits.judged`); `row_lock_waits.known` lists what was set apart. |
+| any other check id | none | The whole check, while its value stays below `max` (optional), so a much worse failure still fails. |
+
+Optional `workspaces` limits an entry to some instances. Check ids are `fleet_errors`,
+`row_lock_stall`, `row_lock_wait`, `alb_5xx`, `alb_rejected`, `replica_lag`, `deadlocks`,
+`writer_cpu_avg`, `writer_cpu_max`, `fleet_tasks_below_desired`, `osquery_perf_tasks_below_desired`,
+`fleet_hottest_memory`, `fleet_hottest_cpu`, `abnormal_stops`, `fleet_abnormal_stops`,
+`failed_health_checks` and `installer_redownloads`; any other check is its label in lower case with
+`_` for spaces and punctuation. Add an entry only for an open issue in the public fleetdm/fleet
+repo, and remove it when the run says it was re-enabled. `--known-issues none` turns the file off.
+
+`--notify-url-env VAR` posts the verdict to the webhook URL in environment variable `VAR` as
+`{"text": ...}` (a Slack incoming webhook, or a Slack Workflow webhook with a `text` variable): the
+instance and window, the verdict, failed checks, known failures with links to their issues, and
+re-enabled checks. `compare-metrics.sh` marks a known failure with ᴷ and lists them under the table,
+and the dashboard shows "known #N" on its card instead of grading it.
+
 ### Software installer egress
 
 `egress` measures the software installers Fleet serves to hosts, and what they would cost a
