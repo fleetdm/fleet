@@ -66,8 +66,6 @@
   resolution: "Download the latest version from Self-service, otherwise the update will automatically install during an upcoming scheduled maintenance window. Check your calendar for details."
   type: patch
   fleet_maintained_app_slug: zoom/darwin
-  install_software: true
-  patch_when_closed: true
   calendar_events_enabled: true
   labels_include_any:
     - Macs with Zoom installed
