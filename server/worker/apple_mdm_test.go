@@ -1008,7 +1008,7 @@ func TestAppleMDM(t *testing.T) {
 
 		jobs, err = ds.GetQueuedJobs(ctx, 1, time.Now().UTC().Add(time.Minute))
 		require.NoError(t, err)
-		require.Len(t, jobs, 0)
+		require.Empty(t, jobs)
 	})
 
 	t.Run("automatic release waits for an install not yet activated", func(t *testing.T) {
