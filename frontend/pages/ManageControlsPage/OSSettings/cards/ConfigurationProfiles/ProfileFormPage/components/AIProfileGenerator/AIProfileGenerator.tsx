@@ -91,7 +91,7 @@ interface ILimitMessageProps {
 }
 
 const LimitMessage = ({ limit, retryAfterDays }: ILimitMessageProps) => (
-  <div className={`${baseClass}__error-message`}>
+  <>
     You have reached the monthly {limit ? `${limit} ` : ""}prompt limit.{" "}
     {retryAfterDays ? (
       <>
@@ -105,33 +105,51 @@ const LimitMessage = ({ limit, retryAfterDays }: ILimitMessageProps) => (
       "Try again next month, or use your own AI. "
     )}
     <CustomLink url={LIMIT_LEARN_MORE_URL} text="Learn how" newTab />
+  </>
+);
+
+interface IBannerProps {
+  variant: "error" | "warning";
+  children: React.ReactNode;
+}
+
+const Banner = ({ variant, children }: IBannerProps) => (
+  <div
+    className={`${baseClass}__banner ${baseClass}__banner--${variant}`}
+    role={variant === "error" ? "alert" : "note"}
+  >
+    {variant === "error" ? (
+      <Icon name="error" color="ui-error" />
+    ) : (
+      <Icon name="warning" />
+    )}
+    <div className={`${baseClass}__banner-message`}>{children}</div>
   </div>
 );
 
 const ErrorBanner = ({ error }: { error: IGenerationError }) => (
-  <div className={`${baseClass}__error`} role="alert">
-    <Icon name="error" color="ui-error" />
+  <Banner variant="error">
     {error.kind === "limit" && (
       <LimitMessage limit={error.limit} retryAfterDays={error.retryAfterDays} />
     )}
     {error.kind === "decline" && (
-      <div className={`${baseClass}__error-message`}>
+      <>
         Your request could not be processed. {error.reason}{" "}
         <CustomLink
           url={OS_SETTINGS_LEARN_MORE_URL}
           text="Learn more about OS settings"
           newTab
         />
-      </div>
+      </>
     )}
     {error.kind === "failure" && (
-      <div className={`${baseClass}__error-message`}>
+      <>
         Couldn&apos;t generate configuration profile.
         {error.reason ? ` ${error.reason.replace(/\.$/, "")}.` : ""} Please try
         again, or create your profile manually.
-      </div>
+      </>
     )}
-  </div>
+  </Banner>
 );
 
 interface IPromptBoxProps {
@@ -321,6 +339,7 @@ const AIProfileGenerator = ({
     // The profile and its review form.
     if (status === "done" && profile) {
       const nameFromAI = profile.name ?? nameDescription?.name ?? "";
+      const deliveryNotes = profile.delivery_notes.trim();
       return (
         <ProfileForm
           // a retry starts the review over, closing and resetting its options
@@ -346,6 +365,9 @@ const AIProfileGenerator = ({
             targets,
           }}
           onTargetsChange={setTargets}
+          aboveEditor={
+            deliveryNotes && <Banner variant="warning">{deliveryNotes}</Banner>
+          }
           renderBelowEditor={({ isSubmitting }) => (
             <PromptBox
               value={instructions}

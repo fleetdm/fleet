@@ -476,6 +476,37 @@ describe("AIProfileGenerator", () => {
     expect(screen.getByRole("button", { name: "Add profile" })).toBeEnabled();
   });
 
+  it("shows the profile's delivery notes in a banner above the profile", async () => {
+    const notes =
+      "Replace CodeRequirement with the output of codesign -dr - /opt/homebrew/bin/restic.";
+    renderGenerator();
+    typeInstructions("Give restic Full Disk Access");
+    clickGenerate();
+    await act(async () => nameDescription.resolve(NAME_DESCRIPTION));
+    await act(async () =>
+      content.resolve({ ...MOBILECONFIG_RESPONSE, delivery_notes: notes })
+    );
+
+    const banner = screen.getByRole("note");
+    expect(banner).toHaveTextContent(notes);
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(
+      banner.compareDocumentPosition(screen.getByLabelText("Profile contents"))
+    ).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  });
+
+  it("shows no delivery notes banner when the notes are blank", async () => {
+    renderGenerator();
+    typeInstructions("Turn off AirDrop");
+    clickGenerate();
+    await act(async () => nameDescription.resolve(NAME_DESCRIPTION));
+    await act(async () =>
+      content.resolve({ ...MOBILECONFIG_RESPONSE, delivery_notes: " \n" })
+    );
+    expect(screen.getByLabelText("Profile contents")).toHaveValue(MOBILECONFIG);
+    expect(screen.queryByRole("note")).not.toBeInTheDocument();
+  });
+
   it("shows a decline with its reason and a link, and keeps the instructions", async () => {
     renderGenerator();
     typeInstructions("Turn off AirDrop");
