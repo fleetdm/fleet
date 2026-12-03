@@ -252,6 +252,7 @@ module.exports.custom = {
     'docs/01-Using-Fleet/standard-query-library/standard-query-library.yml': ['rachaelshaw', 'noahtalerman', 'eashaw'],// (standard query library)
     '/docs/get-started/faq': ['rynsatterlee', 'ddribeiro', 'zayhanlon'],
     'docs/solutions': ['ddribeiro', 'allenhouchins'],
+    'docs/mdm-commands.yml': ['mikermcneil', 'noahtalerman'],// (MDM commands library on fleetdm.com/mdm-commands)
     'docs/API/rest-api.md': ['rachaelshaw', 'noahtalerman', 'lukeheath'],// (REST API reference)
     'schema': ['eashaw', 'lukeheath'],// (Osquery table schema)
     'ee/cis': ['lukeheath', 'sharon-fdm', 'lucasmrod', 'rachelElysia', 'rachaelshaw', 'noahtalerman'],
