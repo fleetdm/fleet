@@ -1565,6 +1565,20 @@ GitHub issue: [#54190](https://github.com/fleetdm/fleet/issues/54190)
 
 GitHub issue: [#54009](https://github.com/fleetdm/fleet/issues/54009)
 
+### upgrades.allow_missing_migrations removed
+
+| Fleet 4 | Fleet 5 |
+|:--|:--|
+| `upgrades.allow_missing_migrations` (`FLEET_UPGRADES_ALLOW_MISSING_MIGRATIONS`) lets `fleet serve` start before `fleet prepare db` has run all database migrations | Removed. `fleet serve` doesn't start until all migrations have run. |
+
+#### What to do
+
+1. Remove the option from your server configuration before you upgrade.
+   - Fleet 5 doesn't start if it's still set as a config file key, environment variable, or command-line flag, even if the value is `false`.
+2. [Run `fleet prepare db`](https://fleetdm.com/docs/deploy/upgrading-fleet#prepare-the-database) before you start any Fleet 5 server.
+
+GitHub issue: [#60443](https://github.com/fleetdm/fleet/issues/60443)
+
 ### osquery_min_software_last_opened_at_diff removed
 
 | Fleet 4 | Fleet 5 |
