@@ -54,9 +54,9 @@ if ! has_pq "$(effective_kex)"; then
 fi
 
 if systemctl is-active --quiet ssh 2>/dev/null; then
-  systemctl reload ssh
+  systemctl reload ssh || die "Couldn't reload ssh. $DROPIN applies the next time sshd restarts."
 elif systemctl is-active --quiet sshd 2>/dev/null; then
-  systemctl reload sshd
+  systemctl reload sshd || die "Couldn't reload sshd. $DROPIN applies the next time sshd restarts."
 else
   echo "sshd isn't running as a systemd service. The change applies the next time it starts."
 fi
