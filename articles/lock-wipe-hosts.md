@@ -23,7 +23,7 @@ Lock works differently on each platform:
   - It only keeps the end user out if their account is also disabled. For [Microsoft Entra joined](https://learn.microsoft.com/en-us/entra/identity/devices/concept-directory-join) hosts, disable the end user's account in Entra first, then lock the host. All hosts that [automatically enroll](https://fleetdm.com/guides/windows-mdm-setup#automatic-enrollment) are Entra joined. For hosts that use Active Directory, disable the account there.
   - If you unlock a host that's off your network and uses an on-premises Active Directory account, the end user might not be able to sign in. Fleet turns cached logins back on, but the end user's credentials are no longer cached, and the host can't reach your domain controller to cache them again. To recover, sign in with a local account, connect to your VPN, and have the end user sign in so their credentials are cached again.
 - **Linux**: The host may reboot about 10 seconds after it locks.
-- **Android**: Available on company-owned and BYOD hosts. The host's lock screen requires the end user's password or PIN. On company-owned hosts, the whole device locks. On BYOD hosts, if the end user has a separate work profile lock, only the work profile locks. Fleet shows **Lock pending** until the host acknowledges the lock. There's no **Locked** badge.
+- **Android**: Available on company-owned and BYOD hosts. Fleet sets a PIN or password that it generates. On company-owned hosts, the whole device locks. On BYOD hosts, only the work profile locks, and the personal unlock doesn't change. There's no **Locked** badge. To get the PIN, see [Unlock a host](#unlock-a-host).
 
 ### Find a lost Android host
 
@@ -175,9 +175,13 @@ Deleting the host before the reset runs may hide the "Reset pending" badge, but 
 3. Click the **Actions** menu, then click **Unlock**.
     - **macOS**: A dialog with the PIN will appear. Type the PIN into the device to unlock it.
     - **Windows, Linux, iOS and iPadOS**: The command to unlock the host will be queued and the host will unlock once it receives the command (no PIN needed).*
-4. When you click **Unlock**, Windows, Linux, iOS and iPadOS hosts will be marked with an "Unlock pending" badge. Once the host is unlocked and checks back in with Fleet, the "Unlock pending" badge will be removed. macOS hosts do not have an "Unlock pending" badge as they cannot be remotely unlocked (the PIN has to be typed into the device).
+    - **Android**: There's no **Unlock** action. Select **View unlock PIN** instead. A dialog shows the PIN that Fleet set when it locked the host, and when the host was locked. Give the PIN to the end user to enter on the device.
+4. When you click **Unlock**, Windows, Linux, iOS and iPadOS hosts will be marked with an "Unlock pending" badge. Once the host is unlocked and checks back in with Fleet, the "Unlock pending" badge will be removed. macOS and Android hosts do not have an "Unlock pending" badge as they cannot be remotely unlocked (the PIN has to be typed into the device).
 
-> **Linux hosts**: The system will automatically reboot after approximately 10 seconds to complete the unlock process and ensure the user interface is properly restored. If the host loses connection to Fleet, the unlock process may run again, causing the host to reboot again.
+Unlock works differently on each platform:
+
+- **Linux**: The host reboots about 10 seconds after it unlocks, to restore the user interface. If the host loses connection to Fleet, the unlock may run again and reboot the host again.
+- **Android**: **View unlock PIN** isn't available until the host acknowledges the lock, or after the host re-enrolls. The PIN is 6 digits unless the host's password policy requires more, like letters or a longer code. Viewing the PIN is logged as an `unlocked_host` activity. You can also get the PIN with `fleetctl mdm unlock` or the [REST API](https://fleetdm.com/docs/rest-api/rest-api#unlock-host).
 
 ### How to unlock offline iOS and iPadOS hosts
 
@@ -190,12 +194,14 @@ You can remotely clear the passcode on an iOS, iPadOS, or Android device to help
 > Clear passcode is only available for company-owned or manually enrolled iOS/iPadOS hosts. It is not available for hosts with a personal MDM enrollment status, or hosts that are in Lost Mode or pending wipe.
 > For Android hosts, the action is available for both BYOD and company-owned hosts. On a BYOD device, it removes the work profile passcode only (the user's personal device unlock is untouched). On a company-owned host, it removes the device passcode.
 
-1. Navigate to the **Hosts** page by clicking the "Hosts" tab in the main navigation header. Find the iOS or iPadOS device you want to clear the passcode for.
+1. Navigate to the **Hosts** page by clicking the "Hosts" tab in the main navigation header. Find the iOS, iPadOS, or Android device you want to clear the passcode for.
 2. Click the host to open the **Host details** page.
 3. Click the **Actions** dropdown, then click **Clear passcode**.
 4. A confirmation dialog will appear. Click **Clear passcode** to confirm.
 
 The clear passcode activity will be logged in the host's activity feed.
+
+On an Android host, Fleet doesn't let you clear the passcode while a lock is pending, or lock the host while a clear passcode is pending.
 
 You can also clear the passcode using the [REST API](https://fleetdm.com/docs/rest-api/rest-api#clear-iosipados-host-passcode) or `fleetctl`:
 
@@ -276,7 +282,7 @@ fleetctl mdm reset --host $HOST_IDENTIFIER
 
 Add the `--help` flag to any command to learn more about how to use it.
 
-For macOS hosts, the `mdm unlock` command will return the six-digit PIN, which must be typed into the device in order to finish unlocking it.
+For macOS hosts, the `mdm unlock` command will return the six-digit PIN, which must be typed into the device in order to finish unlocking it. For Android hosts, it returns the PIN and the time the host was locked.
 
 For Linux hosts, running `fleetctl mdm wipe` triggers the same script-based wipe as the UI action. Read the [Linux wipe behavior](#linux-wipe-behavior) section above before using this command on production hosts.
 
