@@ -19,6 +19,8 @@ import (
 	"github.com/fleetdm/fleet/v4/server/contexts/viewer"
 	"github.com/fleetdm/fleet/v4/server/dev_mode"
 	"github.com/fleetdm/fleet/v4/server/fleet"
+	"github.com/fleetdm/fleet/v4/server/mdm/apple/mobileconfig"
+	"github.com/fleetdm/fleet/v4/server/mdm/microsoft/syncml"
 	platform_errors "github.com/fleetdm/fleet/v4/server/platform/errors"
 	"golang.org/x/sync/singleflight"
 )
@@ -595,13 +597,32 @@ func autofillCheckError(ctx context.Context, err error) error {
 	if errors.As(cause, &invalid) && len(invalid.Invalid()) > 0 {
 		reason = invalid.Invalid()[0]["reason"]
 	}
+	// Like a schema failure, the AI's mistake goes under "base"; only a check that rejects the setting itself is a
+	// decline.
+	field := "base"
+	if rejectsRequestedSetting(cause, reason) {
+		field = "natural_language_instructions"
+	}
 	// The checks are the upload's, but nothing has been added yet.
 	for _, uploadPrefix := range []string{"Couldn't add profile. ", "Couldn't add. "} {
 		reason = strings.TrimPrefix(reason, uploadPrefix)
 	}
 	return ctxerr.Wrap(ctx, &fleet.AutofillConfigProfileError{
 		Message: fleet.AutofillConfigProfileContentErrorMessage,
-		Field:   "natural_language_instructions",
+		Field:   field,
 		Reason:  reason,
 	}, "generated profile failed checks")
+}
+
+// rejectsRequestedSetting is true for the add checks no rewrite of the profile would get past: what was asked
+// for needs Premium, isn't supported, is managed elsewhere in Fleet, or needs an asset uploaded first.
+func rejectsRequestedSetting(cause error, reason string) bool {
+	return errors.Is(cause, fleet.ErrMissingLicense) ||
+		errors.Is(cause, fleet.ErrDDMAssetNotFound) ||
+		reason == fleet.OSUpdatesAlreadyConfiguredErrorMessage ||
+		strings.HasSuffix(reason, fleet.MDMAppleDeclarationForbiddenTypeErrMsgSuffix) ||
+		reason == fleet.MDMAppleDeclarationStatusSubscriptionErrMsg ||
+		reason == fleet.MDMAppleDeclarationSoftwareManagementErrMsg ||
+		strings.Contains(reason, mobileconfig.DiskEncryptionProfileRestrictionErrMsg) ||
+		strings.Contains(reason, syncml.DiskEncryptionProfileRestrictionErrMsg)
 }
