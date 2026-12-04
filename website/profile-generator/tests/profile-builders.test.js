@@ -297,6 +297,20 @@ describe('profile builders', function() {
       assert.ok(_.contains(built.profile, '<Data><![CDATA[<enabled/>]]></Data>'));
     });
 
+    it('writes a UserRights list escaped rather than in CDATA, so Windows reads &#xF000; as its separator', function() {
+      let built = build([
+        { verb: 'Replace', locURI: './Device/Vendor/MSFT/Policy/Config/UserRights/AllowLocalLogOn', data: '*S-1-5-32-544&#xF000;R&D' },
+        { verb: 'Replace', locURI: './Device/Vendor/MSFT/Policy/Config/UserRights/DenyLocalLogOn', data: '<![CDATA[R&D]]>' },
+        { verb: 'Replace', locURI: './Device/Vendor/MSFT/Policy/Config/UserRights/BackupFilesAndDirectories', data: '*S-1-5-32-544&#xF000;*S-1-5-32-551' },
+      ]);
+      assert.deepStrictEqual(built.unusableCommands, []);
+      assert.strictEqual(wellFormed(built.profile), undefined);
+      assert.ok(!_.contains(built.profile, 'CDATA'));
+      assert.ok(_.contains(built.profile, '<Data>*S-1-5-32-544&#xF000;R&amp;D</Data>'));
+      assert.ok(_.contains(built.profile, '<Data>R&amp;D</Data>'));
+      assert.ok(_.contains(built.profile, '<Data>*S-1-5-32-544&#xF000;*S-1-5-32-551</Data>'));
+    });
+
     it('adds a Wi-Fi network with one Add of its WlanXml, noting a missing server to trust', function() {
       let built = build([
         { verb: 'Add', wifi: { ssid: 'A Network', security: 'WPA2Personal', passphrase: 'aaaaaaapassword' } },
