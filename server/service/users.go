@@ -162,17 +162,20 @@ func (svc *Service) CreateUser(ctx context.Context, p fleet.UserPayload) (*fleet
 		if err != nil {
 			return nil, nil, ctxerr.Wrap(ctx, err, "fetching teams in attempt to verify team exists")
 		}
-		teamIDs := map[uint]struct{}{}
+		teamNames := map[uint]string{}
 		for _, team := range teamsSummary {
-			teamIDs[team.ID] = struct{}{}
+			teamNames[team.ID] = team.Name
 		}
-		for _, userTeam := range teams {
-			_, ok := teamIDs[userTeam.Team.ID]
+		// teams shares its backing array with *p.Teams, so naming the fleets
+		// here also names them in the role-change activities.
+		for i := range teams {
+			name, ok := teamNames[teams[i].Team.ID]
 			if !ok {
 				return nil, nil, ctxerr.Wrap(
-					ctx, fleet.NewInvalidArgumentError("fleets.id", fmt.Sprintf("fleet with id %d does not exist", userTeam.Team.ID)),
+					ctx, fleet.NewInvalidArgumentError("fleets.id", fmt.Sprintf("fleet with id %d does not exist", teams[i].Team.ID)),
 				)
 			}
+			teams[i].Team.Name = name
 		}
 	}
 

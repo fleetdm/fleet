@@ -2777,16 +2777,8 @@ type Datastore interface {
 	WindowsHostLiteByUUID(ctx context.Context, hostUUID string) (*HostLite, error)
 
 	// MDMWindowsSaveUnlinkedEnrollmentHardwareSerial stores the SMBIOS serial reported over OMA-DM (DevDetail) on a still-unlinked
-	// Windows MDM enrollment, so the orbit enrollment path can reverse-link the enrollment once the host record exists.
+	// Windows MDM enrollment, so a one-time enroll secret minted for the enrollment captures it.
 	MDMWindowsSaveUnlinkedEnrollmentHardwareSerial(ctx context.Context, mdmDeviceID string, hardwareSerial string) error
-
-	// MDMWindowsGetUnlinkedEnrolledDeviceWithHardwareSerial returns the most recent unlinked (host_uuid = "") Windows
-	// MDM enrollment whose device-reported SMBIOS serial matches. Returns a NotFound error when there is none.
-	MDMWindowsGetUnlinkedEnrolledDeviceWithHardwareSerial(ctx context.Context, hardwareSerial string) (*MDMWindowsEnrolledDevice, error)
-
-	// MDMWindowsGetUnlinkedEnrolledDeviceWithZTDRegistrationID returns the unlinked Windows MDM enrollment
-	// whose Autopilot device ID (ZTDID) matches. Returns a NotFound error when there is none.
-	MDMWindowsGetUnlinkedEnrolledDeviceWithZTDRegistrationID(ctx context.Context, ztdRegistrationID string) (*MDMWindowsEnrolledDevice, error)
 
 	// MDMWindowsConflictingEnrollmentHardwareID returns the mdm_hardware_id of an enrollment already linked to hostUUID
 	// that belongs to hardware other than mdmHardwareID, or "" when the host is unclaimed or claimed by this same
@@ -4299,7 +4291,7 @@ type Datastore interface {
 	// Emails and groups are NOT populated in this method.
 	ScimUserByUserNameOrEmail(ctx context.Context, userName string, email string) (*ScimUser, error)
 	// ScimUserByHostID retrieves a SCIM user associated with a host ID
-	ScimUserByHostID(ctx context.Context, hostID uint) (*ScimUser, error)
+	ScimUserByHostID(ctx context.Context, hostID uint) (*HostScimUser, error)
 	// ExistingScimUserIDs returns the subset of the provided SCIM user IDs that exist.
 	ExistingScimUserIDs(ctx context.Context, ids []uint) (map[uint]struct{}, error)
 	// ExistingScimGroupIDs returns the subset of the provided SCIM group IDs that exist.

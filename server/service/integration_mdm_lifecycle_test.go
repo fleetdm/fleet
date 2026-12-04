@@ -1904,6 +1904,54 @@ func (s *integrationMDMTestSuite) TestSCEPRenewalVsFreshEnrollment() {
 		require.NoError(t, err)
 		require.True(t, hostMDM.IsPersonalEnrollment)
 	})
+
+	t.Run("re-enrolling a migrated host clears its migration flag", func(t *testing.T) {
+		host, dev := newManualDevice("scep-reenroll-migrated")
+		require.NoError(t, dev.Enroll())
+		mysqltest.ExecAdhocSQL(t, s.ds, func(q sqlx.ExtContext) error {
+			_, err := q.ExecContext(ctx, `UPDATE nano_enrollments SET enrolled_from_migration = 1 WHERE id = ?`, host.UUID)
+			return err
+		})
+
+		// Reenroll doesn't report AwaitingConfiguration, like a manual re-enrollment or an ADE one outside Setup Assistant.
+		require.NoError(t, dev.Reenroll())
+
+		var migrated bool
+		mysqltest.ExecAdhocSQL(t, s.ds, func(q sqlx.ExtContext) error {
+			return sqlx.GetContext(ctx, q, &migrated, `SELECT enrolled_from_migration FROM nano_enrollments WHERE id = ?`, host.UUID)
+		})
+		require.False(t, migrated, "a fresh re-enrollment must clear enrolled_from_migration")
+
+		// The next renewal sends Fleet's enrollment profile, not the previous MDM's migration profile.
+		topic, err := apple_mdm.MDMPushCertTopic(ctx, s.ds)
+		require.NoError(t, err)
+		migrationProfile, err := apple_mdm.GenerateEnrollmentProfileMobileconfig("Previous MDM", s.getConfig().MDMUrl(),
+			fleet.FleetVarSilentMigrationSCEPChallenge.WithPrefix(), topic, apple_mdm.MDMAccessRightAll, false)
+		require.NoError(t, err)
+		t.Setenv("FLEET_SILENT_MIGRATION_ENROLLMENT_PROFILE", base64.StdEncoding.EncodeToString(migrationProfile))
+		forcePendingRenewal(host.UUID)
+
+		var renewalProfile []byte
+		cmd, err := dev.Idle()
+		for cmd != nil && err == nil {
+			if cmd.Command.RequestType == "InstallProfile" {
+				var fullCmd micromdm.CommandPayload
+				require.NoError(t, plist.Unmarshal(cmd.Raw, &fullCmd))
+				content := fullCmd.Command.InstallProfile.Payload
+				if p7, err := pkcs7.Parse(content); err == nil {
+					content = p7.Content
+				}
+				if _, err := mdmtest.ParseEnrollmentProfile(content); err == nil {
+					renewalProfile = content
+					break
+				}
+			}
+			cmd, err = dev.Acknowledge(cmd.CommandUUID)
+		}
+		require.NoError(t, err)
+		require.NotNil(t, renewalProfile, "the renewal cron should have pushed a renewal profile")
+		require.NotContains(t, string(renewalProfile), "Previous MDM")
+	})
 }
 
 // Flipping either Apple Business enrollment restriction changes which hosts may

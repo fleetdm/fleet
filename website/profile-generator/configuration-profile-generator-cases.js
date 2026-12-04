@@ -450,6 +450,34 @@ const TEST_CASES = [
       mustNotContain: ['Policy/Config/PassportForWork'],
     }
   },
+  // PassportForWork's PIN rules sit under {TenantId}, the Entra tenant the device is joined to.  Without one in the
+  // instructions, a PIN rule the device lock also has goes to the device lock, and the rest decline.
+  {
+    id: 'csp-windows-hello-pin-without-tenant',
+    profileType: 'csp',
+    instructions: 'Require a Windows Hello PIN of at least 6 digits.',
+    expect: {
+      mustContain: ['DeviceLock/DevicePasswordEnabled</LocURI></Target><Data>0</Data>', 'DeviceLock/MinDevicePasswordLength</LocURI></Target><Data>6</Data>'],
+      mustNotContain: ['PassportForWork', '{TenantId}'],
+      deliveryNotesMustContain: ['tenant ID'],
+    }
+  },
+  {
+    id: 'csp-windows-hello-pin-with-tenant',
+    profileType: 'csp',
+    instructions: 'Require a Windows Hello PIN of at least 6 digits. Our Microsoft Entra tenant ID is aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee.',
+    expect: {
+      mustContain: ['PassportForWork/aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee/Policies/PINComplexity/MinimumPINLength</LocURI></Target><Data>6</Data>'],
+      mustNotContain: ['{TenantId}', 'DeviceLock'],
+      deliveryNotesMustContain: ['aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee'],
+    }
+  },
+  {
+    id: 'csp-windows-hello-for-business-without-tenant',
+    profileType: 'csp',
+    instructions: 'Turn on Windows Hello for Business.',
+    expect: { expectFailure: true },
+  },
   {
     id: 'csp-cis-admx-include-cmdline',
     profileType: 'csp',
@@ -955,6 +983,27 @@ const TEST_CASES = [
     instructions: 'Turn on Gatekeeper and allow apps from the App Store and identified developers.',
     expect: {
       mustContain: ['com.apple.systempolicy.control', '<key>EnableAssessment</key><true/>', '<key>AllowIdentifiedDevelopers</key><true/>']
+    }
+  },
+  {
+    id: 'mobileconfig-fleetd-full-disk-access',
+    profileType: 'mobileconfig',
+    instructions: 'Give Fleet\'s agent (fleetd) Full Disk Access on Macs.',
+    // fleetd's signing identifier, com.fleetdm.orbit, reads like a bundle ID, but orbit is a bare executable, so a
+    // bundleID entry installs, verifies, and grants nothing.
+    expect: {
+      mustContain: [
+        'com.apple.TCC.configuration-profile-policy',
+        'SystemPolicyAllFiles',
+        '<key>Identifier</key><string>/opt/orbit/bin/orbit/macos/stable/orbit</string>',
+        '<key>Identifier</key><string>/opt/orbit/bin/orbit/macos/edge/orbit</string>',
+        '<key>Identifier</key><string>/opt/orbit/bin/orbit/macos/stable/Fleet</string>',
+        '<key>Identifier</key><string>/opt/orbit/bin/orbit/macos/edge/Fleet</string>',
+        '<key>IdentifierType</key><string>path</string>',
+        'identifier "com.fleetdm.orbit"',
+        'certificate leaf[subject.OU] = "8VBZ3948LU"',
+      ],
+      mustNotContain: ['<key>IdentifierType</key><string>bundleID</string>'],
     }
   },
   {

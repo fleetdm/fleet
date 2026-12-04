@@ -2982,9 +2982,12 @@ func (ds *Datastore) EnrollOrbit(ctx context.Context, opts ...fleet.DatastoreEnr
 			return ctxerr.Wrap(ctx, err, "orbit enroll error selecting host details")
 		}
 
+		// enrolledHostInfo is nil when the enrollment inserted a new row, and it holds the row's state from before the update.
+		agentEnrolled := enrolledHostInfo != nil && enrolledHostInfo.AgentEnrolled
+		if enrollConfig.AgentEnrolledBefore != nil {
+			*enrollConfig.AgentEnrolledBefore = agentEnrolled
+		}
 		if enrollConfig.OneTimeEnrollSecretID != nil {
-			// enrolledHostInfo is nil when the enrollment inserted a new row, and it holds the row's state from before the update.
-			agentEnrolled := enrolledHostInfo != nil && enrolledHostInfo.AgentEnrolled
 			if err := consumeHostOneTimeEnrollSecret(ctx, tx, *enrollConfig.OneTimeEnrollSecretID, fleet.EnrollmentPlaneOrbit, host.ID,
 				agentEnrolled); err != nil {
 				return err
@@ -4700,16 +4703,17 @@ func (ds *Datastore) listHostDeviceMappingDB(ctx context.Context, q sqlx.Queryer
       id,
       host_id,
       email,
-      %s as source
+      %s as source,
+      host_emails.source = ? AS device_reported
     FROM
       host_emails
     WHERE
       host_id = ?
     ORDER BY
-      email, source`, deviceMappingTranslateSourceColumn(""))
+      email, source, device_reported`, deviceMappingTranslateSourceColumn(""))
 
 	var mappings []*fleet.HostDeviceMapping
-	err := sqlx.SelectContext(ctx, q, &mappings, stmt, hostID)
+	err := sqlx.SelectContext(ctx, q, &mappings, stmt, fleet.DeviceMappingEntraJoin, hostID)
 	if err != nil {
 		return nil, ctxerr.Wrap(ctx, err, "select host emails by host id")
 	}
@@ -4889,15 +4893,6 @@ func (ds *Datastore) SetOrUpdateIDPHostDeviceMapping(ctx context.Context, hostID
 	err := ds.withRetryTxx(ctx, func(tx sqlx.ExtContext) error {
 		resentCerts = nil
 
-		// Only a device-reported mapping takes its SCIM link with it, or the
-		// device-asserted link would outlive the manual value. The caller then
-		// links the user matching the new value.
-		var hadEntraJoin bool
-		if err := sqlx.GetContext(ctx, tx, &hadEntraJoin,
-			`SELECT EXISTS (SELECT 1 FROM host_emails WHERE host_id = ? AND source = ?)`,
-			hostID, fleet.DeviceMappingEntraJoin); err != nil {
-			return ctxerr.Wrap(ctx, err, "check for Entra join device mapping")
-		}
 		// A linked SCIM user supplies the IdP username, and adding or removing
 		// the link resends the profiles that use it.
 		var hadSCIMUser bool
@@ -4920,12 +4915,23 @@ func (ds *Datastore) SetOrUpdateIDPHostDeviceMapping(ctx context.Context, hostID
 		usernameChanged := slices.ContainsFunc(prevUsernames, func(prev string) bool {
 			return prev != email
 		})
+		// Only a device-reported mapping takes its SCIM link with it, or the device-asserted link would outlive the manual value. The
+		// caller then links the user matching the new value. Decided from the delete, a current read, so a report committed after this
+		// transaction's snapshot can't leave its link behind.
+		entraDelRes, err := tx.ExecContext(ctx, `DELETE FROM host_emails WHERE host_id = ? AND source = ?`, hostID, fleet.DeviceMappingEntraJoin)
+		if err != nil {
+			return ctxerr.Wrap(ctx, err, "delete Entra join device mapping")
+		}
+		entraRows, err := entraDelRes.RowsAffected()
+		if err != nil {
+			return ctxerr.Wrap(ctx, err, "delete Entra join device mapping rows affected")
+		}
 		// the manual mapping replaces the authenticated and device-reported ones
 		if _, err := tx.ExecContext(ctx, delStmt, hostID,
 			fleet.DeviceMappingIDP, fleet.DeviceMappingMDMIdpAccounts, fleet.DeviceMappingEntraJoin); err != nil {
 			return ctxerr.Wrap(ctx, err, "delete existing IDP device mappings")
 		}
-		if hadEntraJoin {
+		if entraRows > 0 {
 			certs, err := deleteObservedHostSCIMUserMapping(ctx, tx, hostID)
 			if err != nil {
 				return ctxerr.Wrap(ctx, err, "delete scim link of superseded entra join mapping")
@@ -4937,7 +4943,8 @@ func (ds *Datastore) SetOrUpdateIDPHostDeviceMapping(ctx context.Context, hostID
 			return ctxerr.Wrap(ctx, err, "insert IDP device mapping")
 		}
 
-		if !hadSCIMUser && usernameChanged {
+		// Replacing an Entra join row resends even for the same username: IdP variables never resolved from it, and now they do.
+		if !hadSCIMUser && (usernameChanged || entraRows > 0) {
 			// without a SCIM user, the IdP username variables resolve to this value
 			vars := []fleet.FleetVarName{
 				fleet.FleetVarHostEndUserIDPUsername,
@@ -5790,13 +5797,13 @@ WHERE %s`
 		}
 	}
 
-	// No match yet: fall back to rows written before the SCIM user existed. The
-	// device-reported ones match on userName only, like the query that writes them.
-	// Use DISTINCT to avoid duplicates since host_emails has no uniqueness constraints.
+	// No match yet: fall back to rows written before the SCIM user existed. Entra join rows are left to the next detail refresh,
+	// which writes the row and its link together: a link written here could outlive a row deleted concurrently, and that row is what
+	// marks the link as device-reported. Use DISTINCT to avoid duplicates since host_emails has no uniqueness constraints.
 	if len(hostIDs) == 0 {
 		hostEmailSelectFmt := `SELECT DISTINCT he.host_id FROM host_emails he WHERE he.source IN (?) AND %s ORDER BY he.host_id`
 		if user.UserName != "" {
-			stmt, args, err := sqlx.In(fmt.Sprintf(hostEmailSelectFmt, `he.email = ?`), []string{fleet.DeviceMappingIDP, fleet.DeviceMappingEntraJoin}, user.UserName)
+			stmt, args, err := sqlx.In(fmt.Sprintf(hostEmailSelectFmt, `he.email = ?`), []string{fleet.DeviceMappingIDP}, user.UserName)
 			if err != nil {
 				return ctxerr.Wrap(ctx, err, "maybeAssociateScimUserWithHostMDMIdPAccount: prepare match host_emails by username")
 			}
@@ -5946,11 +5953,12 @@ func deleteHostSCIMUserMapping(ctx context.Context, exec sqlx.ExtContext, hostID
 	return deleteHostSCIMUserMappingFor(ctx, exec, hostID, nil)
 }
 
-// deleteObservedHostSCIMUserMapping removes the host's SCIM link as it stands at the
-// time of the read, so a link written concurrently after that read survives.
+// deleteObservedHostSCIMUserMapping removes the host's current SCIM link, for callers that just deleted its Entra join row.
+// The read locks the link: a plain read could return the transaction's older snapshot and miss a link the device re-pointed
+// since, which would then survive without the row that marks it device-reported.
 func deleteObservedHostSCIMUserMapping(ctx context.Context, exec sqlx.ExtContext, hostID uint) ([]fleet.ActivityTypeResentCertificate, error) {
 	var scimUserID uint
-	if err := sqlx.GetContext(ctx, exec, &scimUserID, `SELECT scim_user_id FROM host_scim_user WHERE host_id = ?`, hostID); err != nil {
+	if err := sqlx.GetContext(ctx, exec, &scimUserID, `SELECT scim_user_id FROM host_scim_user WHERE host_id = ? FOR UPDATE`, hostID); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, nil
 		}

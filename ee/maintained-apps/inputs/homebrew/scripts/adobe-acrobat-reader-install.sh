@@ -235,6 +235,18 @@ version_newer() {
   return 1
 }
 
+# Adobe's updater can replace Reader with its single Acrobat app. Reader's
+# preinstall then refuses to run while that app is installed (exit 46, or 42
+# when Acrobat is licensed), and the Acrobat app already opens PDFs as Reader.
+SCA_PLIST="/Library/Application Support/Adobe/Acrobat/DC/SupportFiles/Preferences/com.adobe.acrobat.scainstaller.plist"
+if [[ "$(plutil -extract bIsSingleClientApp raw -o - "$SCA_PLIST" 2>/dev/null)" =~ ^([Tt][Rr][Uu][Ee]|[Yy][Ee][Ss]|1)$ ]]; then
+  for app in /Applications/*.app /Applications/*/*.app; do
+    [[ -d "$app" && "$(defaults read "$app/Contents/Info" CFBundleIdentifier 2>/dev/null)" == "com.adobe.Acrobat.Pro" ]] || continue
+    echo "Adobe's updater replaced Acrobat Reader with Adobe Acrobat at '$app'. Reader's installer won't run alongside it."
+    exit 0
+  done
+fi
+
 # extract contents
 MOUNT_POINT=$(mktemp -d /tmp/dmg_mount_XXXXXX)
 attach_dmg "$INSTALLER_PATH" "$MOUNT_POINT" || exit 1
