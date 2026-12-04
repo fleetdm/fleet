@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "2026.46.10",
+      "version": "2026.48.1",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'com.framer.electron';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.framer.electron' AND version_compare(bundle_short_version, '2026.46.10') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.framer.electron' AND version_compare(bundle_short_version, '2026.48.1') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'com.framer.electron' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://updates.framer.com/electron/darwin/arm64/Framer-2026.46.10.zip",
+      "installer_url": "https://updates.framer.com/electron/darwin/arm64/Framer-2026.48.1.zip",
       "install_script_ref": "263ee0d1",
       "uninstall_script_ref": "416d6f6a",
-      "sha256": "d5225e4ab58e736438c9a2b18cd66e12d0ed89848a237f7af752fb9fae14eda6",
+      "sha256": "1f7e0c09bc3073837cbb03a0a0b5808e9267572cf607134c4d48f805263b3b87",
       "default_categories": [
         "Productivity"
       ]

@@ -121,22 +121,26 @@ func (svc *Service) NewLabel(ctx context.Context, p fleet.LabelPayload) (*fleet.
 	// that a user with write access to one team cannot attach hosts from
 	// another team by supplying their IDs.
 	var err error
-	var manualHostIDs []uint
+	var hostIDs []uint
 	if label.LabelMembershipType == fleet.LabelMembershipTypeManual {
-		manualHostIDs = p.HostIDs
+		hostIDs = p.HostIDs
 		if len(p.Hosts) > 0 {
-			manualHostIDs, err = svc.ds.HostIDsByLabelIdentifier(ctx, filter, p.Hosts)
+			hostIDs, err = svc.ds.HostIDsByLabelIdentifier(ctx, filter, p.Hosts)
 			if err != nil {
 				return nil, nil, err
 			}
 		}
-		if err := svc.authorizeWriteLabelOnHosts(ctx, manualHostIDs); err != nil {
+		if err := svc.authorizeWriteLabelOnHosts(ctx, hostIDs); err != nil {
 			return nil, nil, err
 		}
 	}
 
-	// first create the new label, which will fail if the name is not unique
-	label, err = svc.ds.NewLabel(ctx, label)
+	// creating the label fails if the name is not unique
+	if label.LabelMembershipType == fleet.LabelMembershipTypeManual {
+		label, hostIDs, err = svc.ds.NewManualLabel(ctx, label, hostIDs, filter)
+	} else {
+		label, err = svc.ds.NewLabel(ctx, label)
+	}
 	if err != nil {
 		return nil, nil, err
 	}
@@ -149,10 +153,7 @@ func (svc *Service) NewLabel(ctx context.Context, p fleet.LabelPayload) (*fleet.
 		return nil, nil, ctxerr.Wrap(ctx, err, "create activity for label creation")
 	}
 
-	if label.LabelMembershipType == fleet.LabelMembershipTypeManual {
-		return svc.ds.UpdateLabelMembershipByHostIDs(ctx, *label, manualHostIDs, filter)
-	}
-	return label, nil, nil
+	return label, hostIDs, nil
 }
 
 // validateCustomHostVitalCriteria verifies that a custom_host_vital criterion

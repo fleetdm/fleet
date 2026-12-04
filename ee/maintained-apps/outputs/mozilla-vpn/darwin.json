@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "2.40.1",
+      "version": "2.41.0",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'org.mozilla.macos.FirefoxVPN';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'org.mozilla.macos.FirefoxVPN' AND version_compare(bundle_short_version, '2.40.1') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'org.mozilla.macos.FirefoxVPN' AND version_compare(bundle_short_version, '2.41.0') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'org.mozilla.macos.FirefoxVPN' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://archive.mozilla.org/pub/vpn/releases/2.40.1/mac/MozillaVPN.pkg",
+      "installer_url": "https://archive.mozilla.org/pub/vpn/releases/2.41.0/mac/MozillaVPN.pkg",
       "install_script_ref": "1e76a9b9",
       "uninstall_script_ref": "0e53ad25",
-      "sha256": "b6bb58a73e0c76f000ceabde5c808c2ffca221cded2e5436e2377a6f69f5b031",
+      "sha256": "4ded37c544aef1c3cbdcf9a3c7721d0cfb774880fc4e51a276d86a94ebb3e2ba",
       "default_categories": [
         "Security"
       ]

@@ -899,6 +899,17 @@ type MDMWindowsESPReleaseAckStatus struct {
 	LatestStatus string
 }
 
+// MDMWindowsCommandAttempts summarizes the commands queued for a Windows MDM enrollment that target the same LocURI.
+type MDMWindowsCommandAttempts struct {
+	Count int `db:"attempts"`
+	// HasPending is true when one of them is still waiting for the device's response.
+	HasPending bool `db:"has_pending"`
+	// LastAttemptAt is when the latest one was queued or answered, whichever is later. It is nil when Count is 0.
+	LastAttemptAt *time.Time `db:"last_attempt_at"`
+	// LastStatus is the status code of the newest answered one, empty when none was answered.
+	LastStatus string `db:"last_status"`
+}
+
 // MDMWindowsHostConfigState is the per-host Windows MDM state read in a single query on each orbit config check-in for a connected Windows
 // host: the Autopilot ESP awaiting-configuration value and whether the host's most recent Windows MDM enrollment has queued, unacknowledged
 // MDM commands. Reading both in one query keeps the hot orbit config path to a single round trip.
@@ -962,7 +973,7 @@ type MDMWindowsEnrolledDevice struct {
 	// writer-side statements.
 	HasPendingCommands bool `db:"has_pending_commands"`
 	// HardwareSerial is the SMBIOS serial the device reported over OMA-DM (DevDetail), persisted while the enrollment
-	// is still unlinked so the orbit enrollment path can reverse-link it.
+	// is still unlinked so a one-time enroll secret minted for the enrollment captures it.
 	HardwareSerial *string `db:"hardware_serial"`
 	// EnrolledActivityAt is when the mdm_enrolled activity was recorded for this enrollment, and nil until it has been.
 	EnrolledActivityAt *time.Time `db:"enrolled_activity_at"`

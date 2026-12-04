@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "4.0.0",
+      "version": "4.0.1",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'com.maxgoedjen.Secretive.Host';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.maxgoedjen.Secretive.Host' AND version_compare(bundle_short_version, '4.0.0') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.maxgoedjen.Secretive.Host' AND version_compare(bundle_short_version, '4.0.1') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'com.maxgoedjen.Secretive.Host' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://github.com/maxgoedjen/secretive/releases/download/v4.0.0/Secretive.zip",
+      "installer_url": "https://github.com/maxgoedjen/secretive/releases/download/v4.0.1/Secretive.zip",
       "install_script_ref": "c9423bd6",
       "uninstall_script_ref": "e4be1ec9",
-      "sha256": "877517e212938ffb7048bc7b6811e992194ba4b3eaa4dae36405b6303d1ac1fa",
+      "sha256": "bfc49ccbb05342ec194cf0d970b8ff3e25268fa8037236c182c21e510266a13f",
       "default_categories": [
         "Developer tools"
       ]

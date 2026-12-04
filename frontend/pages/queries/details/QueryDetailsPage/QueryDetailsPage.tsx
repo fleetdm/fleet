@@ -18,7 +18,7 @@ import LogDestinationIndicator from "components/LogDestinationIndicator/LogDesti
 import MainContent from "components/MainContent";
 import ShowQueryModal from "components/modals/ShowQueryModal";
 import PageDescription from "components/PageDescription";
-import Spinner from "components/Spinner/Spinner";
+import PageLoadingSpinner from "components/PageLoadingSpinner";
 import { ITableQueryData } from "components/TableContainer/TableContainer";
 import TooltipTruncatedText from "components/TooltipTruncatedText";
 import TooltipWrapper from "components/TooltipWrapper/TooltipWrapper";
@@ -480,7 +480,7 @@ const QueryDetailsPage = ({
     const emptyCache = (queryReport?.count ?? 0) === 0 && !searchQuery;
 
     if (isLoading) {
-      return <Spinner />;
+      return <PageLoadingSpinner />;
     }
 
     if (isApiError) {

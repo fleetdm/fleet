@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "3.2",
+      "version": "3.2.1",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'com.tapbots.Pastebot3Mac';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.tapbots.Pastebot3Mac' AND version_compare(bundle_short_version, '3.2') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.tapbots.Pastebot3Mac' AND version_compare(bundle_short_version, '3.2.1') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'com.tapbots.Pastebot3Mac' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://tapbots.net/pastebot3/Pastebot.32001.dmg",
+      "installer_url": "https://tapbots.net/pastebot3/Pastebot.32100.dmg",
       "install_script_ref": "96d95c8d",
       "uninstall_script_ref": "bd332a17",
-      "sha256": "6e440fb6d7afeacb56c05e1a20e13983e5dcad6343b479ca65c6dd5b0ada447a",
+      "sha256": "4dd3cc839503199f7cdbf77264ec997e467791d22a5ddf751172e5cb8f29343c",
       "default_categories": [
         "Productivity"
       ]

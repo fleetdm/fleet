@@ -1070,6 +1070,7 @@ type SoftwarePackageOrApp struct {
 type SoftwarePackageListItem struct {
 	// InstallerID is the per-package id used to pin a policy to a specific package.
 	InstallerID              uint                     `json:"installer_id"`
+	HashSHA256               string                   `json:"hash_sha256"`
 	Name                     string                   `json:"name"`
 	AutomaticInstallPolicies []AutomaticInstallPolicy `json:"automatic_install_policies"`
 	Version                  string                   `json:"version"`

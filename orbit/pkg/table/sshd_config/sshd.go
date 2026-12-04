@@ -135,7 +135,7 @@ func runSSHD(ctx context.Context, sshdPath string, args []string) (string, strin
 	ctx, cancel := context.WithTimeout(ctx, sshdTimeout)
 	defer cancel()
 
-	log.Debug().Str("path", sshdPath).Strs("args", args).Msg("running sshd for sshd_config table")
+	log.Debug().Str("path", sshdPath).Strs("args", args).Msg("running sshd for fleetd_sshd_config table")
 
 	var stdout, stderr bytes.Buffer
 	cmd := exec.CommandContext(ctx, sshdPath, args...)

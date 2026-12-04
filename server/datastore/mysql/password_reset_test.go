@@ -148,6 +148,7 @@ func testResetPasswordIsAtomic(t *testing.T, ds *Datastore) {
 	require.NoError(t, err)
 	_, err = ds.NewSession(ctx, user.ID, 32)
 	require.NoError(t, err)
+	require.NoError(t, ds.PendingEmailChange(ctx, user.ID, "changed@example.com", "email-change-token"))
 	require.NoError(t, ds.ResetPassword(ctx, okToken, userWithPassword("Valid!Pass1234")))
 
 	saved, err := ds.UserByID(ctx, user.ID)
@@ -158,6 +159,8 @@ func testResetPasswordIsAtomic(t *testing.T, ds *Datastore) {
 	sessions, err := ds.ListSessionsForUser(ctx, user.ID)
 	require.NoError(t, err)
 	require.Empty(t, sessions, "resetting the password should destroy the user's sessions")
+	_, err = ds.ConfirmPendingEmailChange(ctx, user.ID, "email-change-token")
+	require.True(t, fleet.IsNotFound(err), "resetting the password should invalidate pending email changes")
 
 	// A single valid token consumed concurrently must be claimed by exactly one caller;
 	// every other caller must get a not-found error.

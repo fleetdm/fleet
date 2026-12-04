@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-02T19:31:35.404Z",
+  "generatedAt": "2026-12-04T00:57:24.594Z",
   "source": "https://github.com/apple/device-management/tree/09f249a06e7e3289930bf6d05f38fb562f748ebf/mdm/profiles",
   "sourceCommit": "09f249a06e7e3289930bf6d05f38fb562f748ebf",
   "entries": [
@@ -227,13 +227,15 @@
           "description": "If present and set to true, the user can't delete the profile unless the profile has a removal password and the user provides it. On macOS 10.15 and later, this key only affects removal of _manually_ installed profiles.",
           "supportedOS": {
             "iOS": {
-              "introduced": "4.0"
+              "introduced": "4.0",
+              "supervised": true
             },
             "macOS": {
               "introduced": "10.7"
             },
             "tvOS": {
-              "introduced": "9.0"
+              "introduced": "9.0",
+              "supervised": true
             },
             "visionOS": {
               "introduced": "n/a"
@@ -593,6 +595,9 @@
           "introduced": "n/a"
         }
       },
+      "userChannelOnly": [
+        "macOS"
+      ],
       "keys": [
         {
           "key": "AIMAccountDescription",
@@ -669,6 +674,9 @@
           "introduced": "n/a"
         }
       },
+      "deviceChannelOnly": [
+        "macOS"
+      ],
       "keys": [
         {
           "key": "AllowCacheDelete",
@@ -978,6 +986,9 @@
           "introduced": "n/a"
         }
       },
+      "deviceChannelOnly": [
+        "macOS"
+      ],
       "keys": [
         {
           "key": "HostName",
@@ -1359,6 +1370,9 @@
           "introduced": "n/a"
         }
       },
+      "deviceChannelOnly": [
+        "macOS"
+      ],
       "keys": [
         {
           "key": "EnableGuestAccount",
@@ -1399,6 +1413,9 @@
           "introduced": "n/a"
         }
       },
+      "deviceChannelOnly": [
+        "macOS"
+      ],
       "keys": [
         {
           "key": "com.apple.EnergySaver.desktop.ACPower",
@@ -1559,6 +1576,9 @@
           "introduced": "n/a"
         }
       },
+      "deviceChannelOnly": [
+        "macOS"
+      ],
       "keys": [
         {
           "key": "dontAllowFDEDisable",
@@ -1680,6 +1700,9 @@
           "introduced": "n/a"
         }
       },
+      "deviceChannelOnly": [
+        "macOS"
+      ],
       "keys": [
         {
           "key": "timeServer",
@@ -1719,6 +1742,9 @@
           "introduced": "n/a"
         }
       },
+      "deviceChannelOnly": [
+        "macOS"
+      ],
       "keys": [
         {
           "key": "RequireAdminForIBSS",
@@ -1765,6 +1791,9 @@
           "introduced": "n/a"
         }
       },
+      "deviceChannelOnly": [
+        "macOS"
+      ],
       "keys": [
         {
           "key": "Enable",
@@ -1911,6 +1940,9 @@
           "introduced": "n/a"
         }
       },
+      "deviceChannelOnly": [
+        "macOS"
+      ],
       "keys": [
         {
           "key": "AutoBackup",
@@ -2113,7 +2145,8 @@
       ],
       "supportedOS": {
         "iOS": {
-          "introduced": "14.0"
+          "introduced": "14.0",
+          "supervised": true
         },
         "macOS": {
           "introduced": "10.12"
@@ -2136,7 +2169,8 @@
           "description": "If true, the system skips the Apple Account setup pane.",
           "supportedOS": {
             "iOS": {
-              "introduced": "n/a"
+              "introduced": "n/a",
+              "supervised": true
             },
             "macOS": {
               "introduced": "10.12",
@@ -2160,7 +2194,8 @@
           "description": "If true, the system skips the Siri setup pane.",
           "supportedOS": {
             "iOS": {
-              "introduced": "n/a"
+              "introduced": "n/a",
+              "supervised": true
             },
             "macOS": {
               "introduced": "10.12",
@@ -2184,7 +2219,8 @@
           "description": "If true, the system skips the Privacy consent pane.",
           "supportedOS": {
             "iOS": {
-              "introduced": "n/a"
+              "introduced": "n/a",
+              "supervised": true
             },
             "macOS": {
               "introduced": "10.13.4",
@@ -2208,7 +2244,8 @@
           "description": "If true, the system skips the iCloud Storage pane.",
           "supportedOS": {
             "iOS": {
-              "introduced": "n/a"
+              "introduced": "n/a",
+              "supervised": true
             },
             "macOS": {
               "introduced": "10.13.4",
@@ -2232,7 +2269,8 @@
           "description": "If true, the system skips the True Tone Display pane.",
           "supportedOS": {
             "iOS": {
-              "introduced": "n/a"
+              "introduced": "n/a",
+              "supervised": true
             },
             "macOS": {
               "introduced": "10.13.6",
@@ -2256,7 +2294,8 @@
           "description": "If true, the system skips the Choose Your Look pane.",
           "supportedOS": {
             "iOS": {
-              "introduced": "n/a"
+              "introduced": "n/a",
+              "supervised": true
             },
             "macOS": {
               "introduced": "10.14",
@@ -2280,7 +2319,8 @@
           "description": "If true, the system skips the Touch ID setup pane.",
           "supportedOS": {
             "iOS": {
-              "introduced": "n/a"
+              "introduced": "n/a",
+              "supervised": true
             },
             "macOS": {
               "introduced": "10.15",
@@ -2304,7 +2344,8 @@
           "description": "If true, the system skips the Screen Time pane.",
           "supportedOS": {
             "iOS": {
-              "introduced": "n/a"
+              "introduced": "n/a",
+              "supervised": true
             },
             "macOS": {
               "introduced": "10.15",
@@ -2328,7 +2369,8 @@
           "description": "If true, the system skips the Accessibility pane.",
           "supportedOS": {
             "iOS": {
-              "introduced": "n/a"
+              "introduced": "n/a",
+              "supervised": true
             },
             "macOS": {
               "introduced": "11.0",
@@ -2351,7 +2393,8 @@
           "description": "An array of strings that describe the setup items to skip. SkipKeys provides a list of valid strings and their meanings.",
           "supportedOS": {
             "iOS": {
-              "introduced": "14.0"
+              "introduced": "14.0",
+              "supervised": true
             },
             "macOS": {
               "introduced": "15.0"
@@ -2380,7 +2423,8 @@
           "description": "If true, the system skips the Unlock With Apple Watch pane.",
           "supportedOS": {
             "iOS": {
-              "introduced": "n/a"
+              "introduced": "n/a",
+              "supervised": true
             },
             "macOS": {
               "introduced": "12.0",
@@ -2404,7 +2448,8 @@
           "description": "If 'true', the system skips the Wallpaper selection window.",
           "supportedOS": {
             "iOS": {
-              "introduced": "n/a"
+              "introduced": "n/a",
+              "supervised": true
             },
             "macOS": {
               "introduced": "14.1",
@@ -2505,6 +2550,9 @@
           "introduced": "n/a"
         }
       },
+      "deviceChannelOnly": [
+        "macOS"
+      ],
       "keys": [
         {
           "key": "CatalogURL",
@@ -2757,6 +2805,9 @@
           "introduced": "n/a"
         }
       },
+      "deviceChannelOnly": [
+        "macOS"
+      ],
       "keys": [
         {
           "key": "Proxies",
@@ -2938,6 +2989,9 @@
           "introduced": "n/a"
         }
       },
+      "deviceChannelOnly": [
+        "macOS"
+      ],
       "keys": [
         {
           "key": "Services",
@@ -3473,7 +3527,8 @@
           "description": "If present, only AirPlay destinations in this list are available to the device. This allow list applies to supervised devices.",
           "supportedOS": {
             "iOS": {
-              "introduced": "14.5"
+              "introduced": "14.5",
+              "supervised": true
             },
             "macOS": {
               "introduced": "11.3"
@@ -3495,7 +3550,8 @@
               "required": true,
               "supportedOS": {
                 "iOS": {
-                  "introduced": "7.0"
+                  "introduced": "7.0",
+                  "supervised": true
                 },
                 "macOS": {
                   "introduced": "10.10"
@@ -3519,6 +3575,7 @@
                   "supportedOS": {
                     "iOS": {
                       "introduced": "7.0",
+                      "supervised": true,
                       "deprecated": "18.0"
                     },
                     "macOS": {
@@ -3542,7 +3599,8 @@
                   "description": "The name of the AirPlay device. The system limits the list of visible AirPlay destinations to devices that are present in the AllowList field of all installed AirPlay payloads.",
                   "supportedOS": {
                     "iOS": {
-                      "introduced": "18.0"
+                      "introduced": "18.0",
+                      "supervised": true
                     },
                     "macOS": {
                       "introduced": "15.0"
@@ -3634,7 +3692,8 @@
           "supportedOS": {
             "iOS": {
               "introduced": "7.0",
-              "deprecated": "14.5"
+              "deprecated": "14.5",
+              "supervised": true
             },
             "macOS": {
               "introduced": "10.10",
@@ -3909,13 +3968,15 @@
       ],
       "supportedOS": {
         "iOS": {
-          "introduced": "6.0"
+          "introduced": "6.0",
+          "supervised": true
         },
         "macOS": {
           "introduced": "n/a"
         },
         "tvOS": {
-          "introduced": "10.2"
+          "introduced": "10.2",
+          "supervised": true
         },
         "visionOS": {
           "introduced": "n/a"
@@ -3943,13 +4004,15 @@
               "description": "A dictionary of options that the user can't change.",
               "supportedOS": {
                 "iOS": {
-                  "introduced": "7.0"
+                  "introduced": "7.0",
+                  "supervised": true
                 },
                 "macOS": {
                   "introduced": "n/a"
                 },
                 "tvOS": {
-                  "introduced": "10.2"
+                  "introduced": "10.2",
+                  "supervised": true
                 },
                 "visionOS": {
                   "introduced": "n/a"
@@ -3972,13 +4035,15 @@
                   "description": "If true, the system disables device rotation sensing.",
                   "supportedOS": {
                     "iOS": {
-                      "introduced": "7.0"
+                      "introduced": "7.0",
+                      "supervised": true
                     },
                     "macOS": {
                       "introduced": "n/a"
                     },
                     "tvOS": {
-                      "introduced": "n/a"
+                      "introduced": "n/a",
+                      "supervised": true
                     },
                     "visionOS": {
                       "introduced": "n/a"
@@ -3995,13 +4060,15 @@
                   "description": "If true, the system disables the volume buttons.",
                   "supportedOS": {
                     "iOS": {
-                      "introduced": "7.0"
+                      "introduced": "7.0",
+                      "supervised": true
                     },
                     "macOS": {
                       "introduced": "n/a"
                     },
                     "tvOS": {
-                      "introduced": "n/a"
+                      "introduced": "n/a",
+                      "supervised": true
                     },
                     "visionOS": {
                       "introduced": "n/a"
@@ -4018,13 +4085,15 @@
                   "description": "If true, the system disables the ringer switch. When disabled, the ringer behavior depends on what position the switch was in when it was first disabled.",
                   "supportedOS": {
                     "iOS": {
-                      "introduced": "7.0"
+                      "introduced": "7.0",
+                      "supervised": true
                     },
                     "macOS": {
                       "introduced": "n/a"
                     },
                     "tvOS": {
-                      "introduced": "n/a"
+                      "introduced": "n/a",
+                      "supervised": true
                     },
                     "visionOS": {
                       "introduced": "n/a"
@@ -4041,13 +4110,15 @@
                   "description": "If true, the system disables the sleep/wake button.",
                   "supportedOS": {
                     "iOS": {
-                      "introduced": "7.0"
+                      "introduced": "7.0",
+                      "supervised": true
                     },
                     "macOS": {
                       "introduced": "n/a"
                     },
                     "tvOS": {
-                      "introduced": "n/a"
+                      "introduced": "n/a",
+                      "supervised": true
                     },
                     "visionOS": {
                       "introduced": "n/a"
@@ -4088,13 +4159,15 @@
                   "description": "If true, the system enables AssistiveTouch.",
                   "supportedOS": {
                     "iOS": {
-                      "introduced": "7.0"
+                      "introduced": "7.0",
+                      "supervised": true
                     },
                     "macOS": {
                       "introduced": "n/a"
                     },
                     "tvOS": {
-                      "introduced": "n/a"
+                      "introduced": "n/a",
+                      "supervised": true
                     },
                     "visionOS": {
                       "introduced": "n/a"
@@ -4111,13 +4184,15 @@
                   "description": "If true, the system enables Speak Selection.",
                   "supportedOS": {
                     "iOS": {
-                      "introduced": "7.0"
+                      "introduced": "7.0",
+                      "supervised": true
                     },
                     "macOS": {
                       "introduced": "n/a"
                     },
                     "tvOS": {
-                      "introduced": "n/a"
+                      "introduced": "n/a",
+                      "supervised": true
                     },
                     "visionOS": {
                       "introduced": "n/a"
@@ -4134,13 +4209,15 @@
                   "description": "If true, the system enables Mono Audio.",
                   "supportedOS": {
                     "iOS": {
-                      "introduced": "7.0"
+                      "introduced": "7.0",
+                      "supervised": true
                     },
                     "macOS": {
                       "introduced": "n/a"
                     },
                     "tvOS": {
-                      "introduced": "n/a"
+                      "introduced": "n/a",
+                      "supervised": true
                     },
                     "visionOS": {
                       "introduced": "n/a"
@@ -4157,13 +4234,15 @@
                   "description": "If true, the system enables Voice Control.",
                   "supportedOS": {
                     "iOS": {
-                      "introduced": "13.0"
+                      "introduced": "13.0",
+                      "supervised": true
                     },
                     "macOS": {
                       "introduced": "n/a"
                     },
                     "tvOS": {
-                      "introduced": "n/a"
+                      "introduced": "n/a",
+                      "supervised": true
                     },
                     "visionOS": {
                       "introduced": "n/a"
@@ -4181,13 +4260,15 @@
               "description": "A dictionary of user-editable options.",
               "supportedOS": {
                 "iOS": {
-                  "introduced": "7.0"
+                  "introduced": "7.0",
+                  "supervised": true
                 },
                 "macOS": {
                   "introduced": "n/a"
                 },
                 "tvOS": {
-                  "introduced": "10.2"
+                  "introduced": "10.2",
+                  "supervised": true
                 },
                 "visionOS": {
                   "introduced": "n/a"
@@ -4204,13 +4285,15 @@
                   "description": "If true, the system allows the user to toggle Voice Control.",
                   "supportedOS": {
                     "iOS": {
-                      "introduced": "13.0"
+                      "introduced": "13.0",
+                      "supervised": true
                     },
                     "macOS": {
                       "introduced": "n/a"
                     },
                     "tvOS": {
-                      "introduced": "n/a"
+                      "introduced": "n/a",
+                      "supervised": true
                     },
                     "visionOS": {
                       "introduced": "n/a"
@@ -4245,13 +4328,15 @@
                   "description": "If true, the system allows the user to toggle AssistiveTouch.",
                   "supportedOS": {
                     "iOS": {
-                      "introduced": "7.0"
+                      "introduced": "7.0",
+                      "supervised": true
                     },
                     "macOS": {
                       "introduced": "n/a"
                     },
                     "tvOS": {
-                      "introduced": "n/a"
+                      "introduced": "n/a",
+                      "supervised": true
                     },
                     "visionOS": {
                       "introduced": "n/a"
@@ -4304,7 +4389,8 @@
           "description": "If false, the system disables modification of accounts, such as Apple Accounts, and internet-based accounts, such as Mail, Contacts, and Calendar.",
           "supportedOS": {
             "iOS": {
-              "introduced": "7.0"
+              "introduced": "7.0",
+              "supervised": true
             },
             "macOS": {
               "introduced": "14.0"
@@ -4313,10 +4399,12 @@
               "introduced": "n/a"
             },
             "visionOS": {
-              "introduced": "2.0"
+              "introduced": "2.0",
+              "supervised": true
             },
             "watchOS": {
-              "introduced": "10.0"
+              "introduced": "10.0",
+              "supervised": true
             }
           }
         },
@@ -4350,7 +4438,8 @@
           "description": "If false, the system prohibits adding friends to Game Center. Requires a supervised device in iOS 13 and later.",
           "supportedOS": {
             "iOS": {
-              "introduced": "4.2.1"
+              "introduced": "4.2.1",
+              "supervised": true
             },
             "macOS": {
               "introduced": "10.13"
@@ -4373,7 +4462,8 @@
           "description": "If false, the system disables AirDrop.",
           "supportedOS": {
             "iOS": {
-              "introduced": "7.0"
+              "introduced": "7.0",
+              "supervised": true
             },
             "macOS": {
               "introduced": "10.13"
@@ -4382,7 +4472,8 @@
               "introduced": "n/a"
             },
             "visionOS": {
-              "introduced": "2.0"
+              "introduced": "2.0",
+              "supervised": true
             },
             "watchOS": {
               "introduced": "n/a"
@@ -4402,7 +4493,8 @@
               "introduced": "12.3"
             },
             "tvOS": {
-              "introduced": "10.2"
+              "introduced": "10.2",
+              "supervised": true
             },
             "visionOS": {
               "introduced": "n/a"
@@ -4419,7 +4511,8 @@
           "description": "If false, the system disables AirPrint.",
           "supportedOS": {
             "iOS": {
-              "introduced": "11.0"
+              "introduced": "11.0",
+              "supervised": true
             },
             "macOS": {
               "introduced": "n/a"
@@ -4442,7 +4535,8 @@
           "description": "If false, the system disables Keychain storage of user name and password for AirPrint.",
           "supportedOS": {
             "iOS": {
-              "introduced": "11.0"
+              "introduced": "11.0",
+              "supervised": true
             },
             "macOS": {
               "introduced": "n/a"
@@ -4465,7 +4559,8 @@
           "description": "If false, the system disables iBeacon discovery of AirPrint printers, which prevents spurious AirPrint Bluetooth beacons from phishing for network traffic.",
           "supportedOS": {
             "iOS": {
-              "introduced": "11.0"
+              "introduced": "11.0",
+              "supervised": true
             },
             "macOS": {
               "introduced": "n/a"
@@ -4488,7 +4583,8 @@
           "description": "If false, the system disables changing settings for cellular data usage for apps.",
           "supportedOS": {
             "iOS": {
-              "introduced": "7.0"
+              "introduced": "7.0",
+              "supervised": true
             },
             "macOS": {
               "introduced": "n/a"
@@ -4511,7 +4607,8 @@
           "description": "If false, the system prevents a user from adding any App Clips, and removes any existing App Clips on the device.",
           "supportedOS": {
             "iOS": {
-              "introduced": "14.0"
+              "introduced": "14.0",
+              "supervised": true
             },
             "macOS": {
               "introduced": "n/a"
@@ -4534,7 +4631,8 @@
           "description": "If false, the system disables the App Store and removes its icon from the Home Screen. Users are unable to install or update their apps. This applies to App Store apps, marketplace apps, and locally installed apps (using Configurator, Xcode, and so forth).",
           "supportedOS": {
             "iOS": {
-              "introduced": "4.0"
+              "introduced": "4.0",
+              "supervised": true
             },
             "macOS": {
               "introduced": "n/a"
@@ -4543,10 +4641,12 @@
               "introduced": "n/a"
             },
             "visionOS": {
-              "introduced": "2.0"
+              "introduced": "2.0",
+              "supervised": true
             },
             "watchOS": {
-              "introduced": "10.0"
+              "introduced": "10.0",
+              "supervised": true
             }
           }
         },
@@ -4558,7 +4658,8 @@
           "supportedOS": {
             "iOS": {
               "introduced": "18.4",
-              "deprecated": "26.4"
+              "deprecated": "26.4",
+              "supervised": true
             },
             "macOS": {
               "introduced": "15.4",
@@ -4605,7 +4706,8 @@
           "description": "If false, the system disables removal of apps from an iOS device. This applies to App Store apps, marketplace apps, and locally installed apps (using Configurator, Xcode, and so forth).",
           "supportedOS": {
             "iOS": {
-              "introduced": "4.2.1"
+              "introduced": "4.2.1",
+              "supervised": true
             },
             "macOS": {
               "introduced": "n/a"
@@ -4617,7 +4719,8 @@
               "introduced": "n/a"
             },
             "watchOS": {
-              "introduced": "10.0"
+              "introduced": "10.0",
+              "supervised": true
             }
           }
         },
@@ -4628,7 +4731,8 @@
           "description": "If false, disables the ability for the user to hide apps. It doesn't affect the user's ability to leave it in the App Library, while removing it from the Home Screen.",
           "supportedOS": {
             "iOS": {
-              "introduced": "18.0"
+              "introduced": "18.0",
+              "supervised": true
             },
             "macOS": {
               "introduced": "n/a"
@@ -4651,7 +4755,8 @@
           "description": "If false, disables the ability for the user to lock apps. Because hiding apps also requires locking them, disallowing locking also disallows hiding.",
           "supportedOS": {
             "iOS": {
-              "introduced": "18.0"
+              "introduced": "18.0",
+              "supervised": true
             },
             "macOS": {
               "introduced": "n/a"
@@ -4724,7 +4829,8 @@
           "supportedOS": {
             "iOS": {
               "introduced": "7.0",
-              "deprecated": "26.4"
+              "deprecated": "26.4",
+              "supervised": true
             },
             "macOS": {
               "introduced": "n/a"
@@ -4737,7 +4843,8 @@
             },
             "watchOS": {
               "introduced": "10.0",
-              "deprecated": "26.4"
+              "deprecated": "26.4",
+              "supervised": true
             }
           }
         },
@@ -4774,7 +4881,8 @@
           "supportedOS": {
             "iOS": {
               "introduced": "8.1.3",
-              "deprecated": "26.4"
+              "deprecated": "26.4",
+              "supervised": true
             },
             "macOS": {
               "introduced": "n/a"
@@ -4797,7 +4905,8 @@
           "description": "If false, disables auto dim on iPads with OLED displays.",
           "supportedOS": {
             "iOS": {
-              "introduced": "17.4"
+              "introduced": "17.4",
+              "supervised": true
             },
             "macOS": {
               "introduced": "n/a"
@@ -4820,7 +4929,8 @@
           "description": "If false, the system prevents automatic downloading of apps purchased on other devices. This setting doesn't affect updates to existing apps.",
           "supportedOS": {
             "iOS": {
-              "introduced": "9.0"
+              "introduced": "9.0",
+              "supervised": true
             },
             "macOS": {
               "introduced": "n/a"
@@ -4832,7 +4942,8 @@
               "introduced": "n/a"
             },
             "watchOS": {
-              "introduced": "10.0"
+              "introduced": "10.0",
+              "supervised": true
             }
           }
         },
@@ -4849,7 +4960,8 @@
               "introduced": "n/a"
             },
             "tvOS": {
-              "introduced": "15.4"
+              "introduced": "15.4",
+              "supervised": true
             },
             "visionOS": {
               "introduced": "n/a"
@@ -4889,7 +5001,8 @@
           "description": "If false, the system prevents modification of Bluetooth settings.",
           "supportedOS": {
             "iOS": {
-              "introduced": "11.0"
+              "introduced": "11.0",
+              "supervised": true
             },
             "macOS": {
               "introduced": "13.0"
@@ -4898,7 +5011,8 @@
               "introduced": "n/a"
             },
             "visionOS": {
-              "introduced": "27.0"
+              "introduced": "27.0",
+              "supervised": true
             },
             "watchOS": {
               "introduced": "n/a"
@@ -4935,7 +5049,8 @@
           "description": "If false, the system removes the Book Store tab from the Books app.",
           "supportedOS": {
             "iOS": {
-              "introduced": "6.0"
+              "introduced": "6.0",
+              "supervised": true
             },
             "macOS": {
               "introduced": "15.0"
@@ -4982,7 +5097,8 @@
           "description": "If false, disables call recording.",
           "supportedOS": {
             "iOS": {
-              "introduced": "18.1"
+              "introduced": "18.1",
+              "supervised": true
             },
             "macOS": {
               "introduced": "26.0"
@@ -5028,7 +5144,8 @@
           "description": "If false, the system prevents users from changing settings related to their cellular plan (available only on select carriers).",
           "supportedOS": {
             "iOS": {
-              "introduced": "11.0"
+              "introduced": "11.0",
+              "supervised": true
             },
             "macOS": {
               "introduced": "n/a"
@@ -5051,7 +5168,8 @@
           "description": "If false, the system disables the use of iMessage with supervised devices. If the device supports text messaging, the user can still send and receive text messages.",
           "supportedOS": {
             "iOS": {
-              "introduced": "5.0"
+              "introduced": "5.0",
+              "supervised": true
             },
             "macOS": {
               "introduced": "n/a"
@@ -5060,7 +5178,8 @@
               "introduced": "n/a"
             },
             "visionOS": {
-              "introduced": "27.0"
+              "introduced": "27.0",
+              "supervised": true
             },
             "watchOS": {
               "introduced": "n/a"
@@ -5189,7 +5308,8 @@
           "description": "If false, the system disables document and key-value syncing to iCloud. Requires a supervised device in iOS 13 and later, and Shared iPad doesn't support it. Support for this restriction on unsupervised devices and with Managed Apple Accounts is deprecated.",
           "supportedOS": {
             "iOS": {
-              "introduced": "5.0"
+              "introduced": "5.0",
+              "supervised": true
             },
             "macOS": {
               "introduced": "10.11"
@@ -5198,7 +5318,8 @@
               "introduced": "n/a"
             },
             "visionOS": {
-              "introduced": "2.0"
+              "introduced": "2.0",
+              "supervised": true
             },
             "watchOS": {
               "introduced": "n/a"
@@ -5327,7 +5448,8 @@
           "description": "If false, the system disables iCloud Private Relay. Support for this restriction on unsupervised devices and with Managed Apple Accounts is deprecated.",
           "supportedOS": {
             "iOS": {
-              "introduced": "15.0"
+              "introduced": "15.0",
+              "supervised": true
             },
             "macOS": {
               "introduced": "12.0"
@@ -5336,7 +5458,8 @@
               "introduced": "n/a"
             },
             "visionOS": {
-              "introduced": "2.0"
+              "introduced": "2.0",
+              "supervised": true
             },
             "watchOS": {
               "introduced": "n/a"
@@ -5397,7 +5520,8 @@
           "supportedOS": {
             "iOS": {
               "introduced": "13.0",
-              "deprecated": "26.4"
+              "deprecated": "26.4",
+              "supervised": true
             },
             "macOS": {
               "introduced": "n/a"
@@ -5420,7 +5544,8 @@
           "description": "If false, disables default browser preference modification. The MDM Settings command to set the default browser preference still works when applying this.",
           "supportedOS": {
             "iOS": {
-              "introduced": "18.2"
+              "introduced": "18.2",
+              "supervised": true
             },
             "macOS": {
               "introduced": "n/a"
@@ -5443,7 +5568,8 @@
           "description": "If false, disables default calling app preference modification. The MDM Settings command to set the default calling app preference still works when applying this.",
           "supportedOS": {
             "iOS": {
-              "introduced": "18.4"
+              "introduced": "18.4",
+              "supervised": true
             },
             "macOS": {
               "introduced": "n/a"
@@ -5466,7 +5592,8 @@
           "description": "If false, disables default messaging app preference modification. The MDM Settings command to set the default messaging app preference still works when applying this.",
           "supportedOS": {
             "iOS": {
-              "introduced": "18.4"
+              "introduced": "18.4",
+              "supervised": true
             },
             "macOS": {
               "introduced": "n/a"
@@ -5490,7 +5617,8 @@
           "supportedOS": {
             "iOS": {
               "introduced": "8.1.3",
-              "deprecated": "26.4"
+              "deprecated": "26.4",
+              "supervised": true
             },
             "macOS": {
               "introduced": "10.11",
@@ -5514,16 +5642,19 @@
           "description": "If false, the system prevents the user from changing the device name.",
           "supportedOS": {
             "iOS": {
-              "introduced": "9.0"
+              "introduced": "9.0",
+              "supervised": true
             },
             "macOS": {
               "introduced": "14.0"
             },
             "tvOS": {
-              "introduced": "11.0"
+              "introduced": "11.0",
+              "supervised": true
             },
             "visionOS": {
-              "introduced": "2.0"
+              "introduced": "2.0",
+              "supervised": true
             },
             "watchOS": {
               "introduced": "n/a"
@@ -5543,7 +5674,8 @@
               "introduced": "n/a"
             },
             "tvOS": {
-              "introduced": "13.0"
+              "introduced": "13.0",
+              "supervised": true
             },
             "visionOS": {
               "introduced": "n/a"
@@ -5583,7 +5715,8 @@
           "description": "If false, the system disables changing the diagnostic submission and app analytics settings in the Diagnostics & Usage UI in Settings.",
           "supportedOS": {
             "iOS": {
-              "introduced": "9.3.2"
+              "introduced": "9.3.2",
+              "supervised": true
             },
             "macOS": {
               "introduced": "n/a"
@@ -5592,7 +5725,8 @@
               "introduced": "n/a"
             },
             "visionOS": {
-              "introduced": "2.0"
+              "introduced": "2.0",
+              "supervised": true
             },
             "watchOS": {
               "introduced": "n/a"
@@ -5607,7 +5741,8 @@
           "supportedOS": {
             "iOS": {
               "introduced": "10.3",
-              "deprecated": "26.4"
+              "deprecated": "26.4",
+              "supervised": true
             },
             "macOS": {
               "introduced": "10.13",
@@ -5630,7 +5765,8 @@
           "description": "If present, the system exempts apps with bundle IDs in the array from the allowCamera restriction. The system doesn't grant these apps access to the camera automatically; they're only exempted from the allowCamera restriction. This key has no effect when the camera isn't restricted.",
           "supportedOS": {
             "iOS": {
-              "introduced": "26.0"
+              "introduced": "26.0",
+              "supervised": true
             },
             "macOS": {
               "introduced": "n/a"
@@ -5659,7 +5795,8 @@
           "supportedOS": {
             "iOS": {
               "introduced": "18.3",
-              "deprecated": "26.4"
+              "deprecated": "26.4",
+              "supervised": true
             },
             "macOS": {
               "introduced": "15.3",
@@ -5670,7 +5807,8 @@
             },
             "visionOS": {
               "introduced": "2.4",
-              "deprecated": "26.4"
+              "deprecated": "26.4",
+              "supervised": true
             },
             "watchOS": {
               "introduced": "n/a"
@@ -5690,7 +5828,8 @@
           "description": "If false, the system disables the Enable Restrictions option in the Restrictions UI in Settings. If false in iOS 12 and later, the system disables the Enable ScreenTime option in the ScreenTime UI in Settings and disables ScreenTime if already enabled.",
           "supportedOS": {
             "iOS": {
-              "introduced": "8.0"
+              "introduced": "8.0",
+              "supervised": true
             },
             "macOS": {
               "introduced": "n/a"
@@ -5699,7 +5838,8 @@
               "introduced": "n/a"
             },
             "visionOS": {
-              "introduced": "2.0"
+              "introduced": "2.0",
+              "supervised": true
             },
             "watchOS": {
               "introduced": "n/a"
@@ -5782,7 +5922,8 @@
           "description": "If false, the system disables the Erase All Content and Settings option in the Reset UI.",
           "supportedOS": {
             "iOS": {
-              "introduced": "8.0"
+              "introduced": "8.0",
+              "supervised": true
             },
             "macOS": {
               "introduced": "12.0"
@@ -5791,7 +5932,8 @@
               "introduced": "n/a"
             },
             "visionOS": {
-              "introduced": "2.0"
+              "introduced": "2.0",
+              "supervised": true
             },
             "watchOS": {
               "introduced": "n/a"
@@ -5805,7 +5947,8 @@
           "description": "If false, the system disables modifications of eSIMs. This also disables the phone number sharing setup on iPhones, in iOS 27 and later.",
           "supportedOS": {
             "iOS": {
-              "introduced": "12.1"
+              "introduced": "12.1",
+              "supervised": true
             },
             "macOS": {
               "introduced": "n/a"
@@ -5828,7 +5971,8 @@
           "description": "If false, prevents the transfer of an eSIM from the device on which the restriction is installed to a different device.",
           "supportedOS": {
             "iOS": {
-              "introduced": "18.0"
+              "introduced": "18.0",
+              "supervised": true
             },
             "macOS": {
               "introduced": "n/a"
@@ -5851,13 +5995,15 @@
           "description": "If false, the system hides explicit music or video content purchased from the iTunes Store. The system marks explicit content as such by content providers, such as record labels, when sold through the iTunes Store. Explicit content in the News and Podcast apps is also hidden.",
           "supportedOS": {
             "iOS": {
-              "introduced": "4.0"
+              "introduced": "4.0",
+              "supervised": true
             },
             "macOS": {
               "introduced": "15.0"
             },
             "tvOS": {
-              "introduced": "11.3"
+              "introduced": "11.3",
+              "supervised": true
             },
             "visionOS": {
               "introduced": "n/a"
@@ -5949,7 +6095,8 @@
           "description": "If false, the system prevents connecting to network drives in the Files app.",
           "supportedOS": {
             "iOS": {
-              "introduced": "13.1"
+              "introduced": "13.1",
+              "supervised": true
             },
             "macOS": {
               "introduced": "n/a"
@@ -5958,7 +6105,8 @@
               "introduced": "n/a"
             },
             "visionOS": {
-              "introduced": "2.0"
+              "introduced": "2.0",
+              "supervised": true
             },
             "watchOS": {
               "introduced": "n/a"
@@ -5972,7 +6120,8 @@
           "description": "If false, the system prevents connecting to any connected USB devices in the Files app.",
           "supportedOS": {
             "iOS": {
-              "introduced": "13.0"
+              "introduced": "13.0",
+              "supervised": true
             },
             "macOS": {
               "introduced": "n/a"
@@ -5995,7 +6144,8 @@
           "description": "If false, the system disables Find My Device in the Find My app.",
           "supportedOS": {
             "iOS": {
-              "introduced": "13.0"
+              "introduced": "13.0",
+              "supervised": true
             },
             "macOS": {
               "introduced": "10.15"
@@ -6018,7 +6168,8 @@
           "description": "If false, the system disables Find My Friends in the Find My app.",
           "supportedOS": {
             "iOS": {
-              "introduced": "13.0"
+              "introduced": "13.0",
+              "supervised": true
             },
             "macOS": {
               "introduced": "10.15"
@@ -6041,7 +6192,8 @@
           "description": "If false, the system disables changes to Find My Friends.",
           "supportedOS": {
             "iOS": {
-              "introduced": "7.0"
+              "introduced": "7.0",
+              "supervised": true
             },
             "macOS": {
               "introduced": "n/a"
@@ -6087,7 +6239,8 @@
           "description": "If false, the system prevents the user from modifying Touch ID or Face ID.",
           "supportedOS": {
             "iOS": {
-              "introduced": "8.3"
+              "introduced": "8.3",
+              "supervised": true
             },
             "macOS": {
               "introduced": "14.0"
@@ -6096,7 +6249,8 @@
               "introduced": "n/a"
             },
             "visionOS": {
-              "introduced": "2.0"
+              "introduced": "2.0",
+              "supervised": true
             },
             "watchOS": {
               "introduced": "n/a"
@@ -6110,7 +6264,8 @@
           "description": "If false, the system disables Game Center, and the system removes its icon from the Home Screen.",
           "supportedOS": {
             "iOS": {
-              "introduced": "6.0"
+              "introduced": "6.0",
+              "supervised": true
             },
             "macOS": {
               "introduced": "10.13"
@@ -6134,7 +6289,8 @@
           "supportedOS": {
             "iOS": {
               "introduced": "18.0",
-              "deprecated": "26.4"
+              "deprecated": "26.4",
+              "supervised": true
             },
             "macOS": {
               "introduced": "15.0",
@@ -6145,7 +6301,8 @@
             },
             "visionOS": {
               "introduced": "2.4",
-              "deprecated": "26.4"
+              "deprecated": "26.4",
+              "supervised": true
             },
             "watchOS": {
               "introduced": "n/a"
@@ -6182,7 +6339,8 @@
           "description": "If false, the system disables host pairing with the exception of the supervision host. If there's no configured supervision host certificate, the system disables all pairing. Host pairing lets the administrator control whether an iOS device can pair with a host Mac or PC.",
           "supportedOS": {
             "iOS": {
-              "introduced": "7.0"
+              "introduced": "7.0",
+              "supervised": true
             },
             "macOS": {
               "introduced": "n/a"
@@ -6206,7 +6364,8 @@
           "supportedOS": {
             "iOS": {
               "introduced": "18.0",
-              "deprecated": "26.4"
+              "deprecated": "26.4",
+              "supervised": true
             },
             "macOS": {
               "introduced": "15.0",
@@ -6217,7 +6376,8 @@
             },
             "visionOS": {
               "introduced": "2.4",
-              "deprecated": "26.4"
+              "deprecated": "26.4",
+              "supervised": true
             },
             "watchOS": {
               "introduced": "n/a"
@@ -6232,7 +6392,8 @@
           "supportedOS": {
             "iOS": {
               "introduced": "18.0",
-              "deprecated": "26.4"
+              "deprecated": "26.4",
+              "supervised": true
             },
             "macOS": {
               "introduced": "n/a"
@@ -6242,7 +6403,8 @@
             },
             "visionOS": {
               "introduced": "2.4",
-              "deprecated": "26.4"
+              "deprecated": "26.4",
+              "supervised": true
             },
             "watchOS": {
               "introduced": "n/a"
@@ -6302,7 +6464,8 @@
           "description": "If false, prohibits the use of iPhone Mirroring. In macOS, this prevents the Mac from mirroring any iPhone. In iOS, this prevents the iPhone from mirroring to any Mac.",
           "supportedOS": {
             "iOS": {
-              "introduced": "18.0"
+              "introduced": "18.0",
+              "supervised": true
             },
             "macOS": {
               "introduced": "15.0"
@@ -6325,7 +6488,8 @@
           "description": "If false, the system disallows iPhone widgets on a Mac that signs in with the same Apple Account for iCloud.",
           "supportedOS": {
             "iOS": {
-              "introduced": "17.0"
+              "introduced": "17.0",
+              "supervised": true
             },
             "macOS": {
               "introduced": "n/a"
@@ -6348,7 +6512,8 @@
           "description": "If false, the system disables the iTunes Music Store and removes its icon from the Home Screen. Users can't preview, purchase, or download content. Requires a supervised device in iOS 13 and later.",
           "supportedOS": {
             "iOS": {
-              "introduced": "4.0"
+              "introduced": "4.0",
+              "supervised": true
             },
             "macOS": {
               "introduced": "n/a"
@@ -6395,7 +6560,8 @@
           "supportedOS": {
             "iOS": {
               "introduced": "9.0",
-              "deprecated": "26.4"
+              "deprecated": "26.4",
+              "supervised": true
             },
             "macOS": {
               "introduced": "n/a"
@@ -6418,18 +6584,21 @@
           "supportedOS": {
             "iOS": {
               "introduced": "15.0",
-              "deprecated": "27.0"
+              "deprecated": "27.0",
+              "supervised": true
             },
             "macOS": {
               "introduced": "n/a"
             },
             "tvOS": {
               "introduced": "15.0",
-              "deprecated": "27.0"
+              "deprecated": "27.0",
+              "supervised": true
             },
             "visionOS": {
               "introduced": "27.0",
-              "deprecated": "27.0"
+              "deprecated": "27.0",
+              "supervised": true
             },
             "watchOS": {
               "introduced": "n/a"
@@ -6449,7 +6618,8 @@
           "description": "If false, the system disables live voicemail on the device.",
           "supportedOS": {
             "iOS": {
-              "introduced": "17.2"
+              "introduced": "17.2",
+              "supervised": true
             },
             "macOS": {
               "introduced": "26.0"
@@ -6564,7 +6734,8 @@
           "description": "If false, the system disables Mail Privacy Protection on the device.",
           "supportedOS": {
             "iOS": {
-              "introduced": "15.2"
+              "introduced": "15.2",
+              "supervised": true
             },
             "macOS": {
               "introduced": "n/a"
@@ -6588,7 +6759,8 @@
           "supportedOS": {
             "iOS": {
               "introduced": "18.4",
-              "deprecated": "26.4"
+              "deprecated": "26.4",
+              "supervised": true
             },
             "macOS": {
               "introduced": "15.4",
@@ -6599,7 +6771,8 @@
             },
             "visionOS": {
               "introduced": "2.4",
-              "deprecated": "26.4"
+              "deprecated": "26.4",
+              "supervised": true
             },
             "watchOS": {
               "introduced": "n/a"
@@ -6614,7 +6787,8 @@
           "supportedOS": {
             "iOS": {
               "introduced": "18.1",
-              "deprecated": "26.4"
+              "deprecated": "26.4",
+              "supervised": true
             },
             "macOS": {
               "introduced": "15.1",
@@ -6625,7 +6799,8 @@
             },
             "visionOS": {
               "introduced": "2.4",
-              "deprecated": "26.4"
+              "deprecated": "26.4",
+              "supervised": true
             },
             "watchOS": {
               "introduced": "n/a"
@@ -6685,7 +6860,8 @@
           "description": "If false, the system prevents installation of alternative marketplace apps from the web and prevents any installed alternative marketplace apps from installing apps.",
           "supportedOS": {
             "iOS": {
-              "introduced": "17.4"
+              "introduced": "17.4",
+              "supervised": true
             },
             "macOS": {
               "introduced": "n/a"
@@ -6731,7 +6907,8 @@
           "description": "If false, the system prohibits multiplayer gaming.",
           "supportedOS": {
             "iOS": {
-              "introduced": "4.1"
+              "introduced": "4.1",
+              "supervised": true
             },
             "macOS": {
               "introduced": "10.13"
@@ -6754,7 +6931,8 @@
           "description": "If false, the system disables the Music service, and the Music app reverts to classic mode.",
           "supportedOS": {
             "iOS": {
-              "introduced": "9.3"
+              "introduced": "9.3",
+              "supervised": true
             },
             "macOS": {
               "introduced": "10.12"
@@ -6777,7 +6955,8 @@
           "description": "If false, the system disables News.",
           "supportedOS": {
             "iOS": {
-              "introduced": "9.0"
+              "introduced": "9.0",
+              "supervised": true
             },
             "macOS": {
               "introduced": "n/a"
@@ -6800,7 +6979,8 @@
           "description": "If false, the system disables NFC.",
           "supportedOS": {
             "iOS": {
-              "introduced": "14.2"
+              "introduced": "14.2",
+              "supervised": true
             },
             "macOS": {
               "introduced": "n/a"
@@ -6824,7 +7004,8 @@
           "supportedOS": {
             "iOS": {
               "introduced": "18.4",
-              "deprecated": "26.4"
+              "deprecated": "26.4",
+              "supervised": true
             },
             "macOS": {
               "introduced": "15.4",
@@ -6849,7 +7030,8 @@
           "supportedOS": {
             "iOS": {
               "introduced": "18.3",
-              "deprecated": "26.4"
+              "deprecated": "26.4",
+              "supervised": true
             },
             "macOS": {
               "introduced": "15.3",
@@ -6873,7 +7055,8 @@
           "description": "If false, the system disables modification of notification settings.",
           "supportedOS": {
             "iOS": {
-              "introduced": "9.3"
+              "introduced": "9.3",
+              "supervised": true
             },
             "macOS": {
               "introduced": "n/a"
@@ -6882,7 +7065,8 @@
               "introduced": "n/a"
             },
             "visionOS": {
-              "introduced": "2.0"
+              "introduced": "2.0",
+              "supervised": true
             },
             "watchOS": {
               "introduced": "n/a"
@@ -6965,7 +7149,8 @@
           "description": "If false, the system disables pairing with an Apple Watch, and the system unpairs any currently paired Apple Watch and erases its content.",
           "supportedOS": {
             "iOS": {
-              "introduced": "9.0"
+              "introduced": "9.0",
+              "supervised": true
             },
             "macOS": {
               "introduced": "n/a"
@@ -7011,7 +7196,8 @@
           "description": "If false, the system prevents adding, changing, or removing the passcode. The system ignores this restriction on Shared iPad.",
           "supportedOS": {
             "iOS": {
-              "introduced": "9.0"
+              "introduced": "9.0",
+              "supervised": true
             },
             "macOS": {
               "introduced": "10.13"
@@ -7020,7 +7206,8 @@
               "introduced": "n/a"
             },
             "visionOS": {
-              "introduced": "2.0"
+              "introduced": "2.0",
+              "supervised": true
             },
             "watchOS": {
               "introduced": "n/a"
@@ -7034,7 +7221,8 @@
           "description": "If false, the system disables: - The AutoFill Passwords feature in iOS, with Keychain and third-party password managers - Prompting the user to use a saved password in Safari or in apps - Automatic strong passwords - Suggesting strong passwords to users However, if false, the system doesn't prevent…",
           "supportedOS": {
             "iOS": {
-              "introduced": "12.0"
+              "introduced": "12.0",
+              "supervised": true
             },
             "macOS": {
               "introduced": "10.14"
@@ -7043,7 +7231,8 @@
               "introduced": "n/a"
             },
             "visionOS": {
-              "introduced": "2.0"
+              "introduced": "2.0",
+              "supervised": true
             },
             "watchOS": {
               "introduced": "n/a"
@@ -7057,7 +7246,8 @@
           "description": "If false, the system disables requesting passwords from nearby devices.",
           "supportedOS": {
             "iOS": {
-              "introduced": "12.0"
+              "introduced": "12.0",
+              "supervised": true
             },
             "macOS": {
               "introduced": "10.14"
@@ -7065,7 +7255,8 @@
             "tvOS": {
               "introduced": "12.0",
               "deprecated": "17.4",
-              "removed": "26.4"
+              "removed": "26.4",
+              "supervised": true
             },
             "visionOS": {
               "introduced": "n/a"
@@ -7082,7 +7273,8 @@
           "description": "If false, the system disables sharing passwords with the AirDrop passwords feature, or with the Passwords app.",
           "supportedOS": {
             "iOS": {
-              "introduced": "12.0"
+              "introduced": "12.0",
+              "supervised": true
             },
             "macOS": {
               "introduced": "10.14"
@@ -7091,7 +7283,8 @@
               "introduced": "n/a"
             },
             "visionOS": {
-              "introduced": "2.0"
+              "introduced": "2.0",
+              "supervised": true
             },
             "watchOS": {
               "introduced": "n/a"
@@ -7105,7 +7298,8 @@
           "description": "If false, the system disables modifications of the personal hotspot setting.",
           "supportedOS": {
             "iOS": {
-              "introduced": "12.2"
+              "introduced": "12.2",
+              "supervised": true
             },
             "macOS": {
               "introduced": "n/a"
@@ -7129,7 +7323,8 @@
           "supportedOS": {
             "iOS": {
               "introduced": "18.0",
-              "deprecated": "26.4"
+              "deprecated": "26.4",
+              "supervised": true
             },
             "macOS": {
               "introduced": "n/a"
@@ -7176,7 +7371,8 @@
           "description": "If false, the system disables podcasts.",
           "supportedOS": {
             "iOS": {
-              "introduced": "8.0"
+              "introduced": "8.0",
+              "supervised": true
             },
             "macOS": {
               "introduced": "n/a"
@@ -7200,7 +7396,8 @@
           "supportedOS": {
             "iOS": {
               "introduced": "8.1.3",
-              "deprecated": "26.4"
+              "deprecated": "26.4",
+              "supervised": true
             },
             "macOS": {
               "introduced": "n/a"
@@ -7246,7 +7443,8 @@
           "description": "If false, disables the prompt to set up new devices that are nearby. Starting with iOS 26.3, this also prevents exporting iOS data to set up new Android devices.",
           "supportedOS": {
             "iOS": {
-              "introduced": "11.0"
+              "introduced": "11.0",
+              "supervised": true
             },
             "macOS": {
               "introduced": "n/a"
@@ -7269,7 +7467,8 @@
           "description": "If false, the system disables Apple Music Radio.",
           "supportedOS": {
             "iOS": {
-              "introduced": "9.3"
+              "introduced": "9.3",
+              "supervised": true
             },
             "macOS": {
               "introduced": "n/a"
@@ -7294,7 +7493,8 @@
             "iOS": {
               "introduced": "16.0",
               "deprecated": "26.0",
-              "removed": "27.0"
+              "removed": "27.0",
+              "supervised": true
             },
             "macOS": {
               "introduced": "13.0",
@@ -7321,7 +7521,8 @@
             "iOS": {
               "introduced": "16.0",
               "deprecated": "26.0",
-              "removed": "27.0"
+              "removed": "27.0",
+              "supervised": true
             },
             "macOS": {
               "introduced": "13.0",
@@ -7346,7 +7547,8 @@
           "description": "If false, prevents the use of RCS messaging.",
           "supportedOS": {
             "iOS": {
-              "introduced": "18.1"
+              "introduced": "18.1",
+              "supervised": true
             },
             "macOS": {
               "introduced": "n/a"
@@ -7398,7 +7600,8 @@
               "introduced": "n/a"
             },
             "tvOS": {
-              "introduced": "10.2"
+              "introduced": "10.2",
+              "supervised": true
             },
             "visionOS": {
               "introduced": "n/a"
@@ -7461,7 +7664,8 @@
           "description": "If false, the system disables the Safari web browser app, and the system removes its icon from the Home Screen. This setting also prevents users from opening web clips. Requires a supervised device in iOS 13 and later.",
           "supportedOS": {
             "iOS": {
-              "introduced": "4.0"
+              "introduced": "4.0",
+              "supervised": true
             },
             "macOS": {
               "introduced": "n/a"
@@ -7484,7 +7688,8 @@
           "description": "If false, the system disables the ability to clear browsing history in Safari.",
           "supportedOS": {
             "iOS": {
-              "introduced": "26.0"
+              "introduced": "26.0",
+              "supervised": true
             },
             "macOS": {
               "introduced": "26.0"
@@ -7493,7 +7698,8 @@
               "introduced": "n/a"
             },
             "visionOS": {
-              "introduced": "26.0"
+              "introduced": "26.0",
+              "supervised": true
             },
             "watchOS": {
               "introduced": "n/a"
@@ -7507,7 +7713,8 @@
           "description": "If false, the system disables the ability to use private browsing in Safari.",
           "supportedOS": {
             "iOS": {
-              "introduced": "26.0"
+              "introduced": "26.0",
+              "supervised": true
             },
             "macOS": {
               "introduced": "26.0"
@@ -7516,7 +7723,8 @@
               "introduced": "n/a"
             },
             "visionOS": {
-              "introduced": "26.0"
+              "introduced": "26.0",
+              "supervised": true
             },
             "watchOS": {
               "introduced": "n/a"
@@ -7531,7 +7739,8 @@
           "supportedOS": {
             "iOS": {
               "introduced": "18.4",
-              "deprecated": "26.4"
+              "deprecated": "26.4",
+              "supervised": true
             },
             "macOS": {
               "introduced": "15.4",
@@ -7542,7 +7751,8 @@
             },
             "visionOS": {
               "introduced": "2.4",
-              "deprecated": "26.4"
+              "deprecated": "26.4",
+              "supervised": true
             },
             "watchOS": {
               "introduced": "n/a"
@@ -7556,7 +7766,8 @@
           "description": "If false, the system prohibits the connection to and use of satellite services.",
           "supportedOS": {
             "iOS": {
-              "introduced": "18.2"
+              "introduced": "18.2",
+              "supervised": true
             },
             "macOS": {
               "introduced": "n/a"
@@ -7602,7 +7813,8 @@
           "description": "If false, the system makes temporary sessions unavailable on Shared iPad.",
           "supportedOS": {
             "iOS": {
-              "introduced": "13.4"
+              "introduced": "13.4",
+              "supervised": true
             },
             "macOS": {
               "introduced": "n/a"
@@ -7673,7 +7885,8 @@
           "supportedOS": {
             "iOS": {
               "introduced": "8.1.3",
-              "deprecated": "26.4"
+              "deprecated": "26.4",
+              "supervised": true
             },
             "macOS": {
               "introduced": "n/a"
@@ -7742,7 +7955,8 @@
           "description": "If false, the system disables the removal of system apps from the device.",
           "supportedOS": {
             "iOS": {
-              "introduced": "11.0"
+              "introduced": "11.0",
+              "supervised": true
             },
             "macOS": {
               "introduced": "n/a"
@@ -7751,7 +7965,8 @@
               "introduced": "n/a"
             },
             "visionOS": {
-              "introduced": "2.0"
+              "introduced": "2.0",
+              "supervised": true
             },
             "watchOS": {
               "introduced": "n/a"
@@ -7788,7 +8003,8 @@
           "description": "If false, the system disables the App Store and removes its icon from the Home Screen. However, users can continue to install or update their apps either locally (via Configurator, Xcode, and so forth), or using alternative marketplace apps.",
           "supportedOS": {
             "iOS": {
-              "introduced": "9.0"
+              "introduced": "9.0",
+              "supervised": true
             },
             "macOS": {
               "introduced": "n/a"
@@ -7797,10 +8013,12 @@
               "introduced": "n/a"
             },
             "visionOS": {
-              "introduced": "2.0"
+              "introduced": "2.0",
+              "supervised": true
             },
             "watchOS": {
-              "introduced": "10.0"
+              "introduced": "10.0",
+              "supervised": true
             }
           }
         },
@@ -7811,7 +8029,8 @@
           "description": "If false, the system prohibits the user from installing configuration profiles and certificates interactively.",
           "supportedOS": {
             "iOS": {
-              "introduced": "6.0"
+              "introduced": "6.0",
+              "supervised": true
             },
             "macOS": {
               "introduced": "13.0"
@@ -7820,7 +8039,8 @@
               "introduced": "n/a"
             },
             "visionOS": {
-              "introduced": "2.0"
+              "introduced": "2.0",
+              "supervised": true
             },
             "watchOS": {
               "introduced": "n/a"
@@ -7880,7 +8100,8 @@
           "description": "If true, the system allows unpaired devices to boot devices into recovery.",
           "supportedOS": {
             "iOS": {
-              "introduced": "14.5"
+              "introduced": "14.5",
+              "supervised": true
             },
             "macOS": {
               "introduced": "n/a"
@@ -7926,7 +8147,8 @@
           "description": "If false, the system allows iOS devices to always connect to USB accessories while locked. In macOS, allows new USB and Thunderbolt accessories, and SD cards to connect without authorization. If the system has Lockdown mode enabled, it ignores this value.",
           "supportedOS": {
             "iOS": {
-              "introduced": "11.4.1"
+              "introduced": "11.4.1",
+              "supervised": true
             },
             "macOS": {
               "introduced": "13.0"
@@ -7949,7 +8171,8 @@
           "description": "If false, the system hides the FaceTime app. Requires a supervised device in iOS 13 and later.",
           "supportedOS": {
             "iOS": {
-              "introduced": "4.0"
+              "introduced": "4.0",
+              "supervised": true
             },
             "macOS": {
               "introduced": "n/a"
@@ -7958,7 +8181,8 @@
               "introduced": "n/a"
             },
             "visionOS": {
-              "introduced": "2.0"
+              "introduced": "2.0",
+              "supervised": true
             },
             "watchOS": {
               "introduced": "n/a"
@@ -7972,7 +8196,8 @@
           "description": "If false, disables the ability for a remote FaceTime session to request control of the device.",
           "supportedOS": {
             "iOS": {
-              "introduced": "18.4"
+              "introduced": "18.4",
+              "supervised": true
             },
             "macOS": {
               "introduced": "n/a"
@@ -7996,7 +8221,8 @@
           "supportedOS": {
             "iOS": {
               "introduced": "18.3",
-              "deprecated": "26.4"
+              "deprecated": "26.4",
+              "supervised": true
             },
             "macOS": {
               "introduced": "n/a"
@@ -8043,7 +8269,8 @@
           "description": "If false, the system allows only managed apps to create VPN configurations. Prior to iOS 18, the system also allows unmanaged apps to create VPN configurations.",
           "supportedOS": {
             "iOS": {
-              "introduced": "11.0"
+              "introduced": "11.0",
+              "supervised": true
             },
             "macOS": {
               "introduced": "n/a"
@@ -8052,7 +8279,8 @@
               "introduced": "n/a"
             },
             "visionOS": {
-              "introduced": "2.0"
+              "introduced": "2.0",
+              "supervised": true
             },
             "watchOS": {
               "introduced": "n/a"
@@ -8066,7 +8294,8 @@
           "description": "If false, the system prevents changing the wallpaper.",
           "supportedOS": {
             "iOS": {
-              "introduced": "9.0"
+              "introduced": "9.0",
+              "supervised": true
             },
             "macOS": {
               "introduced": "10.13"
@@ -8089,7 +8318,8 @@
           "description": "If false, the device prevents installation of apps directly from the web.",
           "supportedOS": {
             "iOS": {
-              "introduced": "17.5"
+              "introduced": "17.5",
+              "supervised": true
             },
             "macOS": {
               "introduced": "n/a"
@@ -8113,7 +8343,8 @@
           "supportedOS": {
             "iOS": {
               "introduced": "18.0",
-              "deprecated": "26.4"
+              "deprecated": "26.4",
+              "supervised": true
             },
             "macOS": {
               "introduced": "15.0",
@@ -8124,7 +8355,8 @@
             },
             "visionOS": {
               "introduced": "2.4",
-              "deprecated": "26.4"
+              "deprecated": "26.4",
+              "supervised": true
             },
             "watchOS": {
               "introduced": "n/a"
@@ -8137,7 +8369,8 @@
           "description": "If present, the system allows apps identified by the bundle IDs listed in the array to autonomously enter Single App Mode.",
           "supportedOS": {
             "iOS": {
-              "introduced": "7.0"
+              "introduced": "7.0",
+              "supervised": true
             },
             "macOS": {
               "introduced": "n/a"
@@ -8166,14 +8399,16 @@
           "supportedOS": {
             "iOS": {
               "introduced": "9.3",
-              "deprecated": "15.0"
+              "deprecated": "15.0",
+              "supervised": true
             },
             "macOS": {
               "introduced": "n/a"
             },
             "tvOS": {
               "introduced": "11.0",
-              "deprecated": "15.0"
+              "deprecated": "15.0",
+              "supervised": true
             },
             "visionOS": {
               "introduced": "n/a"
@@ -8197,18 +8432,21 @@
           "supportedOS": {
             "iOS": {
               "introduced": "15.0",
-              "deprecated": "27.0"
+              "deprecated": "27.0",
+              "supervised": true
             },
             "macOS": {
               "introduced": "n/a"
             },
             "tvOS": {
               "introduced": "15.0",
-              "deprecated": "27.0"
+              "deprecated": "27.0",
+              "supervised": true
             },
             "visionOS": {
               "introduced": "27.0",
-              "deprecated": "27.0"
+              "deprecated": "27.0",
+              "supervised": true
             },
             "watchOS": {
               "introduced": "n/a"
@@ -8227,7 +8465,8 @@
           "description": "An array of strings representing ICCIDs of cellular plans. The device prevents use of any matching cellular networks in iMessage and FaceTime. The array must contain no more than 4 ICCID strings.",
           "supportedOS": {
             "iOS": {
-              "introduced": "26.0"
+              "introduced": "26.0",
+              "supervised": true
             },
             "macOS": {
               "introduced": "n/a"
@@ -8256,7 +8495,8 @@
           "description": "An array of strings representing ICCIDs of cellular plans. The device prevents use of any matching cellular networks with RCS messaging. The array must contain no more than 4 ICCID strings.",
           "supportedOS": {
             "iOS": {
-              "introduced": "26.0"
+              "introduced": "26.0",
+              "supervised": true
             },
             "macOS": {
               "introduced": "n/a"
@@ -8313,7 +8553,8 @@
             "iOS": {
               "introduced": "11.3",
               "deprecated": "26.0",
-              "removed": "27.0"
+              "removed": "27.0",
+              "supervised": true
             },
             "macOS": {
               "introduced": "10.13.4",
@@ -8323,7 +8564,8 @@
             "tvOS": {
               "introduced": "12.2",
               "deprecated": "26.0",
-              "removed": "27.0"
+              "removed": "27.0",
+              "supervised": true
             },
             "visionOS": {
               "introduced": "n/a"
@@ -8490,7 +8732,8 @@
           "description": "If true, the system requires trusted certificates for TLS printing communication.",
           "supportedOS": {
             "iOS": {
-              "introduced": "11.0"
+              "introduced": "11.0",
+              "supervised": true
             },
             "macOS": {
               "introduced": "n/a"
@@ -8514,7 +8757,8 @@
           "supportedOS": {
             "iOS": {
               "introduced": "5.0",
-              "deprecated": "26.4"
+              "deprecated": "26.4",
+              "supervised": true
             },
             "macOS": {
               "introduced": "10.13",
@@ -8538,7 +8782,8 @@
           "description": "If true, the user needs to authenticate before the system can autofill passwords or credit card information in Safari and apps. If this restriction isn't enforced, the user can toggle this feature in Settings. Only supported on devices with Face ID or Touch ID.",
           "supportedOS": {
             "iOS": {
-              "introduced": "11.0"
+              "introduced": "11.0",
+              "supervised": true
             },
             "macOS": {
               "introduced": "n/a"
@@ -8547,7 +8792,8 @@
               "introduced": "n/a"
             },
             "visionOS": {
-              "introduced": "2.0"
+              "introduced": "2.0",
+              "supervised": true
             },
             "watchOS": {
               "introduced": "n/a"
@@ -8561,16 +8807,19 @@
           "description": "If true, the system enables the Set Automatically feature in Date & Time and the user can't disable it. The system updates the device's time zone only when the device can determine its location using a cellular connection or Wi-Fi with location services enabled.",
           "supportedOS": {
             "iOS": {
-              "introduced": "12.0"
+              "introduced": "12.0",
+              "supervised": true
             },
             "macOS": {
               "introduced": "n/a"
             },
             "tvOS": {
-              "introduced": "12.2"
+              "introduced": "12.2",
+              "supervised": true
             },
             "visionOS": {
-              "introduced": "2.0"
+              "introduced": "2.0",
+              "supervised": true
             },
             "watchOS": {
               "introduced": "n/a"
@@ -8607,10 +8856,12 @@
           "description": "If true, the system automatically gives permission to the teacher's requests without prompting the student.",
           "supportedOS": {
             "iOS": {
-              "introduced": "11.0"
+              "introduced": "11.0",
+              "supervised": true
             },
             "macOS": {
-              "introduced": "10.14.4"
+              "introduced": "10.14.4",
+              "supervised": true
             },
             "tvOS": {
               "introduced": "n/a"
@@ -8630,10 +8881,12 @@
           "description": "If true, a student enrolled in an unmanaged course through Classroom needs to request permission from the teacher to leave the course.",
           "supportedOS": {
             "iOS": {
-              "introduced": "11.3"
+              "introduced": "11.3",
+              "supervised": true
             },
             "macOS": {
-              "introduced": "10.14.4"
+              "introduced": "10.14.4",
+              "supervised": true
             },
             "tvOS": {
               "introduced": "n/a"
@@ -8653,10 +8906,12 @@
           "description": "If true, the system allows the teacher to lock apps or the device without prompting the student.",
           "supportedOS": {
             "iOS": {
-              "introduced": "11.0"
+              "introduced": "11.0",
+              "supervised": true
             },
             "macOS": {
-              "introduced": "10.14.4"
+              "introduced": "10.14.4",
+              "supervised": true
             },
             "tvOS": {
               "introduced": "n/a"
@@ -8676,10 +8931,12 @@
           "description": "If true and ScreenObservationPermissionModificationAllowed is also true in the Education payload, a student enrolled in a managed course through the Classroom app automatically gives permission to that course teacher's requests to observe the student's screen without prompting the student.",
           "supportedOS": {
             "iOS": {
-              "introduced": "11.0"
+              "introduced": "11.0",
+              "supervised": true
             },
             "macOS": {
-              "introduced": "10.14.4"
+              "introduced": "10.14.4",
+              "supervised": true
             },
             "tvOS": {
               "introduced": "n/a"
@@ -8751,7 +9008,8 @@
             "iOS": {
               "introduced": "11.3",
               "deprecated": "26.0",
-              "removed": "27.0"
+              "removed": "27.0",
+              "supervised": true
             },
             "macOS": {
               "introduced": "10.13",
@@ -8761,7 +9019,8 @@
             "tvOS": {
               "introduced": "12.2",
               "deprecated": "26.0",
-              "removed": "27.0"
+              "removed": "27.0",
+              "supervised": true
             },
             "visionOS": {
               "introduced": "n/a"
@@ -8900,7 +9159,8 @@
           "description": "If true, the system preserves eSIM when it erases the device due to too many failed password attempts or the Erase All Content and Settings option in Settings > General > Reset. > Note: > The system doesn't preserve eSIM if Find My initiates erasing the device.",
           "supportedOS": {
             "iOS": {
-              "introduced": "17.2"
+              "introduced": "17.2",
+              "supervised": true
             },
             "macOS": {
               "introduced": "n/a"
@@ -8946,7 +9206,8 @@
           "description": "If true, the system prevents turning off Wi-Fi in Settings or Control Center, even by entering or leaving Airplane Mode. It doesn't prevent selecting which Wi-Fi network to use. and later.",
           "supportedOS": {
             "iOS": {
-              "introduced": "13.0"
+              "introduced": "13.0",
+              "supervised": true
             },
             "macOS": {
               "introduced": "n/a"
@@ -8969,7 +9230,8 @@
           "description": "If true, the system limits the device to only join Wi-Fi networks set up through a configuration profile.",
           "supportedOS": {
             "iOS": {
-              "introduced": "14.5"
+              "introduced": "14.5",
+              "supervised": true
             },
             "macOS": {
               "introduced": "n/a"
@@ -8978,7 +9240,8 @@
               "introduced": "n/a"
             },
             "visionOS": {
-              "introduced": "2.0"
+              "introduced": "2.0",
+              "supervised": true
             },
             "watchOS": {
               "introduced": "n/a"
@@ -8993,7 +9256,8 @@
           "supportedOS": {
             "iOS": {
               "introduced": "10.3",
-              "deprecated": "14.5"
+              "deprecated": "14.5",
+              "supervised": true
             },
             "macOS": {
               "introduced": "n/a"
@@ -9204,7 +9468,8 @@
           "description": "If false, the system disables Safari AutoFill for passwords, contact info, and credit cards, and also prevents using the Keychain for AutoFill. Requires a supervised device in iOS 13 and later. > Note: > The system still allows third-party password managers, and apps can use AutoFill.",
           "supportedOS": {
             "iOS": {
-              "introduced": "4.0"
+              "introduced": "4.0",
+              "supervised": true
             },
             "macOS": {
               "introduced": "10.13"
@@ -9213,7 +9478,8 @@
               "introduced": "n/a"
             },
             "visionOS": {
-              "introduced": "2.0"
+              "introduced": "2.0",
+              "supervised": true
             },
             "watchOS": {
               "introduced": "n/a"
@@ -9296,14 +9562,16 @@
           "supportedOS": {
             "iOS": {
               "introduced": "9.3",
-              "deprecated": "15.0"
+              "deprecated": "15.0",
+              "supervised": true
             },
             "macOS": {
               "introduced": "n/a"
             },
             "tvOS": {
               "introduced": "11.0",
-              "deprecated": "15.0"
+              "deprecated": "15.0",
+              "supervised": true
             },
             "visionOS": {
               "introduced": "n/a"
@@ -9714,6 +9982,9 @@
           "introduced": "n/a"
         }
       },
+      "deviceChannelOnly": [
+        "macOS"
+      ],
       "keys": [
         {
           "key": "AllowedApplications",
@@ -9857,6 +10128,9 @@
           "introduced": "n/a"
         }
       },
+      "userChannelOnly": [
+        "macOS"
+      ],
       "keys": [
         {
           "key": "CalDAVAccountDescription",
@@ -9946,6 +10220,9 @@
           "introduced": "n/a"
         }
       },
+      "userChannelOnly": [
+        "macOS"
+      ],
       "keys": [
         {
           "key": "CardDAVAccountDescription",
@@ -10490,7 +10767,8 @@
           "introduced": "n/a"
         },
         "tvOS": {
-          "introduced": "10.2"
+          "introduced": "10.2",
+          "supervised": true
         },
         "visionOS": {
           "introduced": "n/a"
@@ -10784,6 +11062,9 @@
           "introduced": "n/a"
         }
       },
+      "deviceChannelOnly": [
+        "macOS"
+      ],
       "keys": [
         {
           "key": "AppBundleIdentifier",
@@ -10890,6 +11171,9 @@
           "introduced": "n/a"
         }
       },
+      "deviceChannelOnly": [
+        "macOS"
+      ],
       "keys": [
         {
           "key": "DNSSettings",
@@ -11084,7 +11368,30 @@
           "key": "ProhibitDisablement",
           "type": "boolean",
           "default": false,
-          "description": "If true, the system prohibits users from disabling DNS settings. This key is only available on supervised devices."
+          "description": "If true, the system prohibits users from disabling DNS settings. This key is only available on supervised devices.",
+          "supportedOS": {
+            "iOS": {
+              "introduced": "14.0",
+              "deprecated": "27.0",
+              "supervised": true
+            },
+            "macOS": {
+              "introduced": "11.0",
+              "deprecated": "27.0",
+              "supervised": true
+            },
+            "tvOS": {
+              "introduced": "n/a"
+            },
+            "visionOS": {
+              "introduced": "1.0",
+              "deprecated": "27.0",
+              "supervised": true
+            },
+            "watchOS": {
+              "introduced": "n/a"
+            }
+          }
         }
       ]
     },
@@ -11616,7 +11923,8 @@
           "description": "An array of domains. Users can only save passwords in Safari from URLs matching the patterns listed here. This property doesn't disable the autofill feature itself. Supervised devices or Shared iPad need this property to enable saving passwords in Safari.",
           "supportedOS": {
             "iOS": {
-              "introduced": "9.3"
+              "introduced": "9.3",
+              "supervised": true
             },
             "macOS": {
               "introduced": "n/a"
@@ -11644,7 +11952,8 @@
           "description": "An array of up to 10 strings. URLs matching the patterns listed here have relaxed enforcement of cross-site tracking prevention.",
           "supportedOS": {
             "iOS": {
-              "introduced": "16.2"
+              "introduced": "16.2",
+              "supervised": true
             },
             "macOS": {
               "introduced": "13.1"
@@ -11672,7 +11981,8 @@
           "description": "An array of up to 10 strings representing app bundle-ids. Apps matching the bundle-ids listed here have relaxed enforcement of cross-site tracking prevention for the domains listed in CrossSiteTrackingPreventionRelaxedDomains.",
           "supportedOS": {
             "iOS": {
-              "introduced": "18.0"
+              "introduced": "18.0",
+              "supervised": true
             },
             "macOS": {
               "introduced": "15.0"
@@ -12598,6 +12908,9 @@
           "introduced": "n/a"
         }
       },
+      "userChannelOnly": [
+        "macOS"
+      ],
       "keys": [
         {
           "key": "OrganizationUUID",
@@ -12968,6 +13281,9 @@
           "introduced": "n/a"
         }
       },
+      "userChannelOnly": [
+        "macOS"
+      ],
       "keys": [
         {
           "key": "EmailAddress",
@@ -15872,13 +16188,15 @@
       ],
       "supportedOS": {
         "iOS": {
-          "introduced": "9.3"
+          "introduced": "9.3",
+          "supervised": true
         },
         "macOS": {
           "introduced": "n/a"
         },
         "tvOS": {
-          "introduced": "11.0"
+          "introduced": "11.0",
+          "supervised": true
         },
         "visionOS": {
           "introduced": "n/a"
@@ -15936,13 +16254,15 @@
                   "description": "The URL of the existing web clip for this item. The device requires this setting if type is WebClip. If more than one web clip exists with the same URL, the behavior is undefined. Specifying a web clip in this payload doesn't create the web clip. Use the WebClip payload to create a web clip.",
                   "supportedOS": {
                     "iOS": {
-                      "introduced": "11.3"
+                      "introduced": "11.3",
+                      "supervised": true
                     },
                     "macOS": {
                       "introduced": "n/a"
                     },
                     "tvOS": {
-                      "introduced": "11.0"
+                      "introduced": "11.0",
+                      "supervised": true
                     },
                     "visionOS": {
                       "introduced": "n/a"
@@ -16032,6 +16352,9 @@
           "introduced": "n/a"
         }
       },
+      "userChannelOnly": [
+        "macOS"
+      ],
       "keys": [
         {
           "key": "JabberAccountDescription",
@@ -16106,6 +16429,9 @@
           "introduced": "n/a"
         }
       },
+      "userChannelOnly": [
+        "macOS"
+      ],
       "keys": [
         {
           "key": "LDAPAccountDescription",
@@ -16274,6 +16600,9 @@
           "introduced": "n/a"
         }
       },
+      "deviceChannelOnly": [
+        "macOS"
+      ],
       "keys": [
         {
           "key": "SHOWFULLNAME",
@@ -16588,6 +16917,13 @@
               "introduced": "n/a"
             }
           }
+        },
+        {
+          "key": "com.apple.login.mcx.DisableAutoLoginClient",
+          "type": "boolean",
+          "default": false,
+          "description": "If true, the system turns off automatic login, so users must log in at startup. Unlike DisableFDEAutoLogin, applies whether or not FileVault is on.",
+          "gloss": "If true, automatic login is turned off whether or not FileVault is on. DisableFDEAutoLogin only covers FileVault."
         }
       ]
     },
@@ -16616,6 +16952,9 @@
           "introduced": "n/a"
         }
       },
+      "deviceChannelOnly": [
+        "macOS"
+      ],
       "keys": [
         {
           "key": "DeviceCertificateUUID",
@@ -16678,6 +17017,9 @@
           "introduced": "n/a"
         }
       },
+      "userChannelOnly": [
+        "macOS"
+      ],
       "keys": [
         {
           "key": "EmailAccountDescription",
@@ -17381,6 +17723,9 @@
           "introduced": "n/a"
         }
       },
+      "deviceChannelOnly": [
+        "macOS"
+      ],
       "keys": [
         {
           "key": "loginscripts",
@@ -17589,9 +17934,13 @@
           "introduced": "1.1"
         },
         "watchOS": {
-          "introduced": "10.0"
+          "introduced": "10.0",
+          "supervised": true
         }
       },
+      "deviceChannelOnly": [
+        "macOS"
+      ],
       "keys": [
         {
           "key": "IdentityCertificateUUID",
@@ -17658,7 +18007,8 @@
               "introduced": "n/a"
             },
             "watchOS": {
-              "introduced": "n/a"
+              "introduced": "n/a",
+              "supervised": true
             }
           }
         },
@@ -17680,7 +18030,8 @@
               "introduced": "1.1"
             },
             "watchOS": {
-              "introduced": "n/a"
+              "introduced": "n/a",
+              "supervised": true
             }
           }
         },
@@ -17706,7 +18057,8 @@
               "introduced": "1.1"
             },
             "watchOS": {
-              "introduced": "n/a"
+              "introduced": "n/a",
+              "supervised": true
             }
           }
         },
@@ -17728,7 +18080,8 @@
               "introduced": "1.1"
             },
             "watchOS": {
-              "introduced": "10.0"
+              "introduced": "10.0",
+              "supervised": true
             }
           },
           "subkeys": [
@@ -17758,7 +18111,8 @@
               "introduced": "1.1"
             },
             "watchOS": {
-              "introduced": "10.0"
+              "introduced": "10.0",
+              "supervised": true
             }
           },
           "subkeys": [
@@ -17789,7 +18143,8 @@
               "introduced": "1.1"
             },
             "watchOS": {
-              "introduced": "10.0"
+              "introduced": "10.0",
+              "supervised": true
             }
           }
         },
@@ -17834,7 +18189,8 @@
               "introduced": "1.1"
             },
             "watchOS": {
-              "introduced": "n/a"
+              "introduced": "n/a",
+              "supervised": true
             }
           }
         },
@@ -17857,7 +18213,8 @@
               "introduced": "n/a"
             },
             "watchOS": {
-              "introduced": "n/a"
+              "introduced": "n/a",
+              "supervised": true
             }
           }
         }
@@ -18243,7 +18600,8 @@
       ],
       "supportedOS": {
         "iOS": {
-          "introduced": "9.3"
+          "introduced": "9.3",
+          "supervised": true
         },
         "macOS": {
           "introduced": "10.15"
@@ -18323,7 +18681,8 @@
                   "description": "If true, enables notifications in CarPlay for this app.",
                   "supportedOS": {
                     "iOS": {
-                      "introduced": "12.0"
+                      "introduced": "12.0",
+                      "supervised": true
                     },
                     "macOS": {
                       "introduced": "n/a"
@@ -18346,7 +18705,8 @@
                   "description": "If true, enables critical alerts that can ignore Do Not Disturb and ringer settings for this app.",
                   "supportedOS": {
                     "iOS": {
-                      "introduced": "12.0"
+                      "introduced": "12.0",
+                      "supervised": true
                     },
                     "macOS": {
                       "introduced": "10.15"
@@ -18374,7 +18734,8 @@
                   "description": "The type of grouping for notifications for this app: 0=Automatic: Group notifications into app-specified groups; 1=By app: Group notifications into one group; 2=Off: Don't group notifications.",
                   "supportedOS": {
                     "iOS": {
-                      "introduced": "12.0"
+                      "introduced": "12.0",
+                      "supervised": true
                     },
                     "macOS": {
                       "introduced": "n/a"
@@ -18401,7 +18762,8 @@
                   "description": "The type previews for notifications. This key overrides the value at Settings>Notifications>Show Previews. 0=Always: The device shows previews when locked and unlocked; 1=When Unlocked: The device shows previews only when unlocked; 2=Never: The device never shows previews.",
                   "supportedOS": {
                     "iOS": {
-                      "introduced": "14.0"
+                      "introduced": "14.0",
+                      "supervised": true
                     },
                     "macOS": {
                       "introduced": "n/a"
@@ -18595,13 +18957,15 @@
       ],
       "supportedOS": {
         "iOS": {
-          "introduced": "4.0"
+          "introduced": "4.0",
+          "supervised": true
         },
         "macOS": {
           "introduced": "10.7"
         },
         "tvOS": {
-          "introduced": "9.0"
+          "introduced": "9.0",
+          "supervised": true
         },
         "visionOS": {
           "introduced": "n/a"
@@ -18631,21 +18995,27 @@
       ],
       "supportedOS": {
         "iOS": {
-          "introduced": "6.0"
+          "introduced": "6.0",
+          "supervised": true
         },
         "macOS": {
           "introduced": "10.9"
         },
         "tvOS": {
-          "introduced": "9.0"
+          "introduced": "9.0",
+          "supervised": true
         },
         "visionOS": {
-          "introduced": "2.0"
+          "introduced": "2.0",
+          "supervised": true
         },
         "watchOS": {
           "introduced": "n/a"
         }
       },
+      "deviceChannelOnly": [
+        "macOS"
+      ],
       "keys": [
         {
           "key": "ProxyType",
@@ -18689,16 +19059,19 @@
           "description": "If true, allows connecting directly to the destination if the proxy autoconfiguration (PAC) file is unreachable.",
           "supportedOS": {
             "iOS": {
-              "introduced": "7.0"
+              "introduced": "7.0",
+              "supervised": true
             },
             "macOS": {
               "introduced": "10.9"
             },
             "tvOS": {
-              "introduced": "9.0"
+              "introduced": "9.0",
+              "supervised": true
             },
             "visionOS": {
-              "introduced": "2.0"
+              "introduced": "2.0",
+              "supervised": true
             },
             "watchOS": {
               "introduced": "n/a"
@@ -18712,16 +19085,19 @@
           "description": "If true, allows the device to bypass the proxy server to display the login page for captive networks.",
           "supportedOS": {
             "iOS": {
-              "introduced": "7.0"
+              "introduced": "7.0",
+              "supervised": true
             },
             "macOS": {
               "introduced": "10.9"
             },
             "tvOS": {
-              "introduced": "9.0"
+              "introduced": "9.0",
+              "supervised": true
             },
             "visionOS": {
-              "introduced": "2.0"
+              "introduced": "2.0",
+              "supervised": true
             },
             "watchOS": {
               "introduced": "n/a"
@@ -19003,6 +19379,9 @@
           "introduced": "n/a"
         }
       },
+      "deviceChannelOnly": [
+        "macOS"
+      ],
       "keys": [
         {
           "key": "askForPassword",
@@ -19092,6 +19471,9 @@
           "introduced": "n/a"
         }
       },
+      "userChannelOnly": [
+        "macOS"
+      ],
       "keys": [
         {
           "key": "moduleName",
@@ -19202,6 +19584,9 @@
           "introduced": "n/a"
         }
       },
+      "deviceChannelOnly": [
+        "macOS"
+      ],
       "keys": [
         {
           "key": "Location",
@@ -19249,6 +19634,9 @@
           "introduced": "n/a"
         }
       },
+      "deviceChannelOnly": [
+        "macOS"
+      ],
       "keys": [
         {
           "key": "RedirectURL",
@@ -19495,6 +19883,9 @@
           "introduced": "n/a"
         }
       },
+      "userChannelOnly": [
+        "macOS"
+      ],
       "keys": [
         {
           "key": "Name",
@@ -19598,6 +19989,9 @@
           "introduced": "5.1.1"
         }
       },
+      "deviceChannelOnly": [
+        "macOS"
+      ],
       "keys": [
         {
           "key": "DisabledForCerts",
@@ -19667,6 +20061,9 @@
           "introduced": "n/a"
         }
       },
+      "deviceChannelOnly": [
+        "macOS"
+      ],
       "keys": [
         {
           "key": "EnableFirewall",
@@ -19782,6 +20179,9 @@
           "introduced": "n/a"
         }
       },
+      "userChannelOnly": [
+        "macOS"
+      ],
       "keys": [
         {
           "key": "Name",
@@ -20284,6 +20684,9 @@
           "introduced": "n/a"
         }
       },
+      "deviceChannelOnly": [
+        "macOS"
+      ],
       "keys": [
         {
           "key": "UserPairing",
@@ -20392,6 +20795,9 @@
           "introduced": "n/a"
         }
       },
+      "deviceChannelOnly": [
+        "macOS"
+      ],
       "keys": [
         {
           "key": "Rules",
@@ -20450,7 +20856,8 @@
       ],
       "supportedOS": {
         "iOS": {
-          "introduced": "9.3"
+          "introduced": "9.3",
+          "supervised": true
         },
         "macOS": {
           "introduced": "n/a"
@@ -20478,6 +20885,7 @@
           "supportedOS": {
             "iOS": {
               "introduced": "9.3",
+              "supervised": true,
               "deprecated": "9.3.1"
             },
             "macOS": {
@@ -20500,7 +20908,8 @@
           "description": "The footnote displayed in the Login Window and Lock Screen.",
           "supportedOS": {
             "iOS": {
-              "introduced": "9.3.1"
+              "introduced": "9.3.1",
+              "supervised": true
             },
             "macOS": {
               "introduced": "n/a"
@@ -20724,6 +21133,9 @@
           "introduced": "n/a"
         }
       },
+      "deviceChannelOnly": [
+        "macOS"
+      ],
       "keys": [
         {
           "key": "AllowNonAdminUserApprovals",
@@ -20812,6 +21224,9 @@
           "introduced": "n/a"
         }
       },
+      "deviceChannelOnly": [
+        "macOS"
+      ],
       "keys": [
         {
           "key": "AllowUserOverrides",
@@ -21087,6 +21502,9 @@
           "introduced": "n/a"
         }
       },
+      "deviceChannelOnly": [
+        "macOS"
+      ],
       "keys": [
         {
           "key": "CustomBehavior",
@@ -21148,6 +21566,9 @@
           "introduced": "n/a"
         }
       },
+      "deviceChannelOnly": [
+        "macOS"
+      ],
       "keys": [
         {
           "key": "EnableAssessment",
@@ -21244,6 +21665,9 @@
           "introduced": "n/a"
         }
       },
+      "deviceChannelOnly": [
+        "macOS"
+      ],
       "keys": [
         {
           "key": "Requirement",
@@ -21644,13 +22068,15 @@
       ],
       "supportedOS": {
         "iOS": {
-          "introduced": "11.3"
+          "introduced": "11.3",
+          "supervised": true
         },
         "macOS": {
           "introduced": "n/a"
         },
         "tvOS": {
-          "introduced": "11.3"
+          "introduced": "11.3",
+          "supervised": true
         },
         "visionOS": {
           "introduced": "n/a"
@@ -21666,13 +22092,15 @@
           "description": "The array of valid devices that Apple TV can connect to.",
           "supportedOS": {
             "iOS": {
-              "introduced": "n/a"
+              "introduced": "n/a",
+              "supervised": true
             },
             "macOS": {
               "introduced": "n/a"
             },
             "tvOS": {
-              "introduced": "11.3"
+              "introduced": "11.3",
+              "supervised": true
             },
             "visionOS": {
               "introduced": "n/a"
@@ -21703,13 +22131,15 @@
           "description": "The array of valid Apple TV identifiers that the remote can connect to.",
           "supportedOS": {
             "iOS": {
-              "introduced": "11.3"
+              "introduced": "11.3",
+              "supervised": true
             },
             "macOS": {
               "introduced": "n/a"
             },
             "tvOS": {
-              "introduced": "n/a"
+              "introduced": "n/a",
+              "supervised": true
             },
             "visionOS": {
               "introduced": "n/a"
@@ -21736,13 +22166,15 @@
                   "description": "The name of an Apple TV device that the system permits this iOS device to control.",
                   "supportedOS": {
                     "iOS": {
-                      "introduced": "15.0"
+                      "introduced": "15.0",
+                      "supervised": true
                     },
                     "macOS": {
                       "introduced": "n/a"
                     },
                     "tvOS": {
-                      "introduced": "n/a"
+                      "introduced": "n/a",
+                      "supervised": true
                     },
                     "visionOS": {
                       "introduced": "n/a"
@@ -24415,7 +24847,8 @@
           "introduced": "1.1"
         },
         "watchOS": {
-          "introduced": "10.0"
+          "introduced": "10.0",
+          "supervised": true
         }
       },
       "keys": [
@@ -24443,7 +24876,8 @@
               "introduced": "n/a"
             },
             "watchOS": {
-              "introduced": "10.0"
+              "introduced": "10.0",
+              "supervised": true
             }
           }
         },
@@ -24466,7 +24900,8 @@
               "introduced": "1.1"
             },
             "watchOS": {
-              "introduced": "n/a"
+              "introduced": "n/a",
+              "supervised": true
             }
           },
           "subkeys": [
@@ -24498,7 +24933,8 @@
               "introduced": "n/a"
             },
             "watchOS": {
-              "introduced": "n/a"
+              "introduced": "n/a",
+              "supervised": true
             }
           },
           "subkeys": [
@@ -24530,7 +24966,8 @@
               "introduced": "n/a"
             },
             "watchOS": {
-              "introduced": "n/a"
+              "introduced": "n/a",
+              "supervised": true
             }
           },
           "subkeys": [
@@ -24562,7 +24999,8 @@
               "introduced": "n/a"
             },
             "watchOS": {
-              "introduced": "n/a"
+              "introduced": "n/a",
+              "supervised": true
             }
           },
           "subkeys": [
@@ -24592,7 +25030,8 @@
               "introduced": "1.1"
             },
             "watchOS": {
-              "introduced": "10.0"
+              "introduced": "10.0",
+              "supervised": true
             }
           },
           "subkeys": [
@@ -24622,7 +25061,8 @@
               "introduced": "1.1"
             },
             "watchOS": {
-              "introduced": "10.0"
+              "introduced": "10.0",
+              "supervised": true
             }
           },
           "subkeys": [
@@ -24657,7 +25097,8 @@
               "introduced": "1.1"
             },
             "watchOS": {
-              "introduced": "n/a"
+              "introduced": "n/a",
+              "supervised": true
             }
           },
           "subkeys": [
@@ -24850,6 +25291,9 @@
           "introduced": "n/a"
         }
       },
+      "userChannelOnly": [
+        "macOS"
+      ],
       "keys": [
         {
           "key": "Precomposed",
@@ -25011,6 +25455,9 @@
           "introduced": "n/a"
         }
       },
+      "deviceChannelOnly": [
+        "macOS"
+      ],
       "keys": [
         {
           "key": "FilterType",
@@ -25046,7 +25493,8 @@
           "description": "If true, this payload enforces a policy which requires retention of browsing history. This causes Safari to disable clearing of browsing history, and prevents the use of private browsing mode because that mode doesn't keep browsing history.",
           "supportedOS": {
             "iOS": {
-              "introduced": "26.0"
+              "introduced": "26.0",
+              "supervised": true
             },
             "macOS": {
               "introduced": "26.0"
@@ -25055,7 +25503,8 @@
               "introduced": "n/a"
             },
             "visionOS": {
-              "introduced": "26.0"
+              "introduced": "26.0",
+              "supervised": true
             },
             "watchOS": {
               "introduced": "n/a"
@@ -26412,7 +26861,8 @@
               "introduced": "n/a"
             },
             "visionOS": {
-              "introduced": "26.0"
+              "introduced": "26.0",
+              "supervised": true
             },
             "watchOS": {
               "introduced": "n/a"
@@ -26446,6 +26896,9 @@
           "introduced": "n/a"
         }
       },
+      "deviceChannelOnly": [
+        "macOS"
+      ],
       "keys": [
         {
           "key": "sanName",
@@ -26520,6 +26973,9 @@
           "introduced": "n/a"
         }
       },
+      "deviceChannelOnly": [
+        "macOS"
+      ],
       "keys": [
         {
           "key": "onlyMount",
@@ -26606,6 +27062,9 @@
           "introduced": "n/a"
         }
       },
+      "deviceChannelOnly": [
+        "macOS"
+      ],
       "keys": [
         {
           "key": "DisableLoginItemsSuppression",

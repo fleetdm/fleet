@@ -439,22 +439,6 @@ func batchHostnames(hostnames []string) [][]string {
 	return batches
 }
 
-func (ds *Datastore) UpdateLabelMembershipByHostIDs(ctx context.Context, label fleet.Label, hostIds []uint, teamFilter fleet.TeamFilter) (*fleet.Label, []uint, error) {
-	err := ds.withRetryTxx(ctx, func(tx sqlx.ExtContext) error {
-		return replaceLabelMembershipTx(ctx, tx, label, hostIds)
-	})
-	if err != nil {
-		return nil, nil, ctxerr.Wrap(ctx, err, "UpdateLabelMembershipByHostIDs transaction")
-	}
-
-	updatedLabel, hostIDs, err := ds.labelDB(ctx, label.ID, teamFilter, ds.writer(ctx))
-	if err != nil {
-		return nil, nil, ctxerr.Wrap(ctx, err, "UpdateLabelMembershipByHostIDs get label after update")
-	}
-
-	return updatedLabel.GetLabel(), hostIDs, err
-}
-
 // replaceLabelMembershipTx replaces the manual membership of the given label
 // with exactly hostIDs.
 func replaceLabelMembershipTx(ctx context.Context, tx sqlx.ExtContext, label fleet.Label, hostIDs []uint) error {
@@ -463,46 +447,30 @@ func replaceLabelMembershipTx(ctx context.Context, tx sqlx.ExtContext, label fle
 		return ctxerr.Wrap(ctx, err, "clear membership for ID")
 	}
 
-	if len(hostIDs) == 0 {
-		return nil
-	}
+	return insertLabelMembershipTx(ctx, tx, label, hostIDs)
+}
 
-	// Split hostIDs into batches to avoid parameter limit in MySQL.
-	for _, hostIDsBatch := range batchHostIds(hostIDs) {
+func insertLabelMembershipTx(ctx context.Context, tx sqlx.ExtContext, label fleet.Label, hostIDs []uint) error {
+	return common_mysql.BatchProcessSimple(hostIDs, hostIDsFanoutBatchSize, func(batch []uint) error {
 		if label.TeamID != nil {
 			// Team labels can only be applied to hosts on that team.
-			if err := checkHostIdentifiersInTeam(ctx, tx,
-				*label.TeamID,
-				`id IN (?)`,
-				[]any{hostIDsBatch},
-			); err != nil {
+			if err := checkHostIdentifiersInTeam(ctx, tx, *label.TeamID, `id IN (?)`, []any{batch}); err != nil {
 				return ctxerr.Wrap(ctx, err, "check host IDs in team")
 			}
 		}
 
-		// Use ignore because duplicate host IDs could appear in
-		// different batches and would result in duplicate key errors.
-		var values []any
-		var placeholders []string
-
-		for _, hostID := range hostIDsBatch {
-			values = append(values, label.ID, hostID)
-			placeholders = append(placeholders, "(?, ?)")
+		args := make([]any, 0, len(batch)*2)
+		for _, hostID := range batch {
+			args = append(args, label.ID, hostID)
 		}
-
-		// Build the final SQL query with the dynamically generated placeholders
-		sql := `
-INSERT IGNORE INTO label_membership (label_id, host_id)
-VALUES ` + strings.Join(placeholders, ", ")
-		sql, args, err := sqlx.In(sql, values...)
-		if err != nil {
-			return ctxerr.Wrap(ctx, err, "build membership IN statement")
-		}
-		if _, err := tx.ExecContext(ctx, sql, args...); err != nil {
+		// Use ignore because the caller's host IDs may contain duplicates.
+		stmt := `INSERT IGNORE INTO label_membership (label_id, host_id) VALUES ` +
+			strings.TrimSuffix(strings.Repeat("(?, ?),", len(batch)), ",")
+		if _, err := tx.ExecContext(ctx, stmt, args...); err != nil {
 			return ctxerr.Wrap(ctx, err, "execute membership INSERT")
 		}
-	}
-	return nil
+		return nil
+	})
 }
 
 // Update label membership for a host vitals label.
@@ -585,18 +553,6 @@ func (ds *Datastore) UpdateLabelMembershipByHostCriteria(ctx context.Context, hv
 	}
 
 	return label, changedHostIDs, err
-}
-
-func batchHostIds(hostIds []uint) [][]uint {
-	// same functionality as `batchHostnames`, but for host IDs
-	const batchSize = 50000 // Large, but well under the undocumented limit
-	batches := make([][]uint, 0, (len(hostIds)+batchSize-1)/batchSize)
-
-	for batchSize < len(hostIds) {
-		hostIds, batches = hostIds[batchSize:], append(batches, hostIds[0:batchSize:batchSize])
-	}
-	batches = append(batches, hostIds)
-	return batches
 }
 
 func (ds *Datastore) GetLabelSpecs(ctx context.Context, filter fleet.TeamFilter) ([]*fleet.LabelSpec, error) {
@@ -689,7 +645,53 @@ func (ds *Datastore) getLabelHostIDs(ctx context.Context, label *fleet.LabelSpec
 
 // NewLabel creates a new fleet.Label
 func (ds *Datastore) NewLabel(ctx context.Context, label *fleet.Label, opts ...fleet.OptionalArg) (*fleet.Label, error) {
-	query := `
+	err := ds.withRetryTxx(ctx, func(tx sqlx.ExtContext) error {
+		return insertLabelTx(ctx, tx, label)
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	now := time.Now().UTC().Truncate(time.Second)
+	label.CreatedAt = now
+	label.UpdatedAt = now
+	return label, nil
+}
+
+func (ds *Datastore) NewManualLabel(
+	ctx context.Context, label *fleet.Label, hostIDs []uint, teamFilter fleet.TeamFilter,
+) (*fleet.Label, []uint, error) {
+	var (
+		created        *fleet.LabelWithTeamName
+		createdHostIDs []uint
+	)
+	err := ds.withRetryTxx(ctx, func(tx sqlx.ExtContext) error {
+		if err := insertLabelTx(ctx, tx, label); err != nil {
+			return err
+		}
+		if err := insertLabelMembershipTx(ctx, tx, *label, hostIDs); err != nil {
+			return err
+		}
+
+		var err error
+		created, createdHostIDs, err = ds.labelDB(ctx, label.ID, teamFilter, tx)
+		return ctxerr.Wrap(ctx, err, "get label after create")
+	})
+	if err != nil {
+		return nil, nil, err
+	}
+
+	return created.GetLabel(), createdHostIDs, nil
+}
+
+// insertLabelTx inserts the label and sets its ID.
+func insertLabelTx(ctx context.Context, tx sqlx.ExtContext, label *fleet.Label) error {
+	if err := checkLabelNameAcrossScopesTx(ctx, tx, label.Name, label.TeamID); err != nil {
+		return err
+	}
+	result, err := tx.ExecContext(
+		ctx,
+		`
 	INSERT INTO labels (
 		name,
 		description,
@@ -701,39 +703,23 @@ func (ds *Datastore) NewLabel(ctx context.Context, label *fleet.Label, opts ...f
 		author_id,
 		team_id
 	) VALUES ( ?, ?, ?, ?, ?, ?, ?, ?, ? )
-	`
-	err := ds.withRetryTxx(ctx, func(tx sqlx.ExtContext) error {
-		if err := checkLabelNameAcrossScopesTx(ctx, tx, label.Name, label.TeamID); err != nil {
-			return err
-		}
-		result, err := tx.ExecContext(
-			ctx,
-			query,
-			label.Name,
-			label.Description,
-			label.Query,
-			label.HostVitalsCriteria,
-			label.Platform,
-			label.LabelType,
-			label.LabelMembershipType,
-			label.AuthorID,
-			label.TeamID,
-		)
-		if err != nil {
-			return ctxerr.Wrap(ctx, err, "inserting label")
-		}
-		id, _ := result.LastInsertId()
-		label.ID = uint(id) //nolint:gosec // dismiss G115
-		return nil
-	})
+	`,
+		label.Name,
+		label.Description,
+		label.Query,
+		label.HostVitalsCriteria,
+		label.Platform,
+		label.LabelType,
+		label.LabelMembershipType,
+		label.AuthorID,
+		label.TeamID,
+	)
 	if err != nil {
-		return nil, err
+		return ctxerr.Wrap(ctx, err, "inserting label")
 	}
-
-	now := time.Now().UTC().Truncate(time.Second)
-	label.CreatedAt = now
-	label.UpdatedAt = now
-	return label, nil
+	id, _ := result.LastInsertId()
+	label.ID = uint(id) //nolint:gosec // dismiss G115
+	return nil
 }
 
 func (ds *Datastore) SaveLabel(ctx context.Context, label *fleet.Label, hostIDs []uint, teamFilter fleet.TeamFilter) (*fleet.LabelWithTeamName, []uint, error) {
@@ -1461,7 +1447,7 @@ func (ds *Datastore) applyHostLabelFilters(ctx context.Context, filter fleet.Tea
 
 		case installerID > 0:
 			// found a software installer package
-			installerJoin, installerParams, err := ds.softwareInstallerJoin(*opt.SoftwareTitleIDFilter, nil, *opt.SoftwareStatusFilter)
+			installerJoin, installerParams, err := ds.softwareInstallerJoin(*opt.SoftwareTitleIDFilter, nil, ptr.ValOrZero(opt.TeamFilter), *opt.SoftwareStatusFilter)
 			if err != nil {
 				return "", nil, ctxerr.Wrap(ctx, err, "software installer join")
 			}
@@ -1470,7 +1456,7 @@ func (ds *Datastore) applyHostLabelFilters(ctx context.Context, filter fleet.Tea
 
 		case vppID != nil:
 			// found a VPP app
-			vppAppJoin, vppAppParams, err := ds.vppAppJoin(ctx, *vppID, nil, *opt.SoftwareStatusFilter)
+			vppAppJoin, vppAppParams, err := ds.vppAppJoin(ctx, *vppID, nil, ptr.ValOrZero(opt.TeamFilter), *opt.SoftwareStatusFilter)
 			if err != nil {
 				return "", nil, ctxerr.Wrap(ctx, err, "vpp app join")
 			}

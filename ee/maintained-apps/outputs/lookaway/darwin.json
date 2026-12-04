@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "2.5.1",
+      "version": "2.5.2",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'com.mysticalbits.lookaway';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.mysticalbits.lookaway' AND version_compare(bundle_short_version, '2.5.1') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.mysticalbits.lookaway' AND version_compare(bundle_short_version, '2.5.2') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'com.mysticalbits.lookaway' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://github.com/mysticalbits/lookaway-releases/releases/download/2.5.1/LookAway.dmg",
+      "installer_url": "https://github.com/mysticalbits/lookaway-releases/releases/download/2.5.2/LookAway.dmg",
       "install_script_ref": "243bbc1e",
       "uninstall_script_ref": "35850c4a",
-      "sha256": "2b79992a0a4ec6b8b3b39fb46cd5a58c4cd72540faa3b836c2f08c66b009a4f3",
+      "sha256": "0c4eab5d2914fcff22a5720a0f8584161a6de45f0cfc6f46449ae01f975cac61",
       "default_categories": [
         "Productivity"
       ]

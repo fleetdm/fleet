@@ -18,7 +18,7 @@ import {
 
 import App from "components/App";
 import EmailTokenRedirect from "components/EmailTokenRedirect";
-import Spinner from "components/Spinner";
+import PageLoadingSpinner from "components/PageLoadingSpinner";
 import AppProvider from "context/app";
 import RoutingProvider from "context/routing";
 import CoreLayout from "layouts/CoreLayout";
@@ -82,9 +82,8 @@ const setChunkReloadTried = (tried: boolean) => {
  * A page whose code is fetched when the route is first entered, so it stays out
  * of the entry chunk.
  *
- * Suspense covers the download. Spinner has its own 250ms delay, so a chunk
- * that arrives quickly shows nothing at all and only a genuinely slow load
- * produces a spinner.
+ * Suspense covers the download with the shared page-loading spinner, which
+ * stays hidden for quick loads and hands off seamlessly to the page's own wait.
  *
  * A failed download is retried once by reloading, which is the remedy when a
  * deploy has replaced the chunk while this tab was open. The retry marker
@@ -114,7 +113,7 @@ const lazyPage = (load: () => Promise<{ default: RouteComponent }>) => {
   );
 
   const LazyPage = (props: Record<string, unknown>) => (
-    <Suspense fallback={<Spinner />}>
+    <Suspense fallback={<PageLoadingSpinner />}>
       <Lazy {...props} />
     </Suspense>
   );
@@ -505,16 +504,9 @@ const routes = (
         <Route path="logout" component={LogoutPage} />
         <Route component={CoreLayout}>
           <IndexRedirect to="dashboard" />
-          <Route path="dashboard" component={LazyDashboardPage}>
-            <Route path="linux" component={LazyDashboardPage} />
-            <Route path="mac" component={LazyDashboardPage} />
-            <Route path="windows" component={LazyDashboardPage} />
-            <Route path="chrome" component={LazyDashboardPage} />
-            <Route path="ios" component={LazyDashboardPage} />
-            <Route path="ipados" component={LazyDashboardPage} />
-            <Route path="tvos" component={LazyDashboardPage} />
-            <Route path="android" component={LazyDashboardPage} />
-          </Route>
+          <Route path="dashboard" component={LazyDashboardPage} />
+          {/* The dashboard no longer filters by platform; keep old links working. */}
+          <Redirect from="dashboard/:platform" to="dashboard" />
           <Route path="settings" component={AuthAnyAdminRoutes}>
             <IndexRedirect to="organization/info" />
             <Route component={LazySettingsWrapper}>
@@ -560,45 +552,53 @@ const routes = (
                 </Route>
               </Route>
             </Route>
-            <Route
-              path="integrations/mdm/windows"
-              component={LazyWindowsMdmPage}
-            />
-            <Route path="integrations/mdm/apple" component={LazyAppleMdmPage} />
-            <Route
-              path="integrations/mdm/android"
-              component={LazyAndroidMdmPage}
-            />
-            <Route
-              path="integrations/mdm/android-zero-touch"
-              component={LazyAndroidZeroTouchPage}
-            />
-            {/* This redirect is used to handle old apple automatic enrollments page */}
-            <Redirect
-              from="integrations/automatic-enrollment/apple"
-              to="integrations/mdm/ab"
-            />
-            {/* Redirect old /abm URL to /ab */}
-            <Redirect from="integrations/mdm/abm" to="integrations/mdm/ab" />
-            <Route
-              path="integrations/mdm/ab"
-              component={LazyAppleBusinessManagerPage}
-            />
-            <Route
-              path="integrations/automatic-enrollment/windows"
-              component={LazyWindowsEnrollmentPage}
-            />
-            <Route
-              path="integrations/mdm/microsoft-graph"
-              component={LazyMicrosoftGraphPage}
-            />
-            {/* This redirect is used to handle old vpp setup page */}
-            <Redirect from="integrations/vpp/setup" to="integrations/mdm/vpp" />
-            <Route path="integrations/mdm/vpp" component={LazyVppPage} />
-            <Redirect
-              from="integrations/conditional-access/okta"
-              to="integrations/conditional-access"
-            />
+            <Route component={AuthGlobalAdminRoutes}>
+              <Route
+                path="integrations/mdm/windows"
+                component={LazyWindowsMdmPage}
+              />
+              <Route
+                path="integrations/mdm/apple"
+                component={LazyAppleMdmPage}
+              />
+              <Route
+                path="integrations/mdm/android"
+                component={LazyAndroidMdmPage}
+              />
+              <Route
+                path="integrations/mdm/android-zero-touch"
+                component={LazyAndroidZeroTouchPage}
+              />
+              {/* This redirect is used to handle old apple automatic enrollments page */}
+              <Redirect
+                from="integrations/automatic-enrollment/apple"
+                to="integrations/mdm/ab"
+              />
+              {/* Redirect old /abm URL to /ab */}
+              <Redirect from="integrations/mdm/abm" to="integrations/mdm/ab" />
+              <Route
+                path="integrations/mdm/ab"
+                component={LazyAppleBusinessManagerPage}
+              />
+              <Route
+                path="integrations/automatic-enrollment/windows"
+                component={LazyWindowsEnrollmentPage}
+              />
+              <Route
+                path="integrations/mdm/microsoft-graph"
+                component={LazyMicrosoftGraphPage}
+              />
+              {/* This redirect is used to handle old vpp setup page */}
+              <Redirect
+                from="integrations/vpp/setup"
+                to="integrations/mdm/vpp"
+              />
+              <Route path="integrations/mdm/vpp" component={LazyVppPage} />
+              <Redirect
+                from="integrations/conditional-access/okta"
+                to="integrations/conditional-access"
+              />
+            </Route>
             <Route component={ExcludeInSandboxRoutes}>
               <Route component={AuthGlobalAdminRoutes}>
                 <Route path="users/new/human" component={LazyCreateUserPage} />
