@@ -4593,14 +4593,14 @@ type Datastore interface {
 	GetCurrentTime(ctx context.Context) (time.Time, error)
 
 	// GetWindowsMDMCommandsForResending retrieves Windows MDM commands that failed to be delivered
-	// and need to be resent based on their command IDs.
+	// and need to be resent based on their command IDs, from the given enrollment's queue.
 	//
 	// Returns a slice of MDMWindowsCommand pointers containing the commands to be resent.
-	GetWindowsMDMCommandsForResending(ctx context.Context, deviceID string, failedCommandIds []string) ([]*MDMWindowsCommand, error)
+	GetWindowsMDMCommandsForResending(ctx context.Context, enrollmentID uint, failedCommandIds []string) ([]*MDMWindowsCommand, error)
 
-	// ResendWindowsMDMCommand marks the specified Windows MDM command for resend
+	// ResendWindowsMDMCommand marks the specified Windows MDM command for resend on the given enrollment
 	// by inserting a new command entry, command queue, but also updates the host profile reference.
-	ResendWindowsMDMCommand(ctx context.Context, mdmDeviceId string, newCmd *MDMWindowsCommand, oldCmd *MDMWindowsCommand) error
+	ResendWindowsMDMCommand(ctx context.Context, enrolledDevice *MDMWindowsEnrolledDevice, newCmd *MDMWindowsCommand, oldCmd *MDMWindowsCommand) error
 
 	// GetHostVPPInstallByCommandUUID retrieves the Apple VPP app install record
 	// for the given command UUID.

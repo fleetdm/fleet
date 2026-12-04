@@ -7079,9 +7079,10 @@ func testGetWindowsMDMCommandsForResending(t *testing.T, ds *Datastore) {
 
 	// Create entry in mdm_windows_enrollments table for command queue
 	dev := createMDMWindowsEnrollment(ctx, t, ds)
+	dev.ID = mdmWindowsEnrollmentIDByHardwareID(ctx, t, ds, dev.MDMHardwareID)
 
 	// No commands in windows_mdm_commands so doesn't matter what we put in
-	commands, err := ds.GetWindowsMDMCommandsForResending(ctx, dev.MDMDeviceID, []string{cmdUUID})
+	commands, err := ds.GetWindowsMDMCommandsForResending(ctx, dev.ID, []string{cmdUUID})
 	require.NoError(t, err)
 	require.Empty(t, commands)
 
@@ -7093,33 +7094,48 @@ func testGetWindowsMDMCommandsForResending(t *testing.T, ds *Datastore) {
 	})
 	require.NoError(t, err)
 
-	//
+	// A newer enrollment with the same device ID doesn't hide the session enrollment's queue, and has none of its own.
+	newer := newerEnrollmentWithDeviceID(ctx, t, ds, dev.MDMDeviceID)
 
 	// Fetch command for resending
-	commands, err = ds.GetWindowsMDMCommandsForResending(ctx, dev.MDMDeviceID, []string{cmdUUID})
+	commands, err = ds.GetWindowsMDMCommandsForResending(ctx, dev.ID, []string{cmdUUID})
 	require.NoError(t, err)
 	require.Len(t, commands, 1)
 	assert.Equal(t, topLevelCmdUUID, commands[0].CommandUUID)
 	assert.Equal(t, rawCommand, commands[0].RawCommand)
-
-	// Check that we search raw body and not match on command_uuid
-	commands, err = ds.GetWindowsMDMCommandsForResending(ctx, dev.MDMDeviceID, []string{topLevelCmdUUID})
+	commands, err = ds.GetWindowsMDMCommandsForResending(ctx, newer.ID, []string{cmdUUID})
 	require.NoError(t, err)
 	require.Empty(t, commands)
+
+	// Check that we search raw body and not match on command_uuid
+	commands, err = ds.GetWindowsMDMCommandsForResending(ctx, dev.ID, []string{topLevelCmdUUID})
+	require.NoError(t, err)
+	require.Empty(t, commands)
+}
+
+// newerEnrollmentWithDeviceID inserts an unlinked enrollment that reuses deviceID, as a device choosing that ID would.
+func newerEnrollmentWithDeviceID(ctx context.Context, t *testing.T, ds *Datastore, deviceID string) *fleet.MDMWindowsEnrolledDevice {
+	dev := &fleet.MDMWindowsEnrolledDevice{
+		MDMDeviceID:            deviceID,
+		MDMHardwareID:          uuid.NewString() + uuid.NewString(),
+		MDMDeviceState:         microsoft_mdm.MDMDeviceStateEnrolled,
+		MDMDeviceType:          "CIMClient_Windows",
+		MDMEnrollType:          "ProgrammaticEnrollment",
+		MDMEnrollProtoVersion:  "5.0",
+		MDMEnrollClientVersion: "10.0.19045.2965",
+	}
+	require.NoError(t, ds.MDMWindowsInsertEnrolledDevice(ctx, dev))
+	dev.ID = mdmWindowsEnrollmentIDByHardwareID(ctx, t, ds, dev.MDMHardwareID)
+	return dev
 }
 
 func testResendWindowsMDMCommand(t *testing.T, ds *Datastore) {
 	ctx := context.Background()
 
 	dev := createMDMWindowsEnrollment(ctx, t, ds)
+	dev.ID = mdmWindowsEnrollmentIDByHardwareID(ctx, t, ds, dev.MDMHardwareID)
+	enrollmentID := dev.ID
 	cmdUUID := uuid.NewString()
-
-	// Query enrollment id from mdm_windows_enrollments
-	var enrollmentID int64
-	ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
-		return sqlx.GetContext(ctx, q, &enrollmentID, "SELECT id FROM mdm_windows_enrollments WHERE mdm_device_id = ?", dev.MDMDeviceID)
-	})
-	require.Greater(t, enrollmentID, int64(0), "Enrollment ID should be greater than 0")
 
 	// Insert host profile entry
 	err := ds.BulkUpsertMDMWindowsHostProfiles(ctx, []*fleet.MDMWindowsBulkUpsertHostProfilePayload{
@@ -7153,6 +7169,9 @@ func testResendWindowsMDMCommand(t *testing.T, ds *Datastore) {
 	})
 	assert.Equal(t, 1, count, "Command queue entry should exist before resend")
 
+	// A newer enrollment with the same device ID must not receive the resend.
+	newer := newerEnrollmentWithDeviceID(ctx, t, ds, dev.MDMDeviceID)
+
 	// Resend command
 	// We manually do replacement here
 	newCmdUUID := uuid.NewString()
@@ -7161,15 +7180,18 @@ func testResendWindowsMDMCommand(t *testing.T, ds *Datastore) {
 		CommandUUID: newCmdUUID,
 		RawCommand:  newBody,
 	}
-	err = ds.ResendWindowsMDMCommand(ctx, dev.MDMDeviceID, newCmd, cmd)
+	err = ds.ResendWindowsMDMCommand(ctx, dev, newCmd, cmd)
 	require.NoError(t, err)
 
-	// Verify we have a windows_mdm_command_queue entry for the new command
+	// Verify we have a windows_mdm_command_queue entry for the new command, on the session's enrollment only
 	ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
 		return sqlx.GetContext(ctx, q, &count, "SELECT COUNT(*) FROM windows_mdm_command_queue WHERE command_uuid = ? AND enrollment_id = ?",
 			newCmd.CommandUUID, enrollmentID)
 	})
 	assert.Equal(t, 1, count, "New command queue entry should exist after resend")
+	pending, err := ds.MDMWindowsGetPendingCommands(ctx, newer.ID)
+	require.NoError(t, err)
+	assert.Empty(t, pending, "The newer enrollment sharing the device ID should not get the resend")
 
 	// verify we don't have a windows_mdm_command_queue entry for the old command
 	ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {

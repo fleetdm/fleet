@@ -2348,7 +2348,7 @@ func (svc *Service) processIncomingMDMCmds(ctx context.Context, enrolledDevice *
 	// We gain an additional benefit of doing this here, which is since we processIncoming before grabbing Pending CMDs,
 	// we get this new resend to send back to the Windows MDM protocol, so it gets processed almost immediately, instead
 	// of having to wait for the next check-in.
-	topLevelExists, err := handleResendingAlreadyExistsCommands(ctx, svc, alreadyExistsCmdIDs, deviceID)
+	topLevelExists, err := handleResendingAlreadyExistsCommands(ctx, svc, alreadyExistsCmdIDs, enrolledDevice)
 	if err != nil {
 		return nil, err
 	}
@@ -2376,8 +2376,10 @@ func (svc *Service) processIncomingMDMCmds(ctx context.Context, enrolledDevice *
 	return responseCmds, nil
 }
 
-func handleResendingAlreadyExistsCommands(ctx context.Context, svc *Service, alreadyExistsCmdIDs []string, deviceID string) ([]string, error) {
-	commands, err := svc.ds.GetWindowsMDMCommandsForResending(ctx, deviceID, alreadyExistsCmdIDs)
+func handleResendingAlreadyExistsCommands(
+	ctx context.Context, svc *Service, alreadyExistsCmdIDs []string, enrolledDevice *fleet.MDMWindowsEnrolledDevice,
+) ([]string, error) {
+	commands, err := svc.ds.GetWindowsMDMCommandsForResending(ctx, enrolledDevice.ID, alreadyExistsCmdIDs)
 	if err != nil {
 		return nil, fmt.Errorf("get commands for resending: %w", err)
 	}
@@ -2409,7 +2411,7 @@ func handleResendingAlreadyExistsCommands(ctx context.Context, svc *Service, alr
 		// however we don't want it to correlate anything in this run with this new command we are adding, so we populate the list
 		// which will be used to skip it, in the save response.
 		topLevelExists = append(topLevelExists, newCmd.CommandUUID)
-		err = svc.ds.ResendWindowsMDMCommand(ctx, deviceID, newCmd, cmd)
+		err = svc.ds.ResendWindowsMDMCommand(ctx, enrolledDevice, newCmd, cmd)
 		if err != nil {
 			return nil, fmt.Errorf("re-insert command for resending: %w", err)
 		}

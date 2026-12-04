@@ -4506,15 +4506,15 @@ func (ds *Datastore) GetWindowsHostMDMCertificateProfile(ctx context.Context, ho
 	return &profile, nil
 }
 
-func (ds *Datastore) GetWindowsMDMCommandsForResending(ctx context.Context, deviceID string, failedCommandIds []string) ([]*fleet.MDMWindowsCommand, error) {
+func (ds *Datastore) GetWindowsMDMCommandsForResending(ctx context.Context, enrollmentID uint, failedCommandIds []string) ([]*fleet.MDMWindowsCommand, error) {
 	if len(failedCommandIds) == 0 {
 		return []*fleet.MDMWindowsCommand{}, nil
 	}
 
 	stmt := `SELECT wmc.command_uuid, wmc.raw_command, wmc.target_loc_uri, wmc.created_at, wmc.updated_at
-		FROM windows_mdm_commands wmc INNER JOIN windows_mdm_command_queue wmcq ON wmcq.enrollment_id = (SELECT id from mdm_windows_enrollments WHERE mdm_device_id = ? ORDER BY created_at DESC, id DESC LIMIT 1) AND wmcq.command_uuid = wmc.command_uuid WHERE`
+		FROM windows_mdm_commands wmc INNER JOIN windows_mdm_command_queue wmcq ON wmcq.enrollment_id = ? AND wmcq.command_uuid = wmc.command_uuid WHERE`
 
-	args := []any{deviceID}
+	args := []any{enrollmentID}
 	for idx, commandId := range failedCommandIds {
 		if commandId == "" {
 			continue
@@ -4542,35 +4542,22 @@ func (ds *Datastore) GetWindowsMDMCommandsForResending(ctx context.Context, devi
 	return commands, nil
 }
 
-func (ds *Datastore) ResendWindowsMDMCommand(ctx context.Context, mdmDeviceId string, newCmd *fleet.MDMWindowsCommand, oldCmd *fleet.MDMWindowsCommand) error {
+func (ds *Datastore) ResendWindowsMDMCommand(ctx context.Context, enrolledDevice *fleet.MDMWindowsEnrolledDevice, newCmd *fleet.MDMWindowsCommand,
+	oldCmd *fleet.MDMWindowsCommand,
+) error {
 	return ds.withTx(ctx, func(tx sqlx.ExtContext) error {
-		// Resolve the device's latest enrollment once, before any writes.
-		var enrollment struct {
-			ID       uint   `db:"id"`
-			HostUUID string `db:"host_uuid"`
-		}
-		err := sqlx.GetContext(ctx, tx, &enrollment,
-			`SELECT id, host_uuid FROM mdm_windows_enrollments WHERE mdm_device_id = ? ORDER BY created_at DESC, id DESC LIMIT 1`,
-			mdmDeviceId)
-		switch {
-		case errors.Is(err, sql.ErrNoRows):
-			return nil
-		case err != nil:
-			return ctxerr.Wrap(ctx, err, "resolving enrollment for windows mdm command resend")
-		}
-
-		// First clear out any existing command queue references for the host
+		// First clear out any existing command queue references for the enrollment
 		if _, err := tx.ExecContext(ctx, `
 			DELETE FROM windows_mdm_command_queue WHERE enrollment_id = ? AND command_uuid = ?`,
-			enrollment.ID, oldCmd.CommandUUID); err != nil {
+			enrolledDevice.ID, oldCmd.CommandUUID); err != nil {
 			return ctxerr.Wrap(ctx, err, "deleting existing command queue entries for old command")
 		}
 
-		if err := ds.mdmWindowsInsertCommandForEnrollmentIDsDB(ctx, tx, []uint{enrollment.ID}, newCmd); err != nil {
+		if err := ds.mdmWindowsInsertCommandForEnrollmentIDsDB(ctx, tx, []uint{enrolledDevice.ID}, newCmd); err != nil {
 			return ctxerr.Wrap(ctx, err, "inserting new windows mdm command for hosts")
 		}
 
-		if enrollment.HostUUID == "" {
+		if enrolledDevice.HostUUID == "" {
 			// The enrollment is not linked to a host yet: the command is queued for the device, but there
 			// are no profile rows to update or roll up.
 			return nil
@@ -4584,13 +4571,13 @@ func (ds *Datastore) ResendWindowsMDMCommand(ctx context.Context, mdmDeviceId st
 			detail = ''
 			WHERE host_uuid = ? AND command_uuid = ?`, fleet.MDMDeliveryPending)
 		// Keep the profile in pending while we resend with Replace.
-		if _, err := tx.ExecContext(ctx, updateStmt, newCmd.CommandUUID, enrollment.HostUUID, oldCmd.CommandUUID); err != nil {
+		if _, err := tx.ExecContext(ctx, updateStmt, newCmd.CommandUUID, enrolledDevice.HostUUID, oldCmd.CommandUUID); err != nil {
 			return ctxerr.Wrap(ctx, err, "updating host_mdm_windows_profiles with new command uuid")
 		}
 
 		// Keep the per-host profile status rollup current for this host.
 		// This path only updates profile rows (status to pending), so no rollup row can be orphaned.
-		if err := updateWindowsProfilesStatusRollupDB(ctx, tx, []string{enrollment.HostUUID}, true); err != nil {
+		if err := updateWindowsProfilesStatusRollupDB(ctx, tx, []string{enrolledDevice.HostUUID}, true); err != nil {
 			return ctxerr.Wrap(ctx, err, "updating windows profiles status rollup after resend")
 		}
 

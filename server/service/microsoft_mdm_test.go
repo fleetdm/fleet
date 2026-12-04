@@ -2797,7 +2797,7 @@ func TestRekeyWindowsDevice(t *testing.T) {
 		require.Equal(t, testEnrollmentID, enrollmentID)
 		return nil
 	}
-	ds.GetWindowsMDMCommandsForResendingFunc = func(ctx context.Context, deviceID string, failedCommandIds []string) ([]*fleet.MDMWindowsCommand, error) {
+	ds.GetWindowsMDMCommandsForResendingFunc = func(ctx context.Context, enrollmentID uint, failedCommandIds []string) ([]*fleet.MDMWindowsCommand, error) {
 		return []*fleet.MDMWindowsCommand{}, nil
 	}
 
@@ -4323,13 +4323,14 @@ func TestProcessIncomingMDMCmdsEnrollSecretStatuses(t *testing.T) {
 	svcImpl := svc.(validationMiddleware).Service.(*Service)
 	var logs bytes.Buffer
 	svcImpl.logger = slog.New(slog.NewTextHandler(&logs, nil))
-	enrolledDevice := &fleet.MDMWindowsEnrolledDevice{MDMDeviceID: "device-1", HostUUID: "host-1", EnrolledActivityAt: new(time.Now())}
+	enrolledDevice := &fleet.MDMWindowsEnrolledDevice{ID: 42, MDMDeviceID: "device-1", HostUUID: "host-1", EnrolledActivityAt: new(time.Now())}
 
 	ds.MDMWindowsSaveResponseFunc = func(ctx context.Context, _ *fleet.MDMWindowsEnrolledDevice, _ fleet.EnrichedSyncML, _ []string) (*fleet.MDMWindowsSaveResponseResult, error) {
 		return nil, nil
 	}
 	var resendLookup []string
-	ds.GetWindowsMDMCommandsForResendingFunc = func(ctx context.Context, deviceID string, cmdUUIDs []string) ([]*fleet.MDMWindowsCommand, error) {
+	ds.GetWindowsMDMCommandsForResendingFunc = func(ctx context.Context, enrollmentID uint, cmdUUIDs []string) ([]*fleet.MDMWindowsCommand, error) {
+		assert.Equal(t, enrolledDevice.ID, enrollmentID)
 		resendLookup = cmdUUIDs
 		return nil, nil
 	}
