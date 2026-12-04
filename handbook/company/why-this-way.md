@@ -408,7 +408,7 @@ The reason for sentence case at Fleet is that everyone capitalizes differently i
 
 After you write a heading in a document or slide deck, come back and rewrite it.
 
-Most people (about 80%) read only the headings, so that's where the extra energy pays off. David Ogilvy said the same about headlines: "When you have written your headline, you have spent eighty cents out of your dollar." Fleet's [writing guide](https://fleetdm.com/handbook/company/writing) makes a similar point about cutting what you write.
+Most people (about 80%) read only the headings, so that's where the extra energy pays off. David Ogilvy made the same case for advertising: on average, five times as many people read the headline as read the body copy, so most of your effort belongs there. Fleet's [writing guide](https://fleetdm.com/handbook/company/writing) makes a similar point about cutting what you write.
 
 A first draft heading usually says what the section shows, like "Historical ARR." Instead, think about who is reading, and write the message you want them to hear if they get nothing else. "Revenue doubled year over year" tells the reader the point. "Planned integrations" becomes "Controlling the entire IT estate like magic."
 
