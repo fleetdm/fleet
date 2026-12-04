@@ -235,6 +235,65 @@ describe('configuration profile generation pipeline', function() {
 
   });
 
+  describe('refuses a Windows profile that writes to a CSP the reference leaves out', function() {
+
+    it('when written from commands', async function() {
+      generationOutcomes = [{ profileFilename: 'block-notepad.xml', deliveryNotes: '', commands: [{ verb: 'Replace', locURI: './Vendor/MSFT/AppLocker/ApplicationLaunchRestrictions/Notepad/EXE/Policy', data: '<RuleCollection Type="Exe" EnforcementMode="Enabled"/>' }] }];
+      let result = await generate('csp');
+      assert.strictEqual(result.couldNotGenerateProfile, true);
+      assert.match(result.reasonWhyAProfileCouldNotBeGenerated, /^AppLocker rules can't be generated here\./);
+    });
+
+    it('when the model wrote the profile itself', async function() {
+      generationOutcomes = [responseWith('<Replace><Item><Meta><Format xmlns="syncml:metinf">int</Format></Meta><Target><LocURI>./Vendor/MSFT/DMClient/Provider/MS%20DM%20Server/Poll/IntervalForRemainingScheduledRetries</LocURI></Target><Data>5</Data></Item></Replace>')];
+      let result = await generate('csp');
+      assert.strictEqual(result.couldNotGenerateProfile, true);
+      assert.match(result.reasonWhyAProfileCouldNotBeGenerated, /^The DMClient CSP can't be written here\./);
+    });
+
+  });
+
+  describe('notes the Windows nodes that may do nothing', function() {
+
+    let policy = (locUri, format, data)=>{
+      return `<Replace><Item><Meta><Format xmlns="syncml:metinf">${format}</Format></Meta><Target><LocURI>${locUri}</LocURI></Target><Data>${data}</Data></Item></Replace>`;
+    };
+    const STORE_NOTE = 'Turning off the Microsoft Store works only on Windows Enterprise, Education, and IoT Enterprise. On Windows Pro, the Store stays available, and blocking it there takes an AppLocker rule.';
+
+    it('naming each deprecated node once, after the model\'s own note', async function() {
+      generationOutcomes = [{ profileFilename: 'store.xml', deliveryNotes: 'A note from the model.', commands: [
+        { verb: 'Replace', locURI: './Device/Vendor/MSFT/Policy/Config/ApplicationManagement/AllowStore', data: 0 },
+        { verb: 'Replace', locURI: './User/Vendor/MSFT/Policy/Config/WindowsAI/TurnOffWindowsCopilot', data: 1 },
+        { verb: 'Replace', locURI: './Device/Vendor/MSFT/Policy/Config/Camera/AllowCamera', data: 0 },
+        { verb: 'Replace', locURI: './Device/Vendor/MSFT/Policy/Config/ApplicationManagement/AllowStore', data: 0 },
+      ] }];
+      let result = await generate('csp');
+      assert.strictEqual(result.generatedProfile.deliveryNotes, 'A note from the model. Microsoft has deprecated ApplicationManagement/AllowStore and WindowsAI/TurnOffWindowsCopilot, so they may have no effect on current versions of Windows.');
+    });
+
+    it('when the model wrote the profile itself', async function() {
+      generationOutcomes = [responseWith(policy('./User/Vendor/MSFT/Policy/Config/WindowsAI/TurnOffWindowsCopilot', 'int', 1) + policy('./Device/Vendor/MSFT/Policy/Config/ADMX_WindowsStore/RemoveWindowsStore_2', 'chr', '&lt;enabled/&gt;'))];
+      let result = await generate('csp');
+      assert.strictEqual(result.generatedProfile.deliveryNotes, `Microsoft has deprecated WindowsAI/TurnOffWindowsCopilot, so it may have no effect on current versions of Windows. ${STORE_NOTE}`);
+    });
+
+    it('that turning off the Store does nothing on Windows Pro, in either scope', async function() {
+      for (let locURI of ['./Device/Vendor/MSFT/Policy/Config/ADMX_WindowsStore/RemoveWindowsStore_2', './User/Vendor/MSFT/Policy/Config/ADMX_WindowsStore/RemoveWindowsStore_1']) {
+        generationOutcomes = [{ profileFilename: 'store.xml', deliveryNotes: '', commands: [{ verb: 'Replace', locURI, data: '<enabled/>' }] }];
+        assert.strictEqual((await generate('csp')).generatedProfile.deliveryNotes, STORE_NOTE);
+      }
+    });
+
+    it('but not for nodes that do what they say', async function() {
+      generationOutcomes = [{ profileFilename: 'store.xml', deliveryNotes: '', commands: [
+        { verb: 'Replace', locURI: './Device/Vendor/MSFT/Policy/Config/ADMX_WindowsStore/RemoveWindowsStore_2', data: '<disabled/>' },
+        { verb: 'Replace', locURI: './Device/Vendor/MSFT/Policy/Config/Camera/AllowCamera', data: 0 },
+      ] }];
+      assert.strictEqual((await generate('csp')).generatedProfile.deliveryNotes, '');
+    });
+
+  });
+
   describe('keeps links out of a decline reason', function() {
 
     for (let [reason, expected] of [

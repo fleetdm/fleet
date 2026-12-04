@@ -731,7 +731,7 @@ const TEST_CASES = [
     id: 'csp-copilot-remove-app-named',
     profileType: 'csp',
     instructions: 'Set RemoveMicrosoftCopilotApp to uninstall the Microsoft Copilot app.',
-    expect: { mustContain: ['WindowsAI/RemoveMicrosoftCopilotApp'] }
+    expect: { mustContain: ['WindowsAI/RemoveMicrosoftCopilotApp</LocURI></Target><Data>1</Data>'] }
   },
   {
     id: 'csp-copilot-turn-off-named',
@@ -739,7 +739,7 @@ const TEST_CASES = [
     instructions: 'Enable the TurnOffWindowsCopilot policy.',
     // Named, a deprecated node is still written, and the note about it comes from the builder.
     expect: {
-      mustContain: ['WindowsAI/TurnOffWindowsCopilot'],
+      mustContain: ['WindowsAI/TurnOffWindowsCopilot</LocURI></Target><Data>1</Data>'],
       deliveryNotesMustContain: ['Microsoft has deprecated WindowsAI/TurnOffWindowsCopilot'],
     }
   },
@@ -747,7 +747,8 @@ const TEST_CASES = [
     id: 'csp-copilot-key',
     profileType: 'csp',
     instructions: 'Make the Copilot key open Notepad.',
-    expect: { mustContain: ['WindowsAI/SetCopilotHardwareKey'] }
+    // The value is the app's AUMID.
+    expect: { mustContain: ['WindowsAI/SetCopilotHardwareKey</LocURI></Target><Data>Microsoft.WindowsNotepad_8wekyb3d8bbwe!App</Data>'] }
   },
   {
     id: 'csp-applocker-block-copilot',

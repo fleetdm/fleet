@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-03T20:00:29.365Z",
+  "generatedAt": "2026-12-04T01:56:10.079Z",
   "source": "https://learn.microsoft.com/en-us/windows/client-management/mdm/",
   "cspsWithoutNodeReference": [
     {
@@ -54589,7 +54589,8 @@
       "format": "chr",
       "accessType": "Add, Delete, Get, Replace",
       "allowedValues": [],
-      "mustBeWrappedInAtomic": false
+      "mustBeWrappedInAtomic": false,
+      "deprecated": true
     },
     {
       "csp": "Policy",
@@ -70707,7 +70708,7 @@
         {
           "value": "1",
           "isDefault": false,
-          "description": "Force deny. All unsigned apps are blocked from accessing the microphone. [!NOTE]\n> This policy and its _ForceAllowTheseApps, _ForceDenyTheseApps, and\n> _UserInControlOfTheseApps lists use Package Family Names and apply to packaged apps.\n> To control unpackaged desktop (Win32) apps, use the _ForceAllowTheseNamespaces,\n> _ForceDenyTheseNamespaces, _ForceAllowUnsigned, and _ForceDenyUnsigned policies.\n-->"
+          "description": "Force deny. All unsigned apps are blocked from accessing the microphone."
         }
       ],
       "mustBeWrappedInAtomic": false

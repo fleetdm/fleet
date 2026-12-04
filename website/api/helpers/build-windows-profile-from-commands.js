@@ -76,7 +76,6 @@ than anything else, and a value that does not fit its node's Format makes the co
     let settingsEnforced = [];
     let unusableCommands = [];
     let deliveryNotes = [];
-    let deprecatedNodeNames = [];
     let isAtomic = atomic;
     for (let command of commands) {
       let verb = command.verb === undefined ? (command.wifi ? 'Add' : 'Replace') : _.find(['Add', 'Replace', 'Exec'], (knownVerb)=>{ return knownVerb.toLowerCase() === String(command.verb).toLowerCase(); });
@@ -152,9 +151,6 @@ than anything else, and a value that does not fit its node's Format makes the co
         continue;
       }
       items.push({ verb, locUri, format, data: command.data });
-      if(node && node.deprecated) {
-        deprecatedNodeNames.push(locUri.split('/').slice(-2).join('/'));
-      }
       if(hasData) {
         settingsEnforced.push({ name: locUri.split('/').slice(-2).join('/'), value: format === 'bool' || format === 'int' ? dataFor(command.data, format) : String(command.data) });
       }
@@ -175,19 +171,6 @@ than anything else, and a value that does not fit its node's Format makes the co
     let profile = isAtomic ?
       ['<Atomic>'].concat(_.map(renderedCommands, (renderedCommand)=>{ return renderedCommand.replace(/^/gm, '  '); }), '</Atomic>').join('\n') :
       renderedCommands.join('\n');
-
-    // A retired node deploys cleanly, often enforces nothing, and nothing else in the profile says it is retired.
-    if(deprecatedNodeNames.length > 0) {
-      let names = _.uniq(deprecatedNodeNames);
-      let listedNames = names.length <= 2 ? names.join(' and ') : `${_.initial(names).join(', ')}, and ${_.last(names)}`;
-      deliveryNotes.push(`Microsoft has deprecated ${listedNames}, so ${names.length === 1 ? 'it' : 'they'} may have no effect on current versions of Windows.`);
-    }
-
-    // Microsoft's editions table leaves Pro out, and the reference does not carry editions.
-    let turnsOffTheStore = _.any(items, (item)=>{ return /\/ADMX_WindowsStore\/RemoveWindowsStore_[12]$/i.test(item.locUri) && /<enabled\s*\/>/i.test(String(item.data)); });
-    if(turnsOffTheStore) {
-      deliveryNotes.push('Turning off the Microsoft Store works only on Windows Enterprise, Education, and IoT Enterprise. On Windows Pro, the Store stays available, and blocking it there takes an AppLocker rule.');
-    }
 
     return { profile: profile + '\n', settingsEnforced, deliveryNotes, unusableCommands };
 
