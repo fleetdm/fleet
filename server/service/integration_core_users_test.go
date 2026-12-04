@@ -1297,6 +1297,8 @@ func (s *integrationTestSuite) TestUsers() {
 	assert.Equal(t, u.ID, modResp.User.ID)
 	assert.Equal(t, u.Name+"z", modResp.User.Name)
 
+	s.setSMTPConfigured(t)
+
 	// modify that user - set an existing email
 	params = fleet.UserPayload{
 		Email: &getMeResp.User.Email,
@@ -1453,6 +1455,7 @@ func (s *integrationTestSuite) TestChangeUserEmailTokenLifecycle() {
 	t := s.T()
 	ctx := t.Context()
 	defer func() { s.token = s.getTestAdminToken() }()
+	s.setSMTPConfigured(t)
 
 	newUser := func(t *testing.T, email string) *fleet.User {
 		user := &fleet.User{
@@ -1647,6 +1650,7 @@ func (s *integrationTestSuite) TestChangeUserEmailTokenLifecycle() {
 
 func (s *integrationTestSuite) TestModifyUser() {
 	t := s.T()
+	s.setSMTPConfigured(t)
 
 	// create a new user
 	var createResp createUserResponse
@@ -1777,4 +1781,17 @@ func (s *integrationTestSuite) TestModifyUser() {
 		SSOEnabled:  new(false),
 		NewPassword: new("Password123#"),
 	}, http.StatusOK)
+}
+
+// Email changes require mail to be set up; the suite's mail service doesn't send anything.
+func (s *integrationTestSuite) setSMTPConfigured(t *testing.T) {
+	setConfigured := func(ctx context.Context, configured bool) {
+		config, err := s.ds.AppConfig(ctx)
+		require.NoError(t, err)
+		config.SMTPSettings.SMTPConfigured = configured
+		require.NoError(t, s.ds.SaveAppConfig(ctx, config))
+	}
+	setConfigured(t.Context(), true)
+	// t.Context() is already canceled when cleanups run.
+	t.Cleanup(func() { setConfigured(context.Background(), false) })
 }

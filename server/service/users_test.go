@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	activity_api "github.com/fleetdm/fleet/v4/server/activity/api"
 	"github.com/fleetdm/fleet/v4/server/authz"
 	"github.com/fleetdm/fleet/v4/server/contexts/ctxerr"
 	"github.com/fleetdm/fleet/v4/server/contexts/license"
@@ -2150,4 +2151,64 @@ func TestListUsersComputesStatus(t *testing.T) {
 	require.Equal(t, fleet.UserStatusInactive, lr.Users[3].Status)
 	// ...and team 2 was still stripped from the response.
 	require.Empty(t, lr.Users[3].Teams)
+}
+
+func TestModifyUserEmailChangeMailFailures(t *testing.T) {
+	adminUser := newAdminTestUser(nil)
+	setup := func(t *testing.T, smtpConfigured bool, opts *TestServerOpts) (*mock.Store, fleet.Service, context.Context, *[]string) {
+		ds := new(mock.Store)
+		svc, ctx := newTestService(t, ds, nil, nil, opts)
+		ctx = viewer.NewContext(ctx, viewer.Viewer{User: adminUser})
+
+		var activities []string
+		opts.ActivityMock.NewActivityFunc = func(_ context.Context, _ *activity_api.User, activity activity_api.ActivityDetails) error {
+			activities = append(activities, activity.ActivityName())
+			return nil
+		}
+		ds.AppConfigFunc = func(ctx context.Context) (*fleet.AppConfig, error) {
+			return &fleet.AppConfig{SMTPSettings: &fleet.SMTPSettings{SMTPConfigured: smtpConfigured}}, nil
+		}
+		stored := fleet.User{ID: 2, Email: "target@example.com", GlobalRole: new(fleet.RoleObserver)}
+		ds.UserByIDFunc = func(ctx context.Context, id uint) (*fleet.User, error) {
+			u := stored
+			return &u, nil
+		}
+		ds.UserByEmailFunc = func(ctx context.Context, email string) (*fleet.User, error) {
+			return nil, &notFoundErr{}
+		}
+		ds.InviteByEmailFunc = func(ctx context.Context, email string) (*fleet.Invite, error) {
+			return nil, &notFoundErr{}
+		}
+		ds.SaveUserFunc = func(ctx context.Context, u *fleet.User) error {
+			stored = *u
+			return nil
+		}
+		ds.PendingEmailChangeFunc = func(ctx context.Context, userID uint, newEmail, token string) error { return nil }
+		return ds, svc, ctx, &activities
+	}
+	payload := fleet.UserPayload{
+		Email:      new("target-new@example.com"),
+		GlobalRole: new(fleet.RoleMaintainer),
+	}
+
+	t.Run("fails before saving anything when email isn't set up", func(t *testing.T) {
+		ds, svc, ctx, activities := setup(t, false, &TestServerOpts{})
+
+		_, err := svc.ModifyUser(ctx, 2, payload)
+		require.ErrorIs(t, err, errMailerRequiredForEmailChange)
+		assert.False(t, ds.SaveUserFuncInvoked)
+		assert.False(t, ds.PendingEmailChangeFuncInvoked)
+		assert.Empty(t, *activities)
+	})
+
+	t.Run("still logs the saved role change when the email can't be sent", func(t *testing.T) {
+		failingMailer := &mockMailService{SendEmailFn: func(e fleet.Email) error { return errors.New("mail server unreachable") }}
+		ds, svc, ctx, activities := setup(t, true, &TestServerOpts{MailService: failingMailer})
+
+		_, err := svc.ModifyUser(ctx, 2, payload)
+		require.Error(t, err)
+		assert.True(t, ds.SaveUserFuncInvoked)
+		assert.True(t, ds.PendingEmailChangeFuncInvoked)
+		assert.Equal(t, []string{fleet.ActivityTypeChangedUserGlobalRole{}.ActivityName()}, *activities)
+	})
 }
