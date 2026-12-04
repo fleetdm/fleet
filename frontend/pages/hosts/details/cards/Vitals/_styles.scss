@@ -135,16 +135,21 @@
   }
 
   &__location {
-    // The value is a link button on host details and a plain string on My
-    // Device. Every box between the grid track and the text defaults to
+    // The value is a link, or a link button for ADE iPhones and iPads. Every
+    // box between the grid track and the text defaults to
     // `min-width: auto`, so without this the text pushes the card wide instead
     // of letting TooltipTruncatedText ellipsize it.
     min-width: 0;
 
     dd,
     .button--link,
+    .custom-link,
     .children-wrapper {
       min-width: 0;
+    }
+
+    .custom-link__external-icon {
+      flex-shrink: 0;
     }
 
     // TooltipWrapper sets `cursor: default` on its element, which would

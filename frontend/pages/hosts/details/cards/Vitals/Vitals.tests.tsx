@@ -33,6 +33,8 @@ describe("Vitals Card component", () => {
   it("renders the device Hardware model and Serial number for Android hosts that were not enrolled in MDM personally", () => {
     const mockHost = createMockHost({
       platform: "android",
+      primary_ip: "",
+      public_ip: "",
       hardware_model: "Pixel 6",
       hardware_serial: "1234567890",
     });
@@ -51,6 +53,8 @@ describe("Vitals Card component", () => {
   it("renders device Hardware model and Enrollment ID for Android hosts enrolled in MDM personally", () => {
     const mockHost = createMockHost({
       platform: "android",
+      primary_ip: "",
+      public_ip: "",
       hardware_model: "Pixel 6",
       hardware_serial: "",
       uuid: "enrollment-id-12345",
@@ -373,31 +377,57 @@ describe("Location vital", () => {
     return { ...utils, toggleLocationModal };
   };
 
-  it("renders city/country as a clickable button when toggleLocationModal is provided", () => {
-    renderLocationVital({ withToggle: true });
+  const expectMapsLink = (name: string, query: string) => {
+    const link = screen.getByRole("link", { name });
+    expect(link).toHaveAttribute(
+      "href",
+      `https://www.google.com/maps?q=${query}`
+    );
+    expect(link).toHaveAttribute("target", "_blank");
+  };
 
-    expect(screen.getByText("Location")).toBeInTheDocument();
-    expect(
-      screen.getByRole("button", { name: "Minneapolis, US" })
-    ).toBeInTheDocument();
-  });
-
-  it("invokes toggleLocationModal when the city/country button is clicked", () => {
+  it("links city/country to a Google Maps search instead of opening the modal on host details", () => {
     const { toggleLocationModal } = renderLocationVital({ withToggle: true });
 
-    screen.getByRole("button", { name: "Minneapolis, US" }).click();
+    expect(screen.getByText("Location")).toBeInTheDocument();
+    expectMapsLink("Minneapolis, US", "Minneapolis%20US");
+    expect(screen.queryByRole("button")).not.toBeInTheDocument();
 
-    expect(toggleLocationModal).toHaveBeenCalledTimes(1);
+    screen.getByRole("link", { name: "Minneapolis, US" }).click();
+    expect(toggleLocationModal).not.toHaveBeenCalled();
   });
 
-  it("renders city/country as plain text when toggleLocationModal is not provided (e.g., My device page)", () => {
+  it("links city/country to a Google Maps search on My device", () => {
     renderLocationVital();
 
-    expect(screen.getByText("Location")).toBeInTheDocument();
-    expect(screen.getByText("Minneapolis, US")).toBeInTheDocument();
-    expect(
-      screen.queryByRole("button", { name: "Minneapolis, US" })
-    ).not.toBeInTheDocument();
+    expectMapsLink("Minneapolis, US", "Minneapolis%20US");
+  });
+
+  it("links an Android host's GeoIP location to a Google Maps search", () => {
+    renderLocationVital({
+      withToggle: true,
+      hostOverrides: {
+        platform: "android",
+        geolocation: createMockHostGeolocation({
+          city_name: "San Mateo",
+          country_iso: "US",
+        }),
+      },
+    });
+
+    expectMapsLink("San Mateo, US", "San%20Mateo%20US");
+  });
+
+  it("hides the Location row when geolocation was normalized to the empty-cell value", () => {
+    render(
+      <Vitals
+        vitalsData={normalizeEmptyValues(
+          createMockHost({ platform: "darwin", geolocation: null as never })
+        )}
+      />
+    );
+
+    expect(screen.queryByText("Location")).not.toBeInTheDocument();
   });
 
   it("backfills the Location row onto an iOS/iPadOS card that is short a priority vital", () => {
@@ -440,6 +470,7 @@ describe("Location vital", () => {
 
     expect(screen.getByText("Location")).toBeInTheDocument();
     expect(screen.queryByRole("button")).not.toBeInTheDocument();
+    expect(screen.queryByRole("link")).not.toBeInTheDocument();
   });
 
   describe("when the location is too long to fit", () => {
@@ -1357,7 +1388,7 @@ describe("Android vitals", () => {
   ];
 
   /** Shown only for company-owned hosts. */
-  const COMPANY_OWNED_TITLES = ["Carrier", "IMEI", "Phone number"];
+  const COMPANY_OWNED_TITLES = ["Carriers", "IMEI", "Phone number"];
 
   /** Android hosts enroll manually; ownership is stated explicitly because the
    * identifier rows require positive confirmation of company ownership. */
@@ -1424,7 +1455,7 @@ describe("Android vitals", () => {
     );
     expect(getVitalValue(container, "IMEI")).toBe("A1000031212");
     expect(getVitalValue(container, "Phone number")).toBe("18001234567");
-    expect(getVitalValue(container, "Carrier")).toBe("Verizon");
+    expect(getVitalValue(container, "Carriers")).toBe("Verizon");
     expect(getVitalValue(container, "Encryption status")).toBe("Active");
     expect(getVitalValue(container, "Security posture")).toBe("Secure");
     expect(getVitalValue(container, "Software update status")).toBe(
@@ -1711,6 +1742,153 @@ describe("Android vitals", () => {
     });
   });
 
+  it("lists every carrier in a tooltip on a dual-SIM device", async () => {
+    const mockHost = createMockAndroidHost({
+      telephony_infos: [
+        { phone_number: "18001234567", carrier_name: "AT&T" },
+        { phone_number: "18009876543", carrier_name: "Mint" },
+      ],
+    });
+    const customRender = createCustomRenderer({});
+
+    const { user, container } = customRender(
+      <Vitals
+        vitalsData={normalizeEmptyValues(pick(mockHost, HOST_VITALS_DATA))}
+        mdm={mockHost.mdm}
+      />
+    );
+
+    expect(getVitalValue(container, "Carriers")).toBe("AT&T + 1 more");
+
+    await user.hover(screen.getByText("AT&T + 1 more"));
+
+    await waitFor(() => {
+      expect(screen.getByText("Mint")).toBeInTheDocument();
+    });
+  });
+
+  const personalMdm = () =>
+    createMockHostMdmData({
+      enrollment_status: "On (personal)",
+      is_personal_enrollment: true,
+    });
+
+  it("hides the IP addresses until the Fleet Android agent reports them", () => {
+    const { container } = renderAndroidCard(
+      createMockAndroidHost({ primary_ip: "", public_ip: "" })
+    );
+
+    expect(getVitalValue(container, "Private IP address")).toBeUndefined();
+    expect(getVitalValue(container, "Public IP address")).toBeUndefined();
+    expect(getVitalValue(container, "MAC address")).toBeUndefined();
+  });
+
+  it("shows the IP addresses the Fleet Android agent reports, but not the MAC address", () => {
+    const { container } = renderAndroidCard(
+      createMockAndroidHost({
+        mdm: personalMdm(),
+        primary_ip: "192.168.42.148",
+        public_ip: "203.0.113.7",
+      })
+    );
+
+    expect(getVitalValue(container, "Private IP address")).toBe(
+      "192.168.42.148"
+    );
+    expect(getVitalValue(container, "Public IP address")).toBe("203.0.113.7");
+    expect(getVitalValue(container, "MAC address")).toBeUndefined();
+  });
+
+  it("shows both IP rows once the agent has reported either", () => {
+    const { container } = renderAndroidCard(
+      createMockAndroidHost({ primary_ip: "", public_ip: "203.0.113.7" })
+    );
+
+    expect(getVitalValue(container, "Private IP address")).toBe(
+      DEFAULT_EMPTY_CELL_VALUE
+    );
+    expect(getVitalValue(container, "Public IP address")).toBe("203.0.113.7");
+  });
+
+  it("shows roaming as Enabled or Disabled once the Fleet Android agent reports it", () => {
+    [true, false].forEach((isRoaming) => {
+      const { container, unmount } = renderAndroidCard(
+        createMockAndroidHost({ mdm: personalMdm(), is_roaming: isRoaming })
+      );
+      expect(getVitalValue(container, "Roaming")).toBe(
+        isRoaming ? "Enabled" : "Disabled"
+      );
+      unmount();
+    });
+  });
+
+  it("omits roaming until the Fleet Android agent reports it", () => {
+    const { container } = renderAndroidCard(createMockAndroidHost());
+
+    expect(getVitalValue(container, "Roaming")).toBeUndefined();
+  });
+
+  it("shows the carrier the Fleet Android agent reports on a personally enrolled host", () => {
+    const { container } = renderAndroidCard(
+      createMockAndroidHost({
+        mdm: personalMdm(),
+        telephony_infos: [],
+        carrier: "Airalo",
+      })
+    );
+
+    expect(getVitalValue(container, "Carriers")).toBe("Airalo");
+    // The other identifiers stay hidden for a personal host.
+    expect(getVitalValue(container, "IMEI")).toBeUndefined();
+    expect(getVitalValue(container, "Phone number")).toBeUndefined();
+  });
+
+  it("shows the empty cell value when the Fleet Android agent reports no SIM", () => {
+    const { container } = renderAndroidCard(
+      createMockAndroidHost({
+        mdm: personalMdm(),
+        telephony_infos: [],
+        carrier: "",
+      })
+    );
+
+    expect(getVitalValue(container, "Carriers")).toBe(DEFAULT_EMPTY_CELL_VALUE);
+  });
+
+  it("omits carriers on a personally enrolled host until the Fleet Android agent reports", () => {
+    const { container } = renderAndroidCard(
+      createMockAndroidHost({ mdm: personalMdm(), telephony_infos: [] })
+    );
+
+    expect(getVitalValue(container, "Carriers")).toBeUndefined();
+  });
+
+  it("prefers AMAPI's carriers on a company-owned host", () => {
+    const { container } = renderAndroidCard(
+      createMockAndroidHost({ carrier: "Airalo" })
+    );
+
+    expect(getVitalValue(container, "Carriers")).toBe("Verizon");
+  });
+
+  it("falls back to the agent's carrier on a company-owned host AMAPI reports none for", () => {
+    const { container } = renderAndroidCard(
+      createMockAndroidHost({ telephony_infos: [], carrier: "Airalo" })
+    );
+
+    expect(getVitalValue(container, "Carriers")).toBe("Airalo");
+  });
+
+  it("shows only the agent's carrier on My device, which has no ownership data", () => {
+    const { container } = renderAndroidCard(
+      createMockAndroidHost({ carrier: "Airalo", is_roaming: false }),
+      { withMdm: false }
+    );
+
+    expect(getVitalValue(container, "Carriers")).toBe("Airalo");
+    expect(getVitalValue(container, "Roaming")).toBe("Disabled");
+  });
+
   it("shows one carrier when both SIMs are on the same network", () => {
     const { container } = renderAndroidCard(
       createMockAndroidHost({
@@ -1722,7 +1900,7 @@ describe("Android vitals", () => {
     );
 
     // Deduplicated, so the value isn't repeated and stays usable as a key.
-    expect(getVitalValue(container, "Carrier")).toBe("Verizon");
+    expect(getVitalValue(container, "Carriers")).toBe("Verizon");
   });
 
   it("links out to the docs from the Security posture tooltip", async () => {

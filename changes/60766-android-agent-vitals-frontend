@@ -1,0 +1,2 @@
+- Added Roaming, Carriers, Private IP address and Public IP address to the Vitals card on Host details and My device for Android hosts with the Fleet Android agent.
+- Changed the Location vital to link to a Google Maps search for the host's approximate city, instead of opening a modal. ADE-enrolled iPhones and iPads keep the Location modal.
