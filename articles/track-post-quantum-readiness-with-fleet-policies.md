@@ -173,8 +173,8 @@ Those hosts run fleetd older than 1.64.0, which doesn't have the `sshd_config` t
 - [Policies in GitOps](https://fleetdm.com/docs/configuration/yaml-files#policies)
 
 <meta name="articleTitle" value="Track post-quantum readiness with Fleet policies">
-<meta name="authorFullName" value="">
-<meta name="authorGitHubUsername" value="">
+<meta name="authorFullName" value="Kitzy">
+<meta name="authorGitHubUsername" value="kitzy">
 <meta name="category" value="guides">
-<meta name="publishedOn" value="YYYY-MM-DD">
+<meta name="publishedOn" value="2026-12-04">
 <meta name="description" value="Fleet policies and remediation for post-quantum readiness: macOS versions, SSH key exchange on Linux, and long-lived certificates.">
