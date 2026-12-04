@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/fleetdm/fleet/v4/pkg/profilegenerator/internal/jsjson"
+	"github.com/fleetdm/fleet/v4/pkg/profilegenerator/internal/jstext"
 )
 
 // ProfileType is the kind of document a generated profile is.
@@ -17,19 +18,16 @@ const (
 	ProfileTypeAndroid      ProfileType = "android"
 )
 
-// jsSpace is what \s matches in JavaScript, which, unlike Go's \s, includes Unicode spaces.
-const jsSpace = `\t\n\v\f\r \x{a0}\x{1680}\x{2000}-\x{200a}\x{2028}\x{2029}\x{202f}\x{205f}\x{3000}\x{feff}`
-
 var (
 	lineBreakAfterMarkup  = regexp.MustCompile(`>\\n`)
 	lineBreakBeforeMarkup = regexp.MustCompile(`\\n([ \t]*<)`)
 
 	markdownLink      = regexp.MustCompile(`(?i)\[([^\]]+)\]\((?:https?://|www\.)[^)]*\)`)
-	bareLink          = regexp.MustCompile(`(?i)[` + jsSpace + `]*\(?(?:https?://|www\.)[^` + jsSpace + `)]+\)?`)
-	spaceBeforeStop   = regexp.MustCompile(`[` + jsSpace + `]+([.,;:])`)
-	repeatedSpace     = regexp.MustCompile(`[` + jsSpace + `]{2,}`)
-	propertyList      = regexp.MustCompile(`<plist[` + jsSpace + `>]`)
-	cspCommandAtStart = regexp.MustCompile(`^[` + jsSpace + `]*<(?:Add|Replace|Exec|Atomic|Delete)[` + jsSpace + `>]`)
+	bareLink          = regexp.MustCompile(`(?i)[` + jstext.Space + `]*\(?(?:https?://|www\.)[^` + jstext.Space + `)]+\)?`)
+	spaceBeforeStop   = regexp.MustCompile(`[` + jstext.Space + `]+([.,;:])`)
+	repeatedSpace     = regexp.MustCompile(`[` + jstext.Space + `]{2,}`)
+	propertyList      = regexp.MustCompile(`<plist[` + jstext.Space + `>]`)
+	cspCommandAtStart = regexp.MustCompile(`^[` + jstext.Space + `]*<(?:Add|Replace|Exec|Atomic|Delete)[` + jstext.Space + `>]`)
 )
 
 // withDoubleEscapedLineBreaksRepaired is a profile whose line breaks the model escaped twice, with real ones.
@@ -67,16 +65,7 @@ func withoutLinks(reason string) string {
 	reason = bareLink.ReplaceAllString(reason, "")
 	reason = spaceBeforeStop.ReplaceAllString(reason, "${1}")
 	reason = repeatedSpace.ReplaceAllString(reason, " ")
-	return strings.TrimFunc(reason, isJSSpace)
-}
-
-// isJSSpace is whether String.prototype.trim removes r.
-func isJSSpace(r rune) bool {
-	switch r {
-	case '\t', '\n', '\v', '\f', '\r', ' ', 0xa0, 0x1680, 0x2028, 0x2029, 0x202f, 0x205f, 0x3000, 0xfeff:
-		return true
-	}
-	return r >= 0x2000 && r <= 0x200a
+	return jstext.Trim(reason)
 }
 
 // doesContentMatchProfileType is whether generated content is the kind of document its profile type promises.

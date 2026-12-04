@@ -268,3 +268,10 @@ func NumberString(f float64) string {
 	}
 	return sign + digits[:1] + "." + digits[1:] + exponent
 }
+
+// Quote is JSON.stringify(s).
+func Quote(s string) string {
+	var b strings.Builder
+	writeString(&b, s)
+	return b.String()
+}
