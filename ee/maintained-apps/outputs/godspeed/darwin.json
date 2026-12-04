@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "1.9.22",
+      "version": "1.9.24",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'com.godspeedapp.Godspeed';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.godspeedapp.Godspeed' AND version_compare(bundle_short_version, '1.9.22') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.godspeedapp.Godspeed' AND version_compare(bundle_short_version, '1.9.24') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'com.godspeedapp.Godspeed' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://app-updates.godspeedapp.com/1.9.22%2FGodspeed.zip",
+      "installer_url": "https://app-updates.godspeedapp.com/1.9.24%2FGodspeed.zip",
       "install_script_ref": "e45304c9",
       "uninstall_script_ref": "c563ea4f",
-      "sha256": "14b552d706ce31cf4eb8a8448856b47b95bd38973434676b607a78a6ea781002",
+      "sha256": "5ac11480162b3b0d313e197ee06806f5d6c6379e397778fb5726327eb89fe149",
       "default_categories": [
         "Productivity"
       ]

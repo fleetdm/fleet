@@ -2055,9 +2055,8 @@ scan:
 			return false
 		}
 		// NotFound means the host hasn't enrolled in osquery yet (hosts row not created yet); we'll retry next session.
-		// Persist the serial on the unlinked enrollment row so the orbit enrollment path can reverse-link it (and
-		// apply the Windows enrollment default fleet) the moment the host record is created, before orbit's one-shot
-		// setup-experience init reads the host's fleet. Best-effort: on failure the Get is reinjected next session.
+		// Persist the serial on the unlinked enrollment row: a one-time enroll secret minted for it captures the serial, and
+		// fleetd must then present the same one. Best-effort: on failure the Get is reinjected next session.
 		if saveErr := svc.ds.MDMWindowsSaveUnlinkedEnrollmentHardwareSerial(ctx, enrolledDevice.MDMDeviceID, serial); saveErr != nil {
 			svc.logger.WarnContext(ctx, "windows mdm: failed to persist serial on unlinked enrollment",
 				"err", saveErr, "device_id", enrolledDevice.MDMDeviceID)
@@ -2175,7 +2174,7 @@ func (svc *Service) linkWindowsHostMDMEnrollmentByHostID(ctx context.Context, en
 		return false
 	}
 	// Linking is keyed on the host UUID, and a pending Autopilot host has none until fleetd enrolls and supplies
-	// one. fleetd's enrollment then links it (by one-time secret or reverse link), so this path links only a host
+	// one. fleetd's enrollment then links it (by one-time secret or EUA token), so this path links only a host
 	// back from a wipe or reset.
 	if host.UUID == "" {
 		svc.logger.DebugContext(ctx, "windows mdm: autopilot host has no uuid yet, deferring link until fleetd enrolls",
@@ -4072,19 +4071,6 @@ func (svc *Service) storeWindowsMDMEnrolledDevice(ctx context.Context, userID st
 // same condition and never cleared afterwards.
 func windowsMDMEnrollmentInstalledFromDEP(device *fleet.MDMWindowsEnrolledDevice) bool {
 	return device.AwaitingConfigurationAt != nil
-}
-
-// maybeCreateWindowsMDMEnrolledActivityForDevice is maybeCreateWindowsMDMEnrolledActivity for callers that hold only
-// the MDM device id and so have to load the enrollment row first.
-func (svc *Service) maybeCreateWindowsMDMEnrolledActivityForDevice(ctx context.Context, mdmDeviceID string) {
-	// The link that precedes this call writes host_uuid, so read it back from the primary rather than a replica.
-	device, err := svc.ds.MDMWindowsGetEnrolledDeviceWithDeviceID(ctxdb.RequirePrimary(ctx, true), mdmDeviceID)
-	if err != nil {
-		svc.logger.WarnContext(ctx, "loading enrollment for deferred windows MDM enrolled activity",
-			"err", err, "device_id", mdmDeviceID)
-		return
-	}
-	svc.maybeCreateWindowsMDMEnrolledActivity(ctx, device)
 }
 
 // maybeCreateWindowsMDMEnrolledActivity records the mdm_enrolled activity for an enrollment whose activity was deferred

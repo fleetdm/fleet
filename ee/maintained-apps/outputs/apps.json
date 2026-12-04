@@ -5602,6 +5602,13 @@
       "description": "Microsoft 365 Copilot is an AI-powered productivity assistant that integrates with Microsoft 365 apps."
     },
     {
+      "name": "Microsoft 365 Copilot",
+      "slug": "microsoft-365-copilot/windows",
+      "platform": "windows",
+      "unique_identifier": "Microsoft 365 Copilot",
+      "description": "Microsoft 365 Copilot is an AI-powered productivity assistant that integrates with Microsoft 365 apps."
+    },
+    {
       "name": "Microsoft Access Database Engine 2016 Redistributable",
       "slug": "microsoft-access-database-engine-2016/windows",
       "platform": "windows",
