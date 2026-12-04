@@ -174,8 +174,8 @@ The `ca = '0'` filter is missing, so the results include the operating system's 
 - [Reports in GitOps](https://fleetdm.com/docs/configuration/yaml-files#reports)
 
 <meta name="articleTitle" value="Inventory quantum-vulnerable cryptography with Fleet">
-<meta name="authorFullName" value="">
-<meta name="authorGitHubUsername" value="">
+<meta name="authorFullName" value="Kitzy">
+<meta name="authorGitHubUsername" value="kitzy">
 <meta name="category" value="guides">
-<meta name="publishedOn" value="YYYY-MM-DD">
+<meta name="publishedOn" value="2026-12-04">
 <meta name="description" value="Use Fleet reports to find RSA and elliptic-curve certificates, SSH keys, and SSH servers without post-quantum key exchange.">
