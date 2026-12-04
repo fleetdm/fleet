@@ -2,6 +2,7 @@
 package jstext
 
 import (
+	"fmt"
 	"regexp"
 	"strings"
 )
@@ -29,3 +30,104 @@ func WithoutSpaces(s string) string { return spaces.ReplaceAllString(s, "") }
 
 // CollapseSpaces is s with every run of JavaScript whitespace replaced by one space.
 func CollapseSpaces(s string) string { return spaces.ReplaceAllString(s, " ") }
+
+// EncodeURIComponent is encodeURIComponent(s).
+func EncodeURIComponent(s string) string {
+	var b strings.Builder
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if c >= 'A' && c <= 'Z' || c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || strings.IndexByte("-_.!~*'()", c) >= 0 {
+			b.WriteByte(c)
+		} else {
+			fmt.Fprintf(&b, "%%%02X", c)
+		}
+	}
+	return b.String()
+}
+
+// Inspect is util.inspect(s) in Node, which quotes a string the way Sails reports an invalid value.
+func Inspect(s string) string {
+	quote := byte('\'')
+	if strings.Contains(s, "'") {
+		switch {
+		case !strings.Contains(s, `"`):
+			quote = '"'
+		case !strings.Contains(s, "`") && !strings.Contains(s, "${"):
+			quote = '`'
+		}
+	}
+	var b strings.Builder
+	b.WriteByte(quote)
+	for _, r := range s {
+		switch {
+		case r == rune(quote) || r == '\\':
+			b.WriteByte('\\')
+			b.WriteRune(r)
+		case r == '\b':
+			b.WriteString(`\b`)
+		case r == '\t':
+			b.WriteString(`\t`)
+		case r == '\n':
+			b.WriteString(`\n`)
+		case r == '\f':
+			b.WriteString(`\f`)
+		case r == '\r':
+			b.WriteString(`\r`)
+		case r < 0x20 || r >= 0x7f && r <= 0x9f:
+			fmt.Fprintf(&b, `\x%02X`, r)
+		default:
+			b.WriteRune(r)
+		}
+	}
+	b.WriteByte(quote)
+	return b.String()
+}
+
+// MustCompileRegexp compiles a regular expression written for JavaScript, where \s and \S cover Unicode spaces and
+// [\s\S] is any character.  It panics on \S inside a character class, which has no Go equivalent.
+func MustCompileRegexp(pattern string) *regexp.Regexp {
+	var b strings.Builder
+	inClass := false
+	for i := 0; i < len(pattern); i++ {
+		c := pattern[i]
+		switch {
+		case !inClass && strings.HasPrefix(pattern[i:], `[\s\S]`):
+			b.WriteString(`(?s:.)`)
+			i += len(`[\s\S]`) - 1
+		case c == '\\' && i+1 < len(pattern):
+			next := pattern[i+1]
+			switch {
+			case next == 's' && inClass:
+				b.WriteString(Space)
+			case next == 's':
+				b.WriteString(`[` + Space + `]`)
+			case next == 'S' && inClass:
+				panic(`jstext: \S inside a character class in ` + pattern)
+			case next == 'S':
+				b.WriteString(`[^` + Space + `]`)
+			default:
+				b.WriteByte(c)
+				b.WriteByte(next)
+			}
+			i++
+		case c == '[' && !inClass:
+			inClass = true
+			b.WriteByte(c)
+			// A ] right after [ or [^ is part of the class.
+			if strings.HasPrefix(pattern[i+1:], "^") {
+				b.WriteByte('^')
+				i++
+			}
+			if strings.HasPrefix(pattern[i+1:], "]") {
+				b.WriteByte(']')
+				i++
+			}
+		case c == ']' && inClass:
+			inClass = false
+			b.WriteByte(c)
+		default:
+			b.WriteByte(c)
+		}
+	}
+	return regexp.MustCompile(b.String())
+}

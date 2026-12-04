@@ -131,3 +131,21 @@ func TestSetAddsNewKeysLast(t *testing.T) {
 	_, ok = Value{Kind: Array}.Get("a")
 	assert.False(t, ok)
 }
+
+// The expected values are what String() returns in JavaScript.
+func TestToString(t *testing.T) {
+	for in, want := range map[string]string{
+		`null`:               "null",
+		`true`:               "true",
+		`1.5`:                "1.5",
+		`1e21`:               "1e+21",
+		`"s"`:                "s",
+		`[1,null,[2,3],"x"]`: "1,,2,3,x",
+		`{"a":1}`:            "[object Object]",
+		`[]`:                 "",
+	} {
+		v, err := Parse([]byte(in))
+		require.NoError(t, err)
+		assert.Equal(t, want, ToString(v), in)
+	}
+}

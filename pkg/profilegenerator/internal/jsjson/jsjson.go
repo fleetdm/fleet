@@ -307,3 +307,27 @@ func Quote(s string) string {
 	writeString(&b, s)
 	return b.String()
 }
+
+// ToString is String(v) in JavaScript.
+func ToString(v Value) string {
+	switch v.Kind {
+	case Null:
+		return "null"
+	case Bool:
+		return strconv.FormatBool(v.Bool)
+	case Number:
+		return NumberString(v.Number)
+	case String:
+		return v.String
+	case Array:
+		// Array.prototype.join writes null as nothing.
+		items := make([]string, len(v.Items))
+		for i, item := range v.Items {
+			if item.Kind != Null {
+				items[i] = ToString(item)
+			}
+		}
+		return strings.Join(items, ",")
+	}
+	return "[object Object]"
+}
