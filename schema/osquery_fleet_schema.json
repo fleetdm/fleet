@@ -14006,7 +14006,7 @@
       "darwin",
       "linux"
     ],
-    "description": "The OpenSSH server's effective configuration, as printed by `sshd -G`. Returns one row per setting.\n\n`/etc/ssh/sshd_config` leaves most settings at their compiled-in defaults, pulls in drop-in files with `Include`, and can override settings per connection with `Match` blocks. `sshd -G` resolves all of that and prints the value sshd will actually use for every setting, so settings like `PermitRootLogin` and `PasswordAuthentication` can be checked without parsing config files.",
+    "description": "The OpenSSH server's effective configuration, as printed by `sshd -G`. Returns one row per setting.\n\n`/etc/ssh/sshd_config` leaves most settings at their compiled-in defaults, pulls in drop-in files with `Include`, and can override settings per connection with `Match` blocks. `sshd -G` resolves all of that and prints the value sshd will actually use for every setting, so settings like `PermitRootLogin` and `PasswordAuthentication` can be checked without parsing config files.\n\nFleet has two tables for the OpenSSH server's configuration:\n\n- `fleetd_sshd_config`, included in fleetd, returns the configuration sshd actually uses. It includes compiled-in defaults and `Include`d files, and can evaluate `Match` blocks for a given connection. Use it to check what sshd enforces, for example in policies based on a security baseline. It requires sshd to be installed.\n- [`sshd_config`](https://fleetdm.com/tables/sshd_config), built into osquery 5.25.0 and later, returns the lines of one configuration file as written. You must pass the file in `path`. It doesn't follow `Include`, evaluate `Match` blocks, or return defaults, and it doesn't need sshd to be installed. Use it to see what a specific file contains, for example to find which file sets a value.",
     "evented": false,
     "columns": [
       {
@@ -31111,6 +31111,45 @@
       }
     ],
     "fleetRepoUrl": "https://github.com/fleetdm/fleet/blob/main/schema/tables/ssh_configs.yml"
+  },
+  {
+    "name": "sshd_config",
+    "platforms": [
+      "darwin",
+      "linux"
+    ],
+    "description": "The keyword and argument pairs in an OpenSSH server configuration file, as written. Returns one row per line.\n\nFleet has two tables for the OpenSSH server's configuration:\n\n- [`fleetd_sshd_config`](https://fleetdm.com/tables/fleetd_sshd_config), included in fleetd, returns the configuration sshd actually uses. It includes compiled-in defaults and `Include`d files, and can evaluate `Match` blocks for a given connection. Use it to check what sshd enforces, for example in policies based on a security baseline. It requires sshd to be installed.\n- `sshd_config`, built into osquery 5.25.0 and later, returns the lines of one configuration file as written. You must pass the file in `path`. It doesn't follow `Include`, evaluate `Match` blocks, or return defaults, and it doesn't need sshd to be installed. Use it to see what a specific file contains, for example to find which file sets a value.",
+    "evented": false,
+    "columns": [
+      {
+        "name": "keyword",
+        "description": "The configuration keyword, with its case preserved as written in the file. For `Match` and `Subsystem` lines, the first argument is added to the keyword after a slash (for example, `Match/User` or `Subsystem/sftp`).",
+        "required": false,
+        "type": "text"
+      },
+      {
+        "name": "argument",
+        "description": "The keyword's argument, as written in the file.",
+        "required": false,
+        "type": "text"
+      },
+      {
+        "name": "match",
+        "description": "The arguments of the `Match` block the line belongs to (for example, `User admin`). Empty for lines before the first `Match` block.",
+        "required": false,
+        "type": "text"
+      },
+      {
+        "name": "path",
+        "description": "The path of the configuration file to read.",
+        "required": true,
+        "type": "text"
+      }
+    ],
+    "examples": "Show every line of the main configuration file.\n\n```\nSELECT keyword, argument, match FROM sshd_config\nWHERE path = '/etc/ssh/sshd_config';\n```\n\nFind which drop-in file sets `PasswordAuthentication`.\n\n```\nSELECT f.path, c.argument\nFROM file f\nCROSS JOIN sshd_config c ON c.path = f.path\nWHERE f.path LIKE '/etc/ssh/sshd_config.d/%.conf'\n  AND lower(c.keyword) = 'passwordauthentication';\n```",
+    "notes": "- This table is built into osquery 5.25.0 and later. Hosts running earlier versions of osquery don't have it.\n- Keywords keep the case they're written in, so compare them with `lower()`.\n- Comment lines are skipped. An `Include` line is returned as a row, but the files it includes aren't read. Query them by passing their paths.\n- If the file can't be read, the table returns no rows.",
+    "url": "https://fleetdm.com/tables/sshd_config",
+    "fleetRepoUrl": "https://github.com/fleetdm/fleet/blob/main/schema/tables/sshd_config.yml"
   },
   {
     "name": "startup_items",
