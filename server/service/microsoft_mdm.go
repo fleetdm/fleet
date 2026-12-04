@@ -1603,11 +1603,11 @@ func (svc *Service) deleteRegistryEnrollSecretPolicy(ctx context.Context, enroll
 	cmdUUID := uuid.NewString()
 	rawDelete := `<Delete><CmdID>` + cmdUUID + `</CmdID><Item><Target><LocURI>` + windowsEnrollSecretPolicyURI +
 		`</LocURI></Target></Item></Delete>`
-	err = svc.ds.MDMWindowsInsertCommandForHosts(ctx, []string{enrolledDevice.MDMDeviceID}, &fleet.MDMWindowsCommand{
+	err = svc.ds.MDMWindowsInsertCommandsForEnrollment(ctx, enrolledDevice.ID, []*fleet.MDMWindowsCommand{{
 		CommandUUID:  cmdUUID,
 		RawCommand:   []byte(rawDelete),
 		TargetLocURI: windowsEnrollSecretPolicyURI,
-	})
+	}})
 	return ctxerr.Wrap(ctx, err, "insert command to delete the enroll secret policy")
 }
 
@@ -1684,7 +1684,7 @@ func (svc *Service) enqueueInstallFleetdCommand(ctx context.Context, enrolledDev
 		}
 	}
 
-	if err := svc.ds.MDMWindowsInsertCommandForHosts(ctx, []string{enrolledDevice.MDMDeviceID}, fleetdInstallCmd); err != nil {
+	if err := svc.ds.MDMWindowsInsertCommandsForEnrollment(ctx, enrolledDevice.ID, []*fleet.MDMWindowsCommand{fleetdInstallCmd}); err != nil {
 		return ctxerr.Wrap(ctx, err, "insert command to install fleetd")
 	}
 
@@ -2392,7 +2392,7 @@ func (svc *Service) processIncomingMDMCmds(ctx context.Context, enrolledDevice *
 	// We gain an additional benefit of doing this here, which is since we processIncoming before grabbing Pending CMDs,
 	// we get this new resend to send back to the Windows MDM protocol, so it gets processed almost immediately, instead
 	// of having to wait for the next check-in.
-	topLevelExists, err := handleResendingAlreadyExistsCommands(ctx, svc, alreadyExistsCmdIDs, deviceID)
+	topLevelExists, err := handleResendingAlreadyExistsCommands(ctx, svc, alreadyExistsCmdIDs, enrolledDevice)
 	if err != nil {
 		return nil, err
 	}
@@ -2420,8 +2420,10 @@ func (svc *Service) processIncomingMDMCmds(ctx context.Context, enrolledDevice *
 	return responseCmds, nil
 }
 
-func handleResendingAlreadyExistsCommands(ctx context.Context, svc *Service, alreadyExistsCmdIDs []string, deviceID string) ([]string, error) {
-	commands, err := svc.ds.GetWindowsMDMCommandsForResending(ctx, deviceID, alreadyExistsCmdIDs)
+func handleResendingAlreadyExistsCommands(
+	ctx context.Context, svc *Service, alreadyExistsCmdIDs []string, enrolledDevice *fleet.MDMWindowsEnrolledDevice,
+) ([]string, error) {
+	commands, err := svc.ds.GetWindowsMDMCommandsForResending(ctx, enrolledDevice.ID, alreadyExistsCmdIDs)
 	if err != nil {
 		return nil, fmt.Errorf("get commands for resending: %w", err)
 	}
@@ -2453,7 +2455,7 @@ func handleResendingAlreadyExistsCommands(ctx context.Context, svc *Service, alr
 		// however we don't want it to correlate anything in this run with this new command we are adding, so we populate the list
 		// which will be used to skip it, in the save response.
 		topLevelExists = append(topLevelExists, newCmd.CommandUUID)
-		err = svc.ds.ResendWindowsMDMCommand(ctx, deviceID, newCmd, cmd)
+		err = svc.ds.ResendWindowsMDMCommand(ctx, enrolledDevice, newCmd, cmd)
 		if err != nil {
 			return nil, fmt.Errorf("re-insert command for resending: %w", err)
 		}
@@ -2781,7 +2783,7 @@ func (svc *Service) reconcileWindowsMDMPollSchedule(ctx context.Context, device 
 		return ctxerr.Wrap(ctx, err, "build windows MDM poll schedule command")
 	}
 	// Enqueue the Replace and record the intended schedule atomically.
-	if err := svc.ds.MDMWindowsEnqueuePollScheduleCommand(ctx, device.MDMDeviceID, device.ID, cmd, desiredRelaxed); err != nil {
+	if err := svc.ds.MDMWindowsEnqueuePollScheduleCommand(ctx, device.ID, cmd, desiredRelaxed); err != nil {
 		return ctxerr.Wrap(ctx, err, "enqueue windows MDM poll schedule command")
 	}
 	svc.logger.DebugContext(ctx, "reconciled Windows MDM poll schedule", "device_id", device.MDMDeviceID, "relaxed", desiredRelaxed)
@@ -3334,13 +3336,13 @@ func (svc *Service) handleESPRelease(ctx context.Context, device *fleet.MDMWindo
 	// Persist BEFORE the CAS. The persist is the dropped-response retry safety net; if it fails, we want to leave
 	// awaiting_configuration=Active so the next management session retries the whole finalize from scratch.
 	//
-	// The persist is a single transactional batch (MDMWindowsInsertCommandsForHost) so a partial-fail-then-retry can't
+	// The persist is a single transactional batch (MDMWindowsInsertCommandsForEnrollment) so a partial-fail-then-retry can't
 	// leave orphan rows in the queue.
 	//
 	// On concurrent races (two checkins both reach this point) both callers persist with fresh UUIDs. The loser's
 	// rows are delivered later by the regular command queue, the device acks them as idempotent Replaces of
 	// post-ESP-irrelevant DMClient nodes, and the queue clears -- no permanent leak, just brief extra traffic.
-	if err := svc.persistESPFinalCommands(ctx, device.HostUUID, cmds); err != nil {
+	if err := svc.persistESPFinalCommands(ctx, device.ID, cmds); err != nil {
 		return nil, ctxerr.Wrap(ctx, err, "persist ESP finalization commands")
 	}
 
@@ -3457,7 +3459,7 @@ func (svc *Service) handleESPUserReleaseRetry(ctx context.Context, device *fleet
 		svc.logger.InfoContext(ctx, "ESP: user-scope release not acked yet, retrying",
 			"device_id", device.MDMDeviceID, "host_uuid", device.HostUUID, "last_status", ack.LatestStatus)
 		cmds := []*mdm_types.SyncMLCmd{newESPUserReleaseCmd(syncml.DocProvisioningAppProviderID)}
-		if err := svc.persistESPFinalCommands(ctx, device.HostUUID, cmds); err != nil {
+		if err := svc.persistESPFinalCommands(ctx, device.ID, cmds); err != nil {
 			return nil, ctxerr.Wrap(ctx, err, "persist ESP user-scope release retry")
 		}
 		return cmds, nil
@@ -3553,7 +3555,7 @@ func newESPUserReleaseCmd(provID string) *mdm_types.SyncMLCmd {
 // rows and clear them, so the backup is only resent if delivery actually
 // failed. All commands are idempotent Replaces, so even a duplicate delivery
 // is safe.
-func (svc *Service) persistESPFinalCommands(ctx context.Context, hostUUID string, cmds []*mdm_types.SyncMLCmd) error {
+func (svc *Service) persistESPFinalCommands(ctx context.Context, enrollmentID uint, cmds []*mdm_types.SyncMLCmd) error {
 	persistCmds := make([]*fleet.MDMWindowsCommand, 0, len(cmds))
 	for _, cmd := range cmds {
 		// Skip commands without a target URI -- shouldn't happen for the commands we build, but guard against nil-deref.
@@ -3581,7 +3583,7 @@ func (svc *Service) persistESPFinalCommands(ctx context.Context, hostUUID string
 		return nil
 	}
 	// Single transactional insert: either every backup row is committed or none.
-	if err := svc.ds.MDMWindowsInsertCommandsForHost(ctx, hostUUID, persistCmds); err != nil {
+	if err := svc.ds.MDMWindowsInsertCommandsForEnrollment(ctx, enrollmentID, persistCmds); err != nil {
 		return ctxerr.Wrap(ctx, err, "persist ESP finalization commands")
 	}
 	return nil
