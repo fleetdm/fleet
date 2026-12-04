@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-02T19:31:35.427Z",
+  "generatedAt": "2026-12-03T13:54:45.459Z",
   "source": "https://github.com/apple/device-management/tree/09f249a06e7e3289930bf6d05f38fb562f748ebf/declarative/declarations/configurations",
   "sourceCommit": "09f249a06e7e3289930bf6d05f38fb562f748ebf",
   "entries": [
@@ -15,7 +15,8 @@
       ],
       "supportedOS": {
         "iOS": {
-          "introduced": "27.0"
+          "introduced": "27.0",
+          "supervised": true
         },
         "macOS": {
           "introduced": "27.0"
@@ -24,7 +25,8 @@
           "introduced": "n/a"
         },
         "visionOS": {
-          "introduced": "27.0"
+          "introduced": "27.0",
+          "supervised": true
         },
         "watchOS": {
           "introduced": "n/a"
@@ -1204,7 +1206,8 @@
               "description": "Indicates how the device uses a cellular network when it downloads the app for automatic install or update operations: AlwaysOn=The device downloads apps of any size using a cellular network; AlwaysOff=The device doesn't download apps using a cellular network; StoreSettings=The device uses the settings for the corresponding store when downloading apps. The device always uses the store settings to download apps when the install or update operation is user initiated.",
               "supportedOS": {
                 "iOS": {
-                  "introduced": "26.0"
+                  "introduced": "26.0",
+                  "supervised": true
                 },
                 "macOS": {
                   "introduced": "n/a"
@@ -1611,16 +1614,19 @@
       ],
       "supportedOS": {
         "iOS": {
-          "introduced": "27.0"
+          "introduced": "27.0",
+          "supervised": true
         },
         "macOS": {
           "introduced": "27.0"
         },
         "tvOS": {
-          "introduced": "27.0"
+          "introduced": "27.0",
+          "supervised": true
         },
         "visionOS": {
-          "introduced": "27.0"
+          "introduced": "27.0",
+          "supervised": true
         },
         "watchOS": {
           "introduced": "n/a"
@@ -1638,16 +1644,19 @@
               "description": "If present, the device only shows or launches apps with bundle IDs in the array. Include the value com.apple.webapp to allow all webclips. This applies to App Store apps, marketplace apps, and locally installed apps (using Configurator, Xcode, and so forth).",
               "supportedOS": {
                 "iOS": {
-                  "introduced": "27.0"
+                  "introduced": "27.0",
+                  "supervised": true
                 },
                 "macOS": {
                   "introduced": "n/a"
                 },
                 "tvOS": {
-                  "introduced": "27.0"
+                  "introduced": "27.0",
+                  "supervised": true
                 },
                 "visionOS": {
-                  "introduced": "27.0"
+                  "introduced": "27.0",
+                  "supervised": true
                 },
                 "watchOS": {
                   "introduced": "n/a"
@@ -1669,16 +1678,19 @@
               "description": "If present, the device prevents showing or launching apps with bundle IDs in the array. Include the value com.apple.webapp to restrict all webclips. This applies to App Store apps, marketplace apps, and locally installed apps (using Configurator, Xcode, and so forth).",
               "supportedOS": {
                 "iOS": {
-                  "introduced": "27.0"
+                  "introduced": "27.0",
+                  "supervised": true
                 },
                 "macOS": {
                   "introduced": "n/a"
                 },
                 "tvOS": {
-                  "introduced": "27.0"
+                  "introduced": "27.0",
+                  "supervised": true
                 },
                 "visionOS": {
-                  "introduced": "27.0"
+                  "introduced": "27.0",
+                  "supervised": true
                 },
                 "watchOS": {
                   "introduced": "n/a"
@@ -1691,16 +1703,19 @@
               "description": "If present, the device only allows binaries that match the binary identifier properties to run. A binary only matches when all the binary identifiers match. The device always runs system critical processes.",
               "supportedOS": {
                 "iOS": {
-                  "introduced": "n/a"
+                  "introduced": "n/a",
+                  "supervised": true
                 },
                 "macOS": {
                   "introduced": "27.0"
                 },
                 "tvOS": {
-                  "introduced": "n/a"
+                  "introduced": "n/a",
+                  "supervised": true
                 },
                 "visionOS": {
-                  "introduced": "n/a"
+                  "introduced": "n/a",
+                  "supervised": true
                 },
                 "watchOS": {
                   "introduced": "n/a"
@@ -1757,16 +1772,19 @@
               "description": "If present, the device doesn't allow binaries that match the binary identifier properties to run. A binary only matches when all the binary identifiers match.",
               "supportedOS": {
                 "iOS": {
-                  "introduced": "n/a"
+                  "introduced": "n/a",
+                  "supervised": true
                 },
                 "macOS": {
                   "introduced": "27.0"
                 },
                 "tvOS": {
-                  "introduced": "n/a"
+                  "introduced": "n/a",
+                  "supervised": true
                 },
                 "visionOS": {
-                  "introduced": "n/a"
+                  "introduced": "n/a",
+                  "supervised": true
                 },
                 "watchOS": {
                   "introduced": "n/a"
@@ -1780,16 +1798,19 @@
               "description": "If true, the device implicitly includes managed apps in the effective allow list when AllowedBinaries is present.",
               "supportedOS": {
                 "iOS": {
-                  "introduced": "n/a"
+                  "introduced": "n/a",
+                  "supervised": true
                 },
                 "macOS": {
                   "introduced": "27.0"
                 },
                 "tvOS": {
-                  "introduced": "n/a"
+                  "introduced": "n/a",
+                  "supervised": true
                 },
                 "visionOS": {
-                  "introduced": "n/a"
+                  "introduced": "n/a",
+                  "supervised": true
                 },
                 "watchOS": {
                   "introduced": "n/a"
@@ -1804,16 +1825,19 @@
           "description": "The dictionary of app settings.",
           "supportedOS": {
             "iOS": {
-              "introduced": "27.0"
+              "introduced": "27.0",
+              "supervised": true
             },
             "macOS": {
               "introduced": "27.0"
             },
             "tvOS": {
-              "introduced": "n/a"
+              "introduced": "n/a",
+              "supervised": true
             },
             "visionOS": {
-              "introduced": "n/a"
+              "introduced": "n/a",
+              "supervised": true
             },
             "watchOS": {
               "introduced": "n/a"
@@ -1846,16 +1870,19 @@
                       "description": "Controls whether an app privacy permission default is set. None=No app privacy permission default is set for use of accessibility; Allow=The app privacy permission default is set to allow use of accessibility.",
                       "supportedOS": {
                         "iOS": {
-                          "introduced": "n/a"
+                          "introduced": "n/a",
+                          "supervised": true
                         },
                         "macOS": {
                           "introduced": "27.0"
                         },
                         "tvOS": {
-                          "introduced": "n/a"
+                          "introduced": "n/a",
+                          "supervised": true
                         },
                         "visionOS": {
-                          "introduced": "n/a"
+                          "introduced": "n/a",
+                          "supervised": true
                         },
                         "watchOS": {
                           "introduced": "n/a"
@@ -1919,16 +1946,19 @@
                       "description": "Controls whether an app privacy permission default is set. None=No app privacy permission default is set for access to precise location; Approximate=The app privacy permission default is set to allow approximate access to location; Precise=The app privacy permission default is set to allow precise access to location.",
                       "supportedOS": {
                         "iOS": {
-                          "introduced": "27.0"
+                          "introduced": "27.0",
+                          "supervised": true
                         },
                         "macOS": {
                           "introduced": "n/a"
                         },
                         "tvOS": {
-                          "introduced": "n/a"
+                          "introduced": "n/a",
+                          "supervised": true
                         },
                         "visionOS": {
-                          "introduced": "n/a"
+                          "introduced": "n/a",
+                          "supervised": true
                         },
                         "watchOS": {
                           "introduced": "n/a"
@@ -1962,7 +1992,8 @@
       ],
       "supportedOS": {
         "iOS": {
-          "introduced": "26.0"
+          "introduced": "26.0",
+          "supervised": true
         },
         "macOS": {
           "introduced": "n/a"
@@ -2821,7 +2852,8 @@
       ],
       "supportedOS": {
         "iOS": {
-          "introduced": "26.4"
+          "introduced": "26.4",
+          "supervised": true
         },
         "macOS": {
           "introduced": "26.4"
@@ -2830,7 +2862,8 @@
           "introduced": "n/a"
         },
         "visionOS": {
-          "introduced": "26.4"
+          "introduced": "26.4",
+          "supervised": true
         },
         "watchOS": {
           "introduced": "n/a"
@@ -2874,7 +2907,8 @@
       ],
       "supportedOS": {
         "iOS": {
-          "introduced": "26.4"
+          "introduced": "26.4",
+          "supervised": true
         },
         "macOS": {
           "introduced": "26.4"
@@ -2883,7 +2917,8 @@
           "introduced": "n/a"
         },
         "visionOS": {
-          "introduced": "26.4"
+          "introduced": "26.4",
+          "supervised": true
         },
         "watchOS": {
           "introduced": "n/a"
@@ -2915,7 +2950,8 @@
           "description": "If false, disables Image Wand.",
           "supportedOS": {
             "iOS": {
-              "introduced": "26.4"
+              "introduced": "26.4",
+              "supervised": true
             },
             "macOS": {
               "introduced": "n/a"
@@ -2924,7 +2960,8 @@
               "introduced": "n/a"
             },
             "visionOS": {
-              "introduced": "26.4"
+              "introduced": "26.4",
+              "supervised": true
             },
             "watchOS": {
               "introduced": "n/a"
@@ -2938,7 +2975,8 @@
           "description": "If false, disables Personalized Handwriting Results.",
           "supportedOS": {
             "iOS": {
-              "introduced": "26.4"
+              "introduced": "26.4",
+              "supervised": true
             },
             "macOS": {
               "introduced": "n/a"
@@ -2947,7 +2985,8 @@
               "introduced": "n/a"
             },
             "visionOS": {
-              "introduced": "n/a"
+              "introduced": "n/a",
+              "supervised": true
             },
             "watchOS": {
               "introduced": "n/a"
@@ -2961,7 +3000,8 @@
           "description": "If false, disables Visual Intelligence.",
           "supportedOS": {
             "iOS": {
-              "introduced": "27.0"
+              "introduced": "27.0",
+              "supervised": true
             },
             "macOS": {
               "introduced": "27.0"
@@ -2970,7 +3010,8 @@
               "introduced": "n/a"
             },
             "visionOS": {
-              "introduced": "n/a"
+              "introduced": "n/a",
+              "supervised": true
             },
             "watchOS": {
               "introduced": "n/a"
@@ -2985,6 +3026,7 @@
           "supportedOS": {
             "iOS": {
               "introduced": "26.4",
+              "supervised": true,
               "deprecated": "27.0"
             },
             "macOS": {
@@ -2994,7 +3036,8 @@
               "introduced": "n/a"
             },
             "visionOS": {
-              "introduced": "n/a"
+              "introduced": "n/a",
+              "supervised": true
             },
             "watchOS": {
               "introduced": "n/a"
@@ -3018,7 +3061,8 @@
               "description": "If present, configures Calendar and Reminders Intelligence features.",
               "supportedOS": {
                 "iOS": {
-                  "introduced": "27.0"
+                  "introduced": "27.0",
+                  "supervised": true
                 },
                 "macOS": {
                   "introduced": "27.0"
@@ -3027,7 +3071,8 @@
                   "introduced": "n/a"
                 },
                 "visionOS": {
-                  "introduced": "27.0"
+                  "introduced": "27.0",
+                  "supervised": true
                 },
                 "watchOS": {
                   "introduced": "n/a"
@@ -3073,7 +3118,8 @@
                   "description": "If false, disables Notes Transcription.",
                   "supportedOS": {
                     "iOS": {
-                      "introduced": "26.4"
+                      "introduced": "26.4",
+                      "supervised": true
                     },
                     "macOS": {
                       "introduced": "26.4"
@@ -3082,7 +3128,8 @@
                       "introduced": "n/a"
                     },
                     "visionOS": {
-                      "introduced": "n/a"
+                      "introduced": "n/a",
+                      "supervised": true
                     },
                     "watchOS": {
                       "introduced": "n/a"
@@ -3096,7 +3143,8 @@
                   "description": "If false, disables Notes Transcription Summary.",
                   "supportedOS": {
                     "iOS": {
-                      "introduced": "26.4"
+                      "introduced": "26.4",
+                      "supervised": true
                     },
                     "macOS": {
                       "introduced": "26.4"
@@ -3105,7 +3153,8 @@
                       "introduced": "n/a"
                     },
                     "visionOS": {
-                      "introduced": "n/a"
+                      "introduced": "n/a",
+                      "supervised": true
                     },
                     "watchOS": {
                       "introduced": "n/a"
@@ -3142,7 +3191,8 @@
           "description": "If true, forces On-Device Only Translation.",
           "supportedOS": {
             "iOS": {
-              "introduced": "26.4"
+              "introduced": "26.4",
+              "supervised": true
             },
             "macOS": {
               "introduced": "n/a"
@@ -3151,7 +3201,8 @@
               "introduced": "n/a"
             },
             "visionOS": {
-              "introduced": "n/a"
+              "introduced": "n/a",
+              "supervised": true
             },
             "watchOS": {
               "introduced": "n/a"
@@ -3171,7 +3222,8 @@
       ],
       "supportedOS": {
         "iOS": {
-          "introduced": "26.4"
+          "introduced": "26.4",
+          "supervised": true
         },
         "macOS": {
           "introduced": "26.4"
@@ -3194,7 +3246,8 @@
           "description": "If false, disables auto-correction.",
           "supportedOS": {
             "iOS": {
-              "introduced": "26.4"
+              "introduced": "26.4",
+              "supervised": true
             },
             "macOS": {
               "introduced": "n/a"
@@ -3235,7 +3288,8 @@
           "description": "If false, disables predictive text.",
           "supportedOS": {
             "iOS": {
-              "introduced": "26.4"
+              "introduced": "26.4",
+              "supervised": true
             },
             "macOS": {
               "introduced": "n/a"
@@ -3258,7 +3312,8 @@
           "description": "If false, disables slide to type.",
           "supportedOS": {
             "iOS": {
-              "introduced": "26.4"
+              "introduced": "26.4",
+              "supervised": true
             },
             "macOS": {
               "introduced": "n/a"
@@ -3281,7 +3336,8 @@
           "description": "If false, disables spell check.",
           "supportedOS": {
             "iOS": {
-              "introduced": "26.4"
+              "introduced": "26.4",
+              "supervised": true
             },
             "macOS": {
               "introduced": "n/a"
@@ -3304,7 +3360,8 @@
           "description": "If false, disables text replacement.",
           "supportedOS": {
             "iOS": {
-              "introduced": "26.4"
+              "introduced": "26.4",
+              "supervised": true
             },
             "macOS": {
               "introduced": "n/a"
@@ -3580,7 +3637,8 @@
       ],
       "supportedOS": {
         "iOS": {
-          "introduced": "18.0"
+          "introduced": "18.0",
+          "supervised": true
         },
         "macOS": {
           "introduced": "15.0"
@@ -3638,7 +3696,8 @@
               "description": "If present, configures the programmer mode of the calculator. If not present, programmer mode is enabled.",
               "supportedOS": {
                 "iOS": {
-                  "introduced": "n/a"
+                  "introduced": "n/a",
+                  "supervised": true
                 },
                 "macOS": {
                   "introduced": "15.0"
@@ -3697,7 +3756,8 @@
                   "description": "Configures whether RPN input is enabled.",
                   "supportedOS": {
                     "iOS": {
-                      "introduced": "n/a"
+                      "introduced": "n/a",
+                      "supervised": true
                     },
                     "macOS": {
                       "introduced": "15.0"
@@ -4066,7 +4126,26 @@
           "key": "ProhibitDisablement",
           "type": "boolean",
           "default": false,
-          "description": "If true, the system prohibits users from disabling DNS settings."
+          "description": "If true, the system prohibits users from disabling DNS settings.",
+          "supportedOS": {
+            "iOS": {
+              "introduced": "27.0",
+              "supervised": true
+            },
+            "macOS": {
+              "introduced": "27.0"
+            },
+            "tvOS": {
+              "introduced": "n/a"
+            },
+            "visionOS": {
+              "introduced": "27.0",
+              "supervised": true
+            },
+            "watchOS": {
+              "introduced": "n/a"
+            }
+          }
         }
       ]
     },
@@ -6396,7 +6475,8 @@
       ],
       "supportedOS": {
         "iOS": {
-          "introduced": "18.0"
+          "introduced": "18.0",
+          "supervised": true
         },
         "macOS": {
           "introduced": "15.0"
@@ -6405,7 +6485,8 @@
           "introduced": "n/a"
         },
         "visionOS": {
-          "introduced": "26.0"
+          "introduced": "26.0",
+          "supervised": true
         },
         "watchOS": {
           "introduced": "n/a"
@@ -6519,7 +6600,8 @@
           "description": "The policy Safari uses for managing cookies: Never=Safari always blocks cookies; CurrentWebsite=Safari allows cookies only from the current website; VisitedWebsites=Safari allows cookies only from visited websites; Always=Safari always allows cookies.",
           "supportedOS": {
             "iOS": {
-              "introduced": "26.0"
+              "introduced": "26.0",
+              "supervised": true
             },
             "macOS": {
               "introduced": "n/a"
@@ -6542,7 +6624,8 @@
           "description": "If false, the system forces fraud warnings on in Safari.",
           "supportedOS": {
             "iOS": {
-              "introduced": "26.0"
+              "introduced": "26.0",
+              "supervised": true
             },
             "macOS": {
               "introduced": "n/a"
@@ -6562,7 +6645,26 @@
           "key": "AllowHistoryClearing",
           "type": "boolean",
           "default": true,
-          "description": "If false, the system disables clearing history in Safari."
+          "description": "If false, the system disables clearing history in Safari.",
+          "supportedOS": {
+            "iOS": {
+              "introduced": "26.0",
+              "supervised": true
+            },
+            "macOS": {
+              "introduced": "26.0"
+            },
+            "tvOS": {
+              "introduced": "n/a"
+            },
+            "visionOS": {
+              "introduced": "26.0",
+              "supervised": true
+            },
+            "watchOS": {
+              "introduced": "n/a"
+            }
+          }
         },
         {
           "key": "AllowJavaScript",
@@ -6571,7 +6673,8 @@
           "description": "If false, the system disables JavaScript in Safari.",
           "supportedOS": {
             "iOS": {
-              "introduced": "26.0"
+              "introduced": "26.0",
+              "supervised": true
             },
             "macOS": {
               "introduced": "n/a"
@@ -6591,7 +6694,26 @@
           "key": "AllowPrivateBrowsing",
           "type": "boolean",
           "default": true,
-          "description": "If false, the system disables private browsing in Safari."
+          "description": "If false, the system disables private browsing in Safari.",
+          "supportedOS": {
+            "iOS": {
+              "introduced": "26.0",
+              "supervised": true
+            },
+            "macOS": {
+              "introduced": "26.0"
+            },
+            "tvOS": {
+              "introduced": "n/a"
+            },
+            "visionOS": {
+              "introduced": "26.0",
+              "supervised": true
+            },
+            "watchOS": {
+              "introduced": "n/a"
+            }
+          }
         },
         {
           "key": "AllowPopups",
@@ -6600,7 +6722,8 @@
           "description": "If false, the system disables popups in Safari.",
           "supportedOS": {
             "iOS": {
-              "introduced": "26.0"
+              "introduced": "26.0",
+              "supervised": true
             },
             "macOS": {
               "introduced": "n/a"
@@ -6620,7 +6743,26 @@
           "key": "AllowSummary",
           "type": "boolean",
           "default": true,
-          "description": "If false, the system disables summarization of content in Safari."
+          "description": "If false, the system disables summarization of content in Safari.",
+          "supportedOS": {
+            "iOS": {
+              "introduced": "26.0",
+              "supervised": true
+            },
+            "macOS": {
+              "introduced": "26.0"
+            },
+            "tvOS": {
+              "introduced": "n/a"
+            },
+            "visionOS": {
+              "introduced": "26.0",
+              "supervised": true
+            },
+            "watchOS": {
+              "introduced": "n/a"
+            }
+          }
         },
         {
           "key": "NewTabStartPage",
@@ -6657,7 +6799,8 @@
           "description": "The dictionary of website privacy settings.",
           "supportedOS": {
             "iOS": {
-              "introduced": "27.0"
+              "introduced": "27.0",
+              "supervised": true
             },
             "macOS": {
               "introduced": "27.0"
@@ -7227,16 +7370,19 @@
       ],
       "supportedOS": {
         "iOS": {
-          "introduced": "26.4"
+          "introduced": "26.4",
+          "supervised": true
         },
         "macOS": {
           "introduced": "26.4"
         },
         "tvOS": {
-          "introduced": "27.0"
+          "introduced": "27.0",
+          "supervised": true
         },
         "visionOS": {
-          "introduced": "26.4"
+          "introduced": "26.4",
+          "supervised": true
         },
         "watchOS": {
           "introduced": "26.4"
@@ -7250,16 +7396,19 @@
           "description": "If false, disables Siri.",
           "supportedOS": {
             "iOS": {
-              "introduced": "26.4"
+              "introduced": "26.4",
+              "supervised": true
             },
             "macOS": {
               "introduced": "26.4"
             },
             "tvOS": {
-              "introduced": "27.0"
+              "introduced": "27.0",
+              "supervised": true
             },
             "visionOS": {
-              "introduced": "26.4"
+              "introduced": "26.4",
+              "supervised": true
             },
             "watchOS": {
               "introduced": "n/a"
@@ -7273,16 +7422,19 @@
           "description": "If false, disables the Siri AI specific features of Siri.",
           "supportedOS": {
             "iOS": {
-              "introduced": "27.0"
+              "introduced": "27.0",
+              "supervised": true
             },
             "macOS": {
               "introduced": "27.0"
             },
             "tvOS": {
-              "introduced": "n/a"
+              "introduced": "n/a",
+              "supervised": true
             },
             "visionOS": {
-              "introduced": "27.0"
+              "introduced": "27.0",
+              "supervised": true
             },
             "watchOS": {
               "introduced": "n/a"
@@ -7296,16 +7448,19 @@
           "description": "If false, disables Siri user-generated content.",
           "supportedOS": {
             "iOS": {
-              "introduced": "26.4"
+              "introduced": "26.4",
+              "supervised": true
             },
             "macOS": {
               "introduced": "n/a"
             },
             "tvOS": {
-              "introduced": "n/a"
+              "introduced": "n/a",
+              "supervised": true
             },
             "visionOS": {
-              "introduced": "n/a"
+              "introduced": "n/a",
+              "supervised": true
             },
             "watchOS": {
               "introduced": "26.4"
@@ -7319,16 +7474,19 @@
           "description": "If false, disables Siri while locked.",
           "supportedOS": {
             "iOS": {
-              "introduced": "26.4"
+              "introduced": "26.4",
+              "supervised": true
             },
             "macOS": {
               "introduced": "n/a"
             },
             "tvOS": {
-              "introduced": "n/a"
+              "introduced": "n/a",
+              "supervised": true
             },
             "visionOS": {
-              "introduced": "n/a"
+              "introduced": "n/a",
+              "supervised": true
             },
             "watchOS": {
               "introduced": "26.4"
@@ -7342,16 +7500,19 @@
           "description": "If true, forces Siri profanity filter.",
           "supportedOS": {
             "iOS": {
-              "introduced": "26.4"
+              "introduced": "26.4",
+              "supervised": true
             },
             "macOS": {
               "introduced": "26.4"
             },
             "tvOS": {
-              "introduced": "n/a"
+              "introduced": "n/a",
+              "supervised": true
             },
             "visionOS": {
-              "introduced": "n/a"
+              "introduced": "n/a",
+              "supervised": true
             },
             "watchOS": {
               "introduced": "n/a"
@@ -7365,16 +7526,19 @@
           "description": "If true, forces Siri to reduce sensitive content.",
           "supportedOS": {
             "iOS": {
-              "introduced": "27.0"
+              "introduced": "27.0",
+              "supervised": true
             },
             "macOS": {
               "introduced": "27.0"
             },
             "tvOS": {
-              "introduced": "n/a"
+              "introduced": "n/a",
+              "supervised": true
             },
             "visionOS": {
-              "introduced": "27.0"
+              "introduced": "27.0",
+              "supervised": true
             },
             "watchOS": {
               "introduced": "n/a"
@@ -7477,6 +7641,26 @@
           "key": "Deferrals",
           "type": "dictionary",
           "description": "This object configures the deferral of software updates. Background Security Improvements aren't considered in Major, Minor, or System deferral mechanism.",
+          "supportedOS": {
+            "iOS": {
+              "introduced": "18.0",
+              "supervised": true
+            },
+            "macOS": {
+              "introduced": "15.0"
+            },
+            "tvOS": {
+              "introduced": "18.4",
+              "supervised": true
+            },
+            "visionOS": {
+              "introduced": "26.0",
+              "supervised": true
+            },
+            "watchOS": {
+              "introduced": "n/a"
+            }
+          },
           "subkeys": [
             {
               "key": "CombinedPeriodInDays",
@@ -7486,16 +7670,19 @@
               "description": "Specifies the number of days to defer a major or minor OS software update on the device. When set, software updates only appear after the specified delay, following the release of the software update.",
               "supportedOS": {
                 "iOS": {
-                  "introduced": "18.0"
+                  "introduced": "18.0",
+                  "supervised": true
                 },
                 "macOS": {
                   "introduced": "n/a"
                 },
                 "tvOS": {
-                  "introduced": "18.4"
+                  "introduced": "18.4",
+                  "supervised": true
                 },
                 "visionOS": {
-                  "introduced": "26.0"
+                  "introduced": "26.0",
+                  "supervised": true
                 },
                 "watchOS": {
                   "introduced": "n/a"
@@ -7510,16 +7697,19 @@
               "description": "Specifies the number of days to defer a major OS software update on the device. When set, software updates only appear after the specified delay, following the release of the software update.",
               "supportedOS": {
                 "iOS": {
-                  "introduced": "n/a"
+                  "introduced": "n/a",
+                  "supervised": true
                 },
                 "macOS": {
                   "introduced": "15.0"
                 },
                 "tvOS": {
-                  "introduced": "n/a"
+                  "introduced": "n/a",
+                  "supervised": true
                 },
                 "visionOS": {
-                  "introduced": "n/a"
+                  "introduced": "n/a",
+                  "supervised": true
                 },
                 "watchOS": {
                   "introduced": "n/a"
@@ -7534,16 +7724,19 @@
               "description": "Specifies the number of days to defer a minor OS software update on the device. It also defers major updates for iOS. When set, software updates only appear after the specified delay, following the release of the software update.",
               "supportedOS": {
                 "iOS": {
-                  "introduced": "n/a"
+                  "introduced": "n/a",
+                  "supervised": true
                 },
                 "macOS": {
                   "introduced": "15.0"
                 },
                 "tvOS": {
-                  "introduced": "n/a"
+                  "introduced": "n/a",
+                  "supervised": true
                 },
                 "visionOS": {
-                  "introduced": "n/a"
+                  "introduced": "n/a",
+                  "supervised": true
                 },
                 "watchOS": {
                   "introduced": "n/a"
@@ -7558,16 +7751,19 @@
               "description": "Specifies the number of days to defer system or non-OS updates. When set, updates only appear after the specified delay, following the release of the update.",
               "supportedOS": {
                 "iOS": {
-                  "introduced": "n/a"
+                  "introduced": "n/a",
+                  "supervised": true
                 },
                 "macOS": {
                   "introduced": "15.0"
                 },
                 "tvOS": {
-                  "introduced": "n/a"
+                  "introduced": "n/a",
+                  "supervised": true
                 },
                 "visionOS": {
-                  "introduced": "n/a"
+                  "introduced": "n/a",
+                  "supervised": true
                 },
                 "watchOS": {
                   "introduced": "n/a"
@@ -7607,6 +7803,26 @@
           "key": "AutomaticActions",
           "type": "dictionary",
           "description": "This object configures various automatic Software Update functionality.",
+          "supportedOS": {
+            "iOS": {
+              "introduced": "18.0",
+              "supervised": true
+            },
+            "macOS": {
+              "introduced": "15.0"
+            },
+            "tvOS": {
+              "introduced": "18.4",
+              "supervised": true
+            },
+            "visionOS": {
+              "introduced": "26.0",
+              "supervised": true
+            },
+            "watchOS": {
+              "introduced": "n/a"
+            }
+          },
           "subkeys": [
             {
               "key": "Download",
@@ -7620,16 +7836,19 @@
               "description": "Specifies whether the user can control automatic downloads of available updates: Allowed=the user can enable or disable automatic downloads; AlwaysOn=automatic downloads are always enabled; AlwaysOff=automatic downloads are always disabled.",
               "supportedOS": {
                 "iOS": {
-                  "introduced": "18.0"
+                  "introduced": "18.0",
+                  "supervised": true
                 },
                 "macOS": {
                   "introduced": "15.0"
                 },
                 "tvOS": {
-                  "introduced": "n/a"
+                  "introduced": "n/a",
+                  "supervised": true
                 },
                 "visionOS": {
-                  "introduced": "26.0"
+                  "introduced": "26.0",
+                  "supervised": true
                 },
                 "watchOS": {
                   "introduced": "n/a"
@@ -7659,16 +7878,19 @@
               "description": "Specifies whether the user can control automatic installation of available security updates: Allowed=the user can enable or disable automatic installation; AlwaysOn=automatic installations are always enabled; AlwaysOff=automatic installations are always disabled. > Note: > The device uses this only with automatic downloads enabled.",
               "supportedOS": {
                 "iOS": {
-                  "introduced": "18.0"
+                  "introduced": "18.0",
+                  "supervised": true
                 },
                 "macOS": {
                   "introduced": "15.0"
                 },
                 "tvOS": {
-                  "introduced": "n/a"
+                  "introduced": "n/a",
+                  "supervised": true
                 },
                 "visionOS": {
-                  "introduced": "26.0"
+                  "introduced": "26.0",
+                  "supervised": true
                 },
                 "watchOS": {
                   "introduced": "n/a"
@@ -7683,7 +7905,8 @@
           "description": "These configurations set user access to interacting with Background Security Improvement.",
           "supportedOS": {
             "iOS": {
-              "introduced": "18.0"
+              "introduced": "18.0",
+              "supervised": true
             },
             "macOS": {
               "introduced": "15.0"
@@ -7767,7 +7990,25 @@
                 "AlwaysOff"
               ],
               "default": "Allowed",
-              "description": "Specifies whether the user can control beta program enrollment in the software update settings UI: Allowed=the user can enroll in any applicable beta programs associated with their logged in Apple Account. If the OfferPrograms key is present, then the programs listed in that key are also presented to the user; AlwaysOn=the device uses the beta programs the organization specifies, and the user isn't able to enroll in a beta program using their logged in Apple Account. The device is automatically enrolled into the beta program specified by the RequireProgram key if it's present; AlwaysOff=The device isn't allowed to enroll in any beta programs. The system removes the device from any beta programs, if already enrolled."
+              "description": "Specifies whether the user can control beta program enrollment in the software update settings UI: Allowed=the user can enroll in any applicable beta programs associated with their logged in Apple Account. If the OfferPrograms key is present, then the programs listed in that key are also presented to the user; AlwaysOn=the device uses the beta programs the organization specifies, and the user isn't able to enroll in a beta program using their logged in Apple Account. The device is automatically enrolled into the beta program specified by the RequireProgram key if it's present; AlwaysOff=The device isn't allowed to enroll in any beta programs. The system removes the device from any beta programs, if already enrolled.",
+              "supportedOS": {
+                "iOS": {
+                  "introduced": "18.0",
+                  "supervised": true
+                },
+                "macOS": {
+                  "introduced": "15.4"
+                },
+                "tvOS": {
+                  "introduced": "n/a"
+                },
+                "visionOS": {
+                  "introduced": "n/a"
+                },
+                "watchOS": {
+                  "introduced": "n/a"
+                }
+              }
             },
             {
               "key": "OfferPrograms",
@@ -7800,6 +8041,24 @@
               "key": "RequireProgram",
               "type": "dictionary",
               "description": "The device automatically enrolls in this beta program. This key must only be present if the ProgramEnrollment key is set to AlwaysOn. The OfferPrograms key must not be present if this key is present.",
+              "supportedOS": {
+                "iOS": {
+                  "introduced": "18.0",
+                  "supervised": true
+                },
+                "macOS": {
+                  "introduced": "15.4"
+                },
+                "tvOS": {
+                  "introduced": "n/a"
+                },
+                "visionOS": {
+                  "introduced": "n/a"
+                },
+                "watchOS": {
+                  "introduced": "n/a"
+                }
+              },
               "subkeys": [
                 {
                   "key": "Description",
@@ -7829,7 +8088,8 @@
       ],
       "supportedOS": {
         "iOS": {
-          "introduced": "17.0"
+          "introduced": "17.0",
+          "supervised": true
         },
         "macOS": {
           "introduced": "n/a"

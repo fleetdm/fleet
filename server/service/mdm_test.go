@@ -5620,7 +5620,7 @@ func TestProcessIncomingMDMCmdsDevDetailLinkage(t *testing.T) {
 					assert.Empty(t, enrolledDevice.HostUUID, "in-memory HostUUID must not be set without a link")
 				}
 				assert.False(t, ds.MDMWindowsSaveUnlinkedEnrollmentHardwareSerialFuncInvoked,
-					"a matched host's serial must not be persisted, or the orbit reverse-link path inherits a refused claim")
+					"a matched host's serial is not persisted, so a one-time enroll secret minted later doesn't capture it")
 				assert.Equal(t, !tc.wantLinked, hasGetForDevDetailSerial(cmds), "the Get is reinjected only while the enrollment is unlinked")
 
 				if !tc.wantLinked {
@@ -5652,7 +5652,7 @@ func TestProcessIncomingMDMCmdsDevDetailLinkage(t *testing.T) {
 		ds.WindowsHostLiteByHardwareSerialFunc = func(_ context.Context, _ string) (*fleet.HostLite, error) {
 			return nil, &notFoundError{}
 		}
-		// On this branch the serial is persisted on the unlinked enrollment row so the orbit enrollment path can reverse-link it.
+		// On this branch the serial is persisted on the unlinked enrollment row, for a one-time enroll secret minted later.
 		ds.MDMWindowsSaveUnlinkedEnrollmentHardwareSerialFunc = func(_ context.Context, mdmDeviceID string, hardwareSerial string) error {
 			assert.Equal(t, testDeviceID, mdmDeviceID)
 			assert.Equal(t, testSerial, hardwareSerial)
@@ -5662,7 +5662,7 @@ func TestProcessIncomingMDMCmdsDevDetailLinkage(t *testing.T) {
 		cmds, err := svc.processIncomingMDMCmds(ctx, enrolledDevice, buildReqMsg(t, serialResults(testSerial)), RequestAuthStateTrusted)
 		require.NoError(t, err)
 		assert.True(t, ds.WindowsHostLiteByHardwareSerialFuncInvoked)
-		assert.True(t, ds.MDMWindowsSaveUnlinkedEnrollmentHardwareSerialFuncInvoked, "serial should be persisted for the reverse-link path")
+		assert.True(t, ds.MDMWindowsSaveUnlinkedEnrollmentHardwareSerialFuncInvoked, "serial should be persisted on the unlinked enrollment")
 		assert.False(t, ds.UpdateMDMWindowsEnrollmentsHostUUIDFuncInvoked)
 		assert.Empty(t, enrolledDevice.HostUUID, "no link means HostUUID stays empty")
 		assert.True(t, hasGetForDevDetailSerial(cmds), "without a host match, the Get is reinjected for the next session")

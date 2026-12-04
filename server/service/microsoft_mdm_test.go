@@ -18,6 +18,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/WatchBeam/clock"
 	"github.com/fleetdm/fleet/v4/server/config"
 	"github.com/fleetdm/fleet/v4/server/contexts/ctxdb"
 	"github.com/fleetdm/fleet/v4/server/contexts/license"
@@ -1593,11 +1594,10 @@ func TestReconcileWindowsProfilesWithOneHostFailingStillAddsManagedCertificate(t
 		return []uint{2}, nil
 	}
 
-	ds.ScimUserByHostIDFunc = func(ctx context.Context, hostID uint) (*fleet.ScimUser, error) {
+	ds.ScimUserByHostIDFunc = func(ctx context.Context, hostID uint) (*fleet.HostScimUser, error) {
 		if hostID == 1 {
-			return &fleet.ScimUser{
-				UserName: "test@example.com",
-			}, nil
+			return &fleet.HostScimUser{
+				UserName: "test@example.com"}, nil
 		}
 		return nil, nil
 	}
@@ -4315,6 +4315,45 @@ func TestEnqueueInstallFleetdMintsOnlyWhenInstalling(t *testing.T) {
 		require.NoError(t, svc.enqueueInstallFleetdCommand(t.Context(), device))
 		require.Empty(t, *events)
 	})
+}
+
+func TestShouldSendFleetdInstall(t *testing.T) {
+	now := time.Date(2026, 6, 10, 9, 36, 32, 0, time.UTC)
+
+	for _, tc := range []struct {
+		name      string
+		attempts  int
+		pending   bool
+		sinceLast time.Duration
+		want      bool
+	}{
+		{name: "never sent", want: true},
+		{name: "pending", attempts: 1, pending: true, sinceLast: 10 * fleetdInstallRetryMaxDelay},
+		{name: "first retry too early", attempts: 1, sinceLast: 5*time.Minute - time.Second},
+		{name: "first retry due", attempts: 1, sinceLast: 5 * time.Minute, want: true},
+		{name: "second retry too early", attempts: 2, sinceLast: 10*time.Minute - time.Second},
+		{name: "second retry due", attempts: 2, sinceLast: 10 * time.Minute, want: true},
+		{name: "capped retry too early", attempts: 5000, sinceLast: 24*time.Hour - time.Second},
+		{name: "capped retry due", attempts: 5000, sinceLast: 24 * time.Hour, want: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ds := new(mock.Store)
+			ds.MDMWindowsGetCommandAttemptsFunc = func(_ context.Context, enrollmentID uint, targetLocURI string) (*fleet.MDMWindowsCommandAttempts, error) {
+				require.EqualValues(t, 17, enrollmentID)
+				require.Equal(t, syncml.FleetdWindowsInstallerGUID, targetLocURI)
+				attempts := &fleet.MDMWindowsCommandAttempts{Count: tc.attempts, HasPending: tc.pending}
+				if tc.attempts > 0 {
+					attempts.LastAttemptAt = new(now.Add(-tc.sinceLast))
+				}
+				return attempts, nil
+			}
+			svc := &Service{ds: ds, logger: slog.New(slog.DiscardHandler), clock: clock.NewMockClock(now)}
+
+			got, err := svc.shouldSendFleetdInstall(t.Context(), &fleet.MDMWindowsEnrolledDevice{ID: 17})
+			require.NoError(t, err)
+			require.Equal(t, tc.want, got)
+		})
+	}
 }
 
 func TestProcessIncomingMDMCmdsEnrollSecretStatuses(t *testing.T) {

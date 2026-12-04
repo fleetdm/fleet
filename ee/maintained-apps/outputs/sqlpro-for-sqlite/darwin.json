@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "2026.331",
+      "version": "2026.337",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'com.hankinsoft.osx.sqliteprofessional';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.hankinsoft.osx.sqliteprofessional' AND version_compare(bundle_short_version, '2026.331') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.hankinsoft.osx.sqliteprofessional' AND version_compare(bundle_short_version, '2026.337') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'com.hankinsoft.osx.sqliteprofessional' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://d3fwkemdw8spx3.cloudfront.net/sqlite/SQLProSQLite.2026.331.dmg",
+      "installer_url": "https://d3fwkemdw8spx3.cloudfront.net/sqlite/SQLProSQLite.2026.337.dmg",
       "install_script_ref": "a9120b6e",
       "uninstall_script_ref": "449c9f5c",
-      "sha256": "639dd5952abc53991f7a7a2184260a4e429b6358f06df4eac8aa67987e6ab51c",
+      "sha256": "fbcbca3e4809fd80fc8f5a0ec27f88ec698cc28cd22b6e075ecf246effc9819a",
       "default_categories": [
         "Productivity"
       ]

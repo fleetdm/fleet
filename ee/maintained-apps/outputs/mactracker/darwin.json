@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "8.3.3",
+      "version": "8.4",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'com.mactrackerapp.Mactracker';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.mactrackerapp.Mactracker' AND version_compare(bundle_short_version, '8.3.3') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.mactrackerapp.Mactracker' AND version_compare(bundle_short_version, '8.4') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'com.mactrackerapp.Mactracker' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://mactracker.ca/downloads/Mactracker_8.3.3.zip",
+      "installer_url": "https://mactracker.ca/downloads/Mactracker_8.4.zip",
       "install_script_ref": "c1da09b7",
       "uninstall_script_ref": "54b1e926",
-      "sha256": "c0ab75f1a016575b405fe5a499dadc258f43b461824f5410b756949b0a9cd93c",
+      "sha256": "989615d7f1cb7eebc46d0a5457bf2b3afca0d0c34faedb6433ad3c12ed4e0c1b",
       "default_categories": [
         "Productivity"
       ]

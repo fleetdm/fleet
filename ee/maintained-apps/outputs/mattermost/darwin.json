@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "6.4.0",
+      "version": "6.4.1",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'Mattermost.Desktop';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'Mattermost.Desktop' AND version_compare(bundle_short_version, '6.4.0') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'Mattermost.Desktop' AND version_compare(bundle_short_version, '6.4.1') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'Mattermost.Desktop' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://releases.mattermost.com/desktop/6.4.0/mattermost-desktop-6.4.0-mac-arm64.zip",
+      "installer_url": "https://releases.mattermost.com/desktop/6.4.1/mattermost-desktop-6.4.1-mac-arm64.zip",
       "install_script_ref": "00cea868",
       "uninstall_script_ref": "d149a305",
-      "sha256": "9f1f80fb4a4c5a2c6fdff4549bfbe906e6f6dba591fea5f09a62a2ea315791d5",
+      "sha256": "afd9e366aa667061f4bf93322d6fc0efdbd9f48cb7b5400612458ae5db46326b",
       "default_categories": [
         "Communication"
       ]

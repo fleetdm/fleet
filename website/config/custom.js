@@ -185,7 +185,7 @@ module.exports.custom = {
     'handbook/it': 'allenhouchins',
     'handbook/sales': 'chazmac6',
     'handbook/customer-success': 'zayhanlon',
-    'handbook/marketing': 'ireedy',
+    'handbook/marketing': 'allenhouchins',
     'handbook/ceo': 'mikermcneil',
     'handbook/README.md': 'mikermcneil',
     'handbook/company/README.md': 'mikermcneil',
@@ -252,6 +252,7 @@ module.exports.custom = {
     'docs/01-Using-Fleet/standard-query-library/standard-query-library.yml': ['rachaelshaw', 'noahtalerman', 'eashaw'],// (standard query library)
     '/docs/get-started/faq': ['rynsatterlee', 'ddribeiro', 'zayhanlon'],
     'docs/solutions': ['ddribeiro', 'allenhouchins'],
+    'docs/mdm-commands.yml': ['mikermcneil', 'noahtalerman'],// (MDM commands library on fleetdm.com/mdm-commands)
     'docs/API/rest-api.md': ['rachaelshaw', 'noahtalerman', 'lukeheath'],// (REST API reference)
     'schema': ['eashaw', 'lukeheath'],// (Osquery table schema)
     'ee/cis': ['lukeheath', 'sharon-fdm', 'lucasmrod', 'rachelElysia', 'rachaelshaw', 'noahtalerman'],
@@ -347,7 +348,7 @@ module.exports.custom = {
     'handbook/it': ['sampfluger88', 'mikermcneil', 'allenhouchins'],
     'handbook/finance': ['sampfluger88', 'mikermcneil', 'rfoo2015'],
     'handbook/sales': ['sampfluger88', 'mikermcneil'],
-    'handbook/marketing': ['sampfluger88', 'mikermcneil', 'ireedy'],
+    'handbook/marketing': ['sampfluger88', 'mikermcneil', 'allenhouchins'],
     'handbook/customer-success': ['sampfluger88', ' mikermcneil', 'zayhanlon'],
 
     // 🫧 Pricing and features and dev process
@@ -383,9 +384,9 @@ module.exports.custom = {
     '.github/ISSUE_TEMPLATE/2-expansion.md': ['zayhanlon', 'sampfluger88'],
     '.github/ISSUE_TEMPLATE/9-renewal.md': ['zayhanlon', 'sampfluger88'],
     '.github/ISSUE_TEMPLATE/prepare-event.md': ['allenhouchins', 'sampfluger88'],
-    '.github/ISSUE_TEMPLATE/technical-evaluation.md': ['harrisonravazzolo', 'allenhouchins', 'sampfluger88'],
+    '.github/ISSUE_TEMPLATE/technical-evaluation.md': ['harrisonravazzolo', 'sampfluger88'],
     '.github/ISSUE_TEMPLATE/solutions-consulting-task.md': ['harrisonravazzolo'],
-    '.github/ISSUE_TEMPLATE/new-nfr-request.yml': ['harrisonravazzolo','allenhouchins'],
+    '.github/ISSUE_TEMPLATE/new-nfr-request.yml': ['harrisonravazzolo'],
     '.github/ISSUE_TEMPLATE/fasttrack.md': ['zayhanlon', 'ireedy', 'ddribeiro', 'mikermcneil'],
 
     // GTM

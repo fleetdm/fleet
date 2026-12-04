@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "6.9.0",
+      "version": "7.0.0",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'com.copilot.production';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.copilot.production' AND version_compare(bundle_short_version, '6.9.0') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.copilot.production' AND version_compare(bundle_short_version, '7.0.0') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'com.copilot.production' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://storage.googleapis.com/copilot-mac-releases/images/Copilot-6.9.0-341-b0b756b6.dmg",
+      "installer_url": "https://storage.googleapis.com/copilot-mac-releases/images/Copilot-7.0.0-342-e407a60d.dmg",
       "install_script_ref": "30d07992",
       "uninstall_script_ref": "6f14dcb2",
-      "sha256": "b0b756b6d999329830e38c878d66d05351150521cfcdd69523b3096a819eb70c",
+      "sha256": "e407a60dd4b6a8eff0b5814b415b05420b353279609318cb2593a94ff73f9f5d",
       "default_categories": [
         "Productivity"
       ]

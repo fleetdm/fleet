@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "2026.331",
+      "version": "2026.337",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'com.hankinsoft.osx.tinysqlstudio';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.hankinsoft.osx.tinysqlstudio' AND version_compare(bundle_short_version, '2026.331') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.hankinsoft.osx.tinysqlstudio' AND version_compare(bundle_short_version, '2026.337') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'com.hankinsoft.osx.tinysqlstudio' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://d3fwkemdw8spx3.cloudfront.net/mssql/SQLProMSSQL.2026.331.dmg",
+      "installer_url": "https://d3fwkemdw8spx3.cloudfront.net/mssql/SQLProMSSQL.2026.337.dmg",
       "install_script_ref": "31448074",
       "uninstall_script_ref": "bf017b9f",
-      "sha256": "3d374e252b5939a30f972e46f7b3870efe3a960068fbd8f4c648c6f9542b5892",
+      "sha256": "9bdbb393df79f398358804e85d34c7b22f30ab53391d18e7361c4dbae197fffd",
       "default_categories": [
         "Developer tools"
       ]
