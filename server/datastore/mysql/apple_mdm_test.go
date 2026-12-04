@@ -134,8 +134,8 @@ func TestMDMApple(t *testing.T) {
 		{"MDMAppleUpsertHostPersonalEnrollmentClearsStaleVitals", testMDMAppleUpsertHostPersonalEnrollmentClearsStaleVitals},
 		{"MDMAppleUpsertHostEnrolledSerial", testMDMAppleUpsertHostEnrolledSerial},
 		{"NewAppleSCEPChallengeEnrolledSerial", testNewAppleSCEPChallengeEnrolledSerial},
-		{"GetAppleSerialEnrolledUnderAnotherUUID", testGetAppleSerialEnrolledUnderAnotherUUID},
-		{"GetAppleAccountDrivenEnrollmentIDTaken", testGetAppleAccountDrivenEnrollmentIDTaken},
+		{"RejectAppleMDMCheckin", testRejectAppleMDMCheckin},
+		{"CheckinTakesHostFromAgent", testAppleMDMCheckinTakesHostFromAgent},
 		{"MDMAppleUpsertHostPersonalEnrollmentClearsStaleVitalsUUIDChange", testMDMAppleUpsertHostPersonalEnrollmentClearsStaleVitalsUUIDChange},
 		{"MDMAppleUpsertHostEnrollmentTypeOnReenrollment", testMDMAppleUpsertHostEnrollmentTypeOnReenrollment},
 		{"IngestMDMAppleDevicesFromDEPSyncIOSIPadOS", testIngestMDMAppleDevicesFromDEPSyncIOSIPadOS},
@@ -15483,71 +15483,214 @@ func testNewAppleSCEPChallengeEnrolledSerial(t *testing.T, ds *Datastore) {
 	require.NoError(t, newChallenge("other-uuid", enrolled.HardwareSerial))
 }
 
-func testGetAppleAccountDrivenEnrollmentIDTaken(t *testing.T, ds *Datastore) {
+func testRejectAppleMDMCheckin(t *testing.T, ds *Datastore) {
 	ctx := t.Context()
-
-	_, err := ds.NewHost(ctx, &fleet.Host{
-		Hostname: "windows", OsqueryHostID: new("windows-uuid"), NodeKey: new("windows"),
-		UUID: "windows-uuid", HardwareSerial: "windows-serial", Platform: "windows",
-	})
-	require.NoError(t, err)
-	require.NoError(t, ds.MDMAppleUpsertHost(ctx, &fleet.Host{
-		UUID: "enrollment-id", HardwareSerial: "enrollment-id", HardwareModel: "iPhone14,5", Platform: "ios",
-	}, fleet.PersonalEnrollmentTypeAccountDriven))
-	// same UUID-equals-serial shape, but not an account-driven enrollment
-	require.NoError(t, ds.MDMAppleUpsertHost(ctx, &fleet.Host{
-		UUID: "lookalike-id", HardwareSerial: "lookalike-id", HardwareModel: "iPhone14,5", Platform: "ios",
-	}, fleet.PersonalEnrollmentTypeManualProfile))
-
-	for id, want := range map[string]bool{
-		"windows-uuid": true, "enrollment-id": false, "lookalike-id": true, "unknown-id": false,
-	} {
-		taken, err := ds.GetAppleAccountDrivenEnrollmentIDTaken(ctx, id)
-		require.NoError(t, err)
-		assert.Equal(t, want, taken, id)
+	requireConflict := func(err error) {
+		t.Helper()
+		_, ok := errors.AsType[*fleet.ConflictError](err)
+		require.True(t, ok, err)
 	}
+
+	t.Run("serial enrolled under another UUID", func(t *testing.T) {
+		enrolled, err := ds.NewHost(ctx, &fleet.Host{
+			Hostname: "enrolled", OsqueryHostID: new("enrolled-uuid"), NodeKey: new("enrolled"),
+			UUID: "enrolled-uuid", HardwareSerial: "enrolled-serial", Platform: "darwin",
+		})
+		require.NoError(t, err)
+		nanoEnroll(t, ds, enrolled, false)
+
+		requireConflict(ds.RejectAppleMDMCheckin(ctx, "other-uuid", "enrolled-serial", false))
+
+		// the enrolled device itself, a serial nobody has, and a check-in without a serial
+		require.NoError(t, ds.RejectAppleMDMCheckin(ctx, "enrolled-uuid", "enrolled-serial", false))
+		require.NoError(t, ds.RejectAppleMDMCheckin(ctx, "other-uuid", "unknown-serial", false))
+		require.NoError(t, ds.RejectAppleMDMCheckin(ctx, "other-uuid", "", false))
+
+		// a device with a host of its own is matched by its UUID
+		_, err = ds.NewHost(ctx, &fleet.Host{
+			Hostname: "own", OsqueryHostID: new("own-uuid"), NodeKey: new("own"),
+			UUID: "own-uuid", HardwareSerial: "enrolled-serial", Platform: "darwin",
+		})
+		require.NoError(t, err)
+		require.NoError(t, ds.RejectAppleMDMCheckin(ctx, "own-uuid", "enrolled-serial", false))
+
+		// once MDM is turned off, the serial is free
+		ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+			_, err := q.ExecContext(ctx, `UPDATE nano_enrollments SET enabled = 0 WHERE device_id = ?`, enrolled.UUID)
+			return err
+		})
+		require.NoError(t, ds.RejectAppleMDMCheckin(ctx, "other-uuid", "enrolled-serial", false))
+	})
+
+	t.Run("account-driven enrollment ID", func(t *testing.T) {
+		_, err := ds.NewHost(ctx, &fleet.Host{
+			Hostname: "windows", OsqueryHostID: new("windows-uuid"), NodeKey: new("windows"),
+			UUID: "windows-uuid", HardwareSerial: "windows-serial", Platform: "windows",
+		})
+		require.NoError(t, err)
+		require.NoError(t, ds.MDMAppleUpsertHost(ctx, &fleet.Host{
+			UUID: "enrollment-id", HardwareSerial: "enrollment-id", HardwareModel: "iPhone14,5", Platform: "ios",
+		}, fleet.PersonalEnrollmentTypeAccountDriven))
+		// same UUID-equals-serial shape, but not an account-driven enrollment
+		require.NoError(t, ds.MDMAppleUpsertHost(ctx, &fleet.Host{
+			UUID: "lookalike-id", HardwareSerial: "lookalike-id", HardwareModel: "iPhone14,5", Platform: "ios",
+		}, fleet.PersonalEnrollmentTypeManualProfile))
+
+		for id, taken := range map[string]bool{
+			"windows-uuid": true, "enrollment-id": false, "lookalike-id": true, "unknown-id": false,
+		} {
+			// the serial an account-driven enrollment claims is never matched
+			err := ds.RejectAppleMDMCheckin(ctx, id, "windows-serial", true)
+			if taken {
+				requireConflict(err)
+			} else {
+				require.NoError(t, err, id)
+			}
+		}
+	})
 }
 
-func testGetAppleSerialEnrolledUnderAnotherUUID(t *testing.T, ds *Datastore) {
+func testAppleMDMCheckinTakesHostFromAgent(t *testing.T, ds *Datastore) {
 	ctx := t.Context()
+	agentFleet, err := ds.NewTeam(ctx, &fleet.Team{Name: "agent fleet"})
+	require.NoError(t, err)
+	abFleet, err := ds.NewTeam(ctx, &fleet.Team{Name: "apple business fleet"})
+	require.NoError(t, err)
 
-	enrolled, err := ds.NewHost(ctx, &fleet.Host{
-		Hostname: "enrolled", OsqueryHostID: new("enrolled-uuid"), NodeKey: new("enrolled"),
-		UUID: "enrolled-uuid", HardwareSerial: "enrolled-serial", Platform: "darwin",
+	agentEnroll := func(t *testing.T, hardwareUUID, osqueryIdentifier, serial string) *fleet.Host {
+		h, err := ds.EnrollOrbit(ctx,
+			fleet.WithEnrollOrbitMDMEnabled(true),
+			fleet.WithEnrollOrbitHostInfo(fleet.OrbitHostInfo{
+				HardwareUUID: hardwareUUID, OsqueryIdentifier: osqueryIdentifier, HardwareSerial: serial, Platform: "darwin",
+			}),
+			fleet.WithEnrollOrbitNodeKey(uuid.NewString()),
+			fleet.WithEnrollOrbitTeamID(&agentFleet.ID),
+		)
+		require.NoError(t, err)
+		return h
+	}
+	mdmCheckin := func(t *testing.T, udid, serial string) {
+		require.NoError(t, ds.MDMAppleUpsertHost(ctx, &fleet.Host{
+			UUID: udid, HardwareSerial: serial, HardwareModel: "MacBookPro18,3", Platform: "darwin",
+		}, fleet.PersonalEnrollmentTypeNone))
+	}
+	type hostRow struct {
+		UUID          string  `db:"uuid"`
+		OsqueryHostID *string `db:"osquery_host_id"`
+		OrbitNodeKey  *string `db:"orbit_node_key"`
+		NodeKey       *string `db:"node_key"`
+		TeamID        *uint   `db:"team_id"`
+		DeviceTokens  int     `db:"device_tokens"`
+	}
+	load := func(t *testing.T, hostID uint) hostRow {
+		var row hostRow
+		ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+			return sqlx.GetContext(ctx, q, &row, `
+				SELECT uuid, osquery_host_id, orbit_node_key, node_key, team_id,
+					(SELECT COUNT(*) FROM host_device_auth WHERE host_id = h.id) AS device_tokens
+				FROM hosts h WHERE id = ?`, hostID)
+		})
+		return row
+	}
+	requireTaken := func(t *testing.T, row hostRow, udid string) {
+		t.Helper()
+		require.Equal(t, udid, row.UUID)
+		require.Equal(t, &udid, row.OsqueryHostID)
+		require.Nil(t, row.OrbitNodeKey)
+		require.Nil(t, row.NodeKey)
+		require.Zero(t, row.DeviceTokens)
+	}
+
+	t.Run("agent enrolled with the device's serial and another UUID", func(t *testing.T) {
+		serial, agentUUID, udid := "SERIAL-"+uuid.NewString()[:8], uuid.NewString(), uuid.NewString()
+		agent := agentEnroll(t, agentUUID, "", serial)
+		require.NoError(t, ds.SetOrUpdateDeviceAuthToken(ctx, agent.ID, uuid.NewString()))
+
+		mdmCheckin(t, udid, serial)
+		row := load(t, agent.ID)
+		requireTaken(t, row, udid)
+		require.Equal(t, &agentFleet.ID, row.TeamID, "manual enrollment keeps the host's fleet")
+
+		// The agent enrolling again gets a host of its own and leaves the device's alone.
+		again := agentEnroll(t, agentUUID, "", serial)
+		require.NotEqual(t, agent.ID, again.ID)
+		requireTaken(t, load(t, agent.ID), udid)
 	})
-	require.NoError(t, err)
-	nanoEnroll(t, ds, enrolled, false)
 
-	got, err := ds.GetAppleSerialEnrolledUnderAnotherUUID(ctx, "enrolled-serial", "other-uuid")
-	require.NoError(t, err)
-	require.Equal(t, "enrolled-uuid", got)
+	t.Run("assigned in Apple Business", func(t *testing.T) {
+		serial, udid := "SERIAL-"+uuid.NewString()[:8], uuid.NewString()
+		agent := agentEnroll(t, uuid.NewString(), "", serial)
+		tok, err := ds.InsertABMToken(ctx, &fleet.ABMToken{
+			OrganizationName: uuid.NewString(), EncryptedToken: []byte(uuid.NewString()), RenewAt: time.Now().Add(24 * time.Hour),
+			MacOSDefaultTeamID: &abFleet.ID,
+		})
+		require.NoError(t, err)
+		require.NoError(t, ds.UpsertMDMAppleHostDEPAssignments(ctx, []fleet.Host{*agent}, tok.ID, map[uint]time.Time{}))
 
-	// the enrolled device itself, and a serial nobody has
-	got, err = ds.GetAppleSerialEnrolledUnderAnotherUUID(ctx, "enrolled-serial", "enrolled-uuid")
-	require.NoError(t, err)
-	require.Empty(t, got)
-	got, err = ds.GetAppleSerialEnrolledUnderAnotherUUID(ctx, "unknown-serial", "other-uuid")
-	require.NoError(t, err)
-	require.Empty(t, got)
-
-	// a device with a host of its own is matched by its UUID
-	_, err = ds.NewHost(ctx, &fleet.Host{
-		Hostname: "own", OsqueryHostID: new("own-uuid"), NodeKey: new("own"),
-		UUID: "own-uuid", HardwareSerial: "enrolled-serial", Platform: "darwin",
+		mdmCheckin(t, udid, serial)
+		row := load(t, agent.ID)
+		requireTaken(t, row, udid)
+		require.Equal(t, &abFleet.ID, row.TeamID)
 	})
-	require.NoError(t, err)
-	got, err = ds.GetAppleSerialEnrolledUnderAnotherUUID(ctx, "enrolled-serial", "own-uuid")
-	require.NoError(t, err)
-	require.Empty(t, got)
 
-	// once MDM is turned off, the serial is free
-	ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
-		_, err := q.ExecContext(ctx, `UPDATE nano_enrollments SET enabled = 0 WHERE device_id = ?`, enrolled.UUID)
-		return err
+	t.Run("agent enrolled without a UUID", func(t *testing.T) {
+		serial, udid := "SERIAL-"+uuid.NewString()[:8], uuid.NewString()
+		agent, err := ds.EnrollOsquery(ctx,
+			fleet.WithEnrollOsqueryMDMEnabled(true),
+			fleet.WithEnrollOsqueryHostID(uuid.NewString()),
+			fleet.WithEnrollOsqueryHardwareSerial(serial),
+			fleet.WithEnrollOsqueryNodeKey(uuid.NewString()),
+		)
+		require.NoError(t, err)
+		require.Empty(t, agent.UUID)
+		// as osquery's first detail results report it
+		ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+			_, err := q.ExecContext(ctx, `UPDATE hosts SET platform = 'darwin' WHERE id = ?`, agent.ID)
+			return err
+		})
+
+		mdmCheckin(t, udid, serial)
+		requireTaken(t, load(t, agent.ID), udid)
 	})
-	got, err = ds.GetAppleSerialEnrolledUnderAnotherUUID(ctx, "enrolled-serial", "other-uuid")
-	require.NoError(t, err)
-	require.Empty(t, got)
+
+	otaEnroll := func(t *testing.T, udid, serial string, teamID *uint) {
+		_, err := ds.IngestMDMAppleDeviceFromOTAEnrollment(ctx, teamID, "",
+			fleet.MDMAppleMachineInfo{UDID: udid, Serial: serial, Product: "MacBookPro18,3"}, fleet.PersonalEnrollmentTypeNone)
+		require.NoError(t, err)
+	}
+
+	t.Run("profile-based enrollment", func(t *testing.T) {
+		serial, agentUUID, udid := "SERIAL-"+uuid.NewString()[:8], uuid.NewString(), uuid.NewString()
+		agent := agentEnroll(t, agentUUID, "", serial)
+		require.NoError(t, ds.SetOrUpdateDeviceAuthToken(ctx, agent.ID, uuid.NewString()))
+
+		otaEnroll(t, udid, serial, &abFleet.ID)
+		row := load(t, agent.ID)
+		requireTaken(t, row, udid)
+		require.Equal(t, &abFleet.ID, row.TeamID, "the enroll secret's fleet")
+
+		// the device's first check-in after it lands on the same host
+		mdmCheckin(t, udid, serial)
+		requireTaken(t, load(t, agent.ID), udid)
+	})
+
+	t.Run("fleetd that enrolled first on the device keeps the host", func(t *testing.T) {
+		for name, osqueryIdentifier := range map[string]string{"hardware UUID": "", "instance ID": uuid.NewString()} {
+			t.Run(name, func(t *testing.T) {
+				serial, udid := "SERIAL-"+uuid.NewString()[:8], uuid.NewString()
+				agent := agentEnroll(t, udid, osqueryIdentifier, serial)
+				before := load(t, agent.ID)
+
+				otaEnroll(t, udid, serial, &abFleet.ID)
+				mdmCheckin(t, udid, serial)
+				after := load(t, agent.ID)
+				require.Equal(t, before.OsqueryHostID, after.OsqueryHostID)
+				require.Equal(t, before.OrbitNodeKey, after.OrbitNodeKey)
+				require.Equal(t, before.NodeKey, after.NodeKey)
+				require.Equal(t, &agentFleet.ID, after.TeamID)
+			})
+		}
+	})
 }
 
 func testHostDEPAssignmentsDeviceFamily(t *testing.T, ds *Datastore) {

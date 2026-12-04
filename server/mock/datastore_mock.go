@@ -1172,9 +1172,7 @@ type IngestMDMAppleDeviceFromOTAEnrollmentFunc func(ctx context.Context, teamID 
 
 type MDMAppleUpsertHostFunc func(ctx context.Context, mdmHost *fleet.Host, personalType fleet.PersonalEnrollmentType) error
 
-type GetAppleSerialEnrolledUnderAnotherUUIDFunc func(ctx context.Context, serial string, uuid string) (string, error)
-
-type GetAppleAccountDrivenEnrollmentIDTakenFunc func(ctx context.Context, enrollmentID string) (bool, error)
+type RejectAppleMDMCheckinFunc func(ctx context.Context, uuid string, serial string, accountDriven bool) error
 
 type GetHostMDMAppleEnrollmentPermissionsFunc func(ctx context.Context, hostUUID string) (*fleet.HostMDMApplePermissions, error)
 
@@ -4397,11 +4395,8 @@ type DataStore struct {
 	MDMAppleUpsertHostFunc        MDMAppleUpsertHostFunc
 	MDMAppleUpsertHostFuncInvoked bool
 
-	GetAppleSerialEnrolledUnderAnotherUUIDFunc        GetAppleSerialEnrolledUnderAnotherUUIDFunc
-	GetAppleSerialEnrolledUnderAnotherUUIDFuncInvoked bool
-
-	GetAppleAccountDrivenEnrollmentIDTakenFunc        GetAppleAccountDrivenEnrollmentIDTakenFunc
-	GetAppleAccountDrivenEnrollmentIDTakenFuncInvoked bool
+	RejectAppleMDMCheckinFunc        RejectAppleMDMCheckinFunc
+	RejectAppleMDMCheckinFuncInvoked bool
 
 	GetHostMDMAppleEnrollmentPermissionsFunc        GetHostMDMAppleEnrollmentPermissionsFunc
 	GetHostMDMAppleEnrollmentPermissionsFuncInvoked bool
@@ -10671,18 +10666,11 @@ func (s *DataStore) MDMAppleUpsertHost(ctx context.Context, mdmHost *fleet.Host,
 	return s.MDMAppleUpsertHostFunc(ctx, mdmHost, personalType)
 }
 
-func (s *DataStore) GetAppleSerialEnrolledUnderAnotherUUID(ctx context.Context, serial string, uuid string) (string, error) {
+func (s *DataStore) RejectAppleMDMCheckin(ctx context.Context, uuid string, serial string, accountDriven bool) error {
 	s.mu.Lock()
-	s.GetAppleSerialEnrolledUnderAnotherUUIDFuncInvoked = true
+	s.RejectAppleMDMCheckinFuncInvoked = true
 	s.mu.Unlock()
-	return s.GetAppleSerialEnrolledUnderAnotherUUIDFunc(ctx, serial, uuid)
-}
-
-func (s *DataStore) GetAppleAccountDrivenEnrollmentIDTaken(ctx context.Context, enrollmentID string) (bool, error) {
-	s.mu.Lock()
-	s.GetAppleAccountDrivenEnrollmentIDTakenFuncInvoked = true
-	s.mu.Unlock()
-	return s.GetAppleAccountDrivenEnrollmentIDTakenFunc(ctx, enrollmentID)
+	return s.RejectAppleMDMCheckinFunc(ctx, uuid, serial, accountDriven)
 }
 
 func (s *DataStore) GetHostMDMAppleEnrollmentPermissions(ctx context.Context, hostUUID string) (*fleet.HostMDMApplePermissions, error) {
