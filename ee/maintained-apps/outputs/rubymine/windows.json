@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "2026.3.0.1",
+      "version": "2026.3.1",
       "queries": {
         "exists": "SELECT 1 FROM programs WHERE name LIKE 'RubyMine %' AND publisher = 'JetBrains s.r.o.';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name LIKE 'RubyMine %' AND publisher = 'JetBrains s.r.o.' AND version_compare(version, '263.7307.350') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name LIKE 'RubyMine %' AND publisher = 'JetBrains s.r.o.' AND version_compare(version, '263.8311.191') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) IN ('rubymine.exe','rubymine64.exe'));"
       },
-      "installer_url": "https://download.jetbrains.com/ruby/RubyMine-2026.3.0.1.exe",
+      "installer_url": "https://download.jetbrains.com/ruby/RubyMine-2026.3.1.exe",
       "install_script_ref": "2c7c186e",
       "uninstall_script_ref": "1bc953e9",
-      "sha256": "f6cf12f536951da3a96e5a84b743c643aa6518414c7d7aa6e2319969e26136ce",
+      "sha256": "eb6f7d7dc6871360694df8a582cbe459843301b43d6ee6833f57b8ae4b0f7085",
       "default_categories": [
         "Developer tools"
       ]
