@@ -12,6 +12,7 @@ describe('configuration profile generation pipeline', function() {
   // What each generation call does, in order: a response, an error to throw, or `refused`.
   let generationOutcomes = [];
   let generationCalls = 0;
+  let windowsAreasTheLookupNames;
 
   before(function() {
     originalPromptHelper = sails.helpers.ai.prompt;
@@ -26,7 +27,7 @@ describe('configuration profile generation pipeline', function() {
           generationCalls++;
           outcome = generationOutcomes.shift();
         } else if(/Windows CSP node a profile can set/.test(inputs.systemPrompt || '')) {
-          outcome = { areas: ['Storage'] };
+          outcome = { areas: windowsAreasTheLookupNames };
         } else {
           outcome = { payloadTypes: ['com.apple.applicationaccess'] };
         }
@@ -63,6 +64,7 @@ describe('configuration profile generation pipeline', function() {
   beforeEach(function() {
     generationOutcomes = [];
     generationCalls = 0;
+    windowsAreasTheLookupNames = ['Storage'];
   });
 
   afterEach(function() {
@@ -218,6 +220,17 @@ describe('configuration profile generation pipeline', function() {
       assert.doesNotMatch(configuration.systemPrompt.replace(/Never write a key that ends in AssetReference[^\n]*/, ''), /AssetReference/);
       assert.match(configuration.systemPrompt, /com\.apple\.configuration\.app\.managed/);
       assert.doesNotMatch(configuration.systemPrompt, /com\.apple\.configuration\.security\.certificate\b/);
+    });
+
+  });
+
+  describe('the Windows CSP reference', function() {
+
+    it('leaves out the CSPs a profile must not write, even when the lookup names them', async function() {
+      windowsAreasTheLookupNames = ['AppLocker CSP', 'DMClient CSP', 'Storage'];
+      let configuration = await sails.helpers.getConfigurationProfileGeneratorConfiguration.with({ profileType: 'csp', naturalLanguageInstructions: 'Block notepad.exe with AppLocker' });
+      assert.deepStrictEqual(_.intersection(configuration.windowsCspAreasProvided, windowsAreasTheLookupNames), ['Storage']);
+      assert.doesNotMatch(configuration.systemPrompt, /\/MSFT\/(AppLocker|DMClient)\//);
     });
 
   });

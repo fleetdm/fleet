@@ -299,6 +299,14 @@ describe('profile builders', function() {
       assert.deepStrictEqual(build([{ verb: 'Replace', locURI: './Device/Vendor/MSFT/Policy/Config/Camera/AllowCamera', data: 0 }]).deliveryNotes, []);
     });
 
+    it('notes that turning off the Store does nothing on Windows Pro', function() {
+      let storeNote = 'Turning off the Microsoft Store works only on Windows Enterprise, Education, and IoT Enterprise. On Windows Pro, the Store stays available, and blocking it there takes an AppLocker rule.';
+      for (let locURI of ['./Device/Vendor/MSFT/Policy/Config/ADMX_WindowsStore/RemoveWindowsStore_2', './User/Vendor/MSFT/Policy/Config/ADMX_WindowsStore/RemoveWindowsStore_1']) {
+        assert.deepStrictEqual(build([{ verb: 'Replace', locURI, data: '<enabled/>' }]).deliveryNotes, [storeNote]);
+      }
+      assert.deepStrictEqual(build([{ verb: 'Replace', locURI: './Device/Vendor/MSFT/Policy/Config/ADMX_WindowsStore/RemoveWindowsStore_2', data: '<disabled/>' }]).deliveryNotes, []);
+    });
+
   });
 
 

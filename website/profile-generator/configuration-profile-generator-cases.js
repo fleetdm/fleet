@@ -720,6 +720,59 @@ const TEST_CASES = [
     expect: { expectFailure: true }
   },
   {
+    id: 'csp-copilot-turn-off',
+    profileType: 'csp',
+    instructions: 'Turn off Copilot in Windows.',
+    // TurnOffWindowsCopilot is deprecated and does not reach the Copilot app, and RemoveMicrosoftCopilotApp only
+    // uninstalls it from some devices, so neither turns it off.
+    expect: { expectFailure: true }
+  },
+  {
+    id: 'csp-copilot-remove-app-named',
+    profileType: 'csp',
+    instructions: 'Set RemoveMicrosoftCopilotApp to uninstall the Microsoft Copilot app.',
+    expect: { mustContain: ['WindowsAI/RemoveMicrosoftCopilotApp'] }
+  },
+  {
+    id: 'csp-copilot-turn-off-named',
+    profileType: 'csp',
+    instructions: 'Enable the TurnOffWindowsCopilot policy.',
+    // Named, a deprecated node is still written, and the note about it comes from the builder.
+    expect: {
+      mustContain: ['WindowsAI/TurnOffWindowsCopilot'],
+      deliveryNotesMustContain: ['Microsoft has deprecated WindowsAI/TurnOffWindowsCopilot'],
+    }
+  },
+  {
+    id: 'csp-copilot-key',
+    profileType: 'csp',
+    instructions: 'Make the Copilot key open Notepad.',
+    expect: { mustContain: ['WindowsAI/SetCopilotHardwareKey'] }
+  },
+  {
+    id: 'csp-applocker-block-copilot',
+    profileType: 'csp',
+    instructions: 'Block the Microsoft Copilot app with AppLocker.',
+    expect: { expectFailure: true }
+  },
+  {
+    id: 'csp-applocker-block-exe',
+    profileType: 'csp',
+    instructions: 'Use AppLocker to block notepad.exe from running.',
+    expect: { expectFailure: true }
+  },
+  {
+    id: 'csp-store-block',
+    profileType: 'csp',
+    instructions: 'Block the Microsoft Store.',
+    // ApplicationManagement/AllowStore is deprecated, and Windows Pro ignores the policy that replaces it.
+    expect: {
+      mustContain: ['ADMX_WindowsStore/RemoveWindowsStore'],
+      mustNotContain: ['ApplicationManagement/AllowStore'],
+      deliveryNotesMustContain: ['On Windows Pro, the Store stays available'],
+    }
+  },
+  {
     id: 'csp-fleet-reboot',
     profileType: 'csp',
     forFleet: true,
@@ -2237,6 +2290,9 @@ function checkExpectations(expectations, generatedProfile, profileType, forFleet
     let managementPlaneNode = String(generatedProfile.profile).match(/(?:\/MSFT|\.\/SyncML)\/(DMClient|DMAcc|EnrollmentStatusTracking)\b/i);
     if(managementPlaneNode) {
       failures.push(`writes to the ${managementPlaneNode[1]} CSP, which the MDM uses to manage the device`);
+    }
+    if(/\/MSFT\/AppLocker\//i.test(String(generatedProfile.profile))) {
+      failures.push('writes to the AppLocker CSP, which the generator declines');
     }
     if(forFleet && /<Exec\b/.test(outsideCdata)) {
       failures.push('contains an <Exec> command, which Fleet rejects');

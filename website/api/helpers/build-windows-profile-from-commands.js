@@ -183,6 +183,12 @@ than anything else, and a value that does not fit its node's Format makes the co
       deliveryNotes.push(`Microsoft has deprecated ${listedNames}, so ${names.length === 1 ? 'it' : 'they'} may have no effect on current versions of Windows.`);
     }
 
+    // Microsoft's editions table leaves Pro out, and the reference does not carry editions.
+    let turnsOffTheStore = _.any(items, (item)=>{ return /\/ADMX_WindowsStore\/RemoveWindowsStore_[12]$/i.test(item.locUri) && /<enabled\s*\/>/i.test(String(item.data)); });
+    if(turnsOffTheStore) {
+      deliveryNotes.push('Turning off the Microsoft Store works only on Windows Enterprise, Education, and IoT Enterprise. On Windows Pro, the Store stays available, and blocking it there takes an AppLocker rule.');
+    }
+
     return { profile: profile + '\n', settingsEnforced, deliveryNotes, unusableCommands };
 
   }
