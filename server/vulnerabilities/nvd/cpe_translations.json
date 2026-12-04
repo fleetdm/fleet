@@ -37,6 +37,65 @@
   },
   {
     "software": {
+      "name": ["orc"],
+      "source": ["pacman_packages"]
+    },
+    "filter": {
+      "product": ["orc"],
+      "vendor": ["gstreamer"]
+    }
+  },
+  {
+    "software": {
+      "name": ["libnotify"],
+      "source": ["pacman_packages"]
+    },
+    "filter": {
+      "skip": true
+    }
+  },
+  {
+    "software": {
+      "name": ["snappy"],
+      "source": ["pacman_packages"]
+    },
+    "filter": {
+      "product": ["snappy"],
+      "vendor": ["google"]
+    }
+  },
+  {
+    "software": {
+      "name": ["unicorn"],
+      "source": ["pacman_packages"]
+    },
+    "filter": {
+      "product": ["unicorn_engine"],
+      "vendor": ["unicorn-engine"]
+    }
+  },
+  {
+    "software": {
+      "name": ["wrangler"],
+      "source": ["pacman_packages"]
+    },
+    "filter": {
+      "product": ["wrangler"],
+      "vendor": ["cloudflare"]
+    }
+  },
+  {
+    "software": {
+      "name": ["vim"],
+      "source": ["pacman_packages"]
+    },
+    "filter": {
+      "product": ["vim"],
+      "vendor": ["vim"]
+    }
+  },
+  {
+    "software": {
       "bundle_identifier": ["us.zoom.xos"],
       "source": ["apps"]
     },

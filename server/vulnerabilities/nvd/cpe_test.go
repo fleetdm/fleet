@@ -173,6 +173,23 @@ func TestCPEFromSoftware(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "cpe:2.3:a:debian:duplicity:0.8.0:*:*:*:*:*:*:*", cpe,
 		"deb_packages duplicity should prefer debian:duplicity (vendor contains 'debian')")
+
+	// pacman packages have no vendor and no target_sw of their own, so candidates built for
+	// another platform (python, visual_studio_code, ...) lose to platform-neutral ones.
+	for _, tc := range []struct {
+		name, version, cpe string
+	}{
+		{"mesa", "25.3.1", "cpe:2.3:a:mesa3d:mesa:25.3.1:*:*:*:*:*:*:*"},
+		{"python", "3.13.7", "cpe:2.3:a:python:python:3.13.7:-:*:*:*:*:*:*"},
+		// A platform-specific candidate still matches when it is the only one.
+		{"uv", "0.9.0", "cpe:2.3:a:astral:uv:0.9.0:*:*:*:*:*:*:*"},
+	} {
+		cpe, err = CPEFromSoftware(t.Context(), slog.New(slog.DiscardHandler), db, &fleet.Software{
+			Name: tc.name, Version: tc.version, Release: "1", Source: "pacman_packages",
+		}, nil, reCache, nil)
+		require.NoError(t, err)
+		require.Equal(t, tc.cpe, cpe, tc.name)
+	}
 }
 
 func TestCPETranslations(t *testing.T) {
@@ -2340,6 +2357,53 @@ func TestCPEFromSoftwareIntegration(t *testing.T) {
 		{
 			software: fleet.Software{Name: "go", Source: "pacman_packages", Version: "1.24.9", Release: "1"},
 			cpe:      "",
+		},
+		// pacman packages that share a name with a Python, Node.js or VS Code project.
+		{
+			software: fleet.Software{Name: "mesa", Source: "pacman_packages", Version: "25.3.1", Release: "1"},
+			cpe:      "cpe:2.3:a:mesa3d:mesa:25.3.1:*:*:*:*:*:*:*",
+		},
+		{
+			// GStreamer's ORC compiler, not Apache ORC.
+			software: fleet.Software{Name: "orc", Source: "pacman_packages", Version: "0.4.41", Release: "1"},
+			cpe:      "cpe:2.3:a:gstreamer:orc:0.4.41:*:*:*:*:*:*:*",
+		},
+		{
+			// GNOME libnotify has no CPE; the only libnotify entry is the Node.js module.
+			software: fleet.Software{Name: "libnotify", Source: "pacman_packages", Version: "0.8.7", Release: "1"},
+			cpe:      "",
+		},
+		{
+			software: fleet.Software{Name: "python", Source: "pacman_packages", Version: "3.13.7", Release: "1"},
+			cpe:      "cpe:2.3:a:python:python:3.13.7:-:*:*:*:*:*:*",
+		},
+		{
+			software: fleet.Software{Name: "vim", Source: "pacman_packages", Version: "9.1.1000", Release: "1"},
+			cpe:      "cpe:2.3:a:vim:vim:9.1.1000:*:*:*:*:*:*:*",
+		},
+		{
+			software: fleet.Software{Name: "uv", Source: "pacman_packages", Version: "0.9.0", Release: "1"},
+			cpe:      "cpe:2.3:a:astral:uv:0.9.0:*:*:*:*:*:*:*",
+		},
+		{
+			software: fleet.Software{Name: "python-requests", Source: "pacman_packages", Version: "2.32.5", Release: "1"},
+			cpe:      "cpe:2.3:a:python:requests:2.32.5:*:*:*:*:*:*:*",
+		},
+		{
+			// Google's compression library, not the Java port (dain) or the PHP library (knplabs).
+			software: fleet.Software{Name: "snappy", Source: "pacman_packages", Version: "1.2.2", Release: "1"},
+			cpe:      "cpe:2.3:a:google:snappy:1.2.2:*:*:*:*:*:*:*",
+		},
+		{
+			// The Unicorn CPU emulator, whose CPE product is unicorn_engine; by name it matched
+			// the W3C Unicorn validator.
+			software: fleet.Software{Name: "unicorn", Source: "pacman_packages", Version: "2.1.4", Release: "2"},
+			cpe:      "cpe:2.3:a:unicorn-engine:unicorn_engine:2.1.4:*:*:*:*:*:*:*",
+		},
+		{
+			// Cloudflare's CLI, whose only CPE entries are node.js-targeted.
+			software: fleet.Software{Name: "wrangler", Source: "pacman_packages", Version: "4.156.0", Release: "1"},
+			cpe:      "cpe:2.3:a:cloudflare:wrangler:4.156.0:*:*:*:*:*:*:*",
 		},
 	}
 

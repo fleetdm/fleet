@@ -100,5 +100,25 @@ const XmlCPETestDict = `
     <title xml:lang="en-US">Check Point Express 4.18.0</title>
     <cpe-23:cpe23-item name="cpe:2.3:a:checkpoint:express:4.18.0:*:*:*:*:*:*:*"/>
   </cpe-item>
+  <cpe-item name="cpe:/a:mesa3d:mesa:25.3.1">
+    <title xml:lang="en-US">Mesa3D Mesa 25.3.1</title>
+    <cpe-23:cpe23-item name="cpe:2.3:a:mesa3d:mesa:25.3.1:*:*:*:*:*:*:*"/>
+  </cpe-item>
+  <cpe-item name="cpe:/a:mesa_project:mesa:3.4.0::~~~python~~">
+    <title xml:lang="en-US">Mesa Project Mesa 3.4.0 for Python</title>
+    <cpe-23:cpe23-item name="cpe:2.3:a:mesa_project:mesa:3.4.0:*:*:*:*:python:*:*"/>
+  </cpe-item>
+  <cpe-item name="cpe:/a:microsoft:python:2024.0.0::~~~visual_studio_code~~">
+    <title xml:lang="en-US">Microsoft Python 2024.0.0 for Visual Studio Code</title>
+    <cpe-23:cpe23-item name="cpe:2.3:a:microsoft:python:2024.0.0:*:*:*:*:visual_studio_code:*:*"/>
+  </cpe-item>
+  <cpe-item name="cpe:/a:python:python:3.13.7">
+    <title xml:lang="en-US">Python 3.13.7</title>
+    <cpe-23:cpe23-item name="cpe:2.3:a:python:python:3.13.7:*:*:*:*:*:*:*"/>
+  </cpe-item>
+  <cpe-item name="cpe:/a:astral:uv:0.9.0::~~~python~~">
+    <title xml:lang="en-US">Astral uv 0.9.0 for Python</title>
+    <cpe-23:cpe23-item name="cpe:2.3:a:astral:uv:0.9.0:*:*:*:*:python:*:*"/>
+  </cpe-item>
 </cpe-list>
 `

@@ -195,9 +195,22 @@ func cpeVendorMatchesSoftware(item *IndexedCPEItem, software *fleet.Software) bo
 	return matched
 }
 
-// cpeTargetSWMatchesSoftware returns a score (0-3) indicating how well the CPE's vendor
+// cpeTargetSWMatchesSoftware returns a score (-1 to 3) indicating how well the CPE's vendor
 // and target_sw fields match the expected ecosystem for the software's source.
 func cpeTargetSWMatchesSoftware(item *IndexedCPEItem, software *fleet.Software) int {
+	// pacman packages have no vendor and get target_sw "*", so the dictionary's own target_sw is
+	// the only hint that a same-named candidate is another project.
+	if software.Source == "pacman_packages" {
+		switch item.TargetSW {
+		case "", "-", "linux":
+		default:
+			// Built for another platform, e.g. mesa_project:mesa (python) for Arch's mesa. Ranked
+			// last rather than rejected: Arch ships apps such as uv whose only CPE is
+			// python-targeted.
+			return -1
+		}
+	}
+
 	expectedTargetSW := targetSW(software)
 
 	if expectedTargetSW != "*" {
