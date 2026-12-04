@@ -7304,9 +7304,9 @@ func testMDMWindowsGetCommandAttempts(t *testing.T, ds *Datastore) {
 	queue := func(d *fleet.MDMWindowsEnrolledDevice, target string) string {
 		t.Helper()
 		cmdUUID := uuid.NewString()
-		require.NoError(t, ds.MDMWindowsInsertCommandForHosts(ctx, []string{d.MDMDeviceID}, &fleet.MDMWindowsCommand{
+		require.NoError(t, insertWindowsMDMCommandForEnrollments(t, ds, &fleet.MDMWindowsCommand{
 			CommandUUID: cmdUUID, RawCommand: []byte(`<Exec><CmdID>` + cmdUUID + `</CmdID></Exec>`), TargetLocURI: target,
-		}))
+		}, d))
 		return cmdUUID
 	}
 	// answer saves the device's response, then backdates the command and its result.
@@ -10797,12 +10797,12 @@ func testSaveResponseFailedProfileDetail(t *testing.T, ds *Datastore) {
 		t.Run(tc.name, func(t *testing.T) {
 			device := createEnrolledDevice(t, ds)
 			commandUUID := uuid.NewString()
-			require.NoError(t, ds.MDMWindowsInsertCommandForHosts(ctx, []string{device.MDMDeviceID}, &fleet.MDMWindowsCommand{
+			require.NoError(t, insertWindowsMDMCommandForEnrollments(t, ds, &fleet.MDMWindowsCommand{
 				CommandUUID: commandUUID,
 				RawCommand: fmt.Appendf(nil,
 					`<Replace><CmdID>%s</CmdID><Item><Target><LocURI>%s</LocURI></Target><Data>x</Data></Item></Replace>`,
 					commandUUID, tc.locURI),
-			}))
+			}, device))
 
 			// No retries left, so the rejection is terminal and its detail is kept.
 			profileUUID := "w" + uuid.NewString()
