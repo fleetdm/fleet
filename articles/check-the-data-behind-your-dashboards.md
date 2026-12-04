@@ -1,0 +1,79 @@
+# Before you trust a dashboard, check the data behind it
+
+*Every number in this series comes from a report. Here's how to see which computers are missing from it.*
+
+## Key takeaways
+
+- **Every number has a source you can check.** The Analytics dashboard lists each data source behind the DEX dashboards and how fresh it is.
+- **Fresh or stale, computer by computer.** You can see exactly which computers haven't reported a source recently, instead of trusting an average.
+- **Know when a report hit its limit.** Reports clipped at Fleet's 1,000-row limit are flagged, so a big fleet never looks smaller than it is.
+- **Security posture across all three platforms.** Disk encryption and each platform's core protections sit side by side for macOS, Windows, and Linux.
+- **Spot outdated agents and overdue restarts.** Computers running an old Fleet agent, or up for days without a restart, are easy to find.
+
+<a purpose="cta-button" href="/guides/build-dex-dashboards-with-fleet-and-claude">Check your data coverage</a>
+
+Over the last nine days, this series has shown a lot of numbers. Every one of them depends on computers reporting the right data, on time. A dashboard built on stale or partial data still looks confident. It's just wrong.
+
+The Analytics dashboard is the one that checks the others.
+
+## A dashboard is only as good as its inputs
+
+Nick Fohs, senior manager of enterprise security at Reddit, described the foundation at Fleet's Virtual Summit:
+
+> "Just getting the telemetry in place and figuring out what happened or what's going on."
+>
+> Nick Fohs, Reddit
+
+That's the job here: confirm the telemetry is in place before anyone acts on what it says.
+
+## Coverage by area
+
+The top of the dashboard rolls every source into five areas: hardware and health, software, network, security, and Fleet's agent. Each shows the share of fresh readings across its sources and the computers that should report them.
+
+<!-- Numbers and screenshots come from the Nov 19, 2026 snapshot of Fleet's Workstations fleet. If you reshoot, re-pull the numbers in the same session. -->
+![Coverage by area on Fleet's work computers](../website/assets/images/articles/12-days-of-dex-analytics-coverage-by-area-1288x314@2x.png)
+
+On Fleet's own work computers, every area was at 99% or better.
+
+## Fresh or stale, computer by computer
+
+A source is fresh on a computer when it reported recently. Fleet's own data, such as check-ins, host details, software inventory, and policies, exists on every computer. Each DEX report counts only for the platforms it runs on, and only once it's added to Fleet. A computer that's been offline counts only against check-in, since nothing else can be fresh while it's away.
+
+![Computers with every data source fresh, over time](../website/assets/images/articles/12-days-of-dex-analytics-every-source-fresh-736x494@2x.png)
+
+For our work computers, 75 of 79 had every source fresh. The data sources table lists the rest, so you can see which report is missing on which computer.
+
+## When a report hits its limit
+
+Before Fleet 4.93.0, a report keeps at most 1,000 rows. On a large fleet, that quietly leaves computers out. The dashboard marks any clipped report, which is your cue to upgrade before trusting the numbers built on it.
+
+## Security posture
+
+While it's checking data, the dashboard shows the security posture that data describes. Disk encryption comes from Fleet: FileVault, BitLocker, or LUKS. The rest comes from a DEX report on macOS and from the Windows Security Center, Secure Boot, and TPM reports on Windows.
+
+![Security posture for macOS, Windows, and Linux](../website/assets/images/articles/12-days-of-dex-analytics-security-posture-1288x451@2x.png)
+
+On our work computers, disk encryption was on for all 77 that reported it.
+
+## Agents and restarts
+
+The last section compares each computer's Fleet agent to the newest version on the stable channel of Fleet's update server. If the update server can't be reached, it uses the highest version at least two computers run, so a single test build doesn't set the bar. It also flags computers that have gone days without a restart, which usually means updates are waiting.
+
+## Trust, then act
+
+Every other dashboard in this series asks you to make a decision. This one tells you whether the data behind that decision is complete. It's the page to open first, and the reason to believe the rest.
+
+## See it live
+
+- **Build your own:** [Build DEX dashboards with Fleet and Claude](/guides/build-dex-dashboards-with-fleet-and-claude) sets up Analytics and the other eight dashboards.
+- **Get a demo:** [Talk to us](/contact) about the data Fleet collects across macOS, Windows, and Linux.
+
+---
+*This is day 10 of [12 days of DEX](/articles/dex-overview-one-page-for-every-computer). Next: from a number on a dashboard to a fix in Fleet.*
+
+<meta name="articleTitle" value="Before you trust a dashboard, check the data behind it">
+<meta name="authorFullName" value="Allen Houchins">
+<meta name="authorGitHubUsername" value="allenhouchins">
+<meta name="publishedOn" value="2026-12-18">
+<meta name="category" value="articles">
+<meta name="description" value="Day 10 of 12 days of DEX: check data freshness behind every DEX dashboard, find clipped reports, and see security posture and Fleet agent versions.">
