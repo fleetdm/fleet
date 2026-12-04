@@ -248,22 +248,31 @@ module.exports = {
       return result;
     }
 
-    // The model cannot count bytes, and the prompt's rule on Identifier does not stop it writing one over the 64
-    // Apple allows: the longest declaration type is 59 on its own.  An MDM accepts that and the device rejects it.
-    // The replacement ends in a random segment, so two declarations of one type that both needed one stay apart:
-    // an MDM that keys declarations on Identifier, as Fleet does, rejects the second.
+    // The model writes the same Identifier whenever it is asked for the same declaration type, and an MDM that keys
+    // declarations on Identifier, as Fleet does, rejects the second.  So every Identifier but one the admin named ends
+    // in a random segment.  The model cannot count bytes either, so one that leaves no room for the segment within the
+    // 64 Apple allows is derived from the type instead: the longest declaration type is 59 bytes on its own.
     if(profileType === 'ddm') {
       let declaration = JSON.parse(profile);
       let {Type, Identifier} = declaration;
-      if(!_.isString(Identifier) || Identifier === '' || Buffer.byteLength(Identifier, 'utf8') > 64) {
-        let identifierPrefix = 'com.example.';
+      let identifierFits = _.isString(Identifier) && Identifier !== '' && Buffer.byteLength(Identifier, 'utf8') <= 64;
+      // A word such as "passcode", the type itself, or the start of a longer name such as the type can be in the
+      // instructions without the admin naming it as the Identifier.  A sentence's closing period still ends a name.
+      let wasIdentifierNamedByAdmin = identifierFits && Identifier !== Type && _.contains(Identifier, '.') &&
+        new RegExp(`(?:^|[^\\w.-])${_.escapeRegExp(Identifier)}(?![\\w-]|\\.[\\w-])`).test(naturalLanguageInstructions);
+      if(!wasIdentifierNamedByAdmin) {
         let identifierToken = require('crypto').randomBytes(4).toString('hex');
-        let typeSegment = Type
-        .replace(/^com\.apple\.(configuration\.)?/, '')
-        .replace(/[^A-Za-z0-9.-]/g, '')
-        .slice(0, 64 - identifierPrefix.length - '.'.length - identifierToken.length)
-        .replace(/^\.+|\.+$/g, '') || 'declaration';
-        profile = JSON.stringify(Object.assign({Type, Identifier: `${identifierPrefix}${typeSegment}.${identifierToken}`}, _.omit(declaration, ['Type', 'Identifier'])), null, 2);
+        let identifierStem = Identifier;
+        if(!identifierFits || Buffer.byteLength(`${Identifier}.${identifierToken}`, 'utf8') > 64) {
+          let identifierPrefix = 'com.example.';
+          let typeSegment = Type
+          .replace(/^com\.apple\.(configuration\.)?/, '')
+          .replace(/[^A-Za-z0-9.-]/g, '')
+          .slice(0, 64 - identifierPrefix.length - '.'.length - identifierToken.length)
+          .replace(/^\.+|\.+$/g, '') || 'declaration';
+          identifierStem = `${identifierPrefix}${typeSegment}`;
+        }
+        profile = JSON.stringify(Object.assign({Type, Identifier: `${identifierStem}.${identifierToken}`}, _.omit(declaration, ['Type', 'Identifier'])), null, 2);
       }
     }
 

@@ -197,17 +197,56 @@ describe('configuration profile generation pipeline', function() {
       assert.notStrictEqual(identifiers[0], identifiers[1]);
     });
 
-    it('leaving one that fits as the model wrote it', async function() {
-      let fits = JSON.stringify(Object.assign({}, osUpdate, { Identifier: 'com.acme.os-update' }));
-      generationOutcomes = [responseWith(fits)];
+    it('replacing one that fits but leaves no room for the random segment', async function() {
+      let noRoom = Object.assign({}, osUpdate, { Identifier: `com.acme.${'a'.repeat(50)}` });
+      generationOutcomes = [responseWith(JSON.stringify(noRoom))];
       let result = await generate('ddm', true);
-      assert.strictEqual(result.generatedProfile.profile, fits);
+      assert.match(JSON.parse(result.generatedProfile.profile).Identifier, /^com\.example\.softwareupdate\.enforcement\.specific\.[0-9a-f]{8}$/);
     });
 
     it('adding one when there is none, cut without an empty segment for a Type longer than any Apple publishes', async function() {
       generationOutcomes = [responseWith(JSON.stringify({ Type: `com.apple.configuration.${'a'.repeat(42)}.${'b'.repeat(30)}`, Payload: {} }))];
       let result = await generate('ddm');
       assert.match(JSON.parse(result.generatedProfile.profile).Identifier, /^com\.example\.a{42}\.[0-9a-f]{8}$/);
+    });
+
+  });
+
+  describe('ends a declaration\'s Identifier with a segment that differs between two generations of the same request', function() {
+
+    let passcode = { Type: 'com.apple.configuration.passcode.settings', Identifier: 'com.acme.passcode', Payload: { MinimumLength: 8 } };
+
+    it('appending it to the one the model wrote', async function() {
+      generationOutcomes = [responseWith(JSON.stringify(passcode)), responseWith(JSON.stringify(passcode))];
+      let identifiers = [];
+      for (let result of [await generate('ddm', true), await generate('ddm', true)]) {
+        let declaration = JSON.parse(result.generatedProfile.profile);
+        assert.match(declaration.Identifier, /^com\.acme\.passcode\.[0-9a-f]{8}$/);
+        assert.deepStrictEqual(declaration.Payload, passcode.Payload);
+        identifiers.push(declaration.Identifier);
+      }
+      assert.notStrictEqual(identifiers[0], identifiers[1]);
+    });
+
+    it('leaving out one the admin named', async function() {
+      let named = JSON.stringify(passcode);
+      generationOutcomes = [responseWith(named)];
+      let result = await generate('ddm', false, 'Require a passcode of at least 8 characters, with the identifier com.acme.passcode.');
+      assert.strictEqual(result.generatedProfile.profile, named);
+    });
+
+    it('not taking a word, the declaration type, or part of a longer name from the instructions for one the admin named', async function() {
+      generationOutcomes = [
+        responseWith(JSON.stringify(Object.assign({}, passcode, { Identifier: 'passcode' }))),
+        responseWith(JSON.stringify(Object.assign({}, passcode, { Identifier: passcode.Type }))),
+        responseWith(JSON.stringify(Object.assign({}, passcode, { Identifier: 'com.apple.configuration.passcode' }))),
+      ];
+      let word = await generate('ddm', false, 'Require a passcode of at least 8 characters');
+      let type = await generate('ddm', false, 'Write a com.apple.configuration.passcode.settings declaration requiring 8 characters');
+      let partOfType = await generate('ddm', false, 'Write a com.apple.configuration.passcode.settings declaration requiring 8 characters');
+      assert.match(JSON.parse(word.generatedProfile.profile).Identifier, /^passcode\.[0-9a-f]{8}$/);
+      assert.match(JSON.parse(type.generatedProfile.profile).Identifier, /^com\.apple\.configuration\.passcode\.settings\.[0-9a-f]{8}$/);
+      assert.match(JSON.parse(partOfType.generatedProfile.profile).Identifier, /^com\.apple\.configuration\.passcode\.[0-9a-f]{8}$/);
     });
 
   });
