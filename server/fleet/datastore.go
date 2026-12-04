@@ -4127,6 +4127,9 @@ type Datastore interface {
 	// device, and is newer than the enrollment's last command targeting policyLocURI.
 	MDMWindowsEnrollSecretPolicySentSinceDelete(ctx context.Context, enrollmentID uint, installLocURI, policyLocURI string) (bool, error)
 
+	// MDMWindowsGetCommandAttempts summarizes the commands targeting targetLocURI, pending or answered, of the Windows MDM enrollment.
+	MDMWindowsGetCommandAttempts(ctx context.Context, enrollmentID uint, targetLocURI string) (*MDMWindowsCommandAttempts, error)
+
 	// /////////////////////////////////////////////////////////////////////////////
 	// Custom host vitals
 	CreateCustomHostVital(ctx context.Context, name string) (CustomHostVital, error)

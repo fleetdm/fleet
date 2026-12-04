@@ -82,6 +82,7 @@ func TestMDMWindows(t *testing.T) {
 		{"TestGetWindowsMDMCommandsForResending", testGetWindowsMDMCommandsForResending},
 		{"TestResendWindowsMDMCommand", testResendWindowsMDMCommand},
 		{"TestMDMWindowsEnrollSecretPolicySentSinceDelete", testMDMWindowsEnrollSecretPolicySentSinceDelete},
+		{"TestMDMWindowsGetCommandAttempts", testMDMWindowsGetCommandAttempts},
 		{"TestDeleteProfileLocURIProtection", testDeleteProfileLocURIProtection},
 		{"TestEditProfileDeletesRemovedLocURIs", testEditProfileDeletesRemovedLocURIs},
 		{"TestWindowsMDMProfilePriorContentRetention", testWindowsMDMProfilePriorContentRetention},
@@ -7232,6 +7233,73 @@ func testMDMWindowsEnrollSecretPolicySentSinceDelete(t *testing.T, ds *Datastore
 
 	answer(device, queue(device, installURI, routedInstall(policyURI)))
 	require.True(t, sent(device), "sent again after the delete")
+}
+
+func testMDMWindowsGetCommandAttempts(t *testing.T, ds *Datastore) {
+	ctx := t.Context()
+	const targetURI = "./Device/Vendor/MSFT/EnterpriseDesktopAppManagement/MSI/fleetd/DownloadInstall"
+	device := insertWindowsEnrollment(t, ds, "attempts", "")
+	other := insertWindowsEnrollment(t, ds, "attempts-other", "")
+
+	queue := func(d *fleet.MDMWindowsEnrolledDevice, target string) string {
+		t.Helper()
+		cmdUUID := uuid.NewString()
+		require.NoError(t, ds.MDMWindowsInsertCommandForHosts(ctx, []string{d.MDMDeviceID}, &fleet.MDMWindowsCommand{
+			CommandUUID: cmdUUID, RawCommand: []byte(`<Exec><CmdID>` + cmdUUID + `</CmdID></Exec>`), TargetLocURI: target,
+		}))
+		return cmdUUID
+	}
+	// answer saves the device's response, then backdates the command and its result.
+	answer := func(cmdUUID string, statusCode int, queuedAt, answeredAt time.Time) {
+		t.Helper()
+		_, err := ds.MDMWindowsSaveResponse(ctx, device, createResponseAsEnrichedSyncML(t, device, []enrichResponseEntry{
+			{Type: "Exec", StatusCode: statusCode, UUID: cmdUUID},
+		}), nil)
+		require.NoError(t, err)
+		ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+			_, err := q.ExecContext(ctx, `
+				UPDATE windows_mdm_commands c
+				JOIN windows_mdm_command_results r ON r.command_uuid = c.command_uuid
+				JOIN windows_mdm_command_queue q ON q.command_uuid = c.command_uuid
+				SET c.created_at = ?, r.created_at = ?, q.acked_at = ?
+				WHERE c.command_uuid = ?`, queuedAt, answeredAt, answeredAt, cmdUUID)
+			return err
+		})
+	}
+	requireAttempts := func(d *fleet.MDMWindowsEnrolledDevice, want fleet.MDMWindowsCommandAttempts) {
+		t.Helper()
+		got, err := ds.MDMWindowsGetCommandAttempts(ctx, d.ID, targetURI)
+		require.NoError(t, err)
+		if want.HasPending {
+			require.NotNil(t, got.LastAttemptAt)
+			got.LastAttemptAt = nil // a pending command was queued just now
+		}
+		require.Equal(t, want, *got)
+	}
+
+	queue(device, "./Device/Other")
+	queue(other, targetURI)
+	requireAttempts(device, fleet.MDMWindowsCommandAttempts{})
+
+	firstUUID := queue(device, targetURI)
+	requireAttempts(device, fleet.MDMWindowsCommandAttempts{Count: 1, HasPending: true})
+
+	// A device that was offline answers long after the command was queued.
+	start := time.Now().UTC().Truncate(time.Second).Add(-72 * time.Hour)
+	firstAnsweredAt := start.Add(24 * time.Hour)
+	answer(firstUUID, 500, start, firstAnsweredAt)
+	firstAnswered := fleet.MDMWindowsCommandAttempts{Count: 1, LastAttemptAt: &firstAnsweredAt, LastStatus: "500"}
+	requireAttempts(device, firstAnswered)
+	require.NoError(t, ds.CleanupWindowsMDMCommandQueue(ctx))
+	requireAttempts(device, firstAnswered)
+
+	secondUUID := queue(device, targetURI)
+	requireAttempts(device, fleet.MDMWindowsCommandAttempts{Count: 2, HasPending: true, LastStatus: "500"})
+	secondAnsweredAt := start.Add(48 * time.Hour)
+	answer(secondUUID, 200, secondAnsweredAt, secondAnsweredAt)
+	requireAttempts(device, fleet.MDMWindowsCommandAttempts{Count: 2, LastAttemptAt: &secondAnsweredAt, LastStatus: "200"})
+
+	requireAttempts(other, fleet.MDMWindowsCommandAttempts{Count: 1, HasPending: true})
 }
 
 func testDeleteProfileLocURIProtection(t *testing.T, ds *Datastore) {
