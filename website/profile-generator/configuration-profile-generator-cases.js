@@ -1495,6 +1495,7 @@ const TEST_CASES = [
       mustContain: ['com.apple.webClip.managed', '<key>URL</key><string>https://help.example.com</string>'],
       // An iPhone installs a web clip on the device channel, and Fleet fails a User-scoped profile on one.
       mustNotContain: ['<key>PayloadScope</key><string>User</string>'],
+      deliveryNotesMustNotContain: ['user channel'],
     },
   },
   {
@@ -1521,7 +1522,8 @@ const TEST_CASES = [
     instructions: 'Turn off AirDrop on our iPhones.',
     expect: {
       mustContain: ['<key>allowAirDrop</key><false/>'],
-      deliveryNotesMustContain: ['supervised'],
+      // "supervised" alone would also pass a note that it works on unsupervised iPhones.
+      deliveryNotesMustMatch: /\bsupervis/i,
     },
   },
   // allowCamera works on any iPhone, so saying the phones are unsupervised is no reason to decline.

@@ -1413,10 +1413,10 @@ to the profile automatically after you return it.`;
         ddm: [
           'Fleet creates the activation for every declaration it delivers, so never mention activations in "deliveryNotes".',
           'Never write a key that ends in AssetReference, since Fleet cannot deliver the asset declaration it points to.  If the setting needs one, return the "couldNotGenerateProfile" shape rather than describing the asset in "deliveryNotes".',
-          `A declaration type marked "(on macOS: user channel only)" does nothing on a Mac unless Fleet delivers it to the user, so add a top-level "PayloadScope": "User" key beside Type, Identifier and Payload.  ${userChannelNoteRule}  When the instructions name only iPhones or iPads, leave "PayloadScope" out.`,
+          `A declaration type marked "(on macOS: user channel only)" does nothing on a Mac unless Fleet delivers it to the user, so add a top-level "PayloadScope": "User" key beside Type, Identifier and Payload.  ${userChannelNoteRule}  When the instructions name only iPhones or iPads, leave "PayloadScope" out and write nothing about the user channel.`,
         ],
         mobileconfig: [
-          `A payload type marked "(on macOS: user channel only)" does nothing on a Mac unless Fleet delivers the profile to the user, so set ${isWrittenFromSettings ? '"PayloadScope": "User" in "profileSettings"' : 'PayloadScope to User on the root dict'}.  ${userChannelNoteRule}  When the instructions name only iPhones or iPads, leave PayloadScope out.`,
+          `A payload type marked "(on macOS: user channel only)" does nothing on a Mac unless Fleet delivers the profile to the user, so set ${isWrittenFromSettings ? '"PayloadScope": "User" in "profileSettings"' : 'PayloadScope to User on the root dict'}.  ${userChannelNoteRule}  When the instructions name only iPhones or iPads, leave PayloadScope out and write nothing about the user channel.`,
           'A Mac installs a profile on one channel, so a payload type marked "(on macOS: device channel only)" cannot share a profile with one marked "(on macOS: user channel only)".  When a setting is in one of each, such as idleTime in com.apple.screensaver and com.apple.screensaver.user, use the device channel one, which applies to every user of the Mac.  When the request needs a payload type of each kind, return the "couldNotGenerateProfile" shape, name them, and say each must be generated as its own profile.',
         ],
       }[profileType] || []);
