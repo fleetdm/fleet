@@ -7,7 +7,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestUp_20261126145122(t *testing.T) {
+func TestUp_20261204021050(t *testing.T) {
 	db := applyUpToPrev(t)
 
 	firefox := func(name, version string) fleet.Software {
@@ -125,7 +125,7 @@ func TestUp_20261126145122(t *testing.T) {
 	require.Equal(t, []string{"Thunderbird"}, strs(`SELECT name FROM software_titles WHERE id = ?`, otherTitleID))
 }
 
-func TestUp_20261126145122_ESRTitle(t *testing.T) {
+func TestUp_20261204021050_ESRTitle(t *testing.T) {
 	db := applyUpToPrev(t)
 
 	titleID := execNoErrLastID(t, db,

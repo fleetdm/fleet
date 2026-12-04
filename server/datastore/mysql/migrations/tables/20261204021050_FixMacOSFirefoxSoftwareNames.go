@@ -13,17 +13,17 @@ import (
 )
 
 func init() {
-	MigrationClient.AddMigration(Up_20261126145122, Down_20261126145122)
+	MigrationClient.AddMigration("Drop the .app suffix from macOS Firefox software names", Up_20261204021050, Down_20261204021050)
 }
 
 // The macos_firefox software override reported these names until it was changed to drop .app
 // like every other macOS app.
-var firefoxRenames20261126145122 = []struct{ old, new string }{
+var firefoxRenames20261204021050 = []struct{ old, new string }{
 	{"Firefox.app", "Firefox"},
 	{"Firefox ESR.app", "Firefox ESR"},
 }
 
-type firefoxSoftware20261126145122 struct {
+type firefoxSoftware20261204021050 struct {
 	ID               uint64  `db:"id"`
 	Name             string  `db:"name"`
 	Version          string  `db:"version"`
@@ -39,11 +39,11 @@ type firefoxSoftware20261126145122 struct {
 	Checksum         []byte  `db:"checksum"`
 }
 
-// Up_20261126145122 moves the Firefox software rows the override created onto the names it now
+// Up_20261204021050 moves the Firefox software rows the override created onto the names it now
 // reports, so hosts keep linking to the same rows. Rows are found by checksum, not name: the
 // Fleet-maintained app reconcile job renames rows without changing their checksum, so a row
 // called "Mozilla Firefox" can still be keyed on "Firefox.app".
-func Up_20261126145122(tx *sql.Tx) error {
+func Up_20261204021050(tx *sql.Tx) error {
 	txx := sqlx.Tx{Tx: tx, Mapper: reflectx.NewMapperFunc("db", sqlx.NameMapper)}
 
 	// One title per bundle identifier, so this touches at most one row.
@@ -55,7 +55,7 @@ func Up_20261126145122(tx *sql.Tx) error {
 		return fmt.Errorf("renaming Firefox software titles: %w", err)
 	}
 
-	var rows []firefoxSoftware20261126145122
+	var rows []firefoxSoftware20261204021050
 	if err := txx.Select(&rows, "SELECT id, name, version, source, bundle_identifier, `release`, arch, vendor, "+
 		"extension_for, extension_id, application_id, upgrade_code, checksum "+
 		"FROM software FORCE INDEX (idx_software_bundle_identifier) "+
@@ -64,16 +64,16 @@ func Up_20261126145122(tx *sql.Tx) error {
 	}
 
 	type move struct {
-		row         firefoxSoftware20261126145122
+		row         firefoxSoftware20261204021050
 		oldName     string
 		newName     string
 		newChecksum []byte
 	}
 	var moves []move
 	for _, r := range rows {
-		for _, rename := range firefoxRenames20261126145122 {
-			if bytes.Equal(r.Checksum, firefoxChecksum20261126145122(r, rename.old)) {
-				moves = append(moves, move{r, rename.old, rename.new, firefoxChecksum20261126145122(r, rename.new)})
+		for _, rename := range firefoxRenames20261204021050 {
+			if bytes.Equal(r.Checksum, firefoxChecksum20261204021050(r, rename.old)) {
+				moves = append(moves, move{r, rename.old, rename.new, firefoxChecksum20261204021050(r, rename.new)})
 				break
 			}
 		}
@@ -94,7 +94,7 @@ func Up_20261126145122(tx *sql.Tx) error {
 		case err != nil:
 			return fmt.Errorf("looking up Firefox software for %d: %w", m.row.ID, err)
 		default:
-			if err := mergeFirefoxSoftware20261126145122(tx, m.row.ID, survivorID); err != nil {
+			if err := mergeFirefoxSoftware20261204021050(tx, m.row.ID, survivorID); err != nil {
 				return err
 			}
 			merged++
@@ -107,10 +107,10 @@ func Up_20261126145122(tx *sql.Tx) error {
 	return nil
 }
 
-// mergeFirefoxSoftware20261126145122 moves every host on the stale software row onto the
+// mergeFirefoxSoftware20261204021050 moves every host on the stale software row onto the
 // survivor, then deletes the stale row. software_cpe and software_metadata cascade, and the host
 // count and vulnerability crons recompute the survivor's counts and CVEs.
-func mergeFirefoxSoftware20261126145122(tx *sql.Tx, staleID, survivorID uint64) error {
+func mergeFirefoxSoftware20261204021050(tx *sql.Tx, staleID, survivorID uint64) error {
 	// host_software_installed_paths is only indexed on (host_id, software_id), so reach it
 	// through host_software's software_id index. A host already on the survivor keeps the paths
 	// it reported for it, and its paths for the stale row are deleted below.
@@ -146,9 +146,9 @@ func mergeFirefoxSoftware20261126145122(tx *sql.Tx, staleID, survivorID uint64) 
 	return nil
 }
 
-// firefoxChecksum20261126145122 is fleet.Software.ComputeRawChecksum as of this migration, for
+// firefoxChecksum20261204021050 is fleet.Software.ComputeRawChecksum as of this migration, for
 // the row reported under the given name. macOS apps never have an RPM epoch.
-func firefoxChecksum20261126145122(r firefoxSoftware20261126145122, name string) []byte {
+func firefoxChecksum20261204021050(r firefoxSoftware20261204021050, name string) []byte {
 	cols := []string{r.Version, r.Source, r.BundleIdentifier, r.Release, r.Arch, r.Vendor, r.ExtensionFor, r.ExtensionID, name}
 	if r.ApplicationID != nil && *r.ApplicationID != "" {
 		cols = append(cols, *r.ApplicationID)
@@ -160,6 +160,6 @@ func firefoxChecksum20261126145122(r firefoxSoftware20261126145122, name string)
 	return sum[:]
 }
 
-func Down_20261126145122(tx *sql.Tx) error {
+func Down_20261204021050(tx *sql.Tx) error {
 	return nil
 }
