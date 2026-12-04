@@ -74,6 +74,7 @@ class AgentApplication : Application() {
                 .onFailure { FleetLog.e(TAG, "couldn't read the last vitals report", it) }
                 .getOrNull()
             DeviceVitalsWorker.registerVitalsChangeCallback(this@AgentApplication, lastReported)
+            DeviceVitalsWorker.registerNetworkChangeCallback(this@AgentApplication, lastReported?.privateIp)
         }
     }
 

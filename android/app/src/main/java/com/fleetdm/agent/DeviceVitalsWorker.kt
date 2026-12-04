@@ -2,6 +2,9 @@ package com.fleetdm.agent
 
 import android.content.Context
 import android.content.pm.PackageManager
+import android.net.ConnectivityManager
+import android.net.LinkProperties
+import android.net.Network
 import android.telephony.ServiceState
 import android.telephony.TelephonyCallback
 import android.telephony.TelephonyManager
@@ -13,6 +16,7 @@ import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
+import java.time.Duration
 
 /**
  * Reports the vitals Fleet can't get from AMAPI ([DeviceVitals]) to PUT /api/fleetd/vitals.
@@ -51,6 +55,7 @@ class DeviceVitalsWorker(context: Context, workerParams: WorkerParameters) : Cor
         internal const val ON_CHANGE_WORK_NAME = "fleet_device_vitals_on_change"
         private const val TAG = "fleet-DeviceVitalsWorker"
         private const val MAX_RETRY_ATTEMPTS = 3
+        internal val NETWORK_CHANGE_DEBOUNCE: Duration = Duration.ofSeconds(5)
 
         /**
          * Reports as soon as roaming or the SIM's carrier changes, rather than waiting for the next periodic run.
@@ -88,9 +93,45 @@ class DeviceVitalsWorker(context: Context, workerParams: WorkerParameters) : Cor
             }
         }
 
-        /** Reports now, replacing a pending change-triggered report. Used by the debug screen's send button. */
-        fun enqueueReport(context: Context) {
+        /**
+         * Reports shortly after the private IP on the default network changes, for example when the device moves
+         * between Wi-Fi and cellular, so Fleet's IPs and location don't lag by up to the periodic interval. A public
+         * IP change without a private one (a carrier's NAT) waits for the periodic report. Like the telephony
+         * callback, it only lives as long as the process does.
+         *
+         * [lastReportedIp] is the private IP in the last report Fleet accepted. Android calls the callback as soon as
+         * it's registered, so without it every process start would send a report.
+         */
+        fun registerNetworkChangeCallback(context: Context, lastReportedIp: String? = null) {
+            val appContext = context.applicationContext
+            val connectivityManager = appContext.getSystemService(ConnectivityManager::class.java) ?: return
+            val callback = object : ConnectivityManager.NetworkCallback() {
+                // Android delivers this callback's events one at a time on its own thread.
+                private var lastIp: String? = lastReportedIp
+
+                override fun onLinkPropertiesChanged(network: Network, linkProperties: LinkProperties) {
+                    val ip = PrivateIpReader.fromLinkProperties(linkProperties) ?: return
+                    if (ip == lastIp) return
+                    lastIp = ip
+                    // A network switch fires several callbacks as addresses come up; each one restarts the delay,
+                    // so the burst ends in one report.
+                    enqueueReport(appContext, NETWORK_CHANGE_DEBOUNCE)
+                }
+            }
+            try {
+                connectivityManager.registerDefaultNetworkCallback(callback)
+            } catch (e: Exception) {
+                FleetLog.e(TAG, "couldn't watch for network changes", e)
+            }
+        }
+
+        /**
+         * Reports after [delay], replacing a pending change-triggered report. A zero delay reports now, as the debug
+         * screen's send button does.
+         */
+        fun enqueueReport(context: Context, delay: Duration = Duration.ZERO) {
             val workRequest = OneTimeWorkRequestBuilder<DeviceVitalsWorker>()
+                .setInitialDelay(delay)
                 .setConstraints(
                     Constraints.Builder()
                         .setRequiredNetworkType(NetworkType.CONNECTED)
