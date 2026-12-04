@@ -40,6 +40,7 @@ describe("hostSearchMatcher", () => {
     it.each([
       ["a curly apostrophe for a straight one", "Molly’s", true],
       ["a left single quote, ignoring case", "molly‘s macbook", true],
+      ["a hostname character", "Mollys’MacBook", true],
       ["two characters where the name has one", "Molly’’s", false],
       ["a field other than hostname and computer name", "AB’CD", false],
       ["no ASCII character before it", "’s MacBook", false],
@@ -48,9 +49,15 @@ describe("hostSearchMatcher", () => {
       expect(hostSearchMatcher(searchText)(mac)).toBe(expected);
     });
 
-    it("counts a Hangul syllable as one character, as the server does", () => {
-      const korean = createMockHost({ computer_name: "Kim의 MacBook" });
-      expect(hostSearchMatcher("Kim’ MacBook")(korean)).toBe(true);
-    });
+    it.each([
+      ["a Hangul syllable", "Kim의 MacBook", "Kim’ MacBook"],
+      ["an emoji", "Bob👍s PC", "Bob’s"],
+    ])(
+      "counts %s as one character, as the server does",
+      (_, computerName, searchText) => {
+        const named = createMockHost({ computer_name: computerName });
+        expect(hostSearchMatcher(searchText)(named)).toBe(true);
+      }
+    );
   });
 });

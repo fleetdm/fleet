@@ -20,7 +20,8 @@ const WILDCARD_FIELDS = ["hostname", "computer_name"] as const;
 const isAscii = (char: string) => (char.codePointAt(0) ?? 0) <= 0x7f;
 
 // Ignores case and Latin accents, close to the server's collation. NFC again
-// keeps each character one code point, as the wildcards count them.
+// keeps each character one code point, as the wildcards count them, for names
+// stored composed.
 const normalize = (value: string) =>
   value
     .normalize("NFD")
@@ -44,7 +45,7 @@ const wildcardPattern = (searchText: string) => {
   );
 };
 
-/** Returns whether a host matches `searchText` the way host search does. */
+/** Returns a predicate that matches hosts the way host search does. */
 // eslint-disable-next-line import/prefer-default-export
 export const hostSearchMatcher = (searchText: string) => {
   const term = normalize(searchText);
