@@ -199,7 +199,7 @@ WHERE host_uuid = ? AND %s`
 	var softwareArgs []any
 
 	includeSoftwareInstallers := fleetPlatform != "ios" && fleetPlatform != "ipados"
-	includeVPPApps := fleetPlatform == "darwin" || fleetPlatform == "ios" || fleetPlatform == "ipados"
+	includeVPPApps := fleetPlatform == "darwin" || fleetPlatform == "ios" || fleetPlatform == "ipados" || fleetPlatform == "windows"
 
 	if includeSoftwareInstallers {
 		installerSelect := `
@@ -524,7 +524,7 @@ WHERE
 	vat.global_or_team_id = ?
 AND
 	st.id IN (%s)
-AND va.platform IN ('darwin', 'ios', 'ipados', 'android')
+AND va.platform IN ('darwin', 'ios', 'ipados', 'android', 'windows')
 `, titleIDQuestionMarks)
 
 	stmtSelectInHouseAppIDs := fmt.Sprintf(`
@@ -631,7 +631,7 @@ VALUES %s`
 
 		// Select requested VPP apps
 		if platform == string(fleet.MacOSPlatform) || platform == string(fleet.IOSPlatform) || platform == string(fleet.IPadOSPlatform) ||
-			platform == string(fleet.AndroidPlatform) {
+			platform == string(fleet.AndroidPlatform) || platform == string(fleet.WindowsPlatform) {
 			if len(titleIDs) > 0 {
 				if err := sqlx.SelectContext(ctx, tx, &vppIDPlatforms, stmtSelectVPPAppsTeamsID, titleIDAndTeam...); err != nil {
 					return ctxerr.Wrap(ctx, err, "selecting vpp app team IDs using title IDs")
@@ -695,7 +695,7 @@ VALUES %s`
 
 		// Unset all vpp apps
 		if platform == string(fleet.MacOSPlatform) || platform == string(fleet.IOSPlatform) ||
-			platform == string(fleet.IPadOSPlatform) || platform == string(fleet.AndroidPlatform) {
+			platform == string(fleet.IPadOSPlatform) || platform == string(fleet.AndroidPlatform) || platform == string(fleet.WindowsPlatform) {
 			if _, err := tx.ExecContext(ctx, stmtUnsetVPPAppsTeams, platform, teamID); err != nil {
 				return ctxerr.Wrap(ctx, err, "unsetting vpp app teams")
 			}
@@ -720,7 +720,8 @@ VALUES %s`
 		}
 
 		if (platform == string(fleet.MacOSPlatform) || platform == string(fleet.IOSPlatform) ||
-			platform == string(fleet.IPadOSPlatform) || platform == string(fleet.AndroidPlatform)) && len(vppAppTeamIDs) > 0 {
+			platform == string(fleet.IPadOSPlatform) || platform == string(fleet.AndroidPlatform) || platform == string(fleet.WindowsPlatform)) &&
+			len(vppAppTeamIDs) > 0 {
 			stmtSetVPPAppsTeamsLoop := fmt.Sprintf(stmtSetVPPAppsTeams, questionMarks(len(vppAppTeamIDs)))
 			if _, err := tx.ExecContext(ctx, stmtSetVPPAppsTeamsLoop, vppAppTeamIDs...); err != nil {
 				return ctxerr.Wrap(ctx, err, "setting vpp app teams")

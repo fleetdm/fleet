@@ -70,7 +70,18 @@ try {
     Write-Output "Couldn't get a device license: $($_.Exception.Message). Installing anyway."
 }
 
-# Step 2: install for all users. If the app is open, the Store closes it, like `winget install --force`.
+# Step 2: close the app if it's open. Installing as SYSTEM, the Store leaves a running copy open on its old
+# version until it closes. Session 0 is skipped so the app's background services keep running.
+foreach ($installed in @(Get-AppxPackage -AllUsers -Name $packageName | Where-Object PackageFamilyName -eq $packageFamilyName)) {
+    $root = $installed.InstallLocation.TrimEnd('\') + '\'
+    $open = @(Get-Process | Where-Object { $_.SessionId -ne 0 -and $_.Path -and $_.Path.StartsWith($root, [System.StringComparison]::OrdinalIgnoreCase) })
+    if ($open) {
+        $open | Stop-Process -Force -ErrorAction SilentlyContinue
+        Write-Output "Closed the open app."
+    }
+}
+
+# Step 3: install for all users.
 $options = New-Object Windows.ApplicationModel.Store.Preview.InstallControl.AppInstallOptions
 $options.InstallForAllUsers = $true
 $options.AllowForcedAppRestart = $true
@@ -86,7 +97,7 @@ try {
     exit $_.Exception.HResult
 }
 
-# Step 3: wait for the Store to finish.
+# Step 4: wait for the Store to finish.
 $deadline = (Get-Date).AddMinutes($timeoutMinutes)
 $resumed = @{}
 $errorCode = 0
@@ -124,10 +135,10 @@ if ($errorCode -ne 0) {
     exit $errorCode
 }
 
-# Step 4: the all-users setup can show up a few seconds after the Store finishes.
+# Step 5: the all-users setup can show up a few seconds after the Store finishes.
 for ($i = 0; $i -lt 15 -and -not (Test-Provisioned); $i++) { Start-Sleep -Seconds 2 }
 
-# Step 5: on Windows builds before 26100, the Store can install without setting the app up for
+# Step 6: on Windows builds before 26100, the Store can install without setting the app up for
 # all users. winget does the same fallback.
 if (-not (Test-Provisioned) -and (Get-InstalledVersion)) {
     Write-Output "Setting the app up for all users..."
@@ -139,7 +150,7 @@ if (-not (Test-Provisioned) -and (Get-InstalledVersion)) {
     }
 }
 
-# Step 6: verify.
+# Step 7: verify.
 if (-not (Test-Provisioned)) {
     Write-Output "The app isn't installed for all users even though the install reported success."
     exit 1

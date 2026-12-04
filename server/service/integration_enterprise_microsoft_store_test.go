@@ -527,58 +527,12 @@ func (s *integrationEnterpriseTestSuite) TestMicrosoftStoreAppsActivities() {
 	assertActivity(fleet.ActivityDeletedAppStoreApp{}.ActivityName())
 }
 
-func (s *integrationEnterpriseTestSuite) TestMicrosoftStoreAppsNotInstallable() {
+func (s *integrationEnterpriseTestSuite) TestMicrosoftStoreAppsGitOpsBatchRejectsWindows() {
 	t := s.T()
-	ctx := t.Context()
 	env := s.msStoreSetup(t)
 
-	added, _ := s.msAdd(env.fleetA.ID, msChatGPTID, http.StatusOK, func(r *addAppStoreAppRequest) { r.SelfService = true })
-	host := createOrbitEnrolledHost(t, "windows", "ms-inst", s.ds)
-	require.NoError(t, s.ds.AddHostsToTeam(ctx, fleet.NewAddHostsToTeamParams(&env.fleetA.ID, []uint{host.ID})))
-
-	// A23: not in the host's available software.
-	var sw getHostSoftwareResponse
-	s.DoJSON("GET", fmt.Sprintf("/api/latest/fleet/hosts/%d/software?include_available_for_install=true", host.ID), nil, http.StatusOK, &sw)
-	for _, it := range sw.Software {
-		assert.NotEqual(t, "ChatGPT", it.Name)
-	}
-
-	// Install requests are rejected and queue nothing.
-	res := s.Do("POST", fmt.Sprintf("/api/latest/fleet/hosts/%d/software/%d/install", host.ID, added.TitleID), &installSoftwareRequest{}, http.StatusBadRequest)
-	res.Body.Close()
-	var queued int
-	mysqltest.ExecAdhocSQL(t, s.ds, func(q sqlx.ExtContext) error {
-		return sqlx.GetContext(ctx, q, &queued, `SELECT (SELECT COUNT(*) FROM host_software_installs WHERE host_id = ?) + (SELECT COUNT(*) FROM host_vpp_software_installs WHERE host_id = ?)`, host.ID, host.ID)
-	})
-	assert.Zero(t, queued)
-
-	// Setup experience and policies reject the title.
-	var setupList getSetupExperienceSoftwareResponse
-	s.DoJSON("GET", "/api/latest/fleet/setup_experience/software", nil, http.StatusOK, &setupList,
-		"platform", "windows", "fleet_id", fmt.Sprint(env.fleetA.ID))
-	for _, title := range setupList.SoftwareTitles {
-		assert.NotEqual(t, added.TitleID, title.ID, "setup experience lists the Store app")
-	}
-	res = s.Do("PUT", "/api/latest/fleet/setup_experience/software",
-		&putSetupExperienceSoftwareRequest{Platform: "windows", TeamID: env.fleetA.ID, TitleIDs: []uint{added.TitleID}}, http.StatusBadRequest)
-	res.Body.Close()
-	res = s.Do("POST", "/api/latest/fleet/policies",
-		map[string]any{"fleet_id": env.fleetA.ID, "name": t.Name() + " policy", "query": "SELECT 1", "software_title_id": added.TitleID}, http.StatusBadRequest)
-	res.Body.Close()
-
-	// The self-service flag stays off for the Windows host.
-	const deviceToken = "ms-store-device-token" //nolint:gosec // test device token
-	createDeviceTokenForHost(t, s.ds, host.ID, deviceToken)
-	var dev struct {
-		SelfService bool `json:"self_service"`
-	}
-	dres := s.DoRawNoAuth("GET", "/api/latest/fleet/device/"+deviceToken, nil, http.StatusOK)
-	defer dres.Body.Close()
-	require.NoError(t, json.NewDecoder(dres.Body).Decode(&dev))
-	assert.False(t, dev.SelfService)
-
 	// A25: GitOps batch rejects a windows entry.
-	res = s.Do("POST", "/api/latest/fleet/software/app_store_apps/batch",
+	res := s.Do("POST", "/api/latest/fleet/software/app_store_apps/batch",
 		map[string]any{"fleet_name": env.fleetA.Name, "app_store_apps": []map[string]any{{"app_store_id": msChatGPTID, "platform": "windows"}}}, http.StatusUnprocessableEntity)
 	res.Body.Close()
 }

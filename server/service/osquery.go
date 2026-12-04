@@ -2101,7 +2101,9 @@ func (svc *Service) SubmitDistributedQueryResults(
 			}
 		}
 
-		if host.Platform == "darwin" && svc.EnterpriseOverrides != nil {
+		// Microsoft Store apps install through fleetd, so a Windows host needs it.
+		hasFleetd := host.OrbitNodeKey != nil && *host.OrbitNodeKey != ""
+		if (host.Platform == "darwin" || (host.Platform == "windows" && hasFleetd)) && svc.EnterpriseOverrides != nil {
 			// NOTE: if the installers for the policies here are not scoped to the host via labels, we update the policy status here to stop it from showing up as "failed" in the
 			// host details.
 			if err := svc.processVPPForNewlyFailingPolicies(ctx, host.ID, host.TeamID, host.Platform, policyResults, newFailingSet); err != nil {
@@ -3266,27 +3268,48 @@ func (svc *Service) processVPPForNewlyFailingPolicies(
 	if err != nil {
 		return ctxerr.Wrapf(ctx, err, "failed to get host details")
 	}
-	if err := svc.EnterpriseOverrides.CheckCanInstallVPPApps(ctx, true, host); err != nil {
-		return ctxerr.Wrapf(ctx, err, "host is not able to install VPP apps")
-	}
 
-	pendingAppInstalls, err := svc.ds.MapAdamIDsPendingInstall(ctx, hostID)
-	if err != nil {
-		return ctxerr.Wrapf(ctx, err, "failed to check pending VPP installs")
-	}
+	// Microsoft Store apps install through fleetd's software install queue, so their pending and recent installs
+	// are tracked by title there instead of by Adam ID in the VPP tables.
+	isWindows := hostPlatform == string(fleet.WindowsPlatform)
+	var pendingAppInstalls, queuedAppInstalls, recentAppInstalls map[string]struct{}
+	var recentStoreTitles map[uint]struct{}
+	pendingStoreTitles := map[uint]struct{}{}
+	if isWindows {
+		pendingStoreTitles, err = svc.ds.MapStoreAppTitlesPending(ctx, hostID)
+		if err != nil {
+			return ctxerr.Wrap(ctx, err, "failed to check pending Microsoft Store app installs")
+		}
+		if pendingStoreTitles == nil {
+			pendingStoreTitles = make(map[uint]struct{})
+		}
+		recentStoreTitles, err = svc.ds.MapStoreAppTitlesRecentlyInstalled(ctx, hostID, int(svc.config.Osquery.PolicyUpdateInterval.Seconds()))
+		if err != nil {
+			return ctxerr.Wrap(ctx, err, "failed to check recent Microsoft Store app installs")
+		}
+	} else {
+		if err := svc.EnterpriseOverrides.CheckCanInstallVPPApps(ctx, true, host); err != nil {
+			return ctxerr.Wrapf(ctx, err, "host is not able to install VPP apps")
+		}
 
-	// The pending lookup only matches install commands that haven't been delivered yet, so it
-	// misses an install that is awaiting verification or waiting behind one that is.
-	queuedAppInstalls, err := svc.ds.MapAdamIDsQueuedInstalls(ctx, hostID)
-	if err != nil {
-		return ctxerr.Wrap(ctx, err, "failed to check queued VPP installs")
-	}
+		pendingAppInstalls, err = svc.ds.MapAdamIDsPendingInstall(ctx, hostID)
+		if err != nil {
+			return ctxerr.Wrapf(ctx, err, "failed to check pending VPP installs")
+		}
 
-	// Apps successfully installed within the policy update interval are used to throttle
-	// continuous policy automation re-installs (see continuousAutomationOnCooldown).
-	recentAppInstalls, err := svc.ds.MapAdamIDsRecentlyVerifiedInstalls(ctx, hostID, int(svc.config.Osquery.PolicyUpdateInterval.Seconds()))
-	if err != nil {
-		return ctxerr.Wrapf(ctx, err, "failed to check recent VPP installs")
+		// The pending lookup only matches install commands that haven't been delivered yet, so it
+		// misses an install that is awaiting verification or waiting behind one that is.
+		queuedAppInstalls, err = svc.ds.MapAdamIDsQueuedInstalls(ctx, hostID)
+		if err != nil {
+			return ctxerr.Wrap(ctx, err, "failed to check queued VPP installs")
+		}
+
+		// Apps successfully installed within the policy update interval are used to throttle
+		// continuous policy automation re-installs (see continuousAutomationOnCooldown).
+		recentAppInstalls, err = svc.ds.MapAdamIDsRecentlyVerifiedInstalls(ctx, hostID, int(svc.config.Osquery.PolicyUpdateInterval.Seconds()))
+		if err != nil {
+			return ctxerr.Wrapf(ctx, err, "failed to check recent VPP installs")
+		}
 	}
 
 	hostVersionByTitleID, err := svc.ds.ListHostAppStoreAppVersions(ctx, host)
@@ -3335,6 +3358,11 @@ func (svc *Service) processVPPForNewlyFailingPolicies(
 			logger.DebugContext(ctx, "install of app is already pending")
 			continue
 		}
+		// Also covers an install queued by an earlier policy in this run.
+		if _, hasPendingInstall := pendingStoreTitles[vppMetadata.TitleID]; hasPendingInstall {
+			logger.DebugContext(ctx, "install of Microsoft Store app is already pending")
+			continue
+		}
 
 		// Also covers an install queued by an earlier policy in this run, which is why the successful
 		// install below writes back into this map. Two policies can be bound to one app, since
@@ -3350,7 +3378,11 @@ func (svc *Service) processVPPForNewlyFailingPolicies(
 		// interval, skip it. A successful VPP install requests a host refetch, which
 		// re-runs policies immediately; without this a perpetually-failing policy would
 		// loop tightly.
-		if _, recentlyInstalled := recentAppInstalls[failingPolicyWithVPP.AdamID]; !newlyFailing && failingPolicyWithVPP.ContinuousAutomationsEnabled && recentlyInstalled {
+		_, recentlyInstalled := recentAppInstalls[failingPolicyWithVPP.AdamID]
+		if _, ok := recentStoreTitles[vppMetadata.TitleID]; ok {
+			recentlyInstalled = true
+		}
+		if !newlyFailing && failingPolicyWithVPP.ContinuousAutomationsEnabled && recentlyInstalled {
 			logger.InfoContext(ctx, "skipping continuous policy automation vpp install; within policy update interval cooldown")
 			continue
 		}
@@ -3361,6 +3393,20 @@ func (svc *Service) processVPPForNewlyFailingPolicies(
 				ctx, "failed to get the host's VPP app version",
 				"err", err,
 			)
+			continue
+		}
+
+		if isWindows {
+			installUUID, err := svc.ds.InsertMicrosoftStoreAppInstallRequest(ctx, host.ID, vppApp.AppTeamID, fleet.HostSoftwareInstallOptions{
+				PolicyID:        &policyID,
+				DeferActivation: svc.deferFleetInitiatedActivation(),
+			})
+			if err != nil {
+				logger.ErrorContext(ctx, "failed to queue Microsoft Store app install", "err", err)
+				continue
+			}
+			pendingStoreTitles[vppMetadata.TitleID] = struct{}{}
+			logger.DebugContext(ctx, "Microsoft Store app install queued", "install_uuid", installUUID)
 			continue
 		}
 

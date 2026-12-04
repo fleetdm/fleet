@@ -374,9 +374,48 @@ func (ds *Datastore) GetSummaryHostVPPAppInstalls(ctx context.Context, versions 
 ) {
 	summaries := make(map[uint]*fleet.VPPAppStatusSummary, len(versions))
 	versionIDs := make([]uint, 0, len(versions))
+	var storeVersionIDs []uint
 	for _, version := range versions {
 		summaries[version.VPPAppsTeamsID] = &fleet.VPPAppStatusSummary{}
+		if version.Platform == fleet.WindowsPlatform {
+			storeVersionIDs = append(storeVersionIDs, version.VPPAppsTeamsID)
+			continue
+		}
 		versionIDs = append(versionIDs, version.VPPAppsTeamsID)
+	}
+	if len(storeVersionIDs) > 0 {
+		// Microsoft Store installs count uninstalls with installs, as the host list filters' generic statuses do.
+		query, args, err := sqlx.Named(fmt.Sprintf(`
+SELECT
+	vpp_app_team_id,
+	COALESCE(SUM(status IN (:pending_install, :pending_uninstall)), 0) AS pending,
+	COALESCE(SUM(status IN (:failed_install, :failed_uninstall)), 0) AS failed,
+	COALESCE(SUM(status = :installed), 0) AS installed
+FROM (%s) t
+GROUP BY vpp_app_team_id`, storeAppVersionHostStatusesQuery), map[string]any{
+			"version_ids":       storeVersionIDs,
+			"pending_install":   fleet.SoftwareInstallPending,
+			"pending_uninstall": fleet.SoftwareUninstallPending,
+			"failed_install":    fleet.SoftwareInstallFailed,
+			"failed_uninstall":  fleet.SoftwareUninstallFailed,
+			"installed":         fleet.SoftwareInstalled,
+		})
+		if err != nil {
+			return nil, ctxerr.Wrap(ctx, err, "get summary host Microsoft Store installs: named query")
+		}
+		if query, args, err = sqlx.In(query, args...); err != nil {
+			return nil, ctxerr.Wrap(ctx, err, "get summary host Microsoft Store installs: in query")
+		}
+		var storeSummaries []struct {
+			VPPAppTeamID uint `db:"vpp_app_team_id"`
+			fleet.VPPAppStatusSummary
+		}
+		if err := sqlx.SelectContext(ctx, ds.reader(ctx), &storeSummaries, query, args...); err != nil {
+			return nil, ctxerr.Wrap(ctx, err, "get summary host Microsoft Store install status")
+		}
+		for _, s := range storeSummaries {
+			summaries[s.VPPAppTeamID] = &s.VPPAppStatusSummary
+		}
 	}
 	if len(versionIDs) == 0 {
 		return summaries, nil
@@ -632,7 +671,7 @@ ORDER BY vat.id
 	}
 
 	var toAddApps []fleet.VPPAppTeam
-	var toRemoveVersionIDs []uint
+	var toRemoveVersionIDs, toRemoveStoreVersionIDs []uint
 
 	// Install only the first-added version of each app during setup, the first existing version in the list or else the first new version
 	setupIncomingIndexByApp := make(map[fleet.VPPAppID]int)
@@ -648,6 +687,9 @@ ORDER BY vat.id
 			return false, errDeleteInstallerInstalledDuringSetup
 		}
 		toRemoveVersionIDs = append(toRemoveVersionIDs, existingVersion.AppTeamID)
+		if existingVersion.Platform == fleet.WindowsPlatform {
+			toRemoveStoreVersionIDs = append(toRemoveStoreVersionIDs, existingVersion.AppTeamID)
+		}
 	}
 
 	appsWithChangedLabels := make(map[uint]map[uint]struct{})
@@ -690,6 +732,7 @@ ORDER BY vat.id
 		return false, ctxerr.Wrap(ctx, err, "get team name for VPP app conflict error")
 	}
 
+	var affectedHostIDs []uint
 	err = ds.withRetryTxx(ctx, func(tx sqlx.ExtContext) error {
 		for _, toAdd := range toAddApps {
 			vppAppTeamID, err := insertVPPAppTeams(ctx, tx, toAdd, teamID, toAdd.VPPTokenID, nil)
@@ -778,10 +821,18 @@ ORDER BY vat.id
 			}
 		}
 
-		return nil
+		// After the delete, so an install of a removed version can't be queued past the cancel.
+		affectedHostIDs, err = cancelPendingStoreAppInstallsDB(ctx, tx, toRemoveStoreVersionIDs, nil)
+		return err
 	})
+	if err != nil {
+		return setupExperienceChanged, err
+	}
 
-	return setupExperienceChanged, err
+	if _, err := ds.activateNextUpcomingActivityForBatchOfHosts(ctx, affectedHostIDs); err != nil {
+		return setupExperienceChanged, ctxerr.Wrap(ctx, err, "activate next activities after removing Microsoft Store apps")
+	}
+	return setupExperienceChanged, nil
 }
 
 func (ds *Datastore) checkConflictingSoftwareInstallerForVPPApp(
@@ -1243,50 +1294,75 @@ func (ds *Datastore) DeleteVPPAppFromTeam(ctx context.Context, teamID *uint, app
 	// allow delete only if install_during_setup is false
 	stmt := `DELETE vat FROM vpp_apps_teams vat WHERE vat.global_or_team_id = ? AND vat.adam_id = ? AND vat.platform = ?` + versionFilter + ` AND vat.install_during_setup = 0`
 
-	tx := ds.writer(ctx) // make sure we're looking at a consistent vision of the world when deleting
-	res, err := tx.ExecContext(ctx, stmt, args...)
-	if err != nil {
-		if isMySQLForeignKey(err) {
-			// Check if the app is referenced by a policy automation.
-			var count int
-			if err := sqlx.GetContext(ctx, tx, &count, `SELECT COUNT(*) FROM policies p JOIN vpp_apps_teams vat
+	var affectedHostIDs []uint
+	err := ds.withRetryTxx(ctx, func(tx sqlx.ExtContext) error {
+		affectedHostIDs = nil
+		if appID.Platform == fleet.WindowsPlatform {
+			// No FK clears Microsoft Store queue rows, so cancel them first. The lock keeps a new install of these
+			// versions from being queued before the delete commits.
+			var storeVersionIDs []uint
+			if err := sqlx.SelectContext(ctx, tx, &storeVersionIDs, `SELECT vat.id FROM vpp_apps_teams vat
+				WHERE vat.global_or_team_id = ? AND vat.adam_id = ? AND vat.platform = ?`+versionFilter+` AND vat.install_during_setup = 0
+				FOR UPDATE`, args...); err != nil {
+				return ctxerr.Wrap(ctx, err, "lock Microsoft Store app versions to delete")
+			}
+			var err error
+			if affectedHostIDs, err = cancelPendingStoreAppInstallsDB(ctx, tx, storeVersionIDs, nil); err != nil {
+				return err
+			}
+		}
+
+		res, err := tx.ExecContext(ctx, stmt, args...)
+		if err != nil {
+			if isMySQLForeignKey(err) {
+				// Check if the app is referenced by a policy automation.
+				var count int
+				if err := sqlx.GetContext(ctx, tx, &count, `SELECT COUNT(*) FROM policies p JOIN vpp_apps_teams vat
 					ON vat.id = p.vpp_apps_teams_id AND vat.global_or_team_id = ?
 				    AND vat.adam_id = ? AND vat.platform = ?`+versionFilter, args...); err != nil {
-				return ctxerr.Wrapf(ctx, err, "getting reference from policies")
+					return ctxerr.Wrapf(ctx, err, "getting reference from policies")
+				}
+				if count > 0 {
+					return errDeleteInstallerWithAssociatedInstallPolicy
+				}
+
 			}
-			if count > 0 {
-				return errDeleteInstallerWithAssociatedInstallPolicy
+			return ctxerr.Wrap(ctx, err, "delete VPP app from team")
+		}
+
+		rows, _ := res.RowsAffected()
+		if rows == 0 {
+			// could be that the VPP app does not exist, or it is installed during
+			// setup, do additional check.
+			var installDuringSetup bool
+			if err := sqlx.GetContext(ctx, tx, &installDuringSetup,
+				`SELECT vat.install_during_setup FROM vpp_apps_teams vat WHERE vat.global_or_team_id = ? AND vat.adam_id = ? AND vat.platform = ?`+versionFilter+` ORDER BY vat.id LIMIT 1`, args...); err != nil && !errors.Is(err, sql.ErrNoRows) {
+				return ctxerr.Wrap(ctx, err, "check if vpp app is installed during setup")
 			}
-
+			if installDuringSetup {
+				return errDeleteInstallerInstalledDuringSetup
+			}
+			return notFound("VPPApp").WithMessage(fmt.Sprintf("adam id %s platform %s for fleet id %d", appID.AdamID, appID.Platform,
+				globalOrTeamID))
 		}
-		return ctxerr.Wrap(ctx, err, "delete VPP app from team")
-	}
 
-	rows, _ := res.RowsAffected()
-	if rows == 0 {
-		// could be that the VPP app does not exist, or it is installed during
-		// setup, do additional check.
-		var installDuringSetup bool
-		if err := sqlx.GetContext(ctx, tx, &installDuringSetup,
-			`SELECT vat.install_during_setup FROM vpp_apps_teams vat WHERE vat.global_or_team_id = ? AND vat.adam_id = ? AND vat.platform = ?`+versionFilter+` ORDER BY vat.id LIMIT 1`, args...); err != nil && !errors.Is(err, sql.ErrNoRows) {
-			return ctxerr.Wrap(ctx, err, "check if vpp app is installed during setup")
-		}
-		if installDuringSetup {
-			return errDeleteInstallerInstalledDuringSetup
-		}
-		return notFound("VPPApp").WithMessage(fmt.Sprintf("adam id %s platform %s for fleet id %d", appID.AdamID, appID.Platform,
-			globalOrTeamID))
-	}
-
-	// Delete the display name only after the last version of the app is gone, it is set per title
-	_, err = tx.ExecContext(ctx, `DELETE FROM software_title_display_names 	WHERE team_id = ? AND
+		// Delete the display name only after the last version of the app is gone, it is set per title
+		_, err = tx.ExecContext(ctx, `DELETE FROM software_title_display_names 	WHERE team_id = ? AND
 		software_title_id IN (SELECT title_id FROM vpp_apps WHERE adam_id = ? AND platform = ?) AND
 		NOT EXISTS (SELECT 1 FROM vpp_apps_teams WHERE global_or_team_id = ? AND adam_id = ? AND platform = ?)`,
-		globalOrTeamID, appID.AdamID, appID.Platform, globalOrTeamID, appID.AdamID, appID.Platform)
+			globalOrTeamID, appID.AdamID, appID.Platform, globalOrTeamID, appID.AdamID, appID.Platform)
+		if err != nil {
+			return ctxerr.Wrap(ctx, err, "delete software title display name")
+		}
+		return nil
+	})
 	if err != nil {
-		return ctxerr.Wrap(ctx, err, "delete software title display name")
+		return err
 	}
 
+	if _, err := ds.activateNextUpcomingActivityForBatchOfHosts(ctx, affectedHostIDs); err != nil {
+		return ctxerr.Wrap(ctx, err, "activate next activities after Microsoft Store app delete")
+	}
 	return nil
 }
 

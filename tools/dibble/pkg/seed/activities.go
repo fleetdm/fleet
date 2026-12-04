@@ -365,6 +365,8 @@ var activityTemplatesByCategory = map[string][]fleet.ActivityDetails{
 		fleet.ActivityInstalledAppStoreApp{},
 		fleet.ActivityEditedAppStoreApp{},
 		fleet.ActivityTypeCanceledInstallAppStoreApp{},
+		fleet.ActivityUninstalledAppStoreApp{},
+		fleet.ActivityCanceledUninstallAppStoreApp{},
 		fleet.ActivityTypeCanceledSetupExperience{},
 	},
 	CategoryHosts: {

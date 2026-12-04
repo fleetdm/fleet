@@ -1642,7 +1642,8 @@ func (svc *Service) GetSoftwareInstallDetails(ctx context.Context, installUUID s
 	}
 
 	// Sign the download URL when CloudFront signing (premium-only), GCS presigning or Azure SAS signing is configured.
-	if svc.config.SoftwareInstallersSignedURLEnabled() {
+	// Microsoft Store installs (installer ID 0) download a placeholder from Fleet server instead.
+	if svc.config.SoftwareInstallersSignedURLEnabled() && details.InstallerID != 0 {
 		// Sign the URL for the installer
 		installerURL, err := svc.getSoftwareInstallURL(ctx, details.InstallerID)
 		if err != nil {
@@ -1683,6 +1684,29 @@ func (svc *Service) getSoftwareInstallURL(ctx context.Context, installerID uint)
 func (svc *Service) OrbitDownloadSoftwareInstaller(ctx context.Context, installerID uint) (*fleet.DownloadSoftwareInstallerPayload, error) {
 	// this is not a user-authenticated endpoint
 	svc.authz.SkipAuthorization(ctx)
+
+	// Microsoft Store installs report installer ID 0 and fleetd still downloads a file before running the install
+	// script, so serve a fixed placeholder to a host with an active Store install. 0 never matches a package.
+	if installerID == 0 {
+		host, ok := hostctx.FromContext(ctx)
+		if !ok {
+			return nil, fleet.OrbitError{Message: "internal error: missing host from request context"}
+		}
+		// primary: a replica behind activation would refuse the host's own install, which fleetd treats as a failure
+		ok, err := svc.ds.HostHasActiveStoreAppInstall(ctxdb.RequirePrimary(ctx, true), host.ID)
+		if err != nil {
+			return nil, ctxerr.Wrap(ctx, err, "check active Microsoft Store app install")
+		}
+		if !ok {
+			return nil, fleet.NewUserMessageError(errors.New("Host doesn't have access to this installer"), http.StatusForbidden)
+		}
+		const placeholder = "Fleet installs this app from the Microsoft Store.\n"
+		return &fleet.DownloadSoftwareInstallerPayload{
+			Filename:  "microsoft-store-app.txt",
+			Installer: io.NopCloser(strings.NewReader(placeholder)),
+			Size:      int64(len(placeholder)),
+		}, nil
+	}
 
 	meta, err := svc.validateAndGetSoftwareInstallerMetadata(ctx, installerID)
 	if err != nil {
@@ -1933,10 +1957,54 @@ func (svc *Service) InstallSoftwareTitle(ctx context.Context, hostID uint, softw
 		}
 	}
 
+	if vppApp.Platform == fleet.WindowsPlatform || platform == string(fleet.WindowsPlatform) {
+		return svc.installMicrosoftStoreApp(ctx, host, vppApp, false)
+	}
+
 	_, err = svc.installSoftwareFromVPP(ctx, host, vppApp, mobileAppleDevice || fleet.InstallableDevicePlatform(platform) == fleet.MacOSPlatform, fleet.HostSoftwareInstallOptions{
 		SelfService: false,
 	})
 	return err
+}
+
+// installMicrosoftStoreApp queues a fleetd install of a Microsoft Store app version. It never reaches the Apple or
+// Android install path.
+func (svc *Service) installMicrosoftStoreApp(ctx context.Context, host *fleet.Host, vppApp *fleet.VPPApp, selfService bool) error {
+	errData := map[string]any{"host_id": host.ID, "fleet_id": host.TeamID, "title_id": vppApp.TitleID, "vpp_app_team_id": vppApp.AppTeamID}
+	if vppApp.Platform != fleet.WindowsPlatform {
+		return &fleet.BadRequestError{
+			Message:     "Couldn't install. This App Store app can't be installed on Windows hosts.",
+			InternalErr: ctxerr.NewWithData(ctx, "invalid host platform for requested App Store app", errData),
+		}
+	}
+	if host.FleetPlatform() != string(fleet.WindowsPlatform) {
+		return &fleet.BadRequestError{
+			Message:     "Couldn't install. Microsoft Store apps can be installed only on Windows hosts.",
+			InternalErr: ctxerr.NewWithData(ctx, "invalid host platform for requested Microsoft Store app", errData),
+		}
+	}
+
+	pending, err := svc.ds.MapStoreAppTitlesPending(ctx, host.ID)
+	if err != nil {
+		return ctxerr.Wrap(ctx, err, "get pending Microsoft Store app installs")
+	}
+	if _, ok := pending[vppApp.TitleID]; ok {
+		return &fleet.BadRequestError{
+			Message:     "Couldn't install. Host already has a pending install/uninstall for this installer.",
+			InternalErr: ctxerr.NewWithData(ctx, "host already has a pending install/uninstall for this Microsoft Store app", errData),
+		}
+	}
+
+	// Reset old attempts so the new install starts fresh at attempt 1.
+	if err := svc.ds.ResetNonPolicyStoreAppInstallAttempts(ctx, host.ID, vppApp.AppTeamID); err != nil {
+		return ctxerr.Wrap(ctx, err, "reset Microsoft Store app install attempts before new install")
+	}
+
+	_, err = svc.ds.InsertMicrosoftStoreAppInstallRequest(ctx, host.ID, vppApp.AppTeamID, fleet.HostSoftwareInstallOptions{
+		SelfService: selfService,
+		WithRetries: true,
+	})
+	return ctxerr.Wrap(ctx, err, "inserting Microsoft Store app install request")
 }
 
 func (svc *Service) installSoftwareFromVPP(ctx context.Context, host *fleet.Host, vppApp *fleet.VPPApp, appleDevice bool, opts fleet.HostSoftwareInstallOptions) (string, error) {
@@ -2411,6 +2479,9 @@ func (svc *Service) UninstallSoftwareTitle(ctx context.Context, hostID uint, sof
 				Message: "Couldn't uninstall software. Host isn't member of the labels defined for this software title.",
 			}
 		default:
+			if handled, err := svc.uninstallMicrosoftStoreApp(ctx, host, softwareTitleID, true); handled {
+				return err
+			}
 			return &fleet.BadRequestError{
 				Message: notAvailableMsg,
 				InternalErr: ctxerr.NewWithData(
@@ -2423,6 +2494,9 @@ func (svc *Service) UninstallSoftwareTitle(ctx context.Context, hostID uint, sof
 		installer, err = svc.ds.GetSoftwareInstallerMetadataByTeamAndTitleID(ctx, host.TeamID, softwareTitleID, false)
 		if err != nil {
 			if fleet.IsNotFound(err) {
+				if handled, err := svc.uninstallMicrosoftStoreApp(ctx, host, softwareTitleID, false); handled {
+					return err
+				}
 				return &fleet.BadRequestError{
 					Message: notAvailableMsg,
 					InternalErr: ctxerr.WrapWithData(
@@ -2494,6 +2568,66 @@ func (svc *Service) UninstallSoftwareTitle(ctx context.Context, hostID uint, sof
 		return err
 	}
 	return nil
+}
+
+// uninstallMicrosoftStoreApp queues an uninstall of the title's Microsoft Store app version when the title has one on
+// the host's fleet. It reports false when the title has no Microsoft Store version for the host.
+func (svc *Service) uninstallMicrosoftStoreApp(ctx context.Context, host *fleet.Host, softwareTitleID uint, fromMyDevicePage bool) (bool, error) {
+	if host.FleetPlatform() != string(fleet.WindowsPlatform) {
+		return false, nil
+	}
+	hostVersionByTitleID, err := svc.ds.ListHostAppStoreAppVersions(ctx, host)
+	if err != nil {
+		return true, ctxerr.Wrap(ctx, err, "listing App Store app versions for uninstall")
+	}
+	hostVersion, ok := hostVersionByTitleID[softwareTitleID]
+	if !ok {
+		return false, nil
+	}
+
+	errData := map[string]any{"host_id": host.ID, "fleet_id": host.TeamID, "title_id": softwareTitleID}
+	// Like packages, My device only uninstalls the self-service version in scope, while a role can uninstall a
+	// version the host is no longer in scope for.
+	var vppApp *fleet.VPPApp
+	if fromMyDevicePage {
+		vppApp, _, err = svc.resolveFirstAddedInScopeAppStoreApp(ctx, host, softwareTitleID, hostVersionByTitleID)
+		if err != nil {
+			return true, err
+		}
+		if vppApp == nil {
+			return true, &fleet.BadRequestError{
+				Message: "Couldn't uninstall software. Host isn't member of the labels defined for this software title.",
+			}
+		}
+	} else {
+		vppApp, err = svc.ds.GetVPPAppByTeamAndTitleID(ctx, host.TeamID, softwareTitleID, hostVersion.VPPAppTeamID)
+		if err != nil {
+			return true, ctxerr.Wrap(ctx, err, "get App Store app version for uninstall")
+		}
+	}
+	if vppApp.Platform != fleet.WindowsPlatform {
+		return false, nil
+	}
+	if fromMyDevicePage && !vppApp.SelfService {
+		return true, &fleet.BadRequestError{
+			Message:     "Couldn't uninstall software. Software title is not available through self-service",
+			InternalErr: ctxerr.NewWithData(ctx, "software title not available through self-service", errData),
+		}
+	}
+
+	pending, err := svc.ds.MapStoreAppTitlesPending(ctx, host.ID)
+	if err != nil {
+		return true, ctxerr.Wrap(ctx, err, "get pending Microsoft Store app installs")
+	}
+	if _, ok := pending[softwareTitleID]; ok {
+		return true, &fleet.BadRequestError{
+			Message:     "Couldn't uninstall software. Host has a pending install/uninstall request.",
+			InternalErr: ctxerr.NewWithData(ctx, "host already has a pending install/uninstall for this Microsoft Store app", errData),
+		}
+	}
+
+	err = svc.ds.InsertMicrosoftStoreAppUninstallRequest(ctx, uuid.NewString(), host.ID, vppApp.AppTeamID, fromMyDevicePage)
+	return true, ctxerr.Wrap(ctx, err, "inserting Microsoft Store app uninstall request")
 }
 
 func (svc *Service) insertSoftwareUninstallRequest(ctx context.Context, executionID string, host *fleet.Host,
@@ -4706,6 +4840,9 @@ func (svc *Service) selfServiceInstallSoftwareTitle(ctx context.Context, host *f
 	}
 
 	platform := host.FleetPlatform()
+	if vppApp.Platform == fleet.WindowsPlatform || platform == string(fleet.WindowsPlatform) {
+		return svc.installMicrosoftStoreApp(ctx, host, vppApp, true)
+	}
 	mobileAppleDevice := fleet.InstallableDevicePlatform(platform) == fleet.IOSPlatform || fleet.InstallableDevicePlatform(platform) == fleet.IPadOSPlatform
 
 	_, err = svc.installSoftwareFromVPP(ctx, host, vppApp, mobileAppleDevice || fleet.InstallableDevicePlatform(platform) == fleet.MacOSPlatform, fleet.HostSoftwareInstallOptions{

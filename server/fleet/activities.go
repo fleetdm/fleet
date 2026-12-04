@@ -1786,6 +1786,7 @@ type ActivityInstalledAppStoreApp struct {
 	SoftwareDisplayName     string  `json:"software_display_name"`
 	AppStoreID              string  `json:"app_store_id"`
 	CommandUUID             string  `json:"command_uuid"`
+	InstallUUID             string  `json:"install_uuid,omitempty"`
 	Status                  string  `json:"status,omitempty"`
 	SelfService             bool    `json:"self_service"`
 	PolicyID                *uint   `json:"policy_id"`
@@ -2111,6 +2112,44 @@ func (a ActivityTypeCanceledUninstallSoftware) HostIDs() []uint {
 	return []uint{a.HostID}
 }
 
+type ActivityUninstalledAppStoreApp struct {
+	HostID              uint   `json:"host_id"`
+	HostDisplayName     string `json:"host_display_name"`
+	SoftwareTitle       string `json:"software_title"`
+	SoftwareDisplayName string `json:"software_display_name"`
+	AppStoreID          string `json:"app_store_id"`
+	ExecutionID         string `json:"script_execution_id"`
+	SelfService         bool   `json:"self_service"`
+	Status              string `json:"status"`
+	HostPlatform        string `json:"host_platform"`
+	VersionName         string `json:"version_name,omitempty"`
+}
+
+func (a ActivityUninstalledAppStoreApp) ActivityName() string {
+	return "uninstalled_app_store_app"
+}
+
+func (a ActivityUninstalledAppStoreApp) HostIDs() []uint {
+	return []uint{a.HostID}
+}
+
+type ActivityCanceledUninstallAppStoreApp struct {
+	HostID              uint   `json:"host_id"`
+	HostDisplayName     string `json:"host_display_name"`
+	SoftwareTitle       string `json:"software_title"`
+	SoftwareDisplayName string `json:"software_display_name"`
+	SoftwareTitleID     uint   `json:"software_title_id"`
+	VersionName         string `json:"version_name,omitempty"`
+}
+
+func (a ActivityCanceledUninstallAppStoreApp) ActivityName() string {
+	return "canceled_uninstall_app_store_app"
+}
+
+func (a ActivityCanceledUninstallAppStoreApp) HostIDs() []uint {
+	return []uint{a.HostID}
+}
+
 type ActivityTypeCanceledInstallAppStoreApp struct {
 	HostID              uint   `json:"host_id"`
 	HostDisplayName     string `json:"host_display_name"`
@@ -2118,6 +2157,8 @@ type ActivityTypeCanceledInstallAppStoreApp struct {
 	SoftwareDisplayName string `json:"software_display_name"`
 	SoftwareTitleID     uint   `json:"software_title_id"`
 	FromSetupExperience bool   `json:"from_setup_experience"`
+	VersionName         string `json:"version_name,omitempty"`
+	HostPlatform        string `json:"host_platform"`
 }
 
 func (a ActivityTypeCanceledInstallAppStoreApp) HostIDs() []uint {
