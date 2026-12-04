@@ -174,7 +174,12 @@ func uninstallScriptForApp(app inputApp, cask *brewCask) string {
 		case len(artifact.Binary) > 0:
 			if len(artifact.Binary) == 2 {
 				target := artifact.Binary[1].Other.Target
-				if !strings.Contains(target, "$HOMEBREW_PREFIX") {
+				switch {
+				case strings.Contains(target, "$HOMEBREW_PREFIX"):
+				case strings.HasPrefix(target, "$APPDIR/"):
+					// Single quotes would stop $APPDIR from expanding, so rm got a literal path.
+					sb.RemoveFile(fmt.Sprintf(`"%s"`, escapeCaskPath(target)))
+				default:
 					sb.RemoveFile(shellSingleQuote(target))
 				}
 			}
