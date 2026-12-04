@@ -306,6 +306,23 @@ module.exports = {
         deliveryNotes: result.generatedProfile.deliveryNotes || '',
       });
       result.generatedProfile.deliveryNotes = _.compact([result.generatedProfile.deliveryNotes].concat(lifecycleNotes)).join(' ');
+
+      // Apple's schema says only that the device "erases or locks", so the model describes the failed-attempt limit
+      // as a lock.  Said whatever platforms the instructions name, since a profile reaches every Apple host it is
+      // scoped to, and first, since it is the one note that costs data.
+      let maxFailedAttempts;
+      if(profileType === 'ddm') {
+        let declaration = JSON.parse(result.generatedProfile.profile);
+        maxFailedAttempts = declaration.Type === 'com.apple.configuration.passcode.settings' && _.isPlainObject(declaration.Payload) ? declaration.Payload.MaximumFailedAttempts : undefined;
+      } else {
+        maxFailedAttempts = (String(result.generatedProfile.profile).match(/<key>maxFailedAttempts<\/key>\s*<integer>\s*(\d+)\s*<\/integer>/) || [])[1];
+      }
+      if(maxFailedAttempts !== undefined) {
+        result.generatedProfile.deliveryNotes = _.compact([
+          `iPhones and iPads erase all of their data after ${maxFailedAttempts} failed passcode attempts. Macs lock instead.`,
+          result.generatedProfile.deliveryNotes,
+        ]).join(' ');
+      }
     }
 
     if(profileType === 'csp') {

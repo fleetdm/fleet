@@ -686,6 +686,12 @@ ${COULD_NOT_GENERATE_SHAPE}`;
         `When the instructions say the devices are not supervised -- personal or BYOD devices, for one -- and every ${whatIsMarked} or key that does what was asked is marked \`supervised\` for their platform, it would do nothing on them: return the "couldNotGenerateProfile" shape and say it only works on supervised devices, rather than substituting a different setting.  In every other case, use a ${whatIsMarked} or key marked \`supervised\` as usual and write no note about it: one is added to "deliveryNotes" for you.`,
       ] : [];
     };
+    // Apple's description says only that the device "erases or locks", and the declaration schema leaves out even
+    // that, so the model calls the limit a lock.  Each profile type names only its own key, since a declaration
+    // that borrows a .mobileconfig key name sets nothing.
+    let failedAttemptLimitRule = (keyName)=>{
+      return `${keyName} erases all data on an iPhone or iPad once the limit is reached, and only a Mac locks.  Still set it when the instructions ask to lock people out after failed attempts, but never describe it as only a lock, wherever you describe what the profile does.  A note warning that iPhones and iPads are erased is added to "deliveryNotes" for you, so do not write one.`;
+    };
 
     let promptConfigByProfileType = {
 
@@ -812,6 +818,7 @@ ${COULD_NOT_GENERATE_SHAPE}`;
           'A key marked `[only <platforms>]` does nothing on any other platform.  When the request names a platform the key does not list, do not use the key.  When the request names no platform, use it as you would any other key: a device it does nothing on ignores it.',
           'A payload type or key marked deprecated still works, and one marked removed does nothing on that OS version and later.  Prefer a key that is neither.  When the only key for a setting is deprecated or removed, use it anyway and never decline because of it: a note about it is added to "deliveryNotes" for you, so do not write one.',
           ...appleSupervisionRules('payload type'),
+          failedAttemptLimitRule('maxFailedAttempts'),
 
 
         ],
@@ -853,6 +860,7 @@ This is the complete set.  A declaration type or key that does not appear here d
           // Availability.
           'A key marked `[only <platforms>]` does nothing on any other platform.  When the request names a platform the key does not list, do not use the key.  When the request names no platform, use it as you would any other key: a device it does nothing on ignores it.',
           ...appleSupervisionRules('declaration type'),
+          failedAttemptLimitRule('MaximumFailedAttempts'),
         ],
       },
 

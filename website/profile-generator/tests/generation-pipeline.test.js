@@ -715,6 +715,49 @@ describe('configuration profile generation pipeline', function() {
 
   });
 
+  describe('warns that a failed-attempt limit erases iPhones and iPads', function() {
+
+    let passcodeDeclaration = (payload)=>{
+      return JSON.stringify({ Type: 'com.apple.configuration.passcode.settings', Identifier: 'com.example.passcode', Payload: payload });
+    };
+    let passcodeSettings = (settings)=>{
+      return { profileFilename: 'passcode.mobileconfig', profileDisplayName: 'Passcode', deliveryNotes: '', payloads: [{ payloadType: 'com.apple.mobiledevice.passwordpolicy', settings }] };
+    };
+    let warning = /^iPhones and iPads erase all of their data after 10 failed passcode attempts\. Macs lock instead\./;
+
+    it('in a declaration, before the model\'s own note, whatever platforms the instructions name', async function() {
+      generationOutcomes = [Object.assign(responseWith(passcodeDeclaration({ MinimumLength: 6, MaximumFailedAttempts: 10 })), { deliveryNotes: 'Devices lock out after 10 incorrect attempts.' })];
+      let result = await generate('ddm', true, 'Require a passcode on our Macs, and lock people out after 10 wrong tries');
+      assert.match(result.generatedProfile.deliveryNotes, warning);
+      assert.match(result.generatedProfile.deliveryNotes, /Macs lock instead\. Devices lock out after 10 incorrect attempts\./);
+    });
+
+    it('in a .mobileconfig', async function() {
+      generationOutcomes = [passcodeSettings({ minLength: 6, maxFailedAttempts: 10 })];
+      let result = await generate('mobileconfig', true, 'Require a passcode and lock people out after 10 wrong tries');
+      assert.strictEqual(result.couldNotGenerateProfile, false, result.reasonWhyAProfileCouldNotBeGenerated);
+      assert.match(result.generatedProfile.deliveryNotes, warning);
+    });
+
+    it('and tells the model so, naming only the key of the profile type it is writing', async function() {
+      let instructions = 'Lock people out after 10 wrong tries';
+      let declaration = await sails.helpers.getConfigurationProfileGeneratorConfiguration.with({ profileType: 'ddm', naturalLanguageInstructions: instructions, forFleet: true });
+      let mobileconfig = await sails.helpers.getConfigurationProfileGeneratorConfiguration.with({ profileType: 'mobileconfig', naturalLanguageInstructions: instructions, applePayloadTypes: ['com.apple.mobiledevice.passwordpolicy'], forFleet: true });
+      assert.match(declaration.systemPrompt, /MaximumFailedAttempts erases all data on an iPhone or iPad/);
+      assert.doesNotMatch(declaration.systemPrompt, /maxFailedAttempts/);
+      assert.match(mobileconfig.systemPrompt, /maxFailedAttempts erases all data on an iPhone or iPad/);
+    });
+
+    it('but not for a passcode policy without one', async function() {
+      generationOutcomes = [responseWith(passcodeDeclaration({ MinimumLength: 6 })), passcodeSettings({ minLength: 6 })];
+      for (let result of [await generate('ddm', true, 'Require a passcode'), await generate('mobileconfig', true, 'Require a passcode')]) {
+        assert.strictEqual(result.couldNotGenerateProfile, false, result.reasonWhyAProfileCouldNotBeGenerated);
+        assert.doesNotMatch(result.generatedProfile.deliveryNotes, /erase/);
+      }
+    });
+
+  });
+
   describe('retries a failed generation once', function() {
 
     for (let statusCode of [429, 529, 500]) {
