@@ -8963,7 +8963,7 @@ func testInstallStatusIgnoresInstallsMadeInAnotherFleet(t *testing.T, ds *Datast
 	// put all 6 hosts in a label and list the label's hosts with the package installed in fleet A
 	label, err := ds.NewLabel(ctx, &fleet.Label{Name: "moved-hosts-label", Query: "select 1"})
 	require.NoError(t, err)
-	_, _, err = ds.UpdateLabelMembershipByHostIDs(ctx, *label, []uint{
+	_, _, err = ds.SaveLabel(ctx, label, []uint{
 		installedAndStays.ID, installedThenMovedToB.ID, installedThenMovedToUnassigned.ID,
 		queuedAndStays.ID, queuedThenMovedToB.ID, queuedThenMovedToUnassigned.ID,
 	}, adminFilter)

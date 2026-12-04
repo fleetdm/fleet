@@ -682,7 +682,7 @@ func testVPPInstallStatusOfMovedHosts(t *testing.T, ds *Datastore) {
 	// put all 6 hosts in a label and list the label's hosts with the app installed in fleet A
 	label, err := ds.NewLabel(ctx, &fleet.Label{Name: "moved-hosts-vpp-label", Query: "select 1"})
 	require.NoError(t, err)
-	_, _, err = ds.UpdateLabelMembershipByHostIDs(ctx, *label, []uint{
+	_, _, err = ds.SaveLabel(ctx, label, []uint{
 		installedAndStays.ID, installedThenMovedToB.ID, installedThenMovedToUnassigned.ID,
 		queuedAndStays.ID, queuedThenMovedToB.ID, queuedThenMovedToUnassigned.ID,
 	}, adminFilter)
