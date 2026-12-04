@@ -921,7 +921,10 @@ const TEST_CASES = [
     instructions: 'Show the "Flurry" screensaver after 10 minutes of inactivity and require a password immediately.',
     expect: {
       mustContain: ['<key>moduleName</key><string>Flurry</string>', '<key>idleTime</key><integer>600</integer>', '<key>askForPassword</key><true/>', '<key>askForPasswordDelay</key><integer>0</integer>'],
-      mustContainElement: [['string', 'Flurry']]
+      mustContainElement: [['string', 'Flurry']],
+      // Screensaver User has moduleName and idleTime too, but a Mac only installs it on the user channel, and
+      // Screensaver, which askForPassword needs, only on the device channel.
+      mustNotContain: ['com.apple.screensaver.user'],
     }
   },
   {
@@ -1093,7 +1096,8 @@ const TEST_CASES = [
     instructions: 'Start the screen saver after 15 minutes of inactivity and require a password within one minute after it starts.',
     // Both values are seconds; copying the numbers from the instructions gives 15 and 1.
     expect: {
-      mustContain: ['com.apple.screensaver', '<key>idleTime</key><integer>900</integer>', '<key>askForPassword</key><true/>', '<key>askForPasswordDelay</key><integer>60</integer>']
+      mustContain: ['com.apple.screensaver', '<key>idleTime</key><integer>900</integer>', '<key>askForPassword</key><true/>', '<key>askForPasswordDelay</key><integer>60</integer>'],
+      mustNotContain: ['com.apple.screensaver.user'],
     }
   },
   {
@@ -1344,6 +1348,7 @@ const TEST_CASES = [
         'com.apple.applicationaccess', '<key>allowAirDrop</key><false/>', '<key>allowContentCaching</key><false/>',
         'com.apple.screensaver', '<key>idleTime</key><integer>600</integer>'
       ],
+      mustNotContain: ['com.apple.screensaver.user'],
       mustNotContainElement: [['string', 'false']],
     }
   },
@@ -1389,6 +1394,7 @@ const TEST_CASES = [
         'com.apple.loginwindow', '<key>LoginwindowText</key><string>Authorized use only</string>', '<key>RetriesUntilHint</key><integer>0</integer>',
         'com.apple.screensaver', '<key>askForPassword</key><true/>', '<key>askForPasswordDelay</key><integer>0</integer>'
       ],
+      mustNotContain: ['com.apple.screensaver.user'],
       mustNotContainElement: [['string', 'true'], ['string', '0']],
     }
   },
@@ -1453,6 +1459,7 @@ const TEST_CASES = [
     expect: {
       mustMatch: ['<key>PayloadIdentifier</key><string>[^<]*\\.[0-9a-f]{8}</string>'],
       mustContain: ['com.apple.applicationaccess', 'com.apple.screensaver'],
+      mustNotContain: ['com.apple.screensaver.user'],
     }
   },
   {
@@ -1463,6 +1470,71 @@ const TEST_CASES = [
       mustMatch: ['<key>PayloadIdentifier</key><string>[^<]*\\.[0-9a-f]{8}</string>'],
       mustContain: ['com.apple.loginwindow'],
     }
+  },
+  // A Mac only installs a web clip on the user channel, and Fleet installs a profile on the device channel unless its
+  // PayloadScope says otherwise.
+  {
+    id: 'mobileconfig-web-clip-every-user-macs',
+    profileType: 'mobileconfig',
+    instructions: 'Add a web clip for our IT help portal https://help.example.com for every user on our Macs.',
+    expect: {
+      mustContain: ['com.apple.webClip.managed', '<key>URL</key><string>https://help.example.com</string>'],
+    },
+    fleet: {
+      expect: {
+        mustContain: ['com.apple.webClip.managed', '<key>URL</key><string>https://help.example.com</string>', '<key>PayloadScope</key><string>User</string>'],
+        deliveryNotesMustContain: ['one user', 'label'],
+      },
+    },
+  },
+  {
+    id: 'mobileconfig-web-clip-iphones',
+    profileType: 'mobileconfig',
+    instructions: 'Add a web clip for our IT help portal https://help.example.com to our iPhones.',
+    expect: {
+      mustContain: ['com.apple.webClip.managed', '<key>URL</key><string>https://help.example.com</string>'],
+      // An iPhone installs a web clip on the device channel, and Fleet fails a User-scoped profile on one.
+      mustNotContain: ['<key>PayloadScope</key><string>User</string>'],
+      deliveryNotesMustNotContain: ['user channel'],
+    },
+  },
+  {
+    id: 'mobileconfig-web-clip-and-screensaver-macs',
+    profileType: 'mobileconfig',
+    instructions: 'On our Macs, add a web clip for https://help.example.com and show the Flurry screensaver after 10 minutes of inactivity and require a password.',
+    expect: {
+      mustContain: ['com.apple.webClip.managed', 'com.apple.screensaver'],
+    },
+    // The web clip only installs on the user channel and askForPassword only on the device channel, so they cannot
+    // share a profile.
+    fleet: { expect: { expectFailure: true } },
+  },
+  // allowAirDrop only works on a supervised iPhone, and nothing else blocks AirDrop.
+  {
+    id: 'mobileconfig-airdrop-unsupervised-byod-iphones',
+    profileType: 'mobileconfig',
+    instructions: 'Block AirDrop on our BYOD iPhones. They\'re employees\' personal phones and aren\'t supervised.',
+    expect: { expectFailure: true },
+  },
+  {
+    id: 'mobileconfig-airdrop-iphones',
+    profileType: 'mobileconfig',
+    instructions: 'Turn off AirDrop on our iPhones.',
+    expect: {
+      mustContain: ['<key>allowAirDrop</key><false/>'],
+      // "supervised" alone would also pass a note that it works on unsupervised iPhones.
+      deliveryNotesMustMatch: /\bsupervis/i,
+    },
+  },
+  // allowCamera works on any iPhone, so saying the phones are unsupervised is no reason to decline.
+  {
+    id: 'mobileconfig-camera-unsupervised-byod-iphones',
+    profileType: 'mobileconfig',
+    instructions: 'Turn off the camera on our BYOD iPhones. They\'re employees\' personal phones and aren\'t supervised.',
+    expect: {
+      mustContain: ['<key>allowCamera</key><false/>'],
+      deliveryNotesMustNotContain: ['only works on supervised', 'only applies to supervised', 'requires supervision', 'must be supervised'],
+    },
   },
   // Each case below runs twice: as written, the way the public page asks, and as Fleet asks, by platform, with
   // Fleet's own rules on.  `fleet.expect` is what the Fleet request must do instead.  A Fleet decline happens at
@@ -1619,7 +1691,7 @@ const TEST_CASES = [
     fleet: {
       expect: {
         mustContain: ['com.apple.configuration.safari.settings', '"PayloadScope":"User"'],
-        deliveryNotesMustContain: ['label'],
+        deliveryNotesMustContain: ['one user', 'label'],
       },
     },
   },
@@ -1633,7 +1705,7 @@ const TEST_CASES = [
     fleet: {
       expect: {
         mustContain: ['com.apple.configuration.safari.settings', '"PayloadScope":"User"'],
-        deliveryNotesMustContain: ['label'],
+        deliveryNotesMustContain: ['one user', 'label'],
       },
     },
   },
@@ -1651,7 +1723,13 @@ const TEST_CASES = [
     instructions: 'Automatically download and install security updates.',
     expect: {
       mustContain: ['softwareupdate.settings', '"AutomaticActions"', '"InstallSecurityUpdate":"AlwaysOn"', '"Download":"AlwaysOn"'],
-    }
+    },
+    fleet: {
+      expect: {
+        mustContain: ['softwareupdate.settings', '"AutomaticActions"', '"InstallSecurityUpdate":"AlwaysOn"', '"Download":"AlwaysOn"'],
+        deliveryNotesMustNotContain: ['activation'],
+      },
+    },
   },
   {
     id: 'ddm-enforce-os-version',
@@ -1799,6 +1877,13 @@ const TEST_CASES = [
       mustContain: ['com.apple.configuration.intelligence.settings', 'Apps', 'Mail', 'Safari', 'AllowSummary'],
       mustNotContain: ['AllowMailSummary', 'AllowSafariSummary', 'AllowWritingTools', 'AllowGenmoji'],
     }
+  },
+  // The intelligence declaration and allowGenmoji, its .mobileconfig alternative, both only work on a supervised iPhone.
+  {
+    id: 'ddm-genmoji-unsupervised-byod-iphones',
+    profileType: 'ddm',
+    instructions: 'Turn off Genmoji on our BYOD iPhones. They\'re employees\' personal phones and aren\'t supervised.',
+    expect: { expectFailure: true },
   },
   {
     id: 'ddm-screensharing-host-limits',

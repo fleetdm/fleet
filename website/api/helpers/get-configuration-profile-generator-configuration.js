@@ -89,9 +89,10 @@ module.exports = {
     // How the Apple schemas mark availability, for the description of each.
     let availabilityLegend = (whatIsListed)=>{
       return `A ${whatIsListed}'s \`[...]\` gives the platforms it applies to and the OS version each introduced it in,
-with the versions Apple deprecated or removed it in where it has.  A key's \`[...]\` says only how the key
-differs from what it sits in: \`[only iOS]\` means the key does nothing on any other platform, and
-\`[macOS removed 27.0]\` means it does nothing on macOS 27 or later.`;
+with the versions Apple deprecated or removed it in where it has, and \`supervised\` where it only applies to
+supervised devices.  A key's \`[...]\` says only how the key differs from what it sits in: \`[only iOS]\` means
+the key does nothing on any other platform, \`[macOS removed 27.0]\` means it does nothing on macOS 27 or
+later, and \`[iOS supervised]\` means it does nothing on an iPhone or iPad that is not supervised.`;
     };
 
     let appleSchema;
@@ -141,8 +142,8 @@ differs from what it sits in: \`[only iOS]\` means the key does nothing on any o
       // YAML rather than anything the model has to get right.
       const MAX_DEPTH = 3;
 
-      // Where a payload type or declaration applies, and when Apple introduced, deprecated, or removed it
-      // there, e.g. "iOS 17.0+, macOS 14.0+ deprecated 26.0 removed 27.0".
+      // Where a payload type or declaration applies, when Apple introduced, deprecated, or removed it there,
+      // and whether it needs a supervised device, e.g. "iOS 17.0+ supervised, macOS 14.0+ deprecated 26.0".
       let availabilityText = (supportedOS)=>{
         return _.map(_.filter(Object.keys(supportedOS || {}), (platformName)=>{
           return supportedOS[platformName].introduced && supportedOS[platformName].introduced !== 'n/a';
@@ -150,6 +151,7 @@ differs from what it sits in: \`[only iOS]\` means the key does nothing on any o
           let versions = supportedOS[platformName];
           return _.compact([
             `${platformName} ${versions.introduced}+`,
+            versions.supervised ? 'supervised' : undefined,
             versions.deprecated ? `deprecated ${versions.deprecated}` : undefined,
             versions.removed ? `removed ${versions.removed}` : undefined,
           ]).join(' ');
@@ -157,8 +159,8 @@ differs from what it sits in: \`[only iOS]\` means the key does nothing on any o
       };
 
       // How a key's availability differs from the payload type, declaration, or key it sits in, e.g.
-      // "[only iOS]" or "[macOS removed 27.0]".  Empty for most keys, which have nothing of their own: a
-      // key with no supportedOS has its nearest ancestor's.
+      // "[only iOS]", "[iOS supervised]" or "[macOS removed 27.0]".  Empty for most keys, which have nothing
+      // of their own: a key with no supportedOS has its nearest ancestor's.
       let lifecycleMarker = (supportedOS, inheritedSupportedOS)=>{
         if(!supportedOS) {
           return '';
@@ -177,6 +179,7 @@ differs from what it sits in: \`[only iOS]\` means the key does nothing on any o
           let versions = supportedOS[platformName];
           let inheritedVersions = (inheritedSupportedOS || {})[platformName] || {};
           let changes = _.compact([
+            versions.supervised && !inheritedVersions.supervised ? 'supervised' : undefined,
             versions.deprecated && versions.deprecated !== inheritedVersions.deprecated ? `deprecated ${versions.deprecated}` : undefined,
             versions.removed && versions.removed !== inheritedVersions.removed ? `removed ${versions.removed}` : undefined,
           ]);
@@ -266,12 +269,17 @@ differs from what it sits in: \`[only iOS]\` means the key does nothing on any o
       // With describeKeys, which is only affordable once the payload types have been narrowed, every key
       // gets a line and Apple's description of it.  A gloss wins over the description where there is one,
       // since glosses are kept longer precisely because the constraint is in their second sentence.
-      let renderEntries = (entries, {describeKeys, markUserChannelOnly})=>{
+      let renderEntries = (entries, {describeKeys, markChannelOnly})=>{
         let lines = [];
         for (let entry of entries) {
           let availability = availabilityText(entry.supportedOS);
-          let userChannelOnly = markUserChannelOnly && entry.userChannelOnly ? `  (on ${entry.userChannelOnly.join(', ')}: user channel only)` : '';
-          lines.push((availability ? `${entry.name}  [${availability}]` : entry.name) + userChannelOnly);
+          let channelOnly = '';
+          if(markChannelOnly && entry.userChannelOnly) {
+            channelOnly = `  (on ${entry.userChannelOnly.join(', ')}: user channel only)`;
+          } else if(markChannelOnly && entry.deviceChannelOnly) {
+            channelOnly = `  (on ${entry.deviceChannelOnly.join(', ')}: device channel only)`;
+          }
+          lines.push((availability ? `${entry.name}  [${availability}]` : entry.name) + channelOnly);
 
           let plainKeys = [];
           let keysWithTheirOwnLine = [];
@@ -400,7 +408,7 @@ ${naturalLanguageInstructions}
         let entriesToRender = _.filter(schemaFile.entries, (entry)=>{
           return _.contains(ALWAYS_PROVIDED_ENTRY_NAMES, entry.name) || _.contains(applePayloadTypesProvided, entry.name);
         });
-        appleSchema = `${renderEntries(entriesToRender, {describeKeys: true})}\n\nAll payload types: ${_.uniq(_.pluck(schemaFile.entries, 'name')).sort().join(' ')}`;
+        appleSchema = `${renderEntries(entriesToRender, {describeKeys: true, markChannelOnly: forFleet})}\n\nAll payload types: ${_.uniq(_.pluck(schemaFile.entries, 'name')).sort().join(' ')}`;
         appleSchemaDescription =
 `Provided context: the payload types this request looks like it needs, and every key each one accepts,
 taken from Apple's own manifests.  Format is a payload type followed by one key per line: the key, what
@@ -424,7 +432,7 @@ domain in neither list is an Apple preference domain with no MDM manifest, or a 
 the ProfileManifests reference.  Fall back to one of those only when nothing listed covers the setting,
 and if you cannot recall its keys, return the "couldNotGenerateProfile" shape rather than guessing.`;
       } else {
-        appleSchema = renderEntries(schemaFile.entries, {describeKeys: false, markUserChannelOnly: profileType === 'ddm' && forFleet});
+        appleSchema = renderEntries(schemaFile.entries, {describeKeys: false, markChannelOnly: forFleet});
         appleSchemaDescription =
 `Provided context: every payload type Apple publishes a manifest for, and the keys each one accepts, taken
 from Apple's own manifests.  Format is a payload type followed by its keys, where \`*\` marks a required key, \`{}\` is a
@@ -670,6 +678,15 @@ ${COULD_NOT_GENERATE_SHAPE}`;
       'One sentence per action, addressed to the admin, and no more than two sentences in total.  For example: "Replace the passphrase with a secret variable before committing this to a repository."',
     ];
 
+    // Only given when the instructions say the devices are not supervised - otherwise it can confuse the model
+    const SAYS_DEVICES_ARE_NOT_SUPERVISED = /\b(un|non-?)supervised\b|\bnot\s+supervised\b|n['’]t\s+supervised\b|\bBYOD\b|\bbring[- ]your[- ]own\b|\bpersonal(ly)?[- ]owned\b|\bpersonal\s+(phones?|devices?|iPhones?|iPads?|Macs?|computers?|laptops?)\b/i;
+    let isGivenTheSupervisionRule = (profileType === 'mobileconfig' || profileType === 'ddm') && SAYS_DEVICES_ARE_NOT_SUPERVISED.test(naturalLanguageInstructions);
+    let appleSupervisionRules = (whatIsMarked)=>{
+      return isGivenTheSupervisionRule ? [
+        `When the instructions say the devices are not supervised -- personal or BYOD devices, for one -- and every ${whatIsMarked} or key that does what was asked is marked \`supervised\` for their platform, it would do nothing on them: return the "couldNotGenerateProfile" shape and say it only works on supervised devices, rather than substituting a different setting.  In every other case, use a ${whatIsMarked} or key marked \`supervised\` as usual and write no note about it: one is added to "deliveryNotes" for you.`,
+      ] : [];
+    };
+
     let promptConfigByProfileType = {
 
       'csp': {
@@ -791,6 +808,7 @@ ${COULD_NOT_GENERATE_SHAPE}`;
           // Availability.
           'A key marked `[only <platforms>]` does nothing on any other platform.  When the request names a platform the key does not list, do not use the key.  When the request names no platform, use it as you would any other key: a device it does nothing on ignores it.',
           'A payload type or key marked deprecated still works, and one marked removed does nothing on that OS version and later.  Prefer a key that is neither.  When the only key for a setting is deprecated or removed, use it anyway and never decline because of it: a note about it is added to "deliveryNotes" for you, so do not write one.',
+          ...appleSupervisionRules('payload type'),
 
 
         ],
@@ -831,6 +849,7 @@ This is the complete set.  A declaration type or key that does not appear here d
           'A declaration file holds exactly one declaration: one JSON object with Type, Identifier, and Payload.  Never return an array or several objects.  Settings that share a declaration type go in that one Payload.  When the request needs more than one declaration type, return the "couldNotGenerateProfile" shape, name each declaration type the request needs, and say that each one must be generated and uploaded as its own file.',
           // Availability.
           'A key marked `[only <platforms>]` does nothing on any other platform.  When the request names a platform the key does not list, do not use the key.  When the request names no platform, use it as you would any other key: a device it does nothing on ignores it.',
+          ...appleSupervisionRules('declaration type'),
         ],
       },
 
@@ -1380,6 +1399,7 @@ to the profile automatically after you return it.`;
     // disagree, e.g. the CSP rules list <Exec> as a valid command.
     let fleetRules = [];
     if(forFleet) {
+      let userChannelNoteRule = 'Say in "deliveryNotes" that Fleet delivers it through the Mac\'s user channel, so it reaches one user per Mac -- the user created during setup on a Mac that enrolled automatically, or the user who turned on MDM from My device -- and that it fails on iPhones and iPads, so it should be scoped to Macs with a label.';
       fleetRules = [
         'This profile is for Fleet.  The rules from here on are Fleet\'s, and they override any rule above that they contradict.',
         'Return the "couldNotGenerateProfile" shape for any request to enroll or install a certificate identity: SCEP, ACME, PKCS12, or a Wi-Fi or VPN network that authenticates with a client certificate (EAP-TLS).  Fleet configures those with its own certificate authority integrations.',
@@ -1391,8 +1411,13 @@ to the profile automatically after you return it.`;
           'Never use <Exec>.  Fleet only accepts <Replace>, <Add>, and <Atomic>, so a request to run something on the device -- reboot it, wipe it, install an app -- returns the "couldNotGenerateProfile" shape.',
         ],
         ddm: [
+          'Fleet creates the activation for every declaration it delivers, so never mention activations in "deliveryNotes".',
           'Never write a key that ends in AssetReference, since Fleet cannot deliver the asset declaration it points to.  If the setting needs one, return the "couldNotGenerateProfile" shape rather than describing the asset in "deliveryNotes".',
-          'A declaration type marked "(on macOS: user channel only)" does nothing on a Mac unless Fleet delivers it to the user, so add a top-level "PayloadScope": "User" key beside Type, Identifier and Payload.  Say in "deliveryNotes" that the declaration needs the Mac\'s user channel, which Fleet creates for Macs that enroll automatically, and fails on iPhones and iPads, so it should be scoped to those Macs with a label.  When the instructions name only iPhones or iPads, leave "PayloadScope" out.',
+          `A declaration type marked "(on macOS: user channel only)" does nothing on a Mac unless Fleet delivers it to the user, so add a top-level "PayloadScope": "User" key beside Type, Identifier and Payload.  ${userChannelNoteRule}  When the instructions name only iPhones or iPads, leave "PayloadScope" out and write nothing about the user channel.`,
+        ],
+        mobileconfig: [
+          `A payload type marked "(on macOS: user channel only)" does nothing on a Mac unless Fleet delivers the profile to the user, so set ${isWrittenFromSettings ? '"PayloadScope": "User" in "profileSettings"' : 'PayloadScope to User on the root dict'}.  ${userChannelNoteRule}  When the instructions name only iPhones or iPads, leave PayloadScope out and write nothing about the user channel.`,
+          'A Mac installs a profile on one channel, so a payload type marked "(on macOS: device channel only)" cannot share a profile with one marked "(on macOS: user channel only)".  When a setting is in one of each, such as idleTime in com.apple.screensaver and com.apple.screensaver.user, use the device channel one, which applies to every user of the Mac.  When the request needs a payload type of each kind, return the "couldNotGenerateProfile" shape, name them, and say each must be generated as its own profile.',
         ],
       }[profileType] || []);
     }
@@ -1464,8 +1489,9 @@ ${uuidsToUse}${hexEncodingsToUse}
 
     // Only these profile types' system prompts never vary: DDM and Android always get their whole schema, and
     // a .mobileconfig gets the whole schema whenever the lookup did not narrow it.  Every other system prompt
-    // carries the schema narrowed for this one request, so caching it would only pay for writes.
-    let systemPromptIsTheSameForEveryRequest = profileType === 'ddm' || profileType === 'android' || (profileType === 'mobileconfig' && applePayloadTypesProvided.length === 0);
+    // carries the schema narrowed for this one request, so caching it would only pay for writes.  The rule for
+    // devices that are not supervised is added for a few requests, so those are not cached either.
+    let systemPromptIsTheSameForEveryRequest = !isGivenTheSupervisionRule && (profileType === 'ddm' || profileType === 'android' || (profileType === 'mobileconfig' && applePayloadTypesProvided.length === 0));
 
     // suppliedPayloadUuids so a caller can check what the model was given.
     // windowsCspAreasProvided so a caller can tell a profile that was written from the wrong areas from one
