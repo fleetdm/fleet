@@ -6,6 +6,11 @@ description: |-
   The OpenSSH server's effective configuration, as printed by `sshd -G`. Returns one row per setting.
 
   `/etc/ssh/sshd_config` leaves most settings at their compiled-in defaults, pulls in drop-in files with `Include`, and can override settings per connection with `Match` blocks. `sshd -G` resolves all of that and prints the value sshd will actually use for every setting, so settings like `PermitRootLogin` and `PasswordAuthentication` can be checked without parsing config files.
+
+  Fleet has two tables for the OpenSSH server's configuration:
+
+  - `fleetd_sshd_config`, included in fleetd, returns the configuration sshd actually uses. It includes compiled-in defaults and `Include`d files, and can evaluate `Match` blocks for a given connection. Use it to check what sshd enforces, for example in policies based on a security baseline. It requires sshd to be installed.
+  - [`sshd_config`](https://fleetdm.com/tables/sshd_config), built into osquery 5.25.0 and later, returns the lines of one configuration file as written. You must pass the file in `path`. It doesn't follow `Include`, evaluate `Match` blocks, or return defaults, and it doesn't need sshd to be installed. Use it to see what a specific file contains, for example to find which file sets a value.
 evented: false
 columns:
   - name: keyword
