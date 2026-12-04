@@ -315,6 +315,26 @@ module.exports = {
         tenantNote = `These Windows Hello for Business settings apply only to devices joined to the Microsoft Entra tenant ${passportForWorkTenantIds.join(' or ')}, so scope this profile to those devices.`;
       }
       result.generatedProfile.deliveryNotes = _.compact([result.generatedProfile.deliveryNotes, passwordPolicyNote, tenantNote]).join(' ');
+
+      // Microsoft documents that the wallpaper lock only holds once an image is set too, and a request to lock
+      // the wallpaper rarely names one, so the lock is generated alone and the admin is told what it still needs.
+      let commandItems = String(result.generatedProfile.profile).match(/<Item>[\s\S]*?<\/Item>/g) || [];
+      let setsNode = (locUriPattern, dataPattern)=>{
+        return _.any(commandItems, (item)=>{
+          let locUri = ((item.match(/<LocURI>\s*([\s\S]*?)\s*<\/LocURI>/) || [])[1] || '');
+          let data = ((item.match(/<Data>([\s\S]*?)<\/Data>/) || [])[1] || '').replace(/^\s*<!\[CDATA\[([\s\S]*)\]\]>\s*$/, '$1');
+          return locUriPattern.test(locUri) && dataPattern.test(data);
+        });
+      };
+      let locksWallpaperWithoutAnImage = setsNode(/\/Policy\/Config\/ADMX_ControlPanelDisplay\/CPL_Personalization_NoDesktopBackgroundUI$/i, /<enabled\s*\/>/i) &&
+        !setsNode(/\/Policy\/Config\/ADMX_Desktop\/Wallpaper$/i, /<enabled\s*\/>/i) &&
+        !setsNode(/\/Personalization\/DesktopImageUrl$/i, /\S/);
+      if(locksWallpaperWithoutAnImage) {
+        result.generatedProfile.deliveryNotes = _.compact([
+          result.generatedProfile.deliveryNotes,
+          'Users can still change the wallpaper until an image is set too: enable ADMX_Desktop/Wallpaper with the path of a .bmp or .jpg already on each host, or, on Windows Enterprise and Education, set Personalization/DesktopImageUrl to an https URL.',
+        ]).join(' ');
+      }
     }
 
     return result;
