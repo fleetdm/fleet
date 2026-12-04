@@ -77,12 +77,17 @@ failed_total=0
 for ((start = 0; start < total; start += batch_size)); do
   command_uuid=$(new_uuid)
   command_b64=$(install_command "$command_uuid" | base64 | tr -d '\n')
+  echo "Sending the fleetd install command (command UUID $command_uuid)."
   # Send the body on stdin so a large host list doesn't hit the argument size limit.
-  result=$(jq -c --arg cmd "$command_b64" --argjson start "$start" --argjson size "$batch_size" \
+  if ! result=$(jq -c --arg cmd "$command_b64" --argjson start "$start" --argjson size "$batch_size" \
     '{command: $cmd, host_uuids: [.[$start:$start + $size][].uuid]}' <<<"$targets" |
     api -X POST -H "Content-Type: application/json" --data-binary @- \
-      "$FLEET_URL/api/v1/fleet/commands/run")
-  echo "Sent the fleetd install command (command UUID $command_uuid)."
+      "$FLEET_URL/api/v1/fleet/commands/run"); then
+    # Fleet returns an error when every push fails, but the command is still queued.
+    echo "The request failed, but Fleet might have queued the command anyway. Check with" \
+      "'fleetctl get mdm-command-results --id=$command_uuid' before you run this script again." >&2
+    exit 1
+  fi
   # Fleet returns success when push delivery fails for only some hosts. The command stays
   # queued for those hosts, so don't resend it. They get it at their next MDM check-in.
   failed=$(jq -c '.failed_uuids // []' <<<"$result")
