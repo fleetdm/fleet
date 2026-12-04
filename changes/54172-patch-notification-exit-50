@@ -1,0 +1,1 @@
+- Fixed a bug where a patch notification 5 minute reminder could reset back to 1 hour if another notification was displayed.
