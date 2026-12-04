@@ -63,11 +63,24 @@ policy surface, and read the diff before committing.`,
       './Device/Vendor/MSFT/BitLocker/EncryptionMethodByDriveType': 'EncryptionMethodWithXts_Name',
     };
 
+    // Where Microsoft's .adml gives an element another's label, the right one: the generator reads a label as
+    // what its element is for.  App-V's file and registry exclusions have each other's.
+    let ADMX_ELEMENT_LABELS_MICROSOFT_SWAPPED = {
+      './Device/Vendor/MSFT/Policy/Config/AppVirtualization/AllowRoamingFileExclusions': {'Integration_Roaming_File_Exclusions_Prompt': 'Roaming File Exclusions'},
+      './Device/Vendor/MSFT/Policy/Config/AppVirtualization/AllowRoamingRegistryExclusions': {'Integration_Roaming_Registry_Exclusions_Prompt': 'Roaming Registry Exclusions'},
+    };
+
+    // Elements a template leaves optional that the CSP still requires: the BitLocker page says an enabled
+    // fragment without all three fails with a 500.
+    let ADMX_ELEMENTS_THE_CSP_REQUIRES = {
+      './Device/Vendor/MSFT/BitLocker/SystemDrivesRecoveryMessage': ['PrebootRecoveryInfoDropDown_Name', 'RecoveryMessage_Input', 'RecoveryUrl_Input'],
+    };
+
     // Every node the profile generator's own test cases depend on, plus one from each shape of DDF page
     // (TenantLockdown's has no MgmtTree wrapper, WiFi's has dynamic nodes in both scopes), plus three retired
-    // Policy nodes, plus ADMX-backed policies with and without <data> elements.  These are the assertions that were failing before this file existed, so if the parser
-    // stops finding any of them it has regressed in exactly the way that matters, whatever the total node
-    // count says.
+    // Policy nodes, plus ADMX-backed policies with and without <data> elements.  These are the assertions that
+    // were failing before this file existed, so if the parser stops finding any of them it has regressed in
+    // exactly the way that matters, whatever the total node count says.
     let NODES_THAT_MUST_PARSE = {
       './Device/Vendor/MSFT/Policy/Config/DeviceLock/DevicePasswordEnabled': {format: 'int'},
       './Device/Vendor/MSFT/Policy/Config/DeviceLock/MinDevicePasswordLength': {format: 'int'},
@@ -319,7 +332,7 @@ policy surface, and read the diff before committing.`,
               continue;
             }
             let inner = control[3] || '';
-            let label = (inner.match(/<label>([\s\S]*?)<\/label>/) || [])[1] || inner.replace(/<[^>]+>[\s\S]*?<\/[^>]+>/g, '').replace(/<[^>]+>/g, '');
+            let label = (inner.match(/<label\b[^>]*>([\s\S]*?)<\/label>/) || [])[1] || inner.replace(/<[^>]+>[\s\S]*?<\/[^>]+>/g, ' ').replace(/<[^>]+>/g, ' ');
             labels[refId] = decodeEntities(label).replace(/\s+/g, ' ').trim();
           }
           labelsByPresentationId[match[1]] = labels;
@@ -355,12 +368,17 @@ policy surface, and read the diff before committing.`,
             }
             if(element.type === 'list') {
               element.explicitValue = elementAttributes.explicitValue === 'true' || undefined;
+              // The MDM writes whatever names it is sent, so the generator has to send the ones Group Policy
+              // would: without a valuePrefix, that is each entry's own value rather than 1, 2, 3.
+              element.namedByValue = (!element.explicitValue && elementAttributes.valuePrefix === undefined) || undefined;
             }
             if(element.type === 'enum') {
               element.items = [];
               let itemRegExp = /<item\b((?:[^>"]|"[^"]*")*?)>([\s\S]*?)<\/item>/g;
               let itemMatch;
-              while ((itemMatch = itemRegExp.exec(elementMatch[3] || '')) !== null) {
+              // A choice's <valueList> holds more registry writes, as <item>s of their own that are not choices.
+              let itemsBody = (elementMatch[3] || '').replace(/<valueList\b[\s\S]*?<\/valueList>/g, ' ');
+              while ((itemMatch = itemRegExp.exec(itemsBody)) !== null) {
                 let valueBody = (itemMatch[2].match(/<value>([\s\S]*?)<\/value>/) || [])[1] || '';
                 let value = (valueBody.match(/<(?:decimal|longDecimal)\s+value="([^"]*)"/) || [])[1];
                 if(value === undefined) {
@@ -396,7 +414,11 @@ policy surface, and read the diff before committing.`,
           unmatchedAdmxPolicies.push(`${node.locUri} -- its page says ${node.admxPolicy.registryKey}, but ${policyName} in ${node.admxPolicy.file} writes ${elementsByPolicyName[policyName].registryKeys.join(', ')}`);
           continue;
         }
-        node.admxElements = elementsByPolicyName[policyName].elements;
+        let correctedLabels = ADMX_ELEMENT_LABELS_MICROSOFT_SWAPPED[node.locUri] || {};
+        let requiredByTheCsp = ADMX_ELEMENTS_THE_CSP_REQUIRES[node.locUri] || [];
+        node.admxElements = _.map(elementsByPolicyName[policyName].elements, (element)=>{
+          return _.extend({}, element, correctedLabels[element.id] ? {label: correctedLabels[element.id]} : {}, _.contains(requiredByTheCsp, element.id) ? {required: true} : {});
+        });
       }
     } finally {
       fs.rmSync(workDir, {recursive: true, force: true});

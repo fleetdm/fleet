@@ -1203,8 +1203,8 @@ ${naturalLanguageInstructions}
               // Show a number element's allowed range when it has one, e.g., {number 0-100}.
               shape = (element.min !== undefined || element.max !== undefined) ? `number ${element.min !== undefined ? element.min : ''}-${element.max !== undefined ? element.max : ''}` : 'number';
             } else if(element.type === 'list') {
-              // Show whether a list takes values alone or name,value pairs.
-              shape = element.explicitValue ? 'list of name,value' : 'list';
+              // Show what names a list's entries take: the request's, their own values, or 1, 2, 3.
+              shape = element.explicitValue ? 'list of name,value' : element.namedByValue ? 'list of value,value' : 'list';
             } else {
               // Show any other element by its type, e.g., {text} or {boolean}.
               shape = element.type;
@@ -1336,6 +1336,7 @@ Encode each value by the kind its placeholder names: text as given; number as di
 boolean as true or false; a choice (a=label|b=label) as the value before the = sign -- never the label,
 and never its position in the list; multiText as its strings joined by &#xF000;; a list as name/value pairs
 joined by &#xF000; -- for a plain list, name the entries 1, 2, 3 (1&#xF000;first&#xF000;2&#xF000;second);
+for a list of value,value, name each entry by its own value (first&#xF000;first&#xF000;second&#xF000;second);
 for a list of name,value, use the names the request gives.  The fragment is parsed as XML, so write & < > "
 inside a value as &amp; &lt; &gt; &quot;.` : ''}
 
@@ -1399,6 +1400,10 @@ to the profile automatically after you return it.`;
           // {TenantId} is the Entra tenant the device is joined to.  Neither the generator nor Fleet knows it for every
           // host, and the placeholder deploys without complaint and enforces nothing.
           promptConfig.rules = promptConfig.rules.concat('Every PassportForWork node under {TenantId} -- UsePassportForWork, the PINComplexity nodes, EnablePinRecovery and the rest -- applies only to devices joined to that Microsoft Entra tenant, and {TenantId} must be replaced with the tenant\'s ID: a GUID, written without braces.  Use these nodes only when the instructions give the tenant ID.  Otherwise never write one, and never write a placeholder in place of the ID.  Without a tenant ID, a PIN rule the device lock also has -- a minimum length, a numeric or alphanumeric PIN, history, expiration -- uses the device lock\'s nodes, with DevicePasswordEnabled set to 0.  Anything else under {TenantId} returns the "couldNotGenerateProfile" shape, saying that the instructions need to include the Microsoft Entra tenant ID.  PassportForWork nodes outside {TenantId}, such as Biometrics and DynamicLock, need no tenant ID.  Notes about the tenant and the device lock are added to "deliveryNotes" for you, so do not write one.');
+        }
+        if (_.contains(windowsCspAreasProvided, 'BitLocker CSP')) {
+          // Each * marks the URL as required, but the model still drops it from a request that names no URL.
+          promptConfig.rules = promptConfig.rules.concat('Whenever ./Device/Vendor/MSFT/BitLocker/SystemDrivesRecoveryMessage is enabled, it sets all three of its <data> elements -- PrebootRecoveryInfoDropDown_Name, RecoveryMessage_Input and RecoveryUrl_Input -- with value="" for a message or URL the request does not give: BitLocker rejects the policy with any of them missing.');
         }
         if (_.contains(windowsCspAreasProvided, 'ADMX_ControlPanelDisplay')) {
           // The lock fully holds only with an image set too, which a request to lock the wallpaper rarely gives, and

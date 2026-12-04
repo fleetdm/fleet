@@ -327,6 +327,14 @@ describe('configuration profile generation pipeline', function() {
       assert.match(configuration.systemPrompt, /Encode each value by the kind its placeholder names/);
     });
 
+    it('shows which ADMX lists name their entries by value', async function() {
+      windowsAreasTheLookupNames = ['ADMX_ErrorReporting', 'DeviceInstallation'];
+      let configuration = await sails.helpers.getConfigurationProfileGeneratorConfiguration.with({ profileType: 'csp', naturalLanguageInstructions: 'Exclude notepad.exe from error reporting' });
+      assert.match(configuration.systemPrompt, /<data id="WerExlusionList" value="\{list of value,value: List of applications to be excluded\}"\/>/);
+      assert.match(configuration.systemPrompt, /<data id="DeviceInstall_Classes_Deny_List" value="\{list: /);
+      assert.match(configuration.systemPrompt, /for a list of value,value, name each entry by its own value/);
+    });
+
   });
 
   describe('refuses a Windows profile that writes to a CSP the reference leaves out', function() {
@@ -396,18 +404,34 @@ describe('configuration profile generation pipeline', function() {
         { verb: 'Replace', locURI: './User/Vendor/MSFT/Policy/Config/ADMX_ControlPanelDisplay/CPL_Personalization_ScreenSaverTimeOut', data: '<enabled/><data id="ScreenSaverTimeOutPrompt" value="600"/>' },
         { verb: 'Replace', locURI: './User/Vendor/MSFT/Policy/Config/ADMX_ControlPanelDisplay/CPL_Personalization_SetScreenSaver', data: '<enabled/><data id="ScreenSaverFilename" value="scrnsave.scr"/>' },
       ] }];
-      assert.strictEqual((await generate('csp')).generatedProfile.deliveryNotes, 'Check the <data> id ADMX_ControlPanelDisplay/CPL_Personalization_ScreenSaverTimeOut: ScreenSaverTimeOutPrompt: not in Windows\' ADMX templates.');
+      assert.strictEqual((await generate('csp')).generatedProfile.deliveryNotes, 'Check the <data> id ADMX_ControlPanelDisplay/CPL_Personalization_ScreenSaverTimeOut: ScreenSaverTimeOutPrompt: not in Windows\' ADMX templates, so the device will reject its policy.');
     });
 
     it('naming a <data> id the model escaped rather than wrapped in CDATA', async function() {
       generationOutcomes = [responseWith(policy('./User/Vendor/MSFT/Policy/Config/ADMX_ControlPanelDisplay/CPL_Personalization_ScreenSaverTimeOut', 'chr', '&lt;enabled/&gt;&lt;data id=&quot;ScreenSaverTimeOutPolicy_Value&quot; value=&quot;600&quot;/&gt;'))];
-      assert.strictEqual((await generate('csp')).generatedProfile.deliveryNotes, 'Check the <data> id ADMX_ControlPanelDisplay/CPL_Personalization_ScreenSaverTimeOut: ScreenSaverTimeOutPolicy_Value: not in Windows\' ADMX templates.');
+      assert.strictEqual((await generate('csp')).generatedProfile.deliveryNotes, 'Check the <data> id ADMX_ControlPanelDisplay/CPL_Personalization_ScreenSaverTimeOut: ScreenSaverTimeOutPolicy_Value: not in Windows\' ADMX templates, so the device will reject its policy.');
+    });
+
+    it('naming a <data> id whatever its attributes\' order, quotes, or spacing', async function() {
+      generationOutcomes = [{ profileFilename: 'screen-saver.xml', deliveryNotes: '', commands: [
+        { verb: 'Replace', locURI: './User/Vendor/MSFT/Policy/Config/ADMX_ControlPanelDisplay/CPL_Personalization_ScreenSaverTimeOut', data: '<enabled/><data value="600" id=\'ScreenSaverTimeOutPrompt\'/>' },
+        { verb: 'Replace', locURI: './User/Vendor/MSFT/Policy/Config/ADMX_ControlPanelDisplay/CPL_Personalization_SetScreenSaver', data: '<enabled/><data id = "ScreenSaverFilename_Name" value="scrnsave.scr"/>' },
+      ] }];
+      assert.strictEqual((await generate('csp')).generatedProfile.deliveryNotes, 'Check the <data> ids ADMX_ControlPanelDisplay/CPL_Personalization_ScreenSaverTimeOut: ScreenSaverTimeOutPrompt, ADMX_ControlPanelDisplay/CPL_Personalization_SetScreenSaver: ScreenSaverFilename_Name: not in Windows\' ADMX templates, so the device will reject their policies.');
+    });
+
+    it('naming a <data> id on an ADMX-backed policy that Windows\' templates leave out', async function() {
+      generationOutcomes = [{ profileFilename: 'source-routing.xml', deliveryNotes: '', commands: [
+        { verb: 'Replace', locURI: './Device/Vendor/MSFT/Policy/Config/MSSLegacy/IPSourceRoutingProtectionLevel', data: '<enabled/><data id="DisableIPSourceRoutingProtection" value="2"/>' },
+      ] }];
+      assert.strictEqual((await generate('csp')).generatedProfile.deliveryNotes, 'Check the <data> id MSSLegacy/IPSourceRoutingProtectionLevel: DisableIPSourceRoutingProtection: its policy isn\'t in Windows\' ADMX templates, so it couldn\'t be checked.');
     });
 
     it('but not for nodes that do what they say', async function() {
       generationOutcomes = [{ profileFilename: 'store.xml', deliveryNotes: '', commands: [
         { verb: 'Replace', locURI: './Device/Vendor/MSFT/Policy/Config/ADMX_WindowsStore/RemoveWindowsStore_2', data: '<disabled/>' },
         { verb: 'Replace', locURI: './Device/Vendor/MSFT/Policy/Config/Camera/AllowCamera', data: 0 },
+        { verb: 'Replace', locURI: './Device/Vendor/MSFT/Policy/Config/MSSLegacy/IPSourceRoutingProtectionLevel', data: '<disabled/>' },
       ] }];
       assert.strictEqual((await generate('csp')).generatedProfile.deliveryNotes, '');
     });

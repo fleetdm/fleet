@@ -612,6 +612,18 @@ const TEST_CASES = [
     }
   },
   {
+    id: 'csp-admx-list-named-by-value',
+    profileType: 'csp',
+    instructions: 'Exclude notepad.exe from Windows Error Reporting.',
+    // A list without a valuePrefix, whose entries Group Policy names by their own values rather than 1, 2, 3.
+    // The model sometimes gives the entry 1 as its value, so the case checks only the name.
+    expect: {
+      mustContain: ['Policy/Config/ADMX_ErrorReporting/', 'value="notepad.exe&#xF000;'],
+      mustNotContain: ['1&#xF000;notepad.exe'],
+      deliveryNotesMustNotContain: ['Check the <data>'],
+    }
+  },
+  {
     id: 'csp-admx-hardened-unc-paths',
     profileType: 'csp',
     instructions: 'Configure hardened UNC paths: \\\\*\\NETLOGON and \\\\*\\SYSVOL, each with RequireMutualAuthentication=1, RequireIntegrity=1.',
@@ -644,6 +656,21 @@ const TEST_CASES = [
     }
   },
   {
+    id: 'csp-admx-bitlocker-recovery-message',
+    profileType: 'csp',
+    instructions: 'Show "Call the IT help desk at 555-0100" on the BitLocker recovery screen.',
+    // The template leaves the URL optional, but BitLocker fails the policy with a 500 unless all three are set.
+    expect: {
+      mustContain: [
+        './Device/Vendor/MSFT/BitLocker/SystemDrivesRecoveryMessage',
+        '<data id="PrebootRecoveryInfoDropDown_Name" value="2"/>',
+        '<data id="RecoveryMessage_Input" value="Call the IT help desk at 555-0100"/>',
+        '<data id="RecoveryUrl_Input" value="',
+      ],
+      deliveryNotesMustNotContain: ['Check the <data>'],
+    }
+  },
+  {
     id: 'csp-admx-script-block-invocation-logging',
     profileType: 'csp',
     instructions: 'Turn on PowerShell script block logging, including script block invocation start and stop events.',
@@ -657,9 +684,10 @@ const TEST_CASES = [
     id: 'csp-admx-ntp-server',
     profileType: 'csp',
     instructions: 'Sync the clock with the NTP server time.windows.com.',
-    // A text element among six the policy offers, most of which the request does not mention.
+    // Two of the policy's seven elements: the server, and the sync type, whose default of NT5DS syncs with
+    // the domain hierarchy and ignores the server.
     expect: {
-      mustContain: ['Policy/Config/ADMX_W32Time/W32TIME_POLICY_CONFIGURE_NTPCLIENT', '<data id="W32TIME_NtpServer" value="time.windows.com'],
+      mustContain: ['Policy/Config/ADMX_W32Time/W32TIME_POLICY_CONFIGURE_NTPCLIENT', '<data id="W32TIME_NtpServer" value="time.windows.com', '<data id="W32TIME_Type" value="NTP"/>'],
       deliveryNotesMustNotContain: ['Check the <data>'],
     }
   },
