@@ -1215,6 +1215,20 @@ func (s *integrationMDMTestSuite) TestWindowsMDMCommandWithSecret() {
 	assert.Contains(t, string(getMDMCmdResp.Results[0].Payload), "$FLEET_SECRET_DATA")
 }
 
+// ageWindowsFleetdInstalls makes the device's earlier fleetd installs old enough for the next session to retry.
+func (s *integrationMDMTestSuite) ageWindowsFleetdInstalls(mdmDeviceID string) {
+	t := s.T()
+	enrollment, err := s.ds.MDMWindowsGetEnrolledDeviceWithDeviceID(t.Context(), mdmDeviceID)
+	require.NoError(t, err)
+	mysqltest.ExecAdhocSQL(t, s.ds, func(q sqlx.ExtContext) error {
+		_, err := q.ExecContext(t.Context(), `
+			UPDATE windows_mdm_commands c JOIN windows_mdm_command_results r ON r.command_uuid = c.command_uuid
+			SET c.created_at = c.created_at - INTERVAL 2 DAY, r.created_at = r.created_at - INTERVAL 2 DAY
+			WHERE r.enrollment_id = ? AND c.target_loc_uri = ?`, enrollment.ID, syncml.FleetdWindowsInstallerGUID)
+		return err
+	})
+}
+
 func (s *integrationMDMTestSuite) TestWindowsAutomaticEnrollmentCommands() {
 	t := s.T()
 	ctx := context.Background()
@@ -1318,9 +1332,14 @@ func (s *integrationMDMTestSuite) TestWindowsAutomaticEnrollmentCommands() {
 	// start a management session, will receive the install fleetd commands
 	checkinAndAck(true)
 
-	// start a new management session again, Fleetd is not reported as installed
-	// so it receives the commands again
+	// Fleetd is still not reported as installed, but the install was just sent.
+	checkinAndAck(false)
+
+	// Once the install had time to work, it's retried.
+	s.ageWindowsFleetdInstalls(d.DeviceID)
 	checkinAndAck(true)
+	checkinAndAck(false)
+	s.ageWindowsFleetdInstalls(d.DeviceID)
 
 	// simulate fleetd installed and enrolled
 	host := createOrbitEnrolledHost(t, "windows", "h1", s.ds)
@@ -1785,22 +1804,27 @@ func (s *integrationMDMTestSuite) TestWindowsAzureInitiatedEnrollmentAndMapping(
 	// start a management session, will receive the install fleetd commands
 	checkinAndAck(settingsAppDevice, true)
 
-	// start a new management session again, Fleetd is not reported as installed
-	// so it receives the commands again.
-	// Note: This doesn't mean on a real host the actual install will run twice, review
+	// Fleetd is not reported as installed, but the install isn't sent again until the last one had time to work.
+	// Note: A retry doesn't mean on a real host the actual install will run twice, review
 	// Microsoft MDM code to see how this is done so that it only installs once
+	checkinAndAck(settingsAppDevice, false)
+	s.ageWindowsFleetdInstalls(settingsAppDevice.DeviceID)
 	checkinAndAck(settingsAppDevice, true)
+	s.ageWindowsFleetdInstalls(settingsAppDevice.DeviceID)
 
 	// Start a management session for the autopilot device then create the host
 	checkinAndAck(autopilotDevice, true)
 
 	autopilotHost := createOrbitEnrolledHost(t, "windows", uuid.NewString(), s.ds)
 
-	// A new management session should still send the install commands for now
+	// The host isn't linked yet, so a retry that is due is still sent
+	checkinAndAck(autopilotDevice, false)
+	s.ageWindowsFleetdInstalls(autopilotDevice.DeviceID)
 	checkinAndAck(autopilotDevice, true)
 
 	// A secret the fleetd installer can't take goes to the registry ahead of the install. A device that already ingested the
-	// ADMX answers its Add with 418, and that must not make Fleet resend the install.
+	// ADMX, or has the installer's node, answers its Add with 418, and that must not make Fleet resend the install.
+	s.ageWindowsFleetdInstalls(autopilotDevice.DeviceID)
 	routedSecret := `a"b&<c>ñ\` //nolint:gosec // G101: test value, not a real credential
 	require.NoError(t, s.ds.ApplyEnrollSecrets(ctx, nil, []*fleet.EnrollSecret{{Secret: routedSecret}}))
 	cmds, err := autopilotDevice.StartManagementSession()
@@ -1832,7 +1856,7 @@ func (s *integrationMDMTestSuite) TestWindowsAzureInitiatedEnrollmentAndMapping(
 	require.NoError(t, err)
 	for key, c := range installCmds {
 		status := "200"
-		if key == admxAdd {
+		if key == admxAdd || key == "Add "+syncml.FleetdWindowsInstallerGUID {
 			status = "418"
 		}
 		autopilotDevice.AppendResponse(fleet.SyncMLCmd{
@@ -1881,6 +1905,7 @@ func (s *integrationMDMTestSuite) TestWindowsAzureInitiatedEnrollmentAndMapping(
 	require.Equal(t, 1, s.countHostActivitiesOfType(settingsAppHost.ID, mdmEnrolledName))
 
 	// But the autopilot device still receives commands...
+	s.ageWindowsFleetdInstalls(autopilotDevice.DeviceID)
 	checkinAndAck(autopilotDevice, true)
 
 	var hostResp getHostResponse
@@ -2971,17 +2996,51 @@ func (s *integrationMDMTestSuite) TestWindowsEmptyHostUUIDDoesNotMatchUnlinkedEn
 			http.StatusUnprocessableEntity)
 	}
 
-	// Queued by device ID, as Fleet does before the enrollment is linked.
+	// Queued for the enrollment, as a management session does before the enrollment is linked.
+	unlinkedEnrollment, err := s.ds.MDMWindowsGetEnrolledDeviceWithDeviceID(ctx, unlinkedDevice.MDMDeviceID)
+	require.NoError(t, err)
 	deviceCmd := &fleet.MDMWindowsCommand{
 		CommandUUID:  uuid.NewString(),
 		RawCommand:   []byte(`<Get><CmdID>1</CmdID><Item><Target><LocURI>./DevDetail/SwV</LocURI></Target></Item></Get>`),
 		TargetLocURI: "./DevDetail/SwV",
 	}
-	require.NoError(t, s.ds.MDMWindowsInsertCommandForHosts(ctx, []string{unlinkedDevice.MDMDeviceID}, deviceCmd))
+	require.NoError(t, s.ds.MDMWindowsInsertCommandsForEnrollment(ctx, unlinkedEnrollment.ID, []*fleet.MDMWindowsCommand{deviceCmd}))
 	var listResp listMDMCommandsResponse
 	s.DoJSON("GET", "/api/latest/fleet/commands", nil, http.StatusOK, &listResp, "host_identifier", emptyUUIDHost.Hostname)
 	assert.Empty(t, listResp.Results)
 	var resultsResp getMDMCommandResultsResponse
 	s.DoJSON("GET", "/api/latest/fleet/commands/results", nil, http.StatusOK, &resultsResp, "command_uuid", deviceCmd.CommandUUID)
 	assert.Empty(t, resultsResp.Results)
+}
+
+func (s *integrationMDMTestSuite) TestWindowsMDMDeviceIDMatchingAnotherHostUUID() {
+	t := s.T()
+	ctx := t.Context()
+
+	victim, victimDevice := createWindowsHostThenEnrollMDM(s.ds, s.server.URL, t)
+	// The enrolling client chooses its DeviceID, so another enrollment can carry the victim's host UUID as its device ID.
+	otherHost := createOrbitEnrolledHost(t, "windows", uuid.NewString(), s.ds)
+	otherDevice := mdmtest.NewTestMDMClientWindowsProgramatic(s.server.URL, *otherHost.OrbitNodeKey)
+	otherDevice.DeviceID = victim.UUID
+	require.NoError(t, otherDevice.Enroll())
+
+	customCmdUUID := uuid.NewString()
+	customCmd := base64.StdEncoding.EncodeToString([]byte(fmt.Sprintf(
+		`<Exec><CmdID>%s</CmdID><Item><Target><LocURI>./Device/Vendor/MSFT/Reboot/RebootNow</LocURI></Target></Item></Exec>`,
+		customCmdUUID)))
+	s.Do("POST", "/api/latest/fleet/commands/run", runMDMCommandRequest{Command: customCmd, HostUUIDs: []string{victim.UUID}},
+		http.StatusOK)
+	s.Do("POST", fmt.Sprintf("/api/latest/fleet/hosts/%d/wipe", victim.ID), nil, http.StatusOK)
+	wipeStatus, err := s.ds.GetHostLockWipeStatus(ctx, victim)
+	require.NoError(t, err)
+	require.NotNil(t, wipeStatus.WipeMDMCommand)
+
+	victimCmds, err := victimDevice.StartManagementSession()
+	require.NoError(t, err)
+	otherCmds, err := otherDevice.StartManagementSession()
+	require.NoError(t, err)
+	for _, cmdUUID := range []string{customCmdUUID, wipeStatus.WipeMDMCommand.CommandUUID} {
+		assert.Contains(t, victimCmds, cmdUUID)
+		assert.NotContains(t, otherCmds, cmdUUID)
+	}
 }

@@ -7,10 +7,10 @@
         "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'ru.keepcoder.Telegram' AND version_compare(bundle_short_version, '13.4.0') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'ru.keepcoder.Telegram' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://osx.telegram.org/updates/Telegram-13.4.0.283645.app.zip",
+      "installer_url": "https://osx.telegram.org/updates/Telegram-13.4.0.283670.app.zip",
       "install_script_ref": "afe7e71b",
       "uninstall_script_ref": "96665322",
-      "sha256": "1cf0f8edc022693978b67d62e90cc40c8d2fa5e22272d29a2e48406d4a46cce1",
+      "sha256": "2c54594ac51fe0b39a5adefa8175c5032d5cb319b3e01907b644fe0782565d69",
       "default_categories": [
         "Communication"
       ]

@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "1.13.2.1888",
+      "version": "1.13.3.1894",
       "queries": {
         "exists": "SELECT 1 FROM programs WHERE name LIKE 'Viscosity %' AND publisher = 'SparkLabs Pty Ltd';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name LIKE 'Viscosity %' AND publisher = 'SparkLabs Pty Ltd' AND version_compare(version, '1.13.2.1888') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name LIKE 'Viscosity %' AND publisher = 'SparkLabs Pty Ltd' AND version_compare(version, '1.13.3.1894') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'viscosity.exe');"
       },
-      "installer_url": "https://swupdate.sparklabs.com/download/win/release/viscosity/Viscosity%20Installer%201.13.2.exe",
+      "installer_url": "https://swupdate.sparklabs.com/download/win/release/viscosity/Viscosity%20Installer%201.13.3.exe",
       "install_script_ref": "0bf2ddac",
       "uninstall_script_ref": "175dc844",
-      "sha256": "64640c7ad2ef7b945ebdf12f0e79dd81d080492b774e6d47295ea6b1eaae4895",
+      "sha256": "c4baa78013efa6a6d1c0b3456ba099bc4b1e7a23b595d397d751ca7d5654adec",
       "default_categories": [
         "Productivity"
       ]

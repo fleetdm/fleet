@@ -1,0 +1,1 @@
+- API-only users limited to specific endpoints can now open the live report results stream only if running live reports is among their allowed endpoints.

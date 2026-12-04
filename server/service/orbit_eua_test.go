@@ -672,21 +672,49 @@ func TestEnrollOrbitWindowsEUATokenLink(t *testing.T) {
 		})
 	}
 
+	enrollmentSecret := &fleet.HostOneTimeEnrollSecret{ID: 9, Platform: "windows", MDMWindowsEnrollmentID: new(uint(1))}
 	for _, tc := range []struct {
 		name                string
 		idpStored           bool
 		agentEnrolledBefore bool
 		oneTimeSecrets      bool
+		oneTimeSecret       *fleet.HostOneTimeEnrollSecret
+		enrollUser          string
+		wantEndUser         string
 		wantLinked          bool
 	}{
 		{name: "an IdP account already stored: linked from the token", idpStored: true, wantLinked: true},
-		{name: "the token signing in the end user of a new host: linked", wantLinked: true},
-		{name: "the token signing in the end user of a host an agent already enrolled as: not linked", agentEnrolledBefore: true},
-		{name: "one-time enroll secrets on and a shared secret: not linked", oneTimeSecrets: true},
+		{name: "the token signing in the end user of a new host: linked", wantEndUser: "user@example.com", wantLinked: true},
+		{
+			name: "the token signing in the end user of a host an agent already enrolled as: not linked", agentEnrolledBefore: true,
+			wantEndUser: "user@example.com",
+		},
+		{name: "one-time enroll secrets on, a shared secret and the token: end user not signed in", oneTimeSecrets: true},
+		{
+			name: "one-time enroll secrets on and the enrollment's secret: end user of the enrollment signed in and linked", oneTimeSecrets: true,
+			oneTimeSecret: enrollmentSecret, enrollUser: "enrollee@example.com", wantEndUser: "enrollee@example.com", wantLinked: true,
+		},
+		{
+			name: "one-time enroll secrets on and the secret of an enrollment without a user: end user not signed in", oneTimeSecrets: true,
+			oneTimeSecret: enrollmentSecret, enrollUser: "",
+		},
 	} {
 		t.Run("end user authentication required with "+tc.name, func(t *testing.T) {
-			svc, ds, _ := newSvc(t, true, func(c *config.FleetConfig) { c.MDM.WindowsOneTimeEnrollSecrets = tc.oneTimeSecrets })
-			expectLink(t, ds, "")
+			svc, ds, _ := newSvc(t, true, func(c *config.FleetConfig) {
+				c.MDM.WindowsOneTimeEnrollSecrets = tc.oneTimeSecrets
+				c.MDM.AllowOrbitEndUserAuthBypass = false
+			})
+			device := expectLink(t, ds, "")
+			if tc.oneTimeSecret != nil {
+				device.MDMEnrollUserID = tc.enrollUser
+				ds.MDMWindowsGetEnrolledDeviceByIDFunc = func(ctx context.Context, id uint) (*fleet.MDMWindowsEnrolledDevice, error) {
+					require.EqualValues(t, 1, id)
+					return device, nil
+				}
+			}
+			ds.HostPreviouslyOrbitEnrolledFunc = func(ctx context.Context, hostInfo fleet.OrbitHostInfo, isMDMEnabled bool) (bool, error) {
+				return false, nil
+			}
 			if tc.agentEnrolledBefore {
 				agentEnrolledBefore(ds)
 			}
@@ -704,19 +732,29 @@ func TestEnrollOrbitWindowsEUATokenLink(t *testing.T) {
 				}
 				return nil, nil
 			}
+			var endUser string
 			ds.GetMDMIdPAccountByEmailFunc = func(ctx context.Context, email string) (*fleet.MDMIdPAccount, error) {
+				endUser = email
 				return &fleet.MDMIdPAccount{UUID: "idp-account-1", Email: email}, nil
 			}
 			ds.AssociateHostMDMIdPAccountFunc = func(ctx context.Context, hostUUID, acctUUID string) (string, error) {
 				return acctUUID, nil
 			}
 			ds.GetHostOneTimeEnrollSecretFunc = func(ctx context.Context, secret string) (*fleet.HostOneTimeEnrollSecret, error) {
+				if tc.oneTimeSecret != nil {
+					return tc.oneTimeSecret, nil
+				}
 				return nil, newNotFoundError()
 			}
 
 			_, err := svc.EnrollOrbit(t.Context(), hostInfo, "secret", token)
+			if !tc.idpStored && tc.wantEndUser == "" {
+				require.True(t, fleet.IsOrbitIDPAuthRequired(err), "got %v", err)
+				require.False(t, ds.AssociateHostMDMIdPAccountFuncInvoked)
+				return
+			}
 			require.NoError(t, err)
-			require.Equal(t, !tc.idpStored, ds.GetMDMIdPAccountByEmailFuncInvoked)
+			require.Equal(t, tc.wantEndUser, endUser)
 			require.Equal(t, tc.wantLinked, ds.UpdateMDMWindowsEnrollmentsHostUUIDFuncInvoked)
 		})
 	}

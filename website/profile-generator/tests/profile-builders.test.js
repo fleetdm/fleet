@@ -179,6 +179,25 @@ describe('profile builders', function() {
       assert.ok(!/<Atomic>/.test(profile));
     });
 
+    it('writes a user-only Policy node under ./User, and leaves any other node\'s scope as the model wrote it', function() {
+      let built = build([
+        { verb: 'Replace', locURI: './Device/Vendor/MSFT/Policy/Config/ADMX_ControlPanel/NoControlPanel', data: '<enabled/>' },
+        { verb: 'Replace', locURI: './Vendor/MSFT/Policy/Config/ADMX_ControlPanelDisplay/CPL_Personalization_NoDesktopBackgroundUI', data: '<enabled/>' },
+        { verb: 'Replace', locURI: './User/Vendor/MSFT/Policy/Config/Camera/AllowCamera', data: 0 },
+        { verb: 'Replace', locURI: './User/Vendor/MSFT/Policy/Config/Autoplay/TurnOffAutoPlay', data: '<enabled/>' },
+        { verb: 'Replace', locURI: './Device/Vendor/MSFT/Policy/Config/Autoplay/DisallowAutoplayForNonVolumeDevices', data: '<enabled/>' },
+      ]);
+      assert.deepStrictEqual(built.unusableCommands, []);
+      let locUris = Array.from(built.profile.matchAll(/<LocURI>([^<]*)<\/LocURI>/g), (match)=>{ return match[1]; });
+      assert.deepStrictEqual(locUris, [
+        './User/Vendor/MSFT/Policy/Config/ADMX_ControlPanel/NoControlPanel',
+        './User/Vendor/MSFT/Policy/Config/ADMX_ControlPanelDisplay/CPL_Personalization_NoDesktopBackgroundUI',
+        './User/Vendor/MSFT/Policy/Config/Camera/AllowCamera',
+        './User/Vendor/MSFT/Policy/Config/Autoplay/TurnOffAutoPlay',
+        './Device/Vendor/MSFT/Policy/Config/Autoplay/DisallowAutoplayForNonVolumeDevices',
+      ]);
+    });
+
     it('takes a SyncML format or a common alias from the model for a node the reference does not list, and rejects anything else', function() {
       let built = build([
         { verb: 'Replace', locURI: './Device/Vendor/MSFT/Example/Unlisted/Count', data: 5, format: 'integer' },
@@ -276,6 +295,20 @@ describe('profile builders', function() {
       assert.ok(_.contains(built.profile, '<Data>Use ends here ]]&gt; really</Data>'));
       assert.ok(_.contains(built.profile, '<Data><![CDATA[A & B ]]]]><![CDATA[> C]]></Data>'));
       assert.ok(_.contains(built.profile, '<Data><![CDATA[<enabled/>]]></Data>'));
+    });
+
+    it('writes a UserRights list escaped rather than in CDATA, so Windows reads &#xF000; as its separator', function() {
+      let built = build([
+        { verb: 'Replace', locURI: './Device/Vendor/MSFT/Policy/Config/UserRights/AllowLocalLogOn', data: '*S-1-5-32-544&#xF000;R&D' },
+        { verb: 'Replace', locURI: './Device/Vendor/MSFT/Policy/Config/UserRights/DenyLocalLogOn', data: '<![CDATA[R&D]]>' },
+        { verb: 'Replace', locURI: './Device/Vendor/MSFT/Policy/Config/UserRights/BackupFilesAndDirectories', data: '*S-1-5-32-544&#xF000;*S-1-5-32-551' },
+      ]);
+      assert.deepStrictEqual(built.unusableCommands, []);
+      assert.strictEqual(wellFormed(built.profile), undefined);
+      assert.ok(!_.contains(built.profile, 'CDATA'));
+      assert.ok(_.contains(built.profile, '<Data>*S-1-5-32-544&#xF000;R&amp;D</Data>'));
+      assert.ok(_.contains(built.profile, '<Data>R&amp;D</Data>'));
+      assert.ok(_.contains(built.profile, '<Data>*S-1-5-32-544&#xF000;*S-1-5-32-551</Data>'));
     });
 
     it('adds a Wi-Fi network with one Add of its WlanXml, noting a missing server to trust', function() {

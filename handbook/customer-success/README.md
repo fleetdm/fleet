@@ -43,7 +43,7 @@ This handbook page details processes specific to working [with](#contact-us) and
 | Medium (P2) | Something is preventing normal Fleet operation, and there may or may not be minor business impact. | Standard email/chat support | ≤1 business day | 
 | Low (P3) | Questions or clarifications around features, documentation, deployments, or "how to's". | Standard email/chat support | 1-2 business days | 
 
-> **Note:** Fleet business hours for support are 24/7, excluding current U.S. federal holidays during which responses may be delayed for High. Medium and Low impact issues. Refer to your welcome email for contact and support info. 
+> **Note:** Fleet business hours for support are 24/7, excluding current U.S. federal holidays during which responses may be delayed for High, Medium, and Low impact issues. Refer to your welcome email for contact and support info. 
 
 **Emergency (P0) request communications:**
 If you believe you're experiencing a P0 incident, contact the emergency response email address provided by your customer success manager (CSM) or message us via your dedicated private Slack channel for Enterprise Fleet Premium teams. If validated as a P0, the [incident response process](https://fleetdm.com/handbook/engineering#incident-response-process) will kick off on our end. 

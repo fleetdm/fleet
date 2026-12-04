@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "9.19.0",
+      "version": "9.20.0",
       "queries": {
         "exists": "SELECT 1 FROM programs WHERE name LIKE 'calibre %' AND publisher = 'Kovid Goyal';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name LIKE 'calibre %' AND publisher = 'Kovid Goyal' AND version_compare(version, '9.19.0') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name LIKE 'calibre %' AND publisher = 'Kovid Goyal' AND version_compare(version, '9.20.0') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'calibre.exe');"
       },
-      "installer_url": "https://download.calibre-ebook.com/9.19.0/calibre-64bit-9.19.0.msi",
+      "installer_url": "https://download.calibre-ebook.com/9.20.0/calibre-64bit-9.20.0.msi",
       "install_script_ref": "22e48c46",
       "uninstall_script_ref": "85dc1201",
-      "sha256": "241193d5045bdcbc3e7ec000c22ede0b5da1fd2e91e83fa0b17f0e1f67174480",
+      "sha256": "bfc1e32611813f39241e297ad90c174cf80b27cda0003cbde904dbd19e20ca3b",
       "default_categories": [
         "Productivity"
       ],
