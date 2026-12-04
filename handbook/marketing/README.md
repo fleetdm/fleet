@@ -101,8 +101,8 @@ The Marketing department is directly responsible for achieving revenue pipeline�
 
 ### Prepare "Let's get you set up!" meeting notes
 
-Before each group call, copy the attendees from the "Let's get you set up! (group office hours)" calendar event and paste them into the correct section of the ["Let's get you set up!" meeting notes](https://docs.google.com/document/d/1rlvueDlTqiz0cyH426nVL6LXpv9MWDUtXW6YiMT3oK8/edit?tab=t.0#heading=h.l967l3n9mjnd), be sure to use the format listed in the doc.
-On Thursdays, marketing reviews the names and accounts for upcoming meetings and checks how many hosts each account has. If an account has more than 500 hosts, post a message in the #help-gtm-ops Slack channel.
+Before each group call, copy the attendees from the "Let's get you set up! (group office hours)" calendar event and paste them into the correct section of the ["Let's get you set up!" meeting notes](https://docs.google.com/document/d/1QklSvkIrAKP3WolGXiTd0puJwn-vJENeoq_bitAORYg/edit?tab=t.0), be sure to use the format listed in the doc.
+On Thursdays, marketing reviews the names and accounts for upcoming meetings and checks how many hosts each account has. If an account has more than 500 hosts, post a message in the [#g-first-impressions Slack channel](https://fleetdm.slack.com/archives/C097P4TAPRR).
 Add notes in the meeting document if you cannot find a Salesforce account for an attendee, and include any other relevant information needed for the call to run smoothly.
 
 
@@ -140,7 +140,7 @@ Fleet's Head of Marketing is directly responsible for the accuracy of event loca
 
 ### Review competitor exclusion list
 
-Paid ads should never spend money on companies that compete with Fleet. Every active LinkedIn ad set applies the competitor exclusion list, and the list itself stays current (see ["Update list of competitors"](https://fleetdm.com/handbook/marketing#update-list-of-competitors)). Each quarter, the GTM Engineer, the CEO, the CTO, and the Head of GTM Architecture review it together:
+Paid ads should never spend money on companies that compete with Fleet. Every active LinkedIn ad set applies the competitor exclusion list, and the list itself stays current (see ["Update list of competitors"](https://fleetdm.com/handbook/marketing#update-list-of-competitors)). Each quarter, the GTM Engineer, the CEO, the CTO review it together:
 
 1. For each competitor on the competitor exclusion list, search the company name in the [dynamic company list segment builder](https://www.linkedin.com/campaignmanager/accounts/509911695/companies/?businessId=personal&companyNameSearch=tanium&crmFilters=%7B%22openOpportunityCountFilter%22%3A%22ALL%22%2C%22pipelineValueFilter%22%3A%22ALL%22%2C%22revenueWonFilter%22%3A%22ALL%22%2C%22closedLostValueFilter%22%3A%22ALL%22%7D&lookbackWindow=LAST_30_DAYS) in LinkedIn Campaign Manager (the example link searches "tanium"; change `companyNameSearch` to the competitor's name).
 2. Confirm that the competitor received no paid impressions, clicks, or engagements over the last 30 days.
@@ -153,7 +153,7 @@ When a new competitor or category of competitors is identified (for example, thr
 
 1. Update [Competition](https://docs.google.com/spreadsheets/d/1zwr59MpruIw4dsV-Qbk8xFbMrbHAV3qaRJDWM7-YrwU/edit?gid=611626809#gid=611626809) (Fleet's feature chart / competitors database) with the players in the new category and make sure all details are filled out for each product, including subsidiaries, parent companies, and the category each competes in.
 2. Ask the GTM Engineer to update ads so that Fleet doesn't accidentally advertise to those competitors: update [this spreadsheet used for uploading to LI ads](https://docs.google.com/spreadsheets/d/1VqG87Jxtwn7dX94yJW2E2338zBtVrg9hLXSiBLtFhPA/edit?gid=1226811520#gid=1226811520) and reupload it to the [matched audience for competitors](https://www.linkedin.com/campaignmanager/accounts/509911695/audiences/matched/88570054/matched-companies?businessId=personal).
-3. Ask the Head of GTM Architecture to update Salesforce so that Fleet doesn't accidentally take calls with those competitors, as if they were prospective customers.
+3. Update Salesforce so that Fleet doesn't accidentally take calls with those competitors, as if they were prospective customers.
 
 
 ### Promote a workshop on LinkedIn
@@ -174,12 +174,12 @@ When a new competitor or category of competitors is identified (for example, thr
 
 ### Settle event strategy
 
-Events are settled in advance to provide ample time for strategy and planning. This includes any event that Fleet pays to attend or sponsor. The Content Specialist, Head of Strategic Growth, and Head of People will meet weekly to settle upcoming events and manage the execution of planned events using the ["🎪 Events" spreadsheet](https://docs.google.com/spreadsheets/d/1YQXAX2Q_WnGkAwMYjMbQpV3nbCj7gOBbv7Y0u4twxzQ/edit) (private Google doc) and the [Event planning agenda](https://docs.google.com/document/d/190wBBkf8pPMX4lLsjfnTv4KL7n0lffT1aJwvAM9--Jg/edit?tab=t.0).
+Events are settled in advance to provide ample time for strategy and planning. This includes any event that Fleet pays to attend or sponsor. The Content Specialist and Head of People will meet weekly to settle upcoming events and manage the execution of planned events using the ["🎪 Events" spreadsheet](https://docs.google.com/spreadsheets/d/1YQXAX2Q_WnGkAwMYjMbQpV3nbCj7gOBbv7Y0u4twxzQ/edit) (private Google doc) and the [Event planning agenda](https://docs.google.com/document/d/190wBBkf8pPMX4lLsjfnTv4KL7n0lffT1aJwvAM9--Jg/edit?tab=t.0).
 
 
 > DRIs:
 > 
-> The Head of Strategic Growth is the DRI for planning GitOps workshops.
+> The [Technical Education Lead](https://fleetdm.com/handbook/it#team) is the DRI for planning GitOps workshops.
 > The [Content Specialist](https://fleetdm.com/handbook/marketing#team) is the DRI for event execution.
 > The [Head of People](https://fleetdm.com/handbook/marketing#team) serves as the DRI for managing the event process.
 
@@ -514,5 +514,5 @@ Please see [handbook/company/communications#events](https://fleetdm.com/handbook
 ##### Video
 Please see [handbook/company/communications#video](https://fleetdm.com/handbook/company/communications#video)
 
-<meta name="maintainedBy" value="ireedy">
+<meta name="maintainedBy" value="allenhouchins">
 <meta name="title" value="🫧 Marketing">

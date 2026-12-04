@@ -216,7 +216,7 @@ func (s *Service) FinalizeOrder(ctx context.Context, enrollment *types.Enrollmen
 	// Normalize the common name and OU to match Fleet-issued SCEP certs. Preserve Fleet's
 	// new-enrollment marker OU when the device presents it: it rides the enrollment profile's ACME
 	// Subject and lets the MDM checkin handler tell a fresh enrollment from a SCEP renewal (see
-	// certIsFromNewEnrollment in server/service/apple_mdm.go).
+	// apple_mdm.CertIsFromNewEnrollment).
 	newEnrollment := slices.Contains(parsedCSR.Subject.OrganizationalUnit, apple_mdm.FleetEnrollmentSubjectOU)
 
 	signer, err := s.providers.CSRSigner(ctx)

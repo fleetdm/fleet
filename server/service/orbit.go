@@ -29,6 +29,7 @@ import (
 	"github.com/fleetdm/fleet/v4/server/ptr"
 	"github.com/fleetdm/fleet/v4/server/service/osquery_utils"
 	"github.com/fleetdm/fleet/v4/server/worker"
+	"github.com/golang-jwt/jwt/v4"
 )
 
 // enrollOrbitResponse wraps the fleet type to add HijackRender.
@@ -84,72 +85,86 @@ func (svc *Service) windowsEnrollmentAutopilotDeviceID(ctx context.Context, enro
 	return parsed.String(), nil
 }
 
-// reverseLinkWindowsMDMEnrollment links an automatic (user-driven or Autopilot) Windows MDM enrollment that was created before
-// fleetd was installed. Linking it now, before orbit fetches its config and runs its one-shot setup-experience init, makes the
-// Windows enrollment default fleet (and therefore the ESP's software and profiles) apply to this host from the start.
-func (svc *Service) reverseLinkWindowsMDMEnrollment(ctx context.Context, host *fleet.Host, hostInfo fleet.OrbitHostInfo) {
-	// Skip the Autopilot device ID when another host owns that device's Autopilot record, so presenting another device's ID
-	// cannot pull that device's enrollment onto this host. With no record yet (the sync has not run, or the server has no
-	// Graph credential), it is used: the same device-asserted trust as the serial lookup below.
-	autopilotDeviceID := hostInfo.AutopilotDeviceID
-	if autopilotDeviceID != "" {
-		ownerHostID, err := svc.ds.HostIDByAutopilotDeviceID(ctx, autopilotDeviceID)
-		switch {
-		case fleet.IsNotFound(err):
-		case err != nil:
-			// Not knowing whether this host owns the record, a serial match could link the wrong enrollment. The next MDM
-			// session links it instead.
-			svc.logger.ErrorContext(ctx, "failed to look up autopilot record for reverse link", "err", err, "host_uuid", host.UUID)
-			ctxerr.Handle(ctx, err)
+// linkWindowsEnrollmentFromEUAToken links the user-driven Windows MDM enrollment whose fleetd install command carried euaToken. Fleet
+// signs the token for that enrollment, so it names the enrollment exactly, also on devices that report a placeholder serial. Linking
+// now, before orbit fetches its config and runs its one-shot setup-experience init, makes the Windows enrollment default fleet apply
+// from the start. Without a valid token, osquery links the enrollment once it reports the MDM device ID.
+func (svc *Service) linkWindowsEnrollmentFromEUAToken(ctx context.Context, host *fleet.Host, hostInfo fleet.OrbitHostInfo,
+	agentEnrolledBefore bool, euaToken string,
+) {
+	if svc.wstepCertManager == nil {
+		return
+	}
+	claims, err := svc.wstepCertManager.GetEUATokenClaims(euaToken)
+	if err != nil {
+		// fleetd keeps sending the token it was installed with, so an expired one is expected on every later enrollment.
+		level := slog.LevelWarn
+		if errors.Is(err, jwt.ErrTokenExpired) {
+			level = slog.LevelDebug
+		}
+		svc.logger.Log(ctx, level, "not linking windows mdm enrollment from an invalid EUA token",
+			"err", err, "host_uuid", host.UUID)
+		return
+	}
+	device, err := svc.ds.MDMWindowsGetEnrolledDeviceWithDeviceID(ctx, claims.DeviceID)
+	switch {
+	case fleet.IsNotFound(err):
+		svc.logger.DebugContext(ctx, "no windows mdm enrollment for the EUA token's device ID", "host_uuid", host.UUID,
+			"device_id", claims.DeviceID)
+		return
+	case err != nil:
+		svc.logger.ErrorContext(ctx, "failed to load windows mdm enrollment for EUA token link", "err", err, "host_uuid", host.UUID,
+			"device_id", claims.DeviceID)
+		ctxerr.Handle(ctx, err)
+		return
+	}
+	// The device ID is not unique and the newest enrollment holding it is returned, so the user ties the row to the token.
+	if !strings.EqualFold(device.MDMEnrollUserID, claims.UPN) {
+		svc.logger.WarnContext(ctx, "windows mdm: not linking an enrollment whose user differs from the EUA token's",
+			"device_id", device.MDMDeviceID, "host_uuid", host.UUID)
+		return
+	}
+	// An enrollment already linked to another host keeps that link.
+	if device.HostUUID != "" && !strings.EqualFold(device.HostUUID, host.UUID) {
+		svc.logger.WarnContext(ctx, "windows mdm: not linking an enrollment that belongs to another host from an EUA token",
+			"device_id", device.MDMDeviceID, "host_uuid", host.UUID)
+		return
+	}
+	if device.HostUUID == "" {
+		// As with a one-time enroll secret minted for the enrollment, link only a host no agent had enrolled as, and only when
+		// the serial the device reported over MDM agrees.
+		if agentEnrolledBefore {
+			// Routine for a device reset or reimaged outside Fleet: osquery links it once it reports the MDM device ID.
+			svc.logger.InfoContext(ctx, "windows mdm: not linking an EUA token's enrollment to a host an agent enrolled as",
+				"device_id", device.MDMDeviceID, "host_id", host.ID)
 			return
-		case ownerHostID != host.ID:
-			autopilotDeviceID = ""
+		}
+		reportedSerial := ptr.ValOrZero(device.HardwareSerial)
+		if reportedSerial != "" && !fleet.IsPlaceholderHardwareSerial(hostInfo.HardwareSerial) &&
+			!strings.EqualFold(reportedSerial, hostInfo.HardwareSerial) {
+			svc.logger.WarnContext(ctx, "windows mdm: not linking an EUA token's enrollment to a host with another serial",
+				"device_id", device.MDMDeviceID, "host_id", host.ID)
+			return
 		}
 	}
-
-	lookups := []struct {
-		idKey string
-		id    string
-		find  func(context.Context, string) (*fleet.MDMWindowsEnrolledDevice, error)
-	}{
-		{"ztd_registration_id", autopilotDeviceID, svc.ds.MDMWindowsGetUnlinkedEnrolledDeviceWithZTDRegistrationID},
-		{"hardware_serial", hostInfo.HardwareSerial, svc.ds.MDMWindowsGetUnlinkedEnrolledDeviceWithHardwareSerial},
+	if svc.windowsHostClaimedByOtherHardware(ctx, device, host.UUID, "eua_token_device_id", claims.DeviceID) {
+		return
 	}
-	for _, lookup := range lookups {
-		if lookup.id == "" || (lookup.idKey == "hardware_serial" && fleet.IsPlaceholderHardwareSerial(lookup.id)) {
-			continue
-		}
-		device, err := lookup.find(ctx, lookup.id)
-		if fleet.IsNotFound(err) {
-			continue
-		}
-		if err != nil {
-			svc.logger.ErrorContext(ctx, "failed to look up unlinked windows mdm enrollment",
-				"err", err, "host_uuid", host.UUID, lookup.idKey, lookup.id)
-			ctxerr.Handle(ctx, err)
-			return
-		}
-		// An enrollment whose device reported a different serial is some other machine's. Stop rather than try the serial,
-		// since this device's identifiers already disagree.
-		if device.HardwareSerial != nil && *device.HardwareSerial != "" && !strings.EqualFold(*device.HardwareSerial, hostInfo.HardwareSerial) {
-			svc.logger.WarnContext(ctx, "windows mdm: not reverse-linking an enrollment whose serial differs from the host's",
-				"device_id", device.MDMDeviceID, "host_uuid", host.UUID, lookup.idKey, lookup.id)
-			return
-		}
-		if svc.windowsHostClaimedByOtherHardware(ctx, device, host.UUID, lookup.idKey, lookup.id) {
-			return
-		}
-		if _, err := osquery_utils.LinkWindowsHostMDMEnrollment(ctx, svc.logger, svc.ds, host.ID, host.UUID, device.MDMDeviceID, true); err != nil {
-			svc.logger.ErrorContext(ctx, "failed to reverse-link windows mdm enrollment at orbit enroll",
-				"err", err, "host_uuid", host.UUID, "device_id", device.MDMDeviceID)
-			ctxerr.Handle(ctx, err)
-			return
-		}
-		// The enrollment predates this host record, so its mdm_enrolled activity was deferred; record it now that there is a
-		// host to attribute it to, rather than waiting for the next management session.
+	linked, err := osquery_utils.LinkWindowsHostMDMEnrollment(ctx, svc.logger, svc.ds, host.ID, host.UUID, device.MDMDeviceID, true)
+	if osquery_utils.IsWindowsMDMLinkRefused(err) {
+		return
+	}
+	if err != nil {
+		svc.logger.ErrorContext(ctx, "failed to link windows mdm enrollment from EUA token",
+			"err", err, "host_uuid", host.UUID, "device_id", device.MDMDeviceID)
+		ctxerr.Handle(ctx, err)
+		return
+	}
+	if linked {
+		// The enrollment predates this host record, so its mdm_enrolled activity was deferred; record it now that there is a host
+		// to attribute it to, rather than waiting for the next management session.
 		device.HostUUID = host.UUID
 		svc.maybeCreateWindowsMDMEnrolledActivity(ctx, device)
-		return
 	}
 }
 
@@ -224,28 +239,50 @@ func (svc *Service) processWindowsEUAToken(ctx context.Context, hostUUID string,
 		return "", "", "", euaTokenError(ctx, err, "getting windows mdm enrollment for EUA token")
 	}
 
-	// Fetch or create the mdm_idp_accounts row for this email.
-	// Fetch first so we do not overwrite existing first/last names
-	// that may have been populated by SCIM provisioning.
+	idpAcctUUID, err = svc.ensureMDMIdPAccountForUPN(ctx, upn)
+	if err != nil {
+		return "", "", "", err
+	}
+	return upn, deviceID, idpAcctUUID, nil
+}
+
+// ensureMDMIdPAccountForUPN returns the UUID of the mdm_idp_accounts row for upn, creating it when missing.
+func (svc *Service) ensureMDMIdPAccountForUPN(ctx context.Context, upn string) (string, error) {
+	// Fetch first so we do not overwrite existing first/last names that may have been populated by SCIM provisioning.
 	acct, err := svc.ds.GetMDMIdPAccountByEmail(ctx, upn)
 	if err != nil && !fleet.IsNotFound(err) {
-		return "", "", "", euaTokenError(ctx, err, "getting mdm idp account by email for EUA token")
+		return "", euaTokenError(ctx, err, "getting mdm idp account by email for end user")
 	}
 	if fleet.IsNotFound(err) {
 		if err := svc.ds.InsertMDMIdPAccount(ctx, &fleet.MDMIdPAccount{Email: upn, Username: upn}); err != nil {
-			return "", "", "", euaTokenError(ctx, err, "inserting mdm idp account for EUA token")
+			return "", euaTokenError(ctx, err, "inserting mdm idp account for end user")
 		}
 		// Re-fetch to get the UUID assigned by the DB.
 		acct, err = svc.ds.GetMDMIdPAccountByEmail(ctx, upn)
 		if err != nil {
-			return "", "", "", euaTokenError(ctx, err, "re-fetching mdm idp account after insert for EUA token")
+			return "", euaTokenError(ctx, err, "re-fetching mdm idp account after insert for end user")
 		}
 	}
 	if acct == nil {
-		return "", "", "", fleet.OrbitError{Message: "mdm idp account not found for EUA token"}
+		return "", fleet.OrbitError{Message: "mdm idp account not found for end user"}
 	}
+	return acct.UUID, nil
+}
 
-	return upn, deviceID, acct.UUID, nil
+// windowsOneTimeSecretEndUser returns the IdP account of the end user who signed in to enroll the Windows MDM enrollment a
+// one-time enroll secret was minted for, or "" when that enrollment has no end user, such as a userless Autopilot enrollment.
+func (svc *Service) windowsOneTimeSecretEndUser(ctx context.Context, enrollmentID uint) (string, error) {
+	device, err := svc.ds.MDMWindowsGetEnrolledDeviceByID(ctx, enrollmentID)
+	switch {
+	case fleet.IsNotFound(err):
+		return "", nil
+	case err != nil:
+		return "", euaTokenError(ctx, err, "getting windows mdm enrollment of one-time enroll secret")
+	}
+	if !microsoft_mdm.IsValidUPN(device.MDMEnrollUserID) {
+		return "", nil
+	}
+	return svc.ensureMDMIdPAccountForUPN(ctx, device.MDMEnrollUserID)
 }
 
 // recordPendingEndUserAuth keeps the "Fleet asked this device's end user to sign
@@ -278,6 +315,12 @@ func (svc *Service) recordPendingEndUserAuth(ctx context.Context, hostUUID strin
 func (svc *Service) EnrollOrbit(ctx context.Context, hostInfo fleet.OrbitHostInfo, enrollSecret string, euaToken string) (nodeKey string, err error) {
 	// this is not a user-authenticated endpoint
 	svc.authz.SkipAuthorization(ctx)
+
+	// With Windows one-time enroll secrets, Fleet sends no EUA token, and one presented anyway isn't bound to the enrolling host.
+	// The one-time secret confirms the end user instead.
+	if svc.config.MDM.WindowsOneTimeEnrollSecrets {
+		euaToken = ""
+	}
 
 	var endUserAuthChecked bool
 	defer func() { svc.recordPendingEndUserAuth(ctx, hostInfo.HardwareUUID, err, endUserAuthChecked) }()
@@ -427,7 +470,7 @@ func (svc *Service) EnrollOrbit(ctx context.Context, hostInfo fleet.OrbitHostInf
 		isEndUserAuthRequired = team.Config.MDM.MacOSSetup.EnableEndUserAuthentication
 	}
 
-	var hostCreated bool
+	var hostCreated, agentEnrolledBefore bool
 	enrollOpts := append([]fleet.DatastoreEnrollOrbitOption{
 		fleet.WithEnrollOrbitMDMEnabled(appConfig.MDM.EnabledAndConfigured),
 		fleet.WithEnrollOrbitHostInfo(hostInfo),
@@ -435,6 +478,7 @@ func (svc *Service) EnrollOrbit(ctx context.Context, hostInfo fleet.OrbitHostInf
 		fleet.WithEnrollOrbitTeamID(enrollTeamID),
 		fleet.WithEnrollOrbitIdentityCert(identityCert),
 		fleet.WithEnrollOrbitCreated(&hostCreated),
+		fleet.WithEnrollOrbitAgentEnrolledBefore(&agentEnrolledBefore),
 		fleet.WithEnrollOrbitRejectSharedSecretForWindowsMDMHosts(rejectSharedSecretForWindowsMDMHosts(svc.config.MDM, appConfig)),
 		fleet.WithEnrollOrbitRejectSharedSecretForAndroidMDMHosts(rejectSharedSecretForAndroidMDMHosts(svc.config.MDM, appConfig)),
 	}, secretOpts...)
@@ -450,7 +494,7 @@ func (svc *Service) EnrollOrbit(ctx context.Context, hostInfo fleet.OrbitHostInf
 		}
 	}
 
-	var euaDeviceID, euaIdpAcctUUID string
+	var euaIdpAcctUUID string
 
 	if isEndUserAuthRequired {
 		if hostInfo.HardwareUUID == "" {
@@ -477,15 +521,25 @@ func (svc *Service) EnrollOrbit(ctx context.Context, hostInfo fleet.OrbitHostInf
 			// enforce end user auth on every platform.
 			mp, capsOK := capabilities.FromContext(ctx)
 			clientSupportsEUA := capsOK && mp.Has(fleet.CapabilityEndUserAuth)
-			switch {
-			case platform == "windows" && euaToken != "":
-				// A Windows host already authenticated during MDM enrollment and the
-				// EUA token was passed by the MSI installer.
-				_, deviceID, idpAcctUUID, err := svc.processWindowsEUAToken(ctx, hostInfo.HardwareUUID, euaToken)
+			// The end user signed in to enroll the MDM enrollment this secret was minted for, and the secret was delivered only over
+			// that enrollment's MDM channel and is single use.
+			var oneTimeSecretIdPAcctUUID string
+			if enrollmentID := oneTime.WindowsEnrollmentID(); enrollmentID != nil && platform == "windows" {
+				oneTimeSecretIdPAcctUUID, err = svc.windowsOneTimeSecretEndUser(ctx, *enrollmentID)
 				if err != nil {
 					return "", err
 				}
-				euaDeviceID = deviceID
+			}
+			switch {
+			case oneTimeSecretIdPAcctUUID != "":
+				euaIdpAcctUUID = oneTimeSecretIdPAcctUUID
+			case platform == "windows" && euaToken != "":
+				// A Windows host already authenticated during MDM enrollment and the
+				// EUA token was passed by the MSI installer.
+				_, _, idpAcctUUID, err := svc.processWindowsEUAToken(ctx, hostInfo.HardwareUUID, euaToken)
+				if err != nil {
+					return "", err
+				}
 				euaIdpAcctUUID = idpAcctUUID
 				// Continue enrollment — do not return END_USER_AUTH_REQUIRED.
 			case svc.config.MDM.AllowOrbitEndUserAuthBypass && !clientSupportsEUA:
@@ -582,16 +636,11 @@ func (svc *Service) EnrollOrbit(ctx context.Context, hostInfo fleet.OrbitHostInf
 		// The secret was minted for a specific Windows MDM enrollment and delivered only over that enrollment's own MDM
 		// channel, so presenting it identifies the enrollment outright. Prefer it since it is the best trust path.
 		svc.linkWindowsEnrollmentFromOneTimeSecret(ctx, host, *enrollmentID)
-	} else if euaDeviceID != "" {
-		// LinkWindowsHostMDMEnrollment performs the full post-link bookkeeping: SCIM user mapping, plus IdP device mapping, the DEP flag,
-		// and the Windows enrollment default fleet assignment for newly created hosts.
-		if _, err := osquery_utils.LinkWindowsHostMDMEnrollment(ctx, svc.logger, svc.ds, host.ID, host.UUID, euaDeviceID, true); err != nil {
-			svc.logger.ErrorContext(ctx, "failed to link windows mdm enrollment to orbit host via EUA token",
-				"err", err, "host_uuid", host.UUID, "device_id", euaDeviceID)
-		}
-		svc.maybeCreateWindowsMDMEnrolledActivityForDevice(ctx, euaDeviceID)
-	} else if platform == "windows" && appConfig.MDM.WindowsEnabledAndConfigured {
-		svc.reverseLinkWindowsMDMEnrollment(ctx, host, hostInfo)
+	} else if platform == "windows" && appConfig.MDM.WindowsEnabledAndConfigured && euaToken != "" &&
+		!svc.config.MDM.WindowsOneTimeEnrollSecrets {
+		// With one-time enroll secrets, Fleet's fleetd install command carries one, and the branch above links its enrollment.
+		// A token that signed in the end user above links here too, with the same checks.
+		svc.linkWindowsEnrollmentFromEUAToken(ctx, host, hostInfo, agentEnrolledBefore, euaToken)
 	}
 
 	// Associate the newly-enrolled host with a SCIM user if applicable.
@@ -798,14 +847,29 @@ func (svc *Service) GetOrbitConfig(ctx context.Context) (fleet.OrbitConfig, erro
 
 	// set the host's orbit notifications for Windows MDM
 	if appConfig.MDM.WindowsEnabledAndConfigured && !appConfig.MDM.EnableTurnOnWindowsMDMManually {
-		if isEligibleForWindowsMDMEnrollment(host, mdmInfo) {
+		needsEnrollment := isEligibleForWindowsMDMEnrollment(host, mdmInfo)
+		needsMigration := !needsEnrollment && appConfig.MDM.WindowsMigrationEnabled && isEligibleForWindowsMDMMigration(host, mdmInfo)
+		if needsEnrollment || needsMigration {
+			// checkWindowsMDMUUIDOwner would refuse the enrollment, and fleetd would retry it on every config fetch. A migration would
+			// also unenroll the device from its current MDM first.
+			ownerID, err := svc.ds.GetWindowsMDMUUIDOwner(ctx, host.UUID)
+			if err != nil {
+				return fleet.OrbitConfig{}, ctxerr.Wrap(ctx, err, "get windows mdm owner of host uuid")
+			}
+			if ownerID != 0 && ownerID != host.ID {
+				svc.logger.DebugContext(ctx, "not asking host to enroll in windows mdm: another host with the same hardware UUID owns its MDM",
+					"host_id", host.ID, "host_uuid", host.UUID, "owner_host_id", ownerID, "migration", needsMigration)
+				needsEnrollment, needsMigration = false, false
+			}
+		}
+		if needsEnrollment {
 			discoURL, err := microsoft_mdm.ResolveWindowsMDMDiscovery(appConfig.ServerSettings.ServerURL)
 			if err != nil {
 				return fleet.OrbitConfig{}, err
 			}
 			notifs.WindowsMDMDiscoveryEndpoint = discoURL
 			notifs.NeedsProgrammaticWindowsMDMEnrollment = true
-		} else if appConfig.MDM.WindowsMigrationEnabled && isEligibleForWindowsMDMMigration(host, mdmInfo) {
+		} else if needsMigration {
 			notifs.NeedsMDMMigration = true
 
 			// Set the host to refetch the "critical queries" quickly for some time,
@@ -1454,15 +1518,8 @@ func (svc *Service) GetHostScript(ctx context.Context, execID string) (*fleet.Ho
 		return nil, ctxerr.Wrap(ctx, err, fmt.Sprintf("expand embedded secrets for host %d and script %s", host.ID, execID))
 	}
 
-	script.ScriptContents, err = svc.ds.ExpandCustomHostVitals(ctx, host.ID, script.ScriptContents)
-	if err != nil {
-		return nil, ctxerr.Wrap(ctx, err, fmt.Sprintf("expand custom host vitals for host %d and script %s", host.ID, execID))
-	}
-
-	// Fleet variables expand last: values are end-user-influenced (IdP data),
-	// so any $FLEET_SECRET_* or $FLEET_HOST_VITAL_* text they carry must stay
-	// literal rather than go through the expansions above. Skip executions
-	// that already have a result so a re-fetch can't record a second one.
+	// Custom host vitals and Fleet variables expand only for executions without
+	// a result, so a re-fetch can't record a second one.
 	if script.ExitCode == nil {
 		var expanded string
 		var failureMessage string
@@ -1481,9 +1538,9 @@ func (svc *Service) GetHostScript(ctx context.Context, execID string) (*fleet.Ho
 				expanded, failureMessage = svc.expandNotificationURL(ctx, host, script, notificationUUID)
 			}
 		} else {
-			expanded, failureMessage, err = svc.maybeExpandScriptFleetVariables(ctx, host, script.ScriptContents)
+			expanded, failureMessage, err = svc.expandScriptHostValues(ctx, host, script.ScriptContents)
 			if err != nil {
-				return nil, ctxerr.Wrap(ctx, err, fmt.Sprintf("expand fleet variables for host %d and script %s", host.ID, execID))
+				return nil, ctxerr.Wrap(ctx, err, fmt.Sprintf("expand variables for host %d and script %s", host.ID, execID))
 			}
 		}
 		if failureMessage != "" {
@@ -1897,6 +1954,10 @@ func (svc *Service) EscrowLUKSData(ctx context.Context, passphrase string, salt 
 		return newOsqueryError("internal error: missing host from request context")
 	}
 
+	if !host.IsLUKSSupported() {
+		return &fleet.BadRequestError{Message: "Fleet does not support LUKS disk encryption keys on this platform."}
+	}
+
 	if status != "" {
 		return svc.reportLinuxEscrowStatus(ctx, host.ID, status)
 	}
@@ -2177,13 +2238,11 @@ func (svc *Service) GetSoftwareInstallDetails(ctx context.Context, installUUID s
 		return nil, ctxerr.Wrap(ctx, newNotFoundError(), "no installer found for this host")
 	}
 
-	// resolve Fleet variables in the installer's scripts for this host, after
-	// the secrets and custom host vitals expansions done by the datastore
 	var failures []string
 	for _, script := range []*string{&details.InstallScript, &details.PostInstallScript, &details.UninstallScript} {
-		expanded, failureMessage, err := svc.maybeExpandScriptFleetVariables(ctx, host, *script)
+		expanded, failureMessage, err := svc.expandScriptHostValues(ctx, host, *script)
 		if err != nil {
-			return nil, ctxerr.Wrap(ctx, err, fmt.Sprintf("expand fleet variables for host %d and install %s", host.ID, installUUID))
+			return nil, ctxerr.Wrap(ctx, err, fmt.Sprintf("expand variables for host %d and install %s", host.ID, installUUID))
 		}
 		if failureMessage != "" {
 			if !slices.Contains(failures, failureMessage) {
@@ -2270,12 +2329,51 @@ func (svc *Service) SaveHostSoftwareInstallResult(ctx context.Context, result *f
 	// always use the authenticated host's ID as host_id
 	result.HostID = host.ID
 
+	// A pre-install query that returned no result stops fleetd before it downloads the
+	// package, so no attempt against the installer was made.
+	preInstallConditionFailed := result.Status() == fleet.SoftwareInstallFailed &&
+		result.PreInstallConditionOutput != nil && *result.PreInstallConditionOutput == ""
+
+	downloadAttempted := true
+	if preInstallConditionFailed {
+		downloadAttempted = false
+	} else if result.InstallScriptExitCode != nil {
+		// fleetd and the server set these exit codes before the installer is downloaded.
+		switch *result.InstallScriptExitCode {
+		case fleet.ExitCodeScriptsDisabled, fleet.ExitCodeInstallerNotFound, fleet.ExitCodeFleetVarResolutionFailed:
+			downloadAttempted = false
+		}
+	}
+
 	// If this is an intermediate failure that will be retried, handle it specially
 	if result.RetriesRemaining > 0 {
 		// Create a record while keeping the original pending
-		_, err := svc.ds.CreateIntermediateInstallFailureRecord(ctx, result)
+		_, originalInstall, err := svc.ds.CreateIntermediateInstallFailureRecord(ctx, result)
 		if err != nil {
 			return ctxerr.Wrap(ctx, err, "save intermediate install failure")
+		}
+
+		// Only setup experience installs are retried by fleetd, and each retry downloads the installer again.
+		if downloadAttempted && originalInstall.SoftwareInstallerID != nil && svc.installAttemptCounter != nil {
+			var attempts int
+			attempts, err = svc.installAttemptCounter.RecordAttempt(ctx, host.ID, *originalInstall.SoftwareInstallerID, fleet.PolicyAutomationInstallAttemptExpiry)
+			if err != nil {
+				svc.logger.ErrorContext(
+					ctx, "failed to record automatic software install attempt",
+					"host_id", host.ID,
+					"software_installer_id", *originalInstall.SoftwareInstallerID,
+					"err", err,
+				)
+			} else if attempts > fleet.MaxPolicyAutomationInstallAttempts {
+				svc.logger.ErrorContext(
+					ctx, "automatic software install attempt over the limit",
+					"host_id", host.ID,
+					"software_installer_id", *originalInstall.SoftwareInstallerID,
+					"install_uuid", result.InstallUUID,
+					"attempts", attempts,
+					"max_attempts", fleet.MaxPolicyAutomationInstallAttempts,
+				)
+			}
 		}
 
 		// Don't create activities for intermediate failures during setup experience.
@@ -2288,16 +2386,22 @@ func (svc *Service) SaveHostSoftwareInstallResult(ctx context.Context, result *f
 		return nil
 	}
 
+	existingInstall, err := svc.ds.GetSoftwareInstallResults(ctxdb.RequirePrimary(ctx, true), result.InstallUUID)
+	if err != nil && !fleet.IsNotFound(err) {
+		return ctxerr.Wrap(ctx, err, "get existing install")
+	}
+
+	// fleetd sends the final result again if the request fails, so the result can already be stored.
+	var resultAlreadyStored bool
+	if existingInstall != nil && existingInstall.Status != fleet.SoftwareInstallPending {
+		resultAlreadyStored = true
+	}
+
 	// Calculate attempt_number for retries by counting existing attempts
-	attemptNumber, err := svc.getSoftwareInstallerAttemptNumber(ctx, host, result.InstallUUID)
+	attemptNumber, err := svc.getSoftwareInstallerAttemptNumber(ctx, host, existingInstall)
 	if err != nil {
 		return err
 	}
-
-	// A pre-install query that returned no result stops fleetd before it downloads the
-	// package, so no attempt against the installer was made.
-	preInstallConditionFailed := result.Status() == fleet.SoftwareInstallFailed &&
-		result.PreInstallConditionOutput != nil && *result.PreInstallConditionOutput == ""
 
 	// A patch policy install whose managed app-open query returned no result means the app was
 	// open: a skip, not a failure. Key on the snapshotted override_pre_install_query flag on the
@@ -2305,33 +2409,16 @@ func (svc *Service) SaveHostSoftwareInstallResult(ctx context.Context, result *f
 	// between activation and this result callback (which nulls policy_id via ON DELETE SET NULL)
 	// still classifies as a skip. An ordinary empty pre_install_query on a non-patch install has
 	// override_pre_install_query = 0 and continues to fail and count toward the retry cap.
-	//
-	// Force read from primary: on a fresh activation the snapshot may not have replicated yet,
-	// and a stale/missing read would silently downgrade a real skip into an ordinary failure
-	// (consuming a retry attempt). Log rather than swallow a read error for the same reason.
-	isAppOpenSkip := false
-	if preInstallConditionFailed {
-		cur, curErr := svc.ds.GetSoftwareInstallResults(ctxdb.RequirePrimary(ctx, true), result.InstallUUID)
-		switch {
-		case curErr != nil:
-			svc.logger.ErrorContext(
-				ctx,
-				"failed to load install result for app-open skip classification; defaulting to failure",
-				"host_id", host.ID,
-				"install_uuid", result.InstallUUID,
-				"err", curErr,
-			)
-		case cur != nil:
-			isAppOpenSkip = cur.OverridePreInstallQuery
-		}
+	var isAppOpenSkip bool
+	if preInstallConditionFailed && existingInstall != nil {
+		isAppOpenSkip = existingInstall.OverridePreInstallQuery
 	}
 
 	// Check if a non-policy install failure will be retried so we can skip
 	// updating setup experience status during intermediate retries.
 	willRetryNonPolicyOnFailure := false
 	if attemptNumber != nil && *attemptNumber < fleet.MaxSoftwareInstallAttempts && result.Status() == fleet.SoftwareInstallFailed {
-		currentInstall, checkErr := svc.ds.GetSoftwareInstallResults(ctx, result.InstallUUID)
-		if checkErr == nil && currentInstall != nil && currentInstall.PolicyID == nil {
+		if existingInstall != nil && existingInstall.PolicyID == nil {
 			willRetryNonPolicyOnFailure = true
 		}
 	}
@@ -2377,6 +2464,39 @@ func (svc *Service) SaveHostSoftwareInstallResult(ctx context.Context, result *f
 		return ctxerr.Wrap(ctx, err, "save host software installation result")
 	}
 
+	// Count automatic installs that downloaded the installer, before anything below can fail.
+	var isAutomaticInstall, isNewDownload bool
+	var softwareInstallerID uint
+	if existingInstall != nil && existingInstall.SoftwareInstallerID != nil && !installWasCanceled && (existingInstall.PolicyID != nil || fromSetupExperience) {
+		isAutomaticInstall = true
+		softwareInstallerID = *existingInstall.SoftwareInstallerID // existingInstall shouldn't be nil anyway
+	}
+	if downloadAttempted && !resultAlreadyStored && result.Status() != fleet.SoftwareInstallPending {
+		isNewDownload = true
+	}
+
+	if isAutomaticInstall && isNewDownload && svc.installAttemptCounter != nil {
+		var attempts int
+		attempts, err = svc.installAttemptCounter.RecordAttempt(ctx, host.ID, softwareInstallerID, fleet.PolicyAutomationInstallAttemptExpiry)
+		if err != nil {
+			svc.logger.ErrorContext(
+				ctx, "failed to record automatic software install attempt",
+				"host_id", host.ID,
+				"software_installer_id", softwareInstallerID,
+				"err", err,
+			)
+		} else if attempts > fleet.MaxPolicyAutomationInstallAttempts {
+			svc.logger.ErrorContext(
+				ctx, "automatic software install attempt over the limit",
+				"host_id", host.ID,
+				"software_installer_id", softwareInstallerID,
+				"install_uuid", result.InstallUUID,
+				"attempts", attempts,
+				"max_attempts", fleet.MaxPolicyAutomationInstallAttempts,
+			)
+		}
+	}
+
 	// do not create a "past" activity if the status is not terminal or if the activity
 	// was canceled.
 	if status := result.Status(); status != fleet.SoftwareInstallPending && !installWasCanceled {
@@ -2403,47 +2523,9 @@ func (svc *Service) SaveHostSoftwareInstallResult(ctx context.Context, result *f
 				policyName = &policy.Name // fall back to blank policy name if we can't retrieve the policy
 			}
 
-			failures := 0
-
-			// Only an attempt that downloaded and ran the installer counts, so an app-open
-			// skip or a pre-install query that did not pass records nothing.
-			if hsi.SoftwareInstallerID != nil && svc.installAttemptCounter != nil {
-				switch {
-				case status == fleet.SoftwareInstalled:
-					if err := svc.installAttemptCounter.ResetAttempts(ctx, host.ID, *hsi.SoftwareInstallerID); err != nil {
-						svc.logger.ErrorContext(
-							ctx, "failed to reset policy automation install attempts",
-							"host_id", host.ID,
-							"software_installer_id", *hsi.SoftwareInstallerID,
-							"err", err,
-						)
-					}
-				case status == fleet.SoftwareInstallFailed && !isAppOpenSkip && !preInstallConditionFailed:
-					attempts, err := svc.installAttemptCounter.RecordAttempt(ctx, host.ID, *hsi.SoftwareInstallerID, fleet.PolicyAutomationInstallAttemptExpiry)
-					if err != nil {
-						svc.logger.ErrorContext(
-							ctx, "failed to record policy automation install attempt",
-							"host_id", host.ID,
-							"software_installer_id", *hsi.SoftwareInstallerID,
-							"err", err,
-						)
-					} else {
-						failures = attempts
-					}
-				case status == fleet.SoftwareInstallFailed:
-					// Read the count without adding to it, since the retry check below still needs it.
-					attempts, err := svc.installAttemptCounter.CountAttempts(ctx, host.ID, *hsi.SoftwareInstallerID)
-					if err != nil {
-						svc.logger.ErrorContext(ctx, "failed to count policy automation install failures", "host_id", host.ID, "software_installer_id", *hsi.SoftwareInstallerID, "err", err)
-					} else {
-						failures = attempts
-					}
-				}
-			}
-
 			// Skip the immediate-retry ladder for app-open skips; the next continuous run re-fires.
 			if status == fleet.SoftwareInstallFailed && !isAppOpenSkip {
-				shouldRetry, err := svc.shouldRetryPolicyAutomationSoftwareInstall(ctx, host, hsi, failures)
+				shouldRetry, err := svc.shouldRetryPolicyAutomationSoftwareInstall(ctx, host, hsi)
 				if err != nil {
 					svc.logger.ErrorContext(
 						ctx,
@@ -2453,7 +2535,7 @@ func (svc *Service) SaveHostSoftwareInstallResult(ctx context.Context, result *f
 						"err", err,
 					)
 				} else if shouldRetry {
-					if err := svc.retryPolicyAutomationSoftwareInstall(ctx, host, hsi); err != nil {
+					if err := svc.retrySoftwareInstall(ctx, host, hsi, false); err != nil {
 						svc.logger.ErrorContext(
 							ctx,
 							"failed to queue policy automation software install retry",
@@ -2568,16 +2650,16 @@ func (svc *Service) SaveHostSoftwareInstallResult(ctx context.Context, result *f
 	return nil
 }
 
-func (svc *Service) installFailureLimitReached(ctx context.Context, hostID uint, softwareInstallerID uint, policyID uint) bool {
+func (svc *Service) installAttemptLimitReached(ctx context.Context, hostID uint, softwareInstallerID uint, policyID uint) bool {
 	if svc.installAttemptCounter == nil {
 		return false
 	}
 
-	failures, err := svc.installAttemptCounter.CountAttempts(ctx, hostID, softwareInstallerID)
+	attempts, err := svc.installAttemptCounter.CountAttempts(ctx, hostID, softwareInstallerID)
 	if err != nil {
 		// A Redis error is treated the same as a count of 0, so the install goes ahead.
 		svc.logger.ErrorContext(
-			ctx, "failed to count policy automation install failures",
+			ctx, "failed to count automatic software install attempts",
 			"host_id", hostID,
 			"software_installer_id", softwareInstallerID,
 			"err", err,
@@ -2585,24 +2667,24 @@ func (svc *Service) installFailureLimitReached(ctx context.Context, hostID uint,
 		return false
 	}
 
-	if failures < fleet.MaxPolicyAutomationInstallAttempts {
+	if attempts < fleet.MaxPolicyAutomationInstallAttempts {
 		return false
 	}
 
 	svc.logger.WarnContext(
-		ctx, "policy automation install has failed too many times for this host and installer",
+		ctx, "automatic software install was attempted too many times for this host and installer",
 		"host_id", hostID,
 		"policy_id", policyID,
 		"software_installer_id", softwareInstallerID,
-		"failures", failures,
-		"max_failures", fleet.MaxPolicyAutomationInstallAttempts,
+		"attempts", attempts,
+		"max_attempts", fleet.MaxPolicyAutomationInstallAttempts,
 	)
 	return true
 }
 
 // shouldRetryPolicyAutomationSoftwareInstall checks if a failed policy automation software install should be retried.
-// Returns true if retry should be queued. failures is the current failure count for this host and installer.
-func (svc *Service) shouldRetryPolicyAutomationSoftwareInstall(ctx context.Context, host *fleet.Host, hsi *fleet.HostSoftwareInstallerResult, failures int) (bool, error) {
+// Returns true if retry should be queued.
+func (svc *Service) shouldRetryPolicyAutomationSoftwareInstall(ctx context.Context, host *fleet.Host, hsi *fleet.HostSoftwareInstallerResult) (bool, error) {
 	if hsi.AttemptNumber == nil {
 		// should not happen
 		return false, ctxerr.New(ctx, "attempt_number is nil for policy automation install")
@@ -2610,11 +2692,15 @@ func (svc *Service) shouldRetryPolicyAutomationSoftwareInstall(ctx context.Conte
 
 	currentAttempt := *hsi.AttemptNumber
 
-	if failures >= fleet.MaxPolicyAutomationInstallAttempts {
+	if currentAttempt >= fleet.MaxPolicyAutomationRetries {
 		return false, nil
 	}
 
-	if currentAttempt >= fleet.MaxPolicyAutomationRetries {
+	if hsi.SoftwareInstallerID == nil {
+		return false, nil
+	}
+
+	if svc.installAttemptLimitReached(ctx, host.ID, *hsi.SoftwareInstallerID, *hsi.PolicyID) {
 		return false, nil
 	}
 
@@ -2636,8 +2722,16 @@ func (svc *Service) shouldRetryPolicyAutomationSoftwareInstall(ctx context.Conte
 	return policyFailing, nil
 }
 
-// retryPolicyAutomationSoftwareInstall queues a retry for a policy automation software install.
-func (svc *Service) retryPolicyAutomationSoftwareInstall(ctx context.Context, host *fleet.Host, hsi *fleet.HostSoftwareInstallerResult) error {
+// shouldRetrySoftwareInstall checks if a failed non-policy software install should be retried.
+func (svc *Service) shouldRetrySoftwareInstall(ctx context.Context, hsi *fleet.HostSoftwareInstallerResult) (bool, error) {
+	if hsi.AttemptNumber == nil {
+		return false, nil
+	}
+	return *hsi.AttemptNumber < fleet.MaxSoftwareInstallAttempts, nil
+}
+
+// retrySoftwareInstall queues a retry for a policy automation or non-policy software install.
+func (svc *Service) retrySoftwareInstall(ctx context.Context, host *fleet.Host, hsi *fleet.HostSoftwareInstallerResult, fromSetupExperience bool) error {
 	// Retry the version currently targeted by the title, not the (possibly
 	// superseded) installer this attempt was frozen on, so a retry after an
 	// auto-update installs the active version rather than looping on the old one.
@@ -2647,51 +2741,28 @@ func (svc *Service) retryPolicyAutomationSoftwareInstall(ctx context.Context, ho
 	}
 	svc.logger.InfoContext(
 		ctx,
-		"queuing policy automation software install retry",
-		"host_id", host.ID,
-		"policy_id", *hsi.PolicyID,
-		"software_installer_id", installerID,
-		"current_attempt", *hsi.AttemptNumber,
-	)
-	// The retry needs the same app open decision as the attempt it retries.
-	_, err = svc.ds.InsertSoftwareInstallRequest(ctx, host.ID, installerID, fleet.HostSoftwareInstallOptions{
-		PolicyID:                hsi.PolicyID,
-		OverridePreInstallQuery: hsi.OverridePreInstallQuery,
-		DeferActivation:         svc.deferFleetInitiatedActivation(),
-	})
-	return err
-}
-
-// shouldRetrySoftwareInstall checks if a failed non-policy software install should be retried.
-func (svc *Service) shouldRetrySoftwareInstall(ctx context.Context, hsi *fleet.HostSoftwareInstallerResult) (bool, error) {
-	if hsi.AttemptNumber == nil {
-		return false, nil
-	}
-	return *hsi.AttemptNumber < fleet.MaxSoftwareInstallAttempts, nil
-}
-
-// retrySoftwareInstall queues a retry for a non-policy software install.
-func (svc *Service) retrySoftwareInstall(ctx context.Context, host *fleet.Host, hsi *fleet.HostSoftwareInstallerResult, fromSetupExperience bool) error {
-	// Retry the version currently targeted by the title, not the (possibly
-	// superseded) installer this attempt was frozen on.
-	installerID, err := svc.ds.ResolveActiveInstallerForRetry(ctx, *hsi.SoftwareInstallerID)
-	if err != nil {
-		return err
-	}
-	svc.logger.InfoContext(
-		ctx,
 		"queuing software install retry",
 		"host_id", host.ID,
+		"policy_id", ptr.ValOrZero(hsi.PolicyID),
 		"software_installer_id", installerID,
 		"self_service", hsi.SelfService,
 		"current_attempt", *hsi.AttemptNumber,
 	)
-	_, err = svc.ds.InsertSoftwareInstallRequest(ctx, host.ID, installerID, fleet.HostSoftwareInstallOptions{
+	installOptions := fleet.HostSoftwareInstallOptions{
 		SelfService:        hsi.SelfService,
 		UserID:             hsi.UserID,
+		PolicyID:           hsi.PolicyID,
 		ForSetupExperience: fromSetupExperience,
-		WithRetries:        true,
-	})
+	}
+	// Delay policy automation retries like other Fleet-initiated installs and copy the app open
+	// decision. Their attempt number comes from counting rows, so with_retries is not set.
+	if hsi.PolicyID != nil {
+		installOptions.DeferActivation = svc.deferFleetInitiatedActivation()
+		installOptions.OverridePreInstallQuery = hsi.OverridePreInstallQuery
+	} else {
+		installOptions.WithRetries = true
+	}
+	_, err = svc.ds.InsertSoftwareInstallRequest(ctx, host.ID, installerID, installOptions)
 	return err
 }
 
@@ -2772,12 +2843,7 @@ func (svc *Service) getPolicyAutomationScriptAttemptNumber(ctx context.Context, 
 
 // getSoftwareInstallerAttemptNumber calculates the attempt number for a software install.
 // Returns nil for installs that don't have a software_installer_id.
-func (svc *Service) getSoftwareInstallerAttemptNumber(ctx context.Context, host *fleet.Host, installUUID string) (*int, error) {
-	currentInstall, err := svc.ds.GetSoftwareInstallResults(ctx, installUUID)
-	if err != nil && !fleet.IsNotFound(err) {
-		return nil, ctxerr.Wrap(ctx, err, "get current install info for attempt number calculation")
-	}
-
+func (svc *Service) getSoftwareInstallerAttemptNumber(ctx context.Context, host *fleet.Host, currentInstall *fleet.HostSoftwareInstallerResult) (*int, error) {
 	if currentInstall == nil || currentInstall.SoftwareInstallerID == nil {
 		return nil, nil
 	}

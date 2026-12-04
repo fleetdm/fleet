@@ -134,7 +134,7 @@ quit_application 'com.express.vpn'
 quit_application 'com.expressvpn.ExpressVPN'
 
 # Remove quarantine attributes so Gatekeeper won't block binaries during install
-sudo xattr -r -d com.apple.quarantine "$INSTALLER_APP" 2>/dev/null || true
+xattr -r -d com.apple.quarantine "$INSTALLER_APP" 2>/dev/null || true
 
 # Run the bundled installer script which handles copying to /Applications,
 # setting permissions, creating groups, installing the LaunchDaemon, and

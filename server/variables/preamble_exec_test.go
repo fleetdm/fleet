@@ -100,8 +100,8 @@ func TestPreambleNeverExecutesValues(t *testing.T) {
 						out := filepath.Join(dir, "out")
 
 						vars := map[string]string{
-							valueVar:       value,
-							execPayloadVar: "x$(touch " + marker + ");#",
+							"FLEET_VAR_" + valueVar:       value,
+							"FLEET_VAR_" + execPayloadVar: "x$(touch " + marker + ");#",
 						}
 						script, err := InsertPreamble(
 							strings.ReplaceAll(shape.body, "OUT", out),

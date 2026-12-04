@@ -8,6 +8,28 @@ app_process_running() {
   return 1
 }
 
+attach_dmg() {
+  local major minor
+  IFS=. read -r major minor _ <<< "$(sw_vers -productVersion)"
+  if [[ "$major" -gt 27 || ( "$major" -eq 27 && "$minor" -ge 2 ) ]]; then
+    { yes || true; } | diskutil image attach --plist --readOnly --mountOptions nobrowse --mountPoint "$2" "$1"
+  else
+    { yes || true; } | hdiutil attach -plist -nobrowse -readonly -mountpoint "$2" "$1"
+  fi
+}
+
+detach_dmg() {
+  local mount_point="$1" disk major minor
+  IFS=. read -r major minor _ <<< "$(sw_vers -productVersion)"
+  if [[ "$major" -gt 27 || ( "$major" -eq 27 && "$minor" -ge 2 ) ]]; then
+    disk=$(diskutil info -plist "$mount_point" 2>/dev/null | plutil -extract ParentWholeDisk raw -o - - 2>/dev/null) || disk=""
+    diskutil eject "$mount_point" || { sleep 2; diskutil eject "$mount_point"; } ||
+      { [[ "$disk" =~ ^disk[0-9]+$ ]] && diskutil unmount force "$mount_point" && diskutil eject "$disk"; } || true
+  else
+    hdiutil detach "$mount_point" || { sleep 2; hdiutil detach "$mount_point"; } || hdiutil detach -force "$mount_point" || true
+  fi
+}
+
 app_pids() {
   local bundle_id="$1" uid out pid puid exe
   uid=$(id -u "$2") || return 1
@@ -117,11 +139,13 @@ quit_and_track_application() {
 
 relaunch_application() {
   local bundle_id="$1"
+  local app_path="${2:-}"
   local var_name="APP_WAS_RUNNING_${bundle_id//[^[:alnum:]_]/_}"
   local was_running
 
-  # Check if the app was running before installation
-  eval "was_running=\$$var_name"
+  # Check if the app was running before installation. Default the variable so a
+  # script running under 'set -u' doesn't abort when the quit helper never ran.
+  eval "was_running=\${$var_name:-0}"
   if [[ "$was_running" != "1" ]]; then
     return
   fi
@@ -140,20 +164,39 @@ relaunch_application() {
   # Use 'launchctl asuser' to bootstrap into the console user's Mach namespace
   # and GUI session — 'sudo -u' alone doesn't do this, which can cause
   # LSOpenURLsWithRole() failures even when 'open' exits 0.
-  local open_status=0
-  if [[ $EUID -eq 0 ]]; then
-    local console_uid
-    console_uid=$(id -u "$console_user")
-    /bin/launchctl asuser "$console_uid" sudo -u "$console_user" open -b "$bundle_id" >/dev/null 2>&1 || open_status=$?
-  else
-    open -b "$bundle_id" >/dev/null 2>&1 || open_status=$?
-  fi
+  local open_args=(-b "$bundle_id")
+  [[ -z "$app_path" ]] || open_args=("$app_path")
+  local timeout_duration=30
+  local attempt=0 delay=2 open_status open_output
+  SECONDS=0
+  while true; do
+    attempt=$((attempt + 1))
+    open_status=0
+    if [[ $EUID -eq 0 ]]; then
+      local console_uid
+      console_uid=$(id -u "$console_user")
+      open_output=$(/bin/launchctl asuser "$console_uid" sudo -u "$console_user" open "${open_args[@]}" 2>&1) || open_status=$?
+    else
+      open_output=$(open "${open_args[@]}" 2>&1) || open_status=$?
+    fi
 
-  if [[ $open_status -eq 0 ]]; then
-    echo "Application '$bundle_id' relaunched successfully."
-  else
-    echo "Failed to relaunch application '$bundle_id'."
-  fi
+    if [[ $open_status -eq 0 ]]; then
+      echo "Application '$bundle_id' relaunched successfully."
+      return
+    fi
+    echo "Attempt $attempt to relaunch application '$bundle_id' failed (exit $open_status): $open_output"
+    # Back off 2, 4, 8, then 10 seconds. The budget bounds when the last
+    # attempt may start, not how long one takes: a slow 'open' is usually
+    # Gatekeeper checking the newly copied bundle, which is worth waiting out.
+    (( SECONDS + delay <= timeout_duration )) || break
+    sleep "$delay"
+    # sleep only guarantees at least $delay, so a late wake-up — the Mac
+    # suspending mid-sleep, say — can land past the budget. Check again rather
+    # than trusting the estimate above; landing exactly on it still retries.
+    (( SECONDS <= timeout_duration )) || break
+    delay=$(( delay * 2 > 10 ? 10 : delay * 2 ))
+  done
+  echo "Failed to relaunch application '$bundle_id'."
 }
 
 [ -n "$INSTALLER_PATH" ] && [ -f "$INSTALLER_PATH" ] || { echo "missing installer"; exit 1; }
@@ -162,7 +205,7 @@ quit_and_track_application "com.adobe.acc.AdobeCreativeCloud" || exit 1
 
 # Mount to a known path to avoid space-in-volume issues
 MOUNT_POINT="$(mktemp -d "/tmp/adobe_cc.XXXXXX")"
-if ! hdiutil attach -nobrowse -readonly -mountpoint "$MOUNT_POINT" "$INSTALLER_PATH" >/dev/null 2>&1; then
+if ! attach_dmg "$INSTALLER_PATH" "$MOUNT_POINT" >/dev/null 2>&1; then
   rmdir "$MOUNT_POINT" >/dev/null 2>&1 || true
   echo "failed to mount dmg"
   exit 1
@@ -172,7 +215,7 @@ fi
 INSTALL_APP="$(/usr/bin/find "$MOUNT_POINT" -maxdepth 5 -type d \( -name "Install.app" -o -iname "*Install*.app" \) -print -quit)"
 
 if [ -z "$INSTALL_APP" ] || [ ! -d "$INSTALL_APP" ]; then
-  hdiutil detach "$MOUNT_POINT" >/dev/null 2>&1 || { sleep 2; hdiutil detach "$MOUNT_POINT" >/dev/null 2>&1; } || hdiutil detach -force "$MOUNT_POINT" >/dev/null 2>&1 || true
+  detach_dmg "$MOUNT_POINT" >/dev/null 2>&1
   rmdir "$MOUNT_POINT" >/dev/null 2>&1 || true
   echo "Install.app not found"
   exit 1
@@ -183,13 +226,43 @@ BIN="$INSTALL_APP/Contents/MacOS/Install"
 if [ ! -x "$BIN" ]; then
   BIN="$(/usr/bin/find "$INSTALL_APP/Contents/MacOS" -type f -perm +111 -print -quit 2>/dev/null)"
 fi
-[ -n "$BIN" ] && [ -x "$BIN" ] || { hdiutil detach "$MOUNT_POINT" >/dev/null 2>&1 || { sleep 2; hdiutil detach "$MOUNT_POINT" >/dev/null 2>&1; } || hdiutil detach -force "$MOUNT_POINT" >/dev/null 2>&1 || true; rmdir "$MOUNT_POINT" >/dev/null 2>&1 || true; echo "installer binary not found"; exit 1; }
+[ -n "$BIN" ] && [ -x "$BIN" ] || { detach_dmg "$MOUNT_POINT" >/dev/null 2>&1; rmdir "$MOUNT_POINT" >/dev/null 2>&1 || true; echo "installer binary not found"; exit 1; }
 
-# Try silent, fall back to normal if needed
-"$BIN" --mode=silent >/dev/null 2>&1 || "$BIN" >/dev/null 2>&1
+# The installer has no timeout of its own, so stop it well before Fleet's
+# 1-hour script limit and report the failure instead.
+INSTALL_TIMEOUT=1800
+INSTALL_LOG="$(mktemp "/tmp/adobe_cc_install.XXXXXX")"
+"$BIN" --mode=silent >"$INSTALL_LOG" 2>&1 &
+INSTALL_PID=$!
+elapsed=0
+while kill -0 "$INSTALL_PID" 2>/dev/null && [ "$elapsed" -lt "$INSTALL_TIMEOUT" ]; do
+  sleep 5
+  elapsed=$((elapsed + 5))
+done
+if kill -0 "$INSTALL_PID" 2>/dev/null; then
+  echo "Creative Cloud installer didn't finish within $((INSTALL_TIMEOUT / 60)) minutes; stopping it."
+  pkill -TERM -P "$INSTALL_PID" >/dev/null 2>&1
+  kill -TERM "$INSTALL_PID" >/dev/null 2>&1
+  sleep 5
+  pkill -KILL -P "$INSTALL_PID" >/dev/null 2>&1
+  kill -KILL "$INSTALL_PID" >/dev/null 2>&1
+  wait "$INSTALL_PID" 2>/dev/null
+  INSTALL_STATUS=124
+else
+  wait "$INSTALL_PID"
+  INSTALL_STATUS=$?
+fi
 
-hdiutil detach "$MOUNT_POINT" >/dev/null 2>&1 || { sleep 2; hdiutil detach "$MOUNT_POINT" >/dev/null 2>&1; } || hdiutil detach -force "$MOUNT_POINT" >/dev/null 2>&1 || true
+detach_dmg "$MOUNT_POINT" >/dev/null 2>&1
 rmdir "$MOUNT_POINT" >/dev/null 2>&1 || true
+
+if [ "$INSTALL_STATUS" -ne 0 ]; then
+  echo "Creative Cloud installer failed with exit code $INSTALL_STATUS."
+  tail -n 40 "$INSTALL_LOG"
+  rm -f "$INSTALL_LOG"
+  exit "$INSTALL_STATUS"
+fi
+rm -f "$INSTALL_LOG"
 
 relaunch_application "com.adobe.acc.AdobeCreativeCloud"
 

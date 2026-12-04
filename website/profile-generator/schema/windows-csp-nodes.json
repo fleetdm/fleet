@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-09-30T21:39:25.117Z",
+  "generatedAt": "2026-12-04T01:56:10.079Z",
   "source": "https://learn.microsoft.com/en-us/windows/client-management/mdm/",
   "cspsWithoutNodeReference": [
     {
@@ -5618,6 +5618,65 @@
     },
     {
       "csp": "DMClient",
+      "name": "Provider/{ProviderID}/CertPinning",
+      "locUri": "./Device/Vendor/MSFT/DMClient/Provider/{ProviderID}/CertPinning",
+      "description": "Certificate pinning policy for MDM/OMADM server connections (audit-mode MITM hardening), per enrollment and provider.",
+      "scopes": [
+        "Device"
+      ],
+      "format": "node",
+      "accessType": "Get",
+      "allowedValues": [],
+      "mustBeWrappedInAtomic": false
+    },
+    {
+      "csp": "DMClient",
+      "name": "Provider/{ProviderID}/CertPinning/AuditResult",
+      "locUri": "./Device/Vendor/MSFT/DMClient/Provider/{ProviderID}/CertPinning/AuditResult",
+      "description": "Last certificate-pinning audit result for the most recent sync (device-written, server-read). Stored as REG_SZ, per enrollment and provider.",
+      "scopes": [
+        "Device"
+      ],
+      "format": "chr",
+      "accessType": "Get",
+      "allowedValues": [],
+      "mustBeWrappedInAtomic": false
+    },
+    {
+      "csp": "DMClient",
+      "name": "Provider/{ProviderID}/CertPinning/Enforce",
+      "locUri": "./Device/Vendor/MSFT/DMClient/Provider/{ProviderID}/CertPinning/Enforce",
+      "description": "Certificate pinning audit mode. Only 0 = NoEnforce is accepted for MVP. Stored as REG_DWORD, per enrollment and provider.",
+      "scopes": [
+        "Device"
+      ],
+      "format": "int",
+      "accessType": "Add, Delete, Get, Replace",
+      "defaultValue": "0",
+      "allowedValues": [
+        {
+          "value": "0",
+          "isDefault": true,
+          "description": "NoEnforce"
+        }
+      ],
+      "mustBeWrappedInAtomic": false
+    },
+    {
+      "csp": "DMClient",
+      "name": "Provider/{ProviderID}/CertPinning/PinRules",
+      "locUri": "./Device/Vendor/MSFT/DMClient/Provider/{ProviderID}/CertPinning/PinRules",
+      "description": "Certificate-pinning policy XML (PinRules v1). GET returns the accepted payload verbatim. Stored as REG_SZ, per enrollment and provider.",
+      "scopes": [
+        "Device"
+      ],
+      "format": "chr",
+      "accessType": "Add, Delete, Get, Replace",
+      "allowedValues": [],
+      "mustBeWrappedInAtomic": false
+    },
+    {
+      "csp": "DMClient",
       "name": "Provider/{ProviderID}/CertRenewTimeStamp",
       "locUri": "./Device/Vendor/MSFT/DMClient/Provider/{ProviderID}/CertRenewTimeStamp",
       "description": "The time in OMA DM standard time format. This node is designed to reduce the risk of the certificate being used by another device. The device records the time that the new certificate was created.",
@@ -7852,17 +7911,17 @@
         {
           "value": "0",
           "isDefault": true,
-          "description": "AI Agent protection is disabled (default)."
+          "description": "AI Agent network inspection is disabled (default)."
         },
         {
           "value": "1",
           "isDefault": false,
-          "description": "AI Agent protection is enabled in block mode - prompts that match a detection are blocked."
+          "description": "AI Agent network inspection is enabled in block mode - network traffic that matches a detection is blocked."
         },
         {
           "value": "2",
           "isDefault": false,
-          "description": "AI Agent protection is enabled in audit mode - prompts that match a detection are logged but not blocked."
+          "description": "AI Agent network inspection is enabled in audit mode - network traffic that matches a detection is logged but not blocked."
         }
       ],
       "mustBeWrappedInAtomic": false
@@ -8423,32 +8482,32 @@
         {
           "value": "0",
           "isDefault": true,
-          "description": "Not Configured (Default). If you don't configure this policy, devices are added to the release channel. Microsoft determines whether devices receive updates earlier or later within the release channel."
+          "description": "Not Configured (Default)"
         },
         {
           "value": "10",
           "isDefault": false,
-          "description": "Validation Channel: Devices set to this channel are the first to receive new monthly binary (platform and engine) updates. The likelihood of new issues occurring is higher, so add only devices with the highest risk tolerance to this channel (recommended for 1% or less of devices in your environment)."
+          "description": "Validation Channel"
         },
         {
           "value": "20",
           "isDefault": false,
-          "description": "Release Channel - Early: The release channel is appropriate for most of your production environment. Devices set to this channel are offered updates earliest in the release channel. Distribute devices across early, fast and broad depending on their risk tolerance. Add devices in the earlier channels to surface issues sooner and avoid impacting the rest of your environment."
+          "description": "Release Channel - Early"
         },
         {
           "value": "30",
           "isDefault": false,
-          "description": "Release Channel - Fast: The release channel is appropriate for most of your production environment. Devices are offered updates later during the gradual release cycle. Distribute devices across early, fast and broad depending on their risk tolerance. Use devices in the earlier channels to surface issues sooner and avoid impacting the rest of your environment."
+          "description": "Release Channel - Fast"
         },
         {
           "value": "40",
           "isDefault": false,
-          "description": "Release Channel - Broad: The release channel is appropriate for most of your production environment. Devices in this channel receive updates at the end of the gradual release cycle. Distribute devices across early, fast and broad depending on their risk tolerance. Use devices in the earlier channels to surface issues sooner and avoid impacting the rest of your environment."
+          "description": "Release Channel - Broad"
         },
         {
           "value": "50",
           "isDefault": false,
-          "description": "Delayed Channel: Devices in this channel are offered updates approximately 48 hours after the devices in the release channel (broad). Use this channel for critical infrastructure and high value assets (~1% or less of devices)."
+          "description": "Delayed Channel"
         }
       ],
       "mustBeWrappedInAtomic": false
@@ -8463,6 +8522,31 @@
       "format": "node",
       "accessType": "Get",
       "allowedValues": [],
+      "mustBeWrappedInAtomic": false
+    },
+    {
+      "csp": "Defender",
+      "name": "Configuration/DeviceControl/DeduplicateAccessEvents",
+      "locUri": "./Device/Vendor/MSFT/Defender/Configuration/DeviceControl/DeduplicateAccessEvents",
+      "description": "If enabled, access events that originate from the filter and are sent via ETW will be deduplicated.",
+      "scopes": [
+        "Device"
+      ],
+      "format": "int",
+      "accessType": "Add, Delete, Get, Replace",
+      "defaultValue": "0",
+      "allowedValues": [
+        {
+          "value": "0",
+          "isDefault": true,
+          "description": "Disable deduplication"
+        },
+        {
+          "value": "1",
+          "isDefault": false,
+          "description": "Enable deduplication"
+        }
+      ],
       "mustBeWrappedInAtomic": false
     },
     {
@@ -9950,6 +10034,19 @@
         "Device"
       ],
       "format": "int",
+      "accessType": "Get",
+      "allowedValues": [],
+      "mustBeWrappedInAtomic": false
+    },
+    {
+      "csp": "Defender",
+      "name": "Health/ControlledConfigurationEnabled",
+      "locUri": "./Device/Vendor/MSFT/Defender/Health/ControlledConfigurationEnabled",
+      "description": "Indicates whether the Windows Defender controlled configuration feature is enabled.",
+      "scopes": [
+        "Device"
+      ],
+      "format": "bool",
       "accessType": "Get",
       "allowedValues": [],
       "mustBeWrappedInAtomic": false
@@ -11879,6 +11976,19 @@
       ],
       "format": "node",
       "accessType": "Get",
+      "allowedValues": [],
+      "mustBeWrappedInAtomic": false
+    },
+    {
+      "csp": "DeviceStatus",
+      "name": "CertAttestation/AllowedAIKAlgorithms",
+      "locUri": "./Vendor/MSFT/DeviceStatus/CertAttestation/AllowedAIKAlgorithms",
+      "description": "List of pairs (cryptographic algorithm identifier, key length or curve name) to be used for attestation, in order of priority.",
+      "scopes": [
+        "Device"
+      ],
+      "format": "chr",
+      "accessType": "Add, Delete, Get, Replace",
       "allowedValues": [],
       "mustBeWrappedInAtomic": false
     },
@@ -25454,91 +25564,6 @@
         "Device"
       ],
       "format": "chr",
-      "accessType": "Add, Delete, Get, Replace",
-      "allowedValues": [],
-      "mustBeWrappedInAtomic": false
-    },
-    {
-      "csp": "PointInTimeRestore",
-      "name": "PointInTimeRestore",
-      "locUri": "./Device/Vendor/MSFT/PointInTimeRestore",
-      "description": "The root node for point-in-time restore function.",
-      "scopes": [
-        "Device"
-      ],
-      "format": "node",
-      "accessType": "Get",
-      "allowedValues": [],
-      "mustBeWrappedInAtomic": false
-    },
-    {
-      "csp": "PointInTimeRestore",
-      "name": "EnablePointInTimeRestore",
-      "locUri": "./Device/Vendor/MSFT/PointInTimeRestore/EnablePointInTimeRestore",
-      "description": "Enable or disable point-in-time restore, a feature that creates system snapshots to allow restoration to a previous state.",
-      "scopes": [
-        "Device"
-      ],
-      "format": "bool",
-      "accessType": "Add, Delete, Get, Replace",
-      "allowedValues": [
-        {
-          "value": "true",
-          "isDefault": false,
-          "description": "Point-in-time restore enabled"
-        },
-        {
-          "value": "false",
-          "isDefault": false,
-          "description": "Point-in-time restore disabled"
-        }
-      ],
-      "mustBeWrappedInAtomic": false
-    },
-    {
-      "csp": "PointInTimeRestore",
-      "name": "SetMaxDiskUsage",
-      "locUri": "./Device/Vendor/MSFT/PointInTimeRestore/SetMaxDiskUsage",
-      "description": "Refers to the maximum disk space in megabytes that can be used for point-in-time restore snapshots. This setting only takes effect if point-in-time restore is enabled.",
-      "scopes": [
-        "Device"
-      ],
-      "format": "int",
-      "accessType": "Add, Delete, Get, Replace",
-      "allowedValues": [],
-      "allowedRange": "[2048-51200]",
-      "dependsOn": {
-        "locUri": "Vendor/MSFT/PointInTimeRestore/EnablePointInTimeRestore",
-        "allowedValue": "true"
-      },
-      "mustBeWrappedInAtomic": false
-    },
-    {
-      "csp": "PointInTimeRestore",
-      "name": "SetRestorePointFrequency",
-      "locUri": "./Device/Vendor/MSFT/PointInTimeRestore/SetRestorePointFrequency",
-      "description": "Refers to the frequency in minutes at which restore point snapshots are automatically created. This setting controls how often the system captures the state for point-in-time restore.",
-      "scopes": [
-        "Device"
-      ],
-      "format": "int",
-      "accessType": "Add, Delete, Get, Replace",
-      "allowedValues": [],
-      "dependsOn": {
-        "locUri": "Vendor/MSFT/PointInTimeRestore/EnablePointInTimeRestore",
-        "allowedValue": "true"
-      },
-      "mustBeWrappedInAtomic": false
-    },
-    {
-      "csp": "PointInTimeRestore",
-      "name": "SetRestorePointRetention",
-      "locUri": "./Device/Vendor/MSFT/PointInTimeRestore/SetRestorePointRetention",
-      "description": "Refers to the retention period in minutes for restore point snapshots. This setting controls how long snapshots are kept before being automatically deleted.",
-      "scopes": [
-        "Device"
-      ],
-      "format": "int",
       "accessType": "Add, Delete, Get, Replace",
       "allowedValues": [],
       "mustBeWrappedInAtomic": false
@@ -42011,6 +42036,19 @@
     {
       "csp": "Policy",
       "area": "ADMX_TerminalServer",
+      "name": "TS_CLIENT_DISABLE_SHA1_THUMBPRINTS",
+      "locUri": "./Device/Vendor/MSFT/Policy/Config/ADMX_TerminalServer/TS_CLIENT_DISABLE_SHA1_THUMBPRINTS",
+      "scopes": [
+        "Device"
+      ],
+      "format": "chr",
+      "accessType": "Add, Delete, Get, Replace",
+      "allowedValues": [],
+      "mustBeWrappedInAtomic": false
+    },
+    {
+      "csp": "Policy",
+      "area": "ADMX_TerminalServer",
       "name": "TS_CLIENT_LPT",
       "locUri": "./Device/Vendor/MSFT/Policy/Config/ADMX_TerminalServer/TS_CLIENT_LPT",
       "description": "This policy setting specifies whether to prevent the redirection of data to client LPT ports during a Remote Desktop Services session.",
@@ -47959,7 +47997,8 @@
           "description": "Allowed."
         }
       ],
-      "mustBeWrappedInAtomic": false
+      "mustBeWrappedInAtomic": false,
+      "deprecated": true
     },
     {
       "csp": "Policy",
@@ -48889,7 +48928,8 @@
           "description": "Allow."
         }
       ],
-      "mustBeWrappedInAtomic": false
+      "mustBeWrappedInAtomic": false,
+      "deprecated": true
     },
     {
       "csp": "Policy",
@@ -48917,7 +48957,8 @@
       "format": "chr",
       "accessType": "Add, Delete, Get, Replace",
       "allowedValues": [],
-      "mustBeWrappedInAtomic": false
+      "mustBeWrappedInAtomic": false,
+      "deprecated": true
     },
     {
       "csp": "Policy",
@@ -52048,7 +52089,8 @@
           "description": "Allowed."
         }
       ],
-      "mustBeWrappedInAtomic": false
+      "mustBeWrappedInAtomic": false,
+      "deprecated": true
     },
     {
       "csp": "Policy",
@@ -52875,7 +52917,8 @@
           "description": "Send both intranet and Internet history."
         }
       ],
-      "mustBeWrappedInAtomic": false
+      "mustBeWrappedInAtomic": false,
+      "deprecated": true
     },
     {
       "csp": "Policy",
@@ -53892,7 +53935,8 @@
           "description": "Enabled."
         }
       ],
-      "mustBeWrappedInAtomic": false
+      "mustBeWrappedInAtomic": false,
+      "deprecated": true
     },
     {
       "csp": "Policy",
@@ -54163,7 +54207,7 @@
       "area": "Connectivity",
       "name": "ProhibitInstallationAndConfigurationOfNetworkBridge",
       "locUri": "./Device/Vendor/MSFT/Policy/Config/Connectivity/ProhibitInstallationAndConfigurationOfNetworkBridge",
-      "description": "Determines whether a user can install and configure the Network Bridge. Important This settings is location aware.",
+      "description": "Determines whether a user can install and configure the Network Bridge. Important This setting is location aware on AD domain-joined devices.",
       "scopes": [
         "Device"
       ],
@@ -54203,7 +54247,7 @@
       "area": "ControlPolicyConflict",
       "name": "MDMWinsOverGP",
       "locUri": "./Device/Vendor/MSFT/Policy/Config/ControlPolicyConflict/MDMWinsOverGP",
-      "description": "If set to 1 then any MDM policy that's set that has an equivalent GP policy will result in GP service blocking the setting of the policy by GP MMC. Setting the value to 0 (zero) or deleting the…",
+      "description": "If you set this value to 1, any MDM policy that has an equivalent GP policy causes the GP service to block the setting of the policy by GP MMC. If you set the value to 0 or delete the policy, the GP…",
       "scopes": [
         "Device"
       ],
@@ -54545,7 +54589,8 @@
       "format": "chr",
       "accessType": "Add, Delete, Get, Replace",
       "allowedValues": [],
-      "mustBeWrappedInAtomic": false
+      "mustBeWrappedInAtomic": false,
+      "deprecated": true
     },
     {
       "csp": "Policy",
@@ -54767,7 +54812,8 @@
           "description": "Allowed."
         }
       ],
-      "mustBeWrappedInAtomic": false
+      "mustBeWrappedInAtomic": false,
+      "deprecated": true
     },
     {
       "csp": "Policy",
@@ -57848,7 +57894,8 @@
           "description": "Allowed."
         }
       ],
-      "mustBeWrappedInAtomic": false
+      "mustBeWrappedInAtomic": false,
+      "deprecated": true
     },
     {
       "csp": "Policy",
@@ -58004,7 +58051,8 @@
           "description": "Allowed."
         }
       ],
-      "mustBeWrappedInAtomic": false
+      "mustBeWrappedInAtomic": false,
+      "deprecated": true
     },
     {
       "csp": "Policy",
@@ -58082,7 +58130,8 @@
           "description": "Allowed."
         }
       ],
-      "mustBeWrappedInAtomic": false
+      "mustBeWrappedInAtomic": false,
+      "deprecated": true
     },
     {
       "csp": "Policy",
@@ -58180,7 +58229,8 @@
           "description": "Allowed."
         }
       ],
-      "mustBeWrappedInAtomic": false
+      "mustBeWrappedInAtomic": false,
+      "deprecated": true
     },
     {
       "csp": "Policy",
@@ -58236,7 +58286,8 @@
           "description": "Allowed."
         }
       ],
-      "mustBeWrappedInAtomic": false
+      "mustBeWrappedInAtomic": false,
+      "deprecated": true
     },
     {
       "csp": "Policy",
@@ -58444,7 +58495,8 @@
           "description": "Disabled."
         }
       ],
-      "mustBeWrappedInAtomic": false
+      "mustBeWrappedInAtomic": false,
+      "deprecated": true
     },
     {
       "csp": "Policy",
@@ -65690,7 +65742,8 @@
           "description": "Disable."
         }
       ],
-      "mustBeWrappedInAtomic": false
+      "mustBeWrappedInAtomic": false,
+      "deprecated": true
     },
     {
       "csp": "Policy",
@@ -69143,7 +69196,7 @@
       "area": "Privacy",
       "name": "AllowAutoAcceptPairingAndPrivacyConsentPrompts",
       "locUri": "./Device/Vendor/MSFT/Policy/Config/Privacy/AllowAutoAcceptPairingAndPrivacyConsentPrompts",
-      "description": "Allows or disallows the automatic acceptance of the pairing and privacy user consent dialog when launching apps. Most restricted value is 0.",
+      "description": "Allows or disallows the automatic acceptance of the pairing and privacy user consent dialog when launching apps. The most restricted value is 0.",
       "scopes": [
         "Device"
       ],
@@ -69195,7 +69248,7 @@
       "area": "Privacy",
       "name": "AllowInputPersonalization",
       "locUri": "./Device/Vendor/MSFT/Policy/Config/Privacy/AllowInputPersonalization",
-      "description": "This policy specifies whether users on the device have the option to enable online speech recognition services.",
+      "description": "This policy specifies whether users on the device can enable online speech recognition services.",
       "scopes": [
         "Device"
       ],
@@ -69252,7 +69305,7 @@
       "area": "Privacy",
       "name": "DisablePrivacyExperience",
       "locUri": "./Device/Vendor/MSFT/Policy/Config/Privacy/DisablePrivacyExperience",
-      "description": "When logging into a new user account for the first time or after an upgrade in some scenarios, that user may be presented with a screen or series of screens that prompts the user to choose privacy…",
+      "description": "When users sign in to a new user account for the first time or after an upgrade in some scenarios, they see a screen or series of screens that prompts them to choose privacy settings for their…",
       "scopes": [
         "Device",
         "User"
@@ -69264,12 +69317,12 @@
         {
           "value": "0",
           "isDefault": true,
-          "description": "Allow the 'choose privacy settings for your device' screen for a new user during their first logon or when an existing user logs in for the first time after an upgrade."
+          "description": "Allow the choose privacy settings for your device screen for a new user during their first sign-in or when an existing user signs in for the first time after an upgrade."
         },
         {
           "value": "1",
           "isDefault": false,
-          "description": "Don't allow the 'choose privacy settings for your device' screen when a new user logs in or an existing user logs in for the first time after an upgrade."
+          "description": "Don't allow the choose privacy settings for your device screen when a new user signs in or an existing user signs in for the first time after an upgrade."
         }
       ],
       "mustBeWrappedInAtomic": false
@@ -69290,12 +69343,12 @@
         {
           "value": "0",
           "isDefault": false,
-          "description": "Disabled. Apps/OS can't publish the activities and roaming is disabled. (not published to the cloud)."
+          "description": "Disabled. Apps and the OS can't publish activities, and roaming is disabled. (Activities aren't published to the cloud)."
         },
         {
           "value": "1",
           "isDefault": true,
-          "description": "Enabled. Apps/OS can publish the activities and will be roamed across device graph."
+          "description": "Enabled. Apps and the OS can publish activities, and they roam across the device graph."
         }
       ],
       "mustBeWrappedInAtomic": false
@@ -69409,7 +69462,7 @@
       "area": "Privacy",
       "name": "LetAppsAccessBackgroundSpatialPerception_ForceAllowTheseApps",
       "locUri": "./Device/Vendor/MSFT/Policy/Config/Privacy/LetAppsAccessBackgroundSpatialPerception_ForceAllowTheseApps",
-      "description": "List of semi-colon delimited Package Family Names of Windows Store Apps. Listed apps are allowed access to the user's movements while the apps are running in the background.",
+      "description": "List of semicolon-delimited Package Family Names of Windows Store apps. Listed apps can access the user's movements while running in the background.",
       "scopes": [
         "Device"
       ],
@@ -69423,7 +69476,7 @@
       "area": "Privacy",
       "name": "LetAppsAccessBackgroundSpatialPerception_ForceDenyTheseApps",
       "locUri": "./Device/Vendor/MSFT/Policy/Config/Privacy/LetAppsAccessBackgroundSpatialPerception_ForceDenyTheseApps",
-      "description": "List of semi-colon delimited Package Family Names of Windows Store Apps. Listed apps are denied access to the user's movements while the apps are running in the background.",
+      "description": "List of semicolon-delimited Package Family Names of Windows Store apps. Deny the listed apps access to the user's movements while the apps run in the background.",
       "scopes": [
         "Device"
       ],
@@ -69437,7 +69490,7 @@
       "area": "Privacy",
       "name": "LetAppsAccessBackgroundSpatialPerception_UserInControlOfTheseApps",
       "locUri": "./Device/Vendor/MSFT/Policy/Config/Privacy/LetAppsAccessBackgroundSpatialPerception_UserInControlOfTheseApps",
-      "description": "List of semi-colon delimited Package Family Names of Windows Store Apps. The user is able to control the user movements privacy setting for the listed apps.",
+      "description": "List of semicolon-delimited Package Family Names of Windows Store apps. The user can control the user movements privacy setting for the listed apps.",
       "scopes": [
         "Device"
       ],
@@ -69654,9 +69707,23 @@
     {
       "csp": "Policy",
       "area": "Privacy",
+      "name": "LetAppsAccessCamera_ForceAllowTheseNamespaces",
+      "locUri": "./Device/Vendor/MSFT/Policy/Config/Privacy/LetAppsAccessCamera_ForceAllowTheseNamespaces",
+      "description": "List of semicolon-delimited namespace values. A namespace value identifies a signed, unpackaged desktop (Win32) app.",
+      "scopes": [
+        "Device"
+      ],
+      "format": "chr",
+      "accessType": "Add, Delete, Get, Replace",
+      "allowedValues": [],
+      "mustBeWrappedInAtomic": false
+    },
+    {
+      "csp": "Policy",
+      "area": "Privacy",
       "name": "LetAppsAccessCamera_ForceAllowUnsigned",
       "locUri": "./Device/Vendor/MSFT/Policy/Config/Privacy/LetAppsAccessCamera_ForceAllowUnsigned",
-      "description": "This policy setting specifies whether Windows apps can access the camera. You can specify either a default setting for all apps or a per-app setting by specifying a Package Family Name.",
+      "description": "This policy setting specifies whether unpackaged desktop (Win32) apps that are unsigned, or that have an invalid signature, can access the camera.",
       "scopes": [
         "Device"
       ],
@@ -69667,12 +69734,12 @@
         {
           "value": "0",
           "isDefault": true,
-          "description": "Unsigned images aren't forcibly allowed."
+          "description": "Not configured. Unsigned apps follow the LetAppsAccessCamera policy or existing consent."
         },
         {
           "value": "1",
           "isDefault": false,
-          "description": "Unsigned images are forcibly allowed access to the camera."
+          "description": "Force allow. All unsigned apps are allowed to access the camera."
         }
       ],
       "mustBeWrappedInAtomic": false
@@ -69708,9 +69775,23 @@
     {
       "csp": "Policy",
       "area": "Privacy",
+      "name": "LetAppsAccessCamera_ForceDenyTheseNamespaces",
+      "locUri": "./Device/Vendor/MSFT/Policy/Config/Privacy/LetAppsAccessCamera_ForceDenyTheseNamespaces",
+      "description": "List of semicolon-delimited namespace values. A namespace value identifies a signed, unpackaged desktop (Win32) app.",
+      "scopes": [
+        "Device"
+      ],
+      "format": "chr",
+      "accessType": "Add, Delete, Get, Replace",
+      "allowedValues": [],
+      "mustBeWrappedInAtomic": false
+    },
+    {
+      "csp": "Policy",
+      "area": "Privacy",
       "name": "LetAppsAccessCamera_ForceDenyUnsigned",
       "locUri": "./Device/Vendor/MSFT/Policy/Config/Privacy/LetAppsAccessCamera_ForceDenyUnsigned",
-      "description": "This policy setting specifies whether Windows apps can access the camera. You can specify either a default setting for all apps or a per-app setting by specifying a Package Family Name.",
+      "description": "This policy setting specifies whether unpackaged desktop (Win32) apps that are unsigned, or that have an invalid signature, are blocked from accessing the camera.",
       "scopes": [
         "Device"
       ],
@@ -69721,12 +69802,12 @@
         {
           "value": "0",
           "isDefault": true,
-          "description": "Unsigned images aren't forcibly denied."
+          "description": "Not configured. Unsigned apps follow the LetAppsAccessCamera policy or existing consent."
         },
         {
           "value": "1",
           "isDefault": false,
-          "description": "Unsigned images are forcibly denied access to the camera."
+          "description": "Force deny. All unsigned apps are blocked from accessing the camera."
         }
       ],
       "mustBeWrappedInAtomic": false
@@ -69927,7 +70008,7 @@
       "area": "Privacy",
       "name": "LetAppsAccessForegroundText_ForceAllowTheseApps",
       "locUri": "./Device/Vendor/MSFT/Policy/Config/Privacy/LetAppsAccessForegroundText_ForceAllowTheseApps",
-      "description": "List of semi-colon delimited Package Family Names of Windows Store Apps. Listed apps are allowed access to text content from foreground applications.",
+      "description": "List of semicolon-delimited Package Family Names of Windows Store Apps. Listed apps can access text content from foreground applications.",
       "scopes": [
         "Device"
       ],
@@ -69941,7 +70022,7 @@
       "area": "Privacy",
       "name": "LetAppsAccessForegroundText_ForceDenyTheseApps",
       "locUri": "./Device/Vendor/MSFT/Policy/Config/Privacy/LetAppsAccessForegroundText_ForceDenyTheseApps",
-      "description": "List of semi-colon delimited Package Family Names of Windows Store Apps. Listed apps are denied access to text content from foreground applications.",
+      "description": "List of semicolon-delimited Package Family Names of Windows Store apps. Listed apps are denied access to text content from foreground applications.",
       "scopes": [
         "Device"
       ],
@@ -69955,7 +70036,7 @@
       "area": "Privacy",
       "name": "LetAppsAccessForegroundText_UserInControlOfTheseApps",
       "locUri": "./Device/Vendor/MSFT/Policy/Config/Privacy/LetAppsAccessForegroundText_UserInControlOfTheseApps",
-      "description": "List of semi-colon delimited Package Family Names of Windows Store Apps. The user is able to control access to text content from foreground applications for the listed apps.",
+      "description": "List of semicolon-delimited Package Family Names of Windows Store apps. The user can control access to text content from foreground applications for the listed apps.",
       "scopes": [
         "Device"
       ],
@@ -69985,7 +70066,7 @@
       "area": "Privacy",
       "name": "LetAppsAccessGazeInput_ForceAllowTheseApps",
       "locUri": "./Device/Vendor/MSFT/Policy/Config/Privacy/LetAppsAccessGazeInput_ForceAllowTheseApps",
-      "description": "List of semi-colon delimited Package Family Names of Windows Store Apps. Listed apps are allowed access to the eye tracker.",
+      "description": "List of semicolon-delimited Package Family Names of Windows Store apps. Listed apps can access the eye tracker.",
       "scopes": [
         "Device"
       ],
@@ -69999,7 +70080,7 @@
       "area": "Privacy",
       "name": "LetAppsAccessGazeInput_ForceDenyTheseApps",
       "locUri": "./Device/Vendor/MSFT/Policy/Config/Privacy/LetAppsAccessGazeInput_ForceDenyTheseApps",
-      "description": "List of semi-colon delimited Package Family Names of Windows Store Apps. Listed apps are denied access to the eye tracker.",
+      "description": "List of semicolon-delimited Package Family Names of Windows Store apps. Deny access to the eye tracker for the apps in the list.",
       "scopes": [
         "Device"
       ],
@@ -70013,7 +70094,7 @@
       "area": "Privacy",
       "name": "LetAppsAccessGazeInput_UserInControlOfTheseApps",
       "locUri": "./Device/Vendor/MSFT/Policy/Config/Privacy/LetAppsAccessGazeInput_UserInControlOfTheseApps",
-      "description": "List of semi-colon delimited Package Family Names of Windows Store Apps. The user is able to control the eye tracker privacy setting for the listed apps.",
+      "description": "List of semicolon-delimited Package Family Names of Windows Store apps. The user can control the eye tracker privacy setting for the apps in the list.",
       "scopes": [
         "Device"
       ],
@@ -70273,9 +70354,23 @@
     {
       "csp": "Policy",
       "area": "Privacy",
+      "name": "LetAppsAccessLocation_ForceAllowTheseNamespaces",
+      "locUri": "./Device/Vendor/MSFT/Policy/Config/Privacy/LetAppsAccessLocation_ForceAllowTheseNamespaces",
+      "description": "List of semicolon-delimited namespace values. A namespace value identifies a signed, unpackaged desktop (Win32) app.",
+      "scopes": [
+        "Device"
+      ],
+      "format": "chr",
+      "accessType": "Add, Delete, Get, Replace",
+      "allowedValues": [],
+      "mustBeWrappedInAtomic": false
+    },
+    {
+      "csp": "Policy",
+      "area": "Privacy",
       "name": "LetAppsAccessLocation_ForceAllowUnsigned",
       "locUri": "./Device/Vendor/MSFT/Policy/Config/Privacy/LetAppsAccessLocation_ForceAllowUnsigned",
-      "description": "This policy setting specifies whether Windows apps can access location. You can specify either a default setting for all apps or a per-app setting by specifying a Package Family Name.",
+      "description": "This policy setting specifies whether unpackaged desktop (Win32) apps that are unsigned, or that have an invalid signature, can access location.",
       "scopes": [
         "Device"
       ],
@@ -70286,12 +70381,12 @@
         {
           "value": "0",
           "isDefault": true,
-          "description": "Unsigned images aren't forcibly allowed."
+          "description": "Not configured. Unsigned apps follow the LetAppsAccessLocation policy or existing consent."
         },
         {
           "value": "1",
           "isDefault": false,
-          "description": "Unsigned images are forcibly allowed access to location."
+          "description": "Force allow. All unsigned apps are allowed to access location."
         }
       ],
       "mustBeWrappedInAtomic": false
@@ -70327,9 +70422,23 @@
     {
       "csp": "Policy",
       "area": "Privacy",
+      "name": "LetAppsAccessLocation_ForceDenyTheseNamespaces",
+      "locUri": "./Device/Vendor/MSFT/Policy/Config/Privacy/LetAppsAccessLocation_ForceDenyTheseNamespaces",
+      "description": "List of semicolon-delimited namespace values. A namespace value identifies a signed, unpackaged desktop (Win32) app.",
+      "scopes": [
+        "Device"
+      ],
+      "format": "chr",
+      "accessType": "Add, Delete, Get, Replace",
+      "allowedValues": [],
+      "mustBeWrappedInAtomic": false
+    },
+    {
+      "csp": "Policy",
+      "area": "Privacy",
       "name": "LetAppsAccessLocation_ForceDenyUnsigned",
       "locUri": "./Device/Vendor/MSFT/Policy/Config/Privacy/LetAppsAccessLocation_ForceDenyUnsigned",
-      "description": "This policy setting specifies whether Windows apps can access location. You can specify either a default setting for all apps or a per-app setting by specifying a Package Family Name.",
+      "description": "This policy setting specifies whether unpackaged desktop (Win32) apps that are unsigned, or that have an invalid signature, are blocked from accessing location.",
       "scopes": [
         "Device"
       ],
@@ -70340,12 +70449,12 @@
         {
           "value": "0",
           "isDefault": true,
-          "description": "Unsigned images aren't forcibly denied."
+          "description": "Not configured. Unsigned apps follow the LetAppsAccessLocation policy or existing consent."
         },
         {
           "value": "1",
           "isDefault": false,
-          "description": "Unsigned images are forcibly denied access to location."
+          "description": "Force deny. All unsigned apps are blocked from accessing location."
         }
       ],
       "mustBeWrappedInAtomic": false
@@ -70499,9 +70608,23 @@
     {
       "csp": "Policy",
       "area": "Privacy",
+      "name": "LetAppsAccessMicrophone_ForceAllowTheseNamespaces",
+      "locUri": "./Device/Vendor/MSFT/Policy/Config/Privacy/LetAppsAccessMicrophone_ForceAllowTheseNamespaces",
+      "description": "List of semicolon-delimited namespace values. A namespace value identifies a signed, unpackaged desktop (Win32) app.",
+      "scopes": [
+        "Device"
+      ],
+      "format": "chr",
+      "accessType": "Add, Delete, Get, Replace",
+      "allowedValues": [],
+      "mustBeWrappedInAtomic": false
+    },
+    {
+      "csp": "Policy",
+      "area": "Privacy",
       "name": "LetAppsAccessMicrophone_ForceAllowUnsigned",
       "locUri": "./Device/Vendor/MSFT/Policy/Config/Privacy/LetAppsAccessMicrophone_ForceAllowUnsigned",
-      "description": "This policy setting specifies whether Windows apps can access the microphone. You can specify either a default setting for all apps or a per-app setting by specifying a Package Family Name.",
+      "description": "This policy setting specifies whether unpackaged desktop (Win32) apps that are unsigned, or that have an invalid signature, can access the microphone.",
       "scopes": [
         "Device"
       ],
@@ -70512,12 +70635,12 @@
         {
           "value": "0",
           "isDefault": true,
-          "description": "Unsigned images aren't forcibly allowed."
+          "description": "Not configured. Unsigned apps follow the LetAppsAccessMicrophone policy or existing consent."
         },
         {
           "value": "1",
           "isDefault": false,
-          "description": "Unsigned images are forcibly allowed access to the microphone."
+          "description": "Force allow. All unsigned apps are allowed to access the microphone."
         }
       ],
       "mustBeWrappedInAtomic": false
@@ -70553,9 +70676,23 @@
     {
       "csp": "Policy",
       "area": "Privacy",
+      "name": "LetAppsAccessMicrophone_ForceDenyTheseNamespaces",
+      "locUri": "./Device/Vendor/MSFT/Policy/Config/Privacy/LetAppsAccessMicrophone_ForceDenyTheseNamespaces",
+      "description": "List of semicolon-delimited namespace values. A namespace value identifies a signed, unpackaged desktop (Win32) app.",
+      "scopes": [
+        "Device"
+      ],
+      "format": "chr",
+      "accessType": "Add, Delete, Get, Replace",
+      "allowedValues": [],
+      "mustBeWrappedInAtomic": false
+    },
+    {
+      "csp": "Policy",
+      "area": "Privacy",
       "name": "LetAppsAccessMicrophone_ForceDenyUnsigned",
       "locUri": "./Device/Vendor/MSFT/Policy/Config/Privacy/LetAppsAccessMicrophone_ForceDenyUnsigned",
-      "description": "This policy setting specifies whether Windows apps can access the microphone. You can specify either a default setting for all apps or a per-app setting by specifying a Package Family Name.",
+      "description": "This policy setting specifies whether unpackaged desktop (Win32) apps that are unsigned, or that have an invalid signature, are blocked from accessing the microphone.",
       "scopes": [
         "Device"
       ],
@@ -70566,12 +70703,12 @@
         {
           "value": "0",
           "isDefault": true,
-          "description": "Unsigned images aren't forcibly denied."
+          "description": "Not configured. Unsigned apps follow the LetAppsAccessMicrophone policy or existing consent."
         },
         {
           "value": "1",
           "isDefault": false,
-          "description": "Unsigned images are forcibly denied access to the microphone."
+          "description": "Force deny. All unsigned apps are blocked from accessing the microphone."
         }
       ],
       "mustBeWrappedInAtomic": false
@@ -70803,7 +70940,7 @@
       "area": "Privacy",
       "name": "LetAppsAccessPasskeysEnumeration_ForceAllowTheseApps",
       "locUri": "./Device/Vendor/MSFT/Policy/Config/Privacy/LetAppsAccessPasskeysEnumeration_ForceAllowTheseApps",
-      "description": "List of semi-colon delimited Package Family Names of Microsoft Store Apps. Listed apps are allowed to enumerate Passkeys.",
+      "description": "List of semicolon-delimited Package Family Names of Microsoft Store apps. Listed apps can enumerate passkeys.",
       "scopes": [
         "Device"
       ],
@@ -70817,7 +70954,7 @@
       "area": "Privacy",
       "name": "LetAppsAccessPasskeysEnumeration_ForceDenyTheseApps",
       "locUri": "./Device/Vendor/MSFT/Policy/Config/Privacy/LetAppsAccessPasskeysEnumeration_ForceDenyTheseApps",
-      "description": "List of semi-colon delimited Package Family Names of Microsoft Store Apps. Listed apps aren't allowed to enumerate Passkeys.",
+      "description": "List of semicolon-delimited Package Family Names of Microsoft Store apps. Listed apps can't enumerate passkeys.",
       "scopes": [
         "Device"
       ],
@@ -70831,7 +70968,7 @@
       "area": "Privacy",
       "name": "LetAppsAccessPasskeysEnumeration_UserInControlOfTheseApps",
       "locUri": "./Device/Vendor/MSFT/Policy/Config/Privacy/LetAppsAccessPasskeysEnumeration_UserInControlOfTheseApps",
-      "description": "List of semi-colon delimited Package Family Names of Microsoft Store Apps. The user is able to control the enumeration of Passkeys privacy setting for the listed apps.",
+      "description": "List of semicolon-delimited Package Family Names of Microsoft Store apps. The user can control the enumeration of Passkeys privacy setting for the listed apps.",
       "scopes": [
         "Device"
       ],
@@ -70845,7 +70982,7 @@
       "area": "Privacy",
       "name": "LetAppsAccessPasskeys_ForceAllowTheseApps",
       "locUri": "./Device/Vendor/MSFT/Policy/Config/Privacy/LetAppsAccessPasskeys_ForceAllowTheseApps",
-      "description": "List of semi-colon delimited Package Family Names of Microsoft Store Apps. Listed apps are allowed to access Passkeys.",
+      "description": "List of semicolon-delimited Package Family Names of Microsoft Store apps. Listed apps can access Passkeys.",
       "scopes": [
         "Device"
       ],
@@ -70859,7 +70996,7 @@
       "area": "Privacy",
       "name": "LetAppsAccessPasskeys_ForceDenyTheseApps",
       "locUri": "./Device/Vendor/MSFT/Policy/Config/Privacy/LetAppsAccessPasskeys_ForceDenyTheseApps",
-      "description": "List of semi-colon delimited Package Family Names of Microsoft Store Apps. Listed apps aren't allowed to access Passkeys.",
+      "description": "List of semicolon-delimited Package Family Names of Microsoft Store apps. Listed apps can't access Passkeys.",
       "scopes": [
         "Device"
       ],
@@ -70873,7 +71010,7 @@
       "area": "Privacy",
       "name": "LetAppsAccessPasskeys_UserInControlOfTheseApps",
       "locUri": "./Device/Vendor/MSFT/Policy/Config/Privacy/LetAppsAccessPasskeys_UserInControlOfTheseApps",
-      "description": "List of semi-colon delimited Package Family Names of Microsoft Store Apps. The user is able to control the Passkeys privacy setting for the listed apps.",
+      "description": "List of semicolon-delimited Package Family Names of Microsoft Store apps. The user can control the Passkeys privacy setting for the apps in the list.",
       "scopes": [
         "Device"
       ],
@@ -71448,6 +71585,37 @@
     {
       "csp": "Policy",
       "area": "Privacy",
+      "name": "NotifyWhenAppsRequestAccess",
+      "locUri": "./Device/Vendor/MSFT/Policy/Config/Privacy/NotifyWhenAppsRequestAccess",
+      "description": "This policy setting specifies whether users see consent dialogs when apps request access but higher-order controls block the request.",
+      "scopes": [
+        "Device"
+      ],
+      "format": "int",
+      "accessType": "Add, Delete, Get, Replace",
+      "defaultValue": "0",
+      "allowedValues": [
+        {
+          "value": "0",
+          "isDefault": true,
+          "description": "User in control."
+        },
+        {
+          "value": "1",
+          "isDefault": false,
+          "description": "Notify."
+        },
+        {
+          "value": "2",
+          "isDefault": false,
+          "description": "Don't notify."
+        }
+      ],
+      "mustBeWrappedInAtomic": false
+    },
+    {
+      "csp": "Policy",
+      "area": "Privacy",
       "name": "PublishUserActivities",
       "locUri": "./Device/Vendor/MSFT/Policy/Config/Privacy/PublishUserActivities",
       "description": "This policy setting determines whether User Activities can be published. If you enable this policy setting, activities of type User Activity are allowed to be published.",
@@ -71461,12 +71629,12 @@
         {
           "value": "0",
           "isDefault": false,
-          "description": "Disabled. Apps/OS can't publish the user activities."
+          "description": "Disabled. Apps and the OS can't publish user activities."
         },
         {
           "value": "1",
           "isDefault": true,
-          "description": "Enabled. Apps/OS can publish the user activities."
+          "description": "Enabled. Apps and the OS can publish user activities."
         }
       ],
       "mustBeWrappedInAtomic": false
@@ -72123,7 +72291,8 @@
       "format": "chr",
       "accessType": "Add, Delete, Get, Replace",
       "allowedValues": [],
-      "mustBeWrappedInAtomic": false
+      "mustBeWrappedInAtomic": false,
+      "deprecated": true
     },
     {
       "csp": "Policy",
@@ -72346,7 +72515,8 @@
           "description": "Allowed."
         }
       ],
-      "mustBeWrappedInAtomic": false
+      "mustBeWrappedInAtomic": false,
+      "deprecated": true
     },
     {
       "csp": "Policy",
@@ -72632,7 +72802,8 @@
           "description": "Disable."
         }
       ],
-      "mustBeWrappedInAtomic": false
+      "mustBeWrappedInAtomic": false,
+      "deprecated": true
     },
     {
       "csp": "Policy",
@@ -72762,7 +72933,8 @@
           "description": "Allowed."
         }
       ],
-      "mustBeWrappedInAtomic": false
+      "mustBeWrappedInAtomic": false,
+      "deprecated": true
     },
     {
       "csp": "Policy",
@@ -72814,7 +72986,8 @@
           "description": "Enabled."
         }
       ],
-      "mustBeWrappedInAtomic": false
+      "mustBeWrappedInAtomic": false,
+      "deprecated": true
     },
     {
       "csp": "Policy",
@@ -73125,7 +73298,8 @@
           "description": "Allowed."
         }
       ],
-      "mustBeWrappedInAtomic": false
+      "mustBeWrappedInAtomic": false,
+      "deprecated": true
     },
     {
       "csp": "Policy",
@@ -74627,6 +74801,33 @@
     {
       "csp": "Policy",
       "area": "Start",
+      "name": "HideUserInformation",
+      "locUri": "./Device/Vendor/MSFT/Policy/Config/Start/HideUserInformation",
+      "description": "This policy setting allows you to hide the current user's account information (display name and account picture) in the Start menu.",
+      "scopes": [
+        "Device",
+        "User"
+      ],
+      "format": "int",
+      "accessType": "Add, Delete, Get, Replace",
+      "defaultValue": "0",
+      "allowedValues": [
+        {
+          "value": "0",
+          "isDefault": true,
+          "description": "User information shown."
+        },
+        {
+          "value": "1",
+          "isDefault": false,
+          "description": "User information hidden."
+        }
+      ],
+      "mustBeWrappedInAtomic": false
+    },
+    {
+      "csp": "Policy",
+      "area": "Start",
       "name": "HideUserTile",
       "locUri": "./Device/Vendor/MSFT/Policy/Config/Start/HideUserTile",
       "description": "Enabling this policy hides the user tile from appearing in the start menu. Note This policy requires a reboot to take effect.",
@@ -75144,7 +75345,8 @@
           "description": "Enabled."
         }
       ],
-      "mustBeWrappedInAtomic": false
+      "mustBeWrappedInAtomic": false,
+      "deprecated": true
     },
     {
       "csp": "Policy",
@@ -75170,7 +75372,8 @@
           "description": "Allowed."
         }
       ],
-      "mustBeWrappedInAtomic": false
+      "mustBeWrappedInAtomic": false,
+      "deprecated": true
     },
     {
       "csp": "Policy",
@@ -75336,7 +75539,8 @@
           "description": "Allowed."
         }
       ],
-      "mustBeWrappedInAtomic": false
+      "mustBeWrappedInAtomic": false,
+      "deprecated": true
     },
     {
       "csp": "Policy",
@@ -75472,7 +75676,8 @@
           "description": "Enabled."
         }
       ],
-      "mustBeWrappedInAtomic": false
+      "mustBeWrappedInAtomic": false,
+      "deprecated": true
     },
     {
       "csp": "Policy",
@@ -75524,7 +75729,8 @@
           "description": "Enabled."
         }
       ],
-      "mustBeWrappedInAtomic": false
+      "mustBeWrappedInAtomic": false,
+      "deprecated": true
     },
     {
       "csp": "Policy",
@@ -75885,7 +76091,7 @@
       "area": "System",
       "name": "FeedbackHubDisableSharingFeedbackPublicly",
       "locUri": "./Device/Vendor/MSFT/Policy/Config/System/FeedbackHubDisableSharingFeedbackPublicly",
-      "description": "Windows Feedback Hub is an inbox app that enables users to send feedback with Microsoft and other users.",
+      "description": "Windows Feedback Hub is an inbox app that enables users to submit feedback to Microsoft.",
       "scopes": [
         "Device"
       ],
@@ -77392,7 +77598,8 @@
           "description": "Allowed."
         }
       ],
-      "mustBeWrappedInAtomic": false
+      "mustBeWrappedInAtomic": false,
+      "deprecated": true
     },
     {
       "csp": "Policy",
@@ -79189,7 +79396,8 @@
       "defaultValue": "4",
       "allowedValues": [],
       "allowedRange": "[0-4]",
-      "mustBeWrappedInAtomic": false
+      "mustBeWrappedInAtomic": false,
+      "deprecated": true
     },
     {
       "csp": "Policy",
@@ -81349,7 +81557,8 @@
           "description": "Disable Copilot."
         }
       ],
-      "mustBeWrappedInAtomic": false
+      "mustBeWrappedInAtomic": false,
+      "deprecated": true
     },
     {
       "csp": "Policy",
@@ -82904,32 +83113,6 @@
     },
     {
       "csp": "Recovery",
-      "name": "NetworkSettings/Wifi/{SSID}",
-      "locUri": "./Vendor/MSFT/Recovery/NetworkSettings/Wifi/{SSID}",
-      "description": "The SSID of a Wi-Fi network to be made available to WinRE. Each network is represented by a unique child node whose name is the SSID.",
-      "scopes": [
-        "Device"
-      ],
-      "format": "node",
-      "accessType": "Add, Delete, Get, Replace",
-      "allowedValues": [],
-      "mustBeWrappedInAtomic": false
-    },
-    {
-      "csp": "Recovery",
-      "name": "NetworkSettings/Wifi/{SSID}/WlanXML",
-      "locUri": "./Vendor/MSFT/Recovery/NetworkSettings/Wifi/{SSID}/WlanXML",
-      "description": "XML describing the Wi-Fi network configuration, following the Windows WLAN profile schema. https://learn.microsoft.com/en-us/windows/win32/nativewifi/wlan-profileschema-schema",
-      "scopes": [
-        "Device"
-      ],
-      "format": "chr",
-      "accessType": "Add, Delete, Get, Replace",
-      "allowedValues": [],
-      "mustBeWrappedInAtomic": false
-    },
-    {
-      "csp": "Recovery",
       "name": "PointInTimeRestore",
       "locUri": "./Vendor/MSFT/Recovery/PointInTimeRestore",
       "description": "Interior node containing settings related to point-in-time restore.",
@@ -83260,243 +83443,6 @@
       "accessType": "Get, Replace",
       "defaultValue": "7",
       "allowedValues": [],
-      "mustBeWrappedInAtomic": false
-    },
-    {
-      "csp": "RemoteRemediation",
-      "name": "RemoteRemediation",
-      "locUri": "./Vendor/MSFT/RemoteRemediation",
-      "description": "The root node for remote remediation function.",
-      "scopes": [
-        "Device"
-      ],
-      "format": "node",
-      "accessType": "Get",
-      "allowedValues": [],
-      "mustBeWrappedInAtomic": false
-    },
-    {
-      "csp": "RemoteRemediation",
-      "name": "CloudRemediationSettings",
-      "locUri": "./Vendor/MSFT/RemoteRemediation/CloudRemediationSettings",
-      "description": "Interior node containing settings related to cloud remediation. Delete on this node will reset all cloud remediation settings to their default values.",
-      "scopes": [
-        "Device"
-      ],
-      "format": "node",
-      "accessType": "Add, Delete, Get, Replace",
-      "allowedValues": [],
-      "mustBeWrappedInAtomic": true
-    },
-    {
-      "csp": "RemoteRemediation",
-      "name": "CloudRemediationSettings/AutoRemediationSettings",
-      "locUri": "./Vendor/MSFT/RemoteRemediation/CloudRemediationSettings/AutoRemediationSettings",
-      "description": "Interior node containing settings related to auto remediation. Delete on this node will reset all auto remediation settings to their default values.",
-      "scopes": [
-        "Device"
-      ],
-      "format": "node",
-      "accessType": "Add, Delete, Get, Replace",
-      "allowedValues": [],
-      "mustBeWrappedInAtomic": false
-    },
-    {
-      "csp": "RemoteRemediation",
-      "name": "CloudRemediationSettings/AutoRemediationSettings/EnableAutoRemediation",
-      "locUri": "./Vendor/MSFT/RemoteRemediation/CloudRemediationSettings/AutoRemediationSettings/EnableAutoRemediation",
-      "description": "Enable to automatically check for remediation solutions. Disable to check manually.",
-      "scopes": [
-        "Device"
-      ],
-      "format": "bool",
-      "accessType": "Add, Delete, Get, Replace",
-      "allowedValues": [
-        {
-          "value": "true",
-          "isDefault": false,
-          "description": "Auto remediation enabled"
-        },
-        {
-          "value": "false",
-          "isDefault": false,
-          "description": "Auto remediation disabled"
-        }
-      ],
-      "dependsOn": {
-        "locUri": "Vendor/MSFT/RemoteRemediation/CloudRemediationSettings/EnableCloudRemediation",
-        "allowedValue": "true"
-      },
-      "mustBeWrappedInAtomic": false
-    },
-    {
-      "csp": "RemoteRemediation",
-      "name": "CloudRemediationSettings/AutoRemediationSettings/SetRetryInterval",
-      "locUri": "./Vendor/MSFT/RemoteRemediation/CloudRemediationSettings/AutoRemediationSettings/SetRetryInterval",
-      "description": "Refers to the time in minutes that a device will wait before trying to look for solutions again.",
-      "scopes": [
-        "Device"
-      ],
-      "format": "int",
-      "accessType": "Add, Delete, Get, Replace",
-      "allowedValues": [],
-      "allowedRange": "[0,4320]",
-      "dependsOn": {
-        "locUri": "Vendor/MSFT/RemoteRemediation/CloudRemediationSettings/AutoRemediationSettings/EnableAutoRemediation",
-        "allowedValue": "true"
-      },
-      "mustBeWrappedInAtomic": false
-    },
-    {
-      "csp": "RemoteRemediation",
-      "name": "CloudRemediationSettings/AutoRemediationSettings/SetTimeToReboot",
-      "locUri": "./Vendor/MSFT/RemoteRemediation/CloudRemediationSettings/AutoRemediationSettings/SetTimeToReboot",
-      "description": "Refers to the time in minutes that a device will spend in the recovery environment before attempting to reboot.",
-      "scopes": [
-        "Device"
-      ],
-      "format": "int",
-      "accessType": "Add, Delete, Get, Replace",
-      "allowedValues": [],
-      "allowedRange": "[1-4320]",
-      "dependsOn": {
-        "locUri": "Vendor/MSFT/RemoteRemediation/CloudRemediationSettings/AutoRemediationSettings/EnableAutoRemediation",
-        "allowedValue": "true"
-      },
-      "mustBeWrappedInAtomic": false
-    },
-    {
-      "csp": "RemoteRemediation",
-      "name": "CloudRemediationSettings/EnableCloudRemediation",
-      "locUri": "./Vendor/MSFT/RemoteRemediation/CloudRemediationSettings/EnableCloudRemediation",
-      "description": "Enable or disable quick machine recovery, a feature that will search for device recovery solutions if your device fails to start.",
-      "scopes": [
-        "Device"
-      ],
-      "format": "bool",
-      "accessType": "Add, Delete, Get, Replace",
-      "allowedValues": [
-        {
-          "value": "true",
-          "isDefault": false,
-          "description": "Cloud remediation enabled"
-        },
-        {
-          "value": "false",
-          "isDefault": false,
-          "description": "Cloud remediation disabled"
-        }
-      ],
-      "mustBeWrappedInAtomic": false
-    },
-    {
-      "csp": "RemoteRemediation",
-      "name": "CloudRemediationSettings/NetworkSettings",
-      "locUri": "./Vendor/MSFT/RemoteRemediation/CloudRemediationSettings/NetworkSettings",
-      "description": "Interior node containing settings related to network.",
-      "scopes": [
-        "Device"
-      ],
-      "format": "node",
-      "accessType": "Add, Delete, Get, Replace",
-      "allowedValues": [],
-      "mustBeWrappedInAtomic": false
-    },
-    {
-      "csp": "RemoteRemediation",
-      "name": "CloudRemediationSettings/NetworkSettings/NetworkCredentials",
-      "locUri": "./Vendor/MSFT/RemoteRemediation/CloudRemediationSettings/NetworkSettings/NetworkCredentials",
-      "description": "Interior node containing settings related to network credentials.",
-      "scopes": [
-        "Device"
-      ],
-      "format": "node",
-      "accessType": "Add, Delete, Get, Replace",
-      "allowedValues": [],
-      "mustBeWrappedInAtomic": false
-    },
-    {
-      "csp": "RemoteRemediation",
-      "name": "CloudRemediationSettings/NetworkSettings/NetworkCredentials/NetworkPassword",
-      "locUri": "./Vendor/MSFT/RemoteRemediation/CloudRemediationSettings/NetworkSettings/NetworkCredentials/NetworkPassword",
-      "description": "Refers to the password for the wifi network that the device will attempt to connect to during remediation. If a password is set without a SSID, then this will be ignored.",
-      "scopes": [
-        "Device"
-      ],
-      "format": "chr",
-      "accessType": "Add, Delete, Get, Replace",
-      "allowedValues": [],
-      "dependsOn": {
-        "locUri": "Vendor/MSFT/RemoteRemediation/CloudRemediationSettings/AutoRemediationSettings/EnableAutoRemediation",
-        "allowedValue": "true"
-      },
-      "mustBeWrappedInAtomic": false
-    },
-    {
-      "csp": "RemoteRemediation",
-      "name": "CloudRemediationSettings/NetworkSettings/NetworkCredentials/NetworkPasswordEncryptionStore",
-      "locUri": "./Vendor/MSFT/RemoteRemediation/CloudRemediationSettings/NetworkSettings/NetworkCredentials/NetworkPasswordEncryptionStore",
-      "description": "The encryption store that is specified if we are using a custom certificate for password encryption.",
-      "scopes": [
-        "Device"
-      ],
-      "format": "chr",
-      "accessType": "Add, Delete, Get, Replace",
-      "allowedValues": [],
-      "dependsOn": {
-        "locUri": "Vendor/MSFT/RemoteRemediation/CloudRemediationSettings/AutoRemediationSettings/EnableAutoRemediation",
-        "allowedValue": "true"
-      },
-      "mustBeWrappedInAtomic": false
-    },
-    {
-      "csp": "RemoteRemediation",
-      "name": "CloudRemediationSettings/NetworkSettings/NetworkCredentials/NetworkPasswordEncryptionType",
-      "locUri": "./Vendor/MSFT/RemoteRemediation/CloudRemediationSettings/NetworkSettings/NetworkCredentials/NetworkPasswordEncryptionType",
-      "description": "Refers to the type of encryption that can be used for the network password. If you specify \"Encrypt with custom certificate\" you must also enter the encryption store.",
-      "scopes": [
-        "Device"
-      ],
-      "format": "int",
-      "accessType": "Add, Delete, Get, Replace",
-      "allowedValues": [
-        {
-          "value": "1",
-          "isDefault": false,
-          "description": "No encryption"
-        },
-        {
-          "value": "2",
-          "isDefault": false,
-          "description": "Encrypt using Mdm certificate"
-        },
-        {
-          "value": "3",
-          "isDefault": false,
-          "description": "Encrypt with custom certificate"
-        }
-      ],
-      "dependsOn": {
-        "locUri": "Vendor/MSFT/RemoteRemediation/CloudRemediationSettings/AutoRemediationSettings/EnableAutoRemediation",
-        "allowedValue": "true"
-      },
-      "mustBeWrappedInAtomic": false
-    },
-    {
-      "csp": "RemoteRemediation",
-      "name": "CloudRemediationSettings/NetworkSettings/NetworkCredentials/NetworkSSID",
-      "locUri": "./Vendor/MSFT/RemoteRemediation/CloudRemediationSettings/NetworkSettings/NetworkCredentials/NetworkSSID",
-      "description": "Refers to the wifi network SSID that the device will attempt to automatically connect to during remediation.",
-      "scopes": [
-        "Device"
-      ],
-      "format": "chr",
-      "accessType": "Add, Delete, Get, Replace",
-      "allowedValues": [],
-      "dependsOn": {
-        "locUri": "Vendor/MSFT/RemoteRemediation/CloudRemediationSettings/AutoRemediationSettings/EnableAutoRemediation",
-        "allowedValue": "true"
-      },
       "mustBeWrappedInAtomic": false
     },
     {

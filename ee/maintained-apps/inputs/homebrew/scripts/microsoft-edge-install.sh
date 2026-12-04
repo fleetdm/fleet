@@ -14,6 +14,28 @@ app_process_running() {
   return 1
 }
 
+attach_dmg() {
+  local major minor
+  IFS=. read -r major minor _ <<< "$(sw_vers -productVersion)"
+  if [[ "$major" -gt 27 || ( "$major" -eq 27 && "$minor" -ge 2 ) ]]; then
+    { yes || true; } | diskutil image attach --plist --readOnly --mountOptions nobrowse --mountPoint "$2" "$1"
+  else
+    { yes || true; } | hdiutil attach -plist -nobrowse -readonly -mountpoint "$2" "$1"
+  fi
+}
+
+detach_dmg() {
+  local mount_point="$1" disk major minor
+  IFS=. read -r major minor _ <<< "$(sw_vers -productVersion)"
+  if [[ "$major" -gt 27 || ( "$major" -eq 27 && "$minor" -ge 2 ) ]]; then
+    disk=$(diskutil info -plist "$mount_point" 2>/dev/null | plutil -extract ParentWholeDisk raw -o - - 2>/dev/null) || disk=""
+    diskutil eject "$mount_point" || { sleep 2; diskutil eject "$mount_point"; } ||
+      { [[ "$disk" =~ ^disk[0-9]+$ ]] && diskutil unmount force "$mount_point" && diskutil eject "$disk"; } || true
+  else
+    hdiutil detach "$mount_point" || { sleep 2; hdiutil detach "$mount_point"; } || hdiutil detach -force "$mount_point" || true
+  fi
+}
+
 app_pids() {
   local bundle_id="$1" uid out pid puid exe
   uid=$(id -u "$2") || return 1
@@ -123,11 +145,13 @@ quit_and_track_application() {
 
 relaunch_application() {
   local bundle_id="$1"
+  local app_path="${2:-}"
   local var_name="APP_WAS_RUNNING_${bundle_id//[^[:alnum:]_]/_}"
   local was_running
 
-  # Check if the app was running before installation
-  eval "was_running=\$$var_name"
+  # Check if the app was running before installation. Default the variable so a
+  # script running under 'set -u' doesn't abort when the quit helper never ran.
+  eval "was_running=\${$var_name:-0}"
   if [[ "$was_running" != "1" ]]; then
     return
   fi
@@ -146,35 +170,54 @@ relaunch_application() {
   # Use 'launchctl asuser' to bootstrap into the console user's Mach namespace
   # and GUI session — 'sudo -u' alone doesn't do this, which can cause
   # LSOpenURLsWithRole() failures even when 'open' exits 0.
-  local open_status=0
-  if [[ $EUID -eq 0 ]]; then
-    local console_uid
-    console_uid=$(id -u "$console_user")
-    /bin/launchctl asuser "$console_uid" sudo -u "$console_user" open -b "$bundle_id" >/dev/null 2>&1 || open_status=$?
-  else
-    open -b "$bundle_id" >/dev/null 2>&1 || open_status=$?
-  fi
+  local open_args=(-b "$bundle_id")
+  [[ -z "$app_path" ]] || open_args=("$app_path")
+  local timeout_duration=30
+  local attempt=0 delay=2 open_status open_output
+  SECONDS=0
+  while true; do
+    attempt=$((attempt + 1))
+    open_status=0
+    if [[ $EUID -eq 0 ]]; then
+      local console_uid
+      console_uid=$(id -u "$console_user")
+      open_output=$(/bin/launchctl asuser "$console_uid" sudo -u "$console_user" open "${open_args[@]}" 2>&1) || open_status=$?
+    else
+      open_output=$(open "${open_args[@]}" 2>&1) || open_status=$?
+    fi
 
-  if [[ $open_status -eq 0 ]]; then
-    echo "Application '$bundle_id' relaunched successfully."
-  else
-    echo "Failed to relaunch application '$bundle_id'."
-  fi
+    if [[ $open_status -eq 0 ]]; then
+      echo "Application '$bundle_id' relaunched successfully."
+      return
+    fi
+    echo "Attempt $attempt to relaunch application '$bundle_id' failed (exit $open_status): $open_output"
+    # Back off 2, 4, 8, then 10 seconds. The budget bounds when the last
+    # attempt may start, not how long one takes: a slow 'open' is usually
+    # Gatekeeper checking the newly copied bundle, which is worth waiting out.
+    (( SECONDS + delay <= timeout_duration )) || break
+    sleep "$delay"
+    # sleep only guarantees at least $delay, so a late wake-up — the Mac
+    # suspending mid-sleep, say — can land past the budget. Check again rather
+    # than trusting the estimate above; landing exactly on it still retries.
+    (( SECONDS <= timeout_duration )) || break
+    delay=$(( delay * 2 > 10 ? 10 : delay * 2 ))
+  done
+  echo "Failed to relaunch application '$bundle_id'."
 }
 
 # extract contents
 # Fail before the existing app is removed below, so a bad download can't leave
 # the host without a working install.
 MOUNT_POINT=$(mktemp -d /tmp/dmg_mount_XXXXXX)
-if ! hdiutil attach -plist -nobrowse -readonly -mountpoint "$MOUNT_POINT" "$INSTALLER_PATH"; then
+if ! attach_dmg "$INSTALLER_PATH" "$MOUNT_POINT"; then
 	echo "Failed to mount DMG '$INSTALLER_PATH'." >&2
 	exit 1
 fi
-if ! sudo cp -R "$MOUNT_POINT"/* "$TMPDIR"; then
-	hdiutil detach "$MOUNT_POINT" || { sleep 2; hdiutil detach "$MOUNT_POINT"; } || hdiutil detach -force "$MOUNT_POINT" || true
+if ! cp -R "$MOUNT_POINT"/* "$TMPDIR"; then
+	detach_dmg "$MOUNT_POINT"
 	exit 1
 fi
-hdiutil detach "$MOUNT_POINT" || { sleep 2; hdiutil detach "$MOUNT_POINT"; } || hdiutil detach -force "$MOUNT_POINT" || true
+detach_dmg "$MOUNT_POINT"
 
 # Clean up any backup files that might exist from previous failed installations
 # This ensures we start with a clean slate
@@ -182,14 +225,14 @@ cleanup_backup_files() {
   # Clean up backup in the installer's temp directory
   if [ -d "$TMPDIR/Microsoft Edge.app.bkp" ]; then
     echo "Removing existing backup file: $TMPDIR/Microsoft Edge.app.bkp"
-    sudo rm -rf "$TMPDIR/Microsoft Edge.app.bkp" 2>/dev/null || true
+    rm -rf "$TMPDIR/Microsoft Edge.app.bkp" 2>/dev/null || true
   fi
 
   # Search for backup files in all common temp locations
   # Use -exec to avoid pipe subshell issues
   for search_base in /tmp /var/folders /private/var/folders; do
     if [ -d "$search_base" ]; then
-      find "$search_base" -type d -name "Microsoft Edge.app.bkp" -exec sudo rm -rf {} + 2>/dev/null || true
+      find "$search_base" -type d -name "Microsoft Edge.app.bkp" -exec rm -rf {} + 2>/dev/null || true
     fi
   done
 }
@@ -199,7 +242,7 @@ remove_stale_updater_bundles() {
   for root in / /Users/*; do
     local updater_dir="${root%/}/Library/Application Support/Microsoft/EdgeUpdater"
     [ -d "$updater_dir" ] || continue
-    find "$updater_dir" -type d -name "Microsoft Edge.app" -prune -exec sudo rm -rf {} + 2>/dev/null || true
+    find "$updater_dir" -type d -name "Microsoft Edge.app" -prune -exec rm -rf {} + 2>/dev/null || true
   done
 }
 
@@ -211,13 +254,13 @@ cleanup_backup_files
 
 # Remove existing app if present (like Homebrew does)
 if [ -d "$APPDIR/Microsoft Edge.app" ]; then
-	sudo rm -rf "$APPDIR/Microsoft Edge.app"
+	rm -rf "$APPDIR/Microsoft Edge.app"
 fi
 
 # Install the new app
-if ! sudo cp -R "$TMPDIR/Microsoft Edge.app" "$APPDIR"; then
+if ! cp -R "$TMPDIR/Microsoft Edge.app" "$APPDIR"; then
 	# remove the partial copy so a failed install isn't inventoried as the new version
-	sudo rm -rf "$APPDIR/Microsoft Edge.app"
+	rm -rf "$APPDIR/Microsoft Edge.app"
 	echo "Installation failed"
 	exit 1
 fi
@@ -233,4 +276,4 @@ else
 	exit 1
 fi
 
-relaunch_application 'com.microsoft.edgemac'
+relaunch_application 'com.microsoft.edgemac' "$APPDIR/Microsoft Edge.app"

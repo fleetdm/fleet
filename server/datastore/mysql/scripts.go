@@ -1077,7 +1077,8 @@ WITH all_latest_activities AS (
 			host_script_results
 		WHERE
 			host_id = ? AND
-			canceled = 0
+			canceled = 0 AND
+			removed = 0
 	) completed_ranked
 	WHERE row_num = 1
 
@@ -1480,7 +1481,7 @@ func (ds *Datastore) GetHostLockWipeStatus(ctx context.Context, host *fleet.Host
 	}
 
 	switch hostPlatform {
-	case "darwin", "ios", "ipados":
+	case "darwin", "ios", "ipados", "tvos":
 		if mdmActions.UnlockPIN != nil && hostPlatform == "darwin" {
 			// Unlock PIN is only available for macOS hosts
 			status.UnlockPIN = *mdmActions.UnlockPIN
@@ -1549,6 +1550,9 @@ func (ds *Datastore) GetHostLockWipeStatus(ctx context.Context, host *fleet.Host
 		}
 
 	case "android":
+		if mdmActions.UnlockPIN != nil {
+			status.UnlockPIN = *mdmActions.UnlockPIN
+		}
 		// Android lock/wipe/clear-passcode are AMAPI commands tracked in mdm_android_commands;
 		// lock_ref / wipe_ref / clear_passcode_ref store the Fleet-generated command_uuid (no
 		// unlock_ref on Android). All three fetch the same shape, so loop them.
@@ -1729,8 +1733,9 @@ func (ds *Datastore) GetHostsLockWipeStatusBatch(ctx context.Context, hosts []*f
 
 		// Collect command/script references based on platform
 		switch fleetPlatform {
-		case "darwin", "ios", "ipados":
-			// Apple platforms use MDM commands for lock, unlock (ios/ipados only), and wipe
+		case "darwin", "ios", "ipados", "tvos":
+			// Apple platforms use MDM commands for lock, unlock (ios/ipados only), and wipe.
+			// Apple TVs support neither lock nor unlock, so only the wipe ref applies.
 			if mdmActions.LockRef != nil {
 				appleCommandRefs = append(appleCommandRefs, refKey{
 					uuid:     *mdmActions.LockRef,
@@ -2200,6 +2205,7 @@ func (ds *Datastore) getHostMDMAndroidCommand(ctx context.Context, cmdUUID strin
 		CommandUUID: cmd.CommandUUID,
 		HostUUID:    cmd.HostUUID,
 		Status:      cmd.Status,
+		UpdatedAt:   cmd.UpdatedAt,
 	}, nil
 }
 

@@ -13,6 +13,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -22,7 +23,11 @@ import (
 	"github.com/fleetdm/fleet/v4/server/live_query/live_query_mock"
 	"github.com/fleetdm/fleet/v4/server/ptr"
 	"github.com/fleetdm/fleet/v4/server/pubsub"
+	"github.com/fleetdm/fleet/v4/server/service/middleware/auth"
+	"github.com/fleetdm/fleet/v4/server/test"
+	ws "github.com/fleetdm/fleet/v4/server/websocket"
 	"github.com/google/uuid"
+	gws "github.com/gorilla/websocket"
 	"github.com/jmoiron/sqlx"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
@@ -1031,6 +1036,118 @@ func (s *liveQueriesTestSuite) TestCreateDistributedQueryCampaign() {
 	}
 
 	s.DoJSON("POST", "/api/latest/fleet/reports/run_by_identifiers", req3, http.StatusBadRequest, &createResp)
+}
+
+func (s *liveQueriesTestSuite) TestStreamCampaignResultsAPIOnlyEndpoints() {
+	t := s.T()
+	ctx := t.Context()
+
+	// The stream closing completes the campaign server-side after the client
+	// disconnects, so the override avoids racing TearDownTest's mock reset.
+	var streamsOpened, stoppedCampaigns atomic.Int64
+	s.lq.StopQueryOverride = func(string) error {
+		stoppedCampaigns.Add(1)
+		return nil
+	}
+	t.Cleanup(func() { s.lq.StopQueryOverride = nil })
+	defer func() {
+		assert.Eventually(t, func() bool { return stoppedCampaigns.Load() == streamsOpened.Load() }, 10*time.Second, 50*time.Millisecond)
+	}()
+
+	wsURL := "ws" + strings.TrimPrefix(s.server.URL, "http") + "/api/latest/fleet/results/websocket"
+
+	cases := []struct {
+		name         string
+		apiOnly      bool
+		globalRole   string
+		apiEndpoints []fleet.APIEndpointRef
+		wantAllowed  bool
+	}{
+		{
+			name:         "restricted API-only user without live reports",
+			apiOnly:      true,
+			globalRole:   fleet.RoleObserver,
+			apiEndpoints: []fleet.APIEndpointRef{{Method: "GET", Path: "/api/v1/fleet/config"}, {Method: "POST", Path: "/api/v1/fleet/reports/:id/run"}},
+			wantAllowed:  false,
+		},
+		{
+			name:         "restricted API-only user with run live report",
+			apiOnly:      true,
+			globalRole:   fleet.RoleObserver,
+			apiEndpoints: []fleet.APIEndpointRef{{Method: "GET", Path: "/api/v1/fleet/config"}, {Method: "POST", Path: "/api/v1/fleet/reports/run"}},
+			wantAllowed:  true,
+		},
+		{
+			name:         "restricted API-only user with run live report by target name",
+			apiOnly:      true,
+			globalRole:   fleet.RoleObserver,
+			apiEndpoints: []fleet.APIEndpointRef{{Method: "POST", Path: "/api/v1/fleet/reports/run_by_identifiers"}},
+			wantAllowed:  true,
+		},
+		{
+			name:        "unrestricted API-only user",
+			apiOnly:     true,
+			globalRole:  fleet.RoleObserver,
+			wantAllowed: true,
+		},
+		{
+			name:        "regular admin",
+			globalRole:  fleet.RoleAdmin,
+			wantAllowed: true,
+		},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			slug := strings.ReplaceAll(strings.ToLower(t.Name()), "/", "-")
+			u := &fleet.User{
+				Name:         c.name,
+				Email:        strings.ReplaceAll(slug, " ", "-") + "@example.com",
+				GlobalRole:   new(c.globalRole),
+				APIOnly:      c.apiOnly,
+				APIEndpoints: c.apiEndpoints,
+			}
+			require.NoError(t, u.SetPassword(test.GoodPassword, 10, 10))
+			u, err := s.ds.NewUser(ctx, u)
+			require.NoError(t, err)
+			session, err := s.ds.NewSession(ctx, u.ID, 64)
+			require.NoError(t, err)
+
+			query, err := s.ds.NewQuery(ctx, &fleet.Query{Name: slug, Query: "SELECT 1", AuthorID: &u.ID, Logging: fleet.LoggingSnapshot, ObserverCanRun: true})
+			require.NoError(t, err)
+			campaign, err := s.ds.NewDistributedQueryCampaign(ctx, &fleet.DistributedQueryCampaign{
+				QueryID: query.ID,
+				Status:  fleet.QueryRunning,
+				UserID:  u.ID,
+			})
+			require.NoError(t, err)
+			_, err = s.ds.NewDistributedQueryCampaignTarget(ctx, &fleet.DistributedQueryCampaignTarget{
+				Type:                       fleet.TargetHost,
+				DistributedQueryCampaignID: campaign.ID,
+				TargetID:                   s.hosts[0].ID,
+			})
+			require.NoError(t, err)
+
+			conn, _, err := gws.DefaultDialer.DialContext(ctx, wsURL, nil)
+			require.NoError(t, err)
+			defer conn.Close()
+			require.NoError(t, conn.WriteJSON(ws.JSONMessage{Type: "auth", Data: map[string]any{"token": session.Key}}))
+			require.NoError(t, conn.WriteJSON(ws.JSONMessage{Type: "select_campaign", Data: map[string]any{"campaign_id": campaign.ID}}))
+
+			var msg struct {
+				Type string          `json:"type"`
+				Data json.RawMessage `json:"data"`
+			}
+			require.NoError(t, conn.SetReadDeadline(time.Now().Add(10*time.Second)))
+			require.NoError(t, conn.ReadJSON(&msg))
+			if c.wantAllowed {
+				streamsOpened.Add(1)
+				assert.Equal(t, "totals", msg.Type, string(msg.Data))
+			} else {
+				assert.Equal(t, "error", msg.Type)
+				assert.JSONEq(t, fmt.Sprintf("%q", auth.EndpointRestrictionDeniedMessage), string(msg.Data))
+			}
+		})
+	}
 }
 
 func (s *liveQueriesTestSuite) TestCreateDistributedQueryCampaignIgnoresBlankHostIdentifiers() {
