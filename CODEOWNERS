@@ -47,6 +47,7 @@ go.mod @fleetdm/go
 /cmd/maintained-apps/validate/
 /orbit/ @sharon-fdm @lucasmrod @lukeheath
 /pkg/mdm/profilevalidation/outputs/ @fleetdm/go
+/pkg/profilegenerator/ @fleetdm/go
 
 # Orbit paths owned by other teams (medium risk: Sharon + Lucas + team TL/EM)
 /orbit/pkg/bitlocker/          @sharon-fdm @lucasmrod @juan-fdz-hawa @getvictor
