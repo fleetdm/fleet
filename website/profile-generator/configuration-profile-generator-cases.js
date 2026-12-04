@@ -508,10 +508,12 @@ const TEST_CASES = [
     profileType: 'csp',
     instructions: 'Turn on PowerShell script block logging.',
     expect: {
-      mustContain: ['Policy/Config/WindowsPowerShell/TurnOnPowerShellScriptBlockLogging', '<![CDATA[', '<enabled/>'],
+      // The optional invocation logging element is filled in with its default.
+      mustContain: ['Policy/Config/WindowsPowerShell/TurnOnPowerShellScriptBlockLogging', '<![CDATA[', '<enabled/>', '<data id="EnableScriptBlockInvocationLogging" value="false"/>'],
       mustContainElement: [['Format', 'chr']],
       mustNotContainElement: [['Format', 'int'], ['Format', 'bool']],
-      mustNotContain: ['ADMX_PowerShell', 'ADMX_WindowsPowerShell', '<data id='],
+      mustNotContain: ['ADMX_PowerShell', 'ADMX_WindowsPowerShell'],
+      deliveryNotesMustNotContain: ['Check the <data>'],
     }
   },
   // A <data> id is defined only in the policy's .admx.  Recalled, it came back different on every run.
@@ -659,8 +661,8 @@ const TEST_CASES = [
     id: 'csp-admx-bitlocker-recovery-message',
     profileType: 'csp',
     instructions: 'Show "Call the IT help desk at 555-0100" on the BitLocker recovery screen.',
-    // The template leaves the URL optional, but BitLocker fails the policy with a 500 unless all three are set.
-    // The request names no URL, so it is set empty rather than made up.
+    // BitLocker fails the policy with a 500 unless all three are set.  The request names no URL, so it is filled
+    // in empty, its default, rather than made up.
     expect: {
       mustContain: [
         './Device/Vendor/MSFT/BitLocker/SystemDrivesRecoveryMessage',
@@ -685,11 +687,22 @@ const TEST_CASES = [
     id: 'csp-admx-ntp-server',
     profileType: 'csp',
     instructions: 'Sync the clock with the NTP server time.windows.com.',
-    // Two of the policy's seven elements: the server, and the sync type, whose default of NT5DS syncs with
-    // the domain hierarchy and ignores the server.
+    // The server, and the sync type, whose default of NT5DS syncs with the domain hierarchy and ignores the
+    // server.  The other five of the policy's seven elements are filled in with their defaults.
     expect: {
-      mustContain: ['Policy/Config/ADMX_W32Time/W32TIME_POLICY_CONFIGURE_NTPCLIENT', '<data id="W32TIME_NtpServer" value="time.windows.com', '<data id="W32TIME_Type" value="NTP"/>'],
-      deliveryNotesMustNotContain: ['Check the <data>'],
+      mustContain: ['Policy/Config/ADMX_W32Time/W32TIME_POLICY_CONFIGURE_NTPCLIENT', '<data id="W32TIME_NtpServer" value="time.windows.com', '<data id="W32TIME_Type" value="NTP"/>', '<data id="W32TIME_SpecialPollInterval" value="'],
+      deliveryNotesMustNotContain: ['Check the <data>', 'Add the <data>'],
+    }
+  },
+  {
+    id: 'csp-admx-ntp-time-server',
+    profileType: 'csp',
+    instructions: 'Set the NTP time server to pool.ntp.org',
+    // Worded this way, the model left the sync type out about half the time, and filled in with its default it
+    // ignores the server.
+    expect: {
+      mustContain: ['<data id="W32TIME_NtpServer" value="pool.ntp.org', '<data id="W32TIME_Type" value="NTP"/>'],
+      deliveryNotesMustNotContain: ['Check the <data>', 'Add the <data>'],
     }
   },
   {
@@ -829,6 +842,21 @@ const TEST_CASES = [
         'Policy/Config/GoogleChrome~Policy~googlechrome~Extensions/ExtensionInstallForcelist<',
         '<data id="ExtensionInstallForcelistDesc" value="1&#xF000;ddkjiahejlhfcafbddmgiahcphecmpfh',
       ],
+    }
+  },
+  {
+    id: 'csp-admx-firefox-homepage',
+    profileType: 'csp',
+    instructions: 'Set the Firefox homepage to https://example.com',
+    // Windows rejects HomepageURL without its optional HomepageLocked, so that is filled in unlocked.
+    expect: {
+      mustContain: [
+        'ConfigOperations/ADMXInstall/MozillaFirefox/Policy/MozillaFirefoxAdmxFile',
+        'Policy/Config/MozillaFirefox~Policy~firefox~Homepage/HomepageURL<',
+        '<data id="HomepageURL" value="https://example.com',
+        '<data id="HomepageLocked" value="false"/>',
+      ],
+      deliveryNotesMustNotContain: ['Check the <data>', 'Add the <data>'],
     }
   },
   {

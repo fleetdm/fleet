@@ -335,11 +335,23 @@ describe('configuration profile generation pipeline', function() {
       assert.match(configuration.systemPrompt, /for a list of value,value, name each entry by its own value/);
     });
 
-    it('shows a text element\'s max length, and that BitLocker\'s recovery message sets all three elements', async function() {
+    it('shows a text element\'s max length', async function() {
       windowsAreasTheLookupNames = ['BitLocker CSP'];
       let configuration = await sails.helpers.getConfigurationProfileGeneratorConfiguration.with({ profileType: 'csp', naturalLanguageInstructions: 'Show a help desk number on the BitLocker recovery screen' });
-      assert.match(configuration.systemPrompt, /<data id="RecoveryMessage_Input" value="\{text max 900: Custom recovery message option:\}"\/>\*<data id="RecoveryUrl_Input" value="\{text max 500: Custom recovery URL option:\}"\/>\*/);
-      assert.match(configuration.systemPrompt, /Whenever \.\/Device\/Vendor\/MSFT\/BitLocker\/SystemDrivesRecoveryMessage is enabled, it sets all three/);
+      assert.match(configuration.systemPrompt, /<data id="RecoveryMessage_Input" value="\{text max 900: Custom recovery message option:\}"\/><data id="RecoveryUrl_Input" value="\{text max 500: Custom recovery URL option:\}"\/>/);
+    });
+
+    it('says a time server needs the NTP sync type, whose default ignores it', async function() {
+      windowsAreasTheLookupNames = ['ADMX_W32Time'];
+      let configuration = await sails.helpers.getConfigurationProfileGeneratorConfiguration.with({ profileType: 'csp', naturalLanguageInstructions: 'Set the NTP time server to pool.ntp.org' });
+      assert.match(configuration.systemPrompt, /A request that names a time server sets W32TIME_Type to NTP/);
+    });
+
+    it('marks the ADMX elements that have no default to be filled in with', async function() {
+      windowsAreasTheLookupNames = ['MozillaFirefox~Policy~firefox~Homepage'];
+      let configuration = await sails.helpers.getConfigurationProfileGeneratorConfiguration.with({ profileType: 'csp', naturalLanguageInstructions: 'Set the Firefox homepage to https://example.com' });
+      assert.match(configuration.systemPrompt, /<data id="HomepageURL" value="\{text: URL:\}"\/>\*<data id="HomepageLocked" value="\{boolean: Don't allow the homepage to be changed\.\}"\/> -- /);
+      assert.match(configuration.systemPrompt, /drop the rest, which are set to their Group Policy defaults/);
     });
 
   });
@@ -441,6 +453,59 @@ describe('configuration profile generation pipeline', function() {
         { verb: 'Replace', locURI: './Device/Vendor/MSFT/Policy/Config/MSSLegacy/IPSourceRoutingProtectionLevel', data: '<disabled/>' },
       ] }];
       assert.strictEqual((await generate('csp')).generatedProfile.deliveryNotes, '');
+    });
+
+  });
+
+  describe('fills in the ADMX elements an enabled policy leaves out', function() {
+
+    let policy = (locUri, data)=>{
+      return `<Replace><Item><Meta><Format xmlns="syncml:metinf">chr</Format></Meta><Target><LocURI>${locUri}</LocURI></Target><Data>${data}</Data></Item></Replace>`;
+    };
+    const FIREFOX_HOMEPAGE_URL = './Device/Vendor/MSFT/Policy/Config/MozillaFirefox~Policy~firefox~Homepage/HomepageURL';
+    const NTP_CLIENT = './Device/Vendor/MSFT/Policy/Config/ADMX_W32Time/W32TIME_POLICY_CONFIGURE_NTPCLIENT';
+
+    it('with the default of a template\'s policy, naming no default that changes nothing', async function() {
+      generationOutcomes = [responseWith(policy(FIREFOX_HOMEPAGE_URL, '<![CDATA[<enabled/><data id="HomepageURL" value="https://example.com"/>]]>'))];
+      let result = await generate('csp', true, 'Set the Firefox homepage to https://example.com');
+      assert.match(result.generatedProfile.profile, /<!\[CDATA\[<enabled\/><data id="HomepageURL" value="https:\/\/example\.com"\/><data id="HomepageLocked" value="false"\/>\]\]>/);
+      assert.doesNotMatch(result.generatedProfile.deliveryNotes, /Group Policy default/);
+    });
+
+    it('naming each default that sets something, by its label for a choice', async function() {
+      generationOutcomes = [{ profileFilename: 'ntp.xml', deliveryNotes: '', commands: [
+        { verb: 'Replace', locURI: NTP_CLIENT, data: '<enabled/><data id="W32TIME_NtpServer" value="time.windows.com,0x9"/>' },
+      ] }];
+      let result = await generate('csp');
+      assert.match(result.generatedProfile.profile, /<data id="W32TIME_NtpServer" value="time\.windows\.com,0x9"\/><data id="W32TIME_Type" value="NT5DS"\/><data id="W32TIME_CrossSiteSyncFlags" value="2"\/>/);
+      assert.strictEqual(result.generatedProfile.deliveryNotes, 'Windows rejects an ADMX policy that leaves out any of its values, so the ones not asked for are set to their Group Policy defaults: W32TIME_Type = NT5DS, W32TIME_CrossSiteSyncFlags = 2, W32TIME_ResolvePeerBackoffMinutes = 15, W32TIME_ResolvePeerBackoffMaxTimes = 7, W32TIME_SpecialPollInterval = 1024, W32TIME_NtpClientEventLogFlags = 0.');
+    });
+
+    it('escaping what it adds to a fragment the model escaped rather than wrapped in CDATA', async function() {
+      generationOutcomes = [responseWith(policy(FIREFOX_HOMEPAGE_URL, '&lt;enabled/&gt;&lt;data id=&quot;HomepageURL&quot; value=&quot;https://example.com&quot;/&gt;'))];
+      let result = await generate('csp', true, 'Set the Firefox homepage to https://example.com');
+      assert.match(result.generatedProfile.profile, /value=&quot;https:\/\/example\.com&quot;\/&gt;&lt;data id="HomepageLocked" value="false"\/&gt;<\/Data>/);
+    });
+
+    it('and names an element with no default for the admin to add', async function() {
+      generationOutcomes = [{ profileFilename: 'lock-screen.xml', deliveryNotes: '', commands: [
+        { verb: 'Replace', locURI: './Device/Vendor/MSFT/Policy/Config/ADMX_ControlPanelDisplay/CPL_Personalization_ForceDefaultLockScreen', data: '<enabled/><data id="LockScreenOverlaysDisabled" value="true"/>' },
+      ] }];
+      let result = await generate('csp');
+      assert.doesNotMatch(result.generatedProfile.profile, /LockScreenImage/);
+      assert.strictEqual(result.generatedProfile.deliveryNotes, 'Add the <data> element ADMX_ControlPanelDisplay/CPL_Personalization_ForceDefaultLockScreen: LockScreenImage: it has no default, and the device rejects an ADMX policy that leaves one out.');
+    });
+
+    it('but not to a policy that is complete, disabled, or names an id it does not define', async function() {
+      let complete = policy(FIREFOX_HOMEPAGE_URL, '<![CDATA[<enabled/><data id="HomepageURL" value="https://example.com"/><data id="HomepageLocked" value="true"/>]]>');
+      let disabled = policy(NTP_CLIENT, '<![CDATA[<disabled/>]]>');
+      let misnamed = policy('./User/Vendor/MSFT/Policy/Config/ADMX_ControlPanelDisplay/CPL_Personalization_ScreenSaverTimeOut', '<![CDATA[<enabled/><data id="ScreenSaverTimeOutPrompt" value="600"/>]]>');
+      generationOutcomes = [responseWith(complete + disabled + misnamed)];
+      let result = await generate('csp', true, 'Set the Firefox homepage to https://example.com');
+      assert.match(result.generatedProfile.profile, /value="true"\/>\]\]>/);
+      assert.match(result.generatedProfile.profile, /<!\[CDATA\[<disabled\/>\]\]>/);
+      assert.match(result.generatedProfile.profile, /value="600"\/>\]\]>/);
+      assert.doesNotMatch(result.generatedProfile.deliveryNotes, /Group Policy default|Add the <data>/);
     });
 
   });
@@ -745,7 +810,7 @@ describe('configuration profile generation pipeline', function() {
     it('but not when the profile also sets an image, either way', async function() {
       for (let image of [userPolicy('ADMX_Desktop', 'Wallpaper', '<enabled/><data id="WallpaperName" value="C:\\Wallpaper\\corp.jpg"/>'), desktopImageUrl('https://example.com/wallpaper.jpg')]) {
         let result = await generateWindows(wallpaperLock + image);
-        assert.strictEqual(result.generatedProfile.deliveryNotes, '');
+        assert.doesNotMatch(result.generatedProfile.deliveryNotes, /Users can still change the wallpaper/);
       }
     });
 

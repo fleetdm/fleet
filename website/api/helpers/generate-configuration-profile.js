@@ -326,7 +326,9 @@ module.exports = {
     }
 
     if(profileType === 'csp') {
-      result.generatedProfile.deliveryNotes = _.compact([result.generatedProfile.deliveryNotes].concat(notesOnWindowsNodesThatMayDoNothing(result.generatedProfile.profile))).join(' ');
+      let withAdmxDataDefaults = await sails.helpers.addAdmxDataDefaultsToWindowsProfile.with({ profile: result.generatedProfile.profile });
+      result.generatedProfile.profile = withAdmxDataDefaults.profile;
+      result.generatedProfile.deliveryNotes = _.compact([result.generatedProfile.deliveryNotes].concat(notesOnWindowsNodesThatMayDoNothing(result.generatedProfile.profile), withAdmxDataDefaults.deliveryNotes)).join(' ');
       let withAdmxInstalls = await sails.helpers.addAdmxInstallCommandsToWindowsProfile.with({ profile: result.generatedProfile.profile });
       result.generatedProfile.profile = withAdmxInstalls.profile;
       result.generatedProfile.additionalProfiles = withAdmxInstalls.admxInstallProfiles || [];

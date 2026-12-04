@@ -305,11 +305,13 @@ every LocURI under them.`,
           strings[match[1]] = decodeEntities(match[2]).trim();
         }
         let labelsByPresentationId = {};
+        let controlsByPresentationId = {};
         // Match each presentation in the .adml, e.g., <presentation id="HomepageLocation"><textBox refId="HomepageLocation"><label>Home page URL</label></textBox></presentation>.
         let presentationRegExp = /<presentation\s+id="([^"]+)"\s*>([\s\S]*?)<\/presentation>/g;
         // Loop through the matched presentations, and store the label of each element it lays out (the text beside its box in the Group Policy editor) by the element's id.
         while ((match = presentationRegExp.exec(admlText)) !== null) {
           let labels = {};
+          let controls = {};
           let controlRegExp = /<(\w+)\b((?:[^>"]|"[^"]*")*?)(?:\/>|>([\s\S]*?)<\/\1>)/g;
           let control;
           while ((control = controlRegExp.exec(match[2])) !== null) {
@@ -321,8 +323,11 @@ every LocURI under them.`,
             // Use the text of the control's <label>, or the control's own text when it has none, e.g., <checkBox refId="HomepageLocked">Don't allow the homepage to be changed.</checkBox>.
             let label = (inner.match(/<label>([\s\S]*?)<\/label>/) || [])[1] || inner.replace(/<[^>]+>[\s\S]*?<\/[^>]+>/g, '').replace(/<[^>]+>/g, '');
             labels[refId] = decodeEntities(label).replace(/\s+/g, ' ').trim();
+            // Keep the control itself, which holds the value the Group Policy editor starts the element at.
+            controls[refId] = {type: control[1], attributes: parseAttributes(control[2]), inner};
           }
           labelsByPresentationId[match[1]] = labels;
+          controlsByPresentationId[match[1]] = controls;
         }
 
         let unresolvedStrings = [];
@@ -396,6 +401,7 @@ every LocURI under them.`,
           // Find the presentation that labels this policy's elements in the Group Policy editor.
           let presentationId = (String(attributes.presentation || '').match(/^\$\(presentation\.([^)]+)\)$/) || [])[1];
           let labels = labelsByPresentationId[presentationId] || {};
+          let controls = controlsByPresentationId[presentationId] || {};
           let registryKeys = _.compact([attributes.key]);
           let admxElements = [];
           // The XML inside the policy's <elements>, which defines each value the policy takes when enabled.
@@ -449,6 +455,28 @@ every LocURI under them.`,
 
                 element.items.push({value, label: resolve(parseAttributes(itemMatch[1]).displayName)});
               }
+            }
+            // An enabled policy without a <data> element for each of its elements fails on the device, so the
+            // generator fills in any the request leaves out with the value the Group Policy editor starts it at.
+            // Defaults when the .adml says nothing come from the ADMX schema: an unchecked box, a number of 1, and
+            // empty text or list unless the element is required.  A required text and a drop-down without a
+            // defaultItem have none, so the request has to give them.
+            let elementControl = controls[elementAttributes.id] || {attributes: {}, inner: ''};
+            if(element.type === 'boolean') {
+              element.defaultValue = elementControl.attributes.defaultChecked === 'true' ? 'true' : 'false';
+            } else if(element.type === 'decimal' || element.type === 'longDecimal') {
+              let defaultNumber = elementControl.attributes.defaultValue !== undefined ? Number(elementControl.attributes.defaultValue) : 1;
+              let inRange = defaultNumber >= (element.min !== undefined ? element.min : 0) && defaultNumber <= (element.max !== undefined ? element.max : 9999);
+              element.defaultValue = inRange ? String(defaultNumber) : undefined;
+            } else if(element.type === 'enum') {
+              let defaultItem = elementControl.attributes.defaultItem !== undefined ? element.items[Number(elementControl.attributes.defaultItem)] : undefined;
+              element.defaultValue = defaultItem ? defaultItem.value : undefined;
+            } else if(element.type === 'text') {
+              // A textBox gives its default as <defaultValue>, a comboBox as <default>.
+              let defaultText = (elementControl.inner.match(/<(defaultValue|default)>([\s\S]*?)<\/\1>/) || [])[2];
+              element.defaultValue = defaultText !== undefined ? decodeEntities(defaultText) : (element.required ? undefined : '');
+            } else {
+              element.defaultValue = element.required ? undefined : '';
             }
             admxElements.push(_.omit(element, _.isUndefined));
           }

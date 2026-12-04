@@ -70,11 +70,12 @@ policy surface, and read the diff before committing.`,
       './Device/Vendor/MSFT/Policy/Config/AppVirtualization/AllowRoamingRegistryExclusions': {'Integration_Roaming_Registry_Exclusions_Prompt': 'Roaming Registry Exclusions'},
     };
 
-    // Elements a template leaves optional that the CSP still requires: the BitLocker page says an enabled
-    // fragment without all three fails with a 500.
-    let ADMX_ELEMENTS_THE_CSP_REQUIRES = {
-      './Device/Vendor/MSFT/BitLocker/SystemDrivesRecoveryMessage': ['PrebootRecoveryInfoDropDown_Name', 'RecoveryMessage_Input', 'RecoveryUrl_Input'],
-    };
+    // Policies whose checkboxes the generator fills in unchecked rather than as the Group Policy editor starts them.
+    // Each box here removes an app, and the editor starts seven checked, so filling those in would remove apps the
+    // request never named.
+    let ADMX_POLICIES_WITH_CHECKBOXES_TO_LEAVE_UNCHECKED = [
+      './Device/Vendor/MSFT/Policy/Config/ApplicationManagement/RemoveDefaultMicrosoftStorePackages',
+    ];
 
     // Every node the profile generator's own test cases depend on, plus one from each shape of DDF page
     // (TenantLockdown's has no MgmtTree wrapper, WiFi's has dynamic nodes in both scopes), plus three retired
@@ -108,7 +109,9 @@ policy surface, and read the diff before committing.`,
       './Device/Vendor/MSFT/Policy/Config/DataUsage/SetCost3G': {format: 'chr', deprecated: true},
       './User/Vendor/MSFT/Policy/Config/ADMX_ControlPanelDisplay/CPL_Personalization_ScreenSaverTimeOut': {format: 'chr', admxDataIds: ['ScreenSaverTimeOutFreqSpin']},
       './Device/Vendor/MSFT/Policy/Config/ADMX_AuditSettings/IncludeCmdLine': {format: 'chr', admxDataIds: []},
-      './Device/Vendor/MSFT/BitLocker/EncryptionMethodByDriveType': {format: 'chr', admxDataIds: ['EncryptionMethodWithXtsOsDropDown_Name', 'EncryptionMethodWithXtsFdvDropDown_Name', 'EncryptionMethodWithXtsRdvDropDown_Name']},
+      './Device/Vendor/MSFT/BitLocker/EncryptionMethodByDriveType': {format: 'chr', admxDataIds: ['EncryptionMethodWithXtsOsDropDown_Name', 'EncryptionMethodWithXtsFdvDropDown_Name', 'EncryptionMethodWithXtsRdvDropDown_Name'], admxDefaults: {'EncryptionMethodWithXtsOsDropDown_Name': '6', 'EncryptionMethodWithXtsRdvDropDown_Name': '3'}},
+      './Device/Vendor/MSFT/Policy/Config/ADMX_W32Time/W32TIME_POLICY_CONFIGURE_NTPCLIENT': {format: 'chr', admxDefaults: {'W32TIME_NtpServer': 'time.windows.com,0x9', 'W32TIME_Type': 'NT5DS', 'W32TIME_SpecialPollInterval': '1024'}},
+      './Device/Vendor/MSFT/Policy/Config/ApplicationManagement/RemoveDefaultMicrosoftStorePackages': {format: 'chr', admxDefaults: {BingNews: 'false'}},
     };
 
     // A scrape that half-works is worse than one that fails, because it writes a file that looks fine and
@@ -321,21 +324,27 @@ policy surface, and read the diff before committing.`,
         // An element's label is the text beside its box in the Group Policy editor -- often the only thing that
         // gives its unit, as in "Seconds:".
         let labelsByPresentationId = {};
+        // The control also holds the value the Group Policy editor starts its element at.
+        let controlsByPresentationId = {};
         let presentationRegExp = /<presentation\s+id="([^"]+)"\s*>([\s\S]*?)<\/presentation>/g;
         while ((match = presentationRegExp.exec(admlText)) !== null) {
           let labels = {};
+          let controls = {};
           let controlRegExp = /<(\w+)\b((?:[^>"]|"[^"]*")*?)(?:\/>|>([\s\S]*?)<\/\1>)/g;
           let control;
           while ((control = controlRegExp.exec(match[2])) !== null) {
-            let refId = attributesOf(control[2]).refId;
+            let controlAttributes = attributesOf(control[2]);
+            let refId = controlAttributes.refId;
             if(!refId) {
               continue;
             }
             let inner = control[3] || '';
             let label = (inner.match(/<label\b[^>]*>([\s\S]*?)<\/label>/) || [])[1] || inner.replace(/<[^>]+>[\s\S]*?<\/[^>]+>/g, ' ').replace(/<[^>]+>/g, ' ');
             labels[refId] = decodeEntities(label).replace(/\s+/g, ' ').trim();
+            controls[refId] = {type: control[1], attributes: controlAttributes, inner};
           }
           labelsByPresentationId[match[1]] = labels;
+          controlsByPresentationId[match[1]] = controls;
         }
 
         let elementsByPolicyName = {};
@@ -344,6 +353,7 @@ policy surface, and read the diff before committing.`,
           let policyAttributes = attributesOf(match[1]);
           let presentationId = (String(policyAttributes.presentation || '').match(/^\$\(presentation\.([^)]+)\)$/) || [])[1];
           let labels = labelsByPresentationId[presentationId] || {};
+          let controls = controlsByPresentationId[presentationId] || {};
           let registryKeys = _.compact([policyAttributes.key]);
           let elements = [];
           let elementsBody = (String(match[2] || '').match(/<elements>([\s\S]*?)<\/elements>/) || [])[1] || '';
@@ -395,6 +405,27 @@ policy surface, and read the diff before committing.`,
                 element.items.push({value, label: labelReference ? strings[labelReference] : displayName});
               }
             }
+            // An enabled policy without a <data> element for each of its elements fails on the device, so the
+            // generator fills in any the request leaves out with the value the Group Policy editor starts it at.
+            // Defaults when the .adml says nothing come from the ADMX schema: an unchecked box, a number of 1, and
+            // empty text or list unless the element is required.  A required text and a drop-down without a
+            // defaultItem have none, so the request has to give them.
+            let elementControl = controls[elementAttributes.id] || {attributes: {}, inner: ''};
+            if(element.type === 'boolean') {
+              element.defaultValue = elementControl.attributes.defaultChecked === 'true' ? 'true' : 'false';
+            } else if(element.type === 'decimal' || element.type === 'longDecimal') {
+              let defaultNumber = elementControl.attributes.defaultValue !== undefined ? Number(elementControl.attributes.defaultValue) : 1;
+              element.defaultValue = defaultNumber >= element.min && defaultNumber <= element.max ? String(defaultNumber) : undefined;
+            } else if(element.type === 'enum') {
+              let defaultItem = elementControl.attributes.defaultItem !== undefined ? element.items[Number(elementControl.attributes.defaultItem)] : undefined;
+              element.defaultValue = defaultItem ? defaultItem.value : undefined;
+            } else if(element.type === 'text') {
+              // A textBox gives its default as <defaultValue>, a comboBox as <default>.
+              let defaultText = (elementControl.inner.match(/<(defaultValue|default)>([\s\S]*?)<\/\1>/) || [])[2];
+              element.defaultValue = defaultText !== undefined ? decodeEntities(defaultText) : (element.required ? undefined : '');
+            } else {
+              element.defaultValue = element.required ? undefined : '';
+            }
             elements.push(_.omit(element, _.isUndefined));
           }
           elementsByPolicyName[policyAttributes.name] = {elements, registryKeys};
@@ -421,9 +452,9 @@ policy surface, and read the diff before committing.`,
           continue;
         }
         let correctedLabels = ADMX_ELEMENT_LABELS_MICROSOFT_SWAPPED[node.locUri] || {};
-        let requiredByTheCsp = ADMX_ELEMENTS_THE_CSP_REQUIRES[node.locUri] || [];
+        let leavesCheckboxesUnchecked = _.contains(ADMX_POLICIES_WITH_CHECKBOXES_TO_LEAVE_UNCHECKED, node.locUri);
         node.admxElements = _.map(elementsByPolicyName[policyName].elements, (element)=>{
-          return _.extend({}, element, correctedLabels[element.id] ? {label: correctedLabels[element.id]} : {}, _.contains(requiredByTheCsp, element.id) ? {required: true} : {});
+          return _.extend({}, element, correctedLabels[element.id] ? {label: correctedLabels[element.id]} : {}, leavesCheckboxesUnchecked && element.type === 'boolean' ? {defaultValue: 'false'} : {});
         });
       }
     } finally {
@@ -453,6 +484,7 @@ policy surface, and read the diff before committing.`,
     for (let expectedLocUri of Object.keys(NODES_THAT_MUST_PARSE)) {
       let found = _.find(allNodes, {locUri: expectedLocUri});
       let expectedAdmxDataIds = NODES_THAT_MUST_PARSE[expectedLocUri].admxDataIds;
+      let expectedAdmxDefaults = NODES_THAT_MUST_PARSE[expectedLocUri].admxDefaults;
       if(!found) {
         missing.push(`${expectedLocUri} -- not found at all`);
       } else if(found.format !== NODES_THAT_MUST_PARSE[expectedLocUri].format) {
@@ -461,6 +493,8 @@ policy surface, and read the diff before committing.`,
         missing.push(`${expectedLocUri} -- not parsed as deprecated`);
       } else if(expectedAdmxDataIds && (!found.admxElements || !_.isEqual(_.pluck(found.admxElements, 'id'), expectedAdmxDataIds))) {
         missing.push(`${expectedLocUri} -- ADMX <data> ids ${JSON.stringify(_.pluck(found.admxElements, 'id'))}, expected ${JSON.stringify(expectedAdmxDataIds)}`);
+      } else if(expectedAdmxDefaults && !_.isEqual(_.pick(_.object(_.pluck(found.admxElements || [], 'id'), _.pluck(found.admxElements || [], 'defaultValue')), _.keys(expectedAdmxDefaults)), expectedAdmxDefaults)) {
+        missing.push(`${expectedLocUri} -- ADMX defaults ${JSON.stringify(_.object(_.pluck(found.admxElements || [], 'id'), _.pluck(found.admxElements || [], 'defaultValue')))}, expected ${JSON.stringify(expectedAdmxDefaults)}`);
       }
     }
 

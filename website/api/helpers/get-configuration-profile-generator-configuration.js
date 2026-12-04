@@ -728,11 +728,11 @@ ${COULD_NOT_GENERATE_SHAPE}`;
           'Never infer a boolean value from the node name.  DeviceLock/DevicePasswordEnabled takes 0 for enabled and 1 for disabled.  Always state what the value you chose actually does in "valueMeaning".',
           ...(isWrittenFromSettings ? [
             'For a node that is not in the provided list, also give its DFFormat as "format".  If you cannot recall it with confidence, do not guess -- return the "couldNotGenerateProfile" shape and name the node you were unsure about.',
-            'ADMX-backed Policy CSP nodes are never int.  Their "data" is a policy fragment: "<enabled/>" or "<disabled/>", plus a nested <data id="..." value="..."/> element for each sub-option the admin actually asked for and none for the ones they did not.  Writing 1 or 0 to one of these nodes deploys cleanly and enforces nothing.  Take every <data> id from the fragment the provided list shows for that node, never from memory: an id the policy does not define deploys just the same, and the device does not know it.  For an ADMX-backed node the list shows without a fragment, or does not show at all, write <enabled/> or <disabled/> alone, and if the request needs a value set on it, return the "couldNotGenerateProfile" shape and name the node.',
+            'ADMX-backed Policy CSP nodes are never int.  Their "data" is a policy fragment: "<enabled/>" or "<disabled/>", plus a nested <data id="..." value="..."/> element for each sub-option the admin asked for.  Leave out the ones they did not: each is set to its Group Policy default for you.  Writing 1 or 0 to one of these nodes deploys cleanly and enforces nothing.  Take every <data> id from the fragment the provided list shows for that node, never from memory: an id the policy does not define deploys just the same, and the device does not know it.  For an ADMX-backed node the list shows without a fragment, or does not show at all, write <enabled/> or <disabled/> alone, and if the request needs a value set on it, return the "couldNotGenerateProfile" shape and name the node.',
           ] : [
             'State the node\'s declared DFFormat verbatim in "allowedValues", next to the format you emitted, so a reviewer can compare the two side by side.',
             'If you cannot recall a node\'s documented DFFormat with confidence, do not guess -- return the "couldNotGenerateProfile" shape and name the node you were unsure about.',
-            'ADMX-backed Policy CSP nodes are never int.  They declare DFFormat chr and take a policy fragment as their value: <Format>chr</Format> with <Data><![CDATA[<enabled/>]]></Data> or <![CDATA[<disabled/>]]>, plus a nested <data id="..." value="..."/> element for each sub-option the admin actually asked for and none for the ones they did not.  Writing 1 or 0 to one of these nodes deploys cleanly and enforces nothing.  Take every <data> id from the fragment the provided list shows for that node, never from memory: an id the policy does not define deploys just the same, and the device does not know it.  For an ADMX-backed node the list shows without a fragment, or does not show at all, write <enabled/> or <disabled/> alone, and if the request needs a value set on it, return the "couldNotGenerateProfile" shape and name the node.',
+            'ADMX-backed Policy CSP nodes are never int.  They declare DFFormat chr and take a policy fragment as their value: <Format>chr</Format> with <Data><![CDATA[<enabled/>]]></Data> or <![CDATA[<disabled/>]]>, plus a nested <data id="..." value="..."/> element for each sub-option the admin asked for.  Leave out the ones they did not: each is set to its Group Policy default for you.  Writing 1 or 0 to one of these nodes deploys cleanly and enforces nothing.  Take every <data> id from the fragment the provided list shows for that node, never from memory: an id the policy does not define deploys just the same, and the device does not know it.  For an ADMX-backed node the list shows without a fragment, or does not show at all, write <enabled/> or <disabled/> alone, and if the request needs a value set on it, return the "couldNotGenerateProfile" shape and name the node.',
           ]),
           'Never derive the area segment of a Policy CSP LocURI from the name of the .admx file that backs it.  Most ADMX-backed areas are named ADMX_<AdmxFileName>, but plenty are not: PowerShell script block logging lives under WindowsPowerShell, not ADMX_PowerShellExecutionPolicy or ADMX_PowerShell, even though PowerShellExecutionPolicy.admx is the backing file.  Use the area exactly as the published node lists it, and if you cannot recall it, return the "couldNotGenerateProfile" shape rather than constructing one that looks right.',
           // Verb and dependencies.
@@ -1213,8 +1213,8 @@ ${naturalLanguageInstructions}
               shape = element.type;
             }
             let label = element.label ? `: ${_.trunc(element.label, {length: 60})}` : '';
-            // Return the element as a <data> element with a {placeholder} value, followed by * when the element is required.
-            return `<data id="${element.id}" value="{${shape}${label}}"/>${element.required ? '*' : ''}`;
+            // Return the element as a <data> element with a {placeholder} value, followed by * when it has no default to be filled in with.
+            return `<data id="${element.id}" value="{${shape}${label}}"/>${element.defaultValue === undefined ? '*' : ''}`;
           }).join('');
         };
 
@@ -1327,10 +1327,11 @@ fragment that enables it: <enabled/> to apply what the description says, then a 
 value the policy takes, with a {placeholder} for the value.  ${isWrittenFromSettings ?
   'Copy the fragment into "data", keep a <data>' :
   'Copy the fragment into <Data><![CDATA[...]]></Data>, keep a <data>'}
-element for each value the request gives and drop the rest, and replace each {placeholder}, braces
-included, with the value.  A <data> element followed by * must be kept whenever the policy is enabled.  To
-stop applying a policy, the fragment is <disabled/> alone.  Never write a <data> element its line does not
-show: nothing catches an id the policy does not define before the device does.  \`admx\` marks an
+element for each value the request gives and drop the rest, which are set to their Group Policy defaults
+for you, and replace each {placeholder}, braces included, with the value.  A <data> element followed by * has
+no default, so keep it whenever the policy is enabled.  To stop applying a policy, the fragment is <disabled/>
+alone.  Never write a <data> element its line does not show: nothing catches an id the policy does not define
+before the device does.  \`admx\` marks an
 ADMX-backed node whose values are not known: its fragment is <enabled/> or <disabled/> alone, and if the
 request needs a value set on it, return the "couldNotGenerateProfile" shape and name the node.  Any other
 \`chr\` node's ${isWrittenFromSettings ? '"data"' : '<Data>'} is the text the request calls for.${someProvidedNodeTakesAdmxValues ? `
@@ -1405,9 +1406,9 @@ to the profile automatically after you return it.`;
           // host, and the placeholder deploys without complaint and enforces nothing.
           promptConfig.rules = promptConfig.rules.concat('Every PassportForWork node under {TenantId} -- UsePassportForWork, the PINComplexity nodes, EnablePinRecovery and the rest -- applies only to devices joined to that Microsoft Entra tenant, and {TenantId} must be replaced with the tenant\'s ID: a GUID, written without braces.  Use these nodes only when the instructions give the tenant ID.  Otherwise never write one, and never write a placeholder in place of the ID.  Without a tenant ID, a PIN rule the device lock also has -- a minimum length, a numeric or alphanumeric PIN, history, expiration -- uses the device lock\'s nodes, with DevicePasswordEnabled set to 0.  Anything else under {TenantId} returns the "couldNotGenerateProfile" shape, saying that the instructions need to include the Microsoft Entra tenant ID.  PassportForWork nodes outside {TenantId}, such as Biometrics and DynamicLock, need no tenant ID.  Notes about the tenant and the device lock are added to "deliveryNotes" for you, so do not write one.');
         }
-        if (_.contains(windowsCspAreasProvided, 'BitLocker CSP')) {
-          // Each * marks the URL as required, but the model still drops it from a request that names no URL.
-          promptConfig.rules = promptConfig.rules.concat('Whenever ./Device/Vendor/MSFT/BitLocker/SystemDrivesRecoveryMessage is enabled, it sets all three of its <data> elements -- PrebootRecoveryInfoDropDown_Name, RecoveryMessage_Input and RecoveryUrl_Input -- with value="" for a message or URL the request does not give: BitLocker rejects the policy with any of them missing.');
+        if (_.contains(windowsCspAreasProvided, 'ADMX_W32Time') || _.contains(windowsCspAreasProvided, 'MixedReality')) {
+          // Left out, the type is filled in with its default, which deploys cleanly and never uses the server.
+          promptConfig.rules = promptConfig.rules.concat('A request that names a time server sets W32TIME_Type to NTP alongside W32TIME_NtpServer, in ADMX_W32Time/W32TIME_POLICY_CONFIGURE_NTPCLIENT or MixedReality/ConfigureNtpClient: its default, NT5DS, syncs with the domain hierarchy and ignores the server.');
         }
         if (_.contains(windowsCspAreasProvided, 'ADMX_ControlPanelDisplay')) {
           // The lock fully holds only with an image set too, which a request to lock the wallpaper rarely gives, and
