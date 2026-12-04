@@ -402,7 +402,7 @@ module.exports = {
         let [duration, threshold, resetAfter] = lockoutValues;
         let isWithinWindowsLimits = lockoutValues.length === 3 && threshold <= 999 && duration <= 99999 && resetAfter >= 1 && resetAfter <= 99999 && (duration === 0 || duration >= resetAfter);
         if(!isWithinWindowsLimits) {
-          return 'Check the value of AccountLockoutPolicy: Windows takes AccountLockoutDuration:<minutes>, AccountLockoutThreshold:<attempts>, ResetAccountLockoutCounterAfter:<minutes>, with 0 to 999 attempts, a reset time of 1 to 99999 minutes, and a duration of 0 to 99999 minutes that is at least the reset time.';
+          return 'Check the value of AccountLockoutPolicy: Windows takes AccountLockoutDuration:<minutes>, AccountLockoutThreshold:<attempts>, ResetAccountLockoutCounterAfter:<minutes>, with 0 to 999 attempts, a reset time of 1 to 99999 minutes, and a duration of either 0, which keeps accounts locked until an administrator unlocks them, or 1 to 99999 minutes and at least the reset time.';
         }
         let reach = setsAccountPasswordPolicy ? 'Account lockout has the same Windows requirement.' : `Account lockout settings ${ACCOUNT_PASSWORD_POLICY_REACH}.`;
         if(threshold === 0) {

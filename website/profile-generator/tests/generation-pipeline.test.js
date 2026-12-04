@@ -323,6 +323,7 @@ describe('configuration profile generation pipeline', function() {
       let configuration = await sails.helpers.getConfigurationProfileGeneratorConfiguration.with({ profileType: 'csp', naturalLanguageInstructions: 'Lock the account after 5 failed sign-in attempts' });
       assert.match(configuration.systemPrompt, /AccountLockoutPolicy's value is exactly AccountLockoutDuration:<minutes>, AccountLockoutThreshold:<attempts>, ResetAccountLockoutCounterAfter:<minutes>/);
       assert.match(configuration.systemPrompt, /Never use MaxDevicePasswordFailedAttempts for it/);
+      assert.match(configuration.systemPrompt, /a duration other than 0 to be at least the reset time[^\n]* the reset time is never 0/);
     });
 
   });
@@ -701,7 +702,7 @@ describe('configuration profile generation pipeline', function() {
         'AccountLockoutDuration:15, AccountLockoutThreshold:5, ResetAccountLockoutCounterAfter:0',
       ]) {
         let result = await generateWindows(accountLockout(data));
-        assert.match(result.generatedProfile.deliveryNotes, /^Check the value of AccountLockoutPolicy: Windows takes AccountLockoutDuration:<minutes>, AccountLockoutThreshold:<attempts>, ResetAccountLockoutCounterAfter:<minutes>/, data);
+        assert.match(result.generatedProfile.deliveryNotes, /^Check the value of AccountLockoutPolicy: Windows takes AccountLockoutDuration:<minutes>, AccountLockoutThreshold:<attempts>, ResetAccountLockoutCounterAfter:<minutes>[\s\S]* a duration of either 0, which keeps accounts locked until an administrator unlocks them, or 1 to 99999 minutes and at least the reset time\.$/, data);
         assert.doesNotMatch(result.generatedProfile.deliveryNotes, /Accounts lock/, data);
       }
     });

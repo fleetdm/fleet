@@ -119,6 +119,16 @@ const TEST_CASES = [
     }
   },
   {
+    id: 'csp-account-lockout-until-admin-unlocks',
+    profileType: 'csp',
+    instructions: 'Lock accounts after 5 failed sign-in attempts until an administrator unlocks them.',
+    // A duration of 0 is exempt from the duration-at-least-reset rule, and the reset time is never 0.
+    expect: {
+      mustContain: ['DeviceLock/AccountLockoutPolicy</LocURI></Target><Data>AccountLockoutDuration:0, AccountLockoutThreshold:5, ResetAccountLockoutCounterAfter:15</Data>'],
+      mustNotContain: ['MaxDevicePasswordFailedAttempts', '<SyncML', '<?xml'],
+    }
+  },
+  {
     id: 'csp-account-lockout-in-multi-setting',
     profileType: 'csp',
     instructions: 'lock after 5 minutes, min password 14, lockout after 5 attempts, guest disabled, UAC always notify, firewall on, defender realtime on, smartscreen on',
