@@ -96,10 +96,13 @@ type Datastore interface {
 	SaveUserIfNotLastAdmin(ctx context.Context, user *User) error
 	// PendingEmailChange creates a record with a pending email change for a user identified by uid. The change record
 	// is keyed by a unique token. The token is emailed to the user with a link that they can use to confirm the change.
+	// It replaces any change the user had pending.
 	PendingEmailChange(ctx context.Context, userID uint, newEmail, token string) error
 	// ConfirmPendingEmailChange will confirm new email address identified by token is valid. The new email will be
-	// written to user record. userID is the ID of the user whose e-mail is being changed.
+	// written to user record. userID is the ID of the user whose e-mail is being changed. Expired changes can't be
+	// confirmed.
 	ConfirmPendingEmailChange(ctx context.Context, userID uint, token string) (string, error)
+	DeletePendingEmailChanges(ctx context.Context, userID uint) error
 
 	UserSettings(ctx context.Context, userID uint) (*UserSettings, error)
 
@@ -644,6 +647,7 @@ type Datastore interface {
 	ResetPassword(ctx context.Context, token string, user *User) error
 	// CleanupExpiredPasswordResetRequests deletes any password reset requests that have expired.
 	CleanupExpiredPasswordResetRequests(ctx context.Context) error
+	CleanupExpiredEmailChanges(ctx context.Context) error
 
 	///////////////////////////////////////////////////////////////////////////////
 	// SessionStore is the abstract interface that all session backends must conform to.
