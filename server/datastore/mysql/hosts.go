@@ -2739,49 +2739,6 @@ func rejectUUIDOfAnotherMDMHost(ctx context.Context, tx sqlx.QueryerContext, uui
 	return nil
 }
 
-// rejectOrbitEnrollmentOverHostDB returns an EnrollmentRejectedError when orbit may not enroll over the matched host.
-// androidSecret is whether the enrollment presented an Android one-time secret, which skips the Android device ID check.
-// One-time secrets of any platform are checked by the callers.
-func rejectOrbitEnrollmentOverHostDB(ctx context.Context, tx sqlx.ExtContext, enrollConfig *fleet.DatastoreEnrollOrbitConfig,
-	matched *enrolledHostInfo, androidSecret bool,
-) error {
-	if err := checkEnrollmentHoldsHostIdentityCert(ctx, tx, matched.ID, enrollConfig.IdentityCert); err != nil {
-		return err
-	}
-	if enrollConfig.OneTimeEnrollSecretID == nil && enrollConfig.RejectSharedSecretForAppleMDMHosts {
-		if err := rejectSharedSecretForMDMManagedAppleHost(ctx, matched.ID, matched.hostEnrollmentFacts); err != nil {
-			return err
-		}
-	}
-	if enrollConfig.OneTimeEnrollSecretID == nil && enrollConfig.RejectSharedSecretForWindowsMDMHosts {
-		if err := rejectSharedSecretForMDMManagedWindowsHost(ctx, tx, matched.ID, matched.Platform, fleet.EnrollmentPlaneOrbit); err != nil {
-			return err
-		}
-	}
-	if enrollConfig.OneTimeEnrollSecretID == nil && enrollConfig.RejectSharedSecretForAndroidMDMHosts {
-		if err := rejectSharedSecretForMDMManagedAndroidHost(ctx, matched.ID, matched.Platform); err != nil {
-			return err
-		}
-	}
-	if !androidSecret && enrollConfig.RejectSharedSecretForAndroidMDMHosts {
-		reason := fleet.EnrollmentRejectedSharedSecretForMDMManagedHost
-		if enrollConfig.OneTimeEnrollSecretID != nil {
-			reason = fleet.EnrollmentRejectedUUIDOfAnotherMDMHost
-		}
-		osqueryIdentifier := enrollConfig.HostInfo.OsqueryIdentifier
-		if osqueryIdentifier == "" {
-			osqueryIdentifier = enrollConfig.HostInfo.HardwareUUID
-		}
-		if err := rejectAndroidDeviceIdentifiers(ctx, tx, reason, enrollConfig.HostInfo.HardwareUUID, osqueryIdentifier); err != nil {
-			return err
-		}
-	}
-	if !matched.HasUUID {
-		return rejectUUIDOfAnotherMDMHost(ctx, tx, enrollConfig.HostInfo.HardwareUUID, matched.ID)
-	}
-	return nil
-}
-
 func (ds *Datastore) EnrollOrbit(ctx context.Context, opts ...fleet.DatastoreEnrollOrbitOption) (*fleet.Host, error) {
 	enrollConfig := &fleet.DatastoreEnrollOrbitConfig{}
 	for _, opt := range opts {
@@ -2838,11 +2795,6 @@ func (ds *Datastore) EnrollOrbit(ctx context.Context, opts ...fleet.DatastoreEnr
 			enrolledHostInfo, err = matchHostDuringEnrollment(ctx, tx, orbitEnroll, isAppleMDMEnabled, hostInfo.OsqueryIdentifier,
 				hostInfo.HardwareUUID, serialToMatch, hostInfo.AutopilotDeviceID, hostInfo.Platform)
 		}
-		androidDeviceIDReason := fleet.EnrollmentRejectedSharedSecretForMDMManagedHost
-		if enrollConfig.OneTimeEnrollSecretID != nil {
-			androidDeviceIDReason = fleet.EnrollmentRejectedUUIDOfAnotherMDMHost
-		}
-
 		switch {
 		case err == nil:
 			if enrolledHostInfo.OrbitEnrolled {
@@ -2856,7 +2808,7 @@ func (ds *Datastore) EnrollOrbit(ctx context.Context, opts ...fleet.DatastoreEnr
 				return ctxerr.New(ctx, "orbit host identity cert host id does not match enrolled host id. "+
 					fmt.Sprintf("This is likely due to a duplicate UUID/identity identifier used by multiple hosts: %s", hostInfo.OsqueryIdentifier))
 			}
-			if err := rejectOrbitEnrollmentOverHostDB(ctx, tx, enrollConfig, enrolledHostInfo, androidSecret); err != nil {
+			if err := rejectAgentEnrollmentOverHostDB(ctx, tx, orbitAgentEnrollment(enrollConfig, androidSecret), enrolledHostInfo); err != nil {
 				return err
 			}
 
@@ -2918,22 +2870,7 @@ func (ds *Datastore) EnrollOrbit(ctx context.Context, opts ...fleet.DatastoreEnr
 				return ctxerr.New(ctx, fmt.Sprintf("orbit host identity cert with identifier %s already belongs to another host with host id: %d",
 					hostInfo.OsqueryIdentifier, *enrollConfig.IdentityCert.HostID))
 			}
-			if enrollConfig.OneTimeEnrollSecretID == nil && enrollConfig.RejectSharedSecretForAppleMDMHosts {
-				if err := rejectSharedSecretForMDMManagedAppleSerial(ctx, tx, hostInfo.HardwareSerial, hostInfo.HardwareUUID); err != nil {
-					return err
-				}
-			}
-			if enrollConfig.OneTimeEnrollSecretID == nil && enrollConfig.RejectSharedSecretForWindowsMDMHosts {
-				if err := rejectSharedSecretForMDMLinkedWindowsUUID(ctx, tx, hostInfo.HardwareUUID); err != nil {
-					return err
-				}
-			}
-			if !androidSecret && enrollConfig.RejectSharedSecretForAndroidMDMHosts {
-				if err := rejectAndroidDeviceIdentifiers(ctx, tx, androidDeviceIDReason, hostInfo.HardwareUUID, osqueryIdentifier); err != nil {
-					return err
-				}
-			}
-			if err := rejectUUIDOfAnotherMDMHost(ctx, tx, hostInfo.HardwareUUID, 0); err != nil {
+			if err := rejectAgentEnrollmentAsNewHostDB(ctx, tx, orbitAgentEnrollment(enrollConfig, androidSecret)); err != nil {
 				return err
 			}
 
@@ -3115,13 +3052,23 @@ func (ds *Datastore) EnrollOsquery(ctx context.Context, opts ...fleet.DatastoreE
 
 		var hostID uint
 		var androidSecret bool
-		androidDeviceIDReason := fleet.EnrollmentRejectedSharedSecretForMDMManagedHost
 		if enrollConfig.OneTimeEnrollSecretID != nil {
-			androidDeviceIDReason = fleet.EnrollmentRejectedUUIDOfAnotherMDMHost
 			var err error
 			if androidSecret, err = isAndroidOneTimeEnrollSecret(ctx, tx, *enrollConfig.OneTimeEnrollSecretID); err != nil {
 				return err
 			}
+		}
+		enrollment := agentEnrollment{
+			Plane:                                fleet.EnrollmentPlaneOsquery,
+			HardwareUUID:                         hardwareUUID,
+			HardwareSerial:                       hardwareSerial,
+			OsqueryIdentifier:                    osqueryHostID,
+			OneTimeEnrollSecretID:                enrollConfig.OneTimeEnrollSecretID,
+			AndroidSecret:                        androidSecret,
+			IdentityCert:                         enrollConfig.IdentityCert,
+			RejectSharedSecretForAppleMDMHosts:   enrollConfig.RejectSharedSecretForAppleMDMHosts,
+			RejectSharedSecretForWindowsMDMHosts: enrollConfig.RejectSharedSecretForWindowsMDMHosts,
+			RejectSharedSecretForAndroidMDMHosts: enrollConfig.RejectSharedSecretForAndroidMDMHosts,
 		}
 		enrolledHostInfo, err := matchHostDuringEnrollment(ctx, tx, osqueryEnroll, isAppleMDMEnabled, osqueryHostID, hardwareUUID, hardwareSerial, "", "")
 		switch {
@@ -3133,22 +3080,7 @@ func (ds *Datastore) EnrollOsquery(ctx context.Context, opts ...fleet.DatastoreE
 				return ctxerr.New(ctx, fmt.Sprintf("host identity cert with identifier %s already belongs to another host with host id: %d",
 					osqueryHostID, *enrollConfig.IdentityCert.HostID))
 			}
-			if enrollConfig.OneTimeEnrollSecretID == nil && enrollConfig.RejectSharedSecretForAppleMDMHosts {
-				if err := rejectSharedSecretForMDMManagedAppleSerial(ctx, tx, hardwareSerial, hardwareUUID); err != nil {
-					return err
-				}
-			}
-			if enrollConfig.OneTimeEnrollSecretID == nil && enrollConfig.RejectSharedSecretForWindowsMDMHosts {
-				if err := rejectSharedSecretForMDMLinkedWindowsUUID(ctx, tx, hardwareUUID); err != nil {
-					return err
-				}
-			}
-			if !androidSecret && enrollConfig.RejectSharedSecretForAndroidMDMHosts {
-				if err := rejectAndroidDeviceIdentifiers(ctx, tx, androidDeviceIDReason, hardwareUUID, osqueryHostID); err != nil {
-					return err
-				}
-			}
-			if err := rejectUUIDOfAnotherMDMHost(ctx, tx, hardwareUUID, 0); err != nil {
+			if err := rejectAgentEnrollmentAsNewHostDB(ctx, tx, enrollment); err != nil {
 				return err
 			}
 
@@ -3208,34 +3140,8 @@ func (ds *Datastore) EnrollOsquery(ctx context.Context, opts ...fleet.DatastoreE
 				return ctxerr.New(ctx, "host identity cert host id does not match enrolled host id. "+
 					fmt.Sprintf("This is likely due to a duplicate UUID/identity identifier used by multiple hosts: %s", osqueryHostID))
 			}
-			if err := checkEnrollmentHoldsHostIdentityCert(ctx, tx, hostID, enrollConfig.IdentityCert); err != nil {
+			if err := rejectAgentEnrollmentOverHostDB(ctx, tx, enrollment, enrolledHostInfo); err != nil {
 				return err
-			}
-
-			if enrollConfig.OneTimeEnrollSecretID == nil && enrollConfig.RejectSharedSecretForAppleMDMHosts {
-				if err := rejectSharedSecretForMDMManagedAppleHost(ctx, enrolledHostInfo.ID, enrolledHostInfo.hostEnrollmentFacts); err != nil {
-					return err
-				}
-			}
-			if enrollConfig.OneTimeEnrollSecretID == nil && enrollConfig.RejectSharedSecretForWindowsMDMHosts {
-				if err := rejectSharedSecretForMDMManagedWindowsHost(ctx, tx, enrolledHostInfo.ID, enrolledHostInfo.Platform, fleet.EnrollmentPlaneOsquery); err != nil {
-					return err
-				}
-			}
-			if enrollConfig.OneTimeEnrollSecretID == nil && enrollConfig.RejectSharedSecretForAndroidMDMHosts {
-				if err := rejectSharedSecretForMDMManagedAndroidHost(ctx, enrolledHostInfo.ID, enrolledHostInfo.Platform); err != nil {
-					return err
-				}
-			}
-			if !androidSecret && enrollConfig.RejectSharedSecretForAndroidMDMHosts {
-				if err := rejectAndroidDeviceIdentifiers(ctx, tx, androidDeviceIDReason, hardwareUUID, osqueryHostID); err != nil {
-					return err
-				}
-			}
-			if !enrolledHostInfo.HasUUID {
-				if err := rejectUUIDOfAnotherMDMHost(ctx, tx, hardwareUUID, enrolledHostInfo.ID); err != nil {
-					return err
-				}
 			}
 
 			if err := deleteAllPolicyMemberships(ctx, tx, enrolledHostInfo.ID); err != nil {
@@ -5016,7 +4922,7 @@ func (ds *Datastore) ClearEndUserAfterWindowsReset(ctx context.Context, opts ...
 		if identityCertOfAnotherHost(enrollConfig.IdentityCert, matched.ID) {
 			return nil
 		}
-		err = rejectOrbitEnrollmentOverHostDB(ctx, tx, enrollConfig, matched, false)
+		err = rejectAgentEnrollmentOverHostDB(ctx, tx, orbitAgentEnrollment(enrollConfig, false), matched)
 		if err == nil && enrollConfig.OneTimeEnrollSecretID != nil {
 			err = checkHostOneTimeEnrollSecretDB(ctx, tx, *enrollConfig.OneTimeEnrollSecretID, fleet.EnrollmentPlaneOrbit, matched.ID,
 				matched.AgentEnrolled(), false)
