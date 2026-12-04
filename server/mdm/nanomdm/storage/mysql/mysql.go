@@ -138,6 +138,17 @@ func nullEmptyString(s string) sql.NullString {
 	}
 }
 
+// nullBlankString returns a NULL string if s is empty or only whitespace.
+// MySQL compares strings with PAD SPACE collations, so a value such as " "
+// equals the empty string and would violate the non-empty check constraints
+// on the nano_users name columns.
+func nullBlankString(s string) sql.NullString {
+	return sql.NullString{
+		String: s,
+		Valid:  strings.TrimSpace(s) != "",
+	}
+}
+
 func (s *MySQLStorage) StoreAuthenticate(r *mdm.Request, msg *mdm.Authenticate) error {
 	var pemCert []byte
 	if r.Certificate != nil {
@@ -200,8 +211,8 @@ UPDATE
     token_update_at = CURRENT_TIMESTAMP;`,
 		r.ID,
 		r.ParentID,
-		nullEmptyString(msg.UserShortName),
-		nullEmptyString(msg.UserLongName),
+		nullBlankString(msg.UserShortName),
+		nullBlankString(msg.UserLongName),
 		msg.Raw,
 	)
 	return err
@@ -308,8 +319,8 @@ UPDATE
     `+colAtName+` = VALUES(`+colAtName+`);`,
 		r.ID,
 		r.ParentID,
-		nullEmptyString(msg.UserShortName),
-		nullEmptyString(msg.UserLongName),
+		nullBlankString(msg.UserShortName),
+		nullBlankString(msg.UserLongName),
 		msg.Raw,
 	)
 	if err != nil {
