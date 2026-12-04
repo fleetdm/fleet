@@ -71,6 +71,88 @@ To upload an asset declaration, use the same workflow (UI, API, or GitOps) as co
 
 For more complex workflows, such as deploying an in-house app package (`.ipa`), the recommended approach is to host the manifest and package on your own infrastructure and upload the corresponding asset declaration to Fleet. Asset files are raw JSON following Apple's [DDM schema](https://developer.apple.com/documentation/devicemanagement).
 
+### Third-party apps in the AI-native profile builder
+
+When you describe settings for a supported third-party macOS app, the AI-native configuration profile builder generates a `.mobileconfig` with a payload for that app's preference domain. For example, "Set the homepage to https://example.com in Chrome" generates a profile for `com.google.Chrome`.
+
+If your instructions target a third-party app that isn't supported, the builder doesn't generate a profile. Create that profile manually and upload it on the **Add profile** page. Fleet accepts third-party payloads for any app on upload.
+
+Supported apps are based on [ProfileManifests](https://github.com/ProfileManifests/ProfileManifests/tree/master/Manifests/ManagedPreferencesApplications). Fleet updates its copy of these manifests periodically, so settings an app added very recently may not be available yet.
+
+Supported apps:
+
+| App | Preference domain |
+|---|---|
+| 1Password 8 | `com.1password.1password` |
+| AirServer | `com.pratikkumar.airserver-mac` |
+| BBEdit | `com.barebones.bbedit` |
+| Brave Browser | `com.brave.Browser` |
+| ChatGPT / Codex | `com.openai.codex` |
+| Citrix Receiver | `com.citrix.receiver.nomas` |
+| Claude Desktop | `com.anthropic.claudefordesktop` |
+| Cloudflare WARP Client | `com.cloudflare.warp` |
+| CrowdStrike Falcon | `com.crowdstrike.falcon` |
+| Cursor | `com.todesktop.230313mzl4w4u92` |
+| DFU Blaster Pro | `com.twocanoes.dfu-blaster-pro` |
+| Dialpad | `com.electron.dialpad` |
+| Docker Desktop | `com.docker.config` |
+| Firefox | `org.mozilla.firefox` |
+| Front | `com.frontapp.Front` |
+| Google Chrome | `com.google.Chrome` |
+| Google Drive for desktop | `com.google.drivefs.settings` |
+| Google Software Updates | `com.google.Keystone` |
+| Grammarly | `com.grammarly.ProjectLlama` |
+| Granola | `com.granola.app` |
+| Handbrake | `fr.handbrake.HandBrake` |
+| iMazing Profile Editor | `com.DigiDNA.iMazingProfileEditorMac` |
+| Jamf Connect Login (OIDC) | `com.jamf.connect.login-OpenID` |
+| Jamf Connect Login (Okta) | `com.jamf.connect.login-Okta` |
+| Jamf Connect Shares | `com.jamf.connect.shares` |
+| Jamf Connect Sync | `com.jamf.connect.sync` |
+| Jamf Connect Verify | `com.jamf.connect.verify` |
+| Keeper Security Password Manager | `com.keepersecurity.passwordmanager` |
+| macOS LAPS | `edu.psu.macoslaps` |
+| Microsoft AutoUpdate | `com.microsoft.autoupdate2` |
+| Microsoft AutoUpdate FBA | `com.microsoft.autoupdate.fba` |
+| Microsoft Defender for Endpoint | `com.microsoft.wdav` |
+| Microsoft Edge | `com.microsoft.Edge` |
+| Microsoft Error Reporting | `com.microsoft.errorreporting` |
+| Microsoft Excel | `com.microsoft.Excel` |
+| Microsoft Office | `com.microsoft.office` |
+| Microsoft Office 365 Service | `com.microsoft.Office365ServiceV2` |
+| Microsoft OneDrive | `com.microsoft.OneDrive` |
+| Microsoft OneDrive Updater | `com.microsoft.OneDriveUpdater` |
+| Microsoft OneNote | `com.microsoft.onenote.mac` |
+| Microsoft Outlook | `com.microsoft.Outlook` |
+| Microsoft PowerPoint | `com.microsoft.Powerpoint` |
+| Microsoft Word | `com.microsoft.Word` |
+| Missive | `com.missiveapp.osx` |
+| Munki | `ManagedInstalls` |
+| Notion | `notion.id` |
+| Nudge | `com.github.macadmins.Nudge` |
+| Okta Verify | `com.okta.mobile` |
+| Okta Verify (SSO Extension) | `com.okta.mobile.auth-service-extension` |
+| Outset | `io.macadmins.Outset` |
+| Parallels Desktop for Mac | `com.parallels.desktop.managedprefs` |
+| Platypus | `org.sveinbjorn.Platypus` |
+| Santa (North Pole Security) | `com.northpolesec.santa` |
+| SAP Privileges | `corp.sap.privileges` |
+| SentinelOne | `com.sentinelone.registration-token` |
+| Slack | `com.tinyspeck.slackmacgap` |
+| Support Companion | `com.github.macadmins.SupportCompanion` |
+| Tailscale (MAS) | `io.tailscale.ipn.macos` |
+| Tailscale (Standalone) | `io.tailscale.ipn.macsys` |
+| The Unarchiver (Standalone) | `com.macpaw.site.theunarchiver` |
+| Twingate | `com.twingate.macos` |
+| Visual Studio Code | `com.microsoft.VSCode` |
+| VLC | `org.videolan.vlc` |
+| VPN Tracker | `com.vpntracker.365mac-config` |
+| WhatsApp | `net.whatsapp.WhatsApp` |
+| Windows App | `com.microsoft.rdc.macos` |
+| XCreds | `com.twocanoes.xcreds` |
+| Zoom | `us.zoom.config` |
+| Zscaler Client Connector | `com.zscaler.installparams` |
+
 ## Enforce
 
 You can enforce OS settings using the Fleet UI, Fleet API, or [GitOps](https://fleetdm.com/docs/configuration/yaml-files).
