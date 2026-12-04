@@ -404,6 +404,15 @@ As we use sentence case, only the first word is capitalized. But, if a word woul
 The reason for sentence case at Fleet is that everyone capitalizes differently in English, and capitalization conventions have not been taught very consistently in schools.  Sentence case simplifies capitalization rules so that contributors can deliver more natural, even-looking content with a voice that feels similar no matter where you're reading it.
 
 
+## Why rewrite headings?
+
+Rewrite a heading only when it no longer gives an accurate idea of what's under it, or when it doesn't make a good permalink.
+
+fleetdm.com builds each section's anchor from its heading text. Slack messages, GitHub issues, and other handbook pages link to those anchors, so renaming a heading breaks every link to it. People rarely notice until they click a link and land at the top of the page.
+
+When a rewrite is worth it, update every link to the old anchor in the same pull request, and call out the rename in the pull request description. Use the full `https://fleetdm.com/handbook/...` URL for each link, so the link keeps working if the section moves to another page. See [Links and anchors](https://fleetdm.com/handbook/company/writing#links-and-anchors) and [Headings and titles](https://fleetdm.com/handbook/company/writing#headings-and-titles).
+
+
 ## Why not use superlatives?
 
 A superlative is an adjective or adverb that expresses the degree of a quality, such as "best," "worst," or "most beautiful."
