@@ -349,13 +349,9 @@ func TestOpenAIReasoningLimitsMerge(t *testing.T) {
 
 	resetCaches(t)
 	var wg sync.WaitGroup
-	for i := 0; i < 50; i++ {
+	for i := range 50 {
 		learned := []openAIReasoningLimits{{noNone: true}, {noMinimal: true}, {noReasoning: true}}[i%3]
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			rememberReasoningLimits("gpt-6", learned)
-		}()
+		wg.Go(func() { rememberReasoningLimits("gpt-6", learned) })
 	}
 	wg.Wait()
 	cached, ok = openAIReasoningSupport.Load("gpt-6")
