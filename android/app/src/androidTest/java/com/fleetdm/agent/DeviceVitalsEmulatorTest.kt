@@ -4,6 +4,7 @@ import android.os.Build
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.work.ListenableWorker
+import androidx.work.WorkManager
 import androidx.work.testing.TestListenableWorkerBuilder
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -29,7 +30,7 @@ class DeviceVitalsEmulatorTest {
     private val context = InstrumentationRegistry.getInstrumentation().targetContext
 
     @Before
-    fun setup() = runBlocking {
+    fun setup() = runBlocking<Unit> {
         val fleetUrl = args.getString("fleetUrl")
         val enrollSecret = args.getString("enrollSecret")
         val hostUuid = args.getString("hostUuid")
@@ -46,6 +47,11 @@ class DeviceVitalsEmulatorTest {
             computerName = "${Build.BRAND} ${Build.MODEL}",
             serverUrl = fleetUrl!!,
         )
+        // The app's own change listeners queued reports at startup, before these credentials existed. Cancel them so
+        // they don't enroll or report alongside this test.
+        val workManager = WorkManager.getInstance(context)
+        workManager.cancelUniqueWork(DeviceVitalsWorker.ON_CHANGE_WORK_NAME).result.get()
+        workManager.cancelUniqueWork(DeviceVitalsWorker.NETWORK_CHANGE_WORK_NAME).result.get()
     }
 
     @Test

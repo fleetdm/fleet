@@ -45,9 +45,18 @@ STARTED_EMULATOR=false
 log() { printf '==> %s\n' "$*" >&2; }
 die() { printf 'error: %s\n' "$*" >&2; exit 1; }
 
+wait_for_device() {
+	# adb root restarts adbd, and the device reads as offline for a moment after wait-for-device returns.
+	adb wait-for-device
+	until [ "$(adb get-state 2>/dev/null)" = "device" ] &&
+		[ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = "1" ]; do
+		sleep 2
+	done
+}
+
 set_roaming() {
 	adb root >/dev/null
-	adb wait-for-device
+	wait_for_device
 	if [ "$1" = "on" ]; then
 		adb shell cmd phone cc set-value -p gsm_roaming_networks_string_array "$HOME_PLMN" >/dev/null
 	else
@@ -112,8 +121,10 @@ create_host() {
 		VALUES ('emulator-$HOST_UUID', 'Android emulator', 'android', 'Android 16', '$HOST_UUID', '$HOST_UUID', NOW(), NOW(), NOW())"
 	# shellcheck disable=SC2086
 	HOST_ID="$(mysql $MYSQL_ARGS -N -B "$MYSQL_DB" -e "SELECT id FROM hosts WHERE uuid = '$HOST_UUID'")"
-	printf 'HOST_ID=%s\nFLEET_URL=%s\nAPI_TOKEN=%s\nSTARTED_EMULATOR=%s\n' "$HOST_ID" "$FLEET_URL" "$API_TOKEN" "$STARTED_EMULATOR" >"$STATE_FILE"
-	chmod 600 "$STATE_FILE"
+	(
+		umask 077
+		printf 'HOST_ID=%s\nFLEET_URL=%s\nAPI_TOKEN=%s\nSTARTED_EMULATOR=%s\n' "$HOST_ID" "$FLEET_URL" "$API_TOKEN" "$STARTED_EMULATOR" >"$STATE_FILE"
+	)
 	log "created Android host $HOST_ID ($HOST_UUID)"
 }
 
