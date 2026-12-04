@@ -17,6 +17,8 @@ PQ_KEX="mlkem768x25519-sha256 sntrup761x25519-sha512 sntrup761x25519-sha512@open
 die() { echo "ERROR: $*" >&2; exit 1; }
 has_pq() { grep -qE 'mlkem768x25519|sntrup761x25519' <<< "$1"; }
 effective_kex() { sshd -T 2>/dev/null | awk '$1 == "kexalgorithms" { print $2 }'; }
+# Removing the drop-in keeps a retry from seeing it and skipping the reload.
+reload_failed() { rm -f "$DROPIN"; die "Couldn't reload $1. Removed $DROPIN so the next run tries again."; }
 
 command -v sshd >/dev/null 2>&1 || { echo "OpenSSH server isn't installed. Nothing to do."; exit 0; }
 command -v ssh >/dev/null 2>&1 || die "ssh client not found, so supported algorithms can't be checked."
@@ -54,9 +56,9 @@ if ! has_pq "$(effective_kex)"; then
 fi
 
 if systemctl is-active --quiet ssh 2>/dev/null; then
-  systemctl reload ssh || die "Couldn't reload ssh. $DROPIN applies the next time sshd restarts."
+  systemctl reload ssh || reload_failed ssh
 elif systemctl is-active --quiet sshd 2>/dev/null; then
-  systemctl reload sshd || die "Couldn't reload sshd. $DROPIN applies the next time sshd restarts."
+  systemctl reload sshd || reload_failed sshd
 else
   echo "sshd isn't running as a systemd service. The change applies the next time it starts."
 fi
