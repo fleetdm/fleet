@@ -10,7 +10,7 @@ import { ITableQueryData } from "components/TableContainer/TableContainer";
 import { IHost } from "interfaces/host";
 import { HOSTS_SEARCH_BOX_PLACEHOLDER } from "utilities/constants";
 
-import { hostMatchesSearch } from "./helpers";
+import { hostSearchMatcher } from "./helpers";
 import { ITargestInputHostTableConfig } from "./TargetsInputHostsTableConfig";
 
 interface ITargetsInputProps {
@@ -80,9 +80,7 @@ const TargetsInput = ({
     () =>
       isSearching
         ? [
-            ...targetedHosts.filter((host) =>
-              hostMatchesSearch(host, searchText)
-            ),
+            ...targetedHosts.filter(hostSearchMatcher(searchText)),
             // The previous results stay while a search loads, and can hold a
             // host selected since.
             ...searchResults.filter((host) => !selectedHostIds.has(host.id)),
