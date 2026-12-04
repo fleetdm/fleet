@@ -1,6 +1,7 @@
 // Package schema holds the reference data the configuration profile generator gives the model: Apple's payload
 // manifests and declarations, Microsoft's Windows CSP nodes and the third-party ADMX templates the generator
-// installs, and Android's management policy.
+// installs, and Android's management policy.  It also holds those ADMX templates themselves, which a generated profile
+// carries to install them.
 //
 // The files are copied from website/profile-generator/schema, where fleetdm.com's generator reads them, and the two
 // copies must stay the same until fleetdm.com uses this package.  Regenerate them with the website's
@@ -12,7 +13,10 @@
 // packages, doesn't carry them (see TestFleetctlLeavesOutSchemas).
 package schema
 
-import _ "embed"
+import (
+	"embed"
+	"io/fs"
+)
 
 //go:embed apple-payload-manifests.json
 var appleMobileconfigPayloads []byte
@@ -29,6 +33,9 @@ var windowsADMXTemplates []byte
 //go:embed android-policy-schema.json
 var androidPolicy []byte
 
+//go:embed admx-templates
+var admxTemplates embed.FS
+
 // AppleMobileconfigPayloads is Apple's .mobileconfig payload manifests, with the keys the generator offers.
 func AppleMobileconfigPayloads() []byte { return appleMobileconfigPayloads }
 
@@ -43,3 +50,6 @@ func WindowsADMXTemplates() []byte { return windowsADMXTemplates }
 
 // AndroidPolicy is Android Management API's policy schema.
 func AndroidPolicy() []byte { return androidPolicy }
+
+// ADMXTemplate is an ADMX template's file, by its path in WindowsADMXTemplates.
+func ADMXTemplate(path string) ([]byte, error) { return fs.ReadFile(admxTemplates, path) }
