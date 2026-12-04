@@ -1,10 +1,10 @@
 # What the post-quantum joint statement means for your devices
 
-*Eight of the biggest names in tech have told every organization to speed up its move off today's encryption. Here's what happened, what it doesn't mean, and the first thing IT can do about it this week.*
+*Nine of the biggest names in tech have told every organization to speed up its move off today's encryption. Here's what happened, what it doesn't mean, and the first thing IT can do about it this week.*
 
 ## Key takeaways
 
-- **This is a coordinated warning, not a panic.** The U.S. government and eight major tech companies agree that migration needs to speed up. They also agree that nothing in use today is broken right now.
+- **This is a coordinated warning, not a panic.** The U.S. government and nine major tech companies agree that migration needs to speed up. They also agree that nothing in use today is broken right now.
 - **AI moved the timeline.** Frontier AI models are now producing new results in the math that encryption depends on, so "wait for a quantum computer" is no longer a safe planning assumption.
 - **Data stolen today can be read later.** Traffic and files encrypted with RSA or elliptic-curve keys can be recorded now and decrypted once the tools exist, so long-lived secrets are already exposed.
 - **The new algorithms need room to change too.** The latest research touched the math behind the new post-quantum standards, which makes hybrid encryption and the ability to swap algorithms as important as the algorithms themselves.
@@ -13,7 +13,7 @@
 
 <a purpose="cta-button" href="https://fleetdm.com/contact">Talk to Fleet about PQC readiness</a>
 
-On December 2, 2026, Amazon, Anthropic, Apple, Cloudflare, Google, Microsoft, OpenAI, and Oracle published a [joint statement](https://www.anthropic.com/news/joint-statement-post-quantum-cryptography). It supports U.S. government guidance to move to the [NIST post-quantum cryptography (PQC) standards](https://csrc.nist.gov/projects/post-quantum-cryptography) and to speed up that migration. Cloudflare's CEO, Matthew Prince, added a blunter note on X: "Do not ignore this. Do not underestimate it."
+On December 2, 2026, Amazon, Anthropic, Apple, Cloudflare, Google, Meta, Microsoft, OpenAI, and Oracle published a [joint statement](https://www.anthropic.com/news/joint-statement-post-quantum-cryptography). It supports U.S. government guidance to move to the [NIST post-quantum cryptography (PQC) standards](https://csrc.nist.gov/projects/post-quantum-cryptography) and to speed up that migration. Cloudflare's CEO, Matthew Prince, added a blunter note on X: "Do not ignore this. Do not underestimate it."
 
 Companies that compete on almost everything rarely sign the same page. So what changed, and what should the people who manage laptops, servers, and phones do about it?
 
@@ -21,7 +21,7 @@ Companies that compete on almost everything rarely sign the same page. So what c
 
 Three things landed in three days.
 
-On November 30, Anthropic published four research papers on lattice cryptography. Unreleased Claude models produced the central results: a theoretical quantum algorithm that improves on known attacks against structured lattices, the math under the new NIST standards ML-KEM and ML-DSA. An independent group of cryptographers reviewed the papers before release. The attack only works at impractically large key sizes and doesn't threaten deployed systems.
+On November 30, Anthropic published [four research papers on lattice cryptography](https://github.com/anthropics/formal-math/tree/main/lattices), with results discovered by an internal research Claude model. The headline result is a quantum algorithm for structured lattices, the math under the new NIST standards ML-KEM and ML-DSA. Its advantage is asymptotic: it would matter if those standards were scaled up in a particular way, but against the standardized parameter sets it needs far more computation than attacks that were already known. Cryptographers who saw the results before release concluded in an [initial assessment](https://cirg.org/statements/1/) that the attack falls far short of compromising the current NIST standards.
 
 On December 2, the Office of the National Cyber Director, NSA, and CISA issued a [joint statement on recent advances in cryptographic capabilities](https://www.cisa.gov/news-events/news/joint-statement-recent-advances-cryptographic-and-cybersecurity-capabilities). It says frontier AI models have started solving math problems that were previously unsolved, and that AI companies have disclosed discoveries affecting some cryptography in use today. It also says these advances "do not present an immediate and widespread threat." It points to Executive Order 14412, signed in June 2026, which speeds up the federal move to post-quantum cryptography.
 
@@ -58,8 +58,8 @@ Much of the post-quantum key exchange work has already shipped in software your 
 
 - **Apple:** In iOS 26, iPadOS 26, macOS Tahoe 26, and visionOS 26, TLS 1.3 connections advertise hybrid X25519MLKEM768 key exchange by default for apps and services that use Apple's networking APIs. It only takes effect when the server supports it too. See Apple's guide to [preparing your network for quantum-secure encryption in TLS](https://support.apple.com/en-us/122756).
 - **OpenSSH:** [OpenSSH 10.0](https://www.openssh.com/txt/release-10.0) made the hybrid `mlkem768x25519-sha256` key exchange the default. Older OpenSSH versions on Linux servers and developer machines won't use it.
-- **OpenSSL:** OpenSSL 3.5 added ML-KEM and ML-DSA and prefers hybrid key exchange groups in TLS by default.
-- **Windows:** Windows 11 and Windows Server 2025 added ML-KEM and ML-DSA to the Windows cryptography APIs.
+- **OpenSSL:** [OpenSSL 3.5](https://openssl-library.org/news/openssl-3.5-notes) added ML-KEM and ML-DSA, and its TLS defaults now prefer hybrid post-quantum key exchange (X25519MLKEM768).
+- **Windows:** Windows 11 (24H2 and 25H2) and Windows Server 2025 added ML-KEM and ML-DSA to the Windows cryptography APIs (CNG) in the [November 2025 update](https://techcommunity.microsoft.com/blog/microsoft-security-blog/-/4469093).
 
 Key exchange is the easier half. Signatures and certificates (device identity, Wi-Fi and VPN authentication, code signing) still mostly use RSA and ECC, and replacing them means reissuing certificates across every device that holds one.
 
@@ -106,4 +106,4 @@ Start with the guide to [inventory quantum-vulnerable cryptography with Fleet](h
 <meta name="authorGitHubUsername" value="kitzy">
 <meta name="category" value="articles">
 <meta name="publishedOn" value="2026-12-04">
-<meta name="description" value="Eight tech companies urge a faster move to post-quantum cryptography. What changed, why AI matters, and where IT should start.">
+<meta name="description" value="Nine tech companies urge a faster move to post-quantum cryptography. What changed, why AI matters, and where IT should start.">
