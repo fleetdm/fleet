@@ -23,6 +23,7 @@ import (
 	apple_mdm "github.com/fleetdm/fleet/v4/server/mdm/apple"
 	"github.com/fleetdm/fleet/v4/server/mdm/apple/mobileconfig"
 	"github.com/fleetdm/fleet/v4/server/mdm/microsoft/syncml"
+	"github.com/fleetdm/fleet/v4/server/mdm/msstore"
 	"github.com/fleetdm/fleet/v4/server/platform/logging"
 	"github.com/fleetdm/fleet/v4/server/ptr"
 	"github.com/ghodss/yaml"
@@ -2636,7 +2637,10 @@ func parsePolicyInstallSoftware(baseDir string, teamName *string, policy *Policy
 	if policy.InstallSoftware.Other.AppStoreID != "" {
 		appOnTeamFound := false
 		for _, app := range appStoreApps {
-			if app.AppStoreID == policy.InstallSoftware.Other.AppStoreID {
+			if app.AppStoreID == policy.InstallSoftware.Other.AppStoreID ||
+				(app.Platform == string(fleet.WindowsPlatform) && strings.EqualFold(app.AppStoreID, policy.InstallSoftware.Other.AppStoreID)) {
+				// Store IDs are uppercased while parsing, so the client's lookup by ID matches.
+				policy.InstallSoftware.Other.AppStoreID = app.AppStoreID
 				appOnTeamFound = true
 				break
 			}
@@ -2760,12 +2764,20 @@ func validateAppStoreApp(item fleet.TeamSpecAppStoreApp, resolveDir string) (fle
 	if item.AppStoreID == "" {
 		return item, errors.New("software app store id required")
 	}
+	if item.Platform == "" && msstore.LooksLikeStoreID(item.AppStoreID) {
+		return item, errors.New(fleet.GitOpsAppStoreAppError(item.AppStoreID, "platform is required for Microsoft Store apps."))
+	}
+	// The Microsoft Store returns uppercase IDs, so match its stored form.
+	if item.Platform == string(fleet.WindowsPlatform) {
+		item.AppStoreID = strings.ToUpper(item.AppStoreID)
+	}
 
 	if len(item.Versions) > 0 {
 		if item.SelfService || len(item.LabelsIncludeAny) > 0 || len(item.LabelsExcludeAny) > 0 || len(item.LabelsIncludeAll) > 0 ||
 			item.Categories != nil || item.Configuration.Path != "" ||
-			item.AutoUpdateEnabled != nil || item.AutoUpdateStartTime != nil || item.AutoUpdateEndTime != nil {
-			return item, fmt.Errorf("Couldn't add software (%q). self_service, labels, categories, configuration, and auto-update settings can be specified only in each version when the app has versions.", item.AppStoreID)
+			item.AutoUpdateEnabled != nil || item.AutoUpdateStartTime != nil || item.AutoUpdateEndTime != nil ||
+			item.InstallScript.Path != "" || item.UninstallScript.Path != "" || item.PreInstallQuery.Path != "" || item.PostInstallScript.Path != "" {
+			return item, fmt.Errorf("Couldn't add software (%q). self_service, labels, categories, configuration, auto-update settings, scripts, and queries can be specified only in each version when the app has versions.", item.AppStoreID)
 		}
 		if len(item.Versions) > fleet.MaxAppStoreAppVersions {
 			return item, fmt.Errorf("Couldn't add software (%q). An app can have at most %d versions.", item.AppStoreID, fleet.MaxAppStoreAppVersions)
@@ -2809,12 +2821,71 @@ func validateAppStoreApp(item fleet.TeamSpecAppStoreApp, resolveDir string) (fle
 		}
 	}
 
+	if item.Platform == string(fleet.WindowsPlatform) {
+		if item.Location != "" {
+			return item, errors.New(fleet.GitOpsAppStoreAppError(item.AppStoreID, "location isn't supported for Microsoft Store apps."))
+		}
+		for _, version := range item.ListVersions() {
+			if version.Configuration.Path != "" {
+				return item, errors.New(fleet.GitOpsAppStoreAppError(item.AppStoreID, "Microsoft Store apps don't support configurations."))
+			}
+		}
+	}
+
 	// Validate display_name length (matches database VARCHAR(255))
 	if utf8.RuneCountInString(item.DisplayName) > 255 {
 		return item, fmt.Errorf("app_store_id %q display_name is too long (max 255 characters)", item.AppStoreID)
 	}
 
 	return item.ResolvePaths(resolveDir), nil
+}
+
+func validateAppStoreAppScripts(result *GitOps, item fleet.TeamSpecAppStoreApp) []error {
+	platform := fleet.InstallableDevicePlatform(item.Platform)
+	if platform == "" {
+		platform = fleet.MacOSPlatform
+	}
+	var errs []error
+	for _, version := range item.ListVersions() {
+		for _, asset := range []struct {
+			field string
+			path  string
+		}{
+			{"install_script", version.InstallScript.Path},
+			{"uninstall_script", version.UninstallScript.Path},
+			{"pre_install_query", version.PreInstallQuery.Path},
+			{"post_install_script", version.PostInstallScript.Path},
+		} {
+			if asset.path == "" {
+				continue
+			}
+			switch platform {
+			case fleet.WindowsPlatform:
+			case fleet.MacOSPlatform, fleet.IOSPlatform, fleet.IPadOSPlatform, fleet.AndroidPlatform:
+				errs = append(errs, errors.New(fleet.GitOpsAppStoreAppError(item.AppStoreID,
+					fleet.AppStoreAppScriptFieldUnsupportedMessage(asset.field, platform, true))))
+				continue
+			default:
+				// The batch rejects unknown platforms.
+				continue
+			}
+			content, err := os.ReadFile(asset.path)
+			if err != nil {
+				errs = append(errs, errors.New(fleet.GitOpsAppStoreAppError(item.AppStoreID,
+					fmt.Sprintf("Unable to read %s file %s.", asset.field, asset.path))))
+				continue
+			}
+			// Like packages, only scripts are scanned for secrets.
+			if asset.field == "pre_install_query" {
+				continue
+			}
+			if err := LookupEnvSecrets(string(content), result.FleetSecrets); err != nil {
+				errs = append(errs, errors.New(fleet.GitOpsAppStoreAppError(item.AppStoreID,
+					fmt.Sprintf("failed to lookup environment secrets for %s: %v", asset.path, err))))
+			}
+		}
+	}
+	return errs
 }
 
 // validateFleetMaintainedApp validates a single fleet_maintained_apps entry and
@@ -2949,6 +3020,10 @@ func parseSoftware(top map[string]json.RawMessage, result *GitOps, baseDir strin
 				multiError = multierror.Append(multiError, err)
 				continue
 			}
+			if errs := validateAppStoreAppScripts(result, resolved); len(errs) > 0 {
+				multiError = multierror.Append(multiError, errs...)
+				continue
+			}
 			result.Software.AppStoreApps = append(result.Software.AppStoreApps, &resolved)
 			continue
 		}
@@ -2981,6 +3056,10 @@ func parseSoftware(top map[string]json.RawMessage, result *GitOps, baseDir strin
 			resolved, err := validateAppStoreApp(pa.TeamSpecAppStoreApp, filepath.Dir(*item.Path))
 			if err != nil {
 				multiError = multierror.Append(multiError, err)
+				continue
+			}
+			if errs := validateAppStoreAppScripts(result, resolved); len(errs) > 0 {
+				multiError = multierror.Append(multiError, errs...)
 				continue
 			}
 			result.Software.AppStoreApps = append(result.Software.AppStoreApps, &resolved)

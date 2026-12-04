@@ -1125,6 +1125,9 @@ func (c *Client) ApplyGroup(
 					if appConfig != nil {
 						payload.Configuration = appConfig
 					}
+					if err := setAppStoreAppScripts(&payload, version); err != nil {
+						return nil, nil, nil, nil, err
+					}
 					appPayloads = append(appPayloads, payload)
 				}
 
@@ -1456,6 +1459,115 @@ func validateTeamOrNoTeamMacOSSetupSoftware(teamName string, macOSSetupSoftware 
 	return nil
 }
 
+type softwareScriptContents struct {
+	installScript     []byte
+	uninstallScript   []byte
+	postInstallScript []byte
+	preInstallQuery   string
+}
+
+func readSoftwareScriptFiles(softwareID, installPath, uninstallPath, preInstallQueryPath, postInstallPath string) (softwareScriptContents, error) {
+	var out softwareScriptContents
+	var err error
+
+	if preInstallQueryPath != "" {
+		queryFile := preInstallQueryPath
+		rawSpec, err := os.ReadFile(queryFile)
+		if err != nil {
+			return out, fmt.Errorf("Couldn't edit software (%s). Unable to read pre-install query file %s: %w", softwareID, queryFile, err)
+		}
+
+		rawSpecExpanded, err := spec.ExpandEnvBytes(rawSpec)
+		if err != nil {
+			return out, fmt.Errorf("Couldn't edit software (%s). Unable to expand environment variable in YAML file %s: %w", softwareID, queryFile, err)
+		}
+
+		var top any
+
+		if err := yaml.Unmarshal(rawSpecExpanded, &top); err != nil {
+			return out, fmt.Errorf("Couldn't edit software (%s). Unable to parse pre-install query YAML file %s: %w", softwareID, queryFile, err)
+		}
+
+		if _, ok := top.(map[any]any); ok {
+			// Old apply format
+			group, err := spec.GroupFromBytes(rawSpecExpanded)
+			if err != nil {
+				return out, fmt.Errorf("Couldn't edit software (%s). Unable to parse pre-install apply format query YAML file %s: %w", softwareID, queryFile, err)
+			}
+
+			if len(group.Queries) > 1 {
+				return out, fmt.Errorf("Couldn't edit software (%s). Pre-install query YAML file %s should have only one query.", softwareID, queryFile)
+			}
+
+			if len(group.Queries) == 0 {
+				return out, fmt.Errorf("Couldn't edit software (%s). Pre-install query YAML file %s doesn't have a query defined.", softwareID, queryFile)
+			}
+
+			out.preInstallQuery = group.Queries[0].Query
+		} else {
+			// Gitops format
+			var querySpecs []fleet.QuerySpec
+			if err := yaml.Unmarshal(rawSpecExpanded, &querySpecs); err != nil {
+				return out, fmt.Errorf("Couldn't edit software (%s). Unable to parse pre-install query YAML file %s: %w", softwareID, queryFile, err)
+			}
+
+			if len(querySpecs) > 1 {
+				return out, fmt.Errorf("Couldn't edit software (%s). Pre-install query YAML file %s should have only one query.", softwareID, queryFile)
+			}
+
+			if len(querySpecs) == 0 {
+				return out, fmt.Errorf("Couldn't edit software (%s). Pre-install query YAML file %s doesn't have a query defined.", softwareID, queryFile)
+			}
+
+			out.preInstallQuery = querySpecs[0].Query
+		}
+	}
+
+	if installPath != "" {
+		out.installScript, err = os.ReadFile(installPath)
+		if err != nil {
+			return out, fmt.Errorf("Couldn't edit software (%s). Unable to read install script file %s: %w", softwareID, installPath, err)
+		}
+	}
+
+	if postInstallPath != "" {
+		out.postInstallScript, err = os.ReadFile(postInstallPath)
+		if err != nil {
+			return out, fmt.Errorf("Couldn't edit software (%s). Unable to read post-install script file %s: %w", softwareID, postInstallPath, err)
+		}
+	}
+
+	if uninstallPath != "" {
+		out.uninstallScript, err = os.ReadFile(uninstallPath)
+		if err != nil {
+			return out, fmt.Errorf("Couldn't edit software (%s). Unable to read uninstall script file %s: %w", softwareID, uninstallPath, err)
+		}
+	}
+
+	return out, nil
+}
+
+func setAppStoreAppScripts(payload *fleet.VPPBatchPayload, version fleet.TeamSpecAppStoreAppVersion) error {
+	scripts, err := readSoftwareScriptFiles(payload.AppStoreID, version.InstallScript.Path, version.UninstallScript.Path,
+		version.PreInstallQuery.Path, version.PostInstallScript.Path)
+	if err != nil {
+		return err
+	}
+	if version.InstallScript.Path != "" {
+		payload.InstallScript = new(string(scripts.installScript))
+	}
+	if version.UninstallScript.Path != "" {
+		payload.UninstallScript = new(string(scripts.uninstallScript))
+	}
+	if version.PreInstallQuery.Path != "" {
+		payload.PreInstallQuery = new(scripts.preInstallQuery)
+	}
+	if version.PostInstallScript.Path != "" {
+		payload.PostInstallScript = new(string(scripts.postInstallScript))
+	}
+	return nil
+}
+
 func buildSoftwarePackagesPayload(specs []fleet.SoftwarePackageSpec, installDuringSetupKeys map[fleet.MacOSSetupSoftware]struct{}) ([]fleet.SoftwareInstallerPayload, error) {
 	softwarePayloads := make([]fleet.SoftwareInstallerPayload, len(specs))
 	for i, si := range specs {
@@ -1463,93 +1575,15 @@ func buildSoftwarePackagesPayload(specs []fleet.SoftwarePackageSpec, installDuri
 			return nil, errors.New("Couldn't edit software. The 'always_download' option cannot be used with 'hash_sha256'.")
 		}
 
-		var qc string
-		var err error
-
-		if si.PreInstallQuery.Path != "" {
-			queryFile := si.PreInstallQuery.Path
-			rawSpec, err := os.ReadFile(queryFile)
-			if err != nil {
-				return nil, fmt.Errorf("reading pre-install query: %w", err)
-			}
-
-			rawSpecExpanded, err := spec.ExpandEnvBytes(rawSpec)
-			if err != nil {
-				return nil, fmt.Errorf("Couldn't exit software (%s). Unable to expand environment variable in YAML file %s: %w", si.URL, queryFile, err)
-			}
-
-			var top any
-
-			if err := yaml.Unmarshal(rawSpecExpanded, &top); err != nil {
-				return nil, fmt.Errorf("Couldn't exit software (%s). Unable to expand environment variable in YAML file %s: %w", si.URL, queryFile, err)
-			}
-
-			if _, ok := top.(map[any]any); ok {
-				// Old apply format
-				group, err := spec.GroupFromBytes(rawSpecExpanded)
-				if err != nil {
-					return nil, fmt.Errorf("Couldn't edit software (%s). Unable to parse pre-install apply format query YAML file %s: %w", si.URL, queryFile, err)
-				}
-
-				if len(group.Queries) > 1 {
-					return nil, fmt.Errorf("Couldn't edit software (%s). Pre-install query YAML file %s should have only one query.", si.URL, queryFile)
-				}
-
-				if len(group.Queries) == 0 {
-					return nil, fmt.Errorf("Couldn't edit software (%s). Pre-install query YAML file %s doesn't have a query defined.", si.URL, queryFile)
-				}
-
-				qc = group.Queries[0].Query
-			} else {
-				// Gitops format
-				var querySpecs []fleet.QuerySpec
-				if err := yaml.Unmarshal(rawSpecExpanded, &querySpecs); err != nil {
-					return nil, fmt.Errorf("Couldn't edit software (%s). Unable to parse pre-install query YAML file %s: %w", si.URL, queryFile, err)
-				}
-
-				if len(querySpecs) > 1 {
-					return nil, fmt.Errorf("Couldn't edit software (%s). Pre-install query YAML file %s should have only one query.", si.URL, queryFile)
-				}
-
-				if len(querySpecs) == 0 {
-					return nil, fmt.Errorf("Couldn't edit software (%s). Pre-install query YAML file %s doesn't have a query defined.", si.URL, queryFile)
-				}
-
-				qc = querySpecs[0].Query
-			}
+		scripts, err := readSoftwareScriptFiles(si.URL, si.InstallScript.Path, si.UninstallScript.Path, si.PreInstallQuery.Path, si.PostInstallScript.Path)
+		if err != nil {
+			return nil, err
 		}
+		qc, ic, pc, us := scripts.preInstallQuery, scripts.installScript, scripts.postInstallScript, scripts.uninstallScript
 
 		iconHash, err := getIconHashIfValid(si.Icon.Path)
 		if err != nil {
 			return nil, fmt.Errorf("Couldn't edit software (%s). Invalid icon file %s: %w", si.URL, si.Icon.Path, err)
-		}
-
-		var ic []byte
-		if si.InstallScript.Path != "" {
-			installScriptFile := si.InstallScript.Path
-			ic, err = os.ReadFile(installScriptFile)
-			if err != nil {
-				return nil, fmt.Errorf("Couldn't edit software (%s). Unable to read install script file %s: %w", si.URL, si.InstallScript.Path, err)
-			}
-		}
-
-		var pc []byte
-		if si.PostInstallScript.Path != "" {
-			postInstallScriptFile := si.PostInstallScript.Path
-			pc, err = os.ReadFile(postInstallScriptFile)
-			if err != nil {
-				return nil, fmt.Errorf("Couldn't edit software (%s). Unable to read post-install script file %s: %w", si.URL, si.PostInstallScript.Path, err)
-			}
-		}
-
-		var us []byte
-		if si.UninstallScript.Path != "" {
-			uninstallScriptFile := si.UninstallScript.Path
-			us, err = os.ReadFile(uninstallScriptFile)
-			if err != nil {
-				return nil, fmt.Errorf("Couldn't edit software (%s). Unable to read uninstall script file %s: %w", si.URL,
-					si.UninstallScript.Path, err)
-			}
 		}
 
 		var installDuringSetup *bool
@@ -1668,6 +1702,9 @@ func getIconHashIfValid(path string) (string, error) {
 func getAppStoreAppConfig(platform, path string) (json.RawMessage, error) {
 	if path == "" {
 		return nil, nil
+	}
+	if platform == string(fleet.WindowsPlatform) {
+		return nil, errors.New("Microsoft Store apps don't support configurations.")
 	}
 
 	contents, err := os.ReadFile(path)
@@ -3646,6 +3683,9 @@ func (c *Client) doGitOpsNoTeamSetupAndSoftware(
 				if appConfig != nil {
 					payload.Configuration = appConfig
 				}
+				if err := setAppStoreAppScripts(&payload, version); err != nil {
+					return nil, nil, err
+				}
 				appsPayload = append(appsPayload, payload)
 			}
 		}
@@ -4068,8 +4108,8 @@ func (c *Client) doGitOpsPolicies(config *spec.GitOps, teamSoftwareInstallers []
 			}
 		}
 		for _, vppApp := range teamVPPApps {
-			if vppApp.Platform != fleet.MacOSPlatform {
-				continue // ignore iPad/iPhone VPP apps as they aren't relevant for policies
+			if vppApp.Platform != fleet.MacOSPlatform && vppApp.Platform != fleet.WindowsPlatform {
+				continue // ignore mobile apps as they aren't relevant for policies
 			}
 			if vppApp.TitleID == nil {
 				// Should not happen, but to not panic we just log a warning.

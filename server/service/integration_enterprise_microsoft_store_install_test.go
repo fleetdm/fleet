@@ -1126,8 +1126,4 @@ func (s *integrationEnterpriseTestSuite) TestMicrosoftStoreInstallGuardsRemoved(
 			"automation_type": fleet.PolicyAutomationSoftware, "software_title_id": env.added.TitleID}, http.StatusOK)
 
 	s.Do("POST", s.msiInstallPath(h, env.added.TitleID), &installSoftwareRequest{}, http.StatusAccepted)
-
-	// GitOps batch still rejects a windows entry.
-	s.Do("POST", "/api/latest/fleet/software/app_store_apps/batch",
-		map[string]any{"fleet_name": env.fleetA.Name, "app_store_apps": []map[string]any{{"app_store_id": msChatGPTID, "platform": "windows"}}}, http.StatusUnprocessableEntity)
 }

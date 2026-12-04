@@ -817,3 +817,30 @@ func (e *NotAllowedByDefaultDeprecationError) Error() string {
 func (e *NotAllowedByDefaultDeprecationError) StatusCode() int { return http.StatusGone }
 
 func (e *NotAllowedByDefaultDeprecationError) IsClientError() bool { return true }
+
+// GitOpsAppStoreAppError names the app in a GitOps App Store app error. msg is a sentence without a "Couldn't add."
+// or "Couldn't apply." prefix.
+func GitOpsAppStoreAppError(appStoreID, msg string) string {
+	return fmt.Sprintf("Couldn't apply (app_store_id %q). %s", appStoreID, msg)
+}
+
+// AppStoreAppScriptFieldUnsupportedMessage is the sentence, without a prefix, for a Microsoft Store script or query
+// field set on another App Store app platform. gitOps names the YAML keys in the macOS advice.
+func AppStoreAppScriptFieldUnsupportedMessage(field string, platform InstallableDevicePlatform, gitOps bool) string {
+	if platform == MacOSPlatform {
+		alternatives := "a custom package or Fleet-maintained app"
+		if gitOps {
+			alternatives = "a custom package (packages) or Fleet-maintained app (fleet_maintained_apps)"
+		}
+		return fmt.Sprintf("%s isn't supported for macOS App Store apps. To customize how a macOS app installs and uninstalls, add it as %s instead.", field, alternatives)
+	}
+	platformName := platform.DisplayName()
+	if platform == AndroidPlatform {
+		platformName = "Android"
+	}
+	reason := "scripts aren't supported on mobile"
+	if field == "pre_install_query" {
+		reason = "queries aren't supported on mobile"
+	}
+	return fmt.Sprintf("%s isn't supported for %s apps, because %s.", field, platformName, reason)
+}

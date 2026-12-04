@@ -1,0 +1,1 @@
+pilot install $MICROSOFT_STORE_ID
