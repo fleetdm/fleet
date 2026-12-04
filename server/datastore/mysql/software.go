@@ -1163,6 +1163,9 @@ func (ds *Datastore) getIncomingSoftwareChecksumsToExistingTitles(
 					if bundleKeyedFallback && !canMatchBundleKeyedNameFallback(sw, titleSummary) {
 						continue
 					}
+					if !upgradeCodesCompatibleForNameMatch(sw.UpgradeCode, titleSummary.UpgradeCode) {
+						continue
+					}
 					priority := combineOptionalMatchPriority(
 						optionalIdentifierMatchPriority(sw.UpgradeCode, titleSummary.UpgradeCode),
 						optionalIdentifierMatchPriority(sw.ApplicationID, titleSummary.ApplicationID),
@@ -1742,6 +1745,16 @@ func optionalIdentifierMatchPriority(a, b *string) int {
 	return 1
 }
 
+// upgradeCodesCompatibleForNameMatch prevents a normalized name from linking two Windows
+// titles that already have different non-empty upgrade codes. Empty or missing codes remain
+// compatible so legacy titles can still be upgraded when Windows inventory starts reporting one.
+func upgradeCodesCompatibleForNameMatch(incoming, existing *string) bool {
+	if incoming == nil || *incoming == "" || existing == nil || *existing == "" {
+		return true
+	}
+	return normalizeForCollation(*incoming) == normalizeForCollation(*existing)
+}
+
 // combineOptionalMatchPriority merges independent identifier priorities (upgrade_code and
 // application_id): any conflict (0) rejects the match, an exact identifier match (3) takes
 // top precedence unless the other identifier fell back (1 vs empty), and two empty pairs stay 2.
@@ -1792,6 +1805,9 @@ func recoveredTitleMatchPriority(title fleet.SoftwareTitle, summary fleet.Softwa
 		summaryBundleID = *summary.BundleIdentifier
 	}
 	if normalizeForCollation(titleBundleID) != normalizeForCollation(summaryBundleID) {
+		return 0
+	}
+	if !upgradeCodesCompatibleForNameMatch(title.UpgradeCode, summary.UpgradeCode) {
 		return 0
 	}
 
