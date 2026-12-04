@@ -43,6 +43,7 @@ func isWindowsHostConnectedToFleetMDM(ctx context.Context, q sqlx.QueryerContext
 	    JOIN hosts h ON h.uuid = mwe.host_uuid
 	    JOIN host_mdm hm ON hm.host_id = h.id
 	  WHERE h.id = %d
+	    AND h.uuid != ''
 	    AND mwe.device_state = '`+microsoft_mdm.MDMDeviceStateEnrolled+`'
 	    AND hm.enrolled = 1
 	    AND `+hostIsWindowsMDMOwner+` LIMIT 1
@@ -426,7 +427,7 @@ func (ds *Datastore) WindowsHostLiteByUUID(ctx context.Context, hostUUID string)
 
 // MDMWindowsSaveUnlinkedEnrollmentHardwareSerial stores the SMBIOS serial reported over OMA-DM (DevDetail) on the most
 // recent still-unlinked (host_uuid = "") enrollment row for the device. Written when the DevDetail linking path gets a
-// serial but no matching hosts row exists yet, so the orbit enrollment path can reverse-link by serial later.
+// serial but no matching hosts row exists yet, so a one-time enroll secret minted for the enrollment captures it.
 func (ds *Datastore) MDMWindowsSaveUnlinkedEnrollmentHardwareSerial(ctx context.Context, mdmDeviceID string, hardwareSerial string) error {
 	if _, err := ds.writer(ctx).ExecContext(ctx,
 		`UPDATE mdm_windows_enrollments SET hardware_serial = ?
@@ -507,59 +508,28 @@ func (ds *Datastore) MDMWindowsEnrollSecretPolicySentSinceDelete(ctx context.Con
 	return sent, nil
 }
 
-// MDMWindowsGetUnlinkedEnrolledDeviceWithHardwareSerial returns the unlinked (host_uuid = "") Windows MDM enrollment whose
-// device-reported SMBIOS serial matches. If more than one unlinked enrollment shares the serial the caller cannot pick
-// safely, so we return NotFound rather than guess, matching WindowsHostLiteByHardwareSerial.
-func (ds *Datastore) MDMWindowsGetUnlinkedEnrolledDeviceWithHardwareSerial(ctx context.Context, hardwareSerial string) (*fleet.MDMWindowsEnrolledDevice, error) {
-	return ds.getUnlinkedWindowsEnrolledDeviceBy(ctx, "hardware_serial", hardwareSerial)
-}
-
-// MDMWindowsGetUnlinkedEnrolledDeviceWithZTDRegistrationID is MDMWindowsGetUnlinkedEnrolledDeviceWithHardwareSerial keyed on
-// the Autopilot device ID the device supplied at enrollment.
-func (ds *Datastore) MDMWindowsGetUnlinkedEnrolledDeviceWithZTDRegistrationID(ctx context.Context, ztdRegistrationID string) (*fleet.MDMWindowsEnrolledDevice, error) {
-	return ds.getUnlinkedWindowsEnrolledDeviceBy(ctx, "ztd_registration_id", ztdRegistrationID)
-}
-
-// getUnlinkedWindowsEnrolledDeviceBy looks up the single unlinked enrollment whose column equals value. column is always a
-// constant from the callers above, and each is indexed.
-func (ds *Datastore) getUnlinkedWindowsEnrolledDeviceBy(ctx context.Context, column, value string) (*fleet.MDMWindowsEnrolledDevice, error) {
-	if value == "" {
-		return nil, ctxerr.Wrap(ctx, notFound("MDMWindowsEnrolledDevice").WithMessage("empty "+column))
+// MDMWindowsGetCommandAttempts implements fleet.Datastore. It reads the results too, because answered commands leave the queue after
+// an hour.
+func (ds *Datastore) MDMWindowsGetCommandAttempts(ctx context.Context, enrollmentID uint, targetLocURI string) (*fleet.MDMWindowsCommandAttempts, error) {
+	var attempts fleet.MDMWindowsCommandAttempts
+	if err := sqlx.GetContext(ctx, ds.reader(ctx), &attempts, `
+		SELECT
+			COUNT(DISTINCT c.command_uuid) AS attempts,
+			COALESCE(MAX(ec.pending), FALSE) AS has_pending,
+			MAX(GREATEST(c.created_at, COALESCE(r.created_at, c.created_at))) AS last_attempt_at,
+			COALESCE(SUBSTRING_INDEX(GROUP_CONCAT(r.status_code ORDER BY c.id DESC), ',', 1), '') AS last_status
+		FROM (
+			SELECT command_uuid, acked_at IS NULL AS pending FROM windows_mdm_command_queue WHERE enrollment_id = ?
+			UNION
+			SELECT command_uuid, FALSE AS pending FROM windows_mdm_command_results WHERE enrollment_id = ?
+		) ec
+		JOIN windows_mdm_commands c ON c.command_uuid = ec.command_uuid
+		LEFT JOIN windows_mdm_command_results r ON r.enrollment_id = ? AND r.command_uuid = ec.command_uuid
+		WHERE c.target_loc_uri = ?`,
+		enrollmentID, enrollmentID, enrollmentID, targetLocURI); err != nil {
+		return nil, ctxerr.Wrap(ctx, err, "get windows mdm command attempts")
 	}
-	stmt := `SELECT
-		id,
-		mdm_device_id,
-		mdm_hardware_id,
-		device_state,
-		device_type,
-		device_name,
-		enroll_type,
-		enroll_user_id,
-		enroll_proto_version,
-		enroll_client_version,
-		not_in_oobe,
-		awaiting_configuration,
-		awaiting_configuration_at,
-		credentials_hash,
-		credentials_acknowledged,
-		hardware_serial,
-		ztd_registration_id,
-		enrolled_activity_at,
-		created_at,
-		updated_at,
-		host_uuid
-		FROM mdm_windows_enrollments
-		WHERE ` + column + ` = ? AND host_uuid = ''
-		LIMIT 2`
-
-	var devices []fleet.MDMWindowsEnrolledDevice
-	if err := sqlx.SelectContext(ctx, ds.reader(ctx), &devices, stmt, value); err != nil {
-		return nil, ctxerr.Wrap(ctx, err, "get unlinked windows enrolled device by "+column)
-	}
-	if len(devices) != 1 {
-		return nil, ctxerr.Wrap(ctx, notFound("MDMWindowsEnrolledDevice").WithMessage(value))
-	}
-	return &devices[0], nil
+	return &attempts, nil
 }
 
 // MDMWindowsConflictingEnrollmentHardwareID reports whether hostUUID is already claimed by an enrollment belonging to
@@ -1354,6 +1324,7 @@ func (ds *Datastore) mdmWindowsInsertCommandForEnrollmentIDsDB(ctx context.Conte
 // getEnrollmentIDsByHostUUIDDB fetches enrollment IDs for a list of host UUIDs
 // using an indexed batch query. Returns the most recent enrollment per host.
 func (ds *Datastore) getEnrollmentIDsByHostUUIDDB(ctx context.Context, tx sqlx.ExtContext, hostUUIDs []string) ([]uint, error) {
+	hostUUIDs = withoutEmptyWindowsMDMIdentifiers(hostUUIDs)
 	var allIDs []uint
 	err := common_mysql.BatchProcessSimple(hostUUIDs, windowsMDMCommandQueueBatchSize, func(batch []string) error {
 		stmt, args, err := sqlx.In(
@@ -1373,6 +1344,15 @@ func (ds *Datastore) getEnrollmentIDsByHostUUIDDB(ctx context.Context, tx sqlx.E
 	return allIDs, err
 }
 
+// withoutEmptyWindowsMDMIdentifiers drops blank host UUIDs and device IDs: an unlinked enrollment has an empty host_uuid, so a blank
+// identifier would resolve to another device's enrollment.
+func withoutEmptyWindowsMDMIdentifiers(ids []string) []string {
+	if !slices.ContainsFunc(ids, isBlankHostUUID) {
+		return ids
+	}
+	return slices.DeleteFunc(slices.Clone(ids), isBlankHostUUID)
+}
+
 // getEnrollmentIDsByHostUUIDOrDeviceIDDB resolves each host UUID or MDM device ID to its latest enrollment (by created_at, then id),
 // skipping identifiers that match no enrollment. The result follows the order of the input.
 func (ds *Datastore) getEnrollmentIDsByHostUUIDOrDeviceIDDB(ctx context.Context, tx sqlx.ExtContext, hostUUIDsOrDeviceIDs []string) ([]uint, error) {
@@ -1383,6 +1363,7 @@ func (ds *Datastore) getEnrollmentIDsByHostUUIDOrDeviceIDDB(ctx context.Context,
 		CreatedAt   time.Time `db:"created_at"`
 	}
 
+	hostUUIDsOrDeviceIDs = withoutEmptyWindowsMDMIdentifiers(hostUUIDsOrDeviceIDs)
 	allIDs := make([]uint, 0, len(hostUUIDsOrDeviceIDs))
 	err := common_mysql.BatchProcessSimple(hostUUIDsOrDeviceIDs, windowsMDMCommandQueueBatchSize, func(batch []string) error {
 		stmt, args, err := sqlx.In(
@@ -1639,18 +1620,8 @@ func (ds *Datastore) MDMWindowsSaveResponse(ctx context.Context, enrolledDevice 
 				statusCode = *status.Data
 				// A SCEP status probe isn't a profile command; its answer is applied below.
 				if status.Cmd != nil && !isSCEPStatusProbe {
-					// The raw MDM command may contain a $FLEET_SECRET_XXX, which should never be exposed or stored unencrypted.
-					// Note: As of 2024/12/17, on <Add>, <Replace>, and <Exec> commands are exposed to Windows MDM users, so we should not see any secrets in <Atomic> commands. This code is here for future-proofing.
-					rawCommandStr := string(cmd.RawCommand)
-					rawCommandWithSecret, err := ds.ExpandEmbeddedSecrets(ctx, rawCommandStr)
-					if err != nil {
-						// This error should never happen since we validate the presence of needed secrets on profile upload.
-						return ctxerr.Wrap(ctx, err, "expanding embedded secrets")
-					}
-					// Secret may be found in the command, so we make a new struct with the expanded secret.
-					cmdWithSecret := cmd
-					cmdWithSecret.RawCommand = []byte(rawCommandWithSecret)
-					pp, err := fleet.BuildMDMWindowsProfilePayloadFromMDMResponse(cmdWithSecret, enrichedSyncML.CmdRefUUIDToStatus,
+					// Use the command as stored, custom variables unexpanded: the payload's detail quotes it.
+					pp, err := fleet.BuildMDMWindowsProfilePayloadFromMDMResponse(cmd, enrichedSyncML.CmdRefUUIDToStatus,
 						enrolledDevice.HostUUID, cmdOperationTypes[cmd.CommandUUID] == fleet.MDMOperationTypeRemove)
 					if err != nil {
 						return ctxerr.Wrap(ctx, err, "building profile payload from MDM response")
@@ -4312,6 +4283,7 @@ var windowsRemoteWipeLocURIPattern = "%" + strings.TrimPrefix(syncml.FleetRemote
 // windowsHostsWithPendingRemoteWipeDB returns which of the hosts have a RemoteWipe command their device hasn't acknowledged.
 func windowsHostsWithPendingRemoteWipeDB(ctx context.Context, q sqlx.QueryerContext, hostUUIDs []string) (map[string]struct{}, error) {
 	pending := make(map[string]struct{})
+	hostUUIDs = withoutEmptyWindowsMDMIdentifiers(hostUUIDs)
 	if len(hostUUIDs) == 0 {
 		return pending, nil
 	}

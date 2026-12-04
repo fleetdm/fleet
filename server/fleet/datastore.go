@@ -237,9 +237,6 @@ type Datastore interface {
 	// If a host is already not a member of a label then such label will be ignored.
 	RemoveLabelsFromHost(ctx context.Context, hostID uint, labelIDs []uint) error
 
-	// UpdateLabelMembershipByHostIDs updates the label membership for the given label with host
-	// IDs, applied in batches, then returns the updated label
-	UpdateLabelMembershipByHostIDs(ctx context.Context, label Label, hostIds []uint, teamFilter TeamFilter) (*Label, []uint, error)
 	// UpdateLabelMembershipByHostCriteria updates the label membership for the given label.
 	// It returns the IDs of hosts whose membership actually changed (added or
 	// removed), computed inside the update transaction, so callers (the
@@ -251,6 +248,9 @@ type Datastore interface {
 	UpdateLabelMembershipByHostCriteria(ctx context.Context, hvl HostVitalsLabel) (*Label, []uint, error)
 
 	NewLabel(ctx context.Context, label *Label, opts ...OptionalArg) (*Label, error)
+	// NewManualLabel creates a manual label with the given hosts as members, or fails without creating the label.
+	// It returns the label and the host IDs of its members.
+	NewManualLabel(ctx context.Context, label *Label, hostIDs []uint, teamFilter TeamFilter) (*Label, []uint, error)
 	// SaveLabel updates the label and returns the label and an array of host IDs
 	// members of this label, or an error. When hostIDs is non-nil, the label's
 	// manual membership is replaced with exactly those hosts.
@@ -2777,16 +2777,8 @@ type Datastore interface {
 	WindowsHostLiteByUUID(ctx context.Context, hostUUID string) (*HostLite, error)
 
 	// MDMWindowsSaveUnlinkedEnrollmentHardwareSerial stores the SMBIOS serial reported over OMA-DM (DevDetail) on a still-unlinked
-	// Windows MDM enrollment, so the orbit enrollment path can reverse-link the enrollment once the host record exists.
+	// Windows MDM enrollment, so a one-time enroll secret minted for the enrollment captures it.
 	MDMWindowsSaveUnlinkedEnrollmentHardwareSerial(ctx context.Context, mdmDeviceID string, hardwareSerial string) error
-
-	// MDMWindowsGetUnlinkedEnrolledDeviceWithHardwareSerial returns the most recent unlinked (host_uuid = "") Windows
-	// MDM enrollment whose device-reported SMBIOS serial matches. Returns a NotFound error when there is none.
-	MDMWindowsGetUnlinkedEnrolledDeviceWithHardwareSerial(ctx context.Context, hardwareSerial string) (*MDMWindowsEnrolledDevice, error)
-
-	// MDMWindowsGetUnlinkedEnrolledDeviceWithZTDRegistrationID returns the unlinked Windows MDM enrollment
-	// whose Autopilot device ID (ZTDID) matches. Returns a NotFound error when there is none.
-	MDMWindowsGetUnlinkedEnrolledDeviceWithZTDRegistrationID(ctx context.Context, ztdRegistrationID string) (*MDMWindowsEnrolledDevice, error)
 
 	// MDMWindowsConflictingEnrollmentHardwareID returns the mdm_hardware_id of an enrollment already linked to hostUUID
 	// that belongs to hardware other than mdmHardwareID, or "" when the host is unclaimed or claimed by this same
@@ -4135,6 +4127,9 @@ type Datastore interface {
 	// device, and is newer than the enrollment's last command targeting policyLocURI.
 	MDMWindowsEnrollSecretPolicySentSinceDelete(ctx context.Context, enrollmentID uint, installLocURI, policyLocURI string) (bool, error)
 
+	// MDMWindowsGetCommandAttempts summarizes the commands targeting targetLocURI, pending or answered, of the Windows MDM enrollment.
+	MDMWindowsGetCommandAttempts(ctx context.Context, enrollmentID uint, targetLocURI string) (*MDMWindowsCommandAttempts, error)
+
 	// /////////////////////////////////////////////////////////////////////////////
 	// Custom host vitals
 	CreateCustomHostVital(ctx context.Context, name string) (CustomHostVital, error)
@@ -4299,7 +4294,7 @@ type Datastore interface {
 	// Emails and groups are NOT populated in this method.
 	ScimUserByUserNameOrEmail(ctx context.Context, userName string, email string) (*ScimUser, error)
 	// ScimUserByHostID retrieves a SCIM user associated with a host ID
-	ScimUserByHostID(ctx context.Context, hostID uint) (*ScimUser, error)
+	ScimUserByHostID(ctx context.Context, hostID uint) (*HostScimUser, error)
 	// ExistingScimUserIDs returns the subset of the provided SCIM user IDs that exist.
 	ExistingScimUserIDs(ctx context.Context, ids []uint) (map[uint]struct{}, error)
 	// ExistingScimGroupIDs returns the subset of the provided SCIM group IDs that exist.

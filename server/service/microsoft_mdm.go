@@ -1633,6 +1633,45 @@ func (svc *Service) generateWindowsEUAToken(ctx context.Context, deviceID string
 	return token
 }
 
+const (
+	// fleetdInstallRetryBaseDelay leaves time for a typical install and for fleetd to enroll. It is short because a user may be
+	// waiting on the install during Autopilot.
+	fleetdInstallRetryBaseDelay = 5 * time.Minute
+	fleetdInstallRetryMaxDelay  = 24 * time.Hour
+)
+
+// fleetdInstallRetryDelay returns how long to wait after the last of the given number of fleetd installs before sending another.
+func fleetdInstallRetryDelay(attempts int) time.Duration {
+	delay := fleetdInstallRetryBaseDelay
+	for i := 1; i < attempts && delay < fleetdInstallRetryMaxDelay; i++ {
+		delay *= 2
+	}
+	return min(delay, fleetdInstallRetryMaxDelay)
+}
+
+// shouldSendFleetdInstall reports whether a device without fleetd is due for an install: none is pending, and the last one had
+// time to work. fleetd can also look absent while it is installed but hasn't enrolled, or its host isn't linked to the MDM
+// enrollment yet. A device that enrolls in MDM again starts over, since its attempts are deleted with the old enrollment.
+func (svc *Service) shouldSendFleetdInstall(ctx context.Context, enrolledDevice *fleet.MDMWindowsEnrolledDevice) (bool, error) {
+	attempts, err := svc.ds.MDMWindowsGetCommandAttempts(ctx, enrolledDevice.ID, syncml.FleetdWindowsInstallerGUID)
+	if err != nil {
+		return false, ctxerr.Wrap(ctx, err, "get fleetd install attempts")
+	}
+	if attempts.HasPending {
+		return false, nil
+	}
+	if attempts.Count == 0 || attempts.LastAttemptAt == nil {
+		return true, nil
+	}
+	if svc.clock.Now().Sub(*attempts.LastAttemptAt) < fleetdInstallRetryDelay(attempts.Count) {
+		return false, nil
+	}
+	svc.logger.InfoContext(ctx, "windows mdm: fleetd still not seen on the device after earlier installs, retrying",
+		"device_id", enrolledDevice.MDMDeviceID, "host_uuid", enrolledDevice.HostUUID, "attempts", attempts.Count,
+		"last_attempt_at", *attempts.LastAttemptAt, "last_status", attempts.LastStatus)
+	return true, nil
+}
+
 func (svc *Service) enqueueInstallFleetdCommand(ctx context.Context, enrolledDevice *fleet.MDMWindowsEnrolledDevice) error {
 	fleetdInstallCmd, err := svc.buildFleetdInstallCommand(ctx, enrolledDevice)
 	if err != nil || fleetdInstallCmd == nil {
@@ -1667,6 +1706,9 @@ func msiCantCarrySecret(secret string) bool {
 
 // fleetdEnrollSecretCmdIDPrefix marks the commands that write an enroll secret to the registry ahead of the fleetd install.
 const fleetdEnrollSecretCmdIDPrefix = fleet.FleetInternalCmdIDPrefix + "fleetd-enroll-secret-"
+
+// fleetdInstallAddCmdID is the Add that creates the fleetd installer's node ahead of the Exec that runs it.
+const fleetdInstallAddCmdID = fleet.FleetInternalCmdIDPrefix + "fleetd-install-add"
 
 // buildFleetdInstallCommand returns the command that installs fleetd on the device, or nil when it cannot be built yet, which
 // the next session retries. With one-time enroll secrets the command carries a placeholder, resolved at delivery.
@@ -1731,7 +1773,7 @@ func (svc *Service) buildFleetdInstallCommand(ctx context.Context, enrolledDevic
 	fleetURL := appCfg.ServerSettings.ServerURL
 	// Fleet-internal CmdID: the Add is injected inline and is never its own tracked queue command. The Exec command is
 	// the important one, and we only track that.
-	addCommandUUID := fleet.FleetInternalCmdIDPrefix + "fleetd-install-add"
+	addCommandUUID := fleetdInstallAddCmdID
 	execCommandUUID := uuid.NewString()
 
 	euaTokenArg := ""
@@ -1749,8 +1791,8 @@ func (svc *Service) buildFleetdInstallCommand(ctx context.Context, enrolledDevic
 	</Item>
 </Add>`)
 
-	// keeping the same GUID will prevent the MSI to be installed multiple times - it will be
-	// installed only the first time the message is issued.
+	// The same GUID doesn't stop Windows from running the MSI again on a retry. With fleetd already installed, that run fails and
+	// changes nothing.
 	// FleetURL and FleetSecret properties are passed to the Fleet MSI
 	rawExecCmd := []byte(`
 <Exec>
@@ -1821,12 +1863,14 @@ func (svc *Service) processNewSessionAlert(ctx context.Context, messageID string
 		return err
 	}
 
-	if !fleetdPresent {
-		if err := svc.enqueueInstallFleetdCommand(ctx, enrolledDevice); err != nil {
-			return err
-		}
+	if fleetdPresent {
+		return nil
 	}
-	return nil
+	shouldSend, err := svc.shouldSendFleetdInstall(ctx, enrolledDevice)
+	if err != nil || !shouldSend {
+		return err
+	}
+	return svc.enqueueInstallFleetdCommand(ctx, enrolledDevice)
 }
 
 // failInterruptedWindowsReset logs failed_reset when a session shows the host's acknowledged reset was rolled back. It's
@@ -2011,9 +2055,8 @@ scan:
 			return false
 		}
 		// NotFound means the host hasn't enrolled in osquery yet (hosts row not created yet); we'll retry next session.
-		// Persist the serial on the unlinked enrollment row so the orbit enrollment path can reverse-link it (and
-		// apply the Windows enrollment default fleet) the moment the host record is created, before orbit's one-shot
-		// setup-experience init reads the host's fleet. Best-effort: on failure the Get is reinjected next session.
+		// Persist the serial on the unlinked enrollment row: a one-time enroll secret minted for it captures the serial, and
+		// fleetd must then present the same one. Best-effort: on failure the Get is reinjected next session.
 		if saveErr := svc.ds.MDMWindowsSaveUnlinkedEnrollmentHardwareSerial(ctx, enrolledDevice.MDMDeviceID, serial); saveErr != nil {
 			svc.logger.WarnContext(ctx, "windows mdm: failed to persist serial on unlinked enrollment",
 				"err", saveErr, "device_id", enrolledDevice.MDMDeviceID)
@@ -2131,7 +2174,7 @@ func (svc *Service) linkWindowsHostMDMEnrollmentByHostID(ctx context.Context, en
 		return false
 	}
 	// Linking is keyed on the host UUID, and a pending Autopilot host has none until fleetd enrolls and supplies
-	// one. fleetd's enrollment then links it (by one-time secret or reverse link), so this path links only a host
+	// one. fleetd's enrollment then links it (by one-time secret or EUA token), so this path links only a host
 	// back from a wipe or reset.
 	if host.UUID == "" {
 		svc.logger.DebugContext(ctx, "windows mdm: autopilot host has no uuid yet, deferring link until fleetd enrolls",
@@ -2321,9 +2364,10 @@ func (svc *Service) processIncomingMDMCmds(ctx context.Context, enrolledDevice *
 			svc.logger.WarnContext(ctx, "windows mdm: the device didn't apply the enroll secret for the fleetd install", "device_id", deviceID,
 				"cmd_ref", *protoCMD.Cmd.CmdRef, "status", *protoCMD.Cmd.Data)
 		}
-		// An already ingested enroll secret ADMX is fine as is, and resending it would clone the whole fleetd install.
+		// An already ingested enroll secret ADMX or existing installer node is fine as is, and resending it would clone the whole
+		// fleetd install.
 		if protoCMD.Cmd.Data != nil && *protoCMD.Cmd.Data == "418" && protoCMD.Cmd.CmdRef != nil &&
-			!strings.HasPrefix(*protoCMD.Cmd.CmdRef, fleetdEnrollSecretCmdIDPrefix) {
+			*protoCMD.Cmd.CmdRef != fleetdInstallAddCmdID && !strings.HasPrefix(*protoCMD.Cmd.CmdRef, fleetdEnrollSecretCmdIDPrefix) {
 			// 418 = Already exists, and indicate that an <Add> failed due to the item already existing on the device
 			// We need to re-issue a <Replace> command for this item
 			alreadyExistsCmdIDs = append(alreadyExistsCmdIDs, *protoCMD.Cmd.CmdRef)
@@ -4027,19 +4071,6 @@ func (svc *Service) storeWindowsMDMEnrolledDevice(ctx context.Context, userID st
 // same condition and never cleared afterwards.
 func windowsMDMEnrollmentInstalledFromDEP(device *fleet.MDMWindowsEnrolledDevice) bool {
 	return device.AwaitingConfigurationAt != nil
-}
-
-// maybeCreateWindowsMDMEnrolledActivityForDevice is maybeCreateWindowsMDMEnrolledActivity for callers that hold only
-// the MDM device id and so have to load the enrollment row first.
-func (svc *Service) maybeCreateWindowsMDMEnrolledActivityForDevice(ctx context.Context, mdmDeviceID string) {
-	// The link that precedes this call writes host_uuid, so read it back from the primary rather than a replica.
-	device, err := svc.ds.MDMWindowsGetEnrolledDeviceWithDeviceID(ctxdb.RequirePrimary(ctx, true), mdmDeviceID)
-	if err != nil {
-		svc.logger.WarnContext(ctx, "loading enrollment for deferred windows MDM enrolled activity",
-			"err", err, "device_id", mdmDeviceID)
-		return
-	}
-	svc.maybeCreateWindowsMDMEnrolledActivity(ctx, device)
 }
 
 // maybeCreateWindowsMDMEnrolledActivity records the mdm_enrolled activity for an enrollment whose activity was deferred

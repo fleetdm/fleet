@@ -495,6 +495,11 @@ func GetClientCSR(binSecTokenData string, tokenType string) (*x509.CertificateRe
 	// Sanity checks on binary signature token
 	// Sanity checks are done on PKCS10 for the moment
 	if tokenType == syncml.EnrollReqTypePKCS7 {
+		// pkcs7.Parse recurses without a depth limit on nested BER, so reject deep nesting before parsing.
+		if err := cryptoutil.ValidateBERDepth(rawCSR, cryptoutil.MaxBERDepth); err != nil {
+			return nil, fmt.Errorf("parsing the binary security token: %w", err)
+		}
+
 		// Parse the CSR in PKCS7 Syntax Standard
 		pk7CSR, err := pkcs7.Parse(rawCSR)
 		if err != nil {
