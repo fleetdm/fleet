@@ -23,7 +23,7 @@ import DropdownWrapper from "components/forms/fields/DropdownWrapper";
 import { CustomOptionType } from "components/forms/fields/DropdownWrapper/DropdownWrapper";
 import InfoBanner from "components/InfoBanner/InfoBanner";
 import MainContent from "components/MainContent";
-import Spinner from "components/Spinner";
+import PageLoadingSpinner from "components/PageLoadingSpinner";
 import TableContainer from "components/TableContainer";
 import { IActionButtonProps } from "components/TableContainer/DataTable/ActionButton/ActionButton";
 import { ITableQueryData } from "components/TableContainer/TableContainer";
@@ -1981,7 +1981,7 @@ const ManageHostsPage = ({
 
   const renderTable = () => {
     if (!config || !currentUser || !isRouteOk) {
-      return <Spinner />;
+      return <PageLoadingSpinner />;
     }
 
     if (hasErrors) {

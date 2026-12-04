@@ -1,5 +1,8 @@
 .dashboard-page {
   @include vertical-page-layout;
+  // Cards sit closer together than other pages' sections; the header keeps
+  // the usual 24px below it.
+  gap: $pad-medium;
 
   h2 {
     font-size: $small;
@@ -12,8 +15,117 @@
 
   &__header {
     @include normalize-team-header;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: $pad-medium;
+    margin-bottom: $pad-small;
+
     .Select-control {
       background-color: $ui-off-white !important;
+    }
+  }
+
+  // Cards snap to 80px rows (see GRID_ROW_HEIGHT in helpers.ts): a card
+  // spanning n rows is n × 80px − 16px. Placement comes from
+  // getDashboardGridLayout via --grid-column and --grid-row.
+  &__grid {
+    width: 100%;
+    display: grid;
+    gap: $pad-medium;
+
+    @media screen and (min-width: $break-md) {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      grid-auto-rows: calc(80px - #{$pad-medium});
+    }
+  }
+
+  &__grid-item {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+
+    @media screen and (min-width: $break-md) {
+      grid-column: var(--grid-column);
+      grid-row: var(--grid-row);
+    }
+
+    > .card {
+      flex: 1;
+      min-height: 0;
+    }
+  }
+
+  // Empty states fill their grid card instead of the component's fixed height.
+  .activity-feed .empty-state,
+  .home-software .empty-state {
+    flex: 1;
+    height: auto;
+    min-height: 0;
+  }
+
+  // Charts stretch to fill their grid cards.
+  .chart-card {
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+
+    .chart-card__chart-container {
+      flex: 1;
+      min-height: 0;
+      align-items: stretch;
+    }
+  }
+
+  // Hosts online: the cells start level with Hosts enrolled's bars (below its
+  // "Platforms" axis title) and the legend sits at the bottom, level with the
+  // bar chart's axis labels.
+  .chart-card--checkerboard {
+    .checkerboard-viz__chart-row {
+      margin-top: calc(15px + #{$pad-small});
+    }
+
+    .checkerboard-viz__legend {
+      order: 1;
+      margin: auto 0 0;
+    }
+  }
+
+  &__mdm {
+    @media screen and (min-width: $break-md) {
+      height: var(--mdm-height, auto);
+      transition: height 300ms ease-in-out;
+
+      > .card {
+        height: 100%;
+        // Clip, don't scroll, while the height animates to new tab content.
+        overflow: hidden;
+      }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      transition: none;
+    }
+  }
+
+  // Staggered entrance, row by row once the page's data has loaded. Bands
+  // come from getDashboardGridLayout; MDM takes the band after the last.
+  &.main-content--enter {
+    .dashboard-page__header {
+      @include main-content-enter(0);
+    }
+
+    .dashboard-page__section > * {
+      @include main-content-enter(1);
+    }
+
+    @for $band from 1 through 5 {
+      @for $column from 0 through 1 {
+        .dashboard-page__grid-item--enter-#{$band}-#{$column} {
+          @include main-content-enter($band, $column);
+        }
+      }
     }
   }
 
@@ -37,23 +149,6 @@
     overflow-x: hidden;
   }
 
-  &__platforms {
-    display: flex;
-    align-items: center;
-
-    span {
-      font-size: $small;
-    }
-    .Select-control,
-    .Select-value {
-      background-color: $core-fleet-white !important;
-    }
-  }
-
-  &__platform-filter {
-    width: 138px;
-  }
-
   &__section {
     width: 100%;
     display: grid;
@@ -68,35 +163,6 @@
       .dashboard-info-card:nth-child(odd):last-child {
         grid-column-start: span 2;
       }
-    }
-  }
-
-  &__host-sections {
-    display: flex;
-    flex-direction: column;
-  }
-
-  &__charts-row {
-    display: grid;
-    row-gap: $gap-page-component;
-
-    @media screen and (min-width: $break-md) {
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-      column-gap: $gap-page-component;
-    }
-  }
-
-  // >= 320px 12 pt gap
-  @media (min-width: $break-mobile-xs) {
-    .dashboard-page__host-sections {
-      gap: $gap-page-component-responsiveness;
-    }
-  }
-
-  // >= 880px 16pt gap
-  @media (min-width: $break-sm) {
-    .dashboard-page__host-sections {
-      gap: $gap-page-component;
     }
   }
 

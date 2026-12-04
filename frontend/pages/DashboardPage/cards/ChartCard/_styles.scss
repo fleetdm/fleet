@@ -132,10 +132,60 @@
     justify-content: center;
   }
 
+  // Containers hug their charts so the cards don't carry empty space.
+  &--line {
+    .chart-card__header {
+      margin-bottom: $pad-large;
+    }
+
+    .chart-card__chart-container {
+      min-height: 226px;
+    }
+  }
+
+  &--checkerboard .chart-card__chart-container {
+    min-height: 234px;
+    // Anchor to the top so the chart doesn't shift when a scrollbar appears.
+    align-items: flex-start;
+  }
+
   &__no-data {
     color: $ui-fleet-black-50;
     font-size: $x-small;
     text-align: center;
+  }
+
+  &__line-chart {
+    width: 100%;
+    display: flex;
+    flex-direction: column;
+
+    // The plot runs to the card's edge; let the hover dot spill past it.
+    .recharts-surface {
+      overflow: visible;
+    }
+
+    .recharts-wrapper text {
+      fill: $ui-fleet-black-75;
+    }
+
+    // Data settles in just after its card arrives instead of drawing left to right.
+    .recharts-area {
+      animation: fade-in 650ms ease-out 350ms both;
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .recharts-area {
+        animation: none;
+      }
+    }
+  }
+
+  &__line-chart-axis-title {
+    font-size: $xx-small;
+    color: $ui-fleet-black-75;
+    margin-bottom: $pad-medium;
+    line-height: 15px;
   }
 
   &__tooltip {
@@ -179,9 +229,14 @@
   }
 }
 
+// Vertical rhythm matches LineChartViz so switching datasets keeps the same
+// top line, baseline, and date row: a 15px top row (legend here, the "Hosts"
+// axis title there), 16px gap, 182px plot (PLOT_HEIGHT), then dates 15px below.
 .checkerboard-viz {
   width: 100%;
   position: relative;
+  display: flex;
+  flex-direction: column;
 
   &__chart-row {
     display: flex;
@@ -262,9 +317,11 @@
   &__x-axis {
     display: flex;
     justify-content: space-between;
-    padding-top: $pad-xsmall;
+    // Tight enough that a classic (always-on) scrollbar under the labels
+    // still fits the card's grid height.
+    padding-top: 7px;
     font-size: $xx-small;
-    font-weight: $bold;
+    line-height: 15px;
     color: $ui-fleet-black-75;
   }
 
@@ -275,14 +332,16 @@
   }
 
   &__legend {
+    // Sits in the top row, where the line chart has its "Hosts" axis title.
+    order: -1;
     display: flex;
     align-items: center;
     justify-content: flex-end;
     gap: 4px;
-    margin-top: $pad-small;
+    height: 15px;
+    margin-bottom: $pad-medium;
     font-size: $xx-small;
-    color: $ui-fleet-black-50;
-    padding-top: $pad-medium;
+    color: $ui-fleet-black-75;
   }
 
   &__legend-swatch {

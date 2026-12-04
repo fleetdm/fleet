@@ -89,6 +89,8 @@ interface IChartCardProps {
   // GitOps-managed default filter state for the current scope (org or fleet).
   // Seeds the chart's filter controls on load; UI edits are not persisted.
   filterDefaults?: IVulnExposureFilterDefaults;
+  /** Pins the card to one dataset and hides the dataset dropdown. */
+  metric?: "cve" | "uptime";
 }
 
 const ChartCard = ({
@@ -96,8 +98,10 @@ const ChartCard = ({
   historicalDataEnabled,
   historicalDataGloballyEnabled,
   filterDefaults,
+  metric,
 }: IChartCardProps): JSX.Element => {
-  const [selectedMetric, setSelectedMetric] = useState("uptime");
+  // Falls back to "uptime" via getDataset when the CVE dataset isn't available (non-Premium).
+  const [selectedMetric, setSelectedMetric] = useState<string>(metric || "cve");
   const [showFilterModal, setShowFilterModal] = useState(false);
   const [initialTab, setInitialTab] = useState<ChartFilterTab>("hosts");
   const [showAdvancedOnOpen, setShowAdvancedOnOpen] = useState(false);
@@ -153,7 +157,7 @@ const ChartCard = ({
     DATASETS.push({
       name: "cve",
       label: "Vulnerability exposure",
-      defaultChartType: "checkerboard",
+      defaultChartType: "line",
       description: (
         <>
           The number of hosts with at least one vulnerability matching the
@@ -341,10 +345,12 @@ const ChartCard = ({
   };
 
   return (
-    <div className={baseClass}>
+    <div
+      className={`${baseClass} ${baseClass}--${currentDataset.defaultChartType}`}
+    >
       <div className={`${baseClass}__header`}>
         <div className={`${baseClass}__header-left`}>
-          {DATASET_OPTIONS.length > 1 ? (
+          {!metric && DATASET_OPTIONS.length > 1 ? (
             <DropdownWrapper
               ariaLabel="Select dataset"
               name="dataset"
