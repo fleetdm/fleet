@@ -1,6 +1,8 @@
 package mysql
 
 import (
+	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -38,6 +40,7 @@ func TestSoftwareMicrosoftStoreInventory(t *testing.T) {
 		{"MSIAndMSIXSameName", testMSStoreInvMSIAndMSIXSameName},
 		{"SameNameDifferentPackageFamilyNames", testMSStoreInvSameNameDifferentPFNs},
 		{"MSIAndEXEKeepTitles", testMSStoreInvMSIAndEXEKeepTitles},
+		{"PackagesNextToStoreTitle", testMSStoreInvPackagesNextToStoreTitle},
 		{"UninstallRemovesLink", testMSStoreInvUninstallRemovesLink},
 	}
 	for _, c := range cases {
@@ -508,4 +511,67 @@ func testMSStoreInvUninstallRemovesLink(t *testing.T, ds *Datastore) {
 	require.NotContains(t, titles, "ChatGPT|"+msStoreInvChatGPTPFN)
 	msStoreInvSyncCounts(t, ds)
 	require.Zero(t, msStoreInvTitleHostsCount(t, ds, storeTitle))
+}
+
+// An MSI's upgrade code and a Store app's package family name each key their own title, so an MSI never
+// lands on, or conflicts with, a same-named Store title. A package without an upgrade code matches it by name.
+func testMSStoreInvPackagesNextToStoreTitle(t *testing.T, ds *Datastore) {
+	ctx := t.Context()
+	user := test.NewUser(t, ds, "admin", "admin@example.com", true)
+	newFleet := func(name string) uint {
+		tm, err := ds.NewTeam(ctx, &fleet.Team{Name: name})
+		require.NoError(t, err)
+		return tm.ID
+	}
+	storeFleet, otherFleet, msiFirstFleet := newFleet("store"), newFleet("other"), newFleet("msi first")
+	addStore := func(fleetID uint) (uint, error) {
+		app, err := ds.InsertVPPAppWithTeam(ctx, &fleet.VPPApp{
+			Name: "ChatGPT", BundleIdentifier: msStoreInvChatGPTPFN, AdamID: "9PLM9XGG6VKS", Platform: fleet.WindowsPlatform,
+			InstallScript: new("install"), UninstallScript: new("uninstall"),
+		}, &fleetID, nil)
+		if err != nil {
+			return 0, err
+		}
+		return app.TitleID, nil
+	}
+	addPackage := func(fleetID uint, ext, upgradeCode string) (uint, error) {
+		tfr, err := fleet.NewTempFileReader(strings.NewReader(ext+upgradeCode), t.TempDir)
+		require.NoError(t, err)
+		_, titleID, err := ds.MatchOrCreateSoftwareInstaller(ctx, &fleet.UploadSoftwareInstallerPayload{
+			InstallScript: "install", UninstallScript: "uninstall", InstallerFile: tfr,
+			StorageID: fmt.Sprintf("%d-%s-%s", fleetID, ext, upgradeCode), Filename: "chatgpt." + ext,
+			Title: "ChatGPT", Version: "1.0", Source: "programs", Extension: ext, Platform: "windows",
+			UpgradeCode: upgradeCode, UserID: user.ID, TeamID: &fleetID, ValidatedLabels: &fleet.LabelIdentsWithScope{},
+		})
+		return titleID, err
+	}
+	const upgradeCodeA, upgradeCodeB = "{3F2504E0-4F89-11D3-9A0C-0305E82C3301}", "{3F2504E0-4F89-11D3-9A0C-0305E82C3302}"
+
+	storeTitle, err := addStore(storeFleet)
+	require.NoError(t, err)
+
+	// An MSI gets its own title on the Store app's fleet and on another one.
+	msiTitle, err := addPackage(storeFleet, "msi", upgradeCodeA)
+	require.NoError(t, err)
+	require.NotEqual(t, storeTitle, msiTitle)
+	require.Equal(t, msStoreInvTitle{ID: msiTitle, Name: "ChatGPT", UpgradeCode: new(upgradeCodeA), UniqueIdentifier: upgradeCodeA},
+		msStoreInvGetTitle(t, ds, msiTitle))
+	otherMSITitle, err := addPackage(otherFleet, "msi", upgradeCodeA)
+	require.NoError(t, err)
+	require.Equal(t, msiTitle, otherMSITitle)
+
+	// A package without an upgrade code matches the Store title by name.
+	_, err = addPackage(storeFleet, "exe", "")
+	require.ErrorContains(t, err, fmt.Sprintf(fleet.SoftwareAlreadyHasMicrosoftStoreAppMessage, "ChatGPT", "store"))
+	exeTitle, err := addPackage(otherFleet, "exe", "")
+	require.NoError(t, err)
+	require.Equal(t, storeTitle, exeTitle)
+
+	// A Store app added after an MSI on the same fleet doesn't take the MSI's title.
+	msiFirstTitle, err := addPackage(msiFirstFleet, "msi", upgradeCodeB)
+	require.NoError(t, err)
+	storeAfterMSI, err := addStore(msiFirstFleet)
+	require.NoError(t, err)
+	require.Equal(t, storeTitle, storeAfterMSI)
+	require.NotEqual(t, msiFirstTitle, storeAfterMSI)
 }
