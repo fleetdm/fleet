@@ -59,6 +59,13 @@ func TestCheck(t *testing.T) {
 			},
 		},
 		{
+			name:        "what was there is de-duplicated before whitespace is collapsed",
+			expect:      Expect{MustContainElement: []Element{{"Foo", "x"}}},
+			profile:     "<Foo>a\tb</Foo><Foo>a\nb</Foo><Foo>c</Foo><Foo>d</Foo><Foo>c</Foo>",
+			profileType: csp,
+			want:        []string{"missing expected element: <Foo>x</Foo> -- found <Foo>a b</Foo>, <Foo>a b</Foo>, <Foo>c</Foo>"},
+		},
+		{
 			name:        ".mobileconfig without an XML declaration",
 			profile:     `  <plist version="1.0"><dict/></plist>`,
 			profileType: mobileconfig,

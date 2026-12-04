@@ -34,6 +34,11 @@ func TestStringifyMatchesJavaScript(t *testing.T) {
 			out:  "{\n  \"dup\": 3,\n  \"x\": 2\n}",
 		},
 		{
+			name: "array-index keys come first, ascending",
+			in:   `{"2":"a","1":"b","foo":"c","0":"d","10":"e","01":"f","-1":"g","4294967294":"h","4294967295":"i"}`,
+			out:  "{\n  \"0\": \"d\",\n  \"1\": \"b\",\n  \"2\": \"a\",\n  \"10\": \"e\",\n  \"4294967294\": \"h\",\n  \"foo\": \"c\",\n  \"01\": \"f\",\n  \"-1\": \"g\",\n  \"4294967295\": \"i\"\n}",
+		},
+		{
 			name: "array of scalars",
 			in:   `[true,false,null,"",0]`,
 			out:  "[\n  true,\n  false,\n  null,\n  \"\",\n  0\n]",

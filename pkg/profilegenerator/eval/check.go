@@ -84,12 +84,16 @@ func Check(expect Expect, generated Generated, profileType profilegenerator.Prof
 			failure := fmt.Sprintf("missing expected element: <%s>%s</%s>", element.Tag, element.Text, element.Tag)
 			var found []string
 			for _, there := range elementPattern(element.Tag, `(?s:.*?)`).FindAllString(profile, -1) {
-				if there = jstext.CollapseSpaces(there); !slices.Contains(found, there) {
+				if !slices.Contains(found, there) {
 					found = append(found, there)
 				}
 			}
+			found = found[:min(len(found), 3)]
+			for i := range found {
+				found[i] = jstext.CollapseSpaces(found[i])
+			}
 			if len(found) > 0 {
-				failure += " -- found " + strings.Join(found[:min(len(found), 3)], ", ")
+				failure += " -- found " + strings.Join(found, ", ")
 			} else {
 				failure += fmt.Sprintf(" -- no <%s> element in the profile at all", element.Tag)
 			}

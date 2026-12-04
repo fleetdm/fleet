@@ -5,10 +5,12 @@ package jsjson
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -26,14 +28,15 @@ const (
 	Object
 )
 
-// Value is a JSON value.  An object keeps its keys in the order JSON.parse leaves them.
+// Value is a JSON value.
 type Value struct {
 	Kind   Kind
 	Bool   bool
 	Number float64
 	String string
 	Items  []Value
-	// Keys and Fields hold an object's members, Keys in order.
+	// Keys and Fields hold an object's members.  Keys is in the order they were added; Stringify writes them in
+	// JavaScript's order.
 	Keys   []string
 	Fields map[string]Value
 }
@@ -47,7 +50,7 @@ func (v Value) Get(key string) (Value, bool) {
 	return field, ok
 }
 
-// Set adds or replaces an object's member.  A new key goes last.
+// Set adds or replaces a member of v, which must be an object.  A new key goes last.
 func (v *Value) Set(key string, field Value) {
 	if v.Fields == nil {
 		v.Fields = map[string]Value{}
@@ -180,7 +183,7 @@ func writeValue(b *strings.Builder, v Value, indent, current string) {
 		}
 		inner := current + indent
 		b.WriteByte('{')
-		for i, key := range v.Keys {
+		for i, key := range orderedKeys(v.Keys) {
 			if i > 0 {
 				b.WriteByte(',')
 			}
@@ -199,6 +202,35 @@ func writeValue(b *strings.Builder, v Value, indent, current string) {
 		}
 		b.WriteByte('}')
 	}
+}
+
+// orderedKeys is keys in the order JavaScript enumerates an object's properties: array indexes first, ascending, then
+// the rest in the order they were added.
+func orderedKeys(keys []string) []string {
+	var indexes, others []string
+	for _, key := range keys {
+		if isArrayIndex(key) {
+			indexes = append(indexes, key)
+		} else {
+			others = append(others, key)
+		}
+	}
+	if len(indexes) == 0 {
+		return keys
+	}
+	slices.SortFunc(indexes, func(a, b string) int {
+		return cmp.Or(cmp.Compare(len(a), len(b)), strings.Compare(a, b))
+	})
+	return append(indexes, others...)
+}
+
+// isArrayIndex is whether key is an integer from 0 to 2^32-2 written without leading zeros.
+func isArrayIndex(key string) bool {
+	if key == "" || len(key) > 10 || (len(key) > 1 && key[0] == '0') {
+		return false
+	}
+	n, err := strconv.ParseUint(key, 10, 64)
+	return err == nil && n < math.MaxUint32
 }
 
 // writeString escapes only what JSON.stringify escapes: the quote, the backslash, and control characters below U+0020.
