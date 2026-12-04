@@ -335,6 +335,13 @@ describe('configuration profile generation pipeline', function() {
       assert.match(configuration.systemPrompt, /for a list of value,value, name each entry by its own value/);
     });
 
+    it('shows a text element\'s max length, and that BitLocker\'s recovery message sets all three elements', async function() {
+      windowsAreasTheLookupNames = ['BitLocker CSP'];
+      let configuration = await sails.helpers.getConfigurationProfileGeneratorConfiguration.with({ profileType: 'csp', naturalLanguageInstructions: 'Show a help desk number on the BitLocker recovery screen' });
+      assert.match(configuration.systemPrompt, /<data id="RecoveryMessage_Input" value="\{text max 900: Custom recovery message option:\}"\/>\*<data id="RecoveryUrl_Input" value="\{text max 500: Custom recovery URL option:\}"\/>\*/);
+      assert.match(configuration.systemPrompt, /Whenever \.\/Device\/Vendor\/MSFT\/BitLocker\/SystemDrivesRecoveryMessage is enabled, it sets all three/);
+    });
+
   });
 
   describe('refuses a Windows profile that writes to a CSP the reference leaves out', function() {

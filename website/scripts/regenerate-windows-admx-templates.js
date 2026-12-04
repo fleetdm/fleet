@@ -421,9 +421,14 @@ every LocURI under them.`,
               element.max = elementAttributes.maxValue !== undefined ? Number(elementAttributes.maxValue) : undefined;
             }
             if(element.type === 'list') {
-              // Without explicitValue the admin supplies only values and Windows names them (valuePrefix + 1,
-              // 2, ...), but the <data> payload still carries name/value pairs either way.
+              // Without explicitValue the admin supplies only values and Group Policy names them: valuePrefix + 1,
+              // 2, ..., or each entry's own value without a valuePrefix.  The MDM writes whatever names the
+              // <data> payload carries, so the generator has to send those.
               element.explicitValue = elementAttributes.explicitValue === 'true' || undefined;
+              element.namedByValue = (!element.explicitValue && elementAttributes.valuePrefix === undefined) || undefined;
+              if(elementAttributes.valuePrefix) {
+                throw new Error(`${attributes.name} in the ${template.displayName} ADMX template has a list, ${elementAttributes.id}, whose entries are named ${elementAttributes.valuePrefix}1, ${elementAttributes.valuePrefix}2, and so on, which the generator's prompt has no way to show.  Teach this script and the prompt that naming before regenerating.`);
+              }
             }
             // Record the choices of an enum (drop-down) element: each item's value and label.
             if(element.type === 'enum') {

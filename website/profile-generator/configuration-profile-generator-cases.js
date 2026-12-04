@@ -660,12 +660,13 @@ const TEST_CASES = [
     profileType: 'csp',
     instructions: 'Show "Call the IT help desk at 555-0100" on the BitLocker recovery screen.',
     // The template leaves the URL optional, but BitLocker fails the policy with a 500 unless all three are set.
+    // The request names no URL, so it is set empty rather than made up.
     expect: {
       mustContain: [
         './Device/Vendor/MSFT/BitLocker/SystemDrivesRecoveryMessage',
         '<data id="PrebootRecoveryInfoDropDown_Name" value="2"/>',
         '<data id="RecoveryMessage_Input" value="Call the IT help desk at 555-0100"/>',
-        '<data id="RecoveryUrl_Input" value="',
+        '<data id="RecoveryUrl_Input" value=""/>',
       ],
       deliveryNotesMustNotContain: ['Check the <data>'],
     }

@@ -1205,6 +1205,9 @@ ${naturalLanguageInstructions}
             } else if(element.type === 'list') {
               // Show what names a list's entries take: the request's, their own values, or 1, 2, 3.
               shape = element.explicitValue ? 'list of name,value' : element.namedByValue ? 'list of value,value' : 'list';
+            } else if(element.type === 'text' && element.maxLength !== undefined) {
+              // Show a text element's length limit when it has one, e.g., {text max 500}.
+              shape = `text max ${element.maxLength}`;
             } else {
               // Show any other element by its type, e.g., {text} or {boolean}.
               shape = element.type;
@@ -1332,9 +1335,10 @@ ADMX-backed node whose values are not known: its fragment is <enabled/> or <disa
 request needs a value set on it, return the "couldNotGenerateProfile" shape and name the node.  Any other
 \`chr\` node's ${isWrittenFromSettings ? '"data"' : '<Data>'} is the text the request calls for.${someProvidedNodeTakesAdmxValues ? `
 
-Encode each value by the kind its placeholder names: text as given; number as digits within its range;
-boolean as true or false; a choice (a=label|b=label) as the value before the = sign -- never the label,
-and never its position in the list; multiText as its strings joined by &#xF000;; a list as name/value pairs
+Encode each value by the kind its placeholder names: text as given, within its max length if it shows one;
+number as digits within its range; boolean as true or false; a choice (a=label|b=label) as the value
+before the = sign -- never the label, and never its position in the list; multiText as its strings joined
+by &#xF000;; a list as name/value pairs
 joined by &#xF000; -- for a plain list, name the entries 1, 2, 3 (1&#xF000;first&#xF000;2&#xF000;second);
 for a list of value,value, name each entry by its own value (first&#xF000;first&#xF000;second&#xF000;second);
 for a list of name,value, use the names the request gives.  The fragment is parsed as XML, so write & < > "

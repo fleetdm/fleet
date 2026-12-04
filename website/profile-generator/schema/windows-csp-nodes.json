@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-04T17:52:46.478Z",
+  "generatedAt": "2026-12-04T18:52:36.767Z",
   "source": "https://learn.microsoft.com/en-us/windows/client-management/mdm/",
   "admxTemplateSource": "https://download.microsoft.com/download/9159cafd-e6a0-4053-bb43-289376d5f1a7/Administrative%20Templates%20(.admx)%20for%20Windows%2011%20Sep%202026%20Update.msi",
   "cspsWithoutNodeReference": [
@@ -2170,12 +2170,14 @@
         {
           "type": "text",
           "id": "IdentificationField",
-          "label": "BitLocker identification field:"
+          "label": "BitLocker identification field:",
+          "maxLength": 260
         },
         {
           "type": "text",
           "id": "SecIdentificationField",
-          "label": "Allowed BitLocker identification field:"
+          "label": "Allowed BitLocker identification field:",
+          "maxLength": 260
         }
       ]
     },
@@ -2571,12 +2573,14 @@
           "type": "text",
           "id": "RecoveryMessage_Input",
           "label": "Custom recovery message option:",
+          "maxLength": 900,
           "required": true
         },
         {
           "type": "text",
           "id": "RecoveryUrl_Input",
           "label": "Custom recovery URL option:",
+          "maxLength": 500,
           "required": true
         }
       ]
@@ -28875,7 +28879,8 @@
         {
           "type": "text",
           "id": "DefaultCredentialProvider_Message",
-          "label": "Assign the following credential provider as the default credential provider:"
+          "label": "Assign the following credential provider as the default credential provider:",
+          "maxLength": 48
         }
       ]
     },
@@ -28897,7 +28902,8 @@
         {
           "type": "text",
           "id": "ExcludedCredentialProviders_Message",
-          "label": "Exclude the following credential providers:"
+          "label": "Exclude the following credential providers:",
+          "maxLength": 4096
         }
       ]
     },
@@ -29804,7 +29810,8 @@
           "type": "text",
           "id": "ConfigCIPolicyFilePathText",
           "label": "Code Integrity Policy file path:",
-          "required": true
+          "required": true,
+          "maxLength": 255
         }
       ]
     },
@@ -29843,7 +29850,8 @@
           "type": "text",
           "id": "DeviceInstall_DeniedPolicy_DetailText_Text",
           "label": "Detail Text",
-          "required": true
+          "required": true,
+          "maxLength": 128
         }
       ]
     },
@@ -29866,7 +29874,8 @@
           "type": "text",
           "id": "DeviceInstall_DeniedPolicy_SimpleText_Text",
           "label": "Main Text",
-          "required": true
+          "required": true,
+          "maxLength": 63
         }
       ]
     },
@@ -30076,7 +30085,8 @@
           "type": "text",
           "id": "DfdAlertPolicyTitle",
           "label": "Custom alert text",
-          "required": true
+          "required": true,
+          "maxLength": 512
         }
       ]
     },
@@ -31540,7 +31550,8 @@
           "type": "text",
           "id": "WerCERServer",
           "label": "Corporate server name:",
-          "required": true
+          "required": true,
+          "maxLength": 256
         },
         {
           "type": "boolean",
@@ -33249,7 +33260,8 @@
         {
           "type": "text",
           "id": "AllowableSystemLocaleTagList",
-          "label": "System Locales"
+          "label": "System Locales",
+          "maxLength": 200
         }
       ]
     },
@@ -33271,7 +33283,8 @@
         {
           "type": "text",
           "id": "AllowableUserLocaleTagList",
-          "label": "User Locales"
+          "label": "User Locales",
+          "maxLength": 200
         }
       ]
     },
@@ -33293,7 +33306,8 @@
         {
           "type": "text",
           "id": "AllowableUserLocaleTagList",
-          "label": "User Locales"
+          "label": "User Locales",
+          "maxLength": 200
         }
       ]
     },
@@ -34790,7 +34804,8 @@
           "type": "text",
           "id": "NewGPODisplayNameHeading",
           "label": "GPO Name:",
-          "required": true
+          "required": true,
+          "maxLength": 255
         }
       ]
     },
@@ -42497,7 +42512,8 @@
         {
           "type": "text",
           "id": "Lbl_ExclusionListSettingsList",
-          "label": "Extensions:"
+          "label": "Extensions:",
+          "maxLength": 4096
         }
       ]
     },
@@ -43704,7 +43720,8 @@
           "type": "text",
           "id": "CustomActiveSchemeOverrideEnter",
           "label": "Custom Active Power Plan (GUID):",
-          "required": true
+          "required": true,
+          "maxLength": 36
         }
       ]
     },
@@ -44473,7 +44490,8 @@
         {
           "type": "text",
           "id": "CustomizedSupportUrl_Link",
-          "label": "URL"
+          "label": "URL",
+          "maxLength": 255
         }
       ]
     },
@@ -44612,7 +44630,8 @@
           "type": "text",
           "id": "IntranetPrintersUrl_Link",
           "label": "Printers Page URL",
-          "required": true
+          "required": true,
+          "maxLength": 255
         }
       ]
     },
@@ -44821,7 +44840,8 @@
         {
           "type": "text",
           "id": "PhysicalLocation_Name",
-          "label": "Location"
+          "label": "Location",
+          "maxLength": 259
         }
       ]
     },
@@ -44891,7 +44911,8 @@
         {
           "type": "text",
           "id": "PrinterDirectorySearchScope_Name",
-          "label": "Default Active Directory path"
+          "label": "Default Active Directory path",
+          "maxLength": 255
         }
       ]
     },
@@ -51068,7 +51089,8 @@
           "type": "text",
           "id": "TS_GATEWAY_SERVER",
           "label": "Set RD Gateway server address",
-          "required": true
+          "required": true,
+          "maxLength": 260
         }
       ]
     },
@@ -51368,7 +51390,8 @@
           "type": "text",
           "id": "TS_RADC_DefaultConnectionURL",
           "label": "Default connection URL:",
-          "required": true
+          "required": true,
+          "maxLength": 2083
         }
       ]
     },
@@ -51550,7 +51573,8 @@
           "type": "text",
           "id": "TS_SD_ClustName",
           "label": "Configure RD Connection Broker farm name:",
-          "required": true
+          "required": true,
+          "maxLength": 128
         }
       ]
     },
@@ -51589,7 +51613,8 @@
           "type": "text",
           "id": "TS_SD_Loc",
           "label": "Configure RD Connection Broker server name:",
-          "required": true
+          "required": true,
+          "maxLength": 128
         }
       ]
     },
@@ -59250,7 +59275,8 @@
           "type": "text",
           "id": "FriendlyName_Control",
           "label": "Friendly Name",
-          "required": true
+          "required": true,
+          "maxLength": 50
         }
       ]
     },
@@ -59321,7 +59347,8 @@
           "type": "text",
           "id": "SupportEmail_Control",
           "label": "Support Email",
-          "required": true
+          "required": true,
+          "maxLength": 50
         }
       ]
     },
@@ -59678,7 +59705,8 @@
         {
           "type": "text",
           "id": "AdditonalEmailToText",
-          "label": "Additional recipients:"
+          "label": "Additional recipients:",
+          "maxLength": 2048
         }
       ]
     },
@@ -87823,7 +87851,8 @@
         {
           "type": "text",
           "id": "ApprovedUsbPrintDevices_List",
-          "label": "vid/pid"
+          "label": "vid/pid",
+          "maxLength": 1024
         }
       ]
     },
@@ -87845,7 +87874,8 @@
         {
           "type": "text",
           "id": "ApprovedUsbPrintDevices_List",
-          "label": "vid/pid"
+          "label": "vid/pid",
+          "maxLength": 1024
         }
       ]
     },
@@ -88280,7 +88310,8 @@
         {
           "type": "text",
           "id": "PointAndPrint_TrustedServers_Edit",
-          "label": "Enter fully qualified server names separated by semicolons"
+          "label": "Enter fully qualified server names separated by semicolons",
+          "maxLength": 8192
         },
         {
           "type": "boolean",
@@ -91494,12 +91525,14 @@
         {
           "type": "text",
           "id": "AllowAutoConfig_IPv4Filter",
-          "label": "IPv4 filter:"
+          "label": "IPv4 filter:",
+          "maxLength": 1024
         },
         {
           "type": "text",
           "id": "AllowAutoConfig_IPv6Filter",
-          "label": "IPv6 filter:"
+          "label": "IPv6 filter:",
+          "maxLength": 1024
         }
       ]
     },
@@ -91653,7 +91686,8 @@
         {
           "type": "text",
           "id": "TrustedHosts_List",
-          "label": "TrustedHostsList:"
+          "label": "TrustedHostsList:",
+          "maxLength": 1024
         }
       ]
     },

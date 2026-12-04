@@ -366,11 +366,17 @@ policy surface, and read the diff before committing.`,
               element.min = elementAttributes.minValue !== undefined ? Number(elementAttributes.minValue) : 0;
               element.max = elementAttributes.maxValue !== undefined ? Number(elementAttributes.maxValue) : 9999;
             }
+            if(element.type === 'text' && elementAttributes.maxLength !== undefined) {
+              element.maxLength = Number(elementAttributes.maxLength);
+            }
             if(element.type === 'list') {
               element.explicitValue = elementAttributes.explicitValue === 'true' || undefined;
               // The MDM writes whatever names it is sent, so the generator has to send the ones Group Policy
               // would: without a valuePrefix, that is each entry's own value rather than 1, 2, 3.
               element.namedByValue = (!element.explicitValue && elementAttributes.valuePrefix === undefined) || undefined;
+              if(elementAttributes.valuePrefix) {
+                throw new Error(`${policyAttributes.name} in ${lowercaseAdmxFile} has a list, ${elementAttributes.id}, whose entries are named ${elementAttributes.valuePrefix}1, ${elementAttributes.valuePrefix}2, and so on, which the generator's prompt has no way to show.  Teach the scraper and the prompt that naming before regenerating.`);
+              }
             }
             if(element.type === 'enum') {
               element.items = [];
