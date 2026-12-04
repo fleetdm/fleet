@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "2.0.3",
+      "version": "2.0.4",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'com.logseq.logseq';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.logseq.logseq' AND version_compare(bundle_short_version, '2.0.3') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.logseq.logseq' AND version_compare(bundle_short_version, '2.0.4') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'com.logseq.logseq' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://github.com/logseq/logseq/releases/download/2.0.3/Logseq-darwin-arm64-2.0.3.dmg",
+      "installer_url": "https://github.com/logseq/logseq/releases/download/2.0.4/Logseq-darwin-arm64-2.0.4.dmg",
       "install_script_ref": "c1257b45",
       "uninstall_script_ref": "bcd4b7ee",
-      "sha256": "8c60691da32234584d503d99aebcbc1bd2e606244f2cefc1bcf43c1c4e26dc79",
+      "sha256": "6e91d3d1d6a4700319453cf9e91c641fbda841ed556e111a1d8c7f6a37540693",
       "default_categories": [
         "Productivity"
       ]
