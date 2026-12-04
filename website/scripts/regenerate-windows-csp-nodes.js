@@ -420,11 +420,11 @@ function parseAreaPage(pageHtml) {
   let stripTags = (fragment)=>{
     // Removed whole, before tags: a comment Microsoft's authors left in the page can hold a markdown note, and
     // stripped as a tag, everything after the note's first ">" would read as page text.
-    let withoutScripts = fragment.replace(/<!--[\s\S]*?-->/g, '');
+    let withoutScripts = fragment;
     let previous;
     do {
       previous = withoutScripts;
-      withoutScripts = withoutScripts.replace(/<(script|style)[^>]*>[\s\S]*?<\/\1>/gi, '');
+      withoutScripts = withoutScripts.replace(/<!--[\s\S]*?-->/g, '').replace(/<(script|style)[^>]*>[\s\S]*?<\/\1>/gi, '');
     } while (withoutScripts !== previous);
     return _.filter(
       _.map(withoutScripts.replace(/<[^>]+>/g, '\u0000').split('\u0000'), (cell)=>{ return cell.trim(); }),
