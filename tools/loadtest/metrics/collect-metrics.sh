@@ -13,16 +13,33 @@
 #                         integer hours, meaning "that long ago"). Default: now.
 #                         Combine with --interval to grab an arbitrary past range, e.g.
 #                         "--interval 90m --end 2h" = the 90 minutes ending 2 hours ago.
-#   -c, --category CAT    Run category for filing output: baseline | migration | mdm.
+#   -f, --from WHEN       Start of the window, as an absolute UTC timestamp. Use instead of
+#                         --interval: "--from 2026-10-01T17:45:00Z --to 2026-10-01T19:30:00Z".
+#   -t, --to WHEN         End of the window, as an absolute UTC timestamp: --end with a timestamp.
+#   -c, --category CAT    Run category for filing output: baseline | migration | mdm | long-running | ticket.
 #                         Files output under runs/<category>/<workspace>/. Omit to use runs/<workspace>/.
 #   -n, --note TEXT       Free-form note about this collection (e.g. what was being exercised).
 #                         Embedded as metadata.note; omitted from the JSON when not given.
 #   -o, --output FILE     Output file path (default: runs/[<category>/]<workspace>/<workspace>-<date>Z-<interval>.json)
 #   -r, --region REGION   AWS region (default: us-east-2)
+#   -k, --known-issues FILE  Failures that open fleetdm/fleet issues already cover (default:
+#                         known-issues.json next to this script; "none" turns them off). A
+#                         matched failure is KNOWN and doesn't fail the run; once its issue is
+#                         closed the check counts again.
+#   --notify-url-env VAR  Post the verdict to the webhook URL in environment variable VAR
+#                         (Slack incoming webhook or Workflow webhook, {"text": ...}).
 #   -h, --help            Show this help message
 #
 # The script discovers AWS resources by naming convention from the Terraform workspace name,
-# then collects CloudWatch metrics averaged over the window [end - interval, end].
+# then collects CloudWatch metrics averaged over the window [end - interval, end]. An
+# instance that has been torn down is found from its CloudWatch metrics instead, so a past
+# window can still be collected while CloudWatch keeps the data.
+#
+# Exit status: 0 when every threshold passes, 2 when any fails (the verdict says which),
+# 1 on usage or discovery errors. Deadlocks fail at 5 or more per hour; Fleet server errors fail
+# at 1,000 or more per 4 hours and warn at any (the goal is 0). Warnings, including long cron
+# jobs, are listed but never fail the run.
+# Thresholds are calibrated on lt2-longrunning-10k (README, "Verdict and outages").
 #
 # Required: aws cli v2, jq
 
@@ -36,7 +53,7 @@ for cmd in aws jq; do
 done
 
 usage() {
-  sed -n '3,17p' "$0" | sed 's/^# \?//'
+  sed -n '3,/^# Required/p' "$0" | sed 's/^# \?//'
   exit "${1:-0}"
 }
 
@@ -47,19 +64,28 @@ WORKSPACE=""
 OUTPUT=""
 REGION="us-east-2"
 INTERVAL_INPUT="3h"
+INTERVAL_GIVEN=false
 END_INPUT=""
+FROM_INPUT=""
+TO_INPUT=""
 CATEGORY=""
 NOTE=""
+KNOWN_FILE=""
+NOTIFY_ENV=""
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
     -w|--workspace)  WORKSPACE="$2"; shift 2 ;;
-    -i|--interval)   INTERVAL_INPUT="$2"; shift 2 ;;
+    -i|--interval)   INTERVAL_INPUT="$2"; INTERVAL_GIVEN=true; shift 2 ;;
     -e|--end)        END_INPUT="$2"; shift 2 ;;
+    -f|--from)       FROM_INPUT="$2"; shift 2 ;;
+    -t|--to)         TO_INPUT="$2"; shift 2 ;;
     -c|--category)   CATEGORY="$2"; shift 2 ;;
     -n|--note)       NOTE="$2"; shift 2 ;;
     -o|--output)     OUTPUT="$2"; shift 2 ;;
     -r|--region)     REGION="$2"; shift 2 ;;
+    -k|--known-issues) KNOWN_FILE="$2"; shift 2 ;;
+    --notify-url-env) NOTIFY_ENV="$2"; shift 2 ;;
     -h|--help)       usage 0 ;;
     -*)              echo "Unknown option: $1" >&2; usage 1 ;;
     *)               echo "Unknown argument: $1. Use --workspace to specify the workspace name." >&2; usage 1 ;;
@@ -81,8 +107,8 @@ fi
 
 if [[ -n "$CATEGORY" ]]; then
   case "$CATEGORY" in
-    baseline|migration|mdm) ;;
-    *) echo "Error: --category must be one of: baseline, migration, mdm. Got: '$CATEGORY'" >&2; exit 1 ;;
+    baseline|migration|mdm|long-running|ticket) ;;
+    *) echo "Error: --category must be one of: baseline, migration, mdm, long-running, ticket. Got: '$CATEGORY'" >&2; exit 1 ;;
   esac
 fi
 
@@ -120,6 +146,18 @@ case "$INTERVAL_UNIT" in
 esac
 INTERVAL_LABEL="${INTERVAL_NUM}${INTERVAL_UNIT}"
 
+if [[ -n "$TO_INPUT" ]]; then
+  if [[ -n "$END_INPUT" ]]; then
+    echo "Error: use --to or --end, not both." >&2
+    exit 1
+  fi
+  if [[ ! "$TO_INPUT" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$ ]]; then
+    echo "Error: --to must be a UTC timestamp (2026-08-28T02:28:58Z). Got: '$TO_INPUT'" >&2
+    exit 1
+  fi
+  END_INPUT="$TO_INPUT"
+fi
+
 # Resolve the end of the window: now, an absolute UTC timestamp, or a relative age.
 if [[ -z "$END_INPUT" ]]; then
   END_TIME=$(date -u +"%Y-%m-%dT%H:%M:%SZ")
@@ -143,6 +181,36 @@ else
   exit 1
 fi
 
+# --from replaces --interval: the window runs from it to the end. CloudWatch periods are
+# whole minutes, so the window is trimmed to one.
+if [[ -n "$FROM_INPUT" ]]; then
+  if [[ "$INTERVAL_GIVEN" == true ]]; then
+    echo "Error: use --from or --interval, not both." >&2
+    exit 1
+  fi
+  if [[ ! "$FROM_INPUT" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$ ]]; then
+    echo "Error: --from must be a UTC timestamp (2026-08-28T02:28:58Z). Got: '$FROM_INPUT'" >&2
+    exit 1
+  fi
+  if [[ "$(uname)" == "Darwin" ]]; then
+    from_epoch=$(date -j -u -f "%Y-%m-%dT%H:%M:%SZ" "$FROM_INPUT" +%s)
+    end_epoch=$(date -j -u -f "%Y-%m-%dT%H:%M:%SZ" "$END_TIME" +%s)
+  else
+    from_epoch=$(date -u -d "$FROM_INPUT" +%s)
+    end_epoch=$(date -u -d "$END_TIME" +%s)
+  fi
+  INTERVAL_SECONDS=$(( (end_epoch - from_epoch) / 60 * 60 ))
+  if (( INTERVAL_SECONDS < 60 )); then
+    echo "Error: --from must be at least a minute before the end of the window." >&2
+    exit 1
+  fi
+  if (( INTERVAL_SECONDS % 3600 == 0 )); then
+    INTERVAL_LABEL="$((INTERVAL_SECONDS / 3600))h"
+  else
+    INTERVAL_LABEL="$((INTERVAL_SECONDS / 60))m"
+  fi
+fi
+
 TIMESTAMP="$END_TIME"
 # Wall-clock time this run actually executed. Distinct from the window end once
 # --end is used to collect a historical range.
@@ -155,6 +223,43 @@ mkdir -p "$METRICS_DIR"
 END_STAMP="${END_TIME//:/}"
 END_STAMP="${END_STAMP/T/-}"
 OUTPUT="${OUTPUT:-${METRICS_DIR}/${WORKSPACE}-${END_STAMP}-${INTERVAL_LABEL}.json}"
+
+# ---------------------------------------------------------------------------
+# Known issues: failures that an open fleetdm/fleet issue already covers (known-issues.json).
+# A matched failure is reported as KNOWN and doesn't fail the run. When the issue is closed the
+# entry stops matching, so the check counts again and the synopsis says to remove the entry.
+# Unreachable GitHub: entries count as open, and the synopsis says the state wasn't checked.
+# ---------------------------------------------------------------------------
+KNOWN_FILE="${KNOWN_FILE:-$SCRIPT_DIR/known-issues.json}"
+KNOWN_ACTIVE="[]"
+KNOWN_CLOSED="[]"
+# issue_state <owner/repo#N>: {"state", "closed_at", "milestone"}, or nothing if GitHub can't be reached.
+issue_state() {
+  local repo="${1%%#*}" n="${1##*#}" out=""
+  if command -v gh >/dev/null 2>&1; then
+    out=$(gh api "repos/$repo/issues/$n" 2>/dev/null || true)
+  fi
+  if [[ -z "$out" ]]; then
+    out=$(curl -fsS -m 10 -H 'Accept: application/vnd.github+json' "https://api.github.com/repos/$repo/issues/$n" 2>/dev/null || true)
+  fi
+  [[ -n "$out" ]] && echo "$out" | jq -c '{state, closed_at, milestone: (.milestone.title // null)}' 2>/dev/null || true
+}
+if [[ "$KNOWN_FILE" != none && -f "$KNOWN_FILE" ]]; then
+  known_entries=$(jq -c --arg ws "$WORKSPACE" '[.entries[] | select((.workspaces // []) == [] or (.workspaces | index($ws)))]' "$KNOWN_FILE") \
+    || { echo "Error: can't read $KNOWN_FILE" >&2; exit 1; }
+  known_states="{}"
+  for ref in $(echo "$known_entries" | jq -r '.[].issue' | sort -u); do
+    st=$(issue_state "$ref")
+    known_states=$(jq -n --argjson s "$known_states" --arg r "$ref" --argjson v "${st:-null}" '$s + {($r): $v}')
+  done
+  KNOWN_ACTIVE=$(jq -n --argjson e "$known_entries" --argjson s "$known_states" \
+    '[$e[] | . + {state: ($s[.issue].state // "unchecked")} | select(.state != "closed")]')
+  KNOWN_CLOSED=$(jq -n --argjson e "$known_entries" --argjson s "$known_states" \
+    '[$e[] | select($s[.issue].state == "closed") | . + {closed_at: $s[.issue].closed_at, milestone: $s[.issue].milestone}]')
+  echo "Known issues ($KNOWN_FILE): $(echo "$KNOWN_ACTIVE" | jq length) open, $(echo "$KNOWN_CLOSED" | jq length) closed, $(echo "$KNOWN_ACTIVE" | jq '[.[] | select(.state == "unchecked")] | length') unchecked"
+elif [[ "$KNOWN_FILE" != none ]]; then
+  echo "Known issues: $KNOWN_FILE not found, none applied" >&2
+fi
 # Ensure the parent dir exists even when a custom --output path is given.
 mkdir -p "$(dirname "$OUTPUT")"
 
@@ -186,6 +291,18 @@ fi
 # on sub-5-minute intervals).
 MAX_POINTS=$(( INTERVAL_SECONDS / 300 ))
 
+# Resolution for the outage signals (tasks running vs desired). CloudWatch keeps 1-minute
+# data for 15 days, 5-minute data until 63 days, then hourly, and a request finer than
+# what's kept returns nothing. A request is also capped at 1,440 datapoints.
+WINDOW_AGE_DAYS=$(( ($(date -u +%s) - START_EPOCH) / 86400 ))
+if (( WINDOW_AGE_DAYS < 15 && INTERVAL_SECONDS / 60 <= 1440 )); then
+  FINE_PERIOD=60
+elif (( WINDOW_AGE_DAYS < 63 && INTERVAL_SECONDS / 300 <= 1440 )); then
+  FINE_PERIOD=300
+else
+  FINE_PERIOD=3600
+fi
+
 # Performance Insights aligns the requested window to a multiple of
 # --period-in-seconds. With period=3600 a sub-hour window collapses (aligned
 # start == aligned end, zero datapoints) and a 30m window can expand to 2h, so
@@ -204,219 +321,6 @@ echo "Region: $REGION"
 echo "Interval: ${INTERVAL_LABEL}"
 echo "Time range: $START_TIME → $END_TIME"
 echo ""
-
-# ---------------------------------------------------------------------------
-# Resource name derivation
-# ---------------------------------------------------------------------------
-# Two possible naming schemes:
-#   Root config:  cluster = fleet-<ws>-backend, rds = fleetdm-<ws>-mysql, redis = fleet-<ws>-redis
-#   Infra module: cluster = fleet-<ws>,         rds = fleet-<ws>,         redis = fleet-<ws>
-
-PREFIX="fleet-${WORKSPACE}"
-
-# ---------------------------------------------------------------------------
-# Discovery: find actual resource names
-# ---------------------------------------------------------------------------
-echo "Discovering resources..."
-
-# ECS clusters — try both naming patterns
-ECS_CLUSTER=""
-for candidate in "${PREFIX}-backend" "${PREFIX}"; do
-  if aws ecs describe-clusters --clusters "$candidate" --region "$REGION" \
-       --query "clusters[?status=='ACTIVE'].clusterName" --output text 2>/dev/null | grep -q .; then
-    ECS_CLUSTER="$candidate"
-    break
-  fi
-done
-
-if [[ -z "$ECS_CLUSTER" ]]; then
-  echo "Warning: Could not find ECS cluster for workspace '$WORKSPACE'. Trying tag-based discovery..." >&2
-  ECS_CLUSTER=$(aws ecs list-clusters --region "$REGION" --output json \
-    | jq -r --arg ws "$WORKSPACE" '.clusterArns[] | select(contains($ws))' \
-    | head -1 | xargs -I{} basename {})
-fi
-
-if [[ -z "$ECS_CLUSTER" ]]; then
-  echo "Error: No ECS cluster found for workspace '$WORKSPACE'" >&2
-  exit 1
-fi
-echo "  ECS Cluster: $ECS_CLUSTER"
-
-# ECS services in the cluster
-ECS_SERVICES_JSON=$(aws ecs list-services --cluster "$ECS_CLUSTER" --region "$REGION" --output json 2>/dev/null || echo '{"serviceArns":[]}')
-ECS_SERVICE_ARNS=$(echo "$ECS_SERVICES_JSON" | jq -r '.serviceArns[]')
-
-FLEET_SERVICE=""
-OSQUERY_PERF_SERVICE=""
-APNS_MOCK_SERVICE=""
-LOADTEST_SERVICES=()
-
-for arn in $ECS_SERVICE_ARNS; do
-  svc=$(basename "$arn")
-  case "$svc" in
-    fleet)               FLEET_SERVICE="$svc" ;;
-    osquery_perf)        OSQUERY_PERF_SERVICE="$svc" ;;
-    *apple-apns-mock)    APNS_MOCK_SERVICE="$svc" ;;
-    loadtest-*)          LOADTEST_SERVICES+=("$svc") ;;
-  esac
-done
-
-echo "  Fleet Service: ${FLEET_SERVICE:-<not found>}"
-echo "  osquery-perf Service: ${OSQUERY_PERF_SERVICE:-<not found>}"
-echo "  apns-mock Service: ${APNS_MOCK_SERVICE:-<not found>}"
-echo "  Loadtest Services: ${#LOADTEST_SERVICES[@]} found"
-
-# RDS — try both naming patterns
-RDS_CLUSTER_ID=""
-for candidate in "fleetdm-${WORKSPACE}-mysql" "${PREFIX}"; do
-  if aws rds describe-db-clusters --db-cluster-identifier "$candidate" --region "$REGION" \
-       --query "DBClusters[0].DBClusterIdentifier" --output text 2>/dev/null | grep -q .; then
-    RDS_CLUSTER_ID="$candidate"
-    break
-  fi
-done
-echo "  RDS Cluster: ${RDS_CLUSTER_ID:-<not found>}"
-
-# Get RDS instance identifiers (writer + readers)
-RDS_WRITER_INSTANCE=""
-RDS_READER_INSTANCES=()
-if [[ -n "$RDS_CLUSTER_ID" ]]; then
-  RDS_MEMBERS_JSON=$(aws rds describe-db-clusters --db-cluster-identifier "$RDS_CLUSTER_ID" --region "$REGION" \
-    --query "DBClusters[0].DBClusterMembers" --output json 2>/dev/null || echo "[]")
-  RDS_WRITER_INSTANCE=$(echo "$RDS_MEMBERS_JSON" | jq -r '.[] | select(.IsClusterWriter==true) | .DBInstanceIdentifier' | head -1)
-  while IFS= read -r inst; do
-    [[ -n "$inst" ]] && RDS_READER_INSTANCES+=("$inst")
-  done < <(echo "$RDS_MEMBERS_JSON" | jq -r '.[] | select(.IsClusterWriter==false) | .DBInstanceIdentifier')
-  echo "  RDS Writer: ${RDS_WRITER_INSTANCE:-<not found>}"
-  echo "  RDS Readers: ${RDS_READER_INSTANCES[*]:-<none>}"
-fi
-
-# RDS instance class (for IOPS utilization calculation)
-RDS_WRITER_INSTANCE_CLASS=""
-if [[ -n "$RDS_WRITER_INSTANCE" ]]; then
-  RDS_WRITER_INSTANCE_CLASS=$(aws rds describe-db-instances --db-instance-identifier "$RDS_WRITER_INSTANCE" --region "$REGION" \
-    --query "DBInstances[0].DBInstanceClass" --output text 2>/dev/null || echo "")
-fi
-
-# RDS DbiResourceId for Performance Insights
-RDS_WRITER_DBI_RESOURCE_ID=""
-if [[ -n "$RDS_WRITER_INSTANCE" ]]; then
-  RDS_WRITER_DBI_RESOURCE_ID=$(aws rds describe-db-instances --db-instance-identifier "$RDS_WRITER_INSTANCE" --region "$REGION" \
-    --query "DBInstances[0].DbiResourceId" --output text 2>/dev/null || echo "")
-fi
-
-RDS_READER_DBI_RESOURCE_IDS=()
-# Guard the expansion: bash 3.2 (macOS default) treats "${arr[@]}" on an empty
-# array as an unbound-variable error under `set -u`.
-if [[ ${#RDS_READER_INSTANCES[@]} -gt 0 ]]; then
-  for reader in "${RDS_READER_INSTANCES[@]}"; do
-    rid=$(aws rds describe-db-instances --db-instance-identifier "$reader" --region "$REGION" \
-      --query "DBInstances[0].DbiResourceId" --output text 2>/dev/null || echo "")
-    [[ -n "$rid" ]] && RDS_READER_DBI_RESOURCE_IDS+=("$rid")
-  done
-fi
-
-# ElastiCache Redis — try both naming patterns
-REDIS_REPLICATION_GROUP=""
-for candidate in "${PREFIX}-redis" "${PREFIX}"; do
-  if aws elasticache describe-replication-groups --replication-group-id "$candidate" --region "$REGION" \
-       --query "ReplicationGroups[0].ReplicationGroupId" --output text 2>/dev/null | grep -q .; then
-    REDIS_REPLICATION_GROUP="$candidate"
-    break
-  fi
-done
-echo "  Redis Replication Group: ${REDIS_REPLICATION_GROUP:-<not found>}"
-
-REDIS_NODE_IDS=()
-if [[ -n "$REDIS_REPLICATION_GROUP" ]]; then
-  while IFS= read -r nid; do
-    [[ -n "$nid" ]] && REDIS_NODE_IDS+=("$nid")
-  done < <(aws elasticache describe-replication-groups --replication-group-id "$REDIS_REPLICATION_GROUP" --region "$REGION" \
-    --query "ReplicationGroups[0].MemberClusters[]" --output json 2>/dev/null | jq -r '.[]')
-  echo "  Redis Nodes: ${REDIS_NODE_IDS[*]:-<none>}"
-fi
-
-# The mock APNs server runs its own ElastiCache rather than sharing Fleet's, so
-# a full-fleet push wave does not perturb the system under test. Only exists
-# when the deployment enabled Apple MDM.
-APNS_REDIS_REPLICATION_GROUP=""
-if aws elasticache describe-replication-groups --replication-group-id "${PREFIX}-apns-mock" --region "$REGION" \
-     --query "ReplicationGroups[0].ReplicationGroupId" --output text 2>/dev/null | grep -q .; then
-  APNS_REDIS_REPLICATION_GROUP="${PREFIX}-apns-mock"
-fi
-
-APNS_REDIS_NODE_IDS=()
-if [[ -n "$APNS_REDIS_REPLICATION_GROUP" ]]; then
-  while IFS= read -r nid; do
-    [[ -n "$nid" ]] && APNS_REDIS_NODE_IDS+=("$nid")
-  done < <(aws elasticache describe-replication-groups --replication-group-id "$APNS_REDIS_REPLICATION_GROUP" --region "$REGION" \
-    --query "ReplicationGroups[0].MemberClusters[]" --output json 2>/dev/null | jq -r '.[]')
-fi
-echo "  apns-mock Redis: ${APNS_REDIS_REPLICATION_GROUP:-<not found>} (${APNS_REDIS_NODE_IDS[*]:-<none>})"
-
-# ALB discovery
-ALB_ARN_SUFFIX=""
-ALB_TG_ARN_SUFFIX=""
-ALB_ARN=$(aws elbv2 describe-load-balancers --region "$REGION" --output json 2>/dev/null \
-  | jq -r --arg ws "$WORKSPACE" '.LoadBalancers[] | select(.LoadBalancerName | contains($ws)) | .LoadBalancerArn' \
-  | head -1)
-if [[ -n "$ALB_ARN" ]]; then
-  # Extract the suffix after "app/" for CloudWatch dimensions
-  ALB_ARN_SUFFIX=$(echo "$ALB_ARN" | grep -o '\(app\|net\)/.*')
-  echo "  ALB: $ALB_ARN_SUFFIX"
-
-  # Find the target group for the fleet service
-  ALB_TG_ARN=$(aws elbv2 describe-target-groups --load-balancer-arn "$ALB_ARN" --region "$REGION" \
-    --query "TargetGroups[0].TargetGroupArn" --output text 2>/dev/null || echo "")
-  if [[ -n "$ALB_TG_ARN" ]]; then
-    ALB_TG_ARN_SUFFIX=$(echo "$ALB_TG_ARN" | grep -o 'targetgroup/.*')
-    echo "  ALB Target Group: $ALB_TG_ARN_SUFFIX"
-  fi
-else
-  echo "  ALB: <not found>"
-fi
-
-# Discover CloudWatch log group for Fleet server
-# Try exact name matches first, then fall back to a broad search.
-# Patterns: /ecs/<prefix>-backend/fleet, /ecs/<prefix>/fleet, <prefix> (bare)
-FLEET_LOG_GROUP=""
-for candidate in "/ecs/${PREFIX}-backend/fleet" "/ecs/${PREFIX}/fleet" "${PREFIX}"; do
-  if aws logs describe-log-groups --log-group-name-prefix "$candidate" --region "$REGION" \
-       --query "logGroups[0].logGroupName" --output text 2>/dev/null | grep -q "^${candidate}"; then
-    FLEET_LOG_GROUP="$candidate"
-    break
-  fi
-done
-if [[ -z "$FLEET_LOG_GROUP" ]]; then
-  # Broad search: find log groups containing the workspace name and "fleet",
-  # excluding Container Insights groups (which are metrics, not application logs).
-  FLEET_LOG_GROUP=$(aws logs describe-log-groups --region "$REGION" --output json 2>/dev/null \
-    | jq -r --arg ws "$WORKSPACE" '.logGroups[].logGroupName | select(contains($ws)) | select(contains("fleet")) | select(contains("containerinsights") | not)' \
-    | head -1)
-fi
-echo "  Fleet Log Group: ${FLEET_LOG_GROUP:-<not found>}"
-
-# Discover CloudWatch log group for apns-mock server
-# Pattern: <prefix>-apple-apns-mock (bare name, not under /ecs/)
-APNS_LOG_GROUP=""
-if [[ -n "$APNS_MOCK_SERVICE" ]]; then
-  candidate="${PREFIX}-apple-apns-mock"
-  if aws logs describe-log-groups --log-group-name-prefix "$candidate" --region "$REGION" \
-       --query "logGroups[0].logGroupName" --output text 2>/dev/null | grep -q "^${candidate}"; then
-    APNS_LOG_GROUP="$candidate"
-  fi
-  # Fallback: broad search for any log group containing workspace name and "apns-mock",
-  # excluding Container Insights groups (which are metrics, not application logs).
-  if [[ -z "$APNS_LOG_GROUP" ]]; then
-    APNS_LOG_GROUP=$(aws logs describe-log-groups --region "$REGION" --output json 2>/dev/null \
-      | jq -r --arg ws "$WORKSPACE" '.logGroups[].logGroupName | select(contains($ws)) | select(contains("apns-mock") or contains("apple-apns-mock")) | select(contains("containerinsights") | not)' \
-      | head -1)
-  fi
-fi
-echo "  apns-mock Log Group: ${APNS_LOG_GROUP:-<not found>}"
-
-echo ""
-echo "Collecting CloudWatch metrics..."
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -471,19 +375,28 @@ collect_metric() {
     'if $dp then $dp + {"data_points": $dp_count, "max_points": $max_points, "data_coverage": (if $dp_count > 0 then ($dp_count / $max_points * 100 | round / 100) else 0 end)} else null end'
 }
 
-# collect_ecs_utilization <cluster> <service> <utilized_metric> <reserved_metric>
+# collect_ecs_utilization <cluster> <services> <utilized_metric> <reserved_metric>
 # Computes utilization as Sum(Utilized) / Sum(Reserved) * 100 using Container Insights.
 # This matches the ECS Performance Dashboard formula and gives accurate service-wide
-# percentages. Returns JSON with Average, Minimum, Maximum as percentages, plus
-# data_coverage info.
+# percentages. <services> is one service or a space-separated list, summed together
+# (osquery-perf runs one service per container with stable host identities). Returns
+# JSON with Average, Minimum, Maximum as percentages, plus data_coverage info.
 collect_ecs_utilization() {
-  local cluster="$1" service="$2" util_metric="$3" resv_metric="$4"
-  local dims="Name=ClusterName,Value=$cluster Name=ServiceName,Value=$service"
+  local cluster="$1" services="$2" util_metric="$3" resv_metric="$4"
+  local svc dims raw util_all='[]' resv_all='[]'
 
   # Get utilized and reserved at 5-min granularity using Sum stat
+  for svc in $services; do
+    dims="Name=ClusterName,Value=$cluster Name=ServiceName,Value=$svc"
+    raw=$(get_metric "ECS/ContainerInsights" "$util_metric" "$dims" 300 Sum)
+    util_all=$(jq -n --argjson a "$util_all" --argjson b "$raw" '$a + ($b.Datapoints // [])')
+    raw=$(get_metric "ECS/ContainerInsights" "$resv_metric" "$dims" 300 Sum)
+    resv_all=$(jq -n --argjson a "$resv_all" --argjson b "$raw" '$a + ($b.Datapoints // [])')
+  done
+  local sum_by_ts='{Datapoints: [group_by(.Timestamp)[] | {Timestamp: .[0].Timestamp, Sum: (map(.Sum) | add)}]}'
   local util_raw resv_raw
-  util_raw=$(get_metric "ECS/ContainerInsights" "$util_metric" "$dims" 300 Sum)
-  resv_raw=$(get_metric "ECS/ContainerInsights" "$resv_metric" "$dims" 300 Sum)
+  util_raw=$(echo "$util_all" | jq "$sum_by_ts")
+  resv_raw=$(echo "$resv_all" | jq "$sum_by_ts")
 
   # Compute utilization percentage per 5-min period, then derive avg/min/max.
   # As above, data_coverage is a 0-1 ratio (1.0 == full coverage), not a percentage.
@@ -559,13 +472,11 @@ collect_service_health() {
   if [[ -n "$stopped_arns" ]]; then
     details=$(aws ecs describe-tasks --cluster "$cluster" --tasks $stopped_arns \
       --region "$REGION" --output json 2>/dev/null || echo '{"tasks":[]}')
-    # Both sides are truncated to whole seconds so the CLI's fractional-offset
-    # timestamps compare correctly against START_TIME/END_TIME.
-    abnormal=$(echo "$details" | jq --arg s "$START_TIME" --arg e "$END_TIME" '
-      [.tasks[] | select(.stoppedAt)
-        | select((.stoppedAt | .[0:19]) >= ($s | .[0:19]))
-        | select((.stoppedAt | .[0:19]) <= ($e | .[0:19]))
-        | select([.containers[]? | select(.exitCode > 0)] | length > 0)] | length')
+    # The CLI prints timestamps with a local offset, so compare instants, not strings.
+    abnormal=$(echo "$details" | jq --argjson start "$START_EPOCH" --argjson wend "$END_EPOCH" \
+      "$JQ_TS_EPOCH$JQ_STOP_DEFS"'
+      [.tasks[] | select(.stoppedAt) | (.stoppedAt | ts_epoch) as $t
+        | select($t >= $start and $t <= $wend) | select(stop_kind != null)] | length')
   fi
 
   local running running_arns
@@ -579,14 +490,13 @@ collect_service_health() {
       --region "$REGION" --output json 2>/dev/null || echo '{"tasks":[]}')
   fi
 
-  echo "$details" | jq --arg now "$TIMESTAMP" --argjson abnormal "${abnormal:-0}" '
-    [.tasks[] | select(.startedAt) | {
+  echo "$details" | jq --argjson now "$END_EPOCH" --argjson abnormal "${abnormal:-0}" "$JQ_TS_EPOCH"'
+    [.tasks[] | select(.startedAt) | (.startedAt | ts_epoch) as $e | {
       task_id: (.taskArn | split("/") | last),
       started_at: .startedAt,
-      uptime_min: ((($now | .[0:19] | strptime("%Y-%m-%dT%H:%M:%S") | mktime) -
-                    (.startedAt | .[0:19] | strptime("%Y-%m-%dT%H:%M:%S") | mktime)) / 60
-                   | . * 100 | round / 100)
-    }] | sort_by(.started_at) as $tasks |
+      started_epoch: $e,
+      uptime_min: (($now - $e) / 60 * 100 | round / 100)
+    }] | sort_by(.started_epoch) | map(del(.started_epoch)) as $tasks |
     (if ($tasks | length) > 1
      then (($tasks | first.uptime_min) - ($tasks | last.uptime_min)) * 100 | round / 100
      else 0 end) as $spread |
@@ -599,8 +509,200 @@ collect_service_health() {
     }' 2>/dev/null || echo '{"abnormal_stops": null, "running_tasks": null}'
 }
 
+# jq helper: parse AWS CLI timestamps to epoch seconds. The CLI renders
+# datetimes as ISO 8601 with fractional seconds and a UTC *or local* offset
+# (e.g. "2026-07-10T10:00:00.123000-05:00"), so neither plain strptime nor
+# lexicographic comparison against a "...Z" string is safe.
+JQ_TS_EPOCH='def ts_epoch:
+  sub("\\.[0-9]+"; "") |
+  if endswith("Z") then strptime("%Y-%m-%dT%H:%M:%SZ") | mktime
+  else capture("(?<t>.+)(?<s>[+-])(?<h>[0-9]{2}):?(?<m>[0-9]{2})$") |
+    ((.t | strptime("%Y-%m-%dT%H:%M:%S") | mktime)
+     - (if .s == "+" then 1 else -1 end) * ((.h | tonumber) * 3600 + (.m | tonumber) * 60))
+  end;'
+
+# jq helper: why an ECS task stopped, or null for a normal stop. An OOM kill (exit 137,
+# "OutOfMemoryError: Container killed due to memory usage") and a health-check replacement
+# ("Task failed ELB health checks", which can exit 0) are abnormal; so is any other
+# non-zero exit.
+JQ_STOP_DEFS='def stop_why: ([.stoppedReason // "", (.containers[]? | .reason // "")] | join(" "));
+def stop_kind:
+  stop_why as $why
+  | if ($why | test("OutOfMemory"; "i")) then "oom"
+    elif ($why | test("health check"; "i")) then "health_check"
+    elif ([.containers[]? | select(.exitCode != null and .exitCode > 0)] | length > 0) then "exit_code"
+    else null end;'
+
+# collect_task_availability <cluster> <service...>
+# Running vs desired tasks across the window, from Container Insights. ECS forgets
+# stopped tasks after about an hour, so this is what still shows a crash loop afterwards,
+# even once the instance is torn down. Periods where desired changed or a deployment ran
+# don't count, and neither does the period after a change while new tasks start, so a
+# deliberate scale or redeploy isn't an outage. A dip counts as a whole period.
+# A day of 1-minute data for several services is too big for shell arguments, so the
+# datapoints go through files.
+collect_task_availability() {
+  local cluster="$1"; shift
+  local svc dims dir i=0
+  dir=$(mktemp -d)
+  echo '[]' > "$dir/points-0.json"
+  for svc in "$@"; do
+    i=$((i + 1))
+    dims="Name=ClusterName,Value=$cluster Name=ServiceName,Value=$svc"
+    get_metric "ECS/ContainerInsights" "RunningTaskCount" "$dims" "$FINE_PERIOD" Minimum > "$dir/r"
+    get_metric "ECS/ContainerInsights" "DesiredTaskCount" "$dims" "$FINE_PERIOD" Minimum Maximum > "$dir/d"
+    get_metric "ECS/ContainerInsights" "DeploymentCount" "$dims" "$FINE_PERIOD" Maximum > "$dir/x"
+    jq -n --slurpfile r "$dir/r" --slurpfile d "$dir/d" --slurpfile x "$dir/x" '
+      ($d[0].Datapoints | map({(.Timestamp): .}) | add // {}) as $dm |
+      ($x[0].Datapoints | map({(.Timestamp): .Maximum}) | add // {}) as $xm |
+      [$r[0].Datapoints[] | select($dm[.Timestamp]) | {
+        t: .Timestamp, running: .Minimum,
+        desired_min: $dm[.Timestamp].Minimum, desired_max: $dm[.Timestamp].Maximum,
+        deploys: ($xm[.Timestamp] // 1)}]' > "$dir/points-$i.json"
+  done
+  jq -s --argjson period "$FINE_PERIOD" '
+    (add // []) as $p |
+    [$p | group_by(.t)[] | {
+      t: .[0].t, running: (map(.running) | add),
+      desired_min: (map(.desired_min) | add), desired_max: (map(.desired_max) | add),
+      deploys: (map(.deploys) | max)}] | sort_by(.t) as $s |
+    [range(0; $s | length) as $i | $s[$i] + {
+      steady: ($s[$i].desired_min == $s[$i].desired_max and $s[$i].deploys <= 1 and $s[$i].desired_max > 0
+               and ($i == 0 or $s[$i - 1].desired_max == $s[$i].desired_max))}] as $all |
+    [$all[] | select(.steady)] as $st |
+    if ($all | length) == 0 then null else {
+      desired: ([$all[].desired_max] | max),
+      running_min: (if ($st | length) > 0 then ([$st[].running] | min) else null end),
+      below_desired_minutes: ([$st[] | select(.running < .desired_max)] | length * $period / 60),
+      worst_deficit_pct: ([$st[] | (.desired_max - .running) / .desired_max * 100] | max // 0 | . * 100 | round / 100),
+      steady_periods: ($st | length),
+      periods: ($all | length),
+      period_seconds: $period
+    } end' "$dir"/points-*.json
+  rm -rf "$dir"
+}
+
+# collect_lock_waits <dbi_resource_id>
+# Sessions waiting on InnoDB row locks, per second, from Performance Insights. A row-lock
+# pile-up lasts seconds, and a minute average spreads 30 waiting sessions over 20 seconds
+# into a small number. A stall is a run of consecutive periods with at least
+# LOCK_STALL_SESSIONS sessions waiting. longest_wait_seconds is the longest run of seconds
+# with any session waiting: one statement stuck behind another's lock (a live query behind a
+# host transfer waited 50 s and failed with "Lock wait timeout") never makes a pile-up.
+# Falls back to 1-minute data when per-second data isn't available; resolution_seconds
+# says which. PI pages its results, and per-second
+# pages for a long window are too big for shell arguments, so they go to files.
+LOCK_STALL_SESSIONS=5
+collect_lock_waits() {
+  local rid="$1" period periods chunk cs ce token page_dir n=0
+  local query='[{"Metric":"db.load.avg","GroupBy":{"Group":"db.wait_event","Dimensions":["db.wait_event.name"],"Limit":10}}]'
+  page_dir=$(mktemp -d)
+  # PI returns a few hundred points per request, the last ones of the range (600 at 1 s,
+  # about 6 hours at 60 s), so the window is fetched in chunks. Per-second data for windows
+  # up to 6 hours; minute data beyond that, or when per-second data isn't there.
+  periods="60"
+  (( INTERVAL_SECONDS <= 21600 )) && periods="1 60"
+  for period in $periods; do
+    rm -f "$page_dir"/*.json
+    chunk=$(( period == 1 ? 600 : 18000 ))
+    cs=$START_EPOCH
+    while (( cs < END_EPOCH && n < 400 )); do
+      ce=$(( cs + chunk < END_EPOCH ? cs + chunk : END_EPOCH ))
+      token=""
+      while :; do
+        n=$((n + 1))
+        aws pi get-resource-metrics --service-type RDS --identifier "$rid" \
+          --start-time "$cs" --end-time "$ce" --period-in-seconds "$period" \
+          --metric-queries "$query" ${token:+--next-token "$token"} \
+          --region "$REGION" --output json > "$page_dir/$n.json" 2>/dev/null || { rm -f "$page_dir/$n.json"; break; }
+        token=$(jq -r '.NextToken // empty' "$page_dir/$n.json")
+        [[ -z "$token" || $n -ge 400 ]] && break
+      done
+      cs=$ce
+    done
+    jq -e -s '[.[].MetricList // [] | .[]] | length > 0' "$page_dir"/*.json >/dev/null 2>&1 && break
+  done
+  if ! ls "$page_dir"/*.json >/dev/null 2>&1; then
+    rm -rf "$page_dir"
+    echo null
+    return
+  fi
+  local stats raw ev known sql_dir cs2 ce2 token2 m=0
+  stats='def lock_stats($pts; $period; $n):
+    (reduce $pts[] as $p ({run: 0, longest: 0, stalls: 0, last: null};
+      if $p.v >= $n then
+        (if .run > 0 and .last != null and ($p.t - .last) == $period then .run += 1 else .run = 1 | .stalls += 1 end)
+        | .longest = ([.longest, .run] | max) | .last = $p.t
+      else .run = 0 | .last = $p.t end)) as $r
+    | (reduce $pts[] as $p ({run: 0, longest: 0, last: null};
+      if $p.v >= 0.5 then
+        (if .run > 0 and .last != null and ($p.t - .last) == $period then .run += 1 else .run = 1 end)
+        | .longest = ([.longest, .run] | max) | .last = $p.t
+      else .run = 0 | .last = $p.t end)) as $w
+    | {
+        peak_sessions: ([$pts[].v] | max // 0 | . * 100 | round / 100),
+        stall_seconds: ([$pts[] | select(.v >= $n)] | length * $period),
+        longest_stall_seconds: ($r.longest * $period),
+        stalls: $r.stalls,
+        longest_wait_seconds: ($w.longest * $period)
+      };'
+  raw=$(jq -s --argjson period "$period" --argjson n "$LOCK_STALL_SESSIONS" "$JQ_TS_EPOCH$stats"'
+    [.[].MetricList // [] | .[] | (.Key.Dimensions["db.wait_event.name"] // "") as $ev | select($ev | test("row_lock_wait"))
+     | .DataPoints[] | select(.Value != null) | {e: $ev, t: (.Timestamp | ts_epoch), v: .Value}]
+    | unique_by([.e, .t]) | group_by(.t) | map({t: .[0].t, v: (map(.v) | add)}) | sort_by(.t) as $pts
+    | {resolution_seconds: $period, stall_sessions: $n} + lock_stats($pts; $period; $n)' "$page_dir"/*.json 2>/dev/null || echo null)
+
+  # Known issues with a statement signature: Performance Insights gives the row-lock wait
+  # load per statement (the statement that waits, not the one holding the lock). The known
+  # statements' load is set apart and the checks are judged on the rest ("judged").
+  known=$(echo "$KNOWN_ACTIVE" | jq -c '[.[] | select(.check == "row_locks" and .match != null)]')
+  ev=$(jq -r -s '[.[].MetricList // [] | .[] | .Key.Dimensions["db.wait_event.name"] // empty | select(test("row_lock_wait"))] | unique | first // empty' "$page_dir"/*.json 2>/dev/null || true)
+  if [[ "$raw" != null && -n "$ev" && "$(echo "$known" | jq length)" -gt 0 ]]; then
+    sql_dir=$(mktemp -d)
+    local sql_query
+    sql_query=$(jq -nc --arg ev "$ev" '[{Metric: "db.load.avg", GroupBy: {Group: "db.sql_tokenized", Dimensions: ["db.sql_tokenized.statement"], Limit: 25}, Filter: {"db.wait_event.name": $ev}}]')
+    cs2=$START_EPOCH
+    while (( cs2 < END_EPOCH && m < 400 )); do
+      ce2=$(( cs2 + chunk < END_EPOCH ? cs2 + chunk : END_EPOCH ))
+      token2=""
+      while :; do
+        m=$((m + 1))
+        aws pi get-resource-metrics --service-type RDS --identifier "$rid" \
+          --start-time "$cs2" --end-time "$ce2" --period-in-seconds "$period" \
+          --metric-queries "$sql_query" ${token2:+--next-token "$token2"} \
+          --region "$REGION" --output json > "$sql_dir/$m.json" 2>/dev/null || { rm -f "$sql_dir/$m.json"; break; }
+        token2=$(jq -r '.NextToken // empty' "$sql_dir/$m.json")
+        [[ -z "$token2" || $m -ge 400 ]] && break
+      done
+      cs2=$ce2
+    done
+    if ls "$sql_dir"/*.json >/dev/null 2>&1; then
+      raw=$(jq -s --argjson raw "$raw" --argjson known "$known" --argjson period "$period" --argjson n "$LOCK_STALL_SESSIONS" \
+        "$JQ_TS_EPOCH$stats"'
+        [.[].MetricList // [] | .[]] as $ml
+        | [$ml[] | select((.Key.Dimensions // {})["db.sql_tokenized.statement"] == null) | .DataPoints[] | select(.Value != null)
+           | {t: (.Timestamp | ts_epoch), v: .Value}] | unique_by(.t) as $total
+        | [$ml[] | select((.Key.Dimensions // {})["db.sql_tokenized.statement"] != null)] as $stm
+        | ($known | map(.match) | join("|")) as $any
+        | ([$stm[] | select(.Key.Dimensions["db.sql_tokenized.statement"] | test($any))
+            | .DataPoints[] | select(.Value != null) | {t: (.Timestamp | ts_epoch), v: .Value}]
+           | group_by(.t) | map({key: (.[0].t | tostring), value: (map(.v) | add)}) | from_entries) as $kt
+        | [$total[] | {t, v: ([.v - ($kt[.t | tostring] // 0), 0] | max)}] | sort_by(.t) as $rest
+        | $raw + {
+            judged: lock_stats($rest; $period; $n),
+            known: [$known[] | .match as $re | {issue, match,
+              session_seconds: ([$stm[] | select(.Key.Dimensions["db.sql_tokenized.statement"] | test($re)) | .DataPoints[] | .Value // 0] | add // 0
+                                | . * $period | round),
+              statements: [$stm[] | .Key.Dimensions["db.sql_tokenized.statement"] | select(test($re)) | .[0:80]] | unique}]
+          }' "$sql_dir"/*.json 2>/dev/null || echo "$raw")
+    fi
+    rm -rf "$sql_dir"
+  fi
+  echo "$raw"
+  rm -rf "$page_dir"
+}
+
 # ---------------------------------------------------------------------------
-# Collect ECS Fleet Server metrics
 # max_iops_for_class <instance_class>
 # Returns the max IOPS for a given Aurora instance class. Echoes 0 if unknown.
 # Source: https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/AuroraMySQL.Managing.Performance.html
@@ -669,6 +771,323 @@ vcpus_for_class() {
 }
 
 # ---------------------------------------------------------------------------
+# Resource name derivation
+# ---------------------------------------------------------------------------
+# Two possible naming schemes:
+#   Root config:  cluster = fleet-<ws>-backend, rds = fleetdm-<ws>-mysql, redis = fleet-<ws>-redis
+#   Infra module: cluster = fleet-<ws>,         rds = fleet-<ws>,         redis = fleet-<ws>
+
+PREFIX="fleet-${WORKSPACE}"
+
+# ---------------------------------------------------------------------------
+# Discovery: find actual resource names
+# ---------------------------------------------------------------------------
+echo "Discovering resources..."
+
+# ECS clusters — try both naming patterns
+ECS_CLUSTER=""
+for candidate in "${PREFIX}-backend" "${PREFIX}"; do
+  if aws ecs describe-clusters --clusters "$candidate" --region "$REGION" \
+       --query "clusters[?status=='ACTIVE'].clusterName" --output text 2>/dev/null | grep -q .; then
+    ECS_CLUSTER="$candidate"
+    break
+  fi
+done
+
+if [[ -z "$ECS_CLUSTER" ]]; then
+  echo "Warning: Could not find ECS cluster for workspace '$WORKSPACE'. Trying tag-based discovery..." >&2
+  ECS_CLUSTER=$(aws ecs list-clusters --region "$REGION" --output json \
+    | jq -r --arg ws "$WORKSPACE" '.clusterArns[] | select(contains($ws))' \
+    | head -1 | xargs -I{} basename {})
+fi
+
+# A torn-down instance has no cluster left, but CloudWatch keeps its Container Insights
+# metrics, and list-metrics sees them for two weeks. Collect from those and skip what only
+# the live ECS API knows: stopped tasks, service events and task uptime.
+ECS_LIVE=true
+if [[ -n "$ECS_CLUSTER" ]]; then
+  echo "  ECS Cluster: $ECS_CLUSTER"
+  ECS_SERVICE_NAMES=$(aws ecs list-services --cluster "$ECS_CLUSTER" --region "$REGION" --output json 2>/dev/null \
+    | jq -r '.serviceArns[] | split("/") | last' || true)
+else
+  ECS_LIVE=false
+  ECS_SERVICE_NAMES=""
+  for candidate in "${PREFIX}" "${PREFIX}-backend"; do
+    ECS_SERVICE_NAMES=$(aws cloudwatch list-metrics --namespace ECS/ContainerInsights --metric-name DesiredTaskCount \
+      --dimensions Name=ClusterName,Value="$candidate" --region "$REGION" --output json 2>/dev/null \
+      | jq -r '[.Metrics[].Dimensions[] | select(.Name == "ServiceName") | .Value] | unique | .[]' || true)
+    if [[ -n "$ECS_SERVICE_NAMES" ]]; then
+      ECS_CLUSTER="$candidate"
+      break
+    fi
+  done
+  if [[ -z "$ECS_CLUSTER" ]]; then
+    # Older than list-metrics looks back: assume the infra module's names.
+    ECS_CLUSTER="${PREFIX}"
+    ECS_SERVICE_NAMES=$'fleet\nosquery_perf'
+  fi
+  echo "  ECS Cluster: $ECS_CLUSTER (not running; collecting from CloudWatch only)"
+fi
+
+FLEET_SERVICE=""
+APNS_MOCK_SERVICE=""
+OSQUERY_PERF_SERVICES=()
+LOADTEST_SERVICES=()
+
+for svc in $ECS_SERVICE_NAMES; do
+  case "$svc" in
+    fleet)                        FLEET_SERVICE="$svc" ;;
+    # osquery_perf_<n>: one service per container when stable_host_identities is on.
+    osquery_perf|osquery_perf_*)  OSQUERY_PERF_SERVICES+=("$svc") ;;
+    *apple-apns-mock)             APNS_MOCK_SERVICE="$svc" ;;
+    loadtest-*)                   LOADTEST_SERVICES+=("$svc") ;;
+  esac
+done
+OSQUERY_PERF_SERVICE="${OSQUERY_PERF_SERVICES[0]:-}"
+
+echo "  Fleet Service: ${FLEET_SERVICE:-<not found>}"
+echo "  osquery-perf Services: ${#OSQUERY_PERF_SERVICES[@]} found"
+echo "  apns-mock Service: ${APNS_MOCK_SERVICE:-<not found>}"
+echo "  Loadtest Services: ${#LOADTEST_SERVICES[@]} found"
+
+# RDS — try both naming patterns
+RDS_CLUSTER_ID=""
+for candidate in "fleetdm-${WORKSPACE}-mysql" "${PREFIX}"; do
+  if aws rds describe-db-clusters --db-cluster-identifier "$candidate" --region "$REGION" \
+       --query "DBClusters[0].DBClusterIdentifier" --output text 2>/dev/null | grep -q .; then
+    RDS_CLUSTER_ID="$candidate"
+    break
+  fi
+done
+echo "  RDS Cluster: ${RDS_CLUSTER_ID:-<not found>}"
+
+# Get RDS instance identifiers (writer + readers)
+RDS_WRITER_INSTANCE=""
+RDS_READER_INSTANCES=()
+if [[ -n "$RDS_CLUSTER_ID" ]]; then
+  RDS_MEMBERS_JSON=$(aws rds describe-db-clusters --db-cluster-identifier "$RDS_CLUSTER_ID" --region "$REGION" \
+    --query "DBClusters[0].DBClusterMembers" --output json 2>/dev/null || echo "[]")
+  RDS_WRITER_INSTANCE=$(echo "$RDS_MEMBERS_JSON" | jq -r '.[] | select(.IsClusterWriter==true) | .DBInstanceIdentifier' | head -1)
+  while IFS= read -r inst; do
+    [[ -n "$inst" ]] && RDS_READER_INSTANCES+=("$inst")
+  done < <(echo "$RDS_MEMBERS_JSON" | jq -r '.[] | select(.IsClusterWriter==false) | .DBInstanceIdentifier')
+  echo "  RDS Writer: ${RDS_WRITER_INSTANCE:-<not found>}"
+  echo "  RDS Readers: ${RDS_READER_INSTANCES[*]:-<none>}"
+elif [[ "$ECS_LIVE" == false ]]; then
+  # Torn down: find the instances from their CloudWatch metrics. Only readers report
+  # AuroraReplicaLag, which tells the writer apart.
+  while IFS= read -r inst; do
+    [[ -z "$inst" ]] && continue
+    lag=$(get_metric "AWS/RDS" "AuroraReplicaLag" "Name=DBInstanceIdentifier,Value=$inst" "$INTERVAL_SECONDS" SampleCount \
+      | jq '[.Datapoints[].SampleCount] | add // 0')
+    if [[ "$lag" == "0" ]]; then
+      RDS_WRITER_INSTANCE="$inst"
+    else
+      RDS_READER_INSTANCES+=("$inst")
+    fi
+  done < <(aws cloudwatch list-metrics --namespace AWS/RDS --metric-name CPUUtilization --region "$REGION" --output json 2>/dev/null \
+    | jq -r --arg a "${PREFIX}-" --arg b "fleetdm-${WORKSPACE}-mysql-" \
+      '[.Metrics[].Dimensions[] | select(.Name == "DBInstanceIdentifier") | .Value
+        | select(startswith($a) or startswith($b))] | unique | .[]' || true)
+  if [[ -z "$RDS_WRITER_INSTANCE" && ${#RDS_READER_INSTANCES[@]} -eq 0 ]]; then
+    # Older than list-metrics looks back: try the infra module's instance names.
+    for n in one two three four five; do
+      inst="${PREFIX}-$n"
+      cpu=$(get_metric "AWS/RDS" "CPUUtilization" "Name=DBInstanceIdentifier,Value=$inst" "$INTERVAL_SECONDS" SampleCount \
+        | jq '[.Datapoints[].SampleCount] | add // 0')
+      [[ "$cpu" == "0" ]] && continue
+      lag=$(get_metric "AWS/RDS" "AuroraReplicaLag" "Name=DBInstanceIdentifier,Value=$inst" "$INTERVAL_SECONDS" SampleCount \
+        | jq '[.Datapoints[].SampleCount] | add // 0')
+      if [[ "$lag" == "0" ]]; then RDS_WRITER_INSTANCE="$inst"; else RDS_READER_INSTANCES+=("$inst"); fi
+    done
+  fi
+  echo "  RDS Writer: ${RDS_WRITER_INSTANCE:-<not found>} (from CloudWatch)"
+  echo "  RDS Readers: ${RDS_READER_INSTANCES[*]:-<none>}"
+fi
+
+# RDS instance class (for IOPS utilization calculation)
+RDS_WRITER_INSTANCE_CLASS=""
+if [[ -n "$RDS_WRITER_INSTANCE" ]]; then
+  RDS_WRITER_INSTANCE_CLASS=$(aws rds describe-db-instances --db-instance-identifier "$RDS_WRITER_INSTANCE" --region "$REGION" \
+    --query "DBInstances[0].DBInstanceClass" --output text 2>/dev/null || echo "")
+fi
+
+# RDS DbiResourceId for Performance Insights
+RDS_WRITER_DBI_RESOURCE_ID=""
+if [[ -n "$RDS_WRITER_INSTANCE" ]]; then
+  RDS_WRITER_DBI_RESOURCE_ID=$(aws rds describe-db-instances --db-instance-identifier "$RDS_WRITER_INSTANCE" --region "$REGION" \
+    --query "DBInstances[0].DbiResourceId" --output text 2>/dev/null || echo "")
+fi
+
+RDS_READER_DBI_RESOURCE_IDS=()
+# Guard the expansion: bash 3.2 (macOS default) treats "${arr[@]}" on an empty
+# array as an unbound-variable error under `set -u`.
+if [[ ${#RDS_READER_INSTANCES[@]} -gt 0 ]]; then
+  for reader in "${RDS_READER_INSTANCES[@]}"; do
+    rid=$(aws rds describe-db-instances --db-instance-identifier "$reader" --region "$REGION" \
+      --query "DBInstances[0].DbiResourceId" --output text 2>/dev/null || echo "")
+    [[ -n "$rid" ]] && RDS_READER_DBI_RESOURCE_IDS+=("$rid")
+  done
+fi
+
+# ElastiCache Redis — try both naming patterns
+REDIS_REPLICATION_GROUP=""
+for candidate in "${PREFIX}-redis" "${PREFIX}"; do
+  if aws elasticache describe-replication-groups --replication-group-id "$candidate" --region "$REGION" \
+       --query "ReplicationGroups[0].ReplicationGroupId" --output text 2>/dev/null | grep -q .; then
+    REDIS_REPLICATION_GROUP="$candidate"
+    break
+  fi
+done
+echo "  Redis Replication Group: ${REDIS_REPLICATION_GROUP:-<not found>}"
+
+REDIS_NODE_IDS=()
+if [[ -n "$REDIS_REPLICATION_GROUP" ]]; then
+  while IFS= read -r nid; do
+    [[ -n "$nid" ]] && REDIS_NODE_IDS+=("$nid")
+  done < <(aws elasticache describe-replication-groups --replication-group-id "$REDIS_REPLICATION_GROUP" --region "$REGION" \
+    --query "ReplicationGroups[0].MemberClusters[]" --output json 2>/dev/null | jq -r '.[]')
+  echo "  Redis Nodes: ${REDIS_NODE_IDS[*]:-<none>}"
+fi
+
+# Torn down: the node ids are <group>-001, -002, ... in CloudWatch.
+CW_CACHE_CLUSTERS=""
+if [[ "$ECS_LIVE" == false ]]; then
+  CW_CACHE_CLUSTERS=$(aws cloudwatch list-metrics --namespace AWS/ElastiCache --metric-name EngineCPUUtilization \
+    --region "$REGION" --output json 2>/dev/null \
+    | jq -r '[.Metrics[].Dimensions[] | select(.Name == "CacheClusterId") | .Value] | unique | .[]' || true)
+fi
+if [[ -z "$REDIS_REPLICATION_GROUP" && "$ECS_LIVE" == false ]]; then
+  for candidate in "${PREFIX}-redis" "${PREFIX}"; do
+    while IFS= read -r nid; do
+      [[ -n "$nid" ]] && REDIS_NODE_IDS+=("$nid")
+    done < <(echo "$CW_CACHE_CLUSTERS" | grep -E "^${candidate}-[0-9]+$" || true)
+    if [[ ${#REDIS_NODE_IDS[@]} -gt 0 ]]; then
+      REDIS_REPLICATION_GROUP="$candidate"
+      break
+    fi
+  done
+  if [[ ${#REDIS_NODE_IDS[@]} -eq 0 ]]; then
+    # Older than list-metrics looks back: try the infra module's node names.
+    for n in 001 002 003 004 005; do
+      cpu=$(get_metric "AWS/ElastiCache" "EngineCPUUtilization" "Name=CacheClusterId,Value=${PREFIX}-$n" "$INTERVAL_SECONDS" SampleCount \
+        | jq '[.Datapoints[].SampleCount] | add // 0')
+      [[ "$cpu" != "0" ]] && REDIS_NODE_IDS+=("${PREFIX}-$n")
+    done
+    [[ ${#REDIS_NODE_IDS[@]} -gt 0 ]] && REDIS_REPLICATION_GROUP="${PREFIX}"
+  fi
+  echo "  Redis Nodes: ${REDIS_NODE_IDS[*]:-<none>} (from CloudWatch)"
+fi
+
+# The mock APNs server runs its own ElastiCache rather than sharing Fleet's, so
+# a full-fleet push wave does not perturb the system under test. Only exists
+# when the deployment enabled Apple MDM.
+APNS_REDIS_REPLICATION_GROUP=""
+if aws elasticache describe-replication-groups --replication-group-id "${PREFIX}-apns-mock" --region "$REGION" \
+     --query "ReplicationGroups[0].ReplicationGroupId" --output text 2>/dev/null | grep -q .; then
+  APNS_REDIS_REPLICATION_GROUP="${PREFIX}-apns-mock"
+fi
+
+APNS_REDIS_NODE_IDS=()
+if [[ -n "$APNS_REDIS_REPLICATION_GROUP" ]]; then
+  while IFS= read -r nid; do
+    [[ -n "$nid" ]] && APNS_REDIS_NODE_IDS+=("$nid")
+  done < <(aws elasticache describe-replication-groups --replication-group-id "$APNS_REDIS_REPLICATION_GROUP" --region "$REGION" \
+    --query "ReplicationGroups[0].MemberClusters[]" --output json 2>/dev/null | jq -r '.[]')
+elif [[ -n "$CW_CACHE_CLUSTERS" ]]; then
+  while IFS= read -r nid; do
+    [[ -n "$nid" ]] && APNS_REDIS_NODE_IDS+=("$nid")
+  done < <(echo "$CW_CACHE_CLUSTERS" | grep -E "^${PREFIX}-apns-mock-[0-9]+$" || true)
+  [[ ${#APNS_REDIS_NODE_IDS[@]} -gt 0 ]] && APNS_REDIS_REPLICATION_GROUP="${PREFIX}-apns-mock"
+fi
+echo "  apns-mock Redis: ${APNS_REDIS_REPLICATION_GROUP:-<not found>} (${APNS_REDIS_NODE_IDS[*]:-<none>})"
+
+# ALB discovery. An instance can have several (the infra module has a public one and an
+# internal "-int" one that carries the hosts), so take the one that served the most
+# requests in the window. A torn-down instance's load balancers come from CloudWatch.
+ALB_ARN_SUFFIX=""
+ALB_TG_ARN_SUFFIX=""
+ALB_CANDIDATES=$(aws elbv2 describe-load-balancers --region "$REGION" --output json 2>/dev/null \
+  | jq -r --arg ws "$WORKSPACE" '.LoadBalancers[] | select(.LoadBalancerName | contains($ws)) | .LoadBalancerArn
+    | capture("(?<s>(app|net)/.*)").s' || true)
+if [[ -z "$ALB_CANDIDATES" ]]; then
+  ALB_CANDIDATES=$(aws cloudwatch list-metrics --namespace AWS/ApplicationELB --metric-name RequestCount \
+    --region "$REGION" --output json 2>/dev/null \
+    | jq -r --arg p "app/${PREFIX}" '[.Metrics[].Dimensions[] | select(.Name == "LoadBalancer") | .Value
+      | select(startswith($p + "/") or startswith($p + "-"))] | unique | .[]' || true)
+fi
+alb_best=-1
+for candidate in $ALB_CANDIDATES; do
+  reqs=$(get_metric "AWS/ApplicationELB" "RequestCount" "Name=LoadBalancer,Value=$candidate" "$INTERVAL_SECONDS" Sum \
+    | jq '[.Datapoints[].Sum] | add // 0')
+  if awk -v a="$reqs" -v b="$alb_best" 'BEGIN { exit !(a > b) }'; then
+    alb_best="$reqs"
+    ALB_ARN_SUFFIX="$candidate"
+  fi
+done
+ALB_ARN=""
+if [[ -n "$ALB_ARN_SUFFIX" ]]; then
+  ALB_ARN=$(aws elbv2 describe-load-balancers --region "$REGION" --output json 2>/dev/null \
+    | jq -r --arg s "$ALB_ARN_SUFFIX" '.LoadBalancers[] | select(.LoadBalancerArn | endswith($s)) | .LoadBalancerArn' || true)
+  echo "  ALB: $ALB_ARN_SUFFIX"
+fi
+if [[ -n "$ALB_ARN" ]]; then
+
+  # Find the target group for the fleet service (the internal load balancer also routes the APNs mock)
+  ALB_TG_ARN=$(aws elbv2 describe-target-groups --load-balancer-arn "$ALB_ARN" --region "$REGION" --output json 2>/dev/null \
+    | jq -r '[.TargetGroups[] | select(.TargetGroupName | test("apns") | not)][0].TargetGroupArn // empty' || echo "")
+  if [[ -n "$ALB_TG_ARN" ]]; then
+    ALB_TG_ARN_SUFFIX=$(echo "$ALB_TG_ARN" | grep -o 'targetgroup/.*')
+    echo "  ALB Target Group: $ALB_TG_ARN_SUFFIX"
+  fi
+elif [[ -z "$ALB_ARN_SUFFIX" ]]; then
+  echo "  ALB: <not found>"
+fi
+
+# Discover CloudWatch log group for Fleet server
+# Try exact name matches first, then fall back to a broad search.
+# Patterns: /ecs/<prefix>-backend/fleet, /ecs/<prefix>/fleet, <prefix> (bare)
+FLEET_LOG_GROUP=""
+for candidate in "/ecs/${PREFIX}-backend/fleet" "/ecs/${PREFIX}/fleet" "${PREFIX}"; do
+  if aws logs describe-log-groups --log-group-name-prefix "$candidate" --region "$REGION" \
+       --query "logGroups[0].logGroupName" --output text 2>/dev/null | grep -q "^${candidate}"; then
+    FLEET_LOG_GROUP="$candidate"
+    break
+  fi
+done
+if [[ -z "$FLEET_LOG_GROUP" ]]; then
+  # Broad search: find log groups containing the workspace name and "fleet",
+  # excluding Container Insights groups (which are metrics, not application logs).
+  FLEET_LOG_GROUP=$(aws logs describe-log-groups --region "$REGION" --output json 2>/dev/null \
+    | jq -r --arg ws "$WORKSPACE" '.logGroups[].logGroupName | select(contains($ws)) | select(contains("fleet")) | select(contains("containerinsights") | not)' \
+    | head -1)
+fi
+echo "  Fleet Log Group: ${FLEET_LOG_GROUP:-<not found>}"
+
+# Discover CloudWatch log group for apns-mock server
+# Pattern: <prefix>-apple-apns-mock (bare name, not under /ecs/)
+APNS_LOG_GROUP=""
+if [[ -n "$APNS_MOCK_SERVICE" ]]; then
+  candidate="${PREFIX}-apple-apns-mock"
+  if aws logs describe-log-groups --log-group-name-prefix "$candidate" --region "$REGION" \
+       --query "logGroups[0].logGroupName" --output text 2>/dev/null | grep -q "^${candidate}"; then
+    APNS_LOG_GROUP="$candidate"
+  fi
+  # Fallback: broad search for any log group containing workspace name and "apns-mock",
+  # excluding Container Insights groups (which are metrics, not application logs).
+  if [[ -z "$APNS_LOG_GROUP" ]]; then
+    APNS_LOG_GROUP=$(aws logs describe-log-groups --region "$REGION" --output json 2>/dev/null \
+      | jq -r --arg ws "$WORKSPACE" '.logGroups[].logGroupName | select(contains($ws)) | select(contains("apns-mock") or contains("apple-apns-mock")) | select(contains("containerinsights") | not)' \
+      | head -1)
+  fi
+fi
+echo "  apns-mock Log Group: ${APNS_LOG_GROUP:-<not found>}"
+
+echo ""
+echo "Collecting CloudWatch metrics..."
+
+# ---------------------------------------------------------------------------
+# Collect ECS Fleet Server metrics
 FLEET_SERVER_METRICS="{}"
 if [[ -n "$FLEET_SERVICE" ]]; then
   echo "  Fleet Server: CPU Utilization (Container Insights)..."
@@ -677,15 +1096,29 @@ if [[ -n "$FLEET_SERVICE" ]]; then
   echo "  Fleet Server: Memory Utilization (Container Insights)..."
   fleet_mem=$(collect_ecs_utilization "$ECS_CLUSTER" "$FLEET_SERVICE" "MemoryUtilized" "MemoryReserved")
 
-  # Get running task count from describe-services (always available, no Container Insights needed)
+  # The service-wide figures above average a task at 100% with healthy ones; an OOM kill
+  # happens to the hottest task.
+  echo "  Fleet Server: Hottest task CPU/Memory..."
+  fleet_cpu_task=$(collect_ecs_per_task "$ECS_CLUSTER" "$FLEET_SERVICE" "CpuUtilized" "CpuReserved")
+  fleet_mem_task=$(collect_ecs_per_task "$ECS_CLUSTER" "$FLEET_SERVICE" "MemoryUtilized" "MemoryReserved")
+
+  echo "  Fleet Server: Tasks running vs desired (Container Insights)..."
+  fleet_avail=$(collect_task_availability "$ECS_CLUSTER" "$FLEET_SERVICE")
+
+  # Running task count at collection time from describe-services (no Container Insights needed)
   fleet_tasks=$(aws ecs describe-services --cluster "$ECS_CLUSTER" --services "$FLEET_SERVICE" --region "$REGION" \
     --query "services[0].{runningCount:runningCount,desiredCount:desiredCount}" --output json 2>/dev/null || echo '{}')
+  [[ -z "$fleet_tasks" || "$fleet_tasks" == "null" || "$ECS_LIVE" == false ]] && fleet_tasks='{}'
 
   FLEET_SERVER_METRICS=$(jq -n \
     --argjson cpu "$fleet_cpu" \
     --argjson mem "$fleet_mem" \
+    --argjson cpu_task "$fleet_cpu_task" \
+    --argjson mem_task "$fleet_mem_task" \
+    --argjson avail "$fleet_avail" \
     --argjson tasks "$fleet_tasks" \
-    '{cpu_utilization: $cpu, memory_utilization: $mem, task_counts: $tasks}')
+    '{cpu_utilization: $cpu, memory_utilization: $mem, per_task: {cpu: $cpu_task, memory: $mem_task},
+      task_availability: $avail, task_counts: $tasks}')
 fi
 
 # ---------------------------------------------------------------------------
@@ -693,22 +1126,36 @@ fi
 # ---------------------------------------------------------------------------
 LOADTEST_METRICS="{}"
 
-# osquery-perf service (infra module path)
-if [[ -n "$OSQUERY_PERF_SERVICE" ]]; then
-  echo "  osquery-perf: CPU Utilization (Container Insights)..."
-  oqp_cpu=$(collect_ecs_utilization "$ECS_CLUSTER" "$OSQUERY_PERF_SERVICE" "CpuUtilized" "CpuReserved")
+# osquery-perf service(s) (infra module path)
+if [[ ${#OSQUERY_PERF_SERVICES[@]} -gt 0 ]]; then
+  echo "  osquery-perf: CPU Utilization (Container Insights, ${#OSQUERY_PERF_SERVICES[@]} services)..."
+  oqp_cpu=$(collect_ecs_utilization "$ECS_CLUSTER" "${OSQUERY_PERF_SERVICES[*]}" "CpuUtilized" "CpuReserved")
 
   echo "  osquery-perf: Memory Utilization (Container Insights)..."
-  oqp_mem=$(collect_ecs_utilization "$ECS_CLUSTER" "$OSQUERY_PERF_SERVICE" "MemoryUtilized" "MemoryReserved")
+  oqp_mem=$(collect_ecs_utilization "$ECS_CLUSTER" "${OSQUERY_PERF_SERVICES[*]}" "MemoryUtilized" "MemoryReserved")
 
-  oqp_tasks=$(aws ecs describe-services --cluster "$ECS_CLUSTER" --services "$OSQUERY_PERF_SERVICE" --region "$REGION" \
-    --query "services[0].{runningCount:runningCount,desiredCount:desiredCount}" --output json 2>/dev/null || echo '{}')
+  # A stopped osquery-perf task takes its hosts offline, which changes the load under test.
+  echo "  osquery-perf: Tasks running vs desired (Container Insights)..."
+  oqp_avail=$(collect_task_availability "$ECS_CLUSTER" "${OSQUERY_PERF_SERVICES[@]}")
+
+  oqp_running=0
+  oqp_desired=0
+  for svc in "${OSQUERY_PERF_SERVICES[@]}"; do
+    counts=$(aws ecs describe-services --cluster "$ECS_CLUSTER" --services "$svc" --region "$REGION" \
+      --query "services[0].{r:runningCount,d:desiredCount}" --output json 2>/dev/null || echo '{}')
+    oqp_running=$((oqp_running + $(echo "$counts" | jq '.r // 0')))
+    oqp_desired=$((oqp_desired + $(echo "$counts" | jq '.d // 0')))
+  done
 
   LOADTEST_METRICS=$(jq -n \
     --argjson cpu "$oqp_cpu" \
     --argjson mem "$oqp_mem" \
-    --argjson tasks "$oqp_tasks" \
-    '{cpu_utilization: $cpu, memory_utilization: $mem, task_counts: $tasks}')
+    --argjson avail "$oqp_avail" \
+    --argjson running "$([[ "$ECS_LIVE" == true ]] && echo "$oqp_running" || echo null)" \
+    --argjson desired "$([[ "$ECS_LIVE" == true ]] && echo "$oqp_desired" || echo null)" \
+    --argjson count "${#OSQUERY_PERF_SERVICES[@]}" \
+    '{cpu_utilization: $cpu, memory_utilization: $mem, task_availability: $avail,
+      task_counts: {runningCount: $running, desiredCount: $desired, serviceCount: $count}}')
 
 # Loadtest services (root config path — services named loadtest-0, loadtest-1, etc.)
 elif [[ ${#LOADTEST_SERVICES[@]} -gt 0 ]]; then
@@ -776,8 +1223,10 @@ if [[ -n "$APNS_MOCK_SERVICE" ]]; then
   # reconnect elsewhere, so a restart shows up as a step change in the
   # remaining tasks rather than an obvious failure.
   echo "  apns-mock: Container health..."
-  apnsm_health=$(collect_service_health "$ECS_CLUSTER" "$APNS_MOCK_SERVICE")
+  apnsm_health=null
+  [[ "$ECS_LIVE" == true ]] && apnsm_health=$(collect_service_health "$ECS_CLUSTER" "$APNS_MOCK_SERVICE")
 
+  [[ "$ECS_LIVE" == false ]] && apnsm_tasks='{}'
   apnsm_running=$(echo "$apnsm_tasks" | jq -r '.runningCount // 0')
   apnsm_stops=$(echo "$apnsm_health" | jq -r '.abnormal_stops // 0')
   echo "  apns-mock: $apnsm_running running tasks, $apnsm_stops abnormal stops"
@@ -839,7 +1288,12 @@ if [[ -n "$RDS_WRITER_INSTANCE" ]]; then
     --argjson riops "$rds_w_riops" \
     --argjson wiops "$rds_w_wiops" \
     --argjson deadlocks "$rds_w_deadlocks" \
-    '{instance: "writer", cpu_utilization: $cpu, database_connections: $conns, read_iops: $riops, write_iops: $wiops, deadlocks: $deadlocks}')
+    --argjson hours "$(awk -v s="$INTERVAL_SECONDS" 'BEGIN { print s / 3600 }')" \
+    '{instance: "writer", cpu_utilization: $cpu, database_connections: $conns, read_iops: $riops, write_iops: $wiops,
+      deadlocks: $deadlocks,
+      # CloudWatch reports Deadlocks as a per-second rate each minute, so the count is Sum x 60.
+      deadlocks_count: (if $deadlocks.Sum != null then ($deadlocks.Sum * 60 | round) else null end),
+      deadlocks_per_hour: (if $deadlocks.Sum != null then ($deadlocks.Sum * 60 / $hours * 100 | round / 100) else null end)}')
 fi
 
 # ---------------------------------------------------------------------------
@@ -1262,21 +1716,116 @@ if [[ -n "$ALB_ARN_SUFFIX" ]]; then
     "Name=LoadBalancer,Value=$ALB_ARN_SUFFIX" \
     Sum)
 
+  # Connection-level signals. HTTPCode_ELB_4XX includes 460 (the client closed the
+  # connection before the target answered, e.g. an agent timing out), which CloudWatch
+  # has no metric of its own for. Rejected connections mean the ALB hit its limit.
+  echo "  ALB: Connections (active, new, rejected) and ELB 4xx..."
+  alb_dims="Name=LoadBalancer,Value=$ALB_ARN_SUFFIX"
+  # ActiveConnectionCount is only meaningful as a per-minute Sum (concurrent connections).
+  alb_active=$(get_metric "AWS/ApplicationELB" "ActiveConnectionCount" "$alb_dims" "$FINE_PERIOD" Sum \
+    | jq --argjson minutes "$((FINE_PERIOD / 60))" '[.Datapoints[].Sum / $minutes] |
+      if length > 0 then {Maximum: (max | round), Average: (add / length | round)} else null end')
+  alb_new=$(collect_metric "AWS/ApplicationELB" "NewConnectionCount" "$alb_dims" Sum)
+  alb_rejected=$(collect_metric "AWS/ApplicationELB" "RejectedConnectionCount" "$alb_dims" Sum)
+  [[ "$alb_rejected" == "null" ]] && alb_rejected='{"Sum": 0, "Unit": "Count", "no_datapoints": true}'
+  alb_elb_4xx=$(collect_metric "AWS/ApplicationELB" "HTTPCode_ELB_4XX_Count" "$alb_dims" Sum)
+  [[ "$alb_elb_4xx" == "null" ]] && alb_elb_4xx='{"Sum": 0, "Unit": "Count", "no_datapoints": true}'
+
   ALB_METRICS=$(jq -n \
+    --argjson active "$alb_active" \
+    --argjson new_conns "$alb_new" \
+    --argjson rejected "$alb_rejected" \
+    --argjson elb_4xx "$alb_elb_4xx" \
     --argjson latency "$alb_latency" \
     --argjson percentiles "$alb_percentiles" \
     --argjson errors_5xx "$alb_5xx" \
     --argjson elb_5xx "$alb_elb_5xx" \
     --argjson requests "$alb_requests" \
     --argjson bytes "$alb_bytes" \
-    '{
+    --arg lb "$ALB_ARN_SUFFIX" \
+    --argjson hours "$(awk -v s="$INTERVAL_SECONDS" 'BEGIN { print s / 3600 }')" \
+    '((($errors_5xx.Sum // 0) + ($elb_5xx.Sum // 0))) as $e5 |
+    {
+      load_balancer: $lb,
+      # Target and ALB-generated 5xx together, per hour so windows of any length compare.
+      http_5xx_per_hour: ($e5 / $hours | . * 100 | round / 100),
+      http_5xx_pct: (if ($requests.Sum // 0) > 0 then ($e5 / $requests.Sum * 100 | . * 10000 | round / 10000) else null end),
       target_response_time: $latency,
       target_response_time_percentiles: $percentiles,
       http_5xx_count: $errors_5xx,
       http_elb_5xx_count: $elb_5xx,
       request_count: $requests,
-      processed_bytes: $bytes
+      processed_bytes: $bytes,
+      http_elb_4xx_count: $elb_4xx,
+      active_connections: $active,
+      new_connections: $new_conns,
+      rejected_connections: $rejected
     }')
+
+  # The metrics above are the busiest load balancer's. The others carry less traffic but
+  # count too: the public one serves the UI and the API, so its 5xx are what admins see.
+  alb_all="[]"
+  for candidate in $ALB_CANDIDATES; do
+    lb_sums=$(for m in RequestCount HTTPCode_Target_5XX_Count HTTPCode_ELB_5XX_Count HTTPCode_ELB_4XX_Count RejectedConnectionCount; do
+      get_metric "AWS/ApplicationELB" "$m" "Name=LoadBalancer,Value=$candidate" "$INTERVAL_SECONDS" Sum \
+        | jq --arg m "$m" '{($m): ([.Datapoints[].Sum] | add // 0)}'
+    done | jq -s --arg lb "$candidate" 'add | {load_balancer: $lb, requests: .RequestCount,
+      http_5xx: .HTTPCode_Target_5XX_Count, elb_5xx: .HTTPCode_ELB_5XX_Count, elb_4xx: .HTTPCode_ELB_4XX_Count,
+      rejected: .RejectedConnectionCount}')
+    alb_all=$(jq -n --argjson a "$alb_all" --argjson b "$lb_sums" '$a + [$b]')
+  done
+  ALB_METRICS=$(echo "$ALB_METRICS" | jq --argjson all "$alb_all" \
+    --argjson hours "$(awk -v s="$INTERVAL_SECONDS" 'BEGIN { print s / 3600 }')" '
+    . + {
+      load_balancers: $all,
+      # Target and ALB-generated 5xx on every load balancer of the instance, per hour.
+      http_5xx_per_hour_all: (([$all[] | .http_5xx + .elb_5xx] | add // 0) / $hours | . * 100 | round / 100),
+      rejected_connections_all: ([$all[].rejected] | add // 0)
+    }')
+fi
+
+# -------------------------------------------------------------------------
+# CloudWatch Logs Insights — "context canceled" per endpoint
+# The error query below drops these as deploy noise, but under load they are the server
+# side of a client giving up: an agent or the ALB timed out while Fleet was still working.
+# Grouped by endpoint, they show which requests are too slow. IDs are collapsed and tokens
+# redacted, because device endpoints carry the device token in the path.
+# -------------------------------------------------------------------------
+CTX_CANCELED="{}"
+if [[ -n "$FLEET_LOG_GROUP" ]]; then
+  echo "  CloudWatch Logs: Counting \"context canceled\" per endpoint..."
+  ctx_query_id=$(aws logs start-query \
+    --log-group-name "$FLEET_LOG_GROUP" \
+    --start-time "$START_EPOCH" \
+    --end-time "$END_EPOCH" \
+    --query-string 'filter @message like /context canceled/
+| stats count(*) as n by uri
+| sort n desc
+| limit 1000' \
+    --region "$REGION" \
+    --output text --query 'queryId' 2>/dev/null || echo "")
+  if [[ -n "$ctx_query_id" ]]; then
+    ctx_status="Running"
+    ctx_attempts=0
+    while [[ "$ctx_status" == "Running" || "$ctx_status" == "Scheduled" ]] && [[ $ctx_attempts -lt 30 ]]; do
+      sleep 2
+      ctx_result=$(aws logs get-query-results --query-id "$ctx_query_id" --region "$REGION" --output json 2>/dev/null || echo '{"status":"Failed"}')
+      ctx_status=$(echo "$ctx_result" | jq -r '.status')
+      ctx_attempts=$((ctx_attempts + 1))
+    done
+    if [[ "$ctx_status" == "Complete" ]]; then
+      CTX_CANCELED=$(echo "$ctx_result" | jq '
+        [.results[] | (map({(.field): .value}) | add) | {
+          endpoint: ((.uri // "(no uri)") | sub("\\?.*$"; "")
+            | gsub("[A-Za-z0-9_-]{32,}"; "<token>") | gsub("/[0-9]+(?=/|$)"; "/:id")),
+          n: ((.n // "0") | tonumber)}]
+        | group_by(.endpoint) | map({endpoint: .[0].endpoint, count: (map(.n) | add)})
+        | sort_by(-.count) as $e
+        | {total: ([$e[].count] | add // 0), by_endpoint: $e[0:15]}')
+    else
+      CTX_CANCELED='{"total": null, "query_status": "'"$ctx_status"'"}'
+    fi
+  fi
 fi
 
 # -------------------------------------------------------------------------
@@ -1338,8 +1887,10 @@ if [[ -n "$FLEET_LOG_GROUP" ]]; then
       LOGS_ERRORS=$(jq -n \
         --argjson total "$logs_total" \
         --argjson samples "$logs_samples" \
+        --argjson hours "$(awk -v s="$INTERVAL_SECONDS" 'BEGIN { print s / 3600 }')" \
         '{
           error_count: $total,
+          errors_per_4h: ($total / $hours * 4 * 10 | round / 10),
           sample_messages: $samples
         }')
       echo "  CloudWatch Logs: Found $logs_total errors"
@@ -1850,6 +2401,12 @@ if [[ -n "$RDS_WRITER_INSTANCE" ]]; then
         else null end')
   fi
 
+  echo "  RDS Writer: Row-lock waits per second (PI)..."
+  rds_w_locks="null"
+  if [[ -n "$RDS_WRITER_DBI_RESOURCE_ID" ]]; then
+    rds_w_locks=$(collect_lock_waits "$RDS_WRITER_DBI_RESOURCE_ID")
+  fi
+
   # IOPS utilization: Combined read+write IOPS as a percentage of the instance
   # class maximum. Values above 80% indicate I/O saturation risk.
   echo "  RDS Writer: IOPS Utilization..."
@@ -1864,7 +2421,9 @@ if [[ -n "$RDS_WRITER_INSTANCE" ]]; then
     --argjson dml_lat "$rds_w_dml_lat" \
     --argjson threads "$rds_w_threads" \
     --argjson iops_util "$rds_w_iops_util" \
+    --argjson locks "$rds_w_locks" \
     '{
+      row_lock_waits: $locks,
       freeable_memory: $freemem,
       buffer_cache_hit_ratio: $cache,
       volume_bytes_used: $disk,
@@ -1907,6 +2466,167 @@ if [[ -n "$FLEET_SERVICE" ]]; then
 fi
 
 # -------------------------------------------------------------------------
+# Software installer egress
+#
+# Hosts download installers from Fleet (POST /api/fleet/orbit/software_install/package),
+# which streams them from S3, unless Fleet hands out CloudFront URLs. In
+# fleetdm/fleet#51086 continuous policy automations re-downloaded a ~300 MB installer about
+# 3 times per host per hour, tens of TB a day, and only the CDN bill showed it.
+#
+#   - Requests and bytes: the load balancers' access logs, through the instance's Athena
+#     workgroup (fleet-<ws>-logs). Athena bills per byte scanned, and each day in the window
+#     is one partition (about 12 GB a day at 10k hosts, ~$0.06).
+#   - Hosts that keep downloading: Fleet's request log lines carry host_id. They're
+#     debug-level, so this needs debug logging (the load test default). A host "repeats"
+#     when it averaged 2 or more downloads an hour across the window (at least 6).
+#   - Cost: an estimate at CloudFront's first-tier US price, i.e. what a customer serving
+#     these bytes from a CDN would pay. On the load test itself they stay in the VPC.
+#     The verdict checks the repeats' cost per day.
+# -------------------------------------------------------------------------
+# CloudFront data transfer out to the internet, US, first 10 TB a month (AWS Price List
+# API, usage type US-DataTransfer-Out-Bytes, 2026-12-02). Higher volumes are cheaper.
+CDN_PRICE_PER_GB=0.085
+INSTALLER_PATH="/api/fleet/orbit/software_install/package"
+EGRESS="{}"
+egress_hours=$(awk -v s="$INTERVAL_SECONDS" 'BEGIN { h = s / 3600; printf "%.4f", (h < 1 ? 1 : h) }')
+egress_repeat_min=$(awk -v h="$egress_hours" 'BEGIN { m = 2 * h; m = (m == int(m) ? m : int(m) + 1); print (m < 6 ? 6 : m) }')
+egress_notes=()
+
+# Bytes and requests from the access logs.
+egress_alb="null"
+athena_wg="${PREFIX}-logs"
+athena_db="${PREFIX//-/_}_alb_logs"
+if aws athena get-work-group --work-group "$athena_wg" --region "$REGION" >/dev/null 2>&1; then
+  echo "  Egress: installer downloads from the ALB access logs (Athena)..."
+  egress_days=""
+  d=$((START_EPOCH / 86400 * 86400))
+  while (( d <= END_EPOCH )); do
+    if [[ "$(uname)" == "Darwin" ]]; then day=$(date -u -r "$d" +%Y/%m/%d); else day=$(date -u -d "@$d" +%Y/%m/%d); fi
+    egress_days+="${egress_days:+,}'$day'"
+    d=$((d + 86400))
+  done
+  # Access log times are "2026-12-02T23:57:23.123456Z", so bounds without the Z compare right.
+  athena_sql="SELECT elb,
+      CASE WHEN strpos(request_url, '${INSTALLER_PATH}') > 0 THEN 'hosts' ELSE 'admin' END AS path,
+      count(*) AS requests,
+      sum(CASE WHEN elb_status_code BETWEEN 200 AND 299 THEN 1 ELSE 0 END) AS ok,
+      coalesce(sum(sent_bytes), 0) AS bytes,
+      coalesce(max(sent_bytes), 0) AS max_bytes
+    FROM partitioned_alb_logs
+    WHERE day IN (${egress_days})
+      AND time >= '${START_TIME%Z}' AND time < '${END_TIME%Z}'
+      AND (strpos(request_url, '${INSTALLER_PATH}') > 0
+           OR regexp_like(request_url, '/api/[^/]+/fleet/software/titles/[0-9]+/package'))
+    GROUP BY 1, 2"
+  athena_id=$(aws athena start-query-execution --work-group "$athena_wg" --region "$REGION" \
+    --query-execution-context "Database=$athena_db" --query-string "$athena_sql" \
+    --query QueryExecutionId --output text 2>/dev/null || echo "")
+  athena_state=""
+  if [[ -n "$athena_id" ]]; then
+    for _ in $(seq 1 150); do
+      athena_state=$(aws athena get-query-execution --query-execution-id "$athena_id" --region "$REGION" \
+        --query 'QueryExecution.Status.State' --output text 2>/dev/null || echo "FAILED")
+      [[ "$athena_state" == "SUCCEEDED" || "$athena_state" == "FAILED" || "$athena_state" == "CANCELLED" ]] && break
+      sleep 2
+    done
+  fi
+  if [[ "$athena_state" == "SUCCEEDED" ]]; then
+    athena_scanned=$(aws athena get-query-execution --query-execution-id "$athena_id" --region "$REGION" \
+      --query 'QueryExecution.Statistics.DataScannedInBytes' --output text 2>/dev/null || echo 0)
+    egress_alb=$(aws athena get-query-results --query-execution-id "$athena_id" --region "$REGION" --output json 2>/dev/null \
+      | jq --argjson scanned "${athena_scanned:-0}" '
+        [.ResultSet.Rows[1:][] | [.Data[].VarCharValue] | {
+          load_balancer: .[0], path: .[1], requests: (.[2] | tonumber), ok: (.[3] | tonumber),
+          bytes: (.[4] | tonumber), max_bytes: (.[5] | tonumber)}] as $rows
+        | ($rows | map(select(.path == "hosts"))) as $h
+        | {
+            requests: ($h | map(.requests) | add // 0),
+            ok: ($h | map(.ok) | add // 0),
+            bytes: ($h | map(.bytes) | add // 0),
+            max_bytes: ($h | map(.max_bytes) | max // 0),
+            admin_downloads: ($rows | map(select(.path == "admin") | .requests) | add // 0),
+            admin_bytes: ($rows | map(select(.path == "admin") | .bytes) | add // 0),
+            by_load_balancer: $rows,
+            athena_scanned_gb: ($scanned / 1e9 * 100 | round / 100)
+          }' 2>/dev/null || echo "null")
+  else
+    egress_notes+=("access-log query ${athena_state:-not started}")
+  fi
+else
+  egress_notes+=("no Athena workgroup $athena_wg (ALB access logs not set up, or torn down)")
+fi
+
+# Hosts that keep downloading, from Fleet's request logs.
+egress_hosts="null"
+if [[ -n "$FLEET_LOG_GROUP" ]]; then
+  echo "  Egress: installer downloads per host (Fleet logs)..."
+  egress_qid=$(aws logs start-query --log-group-name "$FLEET_LOG_GROUP" --region "$REGION" \
+    --start-time "$START_EPOCH" --end-time "$END_EPOCH" --output text --query queryId \
+    --query-string "filter uri like /\\/api\\/fleet\\/orbit\\/software_install\\/package/ and ispresent(host_id)
+| stats count(*) as n by host_id
+| fields n >= ${egress_repeat_min} as r, if(n >= ${egress_repeat_min}, n, 0) as rn, n
+| stats count(*) as hosts, sum(n) as downloads, max(n) as max_per_host, sum(r) as repeating_hosts, sum(rn) as repeating_downloads" \
+    2>/dev/null || echo "")
+  if [[ -n "$egress_qid" ]]; then
+    egress_dir=$(mktemp -d)
+    insights_wait "$egress_dir" "$egress_qid"
+    if [[ "$(jq -r '.status' "$egress_dir/$egress_qid.json")" == "Complete" ]]; then
+      egress_hosts=$(jq --argjson min "$egress_repeat_min" '
+        (.results[0] // [] | map({(.field): (.value | tonumber)}) | add // {}) as $r
+        | {
+            downloads: ($r.downloads // 0), hosts: ($r.hosts // 0), max_per_host: ($r.max_per_host // 0),
+            repeating_hosts: ($r.repeating_hosts // 0), repeating_downloads: ($r.repeating_downloads // 0),
+            repeat_min_downloads: $min
+          }' "$egress_dir/$egress_qid.json" 2>/dev/null || echo "null")
+    else
+      egress_notes+=("Fleet log query $(jq -r '.status' "$egress_dir/$egress_qid.json")")
+    fi
+    rm -rf "$egress_dir"
+  fi
+fi
+
+# Fleet hands out CloudFront URLs instead of serving the bytes when this is set; then the
+# access logs only see the small requests for the URLs.
+egress_cdn=false
+if [[ -n "$FLEET_SERVICE" && "$ECS_LIVE" == true ]]; then
+  fleet_td=$(aws ecs describe-services --cluster "$ECS_CLUSTER" --services "$FLEET_SERVICE" --region "$REGION" \
+    --query 'services[0].taskDefinition' --output text 2>/dev/null || echo "")
+  if [[ -n "$fleet_td" && "$fleet_td" != "None" ]] && aws ecs describe-task-definition --task-definition "$fleet_td" \
+      --region "$REGION" --output json 2>/dev/null \
+      | jq -e '[.taskDefinition.containerDefinitions[].environment[]? | select(.name == "FLEET_S3_SOFTWARE_INSTALLERS_CLOUDFRONT_URL" and .value != "")] | length > 0' >/dev/null; then
+    egress_cdn=true
+    egress_notes+=("installers are served from CloudFront: the access logs don't see their bytes")
+  fi
+fi
+
+EGRESS=$(jq -n --argjson alb "$egress_alb" --argjson hosts "$egress_hosts" --argjson hours "$egress_hours" \
+  --argjson price "$CDN_PRICE_PER_GB" --argjson cdn "$egress_cdn" \
+  --argjson notes "$(printf '%s\n' ${egress_notes[@]+"${egress_notes[@]}"} | jq -R . | jq -s 'map(select(. != ""))')" '
+  def r2: . * 100 | round / 100;
+  ($alb.bytes // null) as $bytes
+  | (if $alb != null and ($alb.requests // 0) > 0 then $alb.bytes / $alb.requests else null end) as $avg
+  | (if $hosts != null and $avg != null then $hosts.repeating_downloads * $avg else null end) as $rbytes
+  | {
+      installer_downloads: $alb,
+      hosts: $hosts,
+      gb: (if $bytes != null then ($bytes / 1e9 | r2) else null end),
+      gb_per_hour: (if $bytes != null then ($bytes / 1e9 / $hours | r2) else null end),
+      avg_mb: (if $avg != null then ($avg / 1e6 | r2) else null end),
+      repeating_hosts_pct: (if $hosts != null and $hosts.hosts > 0 then ($hosts.repeating_hosts / $hosts.hosts * 100 | r2) else null end),
+      repeat_gb_per_day: (if $rbytes != null then ($rbytes / 1e9 / $hours * 24 | r2) else null end),
+      est_cdn_cost: {
+        price_per_gb: $price,
+        price_source: "CloudFront US data transfer out, first 10 TB/month (AWS Price List API, 2026-12-02)",
+        usd_per_day: (if $bytes != null then ($bytes / 1e9 / $hours * 24 * $price | r2) else null end),
+        repeats_usd_per_day: (if $rbytes != null then ($rbytes / 1e9 / $hours * 24 * $price | r2) else null end)
+      },
+      cloudfront_serves_installers: $cdn,
+      notes: $notes
+    }')
+egress_gb=$(echo "$EGRESS" | jq -r '.gb // "N/A"')
+echo "  Egress: installers ${egress_gb} GB, repeats est. \$$(echo "$EGRESS" | jq -r '.est_cdn_cost.repeats_usd_per_day // "N/A"')/day at CDN prices"
+
+# -------------------------------------------------------------------------
 # osquery-perf / loadtest container health
 #
 # Checks three things:
@@ -1922,8 +2642,11 @@ fi
 #      context for spotting stragglers manually.
 #
 # Output JSON:
-#   abnormal_stops:        loadtest/osquery_perf tasks stopped with non-zero exit code
-#   fleet_abnormal_stops:  fleet server tasks stopped with non-zero exit code
+#   abnormal_stops:        loadtest/osquery_perf tasks stopped abnormally: OOM-killed, failed a
+#                          health check, or exited non-zero
+#   fleet_abnormal_stops:  the same for the Fleet server's tasks
+#   stop_kinds:            abnormal stops by kind {oom, health_check, exit_code}
+#   stopped_tasks:         up to 10 of them [{group, kind, stopped_at, reason, exit_codes}]
 #   running_tasks:         number of currently running tasks
 #   failed_health_checks:  service events reporting failed/unhealthy health checks
 #   unable_to_place:       service events reporting task placement failures
@@ -1933,19 +2656,8 @@ fi
 CONTAINER_HEALTH="{}"
 LOADTEST_SVC="${OSQUERY_PERF_SERVICE:-${LOADTEST_SERVICES[0]:-}}"
 
-# jq helper: parse AWS CLI timestamps to epoch seconds. The CLI renders
-# datetimes as ISO 8601 with fractional seconds and a UTC *or local* offset
-# (e.g. "2026-07-10T10:00:00.123000-05:00"), so neither plain strptime nor
-# lexicographic comparison against a "...Z" string is safe.
-JQ_TS_EPOCH='def ts_epoch:
-  sub("\\.[0-9]+"; "") |
-  if endswith("Z") then strptime("%Y-%m-%dT%H:%M:%SZ") | mktime
-  else capture("(?<t>.+)(?<s>[+-])(?<h>[0-9]{2}):?(?<m>[0-9]{2})$") |
-    ((.t | strptime("%Y-%m-%dT%H:%M:%S") | mktime)
-     - (if .s == "+" then 1 else -1 end) * ((.h | tonumber) * 3600 + (.m | tonumber) * 60))
-  end;'
-
-if [[ -n "$LOADTEST_SVC" ]]; then
+# The ECS API is the only source for these, so a torn-down instance has none.
+if [[ -n "$LOADTEST_SVC" && "$ECS_LIVE" == true ]]; then
   echo "  Loadtest: Checking for container restarts..."
   # List stopped tasks in the cluster from the interval and count non-zero exit
   # codes, split into loadtest tasks vs the Fleet server itself. Note: ECS only
@@ -1953,28 +2665,35 @@ if [[ -n "$LOADTEST_SVC" ]]; then
   # undercounts — treat it as "recent crashes", not a full-window total.
   stopped_tasks=$(aws ecs list-tasks --cluster "$ECS_CLUSTER" --desired-status STOPPED \
     --region "$REGION" --output json 2>/dev/null || echo '{"taskArns":[]}')
-  stopped_arns=$(echo "$stopped_tasks" | jq -r '.taskArns[]' | head -50)
+  stopped_arns=$(echo "$stopped_tasks" | jq -r '.taskArns[]' | head -100)
 
   restart_count=0
   fleet_restart_count=0
+  STOP_KINDS='{"oom":0,"health_check":0,"exit_code":0}'
+  STOP_SAMPLES="[]"
   if [[ -n "$stopped_arns" ]]; then
     task_details=$(aws ecs describe-tasks --cluster "$ECS_CLUSTER" \
       --tasks $stopped_arns \
       --region "$REGION" --output json 2>/dev/null || echo '{"tasks":[]}')
 
     abnormal_stops_json=$(echo "$task_details" | jq \
-      --argjson start "$START_EPOCH" --argjson wend "$END_EPOCH" \
-      "$JQ_TS_EPOCH"'
+      --argjson start "$START_EPOCH" --argjson wend "$END_EPOCH" --arg fsvc "service:${FLEET_SERVICE:-fleet}" \
+      "$JQ_TS_EPOCH$JQ_STOP_DEFS"'
       [.tasks[]
-        | select(.stoppedAt) | select((.stoppedAt | ts_epoch) >= $start and (.stoppedAt | ts_epoch) <= $wend)
-        | select([.containers[]? | select(.exitCode != null and .exitCode > 0)] | length > 0)
-        | .group // ""] |
+        | select(.stoppedAt) | (.stoppedAt | ts_epoch) as $t | select($t >= $start and $t <= $wend)
+        | stop_kind as $k | select($k != null)
+        | {group: (.group // ""), kind: $k, stopped_at: .stoppedAt, reason: (stop_why | .[0:200]),
+           exit_codes: [.containers[]? | .exitCode]}] as $s |
       {
-        loadtest: [.[] | select(test("^service:(loadtest|osquery_perf)"))] | length,
-        fleet:    [.[] | select(. == "service:fleet")] | length
-      }' 2>/dev/null || echo '{"loadtest":0,"fleet":0}')
+        loadtest: [$s[] | select(.group | test("^service:(loadtest|osquery_perf)"))] | length,
+        fleet:    [$s[] | select(.group == $fsvc)] | length,
+        kinds:    ({oom: 0, health_check: 0, exit_code: 0} + ($s | group_by(.kind) | map({key: .[0].kind, value: length}) | from_entries)),
+        samples:  ($s | sort_by(.stopped_at) | .[0:10])
+      }' 2>/dev/null || echo '{"loadtest":0,"fleet":0,"kinds":{"oom":0,"health_check":0,"exit_code":0},"samples":[]}')
     restart_count=$(echo "$abnormal_stops_json" | jq '.loadtest')
     fleet_restart_count=$(echo "$abnormal_stops_json" | jq '.fleet')
+    STOP_KINDS=$(echo "$abnormal_stops_json" | jq '.kinds')
+    STOP_SAMPLES=$(echo "$abnormal_stops_json" | jq '.samples')
   fi
   echo "  Loadtest: $restart_count abnormal loadtest stops, $fleet_restart_count abnormal fleet stops detected"
 
@@ -2011,7 +2730,9 @@ if [[ -n "$LOADTEST_SVC" ]]; then
   # ordinary start/stop events (including deliberate migration restarts) don't.
   SERVICES_TO_CHECK=()
   [[ -n "$FLEET_SERVICE" ]] && SERVICES_TO_CHECK+=("$FLEET_SERVICE")
-  [[ -n "$OSQUERY_PERF_SERVICE" ]] && SERVICES_TO_CHECK+=("$OSQUERY_PERF_SERVICE")
+  if [[ ${#OSQUERY_PERF_SERVICES[@]} -gt 0 ]]; then
+    SERVICES_TO_CHECK+=("${OSQUERY_PERF_SERVICES[@]}")
+  fi
   if [[ ${#LOADTEST_SERVICES[@]} -gt 0 ]]; then
     SERVICES_TO_CHECK+=("${LOADTEST_SERVICES[@]}")
   fi
@@ -2021,7 +2742,7 @@ if [[ -n "$LOADTEST_SVC" ]]; then
   unable_to_place=0
   if [[ ${#SERVICES_TO_CHECK[@]} -gt 0 ]]; then
     echo "  Loadtest: Scanning ECS service events for failures..."
-    for svc in "${SERVICES_TO_CHECK[@]:0:10}"; do
+    for svc in "${SERVICES_TO_CHECK[@]:0:60}"; do
       svc_events=$(aws ecs describe-services --cluster "$ECS_CLUSTER" --services "$svc" --region "$REGION" \
         --query "services[0].events" --output json 2>/dev/null || echo '[]')
       # NB: "end" is a reserved keyword in jq, so the window-end variable is $wend.
@@ -2046,9 +2767,13 @@ if [[ -n "$LOADTEST_SVC" ]]; then
     --argjson unable_to_place "$unable_to_place" \
     --argjson service_events "$SERVICE_EVENTS" \
     --argjson tasks "$uptime_json" \
+    --argjson stop_kinds "$STOP_KINDS" \
+    --argjson stopped "$STOP_SAMPLES" \
     '{
       abnormal_stops: $abnormal_stops,
       fleet_abnormal_stops: $fleet_abnormal_stops,
+      stop_kinds: $stop_kinds,
+      stopped_tasks: $stopped,
       running_tasks: $running_tasks,
       failed_health_checks: $failed_health_checks,
       unable_to_place: $unable_to_place,
@@ -2057,6 +2782,62 @@ if [[ -n "$LOADTEST_SVC" ]]; then
     }')
 fi
 
+
+# ---------------------------------------------------------------------------
+# Known Fleet errors: errors whose message matches a known issue's regex are counted per
+# issue, and the errors threshold is judged on the rest ("judged_count").
+# ---------------------------------------------------------------------------
+known_err=$(echo "$KNOWN_ACTIVE" | jq -c '[.[] | select(.check == "fleet_errors" and .match != null)]')
+if [[ -n "$FLEET_LOG_GROUP" && "$(echo "$known_err" | jq length)" -gt 0 ]] \
+    && [[ "$(echo "$LOGS_ERRORS" | jq '.error_count // 0 | . > 0')" == true ]]; then
+  echo "  CloudWatch Logs: Counting known errors ($(echo "$known_err" | jq length) known issue(s))..."
+  err_base='filter ispresent(error) or ispresent(err) or level = "error"
+| filter @message not like /fleet_detail_query_software/
+| filter @message not like /context canceled/
+| filter level != "debug"
+| filter level != "info"'
+  known_err_dir=$(mktemp -d)
+  known_err_ids=()
+  rest_q="$err_base"
+  for i in $(seq 0 $(( $(echo "$known_err" | jq length) - 1 ))); do
+    re=$(echo "$known_err" | jq -r --argjson i "$i" '.[$i].match | gsub("/"; "\\/")')
+    qid=$(aws logs start-query --log-group-name "$FLEET_LOG_GROUP" --region "$REGION" \
+      --start-time "$START_EPOCH" --end-time "$END_EPOCH" --output text --query queryId \
+      --query-string "$err_base
+| filter @message like /$re/
+| stats count(*) as n" 2>/dev/null || echo "")
+    known_err_ids+=("${qid:-none}")
+    rest_q+="
+| filter @message not like /$re/"
+  done
+  rest_id=$(aws logs start-query --log-group-name "$FLEET_LOG_GROUP" --region "$REGION" \
+    --start-time "$START_EPOCH" --end-time "$END_EPOCH" --output text --query queryId \
+    --query-string "$rest_q
+| stats count(*) as n" 2>/dev/null || echo "")
+  wait_ids=()
+  for qid in "${known_err_ids[@]}" "$rest_id"; do [[ -n "$qid" && "$qid" != none ]] && wait_ids+=("$qid"); done
+  [[ ${#wait_ids[@]} -gt 0 ]] && insights_wait "$known_err_dir" "${wait_ids[@]}"
+  count_of() {
+    [[ -s "$known_err_dir/$1.json" ]] || return 0
+    jq -r 'if .status == "Complete" then ([.results[0][]? | select(.field == "n") | .value | tonumber] | first // 0) else empty end' "$known_err_dir/$1.json" || true
+  }
+  known_counts="[]"
+  for i in "${!known_err_ids[@]}"; do
+    c=$(count_of "${known_err_ids[$i]}")
+    known_counts=$(jq -n --argjson a "$known_counts" --argjson e "$(echo "$known_err" | jq -c --argjson i "$i" '.[$i]')" --arg c "${c:-}" \
+      '$a + [{issue: $e.issue, match: $e.match, count: (if $c == "" then null else ($c | tonumber) end)}]')
+  done
+  rest_n=$(count_of "$rest_id")
+  if [[ -n "$rest_n" ]]; then
+    LOGS_ERRORS=$(echo "$LOGS_ERRORS" | jq --argjson known "$known_counts" --argjson judged "$rest_n" \
+      --argjson hours "$(awk -v s="$INTERVAL_SECONDS" 'BEGIN { print s / 3600 }')" \
+      '. + {known: $known, judged_count: $judged, judged_per_4h: ($judged / $hours * 4 * 10 | round / 10)}')
+    echo "  CloudWatch Logs: $rest_n errors not covered by a known issue"
+  else
+    echo "  CloudWatch Logs: known-error queries didn't complete; errors judged in full" >&2
+  fi
+  rm -rf "$known_err_dir"
+fi
 
 # ---------------------------------------------------------------------------
 # Assemble final JSON output
@@ -2083,11 +2864,13 @@ jq -n \
   --argjson apns_mock_redis "$APNS_REDIS_METRICS" \
   --argjson alb "$ALB_METRICS" \
   --argjson fleet_server_errors "$LOGS_ERRORS" \
+  --argjson context_canceled "$CTX_CANCELED" \
   --argjson apns_mock_errors "$APNS_LOGS_ERRORS" \
   --argjson rds_writer_ext "$RDS_WRITER_EXT" \
   --argjson rds_readers_ext "$RDS_READERS_EXT" \
   --argjson redis_ext "$REDIS_EXT" \
   --argjson network "$NETWORK_METRICS" \
+  --argjson egress "$EGRESS" \
   --argjson container_health "$CONTAINER_HEALTH" \
   --argjson cron_schedules "$CRON_SCHEDULES" \
   --argjson cron_jobs "$CRON_JOBS" \
@@ -2116,11 +2899,13 @@ jq -n \
     apns_mock_redis: $apns_mock_redis,
     alb: $alb,
     fleet_server_errors: $fleet_server_errors,
+    context_canceled: $context_canceled,
     apns_mock_errors: $apns_mock_errors,
     rds_writer_extended: $rds_writer_ext,
     rds_readers_extended: $rds_readers_ext,
     redis_extended: $redis_ext,
     network: $network,
+    egress: $egress,
     container_health: $container_health,
     cron_schedules: $cron_schedules,
     cron_jobs: $cron_jobs,
@@ -2132,6 +2917,9 @@ echo "Done! Metrics written to: $OUTPUT"
 
 # Markdown synopsis file — same name as JSON but .md extension
 MD_OUTPUT="${OUTPUT%.json}.md"
+ALERTS_FILE=$(mktemp)
+WARNS_FILE=$(mktemp)
+KNOWN_FAILS_FILE=$(mktemp)
 
 # Start building synopsis (goes to both stdout and markdown file)
 {
@@ -2152,13 +2940,20 @@ if jq -e '.fleet_server.cpu_utilization' "$OUTPUT" >/dev/null 2>&1; then
   fleet_mem_avg=$(jq -r '.fleet_server.memory_utilization.Average // "N/A"' "$OUTPUT")
   fleet_running=$(jq -r '.fleet_server.task_counts.runningCount // "N/A"' "$OUTPUT")
   printf "Fleet Server:  CPU=%s%%  Mem=%s%%  Containers=%s\n" "$fleet_cpu_avg" "$fleet_mem_avg" "$fleet_running"
+  printf "               HottestTask CPU=%s%% Mem=%s%%  %s\n" \
+    "$(jq -r '.fleet_server.per_task.cpu.max_pct // "N/A"' "$OUTPUT")" \
+    "$(jq -r '.fleet_server.per_task.memory.max_pct // "N/A"' "$OUTPUT")" \
+    "$(jq -r '.fleet_server.task_availability // empty
+      | "Tasks desired=\(.desired) min_running=\(.running_min) below_desired=\(.below_desired_minutes)min worst=\(.worst_deficit_pct)%"' "$OUTPUT")"
 fi
 
 if jq -e '.loadtest_containers.task_counts' "$OUTPUT" >/dev/null 2>&1; then
   lt_cpu_avg=$(jq -r '.loadtest_containers.cpu_utilization.Average // "N/A"' "$OUTPUT")
   lt_mem_avg=$(jq -r '.loadtest_containers.memory_utilization.Average // "N/A"' "$OUTPUT")
   lt_running=$(jq -r '.loadtest_containers.task_counts.runningCount // "N/A"' "$OUTPUT")
-  printf "Loadtest:      CPU=%s%%  Mem=%s%%  Containers=%s\n" "$lt_cpu_avg" "$lt_mem_avg" "$lt_running"
+  printf "Loadtest:      CPU=%s%%  Mem=%s%%  Containers=%s  %s\n" "$lt_cpu_avg" "$lt_mem_avg" "$lt_running" \
+    "$(jq -r '.loadtest_containers.task_availability // empty
+      | "Tasks desired=\(.desired) min_running=\(.running_min) below_desired=\(.below_desired_minutes)min"' "$OUTPUT")"
 fi
 
 if jq -e '.apns_mock.task_counts' "$OUTPUT" >/dev/null 2>&1; then
@@ -2207,7 +3002,7 @@ fi
 if jq -e '.rds_writer.cpu_utilization' "$OUTPUT" >/dev/null 2>&1; then
   rds_w_cpu_avg=$(jq -r '.rds_writer.cpu_utilization.Average // "N/A"' "$OUTPUT")
   rds_w_conns_avg=$(jq -r '.rds_writer.database_connections.Average // "N/A"' "$OUTPUT")
-  rds_w_deadlocks=$(jq -r '.rds_writer.deadlocks.Sum // "N/A"' "$OUTPUT")
+  rds_w_deadlocks=$(jq -r 'if .rds_writer.deadlocks_count != null then "\(.rds_writer.deadlocks_count) (\(.rds_writer.deadlocks_per_hour)/h)" else "N/A" end' "$OUTPUT")
   printf "RDS Writer:    CPU=%s%%  Connections=%s  Deadlocks=%s\n" "$rds_w_cpu_avg" "$rds_w_conns_avg" "$rds_w_deadlocks"
 fi
 
@@ -2244,13 +3039,24 @@ if jq -e '.alb.target_response_time' "$OUTPUT" >/dev/null 2>&1; then
   alb_reqs=$(jq -r '.alb.request_count.Sum // "N/A"' "$OUTPUT")
   alb_bytes=$(jq -r '.alb.processed_bytes.Sum // "N/A" | if type == "number" then (. / 1048576 * 100 | round / 100 | tostring) + "MB" else . end' "$OUTPUT")
   printf "ALB:           Latency avg=%ss p95=%ss p99=%ss\n" "$alb_lat" "$alb_p95" "$alb_p99"
-  printf "               Target5xx=%s  ELB5xx=%s  Requests=%s  Traffic=%s\n" "$alb_5xx" "$alb_elb_5xx" "$alb_reqs" "$alb_bytes"
+  printf "               Target5xx=%s  ELB5xx=%s  5xx/h=%s  Requests=%s  Traffic=%s  (%s)\n" "$alb_5xx" "$alb_elb_5xx" \
+    "$(jq -r '.alb.http_5xx_per_hour // "N/A"' "$OUTPUT")" "$alb_reqs" "$alb_bytes" "$(jq -r '.alb.load_balancer // ""' "$OUTPUT")"
+  printf "               Connections active(peak)=%s  new=%s  rejected=%s  ELB4xx(incl. 460)=%s\n" \
+    "$(jq -r '.alb.active_connections.Maximum // "N/A"' "$OUTPUT")" "$(jq -r '.alb.new_connections.Sum // "N/A"' "$OUTPUT")" \
+    "$(jq -r '.alb.rejected_connections.Sum // "N/A"' "$OUTPUT")" "$(jq -r '.alb.http_elb_4xx_count.Sum // "N/A"' "$OUTPUT")"
+  jq -r '.alb.load_balancers // [] | select(length > 1) | .[] |
+    "  · \(.load_balancer | split("/")[1]): requests=\(.requests)  5xx=\(.http_5xx + .elb_5xx)  ELB4xx=\(.elb_4xx)  rejected=\(.rejected)"' "$OUTPUT"
+fi
+
+if jq -e '.context_canceled.total' "$OUTPUT" >/dev/null 2>&1; then
+  printf "Ctx canceled:  Total=%s  Top: %s\n" "$(jq -r '.context_canceled.total' "$OUTPUT")" \
+    "$(jq -r '[.context_canceled.by_endpoint[0:3][] | "\(.endpoint) \(.count)"] | join(", ")' "$OUTPUT")"
 fi
 
 if jq -e '.fleet_server_errors.error_count' "$OUTPUT" >/dev/null 2>&1; then
   err_count=$(jq -r '.fleet_server_errors.error_count // "N/A"' "$OUTPUT")
   err_samples=$(jq -r '.fleet_server_errors.sample_messages // [] | length' "$OUTPUT")
-  printf "Fleet Errors:  Count=%s\n" "$err_count"
+  printf "Fleet Errors:  Count=%s (%s per 4 h)\n" "$err_count" "$(jq -r '.fleet_server_errors.errors_per_4h // "N/A"' "$OUTPUT")"
   # Show a few sample messages inline so the synopsis is actionable without
   # opening the JSON (which holds up to 10 full samples). Structured (JSON)
   # log lines are summarized to timestamp + endpoint + error detail; anything
@@ -2312,14 +3118,29 @@ if jq -e '.network.network_rx_bytes' "$OUTPUT" >/dev/null 2>&1; then
   printf "Network:       RX=%s  TX=%s\n" "$net_rx_mb" "$net_tx_mb"
 fi
 
-if jq -e '.container_health' "$OUTPUT" >/dev/null 2>&1; then
+if jq -e '.egress.installer_downloads != null or .egress.hosts != null' "$OUTPUT" >/dev/null 2>&1; then
+  printf "Installers:    Downloads=%s  GB=%s (%s/h, avg %s MB)  Est. CDN \$/day=%s\n" \
+    "$(jq -r '.egress.installer_downloads.requests // "N/A"' "$OUTPUT")" "$(jq -r '.egress.gb // "N/A"' "$OUTPUT")" \
+    "$(jq -r '.egress.gb_per_hour // "N/A"' "$OUTPUT")" "$(jq -r '.egress.avg_mb // "N/A"' "$OUTPUT")" \
+    "$(jq -r '.egress.est_cdn_cost.usd_per_day // "N/A"' "$OUTPUT")"
+  printf "               Hosts=%s  MaxPerHost=%s  Repeating=%s (%s%%, >= %s downloads)  Repeats: %s GB/day, est. CDN \$/day=%s\n" \
+    "$(jq -r '.egress.hosts.hosts // "N/A"' "$OUTPUT")" "$(jq -r '.egress.hosts.max_per_host // "N/A"' "$OUTPUT")" \
+    "$(jq -r '.egress.hosts.repeating_hosts // "N/A"' "$OUTPUT")" "$(jq -r '.egress.repeating_hosts_pct // "N/A"' "$OUTPUT")" \
+    "$(jq -r '.egress.hosts.repeat_min_downloads // "N/A"' "$OUTPUT")" "$(jq -r '.egress.repeat_gb_per_day // "N/A"' "$OUTPUT")" \
+    "$(jq -r '.egress.est_cdn_cost.repeats_usd_per_day // "N/A"' "$OUTPUT")"
+fi
+jq -r '.egress.notes // [] | .[] | "  · installers: " + .' "$OUTPUT"
+
+if jq -e '.container_health.abnormal_stops != null' "$OUTPUT" >/dev/null 2>&1; then
   ch_stops=$(jq -r '.container_health.abnormal_stops // 0' "$OUTPUT")
   ch_fleet_stops=$(jq -r '.container_health.fleet_abnormal_stops // 0' "$OUTPUT")
   ch_running=$(jq -r '.container_health.running_tasks // 0' "$OUTPUT")
   ch_hc=$(jq -r '.container_health.failed_health_checks // 0' "$OUTPUT")
   ch_place=$(jq -r '.container_health.unable_to_place // 0' "$OUTPUT")
-  printf "Containers:    Running=%s  AbnormalStops=%s  FleetStops=%s  FailedHealthChecks=%s  PlacementFailures=%s\n" \
-    "$ch_running" "$ch_stops" "$ch_fleet_stops" "$ch_hc" "$ch_place"
+  printf "Containers:    Running=%s  AbnormalStops=%s  FleetStops=%s  FailedHealthChecks=%s  PlacementFailures=%s  Why=%s\n" \
+    "$ch_running" "$ch_stops" "$ch_fleet_stops" "$ch_hc" "$ch_place" \
+    "$(jq -r '.container_health.stop_kinds // {} | to_entries | map(select(.value > 0) | "\(.key) \(.value)") | join(", ") | if . == "" then "-" else . end' "$OUTPUT")"
+  jq -r '.container_health.stopped_tasks // [] | .[:3][] | "  · " + .stopped_at + "  " + .group + " (" + .kind + "): " + .reason[0:140]' "$OUTPUT"
   # Show the failure events themselves so the synopsis is actionable.
   jq -r '.container_health.service_events // [] | .[:3][] | "  · " + .at + "  " + .service + ": " + .message[0:160]' "$OUTPUT"
 fi
@@ -2385,7 +3206,7 @@ echo '```'
 #   Fleet Server Memory       < 80% avg
 #   RDS Writer CPU            < 80% avg
 #   RDS Reader CPU            < 90% avg
-#   RDS Writer Deadlocks      == 0
+#   RDS Writer deadlocks      < 5 per hour (lt2's normal: 0-1 an hour)
 #   Redis CPU                 < 80% avg
 #   Redis Memory              < 70% avg
 #   Loadtest CPU              < 90% avg
@@ -2399,7 +3220,7 @@ echo '```'
 #   apns-mock Redis CPU       < 80% avg
 #   apns-mock Redis Memory    < 70% avg
 #   apns-mock Redis Evictions  == 0
-#   Fleet Server Errors       == 0
+#   Fleet server errors       < 1,000 per 4 hours; any error is a WARN (the goal is 0)
 #   apns-mock Errors          == 0
 #   IOPS Utilization          < 80% avg
 #   Container Abnormal Stops   == 0 (loadtest and fleet server, separately)
@@ -2407,15 +3228,47 @@ echo '```'
 #                              during migrations emit only start/stop events
 #                              and are not counted)
 #   Placement Failure Events   == 0
+#   Installer re-downloads    < $50/day at CloudFront prices (hosts averaging 2+ downloads
+#                              an hour; fleetdm/fleet#51086)
 #   Data coverage (key metrics) >= 0.9 — low coverage means the averages above
 #                              describe only part of the window
+#   Fleet / osquery-perf tasks below desired == 0 min (crash loops, OOM kills,
+#                              health-check replacements; deliberate scaling excluded)
+#   Fleet hottest task Memory < 90%, CPU < 95% (the averages hide one task at 100%)
+#   RDS Writer CPU            < 95% max (a saturated writer queues every write)
+#   RDS Writer row-lock stall < 30 s (5+ sessions waiting on row locks, per second
+#                              from Performance Insights; provisional)
+#   RDS Writer row-lock wait  < 30 s (any session waiting, seconds in a row; provisional)
+#   ALB 5xx (target + ALB)    < 60 per hour
+#   ALB Rejected Connections  == 0 (the load balancer hit its connection limit)
+#   RDS reader replica lag    < 1000 ms max (~10 ms at idle)
 #   Cron job duration         < 10 min in a schedule that runs hourly or more
 #                              often (WARN, not ALERT)
 # ---------------------------------------------------------------------------
 ALERT_COUNT=0
 
+# fails <value> <op> <threshold>: "true" when the value breaks the threshold.
+fails() {
+  case "$2" in
+    lt) echo "$1 $3" | awk '{print ($1 >= $2) ? "true" : "false"}' ;;
+    eq) echo "$1 $3" | awk '{print ($1 != $2) ? "true" : "false"}' ;;
+    gt) echo "$1 $3" | awk '{print ($1 > $2) ? "true" : "false"}' ;;
+    ge) echo "$1 $3" | awk '{print ($1 < $2) ? "true" : "false"}' ;;
+  esac
+}
+
+# known_failure <label> <check id> <value> <issues JSON [{issue, state}]> <absorbed text>
+known_failure() {
+  printf "  🟡 KNOWN: %s = %s (%s; %s)\n" "$1" "$3" "$(echo "$4" | jq -r 'map(.issue + " " + (.state // "open")) | join(", ")')" "$5"
+  jq -n --arg l "$1" --arg c "$2" --arg v "$3" --argjson i "$4" --arg a "$5" \
+    '{check: $c, label: $l, value: ($v | tonumber? // $v), issues: $i, absorbed: $a}' >> "$KNOWN_FAILS_FILE"
+}
+
+# check_threshold <label> <jq path> <op> <threshold> [check id]. The id names the check in
+# known-issues.json; without one it's the label in lower case with _ for other characters.
 check_threshold() {
-  local label="$1" jq_path="$2" op="$3" threshold="$4"
+  local label="$1" jq_path="$2" op="$3" threshold="$4" id="${5:-}"
+  [[ -z "$id" ]] && id=$(echo "$label" | tr '[:upper:]' '[:lower:]' | sed -E 's/[^a-z0-9]+/_/g; s/^_+|_+$//g')
   local value
   value=$(jq -r "$jq_path" "$OUTPUT" 2>/dev/null)
 
@@ -2424,15 +3277,18 @@ check_threshold() {
     return
   fi
 
-  local failed=false
-  case "$op" in
-    lt)  failed=$(echo "$value $threshold" | awk '{print ($1 >= $2) ? "true" : "false"}') ;;
-    eq)  failed=$(echo "$value $threshold" | awk '{print ($1 != $2) ? "true" : "false"}') ;;
-    gt)  failed=$(echo "$value $threshold" | awk '{print ($1 > $2) ? "true" : "false"}') ;;
-    ge)  failed=$(echo "$value $threshold" | awk '{print ($1 < $2) ? "true" : "false"}') ;;
-  esac
+  local failed
+  failed=$(fails "$value" "$op" "$threshold")
 
   if [[ "$failed" == "true" ]]; then
+    # A known issue that covers the whole check (no signature), while the value stays under its cap.
+    local known
+    known=$(echo "$KNOWN_ACTIVE" | jq -c --arg id "$id" --arg v "$value" \
+      '[.[] | select(.check == $id and .match == null and (.max == null or ($v | tonumber) < .max)) | {issue, state}]')
+    if [[ "$known" != "[]" ]]; then
+      known_failure "$label" "$id" "$value" "$known" "the whole check$(echo "$KNOWN_ACTIVE" | jq -r --arg id "$id" '[.[] | select(.check == $id and .max != null) | .max] | first // empty | " while under \(.)"')"
+      return
+    fi
     case "$op" in
       lt) printf "  🔴 ALERT: %s = %s (expected < %s)\n" "$label" "$value" "$threshold" ;;
       eq) printf "  🔴 ALERT: %s = %s (expected %s)\n" "$label" "$value" "$threshold" ;;
@@ -2440,14 +3296,47 @@ check_threshold() {
       ge) printf "  🔴 ALERT: %s = %s (expected >= %s)\n" "$label" "$value" "$threshold" ;;
     esac
     ALERT_COUNT=$((ALERT_COUNT + 1))
+    jq -n --arg l "$label" --arg v "$value" --arg o "$op" --arg t "$threshold" \
+      '{check: $l, value: ($v | tonumber? // $v), op: $o, threshold: ($t | tonumber? // $t)}' >> "$ALERTS_FILE"
+  fi
+}
+
+# check_judged <label> <raw path> <judged path> <op> <threshold> <check id> <known path>: judges
+# what's left after a known issue's signature (judged path) and, when only the raw value fails,
+# reports a KNOWN failure for the issues at <known path> ([{issue, count|session_seconds}]).
+check_judged() {
+  local label="$1" raw_path="$2" judged_path="$3" op="$4" threshold="$5" id="$6" known_path="$7" raw judged issues
+  judged=$(jq -r "$judged_path // empty" "$OUTPUT")
+  if [[ -z "$judged" ]]; then
+    check_threshold "$label" "$raw_path" "$op" "$threshold" "$id"
+    return
+  fi
+  check_threshold "$label" "$judged_path" "$op" "$threshold" "$id"
+  raw=$(jq -r "$raw_path // empty" "$OUTPUT")
+  if [[ -n "$raw" && "$(fails "$raw" "$op" "$threshold")" == true && "$(fails "$judged" "$op" "$threshold")" == false ]]; then
+    issues=$(jq -c --argjson a "$KNOWN_ACTIVE" "[$known_path | select((.count // .session_seconds // 0) > 0)] | map(.issue as \$i | {issue: \$i, state: ([\$a[] | select(.issue == \$i) | .state] | first // \"open\")}) | unique" "$OUTPUT")
+    known_failure "$label" "$id" "$raw" "$issues" "$judged without them"
   fi
 }
 
 # Standard thresholds
 check_threshold "Fleet Server CPU avg"     '.fleet_server.cpu_utilization.Average'        lt 80
 check_threshold "Fleet Server Memory avg"  '.fleet_server.memory_utilization.Average'     lt 80
-check_threshold "RDS Writer CPU avg"       '.rds_writer.cpu_utilization.Average'          lt 80
-check_threshold "RDS Writer Deadlocks"     '.rds_writer.deadlocks.Sum'                   eq 0
+check_threshold "RDS Writer CPU avg"       '.rds_writer.cpu_utilization.Average'          lt 80 writer_cpu_avg
+check_threshold "RDS Writer CPU max"       '.rds_writer.cpu_utilization.Maximum'          lt 95 writer_cpu_max
+# lt2 over 7 days (incidents left out): 0 deadlocks in 148 of 159 hours, 1 in the rest.
+check_threshold "RDS Writer deadlocks per hour" '.rds_writer.deadlocks_per_hour'          lt 5 deadlocks
+# Saved runs sat at 0 errors through 4.92; steady runs since log up to ~250 per 4 hours, and lt2
+# up to 183 outside its Redis pool bursts (fleetdm/fleet#56357, 1,000-6,600 errors in a minute).
+# 1,000 fails the runs that were abnormal: 4.86's baseline, MDM profile storms, a push storm.
+check_judged "Fleet server errors per 4 h" '.fleet_server_errors.errors_per_4h' '.fleet_server_errors.judged_per_4h' \
+  lt 1000 fleet_errors '.fleet_server_errors.known[]?' 
+# Provisional: calibrate on the next load test with Performance Insights.
+check_judged "RDS Writer longest row-lock stall (s)" '.rds_writer_extended.row_lock_waits.longest_stall_seconds' \
+  '.rds_writer_extended.row_lock_waits.judged.longest_stall_seconds' lt 30 row_lock_stall '.rds_writer_extended.row_lock_waits.known[]?' 
+# InnoDB gives up on a lock wait after 50 s (innodb_lock_wait_timeout).
+check_judged "RDS Writer longest row-lock wait (s)" '.rds_writer_extended.row_lock_waits.longest_wait_seconds' \
+  '.rds_writer_extended.row_lock_waits.judged.longest_wait_seconds' lt 30 row_lock_wait '.rds_writer_extended.row_lock_waits.known[]?' 
 check_threshold "Redis CPU avg"            '.redis[0].cpu_utilization.Average'            lt 80
 check_threshold "Redis Memory avg"         '.redis[0].memory_utilization.Average'         lt 70
 check_threshold "Loadtest CPU avg"         '.loadtest_containers.cpu_utilization.Average'  lt 90
@@ -2480,13 +3369,27 @@ for reader_label in $(jq -r '.rds_readers[].instance // empty' "$OUTPUT" 2>/dev/
     ".rds_readers_extended[] | select(.instance==\"$reader_label\") | .iops_utilization.utilization_pct" lt 80
 done
 
-check_threshold "Fleet Server Errors"      '.fleet_server_errors.error_count' eq 0
 check_threshold "apns-mock Errors"         '.apns_mock_errors.error_count' eq 0
 check_threshold "IOPS Utilization"         '.rds_writer_extended.iops_utilization.utilization_pct' lt 80
-check_threshold "Container Abnormal Stops"  '.container_health.abnormal_stops' eq 0
-check_threshold "Fleet Server Abnormal Stops" '.container_health.fleet_abnormal_stops' eq 0
-check_threshold "Failed Health Check Events" '.container_health.failed_health_checks' eq 0
+check_threshold "Container Abnormal Stops"  '.container_health.abnormal_stops' eq 0 abnormal_stops
+check_threshold "Fleet Server Abnormal Stops" '.container_health.fleet_abnormal_stops' eq 0 fleet_abnormal_stops
+check_threshold "Failed Health Check Events" '.container_health.failed_health_checks' eq 0 failed_health_checks
+# fleetdm/fleet#51086's loop cost thousands of dollars a day. Provisional.
+check_threshold "Installer re-downloads, est. CDN USD/day" '.egress.est_cdn_cost.repeats_usd_per_day' lt 50 installer_redownloads
 check_threshold "Placement Failure Events"  '.container_health.unable_to_place' eq 0
+
+# Outages: these come from CloudWatch, so they still work for past windows and torn-down
+# instances, after ECS has forgotten the stopped tasks.
+check_threshold "Fleet tasks below desired (min)"        '.fleet_server.task_availability.below_desired_minutes' eq 0 fleet_tasks_below_desired
+check_threshold "osquery-perf tasks below desired (min)" '.loadtest_containers.task_availability.below_desired_minutes' eq 0 osquery_perf_tasks_below_desired
+check_threshold "Fleet hottest task Memory"  '.fleet_server.per_task.memory.max_pct' lt 90 fleet_hottest_memory
+check_threshold "Fleet hottest task CPU"     '.fleet_server.per_task.cpu.max_pct'    lt 95 fleet_hottest_cpu
+check_threshold "ALB 5xx per hour (all load balancers)" '.alb.http_5xx_per_hour_all // .alb.http_5xx_per_hour' lt 60 alb_5xx
+check_threshold "ALB Rejected Connections (all)"        '.alb.rejected_connections_all // .alb.rejected_connections.Sum' eq 0 alb_rejected
+for reader_label in $(jq -r '.rds_readers_extended[].instance // empty' "$OUTPUT" 2>/dev/null); do
+  check_threshold "RDS $reader_label Replica Lag max (ms)" \
+    ".rds_readers_extended[] | select(.instance==\"$reader_label\") | .aurora_replica_lag.Maximum" lt 1000 replica_lag
+done
 
 # Data coverage: if key metrics only have datapoints for part of the window,
 # the averages above are misleading (e.g. interval longer than the test ran).
@@ -2513,7 +3416,21 @@ done
 # Cron: a job over 10 minutes in a schedule that runs hourly or more often
 # (unfinished_s counts: a job still running at the window end). Whole runs are
 # checked only for schedules without per-job data (no debug logging).
-CRON_WARN_COUNT=0
+WARN_COUNT=0
+warn() {
+  printf "  ⚠️  WARN: %s\n" "$1"
+  WARN_COUNT=$((WARN_COUNT + 1))
+  jq -n --arg w "$1" '$w' >> "$WARNS_FILE"
+}
+
+# Any Fleet server error warns: the goal is 0. 1,000 or more per 4 hours fails (above).
+# Errors a known issue covers don't warn either (judged_count is what's left).
+errs_n=$(jq -r '.fleet_server_errors.judged_count // .fleet_server_errors.error_count // empty' "$OUTPUT")
+errs_4h=$(jq -r '.fleet_server_errors.judged_per_4h // .fleet_server_errors.errors_per_4h // empty' "$OUTPUT")
+if [[ -n "$errs_n" && -n "$errs_4h" ]] && awk -v n="$errs_n" -v v="$errs_4h" 'BEGIN { exit !(n > 0 && v < 1000) }'; then
+  warn "Fleet server errors = $errs_n ($errs_4h per 4 h$(jq -r 'if .fleet_server_errors.judged_count != null then " not covered by a known issue" else "" end' "$OUTPUT"); the goal is 0, 1,000 per 4 h fails; messages under Fleet Errors above)"
+fi
+
 cron_warns=$(jq -r "$JQ_FMT_DUR"'
   def eff: [.max_s, .unfinished_s] | map(. // 0) | max;
   def took: (eff | fmt_d) + (if (.unfinished_s // 0) > (.max_s // 0) then "+ (still running at window end)" else "" end);
@@ -2532,21 +3449,101 @@ cron_warns=$(jq -r "$JQ_FMT_DUR"'
 }
 while IFS= read -r cron_warn; do
   [[ -z "$cron_warn" ]] && continue
-  printf "  ⚠️  WARN: %s\n" "$cron_warn"
-  CRON_WARN_COUNT=$((CRON_WARN_COUNT + 1))
+  warn "$cron_warn"
 done <<< "$cron_warns"
 
-if [[ $ALERT_COUNT -eq 0 && $CRON_WARN_COUNT -eq 0 ]]; then
+if [[ $ALERT_COUNT -eq 0 && $WARN_COUNT -eq 0 ]]; then
   echo "  ✅ All metrics within expected thresholds"
-elif [[ $CRON_WARN_COUNT -eq 0 ]]; then
+elif [[ $WARN_COUNT -eq 0 ]]; then
   echo ""
   printf "  ⚠ %d alert(s) detected\n" "$ALERT_COUNT"
 else
   echo ""
-  printf "  ⚠ %d alert(s), %d warning(s) detected\n" "$ALERT_COUNT" "$CRON_WARN_COUNT"
+  printf "  ⚠ %d alert(s), %d warning(s) detected\n" "$ALERT_COUNT" "$WARN_COUNT"
 fi
 echo '```'
+echo ""
+echo "## Verdict"
+echo ""
+if [[ $ALERT_COUNT -eq 0 ]]; then
+  echo "**PASS**: every threshold held."
+else
+  echo "**FAIL**: $ALERT_COUNT threshold(s) failed:"
+  echo ""
+  jq -r -s '.[] | "- \(.check) = \(.value)"' "$ALERTS_FILE"
+fi
+if [[ $WARN_COUNT -gt 0 ]]; then
+  echo ""
+  echo "Warnings (not part of the verdict):"
+  echo ""
+  jq -r -s '.[] | "- " + .' "$WARNS_FILE"
+fi
+if [[ -s "$KNOWN_FAILS_FILE" || "$KNOWN_ACTIVE" != "[]" || "$KNOWN_CLOSED" != "[]" ]]; then
+  echo ""
+  echo "## Known issues"
+  echo ""
+  if [[ -s "$KNOWN_FAILS_FILE" ]]; then
+    echo "Failed, but filed and open, so not part of the verdict:"
+    echo ""
+    jq -r -s '.[] | "- \(.label) = \(.value): \(.issues | map(.issue + (if .state == "unchecked" then " (state not checked)" else "" end)) | join(", ")) (\(.absorbed))"' "$KNOWN_FAILS_FILE"
+    echo ""
+  fi
+  jq -r '[.fleet_server_errors.known[]? | select((.count // 0) > 0) | "- \(.issue): \(.count) Fleet errors matching /\(.match)/ set apart"]
+    + [.rds_writer_extended.row_lock_waits.known[]? | select(.session_seconds > 0) | "- \(.issue): \(.session_seconds) session-seconds of row-lock waits by \(.statements | join("; ")) set apart"]
+    | .[]' "$OUTPUT"
+  echo "$KNOWN_CLOSED" | jq -r '.[] | "- \(.issue) closed \(.closed_at[0:10])\(if .milestone then " (milestone \(.milestone))" else "" end): \(.check) re-enabled. Remove the entry from known-issues.json. An instance on a build without the fix still fails it."'
+  if [[ "$(echo "$KNOWN_ACTIVE" | jq '[.[] | select(.state == "unchecked")] | length')" -gt 0 ]]; then
+    echo "- GitHub wasn't reachable: $(echo "$KNOWN_ACTIVE" | jq -r '[.[] | select(.state == "unchecked") | .issue] | unique | join(", ")') counted as open without checking."
+  fi
+fi
+if [[ "$ECS_LIVE" == false ]]; then
+  echo ""
+  echo "_Collected after teardown: stopped tasks, service events and task uptime come only from the live ECS API, so they aren't checked._"
+fi
 } | tee "$MD_OUTPUT"
+
+# The threshold checks ran in the pipeline's subshell, so the verdict comes back from the file.
+VERDICT_ALERTS=$(jq -s '.' "$ALERTS_FILE")
+VERDICT_WARNS=$(jq -s '.' "$WARNS_FILE")
+VERDICT_KNOWN=$(jq -s '.' "$KNOWN_FAILS_FILE")
+rm -f "$ALERTS_FILE" "$WARNS_FILE" "$KNOWN_FAILS_FILE"
+jq --argjson alerts "$VERDICT_ALERTS" --argjson warns "$VERDICT_WARNS" --argjson live "$ECS_LIVE" \
+  --argjson known "$VERDICT_KNOWN" --argjson closed "$KNOWN_CLOSED" --argjson active "$KNOWN_ACTIVE" \
+  '. + {verdict: {result: (if ($alerts | length) == 0 then "pass" else "fail" end), failed_checks: $alerts,
+    known_failures: $known,
+    reenabled: [$closed[] | {issue, check, closed_at, milestone}],
+    known_issues_unchecked: ([$active[] | select(.state == "unchecked") | .issue] | unique),
+    warnings: $warns, ecs_api: $live}}' \
+  "$OUTPUT" > "$OUTPUT.tmp" && mv "$OUTPUT.tmp" "$OUTPUT"
+
+# --notify-url-env: post the verdict to a webhook ({"text": ...}: Slack incoming webhook or a
+# Workflow webhook with a "text" variable).
+if [[ -n "$NOTIFY_ENV" ]]; then
+  notify_url="${!NOTIFY_ENV:-}"
+  if [[ -z "$notify_url" ]]; then
+    echo "Warning: --notify-url-env $NOTIFY_ENV is empty; nothing posted." >&2
+  else
+    notify_body=$(jq -c '
+      def link: "<https://github.com/" + (split("#") | .[0]) + "/issues/" + (split("#") | .[1]) + "|" + . + ">";
+      .verdict as $v | .metadata as $m
+      | ("Load test metrics: *" + $m.workspace + "*, " + $m.time_window.start + " → " + $m.time_window.end + " (" + $m.interval + "): *" + ($v.result | ascii_upcase) + "*"
+         + (if ($v.known_failures | length) > 0 and $v.result == "pass" then " with known failures" else "" end)
+         + (if ($v.failed_checks | length) > 0 then "\nFailed:\n" + ([$v.failed_checks[] | "• \(.check) = \(.value)"] | join("\n")) else "" end)
+         + (if ($v.known_failures | length) > 0 then "\nKnown (filed, not failing the run):\n" + ([$v.known_failures[] | "• \(.label) = \(.value): " + ([.issues[].issue | link] | join(", "))] | join("\n")) else "" end)
+         + (if ($v.reenabled | length) > 0 then "\nRe-enabled (issue closed, remove from known-issues.json):\n" + ([$v.reenabled[] | "• \(.check): " + (.issue | link) + " closed \(.closed_at[0:10])"] | join("\n")) else "" end)
+         + (if ($v.known_issues_unchecked | length) > 0 then "\nIssue states not checked (GitHub unreachable): " + ($v.known_issues_unchecked | join(", ")) else "" end)
+         + (if ($v.warnings | length) > 0 then "\nWarnings: \($v.warnings | length)" else "" end)) as $t
+      | {text: $t}' "$OUTPUT")
+    if curl -fsS -m 15 -H 'Content-Type: application/json' -d "$notify_body" "$notify_url" >/dev/null 2>&1; then
+      echo "Verdict posted to the webhook in \$$NOTIFY_ENV."
+    else
+      echo "Warning: posting the verdict to the webhook in \$$NOTIFY_ENV failed." >&2
+    fi
+  fi
+fi
 
 echo ""
 echo "Synopsis written to: $MD_OUTPUT"
+if [[ "$(echo "$VERDICT_ALERTS" | jq 'length')" -gt 0 ]]; then
+  exit 2
+fi
