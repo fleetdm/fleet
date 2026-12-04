@@ -293,9 +293,12 @@ Run this when Apple publishes new payloads or declarations, and read the diff be
  * merged over the lifecycle it inherits, and kept only where that changes something: a key with no
  * supportedOS of its own has its nearest ancestor's.
  *
- * Depth is capped and a key's own ancestors are skipped because a few manifests are recursive (home screen
- * folders hold pages that hold folders).  Only ancestors, not every key seen: YAML anchors resolve to shared
- * objects, so a key list reused by sibling arrays, like the Dock's four item arrays, is walked each time.
+ * A key's own ancestors are skipped because a few manifests are recursive (home screen folders hold pages
+ * that hold folders).  Only ancestors, not every key seen: YAML anchors resolve to shared objects, so a key
+ * list reused by sibling arrays, like the Dock's four item arrays, is walked each time.
+ *
+ * The depth cap is only a backstop, well past Apple's deepest manifest.  The generator's prompt stops nesting
+ * on its own, but the asset reference filter and the plist builder need the keys at every depth.
  *
  * @param  {Array} payloadKeys
  * @param  {Number} depth
@@ -304,7 +307,7 @@ Run this when Apple publishes new payloads or declarations, and read the diff be
  * @returns {Array}
  */
 function extractKeys(payloadKeys, depth, ancestors, inheritedSupportedOS) {
-  const MAX_DEPTH = 3;
+  const MAX_DEPTH = 10;
   if(depth > MAX_DEPTH) {
     return [];
   }

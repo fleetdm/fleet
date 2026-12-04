@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-04T18:33:25.741Z",
+  "generatedAt": "2026-12-04T20:01:10.241Z",
   "source": "https://github.com/apple/device-management/tree/09f249a06e7e3289930bf6d05f38fb562f748ebf/mdm/profiles",
   "sourceCommit": "09f249a06e7e3289930bf6d05f38fb562f748ebf",
   "entries": [
@@ -2307,7 +2307,22 @@
                     {
                       "key": "Settings",
                       "type": "dictionary",
-                      "required": true
+                      "required": true,
+                      "subkeys": [
+                        {
+                          "key": "mcx_preference_settings",
+                          "type": "dictionary",
+                          "required": true,
+                          "description": "The dictionary of settings.",
+                          "subkeys": [
+                            {
+                              "key": "ANY",
+                              "type": "any",
+                              "description": "The setting/value pairs."
+                            }
+                          ]
+                        }
+                      ]
                     }
                   ]
                 },
@@ -2319,7 +2334,22 @@
                     {
                       "key": "Settings",
                       "type": "dictionary",
-                      "required": true
+                      "required": true,
+                      "subkeys": [
+                        {
+                          "key": "mcx_preference_settings",
+                          "type": "dictionary",
+                          "required": true,
+                          "description": "The dictionary of settings.",
+                          "subkeys": [
+                            {
+                              "key": "ANY",
+                              "type": "any",
+                              "description": "The setting/value pairs."
+                            }
+                          ]
+                        }
+                      ]
                     }
                   ]
                 }
@@ -13819,7 +13849,31 @@
                     {
                       "key": "ActionParameter",
                       "type": "dictionary",
-                      "description": "A dictionary that provides per-connection rules. The keys allowed in each dictionary are described below. Note: This array is only for dictionaries in which EvaluateConnection is the Action value."
+                      "description": "A dictionary that provides per-connection rules. The keys allowed in each dictionary are described below. Note: This array is only for dictionaries in which EvaluateConnection is the Action value.",
+                      "subkeys": [
+                        {
+                          "key": "Domains",
+                          "type": "array",
+                          "required": true,
+                          "description": "The domains for which this evaluation applies.",
+                          "subkeys": [
+                            {
+                              "key": "DomainsElement",
+                              "type": "string"
+                            }
+                          ]
+                        },
+                        {
+                          "key": "DomainAction",
+                          "type": "string",
+                          "required": true,
+                          "allowedValues": [
+                            "NeverConnect",
+                            "ConnectIfNeeded"
+                          ],
+                          "description": "The DNS settings behavior for the specified domains. Allowed values: 'NeverConnect'=Don't use the DNS Settings for the specified domains; 'ConnectIfNeeded'=Allow using the DNS Settings for the specified domains."
+                        }
+                      ]
                     }
                   ]
                 },
@@ -14308,7 +14362,14 @@
                     {
                       "key": "file-data",
                       "type": "dictionary",
-                      "description": "The data in a file. For Apple use only."
+                      "description": "The data in a file. For Apple use only.",
+                      "subkeys": [
+                        {
+                          "key": "ANY",
+                          "type": "any",
+                          "description": "For Apple use only."
+                        }
+                      ]
                     }
                   ]
                 },
@@ -14368,7 +14429,14 @@
                     {
                       "key": "file-data",
                       "type": "dictionary",
-                      "description": "The data in a file. For Apple use only."
+                      "description": "The data in a file. For Apple use only.",
+                      "subkeys": [
+                        {
+                          "key": "ANY",
+                          "type": "any",
+                          "description": "For Apple use only."
+                        }
+                      ]
                     }
                   ]
                 },
@@ -14428,7 +14496,14 @@
                     {
                       "key": "file-data",
                       "type": "dictionary",
-                      "description": "The data in a file. For Apple use only."
+                      "description": "The data in a file. For Apple use only.",
+                      "subkeys": [
+                        {
+                          "key": "ANY",
+                          "type": "any",
+                          "description": "For Apple use only."
+                        }
+                      ]
                     }
                   ]
                 },
@@ -14488,7 +14563,14 @@
                     {
                       "key": "file-data",
                       "type": "dictionary",
-                      "description": "The data in a file. For Apple use only."
+                      "description": "The data in a file. For Apple use only.",
+                      "subkeys": [
+                        {
+                          "key": "ANY",
+                          "type": "any",
+                          "description": "For Apple use only."
+                        }
+                      ]
                     }
                   ]
                 },
@@ -23349,7 +23431,13 @@
                   "subkeys": [
                     {
                       "key": "SCEPSubjectArrayPair",
-                      "type": "array"
+                      "type": "array",
+                      "subkeys": [
+                        {
+                          "key": "SCEPSubjectArrayPairItem",
+                          "type": "string"
+                        }
+                      ]
                     }
                   ]
                 }
@@ -24407,7 +24495,33 @@
                     {
                       "key": "PathsItem",
                       "type": "dictionary",
-                      "description": "The custom behavior path dictionary."
+                      "description": "The custom behavior path dictionary.",
+                      "subkeys": [
+                        {
+                          "key": "SourcePath",
+                          "type": "string",
+                          "required": true,
+                          "description": "The path to the migrating file or directory on the source system."
+                        },
+                        {
+                          "key": "SourcePathInUserHome",
+                          "type": "boolean",
+                          "required": true,
+                          "description": "If true, the source path is located within a user home directory."
+                        },
+                        {
+                          "key": "TargetPath",
+                          "type": "string",
+                          "required": true,
+                          "description": "The path to the destination file or directory on the target system."
+                        },
+                        {
+                          "key": "TargetPathInUserHome",
+                          "type": "boolean",
+                          "required": true,
+                          "description": "If true, the target path is located within a user home directory."
+                        }
+                      ]
                     }
                   ]
                 }
@@ -26333,19 +26447,78 @@
                     {
                       "key": "ActionParameters",
                       "type": "array",
-                      "description": "An array of dictionaries that provides rules similar to the OnDemandRules dictionary, but evaluated on each connection instead of when the network changes. This value is only for use with dictionaries in which the Action value is EvaluateConnection."
+                      "description": "An array of dictionaries that provides rules similar to the OnDemandRules dictionary, but evaluated on each connection instead of when the network changes. This value is only for use with dictionaries in which the Action value is EvaluateConnection.",
+                      "subkeys": [
+                        {
+                          "key": "ActionParameter",
+                          "type": "dictionary",
+                          "description": "A dictionary that provides rules similar to the OnDemandRules dictionary, but evaluated on each connection instead of when the network changes. These dictionaries are evaluated in order, and the behavior is determined by the first dictionary that matches.",
+                          "subkeys": [
+                            {
+                              "key": "Domains",
+                              "type": "array",
+                              "required": true,
+                              "description": "The domains to apply this evaluation.",
+                              "subkeys": [
+                                {
+                                  "key": "DomainsElement",
+                                  "type": "string"
+                                }
+                              ]
+                            },
+                            {
+                              "key": "DomainAction",
+                              "type": "string",
+                              "required": true,
+                              "allowedValues": [
+                                "ConnectIfNeeded",
+                                "NeverConnect"
+                              ],
+                              "description": "Defines the VPN behavior for the specified domains. Allowed values are: 'ConnectIfNeeded'=The specified domains should trigger a VPN connection attempt if domain name resolution fails, such as when the DNS server indicates that it can't…; 'NeverConnect'=The specified domains should never trigger a VPN connection attempt."
+                            },
+                            {
+                              "key": "RequiredDNSServers",
+                              "type": "array",
+                              "description": "An array of IP addresses of DNS servers to use for resolving the specified domains. These servers don't need to be part of the device's current network configuration. If these DNS servers aren't reachable, the system establishes a VPN connection. This key is valid only if the value of 'DomainAction' is 'ConnectIfNeeded'.",
+                              "subkeys": [
+                                {
+                                  "key": "RequiredDNSServersElement",
+                                  "type": "string"
+                                }
+                              ]
+                            },
+                            {
+                              "key": "RequiredURLStringProbe",
+                              "type": "string",
+                              "description": "An HTTP or HTTPS (preferred) URL to probe, using a GET request. If the URL's hostname can't be resolved, if the server is unreachable, or if the server doesn't respond with a 200 HTTP status code, the device establishes a VPN connection in response. This key is valid only if the value of 'DomainAction' is 'ConnectIfNeeded'."
+                            }
+                          ]
+                        }
+                      ]
                     },
                     {
                       "key": "DNSDomainMatch",
                       "type": "array",
                       "gloss": "For example, \\*.example.com matches against either mydomain.example.com or yourdomain.example.com.",
-                      "description": "An array of domain names. This rule matches if any of the domain names in the specified list matches any domain in the device's search domains list. The system supports a wildcard (\\*) prefix. For example, \\*.example.com matches against either mydomain.example.com or yourdomain.example.com."
+                      "description": "An array of domain names. This rule matches if any of the domain names in the specified list matches any domain in the device's search domains list. The system supports a wildcard (\\*) prefix. For example, \\*.example.com matches against either mydomain.example.com or yourdomain.example.com.",
+                      "subkeys": [
+                        {
+                          "key": "DNSDomainMatchElement",
+                          "type": "string"
+                        }
+                      ]
                     },
                     {
                       "key": "DNSServerAddressMatch",
                       "type": "array",
                       "gloss": "For example, 17.\\* matches any DNS server in the 17.0.0.0/8 subnet.",
-                      "description": "An array of IP addresses. This rule matches if any of the network's specified DNS servers match any entry in the array. The system supports matching with a single wildcard. For example, 17.\\* matches any DNS server in the 17.0.0.0/8 subnet."
+                      "description": "An array of IP addresses. This rule matches if any of the network's specified DNS servers match any entry in the array. The system supports matching with a single wildcard. For example, 17.\\* matches any DNS server in the 17.0.0.0/8 subnet.",
+                      "subkeys": [
+                        {
+                          "key": "DNSServerAddressMatchElement",
+                          "type": "string"
+                        }
+                      ]
                     },
                     {
                       "key": "InterfaceTypeMatch",
@@ -26360,7 +26533,13 @@
                     {
                       "key": "SSIDMatch",
                       "type": "array",
-                      "description": "An array of SSIDs to match against the current network. If the network isn't a Wi-Fi network or if the SSID doesn't appear in this array, the match fails. Omit this key and the corresponding array to match against any SSID."
+                      "description": "An array of SSIDs to match against the current network. If the network isn't a Wi-Fi network or if the SSID doesn't appear in this array, the match fails. Omit this key and the corresponding array to match against any SSID.",
+                      "subkeys": [
+                        {
+                          "key": "SSIDMatchElement",
+                          "type": "string"
+                        }
+                      ]
                     },
                     {
                       "key": "URLStringProbe",
@@ -26759,19 +26938,78 @@
                     {
                       "key": "ActionParameters",
                       "type": "array",
-                      "description": "An array of dictionaries that provides rules similar to the OnDemandRules dictionary, but evaluated on each connection instead of when the network changes. This value is only for use with dictionaries in which the Action value is EvaluateConnection."
+                      "description": "An array of dictionaries that provides rules similar to the OnDemandRules dictionary, but evaluated on each connection instead of when the network changes. This value is only for use with dictionaries in which the Action value is EvaluateConnection.",
+                      "subkeys": [
+                        {
+                          "key": "ActionParameter",
+                          "type": "dictionary",
+                          "description": "A dictionary that provides rules similar to the OnDemandRules dictionary, but evaluated on each connection instead of when the network changes. These dictionaries are evaluated in order, and the behavior is determined by the first dictionary that matches.",
+                          "subkeys": [
+                            {
+                              "key": "Domains",
+                              "type": "array",
+                              "required": true,
+                              "description": "The domains to apply this evaluation.",
+                              "subkeys": [
+                                {
+                                  "key": "DomainsElement",
+                                  "type": "string"
+                                }
+                              ]
+                            },
+                            {
+                              "key": "DomainAction",
+                              "type": "string",
+                              "required": true,
+                              "allowedValues": [
+                                "ConnectIfNeeded",
+                                "NeverConnect"
+                              ],
+                              "description": "Defines the VPN behavior for the specified domains. Allowed values are: 'ConnectIfNeeded'=The specified domains should trigger a VPN connection attempt if domain name resolution fails, such as when the DNS server indicates that it can't…; 'NeverConnect'=The specified domains should never trigger a VPN connection attempt."
+                            },
+                            {
+                              "key": "RequiredDNSServers",
+                              "type": "array",
+                              "description": "An array of IP addresses of DNS servers to use for resolving the specified domains. These servers don't need to be part of the device's current network configuration. If these DNS servers aren't reachable, the system establishes a VPN connection. This key is valid only if the value of 'DomainAction' is 'ConnectIfNeeded'.",
+                              "subkeys": [
+                                {
+                                  "key": "RequiredDNSServersElement",
+                                  "type": "string"
+                                }
+                              ]
+                            },
+                            {
+                              "key": "RequiredURLStringProbe",
+                              "type": "string",
+                              "description": "An HTTP or HTTPS (preferred) URL to probe, using a GET request. If the URL's hostname can't be resolved, if the server is unreachable, or if the server doesn't respond with a 200 HTTP status code, the device establishes a VPN connection in response. This key is valid only if the value of 'DomainAction' is 'ConnectIfNeeded'."
+                            }
+                          ]
+                        }
+                      ]
                     },
                     {
                       "key": "DNSDomainMatch",
                       "type": "array",
                       "gloss": "For example, \\*.example.com matches against either mydomain.example.com or yourdomain.example.com.",
-                      "description": "An array of domain names. This rule matches if any of the domain names in the specified list matches any domain in the device's search domains list. The system supports a wildcard (\\*) prefix. For example, \\*.example.com matches against either mydomain.example.com or yourdomain.example.com."
+                      "description": "An array of domain names. This rule matches if any of the domain names in the specified list matches any domain in the device's search domains list. The system supports a wildcard (\\*) prefix. For example, \\*.example.com matches against either mydomain.example.com or yourdomain.example.com.",
+                      "subkeys": [
+                        {
+                          "key": "DNSDomainMatchElement",
+                          "type": "string"
+                        }
+                      ]
                     },
                     {
                       "key": "DNSServerAddressMatch",
                       "type": "array",
                       "gloss": "For example, 17.\\* matches any DNS server in the 17.0.0.0/8 subnet.",
-                      "description": "An array of IP addresses. This rule matches if any of the network's specified DNS servers match any entry in the array. The system supports matching with a single wildcard. For example, 17.\\* matches any DNS server in the 17.0.0.0/8 subnet."
+                      "description": "An array of IP addresses. This rule matches if any of the network's specified DNS servers match any entry in the array. The system supports matching with a single wildcard. For example, 17.\\* matches any DNS server in the 17.0.0.0/8 subnet.",
+                      "subkeys": [
+                        {
+                          "key": "DNSServerAddressMatchElement",
+                          "type": "string"
+                        }
+                      ]
                     },
                     {
                       "key": "InterfaceTypeMatch",
@@ -26786,7 +27024,13 @@
                     {
                       "key": "SSIDMatch",
                       "type": "array",
-                      "description": "An array of SSIDs to match against the current network. If the network isn't a Wi-Fi network or if the SSID doesn't appear in this array, the match fails. Omit this key and the corresponding array to match against any SSID."
+                      "description": "An array of SSIDs to match against the current network. If the network isn't a Wi-Fi network or if the SSID doesn't appear in this array, the match fails. Omit this key and the corresponding array to match against any SSID.",
+                      "subkeys": [
+                        {
+                          "key": "SSIDMatchElement",
+                          "type": "string"
+                        }
+                      ]
                     },
                     {
                       "key": "URLStringProbe",
@@ -26987,19 +27231,78 @@
                     {
                       "key": "ActionParameters",
                       "type": "array",
-                      "description": "An array of dictionaries that provides rules similar to the OnDemandRules dictionary, but evaluated on each connection instead of when the network changes. This value is only for use with dictionaries in which the Action value is EvaluateConnection."
+                      "description": "An array of dictionaries that provides rules similar to the OnDemandRules dictionary, but evaluated on each connection instead of when the network changes. This value is only for use with dictionaries in which the Action value is EvaluateConnection.",
+                      "subkeys": [
+                        {
+                          "key": "ActionParameter",
+                          "type": "dictionary",
+                          "description": "A dictionary that provides rules similar to the OnDemandRules dictionary, but evaluated on each connection instead of when the network changes. These dictionaries are evaluated in order, and the behavior is determined by the first dictionary that matches.",
+                          "subkeys": [
+                            {
+                              "key": "Domains",
+                              "type": "array",
+                              "required": true,
+                              "description": "The domains to apply this evaluation.",
+                              "subkeys": [
+                                {
+                                  "key": "DomainsElement",
+                                  "type": "string"
+                                }
+                              ]
+                            },
+                            {
+                              "key": "DomainAction",
+                              "type": "string",
+                              "required": true,
+                              "allowedValues": [
+                                "ConnectIfNeeded",
+                                "NeverConnect"
+                              ],
+                              "description": "Defines the VPN behavior for the specified domains. Allowed values are: 'ConnectIfNeeded'=The specified domains should trigger a VPN connection attempt if domain name resolution fails, such as when the DNS server indicates that it can't…; 'NeverConnect'=The specified domains should never trigger a VPN connection attempt."
+                            },
+                            {
+                              "key": "RequiredDNSServers",
+                              "type": "array",
+                              "description": "An array of IP addresses of DNS servers to use for resolving the specified domains. These servers don't need to be part of the device's current network configuration. If these DNS servers aren't reachable, the system establishes a VPN connection. This key is valid only if the value of 'DomainAction' is 'ConnectIfNeeded'.",
+                              "subkeys": [
+                                {
+                                  "key": "RequiredDNSServersElement",
+                                  "type": "string"
+                                }
+                              ]
+                            },
+                            {
+                              "key": "RequiredURLStringProbe",
+                              "type": "string",
+                              "description": "An HTTP or HTTPS (preferred) URL to probe, using a GET request. If the URL's hostname can't be resolved, if the server is unreachable, or if the server doesn't respond with a 200 HTTP status code, the device establishes a VPN connection in response. This key is valid only if the value of 'DomainAction' is 'ConnectIfNeeded'."
+                            }
+                          ]
+                        }
+                      ]
                     },
                     {
                       "key": "DNSDomainMatch",
                       "type": "array",
                       "gloss": "For example, \\*.example.com matches against either mydomain.example.com or yourdomain.example.com.",
-                      "description": "An array of domain names. This rule matches if any of the domain names in the specified list matches any domain in the device's search domains list. The system supports a wildcard (\\*) prefix. For example, \\*.example.com matches against either mydomain.example.com or yourdomain.example.com."
+                      "description": "An array of domain names. This rule matches if any of the domain names in the specified list matches any domain in the device's search domains list. The system supports a wildcard (\\*) prefix. For example, \\*.example.com matches against either mydomain.example.com or yourdomain.example.com.",
+                      "subkeys": [
+                        {
+                          "key": "DNSDomainMatchElement",
+                          "type": "string"
+                        }
+                      ]
                     },
                     {
                       "key": "DNSServerAddressMatch",
                       "type": "array",
                       "gloss": "For example, 17.\\* matches any DNS server in the 17.0.0.0/8 subnet.",
-                      "description": "An array of IP addresses. This rule matches if any of the network's specified DNS servers match any entry in the array. The system supports matching with a single wildcard. For example, 17.\\* matches any DNS server in the 17.0.0.0/8 subnet."
+                      "description": "An array of IP addresses. This rule matches if any of the network's specified DNS servers match any entry in the array. The system supports matching with a single wildcard. For example, 17.\\* matches any DNS server in the 17.0.0.0/8 subnet.",
+                      "subkeys": [
+                        {
+                          "key": "DNSServerAddressMatchElement",
+                          "type": "string"
+                        }
+                      ]
                     },
                     {
                       "key": "InterfaceTypeMatch",
@@ -27014,7 +27317,13 @@
                     {
                       "key": "SSIDMatch",
                       "type": "array",
-                      "description": "An array of SSIDs to match against the current network. If the network isn't a Wi-Fi network or if the SSID doesn't appear in this array, the match fails. Omit this key and the corresponding array to match against any SSID."
+                      "description": "An array of SSIDs to match against the current network. If the network isn't a Wi-Fi network or if the SSID doesn't appear in this array, the match fails. Omit this key and the corresponding array to match against any SSID.",
+                      "subkeys": [
+                        {
+                          "key": "SSIDMatchElement",
+                          "type": "string"
+                        }
+                      ]
                     },
                     {
                       "key": "URLStringProbe",
@@ -28285,7 +28594,17 @@
                     {
                       "key": "Interfaces",
                       "type": "array",
-                      "description": "The interfaces to apply this configuration to."
+                      "description": "The interfaces to apply this configuration to.",
+                      "subkeys": [
+                        {
+                          "key": "InterfacesElement",
+                          "type": "string",
+                          "allowedValues": [
+                            "Cellular",
+                            "WiFi"
+                          ]
+                        }
+                      ]
                     }
                   ]
                 }
@@ -28361,7 +28680,16 @@
                     {
                       "key": "LimitToProtocols",
                       "type": "array",
-                      "description": "Limit the exception to only the specified list of protocols, with support for UDP only."
+                      "description": "Limit the exception to only the specified list of protocols, with support for UDP only.",
+                      "subkeys": [
+                        {
+                          "key": "LimitToProtocolElement",
+                          "type": "string",
+                          "allowedValues": [
+                            "UDP"
+                          ]
+                        }
+                      ]
                     }
                   ]
                 }
@@ -28501,19 +28829,78 @@
                     {
                       "key": "ActionParameters",
                       "type": "array",
-                      "description": "An array of dictionaries that provides rules similar to the OnDemandRules dictionary, but evaluated on each connection instead of when the network changes. This value is only for use with dictionaries in which the Action value is EvaluateConnection."
+                      "description": "An array of dictionaries that provides rules similar to the OnDemandRules dictionary, but evaluated on each connection instead of when the network changes. This value is only for use with dictionaries in which the Action value is EvaluateConnection.",
+                      "subkeys": [
+                        {
+                          "key": "ActionParameter",
+                          "type": "dictionary",
+                          "description": "A dictionary that provides rules similar to the OnDemandRules dictionary, but evaluated on each connection instead of when the network changes. These dictionaries are evaluated in order, and the behavior is determined by the first dictionary that matches.",
+                          "subkeys": [
+                            {
+                              "key": "Domains",
+                              "type": "array",
+                              "required": true,
+                              "description": "The domains to apply this evaluation.",
+                              "subkeys": [
+                                {
+                                  "key": "DomainsElement",
+                                  "type": "string"
+                                }
+                              ]
+                            },
+                            {
+                              "key": "DomainAction",
+                              "type": "string",
+                              "required": true,
+                              "allowedValues": [
+                                "ConnectIfNeeded",
+                                "NeverConnect"
+                              ],
+                              "description": "Defines the VPN behavior for the specified domains. Allowed values are: 'ConnectIfNeeded'=The specified domains should trigger a VPN connection attempt if domain name resolution fails, such as when the DNS server indicates that it can't…; 'NeverConnect'=The specified domains should never trigger a VPN connection attempt."
+                            },
+                            {
+                              "key": "RequiredDNSServers",
+                              "type": "array",
+                              "description": "An array of IP addresses of DNS servers to use for resolving the specified domains. These servers don't need to be part of the device's current network configuration. If these DNS servers aren't reachable, the system establishes a VPN connection. This key is valid only if the value of 'DomainAction' is 'ConnectIfNeeded'.",
+                              "subkeys": [
+                                {
+                                  "key": "RequiredDNSServersElement",
+                                  "type": "string"
+                                }
+                              ]
+                            },
+                            {
+                              "key": "RequiredURLStringProbe",
+                              "type": "string",
+                              "description": "An HTTP or HTTPS (preferred) URL to probe, using a GET request. If the URL's hostname can't be resolved, if the server is unreachable, or if the server doesn't respond with a 200 HTTP status code, the device establishes a VPN connection in response. This key is valid only if the value of 'DomainAction' is 'ConnectIfNeeded'."
+                            }
+                          ]
+                        }
+                      ]
                     },
                     {
                       "key": "DNSDomainMatch",
                       "type": "array",
                       "gloss": "For example, \\*.example.com matches against either mydomain.example.com or yourdomain.example.com.",
-                      "description": "An array of domain names. This rule matches if any of the domain names in the specified list matches any domain in the device's search domains list. The system supports a wildcard (\\*) prefix. For example, \\*.example.com matches against either mydomain.example.com or yourdomain.example.com."
+                      "description": "An array of domain names. This rule matches if any of the domain names in the specified list matches any domain in the device's search domains list. The system supports a wildcard (\\*) prefix. For example, \\*.example.com matches against either mydomain.example.com or yourdomain.example.com.",
+                      "subkeys": [
+                        {
+                          "key": "DNSDomainMatchElement",
+                          "type": "string"
+                        }
+                      ]
                     },
                     {
                       "key": "DNSServerAddressMatch",
                       "type": "array",
                       "gloss": "For example, 17.\\* matches any DNS server in the 17.0.0.0/8 subnet.",
-                      "description": "An array of IP addresses. This rule matches if any of the network's specified DNS servers match any entry in the array. The system supports matching with a single wildcard. For example, 17.\\* matches any DNS server in the 17.0.0.0/8 subnet."
+                      "description": "An array of IP addresses. This rule matches if any of the network's specified DNS servers match any entry in the array. The system supports matching with a single wildcard. For example, 17.\\* matches any DNS server in the 17.0.0.0/8 subnet.",
+                      "subkeys": [
+                        {
+                          "key": "DNSServerAddressMatchElement",
+                          "type": "string"
+                        }
+                      ]
                     },
                     {
                       "key": "InterfaceTypeMatch",
@@ -28528,7 +28915,13 @@
                     {
                       "key": "SSIDMatch",
                       "type": "array",
-                      "description": "An array of SSIDs to match against the current network. If the network isn't a Wi-Fi network or if the SSID doesn't appear in this array, the match fails. Omit this key and the corresponding array to match against any SSID."
+                      "description": "An array of SSIDs to match against the current network. If the network isn't a Wi-Fi network or if the SSID doesn't appear in this array, the match fails. Omit this key and the corresponding array to match against any SSID.",
+                      "subkeys": [
+                        {
+                          "key": "SSIDMatchElement",
+                          "type": "string"
+                        }
+                      ]
                     },
                     {
                       "key": "URLStringProbe",
@@ -29011,7 +29404,26 @@
                     {
                       "key": "MatchToolsItem",
                       "type": "dictionary",
-                      "description": "Specifies a per-app VPN rule to match network traffic that the app's spawned command-line tool generates."
+                      "description": "Specifies a per-app VPN rule to match network traffic that the app's spawned command-line tool generates.",
+                      "subkeys": [
+                        {
+                          "key": "DesignatedRequirement",
+                          "type": "string",
+                          "required": true,
+                          "description": "The code signature designated requirement of the command-line tool using the per-app VPN."
+                        },
+                        {
+                          "key": "SigningIdentifier",
+                          "type": "string",
+                          "required": true,
+                          "description": "The code signature signing identifier of the command-line tool using the per-app VPN."
+                        },
+                        {
+                          "key": "Path",
+                          "type": "string",
+                          "description": "The file-system path of the command-line tool using the per-app VPN."
+                        }
+                      ]
                     }
                   ]
                 }

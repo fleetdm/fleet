@@ -1691,9 +1691,11 @@ const TEST_CASES = [
     profileType: 'mobileconfig',
     instructions: 'Put Safari in the Dock on our Macs.',
     // The Dock ignores an app given by url, the shape Apple's manifest documents.  file-label is what the Dock
-    // writes, and Fleet rejects it as a key the payload doesn't have.
+    // writes, and Fleet rejects it as a key the payload doesn't have.  A profile's persistent-apps replaces and erases
+    // the apps users already have, so even an app users may remove goes in static-apps.
     expect: {
-      mustContain: ['com.apple.dock', '<key>tile-type</key><string>file-tile</string>', '<key>label</key><string>Safari</string>', '<key>file-type</key><integer>41</integer>', '<key>_CFURLString</key><string>file:///System/Cryptexes/App/System/Applications/Safari.app/</string>', '<key>_CFURLStringType</key><integer>15</integer>'],
+      mustContain: ['com.apple.dock', '<key>static-apps</key><array><dict>', '<key>tile-type</key><string>file-tile</string>', '<key>label</key><string>Safari</string>', '<key>file-type</key><integer>41</integer>', '<key>_CFURLString</key><string>file:///System/Cryptexes/App/System/Applications/Safari.app/</string>', '<key>_CFURLStringType</key><integer>15</integer>'],
+      mustNotContain: ['<key>static-only</key><true/>', '<key>persistent-apps</key>'],
       mustNotContainElement: [['key', 'file-label'], ['key', 'url']],
     }
   },
@@ -1703,8 +1705,8 @@ const TEST_CASES = [
     instructions: 'Put Safari, Mail and System Settings in the Dock on our Macs and don\'t let users change the Dock.',
     // static-only would also remove every app users already have in the Dock, which wasn't asked for.
     expect: {
-      mustContain: ['com.apple.dock', '<key>static-apps</key>', '<key>contents-immutable</key><true/>', '<key>_CFURLString</key><string>file:///System/Cryptexes/App/System/Applications/Safari.app/</string>', '<key>_CFURLString</key><string>file:///System/Applications/Mail.app/</string>', '<key>_CFURLString</key><string>file:///System/Applications/System%20Settings.app/</string>'],
-      mustNotContain: ['<key>static-only</key><true/>'],
+      mustContain: ['com.apple.dock', '<key>static-apps</key><array><dict>', '<key>contents-immutable</key><true/>', '<key>tile-type</key><string>file-tile</string>', '<key>file-type</key><integer>41</integer>', '<key>_CFURLString</key><string>file:///System/Cryptexes/App/System/Applications/Safari.app/</string>', '<key>_CFURLString</key><string>file:///System/Applications/Mail.app/</string>', '<key>_CFURLString</key><string>file:///System/Applications/System%20Settings.app/</string>'],
+      mustNotContain: ['<key>static-only</key><true/>', '<key>persistent-apps</key>'],
       mustNotContainElement: [['key', 'file-label'], ['key', 'url']],
     }
   },
