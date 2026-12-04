@@ -1,0 +1,91 @@
+# How many days does an update take to reach every computer?
+
+*Most patch reports show who's behind today. This one times how long each release took to land.*
+
+## Key takeaways
+
+- **Know your real patch speed.** The Patch velocity dashboard starts the clock when Apple or Microsoft ships an update and stops it when each computer reports the new version.
+- **The target comes from outside your fleet.** The newest macOS comes from SOFA, Windows builds from Microsoft's Security Update Guide, and apps from your patch policies, so "up to date" means up to date with the world.
+- **See where coverage stands right now.** On Fleet's own work computers, 71% of app installs run the newest version and 64% of OS installs are on the latest update for their release.
+- **Find the computers dragging the tail.** A short list shows the few computers behind on the most apps or slowest to apply updates, usually from offline stretches or restarts put off.
+- **It errs slow, never fast.** Only computers seen completing an update are timed, so the real picture is never better than the one you're shown.
+
+<a purpose="cta-button" href="/guides/build-dex-dashboards-with-fleet-and-claude">Time your next rollout</a>
+
+Ask how patching is going and most teams can tell you who's behind right now. Far fewer can tell you how long the last macOS update took to reach 90% of their computers, or which apps always lag.
+
+That second number is the one that matters when a serious vulnerability lands. Fleet already sees every version on every computer. The Patch velocity dashboard adds the clock.
+
+## "Who's behind" isn't enough
+
+A snapshot of who's behind hides the pattern underneath it. A fleet that's 95% current on a Tuesday might have taken three weeks to get there, and the next urgent fix will take three weeks too.
+
+Akira Okamoto, director of IT infrastructure at Veeva, described the gap at Fleet's Virtual Summit:
+
+> "In the past, we've lacked the transparency on what devices are running end-of-life software or haven't been patching."
+>
+> Akira Okamoto, Director of IT Infrastructure, Veeva
+
+## Where the clock starts and stops
+
+For macOS and Windows, the clock starts the day Apple or Microsoft released the version. For apps and Linux, it starts the first day Fleet sees the version on any computer. It stops the day each computer reports the new version.
+
+The definition of "newest" comes from outside your fleet:
+
+- **macOS:** Apple's newest release from SOFA, the Mac admins' public feed of Apple's updates.
+- **Windows:** the newest security build Microsoft lists in its Security Update Guide for the release each computer runs. A computer on 25H2 isn't behind just because 26H2 is out.
+- **Apps:** for an app with a patch policy, the version the policy asks for, which is the latest in Fleet's maintained-apps catalog. Other apps are measured against the highest version at least two computers run.
+
+Each run checks those sources again, so the share on the newest version drops the day a release ships and climbs as computers update.
+
+## The coverage curve
+
+The centerpiece is a coverage curve: after a new version ships, what share of computers had it as each day passed. It's the shape of your rollout, and it tells you more than any single percentage.
+
+![Coverage after a new version ships](../website/assets/images/articles/12-days-of-dex-patch-velocity-coverage-curve-1288x571@2x.png)
+
+<!-- Numbers and screenshots both come from the Nov 19, 2026 snapshot of Fleet's Workstations fleet. If you reshoot, re-pull the numbers in the same session. -->
+On Fleet's own work computers, 1,014 of 1,432 app installs ran the newest version, and 49 of 77 OS installs were on the latest update for their release.
+
+![Share of app and OS installs on the newest version over time](../website/assets/images/articles/12-days-of-dex-patch-velocity-installs-up-to-date-547x614@2x.png)
+
+Below the curve, an app-by-app table shows the share of installs on the newest version, and a list of macOS updates waiting to install shows which Macs have an update queued but not applied.
+
+![Average days to update, by app](../website/assets/images/articles/12-days-of-dex-patch-velocity-days-to-update-1288x427@2x.png)
+
+## The computers dragging the tail
+
+Every rollout has a tail, and it's usually the same few computers. The dashboard lists the ones behind on the most apps and the ones slowest to apply updates over the last 30 days.
+
+It's a pattern to chase, not a verdict. Most of the time the cause is a laptop that spent a week offline or a restart someone kept putting off. Dustin Davis, who leads client platform engineering at Pinterest, described how fast the expectations have moved:
+
+> On Chrome's relaunch policy: "We used to have that at like seven days. That's now like 12 hours."
+>
+> Dustin Davis, Pinterest
+
+John Marcante, CIO in residence at Deloitte, put the target plainly: "The ability to patch and remediate in minutes rather than days, because honestly, days are too long today."
+
+## Honest numbers by design
+
+Only computers seen completing an update are counted in the timing. One still on the old version isn't in the numbers yet, so the real picture is slower than shown, never faster. Fresh installs and downgrades don't count as updates, and virtual machines are left out.
+
+Fleet's API returns current versions, not history, so the dashboard records a daily snapshot and times new versions from the day you set it up. The longer it runs, the clearer the pattern gets.
+
+## Speed is the metric that matters next time
+
+The next urgent patch is coming. Knowing how long the last ten took, and which computers held each one up, is the difference between a confident answer and a guess.
+
+## See it live
+
+- **Build your own:** [Build DEX dashboards with Fleet and Claude](/guides/build-dex-dashboards-with-fleet-and-claude) sets up Patch velocity and the other eight dashboards.
+- **Get a demo:** [Talk to us](/contact) about patching macOS, Windows, and Linux with Fleet.
+
+---
+*This is day 4 of [12 days of DEX](/articles/dex-overview-one-page-for-every-computer). Next: every AI tool, MCP server, and risky setting on your computers.*
+
+<meta name="articleTitle" value="How many days does an update take to reach every computer?">
+<meta name="authorFullName" value="Allen Houchins">
+<meta name="authorGitHubUsername" value="allenhouchins">
+<meta name="publishedOn" value="2026-12-10">
+<meta name="category" value="articles">
+<meta name="description" value="Day 4 of 12 days of DEX: time how long each macOS, Windows, Linux, and app update takes to reach every computer, and find the ones dragging the tail.">
