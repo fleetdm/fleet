@@ -42,6 +42,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.work.WorkInfo
 import androidx.work.WorkManager
+import androidx.work.WorkQuery
 import com.fleetdm.agent.ui.theme.MyApplicationTheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.map
@@ -109,7 +110,9 @@ fun DebugScreen(onNavigateBack: () -> Unit, onNavigateToLogs: () -> Unit) {
     val vitalsStatus by remember { VitalsReportStatus.flow(context) }.collectAsStateWithLifecycle(initialValue = VitalsReportStatus())
     val pendingVitalsReport by remember {
         WorkManager.getInstance(context)
-            .getWorkInfosForUniqueWorkFlow(DeviceVitalsWorker.ON_CHANGE_WORK_NAME)
+            .getWorkInfosFlow(
+                WorkQuery.fromUniqueWorkNames(DeviceVitalsWorker.ON_CHANGE_WORK_NAME, DeviceVitalsWorker.NETWORK_CHANGE_WORK_NAME),
+            )
             .map { infos -> infos.lastOrNull { !it.state.isFinished }?.describePending() }
     }.collectAsStateWithLifecycle(initialValue = null)
     // Read again whenever a report finishes, so the screen shows what the device reads now next to what was sent.
@@ -225,6 +228,7 @@ private fun WorkInfo.describePending(): String = when {
     // A failed attempt waits out WorkManager's backoff before the next one.
     runAttemptCount == 1 -> "retrying after a failed attempt"
     runAttemptCount > 1 -> "retrying after $runAttemptCount failed attempts"
+    initialDelayMillis > 0 -> "waiting for the network change to settle"
     else -> "waiting for a network connection"
 }
 

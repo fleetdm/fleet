@@ -3,6 +3,7 @@ package com.fleetdm.agent
 import android.content.Context
 import android.content.pm.PackageManager
 import android.telephony.ServiceState
+import android.telephony.SubscriptionManager
 import android.telephony.TelephonyManager
 import androidx.work.WorkManager
 import androidx.work.testing.WorkManagerTestInitHelper
@@ -39,9 +40,18 @@ class VitalsChangeCallbackTest {
         telephony.setSimOperatorName(carrier)
     }
 
-    private fun setRoaming(roaming: Boolean) {
-        val state = ServiceState().apply { this.roaming = roaming }
-        shadowOf(context.getSystemService(TelephonyManager::class.java)).setServiceState(state)
+    private fun setRoaming(roaming: Boolean, state: Int = ServiceState.STATE_IN_SERVICE) {
+        val serviceState = ServiceState().apply {
+            this.state = state
+            this.roaming = roaming
+        }
+        shadowOf(context.getSystemService(TelephonyManager::class.java)).setServiceState(serviceState)
+        ShadowLooper.idleMainLooper()
+    }
+
+    // Robolectric notifies subscription listeners whenever the active subscriptions are set.
+    private fun subscriptionsChanged() {
+        shadowOf(context.getSystemService(SubscriptionManager::class.java)).setActiveSubscriptionInfos()
         ShadowLooper.idleMainLooper()
     }
 
@@ -138,6 +148,44 @@ class VitalsChangeCallbackTest {
 
         WorkManager.getInstance(context).cancelUniqueWork(DeviceVitalsWorker.ON_CHANGE_WORK_NAME).result.get()
         DeviceVitalsWorker.registerVitalsChangeCallback(context, DeviceVitals(roaming = false, carrier = "Other Mobile"))
+        setRoaming(false)
+        assertNotNull(pendingReportId())
+    }
+
+    @Test
+    fun `reports a SIM that finishes loading after the last service state change`() {
+        setSim(TelephonyManager.SIM_STATE_READY, "Fleet Mobile")
+        DeviceVitalsWorker.registerVitalsChangeCallback(context, DeviceVitals(roaming = false, carrier = "Fleet Mobile"))
+        setSim(TelephonyManager.SIM_STATE_NOT_READY, "")
+        setRoaming(false)
+        assertNull(pendingReportId())
+
+        setSim(TelephonyManager.SIM_STATE_READY, "Other Mobile")
+        subscriptionsChanged()
+        assertNotNull(pendingReportId())
+    }
+
+    @Test
+    fun `reports a SIM removed without a service state change`() {
+        setSim(TelephonyManager.SIM_STATE_READY, "Fleet Mobile")
+        DeviceVitalsWorker.registerVitalsChangeCallback(context, DeviceVitals(roaming = false, carrier = "Fleet Mobile"))
+        subscriptionsChanged()
+        assertNull(pendingReportId())
+
+        setSim(TelephonyManager.SIM_STATE_ABSENT, "")
+        subscriptionsChanged()
+        assertNotNull(pendingReportId())
+    }
+
+    @Test
+    fun `does not report roaming as off while out of service`() {
+        setSim(TelephonyManager.SIM_STATE_READY, "Fleet Mobile")
+        DeviceVitalsWorker.registerVitalsChangeCallback(context, DeviceVitals(roaming = true, carrier = "Fleet Mobile"))
+
+        setRoaming(false, state = ServiceState.STATE_OUT_OF_SERVICE)
+        setRoaming(false, state = ServiceState.STATE_POWER_OFF)
+        assertNull(pendingReportId())
+
         setRoaming(false)
         assertNotNull(pendingReportId())
     }

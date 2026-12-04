@@ -58,9 +58,8 @@ class NetworkChangeCallbackTest {
     private fun ConnectivityManager.NetworkCallback.linkChanged(vararg addresses: String) =
         onLinkPropertiesChanged(connectivityManager.activeNetwork!!, linkProperties(*addresses))
 
-    private fun pendingReports(): List<WorkInfo> = WorkManager.getInstance(context)
-        .getWorkInfosForUniqueWork(DeviceVitalsWorker.ON_CHANGE_WORK_NAME).get()
-        .filterNot { it.state.isFinished }
+    private fun pendingReports(workName: String = DeviceVitalsWorker.NETWORK_CHANGE_WORK_NAME): List<WorkInfo> =
+        WorkManager.getInstance(context).getWorkInfosForUniqueWork(workName).get().filterNot { it.state.isFinished }
 
     @Test
     fun `reports once after the private IP changes`() {
@@ -120,7 +119,7 @@ class NetworkChangeCallbackTest {
     fun `reports again when the device moves back to the earlier network`() {
         val callback = register(lastReportedIp = "192.168.1.20")
         callback.linkChanged("10.0.0.5/8")
-        WorkManager.getInstance(context).cancelUniqueWork(DeviceVitalsWorker.ON_CHANGE_WORK_NAME).result.get()
+        WorkManager.getInstance(context).cancelUniqueWork(DeviceVitalsWorker.NETWORK_CHANGE_WORK_NAME).result.get()
 
         callback.linkChanged("192.168.1.20/24")
 
@@ -131,6 +130,17 @@ class NetworkChangeCallbackTest {
     fun `the debug screen's send button reports without waiting`() {
         DeviceVitalsWorker.enqueueReport(context)
 
-        assertEquals(0L, pendingReports().single().initialDelayMillis)
+        assertEquals(0L, pendingReports(DeviceVitalsWorker.ON_CHANGE_WORK_NAME).single().initialDelayMillis)
+    }
+
+    @Test
+    fun `a network change does not postpone a pending roaming or SIM report`() {
+        DeviceVitalsWorker.enqueueReport(context)
+        val immediate = pendingReports(DeviceVitalsWorker.ON_CHANGE_WORK_NAME).single().id
+
+        register(lastReportedIp = "192.168.1.20").linkChanged("10.0.0.5/8")
+
+        assertEquals(immediate, pendingReports(DeviceVitalsWorker.ON_CHANGE_WORK_NAME).single().id)
+        assertEquals(1, pendingReports().size)
     }
 }

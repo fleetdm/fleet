@@ -28,8 +28,16 @@ data class VitalsReportStatus(
 
         fun flow(context: Context): Flow<VitalsReportStatus> = context.prefDataStore.data.map { decode(it[KEY]) }
 
-        suspend fun recordSent(context: Context, vitals: DeviceVitals, at: Instant = Instant.now()) =
-            update(context) { it.copy(lastSent = vitals, lastSentAt = at.toString(), lastFailedAt = null, lastFailure = null) }
+        /** A vital left out of [vitals] keeps its last sent value, as Fleet keeps it. */
+        suspend fun recordSent(context: Context, vitals: DeviceVitals, at: Instant = Instant.now()) = update(context) {
+            val previous = it.lastSent ?: DeviceVitals()
+            val sent = DeviceVitals(
+                roaming = vitals.roaming ?: previous.roaming,
+                carrier = vitals.carrier ?: previous.carrier,
+                privateIp = vitals.privateIp ?: previous.privateIp,
+            )
+            it.copy(lastSent = sent, lastSentAt = at.toString(), lastFailedAt = null, lastFailure = null)
+        }
 
         suspend fun recordFailed(context: Context, failure: String, at: Instant = Instant.now()) =
             update(context) { it.copy(lastFailedAt = at.toString(), lastFailure = failure.redactSecrets()) }
