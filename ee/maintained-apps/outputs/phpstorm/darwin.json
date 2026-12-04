@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "2026.3.0.1",
+      "version": "2026.3.1",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'com.jetbrains.PhpStorm';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.jetbrains.PhpStorm' AND version_compare(bundle_short_version, '2026.3.0.1') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.jetbrains.PhpStorm' AND version_compare(bundle_short_version, '2026.3.1') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'com.jetbrains.PhpStorm' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://download.jetbrains.com/webide/PhpStorm-2026.3.0.1-aarch64.dmg",
+      "installer_url": "https://download.jetbrains.com/webide/PhpStorm-2026.3.1-aarch64.dmg",
       "install_script_ref": "4a6d9ebc",
       "uninstall_script_ref": "8199e04b",
-      "sha256": "abc8e790281748c08e5fd8919bdcedd0cc27771d862747051b81bc0a1e6db279",
+      "sha256": "f3a57b6fc83ee85a5c8a4b81282f0b7ff530fd9b7275ecd7a583b5060e37cc4f",
       "default_categories": [
         "Developer tools"
       ]
