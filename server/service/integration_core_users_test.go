@@ -328,6 +328,34 @@ func (s *integrationTestSuite) TestCreateAPIOnlyUser() {
 	s.Do("DELETE", fmt.Sprintf("/api/latest/fleet/users/%d", u.ID), nil, http.StatusOK)
 }
 
+func (s *integrationTestSuite) TestDeleteOwnUser() {
+	t := s.T()
+
+	var createResp createUserResponse
+	s.DoJSON("POST", "/api/latest/fleet/users/api_only", map[string]any{"name": "self-delete-admin", "global_role": "admin"},
+		http.StatusOK, &createResp)
+	require.NotNil(t, createResp.Token)
+	user := createResp.User
+
+	s.token = *createResp.Token
+	t.Cleanup(func() { s.token = s.getTestAdminToken() })
+	s.Do("DELETE", fmt.Sprintf("/api/latest/fleet/users/%d", user.ID), nil, http.StatusOK)
+
+	s.token = s.getTestAdminToken()
+	s.Do("GET", fmt.Sprintf("/api/latest/fleet/users/%d", user.ID), nil, http.StatusNotFound)
+
+	// The deleted actor keeps its name and email but not its ID.
+	var listResp listActivitiesResponse
+	s.DoJSON("GET", "/api/latest/fleet/activities", nil, http.StatusOK, &listResp, "order_key", "id", "order_direction", "desc", "per_page", "1")
+	require.Len(t, listResp.Activities, 1)
+	act := listResp.Activities[0]
+	require.NotNil(t, act.Details)
+	assert.Equal(t, fleet.ActivityTypeDeletedUser{}.ActivityName(), act.Type)
+	assert.Nil(t, act.ActorID)
+	assert.Equal(t, []*string{&user.Name, &user.Email}, []*string{act.ActorFullName, act.ActorEmail})
+	assert.JSONEq(t, fmt.Sprintf(`{"user_id": %d, "user_name": %q, "user_email": %q}`, user.ID, user.Name, user.Email), string(*act.Details))
+}
+
 func (s *integrationTestSuite) TestModifyAPIOnlyUser() {
 	t := s.T()
 

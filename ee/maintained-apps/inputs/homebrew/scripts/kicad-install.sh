@@ -200,14 +200,14 @@ done
 
 # copy to the applications folder
 if [ -d "$APPDIR/KiCad" ]; then
-	sudo mv "$APPDIR/KiCad" "$TMPDIR/KiCad.bkp" || abort_install
+	mv "$APPDIR/KiCad" "$TMPDIR/KiCad.bkp" || abort_install
 fi
-if ! sudo cp -R "$MOUNT_POINT/KiCad" "$APPDIR"; then
+if ! cp -R "$MOUNT_POINT/KiCad" "$APPDIR"; then
 	# remove the partial copy so a failed install isn't inventoried as the new
 	# version, then restore the previous version if there was one
-	sudo rm -rf "$APPDIR/KiCad"
+	rm -rf "$APPDIR/KiCad"
 	if [ -d "$TMPDIR/KiCad.bkp" ]; then
-		sudo mv "$TMPDIR/KiCad.bkp" "$APPDIR/KiCad"
+		mv "$TMPDIR/KiCad.bkp" "$APPDIR/KiCad"
 	fi
 	abort_install
 fi

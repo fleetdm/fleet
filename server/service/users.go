@@ -164,17 +164,20 @@ func (svc *Service) CreateUser(ctx context.Context, p fleet.UserPayload) (*fleet
 		if err != nil {
 			return nil, nil, ctxerr.Wrap(ctx, err, "fetching teams in attempt to verify team exists")
 		}
-		teamIDs := map[uint]struct{}{}
+		teamNames := map[uint]string{}
 		for _, team := range teamsSummary {
-			teamIDs[team.ID] = struct{}{}
+			teamNames[team.ID] = team.Name
 		}
-		for _, userTeam := range teams {
-			_, ok := teamIDs[userTeam.Team.ID]
+		// teams shares its backing array with *p.Teams, so naming the fleets
+		// here also names them in the role-change activities.
+		for i := range teams {
+			name, ok := teamNames[teams[i].Team.ID]
 			if !ok {
 				return nil, nil, ctxerr.Wrap(
-					ctx, fleet.NewInvalidArgumentError("fleets.id", fmt.Sprintf("fleet with id %d does not exist", userTeam.Team.ID)),
+					ctx, fleet.NewInvalidArgumentError("fleets.id", fmt.Sprintf("fleet with id %d does not exist", teams[i].Team.ID)),
 				)
 			}
+			teams[i].Team.Name = name
 		}
 	}
 
@@ -914,6 +917,16 @@ func (svc *Service) ModifyUser(ctx context.Context, userID uint, p fleet.UserPay
 		user.GlobalRole = nil
 	}
 
+	var emailChangeToken string
+	if emailChanged {
+		// Sent before saving so a failed send leaves nothing saved. The token is stored after the
+		// save, because a password change deletes pending email changes.
+		emailChangeToken, err = svc.sendEmailChangeLink(ctx, *p.Email)
+		if err != nil {
+			return nil, err
+		}
+	}
+
 	switch {
 	case isGlobalAdminDemotion:
 		// Use atomic check+save to prevent TOCTOU race when demoting the last admin.
@@ -965,10 +978,8 @@ func (svc *Service) ModifyUser(ctx context.Context, userID uint, p fleet.UserPay
 		return nil, err
 	}
 
-	// Requested last: a password change deletes pending email changes, and a failed send must not
-	// skip logging the changes already saved.
 	if emailChanged {
-		if err := svc.requestEmailChange(ctx, user, *p.Email); err != nil {
+		if err := svc.ds.PendingEmailChange(ctx, user.ID, *p.Email, emailChangeToken); err != nil {
 			return nil, err
 		}
 	}
@@ -1021,6 +1032,12 @@ func (svc *Service) DeleteUser(ctx context.Context, id uint) (*fleet.User, error
 	}
 
 	adminUser := authz.UserFromContext(ctx)
+	if adminUser != nil && adminUser.ID == user.ID {
+		// The actor no longer exists in users, so the activity must not reference its ID (FK).
+		deletedActor := *adminUser
+		deletedActor.Deleted = true
+		adminUser = &deletedActor
+	}
 	if err := svc.NewActivity(
 		ctx,
 		adminUser,
@@ -1376,20 +1393,16 @@ func (svc *Service) canSendEmail(ctx context.Context) (bool, error) {
 	return svc.mailService.CanSendEmail(smtpSettings), nil
 }
 
-func (svc *Service) requestEmailChange(ctx context.Context, user *fleet.User, email string) error {
+func (svc *Service) sendEmailChangeLink(ctx context.Context, email string) (string, error) {
 	random, err := server.GenerateRandomText(svc.config.App.TokenKeySize)
 	if err != nil {
-		return err
+		return "", err
 	}
 	token := base64.URLEncoding.EncodeToString([]byte(random))
 
-	err = svc.ds.PendingEmailChange(ctx, user.ID, email, token)
-	if err != nil {
-		return err
-	}
 	config, err := svc.ds.AppConfig(ctx)
 	if err != nil {
-		return err
+		return "", err
 	}
 
 	var smtpSettings fleet.SMTPSettings
@@ -1408,7 +1421,10 @@ func (svc *Service) requestEmailChange(ctx context.Context, user *fleet.User, em
 			AssetURL: getAssetURL(),
 		},
 	}
-	return svc.mailService.SendEmail(ctx, changeEmail)
+	if err := svc.mailService.SendEmail(ctx, changeEmail); err != nil {
+		return "", err
+	}
+	return token, nil
 }
 
 // saves user in datastore.

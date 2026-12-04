@@ -29,6 +29,7 @@ import (
 	"github.com/fleetdm/fleet/v4/server/ptr"
 	"github.com/fleetdm/fleet/v4/server/service/osquery_utils"
 	"github.com/fleetdm/fleet/v4/server/worker"
+	"github.com/golang-jwt/jwt/v4"
 )
 
 // enrollOrbitResponse wraps the fleet type to add HijackRender.
@@ -84,76 +85,86 @@ func (svc *Service) windowsEnrollmentAutopilotDeviceID(ctx context.Context, enro
 	return parsed.String(), nil
 }
 
-// reverseLinkWindowsMDMEnrollment links an automatic (user-driven or Autopilot) Windows MDM enrollment that was created before
-// fleetd was installed. Linking it now, before orbit fetches its config and runs its one-shot setup-experience init, makes the
-// Windows enrollment default fleet (and therefore the ESP's software and profiles) apply to this host from the start.
-func (svc *Service) reverseLinkWindowsMDMEnrollment(ctx context.Context, host *fleet.Host, hostInfo fleet.OrbitHostInfo) {
-	// Skip the Autopilot device ID when another host owns that device's Autopilot record, so presenting another device's ID
-	// cannot pull that device's enrollment onto this host. With no record yet (the sync has not run, or the server has no
-	// Graph credential), it is used: the same device-asserted trust as the serial lookup below.
-	autopilotDeviceID := hostInfo.AutopilotDeviceID
-	if autopilotDeviceID != "" {
-		ownerHostID, err := svc.ds.HostIDByAutopilotDeviceID(ctx, autopilotDeviceID)
-		switch {
-		case fleet.IsNotFound(err):
-		case err != nil:
-			// Not knowing whether this host owns the record, a serial match could link the wrong enrollment. The next MDM
-			// session links it instead.
-			svc.logger.ErrorContext(ctx, "failed to look up autopilot record for reverse link", "err", err, "host_uuid", host.UUID)
-			ctxerr.Handle(ctx, err)
+// linkWindowsEnrollmentFromEUAToken links the user-driven Windows MDM enrollment whose fleetd install command carried euaToken. Fleet
+// signs the token for that enrollment, so it names the enrollment exactly, also on devices that report a placeholder serial. Linking
+// now, before orbit fetches its config and runs its one-shot setup-experience init, makes the Windows enrollment default fleet apply
+// from the start. Without a valid token, osquery links the enrollment once it reports the MDM device ID.
+func (svc *Service) linkWindowsEnrollmentFromEUAToken(ctx context.Context, host *fleet.Host, hostInfo fleet.OrbitHostInfo,
+	agentEnrolledBefore bool, euaToken string,
+) {
+	if svc.wstepCertManager == nil {
+		return
+	}
+	claims, err := svc.wstepCertManager.GetEUATokenClaims(euaToken)
+	if err != nil {
+		// fleetd keeps sending the token it was installed with, so an expired one is expected on every later enrollment.
+		level := slog.LevelWarn
+		if errors.Is(err, jwt.ErrTokenExpired) {
+			level = slog.LevelDebug
+		}
+		svc.logger.Log(ctx, level, "not linking windows mdm enrollment from an invalid EUA token",
+			"err", err, "host_uuid", host.UUID)
+		return
+	}
+	device, err := svc.ds.MDMWindowsGetEnrolledDeviceWithDeviceID(ctx, claims.DeviceID)
+	switch {
+	case fleet.IsNotFound(err):
+		svc.logger.DebugContext(ctx, "no windows mdm enrollment for the EUA token's device ID", "host_uuid", host.UUID,
+			"device_id", claims.DeviceID)
+		return
+	case err != nil:
+		svc.logger.ErrorContext(ctx, "failed to load windows mdm enrollment for EUA token link", "err", err, "host_uuid", host.UUID,
+			"device_id", claims.DeviceID)
+		ctxerr.Handle(ctx, err)
+		return
+	}
+	// The device ID is not unique and the newest enrollment holding it is returned, so the user ties the row to the token.
+	if !strings.EqualFold(device.MDMEnrollUserID, claims.UPN) {
+		svc.logger.WarnContext(ctx, "windows mdm: not linking an enrollment whose user differs from the EUA token's",
+			"device_id", device.MDMDeviceID, "host_uuid", host.UUID)
+		return
+	}
+	// An enrollment already linked to another host keeps that link.
+	if device.HostUUID != "" && !strings.EqualFold(device.HostUUID, host.UUID) {
+		svc.logger.WarnContext(ctx, "windows mdm: not linking an enrollment that belongs to another host from an EUA token",
+			"device_id", device.MDMDeviceID, "host_uuid", host.UUID)
+		return
+	}
+	if device.HostUUID == "" {
+		// As with a one-time enroll secret minted for the enrollment, link only a host no agent had enrolled as, and only when
+		// the serial the device reported over MDM agrees.
+		if agentEnrolledBefore {
+			// Routine for a device reset or reimaged outside Fleet: osquery links it once it reports the MDM device ID.
+			svc.logger.InfoContext(ctx, "windows mdm: not linking an EUA token's enrollment to a host an agent enrolled as",
+				"device_id", device.MDMDeviceID, "host_id", host.ID)
 			return
-		case ownerHostID != host.ID:
-			autopilotDeviceID = ""
+		}
+		reportedSerial := ptr.ValOrZero(device.HardwareSerial)
+		if reportedSerial != "" && !fleet.IsPlaceholderHardwareSerial(hostInfo.HardwareSerial) &&
+			!strings.EqualFold(reportedSerial, hostInfo.HardwareSerial) {
+			svc.logger.WarnContext(ctx, "windows mdm: not linking an EUA token's enrollment to a host with another serial",
+				"device_id", device.MDMDeviceID, "host_id", host.ID)
+			return
 		}
 	}
-
-	lookups := []struct {
-		idKey string
-		id    string
-		find  func(context.Context, string) (*fleet.MDMWindowsEnrolledDevice, error)
-	}{
-		{"ztd_registration_id", autopilotDeviceID, svc.ds.MDMWindowsGetUnlinkedEnrolledDeviceWithZTDRegistrationID},
-		{"hardware_serial", hostInfo.HardwareSerial, svc.ds.MDMWindowsGetUnlinkedEnrolledDeviceWithHardwareSerial},
+	if svc.windowsHostClaimedByOtherHardware(ctx, device, host.UUID, "eua_token_device_id", claims.DeviceID) {
+		return
 	}
-	for _, lookup := range lookups {
-		if lookup.id == "" || (lookup.idKey == "hardware_serial" && fleet.IsPlaceholderHardwareSerial(lookup.id)) {
-			continue
-		}
-		device, err := lookup.find(ctx, lookup.id)
-		if fleet.IsNotFound(err) {
-			continue
-		}
-		if err != nil {
-			svc.logger.ErrorContext(ctx, "failed to look up unlinked windows mdm enrollment",
-				"err", err, "host_uuid", host.UUID, lookup.idKey, lookup.id)
-			ctxerr.Handle(ctx, err)
-			return
-		}
-		// An enrollment whose device reported a different serial is some other machine's. Stop rather than try the serial,
-		// since this device's identifiers already disagree.
-		if device.HardwareSerial != nil && *device.HardwareSerial != "" && !strings.EqualFold(*device.HardwareSerial, hostInfo.HardwareSerial) {
-			svc.logger.WarnContext(ctx, "windows mdm: not reverse-linking an enrollment whose serial differs from the host's",
-				"device_id", device.MDMDeviceID, "host_uuid", host.UUID, lookup.idKey, lookup.id)
-			return
-		}
-		if svc.windowsHostClaimedByOtherHardware(ctx, device, host.UUID, lookup.idKey, lookup.id) {
-			return
-		}
-		_, err = osquery_utils.LinkWindowsHostMDMEnrollment(ctx, svc.logger, svc.ds, host.ID, host.UUID, device.MDMDeviceID, true)
-		if osquery_utils.IsWindowsMDMLinkRefused(err) {
-			return
-		}
-		if err != nil {
-			svc.logger.ErrorContext(ctx, "failed to reverse-link windows mdm enrollment at orbit enroll",
-				"err", err, "host_uuid", host.UUID, "device_id", device.MDMDeviceID)
-			ctxerr.Handle(ctx, err)
-			return
-		}
-		// The enrollment predates this host record, so its mdm_enrolled activity was deferred; record it now that there is a
-		// host to attribute it to, rather than waiting for the next management session.
+	linked, err := osquery_utils.LinkWindowsHostMDMEnrollment(ctx, svc.logger, svc.ds, host.ID, host.UUID, device.MDMDeviceID, true)
+	if osquery_utils.IsWindowsMDMLinkRefused(err) {
+		return
+	}
+	if err != nil {
+		svc.logger.ErrorContext(ctx, "failed to link windows mdm enrollment from EUA token",
+			"err", err, "host_uuid", host.UUID, "device_id", device.MDMDeviceID)
+		ctxerr.Handle(ctx, err)
+		return
+	}
+	if linked {
+		// The enrollment predates this host record, so its mdm_enrolled activity was deferred; record it now that there is a host
+		// to attribute it to, rather than waiting for the next management session.
 		device.HostUUID = host.UUID
 		svc.maybeCreateWindowsMDMEnrolledActivity(ctx, device)
-		return
 	}
 }
 
@@ -431,7 +442,7 @@ func (svc *Service) EnrollOrbit(ctx context.Context, hostInfo fleet.OrbitHostInf
 		isEndUserAuthRequired = team.Config.MDM.MacOSSetup.EnableEndUserAuthentication
 	}
 
-	var hostCreated bool
+	var hostCreated, agentEnrolledBefore bool
 	enrollOpts := append([]fleet.DatastoreEnrollOrbitOption{
 		fleet.WithEnrollOrbitMDMEnabled(appConfig.MDM.EnabledAndConfigured),
 		fleet.WithEnrollOrbitHostInfo(hostInfo),
@@ -439,6 +450,7 @@ func (svc *Service) EnrollOrbit(ctx context.Context, hostInfo fleet.OrbitHostInf
 		fleet.WithEnrollOrbitTeamID(enrollTeamID),
 		fleet.WithEnrollOrbitIdentityCert(identityCert),
 		fleet.WithEnrollOrbitCreated(&hostCreated),
+		fleet.WithEnrollOrbitAgentEnrolledBefore(&agentEnrolledBefore),
 		fleet.WithEnrollOrbitRejectSharedSecretForWindowsMDMHosts(rejectSharedSecretForWindowsMDMHosts(svc.config.MDM, appConfig)),
 		fleet.WithEnrollOrbitRejectSharedSecretForAndroidMDMHosts(rejectSharedSecretForAndroidMDMHosts(svc.config.MDM, appConfig)),
 	}, secretOpts...)
@@ -454,7 +466,7 @@ func (svc *Service) EnrollOrbit(ctx context.Context, hostInfo fleet.OrbitHostInf
 		}
 	}
 
-	var euaDeviceID, euaIdpAcctUUID string
+	var euaIdpAcctUUID string
 
 	if isEndUserAuthRequired {
 		if hostInfo.HardwareUUID == "" {
@@ -485,11 +497,10 @@ func (svc *Service) EnrollOrbit(ctx context.Context, hostInfo fleet.OrbitHostInf
 			case platform == "windows" && euaToken != "":
 				// A Windows host already authenticated during MDM enrollment and the
 				// EUA token was passed by the MSI installer.
-				_, deviceID, idpAcctUUID, err := svc.processWindowsEUAToken(ctx, hostInfo.HardwareUUID, euaToken)
+				_, _, idpAcctUUID, err := svc.processWindowsEUAToken(ctx, hostInfo.HardwareUUID, euaToken)
 				if err != nil {
 					return "", err
 				}
-				euaDeviceID = deviceID
 				euaIdpAcctUUID = idpAcctUUID
 				// Continue enrollment — do not return END_USER_AUTH_REQUIRED.
 			case svc.config.MDM.AllowOrbitEndUserAuthBypass && !clientSupportsEUA:
@@ -586,16 +597,11 @@ func (svc *Service) EnrollOrbit(ctx context.Context, hostInfo fleet.OrbitHostInf
 		// The secret was minted for a specific Windows MDM enrollment and delivered only over that enrollment's own MDM
 		// channel, so presenting it identifies the enrollment outright. Prefer it since it is the best trust path.
 		svc.linkWindowsEnrollmentFromOneTimeSecret(ctx, host, *enrollmentID)
-	} else if euaDeviceID != "" {
-		// LinkWindowsHostMDMEnrollment performs the full post-link bookkeeping: SCIM user mapping, plus IdP device mapping, the DEP flag,
-		// and the Windows enrollment default fleet assignment for newly created hosts.
-		if _, err := osquery_utils.LinkWindowsHostMDMEnrollment(ctx, svc.logger, svc.ds, host.ID, host.UUID, euaDeviceID, true); err != nil {
-			svc.logger.ErrorContext(ctx, "failed to link windows mdm enrollment to orbit host via EUA token",
-				"err", err, "host_uuid", host.UUID, "device_id", euaDeviceID)
-		}
-		svc.maybeCreateWindowsMDMEnrolledActivityForDevice(ctx, euaDeviceID)
-	} else if platform == "windows" && appConfig.MDM.WindowsEnabledAndConfigured {
-		svc.reverseLinkWindowsMDMEnrollment(ctx, host, hostInfo)
+	} else if platform == "windows" && appConfig.MDM.WindowsEnabledAndConfigured && euaToken != "" &&
+		!svc.config.MDM.WindowsOneTimeEnrollSecrets {
+		// With one-time enroll secrets, Fleet's fleetd install command carries one, and the branch above links its enrollment.
+		// A token that signed in the end user above links here too, with the same checks.
+		svc.linkWindowsEnrollmentFromEUAToken(ctx, host, hostInfo, agentEnrolledBefore, euaToken)
 	}
 
 	// Associate the newly-enrolled host with a SCIM user if applicable.

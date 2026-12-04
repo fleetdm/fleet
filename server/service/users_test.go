@@ -17,6 +17,7 @@ import (
 	"github.com/fleetdm/fleet/v4/server/datastore/mysql"
 	"github.com/fleetdm/fleet/v4/server/datastore/mysql/mysqltest"
 	"github.com/fleetdm/fleet/v4/server/fleet"
+	"github.com/fleetdm/fleet/v4/server/mail"
 	"github.com/fleetdm/fleet/v4/server/mock"
 	"github.com/fleetdm/fleet/v4/server/ptr"
 	"github.com/fleetdm/fleet/v4/server/test"
@@ -2201,14 +2202,44 @@ func TestModifyUserEmailChangeMailFailures(t *testing.T) {
 		assert.Empty(t, *activities)
 	})
 
-	t.Run("still logs the saved role change when the email can't be sent", func(t *testing.T) {
-		failingMailer := &mockMailService{SendEmailFn: func(e fleet.Email) error { return errors.New("mail server unreachable") }}
-		ds, svc, ctx, activities := setup(t, true, &TestServerOpts{MailService: failingMailer})
+	t.Run("saves nothing when the email can't be sent", func(t *testing.T) {
+		cases := []struct {
+			name    string
+			payload fleet.UserPayload
+		}{
+			{"with a role change", payload},
+			{"with a password change", fleet.UserPayload{Email: new("target-new@example.com"), NewPassword: new(test.GoodPassword2)}},
+		}
+		for _, c := range cases {
+			t.Run(c.name, func(t *testing.T) {
+				failingMailer := &mockMailService{SendEmailFn: func(e fleet.Email) error { return errors.New("mail server unreachable") }}
+				ds, svc, ctx, activities := setup(t, true, &TestServerOpts{MailService: failingMailer})
+
+				_, err := svc.ModifyUser(ctx, 2, c.payload)
+				require.Error(t, err)
+				assert.True(t, failingMailer.Invoked)
+				assert.False(t, ds.SaveUserFuncInvoked)
+				assert.False(t, ds.PendingEmailChangeFuncInvoked)
+				assert.Empty(t, *activities)
+			})
+		}
+	})
+
+	t.Run("stores the token that was emailed", func(t *testing.T) {
+		var emailedToken, storedToken string
+		mailer := &mockMailService{SendEmailFn: func(e fleet.Email) error {
+			emailedToken = e.Mailer.(*mail.ChangeEmailMailer).Token
+			return nil
+		}}
+		ds, svc, ctx, _ := setup(t, true, &TestServerOpts{MailService: mailer})
+		ds.PendingEmailChangeFunc = func(ctx context.Context, userID uint, newEmail, token string) error {
+			storedToken = token
+			return nil
+		}
 
 		_, err := svc.ModifyUser(ctx, 2, payload)
-		require.Error(t, err)
-		assert.True(t, ds.SaveUserFuncInvoked)
-		assert.True(t, ds.PendingEmailChangeFuncInvoked)
-		assert.Equal(t, []string{fleet.ActivityTypeChangedUserGlobalRole{}.ActivityName()}, *activities)
+		require.NoError(t, err)
+		require.NotEmpty(t, emailedToken)
+		assert.Equal(t, emailedToken, storedToken)
 	})
 }

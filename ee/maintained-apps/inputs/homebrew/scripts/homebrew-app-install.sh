@@ -197,17 +197,17 @@ fi
 # copy to the applications folder
 quit_and_track_application 'sh.brew.app' || exit 1
 if [ -d "$APPDIR/Homebrew.app" ]; then
-	if ! sudo mv "$APPDIR/Homebrew.app" "$TMPDIR/Homebrew.app.bkp"; then
+	if ! mv "$APPDIR/Homebrew.app" "$TMPDIR/Homebrew.app.bkp"; then
 		relaunch_application 'sh.brew.app'
 		exit 1
 	fi
 fi
-if ! sudo cp -R "$TMPDIR/Homebrew.app" "$APPDIR"; then
+if ! cp -R "$TMPDIR/Homebrew.app" "$APPDIR"; then
 	# remove the partial copy so a failed install isn't inventoried as the new
 	# version, then restore the previous version if there was one
-	sudo rm -rf "$APPDIR/Homebrew.app"
+	rm -rf "$APPDIR/Homebrew.app"
 	if [ -d "$TMPDIR/Homebrew.app.bkp" ]; then
-		sudo mv "$TMPDIR/Homebrew.app.bkp" "$APPDIR/Homebrew.app"
+		mv "$TMPDIR/Homebrew.app.bkp" "$APPDIR/Homebrew.app"
 	fi
 	relaunch_application 'sh.brew.app'
 	exit 1

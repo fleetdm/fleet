@@ -210,7 +210,7 @@ relaunch_application() {
 # extract contents
 MOUNT_POINT=$(mktemp -d /tmp/dmg_mount_XXXXXX)
 attach_dmg "$INSTALLER_PATH" "$MOUNT_POINT" || exit 1
-if ! sudo cp -R "$MOUNT_POINT"/* "$TMPDIR"; then
+if ! cp -R "$MOUNT_POINT"/* "$TMPDIR"; then
 	detach_dmg "$MOUNT_POINT"
 	exit 1
 fi
@@ -221,14 +221,14 @@ quit_and_track_application 'com.elgato.WaveLink3' || exit 1
 # before it's replaced.
 quit_and_track_application 'com.elgato.WaveLink' || exit 1
 if [ -d "$APPDIR/Elgato Wave Link.app" ]; then
-	sudo mv "$APPDIR/Elgato Wave Link.app" "$TMPDIR/Elgato Wave Link.app.bkp" || exit $?
+	mv "$APPDIR/Elgato Wave Link.app" "$TMPDIR/Elgato Wave Link.app.bkp" || exit $?
 fi
-if ! sudo cp -R "$TMPDIR/Elgato Wave Link.app" "$APPDIR"; then
+if ! cp -R "$TMPDIR/Elgato Wave Link.app" "$APPDIR"; then
 	# remove the partial copy so a failed install isn't inventoried as the new
 	# version, then restore the previous version if there was one
-	sudo rm -rf "$APPDIR/Elgato Wave Link.app"
+	rm -rf "$APPDIR/Elgato Wave Link.app"
 	if [ -d "$TMPDIR/Elgato Wave Link.app.bkp" ]; then
-		sudo mv "$TMPDIR/Elgato Wave Link.app.bkp" "$APPDIR/Elgato Wave Link.app"
+		mv "$TMPDIR/Elgato Wave Link.app.bkp" "$APPDIR/Elgato Wave Link.app"
 	fi
 	exit 1
 fi

@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "32.7.4",
+      "version": "32.8.0",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'com.jgraph.drawio.desktop';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.jgraph.drawio.desktop' AND version_compare(bundle_short_version, '32.7.4') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.jgraph.drawio.desktop' AND version_compare(bundle_short_version, '32.8.0') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'com.jgraph.drawio.desktop' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://github.com/jgraph/drawio-desktop/releases/download/v32.7.4/draw.io-arm64-32.7.4.dmg",
+      "installer_url": "https://github.com/jgraph/drawio-desktop/releases/download/v32.8.0/draw.io-arm64-32.8.0.dmg",
       "install_script_ref": "9dff12e4",
       "uninstall_script_ref": "ef540fc4",
-      "sha256": "b0ba01224cdc4817ebf218d73b2a45ff3569f8c9135ad422c5157655062900b3",
+      "sha256": "8281abc30a2c7d02ce116b4339e5d542a51a81595f29c415d89e937c63de5303",
       "default_categories": [
         "Productivity"
       ]

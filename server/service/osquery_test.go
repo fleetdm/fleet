@@ -40,6 +40,7 @@ import (
 	"github.com/fleetdm/fleet/v4/server/live_query/live_query_mock"
 	"github.com/fleetdm/fleet/v4/server/mock"
 	mockresult "github.com/fleetdm/fleet/v4/server/mock/mockresult"
+	"github.com/fleetdm/fleet/v4/server/platform/endpointer"
 	"github.com/fleetdm/fleet/v4/server/ptr"
 	"github.com/fleetdm/fleet/v4/server/pubsub"
 	"github.com/fleetdm/fleet/v4/server/service/async"
@@ -1045,6 +1046,24 @@ func TestSubmitDistributedQueryResultsDecodeBodyDeadlineExceeded(t *testing.T) {
 	require.True(t, errors.As(err, &osqueryErr), "expected OsqueryError wrapping deadline exceeded")
 	require.True(t, osqueryErr.IsClientError(), "deadline exceeded during body read should be a client error")
 	require.Equal(t, http.StatusRequestTimeout, osqueryErr.StatusCode)
+	require.NotContains(t, osqueryErr.Error(), "i/o timeout")
+
+	var logs bytes.Buffer
+	handler := &endpointer.ErrorHandler{Logger: slog.New(slog.NewTextHandler(&logs, nil))}
+	handler.Handle(t.Context(), err)
+	require.Contains(t, logs.String(), `internal="request body read error: `+deadlineErr.Error()+`"`)
+	require.Contains(t, logs.String(), `err="request body read timed out"`)
+}
+
+func TestOsqueryErrorRequestLogKeepsMessage(t *testing.T) {
+	logCtx := &fleetLogging.LoggingContext{}
+	ctx := fleetLogging.NewContext(t.Context(), logCtx)
+	fleetLogging.WithErr(ctx, NewOsqueryError("invalid node key: abc", true))
+
+	var logs bytes.Buffer
+	logCtx.Log(ctx, slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug})))
+	require.Contains(t, logs.String(), `err="invalid node key: abc"`)
+	require.NotContains(t, logs.String(), "internal=")
 }
 
 // errorReader is an io.Reader that returns the given error on Read.
