@@ -2484,7 +2484,7 @@ function checkExpectations(expectations, generatedProfile, profileType, forFleet
       failures.push('has no Identifier');
     } else if(Buffer.byteLength(identifier, 'utf8') > 64) {
       failures.push(`Identifier is ${Buffer.byteLength(identifier, 'utf8')} bytes, over the 64 Apple allows: ${JSON.stringify(identifier)}`);
-    } else if(identifier === declaration.Type) {
+    } else if(identifier.replace(/\.[0-9a-f]{8}$/, '') === declaration.Type) {
       failures.push('Identifier is a copy of Type');
     }
   }
