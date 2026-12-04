@@ -17243,7 +17243,7 @@ func testUpdateHostSoftwareCollationMatching(t *testing.T, ds *Datastore) {
 			if err != nil {
 				return err
 			}
-			bundleTitleID = uint(bundleID)
+			bundleTitleID = uint(bundleID) //nolint:gosec // dismiss G115: MySQL auto-increment IDs fit uint
 
 			res, err = q.ExecContext(ctx,
 				`INSERT INTO software_titles (name, source) VALUES (?, ?)`,
@@ -17255,7 +17255,7 @@ func testUpdateHostSoftwareCollationMatching(t *testing.T, ds *Datastore) {
 			if err != nil {
 				return err
 			}
-			nameTitleID = uint(nameID)
+			nameTitleID = uint(nameID) //nolint:gosec // dismiss G115: MySQL auto-increment IDs fit uint
 			return nil
 		})
 		require.NotZero(t, bundleTitleID)
