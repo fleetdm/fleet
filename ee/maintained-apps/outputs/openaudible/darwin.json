@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "5.3",
+      "version": "5.4",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'org.openaudible.openaudible';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'org.openaudible.openaudible' AND version_compare(bundle_short_version, '5.3') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'org.openaudible.openaudible' AND version_compare(bundle_short_version, '5.4') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'org.openaudible.openaudible' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://github.com/openaudible/openaudible/releases/download/v5.3/OpenAudible_5.3.dmg",
+      "installer_url": "https://github.com/openaudible/openaudible/releases/download/v5.4/OpenAudible_5.4.dmg",
       "install_script_ref": "3d9b4a00",
       "uninstall_script_ref": "a5058e74",
-      "sha256": "4d0e9950c59982c14e97009c585780c3629e4e5909f234970674fbbdf4d1295e",
+      "sha256": "86a448900d664e36376bf2dd64cc36b13d5cbd3c49240d00cbab8fcfd705e5a5",
       "default_categories": [
         "Productivity"
       ]
