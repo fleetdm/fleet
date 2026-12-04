@@ -698,7 +698,7 @@ ${COULD_NOT_GENERATE_SHAPE}`;
           // Document shape.  Wrong here and Fleet rejects the file on upload.
           ...(isWrittenFromSettings ? [
             'Return the commands and their values, not the SyncML.  The profile is written from "commands" after you return it: each command\'s Format is taken from the node\'s DFFormat in the provided list, and its Item, Meta, Target, and CDATA are added for you.  Never write SyncML or OMA-DM command elements yourself -- no Add, Replace, Exec, Atomic, Item, Meta, Target, Data, or Format.',
-            'A node whose value is itself an XML document -- VPNv2 ProfileXML, an AppLocker policy, an AssignedAccess configuration -- takes that document as its "data", written on one line; it is wrapped in CDATA for you.  An ADMX-backed node\'s "data" is its policy fragment.',
+            'A node whose value is itself an XML document -- VPNv2 ProfileXML, an AssignedAccess configuration -- takes that document as its "data", written on one line; it is wrapped in CDATA for you.  An ADMX-backed node\'s "data" is its policy fragment.',
             '"verb" is Replace or Add.  Exec runs a one-time command rather than setting a value, so never use it; the one exception is the Install/Enroll node of a ClientCertificateInstall SCEP certificate.  If the request can only be met by running a command -- starting a scan, restarting, wiping, updating right now -- return the "couldNotGenerateProfile" shape and name the command.',
             '"atomic" wraps every command in one <Atomic>.  Set it only when the instructions ask for the settings to be applied together, all or nothing.',
           ] : [
@@ -709,6 +709,8 @@ ${COULD_NOT_GENERATE_SHAPE}`;
           'Emit only LocURI paths that exist in a published CSP.  Never construct, guess, or extrapolate a path, and name the CSP you used in "schemaReference".',
           'Never write to the DMClient, DMAcc, or EnrollmentStatusTracking CSPs.  The MDM uses them to manage the device, and a profile that changes them can cut the device off from it.  If the request needs one of them, such as changing how often the device checks in, return the "couldNotGenerateProfile" shape.',
           'Microsoft Edge has no CSP nodes of its own.  The Policy CSP\'s Browser area configures Edge Legacy, which current Windows no longer has, so a profile that uses it does nothing.  For any request about Microsoft Edge, return the "couldNotGenerateProfile" shape.',
+          'Never write to the AppLocker CSP.  Windows merges its rules with every other AppLocker policy on the device: a rule set that only denies also blocks every app of that kind that no rule allows, and one that allows everything undoes an allow-list the device already has.  For any request that needs an AppLocker rule -- allowing or blocking an app, script, or installer -- return the "couldNotGenerateProfile" shape.',
+          'No Windows setting turns off or blocks the Microsoft Copilot app.  WindowsAI/TurnOffWindowsCopilot is deprecated and does not apply to it, and WindowsAI/RemoveMicrosoftCopilotApp only uninstalls it once, from a device that also has Microsoft 365 Copilot and where the user neither installed it nor opened it in the last 28 days, and users can reinstall it.  So for a request to turn off, disable, block, or remove Copilot that does not name a node, return the "couldNotGenerateProfile" shape and say so, adding that stopping the app from running takes an AppLocker rule, which cannot be generated here.  When the request names the node to set -- TurnOffWindowsCopilot, RemoveMicrosoftCopilotApp, or another WindowsAI node -- set it as asked rather than declining.  Other Copilot settings still generate, such as which app the Copilot key opens: SetCopilotHardwareKey takes the app\'s Application User Model ID (AUMID), PackageFamilyName!ApplicationId.',
           'Percent-encode any character in a LocURI path segment that is not URI-legal.  An SSID named "Cool Network" is Cool%20Network in the LocURI, while the value inside the payload keeps its literal spaces.',
           // Type integrity.  The largest source of silent failure.
           ...(isWrittenFromSettings ? [
@@ -739,6 +741,7 @@ ${COULD_NOT_GENERATE_SHAPE}`;
           'Beyond the nodes the request names and the nodes those depend on, a node\'s presence in the provided list is not a reason to set it.  A WiFi profile never needs ProfileSource, for one: it defaults to Enterprise.',
           'When one node already does everything the request asks, set that node alone.  Do not add narrower nodes that each cover part of what it already covers: they change nothing, and each one is another setting for a different profile to conflict with.  A request to turn a feature off "completely", "entirely" or "everywhere" is asking for that one node, not for every node that mentions the feature: the nodes for one place the feature shows up -- the lock screen, Windows setup -- are the narrower ones.',
           'Record the minimum OS build and the Windows editions each node applies to in "caveats".  A valid setting aimed at the wrong SKU is a silent no-op, not an error.',
+          'A note naming each node you set that is marked `deprecated` in the provided list is added to "deliveryNotes" for you, so do not write one.',
           // Embedded values.
           ...(isWrittenFromSettings ? [
             'A "wifi" network given only a password is WPA2Personal.  One that names 802.1X, RADIUS, or an EAP method without a WPA version is WPA2Enterprise.  An enterprise network needs its EAP method: when the instructions do not name one, return the "couldNotGenerateProfile" shape and say which are available (PEAP, TLS, TTLS).  No other method can be written here, so for EAP-FAST, EAP-SIM, TTLS with PAP and the like, return the "couldNotGenerateProfile" shape naming the method.  When the instructions give no RADIUS server names or root CA, a note asking for them is added to "deliveryNotes" for you, so do not write one.',
@@ -955,9 +958,12 @@ a field that does not appear here does not exist.`,
       let requestAsksForADefault = /\b(recommend\w*|default|suggest\w*|user can change|users can change)\b/.test(lowercaseInstructions);
       // The MDM uses these CSPs to manage the device itself, so a profile that writes to them can cut the device off from its MDM.
       const MANAGEMENT_PLANE_CSPS = ['DMClient', 'DMAcc', 'EnrollmentStatusTracking'];
+      // An AppLocker policy is merged with every other one on the device, which the generator cannot see, so the rules
+      // it writes can block every app or undo an allow-list.
+      const UNSUPPORTED_CSPS = ['AppLocker'];
       // Keep the nodes a profile can set: a template's policies only when the request names its app (leaving out its _recommended policies unless the request asks for a default), and every other node a profile can write to.
       let nodesAProfileCanSet = _.filter(nodeFile.nodes, (node)=>{
-        if(_.contains(MANAGEMENT_PLANE_CSPS, node.csp)) {
+        if(_.contains(MANAGEMENT_PLANE_CSPS, node.csp) || _.contains(UNSUPPORTED_CSPS, node.csp)) {
           return false;
         }
         // Fleet accepts <Exec> only for its own certificate commands, so a node that can only be executed is unusable there.
@@ -1048,6 +1054,9 @@ first; name the Policy area too only if the request also asks to allow or block 
 
 Microsoft Defender's settings are split between the Policy CSP's Defender area and the Defender CSP, and
 many of the newer ones exist only in the Defender CSP.  For a request about Defender, name both.
+
+ApplicationManagement's AllowStore is deprecated, and the policy that turns off the Microsoft Store app is
+in ADMX_WindowsStore.  For a request to block or turn off the Store, name ADMX_WindowsStore.
 
 What the sign-in screen shows -- a message or title before sign-in, the last signed-in user's name -- is set
 by interactive logon security options, which are in LocalPoliciesSecurityOptions.

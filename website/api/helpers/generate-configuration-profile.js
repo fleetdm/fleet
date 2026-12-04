@@ -237,6 +237,17 @@ module.exports = {
       return result;
     }
 
+    // The reference leaves these CSPs out and the prompt refuses them, but a model can still write one from memory.
+    // Read outside CDATA, where a value such as a sign-in message can quote a LocURI.
+    let cspAProfileMustNotWrite = profileType === 'csp' ? (profile.replace(/<!\[CDATA\[[\s\S]*?\]\]>/g, '<![CDATA[]]>').match(/<LocURI\b[^>]*>[^<]*?(?:\/MSFT|\.\/SyncML)\/(AppLocker|DMClient|DMAcc|EnrollmentStatusTracking)\b/i) || [])[1] : undefined;
+    if(cspAProfileMustNotWrite) {
+      result.couldNotGenerateProfile = true;
+      result.reasonWhyAProfileCouldNotBeGenerated = /^AppLocker$/i.test(cspAProfileMustNotWrite) ?
+        'AppLocker rules can\'t be generated here. Windows merges them with every other AppLocker policy on the device, so they can block apps the request didn\'t name or undo an allow-list the device already has.' :
+        `The ${cspAProfileMustNotWrite} CSP can't be written here. The MDM uses it to manage the device, and a profile that changes it can cut the device off.`;
+      return result;
+    }
+
     // The model cannot count bytes, and the prompt's rule on Identifier does not stop it writing one over the 64
     // Apple allows: the longest declaration type is 59 on its own.  An MDM accepts that and the device rejects it.
     // The replacement ends in a random segment, so two declarations of one type that both needed one stay apart:
@@ -289,6 +300,7 @@ module.exports = {
     }
 
     if(profileType === 'csp') {
+      result.generatedProfile.deliveryNotes = _.compact([result.generatedProfile.deliveryNotes].concat(notesOnWindowsNodesThatMayDoNothing(result.generatedProfile.profile))).join(' ');
       let withAdmxInstalls = await sails.helpers.addAdmxInstallCommandsToWindowsProfile.with({ profile: result.generatedProfile.profile });
       result.generatedProfile.profile = withAdmxInstalls.profile;
       result.generatedProfile.additionalProfiles = withAdmxInstalls.admxInstallProfiles || [];
@@ -419,6 +431,47 @@ function windowsProfileWrittenFromCommands(rawResult) {
     settingsEnforced: built.settingsEnforced,
     deliveryNotes: _.compact([rawResult.deliveryNotes].concat(built.deliveryNotes)).join(' '),
   };
+}
+
+
+/**
+ * Notes on the nodes a Windows profile sets that deploy cleanly and may still do nothing, which nothing else in the
+ * profile says: a node Microsoft deprecated, and the Store policy, which Windows Pro ignores.
+ *
+ * Read from the profile rather than from the commands, so a profile the model wrote itself gets them too.
+ *
+ * @param  {String} profile  The profile's SyncML commands.
+ * @returns {Array} sentences
+ */
+function notesOnWindowsNodesThatMayDoNothing(profile) {
+  let path = require('path');
+  let nodes = require(path.resolve(sails.config.appPath, 'profile-generator/schema/windows-csp-nodes.json')).nodes;
+  // Compared as the profile builder compares them: without the ./Device or ./User scope the reference writes only for
+  // some CSPs, without case, and with a {Braced} segment matching any one segment.
+  let comparableLocUri = (locUri)=>{ return String(locUri).trim().replace(/^\.\/(?:Device|User)\/Vendor\//i, './Vendor/').toLowerCase(); };
+  let deprecatedNodePatterns = _.map(_.filter(nodes, 'deprecated'), (node)=>{
+    return new RegExp('^' + _.escapeRegExp(comparableLocUri(node.locUri)).replace(/\\\{[^}]+?\\\}/g, '[^/]+') + '$');
+  });
+  let itemsSet = _.map(String(profile).match(/<Item\b[^>]*>[\s\S]*?<\/Item\s*>/g) || [], (item)=>{
+    return {
+      locUri: (item.match(/<LocURI\b[^>]*>\s*([\s\S]*?)\s*<\/LocURI\s*>/) || [])[1] || '',
+      data: ((item.match(/<Data\b[^>]*>([\s\S]*?)<\/Data\s*>/) || [])[1] || '').replace(/^\s*<!\[CDATA\[([\s\S]*)\]\]>\s*$/, '$1').replace(/&lt;/g, '<').replace(/&gt;/g, '>'),
+    };
+  });
+
+  let notes = [];
+  let deprecatedNodeNames = _.uniq(_.map(_.filter(itemsSet, (item)=>{
+    return _.any(deprecatedNodePatterns, (pattern)=>{ return pattern.test(comparableLocUri(item.locUri)); });
+  }), (item)=>{ return item.locUri.split('/').slice(-2).join('/'); }));
+  if(deprecatedNodeNames.length > 0) {
+    let listedNames = deprecatedNodeNames.length <= 2 ? deprecatedNodeNames.join(' and ') : `${_.initial(deprecatedNodeNames).join(', ')}, and ${_.last(deprecatedNodeNames)}`;
+    notes.push(`Microsoft has deprecated ${listedNames}, so ${deprecatedNodeNames.length === 1 ? 'it' : 'they'} may have no effect on current versions of Windows.`);
+  }
+  // Microsoft's editions table leaves Pro out, and the reference does not carry editions.
+  if(_.any(itemsSet, (item)=>{ return /\/ADMX_WindowsStore\/RemoveWindowsStore_[12]$/i.test(item.locUri) && /<enabled\s*\/>/i.test(item.data); })) {
+    notes.push('Turning off the Microsoft Store works only on Windows Enterprise, Education, and IoT Enterprise. On Windows Pro, the Store stays available, and blocking it there takes an AppLocker rule.');
+  }
+  return notes;
 }
 
 
