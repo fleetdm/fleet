@@ -1262,7 +1262,7 @@ org_settings:
 
 `/fleets/fleet-name.yml`
 
-At the fleet level, there is the additional option to enable conditional access, which blocks third party app sign-ins on hosts failing policies. (Available in Fleet Premium. Must have Microsoft Entra connected.)
+At the fleet level, there is the additional option to enable conditional access, which blocks third party app sign-ins on hosts failing policies. It applies to every connected provider: Okta, Microsoft Entra, and Google (macOS, Windows, and Linux hosts). (Available in Fleet Premium. Must have Okta, Microsoft Entra, or Google connected.)
 
 ```yaml
 integrations:

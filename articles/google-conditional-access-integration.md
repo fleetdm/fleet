@@ -476,6 +476,48 @@ The page says "You're done!" In the Google Admin console, the device's **Third-p
 | Another device opening a registered host's link | Page says "This device isn't allowed to access company data." Sign-in blocked |
 | Not enrolled to Fleet | No **Register with Google** bookmark. Sign-in blocked |
 
+## macOS, Windows, and Linux
+
+On macOS, Windows, and Linux, Google blocks sign-in from hosts that are failing your Fleet policies. Fleet marks every macOS, Windows, and Linux host in a fleet with conditional access turned on, not only company-owned hosts.
+
+How it works:
+
+1. You turn on conditional access for a fleet and choose the policies that decide access. These are the same settings Okta and Entra use.
+2. Endpoint Verification tells Google about the host. Fleet finds the host's device in Google and saves its **Google device ID**.
+3. Fleet marks the device as compliant in Google when the host passes every policy with conditional access turned on, and as non-compliant when it fails one.
+4. A Context-Aware Access level blocks sign-in from devices that aren't compliant.
+
+### Prerequisites
+
+- Google is connected in Fleet. See [Connect Fleet to Google](https://fleetdm.com/guides/google-conditional-access-integration#step-4-connect-fleet-to-google).
+- [Endpoint Verification](https://support.google.com/a/answer/9007320) on each host, with the end user signed in to Chrome with their work account. TODO: Can Fleet deploy Endpoint Verification, for example as a Chrome extension policy plus the helper app?
+- TODO: Google Workspace edition. Confirm whether Chrome Enterprise Premium is needed to use Fleet's compliance in an access level.
+
+### Turn on conditional access
+
+1. In Fleet, head to **Policies**, select your fleet, and select **Manage automations > Conditional access**.
+2. Turn on conditional access, select the policies that should block access, and select **Save**.
+
+If Okta or Entra is also connected, the same policies apply to them.
+
+### Turn on blocking
+
+In the Google Admin console, create an access level like in [Step 8](#step-8-turn-on-blocking), with this condition. Replace both instances of `CUSTOMER_ID` with your customer ID without the leading `C`:
+
+```
+"CUSTOMER_ID-fleet" in device.vendors && device.vendors["CUSTOMER_ID-fleet"].is_compliant_device == true
+```
+
+### End user experience
+
+Fleet sends each host's compliance to Google ahead of time, and Google decides at sign-in, like with [Entra](https://fleetdm.com/guides/entra-conditional-access-integration#end-user-experience). The blocked screen is Google's, not Fleet's. There's no [bypass](https://fleetdm.com/guides/okta-conditional-access-integration#bypassing-conditional-access) like with Okta.
+
+1. **First time:** TODO: How long after Endpoint Verification is installed until the end user can sign in, and what they see in the meantime. Add a screenshot.
+2. **Blocked:** When a policy with conditional access starts failing, Google blocks the next sign-in. TODO: Screenshots of Google's blocked screen in a browser and in a desktop app. Whether the end user is signed out of a session they already have, and how quickly.
+3. **Message:** TODO: Whether you can add your own message and a link to **My device** to Google's blocked screen, and how.
+4. **Fix:** The end user opens **My device** from Fleet Desktop, fixes the failing policy, and selects **Refetch**.
+5. **Access restored:** TODO: How long until Google lets the end user sign in again.
+
 ## Remove a device
 
 The page marks devices as managed, but it doesn't unmark them. When a host leaves Fleet or stops being company-owned:
