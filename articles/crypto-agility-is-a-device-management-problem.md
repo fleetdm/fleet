@@ -67,8 +67,8 @@ Post-quantum algorithms are the change in front of us, but they won't be the las
 - **Join a free GitOps workshop**: [fleetdm.com/gitops-workshop](https://fleetdm.com/gitops-workshop)
 
 <meta name="articleTitle" value="Crypto agility is a device management problem">
-<meta name="authorFullName" value="">
-<meta name="authorGitHubUsername" value="">
+<meta name="authorFullName" value="Kitzy">
+<meta name="authorGitHubUsername" value="kitzy">
 <meta name="category" value="articles">
-<meta name="publishedOn" value="YYYY-MM-DD">
+<meta name="publishedOn" value="2026-12-04">
 <meta name="description" value="Post-quantum migration finishes on your devices. Why update speed, certificate renewal, visibility, and GitOps decide crypto agility.">
