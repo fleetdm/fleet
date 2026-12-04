@@ -17,6 +17,7 @@ import FleetsDropdown from "components/FleetsDropdown";
 import LastUpdatedText from "components/LastUpdatedText";
 import MainContent from "components/MainContent";
 import PageLoadingSpinner from "components/PageLoadingSpinner";
+import Spinner from "components/Spinner";
 import { ITableQueryData } from "components/TableContainer/TableContainer";
 import { notify } from "components/ToastNotification";
 import { AppContext } from "context/app";
@@ -68,6 +69,7 @@ import MdmSolutionModal from "./components/MdmSolutionModal";
 import getPlatformHostCounts, {
   DashboardGridCard,
   getDashboardGridLayout,
+  getExposureChartState,
   snapToGridRows,
 } from "./helpers";
 
@@ -208,6 +210,29 @@ const DashboardPage = ({ router, location }: IDashboardProps): JSX.Element => {
     () => getPlatformHostCounts(hostSummaryData?.platforms),
     [hostSummaryData]
   );
+
+  // The exposure chart reads the same history whichever fleet is selected, so
+  // it is gated on the whole instance's host count, which a fleet view has to
+  // fetch separately.
+  const { data: allFleetsHostSummary, error: errorAllFleetsHosts } = useQuery<
+    IHostSummary,
+    Error
+  >(
+    ["host summary", "all fleets"],
+    () => hostSummaryAPI.getSummary({ teamId: API_ALL_TEAMS_ID }),
+    {
+      ...DEFAULT_USE_QUERY_OPTIONS,
+      enabled: isRouteOk && !!isPremiumTier && isAnyTeamSelected,
+    }
+  );
+  const exposureChartState = getExposureChartState({
+    isPremiumTier: !!isPremiumTier,
+    instanceHostCount: (isAnyTeamSelected
+      ? allFleetsHostSummary
+      : hostSummaryData
+    )?.totals_hosts_count,
+    hostCountError: !!(isAnyTeamSelected ? errorAllFleetsHosts : errorHosts),
+  });
 
   const { isLoading: isGlobalSecretsLoading, data: globalSecrets } = useQuery<
     IEnrollSecretsResponse,
@@ -681,7 +706,7 @@ const DashboardPage = ({ router, location }: IDashboardProps): JSX.Element => {
   const showActivity = !isAnyTeamSelected && !!isOnGlobalTeam;
 
   const gridLayout = getDashboardGridLayout({
-    showExposure: !!isPremiumTier,
+    showExposure: exposureChartState !== "hidden",
     showSoftware,
     showActivity,
   });
@@ -690,15 +715,19 @@ const DashboardPage = ({ router, location }: IDashboardProps): JSX.Element => {
   const gridCards: Record<DashboardGridCard, JSX.Element> = {
     exposure: (
       <Card paddingSize="xlarge" className={`${baseClass}__grid-card`}>
-        <ChartCard
-          metric="cve"
-          currentTeamId={teamIdForApi}
-          historicalDataEnabled={historicalDataEnabled}
-          historicalDataGloballyEnabled={historicalDataGloballyEnabled}
-          filterDefaults={
-            featuresConfig?.vulnerability_exposure_historical_reporting
-          }
-        />
+        {exposureChartState === "shown" ? (
+          <ChartCard
+            metric="cve"
+            currentTeamId={teamIdForApi}
+            historicalDataEnabled={historicalDataEnabled}
+            historicalDataGloballyEnabled={historicalDataGloballyEnabled}
+            filterDefaults={
+              featuresConfig?.vulnerability_exposure_historical_reporting
+            }
+          />
+        ) : (
+          <Spinner verticalPadding="small" />
+        )}
       </Card>
     ),
     software: SoftwareCard,

@@ -41,6 +41,28 @@ const ACTIVITY_ROWS = 10;
 export const snapToGridRows = (height: number): number =>
   Math.ceil((height + GRID_GAP) / GRID_ROW_HEIGHT) * GRID_ROW_HEIGHT - GRID_GAP;
 
+// The Vulnerability exposure chart reads history that grows with host count
+// and can time out on large instances, so the dashboard leaves it out above
+// this many hosts.
+export const EXPOSURE_CHART_MAX_HOSTS = 500;
+
+export type ExposureChartState = "shown" | "pending" | "hidden";
+
+export const getExposureChartState = ({
+  isPremiumTier,
+  instanceHostCount,
+  hostCountError = false,
+}: {
+  isPremiumTier: boolean;
+  /** Hosts in the whole instance, not the selected fleet. */
+  instanceHostCount?: number;
+  hostCountError?: boolean;
+}): ExposureChartState => {
+  if (!isPremiumTier || hostCountError) return "hidden";
+  if (instanceHostCount === undefined) return "pending";
+  return instanceHostCount > EXPOSURE_CHART_MAX_HOSTS ? "hidden" : "shown";
+};
+
 export type DashboardGridCard =
   | "exposure"
   | "software"

@@ -1,0 +1,1 @@
+- Left the Vulnerability exposure chart off the dashboard on Fleet instances with more than 500 hosts, where it can take too long to load.
