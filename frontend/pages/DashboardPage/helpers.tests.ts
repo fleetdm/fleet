@@ -1,5 +1,7 @@
 import getPlatformHostCounts, {
+  EXPOSURE_CHART_MAX_HOSTS,
   getDashboardGridLayout,
+  getExposureChartState,
   snapToGridRows,
 } from "./helpers";
 
@@ -34,6 +36,43 @@ describe("snapToGridRows", () => {
     expect(snapToGridRows(384)).toBe(384);
     expect(snapToGridRows(385)).toBe(464);
     expect(snapToGridRows(503)).toBe(544);
+  });
+});
+
+describe("getExposureChartState", () => {
+  it("shows the chart on a Premium instance at the host limit", () => {
+    expect(
+      getExposureChartState({
+        isPremiumTier: true,
+        instanceHostCount: EXPOSURE_CHART_MAX_HOSTS,
+      })
+    ).toBe("shown");
+  });
+
+  it("hides the chart on a Premium instance over the host limit", () => {
+    expect(
+      getExposureChartState({
+        isPremiumTier: true,
+        instanceHostCount: EXPOSURE_CHART_MAX_HOSTS + 1,
+      })
+    ).toBe("hidden");
+  });
+
+  it("is pending until the host count loads", () => {
+    expect(getExposureChartState({ isPremiumTier: true })).toBe("pending");
+  });
+
+  it("hides the chart when the host count fails to load", () => {
+    expect(
+      getExposureChartState({ isPremiumTier: true, hostCountError: true })
+    ).toBe("hidden");
+  });
+
+  it("hides the chart on Fleet Free at any size", () => {
+    expect(
+      getExposureChartState({ isPremiumTier: false, instanceHostCount: 1 })
+    ).toBe("hidden");
+    expect(getExposureChartState({ isPremiumTier: false })).toBe("hidden");
   });
 });
 
