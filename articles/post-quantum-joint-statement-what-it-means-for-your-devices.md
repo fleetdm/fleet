@@ -102,8 +102,8 @@ Start with the guide to [inventory quantum-vulnerable cryptography with Fleet](h
 - **Join a free GitOps workshop**: [fleetdm.com/gitops-workshop](https://fleetdm.com/gitops-workshop)
 
 <meta name="articleTitle" value="What the post-quantum joint statement means for your devices">
-<meta name="authorFullName" value="">
-<meta name="authorGitHubUsername" value="">
+<meta name="authorFullName" value="Kitzy">
+<meta name="authorGitHubUsername" value="kitzy">
 <meta name="category" value="articles">
-<meta name="publishedOn" value="YYYY-MM-DD">
+<meta name="publishedOn" value="2026-12-04">
 <meta name="description" value="Eight tech companies urge a faster move to post-quantum cryptography. What changed, why AI matters, and where IT should start.">
