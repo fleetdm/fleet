@@ -1106,21 +1106,24 @@ type entraDeviceIDCandidate struct {
 }
 
 // entraDeviceIDIngester returns the ingest function for windowsEntraIDDetails.
-func entraDeviceIDIngester(trustedOnly bool, recordActivity func(context.Context, fleet.ActivityDetails)) func(
+func entraDeviceIDIngester(trust string, recordActivity func(context.Context, fleet.ActivityDetails)) func(
 	ctx context.Context, logger *slog.Logger, host *fleet.Host, ds fleet.Datastore, rows []map[string]string,
 ) error {
 	return func(ctx context.Context, logger *slog.Logger, host *fleet.Host, ds fleet.Datastore, rows []map[string]string) error {
-		return ingestEntraDeviceID(ctx, logger, host, ds, rows, trustedOnly, recordActivity)
+		return ingestEntraDeviceID(ctx, logger, host, ds, rows, trust, recordActivity)
 	}
 }
 
 // ingestEntraDeviceID stores a Windows host's Entra device ID. Device IDs signed by Microsoft (from the host's Entra MDM
 // enrollment or Autopilot record) only verify a reported certificate, they never replace it, so a stale signed ID can't
-// redirect compliance. With trustedOnly, a certificate that isn't anchored is accepted only when it matches a signed ID.
+// redirect compliance. trust is a config.WindowsEntraDeviceIDTrust value; anything but joined or any is treated as signed.
 func ingestEntraDeviceID(
 	ctx context.Context, logger *slog.Logger, host *fleet.Host, ds fleet.Datastore, rows []map[string]string,
-	trustedOnly bool, recordActivity func(context.Context, fleet.ActivityDetails),
+	trust string, recordActivity func(context.Context, fleet.ActivityDetails),
 ) error {
+	// Below any, a device ID that no longer qualifies is cleared rather than kept.
+	strict := trust != config.WindowsEntraDeviceIDTrustAny
+
 	if host.Platform != "windows" {
 		if len(rows) == 0 {
 			return nil
@@ -1149,9 +1152,9 @@ func ingestEntraDeviceID(
 		return ctxerr.New(ctx, "empty Entra ID device_id")
 	}
 
-	// Most hosts report no Entra certificate. Default mode then keeps the stored device ID (a registered device's
+	// Most hosts report no Entra certificate. With trust any, the stored device ID is kept (a registered device's
 	// certificate is hidden while its user is signed out), so there's nothing to read.
-	if len(candidates) == 0 && !trustedOnly {
+	if len(candidates) == 0 && !strict {
 		return nil
 	}
 	state, err := ds.GetWindowsHostEntraDeviceIDState(ctx, host.ID)
@@ -1165,7 +1168,7 @@ func ingestEntraDeviceID(
 		return ok && slices.Contains(signedIDs, parsed.String())
 	}
 
-	accepted, verified := pickEntraDeviceID(candidates, isSigned, trustedOnly)
+	accepted, verified := pickEntraDeviceID(candidates, isSigned, trust)
 	if accepted != "" && len(signedIDs) > 0 && !verified {
 		logger.InfoContext(ctx, "reported Entra device ID doesn't match the device ID Microsoft signed for this host",
 			"host_id", host.ID, "reported_device_id", accepted, "signed_device_ids", signedIDs)
@@ -1192,19 +1195,22 @@ func ingestEntraDeviceID(
 			return ctxerr.Wrap(ctx, err, "failed to create host conditional access status")
 		}
 	}
-	if trustedOnly && current != nil && !strings.EqualFold(current.DeviceID, accepted) {
+	if strict && current != nil && !strings.EqualFold(current.DeviceID, accepted) {
 		reportDroppedEntraDevice(ctx, logger, recordActivity, current, accepted)
 	}
 	return nil
 }
 
-// pickEntraDeviceID prefers a certificate matching a signed device ID, then the newest anchored one, then (unless
-// trustedOnly) the newest unanchored one.
-func pickEntraDeviceID(candidates []entraDeviceIDCandidate, isSigned func(string) bool, trustedOnly bool) (deviceID string, verified bool) {
+// pickEntraDeviceID prefers a certificate matching a signed device ID, then (with trust joined or any) the newest
+// anchored one, then (with trust any) the newest unanchored one.
+func pickEntraDeviceID(candidates []entraDeviceIDCandidate, isSigned func(string) bool, trust string) (deviceID string, verified bool) {
 	for _, c := range candidates {
 		if isSigned(c.deviceID) {
 			return c.deviceID, true
 		}
+	}
+	if trust != config.WindowsEntraDeviceIDTrustJoined && trust != config.WindowsEntraDeviceIDTrustAny {
+		return "", false
 	}
 	newest := func(anchored bool) string {
 		var id string
@@ -1219,7 +1225,7 @@ func pickEntraDeviceID(candidates []entraDeviceIDCandidate, isSigned func(string
 	if id := newest(true); id != "" {
 		return id, false
 	}
-	if trustedOnly {
+	if trust != config.WindowsEntraDeviceIDTrustAny {
 		return "", false
 	}
 	return newest(false), false
@@ -1236,7 +1242,7 @@ func entraSignedDeviceIDs(state *fleet.WindowsHostEntraDeviceIDState) []string {
 	return ids
 }
 
-// reportDroppedEntraDevice tells admins about a device ID the host no longer holds in trusted-only mode, either replaced
+// reportDroppedEntraDevice tells admins about a device ID the host no longer holds with trust signed or joined, either replaced
 // by newDeviceID or, when that's empty, no longer backed by a trusted certificate. Entra keeps the last status Fleet
 // reported for it, so one Fleet reported needs an admin to check it in Entra.
 func reportDroppedEntraDevice(
@@ -4728,7 +4734,7 @@ func GetDetailQueries(
 	if integrations.ConditionalAccessMicrosoft {
 		q := windowsEntraIDDetails
 		q.DirectIngestFunc = entraDeviceIDIngester(
-			fleetConfig.MicrosoftCompliancePartner.WindowsTrustedDeviceIDOnly, integrations.RecordActivity,
+			fleetConfig.MicrosoftCompliancePartner.WindowsDeviceIDTrust, integrations.RecordActivity,
 		)
 		generatedMap["conditional_access_microsoft_device_id_windows"] = q
 	}

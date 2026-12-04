@@ -2209,26 +2209,26 @@ func (s *integrationEnterpriseTestSuite) TestConditionalAccessMicrosoftEntraDevi
 	assertDeviceID(mac2, testEntraDeviceID3)
 }
 
-// integrationEnterpriseEntraTrustedDeviceIDOnlyTestSuite runs with
-// microsoft_compliance_partner.windows_trusted_device_id_only set, a server option fixed when the server starts.
-type integrationEnterpriseEntraTrustedDeviceIDOnlyTestSuite struct {
+// integrationEnterpriseEntraDeviceIDTrustTestSuite runs with microsoft_compliance_partner.windows_device_id_trust set
+// to signed, a server option fixed when the server starts.
+type integrationEnterpriseEntraDeviceIDTrustTestSuite struct {
 	withServer
 	suite.Suite
 	proxy *mockedConditionalAccessMicrosoftProxy
 }
 
-func TestIntegrationsEnterpriseEntraTrustedDeviceIDOnly(t *testing.T) {
-	testingSuite := new(integrationEnterpriseEntraTrustedDeviceIDOnlyTestSuite)
+func TestIntegrationsEnterpriseEntraDeviceIDTrust(t *testing.T) {
+	testingSuite := new(integrationEnterpriseEntraDeviceIDTrustTestSuite)
 	testingSuite.withServer.s = &testingSuite.Suite
 	suite.Run(t, testingSuite)
 }
 
-func (s *integrationEnterpriseEntraTrustedDeviceIDOnlyTestSuite) SetupSuite() {
-	s.withDS.SetupSuite("integrationEnterpriseEntraTrustedDeviceIDOnlyTestSuite")
+func (s *integrationEnterpriseEntraDeviceIDTrustTestSuite) SetupSuite() {
+	s.withDS.SetupSuite("integrationEnterpriseEntraDeviceIDTrustTestSuite")
 	s.proxy = &mockedConditionalAccessMicrosoftProxy{}
 
 	fleetCfg := config.TestConfig()
-	fleetCfg.MicrosoftCompliancePartner.WindowsTrustedDeviceIDOnly = true
+	fleetCfg.MicrosoftCompliancePartner.WindowsDeviceIDTrust = config.WindowsEntraDeviceIDTrustSigned
 	opts := &TestServerOpts{
 		License:                         &fleet.LicenseInfo{Tier: fleet.TierPremium},
 		Pool:                            redistest.SetupRedis(s.T(), s.T().Name(), false, false, false),
@@ -2247,13 +2247,12 @@ func (s *integrationEnterpriseEntraTrustedDeviceIDOnlyTestSuite) SetupSuite() {
 	s.token = s.getTestAdminToken()
 }
 
-func (s *integrationEnterpriseEntraTrustedDeviceIDOnlyTestSuite) TestDroppedDeviceIDsAreCleared() {
+func (s *integrationEnterpriseEntraDeviceIDTrustTestSuite) TestSignedDeviceIDs() {
 	t := s.T()
 	ctx := t.Context()
 	const (
-		joinedID      = "1a1a1a1a-1111-4111-8111-111111111111"
-		rejoinedID    = "2b2b2b2b-2222-4222-8222-222222222222"
-		userStoreOnly = "3c3c3c3c-3333-4333-8333-333333333333"
+		joinedID   = "1a1a1a1a-1111-4111-8111-111111111111"
+		rejoinedID = "2b2b2b2b-2222-4222-8222-222222222222"
 	)
 
 	s.proxy.createResponse = &conditional_access_microsoft_proxy.CreateResponse{TenantID: testEntraTenantID, Secret: "secret"}
@@ -2342,37 +2341,66 @@ func (s *integrationEnterpriseEntraTrustedDeviceIDOnlyTestSuite) TestDroppedDevi
 		return map[string]string{"device_id": id, "not_valid_after": "2000000000", "source": "anchored"}
 	}
 
-	// The joined device's ID is stored and reported compliant.
+	mdmDeviceID, mdmHardwareID := uuid.NewString(), uuid.NewString()
+	setSignedDeviceID := func(deviceID string) {
+		require.NoError(t, s.ds.MDMWindowsInsertEnrolledDevice(ctx, &fleet.MDMWindowsEnrolledDevice{
+			MDMDeviceID:    mdmDeviceID,
+			MDMHardwareID:  mdmHardwareID,
+			MDMDeviceState: "enrolled",
+			MDMDeviceType:  "CIMClient_Windows",
+			MDMEnrollType:  "UserToken",
+			HostUUID:       host.UUID,
+			EntraDeviceID:  deviceID,
+		}))
+	}
+	requireNoReport := func() {
+		select {
+		case r := <-reports:
+			t.Fatalf("unexpected Entra report %v", r)
+		case <-time.After(500 * time.Millisecond):
+		}
+	}
+	stoppedReporting := fleet.ActivityTypeStoppedReportingMicrosoftEntraDeviceID{}.ActivityName()
+
+	// A joined certificate alone isn't trusted: nothing is stored or sent to Entra.
+	checkIn(anchored(joinedID), true)
+	requireNoReport()
+	_, err = s.ds.LoadHostConditionalAccessStatus(ctx, host.ID)
+	require.True(t, fleet.IsNotFound(err), err)
+
+	// Once the host's Entra MDM enrollment carries the device ID, it's stored and reported compliant.
+	setSignedDeviceID(joinedID)
 	checkIn(anchored(joinedID), true)
 	require.Equal(t, []report{{joinedID, false, true}}, nextReports(1))
 	requireReported(joinedID)
 
-	// After a rejoin, only the new ID is reported. Fleet leaves the old one as Entra last saw it and logs a warning.
+	// After a rejoin, the new device ID isn't signed until the host enrolls again, so the signed one stays.
+	checkIn(anchored(rejoinedID), true)
+	requireNoReport()
+	requireReported(joinedID)
+
+	// Enrolling again signs the new device ID, which replaces the old one. Fleet leaves the old one as Entra last saw
+	// it, and the host's activity feed tells admins which device to check in Entra.
+	setSignedDeviceID(rejoinedID)
 	checkIn(anchored(rejoinedID), true)
 	require.Equal(t, []report{{rejoinedID, false, true}}, nextReports(1))
 	requireReported(rejoinedID)
-	// The host's activity feed tells admins which device to check in Entra.
-	stoppedReporting := fleet.ActivityTypeStoppedReportingMicrosoftEntraDeviceID{}.ActivityName()
 	s.lastHostActivityMatches(host.ID, stoppedReporting, fmt.Sprintf(
 		`{"host_id": %d, "host_display_name": %q, "entra_device_id": %q, "reason": "replaced", "new_entra_device_id": %q}`,
 		host.ID, host.DisplayName(), joinedID, rejoinedID,
 	), 0)
 
-	// A certificate that isn't join-backed isn't accepted: the stored ID is cleared, and nothing more is sent to Entra.
-	checkIn(map[string]string{"device_id": userStoreOnly, "not_valid_after": "2000000000", "source": "unanchored"}, false)
+	// An enrollment that doesn't go through Entra carries no device ID, so the stored one is cleared and nothing more
+	// is sent to Entra.
+	setSignedDeviceID("")
+	checkIn(anchored(rejoinedID), false)
 	_, err = s.ds.LoadHostConditionalAccessStatus(ctx, host.ID)
 	require.True(t, fleet.IsNotFound(err), err)
-
 	s.lastHostActivityMatches(host.ID, stoppedReporting, fmt.Sprintf(
 		`{"host_id": %d, "host_display_name": %q, "entra_device_id": %q, "reason": "no_trusted_certificate"}`,
 		host.ID, host.DisplayName(), rejoinedID,
 	), 0)
-
-	select {
-	case r := <-reports:
-		t.Fatalf("unexpected Entra report %v", r)
-	case <-time.After(500 * time.Millisecond):
-	}
+	requireNoReport()
 }
 
 // newGoogleCATestKey returns a service account key JSON with a fresh RSA key.

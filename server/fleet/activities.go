@@ -3016,7 +3016,7 @@ func (a ActivityTypeRanAutomationConditionalAccess) WasFromAutomation() bool {
 }
 
 // ActivityTypeStoppedReportingMicrosoftEntraDeviceID is recorded when Fleet, with
-// microsoft_compliance_partner.windows_trusted_device_id_only set, stops
+// microsoft_compliance_partner.windows_device_id_trust set to signed or joined, stops
 // reporting a Windows host's Entra device ID that it already reported to Entra.
 // Entra keeps the last status Fleet reported for that device.
 type ActivityTypeStoppedReportingMicrosoftEntraDeviceID struct {
