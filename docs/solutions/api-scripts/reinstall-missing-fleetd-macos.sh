@@ -20,11 +20,15 @@ api() {
     -H "Authorization: Bearer $FLEET_API_TOKEN" "$@"
 }
 
-command_b64=$(base64 <<'EOF' | tr -d '\n'
+# Each enqueue needs its own CommandUUID, or Fleet rejects the command.
+install_command() {
+  cat <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+  <key>CommandUUID</key>
+  <string>$1</string>
   <key>Command</key>
   <dict>
     <key>ManifestURL</key>
@@ -35,7 +39,11 @@ command_b64=$(base64 <<'EOF' | tr -d '\n'
 </dict>
 </plist>
 EOF
-)
+}
+
+new_uuid() {
+  if command -v uuidgen >/dev/null; then uuidgen; else cat /proc/sys/kernel/random/uuid; fi
+}
 
 now=$(date +%s)
 page=0
@@ -63,11 +71,30 @@ fi
 jq -r '.[] | "fleetd missing: \(.display_name) (host ID \(.id))"' <<<"$targets"
 [ "$DRY_RUN" = "true" ] && exit 0
 
-uuids=$(jq -c '[.[].uuid]' <<<"$targets")
-api -X POST -H "Content-Type: application/json" \
-  -d "$(jq -n --arg cmd "$command_b64" --argjson uuids "$uuids" '{command: $cmd, host_uuids: $uuids}')" \
-  "$FLEET_URL/api/v1/fleet/commands/run" >/dev/null
-echo "Sent the fleetd install command to $(jq length <<<"$targets") host(s)."
+total=$(jq length <<<"$targets")
+batch_size=500
+failed_total=0
+for ((start = 0; start < total; start += batch_size)); do
+  command_uuid=$(new_uuid)
+  command_b64=$(install_command "$command_uuid" | base64 | tr -d '\n')
+  # Send the body on stdin so a large host list doesn't hit the argument size limit.
+  result=$(jq -c --arg cmd "$command_b64" --argjson start "$start" --argjson size "$batch_size" \
+    '{command: $cmd, host_uuids: [.[$start:$start + $size][].uuid]}' <<<"$targets" |
+    api -X POST -H "Content-Type: application/json" --data-binary @- \
+      "$FLEET_URL/api/v1/fleet/commands/run")
+  echo "Sent the fleetd install command (command UUID $command_uuid)."
+  # Fleet returns success when push delivery fails for only some hosts. The command stays
+  # queued for those hosts, so don't resend it. They get it at their next MDM check-in.
+  failed=$(jq -c '.failed_uuids // []' <<<"$result")
+  jq -r --argjson failed "$failed" \
+    '.[] | select(.uuid | IN($failed[])) | "Push notification failed: \(.display_name) (host ID \(.id))"' \
+    <<<"$targets" >&2
+  failed_total=$((failed_total + $(jq length <<<"$failed")))
+done
+echo "Queued the fleetd install command for $total host(s)."
+if [ "$failed_total" -gt 0 ]; then
+  echo "$failed_total host(s) didn't get a push notification and will get the command at their next MDM check-in." >&2
+fi
 
 if [ "$RESEND_FLEETD_PROFILE" = "true" ]; then
   for id in $(jq -r '.[].id' <<<"$targets"); do
