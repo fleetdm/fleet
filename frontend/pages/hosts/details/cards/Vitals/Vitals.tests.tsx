@@ -418,6 +418,58 @@ describe("Location vital", () => {
     expectMapsLink("San Mateo, US", "San%20Mateo%20US");
   });
 
+  it("keeps the Show location button, not a Maps link, for an ADE iDevice that has a location", () => {
+    renderLocationVital({
+      ade: true,
+      withToggle: true,
+      hostOverrides: { geolocation: createMockHostGeolocation() },
+    });
+
+    expect(
+      screen.getByRole("button", { name: "Show location" })
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("link")).not.toBeInTheDocument();
+  });
+
+  it("links a manually enrolled iPhone's GeoIP location to a Google Maps search", () => {
+    renderLocationVital({
+      withToggle: true,
+      hostOverrides: {
+        platform: "ios",
+        mdm: createMockHostMdmData({ enrollment_status: "On (manual)" }),
+      },
+    });
+
+    expectMapsLink("Minneapolis, US", "Minneapolis%20US");
+  });
+
+  it("opens the modal for an iDevice with Lost Mode coordinates but no city or country", () => {
+    const { toggleLocationModal } = renderLocationVital({
+      withToggle: true,
+      hostOverrides: {
+        platform: "ios",
+        mdm: createMockHostMdmData({ enrollment_status: "On (manual)" }),
+        geolocation: createMockHostGeolocation({
+          city_name: "",
+          country_iso: "",
+        }),
+      },
+    });
+
+    screen.getByRole("button", { name: "Show location" }).click();
+    expect(toggleLocationModal).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole("link")).not.toBeInTheDocument();
+  });
+
+  it("hides the Location row on Apple TV", () => {
+    renderLocationVital({
+      withToggle: true,
+      hostOverrides: { platform: "tvos" },
+    });
+
+    expect(screen.queryByText("Location")).not.toBeInTheDocument();
+  });
+
   it("hides the Location row when geolocation was normalized to the empty-cell value", () => {
     render(
       <Vitals

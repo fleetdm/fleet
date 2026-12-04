@@ -481,10 +481,17 @@ export const buildHostVitals = ({
   // walks through. Every other host's location is an approximate GeoIP one,
   // linked straight to a Google Maps search for the city.
   const geolocation = vitalsData.geolocation;
-  const isAdeIDevice =
-    isIosOrIpadosHost && mdm?.enrollment_status === "On (automatic)";
   // normalizeEmptyValues turns a null geolocation into the empty-cell string.
   const hasGeolocation = !!geolocation && typeof geolocation === "object";
+  // The server decides ADE by DEP assignment, which enrollment_status doesn't
+  // always reflect, and sends Lost Mode coordinates with no city or country.
+  const hasLostModeLocation =
+    isIosOrIpadosHost &&
+    hasGeolocation &&
+    !getCityCountryLocation(geolocation);
+  const isAdeIDevice =
+    (isIosOrIpadosHost && mdm?.enrollment_status === "On (automatic)") ||
+    hasLostModeLocation;
 
   let locationValue: React.ReactNode = null;
   if (isAdeIDevice) {
