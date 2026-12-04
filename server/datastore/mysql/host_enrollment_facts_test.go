@@ -134,7 +134,11 @@ func TestHostEnrollmentFacts(t *testing.T) {
 			require.NoError(t, err)
 			require.NotEmpty(t, candidates)
 			require.Equal(t, h.ID, candidates[0].ID)
-			require.Equal(t, c.facts, candidates[0].hostEnrollmentFacts)
+			want := c.facts
+			if want.HasUUID {
+				want.UUID = h.UUID
+			}
+			require.Equal(t, want, candidates[0].hostEnrollmentFacts)
 			require.Equal(t, c.state, candidates[0].State())
 		})
 	}

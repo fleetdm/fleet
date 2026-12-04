@@ -2,9 +2,12 @@ package service
 
 import (
 	"context"
-	"log/slog"
+	"errors"
+	"net/http"
 	"testing"
 
+	"github.com/fleetdm/fleet/v4/server/contexts/ctxerr"
+	"github.com/fleetdm/fleet/v4/server/fleet"
 	"github.com/fleetdm/fleet/v4/server/mdm/nanomdm/mdm"
 	nano_service "github.com/fleetdm/fleet/v4/server/mdm/nanomdm/service"
 	"github.com/fleetdm/fleet/v4/server/mock"
@@ -21,28 +24,38 @@ func (a *authenticateRecorder) Authenticate(*mdm.Request, *mdm.Authenticate) err
 	return nil
 }
 
-func TestEnrolledSerialCheckinServiceAccountDriven(t *testing.T) {
-	ds := new(mock.Store)
-	ds.GetAppleAccountDrivenEnrollmentIDTakenFunc = func(ctx context.Context, enrollmentID string) (bool, error) {
-		return enrollmentID == "victim-uuid", nil
-	}
-
+func TestEnrolledSerialCheckinService(t *testing.T) {
 	for _, c := range []struct {
-		id, serial  string
-		wantRefused bool
+		udid, enrollmentID, serial string
+		wantAccountDriven          bool
+		wantRefused                bool
 	}{
-		{"victim-uuid", "", true},
+		{enrollmentID: "taken", wantAccountDriven: true, wantRefused: true},
 		// a claimed serial doesn't change which ID nanomdm stores the enrollment under
-		{"victim-uuid", "some-serial", true},
-		{"own-enrollment-id", "", false},
+		{enrollmentID: "taken", serial: "some-serial", wantAccountDriven: true, wantRefused: true},
+		{enrollmentID: "own", wantAccountDriven: true},
+		{udid: "taken", serial: "some-serial", wantRefused: true},
+		{udid: "own", serial: "some-serial"},
 	} {
+		ds := new(mock.Store)
+		ds.RejectAppleMDMCheckinFunc = func(ctx context.Context, uuid, serial string, accountDriven bool) error {
+			require.Equal(t, c.serial, serial, c)
+			require.Equal(t, c.wantAccountDriven, accountDriven, c)
+			if uuid == "taken" {
+				return ctxerr.Wrap(ctx, &fleet.ConflictError{Message: "taken"})
+			}
+			return nil
+		}
 		next := &authenticateRecorder{}
-		svc := newEnrolledSerialCheckinService(next, ds, slog.New(slog.DiscardHandler))
+		svc := newEnrolledSerialCheckinService(next, ds)
 		m := &mdm.Authenticate{SerialNumber: c.serial}
-		m.EnrollmentID = c.id
+		m.UDID = c.udid
+		m.EnrollmentID = c.enrollmentID
 		err := svc.Authenticate(&mdm.Request{Context: t.Context()}, m)
 		if c.wantRefused {
-			require.Error(t, err, c)
+			statusErr, ok := errors.AsType[*nano_service.HTTPStatusError](err)
+			require.True(t, ok, c)
+			require.Equal(t, http.StatusConflict, statusErr.Status, c)
 		} else {
 			require.NoError(t, err, c)
 		}
