@@ -235,15 +235,18 @@ describe('configuration profile generation pipeline', function() {
       assert.strictEqual(result.generatedProfile.profile, named);
     });
 
-    it('not taking a word or the declaration type from the instructions for one the admin named', async function() {
+    it('not taking a word, the declaration type, or part of a longer name from the instructions for one the admin named', async function() {
       generationOutcomes = [
         responseWith(JSON.stringify(Object.assign({}, passcode, { Identifier: 'passcode' }))),
         responseWith(JSON.stringify(Object.assign({}, passcode, { Identifier: passcode.Type }))),
+        responseWith(JSON.stringify(Object.assign({}, passcode, { Identifier: 'com.apple.configuration.passcode' }))),
       ];
       let word = await generate('ddm', false, 'Require a passcode of at least 8 characters');
       let type = await generate('ddm', false, 'Write a com.apple.configuration.passcode.settings declaration requiring 8 characters');
+      let partOfType = await generate('ddm', false, 'Write a com.apple.configuration.passcode.settings declaration requiring 8 characters');
       assert.match(JSON.parse(word.generatedProfile.profile).Identifier, /^passcode\.[0-9a-f]{8}$/);
       assert.match(JSON.parse(type.generatedProfile.profile).Identifier, /^com\.apple\.configuration\.passcode\.settings\.[0-9a-f]{8}$/);
+      assert.match(JSON.parse(partOfType.generatedProfile.profile).Identifier, /^com\.apple\.configuration\.passcode\.[0-9a-f]{8}$/);
     });
 
   });

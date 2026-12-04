@@ -256,8 +256,10 @@ module.exports = {
       let declaration = JSON.parse(profile);
       let {Type, Identifier} = declaration;
       let identifierFits = _.isString(Identifier) && Identifier !== '' && Buffer.byteLength(Identifier, 'utf8') <= 64;
-      // A word such as "passcode", or the type itself, can be in the instructions without the admin naming it as the Identifier.
-      let wasIdentifierNamedByAdmin = identifierFits && Identifier !== Type && _.contains(Identifier, '.') && _.contains(naturalLanguageInstructions, Identifier);
+      // A word such as "passcode", the type itself, or the start of a longer name such as the type can be in the
+      // instructions without the admin naming it as the Identifier.  A sentence's closing period still ends a name.
+      let wasIdentifierNamedByAdmin = identifierFits && Identifier !== Type && _.contains(Identifier, '.') &&
+        new RegExp(`(?:^|[^\\w.-])${_.escapeRegExp(Identifier)}(?![\\w-]|\\.[\\w-])`).test(naturalLanguageInstructions);
       if(!wasIdentifierNamedByAdmin) {
         let identifierToken = require('crypto').randomBytes(4).toString('hex');
         let identifierStem = Identifier;
