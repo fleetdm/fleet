@@ -554,9 +554,9 @@ type Host struct {
 	HostMDMAndroidDeviceVitals
 
 	// HostAndroidAgentVitals holds the vitals the Fleet Android agent reports
-	// itself, flattened like HostMDMAndroidDeviceVitals and loaded by the same
-	// query. db:"-" keeps sqlx from mapping its db-tagged fields onto host
-	// queries.
+	// itself, flattened like HostMDMAndroidDeviceVitals and loaded alongside it
+	// by LoadHostMDMAndroidDeviceVitals. db:"-" keeps sqlx from mapping its
+	// db-tagged fields onto host queries.
 	HostAndroidAgentVitals `db:"-"`
 }
 

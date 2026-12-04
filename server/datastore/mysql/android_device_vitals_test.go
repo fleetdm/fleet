@@ -304,9 +304,20 @@ func testHostAndroidAgentVitalsEmptyReport(t *testing.T, ds *Datastore) {
 	host := test.NewHost(t, ds, "android-agent-empty", "1.1.1.10", "android-agent-empty-key", "android-agent-empty-uuid", time.Now(),
 		test.WithPlatform("android"))
 
-	require.Error(t, ds.SetHostAndroidAgentVitals(ctx, host.UUID, fleet.AndroidAgentVitals{}))
+	// A report with no vitals (only IPs) records when the agent reported.
+	require.NoError(t, ds.SetHostAndroidAgentVitals(ctx, host.UUID, fleet.AndroidAgentVitals{}))
 	require.NoError(t, ds.LoadHostMDMAndroidDeviceVitals(ctx, host))
-	require.Nil(t, host.HostAndroidAgentVitals.ReportedAt)
+	require.NotNil(t, host.HostAndroidAgentVitals.ReportedAt)
+	require.Nil(t, host.IsRoaming)
+	require.Nil(t, host.Carrier)
+	first := *host.HostAndroidAgentVitals.ReportedAt
+
+	require.NoError(t, ds.SetHostAndroidAgentVitals(ctx, host.UUID, fleet.AndroidAgentVitals{IsRoaming: new(true), Carrier: new("Fleet Mobile")}))
+	require.NoError(t, ds.SetHostAndroidAgentVitals(ctx, host.UUID, fleet.AndroidAgentVitals{}))
+	require.NoError(t, ds.LoadHostMDMAndroidDeviceVitals(ctx, host))
+	require.True(t, host.HostAndroidAgentVitals.ReportedAt.After(first))
+	require.Equal(t, new(true), host.IsRoaming, "an empty report keeps the vitals")
+	require.Equal(t, new("Fleet Mobile"), host.Carrier)
 }
 
 func testHostAndroidAgentVitalsCarrier(t *testing.T, ds *Datastore) {

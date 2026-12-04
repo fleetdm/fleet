@@ -389,6 +389,20 @@ func (s *integrationTestSuite) TestAndroidAgentVitals() {
 		assert.Equal(t, "198.51.100.9", host.PublicIP)
 		assert.Equal(t, "10.0.0.5", host.PrimaryIP)
 
+		// A private IP alone moves agent_vitals_reported_at.
+		before := host.HostAndroidAgentVitals.ReportedAt
+		putFrom("198.51.100.9", map[string]any{"private_ip": "10.0.0.5"}, http.StatusOK)
+		host = getHost(ipHost.ID)
+		require.NotNil(t, before)
+		require.NotNil(t, host.HostAndroidAgentVitals.ReportedAt)
+		assert.True(t, host.HostAndroidAgentVitals.ReportedAt.After(*before))
+
+		// Loopback and unspecified addresses aren't the device's, so they keep the last one.
+		for _, ip := range []string{"127.0.0.1", "0.0.0.0", "::", "::1"} {
+			putFrom("198.51.100.9", map[string]any{"private_ip": ip}, http.StatusOK)
+			assert.Equal(t, "10.0.0.5", getHost(ipHost.ID).PrimaryIP, ip)
+		}
+
 		// A report without a private IP keeps the last one.
 		putFrom("198.51.100.10", map[string]any{"is_roaming": true}, http.StatusOK)
 		host = getHost(ipHost.ID)

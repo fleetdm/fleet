@@ -140,20 +140,18 @@ func (ds *Datastore) SetOrUpdateHostMDMAndroidDeviceVitals(ctx context.Context, 
 }
 
 // SetHostAndroidAgentVitals upserts only the vitals present in vitals, so a
-// report that leaves one out keeps its previous value. The column names come
-// from fleet.AndroidAgentVitals' struct tags, never from the request.
+// report that leaves one out keeps its previous value. With none it only moves
+// reported_at. The column names come from fleet.AndroidAgentVitals' struct
+// tags, never from the request.
 func (ds *Datastore) SetHostAndroidAgentVitals(ctx context.Context, hostUUID string, vitals fleet.AndroidAgentVitals) error {
 	columns, values := vitals.ReportedColumns()
-	if len(columns) == 0 {
-		return ctxerr.New(ctx, "no android agent vitals to set")
-	}
 
 	updates := make([]string, 0, len(columns)+1)
 	updates = append(updates, "reported_at = VALUES(reported_at)")
 	for _, column := range columns {
 		updates = append(updates, column+" = VALUES("+column+")")
 	}
-	stmt := `INSERT INTO host_android_agent_vitals (host_uuid, reported_at, ` + strings.Join(columns, ", ") + `)
+	stmt := `INSERT INTO host_android_agent_vitals (host_uuid, reported_at` + prefixEach(", ", columns) + `)
 		VALUES (?, NOW(6)` + strings.Repeat(", ?", len(columns)) + `)
 		ON DUPLICATE KEY UPDATE ` + strings.Join(updates, ", ")
 
@@ -162,6 +160,15 @@ func (ds *Datastore) SetHostAndroidAgentVitals(ctx context.Context, hostUUID str
 		return ctxerr.Wrap(ctx, err, "set host android agent vitals")
 	}
 	return nil
+}
+
+func prefixEach(prefix string, items []string) string {
+	var b strings.Builder
+	for _, item := range items {
+		b.WriteString(prefix)
+		b.WriteString(item)
+	}
+	return b.String()
 }
 
 func (ds *Datastore) SetAndroidHostIPs(ctx context.Context, hostID uint, publicIP, primaryIP string) (bool, error) {

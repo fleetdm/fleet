@@ -48,24 +48,33 @@ func (svc *Service) SetAndroidAgentVitals(ctx context.Context, vitals fleet.Andr
 	if vitals.IsEmpty() && privateIP == "" {
 		return fleet.NewInvalidArgumentError("vitals", "at least one vital is required")
 	}
-	if privateIP != "" && net.ParseIP(privateIP) == nil {
-		return fleet.NewInvalidArgumentError("private_ip", "must be an IP address")
+	if privateIP != "" {
+		ip := net.ParseIP(privateIP)
+		if ip == nil {
+			return fleet.NewInvalidArgumentError("private_ip", "must be an IP address")
+		}
+		// An agent reading its interface while offline can see one of these;
+		// it's not the device's address, so keep the last one.
+		if ip.IsLoopback() || ip.IsUnspecified() {
+			privateIP = ""
+		}
 	}
 
-	if !vitals.IsEmpty() {
-		if err := svc.ds.SetHostAndroidAgentVitals(ctx, host.UUID, vitals); err != nil {
-			return err
-		}
+	// A report with only private_ip still moves agent_vitals_reported_at.
+	if err := svc.ds.SetHostAndroidAgentVitals(ctx, host.UUID, vitals); err != nil {
+		return err
 	}
 
 	// AMAPI reports neither IP. The public IP is the one this request came
 	// from, resolved through the trusted proxy settings as for osquery hosts,
-	// and it's what the host API's GeoIP lookup uses. An unparseable one (a
-	// misconfigured proxy header) leaves the last good value. The datastore
-	// keeps an IP that's left empty, since the host in the context comes from
-	// the host cache and can be stale.
+	// and it's what the host API's GeoIP lookup uses. Unlike osquery hosts,
+	// an unparseable one leaves the last good value, since the agent's report
+	// is still valid. The datastore keeps an IP that's left empty, since the
+	// host in the context comes from the host cache and can be stale.
 	publicIP := publicip.FromContext(ctx)
-	if net.ParseIP(publicIP) == nil {
+	if publicIP != "" && net.ParseIP(publicIP) == nil {
+		svc.logger.DebugContext(ctx, "ignoring unparseable public IP from android agent vitals report",
+			"host_id", host.ID, "public_ip", publicIP)
 		publicIP = ""
 	}
 	if publicIP == "" && privateIP == "" {
