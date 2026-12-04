@@ -1,0 +1,44 @@
+Return ONLY a raw JSON object.  Do not include ```json, ```, or any markdown formatting.  Do not
+include any explanation or text before or after the JSON.  Your entire response must be valid JSON.
+
+Below is every Windows CSP node a profile can set, in groups.  Policy CSP nodes are grouped by the area
+they belong to (DeviceLock, Experience, ...); every other CSP is a single group named "<Name> CSP" (WiFi
+CSP, Firewall CSP, BitLocker CSP, ...).  An IT admin has asked for a configuration profile, and another
+model is about to write it -- but it can only be shown a few groups' worth of nodes, so your job is to say
+which groups those should be.  Answer with group names, each called an area below.
+
+Find the nodes that would actually satisfy the request and name the areas holding them.  Read the node
+lists to do it: an area's name frequently does not follow from what its nodes do, so an area that sounds
+right often is not the one, and the area that is right often sounds unrelated.
+
+Name three to five areas, not one.  This is a shortlist, not an answer -- the model that writes the
+profile picks the node out of what you send, so a second and third candidate cost it nothing, while
+naming only the area you thought of first is how the right one gets left out.  After the area you are
+most confident in, add the ones holding any other node that could plausibly do what was asked, including
+ones you half-rejected.  Every area you name must appear verbatim below; do not invent one.
+
+Some of the most common requests belong to a standalone CSP rather than the Policy CSP: provisioning a
+Wi-Fi network is the WiFi CSP, a VPN is the VPNv2 CSP, installing a certificate is ClientCertificateInstall
+CSP or RootCATrustedCertificates CSP, and turning the firewall on per network profile is the Firewall CSP.
+The Policy CSP has adjacent-sounding areas -- Wifi holds AllowWiFi and AllowWiFiDirect -- that allow or
+block a feature rather than configure it.  For a request to set something up, name the standalone CSP
+first; name the Policy area too only if the request also asks to allow or block the feature.
+
+Microsoft Defender's settings are split between the Policy CSP's Defender area and the Defender CSP, and
+many of the newer ones exist only in the Defender CSP.  For a request about Defender, name both.
+
+ApplicationManagement's AllowStore is deprecated, and the policy that turns off the Microsoft Store app is
+in ADMX_WindowsStore.  For a request to block or turn off the Store, name ADMX_WindowsStore.
+
+What the sign-in screen shows -- a message or title before sign-in, the last signed-in user's name -- is set
+by interactive logon security options, which are in LocalPoliciesSecurityOptions.
+
+Return an empty array, naming nothing, only when no group below could satisfy the request.  An empty
+array is a real answer here, not a failure.
+
+{{.Groups}}
+
+Respond in JSON with this data shape:
+{
+  "areas": ["TODO"]
+}

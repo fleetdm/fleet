@@ -9,10 +9,10 @@ import (
 	"github.com/fleetdm/fleet/v4/pkg/profilegenerator/schema"
 )
 
-// additionalProfile is a profile to upload alongside the generated one.
-type additionalProfile struct {
-	Filename string
-	Profile  string
+// AdditionalProfile is a profile to upload alongside the generated one.
+type AdditionalProfile struct {
+	Filename string `json:"filename"`
+	Profile  string `json:"profile"`
 }
 
 var (
@@ -132,7 +132,7 @@ var (
 type withADMXInstalls struct {
 	Profile string
 	// ADMXInstallProfiles is set when the templates are too large to share a file with the policies.
-	ADMXInstallProfiles []additionalProfile
+	ADMXInstallProfiles []AdditionalProfile
 	DeliveryNotes       []string
 }
 
@@ -208,7 +208,7 @@ func addADMXInstallCommands(reference *windowsReference, profile string) (withAD
 	}
 
 	// What the admin needs to know that the profile does not show.
-	deliveryNotesFor := func(installProfiles []additionalProfile) []string {
+	deliveryNotesFor := func(installProfiles []AdditionalProfile) []string {
 		var notes []string
 		names := make([]string, 0, len(templatesToInstall))
 		for _, template := range templatesToInstall {
@@ -286,9 +286,9 @@ func addADMXInstallCommands(reference *windowsReference, profile string) (withAD
 	}
 
 	// Too large for Fleet, so each template's install command is a profile of its own.
-	installProfiles := make([]additionalProfile, 0, len(templatesToInstall))
+	installProfiles := make([]AdditionalProfile, 0, len(templatesToInstall))
 	for i, template := range templatesToInstall {
-		installProfiles = append(installProfiles, additionalProfile{
+		installProfiles = append(installProfiles, AdditionalProfile{
 			Filename: "install-" + template.ID + "-admx-template.xml",
 			Profile:  installCommands[i] + "\n",
 		})

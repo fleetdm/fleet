@@ -1,0 +1,427 @@
+package profilegenerator
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"log/slog"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/fleetdm/fleet/v4/pkg/profilegenerator/llm"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+// Ported from fleetdm.com's generation-pipeline.test.js and cached-prompt-prefixes.test.js: what the pipeline does
+// with a model's answer, checked without calling a model.
+
+// fakeClient answers the area lookup with lookupAreas and each generation with the next of generations, which is a
+// JSON answer, or an error to return.
+type fakeClient struct {
+	lookupAreas  []string
+	lookupErr    error
+	generations  []any
+	lookups      []llm.Request
+	generateReqs []llm.Request
+}
+
+func (c *fakeClient) Prompt(_ context.Context, req llm.Request) (*llm.Response, error) {
+	if strings.Contains(req.CachedSystemPrompt, "Windows CSP node a profile can set") {
+		c.lookups = append(c.lookups, req)
+		if c.lookupErr != nil {
+			return nil, c.lookupErr
+		}
+		answer, err := json.Marshal(map[string][]string{"areas": c.lookupAreas})
+		return &llm.Response{JSON: answer}, err
+	}
+	c.generateReqs = append(c.generateReqs, req)
+	outcome := c.generations[0]
+	c.generations = c.generations[1:]
+	if err, ok := outcome.(error); ok {
+		return nil, err
+	}
+	answer, err := json.Marshal(outcome)
+	return &llm.Response{JSON: answer}, err
+}
+
+func (c *fakeClient) CheckSettings(context.Context, ...string) (map[string]llm.Category, error) {
+	return nil, nil
+}
+
+func generateWindows(t *testing.T, client *fakeClient, instructions string) *Result {
+	t.Helper()
+	if client.lookupAreas == nil {
+		client.lookupAreas = []string{"Storage"}
+	}
+	result, err := New(client, FleetdmComModels, slog.New(slog.NewTextHandler(io.Discard, nil))).Generate(t.Context(), PlatformWindows, instructions)
+	require.NoError(t, err)
+	return result
+}
+
+// responseWith is a model answer with a profile the model wrote itself.
+func responseWith(profile string, deliveryNotes ...string) map[string]any {
+	return map[string]any{"configurationProfile": profile, "profileFilename": "profile", "deliveryNotes": strings.Join(deliveryNotes, ""), "settingsEnforced": []map[string]string{{"name": "setting", "value": "value"}}}
+}
+
+func commandsResponse(filename, deliveryNotes string, commands ...map[string]any) map[string]any {
+	return map[string]any{"profileFilename": filename, "deliveryNotes": deliveryNotes, "commands": commands}
+}
+
+func replace(locURI string, data any) map[string]any {
+	return map[string]any{"verb": "Replace", "locURI": locURI, "data": data}
+}
+
+func policy(locURI, format string, data any) string {
+	return `<Replace><Item><Meta><Format xmlns="syncml:metinf">` + format + `</Format></Meta><Target><LocURI>` + locURI + `</LocURI></Target><Data>` + toText(data) + `</Data></Item></Replace>`
+}
+
+func toText(data any) string {
+	b, _ := json.Marshal(data)
+	if s, ok := data.(string); ok {
+		return s
+	}
+	return string(b)
+}
+
+func TestGenerateWindowsPlatform(t *testing.T) {
+	client := &fakeClient{generations: []any{commandsResponse("camera.xml", "", replace("./Device/Vendor/MSFT/Policy/Config/Camera/AllowCamera", 0))}}
+	result := generateWindows(t, client, "Turn off the camera")
+	require.NotNil(t, result.Profile, result.Reason)
+	assert.Equal(t, ProfileTypeCSP, result.ProfileType)
+	assert.Equal(t, []string{"Storage"}, result.WindowsCSPAreasProvided)
+	assert.Contains(t, result.Profile.Profile, "<LocURI>./Device/Vendor/MSFT/Policy/Config/Camera/AllowCamera</LocURI>")
+	assert.Equal(t, "camera.xml", result.Profile.ProfileFilename)
+	assert.Equal(t, []EnforcedSetting{{Name: "Camera/AllowCamera", Value: "0"}}, result.Profile.Items)
+	assert.Equal(t, []AdditionalProfile{}, result.Profile.AdditionalProfiles)
+}
+
+func TestGenerateWindowsFailsUnwritableCommands(t *testing.T) {
+	client := &fakeClient{generations: []any{map[string]any{
+		"profileFilename": "scan.xml", "deliveryNotes": "",
+		"commands":             []map[string]any{{"verb": "Exec", "locURI": "./Device/Vendor/MSFT/Defender/Scan/Quick"}},
+		"configurationProfile": "<Exec><Item><Target><LocURI>./Device/Vendor/MSFT/Defender/Scan/Quick</LocURI></Target></Item></Exec>",
+		"settingsEnforced":     []map[string]string{{"name": "Scan/Quick", "value": ""}},
+	}}}
+	result := generateWindows(t, client, "Run a quick scan")
+	assert.Nil(t, result.Profile)
+	assert.Contains(t, result.Reason, "runs a one-time command")
+}
+
+func TestGenerateWindowsChecksTheContentIsAProfile(t *testing.T) {
+	result := generateWindows(t, &fakeClient{generations: []any{responseWith("Set Camera/AllowCamera to 0 to turn the camera off.")}}, "Turn off the camera")
+	assert.Nil(t, result.Profile)
+	assert.True(t, result.ContentDidNotMatchProfileType)
+
+	result = generateWindows(t, &fakeClient{generations: []any{responseWith("<Replace>\n  <Item>\n    <Target>\n      <LocURI>./Device/Vendor/MSFT/Policy/Config/Camera/AllowCamera</LocURI>\n    </Target>\n    <Data>0</Data>\n  </Item>\n</Replace>")}}, "Turn off the camera")
+	assert.NotNil(t, result.Profile)
+}
+
+func TestWindowsReferenceLeavesOutCSPsAProfileMustNotWrite(t *testing.T) {
+	client := &fakeClient{lookupAreas: []string{"AppLocker CSP", "DMClient CSP", "Storage"}, generations: []any{map[string]any{"couldNotGenerateProfile": true}}}
+	result := generateWindows(t, client, "Block notepad.exe with AppLocker")
+	// The keyword search may add areas of its own.
+	named := slices.DeleteFunc(slices.Clone(result.WindowsCSPAreasProvided), func(area string) bool { return !slices.Contains(client.lookupAreas, area) })
+	assert.Equal(t, []string{"Storage"}, named)
+	assert.NotRegexp(t, `/MSFT/(AppLocker|DMClient)/`, client.generateReqs[0].SystemPrompt)
+}
+
+func TestGenerateWindowsRefusesCSPsAProfileMustNotWrite(t *testing.T) {
+	for name, tc := range map[string]struct {
+		answer map[string]any
+		reason string
+	}{
+		"written from commands": {
+			commandsResponse("block-notepad.xml", "", replace("./Vendor/MSFT/AppLocker/ApplicationLaunchRestrictions/Notepad/EXE/Policy", `<RuleCollection Type="Exe" EnforcementMode="Enabled"/>`)),
+			"^AppLocker rules can't be generated here\\.",
+		},
+		"written by the model": {
+			responseWith(policy("./Vendor/MSFT/DMClient/Provider/MS%20DM%20Server/Poll/IntervalForRemainingScheduledRetries", "int", 5)),
+			"^The DMClient CSP can't be written here\\.",
+		},
+		"whatever whitespace its LocURI tag carries": {
+			responseWith(`<Replace><Item><Meta><Format xmlns="syncml:metinf">chr</Format></Meta><Target><LocURI >./Vendor/MSFT/AppLocker/ApplicationLaunchRestrictions/Notepad/EXE/Policy</LocURI></Target><Data>x</Data></Item></Replace>`),
+			"^AppLocker rules can't be generated here\\.",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			result := generateWindows(t, &fakeClient{generations: []any{tc.answer}}, "Block notepad.exe")
+			assert.Nil(t, result.Profile)
+			assert.Regexp(t, tc.reason, result.Reason)
+		})
+	}
+
+	// Not for a LocURI quoted in a value.
+	result := generateWindows(t, &fakeClient{generations: []any{commandsResponse("sign-in-message.xml", "", replace("./Device/Vendor/MSFT/Policy/Config/LocalPoliciesSecurityOptions/InteractiveLogon_MessageTextForUsersAttemptingToLogOn", "Ask IT before changing <LocURI>./Vendor/MSFT/AppLocker/ApplicationLaunchRestrictions</LocURI>."))}}, "Show a sign-in message")
+	assert.NotNil(t, result.Profile)
+}
+
+const storeNote = "Turning off the Microsoft Store works only on Windows Enterprise, Education, and IoT Enterprise. On Windows Pro, the Store stays available, and blocking it there takes an AppLocker rule."
+
+func TestGenerateWindowsNotesNodesThatMayDoNothing(t *testing.T) {
+	result := generateWindows(t, &fakeClient{generations: []any{commandsResponse("store.xml", "A note from the model.",
+		replace("./Device/Vendor/MSFT/Policy/Config/ApplicationManagement/AllowStore", 0),
+		replace("./User/Vendor/MSFT/Policy/Config/WindowsAI/TurnOffWindowsCopilot", 1),
+		replace("./Device/Vendor/MSFT/Policy/Config/Camera/AllowCamera", 0),
+		replace("./Device/Vendor/MSFT/Policy/Config/ApplicationManagement/AllowStore", 0),
+	)}}, "Turn off the camera")
+	assert.Equal(t, "A note from the model. Microsoft has deprecated ApplicationManagement/AllowStore and WindowsAI/TurnOffWindowsCopilot, so they may have no effect on current versions of Windows.", result.Profile.DeliveryNotes)
+
+	// When the model wrote the profile itself.
+	result = generateWindows(t, &fakeClient{generations: []any{responseWith(policy("./User/Vendor/MSFT/Policy/Config/WindowsAI/TurnOffWindowsCopilot", "int", 1) + policy("./Device/Vendor/MSFT/Policy/Config/ADMX_WindowsStore/RemoveWindowsStore_2", "chr", "&lt;enabled/&gt;"))}}, "Turn off the camera")
+	assert.Equal(t, "Microsoft has deprecated WindowsAI/TurnOffWindowsCopilot, so it may have no effect on current versions of Windows. "+storeNote, result.Profile.DeliveryNotes)
+
+	// That turning off the Store does nothing on Windows Pro, in either scope.
+	for _, locURI := range []string{"./Device/Vendor/MSFT/Policy/Config/ADMX_WindowsStore/RemoveWindowsStore_2", "./User/Vendor/MSFT/Policy/Config/ADMX_WindowsStore/RemoveWindowsStore_1"} {
+		result = generateWindows(t, &fakeClient{generations: []any{commandsResponse("store.xml", "", replace(locURI, "<enabled/>"))}}, "Turn off the Store")
+		assert.Equal(t, storeNote, result.Profile.DeliveryNotes, locURI)
+	}
+
+	// But not for nodes that do what they say.
+	result = generateWindows(t, &fakeClient{generations: []any{commandsResponse("store.xml", "",
+		replace("./Device/Vendor/MSFT/Policy/Config/ADMX_WindowsStore/RemoveWindowsStore_2", "<disabled/>"),
+		replace("./Device/Vendor/MSFT/Policy/Config/Camera/AllowCamera", 0),
+	)}}, "Turn off the camera")
+	assert.Empty(t, result.Profile.DeliveryNotes)
+}
+
+func TestGenerateWindowsKeepsLinksOutOfDeclineReasons(t *testing.T) {
+	for reason, want := range map[string]string{
+		"Edge has no CSP nodes. See https://learn.microsoft.com/en-us/deployedge/ for its ADMX templates.": "Edge has no CSP nodes. See for its ADMX templates.",
+		"Use the [Edge ADMX templates](https://learn.microsoft.com/deployedge) instead.":                   "Use the Edge ADMX templates instead.",
+		"No such setting (www.example.com).":                                                               "No such setting.",
+		"No such setting.":                                                                                 "No such setting.",
+	} {
+		result := generateWindows(t, &fakeClient{generations: []any{map[string]any{"couldNotGenerateProfile": true, "reasonWhyAProfileCouldNotBeGenerated": reason}}}, "Configure Edge")
+		assert.Nil(t, result.Profile)
+		assert.Equal(t, want, result.Reason)
+	}
+}
+
+func chromePolicy(name, data string, recommended bool) string {
+	area, suffix := "googlechrome~Startup", ""
+	if recommended {
+		area, suffix = "googlechrome_recommended~Startup_recommended", "_recommended"
+	}
+	return policy("./Device/Vendor/MSFT/Policy/Config/GoogleChrome~Policy~"+area+"/"+name+suffix, "chr", "<![CDATA["+data+"]]>")
+}
+
+func TestGenerateWindowsNotesWhatAChromeHomepageNeeds(t *testing.T) {
+	homepageLocation := chromePolicy("HomepageLocation", `<enabled/><data id="HomepageLocation" value="https://fleetdm.com"/>`, false)
+	notesFor := func(profile string, deliveryNotes ...string) string {
+		result := generateWindows(t, &fakeClient{generations: []any{responseWith(profile, deliveryNotes...)}}, "Set the Google Chrome homepage to https://fleetdm.com")
+		require.NotNil(t, result.Profile, result.Reason)
+		return result.Profile.DeliveryNotes
+	}
+
+	// When the profile only sets the homepage URL.
+	notes := notesFor(homepageLocation)
+	assert.Contains(t, notes, "disable HomepageIsNewTabPage")
+	assert.Contains(t, notes, "enable ShowHomeButton")
+	assert.Contains(t, notes, "RestoreOnStartupURLs")
+
+	// Naming only what is missing.
+	notes = notesFor(homepageLocation + chromePolicy("HomepageIsNewTabPage", "<disabled/>", false))
+	assert.NotContains(t, notes, "HomepageIsNewTabPage")
+	assert.Contains(t, notes, "enable ShowHomeButton")
+
+	// For the recommended homepage too.
+	assert.Contains(t, notesFor(chromePolicy("HomepageLocation", `<enabled/><data id="HomepageLocation" value="https://fleetdm.com"/>`, true)), "disable HomepageIsNewTabPage")
+
+	// But not when the profile sets everything.
+	notes = notesFor(homepageLocation +
+		chromePolicy("HomepageIsNewTabPage", "<disabled/>", false) +
+		chromePolicy("ShowHomeButton", "<enabled/>", false) +
+		chromePolicy("RestoreOnStartup", `<enabled/><data id="RestoreOnStartup" value="4"/>`, false) +
+		chromePolicy("RestoreOnStartupURLs", `<enabled/><data id="RestoreOnStartupURLsDesc" value="1&#xF000;https://fleetdm.com"/>`, false))
+	assert.NotRegexp(t, `HomepageIsNewTabPage|ShowHomeButton|RestoreOnStartup`, notes)
+
+	// When startup does not open the URLs.
+	homeButtonShown := homepageLocation + chromePolicy("HomepageIsNewTabPage", "<disabled/>", false) + chromePolicy("ShowHomeButton", "<enabled/>", false)
+	for _, startup := range []string{
+		chromePolicy("RestoreOnStartup", `<enabled/><data id="RestoreOnStartup" value="1"/>`, false) + chromePolicy("RestoreOnStartupURLs", `<enabled/><data id="RestoreOnStartupURLsDesc" value="1&#xF000;https://fleetdm.com"/>`, false),
+		chromePolicy("RestoreOnStartup", `<enabled/><data id="RestoreOnStartup" value="4"/>`, false),
+	} {
+		notes = notesFor(homeButtonShown + startup)
+		assert.Contains(t, notes, "RestoreOnStartupURLs")
+		assert.Regexp(t, `\bRestoreOnStartup to 4\b`, notes)
+		assert.NotContains(t, notes, "ShowHomeButton")
+	}
+
+	// Going by the mandatory policy when its recommended twin differs, in either order.
+	mandatoryOn := chromePolicy("HomepageIsNewTabPage", "<enabled/>", false)
+	recommendedOff := chromePolicy("HomepageIsNewTabPage", "<disabled/>", true)
+	for _, pair := range []string{mandatoryOn + recommendedOff, recommendedOff + mandatoryOn} {
+		assert.Contains(t, notesFor(homepageLocation+pair), "disable HomepageIsNewTabPage")
+	}
+
+	// Even when the model mentions the New Tab page for something else.
+	assert.Contains(t, notesFor(homepageLocation, "Startup opens the New Tab page unless RestoreOnStartup is set."), "disable HomepageIsNewTabPage")
+
+	// But not when the model already explained it.
+	notes = notesFor(homepageLocation, "Chrome uses the New Tab page as the homepage unless HomepageIsNewTabPage is disabled.")
+	assert.Equal(t, 1, strings.Count(notes, "HomepageIsNewTabPage"))
+	assert.Contains(t, notes, "enable ShowHomeButton")
+	assert.Contains(t, notes, "RestoreOnStartupURLs")
+
+	// But not when the homepage policy is disabled.
+	assert.NotContains(t, notesFor(chromePolicy("HomepageLocation", "<disabled/>", false)), "HomepageIsNewTabPage")
+}
+
+func deviceLockPolicy(name string, data int) string {
+	return policy("./Device/Vendor/MSFT/Policy/Config/DeviceLock/"+name, "int", data)
+}
+
+func TestGenerateWindowsNotesWhichPasswordNodesItUsed(t *testing.T) {
+	notesFor := func(instructions, profile string, deliveryNotes ...string) string {
+		result := generateWindows(t, &fakeClient{generations: []any{responseWith(profile, deliveryNotes...)}}, instructions)
+		require.NotNil(t, result.Profile, result.Reason)
+		return result.Profile.DeliveryNotes
+	}
+	const passwords = "Require passwords to be at least 10 characters long"
+
+	notes := notesFor(passwords, deviceLockPolicy("MinimumPasswordLength", 10)+deviceLockPolicy("PasswordComplexity", 1), "A note from the model.")
+	assert.Regexp(t, `^A note from the model\. These are Windows' password policy settings for user accounts`, notes)
+	assert.Contains(t, notes, "Windows 11, version 22H2 or 23H2 with KB5053657")
+	assert.Contains(t, notes, "ask for the device lock's password settings")
+
+	notes = notesFor(passwords, "<Atomic>"+deviceLockPolicy("DevicePasswordEnabled", 0)+deviceLockPolicy("MinDevicePasswordLength", 10)+"</Atomic>")
+	assert.Regexp(t, `^These are the device lock's password settings`, notes)
+	assert.Contains(t, notes, "ask for an account password policy")
+
+	// Asked for as a PIN, offering Windows Hello for Business instead of the account policy.
+	notes = notesFor("Require a 6 digit pin for unlock", "<Atomic>"+deviceLockPolicy("DevicePasswordEnabled", 0)+deviceLockPolicy("MinDevicePasswordLength", 6)+"</Atomic>")
+	assert.Regexp(t, `^These are the device lock's password settings`, notes)
+	assert.Contains(t, notes, "Windows Hello for Business PIN policy on devices joined to Microsoft Entra")
+	assert.Contains(t, notes, "ask again with your Entra tenant ID")
+	assert.NotContains(t, notes, "account password policy")
+
+	// Both, without offering either as an alternative.
+	notes = notesFor(passwords, "<Atomic>"+deviceLockPolicy("DevicePasswordEnabled", 0)+deviceLockPolicy("MinDevicePasswordLength", 6)+deviceLockPolicy("PasswordComplexity", 1)+"</Atomic>")
+	assert.Regexp(t, `^This profile sets both Windows' password policy for user accounts and the device lock's password settings`, notes)
+	assert.Contains(t, notes, "Windows 11, version 22H2 or 23H2 with KB5053657")
+	assert.Contains(t, notes, "every local account change its password at next sign-in")
+	assert.NotContains(t, notes, "ask for")
+
+	// But not for device lock settings that have no account policy counterpart, nor for a lookalike node name.
+	assert.Empty(t, notesFor(passwords, "<Atomic>"+deviceLockPolicy("DevicePasswordEnabled", 0)+deviceLockPolicy("MaxInactivityTimeDeviceLock", 15)+"</Atomic>"))
+	assert.Empty(t, notesFor(passwords, deviceLockPolicy("MinimumPasswordLengthAudit", 12)))
+}
+
+func TestGenerateWindowsNotesAWindowsHelloTenant(t *testing.T) {
+	const tenantID = "AAAAAAAA-BBBB-4CCC-8DDD-EEEEEEEEEEEE"
+	pinComplexity := func(name string, data int) string {
+		return policy("./Device/Vendor/MSFT/PassportForWork/"+tenantID+"/Policies/PINComplexity/"+name, "int", data)
+	}
+	result := generateWindows(t, &fakeClient{generations: []any{responseWith(pinComplexity("MinimumPINLength", 6) + pinComplexity("Digits", 1))}}, "Require a Windows Hello PIN of at least 6 digits for Entra tenant "+tenantID)
+	assert.Equal(t, "These Windows Hello for Business settings apply only to devices joined to the Microsoft Entra tenant "+strings.ToLower(tenantID)+", so scope this profile to those devices.", result.Profile.DeliveryNotes)
+
+	result = generateWindows(t, &fakeClient{generations: []any{responseWith(policy("./Device/Vendor/MSFT/PassportForWork/Biometrics/FacialFeaturesUseEnhancedAntiSpoofing", "bool", "true"))}}, "Require enhanced anti-spoofing for Windows Hello face recognition.")
+	assert.Empty(t, result.Profile.DeliveryNotes)
+}
+
+func TestGenerateWindowsNotesAWallpaperLockNeedsAnImage(t *testing.T) {
+	userPolicy := func(area, name, data string) string {
+		return policy("./User/Vendor/MSFT/Policy/Config/"+area+"/"+name, "chr", "<![CDATA["+data+"]]>")
+	}
+	wallpaperLock := userPolicy("ADMX_ControlPanelDisplay", "CPL_Personalization_NoDesktopBackgroundUI", "<enabled/>")
+	desktopImageURL := func(data string) string {
+		return policy("./Vendor/MSFT/Personalization/DesktopImageUrl", "chr", data)
+	}
+	notesFor := func(profile string, deliveryNotes ...string) string {
+		result := generateWindows(t, &fakeClient{generations: []any{responseWith(profile, deliveryNotes...)}}, "Prevent users from changing the desktop wallpaper")
+		require.NotNil(t, result.Profile, result.Reason)
+		return result.Profile.DeliveryNotes
+	}
+
+	notes := notesFor(wallpaperLock, "A note from the model.")
+	assert.Regexp(t, `^A note from the model\. Users can still change the wallpaper`, notes)
+	assert.Contains(t, notes, "ADMX_Desktop/Wallpaper")
+	assert.Contains(t, notes, "DesktopImageUrl")
+
+	// But not when the profile also sets an image, either way.
+	for _, image := range []string{userPolicy("ADMX_Desktop", "Wallpaper", `<enabled/><data id="WallpaperName" value="C:\Wallpaper\corp.jpg"/>`), desktopImageURL("https://example.com/wallpaper.jpg")} {
+		assert.Empty(t, notesFor(wallpaperLock+image))
+	}
+	// Even when the image URL is blank.
+	for _, blank := range []string{"", "<![CDATA[ ]]>"} {
+		assert.Regexp(t, `^Users can still change the wallpaper`, notesFor(wallpaperLock+desktopImageURL(blank)), blank)
+	}
+	// Even when the model's own note names one of the image settings.
+	assert.Regexp(t, `^DesktopImageUrl is not needed for this profile\. Users can still change the wallpaper`, notesFor(wallpaperLock, "DesktopImageUrl is not needed for this profile."))
+	// But not when the lock is disabled.
+	assert.Empty(t, notesFor(userPolicy("ADMX_ControlPanelDisplay", "CPL_Personalization_NoDesktopBackgroundUI", "<disabled/>")))
+}
+
+// The retry itself is the llm package's: these check what the pipeline asks of it.
+func TestGenerateWindowsRetries(t *testing.T) {
+	startedAt := time.Now()
+	client := &fakeClient{generations: []any{responseWith(policy("./Device/Vendor/MSFT/Policy/Config/Camera/AllowCamera", "int", 0))}}
+	generateWindows(t, client, "Turn off the camera")
+	require.Len(t, client.generateReqs, 1)
+	// A retry that starts after about 4 seconds, with a generation taking up to 5, would finish after Fleet has
+	// stopped waiting.
+	assert.WithinDuration(t, startedAt.Add(5*time.Second), client.generateReqs[0].RetryBefore, time.Second)
+	// The lookup isn't retried: without it, the profile is still generated.
+	assert.True(t, client.lookups[0].RetryBefore.IsZero())
+
+	// But not after a refusal, which is a decline.
+	client = &fakeClient{generations: []any{&llm.Error{Category: llm.CategoryRefused, ModelAnswered: true}}}
+	result := generateWindows(t, client, "Turn off the camera")
+	assert.Nil(t, result.Profile)
+	assert.Empty(t, result.Reason)
+	assert.Len(t, client.generateReqs, 1)
+}
+
+// Not in the JavaScript tests: what a failed lookup and a failed generation do.
+func TestGenerateWindowsFailures(t *testing.T) {
+	// A failed lookup still generates, without the node reference.
+	client := &fakeClient{lookupErr: &llm.Error{Category: llm.CategoryUnreachable}, generations: []any{commandsResponse("camera.xml", "", replace("./Device/Vendor/MSFT/Policy/Config/Camera/AllowCamera", 0))}}
+	result := generateWindows(t, client, "Turn off the camera")
+	assert.NotNil(t, result.Profile)
+	assert.Empty(t, result.WindowsCSPAreasProvided)
+	assert.Contains(t, client.generateReqs[0].SystemPrompt, windowsReferenceWithoutNodes)
+
+	// A failed generation is an error that says whether the model answered.
+	client = &fakeClient{lookupAreas: []string{"Camera"}, generations: []any{&llm.Error{Category: llm.CategoryNoCredits, StatusCode: 400}}}
+	_, err := New(client, FleetdmComModels, slog.New(slog.NewTextHandler(io.Discard, nil))).Generate(t.Context(), PlatformWindows, "Turn off the camera")
+	llmErr, ok := errors.AsType[*llm.Error](err)
+	require.True(t, ok, err)
+	assert.Equal(t, llm.CategoryNoCredits, llmErr.Category)
+
+	generator := New(&fakeClient{}, FleetdmComModels, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	_, err = generator.Generate(t.Context(), PlatformWindows, "")
+	require.Error(t, err)
+	_, err = generator.Generate(t.Context(), "linux", "Turn off the camera")
+	require.Error(t, err)
+}
+
+// Every system prompt the generator caches must be byte-for-byte the same on every request: a prompt that differs by
+// one character is a cache miss that still pays for the cache write.
+func TestWindowsCachedPromptPrefixes(t *testing.T) {
+	instructions := []string{
+		"Turn off AirDrop",
+		"Require a passcode with at least 8 characters",
+		"Block write access to removable storage",
+		"Set the Google Chrome homepage to https://intranet.example.com",
+		"Set Google Chrome's default search engine, but let users change it",
+		"Turn off the camera",
+	}
+	var lookupPrompts []string
+	for _, instruction := range instructions {
+		client := &fakeClient{generations: []any{map[string]any{"couldNotGenerateProfile": true}}}
+		generateWindows(t, client, instruction)
+		lookupPrompts = append(lookupPrompts, client.lookups[0].CachedSystemPrompt)
+		// The generation's system prompt carries the nodes picked for this one request, so caching it would only pay
+		// for writes.
+		assert.Empty(t, client.generateReqs[0].CachedSystemPrompt)
+		assert.Equal(t, "claude-haiku-5-5", client.lookups[0].Model)
+	}
+	require.Len(t, slices.Compact(slices.Clone(lookupPrompts)), 1, "the Windows lookup's cached system prompt differs between requests")
+	for _, prompt := range lookupPrompts {
+		assert.NotContains(t, prompt, "GoogleChrome~Policy", "third-party groups depend on the request, so they are not cached")
+	}
+}

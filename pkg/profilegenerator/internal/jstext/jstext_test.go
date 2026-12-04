@@ -59,3 +59,14 @@ func TestMustCompileRegexp(t *testing.T) {
 	assert.True(t, MustCompileRegexp(`^\\s$`).MatchString(`\s`))
 	assert.Panics(t, func() { MustCompileRegexp(`[\S]`) })
 }
+
+// The expected values are what JavaScript and lodash 3 return.
+func TestUTF16Lengths(t *testing.T) {
+	assert.Equal(t, 4, Len("aé😀"))
+	assert.Equal(t, "aé", Slice("aé😀b", 3))
+	assert.Equal(t, "aé😀", Slice("aé😀b", 4))
+	assert.Equal(t, "abcdefg", Trunc("abcdefg", 7, "..."))
+	assert.Equal(t, "abc...", Trunc("abcdefgh", 6, "..."))
+	assert.Equal(t, "abcdef", Trunc("abcdefgh", 6, ""))
+	assert.Equal(t, "...", Trunc("abcdefgh", 3, "..."))
+}

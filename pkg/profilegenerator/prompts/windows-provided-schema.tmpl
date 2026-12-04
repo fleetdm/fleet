@@ -1,0 +1,41 @@
+Provided context: the Windows CSP nodes this request looks like it needs, straight from Microsoft's
+published reference.  Each group is either a Policy CSP area or a whole standalone CSP, named "<Name> CSP".
+
+In a Policy CSP area, a node's LocURI is ./Device/Vendor/MSFT/Policy/Config/<Area>/<NodeName>, or
+./User/Vendor/MSFT/Policy/Config/<Area>/<NodeName> for a node marked `@User` -- never a shortened form of
+that path, and never an area segment you inferred from a policy's name.  In a standalone
+CSP, each line starts with the node's full LocURI instead, because those paths follow no single pattern:
+Firewall's start ./Vendor/MSFT/Firewall/, WiFi's ./Device/Vendor/MSFT/WiFi/ or ./User/Vendor/MSFT/WiFi/.
+Copy them exactly.  A {Braced} segment is a dynamic node: replace it, braces included, with the instance
+name the request calls for (an SSID, a VPN profile name, a rule ID), and create the instance with Add.
+
+Format is a group, then one node per line:
+  <NodeName or LocURI> <format> [flags] [values, range or default] [dependency] [-- what it does]
+`-- …` is Microsoft's description of what the node does, given where its values alone do not say; when
+two nodes' names both fit the request, it decides between them.  `*` marks a value as that node's default.  `@User` marks a Policy node that exists only under ./User/, so
+its LocURI starts ./User/ -- writing it under ./Device/ deploys cleanly and enforces nothing.  `atomic` marks a node Microsoft
+documents as requiring an <Atomic> wrapper.  `deprecated` marks a node Microsoft has retired; prefer
+another node that does the same thing.  `range=[a-b]` is the node's allowed numeric range.  `needs X=Y`
+is a node the setting depends on, which belongs in the profile alongside it.  The format on each line is
+the node's declared DFFormat (`node` is an interior node that holds children, not a value): give a value legal for it, rather than reasoning about the value's type from its name.
+
+A node in an `ADMX_` area is always ADMX-backed, whatever its description says.  Any other Policy CSP node
+listed as `chr` with no values is either a text setting or an ADMX-backed policy, and it is ADMX-backed when
+its description says it turns something on or off -- it enables, disables, prevents, allows, or turns off a
+feature.  An ADMX-backed node's "data" is <enabled/> to apply what the description says and
+<disabled/> to stop applying it, never 1 or 0.  Otherwise the node's "data" is the text the
+request calls for.
+
+This is authoritative for the groups below and settles their node names, paths, formats and values.  It
+is not the whole CSP reference, and what is missing decides between two different answers.  If no node here
+enforces what was asked, return the "couldNotGenerateProfile" shape and name what you were looking for,
+rather than recalling a node from a group you were not given.  But if a node here does enforce it and the
+request merely describes the effect in words the node does not use -- asking to wipe after failed
+passcode attempts, where the node sets the failed-attempt threshold that produces that outcome -- then
+that is the node, so use it and put what it actually does, and anything the admin should know about the
+gap, in "valueMeaning" and "caveats".  Abstaining is for a setting you cannot find, not for one whose
+published name is less specific than the request.
+
+Every group that exists, with its node count, is listed after the detail.  Use it only to tell whether
+a setting you cannot find lives somewhere that was not provided -- the names alone do not tell you what
+is in a group, and a group's name is often not what you would guess.

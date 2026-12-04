@@ -1,0 +1,49 @@
+Respond in JSON with this data shape:
+      {
+        "profileFilename": "TODO",
+        // Things the admin must do or decide that are not visible in the profile itself.
+        // Empty string when there is nothing exceptional, which is the common case.
+        "deliveryNotes": "",
+        // true only when the instructions ask for every command to be applied together, all or nothing.
+        "atomic": false,
+        "commands": [
+          {
+            // Replace or Add.  Exec only for a ClientCertificateInstall SCEP Install/Enroll node.
+            "verb": "Replace",
+            "locURI": "TODO",
+            // The node's value as the node takes it: a number for int, true or false for bool, text for chr, and for a
+            // node whose value is an XML document, that document on one line.
+            "data": "TODO",
+            // Leave this out unless the node is not in the provided list: its DFFormat.
+            "format": "TODO"
+          },
+          {
+            // A Wi-Fi network, in place of "locURI" and "data".  Its WlanXml node and WLAN profile are written from these fields.
+            "verb": "Add",
+            "wifi": {
+              "ssid": "TODO",
+              // WPA2Personal, WPA3Personal, WPA3PersonalTransition, WPA2Enterprise, WPA3Enterprise, WPA3Enterprise192, or Open.
+              "security": "TODO",
+              // Personal networks only.  Leave it out to have the user prompted for the password.
+              "passphrase": "TODO",
+              // Enterprise networks only.  "method" is PEAP (MSCHAPv2 inside), TLS, or TTLS (MSCHAPv2 inside).
+              // "serverNames" lists the RADIUS servers to trust and "trustedRootCAThumbprints" the SHA-1 thumbprints
+              // of their root CAs, each only when the instructions give them.
+              "eap": {"method": "TODO", "serverNames": [], "trustedRootCAThumbprints": []},
+              "hidden": false,
+              "connectAutomatically": true,
+              // Device, or User for a network only the signed-in user gets.
+              "scope": "Device"
+            }
+          },
+          {...}
+        ]
+      }
+
+      If a configuration profile cannot be generated from the provided instructions, respond with this shape instead:
+      {
+        "couldNotGenerateProfile": true,
+        // Explain why a profile could not be generated, naming the specific setting, node, or key that could not be confirmed. The tone should be informational and brief.
+        "reasonWhyAProfileCouldNotBeGenerated": TODO
+      }
+      

@@ -14,17 +14,17 @@ import (
 // windowsProfile is a Windows CSP profile written from the commands the model chose.
 type windowsProfile struct {
 	Profile          string
-	SettingsEnforced []enforcedSetting
+	SettingsEnforced []EnforcedSetting
 	DeliveryNotes    []string
 	// UnusableCommands says why each command that couldn't be written wasn't.  A profile with any is not the one that
 	// was asked for.
 	UnusableCommands []string
 }
 
-// enforcedSetting is a setting a profile enforces, as the generator reports it.
-type enforcedSetting struct {
-	Name  string
-	Value string
+// EnforcedSetting is a setting a generated profile enforces.
+type EnforcedSetting struct {
+	Name  string `json:"name"`
+	Value string `json:"value"`
 }
 
 type windowsCommandItem struct {
@@ -106,7 +106,7 @@ func buildWindowsProfileFromCommands(reference *windowsReference, commands []jsj
 			// The instance is created by the Add of its WlanXml leaf, so it is always an Add.
 			wlanData := jsjson.Value{Kind: jsjson.String, String: wlanProfileXML}
 			items = append(items, windowsCommandItem{verb: "Add", locURI: fmt.Sprintf("./%s/Vendor/MSFT/WiFi/Profile/%s/WlanXml", scope, jstext.EncodeURIComponent(jsjson.ToString(ssid))), format: "chr", data: &wlanData})
-			built.SettingsEnforced = append(built.SettingsEnforced, enforcedSetting{Name: "WiFi/Profile/" + jsjson.ToString(ssid), Value: network.Security})
+			built.SettingsEnforced = append(built.SettingsEnforced, EnforcedSetting{Name: "WiFi/Profile/" + jsjson.ToString(ssid), Value: network.Security})
 			// The EAP configuration is written here, so the model never sees that it names no server to trust.
 			if strings.Contains(network.Security, "Enterprise") && !serverToTrust.MatchString(wlanProfileXML) {
 				built.DeliveryNotes = append(built.DeliveryNotes, fmt.Sprintf("Add the RADIUS server names and root CA thumbprint for %s before deploying it, or users will be asked to trust the server's certificate when they first connect.", jsjson.ToString(ssid)))
@@ -172,7 +172,7 @@ func buildWindowsProfileFromCommands(reference *windowsReference, commands []jsj
 			if format == "bool" || format == "int" {
 				value = syncMLData(*data, format)
 			}
-			built.SettingsEnforced = append(built.SettingsEnforced, enforcedSetting{Name: lastTwoSegments(locURI), Value: value})
+			built.SettingsEnforced = append(built.SettingsEnforced, EnforcedSetting{Name: lastTwoSegments(locURI), Value: value})
 		}
 	}
 

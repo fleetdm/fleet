@@ -20,9 +20,9 @@ type cspNode struct {
 	Scopes                []string          `json:"scopes"`
 	Format                string            `json:"format"`
 	AccessType            string            `json:"accessType"`
-	DefaultValue          string            `json:"defaultValue"`
+	DefaultValue          *string           `json:"defaultValue"`
 	AllowedValues         []cspAllowedValue `json:"allowedValues"`
-	AllowedRange          string            `json:"allowedRange"`
+	AllowedRange          *string           `json:"allowedRange"`
 	DependsOn             *cspDependency    `json:"dependsOn"`
 	MustBeWrappedInAtomic bool              `json:"mustBeWrappedInAtomic"`
 	Deprecated            bool              `json:"deprecated"`
@@ -37,8 +37,8 @@ type cspAllowedValue struct {
 }
 
 type cspDependency struct {
-	LocURI       string `json:"locUri"`
-	AllowedValue string `json:"allowedValue"`
+	LocURI       string  `json:"locUri"`
+	AllowedValue *string `json:"allowedValue"`
 }
 
 // admxElement is a sub-option of an ADMX policy, set with a <data id="..." value="..."/> element.
@@ -80,6 +80,8 @@ type windowsReference struct {
 	nodesByComparableLocURI map[string]*cspNode
 	dynamicNodes            []dynamicCSPNode
 	deprecatedNodePatterns  []*regexp.Regexp
+	// nodeWords is each node's words for the keyword search, which don't depend on the request.
+	nodeWords func() map[*cspNode][]string
 }
 
 // dynamicCSPNode is a node with a {Braced} segment, which matches any one segment.
@@ -123,6 +125,15 @@ var loadWindowsReference = sync.OnceValues(func() (*windowsReference, error) {
 			reference.deprecatedNodePatterns = append(reference.deprecatedNodePatterns, pattern)
 		}
 	}
+	reference.nodeWords = sync.OnceValue(func() map[*cspNode][]string {
+		words := make(map[*cspNode][]string, len(reference.nodes)+len(reference.admxNodes))
+		for _, nodes := range [][]cspNode{reference.nodes, reference.admxNodes} {
+			for i := range nodes {
+				words[&nodes[i]] = wordsOf(nodes[i].Name + " " + nodes[i].Description)
+			}
+		}
+		return words
+	})
 	return reference, nil
 })
 

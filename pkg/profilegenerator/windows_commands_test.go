@@ -207,6 +207,6 @@ func TestWindowsProfileExplainsInvalidWiFiNetworks(t *testing.T) {
 	// Numbers and booleans are taken as text, and a falsy passphrase as none.
 	built := buildCommands(t, `[{"verb": "Add", "wifi": {"ssid": 1.5, "security": "WPA2Personal", "passphrase": 0}}]`, false)
 	assert.Empty(t, built.UnusableCommands)
-	assert.Equal(t, []enforcedSetting{{Name: "WiFi/Profile/1.5", Value: "WPA2Personal"}}, built.SettingsEnforced)
+	assert.Equal(t, []EnforcedSetting{{Name: "WiFi/Profile/1.5", Value: "WPA2Personal"}}, built.SettingsEnforced)
 	assert.NotContains(t, built.Profile, "sharedKey")
 }

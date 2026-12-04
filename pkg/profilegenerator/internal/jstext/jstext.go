@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
+	"unicode/utf16"
 )
 
 // Space is the inside of a character class matching what \s matches in JavaScript, which, unlike Go's \s, includes
@@ -130,4 +131,37 @@ func MustCompileRegexp(pattern string) *regexp.Regexp {
 		}
 	}
 	return regexp.MustCompile(b.String())
+}
+
+// Len is s.length in JavaScript, which counts UTF-16 code units.
+func Len(s string) int {
+	n := 0
+	for _, r := range s {
+		n += utf16.RuneLen(r)
+	}
+	return n
+}
+
+// Slice is s.slice(0, end) in JavaScript, with end in UTF-16 code units.  A character it would cut in two is left out.
+func Slice(s string, end int) string {
+	n := 0
+	for i, r := range s {
+		if n+utf16.RuneLen(r) > end {
+			return s[:i]
+		}
+		n += utf16.RuneLen(r)
+	}
+	return s
+}
+
+// Trunc is lodash 3's _.trunc(s, {length, omission}).
+func Trunc(s string, length int, omission string) string {
+	if length >= Len(s) {
+		return s
+	}
+	end := length - Len(omission)
+	if end < 1 {
+		return omission
+	}
+	return Slice(s, end) + omission
 }
