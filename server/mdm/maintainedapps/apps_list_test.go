@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"sort"
 	"strings"
 	"testing"
@@ -19,6 +20,9 @@ import (
 // expressed with an "@" suffix on the slug's app token (firefox / firefox@esr,
 // druva-insync / druva-insync@govcloud), so apps whose slugs share that base token may
 // share an identifier; anything else is a collision to fix.
+//
+// The exception is an app that took over the identifier of a discontinued app the catalog
+// still lists for the fleets that added it (supersededSharedDarwinIdentifiers).
 func TestNoUnexpectedSharedDarwinIdentifiers(t *testing.T) {
 	_, filename, _, _ := runtime.Caller(0)
 	base := filepath.Dir(filepath.Dir(filepath.Dir(filepath.Dir(filename))))
@@ -29,12 +33,24 @@ func TestNoUnexpectedSharedDarwinIdentifiers(t *testing.T) {
 	require.NoError(t, json.Unmarshal(b, &appsList))
 
 	for identifier, slugs := range unrelatedSharedDarwinIdentifiers(appsList.Apps) {
+		if slices.Equal(slugs, supersededSharedDarwinIdentifiers[identifier]) {
+			continue
+		}
 		require.Failf(t, "shared macOS bundle identifier",
 			"macOS bundle identifier %q is shared by unrelated Fleet-maintained apps %v.\n"+
 				"Only variants of the same app (slugs that differ by an \"@<variant>\" suffix) may share a "+
 				"bundle identifier; otherwise matching installed software to an FMA is ambiguous.",
 			identifier, slugs)
 	}
+}
+
+// supersededSharedDarwinIdentifiers lists, per bundle identifier, the only apps allowed to share
+// it without being variants: a discontinued app and the app that now reports its identifier.
+// The datastore keeps the discontinued one from naming software (supersededDarwinApps).
+//
+// TODO: remove once the catalog drops codex-app/darwin.
+var supersededSharedDarwinIdentifiers = map[string][]string{
+	"com.openai.codex": {"chatgpt/darwin", "codex-app/darwin"},
 }
 
 func TestUnrelatedSharedDarwinIdentifiers(t *testing.T) {
@@ -54,6 +70,15 @@ func TestUnrelatedSharedDarwinIdentifiers(t *testing.T) {
 	require.Equal(t, map[string][]string{
 		"org.mozilla.firefox": {"firefox/darwin", "firefox@esr/darwin", "other-browser/darwin"},
 	}, unrelatedSharedDarwinIdentifiers(apps))
+
+	// The server-side override counts, not the identifier the catalog lists.
+	apps = []appListing{
+		{Slug: "chatgpt/darwin", Platform: "darwin", UniqueIdentifier: "com.openai.chat"},
+		{Slug: "codex-app/darwin", Platform: "darwin", UniqueIdentifier: "com.openai.codex"},
+	}
+	require.Equal(t, map[string][]string{
+		"com.openai.codex": {"chatgpt/darwin", "codex-app/darwin"},
+	}, unrelatedSharedDarwinIdentifiers(apps))
 }
 
 // unrelatedSharedDarwinIdentifiers returns, per macOS bundle identifier, the sorted
@@ -61,10 +86,14 @@ func TestUnrelatedSharedDarwinIdentifiers(t *testing.T) {
 func unrelatedSharedDarwinIdentifiers(apps []appListing) map[string][]string {
 	slugsByIdentifier := make(map[string][]string)
 	for _, app := range apps {
-		if app.Platform != "darwin" || app.UniqueIdentifier == "" {
+		identifier := app.UniqueIdentifier
+		if override, ok := darwinIdentifierOverrides[app.Slug]; ok {
+			identifier = override.identifier
+		}
+		if app.Platform != "darwin" || identifier == "" {
 			continue
 		}
-		slugsByIdentifier[app.UniqueIdentifier] = append(slugsByIdentifier[app.UniqueIdentifier], app.Slug)
+		slugsByIdentifier[identifier] = append(slugsByIdentifier[identifier], app.Slug)
 	}
 
 	violations := make(map[string][]string)
