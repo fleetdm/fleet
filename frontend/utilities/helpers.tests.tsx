@@ -267,8 +267,8 @@ describe("helpers utilities", () => {
       expect(formatFleet5RemovalMessage("Couldn't add. Learn more")).toBeNull();
     });
 
-    it("links the guide and keeps the text around it", () => {
-      render(
+    it("ends with a Learn more link to the guide, after any trailing text", () => {
+      const { container } = render(
         <div>
           {formatFleet5RemovalMessage(
             `The "$FLEET_VAR_HOST_END_USER_EMAIL_IDP" variable is not available anymore. What to use instead: ${guideURL} Trailing note.`
@@ -276,14 +276,12 @@ describe("helpers utilities", () => {
         </div>
       );
 
-      expect(screen.getByRole("link", { name: guideURL })).toHaveAttribute(
-        "href",
-        guideURL
+      const link = screen.getByRole("link", { name: "Learn more" });
+      expect(link).toHaveAttribute("href", guideURL);
+      expect(link).toHaveAttribute("target", "_blank");
+      expect(container).toHaveTextContent(
+        /^The "\$FLEET_VAR_HOST_END_USER_EMAIL_IDP" variable is not available anymore\. Trailing note\. Learn more$/
       );
-      expect(
-        screen.getByText(/variable is not available anymore/)
-      ).toBeInTheDocument();
-      expect(screen.getByText(/Trailing note\./)).toBeInTheDocument();
     });
   });
 });

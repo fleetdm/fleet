@@ -233,14 +233,14 @@ if ! quit_and_track_application 'info.puredata.pd.pd-gui'; then
   exit 1
 fi
 if [ -d "$APPDIR/$APP_NAME" ]; then
-	sudo mv "$APPDIR/$APP_NAME" "$TMPDIR/$APP_NAME.bkp" || exit $?
+	mv "$APPDIR/$APP_NAME" "$TMPDIR/$APP_NAME.bkp" || exit $?
 fi
-if ! sudo cp -R "$APP_BUNDLE" "$APPDIR"; then
+if ! cp -R "$APP_BUNDLE" "$APPDIR"; then
   # remove the partial copy so a failed install isn't inventoried as the new
   # version, then restore the previous version if there was one
-  sudo rm -rf "$APPDIR/$APP_NAME"
+  rm -rf "$APPDIR/$APP_NAME"
   if [ -d "$TMPDIR/$APP_NAME.bkp" ]; then
-    sudo mv "$TMPDIR/$APP_NAME.bkp" "$APPDIR/$APP_NAME"
+    mv "$TMPDIR/$APP_NAME.bkp" "$APPDIR/$APP_NAME"
   fi
   detach_dmg "$MOUNT_POINT"
   exit 1

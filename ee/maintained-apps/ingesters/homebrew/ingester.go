@@ -176,6 +176,17 @@ func (i *brewIngester) ingestOne(ctx context.Context, input inputApp) (*maintain
 		// The patch policy generated below inherits this match.
 		out.Queries.Exists = fmt.Sprintf("SELECT 1 FROM apps WHERE %s;", chatGPTBundleMatch(""))
 	}
+	if input.Token == "adobe-acrobat-reader" {
+		// Adobe's updater can replace Reader with its single Acrobat app
+		// (com.adobe.Acrobat.Pro). Reader's installer refuses to run while that
+		// app is present, so count it as installed or the install policy retries
+		// forever. A separately installed Acrobat doesn't set the flag and
+		// coexists with Reader.
+		out.Queries.Exists = fmt.Sprintf(
+			"SELECT 1 FROM apps WHERE bundle_identifier = '%s' OR (bundle_identifier = 'com.adobe.Acrobat.Pro' AND EXISTS (SELECT 1 FROM plist WHERE path = '%s' AND key = 'bIsSingleClientApp' AND value IN ('1', 'true')));",
+			out.UniqueIdentifier, adobeSingleAppInstallerPlist,
+		)
+	}
 	if input.Token == "syncovery" {
 		// Syncovery.app/Contents/MacOS/BackgroundScheduler.app shares the app's
 		// bundle identifier but has its own version ("9"), which always sorts below
@@ -451,6 +462,14 @@ func (i *brewIngester) ingestOne(ctx context.Context, input inputApp) (*maintain
 			out.UniqueIdentifier, out.Version,
 		)
 	}
+	if input.Token == "adobe-acrobat-reader" {
+		// Adobe's updater keeps its single Acrobat app current, and installing
+		// Reader can't update it, so only Reader's version is checked.
+		out.Queries.Patched = fmt.Sprintf(
+			"SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = '%s' AND version_compare(bundle_short_version, '%s') < 0);",
+			out.UniqueIdentifier, out.Version,
+		)
+	}
 	if input.Token == "r-app" {
 		// R.app's bundle_short_version is a descriptive string rather than a bare
 		// version ("R" is duplicated in some builds and not others, e.g.
@@ -624,6 +643,10 @@ const druvaInSyncClientBundleID = "com.druva.inSyncClient"
 
 // zenChannelLetters are trimmed from the end of Zen versions ("1.24.1b" → "1.24.1").
 const zenChannelLetters = "abcdefghijklmnopqrstuvwxyz"
+
+// adobeSingleAppInstallerPlist is where Adobe's single-app installer records
+// (bIsSingleClientApp) that Acrobat replaced Reader. Reader's preinstall reads it.
+const adobeSingleAppInstallerPlist = "/Library/Application Support/Adobe/Acrobat/DC/SupportFiles/Preferences/com.adobe.acrobat.scainstaller.plist"
 
 // qgisPathFilters tells QGIS and QGIS LTR apart by where their casks install them:
 // both report the org.qgis.qgis3 bundle identifier.

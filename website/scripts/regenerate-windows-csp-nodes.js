@@ -45,9 +45,10 @@ policy surface, and read the diff before committing.`,
     let LEARN_BASE_URL = 'https://learn.microsoft.com/en-us/windows/client-management/mdm';
 
     // Every node the profile generator's own test cases depend on, plus one from each shape of DDF page
-    // (TenantLockdown's has no MgmtTree wrapper, WiFi's has dynamic nodes in both scopes).  These are the
-    // assertions that were failing before this file existed, so if the parser stops finding any of them it
-    // has regressed in exactly the way that matters, whatever the total node count says.
+    // (TenantLockdown's has no MgmtTree wrapper, WiFi's has dynamic nodes in both scopes), plus three retired
+    // Policy nodes.  These are the assertions that were failing before this file existed, so if the parser
+    // stops finding any of them it has regressed in exactly the way that matters, whatever the total node
+    // count says.
     let NODES_THAT_MUST_PARSE = {
       './Device/Vendor/MSFT/Policy/Config/DeviceLock/DevicePasswordEnabled': {format: 'int'},
       './Device/Vendor/MSFT/Policy/Config/DeviceLock/MinDevicePasswordLength': {format: 'int'},
@@ -70,6 +71,9 @@ policy surface, and read the diff before committing.`,
       './Vendor/MSFT/Firewall/MdmStore/DomainProfile/DefaultInboundAction': {format: 'int'},
       './Vendor/MSFT/Firewall/MdmStore/PublicProfile/AllowLocalIpsecPolicyMerge': {format: 'bool'},
       './Device/Vendor/MSFT/PassportForWork/Biometrics/FacialFeaturesUseEnhancedAntiSpoofing': {format: 'bool'},
+      './Device/Vendor/MSFT/Policy/Config/ApplicationManagement/AllowStore': {format: 'int', deprecated: true},
+      './User/Vendor/MSFT/Policy/Config/WindowsAI/TurnOffWindowsCopilot': {format: 'int', deprecated: true},
+      './Device/Vendor/MSFT/Policy/Config/DataUsage/SetCost3G': {format: 'chr', deprecated: true},
     };
 
     // A scrape that half-works is worse than one that fails, because it writes a file that looks fine and
@@ -205,6 +209,8 @@ policy surface, and read the diff before committing.`,
         missing.push(`${expectedLocUri} -- not found at all`);
       } else if(found.format !== NODES_THAT_MUST_PARSE[expectedLocUri].format) {
         missing.push(`${expectedLocUri} -- parsed format "${found.format}", expected "${NODES_THAT_MUST_PARSE[expectedLocUri].format}"`);
+      } else if(NODES_THAT_MUST_PARSE[expectedLocUri].deprecated && !found.deprecated) {
+        missing.push(`${expectedLocUri} -- not parsed as deprecated`);
       }
     }
 
@@ -412,11 +418,14 @@ function parseAreaPage(pageHtml) {
   const LOOKS_LIKE_A_VALUE_CELL = /^[0-9A-Fa-fxX.-]{1,12}( \(Default\))?$/;
 
   let stripTags = (fragment)=>{
+    // Taken whole, before tags: a comment Microsoft's authors left in the page can hold a markdown note, and
+    // stripped as a tag, everything after the note's first ">" would read as page text.  Like a tag, it ends a cell.
+    // Repeated until nothing changes, so removing one comment or script can't leave another behind.
     let withoutScripts = fragment;
     let previous;
     do {
       previous = withoutScripts;
-      withoutScripts = withoutScripts.replace(/<(script|style)[^>]*>[\s\S]*?<\/\1>/gi, '');
+      withoutScripts = withoutScripts.replace(/<!--[\s\S]*?-->/g, '\u0000').replace(/<(script|style)[^>]*>[\s\S]*?<\/\1>/gi, '');
     } while (withoutScripts !== previous);
     return _.filter(
       _.map(withoutScripts.replace(/<[^>]+>/g, '\u0000').split('\u0000'), (cell)=>{ return cell.trim(); }),
@@ -501,6 +510,13 @@ function parseAreaPage(pageHtml) {
     let lastLocUriCellAt = _.findLastIndex(cells, (cell)=>{ return /^\.\/(?:Device|User)\/Vendor\/MSFT\/Policy\/Config\//.test(cell); });
     let propertiesTableAt = _.indexOf(cells, 'Description framework properties');
     let descriptionCells = (lastLocUriCellAt !== -1 && propertiesTableAt > lastLocUriCellAt) ? cells.slice(lastLocUriCellAt + 1, propertiesTableAt) : [];
+    let description = summarizeDescription(descriptionCells.join(' '));
+
+    // A retired policy says so in a note above its applicability table (TurnOffWindowsCopilot, whose description never
+    // does), at the start of its description, or in a note after it (DataUsage/SetCost3G).
+    let isDeprecated = _.any(propertiesTableAt === -1 ? cells : cells.slice(0, propertiesTableAt), (cell)=>{
+      return /^This policy(?: setting)? (?:is|has been) deprecated\b/i.test(cell);
+    });
 
     // An int node's bounds sit in the properties table as "Allowed Values | Range: | [4-16]" -- capital V,
     // unlike the "Allowed values" heading of the enum table above -- and the label and the bracket are
@@ -514,7 +530,7 @@ function parseAreaPage(pageHtml) {
       area: locUri.split('/')[6],
       name: heading.name,
       locUri,
-      description: summarizeDescription(descriptionCells.join(' ')),
+      description,
       scopes: (deviceScoped.length > 0 ? ['Device'] : []).concat(userScoped.length > 0 ? ['User'] : []),
       format: propertyNamed('Format'),
       accessType: propertyNamed('Access Type'),
@@ -527,6 +543,7 @@ function parseAreaPage(pageHtml) {
       // Ten nodes carry this, all of them passcode policy.  Getting it wrong is a delivery failure rather
       // than a silent no-op, which makes it worth the byte it costs.
       mustBeWrappedInAtomic: _.contains(sectionHtml, 'must be wrapped in an Atomic command'),
+      deprecated: isDeprecated || undefined,
     });
   }
 

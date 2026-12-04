@@ -138,15 +138,10 @@ func (ds *Datastore) GetSoftwareInstallDetails(ctx context.Context, executionId 
 		result.PreInstallCondition = result.AppOpenQuery
 	}
 
-	// Install scripts run per-host, so custom host vitals resolve against the target host.
 	expand := func(script, kind string) (string, error) {
 		expanded, err := ds.ExpandEmbeddedSecrets(ctx, script)
 		if err != nil {
 			return "", ctxerr.Wrapf(ctx, err, "expanding secrets in %s script", kind)
-		}
-		expanded, err = ds.ExpandCustomHostVitals(ctx, result.HostID, expanded)
-		if err != nil {
-			return "", ctxerr.Wrapf(ctx, err, "expanding custom host vitals in %s script", kind)
 		}
 		return expanded, nil
 	}
@@ -219,11 +214,12 @@ func (ds *Datastore) MatchOrCreateSoftwareInstaller(ctx context.Context, payload
 		return 0, 0, err
 	}
 
-	// Insert in house app instead of software installer
-	// And add both iOS and ipadOS titles per https://github.com/fleetdm/fleet/issues/34283
+	// Insert an in-house app instead of a software installer. An iOS archive
+	// gets both an iOS and an iPadOS title, a tvOS archive a tvOS one.
 	if payload.Extension == "ipa" {
 		installerID, titleID, err := ds.insertInHouseApp(ctx, &fleet.InHouseAppPayload{
 			TeamID:          payload.TeamID,
+			Platform:        payload.Platform,
 			Title:           payload.Title,
 			Filename:        payload.Filename,
 			BundleID:        payload.BundleIdentifier,
@@ -2476,9 +2472,11 @@ upcoming AS (
 			upcoming_activities ua
 			JOIN software_install_upcoming_activities siua ON ua.id = siua.upcoming_activity_id
 			JOIN hosts h ON ua.host_id = h.id
+			JOIN software_installers si ON si.id = siua.software_installer_id
 		WHERE
 			ua.activity_type IN('software_install', 'software_uninstall')
 			AND siua.software_installer_id = :installer_id
+			AND COALESCE(h.team_id, 0) = si.global_or_team_id
 	) ranked
 	WHERE rn = 1
 ),
@@ -2505,8 +2503,10 @@ past AS (
 			AND hsi.canceled = 0
 	) ranked
 	JOIN hosts h ON h.id = ranked.host_id
+	JOIN software_installers si ON si.id = :installer_id
 	WHERE
 		ranked.rn = 1
+		AND COALESCE(h.team_id, 0) = si.global_or_team_id
 		AND ranked.host_id NOT IN(SELECT host_id FROM upcoming) -- antijoin to exclude hosts with upcoming activities
 )
 
@@ -2553,7 +2553,7 @@ FROM upcoming
 
 // vppAppJoin builds the status-join for a VPP app title. When vppAppTeamID is
 // non-nil, it matches the hosts counted in that version's status summary.
-func (ds *Datastore) vppAppJoin(ctx context.Context, appID fleet.VPPAppID, vppAppTeamID *uint, status fleet.SoftwareInstallerStatus) (string, []any, error) {
+func (ds *Datastore) vppAppJoin(ctx context.Context, appID fleet.VPPAppID, vppAppTeamID *uint, globalOrTeamID uint, status fleet.SoftwareInstallerStatus) (string, []any, error) {
 	if vppAppTeamID != nil {
 		// TODO: Update this when VPP supports uninstall, for now we map the generic and uninstall statuses to the install statuses
 		switch status {
@@ -2599,6 +2599,7 @@ FROM (
 	SELECT host_id
 	FROM upcoming_activities ua
 		JOIN vpp_app_upcoming_activities vppua ON ua.id = vppua.upcoming_activity_id
+		JOIN vpp_apps_teams vat ON vat.id = vppua.vpp_app_team_id
 	WHERE
 		%s
 
@@ -2606,16 +2607,18 @@ FROM (
 
 	SELECT host_id
 	FROM host_vpp_software_installs hvsi
+		JOIN vpp_apps_teams vat ON vat.id = hvsi.vpp_app_team_id
 	WHERE
 		hvsi.adam_id = ? AND
 		hvsi.platform = ? AND
+		vat.global_or_team_id = ? AND
 		hvsi.platform = 'android' AND
 		hvsi.verification_at IS NULL AND
 		hvsi.verification_failed_at IS NULL
 	) combined_pending
 ) hss ON hss.host_id = h.id`
 
-		filter := "vppua.adam_id = ? AND vppua.platform = ?"
+		filter := "vppua.adam_id = ? AND vppua.platform = ? AND vat.global_or_team_id = ?"
 		switch status {
 		case fleet.SoftwareInstallPending:
 			filter += " AND ua.activity_type = 'vpp_app_install'"
@@ -2627,7 +2630,7 @@ FROM (
 			// activity type that is associated with the app (i.e. both install and uninstall)
 		}
 
-		return fmt.Sprintf(stmt, filter), []any{appID.AdamID, appID.Platform, appID.AdamID, appID.Platform}, nil
+		return fmt.Sprintf(stmt, filter), []any{appID.AdamID, appID.Platform, globalOrTeamID, appID.AdamID, appID.Platform, globalOrTeamID}, nil
 	}
 
 	// TODO: Update this when VPP supports uninstall so that we map for now we map the generic failed status to the install statuses
@@ -2656,9 +2659,11 @@ FROM (
 		) AS rn
 	FROM
 		host_vpp_software_installs hvsi
+		JOIN vpp_apps_teams vat ON vat.id = hvsi.vpp_app_team_id
 	WHERE
 		hvsi.adam_id = :adam_id
 		AND hvsi.platform = :platform
+		AND vat.global_or_team_id = :global_or_team_id
 		AND hvsi.canceled = 0
 ) ranked
 LEFT JOIN
@@ -2678,9 +2683,11 @@ WHERE
 		FROM
 			upcoming_activities ua
 			JOIN vpp_app_upcoming_activities vaua ON ua.id = vaua.upcoming_activity_id
+			JOIN vpp_apps_teams vat ON vat.id = vaua.vpp_app_team_id
 		WHERE
 			vaua.adam_id = :adam_id
 			AND vaua.platform = :platform
+			AND vat.global_or_team_id = :global_or_team_id
 			AND ua.activity_type = 'vpp_app_install'
 	)
 ) hss ON hss.host_id = h.id
@@ -2690,6 +2697,7 @@ WHERE
 		"status":                    status,
 		"adam_id":                   appID.AdamID,
 		"platform":                  appID.Platform,
+		"global_or_team_id":         globalOrTeamID,
 		"software_status_installed": fleet.SoftwareInstalled,
 		"software_status_failed":    fleet.SoftwareInstallFailed,
 		"software_status_pending":   fleet.SoftwareInstallPending,
@@ -2704,7 +2712,7 @@ WHERE
 // scoped to that specific installer so composition with the status filter picks
 // the host's latest row FOR THAT INSTALLER (not the title as a whole) and the
 // pending-install path only matches queued installs of that installer.
-func (ds *Datastore) softwareInstallerJoin(titleID uint, installerID *uint, status fleet.SoftwareInstallerStatus) (string, []any, error) {
+func (ds *Datastore) softwareInstallerJoin(titleID uint, installerID *uint, globalOrTeamID uint, status fleet.SoftwareInstallerStatus) (string, []any, error) {
 	// for pending status, we'll join through upcoming_activities
 	if status == fleet.SoftwarePending || status == fleet.SoftwareInstallPending || status == fleet.SoftwareUninstallPending {
 		stmt := `JOIN (
@@ -2713,11 +2721,12 @@ SELECT DISTINCT
 FROM
 	upcoming_activities ua
 	JOIN software_install_upcoming_activities siua ON ua.id = siua.upcoming_activity_id
+	JOIN software_installers si ON si.id = siua.software_installer_id
 WHERE
 	%s) hss ON hss.host_id = h.id`
 
-		filter := "siua.software_title_id = ?"
-		args := []any{titleID}
+		filter := "siua.software_title_id = ? AND si.global_or_team_id = ?"
+		args := []any{titleID, globalOrTeamID}
 		if installerID != nil {
 			filter += " AND siua.software_installer_id = ?"
 			args = append(args, *installerID)
@@ -2767,8 +2776,10 @@ FROM (
 		) AS rn
 	FROM
 		host_software_installs hsi
+		JOIN software_installers si ON si.id = hsi.software_installer_id
 	WHERE
 		hsi.software_title_id = :title_id
+		AND si.global_or_team_id = :global_or_team_id
 		%s
 		AND hsi.removed = 0
 		AND hsi.canceled = 0
@@ -2784,8 +2795,10 @@ WHERE
 		FROM
 			upcoming_activities ua
 			JOIN software_install_upcoming_activities siua ON ua.id = siua.upcoming_activity_id
+			JOIN software_installers si ON si.id = siua.software_installer_id
 		WHERE
 			siua.software_title_id = :title_id
+			AND si.global_or_team_id = :global_or_team_id
 			%s
 			AND ua.activity_type = 'software_install'
 	)
@@ -2793,10 +2806,11 @@ WHERE
 `, installerScope, statusFilter, pendingInstallerScope)
 
 	named := map[string]any{
-		"status":          status,
-		"installFailed":   fleet.SoftwareInstallFailed,
-		"uninstallFailed": fleet.SoftwareUninstallFailed,
-		"title_id":        titleID,
+		"status":            status,
+		"installFailed":     fleet.SoftwareInstallFailed,
+		"uninstallFailed":   fleet.SoftwareUninstallFailed,
+		"title_id":          titleID,
+		"global_or_team_id": globalOrTeamID,
 	}
 	if installerID != nil {
 		named["installer_id"] = *installerID
@@ -5092,14 +5106,12 @@ func (ds *Datastore) checkSoftwareConflictsByIdentifier(ctx context.Context, pay
 	}
 
 	switch payload.Platform {
-	// currently, the platform will always be ios for .ipa files
-	case string(fleet.IOSPlatform), string(fleet.IPadOSPlatform):
-		// at the point where this method is called, we attempt to create both iOS and iPadOS entries
-		// for ipa apps, so check for conflicts on either platform.
-		for platform, source := range map[string]string{
-			string(fleet.IOSPlatform):    "ios_apps",
-			string(fleet.IPadOSPlatform): "ipados_apps",
-		} {
+	case string(fleet.IOSPlatform), string(fleet.IPadOSPlatform), string(fleet.TVOSPlatform):
+		// An iOS .ipa creates both an iOS and an iPadOS entry, so check for conflicts on either platform. A tvOS
+		// .ipa only creates a tvOS entry.
+		for _, inHousePlatform := range fleet.InHouseAppPlatforms(payload.Platform) {
+			platform := string(inHousePlatform)
+			source := fleet.AppleSoftwareSourceForPlatform(platform)
 			exists, err := ds.checkVPPAppExistsForTitleIdentifier(ctx, ds.reader(ctx), payload.TeamID, platform, payload.BundleIdentifier, source, "")
 			if err != nil {
 				return ctxerr.Wrap(ctx, err, "check if VPP app exists for title identifier")

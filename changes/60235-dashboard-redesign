@@ -1,0 +1,3 @@
+- Redesigned the dashboard: moved activity to the top of the page, grouped vulnerability exposure with vulnerable software and hosts enrolled with hosts online, changed vulnerability exposure to a line chart, and added numbered pagination to vulnerable software.
+- Removed the platform filter, host count cards, operating systems card, and Munki card from the dashboard. Links to `/dashboard/<platform>` now redirect to `/dashboard`.
+- Pages now wait for their data and then fade in once, instead of sections appearing one at a time, and use a single loading spinner in one position.

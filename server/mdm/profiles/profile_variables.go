@@ -164,9 +164,13 @@ func getHostEndUserIDPUser(ctx context.Context, ds fleet.Datastore,
 		hostIDForUUIDCache[hostUUID] = hostID
 	}
 
-	users, err := fleet.GetEndUsers(ctx, ds, hostID)
+	users, deviceReported, err := fleet.GetEndUsersForIdentity(ctx, ds, hostID)
 	if err != nil {
 		return nil, false, ctxerr.Wrap(ctx, err, "get end users for host")
+	}
+	if deviceReported {
+		// the host shows this user, so "no IdP username" would contradict the host details
+		return nil, false, onError(fleet.DeviceReportedIdPUserDetail(fleetVar))
 	}
 
 	noGroupsErr := fmt.Sprintf("There are no IdP groups for this host. Fleet couldn't populate $FLEET_VAR_%s.", fleet.FleetVarHostEndUserIDPGroups)

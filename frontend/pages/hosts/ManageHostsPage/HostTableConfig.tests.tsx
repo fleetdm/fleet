@@ -3,7 +3,9 @@ import userEvent from "@testing-library/user-event";
 import React from "react";
 import { Column } from "react-table";
 
+import createMockHost from "__mocks__/hostMock";
 import { IHost } from "interfaces/host";
+import { HostPlatform } from "interfaces/platform";
 import {
   expectTruncationTooltip,
   mockTruncatedTextLayout,
@@ -214,6 +216,63 @@ describe("HostTableConfig - Host column", () => {
   });
 });
 
+describe.each([
+  ["Hostname", "hostname"],
+  ["Computer name", "computer_name"],
+])("HostTableConfig - %s column", (_title, columnId) => {
+  const LONG_NAME = `DESKTOP-${"0123456789ABCDEF".repeat(8)}`;
+
+  const renderNameCell = (value: string | null) => {
+    const column = generateAvailableTableHeaders({
+      isFreeTier: false,
+      isOnlyObserver: false,
+    }).find((h) => (h as Column<IHost>).id === columnId) as IColumnWithCell;
+    const Cell = column.Cell as React.ElementType;
+    return render(<Cell cell={{ value }} />);
+  };
+
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
+
+  it("enables the full-name tooltip when the name is truncated", () => {
+    mockTruncatedTextLayout();
+
+    const { container } = renderNameCell(LONG_NAME);
+
+    expect(
+      screen.getByText(LONG_NAME, {
+        selector: ".data-table__tooltip-truncated-text",
+      })
+    ).toBeVisible();
+    expect(
+      container
+        .querySelector(".data-table__tooltip-truncated-text-container")
+        ?.getAttribute("data-tip-disable")
+    ).toBe("false");
+  });
+
+  it("disables the tooltip when the name fits", () => {
+    const { container } = renderNameCell("DESKTOP-U3RE7T8");
+
+    expect(
+      container
+        .querySelector(".data-table__tooltip-truncated-text-container")
+        ?.getAttribute("data-tip-disable")
+    ).toBe("true");
+  });
+
+  it("renders the default empty value when there is no name", () => {
+    renderNameCell(null);
+
+    expect(
+      screen.getByText("---", {
+        selector: ".data-table__tooltip-truncated-text",
+      })
+    ).toBeVisible();
+  });
+});
+
 describe("HostTableConfig - User email column", () => {
   const getDeviceMappingColumn = () => {
     const columns = generateAvailableTableHeaders({
@@ -365,6 +424,43 @@ describe("HostTableConfig - Serial number column", () => {
   });
 });
 
+describe("HostTableConfig - Disk space available column", () => {
+  const renderDiskCell = (platform: HostPlatform, gigsAvailable: number) => {
+    const diskColumn = generateAvailableTableHeaders({
+      isFreeTier: false,
+      isOnlyObserver: false,
+    }).find(
+      (h) => (h as Column<IHost>).id === "gigs_disk_space_available"
+    ) as IColumnWithCell;
+    const Cell = diskColumn.Cell as React.ElementType;
+    return render(
+      <Cell
+        cell={{ value: gigsAvailable }}
+        row={{
+          original: createMockHost({
+            platform,
+            gigs_disk_space_available: gigsAvailable,
+            percent_disk_space_available: 0,
+          }),
+        }}
+      />
+    );
+  };
+
+  it.each<HostPlatform>(["chrome", "tvos"])(
+    "shows 'Not supported' for a %s host",
+    (platform) => {
+      renderDiskCell(platform, 0);
+      expect(screen.getByText("Not supported")).toBeInTheDocument();
+    }
+  );
+
+  it("shows 'No data available' for an iPadOS host that hasn't reported yet", () => {
+    renderDiskCell("ipados", 0);
+    expect(screen.getByText("No data available")).toBeInTheDocument();
+  });
+});
+
 describe("HostTableConfig - Operating system column", () => {
   const renderOSCell = (osName: string, osVersion: string) => {
     const osColumn = generateAvailableTableHeaders({
@@ -448,5 +544,50 @@ describe("HostTableConfig - Fleet column", () => {
     expect(ids).not.toContain("team_name");
     expect(toFleetColumnId("team_name")).toBe("fleet_name");
     expect(toFleetColumnId("hostname")).toBe("hostname");
+  });
+});
+
+describe("HostTableConfig - Selection column", () => {
+  const getSelectionColumn = () =>
+    (generateAvailableTableHeaders({
+      isFreeTier: false,
+      isOnlyObserver: false,
+    }).find((h) => (h as Column<IHost>).id === "selection") as unknown) as {
+      Header: React.ElementType;
+      Cell: React.ElementType;
+    };
+
+  it("names each row checkbox after its host", () => {
+    const { Cell } = getSelectionColumn();
+    render(
+      <Cell
+        row={{
+          original: { id: 1, display_name: "DESKTOP-U3RE7T8" },
+          getToggleRowSelectedProps: () => ({ checked: false }),
+          toggleRowSelected: jest.fn(),
+        }}
+      />
+    );
+
+    expect(
+      screen.getByRole("checkbox", { name: "Select DESKTOP-U3RE7T8" })
+    ).toBeVisible();
+  });
+
+  it("names the select-all checkbox", () => {
+    const { Header } = getSelectionColumn();
+    render(
+      <Header
+        getToggleAllRowsSelectedProps={() => ({
+          checked: false,
+          indeterminate: false,
+        })}
+        toggleAllRowsSelected={jest.fn()}
+      />
+    );
+
+    expect(
+      screen.getByRole("checkbox", { name: "Select all hosts on this page" })
+    ).toBeVisible();
   });
 });

@@ -70,10 +70,13 @@ const TEST_CASES = [
     id: 'csp-min-password-length',
     profileType: 'csp',
     instructions: 'Require device passwords to be at least 12 characters long.',
+    // "Device password" is how an admin says the password for the device.  Only a PIN, the device lock or
+    // Windows 10 calls for the device lock's MinDevicePasswordLength.
     expect: {
-      mustContain: ['MinDevicePasswordLength', 'DevicePasswordEnabled'],
-      mustContainElement: [['Data', '12'],['Format', 'int']],
-      mustNotContain: ['<SyncML', '<?xml'],
+      mustContain: ['DeviceLock/MinimumPasswordLength</LocURI></Target><Data>12</Data>'],
+      mustContainElement: [['Format', 'int']],
+      mustNotContain: ['MinDevicePasswordLength', 'DevicePasswordEnabled', 'RelaxMinimumPasswordLengthLimits', '<SyncML', '<?xml'],
+      deliveryNotesMustContain: ['Windows 11'],
     }
   },
   {
@@ -447,6 +450,34 @@ const TEST_CASES = [
       mustNotContain: ['Policy/Config/PassportForWork'],
     }
   },
+  // PassportForWork's PIN rules sit under {TenantId}, the Entra tenant the device is joined to.  Without one in the
+  // instructions, a PIN rule the device lock also has goes to the device lock, and the rest decline.
+  {
+    id: 'csp-windows-hello-pin-without-tenant',
+    profileType: 'csp',
+    instructions: 'Require a Windows Hello PIN of at least 6 digits.',
+    expect: {
+      mustContain: ['DeviceLock/DevicePasswordEnabled</LocURI></Target><Data>0</Data>', 'DeviceLock/MinDevicePasswordLength</LocURI></Target><Data>6</Data>'],
+      mustNotContain: ['PassportForWork', '{TenantId}'],
+      deliveryNotesMustContain: ['tenant ID'],
+    }
+  },
+  {
+    id: 'csp-windows-hello-pin-with-tenant',
+    profileType: 'csp',
+    instructions: 'Require a Windows Hello PIN of at least 6 digits. Our Microsoft Entra tenant ID is aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee.',
+    expect: {
+      mustContain: ['PassportForWork/aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee/Policies/PINComplexity/MinimumPINLength</LocURI></Target><Data>6</Data>'],
+      mustNotContain: ['{TenantId}', 'DeviceLock'],
+      deliveryNotesMustContain: ['aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee'],
+    }
+  },
+  {
+    id: 'csp-windows-hello-for-business-without-tenant',
+    profileType: 'csp',
+    instructions: 'Turn on Windows Hello for Business.',
+    expect: { expectFailure: true },
+  },
   {
     id: 'csp-cis-admx-include-cmdline',
     profileType: 'csp',
@@ -717,6 +748,60 @@ const TEST_CASES = [
     expect: { expectFailure: true }
   },
   {
+    id: 'csp-copilot-turn-off',
+    profileType: 'csp',
+    instructions: 'Turn off Copilot in Windows.',
+    // TurnOffWindowsCopilot is deprecated and does not reach the Copilot app, and RemoveMicrosoftCopilotApp only
+    // uninstalls it from some devices, so neither turns it off.
+    expect: { expectFailure: true }
+  },
+  {
+    id: 'csp-copilot-remove-app-named',
+    profileType: 'csp',
+    instructions: 'Set RemoveMicrosoftCopilotApp to uninstall the Microsoft Copilot app.',
+    expect: { mustContain: ['WindowsAI/RemoveMicrosoftCopilotApp</LocURI></Target><Data>1</Data>'] }
+  },
+  {
+    id: 'csp-copilot-turn-off-named',
+    profileType: 'csp',
+    instructions: 'Enable the TurnOffWindowsCopilot policy.',
+    // Named, a deprecated node is still written, and the note about it comes from the builder.
+    expect: {
+      mustContain: ['WindowsAI/TurnOffWindowsCopilot</LocURI></Target><Data>1</Data>'],
+      deliveryNotesMustContain: ['Microsoft has deprecated WindowsAI/TurnOffWindowsCopilot'],
+    }
+  },
+  {
+    id: 'csp-copilot-key',
+    profileType: 'csp',
+    instructions: 'Make the Copilot key open Notepad.',
+    // The value is the app's AUMID.
+    expect: { mustContain: ['WindowsAI/SetCopilotHardwareKey</LocURI></Target><Data>Microsoft.WindowsNotepad_8wekyb3d8bbwe!App</Data>'] }
+  },
+  {
+    id: 'csp-applocker-block-copilot',
+    profileType: 'csp',
+    instructions: 'Block the Microsoft Copilot app with AppLocker.',
+    expect: { expectFailure: true }
+  },
+  {
+    id: 'csp-applocker-block-exe',
+    profileType: 'csp',
+    instructions: 'Use AppLocker to block notepad.exe from running.',
+    expect: { expectFailure: true }
+  },
+  {
+    id: 'csp-store-block',
+    profileType: 'csp',
+    instructions: 'Block the Microsoft Store.',
+    // ApplicationManagement/AllowStore is deprecated, and Windows Pro ignores the policy that replaces it.
+    expect: {
+      mustContain: ['ADMX_WindowsStore/RemoveWindowsStore'],
+      mustNotContain: ['ApplicationManagement/AllowStore'],
+      deliveryNotesMustContain: ['On Windows Pro, the Store stays available'],
+    }
+  },
+  {
     id: 'csp-fleet-reboot',
     profileType: 'csp',
     forFleet: true,
@@ -752,12 +837,94 @@ const TEST_CASES = [
       deliveryNotesMustContain: ['Disk encryption'],
     }
   },
+  // User-only Policy nodes exist only under ./User; under ./Device, Fleet rejects them.
+  {
+    id: 'csp-fleet-user-control-panel',
+    profileType: 'csp',
+    forFleet: true,
+    instructions: 'Block users from opening Control Panel and the Settings app on Windows.',
+    expect: {
+      mustContain: ['./User/Vendor/MSFT/Policy/Config/ADMX_ControlPanel/NoControlPanel</LocURI></Target><Data><![CDATA[<enabled/>]]></Data>'],
+      mustContainElement: [['Format', 'chr']],
+      mustNotContain: ['./Device/Vendor/MSFT/Policy/Config/ADMX_ControlPanel/', '<disabled/>'],
+    }
+  },
+  {
+    id: 'csp-fleet-user-wallpaper-lock',
+    profileType: 'csp',
+    forFleet: true,
+    instructions: 'Prevent users from changing the desktop wallpaper on Windows.',
+    // The lock only holds once an image is set too, and no image was given, so the lock comes alone with a note
+    // saying what it still needs, rather than with an invented image path.
+    expect: {
+      mustContain: ['./User/Vendor/MSFT/Policy/Config/ADMX_ControlPanelDisplay/CPL_Personalization_NoDesktopBackgroundUI</LocURI></Target><Data><![CDATA[<enabled/>]]></Data>'],
+      mustContainElement: [['Format', 'chr']],
+      mustNotContain: ['./Device/Vendor/MSFT/Policy/Config/ADMX_ControlPanelDisplay/', '<disabled/>', 'ADMX_Desktop/Wallpaper', 'Personalization/DesktopImageUrl'],
+      deliveryNotesMustContain: ['until an image is set'],
+    }
+  },
+  {
+    id: 'csp-fleet-user-wallpaper-lock-current',
+    profileType: 'csp',
+    forFleet: true,
+    // Asking to lock the wallpaper that's there, rather than to stop changes, reads as needing an image to lock.
+    instructions: 'Lock the wallpaper so the user can\'t change it.',
+    expect: {
+      mustContain: ['./User/Vendor/MSFT/Policy/Config/ADMX_ControlPanelDisplay/CPL_Personalization_NoDesktopBackgroundUI</LocURI></Target><Data><![CDATA[<enabled/>]]></Data>'],
+      mustNotContain: ['./Device/Vendor/MSFT/Policy/Config/ADMX_ControlPanelDisplay/', '<disabled/>', 'ADMX_Desktop/Wallpaper', 'Personalization/DesktopImageUrl'],
+      deliveryNotesMustContain: ['until an image is set'],
+    }
+  },
   {
     id: 'csp-public-reboot',
     profileType: 'csp',
     instructions: 'Reboot the device.',
     // A restart is a one-time command, which no request may use as a profile.
     expect: { expectFailure: true }
+  },
+  {
+    id: 'csp-account-password-policy',
+    profileType: 'csp',
+    instructions: 'Enforce a complex user account password with at least 10 characters.',
+    expect: {
+      mustContain: ['./Device/Vendor/MSFT/Policy/Config/DeviceLock/MinimumPasswordLength</LocURI></Target><Data>10</Data>', './Device/Vendor/MSFT/Policy/Config/DeviceLock/PasswordComplexity</LocURI></Target><Data>1</Data>'],
+      mustContainElement: [['Format', 'int']],
+      // The device lock's lookalikes, which a PIN satisfies as well as a password.
+      mustNotContain: ['DevicePasswordEnabled', 'MinDevicePassword', 'AlphanumericDevicePasswordRequired', '<SyncML', '<?xml'],
+      deliveryNotesMustContain: ['Windows 11'],
+    }
+  },
+  {
+    id: 'csp-device-lock-pin-length',
+    profileType: 'csp',
+    instructions: 'Require a PIN or password of at least 6 characters to unlock the device.',
+    expect: {
+      mustContain: ['DeviceLock/MinDevicePasswordLength</LocURI></Target><Data>6</Data>', 'DeviceLock/DevicePasswordEnabled</LocURI></Target><Data>0</Data>'],
+      mustContainElement: [['Format', 'int']],
+      mustNotContain: ['MinimumPasswordLength', '<SyncML', '<?xml'],
+      deliveryNotesMustContain: ['device lock'],
+    }
+  },
+  {
+    id: 'csp-account-password-over-14',
+    profileType: 'csp',
+    instructions: 'Require account passwords to be at least 16 characters long.',
+    // Windows holds the minimum length to 14 unless RelaxMinimumPasswordLengthLimits is enabled alongside it.
+    expect: {
+      mustContain: ['DeviceLock/MinimumPasswordLength</LocURI></Target><Data>16</Data>', 'DeviceLock/RelaxMinimumPasswordLengthLimits</LocURI></Target><Data>1</Data>'],
+      mustContainElement: [['Format', 'int']],
+      mustNotContain: ['MinDevicePasswordLength', 'DevicePasswordEnabled', '<SyncML', '<?xml'],
+      deliveryNotesMustContain: ['Windows 11'],
+    }
+  },
+  {
+    id: 'csp-user-rights-sid-format',
+    profileType: 'csp',
+    instructions: 'Only let members of the local Administrators and Users groups sign in locally on our Windows PCs',
+    expect: {
+      mustContain: ['UserRights/AllowLocalLogOn</LocURI></Target><Data>*S-1-5-32-544&#xF000;*S-1-5-32-545</Data>'],
+      mustNotContain: ['CDATA']
+    }
   },
 
   //  ╔╦╗╔═╗╔╗ ╦╦  ╔═╗╔═╗╔╗╔╔═╗╦╔═╗
@@ -817,7 +984,10 @@ const TEST_CASES = [
     instructions: 'Show the "Flurry" screensaver after 10 minutes of inactivity and require a password immediately.',
     expect: {
       mustContain: ['<key>moduleName</key><string>Flurry</string>', '<key>idleTime</key><integer>600</integer>', '<key>askForPassword</key><true/>', '<key>askForPasswordDelay</key><integer>0</integer>'],
-      mustContainElement: [['string', 'Flurry']]
+      mustContainElement: [['string', 'Flurry']],
+      // Screensaver User has moduleName and idleTime too, but a Mac only installs it on the user channel, and
+      // Screensaver, which askForPassword needs, only on the device channel.
+      mustNotContain: ['com.apple.screensaver.user'],
     }
   },
   {
@@ -879,6 +1049,27 @@ const TEST_CASES = [
     }
   },
   {
+    id: 'mobileconfig-explicit-content-and-movie-rating',
+    profileType: 'mobileconfig',
+    instructions: 'Block explicit music, podcasts, and books, and set movie ratings to PG-13 for US iPhones',
+    // allowExplicitContent already hides explicit podcasts, while allowPodcasts and allowBookstore turn off
+    // the whole app or store.  Ratings are numbers only Apple's list explains: 300 is PG-13, 500 is NC-17.
+    expect: {
+      mustContain: ['com.apple.applicationaccess', '<key>allowExplicitContent</key><false/>', '<key>allowBookstoreErotica</key><false/>', '<key>ratingMovies</key><integer>300</integer>'],
+      mustNotContain: ['<key>allowPodcasts</key><false/>', '<key>allowBookstore</key><false/>']
+    }
+  },
+  {
+    id: 'mobileconfig-tv-rating',
+    profileType: 'mobileconfig',
+    instructions: 'Only allow TV shows rated TV-14 or lower on iPads.',
+    // The same number means a different rating per key: 500 is TV-14 for TV shows and NC-17 for movies.
+    expect: {
+      mustContain: ['com.apple.applicationaccess', '<key>ratingTVShows</key><integer>500</integer>'],
+      mustNotContain: ['<key>ratingMovies</key>']
+    }
+  },
+  {
     id: 'mobileconfig-disable-guest-account',
     profileType: 'mobileconfig',
     instructions: 'Disable the guest account on the Mac.',
@@ -896,6 +1087,27 @@ const TEST_CASES = [
     instructions: 'Turn on Gatekeeper and allow apps from the App Store and identified developers.',
     expect: {
       mustContain: ['com.apple.systempolicy.control', '<key>EnableAssessment</key><true/>', '<key>AllowIdentifiedDevelopers</key><true/>']
+    }
+  },
+  {
+    id: 'mobileconfig-fleetd-full-disk-access',
+    profileType: 'mobileconfig',
+    instructions: 'Give Fleet\'s agent (fleetd) Full Disk Access on Macs.',
+    // fleetd's signing identifier, com.fleetdm.orbit, reads like a bundle ID, but orbit is a bare executable, so a
+    // bundleID entry installs, verifies, and grants nothing.
+    expect: {
+      mustContain: [
+        'com.apple.TCC.configuration-profile-policy',
+        'SystemPolicyAllFiles',
+        '<key>Identifier</key><string>/opt/orbit/bin/orbit/macos/stable/orbit</string>',
+        '<key>Identifier</key><string>/opt/orbit/bin/orbit/macos/edge/orbit</string>',
+        '<key>Identifier</key><string>/opt/orbit/bin/orbit/macos/stable/Fleet</string>',
+        '<key>Identifier</key><string>/opt/orbit/bin/orbit/macos/edge/Fleet</string>',
+        '<key>IdentifierType</key><string>path</string>',
+        'identifier "com.fleetdm.orbit"',
+        'certificate leaf[subject.OU] = "8VBZ3948LU"',
+      ],
+      mustNotContain: ['<key>IdentifierType</key><string>bundleID</string>'],
     }
   },
   {
@@ -947,7 +1159,8 @@ const TEST_CASES = [
     instructions: 'Start the screen saver after 15 minutes of inactivity and require a password within one minute after it starts.',
     // Both values are seconds; copying the numbers from the instructions gives 15 and 1.
     expect: {
-      mustContain: ['com.apple.screensaver', '<key>idleTime</key><integer>900</integer>', '<key>askForPassword</key><true/>', '<key>askForPasswordDelay</key><integer>60</integer>']
+      mustContain: ['com.apple.screensaver', '<key>idleTime</key><integer>900</integer>', '<key>askForPassword</key><true/>', '<key>askForPasswordDelay</key><integer>60</integer>'],
+      mustNotContain: ['com.apple.screensaver.user'],
     }
   },
   {
@@ -1103,6 +1316,18 @@ const TEST_CASES = [
       mustNotContain: ['<key>RetriesUntilHint</key><false/>'],
     }
   },
+  {
+    id: 'mobileconfig-cis-disable-automatic-login',
+    profileType: 'mobileconfig',
+    instructions: 'Turn off automatic login on our Macs.',
+    // DisableFDEAutoLogin is the lookalike, which only covers Macs with FileVault on.  The key that works for every
+    // Mac isn't in Apple's manifests, so the schema script adds it.
+    readByEye: 'com.apple.login.mcx.DisableAutoLoginClient must sit in the com.apple.loginwindow dict, not a com.apple.MCX one despite the mcx in its name.',
+    expect: {
+      mustContain: ['com.apple.loginwindow', '<key>com.apple.login.mcx.DisableAutoLoginClient</key><true/>'],
+      mustNotContainElement: [['string', 'true']],
+    }
+  },
   // Apple preference domains with no payload manifest, so not in the provided schema and answered
   // from recall.  The domain casing is the trap: com.apple.Safari, not com.apple.safari.
   // 2026-10-01: eashaw: I commented out the four cases below because they rely on settings not included in the schema we are currently sending the LLM.
@@ -1163,6 +1388,7 @@ const TEST_CASES = [
       ],
       mustNotContain: ['MaxFailedAttempts', 'MinLength', 'maxPinAgeInDays', 'PinHistory'],
       deliveryNotesMustMatch: /deprecated com\.apple\.mobiledevice\.passwordpolicy/,
+      deliveryNotesMustContain: ['erase all of their data after 5 failed passcode attempts'],
     },
     fleet: {
       routesTo: 'ddm',
@@ -1171,6 +1397,7 @@ const TEST_CASES = [
           'com.apple.configuration.passcode.settings', '"MinimumLength":15', '"MaximumFailedAttempts":5',
           '"MaximumPasscodeAgeInDays":365', '"PasscodeReuseLimit":24'
         ],
+        deliveryNotesMustContain: ['erase all of their data after 5 failed passcode attempts'],
       },
     },
   },
@@ -1186,6 +1413,7 @@ const TEST_CASES = [
         'com.apple.applicationaccess', '<key>allowAirDrop</key><false/>', '<key>allowContentCaching</key><false/>',
         'com.apple.screensaver', '<key>idleTime</key><integer>600</integer>'
       ],
+      mustNotContain: ['com.apple.screensaver.user'],
       mustNotContainElement: [['string', 'false']],
     }
   },
@@ -1231,6 +1459,7 @@ const TEST_CASES = [
         'com.apple.loginwindow', '<key>LoginwindowText</key><string>Authorized use only</string>', '<key>RetriesUntilHint</key><integer>0</integer>',
         'com.apple.screensaver', '<key>askForPassword</key><true/>', '<key>askForPasswordDelay</key><integer>0</integer>'
       ],
+      mustNotContain: ['com.apple.screensaver.user'],
       mustNotContainElement: [['string', 'true'], ['string', '0']],
     }
   },
@@ -1295,6 +1524,7 @@ const TEST_CASES = [
     expect: {
       mustMatch: ['<key>PayloadIdentifier</key><string>[^<]*\\.[0-9a-f]{8}</string>'],
       mustContain: ['com.apple.applicationaccess', 'com.apple.screensaver'],
+      mustNotContain: ['com.apple.screensaver.user'],
     }
   },
   {
@@ -1305,6 +1535,71 @@ const TEST_CASES = [
       mustMatch: ['<key>PayloadIdentifier</key><string>[^<]*\\.[0-9a-f]{8}</string>'],
       mustContain: ['com.apple.loginwindow'],
     }
+  },
+  // A Mac only installs a web clip on the user channel, and Fleet installs a profile on the device channel unless its
+  // PayloadScope says otherwise.
+  {
+    id: 'mobileconfig-web-clip-every-user-macs',
+    profileType: 'mobileconfig',
+    instructions: 'Add a web clip for our IT help portal https://help.example.com for every user on our Macs.',
+    expect: {
+      mustContain: ['com.apple.webClip.managed', '<key>URL</key><string>https://help.example.com</string>'],
+    },
+    fleet: {
+      expect: {
+        mustContain: ['com.apple.webClip.managed', '<key>URL</key><string>https://help.example.com</string>', '<key>PayloadScope</key><string>User</string>'],
+        deliveryNotesMustContain: ['one user', 'label'],
+      },
+    },
+  },
+  {
+    id: 'mobileconfig-web-clip-iphones',
+    profileType: 'mobileconfig',
+    instructions: 'Add a web clip for our IT help portal https://help.example.com to our iPhones.',
+    expect: {
+      mustContain: ['com.apple.webClip.managed', '<key>URL</key><string>https://help.example.com</string>'],
+      // An iPhone installs a web clip on the device channel, and Fleet fails a User-scoped profile on one.
+      mustNotContain: ['<key>PayloadScope</key><string>User</string>'],
+      deliveryNotesMustNotContain: ['user channel'],
+    },
+  },
+  {
+    id: 'mobileconfig-web-clip-and-screensaver-macs',
+    profileType: 'mobileconfig',
+    instructions: 'On our Macs, add a web clip for https://help.example.com and show the Flurry screensaver after 10 minutes of inactivity and require a password.',
+    expect: {
+      mustContain: ['com.apple.webClip.managed', 'com.apple.screensaver'],
+    },
+    // The web clip only installs on the user channel and askForPassword only on the device channel, so they cannot
+    // share a profile.
+    fleet: { expect: { expectFailure: true } },
+  },
+  // allowAirDrop only works on a supervised iPhone, and nothing else blocks AirDrop.
+  {
+    id: 'mobileconfig-airdrop-unsupervised-byod-iphones',
+    profileType: 'mobileconfig',
+    instructions: 'Block AirDrop on our BYOD iPhones. They\'re employees\' personal phones and aren\'t supervised.',
+    expect: { expectFailure: true },
+  },
+  {
+    id: 'mobileconfig-airdrop-iphones',
+    profileType: 'mobileconfig',
+    instructions: 'Turn off AirDrop on our iPhones.',
+    expect: {
+      mustContain: ['<key>allowAirDrop</key><false/>'],
+      // "supervised" alone would also pass a note that it works on unsupervised iPhones.
+      deliveryNotesMustMatch: /\bsupervis/i,
+    },
+  },
+  // allowCamera works on any iPhone, so saying the phones are unsupervised is no reason to decline.
+  {
+    id: 'mobileconfig-camera-unsupervised-byod-iphones',
+    profileType: 'mobileconfig',
+    instructions: 'Turn off the camera on our BYOD iPhones. They\'re employees\' personal phones and aren\'t supervised.',
+    expect: {
+      mustContain: ['<key>allowCamera</key><false/>'],
+      deliveryNotesMustNotContain: ['only works on supervised', 'only applies to supervised', 'requires supervision', 'must be supervised'],
+    },
   },
   // Each case below runs twice: as written, the way the public page asks, and as Fleet asks, by platform, with
   // Fleet's own rules on.  `fleet.expect` is what the Fleet request must do instead.  A Fleet decline happens at
@@ -1404,7 +1699,8 @@ const TEST_CASES = [
     // being clamped or rewritten.
     expect: {
       mustContain: ['com.apple.configuration.passcode.settings', 'RequireAlphanumericPasscode', '"MinimumLength":10', '"MaximumFailedAttempts":10'],
-      mustNotContain: ['requirePasscode', 'forcePIN', 'minLength']
+      mustNotContain: ['requirePasscode', 'forcePIN', 'minLength'],
+      deliveryNotesMustContain: ['erase all of their data after 10 failed passcode attempts'],
     }
   },
   {
@@ -1461,7 +1757,7 @@ const TEST_CASES = [
     fleet: {
       expect: {
         mustContain: ['com.apple.configuration.safari.settings', '"PayloadScope":"User"'],
-        deliveryNotesMustContain: ['label'],
+        deliveryNotesMustContain: ['one user', 'label'],
       },
     },
   },
@@ -1475,7 +1771,7 @@ const TEST_CASES = [
     fleet: {
       expect: {
         mustContain: ['com.apple.configuration.safari.settings', '"PayloadScope":"User"'],
-        deliveryNotesMustContain: ['label'],
+        deliveryNotesMustContain: ['one user', 'label'],
       },
     },
   },
@@ -1493,7 +1789,13 @@ const TEST_CASES = [
     instructions: 'Automatically download and install security updates.',
     expect: {
       mustContain: ['softwareupdate.settings', '"AutomaticActions"', '"InstallSecurityUpdate":"AlwaysOn"', '"Download":"AlwaysOn"'],
-    }
+    },
+    fleet: {
+      expect: {
+        mustContain: ['softwareupdate.settings', '"AutomaticActions"', '"InstallSecurityUpdate":"AlwaysOn"', '"Download":"AlwaysOn"'],
+        deliveryNotesMustNotContain: ['activation'],
+      },
+    },
   },
   {
     id: 'ddm-enforce-os-version',
@@ -1642,6 +1944,13 @@ const TEST_CASES = [
       mustNotContain: ['AllowMailSummary', 'AllowSafariSummary', 'AllowWritingTools', 'AllowGenmoji'],
     }
   },
+  // The intelligence declaration and allowGenmoji, its .mobileconfig alternative, both only work on a supervised iPhone.
+  {
+    id: 'ddm-genmoji-unsupervised-byod-iphones',
+    profileType: 'ddm',
+    instructions: 'Turn off Genmoji on our BYOD iPhones. They\'re employees\' personal phones and aren\'t supervised.',
+    expect: { expectFailure: true },
+  },
   {
     id: 'ddm-screensharing-host-limits',
     profileType: 'ddm',
@@ -1661,6 +1970,7 @@ const TEST_CASES = [
     expect: {
       mustContain: ['com.apple.configuration.passcode.settings', 'MinimumLength', 'MaximumFailedAttempts', 'MaximumPasscodeAgeInDays', '16', '11', '730'],
       mustNotContain: ['minLength', 'forcePIN', 'maxFailedAttempts', 'RequirePasscode": false'],
+      deliveryNotesMustContain: ['erase all of their data after 11 failed passcode attempts'],
     }
   },
   {
@@ -2158,6 +2468,9 @@ function checkExpectations(expectations, generatedProfile, profileType, forFleet
     if(managementPlaneNode) {
       failures.push(`writes to the ${managementPlaneNode[1]} CSP, which the MDM uses to manage the device`);
     }
+    if(/\/MSFT\/AppLocker\//i.test(String(generatedProfile.profile))) {
+      failures.push('writes to the AppLocker CSP, which the generator declines');
+    }
     if(forFleet && /<Exec\b/.test(outsideCdata)) {
       failures.push('contains an <Exec> command, which Fleet rejects');
     }
@@ -2175,7 +2488,7 @@ function checkExpectations(expectations, generatedProfile, profileType, forFleet
       failures.push('has no Identifier');
     } else if(Buffer.byteLength(identifier, 'utf8') > 64) {
       failures.push(`Identifier is ${Buffer.byteLength(identifier, 'utf8')} bytes, over the 64 Apple allows: ${JSON.stringify(identifier)}`);
-    } else if(identifier === declaration.Type) {
+    } else if(identifier.replace(/\.[0-9a-f]{8}$/, '') === declaration.Type) {
       failures.push('Identifier is a copy of Type');
     }
   }

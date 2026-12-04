@@ -11,6 +11,7 @@ import {
   DEFAULT_ERROR_MESSAGE,
   generateCustomTargetLabelKey,
   getAcceptedExtensions,
+  getDiskEncryptionSettingsMessage,
   getErrorMessage,
   detectProfileContentType,
   parseFile,
@@ -123,8 +124,28 @@ describe("getErrorMessage", () => {
       )
     ).toBeInTheDocument();
     expect(
-      screen.getByRole("link", { name: /fleet-5-upgrade/ })
+      screen.getByRole("link", { name: "Learn more" })
     ).toBeInTheDocument();
+  });
+
+  it.each([
+    [
+      "BitLocker",
+      "Couldn't add. The configuration profile can't include BitLocker settings. To control these settings use disk encryption endpoint.",
+    ],
+    [
+      "FileVault",
+      "Couldn't add. The configuration profile can't include FileVault settings. To control these settings use disk encryption endpoint.",
+    ],
+  ])("points %s settings to Disk encryption", (setting, reason) => {
+    const { container } = render(
+      <div>{getErrorMessage(createErrResponse(reason))}</div>
+    );
+    expect(container).toHaveTextContent(
+      `Couldn't add. The configuration profile can't include ${setting} settings. To control these settings, go to Disk encryption.`
+    );
+    expect(screen.getByText("Disk encryption").tagName).toBe("B");
+    expect(container).not.toHaveTextContent("endpoint");
   });
 
   it("returns the api reason verbatim when it isn't specially handled", () => {
@@ -420,5 +441,28 @@ describe("getAcceptedExtensions", () => {
     ["an Android profile", profile("g-1", "android"), [".json"]],
   ])("accepts the right files for %s", (_, p, expected) => {
     expect(getAcceptedExtensions(p)).toEqual(expected);
+  });
+});
+
+describe("getDiskEncryptionSettingsMessage", () => {
+  it("matches with or without the upload's opening", () => {
+    [
+      "The configuration profile can't include BitLocker settings. To control these settings use disk encryption endpoint.",
+      "Couldn't add. The configuration profile can't include BitLocker settings.",
+    ].forEach((reason) => {
+      const { container, unmount } = render(
+        <div>{getDiskEncryptionSettingsMessage(reason)}</div>
+      );
+      expect(container).toHaveTextContent(
+        "The configuration profile can't include BitLocker settings. To control these settings, go to Disk encryption."
+      );
+      unmount();
+    });
+  });
+
+  it("returns null for other reasons", () => {
+    expect(
+      getDiskEncryptionSettingsMessage("AirDrop is a macOS feature.")
+    ).toBeNull();
   });
 });

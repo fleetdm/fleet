@@ -1,10 +1,18 @@
 package httpsig
 
 import (
+	"bytes"
 	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
 	"crypto/tls"
+	"crypto/x509"
+	"crypto/x509/pkix"
+	"encoding/pem"
 	"errors"
 	"fmt"
+	"math/big"
 	"net"
 	"net/http"
 	"net/http/httputil"
@@ -65,6 +73,10 @@ type Proxy struct {
 	// ParsedURL is the localhost URL the proxy is listening too.
 	ParsedURL       *url.URL
 	CertificatePath string
+	// ClientCertificatePath and ClientKeyPath are the credentials osquery must present to the proxy. Without them, any local
+	// user could have requests signed with the host identity key.
+	ClientCertificatePath string
+	ClientKeyPath         string
 
 	listener net.Listener
 	server   *http.Server
@@ -92,9 +104,25 @@ func NewProxy(
 	if err != nil {
 		return nil, fmt.Errorf("load keypair: %w", err)
 	}
+	clientCertPath := filepath.Join(proxyDirectory, "proxy-client.crt")
+	clientKeyPath := filepath.Join(proxyDirectory, "proxy-client.key")
+	clientCert, err := writeClientCredentials(clientCertPath, clientKeyPath)
+	if err != nil {
+		return nil, fmt.Errorf("write client credentials: %w", err)
+	}
 	cfg := &tls.Config{
 		Certificates: []tls.Certificate{cert},
 		MinVersion:   tls.VersionTLS13, // TLS 1.3 has a faster handshake than 1.2
+		// Pin the exact certificate instead of chain-verifying it, so validity dates never matter: a clock corrected backward
+		// after startup would otherwise make the certificate "not yet valid" and lock osquery out until orbit restarts.
+		// VerifyConnection, unlike VerifyPeerCertificate, also runs on resumed sessions.
+		ClientAuth: tls.RequireAnyClientCert,
+		VerifyConnection: func(cs tls.ConnectionState) error {
+			if len(cs.PeerCertificates) == 0 || !bytes.Equal(cs.PeerCertificates[0].Raw, clientCert.Raw) {
+				return errors.New("unexpected client certificate")
+			}
+			return nil
+		},
 	}
 
 	// Assign any available port
@@ -122,8 +150,10 @@ func NewProxy(
 			Scheme: "https",
 			Host:   fmt.Sprintf("127.0.0.1:%d", addr.Port),
 		},
-		CertificatePath: certPath,
-		listener:        listener,
+		CertificatePath:       certPath,
+		ClientCertificatePath: clientCertPath,
+		ClientKeyPath:         clientKeyPath,
+		listener:              listener,
 		server: &http.Server{
 			Handler:           handler,
 			ReadHeaderTimeout: 5 * time.Minute,
@@ -131,6 +161,55 @@ func NewProxy(
 	}
 
 	return proxy, nil
+}
+
+// timeNow is overridden in tests.
+var timeNow = time.Now
+
+// writeClientCredentials generates a new self-signed client certificate on every start, so a copy leaked from a previous
+// run stops working once orbit restarts. The key is written readable only by its owner (root).
+func writeClientCredentials(certPath, keyPath string) (*x509.Certificate, error) {
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		return nil, fmt.Errorf("generate key: %w", err)
+	}
+	serial, err := rand.Int(rand.Reader, new(big.Int).Lsh(big.NewInt(1), 128))
+	if err != nil {
+		return nil, fmt.Errorf("generate serial number: %w", err)
+	}
+	now := timeNow()
+	template := &x509.Certificate{
+		SerialNumber: serial,
+		Subject:      pkix.Name{CommonName: "httpsig-proxy-client"},
+		NotBefore:    now.Add(-time.Hour),
+		NotAfter:     now.AddDate(10, 0, 0),
+		KeyUsage:     x509.KeyUsageDigitalSignature,
+		ExtKeyUsage:  []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth},
+	}
+	der, err := x509.CreateCertificate(rand.Reader, template, template, &key.PublicKey, key)
+	if err != nil {
+		return nil, fmt.Errorf("create certificate: %w", err)
+	}
+	cert, err := x509.ParseCertificate(der)
+	if err != nil {
+		return nil, fmt.Errorf("parse certificate: %w", err)
+	}
+	keyDER, err := x509.MarshalPKCS8PrivateKey(key)
+	if err != nil {
+		return nil, fmt.Errorf("marshal key: %w", err)
+	}
+
+	// Remove first because os.WriteFile keeps the mode of an existing file.
+	if err := os.Remove(keyPath); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return nil, fmt.Errorf("remove old key: %w", err)
+	}
+	if err := os.WriteFile(keyPath, pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: keyDER}), constant.DefaultFileMode); err != nil {
+		return nil, fmt.Errorf("write key: %w", err)
+	}
+	if err := os.WriteFile(certPath, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}), os.FileMode(0o644)); err != nil {
+		return nil, fmt.Errorf("write certificate: %w", err)
+	}
+	return cert, nil
 }
 
 // Serve will begin running the proxy.

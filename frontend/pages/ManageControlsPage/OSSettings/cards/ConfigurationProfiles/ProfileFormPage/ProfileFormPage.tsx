@@ -6,7 +6,7 @@ import BackButton from "components/BackButton";
 import DataError from "components/DataError";
 import InfoBanner from "components/InfoBanner";
 import MainContent from "components/MainContent";
-import Spinner from "components/Spinner";
+import PageLoadingSpinner from "components/PageLoadingSpinner";
 import { AppContext } from "context/app";
 import useGitOpsMode from "hooks/useGitOpsMode";
 import useTeamIdParam from "hooks/useTeamIdParam";
@@ -165,7 +165,7 @@ const ProfileFormPage = ({
 
   const renderContent = () => {
     if (shouldLeaveAddPage) {
-      return <Spinner />;
+      return <PageLoadingSpinner />;
     }
     if (!canEditProfiles) {
       return (
@@ -173,7 +173,7 @@ const ProfileFormPage = ({
       );
     }
     if (teamId === undefined) {
-      return <Spinner />;
+      return <PageLoadingSpinner />;
     }
     if (isWrongFleet && !canManageProfileFleet) {
       return (
@@ -184,7 +184,7 @@ const ProfileFormPage = ({
       profileUUID &&
       (isLoadingProfile || isLoadingContents || isWrongFleet)
     ) {
-      return <Spinner />;
+      return <PageLoadingSpinner />;
     }
     if (profileUUID && (isErrorProfile || isErrorContents || !profile)) {
       return <DataError description="Couldn't load the profile." />;

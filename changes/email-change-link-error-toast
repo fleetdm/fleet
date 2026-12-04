@@ -1,0 +1,1 @@
+- Updated the email change confirmation page to open My account with an error message when the link has expired or is no longer valid, instead of redirecting to the dashboard without explanation.

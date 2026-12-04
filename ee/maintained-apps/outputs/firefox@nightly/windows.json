@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "163.2611.2909.0",
+      "version": "164.2612.319.0",
       "queries": {
         "exists": "SELECT 1 FROM programs WHERE name = 'Firefox Nightly' AND publisher = 'Mozilla Corporation';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'Firefox Nightly' AND publisher = 'Mozilla Corporation' AND version_compare(version, '163.2611.2909.0') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'Firefox Nightly' AND publisher = 'Mozilla Corporation' AND version_compare(version, '164.2612.319.0') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'firefox.exe');"
       },
-      "installer_url": "https://ftp.mozilla.org/pub/firefox/nightly/2026/11/2026-11-29-09-19-50-mozilla-central/firefox-163.0a1.multi.win64.installer.msix",
+      "installer_url": "https://ftp.mozilla.org/pub/firefox/nightly/2026/12/2026-12-03-19-07-30-mozilla-central/firefox-164.0a1.multi.win64.installer.msix",
       "install_script_ref": "55154fb6",
       "uninstall_script_ref": "f0d0fed1",
-      "sha256": "dab0b272bbfd745dc76d71be86903281250c2373d93f47dcbe3cd5a058c64550",
+      "sha256": "4f18bd3726cdbcf7abad19c2f7055602217d29ef6acad79c01448deeab41f559",
       "default_categories": [
         "Browsers"
       ]
