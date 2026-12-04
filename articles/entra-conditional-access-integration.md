@@ -183,6 +183,62 @@ As an example, you can create a policy to "block access to Office 365 on macOS d
 
 Make sure to assign the "Fleet conditional access" group to the Entra policy.
 
+## Supported Windows hosts
+
+By default, Fleet only reports a Windows host to Entra if it can confirm the host's Entra device ID. This stops end users from reporting compliance for another device. [Learn more](#stopped-reporting-a-device-id).
+
+Supported by default:
+
+- Hosts enrolled with [automatic enrollment](https://fleetdm.com/guides/windows-mdm-setup#automatic-enrollment) or [Windows Autopilot](https://fleetdm.com/guides/windows-mdm-setup#windows-autopilot).
+- Hosts where the end user turned on MDM by signing in to **Settings > Accounts > Access work or school**.
+- Hosts joined or hybrid joined to Entra.
+
+Supported only if you set [`microsoft_compliance_partner.windows_trusted_device_id_only`](https://fleetdm.com/docs/configuration/fleet-server-configuration#microsoft-compliance-partner-windows-trusted-device-id-only) to `false`:
+
+- Hosts enrolled by installing fleetd ([manual enrollment](https://fleetdm.com/guides/windows-mdm-setup#manual-enrollment)) that aren't joined to Entra, including hosts set up with a provisioning package or an OEM zero-touch service.
+
+With the option on, Entra policies that require a compliant device block these hosts. Join them to Entra to support them. With the option off, an end user on these hosts can make Fleet report their status under another device's Entra ID.
+
+To find hosts that won't work by default, add this [policy](https://fleetdm.com/securing/what-are-fleet-policies). Hosts that fail it are only supported with the option off.
+
+```sql
+SELECT 1 WHERE EXISTS (
+  SELECT 1 FROM registry
+  WHERE key LIKE 'HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Control\CloudDomainJoin\JoinInfo\%'
+) OR EXISTS (
+  SELECT 1 FROM registry
+  WHERE key LIKE 'HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Enrollments\%'
+  GROUP BY key
+  HAVING MAX(name = 'ProviderID' AND data = 'Fleet') = 1
+    AND MAX(name = 'AADResourceID' AND data != '') = 1
+);
+```
+
+Some supported hosts still aren't reported. [Learn why](#supported-host-not-reported).
+
+## Troubleshooting
+
+### Supported host not reported
+
+A host where the end user turned on MDM in **Access work or school** isn't reported if:
+
+- **It turned on MDM before Fleet 4.94.0.**
+- **Your Entra app doesn't send the `deviceid` claim.** This can happen if you connected Fleet to Entra before 4.94.0. Fleet logs `Entra access token has no deviceid claim` when the host turns on MDM. To add the claim, follow step 20 in [Connect Fleet to Microsoft Entra ID](https://fleetdm.com/guides/windows-mdm-setup#step-2-connect-fleet-to-microsoft-entra-id).
+- **The end user reconnected their work account after MDM was turned on.** Entra issued a new device ID.
+
+To fix it, turn MDM off and on again.
+
+### Stopped reporting a device ID
+
+Fleet stops reporting a device ID if the host loses its trusted certificate for it or reports a different one. Fleet then adds a **Fleet stopped reporting Microsoft Entra device ID** activity to the host and logs a warning.
+
+Entra keeps the last status Fleet reported for that device, which might be compliant. To block it:
+
+1. In Entra, go to **Devices > All devices** and search for the device ID from the activity.
+2. If the device isn't this host, or is this host's old device from before it rejoined Entra, select it and select **Disable**.
+
+If the host now reports a new device ID, it keeps access through the new one. If the host has no trusted certificate and the device is this host, see [Supported Windows hosts](#supported-windows-hosts) and [Supported host not reported](#supported-host-not-reported).
+
 ## Disable
 
 If you want to unblock all end users, you can disable conditional access by heading to Entra and turning off the ["Conditional Access" Entra policies](#step-6-add-entra-policies).
@@ -205,6 +261,8 @@ On that scenario, after hitting "Continue" the user will be redirected to https:
 
 Users enroll their hosts to Entra via the [Settings > Access work or school workflow](
 https://support.microsoft.com/en-us/account-billing/join-your-work-device-to-your-work-or-school-network-ef4d6adb-5095-4e51-829e-5457430f3973).
+
+Some Windows hosts aren't supported by default. [Learn more](#supported-windows-hosts).
 
 ### Access blocked experience
 

@@ -4218,6 +4218,20 @@ This configuration allows Fleet to correctly parse the serial number regardless 
     cert_serial_format: decimal
   ```
 
+### microsoft_compliance_partner_windows_trusted_device_id_only
+
+When `true`, Fleet only reports a Windows host to Microsoft Entra if it can confirm the host's Entra device ID. Set to `false` to also report hosts it can't confirm. [Learn more](https://fleetdm.com/guides/entra-conditional-access-integration#supported-windows-hosts).
+
+> Upgrading from before Fleet 5.1: earlier versions reported all hosts. After upgrading, Fleet stops reporting hosts it can't confirm at their next refetch (within an hour by default) and adds a `stopped_reporting_microsoft_entra_device_id` activity. Entra keeps their last status: compliant hosts keep access even if they later fail a policy, and non-compliant hosts stay blocked even after they're fixed. To avoid this, set this option to `false` before upgrading.
+
+- Default value: `true`
+- Environment variable: `FLEET_MICROSOFT_COMPLIANCE_PARTNER_WINDOWS_TRUSTED_DEVICE_ID_ONLY`
+- Config file format:
+  ```yaml
+  microsoft_compliance_partner:
+    windows_trusted_device_id_only: false
+  ```
+
 ## Partnerships
 
 ### partnerships_enable_secureframe
