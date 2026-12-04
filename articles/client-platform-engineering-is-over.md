@@ -61,7 +61,7 @@ This is already how good device management works. In Fleet, a policy that checks
 
 Each of those connections is a design decision. Which policies should gate access, and which should only notify? What's the remediation path when a user gets blocked at 8am before a customer call? Does your security team's detection logic agree with your compliance policies, or are they checking for different things? Nobody answers those by writing a better YAML file. You answer them by understanding how devices, identity, and security fit together, and designing for it.
 
-I don't think the outlook is gentle for teams that only know how to engineer device configuration. That's the part of the job AI already does well, and it's getting better every month. Those teams won't end up taking requirements from the people who understand the whole system. They'll be replaced by AI.
+I don't think the outlook is great for teams that only know how to engineer device configuration. That's the part of the job AI already does well, and it's getting better every month. Those teams won't end up taking requirements from the people who understand the whole system. They'll be replaced by AI.
 
 ## What AI-native device management looks like
 
