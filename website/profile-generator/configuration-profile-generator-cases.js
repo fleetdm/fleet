@@ -863,6 +863,15 @@ const TEST_CASES = [
       deliveryNotesMustContain: ['Windows 11'],
     }
   },
+  {
+    id: 'csp-user-rights-sid-format',
+    profileType: 'csp',
+    instructions: 'Only let members of the local Administrators and Users groups sign in locally on our Windows PCs',
+    expect: {
+      mustContain: ['UserRights/AllowLocalLogOn</LocURI></Target><Data>*S-1-5-32-544&#xF000;*S-1-5-32-545</Data>'],
+      mustNotContain: ['CDATA']
+    }
+  },
 
   //  ╔╦╗╔═╗╔╗ ╦╦  ╔═╗╔═╗╔╗╔╔═╗╦╔═╗
   //  ║║║║ ║╠╩╗║║  ║╣ ║  ║║║╠╣ ║║ ╦

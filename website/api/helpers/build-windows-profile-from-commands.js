@@ -246,7 +246,8 @@ function dataFor(value, format) {
   }
   // A model used to writing SyncML sometimes wraps a fragment in CDATA itself, and wrapping it again would break it.
   let text = String(value).replace(/^\s*<!\[CDATA\[([\s\S]*)\]\]>\s*$/, '$1');
-  if(/[<&]/.test(text)) {
+  // &#xF000; is left bare so Windows reads it as the list separator, which CDATA would keep as eight literal characters.
+  if(/<|&(?!#xF000;)/i.test(text)) {
     return `<![CDATA[${text.replace(/\]\]>/g, ']]]]><![CDATA[>')}]]>`;
   }
   // ]]> is the one sequence text outside a CDATA section may not contain.
