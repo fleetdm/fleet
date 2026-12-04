@@ -12,7 +12,7 @@ import TooltipTruncatedText from "components/TooltipTruncatedText";
 import TooltipWrapper from "components/TooltipWrapper";
 import TooltipWrapperArchLinuxRolling from "components/TooltipWrapperArchLinuxRolling";
 import { IHostCustomVital } from "interfaces/custom_host_vitals";
-import { IHostMdmData, IMunkiData } from "interfaces/host";
+import { IGeoLocation, IHostMdmData, IMunkiData } from "interfaces/host";
 import {
   isPersonalEnrollment,
   wasBYODEnrolled,
@@ -59,9 +59,8 @@ export interface IHostVitalsSources {
   /** The deadline for osUpdateMinimumVersion, following the same states. */
   osUpdateDeadline?: string | null;
   /**
-   * Opens the Location modal. Presence of this handler also makes the
-   * Location row interactive — omit it for read-only contexts (e.g., the
-   * My device page) so the row renders as plain text instead of a link.
+   * Opens the Location modal, which only ADE iPhones and iPads use. Omit it
+   * for read-only contexts (e.g., the My device page) to hide their row.
    */
   toggleLocationModal?: () => void;
   /**
@@ -162,6 +161,13 @@ const getHostDiskEncryptionTooltipMessage = (
     diskEncryptionEnabled ? "enabled" : "disabled"
   ];
 };
+
+/** GeoIP locations are approximate, so this searches for the city rather than
+ * pinning the coordinates. */
+const getApproximateLocationMapsUrl = (geolocation: IGeoLocation) =>
+  `https://www.google.com/maps?q=${encodeURIComponent(
+    [geolocation.city_name, geolocation.country_iso].filter(Boolean).join(" ")
+  )}`;
 
 /** Builds the pre-existing host vitals as an unsorted list, so callers can
  * filter (the card, for iOS/iPadOS) or extend (the "View all" modal, which
@@ -471,25 +477,53 @@ export const buildHostVitals = ({
     });
   }
 
-  // Location
+  // Location. ADE iPhones and iPads locate through Lost Mode, which the modal
+  // walks through. Every other host's location is an approximate GeoIP one,
+  // linked straight to a Google Maps search for the city.
   const geolocation = vitalsData.geolocation;
+  // normalizeEmptyValues turns a null geolocation into the empty-cell string.
+  const hasGeolocation = !!geolocation && typeof geolocation === "object";
+  // The server decides ADE by DEP assignment, which enrollment_status doesn't
+  // always reflect, and sends Lost Mode coordinates with no city or country.
+  const hasLostModeLocation =
+    isIosOrIpadosHost && hasGeolocation && !getCityCountryLocation(geolocation);
   const isAdeIDevice =
-    isIosOrIpadosHost && mdm?.enrollment_status === "On (automatic)";
+    (isIosOrIpadosHost && mdm?.enrollment_status === "On (automatic)") ||
+    hasLostModeLocation;
 
-  if (!isAppleTVHost && (isAdeIDevice ? toggleLocationModal : geolocation)) {
-    const label = isAdeIDevice
-      ? "Show location"
-      : getCityCountryLocation(geolocation);
-    const truncatedLabel = (
-      <TooltipTruncatedText value={label} fixedPositionStrategy />
-    );
-    const locationValue = toggleLocationModal ? (
-      <Button variant="link" onClick={toggleLocationModal}>
-        {truncatedLabel}
-      </Button>
+  let locationValue: React.ReactNode = null;
+  if (isAdeIDevice) {
+    if (toggleLocationModal) {
+      locationValue = (
+        <Button variant="link" onClick={toggleLocationModal}>
+          <TooltipTruncatedText value="Show location" fixedPositionStrategy />
+        </Button>
+      );
+    }
+  } else if (!isAppleTVHost && hasGeolocation) {
+    const label = getCityCountryLocation(geolocation);
+    // CustomLink takes plain text, so the link is built here to keep long
+    // locations truncated.
+    locationValue = label ? (
+      <a
+        className="custom-link"
+        href={getApproximateLocationMapsUrl(geolocation)}
+        target="_blank"
+        rel="noopener noreferrer"
+      >
+        <TooltipTruncatedText value={label} fixedPositionStrategy />
+        <Icon
+          name="external-link"
+          size="medium"
+          className="custom-link__external-icon"
+          color="ui-fleet-black-75"
+        />
+      </a>
     ) : (
-      truncatedLabel
+      DEFAULT_EMPTY_CELL_VALUE
     );
+  }
+  if (locationValue) {
     vitals.push({
       sortKey: "Location",
       element: (
@@ -683,8 +717,16 @@ export const buildHostVitals = ({
     });
   }
 
-  // IP addresses
-  if (!isMdmOnlyAppleHost && !isAndroidHost) {
+  // IP addresses. Android hosts have them only once the Fleet Android agent
+  // reports, so the rows are left out until then.
+  const isDesktopHost = !isMdmOnlyAppleHost && !isAndroidHost;
+  // The card gets normalizeEmptyValues output, so an empty IP arrives as the
+  // empty-cell string.
+  const hasIp = (ip?: string) => !!ip && ip !== DEFAULT_EMPTY_CELL_VALUE;
+  const hasAndroidAgentIps =
+    isAndroidHost &&
+    (hasIp(vitalsData.primary_ip) || hasIp(vitalsData.public_ip));
+  if (isDesktopHost || hasAndroidAgentIps) {
     vitals.push({
       sortKey: "Private IP address",
       element: (
@@ -709,6 +751,8 @@ export const buildHostVitals = ({
         />
       ),
     });
+  }
+  if (isDesktopHost) {
     vitals.push({
       sortKey: "MAC address",
       element: (
