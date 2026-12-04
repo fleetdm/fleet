@@ -1826,6 +1826,31 @@ func TestInstallScriptBinaryArtifactByteIdenticalForRealCasks(t *testing.T) {
 	require.Contains(t, script, `/bin/ln -h -f -s -- "$APPDIR/Surge.app/Contents/Applications/Surge Dashboard.app" "$APPDIR/Surge Dashboard.app"`)
 }
 
+func TestUninstallScriptBinaryArtifactAppDirTargetExpands(t *testing.T) {
+	cask := &brewCask{
+		Artifacts: []*brewArtifact{
+			{Binary: []optjson.StringOr[*brewBinaryTarget]{
+				{String: "$APPDIR/Zed.app/Contents/MacOS/cli"},
+				{IsOther: true, Other: &brewBinaryTarget{Target: "zed"}},
+			}},
+			{Binary: []optjson.StringOr[*brewBinaryTarget]{
+				{String: "$APPDIR/Surge.app/Contents/Applications/Surge Dashboard.app"},
+				{IsOther: true, Other: &brewBinaryTarget{Target: "$APPDIR/Surge Dashboard.app"}},
+			}},
+			{Binary: []optjson.StringOr[*brewBinaryTarget]{
+				{String: "$APPDIR/Foo.app/Contents/MacOS/foo"},
+				{IsOther: true, Other: &brewBinaryTarget{Target: "$APPDIR/Foo$(id).app"}},
+			}},
+		},
+	}
+
+	script := uninstallScriptForApp(inputApp{Token: "foo", UniqueIdentifier: "com.example.Foo"}, cask)
+	require.Contains(t, script, "\nrm -rf 'zed'\n")
+	require.Contains(t, script, "\n"+`rm -rf "$APPDIR/Surge Dashboard.app"`+"\n")
+	require.NotContains(t, script, `'$APPDIR/Surge Dashboard.app'`)
+	require.Contains(t, script, "\n"+`rm -rf "$APPDIR/Foo\$(id).app"`+"\n")
+}
+
 // TestInstallScriptMkdirNotFooledByLeadingDash: a hostile target whose parent
 // directory starts with a dash must be treated as a pathname, not an option, so
 // the hardened branch adds `--`.
