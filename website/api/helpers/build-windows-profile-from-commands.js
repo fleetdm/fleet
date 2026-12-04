@@ -179,7 +179,10 @@ than anything else, and a value that does not fit its node's Format makes the co
       }
       lines.push('    <Target>', `      <LocURI>${escapeXml(item.locUri)}</LocURI>`, '    </Target>');
       if(item.data !== undefined && item.data !== null) {
-        lines.push(`    <Data>${dataFor(item.data, item.format)}</Data>`);
+        // UserRights values are flat lists of accounts, never XML, and their &#xF000; separator only reaches Windows as a
+        // character reference, which CDATA would keep as literal text.
+        let isUserRights = /\/Policy\/Config\/UserRights\/[^/]+$/i.test(item.locUri);
+        lines.push(`    <Data>${isUserRights ? escapeXml(String(item.data).replace(/^\s*<!\[CDATA\[([\s\S]*)\]\]>\s*$/, '$1')).replace(/&amp;#xF000;/gi, '&#xF000;') : dataFor(item.data, item.format)}</Data>`);
       }
       return lines.concat('  </Item>', `</${item.verb}>`).join('\n');
     });
@@ -246,8 +249,7 @@ function dataFor(value, format) {
   }
   // A model used to writing SyncML sometimes wraps a fragment in CDATA itself, and wrapping it again would break it.
   let text = String(value).replace(/^\s*<!\[CDATA\[([\s\S]*)\]\]>\s*$/, '$1');
-  // &#xF000; is left bare so Windows reads it as the list separator, which CDATA would keep as eight literal characters.
-  if(/<|&(?!#xF000;)/i.test(text)) {
+  if(/[<&]/.test(text)) {
     return `<![CDATA[${text.replace(/\]\]>/g, ']]]]><![CDATA[>')}]]>`;
   }
   // ]]> is the one sequence text outside a CDATA section may not contain.
