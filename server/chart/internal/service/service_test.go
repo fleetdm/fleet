@@ -96,6 +96,7 @@ func freeCtx(t *testing.T) context.Context {
 
 type mockDatastore struct {
 	getSCDDataFunc          func(ctx context.Context, dataset string, startDate, endDate time.Time, bucketSize time.Duration, strategy api.SampleStrategy, filterMask *roaring.Bitmap, entityIDs []string) ([]api.DataPoint, error)
+	getSCDSnapshotAtFunc    func(ctx context.Context, dataset string, at time.Time, filterMask *roaring.Bitmap, entityIDs []string) (int, error)
 	getHostIDsForFilterFunc func(ctx context.Context, hostFilter *types.HostFilter) ([]uint, error)
 	findOnlineHostIDsFn     func(ctx context.Context, now time.Time, disabledFleetIDs []uint) ([]uint, error)
 	affectedHostIDsByCVEFn  func(ctx context.Context, disabledFleetIDs []uint, cves []string) (map[string]*roaring.Bitmap, error)
@@ -152,6 +153,13 @@ func (m *mockDatastore) GetSCDData(ctx context.Context, dataset string, startDat
 		return m.getSCDDataFunc(ctx, dataset, startDate, endDate, bucketSize, strategy, filterMask, entityIDs)
 	}
 	return nil, nil
+}
+
+func (m *mockDatastore) GetSCDSnapshotAt(ctx context.Context, dataset string, at time.Time, filterMask *roaring.Bitmap, entityIDs []string) (int, error) {
+	if m.getSCDSnapshotAtFunc != nil {
+		return m.getSCDSnapshotAtFunc(ctx, dataset, at, filterMask, entityIDs)
+	}
+	return 0, nil
 }
 
 func (m *mockDatastore) GetHostIDsForFilter(ctx context.Context, hostFilter *types.HostFilter) ([]uint, error) {
@@ -341,6 +349,170 @@ func TestGetChartDataCVEResolution(t *testing.T) {
 			assert.Equal(t, api.SampleStrategySnapshot, gotStrategy)
 		})
 	}
+}
+
+func TestGetChartDataDailySnapshot(t *testing.T) {
+	day := 24 * time.Hour
+	failOnRangeRead := func(t *testing.T, ds *mockDatastore) {
+		ds.getSCDDataFunc = func(context.Context, string, time.Time, time.Time, time.Duration, api.SampleStrategy, *roaring.Bitmap, []string) ([]api.DataPoint, error) {
+			t.Error("daily snapshot points must not use the range read")
+			return nil, nil
+		}
+	}
+
+	t.Run("reads one point per day, newest first", func(t *testing.T) {
+		ds := &mockDatastore{}
+		svc := newCVEService(ds)
+		failOnRangeRead(t, ds)
+		ds.getHostIDsForFilterFunc = func(context.Context, *types.HostFilter) ([]uint, error) {
+			return []uint{1, 2, 3}, nil
+		}
+		ds.resolveCVEEntitiesFn = func(context.Context, types.CVEChartFilter) ([]string, error) {
+			return []string{"CVE-A"}, nil
+		}
+		var instants []time.Time
+		ds.getSCDSnapshotAtFunc = func(_ context.Context, dataset string, at time.Time, mask *roaring.Bitmap, entityIDs []string) (int, error) {
+			require.Equal(t, "cve", dataset)
+			require.Equal(t, uint64(3), chart.BlobPopcount(mask))
+			require.Equal(t, []string{"CVE-A"}, entityIDs)
+			instants = append(instants, at)
+			return len(instants), nil
+		}
+
+		before := time.Now()
+		resp, err := svc.GetChartData(premiumCtx(t), "cve", api.RequestOpts{Days: 7, Resolution: 24})
+		require.NoError(t, err)
+		after := time.Now()
+
+		require.Equal(t, "daily", resp.Resolution)
+		require.Equal(t, 7, resp.Days)
+		require.Len(t, resp.Data, 7)
+		require.Len(t, instants, 7)
+		for i, p := range resp.Data {
+			// The newest day is read first, and each day is counted at its end.
+			require.Equal(t, 7-i, p.Value)
+			require.Equal(t, p.Timestamp.Add(day), instants[6-i])
+			if i > 0 {
+				require.Equal(t, resp.Data[i-1].Timestamp.Add(day), p.Timestamp)
+			}
+		}
+		// The last point is today (UTC, as no tz_offset was sent).
+		today := resp.Data[6].Timestamp
+		require.False(t, today.After(after))
+		require.True(t, today.Add(day).After(before))
+	})
+
+	t.Run("an empty CVE filter reaches the store as a non-nil empty list", func(t *testing.T) {
+		ds := &mockDatastore{}
+		svc := newCVEService(ds)
+		failOnRangeRead(t, ds)
+		ds.getSCDSnapshotAtFunc = func(_ context.Context, _ string, _ time.Time, _ *roaring.Bitmap, entityIDs []string) (int, error) {
+			require.NotNil(t, entityIDs)
+			require.Empty(t, entityIDs)
+			return 0, nil
+		}
+
+		resp, err := svc.GetChartData(premiumCtx(t), "cve", api.RequestOpts{Days: 3, Resolution: 24})
+		require.NoError(t, err)
+		require.Len(t, resp.Data, 3)
+	})
+
+	t.Run("returns the newest days computed within the budget", func(t *testing.T) {
+		ds := &mockDatastore{}
+		svc := newCVEService(ds)
+		failOnRangeRead(t, ds)
+		svc.dailyPointsBudget = 200 * time.Millisecond
+		calls := 0
+		ds.getSCDSnapshotAtFunc = func(context.Context, string, time.Time, *roaring.Bitmap, []string) (int, error) {
+			calls++
+			if calls == 3 {
+				time.Sleep(2 * svc.dailyPointsBudget)
+			}
+			return calls, nil
+		}
+
+		resp, err := svc.GetChartData(premiumCtx(t), "cve", api.RequestOpts{Days: 30, Resolution: 24})
+		require.NoError(t, err)
+		require.Equal(t, 3, calls)
+		require.Equal(t, 3, resp.Days)
+		require.Len(t, resp.Data, 3)
+		// Oldest first, ending today: the three newest days of the 30 requested.
+		require.Equal(t, []int{3, 2, 1}, []int{resp.Data[0].Value, resp.Data[1].Value, resp.Data[2].Value})
+		require.Equal(t, resp.Data[1].Timestamp.Add(day), resp.Data[2].Timestamp)
+	})
+
+	t.Run("an exhausted budget still returns today", func(t *testing.T) {
+		ds := &mockDatastore{}
+		svc := newCVEService(ds)
+		failOnRangeRead(t, ds)
+		svc.dailyPointsBudget = 0
+		ds.getSCDSnapshotAtFunc = func(context.Context, string, time.Time, *roaring.Bitmap, []string) (int, error) {
+			return 5, nil
+		}
+
+		resp, err := svc.GetChartData(premiumCtx(t), "cve", api.RequestOpts{Days: 30, Resolution: 24})
+		require.NoError(t, err)
+		require.Equal(t, 1, resp.Days)
+		require.Len(t, resp.Data, 1)
+		require.Equal(t, 5, resp.Data[0].Value)
+	})
+
+	t.Run("the deadline on an older day returns the days already computed", func(t *testing.T) {
+		ds := &mockDatastore{}
+		svc := newCVEService(ds)
+		failOnRangeRead(t, ds)
+		svc.requestTimeout = 50 * time.Millisecond
+		calls := 0
+		ds.getSCDSnapshotAtFunc = func(ctx context.Context, _ string, _ time.Time, _ *roaring.Bitmap, _ []string) (int, error) {
+			calls++
+			if calls == 3 {
+				<-ctx.Done()
+				return 0, ctx.Err()
+			}
+			return calls, nil
+		}
+
+		resp, err := svc.GetChartData(premiumCtx(t), "cve", api.RequestOpts{Days: 30, Resolution: 24})
+		require.NoError(t, err)
+		require.Equal(t, 2, resp.Days)
+		require.Len(t, resp.Data, 2)
+	})
+
+	t.Run("a storage error on an older day fails the request", func(t *testing.T) {
+		ds := &mockDatastore{}
+		svc := newCVEService(ds)
+		failOnRangeRead(t, ds)
+		calls := 0
+		ds.getSCDSnapshotAtFunc = func(context.Context, string, time.Time, *roaring.Bitmap, []string) (int, error) {
+			calls++
+			if calls == 3 {
+				return 0, errors.New("connection lost")
+			}
+			return calls, nil
+		}
+
+		_, err := svc.GetChartData(premiumCtx(t), "cve", api.RequestOpts{Days: 30, Resolution: 24})
+		require.ErrorContains(t, err, "connection lost")
+	})
+
+	t.Run("accumulate datasets keep the range read at daily resolution", func(t *testing.T) {
+		ds := &mockDatastore{}
+		svc := NewService(&mockAuthorizer{}, ds, globalViewer(), nil, nil)
+		svc.RegisterDataset(&chart.UptimeDataset{})
+		ds.getSCDSnapshotAtFunc = func(context.Context, string, time.Time, *roaring.Bitmap, []string) (int, error) {
+			t.Error("accumulate datasets have no snapshot to read")
+			return 0, nil
+		}
+		ds.getSCDDataFunc = func(_ context.Context, _ string, start, _ time.Time, bucketSize time.Duration, _ api.SampleStrategy, _ *roaring.Bitmap, _ []string) ([]api.DataPoint, error) {
+			require.Equal(t, day, bucketSize)
+			return []api.DataPoint{{Timestamp: start, Value: 1}}, nil
+		}
+
+		resp, err := svc.GetChartData(t.Context(), "uptime", api.RequestOpts{Days: 7, Resolution: 24})
+		require.NoError(t, err)
+		require.Equal(t, 7, resp.Days)
+		require.Len(t, resp.Data, 1)
+	})
 }
 
 func TestGetChartDataUptimePassesNilEntityIDs(t *testing.T) {
@@ -857,9 +1029,10 @@ func TestGetChartDataTimeout(t *testing.T) {
 	}
 
 	t.Run("deadline returns 422 at each storage call", func(t *testing.T) {
-		for _, stage := range []string{"host filter", "resolve CVEs", "SCD data"} {
+		for _, stage := range []string{"host filter", "resolve CVEs", "SCD data", "first daily point"} {
 			t.Run(stage, func(t *testing.T) {
 				ds := &mockDatastore{}
+				opts := api.RequestOpts{Days: 7}
 				switch stage {
 				case "host filter":
 					ds.getHostIDsForFilterFunc = func(ctx context.Context, _ *types.HostFilter) ([]uint, error) {
@@ -873,11 +1046,17 @@ func TestGetChartDataTimeout(t *testing.T) {
 					}
 				case "SCD data":
 					ds.getSCDDataFunc = blockUntilDone
+				case "first daily point":
+					opts.Resolution = 24
+					ds.getSCDSnapshotAtFunc = func(ctx context.Context, _ string, _ time.Time, _ *roaring.Bitmap, _ []string) (int, error) {
+						<-ctx.Done()
+						return 0, ctx.Err()
+					}
 				}
 				svc := newCVEService(ds)
 				svc.requestTimeout = 50 * time.Millisecond
 
-				_, err := svc.GetChartData(premiumCtx(t), "cve", api.RequestOpts{Days: 7})
+				_, err := svc.GetChartData(premiumCtx(t), "cve", opts)
 				require422(t, err)
 			})
 		}

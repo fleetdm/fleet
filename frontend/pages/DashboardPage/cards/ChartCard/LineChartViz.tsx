@@ -35,8 +35,8 @@ const LineChartViz = ({
   data: allData,
   selectedDays,
 }: ILineChartVizProps): JSX.Element => {
-  // The caller requests an extra day so the last `selectedDays` local days
-  // are complete; drop the leading partial day(s).
+  // A request for sub-daily points asks for an extra day so the last
+  // `selectedDays` local days are complete; drop the leading partial day(s).
   const data = useMemo(() => {
     const days = Array.from(new Set(allData.map((p) => dayKey(p.timestamp))));
     if (days.length <= selectedDays) return allData;
@@ -70,7 +70,8 @@ const LineChartViz = ({
     );
   }, []);
 
-  const tickInterval = Math.max(1, Math.floor(data.length / 6));
+  // A chart of a few days labels every point.
+  const tickInterval = Math.floor(data.length / 6);
 
   return (
     <div className={`${baseClass}__line-chart`}>

@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"math"
 	"net/http"
+	"slices"
 	"time"
 
 	"github.com/RoaringBitmap/roaring"
@@ -29,6 +30,11 @@ const (
 	// chartRequestTimeout bounds the storage work of one chart request so it
 	// fails before the server's write timeout instead of running unbounded.
 	chartRequestTimeout = 30 * time.Second
+
+	// chartDailyPointsBudget is how long a request keeps adding older days to
+	// a chart read one day at a time. A request past it returns the days it
+	// has, so large instances get a shorter chart instead of a timeout.
+	chartDailyPointsBudget = 10 * time.Second
 )
 
 // Service is the chart bounded context service implementation.
@@ -41,7 +47,8 @@ type Service struct {
 	hostCache *hostFilterCache
 	logger    *slog.Logger
 
-	requestTimeout time.Duration
+	requestTimeout    time.Duration
+	dailyPointsBudget time.Duration
 }
 
 // NewService creates a new chart service.
@@ -55,7 +62,8 @@ func NewService(authz platform_authz.Authorizer, store types.Datastore, viewerPr
 		hostCache: newHostFilterCache(hostFilterCacheTTL),
 		logger:    logger,
 
-		requestTimeout: chartRequestTimeout,
+		requestTimeout:    chartRequestTimeout,
+		dailyPointsBudget: chartDailyPointsBudget,
 	}
 }
 
@@ -151,7 +159,8 @@ func (s *Service) GetChartData(ctx context.Context, metric string, opts api.Requ
 	}
 	bucketSize := time.Duration(hours) * time.Hour
 
-	startDate, endDate := computeBucketRange(time.Now(), bucketSize, opts.Days, opts.TZOffsetMinutes)
+	now := time.Now()
+	startDate, endDate := computeBucketRange(now, bucketSize, opts.Days, opts.TZOffsetMinutes)
 
 	storageCtx, cancel := context.WithTimeout(ctx, s.requestTimeout)
 	defer cancel()
@@ -204,7 +213,14 @@ func (s *Service) GetChartData(ctx context.Context, metric string, opts api.Requ
 		}
 	}
 
-	data, err := s.store.GetSCDData(storageCtx, metric, startDate, endDate, bucketSize, dataset.SampleStrategy(), filterMask, entityIDs)
+	var data []api.DataPoint
+	days := opts.Days
+	if dataset.SampleStrategy() == api.SampleStrategySnapshot && bucketSize == 24*time.Hour {
+		data, err = s.dailySnapshotPoints(ctx, storageCtx, now, metric, startDate, opts.Days, filterMask, entityIDs)
+		days = len(data)
+	} else {
+		data, err = s.store.GetSCDData(storageCtx, metric, startDate, endDate, bucketSize, dataset.SampleStrategy(), filterMask, entityIDs)
+	}
 	if err != nil {
 		return nil, chartStorageError(ctx, storageCtx, err)
 	}
@@ -214,7 +230,7 @@ func (s *Service) GetChartData(ctx context.Context, metric string, opts api.Requ
 		Visualization: dataset.DefaultVisualization(),
 		TotalHosts:    int(chart.BlobPopcount(filterMask)), //nolint:gosec // host counts fit comfortably in int
 		Resolution:    formatResolution(bucketSize),
-		Days:          opts.Days,
+		Days:          days,
 		Filters: api.Filters{
 			TeamID:         opts.TeamID,
 			LabelIDs:       opts.LabelIDs,
@@ -232,6 +248,42 @@ func (s *Service) GetChartData(ctx context.Context, metric string, opts api.Requ
 		},
 		Data: data,
 	}, nil
+}
+
+// dailySnapshotPoints returns the daily buckets GetSCDData would for a
+// snapshot dataset, read one day at a time from today backwards. A day's
+// point needs only the rows live at the end of that day, where the range read
+// loads every row of the window. It stops adding older days once the request,
+// started at begin, has used its budget, so the result holds between one and
+// `days` points, oldest first and always ending today.
+func (s *Service) dailySnapshotPoints(
+	ctx, storageCtx context.Context,
+	begin time.Time,
+	dataset string,
+	startDate time.Time,
+	days int,
+	filterMask *roaring.Bitmap,
+	entityIDs []string,
+) ([]api.DataPoint, error) {
+	const day = 24 * time.Hour
+	points := make([]api.DataPoint, 0, days)
+	for i := days; i >= 1; i-- {
+		dayStart := startDate.Add(time.Duration(i) * day)
+		value, err := s.store.GetSCDSnapshotAt(storageCtx, dataset, dayStart.Add(day), filterMask, entityIDs)
+		if err != nil {
+			// The request deadline cut off an older day: the days read so far are still a chart.
+			if len(points) > 0 && ctx.Err() == nil && storageCtx.Err() != nil {
+				break
+			}
+			return nil, err
+		}
+		points = append(points, api.DataPoint{Timestamp: dayStart, Value: value})
+		if time.Since(begin) >= s.dailyPointsBudget {
+			break
+		}
+	}
+	slices.Reverse(points)
+	return points, nil
 }
 
 // chartStorageError turns an error caused by the request deadline into a 422,

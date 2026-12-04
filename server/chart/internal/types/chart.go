@@ -118,6 +118,18 @@ type Datastore interface {
 		entityIDs []string,
 	) ([]api.DataPoint, error)
 
+	// GetSCDSnapshotAt returns the distinct-host count of a snapshot dataset
+	// at one instant: the hosts in the rows live at `at`. filterMask and
+	// entityIDs apply as in GetSCDData. It reads only the rows live at the
+	// instant, so a caller can build a chart one point at a time.
+	GetSCDSnapshotAt(
+		ctx context.Context,
+		dataset string,
+		at time.Time,
+		filterMask *roaring.Bitmap,
+		entityIDs []string,
+	) (int, error)
+
 	// GetHostIDsForFilter returns the host IDs that match the given host filter.
 	GetHostIDsForFilter(ctx context.Context, hostFilter *HostFilter) ([]uint, error)
 

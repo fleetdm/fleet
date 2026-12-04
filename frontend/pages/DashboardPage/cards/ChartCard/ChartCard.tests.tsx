@@ -226,6 +226,93 @@ describe("ChartCard", () => {
     expect(screen.queryByText("Filtered")).not.toBeInTheDocument();
   });
 
+  describe("vulnerability exposure daily points", () => {
+    // `days` daily points ending Mar 10, as the server returns them.
+    const dailyResponse = (days: number) => ({
+      metric: "cve",
+      visualization: "line",
+      total_hosts: 100,
+      resolution: "daily",
+      days,
+      filters: {},
+      data: Array.from({ length: days }, (_, i) => ({
+        timestamp: new Date(2026, 2, 11 - days + i).toISOString(),
+        value: 10 + i,
+      })),
+    });
+
+    const useChartHandler = (cveDays: number) => {
+      const captured: Record<string, URLSearchParams> = {};
+      mockServer.use(
+        http.get(baseUrl("/charts/:metric"), ({ params, request }) => {
+          const metric = params.metric as string;
+          captured[metric] = new URL(request.url).searchParams;
+          return HttpResponse.json(
+            metric === "cve"
+              ? dailyResponse(cveDays)
+              : generateMockChartResponse(metric, 30)
+          );
+        })
+      );
+      return captured;
+    };
+
+    const renderCard = (metric: "cve" | "uptime") =>
+      createCustomRenderer({
+        withBackendMock: true,
+        context: { app: { isPremiumTier: true } },
+      })(<ChartCard metric={metric} />);
+
+    it("requests one point per day for the last 30 days", async () => {
+      const captured = useChartHandler(30);
+      renderCard("cve");
+
+      await waitFor(() => expect(captured.cve).toBeDefined());
+      expect(captured.cve.get("resolution")).toBe("24");
+      expect(captured.cve.get("days")).toBe("30");
+    });
+
+    it("leaves the hosts online request at the server's resolution", async () => {
+      const captured = useChartHandler(30);
+      renderCard("uptime");
+
+      await waitFor(() => expect(captured.uptime).toBeDefined());
+      expect(captured.uptime.get("resolution")).toBeNull();
+      expect(captured.uptime.get("days")).toBe("31");
+    });
+
+    it("draws only the days the server had time to return", async () => {
+      useChartHandler(3);
+      const { container } = renderCard("cve");
+
+      // jsdom has no text layout, so recharts wraps each word of a tick label
+      // onto its own line.
+      const axisLabels = () =>
+        Array.from(container.querySelectorAll("text"), (label) =>
+          Array.from(
+            label.querySelectorAll("tspan"),
+            (line) => line.textContent
+          ).join(" ")
+        ).filter(Boolean);
+
+      await waitFor(() =>
+        expect(axisLabels()).toEqual(["Mar 8", "Mar 9", "Mar 10"])
+      );
+      // The line itself shows the values, so no point is marked.
+      expect(container.querySelectorAll("circle")).toHaveLength(0);
+    });
+
+    // recharts draws a lone point as a dot, since there is no line to draw.
+    it("marks the point when the server returned a single day", async () => {
+      useChartHandler(1);
+      const { container } = renderCard("cve");
+
+      await waitFor(() =>
+        expect(container.querySelectorAll("circle")).toHaveLength(1)
+      );
+    });
+  });
+
   describe("vulnerability exposure severity filter", () => {
     // Captures the query params of the last /charts/cve request.
     const useCveHandler = () => {
