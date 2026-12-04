@@ -1360,6 +1360,7 @@ func (ds *Datastore) cleanupPolicyBeforeDelete(ctx context.Context, policyID uin
 		// Queued installs go before the activated ones, which they turn into.
 		{"vpp_app_upcoming_activities", `UPDATE vpp_app_upcoming_activities SET policy_id = NULL WHERE policy_id = ? LIMIT ?`},
 		{"host_vpp_software_installs", `UPDATE host_vpp_software_installs SET policy_id = NULL WHERE policy_id = ? LIMIT ?`},
+		{"patch_notification_apps", `UPDATE patch_notification_apps SET policy_id = NULL WHERE policy_id = ? LIMIT ?`},
 	} {
 		if err := execPolicyCleanupInBatches(ctx, db, cleanup.stmt, policyID, ds.logger); err != nil {
 			return ctxerr.Wrapf(ctx, err, "clean up %s of policy %d before delete", cleanup.table, policyID)
