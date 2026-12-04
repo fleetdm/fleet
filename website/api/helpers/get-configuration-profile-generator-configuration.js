@@ -1346,6 +1346,7 @@ to the profile automatically after you return it.`;
 
         promptConfig.providedSchema = `${schemaLines.join('\n')}\n\nAll groups: ${_.map(Object.keys(nodesByArea).sort(), (areaName)=>{ return `${areaName}(${nodesByArea[areaName].length})`; }).join(' ')}`;
 
+        let generalCspRules = promptConfig.rules;
         // Ahead of the existing rules on purpose.  Several of those tell the model how to decide a format
         // or a polarity from memory -- sound advice when nothing was provided, and a licence to override
         // the provided data if it is left to rank itself against them.
@@ -1357,6 +1358,9 @@ to the profile automatically after you return it.`;
           // the install command -- and what it writes in trying is a truncated or invented template.
           promptConfig.rules = promptConfig.rules.concat('Never write a ConfigOperations/ADMXInstall item, and never reproduce any part of a template.  The install command for each third-party template a profile uses is added after you return it.');
         }
+
+        // Add the general CSP rules after the initial general rule and initial ADMX rule.
+        promptConfig.rules = promptConfig.rules.concat(generalCspRules);
 
         // Node specific instructions
         if (_.contains(windowsCspAreasProvided, 'DeviceLock')) {
