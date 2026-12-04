@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"sync"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -248,6 +249,7 @@ func TestOpenAIAnswers(t *testing.T) {
 		{"cut off", `{"status": "incomplete", "incomplete_details": {"reason": "max_output_tokens"}, "output": [{"type": "message", "content": [{"type": "output_text", "text": "{\"name\": \"Dis"}]}]}`, CategoryUnreadable},
 		{"not JSON", `{"status": "completed", "output": [{"type": "message", "content": [{"type": "output_text", "text": "Sure!"}]}]}`, CategoryUnreadable},
 		{"no message", `{"status": "completed", "output": [{"type": "reasoning"}]}`, CategoryUnreadable},
+		{"only commentary", `{"status": "completed", "output": [{"type": "message", "phase": "commentary", "content": [{"type": "output_text", "text": "{\\"step\\": 1}"}]}]}`, CategoryUnreadable},
 		{"second message ignored", `{"status": "completed", "output": [{"type": "message", "content": [{"type": "output_text", "text": "Sure"}]}, {"type": "message", "content": [{"type": "output_text", "text": "{\"a\": 1}"}]}]}`, CategoryUnreadable},
 		{"unparseable", `not json`, CategoryUnreadable},
 	}
@@ -260,6 +262,18 @@ func TestOpenAIAnswers(t *testing.T) {
 			assert.True(t, llmErr.ModelAnswered)
 		})
 	}
+	// Models that mark phases send the answer as "final_answer", which can follow interim commentary.
+	for name, output := range map[string]string{
+		"after commentary":  `[{"type": "message", "phase": "commentary", "content": [{"type": "output_text", "text": "{\"step\": 1}"}]}, {"type": "message", "phase": "final_answer", "content": [{"type": "output_text", "text": "{\"a\": 1}"}]}]`,
+		"before commentary": `[{"type": "message", "phase": "final_answer", "content": [{"type": "output_text", "text": "{\"a\": 1}"}]}, {"type": "message", "phase": "commentary", "content": [{"type": "output_text", "text": "{\"step\": 2}"}]}]`,
+	} {
+		resetCaches(t)
+		_, srv := newFakeProvider(t, fakeResponse{status: http.StatusOK, body: `{"status": "completed", "output": ` + output + `}`})
+		resp, err := newTestClient(ProviderOpenAI, srv.URL).Prompt(t.Context(), Request{Model: "gpt-6", Prompt: testPrompt})
+		require.NoError(t, err, name)
+		assert.JSONEq(t, `{"a": 1}`, string(resp.JSON), name)
+	}
+
 	// The first message's text can come in parts.
 	_, srv := newFakeProvider(t, fakeResponse{status: http.StatusOK, body: `{"status": "completed", "output": [{"type": "message", "content": [{"type": "output_text", "text": "{\"a\":"}, {"type": "output_text", "text": " 1}"}]}]}`})
 	resp, err := newTestClient(ProviderOpenAI, srv.URL).Prompt(t.Context(), Request{Model: "gpt-6", Prompt: testPrompt})
@@ -321,4 +335,30 @@ func TestOpenAINonTextModels(t *testing.T) {
 	for _, model := range []string{"gpt-6", "gpt-6-mini", "gpt-6-chat", "gpt-6.2-sol", "gpt-5.4-nano", "gpt-4.1-mini", "o3", "chat-latest", "ft:gpt-6:my-org::abc123", "ft:gpt-4o-mini:org:custom:id"} {
 		assert.False(t, isOpenAINonTextModel(model), model)
 	}
+}
+
+// A slower request that learned less must not erase what a faster one learned about the same model.
+func TestOpenAIReasoningLimitsMerge(t *testing.T) {
+	resetCaches(t)
+	rememberReasoningLimits("gpt-6", openAIReasoningLimits{noNone: true})
+	rememberReasoningLimits("gpt-6", openAIReasoningLimits{noMinimal: true})
+	rememberReasoningLimits("gpt-6", openAIReasoningLimits{noNone: true})
+	cached, ok := openAIReasoningSupport.Load("gpt-6")
+	require.True(t, ok)
+	assert.Equal(t, openAIReasoningLimits{noNone: true, noMinimal: true}, cached)
+
+	resetCaches(t)
+	var wg sync.WaitGroup
+	for i := 0; i < 50; i++ {
+		learned := []openAIReasoningLimits{{noNone: true}, {noMinimal: true}, {noReasoning: true}}[i%3]
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			rememberReasoningLimits("gpt-6", learned)
+		}()
+	}
+	wg.Wait()
+	cached, ok = openAIReasoningSupport.Load("gpt-6")
+	require.True(t, ok)
+	assert.Equal(t, openAIReasoningLimits{noNone: true, noMinimal: true, noReasoning: true}, cached)
 }

@@ -120,12 +120,12 @@ Please do not add any text outside of the JSON or wrap it in a code fence.  Neve
 var retryDelay = time.Second
 
 // Timeouts come from the caller's context, and redirects are never followed, so the key can't be sent to another
-// host.
+// host.  The size cap is send's rather than the client's, which drops an oversized response before its status is
+// known, so a completed generation would look unanswered.
 func newHTTPClient() *http.Client {
 	return fleethttp.NewClient(
 		fleethttp.WithNoTimeout(),
 		fleethttp.WithFollowRedir(false),
-		fleethttp.WithMaxResponseSize(maxResponseBytes),
 	)
 }
 
@@ -237,9 +237,6 @@ func send(ctx context.Context, httpClient *http.Client, method, requestURL strin
 func transportError(ctx context.Context, err error, statusCode int) error {
 	if ctxErr := ctx.Err(); ctxErr != nil {
 		return &Error{Category: CategoryUnreachable, StatusCode: statusCode, cause: ctxErr}
-	}
-	if _, tooBig := errors.AsType[*http.MaxBytesError](err); tooBig || errors.Is(err, fleethttp.ErrMaxSizeExceeded) {
-		return &Error{Category: CategoryUnreadable, StatusCode: statusCode, ModelAnswered: statusCode == http.StatusOK}
 	}
 	return &Error{Category: CategoryUnreachable, StatusCode: statusCode}
 }

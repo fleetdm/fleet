@@ -4,7 +4,6 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -12,6 +11,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"os/exec"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -39,6 +39,8 @@ type fakeResponse struct {
 	status int
 	body   string
 	delay  time.Duration
+	// withContentLength sends a Content-Length header even for a large body, which is otherwise chunked.
+	withContentLength bool
 }
 
 type recordedRequest struct {
@@ -77,6 +79,9 @@ func (f *fakeProvider) serve(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	w.Header().Set("Content-Type", "application/json")
+	if resp.withContentLength {
+		w.Header().Set("Content-Length", strconv.Itoa(len(resp.body)))
+	}
 	w.WriteHeader(resp.status)
 	_, _ = w.Write([]byte(resp.body))
 }
@@ -109,12 +114,12 @@ func newTestClient(provider Provider, baseURL string) Client {
 // resetCaches forgets what earlier tests learned about models.
 func resetCaches(t *testing.T) {
 	t.Helper()
-	clear := func() {
+	forget := func() {
 		anthropicModelInfos.Range(func(key, _ any) bool { anthropicModelInfos.Delete(key); return true })
 		openAIReasoningSupport.Range(func(key, _ any) bool { openAIReasoningSupport.Delete(key); return true })
 	}
-	clear()
-	t.Cleanup(clear)
+	forget()
+	t.Cleanup(forget)
 }
 
 func shortRetryDelay(t *testing.T) {
@@ -124,12 +129,13 @@ func shortRetryDelay(t *testing.T) {
 	t.Cleanup(func() { retryDelay = old })
 }
 
-func requireCategory(t *testing.T, err error, category Category) *Error {
+// requireCategory returns the error as a value, which callers read fields from rather than handle.
+func requireCategory(t *testing.T, err error, category Category) Error {
 	t.Helper()
 	var llmErr *Error
 	require.ErrorAs(t, err, &llmErr)
 	assert.Equal(t, category, llmErr.Category) // nolint:nilaway // require.ErrorAs fails the test when it's nil
-	return llmErr
+	return *llmErr                             // nolint:nilaway // require.ErrorAs fails the test when it's nil
 }
 
 func TestNewFixesHosts(t *testing.T) {
@@ -246,9 +252,14 @@ func TestResponsesOverTheSizeCapAreRejected(t *testing.T) {
 		ProviderOpenAI:    `{"status": "completed", "output": [{"type": "message", "content": [{"type": "output_text", "text": "{}"}]}], "pad": "` + pad + `"}`,
 	}
 	for _, provider := range []Provider{ProviderAnthropic, ProviderOpenAI} {
-		_, srv := newFakeProvider(t, fakeResponse{status: http.StatusOK, body: huge[provider]})
-		_, err := newTestClient(provider, srv.URL).Prompt(t.Context(), Request{Model: "some-model", Prompt: testPrompt})
-		requireCategory(t, err, CategoryUnreadable)
+		for _, withContentLength := range []bool{false, true} {
+			_, srv := newFakeProvider(t, fakeResponse{status: http.StatusOK, body: huge[provider], withContentLength: withContentLength})
+			_, err := newTestClient(provider, srv.URL).Prompt(t.Context(), Request{Model: "some-model", Prompt: testPrompt})
+			llmErr := requireCategory(t, err, CategoryUnreadable)
+			// The model did answer, so a caller that gives back unanswered requests must not give this one back.
+			assert.Equal(t, http.StatusOK, llmErr.StatusCode, "%s, Content-Length %t", provider, withContentLength)
+			assert.True(t, llmErr.ModelAnswered, "%s, Content-Length %t", provider, withContentLength)
+		}
 	}
 }
 
@@ -340,7 +351,7 @@ func TestErrorsCarryNothingSensitive(t *testing.T) {
 		// A transport error's text includes the URL, so it isn't kept either.
 		_, err = newTestClient(provider, "http://127.0.0.1:1").Prompt(t.Context(), Request{Model: "some-model", Prompt: testPrompt})
 		llmErr := requireCategory(t, err, CategoryUnreachable)
-		assert.NoError(t, errors.Unwrap(llmErr))
+		assert.NoError(t, llmErr.cause)
 	}
 }
 

@@ -49,6 +49,10 @@ func isOpenAINonTextModel(model string) bool {
 // aren't sent again. OpenAI has no free way to ask a model what it supports.
 var openAIReasoningSupport sync.Map // model ID -> openAIReasoningLimits
 
+// openAIReasoningSupportWrites serializes merges, so requests that learn about one model at once all keep what they
+// learned.
+var openAIReasoningSupportWrites sync.Mutex
+
 type openAIReasoningLimits struct {
 	// noNone and noMinimal: the model rejects these reasoning efforts, the ways thinking is turned off or kept to
 	// a minimum.
@@ -125,14 +129,8 @@ type openAIResponse struct {
 	IncompleteDetails *struct {
 		Reason string `json:"reason"`
 	} `json:"incomplete_details"`
-	Output []struct {
-		Type    string `json:"type"`
-		Content []struct {
-			Type string `json:"type"`
-			Text string `json:"text"`
-		} `json:"content"`
-	} `json:"output"`
-	Usage struct {
+	Output []openAIOutputItem `json:"output"`
+	Usage  struct {
 		InputTokens        int `json:"input_tokens"`
 		OutputTokens       int `json:"output_tokens"`
 		InputTokensDetails struct {
@@ -140,6 +138,35 @@ type openAIResponse struct {
 			CacheWriteTokens int `json:"cache_write_tokens"`
 		} `json:"input_tokens_details"`
 	} `json:"usage"`
+}
+
+type openAIOutputItem struct {
+	Type string `json:"type"`
+	// Phase is "commentary" for an interim message and "final_answer" for the answer, on models that send it.
+	Phase   string `json:"phase"`
+	Content []struct {
+		Type string `json:"type"`
+		Text string `json:"text"`
+	} `json:"content"`
+}
+
+// answerMessage is the message that holds the answer: the final answer on models that mark phases, otherwise the
+// first message that isn't commentary.
+func answerMessage(output []openAIOutputItem) *openAIOutputItem {
+	var firstMessage *openAIOutputItem
+	for i := range output {
+		item := &output[i]
+		if item.Type != "message" {
+			continue
+		}
+		if item.Phase == "final_answer" {
+			return item
+		}
+		if firstMessage == nil && item.Phase != "commentary" {
+			firstMessage = item
+		}
+	}
+	return firstMessage
 }
 
 func (c *openAIClient) Prompt(ctx context.Context, req Request) (*Response, error) {
@@ -168,19 +195,35 @@ func (c *openAIClient) promptWithSupportedReasoning(ctx context.Context, req Req
 		if body.Reasoning == nil {
 			return nil, rejected.err
 		}
+		var learned openAIReasoningLimits
 		switch {
 		// The model takes no reasoning setting at all, rather than not this value.
 		case rejected.parameterUnsupported:
-			limits.noReasoning = true
+			learned.noReasoning = true
 		case body.Reasoning.Effort == "none":
-			limits.noNone = true
+			learned.noNone = true
 		case body.Reasoning.Effort == "minimal":
-			limits.noMinimal = true
+			learned.noMinimal = true
 		default:
-			limits.noReasoning = true
+			learned.noReasoning = true
 		}
-		openAIReasoningSupport.Store(req.Model, limits)
+		rememberReasoningLimits(req.Model, learned)
 	}
+}
+
+// rememberReasoningLimits adds what a request learned to what's already known about the model, rather than
+// replacing it with the limits that request started from.
+func rememberReasoningLimits(model string, learned openAIReasoningLimits) {
+	openAIReasoningSupportWrites.Lock()
+	defer openAIReasoningSupportWrites.Unlock()
+	var limits openAIReasoningLimits
+	if cached, ok := openAIReasoningSupport.Load(model); ok {
+		limits = cached.(openAIReasoningLimits)
+	}
+	limits.noNone = limits.noNone || learned.noNone
+	limits.noMinimal = limits.noMinimal || learned.noMinimal
+	limits.noReasoning = limits.noReasoning || learned.noReasoning
+	openAIReasoningSupport.Store(model, limits)
 }
 
 func (c *openAIClient) buildRequest(req Request, limits openAIReasoningLimits) openAIRequest {
@@ -249,13 +292,10 @@ func (c *openAIClient) prompt(ctx context.Context, body openAIRequest) (*Respons
 	if answer.IncompleteDetails != nil && answer.IncompleteDetails.Reason == "content_filter" {
 		return nil, &Error{Category: CategoryRefused, StatusCode: resp.statusCode, ModelAnswered: true}
 	}
-	// The answer is the first message. Its text can come in more than one part.
+	// The answer's text can come in more than one part.
 	var text strings.Builder
-	for _, item := range answer.Output {
-		if item.Type != "message" {
-			continue
-		}
-		for _, content := range item.Content {
+	if message := answerMessage(answer.Output); message != nil {
+		for _, content := range message.Content {
 			switch content.Type {
 			case "refusal":
 				return nil, &Error{Category: CategoryRefused, StatusCode: resp.statusCode, ModelAnswered: true}
@@ -263,7 +303,6 @@ func (c *openAIClient) prompt(ctx context.Context, body openAIRequest) (*Respons
 				text.WriteString(content.Text)
 			}
 		}
-		break
 	}
 	parsed, ok := extractJSON(text.String())
 	if !ok {
