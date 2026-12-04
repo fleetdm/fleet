@@ -5,6 +5,7 @@ package tcc_access
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -106,6 +107,24 @@ const mdmOverridesFixture = `<?xml version="1.0" encoding="UTF-8"?>
 </dict>
 </plist>`
 
+// wrapSQLite3 makes sqlite3 calls log their database path, and returns the log path.
+func wrapSQLite3(t *testing.T) string {
+	orig := sqlite3Path
+	t.Cleanup(func() { sqlite3Path = orig })
+	dir := t.TempDir()
+	logPath := filepath.Join(dir, "sqlite3.log")
+	sqlite3Path = filepath.Join(dir, "sqlite3")
+	script := fmt.Sprintf("#!/bin/sh\necho \"$1\" >> %q\nexec %q \"$@\"\n", logPath, orig)
+	require.NoError(t, os.WriteFile(sqlite3Path, []byte(script), 0o700)) //nolint:gosec
+	return logPath
+}
+
+func readFile(t *testing.T, path string) string {
+	b, err := os.ReadFile(path)
+	require.NoError(t, err)
+	return string(b)
+}
+
 func copyFile(t *testing.T, src, dst string) {
 	b, err := os.ReadFile(src)
 	require.NoError(t, err)
@@ -117,9 +136,11 @@ func TestGenerateTCCUtilFallback(t *testing.T) {
 	fake := newFakeTCCUtil()
 	setupTCCUtilTest(t, 27, "testUser3", fake)
 	overrideCommand(t, "dscl", "testUser1 1 \ntestUser3 3\n")
+	sqliteLog := wrapSQLite3(t)
 
 	rows, err := Generate(t.Context(), table.QueryContext{})
 	require.NoError(t, err)
+	require.Equal(t, 1, strings.Count(readFile(t, sqliteLog), tccPathPrefix+tccPathSuffix+"\n"), "system TCC.db read once")
 
 	byUID := make(map[string][]map[string]string)
 	for _, r := range rows {
@@ -159,6 +180,19 @@ func TestGenerateTCCUtilFallback(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, rows, 31)
 	require.Empty(t, fake.calls)
+
+	// Only the console user's rows: system rows aren't returned but still exclude system pairs.
+	rows, err = Generate(t.Context(), table.QueryContext{
+		Constraints: map[string]table.ConstraintList{
+			"uid": {Constraints: []table.Constraint{{Operator: table.OperatorEquals, Expression: "3"}}},
+		},
+	})
+	require.NoError(t, err)
+	require.Len(t, rows, 5)
+	for _, r := range rows {
+		require.Equal(t, "user", r["source"])
+		require.NotEqual(t, "com.system.only", r["client"])
+	}
 }
 
 func TestGenerateTCCUtilNotUsed(t *testing.T) {

@@ -97,16 +97,12 @@ func useTCCUtil(username string) bool {
 
 // getTCCUtilUserRows builds the user-level rows for a user from `tccutil list`. tccutil merges
 // user, system and MDM-managed records, so pairs present in the system TCC.db or in
-// MDMOverrides.plist are excluded.
-func getTCCUtilUserRows(ctx context.Context, uid, username string) ([]map[string]string, error) {
+// MDMOverrides.plist are excluded. sysRows are the rows of the system TCC.db.
+func getTCCUtilUserRows(ctx context.Context, uid, username string, sysRows []map[string]string) ([]map[string]string, error) {
 	ctx, cancel := context.WithTimeout(ctx, tccUtilTimeout)
 	defer cancel()
 
 	systemPairs := make(map[[2]string]struct{})
-	sysRows, err := getTCCAccessRows("0", tccPathPrefix+tccPathSuffix)
-	if err != nil {
-		return nil, fmt.Errorf("read system TCC.db: %w", err)
-	}
 	for _, r := range sysRows {
 		systemPairs[[2]string{r["service"], r["client"]}] = struct{}{}
 	}
