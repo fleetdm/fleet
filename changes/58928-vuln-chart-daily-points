@@ -1,0 +1,2 @@
+- Changed the dashboard's vulnerability exposure chart to show one point per day and to load as many of the most recent days as it can in about 10 seconds, up to 30. On instances with many hosts the chart now shows a shorter range instead of failing to load.
+- Changed `GET /api/v1/fleet/charts/cve` with `resolution=24` to return the most recent days it can compute in about 10 seconds, up to `days`. The response's `days` is the number of days returned.

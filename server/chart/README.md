@@ -239,6 +239,29 @@ The storage work of steps 4 and 5, including resolving the CVE filters to entity
 IDs, runs under a 30-second deadline (`chartRequestTimeout`). When it fires the
 request returns a 422 asking the user to narrow the filters.
 
+**Daily points of a snapshot dataset** skip `GetSCDData`. A day's point needs
+only the rows live at the end of that day, so `dailySnapshotPoints` reads those
+alone with `GetSCDSnapshotAt`, one day per query, from today backwards. Once the
+request has run for `chartDailyPointsBudget` (10 seconds) it starts no older day
+and responds with the days it has, setting `days` to that count. Today is always
+read, and the 30-second deadline still applies: if it cuts off an older day the
+days already read are returned, and if it cuts off today the request is a 422.
+The dashboard's vulnerability exposure chart asks for this resolution, so a large
+instance shows fewer than 30 days instead of timing out, and the same instance
+can show more days once MySQL has the rows cached.
+
+Two things in the reads are there for MySQL's planner, not for correctness:
+
+- `GetSCDSnapshotAt` writes the dataset and the entity list into the SQL as hex
+  literals. MySQL jumps to each entity's latest row in the index (`Using index
+  for group-by`) only when they are literals. As parameters of a prepared
+  statement it reads every index entry of the listed entities for every day.
+- `forEachSCDRow` forces `idx_valid_to_dataset` for snapshot reads with no entity
+  `IN` list, or with a list of at least `scdValidToIndexMinEntities` over a
+  window of at most `scdValidToIndexMaxWindow`. MySQL's own choice,
+  `uniq_entity_bucket`, reads the rows since the start of retention however
+  short the window is.
+
 Bucket boundaries are aligned to the client's local time via `tz_offset`
 (`computeBucketRange`), so an "hourly" or "daily" chart lines up with the user's
 day.
@@ -251,8 +274,8 @@ slice. **Do not "normalize" one to the other.**
 - `HostFilter.TeamIDs`: `nil` = no team filter (all hosts); `[]uint{}` = team user
   with zero teams → SQL emits `1=0` (see nothing); `[]uint{0}` = no-team hosts
   (`team_id IS NULL`).
-- `GetSCDData` `entityIDs`: `nil` = match every entity; `[]string{}` non-nil = match
-  nothing (zero-valued buckets) without running a query.
+- `GetSCDData` and `GetSCDSnapshotAt` `entityIDs`: `nil` = match every entity;
+  `[]string{}` non-nil = match nothing (zero-valued buckets) without running a query.
 - `TrackedCriticalCVEs` returns a non-nil empty slice when nothing matches so the
   caller can tell "filter resolved to empty" from "no filter."
 
@@ -342,7 +365,8 @@ new column or index).
 
 - Route: `GET /api/_version_/fleet/charts/{metric}` (registered in
   `internal/service/handler.go`).
-- Query params: `days`, `resolution` (hours), `tz_offset` (minutes, from JS
+- Query params: `days` (a maximum for daily points of a snapshot dataset, see the
+  read path), `resolution` (hours), `tz_offset` (minutes, from JS
   `Date.getTimezoneOffset()`), `fleet_id` (note the teams→fleets rename — the wire
   name is `fleet_id`, the Go field stays `TeamID`), `label_ids`, `platforms`,
   `include_host_ids`, `exclude_host_ids` (comma lists).
@@ -381,7 +405,7 @@ mocks elsewhere can crash if an interface method is missing.
 | `internal/service/service.go` | `GetChartData`, scope/authz, scrub, bucket range math |
 | `internal/service/host_cache.go` | Per-filter mask cache (TTL + singleflight) |
 | `internal/service/handler.go` | Route registration + endpoint decode |
-| `internal/mysql/data.go` | SCD read/write: `RecordBucketData`, `GetSCDData`, cleanup, scrub |
+| `internal/mysql/data.go` | SCD read/write: `RecordBucketData`, `GetSCDData`, `GetSCDSnapshotAt`, cleanup, scrub |
 | `internal/mysql/charts.go` | Host-filter SQL, online-host query, CVE collection + tracked-CVE filter |
 | `bootstrap/bootstrap.go` | `New(...)` — wires the context together |
 | `arch_test.go` | Enforces the dependency rules above |

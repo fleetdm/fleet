@@ -2,6 +2,7 @@ package mysql
 
 import (
 	"context"
+	"encoding/hex"
 	"strings"
 	"time"
 
@@ -343,7 +344,7 @@ func (ds *Datastore) GetSCDData(
 			acc[i].Or(bitmap)
 		}
 	}
-	err := ds.forEachSCDRow(ctx, dataset, windowStart, windowEnd, entityIDs, func(_ string, bitmap *roaring.Bitmap, validFrom, validTo time.Time) {
+	err := ds.forEachSCDRow(ctx, dataset, windowStart, windowEnd, entityIDs, snapshot, func(_ string, bitmap *roaring.Bitmap, validFrom, validTo time.Time) {
 		if !snapshot {
 			// Each accumulate row covers one sample period (a UTC hour), but
 			// bucket edges follow the viewer's UTC offset, which can be :30 or
@@ -382,21 +383,104 @@ func (ds *Datastore) GetSCDData(
 
 	results := make([]api.DataPoint, numBuckets)
 	for i, bitmap := range acc {
-		var value uint64
-		if bitmap != nil {
-			if filterMask != nil {
-				value = bitmap.AndCardinality(filterMask)
-			} else {
-				value = bitmap.GetCardinality()
-			}
-		}
 		results[i] = api.DataPoint{
 			Timestamp: windowStart.Add(time.Duration(i) * bucketSize),
-			Value:     int(value), //nolint:gosec // host counts fit comfortably in int
+			Value:     scdHostCount(bitmap, filterMask),
 		}
 	}
 	return results, nil
 }
+
+// GetSCDSnapshotAt returns the number of distinct hosts, among those in
+// filterMask, in the rows of dataset live at the given instant (valid_from <
+// at <= valid_to). It is one snapshot bucket of GetSCDData, read on its own.
+func (ds *Datastore) GetSCDSnapshotAt(
+	ctx context.Context,
+	dataset string,
+	at time.Time,
+	filterMask *roaring.Bitmap,
+	entityIDs []string,
+) (int, error) {
+	if entityIDs != nil && len(entityIDs) == 0 {
+		return 0, nil
+	}
+	at = at.UTC()
+	allow := scdAllowSet(entityIDs)
+
+	// An entity's rows don't overlap, so only its latest row starting before
+	// the instant can be live at it. Grouping by the unique key's prefix lets
+	// MySQL jump to that row in the index, one entity at a time, so the days
+	// before the instant are never read.
+	//
+	// MySQL only plans that jump when the dataset and the entity list are
+	// literals. As parameters of a prepared statement, which is how the driver
+	// sends any query with arguments, it reads every index entry of the listed
+	// entities instead. They are therefore written as hex literals, which
+	// cannot carry SQL.
+	var entityClause string
+	if entityIDs != nil && allow == nil {
+		literals := make([]string, len(entityIDs))
+		for i, id := range entityIDs {
+			literals[i] = scdHexLiteral(id)
+		}
+		entityClause = ` AND entity_id IN (` + strings.Join(literals, `, `) + `)`
+	}
+	query := `
+		SELECT d.entity_id, d.host_bitmap, d.encoding_type, d.valid_from, d.valid_to
+		FROM (
+			SELECT dataset, entity_id, MAX(valid_from) AS valid_from
+			FROM host_scd_data
+			WHERE dataset = ` + scdHexLiteral(dataset) + `
+				AND valid_from < ?` + entityClause + `
+			GROUP BY dataset, entity_id
+		) latest
+		JOIN host_scd_data d
+			ON d.dataset = latest.dataset AND d.entity_id = latest.entity_id AND d.valid_from = latest.valid_from
+		WHERE d.valid_to >= ?`
+
+	var hosts *roaring.Bitmap
+	err := ds.streamSCDRows(ctx, query, []any{at, at}, allow, func(_ string, bitmap *roaring.Bitmap, _, _ time.Time) {
+		if hosts == nil {
+			hosts = bitmap.Clone()
+		} else {
+			hosts.Or(bitmap)
+		}
+	})
+	if err != nil {
+		return 0, err
+	}
+	return scdHostCount(hosts, filterMask), nil
+}
+
+// scdHostCount returns how many hosts of filterMask are in hosts. A nil hosts
+// is empty and a nil filterMask keeps every host.
+func scdHostCount(hosts, filterMask *roaring.Bitmap) int {
+	var count uint64
+	switch {
+	case hosts == nil:
+	case filterMask != nil:
+		count = hosts.AndCardinality(filterMask)
+	default:
+		count = hosts.GetCardinality()
+	}
+	return int(count) //nolint:gosec // host counts fit comfortably in int
+}
+
+// scdHexLiteral returns s as a MySQL string literal spelled in hex digits, so
+// no content of s can end the literal.
+func scdHexLiteral(s string) string {
+	return `_utf8mb4 X'` + hex.EncodeToString([]byte(s)) + `'`
+}
+
+// scdValidToIndexMaxWindow and scdValidToIndexMinEntities bound the snapshot
+// reads with an entity IN list that forEachSCDRow sends through the valid_to
+// index. Measured on 30 days of hourly CVE data for 10,000 hosts and 12,000
+// CVEs, a 25-entity list over 14 days costs the same either way; a shorter
+// window or a longer list favors the index.
+const (
+	scdValidToIndexMaxWindow   = 14 * 24 * time.Hour
+	scdValidToIndexMinEntities = 25
+)
 
 // forEachSCDRow streams the rows of dataset whose validity overlaps (from, to)
 // and calls fn once per row as it arrives. fn must clone a bitmap it keeps.
@@ -408,31 +492,64 @@ func (ds *Datastore) forEachSCDRow(
 	dataset string,
 	from, to time.Time,
 	entityIDs []string,
+	snapshot bool,
 	fn func(entityID string, bitmap *roaring.Bitmap, validFrom, validTo time.Time),
 ) error {
+	if entityIDs != nil && len(entityIDs) == 0 {
+		return nil
+	}
+	allow := scdAllowSet(entityIDs)
+	inList := entityIDs != nil && allow == nil
+
+	// Left alone, MySQL enters through (dataset, entity_id, valid_from), which
+	// cannot bound valid_to: it reads the dataset's rows since the start of
+	// retention however short the window is. The valid_to index reads only
+	// the rows ending inside the window or later. It spans every dataset and
+	// every entity though, so it is left out where the default plan reads
+	// less: accumulate datasets, which hold one row per sample, and entity IN
+	// lists that are short or span a long window.
+	var indexHint string
+	if snapshot && (!inList || (to.Sub(from) <= scdValidToIndexMaxWindow && len(entityIDs) >= scdValidToIndexMinEntities)) {
+		indexHint = ` FORCE INDEX (idx_valid_to_dataset)`
+	}
+
 	query := `
 		SELECT entity_id, host_bitmap, encoding_type, valid_from, valid_to
-		FROM host_scd_data
+		FROM host_scd_data` + indexHint + `
 		WHERE dataset = ?
 			AND valid_from < ?
 			AND valid_to   > ?`
 	args := []any{dataset, to, from}
-	var allow map[string]struct{}
-	switch {
-	case entityIDs == nil:
-		// no entity filter
-	case len(entityIDs) == 0:
-		return nil
-	case len(entityIDs) <= scdEntityInListMax:
+	if inList {
 		query += ` AND entity_id IN (?)`
 		args = append(args, entityIDs)
-	default:
-		allow = make(map[string]struct{}, len(entityIDs))
-		for _, id := range entityIDs {
-			allow[id] = struct{}{}
-		}
 	}
+	return ds.streamSCDRows(ctx, query, args, allow, fn)
+}
 
+// scdAllowSet returns the set a read checks each row's entity against in Go
+// when entityIDs is too long to send as an IN list, and nil otherwise.
+func scdAllowSet(entityIDs []string) map[string]struct{} {
+	if len(entityIDs) <= scdEntityInListMax {
+		return nil
+	}
+	allow := make(map[string]struct{}, len(entityIDs))
+	for _, id := range entityIDs {
+		allow[id] = struct{}{}
+	}
+	return allow
+}
+
+// streamSCDRows runs a query selecting the scdRow columns and calls fn once
+// per row as it arrives, skipping entities missing from a non-nil allow. fn
+// must clone a bitmap it keeps.
+func (ds *Datastore) streamSCDRows(
+	ctx context.Context,
+	query string,
+	args []any,
+	allow map[string]struct{},
+	fn func(entityID string, bitmap *roaring.Bitmap, validFrom, validTo time.Time),
+) error {
 	expanded, expandedArgs, err := sqlx.In(query, args...)
 	if err != nil {
 		return ctxerr.Wrap(ctx, err, "expand SCD query args")

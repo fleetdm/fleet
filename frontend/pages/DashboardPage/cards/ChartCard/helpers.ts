@@ -1,3 +1,4 @@
+import { addHours, format, parseISO } from "date-fns";
 import { isEmpty } from "lodash";
 
 import {
@@ -11,9 +12,11 @@ import {
 import {
   CVE_SOFTWARE_CATEGORIES,
   ALL_CVE_SOFTWARE_CATEGORY_VALUES,
+  IFormattedDataPoint,
   IVulnExposureFilterDefaults,
 } from "interfaces/charts";
 import { PLATFORM_DISPLAY_NAMES } from "interfaces/platform";
+import { IChartResponse } from "services/entities/charts";
 
 import type { IChartFilterState } from "./ChartFilterModal";
 import { isEpssActive } from "./ChartFilterModal/SoftwareFilters/helpers";
@@ -186,4 +189,40 @@ export const softwareFilterLines = (filters: IChartFilterState): string[] => {
     lines.push("Advanced filters");
   }
   return lines;
+};
+
+// The API's resolution label for one point per day.
+const DAILY_RESOLUTION = "daily";
+
+/** Shapes the API's points for the visualizations. */
+export const formatChartPoints = (
+  chartData?: IChartResponse
+): IFormattedDataPoint[] => {
+  if (!chartData?.data) return [];
+  const isDaily = chartData.resolution === DAILY_RESOLUTION;
+  const totalHosts = chartData.total_hosts;
+  return chartData.data.map((point) => {
+    const counts = {
+      value: point.value,
+      percentage: totalHosts ? Math.round((point.value / totalHosts) * 100) : 0,
+      total: totalHosts,
+    };
+    const start = parseISO(point.timestamp);
+    if (!isDaily) {
+      return {
+        timestamp: point.timestamp,
+        label: format(start, "MMM d, h:mm a"),
+        ...counts,
+      };
+    }
+    // A daily point's timestamp is the start of its day at the viewer's
+    // current UTC offset. Across a DST change that is 11 PM of the day before,
+    // so the point is placed at the middle of its day instead.
+    const midday = addHours(start, 12);
+    return {
+      timestamp: midday.toISOString(),
+      label: format(midday, "MMM d"),
+      ...counts,
+    };
+  });
 };

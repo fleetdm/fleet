@@ -36,6 +36,10 @@ func TestGetSCDData(t *testing.T) {
 		{"CVE-C", []uint{3}, before, open},
 		{"CVE-D", []uint{4}, before, open},
 	}
+	manyMissingEntities := make([]string, 40)
+	for i := range manyMissingEntities {
+		manyMissingEntities[i] = fmt.Sprintf("CVE-missing-%d", i)
+	}
 	// A bucket per day starting at 18:30 UTC, as a UTC+5:30 client's midnight.
 	tzStart := time.Date(2026, 4, 20, 18, 30, 0, 0, time.UTC)
 
@@ -164,6 +168,20 @@ func TestGetSCDData(t *testing.T) {
 			mask: chart.NewBitmap([]uint{1, 3, 99}),
 			want: []int{2},
 		},
+		{
+			name:     "long entity list over a short window",
+			rows:     fourEntities,
+			strategy: api.SampleStrategySnapshot, start: b.Add(-day), end: b.Add(day), bucketSize: day,
+			entityIDs: append([]string{"CVE-A", "CVE-C"}, manyMissingEntities...),
+			want:      []int{2, 2},
+		},
+		{
+			name:     "long entity list over a long window",
+			rows:     fourEntities,
+			strategy: api.SampleStrategySnapshot, start: b.Add(-20 * day), end: b, bucketSize: 10 * day,
+			entityIDs: append([]string{"CVE-A", "CVE-C"}, manyMissingEntities...),
+			want:      []int{2, 2},
+		},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -187,6 +205,177 @@ func TestGetSCDData(t *testing.T) {
 			}
 			require.Equal(t, c.want, got)
 		})
+	}
+}
+
+func TestGetSCDSnapshotAt(t *testing.T) {
+	tdb := testutils.SetupTestDB(t, "chart_mysql")
+	ds := NewDatastore(tdb.Conns(), tdb.Logger)
+
+	day := 24 * time.Hour
+	d0 := time.Date(2026, 4, 21, 0, 0, 0, 0, time.UTC)
+	open := scdOpenSentinel
+	fourEntities := []scdSeedRow{
+		{"CVE-A", []uint{1}, d0, open},
+		{"CVE-B", []uint{2}, d0, open},
+		{"CVE-C", []uint{3}, d0, open},
+		{"CVE-D", []uint{4}, d0, open},
+	}
+
+	cases := []struct {
+		name      string
+		rows      []scdSeedRow
+		at        time.Time
+		mask      *roaring.Bitmap
+		entityIDs []string
+		inListMax int
+		want      int
+	}{
+		{
+			name: "only the row live at the instant counts",
+			rows: []scdSeedRow{
+				{"CVE-A", []uint{1}, d0, d0.Add(day)},
+				{"CVE-A", []uint{2, 3}, d0.Add(day), d0.Add(2 * day)},
+				{"CVE-A", []uint{4, 5, 6}, d0.Add(2 * day), open},
+			},
+			at:   d0.Add(day + 12*time.Hour),
+			want: 2,
+		},
+		{
+			name: "a row ending at the instant counts and one starting at it does not",
+			rows: []scdSeedRow{
+				{"CVE-A", []uint{1}, d0, d0.Add(day)},
+				{"CVE-A", []uint{2, 3}, d0.Add(day), open},
+			},
+			at:   d0.Add(day),
+			want: 1,
+		},
+		{
+			name: "an entity closed before the instant does not count",
+			rows: []scdSeedRow{
+				{"CVE-A", []uint{1}, d0, d0.Add(day)},
+				{"CVE-B", []uint{2}, d0, open},
+			},
+			at:   d0.Add(2 * day),
+			want: 1,
+		},
+		{
+			name: "hosts shared by entities count once",
+			rows: []scdSeedRow{
+				{"CVE-A", []uint{1, 2}, d0, open},
+				{"CVE-B", []uint{2, 3}, d0, open},
+			},
+			at:   d0.Add(day),
+			want: 3,
+		},
+		{
+			name: "nothing recorded before the instant",
+			rows: fourEntities,
+			at:   d0,
+			want: 0,
+		},
+		{
+			name: "nil entityIDs matches every entity",
+			rows: fourEntities,
+			at:   d0.Add(day),
+			want: 4,
+		},
+		{
+			name:      "empty entityIDs matches nothing",
+			rows:      fourEntities,
+			at:        d0.Add(day),
+			entityIDs: []string{},
+			want:      0,
+		},
+		{
+			name:      "entityIDs as an IN list",
+			rows:      fourEntities,
+			at:        d0.Add(day),
+			entityIDs: []string{"CVE-A", "CVE-C", "CVE-missing"},
+			want:      2,
+		},
+		{
+			name:      "entityIDs above the IN list limit",
+			rows:      fourEntities,
+			at:        d0.Add(day),
+			entityIDs: []string{"CVE-A", "CVE-B", "CVE-C", "CVE-missing"},
+			inListMax: 2,
+			want:      3,
+		},
+		{
+			name: "filter mask",
+			rows: fourEntities,
+			at:   d0.Add(day),
+			mask: chart.NewBitmap([]uint{1, 3, 99}),
+			want: 2,
+		},
+		{
+			name: "entityIDs match literally whatever they contain",
+			rows: []scdSeedRow{
+				{"it's", []uint{1}, d0, open},
+				{"", []uint{2}, d0, open},
+				{"CVE-A", []uint{3, 4, 5}, d0, open},
+			},
+			at:        d0.Add(day),
+			entityIDs: []string{"it's", "", `x') OR ('1' = '1`, `\`},
+			want:      2,
+		},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			defer tdb.TruncateTables(t)
+			if c.inListMax > 0 {
+				prev := scdEntityInListMax
+				scdEntityInListMax = c.inListMax
+				t.Cleanup(func() { scdEntityInListMax = prev })
+			}
+			for _, r := range c.rows {
+				tdb.InsertSCDRowWithHostIDs(t, "cve", r.entityID, r.hostIDs, r.validFrom, r.validTo)
+			}
+			// A row of another dataset live at every instant must never be counted.
+			tdb.InsertSCDRowWithHostIDs(t, "uptime", "", []uint{1, 2, 3, 4, 5, 6, 7, 8}, d0.Add(-day), open)
+
+			got, err := ds.GetSCDSnapshotAt(t.Context(), "cve", c.at, c.mask, c.entityIDs)
+			require.NoError(t, err)
+			require.Equal(t, c.want, got)
+		})
+	}
+}
+
+// A daily chart built one day at a time must match the range read.
+func TestGetSCDSnapshotAtMatchesGetSCDData(t *testing.T) {
+	tdb := testutils.SetupTestDB(t, "chart_mysql")
+	ds := NewDatastore(tdb.Conns(), tdb.Logger)
+
+	day := 24 * time.Hour
+	// Buckets start at 18:30 UTC, as a UTC+5:30 client's midnight; rows change on UTC hours.
+	start := time.Date(2026, 4, 20, 18, 30, 0, 0, time.UTC)
+	hour := func(h int) time.Time { return time.Date(2026, 4, 21, h, 0, 0, 0, time.UTC) }
+	for _, r := range []scdSeedRow{
+		{"CVE-A", []uint{1, 2}, hour(-30), hour(5)},
+		{"CVE-A", []uint{1}, hour(5), hour(40)},
+		{"CVE-A", []uint{1, 9}, hour(40), scdOpenSentinel},
+		{"CVE-B", []uint{3}, hour(20), hour(21)},
+		{"CVE-B", []uint{3, 4}, hour(60), scdOpenSentinel},
+		{"CVE-C", []uint{5, 6, 7}, hour(-100), hour(70)},
+		{"CVE-D", []uint{8}, hour(90), scdOpenSentinel},
+	} {
+		tdb.InsertSCDRowWithHostIDs(t, "cve", r.entityID, r.hostIDs, r.validFrom, r.validTo)
+	}
+	mask := chart.NewBitmap([]uint{1, 2, 3, 4, 5, 6, 8, 9})
+
+	for _, entityIDs := range [][]string{nil, {"CVE-A", "CVE-B", "CVE-D"}} {
+		pts, err := ds.GetSCDData(t.Context(), "cve", start.Add(-day), start.Add(5*day), day, api.SampleStrategySnapshot, mask, entityIDs)
+		require.NoError(t, err)
+		require.Len(t, pts, 6)
+		distinct := map[int]struct{}{}
+		for _, p := range pts {
+			got, err := ds.GetSCDSnapshotAt(t.Context(), "cve", p.Timestamp.Add(day), mask, entityIDs)
+			require.NoError(t, err)
+			require.Equal(t, p.Value, got, "day starting %s, entities %v", p.Timestamp, entityIDs)
+			distinct[got] = struct{}{}
+		}
+		require.Greater(t, len(distinct), 2, "the seeded history must change from day to day")
 	}
 }
 
