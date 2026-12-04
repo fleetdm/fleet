@@ -8189,8 +8189,11 @@ func testDeletePolicyWithSoftwareActivatesNextActivity(t *testing.T, ds *Datasto
 	require.NoError(t, err)
 	_, err = ds.DeleteTeamPolicies(ctx, fleet.PolicyNoTeamID, []uint{policyNoTm.ID})
 	require.NoError(t, err)
-	require.NoError(t, ds.CleanupPendingPolicyMembership(ctx))
+	// Before the cleanup that removes the policies runs.
+	checkUpcomingActivities(t, ds, hostNoTm, scriptExec.ExecutionID)
+	checkUpcomingActivities(t, ds, hostTm)
 
+	require.NoError(t, ds.CleanupPendingPolicyMembership(ctx))
 	checkUpcomingActivities(t, ds, hostNoTm, scriptExec.ExecutionID)
 	checkUpcomingActivities(t, ds, hostTm)
 }
@@ -8290,8 +8293,11 @@ func testDeletePolicyWithScriptActivatesNextActivity(t *testing.T, ds *Datastore
 	require.NoError(t, err)
 	_, err = ds.DeleteTeamPolicies(ctx, fleet.PolicyNoTeamID, []uint{policyNoTm.ID})
 	require.NoError(t, err)
-	require.NoError(t, ds.CleanupPendingPolicyMembership(ctx))
+	// Before the cleanup that removes the policies runs.
+	checkUpcomingActivities(t, ds, hostNoTm, scriptExec.ExecutionID)
+	checkUpcomingActivities(t, ds, hostTm)
 
+	require.NoError(t, ds.CleanupPendingPolicyMembership(ctx))
 	checkUpcomingActivities(t, ds, hostNoTm, scriptExec.ExecutionID)
 	checkUpcomingActivities(t, ds, hostTm)
 }

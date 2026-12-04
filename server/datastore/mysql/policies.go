@@ -1253,13 +1253,18 @@ func (ds *Datastore) DeleteGlobalPolicies(ctx context.Context, ids []uint) ([]ui
 //
 // Reads that find policies by ID, name or scope skip marked rows with pending_deletion = 0. The row is also detached
 // from everything it referenced, so its unique name and patch title are free, the script, installer, app or profile it
-// used can be deleted, and the reads keyed by those or by an automation flag skip it without that filter.
+// used can be deleted, and the reads keyed by those or by an automation flag skip it without that filter. The policies'
+// queued script runs and installs are canceled once the mark commits.
 func (ds *Datastore) markPoliciesForDeletion(ctx context.Context, ids []uint, teamID *uint) ([]uint, error) {
 	if len(ids) == 0 {
 		return ids, nil
 	}
+	var marked []struct {
+		ID     uint  `db:"id"`
+		TeamID *uint `db:"team_id"`
+	}
 	err := ds.withRetryTxx(ctx, func(tx sqlx.ExtContext) error {
-		stmt, args, err := sqlx.In(`SELECT id FROM policies WHERE id IN (?) AND pending_deletion = 0`, ids)
+		stmt, args, err := sqlx.In(`SELECT id, team_id FROM policies WHERE id IN (?) AND pending_deletion = 0`, ids)
 		if err != nil {
 			return ctxerr.Wrap(ctx, err, "build select policies to delete")
 		}
@@ -1267,12 +1272,16 @@ func (ds *Datastore) markPoliciesForDeletion(ctx context.Context, ids []uint, te
 			stmt += ` AND team_id = ?`
 			args = append(args, *teamID)
 		}
-		var policyIDs []uint
-		if err := sqlx.SelectContext(ctx, tx, &policyIDs, stmt+` FOR UPDATE`, args...); err != nil {
+		marked = marked[:0]
+		if err := sqlx.SelectContext(ctx, tx, &marked, stmt+` FOR UPDATE`, args...); err != nil {
 			return ctxerr.Wrap(ctx, err, "select policies to delete")
 		}
-		if len(policyIDs) == 0 {
+		if len(marked) == 0 {
 			return nil
+		}
+		policyIDs := make([]uint, 0, len(marked))
+		for _, p := range marked {
+			policyIDs = append(policyIDs, p.ID)
 		}
 
 		// A live policy's checksum input starts with its fleet ID, or with the separator for a global policy, so this
@@ -1312,6 +1321,12 @@ func (ds *Datastore) markPoliciesForDeletion(ctx context.Context, ids []uint, te
 	})
 	if err != nil {
 		return nil, ctxerr.Wrap(ctx, err, "mark policies for deletion")
+	}
+	// The policies are already deleted, so a failure here doesn't fail the request: the cleanup cancels them again.
+	for _, p := range marked {
+		if err := ds.cancelPendingAutomationsForPolicy(ctx, p.ID, p.TeamID); err != nil {
+			ds.logger.ErrorContext(ctx, "cancel pending automations of deleted policy", "policy_id", p.ID, "err", err)
+		}
 	}
 	return ids, nil
 }
