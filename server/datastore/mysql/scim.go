@@ -217,7 +217,7 @@ func scimUserByUserNameOrEmail(ctx context.Context, q sqlx.QueryerContext, logge
 }
 
 // ScimUserByHostID retrieves a SCIM user associated with a host ID
-func (ds *Datastore) ScimUserByHostID(ctx context.Context, hostID uint) (*fleet.ScimUser, error) {
+func (ds *Datastore) ScimUserByHostID(ctx context.Context, hostID uint) (*fleet.HostScimUser, error) {
 	user, err := getScimUserLiteByHostID(ctx, ds.reader(ctx), hostID)
 	if err != nil {
 		return nil, err
@@ -242,17 +242,22 @@ func (ds *Datastore) ScimUserByHostID(ctx context.Context, hostID uint) (*fleet.
 
 // returns the ScimUser for the host, without emails and groups filled (only
 // the scim_users table attributes).
-func getScimUserLiteByHostID(ctx context.Context, q sqlx.QueryerContext, hostID uint) (*fleet.ScimUser, error) {
+func getScimUserLiteByHostID(ctx context.Context, q sqlx.QueryerContext, hostID uint) (*fleet.HostScimUser, error) {
+	// Only the Entra join ingest links a host from that row, and the paths that supersede the row delete its link in the same transaction,
+	// so while the row exists the link rests on it. Read in this statement, not a separate one, so the flag describes the same link.
 	const query = `
 		SELECT
-			su.id, su.external_id, su.user_name, su.given_name, su.family_name, su.department, su.active, su.updated_at
+			su.id, su.external_id, su.user_name, su.given_name, su.family_name, su.department, su.active, su.updated_at,
+			EXISTS (
+				SELECT 1 FROM host_emails he WHERE he.host_id = host_scim_user.host_id AND he.source = ?
+			) AS device_reported_host_link
 		FROM scim_users su
 		JOIN host_scim_user ON su.id = host_scim_user.scim_user_id
 		WHERE host_scim_user.host_id = ?
 		ORDER BY su.id LIMIT 1
 	`
-	var user fleet.ScimUser
-	err := sqlx.GetContext(ctx, q, &user, query, hostID)
+	var user fleet.HostScimUser
+	err := sqlx.GetContext(ctx, q, &user, query, fleet.DeviceMappingEntraJoin, hostID)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, notFound("scim user for host").WithID(hostID)
@@ -953,6 +958,9 @@ func (ds *Datastore) CreateScimGroup(ctx context.Context, group *fleet.ScimGroup
 			group.DisplayName,
 		)
 		if err != nil {
+			if IsDuplicate(err) {
+				return ctxerr.Wrap(ctx, alreadyExists("ScimGroup", group.DisplayName), "insert scim group")
+			}
 			return ctxerr.Wrap(ctx, err, "insert scim group")
 		}
 
@@ -1225,6 +1233,9 @@ func updateScimGroupAttributes(ctx context.Context, tx sqlx.ExtContext, group *f
 		group.ID,
 	)
 	if err != nil {
+		if IsDuplicate(err) {
+			return ctxerr.Wrap(ctx, alreadyExists("ScimGroup", group.DisplayName), "update scim group")
+		}
 		return ctxerr.Wrap(ctx, err, "update scim group")
 	}
 

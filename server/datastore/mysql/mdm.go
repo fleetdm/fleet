@@ -3356,6 +3356,18 @@ func reconcileHostEmailsFromMdmIdpAccountsDB(ctx context.Context, tx sqlx.ExtCon
 			return nil, ctxerr.Wrap(ctx, err, "delete host_emails")
 		}
 	}
+	// The rows above come from this transaction's snapshot. A device report committed since then left an Entra join row
+	// they don't include, so delete by source too, a current read, or that row and its link would survive next to the
+	// authenticated mapping, which stops the Entra ingest from ever cleaning them up.
+	entraDelRes, err := tx.ExecContext(ctx, `DELETE FROM host_emails WHERE host_id = ? AND source = ?`, hostID, fleet.DeviceMappingEntraJoin)
+	if err != nil {
+		return nil, ctxerr.Wrap(ctx, err, "delete entra join host_emails")
+	}
+	if n, err := entraDelRes.RowsAffected(); err != nil {
+		return nil, ctxerr.Wrap(ctx, err, "delete entra join host_emails rows affected")
+	} else if n > 0 {
+		removingEntraJoin = true
+	}
 	if removingEntraJoin {
 		// Drop the SCIM link that came with the device-reported mapping so the
 		// authenticated user gets linked; the association step skips hosts that have one.

@@ -38,32 +38,6 @@ The goal of the 🌐 Buy online group is to provide the best possible customer e
 | DRI                               | [First impressions product group](https://fleetdm.com/handbook/company/product-groups#first-impressions)
 
 
-## Customer support service level objectives (SLAs)
-
-**Fleet Free:**
-
-| Impact level | Definition | Preferred contact | Response time |
-|:---|:---|:---|:---|
-| All inquiries | Any request regardless of impact level or severity | Osquery #fleet Slack channel | No guaranteed resolution |
-
-> **Note:** If you're using Fleet Free, you can also access community support by [opening a bug](https://github.com/fleetdm/fleet/issues/new?assignees=&labels=bug%2C%3Areproduce&projects=&template=bug-report.md&title=) in the [Fleet GitHub](https://github.com/fleetdm/fleet/) repository.
-
-**Fleet Premium:**
-
-| Impact level | Definition | Preferred contact | Response time |
-|:-----|:----|:----|:-----|
-| Emergency (P0) | Your production instance of Fleet is unavailable or completely unusable. For example, if Fleet is showing 502 errors for all users. | Expedited phone/chat/email support during business hours. </br></br>Email the contact address provided in your Fleet contract or chat with us via your dedicated private Slack channel | **≤4 hours** |
-| High (P1) | Fleet is highly degraded with significant business impact. | Expedited phone/chat/email support during business hours. </br></br>Email the contact address provided in your Fleet contract or chat with us via your dedicated private Slack channel | **≤4 business hours** |
-| Medium (P2) | Something is preventing normal Fleet operation, and there may or may not be minor business impact. | Standard email/chat support | ≤1 business day | 
-| Low (P3) | Questions or clarifications around features, documentation, deployments, or "how to's". | Standard email/chat support | 1-2 business days | 
-
-> **Note:** Fleet business hours for support are Monday-Friday, 6AM-4PM Pacific Time, excluding current U.S. federal holidays during which responses may be delayed for Medium and Low impact issues. Refer to your welcome email for contact and support info. 
-
-**Emergency (P0) request communications:**
-
-![Screen Shot 2022-12-05 at 10 22 43 AM](https://user-images.githubusercontent.com/114112018/205676145-38491aa2-288d-4a6c-a611-a96b5a87a0f0.png)
-
-
 ## GTM territory assignments
 
 For current territory assignments, see the ["GTM territory assignments" spreadsheet (confidential)](https://docs.google.com/spreadsheets/d/1QuxmpSDeAaobE9IFBM7BLASoQwU-YeFs7DUsey59bNM/edit?gid=1371329015#gid=1371329015).
@@ -495,6 +469,15 @@ The goal of a slide deck is not necessarily to walk every customer through it.  
 - [Fleet for partners (PDF)](https://docs.google.com/presentation/d/1iNvn5EYnkklKxguYzrOh6ZNvZee53OqAlF3rc_Da_Us/edit?slide=id.g3871afd58d8_0_0#slide=id.g3871afd58d8_0_0)
 - [Zero touch, $0 (PDF)](https://drive.google.com/file/d/1Vm2e1JXxe1MNrxm08YSeikFuYgq2mnTC/view)
 
+### Update a PDF
+
+Each PDF above is exported from a Keynote file, so you can make changes yourself without waiting for the design team.
+
+1. Download the Keynote file from the [Keynote source folder](https://drive.google.com/drive/folders/1fs8Da68Zirgr6gGcZ6zDOQOlMKgocq8a) (internal), make your changes, and upload the updated Keynote file back to the same folder.
+2. In Keynote, select **File** > **Export To** > **PDF**. Set **Image Quality** to **Best** and leave **Include skipped slides** unchecked.
+3. Rename the exported PDF to match the current filename exactly (for example, `fleet-fast-track.pdf`). Links on fleetdm.com and in past emails point to that filename, so a new name breaks them.
+4. Upload the PDF to [`website/assets/pdfs/`](https://github.com/fleetdm/fleet/tree/main/website/assets/pdfs) on GitHub (**Add file** > **Upload files**). Uploading a file with the same name replaces the old one. Open a pull request and request a review from Mike T or Eric Shaw (see [Making a pull request](https://fleetdm.com/handbook/company/writing#making-a-pull-request)).
+5. After the pull request merges, open the PDF's fleetdm.com URL in a private browser window to confirm the new version is live. A regular window may show the old, cached version.
 
 ## Go-To-Market runbook
 

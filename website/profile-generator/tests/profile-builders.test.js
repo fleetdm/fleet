@@ -179,6 +179,25 @@ describe('profile builders', function() {
       assert.ok(!/<Atomic>/.test(profile));
     });
 
+    it('writes a user-only Policy node under ./User, and leaves any other node\'s scope as the model wrote it', function() {
+      let built = build([
+        { verb: 'Replace', locURI: './Device/Vendor/MSFT/Policy/Config/ADMX_ControlPanel/NoControlPanel', data: '<enabled/>' },
+        { verb: 'Replace', locURI: './Vendor/MSFT/Policy/Config/ADMX_ControlPanelDisplay/CPL_Personalization_NoDesktopBackgroundUI', data: '<enabled/>' },
+        { verb: 'Replace', locURI: './User/Vendor/MSFT/Policy/Config/Camera/AllowCamera', data: 0 },
+        { verb: 'Replace', locURI: './User/Vendor/MSFT/Policy/Config/Autoplay/TurnOffAutoPlay', data: '<enabled/>' },
+        { verb: 'Replace', locURI: './Device/Vendor/MSFT/Policy/Config/Autoplay/DisallowAutoplayForNonVolumeDevices', data: '<enabled/>' },
+      ]);
+      assert.deepStrictEqual(built.unusableCommands, []);
+      let locUris = Array.from(built.profile.matchAll(/<LocURI>([^<]*)<\/LocURI>/g), (match)=>{ return match[1]; });
+      assert.deepStrictEqual(locUris, [
+        './User/Vendor/MSFT/Policy/Config/ADMX_ControlPanel/NoControlPanel',
+        './User/Vendor/MSFT/Policy/Config/ADMX_ControlPanelDisplay/CPL_Personalization_NoDesktopBackgroundUI',
+        './User/Vendor/MSFT/Policy/Config/Camera/AllowCamera',
+        './User/Vendor/MSFT/Policy/Config/Autoplay/TurnOffAutoPlay',
+        './Device/Vendor/MSFT/Policy/Config/Autoplay/DisallowAutoplayForNonVolumeDevices',
+      ]);
+    });
+
     it('takes a SyncML format or a common alias from the model for a node the reference does not list, and rejects anything else', function() {
       let built = build([
         { verb: 'Replace', locURI: './Device/Vendor/MSFT/Example/Unlisted/Count', data: 5, format: 'integer' },
@@ -238,6 +257,21 @@ describe('profile builders', function() {
       assert.ok(!/VPNv2\/CorpVPN<\/LocURI><\/Target><Data>/.test(profile));
       assert.ok(_.contains(profile, '<Data><![CDATA[<VPNProfile><NativeProfile><Servers>vpn.example.com</Servers>'));
       assert.strictEqual(build([{ verb: 'Add', locURI: './Device/Vendor/MSFT/VPNv2/CorpVPN', data: 'x' }]).unusableCommands.length, 1);
+    });
+
+    it('writes the DeviceLock nodes that reset the password length ahead of it, and leaves everything else in order', function() {
+      let deviceLock = (name, data)=>{ return { verb: 'Replace', locURI: `./Device/Vendor/MSFT/Policy/Config/DeviceLock/${name}`, data }; };
+      let built = build([
+        { verb: 'Replace', locURI: './Device/Vendor/MSFT/Policy/Config/Camera/AllowCamera', data: 0 },
+        deviceLock('MinDevicePasswordLength', 6),
+        deviceLock('AlphanumericDevicePasswordRequired', 1),
+        deviceLock('MinDevicePasswordComplexCharacters', 1),
+        deviceLock('DevicePasswordEnabled', 0),
+        deviceLock('MaxInactivityTimeDeviceLock', 15),
+      ]);
+      assert.deepStrictEqual(built.unusableCommands, []);
+      let nodeNames = Array.from(built.profile.matchAll(/\/([^/<]+)<\/LocURI>/g), (match)=>{ return match[1]; });
+      assert.deepStrictEqual(nodeNames, ['DevicePasswordEnabled', 'AlphanumericDevicePasswordRequired', 'AllowCamera', 'MinDevicePasswordLength', 'MinDevicePasswordComplexCharacters', 'MaxInactivityTimeDeviceLock']);
     });
 
     it('wraps every command in one <Atomic> when asked to', function() {

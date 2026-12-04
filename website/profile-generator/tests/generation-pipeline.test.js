@@ -494,6 +494,15 @@ describe('configuration profile generation pipeline', function() {
       assert.match(result.generatedProfile.deliveryNotes, /ask for an account password policy/);
     });
 
+    it('for the device lock\'s password rules asked for as a PIN, offering Windows Hello for Business instead of the account policy', async function() {
+      generationOutcomes = [responseWith(`<Atomic>${deviceLockPolicy('DevicePasswordEnabled', 0)}${deviceLockPolicy('MinDevicePasswordLength', 6)}</Atomic>`)];
+      let result = await generate('csp', false, 'Require a 6 digit pin for unlock');
+      assert.match(result.generatedProfile.deliveryNotes, /^These are the device lock's password settings/);
+      assert.match(result.generatedProfile.deliveryNotes, /Windows Hello for Business PIN policy on devices joined to Microsoft Entra/);
+      assert.match(result.generatedProfile.deliveryNotes, /ask again with your Entra tenant ID/);
+      assert.doesNotMatch(result.generatedProfile.deliveryNotes, /account password policy/);
+    });
+
     it('for both, without offering either as an alternative, when a profile sets both', async function() {
       let result = await generateWindows(`<Atomic>${deviceLockPolicy('DevicePasswordEnabled', 0)}${deviceLockPolicy('MinDevicePasswordLength', 6)}${deviceLockPolicy('PasswordComplexity', 1)}</Atomic>`);
       assert.match(result.generatedProfile.deliveryNotes, /^This profile sets both Windows' password policy for user accounts and the device lock's password settings/);
@@ -509,6 +518,74 @@ describe('configuration profile generation pipeline', function() {
 
     it('nor for a lookalike node name', async function() {
       let result = await generateWindows(deviceLockPolicy('MinimumPasswordLengthAudit', 12));
+      assert.strictEqual(result.generatedProfile.deliveryNotes, '');
+    });
+
+  });
+
+  describe('notes that a Windows Hello for Business profile applies only to its tenant', function() {
+
+    let tenantId = 'AAAAAAAA-BBBB-4CCC-8DDD-EEEEEEEEEEEE';
+    let pinComplexity = (locUriTenant, name, data)=>{
+      return `<Replace><Item><Meta><Format xmlns="syncml:metinf">int</Format></Meta><Target><LocURI>./Device/Vendor/MSFT/PassportForWork/${locUriTenant}/Policies/PINComplexity/${name}</LocURI></Target><Data>${data}</Data></Item></Replace>`;
+    };
+
+    it('naming the tenant once, however many of its nodes the profile sets', async function() {
+      generationOutcomes = [responseWith(pinComplexity(tenantId, 'MinimumPINLength', 6) + pinComplexity(tenantId, 'Digits', 1))];
+      let result = await generate('csp', false, `Require a Windows Hello PIN of at least 6 digits for Entra tenant ${tenantId}`);
+      assert.strictEqual(result.generatedProfile.deliveryNotes, `These Windows Hello for Business settings apply only to devices joined to the Microsoft Entra tenant ${tenantId.toLowerCase()}, so scope this profile to those devices.`);
+    });
+
+    it('but not for a PassportForWork node outside a tenant', async function() {
+      generationOutcomes = [responseWith('<Replace><Item><Meta><Format xmlns="syncml:metinf">bool</Format></Meta><Target><LocURI>./Device/Vendor/MSFT/PassportForWork/Biometrics/FacialFeaturesUseEnhancedAntiSpoofing</LocURI></Target><Data>true</Data></Item></Replace>')];
+      let result = await generate('csp', false, 'Require enhanced anti-spoofing for Windows Hello face recognition.');
+      assert.strictEqual(result.generatedProfile.deliveryNotes, '');
+    });
+
+  });
+
+  describe('notes that a wallpaper lock needs an image', function() {
+
+    let userPolicy = (area, name, data)=>{
+      return `<Replace><Item><Meta><Format xmlns="syncml:metinf">chr</Format></Meta><Target><LocURI>./User/Vendor/MSFT/Policy/Config/${area}/${name}</LocURI></Target><Data><![CDATA[${data}]]></Data></Item></Replace>`;
+    };
+    let wallpaperLock = userPolicy('ADMX_ControlPanelDisplay', 'CPL_Personalization_NoDesktopBackgroundUI', '<enabled/>');
+    let desktopImageUrl = (data)=>{
+      return `<Replace><Item><Meta><Format xmlns="syncml:metinf">chr</Format></Meta><Target><LocURI>./Vendor/MSFT/Personalization/DesktopImageUrl</LocURI></Target><Data>${data}</Data></Item></Replace>`;
+    };
+    let generateWindows = async (profile, deliveryNotes = '')=>{
+      generationOutcomes = [Object.assign(responseWith(profile), { deliveryNotes })];
+      return await generate('csp', true, 'Prevent users from changing the desktop wallpaper');
+    };
+
+    it('when the profile only locks it, after the model\'s own note', async function() {
+      let result = await generateWindows(wallpaperLock, 'A note from the model.');
+      assert.match(result.generatedProfile.deliveryNotes, /^A note from the model\. Users can still change the wallpaper/);
+      assert.match(result.generatedProfile.deliveryNotes, /ADMX_Desktop\/Wallpaper/);
+      assert.match(result.generatedProfile.deliveryNotes, /DesktopImageUrl/);
+    });
+
+    it('but not when the profile also sets an image, either way', async function() {
+      for (let image of [userPolicy('ADMX_Desktop', 'Wallpaper', '<enabled/><data id="WallpaperName" value="C:\\Wallpaper\\corp.jpg"/>'), desktopImageUrl('https://example.com/wallpaper.jpg')]) {
+        let result = await generateWindows(wallpaperLock + image);
+        assert.strictEqual(result.generatedProfile.deliveryNotes, '');
+      }
+    });
+
+    it('even when the image URL is blank', async function() {
+      for (let blank of ['', '<![CDATA[ ]]>']) {
+        let result = await generateWindows(wallpaperLock + desktopImageUrl(blank));
+        assert.match(result.generatedProfile.deliveryNotes, /^Users can still change the wallpaper/, JSON.stringify(blank));
+      }
+    });
+
+    it('even when the model\'s own note names one of the image settings', async function() {
+      let result = await generateWindows(wallpaperLock, 'DesktopImageUrl is not needed for this profile.');
+      assert.match(result.generatedProfile.deliveryNotes, /^DesktopImageUrl is not needed for this profile\. Users can still change the wallpaper/);
+    });
+
+    it('but not when the lock is disabled', async function() {
+      let result = await generateWindows(userPolicy('ADMX_ControlPanelDisplay', 'CPL_Personalization_NoDesktopBackgroundUI', '<disabled/>'));
       assert.strictEqual(result.generatedProfile.deliveryNotes, '');
     });
 
