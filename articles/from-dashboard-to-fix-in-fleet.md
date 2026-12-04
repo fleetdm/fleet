@@ -1,0 +1,77 @@
+# From a number on a dashboard to a fix in Fleet
+
+*A dashboard that ends in a shrug is a report. These end in a configuration profile, a policy, or a list you can take to a meeting.*
+
+## Key takeaways
+
+- **Every dashboard should end in an action.** The DEX dashboards are built to hand you the next step, not just the finding.
+- **Sleep settings ship as a profile.** Pick the timeouts you want and copy a configuration profile or script straight into Fleet.
+- **AI policy ships as Fleet policies.** Your decisions on the AI governance dashboard become policies you can add to GitOps.
+- **Patching tells you what to fix first.** Patch velocity works out the few changes that would speed up updates the most, from your own data.
+- **Lists for the meetings that decide money.** Idle seats become a reclaim list and aging laptops become a refresh shortlist, ready to copy.
+
+<a purpose="cta-button" href="/guides/build-dex-dashboards-with-fleet-and-claude">Turn findings into fixes</a>
+
+Most dashboards stop at the finding. You see a red number, open a ticket, and start over somewhere else to work out what to change. By the time the fix ships, nobody remembers which chart started it.
+
+The DEX dashboards try to close that gap. Wherever a finding has an obvious fix, the dashboard hands it to you.
+
+## Sleep settings ship as a profile
+
+On the Sustainability dashboard, the "Fix sleep settings" panel turns a finding into a file. Pick the sleep and display timeouts you want, in minutes, then copy a macOS configuration profile, a Windows profile, or a Linux script for GNOME.
+
+![Fix sleep settings: pick timeouts, then copy a profile or script](../website/assets/images/articles/12-days-of-dex-sustainability-fix-sleep-settings-1288x450@2x.png)
+
+Add it in Fleet, test it on one computer, and roll it out to the rest.
+
+## AI policy ships as Fleet policies
+
+On the AI governance dashboard, every decision you make becomes something Fleet can enforce. The "Enforce it in Fleet" panel gives you the matching Fleet policies, starting with one that fails whenever an AI agent runs with its permission checks turned off.
+
+![Enforce it in Fleet: policies ready to copy as YAML](../website/assets/images/articles/12-days-of-dex-ai-governance-enforce-it-in-fleet-736x609@2x.png)
+
+Akira Okamoto, director of IT infrastructure at Veeva, described where this is heading at Fleet's Virtual Summit:
+
+> "Instead of giving that user months to remediate themselves, just try to start applying auto remediations."
+>
+> Akira Okamoto, Director of IT Infrastructure, Veeva
+
+Copy the policies as YAML, add them to your GitOps policies file, and automate a script or a ticket when one fails.
+
+## Patching tells you what to fix first
+
+The Patch velocity dashboard ends with "What would speed this up," a short list of changes worked out from your own fleet's data.
+
+<!-- Numbers and screenshots come from the Nov 19, 2026 snapshot of Fleet's Workstations fleet. If you reshoot, re-pull the numbers in the same session. -->
+![What would speed this up, worked out from Fleet's own data](../website/assets/images/articles/12-days-of-dex-patch-velocity-what-would-speed-this-up-1288x559@2x.png)
+
+On our own computers, it pointed to five slow computers that averaged 3.9 days to apply updates against 1.1 days for everyone else, four apps worth updating automatically, and 13 computers holding 38% of all outdated installs. Each line names the fix: follow up, automate, or set a deadline.
+
+## Lists for the meetings that decide money
+
+Some fixes aren't settings. They're decisions in a budget or renewal meeting. Software usage groups every app into remove, right-size at renewal, or keep, and the reclaim list copies as CSV. Hardware lifecycle sorts every computer into refresh, repair, investigate, watch, or defer. Every trend chart has a "Copy as CSV" button for the slide that needs it.
+
+## Ship the fix as code
+
+The fixes that last are the ones that live in code. Mohammed Saqr of Block described his team's rule for managing devices at Fleet's Virtual Summit: "Managing configs through code, and only through code."
+
+Profiles and policies from these dashboards fit straight into that workflow. Commit them to your Fleet GitOps repository, review them in a pull request, and let CI apply them to every computer you manage.
+
+## Finding, fix, done
+
+The value of a dashboard isn't the chart. It's the change you make because of it. When the fix comes with the finding, the gap between noticing a problem and solving it gets a lot shorter.
+
+## See it live
+
+- **Build your own:** [Build DEX dashboards with Fleet and Claude](/guides/build-dex-dashboards-with-fleet-and-claude) sets up all nine dashboards.
+- **Get a demo:** [Talk to us](/contact) about managing devices as code with Fleet.
+
+---
+*This is day 11 of [12 days of DEX](/articles/dex-overview-one-page-for-every-computer). Tomorrow: how we built all of it, and how to build your own.*
+
+<meta name="articleTitle" value="From a number on a dashboard to a fix in Fleet">
+<meta name="authorFullName" value="Allen Houchins">
+<meta name="authorGitHubUsername" value="allenhouchins">
+<meta name="publishedOn" value="2026-12-21">
+<meta name="category" value="articles">
+<meta name="description" value="Day 11 of 12 days of DEX: turn dashboard findings into Fleet configuration profiles, policies, and lists you can act on.">
