@@ -404,6 +404,17 @@ As we use sentence case, only the first word is capitalized. But, if a word woul
 The reason for sentence case at Fleet is that everyone capitalizes differently in English, and capitalization conventions have not been taught very consistently in schools.  Sentence case simplifies capitalization rules so that contributors can deliver more natural, even-looking content with a voice that feels similar no matter where you're reading it.
 
 
+## Why rewrite headings?
+
+After you write a heading in a document or slide deck, come back and rewrite it.
+
+Most people (about 80%) read only the headings, so that's where the extra energy pays off. David Ogilvy made the same case for advertising: on average, five times as many people read the headline as read the body copy, so most of your effort belongs there. Fleet's [writing guide](https://fleetdm.com/handbook/company/writing) makes a similar point about cutting what you write.
+
+A first draft heading usually says what the section shows, like "Historical ARR." Instead, think about who is reading, and write the message you want them to hear if they get nothing else. "Revenue doubled year over year" tells the reader the point. "Planned integrations" becomes "Controlling the entire IT estate like magic."
+
+The heading is the first impression, and it sets the tone for everything under it.
+
+
 ## Why not use superlatives?
 
 A superlative is an adjective or adverb that expresses the degree of a quality, such as "best," "worst," or "most beautiful."
