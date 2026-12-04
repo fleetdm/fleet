@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "14.5.1",
+      "version": "14.6.0",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'com.syntevo.smartsvn';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.syntevo.smartsvn' AND version_compare(bundle_short_version, '14.5.1') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.syntevo.smartsvn' AND version_compare(bundle_short_version, '14.6.0') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'com.syntevo.smartsvn' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://www.smartsvn.com/downloads/smartsvn/smartsvn-aarch64-14_5_1.dmg",
+      "installer_url": "https://download.syntevo.com/smartsvn/smartsvn-14_6_0-macos-arm64.dmg",
       "install_script_ref": "3e47cb3c",
       "uninstall_script_ref": "77d26349",
-      "sha256": "bc39635559d13a9fbe49f132e6753705c44b11eff697845c3b685a1bcaf64cca",
+      "sha256": "66d9cc4f62d4eebf00d1c1162d5e982fe5046f15f6c63f7ee7e3a7ff34a853c8",
       "default_categories": [
         "Productivity"
       ]
