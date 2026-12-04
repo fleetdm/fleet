@@ -16,6 +16,7 @@ import (
 
 	"github.com/fleetdm/fleet/v4/server/fleet"
 	apple_mdm "github.com/fleetdm/fleet/v4/server/mdm/apple"
+	"github.com/fleetdm/fleet/v4/server/mdm/msstore"
 	"github.com/fleetdm/fleet/v4/server/mdm/nanomdm/mdm"
 	"github.com/smallstep/pkcs7"
 	"github.com/stretchr/testify/assert"
@@ -340,4 +341,22 @@ func TestSoftwareAITools(t *testing.T) {
 	for _, r := range newAgent("windows", softwareAIToolsCount{markedApps: 2}).softwareAITools() {
 		require.NotEqual(t, "ai_tools", r["source"])
 	}
+}
+
+func TestWindowsMSIXRows(t *testing.T) {
+	on := windowsMSIXRows("host-a", true)
+	off := windowsMSIXRows("host-a", false)
+	require.Len(t, off, len(on))
+	require.InDelta(t, 79, len(on), 10)
+
+	var spotify bool
+	for i := range on {
+		require.True(t, msstore.IsPackageFamilyName(on[i]["application_id"]), on[i]["name"])
+		require.Empty(t, off[i]["application_id"])
+		require.Equal(t, "programs", on[i]["source"])
+		spotify = spotify || on[i]["application_id"] == "SpotifyAB.SpotifyMusic_zpdnekdrzrea0"
+	}
+	require.True(t, spotify)
+	require.Equal(t, on, windowsMSIXRows("host-a", true))
+	require.NotEqual(t, on, windowsMSIXRows("host-b", true))
 }

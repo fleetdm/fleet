@@ -34,6 +34,11 @@ func LooksLikeStoreID(s string) bool {
 	return looseStoreIDRegex.MatchString(s) && hasLetterRegex.MatchString(s)
 }
 
+// IsPackageFamilyName reports whether s is a well-formed package family name, like OpenAI.Codex_2p2nqsd0c76g0.
+func IsPackageFamilyName(s string) bool {
+	return packageFamilyNameRegex.MatchString(s)
+}
+
 // SubstituteStoreVariables replaces $MICROSOFT_STORE_ID and $PACKAGE_ID in script with single-quoted literals. Both
 // values are checked against allowlists first, since the result runs as SYSTEM on Windows hosts.
 func SubstituteStoreVariables(script, storeID, packageFamilyName string) (string, error) {

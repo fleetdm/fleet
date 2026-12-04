@@ -1275,6 +1275,15 @@ func (ds *Datastore) getOrInsertSoftwareTitleForVPPApp(ctx context.Context, tx s
 		return 0, ctxerr.Wrap(ctx, err, "optimistic get or insert app store app")
 	}
 
+	if source == "programs" && app.BundleIdentifier != "" {
+		// Inventory may have created the keyed title under osquery's name. Ingestion never renames a matched title, so the
+		// Store name sticks. A title without application_id is keyed by its name, which renaming would change.
+		if _, err := tx.ExecContext(ctx, `UPDATE software_titles SET name = ? WHERE id = ? AND application_id IS NOT NULL`,
+			app.Name, titleID); err != nil {
+			return 0, ctxerr.Wrap(ctx, err, "set microsoft store app title name")
+		}
+	}
+
 	return titleID, nil
 }
 

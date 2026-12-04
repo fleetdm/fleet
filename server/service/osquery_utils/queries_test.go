@@ -6825,3 +6825,115 @@ func TestLuksVerifyQuerySelectsRootLUKSDevice(t *testing.T) {
 		})
 	}
 }
+
+// TestSoftwareWindowsApplicationID runs the Windows software query against sqlite, which osquery embeds.
+func TestSoftwareWindowsApplicationID(t *testing.T) {
+	newDB := func(t *testing.T, programsColumns string) *sql.DB {
+		db, err := sql.Open("sqlite3", ":memory:")
+		require.NoError(t, err)
+		t.Cleanup(func() { db.Close() })
+		for _, stmt := range []string{
+			`CREATE TABLE users (uid INTEGER, gid INTEGER, uuid TEXT, username TEXT, type TEXT, shell TEXT, directory TEXT)`,
+			`CREATE TABLE "groups" (gid INTEGER, groupname TEXT)`,
+			`CREATE TABLE programs (` + programsColumns + `)`,
+			`CREATE TABLE ie_extensions (name TEXT, version TEXT, path TEXT)`,
+			`CREATE TABLE chrome_extensions (uid INTEGER, name TEXT, version TEXT, identifier TEXT, browser_type TEXT, path TEXT)`,
+			`CREATE TABLE firefox_addons (uid INTEGER, name TEXT, version TEXT, identifier TEXT, path TEXT)`,
+			`CREATE TABLE chocolatey_packages (name TEXT, version TEXT, path TEXT)`,
+			`INSERT INTO users VALUES (1001, 1001, 'u1', 'alice', 'local', 'C:\Windows\system32\cmd.exe', 'C:\Users\alice')`,
+			`INSERT INTO chrome_extensions VALUES (1001, 'uBlock', '1.0', 'cjpalhdlnbpafiamejdnhcphjbkeiagm', 'chrome', 'C:\ext')`,
+		} {
+			_, err = db.Exec(stmt)
+			require.NoError(t, err, stmt)
+		}
+		return db
+	}
+
+	t.Run("osquery 5.17.0 programs columns", func(t *testing.T) {
+		db := newDB(t, `name TEXT, version TEXT, install_location TEXT, install_source TEXT, language TEXT, publisher TEXT,
+			uninstall_string TEXT, install_date TEXT, identifying_number TEXT, package_family_name TEXT, upgrade_code TEXT`)
+		_, err := db.Exec(`INSERT INTO programs (name, version, publisher, install_location, package_family_name, upgrade_code) VALUES
+			('Codex', '1.0.0.0', 'OpenAI', 'C:\Program Files\WindowsApps\OpenAI.Codex', 'OpenAI.Codex_2p2nqsd0c76g0', ''),
+			('7-Zip', '24.09', 'Igor Pavlov', 'C:\Program Files\7-Zip', '', '{23170F69-40C1-2702-0000-000004000000}')`)
+		require.NoError(t, err)
+
+		rows, err := db.Query(softwareWindows.Query)
+		require.NoError(t, err)
+		defer rows.Close()
+		cols, err := rows.Columns()
+		require.NoError(t, err)
+		require.Equal(t, "application_id", cols[len(cols)-1])
+
+		got := map[string][2]string{}
+		for rows.Next() {
+			var name, version, extensionID, extensionFor, source, vendor, installedPath, upgradeCode, applicationID string
+			require.NoError(t, rows.Scan(&name, &version, &extensionID, &extensionFor, &source, &vendor, &installedPath, &upgradeCode, &applicationID))
+			got[name] = [2]string{source, applicationID}
+		}
+		require.NoError(t, rows.Err())
+		require.Equal(t, map[string][2]string{
+			"Codex":  {"programs", "OpenAI.Codex_2p2nqsd0c76g0"},
+			"7-Zip":  {"programs", ""},
+			"uBlock": {"chrome_extensions", ""},
+		}, got)
+	})
+
+	t.Run("osquery 5.16.0 programs columns fail", func(t *testing.T) {
+		db := newDB(t, `name TEXT, version TEXT, install_location TEXT, install_source TEXT, language TEXT, publisher TEXT,
+			uninstall_string TEXT, install_date TEXT, identifying_number TEXT`)
+		_, err := db.Exec(softwareWindows.Query)
+		require.ErrorContains(t, err, "no such column")
+	})
+
+	t.Run("Fleet Free includes the query", func(t *testing.T) {
+		queries := GetDetailQueries(t.Context(), config.FleetConfig{}, nil, &fleet.Features{EnableSoftwareInventory: true}, Integrations{}, nil)
+		require.Contains(t, queries, "software_windows")
+		require.Equal(t, softwareWindows.Query, queries["software_windows"].Query)
+		require.Contains(t, queries["software_windows"].Query, "package_family_name AS application_id")
+	})
+}
+
+func TestDirectIngestSoftwareWindowsApplicationID(t *testing.T) {
+	ds := new(mock.Store)
+	host := &fleet.Host{ID: 1, Platform: "windows"}
+	var ingested []fleet.Software
+	ds.UpdateHostSoftwareFunc = func(ctx context.Context, hostID uint, software []fleet.Software, _ ...fleet.UpdateHostSoftwareOption) (*fleet.UpdateHostSoftwareDBResult, error) {
+		ingested = software
+		return nil, nil
+	}
+	ds.UpdateHostSoftwareInstalledPathsFunc = func(ctx context.Context, hostID uint, sPaths map[string]fleet.ExecutableHashes, result *fleet.UpdateHostSoftwareDBResult) error {
+		return nil
+	}
+
+	row := func(name, source, applicationID, upgradeCode string) map[string]string {
+		return map[string]string{
+			"name": name, "version": "1.0", "source": source, "vendor": "", "installed_path": "",
+			"extension_id": "", "extension_for": "", "upgrade_code": upgradeCode, "application_id": applicationID,
+		}
+	}
+	rows := []map[string]string{
+		row("Codex", "programs", "OpenAI.Codex_2p2nqsd0c76g0", ""),
+		row("Codex smart quote", "programs", "OpenAI.Codex\u2019_2p2nqsd0c76g0", ""),
+		row("Wildcard", "programs", "Microsoft.*_8wekyb3d8bbwe", ""),
+		row("Empty", "programs", "", ""),
+		row("Extension", "chrome_extensions", "OpenAI.Codex_2p2nqsd0c76g0", ""),
+		row("7-Zip", "programs", "", "{23170F69-40C1-2702-0000-000004000000}"),
+	}
+	rows[4]["extension_id"] = "cjpalhdlnbpafiamejdnhcphjbkeiagm"
+	rows[4]["extension_for"] = "chrome"
+
+	require.NoError(t, directIngestSoftware(t.Context(), slog.New(slog.DiscardHandler), host, ds, rows))
+	require.Len(t, ingested, len(rows))
+	byName := map[string]fleet.Software{}
+	for _, s := range ingested {
+		byName[s.Name] = s
+	}
+	require.Equal(t, new("OpenAI.Codex_2p2nqsd0c76g0"), byName["Codex"].ApplicationID)
+	for _, name := range []string{"Codex smart quote", "Wildcard", "Empty", "Extension", "7-Zip"} {
+		require.Nil(t, byName[name].ApplicationID, name)
+	}
+
+	want, err := fleet.SoftwareFromOsqueryRow("7-Zip", "1.0", "programs", "", "", "", "", "", "", "", "", "{23170F69-40C1-2702-0000-000004000000}", "")
+	require.NoError(t, err)
+	require.Equal(t, *want, byName["7-Zip"])
+}

@@ -323,6 +323,7 @@ func (ds *Datastore) staleWindowsTitlesByDestination(
 		WHERE st.source = 'programs' AND st.extension_for = ''
 			AND (` + strings.Join(nameConds, " OR ") + `)
 			AND (st.upgrade_code IS NULL OR st.upgrade_code = '')
+			AND st.application_id IS NULL
 			AND NOT EXISTS (SELECT 1 FROM software_installers si WHERE si.title_id = st.id)
 			AND NOT EXISTS (SELECT 1 FROM vpp_apps va WHERE va.title_id = st.id)
 			AND NOT EXISTS (SELECT 1 FROM in_house_apps iha WHERE iha.title_id = st.id)`

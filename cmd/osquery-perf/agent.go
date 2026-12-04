@@ -16,6 +16,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"hash/fnv"
 	"io"
 	"log"
 	"maps"
@@ -77,10 +78,13 @@ var (
 	windowsSoftwareFS embed.FS
 	//go:embed macos_26x-software.json.bz2
 	macOSSoftwareFS embed.FS
+	//go:embed windows_msix-software.json
+	windowsMSIXSoftwareFS embed.FS
 
 	macosVulnerableSoftware            []fleet.Software
 	vsCodeExtensionsVulnerableSoftware []fleet.Software
 	windowsSoftware                    []map[string]string
+	windowsMSIXSoftware                []windowsMSIXApp
 	ubuntuSoftware                     []map[string]string
 	macOSSoftware                      []map[string]string
 	ubuntuKernels                      []map[string]string
@@ -309,8 +313,59 @@ func loadRPMKernelList(fs embed.FS, path string) []map[string]string {
 	return kernels
 }
 
+// reportWindowsPackageFamilyNames is set from -windows_package_family_names.
+var reportWindowsPackageFamilyNames = true
+
+type windowsMSIXApp struct {
+	Name              string `json:"name"`
+	Version           string `json:"version"`
+	PackageFamilyName string `json:"package_family_name"`
+	// Core apps are reported by every host.
+	Core bool `json:"core"`
+}
+
+func loadWindowsMSIXSoftware() []windowsMSIXApp {
+	b, err := windowsMSIXSoftwareFS.ReadFile("windows_msix-software.json")
+	if err != nil {
+		panic(err)
+	}
+	var apps []windowsMSIXApp
+	if err := json.Unmarshal(b, &apps); err != nil {
+		panic(err)
+	}
+	return apps
+}
+
+// windowsMSIXRows returns the MSIX rows for one host: all core apps plus a
+// stable ~95% subset of the rest, keyed on the host UUID so hosts differ a little.
+func windowsMSIXRows(hostUUID string, withPackageFamilyName bool) []map[string]string {
+	rows := make([]map[string]string, 0, len(windowsMSIXSoftware))
+	for _, app := range windowsMSIXSoftware {
+		if !app.Core {
+			h := fnv.New32a()
+			_, _ = h.Write([]byte(hostUUID + "|" + app.PackageFamilyName))
+			if h.Sum32()%100 < 5 {
+				continue
+			}
+		}
+		applicationID := ""
+		if withPackageFamilyName {
+			applicationID = app.PackageFamilyName
+		}
+		rows = append(rows, map[string]string{
+			"name":           app.Name,
+			"source":         "programs",
+			"version":        app.Version,
+			"upgrade_code":   "",
+			"application_id": applicationID,
+		})
+	}
+	return rows
+}
+
 func init() {
 	loadMacOSVulnerableSoftware()
+	windowsMSIXSoftware = loadWindowsMSIXSoftware()
 	loadExtraVulnerableSoftware()
 	windowsSoftware = loadSoftwareItems(windowsSoftwareFS, "windows_11-software.json.bz2", "programs")
 	ubuntuSoftware = loadSoftwareItems(ubuntuSoftwareFS, "ubuntu_2204-software.json.bz2", "deb_packages")
@@ -4227,6 +4282,7 @@ func (a *agent) processQuery(name, query string, cachedResults *cachedResults) (
 					results = append(results, m)
 				}
 			}
+			results = append(results, windowsMSIXRows(a.UUID, reportWindowsPackageFamilyNames)...)
 			a.installedSoftware.Range(func(key, value interface{}) bool {
 				results = append(results, value.(map[string]string))
 				return true
@@ -4836,6 +4892,7 @@ func main() {
 		commonSoftwareUninstallProb                  = flag.Float64("common_software_uninstall_prob", 0.1, "Probability of uninstalling common_software_uninstall_count unique software/s")
 		commonVSCodeExtensionsSoftwareUninstallProb  = flag.Float64("common_vscode_extensions_software_uninstall_prob", 0.1, "Probability of uninstalling vscode_extensions common_software_uninstall_count unique software/s")
 
+		windowsPackageFamilyNames                    = flag.Bool("windows_package_family_names", true, "Report the package family name (application_id) for Windows MSIX rows. Set to false to send it empty, as Fleet stored these rows before it read the column")
 		uniqueSoftwareCount                          = flag.Int("unique_software_count", 1, "Number of unique software installed on each host")
 		uniqueVSCodeExtensionsSoftwareCount          = flag.Int("unique_vscode_extensions_software_count", 1, "Number of unique vscode_extensions software installed on each host")
 		uniqueAdobePluginsSoftwareCount              = flag.Int("unique_adobe_plugins_software_count", 1, "Number of unique adobe_plugins plugins installed on each host")
@@ -4941,6 +4998,7 @@ func main() {
 	)
 
 	flag.Parse()
+	reportWindowsPackageFamilyNames = *windowsPackageFamilyNames
 	rand.Seed(*randSeed)
 
 	// Load software from database if path provided. macOS / Windows / Ubuntu
