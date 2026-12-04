@@ -331,7 +331,7 @@ gcloud access-context-manager levels create fleet_mobile_device --policy=${POLIC
 
 The page asks Fleet about the host and saves the host's Google device ID. [Create an API-only user](https://fleetdm.com/guides/fleetctl#create-api-only-user) with the global **Maintainer** role, restricted to only these endpoints:
 
-- [Get host by identifier](https://fleetdm.com/docs/rest-api/rest-api#get-host-by-identifier)
+- [Get host](https://fleetdm.com/docs/rest-api/rest-api#get-host)
 - [Update host's Google device ID](https://fleetdm.com/docs/rest-api/rest-api#update-hosts-google-device-id)
 
 Save the user's API token in a file named `fleet-api-token.txt`. You'll use it when you deploy the page.
@@ -381,7 +381,7 @@ def upstream_error(source, r):
 
 
 def fleet_host(host_uuid):
-    r = requests.get(f"{FLEET_URL}/api/v1/fleet/hosts/identifier/{requests.utils.quote(host_uuid, safe='')}",
+    r = requests.get(f"{FLEET_URL}/api/v1/fleet/hosts/{requests.utils.quote(host_uuid, safe='')}",
                      params={"exclude_software": "true"},
                      headers={"Authorization": f"Bearer {FLEET_API_TOKEN}"}, timeout=20)
     if r.status_code == 404:
@@ -704,7 +704,7 @@ The page says "You're done!" Check the result as described in [Verify](#verify).
 - **"Fleet returned 422: Google conditional access isn't connected"**: Connect Google in Fleet. See [Step 4](#step-4-connect-fleet-to-google).
 - **"Fleet returned 422: Google has no device with this ID."**: The page is the version from before Fleet 4.96. [Deploy the page](#deploy-the-page) again with the `main.py` above.
 - **"Couldn't verify the IAP token"**: `IAP_AUDIENCE` doesn't match the service. Deploy the page again.
-- **"Fleet returned 401"** or **"Fleet returned 403"**: The API-only user's token is wrong, or the user can't call Get host by identifier or Update host's Google device ID.
+- **"Fleet returned 401"** or **"Fleet returned 403"**: The API-only user's token is wrong, or the user can't call Get host or Update host's Google device ID.
 - **"Google didn't identify this device"**: The IAP binding is missing the access level condition, so IAP doesn't send the device ID. Run the `gcloud iap web add-iam-policy-binding` command from [Deploy the page](#deploy-the-page) again.
 - **`unauthorized_client` error**: Domain-wide delegation from [Step 3](#step-3-delegate-access-to-the-service-account) isn't active yet. It can take a few minutes.
 - **"Google returned 403"**: The user from Step 1 is missing the **Mobile Device Management** privilege, or the domain-wide delegation scope from Step 3 is wrong.

@@ -75,7 +75,7 @@ This activity contains the following fields:
 - [mdm_enrolled](#mdm-enrolled)
 - [mdm_unenrolled](#mdm-unenrolled)
 - [read_host_disk_encryption_key](#read-host-disk-encryption-key)
-- [viewed_host_recovery_lock_password](#viewed-host-recovery-lock-password)
+- [read_host_recovery_lock_password](#read-host-recovery-lock-password)
 - [retrieved_host_my_device_url](#retrieved-host-my-device-url)
 - [set_host_recovery_lock_password](#set-host-recovery-lock-password)
 - [created_managed_local_account](#created-managed-local-account)
@@ -190,7 +190,7 @@ This activity contains the following fields:
 }
 ```
 
-### viewed_host_recovery_lock_password
+### read_host_recovery_lock_password
 
 Generated when a user views the Recovery Lock password for a host.
 
@@ -299,7 +299,7 @@ Generated when a user sends a request to lock a host.
 This activity contains the following fields:
 - "host_id": ID of the host.
 - "host_display_name": Display name of the host.
-- "view_pin": Whether lock PIN was viewed (for Apple devices).
+- "view_pin": Whether lock PIN was viewed (for Apple and Android devices).
 
 #### Example
 
@@ -313,7 +313,7 @@ This activity contains the following fields:
 
 ### unlocked_host
 
-Generated when a user sends a request to unlock a host.
+Generated when a user sends a request to unlock a host. For macOS and Android hosts, Fleet doesn't send an unlock command, so this activity is generated when a user views the host's unlock PIN.
 
 This activity contains the following fields:
 - "host_id": ID of the host.
