@@ -2576,6 +2576,17 @@ func matchHostDuringEnrollment(
 	return candidates[0], nil
 }
 
+// Rules for which host findHostsDuringEnrollment finds by a serial or an Autopilot device ID. They are conditions of the
+// query, ahead of its LIMIT, because they also decide which of several hosts sharing the identifier is found.
+const (
+	// The serial stands in for a UUID the host doesn't have yet, so fleetd only matches a host that has a UUID when it
+	// enrolls with that UUID. MDM check-ins handle a serial that's enrolled under another UUID themselves.
+	appleSerialMatchForAgentWhere = `(uuid = '' OR uuid = ?)`
+	// Only a host that has never checked in, so a device presenting another device's identifiers can claim a pending
+	// host but never take over an enrolled one.
+	autopilotHostNeverEnrolledWhere = `h.osquery_host_id IS NULL AND h.orbit_node_key IS NULL`
+)
+
 // findHostsDuringEnrollment returns every host the enrollment's identifiers match, best match first (see
 // matchHostDuringEnrollment), with at most one host per identifier.
 func findHostsDuringEnrollment(
@@ -2595,7 +2606,7 @@ func findHostsDuringEnrollment(
 
 	var (
 		query strings.Builder // note that writes to this cannot fail
-		args  []interface{}
+		args  []any
 		rows  []hostMatch
 	)
 
@@ -2618,20 +2629,17 @@ func findHostsDuringEnrollment(
 		if query.Len() > 0 {
 			_, _ = query.WriteString(" UNION ")
 		}
-		// The serial stands in for a UUID the host doesn't have yet, so fleetd only matches a host that has a UUID when it
-		// enrolls with that UUID. MDM check-ins handle a serial that's enrolled under another UUID themselves.
 		uuidCond := ""
 		args = append(args, serial)
 		if enrollType != mdmEnroll {
-			uuidCond = ` AND (uuid = '' OR uuid = ?)`
+			uuidCond = " AND " + appleSerialMatchForAgentWhere
 			args = append(args, uuid)
 		}
 		_, _ = query.WriteString(fmt.Sprintf(`(SELECT id, last_enrolled_at, '`+string(hostMatchedByAppleSerial)+`' AS matched_by, 2 priority, `+hostEnrollmentFactsColumns+` FROM hosts h WHERE hardware_serial = ? AND platform IN ('darwin', 'ios', 'ipados', 'tvos')%s ORDER BY id LIMIT 1)`, uuidCond))
 	}
 
 	// Windows Autopilot pre-creates a pending host from the Autopilot registry, so orbit-enroll has to be able to find it.
-	// Both branches below only match a host that has never checked in, so a device presenting another device's
-	// identifiers can claim a pending host but never take over an enrolled one. Once claimed, the host is matched by UUID.
+	// Once claimed, the host is matched by UUID.
 	// The Autopilot device ID (ZTDID), reported by fleetd, identifies the pending host exactly.
 	if autopilotDeviceID != "" && platform == "windows" && !orbitEnrollingWithOsqueryIdentifier {
 		if query.Len() > 0 {
@@ -2640,7 +2648,7 @@ func findHostsDuringEnrollment(
 		_, _ = query.WriteString(`(SELECT h.id, h.last_enrolled_at, '` + string(hostMatchedByAutopilotDeviceID) + `' AS matched_by, 2 priority, ` + hostEnrollmentFactsColumns + `
 			FROM hosts h
 			JOIN host_autopilot_devices had ON had.host_id = h.id AND had.deleted_at IS NULL
-			WHERE had.autopilot_device_id = ? AND h.platform = 'windows' AND h.osquery_host_id IS NULL AND h.orbit_node_key IS NULL
+			WHERE had.autopilot_device_id = ? AND h.platform = 'windows' AND ` + autopilotHostNeverEnrolledWhere + `
 			ORDER BY h.id LIMIT 1)`)
 		args = append(args, autopilotDeviceID)
 	}
@@ -2658,7 +2666,7 @@ func findHostsDuringEnrollment(
 			JOIN host_mdm hm ON hm.host_id = h.id
 			JOIN host_autopilot_devices had ON had.host_id = h.id AND had.deleted_at IS NULL
 			WHERE h.hardware_serial = ? AND h.platform = 'windows' AND hm.enrolled = 0 AND hm.installed_from_dep = 1
-				AND h.osquery_host_id IS NULL AND h.orbit_node_key IS NULL
+				AND ` + autopilotHostNeverEnrolledWhere + `
 			ORDER BY h.id LIMIT 1)`)
 		args = append(args, serial)
 	}
