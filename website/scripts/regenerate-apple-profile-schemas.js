@@ -293,16 +293,17 @@ Run this when Apple publishes new payloads or declarations, and read the diff be
  * merged over the lifecycle it inherits, and kept only where that changes something: a key with no
  * supportedOS of its own has its nearest ancestor's.
  *
- * Depth is capped and visited keys are tracked because a few manifests are self-referential: YAML anchors
- * resolve to shared objects, and walking them naively never terminates.
+ * Depth is capped and a key's own ancestors are skipped because a few manifests are recursive (home screen
+ * folders hold pages that hold folders).  Only ancestors, not every key seen: YAML anchors resolve to shared
+ * objects, so a key list reused by sibling arrays, like the Dock's four item arrays, is walked each time.
  *
  * @param  {Array} payloadKeys
  * @param  {Number} depth
- * @param  {Array} alreadyVisited
+ * @param  {Array} ancestors  The keys these keys sit in, outermost first.
  * @param  {Dictionary} inheritedSupportedOS  The lifecycle of the payload or key these keys sit in.
  * @returns {Array}
  */
-function extractKeys(payloadKeys, depth, alreadyVisited, inheritedSupportedOS) {
+function extractKeys(payloadKeys, depth, ancestors, inheritedSupportedOS) {
   const MAX_DEPTH = 3;
   if(depth > MAX_DEPTH) {
     return [];
@@ -311,10 +312,9 @@ function extractKeys(payloadKeys, depth, alreadyVisited, inheritedSupportedOS) {
   for (let payloadKey of payloadKeys || []) {
     // Keys named with a leading underscore are Apple's placeholders for "an element of the array above"
     // rather than keys an admin writes.
-    if(!payloadKey.key || _.startsWith(payloadKey.key, '_') || _.contains(alreadyVisited, payloadKey)) {
+    if(!payloadKey.key || _.startsWith(payloadKey.key, '_') || _.contains(ancestors, payloadKey)) {
       continue;
     }
-    alreadyVisited.push(payloadKey);
 
     let range = payloadKey.range || {};
     let extracted = {
@@ -339,7 +339,7 @@ function extractKeys(payloadKeys, depth, alreadyVisited, inheritedSupportedOS) {
         extracted.supportedOS = supportedOS;
       }
     }
-    let nested = extractKeys(payloadKey.subkeys, depth + 1, alreadyVisited, supportedOS);
+    let nested = extractKeys(payloadKey.subkeys, depth + 1, ancestors.concat([payloadKey]), supportedOS);
     if(nested.length > 0) {
       extracted.subkeys = nested;
     }

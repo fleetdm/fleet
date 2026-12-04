@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-03T13:54:45.459Z",
+  "generatedAt": "2026-12-04T18:33:25.756Z",
   "source": "https://github.com/apple/device-management/tree/09f249a06e7e3289930bf6d05f38fb562f748ebf/declarative/declarations/configurations",
   "sourceCommit": "09f249a06e7e3289930bf6d05f38fb562f748ebf",
   "entries": [
@@ -1573,7 +1573,53 @@
             {
               "key": "ANY",
               "type": "dictionary",
-              "description": "A dictionary mapping extension composed identifiers to the extension config data and credentials. The format of the composed identifier is either \"Bundle-ID\" or \"Bundle-ID (Team-ID)\". \"Bundle-ID\" is the bundle identifier string of the provider."
+              "description": "A dictionary mapping extension composed identifiers to the extension config data and credentials. The format of the composed identifier is either \"Bundle-ID\" or \"Bundle-ID (Team-ID)\". \"Bundle-ID\" is the bundle identifier string of the provider.",
+              "subkeys": [
+                {
+                  "key": "DataAssetReference",
+                  "type": "string",
+                  "description": "Specifies the identifier of an asset declaration containing a reference to the app or extension config data. The corresponding asset needs to be of type com.apple.asset.data. The referenced data needs to be a property list file, and the asset's \"ContentType\" value set to match the data type."
+                },
+                {
+                  "key": "Passwords",
+                  "type": "array",
+                  "description": "Provides passwords to the managed app or extension. Each element in the array contains a password asset reference and an associated identifier which the app or extension uses to look up the password.",
+                  "subkeys": [
+                    {
+                      "key": "PasswordAppConfigItem",
+                      "type": "dictionary",
+                      "required": true,
+                      "description": "A dictionary of values associated with a credential config."
+                    }
+                  ]
+                },
+                {
+                  "key": "Identities",
+                  "type": "array",
+                  "description": "Provides identities to the managed app or extension. Each element in the array contains an identity asset reference and an associated identifier which the app or extension uses to look up the identity.",
+                  "subkeys": [
+                    {
+                      "key": "IdentityAppConfigItem",
+                      "type": "dictionary",
+                      "required": true,
+                      "description": "A dictionary of values associated with a credential config."
+                    }
+                  ]
+                },
+                {
+                  "key": "Certificates",
+                  "type": "array",
+                  "description": "Provides certificates to the managed app or extension. Each element in the array contains a certificate asset reference and an associated identifier which the app or extension uses to look up the certificate.",
+                  "subkeys": [
+                    {
+                      "key": "CertificateAppConfigItem",
+                      "type": "dictionary",
+                      "required": true,
+                      "description": "A dictionary of values associated with a credential config."
+                    }
+                  ]
+                }
+              ]
             }
           ]
         },
@@ -1695,7 +1741,15 @@
                 "watchOS": {
                   "introduced": "n/a"
                 }
-              }
+              },
+              "subkeys": [
+                {
+                  "key": "AppIdentifier",
+                  "type": "string",
+                  "required": true,
+                  "description": "String containing an identifier to match an app."
+                }
+              ]
             },
             {
               "key": "AllowedBinaries",
@@ -1789,7 +1843,51 @@
                 "watchOS": {
                   "introduced": "n/a"
                 }
-              }
+              },
+              "subkeys": [
+                {
+                  "key": "BinaryIdentifier",
+                  "type": "dictionary",
+                  "required": true,
+                  "description": "Dictionary containing one or more identifier fields to match a binary.",
+                  "subkeys": [
+                    {
+                      "key": "CDHash",
+                      "type": "string",
+                      "description": "The 40 character code signature code directory hash of the binary."
+                    },
+                    {
+                      "key": "SigningID",
+                      "type": "string",
+                      "description": "The code signature signing identifier of the binary."
+                    },
+                    {
+                      "key": "TeamID",
+                      "type": "string",
+                      "description": "The code signature team identifier of the binary. Use the value \"\\*APPLE\\*\" instead of an empty string for Apple binaries with an empty team identifier."
+                    },
+                    {
+                      "key": "PathPrefix",
+                      "type": "string",
+                      "description": "The file system path prefix to match binaries."
+                    },
+                    {
+                      "key": "SigningState",
+                      "type": "string",
+                      "allowedValues": [
+                        "All",
+                        "TestFlight",
+                        "DeveloperID",
+                        "Enterprise",
+                        "AppStore",
+                        "Apple"
+                      ],
+                      "default": "All",
+                      "description": "The code signing state to match binaries."
+                    }
+                  ]
+                }
+              ]
             },
             {
               "key": "AlwaysAllowManagedApps",
@@ -2246,12 +2344,74 @@
         {
           "key": "PeerFilterRanges",
           "type": "array",
-          "description": "An array of dictionaries describing a range of peer IP addresses that the content cache uses to filter its list of peers to query for content. The content cache only queries peers in PeerFilterRanges. When PeerFilterRanges is an empty array, the content cache doesn't query any peers."
+          "description": "An array of dictionaries describing a range of peer IP addresses that the content cache uses to filter its list of peers to query for content. The content cache only queries peers in PeerFilterRanges. When PeerFilterRanges is an empty array, the content cache doesn't query any peers.",
+          "subkeys": [
+            {
+              "key": "RangesItem",
+              "type": "dictionary",
+              "description": "A range of IP addresses to cache.",
+              "subkeys": [
+                {
+                  "key": "type",
+                  "type": "string",
+                  "allowedValues": [
+                    "IPv4",
+                    "IPv6"
+                  ],
+                  "default": "IPv4",
+                  "description": "The IP address type."
+                },
+                {
+                  "key": "first",
+                  "type": "string",
+                  "required": true,
+                  "description": "The first IP address in the range."
+                },
+                {
+                  "key": "last",
+                  "type": "string",
+                  "required": true,
+                  "description": "The last IP address in the range."
+                }
+              ]
+            }
+          ]
         },
         {
           "key": "PeerListenRanges",
           "type": "array",
-          "description": "An array of dictionaries describing a range of peer IP addresses the content cache responds to. When PeerListenRanges is an empty array, the content cache responds with an error to all cache queries."
+          "description": "An array of dictionaries describing a range of peer IP addresses the content cache responds to. When PeerListenRanges is an empty array, the content cache responds with an error to all cache queries.",
+          "subkeys": [
+            {
+              "key": "RangesItem",
+              "type": "dictionary",
+              "description": "A range of IP addresses to cache.",
+              "subkeys": [
+                {
+                  "key": "type",
+                  "type": "string",
+                  "allowedValues": [
+                    "IPv4",
+                    "IPv6"
+                  ],
+                  "default": "IPv4",
+                  "description": "The IP address type."
+                },
+                {
+                  "key": "first",
+                  "type": "string",
+                  "required": true,
+                  "description": "The first IP address in the range."
+                },
+                {
+                  "key": "last",
+                  "type": "string",
+                  "required": true,
+                  "description": "The last IP address in the range."
+                }
+              ]
+            }
+          ]
         },
         {
           "key": "PeerLocalSubnetsOnly",
@@ -2275,7 +2435,38 @@
         {
           "key": "PublicRanges",
           "type": "array",
-          "description": "An array of dictionaries describing a range of public IP addresses that the cloud servers should use for matching clients to content caches."
+          "description": "An array of dictionaries describing a range of public IP addresses that the cloud servers should use for matching clients to content caches.",
+          "subkeys": [
+            {
+              "key": "RangesItem",
+              "type": "dictionary",
+              "description": "A range of IP addresses to cache.",
+              "subkeys": [
+                {
+                  "key": "type",
+                  "type": "string",
+                  "allowedValues": [
+                    "IPv4",
+                    "IPv6"
+                  ],
+                  "default": "IPv4",
+                  "description": "The IP address type."
+                },
+                {
+                  "key": "first",
+                  "type": "string",
+                  "required": true,
+                  "description": "The first IP address in the range."
+                },
+                {
+                  "key": "last",
+                  "type": "string",
+                  "required": true,
+                  "description": "The last IP address in the range."
+                }
+              ]
+            }
+          ]
         },
         {
           "key": "ManagementStatusTarget",
@@ -5108,7 +5299,75 @@
         {
           "key": "ChildSecurityAssociationParameters",
           "type": "dictionary",
-          "description": "The ChildSecurityAssociationParameters dictionaries."
+          "description": "The ChildSecurityAssociationParameters dictionaries.",
+          "subkeys": [
+            {
+              "key": "EncryptionAlgorithm",
+              "type": "string",
+              "allowedValues": [
+                "AES-128",
+                "AES-256",
+                "AES-128-GCM",
+                "AES-256-GCM",
+                "ChaCha20Poly1305"
+              ],
+              "default": "AES-256",
+              "description": "The encryption algorithm. On tvOS, the default value is AES-256-GCM."
+            },
+            {
+              "key": "IntegrityAlgorithm",
+              "type": "string",
+              "allowedValues": [
+                "SHA2-256",
+                "SHA2-384",
+                "SHA2-512"
+              ],
+              "default": "SHA2-256",
+              "description": "The integrity algorithm."
+            },
+            {
+              "key": "DiffieHellmanGroup",
+              "type": "integer",
+              "allowedValues": [
+                14,
+                15,
+                16,
+                17,
+                18,
+                19,
+                20,
+                21,
+                31,
+                32
+              ],
+              "default": 14,
+              "description": "The Diffie-Hellman group. For AlwaysOn VPN, the minimum allowed value is 14."
+            },
+            {
+              "key": "PostQuantumKeyExchangeMethods",
+              "type": "array",
+              "description": "An array of integers representing postquantum key exchange methods the device uses during SA establishment and rekey. You can specify up to seven items, which correspond to ADDKE1 - ADDKE7 from RFC 9370.",
+              "subkeys": [
+                {
+                  "key": "PostQuantumKeyExchangeMethod",
+                  "type": "integer",
+                  "allowedValues": [
+                    0,
+                    36,
+                    37
+                  ]
+                }
+              ]
+            },
+            {
+              "key": "LifeTimeInMinutes",
+              "type": "integer",
+              "min": 10,
+              "max": 1440,
+              "default": 1440,
+              "description": "The SA lifetime (rekey interval) in minutes."
+            }
+          ]
         },
         {
           "key": "DNS",
@@ -5192,7 +5451,13 @@
             {
               "key": "SupplementalMatchDomains",
               "type": "array",
-              "description": "An array of domains that defines which hosts use proxy settings for hosts."
+              "description": "An array of domains that defines which hosts use proxy settings for hosts.",
+              "subkeys": [
+                {
+                  "key": "SupplementalMatchDomainsElement",
+                  "type": "string"
+                }
+              ]
             },
             {
               "key": "Protocol",
@@ -5550,7 +5815,13 @@
             {
               "key": "SupplementalMatchDomains",
               "type": "array",
-              "description": "An array of domains that defines which hosts use proxy settings for hosts."
+              "description": "An array of domains that defines which hosts use proxy settings for hosts.",
+              "subkeys": [
+                {
+                  "key": "SupplementalMatchDomainsElement",
+                  "type": "string"
+                }
+              ]
             },
             {
               "key": "Protocol",
@@ -6002,7 +6273,13 @@
             {
               "key": "SupplementalMatchDomains",
               "type": "array",
-              "description": "An array of domains that defines which hosts use proxy settings for hosts."
+              "description": "An array of domains that defines which hosts use proxy settings for hosts.",
+              "subkeys": [
+                {
+                  "key": "SupplementalMatchDomainsElement",
+                  "type": "string"
+                }
+              ]
             },
             {
               "key": "Protocol",
