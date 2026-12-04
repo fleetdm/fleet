@@ -486,9 +486,7 @@ export const buildHostVitals = ({
   // The server decides ADE by DEP assignment, which enrollment_status doesn't
   // always reflect, and sends Lost Mode coordinates with no city or country.
   const hasLostModeLocation =
-    isIosOrIpadosHost &&
-    hasGeolocation &&
-    !getCityCountryLocation(geolocation);
+    isIosOrIpadosHost && hasGeolocation && !getCityCountryLocation(geolocation);
   const isAdeIDevice =
     (isIosOrIpadosHost && mdm?.enrollment_status === "On (automatic)") ||
     hasLostModeLocation;
