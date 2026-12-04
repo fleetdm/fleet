@@ -841,8 +841,8 @@ func (k *patchNotificationKind) OnOutcome(ctx context.Context, notification *not
 		return ctxerr.Wrap(ctx, err, "read patch notification payload")
 	}
 
-	// If another toast stopped the 5 minute reminder from displaying, move the deadline to 5 minutes from now,
-	// so the reminder is not past its deadline once the other toast closes.
+	// bump the deadline by 5 minutes if another notification is already displayed so
+	// the next attempt won't think it's past the deadline and show a 1 hour reminder
 	if reminder && outcome.ExitCode == fleet.FleetDesktopExitCodeAnotherToastDisplayed &&
 		notification.Status == notifications_api.EndUserNotificationDispatched {
 		_, err = k.ds.SetPatchNotificationInstallAt(ctx, notification.UUID, time.Now().UTC().Add(patchNotificationReminderBefore))
