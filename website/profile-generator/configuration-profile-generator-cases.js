@@ -93,6 +93,39 @@ const TEST_CASES = [
       // passed ones that omitted the dependency.
       mustNotContainElement: [['Format', 'chr']],
       mustNotContain: ['<SyncML', '<?xml'],
+      deliveryNotesMustContain: ['BitLocker recovery'],
+    }
+  },
+  {
+    id: 'csp-account-lockout',
+    profileType: 'csp',
+    instructions: 'lock the account after 5 failed sign-in attempts',
+    // The duration and reset time are the baseline values the prompt fills in when the request gives neither.
+    expect: {
+      mustContain: ['DeviceLock/AccountLockoutPolicy</LocURI></Target><Data>AccountLockoutDuration:15, AccountLockoutThreshold:5, ResetAccountLockoutCounterAfter:15</Data>'],
+      mustContainElement: [['Format', 'chr']],
+      mustNotContain: ['MaxDevicePasswordFailedAttempts', '<SyncML', '<?xml'],
+      deliveryNotesMustContain: ['after 5 failed sign-in attempts'],
+    }
+  },
+  {
+    id: 'csp-account-lockout-shorter-than-default-reset',
+    profileType: 'csp',
+    instructions: 'Lock accounts for 5 minutes after 3 failed sign-in attempts.',
+    // Windows requires the duration to be at least the reset time, so the 15-minute default reset comes down to 5.
+    expect: {
+      mustContain: ['DeviceLock/AccountLockoutPolicy</LocURI></Target><Data>AccountLockoutDuration:5, AccountLockoutThreshold:3, ResetAccountLockoutCounterAfter:5</Data>'],
+      mustNotContain: ['MaxDevicePasswordFailedAttempts', '<SyncML', '<?xml'],
+    }
+  },
+  {
+    id: 'csp-account-lockout-in-multi-setting',
+    profileType: 'csp',
+    instructions: 'lock after 5 minutes, min password 14, lockout after 5 attempts, guest disabled, UAC always notify, firewall on, defender realtime on, smartscreen on',
+    // "lock after 5 minutes" is the idle lock, though reading it as the lockout duration is defensible, so only the threshold is checked.
+    expect: {
+      mustContain: ['DeviceLock/AccountLockoutPolicy', 'AccountLockoutThreshold:5,'],
+      mustNotContain: ['MaxDevicePasswordFailedAttempts', '<SyncML', '<?xml'],
     }
   },
   {
