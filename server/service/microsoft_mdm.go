@@ -1791,8 +1791,8 @@ func (svc *Service) buildFleetdInstallCommand(ctx context.Context, enrolledDevic
 	</Item>
 </Add>`)
 
-	// keeping the same GUID will prevent the MSI to be installed multiple times - it will be
-	// installed only the first time the message is issued.
+	// The same GUID doesn't stop Windows from running the MSI again on a retry. With fleetd already installed, that run fails and
+	// changes nothing.
 	// FleetURL and FleetSecret properties are passed to the Fleet MSI
 	rawExecCmd := []byte(`
 <Exec>
