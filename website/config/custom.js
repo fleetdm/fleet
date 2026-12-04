@@ -386,7 +386,7 @@ module.exports.custom = {
     '.github/ISSUE_TEMPLATE/prepare-event.md': ['allenhouchins', 'sampfluger88'],
     '.github/ISSUE_TEMPLATE/technical-evaluation.md': ['harrisonravazzolo', 'allenhouchins', 'sampfluger88'],
     '.github/ISSUE_TEMPLATE/solutions-consulting-task.md': ['harrisonravazzolo'],
-    '.github/ISSUE_TEMPLATE/new-nfr-request.yml': ['harrisonravazzolo','allenhouchins'],
+    '.github/ISSUE_TEMPLATE/new-nfr-request.yml': ['harrisonravazzolo'],
     '.github/ISSUE_TEMPLATE/fasttrack.md': ['zayhanlon', 'ireedy', 'ddribeiro', 'mikermcneil'],
 
     // GTM
