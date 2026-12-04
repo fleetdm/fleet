@@ -3,24 +3,44 @@ package mysql
 import (
 	"context"
 	"database/sql"
+	"time"
 
 	"github.com/fleetdm/fleet/v4/server/contexts/ctxerr"
 	"github.com/jmoiron/sqlx"
 )
 
+const EmailChangeTokenDuration = 24 * time.Hour
+
 func (ds *Datastore) PendingEmailChange(ctx context.Context, uid uint, newEmail, token string) error {
-	sqlStatement := `
+	return ds.withRetryTxx(ctx, func(tx sqlx.ExtContext) error {
+		// Only the most recently requested change can be confirmed.
+		if err := deletePendingEmailChanges(ctx, tx, uid); err != nil {
+			return err
+		}
+
+		sqlStatement := `
     INSERT INTO email_changes (
       user_id,
       token,
-      new_email
-    ) VALUES( ?, ?, ? )
+      new_email,
+      expires_at
+    ) VALUES( ?, ?, ?, DATE_ADD(NOW(6), INTERVAL ? SECOND) )
   `
-	_, err := ds.writer(ctx).ExecContext(ctx, sqlStatement, uid, token, newEmail)
-	if err != nil {
-		return ctxerr.Wrap(ctx, err, "inserting email change record")
-	}
+		if _, err := tx.ExecContext(ctx, sqlStatement, uid, token, newEmail, EmailChangeTokenDuration.Seconds()); err != nil {
+			return ctxerr.Wrap(ctx, err, "inserting email change record")
+		}
+		return nil
+	})
+}
 
+func (ds *Datastore) DeletePendingEmailChanges(ctx context.Context, userID uint) error {
+	return deletePendingEmailChanges(ctx, ds.writer(ctx), userID)
+}
+
+func deletePendingEmailChanges(ctx context.Context, db sqlx.ExecerContext, userID uint) error {
+	if _, err := db.ExecContext(ctx, `DELETE FROM email_changes WHERE user_id = ?`, userID); err != nil {
+		return ctxerr.Wrap(ctx, err, "deleting email change records for user")
+	}
 	return nil
 }
 
@@ -35,7 +55,13 @@ func (ds *Datastore) ConfirmPendingEmailChange(ctx context.Context, id uint, tok
 	}{}
 
 	err = ds.withRetryTxx(ctx, func(tx sqlx.ExtContext) error {
-		err := sqlx.GetContext(ctx, tx, &changeRecord, "SELECT * FROM email_changes WHERE token = ? AND user_id = ?", token, id)
+		// Locked so a concurrent password change or newer request can't delete the token between this
+		// read and the email update, which would let a revoked change still apply.
+		err := sqlx.GetContext(ctx, tx, &changeRecord, `
+			SELECT id, user_id, token, new_email FROM email_changes
+			WHERE token = ? AND user_id = ? AND NOW(6) < expires_at
+			FOR UPDATE`,
+			token, id)
 		if err != nil {
 			if err == sql.ErrNoRows {
 				return ctxerr.Wrap(ctx, notFound("email change with token"))
@@ -74,4 +100,11 @@ func (ds *Datastore) ConfirmPendingEmailChange(ctx context.Context, id uint, tok
 	}
 
 	return changeRecord.NewEmail, nil
+}
+
+func (ds *Datastore) CleanupExpiredEmailChanges(ctx context.Context) error {
+	if _, err := ds.writer(ctx).ExecContext(ctx, `DELETE FROM email_changes WHERE NOW(6) >= expires_at`); err != nil {
+		return ctxerr.Wrap(ctx, err, "cleaning up expired email changes")
+	}
+	return nil
 }

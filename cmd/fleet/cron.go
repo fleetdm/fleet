@@ -1530,6 +1530,12 @@ func newCleanupsAndAggregationSchedule(
 			},
 		),
 		schedule.WithJob(
+			"cleanup_expired_email_changes",
+			func(ctx context.Context) error {
+				return ds.CleanupExpiredEmailChanges(ctx)
+			},
+		),
+		schedule.WithJob(
 			"cleanup_expired_bitlocker_pin_requests",
 			func(ctx context.Context) error {
 				return ds.CleanupExpiredBitLockerPINRequests(ctx)
