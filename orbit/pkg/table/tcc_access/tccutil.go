@@ -8,12 +8,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"os/exec"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/fleetdm/fleet/v4/orbit/pkg/user"
+	"github.com/micromdm/plist"
 	"github.com/rs/zerolog/log"
 	"golang.org/x/sys/unix"
 )
@@ -25,6 +27,9 @@ const tccUtilMinMacOSMajor = 27
 
 var (
 	tccUtilPath = "/usr/bin/tccutil"
+
+	// MDM-managed (PPPC profile) grants aren't in any TCC.db, but `tccutil list` reports them.
+	mdmOverridesPath = "/Library/Application Support/com.apple.TCC/MDMOverrides.plist"
 
 	macOSMajorVersion = func() (int, error) {
 		v, err := unix.Sysctl("kern.osproductversion")
@@ -91,7 +96,8 @@ func useTCCUtil(username string) bool {
 }
 
 // getTCCUtilUserRows builds the user-level rows for a user from `tccutil list`. tccutil merges
-// user and system records, so pairs present in the system TCC.db are excluded.
+// user, system and MDM-managed records, so pairs present in the system TCC.db or in
+// MDMOverrides.plist are excluded.
 func getTCCUtilUserRows(ctx context.Context, uid, username string) ([]map[string]string, error) {
 	ctx, cancel := context.WithTimeout(ctx, tccUtilTimeout)
 	defer cancel()
@@ -103,6 +109,9 @@ func getTCCUtilUserRows(ctx context.Context, uid, username string) ([]map[string
 	}
 	for _, r := range sysRows {
 		systemPairs[[2]string{r["service"], r["client"]}] = struct{}{}
+	}
+	if err := addMDMOverridePairs(systemPairs); err != nil {
+		return nil, err
 	}
 
 	services, err := tccUtilList(ctx, uid, username)
@@ -198,4 +207,26 @@ func tccUtilAuthValue(ctx context.Context, uid, username, service, client string
 		return "3", nil
 	}
 	return "", nil
+}
+
+// addMDMOverridePairs adds the (service, client) pairs granted by MDM profiles. The plist maps
+// each client identifier to its services.
+func addMDMOverridePairs(pairs map[[2]string]struct{}) error {
+	b, err := os.ReadFile(mdmOverridesPath)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return nil
+		}
+		return fmt.Errorf("read MDM TCC overrides: %w", err)
+	}
+	var overrides map[string]map[string]any
+	if err := plist.Unmarshal(b, &overrides); err != nil {
+		return fmt.Errorf("parse MDM TCC overrides: %w", err)
+	}
+	for client, services := range overrides {
+		for service := range services {
+			pairs[[2]string{service, client}] = struct{}{}
+		}
+	}
+	return nil
 }

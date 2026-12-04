@@ -42,7 +42,7 @@ func newFakeTCCUtil() *fakeTCCUtil {
 			"list":                                                 "Camera\nAppleEvents\nSystemPolicyAllFiles\nPhotos\nMicrophone\n",
 			"list -s Camera":                                       "com.google.Chrome\nus.zoom.xos\n",
 			"list -s AppleEvents":                                  "com.googlecode.iterm2\ncom.googlecode.iterm2\n",
-			"list -s SystemPolicyAllFiles":                         "/opt/orbit/bin/orbit\ncom.system.only\n",
+			"list -s SystemPolicyAllFiles":                         "/opt/orbit/bin/orbit\ncom.system.only\n/opt/mdm/managed\n",
 			"list -s Photos":                                       "com.example.photos\n",
 			"list -s Camera -b com.google.Chrome":                  "granted\n",
 			"list -s Camera -b us.zoom.xos":                        "denied\n",
@@ -61,10 +61,10 @@ func newFakeTCCUtil() *fakeTCCUtil {
 // reports (tccutil merges user and system records). testUser1 has a user TCC.db file, testUser3
 // doesn't (macOS 27 layout).
 func setupTCCUtilTest(t *testing.T, major int, console string, fake *fakeTCCUtil) {
-	origPrefix, origSuffix := tccPathPrefix, tccPathSuffix
+	origPrefix, origSuffix, origOverrides := tccPathPrefix, tccPathSuffix, mdmOverridesPath
 	origVersion, origConsole, origRun := macOSMajorVersion, consoleUser, runTCCUtil
 	t.Cleanup(func() {
-		tccPathPrefix, tccPathSuffix = origPrefix, origSuffix
+		tccPathPrefix, tccPathSuffix, mdmOverridesPath = origPrefix, origSuffix, origOverrides
 		macOSMajorVersion, consoleUser, runTCCUtil = origVersion, origConsole, origRun
 	})
 
@@ -76,12 +76,35 @@ func setupTCCUtilTest(t *testing.T, major int, console string, fake *fakeTCCUtil
 		 VALUES ('kTCCServiceSystemPolicyAllFiles', 'com.system.only', 0, 2, 4, 1);`).CombinedOutput()
 	require.NoError(t, err, string(out))
 
+	mdmOverridesPath = filepath.Join(dir, "MDMOverrides.plist")
+	require.NoError(t, os.WriteFile(mdmOverridesPath, []byte(mdmOverridesFixture), 0o600))
+
 	tccPathPrefix = dir
 	tccPathSuffix = "/test-TCC.db"
 	macOSMajorVersion = func() (int, error) { return major, nil }
 	consoleUser = func() (string, error) { return console, nil }
 	runTCCUtil = fake.run
 }
+
+// mdmOverridesFixture mirrors the layout of MDMOverrides.plist: client identifier -> service -> policy.
+const mdmOverridesFixture = `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>/opt/mdm/managed</key>
+	<dict>
+		<key>kTCCServiceSystemPolicyAllFiles</key>
+		<dict>
+			<key>Allowed</key>
+			<true/>
+			<key>IdentifierType</key>
+			<string>path</string>
+			<key>CodeRequirementData</key>
+			<data>+t4MAA==</data>
+		</dict>
+	</dict>
+</dict>
+</plist>`
 
 func copyFile(t *testing.T, src, dst string) {
 	b, err := os.ReadFile(src)
@@ -104,7 +127,7 @@ func TestGenerateTCCUtilFallback(t *testing.T) {
 	}
 	require.Len(t, byUID["0"], 32)
 	require.Len(t, byUID["1"], 31)
-	// Duplicate AppleEvents client is collapsed and the system-only pair is excluded.
+	// Duplicate AppleEvents client is collapsed; system and MDM-managed pairs are excluded.
 	require.Len(t, byUID["3"], 5)
 
 	byKey := make(map[string]map[string]string)
@@ -113,6 +136,7 @@ func TestGenerateTCCUtilFallback(t *testing.T) {
 		byKey[r["service"]+"|"+r["client"]] = r
 	}
 	require.NotContains(t, byKey, "kTCCServiceSystemPolicyAllFiles|com.system.only")
+	require.NotContains(t, byKey, "kTCCServiceSystemPolicyAllFiles|/opt/mdm/managed")
 	require.Equal(t, "2", byKey["kTCCServiceCamera|com.google.Chrome"]["auth_value"])
 	require.Equal(t, "0", byKey["kTCCServiceCamera|us.zoom.xos"]["auth_value"])
 	require.Equal(t, "3", byKey["kTCCServicePhotos|com.example.photos"]["auth_value"])
@@ -189,4 +213,23 @@ func TestTCCUtilList(t *testing.T) {
 	fake.code = map[string]int{"list -s Bad": 64}
 	_, err = tccUtilList(t.Context(), "3", "testUser3", "-s", "Bad")
 	require.Error(t, err)
+}
+
+func TestAddMDMOverridePairs(t *testing.T) {
+	orig := mdmOverridesPath
+	t.Cleanup(func() { mdmOverridesPath = orig })
+	dir := t.TempDir()
+
+	mdmOverridesPath = filepath.Join(dir, "missing.plist")
+	pairs := make(map[[2]string]struct{})
+	require.NoError(t, addMDMOverridePairs(pairs))
+	require.Empty(t, pairs)
+
+	mdmOverridesPath = filepath.Join(dir, "MDMOverrides.plist")
+	require.NoError(t, os.WriteFile(mdmOverridesPath, []byte(mdmOverridesFixture), 0o600))
+	require.NoError(t, addMDMOverridePairs(pairs))
+	require.Equal(t, map[[2]string]struct{}{{"kTCCServiceSystemPolicyAllFiles", "/opt/mdm/managed"}: {}}, pairs)
+
+	require.NoError(t, os.WriteFile(mdmOverridesPath, []byte("not a plist"), 0o600))
+	require.Error(t, addMDMOverridePairs(pairs))
 }
