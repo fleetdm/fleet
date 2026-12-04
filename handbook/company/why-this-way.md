@@ -406,11 +406,13 @@ The reason for sentence case at Fleet is that everyone capitalizes differently i
 
 ## Why rewrite headings?
 
-Rewrite a heading only when it no longer gives an accurate idea of what's under it, or when it doesn't make a good permalink.
+After you write a heading in a document or slide deck, come back and rewrite it.
 
-fleetdm.com builds each section's anchor from its heading text. Slack messages, GitHub issues, and other handbook pages link to those anchors, so renaming a heading breaks every link to it. People rarely notice until they click a link and land at the top of the page.
+Most people (about 80%) read only the headings, so that's where the extra energy pays off. David Ogilvy said the same about headlines: "When you have written your headline, you have spent eighty cents out of your dollar." Fleet's [writing guide](https://fleetdm.com/handbook/company/writing) makes a similar point about cutting what you write.
 
-When a rewrite is worth it, update every link to the old anchor in the same pull request, and call out the rename in the pull request description. Use the full `https://fleetdm.com/handbook/...` URL for each link, so the link keeps working if the section moves to another page. See [Links and anchors](https://fleetdm.com/handbook/company/writing#links-and-anchors) and [Headings and titles](https://fleetdm.com/handbook/company/writing#headings-and-titles).
+A first draft heading usually says what the section shows, like "Historical ARR." Instead, think about who is reading, and write the message you want them to hear if they get nothing else. "Revenue doubled year over year" tells the reader the point. "Planned integrations" becomes "Controlling the entire IT estate like magic."
+
+The heading is the first impression, and it sets the tone for everything under it.
 
 
 ## Why not use superlatives?
