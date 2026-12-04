@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-02T19:31:35.404Z",
+  "generatedAt": "2026-12-03T11:39:15.218Z",
   "source": "https://github.com/apple/device-management/tree/09f249a06e7e3289930bf6d05f38fb562f748ebf/mdm/profiles",
   "sourceCommit": "09f249a06e7e3289930bf6d05f38fb562f748ebf",
   "entries": [
@@ -16588,6 +16588,13 @@
               "introduced": "n/a"
             }
           }
+        },
+        {
+          "key": "com.apple.login.mcx.DisableAutoLoginClient",
+          "type": "boolean",
+          "default": false,
+          "description": "If true, the system turns off automatic login, so users must log in at startup. Unlike DisableFDEAutoLogin, applies whether or not FileVault is on.",
+          "gloss": "If true, automatic login is turned off whether or not FileVault is on. DisableFDEAutoLogin only covers FileVault."
         }
       ]
     },

@@ -9,8 +9,8 @@ import Button from "components/buttons/Button";
 import DataError from "components/DataError";
 import EmptyState from "components/EmptyState";
 import MainContent from "components/MainContent";
+import PageLoadingSpinner from "components/PageLoadingSpinner";
 import PremiumFeatureMessage from "components/PremiumFeatureMessage";
-import Spinner from "components/Spinner";
 import { notify } from "components/ToastNotification";
 import { AppContext } from "context/app";
 import { IMdmAbToken } from "interfaces/mdm";
@@ -214,7 +214,7 @@ const AppleBusinessManagerPage = ({ router }: { router: InjectedRouter }) => {
   }, [refetch]);
 
   if (isLoading) {
-    return <Spinner />;
+    return <PageLoadingSpinner />;
   }
 
   const showDataError = errorAbmTokens && errorAbmTokens.status !== 404;
@@ -239,7 +239,7 @@ const AppleBusinessManagerPage = ({ router }: { router: InjectedRouter }) => {
     }
 
     if (isLoading) {
-      return <Spinner />;
+      return <PageLoadingSpinner />;
     }
 
     // TODO: error UI

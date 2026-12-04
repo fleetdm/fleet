@@ -1448,6 +1448,25 @@ func (s *integrationEnterpriseTestSuite) TestTeamEndpoints() {
 	tmResp.Team = nil
 	s.DoJSON("DELETE", fmt.Sprintf("/api/latest/fleet/fleets/%d/users", tm1ID+1), modifyTeamUsersRequest{Users: []fleet.TeamUser{{ID: user.ID}}}, http.StatusNotFound, &tmResp)
 
+	// creating a user with a fleet role logs the role with the fleet's name
+	tm1, err := s.ds.TeamLite(t.Context(), tm1ID)
+	require.NoError(t, err)
+	var createResp createUserResponse
+	s.DoJSON("POST", "/api/latest/fleet/users/admin", fleet.UserPayload{
+		Name:     new("Created Fleet User"),
+		Email:    new("created-fleet-user@example.com"),
+		Password: new(test.GoodPassword),
+		Teams:    &[]fleet.UserTeam{{ID: tm1ID, Role: fleet.RoleObserver}},
+	}, http.StatusOK, &createResp)
+	createdUser := createResp.User
+	require.NotNil(t, createdUser)
+	require.Len(t, createdUser.Teams, 1)
+	require.Equal(t, tm1.Name, createdUser.Teams[0].Name)
+	s.lastActivityMatches(fleet.ActivityTypeChangedUserTeamRole{}.ActivityName(),
+		fmt.Sprintf(`{"user_id": %d, "user_name": %q, "user_email": %q, "role": %q, "fleet_id": %d, "fleet_name": %q}`,
+			createdUser.ID, createdUser.Name, createdUser.Email, fleet.RoleObserver, tm1ID, tm1.Name), 0)
+	s.Do("DELETE", fmt.Sprintf("/api/latest/fleet/users/%d", createdUser.ID), nil, http.StatusOK)
+
 	// modify team agent options with invalid options
 	tmResp.Team = nil
 	s.DoJSON("POST", fmt.Sprintf("/api/latest/fleet/fleets/%d/agent_options", tm1ID), json.RawMessage(`{

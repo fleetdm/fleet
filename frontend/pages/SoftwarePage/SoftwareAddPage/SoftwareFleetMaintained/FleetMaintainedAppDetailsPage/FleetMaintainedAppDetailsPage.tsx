@@ -11,9 +11,9 @@ import Card from "components/Card";
 import DataError from "components/DataError";
 import MainContent from "components/MainContent";
 import PageDescription from "components/PageDescription";
+import PageLoadingSpinner from "components/PageLoadingSpinner";
 import PremiumFeatureMessage from "components/PremiumFeatureMessage";
 import SidePanelPage from "components/SidePanelPage";
-import Spinner from "components/Spinner";
 import { notify } from "components/ToastNotification";
 import { AppContext } from "context/app";
 import { getErrorReason, hasStatusKey } from "interfaces/errors";
@@ -258,7 +258,7 @@ const FleetMaintainedAppDetailsPage = ({
     }
 
     if (isLoadingFleetApp) {
-      return <Spinner />;
+      return <PageLoadingSpinner />;
     }
 
     if (isErrorFleetApp) {
