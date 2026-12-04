@@ -37,7 +37,8 @@ Each group is one pull request off `main`, unless it says otherwise. "Draft PR" 
 - [ ] 4.4 Hold upcoming activities except lock and unlock, and start the queue at the release
 - [ ] 4.5 Sign-in token, checked at the start of the sign-in and in the SAML callback; record the end user; release
 - [ ] 4.6 Setup experience: not while held, and allowed for 24 hours after the release
-- [ ] 4.7 End the hold when Windows MDM is turned off or Premium is gone. Keep it when the host moves to another fleet
+- [ ] 4.7 End the hold when Windows MDM is turned off or Premium is gone. If the fleet requires end user authentication, take only the gate
+  down and keep holding profiles, scripts and software. Keep the hold when the host moves to another fleet
 - [ ] 4.8 `zero_touch_host_added` activity, in the code and in the audit log reference
 - [ ] 4.9 Own error when a held host starts a sign-in and no IdP is connected, so the page can tell it from other failures
 - [ ] 4.10 Leave out the setting: app config, fleets, GitOps, `generate-gitops`, its test data, the IdP checks, and the enabled and disabled
@@ -46,6 +47,8 @@ Each group is one pull request off `main`, unless it says otherwise. "Draft PR" 
   status for 4.7
 - [ ] 4.12 Datastore and integration tests for every scenario in `windows-zero-touch-hold`
 - [ ] 4.13 Changes entry for the story
+- [ ] 4.14 Device profiles in the setup status (D10): queue missing ones, leave out held user-scoped ones, stop after the time limit, and
+  skip hosts that aren't enrolled in Windows MDM
 
 ## 5. fleetd
 
@@ -59,6 +62,8 @@ Each group is one pull request off `main`, unless it says otherwise. "Draft PR" 
 - [ ] 5.6 Runner tests: password changed before the delete; no delete during Windows setup; ending early during Windows setup still deletes
   later; failures retried; a restart in each phase; break-out in each phase
 - [ ] 5.7 `orbit/changes` entry
+- [ ] 5.8 Password step only once no profile in the setup status is pending; a failed profile doesn't block. Tests for pending, failed and
+  none
 
 ## 6. Packaging and provisioning folder
 
@@ -94,10 +99,11 @@ Each group is one pull request off `main`, unless it says otherwise. "Draft PR" 
 - [ ] 8.8 Released fleetd with the new server, and new fleetd with a released server
 - [ ] 8.9 No IdP connected: the message shows on the device; after connecting one, the same screen signs in without a restart
 - [ ] 8.10 Classic enrollments aren't held: the zero-touch package on a device already set up, and a regular package during Windows setup
+- [ ] 8.11 A slow profile delays the password step, a failing one doesn't block it, and a stuck one stops blocking after the time limit
 
 ## 9. Docs and follow-ups
 
 - [ ] 9.1 User-facing docs in a separate PR: the guide, supported devices, the managed local admin, the IdP requirement, and the limits on
-  user-scoped profiles, reimaged devices, and Ctrl+Shift+X before the IdP sign-in
+  user-scoped profiles, reimaged devices, MDM enrollments after setup, and Ctrl+Shift+X before the IdP sign-in
 - [ ] 9.2 File follow-ups: Reset this PC, the .ppkg investigation, unlinking the old MDM enrollment after a Fleet wipe, and
   the Windows Hello PIN if it isn't in the first release

@@ -25,6 +25,7 @@ GitHub #57796, milestone 5.1.0. A working implementation is in draft PR #60106, 
 ### Not in the first release
 
 - User-scoped profiles on these hosts (#56911). They stay pending with an explanation.
+- Moving a later MDM enrollment to SYSTEM. fleetd does it only until setup is finished.
 - Signing in to Windows with the IdP password after setup (#57799).
 - Turning on BitLocker before the IdP sign-in.
 - Reset this PC bringing zero-touch back.

@@ -2,7 +2,8 @@
 
 ### Requirement: fleetd moves the MDM enrollment to SYSTEM
 On a zero-touch host, fleetd SHALL move Fleet's Windows MDM enrollment to the SYSTEM account without unenrolling the device, and SHALL
-report it to Fleet once per enrollment. It SHALL retry until both work.
+report it to Fleet once per enrollment. It SHALL retry until both work. Once zero-touch setup is finished and an enrollment was moved,
+fleetd SHALL NOT move later ones (known limitation).
 
 #### Scenario: Enrolled during Windows setup
 - **WHEN** the device enrolled in Fleet's MDM under Windows setup's own account and reached the sign-in screen
@@ -23,6 +24,11 @@ accept the report only from a Windows host, authenticated with its orbit node ke
 #### Scenario: Enrolled again
 - **WHEN** a host reported its enrollment on SYSTEM and then enrolls in MDM again
 - **THEN** the new enrollment isn't marked until fleetd reports it
+
+#### Scenario: Enrolled again after setup finished
+- **WHEN** a device whose zero-touch setup is finished enrolls in MDM again
+- **THEN** the new enrollment isn't marked, stays tied to the account Windows enrolled it with, and is treated like any other fleetd
+  enrollment, also for user-scoped profiles
 
 ### Requirement: User-scoped profiles are held for SYSTEM enrollments
 The server SHALL NOT send user-scoped profiles over MDM to an enrollment on SYSTEM, whatever login status Windows reports, and SHALL show

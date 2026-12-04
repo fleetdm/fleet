@@ -20,6 +20,7 @@ The branch conflicts with `main`. Two of the conflicts need rework, not just a m
 | IT's way past the screen | Ctrl+Shift+X only brings back the Windows sign-in screen, for the managed local admin if there is one | Decided |
 | Managed local admin | Optional | Decided |
 | A required install fails | Block the device | Decided |
+| Device profiles | Setup waits for them; a failed one doesn't block | Waiting is decided; the 15-minute limit is proposed |
 | BitLocker | Not before the IdP sign-in | Decided |
 | Setting | None; the files on the device turn it on | Decided |
 | No IdP connected | The sign-in page says that IT needs to connect one, and setup continues once they do | Decided; the wording is proposed |
@@ -37,7 +38,8 @@ The branch conflicts with `main`. Two of the conflicts need rework, not just a m
 **Goals:**
 
 - A device with the provisioning files goes from the box to a managed desktop with one IdP sign-in and one password choice.
-- Nothing is delivered to the device before the IdP sign-in, and everything device-wide is applied before the desktop.
+- Nothing is delivered to the device before the IdP sign-in, and device-wide software, scripts and profiles are done before the desktop. A
+  profile that fails or takes too long doesn't keep the end user from it.
 - A host stays in MDM whichever local users are deleted.
 - Each part merges to `main` without changing anything for existing customers.
 
@@ -74,7 +76,8 @@ in to the device without the managed local admin.
 
 **Consequence to accept:** the device asserts the flag, so anything with an enroll secret can ask to be held, and being held skips the "end
 user authentication required" refusal at enrollment. A held host gets no profiles, scripts or software without the IdP sign-in, so this
-doesn't give it the fleet's settings.
+doesn't give it the fleet's settings. The same has to be true when the hold ends early because Windows MDM was turned off or Premium is
+gone: if the fleet requires end user authentication, only the gate comes down.
 
 **No IdP connected.** The server answers the start of a sign-in from a held host with its own error, and the page shows "Your IT team needs
 to connect an identity provider (IdP) in Fleet before you can sign in. Once they do, select Sign in again." Today it shows a generic error.
@@ -176,6 +179,15 @@ fleetd on an older server gets no zero-touch config and takes the gate down.
 The contract in group 3 is the wire format that server and fleetd share: the enroll flag, the orbit config object, the bound and completed
 requests, and the `scripts` list in the setup status, which fleetd needs to know that every script finished.
 
+### D10. Wait for device profiles
+
+The draft PR waits only for software and scripts. macOS and Autopilot also wait for profiles, so zero-touch does too, with the same rule for
+failures: a failed profile counts as done and never blocks, also when the fleet requires all software.
+
+Verifying counts as done, as on macOS. Autopilot waits for verified or failed, which can take much longer for certificates. The server puts
+the profiles in the setup status, in the field that macOS already uses, and queues missing ones the way the Autopilot release check does.
+The server also applies the time limit, because it knows when the host was released.
+
 ## Risks / Trade-offs
 
 - **[Ctrl+Shift+X could bypass end user authentication]** Anyone holding the device can press it. → It doesn't change the hold, so the
@@ -194,6 +206,9 @@ requests, and the `scripts` list in the setup status, which fleetd needs to know
   presents the shared secret. New devices work. → Known limitation. The flag must not exempt a host, because the device asserts it.
 - **[The password in the file works for a few seconds, or longer if fleetd doesn't install]** → Random password for each folder, and try a
   standard account.
+- **[A later MDM enrollment isn't on SYSTEM]** fleetd stops moving enrollments once setup is finished. If MDM is turned off and on again
+  later, the new enrollment is tied to a user account, and deleting that user's profile removes the device from MDM, as on any device
+  enrolled by fleetd without Entra ID today. → Known limitation for the first release, in the docs.
 - **[SYSTEM binding is undocumented]** → It's limited to zero-touch hosts, and a new enrollment starts without it.
 - **[English only, and no local timeout if Fleet is unreachable]** → The key combination is the way out.
 

@@ -18,11 +18,19 @@ decide this once and save it.
 
 ### Requirement: Run the setup experience at the sign-in screen
 After the release, fleetd SHALL start the setup experience, show its progress in the web view, and offer the password step only when Fleet
-says every step finished.
+says that every software install and script finished and that no device profile is pending.
 
 #### Scenario: Everything succeeds
-- **WHEN** all software and scripts finished
+- **WHEN** all software and scripts finished, and every device profile is verifying or verified
 - **THEN** the progress page closes and the password step appears
+
+#### Scenario: Profiles are still pending
+- **WHEN** software and scripts finished and a device profile is still pending
+- **THEN** the progress page stays until the profile is done or the time limit is reached
+
+#### Scenario: A profile fails
+- **WHEN** a device profile fails
+- **THEN** setup continues to the password step, also if the fleet requires all software
 
 #### Scenario: A required install fails
 - **WHEN** a software install fails and the fleet requires all software
@@ -96,8 +104,17 @@ unless setup ended early.
 - **THEN** the credential provider and its filter are unregistered before their files are removed
 
 ### Requirement: Never lock people out
-fleetd SHALL take the gate down when Fleet doesn't hold the host, when Fleet is too old for zero-touch, when its saved state can't be read,
+fleetd SHALL take the gate down when Fleet's config says the host's setup was canceled or has no zero-touch part, which is also the case
+when Fleet is too old for it, when its saved state can't be read,
 and when the WebView2 runtime is missing.
+
+#### Scenario: Released after the IdP sign-in
+- **WHEN** Fleet's config says the host was released
+- **THEN** the gate stays up through setup, until the end user has chosen a password and signed in
+
+#### Scenario: Fleet can't be reached
+- **WHEN** fleetd hasn't received a config from Fleet
+- **THEN** the gate stays up
 
 #### Scenario: Older Fleet server
 - **WHEN** the server's config has no zero-touch part

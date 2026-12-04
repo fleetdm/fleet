@@ -64,6 +64,27 @@ status SHALL list every script and say whether all software is required.
 - **WHEN** the end user signs in three days after the device enrolled
 - **THEN** the setup experience runs
 
+### Requirement: Setup waits for device profiles
+The server SHALL report a released host's device-scoped profiles in the setup status, including ones it hasn't queued yet. Verifying,
+verified and failed SHALL count as done. Profiles held because they're user-scoped SHALL NOT be waited for. Profiles SHALL stop blocking
+setup 15 minutes after the release (the limit is proposed), and SHALL NOT block a host that isn't enrolled in Windows MDM.
+
+#### Scenario: Profile not queued yet
+- **WHEN** the host was just released and its fleet's profiles haven't been queued
+- **THEN** they count as pending
+
+#### Scenario: User-scoped profile
+- **WHEN** the only pending profile is user-scoped
+- **THEN** setup doesn't wait for it
+
+#### Scenario: Profile never finishes
+- **WHEN** a device profile is still pending 15 minutes after the release
+- **THEN** it no longer blocks setup, and Fleet keeps delivering it
+
+#### Scenario: Not enrolled in MDM
+- **WHEN** the device was offline during Windows setup and isn't enrolled in Windows MDM
+- **THEN** setup doesn't wait for profiles
+
 ### Requirement: Tell the end user when no IdP is connected
 If no IdP is connected for end user authentication, the sign-in page SHALL say that the IT team needs to connect one. Once they do, the end
 user SHALL be able to sign in from the same screen, without a restart.
@@ -86,12 +107,18 @@ user SHALL be able to sign in from the same screen, without a restart.
 - **THEN** the page shows its general error, not the message about the IdP
 
 ### Requirement: Let a host go when zero-touch can't work
-The server SHALL end the hold with the status `canceled` when Windows MDM is turned off or the license is no longer Premium. Moving a held
-host to another fleet SHALL NOT end the hold. There SHALL be no cancel button or API.
+The server SHALL end the hold with the status `canceled` when Windows MDM is turned off or the license is no longer Premium. If the host's
+fleet requires end user authentication and nobody has signed in with the IdP, fleetd SHALL still take the gate down, but the server SHALL
+NOT send the host profiles, scripts or software. Moving a held host to another fleet SHALL NOT end the hold. There SHALL be no cancel button
+or API.
 
 #### Scenario: Windows MDM turned off
-- **WHEN** Windows MDM is turned off while a host is held
+- **WHEN** Windows MDM is turned off while a host is held, and its fleet doesn't require end user authentication
 - **THEN** the hold ends and fleetd takes the gate down
+
+#### Scenario: Windows MDM turned off in a fleet that requires end user authentication
+- **WHEN** Windows MDM is turned off while a host is held, and its fleet requires end user authentication
+- **THEN** fleetd takes the gate down, and queued scripts and software aren't sent without an IdP sign-in
 
 #### Scenario: Moved to another fleet
 - **WHEN** an admin moves a held host to another fleet
