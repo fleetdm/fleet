@@ -400,9 +400,14 @@ module.exports = {
       let accountLockoutNotes = _.map(dataSetAt(/\/Policy\/Config\/DeviceLock\/AccountLockoutPolicy$/i), (data)=>{
         let lockoutValues = (data.trim().match(/^AccountLockoutDuration:(\d+),\s*AccountLockoutThreshold:(\d+),\s*ResetAccountLockoutCounterAfter:(\d+)$/) || []).slice(1).map(Number);
         let [duration, threshold, resetAfter] = lockoutValues;
-        let isWithinWindowsLimits = lockoutValues.length === 3 && threshold <= 999 && duration <= 99999 && resetAfter >= 1 && resetAfter <= 99999 && (duration === 0 || duration >= resetAfter);
-        if(!isWithinWindowsLimits) {
+        let isWithinWindowsRanges = lockoutValues.length === 3 && threshold <= 999 && duration <= 99999 && resetAfter >= 1 && resetAfter <= 99999;
+        if(!isWithinWindowsRanges) {
           return 'Check the value of AccountLockoutPolicy: Windows takes AccountLockoutDuration:<minutes>, AccountLockoutThreshold:<attempts>, ResetAccountLockoutCounterAfter:<minutes>, with 0 to 999 attempts, a reset time of 1 to 99999 minutes, and a duration of either 0, which keeps accounts locked until an administrator unlocks them, or 1 to 99999 minutes and at least the reset time.';
+        }
+        // The model keeps a duration and reset time the request gives, and which one to change is the admin's call:
+        // a longer lockout and a shorter count window trade off differently.  Rejected even with a threshold of 0.
+        if(duration > 0 && duration < resetAfter) {
+          return `Change AccountLockoutPolicy before deploying it: Windows rejects a lockout duration (${duration} minutes) shorter than the reset time (${resetAfter} minutes), so raise AccountLockoutDuration to at least ${resetAfter} or lower ResetAccountLockoutCounterAfter to at most ${duration}.`;
         }
         let reach = setsAccountPasswordPolicy ? 'Account lockout has the same Windows requirement.' : `Account lockout settings ${ACCOUNT_PASSWORD_POLICY_REACH}.`;
         if(threshold === 0) {

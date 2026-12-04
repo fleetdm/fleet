@@ -324,6 +324,7 @@ describe('configuration profile generation pipeline', function() {
       assert.match(configuration.systemPrompt, /AccountLockoutPolicy's value is exactly AccountLockoutDuration:<minutes>, AccountLockoutThreshold:<attempts>, ResetAccountLockoutCounterAfter:<minutes>/);
       assert.match(configuration.systemPrompt, /Never use MaxDevicePasswordFailedAttempts for it/);
       assert.match(configuration.systemPrompt, /a duration other than 0 to be at least the reset time[^\n]* the reset time is never 0/);
+      assert.match(configuration.systemPrompt, /Never change a number the request gives, even when the request's own duration is shorter than its reset time/);
     });
 
   });
@@ -697,13 +698,19 @@ describe('configuration profile generation pipeline', function() {
         '<AccountLockoutThreshold>5</AccountLockoutThreshold>',
         'BadLogonAttempts=10',
         'AccountLockoutThreshold:5',
-        'AccountLockoutDuration:5, AccountLockoutThreshold:5, ResetAccountLockoutCounterAfter:15',
         'AccountLockoutDuration:15, AccountLockoutThreshold:1000, ResetAccountLockoutCounterAfter:15',
         'AccountLockoutDuration:15, AccountLockoutThreshold:5, ResetAccountLockoutCounterAfter:0',
       ]) {
         let result = await generateWindows(accountLockout(data));
         assert.match(result.generatedProfile.deliveryNotes, /^Check the value of AccountLockoutPolicy: Windows takes AccountLockoutDuration:<minutes>, AccountLockoutThreshold:<attempts>, ResetAccountLockoutCounterAfter:<minutes>[\s\S]* a duration of either 0, which keeps accounts locked until an administrator unlocks them, or 1 to 99999 minutes and at least the reset time\.$/, data);
         assert.doesNotMatch(result.generatedProfile.deliveryNotes, /Accounts lock/, data);
+      }
+    });
+
+    it('naming the two ways to fix a duration shorter than the reset time, even with lockout off', async function() {
+      for (let data of ['AccountLockoutDuration:5, AccountLockoutThreshold:5, ResetAccountLockoutCounterAfter:30', 'AccountLockoutDuration:5, AccountLockoutThreshold:0, ResetAccountLockoutCounterAfter:30']) {
+        let result = await generateWindows(accountLockout(data));
+        assert.strictEqual(result.generatedProfile.deliveryNotes, 'Change AccountLockoutPolicy before deploying it: Windows rejects a lockout duration (5 minutes) shorter than the reset time (30 minutes), so raise AccountLockoutDuration to at least 30 or lower ResetAccountLockoutCounterAfter to at most 5.', data);
       }
     });
 

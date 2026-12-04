@@ -119,6 +119,17 @@ const TEST_CASES = [
     }
   },
   {
+    id: 'csp-account-lockout-requested-reset-longer-than-duration',
+    profileType: 'csp',
+    instructions: 'Lock accounts for 5 minutes after 5 failed sign-in attempts, and reset the failed-attempt count after 30 minutes.',
+    // Windows rejects this pair, but both numbers are the admin's, so they're kept and the note says which to change.
+    expect: {
+      mustContain: ['DeviceLock/AccountLockoutPolicy</LocURI></Target><Data>AccountLockoutDuration:5, AccountLockoutThreshold:5, ResetAccountLockoutCounterAfter:30</Data>'],
+      mustNotContain: ['MaxDevicePasswordFailedAttempts', '<SyncML', '<?xml'],
+      deliveryNotesMustContain: ['raise AccountLockoutDuration to at least 30'],
+    }
+  },
+  {
     id: 'csp-account-lockout-until-admin-unlocks',
     profileType: 'csp',
     instructions: 'Lock accounts after 5 failed sign-in attempts until an administrator unlocks them.',
