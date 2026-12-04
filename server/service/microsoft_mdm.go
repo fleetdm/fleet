@@ -1776,9 +1776,12 @@ func (svc *Service) buildFleetdInstallCommand(ctx context.Context, enrolledDevic
 	addCommandUUID := fleetdInstallAddCmdID
 	execCommandUUID := uuid.NewString()
 
+	// With one-time enroll secrets, the secret is bound to this enrollment and confirms its end user, so no token is sent.
 	euaTokenArg := ""
-	if token := svc.generateWindowsEUAToken(ctx, deviceID); token != "" {
-		euaTokenArg = ` EUA_TOKEN="` + token + `"`
+	if !svc.config.MDM.WindowsOneTimeEnrollSecrets {
+		if token := svc.generateWindowsEUAToken(ctx, deviceID); token != "" {
+			euaTokenArg = ` EUA_TOKEN="` + token + `"`
+		}
 	}
 
 	rawAddCmd := []byte(`

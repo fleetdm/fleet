@@ -4221,8 +4221,14 @@ func TestEnqueueInstallFleetdMintsOnlyWhenInstalling(t *testing.T) {
 			events = append(events, "insert:"+string(cmds[0].RawCommand))
 			return nil
 		}
+		// A user-driven enrollment, which gets an EUA token unless one-time enroll secrets are on.
+		ds.MDMWindowsGetEnrolledDeviceWithDeviceIDFunc = func(ctx context.Context, mdmDeviceID string) (*fleet.MDMWindowsEnrolledDevice, error) {
+			return &fleet.MDMWindowsEnrolledDevice{ID: device.ID, MDMDeviceID: mdmDeviceID, MDMEnrollUserID: "user@example.com"}, nil
+		}
 		cfg := config.TestConfig()
 		cfg.MDM.WindowsOneTimeEnrollSecrets = windowsOneTimeEnrollSecrets
+		cfg.MDM.WindowsWSTEPIdentityCert = "testdata/server.pem"
+		cfg.MDM.WindowsWSTEPIdentityKey = "testdata/server.key"
 		svc, _ := newTestServiceWithConfig(t, ds, cfg, nil, nil)
 		return svc.(validationMiddleware).Service.(*Service), ds, &events
 	}
@@ -4238,6 +4244,8 @@ func TestEnqueueInstallFleetdMintsOnlyWhenInstalling(t *testing.T) {
 		require.Contains(t, (*events)[1], fleet.HostSecretPlaceholder(fleet.HostSecretEnrollSecret))
 		require.NotContains(t, (*events)[1], globalSecret)
 		require.False(t, ds.GetEnrollSecretsFuncInvoked)
+		// The one-time secret confirms the end user, so no token is sent.
+		require.NotContains(t, (*events)[1], "EUA_TOKEN=")
 	})
 
 	t.Run("disabled: queues the global secret without minting", func(t *testing.T) {
@@ -4247,6 +4255,7 @@ func TestEnqueueInstallFleetdMintsOnlyWhenInstalling(t *testing.T) {
 
 		require.Len(t, *events, 1)
 		require.Contains(t, (*events)[0], `FLEET_SECRET="`+globalSecret+`"`)
+		require.Contains(t, (*events)[0], `EUA_TOKEN="`)
 		require.NotContains(t, (*events)[0], windowsEnrollSecretPolicyURI)
 	})
 
