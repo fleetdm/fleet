@@ -8,13 +8,13 @@ import (
 	"fmt"
 	"log/slog"
 	"maps"
-	"regexp"
 	"slices"
 	"sort"
 	"strconv"
 	"strings"
 	"time"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/doug-martin/goqu/v9"
 	_ "github.com/doug-martin/goqu/v9/dialect/mysql"
@@ -53,9 +53,6 @@ var tracer = otel.Tracer("github.com/fleetdm/fleet/v4/server/datastore/mysql")
 // Since DB may have millions of software items, we need to batch the aggregation counts to avoid long SQL query times.
 // This is a variable so it can be adjusted during unit testing.
 var countHostSoftwareBatchSize = uint64(100000)
-
-// trailingNonWordChars matches trailing anything not a letter, digit, or underscore
-var trailingNonWordChars = regexp.MustCompile(`\W+$`)
 
 // Since a host may have a lot of software items, we need to batch the inserts.
 // The maximum number of software items we can insert at one time is governed by max_allowed_packet, which already be set to a high value for MDM bootstrap packages,
@@ -1065,7 +1062,8 @@ func (ds *Datastore) getIncomingSoftwareChecksumsToExistingTitles(
 		incomingChecksumsToTitleSummaries = make(map[string]fleet.SoftwareTitleSummary, len(newSoftwareChecksums))
 		argsWithoutBundleIdentifier       []any
 		argsWithBundleIdentifier          []any
-		uniqueTitleStrToChecksums         = make(map[string][]string)
+		nameTitleStrToChecksums           = make(map[string][]string)
+		bundleTitleStrToChecksums         = make(map[string][]string)
 		// A Windows program's title identity is its upgrade_code, not its name (names drift
 		// between versions). Look programs up by unique_identifier (= upgrade_code) as well, so
 		// a report whose name has drifted from the stored title still resolves to it instead of
@@ -1076,9 +1074,11 @@ func (ds *Datastore) getIncomingSoftwareChecksumsToExistingTitles(
 	bundleIDsToIncomingNames := make(map[string]string)
 	for checksum := range newSoftwareChecksums {
 		sw := incomingChecksumToSoftware[checksum]
+		var targetTitleMap map[string][]string
 		if sw.BundleIdentifier != "" {
 			bundleIDsToIncomingNames[sw.BundleIdentifier] = sw.Name
 			argsWithBundleIdentifier = append(argsWithBundleIdentifier, sw.BundleIdentifier)
+			targetTitleMap = bundleTitleStrToChecksums
 		} else {
 			argsWithoutBundleIdentifier = append(argsWithoutBundleIdentifier, sw.Name, sw.Source, sw.ExtensionFor)
 			// Windows programs also match by upgrade_code (their true identity). unique_identifier
@@ -1088,13 +1088,14 @@ func (ds *Datastore) getIncomingSoftwareChecksumsToExistingTitles(
 				normUC := normalizeForCollation(*sw.UpgradeCode)
 				upgradeCodeToChecksums[normUC] = append(upgradeCodeToChecksums[normUC], checksum)
 			}
+			targetTitleMap = nameTitleStrToChecksums
 		}
 		// Map software title identifier to software checksums so that we can map checksums to actual titles later.
 		// Note: Multiple checksums can map to the same title (e.g., when names are truncated). This should not normally happen.
 		titleStr := UniqueSoftwareTitleStr(
 			BundleIdentifierOrName(sw.BundleIdentifier, sw.Name), sw.Source, sw.ExtensionFor,
 		)
-		existingChecksums := uniqueTitleStrToChecksums[titleStr]
+		existingChecksums := targetTitleMap[titleStr]
 		if len(existingChecksums) > 0 {
 			// Log when multiple checksums map to the same title.
 			existingChecksumsHex := make([]string, len(existingChecksums))
@@ -1110,7 +1111,7 @@ func (ds *Datastore) getIncomingSoftwareChecksumsToExistingTitles(
 				"software_version", sw.Version,
 			)
 		}
-		uniqueTitleStrToChecksums[titleStr] = append(uniqueTitleStrToChecksums[titleStr], checksum)
+		targetTitleMap[titleStr] = append(targetTitleMap[titleStr], checksum)
 	}
 
 	// Get titles for software without bundle_identifier.
@@ -1119,44 +1120,69 @@ func (ds *Datastore) getIncomingSoftwareChecksumsToExistingTitles(
 		// Each triplet of args represents (name, source, extension_for)
 		numItems := len(argsWithoutBundleIdentifier) / 3
 		valuePlaceholders := make([]string, 0, numItems)
-		for i := 0; i < numItems; i++ {
+		for range numItems {
 			valuePlaceholders = append(valuePlaceholders, "(?, ?, ?)")
 		}
 
-		stmt := fmt.Sprintf(
-			"SELECT id, name, source, extension_for, upgrade_code FROM software_titles WHERE (name, source, extension_for) IN (%s)",
-			strings.Join(valuePlaceholders, ", "),
-		)
-		var existingTitleSummariesForNewSoftwareWithoutBundleIdentifier []fleet.SoftwareTitleSummary
-		if err := sqlx.SelectContext(
-			ctx,
-			ds.reader(ctx),
-			&existingTitleSummariesForNewSoftwareWithoutBundleIdentifier,
-			stmt,
-			argsWithoutBundleIdentifier...,
-		); err != nil {
+		selectNameCandidates := func(bundlePredicate string) ([]fleet.SoftwareTitleSummary, error) {
+			stmt := fmt.Sprintf(
+				"SELECT id, name, source, extension_for, bundle_identifier, upgrade_code, application_id FROM software_titles WHERE bundle_identifier %s AND (name, source, extension_for) IN (%s)",
+				bundlePredicate, strings.Join(valuePlaceholders, ", "),
+			)
+			var titles []fleet.SoftwareTitleSummary
+			if err := sqlx.SelectContext(ctx, ds.reader(ctx), &titles, stmt, argsWithoutBundleIdentifier...); err != nil {
+				return nil, err
+			}
+			return titles, nil
+		}
+
+		// Name matching must prefer titles whose identity is the name. Otherwise a
+		// bundle-keyed title with the same display name can win on a lower ID even
+		// when an unbundled title is an exact candidate.
+		existingNameTitles, err := selectNameCandidates("IS NULL")
+		if err != nil {
 			return nil, nil, ctxerr.Wrap(ctx, err, "get existing titles without bundle identifier")
 		}
-		bestNameMatchPriority := make(map[string]int, len(existingTitleSummariesForNewSoftwareWithoutBundleIdentifier))
-		for _, titleSummary := range existingTitleSummariesForNewSoftwareWithoutBundleIdentifier {
-			checksums, ok := uniqueTitleStrToChecksums[UniqueSoftwareTitleStr(titleSummary.Name, titleSummary.Source, titleSummary.ExtensionFor)]
-			if !ok {
-				continue
-			}
-			// Map all checksums that correspond to this title unless upgrade codes conflict.
-			for _, checksum := range checksums {
-				sw := incomingChecksumToSoftware[checksum]
-				priority := upgradeCodeMatchPriority(sw.UpgradeCode, titleSummary.UpgradeCode)
-				if priority == 0 {
+		// Keep the legacy fallback for inventory that omits a bundle identifier even
+		// though its installer title has one (notably in-house iOS apps). It is only
+		// considered after the precise unbundled-name candidates above.
+		existingBundleNameTitles, err := selectNameCandidates("IS NOT NULL")
+		if err != nil {
+			return nil, nil, ctxerr.Wrap(ctx, err, "get existing bundle-keyed titles by name")
+		}
+		bestNameMatchPriority := make(map[string]int, len(existingNameTitles)+len(existingBundleNameTitles))
+		matchNameCandidates := func(titles []fleet.SoftwareTitleSummary, bundleKeyedFallback bool) {
+			for _, titleSummary := range titles {
+				checksums, ok := nameTitleStrToChecksums[UniqueSoftwareTitleStr(titleSummary.Name, titleSummary.Source, titleSummary.ExtensionFor)]
+				if !ok {
 					continue
 				}
-				prevPriority := bestNameMatchPriority[checksum]
-				if priority > prevPriority || (priority == prevPriority && titleSummary.ID < incomingChecksumsToTitleSummaries[checksum].ID) {
-					incomingChecksumsToTitleSummaries[checksum] = titleSummary
-					bestNameMatchPriority[checksum] = priority
+				// Map all checksums that correspond to this title unless upgrade codes or application IDs conflict.
+				for _, checksum := range checksums {
+					sw := incomingChecksumToSoftware[checksum]
+					if bundleKeyedFallback && !canMatchBundleKeyedNameFallback(sw, titleSummary) {
+						continue
+					}
+					priority := combineOptionalMatchPriority(
+						optionalIdentifierMatchPriority(sw.UpgradeCode, titleSummary.UpgradeCode),
+						optionalIdentifierMatchPriority(sw.ApplicationID, titleSummary.ApplicationID),
+					)
+					if priority == 0 {
+						continue
+					}
+					if bundleKeyedFallback && incomingChecksumsToTitleSummaries[checksum].ID != 0 {
+						continue
+					}
+					prevPriority := bestNameMatchPriority[checksum]
+					if priority > prevPriority || (priority == prevPriority && titleSummary.ID < incomingChecksumsToTitleSummaries[checksum].ID) {
+						incomingChecksumsToTitleSummaries[checksum] = titleSummary
+						bestNameMatchPriority[checksum] = priority
+					}
 				}
 			}
 		}
+		matchNameCandidates(existingNameTitles, false)
+		matchNameCandidates(existingBundleNameTitles, true)
 	}
 
 	// Get Windows-program titles by upgrade_code (their true identity). This resolves programs
@@ -1206,7 +1232,7 @@ func (ds *Datastore) getIncomingSoftwareChecksumsToExistingTitles(
 		// Map software titles to software checksums.
 		for _, title := range existingSoftwareTitleSummariesForNewSoftwareWithBundleIdentifier {
 			uniqueStrWithoutName := UniqueSoftwareTitleStr(*title.BundleIdentifier, title.Source, title.ExtensionFor)
-			checksums, withoutName := uniqueTitleStrToChecksums[uniqueStrWithoutName]
+			checksums, withoutName := bundleTitleStrToChecksums[uniqueStrWithoutName]
 
 			if withoutName {
 				// Map all checksums that correspond to this title
@@ -1410,8 +1436,14 @@ var utf8mb4UnicodeDistinct = &unicode.RangeTable{
 	},
 }
 
+// supplementaryPlanePlaceholder is used in normalizeForCollation for runes > 0xFFFF.
+// MySQL utf8mb4_unicode_ci assigns weight 0xFFFD to all supplementary characters, while
+// literal U+FFFD weighs 0x0DC6; a non-BMP sentinel keeps all supplementary characters
+// equal to each other without colliding with literal U+FFFD.
+const supplementaryPlanePlaceholder = rune(0x10FFFD)
+
 func isASCIIFastPathForCollation(s string) (allASCII, hasUpper bool) {
-	for i := 0; i < len(s); i++ {
+	for i := range len(s) {
 		b := s[i]
 		if (b < 0x20 && (b < '\t' || b > '\r')) || b >= 0x7F {
 			return false, false
@@ -1424,9 +1456,6 @@ func isASCIIFastPathForCollation(s string) (allASCII, hasUpper bool) {
 }
 
 func skipNFKDInCollation(r rune) bool {
-	if unicode.Is(unicode.Sk, r) {
-		return true
-	}
 	switch {
 	case r >= 0xAC00 && r <= 0xD7A3: // Hangul syllables keep precomposed weights in UCA 4.0.0
 		return true
@@ -1471,8 +1500,8 @@ func normalizeForCollation(s string) string {
 			continue
 		}
 		if r > 0xFFFF {
-			// UCA 4.0.0 maps all supplementary-plane code points to U+FFFD.
-			result.WriteRune(0xFFFD)
+			// UCA 4.0.0 maps all supplementary-plane code points to a shared weight (distinct from U+FFFD).
+			result.WriteRune(supplementaryPlanePlaceholder)
 			continue
 		}
 		if unicode.Is(utf8mb4UnicodeZeroWeight, r) {
@@ -1497,9 +1526,24 @@ func normalizeForCollation(s string) string {
 		} else {
 			decomposed := norm.NFKD.String(string(r))
 			if len(decomposed) > 1 && decomposed[0] == ' ' {
-				// Spacing clones of combining marks (e.g. U+2017, U+203E, U+FE49..U+FE4C)
-				// decompose to ' ' + mark; keep them distinct from space.
-				folded = collationCaseFolder.String(string(r))
+				// Spacing clones of combining marks decompose to ' ' + mark and stay distinct from space.
+				// Collapse spacing forms that share the exact same primary weight in MySQL utf8mb4_unicode_ci.
+				switch r {
+				case 0x0385, 0x1FC1, 0x1FED, 0x1FEE:
+					folded = "\u00a8"
+				case 0xFFE3:
+					folded = "\u00af"
+				case 0x0384, 0x1FFD:
+					folded = "\u00b4"
+				case 0x1FBD, 0x1FCD, 0x1FCE, 0x1FCF:
+					folded = "\u1fbf"
+				case 0x1FDD, 0x1FDE, 0x1FDF:
+					folded = "\u1ffe"
+				case 0xFE49, 0xFE4A, 0xFE4B, 0xFE4C:
+					folded = "\u203e"
+				default:
+					folded = collationCaseFolder.String(string(r))
+				}
 			} else {
 				// Strip zero-weight marks before folding so ignorable marks from
 				// decomposition (such as U+0345 in ᾳ) do not gain weight during case folding.
@@ -1515,7 +1559,7 @@ func normalizeForCollation(s string) string {
 
 		for _, fr := range folded {
 			if fr > 0xFFFF {
-				result.WriteRune(0xFFFD)
+				result.WriteRune(supplementaryPlanePlaceholder)
 			} else if !unicode.Is(utf8mb4UnicodeZeroWeight, fr) {
 				result.WriteRune(fr)
 			}
@@ -1568,7 +1612,7 @@ func deleteUninstalledHostSoftwareDB(
 	return deletedSoftware, nil
 }
 
-// longestCommonPrefix finds the longest common prefix among a slice of strings.
+// longestCommonPrefix finds the longest rune-aligned common prefix among a slice of strings.
 // Returns empty string if there's no common prefix.
 func longestCommonPrefix(strs []string) string {
 	if len(strs) == 0 {
@@ -1578,21 +1622,23 @@ func longestCommonPrefix(strs []string) string {
 		return strs[0]
 	}
 
-	firstLen := len(strs[0])
-	i := 0
-	for {
-		if i >= firstLen {
-			return strs[0]
-		}
-
-		c := strs[0][i]
-		for _, s := range strs[1:] {
-			if i >= len(s) || s[i] != c {
-				return strs[0][:i]
+	prefix := strs[0]
+	for _, s := range strs[1:] {
+		i := 0
+		for i < len(prefix) && i < len(s) {
+			r1, size1 := utf8.DecodeRuneInString(prefix[i:])
+			r2, size2 := utf8.DecodeRuneInString(s[i:])
+			if r1 != r2 || size1 != size2 {
+				break
 			}
+			i += size1
 		}
-		i++
+		prefix = prefix[:i]
+		if prefix == "" {
+			return ""
+		}
 	}
+	return prefix
 }
 
 // windowsFMAPrefix is one candidate program-name prefix, normalized for comparison,
@@ -1673,33 +1719,65 @@ func matchWindowsFMATitle(name string, prefixes []windowsFMAPrefix) (windowsFMAP
 	return best, true
 }
 
-// upgradeCodeMatchPriority scores upgrade_code compatibility between an incoming entry
-// and a software_titles row: 3 when both carry the same non-empty upgrade code, 2 when
-// both are empty, 1 when only one side has a code, and 0 when two non-empty codes differ.
-func upgradeCodeMatchPriority(a, b *string) int {
-	var codeA, codeB string
+// optionalIdentifierMatchPriority scores optional identifier compatibility between an incoming
+// entry and a software_titles row: 3 when both carry the same non-empty identifier, 2 when
+// both are empty, 1 when only one side has an identifier, and 0 when two non-empty values differ.
+func optionalIdentifierMatchPriority(a, b *string) int {
+	var valA, valB string
 	if a != nil {
-		codeA = *a
+		valA = *a
 	}
 	if b != nil {
-		codeB = *b
+		valB = *b
 	}
-	if codeA != "" && codeB != "" {
-		if normalizeForCollation(codeA) == normalizeForCollation(codeB) {
+	if valA != "" && valB != "" {
+		if normalizeForCollation(valA) == normalizeForCollation(valB) {
 			return 3
 		}
 		return 0
 	}
-	if codeA == "" && codeB == "" {
+	if valA == "" && valB == "" {
 		return 2
 	}
 	return 1
 }
 
+// combineOptionalMatchPriority merges independent identifier priorities (upgrade_code and
+// application_id): any conflict (0) rejects the match, an exact identifier match (3) takes
+// top precedence unless the other identifier fell back (1 vs empty), and two empty pairs stay 2.
+func combineOptionalMatchPriority(p1, p2 int) int {
+	if p1 == 0 || p2 == 0 {
+		return 0
+	}
+	if p1 == 1 || p2 == 1 {
+		return 1
+	}
+	if p1 == 3 || p2 == 3 {
+		return 3
+	}
+	return 2
+}
+
+// canMatchBundleKeyedNameFallback keeps compatibility with inventory that omits a
+// bundle identifier while preserving the stronger application identity when one
+// is reported. In particular, in-house iOS inventory reports the application ID
+// that corresponds to the installer's bundle identifier.
+func canMatchBundleKeyedNameFallback(sw fleet.Software, title fleet.SoftwareTitleSummary) bool {
+	if sw.ApplicationID == nil || *sw.ApplicationID == "" {
+		return true
+	}
+	if title.ApplicationID != nil && optionalIdentifierMatchPriority(sw.ApplicationID, title.ApplicationID) == 3 {
+		return true
+	}
+	return title.BundleIdentifier != nil &&
+		*title.BundleIdentifier != "" &&
+		normalizeForCollation(*sw.ApplicationID) == normalizeForCollation(*title.BundleIdentifier)
+}
+
 // recoveredTitleMatchPriority scores how strongly a retrieved software_titles row matches a
 // pending new title after INSERT IGNORE, returning 0 when incompatible. Higher scores win so
-// name-only matches cannot overwrite upgrade-code matches regardless of UNION row order, and
-// conflicting non-empty upgrade codes are rejected.
+// name-only matches cannot overwrite identifier matches regardless of UNION row order, and
+// conflicting non-empty upgrade codes or application IDs are rejected.
 func recoveredTitleMatchPriority(title fleet.SoftwareTitle, summary fleet.SoftwareTitleSummary) int {
 	if normalizeForCollation(summary.Source) != normalizeForCollation(title.Source) ||
 		normalizeForCollation(summary.ExtensionFor) != normalizeForCollation(title.ExtensionFor) {
@@ -1722,20 +1800,26 @@ func recoveredTitleMatchPriority(title fleet.SoftwareTitle, summary fleet.Softwa
 		return 3
 	}
 
-	ucPriority := upgradeCodeMatchPriority(title.UpgradeCode, summary.UpgradeCode)
-	if ucPriority == 0 || ucPriority == 3 {
-		// Reject conflicting non-empty upgrade codes even on equal names, and match
-		// matching non-empty upgrade codes even across drifted program names.
-		return ucPriority
+	idPriority := combineOptionalMatchPriority(
+		optionalIdentifierMatchPriority(title.UpgradeCode, summary.UpgradeCode),
+		optionalIdentifierMatchPriority(title.ApplicationID, summary.ApplicationID),
+	)
+	if idPriority == 0 || idPriority == 3 {
+		// Reject conflicting non-empty upgrade_code / application_id even on equal names, and
+		// match identical non-empty identifiers even across drifted names.
+		return idPriority
 	}
 
 	if normalizeForCollation(summary.Name) != normalizeForCollation(title.Name) {
 		return 0
 	}
-	return ucPriority
+	return idPriority
 }
 
 func shortestDeterministicName(names []string) string {
+	if len(names) == 0 {
+		return ""
+	}
 	best := names[0]
 	for _, name := range names[1:] {
 		if len(name) < len(best) || (len(name) == len(best) && name < best) {
@@ -1767,7 +1851,9 @@ func selectBundleGroupTitleName(names []string) string {
 		return shortestDeterministicName(names)
 	}
 	commonPrefix := longestCommonPrefix(names)
-	commonPrefix = trailingNonWordChars.ReplaceAllString(commonPrefix, "")
+	commonPrefix = strings.TrimRightFunc(commonPrefix, func(r rune) bool {
+		return !unicode.IsLetter(r) && !unicode.IsNumber(r) && !unicode.IsMark(r) && r != '_'
+	})
 	if len(commonPrefix) > 0 {
 		return commonPrefix
 	}
@@ -1783,12 +1869,13 @@ func (ds *Datastore) preInsertSoftwareInventory(
 	incomingChecksumsToExistingTitleSummaries map[string]fleet.SoftwareTitleSummary,
 ) error {
 	type titleKey struct {
-		name         string
-		source       string
-		extensionFor string
-		bundleID     string
-		upgradeCode  string
-		isKernel     bool
+		name          string
+		source        string
+		extensionFor  string
+		bundleID      string
+		applicationID string
+		upgradeCode   string
+		isKernel      bool
 	}
 
 	// Collect all software that needs to be inserted
@@ -1936,16 +2023,25 @@ func (ds *Datastore) preInsertSoftwareInventory(
 					if title.BundleIdentifier != nil {
 						bundleID = *title.BundleIdentifier
 					}
+					appID := ""
+					if title.ApplicationID != nil {
+						appID = *title.ApplicationID
+					}
 					key := titleKey{
-						// adjust for matching MySQL collation
+						// adjust for matching MySQL collation following unique_identifier precedence
 						source:       normalizeForCollation(title.Source),
 						extensionFor: normalizeForCollation(title.ExtensionFor),
 						bundleID:     normalizeForCollation(bundleID),
 						isKernel:     title.IsKernel,
 					}
-					if bundleID == "" && title.Source == "programs" && title.UpgradeCode != nil && *title.UpgradeCode != "" {
+					switch {
+					case bundleID != "":
+						key.name = normalizeForCollation(title.Name)
+					case appID != "":
+						key.applicationID = normalizeForCollation(appID)
+					case title.Source == "programs" && title.UpgradeCode != nil && *title.UpgradeCode != "":
 						key.upgradeCode = normalizeForCollation(*title.UpgradeCode)
-					} else {
+					default:
 						key.name = normalizeForCollation(title.Name)
 					}
 					if _, exists := uniqueTitles[key]; !exists {
@@ -2045,7 +2141,7 @@ func (ds *Datastore) preInsertSoftwareInventory(
 				var unmatchedAppIDs []string
 				unmatchedByAppID := make(map[string][]string)
 				for checksum, title := range newTitlesNeeded {
-					if _, ok := titleIDsByChecksum[checksum]; ok {
+					if bestRecoveryPriority[checksum] >= 3 {
 						continue
 					}
 					if title.ApplicationID != nil && *title.ApplicationID != "" && title.Source == "android_apps" {

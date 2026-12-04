@@ -13607,6 +13607,9 @@ func TestUniqueSoftwareTitleStrNormalization(t *testing.T) {
 		{"capital sharp s case", "STRAẞE", "straẞe"},
 		{"greek ypogegrammeni precomposed vs combining", "App ᾳ", "App α\u0345"},
 		{"greek capital ypogegrammeni", "App ᾼ", "App α"},
+		{"spacing overline clones", "App\ufe49", "App\ufe4a"},
+		{"spacing overline vs overline", "App\ufe49", "App\u203e"},
+		{"fullwidth macron vs macron", "App\uffe3", "App\u00af"},
 		{"oe ligature", "Œuvre", "Oeuvre"},
 		{"fi ligature", "ﬁle", "file"},
 		{"superscript digit", "App²", "App2"},
@@ -13654,6 +13657,8 @@ func TestUniqueSoftwareTitleStrNormalization(t *testing.T) {
 		{"capital sharp s distinct from ss", "STRAẞE", "Strasse"},
 		{"capital sharp s distinct from lowercase sharp s", "STRAẞE", "Straße"},
 		{"post-uca4 latin stroke A distinct from lowercase", "Ⱥ", "ⱥ"},
+		{"supplementary plane distinct from replacement char", "App 🚀", "App \ufffd"},
+		{"spacing overline distinct from space", "App\ufe49", "App "},
 	}
 	for _, tc := range distinctPairs {
 		t.Run("distinct/"+tc.name, func(t *testing.T) {
@@ -17223,6 +17228,53 @@ func testUpdateHostSoftwareCollationMatching(t *testing.T, ds *Datastore) {
 		require.Zero(t, nullCount, "no software rows should have NULL title_id")
 	}
 
+	t.Run("unbundled name matching wins over a bundle-keyed title", func(t *testing.T) {
+		defer TruncateTables(t, ds)
+
+		var bundleTitleID, nameTitleID uint
+		ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+			res, err := q.ExecContext(ctx,
+				`INSERT INTO software_titles (name, source, bundle_identifier) VALUES (?, ?, ?)`,
+				"Café App", "programs", "com.example.other")
+			if err != nil {
+				return err
+			}
+			bundleID, err := res.LastInsertId()
+			if err != nil {
+				return err
+			}
+			bundleTitleID = uint(bundleID)
+
+			res, err = q.ExecContext(ctx,
+				`INSERT INTO software_titles (name, source) VALUES (?, ?)`,
+				"Cafe App", "programs")
+			if err != nil {
+				return err
+			}
+			nameID, err := res.LastInsertId()
+			if err != nil {
+				return err
+			}
+			nameTitleID = uint(nameID)
+			return nil
+		})
+		require.NotZero(t, bundleTitleID)
+		require.NotZero(t, nameTitleID)
+
+		host := test.NewHost(t, ds, "name-scope", "", "name-scope-key", "name-scope-uuid", time.Now())
+		_, err := ds.UpdateHostSoftware(ctx, host.ID, []fleet.Software{
+			{Name: "Cafe\u0301 App", Version: "1.0", Source: "programs"},
+		})
+		require.NoError(t, err)
+		assertNoNullTitleID(t)
+
+		var gotTitleID uint
+		err = sqlx.GetContext(ctx, ds.reader(ctx), &gotTitleID,
+			`SELECT title_id FROM software WHERE name = ? AND version = ?`, "Cafe\u0301 App", "1.0")
+		require.NoError(t, err)
+		require.Equal(t, nameTitleID, gotTitleID)
+	})
+
 	t.Run("accents and combining marks in name", func(t *testing.T) {
 		defer TruncateTables(t, ds)
 
@@ -17273,28 +17325,38 @@ func testUpdateHostSoftwareCollationMatching(t *testing.T, ds *Datastore) {
 			Version string `db:"version"`
 			TitleID uint   `db:"title_id"`
 		}
+		type nameVersion struct {
+			Name    string
+			Version string
+		}
+		extractPairs := func(rows []swVersionRow) []nameVersion {
+			pairs := make([]nameVersion, 0, len(rows))
+			for _, r := range rows {
+				pairs = append(pairs, nameVersion{Name: r.Name, Version: r.Version})
+			}
+			return pairs
+		}
+
 		var cafeSoftware []swVersionRow
 		err = sqlx.SelectContext(ctx, ds.reader(ctx), &cafeSoftware,
 			`SELECT name, version, title_id FROM software WHERE title_id = ? ORDER BY version`, cafeTitleID)
 		require.NoError(t, err)
-		require.Len(t, cafeSoftware, 3)
-		require.Equal(t, "1.0", cafeSoftware[0].Version)
-		require.Equal(t, "2.0", cafeSoftware[1].Version)
-		require.Equal(t, "3.0", cafeSoftware[2].Version)
+		require.ElementsMatch(t, []nameVersion{
+			{"Café App", "1.0"},
+			{"Cafe App", "2.0"},
+			{"Cafe\u0301 App", "3.0"},
+		}, extractPairs(cafeSoftware))
 
 		var plainSoftware []swVersionRow
 		err = sqlx.SelectContext(ctx, ds.reader(ctx), &plainSoftware,
 			`SELECT name, version, title_id FROM software WHERE title_id = ? ORDER BY version`, plainTitleID)
 		require.NoError(t, err)
-		require.Len(t, plainSoftware, 2)
-		require.Equal(t, "1.0", plainSoftware[0].Version)
-		require.Equal(t, "2.0", plainSoftware[1].Version)
+		require.ElementsMatch(t, []nameVersion{
+			{"PlainFirst", "1.0"},
+			{"PláinFirst", "2.0"},
+		}, extractPairs(plainSoftware))
 
 		// Verify host isolation: each host retains only its own installed (Name, Version) pairs.
-		type nameVersion struct {
-			Name    string
-			Version string
-		}
 		assertHostSoftwarePairs := func(h *fleet.Host, want []nameVersion) {
 			t.Helper()
 			require.NoError(t, ds.LoadHostSoftware(ctx, h, false))
@@ -17402,11 +17464,14 @@ func testUpdateHostSoftwareCollationMatching(t *testing.T, ds *Datastore) {
 		require.NoError(t, err)
 
 		// Same batch grouping collation-equal bundle IDs keeps a complete reported spelling
-		// instead of truncating at byte differences, while preserving version-prefix selection.
+		// instead of truncating at byte differences, preserves Unicode letters before version
+		// suffixes (e.g. "Café 1.0"/"Café 2.0" -> "Café"), and keeps prefix selection for versioned names.
 		hostD := test.NewHost(t, ds, "bundle-cm-d", "", "bundle-cm-key-d", "bundle-cm-uuid-d", time.Now())
 		_, err = ds.UpdateHostSoftware(ctx, hostD.ID, []fleet.Software{
 			{Name: "Café Variant", Version: "1.0", Source: "apps", BundleIdentifier: "com.example.BundleVariant"},
 			{Name: "Cafe Variant", Version: "2.0", Source: "apps", BundleIdentifier: "com.example.bundlevariant"},
+			{Name: "Café 1.0", Version: "1.0", Source: "apps", BundleIdentifier: "com.example.UnicodePrefix"},
+			{Name: "Café 2.0", Version: "2.0", Source: "apps", BundleIdentifier: "com.example.unicodeprefix"},
 			{Name: "Versioned App 1.0", Version: "1.0", Source: "apps", BundleIdentifier: "com.example.versioned"},
 			{Name: "Versioned App 2.0", Version: "2.0", Source: "apps", BundleIdentifier: "com.example.versioned"},
 		})
@@ -17418,7 +17483,7 @@ func testUpdateHostSoftwareCollationMatching(t *testing.T, ds *Datastore) {
 		err = sqlx.SelectContext(ctx, ds.reader(ctx), &titles,
 			`SELECT id, name, source, extension_for, bundle_identifier FROM software_titles WHERE source = 'apps'`)
 		require.NoError(t, err)
-		require.Len(t, titles, 3)
+		require.Len(t, titles, 4)
 
 		titlesByBundle := make(map[string]fleet.SoftwareTitleSummary, len(titles))
 		for _, title := range titles {
@@ -17444,9 +17509,81 @@ func testUpdateHostSoftwareCollationMatching(t *testing.T, ds *Datastore) {
 		require.NotZero(t, variantTitle.ID)
 		require.Contains(t, []string{"Café Variant", "Cafe Variant"}, variantTitle.Name)
 
+		unicodePrefixTitle := titlesByBundle["com.example.unicodeprefix"]
+		require.NotZero(t, unicodePrefixTitle.ID)
+		require.Equal(t, "Café", unicodePrefixTitle.Name)
+
 		versionedTitle := titlesByBundle["com.example.versioned"]
 		require.NotZero(t, versionedTitle.ID)
 		require.Equal(t, "Versioned App", versionedTitle.Name)
+	})
+
+	t.Run("android apps keep distinct application_ids separate across collation-equal names", func(t *testing.T) {
+		defer TruncateTables(t, ds)
+
+		appID1 := "com.example.notes"
+		appID2 := "com.example.notes.pro"
+		appID3 := "com.example.notes.enterprise"
+
+		hostA := test.NewHost(t, ds, "android-col-a", "", "android-col-key-a", "android-col-uuid-a", time.Now())
+		hostB := test.NewHost(t, ds, "android-col-b", "", "android-col-key-b", "android-col-uuid-b", time.Now())
+
+		// Same batch with collation-equal names and distinct non-empty application_ids.
+		_, err := ds.UpdateHostSoftware(ctx, hostA.ID, []fleet.Software{
+			{Name: "Café Notes", Version: "1.0", Source: "android_apps", ApplicationID: &appID1},
+			{Name: "Cafe Notes", Version: "2.0", Source: "android_apps", ApplicationID: &appID2},
+		})
+		require.NoError(t, err)
+
+		// Separate report with collation-equal name and a third distinct application_id.
+		_, err = ds.UpdateHostSoftware(ctx, hostB.ID, []fleet.Software{
+			{Name: "Cafe\u0301 Notes", Version: "3.0", Source: "android_apps", ApplicationID: &appID3},
+		})
+		require.NoError(t, err)
+
+		assertNoNullTitleID(t)
+
+		var titles []fleet.SoftwareTitleSummary
+		err = sqlx.SelectContext(ctx, ds.reader(ctx), &titles,
+			`SELECT id, name, source, extension_for, application_id FROM software_titles WHERE source = 'android_apps'`)
+		require.NoError(t, err)
+		require.Len(t, titles, 3)
+
+		titleByAppID := make(map[string]uint, len(titles))
+		for _, title := range titles {
+			require.NotNil(t, title.ApplicationID)
+			titleByAppID[*title.ApplicationID] = title.ID
+		}
+		for _, appID := range []string{appID1, appID2, appID3} {
+			require.NotZero(t, titleByAppID[appID])
+			var gotTitleID uint
+			err = sqlx.GetContext(ctx, ds.reader(ctx), &gotTitleID,
+				`SELECT title_id FROM software WHERE source = 'android_apps' AND application_id = ?`, appID)
+			require.NoError(t, err)
+			require.Equal(t, titleByAppID[appID], gotTitleID)
+		}
+
+		// Recovery path with empty pre-lookup must also reject mismatched application_ids.
+		appID4 := "com.example.notes.legacy"
+		incoming := []fleet.Software{
+			{Name: "Café Notes", Version: "4.0", Source: "android_apps", ApplicationID: &appID4},
+		}
+		incomingByChecksum := make(map[string]fleet.Software, len(incoming))
+		for _, sw := range incoming {
+			cs, err := sw.ComputeRawChecksum()
+			require.NoError(t, err)
+			incomingByChecksum[string(cs)] = sw
+		}
+		require.NoError(t, ds.preInsertSoftwareInventory(ctx, nil, incomingByChecksum, nil))
+		assertNoNullTitleID(t)
+
+		var legacyTitleID uint
+		err = sqlx.GetContext(ctx, ds.reader(ctx), &legacyTitleID,
+			`SELECT title_id FROM software WHERE source = 'android_apps' AND application_id = ?`, appID4)
+		require.NoError(t, err)
+		for _, existingID := range titleByAppID {
+			require.NotEqual(t, existingID, legacyTitleID)
+		}
 	})
 
 	t.Run("conflicting and matching Windows upgrade codes with collation-equal names", func(t *testing.T) {
@@ -17555,11 +17692,11 @@ func testUpdateHostSoftwareCollationMatching(t *testing.T, ds *Datastore) {
 		require.NotEqual(t, titleByUC[ucB].ID, newUCSoftwareTitleID)
 
 		// Also verify recovery priority directly across both UNION row orders.
-		emptySummary := fleet.SoftwareTitleSummary{ID: uint(emptyTitleID), Name: "Recovery Café", Source: "programs", UpgradeCode: ptr.String("")} //nolint:gosec // dismiss G115
+		emptySummary := fleet.SoftwareTitleSummary{ID: uint(emptyTitleID), Name: "Recovery Café", Source: "programs", UpgradeCode: new("")} //nolint:gosec // dismiss G115
 		conflictSummary := fleet.SoftwareTitleSummary{ID: 999, Name: "Recovery Café", Source: "programs", UpgradeCode: &ucA}
 		driftedSummary := fleet.SoftwareTitleSummary{ID: uint(driftedTitleID), Name: "Old Drifted Name", Source: "programs", UpgradeCode: &ucDrifted} //nolint:gosec // dismiss G115
 		targetTitle := fleet.SoftwareTitle{Name: "Recovery Cafe", Source: "programs", UpgradeCode: &ucDrifted}
-		require.Equal(t, 0, recoveredTitleMatchPriority(targetTitle, conflictSummary))
+		require.Zero(t, recoveredTitleMatchPriority(targetTitle, conflictSummary))
 		require.Greater(t, recoveredTitleMatchPriority(targetTitle, driftedSummary), recoveredTitleMatchPriority(targetTitle, emptySummary))
 	})
 
@@ -17578,9 +17715,13 @@ func testUpdateHostSoftwareCollationMatching(t *testing.T, ds *Datastore) {
 			{Name: "BatchApp", Version: "2.0", Source: "apps", BundleIdentifier: "com.batch.cafe"},
 			{Name: "App ᾳ", Version: "1.0", Source: "programs"},
 			{Name: "App α\u0345", Version: "2.0", Source: "programs"},
+			{Name: "Overline\ufe49", Version: "1.0", Source: "programs"},
+			{Name: "Overline\ufe4a", Version: "2.0", Source: "programs"},
 			// Must remain distinct titles (MySQL utf8mb4_unicode_ci treats each pair as unequal)
 			{Name: "STRAẞE", Version: "1.0", Source: "programs"},
 			{Name: "Strasse", Version: "2.0", Source: "programs"},
+			{Name: "App 🚀", Version: "1.0", Source: "programs"},
+			{Name: "App \ufffd", Version: "2.0", Source: "programs"},
 			{Name: " LeadingSpace", Version: "1.0", Source: "programs"},
 			{Name: "LeadingSpace", Version: "2.0", Source: "programs"},
 			{Name: "Йошкар", Version: "1.0", Source: "programs"},
@@ -17595,11 +17736,12 @@ func testUpdateHostSoftwareCollationMatching(t *testing.T, ds *Datastore) {
 		var titleCount int
 		err = sqlx.GetContext(ctx, ds.reader(ctx), &titleCount, `SELECT COUNT(*) FROM software_titles`)
 		require.NoError(t, err)
-		require.Equal(t, 12, titleCount, "4 collapsed pairs + 8 distinct items = 12 titles")
+		require.Equal(t, 15, titleCount, "5 collapsed pairs + 10 distinct items = 15 titles")
 	})
 
 	t.Run("mysql utf8mb4_unicode_ci parity", func(t *testing.T) {
 		// Verify utf8mb4UnicodeZeroWeight and weight preservation match MySQL's WEIGHT_STRING across all BMP code points.
+		//nolint:gosec // dismiss G101: recursive CTE SQL query, not credentials
 		const bmpWeightsSQL = `
 WITH RECURSIVE
 	d1(n) AS (
@@ -17645,6 +17787,10 @@ ORDER BY cp`
 			normStr := normalizeForCollation("x" + string(cp) + "x")
 			var normWeight strings.Builder
 			for _, nr := range normStr {
+				if nr == supplementaryPlanePlaceholder {
+					normWeight.WriteString("FFFD")
+					continue
+				}
 				normWeight.WriteString(mysqlWeights[nr])
 			}
 			require.Equalf(t, xWeight+w+xWeight, normWeight.String(),
@@ -17679,6 +17825,14 @@ ORDER BY cp`
 			{"И\u0306ошкар", "Иошкар"},
 			{"🖥️", "🖥"},
 			{"App 🚀", "App 🔥"},
+			{"App 🚀", "App \ufffd"},
+			{"App\ufe49", "App\ufe4a"},
+			{"App\ufe49", "App\u203e"},
+			{"App\ufe49", "App "},
+			{"App\uffe3", "App\u00af"},
+			{"App\u0385", "App\u00a8"},
+			{"App\uff3e", "App^"},
+			{"App\uff40", "App`"},
 			{"कि", "क"},
 			{"a\t", "a"},
 			{"foo\u00adbar", "foobar"},
