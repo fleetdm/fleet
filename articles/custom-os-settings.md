@@ -77,7 +77,9 @@ When you describe settings for a supported third-party macOS app, the AI-native 
 
 If your instructions target a third-party app that isn't supported, the builder doesn't generate a profile. Create that profile manually and upload it on the **Add profile** page. Fleet accepts third-party payloads for any app on upload.
 
-Supported apps are based on [ProfileManifests](https://github.com/ProfileManifests/ProfileManifests/tree/master/Manifests/ManagedPreferencesApplications):
+Supported apps are based on [ProfileManifests](https://github.com/ProfileManifests/ProfileManifests/tree/master/Manifests/ManagedPreferencesApplications). Fleet updates its copy of these manifests periodically, so settings an app added very recently may not be available yet.
+
+Supported apps:
 
 | App | Preference domain |
 |---|---|
