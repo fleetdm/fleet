@@ -264,66 +264,7 @@ If a user turns off MDM by going to **System Settings > Device Management and se
 
 ## GitOps
 
-Here's the full configuration that you can apply via GitOps.
-> It is only including the necessary keys for this integration.
-
-`default.yml`:
-```yml
-labels:
-- description: Company Portal is installed on the host.
-  label_membership_type: dynamic
-  name: Company Portal installed
-  platform: darwin
-  query: |-
-    SELECT 1 FROM apps WHERE bundle_identifier = 'com.microsoft.CompanyPortalMac'
-org_settings:
-  integrations:
-    conditional_access_enabled: true # enables setting for "Unassigned"
-```
-
-`fleets/fleet-name.yml` (should be the same for `fleets/unassigned.yml` with the `settings` removed):
-```yml
-settings:
-  integrations:
-    conditional_access_enabled: true
-controls:
-  apple_settings:
-    configuration_profiles:
-    - labels_include_all:
-      - Company Portal installed
-      path: ../lib/fleet-name/profiles/company-portal-single-signon-extension.mobileconfig
-policies:
-- calendar_events_enabled: false
-  conditional_access_enabled: true
-  critical: false
-  description: Example description for compliance policy 2
-  name: Compliance check policy 2
-  platform: darwin
-  query: SELECT * FROM osquery_info WHERE start_time < 0;
-  resolution: Resolution steps for this policy
-- calendar_events_enabled: false
-  conditional_access_enabled: false
-  critical: false
-  description: Policy triggers automatic install of Company Portal on each host that's
-    missing this software.
-  install_software:
-    hash_sha256: 931db4af2fe6320a1bfb6776fae75b6f7280a947203a5a622b2cae00e8f6b6e6
-      # Company Portal (CompanyPortal-Installer.pkg) version 5.2504.0
-  name: '[Install software] Company Portal (pkg)'
-  platform: darwin
-  query: SELECT 1 FROM apps WHERE bundle_identifier = 'com.microsoft.CompanyPortalMac';
-  resolution:
-software:
-  packages:
-  - hash_sha256: 931db4af2fe6320a1bfb6776fae75b6f7280a947203a5a622b2cae00e8f6b6e6
-      # Company Portal (CompanyPortal-Installer.pkg) version 5.2504.0
-    install_script:
-      path: ../lib/fleet-name/scripts/company-portal-darwin-install
-    uninstall_script:
-      path: ../lib/fleet-name/scripts/company-portal-darwin-uninstall
-```
-
-For `lib/fleet-name/profiles/company-portal-single-signon-extension.mobileconfig`: See [Platform SSO configuration profile](https://fleetdm.com/guides/entra-conditional-access-integration#deploy-platform-sso-configuration-profile).
+To manage conditional access with [GitOps](https://fleetdm.com/docs/configuration/yaml-files), set `conditional_access_enabled` in [`integrations`](https://fleetdm.com/docs/configuration/yaml-files#integrations) for each fleet (use `org_settings` in `default.yml` for "Unassigned") and on each [policy](https://fleetdm.com/docs/configuration/yaml-files#policies) that should block access. Deploy Company Portal as a [custom package](https://fleetdm.com/docs/configuration/yaml-files#packages) and the [Platform SSO profile](https://fleetdm.com/guides/entra-conditional-access-integration#step-4-deploy-company-portal-and-the-platform-sso-configuration-profile) as a [configuration profile](https://fleetdm.com/docs/configuration/yaml-files#apple-settings-and-windows-settings).
 
 <meta name="articleTitle" value="Conditional access: Entra">
 <meta name="authorFullName" value="Lucas Manuel Rodriguez">
