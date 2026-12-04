@@ -65,6 +65,8 @@ func createUserEndpoint(ctx context.Context, request interface{}, svc fleet.Serv
 
 var errMailerRequiredForMFA = badRequest("Email must be set up to enable Fleet MFA")
 
+var errMailerRequiredForEmailChange = badRequest("Email must be set up to change a user's email")
+
 func validateAPIEndpointRefs(ctx context.Context, refs *[]fleet.APIEndpointRef) error {
 	if refs == nil {
 		// Absent (nil pointer): no change.
@@ -187,17 +189,11 @@ func (svc *Service) CreateUser(ctx context.Context, p fleet.UserPayload) (*fleet
 
 	// make sure we can send email before requiring email sending to log in
 	if p.MFAEnabled != nil && *p.MFAEnabled {
-		config, err := svc.ds.AppConfig(ctx)
+		canSend, err := svc.canSendEmail(ctx)
 		if err != nil {
 			return nil, nil, err
 		}
-
-		var smtpSettings fleet.SMTPSettings
-		if config.SMTPSettings != nil {
-			smtpSettings = *config.SMTPSettings
-		}
-
-		if !svc.mailService.CanSendEmail(smtpSettings) {
+		if !canSend {
 			return nil, nil, errMailerRequiredForMFA
 		}
 	}
@@ -788,17 +784,11 @@ func (svc *Service) ModifyUser(ctx context.Context, userID uint, p fleet.UserPay
 			}
 
 			// make sure we can send email before requiring email sending to log in
-			config, err := svc.ds.AppConfig(ctx)
+			canSend, err := svc.canSendEmail(ctx)
 			if err != nil {
 				return nil, err
 			}
-
-			var smtpSettings fleet.SMTPSettings
-			if config.SMTPSettings != nil {
-				smtpSettings = *config.SMTPSettings
-			}
-
-			if !svc.mailService.CanSendEmail(smtpSettings) {
+			if !canSend {
 				return nil, errMailerRequiredForMFA
 			}
 		}
@@ -962,13 +952,6 @@ func (svc *Service) ModifyUser(ctx context.Context, userID uint, p fleet.UserPay
 		return nil, err
 	}
 
-	// Requested after the password is saved, because a password change deletes pending email changes.
-	if emailChanged {
-		if err := svc.requestEmailChange(ctx, user, *p.Email); err != nil {
-			return nil, err
-		}
-	}
-
 	// Load user again to get team-details like names.
 	// Since we just modified the user and the changes may not have replicated to the read replica(s) yet,
 	// we must use the master to ensure we get the most up-to-date information.
@@ -980,6 +963,14 @@ func (svc *Service) ModifyUser(ctx context.Context, userID uint, p fleet.UserPay
 	adminUser := authz.UserFromContext(ctx)
 	if err := fleet.LogRoleChangeActivities(ctx, svc, adminUser, oldGlobalRole, oldTeams, user, false); err != nil {
 		return nil, err
+	}
+
+	// Requested last: a password change deletes pending email changes, and a failed send must not
+	// skip logging the changes already saved.
+	if emailChanged {
+		if err := svc.requestEmailChange(ctx, user, *p.Email); err != nil {
+			return nil, err
+		}
 	}
 
 	return user, nil
@@ -1345,6 +1336,14 @@ func (svc *Service) validateEmailChange(ctx context.Context, user *fleet.User, e
 		}
 	}
 
+	canSend, err := svc.canSendEmail(ctx)
+	if err != nil {
+		return err
+	}
+	if !canSend {
+		return errMailerRequiredForEmailChange
+	}
+
 	switch _, err := svc.ds.UserByEmail(ctx, email); {
 	case err == nil:
 		return ctxerr.Wrap(ctx, newAlreadyExistsError())
@@ -1363,6 +1362,18 @@ func (svc *Service) validateEmailChange(ctx context.Context, user *fleet.User, e
 		return ctxerr.Wrap(ctx, err)
 	}
 	return nil
+}
+
+func (svc *Service) canSendEmail(ctx context.Context) (bool, error) {
+	config, err := svc.ds.AppConfig(ctx)
+	if err != nil {
+		return false, err
+	}
+	var smtpSettings fleet.SMTPSettings
+	if config.SMTPSettings != nil {
+		smtpSettings = *config.SMTPSettings
+	}
+	return svc.mailService.CanSendEmail(smtpSettings), nil
 }
 
 func (svc *Service) requestEmailChange(ctx context.Context, user *fleet.User, email string) error {
