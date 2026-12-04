@@ -251,6 +251,19 @@ describe('configuration profile generation pipeline', function() {
       assert.match(result.reasonWhyAProfileCouldNotBeGenerated, /^The DMClient CSP can't be written here\./);
     });
 
+    it('whatever whitespace its LocURI tag carries', async function() {
+      generationOutcomes = [responseWith('<Replace><Item><Meta><Format xmlns="syncml:metinf">chr</Format></Meta><Target><LocURI >./Vendor/MSFT/AppLocker/ApplicationLaunchRestrictions/Notepad/EXE/Policy</LocURI></Target><Data>x</Data></Item></Replace>')];
+      let result = await generate('csp');
+      assert.strictEqual(result.couldNotGenerateProfile, true);
+      assert.match(result.reasonWhyAProfileCouldNotBeGenerated, /^AppLocker rules can't be generated here\./);
+    });
+
+    it('but not for a LocURI quoted in a value', async function() {
+      generationOutcomes = [{ profileFilename: 'sign-in-message.xml', deliveryNotes: '', commands: [{ verb: 'Replace', locURI: './Device/Vendor/MSFT/Policy/Config/LocalPoliciesSecurityOptions/InteractiveLogon_MessageTextForUsersAttemptingToLogOn', data: 'Ask IT before changing <LocURI>./Vendor/MSFT/AppLocker/ApplicationLaunchRestrictions</LocURI>.' }] }];
+      let result = await generate('csp');
+      assert.strictEqual(result.couldNotGenerateProfile, false);
+    });
+
   });
 
   describe('notes the Windows nodes that may do nothing', function() {

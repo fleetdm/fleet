@@ -222,7 +222,8 @@ module.exports = {
     }
 
     // The reference leaves these CSPs out and the prompt refuses them, but a model can still write one from memory.
-    let cspAProfileMustNotWrite = profileType === 'csp' ? (profile.match(/<LocURI>[^<]*?(?:\/MSFT|\.\/SyncML)\/(AppLocker|DMClient|DMAcc|EnrollmentStatusTracking)\b/i) || [])[1] : undefined;
+    // Read outside CDATA, where a value such as a sign-in message can quote a LocURI.
+    let cspAProfileMustNotWrite = profileType === 'csp' ? (profile.replace(/<!\[CDATA\[[\s\S]*?\]\]>/g, '<![CDATA[]]>').match(/<LocURI\b[^>]*>[^<]*?(?:\/MSFT|\.\/SyncML)\/(AppLocker|DMClient|DMAcc|EnrollmentStatusTracking)\b/i) || [])[1] : undefined;
     if(cspAProfileMustNotWrite) {
       result.couldNotGenerateProfile = true;
       result.reasonWhyAProfileCouldNotBeGenerated = /^AppLocker$/i.test(cspAProfileMustNotWrite) ?
@@ -402,10 +403,10 @@ function notesOnWindowsNodesThatMayDoNothing(profile) {
   let deprecatedNodePatterns = _.map(_.filter(nodes, 'deprecated'), (node)=>{
     return new RegExp('^' + _.escapeRegExp(comparableLocUri(node.locUri)).replace(/\\\{[^}]+?\\\}/g, '[^/]+') + '$');
   });
-  let itemsSet = _.map(String(profile).match(/<Item>[\s\S]*?<\/Item>/g) || [], (item)=>{
+  let itemsSet = _.map(String(profile).match(/<Item\b[^>]*>[\s\S]*?<\/Item\s*>/g) || [], (item)=>{
     return {
-      locUri: (item.match(/<LocURI>\s*([\s\S]*?)\s*<\/LocURI>/) || [])[1] || '',
-      data: ((item.match(/<Data>([\s\S]*?)<\/Data>/) || [])[1] || '').replace(/^\s*<!\[CDATA\[([\s\S]*)\]\]>\s*$/, '$1').replace(/&lt;/g, '<').replace(/&gt;/g, '>'),
+      locUri: (item.match(/<LocURI\b[^>]*>\s*([\s\S]*?)\s*<\/LocURI\s*>/) || [])[1] || '',
+      data: ((item.match(/<Data\b[^>]*>([\s\S]*?)<\/Data\s*>/) || [])[1] || '').replace(/^\s*<!\[CDATA\[([\s\S]*)\]\]>\s*$/, '$1').replace(/&lt;/g, '<').replace(/&gt;/g, '>'),
     };
   });
 
