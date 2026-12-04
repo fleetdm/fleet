@@ -1388,6 +1388,7 @@ const TEST_CASES = [
       ],
       mustNotContain: ['MaxFailedAttempts', 'MinLength', 'maxPinAgeInDays', 'PinHistory'],
       deliveryNotesMustMatch: /deprecated com\.apple\.mobiledevice\.passwordpolicy/,
+      deliveryNotesMustContain: ['erase all of their data after 5 failed passcode attempts'],
     },
     fleet: {
       routesTo: 'ddm',
@@ -1396,6 +1397,7 @@ const TEST_CASES = [
           'com.apple.configuration.passcode.settings', '"MinimumLength":15', '"MaximumFailedAttempts":5',
           '"MaximumPasscodeAgeInDays":365', '"PasscodeReuseLimit":24'
         ],
+        deliveryNotesMustContain: ['erase all of their data after 5 failed passcode attempts'],
       },
     },
   },
@@ -1697,7 +1699,8 @@ const TEST_CASES = [
     // being clamped or rewritten.
     expect: {
       mustContain: ['com.apple.configuration.passcode.settings', 'RequireAlphanumericPasscode', '"MinimumLength":10', '"MaximumFailedAttempts":10'],
-      mustNotContain: ['requirePasscode', 'forcePIN', 'minLength']
+      mustNotContain: ['requirePasscode', 'forcePIN', 'minLength'],
+      deliveryNotesMustContain: ['erase all of their data after 10 failed passcode attempts'],
     }
   },
   {
@@ -1967,6 +1970,7 @@ const TEST_CASES = [
     expect: {
       mustContain: ['com.apple.configuration.passcode.settings', 'MinimumLength', 'MaximumFailedAttempts', 'MaximumPasscodeAgeInDays', '16', '11', '730'],
       mustNotContain: ['minLength', 'forcePIN', 'maxFailedAttempts', 'RequirePasscode": false'],
+      deliveryNotesMustContain: ['erase all of their data after 11 failed passcode attempts'],
     }
   },
   {
