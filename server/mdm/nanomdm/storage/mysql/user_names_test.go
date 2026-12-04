@@ -54,10 +54,9 @@ func TestUserTokenUpdateWithBlankNames(t *testing.T) {
 		EnrollID: &mdm.EnrollID{Type: mdm.User, ID: userID, ParentID: deviceID},
 	}
 	err = s.storeUserTokenUpdate(r, &mdm.TokenUpdate{
-		TokenUpdateEnrollment: mdm.TokenUpdateEnrollment{
-			Enrollment: mdm.Enrollment{UserShortName: " ", UserLongName: " "},
-		},
-		Raw: []byte("raw-token-update"),
+		UserShortName: " ",
+		UserLongName:  " ",
+		Raw:           []byte("raw-token-update"),
 	})
 	require.NoError(t, err)
 
