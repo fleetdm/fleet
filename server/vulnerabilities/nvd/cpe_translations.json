@@ -58,6 +58,16 @@
   },
   {
     "software": {
+      "name": ["openvpn"],
+      "source": ["homebrew_packages"]
+    },
+    "filter": {
+      "product": ["openvpn"],
+      "vendor": ["openvpn"]
+    }
+  },
+  {
+    "software": {
       "name": ["pass"],
       "source": ["homebrew_packages"]
     },

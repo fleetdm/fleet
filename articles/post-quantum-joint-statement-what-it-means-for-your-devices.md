@@ -85,7 +85,7 @@ WHERE ca = '0'
   AND path NOT LIKE '%/apsd.keychain';
 ```
 
-The [`user_ssh_keys`](https://fleetdm.com/tables/user_ssh_keys) and [`sshd_config`](https://fleetdm.com/tables/sshd_config) tables cover SSH keys and server key exchange settings. Software and OS inventory shows which hosts are behind on the versions above. Turn those checks into policies, and readiness becomes a number you track every day instead of a spreadsheet you build once.
+The [`user_ssh_keys`](https://fleetdm.com/tables/user_ssh_keys) and [`fleetd_sshd_config`](https://fleetdm.com/tables/fleetd_sshd_config) tables cover SSH keys and server key exchange settings. Software and OS inventory shows which hosts are behind on the versions above. Turn those checks into policies, and readiness becomes a number you track every day instead of a spreadsheet you build once.
 
 For the full set of reports, ready to save in the Fleet UI or with GitOps, see [Inventory quantum-vulnerable cryptography with Fleet](https://fleetdm.com/guides/inventory-quantum-vulnerable-cryptography-with-fleet).
 

@@ -1783,57 +1783,61 @@ func testMDMWindowsInsertCommandForHosts(t *testing.T, ds *Datastore) {
 	require.NoError(t, err)
 	require.Len(t, cmds, 1)
 
-	// commands can be added by device id as well
+	// a device ID is not a host UUID: nothing is queued
 	cmd.CommandUUID = uuid.NewString()
 	err = ds.MDMWindowsInsertCommandForHosts(ctx, []string{d1.MDMDeviceID, d2.MDMDeviceID}, cmd)
 	require.NoError(t, err)
-	// command enqueued and created
 	cmds, err = ds.MDMWindowsGetPendingCommands(ctx, d1ID)
-	require.NoError(t, err)
-	require.Len(t, cmds, 2)
-	cmds, err = ds.MDMWindowsGetPendingCommands(ctx, d2ID)
-	require.NoError(t, err)
-	require.Len(t, cmds, 2)
-
-	// create a device that enrolls with the same device id and uuid as d1
-	// but a different hardware id (simulates the issue in #20764).
-	d3 := &fleet.MDMWindowsEnrolledDevice{
-		MDMDeviceID:            d1.MDMDeviceID,
-		MDMHardwareID:          uuid.New().String() + uuid.New().String(),
-		MDMDeviceState:         microsoft_mdm.MDMDeviceStateEnrolled,
-		MDMDeviceType:          "CIMClient_Windows",
-		MDMDeviceName:          "DESKTOP-1C3ARC1",
-		MDMEnrollType:          "ProgrammaticEnrollment",
-		MDMEnrollUserID:        "",
-		MDMEnrollProtoVersion:  "5.0",
-		MDMEnrollClientVersion: "10.0.19045.2965",
-		MDMNotInOOBE:           false,
-		HostUUID:               d1.HostUUID,
-	}
-
-	time.Sleep(time.Second) // ensure it gets a latest created_at
-	err = ds.MDMWindowsInsertEnrolledDevice(ctx, d3)
-	require.NoError(t, err)
-	d3ID := mdmWindowsEnrollmentIDByHardwareID(ctx, t, ds, d3.MDMHardwareID)
-
-	// commands can still be enqueued, will be enqueued for the latest enrolled device
-	// when a duplicate host uuid/device id exists (i.e. for d3 even if d2 is passed -
-	// they have the same ids).
-	cmd.CommandUUID = uuid.NewString()
-	err = ds.MDMWindowsInsertCommandForHosts(ctx, []string{d1.MDMDeviceID, d2.MDMDeviceID}, cmd)
-	require.NoError(t, err)
-	// Commands are queried per-enrollment: the new command was enqueued against
-	// d3 (the latest enrollment sharing d1's MDMDeviceID) and d2, so d1's own
-	// enrollment still sees only its two prior commands.
-	cmds, err = ds.MDMWindowsGetPendingCommands(ctx, d1ID)
-	require.NoError(t, err)
-	require.Len(t, cmds, 2)
-	cmds, err = ds.MDMWindowsGetPendingCommands(ctx, d2ID)
-	require.NoError(t, err)
-	require.Len(t, cmds, 3)
-	cmds, err = ds.MDMWindowsGetPendingCommands(ctx, d3ID)
 	require.NoError(t, err)
 	require.Len(t, cmds, 1)
+	cmds, err = ds.MDMWindowsGetPendingCommands(ctx, d2ID)
+	require.NoError(t, err)
+	require.Len(t, cmds, 1)
+
+	newEnrollment := func(deviceID, hostUUID string) *fleet.MDMWindowsEnrolledDevice {
+		return &fleet.MDMWindowsEnrolledDevice{
+			MDMDeviceID:            deviceID,
+			MDMHardwareID:          uuid.New().String() + uuid.New().String(),
+			MDMDeviceState:         microsoft_mdm.MDMDeviceStateEnrolled,
+			MDMDeviceType:          "CIMClient_Windows",
+			MDMDeviceName:          "DESKTOP-1C3ARC1",
+			MDMEnrollType:          "ProgrammaticEnrollment",
+			MDMEnrollProtoVersion:  "5.0",
+			MDMEnrollClientVersion: "10.0.19045.2965",
+			HostUUID:               hostUUID,
+		}
+	}
+	type pendingCount struct {
+		name         string
+		enrollmentID uint
+		count        int
+	}
+	requirePendingCounts := func(want []pendingCount) {
+		for _, w := range want {
+			pending, err := ds.MDMWindowsGetPendingCommands(ctx, w.enrollmentID)
+			require.NoError(t, err)
+			require.Len(t, pending, w.count, w.name)
+		}
+	}
+	// d3 re-enrolls d1's device with a different hardware id (simulates the issue in #20764).
+	d3 := newEnrollment(d1.MDMDeviceID, d1.HostUUID)
+	require.NoError(t, ds.MDMWindowsInsertEnrolledDevice(ctx, d3))
+	d3ID := mdmWindowsEnrollmentIDByHardwareID(ctx, t, ds, d3.MDMHardwareID)
+	// spoofed is another device whose client-chosen device ID is d2's host UUID.
+	spoofed := newEnrollment(d2.HostUUID, uuid.NewString())
+	require.NoError(t, ds.MDMWindowsInsertEnrolledDevice(ctx, spoofed))
+	spoofedID := mdmWindowsEnrollmentIDByHardwareID(ctx, t, ds, spoofed.MDMHardwareID)
+
+	// d1's command goes to its latest enrollment (d3), and d2's stays on d2 even though a newer enrollment has d2's UUID as its device ID
+	cmd.CommandUUID = uuid.NewString()
+	err = ds.MDMWindowsInsertCommandForHosts(ctx, []string{d1.HostUUID, d2.HostUUID}, cmd)
+	require.NoError(t, err)
+	requirePendingCounts([]pendingCount{
+		{"d1", d1ID, 1},
+		{"d2", d2ID, 2},
+		{"d3", d3ID, 1},
+		{"spoofed", spoofedID, 0},
+	})
 
 	// identifiers match case-insensitively, like the column collation does
 	cmd.CommandUUID = uuid.NewString()
@@ -1841,7 +1845,53 @@ func testMDMWindowsInsertCommandForHosts(t *testing.T, ds *Datastore) {
 	require.NoError(t, err)
 	cmds, err = ds.MDMWindowsGetPendingCommands(ctx, d2ID)
 	require.NoError(t, err)
-	require.Len(t, cmds, 4)
+	require.Len(t, cmds, 3)
+	cmds, err = ds.MDMWindowsGetPendingCommands(ctx, spoofedID)
+	require.NoError(t, err)
+	require.Empty(t, cmds)
+
+	// MDMWindowsInsertCommandsForEnrollment targets exactly the given enrollment, even an older one sharing its host UUID, and is atomic
+	newCmd := func() *fleet.MDMWindowsCommand {
+		return &fleet.MDMWindowsCommand{CommandUUID: uuid.NewString(), RawCommand: []byte("<Exec></Exec>"), TargetLocURI: "./test/uri"}
+	}
+	commandExists := func(commandUUID string) bool {
+		var exists bool
+		ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+			return sqlx.GetContext(ctx, q, &exists, `SELECT EXISTS (SELECT 1 FROM windows_mdm_commands WHERE command_uuid = ?)`, commandUUID)
+		})
+		return exists
+	}
+	require.NoError(t, ds.MDMWindowsInsertCommandsForEnrollment(ctx, d1ID, []*fleet.MDMWindowsCommand{newCmd(), newCmd()}))
+	requirePendingCounts([]pendingCount{
+		{"d1", d1ID, 3},
+		{"d3", d3ID, 1},
+		{"spoofed", spoofedID, 0},
+	})
+
+	missingEnrollmentCmd := newCmd()
+	require.Error(t, ds.MDMWindowsInsertCommandsForEnrollment(ctx, spoofedID+1000, []*fleet.MDMWindowsCommand{missingEnrollmentCmd}))
+	assert.False(t, commandExists(missingEnrollmentCmd.CommandUUID))
+
+	rolledBackCmd := newCmd()
+	err = ds.MDMWindowsInsertCommandsForEnrollment(ctx, d1ID, []*fleet.MDMWindowsCommand{rolledBackCmd, cmd})
+	var existsErr fleet.AlreadyExistsError
+	require.ErrorAs(t, err, &existsErr)
+	assert.False(t, commandExists(rolledBackCmd.CommandUUID))
+	cmds, err = ds.MDMWindowsGetPendingCommands(ctx, d1ID)
+	require.NoError(t, err)
+	require.Len(t, cmds, 3)
+}
+
+// insertWindowsMDMCommandForEnrollments creates cmd and queues it for each of the given enrollments.
+func insertWindowsMDMCommandForEnrollments(
+	t *testing.T, ds *Datastore, cmd *fleet.MDMWindowsCommand, devs ...*fleet.MDMWindowsEnrolledDevice,
+) error {
+	enrollmentIDs := make([]uint, 0, len(devs))
+	for _, d := range devs {
+		require.NotZero(t, d.ID, "enrollment %s has no ID", d.MDMHardwareID)
+		enrollmentIDs = append(enrollmentIDs, d.ID)
+	}
+	return ds.mdmWindowsInsertCommandForEnrollmentIDsDB(t.Context(), ds.primary, enrollmentIDs, cmd)
 }
 
 func testMDMWindowsBulkInsertCommands(t *testing.T, ds *Datastore) {
@@ -2445,7 +2495,7 @@ func testMDMWindowsPollScheduleRelaxed(t *testing.T, ds *Datastore) {
 		RawCommand:   []byte("<Replace></Replace>"),
 		TargetLocURI: syncml.DMClientPollIntervalLocURI,
 	}
-	require.NoError(t, ds.MDMWindowsEnqueuePollScheduleCommand(ctx, d.MDMDeviceID, enrollmentID, pollCmd, true))
+	require.NoError(t, ds.MDMWindowsEnqueuePollScheduleCommand(ctx, enrollmentID, pollCmd, true))
 	require.True(t, reload().PollScheduleRelaxed, "intended schedule should be recorded as relaxed")
 
 	pending, err := ds.MDMWindowsGetPendingCommands(ctx, enrollmentID)
@@ -2544,7 +2594,7 @@ func testMDMWindowsGetHostConfigState(t *testing.T, ds *Datastore) {
 	// Internal poll-schedule commands are excluded from the pending-command signal: a pending poll Replace on the latest enrollment must NOT
 	// set HasPendingCommands (tuning the poll should not itself request a wake).
 	pollCmd := &fleet.MDMWindowsCommand{CommandUUID: uuid.NewString(), RawCommand: []byte("<Replace></Replace>"), TargetLocURI: syncml.DMClientPollIntervalLocURI}
-	require.NoError(t, ds.MDMWindowsInsertCommandForHosts(ctx, []string{newer.MDMDeviceID}, pollCmd))
+	require.NoError(t, ds.MDMWindowsInsertCommandForHosts(ctx, []string{d.HostUUID}, pollCmd))
 	state, err = ds.GetMDMWindowsHostConfigState(ctx, d.HostUUID)
 	require.NoError(t, err)
 	require.False(t, state.HasPendingCommands, "a pending poll-schedule command must not count as a pending command")
@@ -2552,7 +2602,7 @@ func testMDMWindowsGetHostConfigState(t *testing.T, ds *Datastore) {
 	// A non-poll pending command on the same (latest) enrollment still sets the signal, proving the exclusion is specific to the poll LocURI
 	// and not a blanket suppression.
 	realCmd := &fleet.MDMWindowsCommand{CommandUUID: uuid.NewString(), RawCommand: []byte("<Exec></Exec>"), TargetLocURI: "./test/real"}
-	require.NoError(t, ds.MDMWindowsInsertCommandForHosts(ctx, []string{newer.MDMDeviceID}, realCmd))
+	require.NoError(t, ds.MDMWindowsInsertCommandForHosts(ctx, []string{d.HostUUID}, realCmd))
 	state, err = ds.GetMDMWindowsHostConfigState(ctx, d.HostUUID)
 	require.NoError(t, err)
 	require.True(t, state.HasPendingCommands, "a non-poll pending command must still count")
@@ -2566,14 +2616,14 @@ func testMDMWindowsGetESPReleaseAckStatus(t *testing.T, ds *Datastore) {
 	const releaseURI = "./User/Vendor/MSFT/DMClient/Provider/Fleet/FirstSyncStatus/ServerHasFinishedProvisioning"
 	const attemptPrefix = "esp-release-"
 
-	// insertCmd enqueues a command through the production insert path.
+	// insertCmd queues a command for dev.
 	insertCmd := func(t *testing.T, cmdUUID, uri string) {
 		t.Helper()
-		require.NoError(t, ds.MDMWindowsInsertCommandForHosts(ctx, []string{dev.MDMDeviceID}, &fleet.MDMWindowsCommand{
+		require.NoError(t, insertWindowsMDMCommandForEnrollments(t, ds, &fleet.MDMWindowsCommand{
 			CommandUUID:  cmdUUID,
 			RawCommand:   []byte("<Replace/>"),
 			TargetLocURI: uri,
-		}))
+		}, dev))
 	}
 	insertAttempt := func(t *testing.T, uri string) string {
 		t.Helper()
@@ -5103,7 +5153,7 @@ func testUserChannelRejection(t *testing.T, ds *Datastore) {
 					`</Target><Data>0</Data></Item></Replace></Atomic>`, commandUUID, replaceUUID,
 			)),
 		}
-		require.NoError(t, ds.mdmWindowsInsertCommandForHostsDB(ctx, ds.primary, []string{enrolledDevice.MDMDeviceID}, cmd))
+		require.NoError(t, insertWindowsMDMCommandForEnrollments(t, ds, cmd, enrolledDevice))
 
 		ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
 			_, err := q.ExecContext(ctx, `
@@ -5136,7 +5186,7 @@ ON DUPLICATE KEY UPDATE status = 'pending', command_uuid = VALUES(command_uuid)`
 					`</Target></Item></Delete>`, commandUUID,
 			)),
 		}
-		require.NoError(t, ds.mdmWindowsInsertCommandForHostsDB(ctx, ds.primary, []string{enrolledDevice.MDMDeviceID}, cmd))
+		require.NoError(t, insertWindowsMDMCommandForEnrollments(t, ds, cmd, enrolledDevice))
 
 		ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
 			_, err := q.ExecContext(ctx, `
@@ -5264,8 +5314,7 @@ func testSaveResponse(t *testing.T, ds *Datastore) {
 		{Type: "Atomic", StatusCode: 200, UUID: atomicCommandUUID},
 		{Type: "Replace", StatusCode: 200, UUID: replaceCommandUUID},
 	}
-	err := ds.mdmWindowsInsertCommandForHostsDB(context.Background(), ds.primary,
-		[]string{enrolledDevice1.MDMDeviceID, enrolledDevice2.MDMDeviceID, enrolledDevice3.MDMDeviceID}, cmd)
+	err := insertWindowsMDMCommandForEnrollments(t, ds, cmd, enrolledDevice1, enrolledDevice2, enrolledDevice3)
 	require.NoError(t, err)
 
 	// has_pending_commands is a denormalized flag: queuing a non-poll command marks it; MDMWindowsSaveResponse soft-dequeues
@@ -5440,8 +5489,7 @@ VALUES (?, 'pending', 'install', ?, 'disable-onedrive', ?)`, enrolledDevice3.Hos
 		cmdEntries := []enrichResponseEntry{
 			{Type: "Replace", StatusCode: 200, UUID: replaceCommandUUID},
 		}
-		err := ds.mdmWindowsInsertCommandForHostsDB(context.Background(), ds.primary,
-			[]string{enrolledDevice1.MDMDeviceID}, cmd)
+		err := insertWindowsMDMCommandForEnrollments(t, ds, cmd, enrolledDevice1)
 		require.NoError(t, err)
 
 		// We only found a batch update method, so we are using a single statement here to insert host profile, for simplicity.
@@ -5525,11 +5573,9 @@ VALUES (?, 'pending', 'install', ?, 'disable-onedrive', ?)`, enrolledDevice1.Hos
 				{Type: "Atomic", StatusCode: 200, UUID: atomicCommandUUID},
 				{Type: "Replace", StatusCode: 200, UUID: replaceCommandUUID},
 			}
-			err := ds.mdmWindowsInsertCommandForHostsDB(context.Background(), ds.primary,
-				[]string{enrolledDevice1.MDMDeviceID}, atomicCmd)
+			err := insertWindowsMDMCommandForEnrollments(t, ds, atomicCmd, enrolledDevice1)
 			require.NoError(t, err)
-			err = ds.mdmWindowsInsertCommandForHostsDB(context.Background(), ds.primary,
-				[]string{enrolledDevice1.MDMDeviceID}, replaceCmd)
+			err = insertWindowsMDMCommandForEnrollments(t, ds, replaceCmd, enrolledDevice1)
 			require.NoError(t, err)
 
 			// We only found a batch update method, so we are using a single statement here to insert host profile, for simplicity.
@@ -5586,11 +5632,9 @@ WHERE host_uuid = ? AND command_uuid = ?`, enrolledDevice1.HostUUID, replaceCmd.
 				{Type: "Atomic", StatusCode: 200, UUID: atomicCommandUUID},
 				{Type: "Replace", StatusCode: 405, UUID: replaceCommandUUID},
 			}
-			err := ds.mdmWindowsInsertCommandForHostsDB(context.Background(), ds.primary,
-				[]string{enrolledDevice1.MDMDeviceID}, atomicCmd)
+			err := insertWindowsMDMCommandForEnrollments(t, ds, atomicCmd, enrolledDevice1)
 			require.NoError(t, err)
-			err = ds.mdmWindowsInsertCommandForHostsDB(context.Background(), ds.primary,
-				[]string{enrolledDevice1.MDMDeviceID}, replaceCmd)
+			err = insertWindowsMDMCommandForEnrollments(t, ds, replaceCmd, enrolledDevice1)
 			require.NoError(t, err)
 
 			// We only found a batch update method, so we are using a single statement here to insert host profile, for simplicity.
@@ -5668,8 +5712,7 @@ WHERE host_uuid = ? AND command_uuid = ?`, enrolledDevice1.HostUUID, replaceCmd.
 	</Delete>
 `, deleteCommandUUID),
 				}
-				err := ds.mdmWindowsInsertCommandForHostsDB(t.Context(), ds.primary,
-					[]string{enrolledDevice1.MDMDeviceID}, cmd)
+				err := insertWindowsMDMCommandForEnrollments(t, ds, cmd, enrolledDevice1)
 				require.NoError(t, err)
 
 				profileUUID := uuid.NewString()
@@ -5714,8 +5757,7 @@ WHERE host_uuid = ? AND command_uuid = ?`, enrolledDevice1.HostUUID, deleteComma
 	</Delete>
 `, deleteCommandUUID),
 			}
-			err := ds.mdmWindowsInsertCommandForHostsDB(t.Context(), ds.primary,
-				[]string{dev.MDMDeviceID}, cmd)
+			err := insertWindowsMDMCommandForEnrollments(t, ds, cmd, dev)
 			require.NoError(t, err)
 
 			// The host's ONLY profile row is the in-flight remove. Removes are created as pending and stay pending until the terminal
@@ -5786,11 +5828,9 @@ SELECT COUNT(*) FROM host_mdm_windows_profiles WHERE host_uuid = ?`, dev.HostUUI
 			TargetLocURI: "",
 		}
 
-		err := ds.mdmWindowsInsertCommandForHostsDB(t.Context(), ds.primary,
-			[]string{enrolledDevice1.MDMDeviceID}, replaceCmd)
+		err := insertWindowsMDMCommandForEnrollments(t, ds, replaceCmd, enrolledDevice1)
 		require.NoError(t, err)
-		err = ds.mdmWindowsInsertCommandForHostsDB(t.Context(), ds.primary,
-			[]string{enrolledDevice1.MDMDeviceID}, deleteCmd)
+		err = insertWindowsMDMCommandForEnrollments(t, ds, deleteCmd, enrolledDevice1)
 		require.NoError(t, err)
 
 		installProfileUUID := uuid.NewString()
@@ -5853,8 +5893,7 @@ WHERE host_uuid = ? AND command_uuid = ?`, enrolledDevice1.HostUUID, deleteComma
 	</Delete>
 `, removeCommandUUID),
 		}
-		err := ds.mdmWindowsInsertCommandForHostsDB(t.Context(), ds.primary,
-			[]string{enrolledDevice1.MDMDeviceID}, removeCmd)
+		err := insertWindowsMDMCommandForEnrollments(t, ds, removeCmd, enrolledDevice1)
 		require.NoError(t, err)
 		ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
 			_, err := q.ExecContext(t.Context(), `
@@ -5893,8 +5932,7 @@ WHERE host_uuid = ? AND profile_uuid = ?`, enrolledDevice1.HostUUID, profileUUID
 	</Replace>
 `, installCommandUUID),
 		}
-		err = ds.mdmWindowsInsertCommandForHostsDB(t.Context(), ds.primary,
-			[]string{enrolledDevice1.MDMDeviceID}, installCmd)
+		err = insertWindowsMDMCommandForEnrollments(t, ds, installCmd, enrolledDevice1)
 		require.NoError(t, err)
 		ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
 			_, err := q.ExecContext(t.Context(), `
@@ -6198,7 +6236,7 @@ func testMDMWindowsReset(t *testing.T, ds *Datastore) {
 		// Sent with POST /commands/run, so not tracked in host_mdm_actions. It takes the LocURI with or without "./".
 		for _, otherLocURI := range []string{"./Vendor/MSFT/RemoteWipe/doWipe", "Vendor/MSFT/RemoteWipe/doWipe"} {
 			host, enrolled := newEnrolledHost(t)
-			require.NoError(t, ds.mdmWindowsInsertCommandForHostsDB(ctx, ds.writer(ctx), []string{host.UUID}, &fleet.MDMWindowsCommand{
+			require.NoError(t, ds.mdmWindowsInsertCommandForHostUUIDsDB(ctx, ds.writer(ctx), []string{host.UUID}, &fleet.MDMWindowsCommand{
 				CommandUUID: uuid.NewString(), RawCommand: []byte(`<Exec></Exec>`), TargetLocURI: otherLocURI,
 			}))
 			for _, locURI := range []string{resetLocURI, wipeLocURI} {
@@ -7042,47 +7080,63 @@ func testGetWindowsMDMCommandsForResending(t *testing.T, ds *Datastore) {
 
 	// Create entry in mdm_windows_enrollments table for command queue
 	dev := createMDMWindowsEnrollment(ctx, t, ds)
+	dev.ID = mdmWindowsEnrollmentIDByHardwareID(ctx, t, ds, dev.MDMHardwareID)
 
 	// No commands in windows_mdm_commands so doesn't matter what we put in
-	commands, err := ds.GetWindowsMDMCommandsForResending(ctx, dev.MDMDeviceID, []string{cmdUUID})
+	commands, err := ds.GetWindowsMDMCommandsForResending(ctx, dev.ID, []string{cmdUUID})
 	require.NoError(t, err)
 	require.Empty(t, commands)
 
 	// Insert a command
 	rawCommand := fmt.Appendf(nil, "<CmdID>%s</CmdID>", cmdUUID)
-	err = ds.mdmWindowsInsertCommandForHostsDB(ctx, ds.writer(ctx), []string{dev.HostUUID}, &fleet.MDMWindowsCommand{
+	err = ds.mdmWindowsInsertCommandForHostUUIDsDB(ctx, ds.writer(ctx), []string{dev.HostUUID}, &fleet.MDMWindowsCommand{
 		CommandUUID: topLevelCmdUUID,
 		RawCommand:  rawCommand,
 	})
 	require.NoError(t, err)
 
-	//
+	// A newer enrollment with the same device ID doesn't hide the session enrollment's queue, and has none of its own.
+	newer := newerEnrollmentWithDeviceID(ctx, t, ds, dev.MDMDeviceID)
 
 	// Fetch command for resending
-	commands, err = ds.GetWindowsMDMCommandsForResending(ctx, dev.MDMDeviceID, []string{cmdUUID})
+	commands, err = ds.GetWindowsMDMCommandsForResending(ctx, dev.ID, []string{cmdUUID})
 	require.NoError(t, err)
 	require.Len(t, commands, 1)
 	assert.Equal(t, topLevelCmdUUID, commands[0].CommandUUID)
 	assert.Equal(t, rawCommand, commands[0].RawCommand)
-
-	// Check that we search raw body and not match on command_uuid
-	commands, err = ds.GetWindowsMDMCommandsForResending(ctx, dev.MDMDeviceID, []string{topLevelCmdUUID})
+	commands, err = ds.GetWindowsMDMCommandsForResending(ctx, newer.ID, []string{cmdUUID})
 	require.NoError(t, err)
 	require.Empty(t, commands)
+
+	// Check that we search raw body and not match on command_uuid
+	commands, err = ds.GetWindowsMDMCommandsForResending(ctx, dev.ID, []string{topLevelCmdUUID})
+	require.NoError(t, err)
+	require.Empty(t, commands)
+}
+
+// newerEnrollmentWithDeviceID inserts an unlinked enrollment that reuses deviceID, as a device choosing that ID would.
+func newerEnrollmentWithDeviceID(ctx context.Context, t *testing.T, ds *Datastore, deviceID string) *fleet.MDMWindowsEnrolledDevice {
+	dev := &fleet.MDMWindowsEnrolledDevice{
+		MDMDeviceID:            deviceID,
+		MDMHardwareID:          uuid.NewString() + uuid.NewString(),
+		MDMDeviceState:         microsoft_mdm.MDMDeviceStateEnrolled,
+		MDMDeviceType:          "CIMClient_Windows",
+		MDMEnrollType:          "ProgrammaticEnrollment",
+		MDMEnrollProtoVersion:  "5.0",
+		MDMEnrollClientVersion: "10.0.19045.2965",
+	}
+	require.NoError(t, ds.MDMWindowsInsertEnrolledDevice(ctx, dev))
+	dev.ID = mdmWindowsEnrollmentIDByHardwareID(ctx, t, ds, dev.MDMHardwareID)
+	return dev
 }
 
 func testResendWindowsMDMCommand(t *testing.T, ds *Datastore) {
 	ctx := context.Background()
 
 	dev := createMDMWindowsEnrollment(ctx, t, ds)
+	dev.ID = mdmWindowsEnrollmentIDByHardwareID(ctx, t, ds, dev.MDMHardwareID)
+	enrollmentID := dev.ID
 	cmdUUID := uuid.NewString()
-
-	// Query enrollment id from mdm_windows_enrollments
-	var enrollmentID int64
-	ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
-		return sqlx.GetContext(ctx, q, &enrollmentID, "SELECT id FROM mdm_windows_enrollments WHERE mdm_device_id = ?", dev.MDMDeviceID)
-	})
-	require.Greater(t, enrollmentID, int64(0), "Enrollment ID should be greater than 0")
 
 	// Insert host profile entry
 	err := ds.BulkUpsertMDMWindowsHostProfiles(ctx, []*fleet.MDMWindowsBulkUpsertHostProfilePayload{
@@ -7105,7 +7159,7 @@ func testResendWindowsMDMCommand(t *testing.T, ds *Datastore) {
 		CommandUUID: cmdUUID,
 		RawCommand:  cmdBody,
 	}
-	err = ds.mdmWindowsInsertCommandForHostsDB(ctx, ds.writer(ctx), []string{dev.HostUUID}, cmd)
+	err = ds.mdmWindowsInsertCommandForHostUUIDsDB(ctx, ds.writer(ctx), []string{dev.HostUUID}, cmd)
 	require.NoError(t, err)
 
 	// Verify we have a windows_mdm_command_queue entry
@@ -7116,6 +7170,9 @@ func testResendWindowsMDMCommand(t *testing.T, ds *Datastore) {
 	})
 	assert.Equal(t, 1, count, "Command queue entry should exist before resend")
 
+	// A newer enrollment with the same device ID must not receive the resend.
+	newer := newerEnrollmentWithDeviceID(ctx, t, ds, dev.MDMDeviceID)
+
 	// Resend command
 	// We manually do replacement here
 	newCmdUUID := uuid.NewString()
@@ -7124,15 +7181,18 @@ func testResendWindowsMDMCommand(t *testing.T, ds *Datastore) {
 		CommandUUID: newCmdUUID,
 		RawCommand:  newBody,
 	}
-	err = ds.ResendWindowsMDMCommand(ctx, dev.MDMDeviceID, newCmd, cmd)
+	err = ds.ResendWindowsMDMCommand(ctx, dev, newCmd, cmd)
 	require.NoError(t, err)
 
-	// Verify we have a windows_mdm_command_queue entry for the new command
+	// Verify we have a windows_mdm_command_queue entry for the new command, on the session's enrollment only
 	ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
 		return sqlx.GetContext(ctx, q, &count, "SELECT COUNT(*) FROM windows_mdm_command_queue WHERE command_uuid = ? AND enrollment_id = ?",
 			newCmd.CommandUUID, enrollmentID)
 	})
 	assert.Equal(t, 1, count, "New command queue entry should exist after resend")
+	pending, err := ds.MDMWindowsGetPendingCommands(ctx, newer.ID)
+	require.NoError(t, err)
+	assert.Empty(t, pending, "The newer enrollment sharing the device ID should not get the resend")
 
 	// verify we don't have a windows_mdm_command_queue entry for the old command
 	ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
@@ -7169,9 +7229,9 @@ func testMDMWindowsEnrollSecretPolicySentSinceDelete(t *testing.T, ds *Datastore
 	queue := func(d *fleet.MDMWindowsEnrolledDevice, target, raw string) string {
 		t.Helper()
 		cmdUUID := uuid.NewString()
-		require.NoError(t, ds.MDMWindowsInsertCommandForHosts(ctx, []string{d.MDMDeviceID}, &fleet.MDMWindowsCommand{
+		require.NoError(t, insertWindowsMDMCommandForEnrollments(t, ds, &fleet.MDMWindowsCommand{
 			CommandUUID: cmdUUID, RawCommand: []byte(raw), TargetLocURI: target,
-		}))
+		}, d))
 		return cmdUUID
 	}
 	// answerWith records a result for a command and drops its queue row, as happens to acked commands eventually.
@@ -7244,9 +7304,9 @@ func testMDMWindowsGetCommandAttempts(t *testing.T, ds *Datastore) {
 	queue := func(d *fleet.MDMWindowsEnrolledDevice, target string) string {
 		t.Helper()
 		cmdUUID := uuid.NewString()
-		require.NoError(t, ds.MDMWindowsInsertCommandForHosts(ctx, []string{d.MDMDeviceID}, &fleet.MDMWindowsCommand{
+		require.NoError(t, insertWindowsMDMCommandForEnrollments(t, ds, &fleet.MDMWindowsCommand{
 			CommandUUID: cmdUUID, RawCommand: []byte(`<Exec><CmdID>` + cmdUUID + `</CmdID></Exec>`), TargetLocURI: target,
-		}))
+		}, d))
 		return cmdUUID
 	}
 	// answer saves the device's response, then backdates the command and its result.
@@ -8262,11 +8322,11 @@ func testCleanupWindowsMDMCommandQueue(t *testing.T, ds *Datastore) {
 		RawCommand:   []byte(`<Atomic><CmdID>` + uuid.NewString() + `</CmdID></Atomic>`),
 		TargetLocURI: "./Device/Test3",
 	}
-	err := ds.mdmWindowsInsertCommandForHostsDB(ctx, ds.primary, []string{dev.MDMDeviceID}, cmd1)
+	err := insertWindowsMDMCommandForEnrollments(t, ds, cmd1, dev)
 	require.NoError(t, err)
-	err = ds.mdmWindowsInsertCommandForHostsDB(ctx, ds.primary, []string{dev.MDMDeviceID}, cmd2)
+	err = insertWindowsMDMCommandForEnrollments(t, ds, cmd2, dev)
 	require.NoError(t, err)
-	err = ds.mdmWindowsInsertCommandForHostsDB(ctx, ds.primary, []string{dev.MDMDeviceID}, cmd3)
+	err = insertWindowsMDMCommandForEnrollments(t, ds, cmd3, dev)
 	require.NoError(t, err)
 
 	// All three should be in the queue.
@@ -8403,7 +8463,7 @@ func testCleanupStaleMDMWindowsEnrollments(t *testing.T, ds *Datastore) {
 		RawCommand:   []byte(`<Atomic><CmdID>` + uuid.NewString() + `</CmdID></Atomic>`),
 		TargetLocURI: "./Device/Test",
 	}
-	require.NoError(t, ds.mdmWindowsInsertCommandForHostsDB(ctx, ds.primary, []string{orphanOld.MDMDeviceID}, cmd))
+	require.NoError(t, insertWindowsMDMCommandForEnrollments(t, ds, cmd, orphanOld))
 	setTimes(orphanOld.ID, old, old)
 
 	// Orphaned but recent: kept, the device may still relink.
@@ -8565,11 +8625,7 @@ func testCleanupMDMWindowsCommandHistory(t *testing.T, ds *Datastore) {
 	}
 	enqueue := func(createdAt time.Time, devs ...*fleet.MDMWindowsEnrolledDevice) *fleet.MDMWindowsCommand {
 		cmd := newCommand()
-		ids := make([]string, 0, len(devs))
-		for _, d := range devs {
-			ids = append(ids, d.MDMDeviceID)
-		}
-		require.NoError(t, ds.mdmWindowsInsertCommandForHostsDB(ctx, ds.primary, ids, cmd))
+		require.NoError(t, insertWindowsMDMCommandForEnrollments(t, ds, cmd, devs...))
 		backdateCommand(cmd, createdAt)
 		return cmd
 	}
@@ -10741,12 +10797,12 @@ func testSaveResponseFailedProfileDetail(t *testing.T, ds *Datastore) {
 		t.Run(tc.name, func(t *testing.T) {
 			device := createEnrolledDevice(t, ds)
 			commandUUID := uuid.NewString()
-			require.NoError(t, ds.MDMWindowsInsertCommandForHosts(ctx, []string{device.MDMDeviceID}, &fleet.MDMWindowsCommand{
+			require.NoError(t, insertWindowsMDMCommandForEnrollments(t, ds, &fleet.MDMWindowsCommand{
 				CommandUUID: commandUUID,
 				RawCommand: fmt.Appendf(nil,
 					`<Replace><CmdID>%s</CmdID><Item><Target><LocURI>%s</LocURI></Target><Data>x</Data></Item></Replace>`,
 					commandUUID, tc.locURI),
-			}))
+			}, device))
 
 			// No retries left, so the rejection is terminal and its detail is kept.
 			profileUUID := "w" + uuid.NewString()
@@ -10780,7 +10836,7 @@ func testMDMWindowsFailUndeliverableCommand(t *testing.T, ds *Datastore) {
 		RawCommand:   []byte(`<Replace><CmdID>c</CmdID><Item><Target><LocURI>./Device/A</LocURI></Target></Item></Replace>`),
 		TargetLocURI: "./Device/A",
 	}
-	require.NoError(t, ds.MDMWindowsInsertCommandForHosts(ctx, []string{device.MDMDeviceID, other.MDMDeviceID}, cmd))
+	require.NoError(t, insertWindowsMDMCommandForEnrollments(t, ds, cmd, device, other))
 
 	const profileUUID = "w-undeliverable"
 	pending := fleet.MDMDeliveryPending
