@@ -462,7 +462,8 @@ function windowsProfileWrittenFromCommands(rawResult) {
 
 /**
  * Notes on the nodes a Windows profile sets that deploy cleanly and may still do nothing, which nothing else in the
- * profile says: a node Microsoft deprecated, and the Store policy, which Windows Pro ignores.
+ * profile says: a node Microsoft deprecated, the Store policy, which Windows Pro ignores, and a <data> id that the
+ * policy's ADMX template does not define.
  *
  * Read from the profile rather than from the commands, so a profile the model wrote itself gets them too.
  *
@@ -496,6 +497,25 @@ function notesOnWindowsNodesThatMayDoNothing(profile) {
   // Microsoft's editions table leaves Pro out, and the reference does not carry editions.
   if(_.any(itemsSet, (item)=>{ return /\/ADMX_WindowsStore\/RemoveWindowsStore_[12]$/i.test(item.locUri) && /<enabled\s*\/>/i.test(item.data); })) {
     notes.push('Turning off the Microsoft Store works only on Windows Enterprise, Education, and IoT Enterprise. On Windows Pro, the Store stays available, and blocking it there takes an AppLocker rule.');
+  }
+  let nodesWithAdmxElementsByLocUri = _.indexBy(_.filter(nodes, 'admxElements'), (node)=>{ return comparableLocUri(node.locUri); });
+  let unknownDataIds = [];
+  for (let item of itemsSet) {
+    let node = nodesWithAdmxElementsByLocUri[comparableLocUri(item.locUri)];
+    if(!node) {
+      continue;
+    }
+    let dataIdRegExp = /<data\s+id=(?:"|&quot;)([^"&]+)/gi;
+    let dataIdMatch;
+    while ((dataIdMatch = dataIdRegExp.exec(item.data)) !== null) {
+      if(!_.contains(_.pluck(node.admxElements, 'id'), dataIdMatch[1])) {
+        unknownDataIds.push(`${item.locUri.split('/').slice(-2).join('/')}: ${dataIdMatch[1]}`);
+      }
+    }
+  }
+  unknownDataIds = _.uniq(unknownDataIds);
+  if(unknownDataIds.length > 0) {
+    notes.push(`Check the <data> id${unknownDataIds.length > 1 ? 's' : ''} ${unknownDataIds.join(', ')}: not in Windows' ADMX templates.`);
   }
   return notes;
 }

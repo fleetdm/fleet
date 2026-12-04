@@ -318,6 +318,15 @@ describe('configuration profile generation pipeline', function() {
       assert.doesNotMatch(configuration.systemPrompt, /\/MSFT\/(AppLocker|DMClient)\//);
     });
 
+    it('shows the fragment an ADMX-backed policy takes, and marks one whose <data> ids are not known', async function() {
+      windowsAreasTheLookupNames = ['ADMX_ControlPanelDisplay', 'MSSLegacy'];
+      let configuration = await sails.helpers.getConfigurationProfileGeneratorConfiguration.with({ profileType: 'csp', naturalLanguageInstructions: 'screen saver timeout 10 minutes' });
+      assert.match(configuration.systemPrompt, /^ {2}CPL_Personalization_ScreenSaverTimeOut chr @User <enabled\/><data id="ScreenSaverTimeOutFreqSpin" value="\{number 0-599940: Seconds:\}"\/> -- /m);
+      assert.match(configuration.systemPrompt, /^ {2}CPL_Personalization_NoDesktopBackgroundUI chr @User <enabled\/> -- /m);
+      assert.match(configuration.systemPrompt, /^ {2}IPSourceRoutingProtectionLevel chr admx -- /m);
+      assert.match(configuration.systemPrompt, /Encode each value by the kind its placeholder names/);
+    });
+
   });
 
   describe('refuses a Windows profile that writes to a CSP the reference leaves out', function() {
@@ -380,6 +389,19 @@ describe('configuration profile generation pipeline', function() {
         generationOutcomes = [{ profileFilename: 'store.xml', deliveryNotes: '', commands: [{ verb: 'Replace', locURI, data: '<enabled/>' }] }];
         assert.strictEqual((await generate('csp')).generatedProfile.deliveryNotes, STORE_NOTE);
       }
+    });
+
+    it('naming a <data> id Windows\' ADMX template for the policy does not define', async function() {
+      generationOutcomes = [{ profileFilename: 'screen-saver.xml', deliveryNotes: '', commands: [
+        { verb: 'Replace', locURI: './User/Vendor/MSFT/Policy/Config/ADMX_ControlPanelDisplay/CPL_Personalization_ScreenSaverTimeOut', data: '<enabled/><data id="ScreenSaverTimeOutPrompt" value="600"/>' },
+        { verb: 'Replace', locURI: './User/Vendor/MSFT/Policy/Config/ADMX_ControlPanelDisplay/CPL_Personalization_SetScreenSaver', data: '<enabled/><data id="ScreenSaverFilename" value="scrnsave.scr"/>' },
+      ] }];
+      assert.strictEqual((await generate('csp')).generatedProfile.deliveryNotes, 'Check the <data> id ADMX_ControlPanelDisplay/CPL_Personalization_ScreenSaverTimeOut: ScreenSaverTimeOutPrompt: not in Windows\' ADMX templates.');
+    });
+
+    it('naming a <data> id the model escaped rather than wrapped in CDATA', async function() {
+      generationOutcomes = [responseWith(policy('./User/Vendor/MSFT/Policy/Config/ADMX_ControlPanelDisplay/CPL_Personalization_ScreenSaverTimeOut', 'chr', '&lt;enabled/&gt;&lt;data id=&quot;ScreenSaverTimeOutPolicy_Value&quot; value=&quot;600&quot;/&gt;'))];
+      assert.strictEqual((await generate('csp')).generatedProfile.deliveryNotes, 'Check the <data> id ADMX_ControlPanelDisplay/CPL_Personalization_ScreenSaverTimeOut: ScreenSaverTimeOutPolicy_Value: not in Windows\' ADMX templates.');
     });
 
     it('but not for nodes that do what they say', async function() {
