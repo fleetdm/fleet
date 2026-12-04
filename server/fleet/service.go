@@ -1192,7 +1192,7 @@ type Service interface {
 	// TriggerCronSchedule attempts to trigger an ad-hoc run of the named cron schedule.
 	TriggerCronSchedule(ctx context.Context, name string) error
 
-	// TriggerPolicyMembershipCleanup starts the cleanup of the policy results that a policy change invalidated. It
+	// TriggerPolicyMembershipCleanup starts the cleanup of the policy results that a policy change or delete invalidated. It
 	// is for internal use after such a change, so it does no authorization, and only logs a failure.
 	TriggerPolicyMembershipCleanup(ctx context.Context)
 

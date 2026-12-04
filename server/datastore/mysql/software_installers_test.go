@@ -4247,6 +4247,34 @@ Software won't be installed on Linux hosts with Debian-based distributions becau
 	require.NoError(t, err)
 	require.Len(t, team3Policies, 3)
 	require.Equal(t, "[Install software] Something2 (msi) 3", team3Policies[2].Name)
+
+	// A deleted policy's name is free right away, before the cleanup removes its row.
+	deleted, err := ds.NewTeamPolicy(ctx, team3.ID, &user1.ID, fleet.PolicyPayload{
+		Name:  "[Install software] Something3 (msi)",
+		Query: "SELECT 1;",
+	})
+	require.NoError(t, err)
+	_, err = ds.DeleteTeamPolicies(ctx, team3.ID, []uint{deleted.ID})
+	require.NoError(t, err)
+	_, _, err = ds.MatchOrCreateSoftwareInstaller(ctx, &fleet.UploadSoftwareInstallerPayload{
+		InstallerFile:    tfr1,
+		Extension:        "msi",
+		StorageID:        "storage7",
+		Filename:         "foobar7",
+		Title:            "Something3",
+		PackageIDs:       []string{"id3"},
+		Version:          "1.0",
+		Source:           "programs",
+		UserID:           user1.ID,
+		TeamID:           &team3.ID,
+		AutomaticInstall: true,
+		ValidatedLabels:  &fleet.LabelIdentsWithScope{},
+	})
+	require.NoError(t, err)
+	team3Policies, _, err = ds.ListTeamPolicies(ctx, team3.ID, fleet.ListOptions{}, fleet.ListOptions{}, "", "")
+	require.NoError(t, err)
+	require.Len(t, team3Policies, 4)
+	require.Equal(t, "[Install software] Something3 (msi)", team3Policies[3].Name)
 }
 
 func testGetDetailsForUninstallFromExecutionID(t *testing.T, ds *Datastore) {
