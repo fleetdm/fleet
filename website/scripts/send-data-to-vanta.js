@@ -22,6 +22,9 @@ module.exports = {
     // Create a second empty object to store errors from the hosts/:id endpoint. If a there is an error getting detailed information about a host, then the script will continue and the host will not be included in the hosts sent to Vanta.
     let hostApiErrorReportById = {};
 
+    // For validating that device `owner` values are email addresses before sending them to Vanta.
+    let emailValidationRegex = /^[a-z0-9!#$%&'*+/=?^_`{|}~-]+(?:\.[a-z0-9!#$%&'*+/=?^_`{|}~-]+)*@(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/i;
+
     // use sails.helpers.flow.simutaniouslyForEach to send data for each connection record.
     await sails.helpers.flow.simultaneouslyForEach(allActiveVantaConnections, async (vantaConnection)=>{
       let connectionIdAsString = String(vantaConnection.id);
@@ -246,7 +249,7 @@ module.exports = {
           // We'll use the first email address we find in this order of preference: the IdP username, then an email set via the API or a custom installer.
           let endUsersOfThisMacOsHost = detailedInformationAboutThisHost.host.end_users || [];
           let idpEndUserOfThisMacOsHost = _.find(endUsersOfThisMacOsHost, (endUser)=>{
-            return _.isString(endUser.idp_username) && /^[^\s@]+@[^\s@.]+(?:\.[^\s@.]+)+$/.test(endUser.idp_username);
+            return _.isString(endUser.idp_username) && emailValidationRegex.test(endUser.idp_username);
           });
           if(idpEndUserOfThisMacOsHost) {
             macOsHostToSyncWithVanta.owner = idpEndUserOfThisMacOsHost.idp_username;
@@ -255,7 +258,7 @@ module.exports = {
               return endUser.other_emails || [];
             }));
             let customEmailForThisMacOsHost = _.find(otherEmailsOfThisMacOsHost, (otherEmail)=>{
-              return otherEmail.source === 'custom' && _.isString(otherEmail.email) && /^[^\s@]+@[^\s@.]+(?:\.[^\s@.]+)+$/.test(otherEmail.email);
+              return otherEmail.source === 'custom' && _.isString(otherEmail.email) && emailValidationRegex.test(otherEmail.email);
             });
             if(customEmailForThisMacOsHost) {
               macOsHostToSyncWithVanta.owner = customEmailForThisMacOsHost.email;
@@ -371,7 +374,7 @@ module.exports = {
           // We'll use the first email address we find in this order of preference: the IdP username (which includes the Entra join user), then an email set via the API or a custom installer.
           let endUsersOfThisWindowsHost = detailedInformationAboutThisHost.host.end_users || [];
           let idpEndUserOfThisWindowsHost = _.find(endUsersOfThisWindowsHost, (endUser)=>{
-            return _.isString(endUser.idp_username) && /^[^\s@]+@[^\s@.]+(?:\.[^\s@.]+)+$/.test(endUser.idp_username);
+            return _.isString(endUser.idp_username) && emailValidationRegex.test(endUser.idp_username);
           });
           if(idpEndUserOfThisWindowsHost) {
             windowsHostToSyncWithVanta.owner = idpEndUserOfThisWindowsHost.idp_username;
@@ -380,7 +383,7 @@ module.exports = {
               return endUser.other_emails || [];
             }));
             let customEmailForThisWindowsHost = _.find(otherEmailsOfThisWindowsHost, (otherEmail)=>{
-              return otherEmail.source === 'custom' && _.isString(otherEmail.email) && /^[^\s@]+@[^\s@.]+(?:\.[^\s@.]+)+$/.test(otherEmail.email);
+              return otherEmail.source === 'custom' && _.isString(otherEmail.email) && emailValidationRegex.test(otherEmail.email);
             });
             if(customEmailForThisWindowsHost) {
               windowsHostToSyncWithVanta.owner = customEmailForThisWindowsHost.email;

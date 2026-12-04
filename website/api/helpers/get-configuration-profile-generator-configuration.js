@@ -1257,8 +1257,9 @@ ${naturalLanguageInstructions}
 `Provided context: the Windows CSP nodes this request looks like it needs, straight from Microsoft's
 published reference.  Each group is either a Policy CSP area or a whole standalone CSP, named "<Name> CSP".
 
-In a Policy CSP area, a node's LocURI is ./Device/Vendor/MSFT/Policy/Config/<Area>/<NodeName> -- never a
-shortened form of that path, and never an area segment you inferred from a policy's name.  In a standalone
+In a Policy CSP area, a node's LocURI is ./Device/Vendor/MSFT/Policy/Config/<Area>/<NodeName>, or
+./User/Vendor/MSFT/Policy/Config/<Area>/<NodeName> for a node marked \`@User\` -- never a shortened form of
+that path, and never an area segment you inferred from a policy's name.  In a standalone
 CSP, each line starts with the node's full LocURI instead, because those paths follow no single pattern:
 Firewall's start ./Vendor/MSFT/Firewall/, WiFi's ./Device/Vendor/MSFT/WiFi/ or ./User/Vendor/MSFT/WiFi/.
 Copy them exactly.  A {Braced} segment is a dynamic node: replace it, braces included, with the instance
@@ -1267,8 +1268,8 @@ name the request calls for (an SSID, a VPN profile name, a rule ID), and create 
 Format is a group, then one node per line:
   <NodeName or LocURI> <format> [flags] [values, range or default] [dependency] [-- what it does]
 \`-- …\` is Microsoft's description of what the node does, given where its values alone do not say; when
-two nodes' names both fit the request, it decides between them.  \`*\` marks a value as that node's default.  \`@User\` marks a Policy node that exists only under ./User/ --
-writing it under ./Device/ deploys cleanly and enforces nothing.  \`atomic\` marks a node Microsoft
+two nodes' names both fit the request, it decides between them.  \`*\` marks a value as that node's default.  \`@User\` marks a Policy node that exists only under ./User/, so
+its LocURI starts ./User/ -- writing it under ./Device/ deploys cleanly and enforces nothing.  \`atomic\` marks a node Microsoft
 documents as requiring an <Atomic> wrapper.  \`deprecated\` marks a node Microsoft has retired; prefer
 another node that does the same thing.  \`range=[a-b]\` is the node's allowed numeric range.  \`needs X=Y\`
 is a node the setting depends on, which belongs in the profile alongside it.  The format on each line is
@@ -1346,6 +1347,10 @@ to the profile automatically after you return it.`;
           // {TenantId} is the Entra tenant the device is joined to.  Neither the generator nor Fleet knows it for every
           // host, and the placeholder deploys without complaint and enforces nothing.
           'Every PassportForWork node under {TenantId} -- UsePassportForWork, the PINComplexity nodes, EnablePinRecovery and the rest -- applies only to devices joined to that Microsoft Entra tenant, and {TenantId} must be replaced with the tenant\'s ID: a GUID, written without braces.  Use these nodes only when the instructions give the tenant ID.  Otherwise never write one, and never write a placeholder in place of the ID.  Without a tenant ID, a PIN rule the device lock also has -- a minimum length, a numeric or alphanumeric PIN, history, expiration -- uses the device lock\'s nodes, with DevicePasswordEnabled set to 0.  Anything else under {TenantId} returns the "couldNotGenerateProfile" shape, saying that the instructions need to include the Microsoft Entra tenant ID.  PassportForWork nodes outside {TenantId}, such as Biometrics and DynamicLock, need no tenant ID.  Notes about the tenant and the device lock are added to "deliveryNotes" for you, so do not write one.',
+        ] : []).concat(_.contains(windowsCspAreasProvided, 'ADMX_ControlPanelDisplay') ? [
+          // The lock fully holds only with an image set too, which a request to lock the wallpaper rarely gives, and
+          // left to itself the model declines rather than generate the lock alone.
+          'A request to lock the desktop wallpaper or stop users changing it is ADMX_ControlPanelDisplay/CPL_Personalization_NoDesktopBackgroundUI, enabled, under ./User/ -- even when the request names no image, and its being @User is no reason to decline.  Set an image alongside it only when the request gives one, and never invent one.  A note saying the lock needs an image is added to "deliveryNotes" for you, so do not write one.',
         ] : []);
         // The URL stays useful as somewhere a human can check the work, but it is no longer where the
         // model is being told to get the settings from.

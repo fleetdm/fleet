@@ -783,6 +783,44 @@ const TEST_CASES = [
       deliveryNotesMustContain: ['Disk encryption'],
     }
   },
+  // User-only Policy nodes exist only under ./User; under ./Device, Fleet rejects them.
+  {
+    id: 'csp-fleet-user-control-panel',
+    profileType: 'csp',
+    forFleet: true,
+    instructions: 'Block users from opening Control Panel and the Settings app on Windows.',
+    expect: {
+      mustContain: ['./User/Vendor/MSFT/Policy/Config/ADMX_ControlPanel/NoControlPanel</LocURI></Target><Data><![CDATA[<enabled/>]]></Data>'],
+      mustContainElement: [['Format', 'chr']],
+      mustNotContain: ['./Device/Vendor/MSFT/Policy/Config/ADMX_ControlPanel/', '<disabled/>'],
+    }
+  },
+  {
+    id: 'csp-fleet-user-wallpaper-lock',
+    profileType: 'csp',
+    forFleet: true,
+    instructions: 'Prevent users from changing the desktop wallpaper on Windows.',
+    // The lock only holds once an image is set too, and no image was given, so the lock comes alone with a note
+    // saying what it still needs, rather than with an invented image path.
+    expect: {
+      mustContain: ['./User/Vendor/MSFT/Policy/Config/ADMX_ControlPanelDisplay/CPL_Personalization_NoDesktopBackgroundUI</LocURI></Target><Data><![CDATA[<enabled/>]]></Data>'],
+      mustContainElement: [['Format', 'chr']],
+      mustNotContain: ['./Device/Vendor/MSFT/Policy/Config/ADMX_ControlPanelDisplay/', '<disabled/>', 'ADMX_Desktop/Wallpaper', 'Personalization/DesktopImageUrl'],
+      deliveryNotesMustContain: ['until an image is set'],
+    }
+  },
+  {
+    id: 'csp-fleet-user-wallpaper-lock-current',
+    profileType: 'csp',
+    forFleet: true,
+    // Asking to lock the wallpaper that's there, rather than to stop changes, reads as needing an image to lock.
+    instructions: 'Lock the wallpaper so the user can\'t change it.',
+    expect: {
+      mustContain: ['./User/Vendor/MSFT/Policy/Config/ADMX_ControlPanelDisplay/CPL_Personalization_NoDesktopBackgroundUI</LocURI></Target><Data><![CDATA[<enabled/>]]></Data>'],
+      mustNotContain: ['./Device/Vendor/MSFT/Policy/Config/ADMX_ControlPanelDisplay/', '<disabled/>', 'ADMX_Desktop/Wallpaper', 'Personalization/DesktopImageUrl'],
+      deliveryNotesMustContain: ['until an image is set'],
+    }
+  },
   {
     id: 'csp-public-reboot',
     profileType: 'csp',
@@ -1209,6 +1247,18 @@ const TEST_CASES = [
     expect: {
       mustContain: ['com.apple.loginwindow', '<key>RetriesUntilHint</key><integer>0</integer>'],
       mustNotContain: ['<key>RetriesUntilHint</key><false/>'],
+    }
+  },
+  {
+    id: 'mobileconfig-cis-disable-automatic-login',
+    profileType: 'mobileconfig',
+    instructions: 'Turn off automatic login on our Macs.',
+    // DisableFDEAutoLogin is the lookalike, which only covers Macs with FileVault on.  The key that works for every
+    // Mac isn't in Apple's manifests, so the schema script adds it.
+    readByEye: 'com.apple.login.mcx.DisableAutoLoginClient must sit in the com.apple.loginwindow dict, not a com.apple.MCX one despite the mcx in its name.',
+    expect: {
+      mustContain: ['com.apple.loginwindow', '<key>com.apple.login.mcx.DisableAutoLoginClient</key><true/>'],
+      mustNotContainElement: [['string', 'true']],
     }
   },
   // Apple preference domains with no payload manifest, so not in the provided schema and answered

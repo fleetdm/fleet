@@ -1,0 +1,1 @@
+* Updated `fleetctl` installed with npm to require Node.js 22 or later. On older Node.js versions, it now prints instructions for installing `fleetctl` without npm.
