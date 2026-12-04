@@ -5,13 +5,13 @@ package profilegenerator
 import (
 	"context"
 	"errors"
-	"fmt"
 	"log/slog"
 	"time"
 
 	"github.com/fleetdm/fleet/v4/pkg/profilegenerator/internal/jsjson"
 	"github.com/fleetdm/fleet/v4/pkg/profilegenerator/internal/jstext"
 	"github.com/fleetdm/fleet/v4/pkg/profilegenerator/llm"
+	"github.com/fleetdm/fleet/v4/server/contexts/ctxerr"
 )
 
 // Platform is what a profile is generated for.  Each platform's profile type is decided by the generator.
@@ -104,10 +104,10 @@ const (
 // model, or a bug; an *llm.Error says whether the model answered.
 func (g *Generator) Generate(ctx context.Context, platform Platform, instructions string) (*Result, error) {
 	if instructions == "" {
-		return nil, errors.New("instructions are required")
+		return nil, ctxerr.New(ctx, "instructions are required")
 	}
 	if platform != PlatformWindows {
-		return nil, fmt.Errorf("unsupported platform %q", platform)
+		return nil, ctxerr.Errorf(ctx, "unsupported platform %q", platform)
 	}
 	return g.generateWindows(ctx, instructions)
 }
@@ -116,7 +116,7 @@ func (g *Generator) generateWindows(ctx context.Context, instructions string) (*
 	startedAt := time.Now()
 	reference, err := loadWindowsReference()
 	if err != nil {
-		return nil, fmt.Errorf("reading the Windows CSP reference: %w", err)
+		return nil, ctxerr.Wrap(ctx, err, "reading the Windows CSP reference")
 	}
 	index := reference.windowsAreaIndexFor(instructions)
 
@@ -142,7 +142,7 @@ func (g *Generator) generateWindows(ctx context.Context, instructions string) (*
 		rawResult, err = &refusal, nil
 	}
 	if err != nil {
-		return nil, err
+		return nil, ctxerr.Wrap(ctx, err, "generating a Windows profile")
 	}
 	result.Timings = Timings{Configuration: configuredAt.Sub(startedAt), Generation: time.Since(configuredAt)}
 
@@ -192,7 +192,7 @@ func (g *Generator) generateWindows(ctx context.Context, instructions string) (*
 	generated.DeliveryNotes = joinNotes(append([]string{generated.DeliveryNotes}, notesOnWindowsNodesThatMayDoNothing(reference, generated.Profile)...)...)
 	withInstalls, err := addADMXInstallCommands(reference, generated.Profile)
 	if err != nil {
-		return nil, err
+		return nil, ctxerr.Wrap(ctx, err, "adding ADMX install commands")
 	}
 	generated.Profile = withInstalls.Profile
 	if withInstalls.ADMXInstallProfiles != nil {

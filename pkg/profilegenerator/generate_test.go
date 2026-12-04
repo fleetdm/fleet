@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -424,4 +425,39 @@ func TestWindowsCachedPromptPrefixes(t *testing.T) {
 	for _, prompt := range lookupPrompts {
 		assert.NotContains(t, prompt, "GoogleChrome~Policy", "third-party groups depend on the request, so they are not cached")
 	}
+}
+
+// A Fleet server shares one generator between requests, and the first ones load the reference together.
+func TestGenerateWindowsConcurrently(t *testing.T) {
+	generator := New(concurrentClient{}, FleetdmComModels, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	results := make([]*Result, 8)
+	errs := make([]error, 8)
+	var wg sync.WaitGroup
+	for i := range results {
+		wg.Go(func() {
+			results[i], errs[i] = generator.Generate(t.Context(), PlatformWindows, "Set the Google Chrome homepage and turn off the camera")
+		})
+	}
+	wg.Wait()
+	for i, result := range results {
+		require.NoError(t, errs[i])
+		assert.NotNil(t, result.Profile)
+		assert.Equal(t, results[0].Profile, result.Profile)
+	}
+}
+
+// concurrentClient answers every request the same way, so goroutines can share it.
+type concurrentClient struct{}
+
+func (concurrentClient) Prompt(_ context.Context, req llm.Request) (*llm.Response, error) {
+	if strings.Contains(req.CachedSystemPrompt, "Windows CSP node a profile can set") {
+		return &llm.Response{JSON: json.RawMessage(`{"areas": ["Camera", "GoogleChrome~Policy~googlechrome~Startup"]}`)}, nil
+	}
+	answer, err := json.Marshal(commandsResponse("camera.xml", "", replace("./Device/Vendor/MSFT/Policy/Config/Camera/AllowCamera", 0),
+		replace("./Device/Vendor/MSFT/Policy/Config/GoogleChrome~Policy~googlechrome~Startup/HomepageLocation", `<enabled/><data id="HomepageLocation" value="https://example.com"/>`)))
+	return &llm.Response{JSON: answer}, err
+}
+
+func (concurrentClient) CheckSettings(context.Context, ...string) (map[string]llm.Category, error) {
+	return nil, nil
 }
