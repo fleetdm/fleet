@@ -11,7 +11,7 @@ The output of this process lands in `outputs/profile_schema.json`, which is embe
 | `apple_envelope`, `apple_profiles` | `mdm/profiles/*.yaml` in [apple/device-management](https://github.com/apple/device-management), `release` branch | `version.apple` in the output |
 | `apple_declaration_envelope`, `apple_declarations` | `declarative/declarations/{configurations,assets,management,activations}/*.yaml`, same repo | same |
 | `windows`, `windows_xsds` | Microsoft's DDF v2 zip, the drop linked from the [Learn DDF page](https://learn.microsoft.com/en-us/windows/client-management/mdm/configuration-service-provider-ddf) | `version.windows` |
-| `windows` (`source: admx_template`) | `website/profile-generator/schema/windows-admx-templates.json` in this repo: the AI profile generator's third-party ADMX templates | `version.windows_templates` |
+| `windows` (`source: admx_template`) | `pkg/profilegenerator/schema/windows-admx-templates.json` in this repo: the AI profile generator's third-party ADMX templates | `version.windows_templates` |
 
 The pins are the output's own `version` block:
 - **`apple`:** `release` (Apple's commit title, e.g. `Release-v27.0`) and `commit`.
