@@ -11,7 +11,6 @@ import (
 	"fmt"
 	"log/slog"
 	"maps"
-	"net"
 	"net/url"
 	"path"
 	"regexp"
@@ -573,18 +572,13 @@ func ingestNetworkInterface(ctx context.Context, logger *slog.Logger, host *flee
 	// Attempt to extract public IP from the HTTP request.
 	// NOTE: We are executing the IP extraction first to not depend on the network
 	// interface query succeeding and returning results.
-	ipStr := publicip.FromContext(ctx)
-	// First set host.PublicIP to empty to not hide an infrastructure change that
-	// misses to set or sets an invalid value in the expected HTTP headers.
-	host.PublicIP = ""
-	if ipStr != "" {
-		ip := net.ParseIP(ipStr)
-		if ip != nil {
-			host.PublicIP = ipStr
-		} else {
-			logger.ErrorContext(ctx, fmt.Sprintf("expected an IP address, got %s", ipStr))
-		}
+	// A missing or invalid IP clears host.PublicIP so an infrastructure change that
+	// stops setting the expected HTTP headers is not hidden by a stale value.
+	ip, err := publicip.ValidFromContext(ctx)
+	if err != nil {
+		logger.ErrorContext(ctx, err.Error())
 	}
+	host.PublicIP = ip
 
 	switch {
 	case len(rows) == 0:
