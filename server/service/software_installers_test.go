@@ -72,6 +72,42 @@ func TestUploadSoftwareInstallerDecodeTitleID(t *testing.T) {
 	}
 }
 
+func TestUpdateSoftwareInstallerDecodeDisplayNameLength(t *testing.T) {
+	testCases := []struct {
+		name        string
+		displayName string
+		wantError   bool
+	}{
+		{name: "255 ASCII characters", displayName: strings.Repeat("a", 255)},
+		{name: "256 ASCII characters", displayName: strings.Repeat("a", 256), wantError: true},
+		// 3 bytes per character in UTF-8: 765 bytes, still 255 characters.
+		{name: "255 Japanese characters", displayName: strings.Repeat("企", 255)},
+		{name: "256 Japanese characters", displayName: strings.Repeat("企", 256), wantError: true},
+		{name: "255 accented characters", displayName: strings.Repeat("ü", 255)},
+	}
+
+	for _, tt := range testCases {
+		t.Run(tt.name, func(t *testing.T) {
+			var body bytes.Buffer
+			writer := multipart.NewWriter(&body)
+			require.NoError(t, writer.WriteField("display_name", tt.displayName))
+			require.NoError(t, writer.Close())
+
+			request := httptest.NewRequest(http.MethodPatch, "/api/latest/fleet/software/titles/1/package", &body)
+			request.Header.Set("Content-Type", writer.FormDataContentType())
+			request.SetPathValue("id", "1")
+			ctx := installersize.NewContext(t.Context(), int64(body.Len()))
+			decoded, err := (updateSoftwareInstallerRequest{}).DecodeRequest(ctx, request)
+			if tt.wantError {
+				require.ErrorContains(t, err, "The maximum display name length is 255 characters.")
+				return
+			}
+			require.NoError(t, err)
+			require.Equal(t, tt.displayName, *decoded.(*updateSoftwareInstallerRequest).DisplayName)
+		})
+	}
+}
+
 func TestSoftwareInstallersAuth(t *testing.T) {
 	ds := new(mock.Store)
 

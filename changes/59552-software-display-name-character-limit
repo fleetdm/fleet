@@ -1,0 +1,1 @@
+- Fixed software display names being refused as longer than 255 characters when they contain non-ASCII characters (for example Japanese or accented letters): the limit now counts characters, not bytes.
