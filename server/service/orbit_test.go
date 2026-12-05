@@ -2274,10 +2274,11 @@ func TestSetOrbitWindowsMDMEnrollmentAccount(t *testing.T) {
 				if tc.enrollmentErr != nil {
 					return nil, tc.enrollmentErr
 				}
-				return &fleet.MDMWindowsEnrolledDevice{HostUUID: hostUUID, MDMEnrollUserID: tc.enrollUserID}, nil
+				return &fleet.MDMWindowsEnrolledDevice{ID: 7, HostUUID: hostUUID, MDMEnrollUserID: tc.enrollUserID}, nil
 			}
-			ds.SetMDMWindowsEnrollmentAccountSIDFunc = func(ctx context.Context, hostUUID, accountSID string) error {
-				require.Equal(t, "host-uuid", hostUUID)
+			ds.SetMDMWindowsEnrollmentAccountSIDFunc = func(ctx context.Context, enrollmentID uint, enrollUserID, accountSID string) error {
+				require.Equal(t, uint(7), enrollmentID)
+				require.Equal(t, tc.enrollUserID, enrollUserID)
 				require.Equal(t, tc.accountSID, accountSID)
 				return tc.datastoreErr
 			}

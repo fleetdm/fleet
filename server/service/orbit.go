@@ -2215,7 +2215,7 @@ func (svc *Service) SetOrbitWindowsMDMEnrollmentAccount(ctx context.Context, acc
 		return &fleet.BadRequestError{Message: "the account of an Entra ID enrollment can't change"}
 	}
 
-	if err := svc.ds.SetMDMWindowsEnrollmentAccountSID(ctx, host.UUID, accountSID); err != nil {
+	if err := svc.ds.SetMDMWindowsEnrollmentAccountSID(ctx, device.ID, device.MDMEnrollUserID, accountSID); err != nil {
 		return ctxerr.Wrap(ctx, err, "set windows mdm enrollment account")
 	}
 	return nil

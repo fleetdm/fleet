@@ -142,18 +142,18 @@ func (ds *Datastore) SetMDMWindowsEnrollmentLoginStatus(ctx context.Context, enr
 	return nil
 }
 
-// SetMDMWindowsEnrollmentAccountSID records the account that fleetd moved the host's most recent Windows MDM enrollment to. It
-// returns a not found error if the host has no enrollment, so that fleetd reports it again.
-func (ds *Datastore) SetMDMWindowsEnrollmentAccountSID(ctx context.Context, hostUUID, accountSID string) error {
+// SetMDMWindowsEnrollmentAccountSID records the account that fleetd moved a Windows MDM enrollment to. The enrollment must still
+// have the enrolled user the caller checked, or it returns a not found error, so that fleetd reports it again.
+func (ds *Datastore) SetMDMWindowsEnrollmentAccountSID(ctx context.Context, enrollmentID uint, enrollUserID, accountSID string) error {
 	res, err := ds.writer(ctx).ExecContext(ctx,
-		`UPDATE mdm_windows_enrollments SET account_sid = ? WHERE host_uuid = ? ORDER BY created_at DESC, id DESC LIMIT 1`,
-		accountSID, hostUUID)
+		`UPDATE mdm_windows_enrollments SET account_sid = ? WHERE id = ? AND enroll_user_id = ?`,
+		accountSID, enrollmentID, enrollUserID)
 	if err != nil {
 		return ctxerr.Wrap(ctx, err, "set mdm windows enrollment account sid")
 	}
 	// The connection uses clientFoundRows, so an enrollment that already has this SID still counts.
 	if matched, _ := res.RowsAffected(); matched == 0 {
-		return ctxerr.Wrap(ctx, notFound("MDMWindowsEnrolledDevice").WithMessage(hostUUID))
+		return ctxerr.Wrap(ctx, notFound("MDMWindowsEnrolledDevice").WithID(enrollmentID))
 	}
 	return nil
 }

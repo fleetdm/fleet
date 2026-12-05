@@ -302,7 +302,7 @@ func BindFleetMDMEnrollmentToSystem() (string, error) {
 		return "", fmt.Errorf("find Fleet MDM enrollment: %w", err)
 	}
 
-	err = setEnrollmentAccountToSystem(`SOFTWARE\Microsoft\Enrollments\`+guid, "SID")
+	enrollment, err := openEnrollmentAccountValue(`SOFTWARE\Microsoft\Enrollments\`+guid, "SID")
 	switch {
 	case errors.Is(err, registry.ErrNotExist):
 		// Entra ID enrollments have neither value, because Windows doesn't tie them to a local account.
@@ -310,30 +310,51 @@ func BindFleetMDMEnrollmentToSystem() (string, error) {
 	case err != nil:
 		return "", err
 	}
-	if err := setEnrollmentAccountToSystem(`SOFTWARE\Microsoft\Provisioning\OMADM\Accounts\`+guid+`\Protected`, "AcctSid"); err != nil {
+	defer enrollment.key.Close()
+	account, err := openEnrollmentAccountValue(`SOFTWARE\Microsoft\Provisioning\OMADM\Accounts\`+guid+`\Protected`, "AcctSid")
+	if err != nil {
 		return "", err
+	}
+	defer account.key.Close()
+
+	// Both values are read before either is written, so a missing one leaves the enrollment as it was. If the second write fails,
+	// the next call finishes the move.
+	for _, v := range []enrollmentAccountValue{enrollment, account} {
+		if err := v.setToSystem(); err != nil {
+			return "", err
+		}
 	}
 	return guid, nil
 }
 
-// setEnrollmentAccountToSystem only changes a value that exists.
-func setEnrollmentAccountToSystem(path, name string) error {
+type enrollmentAccountValue struct {
+	key     registry.Key
+	path    string
+	name    string
+	current string
+}
+
+// openEnrollmentAccountValue opens a value that exists. It returns an error that wraps registry.ErrNotExist if the value doesn't.
+func openEnrollmentAccountValue(path, name string) (enrollmentAccountValue, error) {
 	key, err := registry.OpenKey(registry.LOCAL_MACHINE, path, registry.QUERY_VALUE|registry.SET_VALUE)
 	if err != nil {
-		return fmt.Errorf("open %s: %w", path, err)
+		return enrollmentAccountValue{}, fmt.Errorf("open %s: %w", path, err)
 	}
-	defer key.Close()
-
 	current, _, err := key.GetStringValue(name)
 	if err != nil {
-		return fmt.Errorf("read %s in %s: %w", name, path, err)
+		key.Close()
+		return enrollmentAccountValue{}, fmt.Errorf("read %s in %s: %w", name, path, err)
 	}
-	if current == fleet.WindowsSystemAccountSID {
+	return enrollmentAccountValue{key: key, path: path, name: name, current: current}, nil
+}
+
+func (v enrollmentAccountValue) setToSystem() error {
+	if v.current == fleet.WindowsSystemAccountSID {
 		return nil
 	}
-	if err := key.SetStringValue(name, fleet.WindowsSystemAccountSID); err != nil {
-		return fmt.Errorf("set %s in %s: %w", name, path, err)
+	if err := v.key.SetStringValue(v.name, fleet.WindowsSystemAccountSID); err != nil {
+		return fmt.Errorf("set %s in %s: %w", v.name, v.path, err)
 	}
-	log.Info().Str("value", name).Str("previous_sid", current).Msg("moved Windows MDM enrollment to SYSTEM")
+	log.Info().Str("value", v.name).Str("previous_sid", v.current).Msg("moved Windows MDM enrollment to SYSTEM")
 	return nil
 }
