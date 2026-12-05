@@ -318,6 +318,15 @@ describe('configuration profile generation pipeline', function() {
       assert.doesNotMatch(configuration.systemPrompt, /\/MSFT\/(AppLocker|DMClient)\//);
     });
 
+    it('gives the account lockout format, and keeps the failed-attempt limit for wiping the device', async function() {
+      windowsAreasTheLookupNames = ['DeviceLock'];
+      let configuration = await sails.helpers.getConfigurationProfileGeneratorConfiguration.with({ profileType: 'csp', naturalLanguageInstructions: 'Lock the account after 5 failed sign-in attempts' });
+      assert.match(configuration.systemPrompt, /AccountLockoutPolicy's value is exactly AccountLockoutDuration:<minutes>, AccountLockoutThreshold:<attempts>, ResetAccountLockoutCounterAfter:<minutes>/);
+      assert.match(configuration.systemPrompt, /Never use MaxDevicePasswordFailedAttempts for it/);
+      assert.match(configuration.systemPrompt, /a duration other than 0 to be at least the reset time[^\n]* the reset time is never 0/);
+      assert.match(configuration.systemPrompt, /Never change a number the request gives, even when the request's own duration is shorter than its reset time/);
+    });
+
     it('shows the fragment an ADMX-backed policy takes, and marks one whose <data> ids are not known', async function() {
       windowsAreasTheLookupNames = ['ADMX_ControlPanelDisplay', 'MSSLegacy'];
       let configuration = await sails.helpers.getConfigurationProfileGeneratorConfiguration.with({ profileType: 'csp', naturalLanguageInstructions: 'screen saver timeout 10 minutes' });
@@ -760,6 +769,76 @@ describe('configuration profile generation pipeline', function() {
 
     it('nor for a lookalike node name', async function() {
       let result = await generateWindows(deviceLockPolicy('MinimumPasswordLengthAudit', 12));
+      assert.strictEqual(result.generatedProfile.deliveryNotes, '');
+    });
+
+  });
+
+  describe('notes what a Windows profile does after failed sign-in attempts', function() {
+
+    let deviceLockPolicy = (name, format, data)=>{
+      return `<Replace><Item><Meta><Format xmlns="syncml:metinf">${format}</Format></Meta><Target><LocURI>./Device/Vendor/MSFT/Policy/Config/DeviceLock/${name}</LocURI></Target><Data>${data}</Data></Item></Replace>`;
+    };
+    let accountLockout = (data)=>{
+      return deviceLockPolicy('AccountLockoutPolicy', 'chr', data);
+    };
+    let generateWindows = async (profile, deliveryNotes = '')=>{
+      generationOutcomes = [Object.assign(responseWith(profile), { deliveryNotes })];
+      return await generate('csp', false, 'Lock the account after 5 failed sign-in attempts');
+    };
+
+    it('listing the account lockout values, after the model\'s own note', async function() {
+      let result = await generateWindows(accountLockout('AccountLockoutDuration:15, AccountLockoutThreshold:5, ResetAccountLockoutCounterAfter:15'), 'A note from the model.');
+      assert.match(result.generatedProfile.deliveryNotes, /^A note from the model\. Accounts lock for 15 minutes after 5 failed sign-in attempts, and the count of failed attempts goes back to 0 after 15 minutes without one\./);
+      assert.match(result.generatedProfile.deliveryNotes, /Account lockout settings apply only on Windows 11, version 22H2 or 23H2 with KB5053657/);
+      assert.match(result.generatedProfile.deliveryNotes, /Removing this profile doesn't turn account lockout off[\s\S]* set AccountLockoutThreshold to 0 in this profile instead\.$/);
+    });
+
+    it('saying when accounts stay locked until an administrator unlocks them', async function() {
+      let result = await generateWindows(accountLockout('AccountLockoutDuration:0, AccountLockoutThreshold:3, ResetAccountLockoutCounterAfter:30'));
+      assert.match(result.generatedProfile.deliveryNotes, /^Accounts lock until an administrator unlocks them after 3 failed sign-in attempts/);
+    });
+
+    it('saying when the profile turns account lockout off', async function() {
+      let result = await generateWindows(accountLockout('AccountLockoutDuration:15, AccountLockoutThreshold:0, ResetAccountLockoutCounterAfter:15'));
+      assert.match(result.generatedProfile.deliveryNotes, /^Account lockout is off/);
+      assert.doesNotMatch(result.generatedProfile.deliveryNotes, /Removing this profile/);
+    });
+
+    it('alongside the note on the account password policy, without repeating the Windows versions', async function() {
+      let result = await generateWindows(deviceLockPolicy('MinimumPasswordLength', 'int', 14) + accountLockout('AccountLockoutDuration:15, AccountLockoutThreshold:5, ResetAccountLockoutCounterAfter:15'));
+      assert.match(result.generatedProfile.deliveryNotes, /^These are Windows' password policy settings for user accounts[\s\S]* Accounts lock for 15 minutes after 5 failed sign-in attempts[\s\S]* Account lockout has the same Windows requirement\./);
+      assert.strictEqual(result.generatedProfile.deliveryNotes.match(/KB5053657/g).length, 1);
+    });
+
+    it('asking for a value outside the format or limits Windows takes to be checked', async function() {
+      for (let data of [
+        '<AccountLockoutThreshold>5</AccountLockoutThreshold>',
+        'BadLogonAttempts=10',
+        'AccountLockoutThreshold:5',
+        'AccountLockoutDuration:15, AccountLockoutThreshold:1000, ResetAccountLockoutCounterAfter:15',
+        'AccountLockoutDuration:15, AccountLockoutThreshold:5, ResetAccountLockoutCounterAfter:0',
+      ]) {
+        let result = await generateWindows(accountLockout(data));
+        assert.match(result.generatedProfile.deliveryNotes, /^Check the value of AccountLockoutPolicy: Windows takes AccountLockoutDuration:<minutes>, AccountLockoutThreshold:<attempts>, ResetAccountLockoutCounterAfter:<minutes>[\s\S]* a duration of either 0, which keeps accounts locked until an administrator unlocks them, or 1 to 99999 minutes and at least the reset time\.$/, data);
+        assert.doesNotMatch(result.generatedProfile.deliveryNotes, /Accounts lock/, data);
+      }
+    });
+
+    it('naming the two ways to fix a duration shorter than the reset time, even with lockout off', async function() {
+      for (let data of ['AccountLockoutDuration:5, AccountLockoutThreshold:5, ResetAccountLockoutCounterAfter:30', 'AccountLockoutDuration:5, AccountLockoutThreshold:0, ResetAccountLockoutCounterAfter:30']) {
+        let result = await generateWindows(accountLockout(data));
+        assert.strictEqual(result.generatedProfile.deliveryNotes, 'Change AccountLockoutPolicy before deploying it: Windows rejects a lockout duration (5 minutes) shorter than the reset time (30 minutes), so raise AccountLockoutDuration to at least 30 or lower ResetAccountLockoutCounterAfter to at most 5.', data);
+      }
+    });
+
+    it('with the BitLocker recovery a failed-attempt limit forces on a PC, ahead of the model\'s own note', async function() {
+      let result = await generateWindows(`<Atomic>${deviceLockPolicy('DevicePasswordEnabled', 'int', 0)}${deviceLockPolicy('MaxDevicePasswordFailedAttempts', 'int', 10)}</Atomic>`, 'A note from the model.');
+      assert.match(result.generatedProfile.deliveryNotes, /^After 10 failed attempts to unlock it, a Windows PC restarts into BitLocker recovery[\s\S]* ask for an account lockout policy\. A note from the model\.$/);
+    });
+
+    it('but not when the failed-attempt limit is off', async function() {
+      let result = await generateWindows(`<Atomic>${deviceLockPolicy('DevicePasswordEnabled', 'int', 0)}${deviceLockPolicy('MaxDevicePasswordFailedAttempts', 'int', 0)}</Atomic>`);
       assert.strictEqual(result.generatedProfile.deliveryNotes, '');
     });
 
