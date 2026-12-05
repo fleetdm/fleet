@@ -2870,10 +2870,12 @@ func testSearchHostsWildCards(t *testing.T, ds *Datastore) {
 }
 
 func testHostsSearchLimit(t *testing.T, ds *Datastore) {
+	ctx := t.Context()
 	filter := fleet.TeamFilter{User: test.UserAdmin}
 
+	ids := make([]uint, 0, 15)
 	for i := 0; i < 15; i++ {
-		_, err := ds.NewHost(context.Background(), &fleet.Host{
+		h, err := ds.NewHost(ctx, &fleet.Host{
 			DetailUpdatedAt: time.Now(),
 			LabelUpdatedAt:  time.Now(),
 			PolicyUpdatedAt: time.Now(),
@@ -2884,11 +2886,25 @@ func testHostsSearchLimit(t *testing.T, ds *Datastore) {
 			Hostname:        fmt.Sprintf("foo.%d.local", i),
 		})
 		require.NoError(t, err)
+		ids = append(ids, h.ID)
 	}
 
-	hosts, err := ds.SearchHosts(context.Background(), filter, "foo", false)
+	hosts, err := ds.SearchHosts(ctx, filter, "foo", false)
 	require.NoError(t, err)
 	assert.Len(t, hosts, 10)
+
+	// Omitted hosts don't use up the limit: omitting the 10 newest returns the
+	// other 5. "foö" also takes the non-ASCII wildcard UNION, which must omit
+	// them too.
+	for _, query := range []string{"foo", "foö"} {
+		hosts, err = ds.SearchHosts(ctx, filter, query, false, ids[5:]...)
+		require.NoError(t, err)
+		got := make([]uint, 0, len(hosts))
+		for _, h := range hosts {
+			got = append(got, h.ID)
+		}
+		assert.ElementsMatch(t, ids[:5], got, query)
+	}
 }
 
 func testHostsGenerateStatusStatistics(t *testing.T, ds *Datastore) {
