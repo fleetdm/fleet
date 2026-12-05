@@ -1,11 +1,10 @@
 # Install dependent software in order with policy automations
 
-Some apps need another piece of software, like a runtime or framework, installed first. Fleet doesn't support install ordering or dependencies between policy-triggered installs. Each policy's `install_software` automation targets one software item. Policies run independently on each host's check-in cadence, so there's no guarantee which install runs first. This guide covers two ways to install a prerequisite first on macOS, Windows, and Linux hosts. You can gate the app's policy on the prerequisite, or install both from one custom install script. Each option includes steps for the Fleet UI and GitOps.
+Some apps need another piece of software, like a runtime or framework, installed first. This guide covers two ways to install a prerequisite first on macOS, Windows, and Linux hosts. You can gate the app's policy on the prerequisite, or install both from one custom install script. Each option includes steps for the Fleet UI and GitOps.
 
 ## Prerequisites
 
 - Fleet Premium. Policy automations that install software are a Premium feature.
-- To use GitOps, a GitOps repository for your Fleet instance. If you manage Fleet in the UI, you don't need one.
 - Both the prerequisite and the dependent app added to the same fleet (or "Unassigned"). Policy automations can only install software defined in the same fleet as the policy.
 
 > **Note:** Listing two software items under one `install_software` key isn't valid. Each policy installs exactly one software item.
@@ -52,8 +51,6 @@ SELECT 1 WHERE NOT EXISTS (
 ```
 
 When the prerequisite is an app, check `apps` by `bundle_identifier`, like the TeXShop check. For a package, you can also check the `package_receipts` table by package ID (`SELECT 1 FROM package_receipts WHERE package_id = '<PACKAGE_ID>'`), but a file check is often more reliable. BasicTeX's package ID, for example, changes every year (`org.tug.mactex.basictex2026`).
-
-> **Note:** Until the fix from [osquery#9235](https://github.com/osquery/osquery/pull/9235) ships in fleetd, `package_receipts` may not show a newly installed package until fleetd restarts or the host reboots. The app won't install until then.
 
 On Windows, use the `programs` table:
 
