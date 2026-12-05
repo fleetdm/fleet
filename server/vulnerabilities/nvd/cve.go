@@ -912,9 +912,11 @@ func checkVersion(rule *schema.NVDCVEFeedJSON10DefCPEMatch, softwareVersionStr s
 			return rule.VersionEndExcluding, nil
 		}
 	}
-	// "softwareVersionStr > startExcluding && softwareVersionStr < endExcluding"
-	if feednvd.SmartVerCmp(softwareVersionStr, rule.VersionStartExcluding) == 1 && feednvd.SmartVerCmp(softwareVersionStr, rule.VersionEndExcluding) == -1 {
-		return rule.VersionEndExcluding, nil
+	if rule.VersionStartExcluding != "" {
+		// "softwareVersionStr > startExcluding && softwareVersionStr < endExcluding"
+		if feednvd.SmartVerCmp(softwareVersionStr, rule.VersionStartExcluding) == 1 && feednvd.SmartVerCmp(softwareVersionStr, rule.VersionEndExcluding) == -1 {
+			return rule.VersionEndExcluding, nil
+		}
 	}
 
 	return "", nil

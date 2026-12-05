@@ -1,0 +1,1 @@
+- Fixed NVD vulnerability matching reporting the fixed version from a higher branch when a host runs an affected lower-branch version.
