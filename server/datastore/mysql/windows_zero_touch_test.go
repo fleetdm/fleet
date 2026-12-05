@@ -1,0 +1,451 @@
+package mysql
+
+import (
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/fleetdm/fleet/v4/server/fleet"
+	"github.com/fleetdm/fleet/v4/server/test"
+	"github.com/google/uuid"
+	"github.com/jmoiron/sqlx"
+	"github.com/stretchr/testify/require"
+)
+
+func TestWindowsZeroTouch(t *testing.T) {
+	ds := CreateMySQLDS(t)
+
+	cases := []struct {
+		name string
+		fn   func(t *testing.T, ds *Datastore)
+	}{
+		{"HoldAtEnrollment", testWindowsZeroTouchHoldAtEnrollment},
+		{"ReleaseNeedsTheToken", testWindowsZeroTouchReleaseNeedsTheToken},
+		{"StatusTransitions", testWindowsZeroTouchStatusTransitions},
+		{"HoldsUpcomingActivities", testWindowsZeroTouchHoldsUpcomingActivities},
+		{"HeldHostCanBeLockedAndUnlocked", testWindowsZeroTouchHeldHostCanBeLockedAndUnlocked},
+		{"HoldsNotificationScripts", testWindowsZeroTouchHoldsNotificationScripts},
+		{"HoldsProfileReconcile", testWindowsZeroTouchHoldsProfileReconcile},
+		{"ReimagedToAnotherPlatform", testWindowsZeroTouchReimagedToAnotherPlatform},
+		{"ByHostUUIDPrefersTheHeldHost", testWindowsZeroTouchByHostUUIDPrefersTheHeldHost},
+		{"SetupStartsWhenTheHoldEnds", testWindowsZeroTouchSetupStartsWhenTheHoldEnds},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			defer TruncateTables(t, ds)
+			c.fn(t, ds)
+		})
+	}
+}
+
+func newZeroTouchTestHost(t *testing.T, ds *Datastore, name string) *fleet.Host {
+	return test.NewHost(t, ds, name, "", name+"-key", uuid.NewString(), time.Now(), test.WithPlatform("windows"))
+}
+
+func holdZeroTouchTestHost(t *testing.T, ds *Datastore, hostID uint) string {
+	started, err := holdWindowsZeroTouchHostDB(t.Context(), ds.writer(t.Context()), hostID, false)
+	require.NoError(t, err)
+	require.True(t, started)
+	zt, err := ds.GetWindowsZeroTouchHost(t.Context(), hostID)
+	require.NoError(t, err)
+	require.NotNil(t, zt.SignInToken)
+	return *zt.SignInToken
+}
+
+func newZeroTouchTestIdPAccount(t *testing.T, ds *Datastore, email string) *fleet.MDMIdPAccount {
+	require.NoError(t, ds.InsertMDMIdPAccount(t.Context(), &fleet.MDMIdPAccount{Username: "user", Fullname: "End User", Email: email}))
+	acct, err := ds.GetMDMIdPAccountByEmail(t.Context(), email)
+	require.NoError(t, err)
+	return acct
+}
+
+func testWindowsZeroTouchHoldAtEnrollment(t *testing.T, ds *Datastore) {
+	ctx := t.Context()
+	hardwareUUID := uuid.NewString()
+	enroll := func(hold, afterReset bool) (*fleet.Host, bool) {
+		var started bool
+		opts := []fleet.DatastoreEnrollOrbitOption{
+			fleet.WithEnrollOrbitHostInfo(fleet.OrbitHostInfo{HardwareUUID: hardwareUUID, HardwareSerial: "zt-serial", Platform: "windows"}),
+			fleet.WithEnrollOrbitNodeKey(uuid.NewString()),
+		}
+		if hold {
+			opts = append(opts, fleet.WithEnrollOrbitWindowsZeroTouchHold(afterReset, &started))
+		}
+		h, err := ds.EnrollOrbit(ctx, opts...)
+		require.NoError(t, err)
+		return h, started
+	}
+	tokenOf := func(hostID uint) string {
+		zt, err := ds.GetWindowsZeroTouchHost(ctx, hostID)
+		require.NoError(t, err)
+		require.True(t, zt.Held())
+		require.Nil(t, zt.ReleasedAt)
+		require.NotNil(t, zt.SignInToken)
+		return *zt.SignInToken
+	}
+
+	host, started := enroll(false, false)
+	require.False(t, started)
+	_, err := ds.GetWindowsZeroTouchHost(ctx, host.ID)
+	require.True(t, fleet.IsNotFound(err), "fleetd that doesn't ask isn't held")
+
+	host, started = enroll(true, false)
+	require.True(t, started)
+	token := tokenOf(host.ID)
+	require.Len(t, token, 44)
+
+	t.Run("enrolling again during setup keeps the hold and the token", func(t *testing.T) {
+		again, started := enroll(true, false)
+		require.Equal(t, host.ID, again.ID)
+		require.False(t, started)
+		require.Equal(t, token, tokenOf(host.ID))
+
+		again, started = enroll(true, true)
+		require.False(t, started, "a reset during setup keeps the hold too")
+		require.Equal(t, token, tokenOf(host.ID))
+	})
+
+	acct := newZeroTouchTestIdPAccount(t, ds, "zt-enroll@example.com")
+	released, _, err := ds.ReleaseWindowsZeroTouchHost(ctx, host.ID, token, acct.UUID)
+	require.NoError(t, err)
+	require.True(t, released)
+
+	t.Run("a released host keeps its status unless it was reset", func(t *testing.T) {
+		_, started := enroll(true, false)
+		require.False(t, started)
+		zt, err := ds.GetWindowsZeroTouchHost(ctx, host.ID)
+		require.NoError(t, err)
+		require.Equal(t, fleet.WindowsZeroTouchReleased, zt.Status)
+
+		_, started = enroll(true, true)
+		require.True(t, started)
+		require.NotEqual(t, token, tokenOf(host.ID), "a new hold gets a new token")
+	})
+
+	t.Run("a host whose setup ended is held again", func(t *testing.T) {
+		for _, status := range []fleet.WindowsZeroTouchStatus{fleet.WindowsZeroTouchCompleted, fleet.WindowsZeroTouchCanceled} {
+			_, err := ds.writer(ctx).ExecContext(ctx, `UPDATE windows_zero_touch_hosts SET status = ?, sign_in_token = NULL WHERE host_id = ?`,
+				status, host.ID)
+			require.NoError(t, err)
+			_, started := enroll(true, false)
+			require.True(t, started, status)
+			tokenOf(host.ID)
+		}
+	})
+}
+
+func testWindowsZeroTouchReleaseNeedsTheToken(t *testing.T, ds *Datastore) {
+	ctx := t.Context()
+	host := newZeroTouchTestHost(t, ds, "zt-release")
+	token := holdZeroTouchTestHost(t, ds, host.ID)
+	acct := newZeroTouchTestIdPAccount(t, ds, "zt-release@example.com")
+
+	for _, wrong := range []string{"", token + "x", token[1:]} {
+		released, _, err := ds.ReleaseWindowsZeroTouchHost(ctx, host.ID, wrong, acct.UUID)
+		require.NoError(t, err)
+		require.False(t, released)
+	}
+	notZeroTouch := newZeroTouchTestHost(t, ds, "zt-release-other")
+	released, _, err := ds.ReleaseWindowsZeroTouchHost(ctx, notZeroTouch.ID, token, acct.UUID)
+	require.NoError(t, err)
+	require.False(t, released, "the token is checked against the host's own")
+	linked, err := ds.GetMDMIdPAccountByHostUUID(ctx, host.UUID)
+	require.NoError(t, err)
+	require.Nil(t, linked, "no end user is recorded without the token")
+
+	released, previous, err := ds.ReleaseWindowsZeroTouchHost(ctx, host.ID, token, acct.UUID)
+	require.NoError(t, err)
+	require.True(t, released)
+	require.Empty(t, previous)
+	linked, err = ds.GetMDMIdPAccountByHostUUID(ctx, host.UUID)
+	require.NoError(t, err)
+	require.NotNil(t, linked)
+	require.Equal(t, acct.UUID, linked.UUID)
+	zt, err := ds.GetWindowsZeroTouchHost(ctx, host.ID)
+	require.NoError(t, err)
+	require.Equal(t, fleet.WindowsZeroTouchReleased, zt.Status)
+	require.NotNil(t, zt.ReleasedAt)
+	require.Nil(t, zt.SignInToken)
+
+	other := newZeroTouchTestIdPAccount(t, ds, "zt-release-again@example.com")
+	released, _, err = ds.ReleaseWindowsZeroTouchHost(ctx, host.ID, token, other.UUID)
+	require.NoError(t, err)
+	require.False(t, released, "the token is single-use")
+	linked, err = ds.GetMDMIdPAccountByHostUUID(ctx, host.UUID)
+	require.NoError(t, err)
+	require.Equal(t, acct.UUID, linked.UUID)
+}
+
+func testWindowsZeroTouchStatusTransitions(t *testing.T, ds *Datastore) {
+	ctx := t.Context()
+	host := newZeroTouchTestHost(t, ds, "zt-status")
+	token := holdZeroTouchTestHost(t, ds, host.ID)
+
+	_, err := ds.SetWindowsZeroTouchHostStatus(ctx, host.ID, fleet.WindowsZeroTouchReleased)
+	require.Error(t, err, "only the sign-in releases a host")
+	_, err = ds.SetWindowsZeroTouchHostStatus(ctx, host.ID, fleet.WindowsZeroTouchAwaitingSignIn)
+	require.Error(t, err, "a host is held only at enrollment")
+	changed, err := ds.SetWindowsZeroTouchHostStatus(ctx, host.ID, fleet.WindowsZeroTouchCompleted)
+	require.NoError(t, err)
+	require.False(t, changed, "a held host can't complete")
+
+	acct := newZeroTouchTestIdPAccount(t, ds, "zt-status@example.com")
+	released, _, err := ds.ReleaseWindowsZeroTouchHost(ctx, host.ID, token, acct.UUID)
+	require.NoError(t, err)
+	require.True(t, released)
+	zt, err := ds.GetWindowsZeroTouchHost(ctx, host.ID)
+	require.NoError(t, err)
+	releasedAt := *zt.ReleasedAt
+
+	changed, err = ds.SetWindowsZeroTouchHostStatus(ctx, host.ID, fleet.WindowsZeroTouchCanceled)
+	require.NoError(t, err)
+	require.False(t, changed, "a released host holds nothing, so there's nothing to cancel")
+	changed, err = ds.SetWindowsZeroTouchHostStatus(ctx, host.ID, fleet.WindowsZeroTouchCompleted)
+	require.NoError(t, err)
+	require.True(t, changed)
+	changed, err = ds.SetWindowsZeroTouchHostStatus(ctx, host.ID, fleet.WindowsZeroTouchCompleted)
+	require.NoError(t, err)
+	require.False(t, changed)
+	zt, err = ds.GetWindowsZeroTouchHost(ctx, host.ID)
+	require.NoError(t, err)
+	require.Equal(t, fleet.WindowsZeroTouchCompleted, zt.Status)
+	require.Equal(t, releasedAt, *zt.ReleasedAt, "the release time is kept")
+
+	canceledHost := newZeroTouchTestHost(t, ds, "zt-status-canceled")
+	holdZeroTouchTestHost(t, ds, canceledHost.ID)
+	changed, err = ds.SetWindowsZeroTouchHostStatus(ctx, canceledHost.ID, fleet.WindowsZeroTouchCanceled)
+	require.NoError(t, err)
+	require.True(t, changed)
+	zt, err = ds.GetWindowsZeroTouchHost(ctx, canceledHost.ID)
+	require.NoError(t, err)
+	require.Equal(t, fleet.WindowsZeroTouchCanceled, zt.Status)
+	require.NotNil(t, zt.ReleasedAt)
+	require.Nil(t, zt.SignInToken)
+
+	require.NoError(t, ds.DeleteHost(ctx, host.ID))
+	_, err = ds.GetWindowsZeroTouchHost(ctx, host.ID)
+	require.True(t, fleet.IsNotFound(err), "the row goes with the host")
+}
+
+func testWindowsZeroTouchHoldsUpcomingActivities(t *testing.T, ds *Datastore) {
+	ctx := t.Context()
+	host := newZeroTouchTestHost(t, ds, "zt-activities")
+	token := holdZeroTouchTestHost(t, ds, host.ID)
+
+	script, err := ds.NewHostScriptExecutionRequest(ctx, &fleet.HostScriptRequestPayload{HostID: host.ID, ScriptContents: "echo held"})
+	require.NoError(t, err)
+
+	ready, err := ds.ListReadyToExecuteScriptsForHost(ctx, host.ID)
+	require.NoError(t, err)
+	require.Empty(t, ready, "queued, but not sent while the host is held")
+	pending, err := ds.ListPendingHostScriptExecutions(ctx, host.ID)
+	require.NoError(t, err)
+	require.Len(t, pending, 1)
+
+	// The queue crons skip held hosts, so they don't take a place in every batch.
+	unblocked, err := ds.UnblockHostsUpcomingActivityQueue(ctx, 10, false)
+	require.NoError(t, err)
+	require.Zero(t, unblocked)
+	releasedCount, err := ds.ReleaseFleetInitiatedUpcomingActivities(ctx, 10)
+	require.NoError(t, err)
+	require.Zero(t, releasedCount)
+	ready, err = ds.ListReadyToExecuteScriptsForHost(ctx, host.ID)
+	require.NoError(t, err)
+	require.Empty(t, ready)
+
+	acct := newZeroTouchTestIdPAccount(t, ds, "zt-activities@example.com")
+	released, _, err := ds.ReleaseWindowsZeroTouchHost(ctx, host.ID, token, acct.UUID)
+	require.NoError(t, err)
+	require.True(t, released)
+
+	ready, err = ds.ListReadyToExecuteScriptsForHost(ctx, host.ID)
+	require.NoError(t, err)
+	require.Len(t, ready, 1, "the release starts the queue")
+	require.Equal(t, script.ExecutionID, ready[0].ExecutionID)
+}
+
+func testWindowsZeroTouchHeldHostCanBeLockedAndUnlocked(t *testing.T, ds *Datastore) {
+	ctx := t.Context()
+	host := newZeroTouchTestHost(t, ds, "zt-lock")
+	holdZeroTouchTestHost(t, ds, host.ID)
+	script, err := ds.NewHostScriptExecutionRequest(ctx, &fleet.HostScriptRequestPayload{HostID: host.ID, ScriptContents: "echo held"})
+	require.NoError(t, err)
+
+	runOnlyReadyScript := func(notExecID string) {
+		ready, err := ds.ListReadyToExecuteScriptsForHost(ctx, host.ID)
+		require.NoError(t, err)
+		require.Len(t, ready, 1)
+		require.NotEqual(t, notExecID, ready[0].ExecutionID)
+		_, _, err = ds.SetHostScriptExecutionResult(ctx, &fleet.HostScriptResultPayload{
+			HostID: host.ID, ExecutionID: ready[0].ExecutionID, ExitCode: 0,
+		}, nil)
+		require.NoError(t, err)
+		ready, err = ds.ListReadyToExecuteScriptsForHost(ctx, host.ID)
+		require.NoError(t, err)
+		require.Empty(t, ready, "the script queued earlier stays held")
+	}
+
+	// A device lost before anyone signed in can still be locked, though another script was queued first.
+	require.NoError(t, ds.LockHostViaScript(ctx, &fleet.HostScriptRequestPayload{HostID: host.ID, ScriptContents: "lock"}, "windows"))
+	runOnlyReadyScript(script.ExecutionID)
+
+	require.NoError(t, ds.UnlockHostViaScript(ctx, &fleet.HostScriptRequestPayload{HostID: host.ID, ScriptContents: "unlock"}, "windows"))
+	runOnlyReadyScript(script.ExecutionID)
+}
+
+func testWindowsZeroTouchHoldsNotificationScripts(t *testing.T, ds *Datastore) {
+	ctx := t.Context()
+	held := newZeroTouchTestHost(t, ds, "zt-notify-held")
+	other := newZeroTouchTestHost(t, ds, "zt-notify-other")
+	holdZeroTouchTestHost(t, ds, held.ID)
+
+	execIDs, err := ds.BatchNewInternalHostScriptExecutionRequests(ctx, []uint{held.ID, other.ID}, "echo notify")
+	require.NoError(t, err)
+	require.Len(t, execIDs, 2)
+
+	ready, err := ds.ListReadyToExecuteScriptsForHost(ctx, held.ID)
+	require.NoError(t, err)
+	require.Empty(t, ready)
+	ready, err = ds.ListReadyToExecuteScriptsForHost(ctx, other.ID)
+	require.NoError(t, err)
+	require.Len(t, ready, 1)
+}
+
+func testWindowsZeroTouchHoldsProfileReconcile(t *testing.T, ds *Datastore) {
+	ctx := t.Context()
+	held := newZeroTouchTestHost(t, ds, "zt-reconcile-held")
+	other := newZeroTouchTestHost(t, ds, "zt-reconcile-other")
+	windowsEnroll(t, ds, held)
+	windowsEnroll(t, ds, other)
+	token := holdZeroTouchTestHost(t, ds, held.ID)
+
+	info, err := ds.GetWindowsMDMHostForReconcile(ctx, held.UUID)
+	require.NoError(t, err)
+	require.Nil(t, info, "a held host gets no profiles")
+	info, err = ds.GetWindowsMDMHostForReconcile(ctx, other.UUID)
+	require.NoError(t, err)
+	require.NotNil(t, info)
+
+	acct := newZeroTouchTestIdPAccount(t, ds, "zt-reconcile@example.com")
+	released, _, err := ds.ReleaseWindowsZeroTouchHost(ctx, held.ID, token, acct.UUID)
+	require.NoError(t, err)
+	require.True(t, released)
+	info, err = ds.GetWindowsMDMHostForReconcile(ctx, held.UUID)
+	require.NoError(t, err)
+	require.NotNil(t, info)
+	require.Equal(t, held.ID, info.HostID)
+}
+
+func testWindowsZeroTouchReimagedToAnotherPlatform(t *testing.T, ds *Datastore) {
+	ctx := t.Context()
+	hardwareUUID := uuid.NewString()
+	enroll := func(platform string, hold bool) *fleet.Host {
+		opts := []fleet.DatastoreEnrollOrbitOption{
+			fleet.WithEnrollOrbitHostInfo(fleet.OrbitHostInfo{HardwareUUID: hardwareUUID, HardwareSerial: "zt-reimage", Platform: platform}),
+			fleet.WithEnrollOrbitNodeKey(uuid.NewString()),
+		}
+		if hold {
+			opts = append(opts, fleet.WithEnrollOrbitWindowsZeroTouchHold(false, nil))
+		}
+		h, err := ds.EnrollOrbit(ctx, opts...)
+		require.NoError(t, err)
+		return h
+	}
+	host := enroll("windows", true)
+	_, err := ds.GetWindowsZeroTouchHost(ctx, host.ID)
+	require.NoError(t, err)
+
+	// Its work would wait for a Windows sign-in that no longer exists.
+	reimaged := enroll("ubuntu", false)
+	require.Equal(t, host.ID, reimaged.ID)
+	_, err = ds.GetWindowsZeroTouchHost(ctx, host.ID)
+	require.True(t, fleet.IsNotFound(err))
+}
+
+func testWindowsZeroTouchByHostUUIDPrefersTheHeldHost(t *testing.T, ds *Datastore) {
+	ctx := t.Context()
+	_, err := ds.GetWindowsZeroTouchHostByHostUUID(ctx, uuid.NewString())
+	require.True(t, fleet.IsNotFound(err))
+
+	sharedUUID := uuid.NewString()
+	held := test.NewHost(t, ds, "zt-uuid-held", "", "zt-uuid-held-key", sharedUUID, time.Now(), test.WithPlatform("windows"))
+	completed := test.NewHost(t, ds, "zt-uuid-completed", "", "zt-uuid-completed-key", sharedUUID, time.Now(),
+		test.WithPlatform("windows"))
+	holdZeroTouchTestHost(t, ds, held.ID)
+	holdZeroTouchTestHost(t, ds, completed.ID)
+	_, err = ds.writer(ctx).ExecContext(ctx, `UPDATE windows_zero_touch_hosts SET status = ?, sign_in_token = NULL WHERE host_id = ?`,
+		fleet.WindowsZeroTouchCompleted, completed.ID)
+	require.NoError(t, err)
+
+	zt, err := ds.GetWindowsZeroTouchHostByHostUUID(ctx, sharedUUID)
+	require.NoError(t, err)
+	require.Equal(t, held.ID, zt.HostID)
+}
+
+func testWindowsZeroTouchSetupStartsWhenTheHoldEnds(t *testing.T, ds *Datastore) {
+	ctx := t.Context()
+	team, err := ds.NewTeam(ctx, &fleet.Team{Name: "zt-setup"})
+	require.NoError(t, err)
+	user := test.NewUser(t, ds, "Admin", "zt-setup-admin@example.com", true)
+	installer, err := fleet.NewTempFileReader(strings.NewReader("installer"), t.TempDir)
+	require.NoError(t, err)
+	installerID, _, err := ds.MatchOrCreateSoftwareInstaller(ctx, &fleet.UploadSoftwareInstallerPayload{
+		InstallScript:   "install",
+		InstallerFile:   installer,
+		StorageID:       "zt-setup-storage",
+		Filename:        "setup.msi",
+		Title:           "Setup app",
+		Version:         "1.0",
+		Source:          "programs",
+		UserID:          user.ID,
+		TeamID:          &team.ID,
+		Platform:        "windows",
+		ValidatedLabels: &fleet.LabelIdentsWithScope{},
+	})
+	require.NoError(t, err)
+	ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+		_, err := q.ExecContext(ctx, `UPDATE software_installers SET install_during_setup = 1 WHERE id = ?`, installerID)
+		return err
+	})
+	acct := newZeroTouchTestIdPAccount(t, ds, "zt-setup@example.com")
+
+	// fleetd enrolled at the start of Windows setup, and the end user signs in days later.
+	newHeldHost := func(name string) (*fleet.Host, string) {
+		host := newZeroTouchTestHost(t, ds, name)
+		ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+			_, err := q.ExecContext(ctx, `UPDATE hosts SET last_enrolled_at = ? WHERE id = ?`, time.Now().Add(-72*time.Hour), host.ID)
+			return err
+		})
+		return host, holdZeroTouchTestHost(t, ds, host.ID)
+	}
+	enqueue := func(host *fleet.Host) bool {
+		enqueued, err := ds.EnqueueSetupExperienceItems(ctx, "windows", "windows", host.UUID, team.ID)
+		require.NoError(t, err)
+		return enqueued
+	}
+
+	released, token := newHeldHost("zt-setup-released")
+	require.False(t, enqueue(released))
+	ok, _, err := ds.ReleaseWindowsZeroTouchHost(ctx, released.ID, token, acct.UUID)
+	require.NoError(t, err)
+	require.True(t, ok)
+	require.True(t, enqueue(released))
+
+	canceled, _ := newHeldHost("zt-setup-canceled")
+	ok, err = ds.SetWindowsZeroTouchHostStatus(ctx, canceled.ID, fleet.WindowsZeroTouchCanceled)
+	require.NoError(t, err)
+	require.True(t, ok)
+	require.True(t, enqueue(canceled))
+
+	// Once setup finished, or a day after the hold ended, the host is an old host like any other, so a fleetd reinstall doesn't run
+	// setup again.
+	ok, err = ds.SetWindowsZeroTouchHostStatus(ctx, released.ID, fleet.WindowsZeroTouchCompleted)
+	require.NoError(t, err)
+	require.True(t, ok)
+	require.False(t, enqueue(released))
+	ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+		_, err := q.ExecContext(ctx, `UPDATE windows_zero_touch_hosts SET released_at = ? WHERE host_id = ?`, time.Now().Add(-25*time.Hour), canceled.ID)
+		return err
+	})
+	require.False(t, enqueue(canceled))
+}

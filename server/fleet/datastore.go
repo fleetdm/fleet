@@ -2745,6 +2745,22 @@ type Datastore interface {
 	// without one. It returns a not found error if the enrollment is gone or its enrolled user changed.
 	SetMDMWindowsEnrollmentAccountSID(ctx context.Context, enrollmentID uint, enrollUserID, accountSID string) error
 
+	// GetWindowsZeroTouchHost returns the host's Windows zero-touch setup, or a not found error.
+	GetWindowsZeroTouchHost(ctx context.Context, hostID uint) (*WindowsZeroTouchHost, error)
+
+	// GetWindowsZeroTouchHostByHostUUID is GetWindowsZeroTouchHost for a host UUID. When hosts share the UUID, a held one decides.
+	GetWindowsZeroTouchHostByHostUUID(ctx context.Context, hostUUID string) (*WindowsZeroTouchHost, error)
+
+	// SetWindowsZeroTouchHostStatus moves a zero-touch host to completed or canceled if WindowsZeroTouchTransitionFrom allows it,
+	// starts the host's queued work and tells fleetd. It reports whether the status changed.
+	SetWindowsZeroTouchHostStatus(ctx context.Context, hostID uint, status WindowsZeroTouchStatus) (bool, error)
+
+	// ReleaseWindowsZeroTouchHost ends the hold after the end user's IdP sign-in, if signInToken is the held host's token: it records
+	// the IdP account as the host's end user, starts the host's queued work and tells fleetd, in one transaction. It reports whether
+	// the host was released, and the account the host was linked to before, empty if none.
+	ReleaseWindowsZeroTouchHost(ctx context.Context, hostID uint, signInToken, idpAcctUUID string) (released bool, previousAcctUUID string,
+		err error)
+
 	// GetMDMWindowsUserContextByHostUUID returns the enrollment facts the user-scoped profile gate needs, keyed by host UUID.
 	GetMDMWindowsUserContextByHostUUID(ctx context.Context, hostUUIDs []string) (map[string]WindowsEnrollmentUserContext, error)
 

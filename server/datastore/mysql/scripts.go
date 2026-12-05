@@ -2316,6 +2316,10 @@ func (ds *Datastore) LockHostViaScript(ctx context.Context, request *fleet.HostS
 		if err != nil {
 			return ctxerr.Wrap(ctx, err, "lock host via script update mdm actions")
 		}
+		// A host held for Windows zero-touch setup runs only its lock or unlock, which activation can tell apart only now.
+		if _, err := ds.activateNextUpcomingActivity(ctx, tx, request.HostID, ""); err != nil {
+			return ctxerr.Wrap(ctx, err, "activate lock script")
+		}
 
 		return nil
 	})
@@ -2367,8 +2371,12 @@ func (ds *Datastore) UnlockHostViaScript(ctx context.Context, request *fleet.Hos
 		if err != nil {
 			return ctxerr.Wrap(ctx, err, "unlock host via script update mdm actions")
 		}
+		// A host held for Windows zero-touch setup runs only its lock or unlock, which activation can tell apart only now.
+		if _, err := ds.activateNextUpcomingActivity(ctx, tx, request.HostID, ""); err != nil {
+			return ctxerr.Wrap(ctx, err, "activate unlock script")
+		}
 
-		return err
+		return nil
 	})
 }
 

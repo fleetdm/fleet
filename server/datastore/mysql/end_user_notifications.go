@@ -118,7 +118,12 @@ FROM (
 	FROM
 		upcoming_activities
 	WHERE
-		host_id IN (?)
+		host_id IN (?) AND
+		-- a host held for Windows zero-touch setup runs nothing until its end user signs in with the IdP
+		NOT EXISTS (
+			SELECT 1 FROM windows_zero_touch_hosts wzt
+			WHERE wzt.host_id = upcoming_activities.host_id AND wzt.status = 'awaiting_sign_in'
+		)
 		%s
 ) candidates
 WHERE

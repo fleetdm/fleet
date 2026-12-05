@@ -68,6 +68,9 @@ type SSORequestData struct {
 	// the deviceinfo Fleet parsed and verified at initiation.
 	DeviceSerial string `json:"device_serial,omitempty"`
 	DeviceUDID   string `json:"device_udid,omitempty"`
+	// WindowsZeroTouchSignInToken is the sign-in token of a host held for Windows zero-touch setup, which the callback checks
+	// again before it releases the host.
+	WindowsZeroTouchSignInToken string `json:"windows_zero_touch_sign_in_token,omitempty"`
 }
 
 // Session stores state for the lifetime of a single sign on session.

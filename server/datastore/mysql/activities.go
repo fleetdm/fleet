@@ -1038,6 +1038,10 @@ func (ds *Datastore) UnblockHostsUpcomingActivityQueue(ctx context.Context, maxH
 				SELECT 1 FROM software_install_upcoming_activities siua
 				JOIN software_installers si ON si.id = siua.software_installer_id
 				WHERE siua.upcoming_activity_id = inactive_ua.id AND si.is_active = 0 AND si.fleet_maintained_app_id IS NULL
+			) AND
+			-- activation skips hosts held for Windows zero-touch setup, which would otherwise take a place in every batch
+			NOT EXISTS (
+				SELECT 1 FROM windows_zero_touch_hosts wzt WHERE wzt.host_id = inactive_ua.host_id AND wzt.status = 'awaiting_sign_in'
 			)
 		%s
 		LIMIT ?`
@@ -1082,6 +1086,10 @@ func (ds *Datastore) ReleaseFleetInitiatedUpcomingActivities(ctx context.Context
 				SELECT 1 FROM software_install_upcoming_activities siua
 				JOIN software_installers si ON si.id = siua.software_installer_id
 				WHERE siua.upcoming_activity_id = gated_ua.id AND si.is_active = 0 AND si.fleet_maintained_app_id IS NULL
+			) AND
+			-- activation skips hosts held for Windows zero-touch setup, which would otherwise take a place in every batch
+			NOT EXISTS (
+				SELECT 1 FROM windows_zero_touch_hosts wzt WHERE wzt.host_id = gated_ua.host_id AND wzt.status = 'awaiting_sign_in'
 			)
 		GROUP BY
 			gated_ua.host_id
@@ -1489,14 +1497,7 @@ WHERE
 	}
 
 	// next we look for an upcoming activity to activate
-	type nextActivity struct {
-		ExecutionID  string     `db:"execution_id"`
-		ActivityType string     `db:"activity_type"`
-		ActivatedAt  *time.Time `db:"activated_at"`
-		Topmost      bool       `db:"topmost"`
-		Priority     int        `db:"priority"`
-	}
-	var nextActivities []nextActivity
+	var nextActivities []nextUpcomingActivity
 	stmt, args := fmt.Sprintf(findNextStmt, ""), []any{hostID, maxMDMCommandActivations}
 	if len(ds.testActivateSpecificNextActivities) > 0 {
 		stmt, args, err = sqlx.In(fmt.Sprintf(findNextStmt, findNextSpecificExecIDsClause),
@@ -1508,8 +1509,11 @@ WHERE
 	if err := sqlx.SelectContext(ctx, tx, &nextActivities, stmt, args...); err != nil {
 		return nil, ctxerr.Wrap(ctx, err, "find next upcoming activities to activate")
 	}
+	if nextActivities, err = ds.keepOnlyLockOfWindowsZeroTouchHeldHost(ctx, tx, hostID, nextActivities); err != nil {
+		return nil, err
+	}
 
-	var toActivate []nextActivity
+	var toActivate []nextUpcomingActivity
 	for _, act := range nextActivities {
 		if act.ActivatedAt != nil {
 			// there are still activated activities, do not activate more
@@ -1574,6 +1578,49 @@ WHERE
 		ds.notifyOrbitConfig(ctx, tx, fleet.AgentWSReasonActivity, hostID)
 	}
 	return activatedExecIDs, nil
+}
+
+type nextUpcomingActivity struct {
+	ExecutionID  string     `db:"execution_id"`
+	ActivityType string     `db:"activity_type"`
+	ActivatedAt  *time.Time `db:"activated_at"`
+	Topmost      bool       `db:"topmost"`
+	Priority     int        `db:"priority"`
+}
+
+// keepOnlyLockOfWindowsZeroTouchHeldHost returns next unchanged unless the host is held for Windows zero-touch setup. A held host
+// runs nothing until its end user signs in with the IdP, except a lock or unlock, wherever it is in the queue, so that a device lost
+// before anyone signed in can still be locked. Releasing the host activates its next activity.
+func (ds *Datastore) keepOnlyLockOfWindowsZeroTouchHeldHost(ctx context.Context, tx sqlx.ExtContext, hostID uint,
+	next []nextUpcomingActivity,
+) ([]nextUpcomingActivity, error) {
+	if len(next) == 0 {
+		return next, nil
+	}
+	var held bool
+	if err := sqlx.GetContext(ctx, tx, &held,
+		`SELECT EXISTS(SELECT 1 FROM windows_zero_touch_hosts WHERE host_id = ? AND status = ?)`,
+		hostID, fleet.WindowsZeroTouchAwaitingSignIn); err != nil {
+		return nil, ctxerr.Wrap(ctx, err, "check windows zero-touch hold")
+	}
+	if !held {
+		return next, nil
+	}
+	for _, act := range next {
+		if act.ActivatedAt != nil {
+			return nil, nil
+		}
+	}
+	var lock []nextUpcomingActivity
+	if err := sqlx.SelectContext(ctx, tx, &lock, `
+		SELECT ua.execution_id, ua.activity_type, ua.activated_at, 0 AS topmost, ua.priority
+		FROM upcoming_activities ua
+		JOIN host_mdm_actions hma ON hma.host_id = ua.host_id AND ua.execution_id IN (hma.lock_ref, hma.unlock_ref)
+		WHERE ua.host_id = ? AND ua.activity_type = 'script' AND ua.activated_at IS NULL
+		LIMIT 1`, hostID); err != nil {
+		return nil, ctxerr.Wrap(ctx, err, "find lock script of windows zero-touch host")
+	}
+	return lock, nil
 }
 
 func (ds *Datastore) activateNextScriptActivity(ctx context.Context, tx sqlx.ExtContext, hostID uint, execIDs []string) error {

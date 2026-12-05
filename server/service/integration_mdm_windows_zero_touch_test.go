@@ -1,0 +1,316 @@
+package service
+
+import (
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"os"
+	"testing"
+
+	"github.com/fleetdm/fleet/v4/pkg/mdm/mdmtest"
+	"github.com/fleetdm/fleet/v4/server/fleet"
+	"github.com/fleetdm/fleet/v4/server/mdm/microsoft/syncml"
+	"github.com/google/uuid"
+	"github.com/stretchr/testify/require"
+)
+
+// TestWindowsZeroTouchHold covers a host that fleetd enrolled during Windows setup and asked Fleet to hold until its end user signs in
+// with the IdP at the Windows sign-in screen.
+func (s *integrationMDMTestSuite) TestWindowsZeroTouchHold() {
+	t := s.T()
+	ctx := t.Context()
+	const deviceLocURI = "./Device/Vendor/MSFT/Policy/Config/Experience/AllowCortana"
+	zeroTouchHostAdded := fleet.ActivityTypeZeroTouchHostAdded{}.ActivityName()
+
+	// The provisioning folder carries the enroll secret of a fleet that requires end user authentication.
+	newFleet := func(name string, endUserAuth bool) (*fleet.Team, string) {
+		tm, err := s.ds.NewTeam(ctx, &fleet.Team{
+			Name:   name,
+			Config: fleet.TeamConfig{MDM: fleet.TeamMDM{MacOSSetup: fleet.MacOSSetup{EnableEndUserAuthentication: endUserAuth}}},
+		})
+		require.NoError(t, err)
+		secret := name + "-secret"
+		require.NoError(t, s.ds.ApplyEnrollSecrets(ctx, &tm.ID, []*fleet.EnrollSecret{{Secret: secret}}))
+		return tm, secret
+	}
+	euaFleet, euaSecret := newFleet(t.Name()+"-eua", true)
+	otherFleet, otherSecret := newFleet(t.Name()+"-other", false)
+	s.Do("POST", "/api/v1/fleet/mdm/profiles/batch", batchSetMDMProfilesRequest{Profiles: []fleet.MDMProfileBatchPayload{
+		{Name: "device-scoped", Contents: syncml.ForTestWithData([]syncml.TestCommand{
+			{Verb: fleet.CmdReplace, LocURI: deviceLocURI, Data: "0"},
+		})},
+	}}, http.StatusNoContent, "fleet_id", fmt.Sprint(euaFleet.ID))
+
+	var caps fleet.CapabilityMap
+	caps.PopulateFromString(string(fleet.CapabilityEndUserAuth))
+	newDevice := func(name, secret string, zeroTouch bool) fleet.EnrollOrbitRequest {
+		return fleet.EnrollOrbitRequest{
+			EnrollSecret:     secret,
+			HardwareUUID:     uuid.NewString(),
+			HardwareSerial:   uuid.NewString(),
+			Hostname:         name,
+			ComputerName:     name,
+			Platform:         "windows",
+			WindowsZeroTouch: zeroTouch,
+		}
+	}
+	// orbitEnroll returns the orbit node key, or the response body when the enrollment is refused.
+	orbitEnroll := func(req fleet.EnrollOrbitRequest, wantStatus int) string {
+		res := s.DoRawWithHeaders("POST", "/api/fleet/orbit/enroll", jsonMustMarshal(t, req), wantStatus,
+			map[string]string{fleet.CapabilitiesHeader: caps.String()})
+		body, err := io.ReadAll(res.Body)
+		require.NoError(t, err)
+		require.NoError(t, res.Body.Close())
+		if wantStatus != http.StatusOK {
+			return string(body)
+		}
+		var resp fleet.EnrollOrbitResponse
+		require.NoError(t, json.Unmarshal(body, &resp))
+		require.NotEmpty(t, resp.OrbitNodeKey)
+		return resp.OrbitNodeKey
+	}
+	enrollHeld := func(req fleet.EnrollOrbitRequest) (*fleet.Host, string) {
+		nodeKey := orbitEnroll(req, http.StatusOK)
+		host, err := s.ds.LoadHostByOrbitNodeKey(ctx, nodeKey)
+		require.NoError(t, err)
+		return host, nodeKey
+	}
+	orbitConfig := func(nodeKey string) fleet.OrbitGetConfigResponse {
+		var resp fleet.OrbitGetConfigResponse
+		s.DoJSON("POST", "/api/fleet/orbit/config", json.RawMessage(fmt.Sprintf(`{"orbit_node_key": %q}`, nodeKey)), http.StatusOK, &resp)
+		return resp
+	}
+	signInToken := func(nodeKey string) string {
+		cfg := orbitConfig(nodeKey).WindowsZeroTouch
+		require.NotNil(t, cfg)
+		require.Equal(t, fleet.WindowsZeroTouchAwaitingSignIn, cfg.Status)
+		signIn, err := url.Parse(cfg.SignInURL)
+		require.NoError(t, err)
+		require.Equal(t, "/mdm/sso", signIn.Path)
+		require.Equal(t, fleet.SSOInitiatorOrbitSetupExperience, signIn.Query().Get("initiator"))
+		require.NotEmpty(t, cfg.AllowedOrigins)
+		require.Equal(t, signIn.Scheme+"://"+signIn.Host, cfg.AllowedOrigins[0])
+		token := signIn.Query().Get("sign_in_token")
+		require.NotEmpty(t, token)
+		return token
+	}
+	hostStatus := func(hostID uint) fleet.WindowsZeroTouchStatus {
+		var resp getHostResponse
+		s.DoJSON("GET", fmt.Sprintf("/api/latest/fleet/hosts/%d", hostID), nil, http.StatusOK, &resp)
+		if resp.Host.MDM.WindowsZeroTouch == nil {
+			return ""
+		}
+		return resp.Host.MDM.WindowsZeroTouch.Status
+	}
+	initiateSignIn := func(hostUUID, token string, wantStatus int) *http.Response {
+		return s.DoRawNoAuth("POST", "/api/v1/fleet/mdm/sso", jsonMustMarshal(t, initiateMDMSSORequest{
+			Initiator: fleet.SSOInitiatorOrbitSetupExperience, HostUUID: hostUUID, SignInToken: token,
+		}), wantStatus)
+	}
+	runScript := func(hostID uint) string {
+		var resp fleet.RunScriptResponse
+		s.DoJSON("POST", "/api/latest/fleet/scripts/run",
+			fleet.HostScriptRequestPayload{HostID: hostID, ScriptContents: "Write-Output zero-touch"}, http.StatusAccepted, &resp)
+		return resp.ExecutionID
+	}
+	setupProfiles := func(nodeKey string) []*fleet.SetupExperienceConfigurationProfileResult {
+		var resp fleet.GetOrbitSetupExperienceStatusResponse
+		s.DoJSON("POST", "/api/fleet/orbit/setup_experience/status",
+			fleet.GetOrbitSetupExperienceStatusRequest{OrbitNodeKey: nodeKey}, http.StatusOK, &resp)
+		require.NotNil(t, resp.Results)
+		return resp.Results.ConfigurationProfiles
+	}
+	mdmEnroll := func(host *fleet.Host, nodeKey string) *mdmtest.TestWindowsMDMClient {
+		d := mdmtest.NewTestMDMClientWindowsProgramatic(s.server.URL, nodeKey)
+		require.NoError(t, d.Enroll())
+		linkWindowsHostToMDMEnrollment(t, s.ds, s.server.URL, host, d)
+		return d
+	}
+	// syncProfiles runs the profile reconciler and one management session, and returns what Fleet sent.
+	syncProfiles := func(d *mdmtest.TestWindowsMDMClient) map[string]fleet.ProtoCmdOperation {
+		s.awaitTriggerProfileSchedule(t)
+		cmds, err := d.StartManagementSession()
+		require.NoError(t, err)
+		ackWindowsCmds(t, d, cmds)
+		return cmds
+	}
+
+	t.Run("a host that doesn't ask for zero-touch is unchanged", func(t *testing.T) {
+		req := newDevice("not-zero-touch", euaSecret, false)
+		require.Contains(t, orbitEnroll(req, http.StatusUnauthorized), "END_USER_AUTH_REQUIRED")
+
+		req.EnrollSecret = otherSecret
+		nodeKey := orbitEnroll(req, http.StatusOK)
+		require.Nil(t, orbitConfig(nodeKey).WindowsZeroTouch)
+		host, err := s.ds.LoadHostByOrbitNodeKey(ctx, nodeKey)
+		require.NoError(t, err)
+		require.Empty(t, hostStatus(host.ID))
+		require.Zero(t, s.countHostActivitiesOfType(host.ID, zeroTouchHostAdded))
+	})
+
+	t.Run("a held host gets nothing until its end user signs in", func(t *testing.T) {
+		req := newDevice("held", euaSecret, true)
+		host, nodeKey := enrollHeld(req)
+		require.Equal(t, euaFleet.ID, *host.TeamID, "a fleet that requires end user authentication doesn't refuse the host")
+		require.Equal(t, fleet.WindowsZeroTouchAwaitingSignIn, hostStatus(host.ID))
+		s.lastActivityOfTypeMatches(zeroTouchHostAdded,
+			fmt.Sprintf(`{"host_id": %d, "host_serial": %q, "host_display_name": %q}`, host.ID, req.HardwareSerial, host.DisplayName()), 0)
+		token := signInToken(nodeKey)
+
+		// fleetd enrolls again during setup, for example after a restart.
+		nodeKey = orbitEnroll(req, http.StatusOK)
+		require.Equal(t, token, signInToken(nodeKey))
+		require.Equal(t, 1, s.countHostActivitiesOfType(host.ID, zeroTouchHostAdded))
+
+		d := mdmEnroll(host, nodeKey)
+		require.Nil(t, findWindowsCmdForURI(syncProfiles(d), fleet.CmdReplace, deviceLocURI))
+		scriptExecID := runScript(host.ID)
+		require.Empty(t, orbitConfig(nodeKey).Notifications.PendingScriptExecutionIDs)
+		var initResp fleet.OrbitSetupExperienceInitResponse
+		s.DoJSON("POST", "/api/fleet/orbit/setup_experience/init", fleet.OrbitSetupExperienceInitRequest{OrbitNodeKey: nodeKey},
+			http.StatusOK, &initResp)
+		require.False(t, initResp.Result.Enabled)
+		require.Empty(t, setupProfiles(nodeKey))
+
+		s.DoJSON("POST", "/api/latest/fleet/hosts/transfer", addHostsToTeamRequest{TeamID: &otherFleet.ID, HostIDs: []uint{host.ID}},
+			http.StatusOK, &addHostsToTeamResponse{})
+		require.Equal(t, token, signInToken(nodeKey), "moving to another fleet keeps the hold")
+		require.Empty(t, orbitConfig(nodeKey).Notifications.PendingScriptExecutionIDs)
+		s.DoJSON("POST", "/api/latest/fleet/hosts/transfer", addHostsToTeamRequest{TeamID: &euaFleet.ID, HostIDs: []uint{host.ID}},
+			http.StatusOK, &addHostsToTeamResponse{})
+		require.Nil(t, findWindowsCmdForURI(syncProfiles(d), fleet.CmdReplace, deviceLocURI))
+
+		// The sign-in can only start with the host's own token.
+		initiateSignIn(host.UUID, "", http.StatusUnauthorized)
+		initiateSignIn(host.UUID, token+"x", http.StatusUnauthorized)
+		initiateSignIn(uuid.NewString(), token, http.StatusUnauthorized)
+		res := initiateSignIn(host.UUID, token, http.StatusConflict)
+		require.Contains(t, extractServerErrorText(res.Body), fleet.WindowsZeroTouchNoIdPMessage)
+		acct, err := s.ds.GetMDMIdPAccountByHostUUID(ctx, host.UUID)
+		require.NoError(t, err)
+		require.Nil(t, acct)
+		require.Equal(t, fleet.WindowsZeroTouchAwaitingSignIn, hostStatus(host.ID))
+
+		// The IdP sign-in itself is covered by the next subtest, which needs the test IdP.
+		require.NoError(t, s.ds.InsertMDMIdPAccount(ctx, &fleet.MDMIdPAccount{
+			Username: "zero.touch", Fullname: "Zero Touch", Email: "zero.touch@example.com",
+		}))
+		acct, err = s.ds.GetMDMIdPAccountByEmail(ctx, "zero.touch@example.com")
+		require.NoError(t, err)
+		released, _, err := s.ds.ReleaseWindowsZeroTouchHost(ctx, host.ID, token, acct.UUID)
+		require.NoError(t, err)
+		require.True(t, released)
+
+		cfg := orbitConfig(nodeKey)
+		require.NotNil(t, cfg.WindowsZeroTouch)
+		require.Equal(t, fleet.WindowsZeroTouchReleased, cfg.WindowsZeroTouch.Status)
+		require.Empty(t, cfg.WindowsZeroTouch.SignInURL)
+		require.Equal(t, &fleet.OrbitWindowsZeroTouchEndUser{IdPUsername: "zero.touch", FullName: "Zero Touch"}, cfg.WindowsZeroTouch.EndUser)
+		require.Equal(t, []string{scriptExecID}, cfg.Notifications.PendingScriptExecutionIDs)
+		initiateSignIn(host.UUID, token, http.StatusUnauthorized)
+
+		// Setup waits for the device profile, which the setup status queues.
+		profiles := setupProfiles(nodeKey)
+		require.Len(t, profiles, 1)
+		require.Equal(t, "device-scoped", profiles[0].Name)
+		require.Equal(t, fleet.MDMDeliveryPending, profiles[0].Status)
+		require.NotNil(t, findWindowsCmdForURI(syncProfiles(d), fleet.CmdReplace, deviceLocURI))
+		profiles = setupProfiles(nodeKey)
+		require.Len(t, profiles, 1)
+		require.Contains(t, []fleet.MDMDeliveryStatus{fleet.MDMDeliveryVerifying, fleet.MDMDeliveryVerified}, profiles[0].Status)
+
+		s.Do("POST", "/api/fleet/orbit/windows_zero_touch/completed",
+			fleet.OrbitPostWindowsZeroTouchCompletedRequest{OrbitNodeKey: nodeKey}, http.StatusNoContent)
+		require.Equal(t, fleet.WindowsZeroTouchCompleted, hostStatus(host.ID))
+		require.Equal(t, fleet.WindowsZeroTouchCompleted, orbitConfig(nodeKey).WindowsZeroTouch.Status)
+		require.Empty(t, setupProfiles(nodeKey))
+
+		// fleetd is reinstalled from the provisioning folder, so the host goes through zero-touch again.
+		nodeKey = orbitEnroll(req, http.StatusOK)
+		require.NotEqual(t, token, signInToken(nodeKey))
+		require.Equal(t, 2, s.countHostActivitiesOfType(host.ID, zeroTouchHostAdded))
+	})
+
+	t.Run("a held host can be locked", func(t *testing.T) {
+		host, nodeKey := enrollHeld(newDevice("lock", euaSecret, true))
+		scriptExecID := runScript(host.ID)
+		s.DoJSON("POST", fmt.Sprintf("/api/latest/fleet/hosts/%d/lock", host.ID), nil, http.StatusOK, &fleet.LockHostResponse{})
+
+		pending := orbitConfig(nodeKey).Notifications.PendingScriptExecutionIDs
+		require.Len(t, pending, 1)
+		require.NotEqual(t, scriptExecID, pending[0], "only the lock script runs")
+		require.Equal(t, fleet.WindowsZeroTouchAwaitingSignIn, hostStatus(host.ID))
+	})
+
+	t.Run("without Windows MDM nobody can sign in", func(t *testing.T) {
+		requiresSignIn, requiresSignInKey := enrollHeld(newDevice("mdm-off-eua", euaSecret, true))
+		noSignIn, noSignInKey := enrollHeld(newDevice("mdm-off-other", otherSecret, true))
+		requiresSignInScript := runScript(requiresSignIn.ID)
+		noSignInScript := runScript(noSignIn.ID)
+
+		// The API refuses to turn Windows MDM off while a fleet requires end user authentication, so this sets the app config directly.
+		// An expired license leaves a fleet in the same state.
+		setWindowsMDM := func(enabled bool) {
+			appConfig, err := s.ds.AppConfig(ctx)
+			require.NoError(t, err)
+			appConfig.MDM.WindowsEnabledAndConfigured = enabled
+			require.NoError(t, s.ds.SaveAppConfig(ctx, appConfig))
+		}
+		setWindowsMDM(false)
+		t.Cleanup(func() { setWindowsMDM(true) })
+
+		// fleetd takes the sign-in screen down. The fleet requires an IdP sign-in, so the host still gets nothing.
+		cfg := orbitConfig(requiresSignInKey)
+		require.NotNil(t, cfg.WindowsZeroTouch)
+		require.Equal(t, fleet.WindowsZeroTouchCanceled, cfg.WindowsZeroTouch.Status)
+		require.Empty(t, cfg.WindowsZeroTouch.SignInURL)
+		require.Empty(t, cfg.Notifications.PendingScriptExecutionIDs)
+		require.Equal(t, fleet.WindowsZeroTouchAwaitingSignIn, hostStatus(requiresSignIn.ID))
+
+		cfg = orbitConfig(noSignInKey)
+		require.NotNil(t, cfg.WindowsZeroTouch)
+		require.Equal(t, fleet.WindowsZeroTouchCanceled, cfg.WindowsZeroTouch.Status)
+		require.Equal(t, []string{noSignInScript}, cfg.Notifications.PendingScriptExecutionIDs)
+		require.Equal(t, fleet.WindowsZeroTouchCanceled, hostStatus(noSignIn.ID))
+		require.NotEqual(t, requiresSignInScript, noSignInScript)
+	})
+
+	t.Run("the IdP sign-in releases the host", func(t *testing.T) {
+		if _, ok := os.LookupEnv("SAML_IDP_TEST"); !ok {
+			t.Skip("SSO tests are disabled")
+		}
+		s.setUpMDMSSO(t, false)
+		// Runs before the IdP is cleared, which Fleet refuses while a fleet requires end user authentication.
+		t.Cleanup(func() {
+			tm, err := s.ds.TeamWithExtras(ctx, euaFleet.ID)
+			require.NoError(t, err)
+			tm.Config.MDM.MacOSSetup.EnableEndUserAuthentication = false
+			_, err = s.ds.SaveTeam(ctx, tm)
+			require.NoError(t, err)
+		})
+
+		host, nodeKey := enrollHeld(newDevice("sso", euaSecret, true))
+		token := signInToken(nodeKey)
+		res := s.loginSSOUserWithBody("sso_user", "user123#", "/api/v1/fleet/mdm/sso", http.StatusSeeOther,
+			jsonMustMarshal(t, initiateMDMSSORequest{Initiator: fleet.SSOInitiatorOrbitSetupExperience, HostUUID: host.UUID, SignInToken: token}))
+		loc, err := url.Parse(res.Header.Get("Location"))
+		require.NoError(t, err)
+		require.False(t, loc.Query().Has("error"), "the sign-in should succeed")
+
+		acct, err := s.ds.GetMDMIdPAccountByHostUUID(ctx, host.UUID)
+		require.NoError(t, err)
+		require.NotNil(t, acct)
+		require.Equal(t, "sso_user@example.com", acct.Email)
+		s.lastActivityOfTypeMatches(fleet.ActivityTypeBoundHostToIdPAccount{}.ActivityName(),
+			fmt.Sprintf(`{"host_uuid": %q, "idp_email": "sso_user@example.com"}`, host.UUID), 0)
+		cfg := orbitConfig(nodeKey).WindowsZeroTouch
+		require.NotNil(t, cfg)
+		require.Equal(t, fleet.WindowsZeroTouchReleased, cfg.Status)
+		require.NotNil(t, cfg.EndUser)
+		require.Equal(t, "sso_user", cfg.EndUser.IdPUsername)
+
+		initiateSignIn(host.UUID, token, http.StatusUnauthorized)
+	})
+}
