@@ -1147,6 +1147,34 @@ type MicrosoftCompliancePartnerConfig struct {
 	// ClientID is the client ID of Fleet's multi-tenant Entra app, the audience of the
 	// device ID tokens reported by macOS hosts.
 	ClientID string `yaml:"client_id"`
+	// WindowsDeviceIDTrust is which sources Fleet accepts a Windows host's Entra device ID from: one of the
+	// WindowsEntraDeviceIDTrust constants.
+	WindowsDeviceIDTrust string `yaml:"windows_device_id_trust"`
+}
+
+const (
+	// WindowsEntraDeviceIDTrustSigned accepts only device IDs Microsoft signed for the host, at Entra MDM enrollment
+	// or in its Autopilot record. It's the only level a host's agent can't fake.
+	WindowsEntraDeviceIDTrustSigned = "signed"
+	// WindowsEntraDeviceIDTrustJoined also accepts the certificate of an Entra joined or hybrid joined host.
+	WindowsEntraDeviceIDTrustJoined = "joined"
+	// WindowsEntraDeviceIDTrustAny also accepts any certificate with Entra's device certificate issuer, including ones
+	// a standard user can add to their own certificate store.
+	WindowsEntraDeviceIDTrustAny = "any"
+)
+
+// Validate checks that the MicrosoftCompliancePartnerConfig has valid values.
+func (c MicrosoftCompliancePartnerConfig) Validate(initFatal func(err error, msg string)) {
+	switch c.WindowsDeviceIDTrust {
+	case WindowsEntraDeviceIDTrustSigned, WindowsEntraDeviceIDTrustJoined, WindowsEntraDeviceIDTrustAny:
+		return
+	default:
+		initFatal(
+			fmt.Errorf("%q is not a valid value (must be %q, %q or %q)", c.WindowsDeviceIDTrust,
+				WindowsEntraDeviceIDTrustSigned, WindowsEntraDeviceIDTrustJoined, WindowsEntraDeviceIDTrustAny),
+			"microsoft_compliance_partner.windows_device_id_trust",
+		)
+	}
 }
 
 // GoogleConditionalAccessConfig holds the server configuration for Google conditional access.
@@ -2333,6 +2361,8 @@ func (man Manager) addConfigs() {
 	// Microsoft Compliance Partner
 	man.addConfigString("microsoft_compliance_partner.proxy_uri", "https://fleetdm.com", "URI of the Microsoft Compliance Partner proxy (for development/testing)")
 	man.addConfigString("microsoft_compliance_partner.client_id", DefaultMicrosoftCompliancePartnerClientID, "Client ID of Fleet's Microsoft Compliance Partner Entra app (for development/testing)")
+	man.addConfigString("microsoft_compliance_partner.windows_device_id_trust", WindowsEntraDeviceIDTrustSigned,
+		"Sources Fleet accepts a Windows host's Entra device ID from: signed (only device IDs Microsoft signed for the host at Entra MDM enrollment or in Autopilot), joined (also the certificate of an Entra joined or hybrid joined host) or any (also certificates in users' own stores)")
 	man.addConfigString("google_conditional_access.proxy_uri", "https://fleetdm.com", "URI of the Google conditional access relay (for development/testing)")
 
 	man.addConfigBool("partnerships.enable_primo", false, "Disables the ability to manage multiple fleets in an instance, even in premium tier")
@@ -2759,8 +2789,9 @@ func (man Manager) LoadConfig() (FleetConfig, error) {
 			EnablePrimo:       man.getConfigBool("partnerships.enable_primo"),
 		},
 		MicrosoftCompliancePartner: MicrosoftCompliancePartnerConfig{
-			ProxyURI: man.getConfigString("microsoft_compliance_partner.proxy_uri"),
-			ClientID: man.getConfigString("microsoft_compliance_partner.client_id"),
+			ProxyURI:             man.getConfigString("microsoft_compliance_partner.proxy_uri"),
+			ClientID:             man.getConfigString("microsoft_compliance_partner.client_id"),
+			WindowsDeviceIDTrust: man.getConfigString("microsoft_compliance_partner.windows_device_id_trust"),
 		},
 		GoogleConditionalAccess: GoogleConditionalAccessConfig{
 			ProxyURI: man.getConfigString("google_conditional_access.proxy_uri"),

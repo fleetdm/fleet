@@ -1164,6 +1164,24 @@ func TestConditionalAccessConfigValidate(t *testing.T) {
 	}
 }
 
+func TestMicrosoftCompliancePartnerConfigValidate(t *testing.T) {
+	t.Parallel()
+
+	for trust, valid := range map[string]bool{
+		WindowsEntraDeviceIDTrustSigned: true,
+		WindowsEntraDeviceIDTrustJoined: true,
+		WindowsEntraDeviceIDTrustAny:    true,
+		"":                              false,
+		"Signed":                        false,
+		"true":                          false,
+	} {
+		cfg := MicrosoftCompliancePartnerConfig{WindowsDeviceIDTrust: trust}
+		called := false
+		cfg.Validate(func(err error, msg string) { called = true })
+		require.Equal(t, !valid, called, "trust=%q", trust)
+	}
+}
+
 func TestLoggingConfigValidate(t *testing.T) {
 	t.Parallel()
 

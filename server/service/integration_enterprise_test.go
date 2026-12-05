@@ -115,6 +115,8 @@ func (s *integrationEnterpriseTestSuite) SetupSuite() {
 	fleetCfg.MDM.WindowsWSTEPIdentityCert = "testdata/server.pem"
 	fleetCfg.MDM.WindowsWSTEPIdentityKey = "testdata/server.key"
 	fleetCfg.MicrosoftCompliancePartner.ClientID = testEntraClientID
+	// Windows conditional access tests here report device IDs Microsoft didn't sign; the trust levels have their own suite.
+	fleetCfg.MicrosoftCompliancePartner.WindowsDeviceIDTrust = config.WindowsEntraDeviceIDTrustAny
 
 	config := TestServerOpts{
 		License: &fleet.LicenseInfo{
