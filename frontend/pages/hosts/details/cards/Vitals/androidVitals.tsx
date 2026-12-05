@@ -226,6 +226,8 @@ const buildAndroidHostVitals = (
     imei,
     meid,
     telephony_infos: telephonyInfos,
+    roaming,
+    carrier: agentCarrier,
   } = vitalsData;
 
   const rows: IAndroidVital[] = [
@@ -309,16 +311,39 @@ const buildAndroidHostVitals = (
     mdm?.is_personal_enrollment === false &&
     !wasBYODEnrolled(mdm.enrollment_status, mdm.is_personal_enrollment);
 
+  // The Fleet Android agent reports roaming and carrier on any host, so these
+  // rows appear once it has, whatever the ownership. A missing value means it
+  // hasn't reported, and an empty carrier (no SIM) shows as empty.
+  if (typeof roaming === "boolean") {
+    rows.push({
+      sortKey: "Roaming",
+      title: "Roaming",
+      value: displayBoolean(roaming),
+    });
+  }
+
+  const amapiCarrier = displayTelephonyValue(
+    telephonyInfos,
+    (info) => info.carrier_name
+  );
+  const hasAgentCarrier = agentCarrier !== undefined && agentCarrier !== null;
+  if (isCompanyOwned || hasAgentCarrier) {
+    // AMAPI lists every SIM, so it wins when it has a carrier.
+    const useAmapiCarrier =
+      amapiCarrier !== DEFAULT_EMPTY_CELL_VALUE || !hasAgentCarrier;
+    rows.push({
+      sortKey: "Carrier",
+      title: "Carrier",
+      value: useAmapiCarrier
+        ? amapiCarrier
+        : displayText(
+            agentCarrier === DEFAULT_EMPTY_CELL_VALUE ? "" : agentCarrier
+          ),
+    });
+  }
+
   if (isCompanyOwned) {
     rows.push(
-      {
-        sortKey: "Carrier",
-        title: "Carrier",
-        value: displayTelephonyValue(
-          telephonyInfos,
-          (info) => info.carrier_name
-        ),
-      },
       {
         sortKey: "IMEI",
         title: "IMEI",
