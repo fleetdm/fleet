@@ -326,7 +326,9 @@ module.exports = {
     }
 
     if(profileType === 'csp') {
-      result.generatedProfile.deliveryNotes = _.compact([result.generatedProfile.deliveryNotes].concat(notesOnWindowsNodesThatMayDoNothing(result.generatedProfile.profile))).join(' ');
+      let withAdmxDataDefaults = await sails.helpers.addAdmxDataDefaultsToWindowsProfile.with({ profile: result.generatedProfile.profile });
+      result.generatedProfile.profile = withAdmxDataDefaults.profile;
+      result.generatedProfile.deliveryNotes = _.compact([result.generatedProfile.deliveryNotes].concat(notesOnWindowsNodesThatMayDoNothing(result.generatedProfile.profile), withAdmxDataDefaults.deliveryNotes)).join(' ');
       let withAdmxInstalls = await sails.helpers.addAdmxInstallCommandsToWindowsProfile.with({ profile: result.generatedProfile.profile });
       result.generatedProfile.profile = withAdmxInstalls.profile;
       result.generatedProfile.additionalProfiles = withAdmxInstalls.admxInstallProfiles || [];
@@ -462,7 +464,8 @@ function windowsProfileWrittenFromCommands(rawResult) {
 
 /**
  * Notes on the nodes a Windows profile sets that deploy cleanly and may still do nothing, which nothing else in the
- * profile says: a node Microsoft deprecated, and the Store policy, which Windows Pro ignores.
+ * profile says: a node Microsoft deprecated, the Store policy, which Windows Pro ignores, and a <data> id that the
+ * policy's ADMX template does not define or that no template Windows ships can confirm.
  *
  * Read from the profile rather than from the commands, so a profile the model wrote itself gets them too.
  *
@@ -496,6 +499,37 @@ function notesOnWindowsNodesThatMayDoNothing(profile) {
   // Microsoft's editions table leaves Pro out, and the reference does not carry editions.
   if(_.any(itemsSet, (item)=>{ return /\/ADMX_WindowsStore\/RemoveWindowsStore_[12]$/i.test(item.locUri) && /<enabled\s*\/>/i.test(item.data); })) {
     notes.push('Turning off the Microsoft Store works only on Windows Enterprise, Education, and IoT Enterprise. On Windows Pro, the Store stays available, and blocking it there takes an AppLocker rule.');
+  }
+  let admxBackedNodesByLocUri = _.indexBy(_.filter(nodes, 'admxBacked'), (node)=>{ return comparableLocUri(node.locUri); });
+  let dataIdsIn = (fragment)=>{
+    return _.compact(_.map(fragment.match(/<data\b(?:[^>"']|"[^"]*"|'[^']*')*>/gi) || [], (dataElement)=>{
+      let idMatch = dataElement.match(/\sid\s*=\s*(?:"([^"]*)"|'([^']*)'|&quot;(.*?)&quot;)/i) || [];
+      return idMatch[1] || idMatch[2] || idMatch[3];
+    }));
+  };
+  let unknownDataIds = [];
+  let uncheckedDataIds = [];
+  for (let item of itemsSet) {
+    let node = admxBackedNodesByLocUri[comparableLocUri(item.locUri)];
+    if(!node) {
+      continue;
+    }
+    for (let dataId of dataIdsIn(item.data)) {
+      let nodeAndId = `${item.locUri.split('/').slice(-2).join('/')}: ${dataId}`;
+      if(!node.admxElements) {
+        uncheckedDataIds.push(nodeAndId);
+      } else if(!_.contains(_.pluck(node.admxElements, 'id'), dataId)) {
+        unknownDataIds.push(nodeAndId);
+      }
+    }
+  }
+  unknownDataIds = _.uniq(unknownDataIds);
+  if(unknownDataIds.length > 0) {
+    notes.push(`Check the <data> id${unknownDataIds.length > 1 ? 's' : ''} ${unknownDataIds.join(', ')}: not in Windows' ADMX templates, so the device will reject ${unknownDataIds.length > 1 ? 'their policies' : 'its policy'}.`);
+  }
+  uncheckedDataIds = _.uniq(uncheckedDataIds);
+  if(uncheckedDataIds.length > 0) {
+    notes.push(`Check the <data> id${uncheckedDataIds.length > 1 ? 's' : ''} ${uncheckedDataIds.join(', ')}: ${uncheckedDataIds.length > 1 ? 'their policies aren\'t' : 'its policy isn\'t'} in Windows' ADMX templates, so ${uncheckedDataIds.length > 1 ? 'they' : 'it'} couldn't be checked.`);
   }
   return notes;
 }

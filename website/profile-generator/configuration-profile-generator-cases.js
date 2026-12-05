@@ -508,10 +508,201 @@ const TEST_CASES = [
     profileType: 'csp',
     instructions: 'Turn on PowerShell script block logging.',
     expect: {
-      mustContain: ['Policy/Config/WindowsPowerShell/TurnOnPowerShellScriptBlockLogging', '<![CDATA[', '<enabled/>'],
+      // The optional invocation logging element is filled in with its default.
+      mustContain: ['Policy/Config/WindowsPowerShell/TurnOnPowerShellScriptBlockLogging', '<![CDATA[', '<enabled/>', '<data id="EnableScriptBlockInvocationLogging" value="false"/>'],
       mustContainElement: [['Format', 'chr']],
       mustNotContainElement: [['Format', 'int'], ['Format', 'bool']],
-      mustNotContain: ['ADMX_PowerShell', 'ADMX_WindowsPowerShell', '<data id='],
+      mustNotContain: ['ADMX_PowerShell', 'ADMX_WindowsPowerShell'],
+      deliveryNotesMustNotContain: ['Check the <data>'],
+    }
+  },
+  // A <data> id is defined only in the policy's .admx.  Recalled, it came back different on every run.
+  {
+    id: 'csp-admx-screen-saver-timeout',
+    profileType: 'csp',
+    instructions: 'screen saver timeout 10 minutes',
+    // The element counts seconds.
+    expect: {
+      mustContain: ['./User/Vendor/MSFT/Policy/Config/ADMX_ControlPanelDisplay/CPL_Personalization_ScreenSaverTimeOut', '<data id="ScreenSaverTimeOutFreqSpin" value="600"/>'],
+      mustContainElement: [['Format', 'chr']],
+      mustNotContain: ['./Device/Vendor/MSFT/Policy/Config/ADMX_ControlPanelDisplay/'],
+      deliveryNotesMustNotContain: ['Check the <data>'],
+    }
+  },
+  {
+    id: 'csp-admx-set-screen-saver',
+    profileType: 'csp',
+    instructions: 'Set the screen saver to scrnsave.scr.',
+    expect: {
+      mustContain: ['./User/Vendor/MSFT/Policy/Config/ADMX_ControlPanelDisplay/CPL_Personalization_SetScreenSaver', '<data id="ScreenSaverFilename" value="scrnsave.scr"/>'],
+      mustNotContain: ['./Device/Vendor/MSFT/Policy/Config/ADMX_ControlPanelDisplay/'],
+      deliveryNotesMustNotContain: ['Check the <data>'],
+    }
+  },
+  {
+    id: 'csp-admx-unknown-elements',
+    profileType: 'csp',
+    // MSSLegacy's .admx ships in Microsoft's security baseline, not with Windows, so the value's <data> id is unknown.
+    instructions: 'Set IP source routing protection to the highest level, so source routing is completely disabled.',
+    expect: { expectFailure: true }
+  },
+  // One per kind of <data> element, each value read from Windows' own .admx.  The delivery note checked for is
+  // added when a <data> id is not in it.
+  {
+    id: 'csp-admx-autoplay-all-drives',
+    profileType: 'csp',
+    instructions: 'Turn off Autoplay on all drives.',
+    // A choice is its value, not its label or its position: 181 is CD-ROM and removable drives only.
+    expect: {
+      mustContain: ['Policy/Config/Autoplay/TurnOffAutoPlay', '<data id="Autorun_Box" value="255"/>'],
+      mustNotContain: ['value="181"'],
+      deliveryNotesMustNotContain: ['Check the <data>'],
+    }
+  },
+  {
+    id: 'csp-admx-powershell-execution-policy',
+    profileType: 'csp',
+    instructions: 'Only allow signed PowerShell scripts to run.',
+    // A choice whose values are words rather than numbers.
+    expect: {
+      mustContain: ['Policy/Config/ADMX_PowerShellExecutionPolicy/EnableScripts', '<data id="ExecutionPolicy" value="AllSigned"/>'],
+      deliveryNotesMustNotContain: ['Check the <data>'],
+    }
+  },
+  {
+    id: 'csp-admx-rds-idle-session-limit',
+    profileType: 'csp',
+    instructions: 'Disconnect idle Remote Desktop sessions after 15 minutes.',
+    // The choices are labelled in minutes and hours but valued in milliseconds.  Either scope's policy will do.
+    expect: {
+      mustContain: ['Policy/Config/ADMX_TerminalServer/TS_SESSIONS_Idle_Limit_', '<data id="TS_SESSIONS_IdleLimitText" value="900000"/>'],
+      deliveryNotesMustNotContain: ['Check the <data>'],
+    }
+  },
+  {
+    id: 'csp-admx-display-off-plugged-in',
+    profileType: 'csp',
+    instructions: 'Turn off the display after 15 minutes when the device is plugged in.',
+    // A number whose label gives its unit, seconds.
+    expect: {
+      mustContain: ['Policy/Config/Power/DisplayOffTimeoutPluggedIn', '<data id="EnterVideoACPowerDownTimeOut" value="900"/>'],
+      mustNotContain: ['DisplayOffTimeoutOnBattery'],
+      deliveryNotesMustNotContain: ['Check the <data>'],
+    }
+  },
+  {
+    id: 'csp-admx-security-log-size',
+    profileType: 'csp',
+    instructions: 'Set the maximum size of the Security event log to 196,608 KB.',
+    expect: {
+      mustContain: ['Policy/Config/EventLogService/SpecifyMaximumFileSizeSecurityLog', '<data id="Channel_LogMaxSize" value="196608"/>'],
+      deliveryNotesMustNotContain: ['Check the <data>'],
+    }
+  },
+  {
+    id: 'csp-admx-block-device-setup-class',
+    profileType: 'csp',
+    instructions: 'Prevent installation of devices that use drivers for the device setup class {d48179be-ec20-11d1-b6b8-00c04fa372a7}, including devices that are already installed.',
+    // A plain list names its entries 1, 2, 3, and the second element is a boolean the request asked for.
+    expect: {
+      mustContain: [
+        'Policy/Config/DeviceInstallation/PreventInstallationOfMatchingDeviceSetupClasses',
+        '<data id="DeviceInstall_Classes_Deny_List" value="1&#xF000;{d48179be-ec20-11d1-b6b8-00c04fa372a7}"/>',
+        '<data id="DeviceInstall_Classes_Deny_Retroactive" value="true"/>',
+      ],
+      deliveryNotesMustNotContain: ['Check the <data>'],
+    }
+  },
+  {
+    id: 'csp-admx-list-named-by-value',
+    profileType: 'csp',
+    instructions: 'Exclude notepad.exe from Windows Error Reporting.',
+    // A list without a valuePrefix, whose entries Group Policy names by their own values rather than 1, 2, 3.
+    // The model sometimes gives the entry 1 as its value, so the case checks only the name.
+    expect: {
+      mustContain: ['Policy/Config/ADMX_ErrorReporting/', 'value="notepad.exe&#xF000;'],
+      mustNotContain: ['1&#xF000;notepad.exe'],
+      deliveryNotesMustNotContain: ['Check the <data>'],
+    }
+  },
+  {
+    id: 'csp-admx-hardened-unc-paths',
+    profileType: 'csp',
+    instructions: 'Configure hardened UNC paths: \\\\*\\NETLOGON and \\\\*\\SYSVOL, each with RequireMutualAuthentication=1, RequireIntegrity=1.',
+    // A list of name,value pairs: each path, then its value.
+    expect: {
+      mustContain: [
+        'Policy/Config/Connectivity/HardenedUNCPaths',
+        '<data id="Pol_HardenedPaths" value="',
+        '\\\\*\\NETLOGON&#xF000;RequireMutualAuthentication=1,RequireIntegrity=1',
+        '\\\\*\\SYSVOL&#xF000;RequireMutualAuthentication=1,RequireIntegrity=1',
+      ],
+      deliveryNotesMustNotContain: ['Check the <data>'],
+    }
+  },
+  {
+    id: 'csp-admx-bitlocker-encryption-methods',
+    profileType: 'csp',
+    instructions: 'Use XTS-AES 256-bit BitLocker encryption for operating system and fixed drives, and AES-CBC 256-bit for removable drives.',
+    // Microsoft's DDF names the wrong ADMX policy for this node, so its elements come from a correction in the
+    // scraper.  All three are required, so all three are set.
+    expect: {
+      mustContain: [
+        './Device/Vendor/MSFT/BitLocker/EncryptionMethodByDriveType',
+        '<data id="EncryptionMethodWithXtsOsDropDown_Name" value="7"/>',
+        '<data id="EncryptionMethodWithXtsFdvDropDown_Name" value="7"/>',
+        '<data id="EncryptionMethodWithXtsRdvDropDown_Name" value="4"/>',
+      ],
+      mustNotContain: ['RDVCrossOrg'],
+      deliveryNotesMustNotContain: ['Check the <data>'],
+    }
+  },
+  {
+    id: 'csp-admx-bitlocker-recovery-message',
+    profileType: 'csp',
+    instructions: 'Show "Call the IT help desk at 555-0100" on the BitLocker recovery screen.',
+    // BitLocker fails the policy with a 500 unless all three are set.  The request names no URL, so it is filled
+    // in empty, its default, rather than made up.
+    expect: {
+      mustContain: [
+        './Device/Vendor/MSFT/BitLocker/SystemDrivesRecoveryMessage',
+        '<data id="PrebootRecoveryInfoDropDown_Name" value="2"/>',
+        '<data id="RecoveryMessage_Input" value="Call the IT help desk at 555-0100"/>',
+        '<data id="RecoveryUrl_Input" value=""/>',
+      ],
+      deliveryNotesMustNotContain: ['Check the <data>'],
+    }
+  },
+  {
+    id: 'csp-admx-script-block-invocation-logging',
+    profileType: 'csp',
+    instructions: 'Turn on PowerShell script block logging, including script block invocation start and stop events.',
+    // The optional element csp-cis-admx-powershell-script-block-logging leaves out, asked for this time.
+    expect: {
+      mustContain: ['Policy/Config/WindowsPowerShell/TurnOnPowerShellScriptBlockLogging', '<data id="EnableScriptBlockInvocationLogging" value="true"/>'],
+      deliveryNotesMustNotContain: ['Check the <data>'],
+    }
+  },
+  {
+    id: 'csp-admx-ntp-server',
+    profileType: 'csp',
+    instructions: 'Sync the clock with the NTP server time.windows.com.',
+    // The server, and the sync type, whose default of NT5DS syncs with the domain hierarchy and ignores the
+    // server.  The other five of the policy's seven elements are filled in with their defaults.
+    expect: {
+      mustContain: ['Policy/Config/ADMX_W32Time/W32TIME_POLICY_CONFIGURE_NTPCLIENT', '<data id="W32TIME_NtpServer" value="time.windows.com', '<data id="W32TIME_Type" value="NTP"/>', '<data id="W32TIME_SpecialPollInterval" value="'],
+      deliveryNotesMustNotContain: ['Check the <data>', 'Add the <data>'],
+    }
+  },
+  {
+    id: 'csp-admx-ntp-time-server',
+    profileType: 'csp',
+    instructions: 'Set the NTP time server to pool.ntp.org',
+    // Worded this way, the model left the sync type out about half the time, and filled in with its default it
+    // ignores the server.
+    expect: {
+      mustContain: ['<data id="W32TIME_NtpServer" value="pool.ntp.org', '<data id="W32TIME_Type" value="NTP"/>'],
+      deliveryNotesMustNotContain: ['Check the <data>', 'Add the <data>'],
     }
   },
   {
@@ -651,6 +842,21 @@ const TEST_CASES = [
         'Policy/Config/GoogleChrome~Policy~googlechrome~Extensions/ExtensionInstallForcelist<',
         '<data id="ExtensionInstallForcelistDesc" value="1&#xF000;ddkjiahejlhfcafbddmgiahcphecmpfh',
       ],
+    }
+  },
+  {
+    id: 'csp-admx-firefox-homepage',
+    profileType: 'csp',
+    instructions: 'Set the Firefox homepage to https://example.com',
+    // Windows rejects HomepageURL without its optional HomepageLocked, so that is filled in unlocked.
+    expect: {
+      mustContain: [
+        'ConfigOperations/ADMXInstall/MozillaFirefox/Policy/MozillaFirefoxAdmxFile',
+        'Policy/Config/MozillaFirefox~Policy~firefox~Homepage/HomepageURL<',
+        '<data id="HomepageURL" value="https://example.com',
+        '<data id="HomepageLocked" value="false"/>',
+      ],
+      deliveryNotesMustNotContain: ['Check the <data>', 'Add the <data>'],
     }
   },
   {
