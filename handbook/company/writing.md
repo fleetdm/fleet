@@ -4,12 +4,6 @@ This page outlines how to write for Fleet, including how to contribute to Fleet'
 
 Writing using the principles on this page ensures that content on fleetdm.com, the docs, and the handbook looks consistent.
 
-## Content production principles
-
-1. 🍿 **Entertaining, brave**
-2. ⚡ **Zag, different**
-3. 👞 **Fair, helpful**
-
 ## If you read nothing else
 
 - "Read what you write. Shorten it. Repeat." —[Fleet values | Empathy](https://fleetdm.com/handbook/company#empathy)
@@ -17,6 +11,12 @@ Writing using the principles on this page ensures that content on fleetdm.com, t
 - "Always list the most important thing first. (When you write something like a list of bullets, or sentences on a page.)" —[@sytses](https://gitlab.com/sytses) (paraphrased)
 - "Remove outdated content so your writing is trustworthy, and write simply so it is outsider friendly." —[Fleet values | Openness](https://fleetdm.com/handbook/company#openness)
 - "You can always go back and find it in the revision history if it really matters." —[@sytses](https://gitlab.com/sytses) (paraphrased)
+
+## Content production principles
+
+1. 🍿 **Entertaining, brave**
+2. ⚡ **Zag, different**
+3. 👞 **Fair, helpful**
 
 
 ## Contributing to the handbook
