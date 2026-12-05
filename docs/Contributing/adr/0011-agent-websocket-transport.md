@@ -117,7 +117,7 @@ Because live queries, policies, labels, and host vitals (e.g. software) ingestio
 | 1 (POC) | `distributed/read` | every 10s | "there is work for you" (live queries, policies, labels, or host vitals) |
 | 2 | `orbit/config` | every 30s | "your orbit config changed" |
 | 3 | `osquery/config` | every 60s | "your osquery config changed" |
-| 4 | `desktop` | every 5m | "there is something to show the user" |
+| 4 | `desktop` | ping every 10s, summary every 5m | "the Fleet Desktop summary changed" |
 
 ### Orbit config nudges (Phase 2)
 
@@ -140,6 +140,20 @@ Enabled with the server setting `websocket.osquery_config_enabled` (requires `we
 - Changes are detected by a datastore decorator covering the writes that invalidate config ETags: agent options (global, fleet), scheduled reports, 2017 packs, label deletion, plus hosts changing fleet. Reports and agent options are compared before and after the write, so GitOps runs that change nothing nudge nobody. Label membership changes are not nudged: they only affect hosts with label-scoped reports, run continuously at scale, and are picked up by the fallback poll.
 - Scoped nudges are delayed by the Redis config ETag write fence (3 minutes), which outlasts the in-memory caches the config is built from (the cached app config, fleet agent options and packs, plus the pack config cache built from them); nudged earlier, every host would do a full config build that can't be stored as an ETag. They are spread over `websocket.orbit_config_spread`. Hosts moved between fleets are nudged after a minute, the TTL of their cached packs.
 - A fallback poll that finds the config changed is reported in the `X-Fleet-Osquery-Config-Fallback-Change` header of the next fetch (counted by the `fleet.agentws.osquery_config.fallback_changes` metric).
+
+### Fleet Desktop nudges (Phase 4)
+
+Enabled with the server setting `websocket.desktop_enabled` (requires `websocket.transport_enabled`). The orbit config's `websocket_transport` directive then carries `desktop_poll_interval` (`websocket.desktop_poll_interval`, default 10 minutes, minimum 5 minutes: never more often than Fleet Desktop's own 5-minute summary poll, so connecting never adds load). There's no onboarding window: Fleet Desktop doesn't depend on osquery enrollment.
+
+Before this phase Fleet Desktop pinged the server (`HEAD /api/fleet/device/ping`, unauthenticated, no database work) every 10 seconds to drive its offline indicator, and fetched its summary (`GET /api/fleet/device/{token}/desktop`) every 5 minutes. The ping was most of its traffic.
+
+- **orbit → Fleet Desktop.** Orbit holds the WebSocket, and Fleet Desktop runs as the logged-in user, so orbit relays what it learns through `desktop_state.json`, next to the device token file in orbit's root directory. It's written atomically (temp file + rename), readable by every user and writable only by root (SYSTEM on Windows), and holds no secrets: `v` (format version, 1), `connected` (orbit's WebSocket state), `generation` (changes on every `desktop` nudge; seeded from the clock so a restarted orbit doesn't repeat a value, and compared for inequality), `summary_poll_interval` (seconds) and `updated_at`. Orbit rewrites it every minute, on (dis)connect and on each nudge, and removes it when the directive is off or orbit stops.
+- **Fleet Desktop** reads the file on its existing 10-second timer (through `os.Root`, which opens with `FILE_SHARE_DELETE` on Windows so orbit can rename over it). A missing, unparsable, other-version, or stale file (`updated_at` more than 3 minutes off, which also covers an orbit that crashed or hung) means Fleet Desktop doesn't rely on orbit.
+  - While the file says connected, Fleet Desktop doesn't ping, and fetches its summary when `generation` changes, on a menu click, while the offline indicator shows, or every `summary_poll_interval` randomized by ±50% (but never under 5 minutes). While a macOS MDM migration is pending it keeps the 5-minute summary interval: each fetch also re-shows the migration dialog when due and detects a completed migration.
+  - Otherwise it pings every minute and shows the offline indicator after 5 failed pings in a row (about 5 minutes), pinging every 10 seconds while the indicator shows so it clears quickly. It fetches its summary every 5 minutes. This applies to every Fleet Desktop, whatever the server settings.
+  - A socket or named pipe was rejected (a root listener every local user can reach, per-OS ACLs, and edge-triggered: a nudge sent while Fleet Desktop restarts would be lost), and so was watching the file for changes (per-OS behavior for no server saving): the 10-second read costs nothing.
+- **Per-host changes:** a policy result that changes whether the host fails the policy (fail ↔ pass, fail ↔ didn't run, or a failing result going out of scope) nudges the host, from the MySQL datastore once policy results are recorded. The signal comes from the stored results that recording already reads, so it adds no query. The nudge is delayed 1 second, since the summary reads the read replica.
+- **Not nudged, picked up by the fallback poll:** settings shown by Fleet Desktop (organization info, macOS MDM migration settings, the alternative browser host, BitLocker PIN settings), hosts changing fleet, self-service software changes, policy create, edit, delete or hide, and MDM, DEP and disk state ingested from osquery or ABM. None of these drive the tray's failing policies count except policy deletion and fleet changes, and both are rare admin actions; the rest only take effect later (e.g. a migration prompt appears up to a fallback interval after an admin turns migration on). There are no fleet-wide or global desktop nudges.
 
 ### Keepalive and agent liveness
 

@@ -1379,6 +1379,9 @@ func TestValidateWebSocketConfig(t *testing.T) {
 
 		OsqueryConfigEnabled:      true,
 		OsqueryConfigPollInterval: 10 * time.Minute,
+
+		DesktopEnabled:      true,
+		DesktopPollInterval: 10 * time.Minute,
 	}
 
 	t.Run("valid", func(t *testing.T) {
@@ -1410,6 +1413,12 @@ func TestValidateWebSocketConfig(t *testing.T) {
 			c.OrbitConfigEnabled = false
 			c.OrbitConfigSpread = -time.Second
 		}},
+		{"desktop_enabled without transport", func(c *WebSocketConfig) {
+			c.TransportEnabled = false
+			c.OrbitConfigEnabled = false
+			c.OsqueryConfigEnabled = false
+		}},
+		{"desktop_poll_interval below 5m", func(c *WebSocketConfig) { c.DesktopPollInterval = 4 * time.Minute }},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			cfg := valid
