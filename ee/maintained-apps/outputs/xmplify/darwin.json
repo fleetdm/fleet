@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "1.11.11",
+      "version": "1.11.12",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'au.com.moso.Xmplify';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'au.com.moso.Xmplify' AND version_compare(bundle_short_version, '1.11.11') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'au.com.moso.Xmplify' AND version_compare(bundle_short_version, '1.11.12') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'au.com.moso.Xmplify' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://xmplifyapp.com/releases/Xmplify-1.11.11.dmg",
+      "installer_url": "https://xmplifyapp.com/releases/Xmplify-1.11.12.dmg",
       "install_script_ref": "8100f20e",
       "uninstall_script_ref": "df3969b9",
-      "sha256": "ed2bbb1f77bf83fd64f209ad487495cb03c05d7f61512e40e2e6b98dc93910ee",
+      "sha256": "eab7ffdf4b7841a93b451c70c27b6963573cb64d38fcd31a1316ba4db0893b82",
       "default_categories": [
         "Productivity"
       ]
