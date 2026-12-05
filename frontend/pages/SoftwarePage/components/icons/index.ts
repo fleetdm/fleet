@@ -714,6 +714,7 @@ import Naps2 from "./png/Naps2.png";
 import NdiTools from "./png/NdiTools.png";
 import Neofinder from "./png/Neofinder.png";
 import NessusAgent from "./png/NessusAgent.png";
+import NetBird from "./png/NetBird.png";
 import Netiquette from "./png/Netiquette.png";
 import Netnewswire from "./png/Netnewswire.png";
 import Netron from "./png/Netron.png";
@@ -1928,6 +1929,7 @@ export const SOFTWARE_NAME_TO_ICON_MAP = {
   "ndi tools": NdiTools,
   neofinder: Neofinder,
   "nessus agent": NessusAgent,
+  netbird: NetBird,
   netiquette: Netiquette,
   netnewswire: Netnewswire,
   netron: Netron,
