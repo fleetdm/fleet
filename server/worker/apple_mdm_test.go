@@ -957,6 +957,175 @@ func TestAppleMDM(t *testing.T) {
 		require.Len(t, jobs, 0)
 	})
 
+	t.Run("automatic release does not wait for a command removed from the queue", func(t *testing.T) {
+		mysqltest.SetTestABMAssets(t, ds, testOrgName)
+		defer mysqltest.TruncateTables(t, ds)
+
+		h := createEnrolledHost(t, 1, nil, true, "darwin")
+
+		mdmWorker := &AppleMDM{
+			Datastore: ds,
+			Log:       slogLog,
+			Commander: apple_mdm.NewMDMAppleCommander(mdmStorage, mockPusher{}),
+		}
+		w := NewWorker(ds, slogLog)
+		w.Register(mdmWorker)
+
+		err := QueueAppleMDMJob(ctx, ds, slogLog, AppleMDMPostDEPEnrollmentTask, h.UUID, "darwin", nil, "", true, false)
+		require.NoError(t, err)
+
+		err = w.ProcessJobs(ctx)
+		require.NoError(t, err)
+		time.Sleep(time.Second)
+
+		require.ElementsMatch(t, []string{"InstallEnterpriseApplication"}, getEnqueuedCommandTypes(t))
+
+		jobs, err := ds.GetQueuedJobs(ctx, 1, time.Now().UTC().Add(time.Minute))
+		require.NoError(t, err)
+		require.Len(t, jobs, 1)
+		releaseJob := jobs[0]
+		require.Contains(t, string(*releaseJob.Args), AppleMDMPostDEPReleaseDeviceTask)
+
+		// remove the unanswered command from the host's queue, as the profiles
+		// reconciler does when a pending profile install no longer applies
+		var cmdUUID string
+		mysqltest.ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+			return sqlx.GetContext(ctx, q, &cmdUUID, `SELECT command_uuid FROM nano_enrollment_queue WHERE id = ?`, h.UUID)
+		})
+		err = mdmStorage.BulkDeleteHostUserCommandsWithoutResults(ctx, map[string][]string{cmdUUID: {h.UUID}})
+		require.NoError(t, err)
+
+		releaseJob.NotBefore = time.Now().UTC().Add(-time.Minute)
+		_, err = ds.UpdateJob(ctx, releaseJob.ID, releaseJob)
+		require.NoError(t, err)
+
+		// the device is released on this attempt instead of waiting for the
+		// maximum wait time
+		err = w.ProcessJobs(ctx)
+		require.NoError(t, err)
+
+		require.ElementsMatch(t, []string{"InstallEnterpriseApplication", "DeviceConfigured"}, getEnqueuedCommandTypes(t))
+
+		jobs, err = ds.GetQueuedJobs(ctx, 1, time.Now().UTC().Add(time.Minute))
+		require.NoError(t, err)
+		require.Empty(t, jobs)
+	})
+
+	t.Run("automatic release waits for an install not yet activated", func(t *testing.T) {
+		mysqltest.SetTestABMAssets(t, ds, testOrgName)
+		defer mysqltest.TruncateTables(t, ds)
+
+		tm, err := ds.NewTeam(ctx, &fleet.Team{Name: "release-wait"})
+		require.NoError(t, err)
+		hWaiting := createEnrolledHost(t, 1, &tm.ID, true, "darwin")
+		hReleased := createEnrolledHost(t, 2, nil, true, "darwin")
+
+		mdmWorker := &AppleMDM{
+			Datastore: ds,
+			Log:       slogLog,
+			Commander: apple_mdm.NewMDMAppleCommander(mdmStorage, mockPusher{}),
+		}
+		w := NewWorker(ds, slogLog)
+		w.Register(mdmWorker)
+
+		// an install queued behind another activity has no MDM command yet; the other
+		// host awaits a command that is neither queued nor upcoming
+		waitingExecID, releasedExecID := uuid.NewString(), uuid.NewString()
+		mysqltest.ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+			_, err := q.ExecContext(ctx, `INSERT INTO upcoming_activities (host_id, activity_type, execution_id, payload)
+				VALUES (?, 'vpp_app_install', ?, '{}')`, hWaiting.ID, waitingExecID)
+			return err
+		})
+		require.NoError(t, QueueAppleMDMJob(ctx, ds, slogLog, AppleMDMPostDEPReleaseDeviceTask, hWaiting.UUID, "darwin", &tm.ID, "", false, true, waitingExecID))
+		require.NoError(t, QueueAppleMDMJob(ctx, ds, slogLog, AppleMDMPostDEPReleaseDeviceTask, hReleased.UUID, "darwin", nil, "", false, true, releasedExecID))
+
+		runReleaseJobs := func() []*fleet.Job {
+			jobs, err := ds.GetQueuedJobs(ctx, 10, time.Now().UTC().Add(time.Minute))
+			require.NoError(t, err)
+			for _, job := range jobs {
+				job.NotBefore = time.Now().UTC().Add(-time.Minute)
+				_, err = ds.UpdateJob(ctx, job.ID, job)
+				require.NoError(t, err)
+			}
+			require.NoError(t, w.ProcessJobs(ctx))
+			jobs, err = ds.GetQueuedJobs(ctx, 10, time.Now().UTC().Add(time.Minute))
+			require.NoError(t, err)
+			return jobs
+		}
+		hostCommandTypes := func(h *fleet.Host) []string {
+			var types []string
+			mysqltest.ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+				return sqlx.SelectContext(ctx, q, &types, `SELECT nc.request_type FROM nano_enrollment_queue neq
+					JOIN nano_commands nc ON nc.command_uuid = neq.command_uuid WHERE neq.id = ?`, h.UUID)
+			})
+			return types
+		}
+
+		jobs := runReleaseJobs()
+		require.Empty(t, hostCommandTypes(hWaiting))
+		require.Equal(t, []string{"DeviceConfigured"}, hostCommandTypes(hReleased))
+		require.Len(t, jobs, 1)
+		require.Contains(t, string(*jobs[0].Args), hWaiting.UUID)
+
+		// once it's no longer upcoming and has no MDM command, it no longer holds the release
+		mysqltest.ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+			_, err := q.ExecContext(ctx, `DELETE FROM upcoming_activities WHERE execution_id = ?`, waitingExecID)
+			return err
+		})
+		jobs = runReleaseJobs()
+		require.Empty(t, jobs)
+		require.Equal(t, []string{"DeviceConfigured"}, hostCommandTypes(hWaiting))
+		require.Equal(t, []string{"DeviceConfigured"}, hostCommandTypes(hReleased))
+	})
+
+	t.Run("automatic release waits for an install activated while it is checked", func(t *testing.T) {
+		mysqltest.SetTestABMAssets(t, ds, testOrgName)
+		defer mysqltest.TruncateTables(t, ds)
+
+		h := createEnrolledHost(t, 1, nil, true, "darwin")
+		execID := uuid.NewString()
+		mysqltest.ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+			_, err := q.ExecContext(ctx, `INSERT INTO upcoming_activities (host_id, activity_type, execution_id, payload)
+				VALUES (?, 'vpp_app_install', ?, '{}')`, h.ID, execID)
+			return err
+		})
+
+		// the install activates after its results were read but before its upcoming activity is
+		activatingDS := &activateOnMetaDatastore{Datastore: ds, activate: func() {
+			mysqltest.ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+				if _, err := q.ExecContext(ctx, `UPDATE upcoming_activities SET activated_at = NOW() WHERE execution_id = ?`, execID); err != nil {
+					return err
+				}
+				if _, err := q.ExecContext(ctx, `INSERT INTO nano_commands (command_uuid, request_type, command) VALUES (?, 'InstallApplication', '<?xml')`, execID); err != nil {
+					return err
+				}
+				_, err := q.ExecContext(ctx, `INSERT INTO nano_enrollment_queue (id, command_uuid, active) VALUES (?, ?, 1)`, h.UUID, execID)
+				return err
+			})
+		}}
+		w := NewWorker(ds, slogLog)
+		w.Register(&AppleMDM{
+			Datastore: activatingDS,
+			Log:       slogLog,
+			Commander: apple_mdm.NewMDMAppleCommander(mdmStorage, mockPusher{}),
+		})
+
+		require.NoError(t, QueueAppleMDMJob(ctx, ds, slogLog, AppleMDMPostDEPReleaseDeviceTask, h.UUID, "darwin", nil, "", false, true, execID))
+		jobs, err := ds.GetQueuedJobs(ctx, 1, time.Now().UTC().Add(time.Minute))
+		require.NoError(t, err)
+		require.Len(t, jobs, 1)
+		jobs[0].NotBefore = time.Now().UTC().Add(-time.Minute)
+		_, err = ds.UpdateJob(ctx, jobs[0].ID, jobs[0])
+		require.NoError(t, err)
+		require.NoError(t, w.ProcessJobs(ctx))
+
+		require.True(t, activatingDS.activated)
+		require.NotContains(t, getEnqueuedCommandTypes(t), "DeviceConfigured")
+		jobs, err = ds.GetQueuedJobs(ctx, 1, time.Now().UTC().Add(time.Minute))
+		require.NoError(t, err)
+		require.Len(t, jobs, 1)
+	})
+
 	t.Run("installs enqueued VPP apps", func(t *testing.T) {
 		mysqltest.SetTestABMAssets(t, ds, testOrgName)
 		test.CreateInsertGlobalVPPToken(t, ds)
@@ -1953,7 +2122,7 @@ func createEnrolledAppleHost(t *testing.T, ds *mysql.Datastore, i int, teamID *u
 
 		encTok := uuid.NewString()
 		abmToken, err := ds.InsertABMToken(ctx, &fleet.ABMToken{
-			OrganizationName: "unused",
+			OrganizationName: fmt.Sprintf("unused-%d", i),
 			EncryptedToken:   []byte(encTok),
 			RenewAt:          time.Now().Add(30 * 24 * time.Hour), // 30 days from now
 		})
@@ -2380,4 +2549,20 @@ func TestAppleMDMBootstrapPackageDuringMigration(t *testing.T) {
 		require.NoError(t, err)
 		require.Equal(t, "custom-team-bootstrap", setup.BootstrapPackageName)
 	})
+}
+
+// activateOnMetaDatastore runs activate the first time the release job looks up an upcoming
+// activity, to simulate an install activating between the job's reads.
+type activateOnMetaDatastore struct {
+	*mysql.Datastore
+	activate  func()
+	activated bool
+}
+
+func (d *activateOnMetaDatastore) GetHostUpcomingActivityMeta(ctx context.Context, hostID uint, executionID string) (*fleet.UpcomingActivityMeta, error) {
+	if !d.activated {
+		d.activated = true
+		d.activate()
+	}
+	return d.Datastore.GetHostUpcomingActivityMeta(ctx, hostID, executionID)
 }

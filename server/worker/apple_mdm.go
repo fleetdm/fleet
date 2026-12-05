@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/fleetdm/fleet/v4/pkg/fleetdbase"
+	"github.com/fleetdm/fleet/v4/server/contexts/ctxdb"
 	"github.com/fleetdm/fleet/v4/server/contexts/ctxerr"
 	"github.com/fleetdm/fleet/v4/server/contexts/license"
 	"github.com/fleetdm/fleet/v4/server/fleet"
@@ -510,17 +511,58 @@ func (a *AppleMDM) runPostDEPReleaseDevice(ctx context.Context, args appleMDMArg
 	// used to cross reference against the setup experience statuses below
 	notNowCmdUUIDs := make(map[string]any)
 
+	// primary, so replica lag can't make a just-queued command look removed or
+	// hide a profile queued to replace one
+	primaryCtx := ctxdb.RequirePrimary(ctx, true)
+	var hostID *uint
 	for _, cmdUUID := range args.EnrollmentCommands {
 		if cmdUUID == "" {
 			continue
 		}
 
-		res, err := a.Datastore.GetMDMAppleCommandResults(ctx, cmdUUID, args.HostUUID)
+		res, err := a.Datastore.GetMDMAppleCommandResults(primaryCtx, cmdUUID, args.HostUUID)
 		if err != nil {
 			return ctxerr.Wrap(ctx, err, "failed to get MDM command results")
 		}
 
-		var completed bool
+		// A queued command always returns a row ("Pending" until answered). No
+		// rows means it was removed from the queue unanswered (e.g. the profiles
+		// reconciler dropped the install of a profile that no longer applies),
+		// so the device will never answer it and it must not hold the release.
+		// The exception is an install still waiting in the host's upcoming
+		// activities: it has no MDM command until it's activated.
+		completed := len(res) == 0
+		if completed {
+			if hostID == nil {
+				h, err := a.Datastore.HostLiteByIdentifier(primaryCtx, args.HostUUID)
+				if err != nil {
+					return ctxerr.Wrap(ctx, err, "get host to check upcoming activities")
+				}
+				hostID = &h.ID
+			}
+			meta, err := a.Datastore.GetHostUpcomingActivityMeta(primaryCtx, *hostID, cmdUUID)
+			switch {
+			case err == nil && meta.ActivatedAt == nil:
+				completed = false
+			case err != nil && !fleet.IsNotFound(err):
+				return ctxerr.Wrap(ctx, err, "get upcoming activity for MDM command")
+			default:
+				// it may have been activated (and even answered) since the results were
+				// read, so decide from results read after the upcoming activity
+				res, err = a.Datastore.GetMDMAppleCommandResults(primaryCtx, cmdUUID, args.HostUUID)
+				if err != nil {
+					return ctxerr.Wrap(ctx, err, "failed to get MDM command results")
+				}
+				completed = len(res) == 0
+			}
+		}
+		if completed {
+			a.Log.DebugContext(
+				ctx,
+				fmt.Sprintf("command %s is no longer queued for the host", cmdUUID),
+				"task", "runPostDEPReleaseDevice",
+			)
+		}
 		for _, r := range res {
 			if r.Status == fleet.MDMAppleStatusNotNow {
 				notNowCmdUUIDs[cmdUUID] = ""
@@ -551,7 +593,7 @@ func (a *AppleMDM) runPostDEPReleaseDevice(ctx context.Context, args appleMDMArg
 	}
 
 	// all DEP-enrollment commands are done, check the host's profiles
-	profs, err := a.Datastore.GetHostMDMAppleProfiles(ctx, args.HostUUID)
+	profs, err := a.Datastore.GetHostMDMAppleProfiles(primaryCtx, args.HostUUID)
 	if err != nil {
 		return ctxerr.Wrap(ctx, err, "failed to get host MDM profiles")
 	}
@@ -586,7 +628,7 @@ func (a *AppleMDM) runPostDEPReleaseDevice(ctx context.Context, args appleMDMArg
 		)
 	}
 
-	profilesMissingInstallation, _, err := apple_mdm.PendingProfilesForHost(ctx, a.Datastore, args.HostUUID) // Get profiles that are missing to be installed on this host
+	profilesMissingInstallation, _, err := apple_mdm.PendingProfilesForHost(primaryCtx, a.Datastore, args.HostUUID) // Get profiles that are missing to be installed on this host
 	if err != nil {
 		return ctxerr.Wrap(ctx, err, "failed to list profiles missing installation")
 	}
@@ -602,7 +644,7 @@ func (a *AppleMDM) runPostDEPReleaseDevice(ctx context.Context, args appleMDMArg
 	}
 
 	if !isMacOS(args.Platform) {
-		setupExperienceStatuses, err := a.Datastore.ListSetupExperienceResultsByHostUUID(ctx, args.HostUUID, ptr.ValOrZero(args.TeamID))
+		setupExperienceStatuses, err := a.Datastore.ListSetupExperienceResultsByHostUUID(primaryCtx, args.HostUUID, ptr.ValOrZero(args.TeamID))
 		if err != nil {
 			return ctxerr.Wrap(ctx, err, "retrieving setup experience status results for host pending DEP release")
 		}
