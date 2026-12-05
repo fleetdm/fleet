@@ -16,8 +16,11 @@ import (
 )
 
 const (
-	registrationPath = "/api/v1/google-conditional-access"
-	signInPath       = registrationPath + "/sign-in"
+	registrationPath  = "/api/v1/google-conditional-access"
+	connectPath       = registrationPath + "/connect"
+	connectFinishPath = connectPath + "/finish"
+	connectStatusPath = connectPath + "/status"
+	signInPath        = registrationPath + "/sign-in"
 )
 
 const maxRelayResponseBytes = 1 << 20
@@ -70,25 +73,89 @@ func validateRelayURI(uri string, allowHTTP bool) error {
 	return nil
 }
 
-type registerRequest struct {
+// Connection is a pending connection on fleetdm.com.
+type Connection struct {
+	FleetServerSecret string `json:"fleetServerSecret"`
+	Nonce             string `json:"nonce"`
+}
+
+// ConnectionState is what fleetdm.com has for a secret.
+type ConnectionState string
+
+const (
+	ConnectionPending   ConnectionState = "pending"
+	ConnectionConnected ConnectionState = "connected"
+)
+
+// The error codes fleetdm.com answers the connection routes with.
+const (
+	RelayErrorInvalidRequest    = "invalid_request"
+	RelayErrorUnknownConnection = "unknown_connection"
+	RelayErrorAlreadyConnected  = "already_connected"
+	RelayErrorProofInvalid      = "proof_invalid"
+	RelayErrorProofRefused      = "proof_refused"
+	RelayErrorGoogleUnavailable = "google_unavailable"
+)
+
+type startConnectionRequest struct {
 	CustomerID string `json:"googleCustomerId"`
 }
 
-// Registration holds the per-server secret.
-type Registration struct {
-	FleetServerSecret string `json:"fleetServerSecret"`
-}
-
-func (r *relay) Register(ctx context.Context, serverURL, customerID string) (*Registration, error) {
-	var resp Registration
+func (r *relay) StartConnection(ctx context.Context, serverURL, customerID string) (*Connection, error) {
+	var resp Connection
 	// Errors carry only fleetdm.com's answer: the caller names the operation.
-	if err := r.send(ctx, http.MethodPost, serverURL, registerRequest{CustomerID: customerID}, &resp); err != nil {
+	if err := r.send(ctx, http.MethodPost, connectPath, serverURL, "", startConnectionRequest{CustomerID: customerID}, &resp); err != nil {
 		return nil, err
 	}
-	if resp.FleetServerSecret == "" {
-		return nil, errors.New("empty fleetServerSecret in response")
+	if resp.FleetServerSecret == "" || resp.Nonce == "" {
+		return nil, errors.New("missing fleetServerSecret or nonce in response")
 	}
 	return &resp, nil
+}
+
+type finishConnectionRequest struct {
+	CustomerID string `json:"googleCustomerId"`
+	Assertion  string `json:"assertion"`
+}
+
+func (r *relay) FinishConnection(ctx context.Context, serverURL, customerID, secret, assertion string) error {
+	var resp struct {
+		Result string `json:"result"`
+	}
+	if err := r.send(ctx, http.MethodPost, connectFinishPath, serverURL, secret,
+		finishConnectionRequest{CustomerID: customerID, Assertion: assertion}, &resp); err != nil {
+		return err
+	}
+	if resp.Result != string(ConnectionConnected) {
+		return fmt.Errorf("unexpected result %q in response", resp.Result)
+	}
+	return nil
+}
+
+func (r *relay) ConnectionStatus(ctx context.Context, serverURL, secret string) (ConnectionState, error) {
+	var resp struct {
+		Status ConnectionState `json:"status"`
+	}
+	if err := r.send(ctx, http.MethodPost, connectStatusPath, serverURL, secret, nil, &resp); err != nil {
+		if se, ok := errors.AsType[*RelayStatusError](err); ok && se.Code == http.StatusNotFound {
+			err = &relayNotFoundError{RelayStatusError: se}
+		}
+		return "", err
+	}
+	switch resp.Status {
+	case ConnectionPending, ConnectionConnected:
+		return resp.Status, nil
+	}
+	return "", fmt.Errorf("unexpected status %q in response", resp.Status)
+}
+
+// RelayErrorCode returns fleetdm.com's error code, or "" when err isn't an answer that
+// carries one.
+func RelayErrorCode(err error) string {
+	if se, ok := errors.AsType[*RelayStatusError](err); ok {
+		return se.ErrorCode
+	}
+	return ""
 }
 
 type deregisterRequest struct {
@@ -97,7 +164,7 @@ type deregisterRequest struct {
 }
 
 func (r *relay) Deregister(ctx context.Context, serverURL, customerID, secret string) error {
-	err := r.send(ctx, http.MethodDelete, serverURL, deregisterRequest{CustomerID: customerID, Secret: secret}, nil)
+	err := r.send(ctx, http.MethodDelete, registrationPath, serverURL, "", deregisterRequest{CustomerID: customerID, Secret: secret}, nil)
 	if se, ok := errors.AsType[*RelayStatusError](err); ok && se.Code == http.StatusNotFound {
 		err = &relayNotFoundError{RelayStatusError: se}
 	}
@@ -115,19 +182,27 @@ func (r *relay) SignInURL(customerID, hostUUID, token string) (string, error) {
 	return r.uri + signInPath + "?" + q.Encode(), nil
 }
 
-// send decodes a 2xx response into response, which may be nil. Other statuses return a
+// send posts body, unless nil, with secret as the bearer token, unless empty, and decodes
+// a 2xx response into response, which may be nil. Other statuses return a
 // *RelayStatusError.
-func (r *relay) send(ctx context.Context, method, serverURL string, body, response any) error {
+func (r *relay) send(ctx context.Context, method, path, serverURL, secret string, body, response any) error {
 	if r.uriErr != nil {
 		return r.uriErr
 	}
-	b, err := json.Marshal(body)
-	if err != nil {
-		return fmt.Errorf("marshal request: %w", err)
+	var reqBody io.Reader
+	if body != nil {
+		b, err := json.Marshal(body)
+		if err != nil {
+			return fmt.Errorf("marshal request: %w", err)
+		}
+		reqBody = bytes.NewReader(b)
 	}
-	req, err := http.NewRequestWithContext(ctx, method, r.uri+registrationPath, bytes.NewReader(b))
+	req, err := http.NewRequestWithContext(ctx, method, r.uri+path, reqBody)
 	if err != nil {
 		return fmt.Errorf("create request: %w", err)
+	}
+	if secret != "" {
+		req.Header.Set("Authorization", "Bearer "+secret)
 	}
 	// The relay appends paths to the origin.
 	origin := strings.TrimRight(serverURL, "/")
@@ -135,7 +210,9 @@ func (r *relay) send(ctx context.Context, method, serverURL string, body, respon
 		return errors.New("missing origin: server URL is not set")
 	}
 	req.Header.Set("Origin", origin)
-	req.Header.Set("Content-Type", "application/json")
+	if body != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
 
 	resp, err := r.c.Do(req)
 	if err != nil {
@@ -145,7 +222,14 @@ func (r *relay) send(ctx context.Context, method, serverURL string, body, respon
 
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
 		bodyBytes, _ := io.ReadAll(io.LimitReader(resp.Body, str.MaxErrorResponseBytes+1))
-		return &RelayStatusError{Code: resp.StatusCode, RespErr: str.TruncateErrorResponse(strings.TrimSpace(string(bodyBytes)))}
+		var answer struct {
+			Error string `json:"error"`
+		}
+		_ = json.Unmarshal(bodyBytes, &answer)
+		return &RelayStatusError{
+			Code: resp.StatusCode, ErrorCode: answer.Error,
+			RespErr: str.TruncateErrorResponse(strings.TrimSpace(string(bodyBytes))),
+		}
 	}
 	if response == nil {
 		// Drain so the connection can be reused.
@@ -172,10 +256,15 @@ func (r *relay) send(ctx context.Context, method, serverURL string, body, respon
 type RelayStatusError struct {
 	Code    int
 	RespErr string
+	// ErrorCode is the "error" field of a JSON body, one of the RelayError codes.
+	ErrorCode string
 }
 
 func (e *RelayStatusError) Error() string {
-	if e.RespErr == "" {
+	switch {
+	case e.ErrorCode != "":
+		return fmt.Sprintf("%d: %s", e.Code, e.ErrorCode)
+	case e.RespErr == "":
 		return fmt.Sprintf("%d", e.Code)
 	}
 	return fmt.Sprintf("%d: %s", e.Code, e.RespErr)
@@ -185,7 +274,8 @@ func (e *RelayStatusError) StatusCode() int { return e.Code }
 
 func (e *RelayStatusError) Body() string { return e.RespErr }
 
-// relayNotFoundError is a 404 on Deregister: no matching registration.
+// relayNotFoundError is a 404 on Deregister or ConnectionStatus: no matching registration
+// or connection.
 type relayNotFoundError struct {
 	*RelayStatusError
 }
