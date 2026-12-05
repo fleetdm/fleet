@@ -6176,6 +6176,13 @@
       "description": "NetBird is a WireGuard-based overlay network client for connecting devices to a private network."
     },
     {
+      "name": "NetBird",
+      "slug": "netbird-app/windows",
+      "platform": "windows",
+      "unique_identifier": "NetBird",
+      "description": "NetBird is a WireGuard-based overlay network client for connecting devices to a private network."
+    },
+    {
       "name": "Netiquette",
       "slug": "netiquette/darwin",
       "platform": "darwin",
