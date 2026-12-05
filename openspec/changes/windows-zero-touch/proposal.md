@@ -58,7 +58,7 @@ None. `openspec/specs/` has no capabilities for this area.
 ## Impact
 
 - **Server** (`server/service`, `server/datastore/mysql`, `server/fleet`, `ee/server/service`, `server/sso`): a `windows_zero_touch_hosts`
-  table, a `bound_to_system` column on `mdm_windows_enrollments`, new orbit endpoints, a new object in the orbit config, and conditions in
+  table, an `account_sid` column on `mdm_windows_enrollments`, new orbit endpoints, a new object in the orbit config, and conditions in
   the profile reconciler, the upcoming activities queue and the setup experience.
 - **fleetd** (`orbit/pkg/zerotouch`, `orbit/cmd/orbit`, `orbit/pkg/update`, `client`): needs a fleetd release. It does nothing on a device
   that wasn't installed with the provisioning files.

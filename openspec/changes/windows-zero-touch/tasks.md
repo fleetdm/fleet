@@ -19,13 +19,13 @@ Each group is one pull request off `main`, unless it says otherwise. "Draft PR" 
 
 ## 3. Contract and SYSTEM binding
 
-- [ ] 3.1 Add the wire format: the enroll flag, the `windows_zero_touch` orbit config object, the bound and completed requests, the
-  `scripts` list in the setup status, and the `client` methods
-- [ ] 3.2 Migration: `mdm_windows_enrollments.bound_to_system`
-- [ ] 3.3 Server: record the bound report, stop reading the login status as a person for these enrollments, and hold user-scoped profiles
-  with their own detail
-- [ ] 3.4 Decide who may report the binding. The draft PR accepts only zero-touch hosts, and that check needs group 4's table. Either add
-  the endpoint in group 4 or accept the report from any Windows host, which only affects that host's own profiles
+- [ ] 3.1 Add the wire format: the enroll flag, the `windows_zero_touch` orbit config object, the enrollment account and completed
+  requests, the `scripts` list in the setup status, and the `client` methods
+- [ ] 3.2 Migration: `mdm_windows_enrollments.account_sid`
+- [ ] 3.3 Server: record the reported account, stop reading the login status as a person for enrollments on SYSTEM, and hold
+  user-scoped profiles with their own detail
+- [ ] 3.4 Accept the report only from a Windows host that owns its hardware UUID's enrollment, and never for an Entra ID enrollment. 4.15
+  limits it further
 - [ ] 3.5 fleetd: `BindFleetMDMEnrollmentToSystem`, with no caller yet
 - [ ] 3.6 Datastore and service tests, with existing user-scope tests unchanged
 
@@ -49,6 +49,8 @@ Each group is one pull request off `main`, unless it says otherwise. "Draft PR" 
 - [ ] 4.13 Changes entry for the story
 - [ ] 4.14 Device profiles in the setup status (D10): queue missing ones, leave out held user-scoped ones, stop after the time limit, and
   skip hosts that aren't enrolled in Windows MDM
+- [ ] 4.15 Accept a report of SYSTEM only from a host with a zero-touch record, so that no other host can use it to keep user-scoped
+  profiles away
 
 ## 5. fleetd
 
