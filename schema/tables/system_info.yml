@@ -32,23 +32,15 @@ columns:
       - linux
   - name: board_vendor
     platforms:
-      - darwin
-      - windows
       - linux
   - name: board_model
     platforms:
-      - darwin
-      - windows
       - linux
   - name: board_version
     platforms:
-      - darwin
-      - windows
       - linux
   - name: board_serial
     platforms:
-      - darwin
-      - windows
       - linux
   - name: local_hostname
     platforms:
