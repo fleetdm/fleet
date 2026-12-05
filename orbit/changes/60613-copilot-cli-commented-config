@@ -1,0 +1,1 @@
+- Fixed `fleetd` (`ai_agent_sessions`) reporting an empty `account_identifier` for GitHub Copilot CLI sessions when `~/.copilot/config.json` starts with or contains JSONC comments (`//` or `/* ... */`).
