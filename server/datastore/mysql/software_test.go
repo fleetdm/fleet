@@ -45,6 +45,7 @@ func TestSoftware(t *testing.T) {
 		{"CheckForDeletedInstalledSoftware", testCheckForDeletedInstalledSoftware},
 		{"LoadVulnerabilities", testSoftwareLoadVulnerabilities},
 		{"ListSoftwareCPEs", testListSoftwareCPEs},
+		{"ListSoftwarePagingTies", testListSoftwarePagingTies},
 		{"NothingChanged", testSoftwareNothingChanged},
 		{"LoadSupportsTonsOfCVEs", testSoftwareLoadSupportsTonsOfCVEs},
 		{"List", testSoftwareList},
@@ -680,6 +681,103 @@ func TestSoftwareOrderKeysCoverListedColumns(t *testing.T) {
 		assert.True(t, allowed || skipped,
 			"%s is returned by the list: add it to softwareAllowedOrderKeys, or to notSelected here if the query doesn't select it",
 			column)
+	}
+}
+
+// TestSelectSoftwareSQLBreaksTies checks that the software list query, which pages
+// with LIMIT/OFFSET, always ends its ordering with the unique id. Without it, rows
+// that tie on the order key (two versions of "Slack" when ordering by name) can
+// come back in a different order for each page, repeating one row and skipping
+// another.
+func TestSelectSoftwareSQLBreaksTies(t *testing.T) {
+	cases := []struct {
+		orderKey string
+		want     string
+	}{
+		{"name", "ORDER BY `name` ASC, `id` ASC"},
+		{"name,version", "ORDER BY `name` ASC, `version` ASC, `id` ASC"},
+		{"id", "ORDER BY `id` ASC LIMIT"},
+	}
+	for _, c := range cases {
+		t.Run(c.orderKey, func(t *testing.T) {
+			opts := fleet.SoftwareListOptions{ListOptions: fleet.ListOptions{OrderKey: c.orderKey, PerPage: 2, Page: 1}}
+			require.False(t, canUseOptimizedListQuery(opts))
+			stmt, _, err := selectSoftwareSQL(opts)
+			require.NoError(t, err)
+			// Both the paginated sub-query and the outer query order the rows.
+			require.Equal(t, 2, strings.Count(stmt, "ORDER BY"), stmt)
+			require.Equal(t, 2, strings.Count(stmt, strings.TrimSuffix(c.want, " LIMIT")), stmt)
+			require.Contains(t, stmt, c.want, stmt)
+		})
+	}
+}
+
+// testListSoftwarePagingTies pages through vulnerable software versions sorted by
+// order keys that have only a few distinct values, and checks that every version
+// shows up exactly once (#54071).
+func testListSoftwarePagingTies(t *testing.T, ds *Datastore) {
+	ctx := t.Context()
+	host := test.NewHost(t, ds, "tie-host", "", "tiehostkey", "tiehostuuid", time.Now())
+
+	const numSoftware, perPage = 300, 20
+	software := make([]fleet.Software, 0, numSoftware)
+	for i := range numSoftware {
+		software = append(software, fleet.Software{Name: fmt.Sprintf("tie-%03d", i), Version: "1.0", Source: "deb_packages"})
+	}
+	_, err := ds.UpdateHostSoftware(ctx, host.ID, software)
+	require.NoError(t, err)
+	require.NoError(t, ds.LoadHostSoftware(ctx, host, false))
+	require.Len(t, host.Software, numSoftware)
+
+	// One CVE per version. Each order key below has only two distinct values,
+	// so most rows tie.
+	published := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	cveMeta := make([]fleet.CVEMeta, 0, numSoftware)
+	for i, sw := range host.Software {
+		cve := fmt.Sprintf("CVE-2026-9%04d", i)
+		_, err := ds.InsertSoftwareVulnerability(ctx, fleet.SoftwareVulnerability{SoftwareID: sw.ID, CVE: cve}, fleet.NVDSource)
+		require.NoError(t, err)
+		cveMeta = append(cveMeta, fleet.CVEMeta{
+			CVE:              cve,
+			CVSSScore:        new(float64(5 + 4*(i%2))),
+			EPSSProbability:  new(0.1 + 0.8*float64(i%2)),
+			CISAKnownExploit: new(i%10 == 0),
+			Published:        new(published.Add(time.Duration(i%2) * time.Hour)),
+		})
+	}
+	require.NoError(t, ds.InsertCVEMeta(ctx, cveMeta))
+	require.NoError(t, ds.SyncHostsSoftware(ctx, time.Now()))
+
+	for _, key := range []string{"cisa_known_exploit", "cvss_score", "epss_probability", "cve_published"} {
+		for dirName, dir := range map[string]fleet.OrderDirection{"asc": fleet.OrderAscending, "desc": fleet.OrderDescending} {
+			t.Run(key+"_"+dirName, func(t *testing.T) {
+				seen := make(map[uint]int, numSoftware)
+				for page := uint(0); page*perPage < numSoftware; page++ {
+					got, _, err := ds.ListSoftware(ctx, fleet.SoftwareListOptions{
+						ListOptions: fleet.ListOptions{
+							OrderKey:       key,
+							OrderDirection: dir,
+							PerPage:        perPage,
+							Page:           page,
+						},
+						VulnerableOnly:   true,
+						IncludeCVEScores: true,
+					})
+					require.NoError(t, err)
+					for _, sw := range got {
+						seen[sw.ID]++
+					}
+				}
+				var repeated int
+				for _, n := range seen {
+					if n > 1 {
+						repeated++
+					}
+				}
+				require.Zero(t, repeated, "versions returned on more than one page")
+				require.Len(t, seen, numSoftware, "versions never returned on any page")
+			})
+		}
 	}
 }
 

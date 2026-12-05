@@ -2902,6 +2902,7 @@ func selectSoftwareSQL(opts fleet.SoftwareListOptions) (string, []interface{}, e
 	if err != nil {
 		return "", nil, err
 	}
+	ds = appendSoftwareIDTieBreaker(ds, opts.ListOptions)
 
 	// CVEs are loaded separately by listSoftwareDB. An outer CVE join would return one row per
 	// (software, CVE) pair, which runs the server out of memory for software with thousands of CVEs.
@@ -2941,8 +2942,25 @@ func selectSoftwareSQL(opts fleet.SoftwareListOptions) (string, []interface{}, e
 	if err != nil {
 		return "", nil, err
 	}
+	ds = appendSoftwareIDTieBreaker(ds, opts.ListOptions)
 
 	return ds.ToSQL()
+}
+
+// appendSoftwareIDTieBreaker adds the software id as the last sort column.
+// Order keys such as name or version are not unique, and the server may return
+// rows that tie in any order, so LIMIT/OFFSET paging could repeat a row on one
+// page and skip another. The optimized query does the same with software_id.
+func appendSoftwareIDTieBreaker(ds *goqu.SelectDataset, opts fleet.ListOptions) *goqu.SelectDataset {
+	if opts.OrderKey == "" {
+		return ds
+	}
+	for key := range strings.SplitSeq(opts.OrderKey, ",") {
+		if strings.TrimSpace(key) == "id" {
+			return ds
+		}
+	}
+	return ds.OrderAppend(goqu.I("id").Asc())
 }
 
 func countSoftwareDB(
