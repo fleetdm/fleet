@@ -4442,7 +4442,8 @@ type Datastore interface {
 	// It returns whether the entry was created or changed, and a ConflictError if another host has deviceID.
 	// A verified deviceID (from an Entra-signed token) replaces unverified claims from other hosts.
 	CreateHostConditionalAccessStatus(ctx context.Context, hostID uint, deviceID string, userPrincipalName string, verified bool) (bool, error)
-	// SetHostConditionalAccessStatus sets the "managed" and "compliant" statuses last set on Entra.
+	// SetHostConditionalAccessStatus sets the "managed" and "compliant" statuses last reported to Entra,
+	// including a report Entra rejected because the user wasn't found.
 	// It does nothing if the host doesn't have a status entry created with CreateHostConditionalAccessStatus yet.
 	SetHostConditionalAccessStatus(ctx context.Context, hostID uint, managed, compliant bool) error
 
