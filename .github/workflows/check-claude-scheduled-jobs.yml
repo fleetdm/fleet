@@ -1,0 +1,92 @@
+name: Check Claude scheduled jobs
+
+# When a PR changes a handbook ritual file or a file a registered job watches, list the Claude scheduled jobs (registered in
+# .github/claude-scheduled-jobs.json) that depend on it so their authors can check whether the
+# job's prompt still matches the handbook. The jobs themselves live in Claude, so this workflow
+# can only point at them; it does not read or change them.
+
+on:
+  pull_request:
+    types: [opened, reopened, synchronize]
+    paths:
+      - "handbook/**/*.rituals.yml"
+      - "handbook/**/README.md"
+      - ".github/claude-scheduled-jobs.json"
+      - ".github/scripts/check-claude-scheduled-jobs.sh"
+      - ".github/workflows/check-claude-scheduled-jobs.yml"
+
+permissions: {}
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  check:
+    permissions:
+      contents: read
+      pull-requests: write
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      PR_NUMBER: ${{ github.event.pull_request.number }}
+      REPO: ${{ github.repository }}
+      IS_FORK: ${{ github.event.pull_request.head.repo.fork }}
+    steps:
+      - name: Checkout base branch (registry and script come from the base, not the PR)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          persist-credentials: false
+
+      - name: Build the report
+        run: |
+          set -euo pipefail
+          # The registry and script are read from the base branch. Until the PR that adds them
+          # merges, they don't exist there, so there is nothing to check yet.
+          if [ ! -f .github/claude-scheduled-jobs.json ] || [ ! -x .github/scripts/check-claude-scheduled-jobs.sh ]; then
+            echo "::notice::Claude scheduled jobs registry or script not on the base branch yet; skipping."
+            echo "skip=true" >> "$GITHUB_ENV"
+            exit 0
+          fi
+          # Changed files that are rituals or that a registered job watches, and their diff,
+          # from the API (no PR code is run). Filenames with unusual characters are skipped so
+          # they cannot inject Markdown (links, mentions) into the comment.
+          gh api --paginate "repos/$REPO/pulls/$PR_NUMBER/files" > files.json
+          jq -r '.jobs[].watches[]' .github/claude-scheduled-jobs.json | sort -u > globs.txt
+          : > changed.txt
+          : > patches.txt
+          while IFS= read -r f; do
+            match=""
+            [[ "$f" =~ ^handbook/.*\.rituals\.yml$ ]] && match="yes"
+            while IFS= read -r glob; do
+              # shellcheck disable=SC2053
+              [[ "$f" == $glob ]] && match="yes"
+            done < globs.txt
+            [ -z "$match" ] && continue
+            echo "$f" >> changed.txt
+            jq -r --arg f "$f" '.[] | select(.filename == $f) | .patch // empty' files.json >> patches.txt
+          done < <(jq -r '.[] | select(.filename | test("^handbook/[A-Za-z0-9._/-]+$")) | .filename' files.json)
+
+          if [ ! -s changed.txt ]; then
+            echo "No ritual or watched handbook files changed; nothing to check."
+            echo "skip=true" >> "$GITHUB_ENV"
+            exit 0
+          fi
+
+          .github/scripts/check-claude-scheduled-jobs.sh \
+            .github/claude-scheduled-jobs.json changed.txt patches.txt > report.md
+          cat report.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Comment on the PR
+        if: env.skip != 'true' && env.IS_FORK != 'true'
+        run: |
+          set -euo pipefail
+          marker='<!-- claude-scheduled-jobs-check -->'
+          existing=$(gh api --paginate "repos/$REPO/issues/$PR_NUMBER/comments" \
+            --jq ".[] | select(.user.login == \"github-actions[bot]\" and (.body | startswith(\"$marker\"))) | .id" | head -1)
+          if [ -n "$existing" ]; then
+            gh api -X PATCH "repos/$REPO/issues/comments/$existing" -F body=@report.md > /dev/null
+          else
+            gh api -X POST "repos/$REPO/issues/$PR_NUMBER/comments" -F body=@report.md > /dev/null
+          fi
