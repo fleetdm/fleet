@@ -41,11 +41,12 @@ module.exports = {
   fn: async function ({fleetServerUrl, fleetLicenseKey}) {
 
     // Validate provided fleetLicenseKey
+    let license;
     try {
-      require('jsonwebtoken').verify(
+      license = require('jsonwebtoken').verify(
         fleetLicenseKey,
         sails.config.custom.licenseKeyGeneratorPublicKey,
-        { algorithm: 'ES256' }
+        { algorithms: ['ES256'], issuer: 'Fleet Device Management Inc.' }
       );
     } catch(err) {
       // If a license could not be verified, log the error name and message
@@ -64,14 +65,19 @@ module.exports = {
 
 
     // Generate a new FleetServerSecret for this Fleet instance.
-    let expiresAtInSeconds = Math.floor((Date.now() + (1000 * 60 * 60 * 24 * 365)) / 1000);
+    // The secret lasts for a year, or until the license expires if that is sooner. Fleet registers again when its secret expires.
     let nowAtInSeconds = Math.floor(Date.now() / 1000);
+    let expiresAtInSeconds = nowAtInSeconds + (60 * 60 * 24 * 365);
+    if(_.isNumber(license.exp)) {
+      expiresAtInSeconds = Math.min(expiresAtInSeconds, license.exp);
+    }
 
     let fleetServerSecret = require('jsonwebtoken').sign(
       {
         iss: 'Fleet VPP proxy',
         exp: expiresAtInSeconds,
         iat: nowAtInSeconds,
+        ...(_.isString(license.sub) && license.sub ? { sub: license.sub } : {}),
       },
       {
         key: sails.config.custom.vppProxyAuthenticationPrivateKey,

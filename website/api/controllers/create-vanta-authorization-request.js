@@ -77,7 +77,7 @@ module.exports = {
 
   fn: async function (inputs) {
     require('assert')(sails.config.custom.sharedSecretForExternalVantaRequests);
-    if(this.req.url === '/api/v1/create-external-vanta-authorization-request' && inputs.sharedSecret !== sails.config.custom.sharedSecretForExternalVantaRequests) {
+    if(this.req.path === '/api/v1/create-external-vanta-authorization-request' && inputs.sharedSecret !== sails.config.custom.sharedSecretForExternalVantaRequests) {
       throw 'missingOrInvalidSharedSecret';
     }
 
@@ -107,14 +107,18 @@ module.exports = {
     }
 
 
+    const EXIT_NAMES_BY_STATUS_CODE = {401: 'invalidToken', 403: 'requestToFleetInstanceForbidden', 404: 'fleetInstanceNotResponding'};
+
     // Check the fleet instance url and API key provided
-    let responseFromFleetInstance = await sails.helpers.http.get(inputs.fleetInstanceUrl+'/api/v1/fleet/me',{},{'Authorization': 'Bearer ' +inputs.fleetApiKey})
+    let responseFromFleetInstance = await sails.helpers.getJsonFromFleetInstance.with({
+      fleetInstanceUrl: inputs.fleetInstanceUrl,
+      path: '/api/v1/fleet/me',
+      fleetApiKey: inputs.fleetApiKey,
+    })
+    .intercept('invalidUrl', 'fleetInstanceNotResponding')
     .intercept('requestFailed', 'fleetInstanceNotResponding')
-    .intercept({raw: {statusCode: 401}}, 'invalidToken')
-    .intercept({raw: {statusCode: 403}}, 'requestToFleetInstanceForbidden')
-    .intercept({raw: {statusCode: 404}}, 'fleetInstanceNotResponding')
-    .intercept((error)=>{
-      return new Error(`When sending a request to a user's (${inputs.emailAddress}) Fleet instance's (${inputs.fleetInstanceUrl}) /me endpoint to verify that a token meets the requirements for a Vanta connection, an error occurred: ${error}`);
+    .intercept('non200Response', (err)=>{
+      return EXIT_NAMES_BY_STATUS_CODE[err.raw] || new Error(`When sending a request to a user's (${inputs.emailAddress}) Fleet instance's (${inputs.fleetInstanceUrl}) /me endpoint to verify that a token meets the requirements for a Vanta connection, the Fleet instance returned a ${err.raw} response.`);
     });
 
     // Throw an error if the response from the Fleet instance's /me API endpoint does not contain a user.
@@ -134,13 +138,15 @@ module.exports = {
     }
 
     // Send a request to the provided Fleet instance's /config endpoint to check their license tier.
-    let configResponse = await sails.helpers.http.get(inputs.fleetInstanceUrl+'/api/v1/fleet/config', {}, {'Authorization': 'Bearer ' +inputs.fleetApiKey})
-    .intercept('requestFailed','fleetInstanceNotResponding')
-    .intercept({raw: {statusCode: 401}}, 'invalidToken')
-    .intercept({raw: {statusCode: 403}}, 'requestToFleetInstanceForbidden')
-    .intercept({raw: {statusCode: 404}}, 'fleetInstanceNotResponding')
-    .intercept((error)=>{
-      return new Error(`When sending a request to a user's (email: ${inputs.emailAddress}) Fleet instance's (${inputs.fleetInstanceUrl}) /config API endpoint for a Vanta connection, an error occurred: ${error}`);
+    let configResponse = await sails.helpers.getJsonFromFleetInstance.with({
+      fleetInstanceUrl: inputs.fleetInstanceUrl,
+      path: '/api/v1/fleet/config',
+      fleetApiKey: inputs.fleetApiKey,
+    })
+    .intercept('invalidUrl', 'fleetInstanceNotResponding')
+    .intercept('requestFailed', 'fleetInstanceNotResponding')
+    .intercept('non200Response', (err)=>{
+      return EXIT_NAMES_BY_STATUS_CODE[err.raw] || new Error(`When sending a request to a user's (email: ${inputs.emailAddress}) Fleet instance's (${inputs.fleetInstanceUrl}) /config API endpoint for a Vanta connection, the Fleet instance returned a ${err.raw} response.`);
     });
 
 

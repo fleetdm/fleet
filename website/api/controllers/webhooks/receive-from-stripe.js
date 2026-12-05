@@ -38,6 +38,7 @@ module.exports = {
     success: { description: 'A Stripe event has successfully been received' },
     missingStripeHeader: { description: 'The webhook received a request with no stripe-signature header', responseType: 'unauthorized'},
     invalidWebhookSecret: {description: 'This webhook request could not be verified.', responseType: 'unauthorized'},
+    eventNotFound: {description: 'No Stripe event exists with the provided ID.', responseType: 'notFound'},
   },
 
 
@@ -53,9 +54,27 @@ module.exports = {
       throw new Error('No Stripe webhook secret configured!  (Please set `sails.config.custom.stripeSubscriptionWebhookSecret`.)');
     }
 
-    if (sails.config.custom.stripeSubscriptionWebhookSecret !== webhookSecret) {
+    let crypto = require('crypto');
+    if (!crypto.timingSafeEqual(
+      crypto.createHash('sha256').update(sails.config.custom.stripeSubscriptionWebhookSecret).digest(),
+      crypto.createHash('sha256').update(webhookSecret).digest()
+    )) {
       throw 'invalidWebhookSecret';
     }
+
+    // Use Stripe's copy of this event as the source of truth, rather than the request body.
+    let stripeEvent = await stripe.events.retrieve(id)
+    .catch((err)=>{
+      if(err.statusCode === 404) {
+        return undefined;
+      }
+      throw err;
+    });
+    if(!stripeEvent) {
+      throw 'eventNotFound';
+    }
+    type = stripeEvent.type;
+    data = stripeEvent.data;
 
     let stripeEventData = data.object;
 
@@ -103,6 +122,9 @@ module.exports = {
     let userForThisSubscription = await User.findOne({stripeCustomerId: stripeEventData.customer});
     if(!userForThisSubscription){
       throw new Error(`The stripe subscription events webhook received a type ${type} event for a user with stripeCustomerId: ${stripeEventData.customer}, but no matching user was found in the databse. Stripe event ID: ${id}`);
+    }
+    if(subscriptionForThisEvent && subscriptionForThisEvent.user && subscriptionForThisEvent.user.id !== userForThisSubscription.id) {
+      throw new Error(`Consistency violation! The stripe subscription events webhook received a type ${type} event for a subscription (stripeSubscriptionId: ${subscriptionIdToFind}) that does not belong to the user with stripeCustomerId: ${stripeEventData.customer}. Stripe event ID: ${id}`);
     }
     //  ┬ ┬┌─┐┌─┐┌─┐┌┬┐┬┌┐┌┌─┐  ┬─┐┌─┐┌┐┌┌─┐┬ ┬┌─┐┬
     //  │ │├─┘│  │ │││││││││ ┬  ├┬┘├┤ │││├┤ │││├─┤│

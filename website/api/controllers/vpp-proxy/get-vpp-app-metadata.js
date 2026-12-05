@@ -12,6 +12,7 @@ module.exports = {
       type: 'string',
       required: true,
       description: 'The App store region that a proxied request will be sent to.',
+      regex: /^[a-z]{2}$/,
     },
 
     platform: {
@@ -82,7 +83,7 @@ module.exports = {
       require('jsonwebtoken').verify(
         fleetServerSecret,
         sails.config.custom.vppProxyAuthenticationPublicKey,
-        { algorithm: 'ES256' }
+        { algorithms: ['ES256'], issuer: 'Fleet VPP proxy' }
       );
     } catch(unusedErr) {
       // If there is an error parsing the provided fleetServerSecret, return a invalidFleetServerSecret response.
