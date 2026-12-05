@@ -7,10 +7,15 @@
       "whatItDoes": "Reads the KPIs tab of the OKRs + KPIs sheet, lists blank cells for the week, and follows each department's *.rituals.yml and handbook section to name the responsible DRI. Posts the result in the Slack thread it was set up from.",
       "watches": [
         "handbook/*/*.rituals.yml",
-        "handbook/people/README.md",
-        "handbook/finance/README.md",
+        "handbook/ceo/README.md",
+        "handbook/customer-success/README.md",
         "handbook/engineering/README.md",
-        "handbook/marketing/README.md"
+        "handbook/finance/README.md",
+        "handbook/it/README.md",
+        "handbook/marketing/README.md",
+        "handbook/people/README.md",
+        "handbook/product-design/README.md",
+        "handbook/sales/README.md"
       ],
       "ritualTasks": [
         "Schedule weekly update",
