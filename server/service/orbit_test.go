@@ -2212,6 +2212,90 @@ func TestGetOrbitConfigWindowsManagedLocalAccount(t *testing.T) {
 	})
 }
 
+func TestSetOrbitWindowsMDMEnrollmentAccount(t *testing.T) {
+	const (
+		systemSID = fleet.WindowsSystemAccountSID
+		userSID   = "S-1-5-21-3465137791-141957962-587370870-1001"
+		entraSID  = "S-1-12-1-85815709-1155633605-3274422454-2494856917"
+	)
+
+	for _, tc := range []struct {
+		name           string
+		platform       string
+		accountSID     string
+		ownerID        uint
+		enrollUserID   string
+		enrollmentErr  error
+		datastoreErr   error
+		wantStored     bool
+		wantBadRequest bool
+		wantErr        bool
+	}{
+		{name: "SYSTEM", platform: "windows", accountSID: systemSID, wantStored: true},
+		{name: "local user", platform: "windows", accountSID: userSID, wantStored: true},
+		{name: "owner of the hardware UUID", platform: "windows", accountSID: systemSID, ownerID: 1, wantStored: true},
+		{
+			name: "hardware UUID owned by another host", platform: "windows", accountSID: systemSID, ownerID: 2,
+			wantBadRequest: true, wantErr: true,
+		},
+		{name: "Entra ID user", platform: "windows", accountSID: entraSID, wantStored: true},
+		{
+			name: "Windows host that isn't enrolled", platform: "windows", accountSID: systemSID, enrollmentErr: newNotFoundError(),
+			wantBadRequest: true, wantErr: true,
+		},
+		{
+			name: "failure to read the enrollment", platform: "windows", accountSID: systemSID, enrollmentErr: errors.New("boom"),
+			wantErr: true,
+		},
+		{
+			name: "Entra ID enrollment", platform: "windows", accountSID: systemSID, enrollUserID: "jane@example.com",
+			wantBadRequest: true, wantErr: true,
+		},
+		{
+			name: "datastore failure", platform: "windows", accountSID: systemSID, datastoreErr: errors.New("boom"),
+			wantStored: true, wantErr: true,
+		},
+		{name: "macOS host", platform: "darwin", accountSID: systemSID, wantBadRequest: true, wantErr: true},
+		{name: "Linux host", platform: "ubuntu", accountSID: systemSID, wantBadRequest: true, wantErr: true},
+		{name: "no SID", platform: "windows", wantBadRequest: true, wantErr: true},
+		{name: "account name", platform: "windows", accountSID: `NT AUTHORITY\SYSTEM`, wantBadRequest: true, wantErr: true},
+		{name: "SID with a suffix", platform: "windows", accountSID: systemSID + "\n", wantBadRequest: true, wantErr: true},
+		{
+			name: "SID that's too long", platform: "windows", accountSID: "S-1-5" + strings.Repeat("-1", 16),
+			wantBadRequest: true, wantErr: true,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ds := new(mock.Store)
+			svc, ctx := newTestService(t, ds, nil, nil, &TestServerOpts{SkipCreateTestUsers: true})
+			ctx = test.HostContext(ctx, &fleet.Host{ID: 1, UUID: "host-uuid", Platform: tc.platform})
+			ds.GetWindowsMDMUUIDOwnerFunc = func(ctx context.Context, hostUUID string) (uint, error) { return tc.ownerID, nil }
+			ds.MDMWindowsGetEnrolledDeviceWithHostUUIDFunc = func(ctx context.Context, hostUUID string) (*fleet.MDMWindowsEnrolledDevice, error) {
+				if tc.enrollmentErr != nil {
+					return nil, tc.enrollmentErr
+				}
+				return &fleet.MDMWindowsEnrolledDevice{ID: 7, HostUUID: hostUUID, MDMEnrollUserID: tc.enrollUserID}, nil
+			}
+			ds.SetMDMWindowsEnrollmentAccountSIDFunc = func(ctx context.Context, enrollmentID uint, enrollUserID, accountSID string) error {
+				require.Equal(t, uint(7), enrollmentID)
+				require.Equal(t, tc.enrollUserID, enrollUserID)
+				require.Equal(t, tc.accountSID, accountSID)
+				return tc.datastoreErr
+			}
+
+			err := svc.SetOrbitWindowsMDMEnrollmentAccount(ctx, tc.accountSID)
+			require.Equal(t, tc.wantStored, ds.SetMDMWindowsEnrollmentAccountSIDFuncInvoked)
+			if !tc.wantErr {
+				require.NoError(t, err)
+				return
+			}
+			require.Error(t, err)
+			var badRequest *fleet.BadRequestError
+			require.Equal(t, tc.wantBadRequest, errors.As(err, &badRequest))
+		})
+	}
+}
+
 // TestEscrowWindowsManagedLocalAccountPassword covers the orbit escrow endpoint: eligibility via Windows MDM enrollment,
 // input validation, the created activity, and that an escrow is stored even when the setting was toggled off after the
 // notification (never orphan the on-device account).

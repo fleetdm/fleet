@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -62,6 +63,7 @@ func enrollOrbitEndpoint(ctx context.Context, request interface{}, svc fleet.Ser
 		ComputerName:      req.ComputerName,
 		HardwareModel:     req.HardwareModel,
 		AutopilotDeviceID: req.AutopilotDeviceID,
+		WindowsZeroTouch:  req.WindowsZeroTouch,
 	}, req.EnrollSecret, req.EUAToken)
 	if err != nil {
 		return enrollOrbitResponse{fleet.EnrollOrbitResponse{Err: err}}, nil
@@ -2159,6 +2161,63 @@ func (svc *Service) EscrowWindowsManagedLocalAccountPassword(ctx context.Context
 		ctxerr.Handle(ctx, err)
 	}
 
+	return nil
+}
+
+/////////////////////////////////////////////////////////////////////////////////
+// Post Orbit Windows MDM enrollment account
+/////////////////////////////////////////////////////////////////////////////////
+
+func postOrbitWindowsMDMEnrollmentAccountEndpoint(ctx context.Context, request any, svc fleet.Service) (fleet.Errorer, error) {
+	req := request.(*fleet.OrbitPostWindowsMDMEnrollmentAccountRequest)
+	if err := svc.SetOrbitWindowsMDMEnrollmentAccount(ctx, req.AccountSID); err != nil {
+		return fleet.OrbitPostWindowsMDMEnrollmentAccountResponse{Err: err}, nil
+	}
+	return fleet.OrbitPostWindowsMDMEnrollmentAccountResponse{}, nil
+}
+
+var windowsSIDRegexp = regexp.MustCompile(`^S-1-\d{1,14}(-\d{1,10}){1,15}$`)
+
+func (svc *Service) SetOrbitWindowsMDMEnrollmentAccount(ctx context.Context, accountSID string) error {
+	// this is not a user-authenticated endpoint
+	svc.authz.SkipAuthorization(ctx)
+
+	host, ok := hostctx.FromContext(ctx)
+	if !ok {
+		return newOsqueryError("internal error: missing host from request context")
+	}
+
+	// Enrollments are keyed by hardware UUID, which other hosts can share: Linux on the same hardware, or a clone of the device.
+	if host.Platform != "windows" {
+		return &fleet.BadRequestError{Message: "only Windows hosts can report the account of a Windows MDM enrollment"}
+	}
+	if !windowsSIDRegexp.MatchString(accountSID) {
+		return &fleet.BadRequestError{Message: "account_sid must be a Windows security identifier (SID)"}
+	}
+
+	ownerID, err := svc.ds.GetWindowsMDMUUIDOwner(ctx, host.UUID)
+	if err != nil {
+		return ctxerr.Wrap(ctx, err, "get windows mdm owner of host uuid")
+	}
+	if ownerID != 0 && ownerID != host.ID {
+		return &fleet.BadRequestError{Message: "another host with the same hardware UUID owns the Windows MDM enrollment"}
+	}
+
+	device, err := svc.ds.MDMWindowsGetEnrolledDeviceWithHostUUID(ctx, host.UUID)
+	if err != nil {
+		if fleet.IsNotFound(err) {
+			return &fleet.BadRequestError{Message: "the host isn't enrolled in Windows MDM"}
+		}
+		return ctxerr.Wrap(ctx, err, "get windows mdm enrollment to set its account")
+	}
+	// fleetd never moves an Entra ID enrollment. Accepting a false report would let a local admin keep the user's profiles away.
+	if microsoft_mdm.IsValidUPN(device.MDMEnrollUserID) {
+		return &fleet.BadRequestError{Message: "the account of an Entra ID enrollment can't change"}
+	}
+
+	if err := svc.ds.SetMDMWindowsEnrollmentAccountSID(ctx, device.ID, device.MDMEnrollUserID, accountSID); err != nil {
+		return ctxerr.Wrap(ctx, err, "set windows mdm enrollment account")
+	}
 	return nil
 }
 

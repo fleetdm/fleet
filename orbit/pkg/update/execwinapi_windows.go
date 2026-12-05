@@ -279,5 +279,82 @@ func fleetMDMEnrollmentGUID() (string, error) {
 			return name, nil
 		}
 	}
-	return "", errors.New("no active Fleet MDM enrollment found in registry")
+	return "", errNoFleetMDMEnrollment
+}
+
+var errNoFleetMDMEnrollment = errors.New("no active Fleet MDM enrollment found in registry")
+
+// BindFleetMDMEnrollmentToSystem moves Fleet's Windows MDM enrollment to the SYSTEM account. It returns the enrollment's ID, also
+// when it was already there, or "" if there's nothing to move.
+//
+// Without Entra ID, Windows ties an enrollment to one local account. Deleting that account's profile unenrolls the device and rolls
+// back its policies. SYSTEM's profile can't be deleted.
+//
+// Windows reads the account from the two registry values below, and changing them doesn't unenroll the device or resend anything.
+// Microsoft doesn't document this. It was established empirically on Windows 11 25H2. The caller must tell Fleet about the move,
+// because Windows then reports SYSTEM as a signed-in user.
+func BindFleetMDMEnrollmentToSystem() (string, error) {
+	guid, err := fleetMDMEnrollmentGUID()
+	switch {
+	case errors.Is(err, errNoFleetMDMEnrollment):
+		return "", nil
+	case err != nil:
+		return "", fmt.Errorf("find Fleet MDM enrollment: %w", err)
+	}
+
+	enrollment, err := openEnrollmentAccountValue(`SOFTWARE\Microsoft\Enrollments\`+guid, "SID")
+	switch {
+	case errors.Is(err, registry.ErrNotExist):
+		// Entra ID enrollments have neither value, because Windows doesn't tie them to a local account.
+		return "", nil
+	case err != nil:
+		return "", err
+	}
+	defer enrollment.key.Close()
+	account, err := openEnrollmentAccountValue(`SOFTWARE\Microsoft\Provisioning\OMADM\Accounts\`+guid+`\Protected`, "AcctSid")
+	if err != nil {
+		return "", err
+	}
+	defer account.key.Close()
+
+	// Both values are read before either is written, so a missing one leaves the enrollment as it was. If the second write fails,
+	// the next call finishes the move.
+	for _, v := range []enrollmentAccountValue{enrollment, account} {
+		if err := v.setToSystem(); err != nil {
+			return "", err
+		}
+	}
+	return guid, nil
+}
+
+type enrollmentAccountValue struct {
+	key     registry.Key
+	path    string
+	name    string
+	current string
+}
+
+// openEnrollmentAccountValue opens a value that exists. It returns an error that wraps registry.ErrNotExist if the value doesn't.
+func openEnrollmentAccountValue(path, name string) (enrollmentAccountValue, error) {
+	key, err := registry.OpenKey(registry.LOCAL_MACHINE, path, registry.QUERY_VALUE|registry.SET_VALUE)
+	if err != nil {
+		return enrollmentAccountValue{}, fmt.Errorf("open %s: %w", path, err)
+	}
+	current, _, err := key.GetStringValue(name)
+	if err != nil {
+		key.Close()
+		return enrollmentAccountValue{}, fmt.Errorf("read %s in %s: %w", name, path, err)
+	}
+	return enrollmentAccountValue{key: key, path: path, name: name, current: current}, nil
+}
+
+func (v enrollmentAccountValue) setToSystem() error {
+	if v.current == fleet.WindowsSystemAccountSID {
+		return nil
+	}
+	if err := v.key.SetStringValue(v.name, fleet.WindowsSystemAccountSID); err != nil {
+		return fmt.Errorf("set %s in %s: %w", v.name, v.path, err)
+	}
+	log.Info().Str("value", v.name).Str("previous_sid", v.current).Msg("moved Windows MDM enrollment to SYSTEM")
+	return nil
 }

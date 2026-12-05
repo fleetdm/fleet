@@ -120,6 +120,8 @@ type OrbitConfig struct {
 	// proving the device's Entra device ID and post it to the server, for the Microsoft
 	// "Conditional access" integration. Its values only change with the integration.
 	EntraDeviceTokenRequest *OrbitEntraDeviceTokenRequest `json:"entra_device_token_request,omitempty"`
+	// WindowsZeroTouch is set for a host that Fleet holds, or held, for Windows zero-touch setup. Absent for every other host.
+	WindowsZeroTouch *OrbitWindowsZeroTouch `json:"windows_zero_touch,omitempty"`
 }
 
 // OrbitEntraDeviceTokenRequest holds the parameters of the Entra device token request.
@@ -197,6 +199,8 @@ type OrbitHostInfo struct {
 	// AutopilotDeviceID is the Windows Autopilot device ID (ZTDID) the device cached from its Autopilot profile. Empty
 	// when the device has no Autopilot profile.
 	AutopilotDeviceID string
+	// WindowsZeroTouch is set when fleetd asks to be held for Windows zero-touch setup (see EnrollOrbitRequest).
+	WindowsZeroTouch bool
 }
 
 // DatastoreEnrollOrbitConfig holds the configuration for datastore Orbit enrollment
