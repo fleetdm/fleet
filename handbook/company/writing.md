@@ -4,6 +4,12 @@ This page outlines how to write for Fleet, including how to contribute to Fleet'
 
 Writing using the principles on this page ensures that content on fleetdm.com, the docs, and the handbook looks consistent.
 
+## Content production principles
+
+1. 🍿 **Entertaining, brave**
+2. ⚡ **Zag, different**
+3. 👞 **Fair, helpful**
+
 ## If you read nothing else
 
 - "Read what you write. Shorten it. Repeat." —[Fleet values | Empathy](https://fleetdm.com/handbook/company#empathy)
