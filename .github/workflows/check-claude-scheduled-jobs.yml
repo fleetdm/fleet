@@ -42,6 +42,13 @@ jobs:
       - name: Build the report
         run: |
           set -euo pipefail
+          # The registry and script are read from the base branch. Until the PR that adds them
+          # merges, they don't exist there, so there is nothing to check yet.
+          if [ ! -f .github/claude-scheduled-jobs.json ] || [ ! -x .github/scripts/check-claude-scheduled-jobs.sh ]; then
+            echo "::notice::Claude scheduled jobs registry or script not on the base branch yet; skipping."
+            echo "skip=true" >> "$GITHUB_ENV"
+            exit 0
+          fi
           # Changed files that are rituals or that a registered job watches, and their diff,
           # from the API (no PR code is run).
           gh api --paginate "repos/$REPO/pulls/$PR_NUMBER/files" > files.json
