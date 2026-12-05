@@ -14,6 +14,7 @@ import (
 	"net/url"
 	"path/filepath"
 	"strconv"
+	"unicode/utf8"
 
 	authzctx "github.com/fleetdm/fleet/v4/server/contexts/authz"
 	"github.com/fleetdm/fleet/v4/server/contexts/ctxerr"
@@ -277,7 +278,9 @@ func (updateSoftwareInstallerRequest) DecodeRequest(ctx context.Context, r *http
 	displayNameMultiPart, existsDisplayName := r.MultipartForm.Value["display_name"]
 	if existsDisplayName && len(displayNameMultiPart) > 0 {
 		decoded.DisplayName = ptr.String(displayNameMultiPart[0])
-		if len(*decoded.DisplayName) > fleet.SoftwareTitleDisplayNameMaxLength {
+		// Count characters, not bytes: the column is a utf8mb4 VARCHAR(255),
+		// and Japanese or accented names take several bytes per character.
+		if utf8.RuneCountInString(*decoded.DisplayName) > fleet.SoftwareTitleDisplayNameMaxLength {
 			return nil, &fleet.BadRequestError{
 				Message: "The maximum display name length is 255 characters.",
 			}
