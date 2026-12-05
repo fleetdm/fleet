@@ -17,7 +17,7 @@
   startedOn: "2024-02-16"
   frequency: "Weekly"
   description: "Create the weekly team KPI issue, complete the finance update."
-  moreInfoUrl: "https://fleetdm.com/handbook/finance#update-weekly-kpis"
+  moreInfoUrl: "https://fleetdm.com/handbook/finance#update-finance-department-kpis"
   dri: "rfoo2015"
   autoIssue:
     labels: [":help-finance"]
