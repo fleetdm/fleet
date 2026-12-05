@@ -279,5 +279,61 @@ func fleetMDMEnrollmentGUID() (string, error) {
 			return name, nil
 		}
 	}
-	return "", errors.New("no active Fleet MDM enrollment found in registry")
+	return "", errNoFleetMDMEnrollment
+}
+
+var errNoFleetMDMEnrollment = errors.New("no active Fleet MDM enrollment found in registry")
+
+// BindFleetMDMEnrollmentToSystem moves Fleet's Windows MDM enrollment to the SYSTEM account. It returns the enrollment's ID, also
+// when it was already there, or "" if there's nothing to move.
+//
+// Without Entra ID, Windows ties an enrollment to one local account. Deleting that account's profile unenrolls the device and rolls
+// back its policies. SYSTEM's profile can't be deleted.
+//
+// Windows reads the account from the two registry values below, and changing them doesn't unenroll the device or resend anything.
+// Microsoft doesn't document this. It was established empirically on Windows 11 25H2. The caller must tell Fleet about the move,
+// because Windows then reports SYSTEM as a signed-in user.
+func BindFleetMDMEnrollmentToSystem() (string, error) {
+	guid, err := fleetMDMEnrollmentGUID()
+	switch {
+	case errors.Is(err, errNoFleetMDMEnrollment):
+		return "", nil
+	case err != nil:
+		return "", fmt.Errorf("find Fleet MDM enrollment: %w", err)
+	}
+
+	err = setEnrollmentAccountToSystem(`SOFTWARE\Microsoft\Enrollments\`+guid, "SID")
+	switch {
+	case errors.Is(err, registry.ErrNotExist):
+		// Entra ID enrollments have neither value, because Windows doesn't tie them to a local account.
+		return "", nil
+	case err != nil:
+		return "", err
+	}
+	if err := setEnrollmentAccountToSystem(`SOFTWARE\Microsoft\Provisioning\OMADM\Accounts\`+guid+`\Protected`, "AcctSid"); err != nil {
+		return "", err
+	}
+	return guid, nil
+}
+
+// setEnrollmentAccountToSystem only changes a value that exists.
+func setEnrollmentAccountToSystem(path, name string) error {
+	key, err := registry.OpenKey(registry.LOCAL_MACHINE, path, registry.QUERY_VALUE|registry.SET_VALUE)
+	if err != nil {
+		return fmt.Errorf("open %s: %w", path, err)
+	}
+	defer key.Close()
+
+	current, _, err := key.GetStringValue(name)
+	if err != nil {
+		return fmt.Errorf("read %s in %s: %w", name, path, err)
+	}
+	if current == fleet.WindowsSystemAccountSID {
+		return nil
+	}
+	if err := key.SetStringValue(name, fleet.WindowsSystemAccountSID); err != nil {
+		return fmt.Errorf("set %s in %s: %w", name, path, err)
+	}
+	log.Info().Str("value", name).Str("previous_sid", current).Msg("moved Windows MDM enrollment to SYSTEM")
+	return nil
 }

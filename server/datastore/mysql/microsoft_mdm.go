@@ -83,6 +83,7 @@ const mdmWindowsEnrolledDeviceColumns = `
 		COALESCE(BIN_TO_UUID(entra_device_id), '') AS entra_device_id,
 		last_login_status,
 		last_login_status_at,
+		account_sid,
 		enrolled_activity_at,
 		deleted_host_team_id,
 		fleetd_present_at,
@@ -141,21 +142,39 @@ func (ds *Datastore) SetMDMWindowsEnrollmentLoginStatus(ctx context.Context, enr
 	return nil
 }
 
+// SetMDMWindowsEnrollmentAccountSID records the account that fleetd moved the host's most recent Windows MDM enrollment to. It
+// returns a not found error if the host has no enrollment, so that fleetd reports it again.
+func (ds *Datastore) SetMDMWindowsEnrollmentAccountSID(ctx context.Context, hostUUID, accountSID string) error {
+	res, err := ds.writer(ctx).ExecContext(ctx,
+		`UPDATE mdm_windows_enrollments SET account_sid = ? WHERE host_uuid = ? ORDER BY created_at DESC, id DESC LIMIT 1`,
+		accountSID, hostUUID)
+	if err != nil {
+		return ctxerr.Wrap(ctx, err, "set mdm windows enrollment account sid")
+	}
+	// The connection uses clientFoundRows, so an enrollment that already has this SID still counts.
+	if matched, _ := res.RowsAffected(); matched == 0 {
+		return ctxerr.Wrap(ctx, notFound("MDMWindowsEnrolledDevice").WithMessage(hostUUID))
+	}
+	return nil
+}
+
 // GetMDMWindowsUserContextByHostUUID returns, for each of the given hosts, the enrollment facts the user-scoped profile gate
-// needs: the enrolled user identity and the last observed LoginStatus. Hosts with no Windows MDM enrollment are absent from
-// the result. A host can accumulate several enrollment rows. This takes the newest row per host.
+// needs: the enrolled user identity, the last observed LoginStatus, and the account fleetd moved the enrollment to. Hosts with
+// no Windows MDM enrollment are absent from the result. A host can accumulate several enrollment rows. This takes the newest
+// row per host.
 func (ds *Datastore) GetMDMWindowsUserContextByHostUUID(ctx context.Context, hostUUIDs []string) (map[string]fleet.WindowsEnrollmentUserContext, error) {
 	if len(hostUUIDs) == 0 {
 		return map[string]fleet.WindowsEnrollmentUserContext{}, nil
 	}
 
 	stmt, args, err := sqlx.In(`
-		SELECT host_uuid, enroll_user_id, last_login_status
+		SELECT host_uuid, enroll_user_id, last_login_status, account_sid
 		FROM (
 			SELECT
 				host_uuid,
 				enroll_user_id,
 				last_login_status,
+				account_sid,
 				ROW_NUMBER() OVER (PARTITION BY host_uuid ORDER BY created_at DESC, id DESC) AS rn
 			FROM mdm_windows_enrollments
 			WHERE host_uuid IN (?)
@@ -787,6 +806,8 @@ func (ds *Datastore) MDMWindowsInsertEnrolledDevice(ctx context.Context, device 
 			-- A re-enrollment may not have ztd id, so don't overwrite.
 			ztd_registration_id   = IF(VALUES(ztd_registration_id) = '', ztd_registration_id, VALUES(ztd_registration_id)),
 			entra_device_id       = VALUES(entra_device_id),
+			-- Windows ties a new enrollment to the account that made it.
+			account_sid           = '',
 			fleetd_present_at     = NULL
 	`
 	return ds.withRetryTxx(ctx, func(tx sqlx.ExtContext) error {
@@ -1949,10 +1970,10 @@ func updateMDMWindowsHostProfileStatusFromResponseDB(
 		// Fleet having acted too early. A NULL status returns the row to the reconciler, which holds it behind the same user-context gate
 		// instead of re-sending it. This is checked ahead of the failure handling below because it has to cover removals too, and a
 		// rejected removal does not look like a failure. Reaching here at all means the gate deliberately sent the command, so the
-		// rejection is the narrow race where the user signed out in between.
-		if payload.UserChannelRejected && userContextState == fleet.WindowsUserContextCanArrive {
+		// rejection is the narrow race where the user signed out, or fleetd moved the enrollment to SYSTEM, in between.
+		if payload.UserChannelRejected && userContextState.HoldsUserScope() {
 			payload.Status = nil
-			payload.Detail = fleet.WindowsUserScopeHoldDetailFor(hp.OperationType, userBoundEnrollment)
+			payload.Detail = fleet.WindowsUserScopeHoldDetailFor(hp.OperationType, userContextState, userBoundEnrollment)
 		}
 
 		if payload.Status != nil && *payload.Status == fleet.MDMDeliveryFailed {

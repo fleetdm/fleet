@@ -77,6 +77,7 @@ func TestMDMWindows(t *testing.T) {
 		{"TestMDMWindowsSaveResponse", testSaveResponse},
 		{"TestMDMWindowsReset", testMDMWindowsReset},
 		{"TestMDMWindowsUserChannelRejection", testUserChannelRejection},
+		{"TestMDMWindowsEnrollmentAccountSID", testMDMWindowsEnrollmentAccountSID},
 		{"TestSetMDMWindowsProfilesWithVariables", testSetMDMWindowsProfilesWithVariables},
 		{"TestWindowsMDMManagedSCEPCertificates", testWindowsMDMManagedSCEPCertificates},
 		{"TestGetWindowsMDMCommandsForResending", testGetWindowsMDMCommandsForResending},
@@ -5274,6 +5275,89 @@ ON DUPLICATE KEY UPDATE status = 'pending', operation_type = 'remove', command_u
 
 		_, found := readRow(t, removeProfileUUID)
 		require.False(t, found, "a terminal removal deletes its row rather than leaving it pending forever")
+	})
+
+	// These were sent just before fleetd moved the enrollment. The login status still says "user", which is now SYSTEM.
+	t.Run("rejections on an enrollment bound to SYSTEM are held", func(t *testing.T) {
+		require.NoError(t, ds.SetMDMWindowsEnrollmentAccountSID(ctx, enrolledDevice.HostUUID, fleet.WindowsSystemAccountSID))
+		enrolledDevice.AccountSID = fleet.WindowsSystemAccountSID
+		before, found := readRow(t, profileUUID)
+		require.True(t, found)
+
+		sendUserChannelFailure(t)
+		row, found := readRow(t, profileUUID)
+		require.True(t, found)
+		require.Nil(t, row.Status)
+		require.Equal(t, before.Retries, row.Retries)
+		require.Equal(t, fleet.WindowsUserScopeHoldDetailSystem, row.Detail)
+
+		removeProfileUUID := "w" + uuid.NewString()
+		sendUserChannelRemoveRejection(t, removeProfileUUID)
+		row, found = readRow(t, removeProfileUUID)
+		require.True(t, found, "the setting may still be applied in the hive of the user it was delivered to")
+		require.Nil(t, row.Status)
+		require.Equal(t, fleet.WindowsUserScopeRemoveHoldDetailSystem, row.Detail)
+	})
+}
+
+func testMDMWindowsEnrollmentAccountSID(t *testing.T, ds *Datastore) {
+	ctx := t.Context()
+	const userSID = "S-1-5-21-3465137791-141957962-587370870-1001"
+
+	newHost := func(t *testing.T, name string) *fleet.Host {
+		t.Helper()
+		return test.NewHost(t, ds, name, "", name+"-key", uuid.NewString(), time.Now(), test.WithPlatform("windows"))
+	}
+	// requireAccountSID reads the SID both ways Fleet does: by device ID in a management session, and by host UUID in the reconciler.
+	requireAccountSID := func(t *testing.T, hostUUID, deviceID, want string) {
+		t.Helper()
+		device, err := ds.MDMWindowsGetEnrolledDeviceWithDeviceID(ctx, deviceID)
+		require.NoError(t, err)
+		require.Equal(t, want, device.AccountSID)
+		contexts, err := ds.GetMDMWindowsUserContextByHostUUID(ctx, []string{hostUUID})
+		require.NoError(t, err)
+		require.Equal(t, want, contexts[hostUUID].AccountSID)
+	}
+
+	t.Run("sets only the reporting host's, and can be reported again", func(t *testing.T) {
+		host, otherHost := newHost(t, "account-sid"), newHost(t, "account-sid-other")
+		deviceID, otherDeviceID := windowsEnroll(t, ds, host), windowsEnroll(t, ds, otherHost)
+		requireAccountSID(t, host.UUID, deviceID, "")
+
+		for _, accountSID := range []string{fleet.WindowsSystemAccountSID, fleet.WindowsSystemAccountSID, userSID} {
+			require.NoError(t, ds.SetMDMWindowsEnrollmentAccountSID(ctx, host.UUID, accountSID))
+			requireAccountSID(t, host.UUID, deviceID, accountSID)
+		}
+		requireAccountSID(t, otherHost.UUID, otherDeviceID, "")
+	})
+
+	t.Run("sets only the most recent enrollment's", func(t *testing.T) {
+		host := newHost(t, "account-sid-two-enrollments")
+		olderDeviceID := windowsEnroll(t, ds, host)
+		newerDeviceID := windowsEnroll(t, ds, host)
+
+		require.NoError(t, ds.SetMDMWindowsEnrollmentAccountSID(ctx, host.UUID, fleet.WindowsSystemAccountSID))
+		requireAccountSID(t, host.UUID, newerDeviceID, fleet.WindowsSystemAccountSID)
+		older, err := ds.MDMWindowsGetEnrolledDeviceWithDeviceID(ctx, olderDeviceID)
+		require.NoError(t, err)
+		require.Empty(t, older.AccountSID)
+	})
+
+	t.Run("enrolling the same hardware again clears it", func(t *testing.T) {
+		host := newHost(t, "account-sid-reenrolled")
+		deviceID := windowsEnroll(t, ds, host)
+		require.NoError(t, ds.SetMDMWindowsEnrollmentAccountSID(ctx, host.UUID, fleet.WindowsSystemAccountSID))
+
+		device, err := ds.MDMWindowsGetEnrolledDeviceWithDeviceID(ctx, deviceID)
+		require.NoError(t, err)
+		device.MDMDeviceID = uuid.NewString()
+		require.NoError(t, ds.MDMWindowsInsertEnrolledDevice(ctx, device))
+		requireAccountSID(t, host.UUID, device.MDMDeviceID, "")
+	})
+
+	t.Run("host without an enrollment", func(t *testing.T) {
+		host := newHost(t, "account-sid-not-enrolled")
+		require.True(t, fleet.IsNotFound(ds.SetMDMWindowsEnrollmentAccountSID(ctx, host.UUID, fleet.WindowsSystemAccountSID)))
 	})
 }
 

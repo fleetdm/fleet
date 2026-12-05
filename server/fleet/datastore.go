@@ -2741,6 +2741,10 @@ type Datastore interface {
 	// SetMDMWindowsEnrollmentLoginStatus records the com.microsoft/MDM/LoginStatus value the device reported for this enrollment.
 	SetMDMWindowsEnrollmentLoginStatus(ctx context.Context, enrollmentID uint, status *WindowsMDMLoginStatus) error
 
+	// SetMDMWindowsEnrollmentAccountSID records the account that fleetd moved the host's current Windows MDM enrollment to. A later
+	// enrollment starts without one. It returns a not found error if the host has no enrollment.
+	SetMDMWindowsEnrollmentAccountSID(ctx context.Context, hostUUID, accountSID string) error
+
 	// GetMDMWindowsUserContextByHostUUID returns the enrollment facts the user-scoped profile gate needs, keyed by host UUID.
 	GetMDMWindowsUserContextByHostUUID(ctx context.Context, hostUUIDs []string) (map[string]WindowsEnrollmentUserContext, error)
 
