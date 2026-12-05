@@ -1197,22 +1197,22 @@ func testReconcileSoftwareNamesSharedIdentifier(t *testing.T, ds *Datastore) {
 	})
 	require.NoError(t, err)
 
-	// A host reports Firefox via osquery (name "Firefox.app"), with no FMA added.
+	// A host reports Firefox, with no FMA added.
 	_, err = ds.UpdateHostSoftware(ctx, host.ID, []fleet.Software{
-		{Name: "Firefox.app", Version: "120.0", Source: "apps", BundleIdentifier: "org.mozilla.firefox"},
+		{Name: "Firefox", Version: "120.0", Source: "apps", BundleIdentifier: "org.mozilla.firefox"},
 	})
 	require.NoError(t, err)
 
 	// Ingestion must not guess a name for the shared identifier.
-	require.Equal(t, "Firefox.app", softwareTitleName(t, ds, "org.mozilla.firefox"))
+	require.Equal(t, "Firefox", softwareTitleName(t, ds, "org.mozilla.firefox"))
 
 	// No FMA link and an ambiguous identifier: reconcile must leave it alone.
 	// (Regression: the title used to flip to "Mozilla Firefox ESR" by sync order.)
 	require.NoError(t, ds.ReconcileMaintainedAppSoftwareNames(ctx))
-	require.Equal(t, "Firefox.app", softwareTitleName(t, ds, "org.mozilla.firefox"))
+	require.Equal(t, "Firefox", softwareTitleName(t, ds, "org.mozilla.firefox"))
 	// Reconcile updates the software table with a separate statement, so assert it
 	// too: with an ambiguous identifier and no FMA link, that row is left alone.
-	require.Equal(t, []string{"Firefox.app"}, softwareNames(t, ds, "org.mozilla.firefox"))
+	require.Equal(t, []string{"Firefox"}, softwareNames(t, ds, "org.mozilla.firefox"))
 
 	// Add the Firefox (non-ESR) FMA, linking the existing title to a specific FMA.
 	_, titleID, err := ds.MatchOrCreateSoftwareInstaller(ctx, &fleet.UploadSoftwareInstallerPayload{
@@ -1230,7 +1230,7 @@ func testReconcileSoftwareNamesSharedIdentifier(t *testing.T, ds *Datastore) {
 	require.NoError(t, err)
 
 	// The install reuses the existing title, so the name is unchanged until reconcile.
-	require.Equal(t, "Firefox.app", softwareTitleName(t, ds, "org.mozilla.firefox"))
+	require.Equal(t, "Firefox", softwareTitleName(t, ds, "org.mozilla.firefox"))
 
 	// Reconcile resolves the ambiguity via the installer link.
 	require.NoError(t, ds.ReconcileMaintainedAppSoftwareNames(ctx))
