@@ -328,4 +328,22 @@ describe("EJBCA server errors", () => {
     expect(notifyError).not.toHaveBeenCalled();
     notifyError.mockRestore();
   });
+
+  it("renders Fleet 5 removed variable guide URL as a link in the EJBCA toast", () => {
+    const removed =
+      'The "$FLEET_VAR_HOST_END_USER_EMAIL_IDP" variable is not available anymore. What to use instead: https://fleetdm.com/learn-more-about/fleet-5-upgrade';
+    const { container } = render(
+      React.createElement("div", null, getEJBCAErrorMessage("add", [removed]))
+    );
+    expect(container).toHaveTextContent(
+      'Couldn\'t add certificate authority. The "$FLEET_VAR_HOST_END_USER_EMAIL_IDP" variable is not available anymore.'
+    );
+    const link = screen.getByRole("link", {
+      name: "https://fleetdm.com/learn-more-about/fleet-5-upgrade",
+    });
+    expect(link).toHaveAttribute(
+      "href",
+      "https://fleetdm.com/learn-more-about/fleet-5-upgrade"
+    );
+  });
 });
