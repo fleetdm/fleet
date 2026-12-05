@@ -1,6 +1,6 @@
 name: Check Claude scheduled jobs
 
-# When a PR changes a handbook ritual file, list the Claude scheduled jobs (registered in
+# When a PR changes a handbook ritual file or a file a registered job watches, list the Claude scheduled jobs (registered in
 # .github/claude-scheduled-jobs.json) that depend on it so their authors can check whether the
 # job's prompt still matches the handbook. The jobs themselves live in Claude, so this workflow
 # can only point at them; it does not read or change them.
@@ -10,6 +10,7 @@ on:
     types: [opened, reopened, synchronize]
     paths:
       - "handbook/**/*.rituals.yml"
+      - "handbook/**/README.md"
       - ".github/claude-scheduled-jobs.json"
       - ".github/scripts/check-claude-scheduled-jobs.sh"
       - ".github/workflows/check-claude-scheduled-jobs.yml"
@@ -41,14 +42,26 @@ jobs:
       - name: Build the report
         run: |
           set -euo pipefail
-          # Changed ritual files and their diff, from the API (no PR code is run).
-          gh api --paginate "repos/$REPO/pulls/$PR_NUMBER/files" \
-            --jq '.[] | select(.filename | test("^handbook/.*\\.rituals\\.yml$")) | .filename' > changed.txt
-          gh api --paginate "repos/$REPO/pulls/$PR_NUMBER/files" \
-            --jq '.[] | select(.filename | test("^handbook/.*\\.rituals\\.yml$")) | .patch // empty' > patches.txt
+          # Changed files that are rituals or that a registered job watches, and their diff,
+          # from the API (no PR code is run).
+          gh api --paginate "repos/$REPO/pulls/$PR_NUMBER/files" > files.json
+          jq -r '.jobs[].watches[]' .github/claude-scheduled-jobs.json | sort -u > globs.txt
+          : > changed.txt
+          : > patches.txt
+          while IFS= read -r f; do
+            match=""
+            [[ "$f" =~ ^handbook/.*\.rituals\.yml$ ]] && match="yes"
+            while IFS= read -r glob; do
+              # shellcheck disable=SC2053
+              [[ "$f" == $glob ]] && match="yes"
+            done < globs.txt
+            [ -z "$match" ] && continue
+            echo "$f" >> changed.txt
+            jq -r --arg f "$f" '.[] | select(.filename == $f) | .patch // empty' files.json >> patches.txt
+          done < <(jq -r '.[] | select(.filename | startswith("handbook/")) | .filename' files.json)
 
           if [ ! -s changed.txt ]; then
-            echo "No handbook ritual files changed; nothing to check."
+            echo "No ritual or watched handbook files changed; nothing to check."
             echo "skip=true" >> "$GITHUB_ENV"
             exit 0
           fi

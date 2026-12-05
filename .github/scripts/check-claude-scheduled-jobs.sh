@@ -3,7 +3,7 @@
 #
 # Usage: check-claude-scheduled-jobs.sh <registry.json> <changed-files.txt> <patches.txt>
 #   registry.json      .github/claude-scheduled-jobs.json
-#   changed-files.txt  one changed ritual file path per line
+#   changed-files.txt  one changed ritual or watched file path per line
 #   patches.txt        the unified diff of those files
 #
 # Prints Markdown on stdout. The first line is the marker the workflow uses to find
@@ -17,7 +17,7 @@ patches="$3"
 echo "<!-- claude-scheduled-jobs-check -->"
 echo "### Claude scheduled jobs may need updating"
 echo
-echo "This PR changes handbook ritual files:"
+echo "This PR changes handbook files that Claude scheduled jobs may read:"
 echo
 sed 's/^/- `/; s/$/`/' "$changed"
 echo
