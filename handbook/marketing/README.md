@@ -218,6 +218,42 @@ To keep finance's projections accurate:
 3. If a change in plans affects the quarterly budget, ping the CFO in the [#help-marketing](https://fleetdm.slack.com/archives/C01ALP02RB5) channel so the Budgets tab can be updated.
 
 
+### Offer NFR license keys at an event
+
+At some events, Fleet offers attendees a free not-for-resale (NFR) Fleet Premium license key. Attendees sign up with a Google Form, and Fleeties send each person a key after the event. This is different from [NFR instances](https://fleetdm.com/handbook/company/go-to-market-operations#nfr-instances) for partners.
+
+Before the event, agree with the event DRI on the number of hosts and the expiration date for the keys.
+
+#### Create the signup form
+
+1. In the event's Google Drive folder, click **New** > **Google Forms** > **Blank form**, and name it "[Event name] NFR signup." For more help, see Google's guide to [creating a form](https://support.google.com/docs/answer/6281888).
+2. Add these questions. Make first name, last name, and email required, so every key has someone to go to. For help, see Google's guide to [question types](https://support.google.com/docs/answer/7322334).
+
+   | Question | Type |
+   |----------|------|
+   | First name | Short answer |
+   | Last name | Short answer |
+   | Slack handle in the event's community Slack (for example, MacAdmins Slack) | Short answer |
+   | Email | Short answer, with **Response validation** set to **Email address** (in the question's ⋮ menu) |
+   | LinkedIn | Short answer |
+   | I would like to schedule a demo | Multiple choice: "Yes" and "No" |
+   | Comments (optional) | Paragraph |
+   | T-shirt size (only if Fleet is sending shirts) | Dropdown, with the sizes you have |
+   | Mailing address for T-shirt (only if Fleet is sending shirts) | Paragraph |
+
+3. Link the responses to a spreadsheet: click **Responses** > **Summary** > **⋮** > **Select destination for responses** > **Create a new spreadsheet** > **Create**. Then move the sheet into the event's folder. For more help, see Google's guide to [choosing where to save responses](https://support.google.com/docs/answer/2917686).
+4. In the sheet, add three columns after the form's columns: "Fleetie notes," "License key," and "Key sent?" Keep the sheet shared only with Fleeties, since it holds license keys and personal details.
+5. Make sure people outside Fleet can respond. Fleet's Google Workspace may limit forms to Fleet accounts by default. Check the form's publish settings (see Google's guide to [publishing and sharing a form](https://support.google.com/docs/answer/2839588)), then open the form's link in a private browser window to confirm that it loads without a Fleet sign-in.
+6. Make a QR code from the form's link. Share it at the booth, on a slide in any Fleet talk, and in the event's Slack channel.
+
+#### Send license keys
+
+1. During the event, add context from your conversations (current MDM, renewal dates, demo interest) to the "Fleetie notes" column.
+2. After the event, a [Solutions Consultant (SC)](https://fleetdm.com/handbook/sales#team) generates a key for each signup at [fleetdm.com/admin/generate-license](https://fleetdm.com/admin/generate-license), using the person's first and last name as the organization, and pastes it in the "License key" column.
+3. The SC sends each person their key in a Slack DM, or by email if they don't have a Slack account. Then the SC fills in "Key sent?" with "yes" and their name.
+4. Route demo requests and anyone with useful "Fleetie notes" through the [field event follow-up](https://fleetdm.com/handbook/company/go-to-market-operations#field-event-follow-up) process.
+
+
 ### Settle content strategy
 
 <!-- 2026-06-02 TODO: Is this still a thing? If so, we need to update the responsibility -->
