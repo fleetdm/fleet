@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "26.212.1029.0006",
+      "version": "26.213.1101.0009",
       "queries": {
         "exists": "SELECT 1 FROM programs WHERE name = 'Microsoft OneDrive' AND publisher = 'Microsoft Corporation';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'Microsoft OneDrive' AND publisher = 'Microsoft Corporation' AND version_compare(version, '26.212.1029.0006') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'Microsoft OneDrive' AND publisher = 'Microsoft Corporation' AND version_compare(version, '26.213.1101.0009') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) LIKE 'onedrive%');"
       },
-      "installer_url": "https://oneclient.sfx.ms/Win/Installers/26.212.1029.0006/amd64/OneDriveSetup.exe",
+      "installer_url": "https://oneclient.sfx.ms/Win/Installers/26.213.1101.0009/amd64/OneDriveSetup.exe",
       "install_script_ref": "6e4f072f",
       "uninstall_script_ref": "374be511",
-      "sha256": "0289df108a99023ed40f8aa3095afa746af249f6b04b6a4ab66a15a62a4cede2",
+      "sha256": "4e52168fb4795e968b9b588ef8e0610c86affa4d0f859887e1b868333eee8212",
       "default_categories": [
         "Productivity"
       ]
