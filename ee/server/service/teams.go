@@ -1016,6 +1016,9 @@ func (svc *Service) AddTeamUsers(ctx context.Context, teamID uint, users []fleet
 				currentUser, fullUser, fleet.ActionWriteMembers,
 			)
 		}
+		if err := fleet.ValidateAddedTeamRole(fullUser.GlobalRole, user.Role); err != nil {
+			return nil, ctxerr.Wrap(ctx, err, "validate role")
+		}
 	}
 
 	team, err := svc.ds.TeamLite(ctx, teamID)
