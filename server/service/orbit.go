@@ -471,6 +471,10 @@ func (svc *Service) EnrollOrbit(ctx context.Context, hostInfo fleet.OrbitHostInf
 		}
 		isEndUserAuthRequired = team.Config.MDM.MacOSSetup.EnableEndUserAuthentication
 	}
+	// The device asserts this, so holding it replaces end user authentication at enrollment: a held host gets no profiles, scripts
+	// or software until its end user signs in with the IdP at the Windows sign-in screen.
+	windowsZeroTouch := hostInfo.WindowsZeroTouch && hostInfo.Platform == "windows" && hostInfo.HardwareUUID != "" &&
+		appConfig.MDM.WindowsEnabledAndConfigured && license.IsPremium(ctx)
 
 	var hostCreated, agentEnrolledBefore bool
 	enrollOpts := append([]fleet.DatastoreEnrollOrbitOption{
@@ -496,9 +500,14 @@ func (svc *Service) EnrollOrbit(ctx context.Context, hostInfo fleet.OrbitHostInf
 		}
 	}
 
+	var windowsZeroTouchHoldStarted bool
+	if windowsZeroTouch {
+		enrollOpts = append(enrollOpts, fleet.WithEnrollOrbitWindowsZeroTouchHold(windowsResetDone, &windowsZeroTouchHoldStarted))
+	}
+
 	var euaIdpAcctUUID string
 
-	if isEndUserAuthRequired {
+	if isEndUserAuthRequired && !windowsZeroTouch {
 		if hostInfo.HardwareUUID == "" {
 			return "", fleet.OrbitError{Message: "failed to get IdP account: hardware uuid is empty"}
 		}
@@ -666,6 +675,15 @@ func (svc *Service) EnrollOrbit(ctx context.Context, hostInfo fleet.OrbitHostInf
 	); err != nil {
 		svc.logger.ErrorContext(ctx, "record fleet enroll activity", "err", err)
 	}
+	if windowsZeroTouchHoldStarted {
+		if err := svc.NewActivity(ctx, nil, fleet.ActivityTypeZeroTouchHostAdded{
+			HostID:          host.ID,
+			HostSerial:      hostInfo.HardwareSerial,
+			HostDisplayName: host.DisplayName(),
+		}); err != nil {
+			svc.logger.ErrorContext(ctx, "record windows zero-touch host added activity", "err", err)
+		}
+	}
 
 	// Non-fatal: enrollment must succeed even if the debug stamp fails.
 	if err := svc.maybeStampOrbitDebugFromAgentOptions(ctx, host, appConfig); err != nil {
@@ -797,6 +815,11 @@ func (svc *Service) GetOrbitConfig(ctx context.Context) (fleet.OrbitConfig, erro
 	// Derive the Fleet-MDM connection state from the host_mdm data fetched above rather than issuing a separate
 	// IsHostConnectedToFleetMDM query.
 	isConnectedToFleetMDM := mdmInfo != nil && mdmInfo.ConnectedToFleet
+
+	windowsZeroTouch, windowsZeroTouchHeld, err := svc.windowsZeroTouchOrbitConfig(ctx, host, appConfig)
+	if err != nil {
+		return fleet.OrbitConfig{}, err
+	}
 
 	// set the host's orbit notifications for macOS MDM
 	var notifs fleet.OrbitConfigNotifications
@@ -1080,17 +1103,20 @@ func (svc *Service) GetOrbitConfig(ctx context.Context) (fleet.OrbitConfig, erro
 			return fleet.OrbitConfig{}, err
 		}
 
-		err = svc.setDiskEncryptionNotifications(
-			ctx,
-			&notifs,
-			host,
-			appConfig,
-			mdmConfig.DiskEncryptionConfig(),
-			isConnectedToFleetMDM,
-			mdmInfo,
-		)
-		if err != nil {
-			return fleet.OrbitConfig{}, ctxerr.Wrap(ctx, err, "setting team disk encryption notifications")
+		// A held host has no end user yet, so its disk isn't encrypted until the IdP sign-in.
+		if !windowsZeroTouchHeld {
+			err = svc.setDiskEncryptionNotifications(
+				ctx,
+				&notifs,
+				host,
+				appConfig,
+				mdmConfig.DiskEncryptionConfig(),
+				isConnectedToFleetMDM,
+				mdmInfo,
+			)
+			if err != nil {
+				return fleet.OrbitConfig{}, ctxerr.Wrap(ctx, err, "setting team disk encryption notifications")
+			}
 		}
 
 		var updateChannels *fleet.OrbitUpdateChannels
@@ -1121,6 +1147,7 @@ func (svc *Service) GetOrbitConfig(ctx context.Context) (fleet.OrbitConfig, erro
 			DebugLogging:            debugLogging,
 			WebSocketTransport:      wsTransport,
 			EntraDeviceTokenRequest: entraDeviceTokenReq,
+			WindowsZeroTouch:        windowsZeroTouch,
 		}, nil
 	}
 
@@ -1137,17 +1164,19 @@ func (svc *Service) GetOrbitConfig(ctx context.Context) (fleet.OrbitConfig, erro
 		return fleet.OrbitConfig{}, err
 	}
 
-	err = svc.setDiskEncryptionNotifications(
-		ctx,
-		&notifs,
-		host,
-		appConfig,
-		appConfig.MDM.DiskEncryptionConfig(),
-		isConnectedToFleetMDM,
-		mdmInfo,
-	)
-	if err != nil {
-		return fleet.OrbitConfig{}, ctxerr.Wrap(ctx, err, "setting no-team disk encryption notifications")
+	if !windowsZeroTouchHeld {
+		err = svc.setDiskEncryptionNotifications(
+			ctx,
+			&notifs,
+			host,
+			appConfig,
+			appConfig.MDM.DiskEncryptionConfig(),
+			isConnectedToFleetMDM,
+			mdmInfo,
+		)
+		if err != nil {
+			return fleet.OrbitConfig{}, ctxerr.Wrap(ctx, err, "setting no-team disk encryption notifications")
+		}
 	}
 
 	var updateChannels *fleet.OrbitUpdateChannels
@@ -1178,6 +1207,7 @@ func (svc *Service) GetOrbitConfig(ctx context.Context) (fleet.OrbitConfig, erro
 		DebugLogging:            debugLogging,
 		WebSocketTransport:      wsTransport,
 		EntraDeviceTokenRequest: entraDeviceTokenReq,
+		WindowsZeroTouch:        windowsZeroTouch,
 	}, nil
 }
 
@@ -2193,6 +2223,15 @@ func (svc *Service) SetOrbitWindowsMDMEnrollmentAccount(ctx context.Context, acc
 	}
 	if !windowsSIDRegexp.MatchString(accountSID) {
 		return &fleet.BadRequestError{Message: "account_sid must be a Windows security identifier (SID)"}
+	}
+	// Only zero-touch setup moves the enrollment to SYSTEM. From another host, the report would keep user-scoped profiles away for good.
+	if accountSID == fleet.WindowsSystemAccountSID {
+		if _, err := svc.ds.GetWindowsZeroTouchHost(ctx, host.ID); err != nil {
+			if fleet.IsNotFound(err) {
+				return &fleet.BadRequestError{Message: "only a host set up with Windows zero-touch can move its Windows MDM enrollment to SYSTEM"}
+			}
+			return ctxerr.Wrap(ctx, err, "get windows zero-touch host")
+		}
 	}
 
 	ownerID, err := svc.ds.GetWindowsMDMUUIDOwner(ctx, host.UUID)

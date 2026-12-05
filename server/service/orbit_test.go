@@ -1613,6 +1613,9 @@ func TestSaveHostSoftwareInstallResultAppOpenSkip(t *testing.T) {
 func TestGetOrbitConfigWindowsSetupExperience(t *testing.T) {
 	setupSvc := func(t *testing.T) (*mock.Store, fleet.Service, context.Context, *fleet.Host) {
 		ds := new(mock.Store)
+		ds.GetWindowsZeroTouchHostFunc = func(ctx context.Context, hostID uint) (*fleet.WindowsZeroTouchHost, error) {
+			return nil, newNotFoundError()
+		}
 		license := &fleet.LicenseInfo{Tier: fleet.TierPremium}
 		svc, ctx := newTestService(t, ds, nil, nil, &TestServerOpts{License: license, SkipCreateTestUsers: true})
 
@@ -2087,6 +2090,9 @@ func TestGetOrbitConfigWindowsManagedLocalAccount(t *testing.T) {
 		alreadyEscrowed bool,
 	) (*mock.Store, fleet.Service, context.Context) {
 		ds := new(mock.Store)
+		ds.GetWindowsZeroTouchHostFunc = func(ctx context.Context, hostID uint) (*fleet.WindowsZeroTouchHost, error) {
+			return nil, newNotFoundError()
+		}
 		svc, ctx := newTestService(t, ds, nil, nil, &TestServerOpts{License: &fleet.LicenseInfo{Tier: tier}, SkipCreateTestUsers: true})
 
 		host := &fleet.Host{ID: 1, OsqueryHostID: new("test"), UUID: "host-uuid-1", Platform: "windows"}
@@ -2220,19 +2226,30 @@ func TestSetOrbitWindowsMDMEnrollmentAccount(t *testing.T) {
 	)
 
 	for _, tc := range []struct {
-		name           string
-		platform       string
-		accountSID     string
-		ownerID        uint
-		enrollUserID   string
-		enrollmentErr  error
-		datastoreErr   error
+		name          string
+		platform      string
+		accountSID    string
+		ownerID       uint
+		enrollUserID  string
+		enrollmentErr error
+		datastoreErr  error
+		// zeroTouchErr is what reading the host's zero-touch record returns. Only a zero-touch host moves its enrollment to SYSTEM.
+		zeroTouchErr   error
 		wantStored     bool
 		wantBadRequest bool
 		wantErr        bool
 	}{
 		{name: "SYSTEM", platform: "windows", accountSID: systemSID, wantStored: true},
+		{
+			name: "SYSTEM from a host that isn't zero-touch", platform: "windows", accountSID: systemSID, zeroTouchErr: newNotFoundError(),
+			wantBadRequest: true, wantErr: true,
+		},
+		{
+			name: "failure to read the zero-touch record", platform: "windows", accountSID: systemSID, zeroTouchErr: errors.New("boom"),
+			wantErr: true,
+		},
 		{name: "local user", platform: "windows", accountSID: userSID, wantStored: true},
+		{name: "local user from a host that isn't zero-touch", platform: "windows", accountSID: userSID, zeroTouchErr: newNotFoundError(), wantStored: true},
 		{name: "owner of the hardware UUID", platform: "windows", accountSID: systemSID, ownerID: 1, wantStored: true},
 		{
 			name: "hardware UUID owned by another host", platform: "windows", accountSID: systemSID, ownerID: 2,
@@ -2267,6 +2284,13 @@ func TestSetOrbitWindowsMDMEnrollmentAccount(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ds := new(mock.Store)
+			ds.GetWindowsZeroTouchHostFunc = func(ctx context.Context, hostID uint) (*fleet.WindowsZeroTouchHost, error) {
+				require.Equal(t, uint(1), hostID)
+				if tc.zeroTouchErr != nil {
+					return nil, tc.zeroTouchErr
+				}
+				return &fleet.WindowsZeroTouchHost{HostID: hostID, Status: fleet.WindowsZeroTouchReleased}, nil
+			}
 			svc, ctx := newTestService(t, ds, nil, nil, &TestServerOpts{SkipCreateTestUsers: true})
 			ctx = test.HostContext(ctx, &fleet.Host{ID: 1, UUID: "host-uuid", Platform: tc.platform})
 			ds.GetWindowsMDMUUIDOwnerFunc = func(ctx context.Context, hostUUID string) (uint, error) { return tc.ownerID, nil }

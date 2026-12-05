@@ -177,7 +177,19 @@ func (ds *Datastore) enqueueSetupExperienceItems(ctx context.Context, hostPlatfo
 						found = true
 					}
 				}
-				if found && (mdmState.AwaitingConfiguration != fleet.WindowsMDMAwaitingConfigurationNone || time.Since(mdmState.CreatedAt) < windowsFreshEnrollmentWindow) {
+				// A zero-touch host enrolls during Windows setup and can wait days at the sign-in screen. Its setup experience starts
+				// when the hold ends.
+				var windowsZeroTouchHoldEnded bool
+				if err := sqlx.GetContext(ctx, ds.reader(ctx), &windowsZeroTouchHoldEnded, `
+					SELECT EXISTS (
+						SELECT 1 FROM windows_zero_touch_hosts wzt JOIN hosts h ON h.id = wzt.host_id
+						WHERE (h.osquery_host_id = ? OR h.uuid = ?) AND h.platform = 'windows'
+							AND wzt.status IN (?, ?) AND wzt.released_at > NOW(6) - INTERVAL 24 HOUR
+					)`, hostUUID, hostUUID, fleet.WindowsZeroTouchReleased, fleet.WindowsZeroTouchCanceled); err != nil {
+					return false, ctxerr.Wrap(ctx, err, "checking windows zero-touch release for setup experience age guard")
+				}
+				if windowsZeroTouchHoldEnded || (found && (mdmState.AwaitingConfiguration != fleet.WindowsMDMAwaitingConfigurationNone ||
+					time.Since(mdmState.CreatedAt) < windowsFreshEnrollmentWindow)) {
 					ds.logger.DebugContext(ctx, "Windows host enrolled >24h ago but has fresh MDM enrollment state; running setup experience for re-enrollment",
 						"host_uuid", hostUUID,
 						"awaiting_configuration", mdmState.AwaitingConfiguration,

@@ -9,6 +9,7 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"net/http"
 	"net/url"
 	"testing"
 
@@ -121,7 +122,7 @@ func TestInitiateMDMSSOACSURLWithURLPrefix(t *testing.T) {
 
 			svc, _ := newMDMSSOTestService(t, mdmSSOTestAppConfig(tc.serverURL, true), cfg)
 
-			_, _, idpURL, err := svc.InitiateMDMSSO(t.Context(), "", "", "", nil)
+			_, _, idpURL, err := svc.InitiateMDMSSO(t.Context(), "", "", "", "", nil)
 			require.NoError(t, err)
 			require.NotEmpty(t, idpURL)
 
@@ -162,7 +163,7 @@ func TestInitiateMDMSSOSetsNoRelayState(t *testing.T) {
 			if initiator == fleet.SSOInitiatorAppleMDMSSO {
 				deviceInfo = &fleet.MDMAppleMachineInfo{Serial: "SERIAL1", UDID: "udid-1"}
 			}
-			_, _, idpURL, err := svc.InitiateMDMSSO(t.Context(), initiator, "", hostUUIDFor(initiator), deviceInfo)
+			_, _, idpURL, err := svc.InitiateMDMSSO(t.Context(), initiator, "", hostUUIDFor(initiator), "", deviceInfo)
 			require.NoError(t, err)
 
 			parsed, err := url.Parse(idpURL)
@@ -185,7 +186,7 @@ func TestInitiateMDMSSOAppleMDMSSORequiresDeviceIdentity(t *testing.T) {
 		{"no udid", &fleet.MDMAppleMachineInfo{Serial: "SERIAL1"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			_, _, idpURL, err := svc.InitiateMDMSSO(t.Context(), fleet.SSOInitiatorAppleMDMSSO, "", "", tc.deviceInfo)
+			_, _, idpURL, err := svc.InitiateMDMSSO(t.Context(), fleet.SSOInitiatorAppleMDMSSO, "", "", "", tc.deviceInfo)
 			var badReq *fleet.BadRequestError
 			require.ErrorAs(t, err, &badReq)
 			require.Empty(t, idpURL)
@@ -193,7 +194,7 @@ func TestInitiateMDMSSOAppleMDMSSORequiresDeviceIdentity(t *testing.T) {
 	}
 
 	// other initiators don't need it
-	_, _, idpURL, err := svc.InitiateMDMSSO(t.Context(), fleet.SSOInitiatorOTAEnroll, "", "", nil)
+	_, _, idpURL, err := svc.InitiateMDMSSO(t.Context(), fleet.SSOInitiatorOTAEnroll, "", "", "", nil)
 	require.NoError(t, err)
 	require.NotEmpty(t, idpURL)
 }
@@ -308,7 +309,7 @@ func TestInitiateMDMSSOSetupExperienceRequiresPendingPrompt(t *testing.T) {
 			}
 
 			_, _, idpURL, err := svc.InitiateMDMSSO(
-				t.Context(), fleet.SSOInitiatorOrbitSetupExperience, "", tc.hostUUID, nil)
+				t.Context(), fleet.SSOInitiatorOrbitSetupExperience, "", tc.hostUUID, "", nil)
 			if tc.wantRefused {
 				require.Error(t, err)
 				require.Empty(t, idpURL)
@@ -410,7 +411,7 @@ func TestBindHostToIdPAccountFromSSO(t *testing.T) {
 				return tc.previousAcctUUID, nil
 			}
 
-			require.NoError(t, svc.bindHostToIdPAccountFromSSO(t.Context(), hostUUID, acct))
+			require.NoError(t, svc.bindHostToIdPAccountFromSSO(t.Context(), hostUUID, "", acct))
 			require.True(t, ds.AssociateHostMDMIdPAccountFromSSOFuncInvoked)
 
 			if tc.wantActivity == nil {
@@ -435,6 +436,148 @@ func TestBindHostToIdPAccountFromSSO(t *testing.T) {
 			return "", nil
 		}
 
-		require.Error(t, svc.bindHostToIdPAccountFromSSO(t.Context(), hostUUID, acct))
+		require.Error(t, svc.bindHostToIdPAccountFromSSO(t.Context(), hostUUID, "", acct))
+	})
+}
+
+func TestInitiateMDMSSOWindowsZeroTouch(t *testing.T) {
+	const hostUUID = "zero-touch-uuid"
+	const token = "the-sign-in-token"
+	held := &fleet.WindowsZeroTouchHost{HostID: 1, Status: fleet.WindowsZeroTouchAwaitingSignIn, SignInToken: new(token)}
+	released := &fleet.WindowsZeroTouchHost{HostID: 1, Status: fleet.WindowsZeroTouchReleased}
+
+	testCases := []struct {
+		name          string
+		zeroTouchHost *fleet.WindowsZeroTouchHost
+		token         string
+		idpConfigured bool
+		// prompted is whether Fleet asked the host's end user to sign in at orbit enrollment.
+		prompted bool
+		wantErr  func(t *testing.T, err error)
+	}{
+		{name: "the held host's token starts the sign-in", zeroTouchHost: held, token: token, idpConfigured: true},
+		{
+			name: "a wrong token is refused", zeroTouchHost: held, token: "wrong", idpConfigured: true,
+			wantErr: requireAuthFailed,
+		},
+		{
+			name: "a used token is refused", zeroTouchHost: released, token: token, idpConfigured: true,
+			wantErr: requireAuthFailed,
+		},
+		{
+			name: "a token for a host that isn't zero-touch is refused", token: token, idpConfigured: true, prompted: true,
+			wantErr: requireAuthFailed,
+		},
+		{
+			name: "no token and no prompt is refused", zeroTouchHost: held, idpConfigured: true,
+			wantErr: requireAuthFailed,
+		},
+		{
+			name: "no IdP gets its own error once the token checks out", zeroTouchHost: held, token: token,
+			wantErr: func(t *testing.T, err error) {
+				var noIdP *fleet.WindowsZeroTouchNoIdPError
+				require.ErrorAs(t, err, &noIdP)
+				require.Equal(t, http.StatusConflict, noIdP.StatusCode())
+			},
+		},
+		{
+			name: "no IdP without a token stays a bad request", prompted: true,
+			wantErr: func(t *testing.T, err error) {
+				var noIdP *fleet.WindowsZeroTouchNoIdPError
+				require.False(t, errors.As(err, &noIdP))
+				var badRequest *fleet.BadRequestError
+				require.ErrorAs(t, err, &badRequest)
+			},
+		},
+		{
+			name: "a wrong token with no IdP doesn't say whether the host waits", zeroTouchHost: held, token: "wrong",
+			wantErr: requireAuthFailed,
+		},
+	}
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			svc, ds := newMDMSSOTestService(t, mdmSSOTestAppConfig("https://fleet.example.com", tc.idpConfigured), config.TestConfig())
+			if tc.prompted {
+				seedEndUserAuthPrompt(t, svc, hostUUID)
+			}
+			ds.GetWindowsZeroTouchHostByHostUUIDFunc = func(_ context.Context, gotUUID string) (*fleet.WindowsZeroTouchHost, error) {
+				require.Equal(t, hostUUID, gotUUID)
+				if tc.zeroTouchHost == nil {
+					return nil, &notFoundError{}
+				}
+				return tc.zeroTouchHost, nil
+			}
+
+			_, _, idpURL, err := svc.InitiateMDMSSO(t.Context(), fleet.SSOInitiatorOrbitSetupExperience, "", hostUUID, tc.token, nil)
+			if tc.wantErr != nil {
+				require.Error(t, err)
+				require.Empty(t, idpURL)
+				tc.wantErr(t, err)
+				return
+			}
+			require.NoError(t, err)
+			require.NotEmpty(t, idpURL)
+		})
+	}
+}
+
+func requireAuthFailed(t *testing.T, err error) {
+	t.Helper()
+	var authFailed *fleet.AuthFailedError
+	require.ErrorAs(t, err, &authFailed)
+}
+
+func TestBindHostToIdPAccountFromSSOWindowsZeroTouch(t *testing.T) {
+	const hostUUID = "zero-touch-uuid"
+	const token = "the-sign-in-token"
+	acct := &fleet.MDMIdPAccount{UUID: "acct-uuid", Email: "end.user@example.com"}
+
+	newZeroTouchBindTestService := func(t *testing.T, released bool) (*Service, *mock.Store, *[]fleet.ActivityDetails) {
+		svc, ds := newMDMSSOTestService(t, mdmSSOTestAppConfig("https://fleet.example.com", true), config.TestConfig())
+		var activities []fleet.ActivityDetails
+		svc.Service.(*svcmock.Service).NewActivityFunc = func(_ context.Context, _ *fleet.User, activity fleet.ActivityDetails) error {
+			activities = append(activities, activity)
+			return nil
+		}
+		ds.GetWindowsZeroTouchHostByHostUUIDFunc = func(_ context.Context, _ string) (*fleet.WindowsZeroTouchHost, error) {
+			return &fleet.WindowsZeroTouchHost{HostID: 7, Status: fleet.WindowsZeroTouchAwaitingSignIn, SignInToken: new(token)}, nil
+		}
+		ds.ReleaseWindowsZeroTouchHostFunc = func(_ context.Context, hostID uint, signInToken, idpAcctUUID string) (bool, string, error) {
+			require.Equal(t, uint(7), hostID)
+			require.Equal(t, token, signInToken)
+			require.Equal(t, acct.UUID, idpAcctUUID)
+			return released, "", nil
+		}
+		ds.MaybeAssociateHostWithScimUserFunc = func(_ context.Context, _ uint) error { return nil }
+		ds.AssociateHostMDMIdPAccountFromSSOFunc = func(_ context.Context, _, _ string, _ bool) (string, error) {
+			t.Fatal("the release records the end user")
+			return "", nil
+		}
+		return svc, ds, &activities
+	}
+
+	t.Run("the sign-in releases the host and records its end user", func(t *testing.T) {
+		svc, ds, activities := newZeroTouchBindTestService(t, true)
+		require.NoError(t, svc.bindHostToIdPAccountFromSSO(t.Context(), hostUUID, token, acct))
+		require.True(t, ds.ReleaseWindowsZeroTouchHostFuncInvoked)
+		require.True(t, ds.MaybeAssociateHostWithScimUserFuncInvoked)
+		require.Equal(t, []fleet.ActivityDetails{fleet.ActivityTypeBoundHostToIdPAccount{HostUUID: hostUUID, IdPEmail: acct.Email}}, *activities)
+	})
+
+	t.Run("a token that was used meanwhile is refused", func(t *testing.T) {
+		svc, ds, activities := newZeroTouchBindTestService(t, false)
+		requireAuthFailed(t, svc.bindHostToIdPAccountFromSSO(t.Context(), hostUUID, token, acct))
+		require.False(t, ds.MaybeAssociateHostWithScimUserFuncInvoked)
+		require.Empty(t, *activities)
+	})
+
+	t.Run("a host that isn't zero-touch is refused", func(t *testing.T) {
+		svc, ds, activities := newZeroTouchBindTestService(t, true)
+		ds.GetWindowsZeroTouchHostByHostUUIDFunc = func(_ context.Context, _ string) (*fleet.WindowsZeroTouchHost, error) {
+			return nil, &notFoundError{}
+		}
+		requireAuthFailed(t, svc.bindHostToIdPAccountFromSSO(t.Context(), hostUUID, token, acct))
+		require.False(t, ds.ReleaseWindowsZeroTouchHostFuncInvoked)
+		require.Empty(t, *activities)
 	})
 }

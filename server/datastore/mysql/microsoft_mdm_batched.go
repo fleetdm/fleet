@@ -13,7 +13,8 @@ import (
 )
 
 // windowsReconcileHostsFrom selects the hosts the Windows reconciler manages: only a UUID's Windows MDM owner, walked in primary key
-// order. EXISTS rather than JOIN so a host with several mdm_windows_enrollments rows (host_uuid isn't unique) yields one record.
+// order. EXISTS rather than JOIN so a host with several mdm_windows_enrollments rows (host_uuid isn't unique) yields one record. A
+// host held for Windows zero-touch setup gets no profiles until its end user signs in with the IdP.
 const windowsReconcileHostsFrom = `
 		FROM host_mdm_uuid_owners hmuo
 		STRAIGHT_JOIN hosts h ON h.id = hmuo.host_id AND h.uuid = hmuo.host_uuid
@@ -24,6 +25,9 @@ const windowsReconcileHostsFrom = `
 			)
 			AND EXISTS (
 				SELECT 1 FROM host_mdm hmdm WHERE hmdm.host_id = h.id AND hmdm.enrolled = 1
+			)
+			AND NOT EXISTS (
+				SELECT 1 FROM windows_zero_touch_hosts wzt WHERE wzt.host_id = h.id AND wzt.status = 'awaiting_sign_in'
 			)`
 
 // listWindowsMDMHostsForReconcileBatchTransaction returns up to batchSize Windows-MDM-enrolled hosts with uuid > afterHostUUID,
