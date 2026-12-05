@@ -1826,6 +1826,31 @@ func TestInstallScriptBinaryArtifactByteIdenticalForRealCasks(t *testing.T) {
 	require.Contains(t, script, `/bin/ln -h -f -s -- "$APPDIR/Surge.app/Contents/Applications/Surge Dashboard.app" "$APPDIR/Surge Dashboard.app"`)
 }
 
+func TestUninstallScriptBinaryArtifactAppDirTargetExpands(t *testing.T) {
+	cask := &brewCask{
+		Artifacts: []*brewArtifact{
+			{Binary: []optjson.StringOr[*brewBinaryTarget]{
+				{String: "$APPDIR/Zed.app/Contents/MacOS/cli"},
+				{IsOther: true, Other: &brewBinaryTarget{Target: "zed"}},
+			}},
+			{Binary: []optjson.StringOr[*brewBinaryTarget]{
+				{String: "$APPDIR/Surge.app/Contents/Applications/Surge Dashboard.app"},
+				{IsOther: true, Other: &brewBinaryTarget{Target: "$APPDIR/Surge Dashboard.app"}},
+			}},
+			{Binary: []optjson.StringOr[*brewBinaryTarget]{
+				{String: "$APPDIR/Foo.app/Contents/MacOS/foo"},
+				{IsOther: true, Other: &brewBinaryTarget{Target: "$APPDIR/Foo$(id).app"}},
+			}},
+		},
+	}
+
+	script := uninstallScriptForApp(inputApp{Token: "foo", UniqueIdentifier: "com.example.Foo"}, cask)
+	require.Contains(t, script, "\nrm -rf 'zed'\n")
+	require.Contains(t, script, "\n"+`rm -rf "$APPDIR/Surge Dashboard.app"`+"\n")
+	require.NotContains(t, script, `'$APPDIR/Surge Dashboard.app'`)
+	require.Contains(t, script, "\n"+`rm -rf "$APPDIR/Foo\$(id).app"`+"\n")
+}
+
 // TestInstallScriptMkdirNotFooledByLeadingDash: a hostile target whose parent
 // directory starts with a dash must be treated as a pathname, not an option, so
 // the hardened branch adds `--`.
@@ -1914,6 +1939,37 @@ func TestUninstallScriptPrePostScriptsWithoutUninstallStanza(t *testing.T) {
 	script = uninstallScriptForApp(app, cask)
 	require.Equal(t, 1, strings.Count(script, "\necho pre\n"), script)
 	require.Equal(t, 1, strings.Count(script, "\necho post\n"), script)
+}
+
+func TestUninstallScriptPrePostScriptsWrapMultipleUninstallStanzas(t *testing.T) {
+	early := func(path string) *brewArtifact {
+		return &brewArtifact{Uninstall: []*brewUninstall{{EarlyScript: optjson.StringOr[map[string]any]{
+			IsOther: true, Other: map[string]any{"executable": "/usr/bin/chflags", "args": []any{"noschg", path}, "must_succeed": false},
+		}}}}
+	}
+	cask := &brewCask{
+		Artifacts: []*brewArtifact{
+			early("/Applications/Example.app"),
+			early("/Library/PrivilegedHelperTools/com.example.helper"),
+			{Uninstall: []*brewUninstall{{LaunchCtl: optjson.StringOr[[]string]{String: "com.example.daemon"}}}},
+			{Zap: []*brewUninstall{{Trash: optjson.StringOr[[]string]{String: "~/Library/Caches/com.example.app"}}}},
+		},
+		PreUninstallScripts:  []string{"echo pre"},
+		PostUninstallScripts: []string{"echo post"},
+	}
+
+	script := uninstallScriptForApp(inputApp{UniqueIdentifier: "com.example.app"}, cask)
+	require.Equal(t, 1, strings.Count(script, "\necho pre\n"), script)
+	require.Equal(t, 1, strings.Count(script, "\necho post\n"), script)
+	pre := strings.Index(script, "\necho pre\n")
+	firstEarly := strings.Index(script, "'/Applications/Example.app'")
+	launchctl := strings.Index(script, "remove_launchctl_service 'com.example.daemon'")
+	post := strings.Index(script, "\necho post\n")
+	trash := strings.Index(script, `trash "$LOGGED_IN_USER" '~/Library/Caches/com.example.app'`)
+	require.True(t, pre >= 0 && firstEarly >= 0 && launchctl >= 0 && post >= 0 && trash >= 0, script)
+	require.Less(t, pre, firstEarly, script)
+	require.Less(t, launchctl, post, script)
+	require.Less(t, post, trash, script)
 }
 
 func TestShellSingleQuote(t *testing.T) {

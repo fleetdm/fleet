@@ -641,7 +641,7 @@ buildingBlocks:
     logo: "icon-idp-22x28@2x.png"
     url: "/docs/deploy/single-sign-on-sso#other-idps"
   - name: "MCP server"
-    description: "Connect AI tools like Claude Code, Claude Desktop, and Cursor to your Fleet server. They can look up hosts, run live reports, check policies, and investigate CVEs."
+    description: "Connect AI tools like Claude Code, Claude Desktop, and Grok Build to your Fleet server. They can look up hosts, run live reports, check policies, and investigate CVEs."
     logo: "icon-mcp-28x28@2x.png"
     url: "/guides/fleet-mcp"
   - name: "REST API"

@@ -5,7 +5,7 @@ An inventory tells you where RSA and elliptic-curve (ECC) cryptography lives tod
 ## Prerequisites
 
 - Fleet Premium, for script automations and OS update enforcement
-- fleetd 1.64.0 or later on Linux hosts, for the `sshd_config` table
+- fleetd 1.64.0 or later on Linux hosts, for the `fleetd_sshd_config` table (named `sshd_config` in fleetd 1.64.0)
 - An admin or maintainer role on the fleets you want to apply the policies to
 - Optional: the reports from [Inventory quantum-vulnerable cryptography with Fleet](https://fleetdm.com/guides/inventory-quantum-vulnerable-cryptography-with-fleet), to see how many hosts each policy will fail before you turn on automations
 
@@ -44,15 +44,17 @@ OpenSSH has offered hybrid post-quantum key exchange by default since version 9.
 1. Add a policy with this query, for Linux:
 
    ```sql
-   SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM sshd_config)
+   SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM fleetd_sshd_config)
    OR EXISTS (
-     SELECT 1 FROM sshd_config
+     SELECT 1 FROM fleetd_sshd_config
      WHERE keyword = 'kexalgorithms'
        AND (value LIKE '%mlkem768x25519%' OR value LIKE '%sntrup761x25519%')
    );
    ```
 
    Hosts without an SSH server pass.
+
+   > **Note:** fleetd 1.64.0 named this table `sshd_config`. Later fleetd versions renamed it to `fleetd_sshd_config`, because osquery 5.25.0 adds its own `sshd_config` table with different columns that replaces fleetd's. On hosts running fleetd 1.64.0 with osquery older than 5.25.0, replace `fleetd_sshd_config` with `sshd_config` in this query and in the GitOps policy file below.
 
 2. Download [`enable-post-quantum-ssh-key-exchange.sh`](https://github.com/fleetdm/fleet/blob/main/docs/solutions/linux/scripts/enable-post-quantum-ssh-key-exchange.sh) and add it to the fleet's scripts. It needs no changes.
 3. Open the policy, add a **Run script** automation, and choose the script.
@@ -94,7 +96,7 @@ Leave this policy without an automation at first. To fix a failing host, shorten
    - name: Linux - SSH server offers post-quantum key exchange
      description: Checks that the SSH server offers hybrid post-quantum key exchange (mlkem768x25519 or sntrup761x25519).
      resolution: Fleet runs a script that adds post-quantum key exchange to the SSH server config. If it keeps failing, check the script output in the host's activity.
-     query: SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM sshd_config) OR EXISTS (SELECT 1 FROM sshd_config WHERE keyword = 'kexalgorithms' AND (value LIKE '%mlkem768x25519%' OR value LIKE '%sntrup761x25519%'));
+     query: SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM fleetd_sshd_config) OR EXISTS (SELECT 1 FROM fleetd_sshd_config WHERE keyword = 'kexalgorithms' AND (value LIKE '%mlkem768x25519%' OR value LIKE '%sntrup761x25519%'));
      platform: linux
      critical: false
      run_script:
@@ -154,7 +156,7 @@ Leave this policy without an automation at first. To fix a failing host, shorten
 
 SSH uses the first value it reads for each setting. A hardening baseline set `KexAlgorithms` in the main config file before the `Include` line. Update that line in your baseline, or move it into a drop-in file.
 
-**The script says `sshd_config` doesn't include `/etc/ssh/sshd_config.d/*.conf`**
+**The script says `/etc/ssh/sshd_config` doesn't include `/etc/ssh/sshd_config.d/*.conf`**
 
 Older distributions don't use drop-in files. Add the `KexAlgorithms` line from the script output to `/etc/ssh/sshd_config` through your configuration management tool.
 
@@ -164,7 +166,7 @@ The host's OpenSSH is older than 9.0. Update the OS or the `openssh-server` pack
 
 **The SSH policy shows no results on some Linux hosts**
 
-Those hosts run fleetd older than 1.64.0, which doesn't have the `sshd_config` table. Update fleetd.
+Those hosts run fleetd 1.64.0, which names the table `sshd_config`, or an older fleetd that doesn't have it. Update fleetd.
 
 ## Further reading
 

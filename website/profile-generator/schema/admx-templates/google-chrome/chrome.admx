@@ -1,6 +1,6 @@
 <?xml version="1.0" ?>
 <policyDefinitions revision="1.0" schemaVersion="1.0">
-  <!--chrome version: 155.0.8059.40-->
+  <!--chrome version: 158.0.8127.108-->
   <policyNamespaces>
     <target namespace="Google.Policies.Chrome" prefix="chrome"/>
     <using namespace="Google.Policies" prefix="Google"/>
@@ -1334,7 +1334,60 @@
         <list id="WindowPlacementBlockedForUrlsDesc" key="Software\Policies\Google\Chrome\WindowPlacementBlockedForUrls" valuePrefix=""/>
       </elements>
     </policy>
+    <policy class="Both" displayName="$(string.AutofillPredictionSettings)" explainText="$(string.AutofillPredictionSettings_Explain)" key="Software\Policies\Google\Chrome" name="AutofillPredictionSettings" presentation="$(presentation.AutofillPredictionSettings)">
+      <parentCategory ref="DeprecatedPolicies"/>
+      <supportedOn ref="SUPPORTED_WIN7"/>
+      <elements>
+        <enum id="AutofillPredictionSettings" valueName="AutofillPredictionSettings">
+          <item displayName="$(string.AutofillPredictionSettings_Allowed)">
+            <value>
+              <decimal value="0"/>
+            </value>
+          </item>
+          <item displayName="$(string.AutofillPredictionSettings_AllowedWithoutLogging)">
+            <value>
+              <decimal value="1"/>
+            </value>
+          </item>
+          <item displayName="$(string.AutofillPredictionSettings_Disabled)">
+            <value>
+              <decimal value="2"/>
+            </value>
+          </item>
+        </enum>
+      </elements>
+    </policy>
     <policy class="Both" displayName="$(string.AutoFillEnabled)" explainText="$(string.AutoFillEnabled_Explain)" key="Software\Policies\Google\Chrome" name="AutoFillEnabled" presentation="$(presentation.AutoFillEnabled)" valueName="AutoFillEnabled">
+      <parentCategory ref="DeprecatedPolicies"/>
+      <supportedOn ref="SUPPORTED_WIN7"/>
+      <enabledValue>
+        <decimal value="1"/>
+      </enabledValue>
+      <disabledValue>
+        <decimal value="0"/>
+      </disabledValue>
+    </policy>
+    <policy class="Both" displayName="$(string.AutofillAddressEnabled)" explainText="$(string.AutofillAddressEnabled_Explain)" key="Software\Policies\Google\Chrome" name="AutofillAddressEnabled" presentation="$(presentation.AutofillAddressEnabled)" valueName="AutofillAddressEnabled">
+      <parentCategory ref="DeprecatedPolicies"/>
+      <supportedOn ref="SUPPORTED_WIN7"/>
+      <enabledValue>
+        <decimal value="1"/>
+      </enabledValue>
+      <disabledValue>
+        <decimal value="0"/>
+      </disabledValue>
+    </policy>
+    <policy class="Both" displayName="$(string.AutofillCreditCardEnabled)" explainText="$(string.AutofillCreditCardEnabled_Explain)" key="Software\Policies\Google\Chrome" name="AutofillCreditCardEnabled" presentation="$(presentation.AutofillCreditCardEnabled)" valueName="AutofillCreditCardEnabled">
+      <parentCategory ref="DeprecatedPolicies"/>
+      <supportedOn ref="SUPPORTED_WIN7"/>
+      <enabledValue>
+        <decimal value="1"/>
+      </enabledValue>
+      <disabledValue>
+        <decimal value="0"/>
+      </disabledValue>
+    </policy>
+    <policy class="Both" displayName="$(string.BackForwardCacheForWebSocketsAllowed)" explainText="$(string.BackForwardCacheForWebSocketsAllowed_Explain)" key="Software\Policies\Google\Chrome" name="BackForwardCacheForWebSocketsAllowed" presentation="$(presentation.BackForwardCacheForWebSocketsAllowed)" valueName="BackForwardCacheForWebSocketsAllowed">
       <parentCategory ref="DeprecatedPolicies"/>
       <supportedOn ref="SUPPORTED_WIN7"/>
       <enabledValue>
@@ -1702,6 +1755,26 @@
         <decimal value="0"/>
       </disabledValue>
     </policy>
+    <policy class="Both" displayName="$(string.AutofillAddressEnabled)" explainText="$(string.AutofillAddressEnabled_Explain)" key="Software\Policies\Google\Chrome\Recommended" name="AutofillAddressEnabled_recommended" presentation="$(presentation.AutofillAddressEnabled)" valueName="AutofillAddressEnabled">
+      <parentCategory ref="DeprecatedPolicies_recommended"/>
+      <supportedOn ref="SUPPORTED_WIN7"/>
+      <enabledValue>
+        <decimal value="1"/>
+      </enabledValue>
+      <disabledValue>
+        <decimal value="0"/>
+      </disabledValue>
+    </policy>
+    <policy class="Both" displayName="$(string.AutofillCreditCardEnabled)" explainText="$(string.AutofillCreditCardEnabled_Explain)" key="Software\Policies\Google\Chrome\Recommended" name="AutofillCreditCardEnabled_recommended" presentation="$(presentation.AutofillCreditCardEnabled)" valueName="AutofillCreditCardEnabled">
+      <parentCategory ref="DeprecatedPolicies_recommended"/>
+      <supportedOn ref="SUPPORTED_WIN7"/>
+      <enabledValue>
+        <decimal value="1"/>
+      </enabledValue>
+      <disabledValue>
+        <decimal value="0"/>
+      </disabledValue>
+    </policy>
     <policy class="Both" displayName="$(string.SafeBrowsingEnabled)" explainText="$(string.SafeBrowsingEnabled_Explain)" key="Software\Policies\Google\Chrome\Recommended" name="SafeBrowsingEnabled_recommended" presentation="$(presentation.SafeBrowsingEnabled)" valueName="SafeBrowsingEnabled">
       <parentCategory ref="DeprecatedPolicies_recommended"/>
       <supportedOn ref="SUPPORTED_WIN7"/>
@@ -1753,6 +1826,16 @@
       <elements>
         <list id="ExtensionExtendedBackgroundLifetimeForPortConnectionsToUrlsDesc" key="Software\Policies\Google\Chrome\ExtensionExtendedBackgroundLifetimeForPortConnectionsToUrls" valuePrefix=""/>
       </elements>
+    </policy>
+    <policy class="Both" displayName="$(string.ExtensionForceInstallWithSearchOrNewTabOverridesEnabled)" explainText="$(string.ExtensionForceInstallWithSearchOrNewTabOverridesEnabled_Explain)" key="Software\Policies\Google\Chrome" name="ExtensionForceInstallWithSearchOrNewTabOverridesEnabled" presentation="$(presentation.ExtensionForceInstallWithSearchOrNewTabOverridesEnabled)" valueName="ExtensionForceInstallWithSearchOrNewTabOverridesEnabled">
+      <parentCategory ref="Extensions"/>
+      <supportedOn ref="SUPPORTED_WIN7"/>
+      <enabledValue>
+        <decimal value="1"/>
+      </enabledValue>
+      <disabledValue>
+        <decimal value="0"/>
+      </disabledValue>
     </policy>
     <policy class="Both" displayName="$(string.ExtensionInstallAllowlist)" explainText="$(string.ExtensionInstallAllowlist_Explain)" key="Software\Policies\Google\Chrome" name="ExtensionInstallAllowlist" presentation="$(presentation.ExtensionInstallAllowlist)">
       <parentCategory ref="Extensions"/>
@@ -1842,22 +1925,22 @@
         </enum>
       </elements>
     </policy>
-    <policy class="Both" displayName="$(string.AutofillPredictionSettings)" explainText="$(string.AutofillPredictionSettings_Explain)" key="Software\Policies\Google\Chrome" name="AutofillPredictionSettings" presentation="$(presentation.AutofillPredictionSettings)">
+    <policy class="Both" displayName="$(string.AutofillGenAiSettings)" explainText="$(string.AutofillGenAiSettings_Explain)" key="Software\Policies\Google\Chrome" name="AutofillGenAiSettings" presentation="$(presentation.AutofillGenAiSettings)">
       <parentCategory ref="GenerativeAI"/>
       <supportedOn ref="SUPPORTED_WIN7"/>
       <elements>
-        <enum id="AutofillPredictionSettings" valueName="AutofillPredictionSettings">
-          <item displayName="$(string.AutofillPredictionSettings_Allowed)">
+        <enum id="AutofillGenAiSettings" valueName="AutofillGenAiSettings">
+          <item displayName="$(string.AutofillGenAiSettings_Allowed)">
             <value>
               <decimal value="0"/>
             </value>
           </item>
-          <item displayName="$(string.AutofillPredictionSettings_AllowedWithoutLogging)">
+          <item displayName="$(string.AutofillGenAiSettings_AllowedWithoutLogging)">
             <value>
               <decimal value="1"/>
             </value>
           </item>
-          <item displayName="$(string.AutofillPredictionSettings_Disabled)">
+          <item displayName="$(string.AutofillGenAiSettings_Disabled)">
             <value>
               <decimal value="2"/>
             </value>
@@ -2235,6 +2318,13 @@
       <supportedOn ref="SUPPORTED_WIN7"/>
       <elements>
         <list id="AllHttpAuthSchemesAllowedForOriginsDesc" key="Software\Policies\Google\Chrome\AllHttpAuthSchemesAllowedForOrigins" valuePrefix=""/>
+      </elements>
+    </policy>
+    <policy class="Both" displayName="$(string.AllHttpAuthSchemesAllowedForProxies)" explainText="$(string.AllHttpAuthSchemesAllowedForProxies_Explain)" key="Software\Policies\Google\Chrome" name="AllHttpAuthSchemesAllowedForProxies" presentation="$(presentation.AllHttpAuthSchemesAllowedForProxies)">
+      <parentCategory ref="HTTPAuthentication"/>
+      <supportedOn ref="SUPPORTED_WIN7"/>
+      <elements>
+        <list id="AllHttpAuthSchemesAllowedForProxiesDesc" key="Software\Policies\Google\Chrome\AllHttpAuthSchemesAllowedForProxies" valuePrefix=""/>
       </elements>
     </policy>
     <policy class="Both" displayName="$(string.AllowCrossOriginAuthPrompt)" explainText="$(string.AllowCrossOriginAuthPrompt_Explain)" key="Software\Policies\Google\Chrome" name="AllowCrossOriginAuthPrompt" presentation="$(presentation.AllowCrossOriginAuthPrompt)" valueName="AllowCrossOriginAuthPrompt">
@@ -2758,26 +2848,6 @@
         <list id="AutoOpenFileTypesDesc" key="Software\Policies\Google\Chrome\AutoOpenFileTypes" valuePrefix=""/>
       </elements>
     </policy>
-    <policy class="Both" displayName="$(string.AutofillAddressEnabled)" explainText="$(string.AutofillAddressEnabled_Explain)" key="Software\Policies\Google\Chrome" name="AutofillAddressEnabled" presentation="$(presentation.AutofillAddressEnabled)" valueName="AutofillAddressEnabled">
-      <parentCategory ref="googlechrome"/>
-      <supportedOn ref="SUPPORTED_WIN7"/>
-      <enabledValue>
-        <decimal value="1"/>
-      </enabledValue>
-      <disabledValue>
-        <decimal value="0"/>
-      </disabledValue>
-    </policy>
-    <policy class="Both" displayName="$(string.AutofillCreditCardEnabled)" explainText="$(string.AutofillCreditCardEnabled_Explain)" key="Software\Policies\Google\Chrome" name="AutofillCreditCardEnabled" presentation="$(presentation.AutofillCreditCardEnabled)" valueName="AutofillCreditCardEnabled">
-      <parentCategory ref="googlechrome"/>
-      <supportedOn ref="SUPPORTED_WIN7"/>
-      <enabledValue>
-        <decimal value="1"/>
-      </enabledValue>
-      <disabledValue>
-        <decimal value="0"/>
-      </disabledValue>
-    </policy>
     <policy class="Both" displayName="$(string.AutofillSettings)" explainText="$(string.AutofillSettings_Explain)" key="Software\Policies\Google\Chrome" name="AutofillSettings" presentation="$(presentation.AutofillSettings)">
       <parentCategory ref="googlechrome"/>
       <supportedOn ref="SUPPORTED_WIN7"/>
@@ -2801,16 +2871,6 @@
       <elements>
         <list id="AutoplayAllowlistDesc" key="Software\Policies\Google\Chrome\AutoplayAllowlist" valuePrefix=""/>
       </elements>
-    </policy>
-    <policy class="Both" displayName="$(string.BackForwardCacheForWebSocketsAllowed)" explainText="$(string.BackForwardCacheForWebSocketsAllowed_Explain)" key="Software\Policies\Google\Chrome" name="BackForwardCacheForWebSocketsAllowed" presentation="$(presentation.BackForwardCacheForWebSocketsAllowed)" valueName="BackForwardCacheForWebSocketsAllowed">
-      <parentCategory ref="googlechrome"/>
-      <supportedOn ref="SUPPORTED_WIN7"/>
-      <enabledValue>
-        <decimal value="1"/>
-      </enabledValue>
-      <disabledValue>
-        <decimal value="0"/>
-      </disabledValue>
     </policy>
     <policy class="Both" displayName="$(string.BackgroundModeEnabled)" explainText="$(string.BackgroundModeEnabled_Explain)" key="Software\Policies\Google\Chrome" name="BackgroundModeEnabled" presentation="$(presentation.BackgroundModeEnabled)" valueName="BackgroundModeEnabled">
       <parentCategory ref="googlechrome"/>
@@ -4300,16 +4360,6 @@
         <decimal value="0"/>
       </disabledValue>
     </policy>
-    <policy class="Both" displayName="$(string.ReduceAcceptLanguageEnabled)" explainText="$(string.ReduceAcceptLanguageEnabled_Explain)" key="Software\Policies\Google\Chrome" name="ReduceAcceptLanguageEnabled" presentation="$(presentation.ReduceAcceptLanguageEnabled)" valueName="ReduceAcceptLanguageEnabled">
-      <parentCategory ref="googlechrome"/>
-      <supportedOn ref="SUPPORTED_WIN7"/>
-      <enabledValue>
-        <decimal value="1"/>
-      </enabledValue>
-      <disabledValue>
-        <decimal value="0"/>
-      </disabledValue>
-    </policy>
     <policy class="Both" displayName="$(string.RemoteDebuggingAllowed)" explainText="$(string.RemoteDebuggingAllowed_Explain)" key="Software\Policies\Google\Chrome" name="RemoteDebuggingAllowed" presentation="$(presentation.RemoteDebuggingAllowed)" valueName="RemoteDebuggingAllowed">
       <parentCategory ref="googlechrome"/>
       <supportedOn ref="SUPPORTED_WIN7"/>
@@ -4951,26 +5001,6 @@
       <elements>
         <text id="ApplicationLocaleValue" maxLength="1000000" valueName="ApplicationLocaleValue"/>
       </elements>
-    </policy>
-    <policy class="Both" displayName="$(string.AutofillAddressEnabled)" explainText="$(string.AutofillAddressEnabled_Explain)" key="Software\Policies\Google\Chrome\Recommended" name="AutofillAddressEnabled_recommended" presentation="$(presentation.AutofillAddressEnabled)" valueName="AutofillAddressEnabled">
-      <parentCategory ref="googlechrome_recommended"/>
-      <supportedOn ref="SUPPORTED_WIN7"/>
-      <enabledValue>
-        <decimal value="1"/>
-      </enabledValue>
-      <disabledValue>
-        <decimal value="0"/>
-      </disabledValue>
-    </policy>
-    <policy class="Both" displayName="$(string.AutofillCreditCardEnabled)" explainText="$(string.AutofillCreditCardEnabled_Explain)" key="Software\Policies\Google\Chrome\Recommended" name="AutofillCreditCardEnabled_recommended" presentation="$(presentation.AutofillCreditCardEnabled)" valueName="AutofillCreditCardEnabled">
-      <parentCategory ref="googlechrome_recommended"/>
-      <supportedOn ref="SUPPORTED_WIN7"/>
-      <enabledValue>
-        <decimal value="1"/>
-      </enabledValue>
-      <disabledValue>
-        <decimal value="0"/>
-      </disabledValue>
     </policy>
     <policy class="Both" displayName="$(string.BackgroundModeEnabled)" explainText="$(string.BackgroundModeEnabled_Explain)" key="Software\Policies\Google\Chrome\Recommended" name="BackgroundModeEnabled_recommended" presentation="$(presentation.BackgroundModeEnabled)" valueName="BackgroundModeEnabled">
       <parentCategory ref="googlechrome_recommended"/>
@@ -6892,6 +6922,16 @@
         <decimal value="0"/>
       </disabledValue>
     </policy>
+    <policy class="Both" displayName="$(string.ReduceAcceptLanguageEnabled)" explainText="$(string.ReduceAcceptLanguageEnabled_Explain)" key="Software\Policies\Google\Chrome" name="ReduceAcceptLanguageEnabled" presentation="$(presentation.ReduceAcceptLanguageEnabled)" valueName="ReduceAcceptLanguageEnabled">
+      <parentCategory ref="RemovedPolicies"/>
+      <supportedOn ref="SUPPORTED_WIN7"/>
+      <enabledValue>
+        <decimal value="1"/>
+      </enabledValue>
+      <disabledValue>
+        <decimal value="0"/>
+      </disabledValue>
+    </policy>
     <policy class="Both" displayName="$(string.RendererCodeIntegrityEnabled)" explainText="$(string.RendererCodeIntegrityEnabled_Explain)" key="Software\Policies\Google\Chrome" name="RendererCodeIntegrityEnabled" presentation="$(presentation.RendererCodeIntegrityEnabled)" valueName="RendererCodeIntegrityEnabled">
       <parentCategory ref="RemovedPolicies"/>
       <supportedOn ref="SUPPORTED_WIN7"/>
@@ -7468,6 +7508,16 @@
         <text id="RemoteAccessHostTalkGadgetPrefix" maxLength="1000000" valueName="RemoteAccessHostTalkGadgetPrefix"/>
       </elements>
     </policy>
+    <policy class="Both" displayName="$(string.SafeBrowsingExtendedReportingEnabled)" explainText="$(string.SafeBrowsingExtendedReportingEnabled_Explain)" key="Software\Policies\Google\Chrome" name="SafeBrowsingExtendedReportingEnabled" presentation="$(presentation.SafeBrowsingExtendedReportingEnabled)" valueName="SafeBrowsingExtendedReportingEnabled">
+      <parentCategory ref="RemovedPolicies"/>
+      <supportedOn ref="SUPPORTED_WIN7"/>
+      <enabledValue>
+        <decimal value="1"/>
+      </enabledValue>
+      <disabledValue>
+        <decimal value="0"/>
+      </disabledValue>
+    </policy>
     <policy class="Both" displayName="$(string.DefaultSearchProviderIconURL)" explainText="$(string.DefaultSearchProviderIconURL_Explain)" key="Software\Policies\Google\Chrome\Recommended" name="DefaultSearchProviderIconURL_recommended" presentation="$(presentation.DefaultSearchProviderIconURL)">
       <parentCategory ref="RemovedPolicies_recommended"/>
       <supportedOn ref="SUPPORTED_WIN7"/>
@@ -7590,16 +7640,6 @@
         <decimal value="0"/>
       </disabledValue>
     </policy>
-    <policy class="Both" displayName="$(string.SafeBrowsingExtendedReportingEnabled)" explainText="$(string.SafeBrowsingExtendedReportingEnabled_Explain)" key="Software\Policies\Google\Chrome" name="SafeBrowsingExtendedReportingEnabled" presentation="$(presentation.SafeBrowsingExtendedReportingEnabled)" valueName="SafeBrowsingExtendedReportingEnabled">
-      <parentCategory ref="SafeBrowsing"/>
-      <supportedOn ref="SUPPORTED_WIN7"/>
-      <enabledValue>
-        <decimal value="1"/>
-      </enabledValue>
-      <disabledValue>
-        <decimal value="0"/>
-      </disabledValue>
-    </policy>
     <policy class="Both" displayName="$(string.SafeBrowsingProtectionLevel)" explainText="$(string.SafeBrowsingProtectionLevel_Explain)" key="Software\Policies\Google\Chrome" name="SafeBrowsingProtectionLevel" presentation="$(presentation.SafeBrowsingProtectionLevel)">
       <parentCategory ref="SafeBrowsing"/>
       <supportedOn ref="SUPPORTED_WIN7"/>
@@ -7700,6 +7740,16 @@
         <text id="HomepageLocation" maxLength="1000000" valueName="HomepageLocation"/>
       </elements>
     </policy>
+    <policy class="Both" displayName="$(string.LaunchOnStartupEnabled)" explainText="$(string.LaunchOnStartupEnabled_Explain)" key="Software\Policies\Google\Chrome" name="LaunchOnStartupEnabled" presentation="$(presentation.LaunchOnStartupEnabled)" valueName="LaunchOnStartupEnabled">
+      <parentCategory ref="Startup"/>
+      <supportedOn ref="SUPPORTED_WIN7"/>
+      <enabledValue>
+        <decimal value="1"/>
+      </enabledValue>
+      <disabledValue>
+        <decimal value="0"/>
+      </disabledValue>
+    </policy>
     <policy class="Both" displayName="$(string.NewTabPageLocation)" explainText="$(string.NewTabPageLocation_Explain)" key="Software\Policies\Google\Chrome" name="NewTabPageLocation" presentation="$(presentation.NewTabPageLocation)">
       <parentCategory ref="Startup"/>
       <supportedOn ref="SUPPORTED_WIN7"/>
@@ -7768,6 +7818,16 @@
       <elements>
         <text id="HomepageLocation" maxLength="1000000" valueName="HomepageLocation"/>
       </elements>
+    </policy>
+    <policy class="Both" displayName="$(string.LaunchOnStartupEnabled)" explainText="$(string.LaunchOnStartupEnabled_Explain)" key="Software\Policies\Google\Chrome\Recommended" name="LaunchOnStartupEnabled_recommended" presentation="$(presentation.LaunchOnStartupEnabled)" valueName="LaunchOnStartupEnabled">
+      <parentCategory ref="Startup_recommended"/>
+      <supportedOn ref="SUPPORTED_WIN7"/>
+      <enabledValue>
+        <decimal value="1"/>
+      </enabledValue>
+      <disabledValue>
+        <decimal value="0"/>
+      </disabledValue>
     </policy>
     <policy class="Both" displayName="$(string.RestoreOnStartup)" explainText="$(string.RestoreOnStartup_Explain)" key="Software\Policies\Google\Chrome\Recommended" name="RestoreOnStartup_recommended" presentation="$(presentation.RestoreOnStartup)">
       <parentCategory ref="Startup_recommended"/>

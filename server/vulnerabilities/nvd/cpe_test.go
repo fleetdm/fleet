@@ -2041,6 +2041,17 @@ func TestCPEFromSoftwareIntegration(t *testing.T) {
 			}, cpe: "cpe:2.3:a:hashicorp:vault:1.4.0:*:*:*:*:macos:*:*",
 		},
 		{
+			// Without a translation, Homebrew's "openvpn" formula matched aviatrix:openvpn (the
+			// Aviatrix VPN Client) instead of openvpn:openvpn.
+			software: fleet.Software{
+				Name:             "openvpn",
+				Source:           "homebrew_packages",
+				Version:          "2.6.13",
+				Vendor:           "",
+				BundleIdentifier: "",
+			}, cpe: "cpe:2.3:a:openvpn:openvpn:2.6.13:*:*:*:*:macos:*:*",
+		},
+		{
 			software: fleet.Software{
 				Name:             "pass",
 				Source:           "homebrew_packages",

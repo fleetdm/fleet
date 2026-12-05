@@ -2996,17 +2996,51 @@ func (s *integrationMDMTestSuite) TestWindowsEmptyHostUUIDDoesNotMatchUnlinkedEn
 			http.StatusUnprocessableEntity)
 	}
 
-	// Queued by device ID, as Fleet does before the enrollment is linked.
+	// Queued for the enrollment, as a management session does before the enrollment is linked.
+	unlinkedEnrollment, err := s.ds.MDMWindowsGetEnrolledDeviceWithDeviceID(ctx, unlinkedDevice.MDMDeviceID)
+	require.NoError(t, err)
 	deviceCmd := &fleet.MDMWindowsCommand{
 		CommandUUID:  uuid.NewString(),
 		RawCommand:   []byte(`<Get><CmdID>1</CmdID><Item><Target><LocURI>./DevDetail/SwV</LocURI></Target></Item></Get>`),
 		TargetLocURI: "./DevDetail/SwV",
 	}
-	require.NoError(t, s.ds.MDMWindowsInsertCommandForHosts(ctx, []string{unlinkedDevice.MDMDeviceID}, deviceCmd))
+	require.NoError(t, s.ds.MDMWindowsInsertCommandsForEnrollment(ctx, unlinkedEnrollment.ID, []*fleet.MDMWindowsCommand{deviceCmd}))
 	var listResp listMDMCommandsResponse
 	s.DoJSON("GET", "/api/latest/fleet/commands", nil, http.StatusOK, &listResp, "host_identifier", emptyUUIDHost.Hostname)
 	assert.Empty(t, listResp.Results)
 	var resultsResp getMDMCommandResultsResponse
 	s.DoJSON("GET", "/api/latest/fleet/commands/results", nil, http.StatusOK, &resultsResp, "command_uuid", deviceCmd.CommandUUID)
 	assert.Empty(t, resultsResp.Results)
+}
+
+func (s *integrationMDMTestSuite) TestWindowsMDMDeviceIDMatchingAnotherHostUUID() {
+	t := s.T()
+	ctx := t.Context()
+
+	victim, victimDevice := createWindowsHostThenEnrollMDM(s.ds, s.server.URL, t)
+	// The enrolling client chooses its DeviceID, so another enrollment can carry the victim's host UUID as its device ID.
+	otherHost := createOrbitEnrolledHost(t, "windows", uuid.NewString(), s.ds)
+	otherDevice := mdmtest.NewTestMDMClientWindowsProgramatic(s.server.URL, *otherHost.OrbitNodeKey)
+	otherDevice.DeviceID = victim.UUID
+	require.NoError(t, otherDevice.Enroll())
+
+	customCmdUUID := uuid.NewString()
+	customCmd := base64.StdEncoding.EncodeToString([]byte(fmt.Sprintf(
+		`<Exec><CmdID>%s</CmdID><Item><Target><LocURI>./Device/Vendor/MSFT/Reboot/RebootNow</LocURI></Target></Item></Exec>`,
+		customCmdUUID)))
+	s.Do("POST", "/api/latest/fleet/commands/run", runMDMCommandRequest{Command: customCmd, HostUUIDs: []string{victim.UUID}},
+		http.StatusOK)
+	s.Do("POST", fmt.Sprintf("/api/latest/fleet/hosts/%d/wipe", victim.ID), nil, http.StatusOK)
+	wipeStatus, err := s.ds.GetHostLockWipeStatus(ctx, victim)
+	require.NoError(t, err)
+	require.NotNil(t, wipeStatus.WipeMDMCommand)
+
+	victimCmds, err := victimDevice.StartManagementSession()
+	require.NoError(t, err)
+	otherCmds, err := otherDevice.StartManagementSession()
+	require.NoError(t, err)
+	for _, cmdUUID := range []string{customCmdUUID, wipeStatus.WipeMDMCommand.CommandUUID} {
+		assert.Contains(t, victimCmds, cmdUUID)
+		assert.NotContains(t, otherCmds, cmdUUID)
+	}
 }

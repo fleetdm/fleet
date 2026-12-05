@@ -2736,7 +2736,7 @@ type Datastore interface {
 
 	// MDMWindowsEnqueuePollScheduleCommand enqueues the DMClient poll-schedule Replace command and records the intended relaxed state for the
 	// enrollment.
-	MDMWindowsEnqueuePollScheduleCommand(ctx context.Context, mdmDeviceID string, enrollmentID uint, cmd *MDMWindowsCommand, relaxed bool) error
+	MDMWindowsEnqueuePollScheduleCommand(ctx context.Context, enrollmentID uint, cmd *MDMWindowsCommand, relaxed bool) error
 
 	// SetMDMWindowsEnrollmentLoginStatus records the com.microsoft/MDM/LoginStatus value the device reported for this enrollment.
 	SetMDMWindowsEnrollmentLoginStatus(ctx context.Context, enrollmentID uint, status *WindowsMDMLoginStatus) error
@@ -2819,10 +2819,9 @@ type Datastore interface {
 	// MDMWindowsInsertCommandForHostUUIDs is a fire-and-forget enqueue of a single command to multiple hosts identified by UUID.
 	MDMWindowsInsertCommandForHostUUIDs(ctx context.Context, hostUUIDs []string, cmd *MDMWindowsCommand) error
 
-	// MDMWindowsInsertCommandsForHost atomically inserts a batch of Windows MDM commands targeting a single host
-	// (identified by host UUID or MDM device ID). All commands succeed or none do, in one transaction. Used by
-	// the ESP finalize path so a partial-insert + fresh-UUID retry can't leave orphan rows in the queue.
-	MDMWindowsInsertCommandsForHost(ctx context.Context, hostUUIDOrDeviceID string, cmds []*MDMWindowsCommand) error
+	// MDMWindowsInsertCommandsForEnrollment atomically inserts a batch of Windows MDM commands for one enrollment. All commands succeed
+	// or none do, in one transaction, so a partial-insert + fresh-UUID retry can't leave orphan rows in the queue.
+	MDMWindowsInsertCommandsForEnrollment(ctx context.Context, enrollmentID uint, cmds []*MDMWindowsCommand) error
 
 	MDMWindowsBulkInsertCommands(ctx context.Context, cmds []*MDMWindowsCommand) error
 
@@ -4115,7 +4114,7 @@ type Datastore interface {
 	// QueueWindowsMDMEnrollSecretPush makes sure the Windows MDM enrollment has a live one-time enroll secret, reusing an unconsumed
 	// one, and queues pushCmd, which delivers it, plus installCmd when not nil, in one transaction. It does nothing and returns false
 	// when WindowsMDMEnrollSecretPushed reports the live secret as pushed.
-	QueueWindowsMDMEnrollSecretPush(ctx context.Context, enrollmentID uint, mdmDeviceID string, pushCmd, installCmd *MDMWindowsCommand) (bool, error)
+	QueueWindowsMDMEnrollSecretPush(ctx context.Context, enrollmentID uint, pushCmd, installCmd *MDMWindowsCommand) (bool, error)
 
 	// DeleteUnusedWindowsMDMOneTimeEnrollSecrets deletes the unused one-time enroll secrets not bound to a host that were minted for
 	// the Windows MDM enrollment.
@@ -4593,14 +4592,14 @@ type Datastore interface {
 	GetCurrentTime(ctx context.Context) (time.Time, error)
 
 	// GetWindowsMDMCommandsForResending retrieves Windows MDM commands that failed to be delivered
-	// and need to be resent based on their command IDs.
+	// and need to be resent based on their command IDs, from the given enrollment's queue.
 	//
 	// Returns a slice of MDMWindowsCommand pointers containing the commands to be resent.
-	GetWindowsMDMCommandsForResending(ctx context.Context, deviceID string, failedCommandIds []string) ([]*MDMWindowsCommand, error)
+	GetWindowsMDMCommandsForResending(ctx context.Context, enrollmentID uint, failedCommandIds []string) ([]*MDMWindowsCommand, error)
 
-	// ResendWindowsMDMCommand marks the specified Windows MDM command for resend
+	// ResendWindowsMDMCommand marks the specified Windows MDM command for resend on the given enrollment
 	// by inserting a new command entry, command queue, but also updates the host profile reference.
-	ResendWindowsMDMCommand(ctx context.Context, mdmDeviceId string, newCmd *MDMWindowsCommand, oldCmd *MDMWindowsCommand) error
+	ResendWindowsMDMCommand(ctx context.Context, enrolledDevice *MDMWindowsEnrolledDevice, newCmd *MDMWindowsCommand, oldCmd *MDMWindowsCommand) error
 
 	// GetHostVPPInstallByCommandUUID retrieves the Apple VPP app install record
 	// for the given command UUID.

@@ -173,7 +173,7 @@ func (svc *Service) pushEnrollSecretToOrphanedEnrollment(ctx context.Context, en
 		}
 	}
 
-	queued, err := svc.ds.QueueWindowsMDMEnrollSecretPush(ctx, enrolledDevice.ID, enrolledDevice.MDMDeviceID, pushCmd, installCmd)
+	queued, err := svc.ds.QueueWindowsMDMEnrollSecretPush(ctx, enrolledDevice.ID, pushCmd, installCmd)
 	if err != nil {
 		logger.ErrorContext(ctx, "failed to queue a one-time enroll secret push", "err", err)
 		ctxerr.Handle(ctx, err)

@@ -228,11 +228,41 @@ if [ ! -x "$BIN" ]; then
 fi
 [ -n "$BIN" ] && [ -x "$BIN" ] || { detach_dmg "$MOUNT_POINT" >/dev/null 2>&1; rmdir "$MOUNT_POINT" >/dev/null 2>&1 || true; echo "installer binary not found"; exit 1; }
 
-# Try silent, fall back to normal if needed
-"$BIN" --mode=silent >/dev/null 2>&1 || "$BIN" >/dev/null 2>&1
+# The installer has no timeout of its own, so stop it well before Fleet's
+# 1-hour script limit and report the failure instead.
+INSTALL_TIMEOUT=1800
+INSTALL_LOG="$(mktemp "/tmp/adobe_cc_install.XXXXXX")"
+"$BIN" --mode=silent >"$INSTALL_LOG" 2>&1 &
+INSTALL_PID=$!
+elapsed=0
+while kill -0 "$INSTALL_PID" 2>/dev/null && [ "$elapsed" -lt "$INSTALL_TIMEOUT" ]; do
+  sleep 5
+  elapsed=$((elapsed + 5))
+done
+if kill -0 "$INSTALL_PID" 2>/dev/null; then
+  echo "Creative Cloud installer didn't finish within $((INSTALL_TIMEOUT / 60)) minutes; stopping it."
+  pkill -TERM -P "$INSTALL_PID" >/dev/null 2>&1
+  kill -TERM "$INSTALL_PID" >/dev/null 2>&1
+  sleep 5
+  pkill -KILL -P "$INSTALL_PID" >/dev/null 2>&1
+  kill -KILL "$INSTALL_PID" >/dev/null 2>&1
+  wait "$INSTALL_PID" 2>/dev/null
+  INSTALL_STATUS=124
+else
+  wait "$INSTALL_PID"
+  INSTALL_STATUS=$?
+fi
 
 detach_dmg "$MOUNT_POINT" >/dev/null 2>&1
 rmdir "$MOUNT_POINT" >/dev/null 2>&1 || true
+
+if [ "$INSTALL_STATUS" -ne 0 ]; then
+  echo "Creative Cloud installer failed with exit code $INSTALL_STATUS."
+  tail -n 40 "$INSTALL_LOG"
+  rm -f "$INSTALL_LOG"
+  exit "$INSTALL_STATUS"
+fi
+rm -f "$INSTALL_LOG"
 
 relaunch_application "com.adobe.acc.AdobeCreativeCloud"
 

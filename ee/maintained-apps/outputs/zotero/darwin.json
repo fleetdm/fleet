@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "10.0.9",
+      "version": "10.0.10",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'org.zotero.zotero';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'org.zotero.zotero' AND version_compare(bundle_short_version, '10.0.9') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'org.zotero.zotero' AND version_compare(bundle_short_version, '10.0.10') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'org.zotero.zotero' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://download.zotero.org/client/release/10.0.9/Zotero-10.0.9.dmg",
+      "installer_url": "https://download.zotero.org/client/release/10.0.10/Zotero-10.0.10.dmg",
       "install_script_ref": "68c10e94",
       "uninstall_script_ref": "f943f79b",
-      "sha256": "fa42a04c33028ee020ccf47e64b3e135ce2fc57ba9a099e9f467f280ea56a387",
+      "sha256": "4685cbae88441639ed3f2a8dd598e631f3b4d9ec7cef4458f1a5725b916df4c1",
       "default_categories": [
         "Productivity"
       ]
