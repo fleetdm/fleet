@@ -242,7 +242,7 @@ later, and \`[iOS supervised]\` means it does nothing on an iPhone or iPad that 
           }
           inlineText = `${labelText}{${renderedElementKeys.join(', ')}}`;
         } else if(arrayElement) {
-          let elementConstraint = renderKey(arrayElement, depth, supportedOS).constraint;
+          let elementConstraint = renderKey(arrayElement, depth, supportedOS).constraint || constraint;
           inlineText = `${labelText}${elementConstraint ? `:${elementConstraint}` : ''}`;
         } else if(key.subkeys && key.subkeys.length > 0) {
           // A dictionary: the bare name rather than the label, since its braces already give its shape.
@@ -776,6 +776,12 @@ ${COULD_NOT_GENERATE_SHAPE}`;
           // Only when the model is given the PPPC payload.  None provided means it was given the whole schema.
           ...(applePayloadTypesProvided.length === 0 || _.contains(applePayloadTypesProvided, 'com.apple.TCC.configuration-profile-policy') ? [
             'fleetd, Fleet\'s agent (also called orbit), is not an app bundle, so a Privacy Preferences Policy Control entry for it identifies it by path, never by bundle ID.  For each service granted or denied to it, write four entries, one for each of its executables: /opt/orbit/bin/orbit/macos/stable/orbit, /opt/orbit/bin/orbit/macos/edge/orbit, /opt/orbit/bin/orbit/macos/stable/Fleet, and /opt/orbit/bin/orbit/macos/edge/Fleet.  Each has IdentifierType path and the CodeRequirement `identifier "com.fleetdm.orbit" and anchor apple generic and certificate 1[field.1.2.840.113635.100.6.2.6] /* exists */ and certificate leaf[field.1.2.840.113635.100.6.1.13] /* exists */ and certificate leaf[subject.OU] = "8VBZ3948LU"`.',
+          ] : []),
+          // Apple's manifest gives tile-data a url and a file-type of 0, 1, or 3, but the Dock installs that and never
+          // shows the app.  This is the shape the Dock itself writes, with Apple's label in place of file-label.
+          ...(applePayloadTypesProvided.length === 0 || _.contains(applePayloadTypesProvided, 'com.apple.dock') ? [
+            'An app in the Dock is a dict with tile-type file-tile and a tile-data dict holding exactly three keys: label, the app\'s name; file-type 41; and file-data, a dict of _CFURLString, the app\'s file URL with a trailing slash and spaces written as %20, and _CFURLStringType 15.  Apple\'s built-in apps are in /System/Applications (file:///System/Applications/System%20Settings.app/), and other installed apps are in /Applications.  Safari is the exception: /Applications/Safari.app is a link, which the Dock shows with an alias arrow, so use where it actually is, file:///System/Cryptexes/App/System/Applications/Safari.app/.  Write file-type 41 even though the provided list gives 0, 1, or 3, and never give an app a url: the Dock ignores it.  file-label is not a key of this payload.',
+            'Put apps in static-apps, which adds them in front of the apps users already have and keeps users from removing them.  Never use persistent-apps: a profile\'s list replaces the apps users have in the Dock and erases their own list.  When the request doesn\'t ask to stop users removing the apps, say in "deliveryNotes" that users can\'t remove them.  Set static-only only when the request asks for a Dock with nothing but the listed apps, since it removes every other app from the Dock.',
           ] : []),
           // Document shape.
           ...(isWrittenFromSettings ? [
