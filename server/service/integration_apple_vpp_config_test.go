@@ -694,6 +694,10 @@ func (s *integrationMDMTestSuite) TestVPPManagedConfigurationOnInstallCommand() 
 		for _, sw := range hostSw.Software {
 			if sw.ID == titleID {
 				foundInList = true
+				require.NotNil(t, sw.AppStoreApp)
+				require.NotNil(t, sw.AppStoreApp.LastInstall)
+				require.Empty(t, sw.AppStoreApp.LastInstall.CommandUUID,
+					"host software must not expose a command UUID when no MDM command was enqueued")
 				break
 			}
 		}
