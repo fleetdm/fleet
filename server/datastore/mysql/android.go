@@ -2011,8 +2011,16 @@ func (ds *Datastore) MarkAndroidFleetDefaultPolicyUnverified(ctx context.Context
 // See https://github.com/fleetdm/fleet/issues/32032#issuecomment-3229548389
 // for more details on the rationale of that approach.
 func (ds *Datastore) ListMDMAndroidProfilesToSend(ctx context.Context, cursor string, batchSize int) ([]*fleet.MDMAndroidProfilePayload, []*fleet.MDMAndroidProfilePayload, error) {
-	var toApplyProfiles, toRemoveProfiles []*fleet.MDMAndroidProfilePayload
-	err := ds.withTx(ctx, func(tx sqlx.ExtContext) error {
+	toApplyProfiles, toRemoveProfiles, _, err := ds.listMDMAndroidProfilesToSend(ctx, cursor, batchSize)
+	return toApplyProfiles, toRemoveProfiles, err
+}
+
+// listMDMAndroidProfilesToSend is ListMDMAndroidProfilesToSend that also returns the listed
+// host UUIDs in the order the cursor uses.
+func (ds *Datastore) listMDMAndroidProfilesToSend(ctx context.Context, cursor string, batchSize int) (
+	toApplyProfiles, toRemoveProfiles []*fleet.MDMAndroidProfilePayload, hostUUIDs []string, err error,
+) {
+	err = ds.withTx(ctx, func(tx sqlx.ExtContext) error {
 		var installCursorPred, removeCursorPred string
 		var args []any
 		if cursor != "" {
@@ -2096,7 +2104,6 @@ func (ds *Datastore) ListMDMAndroidProfilesToSend(ctx context.Context, cursor st
 		//
 		// see https://github.com/fleetdm/fleet/issues/25557#issuecomment-3246496873
 
-		var hostUUIDs []string
 		if err := sqlx.SelectContext(ctx, tx, &hostUUIDs, hostsWithChangesStmt, args...); err != nil {
 			return ctxerr.Wrap(ctx, err, "list android hosts with profile changes")
 		}
@@ -2157,7 +2164,7 @@ func (ds *Datastore) ListMDMAndroidProfilesToSend(ctx context.Context, cursor st
 
 		return nil
 	})
-	return toApplyProfiles, toRemoveProfiles, err
+	return toApplyProfiles, toRemoveProfiles, hostUUIDs, err
 }
 
 // ResetMDMAndroidHostProfilesForRedelivery marks every profile install of the host as
@@ -2669,44 +2676,64 @@ func (ds *Datastore) bulkSetPendingMDMAndroidHostProfilesDB(
 		return false, nil
 	}
 
-	profilesToInstall, profilesToRemove, err := ds.ListMDMAndroidProfilesToSend(ctx, "", 0)
-	if err != nil {
-		return false, ctxerr.Wrap(ctx, err, "list android profiles to send")
+	pageSize := bulkSetPendingAndroidHostsPageSize
+	if ds.testBulkSetPendingAndroidHostsPageSize > 0 {
+		pageSize = ds.testBulkSetPendingAndroidHostsPageSize
 	}
 
-	if len(profilesToInstall) == 0 && len(profilesToRemove) == 0 {
-		return false, nil
-	}
-
-	var profilesToUpsert []*fleet.MDMAndroidProfilePayload
-	for setIndex, profiles := range [][]*fleet.MDMAndroidProfilePayload{profilesToInstall, profilesToRemove} {
-		operationType := fleet.MDMOperationTypeInstall
-		if setIndex == 1 {
-			operationType = fleet.MDMOperationTypeRemove
+	var cursor string
+	for {
+		profilesToInstall, profilesToRemove, pageHostUUIDs, err := ds.listMDMAndroidProfilesToSend(ctx, cursor, pageSize)
+		if err != nil {
+			return updatedDB, ctxerr.Wrap(ctx, err, "list android profiles to send")
 		}
 
-		for _, p := range profiles {
-			profilesToUpsert = append(profilesToUpsert, &fleet.MDMAndroidProfilePayload{
-				ProfileUUID:             p.ProfileUUID,
-				ProfileName:             p.ProfileName,
-				HostUUID:                p.HostUUID,
-				OperationType:           operationType,
-				Status:                  nil,
-				Detail:                  "",
-				PolicyRequestUUID:       nil,
-				DeviceRequestUUID:       nil,
-				RequestFailCount:        0,
-				IncludedInPolicyVersion: nil,
-			})
+		if len(pageHostUUIDs) == 0 {
+			return updatedDB, nil
 		}
-	}
 
-	if err := ds.bulkUpsertMDMAndroidHostProfiles(ctx, profilesToUpsert, true, nil); err != nil {
-		return false, ctxerr.Wrap(ctx, err, "bulk reset android host profiles to pending")
-	}
+		var profilesToUpsert []*fleet.MDMAndroidProfilePayload
+		for setIndex, profiles := range [][]*fleet.MDMAndroidProfilePayload{profilesToInstall, profilesToRemove} {
+			operationType := fleet.MDMOperationTypeInstall
+			if setIndex == 1 {
+				operationType = fleet.MDMOperationTypeRemove
+			}
 
-	return true, nil
+			for _, p := range profiles {
+				profilesToUpsert = append(profilesToUpsert, &fleet.MDMAndroidProfilePayload{
+					ProfileUUID:             p.ProfileUUID,
+					ProfileName:             p.ProfileName,
+					HostUUID:                p.HostUUID,
+					OperationType:           operationType,
+					Status:                  nil,
+					Detail:                  "",
+					PolicyRequestUUID:       nil,
+					DeviceRequestUUID:       nil,
+					RequestFailCount:        0,
+					IncludedInPolicyVersion: nil,
+				})
+			}
+		}
+
+		if err := ds.bulkUpsertMDMAndroidHostProfiles(ctx, profilesToUpsert, true, nil); err != nil {
+			return updatedDB, ctxerr.Wrap(ctx, err, "bulk reset android host profiles to pending")
+		}
+		updatedDB = true
+
+		if len(pageHostUUIDs) < pageSize {
+			return updatedDB, nil
+		}
+		// The last listed host, not the Go maximum: the SQL order uses the column's
+		// case-insensitive collation.
+		cursor = pageHostUUIDs[len(pageHostUUIDs)-1]
+	}
 }
+
+// bulkSetPendingAndroidHostsPageSize keeps each page under MySQL's 65,535 placeholders:
+// listing Android profiles to send passes every listed host UUID 7 times in one statement.
+// Each page re-evaluates the applicable profiles of all Android hosts, so it is kept close
+// to that limit.
+const bulkSetPendingAndroidHostsPageSize = 9000
 
 // ListAndroidEnrolledDevicesForReconcile returns Android devices currently marked as enrolled in Fleet.
 func (ds *Datastore) ListAndroidEnrolledDevicesForReconcile(ctx context.Context) ([]*android.Device, error) {
