@@ -1,0 +1,23 @@
+{
+  "_comment": "Registry of Claude scheduled jobs (routines) that depend on handbook ritual files. The 'Check Claude scheduled jobs' workflow reads this when a PR changes handbook/**/*.rituals.yml. When you add, change or retire a Claude scheduled job that reads the handbook, update this file in the same PR. 'watches' are file globs (* matches any characters, including /). 'ritualTasks' are ritual `task:` names the job relies on; a changed line that mentions one marks the job as directly affected.",
+  "jobs": [
+    {
+      "name": "Friday KPI blank-cell check",
+      "schedule": "Fridays at 6pm ET (5pm CT, the KPI deadline)",
+      "whatItDoes": "Reads the KPIs tab of the OKRs + KPIs sheet, lists blank cells for the week, and follows each department's *.rituals.yml and handbook section to name the responsible DRI. Posts the result in the Slack thread it was set up from.",
+      "watches": [
+        "handbook/*/*.rituals.yml",
+        "handbook/people/README.md",
+        "handbook/finance/README.md",
+        "handbook/engineering/README.md",
+        "handbook/marketing/README.md"
+      ],
+      "ritualTasks": [
+        "Schedule weekly update",
+        "Complete Finance KPI inputs",
+        "Update KPIs"
+      ],
+      "howToUpdate": "Ask @Claude in Slack (in the thread where the job posts) to update the scheduled task's prompt, then update this registry entry if its dependencies changed."
+    }
+  ]
+}
