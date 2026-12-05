@@ -346,7 +346,7 @@ func testNewMDMAppleConfigProfileDuplicateIdentifier(t *testing.T, ds *Datastore
 	prof, err = ds.GetMDMAppleConfigProfile(ctx, labelProf.ProfileUUID)
 	require.NoError(t, err)
 	require.Len(t, prof.LabelsIncludeAll, 1)
-	require.Equal(t, lbl.Name, prof.LabelsIncludeAll[0].LabelName)
+	require.Empty(t, prof.LabelsIncludeAll[0].LabelName)
 	require.True(t, prof.LabelsIncludeAll[0].Broken)
 }
 
@@ -2352,7 +2352,8 @@ func testBatchSetMDMAppleProfilesClearsStaleBrokenLabels(t *testing.T, ds *Datas
 		var rows []row
 		ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
 			return sqlx.SelectContext(ctx, q, &rows,
-				`SELECT label_id, label_name, exclude FROM mdm_configuration_profile_labels WHERE apple_profile_uuid = ? ORDER BY label_name`,
+				`SELECT mcpl.label_id, COALESCE(l.name, '') AS label_name, mcpl.exclude FROM mdm_configuration_profile_labels mcpl
+				LEFT JOIN labels l ON l.id = mcpl.label_id WHERE mcpl.apple_profile_uuid = ? ORDER BY mcpl.id`,
 				profileUUID)
 		})
 		return rows
@@ -2368,8 +2369,8 @@ func testBatchSetMDMAppleProfilesClearsStaleBrokenLabels(t *testing.T, ds *Datas
 	// Simulate labelX being deleted.
 	ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
 		_, err := q.ExecContext(ctx,
-			`UPDATE mdm_configuration_profile_labels SET label_id = NULL WHERE apple_profile_uuid = ? AND label_name = ?`,
-			profileUUID, labelX.Name)
+			`UPDATE mdm_configuration_profile_labels SET label_id = NULL WHERE apple_profile_uuid = ? AND label_id = ?`,
+			profileUUID, labelX.ID)
 		return err
 	})
 	rows = loadRows()

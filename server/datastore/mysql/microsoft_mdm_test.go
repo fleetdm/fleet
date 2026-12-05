@@ -4254,7 +4254,7 @@ func testMDMWindowsConfigProfiles(t *testing.T, ds *Datastore) {
 	prof, err = ds.GetMDMWindowsConfigProfile(ctx, profWithLabel.ProfileUUID)
 	require.NoError(t, err)
 	require.Len(t, prof.LabelsIncludeAll, 1)
-	require.Equal(t, label.Name, prof.LabelsIncludeAll[0].LabelName)
+	require.Empty(t, prof.LabelsIncludeAll[0].LabelName)
 	require.Zero(t, prof.LabelsIncludeAll[0].LabelID)
 	require.True(t, prof.LabelsIncludeAll[0].Broken)
 
@@ -7439,8 +7439,8 @@ func testDeleteProfileLocURIProtection(t *testing.T, ds *Datastore) {
 		require.NoError(t, err)
 		ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
 			_, err := q.ExecContext(ctx,
-				`INSERT INTO mdm_configuration_profile_labels (windows_profile_uuid, label_name, label_id) VALUES (?, ?, ?)`,
-				profB2UUID, scopeLabel.Name, scopeLabel.ID)
+				`INSERT INTO mdm_configuration_profile_labels (windows_profile_uuid, label_id) VALUES (?, ?)`,
+				profB2UUID, scopeLabel.ID)
 			return err
 		})
 

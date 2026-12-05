@@ -1142,8 +1142,8 @@ func (s *integrationMDMTestSuite) TestListMDMConfigProfiles() {
 		Scope:              string(fleet.PayloadScopeSystem),
 		// labels are ordered by name
 		LabelsExcludeAny: []fleet.ConfigurationProfileLabel{
+			{LabelID: 0, Broken: true},
 			{LabelID: lblBar.ID, LabelName: lblBar.Name},
-			{LabelID: 0, LabelName: lblFoo.Name, Broken: true},
 		},
 	}, listResp.Profiles[0])
 	require.Equal(t, &fleet.MDMConfigProfilePayload{
@@ -1153,8 +1153,8 @@ func (s *integrationMDMTestSuite) TestListMDMConfigProfiles() {
 		Platform:    "windows",
 		// labels are ordered by name
 		LabelsIncludeAll: []fleet.ConfigurationProfileLabel{
+			{LabelID: 0, Broken: true},
 			{LabelID: lblBar.ID, LabelName: lblBar.Name},
-			{LabelID: 0, LabelName: lblFoo.Name, Broken: true},
 		},
 	}, listResp.Profiles[1])
 	require.Equal(t, &fleet.MDMConfigProfilePayload{
@@ -1180,8 +1180,8 @@ func (s *integrationMDMTestSuite) TestListMDMConfigProfiles() {
 		Platform:    "windows",
 		// labels are ordered by name
 		LabelsIncludeAll: []fleet.ConfigurationProfileLabel{
+			{LabelID: 0, Broken: true},
 			{LabelID: lblBar.ID, LabelName: lblBar.Name},
-			{LabelID: 0, LabelName: lblFoo.Name, Broken: true},
 		},
 	}, getProfResp.MDMConfigProfilePayload)
 
@@ -1200,8 +1200,8 @@ func (s *integrationMDMTestSuite) TestListMDMConfigProfiles() {
 		Scope:              string(fleet.PayloadScopeSystem),
 		// labels are ordered by name
 		LabelsExcludeAny: []fleet.ConfigurationProfileLabel{
+			{LabelID: 0, Broken: true},
 			{LabelID: lblBar.ID, LabelName: lblBar.Name},
-			{LabelID: 0, LabelName: lblFoo.Name, Broken: true},
 		},
 	}, getProfResp.MDMConfigProfilePayload)
 
