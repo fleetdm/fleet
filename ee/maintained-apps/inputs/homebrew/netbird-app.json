@@ -4,5 +4,9 @@
   "token": "netbird-app",
   "installer_format": "pkg",
   "slug": "netbird-app/darwin",
+  "pre_uninstall_scripts": [
+    "# Before macOS 13, NetBird's launch-at-login setting is a LaunchAgent named after its bundle ID.",
+    "remove_launchctl_service 'io.netbird.client'"
+  ],
   "default_categories": ["Productivity"]
 }
