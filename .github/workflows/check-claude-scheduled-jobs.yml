@@ -43,7 +43,8 @@ jobs:
         run: |
           set -euo pipefail
           # Changed files that are rituals or that a registered job watches, and their diff,
-          # from the API (no PR code is run).
+          # from the API (no PR code is run). Filenames with unusual characters are skipped so
+          # they cannot inject Markdown (links, mentions) into the comment.
           gh api --paginate "repos/$REPO/pulls/$PR_NUMBER/files" > files.json
           jq -r '.jobs[].watches[]' .github/claude-scheduled-jobs.json | sort -u > globs.txt
           : > changed.txt
@@ -58,7 +59,7 @@ jobs:
             [ -z "$match" ] && continue
             echo "$f" >> changed.txt
             jq -r --arg f "$f" '.[] | select(.filename == $f) | .patch // empty' files.json >> patches.txt
-          done < <(jq -r '.[] | select(.filename | startswith("handbook/")) | .filename' files.json)
+          done < <(jq -r '.[] | select(.filename | test("^handbook/[A-Za-z0-9._/-]+$")) | .filename' files.json)
 
           if [ ! -s changed.txt ]; then
             echo "No ritual or watched handbook files changed; nothing to check."
