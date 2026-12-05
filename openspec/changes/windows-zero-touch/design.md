@@ -25,7 +25,7 @@ The branch conflicts with `main`. Two of the conflicts need rework, not just a m
 | Setting | None; the files on the device turn it on | Decided |
 | No IdP connected | The sign-in page says that IT needs to connect one, and setup continues once they do | Decided; the wording is proposed |
 | `unattend.xml` account | Random password during setup, deleted at the sign-in screen | Decided |
-| Reset this PC | Later | Decided |
+| Reset | Fleet's Reset action and Reset this PC with "Remove everything" bring zero-touch back | Decided; how is investigated first (group 10) |
 | Output of `fleetctl` | A folder, not an MSI | Decided; contents and command name wait for a later investigation (question D) |
 | Activities | Per host, no enabled or disabled activities | Decided |
 | Cancel button, API and activity | Cut | Decided |
@@ -104,8 +104,8 @@ fleetd doesn't report anything. After a restart, which Windows needs to reload i
 the device has one. The managed local admin isn't held, so a device that has been online with MDM on can have it already.
 
 **Known limitation:** if it's pressed before the IdP sign-in, the host stays held, and nothing in Fleet ends that. IT gets in to
-troubleshoot, and then sets the device up again from the start. After the IdP sign-in nothing is held, so this doesn't affect a device
-blocked by a failed install.
+troubleshoot, and then resets the device, which brings back the sign-in page with the same hold (D11). After the IdP sign-in nothing is
+held, so this doesn't affect a device blocked by a failed install.
 
 **How, proposed:** the web view runs as a hidden account with no rights, so it can't take the gate down itself, and the password step is the
 credential provider's own UI, without the web view. fleetd's broker, which runs as SYSTEM on the sign-in desktop, registers the hotkey
@@ -165,6 +165,7 @@ the others.
 | 5. fleetd | 15 files, +2,860 | Group 3 | With the contract: one text conflict, builds for x64 and ARM64, unit tests pass |
 | 6. Packaging and provisioning folder | 6 files, +163, plus the new folder | Group 2 in TUF to run, nothing to compile | Builds; template tests pass |
 | 7. Frontend | about 10 files, +150, without Cancel and the setting | Group 4 | Not tried |
+| 10. Reset | Not in the draft PR | Groups 4, 5 and 6 | Not started |
 
 The sizes of groups 3 and 4 are estimates, because some files have to be divided. The setting isn't counted, because it goes away.
 
@@ -188,12 +189,25 @@ Verifying counts as done, as on macOS. Autopilot waits for verified or failed, w
 the profiles in the setup status, in the field that macOS already uses, and queues missing ones the way the Autopilot release check does.
 The server also applies the time limit, because it knows when the host was released.
 
+### D11. A reset device goes through zero-touch again
+
+Product moved this into the first release, so that IT can hand a device to the next person, and so that a device can start over after
+Ctrl+Shift+X before the IdP sign-in. It covers Fleet's Reset action, which keeps provisioning packages
+(`doWipePersistProvisionedData`), and Reset this PC with "Remove everything" on the device. Fleet's Wipe action, for lost or stolen
+devices, removes provisioning data and isn't expected to bring zero-touch back.
+
+How isn't known yet, so group 10 starts with an investigation on a VM. What we know: a .ppkg copied into `C:\Recovery\Customizations` never
+ran, Windows documents `C:\Recovery\AutoApply\unattend.xml` for answer files after a reset, and OEM images that use extensibility points
+make Windows ignore the AutoApply folder. The hold spec already covers the server side: a host whose setup ended is held again with a new
+token, and one that was still waiting keeps its hold and token. Open for product: whether "Keep my files" starts zero-touch again (proposed:
+no, because the user accounts are kept), and whether one-time enroll secrets, which refuse a reset device today, are fixed here.
+
 ## Risks / Trade-offs
 
 - **[Ctrl+Shift+X could bypass end user authentication]** Anyone holding the device can press it. → It doesn't change the hold, so the
   fleet's settings still need the IdP sign-in.
 - **[A device after Ctrl+Shift+X stays held]** If it was pressed before the IdP sign-in, the host shows as waiting for sign-in and gets
-  nothing. → Document that the device has to be set up again from the start.
+  nothing. → Resetting the device brings it back to the sign-in page (D11).
 - **[Devices ship before an IdP is connected]** → The message on the sign-in page, and the README and docs list the IdP as a requirement.
 - **[Nobody can sign in to the device]** With the managed local admin off, and the `unattend.xml` account gone, no account is left after a
   break-out, or when Fleet doesn't hold the host (no Premium, Windows MDM off, older server). → The README and docs say to turn

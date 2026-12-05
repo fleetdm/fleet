@@ -94,10 +94,10 @@ Each group is one pull request off `main`, unless it says otherwise. "Draft PR" 
   bring back its account page, also after a restart during setup
 - [ ] 8.3 Ctrl+Shift+X in each step, online and offline
 - [ ] 8.4 A required install fails: the device stays blocked, and the key combination gets IT in through the managed local admin
-- [ ] 8.5 Ctrl+Shift+X before the IdP sign-in: nothing is sent to the host, and setting the device up again from the start works
+- [ ] 8.5 Ctrl+Shift+X before the IdP sign-in: nothing is sent to the host, and resetting the device brings back the sign-in page
 - [ ] 8.6 Real hardware, ARM64, and a real IdP with MFA. Check for "This URL is invalid or expired" after the sign-in, which the story
   reports
-- [ ] 8.7 One-time enroll secrets on: a new device works, and a reimaged one is refused as documented
+- [ ] 8.7 One-time enroll secrets on: a new device works, and a reimaged or reset one behaves as group 10 decided
 - [ ] 8.8 Released fleetd with the new server, and new fleetd with a released server
 - [ ] 8.9 No IdP connected: the message shows on the device; after connecting one, the same screen signs in without a restart
 - [ ] 8.10 Classic enrollments aren't held: the zero-touch package on a device already set up, and a regular package during Windows setup
@@ -107,5 +107,15 @@ Each group is one pull request off `main`, unless it says otherwise. "Draft PR" 
 
 - [ ] 9.1 User-facing docs in a separate PR: the guide, supported devices, the managed local admin, the IdP requirement, and the limits on
   user-scoped profiles, reimaged devices, MDM enrollments after setup, and Ctrl+Shift+X before the IdP sign-in
-- [ ] 9.2 File follow-ups: Reset this PC, the .ppkg investigation, unlinking the old MDM enrollment after a Fleet wipe, and
+- [ ] 9.2 File follow-ups: the .ppkg investigation, unlinking the old MDM enrollment after a Fleet wipe, and
   the Windows Hello PIN if it isn't in the first release
+
+## 10. Reset
+
+- [ ] 10.1 On a VM set up from the folder, try Fleet's Reset action and Reset this PC with "Remove everything", after a finished setup and
+  after Ctrl+Shift+X before the IdP sign-in. Record which files survive, which ones Windows applies again, and what the device shows
+- [ ] 10.2 Put the files where both resets apply them again, in the folder from group 6, and change fleetd if it needs to
+- [ ] 10.3 Server: a reset host is held again, keeps one host record, and is moved to SYSTEM again. Integration tests for a finished setup
+  and for a host still waiting
+- [ ] 10.4 Product decides on "Keep my files" and on one-time enroll secrets; implement the decisions
+- [ ] 10.5 Docs: which reset to use, and what the end user sees

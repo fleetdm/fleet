@@ -21,6 +21,8 @@ GitHub #57796, milestone 5.1.0. A working implementation is in draft PR #60106, 
 - There is no setting. Zero-touch applies to a device that has the provisioning files. If no IdP is connected, the sign-in page says that IT
   needs to connect one, and setup continues once they do.
 - Each zero-touch host gets a `zero_touch_host_added` activity.
+- A device set up with zero-touch goes through it again after the Reset action in Fleet or Reset this PC with "Remove everything", so it
+  can go to the next person, or start over after Ctrl+Shift+X before the IdP sign-in.
 
 ### Not in the first release
 
@@ -28,9 +30,8 @@ GitHub #57796, milestone 5.1.0. A working implementation is in draft PR #60106, 
 - Moving a later MDM enrollment to SYSTEM. fleetd does it only until setup is finished.
 - Signing in to Windows with the IdP password after setup (#57799).
 - Turning on BitLocker before the IdP sign-in.
-- Reset this PC bringing zero-touch back.
 - The Cancel button, its API and its activity. The draft PR has them, and they're cut.
-- A way to let a waiting host go from Fleet. After Ctrl+Shift+X before the IdP sign-in, IT sets the device up again from the start.
+- A way to let a waiting host go from Fleet. After Ctrl+Shift+X before the IdP sign-in, IT resets the device.
 - A new enrollment status.
 - The .ppkg, and devices that were sealed again at the factory. Both are to be investigated later.
 - New end user text, except the message for a missing IdP. The pages are the existing setup experience's.
@@ -50,6 +51,7 @@ No breaking changes.
 - `windows-zero-touch-agent`: fleetd drives setup on the device: the gate, the setup experience, the key combination, the `unattend.xml`
   account and the cleanup.
 - `windows-provisioning-folder`: `fleetctl` generates the folder IT puts on new devices.
+- `windows-zero-touch-reset`: a device set up with zero-touch goes through it again after a reset.
 
 ### Modified Capabilities
 
