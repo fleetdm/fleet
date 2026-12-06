@@ -16,7 +16,7 @@ export interface IFormFieldProps {
   name: string;
   helpText?: React.ReactNode;
   type?: string;
-  error?: string | null;
+  error?: React.ReactNode;
   className?: string;
   tooltip?: React.ReactNode;
   labelTooltipPosition?: PlacesType;
@@ -37,7 +37,7 @@ const FormField = ({
 }: IFormFieldProps): JSX.Element => {
   const renderLabel = () => {
     const labelWrapperClasses = classnames(`${baseClass}__label`, {
-      [`${baseClass}__label--error`]: !isEmpty(error),
+      [`${baseClass}__label--error`]: Boolean(error),
       [`${baseClass}__label--disabled`]: disabled,
     });
 

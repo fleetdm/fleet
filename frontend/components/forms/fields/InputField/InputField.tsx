@@ -14,7 +14,7 @@ export interface IInputFieldProps {
   readOnly?: boolean;
   /** disabled displays a greyed out non-editable field */
   disabled?: boolean;
-  error?: string | null;
+  error?: React.ReactNode;
   inputClassName?: string;
   inputWrapperClass?: string;
   inputOptions?: React.InputHTMLAttributes<HTMLInputElement>;
