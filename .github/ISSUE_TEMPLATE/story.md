@@ -46,6 +46,7 @@ It is [planned and ready](https://fleetdm.com/handbook/company/development-group
 ### Engineering
 - [ ] Test plan is finalized
 - [ ] Contributor API changes: TODO <!-- Specify changes in the the Contributor API doc page as a PR to reference docs release branch following the guidelines in the handbook here: https://fleetdm.com/handbook/product-design#drafting Put "No changes" if there are no changes necessary. -->
+- [ ] API-only user permissions: TODO <!-- For each new REST API endpoint, add it to server/api_endpoints/api_endpoints.yml in the implementation PR to main, with a display_name that matches the endpoint's heading in the REST API docs. This lets admins grant the endpoint to API-only users. Put "No changes" if there are no new endpoints. -->
 - [ ] Feature guide changes: TODO <!-- Specify if a new feature guide is required at fleetdm.com/guides, or if a previous guide should be updated to reflect feature changes. -->
 - [ ] Database schema migrations: TODO <!-- Specify what changes to the database schema are required. (This will be used to change migration scripts accordingly.) Remove this checkbox if there are no changes necessary. -->
 - [ ] Load testing: TODO  <!-- List any required scalability testing to be conducted.  Remove this checkbox if there is no scalability testing required. -->
