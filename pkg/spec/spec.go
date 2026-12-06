@@ -15,6 +15,8 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/fleetdm/fleet/v4/pkg/removednames"
 	"github.com/fleetdm/fleet/v4/server/fleet"
@@ -351,8 +353,11 @@ func isXMLDocument(s string) bool {
 	if len(trimmed) < 2 || trimmed[0] != '<' {
 		return false
 	}
-	c := trimmed[1]
-	return c == '?' || c == '!' || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_' || c == ':'
+	r, _ := utf8.DecodeRuneInString(trimmed[1:])
+	if r == utf8.RuneError {
+		return false
+	}
+	return r == '?' || r == '!' || r == '_' || r == ':' || unicode.IsLetter(r)
 }
 
 // expandEnv expands environment variables for a gitops file.

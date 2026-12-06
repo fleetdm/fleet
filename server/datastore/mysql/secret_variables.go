@@ -10,6 +10,8 @@ import (
 	"fmt"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/fleetdm/fleet/v4/server/contexts/ctxerr"
 	"github.com/fleetdm/fleet/v4/server/contexts/redact"
@@ -470,8 +472,11 @@ func isXMLDocument(document string) bool {
 	if len(trimmed) < 2 || trimmed[0] != '<' {
 		return false
 	}
-	c := trimmed[1]
-	return c == '?' || c == '!' || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_' || c == ':'
+	r, _ := utf8.DecodeRuneInString(trimmed[1:])
+	if r == utf8.RuneError {
+		return false
+	}
+	return r == '?' || r == '!' || r == '_' || r == ':' || unicode.IsLetter(r)
 }
 
 // expandDocumentVars runs fleet.MaybeExpand over document, resolving each
@@ -659,9 +664,9 @@ func (ds *Datastore) ExpandHostSecrets(ctx context.Context, document string, enr
 		}
 	}
 
-	// Detect document format (same logic as expandEmbeddedSecrets)
+	// Detect document format (same logic as expandDocumentVars)
 	trimmed := strings.TrimSpace(document)
-	documentIsXML := strings.HasPrefix(trimmed, "<")
+	documentIsXML := isXMLDocument(document)
 	documentIsJSON := strings.HasPrefix(trimmed, "{")
 
 	// Expand the placeholders
