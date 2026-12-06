@@ -1,0 +1,79 @@
+//go:build windows
+
+package main
+
+import (
+	"fmt"
+	"os"
+	"runtime"
+	"strings"
+
+	"github.com/fleetdm/fleet/v4/orbit/pkg/update"
+	"github.com/fleetdm/fleet/v4/orbit/pkg/zerotouch"
+	"github.com/rs/zerolog/log"
+)
+
+// decideWindowsZeroTouch reports whether Windows zero-touch setup runs on this device. Errors are logged: without the
+// decision fleetd behaves as a regular install.
+func decideWindowsZeroTouch(rootDir string, requested bool) bool {
+	active, err := zerotouch.Decide(rootDir, requested, &zerotouch.WindowsSystem{RootDir: rootDir})
+	if err != nil {
+		log.Error().Err(err).Msg("decide windows zero-touch")
+		return false
+	}
+	return active
+}
+
+// startWindowsZeroTouch starts zero-touch setup and registers it for the orbit config. The sign-in screen components come
+// from their TUF target, which zero-touch packages also bundle, so they're there before the device is online.
+func startWindowsZeroTouch(rootDir, fleetURL string, client zerotouch.Client, updateRunner *update.Runner,
+	registerReceiver func(*zerotouch.Runner), setupPageURL func() (string, error), restart func(reason string),
+) error {
+	target := update.WindowsSignInTarget
+	if runtime.GOARCH == "arm64" {
+		target = update.WindowsSignInArm64Target
+	}
+	_, _, componentsDir := update.LocalTargetPaths(rootDir, update.WindowsSignInTargetName, target)
+
+	orbitPath, err := os.Executable()
+	if err != nil {
+		return fmt.Errorf("get fleetd path: %w", err)
+	}
+	fleetURL = strings.TrimRight(fleetURL, "/")
+	sys := &zerotouch.WindowsSystem{
+		RootDir:   rootDir,
+		OrbitPath: orbitPath,
+		ComponentsDir: func() (string, error) {
+			if _, err := os.Stat(componentsDir); err != nil {
+				return "", err
+			}
+			return componentsDir, nil
+		},
+		// The view loads Fleet's frontend once during Windows setup, so it's cached at the sign-in screen.
+		PrewarmURL: fleetURL + "/login",
+	}
+	r, err := zerotouch.NewRunner(zerotouch.Options{
+		RootDir:       rootDir,
+		FleetURL:      fleetURL,
+		ComponentsDir: sys.ComponentsDir,
+		SetupPageURL:  setupPageURL,
+		Restart:       restart,
+	}, client, sys)
+	if err != nil {
+		return err
+	}
+	if r == nil {
+		return nil
+	}
+	// Only while setup runs: a finished device doesn't need the components updated.
+	if updateRunner != nil && !updateRunner.HasRunnerOptTarget(update.WindowsSignInTargetName) {
+		updateRunner.AddRunnerOptTarget(update.WindowsSignInTargetName)
+		updateRunner.SetTargetInfo(update.WindowsSignInTargetName, target)
+		if err := updateRunner.StoreLocalHash(update.WindowsSignInTargetName); err != nil {
+			log.Info().Err(err).Msg("windows zero-touch: sign-in components not downloaded yet")
+		}
+	}
+	registerReceiver(r)
+	r.Start()
+	return nil
+}
