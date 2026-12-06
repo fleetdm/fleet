@@ -3080,6 +3080,21 @@ func parseSoftware(top map[string]json.RawMessage, result *GitOps, baseDir strin
 		}
 	}
 
+	// Without versions, two entries for one app and platform would both get the default version name.
+	type appStoreAppKey struct{ id, platform string }
+	seenAppStoreApps := make(map[appStoreAppKey]struct{}, len(result.Software.AppStoreApps))
+	for _, app := range result.Software.AppStoreApps {
+		if len(app.Versions) > 0 {
+			continue
+		}
+		key := appStoreAppKey{app.AppStoreID, strings.ToLower(app.Platform)}
+		if _, ok := seenAppStoreApps[key]; ok {
+			multiError = multierror.Append(multiError, fmt.Errorf("Couldn't add software (%q). The app is listed more than once for platform %q. List it once, or use versions to add more than one version.", app.AppStoreID, app.Platform))
+			continue
+		}
+		seenAppStoreApps[key] = struct{}{}
+	}
+
 	if software.FleetMaintainedApps, pathErrs = expandBaseItems(software.FleetMaintainedApps, baseDir, "fleet_maintained_app", GlobExpandOptions{
 		LogFn: logFn,
 	}); len(pathErrs) > 0 {

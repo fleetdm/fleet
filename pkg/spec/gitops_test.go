@@ -7349,6 +7349,13 @@ software:
 			expectedError: `Couldn't add software ("12345"). An app can have at most 10 versions.`,
 		},
 		{
+			name: "same_app_listed_twice_without_versions_fails",
+			versionsYAML: `    - app_store_id: "12345"
+      platform: ios
+`,
+			expectedError: `Couldn't add software ("12345"). The app is listed more than once for platform "ios".`,
+		},
+		{
 			name: "version_with_two_label_sets_fails",
 			versionsYAML: `      versions:
         - name: Production
