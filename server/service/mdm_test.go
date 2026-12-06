@@ -4339,6 +4339,34 @@ func TestUploadMDMAppleAPNSCertReplacesFileVaultProfile(t *testing.T) {
 	require.Equal(t, 0, newActivityCalls)
 }
 
+func TestUploadMDMAppleAPNSCertRejectsDifferentTopic(t *testing.T) {
+	ds := new(mock.Store)
+	svc, ctx := newTestService(t, ds, nil, nil, &TestServerOpts{SkipCreateTestUsers: true})
+	ctx = test.UserContext(ctx, test.UserAdmin)
+
+	newCert, newKey, err := mysqltest.GenerateTestCertBytes(mdmtesting.NewTestMDMAppleCertTemplate())
+	require.NoError(t, err)
+
+	currentTemplate := mdmtesting.NewTestMDMAppleCertTemplate()
+	currentTemplate.Subject.ExtraNames[0].Value = "com.apple.mgmt.Current"
+	currentCert, _, err := mysqltest.GenerateTestCertBytes(currentTemplate)
+	require.NoError(t, err)
+
+	ds.GetAllMDMConfigAssetsByNameFunc = func(ctx context.Context, assetNames []fleet.MDMAssetName,
+		_ sqlx.QueryerContext,
+	) (map[fleet.MDMAssetName]fleet.MDMConfigAsset, error) {
+		return map[fleet.MDMAssetName]fleet.MDMConfigAsset{
+			fleet.MDMAssetAPNSKey:  {Value: newKey},
+			fleet.MDMAssetAPNSCert: {Value: currentCert},
+		}, nil
+	}
+
+	err = svc.UploadMDMAppleAPNSCert(ctx, bytes.NewReader(newCert))
+	require.ErrorContains(t, err, "different push topic (com.apple.mgmt.Example) than the current one (com.apple.mgmt.Current)")
+	require.False(t, ds.DeleteMDMConfigAssetsByNameFuncInvoked)
+	require.False(t, ds.InsertMDMConfigAssetsFuncInvoked)
+}
+
 func TestNewMDMProfilePremiumOnlyAndroid(t *testing.T) {
 	require.Len(t, fleet.AndroidPremiumOnlyJSONKeys, 1, "update this test with any new premium-only key for android profiles")
 	require.Contains(t, fleet.AndroidPremiumOnlyJSONKeys, "systemUpdate", "update this test with any new premium-only key for android profiles")
