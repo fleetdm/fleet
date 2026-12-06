@@ -1,0 +1,99 @@
+# Which coding agents your teams use, which models they run, and what's allowed
+
+*Usage, sign-ins, and an AI policy in one place, with a log of who decided what.*
+
+## Key takeaways
+
+- **See which agents people actually use.** The AI governance dashboard counts sessions and tokens for Claude Code, Codex, Gemini CLI, Copilot CLI, and Cursor, broken down by model.
+- **Know whose account the work runs on.** It shows whether agents are signed in with a company account or a personal one, using only the email domain.
+- **Totals, not people.** Only counts leave each computer, so you can govern AI use without watching what anyone types.
+- **Write the policy where you see the data.** Pick a posture and mark every product and model as sanctioned, unreviewed, or restricted, right on the dashboard.
+- **Enforce it with Fleet.** The dashboard turns your decisions into Fleet policies you can add to GitOps, and it logs who changed what and when.
+
+<a purpose="cta-button" href="/guides/build-dex-dashboards-with-fleet-and-claude">Set your AI policy</a>
+
+Yesterday's article covered what's installed: every AI app, extension, agent, and MCP server on your computers. That answers "what's out there?" It doesn't answer the questions that come next. Which of these tools do people rely on? Which models are doing the work? And what does the company actually allow?
+
+The second half of the AI governance dashboard answers those, and lets you write the policy in the same place.
+
+## Installed isn't the same as used
+
+AI tools pile up fast. Dustin Davis, who leads client platform engineering at Pinterest, described his fleet at Fleet's Virtual Summit:
+
+> "All of our devices at least have Claude Desktop, Claude Code, Codex, Cursor, and probably something else I'm missing."
+>
+> Dustin Davis, Pinterest
+
+<!-- Day 6 numbers and screenshots come from the Nov 30, 2026 refresh of the AI governance dashboard (Workstations fleet), because agent usage needed fleetd 1.64.0 to fill in. Every other day uses the Nov 19 snapshot. -->
+On Fleet's own work computers, coding agents ran 1,209 sessions on 43 computers in the last 7 days. Claude Code accounted for 1,173 of them, Codex for 30, and Copilot CLI for 6. An inventory tells you what's installed. Usage tells you which tools matter.
+
+The flip side is just as useful. Of the 64 work computers with Claude Code installed, 23 ran no sessions that week, and neither did 10 of the 14 with Codex. The dashboard calls those seats to reclaim, the same idea as [day 2](/articles/find-software-seats-nobody-opens), applied to AI.
+
+![Installed, no sessions: coding agents on Fleet's work computers with no sessions in 7 days](../website/assets/images/articles/12-days-of-dex-ai-governance-installed-no-sessions-736x421@2x.png)
+
+## Sessions, tokens, and models
+
+With fleetd 1.64.0 or later, the dashboard reads coding agent sessions for Claude Code, Codex, Gemini CLI, Copilot CLI, and Cursor in every user's home folder. A session counts on the day it was last active, under the last model its main agent used, including its sub-agents' tokens. Cursor doesn't record models or token counts, so it shows up in sessions only.
+
+![Sessions by model on Fleet's work computers, last 7 days](../website/assets/images/articles/12-days-of-dex-ai-governance-sessions-by-model-547x594@2x.png)
+
+On our computers, 42% of last week's sessions ran on Claude Opus 5.5, followed by Claude Haiku 5.5 and Claude Sonnet 5.5. The output tokens chart shows the same mix over time, model by model.
+
+![Output tokens per day by model on Fleet's work computers](../website/assets/images/articles/12-days-of-dex-ai-governance-output-tokens-per-day-1288x508@2x.png)
+
+Model and token counts matter for more than curiosity. Nick Fohs, senior manager of enterprise security at Reddit, made the cost case:
+
+> "People also want to see the efficacy of the agents. If you're just burning tokens on error processes, your business is wasting money."
+>
+> Nick Fohs, Reddit
+
+## Company account or personal one
+
+The same session data shows how each agent is signed in: with a company account, a personal account, an API key, a cloud provider, or GitHub. A company account is an email at one of your identity provider's domains. That's the line between work that's covered by your company's agreements and work that isn't.
+
+![How coding agents sign in on Fleet's work computers](../website/assets/images/articles/12-days-of-dex-ai-governance-how-agents-sign-in-736x421@2x.png)
+
+On our computers, company sign-ins outnumbered personal ones 41 to 3. Those 3 are the conversation worth having.
+
+## Totals, not people
+
+Agent usage leaves each computer as counts per day, agent, model, and sign-in type, plus only the domain of a sign-in email. The dashboard shows totals, not individuals, and it never shows command lines, launch arguments, environment values, or usernames. You can govern how AI is used without reading anyone's prompts.
+
+## Write the policy where you see the data
+
+The AI policy section turns what you see into a decision. Pick a posture for the whole company: "Visibility first," "Sanctioned tools," or "Strict." Then mark each product and each model as sanctioned, unreviewed, or restricted.
+
+Only people who can edit the dashboard can change these decisions, and every change is logged with who made it and when. John Marcante, CIO in residence at Deloitte and former global CIO of Vanguard, listed the questions every company should be able to answer:
+
+> "Can we see which agents are operating? Do we know what they're allowed to do? Who's accountable for the outcome?"
+>
+> John Marcante, CIO in residence, Deloitte
+
+Jason Walton, VP of information security at Schrödinger, added the reason to decide early: "It's so much easier to never give something to somebody than take it away later."
+
+## Enforce it with Fleet
+
+A decision on a dashboard only matters if something enforces it. The "Enforce it in Fleet" panel gives you the Fleet policies that match your choices. The baseline policy fails on any computer where an AI agent runs with permission checks off. Restricting a product or a model, or requiring company sign-ins, adds a policy for each.
+
+![Enforce it in Fleet: policies ready to copy as YAML](../website/assets/images/articles/12-days-of-dex-ai-governance-enforce-it-in-fleet-736x609@2x.png)
+
+Copy them as YAML, add them to your GitOps policies file, and automate a script or a ticket when one fails. The policy lives in code, gets reviewed in a pull request, and applies to every computer you manage.
+
+## Decide once, enforce everywhere
+
+AI policy doesn't have to be a PDF nobody reads. When the data, the decision, and the enforcement sit together, the policy stays current because the people setting it can see what it's governing.
+
+## See it live
+
+- **Build your own:** [Build DEX dashboards with Fleet and Claude](/guides/build-dex-dashboards-with-fleet-and-claude) sets up AI governance and the other eight dashboards.
+- **Get a demo:** [Talk to us](/contact) about governing AI tools across macOS, Windows, and Linux.
+
+---
+*This is day 6 of [12 days of DEX](/articles/dex-overview-one-page-for-every-computer). Next: the computers that went quiet and the Macs stuck on bad Wi-Fi.*
+
+<meta name="articleTitle" value="Which coding agents your teams use, which models they run, and what's allowed">
+<meta name="authorFullName" value="Allen Houchins">
+<meta name="authorGitHubUsername" value="allenhouchins">
+<meta name="publishedOn" value="2026-12-14">
+<meta name="category" value="articles">
+<meta name="description" value="Day 6 of 12 days of DEX: see coding agent sessions and tokens by model and sign-in, then set and enforce an AI policy with Fleet.">
