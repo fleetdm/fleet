@@ -1280,10 +1280,12 @@ func testBatchSetMDMProfilesSoftwareUpdateTracking(t *testing.T, ds *Datastore) 
 func simulateBrokenLabel(t *testing.T, ds *Datastore, ctx context.Context, labelName string) {
 	t.Helper()
 	ExecAdhocSQL(t, ds, func(tx sqlx.ExtContext) error {
-		if _, err := tx.ExecContext(ctx, `UPDATE mdm_configuration_profile_labels SET label_id = NULL WHERE label_name = ?`, labelName); err != nil {
+		if _, err := tx.ExecContext(ctx, `UPDATE mdm_configuration_profile_labels mcpl JOIN labels l ON l.id = mcpl.label_id
+			SET mcpl.label_id = NULL WHERE l.name = ?`, labelName); err != nil {
 			return err
 		}
-		_, err := tx.ExecContext(ctx, `UPDATE mdm_declaration_labels SET label_id = NULL WHERE label_name = ?`, labelName)
+		_, err := tx.ExecContext(ctx, `UPDATE mdm_declaration_labels mdl JOIN labels l ON l.id = mdl.label_id
+			SET mdl.label_id = NULL WHERE l.name = ?`, labelName)
 		return err
 	})
 }
@@ -1478,10 +1480,10 @@ func testListMDMConfigProfiles(t *testing.T, ds *Datastore) {
 		},
 		"D": {
 			{LabelName: labels[2].Name, LabelID: labels[2].ID, RequireAll: true},
-			{LabelName: labels[3].Name, LabelID: 0, Broken: true, RequireAll: true},
+			{LabelID: 0, Broken: true, RequireAll: true},
 		},
 		"E": {
-			{LabelName: labels[4].Name, LabelID: 0, Broken: true, RequireAll: true},
+			{LabelID: 0, Broken: true, RequireAll: true},
 			{LabelName: labels[5].Name, LabelID: labels[5].ID, RequireAll: true},
 		},
 		"F": {
@@ -1489,7 +1491,7 @@ func testListMDMConfigProfiles(t *testing.T, ds *Datastore) {
 			{LabelName: labels[7].Name, LabelID: labels[7].ID, RequireAll: true},
 		},
 		"G": {
-			{LabelName: labels[8].Name, Broken: true, RequireAll: true},
+			{Broken: true, RequireAll: true},
 			{LabelName: labels[9].Name, LabelID: labels[9].ID, RequireAll: true},
 		},
 		"H": {
@@ -2244,9 +2246,8 @@ func testGetHostMDMProfilesExpectedForVerification(t *testing.T, ds *Datastore) 
 			t, ds, func(db sqlx.ExtContext) error {
 				_, err := db.ExecContext(
 					context.Background(),
-					"INSERT INTO mdm_configuration_profile_labels (apple_profile_uuid, label_name, label_id) VALUES (?, ?, ?)",
+					"INSERT INTO mdm_configuration_profile_labels (apple_profile_uuid, label_id) VALUES (?, ?)",
 					uid,
-					label.Name,
 					label.ID,
 				)
 				return err
@@ -2326,9 +2327,8 @@ func testGetHostMDMProfilesExpectedForVerification(t *testing.T, ds *Datastore) 
 			t, ds, func(db sqlx.ExtContext) error {
 				_, err := db.ExecContext(
 					context.Background(),
-					"INSERT INTO mdm_configuration_profile_labels (apple_profile_uuid, label_name, label_id) VALUES (?, ?, ?)",
+					"INSERT INTO mdm_configuration_profile_labels (apple_profile_uuid, label_id) VALUES (?, ?)",
 					uid,
-					testLabel2.Name,
 					testLabel2.ID,
 				)
 				return err
@@ -2340,9 +2340,8 @@ func testGetHostMDMProfilesExpectedForVerification(t *testing.T, ds *Datastore) 
 			t, ds, func(db sqlx.ExtContext) error {
 				_, err := db.ExecContext(
 					context.Background(),
-					"INSERT INTO mdm_configuration_profile_labels (apple_profile_uuid, label_name, label_id) VALUES (?, ?, ?)",
+					"INSERT INTO mdm_configuration_profile_labels (apple_profile_uuid, label_id) VALUES (?, ?)",
 					uid,
-					testLabel3.Name,
 					testLabel3.ID,
 				)
 				return err
@@ -2419,9 +2418,8 @@ func testGetHostMDMProfilesExpectedForVerification(t *testing.T, ds *Datastore) 
 			t, ds, func(db sqlx.ExtContext) error {
 				_, err := db.ExecContext(
 					context.Background(),
-					"INSERT INTO mdm_configuration_profile_labels (apple_profile_uuid, label_name, label_id) VALUES (?, ?, ?)",
+					"INSERT INTO mdm_configuration_profile_labels (apple_profile_uuid, label_id) VALUES (?, ?)",
 					uid,
-					testLabel4.Name,
 					testLabel4.ID,
 				)
 				return err
@@ -2930,7 +2928,7 @@ func testBatchSetProfileLabelAssociations(t *testing.T, ds *Datastore) {
 			}
 
 			query := fmt.Sprintf(
-				"SELECT %s_profile_uuid as profile_uuid, label_id, label_name, exclude FROM mdm_configuration_profile_labels WHERE %s_profile_uuid = ?",
+				"SELECT mcpl.%s_profile_uuid as profile_uuid, mcpl.label_id, l.name as label_name, mcpl.exclude FROM mdm_configuration_profile_labels mcpl JOIN labels l ON l.id = mcpl.label_id WHERE mcpl.%s_profile_uuid = ?",
 				p,
 				p,
 			)
@@ -3117,8 +3115,8 @@ func testBatchSetProfileLabelAssociations(t *testing.T, ds *Datastore) {
 			}
 			ExecAdhocSQL(t, ds, func(tx sqlx.ExtContext) error {
 				_, err := tx.ExecContext(ctx,
-					fmt.Sprintf(`UPDATE mdm_configuration_profile_labels SET label_id = NULL WHERE %s_profile_uuid = ? AND label_name = ?`, p),
-					uuid, startingLabel.Name)
+					fmt.Sprintf(`UPDATE mdm_configuration_profile_labels SET label_id = NULL WHERE %s_profile_uuid = ? AND label_id = ?`, p),
+					uuid, startingLabel.ID)
 				return err
 			})
 
