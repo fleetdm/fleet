@@ -1249,6 +1249,36 @@ func TestReconcileWindowsProfilesHoldsDeviceBoundEnrollmentsThatReportedNoUser(t
 	})
 }
 
+// systemBoundContext is an enrollment fleetd moved to SYSTEM. Windows reports LoginStatus "user" for it, whoever is signed in.
+func systemBoundContext(hostUUID string) fleet.WindowsEnrollmentUserContext {
+	signedIn := fleet.WindowsMDMLoginStatusUser
+	uc := deviceBoundContextWithStatus(hostUUID, &signedIn)
+	uc.AccountSID = fleet.WindowsSystemAccountSID
+	return uc
+}
+
+func TestReconcileWindowsProfilesHoldsUserScopedProfilesOnSystemBoundEnrollments(t *testing.T) {
+	userContexts := map[string]fleet.WindowsEnrollmentUserContext{"host-a": systemBoundContext("host-a")}
+
+	t.Run("user-scoped profile is held", func(t *testing.T) {
+		result, _ := runWindowsUserScopeTick(t, userScopedSyncML, userContexts)
+
+		require.Empty(t, result.enqueuedHosts, "the reported user is SYSTEM, so the profile would reach no person")
+		row := result.upsertFor("host-a")
+		require.NotNil(t, row)
+		require.Nil(t, row.Status)
+		require.Equal(t, fleet.WindowsUserScopeHoldDetailSystem, row.Detail)
+		require.Empty(t, row.CommandUUID)
+	})
+
+	t.Run("device-scoped profile is delivered", func(t *testing.T) {
+		result, _ := runWindowsUserScopeTick(t, string(windowsTestProfileSyncML("Experience/AllowCortana")), userContexts)
+
+		require.Equal(t, []string{"host-a"}, result.enqueuedHosts)
+		require.Nil(t, result.upsertFor("host-a"))
+	})
+}
+
 func TestReconcileWindowsProfilesHeldModifyKeepsInstalledChecksum(t *testing.T) {
 	others := fleet.WindowsMDMLoginStatusOthers
 
@@ -2103,6 +2133,27 @@ func TestReconcileWindowsProfilesGatesUserScopedRemovals(t *testing.T) {
 			name: "removal already held, host awaiting first sign-in", syncML: userScoped,
 			row:     sourceRow(fleet.MDMOperationTypeRemove, nil, fleet.WindowsUserScopeRemoveHoldDetail),
 			context: new(entraContext(hostUUID, &others)), want: removeHeldQuietly,
+		},
+		{
+			// The profile was delivered to a person before fleetd moved the enrollment, so a <Delete> would miss their hive.
+			name: "delivered user-scoped profile, enrollment bound to SYSTEM", syncML: userScoped, row: delivered(),
+			context: new(systemBoundContext(hostUUID)), want: removeHeld,
+			wantDetail: fleet.WindowsUserScopeRemoveHoldDetailSystem,
+		},
+		{
+			name: "install held by the gate and never sent, enrollment bound to SYSTEM", syncML: userScoped,
+			row:     sourceRow(fleet.MDMOperationTypeInstall, nil, fleet.WindowsUserScopeHoldDetailSystem),
+			context: new(systemBoundContext(hostUUID)), want: removeDropped,
+		},
+		{
+			name: "removal already held, enrollment bound to SYSTEM", syncML: userScoped,
+			row:     sourceRow(fleet.MDMOperationTypeRemove, nil, fleet.WindowsUserScopeRemoveHoldDetailSystem),
+			context: new(systemBoundContext(hostUUID)), want: removeHeldQuietly,
+		},
+		{
+			name:   "delivered device-scoped profile, enrollment bound to SYSTEM",
+			syncML: windowsTestProfileSyncML("Experience/AllowCortana"), row: delivered(),
+			context: new(systemBoundContext(hostUUID)), want: removeSent,
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

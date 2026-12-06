@@ -6113,6 +6113,61 @@ func TestDirectIngestMDMWindowsKeepsAutopilotMarker(t *testing.T) {
 	assert.True(t, gotAutomatic, "an Autopilot host that re-enrolls out of OOBE must still read as automatic")
 }
 
+func TestDirectIngestMDMWindowsSystemEnrollmentIsAutomatic(t *testing.T) {
+	t.Parallel()
+
+	fleetRow := map[string]string{
+		"discovery_service_url": "https://example.com/api/mdm/microsoft/discovery",
+		"provider_id":           fleet.WellKnownMDMFleet,
+		"installation_type":     "Client",
+	}
+	otherMDMRow := map[string]string{
+		"discovery_service_url": "https://other-mdm.example.com/discovery",
+		"provider_id":           "Some_ID",
+		"installation_type":     "Client",
+	}
+	cases := []struct {
+		name          string
+		row           map[string]string
+		device        *fleet.MDMWindowsEnrolledDevice
+		wantAutomatic bool
+	}{
+		{name: "fleet enrollment tied to SYSTEM", row: fleetRow, device: &fleet.MDMWindowsEnrolledDevice{AccountSID: fleet.WindowsSystemAccountSID},
+			wantAutomatic: true},
+		{name: "fleet enrollment tied to the account that made it", row: fleetRow, device: &fleet.MDMWindowsEnrolledDevice{}},
+		{name: "fleet enrollment moved to another account", row: fleetRow, device: &fleet.MDMWindowsEnrolledDevice{AccountSID: "S-1-5-21-1-2-3-1001"}},
+		{name: "fleet enrollment not linked yet", row: fleetRow},
+		{name: "another MDM with a stale SYSTEM enrollment row", row: otherMDMRow,
+			device: &fleet.MDMWindowsEnrolledDevice{AccountSID: fleet.WindowsSystemAccountSID}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			ds := new(mock.Store)
+			ds.GetHostAutopilotDeviceFunc = func(ctx context.Context, hostID uint) (*fleet.HostAutopilotDevice, error) {
+				return nil, &notFoundErrorForTest{}
+			}
+			ds.MDMWindowsGetEnrolledDeviceWithHostUUIDFunc = func(ctx context.Context, hostUUID string) (*fleet.MDMWindowsEnrolledDevice, error) {
+				if c.device == nil {
+					return nil, common_mysql.NotFound("MDMWindowsEnrolledDevice")
+				}
+				return c.device, nil
+			}
+			var gotEnrolled, gotAutomatic bool
+			ds.SetOrUpdateMDMDataFunc = func(ctx context.Context, hostID uint, isServer, enrolled bool, serverURL string,
+				installedFromDep bool, name string, fleetEnrollmentRef string, personalType fleet.PersonalEnrollmentType,
+			) error {
+				gotEnrolled, gotAutomatic = enrolled, installedFromDep
+				return nil
+			}
+
+			host := &fleet.Host{ID: 1, UUID: "host-uuid", Platform: "windows"}
+			require.NoError(t, directIngestMDMWindows(t.Context(), slog.New(slog.DiscardHandler), host, ds, []map[string]string{c.row}))
+			assert.True(t, gotEnrolled)
+			assert.Equal(t, c.wantAutomatic, gotAutomatic)
+		})
+	}
+}
+
 // The Windows enrollment default fleet is assigned only to hosts created at or after their enrollment row.
 func TestWindowsEnrollmentDefaultFleetSkipsPendingAutopilotHost(t *testing.T) {
 	t.Parallel()
