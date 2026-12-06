@@ -9182,6 +9182,8 @@ Returns `400` when AI features are disabled (`server_settings.ai_features_disabl
 
 This request doesn't count toward the [monthly generation limit](#autofill-configuration-profile-content), but it returns `429` once the limit is reached.
 
+If you [use your own AI provider](https://fleetdm.com/guides/byo-ai), Fleet sends the request to your provider with your `ai_provider.models.low` model. The monthly limit and private key error apply only to Fleet's built-in AI.
+
 `POST /api/v1/fleet/autofill/configuration_profile/name_description`
 
 #### Parameters
@@ -9233,12 +9235,36 @@ Returned when Fleet can't reach the AI service, or the AI service returns an err
 }
 ```
 
+##### AI provider error
+
+`Status: 422 Unprocessable entity`
+
+Returned when you [use your own AI provider](https://fleetdm.com/guides/byo-ai) and the provider returns an error or can't be reached. `reason` is one of:
+
+- `Your AI provider's API key isn't valid.`
+- `Your AI provider account has no available credits.`
+- `Couldn't connect to your AI provider.`
+- `Your AI provider is rate limiting requests.`
+- `The model wasn't found.`
+
+```json
+{
+  "message": "Couldn't generate configuration profile name and description",
+  "errors": [
+    {
+      "name": "ai_provider",
+      "reason": "Your AI provider's API key isn't valid."
+    }
+  ]
+}
+```
+
 ##### Generation limit reached
 
 `Status: 429 Too Many Requests`
 `Header: retry-after: N`
 
-Returned once the [monthly generation limit](#autofill-configuration-profile-content) is used. `limit` is the number of content requests allowed per month. The `retry-after` header is the number of seconds until the limit resets.
+Returned with Fleet's built-in AI once the [monthly generation limit](#autofill-configuration-profile-content) is used. `limit` is the number of content requests allowed per month. The `retry-after` header is the number of seconds until the limit resets.
 
 ```json
 {
@@ -9257,7 +9283,7 @@ Returned once the [monthly generation limit](#autofill-configuration-profile-con
 
 `Status: 422 Unprocessable entity`
 
-Returned on Fleet Free, or with an expired license, when the Fleet server has no [private key](https://fleetdm.com/docs/configuration/fleet-server-configuration#server-private-key). Fleet needs it to store the credential it uses to request generations from fleetdm.com.
+Returned with Fleet's built-in AI on Fleet Free, or with an expired license, when the Fleet server has no [private key](https://fleetdm.com/docs/configuration/fleet-server-configuration#server-private-key). Fleet needs it to store the credential it uses to request generations from fleetdm.com.
 
 ```json
 {
@@ -9284,6 +9310,8 @@ For Apple, Fleet generates a declaration (DDM) profile when one declaration can 
 Returns `400` when AI features are disabled (`server_settings.ai_features_disabled`).
 
 Content requests are limited each month. On Fleet Free, each Fleet instance can make 15. On Fleet Premium, each license can make 300, and Fleet instances that use the same license key share that limit. Every request that reaches the AI service counts, including requests the AI declines. The limit resets on the 1st of each month (UTC). A Fleet Premium instance whose license has expired gets the Fleet Free limit.
+
+If you [use your own AI provider](https://fleetdm.com/guides/byo-ai), Fleet sends the request to your provider with your `ai_provider.models.high` model, and there's no monthly limit. Set spending limits with your provider.
 
 On Fleet Free, or with an expired license, the Fleet server needs a [private key](https://fleetdm.com/docs/configuration/fleet-server-configuration#server-private-key) to generate profiles.
 
@@ -9365,12 +9393,36 @@ Returned when Fleet can't reach the AI service, the AI service returns an error 
 }
 ```
 
+##### AI provider error
+
+`Status: 422 Unprocessable entity`
+
+Returned when you [use your own AI provider](https://fleetdm.com/guides/byo-ai) and the provider returns an error or can't be reached. `reason` is one of:
+
+- `Your AI provider's API key isn't valid.`
+- `Your AI provider account has no available credits.`
+- `Couldn't connect to your AI provider.`
+- `Your AI provider is rate limiting requests.`
+- `The model wasn't found.`
+
+```json
+{
+  "message": "Couldn't generate configuration profile",
+  "errors": [
+    {
+      "name": "ai_provider",
+      "reason": "Your AI provider account has no available credits."
+    }
+  ]
+}
+```
+
 ##### Generation limit reached
 
 `Status: 429 Too Many Requests`
 `Header: retry-after: N`
 
-Returned once the [monthly generation limit](#autofill-configuration-profile-content) is used. `limit` is the number of content requests allowed per month. The `retry-after` header is the number of seconds until the limit resets.
+Returned with Fleet's built-in AI once the [monthly generation limit](#autofill-configuration-profile-content) is used. `limit` is the number of content requests allowed per month. The `retry-after` header is the number of seconds until the limit resets.
 
 ```json
 {
@@ -9389,7 +9441,7 @@ Returned once the [monthly generation limit](#autofill-configuration-profile-con
 
 `Status: 422 Unprocessable entity`
 
-Returned on Fleet Free, or with an expired license, when the Fleet server has no [private key](https://fleetdm.com/docs/configuration/fleet-server-configuration#server-private-key).
+Returned with Fleet's built-in AI on Fleet Free, or with an expired license, when the Fleet server has no [private key](https://fleetdm.com/docs/configuration/fleet-server-configuration#server-private-key).
 
 ```json
 {
@@ -12940,7 +12992,9 @@ Resets [webhook and ticket policy automations](https://fleetdm.com/docs/using-fl
 
 ((Admin)) ((Maintainer)) ((GitOps))
 
-Generates a human-readable description and resolution for a policy query using AI. 
+Generates a human-readable description and resolution for a policy query using AI.
+
+If you [use your own AI provider](https://fleetdm.com/guides/byo-ai), Fleet sends the query to your provider with your `ai_provider.models.low` model.
 
 `POST /api/v1/fleet/autofill/policy`
 
@@ -12958,6 +13012,30 @@ Generates a human-readable description and resolution for a policy query using A
 {
   "description": "Checks that FileVault is enabled on macOS devices.",
   "resolution": "Turn on FileVault in System Settings > Privacy & Security."
+}
+```
+
+#### AI provider error
+
+`Status: 422 Unprocessable entity`
+
+Returned when you [use your own AI provider](https://fleetdm.com/guides/byo-ai) and the provider returns an error or can't be reached. `reason` is one of:
+
+- `Your AI provider's API key isn't valid.`
+- `Your AI provider account has no available credits.`
+- `Couldn't connect to your AI provider.`
+- `Your AI provider is rate limiting requests.`
+- `The model wasn't found.`
+
+```json
+{
+  "message": "Couldn't autofill policy",
+  "errors": [
+    {
+      "name": "ai_provider",
+      "reason": "Couldn't connect to your AI provider."
+    }
+  ]
 }
 ```
 
