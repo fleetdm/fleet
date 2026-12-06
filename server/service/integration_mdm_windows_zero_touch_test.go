@@ -125,11 +125,20 @@ func (s *integrationMDMTestSuite) TestWindowsZeroTouchHold() {
 		require.NotNil(t, resp.Results)
 		return resp.Results.ConfigurationProfiles
 	}
-	mdmEnroll := func(host *fleet.Host, nodeKey string) *mdmtest.TestWindowsMDMClient {
-		d := mdmtest.NewTestMDMClientWindowsProgramatic(s.server.URL, nodeKey)
-		require.NoError(t, d.Enroll())
-		linkWindowsHostToMDMEnrollment(t, s.ds, s.server.URL, host, d)
-		return d
+	// mdmEnrolledAutomatically returns whether the host's mdm_enrolled activity says the enrollment is automatic.
+	mdmEnrolledAutomatically := func(hostID uint) bool {
+		var listActivities listActivitiesResponse
+		s.DoJSON("GET", fmt.Sprintf("/api/latest/fleet/hosts/%d/activities", hostID), nil, http.StatusOK, &listActivities,
+			"per_page", "1000")
+		for _, act := range listActivities.Activities {
+			if act.Type == (fleet.ActivityTypeMDMEnrolled{}).ActivityName() {
+				var details fleet.ActivityTypeMDMEnrolled
+				require.NoError(t, json.Unmarshal(*act.Details, &details))
+				return details.InstalledFromDEP
+			}
+		}
+		require.FailNow(t, "no mdm_enrolled activity", "host %d", hostID)
+		return false
 	}
 	// reportedOsquery records the host's first osquery enrollment, which only happens after Windows setup.
 	reportedOsquery := func(hostID uint) {
@@ -176,7 +185,16 @@ func (s *integrationMDMTestSuite) TestWindowsZeroTouchHold() {
 		require.Equal(t, token, signInToken(nodeKey))
 		require.Equal(t, 1, s.countHostActivitiesOfType(host.ID, zeroTouchHostAdded))
 
-		d := mdmEnroll(host, nodeKey)
+		d := mdmtest.NewTestMDMClientWindowsProgramatic(s.server.URL, nodeKey)
+		require.NoError(t, d.Enroll())
+		require.True(t, mdmEnrolledAutomatically(host.ID), "zero-touch sets the device up without its end user, like Autopilot")
+		hostMDM, err := s.ds.GetHostMDM(ctx, host.ID)
+		require.NoError(t, err)
+		require.Equal(t, fleet.MDMEnrollmentStatusAutomatic, hostMDM.EnrollmentStatus())
+		enrollment, err := s.ds.MDMWindowsGetEnrolledDeviceWithHostUUID(ctx, host.UUID)
+		require.NoError(t, err)
+		require.Nil(t, enrollment.AwaitingConfigurationAt, "fleetd runs setup, not Windows' setup screen")
+		linkWindowsHostToMDMEnrollment(t, s.ds, s.server.URL, host, d)
 		require.Nil(t, findWindowsCmdForURI(syncProfiles(d), fleet.CmdReplace, deviceLocURI))
 		scriptExecID := runScript(host.ID)
 		require.Empty(t, orbitConfig(nodeKey).Notifications.PendingScriptExecutionIDs)

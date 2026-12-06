@@ -3550,14 +3550,12 @@ func directIngestMDMWindows(ctx context.Context, logger *slog.Logger, host *flee
 	}
 
 	mdmSolutionName := deduceMDMNameWindows(data)
-	// Windows zero-touch sets the device up without the end user, like Autopilot. Only a zero-touch host can tie its Fleet
-	// enrollment to SYSTEM.
 	if enrolled && !automatic && mdmSolutionName == fleet.WellKnownMDMFleet {
-		windowsDevice, err := ds.MDMWindowsGetEnrolledDeviceWithHostUUID(ctx, host.UUID)
-		if err != nil && !fleet.IsNotFound(err) {
-			return ctxerr.Wrap(ctx, err, "checking windows enrolled device for SYSTEM enrollment")
+		isZeroTouch, err := HostSetUpWithWindowsZeroTouch(ctx, ds, host.ID)
+		if err != nil {
+			return err
 		}
-		automatic = windowsDevice != nil && windowsDevice.AccountSID == fleet.WindowsSystemAccountSID
+		automatic = isZeroTouch
 	}
 
 	isServer := strings.Contains(strings.ToLower(data["installation_type"]), "server")
@@ -4857,6 +4855,20 @@ func maybeUpdateLastRestartedAt(now time.Time, host *fleet.Host) {
 
 // hostHasLiveAutopilotRecord reports whether the host was created by the Windows Autopilot sync and its device is still
 // registered, which is what distinguishes an Autopilot enrollment from an ordinary Windows one.
+// HostSetUpWithWindowsZeroTouch reports whether Fleet holds, or held, the host for Windows zero-touch setup. Such a host is set up
+// without its end user, like an Autopilot one, so its MDM enrollment is automatic.
+func HostSetUpWithWindowsZeroTouch(ctx context.Context, ds fleet.Datastore, hostID uint) (bool, error) {
+	_, err := ds.GetWindowsZeroTouchHost(ctx, hostID)
+	switch {
+	case err == nil:
+		return true, nil
+	case fleet.IsNotFound(err):
+		return false, nil
+	default:
+		return false, ctxerr.Wrap(ctx, err, "get windows zero-touch host")
+	}
+}
+
 func hostHasLiveAutopilotRecord(ctx context.Context, ds fleet.Datastore, hostID uint) (bool, error) {
 	_, err := ds.GetHostAutopilotDevice(ctx, hostID)
 	switch {

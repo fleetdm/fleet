@@ -3956,6 +3956,10 @@ func (svc *Service) storeWindowsMDMEnrolledDevice(ctx context.Context, userID st
 		awaitingConfigurationAt = &now
 		svc.logger.InfoContext(ctx, "ESP: device enrolled in OOBE, activating setup experience", "device_id", reqDeviceID)
 	}
+	// A zero-touch host is automatic too, but it must not get Windows' setup screen: fleetd runs setup at the sign-in screen.
+	if !installedFromDEP && hostUUID != "" {
+		installedFromDEP = svc.hostSetUpWithWindowsZeroTouch(ctx, hostID)
+	}
 
 	// Present only when the device is Autopilot-registered. Absence is normal and never fails an enrollment.
 	ztdRegistrationID, _ := GetContextItem(secTokenMsg, syncml.ReqSecTokenContextItemZeroTouchProvisioning)
@@ -4122,7 +4126,19 @@ func (svc *Service) maybeCreateWindowsMDMEnrolledActivity(ctx context.Context, d
 		return
 	}
 
-	svc.createWindowsMDMEnrolledActivity(ctx, device.MDMHardwareID, hosts[0], windowsMDMEnrollmentInstalledFromDEP(device))
+	installedFromDEP := windowsMDMEnrollmentInstalledFromDEP(device) || svc.hostSetUpWithWindowsZeroTouch(ctx, hosts[0].ID)
+	svc.createWindowsMDMEnrolledActivity(ctx, device.MDMHardwareID, hosts[0], installedFromDEP)
+}
+
+// hostSetUpWithWindowsZeroTouch is osquery_utils.HostSetUpWithWindowsZeroTouch for the enrollment paths. An error is logged instead of
+// failing the enrollment: it only costs the automatic label in the activity, and in the MDM status until osquery's next refetch.
+func (svc *Service) hostSetUpWithWindowsZeroTouch(ctx context.Context, hostID uint) bool {
+	isZeroTouch, err := osquery_utils.HostSetUpWithWindowsZeroTouch(ctx, svc.ds, hostID)
+	if err != nil {
+		svc.logger.WarnContext(ctx, "checking whether the host is set up with windows zero-touch", "err", err, "host_id", hostID)
+		ctxerr.Handle(ctx, err)
+	}
+	return isZeroTouch
 }
 
 // createWindowsMDMEnrolledActivity records the mdm_enrolled activity for a Windows enrollment that is known to belong
