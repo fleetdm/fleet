@@ -6952,3 +6952,388 @@ func TestLuksVerifyQuerySelectsRootLUKSDevice(t *testing.T) {
 		})
 	}
 }
+
+func TestEntraDeviceIDIngester(t *testing.T) {
+	const (
+		joinedID     = "11111111-1111-1111-1111-111111111111"
+		registeredID = "22222222-2222-2222-2222-222222222222"
+		plantedID    = "33333333-3333-3333-3333-333333333333"
+		otherJoined  = "44444444-4444-4444-4444-444444444444"
+	)
+	logger := slog.New(slog.DiscardHandler)
+	host := &fleet.Host{ID: 7, UUID: "win-uuid", Platform: "windows"}
+	anchored := func(id, notValidAfter string) map[string]string {
+		return map[string]string{"device_id": id, "not_valid_after": notValidAfter, "source": "anchored"}
+	}
+	unanchored := func(id, notValidAfter string) map[string]string {
+		return map[string]string{"device_id": id, "not_valid_after": notValidAfter, "source": "unanchored"}
+	}
+	stored := func(id string) *fleet.HostConditionalAccessStatus {
+		return &fleet.HostConditionalAccessStatus{HostID: host.ID, DeviceID: id, Managed: new(true), Compliant: new(true)}
+	}
+	type created struct {
+		deviceID string
+		verified bool
+	}
+
+	cases := []struct {
+		name         string
+		trust        string
+		rows         []map[string]string
+		enrollmentID string
+		autopilotID  string
+		stored       *fleet.HostConditionalAccessStatus
+		wantCreated  *created
+		wantDeleted  bool
+		wantWarned   []string
+	}{
+		{
+			name:        "any: registered certificate is accepted unverified",
+			trust:       config.WindowsEntraDeviceIDTrustAny,
+			rows:        []map[string]string{unanchored(registeredID, "2000")},
+			wantCreated: &created{registeredID, false},
+		},
+		{
+			name:        "any: rows without a source are treated as unanchored",
+			trust:       config.WindowsEntraDeviceIDTrustAny,
+			rows:        []map[string]string{{"device_id": registeredID}},
+			wantCreated: &created{registeredID, false},
+		},
+		{
+			name:        "any: anchored certificate beats a newer unanchored one",
+			trust:       config.WindowsEntraDeviceIDTrustAny,
+			rows:        []map[string]string{anchored(joinedID, "1000"), unanchored(joinedID, "1000"), unanchored(plantedID, "3000")},
+			wantCreated: &created{joinedID, false},
+		},
+		{
+			name:        "any: newest anchored certificate wins",
+			trust:       config.WindowsEntraDeviceIDTrustAny,
+			rows:        []map[string]string{anchored(otherJoined, "1000"), anchored(joinedID, "2000")},
+			wantCreated: &created{joinedID, false},
+		},
+		{
+			name:        "any: newest unanchored certificate wins",
+			trust:       config.WindowsEntraDeviceIDTrustAny,
+			rows:        []map[string]string{unanchored(plantedID, "1000"), unanchored(registeredID, "2000")},
+			wantCreated: &created{registeredID, false},
+		},
+		{
+			name:         "any: certificate matching the enrollment device ID is verified and beats an anchored one",
+			trust:        config.WindowsEntraDeviceIDTrustAny,
+			rows:         []map[string]string{anchored(otherJoined, "3000"), unanchored(registeredID, "1000")},
+			enrollmentID: registeredID,
+			wantCreated:  &created{registeredID, true},
+		},
+		{
+			name:        "any: certificate matching the Autopilot device ID is verified",
+			trust:       config.WindowsEntraDeviceIDTrustAny,
+			rows:        []map[string]string{anchored(joinedID, "1000")},
+			autopilotID: joinedID,
+			wantCreated: &created{joinedID, true},
+		},
+		{
+			name:         "any: signed device ID matches case-insensitively",
+			trust:        config.WindowsEntraDeviceIDTrustAny,
+			rows:         []map[string]string{unanchored("2222222A-2222-2222-2222-222222222222", "1000")},
+			enrollmentID: "2222222a-2222-2222-2222-222222222222",
+			wantCreated:  &created{"2222222A-2222-2222-2222-222222222222", true},
+		},
+		{
+			name:         "any: stale signed device ID falls back to the other rules",
+			trust:        config.WindowsEntraDeviceIDTrustAny,
+			rows:         []map[string]string{anchored(joinedID, "1000")},
+			enrollmentID: otherJoined,
+			wantCreated:  &created{joinedID, false},
+		},
+		{
+			name:         "any: signed device ID that isn't a UUID is ignored",
+			trust:        config.WindowsEntraDeviceIDTrustAny,
+			rows:         []map[string]string{unanchored("not-a-uuid", "1000")},
+			enrollmentID: "not-a-uuid",
+			wantCreated:  &created{"not-a-uuid", false},
+		},
+		{
+			name:   "any: unchanged device ID isn't stored again",
+			trust:  config.WindowsEntraDeviceIDTrustAny,
+			rows:   []map[string]string{anchored(joinedID, "1000")},
+			stored: stored(joinedID),
+		},
+		{
+			name:         "any: unchanged verified device ID isn't stored again",
+			trust:        config.WindowsEntraDeviceIDTrustAny,
+			rows:         []map[string]string{unanchored(registeredID, "1000")},
+			enrollmentID: registeredID,
+			stored: &fleet.HostConditionalAccessStatus{
+				HostID: host.ID, DeviceID: registeredID, Managed: new(true), Compliant: new(true), Verified: true,
+			},
+		},
+		{
+			name:         "any: device ID that becomes verified is stored again",
+			trust:        config.WindowsEntraDeviceIDTrustAny,
+			rows:         []map[string]string{unanchored(registeredID, "1000")},
+			enrollmentID: registeredID,
+			stored:       stored(registeredID),
+			wantCreated:  &created{registeredID, true},
+		},
+		{
+			name:   "any: no rows keeps the stored device ID",
+			trust:  config.WindowsEntraDeviceIDTrustAny,
+			rows:   nil,
+			stored: stored(registeredID),
+		},
+		{
+			name:        "any: replacing the device ID doesn't warn about the old one",
+			trust:       config.WindowsEntraDeviceIDTrustAny,
+			rows:        []map[string]string{unanchored(registeredID, "1000")},
+			stored:      stored(plantedID),
+			wantCreated: &created{registeredID, false},
+		},
+		{
+			name:        "joined: anchored certificate is accepted unverified",
+			trust:       config.WindowsEntraDeviceIDTrustJoined,
+			rows:        []map[string]string{anchored(joinedID, "1000"), unanchored(joinedID, "1000")},
+			wantCreated: &created{joinedID, false},
+		},
+		{
+			name:         "joined: unanchored certificate matching a signed device ID is accepted",
+			trust:        config.WindowsEntraDeviceIDTrustJoined,
+			rows:         []map[string]string{unanchored(registeredID, "1000")},
+			enrollmentID: registeredID,
+			wantCreated:  &created{registeredID, true},
+		},
+		{
+			name:  "joined: unanchored certificate without a host status is ignored",
+			trust: config.WindowsEntraDeviceIDTrustJoined,
+			rows:  []map[string]string{unanchored(plantedID, "1000")},
+		},
+		{
+			name:        "joined: all-zero Autopilot device ID doesn't admit a certificate",
+			trust:       config.WindowsEntraDeviceIDTrustJoined,
+			rows:        []map[string]string{unanchored("00000000-0000-0000-0000-000000000000", "1000")},
+			autopilotID: "00000000-0000-0000-0000-000000000000",
+		},
+		{
+			name:        "joined: rejected certificate clears the stored device ID and warns about it",
+			trust:       config.WindowsEntraDeviceIDTrustJoined,
+			rows:        []map[string]string{unanchored(plantedID, "1000")},
+			stored:      stored(plantedID),
+			wantDeleted: true,
+			wantWarned:  []string{plantedID},
+		},
+		{
+			name:        "joined: no rows clears a device ID that is not signed and warns about it",
+			trust:       config.WindowsEntraDeviceIDTrustJoined,
+			stored:      stored(joinedID),
+			wantDeleted: true,
+			wantWarned:  []string{joinedID},
+		},
+		{
+			name:         "joined: no rows keeps a signed device ID",
+			trust:        config.WindowsEntraDeviceIDTrustJoined,
+			enrollmentID: registeredID,
+			stored:       stored(registeredID),
+		},
+		{
+			name:         "joined: another user's certificate keeps a signed device ID",
+			trust:        config.WindowsEntraDeviceIDTrustJoined,
+			rows:         []map[string]string{unanchored(plantedID, "1000")},
+			enrollmentID: registeredID,
+			stored:       stored(registeredID),
+		},
+		{
+			name:        "joined: clearing a device ID never reported to Entra doesn't warn",
+			trust:       config.WindowsEntraDeviceIDTrustJoined,
+			stored:      &fleet.HostConditionalAccessStatus{HostID: host.ID, DeviceID: plantedID},
+			wantDeleted: true,
+		},
+		{
+			name:   "joined: a result without a source from an older Fleet's query keeps the stored device ID",
+			trust:  config.WindowsEntraDeviceIDTrustJoined,
+			rows:   []map[string]string{{"device_id": joinedID}},
+			stored: stored(joinedID),
+		},
+		{
+			name:         "joined: a result without a source still accepts a signed device ID",
+			trust:        config.WindowsEntraDeviceIDTrustJoined,
+			rows:         []map[string]string{{"device_id": registeredID}},
+			enrollmentID: registeredID,
+			stored:       stored(joinedID),
+			wantCreated:  &created{registeredID, true},
+			wantWarned:   []string{joinedID},
+		},
+		{
+			name:        "joined: replacing the device ID warns about the old one",
+			trust:       config.WindowsEntraDeviceIDTrustJoined,
+			rows:        []map[string]string{anchored(joinedID, "1000")},
+			stored:      stored(plantedID),
+			wantCreated: &created{joinedID, false},
+			wantWarned:  []string{plantedID},
+		},
+		{
+			name:   "joined: unchanged device ID is neither stored again nor warned about",
+			trust:  config.WindowsEntraDeviceIDTrustJoined,
+			rows:   []map[string]string{anchored(joinedID, "1000")},
+			stored: stored(joinedID),
+		},
+		{
+			name:  "signed: joined certificate without a signed device ID is ignored",
+			trust: config.WindowsEntraDeviceIDTrustSigned,
+			rows:  []map[string]string{anchored(joinedID, "1000")},
+		},
+		{
+			name:        "signed: joined certificate matching the Autopilot device ID is accepted",
+			trust:       config.WindowsEntraDeviceIDTrustSigned,
+			rows:        []map[string]string{anchored(joinedID, "1000")},
+			autopilotID: joinedID,
+			wantCreated: &created{joinedID, true},
+		},
+		{
+			name:         "signed: registered certificate matching the enrollment device ID is accepted",
+			trust:        config.WindowsEntraDeviceIDTrustSigned,
+			rows:         []map[string]string{anchored(otherJoined, "3000"), unanchored(registeredID, "1000")},
+			enrollmentID: registeredID,
+			wantCreated:  &created{registeredID, true},
+		},
+		{
+			name:         "signed: stale signed device ID doesn't admit the joined certificate",
+			trust:        config.WindowsEntraDeviceIDTrustSigned,
+			rows:         []map[string]string{anchored(joinedID, "1000")},
+			enrollmentID: otherJoined,
+		},
+		{
+			name:        "signed: joined certificate clears a stored device ID that is not signed and warns about it",
+			trust:       config.WindowsEntraDeviceIDTrustSigned,
+			rows:        []map[string]string{anchored(joinedID, "1000")},
+			stored:      stored(joinedID),
+			wantDeleted: true,
+			wantWarned:  []string{joinedID},
+		},
+		{
+			name:         "signed: a new joined certificate keeps a signed device ID",
+			trust:        config.WindowsEntraDeviceIDTrustSigned,
+			rows:         []map[string]string{anchored(otherJoined, "1000")},
+			enrollmentID: joinedID,
+			stored:       stored(joinedID),
+		},
+		{
+			name:         "signed: newly signed device ID replaces the stored one and warns about it",
+			trust:        config.WindowsEntraDeviceIDTrustSigned,
+			rows:         []map[string]string{anchored(otherJoined, "1000")},
+			enrollmentID: otherJoined,
+			stored:       stored(joinedID),
+			wantCreated:  &created{otherJoined, true},
+			wantWarned:   []string{joinedID},
+		},
+		{
+			name: "unset trust level behaves like signed",
+			rows: []map[string]string{anchored(joinedID, "1000"), unanchored(registeredID, "1000")},
+		},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			ds := new(mock.Store)
+			ds.GetWindowsHostEntraDeviceIDStateFunc = func(ctx context.Context, hostID uint) (*fleet.WindowsHostEntraDeviceIDState, error) {
+				require.Equal(t, host.ID, hostID)
+				return &fleet.WindowsHostEntraDeviceIDState{
+					Status:                  c.stored,
+					EnrollmentEntraDeviceID: c.enrollmentID, AutopilotEntraDeviceID: c.autopilotID,
+				}, nil
+			}
+			var gotCreated *created
+			ds.CreateHostConditionalAccessStatusFunc = func(ctx context.Context, hostID uint, deviceID string, upn string, verified bool) (bool, error) {
+				require.Equal(t, host.ID, hostID)
+				gotCreated = &created{deviceID, verified}
+				return c.stored == nil || c.stored.DeviceID != deviceID, nil
+			}
+			ds.DeleteHostConditionalAccessStatusFunc = func(ctx context.Context, hostID uint, deviceID string) error {
+				require.Equal(t, host.ID, hostID)
+				require.Equal(t, c.stored.DeviceID, deviceID)
+				return nil
+			}
+			var logs bytes.Buffer
+			logger := slog.New(slog.NewJSONHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
+
+			var activities []fleet.ActivityTypeStoppedReportingMicrosoftEntraDeviceID
+			recordActivity := func(ctx context.Context, activity fleet.ActivityDetails) {
+				act, ok := activity.(fleet.ActivityTypeStoppedReportingMicrosoftEntraDeviceID)
+				require.True(t, ok, "unexpected activity %T", activity)
+				activities = append(activities, act)
+			}
+
+			fleetConfig := config.FleetConfig{}
+			fleetConfig.MicrosoftCompliancePartner.WindowsDeviceIDTrust = c.trust
+			queries := GetDetailQueries(t.Context(), fleetConfig, nil, nil,
+				Integrations{ConditionalAccessMicrosoft: true, RecordActivity: recordActivity}, nil)
+			q, ok := queries["conditional_access_microsoft_device_id_windows"]
+			require.True(t, ok)
+			require.NoError(t, q.DirectIngestFunc(t.Context(), logger, host, ds, c.rows))
+			require.Equal(t, c.wantCreated, gotCreated)
+			require.Equal(t, c.wantDeleted, ds.DeleteHostConditionalAccessStatusFuncInvoked)
+
+			// Admins act on the warning in Entra, so it must name the device ID and say what to do.
+			var gotWarned []string
+			for line := range strings.Lines(logs.String()) {
+				var record map[string]any
+				require.NoError(t, json.Unmarshal([]byte(line), &record))
+				if record["level"] != "WARN" {
+					continue
+				}
+				require.Contains(t, record["action"], "disable the device in Microsoft Entra")
+				gotWarned = append(gotWarned, record["device_id"].(string))
+			}
+			require.Equal(t, c.wantWarned, gotWarned)
+
+			// The activity carries the same signal for admins who don't read server logs.
+			var gotActivities []string
+			for _, act := range activities {
+				require.Equal(t, host.ID, act.HostID)
+				require.Equal(t, c.stored.DeviceID, act.EntraDeviceID)
+				if c.wantCreated != nil {
+					require.Equal(t, "replaced", act.Reason)
+					require.Equal(t, c.wantCreated.deviceID, act.NewEntraDeviceID)
+				} else {
+					require.Equal(t, "no_trusted_certificate", act.Reason)
+					require.Empty(t, act.NewEntraDeviceID)
+				}
+				gotActivities = append(gotActivities, act.EntraDeviceID)
+			}
+			require.Equal(t, c.wantWarned, gotActivities)
+		})
+	}
+
+	t.Run("no rows skips the read only when any certificate is accepted", func(t *testing.T) {
+		for _, trust := range []string{config.WindowsEntraDeviceIDTrustSigned, config.WindowsEntraDeviceIDTrustJoined, config.WindowsEntraDeviceIDTrustAny} {
+			ds := new(mock.Store)
+			ds.GetWindowsHostEntraDeviceIDStateFunc = func(ctx context.Context, hostID uint) (*fleet.WindowsHostEntraDeviceIDState, error) {
+				return &fleet.WindowsHostEntraDeviceIDState{}, nil
+			}
+			require.NoError(t, entraDeviceIDIngester(trust, nil)(t.Context(), logger, host, ds, nil))
+			require.Equal(t, trust != config.WindowsEntraDeviceIDTrustAny, ds.GetWindowsHostEntraDeviceIDStateFuncInvoked, "trust=%q", trust)
+		}
+	})
+
+	t.Run("rejects results from other platforms", func(t *testing.T) {
+		ds := new(mock.Store)
+		mac := &fleet.Host{ID: 8, Platform: "darwin"}
+		err := entraDeviceIDIngester(config.WindowsEntraDeviceIDTrustAny, nil)(t.Context(), logger, mac, ds, []map[string]string{unanchored(registeredID, "1000")})
+		require.Error(t, err)
+		require.False(t, ds.CreateHostConditionalAccessStatusFuncInvoked)
+	})
+
+	t.Run("rejects an empty device ID", func(t *testing.T) {
+		ds := new(mock.Store)
+		err := entraDeviceIDIngester(config.WindowsEntraDeviceIDTrustAny, nil)(t.Context(), logger, host, ds, []map[string]string{unanchored("", "1000")})
+		require.Error(t, err)
+		require.False(t, ds.CreateHostConditionalAccessStatusFuncInvoked)
+	})
+
+	t.Run("read errors are returned", func(t *testing.T) {
+		ds := new(mock.Store)
+		ds.GetWindowsHostEntraDeviceIDStateFunc = func(ctx context.Context, hostID uint) (*fleet.WindowsHostEntraDeviceIDState, error) {
+			return nil, errors.New("db down")
+		}
+		err := entraDeviceIDIngester(config.WindowsEntraDeviceIDTrustSigned, nil)(t.Context(), logger, host, ds, []map[string]string{anchored(joinedID, "1000")})
+		require.Error(t, err)
+		require.False(t, ds.CreateHostConditionalAccessStatusFuncInvoked)
+	})
+}
