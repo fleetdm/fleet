@@ -728,7 +728,12 @@ const DataTable = ({
                       },
                     })}
                     // Can tab onto an entire row if a child element does not have the same onClick functionality as clicking the whole row
-                    tabIndex={keyboardSelectableRows ? 0 : -1}
+                    tabIndex={
+                      keyboardSelectableRows &&
+                      (!canClickRow || canClickRow(row))
+                        ? 0
+                        : -1
+                    }
                   >
                     {row.cells.map((cell: any) => {
                       // Only allow row click behavior on first cell
