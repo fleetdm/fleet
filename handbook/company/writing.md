@@ -12,6 +12,12 @@ Writing using the principles on this page ensures that content on fleetdm.com, t
 - "Remove outdated content so your writing is trustworthy, and write simply so it is outsider friendly." —[Fleet values | Openness](https://fleetdm.com/handbook/company#openness)
 - "You can always go back and find it in the revision history if it really matters." —[@sytses](https://gitlab.com/sytses) (paraphrased)
 
+## Content production principles
+
+1. 🍿 **Entertaining, brave**
+2. ⚡ **Zag, different**
+3. 👞 **Fair, helpful**
+
 
 ## Contributing to the handbook
 
