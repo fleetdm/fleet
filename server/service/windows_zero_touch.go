@@ -1,0 +1,274 @@
+package service
+
+import (
+	"context"
+	"net/url"
+	"slices"
+	"sync"
+	"time"
+
+	"github.com/fleetdm/fleet/v4/server/contexts/ctxdb"
+	"github.com/fleetdm/fleet/v4/server/contexts/ctxerr"
+	hostctx "github.com/fleetdm/fleet/v4/server/contexts/host"
+	"github.com/fleetdm/fleet/v4/server/contexts/license"
+	"github.com/fleetdm/fleet/v4/server/fleet"
+	microsoft_mdm "github.com/fleetdm/fleet/v4/server/mdm/microsoft"
+	"github.com/fleetdm/fleet/v4/server/ptr"
+	"github.com/fleetdm/fleet/v4/server/sso"
+)
+
+// windowsZeroTouchOrbitConfig returns the zero-touch part of a Windows host's orbit config, or nil for a host that isn't set up with
+// zero-touch. held reports whether Fleet still holds profiles, scripts and software for the host, which can differ from what fleetd is
+// told: see endWindowsZeroTouchHold.
+func (svc *Service) windowsZeroTouchOrbitConfig(ctx context.Context, host *fleet.Host, appConfig *fleet.AppConfig) (
+	cfg *fleet.OrbitWindowsZeroTouch, held bool, err error,
+) {
+	if host.Platform != "windows" {
+		return nil, false, nil
+	}
+	zt, err := svc.ds.GetWindowsZeroTouchHost(ctx, host.ID)
+	switch {
+	case fleet.IsNotFound(err):
+		return nil, false, nil
+	case err != nil:
+		return nil, false, ctxerr.Wrap(ctx, err, "get windows zero-touch host")
+	}
+
+	if zt.Held() && (!appConfig.MDM.WindowsEnabledAndConfigured || !license.IsPremium(ctx)) {
+		stillHeld, err := svc.endWindowsZeroTouchHold(ctx, host, appConfig)
+		if err != nil {
+			return nil, false, err
+		}
+		// fleetd takes the gate down either way, since nobody can sign in anymore.
+		return &fleet.OrbitWindowsZeroTouch{Status: fleet.WindowsZeroTouchCanceled}, stillHeld, nil
+	}
+
+	cfg = &fleet.OrbitWindowsZeroTouch{Status: zt.Status}
+	switch zt.Status {
+	case fleet.WindowsZeroTouchAwaitingSignIn:
+		serverURL, err := url.Parse(appConfig.ServerSettings.ServerURL)
+		if err != nil {
+			return nil, false, ctxerr.Wrap(ctx, err, "parse server url")
+		}
+		signIn := sso.URLWithPrefix(serverURL, svc.config.Server.URLPrefix, "/mdm/sso")
+		signIn.RawQuery = url.Values{
+			"initiator":     {fleet.SSOInitiatorOrbitSetupExperience},
+			"host_uuid":     {host.UUID},
+			"sign_in_token": {ptr.ValOrZero(zt.SignInToken)},
+		}.Encode()
+		cfg.SignInURL = signIn.String()
+		cfg.AllowedOrigins = []string{originOf(serverURL)}
+		// The IdP posts its response to the callback on the MDM URL, which can differ from the server URL.
+		if mdmURL, err := url.Parse(appConfig.MDMUrl()); err == nil && mdmURL.Host != "" && !slices.Contains(cfg.AllowedOrigins, originOf(mdmURL)) {
+			cfg.AllowedOrigins = append(cfg.AllowedOrigins, originOf(mdmURL))
+		}
+		cfg.AllowedOrigins = append(cfg.AllowedOrigins, svc.idpOrigins(ctx, &appConfig.MDM.EndUserAuthentication.SSOProviderSettings)...)
+	case fleet.WindowsZeroTouchReleased:
+		account, err := svc.ds.GetMDMIdPAccountByHostUUID(ctx, host.UUID)
+		if err != nil {
+			return nil, false, ctxerr.Wrap(ctx, err, "get idp account of windows zero-touch host")
+		}
+		if account != nil {
+			cfg.EndUser = &fleet.OrbitWindowsZeroTouchEndUser{IdPUsername: account.Username, FullName: account.Fullname}
+		}
+	}
+	return cfg, zt.Held(), nil
+}
+
+// endWindowsZeroTouchHold ends the hold of a host that nobody can sign in for anymore, because Windows MDM was turned off or the
+// license isn't Premium. If the host's fleet requires end user authentication and the host has no end user, the hold stays, so the
+// host still gets no scripts or software without an IdP sign-in. It reports whether the host is still held.
+func (svc *Service) endWindowsZeroTouchHold(ctx context.Context, host *fleet.Host, appConfig *fleet.AppConfig) (bool, error) {
+	endUserAuthRequired := appConfig.MDM.MacOSSetup.EnableEndUserAuthentication
+	if host.TeamID != nil {
+		team, err := svc.ds.TeamLite(ctx, *host.TeamID)
+		if err != nil {
+			return false, ctxerr.Wrap(ctx, err, "get fleet of windows zero-touch host")
+		}
+		endUserAuthRequired = team.Config.MDM.MacOSSetup.EnableEndUserAuthentication
+	}
+	if endUserAuthRequired {
+		account, err := svc.ds.GetMDMIdPAccountByHostUUID(ctx, host.UUID)
+		if err != nil {
+			return false, ctxerr.Wrap(ctx, err, "get idp account of windows zero-touch host")
+		}
+		if account == nil {
+			return true, nil
+		}
+	}
+
+	canceled, err := svc.ds.SetWindowsZeroTouchHostStatus(ctx, host.ID, fleet.WindowsZeroTouchCanceled)
+	if err != nil {
+		return false, ctxerr.Wrap(ctx, err, "cancel windows zero-touch host")
+	}
+	if canceled {
+		svc.logger.InfoContext(ctx, "ended windows zero-touch hold because windows mdm is off or the license isn't premium",
+			"host_id", host.ID)
+	}
+	return false, nil
+}
+
+func originOf(u *url.URL) string {
+	return u.Scheme + "://" + u.Host
+}
+
+// idpOriginsCache keeps the IdP's sign-in origins for a few minutes, because held hosts poll their orbit config often and the
+// metadata may have to be downloaded.
+var idpOriginsCache struct {
+	sync.Mutex
+	settings fleet.SSOProviderSettings
+	origins  []string
+	expires  time.Time
+}
+
+const (
+	idpOriginsCacheTTL = 10 * time.Minute
+	// idpOriginsFailureTTL keeps a failed metadata download for a short while, so an IdP that's down or slow doesn't make every held
+	// host's config request wait on its own download.
+	idpOriginsFailureTTL = time.Minute
+)
+
+// idpOrigins returns the origins of the IdP's single sign-on endpoints, where the end user signs in. Errors are logged: without the
+// origins, the sign-in screen still loads Fleet's page and refuses the IdP's, which the end user and IT can see.
+func (svc *Service) idpOrigins(ctx context.Context, settings *fleet.SSOProviderSettings) []string {
+	if settings.IsEmpty() {
+		return nil
+	}
+	idpOriginsCache.Lock()
+	defer idpOriginsCache.Unlock()
+	if idpOriginsCache.settings == *settings && time.Now().Before(idpOriginsCache.expires) {
+		return idpOriginsCache.origins
+	}
+	metadata, err := sso.GetMetadata(settings)
+	if err != nil {
+		svc.logger.ErrorContext(ctx, "get idp metadata for windows zero-touch", "err", err)
+		idpOriginsCache.settings, idpOriginsCache.origins, idpOriginsCache.expires = *settings, nil, time.Now().Add(idpOriginsFailureTTL)
+		return nil
+	}
+	var origins []string
+	for _, idp := range metadata.IDPSSODescriptors {
+		for _, endpoint := range idp.SingleSignOnServices {
+			u, err := url.Parse(endpoint.Location)
+			if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" {
+				continue
+			}
+			if o := originOf(u); !slices.Contains(origins, o) {
+				origins = append(origins, o)
+			}
+		}
+	}
+	idpOriginsCache.settings, idpOriginsCache.origins, idpOriginsCache.expires = *settings, origins, time.Now().Add(idpOriginsCacheTTL)
+	return origins
+}
+
+func postOrbitWindowsZeroTouchCompletedEndpoint(ctx context.Context, request any, svc fleet.Service) (fleet.Errorer, error) {
+	if err := svc.SetOrbitWindowsZeroTouchCompleted(ctx); err != nil {
+		return fleet.OrbitPostWindowsZeroTouchCompletedResponse{Err: err}, nil
+	}
+	return fleet.OrbitPostWindowsZeroTouchCompletedResponse{}, nil
+}
+
+func (svc *Service) SetOrbitWindowsZeroTouchCompleted(ctx context.Context) error {
+	// this is not a user-authenticated endpoint
+	svc.authz.SkipAuthorization(ctx)
+
+	host, ok := hostctx.FromContext(ctx)
+	if !ok {
+		return newOsqueryError("internal error: missing host from request context")
+	}
+	// Only a released host completes. For any other host the request does nothing, so fleetd can repeat it.
+	if _, err := svc.ds.SetWindowsZeroTouchHostStatus(ctx, host.ID, fleet.WindowsZeroTouchCompleted); err != nil {
+		return ctxerr.Wrap(ctx, err, "set windows zero-touch host completed")
+	}
+	return nil
+}
+
+func (svc *Service) WindowsZeroTouchSetupProfiles(ctx context.Context, host *fleet.Host) ([]*fleet.SetupExperienceConfigurationProfileResult, error) {
+	if host.Platform != "windows" {
+		return nil, nil
+	}
+	zt, err := svc.ds.GetWindowsZeroTouchHost(ctx, host.ID)
+	if err != nil && !fleet.IsNotFound(err) {
+		return nil, ctxerr.Wrap(ctx, err, "get windows zero-touch host")
+	}
+	if zt == nil || zt.Status != fleet.WindowsZeroTouchReleased || zt.ReleasedAt == nil ||
+		svc.clock.Now().Sub(*zt.ReleasedAt) >= fleet.WindowsZeroTouchSetupProfilesTimeLimit {
+		return nil, nil
+	}
+	// Without Windows MDM, nothing delivers the profiles.
+	appConfig, err := svc.ds.AppConfig(ctx)
+	if err != nil {
+		return nil, ctxerr.Wrap(ctx, err, "get app config")
+	}
+	if !appConfig.MDM.WindowsEnabledAndConfigured {
+		return nil, nil
+	}
+	// Profiles are keyed by UUID, so a host that shares the UUID with the enrollment's owner must not see the owner's.
+	owner, err := svc.ds.GetWindowsMDMUUIDOwner(ctx, host.UUID)
+	if err != nil {
+		return nil, ctxerr.Wrap(ctx, err, "get owner of windows mdm uuid")
+	}
+	if owner != 0 && owner != host.ID {
+		return nil, nil
+	}
+	// A device that was offline during Windows setup isn't enrolled in Windows MDM, so no profiles can arrive.
+	device, err := svc.ds.MDMWindowsGetEnrolledDeviceWithHostUUID(ctx, host.UUID)
+	if err != nil {
+		if fleet.IsNotFound(err) {
+			return nil, nil
+		}
+		return nil, ctxerr.Wrap(ctx, err, "get windows mdm enrollment of zero-touch host")
+	}
+
+	// Queue the profiles the reconciler hasn't yet, so a host released moments ago waits for them too.
+	if err := ReconcileWindowsProfilesForEnrollingHost(ctx, svc.ds, svc.logger, host.UUID); err != nil {
+		return nil, ctxerr.Wrap(ctx, err, "reconcile profiles of released windows zero-touch host")
+	}
+	// The primary has the rows just queued. A replica without them would let fleetd finish setup before they're delivered.
+	profiles, err := svc.ds.GetHostMDMWindowsProfiles(ctxdb.RequirePrimary(ctx, true), host.UUID)
+	if err != nil {
+		return nil, ctxerr.Wrap(ctx, err, "get profiles of windows zero-touch host")
+	}
+	// Zero-touch moves the enrollment to SYSTEM, which holds user-scoped profiles until a user context exists.
+	heldForUserContext := microsoft_mdm.WindowsUserContextStateFromDevice(device).HoldsUserScope()
+	installs := make([]fleet.HostMDMWindowsProfile, 0, len(profiles))
+	var pendingUUIDs []string
+	for _, p := range profiles {
+		if p.OperationType != fleet.MDMOperationTypeInstall {
+			continue
+		}
+		if heldForUserContext && fleet.IsWindowsUserScopeHoldDetail(p.Detail) {
+			continue
+		}
+		installs = append(installs, p)
+		if p.Status == nil || *p.Status == fleet.MDMDeliveryPending {
+			pendingUUIDs = append(pendingUUIDs, p.ProfileUUID)
+		}
+	}
+	// Setup waits only for device profiles. A user-scoped profile can be pending without a hold detail, for example before the
+	// reconciler marks it, so its scope comes from its content. Only pending profiles can block setup, so only those are loaded.
+	var contents map[string]fleet.MDMWindowsProfileContents
+	if len(pendingUUIDs) > 0 {
+		contents, err = svc.ds.GetMDMWindowsProfilesContents(ctx, pendingUUIDs)
+		if err != nil {
+			return nil, ctxerr.Wrap(ctx, err, "get contents of pending profiles of windows zero-touch host")
+		}
+	}
+	results := make([]*fleet.SetupExperienceConfigurationProfileResult, 0, len(installs))
+	for _, p := range installs {
+		status := fleet.MDMDeliveryPending
+		if p.Status != nil {
+			status = *p.Status
+		}
+		if c, ok := contents[p.ProfileUUID]; ok && status == fleet.MDMDeliveryPending &&
+			fleet.WindowsProfileScopeFromBytes(c.SyncML) == fleet.WindowsProfileScopeUser {
+			continue
+		}
+		results = append(results, &fleet.SetupExperienceConfigurationProfileResult{
+			ProfileUUID: p.ProfileUUID,
+			Name:        p.Name,
+			Status:      status,
+		})
+	}
+	return results, nil
+}

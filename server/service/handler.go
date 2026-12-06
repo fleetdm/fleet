@@ -954,6 +954,9 @@ func attachFleetAPIRoutes(r *endpointer.Router, svc fleet.Service, config config
 	oeWindowsMDM.POST("/api/fleet/orbit/managed_local_account", postOrbitManagedLocalAccountEndpoint, fleet.OrbitPostManagedLocalAccountRequest{})
 	oeWindowsMDM.POST("/api/fleet/orbit/windows_mdm/enrollment_account", postOrbitWindowsMDMEnrollmentAccountEndpoint, fleet.OrbitPostWindowsMDMEnrollmentAccountRequest{})
 
+	// Not gated on Windows MDM: setup can finish after Windows MDM was turned off.
+	oe.POST("/api/fleet/orbit/windows_zero_touch/completed", postOrbitWindowsZeroTouchCompletedEndpoint,
+		fleet.OrbitPostWindowsZeroTouchCompletedRequest{})
 	oe.POST("/api/fleet/orbit/luks_data", postOrbitLUKSEndpoint, fleet.OrbitPostLUKSRequest{})
 	oe.POST("/api/fleet/orbit/entra_device_token", postOrbitEntraDeviceTokenEndpoint, fleet.OrbitPostEntraDeviceTokenRequest{})
 
@@ -1124,7 +1127,12 @@ func attachFleetAPIRoutes(r *endpointer.Router, svc fleet.Service, config config
 	// This is a callback endpoint for calendar integration -- it is called to notify an event change in a user calendar
 	ne.POST("/api/_version_/fleet/calendar/webhook/{event_uuid}", calendarWebhookEndpoint, calendarWebhookRequest{})
 
-	neAppleMDM.WithCustomMiddleware(mdmSsoLimiter).
+	// Other initiators don't need Apple MDM, for example end user authentication on Linux and Windows. A Windows zero-touch sign-in,
+	// which carries a sign-in token, needs Windows MDM.
+	ne.WithCustomMiddleware(mdmConfiguredMiddleware.VerifyWindowsMDMFor(func(req any) bool {
+		r, ok := req.(*initiateMDMSSORequest)
+		return ok && r.SignInToken != ""
+	}), mdmSsoLimiter).
 		POST("/api/_version_/fleet/mdm/sso", initiateMDMSSOEndpoint, initiateMDMSSORequest{})
 	// Same posture as the regular SSO callback: rate-limited (already) plus a
 	// tight body cap to keep pre-auth attacks surface small.

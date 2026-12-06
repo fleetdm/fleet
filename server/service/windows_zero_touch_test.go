@@ -1,0 +1,244 @@
+package service
+
+import (
+	"context"
+	"net/url"
+	"testing"
+	"time"
+
+	"github.com/fleetdm/fleet/v4/server/contexts/ctxdb"
+	"github.com/fleetdm/fleet/v4/server/contexts/license"
+	"github.com/fleetdm/fleet/v4/server/fleet"
+	"github.com/fleetdm/fleet/v4/server/mock"
+	"github.com/stretchr/testify/require"
+)
+
+func TestWindowsZeroTouchOrbitConfig(t *testing.T) {
+	const teamID = uint(5)
+	host := &fleet.Host{ID: 1, UUID: "host-uuid", Platform: "windows", TeamID: new(teamID)}
+
+	for _, tc := range []struct {
+		name        string
+		status      fleet.WindowsZeroTouchStatus
+		free        bool
+		windowsMDM  bool
+		endUserAuth bool
+		hasEndUser  bool
+		wantStatus  fleet.WindowsZeroTouchStatus
+		wantHeld    bool
+		// wantCanceled is whether the host's hold ends in the datastore.
+		wantCanceled bool
+	}{
+		{name: "held", status: fleet.WindowsZeroTouchAwaitingSignIn, windowsMDM: true, endUserAuth: true,
+			wantStatus: fleet.WindowsZeroTouchAwaitingSignIn, wantHeld: true},
+		{name: "released", status: fleet.WindowsZeroTouchReleased, windowsMDM: true, hasEndUser: true,
+			wantStatus: fleet.WindowsZeroTouchReleased},
+		{name: "Windows MDM is off", status: fleet.WindowsZeroTouchAwaitingSignIn,
+			wantStatus: fleet.WindowsZeroTouchCanceled, wantCanceled: true},
+		{name: "the license isn't Premium", status: fleet.WindowsZeroTouchAwaitingSignIn, free: true, windowsMDM: true,
+			wantStatus: fleet.WindowsZeroTouchCanceled, wantCanceled: true},
+		{
+			// Nobody can sign in, and the fleet requires an IdP sign-in, so the host keeps getting nothing.
+			name: "the fleet requires end user authentication and nobody signed in", status: fleet.WindowsZeroTouchAwaitingSignIn,
+			free: true, windowsMDM: true, endUserAuth: true,
+			wantStatus: fleet.WindowsZeroTouchCanceled, wantHeld: true,
+		},
+		{name: "the fleet requires end user authentication and the end user signed in", status: fleet.WindowsZeroTouchAwaitingSignIn,
+			endUserAuth: true, hasEndUser: true,
+			wantStatus: fleet.WindowsZeroTouchCanceled, wantCanceled: true},
+		{name: "a released host stays released", status: fleet.WindowsZeroTouchReleased, free: true, hasEndUser: true,
+			wantStatus: fleet.WindowsZeroTouchReleased},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ds := new(mock.Store)
+			ds.GetWindowsZeroTouchHostFunc = func(ctx context.Context, hostID uint) (*fleet.WindowsZeroTouchHost, error) {
+				require.Equal(t, host.ID, hostID)
+				zt := &fleet.WindowsZeroTouchHost{HostID: hostID, Status: tc.status}
+				if tc.status == fleet.WindowsZeroTouchAwaitingSignIn {
+					zt.SignInToken = new("the-token")
+				}
+				return zt, nil
+			}
+			ds.TeamLiteFunc = func(ctx context.Context, tid uint) (*fleet.TeamLite, error) {
+				require.Equal(t, teamID, tid)
+				return &fleet.TeamLite{ID: tid, Config: fleet.TeamConfigLite{
+					MDM: fleet.TeamMDM{MacOSSetup: fleet.MacOSSetup{EnableEndUserAuthentication: tc.endUserAuth}},
+				}}, nil
+			}
+			ds.GetMDMIdPAccountByHostUUIDFunc = func(ctx context.Context, hostUUID string) (*fleet.MDMIdPAccount, error) {
+				if !tc.hasEndUser {
+					return nil, nil
+				}
+				return &fleet.MDMIdPAccount{Username: "end.user", Fullname: "End User"}, nil
+			}
+			ds.SetWindowsZeroTouchHostStatusFunc = func(ctx context.Context, hostID uint, status fleet.WindowsZeroTouchStatus) (bool, error) {
+				require.Equal(t, fleet.WindowsZeroTouchCanceled, status)
+				return true, nil
+			}
+			svc, _ := newTestService(t, ds, nil, nil)
+			tier := fleet.TierPremium
+			if tc.free {
+				tier = fleet.TierFree
+			}
+			ctx := license.NewContext(t.Context(), &fleet.LicenseInfo{Tier: tier})
+			appConfig := &fleet.AppConfig{ServerSettings: fleet.ServerSettings{ServerURL: "https://fleet.example.com"}}
+			appConfig.MDM.WindowsEnabledAndConfigured = tc.windowsMDM
+
+			cfg, held, err := svc.(validationMiddleware).Service.(*Service).windowsZeroTouchOrbitConfig(ctx, host, appConfig)
+			require.NoError(t, err)
+			require.NotNil(t, cfg)
+			require.Equal(t, tc.wantStatus, cfg.Status)
+			require.Equal(t, tc.wantHeld, held)
+			require.Equal(t, tc.wantCanceled, ds.SetWindowsZeroTouchHostStatusFuncInvoked)
+
+			switch tc.wantStatus {
+			case fleet.WindowsZeroTouchAwaitingSignIn:
+				signIn, err := url.Parse(cfg.SignInURL)
+				require.NoError(t, err)
+				require.Equal(t, "the-token", signIn.Query().Get("sign_in_token"))
+				require.Equal(t, host.UUID, signIn.Query().Get("host_uuid"))
+				require.Equal(t, []string{"https://fleet.example.com"}, cfg.AllowedOrigins)
+			case fleet.WindowsZeroTouchReleased:
+				require.Equal(t, &fleet.OrbitWindowsZeroTouchEndUser{IdPUsername: "end.user", FullName: "End User"}, cfg.EndUser)
+			default:
+				require.Empty(t, cfg.SignInURL)
+				require.Nil(t, cfg.EndUser)
+			}
+		})
+	}
+
+	t.Run("the sign-in screen allows the MDM URL, where the IdP posts its response", func(t *testing.T) {
+		ds := new(mock.Store)
+		ds.GetWindowsZeroTouchHostFunc = func(ctx context.Context, hostID uint) (*fleet.WindowsZeroTouchHost, error) {
+			return &fleet.WindowsZeroTouchHost{HostID: hostID, Status: fleet.WindowsZeroTouchAwaitingSignIn, SignInToken: new("the-token")}, nil
+		}
+		svc, _ := newTestService(t, ds, nil, nil)
+		appConfig := &fleet.AppConfig{ServerSettings: fleet.ServerSettings{ServerURL: "https://fleet.example.com"}}
+		appConfig.MDM.WindowsEnabledAndConfigured = true
+		appConfig.MDM.AppleServerURL = "https://mdm.example.com/path"
+		ctx := license.NewContext(t.Context(), &fleet.LicenseInfo{Tier: fleet.TierPremium})
+		cfg, _, err := svc.(validationMiddleware).Service.(*Service).windowsZeroTouchOrbitConfig(ctx, host, appConfig)
+		require.NoError(t, err)
+		require.Equal(t, []string{"https://fleet.example.com", "https://mdm.example.com"}, cfg.AllowedOrigins)
+	})
+
+	t.Run("the sign-in URL has the URL prefix", func(t *testing.T) {
+		ds := new(mock.Store)
+		ds.GetWindowsZeroTouchHostFunc = func(ctx context.Context, hostID uint) (*fleet.WindowsZeroTouchHost, error) {
+			return &fleet.WindowsZeroTouchHost{HostID: hostID, Status: fleet.WindowsZeroTouchAwaitingSignIn, SignInToken: new("the-token")}, nil
+		}
+		svc, _ := newTestService(t, ds, nil, nil)
+		zeroTouchSvc := svc.(validationMiddleware).Service.(*Service)
+		zeroTouchSvc.config.Server.URLPrefix = "/fleet"
+		appConfig := &fleet.AppConfig{ServerSettings: fleet.ServerSettings{ServerURL: "https://fleet.example.com"}}
+		appConfig.MDM.WindowsEnabledAndConfigured = true
+		ctx := license.NewContext(t.Context(), &fleet.LicenseInfo{Tier: fleet.TierPremium})
+		cfg, _, err := zeroTouchSvc.windowsZeroTouchOrbitConfig(ctx, host, appConfig)
+		require.NoError(t, err)
+		signIn, err := url.Parse(cfg.SignInURL)
+		require.NoError(t, err)
+		require.Equal(t, "/fleet/mdm/sso", signIn.Path)
+	})
+
+	t.Run("a host that isn't zero-touch gets nothing", func(t *testing.T) {
+		ds := new(mock.Store)
+		ds.GetWindowsZeroTouchHostFunc = func(ctx context.Context, hostID uint) (*fleet.WindowsZeroTouchHost, error) {
+			return nil, newNotFoundError()
+		}
+		svc, _ := newTestService(t, ds, nil, nil)
+		cfg, held, err := svc.(validationMiddleware).Service.(*Service).windowsZeroTouchOrbitConfig(t.Context(), host, &fleet.AppConfig{})
+		require.NoError(t, err)
+		require.Nil(t, cfg)
+		require.False(t, held)
+	})
+}
+
+func TestWindowsZeroTouchSetupProfiles(t *testing.T) {
+	host := &fleet.Host{ID: 1, UUID: "host-uuid", Platform: "windows"}
+
+	for _, tc := range []struct {
+		name         string
+		status       fleet.WindowsZeroTouchStatus
+		releasedAgo  time.Duration
+		notInMDM     bool
+		mdmOff       bool
+		otherOwner   bool
+		wantProfiles bool
+	}{
+		{name: "Windows MDM is off", status: fleet.WindowsZeroTouchReleased, releasedAgo: time.Minute, mdmOff: true},
+		{name: "another host owns the enrollment", status: fleet.WindowsZeroTouchReleased, releasedAgo: time.Minute, otherOwner: true},
+		{name: "released moments ago", status: fleet.WindowsZeroTouchReleased, releasedAgo: time.Minute, wantProfiles: true},
+		{name: "past the time limit", status: fleet.WindowsZeroTouchReleased, releasedAgo: fleet.WindowsZeroTouchSetupProfilesTimeLimit},
+		{name: "not enrolled in Windows MDM", status: fleet.WindowsZeroTouchReleased, releasedAgo: time.Minute, notInMDM: true},
+		{name: "held", status: fleet.WindowsZeroTouchAwaitingSignIn},
+		{name: "completed", status: fleet.WindowsZeroTouchCompleted, releasedAgo: time.Minute},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ds := new(mock.Store)
+			svc, _ := newTestService(t, ds, nil, nil)
+			impl := svc.(validationMiddleware).Service.(*Service)
+			ds.GetWindowsZeroTouchHostFunc = func(ctx context.Context, hostID uint) (*fleet.WindowsZeroTouchHost, error) {
+				zt := &fleet.WindowsZeroTouchHost{HostID: hostID, Status: tc.status}
+				if tc.releasedAgo > 0 {
+					zt.ReleasedAt = new(impl.clock.Now().Add(-tc.releasedAgo))
+				}
+				return zt, nil
+			}
+			ds.MDMWindowsGetEnrolledDeviceWithHostUUIDFunc = func(ctx context.Context, hostUUID string) (*fleet.MDMWindowsEnrolledDevice, error) {
+				if tc.notInMDM {
+					return nil, newNotFoundError()
+				}
+				// Zero-touch moves the enrollment to SYSTEM, which holds user-scoped profiles.
+				return &fleet.MDMWindowsEnrolledDevice{ID: 7, HostUUID: hostUUID, AccountSID: fleet.WindowsSystemAccountSID}, nil
+			}
+			// The reconcile's own work is covered by the integration test. Here it finds nothing to queue.
+			ds.AppConfigFunc = func(ctx context.Context) (*fleet.AppConfig, error) {
+				appConfig := &fleet.AppConfig{}
+				appConfig.MDM.WindowsEnabledAndConfigured = !tc.mdmOff
+				return appConfig, nil
+			}
+			ds.GetWindowsMDMUUIDOwnerFunc = func(ctx context.Context, hostUUID string) (uint, error) {
+				if tc.otherOwner {
+					return host.ID + 1, nil
+				}
+				return host.ID, nil
+			}
+			ds.GetWindowsMDMHostForReconcileFunc = func(ctx context.Context, hostUUID string) (*fleet.WindowsHostReconcileInfo, error) {
+				return nil, nil
+			}
+			ds.GetHostMDMWindowsProfilesFunc = func(ctx context.Context, hostUUID string) ([]fleet.HostMDMWindowsProfile, error) {
+				require.True(t, ctxdb.IsPrimaryRequired(ctx), "the profiles may have been queued moments ago")
+				return []fleet.HostMDMWindowsProfile{
+					{ProfileUUID: "w-device", Name: "device", OperationType: fleet.MDMOperationTypeInstall},
+					{ProfileUUID: "w-verifying", Name: "verifying", OperationType: fleet.MDMOperationTypeInstall, Status: new(fleet.MDMDeliveryVerifying)},
+					{ProfileUUID: "w-removed", Name: "removed", OperationType: fleet.MDMOperationTypeRemove},
+					{
+						ProfileUUID: "w-user", Name: "user", OperationType: fleet.MDMOperationTypeInstall, Status: new(fleet.MDMDeliveryPending),
+						Detail: fleet.WindowsUserScopeHoldDetailSystem,
+					},
+					// The reconciler hasn't marked this one as held yet.
+					{ProfileUUID: "w-user-unmarked", Name: "user unmarked", OperationType: fleet.MDMOperationTypeInstall},
+				}, nil
+			}
+			ds.GetMDMWindowsProfilesContentsFunc = func(ctx context.Context, profileUUIDs []string) (map[string]fleet.MDMWindowsProfileContents, error) {
+				require.ElementsMatch(t, []string{"w-device", "w-user-unmarked"}, profileUUIDs, "only pending profiles can block setup")
+				return map[string]fleet.MDMWindowsProfileContents{
+					"w-device":        {SyncML: []byte(`<Replace><Item><Target><LocURI>./Device/Vendor/MSFT/Policy/Config/A/B</LocURI></Target></Item></Replace>`)},
+					"w-user-unmarked": {SyncML: []byte(`<Replace><Item><Target><LocURI>./User/Vendor/MSFT/Policy/Config/A/B</LocURI></Target></Item></Replace>`)},
+				}, nil
+			}
+
+			profiles, err := impl.WindowsZeroTouchSetupProfiles(t.Context(), host)
+			require.NoError(t, err)
+			require.Equal(t, tc.wantProfiles, ds.GetWindowsMDMHostForReconcileFuncInvoked)
+			if !tc.wantProfiles {
+				require.Empty(t, profiles)
+				return
+			}
+			require.Equal(t, []*fleet.SetupExperienceConfigurationProfileResult{
+				{ProfileUUID: "w-device", Name: "device", Status: fleet.MDMDeliveryPending},
+				{ProfileUUID: "w-verifying", Name: "verifying", Status: fleet.MDMDeliveryVerifying},
+			}, profiles)
+		})
+	}
+}

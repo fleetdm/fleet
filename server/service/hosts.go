@@ -2252,6 +2252,16 @@ func (svc *Service) getHostDetails(ctx context.Context, host *fleet.Host, opts f
 	}
 	host.MDM.MacOSSetup = macOSSetup
 
+	if host.Platform == "windows" {
+		zt, err := svc.ds.GetWindowsZeroTouchHost(ctx, host.ID)
+		if err != nil && !fleet.IsNotFound(err) {
+			return nil, ctxerr.Wrap(ctx, err, "get windows zero-touch host")
+		}
+		if zt != nil {
+			host.MDM.WindowsZeroTouch = &fleet.HostMDMWindowsZeroTouch{Status: zt.Status}
+		}
+	}
+
 	mdmActions, err := svc.ds.GetHostLockWipeStatus(ctx, host)
 	if err != nil {
 		return nil, ctxerr.Wrap(ctx, err, "get host mdm lock/wipe status")

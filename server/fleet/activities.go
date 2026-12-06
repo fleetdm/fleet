@@ -479,6 +479,22 @@ func (a ActivityTypeFleetEnrolled) ActivityName() string {
 	return "fleet_enrolled"
 }
 
+// ActivityTypeZeroTouchHostAdded is recorded when Fleet starts holding a Windows host for zero-touch setup: at its first
+// enrollment, and again after the device is set up again from the start.
+type ActivityTypeZeroTouchHostAdded struct {
+	HostID          uint   `json:"host_id"`
+	HostSerial      string `json:"host_serial"`
+	HostDisplayName string `json:"host_display_name"`
+}
+
+func (a ActivityTypeZeroTouchHostAdded) ActivityName() string {
+	return "zero_touch_host_added"
+}
+
+func (a ActivityTypeZeroTouchHostAdded) HostIDs() []uint {
+	return []uint{a.HostID}
+}
+
 // ActivityTypeHostEnrollmentRejected is recorded when an orbit or osquery
 // enrollment is refused by the enroll secret or host identity certificate rules,
 // or an automatic (ADE) enrollment is refused because the host's fleet requires
