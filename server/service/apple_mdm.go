@@ -8944,7 +8944,7 @@ func (svc *Service) MDMAppleProcessOTAEnrollment(
 
 	// otherwise we might be in the second phase, check if the signing cert
 	// was issued by Fleet, only let the enrollment through if so.
-	certVerifier := mdmcrypto.NewSCEPVerifier(svc.ds)
+	certVerifier := mdmcrypto.NewSCEPVerifier(svc.ds, svc.otaPhaseOneCAs...)
 	if err := certVerifier.Verify(ctx, rootSigner); err != nil {
 		return nil, authz.ForbiddenWithInternal(fmt.Sprintf("payload signed with invalid certificate: %s", err), nil, nil, nil)
 	}

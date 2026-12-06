@@ -4,6 +4,7 @@ package service
 
 import (
 	"context"
+	"crypto/x509"
 	"fmt"
 	"html/template"
 	"log/slog"
@@ -18,6 +19,7 @@ import (
 
 	"github.com/fleetdm/fleet/v4/server/authz"
 	"github.com/fleetdm/fleet/v4/server/config"
+	"github.com/fleetdm/fleet/v4/server/contexts/ctxerr"
 	"github.com/fleetdm/fleet/v4/server/fleet"
 	"github.com/fleetdm/fleet/v4/server/mdm/android"
 	apple_mdm "github.com/fleetdm/fleet/v4/server/mdm/apple"
@@ -101,6 +103,8 @@ type Service struct {
 
 	// acmeSvc is the ACME service module for write operations.
 	acmeSvc fleet.ACMEWriteService
+	// otaPhaseOneCAs are the CAs, besides the one stored in the database, that issue OTA phase 1 identities.
+	otaPhaseOneCAs []*x509.Certificate
 	// acmeOTASvc is the ACME service module for OTA enrollment, set by SetACMEService when acmeSvc implements it.
 	acmeOTASvc fleet.ACMEOTAService
 
@@ -223,6 +227,16 @@ func NewService(
 		queryReportReadSem = make(chan struct{}, n)
 	}
 
+	// OTA phase 1 identities are issued by the Apple MDM CA: the one stored in the database, or the aws_kms one.
+	var otaPhaseOneCAs []*x509.Certificate
+	kmsCA, err := config.MDM.AppleCAKMSSigner()
+	if err != nil {
+		return nil, ctxerr.Wrap(ctx, err, "apple MDM CA signer")
+	}
+	if kmsCA != nil {
+		otaPhaseOneCAs = append(otaPhaseOneCAs, kmsCA.Certificate)
+	}
+
 	svc := &Service{
 		ds:                ds,
 		task:              task,
@@ -265,6 +279,7 @@ func NewService(
 		queryReportReadSem:              queryReportReadSem,
 		queryReportWriteLimit:           config.Osquery.MaxConcurrentQueryReportWrites,
 		queryReportWriteFallbackSem:     make(chan struct{}, queryReportWriteFallbackLimit),
+		otaPhaseOneCAs:                  otaPhaseOneCAs,
 	}
 	return validationMiddleware{svc, ds, sso}, nil
 }

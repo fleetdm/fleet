@@ -129,7 +129,7 @@ func checkAppleMDMCASCEP(ctx context.Context, ca mdmcrypto.CA, appCfg *fleet.App
 		logger.InfoContext(ctx, "Apple MDM SCEP enrollment is disabled because "+reason+", devices enroll with ACME")
 		return
 	}
-	logger.WarnContext(ctx, "Apple MDM SCEP enrollment is refused because "+reason+", but SCEP isn't turned off, so Fleet still sends SCEP enrollment profiles and SCEP certificate renewals, which fail. Turn on mdm.apple_require_hardware_attestation and mdm.only_allow_apple_business_enrollment in the app config (controls in GitOps) so that devices enroll and renew with ACME. With those settings on, hosts that can't use ACME (such as Intel Macs) or aren't in Apple Business can't enroll or renew.")
+	logger.WarnContext(ctx, "Apple MDM SCEP enrollment is refused because "+reason+", but SCEP isn't turned off, so Fleet still sends SCEP enrollment profiles and SCEP certificate renewals, which fail. Turn on mdm.apple_require_hardware_attestation and either mdm.apple_require_acme or mdm.only_allow_apple_business_enrollment in the app config (controls in GitOps) so that devices enroll and renew with ACME. Hosts that can't attest (such as Intel Macs) can then enroll and renew only if mdm.apple_allow_unattested_acme is also on, and mdm.only_allow_apple_business_enrollment also turns away hosts that aren't in Apple Business.")
 }
 
 // appleMDMKMSCertExpiryWarning is how long before the certificate of a configured AWS KMS signer expires that Fleet starts warning at startup, the same threshold fleetctl get mdm-apple uses.

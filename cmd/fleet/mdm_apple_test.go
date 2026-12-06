@@ -252,8 +252,9 @@ func TestCheckAppleMDMCASCEP(t *testing.T) {
 	}
 
 	scepOff := fleet.MDM{AppleRequireHardwareAttestation: true, OnlyAllowAppleBusinessEnrollment: true}
-	const settings = "Turn on mdm.apple_require_hardware_attestation and mdm.only_allow_apple_business_enrollment"
-	const acmeOnly = "hosts that can't use ACME (such as Intel Macs) or aren't in Apple Business can't enroll or renew"
+	scepOffRequireACME := fleet.MDM{AppleRequireHardwareAttestation: true, AppleRequireACME: true}
+	const settings = "Turn on mdm.apple_require_hardware_attestation and either mdm.apple_require_acme or mdm.only_allow_apple_business_enrollment"
+	const acmeOnly = "Hosts that can't attest (such as Intel Macs) can then enroll and renew only if mdm.apple_allow_unattested_acme is also on"
 
 	for _, c := range []struct {
 		desc     string
@@ -265,7 +266,9 @@ func TestCheckAppleMDMCASCEP(t *testing.T) {
 		{desc: "aws_kms CA with SCEP on", ca: kmsCA, wantWarn: "the Apple MDM CA is in AWS KMS"},
 		{desc: "aws_kms CA with only hardware attestation", ca: kmsCA, appMDM: fleet.MDM{AppleRequireHardwareAttestation: true}, wantWarn: "the Apple MDM CA is in AWS KMS"},
 		{desc: "aws_kms CA with only Apple Business enrollment", ca: kmsCA, appMDM: fleet.MDM{OnlyAllowAppleBusinessEnrollment: true}, wantWarn: "the Apple MDM CA is in AWS KMS"},
+		{desc: "aws_kms CA with only apple_require_acme", ca: kmsCA, appMDM: fleet.MDM{AppleRequireACME: true}, wantWarn: "the Apple MDM CA is in AWS KMS"},
 		{desc: "aws_kms CA with SCEP off", ca: kmsCA, appMDM: scepOff, wantInfo: "SCEP enrollment is disabled because the Apple MDM CA is in AWS KMS"},
+		{desc: "aws_kms CA with SCEP off by apple_require_acme", ca: kmsCA, appMDM: scepOffRequireACME, wantInfo: "SCEP enrollment is disabled because the Apple MDM CA is in AWS KMS"},
 		{desc: "ECDSA database CA with SCEP on", ca: mdmcrypto.NewDatastoreCA(ecdsaDBStore), wantWarn: "the Apple MDM CA stored in the database does not have an RSA key"},
 		{desc: "ECDSA database CA with SCEP off", ca: mdmcrypto.NewDatastoreCA(ecdsaDBStore), appMDM: scepOff, wantInfo: "does not have an RSA key"},
 		{desc: "database CA not created yet", ca: mdmcrypto.NewDatastoreCA(missingDBStore)},
