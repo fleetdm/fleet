@@ -213,6 +213,8 @@ func TestHosts(t *testing.T) {
 		{"ListHostsLiteByIDs", testHostsListHostsLiteByIDs},
 		{"ListHostsWithPagination", testListHostsWithPagination},
 		{"ListHostsSortedPagesMatchFullList", testListHostsSortedPagesMatchFullList},
+		{"ListHostsConnectedToFleetWithFilters", testListHostsConnectedToFleetWithFilters},
+		{"CountHostsOrderKeys", testCountHostsOrderKeys},
 		{"ListHostsReportColumns", testListHostsReportColumns},
 		{"HostHealth", testHostHealth},
 		{"GetHostOrbitInfo", testGetHostOrbitInfo},
@@ -5359,6 +5361,17 @@ func testHostsListByInstallerAndVPPVersion(t *testing.T, ds *Datastore) {
 		SoftwareTitleIDFilter:     &titleID,
 		SoftwareInstallerIDFilter: &installer2,
 		SoftwareStatusFilter:      &installed,
+	}, 1)
+	require.Equal(t, host4.ID, hosts[0].ID)
+
+	// With connected_to_fleet, the MDM join binds its parameter after the
+	// status join's: both filters must still match host4.
+	nanoEnroll(t, ds, host4, false)
+	hosts = listHostsCheckCount(t, ds, filter, fleet.HostListOptions{
+		SoftwareTitleIDFilter:     &titleID,
+		SoftwareInstallerIDFilter: &installer2,
+		SoftwareStatusFilter:      &installed,
+		ConnectedToFleetFilter:    new(true),
 	}, 1)
 	require.Equal(t, host4.ID, hosts[0].ID)
 
@@ -14115,6 +14128,109 @@ func testListHostsSortedPagesMatchFullList(t *testing.T, ds *Datastore) {
 				}
 			}
 			require.True(t, nonEmpty, "the filter should match some hosts")
+		})
+	}
+}
+
+// Each filter appends its own clause and parameters to the query, so the connected to Fleet filter
+// must still return the hosts both filters match when it is combined with any other one.
+func testListHostsConnectedToFleetWithFilters(t *testing.T, ds *Datastore) {
+	ctx := t.Context()
+	cases := newHostListFilterCases(t, ds)
+	admin := fleet.TeamFilter{User: test.UserAdmin}
+	all, err := ds.ListHosts(ctx, admin, fleet.HostListOptions{OrderKey: "id"})
+	require.NoError(t, err)
+	for i, h := range all {
+		if h.Platform == "windows" && i%8 < 4 { // one in each fleet and one in none
+			windowsEnroll(t, ds, h)
+		}
+	}
+	connected, err := ds.ListHosts(ctx, admin, fleet.HostListOptions{ConnectedToFleetFilter: new(true)})
+	require.NoError(t, err)
+	connectedIDs := hostIDs(connected)
+	require.Len(t, connectedIDs, 9) // 6 Apple and 3 Windows hosts
+
+	var nonEmpty int
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			matching, err := ds.ListHosts(ctx, c.filter, c.opt)
+			require.NoError(t, err)
+			var want []uint
+			for _, h := range matching {
+				if slices.Contains(connectedIDs, h.ID) {
+					want = append(want, h.ID)
+				}
+			}
+			if len(want) > 0 {
+				nonEmpty++
+			}
+
+			opt := c.opt
+			opt.ConnectedToFleetFilter = new(true)
+			got := listHostsCheckCount(t, ds, c.filter, opt, len(want))
+			require.ElementsMatch(t, want, hostIDs(got))
+		})
+	}
+	require.Greater(t, nonEmpty, len(cases)/2, "most filters should match a connected host")
+}
+
+// The count takes the list's options: it has to join the table the sort key and cursor read, and
+// ignore the page.
+func testCountHostsOrderKeys(t *testing.T, ds *Datastore) {
+	ctx := t.Context()
+	newHostListFilterCases(t, ds) // only for its hosts
+	label, err := ds.NewLabel(ctx, &fleet.Label{Name: "count", Query: "select 1"})
+	require.NoError(t, err)
+	ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+		_, err := q.ExecContext(ctx, `INSERT INTO label_membership (label_id, host_id) SELECT ?, id FROM hosts WHERE id % 3 != 1`, label.ID)
+		return err
+	})
+	admin := fleet.TeamFilter{User: test.UserAdmin}
+
+	counters := []struct {
+		name      string
+		orderKeys common_mysql.OrderKeyAllowlist
+		list      func(fleet.HostListOptions) ([]*fleet.Host, error)
+		count     func(fleet.HostListOptions) (int, error)
+	}{
+		{"hosts", hostAllowedOrderKeys, func(opt fleet.HostListOptions) ([]*fleet.Host, error) {
+			return ds.ListHosts(ctx, admin, opt)
+		}, func(opt fleet.HostListOptions) (int, error) {
+			return ds.CountHosts(ctx, admin, opt)
+		}},
+		{"label", hostsInLabelAllowedOrderKeys, func(opt fleet.HostListOptions) ([]*fleet.Host, error) {
+			return ds.ListHostsInLabel(ctx, admin, label.ID, opt)
+		}, func(opt fleet.HostListOptions) (int, error) {
+			return ds.CountHostsInLabel(ctx, admin, label.ID, opt)
+		}},
+	}
+	for _, c := range counters {
+		t.Run(c.name, func(t *testing.T) {
+			total, err := c.count(fleet.HostListOptions{})
+			require.NoError(t, err)
+			paged, err := c.count(fleet.HostListOptions{Page: 1, PerPage: 5})
+			require.NoError(t, err)
+			require.Equal(t, total, paged, "the count ignores the list's page")
+
+			for _, key := range slices.Sorted(maps.Keys(c.orderKeys)) {
+				if strings.Contains(c.orderKeys[key], "dm.") {
+					continue // the counts never join dm; the label list does, when it loads device mapping
+				}
+				count, err := c.count(fleet.HostListOptions{OrderKey: key})
+				require.NoError(t, err, key)
+				require.Equal(t, total, count, key)
+			}
+
+			for key, after := range map[string]string{"hostname": "host-10", "issues": "0"} {
+				opt := fleet.HostListOptions{OrderKey: key, After: after}
+				hosts, err := c.list(opt)
+				require.NoError(t, err, key)
+				require.NotEmpty(t, hosts, key)
+				require.Less(t, len(hosts), total, key)
+				count, err := c.count(opt)
+				require.NoError(t, err, key)
+				require.Equal(t, len(hosts), count, key)
+			}
 		})
 	}
 }

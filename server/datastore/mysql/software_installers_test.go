@@ -1017,6 +1017,15 @@ func testSoftwareInstallRequests(t *testing.T, ds *Datastore) {
 					require.NoError(t, err)
 					require.Len(t, hosts, len(c.wantHostIDs), getHostNames(hosts))
 					require.ElementsMatch(t, c.wantHostIDs, pluckHostIDs(hosts))
+
+					// the count by label takes the same filters, with the sort keys it adds a join for
+					for _, key := range []string{"issues", "software_updated_at"} {
+						opts := c.opts
+						opts.OrderKey = key
+						count, err := ds.CountHostsInLabel(ctx, userTeamFilter, labelsByName[fleet.BuiltinLabelNameAllHosts], opts)
+						require.NoError(t, err, key)
+						require.Equal(t, len(c.wantHostIDs), count, key)
+					}
 				})
 			}
 

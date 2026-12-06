@@ -1555,6 +1555,19 @@ func (ds *Datastore) CountHostsInLabel(ctx context.Context, filter fleet.TeamFil
 
 	query += hostMDMJoin
 
+	// Ignore pagination in count.
+	opt.Page = 0
+	opt.PerPage = 0
+
+	// The count skips the list's other joins. It adds back the one the sort key and its cursor read, when that
+	// join is one row per host.
+	switch sortColumn := hostsInLabelAllowedOrderKeys[opt.ListOptions.OrderKey]; {
+	case strings.Contains(sortColumn, "host_issues."):
+		query += ` LEFT JOIN host_issues ON h.id = host_issues.host_id `
+	case strings.Contains(sortColumn, "hu."):
+		query += ` LEFT JOIN host_updates hu ON (h.id = hu.host_id) `
+	}
+
 	query, params, err := ds.applyHostLabelFilters(ctx, filter, lid, query, opt)
 	if err != nil {
 		return 0, err
