@@ -212,6 +212,61 @@ func TestGetRawProfilePlatform(t *testing.T) {
 			input:    []byte(`     {"foo": "bar"}`),
 			expected: "android",
 		},
+		{
+			name:     "Darwin with UTF-8 BOM and xml declaration",
+			input:    []byte("\xEF\xBB\xBF<?xml version=\"1.0\" encoding=\"UTF-8\"?>"),
+			expected: "darwin",
+		},
+		{
+			name:     "Darwin without xml declaration starting with DOCTYPE",
+			input:    []byte(`<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">`),
+			expected: "darwin",
+		},
+		{
+			name:     "Darwin DOCTYPE with tab and multiple spaces",
+			input:    []byte("<!DOCTYPE\t plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\">"),
+			expected: "darwin",
+		},
+		{
+			name:     "Darwin without xml declaration starting with plist",
+			input:    []byte(`<plist version="1.0"><dict/></plist>`),
+			expected: "darwin",
+		},
+		{
+			name:     "Darwin with UTF-8 BOM and no xml declaration",
+			input:    []byte("\xEF\xBB\xBF<plist version=\"1.0\"><dict/></plist>"),
+			expected: "darwin",
+		},
+		{
+			name:     "Darwin with leading XML comment before plist",
+			input:    []byte("<!-- comment -->\n<plist version=\"1.0\"><dict/></plist>"),
+			expected: "darwin",
+		},
+		{
+			name:     "Non-matching plist-prefixed tag",
+			input:    []byte("<plistextra/>"),
+			expected: "",
+		},
+		{
+			name:     "Bare plist prefix without trailing attributes",
+			input:    []byte("<plist"),
+			expected: "darwin",
+		},
+		{
+			name:     "Unclosed XML comment falls through to windows",
+			input:    []byte("<!-- unclosed comment"),
+			expected: "windows",
+		},
+		{
+			name:     "JSON with UTF-8 BOM is not classified",
+			input:    []byte("\xEF\xBB\xBF{\"Type\": \"bar\", \"Payload\": \"test\"}"),
+			expected: "",
+		},
+		{
+			name:     "Windows XML with UTF-8 BOM is not classified",
+			input:    []byte("\xEF\xBB\xBF<Replace this=\"that\">"),
+			expected: "",
+		},
 	}
 
 	for _, tt := range testCases {
@@ -267,6 +322,31 @@ func TestGuessProfileExtension(t *testing.T) {
 			name:     "JSON with spaces before prefix",
 			profile:  []byte("   { \"key\": \"value\" }"),
 			expected: "json",
+		},
+		{
+			name:     "XML with UTF-8 BOM",
+			profile:  []byte("\xEF\xBB\xBF<?xml version=\"1.0\" encoding=\"UTF-8\"?>"),
+			expected: "xml",
+		},
+		{
+			name:     "Plist without XML declaration",
+			profile:  []byte("<plist version=\"1.0\"><dict/></plist>"),
+			expected: "xml",
+		},
+		{
+			name:     "Plist starting with DOCTYPE",
+			profile:  []byte(`<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">`),
+			expected: "xml",
+		},
+		{
+			name:     "JSON with UTF-8 BOM is not classified as json",
+			profile:  []byte("\xEF\xBB\xBF{\"key\": \"value\"}"),
+			expected: "",
+		},
+		{
+			name:     "Windows SyncML with UTF-8 BOM is not classified as xml",
+			profile:  []byte("\xEF\xBB\xBF<replace value=\"something\"/>"),
+			expected: "",
 		},
 	}
 

@@ -2768,7 +2768,7 @@ func isAppleDeclarationContents(contents []byte) bool {
 
 func isMobileconfigContents(contents []byte) bool {
 	return mdm.GetRawProfilePlatform(contents) == "darwin" &&
-		bytes.HasPrefix(bytes.TrimSpace(contents), []byte("<"))
+		bytes.HasPrefix(bytes.TrimSpace(mobileconfig.StripUTF8BOM(contents)), []byte("<"))
 }
 
 type batchSetMDMProfilesResponse struct {

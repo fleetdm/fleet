@@ -52,6 +52,60 @@ func TestSecretVariables(t *testing.T) {
 	}
 }
 
+func TestExpandDocumentVarsWithUTF8BOM(t *testing.T) {
+	t.Parallel()
+	resolve := func(name string) (string, bool) {
+		if name == "FLEET_SECRET_VAL" {
+			return `a'b&c<d>"e"`, true
+		}
+		return "", false
+	}
+
+	cases := []struct {
+		name string
+		doc  string
+		want string
+	}{
+		{
+			name: "BOM-prefixed XML with declaration",
+			doc:  "\xEF\xBB\xBF<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<plist><string>$FLEET_SECRET_VAL</string></plist>",
+			want: "\xEF\xBB\xBF<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<plist><string>a&#39;b&amp;c&lt;d&gt;&#34;e&#34;</string></plist>",
+		},
+		{
+			name: "BOM-prefixed XML without declaration",
+			doc:  "\xEF\xBB\xBF<plist><string>$FLEET_SECRET_VAL</string></plist>",
+			want: "\xEF\xBB\xBF<plist><string>a&#39;b&amp;c&lt;d&gt;&#34;e&#34;</string></plist>",
+		},
+		{
+			name: "BOM-prefixed XML with DOCTYPE",
+			doc:  "\xEF\xBB\xBF<!DOCTYPE plist><plist><string>$FLEET_SECRET_VAL</string></plist>",
+			want: "\xEF\xBB\xBF<!DOCTYPE plist><plist><string>a&#39;b&amp;c&lt;d&gt;&#34;e&#34;</string></plist>",
+		},
+		{
+			name: "Unicode XML tag name is XML-escaped",
+			doc:  "<é:Replace>$FLEET_SECRET_VAL</é:Replace>",
+			want: "<é:Replace>a&#39;b&amp;c&lt;d&gt;&#34;e&#34;</é:Replace>",
+		},
+		{
+			name: "BOM-prefixed PowerShell block comment is not XML-escaped",
+			doc:  "\xEF\xBB\xBF<#\n.SYNOPSIS\nTest script\n#>\n$secret = \"$FLEET_SECRET_VAL\"",
+			want: "\xEF\xBB\xBF<#\n.SYNOPSIS\nTest script\n#>\n$secret = \"a'b&c<d>\"e\"\"",
+		},
+		{
+			name: "PowerShell block comment without BOM is not XML-escaped",
+			doc:  "<# comment #>\n$secret = \"$FLEET_SECRET_VAL\"",
+			want: "<# comment #>\n$secret = \"a'b&c<d>\"e\"\"",
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			expanded, _ := expandDocumentVars(tc.doc, resolve)
+			require.Equal(t, tc.want, expanded)
+		})
+	}
+}
+
 func testUpsertSecretVariables(t *testing.T, ds *Datastore) {
 	ctx := t.Context()
 
@@ -363,6 +417,11 @@ func testExpandHostSecrets(t *testing.T, ds *Datastore) {
 		expanded, err := ds.ExpandHostSecrets(ctx, doc, hostXML.UUID)
 		require.NoError(t, err)
 		assert.Equal(t, expected, expanded)
+
+		// BOM-prefixed XML documents should also XML-escape host secrets
+		expandedBOM, err := ds.ExpandHostSecrets(ctx, "\xEF\xBB\xBF"+doc, hostXML.UUID)
+		require.NoError(t, err)
+		assert.Equal(t, "\xEF\xBB\xBF"+expected, expandedBOM)
 
 		// Non-XML documents should not escape the characters
 		docNonXML := `Password: $FLEET_HOST_SECRET_RECOVERY_LOCK_PENDING_PASSWORD`

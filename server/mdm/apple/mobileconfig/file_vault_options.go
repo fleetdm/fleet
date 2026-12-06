@@ -1,7 +1,5 @@
 package mobileconfig
 
-import "github.com/micromdm/plist"
-
 type FDEFileVaultOptionsProfileContent struct {
 	PayloadContent []FDEFileVaultOptionsPayload `plist:"PayloadContent"`
 }
@@ -18,7 +16,7 @@ func ContainsFDEFileVaultOptionsPayload(contents []byte) (bool, error) {
 		return false, nil
 	}
 	var prof FDEFileVaultOptionsProfileContent
-	err := plist.Unmarshal(contents, &prof)
+	err := UnmarshalXML(contents, &prof)
 	if err != nil {
 		return false, err
 	}

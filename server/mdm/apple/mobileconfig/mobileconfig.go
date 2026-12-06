@@ -89,12 +89,53 @@ type Parsed struct {
 	PayloadScope       string
 }
 
+const (
+	// DER/BER encoding of OID 1.2.840.113549.1.7.2 (RFC 5652 / PKCS#7 id-signedData).
+	cmsSignedDataOID    = "\x06\x09\x2A\x86\x48\x86\xF7\x0D\x01\x07\x02"
+	cmsSignedDataOIDLen = uint64(len(cmsSignedDataOID))
+	utf8BOM             = "\xEF\xBB\xBF"
+)
+
+// StripUTF8BOM removes an optional leading UTF-8 byte order mark.
+func StripUTF8BOM(b []byte) []byte {
+	return bytes.TrimPrefix(b, []byte(utf8BOM))
+}
+
+// UnmarshalXML decodes an XML plist after stripping an optional leading UTF-8
+// BOM, rejecting binary plists (bplist0*) that XML-based validators cannot inspect.
+func UnmarshalXML(data []byte, v any) error {
+	return plist.NewXMLDecoder(bytes.NewReader(StripUTF8BOM(data))).Decode(v)
+}
+
+// IsSignedProfile reports whether mc is a DER- or BER-encoded PKCS#7 / CMS
+// SignedData envelope (RFC 5652 ContentInfo with contentType id-signedData).
 func (mc Mobileconfig) IsSignedProfile() bool {
-	trimmed := bytes.TrimSpace(mc)
-	if bytes.HasPrefix(trimmed, []byte("${FLEET_")) || bytes.HasPrefix(trimmed, []byte("$FLEET_")) {
-		return false // Not a signed profile since it only contains secret variable.
+	if len(mc) < 2 || mc[0] != 0x30 {
+		return false
 	}
-	return !bytes.HasPrefix(bytes.TrimSpace(mc), []byte("<?xml"))
+	offset := 2
+	switch b := mc[1]; {
+	case b == 0x80:
+		// BER indefinite length, as produced by macOS `security cms -S`.
+	case b < 0x80:
+		if int(b) < len(cmsSignedDataOID) {
+			return false
+		}
+	default:
+		lenBytes := int(b & 0x7F)
+		if lenBytes > 8 || offset+lenBytes > len(mc) {
+			return false
+		}
+		var bodyLen uint64
+		for _, lb := range mc[offset : offset+lenBytes] {
+			bodyLen = (bodyLen << 8) | uint64(lb)
+		}
+		if bodyLen < cmsSignedDataOIDLen {
+			return false
+		}
+		offset += lenBytes
+	}
+	return bytes.HasPrefix(mc[offset:], []byte(cmsSignedDataOID))
 }
 
 // ParseConfigProfile attempts to parse the Mobileconfig byte slice as a Fleet MDMAppleConfigProfile.
@@ -104,14 +145,12 @@ func (mc Mobileconfig) IsSignedProfile() bool {
 //
 // Adapted from https://github.com/micromdm/micromdm/blob/main/platform/profile/profile.go
 func (mc Mobileconfig) ParseConfigProfile() (*Parsed, error) {
-	mcBytes := mc
-	// Remove Fleet variables expected in <data> section.
-	mcBytes = variables.ProfileDataVariableRegex.ReplaceAll(mcBytes, []byte(""))
 	if mc.IsSignedProfile() {
 		return nil, errors.New("signed profiles are not supported")
 	}
+	mcBytes := variables.ProfileDataVariableRegex.ReplaceAll(mc, []byte(""))
 	var p Parsed
-	if err := plist.Unmarshal(mcBytes, &p); err != nil {
+	if err := UnmarshalXML(mcBytes, &p); err != nil {
 		if strings.Contains(err.Error(), "illegal base64 data") || strings.Contains(err.Error(), "invalid character entity") || strings.Contains(err.Error(), "expected attribute name in element") {
 			return nil, errors.New("The configuration profile contains special characters (&, <, >, ', \") that must be XML-escaped. Please escape them (e.g. & → &amp;, < → &lt;) and try again.")
 		}
@@ -152,12 +191,10 @@ type payloadSummary struct {
 //
 // See also https://developer.apple.com/documentation/devicemanagement/toplevel
 func (mc Mobileconfig) payloadSummary() ([]payloadSummary, error) {
-	mcBytes := mc
-	// Remove Fleet variables expected in <data> section.
-	mcBytes = variables.ProfileDataVariableRegex.ReplaceAll(mcBytes, []byte(""))
 	if mc.IsSignedProfile() {
 		return nil, errors.New("signed profiles are not supported")
 	}
+	mcBytes := variables.ProfileDataVariableRegex.ReplaceAll(mc, []byte(""))
 
 	// unmarshal the values we need from the top-level object
 	var tlo struct {
@@ -165,7 +202,7 @@ func (mc Mobileconfig) payloadSummary() ([]payloadSummary, error) {
 		PayloadContent []map[string]interface{}
 		PayloadType    string
 	}
-	err := plist.Unmarshal(mcBytes, &tlo)
+	err := UnmarshalXML(mcBytes, &tlo)
 	if err != nil {
 		if strings.Contains(err.Error(), "illegal base64 data") || strings.Contains(err.Error(), "invalid character entity") || strings.Contains(err.Error(), "expected attribute name in element") {
 			return nil, errors.New("The configuration profile contains special characters (&, <, >, ', \") that must be XML-escaped. Please escape them (e.g. & → &amp;, < → &lt;) and try again.")

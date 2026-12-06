@@ -821,6 +821,82 @@ func TestNewMDMAppleConfigProfile(t *testing.T) {
 	require.NoError(t, err)
 }
 
+func TestNewMDMAppleConfigProfileUnsignedAndSigned(t *testing.T) {
+	svc, ctx, ds, _ := setupAppleMDMService(t, &fleet.LicenseInfo{Tier: fleet.TierPremium})
+	ctx = viewer.NewContext(ctx, viewer.Viewer{User: &fleet.User{GlobalRole: new(fleet.RoleAdmin)}})
+
+	ds.NewMDMAppleConfigProfileFunc = func(ctx context.Context, cp fleet.MDMAppleConfigProfile, usesVars []fleet.FleetVarName) (*fleet.MDMAppleConfigProfile, error) {
+		return &cp, nil
+	}
+	ds.BulkSetPendingMDMHostProfilesFunc = func(ctx context.Context, hids, tids []uint, puuids, uuids []string) (fleet.MDMProfilesUpdates, error) {
+		return fleet.MDMProfilesUpdates{}, nil
+	}
+	ds.GetGroupedCertificateAuthoritiesFunc = func(ctx context.Context, includeSecrets bool) (*fleet.GroupedCertificateAuthorities, error) {
+		return &fleet.GroupedCertificateAuthorities{}, nil
+	}
+
+	fullXML := mcBytesForTest("Unsigned", "com.example.unsigned", "UUID")
+	withoutXMLDecl := bytes.TrimPrefix(fullXML, []byte("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"))
+	withBOM := append([]byte{0xEF, 0xBB, 0xBF}, fullXML...)
+
+	t.Run("without XML declaration", func(t *testing.T) {
+		cp, err := svc.NewMDMAppleConfigProfile(ctx, 0, withoutXMLDecl, nil, fleet.LabelsIncludeAll, nil, "", "", false, false)
+		require.NoError(t, err)
+		require.Equal(t, "Unsigned", cp.Name)
+		require.Equal(t, "com.example.unsigned", cp.Identifier)
+	})
+
+	t.Run("with UTF-8 BOM", func(t *testing.T) {
+		cp, err := svc.NewMDMAppleConfigProfile(ctx, 0, withBOM, nil, fleet.LabelsIncludeAll, nil, "", "", false, false)
+		require.NoError(t, err)
+		require.Equal(t, "Unsigned", cp.Name)
+		require.Equal(t, "com.example.unsigned", cp.Identifier)
+	})
+
+	t.Run("with UTF-8 BOM still rejects secret in PayloadDisplayName", func(t *testing.T) {
+		withSecretAndBOM := append([]byte{0xEF, 0xBB, 0xBF}, mcBytesForTest("Profile $FLEET_SECRET_TOKEN", "com.example.secret", "UUID")...)
+		_, err := svc.NewMDMAppleConfigProfile(ctx, 0, withSecretAndBOM, nil, fleet.LabelsIncludeAll, nil, "", "", false, false)
+		require.ErrorContains(t, err, "PayloadDisplayName cannot contain FLEET_SECRET variables")
+	})
+
+	t.Run("signed CMS profile is rejected as signed", func(t *testing.T) {
+		signedDER := []byte{0x30, 0x82, 0x01, 0x00, 0x06, 0x09, 0x2A, 0x86, 0x48, 0x86, 0xF7, 0x0D, 0x01, 0x07, 0x02}
+		_, err := svc.NewMDMAppleConfigProfile(ctx, 0, signedDER, nil, fleet.LabelsIncludeAll, nil, "", "", false, false)
+		require.ErrorContains(t, err, "Configuration profiles can't be signed. Fleet will sign the profile for you.")
+	})
+
+	t.Run("invalid binary content returns parse error rather than signed error", func(t *testing.T) {
+		_, err := svc.NewMDMAppleConfigProfile(ctx, 0, []byte("\x00\x01\x02"), nil, fleet.LabelsIncludeAll, nil, "", "", false, false)
+		require.ErrorContains(t, err, "failed to parse config profile")
+		require.NotContains(t, err.Error(), "can't be signed")
+	})
+
+	t.Run("binary plist is rejected as non-XML rather than bypassing secret checks", func(t *testing.T) {
+		bplistBytes := []byte{
+			0x62, 0x70, 0x6c, 0x69, 0x73, 0x74, 0x30, 0x30, 0xd4, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07,
+			0x08, 0x5e, 0x50, 0x61, 0x79, 0x6c, 0x6f, 0x61, 0x64, 0x43, 0x6f, 0x6e, 0x74, 0x65, 0x6e, 0x74,
+			0x5f, 0x10, 0x12, 0x50, 0x61, 0x79, 0x6c, 0x6f, 0x61, 0x64, 0x44, 0x69, 0x73, 0x70, 0x6c, 0x61,
+			0x79, 0x4e, 0x61, 0x6d, 0x65, 0x5f, 0x10, 0x11, 0x50, 0x61, 0x79, 0x6c, 0x6f, 0x61, 0x64, 0x49,
+			0x64, 0x65, 0x6e, 0x74, 0x69, 0x66, 0x69, 0x65, 0x72, 0x5b, 0x50, 0x61, 0x79, 0x6c, 0x6f, 0x61,
+			0x64, 0x54, 0x79, 0x70, 0x65, 0xa0, 0x58, 0x55, 0x6e, 0x73, 0x69, 0x67, 0x6e, 0x65, 0x64, 0x5f,
+			0x10, 0x12, 0x63, 0x6f, 0x6d, 0x2e, 0x65, 0x78, 0x61, 0x6d, 0x70, 0x6c, 0x65, 0x2e, 0x62, 0x70,
+			0x6c, 0x69, 0x73, 0x74, 0x5d, 0x43, 0x6f, 0x6e, 0x66, 0x69, 0x67, 0x75, 0x72, 0x61, 0x74, 0x69,
+			0x6f, 0x6e, 0x08, 0x11, 0x20, 0x35, 0x49, 0x55, 0x56, 0x5f, 0x74, 0x00, 0x00, 0x00, 0x00, 0x00,
+			0x00, 0x01, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x09, 0x00, 0x00, 0x00, 0x00, 0x00,
+			0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x82,
+		}
+		_, err := svc.NewMDMAppleConfigProfile(ctx, 0, bplistBytes, nil, fleet.LabelsIncludeAll, nil, "", "", false, false)
+		require.ErrorContains(t, err, "failed to parse config profile")
+		require.NotContains(t, err.Error(), "can't be signed")
+	})
+
+	t.Run("isMobileconfigContents recognizes BOM and declaration-less profiles", func(t *testing.T) {
+		require.True(t, isMobileconfigContents(withoutXMLDecl))
+		require.True(t, isMobileconfigContents(withBOM))
+		require.False(t, isMobileconfigContents([]byte(`{"Type":"com.apple.configuration.passcode.settings","Payload":{}}`)))
+	})
+}
+
 func TestNewMDMAppleConfigProfileCustomHostVitalErrors(t *testing.T) {
 	svc, ctx, ds, _ := setupAppleMDMService(t, &fleet.LicenseInfo{Tier: fleet.TierPremium})
 	ctx = viewer.NewContext(ctx, viewer.Viewer{User: &fleet.User{GlobalRole: new(fleet.RoleAdmin)}})

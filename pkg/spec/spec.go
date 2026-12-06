@@ -15,6 +15,8 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/fleetdm/fleet/v4/pkg/removednames"
 	"github.com/fleetdm/fleet/v4/server/fleet"
@@ -342,6 +344,22 @@ func ExpandEnv(s string) (string, error) {
 	return out, err
 }
 
+// isXMLDocument reports whether s (after trimming an optional UTF-8 BOM and
+// leading whitespace) begins with an XML declaration, comment/DOCTYPE, or
+// element start tag — avoiding false positives on non-XML documents starting
+// with '<', such as PowerShell '<#' block comments.
+func isXMLDocument(s string) bool {
+	trimmed := strings.TrimSpace(strings.TrimPrefix(s, "\xEF\xBB\xBF"))
+	if len(trimmed) < 2 || trimmed[0] != '<' {
+		return false
+	}
+	r, _ := utf8.DecodeRuneInString(trimmed[1:])
+	if r == utf8.RuneError {
+		return false
+	}
+	return r == '?' || r == '!' || r == '_' || r == ':' || unicode.IsLetter(r)
+}
+
 // expandEnv expands environment variables for a gitops file.
 // $ can be escaped with a backslash, e.g. \$VAR
 // \$ can be escaped with another backslash, etc., e.g. \\\$VAR
@@ -364,7 +382,7 @@ func expandEnv(s string, secretMode secretHandling) (string, error) {
 	// the host name template (controls.name_template).
 	fleetSecretAllowedZones := getFleetSecretAllowedZones(s)
 	trimmed := strings.TrimSpace(s)
-	documentIsXML := strings.HasPrefix(trimmed, "<") // We need to be more aggressive here, to also escape XML in Windows profiles which does not begin with <?xml
+	documentIsXML := isXMLDocument(s) // We need to be more aggressive here, to also escape XML in Windows profiles which does not begin with <?xml
 	documentIsJSON := strings.HasPrefix(trimmed, "{")
 
 	escapeValue := func(value string, env string) (string, error) {

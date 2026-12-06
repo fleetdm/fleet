@@ -10,6 +10,8 @@ import (
 	"fmt"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/fleetdm/fleet/v4/server/contexts/ctxerr"
 	"github.com/fleetdm/fleet/v4/server/contexts/redact"
@@ -461,6 +463,22 @@ func (ds *Datastore) expandEmbeddedSecrets(ctx context.Context, document string)
 	return expanded, secrets, nil
 }
 
+// isXMLDocument reports whether document (after trimming an optional UTF-8 BOM
+// and leading whitespace) begins with an XML declaration, comment/DOCTYPE, or
+// element start tag. Checking the character after '<' avoids misclassifying
+// non-XML documents that start with '<', such as PowerShell '<#' block comments.
+func isXMLDocument(document string) bool {
+	trimmed := strings.TrimSpace(strings.TrimPrefix(document, "\xEF\xBB\xBF"))
+	if len(trimmed) < 2 || trimmed[0] != '<' {
+		return false
+	}
+	r, _ := utf8.DecodeRuneInString(trimmed[1:])
+	if r == utf8.RuneError {
+		return false
+	}
+	return r == '?' || r == '!' || r == '_' || r == ':' || unicode.IsLetter(r)
+}
+
 // expandDocumentVars runs fleet.MaybeExpand over document, resolving each
 // variable name via resolve and escaping the substituted value for the
 // document's format (JSON or XML) so an injected value can't break the
@@ -472,7 +490,7 @@ func (ds *Datastore) expandEmbeddedSecrets(ctx context.Context, document string)
 func expandDocumentVars(document string, resolve func(name string) (string, bool)) (string, []string) {
 	// XML detection is aggressive because Windows profiles do not begin with <?xml.
 	trimmed := strings.TrimSpace(document)
-	documentIsXML := strings.HasPrefix(trimmed, "<")
+	documentIsXML := isXMLDocument(document)
 	documentIsJSON := strings.HasPrefix(trimmed, "{")
 
 	var substituted []string
@@ -646,9 +664,9 @@ func (ds *Datastore) ExpandHostSecrets(ctx context.Context, document string, enr
 		}
 	}
 
-	// Detect document format (same logic as expandEmbeddedSecrets)
+	// Detect document format (same logic as expandDocumentVars)
 	trimmed := strings.TrimSpace(document)
-	documentIsXML := strings.HasPrefix(trimmed, "<")
+	documentIsXML := isXMLDocument(document)
 	documentIsJSON := strings.HasPrefix(trimmed, "{")
 
 	// Expand the placeholders
