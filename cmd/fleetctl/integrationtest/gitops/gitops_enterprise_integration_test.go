@@ -5585,7 +5585,7 @@ reports:
 	require.Empty(t, assigned(team.ID))
 
 	err = applyWithError("    - app_store_id: \"1\"\n      platform: darwin\n      self_service: true\n    - app_store_id: \"1\"\n      platform: darwin\n      self_service: false")
-	require.ErrorContains(t, err, `More than one version is named "Default version"`)
+	require.ErrorContains(t, err, `The app is listed more than once for platform "darwin"`)
 	require.Empty(t, assigned(team.ID))
 }
 
