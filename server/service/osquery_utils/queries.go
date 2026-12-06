@@ -1663,8 +1663,12 @@ var softwarePythonPackagesWithUsersDir = DetailQuery{
 var softwareDebPythonMetadata = DetailQuery{
 	Description: "Identifies Debian packages that own Python distribution metadata so that Fleet can deduplicate its software inventory by installation path.",
 	Query: `
-		SELECT package, path FROM deb_package_files
-		WHERE path GLOB '*.dist-info/METADATA' OR path GLOB '*.egg-info/PKG-INFO'
+		SELECT d.name AS package, f.path
+		FROM deb_packages d
+		CROSS JOIN deb_package_files f
+		WHERE d.status LIKE '% ok installed'
+		  AND f.package IN (d.name, d.name || ':' || d.arch)
+		  AND (f.path GLOB '*.dist-info/METADATA' OR f.path GLOB '*.egg-info/PKG-INFO')
 	`,
 	Platforms: []string{"ubuntu", "debian"},
 	Discovery: discoveryTable("deb_package_files"),

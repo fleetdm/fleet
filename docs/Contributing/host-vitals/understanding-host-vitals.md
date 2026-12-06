@@ -840,8 +840,12 @@ SELECT 1 FROM osquery_registry WHERE active = true AND registry = 'table' AND na
 
 - Query:
 ```sql
-SELECT package, path FROM deb_package_files
-		WHERE path GLOB '*.dist-info/METADATA' OR path GLOB '*.egg-info/PKG-INFO'
+SELECT d.name AS package, f.path
+		FROM deb_packages d
+		CROSS JOIN deb_package_files f
+		WHERE d.status LIKE '% ok installed'
+		  AND f.package IN (d.name, d.name || ':' || d.arch)
+		  AND (f.path GLOB '*.dist-info/METADATA' OR f.path GLOB '*.egg-info/PKG-INFO')
 ```
 
 ## software_go_binaries

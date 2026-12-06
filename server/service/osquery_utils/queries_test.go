@@ -5455,6 +5455,43 @@ func TestBitlockerStartupPolicyRelaxDirectIngest(t *testing.T) {
 	}
 }
 
+func TestSoftwareDebPythonMetadata(t *testing.T) {
+	db, err := sql.Open("sqlite3", ":memory:")
+	require.NoError(t, err)
+	defer db.Close()
+
+	_, err = db.Exec(`
+		CREATE TABLE deb_packages (name TEXT, arch TEXT, status TEXT);
+		CREATE TABLE deb_package_files (package TEXT, path TEXT);
+		INSERT INTO deb_packages VALUES
+			('python3-jwt', 'all', 'install ok installed'),
+			('python3-example', 'amd64', 'install ok installed');
+		INSERT INTO deb_package_files VALUES
+			('python3-jwt', '/usr/lib/python3/dist-packages/PyJWT.dist-info/METADATA'),
+			('python3-example:amd64', '/usr/lib/python3/dist-packages/example.egg-info/PKG-INFO'),
+			('python3-example:arm64', '/other/example.egg-info/PKG-INFO'),
+			('python3-example:amd64', '/usr/share/doc/python3-example/copyright');
+	`)
+	require.NoError(t, err)
+
+	rows, err := db.Query(softwareDebPythonMetadata.Query)
+	require.NoError(t, err)
+	defer rows.Close()
+
+	type owner struct{ name, path string }
+	var got []owner
+	for rows.Next() {
+		var o owner
+		require.NoError(t, rows.Scan(&o.name, &o.path))
+		got = append(got, o)
+	}
+	require.NoError(t, rows.Err())
+	require.ElementsMatch(t, []owner{
+		{"python3-jwt", "/usr/lib/python3/dist-packages/PyJWT.dist-info/METADATA"},
+		{"python3-example", "/usr/lib/python3/dist-packages/example.egg-info/PKG-INFO"},
+	}, got)
+}
+
 func TestDebLastOpenedAt(t *testing.T) {
 	processFunc := SoftwareOverrideQueries["deb_last_opened_at"].SoftwareProcessResults
 	debPackageResults := []map[string]string{
