@@ -1,0 +1,93 @@
+# Replace, repair, or leave it alone: refresh laptops by evidence, not age
+
+*A four-year-old laptop with a healthy battery isn't the problem. A two-year-old one straining for memory every day might be.*
+
+## Key takeaways
+
+- **Refresh by evidence, not purchase date.** The Hardware lifecycle dashboard sorts every computer into what to do next, based on how it's actually holding up.
+- **Five signals decide the verdict.** CPU age, battery health, sustained memory strain, OS support, and warranty dates, across macOS, Windows, and Linux.
+- **Repair before you replace.** A newer computer with a worn battery gets a repair, not a new laptop, which saves budget and a lot of manufacturing carbon.
+- **One bad day doesn't count.** Memory strain has to show up across several days before it changes a verdict, so a single heavy afternoon won't put a laptop on the list.
+- **A short list for budget season.** On Fleet's own work computers, 5 of 79 scored computers are refresh candidates and 3 more need a closer look.
+
+<a purpose="cta-button" href="/guides/build-dex-dashboards-with-fleet-and-claude">Build your refresh shortlist</a>
+
+Most refresh plans start with a spreadsheet of purchase dates and a rule: replace everything older than three or four years. It's simple, and it's wrong in both directions. It retires laptops that have years left in them and keeps ones that make someone's day worse right now.
+
+Fleet already knows the CPU, battery condition, and OS on every computer. The Hardware lifecycle dashboard turns that into a verdict.
+
+## Age is a weak signal
+
+At Fleet's Virtual Summit, Mohammed Saqr of Block summed up why this matters:
+
+> "One thing I live and die by is lifecycle management."
+>
+> Mohammed Saqr, Block
+
+Lifecycle management is about getting the right computer to the right person at the right time, not about replacing on a calendar. John Marcante, CIO in residence at Deloitte and former global CIO of Vanguard, framed it the same way:
+
+> "We're not just managing devices. We're getting equipment in the hands of people at the right time, when they need it, the right equipment."
+>
+> John Marcante, CIO in residence, Deloitte
+
+A purchase date tells you when a computer arrived. It doesn't tell you whether it's struggling.
+
+## The signals behind each verdict
+
+### Age
+
+On a Mac, age comes from the model year in its marketing name, such as "MacBook Pro (16-inch, 2021)." On other computers, it comes from the CPU's release year, since a computer can't be newer than its processor.
+
+### Battery
+
+A battery needs service when Fleet reports "Service recommended," on macOS and Windows, or when a Mac's capacity drops under 60% of its design. Macs between 60% and 80% are flagged as degraded, a signal to watch rather than act on.
+
+### Memory strain
+
+On Macs, the dashboard watches how hard the computer leans on swap. A single heavy day isn't enough. Strain counts as sustained only when at least five days are recorded and at least half of them, and at least three, were strained. That's the difference between someone who opened a huge file once and someone whose laptop can't keep up with their work.
+
+### OS support and warranty
+
+Windows 10 counts as a signal on its own. If you store warranty end dates in a [custom host vital](/guides/custom-host-vitals), the dashboard adds a warranty runway chart showing what expires when.
+
+![Warranty runway, from an AppleCare expiration custom host vital](../website/assets/images/articles/12-days-of-dex-hardware-lifecycle-warranty-runway-547x547@2x.png)
+
+## Five verdicts
+
+Every computer that checked in during the last 30 days lands in one group:
+
+- **Refresh:** an old CPU plus a battery that needs service, sustained memory strain, or Windows 10. Replacing it is the fix.
+- **Repair:** a battery that needs service on a newer CPU. Book a repair, not a replacement.
+- **Investigate:** sustained strain or Windows 10 on a newer CPU. The fix is the workload, the memory, or the OS, not the age.
+- **Watch:** a signal showed up but isn't sustained yet.
+- **Defer OK:** an older CPU with no signals. No action needed yet.
+
+Computers that haven't checked in for 30 days are listed separately and aren't scored, since their data is stale. Virtual machines and cloud servers are left out too.
+
+![Computers by age, colored by verdict](../website/assets/images/articles/12-days-of-dex-hardware-lifecycle-computers-by-age-547x547@2x.png)
+
+## Bring the shortlist to budget planning
+
+<!-- Numbers and screenshots both come from the Nov 19, 2026 snapshot of Fleet's Workstations fleet. If you reshoot, re-pull the numbers in the same session. -->
+On Fleet's own work computers, 5 of the 79 scored computers came up as refresh candidates and 3 more as worth investigating. Everything else could wait.
+
+That's a very different conversation from "replace a third of the fleet because it turned four." It's a list with a reason next to every name, which is exactly what a budget owner wants to see.
+
+## Spend where it makes a difference
+
+The best refresh budget goes to the people whose computers are actually holding them back. Evidence gets it there, and the laptops that are fine get to stay fine a while longer.
+
+## See it live
+
+- **Build your own:** [Build DEX dashboards with Fleet and Claude](/guides/build-dex-dashboards-with-fleet-and-claude) sets up Hardware lifecycle and the other eight dashboards.
+- **Get a demo:** [Talk to us](/contact) about the hardware data Fleet collects across macOS, Windows, and Linux.
+
+---
+*This is day 3 of [12 days of DEX](/articles/dex-overview-one-page-for-every-computer). Tomorrow: how many days an update really takes to land.*
+
+<meta name="articleTitle" value="Replace, repair, or leave it alone: refresh laptops by evidence, not age">
+<meta name="authorFullName" value="Allen Houchins">
+<meta name="authorGitHubUsername" value="allenhouchins">
+<meta name="publishedOn" value="2026-12-09">
+<meta name="category" value="articles">
+<meta name="description" value="Day 3 of 12 days of DEX: sort computers into refresh, repair, investigate, watch, or defer by CPU age, battery health, memory strain, and OS support.">
