@@ -36,6 +36,8 @@ import CheckerboardViz from "./CheckerboardViz";
 import DataCollectionDisabledState from "./DataCollectionDisabledState";
 import {
   buildInitialChartFilters,
+  DAILY_RESOLUTION,
+  fillMissingDays,
   formatChartPoints,
   hasActiveHostFilters,
   hasActiveSoftwareFilters,
@@ -53,8 +55,8 @@ const baseClass = "chart-card";
 const CHART_DAYS = 30;
 
 // Vulnerability exposure is drawn with one point per day. At this resolution
-// the server returns the most recent days it has time to compute, up to the
-// number requested, so the chart can span fewer than CHART_DAYS.
+// the server returns the days it has time to compute, spread over the range,
+// so on a large instance the chart can have fewer than CHART_DAYS points.
 const CVE_RESOLUTION_HOURS = 24;
 
 // A single consolidated tooltip summarizing every active filter, grouped into
@@ -334,7 +336,16 @@ const ChartCard = ({
         return <CheckerboardViz {...vizProps} />;
       case "line":
       default:
-        return <LineChartViz {...vizProps} />;
+        return (
+          <LineChartViz
+            {...vizProps}
+            data={
+              chartData?.resolution === DAILY_RESOLUTION
+                ? fillMissingDays(formattedData, chartData.days)
+                : formattedData
+            }
+          />
+        );
     }
   };
 

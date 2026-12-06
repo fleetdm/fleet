@@ -3,6 +3,7 @@ import { ALL_CVE_SOFTWARE_CATEGORY_VALUES } from "interfaces/charts";
 
 import {
   buildInitialChartFilters,
+  fillMissingDays,
   formatChartPoints,
   hostFilterLines,
   severityDefaultSentence,
@@ -258,5 +259,68 @@ describe("formatChartPoints", () => {
     );
     expect(point.label).toBe("Mar 8");
     expect(new Date(point.timestamp).getDate()).toBe(8);
+  });
+});
+
+describe("fillMissingDays", () => {
+  const DAY_MS = 24 * 60 * 60 * 1000;
+  const today = new Date(2026, 2, 10);
+  // Daily points `daysBack` days before Mar 10, 24 hours apart as the server
+  // returns them.
+  const points = (daysBack: number[]) =>
+    formatChartPoints({
+      metric: "cve",
+      visualization: "line",
+      total_hosts: 200,
+      resolution: "daily",
+      days: 10,
+      filters: {},
+      data: daysBack.map((back) => ({
+        timestamp: new Date(today.getTime() - back * DAY_MS).toISOString(),
+        value: 100 - back,
+      })),
+    });
+
+  it("returns nothing when there are no points", () => {
+    expect(fillMissingDays([], 10)).toEqual([]);
+  });
+
+  it("returns the points as they are when every day is there", () => {
+    const all = points([2, 1, 0]);
+    expect(fillMissingDays(all, 3)).toBe(all);
+  });
+
+  it("gives every day of the range a slot, with gaps for the missing days", () => {
+    const filled = fillMissingDays(points([9, 5, 0]), 10);
+
+    expect(filled.map((p) => p.value)).toEqual([
+      91,
+      null,
+      null,
+      null,
+      95,
+      null,
+      null,
+      null,
+      null,
+      100,
+    ]);
+    // Each slot is a day later than the one before it.
+    filled.slice(1).forEach((slot, i) => {
+      expect(
+        new Date(slot.timestamp).getTime() -
+          new Date(filled[i].timestamp).getTime()
+      ).toBe(DAY_MS);
+    });
+    expect(filled[9].label).toBe("Mar 10");
+    expect(filled[8].label).toBe("Mar 9");
+  });
+
+  it("puts a lone point on the last day of the range", () => {
+    const filled = fillMissingDays(points([0]), 10);
+
+    expect(filled).toHaveLength(10);
+    expect(filled.filter((p) => p.value !== null)).toEqual(points([0]));
+    expect(filled[9].value).toBe(100);
   });
 });

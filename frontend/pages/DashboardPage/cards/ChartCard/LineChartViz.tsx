@@ -10,12 +10,12 @@ import {
   ResponsiveContainer,
 } from "recharts";
 
-import { IFormattedDataPoint } from "interfaces/charts";
+import { ILineChartPoint } from "interfaces/charts";
 
 const baseClass = "chart-card";
 
 interface ILineChartVizProps {
-  data: IFormattedDataPoint[];
+  data: ILineChartPoint[];
   selectedDays: number;
 }
 
@@ -59,7 +59,8 @@ const LineChartViz = ({
   const renderTooltip = useCallback((props: any) => {
     const { active, payload } = props;
     if (!active || !payload?.length) return null;
-    const point = payload[0].payload as IFormattedDataPoint;
+    const point = payload[0].payload as ILineChartPoint;
+    if (point.value === null) return null;
     return (
       <div className={`${baseClass}__tooltip`}>
         <div className={`${baseClass}__tooltip-label`}>{point.label}</div>
@@ -72,6 +73,10 @@ const LineChartViz = ({
 
   // A chart of a few days labels every point.
   const tickInterval = Math.floor(data.length / 6);
+
+  // With days missing, the line between two points is not data, so the points
+  // that are get a mark.
+  const hasGaps = data.some((point) => point.value === null);
 
   return (
     <div className={`${baseClass}__line-chart`}>
@@ -122,7 +127,8 @@ const LineChartViz = ({
             strokeWidth={2}
             fill={LINE_COLOR}
             fillOpacity={0.08}
-            dot={false}
+            connectNulls
+            dot={hasGaps ? { r: 3, fill: LINE_COLOR, strokeWidth: 0 } : false}
             activeDot={{
               r: 5,
               fill: "var(--core-fleet-white)",

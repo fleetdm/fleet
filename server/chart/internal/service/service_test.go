@@ -360,7 +360,7 @@ func TestGetChartDataDailySnapshot(t *testing.T) {
 		}
 	}
 
-	t.Run("reads one point per day, newest first", func(t *testing.T) {
+	t.Run("reads every day when there is time, today first", func(t *testing.T) {
 		ds := &mockDatastore{}
 		svc := newCVEService(ds)
 		failOnRangeRead(t, ds)
@@ -389,13 +389,15 @@ func TestGetChartDataDailySnapshot(t *testing.T) {
 		require.Len(t, resp.Data, 7)
 		require.Len(t, instants, 7)
 		for i, p := range resp.Data {
-			// The newest day is read first, and each day is counted at its end.
-			require.Equal(t, 7-i, p.Value)
-			require.Equal(t, p.Timestamp.Add(day), instants[6-i])
+			// Each day is counted at its end, and carries the value read for it.
+			require.Equal(t, p.Timestamp.Add(day), instants[p.Value-1])
 			if i > 0 {
 				require.Equal(t, resp.Data[i-1].Timestamp.Add(day), p.Timestamp)
 			}
 		}
+		// Today is read first and the oldest day second, whatever comes after.
+		require.Equal(t, 1, resp.Data[6].Value)
+		require.Equal(t, 2, resp.Data[0].Value)
 		// The last point is today (UTC, as no tz_offset was sent).
 		today := resp.Data[6].Timestamp
 		require.False(t, today.After(after))
@@ -417,28 +419,38 @@ func TestGetChartDataDailySnapshot(t *testing.T) {
 		require.Len(t, resp.Data, 3)
 	})
 
-	t.Run("returns the newest days computed within the budget", func(t *testing.T) {
-		ds := &mockDatastore{}
-		svc := newCVEService(ds)
-		failOnRangeRead(t, ds)
-		svc.dailyPointsBudget = 200 * time.Millisecond
-		calls := 0
-		ds.getSCDSnapshotAtFunc = func(context.Context, string, time.Time, *roaring.Bitmap, []string) (int, error) {
-			calls++
-			if calls == 3 {
-				time.Sleep(2 * svc.dailyPointsBudget)
+	t.Run("spreads the days it has time for over the whole range", func(t *testing.T) {
+		// However many days fit the budget, they cover the requested range about
+		// evenly: the widest gap between two of them shrinks as more are read.
+		for _, tc := range []struct{ reads, widestGapDays int }{{3, 15}, {5, 8}, {9, 4}} {
+			ds := &mockDatastore{}
+			svc := newCVEService(ds)
+			failOnRangeRead(t, ds)
+			svc.dailyPointsBudget = 100 * time.Millisecond
+			calls := 0
+			ds.getSCDSnapshotAtFunc = func(context.Context, string, time.Time, *roaring.Bitmap, []string) (int, error) {
+				calls++
+				if calls == tc.reads {
+					time.Sleep(2 * svc.dailyPointsBudget)
+				}
+				return calls, nil
 			}
-			return calls, nil
-		}
 
-		resp, err := svc.GetChartData(premiumCtx(t), "cve", api.RequestOpts{Days: 30, Resolution: 24})
-		require.NoError(t, err)
-		require.Equal(t, 3, calls)
-		require.Equal(t, 3, resp.Days)
-		require.Len(t, resp.Data, 3)
-		// Oldest first, ending today: the three newest days of the 30 requested.
-		require.Equal(t, []int{3, 2, 1}, []int{resp.Data[0].Value, resp.Data[1].Value, resp.Data[2].Value})
-		require.Equal(t, resp.Data[1].Timestamp.Add(day), resp.Data[2].Timestamp)
+			resp, err := svc.GetChartData(premiumCtx(t), "cve", api.RequestOpts{Days: 30, Resolution: 24})
+			require.NoError(t, err)
+			require.Equal(t, tc.reads, calls)
+			// Days stays the range requested, not the number of points.
+			require.Equal(t, 30, resp.Days)
+			require.Len(t, resp.Data, tc.reads)
+			last := len(resp.Data) - 1
+			require.Equal(t, 1, resp.Data[last].Value, "today is read first and returned last")
+			require.Equal(t, 29*day, resp.Data[last].Timestamp.Sub(resp.Data[0].Timestamp))
+			for i := 1; i <= last; i++ {
+				gap := resp.Data[i].Timestamp.Sub(resp.Data[i-1].Timestamp)
+				require.Positive(t, gap)
+				require.LessOrEqual(t, gap, time.Duration(tc.widestGapDays)*day, "%d reads", tc.reads)
+			}
+		}
 	})
 
 	t.Run("an exhausted budget still returns today", func(t *testing.T) {
@@ -452,12 +464,13 @@ func TestGetChartDataDailySnapshot(t *testing.T) {
 
 		resp, err := svc.GetChartData(premiumCtx(t), "cve", api.RequestOpts{Days: 30, Resolution: 24})
 		require.NoError(t, err)
-		require.Equal(t, 1, resp.Days)
+		require.Equal(t, 30, resp.Days)
 		require.Len(t, resp.Data, 1)
 		require.Equal(t, 5, resp.Data[0].Value)
+		require.Less(t, time.Since(resp.Data[0].Timestamp), day)
 	})
 
-	t.Run("the deadline on an older day returns the days already computed", func(t *testing.T) {
+	t.Run("the deadline on a later read returns the days already computed", func(t *testing.T) {
 		ds := &mockDatastore{}
 		svc := newCVEService(ds)
 		failOnRangeRead(t, ds)
@@ -474,11 +487,12 @@ func TestGetChartDataDailySnapshot(t *testing.T) {
 
 		resp, err := svc.GetChartData(premiumCtx(t), "cve", api.RequestOpts{Days: 30, Resolution: 24})
 		require.NoError(t, err)
-		require.Equal(t, 2, resp.Days)
+		require.Equal(t, 30, resp.Days)
 		require.Len(t, resp.Data, 2)
+		require.Equal(t, 29*day, resp.Data[1].Timestamp.Sub(resp.Data[0].Timestamp))
 	})
 
-	t.Run("a storage error on an older day fails the request", func(t *testing.T) {
+	t.Run("a storage error on a later read fails the request", func(t *testing.T) {
 		ds := &mockDatastore{}
 		svc := newCVEService(ds)
 		failOnRangeRead(t, ds)
@@ -513,6 +527,18 @@ func TestGetChartDataDailySnapshot(t *testing.T) {
 		require.Equal(t, 7, resp.Days)
 		require.Len(t, resp.Data, 1)
 	})
+}
+
+func TestSpreadDays(t *testing.T) {
+	for n := 1; n <= 31; n++ {
+		order := spreadDays(n)
+		everyDay := make([]int, n)
+		for i := range everyDay {
+			everyDay[i] = i + 1
+		}
+		require.ElementsMatch(t, everyDay, order, "n=%d: each day is read once", n)
+		require.Equal(t, n, order[0], "n=%d: today is read first", n)
+	}
 }
 
 func TestGetChartDataUptimePassesNilEntityIDs(t *testing.T) {

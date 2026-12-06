@@ -13,6 +13,7 @@ import {
   CVE_SOFTWARE_CATEGORIES,
   ALL_CVE_SOFTWARE_CATEGORY_VALUES,
   IFormattedDataPoint,
+  ILineChartPoint,
   IVulnExposureFilterDefaults,
 } from "interfaces/charts";
 import { PLATFORM_DISPLAY_NAMES } from "interfaces/platform";
@@ -192,7 +193,7 @@ export const softwareFilterLines = (filters: IChartFilterState): string[] => {
 };
 
 // The API's resolution label for one point per day.
-const DAILY_RESOLUTION = "daily";
+export const DAILY_RESOLUTION = "daily";
 
 /** Shapes the API's points for the visualizations. */
 export const formatChartPoints = (
@@ -225,4 +226,35 @@ export const formatChartPoints = (
       ...counts,
     };
   });
+};
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * Gives a daily chart one slot per day of its range. On a large instance the
+ * server reads the days in an order that spreads them over the range and
+ * returns the ones it had time for, always including the last. A missing day
+ * becomes a gap for the line to cross, so each point stays at its own date.
+ */
+export const fillMissingDays = (
+  points: IFormattedDataPoint[],
+  days: number
+): ILineChartPoint[] => {
+  if (points.length === 0 || points.length >= days) return points;
+  const last = parseISO(points[points.length - 1].timestamp);
+  const slots: ILineChartPoint[] = Array.from({ length: days }, (_, i) => {
+    const day = addHours(last, -24 * (days - 1 - i));
+    return {
+      timestamp: day.toISOString(),
+      label: format(day, "MMM d"),
+      value: null,
+    };
+  });
+  points.forEach((point) => {
+    const daysBack = Math.round(
+      (last.getTime() - parseISO(point.timestamp).getTime()) / DAY_MS
+    );
+    if (daysBack >= 0 && daysBack < days) slots[days - 1 - daysBack] = point;
+  });
+  return slots;
 };

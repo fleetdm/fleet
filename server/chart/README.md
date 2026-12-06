@@ -241,14 +241,16 @@ request returns a 422 asking the user to narrow the filters.
 
 **Daily points of a snapshot dataset** skip `GetSCDData`. A day's point needs
 only the rows live at the end of that day, so `dailySnapshotPoints` reads those
-alone with `GetSCDSnapshotAt`, one day per query, from today backwards. Once the
-request has run for `chartDailyPointsBudget` (10 seconds) it starts no older day
-and responds with the days it has, setting `days` to that count. Today is always
-read, and the 30-second deadline still applies: if it cuts off an older day the
-days already read are returned, and if it cuts off today the request is a 422.
-The dashboard's vulnerability exposure chart asks for this resolution, so a large
-instance shows fewer than 30 days instead of timing out, and the same instance
-can show more days once MySQL has the rows cached.
+alone with `GetSCDSnapshotAt`, one day per query. It reads today first, then the
+oldest day, then the middle of each remaining gap (`spreadDays`), so the points
+it has always span the whole range. Once the request has run for
+`chartDailyPointsBudget` (10 seconds) it starts no further day and responds with
+the days it has; `days` stays the range requested. Today is always read, and the
+30-second deadline still applies: if it cuts off a later read the days already
+read are returned, and if it cuts off today the request is a 422. The dashboard's
+vulnerability exposure chart asks for this resolution, so a large instance shows
+a 30-day chart with fewer points instead of timing out, and the same instance
+shows more points once MySQL has the rows cached.
 
 Two things in the reads are there for MySQL's planner, not for correctness:
 
@@ -365,11 +367,12 @@ new column or index).
 
 - Route: `GET /api/_version_/fleet/charts/{metric}` (registered in
   `internal/service/handler.go`).
-- Query params: `days` (a maximum for daily points of a snapshot dataset, see the
-  read path), `resolution` (hours), `tz_offset` (minutes, from JS
-  `Date.getTimezoneOffset()`), `fleet_id` (note the teams→fleets rename — the wire
-  name is `fleet_id`, the Go field stays `TeamID`), `label_ids`, `platforms`,
-  `include_host_ids`, `exclude_host_ids` (comma lists).
+- Query params: `days` (daily points of a snapshot dataset can come back with
+  fewer points than days, see the read path), `resolution` (hours), `tz_offset`
+  (minutes, from JS `Date.getTimezoneOffset()`), `fleet_id` (note the
+  teams→fleets rename — the wire name is `fleet_id`, the Go field stays
+  `TeamID`), `label_ids`, `platforms`, `include_host_ids`, `exclude_host_ids`
+  (comma lists).
 - The response carries `visualization` (from `DefaultVisualization()`), so the
   frontend learns how to render each metric from the backend rather than hardcoding
   it.

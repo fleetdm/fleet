@@ -227,21 +227,28 @@ describe("ChartCard", () => {
   });
 
   describe("vulnerability exposure daily points", () => {
-    // `days` daily points ending Mar 10, as the server returns them.
-    const dailyResponse = (days: number) => ({
+    const DAY_MS = 24 * 60 * 60 * 1000;
+    const EVERY_DAY = Array.from({ length: 30 }, (_, i) => i);
+    // Daily points `daysBack` days before Mar 10 out of a 30-day range, 24
+    // hours apart as the server returns them.
+    const dailyResponse = (daysBack: number[]) => ({
       metric: "cve",
       visualization: "line",
       total_hosts: 100,
       resolution: "daily",
-      days,
+      days: 30,
       filters: {},
-      data: Array.from({ length: days }, (_, i) => ({
-        timestamp: new Date(2026, 2, 11 - days + i).toISOString(),
-        value: 10 + i,
-      })),
+      data: [...daysBack]
+        .sort((a, b) => b - a)
+        .map((back) => ({
+          timestamp: new Date(
+            new Date(2026, 2, 10).getTime() - back * DAY_MS
+          ).toISOString(),
+          value: 40 - back,
+        })),
     });
 
-    const useChartHandler = (cveDays: number) => {
+    const useChartHandler = (cveDaysBack: number[]) => {
       const captured: Record<string, URLSearchParams> = {};
       mockServer.use(
         http.get(baseUrl("/charts/:metric"), ({ params, request }) => {
@@ -249,7 +256,7 @@ describe("ChartCard", () => {
           captured[metric] = new URL(request.url).searchParams;
           return HttpResponse.json(
             metric === "cve"
-              ? dailyResponse(cveDays)
+              ? dailyResponse(cveDaysBack)
               : generateMockChartResponse(metric, 30)
           );
         })
@@ -264,7 +271,7 @@ describe("ChartCard", () => {
       })(<ChartCard metric={metric} />);
 
     it("requests one point per day for the last 30 days", async () => {
-      const captured = useChartHandler(30);
+      const captured = useChartHandler(EVERY_DAY);
       renderCard("cve");
 
       await waitFor(() => expect(captured.cve).toBeDefined());
@@ -273,7 +280,7 @@ describe("ChartCard", () => {
     });
 
     it("leaves the hosts online request at the server's resolution", async () => {
-      const captured = useChartHandler(30);
+      const captured = useChartHandler(EVERY_DAY);
       renderCard("uptime");
 
       await waitFor(() => expect(captured.uptime).toBeDefined());
@@ -281,35 +288,41 @@ describe("ChartCard", () => {
       expect(captured.uptime.get("days")).toBe("31");
     });
 
-    it("draws only the days the server had time to return", async () => {
-      useChartHandler(3);
+    // jsdom has no text layout, so recharts wraps each word of a tick label
+    // onto its own line.
+    const axisLabels = (container: HTMLElement) =>
+      Array.from(container.querySelectorAll("text"), (label) =>
+        Array.from(
+          label.querySelectorAll("tspan"),
+          (line) => line.textContent
+        ).join(" ")
+      ).filter(Boolean);
+
+    // Ticks of the 30 days ending Mar 10, whatever number of them has a point.
+    const RANGE_LABELS = ["Feb 9", "Feb 15", "Feb 21", "Feb 27", "Mar 5"];
+
+    it("draws a plain line when the server returned every day", async () => {
+      useChartHandler(EVERY_DAY);
       const { container } = renderCard("cve");
 
-      // jsdom has no text layout, so recharts wraps each word of a tick label
-      // onto its own line.
-      const axisLabels = () =>
-        Array.from(container.querySelectorAll("text"), (label) =>
-          Array.from(
-            label.querySelectorAll("tspan"),
-            (line) => line.textContent
-          ).join(" ")
-        ).filter(Boolean);
-
-      await waitFor(() =>
-        expect(axisLabels()).toEqual(["Mar 8", "Mar 9", "Mar 10"])
-      );
-      // The line itself shows the values, so no point is marked.
+      await waitFor(() => expect(axisLabels(container)).toEqual(RANGE_LABELS));
       expect(container.querySelectorAll("circle")).toHaveLength(0);
     });
 
-    // recharts draws a lone point as a dot, since there is no line to draw.
-    it("marks the point when the server returned a single day", async () => {
-      useChartHandler(1);
+    it("keeps the whole range and marks the days the server had time for", async () => {
+      useChartHandler([29, 14, 0]);
       const { container } = renderCard("cve");
 
-      await waitFor(() =>
-        expect(container.querySelectorAll("circle")).toHaveLength(1)
-      );
+      await waitFor(() => expect(axisLabels(container)).toEqual(RANGE_LABELS));
+      expect(container.querySelectorAll("circle")).toHaveLength(3);
+    });
+
+    it("marks today when it is the only day the server returned", async () => {
+      useChartHandler([0]);
+      const { container } = renderCard("cve");
+
+      await waitFor(() => expect(axisLabels(container)).toEqual(RANGE_LABELS));
+      expect(container.querySelectorAll("circle")).toHaveLength(1);
     });
   });
 

@@ -31,9 +31,9 @@ const (
 	// fails before the server's write timeout instead of running unbounded.
 	chartRequestTimeout = 30 * time.Second
 
-	// chartDailyPointsBudget is how long a request keeps adding older days to
-	// a chart read one day at a time. A request past it returns the days it
-	// has, so large instances get a shorter chart instead of a timeout.
+	// chartDailyPointsBudget is how long a request keeps adding days to a
+	// chart read one day at a time. A request past it returns the days it has,
+	// so large instances get a chart with fewer points instead of a timeout.
 	chartDailyPointsBudget = 10 * time.Second
 )
 
@@ -214,10 +214,8 @@ func (s *Service) GetChartData(ctx context.Context, metric string, opts api.Requ
 	}
 
 	var data []api.DataPoint
-	days := opts.Days
 	if dataset.SampleStrategy() == api.SampleStrategySnapshot && bucketSize == 24*time.Hour {
 		data, err = s.dailySnapshotPoints(ctx, storageCtx, now, metric, startDate, opts.Days, filterMask, entityIDs)
-		days = len(data)
 	} else {
 		data, err = s.store.GetSCDData(storageCtx, metric, startDate, endDate, bucketSize, dataset.SampleStrategy(), filterMask, entityIDs)
 	}
@@ -230,7 +228,7 @@ func (s *Service) GetChartData(ctx context.Context, metric string, opts api.Requ
 		Visualization: dataset.DefaultVisualization(),
 		TotalHosts:    int(chart.BlobPopcount(filterMask)), //nolint:gosec // host counts fit comfortably in int
 		Resolution:    formatResolution(bucketSize),
-		Days:          days,
+		Days:          opts.Days,
 		Filters: api.Filters{
 			TeamID:         opts.TeamID,
 			LabelIDs:       opts.LabelIDs,
@@ -251,11 +249,12 @@ func (s *Service) GetChartData(ctx context.Context, metric string, opts api.Requ
 }
 
 // dailySnapshotPoints returns the daily buckets GetSCDData would for a
-// snapshot dataset, read one day at a time from today backwards. A day's
-// point needs only the rows live at the end of that day, where the range read
-// loads every row of the window. It stops adding older days once the request,
-// started at begin, has used its budget, so the result holds between one and
-// `days` points, oldest first and always ending today.
+// snapshot dataset, read one day at a time. A day's point needs only the rows
+// live at the end of that day, where the range read loads every row of the
+// window. It stops reading days once the request, started at begin, has used
+// its budget, so the result holds between one and `days` points, oldest first
+// and always ending today. The days are read in spreadDays order, so the
+// points of a request that ran out of time still span the whole range.
 func (s *Service) dailySnapshotPoints(
 	ctx, storageCtx context.Context,
 	begin time.Time,
@@ -267,11 +266,11 @@ func (s *Service) dailySnapshotPoints(
 ) ([]api.DataPoint, error) {
 	const day = 24 * time.Hour
 	points := make([]api.DataPoint, 0, days)
-	for i := days; i >= 1; i-- {
+	for _, i := range spreadDays(days) {
 		dayStart := startDate.Add(time.Duration(i) * day)
 		value, err := s.store.GetSCDSnapshotAt(storageCtx, dataset, dayStart.Add(day), filterMask, entityIDs)
 		if err != nil {
-			// The request deadline cut off an older day: the days read so far are still a chart.
+			// The request deadline cut off a later read: the days read so far are still a chart.
 			if len(points) > 0 && ctx.Err() == nil && storageCtx.Err() != nil {
 				break
 			}
@@ -282,8 +281,33 @@ func (s *Service) dailySnapshotPoints(
 			break
 		}
 	}
-	slices.Reverse(points)
+	slices.SortFunc(points, func(a, b api.DataPoint) int { return a.Timestamp.Compare(b.Timestamp) })
 	return points, nil
+}
+
+// spreadDays orders the days 1..n so that however many of them are read, they
+// cover the range about evenly: the last day (today), the first, then the
+// middle of every remaining gap, newer gaps first.
+func spreadDays(n int) []int {
+	order := make([]int, 0, n)
+	order = append(order, n)
+	if n == 1 {
+		return order
+	}
+	order = append(order, 1)
+	type gap struct{ lo, hi int }
+	gaps := []gap{{1, n}}
+	for len(gaps) > 0 {
+		g := gaps[0]
+		gaps = gaps[1:]
+		if g.hi-g.lo < 2 {
+			continue
+		}
+		mid := (g.lo + g.hi) / 2
+		order = append(order, mid)
+		gaps = append(gaps, gap{mid, g.hi}, gap{g.lo, mid})
+	}
+	return order
 }
 
 // chartStorageError turns an error caused by the request deadline into a 422,
