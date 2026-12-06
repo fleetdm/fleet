@@ -70,6 +70,7 @@ type Stats struct {
 	androidStatusReports           int
 	androidCommandAcks             int
 	androidCertVerifications       int
+	androidAgentVitalsReports      int
 	androidErrors                  int
 	pssoRegistrations              int
 	pssoLogins                     int
@@ -463,6 +464,12 @@ func (s *Stats) IncrementAndroidCertVerifications() {
 	s.androidCertVerifications++
 }
 
+func (s *Stats) IncrementAndroidAgentVitalsReports() {
+	s.l.Lock()
+	defer s.l.Unlock()
+	s.androidAgentVitalsReports++
+}
+
 func (s *Stats) IncrementAndroidErrors() {
 	s.l.Lock()
 	defer s.l.Unlock()
@@ -696,8 +703,9 @@ func (s *Stats) Log() {
 	fmt.Fprintf(&b, "      status:            %s / %s\n",
 		deviceUser(s.ddmStatusSuccess, s.ddmUserStatusSuccess), deviceUser(s.ddmStatusErrors, s.ddmUserStatusErrors))
 
-	fmt.Fprintf(&b, "    android:             enrolls=%d status reports=%d command acks=%d cert verifications=%d errors=%d\n",
-		s.androidEnrollments, s.androidStatusReports, s.androidCommandAcks, s.androidCertVerifications, s.androidErrors)
+	fmt.Fprintf(&b, "    android:             enrolls=%d status reports=%d command acks=%d cert verifications=%d agent vitals reports=%d errors=%d\n",
+		s.androidEnrollments, s.androidStatusReports, s.androidCommandAcks, s.androidCertVerifications, s.androidAgentVitalsReports,
+		s.androidErrors)
 	fmt.Fprintf(&b, "    psso:                registrations=%d logins=%d key requests=%d key exchanges=%d errors=%d",
 		s.pssoRegistrations, s.pssoLogins, s.pssoKeyRequests, s.pssoKeyExchanges, s.pssoErrors)
 

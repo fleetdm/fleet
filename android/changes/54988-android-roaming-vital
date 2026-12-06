@@ -1,0 +1,1 @@
+* The Android agent now reports whether the device is roaming, its SIM's carrier and its private IP to Fleet every 15 minutes, and sooner when roaming or the carrier changes.
