@@ -1,0 +1,1 @@
+- Fixed the `crontab` table schema to identify `pid_with_namespace` as a Linux-only column instead of a Windows column.

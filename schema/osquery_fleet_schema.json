@@ -7357,7 +7357,7 @@
         "required": false,
         "index": false,
         "platforms": [
-          "Windows"
+          "Linux"
         ]
       }
     ],
