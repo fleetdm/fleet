@@ -472,7 +472,7 @@ func (ds *Datastore) expandEmbeddedSecrets(ctx context.Context, document string)
 func expandDocumentVars(document string, resolve func(name string) (string, bool)) (string, []string) {
 	// XML detection is aggressive because Windows profiles do not begin with <?xml.
 	trimmed := strings.TrimSpace(document)
-	documentIsXML := strings.HasPrefix(trimmed, "<")
+	documentIsXML := strings.HasPrefix(strings.TrimSpace(strings.TrimPrefix(document, "\xEF\xBB\xBF")), "<")
 	documentIsJSON := strings.HasPrefix(trimmed, "{")
 
 	var substituted []string

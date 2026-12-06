@@ -703,6 +703,37 @@ func TestGetProfilesContents(t *testing.T) {
 			want:        []fleet.MDMProfileBatchPayload{{Name: "foo"}},
 		},
 		{
+			name:    "darwin mobileconfig without xml declaration",
+			baseDir: tempDir,
+			macSetupFiles: [][2]string{
+				{"no_decl.mobileconfig", strings.TrimPrefix(string(darwinProfile), "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n")},
+			},
+			expectError: false,
+			want: []fleet.MDMProfileBatchPayload{
+				{Name: "bar", Contents: []byte(strings.TrimPrefix(string(darwinProfile), "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"))},
+			},
+		},
+		{
+			name:    "darwin mobileconfig with UTF-8 BOM",
+			baseDir: tempDir,
+			macSetupFiles: [][2]string{
+				{"bom.mobileconfig", "\xEF\xBB\xBF" + string(darwinProfile)},
+			},
+			expectError: false,
+			want: []fleet.MDMProfileBatchPayload{
+				{Name: "bar", Contents: append([]byte{0xEF, 0xBB, 0xBF}, darwinProfile...)},
+			},
+		},
+		{
+			name:    "signed darwin mobileconfig is rejected",
+			baseDir: tempDir,
+			macSetupFiles: [][2]string{
+				{"signed.mobileconfig", "\x30\x82\x01\x00\x06\x09\x2A\x86\x48\x86\xF7\x0D\x01\x07\x02"},
+			},
+			expectError: true,
+			wantErr:     "Configuration profiles can't be signed. Fleet will sign the profile for you.",
+		},
+		{
 			name:    "windows, darwin and android files",
 			baseDir: tempDir,
 			macSetupFiles: [][2]string{

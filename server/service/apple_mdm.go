@@ -390,7 +390,7 @@ func validatePSSORegistrationTokenVariable(contents string) error {
 	})
 
 	var prof extensibleSSOProfileContent
-	if err := plist.Unmarshal([]byte(escaped), &prof); err != nil {
+	if err := mobileconfig.UnmarshalXML([]byte(escaped), &prof); err != nil {
 		return &fleet.BadRequestError{Message: fmt.Sprintf("Failed to parse Platform SSO payload with Fleet variables: %s", err.Error())}
 	}
 
@@ -449,7 +449,7 @@ func validatePKCS12CAPayload(contents string, cas []string, dataVar, passwordVar
 	})
 
 	var pkcs12Prof PKCS12ProfileContent
-	err := plist.Unmarshal([]byte(contents), &pkcs12Prof)
+	err := mobileconfig.UnmarshalXML([]byte(contents), &pkcs12Prof)
 	if err != nil {
 		return &fleet.BadRequestError{Message: fmt.Sprintf("Failed to parse PKCS12 payload with Fleet variables: %s", err.Error())}
 	}
@@ -639,7 +639,7 @@ func unmarshalSCEPProfile(contents string) (SCEPProfileContent, error) {
 	// Replace any Fleet variables in data fields. SCEP payload does not need them and we cannot unmarshal if they are present.
 	contents = variables.ProfileDataVariableRegex.ReplaceAllString(contents, "")
 	var scepProf SCEPProfileContent
-	err := plist.Unmarshal([]byte(contents), &scepProf)
+	err := mobileconfig.UnmarshalXML([]byte(contents), &scepProf)
 	if err != nil {
 		return SCEPProfileContent{}, &fleet.BadRequestError{Message: fmt.Sprintf("Failed to parse SCEP payload with Fleet variables: %s",
 			err.Error())}

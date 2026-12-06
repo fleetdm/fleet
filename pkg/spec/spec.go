@@ -364,7 +364,7 @@ func expandEnv(s string, secretMode secretHandling) (string, error) {
 	// the host name template (controls.name_template).
 	fleetSecretAllowedZones := getFleetSecretAllowedZones(s)
 	trimmed := strings.TrimSpace(s)
-	documentIsXML := strings.HasPrefix(trimmed, "<") // We need to be more aggressive here, to also escape XML in Windows profiles which does not begin with <?xml
+	documentIsXML := strings.HasPrefix(strings.TrimSpace(strings.TrimPrefix(s, "\xEF\xBB\xBF")), "<") // We need to be more aggressive here, to also escape XML in Windows profiles which does not begin with <?xml
 	documentIsJSON := strings.HasPrefix(trimmed, "{")
 
 	escapeValue := func(value string, env string) (string, error) {

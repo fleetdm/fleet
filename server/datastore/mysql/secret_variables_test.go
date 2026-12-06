@@ -52,6 +52,20 @@ func TestSecretVariables(t *testing.T) {
 	}
 }
 
+func TestExpandDocumentVarsWithUTF8BOM(t *testing.T) {
+	t.Parallel()
+	resolve := func(name string) (string, bool) {
+		if name == "FLEET_SECRET_VAL" {
+			return `a&b<c>"d"`, true
+		}
+		return "", false
+	}
+
+	doc := "\xEF\xBB\xBF<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<plist><string>$FLEET_SECRET_VAL</string></plist>"
+	expanded, _ := expandDocumentVars(doc, resolve)
+	require.Equal(t, "\xEF\xBB\xBF<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<plist><string>a&amp;b&lt;c&gt;&#34;d&#34;</string></plist>", expanded)
+}
+
 func testUpsertSecretVariables(t *testing.T, ds *Datastore) {
 	ctx := t.Context()
 

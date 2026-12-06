@@ -12,13 +12,13 @@ import (
 	"strings"
 	"time"
 
+	applemobileconfig "github.com/fleetdm/fleet/v4/server/mdm/apple/mobileconfig"
 	"github.com/fleetdm/fleet/v4/server/variables"
-	"github.com/micromdm/plist"
 )
 
 // decodeAppleProfile decodes a .mobileconfig into a value tree that keeps each plist element's type.
 func decodeAppleProfile(data []byte) (map[string]any, error) {
-	if !bytes.HasPrefix(bytes.TrimSpace(data), []byte("<?xml")) {
+	if applemobileconfig.Mobileconfig(data).IsSignedProfile() {
 		return nil, errors.New("signed profiles are not supported")
 	}
 	// DigiCert <data> placeholders aren't valid base64 until expansion; blank them as the upload
@@ -27,7 +27,7 @@ func decodeAppleProfile(data []byte) (map[string]any, error) {
 		data = variables.ProfileDataVariableRegex.ReplaceAll(data, nil)
 	}
 	var root any
-	if err := plist.Unmarshal(data, &root); err != nil {
+	if err := applemobileconfig.UnmarshalXML(data, &root); err != nil {
 		return nil, fmt.Errorf("decode profile: %w", err)
 	}
 	dict, ok := root.(map[string]any)

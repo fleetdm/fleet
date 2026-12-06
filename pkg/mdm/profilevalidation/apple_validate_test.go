@@ -47,15 +47,33 @@ func TestDecodeAppleProfileKinds(t *testing.T) {
 			assert.Equal(t, c.want, kindOf(root["k"]))
 		})
 	}
+
+	t.Run("without xml declaration", func(t *testing.T) {
+		raw := `<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd"><plist version="1.0"><dict><key>k</key><string>x</string></dict></plist>`
+		root, err := decodeAppleProfile([]byte(raw))
+		require.NoError(t, err)
+		assert.Equal(t, "string", kindOf(root["k"]))
+	})
+
+	t.Run("with UTF-8 BOM", func(t *testing.T) {
+		raw := "\xEF\xBB\xBF" + plistDict(`<key>k</key><string>x</string>`)
+		root, err := decodeAppleProfile([]byte(raw))
+		require.NoError(t, err)
+		assert.Equal(t, "string", kindOf(root["k"]))
+	})
 }
 
 func TestDecodeAppleProfileErrors(t *testing.T) {
+	const signedCMSHeader = "\x30\x82\x01\x00\x06\x09\x2A\x86\x48\x86\xF7\x0D\x01\x07\x02"
 	cases := []struct {
 		name    string
 		data    string
 		wantErr string
 	}{
-		{name: "signed", data: "0\x82\x01\x00 binary pkcs7", wantErr: "signed profiles are not supported"},
+		{name: "signed DER", data: signedCMSHeader + "binary pkcs7", wantErr: "signed profiles are not supported"},
+		{name: "signed BER indefinite", data: "\x30\x80\x06\x09\x2A\x86\x48\x86\xF7\x0D\x01\x07\x02\xA0\x80", wantErr: "signed profiles are not supported"},
+		{name: "binary plist rejected", data: "bplist00", wantErr: "decode profile"},
+		{name: "invalid non-xml bytes", data: "\x00\x01\x02", wantErr: "decode profile"},
 		{name: "invalid xml", data: `<?xml version="1.0"?><plist><dict><key>k</key>`, wantErr: "decode profile"},
 		{name: "root not a dictionary", data: `<?xml version="1.0"?><plist version="1.0"><array/></plist>`, wantErr: "root is array"},
 		// Only expanded or DigiCert variables can appear where the element needs a number or base64.
@@ -526,7 +544,7 @@ func TestValidateAppleProfileErrors(t *testing.T) {
 	require.NoError(t, err)
 	_, err = s.ValidateAppleProfile([]byte(plistDict(`<key>PayloadType</key><string>com.apple.applicationaccess</string>`)), ModeLenient)
 	require.ErrorContains(t, err, "invalid PayloadType: com.apple.applicationaccess")
-	_, err = s.ValidateAppleProfile([]byte("0\x82 signed"), ModeStrict)
+	_, err = s.ValidateAppleProfile([]byte("\x30\x82\x01\x00\x06\x09\x2A\x86\x48\x86\xF7\x0D\x01\x07\x02"), ModeStrict)
 	require.ErrorContains(t, err, "signed profiles are not supported")
 }
 

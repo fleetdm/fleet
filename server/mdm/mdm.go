@@ -160,17 +160,57 @@ func DecryptBase64CMSWithKey(p7Base64 string, key crypto.PrivateKey) (plain []by
 	}, key)
 }
 
+const utf8BOM = "\xEF\xBB\xBF"
+
 func prefixMatches(val []byte, prefix string) bool {
 	return len(val) >= len(prefix) &&
 		bytes.EqualFold([]byte(prefix), val[:len(prefix)])
 }
 
+func isXMLSpace(c byte) bool {
+	return c == ' ' || c == '\t' || c == '\r' || c == '\n'
+}
+
+func hasXMLTagPrefix(b []byte, prefix string) bool {
+	if !prefixMatches(b, prefix) {
+		return false
+	}
+	if len(b) == len(prefix) {
+		return true
+	}
+	c := b[len(prefix)]
+	return c == '>' || c == '/' || isXMLSpace(c)
+}
+
+func isXMLPlistPrefix(b []byte) bool {
+	for prefixMatches(b, "<!--") {
+		_, after, found := bytes.Cut(b[4:], []byte("-->"))
+		if !found {
+			return false
+		}
+		b = bytes.TrimSpace(after)
+	}
+	if hasXMLTagPrefix(b, "<plist") {
+		return true
+	}
+	if prefixMatches(b, "<!doctype") && len(b) > len("<!doctype") && isXMLSpace(b[len("<!doctype")]) {
+		rest := bytes.TrimSpace(b[len("<!doctype"):])
+		if prefixMatches(rest, "plist") {
+			return len(rest) == len("plist") || rest[len("plist")] == '>' || rest[len("plist")] == '[' || isXMLSpace(rest[len("plist")])
+		}
+	}
+	return false
+}
+
 // GetRawProfilePlatform identifies the platform type of a profile bytes by
 // examining its initial content:
 //
-//   - Returns "darwin" if the profile starts with "<?xml", typical of Apple
-//     platform profiles.
-//   - Returns "windows" if the profile begins with "<replace" or "<add",
+//   - Returns "darwin" if the profile starts with "<?xml", "<!DOCTYPE plist",
+//     or "<plist" (optionally preceded by a UTF-8 BOM or XML comments), or is a
+//     DDM JSON declaration.
+//   - Returns "windows" if the profile begins with "<replace", "<add",
+//     "<atomic", or "<!--" (when not followed by a plist).
+//   - Returns "android" for Android JSON profiles.
 //   - Returns an empty string for profiles that are either unrecognized or
 //     empty.
 func GetRawProfilePlatform(profile []byte) string {
@@ -196,7 +236,8 @@ func GetRawProfilePlatform(profile []byte) string {
 		return ""
 	}
 
-	if prefixMatches(trimmedProfile, "<?xml") {
+	trimmedAppleXML := bytes.TrimSpace(bytes.TrimPrefix(profile, []byte(utf8BOM)))
+	if prefixMatches(trimmedAppleXML, "<?xml") || isXMLPlistPrefix(trimmedAppleXML) {
 		return "darwin"
 	}
 
@@ -281,9 +322,11 @@ func DetermineJSONConfigType(data []byte) (bool, bool, error) {
 // "json", or "") based on the profile's content.
 func GuessProfileExtension(profile []byte) string {
 	trimmedProfile := bytes.TrimSpace(profile)
+	trimmedAppleXML := bytes.TrimSpace(bytes.TrimPrefix(profile, []byte(utf8BOM)))
 
 	switch {
-	case prefixMatches(trimmedProfile, "<?xml"),
+	case prefixMatches(trimmedAppleXML, "<?xml"),
+		isXMLPlistPrefix(trimmedAppleXML),
 		prefixMatches(trimmedProfile, "<replace"),
 		prefixMatches(trimmedProfile, "<add"):
 		return "xml"

@@ -313,6 +313,11 @@ Bare: $FLEET_SECRET_ in CI`
 
 	expectedXML := `<Add>secret&amp;123</Add>`
 	assert.Equal(t, expectedXML, string(xmlResult))
+
+	bomXMLInput := []byte("\xEF\xBB\xBF<plist><string>$FLEET_SECRET_XML</string></plist>")
+	bomXMLResult, err := ExpandEnvBytesIncludingSecrets(bomXMLInput)
+	require.NoError(t, err)
+	assert.Equal(t, "\xEF\xBB\xBF<plist><string>secret&amp;123</string></plist>", string(bomXMLResult))
 }
 
 // TestExpandEnvJSONDocument verifies that env vars and FLEET_SECRET_ vars

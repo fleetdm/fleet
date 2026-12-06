@@ -1,0 +1,1 @@
+- Fixed unsigned Apple `.mobileconfig` profiles without an `<?xml` declaration or with a leading UTF-8 BOM being rejected as signed profiles.

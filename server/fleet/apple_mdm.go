@@ -333,7 +333,7 @@ func secretsOutsideJSONStringsAsZero(rawJSON string) string {
 // comments and decodes CDATA and character references, because the stored name and identifier are parsed
 // from the profile after its secrets are expanded.
 func validateNoSecretsInProfileKey(xmlContent []byte, key string, topLevelOnly bool) error {
-	dec := xml.NewDecoder(bytes.NewReader(xmlContent))
+	dec := xml.NewDecoder(bytes.NewReader(mobileconfig.StripUTF8BOM(xmlContent)))
 	// The parser takes the first dictionary as the profile, with or without a <plist> around it.
 	var depth, topLevelDepth int
 	var valueNext bool
