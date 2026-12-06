@@ -8,13 +8,16 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"slices"
 	"time"
 
 	ma "github.com/fleetdm/fleet/v4/ee/maintained-apps"
 	"github.com/fleetdm/fleet/v4/pkg/fleethttp"
+	"github.com/fleetdm/fleet/v4/server/contexts/ctxdb"
 	"github.com/fleetdm/fleet/v4/server/contexts/ctxerr"
 	"github.com/fleetdm/fleet/v4/server/dev_mode"
 	"github.com/fleetdm/fleet/v4/server/fleet"
+	"github.com/fleetdm/fleet/v4/server/ptr"
 )
 
 type appListing struct {
@@ -128,6 +131,60 @@ func FetchAppsList(ctx context.Context) (*AppsList, error) {
 	return &appsList, nil
 }
 
+// darwinIdentifierOverrides replaces the bundle identifier the published catalog lists for an
+// app, for vendors that moved their app to a new one. The catalog keeps the old identifier
+// because every Fleet version reads it, and an older server would move existing installers to
+// the new title without carrying their references along (a migration does that on upgrade).
+//
+// ChatGPT was rebuilt on the discontinued Codex app, so current builds report com.openai.codex.
+// The catalog still lists Codex for the fleets that added it, so the two share the identifier.
+var darwinIdentifierOverrides = map[string]darwinIdentifierOverride{
+	"chatgpt/darwin": {identifier: "com.openai.codex", catalogIdentifier: "com.openai.chat", sharedWith: "codex-app/darwin"},
+}
+
+type darwinIdentifierOverride struct {
+	// identifier is the bundle identifier current builds of the app report.
+	identifier string
+	// catalogIdentifier is the one the catalog lists, which older builds report.
+	catalogIdentifier string
+	// sharedWith is the slug of the discontinued app the catalog still lists under identifier.
+	sharedWith string
+}
+
+// InstallerBundleIdentifier returns the bundle identifier that links app's installer to a
+// software title in a fleet. That is the app's own identifier, unless it is overridden and the
+// fleet has, or batchSlugs (the apps a GitOps run is applying) include, the discontinued app
+// sharing it. A fleet gets one installer per title, so there the app keeps the title of the
+// identifier the catalog lists, as it did before the override, instead of failing to be added.
+//
+// TODO: remove this, catalogIdentifier and sharedWith once the catalog drops codex-app/darwin,
+// along with supersededDarwinApps in the datastore. No fleet can have Codex then, so
+// app.BundleIdentifier() is always the answer.
+func InstallerBundleIdentifier(ctx context.Context, ds fleet.Datastore, app *fleet.MaintainedApp, teamID *uint, batchSlugs []string) (string, error) {
+	override, ok := darwinIdentifierOverrides[app.Slug]
+	if !ok {
+		return app.BundleIdentifier(), nil
+	}
+	if slices.Contains(batchSlugs, override.sharedWith) {
+		return override.catalogIdentifier, nil
+	}
+
+	// TitleID is only resolved for a fleet, and "no team" is fleet 0. Read from the primary: a
+	// lagging replica could miss an app added moments ago.
+	fleetID := ptr.ValOrZero(teamID)
+	shared, err := ds.GetMaintainedAppBySlug(ctxdb.RequirePrimary(ctx, true), override.sharedWith, &fleetID)
+	switch {
+	case fleet.IsNotFound(err):
+		return app.BundleIdentifier(), nil
+	case err != nil:
+		return "", ctxerr.Wrap(ctx, err, "get maintained app sharing the bundle identifier")
+	}
+	if shared.TitleID != nil {
+		return override.catalogIdentifier, nil
+	}
+	return app.BundleIdentifier(), nil
+}
+
 func upsertMaintainedApps(ctx context.Context, appsList *AppsList, ds fleet.Datastore) error {
 	var gotApps []string
 
@@ -136,6 +193,9 @@ func upsertMaintainedApps(ctx context.Context, appsList *AppsList, ds fleet.Data
 
 		if app.UniqueIdentifier == "" {
 			app.UniqueIdentifier = app.Name
+		}
+		if override, ok := darwinIdentifierOverrides[app.Slug]; ok {
+			app.UniqueIdentifier = override.identifier
 		}
 
 		if _, err := ds.UpsertMaintainedApp(ctx, &fleet.MaintainedApp{
