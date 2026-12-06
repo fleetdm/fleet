@@ -66,6 +66,9 @@ type Datastore struct {
 	// orbitConfigNotifier is nil unless orbit config nudges are enabled (see
 	// WithOrbitConfigNotifier).
 	orbitConfigNotifier fleet.AgentCheckInNotifier
+	// desktopNotifier is nil unless desktop nudges are enabled (see
+	// WithDesktopNotifier).
+	desktopNotifier fleet.AgentCheckInNotifier
 	android.Datastore
 
 	// nil if no read replica

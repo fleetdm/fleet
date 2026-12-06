@@ -58,11 +58,12 @@ func TestAgentNotificationsRoundTrip(t *testing.T) {
 		require.NoError(t, notifier.NotifyOrbitConfigScope(ctx, testScope, fleet.AgentWSReasonSettings))
 		require.NoError(t, notifier.NotifyOsqueryConfigHosts(ctx, []uint{testHostIDOffset + 5}, fleet.AgentWSReasonSettings))
 		require.NoError(t, notifier.NotifyOsqueryConfigScope(ctx, testScope, fleet.AgentWSReasonReports))
+		require.NoError(t, notifier.NotifyDesktopHosts(ctx, []uint{testHostIDOffset + 6}, fleet.AgentWSReasonPolicy))
 
 		require.Eventually(t, func() bool {
 			mu.Lock()
 			defer mu.Unlock()
-			return len(received) == 5
+			return len(received) == 6
 		}, 5*time.Second, 50*time.Millisecond)
 
 		mu.Lock()
@@ -92,6 +93,11 @@ func TestAgentNotificationsRoundTrip(t *testing.T) {
 			Reason: fleet.AgentWSReasonReports,
 			Scope:  testScope,
 		}, received[4])
+		assert.Equal(t, AgentNotification{
+			Type:    fleet.AgentWSMessageTypeDesktop,
+			HostIDs: []uint{testHostIDOffset + 6},
+			Reason:  fleet.AgentWSReasonPolicy,
+		}, received[5])
 	}
 
 	t.Run("standalone", func(t *testing.T) { runTest(t, false) })
@@ -132,6 +138,10 @@ func (c *captureNotifier) NotifyOsqueryConfigScope(ctx context.Context, scope fl
 	return c.record(fmt.Sprintf("osquery scope %s %s", scope, reason))
 }
 
+func (c *captureNotifier) NotifyDesktopHosts(ctx context.Context, hostIDs []uint, reason string) error {
+	return c.record(fmt.Sprintf("desktop hosts %v %s", hostIDs, reason))
+}
+
 func TestDelayedAgentNotifier(t *testing.T) {
 	const (
 		liveDelay  = 100 * time.Millisecond
@@ -159,6 +169,9 @@ func TestDelayedAgentNotifier(t *testing.T) {
 		{"osquery config scope", func(ctx context.Context, n *DelayedAgentNotifier) error {
 			return n.NotifyOsqueryConfigScope(ctx, fleet.AgentNotificationScopeGlobal, fleet.AgentWSReasonReports)
 		}, scopeDelay, "osquery scope global reports"},
+		{"desktop hosts", func(ctx context.Context, n *DelayedAgentNotifier) error {
+			return n.NotifyDesktopHosts(ctx, []uint{7}, fleet.AgentWSReasonPolicy)
+		}, liveDelay, "desktop hosts [7] policy"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			inner := &captureNotifier{notified: make(chan struct{}, 1)}
@@ -166,6 +179,7 @@ func TestDelayedAgentNotifier(t *testing.T) {
 				LiveQuery:          liveDelay,
 				OrbitConfigScope:   scopeDelay,
 				OsqueryConfigScope: scopeDelay,
+				DesktopHosts:       liveDelay,
 			}, slog.New(slog.DiscardHandler))
 
 			// The call returns immediately; the publish happens after the

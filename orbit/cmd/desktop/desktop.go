@@ -20,6 +20,7 @@ import (
 	"github.com/fleetdm/fleet/v4/orbit/cmd/desktop/menu"
 	"github.com/fleetdm/fleet/v4/orbit/pkg/backoff"
 	"github.com/fleetdm/fleet/v4/orbit/pkg/constant"
+	"github.com/fleetdm/fleet/v4/orbit/pkg/desktopstate"
 	"github.com/fleetdm/fleet/v4/orbit/pkg/go-paniclog"
 	"github.com/fleetdm/fleet/v4/orbit/pkg/migration"
 	"github.com/fleetdm/fleet/v4/orbit/pkg/profiles"
@@ -163,18 +164,15 @@ func main() {
 	var swiftDialogCh chan struct{}
 	var offlineWatcher useraction.MDMOfflineWatcher
 
-	// We will execute the summary API every 5 minutes (to refresh policy state).
-	const desktopSummaryInterval = 5 * time.Minute
-
-	// This ticker is used for checking connectivity. It is initialized here because it is
-	// stopped in `OnExit.`
-	const pingInterval = 10 * time.Second // same value as default distributed/read
-	pingTicker := time.NewTicker(pingInterval)
+	// This ticker drives the connectivity and summary checks (see tick.go). It
+	// is initialized here because it is stopped in `OnExit.`
+	pingTicker := time.NewTicker(tickInterval)
 
 	// Backoff is only needed in checkToken (see below), which is the
 	// tight retry loop that caused #44816. The main ping loop doesn't
-	// need backoff because Ping is unauthenticated (no DB cost) and
-	// DesktopSummary already runs at most once every 5 minutes.
+	// need backoff because Ping is unauthenticated (no DB cost), runs at
+	// most every minute (every 10s only while offline), and DesktopSummary
+	// runs at most once every 5 minutes unless orbit relays a change.
 	// See #45553 for the full behavioral contract.
 
 	// Used to trigger a policy check when clicking on "My device" or "About Fleet".
@@ -359,16 +357,25 @@ func main() {
 
 		// poll the server to check the policy status of the host and update the
 		// tray icon accordingly.
-		// We first ping the server to check for connectivity, then get the policy status (every 5 minutes to
-		// not cause performance issues on the server).
+		// While orbit's WebSocket is connected, orbit tells us when the summary
+		// changes. Otherwise we ping the server to check for connectivity, then
+		// get the policy status (every 5 minutes to not cause performance issues
+		// on the server).
 		go func() {
 			<-deviceEnabledChan
 
 			var (
 				pingErrCount            = 0
+				lastPing                time.Time
 				lastDesktopSummaryCheck time.Time
+				lastGeneration          int64
+				migrationPending        bool
+				jitter                  = fallbackJitter()
 				pinToast                *bitLockerPINToast
 			)
+			// Orbit relays its WebSocket state and desktop notifications here;
+			// see desktopstate.
+			statePath := desktopstate.Path(identifierPath)
 			if runtime.GOOS == "windows" {
 				// The marker keeps track of the toast notification across Fleet Desktop restarts.
 				var markerPath string
@@ -389,31 +396,49 @@ func main() {
 
 				// Reset the ticker to the intended interval,
 				// in case we reset it to 1ms (when clicking on "My device").
-				pingTicker.Reset(pingInterval)
+				pingTicker.Reset(tickInterval)
 
-				if err := client.Ping(); err != nil {
-					log.Error().Err(err).Int("count", pingErrCount).Msg("ping failed")
-					pingErrCount++
-					// We try 5 more times to make sure one bad request doesn't trigger the offline indicator.
-					// So it might take up to ~1m (6 * 10s) for Fleet Desktop to show the offline indicator.
-					if pingErrCount >= 6 {
-						menuManager.SetOffline()
+				now := time.Now()
+				// Consumed here: a click forces one attempt, not a retry on every
+				// tick while the server is unreachable.
+				forced := fleetDesktopCheckTrigger.Swap(false)
+				offlineShown := menuManager.IsOfflineIndicatorDisplayed()
+				state := desktopstate.Read(statePath, now)
+				prevGeneration := lastGeneration
+				if state != nil && state.Connected {
+					// Orbit's WebSocket is up: no need to ping, and the server
+					// tells orbit when the summary changes.
+					pingErrCount = 0
+					if !connectedSummaryDue(state, now, lastDesktopSummaryCheck, lastGeneration, jitter, forced, offlineShown, migrationPending) {
+						continue
 					}
-					continue
+					lastGeneration = state.Generation
+					jitter = fallbackJitter()
+				} else {
+					if !pingDue(now, lastPing, pingErrCount, forced) {
+						continue
+					}
+					lastPing = now
+					if err := client.Ping(); err != nil {
+						log.Error().Err(err).Int("count", pingErrCount).Msg("ping failed")
+						pingErrCount++
+						// Several failures in a row, so one bad request doesn't
+						// show the offline indicator: about 5 minutes.
+						if pingErrCount >= offlineAfterFailedPings {
+							menuManager.SetOffline()
+						}
+						continue
+					}
+
+					// Successfully connected to Fleet.
+					pingErrCount = 0
+
+					if !legacySummaryDue(now, lastDesktopSummaryCheck, forced, offlineShown) {
+						continue
+					}
 				}
 
-				// Successfully connected to Fleet.
-				pingErrCount = 0
-
-				// Check if we need to fetch the "Fleet desktop" summary from Fleet.
-				if !menuManager.IsOfflineIndicatorDisplayed() &&
-					!fleetDesktopCheckTrigger.Load() &&
-					(!lastDesktopSummaryCheck.IsZero() && time.Since(lastDesktopSummaryCheck) < desktopSummaryInterval) {
-					continue
-				}
-
-				lastDesktopSummaryCheck = time.Now()
-				fleetDesktopCheckTrigger.Store(false)
+				lastDesktopSummaryCheck = now
 				// We set offlineIndicatorDisplayed to false because we do not want to retry the
 				// Fleet Desktop summary every 10s if Ping works but DesktopSummary doesn't
 				// (to avoid server load issues).
@@ -431,6 +456,8 @@ func main() {
 						// This usually happens every ~1 hour when the token expires.
 						// checkToken has its own backoff to avoid retry storms (#44816).
 						<-checkToken()
+						// Keep a relayed change pending: fetch it with the new token.
+						lastGeneration = prevGeneration
 					default:
 						log.Error().Err(err).Msg("get desktop summary failed")
 					}
@@ -458,6 +485,7 @@ func main() {
 				migrationInProgress := migrationType != ""
 
 				shouldRunMigrator := sum.Notifications.NeedsMDMMigration || sum.Notifications.RenewEnrollmentProfile || migrationInProgress
+				migrationPending = runtime.GOOS == "darwin" && shouldRunMigrator
 
 				if runtime.GOOS == "darwin" && shouldRunMigrator && mdmMigrator.CanRun() {
 					enrolled, enrollURL, err := profiles.IsEnrolledInMDM()
