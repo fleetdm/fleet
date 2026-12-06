@@ -140,6 +140,11 @@ const VppFleetsSelector = ({
             </div>
           )}
           <div className={`${baseClass}__checkboxes`}>
+            {searchQuery && filteredFleets.length === 0 && (
+              <div className={`${baseClass}__fleet`} role="status">
+                No matching fleets
+              </div>
+            )}
             {filteredFleets.map((f) => (
               <div className={`${baseClass}__fleet`} key={f.id}>
                 <Checkbox
