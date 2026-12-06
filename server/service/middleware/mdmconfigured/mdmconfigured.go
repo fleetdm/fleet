@@ -31,17 +31,15 @@ func (m *Middleware) VerifyAppleMDM() endpoint.Middleware {
 	}
 }
 
-// VerifyAppleMDMUnless verifies that Apple MDM is configured, except for requests that usesWindowsMDM reports, for which it verifies
-// Windows MDM instead.
-func (m *Middleware) VerifyAppleMDMUnless(usesWindowsMDM func(req any) bool) endpoint.Middleware {
+// VerifyWindowsMDMFor verifies that Windows MDM is configured for the requests that usesWindowsMDM reports, and lets other requests
+// through.
+func (m *Middleware) VerifyWindowsMDMFor(usesWindowsMDM func(req any) bool) endpoint.Middleware {
 	return func(next endpoint.Endpoint) endpoint.Endpoint {
 		return func(ctx context.Context, req any) (any, error) {
-			verify := m.svc.VerifyMDMAppleConfigured
 			if usesWindowsMDM(req) {
-				verify = m.svc.VerifyMDMWindowsConfigured
-			}
-			if err := verify(ctx); err != nil {
-				return nil, err
+				if err := m.svc.VerifyMDMWindowsConfigured(ctx); err != nil {
+					return nil, err
+				}
 			}
 
 			return next(ctx, req)

@@ -1022,7 +1022,7 @@ func (ds *Datastore) GetHostUpcomingActivityMeta(ctx context.Context, hostID uin
 // fleet-initiated activities are the release cron's job, and activating them
 // here would bypass its budget.
 func (ds *Datastore) UnblockHostsUpcomingActivityQueue(ctx context.Context, maxHosts int, skipFleetInitiated bool) (int, error) {
-	const findBlockedHostsStmt = `
+	findBlockedHostsStmt := `
 		SELECT
 			DISTINCT inactive_ua.host_id
 		FROM
@@ -1040,9 +1040,7 @@ func (ds *Datastore) UnblockHostsUpcomingActivityQueue(ctx context.Context, maxH
 				WHERE siua.upcoming_activity_id = inactive_ua.id AND si.is_active = 0 AND si.fleet_maintained_app_id IS NULL
 			) AND
 			-- activation skips hosts held for Windows zero-touch setup, which would otherwise take a place in every batch
-			NOT EXISTS (
-				SELECT 1 FROM windows_zero_touch_hosts wzt WHERE wzt.host_id = inactive_ua.host_id AND wzt.status = 'awaiting_sign_in'
-			)
+			` + windowsZeroTouchNotHeld("inactive_ua.host_id") + `
 		%s
 		LIMIT ?`
 
@@ -1069,7 +1067,7 @@ func (ds *Datastore) UnblockHostsUpcomingActivityQueue(ctx context.Context, maxH
 // budget: enqueue is unthrottled, but hosts only start executing
 // fleet-initiated work at the pace this method is called with.
 func (ds *Datastore) ReleaseFleetInitiatedUpcomingActivities(ctx context.Context, maxHosts int) (int, error) {
-	const findGatedHostsStmt = `
+	findGatedHostsStmt := `
 		SELECT
 			gated_ua.host_id
 		FROM
@@ -1088,9 +1086,7 @@ func (ds *Datastore) ReleaseFleetInitiatedUpcomingActivities(ctx context.Context
 				WHERE siua.upcoming_activity_id = gated_ua.id AND si.is_active = 0 AND si.fleet_maintained_app_id IS NULL
 			) AND
 			-- activation skips hosts held for Windows zero-touch setup, which would otherwise take a place in every batch
-			NOT EXISTS (
-				SELECT 1 FROM windows_zero_touch_hosts wzt WHERE wzt.host_id = gated_ua.host_id AND wzt.status = 'awaiting_sign_in'
-			)
+			` + windowsZeroTouchNotHeld("gated_ua.host_id") + `
 		GROUP BY
 			gated_ua.host_id
 		ORDER BY
@@ -1611,16 +1607,20 @@ func (ds *Datastore) keepOnlyLockOfWindowsZeroTouchHeldHost(ctx context.Context,
 			return nil, nil
 		}
 	}
-	var lock []nextUpcomingActivity
-	if err := sqlx.SelectContext(ctx, tx, &lock, `
+	var lock nextUpcomingActivity
+	err := sqlx.GetContext(ctx, tx, &lock, `
 		SELECT ua.execution_id, ua.activity_type, ua.activated_at, 0 AS topmost, ua.priority
 		FROM upcoming_activities ua
 		JOIN host_mdm_actions hma ON hma.host_id = ua.host_id AND ua.execution_id IN (hma.lock_ref, hma.unlock_ref)
 		WHERE ua.host_id = ? AND ua.activity_type = 'script' AND ua.activated_at IS NULL
-		LIMIT 1`, hostID); err != nil {
+		LIMIT 1`, hostID)
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		return nil, nil
+	case err != nil:
 		return nil, ctxerr.Wrap(ctx, err, "find lock script of windows zero-touch host")
 	}
-	return lock, nil
+	return []nextUpcomingActivity{lock}, nil
 }
 
 func (ds *Datastore) activateNextScriptActivity(ctx context.Context, tx sqlx.ExtContext, hostID uint, execIDs []string) error {

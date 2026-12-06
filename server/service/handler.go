@@ -1127,8 +1127,9 @@ func attachFleetAPIRoutes(r *endpointer.Router, svc fleet.Service, config config
 	// This is a callback endpoint for calendar integration -- it is called to notify an event change in a user calendar
 	ne.POST("/api/_version_/fleet/calendar/webhook/{event_uuid}", calendarWebhookEndpoint, calendarWebhookRequest{})
 
-	// A Windows zero-touch sign-in, which carries a sign-in token, needs Windows MDM rather than Apple MDM.
-	ne.WithCustomMiddleware(mdmConfiguredMiddleware.VerifyAppleMDMUnless(func(req any) bool {
+	// Other initiators don't need Apple MDM, for example end user authentication on Linux and Windows. A Windows zero-touch sign-in,
+	// which carries a sign-in token, needs Windows MDM.
+	ne.WithCustomMiddleware(mdmConfiguredMiddleware.VerifyWindowsMDMFor(func(req any) bool {
 		r, ok := req.(*initiateMDMSSORequest)
 		return ok && r.SignInToken != ""
 	}), mdmSsoLimiter).

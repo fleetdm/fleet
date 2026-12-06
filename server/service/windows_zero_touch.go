@@ -50,7 +50,7 @@ func (svc *Service) windowsZeroTouchOrbitConfig(ctx context.Context, host *fleet
 		if err != nil {
 			return nil, false, ctxerr.Wrap(ctx, err, "parse server url")
 		}
-		signIn := serverURL.JoinPath("/mdm/sso")
+		signIn := sso.URLWithPrefix(serverURL, svc.config.Server.URLPrefix, "/mdm/sso")
 		signIn.RawQuery = url.Values{
 			"initiator":     {fleet.SSOInitiatorOrbitSetupExperience},
 			"host_uuid":     {host.UUID},
@@ -231,7 +231,8 @@ func (svc *Service) WindowsZeroTouchSetupProfiles(ctx context.Context, host *fle
 	}
 	// Zero-touch moves the enrollment to SYSTEM, which holds user-scoped profiles until a user context exists.
 	heldForUserContext := microsoft_mdm.WindowsUserContextStateFromDevice(device).HoldsUserScope()
-	results := make([]*fleet.SetupExperienceConfigurationProfileResult, 0, len(profiles))
+	installs := make([]fleet.HostMDMWindowsProfile, 0, len(profiles))
+	var pendingUUIDs []string
 	for _, p := range profiles {
 		if p.OperationType != fleet.MDMOperationTypeInstall {
 			continue
@@ -239,9 +240,29 @@ func (svc *Service) WindowsZeroTouchSetupProfiles(ctx context.Context, host *fle
 		if heldForUserContext && fleet.IsWindowsUserScopeHoldDetail(p.Detail) {
 			continue
 		}
+		installs = append(installs, p)
+		if p.Status == nil || *p.Status == fleet.MDMDeliveryPending {
+			pendingUUIDs = append(pendingUUIDs, p.ProfileUUID)
+		}
+	}
+	// Setup waits only for device profiles. A user-scoped profile can be pending without a hold detail, for example before the
+	// reconciler marks it, so its scope comes from its content. Only pending profiles can block setup, so only those are loaded.
+	var contents map[string]fleet.MDMWindowsProfileContents
+	if len(pendingUUIDs) > 0 {
+		contents, err = svc.ds.GetMDMWindowsProfilesContents(ctx, pendingUUIDs)
+		if err != nil {
+			return nil, ctxerr.Wrap(ctx, err, "get contents of pending profiles of windows zero-touch host")
+		}
+	}
+	results := make([]*fleet.SetupExperienceConfigurationProfileResult, 0, len(installs))
+	for _, p := range installs {
 		status := fleet.MDMDeliveryPending
 		if p.Status != nil {
 			status = *p.Status
+		}
+		if c, ok := contents[p.ProfileUUID]; ok && status == fleet.MDMDeliveryPending &&
+			fleet.WindowsProfileScopeFromBytes(c.SyncML) == fleet.WindowsProfileScopeUser {
+			continue
 		}
 		results = append(results, &fleet.SetupExperienceConfigurationProfileResult{
 			ProfileUUID: p.ProfileUUID,

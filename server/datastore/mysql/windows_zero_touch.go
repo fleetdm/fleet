@@ -12,6 +12,12 @@ import (
 	"github.com/jmoiron/sqlx"
 )
 
+// windowsZeroTouchNotHeld is a SQL condition that's true unless the host whose ID is hostIDColumn is held for Windows zero-touch setup.
+func windowsZeroTouchNotHeld(hostIDColumn string) string {
+	return `NOT EXISTS (SELECT 1 FROM windows_zero_touch_hosts wzt WHERE wzt.host_id = ` + hostIDColumn + ` AND wzt.status = '` +
+		string(fleet.WindowsZeroTouchAwaitingSignIn) + `')`
+}
+
 const windowsZeroTouchHostColumns = `host_id, status, sign_in_token, released_at, created_at, updated_at`
 
 // holdWindowsZeroTouchHostDB holds a host that asked for zero-touch at its orbit enrollment and reports whether a new hold started.

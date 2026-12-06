@@ -122,6 +122,24 @@ func TestWindowsZeroTouchOrbitConfig(t *testing.T) {
 		require.Equal(t, []string{"https://fleet.example.com", "https://mdm.example.com"}, cfg.AllowedOrigins)
 	})
 
+	t.Run("the sign-in URL has the URL prefix", func(t *testing.T) {
+		ds := new(mock.Store)
+		ds.GetWindowsZeroTouchHostFunc = func(ctx context.Context, hostID uint) (*fleet.WindowsZeroTouchHost, error) {
+			return &fleet.WindowsZeroTouchHost{HostID: hostID, Status: fleet.WindowsZeroTouchAwaitingSignIn, SignInToken: new("the-token")}, nil
+		}
+		svc, _ := newTestService(t, ds, nil, nil)
+		zeroTouchSvc := svc.(validationMiddleware).Service.(*Service)
+		zeroTouchSvc.config.Server.URLPrefix = "/fleet"
+		appConfig := &fleet.AppConfig{ServerSettings: fleet.ServerSettings{ServerURL: "https://fleet.example.com"}}
+		appConfig.MDM.WindowsEnabledAndConfigured = true
+		ctx := license.NewContext(t.Context(), &fleet.LicenseInfo{Tier: fleet.TierPremium})
+		cfg, _, err := zeroTouchSvc.windowsZeroTouchOrbitConfig(ctx, host, appConfig)
+		require.NoError(t, err)
+		signIn, err := url.Parse(cfg.SignInURL)
+		require.NoError(t, err)
+		require.Equal(t, "/fleet/mdm/sso", signIn.Path)
+	})
+
 	t.Run("a host that isn't zero-touch gets nothing", func(t *testing.T) {
 		ds := new(mock.Store)
 		ds.GetWindowsZeroTouchHostFunc = func(ctx context.Context, hostID uint) (*fleet.WindowsZeroTouchHost, error) {
@@ -198,6 +216,15 @@ func TestWindowsZeroTouchSetupProfiles(t *testing.T) {
 						ProfileUUID: "w-user", Name: "user", OperationType: fleet.MDMOperationTypeInstall, Status: new(fleet.MDMDeliveryPending),
 						Detail: fleet.WindowsUserScopeHoldDetailSystem,
 					},
+					// The reconciler hasn't marked this one as held yet.
+					{ProfileUUID: "w-user-unmarked", Name: "user unmarked", OperationType: fleet.MDMOperationTypeInstall},
+				}, nil
+			}
+			ds.GetMDMWindowsProfilesContentsFunc = func(ctx context.Context, profileUUIDs []string) (map[string]fleet.MDMWindowsProfileContents, error) {
+				require.ElementsMatch(t, []string{"w-device", "w-user-unmarked"}, profileUUIDs, "only pending profiles can block setup")
+				return map[string]fleet.MDMWindowsProfileContents{
+					"w-device":        {SyncML: []byte(`<Replace><Item><Target><LocURI>./Device/Vendor/MSFT/Policy/Config/A/B</LocURI></Target></Item></Replace>`)},
+					"w-user-unmarked": {SyncML: []byte(`<Replace><Item><Target><LocURI>./User/Vendor/MSFT/Policy/Config/A/B</LocURI></Target></Item></Replace>`)},
 				}, nil
 			}
 

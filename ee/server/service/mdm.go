@@ -1586,14 +1586,7 @@ func (svc *Service) mdmSSOHandleCallbackAuth(
 		return "", "", "", "", sso.SSORequestData{}, ctxerr.Wrap(ctx, err, "retrieving new account data from IdP")
 	}
 
-	// If the initiator is setup_experience, we can insert the host idp account record
-	// right away, as the host uuid is provided in the SSO request data.
-	if ssoRequestData.Initiator == fleet.SSOInitiatorOrbitSetupExperience && ssoRequestData.HostUUID != "" {
-		if err := svc.bindHostToIdPAccountFromSSO(ctx, ssoRequestData.HostUUID, ssoRequestData.WindowsZeroTouchSignInToken, idpAcc); err != nil {
-			return "", "", "", "", sso.SSORequestData{}, err
-		}
-	}
-
+	// Look up the EULA first: binding a Windows zero-touch host uses up its sign-in token, so nothing after it should fail.
 	eula, err := svc.ds.MDMGetEULAMetadata(ctx, fleet.MDMEULAPlatformDarwin)
 	if err != nil && !fleet.IsNotFound(err) {
 		return "", "", "", "", sso.SSORequestData{}, ctxerr.Wrap(ctx, err, "getting EULA metadata")
@@ -1601,6 +1594,14 @@ func (svc *Service) mdmSSOHandleCallbackAuth(
 
 	if eula != nil {
 		eulaToken = eula.Token
+	}
+
+	// If the initiator is setup_experience, we can insert the host idp account record
+	// right away, as the host uuid is provided in the SSO request data.
+	if ssoRequestData.Initiator == fleet.SSOInitiatorOrbitSetupExperience && ssoRequestData.HostUUID != "" {
+		if err := svc.bindHostToIdPAccountFromSSO(ctx, ssoRequestData.HostUUID, ssoRequestData.WindowsZeroTouchSignInToken, idpAcc); err != nil {
+			return "", "", "", "", sso.SSORequestData{}, err
+		}
 	}
 
 	// For automatic enrollments, hand out a one-time token that only the device
