@@ -1169,6 +1169,24 @@ func (s *integrationMDMTestSuite) TestListMDMConfigProfiles() {
 		},
 	}, listResp.Profiles[2])
 
+	listTeam2Names := func(params ...string) []string {
+		var resp listMDMConfigProfilesResponse
+		s.DoJSON("GET", "/api/latest/fleet/configuration_profiles", nil, http.StatusOK, &resp,
+			append([]string{"fleet_id", fmt.Sprint(tm2.ID)}, params...)...)
+		names := make([]string, 0, len(resp.Profiles))
+		for _, p := range resp.Profiles {
+			names = append(names, p.Name)
+		}
+		return names
+	}
+	// tG and tH include bar, tF excludes it; only tH includes baz.
+	require.Equal(t, []string{"tH"}, listTeam2Names("label_ids", fmt.Sprint(lblBaz.ID)))
+	require.Equal(t, []string{"tG", "tH"}, listTeam2Names("label_ids", fmt.Sprint(lblBar.ID)))
+	require.Equal(t, []string{"tG", "tH"}, listTeam2Names("label_ids", fmt.Sprintf("%d,%d", lblBar.ID, lblBaz.ID)))
+	require.Equal(t, []string{"tF"}, listTeam2Names("exclude_label_ids", fmt.Sprint(lblBar.ID)))
+	require.Equal(t, []string{}, listTeam2Names("label_ids", fmt.Sprint(lblBaz.ID), "exclude_label_ids", fmt.Sprint(lblBar.ID)))
+	require.Equal(t, []string{"tG"}, listTeam2Names("label_ids", fmt.Sprint(lblBar.ID), "query", "tg"))
+
 	// get the specific include-all label-based profile returns the information
 	var getProfResp getMDMConfigProfileResponse
 	s.DoJSON("GET", "/api/latest/fleet/configuration_profiles/"+tm2ProfG.ProfileUUID, nil, http.StatusOK, &getProfResp)
