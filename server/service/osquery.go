@@ -2499,16 +2499,16 @@ func pythonPackageFilter(platform string, results fleet.OsqueryDistributedQueryR
 		}
 	}
 
-	installed := make(map[string]bool)
+	installed := make(map[string]struct{})
 	for _, row := range sw {
 		switch row["source"] {
 		case "deb_packages":
 			if useDebOwners || strings.HasPrefix(row["name"], "python3-") {
-				installed[row["name"]] = true
+				installed[row["name"]] = struct{}{}
 			}
 		case "rpm_packages":
 			if !useDebOwners && strings.HasPrefix(row["name"], "python3-") {
-				installed[row["name"]] = true
+				installed[row["name"]] = struct{}{}
 			}
 		}
 	}
@@ -2520,10 +2520,12 @@ func pythonPackageFilter(platform string, results fleet.OsqueryDistributedQueryR
 		row["name"] = "python3-" + strings.ToLower(row["name"])
 		if useDebOwners {
 			owner, ok := owners[strings.TrimRight(row["installed_path"], "/")]
-			return ok && installed[owner]
+			_, found := installed[owner]
+			return ok && found
 		}
 		// Older osquery clients and RPM hosts use the original native package name match.
-		return installed[row["name"]]
+		_, found := installed[row["name"]]
+		return found
 	})
 }
 
