@@ -1,0 +1,91 @@
+# How we built nine DEX dashboards without a server, a database, or a BI tool
+
+*A Claude Code routine, 15 Fleet reports, and a read-only API token. Here's how it works, and how to run it on your fleet.*
+
+## Key takeaways
+
+- **Nothing new runs on your computers.** The dashboards use data Fleet already collects, plus 15 reports you add once.
+- **A routine, not a platform.** Once a day, a Claude Code routine runs Fleet's open scripts and publishes each dashboard as a private Claude artifact.
+- **Scripts compute every number.** Claude runs the scripts and publishes the pages, and it doesn't calculate, summarize, or write anything you see on a dashboard.
+- **Read-only by design.** The routine uses an API-only user limited to five read endpoints, in a cloud environment that can reach only your Fleet server and three public release feeds.
+- **Honest tradeoffs.** It's a daily snapshot, Fleet data passes through Claude, and you maintain it yourself, so weigh those before you set it up.
+- **It's yours to build and change.** The reports, scripts, and setup guide are open in Fleet's repository, and the dashboards are plain Python and HTML.
+
+<a purpose="cta-button" href="/guides/build-dex-dashboards-with-fleet-and-claude">Build your own</a>
+
+For the last eleven days, this series has opened one dashboard a day: hardware, software, patching, AI tools, connectivity, energy, policies, and the data behind them, all from Fleet's own computers. A question we've heard more than once is some version of "what do I have to buy to get this?"
+
+Nothing new. Here's how it's built.
+
+## How it works
+
+![How the DEX dashboards are built: Fleet, a read-only API token, a Claude Code routine, and private dashboards](../website/assets/images/articles/12-days-of-dex-how-it-works-diagram-1280x560@2x.png)
+
+Fleet already collects hardware details, software inventory, and policy results for every computer. You add 15 DEX reports that read a little more, such as battery health, Wi-Fi quality, and energy use, through Fleet's agent.
+
+Once a day, a [Claude Code routine](https://code.claude.com/docs/en/routines) runs a set of Python scripts from Fleet's repository. They read your computers, their software, and the DEX reports through the Fleet API, then build the nine dashboards and the overview. Each dashboard keeps a small history file next to its page and adds a day on every run, which is how the trend charts and patch timing work even though Fleet's API returns only current state.
+
+## What Claude does, and doesn't
+
+The scripts compute every number. Claude reads the saved settings, checks the code's hash, runs the scripts, and publishes the pages. It doesn't calculate, summarize, or write anything that appears on a dashboard, and the hash check means it runs only the code you approved.
+
+That split is deliberate. Claude is good at running a process reliably and reporting when something fails. Plain code is better at arithmetic you need to trust. Bart Reardon, tech lead for macOS and Linux at CSIRO, described how much easier this kind of work has become:
+
+> "Make me a dashboard that tells me this about that data. It is so easy to do that now."
+>
+> Bart Reardon, CSIRO
+
+## Locked down by default
+
+The routine's access is narrow on purpose. It uses an API-only user that can call five read endpoints and nothing else. The token lives in a cloud environment that can reach only your Fleet server and three public release feeds: SOFA for Apple releases, Microsoft's Security Update Guide, and Fleet's update server. The feeds never see the token.
+
+## The tradeoffs
+
+These dashboards replace a business intelligence tool with a scheduled Claude session and a few scripts. That's a good trade for many teams, but it is a trade:
+
+- **It's a snapshot, not live.** Each dashboard is only as fresh as its last run, and trends start the day you set it up.
+- **Fleet data passes through Claude.** The routine handles every page and history file, host names included. Check that fits your data-handling commitments.
+- **Viewers see every fleet.** Anyone who can open a dashboard sees all the computers the API-only user can read.
+- **It has a size limit.** The scripts are tested with a simulated fleet of 10,000 computers. Past that, use a data pipeline instead.
+- **You maintain it.** The dashboards aren't part of Fleet. When the scripts change, you review the update and change the routine's hash yourself.
+
+## Not a product, a pattern
+
+That last point answers the question we hear most often: this isn't a new Fleet product or SKU. It's open scripts on top of Fleet Premium, and you can change them. They're plain Python and HTML with no dependencies, so you can ask Claude Code to add a chart or a whole dashboard, review the change, and ship it.
+
+Brock Walters, platform architect at Treeline, explained why that openness matters at Fleet's Virtual Summit:
+
+> "Fleet's code base is entirely open. You wouldn't be able to do that kind of exhaustive checking with any other solution like this that I know of."
+>
+> Brock Walters, Platform Architect, Treeline
+
+<!-- TODO: include only if Faire approves. -->
+Some teams are already taking the reports in their own direction. Faire told us they're "using them to collect data from our Canary devices and already have a proof of concept dashboard in Datadog."
+
+## What you need
+
+- Fleet Premium 4.85.0 or later, and 4.93.0 or later above 1,000 computers.
+- A Claude account that can use Claude Code routines, cloud environments, and artifacts, plus Claude Code on your computer for the one-time setup.
+- fleetd 1.59.0 or later for AI governance, and 1.64.0 or later for agent usage.
+
+Add the reports, create the API-only user and the cloud environment, then create the routine. The reports need a few hours to collect data before the first run, and the trend charts fill in from there.
+
+## Twelve days, one pattern
+
+Every dashboard in this series answered a question IT leaders get asked about their computers, using data Fleet already had. The pattern is the real gift: your data, a little code, and a routine that keeps it current. Start with the guide, and catch up on any day you missed in the [series hub](/articles/dex-overview-one-page-for-every-computer).
+
+## See it live
+
+- **Build your own:** [Build DEX dashboards with Fleet and Claude](/guides/build-dex-dashboards-with-fleet-and-claude) walks through every step.
+- **Read the code:** the reports and scripts are in [`docs/solutions/dex-dashboards`](https://github.com/fleetdm/fleet/tree/main/docs/solutions/dex-dashboards) in Fleet's repository.
+- **Get a demo:** [Talk to us](/contact) about what Fleet can show you about your own computers.
+
+---
+*This is the last day of [12 days of DEX](/articles/dex-overview-one-page-for-every-computer). Thanks for following along. #12DaysOfDEX*
+
+<meta name="articleTitle" value="How we built nine DEX dashboards without a server, a database, or a BI tool">
+<meta name="authorFullName" value="Allen Houchins">
+<meta name="authorGitHubUsername" value="allenhouchins">
+<meta name="publishedOn" value="2026-12-22">
+<meta name="category" value="articles">
+<meta name="description" value="Day 12 of 12 days of DEX: how a Claude Code routine, 15 Fleet reports, and a read-only API token build nine DEX dashboards, and how to build your own.">
