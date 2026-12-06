@@ -1937,7 +1937,7 @@ Unlike other options, omitting `smtp_settings` or leaving it blank won't reset t
 
 ## Tips
 
-When renaming a fleet, first update the name in the UI, then update your YAML. If you only update the YAML, the fleet will be deleted and its hosts will lose their settings because they become "Unassigned".
+To rename a fleet, change `name` in its YAML file and keep the filename the same. Fleet matches a fleet to its YAML file by filename, so the fleet keeps its hosts and settings. If you change the filename and `name` in the same run, the fleet will be deleted and its hosts will lose their settings because they become "Unassigned". To change both, do it in two separate runs.
 
 Any settings not defined in your YAML files will be reset to the default values or deleted (e.g. software packages).
 
