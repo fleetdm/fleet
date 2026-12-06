@@ -70,7 +70,7 @@ The package file (one per app, in the platform's `software/` folder) is a list, 
     path: ../../all/icons/example.png        # square PNG, 120 to 1024 px
 ```
 
-The fleet file entry carries the targeting: `path`, `self_service`, `setup_experience` (and `setup_experience_platform` for `.sh`, `.py`, `.ipa`), `categories`, `labels_*`, `display_name`.
+The fleet file entry sets `path`, `setup_experience` (and `setup_experience_platform` for `.sh`, `.py`, `.ipa`), and `display_name`. `self_service`, `categories`, and `labels_*` can go on each package in the package file (per version) or on the fleet file entry, but not both. When the package file holds more than one package, labels go only in the package file and `setup_experience` only on the fleet file entry.
 
 - `url` must be a direct, stable download; Fleet downloads it on each GitOps run (ETag-conditional unless `always_download: true`) and uploads it to its own storage. Verify the URL resolves to the expected file type and architecture before committing; a URL you only inferred isn't verified. Secrets or per-environment hosts go in a `$VARIABLE`, as the repo already does for other URLs.
 - `hash_sha256` (64 lowercase hex chars) refers to a package already in Fleet; with `url` it skips the download when the hash matches. Get it from the software's page in the Fleet UI.
