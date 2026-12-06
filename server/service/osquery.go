@@ -15,8 +15,8 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"path"
 	"regexp"
-	"sort"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -2470,22 +2470,17 @@ func updateFleetdVersion(hostPlatform string, results fleet.OsqueryDistributedQu
 	}
 }
 
-// pythonPackageFilter filters out duplicate python_packages that are installed under deb_packages on Ubuntu and Debian.
-// python_packages not matching a Debian package names are updated to "python3-packagename" to match OVAL definitions.
+// pythonPackageFilter removes Python distributions already represented by a native package
+// and prefixes the remaining Python names for OVAL matching.
 func pythonPackageFilter(platform string, results fleet.OsqueryDistributedQueryResults, statuses map[string]fleet.OsqueryStatus) {
-	const pythonPrefix = "python3-"
-	const pythonSource = "python_packages"
-	const debSource = "deb_packages"
-	const rpmSource = "rpm_packages"
 	const linuxSoftware = hostDetailQueryPrefix + "software_linux"
+	const debOwners = hostDetailQueryPrefix + "software_deb_python_metadata"
+	metadata := results[debOwners]
+	delete(results, debOwners) // Ownership is auxiliary data, never software to ingest.
 
-	// Return early if platform is not Ubuntu, Debian, or RHEL (Inc. Fedora)
-	// We may need to add more platforms in the future
 	if platform != "ubuntu" && platform != "debian" && platform != "rhel" {
 		return
 	}
-
-	// Check the 'software_linux' result and status
 	sw, ok := results[linuxSoftware]
 	if !ok {
 		return
@@ -2494,68 +2489,42 @@ func pythonPackageFilter(platform string, results fleet.OsqueryDistributedQueryR
 		return
 	}
 
-	// Extract the Python and Debian packages from the software list for filtering
-	// pre-allocating space for 40 packages based on number of package found in
-	// a fresh ubuntu 24.04 install.
-	// A python package name may appear multiple times (e.g. from multiple user directories),
-	// so we track all indexes for each name.
-	pythonPackages := make(map[string][]int, 40)
-	debPackages := make(map[string]struct{}, 40)
-	rpmPackages := make(map[string]struct{}, 60)
+	ownerStatus, ran := statuses[debOwners]
+	useDebOwners := platform != "rhel" && ran && ownerStatus == fleet.StatusOK
+	owners := make(map[string]string, len(metadata))
+	if useDebOwners {
+		for _, row := range metadata {
+			// python_packages.path is the directory containing METADATA or PKG-INFO.
+			owners[path.Dir(row["path"])] = row["package"]
+		}
+	}
 
-	// Track indexes of rows to remove
-	indexesToRemove := []int{}
-
-	for i, row := range sw {
+	installed := make(map[string]bool)
+	for _, row := range sw {
 		switch row["source"] {
-		case pythonSource:
-			loweredName := strings.ToLower(row["name"])
-			pythonPackages[loweredName] = append(pythonPackages[loweredName], i)
-			row["name"] = loweredName
-		case debSource:
-			// Only append python3 deb packages
-			if strings.HasPrefix(row["name"], pythonPrefix) {
-				debPackages[row["name"]] = struct{}{}
+		case "deb_packages":
+			if useDebOwners || strings.HasPrefix(row["name"], "python3-") {
+				installed[row["name"]] = true
 			}
-		case rpmSource:
-			if strings.HasPrefix(row["name"], pythonPrefix) {
-				rpmPackages[row["name"]] = struct{}{}
+		case "rpm_packages":
+			if !useDebOwners && strings.HasPrefix(row["name"], "python3-") {
+				installed[row["name"]] = true
 			}
 		}
 	}
 
-	// Return early if there are no Python packages to process
-	if len(pythonPackages) == 0 {
-		return
-	}
-
-	// Loop through pythonPackages map to identify any that should be removed
-	for name, indexes := range pythonPackages {
-		convertedName := pythonPrefix + name
-
-		// Filter out Python packages that are also Debian or RPM packages
-		if _, found := debPackages[convertedName]; found {
-			indexesToRemove = append(indexesToRemove, indexes...)
-		} else if _, found := rpmPackages[convertedName]; found {
-			indexesToRemove = append(indexesToRemove, indexes...)
-		} else {
-			// Update remaining Python package names to match OVAL definitions
-			for _, index := range indexes {
-				sw[index]["name"] = convertedName
-			}
+	results[linuxSoftware] = slices.DeleteFunc(sw, func(row map[string]string) bool {
+		if row["source"] != "python_packages" {
+			return false
 		}
-	}
-
-	// Sort indexes to remove in descending order
-	sort.Sort(sort.Reverse(sort.IntSlice(indexesToRemove)))
-
-	// Remove rows from sw in descending order of indexes
-	for _, index := range indexesToRemove {
-		sw = append(sw[:index], sw[index+1:]...)
-	}
-
-	// Store the updated software result back in the results map
-	results[linuxSoftware] = sw
+		row["name"] = "python3-" + strings.ToLower(row["name"])
+		if useDebOwners {
+			owner, ok := owners[strings.TrimRight(row["installed_path"], "/")]
+			return ok && installed[owner]
+		}
+		// Older osquery clients and RPM hosts use the original native package name match.
+		return installed[row["name"]]
+	})
 }
 
 // preProcessSoftwareExtraResults reports whether the extra query ran without error. A query

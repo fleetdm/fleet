@@ -1,0 +1,1 @@
+- Fixed duplicate software and vulnerability reports for Python packages on Ubuntu and Debian when the Python distribution name differs from the owning Debian package name. Fleet uses package file ownership when available and keeps separately installed copies in inventory.

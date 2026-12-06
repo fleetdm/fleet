@@ -1660,6 +1660,16 @@ var softwarePythonPackagesWithUsersDir = DetailQuery{
 ) AS version_parts WHERE major > 5 OR (major = 5 AND minor >= 16)`,
 }
 
+var softwareDebPythonMetadata = DetailQuery{
+	Description: "Identifies Debian packages that own Python distribution metadata so that Fleet can deduplicate its software inventory by installation path.",
+	Query: `
+		SELECT package, path FROM deb_package_files
+		WHERE path GLOB '*.dist-info/METADATA' OR path GLOB '*.egg-info/PKG-INFO'
+	`,
+	Platforms: []string{"ubuntu", "debian"},
+	Discovery: discoveryTable("deb_package_files"),
+}
+
 var softwareChrome = DetailQuery{
 	Query: `SELECT
   name AS name,
@@ -4515,6 +4525,7 @@ func GetDetailQueries(
 		generatedMap["software_linux"] = softwareLinux
 		generatedMap["software_windows"] = softwareWindows
 		generatedMap["software_chrome"] = softwareChrome
+		generatedMap["software_deb_python_metadata"] = softwareDebPythonMetadata
 		generatedMap["software_python_packages"] = softwarePythonPackages
 		generatedMap["software_python_packages_with_users_dir"] = softwarePythonPackagesWithUsersDir
 		generatedMap["software_vscode_extensions"] = softwareVSCodeExtensions
