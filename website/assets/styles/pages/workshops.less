@@ -886,6 +886,48 @@
       white-space: nowrap;
     }
   }
+  [purpose='quote-section'] {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: @section-gap-sm;
+    max-width: 720px;
+    margin-left: auto;
+    margin-right: auto;
+    text-align: center;
+    [purpose='quote-text'] {
+      font-size: 22px;
+      font-style: italic;
+    }
+    [purpose='quote-author-info'] {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: @inner-padding-xxs;
+    }
+    [purpose='name-and-title'] {
+      align-items: center;
+      display: flex;
+      flex-direction: column;
+      gap: @inner-padding-xxs;
+    }
+    [purpose='author-name'] {
+      font-size: 14px;
+      font-weight: @bold;
+      color: @core-fleet-black;
+    }
+    [purpose='author-title'] {
+      .body-m();
+    }
+    [purpose='quote-author-image'] {
+      img {
+        height: 48px;
+        width: 48px;
+        border-radius: 50%;
+        object-fit: cover;
+      }
+    }
+  }
 
   @keyframes workshops-step-in {
     from {

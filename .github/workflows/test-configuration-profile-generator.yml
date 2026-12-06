@@ -20,6 +20,7 @@ on:
       - "website/api/controllers/profile-generator/**"
       - "website/api/helpers/profile-generator/**"
       - "website/api/models/ProfileGeneratorRegistration.js"
+      - "website/config/profile-generator-limits.js"
       - "website/.mocharc.json"
 
 # This allows a subsequently queued workflow run to interrupt previous runs
@@ -32,8 +33,7 @@ defaults:
     # fail-fast using bash -eo pipefail. See https://docs.github.com/en/actions/using-workflows/workflow-syntax-for-github-actions#exit-codes-and-error-action-preference
     shell: bash
 
-permissions:
-  contents: read
+permissions: {}
 
 env:
   # Supply-chain guard: refuse npm packages younger than 12 hours. See .npmrc.
@@ -41,6 +41,8 @@ env:
 
 jobs:
   build:
+    permissions:
+      contents: read
     name: Test profile generator (${{ matrix.suite }} requests)
     runs-on: ubuntu-latest
 
@@ -55,7 +57,7 @@ jobs:
 
     steps:
       - name: Harden Runner
-        uses: step-security/harden-runner@9af89fc71515a100421586dfdb3dc9c984fbf411 # v2.19.4
+        uses: step-security/harden-runner@1d88384fd173af6ecb012dfd0264a306b711241a # v2.22.4
         with:
           egress-policy: audit
 

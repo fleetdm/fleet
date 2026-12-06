@@ -20,6 +20,8 @@ import {
   IHostSoftwareWithUiStatus,
   NO_VERSION_OR_HOST_DATA_SOURCES,
   SCRIPT_PACKAGE_SOURCES,
+  isAppleMdmOnlySoftware,
+  isAppleMdmOnlySoftwareSource,
 } from "interfaces/software";
 
 import {
@@ -85,7 +87,7 @@ export const getActionButtonState = ({
 }: IGetActionButtonStateProps): IActionButtonState => {
   // Determine platform and management method
   const platform = softwarePackage?.platform || "";
-  const isIpaOrAppStore = ["ipados", "ios"].includes(platform) || !!appStoreApp;
+  const isIpaOrAppStore = isAppleMdmOnlySoftware(platform) || !!appStoreApp;
 
   // Pending states take priority
   const isPending = ["pending_install", "pending_uninstall"].includes(
@@ -223,7 +225,7 @@ export const HostInstallerActionCell = ({
   const {
     id,
     status,
-    software_package,
+    package: pkg,
     app_store_app,
     ui_status,
     installed_versions,
@@ -287,16 +289,14 @@ export const HostInstallerActionCell = ({
     software.source
   );
   const uninstallScriptAvailable =
-    !sourceMayLackUninstallScript || !!software_package?.has_uninstall_script;
+    !sourceMayLackUninstallScript || !!pkg?.has_uninstall_script;
 
-  const isIpaPackage =
-    (software.source === "ios_apps" || software.source === "ipados_apps") &&
-    !!software_package;
+  const isIpaPackage = isAppleMdmOnlySoftwareSource(software.source) && !!pkg;
 
   const canUninstallSoftware =
     !app_store_app &&
     !isIpaPackage &&
-    !!software_package &&
+    !!pkg &&
     uninstallScriptAvailable &&
     // Show uninstall button even when the status is installed but the host's
     // inventory has no matching title ID with the installer.
@@ -323,7 +323,7 @@ export const HostInstallerActionCell = ({
     status,
     appStoreApp: app_store_app,
     hostMDMEnrolled,
-    softwarePackage: software_package,
+    softwarePackage: pkg,
     isMyDevicePage,
     installedVersionsDetected,
   });

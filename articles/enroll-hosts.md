@@ -25,7 +25,7 @@ To manually enroll macOS, Windows, or Linux hosts, generate Fleet's agent (fleet
 4. Install fleetd on your host(s) to enroll it to Fleet.
    > On macOS, if a host is enrolled through ADE, or manually enrolled by installing an MDM enrollment profile, the fleetd agent is automatically deployed via an MDM command.
 
-If you're trying to enroll a NixOS Linux host, follow [these instructions](#enroll-nixos-hosts) instead. 
+If you're trying to enroll a NixOS Linux host, follow [these instructions](#enroll-nixos-hosts) instead. For Fedora Atomic desktops, Fedora CoreOS, Bazzite, Bluefin, Aurora, and other rpm-ostree hosts, follow [these instructions](#enroll-rpm-ostree-hosts).
 
 #### Mobile devices
 
@@ -167,23 +167,20 @@ In the Google Admin console:
 
 ## Unenroll
 
-Unenroll a host when Fleet should stop managing it, for example when you repurpose the device or give it to an employee through a buyback program.
+Unenroll a host when Fleet should stop managing it, for example when you give it to an employee through a buyback program.
 
-1. Determine if your host has MDM features turned on by looking at the **MDM status** on the host's **Host details** page. 
+To unenroll a company-owned host, wipe it to remove all company data and disconnect it from Fleet:
 
-2. If MDM is turned on, turn it off:
-  - Windows: Skip to step 3 (Uninstall Fleet's agent).
-  - macOS: On the **Host details** page, select **Actions > Turn off MDM**.
-  - iOS/iPadOS and personal (BYOD) Android: On the **Host details** page, select **Actions > Unenroll**.
-  - Company-owned Android: On the **Host details** page, select **Actions > Wipe**.
+1. If the host automatically enrolls, remove it from Apple Business (AB) or Windows Autopilot:
+  - For AB hosts, [release](https://fleetdm.com/guides/apple-mdm-setup#release-a-host-from-apple-business) or reassign the device in AB.
+  - For Autopilot hosts, de-register the device from Windows Autopilot.
+2. On the **Host details** page, select **Actions > Wipe**.
 
-3. For macOS, Windows, and Linux hosts, [uninstall Fleet's agent](https://fleetdm.com/guides/how-to-uninstall-fleetd). 
+To unenroll a personal (BYOD) iOS, iPadOS, or Android host, go to the **Host details** page and select **Actions > Unenroll** instead of wiping it.
 
-4. For Apple Business (AB) hosts, release or reassign the device in AB.
+To test MDM features on a macOS host, you can turn MDM off without unenrolling it. On the **Host details** page, select **Actions > Turn off MDM**. The host stays in Fleet.
 
-5. Select **Actions > Delete** to [delete the host](https://fleetdm.com/guides/enroll-hosts#delete-a-host) from Fleet.
-
-> Delete the host from Fleet before re-enrolling to clear labels, prevent pending actions, and avoid showing stale vitals. **Apple Business (AB) hosts and Android hosts are the exception**. Fleet automatically clears stale state on re-enrollment, so deletion isn't needed. See the [Apple MDM setup guide](https://fleetdm.com/guides/macos-mdm-setup#re-enrolling-ab-hosts) and the [Android MDM setup guide](https://fleetdm.com/guides/android-mdm-setup#re-enrolling-android-hosts) for details.
+> Delete the host from Fleet before re-enrolling to clear labels, prevent pending actions, and avoid showing stale vitals. **Apple Business (AB) hosts and Android hosts are the exception**. Fleet automatically clears stale state on re-enrollment, so deletion isn't needed. See the [Apple MDM setup guide](https://fleetdm.com/guides/macos-mdm-setup#re-enrolling-ab-hosts) and the [Android MDM setup guide](https://fleetdm.com/guides/android-mdm-setup#re-enrolling-android-hosts) for details. This functionality is coming soon for [Windows](https://github.com/fleetdm/fleet/issues/49581) and [Linux](https://github.com/fleetdm/fleet/issues/59923).
 
 ### Delete a host
 
@@ -224,6 +221,7 @@ If a host fails to enroll or re-enroll, check its activities for `host_enrollmen
 - `one_time_secret_spent`: the secret was already used. Resend the "Fleetd configuration" profile from the host's **Controls** tab to issue a new one, then restart fleetd.
 - `one_time_secret_identifier_mismatch`: the secret was presented by different hardware than it was issued for.
 - `shared_secret_for_mdm_managed_host`: a global or fleet-level enroll secret was used for a host that has MDM turned on or is assigned to Fleet in AB.
+- `uuid_of_another_mdm_host`: a host tried to enroll with the hardware UUID of a host that has MDM turned on. This happens when the same device enrolls again with a different osquery identifier, for example with `--host-identifier=instance`. Delete the existing host and the device re-enrolls.
 
 For a DEP host with a spent secret, wipe the host and re-run the DEP install.
 
@@ -233,6 +231,7 @@ For a DEP host with a spent secret, wipe the host and re-run the DEP install.
 - [One-time enroll secrets](#one-time-enroll-secrets)
 - [Switch a workstation's operating system](#switch-a-workstations-operating-system)
 - [Enroll NixOS hosts](#enroll-nixos-hosts)
+- [Enroll rpm-ostree hosts](#enroll-rpm-ostree-hosts)
 - [Supported osquery versions](#supported-osquery-versions)
 - [Best practice for dual-boot workstations or VMs with duplicate hardware identifiers](#best-practice-for-dual-boot-workstations-or-vms-with-duplicate-hardware-identifiers)
 - [Fleet agent (fleetd) components](#fleetd-components)
@@ -249,8 +248,6 @@ For a DEP host with a spent secret, wipe the host and re-run the DEP install.
 - [macOS Migration Assistant](#macos-migration-assistant)
 
 ### One-time enroll secrets
-
-> Applies only to Fleet Premium
 
 When the [`mdm.apple_one_time_enroll_secrets`](https://fleetdm.com/docs/configuration/fleet-server-configuration#mdm-apple-one-time-enroll-secrets) server configuration is enabled, Fleet delivers a one-time, device-scoped enroll secret to each Apple host with MDM turned on instead of a global or fleet-level enroll secret. The secret is embedded in the "Fleetd configuration" profile and is bound to the host's hardware UUID and serial number, so it can't be used to enroll any other device. Orbit and osquery can each use it once.
 
@@ -326,6 +323,77 @@ The following features aren't supported on NixOS hosts:
 Disk encryption key escrow for NixOS is coming soon. Learn more in the [story](https://github.com/fleetdm/fleet/issues/54422).
 
 Software inventory, scripts, reports, policies, and Fleet Desktop work the same as on other Linux hosts. Vulnerability detection uses NVD only, so a CVE that nixpkgs patched without changing the package version may still be reported.
+
+### Enroll rpm-ostree hosts
+
+Fedora Atomic desktops (Silverblue, Kinoite, and others), Fedora CoreOS, Bazzite, Bluefin, and Aurora use rpm-ostree. On these hosts, `/usr` is read-only, and `/opt` and `/usr/local` point into `/var`. The RPM that `fleetctl package` generates installs to `/opt`, so `rpm-ostree install` fails, and so does `dnf install` in a Containerfile. Native support is tracked in [#48694](https://github.com/fleetdm/fleet/issues/48694).
+
+To enroll these hosts today, repackage fleetd with the [repackage-fleetd-for-rpm-ostree.sh](https://github.com/fleetdm/fleet/blob/main/docs/solutions/linux/scripts/repackage-fleetd-for-rpm-ostree.sh) script. The new package ships fleetd in `/usr`, and systemd copies it to `/opt/orbit` when the host boots. After that, fleetd updates itself in `/opt/orbit`, the same as on other Linux hosts.
+
+Prerequisites:
+
+- [fleetctl](https://fleetdm.com/docs/using-fleet/fleetctl-cli).
+- [Docker](https://docs.docker.com/get-started/get-docker/) or, on a Mac with Apple silicon, Apple's [container](https://github.com/apple/container) tool. On Fedora or RHEL, you can run the script directly instead after you install `rpm-build` and `cpio`.
+
+To enroll an rpm-ostree host:
+
+1. Generate fleetd as an RPM. Copy the command from **Hosts > Add hosts > Linux** and change `--type=deb` to `--type=rpm`, or run the following. Replace the Fleet URL and enroll secret with yours.
+
+   ```sh
+   fleetctl package --type=rpm --enable-scripts --fleet-desktop --fleet-url=https://fleet.example.com --enroll-secret=YOUR_ENROLL_SECRET
+   ```
+
+   For ARM hosts, add `--arch=arm64`. If the fleet requires end user authentication and the host has no desktop session (for example, Fedora CoreOS), add `--bypass-end-user-auth`.
+
+2. Download the script to the same folder and make it executable (`chmod +x repackage-fleetd-for-rpm-ostree.sh`).
+
+3. Run the script in a Fedora container. Replace the file name with the RPM from step 1.
+
+   With Docker:
+
+   ```sh
+   docker run --rm -v "$PWD:/work" -w /work registry.fedoraproject.org/fedora:43 sh -c 'dnf -y -q install rpm-build cpio && ./repackage-fleetd-for-rpm-ostree.sh fleet-osquery-1.63.0.x86_64.rpm'
+   ```
+
+   With Apple's container tool, run `container system start` once, then:
+
+   ```sh
+   container run --rm -v "$PWD:/work" -w /work registry.fedoraproject.org/fedora:43 sh -c 'dnf -y -q install rpm-build cpio && ./repackage-fleetd-for-rpm-ostree.sh fleet-osquery-1.63.0.x86_64.rpm'
+   ```
+
+   The script writes a new RPM with `ostree` in its name, for example `fleet-osquery-1.63.0-1.ostree.x86_64.rpm`.
+
+4. Install the new RPM on the host, then reboot:
+
+   ```sh
+   sudo rpm-ostree install ./fleet-osquery-1.63.0-1.ostree.x86_64.rpm
+   sudo systemctl reboot
+   ```
+
+   To build fleetd into a custom image instead, add the following to your Containerfile. The image includes your enroll secret, so push it only to a private registry.
+
+   ```Dockerfile
+   COPY fleet-osquery-1.63.0-1.ostree.x86_64.rpm /tmp/
+   RUN rpm-ostree install -y /tmp/fleet-osquery-1.63.0-1.ostree.x86_64.rpm && rm /tmp/fleet-osquery-*.rpm && ostree container commit
+   ```
+
+5. On the host, add the `nobody` user to `/etc/passwd` so Fleet can collect RPM packages:
+
+   ```sh
+   grep -q '^nobody:' /etc/passwd || getent passwd nobody | sudo tee -a /etc/passwd
+   ```
+
+   rpm-ostree hosts keep this user in `/usr/lib/passwd`, and osquery only looks for it in `/etc/passwd`. Without this step, osquery's `rpm_packages` table returns no rows, and the host's **Software** tab is empty. Learn more in the [bug](https://github.com/fleetdm/fleet/issues/58969).
+
+The host appears in Fleet a minute after it boots.
+
+`systemctl is-enabled orbit` shows `disabled` on these hosts, but fleetd still starts at boot. That's because the package turns the service on with a symlink in `/usr`. To stop fleetd from running, run `sudo systemctl mask --now orbit`.
+
+To uninstall fleetd, run `sudo rpm-ostree uninstall fleet-osquery` and reboot. Then, remove the files fleetd leaves in `/var` and `/etc`:
+
+```sh
+sudo rm -rf /var/opt/orbit /var/log/orbit /var/log/osquery /var/usrlocal/bin/orbit /etc/default/orbit
+```
 
 ### Supported osquery versions
 

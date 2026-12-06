@@ -22,6 +22,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"maps"
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
@@ -38,6 +39,7 @@ import (
 	"github.com/fleetdm/fleet/v4/server/contexts/installersize"
 	"github.com/fleetdm/fleet/v4/server/datastore/mysql/mysqltest"
 	"github.com/fleetdm/fleet/v4/server/fleet"
+	platform_http "github.com/fleetdm/fleet/v4/server/platform/http"
 	"github.com/fleetdm/fleet/v4/server/test"
 	"github.com/google/uuid"
 	"github.com/jmoiron/sqlx"
@@ -355,7 +357,7 @@ func (s *integrationEnterpriseTestSuite) TestSoftwareInstallerUploadDownloadAndD
 
 		// patch the software installer to change the labels
 		body, headers := generateMultipartRequest(t, "", "", nil, s.token, map[string][]string{
-			"team_id":            {"0"},
+			"fleet_id":           {"0"},
 			"labels_exclude_any": {t.Name()},
 		})
 		s.DoRawWithHeaders("PATCH", fmt.Sprintf("/api/latest/fleet/software/titles/%d/package", titleID), body.Bytes(), http.StatusOK, headers)
@@ -375,7 +377,7 @@ func (s *integrationEnterpriseTestSuite) TestSoftwareInstallerUploadDownloadAndD
 
 		// patch the software installer again but this time change the pre install query and leave the labels as is
 		body, headers = generateMultipartRequest(t, "", "", nil, s.token, map[string][]string{
-			"team_id":           {"0"},
+			"fleet_id":          {"0"},
 			"pre_install_query": {"some other pre install query"},
 		})
 		s.DoRawWithHeaders("PATCH", fmt.Sprintf("/api/latest/fleet/software/titles/%d/package", titleID), body.Bytes(), http.StatusOK, headers)
@@ -387,7 +389,7 @@ func (s *integrationEnterpriseTestSuite) TestSoftwareInstallerUploadDownloadAndD
 		// update the label to be "include any". This should allow for the installation to happen.
 		var b3 bytes.Buffer
 		w3 := multipart.NewWriter(&b3)
-		require.NoError(t, w3.WriteField("team_id", "0"))
+		require.NoError(t, w3.WriteField("fleet_id", "0"))
 		require.NoError(t, w3.WriteField("pre_install_query", "some other pre install query"))
 		require.NoError(t, w3.WriteField("labels_include_any", lblA.Name))
 		w3.Close()
@@ -406,7 +408,7 @@ func (s *integrationEnterpriseTestSuite) TestSoftwareInstallerUploadDownloadAndD
 
 		// update the installer succeeds
 		body, headers = generateMultipartRequest(t, "software",
-			"", []byte{}, s.token, map[string][]string{"self_service": {"true"}, "team_id": {"0"}})
+			"", []byte{}, s.token, map[string][]string{"self_service": {"true"}, "fleet_id": {"0"}})
 		s.DoRawWithHeaders("PATCH", fmt.Sprintf("/api/latest/fleet/software/titles/%d/package", titleID), body.Bytes(), http.StatusOK, headers)
 
 		activityData = fmt.Sprintf(`{"software_title": "ruby", "software_package": "ruby.deb", "software_icon_url": null,
@@ -803,9 +805,9 @@ func (s *integrationEnterpriseTestSuite) TestSoftwareInstallerUploadDownloadAndD
 		respTitle := getSoftwareTitleResponse{}
 		s.DoJSON("GET", fmt.Sprintf("/api/latest/fleet/software/titles/%d", titleID), nil, http.StatusOK, &respTitle, "fleet_id",
 			fmt.Sprintf("%d", createTeamResp.Team.ID))
-		require.NotNil(t, respTitle.SoftwareTitle.SoftwarePackage)
-		assert.Equal(t, "another install script", respTitle.SoftwareTitle.SoftwarePackage.InstallScript)
-		assert.Equal(t, "exit 1", respTitle.SoftwareTitle.SoftwarePackage.UninstallScript)
+		require.NotEmpty(t, respTitle.SoftwareTitle.Packages)
+		assert.Equal(t, "another install script", respTitle.SoftwareTitle.Packages[0].InstallScript)
+		assert.Equal(t, "exit 1", respTitle.SoftwareTitle.Packages[0].UninstallScript)
 
 		// Run the migration
 		err = eeservice.UninstallSoftwareMigration(context.Background(), s.ds, s.softwareInstallStore, logger)
@@ -836,9 +838,9 @@ func (s *integrationEnterpriseTestSuite) TestSoftwareInstallerUploadDownloadAndD
 		respTitle = getSoftwareTitleResponse{}
 		s.DoJSON("GET", fmt.Sprintf("/api/latest/fleet/software/titles/%d", titleID), nil, http.StatusOK, &respTitle, "fleet_id",
 			fmt.Sprintf("%d", createTeamResp.Team.ID))
-		require.NotNil(t, respTitle.SoftwareTitle.SoftwarePackage)
-		assert.Equal(t, "another install script", respTitle.SoftwareTitle.SoftwarePackage.InstallScript)
-		assert.Equal(t, uninstallScript, respTitle.SoftwareTitle.SoftwarePackage.UninstallScript)
+		require.NotEmpty(t, respTitle.SoftwareTitle.Packages)
+		assert.Equal(t, "another install script", respTitle.SoftwareTitle.Packages[0].InstallScript)
+		assert.Equal(t, uninstallScript, respTitle.SoftwareTitle.Packages[0].UninstallScript)
 
 		// Running the migration again causes no issues.
 		err = eeservice.UninstallSoftwareMigration(context.Background(), s.ds, s.softwareInstallStore, logger)
@@ -909,7 +911,7 @@ func (s *integrationEnterpriseTestSuite) TestSoftwareInstallerUploadDownloadAndD
 
 		// patch the software installer to change the categories and self-service
 		body, headers := generateMultipartRequest(t, "", "", nil, s.token, map[string][]string{
-			"team_id":      {"0"},
+			"fleet_id":     {"0"},
 			"categories":   {"Browsers", "Productivity"},
 			"self_service": {"true"},
 		})
@@ -928,7 +930,7 @@ func (s *integrationEnterpriseTestSuite) TestSoftwareInstallerUploadDownloadAndD
 
 		// patch the software installer to change the categories and nothing else
 		body, headers = generateMultipartRequest(t, "", "", nil, s.token, map[string][]string{
-			"team_id":    {"0"},
+			"fleet_id":   {"0"},
 			"categories": {"Browsers"},
 		})
 		s.DoRawWithHeaders("PATCH", fmt.Sprintf("/api/latest/fleet/software/titles/%d/package", titleID), body.Bytes(), http.StatusOK, headers)
@@ -944,7 +946,7 @@ func (s *integrationEnterpriseTestSuite) TestSoftwareInstallerUploadDownloadAndD
 
 		// patch the software installer to change the self-service and nothing else
 		body, headers = generateMultipartRequest(t, "", "", nil, s.token, map[string][]string{
-			"team_id":      {"0"},
+			"fleet_id":     {"0"},
 			"self_service": {"false"},
 		})
 		s.DoRawWithHeaders("PATCH", fmt.Sprintf("/api/latest/fleet/software/titles/%d/package", titleID), body.Bytes(), http.StatusOK, headers)
@@ -1139,9 +1141,9 @@ func (s *integrationEnterpriseTestSuite) TestSoftwareInstallerHostRequests() {
 	respTitle := getSoftwareTitleResponse{}
 	s.DoJSON("GET", fmt.Sprintf("/api/latest/fleet/software/titles/%d", titleID), nil, http.StatusOK, &respTitle, "fleet_id",
 		fmt.Sprintf("%d", *teamID))
-	require.NotNil(t, respTitle.SoftwareTitle.SoftwarePackage)
-	assert.Equal(t, "another install script", respTitle.SoftwareTitle.SoftwarePackage.InstallScript)
-	assert.Equal(t, `another uninstall script with 'ruby'`, respTitle.SoftwareTitle.SoftwarePackage.UninstallScript)
+	require.NotEmpty(t, respTitle.SoftwareTitle.Packages)
+	assert.Equal(t, "another install script", respTitle.SoftwareTitle.Packages[0].InstallScript)
+	assert.Equal(t, `another uninstall script with 'ruby'`, respTitle.SoftwareTitle.Packages[0].UninstallScript)
 
 	// Upload another package for another platform
 	payloadDummy := &fleet.UploadSoftwareInstallerPayload{
@@ -1153,11 +1155,11 @@ func (s *integrationEnterpriseTestSuite) TestSoftwareInstallerHostRequests() {
 	pkgTitleID := getSoftwareTitleID(t, s.ds, payloadDummy.Title, "apps")
 	s.DoJSON("GET", fmt.Sprintf("/api/latest/fleet/software/titles/%d", pkgTitleID), nil, http.StatusOK, &respTitle, "fleet_id",
 		fmt.Sprintf("%d", *teamID))
-	require.NotNil(t, respTitle.SoftwareTitle.SoftwarePackage)
-	assert.NotEmpty(t, respTitle.SoftwareTitle.SoftwarePackage.InstallScript)
-	assert.NotEmpty(t, respTitle.SoftwareTitle.SoftwarePackage.UninstallScript)
-	assert.NotContains(t, respTitle.SoftwareTitle.SoftwarePackage.UninstallScript, "$PACKAGE_ID")
-	assert.Contains(t, respTitle.SoftwareTitle.SoftwarePackage.UninstallScript, "com.example.dummy")
+	require.NotEmpty(t, respTitle.SoftwareTitle.Packages)
+	assert.NotEmpty(t, respTitle.SoftwareTitle.Packages[0].InstallScript)
+	assert.NotEmpty(t, respTitle.SoftwareTitle.Packages[0].UninstallScript)
+	assert.NotContains(t, respTitle.SoftwareTitle.Packages[0].UninstallScript, "$PACKAGE_ID")
+	assert.Contains(t, respTitle.SoftwareTitle.Packages[0].UninstallScript, "com.example.dummy")
 
 	// install/uninstall request fails for the wrong platform
 	s.DoJSON("POST", fmt.Sprintf("/api/latest/fleet/hosts/%d/software/%d/install", h.ID, pkgTitleID), nil, http.StatusBadRequest, &resp)
@@ -1317,14 +1319,14 @@ func (s *integrationEnterpriseTestSuite) TestSoftwareInstallerHostRequests() {
 	// TODO: confirm expected behavior of the title response host counts (unspecified)
 	require.Zero(t, titleResp.SoftwareTitle.HostsCount)
 	require.Nil(t, titleResp.SoftwareTitle.CountsUpdatedAt)
-	require.NotNil(t, titleResp.SoftwareTitle.SoftwarePackage)
-	require.Equal(t, "ruby.deb", titleResp.SoftwareTitle.SoftwarePackage.Name)
-	require.NotNil(t, titleResp.SoftwareTitle.SoftwarePackage.Status)
+	require.NotEmpty(t, titleResp.SoftwareTitle.Packages)
+	require.Equal(t, "ruby.deb", titleResp.SoftwareTitle.Packages[0].Name)
+	require.NotNil(t, titleResp.SoftwareTitle.Packages[0].Status)
 	require.Equal(t, fleet.SoftwareInstallerStatusSummary{
 		Installed:      1,
 		PendingInstall: 2,
 		FailedInstall:  1,
-	}, *titleResp.SoftwareTitle.SoftwarePackage.Status)
+	}, *titleResp.SoftwareTitle.Packages[0].Status)
 
 	// status is reflected in list hosts responses and counts when filtering by software title and status
 	// create a label to test also the counts per label with the software install status filter
@@ -1518,14 +1520,14 @@ func (s *integrationEnterpriseTestSuite) TestSoftwareInstallerHostRequests() {
 	titleResp = getSoftwareTitleResponse{}
 	s.DoJSON("GET", fmt.Sprintf("/api/latest/fleet/software/titles/%d", titleID), nil, http.StatusOK, &titleResp, "fleet_id",
 		fmt.Sprint(*teamID))
-	require.NotNil(t, titleResp.SoftwareTitle.SoftwarePackage)
-	assert.Equal(t, "ruby.deb", titleResp.SoftwareTitle.SoftwarePackage.Name)
-	require.NotNil(t, titleResp.SoftwareTitle.SoftwarePackage.Status)
+	require.NotEmpty(t, titleResp.SoftwareTitle.Packages)
+	assert.Equal(t, "ruby.deb", titleResp.SoftwareTitle.Packages[0].Name)
+	require.NotNil(t, titleResp.SoftwareTitle.Packages[0].Status)
 	assert.Equal(t, fleet.SoftwareInstallerStatusSummary{
 		PendingInstall:   1,
 		FailedInstall:    1,
 		PendingUninstall: 1,
-	}, *titleResp.SoftwareTitle.SoftwarePackage.Status)
+	}, *titleResp.SoftwareTitle.Packages[0].Status)
 
 	// Another install/uninstall cannot be sent once an uninstall is pending
 	s.DoJSON("POST", fmt.Sprintf("/api/latest/fleet/hosts/%d/software/%d/install", h.ID, titleID), nil, http.StatusBadRequest, &resp)
@@ -2053,8 +2055,8 @@ func (s *integrationEnterpriseTestSuite) TestScriptOnlyPackageAdvancedOptions() 
 		var resp getSoftwareTitleResponse
 		s.DoJSON("GET", fmt.Sprintf("/api/latest/fleet/software/titles/%d", titleID), getSoftwareTitleRequest{}, http.StatusOK, &resp, "fleet_id", "0")
 		require.NotNil(t, resp.SoftwareTitle)
-		require.NotNil(t, resp.SoftwareTitle.SoftwarePackage)
-		return resp.SoftwareTitle.SoftwarePackage
+		require.NotEmpty(t, resp.SoftwareTitle.Packages)
+		return &resp.SoftwareTitle.Packages[0]
 	}
 
 	pkg := getPackage()
@@ -2067,7 +2069,7 @@ func (s *integrationEnterpriseTestSuite) TestScriptOnlyPackageAdvancedOptions() 
 	// PATCH new advanced-option values; they should persist. A PATCH to
 	// install_script is ignored for script-only packages (file-driven).
 	body, headers := generateMultipartRequest(t, "", "", nil, s.token, map[string][]string{
-		"team_id":             {"0"},
+		"fleet_id":            {"0"},
 		"pre_install_query":   {"SELECT 2 FROM osquery_info;"},
 		"post_install_script": {"#!/bin/sh\necho post-install-2\n"},
 		"uninstall_script":    {"#!/bin/sh\necho uninstall-2\n"},
@@ -2125,7 +2127,7 @@ func (s *integrationEnterpriseTestSuite) TestPKGNewSoftwareTitleFlow() {
 		"fleet_id", fmt.Sprintf("%d", team.ID),
 	)
 	require.Len(t, resp.SoftwareTitles, 1)
-	require.NotNil(t, resp.SoftwareTitles[0].SoftwarePackage)
+	require.NotEmpty(t, resp.SoftwareTitles[0].Packages)
 
 	software := []fleet.Software{
 		{Name: "foo", Version: "0.0.1", Source: "homebrew"},
@@ -2229,7 +2231,7 @@ func (s *integrationEnterpriseTestSuite) TestPKGNoVersion() {
 	)
 	require.Len(t, resp.SoftwareTitles, 1)
 	require.Equal(t, "NoVersion", resp.SoftwareTitles[0].Name)
-	require.Empty(t, resp.SoftwareTitles[0].SoftwarePackage.Version)
+	require.Empty(t, resp.SoftwareTitles[0].Packages[0].Version)
 }
 
 func (s *integrationEnterpriseTestSuite) TestPKGNoBundleIdentifier() {
@@ -2855,7 +2857,7 @@ func (s *integrationEnterpriseTestSuite) TestSoftwareMultiplePackagesPerTitle() 
 		require.NoError(t, err)
 		_, err = io.Copy(fw, fr)
 		require.NoError(t, err)
-		require.NoError(t, w.WriteField("team_id", fmt.Sprintf("%d", team.ID)))
+		require.NoError(t, w.WriteField("fleet_id", fmt.Sprintf("%d", team.ID)))
 		require.NoError(t, w.WriteField("fleet_id", fmt.Sprintf("%d", team.ID)))
 		for k, v := range extra {
 			require.NoError(t, w.WriteField(k, v))
@@ -2903,14 +2905,11 @@ func (s *integrationEnterpriseTestSuite) TestSoftwareMultiplePackagesPerTitle() 
 		return resp.SoftwareTitle
 	}
 
-	// --- Detail endpoint: full packages[] shape, software_package == first-added ---
+	// --- Detail endpoint: full packages[] shape, in first-added order ---
 	title := getTitle()
 	require.Len(t, title.Packages, 2)
-	require.NotNil(t, title.SoftwarePackage)
-	require.Equal(t, title.Packages[0].InstallerID, title.SoftwarePackage.InstallerID)
 	require.Equal(t, hashOf(contentA), title.Packages[0].StorageID)
 	require.Equal(t, hashOf(contentB), title.Packages[1].StorageID)
-	require.Equal(t, hashOf(contentA), title.SoftwarePackage.StorageID)
 	// per-package fields are independent
 	require.False(t, title.Packages[0].SelfService)
 	require.True(t, title.Packages[1].SelfService)
@@ -2928,13 +2927,14 @@ func (s *integrationEnterpriseTestSuite) TestSoftwareMultiplePackagesPerTitle() 
 	require.Len(t, listResp.SoftwareTitles, 1)
 	lt := listResp.SoftwareTitles[0]
 	require.Len(t, lt.Packages, 2)
-	require.NotNil(t, lt.SoftwarePackage)
-	require.Equal(t, "deploy.sh", lt.SoftwarePackage.Name)
+	require.Nil(t, lt.SoftwarePackage)
 	require.Equal(t, "deploy.sh", lt.Packages[0].Name)
 	require.NotNil(t, lt.Packages[0].SelfService)
 	require.False(t, *lt.Packages[0].SelfService)
 	require.NotNil(t, lt.Packages[1].SelfService)
 	require.True(t, *lt.Packages[1].SelfService)
+	require.Equal(t, hashOf(contentA), lt.Packages[0].HashSHA256)
+	require.Equal(t, hashOf(contentB), lt.Packages[1].HashSHA256)
 
 	// The list packages[] must omit the host-only last_install/last_uninstall fields.
 	listRes := s.Do("GET", "/api/latest/fleet/software/titles", nil, http.StatusOK,
@@ -3071,7 +3071,7 @@ func (s *integrationEnterpriseTestSuite) TestSoftwareMultiplePackagesPerTitle() 
 	// categories, not the union across sibling packages.
 	var noopBody bytes.Buffer
 	noopW := multipart.NewWriter(&noopBody)
-	require.NoError(t, noopW.WriteField("team_id", fmt.Sprintf("%d", team.ID)))
+	require.NoError(t, noopW.WriteField("fleet_id", fmt.Sprintf("%d", team.ID)))
 	require.NoError(t, noopW.WriteField("installer_id", fmt.Sprintf("%d", installerA)))
 	require.NoError(t, noopW.Close())
 	noopResp := s.DoRawWithHeaders("PATCH", fmt.Sprintf("/api/latest/fleet/software/titles/%d/package", titleID),
@@ -3089,6 +3089,112 @@ func (s *integrationEnterpriseTestSuite) TestSoftwareMultiplePackagesPerTitle() 
 	require.Equal(t, installerA, noopParsed.SoftwareInstaller.InstallerID)
 	require.ElementsMatch(t, catsA, noopParsed.SoftwareInstaller.Categories,
 		"noop PATCH echo must return the targeted installer's own categories, not the title-merged set")
+
+	// --- Per-item URLs: the package id is in the path ---
+	team2, err := s.ds.NewTeam(ctx, &fleet.Team{Name: t.Name() + "team2"})
+	require.NoError(t, err)
+	pkgURL := func(tID, pkgID uint) string {
+		return fmt.Sprintf("/api/latest/fleet/software/titles/%d/packages/%d", tID, pkgID)
+	}
+	patchPkg := func(url string, fleetID uint, fields map[string][]string, status int) getSoftwareInstallerResponse {
+		t.Helper()
+		form := map[string][]string{"fleet_id": {fmt.Sprint(fleetID)}}
+		maps.Copy(form, fields)
+		body, headers := generateMultipartRequest(t, "", "", nil, s.token, form)
+		res := s.DoRawWithHeaders("PATCH", url, body.Bytes(), status, headers)
+		defer res.Body.Close()
+		var resp getSoftwareInstallerResponse
+		if status == http.StatusOK {
+			require.NoError(t, json.NewDecoder(res.Body).Decode(&resp))
+		}
+		return resp
+	}
+
+	// PATCH A by URL; a stray installer_id naming B is ignored. B starts unselected so a write to B shows.
+	patchPkg(pkgURL(titleID, installerB), team.ID, map[string][]string{"self_service": {"false"}}, http.StatusOK)
+	urlPatch := patchPkg(pkgURL(titleID, installerA), team.ID,
+		map[string][]string{"self_service": {"true"}, "installer_id": {fmt.Sprint(installerB)}}, http.StatusOK)
+	require.NotNil(t, urlPatch.SoftwareInstaller)
+	require.Equal(t, installerA, urlPatch.SoftwareInstaller.InstallerID)
+	require.True(t, urlPatch.SoftwareInstaller.SelfService)
+	title = getTitle()
+	require.Len(t, title.Packages, 2)
+	require.True(t, title.Packages[0].SelfService)
+	require.False(t, title.Packages[1].SelfService)
+	// A malformed installer_id is ignored on the new URL and rejected on the old one.
+	patchPkg(pkgURL(titleID, installerA), team.ID, map[string][]string{"installer_id": {"bad"}}, http.StatusOK)
+	patchPkg(fmt.Sprintf("/api/latest/fleet/software/titles/%d/package", titleID), team.ID,
+		map[string][]string{"installer_id": {"bad"}}, http.StatusBadRequest)
+	// PATCH B by URL; A keeps its value.
+	patchPkg(pkgURL(titleID, installerB), team.ID, map[string][]string{"self_service": {"false"}}, http.StatusOK)
+	title = getTitle()
+	require.Len(t, title.Packages, 2)
+	require.True(t, title.Packages[0].SelfService)
+	require.False(t, title.Packages[1].SelfService)
+
+	// A second title on the same fleet, for wrong-title checks.
+	otherFile, err := fleet.NewTempFileReader(strings.NewReader("#!/bin/bash\necho 'other'\n"), func() string { return t.TempDir() })
+	require.NoError(t, err)
+	defer otherFile.Close()
+	s.uploadSoftwareInstaller(t, &fleet.UploadSoftwareInstallerPayload{
+		Filename: "other.sh", TeamID: &team.ID, InstallerFile: otherFile,
+	}, http.StatusOK, "")
+	var otherTitleID uint
+	mysqltest.ExecAdhocSQL(t, s.ds, func(q sqlx.ExtContext) error {
+		return sqlx.GetContext(ctx, q, &otherTitleID,
+			`SELECT title_id FROM software_installers WHERE global_or_team_id = ? AND filename = ?`, team.ID, "other.sh")
+	})
+	require.NotZero(t, otherTitleID)
+
+	// Wrong title, wrong fleet, unknown id, and a package id on the App Store URL all return 404.
+	for _, tc := range []struct {
+		name    string
+		url     string
+		fleetID uint
+	}{
+		{"wrong title", pkgURL(otherTitleID, installerA), team.ID},
+		{"wrong fleet", pkgURL(titleID, installerA), team2.ID},
+		{"unknown id", pkgURL(titleID, 999999), team.ID},
+		{"zero id on a single-package title", pkgURL(otherTitleID, 0), team.ID},
+		{"package id on app store url", fmt.Sprintf("/api/latest/fleet/software/titles/%d/app_store_apps/%d", titleID, installerA), team.ID},
+	} {
+		if strings.Contains(tc.url, "/app_store_apps/") {
+			s.Do("PATCH", tc.url, map[string]any{"fleet_id": tc.fleetID, "self_service": true}, http.StatusNotFound)
+		} else {
+			patchPkg(tc.url, tc.fleetID, map[string][]string{"self_service": {"true"}}, http.StatusNotFound)
+		}
+		s.Do("DELETE", tc.url, nil, http.StatusNotFound, "fleet_id", fmt.Sprint(tc.fleetID))
+	}
+
+	// A user without access to the fleet gets 403 before any id lookup.
+	team2Maintainer := &fleet.User{
+		Name:  t.Name() + "_team2_maintainer",
+		Email: t.Name() + "_team2_maintainer@example.com",
+		Teams: []fleet.UserTeam{{Team: *team2, Role: fleet.RoleMaintainer}},
+	}
+	require.NoError(t, team2Maintainer.SetPassword(test.GoodPassword, 10, 10))
+	_, err = s.ds.NewUser(ctx, team2Maintainer)
+	require.NoError(t, err)
+	defer func() { s.token = s.getTestAdminToken() }()
+	s.token = s.getTestToken(team2Maintainer.Email, test.GoodPassword)
+	for _, id := range []uint{installerA, 999999, 0} {
+		patchPkg(pkgURL(titleID, id), team.ID, map[string][]string{"self_service": {"true"}}, http.StatusForbidden)
+		s.Do("DELETE", pkgURL(titleID, id), nil, http.StatusForbidden, "fleet_id", fmt.Sprint(team.ID))
+	}
+	s.token = s.getTestAdminToken()
+
+	// DELETE a third package by URL; a stray installer_id naming A is ignored.
+	contentD := "#!/bin/bash\necho 'D'\n"
+	upload(contentD, false, http.StatusOK, "")
+	title = getTitle()
+	require.Len(t, title.Packages, 3)
+	installerD := title.Packages[2].InstallerID
+	s.Do("DELETE", pkgURL(titleID, installerD), nil, http.StatusNoContent,
+		"fleet_id", fmt.Sprint(team.ID), "installer_id", fmt.Sprint(installerA))
+	title = getTitle()
+	require.Len(t, title.Packages, 2)
+	require.Equal(t, installerA, title.Packages[0].InstallerID)
+	require.Equal(t, installerB, title.Packages[1].InstallerID)
 
 	// A title-level display name is shared across sibling packages; deleting one must not wipe it.
 	mysqltest.ExecAdhocSQL(t, s.ds, func(q sqlx.ExtContext) error {
@@ -3113,7 +3219,6 @@ func (s *integrationEnterpriseTestSuite) TestSoftwareMultiplePackagesPerTitle() 
 	title = getTitle()
 	require.Len(t, title.Packages, 1)
 	require.Equal(t, installerB, title.Packages[0].InstallerID)
-	require.Equal(t, installerB, title.SoftwarePackage.InstallerID)
 	require.Equal(t, "My Deploy Tool", displayName(), "deleting one of several packages must not wipe the shared display name")
 
 	// --- Delete all remaining (no installer_id) -> 204, no packages left ---
@@ -3333,7 +3438,7 @@ func (s *integrationEnterpriseTestSuite) TestNonPolicySoftwareInstallRetries() {
 	s.DoJSON("GET", "/api/latest/fleet/software/titles", listSoftwareTitlesRequest{},
 		http.StatusOK, &resp, "query", "DummyApp", "fleet_id", fmt.Sprintf("%d", team.ID))
 	require.Len(t, resp.SoftwareTitles, 1)
-	require.NotNil(t, resp.SoftwareTitles[0].SoftwarePackage)
+	require.NotEmpty(t, resp.SoftwareTitles[0].Packages)
 	softwareTitleID := resp.SoftwareTitles[0].ID
 
 	var installerID uint
@@ -3704,10 +3809,9 @@ func (s *integrationEnterpriseTestSuite) TestAutomaticPolicies() {
 	s.uploadSoftwareInstaller(t, pkgPayload, http.StatusOK, "")
 
 	// Check no policies were created.
-	ts := fleet.ListTeamPoliciesResponse{}
-	s.DoJSON("GET", fmt.Sprintf("/api/latest/fleet/fleets/%d/policies", team1.ID), nil, http.StatusOK, &ts)
+	ts := fleet.ListPoliciesResponse{}
+	s.DoJSON("GET", "/api/latest/fleet/policies", nil, http.StatusOK, &ts, "fleet_id", fmt.Sprint(team1.ID), "merge_inherited", "true")
 	require.Empty(t, ts.Policies)
-	require.Empty(t, ts.InheritedPolicies)
 
 	// Delete and try again with automatic policy turned on.
 	pkgTitleID := getSoftwareTitleID(t, s.ds, "DummyApp", "apps")
@@ -3727,22 +3831,24 @@ func (s *integrationEnterpriseTestSuite) TestAutomaticPolicies() {
 	respTitle := getSoftwareTitleResponse{}
 	s.DoJSON("GET", fmt.Sprintf("/api/latest/fleet/software/titles/%d?fleet_id=%d", pkgTitleID, team1.ID), listSoftwareTitlesRequest{}, http.StatusOK, &respTitle)
 	require.NotNil(t, respTitle.SoftwareTitle)
-	require.NotNil(t, respTitle.SoftwareTitle.SoftwarePackage)
-	require.Len(t, respTitle.SoftwareTitle.SoftwarePackage.AutomaticInstallPolicies, 1)
-	require.Equal(t, "[Install software] DummyApp (pkg)", respTitle.SoftwareTitle.SoftwarePackage.AutomaticInstallPolicies[0].Name)
+	require.NotEmpty(t, respTitle.SoftwareTitle.Packages)
+	require.Len(t, respTitle.SoftwareTitle.Packages[0].AutomaticInstallPolicies, 1)
+	require.Equal(t, "[Install software] DummyApp (pkg)", respTitle.SoftwareTitle.Packages[0].AutomaticInstallPolicies[0].Name)
 
 	// check that we created an activity for the policy creation
 	wantAct := fleet.ActivityTypeCreatedPolicy{
-		ID:   respTitle.SoftwareTitle.SoftwarePackage.AutomaticInstallPolicies[0].ID,
-		Name: respTitle.SoftwareTitle.SoftwarePackage.AutomaticInstallPolicies[0].Name,
+		ID:       respTitle.SoftwareTitle.Packages[0].AutomaticInstallPolicies[0].ID,
+		Name:     respTitle.SoftwareTitle.Packages[0].AutomaticInstallPolicies[0].Name,
+		TeamID:   new(int64(team1.ID)), //nolint:gosec // dismiss G115
+		TeamName: &team1.Name,
 	}
 	s.lastActivityMatches(wantAct.ActivityName(), string(jsonMustMarshal(t, wantAct)), 0)
 
 	// Check a policy was created on team1.
-	ts = fleet.ListTeamPoliciesResponse{}
-	s.DoJSON("GET", fmt.Sprintf("/api/latest/fleet/fleets/%d/policies", team1.ID), nil, http.StatusOK, &ts)
+	ts = fleet.ListPoliciesResponse{}
+	s.DoJSON("GET", "/api/latest/fleet/policies", nil, http.StatusOK, &ts, "fleet_id", fmt.Sprint(team1.ID), "merge_inherited", "true")
 	require.Len(t, ts.Policies, 1)
-	require.Empty(t, ts.InheritedPolicies)
+	require.NotNil(t, ts.Policies[0].TeamID)
 	require.Equal(t, "[Install software] DummyApp (pkg)", ts.Policies[0].Name)
 
 	// Upload dummy_installer.pkg to team2 with automatic policy.
@@ -3755,10 +3861,10 @@ func (s *integrationEnterpriseTestSuite) TestAutomaticPolicies() {
 	s.uploadSoftwareInstaller(t, pkgPayload, http.StatusOK, "")
 
 	// Check a policy was created on team2.
-	ts = fleet.ListTeamPoliciesResponse{}
-	s.DoJSON("GET", fmt.Sprintf("/api/latest/fleet/fleets/%d/policies", team2.ID), nil, http.StatusOK, &ts)
+	ts = fleet.ListPoliciesResponse{}
+	s.DoJSON("GET", "/api/latest/fleet/policies", nil, http.StatusOK, &ts, "fleet_id", fmt.Sprint(team2.ID), "merge_inherited", "true")
 	require.Len(t, ts.Policies, 1)
-	require.Empty(t, ts.InheritedPolicies)
+	require.NotNil(t, ts.Policies[0].TeamID)
 	require.Equal(t, "[Install software] DummyApp (pkg)", ts.Policies[0].Name)
 
 	// Upload ruby.deb to team1 with automatic policy.
@@ -3785,13 +3891,27 @@ func (s *integrationEnterpriseTestSuite) TestAutomaticPolicies() {
 	s.uploadSoftwareInstaller(t, fleetOsqueryPayload, http.StatusOK, "")
 
 	// Check policies were created on team1.
-	ts = fleet.ListTeamPoliciesResponse{}
-	s.DoJSON("GET", fmt.Sprintf("/api/latest/fleet/fleets/%d/policies", team1.ID), nil, http.StatusOK, &ts)
+	ts = fleet.ListPoliciesResponse{}
+	s.DoJSON("GET", "/api/latest/fleet/policies", nil, http.StatusOK, &ts, "fleet_id", fmt.Sprint(team1.ID), "merge_inherited", "true")
 	require.Len(t, ts.Policies, 4)
-	require.Empty(t, ts.InheritedPolicies)
+	for _, p := range ts.Policies {
+		require.NotNil(t, p.TeamID)
+	}
 	require.Equal(t, "[Install software] ruby (deb)", ts.Policies[1].Name)
 	require.Equal(t, "[Install software] ruby (rpm)", ts.Policies[2].Name)
 	require.Equal(t, "[Install software] Fleet osquery (msi)", ts.Policies[3].Name)
+
+	// Upload dummy_installer.pkg to "No fleet" with automatic policy.
+	s.uploadSoftwareInstaller(t, &fleet.UploadSoftwareInstallerPayload{
+		InstallScript:    "some pkg install script 4",
+		Filename:         "dummy_installer.pkg",
+		AutomaticInstall: true,
+	}, http.StatusOK, "")
+	ts = fleet.ListPoliciesResponse{}
+	s.DoJSON("GET", "/api/latest/fleet/policies", nil, http.StatusOK, &ts, "fleet_id", fmt.Sprint(fleet.PolicyNoTeamID))
+	require.Len(t, ts.Policies, 1)
+	s.lastActivityMatches(fleet.ActivityTypeCreatedPolicy{}.ActivityName(),
+		fmt.Sprintf(`{"fleet_id":0, "policy_id":%d, "policy_name":"[Install software] DummyApp (pkg)"}`, ts.Policies[0].ID), 0)
 }
 
 // test for #26668
@@ -3939,7 +4059,7 @@ func (s *integrationEnterpriseTestSuite) TestScriptPackageUploadValidation() {
 		var found bool
 		var titleID uint
 		for _, sw := range listResp.SoftwareTitles {
-			if sw.SoftwarePackage != nil && sw.SoftwarePackage.Name == "test-script.sh" {
+			if len(sw.Packages) > 0 && sw.Packages[0].Name == "test-script.sh" {
 				found = true
 				titleID = sw.ID
 				break
@@ -3950,8 +4070,8 @@ func (s *integrationEnterpriseTestSuite) TestScriptPackageUploadValidation() {
 		var titleResp getSoftwareTitleResponse
 		s.DoJSON("GET", fmt.Sprintf("/api/latest/fleet/software/titles/%d", titleID), nil, http.StatusOK, &titleResp, "fleet_id", "0")
 
-		require.NotNil(t, titleResp.SoftwareTitle.SoftwarePackage)
-		installer := titleResp.SoftwareTitle.SoftwarePackage
+		require.NotEmpty(t, titleResp.SoftwareTitle.Packages)
+		installer := &titleResp.SoftwareTitle.Packages[0]
 
 		require.Equal(t, string(shScriptContent), installer.InstallScript, ".sh script package should have install_script from file contents")
 		require.NotEqual(t, "echo 'install_script is ignored'", installer.InstallScript, "user-provided install_script should be overwritten")
@@ -3985,7 +4105,7 @@ func (s *integrationEnterpriseTestSuite) TestScriptPackageUploadValidation() {
 		var found bool
 		var titleID uint
 		for _, sw := range listResp.SoftwareTitles {
-			if sw.SoftwarePackage != nil && sw.SoftwarePackage.Name == "test-script.ps1" {
+			if len(sw.Packages) > 0 && sw.Packages[0].Name == "test-script.ps1" {
 				found = true
 				titleID = sw.ID
 				break
@@ -3996,8 +4116,8 @@ func (s *integrationEnterpriseTestSuite) TestScriptPackageUploadValidation() {
 		var titleResp getSoftwareTitleResponse
 		s.DoJSON("GET", fmt.Sprintf("/api/latest/fleet/software/titles/%d", titleID), nil, http.StatusOK, &titleResp, "fleet_id", "0")
 
-		require.NotNil(t, titleResp.SoftwareTitle.SoftwarePackage)
-		installer := titleResp.SoftwareTitle.SoftwarePackage
+		require.NotEmpty(t, titleResp.SoftwareTitle.Packages)
+		installer := &titleResp.SoftwareTitle.Packages[0]
 
 		require.Equal(t, string(ps1ScriptContent), installer.InstallScript, ".ps1 script package should have install_script from file contents")
 		require.NotEqual(t, "Write-Host 'install_script is ignored'", installer.InstallScript, "user-provided install_script should be overwritten")
@@ -4031,7 +4151,7 @@ func (s *integrationEnterpriseTestSuite) TestScriptPackageUploadValidation() {
 		var found bool
 		var titleID uint
 		for _, sw := range listResp.SoftwareTitles {
-			if sw.SoftwarePackage != nil && sw.SoftwarePackage.Name == "test-script.py" {
+			if len(sw.Packages) > 0 && sw.Packages[0].Name == "test-script.py" {
 				found = true
 				titleID = sw.ID
 				break
@@ -4042,8 +4162,8 @@ func (s *integrationEnterpriseTestSuite) TestScriptPackageUploadValidation() {
 		var titleResp getSoftwareTitleResponse
 		s.DoJSON("GET", fmt.Sprintf("/api/latest/fleet/software/titles/%d", titleID), nil, http.StatusOK, &titleResp, "fleet_id", "0")
 
-		require.NotNil(t, titleResp.SoftwareTitle.SoftwarePackage)
-		installer := titleResp.SoftwareTitle.SoftwarePackage
+		require.NotEmpty(t, titleResp.SoftwareTitle.Packages)
+		installer := &titleResp.SoftwareTitle.Packages[0]
 
 		require.Equal(t, "py_packages", titleResp.SoftwareTitle.Source, ".py script package should have py_packages source")
 		require.Equal(t, string(pyScriptContent), installer.InstallScript, ".py script package should have install_script from file contents")
@@ -4090,13 +4210,11 @@ func (s *integrationEnterpriseTestSuite) TestSoftwarePackagesForInHouseAppsAndHo
 			return sqlx.GetContext(ctx, q, &packageTitleID, `SELECT title_id FROM software_installers WHERE filename = ? AND global_or_team_id = ?`, "dummy_installer.pkg", fleetID)
 		})
 
-		// get the in-house app title, packages should list the .ipa with the same installer as software_package
+		// get the in-house app title, packages should list the .ipa
 		var titleResp getSoftwareTitleResponse
 		s.DoJSON("GET", fmt.Sprintf("/api/latest/fleet/software/titles/%d", inHouseTitleID), nil, http.StatusOK, &titleResp, "fleet_id", fmt.Sprint(fleetID))
 		require.Len(t, titleResp.SoftwareTitle.Packages, 1)
 		require.Equal(t, "ipa_test2.ipa", titleResp.SoftwareTitle.Packages[0].Name)
-		require.NotNil(t, titleResp.SoftwareTitle.SoftwarePackage)
-		require.Equal(t, titleResp.SoftwareTitle.SoftwarePackage.InstallerID, titleResp.SoftwareTitle.Packages[0].InstallerID)
 
 		// list hosts filtered by the in-house app title, the title's packages should list the .ipa
 		var listHostsResp listHostsResponse
@@ -4131,6 +4249,254 @@ func (s *integrationEnterpriseTestSuite) TestSoftwarePackagesForInHouseAppsAndHo
 		require.NotNil(t, deviceSoftwareResp.Software[0].Package)
 		require.Equal(t, "dummy_installer.pkg", deviceSoftwareResp.Software[0].Package.Name)
 		require.Equal(t, deviceSoftwareResp.Software[0].SoftwarePackage, deviceSoftwareResp.Software[0].Package)
+	}
+}
+
+func (s *integrationEnterpriseTestSuite) TestSoftwareTitlesOmitSoftwarePackage() {
+	t := s.T()
+	ctx := t.Context()
+
+	team, err := s.ds.NewTeam(ctx, &fleet.Team{Name: t.Name() + "team"})
+	require.NoError(t, err)
+
+	scriptPath := filepath.Join(t.TempDir(), "omit-script.sh")
+	err = os.WriteFile(scriptPath, []byte("#!/bin/bash\necho 'Installing...'\n"), 0o644)
+	require.NoError(t, err)
+
+	for _, fleetID := range []uint{0, team.ID} {
+		t.Logf("fleet %d", fleetID)
+
+		// upload a custom package, a script-only package and an in-house app
+		s.uploadSoftwareInstaller(t, &fleet.UploadSoftwareInstallerPayload{
+			TeamID:   &fleetID,
+			Filename: "dummy_installer.pkg",
+			Title:    "DummyApp",
+		}, http.StatusOK, "")
+		scriptFile, err := fleet.NewKeepFileReader(scriptPath)
+		require.NoError(t, err)
+		s.uploadSoftwareInstaller(t, &fleet.UploadSoftwareInstallerPayload{
+			TeamID:        &fleetID,
+			Filename:      "omit-script.sh",
+			InstallerFile: scriptFile,
+		}, http.StatusOK, "")
+		scriptFile.Close()
+		s.uploadSoftwareInstaller(t, &fleet.UploadSoftwareInstallerPayload{
+			TeamID:    &fleetID,
+			Filename:  "ipa_test2.ipa",
+			Version:   "1.0.0",
+			StorageID: uuid.New().String(),
+		}, http.StatusOK, "")
+
+		var packageTitleID uint
+		var scriptTitleID uint
+		var inHouseTitleID uint
+		mysqltest.ExecAdhocSQL(t, s.ds, func(q sqlx.ExtContext) error {
+			err := sqlx.GetContext(ctx, q, &packageTitleID, `SELECT title_id FROM software_installers WHERE filename = ? AND global_or_team_id = ?`, "dummy_installer.pkg", fleetID)
+			if err != nil {
+				return err
+			}
+			err = sqlx.GetContext(ctx, q, &scriptTitleID, `SELECT title_id FROM software_installers WHERE filename = ? AND global_or_team_id = ?`, "omit-script.sh", fleetID)
+			if err != nil {
+				return err
+			}
+			return sqlx.GetContext(ctx, q, &inHouseTitleID, `SELECT title_id FROM in_house_apps WHERE filename = ? AND global_or_team_id = ? AND platform = 'ios'`, "ipa_test2.ipa", fleetID)
+		})
+
+		for _, titleID := range []uint{packageTitleID, scriptTitleID, inHouseTitleID} {
+			// get the title, the response should have packages and no software_package
+			detailRes := s.Do("GET", fmt.Sprintf("/api/latest/fleet/software/titles/%d", titleID), nil, http.StatusOK, "fleet_id", fmt.Sprint(fleetID))
+			var detailBody struct {
+				SoftwareTitle map[string]json.RawMessage `json:"software_title"`
+			}
+			err = json.NewDecoder(detailRes.Body).Decode(&detailBody)
+			require.NoError(t, err)
+			detailRes.Body.Close()
+			require.Contains(t, detailBody.SoftwareTitle, "packages")
+			require.NotContains(t, detailBody.SoftwareTitle, "software_package")
+
+			// list hosts filtered by the title, the software_title object should have packages and no software_package
+			hostsRes := s.Do("GET", "/api/latest/fleet/hosts", nil, http.StatusOK, "fleet_id", fmt.Sprint(fleetID), "software_title_id", fmt.Sprint(titleID))
+			var hostsBody struct {
+				SoftwareTitle map[string]json.RawMessage `json:"software_title"`
+			}
+			err = json.NewDecoder(hostsRes.Body).Decode(&hostsBody)
+			require.NoError(t, err)
+			hostsRes.Body.Close()
+			require.Contains(t, hostsBody.SoftwareTitle, "packages")
+			require.NotContains(t, hostsBody.SoftwareTitle, "software_package")
+		}
+
+		// list the fleet's available software, every title should have packages and no software_package
+		listRes := s.Do("GET", "/api/latest/fleet/software/titles", nil, http.StatusOK, "fleet_id", fmt.Sprint(fleetID), "available_for_install", "true")
+		var listBody struct {
+			SoftwareTitles []map[string]json.RawMessage `json:"software_titles"`
+		}
+		err = json.NewDecoder(listRes.Body).Decode(&listBody)
+		require.NoError(t, err)
+		listRes.Body.Close()
+		require.Len(t, listBody.SoftwareTitles, 4)
+		for _, title := range listBody.SoftwareTitles {
+			require.Contains(t, title, "packages")
+			require.NotContains(t, title, "software_package")
+		}
+
+		// list the macOS setup experience software, the custom package should still have software_package
+		var setupResp getSetupExperienceSoftwareResponse
+		s.DoJSON("GET", "/api/latest/fleet/setup_experience/software", getSetupExperienceSoftwareRequest{}, http.StatusOK, &setupResp,
+			"platform", "macos", "fleet_id", fmt.Sprint(fleetID))
+		var setupPackageNames []string
+		for _, title := range setupResp.SoftwareTitles {
+			require.NotNil(t, title.SoftwarePackage)
+			setupPackageNames = append(setupPackageNames, title.SoftwarePackage.Name)
+		}
+		require.ElementsMatch(t, []string{"dummy_installer.pkg", "omit-script.sh"}, setupPackageNames)
+
+		// list the iOS setup experience software, the in-house app should still have software_package
+		setupResp = getSetupExperienceSoftwareResponse{}
+		s.DoJSON("GET", "/api/latest/fleet/setup_experience/software", getSetupExperienceSoftwareRequest{}, http.StatusOK, &setupResp,
+			"platform", "ios", "fleet_id", fmt.Sprint(fleetID))
+		require.Len(t, setupResp.SoftwareTitles, 1)
+		require.NotNil(t, setupResp.SoftwareTitles[0].SoftwarePackage)
+		require.Equal(t, "ipa_test2.ipa", setupResp.SoftwareTitles[0].SoftwarePackage.Name)
+
+		// create a policy with the custom package title, the policy should install the title's package
+		var titleResp getSoftwareTitleResponse
+		s.DoJSON("GET", fmt.Sprintf("/api/latest/fleet/software/titles/%d", packageTitleID), nil, http.StatusOK, &titleResp, "fleet_id", fmt.Sprint(fleetID))
+		require.Len(t, titleResp.SoftwareTitle.Packages, 1)
+		expectedInstallerID := titleResp.SoftwareTitle.Packages[0].InstallerID
+		var policyResp fleet.CreatePolicyResponse
+		s.DoJSON("POST", "/api/latest/fleet/policies", &fleet.CreatePolicyRequest{
+			TeamID:          &fleetID,
+			Name:            fmt.Sprintf("%s policy %d", t.Name(), fleetID),
+			Query:           "SELECT 1;",
+			Platform:        "darwin",
+			SoftwareTitleID: &packageTitleID,
+			AutomationType:  new(fleet.PolicyAutomationSoftware),
+		}, http.StatusOK, &policyResp)
+		require.NotNil(t, policyResp.Policy)
+		policy, err := s.ds.Policy(ctx, policyResp.Policy.ID)
+		require.NoError(t, err)
+		require.NotNil(t, policy.SoftwareInstallerID)
+		require.Equal(t, expectedInstallerID, *policy.SoftwareInstallerID)
+	}
+}
+
+func (s *integrationEnterpriseTestSuite) TestInHouseAppTvOS() {
+	t := s.T()
+	ctx := t.Context()
+
+	var createTeamResp teamResponse
+	s.DoJSON("POST", "/api/latest/fleet/fleets", &fleet.Team{Name: t.Name()}, http.StatusOK, &createTeamResp)
+	teamID := createTeamResp.Team.ID
+
+	type row struct {
+		TitleID  uint   `db:"title_id"`
+		Platform string `db:"platform"`
+		Source   string `db:"source"`
+	}
+	rows := func(filename string) []row {
+		var got []row
+		mysqltest.ExecAdhocSQL(t, s.ds, func(q sqlx.ExtContext) error {
+			return sqlx.SelectContext(ctx, q, &got, `
+				SELECT iha.title_id, iha.platform, st.source
+				FROM in_house_apps iha JOIN software_titles st ON st.id = iha.title_id
+				WHERE iha.global_or_team_id = ? AND iha.filename = ? ORDER BY iha.platform`, teamID, filename)
+		})
+		return got
+	}
+
+	const selfServiceMsg = "Self-service isn't available for tvOS. Apple TVs have no end user interface to install from."
+
+	// self-service is refused, and nothing is added
+	s.uploadSoftwareInstaller(t, &fleet.UploadSoftwareInstallerPayload{
+		TeamID: &teamID, Filename: "tvos_test.ipa", SelfService: true,
+	}, http.StatusUnprocessableEntity, selfServiceMsg)
+	require.Empty(t, rows("tvos_test.ipa"))
+
+	// a tvOS .ipa adds one tvOS title
+	s.uploadSoftwareInstaller(t, &fleet.UploadSoftwareInstallerPayload{TeamID: &teamID, Filename: "tvos_test.ipa"}, http.StatusOK, "")
+	tvRows := rows("tvos_test.ipa")
+	require.Len(t, tvRows, 1)
+	require.Equal(t, "tvos", tvRows[0].Platform)
+	require.Equal(t, "tvos_apps", tvRows[0].Source)
+	titleID := tvRows[0].TitleID
+
+	var titleResp getSoftwareTitleResponse
+	s.DoJSON("GET", fmt.Sprintf("/api/latest/fleet/software/titles/%d", titleID), nil, http.StatusOK, &titleResp,
+		"fleet_id", fmt.Sprint(teamID))
+	require.Equal(t, "tvos_test", titleResp.SoftwareTitle.Name)
+	require.Equal(t, "tvos_apps", titleResp.SoftwareTitle.Source)
+	require.Len(t, titleResp.SoftwareTitle.Packages, 1)
+	require.Equal(t, "tvos", titleResp.SoftwareTitle.Packages[0].Platform)
+	require.False(t, titleResp.SoftwareTitle.Packages[0].SelfService)
+
+	// it can't be added twice
+	s.uploadSoftwareInstaller(t, &fleet.UploadSoftwareInstallerPayload{TeamID: &teamID, Filename: "tvos_test.ipa"}, http.StatusConflict, "already exists")
+
+	// self-service can't be turned on afterwards
+	body, headers := generateMultipartRequest(t, "", "", nil, s.token, map[string][]string{
+		"fleet_id":     {fmt.Sprint(teamID)},
+		"self_service": {"true"},
+	})
+	res := s.DoRawWithHeaders("PATCH", fmt.Sprintf("/api/latest/fleet/software/titles/%d/package", titleID), body.Bytes(),
+		http.StatusUnprocessableEntity, headers)
+	require.Contains(t, extractServerErrorText(res.Body), selfServiceMsg)
+
+	// an iOS .ipa can't replace it
+	iosIPA, err := os.ReadFile(filepath.Join("testdata", "software-installers", "ipa_test.ipa"))
+	require.NoError(t, err)
+	body, headers = generateMultipartRequest(t, "software", "ipa_test.ipa", iosIPA, s.token, map[string][]string{
+		"fleet_id": {fmt.Sprint(teamID)},
+	})
+	res = s.DoRawWithHeaders("PATCH", fmt.Sprintf("/api/latest/fleet/software/titles/%d/package", titleID), body.Bytes(),
+		http.StatusBadRequest, headers)
+	require.Contains(t, extractServerErrorText(res.Body), "The selected package is for a different platform.")
+
+	// an iOS .ipa still adds an iOS and an iPadOS title, and nothing for tvOS. It has the same bundle identifier
+	// as the tvOS one.
+	s.uploadSoftwareInstaller(t, &fleet.UploadSoftwareInstallerPayload{TeamID: &teamID, Filename: "ipa_test.ipa"}, http.StatusOK, "")
+	iosRows := rows("ipa_test.ipa")
+	require.Len(t, iosRows, 2)
+	require.Equal(t, []string{"ios", "ipados"}, []string{iosRows[0].Platform, iosRows[1].Platform})
+	require.Equal(t, []string{"ios_apps", "ipados_apps"}, []string{iosRows[0].Source, iosRows[1].Source})
+	require.Len(t, rows("tvos_test.ipa"), 1)
+
+	// the tvOS app is listed for tvOS in setup experience, the iOS one isn't
+	var setupResp getSetupExperienceSoftwareResponse
+	s.DoJSON("GET", "/api/latest/fleet/setup_experience/software", nil, http.StatusOK, &setupResp,
+		"fleet_id", fmt.Sprint(teamID), "platform", "tvos")
+	require.Len(t, setupResp.SoftwareTitles, 1)
+	require.Equal(t, titleID, setupResp.SoftwareTitles[0].ID)
+
+	// neither app can be installed on a host of the other's platform
+	newHost := func(platform string) *fleet.Host {
+		host, err := s.ds.NewHost(ctx, &fleet.Host{
+			DetailUpdatedAt: time.Now(),
+			LabelUpdatedAt:  time.Now(),
+			PolicyUpdatedAt: time.Now(),
+			SeenTime:        time.Now(),
+			UUID:            uuid.NewString(),
+			HardwareSerial:  uuid.NewString(),
+			Hostname:        t.Name() + platform,
+			Platform:        platform,
+			TeamID:          &teamID,
+		})
+		require.NoError(t, err)
+		return host
+	}
+	const wrongPlatformMsg = "Couldn't install. This software isn't available for this host's platform."
+	for _, c := range []struct {
+		hostPlatform string
+		titleID      uint
+	}{
+		{"tvos", iosRows[0].TitleID},
+		{"tvos", iosRows[1].TitleID},
+		{"ios", titleID},
+		{"ipados", titleID},
+	} {
+		host := newHost(c.hostPlatform)
+		res := s.Do("POST", fmt.Sprintf("/api/latest/fleet/hosts/%d/software/%d/install", host.ID, c.titleID), nil, http.StatusBadRequest)
+		require.Contains(t, extractServerErrorText(res.Body), wrongPlatformMsg)
 	}
 }
 
@@ -4185,7 +4551,7 @@ func (s *integrationEnterpriseTestSuite) TestInHouseAppCRUD() {
 
 		// patch the in house app to change labels, categories
 		body, headers := generateMultipartRequest(t, "", "", nil, s.token, map[string][]string{
-			"team_id":            {fmt.Sprintf("%d", createTeamResp.Team.ID)},
+			"fleet_id":           {fmt.Sprintf("%d", createTeamResp.Team.ID)},
 			"labels_exclude_any": {"iha_label"},
 			"categories":         {"Productivity", "Browsers"},
 		})
@@ -4203,7 +4569,7 @@ func (s *integrationEnterpriseTestSuite) TestInHouseAppCRUD() {
 
 		// patch only the categories (test fix for https://github.com/fleetdm/fleet/issues/36069)
 		body, headers = generateMultipartRequest(t, "", "", nil, s.token, map[string][]string{
-			"team_id":    {fmt.Sprintf("%d", createTeamResp.Team.ID)},
+			"fleet_id":   {fmt.Sprintf("%d", createTeamResp.Team.ID)},
 			"categories": {"Browsers"},
 		})
 		s.DoRawWithHeaders("PATCH", fmt.Sprintf("/api/latest/fleet/software/titles/%d/package", titleID), body.Bytes(), http.StatusOK, headers)
@@ -4218,7 +4584,7 @@ func (s *integrationEnterpriseTestSuite) TestInHouseAppCRUD() {
 
 		// patch only the self-service
 		body, headers = generateMultipartRequest(t, "", "", nil, s.token, map[string][]string{
-			"team_id":      {fmt.Sprintf("%d", createTeamResp.Team.ID)},
+			"fleet_id":     {fmt.Sprintf("%d", createTeamResp.Team.ID)},
 			"self_service": {"false"},
 		})
 		s.DoRawWithHeaders("PATCH", fmt.Sprintf("/api/latest/fleet/software/titles/%d/package", titleID), body.Bytes(), http.StatusOK, headers)
@@ -4241,6 +4607,54 @@ func (s *integrationEnterpriseTestSuite) TestInHouseAppCRUD() {
 
 		// download the installer, not found anymore
 		s.Do("GET", fmt.Sprintf("/api/latest/fleet/software/titles/%d/package?alt=media", titleID), nil, http.StatusNotFound, "fleet_id", fmt.Sprintf("%d", *payload.TeamID))
+	})
+
+	t.Run("per-item URLs use the in-house app id", func(t *testing.T) {
+		var teamResp teamResponse
+		s.DoJSON("POST", "/api/latest/fleet/fleets", &fleet.Team{Name: t.Name()}, http.StatusOK, &teamResp)
+		teamID := teamResp.Team.ID
+
+		payload := &fleet.UploadSoftwareInstallerPayload{
+			TeamID:      &teamID,
+			Filename:    "ipa_test2.ipa",
+			Version:     "1.0.0",
+			StorageID:   uuid.New().String(),
+			SelfService: true,
+		}
+		s.uploadSoftwareInstaller(t, payload, http.StatusOK, "")
+
+		var titleID, installerID uint
+		mysqltest.ExecAdhocSQL(t, s.ds, func(q sqlx.ExtContext) error {
+			require.NoError(t, sqlx.GetContext(ctx, q, &titleID, `SELECT title_id FROM in_house_apps WHERE platform = 'ios' AND team_id = ?`, teamID))
+			require.NoError(t, sqlx.GetContext(ctx, q, &installerID, `SELECT id FROM in_house_apps WHERE platform = 'ios' AND team_id = ?`, teamID))
+			return nil
+		})
+		pkgURL := func(id uint) string {
+			return fmt.Sprintf("/api/latest/fleet/software/titles/%d/packages/%d", titleID, id)
+		}
+		patch := func(id uint, status int) {
+			body, headers := generateMultipartRequest(t, "", "", nil, s.token, map[string][]string{
+				"fleet_id":     {fmt.Sprint(teamID)},
+				"self_service": {"false"},
+			})
+			s.DoRawWithHeaders("PATCH", pkgURL(id), body.Bytes(), status, headers)
+		}
+
+		// a wrong id doesn't edit the in-house app
+		patch(installerID+999999, http.StatusNotFound)
+		meta, err := s.ds.GetInHouseAppMetadataByTeamAndTitleID(ctx, &teamID, titleID)
+		require.NoError(t, err)
+		require.True(t, meta.SelfService)
+
+		patch(installerID, http.StatusOK)
+		meta, err = s.ds.GetInHouseAppMetadataByTeamAndTitleID(ctx, &teamID, titleID)
+		require.NoError(t, err)
+		require.False(t, meta.SelfService)
+
+		s.Do("DELETE", pkgURL(installerID+999999), nil, http.StatusNotFound, "fleet_id", fmt.Sprint(teamID))
+		s.Do("DELETE", pkgURL(installerID), nil, http.StatusNoContent, "fleet_id", fmt.Sprint(teamID))
+		_, err = s.ds.GetInHouseAppMetadataByTeamAndTitleID(ctx, &teamID, titleID)
+		require.True(t, fleet.IsNotFound(err))
 	})
 
 	t.Run("managed app configuration", func(t *testing.T) {
@@ -4274,7 +4688,7 @@ func (s *integrationEnterpriseTestSuite) TestInHouseAppCRUD() {
 
 		// Update with a new configuration.
 		body, headers := generateMultipartRequest(t, "", "", nil, s.token, map[string][]string{
-			"team_id":       {fmt.Sprintf("%d", teamResp.Team.ID)},
+			"fleet_id":      {fmt.Sprintf("%d", teamResp.Team.ID)},
 			"configuration": {validPlist2},
 		})
 		s.DoRawWithHeaders("PATCH", fmt.Sprintf("/api/latest/fleet/software/titles/%d/package", titleID), body.Bytes(), http.StatusOK, headers)
@@ -4288,14 +4702,14 @@ func (s *integrationEnterpriseTestSuite) TestInHouseAppCRUD() {
 		s.DoJSON("GET", fmt.Sprintf("/api/latest/fleet/software/titles/%d", titleID),
 			&getSoftwareTitleRequest{ID: titleID, TeamID: &teamResp.Team.ID},
 			http.StatusOK, &titleResp, "fleet_id", fmt.Sprint(teamResp.Team.ID))
-		require.NotNil(t, titleResp.SoftwareTitle.SoftwarePackage)
+		require.NotEmpty(t, titleResp.SoftwareTitle.Packages)
 		var gotPlist string
-		require.NoError(t, json.Unmarshal(titleResp.SoftwareTitle.SoftwarePackage.Configuration, &gotPlist))
+		require.NoError(t, json.Unmarshal(titleResp.SoftwareTitle.Packages[0].Configuration, &gotPlist))
 		require.Equal(t, validPlist2, gotPlist)
 
 		// Update with empty configuration → cleared.
 		body, headers = generateMultipartRequest(t, "", "", nil, s.token, map[string][]string{
-			"team_id":       {fmt.Sprintf("%d", teamResp.Team.ID)},
+			"fleet_id":      {fmt.Sprintf("%d", teamResp.Team.ID)},
 			"configuration": {""},
 		})
 		s.DoRawWithHeaders("PATCH", fmt.Sprintf("/api/latest/fleet/software/titles/%d/package", titleID), body.Bytes(), http.StatusOK, headers)
@@ -4305,14 +4719,14 @@ func (s *integrationEnterpriseTestSuite) TestInHouseAppCRUD() {
 
 		// Update with invalid plist → 422.
 		body, headers = generateMultipartRequest(t, "", "", nil, s.token, map[string][]string{
-			"team_id":       {fmt.Sprintf("%d", teamResp.Team.ID)},
+			"fleet_id":      {fmt.Sprintf("%d", teamResp.Team.ID)},
 			"configuration": {"not actually a plist"},
 		})
 		s.DoRawWithHeaders("PATCH", fmt.Sprintf("/api/latest/fleet/software/titles/%d/package", titleID), body.Bytes(), http.StatusUnprocessableEntity, headers)
 
 		// Update with disallowed Fleet variable → 422.
 		body, headers = generateMultipartRequest(t, "", "", nil, s.token, map[string][]string{
-			"team_id":       {fmt.Sprintf("%d", teamResp.Team.ID)},
+			"fleet_id":      {fmt.Sprintf("%d", teamResp.Team.ID)},
 			"configuration": {`<dict><key>K</key><string>$FLEET_VAR_NDES_SCEP_CHALLENGE</string></dict>`},
 		})
 		s.DoRawWithHeaders("PATCH", fmt.Sprintf("/api/latest/fleet/software/titles/%d/package", titleID), body.Bytes(), http.StatusUnprocessableEntity, headers)
@@ -4412,6 +4826,75 @@ func (s *integrationEnterpriseTestSuite) TestSoftwareInstallerUploadPayloadTooLa
 		errMsg := extractServerErrorText(resp.Body)
 		require.Contains(t, errMsg, "The maximum file size is")
 	})
+}
+
+// TestSoftwarePackageUpdateByURLUploadSize sends replacement files through the per-item package URL: one larger than
+// the default API body limit but within the installer max succeeds, one over the max fails.
+func (s *integrationEnterpriseTestSuite) TestSoftwarePackageUpdateByURLUploadSize() {
+	t := s.T()
+	ctx := context.Background()
+
+	// Same body cap and installer size context that serve.go's upload middleware applies to the per-item URL.
+	maxSize := 2 * platform_http.MaxRequestBodySize
+	wrappedServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPatch && strings.Contains(r.URL.Path, "/packages/") {
+			r.Body = http.MaxBytesReader(w, r.Body, maxSize)
+			r = r.WithContext(installersize.NewContext(r.Context(), maxSize))
+		}
+		s.server.Config.Handler.ServeHTTP(w, r)
+	}))
+	defer wrappedServer.Close()
+
+	team, err := s.ds.NewTeam(ctx, &fleet.Team{Name: t.Name()})
+	require.NoError(t, err)
+	small, err := fleet.NewTempFileReader(strings.NewReader("#!/bin/bash\necho small\n"), func() string { return t.TempDir() })
+	require.NoError(t, err)
+	defer small.Close()
+	s.uploadSoftwareInstaller(t, &fleet.UploadSoftwareInstallerPayload{
+		Filename: "large-update.sh", TeamID: &team.ID, InstallerFile: small,
+	}, http.StatusOK, "")
+	var titleID, packageID uint
+	mysqltest.ExecAdhocSQL(t, s.ds, func(q sqlx.ExtContext) error {
+		return sqlx.GetContext(ctx, q, &titleID,
+			`SELECT title_id FROM software_installers WHERE global_or_team_id = ? AND filename = ?`, team.ID, "large-update.sh")
+	})
+	mysqltest.ExecAdhocSQL(t, s.ds, func(q sqlx.ExtContext) error {
+		return sqlx.GetContext(ctx, q, &packageID,
+			`SELECT id FROM software_installers WHERE global_or_team_id = ? AND filename = ?`, team.ID, "large-update.sh")
+	})
+
+	patchFile := func(content string) *http.Response {
+		body, headers := generateMultipartRequest(t, "software", "large-update.sh", []byte(content), s.token,
+			map[string][]string{"fleet_id": {fmt.Sprint(team.ID)}})
+		req, err := http.NewRequest("PATCH",
+			fmt.Sprintf("%s/api/latest/fleet/software/titles/%d/packages/%d", wrappedServer.URL, titleID, packageID), body)
+		require.NoError(t, err)
+		for k, v := range headers {
+			req.Header.Set(k, v)
+		}
+		res, err := http.DefaultClient.Do(req)
+		require.NoError(t, err)
+		return res
+	}
+
+	// 3-byte runes keep the script under its rune limit while the file passes the 1 MiB body limit.
+	large := "#!/bin/bash\n# " + strings.Repeat("€", 400_000) + "\n"
+	require.Greater(t, int64(len(large)), platform_http.MaxRequestBodySize)
+	require.Less(t, int64(len(large)), maxSize)
+	res := patchFile(large)
+	defer res.Body.Close()
+	require.Equal(t, http.StatusOK, res.StatusCode)
+	var updated getSoftwareInstallerResponse
+	require.NoError(t, json.NewDecoder(res.Body).Decode(&updated))
+	require.NotNil(t, updated.SoftwareInstaller)
+	require.Equal(t, packageID, updated.SoftwareInstaller.InstallerID)
+	sum := sha256.Sum256([]byte(large))
+	require.Equal(t, hex.EncodeToString(sum[:]), updated.SoftwareInstaller.StorageID)
+
+	res = patchFile(strings.Repeat("x", int(maxSize)+1))
+	defer res.Body.Close()
+	require.Equal(t, http.StatusBadRequest, res.StatusCode)
+	require.Contains(t, extractServerErrorText(res.Body), "The maximum file size is")
 }
 
 // TestSoftwareMultiplePackagesInstallPrecedence verifies install-time first-added precedence when a
@@ -4593,7 +5076,7 @@ func (s *integrationEnterpriseTestSuite) TestScriptPackageFleetVariables() {
 	s.DoJSON("GET", "/api/latest/fleet/software/titles", nil, http.StatusOK, &listResp, "fleet_id", "0", "available_for_install", "true")
 	var titleID uint
 	for _, sw := range listResp.SoftwareTitles {
-		if sw.SoftwarePackage != nil && sw.SoftwarePackage.Name == "vars-pkg.sh" {
+		if len(sw.Packages) > 0 && sw.Packages[0].Name == "vars-pkg.sh" {
 			titleID = sw.ID
 		}
 	}

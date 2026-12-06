@@ -4,7 +4,7 @@ import { useQuery } from "react-query";
 import CustomLink from "components/CustomLink";
 import TableDataError from "components/DataError";
 import PageDescription from "components/PageDescription";
-import Spinner from "components/Spinner";
+import PageLoadingSpinner from "components/PageLoadingSpinner";
 import TableContainer from "components/TableContainer";
 import TableCount from "components/TableContainer/TableCount";
 import { notify } from "components/ToastNotification";
@@ -344,7 +344,7 @@ const UsersPage = ({ location, router }: ITeamSubnavProps): JSX.Element => {
   );
 
   if (!isRouteOk) {
-    return <Spinner />;
+    return <PageLoadingSpinner />;
   }
 
   const userIds = teamUsers ? teamUsers.map((user) => user.id) : [];

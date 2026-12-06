@@ -4,7 +4,7 @@ module.exports = {
   friendlyName: 'Add lifecycle notes to Apple profile',
 
 
-  description: 'Write the delivery notes a generated Apple profile needs about OS versions: what it uses that Apple has deprecated or removed, and when a declaration needs a newer OS than the .mobileconfig that could do the same.',
+  description: 'Write the delivery notes a generated Apple profile needs about where it works: what it uses that Apple has deprecated or removed, what only works on supervised devices, and when a declaration needs a newer OS than the .mobileconfig that could do the same.',
 
 
   extendedDescription: `Worked out from Apple's lifecycle data rather than left to the model, which does not reliably know
@@ -51,6 +51,12 @@ which keys Apple has retired, and wrote nothing about a removed software update 
       description: 'For a .mobileconfig written from settings, the keys it sets on the root dict.',
     },
 
+    deliveryNotes: {
+      type: 'string',
+      defaultsTo: '',
+      description: 'The notes the profile already has.  What they already say about supervision is not said again.',
+    },
+
   },
 
 
@@ -64,7 +70,7 @@ which keys Apple has retired, and wrote nothing about a removed software update 
   },
 
 
-  fn: function ({profileType, profile, platformsNamed, mobileconfigAlternative, payloads, profileSettings}) {
+  fn: function ({profileType, profile, platformsNamed, mobileconfigAlternative, payloads, profileSettings, deliveryNotes}) {
 
     // Keys are known by their full paths for a declaration and for a .mobileconfig written from settings; only a
     // property list the model wrote itself has to be read for bare key names.
@@ -119,9 +125,11 @@ which keys Apple has retired, and wrote nothing about a removed software update 
       keyNamesByTypeName[declaration.Type] = keyPathsIn(declaration.Payload, []);
     }
 
-    // Everything deprecated or removed on a platform being reported on.  A key is only reported where its
-    // lifecycle differs from its payload type's, since a payload type that is removed takes its keys with it.
+    // Everything deprecated, removed, or only for supervised devices on a platform being reported on.  A key is
+    // only reported where that differs from its payload type, since a payload type that is removed takes its keys
+    // with it.
     let retirements = [];
+    let supervisedOnly = [];
     let minimumVersionByPlatform = {};
     for (let typeName of Object.keys(keyNamesByTypeName)) {
       let typeLifecycle = lifecycleOf(typeName);
@@ -132,6 +140,9 @@ which keys Apple has retired, and wrote nothing about a removed software update 
       for (let platformName of reportOn) {
         let versions = typeLifecycle.supportedOS[platformName];
         retirements.push({ name: typeName, platformName, deprecated: versions.deprecated, removed: versions.removed });
+        if(versions.supervised) {
+          supervisedOnly.push({ name: typeName, platformName });
+        }
         minimumVersionByPlatform[platformName] = latestVersion([minimumVersionByPlatform[platformName], versions.introduced]);
       }
       for (let keyName of keyNamesByTypeName[typeName]) {
@@ -150,6 +161,13 @@ which keys Apple has retired, and wrote nothing about a removed software update 
           }
           if(versions.introduced && versions.introduced !== 'n/a') {
             minimumVersionByPlatform[platformName] = latestVersion([minimumVersionByPlatform[platformName], versions.introduced]);
+            // Only what the key adds, and not again for the keys nested in one already named.
+            let isInsideOneAlreadyNamed = _.any(supervisedOnly, (supervised)=>{
+              return supervised.platformName === platformName && _.startsWith(keyName, `${supervised.name}.`);
+            });
+            if(versions.supervised && !typeVersions.supervised && !isInsideOneAlreadyNamed) {
+              supervisedOnly.push({ name: keyName, platformName });
+            }
           }
         }
       }
@@ -178,6 +196,30 @@ which keys Apple has retired, and wrote nothing about a removed software update 
     }
     for (let {names, where} of sentencesFor(_.filter(retirements, (retirement)=>{ return retirement.deprecated && !retirement.removed; }), (retirement)=>{ return retirement.deprecated; })) {
       notes.push(`Apple deprecated ${listed(names)} in ${where}; ${names.length === 1 ? 'it still works' : 'they still work'} for now.`);
+    }
+
+    // The model sees the same `supervised` marks and often says this itself, so what its notes already cover is left
+    // out.  A sentence about supervision that names none of these ("These restrictions only apply to supervised
+    // iPhones") covers them all; one that names some, e.g. "AirDrop" for allowAirDrop or "notification settings" for
+    // com.apple.notificationsettings, covers only those.
+    if(/\bsupervis/i.test(deliveryNotes)) {
+      let squashed = (text)=>{ return String(text).toLowerCase().replace(/[^a-z0-9]/g, ''); };
+      let isNamedInTheNotes = (name)=>{
+        let shortName = _.last(name.replace(/\.settings$/, '').split('.')).replace(/^(allow|force)(?=[A-Z])/, '');
+        return _.contains(squashed(deliveryNotes), squashed(shortName));
+      };
+      let namesInTheNotes = _.filter(_.uniq(_.pluck(supervisedOnly, 'name')), isNamedInTheNotes);
+      supervisedOnly = namesInTheNotes.length === 0 ? [] : _.reject(supervisedOnly, (supervised)=>{ return _.contains(namesInTheNotes, supervised.name); });
+    }
+
+    // One sentence per set of platforms, with the names that need supervision on the same ones run together.
+    let platformsByName = {};
+    for (let {name, platformName} of supervisedOnly) {
+      platformsByName[name] = _.uniq((platformsByName[name] || []).concat([platformName]));
+    }
+    let namesByPlatforms = _.groupBy(Object.keys(platformsByName), (name)=>{ return platformsByName[name].join(','); });
+    for (let names of _.values(namesByPlatforms)) {
+      notes.push(`${listed(names)} only ${names.length === 1 ? 'works' : 'work'} on supervised ${listed(platformsByName[names[0]])} devices.`);
     }
 
     // A declaration only gets a minimum OS when the .mobileconfig it was chosen over would have worked on

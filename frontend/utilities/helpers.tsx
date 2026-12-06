@@ -243,29 +243,18 @@ export const generateRole = (
   globalRole: UserRole | null
 ): UserRole => {
   if (globalRole === null) {
-    const listOfRoles = teams.map<UserRole | undefined>((team) => team.role);
-
     if (teams.length === 0) {
       // no global role and no teams
       return "Unassigned";
-    } else if (teams.length === 1) {
-      // no global role and only one team
-      return stringUtils.capitalizeRole(teams[0].role || "Unassigned");
-    } else if (listOfRoles.every((role): boolean => role === "maintainer")) {
-      // only team maintainers
-      return "Maintainer";
-    } else if (listOfRoles.every((role): boolean => role === "observer")) {
-      // only team observers
-      return "Observer";
-    } else if (listOfRoles.every((role): boolean => role === "observer_plus")) {
-      // only team observers plus
-      return "Observer+";
-    } else if (listOfRoles.every((role): boolean => role === "technician")) {
-      // only team technicians
-      return "Technician";
     }
 
-    return ROLE_VARIOUS; // no global role and multiple teams
+    const [{ role }] = teams;
+    if (teams.every((team) => team.role === role)) {
+      // same role on every fleet
+      return stringUtils.capitalizeRole(role || "Unassigned");
+    }
+
+    return ROLE_VARIOUS; // no global role and different roles across fleets
   }
 
   if (teams.length === 0) {
@@ -843,12 +832,12 @@ export const generateGenericLearnMoreErrMsg = (errMsg: string) => {
   return errMsg;
 };
 
-const FLEET_5_REMOVAL_MESSAGE = /^(.*? What to use instead: )(https:\/\/\S+)(.*)$/;
+const FLEET_5_REMOVAL_MESSAGE = /^(.*?) What to use instead: (https:\/\/\S+)(.*)$/;
 
 /**
  * Formats any Fleet 5 removal message from the API ("The ... is not available anymore. What to use
- * instead: <guide URL>") with the guide URL as a link. Returns null for any other message. Pass the
- * "default" link variant outside toasts.
+ * instead: <guide URL>") with a "Learn more" link to the guide at the end. Returns null for any other
+ * message. Pass the "default" link variant outside toasts.
  */
 export const formatFleet5RemovalMessage = (
   message: string,
@@ -862,8 +851,8 @@ export const formatFleet5RemovalMessage = (
   return (
     <>
       {before}
-      <CustomLink url={url} text={url} variant={linkVariant} newTab />
-      {after}
+      {after}{" "}
+      <CustomLink url={url} text="Learn more" variant={linkVariant} newTab />
     </>
   );
 };

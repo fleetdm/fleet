@@ -20,7 +20,6 @@ import (
 	"github.com/fleetdm/fleet/v4/pkg/optjson"
 	"github.com/fleetdm/fleet/v4/server/mdm"
 	"github.com/fleetdm/fleet/v4/server/mdm/apple/mobileconfig"
-	"github.com/fleetdm/fleet/v4/server/mdm/nanodep/godep"
 )
 
 const ADUEEnrollmentChallengeExpiration = 1 * time.Hour
@@ -149,58 +148,6 @@ func (m MDMAppleManualEnrollmentProfile) AuthzType() string {
 type MDMAppleDEPKeyPair struct {
 	PublicKey  []byte `json:"public_key"`
 	PrivateKey []byte `json:"private_key"`
-}
-
-// MDMAppleInstaller holds installer packages for Apple devices.
-type MDMAppleInstaller struct {
-	// ID is the unique identifier of the installer in Fleet.
-	ID uint `json:"id" db:"id"`
-	// Name is the name of the installer (usually the package file name).
-	Name string `json:"name" db:"name"`
-	// Size is the size of the installer package.
-	Size int64 `json:"size" db:"size"`
-	// Manifest is the manifest of the installer. Generated from the installer
-	// contents and ready to use in `InstallEnterpriseApplication` commands.
-	Manifest string `json:"manifest" db:"manifest"`
-	// Installer is the actual installer contents.
-	Installer []byte `json:"-" db:"installer"`
-	// URLToken is a random token used for authentication to protect access to installers.
-	// Applications deployede via InstallEnterpriseApplication must be publicly accessible,
-	// this hard to guess token provides some protection.
-	URLToken string `json:"url_token" db:"url_token"`
-	// URL is the full URL where the installer is served.
-	URL string `json:"url"`
-}
-
-// AuthzType implements authz.AuthzTyper.
-func (m MDMAppleInstaller) AuthzType() string {
-	return "mdm_apple_installer"
-}
-
-// MDMAppleDevice represents an MDM enrolled Apple device.
-type MDMAppleDevice struct {
-	// ID is the device hardware UUID.
-	ID string `json:"id" db:"id"`
-	// SerialNumber is the serial number of the Apple device.
-	SerialNumber string `json:"serial_number" db:"serial_number"`
-	// Enabled indicates whether the device is currently enrolled.
-	// It's set to false when a device unenrolls from Fleet.
-	Enabled bool `json:"enabled" db:"enabled"`
-}
-
-// AuthzType implements authz.AuthzTyper.
-func (m MDMAppleDevice) AuthzType() string {
-	return "mdm_apple_device"
-}
-
-// MDMAppleDEPDevice represents an Apple device in Apple Business (AB).
-type MDMAppleDEPDevice struct {
-	godep.Device
-}
-
-// AuthzType implements authz.AuthzTyper.
-func (m MDMAppleDEPDevice) AuthzType() string {
-	return "mdm_apple_dep_device"
 }
 
 // These following types are copied from nanomdm.
@@ -779,8 +726,8 @@ func (p MDMAppleSettingsPayload) AuthzType() string {
 type MDMAppleSetupPayload struct {
 	TeamID                                            *uint   `json:"fleet_id"`
 	EnableEndUserAuthentication                       *bool   `json:"enable_end_user_authentication"`
-	EnableReleaseDeviceManually                       *bool   `json:"enable_release_device_manually" renameto:"apple_enable_release_device_manually"`
-	ManualAgentInstall                                *bool   `json:"manual_agent_install" renameto:"macos_manual_agent_install"`
+	EnableReleaseDeviceManually                       *bool   `json:"apple_enable_release_device_manually" removedkey:"enable_release_device_manually"`
+	ManualAgentInstall                                *bool   `json:"macos_manual_agent_install" removedkey:"manual_agent_install"`
 	RequireAllSoftware                                *bool   `json:"macos_require_all_software" removedkey:"require_all_software_macos"`
 	RequireAllSoftwareWindows                         *bool   `json:"windows_require_all_software" removedkey:"require_all_software_windows"`
 	MacOSEnableBootstrapPackageDuringManualEnrollment *bool   `json:"macos_enable_bootstrap_package_during_manual_enrollment"`
@@ -851,8 +798,21 @@ type HostDEPAssignment struct {
 	AssignProfileResponse *DEPAssignProfileResponseStatus `db:"assign_profile_response" json:"assign_profile_response,omitempty"`
 	// ResponseUpdatedAt is the timestamp when AssignProfileResponse was last updated.
 	ResponseUpdatedAt *time.Time `db:"response_updated_at" json:"response_updated_at,omitempty"`
+	// ThrottledRetryAfter is when Apple allows a THROTTLED assignment to be retried, or nil if Apple
+	// didn't say, in which case Fleet retries after a fixed cooldown.
+	ThrottledRetryAfter *time.Time `db:"throttled_retry_after" json:"throttled_retry_after"`
 	// HardwareSerial is omitted from JSON to avoid overpopulating old responses.
 	HardwareSerial string `db:"hardware_serial" json:"-"`
+	// DeviceFamily is the device_family Apple Business reported for the device, nil if Fleet hasn't recorded it.
+	DeviceFamily *string `db:"device_family" json:"-"`
+}
+
+// DEPDeviceFamilyAppleTV is the device_family Apple Business reports for Apple TVs.
+const DEPDeviceFamilyAppleTV = "AppleTV"
+
+// IsAppleTV reports whether Apple Business reported the device as an Apple TV.
+func (h *HostDEPAssignment) IsAppleTV() bool {
+	return h != nil && h.DeviceFamily != nil && *h.DeviceFamily == DEPDeviceFamilyAppleTV
 }
 
 func (h *HostDEPAssignment) IsDEPAssignedToFleet() bool {
@@ -1116,19 +1076,25 @@ const (
 	MDMAppleDeclarationIdentifierMaxLen = 64
 )
 
+const (
+	MDMAppleDeclarationForbiddenTypeErrMsgSuffix = " is a forbidden declaration type."
+	MDMAppleDeclarationStatusSubscriptionErrMsg  = "Declaration profile can't include status subscription type. To get host's vitals, please use queries and policies."
+	MDMAppleDeclarationSoftwareManagementErrMsg  = "Declaration profile can't include software management types. To manage software, please use the Software tab."
+)
+
 func (r *MDMAppleRawDeclaration) ValidateUserProvided() error {
 	var err error
 
 	if _, forbidden := ForbiddenDeclTypes[r.Type]; forbidden {
-		return NewInvalidArgumentError(r.Type, r.Type+" is a forbidden declaration type.")
+		return NewInvalidArgumentError(r.Type, r.Type+MDMAppleDeclarationForbiddenTypeErrMsgSuffix)
 	}
 
 	if r.Type == "com.apple.configuration.management.status-subscriptions" {
-		return NewInvalidArgumentError(r.Type, "Declaration profile can't include status subscription type. To get host's vitals, please use queries and policies.")
+		return NewInvalidArgumentError(r.Type, MDMAppleDeclarationStatusSubscriptionErrMsg)
 	}
 
 	if r.Type == "com.apple.configuration.package" {
-		return NewInvalidArgumentError(r.Type, "Declaration profile can't include software management types. To manage software, please use the Software tab.")
+		return NewInvalidArgumentError(r.Type, MDMAppleDeclarationSoftwareManagementErrMsg)
 	}
 
 	if !strings.HasPrefix(r.Type, MDMAppleConfigurationTypePrefix) && !strings.HasPrefix(r.Type, MDMAppleManagementTypePrefix) {
@@ -1672,8 +1638,8 @@ func IsPrefixedIdentifier(modelIdentifier string, prefix string) (bool, string, 
 }
 
 // IsMacAppleSilicon determines whether the device is an Apple Silicon Mac. If the model identifier
-// starts with iPhone, iPod, or iPad, it returns false with no error; however, other non-Mac Apple
-// devices like AppleTV will return an error.
+// belongs to one of the non-Mac Apple platforms Fleet manages (iPhone, iPod, iPad, AppleTV), it
+// returns false with no error; unrecognized identifiers return an error.
 func IsMacAppleSilicon(modelIdentifier string) (bool, error) {
 	isMac, family, major, err := IsMacIdentifier(modelIdentifier)
 	if err != nil {
@@ -1732,6 +1698,19 @@ func IsA11ChipDevice(modelIdentifier string) (bool, error) {
 	}
 
 	return major >= threshold, nil
+}
+
+// appleTVAttestationMajorThreshold is the model identifier major version of the first Apple TV that supports hardware
+// attestation: AppleTV11,1 (Apple TV 4K, 2nd generation).
+const appleTVAttestationMajorThreshold = 11
+
+// IsAttestationCapableAppleTV reports whether the model identifier is an Apple TV that supports hardware attestation.
+func IsAttestationCapableAppleTV(modelIdentifier string) (bool, error) {
+	isAppleTV, _, major, err := IsPrefixedIdentifier(modelIdentifier, "AppleTV")
+	if err != nil {
+		return false, err
+	}
+	return isAppleTV && major >= appleTVAttestationMajorThreshold, nil
 }
 
 // MDMAppleAccountDrivenUserEnrollDeviceInfo is a more minimal version of DeviceInfo sent on Account
@@ -1905,7 +1884,10 @@ type HostRecoveryLockPasswordPayload struct {
 }
 
 type HostRecoveryLockPending struct {
-	HasCurrentPassword       bool             `db:"has_current_password"` // Whether or not encrypted_password contains a value
+	HasCurrentPassword bool `db:"has_current_password"` // Whether or not encrypted_password contains a value
+	// SetsNewPassword is true when the pending install delivers a new password outside a rotation: a first set,
+	// or a set after re-enrollment, which keeps the last known password as current.
+	SetsNewPassword          bool             `db:"sets_new_password"`
 	PendingSetCommandUUID    *string          `db:"pending_set_command_uuid"`
 	PendingVerifyCommandUUID *string          `db:"pending_verify_command_uuid"`
 	OperationType            MDMOperationType `db:"operation_type"`
@@ -1977,6 +1959,9 @@ type DDMAsset struct {
 	Checksum   []byte     `db:"token" json:"checksum"`
 	TeamID     *uint      `db:"team_id" json:"-"` // Retrieve team ID for logic, but do not return it in JSON.
 }
+
+// ErrDDMAssetNotFound marks a declaration that references an asset that hasn't been uploaded.
+var ErrDDMAssetNotFound = errors.New("declaration references an asset that doesn't exist")
 
 // DownloadableDDMAsset is a service struct that contains the DDMAsset for logic checks, and the raw JSON for serving back to the caller.
 type DownloadableDDMAsset struct {

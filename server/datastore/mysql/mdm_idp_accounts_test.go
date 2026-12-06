@@ -271,6 +271,38 @@ func testReconcileSupersedesManuallySetIdPMapping(t *testing.T, ds *Datastore) {
 		require.True(t, fleet.IsNotFound(err))
 	})
 
+	t.Run("device report committed after the reconcile's snapshot is superseded too", func(t *testing.T) {
+		host := newDarwinHost(t, "uuid-entra-join-race")
+		_, err := ds.CreateScimUser(ctx, &fleet.ScimUser{UserName: "entra.race@example.com"})
+		require.NoError(t, err)
+
+		tx, err := ds.writer(ctx).BeginTxx(ctx, nil)
+		require.NoError(t, err)
+		t.Cleanup(func() { _ = tx.Rollback() })
+		// fixes this transaction's snapshot before the device report below
+		var snapshotRows int
+		require.NoError(t, sqlx.GetContext(ctx, tx, &snapshotRows, `SELECT COUNT(*) FROM host_emails WHERE host_id = ?`, host.ID))
+		require.Zero(t, snapshotRows)
+
+		updated, err := ds.SetOrUpdateEntraJoinHostDeviceMapping(ctx, host.ID, "entra.race@example.com")
+		require.NoError(t, err)
+		require.True(t, updated)
+
+		_, err = associateHostMDMIdPAccountDB(ctx, tx, host.UUID, idpAccount.UUID)
+		require.NoError(t, err)
+		_, err = reconcileHostEmailsFromMdmIdpAccountsDB(ctx, tx, ds.logger, host.ID)
+		require.NoError(t, err)
+		require.NoError(t, tx.Commit())
+
+		mappings, err := ds.ListHostDeviceMapping(ctx, host.ID)
+		require.NoError(t, err)
+		require.Len(t, mappings, 1)
+		assert.Equal(t, "sso.user@example.com", mappings[0].Email)
+		assert.False(t, mappings[0].DeviceReported)
+		_, err = ds.ScimUserByHostID(ctx, host.ID)
+		require.True(t, fleet.IsNotFound(err))
+	})
+
 	t.Run("manual mapping survives reconcile without idp account", func(t *testing.T) {
 		host := newDarwinHost(t, "uuid-manual-no-idp")
 

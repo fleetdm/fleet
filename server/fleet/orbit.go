@@ -215,9 +215,13 @@ type DatastoreEnrollOrbitConfig struct {
 	RejectSharedSecretForAppleMDMHosts bool
 	// RejectSharedSecretForWindowsMDMHosts refuses a shared enroll secret that would claim a Windows host enrolled in Fleet MDM.
 	RejectSharedSecretForWindowsMDMHosts bool
+	// RejectSharedSecretForAndroidMDMHosts refuses a shared enroll secret that would claim an Android host enrolled in Fleet MDM.
+	RejectSharedSecretForAndroidMDMHosts bool
 
 	// Created, when non-nil, is set to true if enrollment inserted a new hosts row.
 	Created *bool
+	// AgentEnrolledBefore, when non-nil, is set to true if the matched hosts row already had an orbit or osquery node key.
+	AgentEnrolledBefore *bool
 }
 
 // DatastoreEnrollOrbitOption is a functional option for configuring datastore Orbit enrollment
@@ -228,6 +232,14 @@ type DatastoreEnrollOrbitOption func(*DatastoreEnrollOrbitConfig)
 func WithEnrollOrbitCreated(created *bool) DatastoreEnrollOrbitOption {
 	return func(c *DatastoreEnrollOrbitConfig) {
 		c.Created = created
+	}
+}
+
+// WithEnrollOrbitAgentEnrolledBefore sets *enrolled to true when enrollment matched a hosts row that orbit or osquery had
+// already enrolled as.
+func WithEnrollOrbitAgentEnrolledBefore(enrolled *bool) DatastoreEnrollOrbitOption {
+	return func(c *DatastoreEnrollOrbitConfig) {
+		c.AgentEnrolledBefore = enrolled
 	}
 }
 
@@ -280,6 +292,12 @@ func WithEnrollOrbitRejectSharedSecretForAppleMDMHosts(reject bool) DatastoreEnr
 func WithEnrollOrbitRejectSharedSecretForWindowsMDMHosts(reject bool) DatastoreEnrollOrbitOption {
 	return func(c *DatastoreEnrollOrbitConfig) {
 		c.RejectSharedSecretForWindowsMDMHosts = reject
+	}
+}
+
+func WithEnrollOrbitRejectSharedSecretForAndroidMDMHosts(reject bool) DatastoreEnrollOrbitOption {
+	return func(c *DatastoreEnrollOrbitConfig) {
+		c.RejectSharedSecretForAndroidMDMHosts = reject
 	}
 }
 

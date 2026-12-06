@@ -502,16 +502,27 @@ func moveDeliveredEnrollSecretToFile(secret string, clearDelivered func() error,
 	return nil
 }
 
+// restrictEnrollSecretFile gives the enroll secret file the permissions writeRestrictedFile uses. A missing file is a no-op and a
+// failure is only logged, so it never blocks enrollment.
+func restrictEnrollSecretFile(path string) {
+	if _, err := os.Stat(path); err != nil {
+		if !errors.Is(err, os.ErrNotExist) {
+			log.Warn().Err(err).Msg("failed to restrict the enroll secret file")
+		}
+		return
+	}
+	if err := platform.ChmodRestrictFile(path); err != nil {
+		log.Warn().Err(err).Msg("failed to restrict the enroll secret file")
+	}
+}
+
 // writeRestrictedFile restricts the file before writing to it, so the contents are never on disk with inherited permissions.
 func writeRestrictedFile(path, contents string) error {
-	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, constant.DefaultFileMode)
+	f, err := platform.CreateRestrictedFile(path)
 	if err != nil {
-		return fmt.Errorf("open: %w", err)
+		return fmt.Errorf("open restricted: %w", err)
 	}
 	defer f.Close()
-	if err := platform.ChmodRestrictFile(path); err != nil {
-		return fmt.Errorf("restrict: %w", err)
-	}
 	if _, err := f.WriteString(contents); err != nil {
 		return fmt.Errorf("write: %w", err)
 	}
@@ -850,8 +861,15 @@ func orbitAction(c *cli.Context) error {
 	var updater *update.Updater
 	var updateRunner *update.Runner
 	var osqueryVersion string
+	// Each branch below calls this: after the early update check where there is one, and before anything that can retry forever.
+	restrictWindowsEnrollSecretFile := func() {
+		if runtime.GOOS == "windows" && enrollSecretPath != "" {
+			restrictEnrollSecretFile(enrollSecretPath)
+		}
+	}
 	switch {
 	case externalOsquerydPath != "":
+		restrictWindowsEnrollSecretFile()
 		log.Info().Msgf("orbit version: %s", build.Version)
 		log.Info().Msgf("running with externally managed osqueryd: %s", externalOsquerydPath)
 		if _, err := os.Stat(externalOsquerydPath); err != nil {
@@ -916,6 +934,9 @@ func orbitAction(c *cli.Context) error {
 		// Perform early check for updates before starting any sub-system.
 		// This is to prevent bugs in other sub-systems to mess up with
 		// the download of available updates.
+		//
+		// New code/sub-systems must go after this check: if they crash or
+		// hang before it, devices can't auto-update to a fix.
 		didUpdate, err := updateRunner.UpdateAction()
 		if err != nil {
 			log.Info().Err(err).Msg("early update check failed")
@@ -926,6 +947,8 @@ func orbitAction(c *cli.Context) error {
 		}
 
 		addSubsystem(&g, "update runner", updateRunner)
+
+		restrictWindowsEnrollSecretFile()
 
 		// if getting any of the targets fails, keep on
 		// retrying, the `updater.Get` method has built-in backoff functionality.
@@ -954,6 +977,7 @@ func orbitAction(c *cli.Context) error {
 		}
 	default:
 		log.Info().Msg("running with auto updates disabled")
+		restrictWindowsEnrollSecretFile()
 		updater = update.NewDisabled(opt)
 		osquerydPath, err = updater.ExecutableLocalPath(constant.OsqueryTUFTargetName)
 		if err != nil {
@@ -976,6 +1000,12 @@ func orbitAction(c *cli.Context) error {
 				}
 			}
 		}
+	}
+
+	// After the early update check, so an update can fix a problem here, and before orbit waits for the Fleet server, so
+	// the Linux process shows its name while the server is unreachable.
+	if runtime.GOOS == "linux" {
+		update.ApplyRememberedAgentNames(c.String("root-dir"))
 	}
 
 	// Clear leftover files from updates
@@ -1248,7 +1278,7 @@ func orbitAction(c *cli.Context) error {
 				}
 				options = append(options, osquery.WithFlags([]string{"--tls_server_certs", certPath}))
 			} else {
-				log.Info().Msg("No cert chain available. Relying on system store.")
+				log.Error().Msg("no CA bundle available, osquery TLS connections to Fleet will fail")
 			}
 		}
 	}
@@ -1380,6 +1410,11 @@ func orbitAction(c *cli.Context) error {
 			// This is overriding the previous set of --tls_server_certs in osquery.FleetFlags above.
 			osquery.WithFlags([]string{"--tls_server_certs", proxy.CertificatePath}),
 		)
+		// The proxy rejects osquery without these, so a flagfile must not override them.
+		optionsAfterFlagfile = append(optionsAfterFlagfile, osquery.WithFlags([]string{
+			"--tls_client_cert", proxy.ClientCertificatePath,
+			"--tls_client_key", proxy.ClientKeyPath,
+		}))
 	}
 
 	// Bypass end-user authentication only when there is no EUA token to process. When the Windows MDM installer supplies
@@ -1551,6 +1586,10 @@ func orbitAction(c *cli.Context) error {
 	// Floor for server-driven debug toggling: --debug at startup pins debug on.
 	startedInDebug := c.Bool("debug")
 	orbitClient.RegisterConfigReceiver(update.NewDebugLogReceiver(startedInDebug))
+
+	if runtime.GOOS == "windows" || runtime.GOOS == "linux" {
+		orbitClient.RegisterConfigReceiver(update.NewAgentNamesReceiver(c.String("root-dir"), orbitClient.GetServerCapabilities))
+	}
 
 	if !c.Bool("disable-updates") {
 		serverOverridesReceiver := newServerOverridesReceiver(

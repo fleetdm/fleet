@@ -37,8 +37,14 @@ func (s *integrationMDMTestSuite) TestWindowsProfileRetries() {
 	t := s.T()
 	ctx := context.Background()
 
+	// N1's LocURI comes from a custom variable whose value is "L1", which is what the device receives.
+	const n1LocURI = "$FLEET_SECRET_RETRIES_L1"
+	s.DoJSON("PUT", "/api/latest/fleet/spec/secret_variables", fleet.CreateSecretVariablesRequest{
+		SecretVariables: []fleet.SecretVariable{{Name: "FLEET_SECRET_RETRIES_L1", Value: "L1"}},
+	}, http.StatusOK, &fleet.CreateSecretVariablesResponse{})
+
 	testProfiles := []fleet.MDMProfileBatchPayload{
-		{Name: "N1", Contents: syncml.ForTestWithData([]syncml.TestCommand{{Verb: "Replace", LocURI: "L1", Data: "D1"}})},
+		{Name: "N1", Contents: syncml.ForTestWithData([]syncml.TestCommand{{Verb: "Replace", LocURI: n1LocURI, Data: "D1"}})},
 		{Name: "N2", Contents: syncml.ForTestWithData([]syncml.TestCommand{{Verb: "Replace", LocURI: "L2", Data: "D2"}, {Verb: "Add", LocURI: "L3", Data: "D3"}})},
 	}
 
@@ -90,8 +96,27 @@ func (s *integrationMDMTestSuite) TestWindowsProfileRetries() {
 	requireNoDetailWhileRetrying := func(t *testing.T, name string) {
 		require.Empty(t, profileDetail(t, name), "profile %s is waiting on a retry and must not surface an error", name)
 	}
-	requireDetailOnceFailed := func(t *testing.T, name string) {
-		require.NotEmpty(t, profileDetail(t, name), "profile %s ran out of retries and must surface the device error", name)
+	requireDetailOnceFailed := func(t *testing.T, name, want string) {
+		require.Equal(t, want, profileDetail(t, name), "profile %s ran out of retries and must surface the device error", name)
+	}
+
+	// A real Windows device acks every command nested inside the <Atomic>, not just the wrapper, and Fleet builds
+	// a failed profile's detail out of those nested statuses. The fixture has to send them for the detail
+	// assertions below to mean anything.
+	appendNestedStatuses := func(c fleet.ProtoCmdOperation, msgID, status string) {
+		nested := append(append([]fleet.SyncMLCmd{}, c.Cmd.ReplaceCommands...), c.Cmd.AddCommands...)
+		for _, n := range nested {
+			cmdRef, verb := n.CmdID.Value, n.XMLName.Local
+			mdmDevice.AppendResponse(fleet.SyncMLCmd{
+				XMLName: xml.Name{Local: fleet.CmdStatus},
+				MsgRef:  &msgID,
+				CmdRef:  &cmdRef,
+				Cmd:     &verb,
+				Data:    &status,
+				Items:   nil,
+				CmdID:   fleet.CmdID{Value: uuid.NewString()},
+			})
+		}
 	}
 
 	verifyCommands := func(wantProfileInstalls int, status string) {
@@ -104,8 +129,11 @@ func (s *integrationMDMTestSuite) TestWindowsProfileRetries() {
 		require.NoError(t, err)
 		atomicCmds := 0
 		for _, c := range cmds {
+			// Only the profile installs get the status under test; the protocol commands are always acked as OK.
+			cmdStatus := syncml.CmdStatusOK
 			if c.Verb == "Atomic" {
 				atomicCmds++
+				cmdStatus = status
 			}
 
 			mdmDevice.AppendResponse(fleet.SyncMLCmd{
@@ -113,10 +141,11 @@ func (s *integrationMDMTestSuite) TestWindowsProfileRetries() {
 				MsgRef:  &msgID,
 				CmdRef:  new(c.Cmd.CmdID.Value),
 				Cmd:     new(c.Verb),
-				Data:    new(status),
+				Data:    new(cmdStatus),
 				Items:   nil,
 				CmdID:   fleet.CmdID{Value: uuid.NewString()},
 			})
+			appendNestedStatuses(c, msgID, cmdStatus)
 		}
 		require.Equal(t, wantProfileInstalls, atomicCmds)
 		cmds, err = mdmDevice.SendResponse()
@@ -145,25 +174,6 @@ func (s *integrationMDMTestSuite) TestWindowsProfileRetries() {
 
 	retriesBeforeFailure := servermdm.MaxWindowsProfileRetries
 	t.Run(fmt.Sprintf("retries %d times before marking as failed", retriesBeforeFailure), func(t *testing.T) {
-		// A real Windows device acks every command nested inside the <Atomic>, not just the wrapper, and Fleet builds
-		// a failed profile's detail out of those nested statuses. The fixture has to send them for the detail
-		// assertions below to mean anything.
-		appendNestedStatuses := func(c fleet.ProtoCmdOperation, msgID, status string) {
-			nested := append(append([]fleet.SyncMLCmd{}, c.Cmd.ReplaceCommands...), c.Cmd.AddCommands...)
-			for _, n := range nested {
-				cmdRef, verb := n.CmdID.Value, n.XMLName.Local
-				mdmDevice.AppendResponse(fleet.SyncMLCmd{
-					XMLName: xml.Name{Local: fleet.CmdStatus},
-					MsgRef:  &msgID,
-					CmdRef:  &cmdRef,
-					Cmd:     &verb,
-					Data:    &status,
-					Items:   nil,
-					CmdID:   fleet.CmdID{Value: uuid.NewString()},
-				})
-			}
-		}
-
 		s.Do("POST", "/api/v1/fleet/mdm/profiles/batch", batchSetMDMProfilesRequest{Profiles: testProfiles}, http.StatusNoContent)
 		mysqltest.ExecAdhocSQL(t, s.ds, func(q sqlx.ExtContext) error {
 			mysqltest.DumpTable(t, q, "host_mdm_windows_profiles")
@@ -303,7 +313,32 @@ func (s *integrationMDMTestSuite) TestWindowsProfileRetries() {
 		checkProfilesStatus(t)
 		expectedRetryCounts["N1"] = servermdm.MaxWindowsProfileRetries
 		checkRetryCounts(t)
-		requireDetailOnceFailed(t, "N1")
+		requireDetailOnceFailed(t, "N1", n1LocURI+": status "+syncml.CmdStatusAtomicFailed)
+	})
+
+	// N1 is failed with its retries used up by the subtest above.
+	t.Run("resend after failure restores the retries", func(t *testing.T) {
+		storedProfs, err := s.ds.GetHostMDMWindowsProfiles(ctx, h.UUID)
+		require.NoError(t, err)
+		var n1UUID string
+		for _, p := range storedProfs {
+			if p.Name == "N1" {
+				n1UUID = p.ProfileUUID
+			}
+		}
+		require.NotEmpty(t, n1UUID)
+
+		s.Do("POST", fmt.Sprintf("/api/latest/fleet/hosts/%d/configuration_profiles/%s/resend", h.ID, n1UUID), nil, http.StatusAccepted)
+		expectedProfileStatuses["N1"] = fleet.MDMDeliveryPending
+		checkProfilesStatus(t)
+		expectedRetryCounts["N1"] = 0
+		checkRetryCounts(t)
+
+		// Failing again now uses one of the restored retries instead of failing the profile for good.
+		verifyCommands(1, syncml.CmdStatusAtomicFailed)
+		checkProfilesStatus(t)
+		expectedRetryCounts["N1"] = 1
+		checkRetryCounts(t)
 	})
 }
 
@@ -1150,100 +1185,6 @@ func (s *integrationMDMTestSuite) TestWindowsProfileManagement() {
 			require.NotEqual(t, "fully-protected-A", p.Name, "deleted profile must not remain listed on the host")
 		}
 	})
-}
-
-func (s *integrationMDMTestSuite) TestApplyTeamsMDMWindowsProfiles() {
-	t := s.T()
-
-	// create a team through the service so it initializes the agent ops
-	teamName := t.Name() + "team1"
-	team := &fleet.Team{
-		Name:        teamName,
-		Description: "desc team1",
-	}
-	var createTeamResp teamResponse
-	s.DoJSON("POST", "/api/latest/fleet/fleets", team, http.StatusOK, &createTeamResp)
-	require.NotZero(t, createTeamResp.Team.ID)
-	team = createTeamResp.Team
-
-	rawTeamSpec := func(mdmValue string) json.RawMessage {
-		return json.RawMessage(fmt.Sprintf(`{ "specs": [{ "name": %q, "mdm": %s }] }`, team.Name, mdmValue))
-	}
-
-	// set the windows custom settings fields
-	var applyResp applyTeamSpecsResponse
-	s.DoJSON("POST", "/api/latest/fleet/spec/fleets", rawTeamSpec(`
-		{
-			"windows_settings": {
-				"custom_settings": [
-					{"path": "foo", "labels": ["baz"]},
-					{"path": "bar", "labels_exclude_any": ["x", "y"]}
-				]
-			}
-		}
-	`), http.StatusOK, &applyResp)
-	require.Len(t, applyResp.TeamIDsByName, 1)
-
-	// check that they are returned by a GET /config
-	var teamResp getTeamResponse
-	s.DoJSON("GET", fmt.Sprintf("/api/latest/fleet/fleets/%d", team.ID), nil, http.StatusOK, &teamResp)
-	require.ElementsMatch(t, []fleet.MDMProfileSpec{
-		{Path: "foo", LabelsIncludeAll: []string{"baz"}},
-		{Path: "bar", LabelsExcludeAny: []string{"x", "y"}},
-	}, teamResp.Team.Config.MDM.WindowsSettings.CustomSettings.Value)
-
-	// patch without specifying the windows custom settings fields and an unrelated
-	// field, should not remove them
-	applyResp = applyTeamSpecsResponse{}
-	s.DoJSON("POST", "/api/latest/fleet/spec/fleets", rawTeamSpec(`{ "enable_disk_encryption": true }`), http.StatusOK, &applyResp)
-	require.Len(t, applyResp.TeamIDsByName, 1)
-
-	// check that they are returned by a GET /config
-	teamResp = getTeamResponse{}
-	s.DoJSON("GET", fmt.Sprintf("/api/latest/fleet/fleets/%d", team.ID), nil, http.StatusOK, &teamResp)
-	require.ElementsMatch(t, []fleet.MDMProfileSpec{
-		{Path: "foo", LabelsIncludeAll: []string{"baz"}},
-		{Path: "bar", LabelsExcludeAny: []string{"x", "y"}},
-	}, teamResp.Team.Config.MDM.WindowsSettings.CustomSettings.Value)
-
-	// patch with explicitly empty windows custom settings fields, would remove
-	// them but this is a dry-run
-	applyResp = applyTeamSpecsResponse{}
-	s.DoJSON("POST", "/api/latest/fleet/spec/fleets", rawTeamSpec(`
-		{ "windows_settings": { "custom_settings": null } }
-  `), http.StatusOK, &applyResp, "dry_run", "true")
-	assert.Equal(t, map[string]uint{team.Name: team.ID}, applyResp.TeamIDsByName)
-
-	teamResp = getTeamResponse{}
-	s.DoJSON("GET", fmt.Sprintf("/api/latest/fleet/fleets/%d", team.ID), nil, http.StatusOK, &teamResp)
-	require.ElementsMatch(t, []fleet.MDMProfileSpec{
-		{Path: "foo", LabelsIncludeAll: []string{"baz"}},
-		{Path: "bar", LabelsExcludeAny: []string{"x", "y"}},
-	}, teamResp.Team.Config.MDM.WindowsSettings.CustomSettings.Value)
-
-	// patch with explicitly empty windows custom settings fields, removes them
-	applyResp = applyTeamSpecsResponse{}
-	s.DoJSON("POST", "/api/latest/fleet/spec/fleets", rawTeamSpec(`
-		{ "windows_settings": { "custom_settings": null } }
-  `), http.StatusOK, &applyResp)
-	require.Len(t, applyResp.TeamIDsByName, 1)
-
-	teamResp = getTeamResponse{}
-	s.DoJSON("GET", fmt.Sprintf("/api/latest/fleet/fleets/%d", team.ID), nil, http.StatusOK, &teamResp)
-	require.Empty(t, teamResp.Team.Config.MDM.WindowsSettings.CustomSettings.Value)
-
-	// apply with invalid mix of labels fails
-	res := s.Do("POST", "/api/latest/fleet/spec/fleets", rawTeamSpec(`
-		{
-			"windows_settings": {
-				"custom_settings": [
-					{"path": "foo", "labels": ["a"], "labels_include_all": ["b"]}
-				]
-			}
-		}
-	`), http.StatusUnprocessableEntity)
-	errMsg := extractServerErrorText(res.Body)
-	assert.Contains(t, errMsg, `For each profile, only one of "labels_include_all", "labels_include_any" or "labels" can be included.`)
 }
 
 func (s *integrationMDMTestSuite) TestWindowsProfilesWithFleetVariables() {

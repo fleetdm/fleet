@@ -21,7 +21,6 @@ var Funcs = map[string][]func(*maintained_apps.FMAManifestApp) (*maintained_apps
 	"slack/darwin":                      {SlackPKGInstaller},
 	"omnissa-horizon-client/darwin":     {OmnissaHorizonVersionShortener},
 	"8x8-work/darwin":                   {EightXEightWorkVersionShortener},
-	"cisco-jabber/darwin":               {CiscoJabberVersionTransformer},
 	"parallels/darwin":                  {ParallelsVersionShortener},
 	"github/darwin":                     {GitHubDesktopVersionShortener},
 	"camtasia/darwin":                   {CamtasiaVersionTransformer},
@@ -29,7 +28,6 @@ var Funcs = map[string][]func(*maintained_apps.FMAManifestApp) (*maintained_apps
 	"warp/darwin":                       {WarpDirectInstaller},
 	"android-studio/darwin":             {AndroidStudioVersionShortener},
 	"microsoft-auto-update/darwin":      {MicrosoftAutoUpdateVersionShortener},
-	"microsoft-365-copilot/darwin":      {Microsoft365CopilotVersionShortener},
 	"opera/darwin":                      {OperaVersionShortener},
 	"twingate/darwin":                   {TwingateVersionShortener},
 	"citrix-workspace/darwin":           {CitrixWorkspaceVersionShortener},
@@ -38,7 +36,6 @@ var Funcs = map[string][]func(*maintained_apps.FMAManifestApp) (*maintained_apps
 	"royal-tsx/darwin":                  {RoyalTSXVersionShortener},
 	"sublime-text/darwin":               {SublimeVersionTransformer},
 	"sublime-merge/darwin":              {SublimeVersionTransformer},
-	"mysqlworkbench/darwin":             {MySQLWorkbenchVersionTransformer},
 	"lens/darwin":                       {LensVersionTransformer},
 	"grammarly-desktop/darwin":          {GrammarlyDesktopVersionShortener},
 	"logitune/darwin":                   {LogiTunePKGInstaller},
@@ -51,6 +48,7 @@ var Funcs = map[string][]func(*maintained_apps.FMAManifestApp) (*maintained_apps
 	"harmony-sase/darwin":               {HarmonySASEVersionShortener},
 	"visual-studio-code/darwin":         {VSCodeUniversalInstaller},
 	"shottr/darwin":                     {ShottrVersionTransformer},
+	"utm/darwin":                        {UTMVersionTransformer},
 	"outset/darwin":                     {OutsetVersionShortener},
 	"updf/darwin":                       {UPDFInstallerHost},
 	"expressvpn/darwin":                 {ExpressVPNVersionShortener},
@@ -92,6 +90,9 @@ var Funcs = map[string][]func(*maintained_apps.FMAManifestApp) (*maintained_apps
 	"plex-media-server/darwin":          {PlexMediaServerVersionShortener},
 	"sigmaos/darwin":                    {SigmaOSVersionShortener},
 	"redcine-x-pro/darwin":              {REDCINEXProVersionShortener},
+	"postgres-app/darwin":               {PostgresAppBundleIDs},
+	"hoppscotch/darwin":                 {HoppscotchVersionTransformer},
+	"adobe-acrobat-reader/darwin":       {AdobeAcrobatReaderManifestVersion},
 }
 
 func ChromePKGInstaller(app *maintained_apps.FMAManifestApp) (*maintained_apps.FMAManifestApp, error) {

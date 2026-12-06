@@ -2,6 +2,7 @@ package fleetctl
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -55,17 +56,25 @@ type FileToWrite struct {
 }
 
 type Software struct {
-	Hash            string
 	AppStoreId      string
-	Comment         string
 	MaintainedAppID uint
 	Slug            string
+	Packages        map[uint]SoftwarePackage
+}
+
+type SoftwarePackage struct {
+	Hash    string
+	Comment string
 }
 
 type teamToProcess struct {
 	ID   *uint
 	Team *fleet.Team
+	// FileName names both fleets/<FileName>.yml and lib/<FileName>/.
+	FileName string
 }
+
+const unassignedFileName = "unassigned"
 
 type generateGitopsClient interface {
 	GetAppConfig() (*fleet.EnrichedAppConfig, error)
@@ -153,6 +162,9 @@ var aliasRules = buildAliasRules()
 func buildAliasRules() map[string]aliasRule {
 	rules := make(map[string]aliasRule)
 	for _, m := range slices.Concat(spec.DeprecatedGitOpsKeyMappings, spec.RemovedGitOpsKeys) {
+		if m.NewPath == "" {
+			continue
+		}
 		// Take the last segment of the old and new paths as the leaf key names.
 		// Remove any array indicators (e.g. "[]") in case an array key is renamed.
 		oldLeaf := m.OldPath
@@ -302,6 +314,10 @@ type GenerateGitopsCommand struct {
 
 	vppTokens       []*fleet.VPPTokenDB
 	vppTokensLoaded bool
+
+	// Excepted types: fleetctl gitops rejects their keys, so they're left out.
+	exceptions fleet.GitOpsExceptions
+	leftOut    fleet.GitOpsExceptions
 }
 
 func generateGitopsCommand() *cli.Command {
@@ -316,7 +332,7 @@ func generateGitopsCommand() *cli.Command {
 			debugFlag(),
 			&cli.BoolFlag{
 				Name:  "insecure",
-				Usage: "Output sensitive information in plaintext.",
+				Usage: "Include enroll secrets, certificate authority secrets, and SSO and end user authentication metadata in plaintext. Enroll secrets excepted from GitOps management are left out. Secrets the Fleet API never returns stay as TODO comments. Don't commit the output.",
 				Value: false,
 			},
 			&cli.StringFlag{
@@ -424,6 +440,10 @@ func (cmd *GenerateGitopsCommand) Run() error {
 	if err != nil {
 		return err
 	}
+	// Free doesn't enforce exceptions.
+	if cmd.AppConfig.License.IsPremium() {
+		cmd.exceptions = cmd.AppConfig.GitOpsConfig.Exceptions
+	}
 
 	// Gather the list of teams to process, which may include some
 	// virtual teams (i.e. global and no-team).
@@ -444,8 +464,9 @@ func (cmd *GenerateGitopsCommand) Run() error {
 			return ErrGeneric
 		}
 		noTeam = teamToProcess{
-			ID:   ptr.Uint(0),
-			Team: noTeamData,
+			ID:       new(uint(0)),
+			Team:     noTeamData,
+			FileName: unassignedFileName,
 		}
 	}
 
@@ -458,19 +479,28 @@ func (cmd *GenerateGitopsCommand) Run() error {
 		// Get the list of teams.
 		teams, err := cmd.Client.ListTeams("")
 		if err != nil {
-			fmt.Fprintf(cmd.CLI.App.ErrWriter, "Error getting teams: %s\n", err)
+			fmt.Fprintf(cmd.CLI.App.ErrWriter, "Error getting fleets: %s\n", err)
 			return ErrGeneric
 		}
+		// Assigned from every fleet, so a single-fleet export writes the same
+		// file as a full export.
+		fileNames := fleetFileNames(teams)
 		// If a specific team is requested, find it.
-		if cmd.CLI.String(fleetFlagName) != "" {
-			transformedSelectedName := generateFilename(cmd.CLI.String(fleetFlagName))
-			for _, team := range teams {
-				if transformedSelectedName == generateFilename(team.Name) {
-					teamsToProcess = []teamToProcess{{
-						ID:   &team.ID,
-						Team: &team,
-					}}
-				}
+		if selected := cmd.CLI.String(fleetFlagName); selected != "" {
+			i := slices.IndexFunc(teams, func(t fleet.Team) bool { return t.Name == selected })
+			if i < 0 {
+				i = slices.IndexFunc(teams, func(t fleet.Team) bool { return strings.EqualFold(t.Name, selected) })
+			}
+			if i < 0 {
+				selectedFileName := generateFilename(selected)
+				i = slices.IndexFunc(teams, func(t fleet.Team) bool { return fileNames[t.ID] == selectedFileName })
+			}
+			if i >= 0 {
+				teamsToProcess = []teamToProcess{{
+					ID:       &teams[i].ID,
+					Team:     &teams[i],
+					FileName: fileNames[teams[i].ID],
+				}}
 			}
 			if len(teamsToProcess) == 0 {
 				fmt.Fprintf(cmd.CLI.App.ErrWriter, "Fleet %s not found\n", cmd.CLI.String(fleetFlagName))
@@ -481,8 +511,9 @@ func (cmd *GenerateGitopsCommand) Run() error {
 			teamsToProcess = make([]teamToProcess, len(teams)+2)
 			for i, team := range teams {
 				teamsToProcess[i] = teamToProcess{
-					ID:   &team.ID,
-					Team: &team,
+					ID:       &team.ID,
+					Team:     &team,
+					FileName: fileNames[team.ID],
 				}
 			}
 			teamsToProcess[len(teams)] = noTeam
@@ -505,7 +536,7 @@ func (cmd *GenerateGitopsCommand) Run() error {
 			if team.ID == 0 {
 				displayName = "Unassigned"
 			}
-			teamFileName = generateFilename(displayName)
+			teamFileName = teamToProcess.FileName
 			fileName = "fleets/" + teamFileName + ".yml"
 			cmd.FilesToWrite[fileName] = map[string]interface{}{
 				"name": displayName,
@@ -522,18 +553,10 @@ func (cmd *GenerateGitopsCommand) Run() error {
 			MacOSUpdates:               cmd.AppConfig.MDM.MacOSUpdates,
 			IOSUpdates:                 cmd.AppConfig.MDM.IOSUpdates,
 			IPadOSUpdates:              cmd.AppConfig.MDM.IPadOSUpdates,
+			TvOSUpdates:                cmd.AppConfig.MDM.TvOSUpdates,
 			WindowsUpdates:             cmd.AppConfig.MDM.WindowsUpdates,
 			MacOSSetup:                 cmd.AppConfig.MDM.MacOSSetup,
 			WindowsSettings:            cmd.AppConfig.MDM.WindowsSettings,
-		}
-
-		// Collect failing policy IDs from webhook settings so we can output
-		// webhooks_and_tickets_enabled per-policy instead of policy_ids in settings.
-		var failingPolicyIDs map[uint]bool
-		if team == nil {
-			failingPolicyIDs = policyIDSliceToSet(cmd.AppConfig.WebhookSettings.FailingPoliciesWebhook.PolicyIDs)
-		} else {
-			failingPolicyIDs = policyIDSliceToSet(team.Config.WebhookSettings.FailingPoliciesWebhook.PolicyIDs)
 		}
 
 		if team == nil {
@@ -575,12 +598,17 @@ func (cmd *GenerateGitopsCommand) Run() error {
 
 		// Generate labels.
 		if team == nil || team.ID != 0 {
-			labels, err := cmd.generateLabels(team)
-			if err != nil {
-				fmt.Fprintf(cmd.CLI.App.ErrWriter, "Error generating labels: %s\n", err)
-				return ErrGeneric
+			if cmd.exceptions.Labels {
+				cmd.leftOut.Labels = true
+			} else {
+				labels, err := cmd.generateLabels(team)
+				if err != nil {
+					fmt.Fprintf(cmd.CLI.App.ErrWriter, "Error generating labels: %s\n", err)
+					return ErrGeneric
+				}
+				// nolint:nilaway // we want to include "labels: null" in the output if there are no labels.
+				cmd.FilesToWrite[fileName].(map[string]any)["labels"] = labels
 			}
-			cmd.FilesToWrite[fileName].(map[string]any)["labels"] = labels
 		}
 
 		// Generate controls.
@@ -595,7 +623,13 @@ func (cmd *GenerateGitopsCommand) Run() error {
 		}
 
 		// Generate software.
-		if team != nil {
+		if team != nil && cmd.exceptions.Software {
+			cmd.leftOut.Software = true
+			if err := cmd.listSoftwareForPolicies(fileName, team.ID); err != nil {
+				fmt.Fprintf(cmd.CLI.App.ErrWriter, "Error getting software for %s: %s\n", teamFileName, err)
+				return ErrGeneric
+			}
+		} else if team != nil {
 			software, err := cmd.generateSoftware(
 				fileName,
 				team.ID,
@@ -629,7 +663,7 @@ func (cmd *GenerateGitopsCommand) Run() error {
 		}
 
 		// Generate policies.
-		policies, err := cmd.generatePolicies(teamToProcess.ID, fileName, failingPolicyIDs)
+		policies, err := cmd.generatePolicies(teamToProcess.ID, fileName)
 		if err != nil {
 			teamName := "global"
 			if team != nil {
@@ -666,10 +700,13 @@ func (cmd *GenerateGitopsCommand) Run() error {
 		case "":
 			fileName = "default.yml"
 		case "unassigned":
-			fileName = "fleets/unassigned.yml"
+			fileName = "fleets/" + unassignedFileName + ".yml"
 		default:
-			teamFileName := generateFilename(cmd.CLI.String(fleetFlagName))
-			fileName = "fleets/" + teamFileName + ".yml"
+			// Free ignores --fleet and exports only default.yml.
+			fileName = "fleets/" + generateFilename(cmd.CLI.String(fleetFlagName)) + ".yml"
+			if teamsToProcess[0].ID != nil {
+				fileName = "fleets/" + teamsToProcess[0].FileName + ".yml"
+			}
 		}
 
 		// Apply renameto tags and marshal/unmarshal the data to standardize the keys.
@@ -684,7 +721,12 @@ func (cmd *GenerateGitopsCommand) Run() error {
 			return ErrGeneric
 		}
 		value, ok := getValueAtKey(data, cmd.CLI.String("key"))
+		exception, excepted := cmd.leftOutException(fileName, cmd.CLI.String("key"))
 		if !ok {
+			if excepted {
+				fmt.Fprintln(cmd.CLI.App.ErrWriter, cmd.exceptedNote(exception))
+				return nil
+			}
 			fmt.Fprintf(cmd.CLI.App.ErrWriter, "Key %s not found in %s\n", cmd.CLI.String("key"), fileName)
 			return nil
 		}
@@ -693,7 +735,15 @@ func (cmd *GenerateGitopsCommand) Run() error {
 			fmt.Fprintf(cmd.CLI.App.ErrWriter, "Error marshaling value: %s\n", err)
 			return ErrGeneric
 		}
+		for _, comment := range cmd.Comments {
+			if comment.Filename == fileName {
+				b = bytes.ReplaceAll(b, []byte(comment.Token), []byte("# "+comment.Comment))
+			}
+		}
 		fmt.Fprintf(cmd.CLI.App.Writer, "%s", string(b))
+		if excepted {
+			fmt.Fprintln(cmd.CLI.App.ErrWriter, cmd.exceptedNote(exception))
+		}
 		return nil
 	}
 
@@ -761,6 +811,16 @@ func (cmd *GenerateGitopsCommand) Run() error {
 			fmt.Fprintf(cmd.CLI.App.Writer, " • %s: %s\n", secretWarning.Filename, secretWarning.Key)
 		}
 		fmt.Fprintf(cmd.CLI.App.Writer, "\n")
+	}
+
+	if cmd.leftOut.Labels {
+		cmd.Messages.Notes = append(cmd.Messages.Notes, Note{Note: cmd.exceptedNote("labels")})
+	}
+	if cmd.leftOut.Secrets {
+		cmd.Messages.Notes = append(cmd.Messages.Notes, Note{Note: cmd.exceptedNote("secrets")})
+	}
+	if cmd.leftOut.Software {
+		cmd.Messages.Notes = append(cmd.Messages.Notes, Note{Note: cmd.exceptedNote("software")})
 	}
 
 	if cmd.CLI.String(fleetFlagName) == "global" || cmd.CLI.String(fleetFlagName) == "" {
@@ -837,6 +897,34 @@ func uniqueFilename(fileName string, taken map[string]bool) string {
 	return candidate
 }
 
+// fleetFileNames gives each fleet a distinct file name, since distinct names can
+// sanitize alike ("Mac/Win" and "Macawin"). The lowest ID keeps the sanitized
+// name, so a newer fleet is the one numbered. No fleet can take Unassigned's
+// file or no-team.yml, which fleetctl gitops rejects.
+func fleetFileNames(teams []fleet.Team) map[uint]string {
+	order := make([]int, len(teams))
+	for i := range order {
+		order[i] = i
+	}
+	slices.SortFunc(order, func(a, b int) int { return cmp.Compare(teams[a].ID, teams[b].ID) })
+	taken := map[string]bool{unassignedFileName + ".yml": true, "no-team.yml": true}
+	names := make(map[uint]string, len(teams))
+	// Sanitized names go first, so a numbered name ("macawin-2") can't take the
+	// file of a fleet that sanitizes to it ("Macawin-2").
+	for _, i := range order {
+		if fileName := generateFilename(teams[i].Name) + ".yml"; !taken[fileName] {
+			taken[fileName] = true
+			names[teams[i].ID] = strings.TrimSuffix(fileName, ".yml")
+		}
+	}
+	for _, i := range order {
+		if _, ok := names[teams[i].ID]; !ok {
+			names[teams[i].ID] = strings.TrimSuffix(uniqueFilename(generateFilename(teams[i].Name)+".yml", taken), ".yml")
+		}
+	}
+	return names
+}
+
 func scriptExtensionForPlatform(platform string) string {
 	if platform == "windows" {
 		return ".ps1"
@@ -870,7 +958,7 @@ func generateProfileFilename(profile *fleet.MDMConfigProfilePayload, profileCont
 func (cmd *GenerateGitopsCommand) generateOrgSettings() (orgSettings map[string]interface{}, err error) {
 	t := reflect.TypeOf(fleet.EnrichedAppConfig{})
 
-	webhookSettings, err := webhookSettingsWithoutPolicyIDs(cmd.AppConfig.WebhookSettings)
+	webhookSettings, err := webhookSettingsMap(cmd.AppConfig.WebhookSettings)
 	if err != nil {
 		return nil, err
 	}
@@ -938,8 +1026,11 @@ func (cmd *GenerateGitopsCommand) generateOrgSettings() (orgSettings map[string]
 	}
 	orgSettings[jsonFieldName(t, "YaraRules")] = yaraRules
 
-	// If --insecure is set, add real secrets.
-	if cmd.CLI.Bool("insecure") {
+	switch {
+	case cmd.exceptions.Secrets:
+		cmd.leftOut.Secrets = true
+	case cmd.CLI.Bool("insecure"):
+		// If --insecure is set, add real secrets.
 		enrollSecrets, err := cmd.Client.GetEnrollSecretSpec()
 		if err != nil {
 			return nil, err
@@ -949,7 +1040,7 @@ func (cmd *GenerateGitopsCommand) generateOrgSettings() (orgSettings map[string]
 			secrets[i] = map[string]string{"secret": spec.Secret}
 		}
 		orgSettings["secrets"] = secrets
-	} else {
+	default:
 		orgSettings["secrets"] = []map[string]string{{"secret": cmd.AddComment("default.yml", "TODO: Add your enroll secrets here")}}
 		cmd.Messages.SecretWarnings = append(cmd.Messages.SecretWarnings, SecretWarning{
 			Filename: "default.yml",
@@ -961,7 +1052,45 @@ func (cmd *GenerateGitopsCommand) generateOrgSettings() (orgSettings map[string]
 		return nil, err
 	}
 
+	gitOpsT := reflect.TypeFor[fleet.GitOpsConfig]()
+	orgSettings[jsonFieldName(t, "GitOpsConfig")] = map[string]any{
+		jsonFieldName(gitOpsT, "GitopsModeEnabled"): cmd.AppConfig.GitOpsConfig.GitopsModeEnabled,
+		jsonFieldName(gitOpsT, "RepositoryURL"):     cmd.AppConfig.GitOpsConfig.RepositoryURL,
+	}
+
+	// Not returned to every role; left out then rather than exported as empty.
+	if cmd.AppConfig.SMTPSettings != nil {
+		orgSettings[jsonFieldName(t, "SMTPSettings")] = cmd.generateSMTPSettings(cmd.AppConfig.SMTPSettings)
+	}
+
 	return orgSettings, nil
+}
+
+func (cmd *GenerateGitopsCommand) generateSMTPSettings(smtpSettings *fleet.SMTPSettings) map[string]any {
+	t := reflect.TypeFor[fleet.SMTPSettings]()
+	result := map[string]any{
+		jsonFieldName(t, "SMTPEnabled"):              smtpSettings.SMTPEnabled,
+		jsonFieldName(t, "SMTPSenderAddress"):        smtpSettings.SMTPSenderAddress,
+		jsonFieldName(t, "SMTPServer"):               smtpSettings.SMTPServer,
+		jsonFieldName(t, "SMTPPort"):                 smtpSettings.SMTPPort,
+		jsonFieldName(t, "SMTPAuthenticationType"):   smtpSettings.SMTPAuthenticationType,
+		jsonFieldName(t, "SMTPUserName"):             smtpSettings.SMTPUserName,
+		jsonFieldName(t, "SMTPPassword"):             "",
+		jsonFieldName(t, "SMTPEnableTLS"):            smtpSettings.SMTPEnableTLS,
+		jsonFieldName(t, "SMTPAuthenticationMethod"): smtpSettings.SMTPAuthenticationMethod,
+		jsonFieldName(t, "SMTPDomain"):               smtpSettings.SMTPDomain,
+		jsonFieldName(t, "SMTPVerifySSLCerts"):       smtpSettings.SMTPVerifySSLCerts,
+		jsonFieldName(t, "SMTPEnableStartTLS"):       smtpSettings.SMTPEnableStartTLS,
+	}
+	// The API only ever returns the password masked, so it can't be exported.
+	if smtpSettings.SMTPPassword != "" {
+		result[jsonFieldName(t, "SMTPPassword")] = cmd.AddComment("default.yml", "TODO: Add your SMTP password here")
+		cmd.Messages.SecretWarnings = append(cmd.Messages.SecretWarnings, SecretWarning{
+			Filename: "default.yml",
+			Key:      "smtp_settings.password",
+		})
+	}
+	return result
 }
 
 func (cmd *GenerateGitopsCommand) generateSSOSettings(ssoSettings *fleet.SSOSettings) (map[string]interface{}, error) {
@@ -1024,10 +1153,11 @@ func (cmd *GenerateGitopsCommand) generateIntegrations(filePath string, integrat
 	if result["global_integrations"] != nil {
 		result = result["global_integrations"].(map[string]interface{})
 
-		// Google Workspace IdP is a premium-only integration, so omit it from the
-		// generated free-tier GitOps so the example stays valid on reapply.
+		// Google Workspace IdP and Google conditional access are premium-only integrations,
+		// so omit them from the generated free-tier GitOps so the example stays valid on reapply.
 		if !cmd.AppConfig.License.IsPremium() {
 			delete(result, "google_workspace")
+			delete(result, "google_conditional_access")
 		}
 	} else {
 		result = result["team_integrations"].(map[string]interface{})
@@ -1040,49 +1170,57 @@ func (cmd *GenerateGitopsCommand) generateIntegrations(filePath string, integrat
 		// Team integrations don't have secrets right now, so just return as-is.
 		return result, nil
 	}
-	// Obfuscate secrets if not in insecure mode.
-	if !cmd.CLI.Bool("insecure") {
-		if googleCalendar, ok := result["google_calendar"]; ok && googleCalendar != nil {
-			for _, intg := range googleCalendar.([]interface{}) {
-				intgMap := intg.(map[string]any)
-				if _, ok := intgMap["api_key_json"]; ok {
-					intgMap["api_key_json"] = cmd.AddComment(filePath, "TODO: Add your Google Calendar API key JSON here")
-					cmd.Messages.SecretWarnings = append(cmd.Messages.SecretWarnings, SecretWarning{
-						Filename: "default.yml",
-						Key:      "integrations.google_calendar.api_key_json",
-					})
-				}
-			}
-		}
-		if jira, ok := result["jira"]; ok && jira != nil {
-			for _, intg := range jira.([]interface{}) {
-				intg.(map[string]interface{})["api_token"] = cmd.AddComment(filePath, "TODO: Add your Jira API token here")
+	// GET /config always masks these, so even insecure mode only gets a placeholder.
+	if googleCalendar, ok := result["google_calendar"]; ok && googleCalendar != nil {
+		for _, intg := range googleCalendar.([]any) {
+			intgMap := intg.(map[string]any)
+			if _, ok := intgMap["api_key_json"]; ok {
+				intgMap["api_key_json"] = cmd.AddComment(filePath, "TODO: Add your Google Calendar API key JSON here")
 				cmd.Messages.SecretWarnings = append(cmd.Messages.SecretWarnings, SecretWarning{
 					Filename: "default.yml",
-					Key:      "integrations.jira.api_token",
+					Key:      "integrations.google_calendar.api_key_json",
 				})
 			}
 		}
-		if zendesk, ok := result["zendesk"]; ok && zendesk != nil {
-			for _, intg := range zendesk.([]interface{}) {
-				intg.(map[string]interface{})["api_token"] = cmd.AddComment(filePath, "TODO: Add your Zendesk API token here")
+	}
+	if jira, ok := result["jira"]; ok && jira != nil {
+		for _, intg := range jira.([]any) {
+			intg.(map[string]any)["api_token"] = cmd.AddComment(filePath, "TODO: Add your Jira API token here")
+			cmd.Messages.SecretWarnings = append(cmd.Messages.SecretWarnings, SecretWarning{
+				Filename: "default.yml",
+				Key:      "integrations.jira.api_token",
+			})
+		}
+	}
+	if zendesk, ok := result["zendesk"]; ok && zendesk != nil {
+		for _, intg := range zendesk.([]any) {
+			intg.(map[string]any)["api_token"] = cmd.AddComment(filePath, "TODO: Add your Zendesk API token here")
+			cmd.Messages.SecretWarnings = append(cmd.Messages.SecretWarnings, SecretWarning{
+				Filename: "default.yml",
+				Key:      "integrations.zendesk.api_token",
+			})
+		}
+	}
+	if googleWorkspace, ok := result["google_workspace"]; ok && googleWorkspace != nil {
+		for _, intg := range googleWorkspace.([]any) {
+			intgMap := intg.(map[string]any)
+			if _, ok := intgMap["api_key_json"]; ok {
+				intgMap["api_key_json"] = cmd.AddComment(filePath, "TODO: Add your Google Workspace API key JSON here")
 				cmd.Messages.SecretWarnings = append(cmd.Messages.SecretWarnings, SecretWarning{
 					Filename: "default.yml",
-					Key:      "integrations.zendesk.api_token",
+					Key:      "integrations.google_workspace.api_key_json",
 				})
 			}
 		}
-		if googleWorkspace, ok := result["google_workspace"]; ok && googleWorkspace != nil {
-			for _, intg := range googleWorkspace.([]any) {
-				intgMap := intg.(map[string]any)
-				if _, ok := intgMap["api_key_json"]; ok {
-					intgMap["api_key_json"] = cmd.AddComment(filePath, "TODO: Add your Google Workspace API key JSON here")
-					cmd.Messages.SecretWarnings = append(cmd.Messages.SecretWarnings, SecretWarning{
-						Filename: "default.yml",
-						Key:      "integrations.google_workspace.api_key_json",
-					})
-				}
-			}
+	}
+	// The key is never exportable, so even insecure mode only gets a placeholder.
+	if gca, ok := result["google_conditional_access"].(map[string]any); ok {
+		if _, ok := gca["api_key_json"]; ok {
+			gca["api_key_json"] = cmd.AddComment(filePath, "TODO: Add your Google service account key JSON here")
+			cmd.Messages.SecretWarnings = append(cmd.Messages.SecretWarnings, SecretWarning{
+				Filename: "default.yml",
+				Key:      "integrations.google_conditional_access.api_key_json",
+			})
 		}
 	}
 
@@ -1481,7 +1619,7 @@ func (cmd *GenerateGitopsCommand) generateTeamSettings(filePath string, team *fl
 	// For "No Team" (team ID 0), only include webhook settings
 	// Note: Jira/Zendesk integrations are not supported at the team level (including No Team)
 	// See https://github.com/fleetdm/fleet/issues/20287
-	webhookSettings, err := webhookSettingsWithoutPolicyIDs(team.Config.WebhookSettings)
+	webhookSettings, err := webhookSettingsMap(team.Config.WebhookSettings)
 	if err != nil {
 		return nil, err
 	}
@@ -1510,14 +1648,17 @@ func (cmd *GenerateGitopsCommand) generateTeamSettings(filePath string, team *fl
 		return nil, err
 	}
 	teamSettings[jsonFieldName(t, "Integrations")] = integrations
-	// If --insecure is set, add real secrets.
-	if cmd.CLI.Bool("insecure") {
+	switch {
+	case cmd.exceptions.Secrets:
+		cmd.leftOut.Secrets = true
+	case cmd.CLI.Bool("insecure"):
+		// If --insecure is set, add real secrets.
 		secrets := make([]map[string]string, len(team.Secrets))
 		for i, spec := range team.Secrets {
 			secrets[i] = map[string]string{"secret": spec.Secret}
 		}
 		teamSettings["secrets"] = secrets
-	} else {
+	default:
 		teamSettings["secrets"] = []map[string]string{{"secret": cmd.AddComment(filePath, "TODO: Add your enroll secrets here")}}
 		cmd.Messages.SecretWarnings = append(cmd.Messages.SecretWarnings, SecretWarning{
 			Filename: filePath,
@@ -1540,9 +1681,9 @@ func (cmd *GenerateGitopsCommand) generateControls(teamId *uint, teamName string
 		result[jsonFieldName(t, "Scripts")] = scripts
 	}
 
-	macosSettingsT := reflect.TypeFor[fleet.MacOSSettings]()
+	macosSettingsT := reflect.TypeFor[fleet.GitOpsMacOSSettings]()
 	macosSettings := map[string]any{}
-	windowsSettingsT := reflect.TypeFor[fleet.WindowsSettings]()
+	windowsSettingsT := reflect.TypeFor[fleet.GitOpsWindowsSettings]()
 	windowsSettings := map[string]any{}
 	linuxSettingsT := reflect.TypeFor[fleet.LinuxSettings]()
 	linuxSettings := map[string]any{}
@@ -1557,7 +1698,7 @@ func (cmd *GenerateGitopsCommand) generateControls(teamId *uint, teamName string
 			return nil, err
 		}
 
-		androidSettingsT := reflect.TypeFor[fleet.AndroidSettings]()
+		androidSettingsT := reflect.TypeFor[fleet.GitOpsAndroidSettings]()
 
 		if cmd.AppConfig.MDM.EnabledAndConfigured {
 			if profiles != nil {
@@ -1609,7 +1750,7 @@ func (cmd *GenerateGitopsCommand) generateControls(teamId *uint, teamName string
 	mdmT := reflect.TypeFor[fleet.TeamMDM]()
 
 	if len(certSummaries) > 0 {
-		androidSettingsType := reflect.TypeFor[fleet.AndroidSettings]()
+		androidSettingsType := reflect.TypeFor[fleet.GitOpsAndroidSettings]()
 		certType := reflect.TypeFor[fleet.CertificateTemplateResponse]()
 		fullCerts := make([]map[string]any, 0, len(certSummaries))
 		for _, certSummary := range certSummaries {
@@ -1640,6 +1781,7 @@ func (cmd *GenerateGitopsCommand) generateControls(teamId *uint, teamName string
 			result[jsonFieldName(mdmT, "MacOSUpdates")] = teamMdm.MacOSUpdates
 			result[jsonFieldName(mdmT, "IOSUpdates")] = teamMdm.IOSUpdates
 			result[jsonFieldName(mdmT, "IPadOSUpdates")] = teamMdm.IPadOSUpdates
+			result[jsonFieldName(mdmT, "TvOSUpdates")] = teamMdm.TvOSUpdates
 			result[jsonFieldName(mdmT, "WindowsUpdates")] = teamMdm.WindowsUpdates
 
 			macosSettings[jsonFieldName(macosSettingsT, "EnableDiskEncryption")] = teamMdm.MacOSSettings.EnableDiskEncryption.Value
@@ -1972,7 +2114,7 @@ func (cmd *GenerateGitopsCommand) generateScripts(teamId *uint, teamName string)
 	return scriptSlice, nil
 }
 
-func (cmd *GenerateGitopsCommand) generatePolicies(teamId *uint, filePath string, failingPolicyIDs map[uint]bool) ([]map[string]any, error) {
+func (cmd *GenerateGitopsCommand) generatePolicies(teamId *uint, filePath string) ([]map[string]any, error) {
 	policies, err := cmd.Client.GetPolicies(teamId)
 	if err != nil {
 		fmt.Fprintf(cmd.CLI.App.ErrWriter, "Error getting policies: %s\n", err)
@@ -1984,14 +2126,18 @@ func (cmd *GenerateGitopsCommand) generatePolicies(teamId *uint, filePath string
 	t := reflect.TypeOf(fleet.Policy{})
 	result := make([]map[string]interface{}, len(policies))
 	for i, policy := range policies {
+		automation := func(a fleet.PolicyAutomation) bool {
+			return policy.AutomationType != nil && *policy.AutomationType == a
+		}
 		policySpec := map[string]interface{}{
 			jsonFieldName(t, "Name"):                         policy.Name,
 			jsonFieldName(t, "Description"):                  policy.Description,
 			jsonFieldName(t, "Resolution"):                   policy.Resolution,
 			jsonFieldName(t, "Platform"):                     policy.Platform,
-			jsonFieldName(t, "CalendarEventsEnabled"):        policy.CalendarEventsEnabled,
-			jsonFieldName(t, "ConditionalAccessEnabled"):     policy.ConditionalAccessEnabled,
+			jsonFieldName(t, "CalendarEventsEnabled"):        automation(fleet.PolicyAutomationCalendar),
+			jsonFieldName(t, "ConditionalAccessEnabled"):     automation(fleet.PolicyAutomationConditionalAccess),
 			jsonFieldName(t, "ContinuousAutomationsEnabled"): policy.ContinuousAutomationsEnabled,
+			"webhooks_and_tickets_enabled":                   automation(fleet.PolicyAutomationWebhookOrTicket),
 		}
 		if cmd.AppConfig.License.IsPremium() {
 			policySpec[jsonFieldName(t, "Critical")] = policy.Critical
@@ -2016,31 +2162,33 @@ func (cmd *GenerateGitopsCommand) generatePolicies(teamId *uint, filePath string
 			policySpec[jsonFieldName(t, "PatchWhenClosed")] = policy.PatchWhenClosed
 			policySpec[jsonFieldName(t, "NotifyBeforePatching")] = policy.NotifyBeforePatching
 			policySpec[jsonFieldName(t, "PatchDeadline")] = policy.PatchDeadline
+			policySpec[jsonFieldName(t, "ForcePatch")] = policy.ForcePatch
 		}
 		if policy.Type != "" {
 			policySpec["type"] = policy.Type
 		}
 
-		// This is derived from the failing_policies_webhook.policy_ids field, which is being deprecated.
-		policySpec["webhooks_and_tickets_enabled"] = failingPolicyIDs[policy.ID]
 		// Handle software automation.
-		if policy.InstallSoftware != nil {
-			if software, ok := cmd.SoftwareList[policy.InstallSoftware.SoftwareTitleID]; ok {
-				switch {
-				case software.MaintainedAppID != 0 && software.Slug != "":
-					policySpec["install_software"] = map[string]any{
-						"fleet_maintained_app_slug": software.Slug,
-					}
-				case software.Hash != "":
-					policySpec["install_software"] = map[string]any{
-						"hash_sha256": software.Hash + " " + software.Comment,
-					}
-				case software.AppStoreId != "":
-					policySpec["install_software"] = map[string]any{
-						"app_store_id": software.AppStoreId,
-					}
+		if policy.InstallSoftware != nil && policy.Type != fleet.PolicyTypePatch {
+			software := cmd.SoftwareList[policy.InstallSoftware.SoftwareTitleID]
+			var pkg SoftwarePackage
+			if policy.InstallSoftware.SoftwareInstallerID != nil {
+				pkg = software.Packages[*policy.InstallSoftware.SoftwareInstallerID]
+			}
+			switch {
+			case software.MaintainedAppID != 0 && software.Slug != "":
+				policySpec["install_software"] = map[string]any{
+					"fleet_maintained_app_slug": software.Slug,
 				}
-			} else {
+			case pkg.Hash != "":
+				policySpec["install_software"] = map[string]any{
+					"hash_sha256": pkg.Hash + " " + pkg.Comment,
+				}
+			case software.AppStoreId != "":
+				policySpec["install_software"] = map[string]any{
+					"app_store_id": software.AppStoreId,
+				}
+			default:
 				policySpec["install_software"] = map[string]interface{}{
 					"hash_sha256": cmd.AddComment(filePath, "TODO: Add your hash_sha256 here"),
 				}
@@ -2082,20 +2230,8 @@ func (cmd *GenerateGitopsCommand) generatePolicies(teamId *uint, filePath string
 	return result, nil
 }
 
-func policyIDSliceToSet(ids []uint) map[uint]bool {
-	m := make(map[uint]bool, len(ids))
-	for _, id := range ids {
-		m[id] = true
-	}
-	return m
-}
-
-// webhookSettingsWithoutPolicyIDs serializes the given webhook settings struct
-// to a map and removes the failing_policies_webhook.policy_ids key (since
-// those are now represented as webhooks_and_tickets_enabled on individual
-// policies).
-// TODO - remove this in Fleet 5 when we remove support for policy_ids under failing_policies_webhook.
-func webhookSettingsWithoutPolicyIDs(webhookSettings any) (map[string]any, error) {
+// webhookSettingsMap serializes the given webhook settings struct to a map.
+func webhookSettingsMap(webhookSettings any) (map[string]any, error) {
 	b, err := json.Marshal(webhookSettings)
 	if err != nil {
 		return nil, fmt.Errorf("marshal webhook settings: %w", err)
@@ -2103,9 +2239,6 @@ func webhookSettingsWithoutPolicyIDs(webhookSettings any) (map[string]any, error
 	var m map[string]any
 	if err := json.Unmarshal(b, &m); err != nil {
 		return nil, fmt.Errorf("unmarshal webhook settings: %w", err)
-	}
-	if fpw, ok := m["failing_policies_webhook"].(map[string]any); ok {
-		delete(fpw, "policy_ids")
 	}
 	return m, nil
 }
@@ -2174,9 +2307,19 @@ func (r *fmaSlugResolver) resolve(fmaID uint) (string, error) {
 	return r.byID[fmaID], nil
 }
 
+// inHouseAppKey identifies the .ipa an in-house app title came from. An iOS
+// .ipa has an iOS and an iPadOS title. A tvOS .ipa is a different archive with
+// one title, and it can have the same bundle identifier as the iOS one.
+func inHouseAppKey(bundleIdentifier *string, platform string) string {
+	if platform == string(fleet.TVOSPlatform) {
+		return ptr.ValOrZero(bundleIdentifier) + "\x00" + platform
+	}
+	return ptr.ValOrZero(bundleIdentifier)
+}
+
 // isDuplicateInHouseApp returns true if this in-house app (.ipa) has already
-// been seen, tracking by filename. In-house apps generate two software titles
-// (one for iOS, one for iPadOS) so we deduplicate them.
+// been seen. An iOS in-house app generates two software titles (one for iOS,
+// one for iPadOS) so we deduplicate them.
 func isDuplicateInHouseApp(sw fleet.SoftwareTitleListResult, seen map[string]struct{}) bool {
 	if len(sw.Packages) == 0 {
 		return false
@@ -2184,10 +2327,11 @@ func isDuplicateInHouseApp(sw fleet.SoftwareTitleListResult, seen map[string]str
 	if filepath.Ext(sw.Packages[0].Name) != ".ipa" {
 		return false
 	}
-	if _, ok := seen[sw.Packages[0].Name]; ok {
+	key := inHouseAppKey(sw.BundleIdentifier, sw.Packages[0].Platform)
+	if _, ok := seen[key]; ok {
 		return true
 	}
-	seen[sw.Packages[0].Name] = struct{}{}
+	seen[key] = struct{}{}
 	return false
 }
 
@@ -2236,43 +2380,42 @@ func generateSoftwareForValidation(client generateGitopsClient, appConfig *fleet
 			continue
 		}
 
-		spec := make(map[string]any)
 		titleID := sw.ID
 
 		switch {
 		case len(sw.Packages) > 0:
-			firstPackage := sw.Packages[0]
-			installer := fleet.SoftwarePackageResponse{TitleID: &titleID}
-			if firstPackage.PackageURL != nil {
-				installer.URL = *firstPackage.PackageURL
-			}
-			if sw.HashSHA256 != nil {
-				installer.HashSHA256 = *sw.HashSHA256
-			}
+			for _, pkg := range sw.Packages {
+				spec := make(map[string]any)
+				installer := fleet.SoftwarePackageResponse{
+					TitleID:     &titleID,
+					InstallerID: pkg.InstallerID,
+					HashSHA256:  pkg.HashSHA256,
+				}
+				if pkg.PackageURL != nil {
+					installer.URL = *pkg.PackageURL
+				}
 
-			if firstPackage.FleetMaintainedAppID != nil {
-				slug, err := slugResolver.resolve(*firstPackage.FleetMaintainedAppID)
-				if err != nil {
-					return nil, nil, nil, err
+				if pkg.FleetMaintainedAppID != nil {
+					slug, err := slugResolver.resolve(*pkg.FleetMaintainedAppID)
+					if err != nil {
+						return nil, nil, nil, err
+					}
+					spec["slug"] = slug
+					installer.Slug = slug
+					fmas = append(fmas, spec)
+				} else {
+					// hash_sha256 and url are only valid for packages, not FMAs.
+					spec["hash_sha256"] = pkg.HashSHA256
+					if pkg.PackageURL != nil {
+						spec["url"] = *pkg.PackageURL
+					}
+					packages = append(packages, spec)
 				}
-				spec["slug"] = slug
-				installer.Slug = slug
-				fmas = append(fmas, spec)
-			} else {
-				// hash_sha256 and url are only valid for packages, not FMAs.
-				if sw.HashSHA256 != nil {
-					spec["hash_sha256"] = *sw.HashSHA256
-				}
-				if firstPackage.PackageURL != nil {
-					spec["url"] = *firstPackage.PackageURL
-				}
-				packages = append(packages, spec)
+				installers = append(installers, installer)
 			}
-			installers = append(installers, installer)
 
 		case len(sw.AppStoreApps) > 0:
-			spec["app_store_id"] = sw.AppStoreApps[0].AppStoreID
-			appStoreApps = append(appStoreApps, spec)
+			appStoreApps = append(appStoreApps, map[string]any{"app_store_id": sw.AppStoreApps[0].AppStoreID})
 			vppApps = append(vppApps, fleet.VPPAppResponse{
 				TitleID:    &titleID,
 				AppStoreID: sw.AppStoreApps[0].AppStoreID,
@@ -2312,6 +2455,88 @@ func setSetupExperienceKeys(spec map[string]any, nativeSelected bool, crossTarge
 	spec["setup_experience_platform"] = strings.Join(platforms, ",")
 }
 
+func (cmd *GenerateGitopsCommand) exceptedNote(exception string) string {
+	changeManagementURL := strings.TrimRight(cmd.AppConfig.ServerSettings.ServerURL, "/") + "/settings/integrations/change-management"
+	return fmt.Sprintf("%q is excepted from GitOps management and was left out. To include it, disable the exception at %s and run this command again.", exception, changeManagementURL)
+}
+
+// leftOutException returns the exception that left key, or a key under it, out
+// of fileName, if any. Exceptions apply to every file, but each file holds only
+// some keys.
+func (cmd *GenerateGitopsCommand) leftOutException(fileName, key string) (string, bool) {
+	paths := map[string]string{"labels": "labels", "settings.secrets": "secrets", "software": "software"}
+	switch fileName {
+	case "default.yml":
+		paths = map[string]string{"labels": "labels", "org_settings.secrets": "secrets"}
+	case "fleets/" + unassignedFileName + ".yml":
+		paths = map[string]string{"software": "software"}
+	}
+	isLeftOut := map[string]bool{"labels": cmd.leftOut.Labels, "secrets": cmd.leftOut.Secrets, "software": cmd.leftOut.Software}
+	for path, exception := range paths {
+		if isLeftOut[exception] && (key == path || strings.HasPrefix(key, path+".") || strings.HasPrefix(path, key+".")) {
+			return exception, true
+		}
+	}
+	return "", false
+}
+
+// addToSoftwareList records how policies reference sw: by hash,
+// Fleet-maintained app, or App Store ID.
+func (cmd *GenerateGitopsCommand) addToSoftwareList(filePath string, sw fleet.SoftwareTitleListResult, slugResolver *fmaSlugResolver) error {
+	switch {
+	case len(sw.Packages) > 0:
+		swEntry := Software{Packages: make(map[uint]SoftwarePackage)}
+		for _, pkg := range sw.Packages {
+			pkgName := ""
+			if pkg.Name != "" {
+				pkgName = fmt.Sprintf(" (%s)", pkg.Name)
+			}
+			var comment string
+			if fleet.IsScriptPackage(strings.ToLower(filepath.Ext(pkg.Name))) {
+				comment = cmd.AddComment(filePath, fmt.Sprintf("%s%s", sw.Name, pkgName))
+			} else {
+				comment = cmd.AddComment(filePath, fmt.Sprintf("%s%s version %s", sw.Name, pkgName, pkg.Version))
+			}
+			swPackage := SoftwarePackage{
+				Hash:    pkg.HashSHA256,
+				Comment: comment,
+			}
+			if pkg.FleetMaintainedAppID != nil {
+				swEntry.MaintainedAppID = *pkg.FleetMaintainedAppID
+				slug, err := slugResolver.resolve(*pkg.FleetMaintainedAppID)
+				if err != nil {
+					return err
+				}
+				swEntry.Slug = slug
+			}
+			swEntry.Packages[pkg.InstallerID] = swPackage
+		}
+		cmd.SoftwareList[sw.ID] = swEntry
+	case len(sw.AppStoreApps) > 0:
+		cmd.SoftwareList[sw.ID] = Software{
+			AppStoreId: sw.AppStoreApps[0].AppStoreID,
+		}
+	}
+	return nil
+}
+
+// listSoftwareForPolicies fills cmd.SoftwareList without generating the
+// software key, for a fleet whose software is excepted from GitOps: its
+// policies still reference that software.
+func (cmd *GenerateGitopsCommand) listSoftwareForPolicies(filePath string, teamID uint) error {
+	software, err := cmd.Client.ListSoftwareTitles(fmt.Sprintf("available_for_install=1&fleet_id=%d&order_key=name", teamID))
+	if err != nil {
+		return err
+	}
+	slugResolver := &fmaSlugResolver{client: cmd.Client, teamID: teamID}
+	for _, sw := range software {
+		if err := cmd.addToSoftwareList(filePath, sw, slugResolver); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func (cmd *GenerateGitopsCommand) generateSoftware(filePath string, teamID uint, teamFilename string, downloadIcons bool) (map[string]interface{}, error) {
 	if !cmd.AppConfig.License.IsPremium() {
 		return nil, nil // software is premium-only
@@ -2339,21 +2564,22 @@ func (cmd *GenerateGitopsCommand) generateSoftware(filePath string, teamID uint,
 
 	// Fill in InstallDuringSetup for software, as that information is only available
 	// from the setup experience endpoint
-	platforms := "macos,windows,linux,ios,ipados,android"
+	platforms := "macos,windows,linux,ios,ipados,tvos,android"
 	setupSoftware, err := cmd.Client.GetSetupExperienceSoftware(platforms, teamID)
 	if err != nil {
 		fmt.Fprintf(cmd.CLI.App.ErrWriter, "Error getting setup software: %s\n", err)
 		return nil, err
 	}
 	// Each .ipa produces one title per platform but is deduplicated to a single
-	// YAML entry below, so collect its selections keyed by filename and emit
+	// YAML entry below, so collect its selections keyed by archive and emit
 	// them as setup_experience_platform instead of the setup_experience boolean.
-	inHouseSetupPlatformsByFilename := make(map[string][]string)
+	inHouseSetupPlatformsByApp := make(map[string][]string)
 	for _, software := range setupSoftware {
 		if len(software.Packages) > 0 && software.Packages[0].InstallDuringSetup != nil && *software.Packages[0].InstallDuringSetup {
 			pkg := software.Packages[0]
 			if filepath.Ext(pkg.Name) == ".ipa" {
-				inHouseSetupPlatformsByFilename[pkg.Name] = append(inHouseSetupPlatformsByFilename[pkg.Name], pkg.Platform)
+				key := inHouseAppKey(software.BundleIdentifier, pkg.Platform)
+				inHouseSetupPlatformsByApp[key] = append(inHouseSetupPlatformsByApp[key], pkg.Platform)
 			} else {
 				setupSoftwareBySoftwareTitle[software.ID] = struct{}{}
 			}
@@ -2398,6 +2624,7 @@ func (cmd *GenerateGitopsCommand) generateSoftware(filePath string, teamID uint,
 	appStoreApps := make([]map[string]any, 0)
 	fmas := make([]map[string]any, 0)
 	dedupeInHouseApps := make(map[string]struct{})
+	takenFilenamePrefixes := make(map[string]bool)
 	slugResolver := &fmaSlugResolver{client: cmd.Client, teamID: teamID}
 	for _, sw := range software {
 		if isDuplicateInHouseApp(sw, dedupeInHouseApps) {
@@ -2412,18 +2639,12 @@ func (cmd *GenerateGitopsCommand) generateSoftware(filePath string, teamID uint,
 			fleet.IsScriptPackage(strings.ToLower(filepath.Ext(sw.Packages[0].Name)))
 
 		softwareSpec := make(map[string]interface{})
+		err := cmd.addToSoftwareList(filePath, sw, slugResolver)
+		if err != nil {
+			return nil, err
+		}
 		switch {
 		case len(sw.Packages) > 0:
-			pkgName := ""
-			if sw.Packages[0].Name != "" {
-				pkgName = fmt.Sprintf(" (%s)", sw.Packages[0].Name)
-			}
-			var comment string
-			if isScriptPackage {
-				comment = cmd.AddComment(filePath, fmt.Sprintf("%s%s", sw.Name, pkgName))
-			} else {
-				comment = cmd.AddComment(filePath, fmt.Sprintf("%s%s version %s", sw.Name, pkgName, sw.Packages[0].Version))
-			}
 			if sw.HashSHA256 == nil {
 				cmd.Messages.Notes = append(cmd.Messages.Notes, Note{
 					Filename: filePath,
@@ -2431,27 +2652,11 @@ func (cmd *GenerateGitopsCommand) generateSoftware(filePath string, teamID uint,
 				})
 				softwareSpec["hash_sha256"] = cmd.AddComment(filePath, "TODO: Add your hash_sha256 here")
 			} else {
-				softwareSpec["hash_sha256"] = *sw.HashSHA256 + " " + comment
-				swEntry := Software{
-					Hash:    *sw.HashSHA256,
-					Comment: comment,
-				}
-				if sw.Packages[0].FleetMaintainedAppID != nil {
-					swEntry.MaintainedAppID = *sw.Packages[0].FleetMaintainedAppID
-					slug, err := slugResolver.resolve(*sw.Packages[0].FleetMaintainedAppID)
-					if err != nil {
-						return nil, err
-					}
-					swEntry.Slug = slug
-				}
-
-				cmd.SoftwareList[sw.ID] = swEntry
+				onlyPackageComment := cmd.SoftwareList[sw.ID].Packages[sw.Packages[0].InstallerID].Comment
+				softwareSpec["hash_sha256"] = *sw.HashSHA256 + " " + onlyPackageComment
 			}
 		case len(sw.AppStoreApps) > 0:
 			softwareSpec["app_store_id"] = sw.AppStoreApps[0].AppStoreID
-			cmd.SoftwareList[sw.ID] = Software{
-				AppStoreId: sw.AppStoreApps[0].AppStoreID,
-			}
 		default:
 			fmt.Fprintf(cmd.CLI.App.ErrWriter, "Error: software %s has no software package or app store app\n", sw.Name)
 			continue
@@ -2480,7 +2685,7 @@ func (cmd *GenerateGitopsCommand) generateSoftware(filePath string, teamID uint,
 
 		if len(softwareTitle.Packages) > 0 {
 			firstPackage := &softwareTitle.Packages[0]
-			filenamePrefix := generateFilename(sw.Name) + "-" + firstPackage.Platform
+			filenamePrefix := uniqueFilename(generateFilename(sw.Name)+"-"+firstPackage.Platform, takenFilenamePrefixes)
 			scriptExtension := scriptExtensionForPlatform(firstPackage.Platform)
 
 			var fmaInstallScriptModified, fmaUninstallScriptModified bool
@@ -2613,7 +2818,7 @@ func (cmd *GenerateGitopsCommand) generateSoftware(filePath string, teamID uint,
 
 		if len(softwareTitle.AppStoreApps) > 0 {
 			firstAppStoreApp := softwareTitle.AppStoreApps[0]
-			filenamePrefix := generateFilename(sw.Name) + "-" + string(firstAppStoreApp.Platform)
+			filenamePrefix := uniqueFilename(generateFilename(sw.Name)+"-"+string(firstAppStoreApp.Platform), takenFilenamePrefixes)
 			softwareSpec["platform"] = firstAppStoreApp.Platform
 
 			if tok := firstAppStoreApp.VPPToken; tok != nil && firstAppStoreApp.Platform != fleet.AndroidPlatform {
@@ -2664,6 +2869,7 @@ func (cmd *GenerateGitopsCommand) generateSoftware(filePath string, teamID uint,
 						versionFilenamePrefix += fmt.Sprintf("-%d", version.VPPAppsTeamsID)
 					}
 					usedVersionFilenamePrefixes[versionFilenamePrefix] = struct{}{}
+					versionFilenamePrefix = uniqueFilename(versionFilenamePrefix, takenFilenamePrefixes)
 				}
 
 				if version.SelfService {
@@ -2683,8 +2889,8 @@ func (cmd *GenerateGitopsCommand) generateSoftware(filePath string, teamID uint,
 				if config != nil && !slices.Equal(config, json.RawMessage("{}")) {
 					// all per-team software-related artifacts are generated in lib/{team}/software
 					switch version.Platform {
-					case fleet.IOSPlatform, fleet.IPadOSPlatform:
-						// iOS/iPadOS configuration is returned as a JSON-encoded
+					case fleet.IOSPlatform, fleet.IPadOSPlatform, fleet.TVOSPlatform:
+						// iOS/iPadOS/tvOS configuration is returned as a JSON-encoded
 						// string of XML; unwrap and write the raw XML.
 						var xmlStr string
 						if err := json.Unmarshal(config, &xmlStr); err != nil {
@@ -2719,7 +2925,7 @@ func (cmd *GenerateGitopsCommand) generateSoftware(filePath string, teamID uint,
 				// export auto-update schedule settings for iOS/iPadOS VPP apps when present.
 				// only VPP apps (those with an AdamID) support auto-update schedules.
 				if version.AutoUpdateEnabled != nil || version.AutoUpdateStartTime != nil || version.AutoUpdateEndTime != nil {
-					if (version.Platform == fleet.IOSPlatform || version.Platform == fleet.IPadOSPlatform) && version.AdamID != "" {
+					if fleet.IsAppleMDMOnlyPlatform(string(version.Platform)) && version.AdamID != "" {
 						if version.AutoUpdateEnabled != nil {
 							versionSpec["auto_update_enabled"] = *version.AutoUpdateEnabled
 						}
@@ -2751,7 +2957,8 @@ func (cmd *GenerateGitopsCommand) generateSoftware(filePath string, teamID uint,
 			// Never set together with the cross-selection emission above: .ipa
 			// titles can't be cross-selected because the setup experience listing
 			// excludes them for any non-mobile target platform.
-			if inHousePlatforms, ok := inHouseSetupPlatformsByFilename[sp.Name]; ok && len(inHousePlatforms) > 0 {
+			inHousePlatforms, ok := inHouseSetupPlatformsByApp[inHouseAppKey(softwareTitle.BundleIdentifier, sp.Platform)]
+			if ok && filepath.Ext(sp.Name) == ".ipa" && len(inHousePlatforms) > 0 {
 				slices.Sort(inHousePlatforms)
 				softwareSpec["setup_experience_platform"] = strings.Join(inHousePlatforms, ",")
 			}

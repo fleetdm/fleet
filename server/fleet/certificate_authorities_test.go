@@ -550,3 +550,23 @@ func TestCertificateAuthorityGoogleCASCA(t *testing.T) {
 		})
 	}
 }
+
+func TestCertificateAuthoritiesBatchOperationsChanges(t *testing.T) {
+	empty := []CertificateAuthorityRef{}
+	require.Equal(t, CertificateAuthorityChanges{Added: empty, Updated: empty, Deleted: empty}, (&CertificateAuthoritiesBatchOperations{}).Changes())
+
+	ca := func(caType CAType, name string) *CertificateAuthority {
+		return &CertificateAuthority{Type: string(caType), Name: new(name)}
+	}
+	ops := &CertificateAuthoritiesBatchOperations{
+		Add:    []*CertificateAuthority{ca(CATypeSmallstep, "B"), ca(CATypeDigiCert, "Z"), ca(CATypeSmallstep, "A")},
+		Delete: []*CertificateAuthority{ca(CATypeHydrant, "WIFI"), {Type: string(CATypeEJBCA)}},
+	}
+	require.Equal(t, CertificateAuthorityChanges{
+		Added: []CertificateAuthorityRef{
+			{Type: string(CATypeDigiCert), Name: "Z"}, {Type: string(CATypeSmallstep), Name: "A"}, {Type: string(CATypeSmallstep), Name: "B"},
+		},
+		Updated: empty,
+		Deleted: []CertificateAuthorityRef{{Type: string(CATypeEJBCA)}, {Type: string(CATypeHydrant), Name: "WIFI"}},
+	}, ops.Changes())
+}

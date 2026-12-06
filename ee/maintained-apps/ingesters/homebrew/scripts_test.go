@@ -16,7 +16,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestInstallScriptDmgExtractUsesYesPipe(t *testing.T) {
+func TestInstallScriptDmgExtract(t *testing.T) {
 	cask := &brewCask{
 		Artifacts: []*brewArtifact{
 			{
@@ -33,16 +33,178 @@ func TestInstallScriptDmgExtractUsesYesPipe(t *testing.T) {
 		InstallerFormat:  "dmg",
 	}, cask)
 	require.NoError(t, err)
-	require.Contains(t, script, "yes | hdiutil attach -plist -nobrowse -readonly -mountpoint")
-	require.Contains(t, script, `|| exit 1`)
-	detach := `hdiutil detach "$MOUNT_POINT" || { sleep 2; hdiutil detach "$MOUNT_POINT"; } || hdiutil detach -force "$MOUNT_POINT" || true`
-	// A busy volume is retried and then forced on both the failure and success paths.
-	require.Equal(t, 2, strings.Count(script, detach))
+	require.Contains(t, script, "\n"+attachDmgFunc+"\n")
+	require.Contains(t, script, "\n"+detachDmgFunc+"\n")
 	// A failed staging copy detaches and exits before the existing app is backed up;
 	// a successful one falls through to the same detach.
-	staging := "if ! sudo cp -R \"$MOUNT_POINT\"/* \"$TMPDIR\"; then\n\t" + detach + "\n\texit 1\nfi\n"
-	require.Contains(t, script, staging+detach+"\n")
+	staging := `attach_dmg "$INSTALLER_PATH" "$MOUNT_POINT" || exit 1
+if ! cp -R "$MOUNT_POINT"/* "$TMPDIR"; then
+	detach_dmg "$MOUNT_POINT"
+	exit 1
+fi
+detach_dmg "$MOUNT_POINT"
+`
+	require.Contains(t, script, staging)
 	require.Less(t, strings.Index(script, staging), strings.Index(script, "quit_and_track_application '"))
+}
+
+// TestDmgHelpersPickToolByMacOSVersion runs attach_dmg and detach_dmg with the
+// disk tools stubbed. hdiutil attach and detach are deprecated from macOS 14.
+func TestDmgHelpersPickToolByMacOSVersion(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("requires bash")
+	}
+	bash, err := exec.LookPath("bash")
+	if err != nil {
+		t.Skip("bash not found")
+	}
+	run := func(t *testing.T, version, stubs string) string {
+		t.Helper()
+		script := "sw_vers() { echo '" + version + `'; }
+yes() { echo y; }
+sleep() { :; }
+diskutil() { echo "diskutil $*"; }
+hdiutil() { echo "hdiutil $*"; }
+plutil() { cat >/dev/null; echo disk4; }
+` + stubs + attachDmgFunc + "\n" + detachDmgFunc + `
+attach_dmg "/tmp/a b.dmg" /tmp/mp || exit 9
+detach_dmg /tmp/mp || exit 8
+`
+		out, err := exec.Command(bash, "-c", script).CombinedOutput()
+		require.NoError(t, err, string(out))
+		return string(out)
+	}
+
+	for _, version := range []string{"27.2", "27.2.1", "27.3", "28", "28.0.1"} {
+		out := run(t, version, "")
+		require.Equal(t, "diskutil image attach --plist --readOnly --mountOptions nobrowse --mountPoint /tmp/mp /tmp/a b.dmg\ndiskutil eject /tmp/mp\n", out, version)
+	}
+	// Before 27.2, diskutil image blocks on a GUI prompt for a license agreement.
+	for _, version := range []string{"27", "27.1", "27.1.9", "27.0", "26.5.1", "15.7.2", "14.0", "13.7.8", "10.15.7", ""} {
+		out := run(t, version, "")
+		require.Equal(t, "hdiutil attach -plist -nobrowse -readonly -mountpoint /tmp/mp /tmp/a b.dmg\nhdiutil detach /tmp/mp\n", out, version)
+	}
+
+	// A failed attach is reported to the caller.
+	for _, version := range []string{"27.2.1", "13.7.8"} {
+		script := "sw_vers() { echo '" + version + "'; }\ndiskutil() { return 1; }\nhdiutil() { return 1; }\n" + attachDmgFunc + "\nattach_dmg /tmp/a.dmg /tmp/mp\n"
+		require.Error(t, exec.Command(bash, "-c", script).Run(), version)
+	}
+
+	// A busy volume is retried, then force-unmounted and its image's disk ejected.
+	busy := `diskutil() {
+  echo "diskutil $*"
+  [[ "$1 $2" != "eject /tmp/mp" ]]
+}
+`
+	require.Equal(t, `diskutil image attach --plist --readOnly --mountOptions nobrowse --mountPoint /tmp/mp /tmp/a b.dmg
+diskutil eject /tmp/mp
+diskutil eject /tmp/mp
+diskutil unmount force /tmp/mp
+diskutil eject disk4
+`, run(t, "27.2.1", busy))
+	// Nothing outside the image is ejected when its disk can't be read.
+	require.Equal(t, `diskutil image attach --plist --readOnly --mountOptions nobrowse --mountPoint /tmp/mp /tmp/a b.dmg
+diskutil eject /tmp/mp
+diskutil eject /tmp/mp
+`, run(t, "27.2.1", busy+"plutil() { cat >/dev/null; echo '/'; }\n"))
+	// A detach that fails every way doesn't fail the install.
+	require.Equal(t, `diskutil image attach --plist --readOnly --mountOptions nobrowse --mountPoint /tmp/mp /tmp/a b.dmg
+diskutil eject /tmp/mp
+diskutil eject /tmp/mp
+diskutil unmount force /tmp/mp
+`, run(t, "27.2.1", "diskutil() {\n  echo \"diskutil $*\"\n  [[ \"$1\" == image ]]\n}\n"))
+	require.Equal(t, `hdiutil attach -plist -nobrowse -readonly -mountpoint /tmp/mp /tmp/a b.dmg
+hdiutil detach /tmp/mp
+hdiutil detach /tmp/mp
+hdiutil detach -force /tmp/mp
+`, run(t, "13.7.8", "hdiutil() {\n  echo \"hdiutil $*\"\n  [[ \"$1\" == attach ]]\n}\n"))
+
+	// Under set -euo pipefail, the real yes dies of SIGPIPE after a good attach,
+	// and a failed disk lookup must still reach the eject.
+	for _, version := range []string{"27.2.1", "13.7.8"} {
+		script := "set -euo pipefail\nsw_vers() { echo '" + version + `'; }
+diskutil() { [[ "$1" != info ]] || return 1; echo "diskutil $*"; }
+hdiutil() { echo "hdiutil $*"; }
+plutil() { cat >/dev/null; return 1; }
+` + attachDmgFunc + "\n" + detachDmgFunc + `
+attach_dmg /tmp/a.dmg /tmp/mp
+detach_dmg /tmp/mp
+echo done
+`
+		out, err := exec.Command(bash, "-c", script).CombinedOutput()
+		require.NoError(t, err, string(out))
+		require.Regexp(t, `(diskutil eject|hdiutil detach) /tmp/mp\ndone\n$`, string(out), version)
+	}
+}
+
+// dmgToolCall matches a disk image command outside the dmg helpers.
+var dmgToolCall = regexp.MustCompile(`\b(hdiutil|diskutil)\b`)
+
+// checkDmgHelpers fails when a script that mounts a dmg doesn't carry the current
+// attach_dmg and detach_dmg, or calls hdiutil or diskutil outside them.
+func checkDmgHelpers(t *testing.T, name, script string) bool {
+	t.Helper()
+	if !strings.Contains(script, "attach_dmg") && !dmgToolCall.MatchString(script) {
+		return false
+	}
+	require.Contains(t, script, "\n"+attachDmgFunc+"\n", "%s has a missing or stale copy of attach_dmg", name)
+	require.Contains(t, script, "\n"+detachDmgFunc+"\n", "%s has a missing or stale copy of detach_dmg", name)
+	for _, fn := range []string{"attach_dmg", "detach_dmg"} {
+		require.Len(t, regexp.MustCompile(`(?m)^\s*`+fn+`\(\)`).FindAllString(script, -1), 1, "%s redefines %s", name, fn)
+	}
+	rest := strings.ReplaceAll(strings.ReplaceAll(script, attachDmgFunc, ""), detachDmgFunc, "")
+	require.Empty(t, dmgToolCall.FindAllString(rest, -1), "%s calls hdiutil or diskutil outside attach_dmg and detach_dmg", name)
+	return true
+}
+
+func TestCustomInstallScriptsUseCurrentDmgHelpers(t *testing.T) {
+	paths, err := filepath.Glob("../../inputs/homebrew/scripts/*.sh")
+	require.NoError(t, err)
+	require.NotEmpty(t, paths)
+	var mounting int
+	for _, path := range paths {
+		b, err := os.ReadFile(path)
+		require.NoError(t, err)
+		if checkDmgHelpers(t, filepath.Base(path), string(b)) {
+			mounting++
+		}
+	}
+	require.NotZero(t, mounting)
+}
+
+// TestFrozenOutputsUseCurrentDmgHelpers covers frozen manifests, which the
+// ingester doesn't rewrite.
+func TestFrozenOutputsUseCurrentDmgHelpers(t *testing.T) {
+	inputs, err := filepath.Glob("../../inputs/homebrew/*.json")
+	require.NoError(t, err)
+	require.NotEmpty(t, inputs)
+	var mounting int
+	for _, input := range inputs {
+		b, err := os.ReadFile(input)
+		require.NoError(t, err)
+		var app inputApp
+		require.NoError(t, json.Unmarshal(b, &app), input)
+		if !app.Frozen {
+			continue
+		}
+		path := filepath.Join("../../outputs", strings.Split(app.Slug, "/")[0], "darwin.json")
+		b, err = os.ReadFile(path)
+		require.NoError(t, err)
+		var manifest struct {
+			Versions []struct {
+				InstallScriptRef string `json:"install_script_ref"`
+			} `json:"versions"`
+			Refs map[string]string `json:"refs"`
+		}
+		require.NoError(t, json.Unmarshal(b, &manifest), path)
+		for _, v := range manifest.Versions {
+			if checkDmgHelpers(t, path, manifest.Refs[v.InstallScriptRef]) {
+				mounting++
+			}
+		}
+	}
+	require.NotZero(t, mounting)
 }
 
 // TestInstallScriptPkgPropagatesInstallerExitCode guards against a regression
@@ -62,7 +224,7 @@ func TestInstallScriptPkgPropagatesInstallerExitCode(t *testing.T) {
 		InstallerFormat:  "pkg",
 	}, cask)
 	require.NoError(t, err)
-	require.Contains(t, script, `sudo installer -pkg "$TMPDIR/Foo-1.0.pkg" -target / || exit $?`)
+	require.Contains(t, script, `installer -pkg "$TMPDIR/Foo-1.0.pkg" -target / || exit $?`)
 	// relaunch still runs, but only after the install command's exit code is checked.
 	require.Contains(t, script, "relaunch_application 'com.example.Foo'")
 }
@@ -87,7 +249,7 @@ func TestInstallScriptPkgWithChoicesPropagatesExitCode(t *testing.T) {
 	require.NoError(t, err)
 	require.Contains(t, script, `-applyChoiceChangesXML "$CHOICE_XML" || exit $?`)
 	// The pkg filename must stay inside the quotes so filenames with spaces don't word-split.
-	require.Contains(t, script, `sudo installer -pkg "$TMPDIR/Foo-1.0.pkg" -target /`)
+	require.Contains(t, script, `installer -pkg "$TMPDIR/Foo-1.0.pkg" -target /`)
 }
 
 // TestInstallScriptAppCopyPropagatesAndRestores is the cp -R equivalent: a
@@ -108,15 +270,15 @@ func TestInstallScriptAppCopyPropagatesAndRestores(t *testing.T) {
 	}, cask)
 	require.NoError(t, err)
 	// A failed move-aside must not fall through to a copy that merges stale files into the old app.
-	require.Contains(t, script, `sudo mv "$APPDIR/Foo.app" "$TMPDIR/Foo.app.bkp" || exit $?`)
+	require.Contains(t, script, `mv "$APPDIR/Foo.app" "$TMPDIR/Foo.app.bkp" || exit $?`)
 	// On copy failure the partial copy is removed (even on a fresh install with
 	// no backup), the previous version is restored, and the script exits non-zero.
-	require.Contains(t, script, `if ! sudo cp -R "$TMPDIR/Foo.app" "$APPDIR"; then
+	require.Contains(t, script, `if ! cp -R "$TMPDIR/Foo.app" "$APPDIR"; then
 	# remove the partial copy so a failed install isn't inventoried as the new
 	# version, then restore the previous version if there was one
-	sudo rm -rf "$APPDIR/Foo.app"
+	rm -rf "$APPDIR/Foo.app"
 	if [ -d "$TMPDIR/Foo.app.bkp" ]; then
-		sudo mv "$TMPDIR/Foo.app.bkp" "$APPDIR/Foo.app"
+		mv "$TMPDIR/Foo.app.bkp" "$APPDIR/Foo.app"
 	fi
 	exit 1
 fi`)
@@ -146,6 +308,8 @@ realpath() { echo /tmp/fleet-test/installer; }
 ditto() { echo "ditto: Couldn't read pkzip signature." >&2; return 1; }
 sleep() { :; }
 sudo() { echo "sudo $*"; }
+cp() { echo "cp $*"; }
+mv() { echo "mv $*"; }
 open() { :; }
 ps() { :; }
 defaults() { :; }
@@ -156,8 +320,8 @@ osascript() { echo true; }
 	require.ErrorAs(t, err, &exitErr, string(out))
 	require.Equal(t, 1, exitErr.ExitCode(), string(out))
 	require.NotContains(t, string(out), "Quitting application")
-	require.NotContains(t, string(out), "sudo mv")
-	require.NotContains(t, string(out), "sudo cp")
+	require.NotContains(t, string(out), "mv ")
+	require.NotContains(t, string(out), "cp -R")
 }
 
 // uncheckedExtractions returns archive extraction lines in install scripts
@@ -233,8 +397,8 @@ func TestInstallScriptStopsWhenAppWontQuit(t *testing.T) {
 		artifact *brewArtifact
 		replace  string
 	}{
-		"app": {"zip", &brewArtifact{App: []optjson.StringOr[*brewAppTarget]{{String: "Foo.app"}}}, `sudo cp -R`},
-		"pkg": {"pkg", &brewArtifact{Pkg: []optjson.StringOr[*brewPkgChoices]{{String: "Foo-1.0.pkg"}}}, `sudo installer -pkg`},
+		"app": {"zip", &brewArtifact{App: []optjson.StringOr[*brewAppTarget]{{String: "Foo.app"}}}, `cp -R`},
+		"pkg": {"pkg", &brewArtifact{Pkg: []optjson.StringOr[*brewPkgChoices]{{String: "Foo-1.0.pkg"}}}, `installer -pkg`},
 	}
 
 	// mode is how the app responds: "not-running", "quits", "ignores" (accepts
@@ -255,7 +419,7 @@ realpath() { echo /tmp/fleet-test/installer; }
 ditto() { :; }
 sleep() { SECONDS=$((SECONDS + $1)); }
 sudo() { echo "sudo $*"; }
-open() { :; }
+` + rootCommandStubs + `open() { :; }
 ps() {
   local quits=0
   [[ -e "$quit_file" ]] && quits=$(grep -c . "$quit_file")
@@ -325,6 +489,117 @@ osascript() {
 				require.Contains(t, out, "Application 'com.example.Foo' did not quit.")
 				require.NotContains(t, out, installer.replace)
 				require.NotContains(t, out, "Relaunching application")
+			}
+		})
+	}
+}
+
+// TestQuitHelpersForceQuitWhenAppWontQuit runs both quit helpers against an
+// app that ignores the quit event. Its console-user processes get SIGTERM,
+// then SIGKILL, and the caller only carries on once none is left.
+func TestQuitHelpersForceQuitWhenAppWontQuit(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("requires bash")
+	}
+	bash, err := exec.LookPath("bash")
+	if err != nil {
+		t.Skip("bash not found")
+	}
+
+	// mode is what ends the app: "term", "kill", "nothing", "exited" (it quits
+	// just after the polite window, before its processes are listed), "unseen"
+	// (ps doesn't list it, but it still 'is running'), "other-user" (it runs in
+	// another user's session, so nothing is signalled) or "ps-fails".
+	run := func(t *testing.T, helper, call, mode string) (string, error) {
+		stubs := `mode=` + mode + `
+signal_file=` + shellSingleQuote(filepath.Join(t.TempDir(), "signals")) + `
+stat() { echo alice; }
+id() { echo 501; }
+sleep() { SECONDS=$((SECONDS + $1)); }
+kill() { echo "kill $*"; echo "$1" >> "$signal_file"; }
+sudo() { echo "sudo $*"; shift 2; "$@"; }
+ps() {
+  [[ "$mode" == exited ]] && touch "$signal_file.exited"
+  [[ "$mode" == exited || "$mode" == unseen ]] && return 0
+  [[ "$mode" == ps-fails && "$*" == *pid=* ]] && return 1
+  [[ "$mode" == term ]] && grep -qs -- -TERM "$signal_file" && return 0
+  [[ "$mode" == kill ]] && grep -qs -- -KILL "$signal_file" && return 0
+  local uid=501
+  [[ "$mode" == other-user ]] && uid=502
+  if [[ "$*" == *pid=* ]]; then
+    echo "  321 $uid /Applications/My Foo.app/Contents/MacOS/Foo"
+    echo "  322 $uid /Applications/My Foo.app/Contents/Frameworks/Foo Helper.app/Contents/MacOS/Foo Helper"
+    echo "  323 0 /Applications/My Foo.app/Contents/MacOS/food"
+    echo "  324 $uid /Applications/Bar.app/Contents/MacOS/Bar"
+  else
+    echo "/Applications/My Foo.app/Contents/MacOS/Foo"
+  fi
+}
+defaults() {
+  case "$2" in
+    "/Applications/My Foo.app/Contents/Info") echo com.example.foo ;;
+    "/Applications/My Foo.app/Contents/Frameworks/Foo Helper.app/Contents/Info") echo com.example.Foo.helper ;;
+    *) echo com.example.Bar ;;
+  esac
+}
+osascript() {
+  case "$4" in
+    *" to quit") echo "execution error: Foo got an error: User canceled. (-128)" >&2; return 1 ;;
+    *" is running") [[ -e "$signal_file.exited" ]] && echo false || echo true ;;
+  esac
+}
+`
+		script := stubs + appProcessRunningFunc + forceQuitApplicationFunc + helper + call + " com.example.Foo || exit 1\necho carried-on\n"
+		out, err := exec.Command(bash, "-c", script).CombinedOutput()
+		return string(out), err
+	}
+
+	helpers := map[string]string{
+		"quit_application":           quitApplicationFunc,
+		"quit_and_track_application": quitAndTrackApplicationFunc,
+	}
+	for call, helper := range helpers {
+		t.Run(call, func(t *testing.T) {
+			out, err := run(t, helper, call, "term")
+			require.NoError(t, err, out)
+			require.Contains(t, out, "Application 'com.example.Foo' did not quit.")
+			require.Contains(t, out, "Last quit error: execution error: Foo got an error: User canceled. (-128)")
+			require.Contains(t, out, "kill -TERM 321\n")
+			if os.Geteuid() == 0 {
+				require.Contains(t, out, "sudo -u alice kill -TERM 321\n")
+			}
+			require.NotContains(t, out, "-KILL")
+			require.Contains(t, out, "Application 'com.example.Foo' stopped.")
+			require.Contains(t, out, "carried-on")
+
+			out, err = run(t, helper, call, "kill")
+			require.NoError(t, err, out)
+			require.Contains(t, out, "kill -TERM 321\n")
+			require.Contains(t, out, "kill -KILL 321\n")
+			require.Contains(t, out, "carried-on")
+
+			out, err = run(t, helper, call, "exited")
+			require.NoError(t, err, out)
+			require.Contains(t, out, "Application 'com.example.Foo' did not quit.")
+			require.Contains(t, out, "Application 'com.example.Foo' is no longer running.")
+			require.NotContains(t, out, "kill ")
+			require.Contains(t, out, "carried-on")
+
+			for mode, msg := range map[string]string{
+				"nothing":    "Application 'com.example.Foo' did not stop.",
+				"unseen":     "Found no process to stop for application 'com.example.Foo'.",
+				"other-user": "Found no process to stop for application 'com.example.Foo'.",
+				"ps-fails":   "Couldn't check whether application 'com.example.Foo' is running.",
+			} {
+				out, err = run(t, helper, call, mode)
+				var exitErr *exec.ExitError
+				require.ErrorAs(t, err, &exitErr, out)
+				require.Equal(t, 1, exitErr.ExitCode(), out)
+				require.Contains(t, out, msg)
+				require.NotContains(t, out, "carried-on")
+				if mode != "nothing" {
+					require.NotContains(t, out, "kill ")
+				}
 			}
 		})
 	}
@@ -970,174 +1245,6 @@ kill() {
 	})
 }
 
-// TestI1ProfilerScriptsForceQuitWhenQuitIsRefused runs the i1Profiler scripts
-// against a fake process table. i1Profiler refuses a quit request while one of
-// its dialogs is open, so after the polite quit fails they signal the GUI only
-// (never the tray app), relaunch it after an install, and stop before
-// installing or removing anything if it survives SIGKILL.
-func TestI1ProfilerScriptsForceQuitWhenQuitIsRefused(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("requires bash")
-	}
-	if os.Geteuid() == 0 {
-		t.Skip("as root the relaunch goes through /bin/launchctl asuser, which can't be stubbed")
-	}
-	bash, err := exec.LookPath("bash")
-	if err != nil {
-		t.Skip("bash not found")
-	}
-
-	readScript := func(name string) string {
-		b, err := os.ReadFile(filepath.Join("../../inputs/homebrew/scripts", name))
-		require.NoError(t, err)
-		return string(b)
-	}
-	install := readScript("i1profiler-install.sh")
-	uninstall := readScript("i1profiler-uninstall.sh")
-
-	// The install script cases cover the helpers, so both copies must match.
-	helpers := regexp.MustCompile(`(?s)\ni1profiler_pids\(\) \{.*?\nforce_quit_i1profiler\(\) \{.*?\n\}\n`)
-	require.NotEmpty(t, helpers.FindString(install))
-	require.Equal(t, helpers.FindString(install), helpers.FindString(uninstall))
-
-	// Everything after the quit call removes services and files, so it's
-	// replaced with a marker.
-	quitCall := "\nquit_application 'com.x-rite.i1Profiler' || force_quit_i1profiler || exit 1\n"
-	i := strings.Index(uninstall, quitCall)
-	require.Positive(t, i)
-	uninstall = uninstall[:i+len(quitCall)] + "echo 'Removing i1Profiler.'\n"
-
-	const exe = "/Applications/i1Profiler/i1Profiler.app/Contents/MacOS/i1Profiler"
-	const tray = "201 unkillable /Applications/i1Profiler/i1ProfilerTray.app/Contents/MacOS/i1ProfilerTray"
-
-	// Each process is "<pid> <behavior> <args>". The GUI quits when asked
-	// ("polite"), exits on SIGTERM ("exits"), only on SIGKILL ("stubborn"), or
-	// never ("unkillable"). opens records the arguments of each open call.
-	run := func(t *testing.T, script string, procs ...string) (out, signals, opens string, err error) {
-		dir := t.TempDir()
-		procFile := filepath.Join(dir, "procs")
-		sigFile := filepath.Join(dir, "signals")
-		openFile := filepath.Join(dir, "opens")
-		require.NoError(t, os.WriteFile(procFile, []byte(strings.Join(procs, "\n")+"\n"), 0o600))
-		require.NoError(t, os.WriteFile(sigFile, nil, 0o600))
-		require.NoError(t, os.WriteFile(openFile, nil, 0o600))
-		stubs := `procs=` + shellSingleQuote(procFile) + `
-signals=` + shellSingleQuote(sigFile) + `
-opens=` + shellSingleQuote(openFile) + `
-exe=` + shellSingleQuote(exe) + `
-INSTALLER_PATH=/tmp/fleet-test/i1Profiler.zip
-realpath() { echo "$1"; }
-ditto() { :; }
-sleep() { SECONDS=$((SECONDS + $1)); }
-scutil() { :; }
-launchctl() { :; }
-stat() { echo alice; }
-sudo() { echo "sudo $*"; }
-open() { echo "$*" >> "$opens"; }
-ps() { grep . "$procs" | sed -E 's/^([0-9]+) [a-z]+ /  \1 /'; }
-gui_running() { grep -qF " $exe" "$procs"; }
-osascript() {
-  case "$*" in
-    *" to quit"*)
-      if grep -q '^[0-9]* polite ' "$procs"; then
-        awk '$2 != "polite"' "$procs" > "$procs.new" && command mv "$procs.new" "$procs"
-      elif gui_running; then
-        echo "execution error: User canceled. (-128)" >&2
-        return 1
-      fi
-      ;;
-    *" is running"*) gui_running && echo true || echo false ;;
-  esac
-}
-kill() {
-  local sig="$1" pid behavior
-  shift
-  for pid in "$@"; do
-    echo "$sig $pid" >> "$signals"
-    behavior=$(awk -v p="$pid" '$1 == p { print $2 }' "$procs")
-    case "$sig $behavior" in
-      "-TERM exits" | "-KILL exits" | "-KILL stubborn")
-        awk -v p="$pid" '$1 != p' "$procs" > "$procs.new" && command mv "$procs.new" "$procs" ;;
-    esac
-  done
-}
-`
-		b, err := exec.Command(bash, "-c", stubs+script).CombinedOutput()
-		sigs, readErr := os.ReadFile(sigFile)
-		require.NoError(t, readErr)
-		opened, readErr := os.ReadFile(openFile)
-		require.NoError(t, readErr)
-		return string(b), string(sigs), string(opened), err
-	}
-	requireExit1 := func(t *testing.T, err error, out string) {
-		var exitErr *exec.ExitError
-		require.ErrorAs(t, err, &exitErr, out)
-		require.Equal(t, 1, exitErr.ExitCode(), out)
-	}
-	const installs = "sudo installer -pkg /tmp/fleet-test/i1Profiler.pkg -target /"
-	const relaunch = "Relaunching application 'com.x-rite.i1Profiler'..."
-
-	t.Run("not running", func(t *testing.T) {
-		out, signals, opens, err := run(t, install, tray)
-		require.NoError(t, err, out)
-		require.Empty(t, signals)
-		require.Empty(t, opens)
-		require.Contains(t, out, installs)
-		require.NotContains(t, out, relaunch)
-	})
-
-	t.Run("quits when asked", func(t *testing.T) {
-		out, signals, opens, err := run(t, install, "101 polite "+exe, tray)
-		require.NoError(t, err, out)
-		require.Empty(t, signals)
-		require.Equal(t, "-b com.x-rite.i1Profiler\n", opens)
-		require.Contains(t, out, "quit successfully.")
-		require.Contains(t, out, installs)
-		require.Contains(t, out, relaunch)
-	})
-
-	t.Run("quit refused, exits on SIGTERM", func(t *testing.T) {
-		out, signals, opens, err := run(t, install, "101 exits "+exe, tray)
-		require.NoError(t, err, out)
-		require.Equal(t, "-TERM 101\n", signals)
-		require.Equal(t, "-b com.x-rite.i1Profiler\n", opens)
-		require.Contains(t, out, "Forcing i1Profiler to quit...")
-		require.Less(t, strings.Index(out, "i1Profiler quit."), strings.Index(out, installs))
-		require.Less(t, strings.Index(out, installs), strings.Index(out, relaunch))
-	})
-
-	t.Run("quit refused, needs SIGKILL", func(t *testing.T) {
-		out, signals, _, err := run(t, install, "101 stubborn "+exe, tray)
-		require.NoError(t, err, out)
-		require.Equal(t, "-TERM 101\n-KILL 101\n", signals)
-		require.Contains(t, out, installs)
-		require.Contains(t, out, relaunch)
-	})
-
-	t.Run("install stops when the GUI survives", func(t *testing.T) {
-		out, signals, opens, err := run(t, install, "101 unkillable "+exe, tray)
-		requireExit1(t, err, out)
-		require.Equal(t, "-TERM 101\n-KILL 101\n", signals)
-		require.Empty(t, opens)
-		require.Contains(t, out, "i1Profiler did not quit.")
-		require.NotContains(t, out, "installer")
-		require.NotContains(t, out, relaunch)
-	})
-
-	t.Run("uninstall", func(t *testing.T) {
-		out, _, _, err := run(t, uninstall, "101 unkillable "+exe, tray)
-		requireExit1(t, err, out)
-		require.NotContains(t, out, "Removing launchctl service")
-		require.NotContains(t, out, "Removing i1Profiler.")
-
-		out, signals, opens, err := run(t, uninstall, "101 exits "+exe, tray)
-		require.NoError(t, err, out)
-		require.Equal(t, "-TERM 101\n", signals)
-		require.Empty(t, opens)
-		require.Contains(t, out, "Removing i1Profiler.")
-	})
-}
-
 // TestWezTermScriptsQuitWithSIGTERM runs the WezTerm scripts against a fake
 // process table. WezTerm prompts before it quits, so they send SIGTERM to the
 // console user's WezTerm GUI processes only, found by bundle ID, relaunch it
@@ -1175,7 +1282,7 @@ func TestWezTermScriptsQuitWithSIGTERM(t *testing.T) {
 		require.True(t, strings.HasSuffix(script, tail))
 		return script[:i+len(quitCall)] + marker + tail
 	}
-	install = cut(install, "\nquit_and_track_wezterm || exit 1\n", "echo 'Installing WezTerm.'\n", "\nrelaunch_application 'com.github.wez.wezterm'\n")
+	install = cut(install, "\nquit_and_track_wezterm || exit 1\n", "echo 'Installing WezTerm.'\n", "\nrelaunch_application 'com.github.wez.wezterm' \"$APPDIR/WezTerm.app\"\n")
 	uninstall = cut(uninstall, "\nquit_wezterm || exit 1\n", "echo 'Removing WezTerm.'\n", "")
 
 	type result struct {
@@ -1273,7 +1380,7 @@ kill() {
 		require.Equal(t, "-TERM 101\n-TERM 102\n", r.signals)
 		require.Contains(t, r.out, "Application 'com.github.wez.wezterm' quit successfully.")
 		require.Contains(t, r.out, "Installing WezTerm.")
-		require.Equal(t, "-b com.github.wez.wezterm\n", r.opened)
+		require.Equal(t, "/Applications//WezTerm.app\n", r.opened)
 	})
 
 	t.Run("install stops when it won't quit", func(t *testing.T) {
@@ -1322,12 +1429,11 @@ kill() {
 	})
 }
 
-// TestAffinityInstallRelaunchesByPath runs the Affinity install script with
-// osascript and open stubbed out. Opening Affinity by bundle ID right after
-// it's replaced fails, so the script opens the new copy by path, retries every
-// 10 seconds for up to 2 minutes, and logs open's error. A relaunch that keeps
-// failing doesn't fail the install.
-func TestAffinityInstallRelaunchesByPath(t *testing.T) {
+// TestRelaunchStopsAfterALateWakeUp runs relaunch_application with a sleep that
+// returns later than it was asked to, as it would if the Mac suspended partway
+// through. The loop picks the next attempt from SECONDS + delay before
+// sleeping, so it has to re-check afterwards instead of trusting that estimate.
+func TestRelaunchStopsAfterALateWakeUp(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("requires bash")
 	}
@@ -1338,15 +1444,93 @@ func TestAffinityInstallRelaunchesByPath(t *testing.T) {
 	if err != nil {
 		t.Skip("bash not found")
 	}
-	b, err := os.ReadFile("../../inputs/homebrew/scripts/affinity-install.sh")
-	require.NoError(t, err)
 
-	// open fails its first openFailures calls. running is whether Affinity is
-	// open before the install; it quits on the first quit event.
-	run := func(t *testing.T, running bool, openFailures int) (string, []string) {
-		dir := t.TempDir()
-		openFile := filepath.Join(dir, "opened")
-		stubs := `running=` + strconv.FormatBool(running) + `
+	for name, tc := range map[string]struct {
+		sleepMultiplier int
+		wantAttempts    int
+	}{
+		// 0, 2, 6, 14, 24; a sixth would start at 34.
+		"sleep is punctual": {1, 5},
+		// The first sleep of 2s returns after 30s. That is the deadline exactly,
+		// which still gets an attempt, and the next would start at 34.
+		"wakes exactly on the deadline": {15, 2},
+		// The first sleep of 2s returns after 100s, well past the budget.
+		"wakes long after the deadline": {50, 1},
+	} {
+		t.Run(name, func(t *testing.T) {
+			script := `opened=` + shellSingleQuote(filepath.Join(t.TempDir(), "opened")) + `
+stat() { echo alice; }
+id() { echo 501; }
+sleep() { SECONDS=$((SECONDS + $1 * ` + strconv.Itoa(tc.sleepMultiplier) + `)); }
+open() { echo open >> "$opened"; echo "LSOpenURLsWithRole() failed with error -10810." >&2; return 1; }
+export APP_WAS_RUNNING_com_example_Foo=1
+` + relaunchApplicationFunc + `
+relaunch_application 'com.example.Foo'
+`
+			out, err := exec.Command(bash, "-c", script).CombinedOutput()
+			require.NoError(t, err, string(out))
+			got := strings.Count(string(out), "to relaunch application 'com.example.Foo' failed")
+			require.Equal(t, tc.wantAttempts, got, string(out))
+			require.Contains(t, string(out), "Failed to relaunch application 'com.example.Foo'.")
+		})
+	}
+}
+
+// TestInstallScriptRelaunchRetriesAndLogs runs generated install scripts with
+// osascript and open stubbed out. An app installed from a single .app is
+// relaunched by path, otherwise by bundle ID; a failed open is retried with a
+// backoff for up to 30 seconds with its error logged, and a relaunch that keeps
+// failing doesn't fail the install.
+func TestInstallScriptRelaunchRetriesAndLogs(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("requires bash")
+	}
+	if os.Geteuid() == 0 {
+		t.Skip("as root the relaunch goes through /bin/launchctl asuser, which can't be stubbed")
+	}
+	bash, err := exec.LookPath("bash")
+	if err != nil {
+		t.Skip("bash not found")
+	}
+
+	app := func(names ...string) *brewArtifact {
+		a := &brewArtifact{}
+		for _, n := range names {
+			a.App = append(a.App, optjson.StringOr[*brewAppTarget]{String: n})
+		}
+		return a
+	}
+	for name, tc := range map[string]struct {
+		format    string
+		artifacts []*brewArtifact
+		openArgs  []string
+	}{
+		"single app":   {"zip", []*brewArtifact{app("Foo.app")}, []string{"/Applications//Foo.app"}},
+		"app with $":   {"zip", []*brewArtifact{app("Foo $HOME.app")}, []string{"/Applications//Foo", "$HOME.app"}},
+		"several apps": {"zip", []*brewArtifact{app("Foo.app", "Foo Helper.app")}, []string{"-b", "com.example.Foo"}},
+		// Two artifacts each installing one app: the cask still has no single
+		// bundle to open, so it must fall back to the bundle ID rather than
+		// opening whichever app the last artifact copied.
+		"apps in two artifacts": {"zip", []*brewArtifact{app("Foo.app"), app("Foo Helper.app")}, []string{"-b", "com.example.Foo"}},
+		// 'cp -R "$TMPDIR/Suite/Foo.app" "$APPDIR"' lands on /Applications/Foo.app.
+		"nested app path": {"zip", []*brewArtifact{app("Suite/Foo.app")}, []string{"/Applications//Foo.app"}},
+		"pkg":             {"pkg", []*brewArtifact{{Pkg: []optjson.StringOr[*brewPkgChoices]{{String: "Foo-1.0.pkg"}}}}, []string{"-b", "com.example.Foo"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			script, err := installScriptForApp(inputApp{
+				Token:            "foo",
+				UniqueIdentifier: "com.example.Foo",
+				InstallerFormat:  tc.format,
+			}, &brewCask{Artifacts: tc.artifacts})
+			require.NoError(t, err)
+
+			// open fails its first openFailures calls, and records each call's
+			// arguments on one line. running is whether the app is open before
+			// the install; it quits on the first quit event.
+			run := func(t *testing.T, running bool, openFailures int) (string, []string) {
+				dir := t.TempDir()
+				openFile := filepath.Join(dir, "opened")
+				stubs := `running=` + strconv.FormatBool(running) + `
 open_failures=` + strconv.Itoa(openFailures) + `
 opened=` + shellSingleQuote(openFile) + `
 quits=` + shellSingleQuote(filepath.Join(dir, "quits")) + `
@@ -1355,7 +1539,7 @@ realpath() { echo /tmp/fleet-test/installer; }
 ditto() { :; }
 sleep() { SECONDS=$((SECONDS + $1)); }
 sudo() { echo "sudo $*"; }
-ps() { :; }
+` + rootCommandStubs + `ps() { :; }
 open() {
   echo "$*" >> "$opened"
   if (( $(grep -c . "$opened") <= open_failures )); then
@@ -1370,249 +1554,55 @@ osascript() {
   esac
 }
 `
-		out, err := exec.Command(bash, "-c", stubs+string(b)).CombinedOutput()
-		require.NoError(t, err, string(out))
-		opened, err := os.ReadFile(openFile)
-		if !os.IsNotExist(err) {
-			require.NoError(t, err)
-		}
-		return string(out), strings.Fields(string(opened))
+				out, err := exec.Command(bash, "-c", stubs+script).CombinedOutput()
+				require.NoError(t, err, string(out))
+				opened, err := os.ReadFile(openFile)
+				if !os.IsNotExist(err) {
+					require.NoError(t, err)
+				}
+				var lines []string
+				for l := range strings.SplitSeq(strings.TrimSpace(string(opened)), "\n") {
+					if l != "" {
+						lines = append(lines, l)
+					}
+				}
+				return string(out), lines
+			}
+			want := strings.Join(tc.openArgs, " ")
+			const (
+				success = "Application 'com.example.Foo' relaunched successfully."
+				failure = "Failed to relaunch application 'com.example.Foo'."
+			)
+			attempt := func(n int) string {
+				return "Attempt " + strconv.Itoa(n) + " to relaunch application 'com.example.Foo' failed"
+			}
+
+			out, opened := run(t, false, 0)
+			require.NotContains(t, out, "Relaunching application")
+			require.Empty(t, opened)
+
+			out, opened = run(t, true, 0)
+			require.Contains(t, out, success)
+			require.Equal(t, []string{want}, opened)
+
+			out, opened = run(t, true, 2)
+			require.Contains(t, out, attempt(1)+" (exit 1): LSOpenURLsWithRole() failed with error -10810.")
+			require.Contains(t, out, attempt(2))
+			require.Contains(t, out, success)
+			require.NotContains(t, out, failure)
+			require.Equal(t, []string{want, want, want}, opened)
+
+			// sleep advances SECONDS, so attempts land at 0, 2, 6, 14 and 24
+			// seconds; a sixth would run past the 30-second budget, so the loop
+			// stops at 5 without overshooting.
+			out, opened = run(t, true, 100)
+			require.Contains(t, out, attempt(5))
+			require.NotContains(t, out, attempt(6))
+			require.Contains(t, out, failure)
+			require.NotContains(t, out, success)
+			require.Len(t, opened, 5)
+		})
 	}
-	const (
-		appPath = "/Applications/Affinity.app"
-		success = "Application 'com.canva.affinity' relaunched successfully."
-		failure = "Failed to relaunch application 'com.canva.affinity'."
-	)
-
-	out, opened := run(t, false, 0)
-	require.Contains(t, out, "sudo cp -R")
-	require.NotContains(t, out, "Relaunching application")
-	require.Empty(t, opened)
-
-	out, opened = run(t, true, 0)
-	require.Contains(t, out, "Application 'com.canva.affinity' quit successfully.")
-	require.Less(t, strings.Index(out, "sudo cp -R"), strings.Index(out, success))
-	require.Equal(t, []string{appPath}, opened)
-
-	out, opened = run(t, true, 2)
-	require.Contains(t, out, "Attempt 1 to relaunch application 'com.canva.affinity' failed (exit 1): LSOpenURLsWithRole() failed with error -10810.")
-	require.Contains(t, out, "Attempt 2 to relaunch application 'com.canva.affinity' failed")
-	require.Contains(t, out, success)
-	require.NotContains(t, out, failure)
-	require.Equal(t, []string{appPath, appPath, appPath}, opened)
-
-	// sleep advances SECONDS, so the last attempt starts at the 120-second
-	// deadline: 13 attempts in all.
-	out, opened = run(t, true, 100)
-	require.Contains(t, out, "Attempt 13 to relaunch application 'com.canva.affinity' failed")
-	require.Contains(t, out, failure)
-	require.NotContains(t, out, success)
-	require.Len(t, opened, 13)
-}
-
-// TestPrismScriptsStopPrismWhenItWontQuit runs the Prism scripts against a fake
-// process table. When Prism ignores the AppleScript quit, they send SIGTERM,
-// then SIGKILL, to the console user's Prism and Logger processes, found by
-// bundle ID, relaunch it after an install, and stop before installing or
-// removing anything if it survives or the process lookup fails.
-func TestPrismScriptsStopPrismWhenItWontQuit(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("requires bash")
-	}
-	if os.Geteuid() == 0 {
-		t.Skip("as root the relaunch goes through /bin/launchctl asuser, which can't be stubbed")
-	}
-	bash, err := exec.LookPath("bash")
-	if err != nil {
-		t.Skip("bash not found")
-	}
-
-	readScript := func(name string) string {
-		b, err := os.ReadFile(filepath.Join("../../inputs/homebrew/scripts", name))
-		require.NoError(t, err)
-		return string(b)
-	}
-	install := readScript("prism-install.sh")
-	uninstall := readScript("prism-uninstall.sh")
-
-	stopHelpers := regexp.MustCompile(`(?s)\nprism_pids\(\) \{.*?\nstop_prism\(\) \{.*?\n\}\n`)
-	require.NotEmpty(t, stopHelpers.FindString(install))
-	require.Equal(t, stopHelpers.FindString(install), stopHelpers.FindString(uninstall))
-
-	// Everything between the quit and the relaunch changes files, so it's
-	// replaced with a marker.
-	cut := func(script, quitCall, marker, tail string) string {
-		i := strings.Index(script, quitCall)
-		require.Positive(t, i)
-		require.True(t, strings.HasSuffix(script, tail))
-		return script[:i+len(quitCall)] + marker + tail
-	}
-	install = cut(install, "\nquit_and_track_application 'com.GraphPad.Prism' || stop_prism || exit 1\n", "echo 'Installing Prism.'\n", "\nrelaunch_application 'com.GraphPad.Prism'\n")
-	uninstall = cut(uninstall, "\nquit_application 'com.GraphPad.Prism' || stop_prism || exit 1\n", "echo 'Removing Prism.'\n", "")
-
-	type result struct {
-		out, signals, opened string
-		err                  error
-	}
-	// Each process is "<pid> <behavior> <user> <path>". Only a "polite" process
-	// exits on the AppleScript quit. "polite" and "exits" exit on SIGTERM,
-	// "stubborn" only on SIGKILL, and "unkillable" never. psFails is "always" or
-	// "after-signal" to make ps fail.
-	run := func(t *testing.T, script, psFails string, procs ...string) result {
-		dir := t.TempDir()
-		procFile := filepath.Join(dir, "procs")
-		sigFile := filepath.Join(dir, "signals")
-		openFile := filepath.Join(dir, "opened")
-		require.NoError(t, os.WriteFile(procFile, []byte(strings.Join(procs, "\n")+"\n"), 0o600))
-		require.NoError(t, os.WriteFile(sigFile, nil, 0o600))
-		require.NoError(t, os.WriteFile(openFile, nil, 0o600))
-		stubs := `procs=` + shellSingleQuote(procFile) + `
-signals=` + shellSingleQuote(sigFile) + `
-opened=` + shellSingleQuote(openFile) + `
-ps_fails=` + psFails + `
-INSTALLER_PATH=/tmp/fleet-test/InstallPrism11.dmg
-stat() { echo alice; }
-realpath() { echo "$1"; }
-mktemp() { echo /tmp/fleet-test/mount; }
-yes() { :; }
-hdiutil() { :; }
-sudo() { :; }
-scutil() { :; }
-sleep() { SECONDS=$((SECONDS + $1)); }
-open() { echo "$*" >> "$opened"; }
-uid_of() { case "$1" in alice) echo 501 ;; bob) echo 502 ;; *) return 1 ;; esac; }
-id() { [[ "$1" == -u ]] && uid_of "$2"; }
-drop() { awk -v p="$1" '$1 != p' "$procs" > "$procs.new" && command mv "$procs.new" "$procs"; }
-ps() {
-  [[ "$ps_fails" == always || ( "$ps_fails" == after-signal && -s "$signals" ) ]] && return 1
-  local pid behavior user exe
-  while read -r pid behavior user exe; do
-    [[ -n "$pid" ]] && echo "$pid $(uid_of "$user") $exe"
-  done < "$procs"
-}
-osascript() {
-  local pid behavior user exe running=false
-  while read -r pid behavior user exe; do
-    [[ "$user" == alice && "$exe" == "/Applications/Prism 11.app/Contents/MacOS/Prism" ]] || continue
-    running=true
-    [[ "$*" == *" to quit"* && "$behavior" == polite ]] && drop "$pid"
-  done < "$procs"
-  [[ "$*" == *" is running"* ]] && echo "$running"
-  return 0
-}
-defaults() {
-  case "$2" in
-    */Other.app/Contents/Info) echo com.example.Other ;;
-    *) echo com.GraphPad.Prism ;;
-  esac
-}
-kill() {
-  local sig="$1" pid behavior
-  shift
-  for pid in "$@"; do
-    echo "$sig $pid" >> "$signals"
-    behavior=$(awk -v p="$pid" '$1 == p { print $2 }' "$procs")
-    case "$sig $behavior" in
-      "-TERM polite" | "-TERM exits" | "-KILL polite" | "-KILL exits" | "-KILL stubborn") drop "$pid" ;;
-    esac
-  done
-}
-`
-		b, err := exec.Command(bash, "-c", stubs+script).CombinedOutput()
-		sigs, readErr := os.ReadFile(sigFile)
-		require.NoError(t, readErr)
-		opened, readErr := os.ReadFile(openFile)
-		require.NoError(t, readErr)
-		return result{string(b), string(sigs), string(opened), err}
-	}
-	requireExit1 := func(t *testing.T, r result) {
-		var exitErr *exec.ExitError
-		require.ErrorAs(t, r.err, &exitErr, r.out)
-		require.Equal(t, 1, exitErr.ExitCode(), r.out)
-	}
-
-	const app = "/Applications/Prism 11.app/Contents/MacOS/"
-	others := []string{
-		"201 exits bob " + app + "Prism",
-		"202 exits alice " + app + "HelperTool",
-		"203 exits alice /Applications/Other.app/Contents/MacOS/Logger",
-	}
-	withOthers := func(procs ...string) []string { return append(procs, others...) }
-	ignoresQuit := withOthers("101 exits alice "+app+"Prism", "102 exits alice "+app+"Logger")
-	const relaunched = "-b com.GraphPad.Prism\n"
-
-	t.Run("not running", func(t *testing.T) {
-		r := run(t, install, "", others...)
-		require.NoError(t, r.err, r.out)
-		require.Empty(t, r.signals)
-		require.NotContains(t, r.out, "Quitting application")
-		require.Contains(t, r.out, "Installing Prism.")
-		require.Empty(t, r.opened)
-	})
-
-	t.Run("quits when asked", func(t *testing.T) {
-		r := run(t, install, "", withOthers("101 polite alice "+app+"Prism")...)
-		require.NoError(t, r.err, r.out)
-		require.Empty(t, r.signals)
-		require.Contains(t, r.out, "Application 'com.GraphPad.Prism' quit successfully.")
-		require.Contains(t, r.out, "Installing Prism.")
-		require.Equal(t, relaunched, r.opened)
-	})
-
-	t.Run("stopped with SIGTERM and relaunched", func(t *testing.T) {
-		r := run(t, install, "", ignoresQuit...)
-		require.NoError(t, r.err, r.out)
-		require.Equal(t, "-TERM 101\n-TERM 102\n", r.signals)
-		require.Contains(t, r.out, "Prism stopped.")
-		require.Contains(t, r.out, "Installing Prism.")
-		require.Equal(t, relaunched, r.opened)
-	})
-
-	t.Run("forced to quit when it ignores SIGTERM", func(t *testing.T) {
-		r := run(t, install, "", withOthers("101 stubborn alice "+app+"Prism", "102 exits alice "+app+"Logger")...)
-		require.NoError(t, r.err, r.out)
-		require.Equal(t, "-TERM 101\n-TERM 102\n-KILL 101\n", r.signals)
-		require.Contains(t, r.out, "Prism didn't stop; forcing it to quit.")
-		require.Contains(t, r.out, "Installing Prism.")
-		require.Equal(t, relaunched, r.opened)
-	})
-
-	t.Run("install stops when it won't stop", func(t *testing.T) {
-		r := run(t, install, "", withOthers("101 unkillable alice "+app+"Prism")...)
-		requireExit1(t, r)
-		require.Equal(t, "-TERM 101\n-KILL 101\n", r.signals)
-		require.Contains(t, r.out, "Prism did not stop.")
-		require.NotContains(t, r.out, "Installing Prism.")
-		require.Empty(t, r.opened)
-	})
-
-	t.Run("install stops when the process lookup fails", func(t *testing.T) {
-		r := run(t, install, "always", ignoresQuit...)
-		requireExit1(t, r)
-		require.Empty(t, r.signals)
-		require.Contains(t, r.out, "Couldn't check whether Prism is running.")
-		require.NotContains(t, r.out, "Installing Prism.")
-
-		r = run(t, install, "after-signal", ignoresQuit...)
-		requireExit1(t, r)
-		require.Equal(t, "-TERM 101\n-TERM 102\n", r.signals)
-		require.Contains(t, r.out, "Prism did not stop.")
-		require.NotContains(t, r.out, "Installing Prism.")
-		require.Empty(t, r.opened)
-	})
-
-	t.Run("uninstall", func(t *testing.T) {
-		r := run(t, uninstall, "", ignoresQuit...)
-		require.NoError(t, r.err, r.out)
-		require.Equal(t, "-TERM 101\n-TERM 102\n", r.signals)
-		require.Contains(t, r.out, "Removing Prism.")
-
-		for _, tc := range []struct{ psFails, proc string }{{"", "101 unkillable alice " + app + "Prism"}, {"always", ignoresQuit[0]}, {"after-signal", ignoresQuit[0]}} {
-			r = run(t, uninstall, tc.psFails, tc.proc)
-			requireExit1(t, r)
-			require.NotContains(t, r.out, "Removing Prism.")
-		}
-	})
 }
 
 func TestShellDoubleQuoteEscape(t *testing.T) {
@@ -1691,8 +1681,8 @@ func TestInstallScriptNeutralizesCommandSubstitutionInAppPath(t *testing.T) {
 	require.NoError(t, err)
 	// The payload survives verbatim but backslash-escaped, so the shell treats it
 	// as a filename rather than running `touch`.
-	require.Contains(t, script, `sudo mv "$APPDIR/Foo\$(touch /tmp/pwned).app" "$TMPDIR/Foo\$(touch /tmp/pwned).app.bkp" || exit $?`)
-	require.Contains(t, script, `sudo rm -rf "$APPDIR/Foo\$(touch /tmp/pwned).app"`)
+	require.Contains(t, script, `mv "$APPDIR/Foo\$(touch /tmp/pwned).app" "$TMPDIR/Foo\$(touch /tmp/pwned).app.bkp" || exit $?`)
+	require.Contains(t, script, `rm -rf "$APPDIR/Foo\$(touch /tmp/pwned).app"`)
 	// The unescaped (executable) form must not appear anywhere.
 	require.NotContains(t, script, `"$APPDIR/Foo$(touch /tmp/pwned).app"`)
 }
@@ -1712,7 +1702,7 @@ func TestInstallScriptNeutralizesCommandSubstitutionInPkg(t *testing.T) {
 		InstallerFormat:  "pkg",
 	}, cask)
 	require.NoError(t, err)
-	require.Contains(t, script, `sudo installer -pkg "$TMPDIR/Foo\$(id).pkg" -target / || exit $?`)
+	require.Contains(t, script, `installer -pkg "$TMPDIR/Foo\$(id).pkg" -target / || exit $?`)
 	require.NotContains(t, script, `"$TMPDIR/Foo$(id).pkg"`)
 }
 
@@ -1836,6 +1826,31 @@ func TestInstallScriptBinaryArtifactByteIdenticalForRealCasks(t *testing.T) {
 	require.Contains(t, script, `/bin/ln -h -f -s -- "$APPDIR/Surge.app/Contents/Applications/Surge Dashboard.app" "$APPDIR/Surge Dashboard.app"`)
 }
 
+func TestUninstallScriptBinaryArtifactAppDirTargetExpands(t *testing.T) {
+	cask := &brewCask{
+		Artifacts: []*brewArtifact{
+			{Binary: []optjson.StringOr[*brewBinaryTarget]{
+				{String: "$APPDIR/Zed.app/Contents/MacOS/cli"},
+				{IsOther: true, Other: &brewBinaryTarget{Target: "zed"}},
+			}},
+			{Binary: []optjson.StringOr[*brewBinaryTarget]{
+				{String: "$APPDIR/Surge.app/Contents/Applications/Surge Dashboard.app"},
+				{IsOther: true, Other: &brewBinaryTarget{Target: "$APPDIR/Surge Dashboard.app"}},
+			}},
+			{Binary: []optjson.StringOr[*brewBinaryTarget]{
+				{String: "$APPDIR/Foo.app/Contents/MacOS/foo"},
+				{IsOther: true, Other: &brewBinaryTarget{Target: "$APPDIR/Foo$(id).app"}},
+			}},
+		},
+	}
+
+	script := uninstallScriptForApp(inputApp{Token: "foo", UniqueIdentifier: "com.example.Foo"}, cask)
+	require.Contains(t, script, "\nrm -rf 'zed'\n")
+	require.Contains(t, script, "\n"+`rm -rf "$APPDIR/Surge Dashboard.app"`+"\n")
+	require.NotContains(t, script, `'$APPDIR/Surge Dashboard.app'`)
+	require.Contains(t, script, "\n"+`rm -rf "$APPDIR/Foo\$(id).app"`+"\n")
+}
+
 // TestInstallScriptMkdirNotFooledByLeadingDash: a hostile target whose parent
 // directory starts with a dash must be treated as a pathname, not an option, so
 // the hardened branch adds `--`.
@@ -1860,7 +1875,7 @@ func TestInstallScriptMkdirNotFooledByLeadingDash(t *testing.T) {
 }
 
 // TestUninstallScriptNeutralizesCommandSubstitutionInAppPath is the uninstall
-// counterpart: the cask-controlled app path reaches a double-quoted `sudo rm
+// counterpart: the cask-controlled app path reaches a double-quoted `rm
 // -rf`.
 func TestUninstallScriptNeutralizesCommandSubstitutionInAppPath(t *testing.T) {
 	cask := &brewCask{
@@ -1870,7 +1885,7 @@ func TestUninstallScriptNeutralizesCommandSubstitutionInAppPath(t *testing.T) {
 	}
 
 	script := uninstallScriptForApp(inputApp{}, cask)
-	require.Contains(t, script, `sudo rm -rf "$APPDIR/Foo\$(touch /tmp/pwned).app"`)
+	require.Contains(t, script, `rm -rf "$APPDIR/Foo\$(touch /tmp/pwned).app"`)
 	require.NotContains(t, script, `"$APPDIR/Foo$(touch /tmp/pwned).app"`)
 }
 
@@ -1910,7 +1925,7 @@ func TestUninstallScriptPrePostScriptsWithoutUninstallStanza(t *testing.T) {
 
 	script := uninstallScriptForApp(app, cask)
 	pre := strings.Index(script, "\necho pre\n")
-	removeApp := strings.Index(script, `sudo rm -rf "$APPDIR/Example.app"`)
+	removeApp := strings.Index(script, `rm -rf "$APPDIR/Example.app"`)
 	trash := strings.Index(script, `trash "$LOGGED_IN_USER" '~/Library/Caches/com.example.app'`)
 	post := strings.Index(script, "\necho post\n")
 	require.True(t, pre >= 0 && removeApp >= 0 && trash >= 0 && post >= 0, script)
@@ -1924,6 +1939,37 @@ func TestUninstallScriptPrePostScriptsWithoutUninstallStanza(t *testing.T) {
 	script = uninstallScriptForApp(app, cask)
 	require.Equal(t, 1, strings.Count(script, "\necho pre\n"), script)
 	require.Equal(t, 1, strings.Count(script, "\necho post\n"), script)
+}
+
+func TestUninstallScriptPrePostScriptsWrapMultipleUninstallStanzas(t *testing.T) {
+	early := func(path string) *brewArtifact {
+		return &brewArtifact{Uninstall: []*brewUninstall{{EarlyScript: optjson.StringOr[map[string]any]{
+			IsOther: true, Other: map[string]any{"executable": "/usr/bin/chflags", "args": []any{"noschg", path}, "must_succeed": false},
+		}}}}
+	}
+	cask := &brewCask{
+		Artifacts: []*brewArtifact{
+			early("/Applications/Example.app"),
+			early("/Library/PrivilegedHelperTools/com.example.helper"),
+			{Uninstall: []*brewUninstall{{LaunchCtl: optjson.StringOr[[]string]{String: "com.example.daemon"}}}},
+			{Zap: []*brewUninstall{{Trash: optjson.StringOr[[]string]{String: "~/Library/Caches/com.example.app"}}}},
+		},
+		PreUninstallScripts:  []string{"echo pre"},
+		PostUninstallScripts: []string{"echo post"},
+	}
+
+	script := uninstallScriptForApp(inputApp{UniqueIdentifier: "com.example.app"}, cask)
+	require.Equal(t, 1, strings.Count(script, "\necho pre\n"), script)
+	require.Equal(t, 1, strings.Count(script, "\necho post\n"), script)
+	pre := strings.Index(script, "\necho pre\n")
+	firstEarly := strings.Index(script, "'/Applications/Example.app'")
+	launchctl := strings.Index(script, "remove_launchctl_service 'com.example.daemon'")
+	post := strings.Index(script, "\necho post\n")
+	trash := strings.Index(script, `trash "$LOGGED_IN_USER" '~/Library/Caches/com.example.app'`)
+	require.True(t, pre >= 0 && firstEarly >= 0 && launchctl >= 0 && post >= 0 && trash >= 0, script)
+	require.Less(t, pre, firstEarly, script)
+	require.Less(t, launchctl, post, script)
+	require.Less(t, post, trash, script)
 }
 
 func TestShellSingleQuote(t *testing.T) {
@@ -2247,14 +2293,15 @@ launchctl() {
 	t.Run("root", func(t *testing.T) {
 		out := run(t, true, "com.example.Foo.agent", "com.example.Foo.daemon")
 		require.Contains(t, out, "launchctl bootout gui/501/com.example.Foo.agent\n")
-		require.Contains(t, out, "sudo launchctl remove com.example.Foo.daemon\n")
+		require.Contains(t, out, "launchctl remove com.example.Foo.daemon\n")
 		require.NotContains(t, out, "bootout gui/501/com.example.Foo.daemon")
-		require.NotContains(t, out, "\nlaunchctl remove")
+		// Only the system pass removes; the user pass boots out of the GUI domain.
+		require.Equal(t, 1, strings.Count(out, "launchctl remove "), out)
 	})
 
 	t.Run("root wildcard", func(t *testing.T) {
 		out := run(t, true, "com.example.Foo*")
-		require.Contains(t, out, "sudo launchctl remove com.example.Foo.daemon\n")
+		require.Contains(t, out, "launchctl remove com.example.Foo.daemon\n")
 		require.Contains(t, out, "launchctl bootout gui/501/com.example.Foo.agent\n")
 		require.Contains(t, out, "launchctl bootout gui/501/com.example.Foo.helper\n")
 		require.NotContains(t, out, "com.other.agent")
@@ -2266,7 +2313,7 @@ launchctl() {
 			t.Skip("running as root")
 		}
 		out := run(t, false, "com.example.Foo.daemon")
-		require.Contains(t, out, "sudo launchctl remove com.example.Foo.daemon\nlaunchctl remove com.example.Foo.daemon\n")
+		require.Contains(t, out, "launchctl remove com.example.Foo.daemon\nlaunchctl remove com.example.Foo.daemon\n")
 		require.NotContains(t, out, "bootout")
 	})
 }
@@ -2520,6 +2567,16 @@ func TestQuitHelpersPassBundleIDAsData(t *testing.T) {
 	}
 }
 
+// rootCommandStubs echo the commands generated scripts run as root to change
+// the system, so a test that runs a whole script leaves this machine alone.
+const rootCommandStubs = `cp() { echo "cp $*"; }
+mv() { echo "mv $*"; }
+rm() { echo "rm $*"; }
+rmdir() { echo "rmdir $*"; }
+installer() { echo "installer $*"; }
+pkgutil() { :; }
+`
+
 // runStubbedUninstallScript runs a generated uninstall script in bash with
 // osascript and friends stubbed out. running lists the running apps; stuck ones
 // accept the quit event but keep running, and canceled ones fail it, as when
@@ -2544,7 +2601,7 @@ quit_file=` + shellSingleQuote(filepath.Join(t.TempDir(), "quit")) + `
 stat() { echo alice; }
 sleep() { SECONDS=$((SECONDS + $1)); }
 sudo() { echo "sudo $*"; }
-ps() { :; }
+` + rootCommandStubs + `ps() { :; }
 osascript() {
   if [[ -e "$quit_file" ]]; then
     local q
@@ -2583,7 +2640,7 @@ func TestUninstallScriptStopsWhenAppWontQuit(t *testing.T) {
 	if os.Geteuid() == 0 {
 		t.Skip("as root the wildcard helper lists apps through /bin/launchctl asuser, which can't be stubbed")
 	}
-	const remove = "sudo rm -rf /Applications//Foo.app"
+	const remove = "rm -rf /Applications//Foo.app"
 
 	run := func(t *testing.T, quitIDs []string, running, stuck, canceled string) (string, int) {
 		cask := &brewCask{Artifacts: []*brewArtifact{
@@ -2641,7 +2698,7 @@ func TestUninstallScriptCountsNoProcessAsQuit(t *testing.T) {
 	if os.Geteuid() == 0 {
 		t.Skip("as root the wildcard helper lists apps through /bin/launchctl asuser, which can't be stubbed")
 	}
-	const remove = "sudo rm -rf /Applications//Foo.app"
+	const remove = "rm -rf /Applications//Foo.app"
 	gone := `eval "orig_$(declare -f osascript)"
 osascript() {
   if [[ "$4" == *" to quit" && "$8" == com.example.Foo ]]; then
@@ -2700,21 +2757,21 @@ func TestUninstallScriptQuitsAppCaskDoesNotName(t *testing.T) {
 			out, code := runStubbedUninstallScript(t, script, all, "", "")
 			require.Zero(t, code, out)
 			require.Contains(t, out, "Application 'com.example.Foo' quit successfully.")
-			require.Contains(t, out, "sudo rm -rf /Applications//Foo.app")
+			require.Contains(t, out, "rm -rf /Applications//Foo.app")
 
 			out, code = runStubbedUninstallScript(t, script, all, "com.example.Foo", "")
 			require.Equal(t, 1, code, out)
 			require.Contains(t, out, "Application 'com.example.Foo' did not quit.")
-			require.NotContains(t, out, "sudo rm -rf")
+			require.NotContains(t, out, "rm -rf")
 
 			out, code = runStubbedUninstallScript(t, script, all, "", "com.example.Foo")
 			require.Equal(t, 1, code, out)
-			require.NotContains(t, out, "sudo rm -rf")
+			require.NotContains(t, out, "rm -rf")
 
 			out, code = runStubbedUninstallScript(t, script, "", "", "")
 			require.Zero(t, code, out)
 			require.NotContains(t, out, "Quitting application")
-			require.Contains(t, out, "sudo rm -rf /Applications//Foo.app")
+			require.Contains(t, out, "rm -rf /Applications//Foo.app")
 		})
 	}
 
@@ -2727,7 +2784,7 @@ func TestUninstallScriptQuitsAppCaskDoesNotName(t *testing.T) {
 	require.Zero(t, code, out)
 	require.Contains(t, out, "Application 'com.example.Updater' did not quit.")
 	require.Contains(t, out, "Application 'com.example.Foo' quit successfully.")
-	require.Contains(t, out, "sudo rm -rf /Applications//Foo.app")
+	require.Contains(t, out, "rm -rf /Applications//Foo.app")
 }
 
 // TestUninstallScriptChecksAppAfterSignal covers casks that signal the app,
@@ -2746,7 +2803,7 @@ id() { echo 501; }
 }
 kill() { [[ -n "$ignored" ]] || running=${running/ com.example.Foo / }; }
 `
-	const remove = "sudo rm -rf /Applications//Foo.app"
+	const remove = "rm -rf /Applications//Foo.app"
 
 	for name, uninstall := range map[string]*brewUninstall{
 		"quit and signal": {Quit: strs("com.example.Foo"), Signal: strs("KILL", "com.example.Foo")},
@@ -2819,7 +2876,7 @@ func TestUninstallScriptQuitsAppOnce(t *testing.T) {
 	app := inputApp{UniqueIdentifier: "com.example.Foo"}
 	appArtifact := &brewArtifact{App: []optjson.StringOr[*brewAppTarget]{{String: "Foo.app"}}}
 	const quit = "quit_application 'com.example.Foo' || exit 1"
-	const removeApp = `sudo rm -rf "$APPDIR/Foo.app"`
+	const removeApp = `rm -rf "$APPDIR/Foo.app"`
 	strs := func(s ...string) optjson.StringOr[[]string] {
 		return optjson.StringOr[[]string]{IsOther: true, Other: s}
 	}
@@ -2918,7 +2975,7 @@ func TestUninstallScriptQuitsAppOnce(t *testing.T) {
 		}})
 		require.Len(t, stoppingQuit.FindAllString(script, -1), 1, script)
 		var prev string
-		for _, s := range []string{"send_signal 'TERM'", "'/usr/bin/pkill' '-TERM' 'Foo'", quit, "sudo rm -rf '/usr/local/bin/foo'", removeApp} {
+		for _, s := range []string{"send_signal 'TERM'", "'/usr/bin/pkill' '-TERM' 'Foo'", quit, "rm -rf '/usr/local/bin/foo'", removeApp} {
 			require.Contains(t, script, s)
 			if prev != "" {
 				require.Less(t, strings.Index(script, prev), strings.Index(script, s), "%q before %q", prev, s)
@@ -3214,7 +3271,7 @@ func TestUninstallScriptRmdirResolvesHome(t *testing.T) {
 	require.Contains(t, script, `LOGGED_IN_USER=$(scutil <<< "show State:/Users/ConsoleUser" | awk '/Name :/ { print $3 }')`)
 	require.Contains(t, script, `remove_empty_dir "$LOGGED_IN_USER" '~/Library/Application Support/Cycling '\''74'`)
 	require.Contains(t, script, `remove_empty_dir "$LOGGED_IN_USER" '/Library/Google'`)
-	require.NotContains(t, script, "sudo rmdir '")
+	require.NotContains(t, script, "rmdir '")
 
 	// Casks trash a vendor folder's contents and rmdir the folder itself, often
 	// from another entry or stanza, so every trash has to run first.
@@ -3269,7 +3326,7 @@ remove_empty_dir "$LOGGED_IN_USER" '/Library/Vendor'
 
 	t.Run("expands tilde to the console user's home", func(t *testing.T) {
 		stubs := `scutil() { echo "  Name : alice"; }
-sudo() { echo "$*"; }
+rmdir() { echo "rmdir $*"; }
 `
 		out := run(t, stubs, "~/Zotero", "~/Library/Caches/Foo Bar", "~", "/Library/Google", "/tmp/~/x")
 		require.Equal(t, "rmdir /Users/alice/Library/Caches/Foo Bar\nrmdir /tmp/~/x\nrmdir /Library/Google\nrmdir /Users/alice/Zotero\nrmdir /Users/alice\n", out)
@@ -3277,13 +3334,13 @@ sudo() { echo "$*"; }
 
 	t.Run("skips home paths without a console user", func(t *testing.T) {
 		stubs := `scutil() { :; }
-sudo() { echo "$*"; }
+rmdir() { echo "rmdir $*"; }
 `
 		out := run(t, stubs, "~/Zotero", "/Library/Google")
 		require.Equal(t, "rmdir /Library/Google\n", out)
 
 		stubs = `scutil() { echo "  Name : loginwindow"; }
-sudo() { echo "$*"; }
+rmdir() { echo "rmdir $*"; }
 `
 		out = run(t, stubs, "~/Zotero", "/Library/Google")
 		require.Equal(t, "rmdir /Library/Google\n", out)
@@ -3300,7 +3357,6 @@ sudo() { echo "$*"; }
 		require.NoError(t, os.MkdirAll(filepath.Join(nested, "a", "b"), 0o755))
 
 		stubs := `scutil() { echo "  Name : alice"; }
-sudo() { "$@"; }
 `
 		out := run(t, stubs, nested, filepath.Join(nested, "a"), filepath.Join(nested, "a", "b"), empty, full, filepath.Join(tmp, "missing"))
 		require.Empty(t, out)
@@ -3333,8 +3389,8 @@ func TestUninstallScriptDeleteResolvesHome(t *testing.T) {
 	require.Contains(t, script, `LOGGED_IN_USER=$(scutil <<< "show State:/Users/ConsoleUser" | awk '/Name :/ { print $3 }')`)
 	require.Contains(t, script, `delete_user_path "$LOGGED_IN_USER" '~/Library/LaunchAgents/com.example.Foo.plist'`)
 	require.Contains(t, script, `delete_user_path "$LOGGED_IN_USER" '~/Library/Application Support/Cycling '\''74/Foo'`)
-	require.Contains(t, script, `sudo rm -rf '/Library/LaunchDaemons/com.example.Foo.plist'`)
-	require.NotContains(t, script, "sudo rm -rf '~")
+	require.Contains(t, script, `rm -rf '/Library/LaunchDaemons/com.example.Foo.plist'`)
+	require.NotContains(t, script, "rm -rf '~")
 
 	// The home folder itself and paths that could leave it are never deleted.
 	script = uninstallScriptForApp(inputApp{}, newCask("~", "~/", "~//", "~/../Shared", "~/Library/./..", "~other/Library/Foo"))
@@ -3358,6 +3414,7 @@ func TestUninstallScriptDeleteResolvesHome(t *testing.T) {
 	t.Run("deletes home paths as the console user", func(t *testing.T) {
 		stubs := `scutil() { echo "  Name : alice"; }
 sudo() { echo "$*"; }
+rm() { echo "rm $*"; }
 `
 		out := run(t, stubs, "~/Library/LaunchAgents/com.example.Foo.plist", "~/Library/Application Support/Foo Bar", "/Library/Foo")
 		require.Equal(t, "-u alice rm -rf /Users/alice/Library/LaunchAgents/com.example.Foo.plist\n-u alice rm -rf /Users/alice/Library/Application Support/Foo Bar\nrm -rf /Library/Foo\n", out)
@@ -3374,6 +3431,7 @@ sudo() { echo "$*"; [[ "$1" != "-u" ]]; }
 	t.Run("skips home paths without a GUI user", func(t *testing.T) {
 		for _, scutil := range []string{`:`, `echo "  Name : root"`, `echo "  Name : loginwindow"`} {
 			stubs := "scutil() { " + scutil + "; }\n" + `sudo() { echo "$*"; }
+rm() { echo "rm $*"; }
 `
 			out := run(t, stubs, "~/Library/LaunchAgents/com.example.Foo.plist", "/Library/Foo")
 			require.Equal(t, "rm -rf /Library/Foo\n", out, scutil)
@@ -3476,5 +3534,96 @@ func TestCustomInstallScriptsDoNotUseOldVarNameDerivation(t *testing.T) {
 		b, err := os.ReadFile(path)
 		require.NoError(t, err)
 		require.NotContains(t, string(b), `tr '.-' '__'`, "%s derives APP_WAS_RUNNING_ the old way", filepath.Base(path))
+	}
+}
+
+func TestChatGPTInstallOwnership(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("requires bash")
+	}
+	bash, err := exec.LookPath("bash")
+	if err != nil {
+		t.Skip("bash not found")
+	}
+	b, err := os.ReadFile("../../inputs/homebrew/scripts/chatgpt-install.sh")
+	require.NoError(t, err)
+	i := strings.Index(string(b), "is_app_owner() {")
+	require.Positive(t, i)
+	script := string(b)[i:]
+
+	for _, tt := range []struct {
+		name, owner, console, last, want string
+		copyFails, chownFails            bool
+	}{
+		{name: "preserve existing owner", owner: "alice", console: "bob", want: "alice"},
+		{name: "root owned install", owner: "root", console: "alice", want: "alice"},
+		{name: "fresh install", console: "alice", want: "alice"},
+		{name: "logged out", owner: "root", console: "root", last: "alice", want: "alice"},
+		{name: "invalid owner", owner: "deleted", console: "bob", want: "bob"},
+		{name: "setup assistant", console: "_mbsetupuser", last: "alice", want: "alice"},
+		{name: "no user", console: "loginwindow"},
+		{name: "invalid last user", console: "root", last: "deleted"},
+		{name: "chown failure", console: "alice", want: "alice", chownFails: true},
+		{name: "copy failure", owner: "alice", console: "alice", copyFails: true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := t.TempDir()
+			appDir := filepath.Join(dir, "Applications")
+			sourceDir := filepath.Join(dir, "installer")
+			require.NoError(t, os.MkdirAll(appDir, 0o755))
+			require.NoError(t, os.MkdirAll(filepath.Join(sourceDir, "ChatGPT.app"), 0o755))
+			require.NoError(t, os.WriteFile(filepath.Join(sourceDir, "ChatGPT.app", "version"), []byte("new"), 0o644))
+			if tt.owner != "" {
+				require.NoError(t, os.MkdirAll(filepath.Join(appDir, "ChatGPT.app"), 0o755))
+				require.NoError(t, os.WriteFile(filepath.Join(appDir, "ChatGPT.app", "version"), []byte("old"), 0o644))
+			}
+			stubs := `
+ditto() { :; }
+stat() { if [[ "$3" == /dev/console ]]; then echo "$CONSOLE"; else echo "$OWNER"; fi; }
+defaults() { [[ "$3" == lastUserName ]] && echo "$LAST"; }
+id() { [[ "$2" == alice || "$2" == bob ]]; }
+quit_and_track_application() { :; }
+relaunch_application() { echo relaunched; }
+sudo() { echo "sudo $*"; }
+chown() { printf 'ownership chown %s\n' "$*"; [[ "$CHOWN_FAILS" != true ]]; }
+cp() {
+  if [[ "$COPY_FAILS" == true ]]; then
+    mkdir -p "${3%/}/ChatGPT.app" && printf new > "${3%/}/ChatGPT.app/version"
+    return 1
+  fi
+  command cp "$@"
+}
+`
+			cmd := exec.Command(bash, "-c", stubs+script)
+			cmd.Env = append(os.Environ(), "APPDIR="+appDir+"/", "TMPDIR="+sourceDir,
+				"OWNER="+tt.owner, "CONSOLE="+tt.console, "LAST="+tt.last,
+				"COPY_FAILS="+strconv.FormatBool(tt.copyFails), "CHOWN_FAILS="+strconv.FormatBool(tt.chownFails))
+			out, err := cmd.CombinedOutput()
+			if tt.copyFails {
+				require.Error(t, err, string(out))
+				require.NotContains(t, string(out), "ownership ")
+				require.NotContains(t, string(out), "relaunched")
+			} else {
+				require.NoError(t, err, string(out))
+				require.Contains(t, string(out), "relaunched")
+			}
+			if tt.want != "" {
+				require.Contains(t, string(out), "ownership chown -R "+tt.want+":staff "+appDir+"//ChatGPT.app")
+			} else {
+				require.NotContains(t, string(out), "ownership ")
+			}
+			if tt.chownFails {
+				require.Contains(t, string(out), "Failed to assign ownership")
+			} else if tt.want == "" && !tt.copyFails {
+				require.Contains(t, string(out), "stays owned by root")
+			}
+			version, err := os.ReadFile(filepath.Join(appDir, "ChatGPT.app", "version"))
+			require.NoError(t, err)
+			if tt.copyFails {
+				require.Equal(t, "old", string(version))
+			} else {
+				require.Equal(t, "new", string(version))
+			}
+		})
 	}
 }

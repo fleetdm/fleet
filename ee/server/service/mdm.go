@@ -1600,9 +1600,6 @@ func (svc *Service) GetMDMDiskEncryptionSummary(ctx context.Context, teamID *uin
 }
 
 func (svc *Service) mdmAppleEditedAppleOSUpdates(ctx context.Context, teamID *uint, appleDevice fleet.AppleDevice, updates fleet.AppleOSUpdateSettings) error {
-	const (
-		softwareUpdateIdentSuffix = `-software-update-94f4bbdf-f439-4fb1-8d27-ae1bb793e105`
-	)
 	var (
 		softwareUpdateIdentifier string
 		osUpdatesProfileName     string
@@ -1610,17 +1607,21 @@ func (svc *Service) mdmAppleEditedAppleOSUpdates(ctx context.Context, teamID *ui
 	)
 	switch appleDevice {
 	case fleet.MacOS:
-		softwareUpdateIdentifier = "macos" + softwareUpdateIdentSuffix
+		softwareUpdateIdentifier = apple_mdm.MacOSDDMSoftwareUpdateIdentifier
 		osUpdatesProfileName = mdm.FleetMacOSUpdatesProfileName
 		labelName = fleet.BuiltinLabelMacOS14Plus // OS update DDMs are supported on macOS 14+ devices.
 	case fleet.IOS:
-		softwareUpdateIdentifier = "ios" + softwareUpdateIdentSuffix
+		softwareUpdateIdentifier = apple_mdm.IOSDDMSoftwareUpdateIdentifier
 		osUpdatesProfileName = mdm.FleetIOSUpdatesProfileName
 		labelName = fleet.BuiltinLabelIOS
 	case fleet.IPadOS:
-		softwareUpdateIdentifier = "ipados" + softwareUpdateIdentSuffix
+		softwareUpdateIdentifier = apple_mdm.IpadOSDDMSoftwareUpdateIdentifier
 		osUpdatesProfileName = mdm.FleetIPadOSUpdatesProfileName
 		labelName = fleet.BuiltinLabelIPadOS
+	case fleet.TvOS:
+		softwareUpdateIdentifier = apple_mdm.TvOSDDMSoftwareUpdateIdentifier
+		osUpdatesProfileName = mdm.FleetTvOSUpdatesProfileName
+		labelName = fleet.BuiltinLabelTvOS
 	default:
 		panic(fmt.Sprintf("invalid AppleDevice: %d", appleDevice))
 	}
@@ -1780,21 +1781,23 @@ func syncABMTokensToAppConfig(appCfg *fleet.AppConfig, tokens []*fleet.ABMToken)
 		idxByOrg[entry.OrganizationName] = i
 	}
 
-	abmTeamName := func(name string) string {
-		if name == fleet.TeamNameNoTeam {
+	// Unassigned is ID 0. Going by ID keeps a fleet created as "Unassigned" before that name was reserved.
+	abmTeamName := func(tm fleet.ABMTokenTeam) string {
+		if tm.ID == 0 {
 			return ""
 		}
-		return name
+		return tm.Name
 	}
 
 	for _, tok := range tokens {
 		entry := fleet.MDMAppleABMAssignmentInfo{
 			OrganizationName: tok.OrganizationName,
 			Default:          tok.IsDefault,
-			MacOSTeam:        abmTeamName(tok.MacOSTeam.Name),
-			IOSTeam:          abmTeamName(tok.IOSTeam.Name),
-			IpadOSTeam:       abmTeamName(tok.IPadOSTeam.Name),
-			BYODTeam:         abmTeamName(tok.BYODTeam.Name),
+			MacOSTeam:        abmTeamName(tok.MacOSTeam),
+			IOSTeam:          abmTeamName(tok.IOSTeam),
+			IpadOSTeam:       abmTeamName(tok.IPadOSTeam),
+			TvOSTeam:         abmTeamName(tok.TvOSTeam),
+			BYODTeam:         abmTeamName(tok.BYODTeam),
 		}
 
 		if i, ok := idxByOrg[tok.OrganizationName]; ok {
@@ -1928,7 +1931,7 @@ func (svc *Service) CountABMTokens(ctx context.Context) (int, error) {
 	return tokens, nil
 }
 
-func (svc *Service) UpdateABMTokenTeams(ctx context.Context, tokenID uint, macOSTeamID, iOSTeamID, iPadOSTeamID, byodTeamID *uint) (*fleet.ABMToken, error) {
+func (svc *Service) UpdateABMTokenTeams(ctx context.Context, tokenID uint, teamIDs fleet.ABTokenTeamIDs) (*fleet.ABMToken, error) {
 	if err := svc.authz.Authorize(ctx, &fleet.ABMToken{}, fleet.ActionWrite); err != nil {
 		return nil, err
 	}
@@ -1938,67 +1941,45 @@ func (svc *Service) UpdateABMTokenTeams(ctx context.Context, tokenID uint, macOS
 		return nil, ctxerr.Wrap(ctx, err, "get ABM token to update teams")
 	}
 
-	// validate the team IDs
-	token.MacOSTeam = fleet.ABMTokenTeam{Name: fleet.TeamNameNoTeam}
-	token.MacOSDefaultTeamID = nil
-	token.IOSTeam = fleet.ABMTokenTeam{Name: fleet.TeamNameNoTeam}
-	token.IOSDefaultTeamID = nil
-	token.IPadOSTeam = fleet.ABMTokenTeam{Name: fleet.TeamNameNoTeam}
-	token.IPadOSDefaultTeamID = nil
-	token.BYODTeam = fleet.ABMTokenTeam{Name: fleet.TeamNameNoTeam}
-	token.BYODDefaultTeamID = nil
+	// A nil or zero id clears the assignment back to "Unassigned", so every platform
+	// starts cleared and is only set if a valid team id was submitted.
+	assign := func(label string, teamID *uint, team *fleet.ABMTokenTeam, defaultTeamID **uint) error {
+		*team = fleet.ABMTokenTeam{Name: fleet.DisplayNameNoTeam}
+		*defaultTeamID = nil
 
-	if macOSTeamID != nil && *macOSTeamID != 0 {
-		macOSTeam, err := svc.ds.TeamLite(ctx, *macOSTeamID)
+		if teamID == nil || *teamID == 0 {
+			return nil
+		}
+
+		tm, err := svc.ds.TeamLite(ctx, *teamID)
 		if err != nil {
-			return nil, &fleet.BadRequestError{
-				Message:     fmt.Sprintf("team with ID %d not found", *macOSTeamID),
-				InternalErr: ctxerr.Wrap(ctx, err, "checking existence of macOS team"),
+			return &fleet.BadRequestError{
+				Message:     fmt.Sprintf("fleet with ID %d not found", *teamID),
+				InternalErr: ctxerr.Wrapf(ctx, err, "checking existence of %s team", label),
 			}
 		}
 
-		token.MacOSTeam.Name = macOSTeam.Name
-		token.MacOSTeam.ID = *macOSTeamID
-		token.MacOSDefaultTeamID = macOSTeamID
+		team.Name = tm.Name
+		team.ID = *teamID
+		*defaultTeamID = teamID
+		return nil
 	}
 
-	if iOSTeamID != nil && *iOSTeamID != 0 {
-		iOSTeam, err := svc.ds.TeamLite(ctx, *iOSTeamID)
-		if err != nil {
-			return nil, &fleet.BadRequestError{
-				Message:     fmt.Sprintf("team with ID %d not found", *iOSTeamID),
-				InternalErr: ctxerr.Wrap(ctx, err, "checking existence of iOS team"),
-			}
+	for _, platform := range []struct {
+		label         string
+		teamID        *uint
+		team          *fleet.ABMTokenTeam
+		defaultTeamID **uint
+	}{
+		{"macOS", teamIDs.MacOS, &token.MacOSTeam, &token.MacOSDefaultTeamID},
+		{"iOS", teamIDs.IOS, &token.IOSTeam, &token.IOSDefaultTeamID},
+		{"iPadOS", teamIDs.IPadOS, &token.IPadOSTeam, &token.IPadOSDefaultTeamID},
+		{"tvOS", teamIDs.TvOS, &token.TvOSTeam, &token.TvOSDefaultTeamID},
+		{"BYOD", teamIDs.BYOD, &token.BYODTeam, &token.BYODDefaultTeamID},
+	} {
+		if err := assign(platform.label, platform.teamID, platform.team, platform.defaultTeamID); err != nil {
+			return nil, err
 		}
-		token.IOSTeam.Name = iOSTeam.Name
-		token.IOSTeam.ID = *iOSTeamID
-		token.IOSDefaultTeamID = iOSTeamID
-	}
-
-	if iPadOSTeamID != nil && *iPadOSTeamID != 0 {
-		iPadOSTeam, err := svc.ds.TeamLite(ctx, *iPadOSTeamID)
-		if err != nil {
-			return nil, &fleet.BadRequestError{
-				Message:     fmt.Sprintf("team with ID %d not found", *iPadOSTeamID),
-				InternalErr: ctxerr.Wrap(ctx, err, "checking existence of iPadOS team"),
-			}
-		}
-		token.IPadOSTeam.Name = iPadOSTeam.Name
-		token.IPadOSTeam.ID = *iPadOSTeamID
-		token.IPadOSDefaultTeamID = iPadOSTeamID
-	}
-
-	if byodTeamID != nil && *byodTeamID != 0 {
-		byodTeam, err := svc.ds.TeamLite(ctx, *byodTeamID)
-		if err != nil {
-			return nil, &fleet.BadRequestError{
-				Message:     fmt.Sprintf("team with ID %d not found", *byodTeamID),
-				InternalErr: ctxerr.Wrap(ctx, err, "checking existence of BYOD team"),
-			}
-		}
-		token.BYODTeam.Name = byodTeam.Name
-		token.BYODTeam.ID = *byodTeamID
-		token.BYODDefaultTeamID = byodTeamID
 	}
 
 	if err := svc.ds.SaveABMToken(ctx, token); err != nil {
@@ -2252,6 +2233,23 @@ func (svc *Service) clearPasscodeAndroid(ctx context.Context, host *fleet.Host, 
 		return nil, ctxerr.Wrap(ctx, &fleet.BadRequestError{
 			Message: "Can't clear passcode for the host because it doesn't have MDM turned on.",
 		})
+	}
+
+	// Lock is also RESET_PASSWORD on Android, so a clear landing after a pending lock would leave a stale PIN marked available.
+	// Read from the primary so a lock or wipe committed by an earlier request isn't missed.
+	lockWipe, err := svc.ds.GetHostLockWipeStatus(ctxdb.RequirePrimary(ctx, true), host)
+	if err != nil {
+		return nil, ctxerr.Wrap(ctx, err, "get host lock/wipe status")
+	}
+	switch {
+	case lockWipe.IsPendingWipe():
+		return nil, ctxerr.Wrap(ctx, fleet.NewInvalidArgumentError(
+			"host_id", "Host has pending wipe request. Cannot process clear passcode requests once host is wiped.",
+		))
+	case lockWipe.IsPendingLock():
+		return nil, ctxerr.Wrap(ctx, fleet.NewInvalidArgumentError(
+			"host_id", "Host has pending lock request. Passcode cannot be cleared until lock is complete.",
+		))
 	}
 
 	commandUUID, err := svc.androidModule.ClearAndroidPasscode(ctx, host.ID)

@@ -12,7 +12,7 @@ import { IHeaderProps, IStringCellProps } from "interfaces/datatable_config";
 import {
   formatSoftwareType,
   IHostSoftware,
-  isIpadOrIphoneSoftwareSource,
+  isAppleMdmOnlySoftwareSource,
   NO_VULNERABILITIES_TOOLTIP_BY_SOURCE,
 } from "interfaces/software";
 import EmptyCellWithTooltip from "pages/SoftwarePage/components/tables/EmptyCellWithTooltip";
@@ -63,7 +63,7 @@ export const generateSoftwareTableHeaders = ({
           bundle_identifier,
           source,
           app_store_app,
-          software_package,
+          package: pkg,
           icon_url,
           auto_update_enabled,
           auto_update_window_start,
@@ -75,15 +75,14 @@ export const generateSoftwareTableHeaders = ({
           { fleet_id: teamId }
         );
 
-        const hasInstaller = !!app_store_app || !!software_package;
-        const isSelfService =
-          app_store_app?.self_service || software_package?.self_service;
+        const hasInstaller = !!app_store_app || !!pkg;
+        const isSelfService = app_store_app?.self_service || pkg?.self_service;
         const automaticInstallPoliciesCount = getAutomaticInstallPoliciesCount(
           cellProps.row.original
         );
         const isAndroidPlayStoreApp =
           !!app_store_app && source === "android_apps";
-        const isIosOrIpadosApp = isIpadOrIphoneSoftwareSource(source);
+        const isIosOrIpadosApp = isAppleMdmOnlySoftwareSource(source);
 
         // Same gating as HostSoftwareLibraryTableConfig.
         const deliveredVersionName =
@@ -211,7 +210,7 @@ export const generateSoftwareTableHeaders = ({
       accessor: (originalRow) => originalRow.installed_versions,
       disableSortBy: true,
       Cell: (cellProps: IVulnerabilitiesCellProps) => {
-        if (isIpadOrIphoneSoftwareSource(cellProps.row.original.source)) {
+        if (isAppleMdmOnlySoftwareSource(cellProps.row.original.source)) {
           return <TextCell value="Not supported" grey />;
         }
         const noVulnerabilitiesTip =
@@ -228,7 +227,7 @@ export const generateSoftwareTableHeaders = ({
       accessor: (originalRow) => originalRow.installed_versions,
       disableSortBy: true,
       Cell: (cellProps: IInstalledPathCellProps) => {
-        if (isIpadOrIphoneSoftwareSource(cellProps.row.original.source)) {
+        if (isAppleMdmOnlySoftwareSource(cellProps.row.original.source)) {
           return <TextCell value="Not supported" grey />;
         }
 
@@ -249,7 +248,7 @@ export const generateSoftwareTableHeaders = ({
       accessor: (originalRow) => originalRow.installed_versions,
       disableSortBy: true,
       Cell: (cellProps: IInstalledPathCellProps) => {
-        if (isIpadOrIphoneSoftwareSource(cellProps.row.original.source)) {
+        if (isAppleMdmOnlySoftwareSource(cellProps.row.original.source)) {
           return <TextCell value="Not supported" grey />;
         }
 

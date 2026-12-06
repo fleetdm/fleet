@@ -10,6 +10,9 @@ For Windows hosts, copy this [Windows configuration profile template](https://fl
 
 For Android hosts, copy this [Android configuration profile template](https://fleetdm.com/learn-more-about/example-android-profile) and update the profile using the options available in [Android Management API](https://developers.google.com/android/management/reference/rest/v1/enterprises.policies#resource:-policy). To learn how, watch [this video](https://youtu.be/Jk4Zcb2sR1w). To learn more about the different settings availabe for fully managed vs. BYOD Android devices, see [Google's documentation](https://support.google.com/work/android/topic/9621435?hl=en&ref_topic=6151012,6090502,6090491,&sjid=13375704519136380831-NA).
 
+> When you add or edit a configuration profile, Fleet checks that each setting it recognizes has a value of the expected type. For example, a setting Apple or Microsoft documents as a number must be a number. Settings and payload types Fleet doesn't recognize are allowed.
+> To skip this check, turn off **Profile validation** in **Organization settings > Advanced options**.
+
 ### Apple declaration (DDM) profiles
 
 For Apple hosts, Fleet supports uploading declaration (DDM) profiles as `.json` files. Fleet supports the following types:
@@ -81,9 +84,9 @@ Fleet UI:
 
 2. Choose which fleet you want to add a configuration profile to by selecting the desired fleet in the fleets dropdown in the upper left corner. Fleets are available in Fleet Premium.
 
-3. Select either **Profiles** or **Assets** from the sub menu.
+3. Add a configuration profile or an asset:
   - To add a configuration profile, select **Add profile**. On the **Add profile** page, select **Upload a profile** or paste your profile into the editor. Fleet detects the profile type from its contents.
-  - To add an asset, select **Add asset** and choose your asset.
+  - To add an asset, select **Advanced** (next to **Add profile**) and choose your asset in the **Add asset** modal.
 
 4. For a configuration profile, you can enter a **Name** and **Description** (optional). If you leave **Name** empty, Fleet uses the profile's `PayloadDisplayName` (.mobileconfig) or file name (.json and .xml).
 
@@ -115,6 +118,8 @@ On Fleet Premium, you can use labels to scope a profile to a subset of those hos
 When you combine an include mode with **Exclude any**, the profile applies to hosts that match the include labels and have none of the exclude labels. A label can't appear in both lists.
 
 If you don't select any labels, the profile applies to all hosts that support its platform.
+
+On Android, passcode profiles (`passwordPolicies` or `passwordRequirements`) are applied during setup, so the end user sets a passcode before they reach the home screen. Passcode profiles scoped with labels are applied after setup instead, because a host doesn't have labels until it enrolls.
 
 Fleet UI: on the **Add profile** or **Edit profile** page, select **Edit targets**, select **Custom**, then select labels on the **Include** tab (choose **Any** or **All**), the **Exclude** tab, or both.
 
@@ -148,7 +153,12 @@ Currently, on macOS and Windows hosts, Fleet supports enforcing OS settings at t
 
 If a macOS host is automatically enrolled (via [ADE](https://support.apple.com/en-us/102300)), user-scoped profiles are delivered to the user that was created during first time setup. For Macs that enrolled and turned on MDM manually, user-scoped profiles are delivered to the user that turned on MDM on the **Fleet Desktop > My device** page.
 
-On Windows, Fleet does not support user-scoped profiles on devices shared by multiple users. User-scoped profiles are delivered to the currently signed-in user, so the user who completes the initial enrollment receives all user-scoped profiles defined at that time. If an admin adds or changes user-scoped profiles later, they may be delivered to a different user.
+On Windows, Fleet delivers each user-scoped profile to one user per host. Fleet doesn't support user-scoped profiles for every user of a host shared by multiple users. Which user receives them depends on how the host enrolled:
+
+- **Hosts enrolled through Microsoft Entra ID** (Windows Autopilot, Entra join, or **Settings > Accounts > Access work or school**): Fleet delivers user-scoped profiles after an Entra user signs in. Windows applies them to the Entra user who is signed in when Fleet delivers them. Entra users who sign in later don't receive profiles that Fleet already delivered. Local (non-Entra) accounts on the host never receive user-scoped profiles.
+- **Hosts enrolled by installing fleetd**: Windows ties the MDM enrollment to the local account that was signed in when MDM turned on. Only that account receives user-scoped profiles, and they stay **Pending** while that account isn't signed in. Other accounts on the host, including accounts created later, don't receive them. If an IT admin was signed in when MDM turned on, the IT admin's account receives the user-scoped profiles, not the end user's.
+
+> On hosts enrolled by installing fleetd, deleting the account and profile of the user that MDM was turned on for removes the host from MDM. Windows deletes the enrollment, stops enforcing the settings Fleet applied, and removes the certificates Fleet installed. Fleet still shows MDM as "On" for the host.
 
 How to deliver user-scoped configuration profiles:
 
@@ -198,7 +208,7 @@ Here's an example DDM (`com.apple.configuration.*`) snippet:
 
 2. To make your Windows configuration profiles user scoped, replace `./Device` with `./User` in all `<LocURI>` elements.
 
-Fleet delivers user-scoped profiles after an end user signs in to the host. Until then, they show **Pending**. If a profile includes both `./Device` and `./User` settings, Fleet delivers the whole profile after an end user signs in, so put device-scoped settings in a separate profile to deliver them right away.
+Fleet delivers user-scoped profiles after an end user signs in to the host. Until then, they show **Pending**. Which user receives them depends on how the host enrolled. Learn more in [Device and user scope](#device-and-user-scope). If a profile includes both `./Device` and `./User` settings, Fleet delivers the whole profile after an end user signs in, so put device-scoped settings in a separate profile to deliver them right away.
 
 #### Upgrading from below 4.71.0
 
@@ -248,7 +258,7 @@ Set `self_service: true` on the profile:
 
 ```yaml
 controls:
-  macos_settings:
+  apple_settings:
     configuration_profiles:
       - paths: ../lib/macos/profiles/*.mobileconfig
         self_service: true

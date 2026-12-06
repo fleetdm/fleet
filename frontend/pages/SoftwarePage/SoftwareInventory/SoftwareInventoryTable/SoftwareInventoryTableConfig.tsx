@@ -12,7 +12,7 @@ import {
   NO_VERSION_OR_HOST_DATA_SOURCES,
   NO_VULNERABILITIES_TOOLTIP_BY_SOURCE,
   formatSoftwareType,
-  isIpadOrIphoneSoftwareSource,
+  isAppleMdmOnlySoftwareSource,
 } from "interfaces/software";
 import {
   getAutomaticInstallPoliciesCount,
@@ -54,20 +54,19 @@ const getSoftwareNameCellData = (
     { fleet_id: teamId }
   );
 
-  const { software_package } = softwareTitle;
+  const { packages } = softwareTitle;
+  const pkg = packages?.[0];
   const firstAppStoreApp = softwareTitle.app_store_apps?.[0];
   let hasInstaller = false;
   let isSelfService = false;
   let installType: "manual" | "automatic" | undefined;
   let iconUrl: string | null = null;
-  if (software_package) {
+  if (pkg) {
     hasInstaller = true;
-    isSelfService = software_package.self_service;
-    installType =
-      software_package.automatic_install_policies &&
-      software_package.automatic_install_policies.length > 0
-        ? "automatic"
-        : "manual";
+    isSelfService = pkg.self_service;
+    installType = packages?.some((p) => !!p.automatic_install_policies?.length)
+      ? "automatic"
+      : "manual";
   } else if (firstAppStoreApp) {
     hasInstaller = true;
     isSelfService = firstAppStoreApp.self_service;
@@ -135,7 +134,7 @@ const generateTableHeaders = (
             automaticInstallPoliciesCount={
               nameCellData.automaticInstallPoliciesCount
             }
-            isIosOrIpadosApp={isIpadOrIphoneSoftwareSource(nameCellData.source)}
+            isIosOrIpadosApp={isAppleMdmOnlySoftwareSource(nameCellData.source)}
             isAndroidPlayStoreApp={isAndroidPlayStoreApp}
             isAppStoreApp={!!cellProps.row.original.app_store_apps?.length}
             autoUpdateEnabled={cellProps.row.original.auto_update_enabled}
@@ -178,7 +177,7 @@ const generateTableHeaders = (
           return <EmptyCellWithTooltip tipContent={noVulnerabilitiesTip} />;
         }
         const vulnDetectionNotSupported =
-          isIpadOrIphoneSoftwareSource(cellProps.row.original.source) ||
+          isAppleMdmOnlySoftwareSource(cellProps.row.original.source) ||
           cellProps.row.original.source === "tgz_packages";
 
         if (vulnDetectionNotSupported) {

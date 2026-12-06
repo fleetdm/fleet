@@ -83,12 +83,14 @@ func TestSoftwareInstallers(t *testing.T) {
 		{"CustomToFMAInstallerReplacement", testCustomToFMAInstallerReplacement},
 		{"GetInstallerByTeamAndURL", testGetInstallerByTeamAndURL},
 		{"BatchSetFMACancelsPendingOnActiveRow", testBatchSetFMACancelsPendingOnActiveRow},
+		{"BatchSetFMASwitchToAppSharingTitle", testBatchSetFMASwitchToAppSharingTitle},
 		{"SoftwareInstallerTitleIDValidation", testSoftwareInstallerTitleIDValidation},
 		{"MatchOrCreateSoftwareInstallerDuplicateConflicts", testMatchOrCreateSoftwareInstallerDuplicateConflicts},
 		{"SetHostSoftwareInstallResultResolvesOrphanedActivity", testSetHostSoftwareInstallResultResolvesOrphanedActivity},
 		{"GetSoftwareTitlesForInstallAll", testGetSoftwareTitlesForInstallAll},
 		{"SummaryUpcomingPerHostNoDropout", testSummaryUpcomingPerHostNoDropout},
 		{"InstallStatusUsesLatestRowPerHost", testInstallStatusUsesLatestRowPerHost},
+		{"InstallStatusIgnoresInstallsMadeInAnotherFleet", testInstallStatusIgnoresInstallsMadeInAnotherFleet},
 		{"InstallStatusDoesNotScanHistoryPerHostRow", testInstallStatusDoesNotScanHistoryPerHostRow},
 		{"GetSoftwareInstallDetailsCustomHostVitals", testGetSoftwareInstallDetailsCustomHostVitals},
 		{"BatchSetSoftwareInstallersUnchangedDoesNotBlockInstallEnqueues", testBatchSetSoftwareInstallersUnchangedDoesNotBlockInstallEnqueues},
@@ -109,6 +111,7 @@ func TestSoftwareInstallers(t *testing.T) {
 		{"BatchSetSoftwareInstallersRemoveFMAClearsQueueAfterCommit", testBatchSetSoftwareInstallersRemoveFMAClearsQueueAfterCommit},
 		{"InsertSoftwareInstallRequestRejectsRemovedInstaller", testInsertSoftwareInstallRequestRejectsRemovedInstaller},
 		{"InsertSoftwareUninstallRequestRejectsRemovedInstaller", testInsertSoftwareUninstallRequestRejectsRemovedInstaller},
+		{"BatchSetSoftwareInstallersSwapFMASharingTitle", testBatchSetSoftwareInstallersSwapFMASharingTitle},
 	}
 
 	for _, c := range cases {
@@ -231,33 +234,23 @@ func testGetSoftwareInstallDetailsCustomHostVitals(t *testing.T, ds *Datastore) 
 		return id
 	}
 
-	token := fmt.Sprintf("$%s%d", fleet.CustomHostVitalPrefix, assetTag.ID)
+	// Vitals are resolved by the service, which turns a missing value into a
+	// failed result; the datastore must leave the tokens for it untouched.
+	dept, err := ds.CreateCustomHostVital(ctx, "Department")
+	require.NoError(t, err)
+	withValue := fmt.Sprintf("$%s%d", fleet.CustomHostVitalPrefix, assetTag.ID)
+	withoutValue := fmt.Sprintf("${%s%d}", fleet.CustomHostVitalPrefix, dept.ID)
 	installerID := newInstaller(t, "chv-storage-1", map[string]string{
-		"install": "install " + token, "post": "post " + token, "uninstall": "uninstall " + token,
+		"install": "install " + withValue, "post": "post " + withoutValue, "uninstall": "uninstall " + withValue,
 	})
 	execID, err := ds.InsertSoftwareInstallRequest(ctx, host.ID, installerID, fleet.HostSoftwareInstallOptions{})
 	require.NoError(t, err)
 
 	details, err := ds.GetSoftwareInstallDetails(ctx, execID)
 	require.NoError(t, err)
-	require.Equal(t, "install A-123", details.InstallScript)
-	require.Equal(t, "post A-123", details.PostInstallScript)
-	require.Equal(t, "uninstall A-123", details.UninstallScript)
-
-	// A referenced vital with no value for the host fails delivery.
-	dept, err := ds.CreateCustomHostVital(ctx, "Department")
-	require.NoError(t, err)
-	installerID2 := newInstaller(t, "chv-storage-2", map[string]string{
-		"install": fmt.Sprintf("install $%s%d", fleet.CustomHostVitalPrefix, dept.ID),
-	})
-	execID2, err := ds.InsertSoftwareInstallRequest(ctx, host.ID, installerID2, fleet.HostSoftwareInstallOptions{})
-	require.NoError(t, err)
-
-	_, err = ds.GetSoftwareInstallDetails(ctx, execID2)
-	var missing *fleet.MissingCustomHostVitalValueError
-	require.ErrorAs(t, err, &missing)
-	require.Equal(t, []uint{dept.ID}, missing.MissingIDs)          //nolint:nilaway // cannot be nil due to require.ErrorAs above
-	require.Equal(t, []string{"Department"}, missing.MissingNames) //nolint:nilaway // cannot be nil due to require.ErrorAs above
+	require.Equal(t, "install "+withValue, details.InstallScript)
+	require.Equal(t, "post "+withoutValue, details.PostInstallScript)
+	require.Equal(t, "uninstall "+withValue, details.UninstallScript)
 }
 
 func testListPendingSoftwareInstalls(t *testing.T, ds *Datastore) {
@@ -1133,6 +1126,7 @@ func testGetSoftwareInstallResult(t *testing.T, ds *Datastore) {
 			require.WithinDuration(t, beforeInstallRequest, res.CreatedAt, time.Minute)
 			createdAt := res.CreatedAt
 			require.WithinDuration(t, beforeInstallRequest, *res.UpdatedAt, time.Minute)
+			require.Equal(t, &teamID, res.HostTeamID)
 
 			beforeInstallResult := time.Now()
 			_, err = ds.SetHostSoftwareInstallResult(ctx, &fleet.HostSoftwareInstallResultPayload{
@@ -1145,6 +1139,13 @@ func testGetSoftwareInstallResult(t *testing.T, ds *Datastore) {
 				PostInstallScriptOutput:   tc.postInstallScriptOutput,
 			}, nil)
 			require.NoError(t, err)
+
+			// the host's fleet is read with the result, not kept from when the install was queued
+			require.NoError(t, ds.AddHostsToTeam(ctx, fleet.NewAddHostsToTeamParams(nil, []uint{host.ID})))
+			res, err = ds.GetSoftwareInstallResults(ctx, installUUID)
+			require.NoError(t, err)
+			require.Nil(t, res.HostTeamID)
+			require.Equal(t, &teamID, res.InstallerGlobalOrTeamID)
 
 			// edit installer to ensure host software install is unaffected
 			ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
@@ -3355,6 +3356,33 @@ func testGetHostLastInstallData(t *testing.T, ds *Datastore) {
 	host2LastInstall, err = ds.GetHostLastInstallData(ctx, host2.ID, softwareInstallerID2)
 	require.NoError(t, err)
 	require.Nil(t, host2LastInstall)
+
+	// Check the execution status of the pending installer1.pkg request, it should be pending.
+	installUUID4, err := ds.InsertSoftwareInstallRequest(ctx, host1.ID, softwareInstallerID1, fleet.HostSoftwareInstallOptions{})
+	require.NoError(t, err)
+	host1LastInstall, err = ds.GetHostLastInstallData(ctx, host1.ID, softwareInstallerID1)
+	require.NoError(t, err)
+	require.NotNil(t, host1LastInstall)
+	require.Equal(t, installUUID4, host1LastInstall.ExecutionID)
+	require.NotNil(t, host1LastInstall.ExecutionStatus)
+	require.Equal(t, fleet.SoftwareInstallPending, *host1LastInstall.ExecutionStatus)
+
+	// Mark the successful installer2.pkg install on host1 as removed from inventory, the status
+	// should be nil and the execution status should be installed.
+	var installer2TitleID uint
+	ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+		return sqlx.GetContext(ctx, q, &installer2TitleID, `SELECT title_id FROM software_installers WHERE id = ?`, softwareInstallerID2)
+	})
+	err = markHostSoftwareInstallsRemoved(ctx, ds.writer(ctx), host1.ID, []uint{installer2TitleID})
+	require.NoError(t, err)
+	host1LastInstall, err = ds.GetHostLastInstallData(ctx, host1.ID, softwareInstallerID2)
+	require.NoError(t, err)
+	require.NotNil(t, host1LastInstall)
+	require.Equal(t, installUUID2, host1LastInstall.ExecutionID)
+	require.Nil(t, host1LastInstall.Status)
+	require.NotNil(t, host1LastInstall.ExecutionStatus)
+	require.Equal(t, fleet.SoftwareInstalled, *host1LastInstall.ExecutionStatus)
+	require.False(t, host1LastInstall.CreatedAt.IsZero())
 }
 
 // The two batch reads RemindAndInstallDuePatches does before deciding whether a software title
@@ -6861,6 +6889,56 @@ func testGetInstallerByTeamAndURL(t *testing.T, ds *Datastore) {
 			return ds.GetInstallerByTeamAndURL(ctx, &team1.ID, "https://example.com/msi")
 		})
 	})
+
+	t.Run("replacing the package clears the ETag", func(t *testing.T) {
+		const url = "https://example.com/gp?version=64&platform=windows"
+		var row struct {
+			ID        uint   `db:"id"`
+			TitleID   uint   `db:"title_id"`
+			StorageID string `db:"storage_id"`
+			Filename  string `db:"filename"`
+			Version   string `db:"version"`
+			ETag      string `db:"http_etag"`
+		}
+		ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+			return sqlx.GetContext(ctx, q, &row, `
+				SELECT id, title_id, storage_id, filename, version, http_etag FROM software_installers
+				WHERE team_id = ? AND url = ? AND http_etag IS NOT NULL AND is_active = 1`, team1.ID, url)
+		})
+		update := func(file *fleet.TempFileReader, storageID string) {
+			require.NoError(t, ds.SaveInstallerUpdates(ctx, &fleet.UpdateSoftwareInstallerPayload{
+				InstallerID:     row.ID,
+				TitleID:         row.TitleID,
+				TeamID:          &team1.ID,
+				UserID:          user.ID,
+				InstallerFile:   file,
+				StorageID:       storageID,
+				Filename:        row.Filename,
+				Version:         row.Version,
+				InstallScript:   new(string),
+				PreInstallQuery: new(string),
+				SelfService:     new(false),
+				UninstallScript: new(string),
+			}))
+		}
+
+		// Editing metadata keeps the ETag.
+		update(nil, row.StorageID)
+		existing, err := ds.GetInstallerByTeamAndURL(ctx, &team1.ID, url)
+		require.NoError(t, err)
+		require.NotNil(t, existing)
+		assert.Equal(t, row.StorageID, existing.StorageID)
+		require.NotNil(t, existing.HTTPETag)
+		assert.Equal(t, row.ETag, *existing.HTTPETag)
+
+		// A new file keeps the URL but drops the ETag.
+		update(&fleet.TempFileReader{}, "replaced_hash")
+		existing, err = ds.GetInstallerByTeamAndURL(ctx, &team1.ID, url)
+		require.NoError(t, err)
+		require.NotNil(t, existing)
+		assert.Equal(t, "replaced_hash", existing.StorageID)
+		assert.Nil(t, existing.HTTPETag)
+	})
 }
 
 func testBatchSetFMACancelsPendingOnActiveRow(t *testing.T, ds *Datastore) {
@@ -6936,6 +7014,282 @@ func testBatchSetFMACancelsPendingOnActiveRow(t *testing.T, ds *Datastore) {
 		`, v2ID)
 	})
 	require.Zero(t, pending, "re-submitting the active FMA version must cancel its pending installs")
+}
+
+func testBatchSetFMASwitchToAppSharingTitle(t *testing.T, ds *Datastore) {
+	ctx := t.Context()
+	user := test.NewUser(t, ds, "Alice", "alice@example.com", true)
+
+	// Both apps share a bundle identifier, so they land on the same title.
+	commercial, err := ds.UpsertMaintainedApp(ctx, &fleet.MaintainedApp{
+		Name:             "Druva inSync",
+		Slug:             "druva-insync/darwin",
+		Platform:         "darwin",
+		UniqueIdentifier: "com.druva.inSyncClient",
+	})
+	require.NoError(t, err)
+	gov, err := ds.UpsertMaintainedApp(ctx, &fleet.MaintainedApp{
+		Name:             "Druva inSync (GovCloud)",
+		Slug:             "druva-insync@govcloud/darwin",
+		Platform:         "darwin",
+		UniqueIdentifier: "com.druva.inSyncClient",
+	})
+	require.NoError(t, err)
+
+	payload := func(teamID uint, app *fleet.MaintainedApp, version, storageID string) []*fleet.UploadSoftwareInstallerPayload {
+		tfr, err := fleet.NewTempFileReader(strings.NewReader(storageID), t.TempDir)
+		require.NoError(t, err)
+		return []*fleet.UploadSoftwareInstallerPayload{{
+			FleetMaintainedAppID: &app.ID,
+			Title:                app.Name,
+			BundleIdentifier:     app.UniqueIdentifier,
+			Source:               "apps",
+			Platform:             "darwin",
+			InstallScript:        "echo install",
+			UninstallScript:      "echo uninstall",
+			InstallerFile:        tfr,
+			StorageID:            storageID,
+			Filename:             "inSync-" + version + ".dmg",
+			Extension:            "dmg",
+			Version:              version,
+			UserID:               user.ID,
+			ValidatedLabels:      &fleet.LabelIdentsWithScope{},
+			TeamID:               &teamID,
+		}}
+	}
+
+	activeInstallerID := func(teamID uint) uint {
+		var id uint
+		ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+			return sqlx.GetContext(ctx, q, &id, `SELECT id FROM software_installers WHERE global_or_team_id = ? AND is_active = 1`, teamID)
+		})
+		return id
+	}
+
+	newPolicy := func(teamID, installerID uint) uint {
+		p, err := ds.NewTeamPolicy(ctx, teamID, &user.ID, fleet.PolicyPayload{
+			Name:                "install druva " + fmt.Sprint(teamID),
+			Query:               "SELECT 1;",
+			SoftwareInstallerID: &installerID,
+		})
+		require.NoError(t, err)
+		return p.ID
+	}
+
+	// GitOps resolves a policy's fleet_maintained_app_slug from GetSoftwareInstallers,
+	// so the title must be left with only the GovCloud app's installer.
+	requireOnlyGov := func(t *testing.T, teamID, policyID uint) {
+		got, err := ds.GetSoftwareInstallers(ctx, teamID)
+		require.NoError(t, err)
+		require.Len(t, got, 1)
+		require.Equal(t, gov.Slug, got[0].Slug)
+		require.Equal(t, gov.ID, *got[0].FleetMaintainedAppID)
+
+		var rows int
+		ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+			return sqlx.GetContext(ctx, q, &rows, `SELECT COUNT(*) FROM software_installers WHERE global_or_team_id = ?`, teamID)
+		})
+		require.Equal(t, 1, rows, "the other app's versions must be removed")
+		require.Equal(t, got[0].InstallerID, activeInstallerID(teamID))
+
+		policy, err := ds.TeamPolicy(ctx, teamID, policyID)
+		require.NoError(t, err)
+		require.NotNil(t, policy.SoftwareInstallerID)
+		require.Equal(t, got[0].InstallerID, *policy.SoftwareInstallerID)
+	}
+
+	t.Run("same file cached by the other app", func(t *testing.T) {
+		team, err := ds.NewTeam(ctx, &fleet.Team{Name: t.Name()})
+		require.NoError(t, err)
+
+		// Commercial 8.1.3 shipped the same DMG as GovCloud 8.1.3.
+		_, err = ds.BatchSetSoftwareInstallers(ctx, &team.ID, payload(team.ID, commercial, "8.1.3", "druva-8.1.3"))
+		require.NoError(t, err)
+		_, err = ds.BatchSetSoftwareInstallers(ctx, &team.ID, payload(team.ID, commercial, "8.1.4", "druva-8.1.4"))
+		require.NoError(t, err)
+		commercialID := activeInstallerID(team.ID)
+		policyID := newPolicy(team.ID, commercialID)
+		host := test.NewHost(t, ds, t.Name(), "1", t.Name(), t.Name(), time.Now())
+		_, err = ds.InsertSoftwareInstallRequest(ctx, host.ID, commercialID, fleet.HostSoftwareInstallOptions{})
+		require.NoError(t, err)
+
+		// Another fleet keeps the commercial app, and its queued install must survive.
+		otherTeam, err := ds.NewTeam(ctx, &fleet.Team{Name: t.Name() + " other"})
+		require.NoError(t, err)
+		_, err = ds.BatchSetSoftwareInstallers(ctx, &otherTeam.ID, payload(otherTeam.ID, commercial, "8.1.4", "druva-8.1.4"))
+		require.NoError(t, err)
+		otherCommercialID := activeInstallerID(otherTeam.ID)
+		otherHost := test.NewHost(t, ds, t.Name()+"-other", "2", t.Name()+"-other", t.Name()+"-other", time.Now())
+		_, err = ds.InsertSoftwareInstallRequest(ctx, otherHost.ID, otherCommercialID, fleet.HostSoftwareInstallOptions{})
+		require.NoError(t, err)
+
+		_, err = ds.BatchSetSoftwareInstallers(ctx, &team.ID, payload(team.ID, gov, "8.1.3", "druva-8.1.3"))
+		require.NoError(t, err)
+		requireOnlyGov(t, team.ID, policyID)
+
+		pending := func(installerID uint) int {
+			var n int
+			ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+				return sqlx.GetContext(ctx, q, &n, `SELECT COUNT(*) FROM software_install_upcoming_activities WHERE software_installer_id = ?`, installerID)
+			})
+			return n
+		}
+		require.Zero(t, pending(commercialID), "installs queued for the other app's version must be cancelled")
+		require.Equal(t, 1, pending(otherCommercialID), "another fleet's queued install must be kept")
+		require.Equal(t, otherCommercialID, activeInstallerID(otherTeam.ID))
+	})
+
+	t.Run("label change on a version cached by the other app", func(t *testing.T) {
+		team, err := ds.NewTeam(ctx, &fleet.Team{Name: t.Name()})
+		require.NoError(t, err)
+		lbl, err := ds.NewLabel(ctx, &fleet.Label{Name: t.Name(), Query: "SELECT 1"})
+		require.NoError(t, err)
+
+		_, err = ds.BatchSetSoftwareInstallers(ctx, &team.ID, payload(team.ID, commercial, "8.1.3", "druva-8.1.3"))
+		require.NoError(t, err)
+		cachedID := activeInstallerID(team.ID)
+		_, err = ds.BatchSetSoftwareInstallers(ctx, &team.ID, payload(team.ID, commercial, "8.1.4", "druva-8.1.4"))
+		require.NoError(t, err)
+		policyID := newPolicy(team.ID, activeInstallerID(team.ID))
+
+		govPayload := payload(team.ID, gov, "8.1.3", "druva-8.1.3")
+		govPayload[0].ValidatedLabels = &fleet.LabelIdentsWithScope{
+			LabelScope: fleet.LabelScopeIncludeAny,
+			ByName:     map[string]fleet.LabelIdent{lbl.Name: {LabelID: lbl.ID, LabelName: lbl.Name}},
+		}
+		modified, err := ds.BatchSetSoftwareInstallers(ctx, &team.ID, govPayload)
+		require.NoError(t, err)
+		requireOnlyGov(t, team.ID, policyID)
+		require.Equal(t, cachedID, activeInstallerID(team.ID))
+		require.Contains(t, modified, cachedID, "a label change on the rewritten row must reset its install attempts")
+	})
+
+	t.Run("changed scripts on a version cached by the other app", func(t *testing.T) {
+		team, err := ds.NewTeam(ctx, &fleet.Team{Name: t.Name()})
+		require.NoError(t, err)
+
+		_, err = ds.BatchSetSoftwareInstallers(ctx, &team.ID, payload(team.ID, commercial, "8.1.3", "druva-8.1.3"))
+		require.NoError(t, err)
+		cachedID := activeInstallerID(team.ID)
+		_, err = ds.BatchSetSoftwareInstallers(ctx, &team.ID, payload(team.ID, commercial, "8.1.4", "druva-8.1.4"))
+		require.NoError(t, err)
+		policyID := newPolicy(team.ID, activeInstallerID(team.ID))
+
+		govPayload := payload(team.ID, gov, "8.1.3", "druva-8.1.3")
+		govPayload[0].InstallScript = "echo install govcloud"
+		modified, err := ds.BatchSetSoftwareInstallers(ctx, &team.ID, govPayload)
+		require.NoError(t, err)
+		requireOnlyGov(t, team.ID, policyID)
+		require.Equal(t, cachedID, activeInstallerID(team.ID))
+		require.Contains(t, modified, cachedID, "the rewritten row's install attempts must be reset")
+	})
+
+	t.Run("literal pin cached only by the other app", func(t *testing.T) {
+		team, err := ds.NewTeam(ctx, &fleet.Team{Name: t.Name()})
+		require.NoError(t, err)
+
+		_, err = ds.BatchSetSoftwareInstallers(ctx, &team.ID, payload(team.ID, commercial, "8.1.3", "druva-8.1.3"))
+		require.NoError(t, err)
+		_, err = ds.BatchSetSoftwareInstallers(ctx, &team.ID, payload(team.ID, commercial, "8.1.4", "druva-8.1.4"))
+		require.NoError(t, err)
+		commercialID := activeInstallerID(team.ID)
+
+		govPayload := payload(team.ID, gov, "8.1.8", "druva-8.1.8-gov")
+		govPayload[0].RollbackVersion = "8.1.3"
+		_, err = ds.BatchSetSoftwareInstallers(ctx, &team.ID, govPayload)
+		require.ErrorContains(t, err, "specified version is not available")
+		require.Equal(t, commercialID, activeInstallerID(team.ID))
+	})
+
+	t.Run("other app's versions don't evict the incoming app's", func(t *testing.T) {
+		team, err := ds.NewTeam(ctx, &fleet.Team{Name: t.Name()})
+		require.NoError(t, err)
+
+		_, err = ds.BatchSetSoftwareInstallers(ctx, &team.ID, payload(team.ID, gov, "8.1.2", "druva-8.1.2"))
+		require.NoError(t, err)
+		olderGovID := activeInstallerID(team.ID)
+
+		// Newer versions of the other app left on the title by an earlier switch.
+		ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+			for _, v := range []string{"8.1.8", "8.1.9"} {
+				if _, err := q.ExecContext(ctx, `
+					INSERT INTO software_installers (team_id, global_or_team_id, title_id, storage_id, filename, extension, version,
+						platform, install_script_content_id, uninstall_script_content_id, pre_install_query, package_ids, patch_query,
+						fleet_maintained_app_id, is_active)
+					SELECT team_id, global_or_team_id, title_id, ?, filename, extension, ?,
+						platform, install_script_content_id, uninstall_script_content_id, pre_install_query, package_ids, patch_query, ?, 0
+					FROM software_installers WHERE id = ?`, "druva-"+v, v, commercial.ID, olderGovID); err != nil {
+					return err
+				}
+			}
+			return nil
+		})
+		policyID := newPolicy(team.ID, olderGovID)
+
+		_, err = ds.BatchSetSoftwareInstallers(ctx, &team.ID, payload(team.ID, gov, "8.1.3", "druva-8.1.3"))
+		require.NoError(t, err)
+
+		var versions []string
+		ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+			return sqlx.SelectContext(ctx, q, &versions, `SELECT version FROM software_installers WHERE global_or_team_id = ? AND fleet_maintained_app_id = ? ORDER BY version`, team.ID, gov.ID)
+		})
+		require.Equal(t, []string{"8.1.2", "8.1.3"}, versions)
+
+		var rows int
+		ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+			return sqlx.GetContext(ctx, q, &rows, `SELECT COUNT(*) FROM software_installers WHERE global_or_team_id = ?`, team.ID)
+		})
+		require.Equal(t, 2, rows, "the other app's versions must be removed")
+
+		policy, err := ds.TeamPolicy(ctx, team.ID, policyID)
+		require.NoError(t, err)
+		require.Equal(t, activeInstallerID(team.ID), *policy.SoftwareInstallerID)
+	})
+
+	t.Run("different file", func(t *testing.T) {
+		team, err := ds.NewTeam(ctx, &fleet.Team{Name: t.Name()})
+		require.NoError(t, err)
+
+		_, err = ds.BatchSetSoftwareInstallers(ctx, &team.ID, payload(team.ID, commercial, "8.1.8", "druva-8.1.8"))
+		require.NoError(t, err)
+		policyID := newPolicy(team.ID, activeInstallerID(team.ID))
+
+		_, err = ds.BatchSetSoftwareInstallers(ctx, &team.ID, payload(team.ID, gov, "8.1.3", "druva-8.1.3-gov"))
+		require.NoError(t, err)
+		requireOnlyGov(t, team.ID, policyID)
+	})
+
+	t.Run("unchanged app heals an earlier switch", func(t *testing.T) {
+		team, err := ds.NewTeam(ctx, &fleet.Team{Name: t.Name()})
+		require.NoError(t, err)
+
+		_, err = ds.BatchSetSoftwareInstallers(ctx, &team.ID, payload(team.ID, gov, "8.1.3", "druva-8.1.3"))
+		require.NoError(t, err)
+		govID := activeInstallerID(team.ID)
+
+		// An earlier switch left the other app's version active on the title.
+		var leftoverID uint
+		ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+			res, err := q.ExecContext(ctx, `
+				INSERT INTO software_installers (team_id, global_or_team_id, title_id, storage_id, filename, extension, version,
+					platform, install_script_content_id, uninstall_script_content_id, pre_install_query, package_ids, patch_query,
+					fleet_maintained_app_id, is_active)
+				SELECT team_id, global_or_team_id, title_id, 'druva-8.1.8', filename, extension, '8.1.8',
+					platform, install_script_content_id, uninstall_script_content_id, pre_install_query, package_ids, patch_query, ?, 1
+				FROM software_installers WHERE id = ?`, commercial.ID, govID)
+			if err != nil {
+				return err
+			}
+			id, err := res.LastInsertId()
+			leftoverID = uint(id) //nolint:gosec // dismiss G115
+			return err
+		})
+		policyID := newPolicy(team.ID, leftoverID)
+
+		_, err = ds.BatchSetSoftwareInstallers(ctx, &team.ID, payload(team.ID, gov, "8.1.3", "druva-8.1.3"))
+		require.NoError(t, err)
+		requireOnlyGov(t, team.ID, policyID)
+	})
 }
 
 func testSoftwareInstallerTitleIDValidation(t *testing.T, ds *Datastore) {
@@ -7722,6 +8076,7 @@ func testSetFleetMaintainedAppActiveInstallerPin(t *testing.T, ds *Datastore) {
 
 	// A non-nil pin is authoritative: it upserts the pin row.
 	require.NoError(t, ds.SetFleetMaintainedAppActiveInstaller(ctx, &fleet.UpdateSoftwareInstallerPayload{TitleID: titleID, PinnedVersion: new("^1")}, v1ID))
+	require.NoError(t, ds.CleanupPendingPolicyMembership(ctx))
 	require.Equal(t, v1ID, activeID())
 	patchPolicy, err = ds.Policy(ctx, patchPolicy.ID)
 	require.NoError(t, err)
@@ -7761,6 +8116,7 @@ func testSetFleetMaintainedAppActiveInstallerPin(t *testing.T, ds *Datastore) {
 	require.NoError(t, err)
 	require.Equal(t, new("^1"), pin) // unchanged
 	// The query changed on the flip, so the policy's stale results were cleared.
+	require.NoError(t, ds.CleanupPendingPolicyMembership(ctx))
 	membership, stats = policyResultCounts()
 	require.Zero(t, membership, "version flip must clear stale policy membership")
 	require.Zero(t, stats, "version flip must clear stale policy stats")
@@ -7858,6 +8214,7 @@ func testUpdateInstallerScriptsAndQueries(t *testing.T, ds *Datastore) {
 	refresh(installerID, "1.0", "echo install", bundleVersionQuery)
 	require.Equal(t, bundleVersionQuery, installerPatchQuery(installerID))
 	require.Equal(t, bundleVersionQuery, policyQuery(teamPolicy.ID))
+	require.NoError(t, ds.CleanupPendingPolicyMembership(ctx))
 	membership, stats := policyResultCounts(teamPolicy.ID)
 	require.Zero(t, membership, "a changed query must clear stale policy membership")
 	require.Zero(t, stats, "a changed query must clear stale policy stats")
@@ -7882,6 +8239,7 @@ func testUpdateInstallerScriptsAndQueries(t *testing.T, ds *Datastore) {
 	require.Equal(t, upperCaseQuery, policyQuery(teamPolicy.ID))
 	refresh(installerID, "1.0", "echo install v2", bundleVersionQuery)
 	require.Equal(t, bundleVersionQuery, policyQuery(teamPolicy.ID))
+	require.NoError(t, ds.CleanupPendingPolicyMembership(ctx))
 
 	// A row that has moved to another version isn't refreshed, so the policy isn't either.
 	recordResults()
@@ -8491,6 +8849,141 @@ VALUES (?, ?, ?)`, uaID, f.installerID, f.titleID)
 	}
 }
 
+func testInstallStatusIgnoresInstallsMadeInAnotherFleet(t *testing.T, ds *Datastore) {
+	// reproduces hosts that installed a package in fleet A and then moved to another fleet
+	ctx := t.Context()
+	user := test.NewUser(t, ds, "Moved Hosts", "moved-hosts@example.com", true)
+
+	fleetA, err := ds.NewTeam(ctx, &fleet.Team{Name: "moved-hosts-fleet-a"})
+	require.NoError(t, err)
+	fleetB, err := ds.NewTeam(ctx, &fleet.Team{Name: "moved-hosts-fleet-b"})
+	require.NoError(t, err)
+
+	// add the same package to fleet A, fleet B and Unassigned
+	installerIDs := make(map[uint]uint)
+	var titleID uint
+	for _, teamID := range []uint{fleetA.ID, fleetB.ID, 0} {
+		payload := &fleet.UploadSoftwareInstallerPayload{
+			Title:           "moved-hosts-title",
+			Source:          "apps",
+			InstallScript:   "echo",
+			Filename:        "moved-hosts.pkg",
+			UserID:          user.ID,
+			ValidatedLabels: &fleet.LabelIdentsWithScope{},
+		}
+		if teamID != 0 {
+			payload.TeamID = &teamID
+		}
+		installerIDs[teamID], titleID, err = ds.MatchOrCreateSoftwareInstaller(ctx, payload)
+		require.NoError(t, err)
+	}
+
+	// install the package on 3 hosts in fleet A
+	now := time.Now()
+	installedAndStays := test.NewHost(t, ds, "installed-and-stays", "10.0.0.1", "installed-and-stays", uuid.NewString(), now, test.WithTeamID(fleetA.ID))
+	installedThenMovedToB := test.NewHost(t, ds, "installed-then-moved-to-b", "10.0.0.1", "installed-then-moved-to-b", uuid.NewString(), now, test.WithTeamID(fleetA.ID))
+	installedThenMovedToUnassigned := test.NewHost(t, ds, "installed-then-moved-to-unassigned", "10.0.0.1", "installed-then-moved-to-unassigned", uuid.NewString(), now, test.WithTeamID(fleetA.ID))
+	for _, host := range []*fleet.Host{installedAndStays, installedThenMovedToB, installedThenMovedToUnassigned} {
+		executionID, err := ds.InsertSoftwareInstallRequest(ctx, host.ID, installerIDs[fleetA.ID], fleet.HostSoftwareInstallOptions{})
+		require.NoError(t, err)
+		_, err = ds.SetHostSoftwareInstallResult(ctx, &fleet.HostSoftwareInstallResultPayload{
+			HostID:                host.ID,
+			InstallUUID:           executionID,
+			InstallScriptExitCode: new(0),
+		}, nil)
+		require.NoError(t, err)
+	}
+
+	// queue the package install on 3 other hosts in fleet A
+	queuedAndStays := test.NewHost(t, ds, "queued-and-stays", "10.0.0.1", "queued-and-stays", uuid.NewString(), now, test.WithTeamID(fleetA.ID))
+	queuedThenMovedToB := test.NewHost(t, ds, "queued-then-moved-to-b", "10.0.0.1", "queued-then-moved-to-b", uuid.NewString(), now, test.WithTeamID(fleetA.ID))
+	queuedThenMovedToUnassigned := test.NewHost(t, ds, "queued-then-moved-to-unassigned", "10.0.0.1", "queued-then-moved-to-unassigned", uuid.NewString(), now, test.WithTeamID(fleetA.ID))
+	for _, host := range []*fleet.Host{queuedAndStays, queuedThenMovedToB, queuedThenMovedToUnassigned} {
+		_, err = ds.InsertSoftwareInstallRequest(ctx, host.ID, installerIDs[fleetA.ID], fleet.HostSoftwareInstallOptions{})
+		require.NoError(t, err)
+	}
+
+	// move 2 installed hosts and 2 queued hosts out of fleet A, to fleet B and to Unassigned
+	err = ds.AddHostsToTeam(ctx, fleet.NewAddHostsToTeamParams(&fleetB.ID, []uint{installedThenMovedToB.ID, queuedThenMovedToB.ID}))
+	require.NoError(t, err)
+	err = ds.AddHostsToTeam(ctx, fleet.NewAddHostsToTeamParams(nil, []uint{installedThenMovedToUnassigned.ID, queuedThenMovedToUnassigned.ID}))
+	require.NoError(t, err)
+
+	// get the status summary of fleet A's package
+	summary, err := ds.GetSummaryHostSoftwareInstalls(ctx, installerIDs[fleetA.ID])
+	require.NoError(t, err)
+	// should count the installed host and the queued host that stayed
+	require.Equal(t, fleet.SoftwareInstallerStatusSummary{Installed: 1, PendingInstall: 1}, *summary)
+
+	// get the status summaries of fleet B's and Unassigned's packages
+	summary, err = ds.GetSummaryHostSoftwareInstalls(ctx, installerIDs[fleetB.ID])
+	require.NoError(t, err)
+	// should count nothing, the moved hosts installed through fleet A's package
+	require.Equal(t, fleet.SoftwareInstallerStatusSummary{}, *summary)
+	summary, err = ds.GetSummaryHostSoftwareInstalls(ctx, installerIDs[0])
+	require.NoError(t, err)
+	require.Equal(t, fleet.SoftwareInstallerStatusSummary{}, *summary)
+
+	// list fleet A's hosts with the package installed
+	adminFilter := fleet.TeamFilter{User: test.UserAdmin}
+	hostOpts := fleet.HostListOptions{
+		PerPage:               100,
+		SoftwareTitleIDFilter: &titleID,
+		SoftwareStatusFilter:  new(fleet.SoftwareInstalled),
+		TeamFilter:            &fleetA.ID,
+	}
+	hosts := listHostsCheckCount(t, ds, adminFilter, hostOpts, 1)
+	// should list the installed host that stayed, not the 2 installed hosts that moved
+	require.Equal(t, installedAndStays.ID, hosts[0].ID)
+
+	// list fleet A's hosts with the package pending
+	hostOpts.SoftwareStatusFilter = new(fleet.SoftwareInstallPending)
+	hosts = listHostsCheckCount(t, ds, adminFilter, hostOpts, 1)
+	// should list the queued host that stayed, not the 2 queued hosts that moved
+	require.Equal(t, queuedAndStays.ID, hosts[0].ID)
+
+	// list fleet A's hosts with the package installed again, with the installer id filter
+	hostOpts.SoftwareStatusFilter = new(fleet.SoftwareInstalled)
+	hostOpts.SoftwareInstallerIDFilter = new(installerIDs[fleetA.ID])
+	hosts = listHostsCheckCount(t, ds, adminFilter, hostOpts, 1)
+	// should list the same host as without the filter
+	require.Equal(t, installedAndStays.ID, hosts[0].ID)
+	hostOpts.SoftwareInstallerIDFilter = nil
+
+	// list fleet B's and Unassigned's hosts with the package installed and pending
+	for _, teamID := range []uint{fleetB.ID, 0} {
+		hostOpts.TeamFilter = &teamID
+		for _, status := range []fleet.SoftwareInstallerStatus{fleet.SoftwareInstalled, fleet.SoftwareInstallPending} {
+			hostOpts.SoftwareStatusFilter = &status
+			// should list nothing, the moved hosts installed through fleet A's package
+			listHostsCheckCount(t, ds, adminFilter, hostOpts, 0)
+		}
+	}
+
+	// put all 6 hosts in a label and list the label's hosts with the package installed in fleet A
+	label, err := ds.NewLabel(ctx, &fleet.Label{Name: "moved-hosts-label", Query: "select 1"})
+	require.NoError(t, err)
+	_, _, err = ds.SaveLabel(ctx, label, []uint{
+		installedAndStays.ID, installedThenMovedToB.ID, installedThenMovedToUnassigned.ID,
+		queuedAndStays.ID, queuedThenMovedToB.ID, queuedThenMovedToUnassigned.ID,
+	}, adminFilter)
+	require.NoError(t, err)
+	hostOpts.TeamFilter = &fleetA.ID
+	hostOpts.SoftwareStatusFilter = new(fleet.SoftwareInstalled)
+	labelHosts, err := ds.ListHostsInLabel(ctx, adminFilter, label.ID, hostOpts)
+	require.NoError(t, err)
+	// should list the installed host that stayed, not the 2 installed hosts that moved
+	require.Len(t, labelHosts, 1)
+	require.Equal(t, installedAndStays.ID, labelHosts[0].ID)
+
+	// list the label's hosts with the package installed in fleet B
+	hostOpts.TeamFilter = &fleetB.ID
+	labelHosts, err = ds.ListHostsInLabel(ctx, adminFilter, label.ID, hostOpts)
+	require.NoError(t, err)
+	// should list nothing, the moved hosts installed through fleet A's package
+	require.Empty(t, labelHosts)
+}
+
 // testInstallStatusDoesNotScanHistoryPerHostRow pins the cost model of the host
 // software status filter: selecting each host's most recent install must stay
 // bounded by the title's or app's own history. Two shapes break that bound in
@@ -8685,6 +9178,7 @@ VALUES `+strings.Join(placeholders, ","), args...)
 	// installer over a VPP app, so sharing a title would never reach vppAppJoin.
 	vppAdamID := "history-depth-adam"
 	var vppTitleID uint
+	vppAppTeamIDs := make(map[uint]uint)
 	ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
 		if _, err := q.ExecContext(ctx, `
 INSERT INTO software_titles (name, source, bundle_identifier) VALUES ('history-depth-vpp', 'apps', 'com.example.historydepth')`); err != nil {
@@ -8700,42 +9194,50 @@ VALUES (?, ?, 'com.example.historydepth', 'history-depth-vpp', '1.0', 'darwin')`
 			return err
 		}
 		for _, teamID := range []uint{deepTeam, breadthTeam, narrowTeam} {
-			if _, err := q.ExecContext(ctx, `
+			_, err := q.ExecContext(ctx, `
 INSERT INTO vpp_apps_teams (adam_id, team_id, global_or_team_id, platform, name)
-VALUES (?, ?, ?, 'darwin', 'Default version')`, vppAdamID, teamID, teamID); err != nil {
+VALUES (?, ?, ?, 'darwin', 'Default version')`, vppAdamID, teamID, teamID)
+			if err != nil {
 				return err
 			}
+			var vppAppTeamID uint
+			err = sqlx.GetContext(ctx, q.(sqlx.QueryerContext), &vppAppTeamID,
+				`SELECT id FROM vpp_apps_teams WHERE adam_id = ? AND global_or_team_id = ?`, vppAdamID, teamID)
+			if err != nil {
+				return err
+			}
+			vppAppTeamIDs[teamID] = vppAppTeamID
 		}
 		return nil
 	})
-	seedVPPHistory := func(tag string, hostIDs []uint, depth int) {
+	seedVPPHistory := func(tag string, vppAppTeamID uint, hostIDs []uint, depth int) {
 		base := time.Now().UTC().Truncate(time.Second).Add(-time.Duration(depth) * time.Hour)
 		for i := range depth {
 			createdAt := base.Add(time.Duration(i) * time.Hour)
 			for start := 0; start < len(hostIDs); start += 500 {
 				end := min(start+500, len(hostIDs))
 				placeholders := make([]string, 0, end-start)
-				args := make([]any, 0, (end-start)*5)
+				args := make([]any, 0, (end-start)*6)
 				for _, hostID := range hostIDs[start:end] {
-					placeholders = append(placeholders, "(?, ?, ?, 'darwin', ?, ?)")
+					placeholders = append(placeholders, "(?, ?, ?, 'darwin', ?, ?, ?)")
 					args = append(args, hostID, vppAdamID,
-						fmt.Sprintf("cmd-%s-%d-%d", tag, i, hostID), createdAt, createdAt)
+						fmt.Sprintf("cmd-%s-%d-%d", tag, i, hostID), vppAppTeamID, createdAt, createdAt)
 				}
 				ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
 					// verification_failed_at set so the status CASE resolves without
 					// needing nano_command_results rows.
 					_, err := q.ExecContext(ctx, `
 INSERT INTO host_vpp_software_installs
-	(host_id, adam_id, command_uuid, platform, verification_failed_at, created_at)
+	(host_id, adam_id, command_uuid, platform, vpp_app_team_id, verification_failed_at, created_at)
 VALUES `+strings.Join(placeholders, ","), args...)
 					return err
 				})
 			}
 		}
 	}
-	seedVPPHistory("deep", deepIDs, deepDepth)
-	seedVPPHistory("breadth", breadthIDs, shallowDepth)
-	seedVPPHistory("narrow", narrowIDs, shallowDepth)
+	seedVPPHistory("deep", vppAppTeamIDs[deepTeam], deepIDs, deepDepth)
+	seedVPPHistory("breadth", vppAppTeamIDs[breadthTeam], breadthIDs, shallowDepth)
+	seedVPPHistory("narrow", vppAppTeamIDs[narrowTeam], narrowIDs, shallowDepth)
 	ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
 		_, err := q.ExecContext(ctx, `ANALYZE TABLE host_vpp_software_installs`)
 		return err
@@ -9865,6 +10367,8 @@ func testBatchSetSoftwareInstallersChangesStillApply(t *testing.T, ds *Datastore
 			}, v2, `SELECT COUNT(*) FROM software_installers WHERE global_or_team_id = ?`, "2"},
 			{"stale custom row", func(tmID uint) { copyRow(tmID, "fma", "custom", "0.9", nil, false) }, nil,
 				`SELECT COUNT(*) FROM software_installers WHERE global_or_team_id = ? AND fleet_maintained_app_id IS NULL`, "0"},
+			{"another app's row", func(tmID uint) { copyRow(tmID, "fma", "fma-y", "0.9", &appY.ID, false) }, nil,
+				`SELECT COUNT(*) FROM software_installers WHERE global_or_team_id = ? AND storage_id = 'fma-y'`, "0"},
 			{"second active row", func(tmID uint) {
 				apply(tmID, payload(v2))
 				exec(`UPDATE software_installers SET is_active = 1 WHERE global_or_team_id = ?`, tmID)
@@ -9896,9 +10400,10 @@ func testBatchSetSoftwareInstallersChangesStillApply(t *testing.T, ds *Datastore
 			apply(tm.ID, payload(nil), y())
 			copyRow(tm.ID, "fma-y", "stale", "9.9", &app.ID, true)
 			apply(tm.ID, payload(nil), y())
+			// FMA Y's apply removes the other app's row from its title.
 			var got string
 			ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
-				return sqlx.GetContext(ctx, q, &got, `SELECT is_active FROM software_installers WHERE global_or_team_id = ? AND storage_id = 'stale'`, tm.ID)
+				return sqlx.GetContext(ctx, q, &got, `SELECT COUNT(*) FROM software_installers WHERE global_or_team_id = ? AND storage_id = 'stale'`, tm.ID)
 			})
 			assert.Equal(t, "0", got)
 		})
@@ -9927,4 +10432,72 @@ func TestUnchangedInstallerIDCoversPayload(t *testing.T) {
 	for _, f := range reflect.VisibleFields(reflect.TypeFor[fleet.UploadSoftwareInstallerPayload]()) {
 		assert.Contains(t, handled, f.Name, "add %s to unchangedInstallerID's comparison if BatchSetSoftwareInstallers writes it, then list it here", f.Name)
 	}
+}
+
+func testBatchSetSoftwareInstallersSwapFMASharingTitle(t *testing.T, ds *Datastore) {
+	ctx := t.Context()
+	user := test.NewUser(t, ds, "Alice", "alice@example.com", true)
+	team, err := ds.NewTeam(ctx, &fleet.Team{Name: t.Name()})
+	require.NoError(t, err)
+
+	// Firefox and Firefox ESR are distinct FMAs sharing bundle id org.mozilla.firefox, so one title.
+	firefox, err := ds.UpsertMaintainedApp(ctx, &fleet.MaintainedApp{
+		Name: "Mozilla Firefox", Slug: "firefox/darwin", Platform: "darwin", UniqueIdentifier: "org.mozilla.firefox",
+	})
+	require.NoError(t, err)
+	firefoxESR, err := ds.UpsertMaintainedApp(ctx, &fleet.MaintainedApp{
+		Name: "Mozilla Firefox ESR", Slug: "firefox@esr/darwin", Platform: "darwin", UniqueIdentifier: "org.mozilla.firefox",
+	})
+	require.NoError(t, err)
+
+	mkFMA := func(teamID *uint, app *fleet.MaintainedApp, storage string, version string) *fleet.UploadSoftwareInstallerPayload {
+		tfr, err := fleet.NewTempFileReader(strings.NewReader(storage), t.TempDir)
+		require.NoError(t, err)
+		return &fleet.UploadSoftwareInstallerPayload{
+			InstallerFile:        tfr,
+			StorageID:            storage,
+			Title:                "Firefox",
+			Version:              version,
+			Source:               "apps",
+			Platform:             "darwin",
+			BundleIdentifier:     "org.mozilla.firefox",
+			FleetMaintainedAppID: new(app.ID),
+			FMAName:              app.Name,
+			UserID:               user.ID,
+			ValidatedLabels:      &fleet.LabelIdentsWithScope{},
+			TeamID:               teamID,
+		}
+	}
+
+	// Add Firefox 154.0 to the fleet.
+	_, err = ds.BatchSetSoftwareInstallers(ctx, &team.ID, []*fleet.UploadSoftwareInstallerPayload{mkFMA(&team.ID, firefox, "ff-154", "154.0")})
+	require.NoError(t, err)
+
+	requireOnlyApp := func(app *fleet.MaintainedApp) {
+		t.Helper()
+		got, err := ds.GetSoftwareInstallers(ctx, team.ID)
+		require.NoError(t, err)
+		require.Len(t, got, 1)
+		require.Equal(t, app.Slug, got[0].Slug)
+		var rows int
+		ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+			return sqlx.GetContext(ctx, q, &rows,
+				`SELECT COUNT(*) FROM software_installers WHERE global_or_team_id = ? AND NOT (fleet_maintained_app_id <=> ?)`, team.ID, app.ID)
+		})
+		require.Zero(t, rows, "the other app's versions must be removed")
+	}
+
+	// GitOps can swap to Firefox ESR with the same version and bytes as Firefox. The UI still blocks this.
+	_, err = ds.BatchSetSoftwareInstallers(ctx, &team.ID, []*fleet.UploadSoftwareInstallerPayload{mkFMA(&team.ID, firefoxESR, "ff-154", "154.0")})
+	require.NoError(t, err)
+	requireOnlyApp(firefoxESR)
+
+	// And back to Firefox with a new version.
+	_, err = ds.BatchSetSoftwareInstallers(ctx, &team.ID, []*fleet.UploadSoftwareInstallerPayload{mkFMA(&team.ID, firefox, "ff-155", "155.0")})
+	require.NoError(t, err)
+	requireOnlyApp(firefox)
+
+	// Add Firefox ESR to Unassigned, which has no Firefox, it should be allowed.
+	_, err = ds.BatchSetSoftwareInstallers(ctx, nil, []*fleet.UploadSoftwareInstallerPayload{mkFMA(nil, firefoxESR, "ff-154", "154.0")})
+	require.NoError(t, err)
 }
