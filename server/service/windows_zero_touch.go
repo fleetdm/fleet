@@ -57,7 +57,12 @@ func (svc *Service) windowsZeroTouchOrbitConfig(ctx context.Context, host *fleet
 			"sign_in_token": {ptr.ValOrZero(zt.SignInToken)},
 		}.Encode()
 		cfg.SignInURL = signIn.String()
-		cfg.AllowedOrigins = append([]string{originOf(serverURL)}, svc.idpOrigins(ctx, &appConfig.MDM.EndUserAuthentication.SSOProviderSettings)...)
+		cfg.AllowedOrigins = []string{originOf(serverURL)}
+		// The IdP posts its response to the callback on the MDM URL, which can differ from the server URL.
+		if mdmURL, err := url.Parse(appConfig.MDMUrl()); err == nil && mdmURL.Host != "" && !slices.Contains(cfg.AllowedOrigins, originOf(mdmURL)) {
+			cfg.AllowedOrigins = append(cfg.AllowedOrigins, originOf(mdmURL))
+		}
+		cfg.AllowedOrigins = append(cfg.AllowedOrigins, svc.idpOrigins(ctx, &appConfig.MDM.EndUserAuthentication.SSOProviderSettings)...)
 	case fleet.WindowsZeroTouchReleased:
 		account, err := svc.ds.GetMDMIdPAccountByHostUUID(ctx, host.UUID)
 		if err != nil {
@@ -188,6 +193,22 @@ func (svc *Service) WindowsZeroTouchSetupProfiles(ctx context.Context, host *fle
 	}
 	if zt == nil || zt.Status != fleet.WindowsZeroTouchReleased || zt.ReleasedAt == nil ||
 		svc.clock.Now().Sub(*zt.ReleasedAt) >= fleet.WindowsZeroTouchSetupProfilesTimeLimit {
+		return nil, nil
+	}
+	// Without Windows MDM, nothing delivers the profiles.
+	appConfig, err := svc.ds.AppConfig(ctx)
+	if err != nil {
+		return nil, ctxerr.Wrap(ctx, err, "get app config")
+	}
+	if !appConfig.MDM.WindowsEnabledAndConfigured {
+		return nil, nil
+	}
+	// Profiles are keyed by UUID, so a host that shares the UUID with the enrollment's owner must not see the owner's.
+	owner, err := svc.ds.GetWindowsMDMUUIDOwner(ctx, host.UUID)
+	if err != nil {
+		return nil, ctxerr.Wrap(ctx, err, "get owner of windows mdm uuid")
+	}
+	if owner != 0 && owner != host.ID {
 		return nil, nil
 	}
 	// A device that was offline during Windows setup isn't enrolled in Windows MDM, so no profiles can arrive.

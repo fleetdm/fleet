@@ -215,3 +215,35 @@ func TestAnyMDMNotConfigured(t *testing.T) {
 	require.ErrorIs(t, err, fleet.ErrMDMNotConfigured)
 	require.False(t, nextCalled)
 }
+
+func TestAppleMDMUnless(t *testing.T) {
+	usesWindowsMDM := func(req any) bool { return req == "windows" }
+	for _, tc := range []struct {
+		name    string
+		apple   bool
+		windows bool
+		req     string
+		wantErr error
+	}{
+		{name: "apple request with apple mdm", apple: true, req: "apple"},
+		{name: "apple request with only windows mdm", windows: true, req: "apple", wantErr: fleet.ErrMDMNotConfigured},
+		{name: "windows request with only windows mdm", windows: true, req: "windows"},
+		{name: "windows request with only apple mdm", apple: true, req: "windows", wantErr: fleet.ErrWindowsMDMNotConfigured},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			svc := mockService{}
+			svc.mdmConfigured.Store(tc.apple)
+			svc.msMdmConfigured.Store(tc.windows)
+			mw := NewMDMConfigMiddleware(&svc)
+
+			nextCalled := false
+			next := func(ctx context.Context, req any) (any, error) {
+				nextCalled = true
+				return struct{}{}, nil
+			}
+			_, err := mw.VerifyAppleMDMUnless(usesWindowsMDM)(next)(t.Context(), tc.req)
+			require.ErrorIs(t, err, tc.wantErr)
+			require.Equal(t, tc.wantErr == nil, nextCalled)
+		})
+	}
+}

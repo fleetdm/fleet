@@ -79,6 +79,9 @@ func newMDMSSOTestService(t *testing.T, appConfig *fleet.AppConfig, cfg config.F
 
 	ds := new(mock.Store)
 	ds.AppConfigFunc = func(_ context.Context) (*fleet.AppConfig, error) { return appConfig, nil }
+	ds.GetWindowsZeroTouchHostByHostUUIDFunc = func(_ context.Context, _ string) (*fleet.WindowsZeroTouchHost, error) {
+		return nil, &notFoundError{}
+	}
 
 	svcMock := &svcmock.Service{}
 	svcMock.NewActivityFunc = func(_ context.Context, _ *fleet.User, _ fleet.ActivityDetails) error { return nil }
@@ -473,6 +476,12 @@ func TestInitiateMDMSSOWindowsZeroTouch(t *testing.T) {
 			wantErr: requireAuthFailed,
 		},
 		{
+			// A prompt from an enrollment before the hold doesn't let a sign-in without the token record the end user.
+			name: "a prompt doesn't start a held host's sign-in without the token", zeroTouchHost: held, idpConfigured: true, prompted: true,
+			wantErr: requireAuthFailed,
+		},
+		{name: "a prompt still starts the sign-in once the hold ended", zeroTouchHost: released, idpConfigured: true, prompted: true},
+		{
 			name: "no IdP gets its own error once the token checks out", zeroTouchHost: held, token: token,
 			wantErr: func(t *testing.T, err error) {
 				var noIdP *fleet.WindowsZeroTouchNoIdPError
@@ -568,6 +577,14 @@ func TestBindHostToIdPAccountFromSSOWindowsZeroTouch(t *testing.T) {
 		svc, ds, activities := newZeroTouchBindTestService(t, false)
 		requireAuthFailed(t, svc.bindHostToIdPAccountFromSSO(t.Context(), hostUUID, token, acct))
 		require.False(t, ds.MaybeAssociateHostWithScimUserFuncInvoked)
+		require.Empty(t, *activities)
+	})
+
+	t.Run("a sign-in without the token doesn't record the end user of a held host", func(t *testing.T) {
+		svc, ds, activities := newZeroTouchBindTestService(t, true)
+		seedEndUserAuthPrompt(t, svc, hostUUID)
+		requireAuthFailed(t, svc.bindHostToIdPAccountFromSSO(t.Context(), hostUUID, "", acct))
+		require.False(t, ds.ReleaseWindowsZeroTouchHostFuncInvoked)
 		require.Empty(t, *activities)
 	})
 

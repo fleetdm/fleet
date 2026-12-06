@@ -471,8 +471,6 @@ func (svc *Service) EnrollOrbit(ctx context.Context, hostInfo fleet.OrbitHostInf
 		}
 		isEndUserAuthRequired = team.Config.MDM.MacOSSetup.EnableEndUserAuthentication
 	}
-	// The device asserts this, so holding it replaces end user authentication at enrollment: a held host gets no profiles, scripts
-	// or software until its end user signs in with the IdP at the Windows sign-in screen.
 	windowsZeroTouch := hostInfo.WindowsZeroTouch && hostInfo.Platform == "windows" && hostInfo.HardwareUUID != "" &&
 		appConfig.MDM.WindowsEnabledAndConfigured && license.IsPremium(ctx)
 
@@ -500,8 +498,26 @@ func (svc *Service) EnrollOrbit(ctx context.Context, hostInfo fleet.OrbitHostInf
 		}
 	}
 
+	// The device asserts zero-touch, and holding it replaces end user authentication at enrollment: a held host gets no profiles,
+	// scripts or software until its end user signs in with the IdP at the Windows sign-in screen. So only a device in Windows setup
+	// is held, which is a new host, one that never reported osquery, or one back from a reset. Otherwise anyone with an enroll
+	// secret and a host's UUID could hold a managed host.
+	if windowsZeroTouch && !windowsResetDone {
+		windowsZeroTouch, err = svc.ds.WindowsZeroTouchHoldAllowed(ctx, hostInfo, appConfig.MDM.EnabledAndConfigured)
+		if err != nil {
+			recordErrorDetail(ctx, err)
+			return "", fleet.OrbitError{Message: "failed to check windows zero-touch hold"}
+		}
+		if !windowsZeroTouch {
+			svc.logger.WarnContext(ctx, "ignoring windows zero-touch request from a host that isn't in windows setup",
+				"host_uuid", hostInfo.HardwareUUID)
+		}
+	}
+
 	var windowsZeroTouchHoldStarted bool
 	if windowsZeroTouch {
+		// Clears a prompt from an earlier enrollment once this one succeeds, so a sign-in without the token can't replace the end user.
+		endUserAuthChecked = true
 		enrollOpts = append(enrollOpts, fleet.WithEnrollOrbitWindowsZeroTouchHold(windowsResetDone, &windowsZeroTouchHoldStarted))
 	}
 
@@ -664,23 +680,16 @@ func (svc *Service) EnrollOrbit(ctx context.Context, hostInfo fleet.OrbitHostInf
 		}
 	}
 
-	if err := svc.NewActivity(
-		ctx,
-		nil,
-		fleet.ActivityTypeFleetEnrolled{
-			HostID:          host.ID,
-			HostSerial:      hostInfo.HardwareSerial,
-			HostDisplayName: host.DisplayName(),
-		},
-	); err != nil {
+	enrolled := fleet.ActivityTypeFleetEnrolled{
+		HostID:          host.ID,
+		HostSerial:      hostInfo.HardwareSerial,
+		HostDisplayName: host.DisplayName(),
+	}
+	if err := svc.NewActivity(ctx, nil, enrolled); err != nil {
 		svc.logger.ErrorContext(ctx, "record fleet enroll activity", "err", err)
 	}
 	if windowsZeroTouchHoldStarted {
-		if err := svc.NewActivity(ctx, nil, fleet.ActivityTypeZeroTouchHostAdded{
-			HostID:          host.ID,
-			HostSerial:      hostInfo.HardwareSerial,
-			HostDisplayName: host.DisplayName(),
-		}); err != nil {
+		if err := svc.NewActivity(ctx, nil, fleet.ActivityTypeZeroTouchHostAdded(enrolled)); err != nil {
 			svc.logger.ErrorContext(ctx, "record windows zero-touch host added activity", "err", err)
 		}
 	}

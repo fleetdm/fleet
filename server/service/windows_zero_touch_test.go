@@ -107,6 +107,21 @@ func TestWindowsZeroTouchOrbitConfig(t *testing.T) {
 		})
 	}
 
+	t.Run("the sign-in screen allows the MDM URL, where the IdP posts its response", func(t *testing.T) {
+		ds := new(mock.Store)
+		ds.GetWindowsZeroTouchHostFunc = func(ctx context.Context, hostID uint) (*fleet.WindowsZeroTouchHost, error) {
+			return &fleet.WindowsZeroTouchHost{HostID: hostID, Status: fleet.WindowsZeroTouchAwaitingSignIn, SignInToken: new("the-token")}, nil
+		}
+		svc, _ := newTestService(t, ds, nil, nil)
+		appConfig := &fleet.AppConfig{ServerSettings: fleet.ServerSettings{ServerURL: "https://fleet.example.com"}}
+		appConfig.MDM.WindowsEnabledAndConfigured = true
+		appConfig.MDM.AppleServerURL = "https://mdm.example.com/path"
+		ctx := license.NewContext(t.Context(), &fleet.LicenseInfo{Tier: fleet.TierPremium})
+		cfg, _, err := svc.(validationMiddleware).Service.(*Service).windowsZeroTouchOrbitConfig(ctx, host, appConfig)
+		require.NoError(t, err)
+		require.Equal(t, []string{"https://fleet.example.com", "https://mdm.example.com"}, cfg.AllowedOrigins)
+	})
+
 	t.Run("a host that isn't zero-touch gets nothing", func(t *testing.T) {
 		ds := new(mock.Store)
 		ds.GetWindowsZeroTouchHostFunc = func(ctx context.Context, hostID uint) (*fleet.WindowsZeroTouchHost, error) {
@@ -128,8 +143,12 @@ func TestWindowsZeroTouchSetupProfiles(t *testing.T) {
 		status       fleet.WindowsZeroTouchStatus
 		releasedAgo  time.Duration
 		notInMDM     bool
+		mdmOff       bool
+		otherOwner   bool
 		wantProfiles bool
 	}{
+		{name: "Windows MDM is off", status: fleet.WindowsZeroTouchReleased, releasedAgo: time.Minute, mdmOff: true},
+		{name: "another host owns the enrollment", status: fleet.WindowsZeroTouchReleased, releasedAgo: time.Minute, otherOwner: true},
 		{name: "released moments ago", status: fleet.WindowsZeroTouchReleased, releasedAgo: time.Minute, wantProfiles: true},
 		{name: "past the time limit", status: fleet.WindowsZeroTouchReleased, releasedAgo: fleet.WindowsZeroTouchSetupProfilesTimeLimit},
 		{name: "not enrolled in Windows MDM", status: fleet.WindowsZeroTouchReleased, releasedAgo: time.Minute, notInMDM: true},
@@ -157,8 +176,14 @@ func TestWindowsZeroTouchSetupProfiles(t *testing.T) {
 			// The reconcile's own work is covered by the integration test. Here it finds nothing to queue.
 			ds.AppConfigFunc = func(ctx context.Context) (*fleet.AppConfig, error) {
 				appConfig := &fleet.AppConfig{}
-				appConfig.MDM.WindowsEnabledAndConfigured = true
+				appConfig.MDM.WindowsEnabledAndConfigured = !tc.mdmOff
 				return appConfig, nil
+			}
+			ds.GetWindowsMDMUUIDOwnerFunc = func(ctx context.Context, hostUUID string) (uint, error) {
+				if tc.otherOwner {
+					return host.ID + 1, nil
+				}
+				return host.ID, nil
 			}
 			ds.GetWindowsMDMHostForReconcileFunc = func(ctx context.Context, hostUUID string) (*fleet.WindowsHostReconcileInfo, error) {
 				return nil, nil

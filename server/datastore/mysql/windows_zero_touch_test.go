@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/fleetdm/fleet/v4/server/fleet"
+	common_mysql "github.com/fleetdm/fleet/v4/server/platform/mysql"
 	"github.com/fleetdm/fleet/v4/server/test"
 	"github.com/google/uuid"
 	"github.com/jmoiron/sqlx"
@@ -29,6 +30,7 @@ func TestWindowsZeroTouch(t *testing.T) {
 		{"ReimagedToAnotherPlatform", testWindowsZeroTouchReimagedToAnotherPlatform},
 		{"ByHostUUIDPrefersTheHeldHost", testWindowsZeroTouchByHostUUIDPrefersTheHeldHost},
 		{"SetupStartsWhenTheHoldEnds", testWindowsZeroTouchSetupStartsWhenTheHoldEnds},
+		{"HoldAllowed", testWindowsZeroTouchHoldAllowed},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -100,7 +102,7 @@ func testWindowsZeroTouchHoldAtEnrollment(t *testing.T, ds *Datastore) {
 		require.False(t, started)
 		require.Equal(t, token, tokenOf(host.ID))
 
-		again, started = enroll(true, true)
+		_, started = enroll(true, true)
 		require.False(t, started, "a reset during setup keeps the hold too")
 		require.Equal(t, token, tokenOf(host.ID))
 	})
@@ -173,6 +175,7 @@ func testWindowsZeroTouchReleaseNeedsTheToken(t *testing.T, ds *Datastore) {
 	require.False(t, released, "the token is single-use")
 	linked, err = ds.GetMDMIdPAccountByHostUUID(ctx, host.UUID)
 	require.NoError(t, err)
+	require.NotNil(t, linked)
 	require.Equal(t, acct.UUID, linked.UUID)
 }
 
@@ -448,4 +451,40 @@ func testWindowsZeroTouchSetupStartsWhenTheHoldEnds(t *testing.T, ds *Datastore)
 		return err
 	})
 	require.False(t, enqueue(canceled))
+}
+
+func testWindowsZeroTouchHoldAllowed(t *testing.T, ds *Datastore) {
+	ctx := t.Context()
+	host := newZeroTouchTestHost(t, ds, "zt-allowed")
+	allowed := func(osqueryID string) bool {
+		ok, err := ds.WindowsZeroTouchHoldAllowed(ctx, fleet.OrbitHostInfo{
+			HardwareUUID: host.UUID, OsqueryIdentifier: osqueryID, Platform: "windows",
+		}, false)
+		require.NoError(t, err)
+		return ok
+	}
+	require.True(t, allowed(uuid.NewString()), "a new host")
+
+	setLastEnrolledAt := func(at time.Time) {
+		ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+			_, err := q.ExecContext(ctx, `UPDATE hosts SET last_enrolled_at = ? WHERE id = ?`, at, host.ID)
+			return err
+		})
+	}
+	setLastEnrolledAt(common_mysql.GetDefaultNonZeroTime())
+	require.True(t, allowed(*host.OsqueryHostID), "a host that never reported osquery")
+
+	setLastEnrolledAt(time.Now())
+	require.False(t, allowed(*host.OsqueryHostID), "a host that reported osquery")
+
+	token := holdZeroTouchTestHost(t, ds, host.ID)
+	require.True(t, allowed(*host.OsqueryHostID), "a held host enrolls again during setup")
+	acct := newZeroTouchTestIdPAccount(t, ds, "zt-allowed@example.com")
+	released, _, err := ds.ReleaseWindowsZeroTouchHost(ctx, host.ID, token, acct.UUID)
+	require.NoError(t, err)
+	require.True(t, released)
+	require.True(t, allowed(*host.OsqueryHostID), "a released host enrolls again during setup")
+	_, err = ds.SetWindowsZeroTouchHostStatus(ctx, host.ID, fleet.WindowsZeroTouchCompleted)
+	require.NoError(t, err)
+	require.False(t, allowed(*host.OsqueryHostID), "a host whose setup finished")
 }

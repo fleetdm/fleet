@@ -1186,6 +1186,12 @@ func (svc *Service) checkOrbitSetupExperienceSSO(ctx context.Context, hostUUID, 
 	if err != nil {
 		return false, ctxerr.Wrap(ctx, err, "get pending end user auth prompt")
 	}
+	if pending {
+		// A prompt from an earlier enrollment can outlive the hold that replaced it, and only the token signs in a held host.
+		if pending, err = svc.notHeldForWindowsZeroTouch(ctx, hostUUID); err != nil {
+			return false, err
+		}
+	}
 	if !pending {
 		// This endpoint is unauthenticated, so the response must not reveal
 		// whether a given host UUID is waiting to enroll.
@@ -1194,6 +1200,15 @@ func (svc *Service) checkOrbitSetupExperienceSSO(ctx context.Context, hostUUID, 
 		return false, fleet.NewAuthFailedError("end user authentication was not requested for this device")
 	}
 	return false, nil
+}
+
+// notHeldForWindowsZeroTouch reports whether no host with hostUUID is held for Windows zero-touch setup.
+func (svc *Service) notHeldForWindowsZeroTouch(ctx context.Context, hostUUID string) (bool, error) {
+	zt, err := svc.ds.GetWindowsZeroTouchHostByHostUUID(ctx, hostUUID)
+	if err != nil && !fleet.IsNotFound(err) {
+		return false, ctxerr.Wrap(ctx, err, "get windows zero-touch host")
+	}
+	return !zt.Held(), nil
 }
 
 // bindHostToIdPAccountFromSSO records the host <-> IdP account link the setup
@@ -1222,6 +1237,16 @@ func (svc *Service) bindHostToIdPAccountFromSSO(ctx context.Context, hostUUID, w
 		replaceExisting, err = shared_mdm.HasEndUserAuthPrompt(ctx, svc.keyValueStore, hostUUID, svc.clock.Now())
 		if err != nil {
 			return ctxerr.Wrap(ctx, err, "get pending end user auth prompt")
+		}
+		// A sign-in that started before the host was held must not record its end user.
+		notHeld, err := svc.notHeldForWindowsZeroTouch(ctx, hostUUID)
+		if err != nil {
+			return err
+		}
+		if !notHeld {
+			svc.logger.WarnContext(ctx, "refusing setup experience sso callback without a sign-in token for a held windows zero-touch host",
+				"host_uuid", hostUUID)
+			return fleet.NewAuthFailedError("end user authentication was not requested for this device")
 		}
 
 		previousAcctUUID, err = svc.ds.AssociateHostMDMIdPAccountFromSSO(ctx, hostUUID, acct.UUID, replaceExisting)

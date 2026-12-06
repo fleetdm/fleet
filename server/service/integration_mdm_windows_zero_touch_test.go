@@ -8,11 +8,14 @@ import (
 	"net/url"
 	"os"
 	"testing"
+	"time"
 
 	"github.com/fleetdm/fleet/v4/pkg/mdm/mdmtest"
+	"github.com/fleetdm/fleet/v4/server/datastore/mysql/mysqltest"
 	"github.com/fleetdm/fleet/v4/server/fleet"
 	"github.com/fleetdm/fleet/v4/server/mdm/microsoft/syncml"
 	"github.com/google/uuid"
+	"github.com/jmoiron/sqlx"
 	"github.com/stretchr/testify/require"
 )
 
@@ -128,6 +131,13 @@ func (s *integrationMDMTestSuite) TestWindowsZeroTouchHold() {
 		linkWindowsHostToMDMEnrollment(t, s.ds, s.server.URL, host, d)
 		return d
 	}
+	// reportedOsquery records the host's first osquery enrollment, which only happens after Windows setup.
+	reportedOsquery := func(hostID uint) {
+		mysqltest.ExecAdhocSQL(t, s.ds, func(q sqlx.ExtContext) error {
+			_, err := q.ExecContext(ctx, `UPDATE hosts SET last_enrolled_at = ? WHERE id = ?`, time.Now(), hostID)
+			return err
+		})
+	}
 	// syncProfiles runs the profile reconciler and one management session, and returns what Fleet sent.
 	syncProfiles := func(d *mdmtest.TestWindowsMDMClient) map[string]fleet.ProtoCmdOperation {
 		s.awaitTriggerProfileSchedule(t)
@@ -152,6 +162,8 @@ func (s *integrationMDMTestSuite) TestWindowsZeroTouchHold() {
 
 	t.Run("a held host gets nothing until its end user signs in", func(t *testing.T) {
 		req := newDevice("held", euaSecret, true)
+		// An earlier enrollment without zero-touch was refused, which prompted for end user authentication.
+		s.SeedEndUserAuthPrompt(req.HardwareUUID)
 		host, nodeKey := enrollHeld(req)
 		require.Equal(t, euaFleet.ID, *host.TeamID, "a fleet that requires end user authentication doesn't refuse the host")
 		require.Equal(t, fleet.WindowsZeroTouchAwaitingSignIn, hostStatus(host.ID))
@@ -210,6 +222,8 @@ func (s *integrationMDMTestSuite) TestWindowsZeroTouchHold() {
 		require.Equal(t, &fleet.OrbitWindowsZeroTouchEndUser{IdPUsername: "zero.touch", FullName: "Zero Touch"}, cfg.WindowsZeroTouch.EndUser)
 		require.Equal(t, []string{scriptExecID}, cfg.Notifications.PendingScriptExecutionIDs)
 		initiateSignIn(host.UUID, token, http.StatusUnauthorized)
+		// The zero-touch enrollment cleared the earlier prompt, so a sign-in without the token can't replace the end user.
+		initiateSignIn(host.UUID, "", http.StatusUnauthorized)
 
 		// Setup waits for the device profile, which the setup status queues.
 		profiles := setupProfiles(nodeKey)
@@ -227,10 +241,29 @@ func (s *integrationMDMTestSuite) TestWindowsZeroTouchHold() {
 		require.Equal(t, fleet.WindowsZeroTouchCompleted, orbitConfig(nodeKey).WindowsZeroTouch.Status)
 		require.Empty(t, setupProfiles(nodeKey))
 
-		// fleetd is reinstalled from the provisioning folder, so the host goes through zero-touch again.
+		// Once osquery reported, the host is past Windows setup, so a fleetd reinstall doesn't hold it again.
+		reportedOsquery(host.ID)
 		nodeKey = orbitEnroll(req, http.StatusOK)
-		require.NotEqual(t, token, signInToken(nodeKey))
-		require.Equal(t, 2, s.countHostActivitiesOfType(host.ID, zeroTouchHostAdded))
+		require.Equal(t, fleet.WindowsZeroTouchCompleted, orbitConfig(nodeKey).WindowsZeroTouch.Status)
+		require.Equal(t, 1, s.countHostActivitiesOfType(host.ID, zeroTouchHostAdded))
+	})
+
+	t.Run("a managed host isn't held", func(t *testing.T) {
+		// Anyone with an enroll secret and a host's UUID could otherwise hold the host and sign in as its end user.
+		req := newDevice("managed", otherSecret, false)
+		nodeKey := orbitEnroll(req, http.StatusOK)
+		host, err := s.ds.LoadHostByOrbitNodeKey(ctx, nodeKey)
+		require.NoError(t, err)
+		reportedOsquery(host.ID)
+
+		for _, secret := range []string{otherSecret, euaSecret} {
+			req.EnrollSecret = secret
+			req.WindowsZeroTouch = true
+			nodeKey = orbitEnroll(req, http.StatusOK)
+			require.Nil(t, orbitConfig(nodeKey).WindowsZeroTouch, secret)
+			require.Empty(t, hostStatus(host.ID), secret)
+		}
+		require.Zero(t, s.countHostActivitiesOfType(host.ID, zeroTouchHostAdded))
 	})
 
 	t.Run("a held host can be locked", func(t *testing.T) {

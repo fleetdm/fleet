@@ -53,7 +53,7 @@ func (h *WindowsZeroTouchHost) Held() bool {
 
 // SignInTokenMatches reports whether token is the held host's sign-in token.
 func (h *WindowsZeroTouchHost) SignInTokenMatches(token string) bool {
-	if !h.Held() || h.SignInToken == nil || *h.SignInToken == "" || token == "" {
+	if h == nil || !h.Held() || h.SignInToken == nil || *h.SignInToken == "" || token == "" {
 		return false
 	}
 	return subtle.ConstantTimeCompare([]byte(*h.SignInToken), []byte(token)) == 1
