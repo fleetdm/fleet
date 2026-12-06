@@ -546,8 +546,8 @@ func TestFullNameFromIdPUsername(t *testing.T) {
 }
 
 func TestSetupResult(t *testing.T) {
-	result := func(require bool, statuses ...fleet.SetupExperienceStatusResultStatus) setupResult {
-		p := &fleet.SetupExperienceStatusPayload{RequireAllSoftware: require}
+	result := func(requireAll bool, statuses ...fleet.SetupExperienceStatusResultStatus) setupResult {
+		p := &fleet.SetupExperienceStatusPayload{RequireAllSoftware: requireAll}
 		for _, s := range statuses {
 			p.Software = append(p.Software, &fleet.SetupExperienceStatusResult{Status: s})
 		}
@@ -591,9 +591,9 @@ func TestSetupResult(t *testing.T) {
 	})
 
 	t.Run("scripts", func(t *testing.T) {
-		withScript := func(require bool, script fleet.SetupExperienceStatusResultStatus) setupResult {
+		withScript := func(requireAll bool, script fleet.SetupExperienceStatusResultStatus) setupResult {
 			return SetupResult(&fleet.SetupExperienceStatusPayload{
-				RequireAllSoftware: require,
+				RequireAllSoftware: requireAll,
 				Software:           []*fleet.SetupExperienceStatusResult{{Status: fleet.SetupExperienceStatusSuccess}},
 				Scripts: []*fleet.SetupExperienceStatusResult{
 					{Status: fleet.SetupExperienceStatusSuccess}, {Status: script},
@@ -647,10 +647,37 @@ func TestRunnerSetupStepsNotVisibleYet(t *testing.T) {
 	h.step()
 	require.Equal(t, PhaseSetup, h.phase())
 
+	// Also after a restart: the new run doesn't take the empty status as finished.
+	h.runner = h.newRunner()
+	h.config(&fleet.OrbitWindowsZeroTouch{
+		Status:  fleet.WindowsZeroTouchReleased,
+		EndUser: &fleet.OrbitWindowsZeroTouchEndUser{IdPUsername: "jane@acme.example"},
+	})
+	h.step()
+	require.Equal(t, PhaseSetup, h.phase())
+	require.Equal(t, 1, h.client.initCalls)
+
 	// Steps that never show up (an admin removed them) don't keep the gate up for good.
 	h.now = h.now.Add(setupItemsWait)
 	h.step()
 	require.Equal(t, PhaseReady, h.phase())
+}
+
+func TestRunnerSetupExperienceDisabled(t *testing.T) {
+	h := newHarness(t)
+	h.runner.disableSetupExperience = true
+	h.toSignIn()
+	h.config(&fleet.OrbitWindowsZeroTouch{
+		Status:  fleet.WindowsZeroTouchReleased,
+		EndUser: &fleet.OrbitWindowsZeroTouchEndUser{IdPUsername: "jane@acme.example"},
+	})
+	h.step()
+	h.step()
+	require.Equal(t, PhaseReady, h.phase())
+	require.Zero(t, h.client.initCalls)
+	info, err := setupexperience.ReadSetupExperienceStatusFile(h.root)
+	require.NoError(t, err)
+	require.NotNil(t, info.TimeFinished, "fleetd's regular setup experience doesn't start later either")
 }
 
 func TestRunnerWaitsForDeviceProfiles(t *testing.T) {
@@ -682,9 +709,9 @@ func TestRunnerBreakOut(t *testing.T) {
 		Status:  fleet.WindowsZeroTouchReleased,
 		EndUser: &fleet.OrbitWindowsZeroTouchEndUser{IdPUsername: "jane@acme.example"},
 	}
-	software := func(require bool, status fleet.SetupExperienceStatusResultStatus) *fleet.SetupExperienceStatusPayload {
+	software := func(requireAll bool, status fleet.SetupExperienceStatusResultStatus) *fleet.SetupExperienceStatusPayload {
 		return &fleet.SetupExperienceStatusPayload{
-			RequireAllSoftware: require,
+			RequireAllSoftware: requireAll,
 			Software:           []*fleet.SetupExperienceStatusResult{{Name: "7-Zip", Status: status}},
 		}
 	}
@@ -893,9 +920,9 @@ func TestRunnerRestartResumes(t *testing.T) {
 		Status:  fleet.WindowsZeroTouchReleased,
 		EndUser: &fleet.OrbitWindowsZeroTouchEndUser{IdPUsername: "jane@acme.example", FullName: "Jane Doe"},
 	}
-	software := func(require bool, status fleet.SetupExperienceStatusResultStatus) *fleet.SetupExperienceStatusPayload {
+	software := func(requireAll bool, status fleet.SetupExperienceStatusResultStatus) *fleet.SetupExperienceStatusPayload {
 		return &fleet.SetupExperienceStatusPayload{
-			RequireAllSoftware: require,
+			RequireAllSoftware: requireAll,
 			Software:           []*fleet.SetupExperienceStatusResult{{Name: "7-Zip", Status: status}},
 		}
 	}
@@ -989,15 +1016,25 @@ func TestBrokerPhases(t *testing.T) {
 }
 
 func TestRunnerBreakOutWhilePreparing(t *testing.T) {
-	t.Run("preparing never finishes", func(t *testing.T) {
+	t.Run("view account can't be prepared", func(t *testing.T) {
 		h := newHarness(t)
 		require.NoError(t, os.MkdirAll(h.components, 0o700))
 		h.sys.inSetup, h.sys.signInScreenUp = false, true
 		h.sys.prepareViewErr = errors.New("account exists")
 		_, err := h.runner.step(h.now)
 		require.Error(t, err)
-		require.True(t, h.sys.installed, "the gate is up")
-		require.Len(t, h.sys.brokers, 1, "so Ctrl+Shift+X works")
+		require.False(t, h.sys.installed, "the gate doesn't go up")
+		require.Empty(t, h.sys.brokers)
+	})
+
+	t.Run("install fails halfway", func(t *testing.T) {
+		h := newHarness(t)
+		require.NoError(t, os.MkdirAll(h.components, 0o700))
+		h.sys.inSetup, h.sys.signInScreenUp = false, true
+		h.sys.installErr = errors.New("registry")
+		_, err := h.runner.step(h.now)
+		require.Error(t, err)
+		require.Len(t, h.sys.brokers, 1, "Ctrl+Shift+X works in case part of the gate is up")
 
 		h.breakOut()
 		h.sys.brokers[0].exited = true
@@ -1118,4 +1155,39 @@ func TestRunnerSetupInProgressUnknown(t *testing.T) {
 	h.sys.setupInProgressE = nil
 	_, _ = h.runner.step(h.now)
 	require.Equal(t, []string{"deleted"}, h.sys.setupAccountEvents)
+}
+
+func TestRunnerStateCantBeAccessed(t *testing.T) {
+	t.Run("unreadable", func(t *testing.T) {
+		h := newHarness(t)
+		h.toSignIn()
+		stateDir := filepath.Join(h.root, dirName, stateFile)
+		require.NoError(t, os.Remove(stateDir))
+		require.NoError(t, os.Mkdir(stateDir, 0o700)) // reading it fails, as with access denied
+
+		active, err := Decide(h.root, true, h.sys)
+		require.NoError(t, err)
+		require.False(t, active)
+		h.runner = h.newRunner()
+		require.NotNil(t, h.runner, "the runner starts, to take the gate down")
+	})
+
+	t.Run("gate can't be recorded as down", func(t *testing.T) {
+		if os.Geteuid() == 0 {
+			t.Skip("root can write a read-only directory")
+		}
+		h := newHarness(t)
+		h.toSignIn()
+		dir := filepath.Join(h.root, dirName)
+		require.NoError(t, os.Chmod(dir, 0o500))
+		t.Cleanup(func() { _ = os.Chmod(dir, 0o700) })
+		h.config(&fleet.OrbitWindowsZeroTouch{Status: fleet.WindowsZeroTouchCanceled})
+		_, err := h.runner.step(h.now)
+		require.Error(t, err)
+		require.True(t, h.sys.removed, "the credential provider goes anyway")
+
+		require.NoError(t, os.Chmod(dir, 0o700))
+		h.step()
+		require.Equal(t, PhaseDone, h.phase())
+	})
 }

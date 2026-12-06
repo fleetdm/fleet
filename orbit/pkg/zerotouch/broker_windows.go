@@ -76,7 +76,12 @@ func RunBroker(opts BrokerOptions) error {
 	defer unlock()
 
 	if opts.Prewarm {
-		return runView(dir, opts, nil)
+		// The prewarm holds the lock, so it listens for Ctrl+Shift+X too: the sign-in screen can come up while it runs.
+		hotkey, err := listenForBreakOut(dir)
+		if err != nil {
+			log.Error().Err(err).Msg("windows zero-touch: listen for Ctrl+Shift+X during the prewarm")
+		}
+		return ignoreBreakOut(runView(dir, opts, hotkey))
 	}
 
 	hotkey, err := listenForBreakOut(dir)
@@ -212,11 +217,35 @@ func runView(dir string, opts BrokerOptions, hotkey <-chan error) error {
 			return err
 		}
 		defer windows.CloseHandle(proc) //nolint:errcheck
-		ev, _ := windows.WaitForSingleObject(proc, uint32(prewarmTimeout.Milliseconds()))
+		var ev uint32
+		var hotkeyErr error
+		for deadline := time.Now().Add(prewarmTimeout); ; {
+			ev, _ = windows.WaitForSingleObject(proc, 500)
+			if ev != uint32(windows.WAIT_TIMEOUT) || time.Now().After(deadline) {
+				break
+			}
+			select {
+			case err := <-hotkey:
+				if errors.Is(err, errBrokeOut) {
+					hotkeyErr = err
+				} else {
+					// Best effort: the prewarm goes on, and the broker after it listens again.
+					log.Error().Err(err).Msg("windows zero-touch: Ctrl+Shift+X during the prewarm")
+					hotkey = nil
+				}
+			default:
+			}
+			if hotkeyErr != nil {
+				break
+			}
+		}
 		if ev != windows.WAIT_OBJECT_0 {
 			// Its browser processes hold the view's profile, which is unloaded on return.
 			_ = windows.TerminateJobObject(job, 0)
 			_, _ = windows.WaitForSingleObject(proc, 5000)
+		}
+		if hotkeyErr != nil {
+			return hotkeyErr
 		}
 		var code uint32
 		_ = windows.GetExitCodeProcess(proc, &code)

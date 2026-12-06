@@ -96,8 +96,12 @@ type State struct {
 	// Username and FullName are the end user's local account, from the IdP account Fleet linked at the sign-in.
 	Username string `json:"username,omitempty"`
 	FullName string `json:"full_name,omitempty"`
-	// SetupStarted is set once fleetd started the setup experience after the release.
-	SetupStarted bool `json:"setup_started,omitempty"`
+	// SetupStarted is set once fleetd started the setup experience after the release. SetupStartedAt and SetupEnabled are
+	// when, and whether Fleet queued steps for it: an empty status right after the start doesn't mean setup finished, also
+	// after a restart.
+	SetupStarted   bool      `json:"setup_started,omitempty"`
+	SetupStartedAt time.Time `json:"setup_started_at,omitzero"`
+	SetupEnabled   bool      `json:"setup_enabled,omitempty"`
 	// EndedEarly is set when setup ended before the end user's first sign-in, without Ctrl+Shift+X: Fleet canceled it, Fleet
 	// doesn't hold the host, or the sign-in screen can't work on this device.
 	EndedEarly bool `json:"ended_early,omitempty"`
@@ -219,6 +223,8 @@ type Runner struct {
 	fleetURL      string
 	restart       func(reason string)
 
+	disableSetupExperience bool
+
 	mu     sync.Mutex
 	config *fleet.OrbitWindowsZeroTouch
 	// configReceived is set once Fleet answered: from then on, no zero-touch config means Fleet doesn't hold this host.
@@ -238,6 +244,8 @@ type Runner struct {
 	setupInit *fleet.SetupExperienceInitResult
 	// setupInitAt is when this run started the setup experience.
 	setupInitAt time.Time
+	// viewAccountReady is set once this run prepared the view account.
+	viewAccountReady bool
 	// setupAccountPasswordChanged is set once this run changed the setup account's password. It isn't saved: Windows can
 	// apply unattend.xml again after a restart.
 	setupAccountPasswordChanged bool
@@ -263,6 +271,8 @@ type Options struct {
 	// Restart restarts fleetd. Zero-touch asks for it when it ends before starting the setup experience: fleetd's
 	// regular setup experience only starts at fleetd's start, once zero-touch is no longer on.
 	Restart func(reason string)
+	// DisableSetupExperience skips the setup experience after the IdP sign-in, as fleetd's flag of that name does.
+	DisableSetupExperience bool
 }
 
 // Decide reports whether zero-touch setup runs on this device: fleetd was built for it (requested) and Windows setup
@@ -307,6 +317,8 @@ func NewRunner(opts Options, client Client, sys System) (*Runner, error) {
 		setupPageURL:  opts.SetupPageURL,
 		fleetURL:      opts.FleetURL,
 		restart:       opts.Restart,
+
+		disableSetupExperience: opts.DisableSetupExperience,
 	}
 	st, err := readState(r.dir)
 	if err != nil {
@@ -406,7 +418,8 @@ func (r *Runner) step(now time.Time) (bool, error) {
 	case PhaseSetup:
 		return false, r.setup(now)
 	case PhaseSetupFailed:
-		// Until someone presses Ctrl+Shift+X, or Fleet ends setup, which the checks above handle.
+		// The end user is told to contact IT. It stays until someone presses Ctrl+Shift+X, or the hold ends in Fleet (Windows
+		// MDM turned off, or Premium ended), which the checks above handle.
 		return false, r.keepBroker()
 	case PhaseReady:
 		return false, r.ready()
@@ -437,20 +450,24 @@ func (r *Runner) prepare() error {
 	if err := r.writeSignInState(SignInState{Phase: PhasePreparing}); err != nil {
 		return err
 	}
-	if err := r.sys.InstallCredentialProvider(componentsDir, r.dir); err != nil {
-		return fmt.Errorf("install credential provider: %w", err)
+	// Before the gate goes up: if the view account can't be prepared, the sign-in page could never show.
+	if !r.viewAccountReady {
+		if err := r.sys.PrepareViewAccount(); err != nil {
+			return fmt.Errorf("prepare view account: %w", err)
+		}
+		r.viewAccountReady = true
 	}
-	// The gate is up from here, so Ctrl+Shift+X must work even if preparing never finishes. Not while the prewarm runs: it
-	// holds the broker lock, and only one of them can hold the hotkey.
+	// Ctrl+Shift+X must work whenever the gate may be up, also if installing it failed halfway or preparing never finishes.
+	// Not while the prewarm runs: it holds the broker lock, and only one of them can hold the hotkey.
 	if r.sys.SignInScreenUp() && (r.prewarm == nil || r.prewarm.Exited()) {
 		if err := r.keepBroker(); err != nil {
 			log.Error().Err(err).Msg("windows zero-touch: start the sign-in broker")
 		}
 	}
+	if err := r.sys.InstallCredentialProvider(componentsDir, r.dir); err != nil {
+		return fmt.Errorf("install credential provider: %w", err)
+	}
 	if !r.prewarmed {
-		if err := r.sys.PrepareViewAccount(); err != nil {
-			return fmt.Errorf("prepare view account: %w", err)
-		}
 		// Best effort: without it the sign-in page shows up later.
 		if p, err := r.sys.StartBroker(true); err != nil {
 			log.Error().Err(err).Msg("windows zero-touch: prewarm the sign-in view")
@@ -503,6 +520,21 @@ func (r *Runner) signIn(cfg *fleet.OrbitWindowsZeroTouch) error {
 }
 
 func (r *Runner) setup(now time.Time) error {
+	if r.disableSetupExperience && !r.state.SetupStarted {
+		log.Info().Msg("windows zero-touch: the setup experience is turned off in this package, going to the password step")
+		if err := setupexperience.WriteSetupExperienceStatusFile(r.rootDir, &setupexperience.SetupExperienceInfo{
+			TimeInitiated: now, TimeFinished: &now,
+		}); err != nil {
+			return fmt.Errorf("write setup experience status: %w", err)
+		}
+		st := r.state
+		st.SetupStarted, st.SetupStartedAt = true, now
+		if err := r.writeState(st); err != nil {
+			return err
+		}
+		r.state = st
+		return r.setPhase(PhaseReady)
+	}
 	if !r.state.SetupStarted {
 		// Started once per run: starting it again makes Fleet queue every step again, so a failed local write below only
 		// retries the write.
@@ -521,10 +553,12 @@ func (r *Runner) setup(now time.Time) error {
 		}); err != nil {
 			return fmt.Errorf("write setup experience status: %w", err)
 		}
-		r.state.SetupStarted = true
-		if err := r.writeState(r.state); err != nil {
+		st := r.state
+		st.SetupStarted, st.SetupStartedAt, st.SetupEnabled = true, r.setupInitAt, r.setupInit.Enabled
+		if err := r.writeState(st); err != nil {
 			return err
 		}
+		r.state = st
 	}
 	pageURL, err := r.setupPageURL()
 	if err != nil {
@@ -550,8 +584,7 @@ func (r *Runner) setup(now time.Time) error {
 		return fmt.Errorf("get setup experience status: %w", err)
 	}
 	result := SetupResult(status)
-	if result == setupFinished && r.setupInit != nil && r.setupInit.Enabled && !SetupHasSteps(status) &&
-		now.Sub(r.setupInitAt) < setupItemsWait {
+	if result == setupFinished && r.state.SetupEnabled && !SetupHasSteps(status) && now.Sub(r.state.SetupStartedAt) < setupItemsWait {
 		// Fleet queued steps, so an empty status this soon is a stale read: the gate stays until the steps show up.
 		return nil
 	}
@@ -626,12 +659,12 @@ func (r *Runner) takeGateDown(st State, restart bool) error {
 	}
 	// With the done phase the credential provider has nothing to offer, and its filter lets every other provider back.
 	if err := r.writeSignInState(doneSignInState(st)); err != nil {
-		return err
+		return r.gateDownUnsaved(err)
 	}
 	from := r.state.Phase
 	st.Phase = PhaseDone
 	if err := r.writeState(st); err != nil {
-		return err
+		return r.gateDownUnsaved(err)
 	}
 	log.Info().Str("from", string(from)).Str("to", string(PhaseDone)).Msg("windows zero-touch: phase")
 	r.state = st
@@ -639,6 +672,15 @@ func (r *Runner) takeGateDown(st State, restart bool) error {
 		r.restart("windows zero-touch ended before the setup experience started")
 	}
 	return nil
+}
+
+// gateDownUnsaved unregisters the credential provider when the gate can't be recorded as down, so it doesn't stay up. The
+// step that failed is retried, and the cleanup runs once it's saved.
+func (r *Runner) gateDownUnsaved(saveErr error) error {
+	if err := r.sys.RemoveCredentialProvider(); err != nil {
+		return errors.Join(saveErr, fmt.Errorf("remove credential provider: %w", err))
+	}
+	return saveErr
 }
 
 func doneSignInState(st State) SignInState {
@@ -886,7 +928,9 @@ func readState(dir string) (State, error) {
 	case errors.Is(err, os.ErrNotExist):
 		return st, nil
 	case err != nil:
-		return st, fmt.Errorf("read zero-touch state: %w", err)
+		// Fails open, as with a corrupt file: the runner takes the gate down rather than leaving it up without a broker.
+		log.Error().Err(err).Msg("windows zero-touch: state file can't be read")
+		return State{Phase: phaseUnreadable}, nil
 	}
 	if err := json.Unmarshal(b, &st); err != nil {
 		log.Error().Err(err).Msg("windows zero-touch: state file can't be read")

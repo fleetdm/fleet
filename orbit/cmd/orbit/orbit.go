@@ -1480,29 +1480,6 @@ func orbitAction(c *cli.Context) error {
 	orbitClient.SetEnrollSecretRefresher(mdmEnrollSecretRefresher(enrollSecretPath, disableKeystore))
 	orbitClient.SetOnEnrollRejected(newMDMSync())
 
-	// If the server can't be reached, we want to fail quickly on any blocking network calls
-	// so that desktop can be launched as soon as possible.
-	serverIsReachable := orbitClient.Ping() == nil
-
-	// create the notifications middleware that wraps the orbit client
-	// (must be shared by all runners that use a ConfigFetcher).
-	const (
-		renewEnrollmentProfileCommandFrequency = 3 * time.Minute
-		windowsMDMEnrollmentCommandFrequency   = time.Hour
-		windowsMDMBitlockerCommandFrequency    = time.Hour
-		// windowsMDMSyncCommandFrequency throttles on-demand OMA-DM syncs: while a command stays queued the server keeps setting
-		// WindowsMDMSyncRequest on each config poll, and this bounds how often we act on it.
-		windowsMDMSyncCommandFrequency = time.Minute
-		// windowsManagedAccountRetryFrequency paces retries when the managed local account cannot be
-		// provisioned, for instance because the host's password policy rejects the generated password.
-		windowsManagedAccountRetryFrequency = time.Hour
-	)
-
-	scriptConfigReceiver, scriptsEnabledFn := update.ApplyRunScriptsConfigFetcherMiddleware(
-		c.Bool("enable-scripts"), orbitClient, c.String("root-dir"),
-	)
-	orbitClient.RegisterConfigReceiver(scriptConfigReceiver)
-
 	var trw *token.ReadWriter
 	var deviceClient *fleetclient.DeviceClient
 	// Note that the deviceClient used by orbit must not define a retry on
@@ -1533,6 +1510,48 @@ func orbitAction(c *cli.Context) error {
 			return orbitClient.SetOrUpdateDeviceToken(token)
 		},
 	)
+
+	// Windows zero-touch starts before any call that waits on Fleet: the sign-in screen's gate goes up and the setup
+	// account's password stops working also while Fleet is slow or unreachable. On every Windows device: the runner also
+	// resumes cleanup that a restart interrupted, even if fleetd was reinstalled without the zero-touch flag since. It does
+	// nothing on a device that never ran zero-touch.
+	if runtime.GOOS == "windows" {
+		setupPageURL := func() (string, error) {
+			token, err := trw.Read()
+			if err != nil {
+				return "", fmt.Errorf("read device token: %w", err)
+			}
+			return deviceClient.BrowserDeviceURL(token) + "?setup_only=1", nil
+		}
+		if err := startWindowsZeroTouch(c.String("root-dir"), fleetURL, orbitClient, updateRunner,
+			func(r *zerotouch.Runner) { orbitClient.RegisterConfigReceiver(r) }, setupPageURL, orbitClient.TriggerOrbitRestart,
+			c.Bool("disable-setup-experience")); err != nil {
+			log.Error().Err(err).Msg("start windows zero-touch")
+		}
+	}
+
+	// If the server can't be reached, we want to fail quickly on any blocking network calls
+	// so that desktop can be launched as soon as possible.
+	serverIsReachable := orbitClient.Ping() == nil
+
+	// create the notifications middleware that wraps the orbit client
+	// (must be shared by all runners that use a ConfigFetcher).
+	const (
+		renewEnrollmentProfileCommandFrequency = 3 * time.Minute
+		windowsMDMEnrollmentCommandFrequency   = time.Hour
+		windowsMDMBitlockerCommandFrequency    = time.Hour
+		// windowsMDMSyncCommandFrequency throttles on-demand OMA-DM syncs: while a command stays queued the server keeps setting
+		// WindowsMDMSyncRequest on each config poll, and this bounds how often we act on it.
+		windowsMDMSyncCommandFrequency = time.Minute
+		// windowsManagedAccountRetryFrequency paces retries when the managed local account cannot be
+		// provisioned, for instance because the host's password policy rejects the generated password.
+		windowsManagedAccountRetryFrequency = time.Hour
+	)
+
+	scriptConfigReceiver, scriptsEnabledFn := update.ApplyRunScriptsConfigFetcherMiddleware(
+		c.Bool("enable-scripts"), orbitClient, c.String("root-dir"),
+	)
+	orbitClient.RegisterConfigReceiver(scriptConfigReceiver)
 
 	// Check if the token is not expired and still good.
 	// If not, rotate the token iff the server is reachable.
@@ -1579,19 +1598,6 @@ func orbitAction(c *cli.Context) error {
 			registerFleetDesktopAppID(c.String("root-dir"))
 		}
 		orbitClient.RegisterConfigReceiver(managedaccount.New(orbitClient, windowsManagedAccountRetryFrequency))
-		// On every Windows device: the runner also resumes cleanup that a restart interrupted, even if fleetd was reinstalled
-		// without the zero-touch flag since. It does nothing on a device that never ran zero-touch.
-		setupPageURL := func() (string, error) {
-			token, err := trw.Read()
-			if err != nil {
-				return "", fmt.Errorf("read device token: %w", err)
-			}
-			return deviceClient.BrowserDeviceURL(token) + "?setup_only=1", nil
-		}
-		if err := startWindowsZeroTouch(c.String("root-dir"), fleetURL, orbitClient, updateRunner,
-			func(r *zerotouch.Runner) { orbitClient.RegisterConfigReceiver(r) }, setupPageURL, orbitClient.TriggerOrbitRestart); err != nil {
-			log.Error().Err(err).Msg("start windows zero-touch")
-		}
 	case "linux":
 		orbitClient.RegisterConfigReceiver(luks.New(orbitClient))
 	}

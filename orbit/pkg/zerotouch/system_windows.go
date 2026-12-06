@@ -177,10 +177,19 @@ func (s *WindowsSystem) RemoveCredentialProvider() error {
 			return fmt.Errorf("delete %s: %w", path, err)
 		}
 	}
-	// The DLL stays until LogonUI unloads it; later starts clean it up.
+	// LogonUI may still hold the DLL loaded: then Windows deletes it at the next restart.
 	matches, _ := filepath.Glob(filepath.Join(s.RootDir, dirName, strings.TrimSuffix(CredentialProviderDLL, ".dll")+"-*.dll"))
 	for _, m := range matches {
-		_ = os.Remove(m)
+		if err := os.Remove(m); err == nil || errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+		path, err := windows.UTF16PtrFromString(m)
+		if err != nil {
+			return err
+		}
+		if err := windows.MoveFileEx(path, nil, windows.MOVEFILE_DELAY_UNTIL_REBOOT); err != nil {
+			return fmt.Errorf("delete %s at restart: %w", m, err)
+		}
 	}
 	return nil
 }
