@@ -3549,9 +3549,19 @@ func directIngestMDMWindows(ctx context.Context, logger *slog.Logger, host *flee
 		automatic = isAutopilot
 	}
 
+	mdmSolutionName := deduceMDMNameWindows(data)
+	// Windows zero-touch sets the device up without the end user, like Autopilot. Only a zero-touch host can tie its Fleet
+	// enrollment to SYSTEM.
+	if enrolled && !automatic && mdmSolutionName == fleet.WellKnownMDMFleet {
+		windowsDevice, err := ds.MDMWindowsGetEnrolledDeviceWithHostUUID(ctx, host.UUID)
+		if err != nil && !fleet.IsNotFound(err) {
+			return ctxerr.Wrap(ctx, err, "checking windows enrolled device for SYSTEM enrollment")
+		}
+		automatic = windowsDevice != nil && windowsDevice.AccountSID == fleet.WindowsSystemAccountSID
+	}
+
 	isServer := strings.Contains(strings.ToLower(data["installation_type"]), "server")
 
-	mdmSolutionName := deduceMDMNameWindows(data)
 	if !enrolled && mdmSolutionName != fleet.WellKnownMDMFleet && host.RefetchCriticalQueriesUntil != nil {
 		// the host was unenrolled from a non-Fleet MDM solution, and the refetch
 		// critical queries timestamp was set, so clear it.
