@@ -248,6 +248,16 @@ func TestGetRawProfilePlatform(t *testing.T) {
 			expected: "",
 		},
 		{
+			name:     "Bare plist prefix without trailing attributes",
+			input:    []byte("<plist"),
+			expected: "darwin",
+		},
+		{
+			name:     "Unclosed XML comment falls through to windows",
+			input:    []byte("<!-- unclosed comment"),
+			expected: "windows",
+		},
+		{
 			name:     "JSON with UTF-8 BOM is not classified",
 			input:    []byte("\xEF\xBB\xBF{\"Type\": \"bar\", \"Payload\": \"test\"}"),
 			expected: "",

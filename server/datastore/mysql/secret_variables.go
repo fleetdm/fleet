@@ -461,6 +461,19 @@ func (ds *Datastore) expandEmbeddedSecrets(ctx context.Context, document string)
 	return expanded, secrets, nil
 }
 
+// isXMLDocument reports whether document (after trimming an optional UTF-8 BOM
+// and leading whitespace) begins with an XML declaration, comment/DOCTYPE, or
+// element start tag. Checking the character after '<' avoids misclassifying
+// non-XML documents that start with '<', such as PowerShell '<#' block comments.
+func isXMLDocument(document string) bool {
+	trimmed := strings.TrimSpace(strings.TrimPrefix(document, "\xEF\xBB\xBF"))
+	if len(trimmed) < 2 || trimmed[0] != '<' {
+		return false
+	}
+	c := trimmed[1]
+	return c == '?' || c == '!' || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_' || c == ':'
+}
+
 // expandDocumentVars runs fleet.MaybeExpand over document, resolving each
 // variable name via resolve and escaping the substituted value for the
 // document's format (JSON or XML) so an injected value can't break the
@@ -472,7 +485,7 @@ func (ds *Datastore) expandEmbeddedSecrets(ctx context.Context, document string)
 func expandDocumentVars(document string, resolve func(name string) (string, bool)) (string, []string) {
 	// XML detection is aggressive because Windows profiles do not begin with <?xml.
 	trimmed := strings.TrimSpace(document)
-	documentIsXML := strings.HasPrefix(strings.TrimSpace(strings.TrimPrefix(document, "\xEF\xBB\xBF")), "<")
+	documentIsXML := isXMLDocument(document)
 	documentIsJSON := strings.HasPrefix(trimmed, "{")
 
 	var substituted []string

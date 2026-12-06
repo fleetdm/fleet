@@ -318,6 +318,11 @@ Bare: $FLEET_SECRET_ in CI`
 	bomXMLResult, err := ExpandEnvBytesIncludingSecrets(bomXMLInput)
 	require.NoError(t, err)
 	assert.Equal(t, "\xEF\xBB\xBF<plist><string>secret&amp;123</string></plist>", string(bomXMLResult))
+
+	bomPSInput := []byte("\xEF\xBB\xBF<# PowerShell comment #>\nWrite-Output \"$FLEET_SECRET_XML\"")
+	bomPSResult, err := ExpandEnvBytesIncludingSecrets(bomPSInput)
+	require.NoError(t, err)
+	assert.Equal(t, "\xEF\xBB\xBF<# PowerShell comment #>\nWrite-Output \"secret&123\"", string(bomPSResult))
 }
 
 // TestExpandEnvJSONDocument verifies that env vars and FLEET_SECRET_ vars
