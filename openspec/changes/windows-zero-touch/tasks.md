@@ -11,9 +11,9 @@ Each group is one pull request off `main`, unless it says otherwise. "Draft PR" 
 - [ ] 2.1 Bring over `orbit/windows-sign-in`, its CI workflow, the `.tar.gz` support in `fleetctl updates add`, and the TUF release script
   and its README
 - [ ] 2.2 Get the first MSVC build for x64 and ARM64 through CI, with signing (so far only a GNU build has run on a device)
-- [ ] 2.3 Probe on the VM: register Ctrl+Shift+X from a SYSTEM process on the sign-in desktop, over the web view and over the password step.
-  Pick between D5 and its fallback
-- [ ] 2.4 Add the break-out message to the credential provider's tile, and the fallback's key handling if 2.3 needs it
+- [x] 2.3 Probe on the VM: register Ctrl+Shift+X from a SYSTEM process on the sign-in desktop, over the web view and over the password step.
+  Pick between D5 and its fallback (D5 works, see its probe result)
+- [ ] 2.4 Add the break-out message to the credential provider's tile: show the `status` that fleetd writes with the `done` phase
 - [ ] 2.5 Code review by someone who hasn't worked on it, focused on what runs inside LogonUI
 - [ ] 2.6 Publish the `windows-sign-in` TUF target
 
@@ -54,17 +54,17 @@ Each group is one pull request off `main`, unless it says otherwise. "Draft PR" 
 
 ## 5. fleetd
 
-- [ ] 5.1 Bring over `orbit/pkg/zerotouch`, the hidden broker command, the wiring in `orbit.go` after the early update check, and the
+- [x] 5.1 Bring over `orbit/pkg/zerotouch`, the hidden broker command, the wiring in `orbit.go` after the early update check, and the
   `windows-sign-in` target
-- [ ] 5.2 Ctrl+Shift+X in every step, offline too, following 2.3. Take the gate down and save that, without telling Fleet
-- [ ] 5.3 `unattend.xml` account: new `System` method that changes the password, called on every step before the phase switch
-- [ ] 5.4 `unattend.xml` account: new `System` method that deletes the account, its profile and its `SpecialAccounts\UserList` entry once
+- [x] 5.2 Ctrl+Shift+X in every step, offline too, following 2.3. Take the gate down and save that, without telling Fleet
+- [x] 5.3 `unattend.xml` account: new `System` method that changes the password, called on every step before the phase switch
+- [x] 5.4 `unattend.xml` account: new `System` method that deletes the account, its profile and its `SpecialAccounts\UserList` entry once
   Windows setup ended. The runner isn't finished until it's gone
-- [ ] 5.5 Reserve the account's name in `reservedUsernames`
-- [ ] 5.6 Runner tests: password changed before the delete; no delete during Windows setup; ending early during Windows setup still deletes
+- [x] 5.5 Reserve the account's name in `reservedUsernames`
+- [x] 5.6 Runner tests: password changed before the delete; no delete during Windows setup; ending early during Windows setup still deletes
   later; failures retried; a restart in each phase; break-out in each phase
-- [ ] 5.7 `orbit/changes` entry
-- [ ] 5.8 Password step only once no profile in the setup status is pending; a failed profile doesn't block. Tests for pending, failed and
+- [x] 5.7 `orbit/changes` entry
+- [x] 5.8 Password step only once no profile in the setup status is pending; a failed profile doesn't block. Tests for pending, failed and
   none
 
 ## 6. Packaging and provisioning folder

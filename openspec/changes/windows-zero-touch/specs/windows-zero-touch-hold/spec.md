@@ -20,8 +20,13 @@ SHALL be needed, and the hold SHALL NOT depend on the host's fleet. The hold SHA
 - **WHEN** a held host enrolls again before its sign-in
 - **THEN** the hold and its sign-in token stay as they are
 
-#### Scenario: Reinstalled device
-- **WHEN** a host whose last setup ended enrolls again and asks for zero-touch
+#### Scenario: Device past Windows setup
+- **WHEN** a host that already reported osquery, and wasn't reset since, enrolls and asks for zero-touch
+- **THEN** it isn't held, and the enrollment goes through end user authentication as usual
+- **AND** this keeps anyone with an enroll secret and a host's UUID from holding a managed host and signing in as its end user
+
+#### Scenario: Reset device
+- **WHEN** a host back from a reset enrolls and asks for zero-touch
 - **THEN** it's held from the start, with a new sign-in token
 
 ### Requirement: A held host gets nothing
@@ -125,7 +130,7 @@ or API.
 - **THEN** the host stays held, and after the IdP sign-in it gets what its new fleet has
 
 ### Requirement: Activities are per host
-The server SHALL create a `zero_touch_host_added` activity when a host is held for the first time or again after a reinstall. There SHALL be
+The server SHALL create a `zero_touch_host_added` activity when a host is held for the first time or again after a reset. There SHALL be
 no activity for turning zero-touch on or off.
 
 #### Scenario: New zero-touch host

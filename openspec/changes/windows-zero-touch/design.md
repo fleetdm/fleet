@@ -107,11 +107,15 @@ the device has one. The managed local admin isn't held, so a device that has bee
 troubleshoot, and then resets the device, which brings back the sign-in page with the same hold (D11). After the IdP sign-in nothing is
 held, so this doesn't affect a device blocked by a failed install.
 
-**How, proposed:** the web view runs as a hidden account with no rights, so it can't take the gate down itself, and the password step is the
+**How:** the web view runs as a hidden account with no rights, so it can't take the gate down itself, and the password step is the
 credential provider's own UI, without the web view. fleetd's broker, which runs as SYSTEM on the sign-in desktop, registers the hotkey
-there, so one implementation covers every step. The broker would then have to stay until the end user signs in; today it exits before the
-password step. This is untested, so a probe on the VM comes first. **Fallback:** the view reports the key through its exit code, and the
-credential provider handles the password step.
+there, so one implementation covers every step. The broker stays until the end user signs in, also through the password step, where it
+shows no view. When the key is pressed, it writes a file that only SYSTEM and Administrators can write, and fleetd takes the gate down.
+
+**Probe result (2026-12-06, Windows 11 25H2 26200 on the QEMU rig):** a SYSTEM process started in the console session on
+`winsta0\Winlogon` registered Ctrl+Shift+X with `RegisterHotKey`. A real key press (PS/2, not injected) fired it over the lock screen,
+over LogonUI's focused password field, and over the WebView2 view with a focused text input. The X never reached the field or the page. A
+low-level keyboard hook in the same process fired too. The fallback isn't needed.
 
 ### D6. fleetd retires the `unattend.xml` account
 
@@ -124,8 +128,10 @@ text. Nobody needs to sign in with it.
 
 Details, proposed by engineering:
 
-- fleetd acts only on an account with both a fixed name (`_fleetsetup`) and a fixed description, so it can't touch an administrator that IT
-  created. The name becomes reserved for end user accounts.
+- fleetd acts only on an account with both a fixed name (`_fleetsetup`) and a fixed description (`Temporary account for Fleet zero-touch
+  setup`), so it can't touch an administrator that IT created. The name becomes reserved for end user accounts. `fleetctl` takes both from
+  fleetd's package (`zerotouch.SetupAccountName` and `zerotouch.SetupAccountDescription`) when it writes `unattend.xml`. The description
+  stays at most 48 characters, the limit of Windows' own account tools.
 - That the password was changed isn't saved. Windows can restart during setup and may apply the answer file again, so fleetd changes it
   again after a restart.
 - Deleting waits for Windows setup to end, not for `SignInScreenUp`, which also requires that nobody is signed in.
