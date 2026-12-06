@@ -10,9 +10,12 @@ against each other to catch regressions release-over-release.
   Covers ECS (Fleet server + loadtest containers), RDS writer/readers (including
   Performance Insights top SQL and active sessions), Redis, ALB (avg/p95/p99 latency,
   target and ELB 5xx, request/traffic volume), Fleet server log errors, container
-  restart health, and [Fleet cron timings](#cron-timings) (each schedule's runs and jobs,
-  and the vulnerabilities cron's phases). Each CloudWatch metric records a `data_coverage`
+  restart health, [software installer egress](#software-installer-egress) and its estimated
+  CDN cost, and [Fleet cron timings](#cron-timings) (each schedule's runs and jobs, and the
+  vulnerabilities cron's phases). Each CloudWatch metric records a `data_coverage`
   ratio (fraction of the window with datapoints) so partial-window runs are detectable.
+  Each run ends with a verdict: PASS, or FAIL with the thresholds that failed, and the
+  exit status is 2 on FAIL.
 - `compare-metrics.sh` — diffs two or more runs side by side and flags deltas as
   `ok` / `WARN` / `ALERT`. Count metrics (requests, 5xx, evictions, log errors) are
   normalized to per-hour rates using each run's interval, so runs with different
@@ -23,6 +26,32 @@ against each other to catch regressions release-over-release.
   entering the top-N are flagged `NEW`, and load increases ≥50%/≥100% for an
   existing statement are graded WARN/ALERT. Cron jobs are diffed per job (see
   [Cron timings](#cron-timings)).
+
+## Menus: `metrics.sh`
+
+```bash
+./metrics.sh            # menu
+./metrics.sh collect    # or jump straight to a flow: collect, compare, show, dashboard
+```
+
+`metrics.sh` asks instead of making you type flags, then prints the plain
+`collect-metrics.sh` or `compare-metrics.sh` command and runs it, so anything you do in
+the menus can be rerun or scripted. The scripts below still work on their own.
+
+- **Collect:** pick a load test (running ones from ECS, and ones torn down in the last two
+  weeks), a window (the last 1, 3, 6 or 24 hours; since
+  the last Fleet deploy; the hours before teardown; or a custom start and end, as UTC
+  timestamps or "90m ago"), and a category. The category is always asked, never guessed from
+  the name. A ticket run also asks for the issue and puts it in the note. Afterwards you can
+  compare the new run with an earlier one.
+- **Compare:** pick a category, then the newest run of the last two instances (release over
+  release), of the last few, the latest two runs of any instance (one instance week over
+  week), or pick runs from a list.
+- **Read a run:** the synopsis of any saved run.
+
+With [fzf](https://github.com/junegunn/fzf) installed, lists filter as you type, Tab picks
+several runs, and a preview shows each run's synopsis. Without it, or with
+`METRICS_NO_FZF=1`, lists are numbered.
 
 ## Requirements
 
@@ -44,6 +73,9 @@ against each other to catch regressions release-over-release.
 
 # Or pin the end to an exact UTC timestamp
 ./collect-metrics.sh --workspace 486loadtest --interval 15m --end 2026-08-28T02:28:58Z
+
+# Or give both ends
+./collect-metrics.sh --workspace 493loadtest --from 2026-10-01T17:45:00Z --to 2026-10-01T19:30:00Z
 # annotate what the run was exercising
 ./collect-metrics.sh --workspace 483applemdm --category mdm \
   --note "300k hosts, APNs push storm at t+40m"
@@ -56,7 +88,9 @@ Key flags (`--help` for the full list):
 | `-w, --workspace` | Terraform workspace name (required). AWS resource names are derived from it. |
 | `-i, --interval`  | Window length: `<N>h`, `<N>m`, or a bare integer (hours). Default `3h`. |
 | `-e, --end`       | End of the window: an absolute UTC timestamp (`2026-08-28T02:28:58Z`) or a relative age (`2h`, `90m`). Default: now. Combine with `--interval` to collect any past range. |
-| `-c, --category`  | File the run under a category: `baseline` \| `migration` \| `mdm`. |
+| `-f, --from`      | Start of the window, as an absolute UTC timestamp. Use instead of `--interval`. |
+| `-t, --to`        | End of the window, as an absolute UTC timestamp: `--end` with a timestamp. |
+| `-c, --category`  | File the run under a category: `baseline` \| `migration` \| `mdm` \| `long-running` \| `ticket`. |
 | `-n, --note`      | Free-form note about the run, embedded as `metadata.note`. Shown in the synopsis and dashboard; never compared. |
 | `-o, --output`    | Override the output file path. |
 | `-r, --region`    | AWS region. Default `us-east-2`. |
@@ -66,9 +100,169 @@ alongside a matching `.md` synopsis. The timestamp is the **end of the window**,
 moment the script ran, so historical collections are self-describing and sort in window
 order; the wall-clock run time is recorded separately as `metadata.collected_at`.
 
+### Verdict and outages
+
+The synopsis ends with a verdict: **PASS** when every threshold holds, or **FAIL** with the
+thresholds that failed. The verdict is also stored in the JSON (`verdict`), and the script
+exits with status 2 on FAIL so a driver can act on it. Besides the averages, these checks
+catch outages that averages and error logs miss (an OOM kill logs no error):
+
+- **Tasks below desired.** `fleet_server.task_availability` and
+  `loadtest_containers.task_availability` compare running with desired tasks across the window,
+  from Container Insights. A crash loop shows up here even after ECS has forgotten the stopped
+  tasks (about an hour). Periods where desired changed or a deployment ran don't count.
+- **Hottest task.** `fleet_server.per_task` is the busiest single Fleet task's CPU and memory.
+  The service-wide averages hide one task at 100%, which is the one that gets OOM-killed.
+- **5xx per hour.** `alb.http_5xx_per_hour_all` adds target and load-balancer 5xx on every load
+  balancer of the instance (`alb.load_balancers` lists each one); `alb.http_5xx_per_hour` is the
+  busiest one's. The public load balancer carries little traffic, but its 5xx are what admins and
+  API clients get. Rejected connections are summed the same way.
+- **Replica lag (max).** Around 10 ms at idle; seconds mean readers serve stale data.
+- **Writer CPU (max).** A saturated writer queues every write, even when the average looks fine.
+- **Row-lock stalls.** `rds_writer_extended.row_lock_waits` counts sessions waiting on InnoDB
+  row locks every second (Performance Insights), since a minute average flattens a 20-second
+  pile-up. A stall is consecutive seconds with 5 or more sessions waiting; the run fails on a
+  stall of 30 seconds or more. `longest_wait_seconds` is the longest run of seconds with any
+  session waiting, which catches one statement stuck behind another's lock (a live query behind
+  a host transfer waited 50 s and failed); the run fails at 30 seconds, below InnoDB's 50-second
+  lock wait timeout. Both are provisional until calibrated on more load tests. Windows up to
+  6 hours use per-second data; longer ones use minute data, where a "second" of waiting is a
+  minute in which sessions averaged at least half a session waiting.
+- **Load balancer connections.** Rejected connections must stay at 0. `http_elb_4xx_count`
+  includes 460s (the client gave up before Fleet answered), which have no metric of their own.
+- **Stopped tasks.** `container_health` counts Fleet and osquery-perf tasks that stopped
+  abnormally in the window, and `stop_kinds` says why: `oom` (killed for memory), `health_check`
+  (replaced after failing a health check, even with exit code 0) or `exit_code` (any other
+  non-zero exit). `stopped_tasks` keeps up to 10 of them with ECS's reason. ECS forgets stopped
+  tasks after about an hour, so only a run that ends near "now" sees them; for older windows,
+  "tasks below desired" is what shows a crash loop.
+- **Installer re-downloads.** See [Software installer egress](#software-installer-egress).
+- **Deadlocks per hour.** `rds_writer.deadlocks_per_hour` (and `deadlocks_count`; CloudWatch
+  reports deadlocks as a per-second rate each minute, so the count is the Sum times 60). The run
+  fails at 5 or more an hour. Calibrated on lt2-longrunning-10k over 7 days with its incidents
+  left out: no deadlock in 148 of 159 hours and one in the rest. 5 keeps a single deadlock in a
+  15-minute window (4 an hour) passing.
+
+- **Fleet server errors per 4 hours.** `fleet_server_errors.errors_per_4h` fails at 1,000 or more.
+  Any error at all is a warning: the goal is 0. Benchmark from the saved runs (errors per 4 hours):
+
+  | Releases | Runs with a count | At 0 | Highest |
+  |---|---|---|---|
+  | 4.63–4.84 | 28 | 28 | 0 |
+  | 4.85–4.87 | 11 | 8 | 13,862 (486loadtest), 3,235 (485to486mig), 426 (487loadtest) |
+  | 4.89–4.92 | 40 | 36 | 816 (a QA ticket's 10-minute windows), 12 (490to491mig3) |
+  | 4.93–4.95, 5.0 RC | 17 | 5 | 254 steady (493loadtest-3); 1,136 (495apple, push storm) |
+  | MDM profile storms (mock-apns) | 5 | 1 | 678,072 |
+
+  Runs sat at 0 through 4.92 apart from 4.86–4.87 and one QA ticket; since 4.93 a steady run logs
+  up to ~250. On
+  lt2-longrunning-10k (7 days, 4-hour windows) every window had at least one error: at most 183
+  outside the minutes when a live query to every host exhausts Fleet's Redis pool
+  (fleetdm/fleet#56357, 1,000–6,600 errors in that minute). Those minutes put 9 of 42 windows over
+  1,000, so until #56357 is fixed, an lt2 window with such a live query fails. At these levels, 78
+  of the 101 saved runs pass, 17 warn and 6 fail (4.86's baseline and migration, three MDM
+  profile storms, the 4.95 push storm). A 15-minute window needs 63 errors to fail.
+
+**Warnings** are listed in the synopsis and in `verdict.warnings`, but never fail the run:
+
+- **Fleet server errors** below 1,000 per 4 hours. The synopsis lists the latest error messages.
+- **Cron jobs** over 10 minutes in a schedule that runs hourly or more often (see
+  [Cron timings](#cron-timings)).
+
+`context_canceled` counts Fleet's "context canceled" log lines per endpoint, with IDs collapsed
+and tokens redacted. They're the server side of a client giving up, so the top endpoints are
+the slow ones. It isn't a threshold: deploys produce them too.
+
+When an instance has several load balancers (the infra module has a public one and an internal
+`-int` one that carries the hosts), the collector uses the one that served the most requests in
+the window for latency and traffic and records it as `alb.load_balancer`. osquery-perf runs as one service per container
+when `stable_host_identities` is on (`osquery_perf_0`, `osquery_perf_1`, ...), and the collector
+sums them.
+
+### Collecting after teardown
+
+A torn-down instance is found from its CloudWatch metrics, so its windows can still be collected:
+1-minute data for 15 days, then 5-minute data until 63 days. Stopped tasks, ECS service events
+and task uptime come only from the live ECS API, so those checks are skipped and the synopsis
+says so. Teardown also deletes the Fleet log group, so there are no log error counts or cron
+timings (`cron_collection.status` is `no_log_group`). After two weeks CloudWatch no longer lists the metrics, so the collector assumes the
+infra module's names (cluster `fleet-<ws>`, DB instances `fleet-<ws>-one`, ...); the load balancer
+can't be guessed, so ALB checks are skipped.
+
 > The `--workspace` value is not free-form — `collect-metrics.sh` derives AWS resource
 > names from it (`fleet-<ws>-backend`, `fleetdm-<ws>-mysql`, `fleet-<ws>-redis`,
 > `fleet-<ws>-apns-mock`, …), so it must match the actual Terraform workspace.
+
+### Known issues
+
+A failure that an open fleetdm/fleet issue already covers shouldn't fail every run until it's
+fixed, but it shouldn't disappear either. [`known-issues.json`](known-issues.json) lists them, and
+each run checks every entry's issue on GitHub (`gh api`, or the public REST API without it):
+
+- **Open:** the matched failure is reported as **KNOWN** in the synopsis ("Known issues") and in
+  `verdict.known_failures` (issue, check, value, what was set apart). The run passes if nothing
+  else failed (exit status 0).
+- **Closed:** the entry stops matching and the check counts again. The synopsis and
+  `verdict.reenabled` say "fleetdm/fleet#N closed <date> (milestone M): check re-enabled; remove
+  the entry". An instance running a build without the fix still fails it.
+- **GitHub unreachable:** entries count as open, and the synopsis and
+  `verdict.known_issues_unchecked` say their state wasn't checked.
+
+Each entry names one `check` and how its failure is recognized, so it sets apart only its own
+failure and any other failure of the same check still counts:
+
+| `check` | `match` | How |
+|---|---|---|
+| `fleet_errors` | regex on the error message | Matching errors are counted per issue (`fleet_server_errors.known`); the threshold and the warning use the rest (`judged_count`, `judged_per_4h`). |
+| `row_locks` | regex on the waiting statement | Performance Insights splits the row-lock wait load by statement (`db.sql_tokenized`). It's the statement that waits, not the one holding the lock. The stall and longest-wait checks use the rest (`row_lock_waits.judged`); `row_lock_waits.known` lists what was set apart. |
+| any other check id | none | The whole check, while its value stays below `max` (optional), so a much worse failure still fails. |
+
+Optional `workspaces` limits an entry to some instances. Check ids are `fleet_errors`,
+`row_lock_stall`, `row_lock_wait`, `alb_5xx`, `alb_rejected`, `replica_lag`, `deadlocks`,
+`writer_cpu_avg`, `writer_cpu_max`, `fleet_tasks_below_desired`, `osquery_perf_tasks_below_desired`,
+`fleet_hottest_memory`, `fleet_hottest_cpu`, `abnormal_stops`, `fleet_abnormal_stops`,
+`failed_health_checks` and `installer_redownloads`; any other check is its label in lower case with
+`_` for spaces and punctuation. Add an entry only for an open issue in the public fleetdm/fleet
+repo, and remove it when the run says it was re-enabled. `--known-issues none` turns the file off.
+
+`--notify-url-env VAR` posts the verdict to the webhook URL in environment variable `VAR` as
+`{"text": ...}` (a Slack incoming webhook, or a Slack Workflow webhook with a `text` variable): the
+instance and window, the verdict, failed checks, known failures with links to their issues, and
+re-enabled checks. `compare-metrics.sh` marks a known failure with ᴷ and lists them under the table,
+and the dashboard shows "known #N" on its card instead of grading it.
+
+### Software installer egress
+
+`egress` measures the software installers Fleet serves to hosts, and what they would cost a
+customer serving them from a CDN. In fleetdm/fleet#51086, continuous policy automations
+re-downloaded a ~300 MB installer about 3 times per host per hour, tens of TB a day, and only the
+CloudFront bill showed it.
+
+- **Bytes and requests** (`egress.installer_downloads`) come from the load balancers' access
+  logs, through the instance's Athena workgroup (`fleet-<ws>-logs`, table
+  `partitioned_alb_logs`): downloads from `/api/fleet/orbit/software_install/package`, their bytes
+  and largest response, plus admin downloads from the UI or API (`admin_downloads`). Athena
+  bills per byte scanned, and each UTC day in the window is one partition: about 12 GB a day at
+  10k hosts, ~$0.06 (`athena_scanned_gb`).
+- **Hosts that keep downloading** (`egress.hosts`) come from Fleet's request log lines, which
+  carry `host_id`. They're debug-level, so this needs debug logging (the load test default). A
+  host is repeating when it averaged 2 or more downloads an hour across the window, and at least
+  6 (`repeat_min_downloads`). A 1-hour window can't tell 3 downloads an hour from a host
+  installing 3 apps, so use 3 hours or more to see a #51086-style loop, and compare the share of
+  repeating hosts only between windows of the same length.
+- **Cost** (`egress.est_cdn_cost`) is an estimate at CloudFront's US price for the first 10 TB a
+  month ($0.085/GB, AWS Price List API, December 2026; larger volumes are cheaper):
+  `usd_per_day` for all installer bytes at the window's rate, `repeats_usd_per_day` for the
+  repeating hosts' downloads (their count times the average download size). On the load test
+  itself the bytes stay inside the VPC and cost little.
+
+The verdict fails when `repeats_usd_per_day` is $50 or more (provisional); #51086's loop cost
+thousands a day. osquery-perf's policies return random results, so continuous automations keep
+reinstalling on some hosts every hour even after a successful install: expect repeating hosts on
+a load test, and look at their cost. If Fleet hands out CloudFront URLs
+(`FLEET_S3_SOFTWARE_INSTALLERS_CLOUDFRONT_URL`), the bytes never reach the load balancer;
+`cloudfront_serves_installers` is `true` and the byte counts only cover the requests for the
+URLs. Load tests don't use CloudFront by default.
 
 ### MDM runs
 
@@ -237,6 +431,8 @@ Historical runs live under `runs/`, grouped by what the load test exercised:
 | **Baseline** — per-release branch load test | `runs/baseline/`  | `<version>loadtest`            | `486loadtest` |
 | **Migration** — n-1 → n schema migration    | `runs/migration/` | `<n-1>to<n>mig`                | `485to486mig` |
 | **MDM** — platform-specific MDM load test   | `runs/mdm/`       | `<version><platform>` / `<platform>-release` | `483applemdm`, `486-windows` |
+| **Long-running** — the instance that runs for months (workload, storms, RC upgrades) | `runs/long-running/` | any | compared with its own earlier windows, not with baselines |
+| **Ticket** — QA of one issue or PR on a load test | `runs/ticket/` | any | put the issue in `--note`, e.g. `fleetdm/fleet#54925` |
 | **Historical** — backfilled from the manual results spreadsheet (4.63–4.85) | `runs/historical/` | as recorded in the sheet | `4630loadtestbl` — see [runs/historical/README.md](runs/historical/README.md) |
 
 The category subfolder is purely for human organization; the scripts don't depend on it.

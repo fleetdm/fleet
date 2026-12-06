@@ -1,0 +1,43 @@
+{
+  "_doc": "Failures that an open fleetdm/fleet issue already covers. collect-metrics.sh reports a matched failure as KNOWN instead of failing the run, and counts the check again once the issue is closed. Public repo: fleetdm/fleet issues only. See README.md, 'Known issues'.",
+  "entries": [
+    {
+      "issue": "fleetdm/fleet#56357",
+      "check": "fleet_errors",
+      "match": "connection pool exhausted|:6379: i/o timeout",
+      "note": "A live query to every host exhausts each Fleet task's Redis pool: 1,000-6,600 failed requests in that minute.",
+      "added": "2026-12-03"
+    },
+    {
+      "issue": "fleetdm/fleet#56357",
+      "check": "alb_5xx",
+      "workspaces": [
+        "lt2-longrunning-10k"
+      ],
+      "max": 200,
+      "note": "On lt2 every 5xx minute in 24 hours was one of those Redis pool minutes (checked 2026-12-02). Known only below 200 per hour.",
+      "added": "2026-12-03"
+    },
+    {
+      "issue": "fleetdm/fleet#59921",
+      "check": "row_locks",
+      "match": "^INSERT INTO `queries`",
+      "note": "A host transfer's report results cleanup locks the queries index, so creating a live query or a report waits up to 50 s.",
+      "added": "2026-12-03"
+    },
+    {
+      "issue": "fleetdm/fleet#59921",
+      "check": "fleet_errors",
+      "match": "creating new Query: Error 1205|waiting for listener",
+      "note": "A transfer's cleanup locks `queries`: live query creation fails with Error 1205, or the query is created after its caller got an error and hosts' results are rejected (\"waiting for listener\").",
+      "added": "2026-12-03"
+    },
+    {
+      "issue": "fleetdm/fleet#59394",
+      "check": "fleet_errors",
+      "match": "(get critical vulnerabilities count|selecting cutoffs): Error 1114",
+      "note": "The vulnerabilities cron runs out of temporary table space at 10k hosts.",
+      "added": "2026-12-03"
+    }
+  ]
+}

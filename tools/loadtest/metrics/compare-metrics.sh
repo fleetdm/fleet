@@ -65,7 +65,8 @@ fi
 # Discover and select JSON files to compare
 # ---------------------------------------------------------------------------
 
-# Collect all candidate files, sorted by collected_at timestamp (newest first)
+# Collect all candidate files, newest window first. A run is placed by the end of its window,
+# so a past window collected today sorts where it happened (collected_at for older runs).
 gather_files() {
   local dir="$1"
   if [[ ! -d "$dir" ]]; then
@@ -73,15 +74,15 @@ gather_files() {
     exit 1
   fi
 
-  # Find all .json files, extract collected_at, sort descending by timestamp
+  # Find all .json files, extract the window end, sort descending by timestamp
   local tmpfile
   tmpfile=$(mktemp)
   trap 'rm -f "$tmpfile"' EXIT
 
   while IFS= read -r f; do
-    # Extract collected_at from metadata; skip files that aren't valid metric files
+    # Skip files that aren't valid metric files
     local ts workspace
-    ts=$(jq -r '.metadata.collected_at // empty' "$f" 2>/dev/null) || continue
+    ts=$(jq -r '.metadata.time_window.end // .metadata.collected_at // empty' "$f" 2>/dev/null) || continue
     workspace=$(jq -r '.metadata.workspace // empty' "$f" 2>/dev/null) || continue
     [[ -z "$ts" || -z "$workspace" ]] && continue
 
@@ -185,13 +186,18 @@ echo ""
 #   - alert_pct:      percentage change (delta) that triggers a 🔴 alert
 #   - zero_alert:     "true" if going from 0 to non-zero is always an alert
 #   - abs_op:         absolute threshold operator: "lt" (value must be < threshold),
-#                     "eq" (value must equal threshold), or "" for none
+#                     "eq" (value must equal threshold), "warn" (like lt, but only a
+#                     warning, and the change is graded WARN at most), "lt0" (like lt,
+#                     plus a warning for any value above 0), or "" for none
 #   - abs_threshold:  the absolute threshold value. Each individual column value
 #                     is checked against this — a 🔴 appears inline next to any
 #                     value that violates. Delta/Status only reflects relative change.
 #   - rate:           "rate" to divide the value by the run's interval hours before
 #                     display/comparison. Use for window-length-dependent counters
 #                     (sums) so runs with different intervals stay comparable.
+#   - check:          (optional, 11th field) the collect-metrics.sh check id. A run whose
+#                     verdict lists that check under known_failures (an open fleetdm/fleet
+#                     issue covers it) shows the value as known (ᴷ), not as a failure.
 #   - min_grade:      minimum absolute |new − old| change (in the metric's own
 #                     unit) required before WARN/ALERT grading kicks in. Guards
 #                     against huge-percentage noise on near-zero values (e.g.
@@ -202,6 +208,10 @@ FLEET_DEFS=(
   ".fleet_server.cpu_utilization.Average|Fleet CPU|%|10|30|false|lt|80||5"
   ".fleet_server.cpu_utilization.Maximum|Fleet CPU (max)|%|20|40|false||||5"
   ".fleet_server.memory_utilization.Average|Fleet Memory|%|15|30|false|lt|80||5"
+  # The hottest task is what gets OOM-killed; the averages above hide it.
+  ".fleet_server.per_task.cpu.max_pct|Fleet CPU (hottest task)|%|20|40|false|lt|95||5"
+  ".fleet_server.per_task.memory.max_pct|Fleet Memory (hottest task)|%|20|40|false|lt|90||5"
+  ".fleet_server.task_availability.below_desired_minutes|Fleet Tasks Below Desired|min|0|0|true|eq|0|||fleet_tasks_below_desired"
   ".fleet_server.task_counts.runningCount|Fleet Containers||0|0|false||||"
 )
 
@@ -210,17 +220,20 @@ FLEET_DEFS=(
 LOADTEST_DEFS=(
   ".loadtest_containers.cpu_utilization.Average|Loadtest CPU|%|20|40|false|lt|90||5"
   ".loadtest_containers.memory_utilization.Average|Loadtest Memory|%|20|40|false|lt|90||5"
+  ".loadtest_containers.task_availability.below_desired_minutes|Loadtest Tasks Below Desired|min|0|0|true|eq|0||"
   ".loadtest_containers.task_counts.runningCount|Loadtest Containers||0|0|false||||"
 )
 
 RDS_WRITER_DEFS=(
   ".rds_writer.cpu_utilization.Average|RDS Writer CPU|%|15|30|false|lt|80||5"
+  ".rds_writer.cpu_utilization.Maximum|RDS Writer CPU (max)|%|20|40|false|lt|95||5|writer_cpu_max"
   ".rds_writer.database_connections.Average|RDS Writer Conns||50|100|false||||50"
   ".rds_writer.read_iops.Average|RDS Writer Read IOPS||50|100|false||||200"
   # Historically very stable (≤4% release-over-release) and proportional to
   # workload volume, so graded tighter than the other IOPS metrics.
   ".rds_writer.write_iops.Average|RDS Writer Write IOPS||20|40|false||||300"
-  ".rds_writer.deadlocks.Sum|RDS Deadlocks||0|0|true|eq|0||"
+  # Deadlocks per hour: CloudWatch's per-second Sum x 60 is the count. collect-metrics.sh fails at 5/h.
+  "(.rds_writer.deadlocks.Sum // empty) * 60|RDS Deadlocks/h||50|100|false|lt|5|rate|1|deadlocks"
 )
 
 REDIS_DEFS=(
@@ -277,7 +290,16 @@ ALB_DEFS=(
   ".alb.target_response_time.Maximum|ALB Latency (max)|s|50|100|false||||2"
   ".alb.http_5xx_count.Sum|ALB Target 5xx/h||0|0|true|eq|0|rate|"
   ".alb.http_elb_5xx_count.Sum|ALB ELB 5xx/h||0|0|true|eq|0|rate|"
+  # Target + ALB 5xx, already per hour. collect-metrics.sh fails a run at 60/h.
+  # Every load balancer of the instance (older runs: the busiest one only).
+  ".alb.http_5xx_per_hour_all // .alb.http_5xx_per_hour|ALB 5xx/h (total)||50|100|true|lt|60|||alb_5xx"
   ".alb.request_count.Sum|ALB Requests/h||0|0|false|||rate|"
+  ".alb.rejected_connections.Sum|ALB Rejected Conns||0|0|true|eq|0||"
+  ".alb.rejected_connections_all|ALB Rejected Conns (all LBs)||0|0|true|eq|0||"
+  # Includes 460: the client closed the connection before Fleet answered.
+  ".alb.http_elb_4xx_count.Sum|ALB ELB 4xx/h (incl. 460)||50|100|false|||rate|100"
+  ".alb.active_connections.Maximum|ALB Active Conns (peak)||25|50|false||||1000"
+  ".alb.new_connections.Sum|ALB New Conns/h||50|100|false|||rate|1000"
   ".alb.processed_bytes.Sum|ALB Traffic/h|bytes|0|0|false|||rate|"
 )
 
@@ -292,11 +314,16 @@ RDS_WRITER_EXT_DEFS=(
   ".rds_writer_extended.dml_latency.Average|RDS DML Latency|ms|25|50|false||||2"
   ".rds_writer_extended.threads_running.average|RDS Writer Active Sessions||25|50|false||||2"
   ".rds_writer_extended.iops_utilization.utilization_pct|IOPS Utilization|%|15|30|false|lt|80||5"
+  # Per-second sessions waiting on InnoDB row locks (Performance Insights).
+  ".rds_writer_extended.row_lock_waits.peak_sessions|Row-lock Waits (peak)||50|100|false||||5"
+  ".rds_writer_extended.row_lock_waits.longest_stall_seconds|Row-lock Stall (longest)|s|50|100|true|lt|30||5|row_lock_stall"
+  ".rds_writer_extended.row_lock_waits.longest_wait_seconds|Row-lock Wait (longest)|s|50|100|false|lt|30||5|row_lock_wait"
 )
 
 # RDS Reader extended (first reader)
 RDS_READER_EXT_DEFS=(
   ".rds_readers_extended[0].aurora_replica_lag.Average|Aurora Replica Lag|ms|50|100|false||||5"
+  ".rds_readers_extended[0].aurora_replica_lag.Maximum|Aurora Replica Lag (max)|ms|50|100|false|lt|1000||50|replica_lag"
   ".rds_readers_extended[0].buffer_cache_hit_ratio.Average|Reader Cache Hit Ratio|%|1|3|false||||0.5"
   ".rds_readers_extended[0].iops_utilization.utilization_pct|Reader IOPS Utilization|%|15|30|false|lt|80||5"
 )
@@ -310,12 +337,20 @@ REDIS_EXT_DEFS=(
 
 # Other
 OTHER_DEFS=(
-  ".fleet_server_errors.error_count|Fleet Errors/h||0|0|true|eq|0|rate|"
+  # Errors per 4 hours: 1,000 or more fails, any warns (the goal is 0).
+  "(.fleet_server_errors.error_count // empty) * 4|Fleet Errors/4h||50|100|false|lt0|1000|rate|50|fleet_errors"
+  ".context_canceled.total|Context Canceled/h||50|100|false|||rate|60"
   ".apns_mock_errors.error_count|apns-mock Errors||0|0|true|eq|0||"
   ".container_health.abnormal_stops|Container Stops||0|0|true|eq|0||"
   ".container_health.fleet_abnormal_stops|Fleet Container Stops||0|0|true|eq|0||"
   ".container_health.failed_health_checks|Failed Health Checks||0|0|true|eq|0||"
   ".container_health.unable_to_place|Placement Failures||0|0|true|eq|0||"
+  ".container_health.stop_kinds.oom|OOM Kills||0|0|true|eq|0||"
+  # Software installer downloads (ALB access logs + Fleet logs); fleetdm/fleet#51086.
+  ".egress.gb_per_hour|Installer GB/h||50|100|false||||0.5"
+  ".egress.repeating_hosts_pct|Installer Repeating Hosts|%|50|100|false||||5"
+  ".egress.est_cdn_cost.usd_per_day|Installers est. CDN USD/day||50|100|false||||5"
+  ".egress.est_cdn_cost.repeats_usd_per_day|Re-downloads est. CDN USD/day||50|100|false|lt|50||5"
 )
 
 # ---------------------------------------------------------------------------
@@ -461,8 +496,17 @@ check_abs_threshold() {
     lt) violated=$(awk -v v="$val" -v t="$threshold" 'BEGIN { print (v >= t) ? "true" : "false" }') ;;
     eq) violated=$(awk -v v="$val" -v t="$threshold" 'BEGIN { print (v != t) ? "true" : "false" }') ;;
     gt) violated=$(awk -v v="$val" -v t="$threshold" 'BEGIN { print (v > t) ? "true" : "false" }') ;;
+    warn) violated=$(awk -v v="$val" -v t="$threshold" 'BEGIN { print (v >= t) ? "true" : "false" }') ;;
+    lt0)
+      violated=$(awk -v v="$val" -v t="$threshold" 'BEGIN { print (v >= t) ? "true" : "false" }')
+      if [[ "$violated" == "false" ]] && awk -v v="$val" 'BEGIN { exit !(v > 0) }'; then
+        echo " ⚠️"
+        return
+      fi ;;
   esac
-  if [[ "$violated" == "true" ]]; then
+  if [[ "$violated" == "true" && "$op" == "warn" ]]; then
+    echo " ⚠️"
+  elif [[ "$violated" == "true" ]]; then
     echo " 🔴"
   else
     echo ""
@@ -497,6 +541,7 @@ log_alert() {
 }
 
 LOW_COVERAGE_SEEN=false
+KNOWN_NOTES=()
 
 compare_metric_set() {
   local label="$1"
@@ -506,7 +551,7 @@ compare_metric_set() {
   local section_output=""
 
   for def in "${defs[@]}"; do
-    IFS='|' read -r path name unit warn alert zero_alert abs_op abs_threshold rate min_grade <<< "$def"
+    IFS='|' read -r path name unit warn alert zero_alert abs_op abs_threshold rate min_grade check_id <<< "$def"
 
     # Sibling data_coverage path for CloudWatch-statistic values. A value with
     # low coverage was averaged over only part of the window — mark it.
@@ -554,6 +599,7 @@ compare_metric_set() {
     row=$(printf "  %-28s" "$name")
 
     # Values for each file — check each against absolute threshold
+    local last_known=""
     for (( i=0; i<${#ORDERED_FILES[@]}; i++ )); do
       local val="${vals[$i]}" ws_name display
       ws_name=$(jq -r '.metadata.workspace' "${ORDERED_FILES[$i]}")
@@ -563,11 +609,25 @@ compare_metric_set() {
         display+="*"
         LOW_COVERAGE_SEEN=true
       fi
-      local abs_icon
+      local abs_icon known=""
       abs_icon=$(check_abs_threshold "$val" "$abs_op" "$abs_threshold")
-      if [[ -n "$abs_icon" ]]; then
+      # A failure an open issue covers (verdict.known_failures) is shown as known, not failed.
+      if [[ -n "$check_id" ]]; then
+        known=$(jq -r --arg c "$check_id" '[.verdict.known_failures[]? | select(.check == $c) | .issues[].issue] | unique | join(", ")' "${ORDERED_FILES[$i]}" 2>/dev/null || true)
+      fi
+      [[ $i -eq $(( ${#ORDERED_FILES[@]} - 1 )) ]] && last_known="$known"
+      if [[ -n "$known" ]]; then
+        row+=$(printf "  %12s" "${display}ᴷ")
+        KNOWN_NOTES+=("$name = $display in $ws_name ($(basename "${ORDERED_FILES[$i]}")): known, $known")
+      elif [[ -n "$abs_icon" ]]; then
         row+=$(printf "  %9s%s" "$display" "$abs_icon")
-        log_alert 1 "$name" "$display in $ws_name (threshold: ${abs_op} ${abs_threshold})"
+        if [[ "$abs_op" == "lt0" && "$abs_icon" == *⚠️* ]]; then
+          log_alert 2 "$name" "$display in $ws_name (goal 0; fails at ${abs_threshold})"
+        elif [[ "$abs_op" == "warn" ]]; then
+          log_alert 2 "$name" "$display in $ws_name (warning at ${abs_threshold})"
+        else
+          log_alert 1 "$name" "$display in $ws_name (threshold: ${abs_op%0} ${abs_threshold})"
+        fi
       else
         row+=$(printf "  %12s" "$display")
       fi
@@ -600,6 +660,9 @@ compare_metric_set() {
     else
       icon=$(status_icon "$change" "$warn" "$alert" "$zero_alert" "$prev_val" "$last_val" "$direction")
     fi
+    # Warning-only metrics never grade past WARN; a known failure in the newest run isn't graded.
+    [[ "$abs_op" == "warn" && "$icon" == *ALERT* ]] && icon="  WARN"
+    [[ -n "$last_known" && "$icon" == *ALERT* || -n "$last_known" && "$icon" == *WARN* ]] && icon="  KNOWN"
     row+="$icon"
 
     case "$icon" in
@@ -963,6 +1026,11 @@ print_cron_section
 
 if [[ "$LOW_COVERAGE_SEEN" == true ]]; then
   echo "* value had <75% datapoint coverage in that run's window — treat with caution"
+  echo ""
+fi
+if [[ ${#KNOWN_NOTES[@]} -gt 0 ]]; then
+  echo "ᴷ failed, but an open fleetdm/fleet issue covers it, so that run didn't fail on it:"
+  printf '  %s\n' "${KNOWN_NOTES[@]}"
   echo ""
 fi
 
