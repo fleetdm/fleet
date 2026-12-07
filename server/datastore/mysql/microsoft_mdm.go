@@ -337,6 +337,7 @@ func (ds *Datastore) MDMWindowsGetEnrolledDeviceWithHostUUID(ctx context.Context
 		credentials_acknowledged,
 		hardware_serial,
 		ztd_registration_id,
+		account_sid,
 		enrolled_activity_at,
 		created_at,
 		updated_at,

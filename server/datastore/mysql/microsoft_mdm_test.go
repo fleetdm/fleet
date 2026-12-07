@@ -5320,12 +5320,18 @@ func testMDMWindowsEnrollmentAccountSID(t *testing.T, ds *Datastore) {
 		t.Helper()
 		return test.NewHost(t, ds, name, "", name+"-key", uuid.NewString(), time.Now(), test.WithPlatform("windows"))
 	}
-	// requireAccountSID reads the SID both ways Fleet does: by device ID in a management session, and by host UUID in the reconciler.
+	// requireAccountSID reads the SID every way Fleet does: by device ID in a management session, by host UUID in osquery
+	// ingestion, and by host UUID in the reconciler.
 	requireAccountSID := func(t *testing.T, hostUUID, deviceID, want string) {
 		t.Helper()
 		device, err := ds.MDMWindowsGetEnrolledDeviceWithDeviceID(ctx, deviceID)
 		require.NoError(t, err)
 		require.Equal(t, want, device.AccountSID)
+		newest, err := ds.MDMWindowsGetEnrolledDeviceWithHostUUID(ctx, hostUUID)
+		require.NoError(t, err)
+		if newest.MDMDeviceID == deviceID {
+			require.Equal(t, want, newest.AccountSID)
+		}
 		contexts, err := ds.GetMDMWindowsUserContextByHostUUID(ctx, []string{hostUUID})
 		require.NoError(t, err)
 		require.Equal(t, want, contexts[hostUUID].AccountSID)
