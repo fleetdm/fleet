@@ -2,7 +2,7 @@
 
 ### Changes that may require action
 
-Fleet 5 includes breaking changes. Review [Upgrade to Fleet 5](https://fleetdm.com/guides/upgrade-to-fleet-5) before you upgrade.
+> Fleet 5 includes breaking changes. Review [Upgrade to Fleet 5](https://fleetdm.com/guides/upgrade-to-fleet-5) before you upgrade.
 
 - Changed new Fleet 5 databases to be created with a single baseline migration instead of replaying every Fleet 4 migration, which makes `fleet prepare db` on an empty database much faster. Fleet 4 databases must be upgraded to Fleet 4.95.0 or later before upgrading to Fleet 5.
 - Changed `fleetctl gitops` to reset every setting omitted from `org_settings` and fleet `settings` to its default, including `gitops`, `host_expiry_settings`, and `smtp_settings`. If your YAML doesn't include `smtp_settings`, GitOps clears the SMTP settings and password stored in Fleet. Fleet then stops sending invite, password reset, and multi-factor authentication (MFA) emails, so users who log in with MFA can't log in. Fleet's managed cloud isn't affected, because it doesn't send email through `smtp_settings`. If your YAML doesn't include `gitops`, GitOps mode turns off and the repository URL is removed, so settings can be edited in the Fleet UI again. Add these settings to your YAML before you run GitOps with Fleet 5. `fleetctl gitops` warns before resetting `smtp_settings`, `gitops`, or `server_settings` values. Not reset: `server_settings.server_url`, `vulnerability_settings.databases_path`, and `labels`, `software`, and `secrets` when their GitOps mode exception is on (for example, omitted enroll secrets stay valid).
