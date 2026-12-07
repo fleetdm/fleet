@@ -70,11 +70,11 @@ The value of a dashboard isn't the chart. It's the change you make because of it
 - **Get a demo:** [Talk to us](/contact) about managing devices as code with Fleet.
 
 ---
-*This is day 11 of [12 days of DEX](/articles/dex-overview-one-page-for-every-computer). Tomorrow: how we built all of it, and how to build your own.*
+*This is day 11 of [12 days of DEXmas](/articles/dex-overview-one-page-for-every-computer). Tomorrow: how we built all of it, and how to build your own.*
 
 <meta name="articleTitle" value="From a number on a dashboard to a fix in Fleet">
 <meta name="authorFullName" value="Allen Houchins">
 <meta name="authorGitHubUsername" value="allenhouchins">
 <meta name="publishedOn" value="2026-12-21">
 <meta name="category" value="articles">
-<meta name="description" value="Day 11 of 12 days of DEX: turn dashboard findings into Fleet configuration profiles, policies, and lists you can act on.">
+<meta name="description" value="Day 11 of 12 days of DEXmas: turn dashboard findings into Fleet configuration profiles, policies, and lists you can act on.">
