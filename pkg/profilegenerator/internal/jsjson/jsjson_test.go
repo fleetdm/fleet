@@ -148,22 +148,6 @@ func TestSetAddsNewKeysLast(t *testing.T) {
 	assert.False(t, ok)
 }
 
-// The expected values are what String() returns in JavaScript.
-func TestToString(t *testing.T) {
-	for in, want := range map[string]string{
-		`null`:               "null",
-		`true`:               "true",
-		`1.5`:                "1.5",
-		`1e21`:               "1e+21",
-		`"s"`:                "s",
-		`[1,null,[2,3],"x"]`: "1,,2,3,x",
-		`{"a":1}`:            "[object Object]",
-		`[]`:                 "",
-	} {
-		v, err := Parse([]byte(in))
-		require.NoError(t, err)
-		assert.Equal(t, want, ToString(v), in)
-	}
 // JSON.parse keeps an escaped lone surrogate, and JSON.stringify writes it back as the escape.  The expected values are
 // what Node returns.
 func TestLoneSurrogatesAreKept(t *testing.T) {
@@ -180,4 +164,22 @@ func TestLoneSurrogatesAreKept(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, `["a\udc00b","😀","\ud83d","\ud83dx","\ude00\ud83d","\ud83d😀","𐀀","Aé"]`, Stringify(v, ""))
 	assert.Len(t, v.Items[0].String, 5, "a lone surrogate is held as three bytes")
+}
+
+// The expected values are what String() returns in JavaScript.
+func TestToString(t *testing.T) {
+	for in, want := range map[string]string{
+		`null`:               "null",
+		`true`:               "true",
+		`1.5`:                "1.5",
+		`1e21`:               "1e+21",
+		`"s"`:                "s",
+		`[1,null,[2,3],"x"]`: "1,,2,3,x",
+		`{"a":1}`:            "[object Object]",
+		`[]`:                 "",
+	} {
+		v, err := Parse([]byte(in))
+		require.NoError(t, err)
+		assert.Equal(t, want, ToString(v), in)
+	}
 }
