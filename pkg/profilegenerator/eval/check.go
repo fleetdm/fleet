@@ -24,6 +24,7 @@ var (
 	appLockerNode       = regexp.MustCompile(`(?i)/MSFT/AppLocker/`)
 	execCommand         = regexp.MustCompile(`<Exec\b`)
 	link                = regexp.MustCompile(`(?i)https?://|www\.`)
+	randomSuffix        = regexp.MustCompile(`\.[0-9a-f]{8}$`)
 )
 
 // Check compares a generated profile against a case's expectations, and against the rules every profile of its type
@@ -156,7 +157,8 @@ func checkDeclarationIdentifier(profile string) []string {
 	case len(identifier.String) > 64:
 		return []string{fmt.Sprintf("Identifier is %d bytes, over the 64 Apple allows: %s", len(identifier.String), jsjson.Quote(identifier.String))}
 	}
-	if declarationType, ok := declaration.Get("Type"); ok && declarationType.Kind == jsjson.String && declarationType.String == identifier.String {
+	// The generator ends a replaced Identifier in a random segment, which doesn't make it any less a copy.
+	if declarationType, ok := declaration.Get("Type"); ok && declarationType.Kind == jsjson.String && randomSuffix.ReplaceAllString(identifier.String, "") == declarationType.String {
 		return []string{"Identifier is a copy of Type"}
 	}
 	return nil

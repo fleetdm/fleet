@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-03T13:54:45.459Z",
+  "generatedAt": "2026-12-04T20:01:10.251Z",
   "source": "https://github.com/apple/device-management/tree/09f249a06e7e3289930bf6d05f38fb562f748ebf/declarative/declarations/configurations",
   "sourceCommit": "09f249a06e7e3289930bf6d05f38fb562f748ebf",
   "entries": [
@@ -1573,7 +1573,95 @@
             {
               "key": "ANY",
               "type": "dictionary",
-              "description": "A dictionary mapping extension composed identifiers to the extension config data and credentials. The format of the composed identifier is either \"Bundle-ID\" or \"Bundle-ID (Team-ID)\". \"Bundle-ID\" is the bundle identifier string of the provider."
+              "description": "A dictionary mapping extension composed identifiers to the extension config data and credentials. The format of the composed identifier is either \"Bundle-ID\" or \"Bundle-ID (Team-ID)\". \"Bundle-ID\" is the bundle identifier string of the provider.",
+              "subkeys": [
+                {
+                  "key": "DataAssetReference",
+                  "type": "string",
+                  "description": "Specifies the identifier of an asset declaration containing a reference to the app or extension config data. The corresponding asset needs to be of type com.apple.asset.data. The referenced data needs to be a property list file, and the asset's \"ContentType\" value set to match the data type."
+                },
+                {
+                  "key": "Passwords",
+                  "type": "array",
+                  "description": "Provides passwords to the managed app or extension. Each element in the array contains a password asset reference and an associated identifier which the app or extension uses to look up the password.",
+                  "subkeys": [
+                    {
+                      "key": "PasswordAppConfigItem",
+                      "type": "dictionary",
+                      "required": true,
+                      "description": "A dictionary of values associated with a credential config.",
+                      "subkeys": [
+                        {
+                          "key": "Identifier",
+                          "type": "string",
+                          "required": true,
+                          "description": "The app or extension uses this identifier to fetch the corresponding password using the ManagedApp framework. App developers define the values for these identifiers."
+                        },
+                        {
+                          "key": "AssetReference",
+                          "type": "string",
+                          "required": true,
+                          "description": "Specifies the identifier of an asset declaration containing a username and password. The ManagedApp framework makes the password available to the app or extension. The ManagedApp framework ignores the username."
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "key": "Identities",
+                  "type": "array",
+                  "description": "Provides identities to the managed app or extension. Each element in the array contains an identity asset reference and an associated identifier which the app or extension uses to look up the identity.",
+                  "subkeys": [
+                    {
+                      "key": "IdentityAppConfigItem",
+                      "type": "dictionary",
+                      "required": true,
+                      "description": "A dictionary of values associated with a credential config.",
+                      "subkeys": [
+                        {
+                          "key": "Identifier",
+                          "type": "string",
+                          "required": true,
+                          "description": "The app or extension uses this identifier to fetch the corresponding identity using the ManagedApp framework. App developers define the values for these identifiers."
+                        },
+                        {
+                          "key": "AssetReference",
+                          "type": "string",
+                          "required": true,
+                          "description": "Specifies the identifier of an asset declaration containing an identity."
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "key": "Certificates",
+                  "type": "array",
+                  "description": "Provides certificates to the managed app or extension. Each element in the array contains a certificate asset reference and an associated identifier which the app or extension uses to look up the certificate.",
+                  "subkeys": [
+                    {
+                      "key": "CertificateAppConfigItem",
+                      "type": "dictionary",
+                      "required": true,
+                      "description": "A dictionary of values associated with a credential config.",
+                      "subkeys": [
+                        {
+                          "key": "Identifier",
+                          "type": "string",
+                          "required": true,
+                          "description": "The app or extension uses this identifier to fetch the corresponding certificate using the ManagedApp framework. App developers define the values for these identifiers."
+                        },
+                        {
+                          "key": "AssetReference",
+                          "type": "string",
+                          "required": true,
+                          "description": "Specifies the identifier of an asset declaration containing a certificate."
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
             }
           ]
         },
@@ -1695,7 +1783,15 @@
                 "watchOS": {
                   "introduced": "n/a"
                 }
-              }
+              },
+              "subkeys": [
+                {
+                  "key": "AppIdentifier",
+                  "type": "string",
+                  "required": true,
+                  "description": "String containing an identifier to match an app."
+                }
+              ]
             },
             {
               "key": "AllowedBinaries",
@@ -1789,7 +1885,51 @@
                 "watchOS": {
                   "introduced": "n/a"
                 }
-              }
+              },
+              "subkeys": [
+                {
+                  "key": "BinaryIdentifier",
+                  "type": "dictionary",
+                  "required": true,
+                  "description": "Dictionary containing one or more identifier fields to match a binary.",
+                  "subkeys": [
+                    {
+                      "key": "CDHash",
+                      "type": "string",
+                      "description": "The 40 character code signature code directory hash of the binary."
+                    },
+                    {
+                      "key": "SigningID",
+                      "type": "string",
+                      "description": "The code signature signing identifier of the binary."
+                    },
+                    {
+                      "key": "TeamID",
+                      "type": "string",
+                      "description": "The code signature team identifier of the binary. Use the value \"\\*APPLE\\*\" instead of an empty string for Apple binaries with an empty team identifier."
+                    },
+                    {
+                      "key": "PathPrefix",
+                      "type": "string",
+                      "description": "The file system path prefix to match binaries."
+                    },
+                    {
+                      "key": "SigningState",
+                      "type": "string",
+                      "allowedValues": [
+                        "All",
+                        "TestFlight",
+                        "DeveloperID",
+                        "Enterprise",
+                        "AppStore",
+                        "Apple"
+                      ],
+                      "default": "All",
+                      "description": "The code signing state to match binaries."
+                    }
+                  ]
+                }
+              ]
             },
             {
               "key": "AlwaysAllowManagedApps",
@@ -2246,12 +2386,74 @@
         {
           "key": "PeerFilterRanges",
           "type": "array",
-          "description": "An array of dictionaries describing a range of peer IP addresses that the content cache uses to filter its list of peers to query for content. The content cache only queries peers in PeerFilterRanges. When PeerFilterRanges is an empty array, the content cache doesn't query any peers."
+          "description": "An array of dictionaries describing a range of peer IP addresses that the content cache uses to filter its list of peers to query for content. The content cache only queries peers in PeerFilterRanges. When PeerFilterRanges is an empty array, the content cache doesn't query any peers.",
+          "subkeys": [
+            {
+              "key": "RangesItem",
+              "type": "dictionary",
+              "description": "A range of IP addresses to cache.",
+              "subkeys": [
+                {
+                  "key": "type",
+                  "type": "string",
+                  "allowedValues": [
+                    "IPv4",
+                    "IPv6"
+                  ],
+                  "default": "IPv4",
+                  "description": "The IP address type."
+                },
+                {
+                  "key": "first",
+                  "type": "string",
+                  "required": true,
+                  "description": "The first IP address in the range."
+                },
+                {
+                  "key": "last",
+                  "type": "string",
+                  "required": true,
+                  "description": "The last IP address in the range."
+                }
+              ]
+            }
+          ]
         },
         {
           "key": "PeerListenRanges",
           "type": "array",
-          "description": "An array of dictionaries describing a range of peer IP addresses the content cache responds to. When PeerListenRanges is an empty array, the content cache responds with an error to all cache queries."
+          "description": "An array of dictionaries describing a range of peer IP addresses the content cache responds to. When PeerListenRanges is an empty array, the content cache responds with an error to all cache queries.",
+          "subkeys": [
+            {
+              "key": "RangesItem",
+              "type": "dictionary",
+              "description": "A range of IP addresses to cache.",
+              "subkeys": [
+                {
+                  "key": "type",
+                  "type": "string",
+                  "allowedValues": [
+                    "IPv4",
+                    "IPv6"
+                  ],
+                  "default": "IPv4",
+                  "description": "The IP address type."
+                },
+                {
+                  "key": "first",
+                  "type": "string",
+                  "required": true,
+                  "description": "The first IP address in the range."
+                },
+                {
+                  "key": "last",
+                  "type": "string",
+                  "required": true,
+                  "description": "The last IP address in the range."
+                }
+              ]
+            }
+          ]
         },
         {
           "key": "PeerLocalSubnetsOnly",
@@ -2275,7 +2477,38 @@
         {
           "key": "PublicRanges",
           "type": "array",
-          "description": "An array of dictionaries describing a range of public IP addresses that the cloud servers should use for matching clients to content caches."
+          "description": "An array of dictionaries describing a range of public IP addresses that the cloud servers should use for matching clients to content caches.",
+          "subkeys": [
+            {
+              "key": "RangesItem",
+              "type": "dictionary",
+              "description": "A range of IP addresses to cache.",
+              "subkeys": [
+                {
+                  "key": "type",
+                  "type": "string",
+                  "allowedValues": [
+                    "IPv4",
+                    "IPv6"
+                  ],
+                  "default": "IPv4",
+                  "description": "The IP address type."
+                },
+                {
+                  "key": "first",
+                  "type": "string",
+                  "required": true,
+                  "description": "The first IP address in the range."
+                },
+                {
+                  "key": "last",
+                  "type": "string",
+                  "required": true,
+                  "description": "The last IP address in the range."
+                }
+              ]
+            }
+          ]
         },
         {
           "key": "ManagementStatusTarget",
@@ -4064,7 +4297,31 @@
                     {
                       "key": "ActionParameter",
                       "type": "dictionary",
-                      "description": "A dictionary that provides per-connection rules. The keys allowed in each dictionary are described below. Note: This array is only for dictionaries in which EvaluateConnection is the Action value."
+                      "description": "A dictionary that provides per-connection rules. The keys allowed in each dictionary are described below. Note: This array is only for dictionaries in which EvaluateConnection is the Action value.",
+                      "subkeys": [
+                        {
+                          "key": "Domains",
+                          "type": "array",
+                          "required": true,
+                          "description": "The domains for which this evaluation applies.",
+                          "subkeys": [
+                            {
+                              "key": "DomainsElement",
+                              "type": "string"
+                            }
+                          ]
+                        },
+                        {
+                          "key": "DomainAction",
+                          "type": "string",
+                          "required": true,
+                          "allowedValues": [
+                            "NeverConnect",
+                            "ConnectIfNeeded"
+                          ],
+                          "description": "The DNS settings behavior for the specified domains. Allowed values: 'NeverConnect'=Don't use the DNS Settings for the specified domains; 'ConnectIfNeeded'=Allow using the DNS Settings for the specified domains."
+                        }
+                      ]
                     }
                   ]
                 },
@@ -4416,12 +4673,114 @@
                       "key": "Authentication",
                       "type": "dictionary",
                       "required": true,
-                      "description": "Settings that control authentication."
+                      "description": "Settings that control authentication.",
+                      "subkeys": [
+                        {
+                          "key": "Method",
+                          "type": "string",
+                          "required": true,
+                          "allowedValues": [
+                            "None",
+                            "SharedSecret",
+                            "Certificate"
+                          ],
+                          "description": "The type of authentication method for the VPN. To enable EAP-only authentication, set this to None and ExtendedAuthEnabled to true. If this is None and the ExtendedAuthEnabled key isn't set, the authentication configuration defaults to SharedSecret."
+                        },
+                        {
+                          "key": "CredentialsAssetReference",
+                          "type": "string",
+                          "description": "The identifier of an asset declaration that contains the credentials (password) to authenticate with the VPN server. Required when Authentication.Method is set to SharedSecret."
+                        },
+                        {
+                          "key": "IdentityCertificateType",
+                          "type": "string",
+                          "allowedValues": [
+                            "RSA",
+                            "ECDSA256",
+                            "ECDSA384",
+                            "ECDSA521",
+                            "RSA-PSS"
+                          ],
+                          "default": "RSA",
+                          "description": "The type of key used by the identity set in the IdentityAssetReference to use for IKEv2 machine authentication. If this key is included, the system requires a value for ServerCertificateIssuerCommonName."
+                        },
+                        {
+                          "key": "IdentityAssetReference",
+                          "type": "string",
+                          "description": "The identifier of a credential asset declaration that contains the identity that this account requires to authenticate with the VPN server. If the value of AuthenticationMethod is Certificate, the system sends this certificate out for IKEv2 machine authentication. Required when Authentication.Method is set to Certificate."
+                        },
+                        {
+                          "key": "ExtendedAuth",
+                          "type": "dictionary",
+                          "description": "Specifies details about extended authentication (EAP).",
+                          "subkeys": [
+                            {
+                              "key": "Enabled",
+                              "type": "boolean",
+                              "default": false,
+                              "description": "If true, enables EAP-only authentication."
+                            },
+                            {
+                              "key": "CredentialsAssetReference",
+                              "type": "string",
+                              "description": "The identifier of an asset declaration that contains the credentials (user name and password) to authenticate with the VPN server. Required when Enabled is set to true. Implies the use of EAP-MSCHAPv2."
+                            },
+                            {
+                              "key": "ServerCertificateIssuerCommonName",
+                              "type": "string",
+                              "description": "Common Name of the server certificate issuer. If set, this field causes IKE to send a certificate request based on this certificate issuer to the server. This key is required if the IdentityCertificateType key is included and the ExtendedAuth.Enabled key is true."
+                            },
+                            {
+                              "key": "ServerCertificateCommonName",
+                              "type": "string",
+                              "description": "The common name of the server certificate. The system uses this name to validate the certificate sent by the IKE server. If not set, the system uses the remote identifier to validate the certificate."
+                            },
+                            {
+                              "key": "TLSMinimumVersion",
+                              "type": "string",
+                              "allowedValues": [
+                                "1.0",
+                                "1.1",
+                                "1.2",
+                                "1.3"
+                              ],
+                              "default": "1.0",
+                              "description": "The minimum TLS version to use with EAP-TLS authentication."
+                            },
+                            {
+                              "key": "TLSMaximumVersion",
+                              "type": "string",
+                              "allowedValues": [
+                                "1.0",
+                                "1.1",
+                                "1.2",
+                                "1.3"
+                              ],
+                              "default": "1.2",
+                              "description": "The maximum TLS version to use with EAP-TLS authentication."
+                            }
+                          ]
+                        }
+                      ]
                     },
                     {
                       "key": "Idle",
                       "type": "dictionary",
-                      "description": "Specifies details about how the system handles idle VPN connections."
+                      "description": "Specifies details about how the system handles idle VPN connections.",
+                      "subkeys": [
+                        {
+                          "key": "DeadPeerDetectionRate",
+                          "type": "string",
+                          "allowedValues": [
+                            "None",
+                            "Low",
+                            "Medium",
+                            "High"
+                          ],
+                          "default": "Medium",
+                          "description": "One of the following: None=No keepalive; Low=Send keepalive every 30 minutes; Medium=Send keepalive every 10 minutes; High=Send keepalive every 1 minute."
+                        }
+                      ]
                     },
                     {
                       "key": "UseConfigurationAttributeInternalIPSubnet",
@@ -4482,17 +4841,177 @@
                     {
                       "key": "PostQuantumKeyExchange",
                       "type": "dictionary",
-                      "description": "Post Quantum Key Exchange settings."
+                      "description": "Post Quantum Key Exchange settings.",
+                      "subkeys": [
+                        {
+                          "key": "PPK",
+                          "type": "data",
+                          "description": "The Post-quantum Pre-shared key (PPK) the device uses for this VPN. This key is is used with VPN servers that support RFC 8784. If this key is present PPKIdentifier must also be present."
+                        },
+                        {
+                          "key": "PPKIdentifier",
+                          "type": "string",
+                          "description": "The identifier for the Post-quantum Pre-shared key (PPK) the device uses for this VPN. This key is is used with VPN servers that support RFC 8784. If this key is present PPK must also be present."
+                        },
+                        {
+                          "key": "PPKMandatory",
+                          "type": "boolean",
+                          "default": true,
+                          "description": "If set to true, the VPN doesn't establish a connection if the server doesn't support RFC 8784 or doesn't accept the PPK identifier specified in PPKIdentifier. The device ignores this key if PPK and PPKIdentifier aren't present."
+                        },
+                        {
+                          "key": "AllowFallback",
+                          "type": "boolean",
+                          "default": false,
+                          "description": "If set to false, the VPN doesn't establish a connection if the server doesn't support or doesn't allow post-quantum key exchanges. Thd device ignores this key if PostQuantumKeyExchangeMethods isn't present in IKESecurityAssociationParameters or ChildSecurityAssociationParameters."
+                        }
+                      ]
                     },
                     {
                       "key": "IKESecurityAssociationParameters",
                       "type": "dictionary",
-                      "description": "These parameters apply to Child Security Association unless ChildSecurityAssociationParameters is specified."
+                      "description": "These parameters apply to Child Security Association unless ChildSecurityAssociationParameters is specified.",
+                      "subkeys": [
+                        {
+                          "key": "EncryptionAlgorithm",
+                          "type": "string",
+                          "allowedValues": [
+                            "AES-128",
+                            "AES-256",
+                            "AES-128-GCM",
+                            "AES-256-GCM",
+                            "ChaCha20Poly1305"
+                          ],
+                          "default": "AES-256",
+                          "description": "The encryption algorithm. In tvOS the default value is AES-256-GCM."
+                        },
+                        {
+                          "key": "IntegrityAlgorithm",
+                          "type": "string",
+                          "allowedValues": [
+                            "SHA2-256",
+                            "SHA2-384",
+                            "SHA2-512"
+                          ],
+                          "default": "SHA2-256",
+                          "description": "The integrity algorithm."
+                        },
+                        {
+                          "key": "DiffieHellmanGroup",
+                          "type": "integer",
+                          "allowedValues": [
+                            14,
+                            15,
+                            16,
+                            17,
+                            18,
+                            19,
+                            20,
+                            21,
+                            31,
+                            32
+                          ],
+                          "default": 14,
+                          "description": "The Diffie-Hellman group. For AlwaysOn VPN, the minimum allowed value is 14."
+                        },
+                        {
+                          "key": "PostQuantumKeyExchangeMethods",
+                          "type": "array",
+                          "description": "An array of integers representing postquantum key exchange methods the device uses during SA establishment and rekey. You can specify up to seven items, which correspond to ADDKE1 - ADDKE7 from RFC 9370.",
+                          "subkeys": [
+                            {
+                              "key": "PostQuantumKeyExchangeMethod",
+                              "type": "integer",
+                              "allowedValues": [
+                                0,
+                                36,
+                                37
+                              ]
+                            }
+                          ]
+                        },
+                        {
+                          "key": "LifeTimeInMinutes",
+                          "type": "integer",
+                          "min": 10,
+                          "max": 1440,
+                          "default": 1440,
+                          "description": "The SA lifetime (rekey interval) in minutes."
+                        }
+                      ]
                     },
                     {
                       "key": "ChildSecurityAssociationParameters",
                       "type": "dictionary",
-                      "description": "The ChildSecurityAssociationParameters dictionaries."
+                      "description": "The ChildSecurityAssociationParameters dictionaries.",
+                      "subkeys": [
+                        {
+                          "key": "EncryptionAlgorithm",
+                          "type": "string",
+                          "allowedValues": [
+                            "AES-128",
+                            "AES-256",
+                            "AES-128-GCM",
+                            "AES-256-GCM",
+                            "ChaCha20Poly1305"
+                          ],
+                          "default": "AES-256",
+                          "description": "The encryption algorithm. In tvOS the default value is AES-256-GCM."
+                        },
+                        {
+                          "key": "IntegrityAlgorithm",
+                          "type": "string",
+                          "allowedValues": [
+                            "SHA2-256",
+                            "SHA2-384",
+                            "SHA2-512"
+                          ],
+                          "default": "SHA2-256",
+                          "description": "The integrity algorithm."
+                        },
+                        {
+                          "key": "DiffieHellmanGroup",
+                          "type": "integer",
+                          "allowedValues": [
+                            14,
+                            15,
+                            16,
+                            17,
+                            18,
+                            19,
+                            20,
+                            21,
+                            31,
+                            32
+                          ],
+                          "default": 14,
+                          "description": "The Diffie-Hellman group. For AlwaysOn VPN, the minimum allowed value is 14."
+                        },
+                        {
+                          "key": "PostQuantumKeyExchangeMethods",
+                          "type": "array",
+                          "description": "An array of integers representing postquantum key exchange methods the device uses during SA establishment and rekey. You can specify up to seven items, which correspond to ADDKE1 - ADDKE7 from RFC 9370.",
+                          "subkeys": [
+                            {
+                              "key": "PostQuantumKeyExchangeMethod",
+                              "type": "integer",
+                              "allowedValues": [
+                                0,
+                                36,
+                                37
+                              ]
+                            }
+                          ]
+                        },
+                        {
+                          "key": "LifeTimeInMinutes",
+                          "type": "integer",
+                          "min": 10,
+                          "max": 1440,
+                          "default": 1440,
+                          "description": "The SA lifetime (rekey interval) in minutes."
+                        }
+                      ]
                     }
                   ]
                 }
@@ -4896,19 +5415,78 @@
                     {
                       "key": "ActionParameters",
                       "type": "array",
-                      "description": "An array of dictionaries that provides rules similar to the OnDemandRules dictionary, but evaluated on each connection instead of when the network changes. This value is only for use with dictionaries in which the Action value is EvaluateConnection."
+                      "description": "An array of dictionaries that provides rules similar to the OnDemandRules dictionary, but evaluated on each connection instead of when the network changes. This value is only for use with dictionaries in which the Action value is EvaluateConnection.",
+                      "subkeys": [
+                        {
+                          "key": "ActionParameter",
+                          "type": "dictionary",
+                          "description": "A dictionary that provides rules similar to the OnDemandRules dictionary, but evaluated on each connection instead of when the network changes. These dictionaries are evaluated in order, and the behavior is determined by the first dictionary that matches.",
+                          "subkeys": [
+                            {
+                              "key": "Domains",
+                              "type": "array",
+                              "required": true,
+                              "description": "The domains to apply this evaluation.",
+                              "subkeys": [
+                                {
+                                  "key": "DomainsElement",
+                                  "type": "string"
+                                }
+                              ]
+                            },
+                            {
+                              "key": "DomainAction",
+                              "type": "string",
+                              "required": true,
+                              "allowedValues": [
+                                "ConnectIfNeeded",
+                                "NeverConnect"
+                              ],
+                              "description": "Defines the VPN behavior for the specified domains. Allowed values are: 'ConnectIfNeeded'=The specified domains should trigger a VPN connection attempt if domain name resolution fails, such as when the DNS server indicates that it can't…; 'NeverConnect'=The specified domains should never trigger a VPN connection attempt."
+                            },
+                            {
+                              "key": "RequiredDNSServers",
+                              "type": "array",
+                              "description": "An array of IP addresses of DNS servers to use for resolving the specified domains. These servers don't need to be part of the device's current network configuration. If these DNS servers aren't reachable, the system establishes a VPN connection. This key is valid only if the value of 'DomainAction' is 'ConnectIfNeeded'.",
+                              "subkeys": [
+                                {
+                                  "key": "RequiredDNSServersElement",
+                                  "type": "string"
+                                }
+                              ]
+                            },
+                            {
+                              "key": "RequiredURLStringProbe",
+                              "type": "string",
+                              "description": "An HTTP or HTTPS (preferred) URL to probe, using a GET request. If the URL's hostname can't be resolved, if the server is unreachable, or if the server doesn't respond with a 200 HTTP status code, a VPN connection is established in response. This key is valid only if the value of 'DomainAction' is 'ConnectIfNeeded'."
+                            }
+                          ]
+                        }
+                      ]
                     },
                     {
                       "key": "DNSDomainMatch",
                       "type": "array",
                       "gloss": "For example, \\*.example.com matches against either mydomain.example.com or yourdomain.example.com.",
-                      "description": "An array of domain names. This rule matches if any of the domain names in the specified list matches any domain in the device's search domains list. The system supports a wildcard (\\*) prefix. For example, \\*.example.com matches against either mydomain.example.com or yourdomain.example.com."
+                      "description": "An array of domain names. This rule matches if any of the domain names in the specified list matches any domain in the device's search domains list. The system supports a wildcard (\\*) prefix. For example, \\*.example.com matches against either mydomain.example.com or yourdomain.example.com.",
+                      "subkeys": [
+                        {
+                          "key": "DNSDomainMatchElement",
+                          "type": "string"
+                        }
+                      ]
                     },
                     {
                       "key": "DNSServerAddressMatch",
                       "type": "array",
                       "gloss": "For example, 17.\\* matches any DNS server in the 17.0.0.0/8 subnet.",
-                      "description": "An array of IP addresses. This rule matches if any of the network's specified DNS servers match any entry in the array. The system supports matching with a single wildcard. For example, 17.\\* matches any DNS server in the 17.0.0.0/8 subnet."
+                      "description": "An array of IP addresses. This rule matches if any of the network's specified DNS servers match any entry in the array. The system supports matching with a single wildcard. For example, 17.\\* matches any DNS server in the 17.0.0.0/8 subnet.",
+                      "subkeys": [
+                        {
+                          "key": "DNSServerAddressMatchElement",
+                          "type": "string"
+                        }
+                      ]
                     },
                     {
                       "key": "InterfaceTypeMatch",
@@ -4923,7 +5501,13 @@
                     {
                       "key": "SSIDMatch",
                       "type": "array",
-                      "description": "An array of SSIDs to match against the current network. If the network isn't a Wi-Fi network or if the SSID doesn't appear in this array, the match fails. Omit this key and the corresponding array to match against any SSID."
+                      "description": "An array of SSIDs to match against the current network. If the network isn't a Wi-Fi network or if the SSID doesn't appear in this array, the match fails. Omit this key and the corresponding array to match against any SSID.",
+                      "subkeys": [
+                        {
+                          "key": "SSIDMatchElement",
+                          "type": "string"
+                        }
+                      ]
                     },
                     {
                       "key": "URLStringProbe",
@@ -5108,7 +5692,75 @@
         {
           "key": "ChildSecurityAssociationParameters",
           "type": "dictionary",
-          "description": "The ChildSecurityAssociationParameters dictionaries."
+          "description": "The ChildSecurityAssociationParameters dictionaries.",
+          "subkeys": [
+            {
+              "key": "EncryptionAlgorithm",
+              "type": "string",
+              "allowedValues": [
+                "AES-128",
+                "AES-256",
+                "AES-128-GCM",
+                "AES-256-GCM",
+                "ChaCha20Poly1305"
+              ],
+              "default": "AES-256",
+              "description": "The encryption algorithm. On tvOS, the default value is AES-256-GCM."
+            },
+            {
+              "key": "IntegrityAlgorithm",
+              "type": "string",
+              "allowedValues": [
+                "SHA2-256",
+                "SHA2-384",
+                "SHA2-512"
+              ],
+              "default": "SHA2-256",
+              "description": "The integrity algorithm."
+            },
+            {
+              "key": "DiffieHellmanGroup",
+              "type": "integer",
+              "allowedValues": [
+                14,
+                15,
+                16,
+                17,
+                18,
+                19,
+                20,
+                21,
+                31,
+                32
+              ],
+              "default": 14,
+              "description": "The Diffie-Hellman group. For AlwaysOn VPN, the minimum allowed value is 14."
+            },
+            {
+              "key": "PostQuantumKeyExchangeMethods",
+              "type": "array",
+              "description": "An array of integers representing postquantum key exchange methods the device uses during SA establishment and rekey. You can specify up to seven items, which correspond to ADDKE1 - ADDKE7 from RFC 9370.",
+              "subkeys": [
+                {
+                  "key": "PostQuantumKeyExchangeMethod",
+                  "type": "integer",
+                  "allowedValues": [
+                    0,
+                    36,
+                    37
+                  ]
+                }
+              ]
+            },
+            {
+              "key": "LifeTimeInMinutes",
+              "type": "integer",
+              "min": 10,
+              "max": 1440,
+              "default": 1440,
+              "description": "The SA lifetime (rekey interval) in minutes."
+            }
+          ]
         },
         {
           "key": "DNS",
@@ -5192,7 +5844,13 @@
             {
               "key": "SupplementalMatchDomains",
               "type": "array",
-              "description": "An array of domains that defines which hosts use proxy settings for hosts."
+              "description": "An array of domains that defines which hosts use proxy settings for hosts.",
+              "subkeys": [
+                {
+                  "key": "SupplementalMatchDomainsElement",
+                  "type": "string"
+                }
+              ]
             },
             {
               "key": "Protocol",
@@ -5428,19 +6086,78 @@
                     {
                       "key": "ActionParameters",
                       "type": "array",
-                      "description": "An array of dictionaries that provides rules similar to the OnDemandRules dictionary, but evaluated on each connection instead of when the network changes. This value is only for use with dictionaries in which the Action value is EvaluateConnection."
+                      "description": "An array of dictionaries that provides rules similar to the OnDemandRules dictionary, but evaluated on each connection instead of when the network changes. This value is only for use with dictionaries in which the Action value is EvaluateConnection.",
+                      "subkeys": [
+                        {
+                          "key": "ActionParameter",
+                          "type": "dictionary",
+                          "description": "A dictionary that provides rules similar to the OnDemandRules dictionary, but evaluated on each connection instead of when the network changes. These dictionaries are evaluated in order, and the behavior is determined by the first dictionary that matches.",
+                          "subkeys": [
+                            {
+                              "key": "Domains",
+                              "type": "array",
+                              "required": true,
+                              "description": "The domains to apply this evaluation.",
+                              "subkeys": [
+                                {
+                                  "key": "DomainsElement",
+                                  "type": "string"
+                                }
+                              ]
+                            },
+                            {
+                              "key": "DomainAction",
+                              "type": "string",
+                              "required": true,
+                              "allowedValues": [
+                                "ConnectIfNeeded",
+                                "NeverConnect"
+                              ],
+                              "description": "Defines the VPN behavior for the specified domains. Allowed values are: 'ConnectIfNeeded'=The specified domains should trigger a VPN connection attempt if domain name resolution fails, such as when the DNS server indicates that it can't…; 'NeverConnect'=The specified domains should never trigger a VPN connection attempt."
+                            },
+                            {
+                              "key": "RequiredDNSServers",
+                              "type": "array",
+                              "description": "An array of IP addresses of DNS servers to use for resolving the specified domains. These servers don't need to be part of the device's current network configuration. If these DNS servers aren't reachable, the system establishes a VPN connection. This key is valid only if the value of 'DomainAction' is 'ConnectIfNeeded'.",
+                              "subkeys": [
+                                {
+                                  "key": "RequiredDNSServersElement",
+                                  "type": "string"
+                                }
+                              ]
+                            },
+                            {
+                              "key": "RequiredURLStringProbe",
+                              "type": "string",
+                              "description": "An HTTP or HTTPS (preferred) URL to probe, using a GET request. If the URL's hostname can't be resolved, if the server is unreachable, or if the server doesn't respond with a 200 HTTP status code, a VPN connection is established in response. This key is valid only if the value of 'DomainAction' is 'ConnectIfNeeded'."
+                            }
+                          ]
+                        }
+                      ]
                     },
                     {
                       "key": "DNSDomainMatch",
                       "type": "array",
                       "gloss": "For example, \\*.example.com matches against either mydomain.example.com or yourdomain.example.com.",
-                      "description": "An array of domain names. This rule matches if any of the domain names in the specified list matches any domain in the device's search domains list. The system supports a wildcard (\\*) prefix. For example, \\*.example.com matches against either mydomain.example.com or yourdomain.example.com."
+                      "description": "An array of domain names. This rule matches if any of the domain names in the specified list matches any domain in the device's search domains list. The system supports a wildcard (\\*) prefix. For example, \\*.example.com matches against either mydomain.example.com or yourdomain.example.com.",
+                      "subkeys": [
+                        {
+                          "key": "DNSDomainMatchElement",
+                          "type": "string"
+                        }
+                      ]
                     },
                     {
                       "key": "DNSServerAddressMatch",
                       "type": "array",
                       "gloss": "For example, 17.\\* matches any DNS server in the 17.0.0.0/8 subnet.",
-                      "description": "An array of IP addresses. This rule matches if any of the network's specified DNS servers match any entry in the array. The system supports matching with a single wildcard. For example, 17.\\* matches any DNS server in the 17.0.0.0/8 subnet."
+                      "description": "An array of IP addresses. This rule matches if any of the network's specified DNS servers match any entry in the array. The system supports matching with a single wildcard. For example, 17.\\* matches any DNS server in the 17.0.0.0/8 subnet.",
+                      "subkeys": [
+                        {
+                          "key": "DNSServerAddressMatchElement",
+                          "type": "string"
+                        }
+                      ]
                     },
                     {
                       "key": "InterfaceTypeMatch",
@@ -5455,7 +6172,13 @@
                     {
                       "key": "SSIDMatch",
                       "type": "array",
-                      "description": "An array of SSIDs to match against the current network. If the network isn't a Wi-Fi network or if the SSID doesn't appear in this array, the match fails. Omit this key and the corresponding array to match against any SSID."
+                      "description": "An array of SSIDs to match against the current network. If the network isn't a Wi-Fi network or if the SSID doesn't appear in this array, the match fails. Omit this key and the corresponding array to match against any SSID.",
+                      "subkeys": [
+                        {
+                          "key": "SSIDMatchElement",
+                          "type": "string"
+                        }
+                      ]
                     },
                     {
                       "key": "URLStringProbe",
@@ -5550,7 +6273,13 @@
             {
               "key": "SupplementalMatchDomains",
               "type": "array",
-              "description": "An array of domains that defines which hosts use proxy settings for hosts."
+              "description": "An array of domains that defines which hosts use proxy settings for hosts.",
+              "subkeys": [
+                {
+                  "key": "SupplementalMatchDomainsElement",
+                  "type": "string"
+                }
+              ]
             },
             {
               "key": "Protocol",
@@ -5880,19 +6609,78 @@
                     {
                       "key": "ActionParameters",
                       "type": "array",
-                      "description": "An array of dictionaries that provides rules similar to the OnDemandRules dictionary, but evaluated on each connection instead of when the network changes. This value is only for use with dictionaries in which the Action value is EvaluateConnection."
+                      "description": "An array of dictionaries that provides rules similar to the OnDemandRules dictionary, but evaluated on each connection instead of when the network changes. This value is only for use with dictionaries in which the Action value is EvaluateConnection.",
+                      "subkeys": [
+                        {
+                          "key": "ActionParameter",
+                          "type": "dictionary",
+                          "description": "A dictionary that provides rules similar to the OnDemandRules dictionary, but evaluated on each connection instead of when the network changes. These dictionaries are evaluated in order, and the behavior is determined by the first dictionary that matches.",
+                          "subkeys": [
+                            {
+                              "key": "Domains",
+                              "type": "array",
+                              "required": true,
+                              "description": "The domains to apply this evaluation.",
+                              "subkeys": [
+                                {
+                                  "key": "DomainsElement",
+                                  "type": "string"
+                                }
+                              ]
+                            },
+                            {
+                              "key": "DomainAction",
+                              "type": "string",
+                              "required": true,
+                              "allowedValues": [
+                                "ConnectIfNeeded",
+                                "NeverConnect"
+                              ],
+                              "description": "Defines the VPN behavior for the specified domains. Allowed values are: 'ConnectIfNeeded'=The specified domains should trigger a VPN connection attempt if domain name resolution fails, such as when the DNS server indicates that it can't…; 'NeverConnect'=The specified domains should never trigger a VPN connection attempt."
+                            },
+                            {
+                              "key": "RequiredDNSServers",
+                              "type": "array",
+                              "description": "An array of IP addresses of DNS servers to use for resolving the specified domains. These servers don't need to be part of the device's current network configuration. If these DNS servers aren't reachable, the system establishes a VPN connection. This key is valid only if the value of 'DomainAction' is 'ConnectIfNeeded'.",
+                              "subkeys": [
+                                {
+                                  "key": "RequiredDNSServersElement",
+                                  "type": "string"
+                                }
+                              ]
+                            },
+                            {
+                              "key": "RequiredURLStringProbe",
+                              "type": "string",
+                              "description": "An HTTP or HTTPS (preferred) URL to probe, using a GET request. If the URL's hostname can't be resolved, if the server is unreachable, or if the server doesn't respond with a 200 HTTP status code, a VPN connection is established in response. This key is valid only if the value of 'DomainAction' is 'ConnectIfNeeded'."
+                            }
+                          ]
+                        }
+                      ]
                     },
                     {
                       "key": "DNSDomainMatch",
                       "type": "array",
                       "gloss": "For example, \\*.example.com matches against either mydomain.example.com or yourdomain.example.com.",
-                      "description": "An array of domain names. This rule matches if any of the domain names in the specified list matches any domain in the device's search domains list. The system supports a wildcard (\\*) prefix. For example, \\*.example.com matches against either mydomain.example.com or yourdomain.example.com."
+                      "description": "An array of domain names. This rule matches if any of the domain names in the specified list matches any domain in the device's search domains list. The system supports a wildcard (\\*) prefix. For example, \\*.example.com matches against either mydomain.example.com or yourdomain.example.com.",
+                      "subkeys": [
+                        {
+                          "key": "DNSDomainMatchElement",
+                          "type": "string"
+                        }
+                      ]
                     },
                     {
                       "key": "DNSServerAddressMatch",
                       "type": "array",
                       "gloss": "For example, 17.\\* matches any DNS server in the 17.0.0.0/8 subnet.",
-                      "description": "An array of IP addresses. This rule matches if any of the network's specified DNS servers match any entry in the array. The system supports matching with a single wildcard. For example, 17.\\* matches any DNS server in the 17.0.0.0/8 subnet."
+                      "description": "An array of IP addresses. This rule matches if any of the network's specified DNS servers match any entry in the array. The system supports matching with a single wildcard. For example, 17.\\* matches any DNS server in the 17.0.0.0/8 subnet.",
+                      "subkeys": [
+                        {
+                          "key": "DNSServerAddressMatchElement",
+                          "type": "string"
+                        }
+                      ]
                     },
                     {
                       "key": "InterfaceTypeMatch",
@@ -5907,7 +6695,13 @@
                     {
                       "key": "SSIDMatch",
                       "type": "array",
-                      "description": "An array of SSIDs to match against the current network. If the network isn't a Wi-Fi network or if the SSID doesn't appear in this array, the match fails. Omit this key and the corresponding array to match against any SSID."
+                      "description": "An array of SSIDs to match against the current network. If the network isn't a Wi-Fi network or if the SSID doesn't appear in this array, the match fails. Omit this key and the corresponding array to match against any SSID.",
+                      "subkeys": [
+                        {
+                          "key": "SSIDMatchElement",
+                          "type": "string"
+                        }
+                      ]
                     },
                     {
                       "key": "URLStringProbe",
@@ -6002,7 +6796,13 @@
             {
               "key": "SupplementalMatchDomains",
               "type": "array",
-              "description": "An array of domains that defines which hosts use proxy settings for hosts."
+              "description": "An array of domains that defines which hosts use proxy settings for hosts.",
+              "subkeys": [
+                {
+                  "key": "SupplementalMatchDomainsElement",
+                  "type": "string"
+                }
+              ]
             },
             {
               "key": "Protocol",
@@ -6453,7 +7253,49 @@
                       "key": "bookmarks-item",
                       "type": "dictionary",
                       "required": true,
-                      "description": "A bookmark that specifies a title, and either a URL for the bookmark, or a nested folder of bookmarks."
+                      "description": "A bookmark that specifies a title, and either a URL for the bookmark, or a nested folder of bookmarks.",
+                      "subkeys": [
+                        {
+                          "key": "Title",
+                          "type": "string",
+                          "required": true,
+                          "description": "The title of the bookmark shown in Safari."
+                        },
+                        {
+                          "key": "URL",
+                          "type": "string",
+                          "gloss": "Only one of URL or Folder must be present.",
+                          "description": "The URL for the bookmark item. Only one of URL or Folder must be present."
+                        },
+                        {
+                          "key": "Folder",
+                          "type": "array",
+                          "gloss": "Only one of URL or Folder must be present.",
+                          "description": "An array of bookmarks for each bookmark in the folder. Folders can include bookmark items and bookmark folders. Only one of URL or Folder must be present.",
+                          "subkeys": [
+                            {
+                              "key": "folder-item",
+                              "type": "dictionary",
+                              "required": true,
+                              "description": "A bookmark that specifies a title, and either a URL for the bookmark, or a nested folder of bookmarks.",
+                              "subkeys": [
+                                {
+                                  "key": "Title",
+                                  "type": "string",
+                                  "required": true,
+                                  "description": "The title of the bookmark shown in Safari."
+                                },
+                                {
+                                  "key": "URL",
+                                  "type": "string",
+                                  "gloss": "Only one of URL or Folder must be present.",
+                                  "description": "The URL for the bookmark item. Only one of URL or Folder must be present."
+                                }
+                              ]
+                            }
+                          ]
+                        }
+                      ]
                     }
                   ]
                 }
@@ -8389,7 +9231,26 @@
                       "key": "PIR",
                       "type": "dictionary",
                       "required": true,
-                      "description": "A dictionary containing Private Information Retrieval server settings."
+                      "description": "A dictionary containing Private Information Retrieval server settings.",
+                      "subkeys": [
+                        {
+                          "key": "ServerURL",
+                          "type": "string",
+                          "required": true,
+                          "description": "The URL containing the domain name of the private information retrieval server."
+                        },
+                        {
+                          "key": "PrivacyPassIssuerURL",
+                          "type": "string",
+                          "required": true,
+                          "description": "The URL containing the domain name of Privacy Pass Issuer."
+                        },
+                        {
+                          "key": "AuthenticationTokenAssetReference",
+                          "type": "string",
+                          "description": "The identifier of an asset declaration containing the HTTP bearer token required to authenticate with the service. The bearer token is provided in the Password field of the asset data."
+                        }
+                      ]
                     },
                     {
                       "key": "FailClosed",
