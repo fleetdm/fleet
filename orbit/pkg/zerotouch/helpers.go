@@ -110,25 +110,21 @@ const (
 	setupFailed
 )
 
-// SetupHasSteps reports whether the setup experience status lists any software or script.
+// SetupHasSteps reports whether the setup experience status lists any software.
 func SetupHasSteps(status *fleet.SetupExperienceStatusPayload) bool {
-	return status != nil && (len(status.Software) > 0 || len(status.Scripts) > 0 || status.Script != nil)
+	return status != nil && len(status.Software) > 0
 }
 
-// SetupResult reads the setup experience status: running while any step or device profile is pending or running, failed if
-// a software install failed and the fleet requires every one to succeed (Fleet then cancels the rest), finished otherwise.
-// A failed script or profile doesn't block setup, as on macOS. Fleet lists only device profiles, and stops listing them once
+// SetupResult reads the setup experience status: running while any software install or device profile is pending or running,
+// failed if a software install failed and the fleet requires every one to succeed (Fleet then cancels the rest), finished
+// otherwise. A failed profile doesn't block setup, as on macOS. Fleet lists only device profiles, and stops listing them once
 // they kept setup waiting for its time limit.
 func SetupResult(status *fleet.SetupExperienceStatusPayload) setupResult {
 	if status == nil {
 		return setupFinished
 	}
-	scripts := status.Scripts
-	if status.Script != nil {
-		scripts = append([]*fleet.SetupExperienceStatusResult{status.Script}, scripts...)
-	}
 	failed := false
-	for _, s := range append(append([]*fleet.SetupExperienceStatusResult{}, status.Software...), scripts...) {
+	for _, s := range status.Software {
 		if s.Status == fleet.SetupExperienceStatusPending || s.Status == fleet.SetupExperienceStatusRunning {
 			return setupRunning
 		}

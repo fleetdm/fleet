@@ -589,22 +589,6 @@ func TestSetupResult(t *testing.T) {
 			})
 		}
 	})
-
-	t.Run("scripts", func(t *testing.T) {
-		withScript := func(requireAll bool, script fleet.SetupExperienceStatusResultStatus) setupResult {
-			return SetupResult(&fleet.SetupExperienceStatusPayload{
-				RequireAllSoftware: requireAll,
-				Software:           []*fleet.SetupExperienceStatusResult{{Status: fleet.SetupExperienceStatusSuccess}},
-				Scripts: []*fleet.SetupExperienceStatusResult{
-					{Status: fleet.SetupExperienceStatusSuccess}, {Status: script},
-				},
-			})
-		}
-		assert.Equal(t, setupRunning, withScript(false, fleet.SetupExperienceStatusPending))
-		assert.Equal(t, setupRunning, withScript(true, fleet.SetupExperienceStatusRunning))
-		assert.Equal(t, setupFinished, withScript(true, fleet.SetupExperienceStatusFailure))
-		assert.Equal(t, setupFinished, withScript(false, fleet.SetupExperienceStatusSuccess))
-	})
 }
 
 func TestImageStateInSetup(t *testing.T) {
