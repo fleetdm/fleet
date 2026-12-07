@@ -163,6 +163,11 @@
     // The plot runs to the card's edge; let the hover dot spill past it.
     .recharts-surface {
       overflow: visible;
+
+      // Recharts makes the surface focusable; keep the ring for keyboard focus.
+      &:focus:not(:focus-visible) {
+        outline: none;
+      }
     }
 
     .recharts-wrapper text {
