@@ -42,6 +42,9 @@ var verbs = map[string]verbFactory{
 	"software.uninstall":   newSoftwareUninstall,
 	"profiles.resend":      newProfilesResend,
 	"hosts.transfer":       newHostsTransfer,
+	"software.install":     newSoftwareInstall,
+	"scripts.run":          newScriptsRun,
+	"hosts.refetch":        newHostsRefetch,
 }
 
 // env is what verbs share: the instance, its host list and the driver's own objects.

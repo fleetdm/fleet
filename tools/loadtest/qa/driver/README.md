@@ -75,6 +75,9 @@ curve:
 | `software.uninstall` | Uninstalls a Fleet-managed package from an online host where it's installed | `tries: 10` (hosts to look at) |
 | `profiles.resend` | Resends one delivered configuration profile to an online host | `platform: darwin`, `tries: 10` |
 | `hosts.transfer` | Moves a few hosts between the listed fleets, so they pick up the other fleet's config | `hosts: 1-20`, `fleets: [names]` |
+| `software.install` | Pushes a package that's available and not installed on an online host to it and to other online hosts of its fleet, one install request per host (a host that refuses it is counted, not an error) | `hosts: 1-20`, `tries: 10` |
+| `scripts.run` | Runs one of a fleet's saved scripts in a batch (`POST /scripts/run/batch`): on a few online hosts that can run it, or with `target: label` on every host of the fleet in the platform's built-in label (macOS for `.sh`, MS Windows for `.ps1`) | `target: hosts\|label`, `hosts: 1-20` |
+| `hosts.refetch` | Asks an online host to refetch its vitals | |
 | `gitops.apply` | A CI run on a GitOps repo: a small real change, then the repo's apply command (see below) | `repo`, `command`, `pause_file`, `busy_file`, `timeout: 45m`, `scripts: 3`, `profiles`, `profiles_glob`, `agent_options`, `agent_option`, `agent_option_values: 3,4`, `global_agent_options_file`, `labels`, `labels_file`, `label_hosts: 200`, `label_change: 2` |
 
 Verdicts per action: `ok`, `slow` (over `check.request.took`, or a late outcome such as a live query that some
@@ -102,6 +105,26 @@ each run it changes a few files with markers the next run replaces, so the repo 
 - `labels` manual labels in `labels_file` (include it from `default.yml` with `labels: [{path: ...}]`) of about
   `label_hosts` hosts each (UUIDs), with `label_change` hosts swapped on each label every run. This is the GitOps
   route to `edited_label`; give the repo's other manual labels no `hosts` key so GitOps leaves their membership alone.
+
+The wider diff (all off by default; counts are per run):
+
+- `policy_sql` policies get a new leading `/* fleet-driver edit <time> */` comment, so Fleet clears their results.
+  Patch policies (`type: patch`) are left alone.
+- `policy_scope` label-scoped policies without automations swap `labels_include_any` and `labels_exclude_any`.
+- `policy_automation` policies lose their `install_software`/`run_script` automation, or get it back. The detached
+  YAML is kept in `.fleet-driver-state.json` in the repo.
+- `report_edit` reports get a query comment, an interval one second longer or shorter, or `discard_data` flipped.
+- `report_scope` and `software_scope` reports get `labels_include_any`, and packages and Fleet-maintained apps
+  `labels_exclude_any`, of one of the driver's GitOps labels, or lose it. Objects that have their own labels are
+  left alone.
+- Pools of the driver's own objects: `policy_pool` and `report_pool` (in random fleet files, named
+  `driver-gitops-policy-`/`driver-gitops-report-<time>`), `script_pool` and `profile_pool` (files
+  `fleet-driver-pool-<time>` in the scripts and profile folders, so every fleet that lists the folder gets them), and
+  `dynamic_labels` in the labels file. Each run adds `pool_churn` (dynamic labels: `dynamic_label_churn`, both
+  default 1) and deletes the oldest past the pool's size; a size of 0 deletes them all.
+
+The fleet files are rewritten by a YAML encoder on the first edit (same content, its formatting). A task that restarts
+unpacks the original repo again, so its first apply undoes every edit at once.
 
 `pause_file` skips a run while it exists; `busy_file` exists while a run is going. A non-zero exit is `broken`, and
 only a gateway error (502/504) counts toward the broken-actions trip.

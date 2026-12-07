@@ -32,3 +32,48 @@ rate: {start: 1/day, profile: activity.transferred_hosts}
 curve: business_hours
 check:
   request: {status: ok, took: "<= 10s"}
+---
+# The rates below are the catalogue's guesses: the profile counts activities, and an admin's install or script run
+# is lost among the automations' (tens of thousands a day).
+kind: action
+id: W-INSTALL-01
+feature: software
+title: Push a package to a few hosts from their host pages
+verb: software.install
+with: {hosts: 1-20, tries: 10}
+rate: {start: 20/day}
+curve: business_hours
+check:
+  request: {status: ok, took: "<= 2s"}
+---
+kind: action
+id: W-SCRIPT-01
+feature: scripts
+title: Run a saved script on a few hosts
+verb: scripts.run
+with: {target: hosts, hosts: 1-20}
+rate: {start: 40/day}
+curve: business_hours
+check:
+  request: {status: ok, took: "<= 5s"}
+---
+kind: action
+id: W-SCRIPT-02
+feature: scripts
+title: Run a saved script on every macOS or Windows host of a fleet
+verb: scripts.run
+with: {target: label}
+rate: {start: 4/day}
+curve: business_hours
+check:
+  request: {status: ok, took: "<= 30s"}
+---
+kind: action
+id: W-REFETCH-01
+feature: hosts
+title: Refetch a host's vitals
+verb: hosts.refetch
+rate: {start: 20/day}
+curve: business_hours
+check:
+  request: {status: ok, took: "<= 2s"}

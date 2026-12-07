@@ -674,3 +674,135 @@ func TestAutoResumeAfterRecovery(t *testing.T) {
 	}
 	assert.Equal(t, 3, auto)
 }
+
+func TestGitopsMutations(t *testing.T) {
+	repo := t.TempDir()
+	write := func(rel, content string) {
+		p := filepath.Join(repo, rel)
+		require.NoError(t, os.MkdirAll(filepath.Dir(p), 0o755))
+		require.NoError(t, os.WriteFile(p, []byte(content), 0o600))
+	}
+	write("fleets/a.yml", `name: A
+policies:
+  - name: scoped
+    query: SELECT 1;
+    labels_include_any: [Some label]
+  - name: automated
+    query: SELECT 2;
+    run_script:
+      path: ../lib/big/scripts/fix.sh
+    install_software:
+      hash_sha256: abc
+  - name: patch
+    type: patch
+    fleet_maintained_app_slug: some/app
+  - name: plain
+    query: |
+      SELECT 3
+      FROM os_version;
+reports:
+  - name: r1
+    query: SELECT * FROM osquery_info;
+    interval: 3600
+    logging: snapshot
+software:
+  packages:
+    - hash_sha256: abc
+      self_service: true
+  fleet_maintained_apps:
+    - slug: some/app
+`)
+	write("lib/big/scripts/fix.sh", "#!/bin/sh\necho fix\n")
+	write("lib/big/apple/p.mobileconfig", "<plist version=\"1.0\">\n</plist>\n")
+	hosts := &hostCache{}
+	for i := range 20 {
+		hosts.hosts = append(hosts.hosts, hostInfo{ID: uint(i + 1), UUID: fmt.Sprintf("uuid-%02d", i)}) //nolint:gosec // small test numbers
+	}
+	v, err := newGitopsApply(newParams(map[string]any{
+		"repo": repo, "command": "true", "scripts": 0, "labels": 2, "label_hosts": 5,
+		"policy_sql": 2, "policy_scope": 1, "policy_automation": 1, "report_edit": 1, "report_scope": 1, "software_scope": 1,
+		"policy_pool": 3, "report_pool": 2, "script_pool": 2, "profile_pool": 1, "dynamic_labels": 2,
+	}))
+	require.NoError(t, err)
+	g := v.(*gitopsApply)
+
+	policy := func(d *fleetDoc, name string) *yaml.Node {
+		for _, it := range listItems([]*fleetDoc{d}, "policies") {
+			if it.name() == name {
+				return it.node
+			}
+		}
+		return nil
+	}
+	ownFiles := func(glob string) int {
+		m, err := filepath.Glob(filepath.Join(repo, glob))
+		require.NoError(t, err)
+		n := 0
+		for _, f := range m {
+			if strings.HasPrefix(filepath.Base(f), poolFile) {
+				n++
+			}
+		}
+		return n
+	}
+	for i := range 40 {
+		edits, err := g.edit(fmt.Sprintf("2026-12-07T21:%02d:00Z", i), hosts)
+		require.NoError(t, err, i)
+		d, err := loadFleetDoc(filepath.Join(repo, "fleets/a.yml"))
+		require.NoError(t, err, "the fleet file stays valid YAML")
+
+		patch := policy(d, "patch")
+		require.NotNil(t, patch)
+		assert.Nil(t, mapValue(patch, "query"), "patch policies are left alone")
+
+		scoped := policy(d, "scoped")
+		inc, exc := mapValue(scoped, "labels_include_any"), mapValue(scoped, "labels_exclude_any")
+		assert.True(t, (inc == nil) != (exc == nil), "the scope is flipped, never doubled or lost")
+
+		st, err := g.loadState()
+		require.NoError(t, err)
+		auto := policy(d, "automated")
+		_, kept := st.Detached["fleets/a.yml"]["automated"]
+		assert.NotEqual(t, kept, mapValue(auto, "run_script") != nil, "the automation is either on the policy or kept")
+		assert.Equal(t, mapValue(auto, "run_script") != nil, mapValue(auto, "install_software") != nil)
+		assert.NotContains(t, mapValue(policy(d, "plain"), "query").Value, sqlMarkerText+sqlMarkerText, "one marker at most")
+
+		own := 0
+		for _, it := range listItems([]*fleetDoc{d}, "policies") {
+			if strings.HasPrefix(it.name(), poolPolicy) {
+				own++
+			}
+		}
+		assert.LessOrEqual(t, own, 3, "policy pool")
+		assert.LessOrEqual(t, ownFiles("lib/*/scripts/*"), 2, "script pool")
+		assert.LessOrEqual(t, ownFiles("lib/*/apple/*"), 1, "profile pool")
+		assert.Positive(t, edits["policy_sql"])
+	}
+
+	b, err := os.ReadFile(filepath.Join(repo, "labels/driver.yml"))
+	require.NoError(t, err)
+	var ls []gitopsLabel
+	require.NoError(t, yaml.Unmarshal(b, &ls))
+	dyn := 0
+	for _, l := range ls {
+		if l.LabelMembershipType == "dynamic" {
+			dyn++
+			assert.Contains(t, l.Query, "SELECT 1 FROM system_info")
+			assert.Empty(t, l.Hosts)
+		}
+	}
+	assert.Equal(t, 2, dyn, "dynamic label pool")
+	assert.Equal(t, 2, ownFiles("lib/*/scripts/*"))
+
+	// Turning the pools off deletes what they made.
+	g.mut = gitopsMutations{}
+	_, err = g.edit("2026-12-07T23:00:00Z", hosts)
+	require.NoError(t, err)
+	assert.Zero(t, ownFiles("lib/*/scripts/*"))
+	assert.Zero(t, ownFiles("lib/*/apple/*"))
+	d, err := loadFleetDoc(filepath.Join(repo, "fleets/a.yml"))
+	require.NoError(t, err)
+	for _, it := range listItems([]*fleetDoc{d}, "policies") {
+		assert.False(t, strings.HasPrefix(it.name(), poolPolicy), it.name())
+	}
+}

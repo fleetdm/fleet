@@ -49,13 +49,16 @@ type gitopsApply struct {
 	labelsPrefix string
 	labelHosts   int
 	labelChange  int
+	dynPrefix    string
+	mut          gitopsMutations
 }
 
 type gitopsLabel struct {
 	Name                string   `yaml:"name"`
 	Description         string   `yaml:"description"`
 	LabelMembershipType string   `yaml:"label_membership_type"`
-	Hosts               []string `yaml:"hosts"`
+	Query               string   `yaml:"query,omitempty"`
+	Hosts               []string `yaml:"hosts,omitempty"`
 }
 
 func newGitopsApply(p *params) (verb, error) {
@@ -95,6 +98,14 @@ func newGitopsApply(p *params) (verb, error) {
 	v.labelsPrefix = str("labels_prefix", "driver-gitops-label-")
 	v.labelHosts = num("label_hosts", 200)
 	v.labelChange = num("label_change", 2)
+	v.dynPrefix = str("dynamic_labels_prefix", "driver-gitops-dyn-")
+	v.mut = gitopsMutations{
+		policySQL: num("policy_sql", 0), policyScope: num("policy_scope", 0), policyAutomation: num("policy_automation", 0),
+		reportEdit: num("report_edit", 0), reportScope: num("report_scope", 0), softwareScope: num("software_scope", 0),
+		policyPool: num("policy_pool", 0), reportPool: num("report_pool", 0), scriptPool: num("script_pool", 0),
+		profilePool: num("profile_pool", 0), poolChurn: num("pool_churn", 1),
+		dynLabels: num("dynamic_labels", 0), dynChurn: num("dynamic_label_churn", 1),
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -106,8 +117,16 @@ func newGitopsApply(p *params) (verb, error) {
 		return nil, fmt.Errorf("with.agent_option_values %q: want two different values, e.g. 3,4", vals)
 	}
 	v.aoValues = [2]string{strings.TrimSpace(a), strings.TrimSpace(b)}
-	if v.scripts < 0 || v.profiles < 0 || v.agentOptions < 0 || v.labels < 0 || v.labelHosts < 1 || v.labelChange < 1 {
-		return nil, errors.New("with: edit counts must be >= 0, label_hosts and label_change >= 1")
+	mc := v.mut
+	for _, n := range []int{v.scripts, v.profiles, v.agentOptions, v.labels, mc.policySQL, mc.policyScope, mc.policyAutomation,
+		mc.reportEdit, mc.reportScope, mc.softwareScope, mc.policyPool, mc.reportPool, mc.scriptPool, mc.profilePool,
+		mc.poolChurn, mc.dynLabels, mc.dynChurn} {
+		if n < 0 {
+			return nil, errors.New("with: edit counts and pool sizes must be >= 0")
+		}
+	}
+	if v.labelHosts < 1 || v.labelChange < 1 {
+		return nil, errors.New("with: label_hosts and label_change must be >= 1")
 	}
 	return v, nil
 }
@@ -259,26 +278,31 @@ func (v *gitopsApply) edit(stamp string, hosts *hostCache) (map[string]int, erro
 	}
 
 	if v.labels > 0 && hosts != nil {
-		n, err := v.editLabels(hosts)
+		n, dyn, err := v.editLabels(stamp, hosts)
 		if err != nil {
 			return edits, err
 		}
 		edits["labels"] = n
+		if dyn != 0 {
+			edits["dynamic_labels"] = dyn
+		}
 	}
-	return edits, nil
+	return edits, v.mutate(stamp, edits)
 }
 
 // editLabels keeps labels_file at `labels` manual labels of about label_hosts hosts each, and swaps label_change
-// hosts out and in on each of them, so every one is edited.
-func (v *gitopsApply) editLabels(hosts *hostCache) (int, error) {
+// hosts out and in on each of them, so every one is edited. It also keeps `dynamic_labels` dynamic labels there,
+// creating dynamic_label_churn new ones each run and deleting the oldest past the pool: Fleet runs a new label's
+// query on every host and deletes a removed label's membership rows.
+func (v *gitopsApply) editLabels(stamp string, hosts *hostCache) (int, int, error) {
 	path := filepath.Join(v.repo, v.labelsFile)
 	var cur []gitopsLabel
 	if b, err := os.ReadFile(path); err == nil {
 		if err := yaml.Unmarshal(b, &cur); err != nil {
-			return 0, fmt.Errorf("%s: %w", v.labelsFile, err)
+			return 0, 0, fmt.Errorf("%s: %w", v.labelsFile, err)
 		}
 	} else if !errors.Is(err, fs.ErrNotExist) {
-		return 0, err
+		return 0, 0, err
 	}
 	byName := make(map[string]gitopsLabel, len(cur))
 	for _, l := range cur {
@@ -323,14 +347,43 @@ func (v *gitopsApply) editLabels(hosts *hostCache) (int, error) {
 		}
 		labels = append(labels, l)
 	}
+	manual := len(labels)
+
+	var dyn []gitopsLabel
+	for _, l := range cur {
+		if strings.HasPrefix(l.Name, v.dynPrefix) {
+			dyn = append(dyn, l)
+		}
+	}
+	slices.SortFunc(dyn, func(a, b gitopsLabel) int { return strings.Compare(a.Name, b.Name) })
+	add := 0
+	if v.mut.dynLabels > 0 {
+		add = v.mut.dynChurn
+	}
+	changes := 0
+	for len(dyn) > 0 && len(dyn)+add > v.mut.dynLabels {
+		dyn = dyn[1:]
+		changes++
+	}
+	for i := range add {
+		dyn = append(dyn, gitopsLabel{
+			Name:                fmt.Sprintf("%s%s-%d", v.dynPrefix, compactStamp(stamp), i+1),
+			Description:         "Dynamic label the load-test activity driver creates and later deletes.",
+			LabelMembershipType: "dynamic",
+			Query:               fmt.Sprintf("SELECT 1 FROM system_info WHERE uuid LIKE '%%%x';", randIntN(16)),
+		})
+		changes++
+	}
+	labels = append(labels, dyn...)
+
 	b, err := yaml.Marshal(labels)
 	if err != nil {
-		return 0, err
+		return 0, 0, err
 	}
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil { //nolint:gosec // a repo folder
-		return 0, err
+		return 0, 0, err
 	}
-	return len(labels), os.WriteFile(path, b, 0o644) //nolint:gosec // repo content, no secrets
+	return manual, changes, os.WriteFile(path, b, 0o644) //nolint:gosec // repo content, no secrets
 }
 
 // pick returns n random files matching glob under the repo; with perDir, at most one per directory.

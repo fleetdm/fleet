@@ -20,6 +20,18 @@ with:
   labels: 60                          # GitOps-route manual labels in labels/driver.yml, all edited every run
   label_hosts: 200
   label_change: 2
+  # The wider diff (gitops_mutate.go): each is a toggle a later pick undoes, or a pool a later run deletes from.
+  policy_sql: 3                       # new leading SQL comment: Fleet clears the policy's results
+  policy_scope: 2                     # labels_include_any <-> labels_exclude_any, on policies without automations
+  policy_automation: 2                # detach an install or script automation, or attach it again
+  report_edit: 3                      # query comment, interval +-1 s or discard_data
+  report_scope: 2                     # scope a report to one driver label, or unscope it
+  software_scope: 2                   # a package or Fleet-maintained app excludes one driver label, or stops
+  policy_pool: 20                     # the driver's own policies, one added and the oldest deleted per run
+  report_pool: 10
+  script_pool: 6                      # files in lib/*/scripts: every fleet that lists the folder gets them
+  profile_pool: 3                     # macOS profiles in lib/*/apple, delivered and later removed
+  dynamic_labels: 4                   # dynamic labels in labels/driver.yml, one created and the oldest deleted per run
 rate: {start: 6/day, profile: activity.applied_spec_team, share: 0.077}
 curve: business_hours
 check:
