@@ -30,18 +30,18 @@ That's the job here: confirm the telemetry is in place before anyone acts on wha
 
 The top of the dashboard rolls every source into five areas: hardware and health, software, network, security, and Fleet's agent. Each shows the share of fresh readings across its sources and the computers that should report them.
 
-<!-- Numbers and screenshots come from the Nov 19, 2026 snapshot of Fleet's Workstations fleet. If you reshoot, re-pull the numbers in the same session. -->
-![Coverage by area on Fleet's work computers](../website/assets/images/articles/12-days-of-dex-analytics-coverage-by-area-1288x314@2x.png)
+<!-- Numbers and screenshots come from the Dec 7, 2026 snapshot of Fleet's Workstations fleet. If you reshoot, re-pull the numbers in the same session. -->
+![Coverage by area on Fleet's work computers](../website/assets/images/articles/12-days-of-dex-analytics-coverage-by-area-1354x382@2x.png)
 
-On Fleet's own work computers, every area was at 99% or better.
+On Fleet's own work computers, every area was at 97% or better.
 
 ## Fresh or stale, computer by computer
 
 A source is fresh on a computer when it reported recently. Fleet's own data, such as check-ins, host details, software inventory, and policies, exists on every computer. Each DEX report counts only for the platforms it runs on, and only once it's added to Fleet. A computer that's been offline counts only against check-in, since nothing else can be fresh while it's away.
 
-![Computers with every data source fresh, over time](../website/assets/images/articles/12-days-of-dex-analytics-every-source-fresh-736x494@2x.png)
+![Computers with every data source fresh, over time](../website/assets/images/articles/12-days-of-dex-analytics-every-source-fresh-746x504@2x.png)
 
-For our work computers, 75 of 79 had every source fresh. The data sources table lists the rest, so you can see which report is missing on which computer.
+For our work computers, 76 of 82 had every source fresh. The data sources table lists the rest, so you can see which report is missing on which computer.
 
 ## When a report hits its limit
 
@@ -51,9 +51,9 @@ Before Fleet 4.93.0, a report keeps at most 1,000 rows. On a large fleet, that q
 
 While it's checking data, the dashboard shows the security posture that data describes. Disk encryption comes from Fleet: FileVault, BitLocker, or LUKS. The rest comes from a DEX report on macOS and from the Windows Security Center, Secure Boot, and TPM reports on Windows.
 
-![Security posture for macOS, Windows, and Linux](../website/assets/images/articles/12-days-of-dex-analytics-security-posture-1288x451@2x.png)
+![Security posture for macOS, Windows, and Linux](../website/assets/images/articles/12-days-of-dex-analytics-security-posture-1354x519@2x.png)
 
-On our work computers, disk encryption was on for all 77 that reported it.
+On our work computers, disk encryption was on for 79 of the 80 that reported it.
 
 ## Agents and restarts
 
