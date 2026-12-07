@@ -343,7 +343,7 @@ func TestRunnerFullSetup(t *testing.T) {
 	// The end user signed in with the IdP. A local account with the same name exists, so another name is used.
 	h.sys.accounts["jane.doe"] = true
 	h.config(&fleet.OrbitWindowsZeroTouch{
-		Status:  fleet.WindowsZeroTouchReleased,
+		Status:  fleet.WindowsZeroTouchSettingUp,
 		EndUser: &fleet.OrbitWindowsZeroTouchEndUser{IdPUsername: "Jane.Doe@acme.example", FullName: "Jane Doe"},
 	})
 	h.step()
@@ -502,7 +502,7 @@ func TestRunnerRequiredInstallFailed(t *testing.T) {
 	h := newHarness(t)
 	h.toSignIn()
 	h.config(&fleet.OrbitWindowsZeroTouch{
-		Status:  fleet.WindowsZeroTouchReleased,
+		Status:  fleet.WindowsZeroTouchSettingUp,
 		EndUser: &fleet.OrbitWindowsZeroTouchEndUser{IdPUsername: "bob@acme.example"},
 	})
 	h.step()
@@ -672,7 +672,7 @@ func TestRunnerSetupStepsNotVisibleYet(t *testing.T) {
 	h := newHarness(t)
 	h.toSignIn()
 	h.config(&fleet.OrbitWindowsZeroTouch{
-		Status:  fleet.WindowsZeroTouchReleased,
+		Status:  fleet.WindowsZeroTouchSettingUp,
 		EndUser: &fleet.OrbitWindowsZeroTouchEndUser{IdPUsername: "jane@acme.example"},
 	})
 	h.step()
@@ -686,7 +686,7 @@ func TestRunnerSetupStepsNotVisibleYet(t *testing.T) {
 	// Also after a restart: the new run doesn't take the empty status as finished.
 	h.runner = h.newRunner()
 	h.config(&fleet.OrbitWindowsZeroTouch{
-		Status:  fleet.WindowsZeroTouchReleased,
+		Status:  fleet.WindowsZeroTouchSettingUp,
 		EndUser: &fleet.OrbitWindowsZeroTouchEndUser{IdPUsername: "jane@acme.example"},
 	})
 	h.step()
@@ -704,7 +704,7 @@ func TestRunnerSetupExperienceDisabled(t *testing.T) {
 	h.runner.disableSetupExperience = true
 	h.toSignIn()
 	h.config(&fleet.OrbitWindowsZeroTouch{
-		Status:  fleet.WindowsZeroTouchReleased,
+		Status:  fleet.WindowsZeroTouchSettingUp,
 		EndUser: &fleet.OrbitWindowsZeroTouchEndUser{IdPUsername: "jane@acme.example"},
 	})
 	h.step()
@@ -720,7 +720,7 @@ func TestRunnerWaitsForDeviceProfiles(t *testing.T) {
 	h := newHarness(t)
 	h.toSignIn()
 	h.config(&fleet.OrbitWindowsZeroTouch{
-		Status:  fleet.WindowsZeroTouchReleased,
+		Status:  fleet.WindowsZeroTouchSettingUp,
 		EndUser: &fleet.OrbitWindowsZeroTouchEndUser{IdPUsername: "jane@acme.example"},
 	})
 	h.step()
@@ -741,8 +741,8 @@ func TestRunnerWaitsForDeviceProfiles(t *testing.T) {
 }
 
 func TestRunnerBreakOut(t *testing.T) {
-	released := &fleet.OrbitWindowsZeroTouch{
-		Status:  fleet.WindowsZeroTouchReleased,
+	settingUp := &fleet.OrbitWindowsZeroTouch{
+		Status:  fleet.WindowsZeroTouchSettingUp,
 		EndUser: &fleet.OrbitWindowsZeroTouchEndUser{IdPUsername: "jane@acme.example"},
 	}
 	software := func(requireAll bool, status fleet.SetupExperienceStatusResultStatus) *fleet.SetupExperienceStatusPayload {
@@ -762,9 +762,9 @@ func TestRunnerBreakOut(t *testing.T) {
 			config: &fleet.OrbitWindowsZeroTouch{Status: fleet.WindowsZeroTouchAwaitingSignIn, SignInURL: "https://fleet.example.com/mdm/sso"},
 			phase:  PhaseSignIn,
 		},
-		{name: "during setup", config: released, status: software(false, fleet.SetupExperienceStatusRunning), phase: PhaseSetup},
-		{name: "after a failed install", config: released, status: software(true, fleet.SetupExperienceStatusFailure), phase: PhaseSetupFailed},
-		{name: "at the password step", config: released, status: software(false, fleet.SetupExperienceStatusSuccess), phase: PhaseReady},
+		{name: "during setup", config: settingUp, status: software(false, fleet.SetupExperienceStatusRunning), phase: PhaseSetup},
+		{name: "after a failed install", config: settingUp, status: software(true, fleet.SetupExperienceStatusFailure), phase: PhaseSetupFailed},
+		{name: "at the password step", config: settingUp, status: software(false, fleet.SetupExperienceStatusSuccess), phase: PhaseReady},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			h := newHarness(t)
@@ -952,8 +952,8 @@ func TestRunnerSetupAccount(t *testing.T) {
 }
 
 func TestRunnerRestartResumes(t *testing.T) {
-	released := &fleet.OrbitWindowsZeroTouch{
-		Status:  fleet.WindowsZeroTouchReleased,
+	settingUp := &fleet.OrbitWindowsZeroTouch{
+		Status:  fleet.WindowsZeroTouchSettingUp,
 		EndUser: &fleet.OrbitWindowsZeroTouchEndUser{IdPUsername: "jane@acme.example", FullName: "Jane Doe"},
 	}
 	software := func(requireAll bool, status fleet.SetupExperienceStatusResultStatus) *fleet.SetupExperienceStatusPayload {
@@ -969,9 +969,9 @@ func TestRunnerRestartResumes(t *testing.T) {
 		phase  Phase
 	}{
 		{name: "sign-in", config: &fleet.OrbitWindowsZeroTouch{Status: fleet.WindowsZeroTouchAwaitingSignIn}, phase: PhaseSignIn},
-		{name: "setup", config: released, status: software(false, fleet.SetupExperienceStatusRunning), phase: PhaseSetup},
-		{name: "failed install", config: released, status: software(true, fleet.SetupExperienceStatusFailure), phase: PhaseSetupFailed},
-		{name: "password step", config: released, status: software(false, fleet.SetupExperienceStatusSuccess), phase: PhaseReady},
+		{name: "setup", config: settingUp, status: software(false, fleet.SetupExperienceStatusRunning), phase: PhaseSetup},
+		{name: "failed install", config: settingUp, status: software(true, fleet.SetupExperienceStatusFailure), phase: PhaseSetupFailed},
+		{name: "password step", config: settingUp, status: software(false, fleet.SetupExperienceStatusSuccess), phase: PhaseReady},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			h := newHarness(t)
@@ -1103,7 +1103,7 @@ func TestRunnerBreakOutAfterEndUserSignedIn(t *testing.T) {
 	h := newHarness(t)
 	h.toSignIn()
 	h.config(&fleet.OrbitWindowsZeroTouch{
-		Status:  fleet.WindowsZeroTouchReleased,
+		Status:  fleet.WindowsZeroTouchSettingUp,
 		EndUser: &fleet.OrbitWindowsZeroTouchEndUser{IdPUsername: "jane@acme.example"},
 	})
 	h.client.status = &fleet.SetupExperienceStatusPayload{
@@ -1147,7 +1147,7 @@ func TestRunnerEndEarlyRestartsFleetd(t *testing.T) {
 			h.config(&fleet.OrbitWindowsZeroTouch{Status: fleet.WindowsZeroTouchAwaitingSignIn})
 			if tc.setupStarted {
 				h.config(&fleet.OrbitWindowsZeroTouch{
-					Status:  fleet.WindowsZeroTouchReleased,
+					Status:  fleet.WindowsZeroTouchSettingUp,
 					EndUser: &fleet.OrbitWindowsZeroTouchEndUser{IdPUsername: "jane@acme.example"},
 				})
 				h.client.status = &fleet.SetupExperienceStatusPayload{

@@ -4,7 +4,7 @@
 // fleetd installed for zero-touch enrolls during Windows setup, and Fleet holds the host. At the sign-in screen a
 // credential provider shows only Fleet's tile with its password fields hidden, and a web view, run by a hidden
 // low-privilege account on the sign-in desktop, shows Fleet's end user authentication page. Once the end user signs in with
-// the IdP there, Fleet releases the host: fleetd starts the setup experience and shows its progress in the view. When it's
+// the IdP there, Fleet ends the host's hold: fleetd starts the setup experience and shows its progress in the view. When it's
 // done, the credential provider asks the end user to choose a password, creates their local account and signs them in.
 // fleetd then removes the sign-in screen components. From the sign-in screen on, it moves the Windows MDM enrollment to the
 // SYSTEM account, so deleting a user profile can't unenroll the device.
@@ -37,7 +37,7 @@ const (
 	PhasePreparing Phase = "preparing"
 	// PhaseSignIn: the sign-in screen shows Fleet's sign-in page until the end user signs in with the IdP.
 	PhaseSignIn Phase = "sign_in"
-	// PhaseSetup: Fleet released the host; the setup experience runs and the sign-in screen shows its progress.
+	// PhaseSetup: Fleet ended the host's hold; the setup experience runs and the sign-in screen shows its progress.
 	PhaseSetup Phase = "setup"
 	// PhaseSetupFailed: a required setup step failed. The password fields stay hidden. IT gets in with Ctrl+Shift+X.
 	PhaseSetupFailed Phase = "setup_failed"
@@ -96,7 +96,7 @@ type State struct {
 	// Username and FullName are the end user's local account, from the IdP account Fleet linked at the sign-in.
 	Username string `json:"username,omitempty"`
 	FullName string `json:"full_name,omitempty"`
-	// SetupStarted is set once fleetd started the setup experience after the release. SetupStartedAt and SetupEnabled are
+	// SetupStarted is set once fleetd started the setup experience after the sign-in. SetupStartedAt and SetupEnabled are
 	// when, and whether Fleet queued steps for it: an empty status right after the start doesn't mean setup finished, also
 	// after a restart.
 	SetupStarted   bool      `json:"setup_started,omitempty"`
@@ -506,9 +506,9 @@ func (r *Runner) signIn(cfg *fleet.OrbitWindowsZeroTouch) error {
 			return err
 		}
 		return r.keepBroker()
-	case cfg.Status == fleet.WindowsZeroTouchReleased || cfg.Status == fleet.WindowsZeroTouchCompleted:
+	case cfg.Status == fleet.WindowsZeroTouchSettingUp || cfg.Status == fleet.WindowsZeroTouchCompleted:
 		if cfg.EndUser == nil || cfg.EndUser.IdPUsername == "" {
-			return errors.New("released without an end user")
+			return errors.New("setting up without an end user")
 		}
 		username, err := r.chooseUsername(cfg.EndUser.IdPUsername)
 		if err != nil {
