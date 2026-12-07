@@ -102,6 +102,7 @@ const (
 	// CronGoogleConditionalAccessAndroidRetry retries registering the Android hosts the
 	// google_conditional_access cron stopped trying. Premium only; runs every 1h.
 	CronGoogleConditionalAccessAndroidRetry CronScheduleName = "google_conditional_access_android_retry"
+	CronCryptoHealth                        CronScheduleName = "crypto_health"
 )
 
 type CronSchedulesService interface {

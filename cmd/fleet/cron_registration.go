@@ -82,6 +82,7 @@ func startCronSchedules(ctx context.Context, deps cronSchedulesDeps) {
 	registerMDMCrons(ctx, deps)
 	registerPremiumCrons(ctx, deps)
 	registerMiscCrons(ctx, deps)
+	registerCryptoHealthCrons(ctx, deps)
 
 	deps.logger.InfoContext(ctx, fmt.Sprintf("started cron schedules: %s", strings.Join(deps.cronSchedules.ScheduleNames(), ", ")))
 }
@@ -467,6 +468,17 @@ func registerMiscCrons(ctx context.Context, deps cronSchedulesDeps) {
 	// Start the service that marks activities as completed.
 	deps.register("failed to register batch activity completion checker schedule", func() (fleet.CronSchedule, error) {
 		return newBatchActivityCompletionCheckerSchedule(ctx, deps.instanceID, deps.ds, deps.logger)
+	})
+}
+
+// registerCryptoHealthCrons registers the CryptoHealth certificate scanning
+// schedule when the feature is enabled.
+func registerCryptoHealthCrons(ctx context.Context, deps cronSchedulesDeps) {
+	if !deps.config.CryptoHealth.Enabled {
+		return
+	}
+	deps.register("failed to register crypto_health schedule", func() (fleet.CronSchedule, error) {
+		return newCryptoHealthSchedule(ctx, deps.instanceID, deps.ds, deps.logger, deps.config.CryptoHealth.Interval)
 	})
 }
 

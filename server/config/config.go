@@ -980,10 +980,10 @@ type PackagingConfig struct {
 	S3 S3Config `yaml:"s3"`
 }
 
-// CryptoHealthConfig defines configs related to the CryptoHealth sidecar process.
+// CryptoHealthConfig defines configs related to CryptoHealth certificate scanning.
 type CryptoHealthConfig struct {
-	Enabled bool `yaml:"enabled"`
-	Port    int  `yaml:"port"`
+	Enabled  bool          `yaml:"enabled"`
+	Interval time.Duration `yaml:"interval"`
 }
 
 // FleetConfig stores the application configuration. Each subcategory is
@@ -2370,9 +2370,9 @@ func (man Manager) addConfigs() {
 	man.addConfigDuration("websocket.osquery_config_poll_interval", 10*time.Minute,
 		"Fallback osquery config poll interval of connected agents, when websocket.osquery_config_enabled is set")
 
-	// CryptoHealth sidecar
-	man.addConfigBool("cryptohealth.enabled", false, "Enable the CryptoHealth child process")
-	man.addConfigInt("cryptohealth.port", 8641, "Port for the CryptoHealth HTTP server")
+	// CryptoHealth certificate scanning
+	man.addConfigBool("cryptohealth.enabled", false, "Enable CryptoHealth certificate scanning")
+	man.addConfigDuration("cryptohealth.interval", 1*time.Hour, "How often to run CryptoHealth certificate scanning")
 
 	for _, e := range removednames.Filter(removednames.KindConfigKey, 0) {
 		man.addConfigString(e.Old, "", "Removed in Fleet 5") // need to register it to see the --flag format come through and show the Fleet 5 message.
@@ -2794,8 +2794,8 @@ func (man Manager) LoadConfig() (FleetConfig, error) {
 			OsqueryConfigPollInterval: man.getConfigDuration("websocket.osquery_config_poll_interval"),
 		},
 		CryptoHealth: CryptoHealthConfig{
-			Enabled: man.getConfigBool("cryptohealth.enabled"),
-			Port:    man.getConfigInt("cryptohealth.port"),
+			Enabled:  man.getConfigBool("cryptohealth.enabled"),
+			Interval: man.getConfigDuration("cryptohealth.interval"),
 		},
 	}
 

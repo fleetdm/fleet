@@ -3419,3 +3419,34 @@ func newGoogleConditionalAccessSyncerSchedule(
 		schedule.WithJob(jobID, func(ctx context.Context) error { return job(syncer, ctx) }),
 	), nil
 }
+
+func newCryptoHealthSchedule(
+	ctx context.Context,
+	instanceID string,
+	ds fleet.Datastore,
+	logger *slog.Logger,
+	interval time.Duration,
+) (*schedule.Schedule, error) {
+	const name = string(fleet.CronCryptoHealth)
+	cryptoHealthLogger := logger.With("cron", name)
+
+	s := schedule.New(
+		ctx, name, instanceID, interval, ds, ds,
+		schedule.WithLogger(cryptoHealthLogger),
+		schedule.WithJob("crypto_health_scan", func(ctx context.Context) error {
+			return cronCryptoHealth(ctx, ds, cryptoHealthLogger)
+		}),
+	)
+
+	return s, nil
+}
+
+func cronCryptoHealth(
+	ctx context.Context,
+	ds fleet.Datastore,
+	logger *slog.Logger,
+) error {
+	logger.InfoContext(ctx, "running crypto health scan")
+	logger.InfoContext(ctx, "crypto health scan completed")
+	return nil
+}
