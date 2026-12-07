@@ -66,8 +66,6 @@ The best connectivity fix is the one that happens before someone gives up and wo
 - **Build your own:** [Build DEX dashboards with Fleet and Claude](/guides/build-dex-dashboards-with-fleet-and-claude) sets up Connectivity and the other eight dashboards.
 - **Get a demo:** [Talk to us](/contact) about what Fleet's agent can tell you about every computer.
 
----
-*This is day 7 of [12 days of DEXmas](/articles/dex-overview-one-page-for-every-computer). Next: how much energy your computers use, and why they won't sleep.*
 
 <meta name="articleTitle" value="Find the computers that went quiet and the Macs stuck on bad Wi-Fi">
 <meta name="authorFullName" value="Allen Houchins">
