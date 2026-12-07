@@ -25,7 +25,6 @@ func (s *integrationMDMTestSuite) TestWindowsZeroTouchHold() {
 	t := s.T()
 	ctx := t.Context()
 	const deviceLocURI = "./Device/Vendor/MSFT/Policy/Config/Experience/AllowCortana"
-	zeroTouchHostAdded := fleet.ActivityTypeZeroTouchHostAdded{}.ActivityName()
 
 	// The provisioning folder carries the enroll secret of a fleet that requires end user authentication.
 	newFleet := func(name string, endUserAuth bool) (*fleet.Team, string) {
@@ -166,7 +165,6 @@ func (s *integrationMDMTestSuite) TestWindowsZeroTouchHold() {
 		host, err := s.ds.LoadHostByOrbitNodeKey(ctx, nodeKey)
 		require.NoError(t, err)
 		require.Empty(t, hostStatus(host.ID))
-		require.Zero(t, s.countHostActivitiesOfType(host.ID, zeroTouchHostAdded))
 	})
 
 	t.Run("a held host gets nothing until its end user signs in", func(t *testing.T) {
@@ -176,14 +174,11 @@ func (s *integrationMDMTestSuite) TestWindowsZeroTouchHold() {
 		host, nodeKey := enrollHeld(req)
 		require.Equal(t, euaFleet.ID, *host.TeamID, "a fleet that requires end user authentication doesn't refuse the host")
 		require.Equal(t, fleet.WindowsZeroTouchAwaitingSignIn, hostStatus(host.ID))
-		s.lastActivityOfTypeMatches(zeroTouchHostAdded,
-			fmt.Sprintf(`{"host_id": %d, "host_serial": %q, "host_display_name": %q}`, host.ID, req.HardwareSerial, host.DisplayName()), 0)
 		token := signInToken(nodeKey)
 
 		// fleetd enrolls again during setup, for example after a restart.
 		nodeKey = orbitEnroll(req, http.StatusOK)
 		require.Equal(t, token, signInToken(nodeKey))
-		require.Equal(t, 1, s.countHostActivitiesOfType(host.ID, zeroTouchHostAdded))
 
 		d := mdmtest.NewTestMDMClientWindowsProgramatic(s.server.URL, nodeKey)
 		require.NoError(t, d.Enroll())
@@ -229,13 +224,13 @@ func (s *integrationMDMTestSuite) TestWindowsZeroTouchHold() {
 		}))
 		acct, err = s.ds.GetMDMIdPAccountByEmail(ctx, "zero.touch@example.com")
 		require.NoError(t, err)
-		released, _, err := s.ds.ReleaseWindowsZeroTouchHost(ctx, host.ID, token, acct.UUID)
+		signedIn, _, err := s.ds.SignInWindowsZeroTouchHost(ctx, host.ID, token, acct.UUID)
 		require.NoError(t, err)
-		require.True(t, released)
+		require.True(t, signedIn)
 
 		cfg := orbitConfig(nodeKey)
 		require.NotNil(t, cfg.WindowsZeroTouch)
-		require.Equal(t, fleet.WindowsZeroTouchReleased, cfg.WindowsZeroTouch.Status)
+		require.Equal(t, fleet.WindowsZeroTouchSettingUp, cfg.WindowsZeroTouch.Status)
 		require.Empty(t, cfg.WindowsZeroTouch.SignInURL)
 		require.Equal(t, &fleet.OrbitWindowsZeroTouchEndUser{IdPUsername: "zero.touch", FullName: "Zero Touch"}, cfg.WindowsZeroTouch.EndUser)
 		require.Equal(t, []string{scriptExecID}, cfg.Notifications.PendingScriptExecutionIDs)
@@ -260,7 +255,7 @@ func (s *integrationMDMTestSuite) TestWindowsZeroTouchHold() {
 		for _, status := range []fleet.WindowsZeroTouchStatus{"", fleet.WindowsZeroTouchCanceled} {
 			reportResult(status, http.StatusBadRequest)
 		}
-		require.Equal(t, fleet.WindowsZeroTouchReleased, hostStatus(host.ID))
+		require.Equal(t, fleet.WindowsZeroTouchSettingUp, hostStatus(host.ID))
 		reportResult(fleet.WindowsZeroTouchCompleted, http.StatusNoContent)
 		require.Equal(t, fleet.WindowsZeroTouchCompleted, hostStatus(host.ID))
 		// Setup that ended doesn't fail afterward.
@@ -273,7 +268,6 @@ func (s *integrationMDMTestSuite) TestWindowsZeroTouchHold() {
 		reportedOsquery(host.ID)
 		nodeKey = orbitEnroll(req, http.StatusOK)
 		require.Equal(t, fleet.WindowsZeroTouchCompleted, orbitConfig(nodeKey).WindowsZeroTouch.Status)
-		require.Equal(t, 1, s.countHostActivitiesOfType(host.ID, zeroTouchHostAdded))
 	})
 
 	t.Run("a managed host isn't held", func(t *testing.T) {
@@ -291,7 +285,6 @@ func (s *integrationMDMTestSuite) TestWindowsZeroTouchHold() {
 			require.Nil(t, orbitConfig(nodeKey).WindowsZeroTouch, secret)
 			require.Empty(t, hostStatus(host.ID), secret)
 		}
-		require.Zero(t, s.countHostActivitiesOfType(host.ID, zeroTouchHostAdded))
 	})
 
 	t.Run("a held host can be locked", func(t *testing.T) {
@@ -338,7 +331,7 @@ func (s *integrationMDMTestSuite) TestWindowsZeroTouchHold() {
 		require.NotEqual(t, requiresSignInScript, noSignInScript)
 	})
 
-	t.Run("the IdP sign-in releases the host", func(t *testing.T) {
+	t.Run("the IdP sign-in ends the hold", func(t *testing.T) {
 		if _, ok := os.LookupEnv("SAML_IDP_TEST"); !ok {
 			t.Skip("SSO tests are disabled")
 		}
@@ -368,7 +361,7 @@ func (s *integrationMDMTestSuite) TestWindowsZeroTouchHold() {
 			fmt.Sprintf(`{"host_uuid": %q, "idp_email": "sso_user@example.com"}`, host.UUID), 0)
 		cfg := orbitConfig(nodeKey).WindowsZeroTouch
 		require.NotNil(t, cfg)
-		require.Equal(t, fleet.WindowsZeroTouchReleased, cfg.Status)
+		require.Equal(t, fleet.WindowsZeroTouchSettingUp, cfg.Status)
 		require.NotNil(t, cfg.EndUser)
 		require.Equal(t, "sso_user", cfg.EndUser.IdPUsername)
 

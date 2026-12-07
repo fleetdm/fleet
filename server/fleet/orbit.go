@@ -228,12 +228,21 @@ type DatastoreEnrollOrbitConfig struct {
 	AgentEnrolledBefore *bool
 
 	// WindowsZeroTouchHold holds the host for Windows zero-touch setup, in the enrollment transaction.
-	WindowsZeroTouchHold bool
-	// WindowsZeroTouchAfterReset is set when the host came back from a Windows reset, which forgot its end user.
-	WindowsZeroTouchAfterReset bool
-	// WindowsZeroTouchHoldStarted, when non-nil, is set to true if the enrollment started a new hold rather than keeping one.
-	WindowsZeroTouchHoldStarted *bool
+	WindowsZeroTouchHold WindowsZeroTouchEnrollHold
 }
+
+// WindowsZeroTouchEnrollHold is how an orbit enrollment holds the host for Windows zero-touch setup.
+type WindowsZeroTouchEnrollHold string
+
+const (
+	// WindowsZeroTouchEnrollHoldNone doesn't hold the host.
+	WindowsZeroTouchEnrollHoldNone WindowsZeroTouchEnrollHold = ""
+	// WindowsZeroTouchEnrollHoldNew holds a new host, or a host whose last setup ended. A host that's setting up keeps setting up.
+	WindowsZeroTouchEnrollHoldNew WindowsZeroTouchEnrollHold = "new"
+	// WindowsZeroTouchEnrollHoldAfterReset also holds a host that's setting up again. Used when the host acknowledged a Reset from Fleet, which
+	// forgets its end user, and hasn't enrolled in Windows MDM again yet.
+	WindowsZeroTouchEnrollHoldAfterReset WindowsZeroTouchEnrollHold = "after_reset"
+)
 
 // DatastoreEnrollOrbitOption is a functional option for configuring datastore Orbit enrollment
 type DatastoreEnrollOrbitOption func(*DatastoreEnrollOrbitConfig)
@@ -254,13 +263,10 @@ func WithEnrollOrbitAgentEnrolledBefore(enrolled *bool) DatastoreEnrollOrbitOpti
 	}
 }
 
-// WithEnrollOrbitWindowsZeroTouchHold holds the host for Windows zero-touch setup and sets *started to true if the enrollment started
-// a new hold.
-func WithEnrollOrbitWindowsZeroTouchHold(afterReset bool, started *bool) DatastoreEnrollOrbitOption {
+// WithEnrollOrbitWindowsZeroTouchHold holds the host for Windows zero-touch setup.
+func WithEnrollOrbitWindowsZeroTouchHold(hold WindowsZeroTouchEnrollHold) DatastoreEnrollOrbitOption {
 	return func(c *DatastoreEnrollOrbitConfig) {
-		c.WindowsZeroTouchHold = true
-		c.WindowsZeroTouchAfterReset = afterReset
-		c.WindowsZeroTouchHoldStarted = started
+		c.WindowsZeroTouchHold = hold
 	}
 }
 

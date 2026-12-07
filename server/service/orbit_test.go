@@ -2302,7 +2302,7 @@ func TestSetOrbitWindowsMDMEnrollmentAccount(t *testing.T) {
 				if tc.zeroTouchErr != nil {
 					return nil, tc.zeroTouchErr
 				}
-				return &fleet.WindowsZeroTouchHost{HostID: hostID, Status: fleet.WindowsZeroTouchReleased}, nil
+				return &fleet.WindowsZeroTouchHost{HostID: hostID, Status: fleet.WindowsZeroTouchSettingUp}, nil
 			}
 			svc, ctx := newTestService(t, ds, nil, nil, &TestServerOpts{SkipCreateTestUsers: true})
 			ctx = test.HostContext(ctx, &fleet.Host{ID: 1, UUID: "host-uuid", Platform: tc.platform})

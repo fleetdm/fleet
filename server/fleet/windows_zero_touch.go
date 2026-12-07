@@ -13,27 +13,27 @@ const (
 	// WindowsZeroTouchAwaitingSignIn means Fleet holds everything for the host until its end user signs in with the IdP at the
 	// Windows sign-in screen.
 	WindowsZeroTouchAwaitingSignIn WindowsZeroTouchStatus = "awaiting_sign_in"
-	// WindowsZeroTouchReleased means the end user signed in with the IdP, and setup runs at the sign-in screen.
-	WindowsZeroTouchReleased WindowsZeroTouchStatus = "released"
+	// WindowsZeroTouchSettingUp means the end user signed in with the IdP, and setup runs at the sign-in screen.
+	WindowsZeroTouchSettingUp WindowsZeroTouchStatus = "setting_up"
 	// WindowsZeroTouchCompleted means setup finished and the end user signed in to Windows.
 	WindowsZeroTouchCompleted WindowsZeroTouchStatus = "completed"
 	// WindowsZeroTouchCanceled means Fleet ended setup early because zero-touch can't work anymore, for example because Windows MDM
 	// was turned off. fleetd brings back the normal sign-in screen.
 	WindowsZeroTouchCanceled WindowsZeroTouchStatus = "canceled"
-	// WindowsZeroTouchFailed means setup didn't finish after the release: a required software install failed, or setup ran past
+	// WindowsZeroTouchFailed means setup didn't finish after the sign-in: a required software install failed, or setup ran past
 	// WindowsZeroTouchSetupTimeLimit while the fleet requires all software. The end user can't sign in, and Fleet canceled the steps
 	// that were still pending.
 	WindowsZeroTouchFailed WindowsZeroTouchStatus = "failed"
 )
 
 // WindowsZeroTouchTransitionFrom returns the statuses a host can move to status from, or nil if none can. Only a held host can be
-// canceled: once released, nothing is held, so there's nothing to end.
+// canceled: once a host is setting up, nothing is held, so there's nothing to end.
 func WindowsZeroTouchTransitionFrom(status WindowsZeroTouchStatus) []WindowsZeroTouchStatus {
 	switch status {
-	case WindowsZeroTouchReleased, WindowsZeroTouchCanceled:
+	case WindowsZeroTouchSettingUp, WindowsZeroTouchCanceled:
 		return []WindowsZeroTouchStatus{WindowsZeroTouchAwaitingSignIn}
 	case WindowsZeroTouchCompleted, WindowsZeroTouchFailed:
-		return []WindowsZeroTouchStatus{WindowsZeroTouchReleased}
+		return []WindowsZeroTouchStatus{WindowsZeroTouchSettingUp}
 	}
 	return nil
 }
@@ -44,10 +44,10 @@ type WindowsZeroTouchHost struct {
 	Status WindowsZeroTouchStatus `db:"status"`
 	// SignInToken is set while the host is held. Only the host's fleetd gets it, in the sign-in URL.
 	SignInToken *string `db:"sign_in_token"`
-	// ReleasedAt is when the hold ended, by the IdP sign-in or because zero-touch couldn't work anymore.
-	ReleasedAt *time.Time `db:"released_at"`
-	CreatedAt  time.Time  `db:"created_at"`
-	UpdatedAt  time.Time  `db:"updated_at"`
+	// HoldEndedAt is when the hold ended, by the IdP sign-in or because zero-touch couldn't work anymore.
+	HoldEndedAt *time.Time `db:"hold_ended_at"`
+	CreatedAt   time.Time  `db:"created_at"`
+	UpdatedAt   time.Time  `db:"updated_at"`
 }
 
 // Held reports whether Fleet holds profiles, scripts and software for the host until its end user signs in.
@@ -68,11 +68,11 @@ type HostMDMWindowsZeroTouch struct {
 	Status WindowsZeroTouchStatus `json:"status"`
 }
 
-// WindowsZeroTouchSetupTimeLimit is how long zero-touch setup can run after the release, as on Autopilot's ESP. fleetd then fails
+// WindowsZeroTouchSetupTimeLimit is how long zero-touch setup can run after the sign-in, as on Autopilot's ESP. fleetd then fails
 // setup if the fleet requires all software, and otherwise lets the end user in while the steps still running go on.
 const WindowsZeroTouchSetupTimeLimit = 3 * time.Hour
 
-// WindowsZeroTouchSetupWindow is how long after the release a zero-touch host's setup experience can start and lists its device
+// WindowsZeroTouchSetupWindow is how long after the sign-in a zero-touch host's setup experience can start and lists its device
 // profiles. It's well past WindowsZeroTouchSetupTimeLimit, which fleetd measures on its own clock: profiles that stopped
 // being listed would look done to fleetd.
 const WindowsZeroTouchSetupWindow = 24 * time.Hour

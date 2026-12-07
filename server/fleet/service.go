@@ -1552,7 +1552,7 @@ type Service interface {
 	IsAllSetupExperienceSoftwareRequired(ctx context.Context, host *Host) (bool, error)
 
 	// WindowsZeroTouchSetupProfiles returns the status of the device profiles that Windows zero-touch setup waits for, for a host
-	// released in the last WindowsZeroTouchSetupWindow. Profiles that aren't queued yet are queued first.
+	// signed in within the last WindowsZeroTouchSetupWindow. Profiles that aren't queued yet are queued first.
 	WindowsZeroTouchSetupProfiles(ctx context.Context, host *Host) ([]*SetupExperienceConfigurationProfileResult, error)
 
 	///////////////////////////////////////////////////////////////////////////////

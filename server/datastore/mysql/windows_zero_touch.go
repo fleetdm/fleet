@@ -18,44 +18,45 @@ func windowsZeroTouchNotHeld(hostIDColumn string) string {
 		string(fleet.WindowsZeroTouchAwaitingSignIn) + `')`
 }
 
-const windowsZeroTouchHostColumns = `host_id, status, sign_in_token, released_at, created_at, updated_at`
+const windowsZeroTouchHostColumns = `host_id, status, sign_in_token, hold_ended_at, created_at, updated_at`
 
-// holdWindowsZeroTouchHostDB holds a host that asked for zero-touch at its orbit enrollment and reports whether a new hold started.
-// A host that enrolls again during setup keeps its hold and token, so a sign-in page that's already open keeps working. The caller
-// asks only for a host in Windows setup (see WindowsZeroTouchHoldAllowed), so a host whose last setup ended was set up again from
-// the start, and is held again with a new token. A Windows reset forgets the end user, so a released host is held again too.
-func holdWindowsZeroTouchHostDB(ctx context.Context, tx sqlx.ExtContext, hostID uint, afterReset bool) (started bool, err error) {
+// holdWindowsZeroTouchHostDB holds a host that asked for zero-touch at its orbit enrollment. A host that enrolls again during setup
+// keeps its hold and token, so a sign-in page that's already open keeps working. The caller asks only for a host in Windows setup (see
+// WindowsZeroTouchHoldAllowed), so a host whose last setup ended was set up again from the start, and is held again with a new token.
+// A Windows reset forgets the end user, so with WindowsZeroTouchEnrollHoldAfterReset a host that's setting up is held again too.
+func holdWindowsZeroTouchHostDB(ctx context.Context, tx sqlx.ExtContext, hostID uint, hold fleet.WindowsZeroTouchEnrollHold) error {
 	token, err := server.GenerateRandomURLSafeText(32)
 	if err != nil {
-		return false, ctxerr.Wrap(ctx, err, "generate windows zero-touch sign-in token")
+		return ctxerr.Wrap(ctx, err, "generate windows zero-touch sign-in token")
 	}
 	// Insert before reading: a locking read of a missing row takes a gap lock, which deadlocks concurrent first enrollments.
 	res, err := tx.ExecContext(ctx, `INSERT IGNORE INTO windows_zero_touch_hosts (host_id, status, sign_in_token) VALUES (?, ?, ?)`,
 		hostID, fleet.WindowsZeroTouchAwaitingSignIn, token)
 	if err != nil {
-		return false, ctxerr.Wrap(ctx, err, "hold windows zero-touch host")
+		return ctxerr.Wrap(ctx, err, "hold windows zero-touch host")
 	}
 	inserted, err := res.RowsAffected()
 	if err != nil {
-		return false, ctxerr.Wrap(ctx, err, "rows affected by windows zero-touch hold")
+		return ctxerr.Wrap(ctx, err, "rows affected by windows zero-touch hold")
 	}
 	if inserted > 0 {
-		return true, nil
+		return nil
 	}
 
 	var status fleet.WindowsZeroTouchStatus
 	if err := sqlx.GetContext(ctx, tx, &status, `SELECT status FROM windows_zero_touch_hosts WHERE host_id = ? FOR UPDATE`, hostID); err != nil {
-		return false, ctxerr.Wrap(ctx, err, "get windows zero-touch hold")
+		return ctxerr.Wrap(ctx, err, "get windows zero-touch hold")
 	}
-	if status == fleet.WindowsZeroTouchAwaitingSignIn || (status == fleet.WindowsZeroTouchReleased && !afterReset) {
-		return false, nil
+	if status == fleet.WindowsZeroTouchAwaitingSignIn ||
+		(status == fleet.WindowsZeroTouchSettingUp && hold != fleet.WindowsZeroTouchEnrollHoldAfterReset) {
+		return nil
 	}
 	if _, err := tx.ExecContext(ctx, `
-UPDATE windows_zero_touch_hosts SET status = ?, sign_in_token = ?, released_at = NULL, created_at = NOW(6) WHERE host_id = ?`,
+UPDATE windows_zero_touch_hosts SET status = ?, sign_in_token = ?, hold_ended_at = NULL, created_at = NOW(6) WHERE host_id = ?`,
 		fleet.WindowsZeroTouchAwaitingSignIn, token, hostID); err != nil {
-		return false, ctxerr.Wrap(ctx, err, "hold windows zero-touch host again")
+		return ctxerr.Wrap(ctx, err, "hold windows zero-touch host again")
 	}
-	return true, nil
+	return nil
 }
 
 func (ds *Datastore) WindowsZeroTouchHoldAllowed(ctx context.Context, hostInfo fleet.OrbitHostInfo, isMDMEnabled bool) (bool, error) {
@@ -72,7 +73,7 @@ func (ds *Datastore) WindowsZeroTouchHoldAllowed(ctx context.Context, hostInfo f
 	if !matched.LastEnrolledAt.After(common_mysql.GetDefaultNonZeroTime()) {
 		return true, nil
 	}
-	// fleetd enrolls again during setup, for example after a restart, and keeps its hold or release.
+	// fleetd enrolls again during setup, for example after a restart, and keeps its status.
 	var status fleet.WindowsZeroTouchStatus
 	err = sqlx.GetContext(ctx, ds.reader(ctx), &status, `SELECT status FROM windows_zero_touch_hosts WHERE host_id = ?`, matched.ID)
 	switch {
@@ -81,7 +82,7 @@ func (ds *Datastore) WindowsZeroTouchHoldAllowed(ctx context.Context, hostInfo f
 	case err != nil:
 		return false, ctxerr.Wrap(ctx, err, "get windows zero-touch status for hold")
 	}
-	return status == fleet.WindowsZeroTouchAwaitingSignIn || status == fleet.WindowsZeroTouchReleased, nil
+	return status == fleet.WindowsZeroTouchAwaitingSignIn || status == fleet.WindowsZeroTouchSettingUp, nil
 }
 
 func (ds *Datastore) GetWindowsZeroTouchHost(ctx context.Context, hostID uint) (*fleet.WindowsZeroTouchHost, error) {
@@ -100,7 +101,7 @@ func (ds *Datastore) GetWindowsZeroTouchHost(ctx context.Context, hostID uint) (
 func (ds *Datastore) GetWindowsZeroTouchHostByHostUUID(ctx context.Context, hostUUID string) (*fleet.WindowsZeroTouchHost, error) {
 	// Hosts can share a UUID, for example clones. A held one decides, because the sign-in only exists for it.
 	const stmt = `
-SELECT wzt.host_id, wzt.status, wzt.sign_in_token, wzt.released_at, wzt.created_at, wzt.updated_at
+SELECT wzt.host_id, wzt.status, wzt.sign_in_token, wzt.hold_ended_at, wzt.created_at, wzt.updated_at
 FROM hosts h
 JOIN windows_zero_touch_hosts wzt ON wzt.host_id = h.id
 WHERE h.uuid = ? AND h.platform = 'windows'
@@ -117,8 +118,8 @@ LIMIT 1`
 }
 
 func (ds *Datastore) SetWindowsZeroTouchHostStatus(ctx context.Context, hostID uint, status fleet.WindowsZeroTouchStatus) (bool, error) {
-	if status == fleet.WindowsZeroTouchReleased {
-		return false, ctxerr.New(ctx, "a windows zero-touch host is released only by its end user's sign-in")
+	if status == fleet.WindowsZeroTouchSettingUp {
+		return false, ctxerr.New(ctx, "a windows zero-touch host starts setting up only at its end user's sign-in")
 	}
 	var changed bool
 	err := ds.withRetryTxx(ctx, func(tx sqlx.ExtContext) error {
@@ -129,11 +130,11 @@ func (ds *Datastore) SetWindowsZeroTouchHostStatus(ctx context.Context, hostID u
 	return changed, err
 }
 
-func (ds *Datastore) ReleaseWindowsZeroTouchHost(ctx context.Context, hostID uint, signInToken, idpAcctUUID string) (bool, string, error) {
-	var released bool
+func (ds *Datastore) SignInWindowsZeroTouchHost(ctx context.Context, hostID uint, signInToken, idpAcctUUID string) (bool, string, error) {
+	var signedIn bool
 	var previousAcctUUID string
 	err := ds.withRetryTxx(ctx, func(tx sqlx.ExtContext) error {
-		released, previousAcctUUID = false, ""
+		signedIn, previousAcctUUID = false, ""
 		var zt fleet.WindowsZeroTouchHost
 		err := sqlx.GetContext(ctx, tx, &zt,
 			`SELECT `+windowsZeroTouchHostColumns+` FROM windows_zero_touch_hosts WHERE host_id = ? FOR UPDATE`, hostID)
@@ -141,7 +142,7 @@ func (ds *Datastore) ReleaseWindowsZeroTouchHost(ctx context.Context, hostID uin
 			return nil
 		}
 		if err != nil {
-			return ctxerr.Wrap(ctx, err, "get windows zero-touch host to release")
+			return ctxerr.Wrap(ctx, err, "get windows zero-touch host to sign in")
 		}
 		// Checked under the row lock, so a token signs in only one end user.
 		if !zt.SignInTokenMatches(signInToken) {
@@ -156,18 +157,18 @@ func (ds *Datastore) ReleaseWindowsZeroTouchHost(ctx context.Context, hostID uin
 		if previousAcctUUID, err = associateHostMDMIdPAccountDB(ctx, tx, hostUUID, idpAcctUUID); err != nil {
 			return ctxerr.Wrap(ctx, err, "associate windows zero-touch host with idp account")
 		}
-		// Returned rather than logged: after a deadlock MySQL has already rolled the transaction back, and releasing anyway would use up
+		// Returned rather than logged: after a deadlock MySQL has already rolled the transaction back, and ending the hold anyway would use up
 		// the token without recording the end user.
 		if _, err := reconcileHostEmailsFromMdmIdpAccountsDB(ctx, tx, ds.logger, hostID); err != nil {
 			return ctxerr.Wrap(ctx, err, "reconcile idp emails of windows zero-touch host")
 		}
-		released, err = ds.setWindowsZeroTouchHostStatusDB(ctx, tx, hostID, fleet.WindowsZeroTouchReleased)
+		signedIn, err = ds.setWindowsZeroTouchHostStatusDB(ctx, tx, hostID, fleet.WindowsZeroTouchSettingUp)
 		return err
 	})
 	if err != nil {
 		return false, "", err
 	}
-	return released, previousAcctUUID, nil
+	return signedIn, previousAcctUUID, nil
 }
 
 func (ds *Datastore) setWindowsZeroTouchHostStatusDB(ctx context.Context, tx sqlx.ExtContext, hostID uint,
@@ -179,7 +180,7 @@ func (ds *Datastore) setWindowsZeroTouchHostStatusDB(ctx context.Context, tx sql
 	}
 	stmt, args, err := sqlx.In(`
 UPDATE windows_zero_touch_hosts
-SET status = ?, sign_in_token = NULL, released_at = COALESCE(released_at, NOW(6))
+SET status = ?, sign_in_token = NULL, hold_ended_at = COALESCE(hold_ended_at, NOW(6))
 WHERE host_id = ? AND status IN (?)`, status, hostID, from)
 	if err != nil {
 		return false, ctxerr.Wrap(ctx, err, "build windows zero-touch status update")

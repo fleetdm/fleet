@@ -514,11 +514,14 @@ func (svc *Service) EnrollOrbit(ctx context.Context, hostInfo fleet.OrbitHostInf
 		}
 	}
 
-	var windowsZeroTouchHoldStarted bool
 	if windowsZeroTouch {
 		// Clears a prompt from an earlier enrollment once this one succeeds, so a sign-in without the token can't replace the end user.
 		endUserAuthChecked = true
-		enrollOpts = append(enrollOpts, fleet.WithEnrollOrbitWindowsZeroTouchHold(windowsResetDone, &windowsZeroTouchHoldStarted))
+		hold := fleet.WindowsZeroTouchEnrollHoldNew
+		if windowsResetDone {
+			hold = fleet.WindowsZeroTouchEnrollHoldAfterReset
+		}
+		enrollOpts = append(enrollOpts, fleet.WithEnrollOrbitWindowsZeroTouchHold(hold))
 	}
 
 	var euaIdpAcctUUID string
@@ -683,18 +686,16 @@ func (svc *Service) EnrollOrbit(ctx context.Context, hostInfo fleet.OrbitHostInf
 		}
 	}
 
-	enrolled := fleet.ActivityTypeFleetEnrolled{
-		HostID:          host.ID,
-		HostSerial:      hostInfo.HardwareSerial,
-		HostDisplayName: host.DisplayName(),
-	}
-	if err := svc.NewActivity(ctx, nil, enrolled); err != nil {
+	if err := svc.NewActivity(
+		ctx,
+		nil,
+		fleet.ActivityTypeFleetEnrolled{
+			HostID:          host.ID,
+			HostSerial:      hostInfo.HardwareSerial,
+			HostDisplayName: host.DisplayName(),
+		},
+	); err != nil {
 		svc.logger.ErrorContext(ctx, "record fleet enroll activity", "err", err)
-	}
-	if windowsZeroTouchHoldStarted {
-		if err := svc.NewActivity(ctx, nil, fleet.ActivityTypeZeroTouchHostAdded(enrolled)); err != nil {
-			svc.logger.ErrorContext(ctx, "record windows zero-touch host added activity", "err", err)
-		}
 	}
 
 	// Non-fatal: enrollment must succeed even if the debug stamp fails.

@@ -2999,13 +2999,9 @@ func (ds *Datastore) EnrollOrbit(ctx context.Context, opts ...fleet.DatastoreEnr
 			}
 		}
 
-		if enrollConfig.WindowsZeroTouchHold {
-			started, err := holdWindowsZeroTouchHostDB(ctx, tx, host.ID, enrollConfig.WindowsZeroTouchAfterReset)
-			if err != nil {
+		if enrollConfig.WindowsZeroTouchHold != fleet.WindowsZeroTouchEnrollHoldNone {
+			if err := holdWindowsZeroTouchHostDB(ctx, tx, host.ID, enrollConfig.WindowsZeroTouchHold); err != nil {
 				return err
-			}
-			if enrollConfig.WindowsZeroTouchHoldStarted != nil {
-				*enrollConfig.WindowsZeroTouchHoldStarted = started
 			}
 		}
 

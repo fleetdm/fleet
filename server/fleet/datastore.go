@@ -2759,10 +2759,10 @@ type Datastore interface {
 	// starts the host's queued work and tells fleetd. It reports whether the status changed.
 	SetWindowsZeroTouchHostStatus(ctx context.Context, hostID uint, status WindowsZeroTouchStatus) (bool, error)
 
-	// ReleaseWindowsZeroTouchHost ends the hold after the end user's IdP sign-in, if signInToken is the held host's token: it records
+	// SignInWindowsZeroTouchHost ends the hold after the end user's IdP sign-in, if signInToken is the held host's token: it records
 	// the IdP account as the host's end user, starts the host's queued work and tells fleetd, in one transaction. It reports whether
-	// the host was released, and the account the host was linked to before, empty if none.
-	ReleaseWindowsZeroTouchHost(ctx context.Context, hostID uint, signInToken, idpAcctUUID string) (released bool, previousAcctUUID string,
+	// the hold ended, and the account the host was linked to before, empty if none.
+	SignInWindowsZeroTouchHost(ctx context.Context, hostID uint, signInToken, idpAcctUUID string) (signedIn bool, previousAcctUUID string,
 		err error)
 
 	// GetMDMWindowsUserContextByHostUUID returns the enrollment facts the user-scoped profile gate needs, keyed by host UUID.

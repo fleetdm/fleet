@@ -1586,7 +1586,7 @@ type nextUpcomingActivity struct {
 
 // keepOnlyLockOfWindowsZeroTouchHeldHost returns next unchanged unless the host is held for Windows zero-touch setup. A held host
 // runs nothing until its end user signs in with the IdP, except a lock or unlock, wherever it is in the queue, so that a device lost
-// before anyone signed in can still be locked. Releasing the host activates its next activity.
+// before anyone signed in can still be locked. Ending the hold activates its next activity.
 func (ds *Datastore) keepOnlyLockOfWindowsZeroTouchHeldHost(ctx context.Context, tx sqlx.ExtContext, hostID uint,
 	next []nextUpcomingActivity,
 ) ([]nextUpcomingActivity, error) {

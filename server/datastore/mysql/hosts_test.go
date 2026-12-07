@@ -10720,7 +10720,7 @@ func testHostsDeleteHosts(t *testing.T, ds *Datastore) {
 	require.NoError(t, claimWindowsMDMUUIDOwnerDB(ctx, ds.writer(ctx), host.UUID, host.ID, windowsMDMOwnerClaimedByLink))
 
 	// Insert into windows_zero_touch_hosts table (no host FK, cleaned up via hostRefs).
-	_, err = holdWindowsZeroTouchHostDB(ctx, ds.writer(ctx), host.ID, false)
+	err = holdWindowsZeroTouchHostDB(ctx, ds.writer(ctx), host.ID, fleet.WindowsZeroTouchEnrollHoldNew)
 	require.NoError(t, err)
 
 	// Check there's an entry for the host in all the associated tables.

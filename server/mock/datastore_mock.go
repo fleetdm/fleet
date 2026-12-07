@@ -1556,7 +1556,7 @@ type GetWindowsZeroTouchHostByHostUUIDFunc func(ctx context.Context, hostUUID st
 
 type SetWindowsZeroTouchHostStatusFunc func(ctx context.Context, hostID uint, status fleet.WindowsZeroTouchStatus) (bool, error)
 
-type ReleaseWindowsZeroTouchHostFunc func(ctx context.Context, hostID uint, signInToken string, idpAcctUUID string) (released bool, previousAcctUUID string, err error)
+type SignInWindowsZeroTouchHostFunc func(ctx context.Context, hostID uint, signInToken string, idpAcctUUID string) (signedIn bool, previousAcctUUID string, err error)
 
 type GetMDMWindowsUserContextByHostUUIDFunc func(ctx context.Context, hostUUIDs []string) (map[string]fleet.WindowsEnrollmentUserContext, error)
 
@@ -4991,8 +4991,8 @@ type DataStore struct {
 	SetWindowsZeroTouchHostStatusFunc        SetWindowsZeroTouchHostStatusFunc
 	SetWindowsZeroTouchHostStatusFuncInvoked bool
 
-	ReleaseWindowsZeroTouchHostFunc        ReleaseWindowsZeroTouchHostFunc
-	ReleaseWindowsZeroTouchHostFuncInvoked bool
+	SignInWindowsZeroTouchHostFunc        SignInWindowsZeroTouchHostFunc
+	SignInWindowsZeroTouchHostFuncInvoked bool
 
 	GetMDMWindowsUserContextByHostUUIDFunc        GetMDMWindowsUserContextByHostUUIDFunc
 	GetMDMWindowsUserContextByHostUUIDFuncInvoked bool
@@ -12060,11 +12060,11 @@ func (s *DataStore) SetWindowsZeroTouchHostStatus(ctx context.Context, hostID ui
 	return s.SetWindowsZeroTouchHostStatusFunc(ctx, hostID, status)
 }
 
-func (s *DataStore) ReleaseWindowsZeroTouchHost(ctx context.Context, hostID uint, signInToken string, idpAcctUUID string) (released bool, previousAcctUUID string, err error) {
+func (s *DataStore) SignInWindowsZeroTouchHost(ctx context.Context, hostID uint, signInToken string, idpAcctUUID string) (signedIn bool, previousAcctUUID string, err error) {
 	s.mu.Lock()
-	s.ReleaseWindowsZeroTouchHostFuncInvoked = true
+	s.SignInWindowsZeroTouchHostFuncInvoked = true
 	s.mu.Unlock()
-	return s.ReleaseWindowsZeroTouchHostFunc(ctx, hostID, signInToken, idpAcctUUID)
+	return s.SignInWindowsZeroTouchHostFunc(ctx, hostID, signInToken, idpAcctUUID)
 }
 
 func (s *DataStore) GetMDMWindowsUserContextByHostUUID(ctx context.Context, hostUUIDs []string) (map[string]fleet.WindowsEnrollmentUserContext, error) {
