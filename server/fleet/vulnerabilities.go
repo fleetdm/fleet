@@ -21,6 +21,17 @@ type CVE struct {
 	ResolvedInVersion **string    `json:"resolved_in_version,omitempty" db:"resolved_in_version"`
 }
 
+// NVDDetailsLink returns the NVD page for cve, or "" when NVD metadata was
+// loaded (Premium) and has no published date: other sources match CVEs NVD
+// hasn't published, and their NVD page is "CVE ID Not Found". Without loaded
+// metadata (Free) there's no way to tell, so the link is kept.
+func NVDDetailsLink(cve string, metaLoaded bool, published *time.Time) string {
+	if metaLoaded && published == nil {
+		return ""
+	}
+	return "https://nvd.nist.gov/vuln/detail/" + cve
+}
+
 type CVEMeta struct {
 	CVE string `db:"cve" json:"cve"`
 	// CVSSScore is the Common Vulnerability Scoring System (CVSS) base score v3. The base score ranges from 0 - 10 and

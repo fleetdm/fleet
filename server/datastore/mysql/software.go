@@ -2310,17 +2310,11 @@ func loadSoftwareListCVEs(ctx context.Context, q sqlx.QueryerContext, softwares 
 		Published        *time.Time `db:"published"`
 		Description      *string    `db:"description"`
 	}
-	detailsLinks := make(map[string]string)
-	for _, r := range rows {
-		if _, ok := detailsLinks[r.CVE]; !ok {
-			detailsLinks[r.CVE] = "https://nvd.nist.gov/vuln/detail/" + r.CVE
-		}
-	}
 	var metaByCVE map[string]*cveMetaRow
 	// A CVE without metadata still gets its details, as nulls.
 	noMeta := &cveMetaRow{}
 	if withDetails {
-		metaByCVE = make(map[string]*cveMetaRow, len(detailsLinks))
+		metaByCVE = make(map[string]*cveMetaRow)
 		// The CVEs are already loaded, but MySQL takes longer to plan an IN list of thousands of
 		// CVE strings than to re-read software_cve by software ID and deduplicate.
 		if err := common_mysql.BatchProcessSimple(ids, listSoftwareCVEsBatchSize, func(batch []uint) error {
@@ -2349,15 +2343,18 @@ func loadSoftwareListCVEs(ctx context.Context, q sqlx.QueryerContext, softwares 
 	for i := range rows {
 		r := &rows[i]
 		idx := indexByID[r.SoftwareID]
-		cve := fleet.CVE{CVE: r.CVE, DetailsLink: detailsLinks[r.CVE]}
+		cve := fleet.CVE{CVE: r.CVE}
 		if r.CreatedAt != nil {
 			cve.CreatedAt = *r.CreatedAt
 		}
-		if withDetails {
+		if !withDetails {
+			cve.DetailsLink = fleet.NVDDetailsLink(r.CVE, false, nil)
+		} else {
 			meta, ok := metaByCVE[r.CVE]
 			if !ok {
 				meta = noMeta
 			}
+			cve.DetailsLink = fleet.NVDDetailsLink(r.CVE, true, meta.Published)
 			cve.CVSSScore = &meta.CVSSScore
 			cve.EPSSProbability = &meta.EPSSProbability
 			cve.CISAKnownExploit = &meta.CISAKnownExploit
@@ -3463,7 +3460,7 @@ func (ds *Datastore) SoftwareByID(ctx context.Context, id uint, teamID *uint, in
 			cveID := *result.CVE
 			cve := fleet.CVE{
 				CVE:         cveID,
-				DetailsLink: fmt.Sprintf("https://nvd.nist.gov/vuln/detail/%s", cveID),
+				DetailsLink: fleet.NVDDetailsLink(cveID, includeCVEScores, result.CVEPublished),
 				CreatedAt:   *result.CreatedAt,
 			}
 			if includeCVEScores {

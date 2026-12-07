@@ -4241,7 +4241,7 @@ func (svc *Service) OSVersions(
 		if vulnData, ok := vulnsMap[key]; ok {
 			osV.VulnerabilitiesCount = vulnData.Count
 			for _, v := range vulnData.Vulnerabilities {
-				v.DetailsLink = fmt.Sprintf("https://nvd.nist.gov/vuln/detail/%s", v.CVE)
+				v.DetailsLink = fleet.NVDDetailsLink(v.CVE, includeCVSS, ptr.ValOrZero(v.CVEPublished))
 				osV.Vulnerabilities = append(osV.Vulnerabilities, v)
 			}
 		}
@@ -4484,7 +4484,7 @@ func (svc *Service) populateOSVersionDetails(ctx context.Context, osVersion *fle
 	osVersion.Vulnerabilities = make(fleet.Vulnerabilities, 0) // avoid null in JSON
 	osVersion.VulnerabilitiesCount = vulnData.Count
 	for _, vuln := range vulnData.Vulnerabilities {
-		vuln.DetailsLink = fmt.Sprintf("https://nvd.nist.gov/vuln/detail/%s", vuln.CVE)
+		vuln.DetailsLink = fleet.NVDDetailsLink(vuln.CVE, includeCVSS, ptr.ValOrZero(vuln.CVEPublished))
 		osVersion.Vulnerabilities = append(osVersion.Vulnerabilities, vuln)
 	}
 

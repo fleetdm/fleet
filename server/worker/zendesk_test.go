@@ -204,6 +204,7 @@ func TestZendeskRun(t *testing.T) {
 			`{"vulnerability":{"cve":"CVE-1234-5678"}}`,
 			`"subject":"Vulnerability CVE-1234-5678 detected on 1 host(s)"`,
 			[]string{
+				"https://nvd.nist.gov/vuln/detail/CVE-1234-5678",
 				`"group_id":123`,
 				"/some/path/1",
 				"/some/path/2",
@@ -269,10 +270,19 @@ func TestZendeskRun(t *testing.T) {
 			`"subject":"Vulnerability CVE-1234-5678 detected on 1 host(s)"`,
 			[]string{
 				"Published (reported by [NVD|https://nvd.nist.gov/]): 2012-04-23",
+				"https://nvd.nist.gov/vuln/detail/CVE-1234-5678",
 				"/some/path/1",
 				"/some/path/2",
 			},
 			"",
+		},
+		{
+			"vuln premium without NVD record",
+			fleet.TierPremium,
+			`{"vulnerability":{"cve":"CVE-1234-5678","epss_probability":3.4}}`,
+			`"subject":"Vulnerability CVE-1234-5678 detected on 1 host(s)"`,
+			[]string{"/some/path/1"},
+			"nvd.nist.gov/vuln/detail",
 		},
 	}
 

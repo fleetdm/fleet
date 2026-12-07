@@ -37,6 +37,11 @@ func TestGetPaylaod(t *testing.T) {
 		require.Empty(t, result.CVEPublished)
 	})
 
+	t.Run("keeps the NVD link without NVD metadata", func(t *testing.T) {
+		result := sut.GetPayload(serverURL, nil, vuln.CVE, fleet.CVEMeta{CVE: vuln.CVE})
+		require.Equal(t, "https://nvd.nist.gov/vuln/detail/cve-1", result.Link)
+	})
+
 	t.Run("host payload only includes valid software paths", func(t *testing.T) {
 		hosts := []fleet.HostVulnerabilitySummary{
 			{

@@ -30,5 +30,6 @@ func (m *Mapper) GetPayload(
 	r.CVSSScore = meta.CVSSScore
 	r.CISAKnownExploit = meta.CISAKnownExploit
 	r.CVEPublished = meta.Published
+	r.Link = fleet.NVDDetailsLink(cve, true, meta.Published)
 	return r
 }
