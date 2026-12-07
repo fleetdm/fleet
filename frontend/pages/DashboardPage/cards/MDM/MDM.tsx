@@ -43,7 +43,7 @@ const DEFAULT_SORT_DIRECTION = "desc";
 const SOLUTIONS_DEFAULT_SORT_HEADER = "hosts_count";
 const STATUS_DEFAULT_SORT_DIRECTION = "asc";
 const STATUS_DEFAULT_SORT_HEADER = "status";
-const PAGE_SIZE = 8;
+const PAGE_SIZE = 6;
 const baseClass = "home-mdm";
 
 const EmptyMdmStatus = (): JSX.Element => (

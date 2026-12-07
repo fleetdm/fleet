@@ -1,5 +1,5 @@
 
-[YellowKey (CVE-2026-45585)](https://msrc.microsoft.com/update-guide/vulnerability/CVE-2026-45585) is an unpatched BitLocker bypass on Windows 11 and Server 2025 (and, per the researcher's disclosure, Server 2022). Microsoft shipped a mitigation on May 20, 2026 and no full patch is out yet. This pattern flags exposed hosts in Fleet, reports on them daily, and applies Microsoft's mitigation through a script.
+[YellowKey (CVE-2026-45585)](https://msrc.microsoft.com/update-guide/vulnerability/CVE-2026-45585) is a BitLocker bypass on Windows 11 and Server 2025 (and, per the researcher's disclosure, Server 2022). Microsoft shipped a mitigation on May 20, 2026 and a full patch in the June 9, 2026 security update. Install the June 2026 cumulative update (or later) wherever you can. For hosts that can't take the update yet, this pattern flags exposed hosts in Fleet, reports on them daily, and applies Microsoft's mitigation through a script.
 
 ## The threat
 

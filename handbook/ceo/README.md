@@ -19,7 +19,7 @@ You can send `@mikermcneil` a DM in Fleet Slack, at-mention him in the [#help-le
 
 Ultimately, the CEO is responsible for the success or failure of the company. The CEO is the [directly responsible individual (DRI)](https://fleetdm.com/handbook/company/why-this-way#why-direct-responsibility) for pricing tiers, the business model, product vision, signatures on many documents, and brand strategy.
 
-> **Note:** When the CEO is out of office, CEO responsibilities are either paused, delegated, or coordinated through the [GTM Systems Architect](https://fleetdm.com/handbook/finance#team) so they can be handled promptly.  (It depends on the responsibility and the situation.)
+> **Note:** When the CEO is out of office, CEO responsibilities are either paused, delegated, or coordinated through the [Executive Assistant](https://fleetdm.com/handbook/people#team) so they can be handled promptly.  (It depends on the responsibility and the situation.)
 
 
 ### Process the CEO's inbox
@@ -39,7 +39,7 @@ Time management for the CEO is essential.  The Executive Assistant processes the
   1. Double-book temporarily with a "UNCONFIRMED" calendar block so that the CEO ignores it and doesn't spend time trying to figure out what it is.
   2. Go to the organizer (or nearest fleetie who's not the CEO):
     - Get full context on what the CEO should know as to the purpose of the meeting and why the organizer thinks it is helpful or necessary for the CEO to attend.
-    - Remind the organizer with [this link to the handbook that all CEO events have times chosen by Savannah before booking](https://fleetdm.com/handbook/company/leadership#schedule-time-with-the-ceo).
+    - Remind the organizer with [this link to the handbook that all CEO events have times chosen by the EA before booking](https://fleetdm.com/handbook/company/leadership#schedule-time-with-the-ceo).
   3. Bring prepped discussion item about this proposed event to the next CEO roundup, including the purpose of the event and why it is helpful or necessary for the CEO to attend (according to the person requesting the CEO's attendance).  The CEO will decide whether to attend.
   4. Delete the "UNCONFIRMED" block if the meeting is confirmed, or otherwise work with the organizer to pick a new time or let them know the decision.
 
@@ -159,14 +159,16 @@ Use the following steps to schedule an interview between a candidate and the CEO
 2. Reach out to the candidate via email to find a time when the CEO and candidate are both available.
    
 > This entire process takes an hour for the CEO: a 30-minute interview followed by a 30-minute "¶¶ Postgame" Be sure to offer times that accommodate this.
+>
+> The CEO interview should be scheduled within 2 business days of the request being made. If the CEO's schedule is blocking a hire for more than 2 business days, the EA adds a "DISCUSS" item to the CEO roundup to resolve the scheduling blocker.
 
 3. Once you've secured a time for the interview, create a Google Calendar event with the title "¶¶ CANDIDATE_NAME (OPEN_POSITION_APPLYING_FOR) <> Mike, final interview w/ CEO".
 4. Add the "Why hire" doc to the calendar event description as the agenda (i.e. `Agenda: WHY_HIRE_DOC_FULL_URL`) and save the calendar event.
-5. Schedule a 30-minute "¶¶ Postgame" working session for the CEO to evaluate the candidate and give his recommendation.
-6. In the hiring channel for the position, apply the "green-check-mark" (✅) emoji to the CEO interview request to confirm the request has been processed.
-7. Create a reminder meeting on your calendar to join the second half of the final interview call with the CEO and candidate.
-
-The CEO interview should be scheduled within 2 business days of the request being made. If the CEO's schedule is blocking a hire for more than 2 business days, the EA adds a "DISCUSS" item to the CEO roundup to resolve the scheduling blocker.
+5. Make a copy of the talent scoreboard template linked in the "Why hire" doc, rename the copy "CANDIDATE_NAME talent scoreboard", and link to it from the "Why hire" doc.
+6. Record the [Head of People](https://fleetdm.com/handbook/people)'s "GOODs," "SOME EVIDENCEs," and "FLAGs" from the "Why hire" doc into the "🤷Miscellaneous" section of the candidate's talent scoreboard.
+7. Schedule a 30-minute "¶¶ Postgame" working session for the CEO to evaluate the candidate and give his recommendation. Add yourself to the postgame event. It serves as your reminder to join the last 5 min of the interview.
+8. In the hiring channel for the position, apply the "green-check-mark" (✅) emoji to the CEO interview request to confirm the request has been processed.
+9. Join the final interview call with exactly 5 minutes left in the interview.
 
 
 ### Schedule analyst briefing
@@ -262,7 +264,7 @@ It's not enough to just "delete" a recording of a meeting in Gong.  Instead, use
 ### Communicate Fleet's potential energy to stakeholders
 
 On the first business day of every month, the Executive Assistant will send an update to the stakeholders of Fleet using the following steps:
-1. Navigate to the "[🪴🌧️🦉 Investor updates](https://docs.google.com/spreadsheets/d/10T7Q9iuHA4vpfV7qZCm6oMd5U1bLftBSobYD0RR8RkM/edit?gid=0#gid=0)" spreadsheet and confirm the data in each column matches the header of that column (e.g. the "Headcount" column actually has headcount values in it). Do this by confirming the "Remote column" value corresponds to the correct column "letter" in the "Weekly updates" tab of the "[📈 OKRs (quarterly goals) + KPIs (everyday metrics)](https://docs.google.com/spreadsheets/d/1Hso0LxqwrRVINCyW_n436bNHmoqhoLhC8bcbvLPOs9A/edit?gid=0#gid=0)" spreadsheet.
+1. Navigate to the "[🪴🌧️🦉 Investor updates](https://docs.google.com/spreadsheets/d/10T7Q9iuHA4vpfV7qZCm6oMd5U1bLftBSobYD0RR8RkM/edit?gid=0#gid=0)" spreadsheet and confirm the data in each column matches the header of that column (e.g. the "Headcount" column actually has headcount values in it). Do this by confirming the "Remote column" value corresponds to the correct column "letter" in the "🗓️ KPIs" tab of the "[📈 OKRs (quarterly goals) + KPIs (everyday metrics)](https://docs.google.com/spreadsheets/d/1Hso0LxqwrRVINCyW_n436bNHmoqhoLhC8bcbvLPOs9A/edit?gid=0#gid=0)" spreadsheet.
 2. Confirm KPI's are up-to-date. If any KPI's aren't completed, at mention the e-group member responsible and ask that the KPI's be completed ASAP in order to send the investor update. 
 3. Copy the following template into an outgoing email with the subject line: "[Investor update] Fleet, YYYY-MM".
 

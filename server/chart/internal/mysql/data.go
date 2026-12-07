@@ -2,7 +2,7 @@ package mysql
 
 import (
 	"context"
-	"fmt"
+	"encoding/hex"
 	"strings"
 	"time"
 
@@ -42,7 +42,12 @@ const scdScrubWriteByteBudget = 2_000_000
 // tests can shrink it to exercise multi-batch behavior.
 var scdScrubWriteBatchCap = 1000
 
-// scdRow is a single row of host_scd_data as fetched by GetSCDData.
+// scdEntityInListMax is the largest entity list sent as an IN clause. With a few thousand IDs MySQL stops using the
+// list for an index range and reads every row of the dataset, so longer lists are filtered in Go instead. var (not
+// const) so tests can shrink it.
+var scdEntityInListMax = 2000
+
+// scdRow is a single row of host_scd_data as streamed by forEachSCDRow.
 type scdRow struct {
 	EntityID     string    `db:"entity_id"`
 	HostBitmap   []byte    `db:"host_bitmap"`
@@ -282,19 +287,20 @@ func (ds *Datastore) recordSnapshot(
 	return nil
 }
 
-// GetSCDData walks buckets of bucketSize across [startDate, endDate] and, for
+// GetSCDData splits [startDate, endDate] into buckets of bucketSize and, for
 // each bucket, aggregates the rows whose interval touches the bucket according
 // to the sample strategy:
-//   - Accumulate: OR every overlapping row (across all entities, unless the
-//     caller restricted entityIDs). For single-entity datasets like uptime this
-//     is "hosts observed at any point in bucket." For multi-entity datasets
+//   - Accumulate: OR every row whose midpoint falls in the bucket (across all
+//     entities, unless the caller restricted entityIDs). For single-entity
+//     datasets like uptime this is "hosts observed at any point in bucket."
+//     For multi-entity datasets
 //     like (future) software usage it's "distinct hosts seen doing anything
 //     tracked during the bucket" — the entity dimension collapses into the
 //     union of hosts touching any entity.
-//   - Snapshot: per entity, take the row active at bucketEnd; OR across
-//     entities. "State as of the end of the bucket" — for multi-entity datasets
-//     like CVE, this is the union of hosts affected by any tracked entity at
-//     bucketEnd.
+//   - Snapshot: OR every row active at bucketEnd (valid_from < bucketEnd <=
+//     valid_to). "State as of the end of the bucket" — for multi-entity
+//     datasets like CVE, this is the union of hosts affected by any tracked
+//     entity at bucketEnd.
 //
 // filterMask is AND-ed into every bucket's merged bitmap so results reflect
 // only hosts visible to the caller. Returns numBuckets =
@@ -302,8 +308,11 @@ func (ds *Datastore) recordSnapshot(
 // (the first label is startDate + bucketSize; the last label is endDate).
 // Zero-valued buckets are included with value 0, not omitted.
 //
+// Rows are streamed and OR-ed into one accumulator per bucket as they arrive,
+// so memory is bounded by the bucket count rather than by the rows read.
+//
 // The caller is responsible for passing bucket-aligned startDate/endDate (e.g.
-// local-midnight-aligned for tz-sensitive rendering); the walker does not
+// local-midnight-aligned for tz-sensitive rendering); GetSCDData does not
 // truncate.
 func (ds *Datastore) GetSCDData(
 	ctx context.Context,
@@ -322,129 +331,259 @@ func (ds *Datastore) GetSCDData(
 		return nil, nil
 	}
 
-	// Fetch every row whose validity interval overlaps any of the buckets. The
-	// walker filters precisely per bucket; this just narrows the scan.
-	firstBucketStart := startDate.Add(bucketSize)
-	lastBucketEnd := endDate.Add(bucketSize)
-	args := []any{dataset, lastBucketEnd, firstBucketStart}
-	var entityClause string
-	switch {
-	case entityIDs == nil:
-		// no clause — match every entity for this dataset
-	case len(entityIDs) == 0:
-		// explicit empty set — match nothing; avoids MySQL syntax error from `IN ()`
-		entityClause = " AND 1=0"
-	default:
-		entityClause = " AND entity_id IN (?)"
-		args = append(args, entityIDs)
-	}
+	// Bucket i is [windowStart + i*bucketSize, windowStart + (i+1)*bucketSize).
+	windowStart := startDate.Add(bucketSize)
+	windowEnd := windowStart.Add(time.Duration(numBuckets) * bucketSize)
+	snapshot := strategy == api.SampleStrategySnapshot
 
-	query := fmt.Sprintf(`
-		SELECT entity_id, host_bitmap, encoding_type, valid_from, valid_to
-		FROM host_scd_data
-		WHERE dataset = ?
-			AND valid_from <  ?
-			AND valid_to   >  ?%s`, entityClause)
-
-	expanded, expandedArgs, err := sqlx.In(query, args...)
-	if err != nil {
-		return nil, ctxerr.Wrap(ctx, err, "expand SCD query args")
-	}
-	expanded = ds.rebind(expanded)
-
-	var rows []scdRow
-	if err := sqlx.SelectContext(ctx, ds.reader(ctx), &rows, expanded, expandedArgs...); err != nil {
-		return nil, ctxerr.Wrap(ctx, err, "get SCD data")
-	}
-
-	// Decode every row to op form once before the per-bucket walk. Decode work
-	// is O(set bits) for roaring rows and O(byte count) for legacy dense rows;
-	// doing it once here avoids re-decoding the same row across overlapping
-	// buckets.
-	decoded := make([]decodedSCDRow, len(rows))
-	for i, r := range rows {
-		rb, err := chart.DecodeBitmap(chart.Blob{Bytes: r.HostBitmap, Encoding: r.EncodingType})
-		if err != nil {
-			return nil, ctxerr.Wrapf(ctx, err, "decode bitmap for entity %q", r.EntityID)
+	acc := make([]*roaring.Bitmap, numBuckets)
+	add := func(i int, bitmap *roaring.Bitmap) {
+		if acc[i] == nil {
+			acc[i] = bitmap.Clone()
+		} else {
+			acc[i].Or(bitmap)
 		}
-		decoded[i] = decodedSCDRow{entityID: r.EntityID, bitmap: rb, validFrom: r.ValidFrom, validTo: r.ValidTo}
+	}
+	err := ds.forEachSCDRow(ctx, dataset, windowStart, windowEnd, entityIDs, snapshot, func(_ string, bitmap *roaring.Bitmap, validFrom, validTo time.Time) {
+		if !snapshot {
+			// Each accumulate row covers one sample period (a UTC hour), but
+			// bucket edges follow the viewer's UTC offset, which can be :30 or
+			// :45. Counting any overlap would put a row that straddles an edge
+			// in two buckets, so count it only in the bucket holding its
+			// midpoint.
+			mid := validFrom.Add(validTo.Sub(validFrom) / 2)
+			if mid.Before(windowStart) || !mid.Before(windowEnd) {
+				return
+			}
+			add(int(mid.Sub(windowStart)/bucketSize), bitmap)
+			return
+		}
+
+		// The query guarantees validFrom < windowEnd and validTo > windowStart.
+		// Clamping validTo keeps hi below numBuckets and keeps the sentinel
+		// from saturating the Duration.
+		if validTo.After(windowEnd) {
+			validTo = windowEnd
+		}
+		// A row is live at bucket i's end when validFrom < end <= validTo.
+		// lo is the bucket holding validFrom. Integer division truncates
+		// toward zero, which only differs from floor for negative offsets,
+		// and those clamp to 0.
+		lo := max(int(validFrom.Sub(windowStart)/bucketSize), 0)
+		// validTo > windowStart, so integer division is floor. hi is the last
+		// bucket whose end is <= validTo.
+		hi := int(validTo.Sub(windowStart)/bucketSize) - 1
+		for i := lo; i <= hi; i++ {
+			add(i, bitmap)
+		}
+	})
+	if err != nil {
+		return nil, err
 	}
 
 	results := make([]api.DataPoint, numBuckets)
-	for i := range numBuckets {
-		bucketStart := startDate.Add(time.Duration(i+1) * bucketSize)
-		bucketEnd := bucketStart.Add(bucketSize)
-		merged := aggregateBucket(decoded, bucketStart, bucketEnd, strategy)
-		if merged != nil && filterMask != nil {
-			merged = chart.BlobAND(merged, filterMask)
-		}
+	for i, bitmap := range acc {
 		results[i] = api.DataPoint{
-			Timestamp: bucketStart,
-			Value:     int(chart.BlobPopcount(merged)), //nolint:gosec // host counts fit comfortably in int
+			Timestamp: windowStart.Add(time.Duration(i) * bucketSize),
+			Value:     scdHostCount(bitmap, filterMask),
 		}
 	}
 	return results, nil
 }
 
-// decodedSCDRow is the in-memory op-form view of an scdRow, produced by
-// decoding the storage-form bytes once at SELECT time and shared across the
-// per-bucket aggregation walk.
-type decodedSCDRow struct {
-	entityID  string
-	bitmap    *roaring.Bitmap
-	validFrom time.Time
-	validTo   time.Time
+// GetSCDSnapshotAt returns the number of distinct hosts, among those in
+// filterMask, in the rows of dataset live at the given instant (valid_from <
+// at <= valid_to). It is one snapshot bucket of GetSCDData, read on its own.
+func (ds *Datastore) GetSCDSnapshotAt(
+	ctx context.Context,
+	dataset string,
+	at time.Time,
+	filterMask *roaring.Bitmap,
+	entityIDs []string,
+) (int, error) {
+	if entityIDs != nil && len(entityIDs) == 0 {
+		return 0, nil
+	}
+	at = at.UTC()
+	allow := scdAllowSet(entityIDs)
+
+	// An entity's rows don't overlap, so only its latest row starting before
+	// the instant can be live at it. Grouping by the unique key's prefix lets
+	// MySQL jump to that row in the index, one entity at a time, so the days
+	// before the instant are never read.
+	//
+	// MySQL only plans that jump when the dataset and the entity list are
+	// literals. As parameters of a prepared statement, which is how the driver
+	// sends any query with arguments, it reads every index entry of the listed
+	// entities instead. They are therefore written as hex literals, which
+	// cannot carry SQL.
+	var entityClause string
+	if entityIDs != nil && allow == nil {
+		literals := make([]string, len(entityIDs))
+		for i, id := range entityIDs {
+			literals[i] = scdHexLiteral(id)
+		}
+		entityClause = ` AND entity_id IN (` + strings.Join(literals, `, `) + `)`
+	}
+	query := `
+		SELECT d.entity_id, d.host_bitmap, d.encoding_type, d.valid_from, d.valid_to
+		FROM (
+			SELECT dataset, entity_id, MAX(valid_from) AS valid_from
+			FROM host_scd_data
+			WHERE dataset = ` + scdHexLiteral(dataset) + `
+				AND valid_from < ?` + entityClause + `
+			GROUP BY dataset, entity_id
+		) latest
+		JOIN host_scd_data d
+			ON d.dataset = latest.dataset AND d.entity_id = latest.entity_id AND d.valid_from = latest.valid_from
+		WHERE d.valid_to >= ?`
+
+	var hosts *roaring.Bitmap
+	err := ds.streamSCDRows(ctx, query, []any{at, at}, allow, func(_ string, bitmap *roaring.Bitmap, _, _ time.Time) {
+		if hosts == nil {
+			hosts = bitmap.Clone()
+		} else {
+			hosts.Or(bitmap)
+		}
+	})
+	if err != nil {
+		return 0, err
+	}
+	return scdHostCount(hosts, filterMask), nil
 }
 
-// aggregateBucket returns the merged bitmap for a single bucket given the
-// sample strategy. For Accumulate, ORs every overlapping row (entity dimension
-// collapses into the union — correct for "distinct hosts seen doing anything
-// tracked"). For Snapshot, picks the row active at bucketEnd per entity and
-// ORs across entities.
-func aggregateBucket(rows []decodedSCDRow, bucketStart, bucketEnd time.Time, strategy api.SampleStrategy) *roaring.Bitmap {
-	if strategy == api.SampleStrategySnapshot {
-		// Per entity, the row "active at bucketEnd" is the one whose
-		// [valid_from, valid_to) covers the instant bucketEnd-ε. For interval
-		// boundaries, that's valid_from < bucketEnd AND valid_to >= bucketEnd.
-		// Write semantics ensure at most one such row per (entity, moment).
-		var merged *roaring.Bitmap
-		seen := make(map[string]struct{})
-		for _, r := range rows {
-			if !r.validFrom.Before(bucketEnd) || r.validTo.Before(bucketEnd) {
-				continue
-			}
-			if _, dup := seen[r.entityID]; dup {
-				continue
-			}
-			seen[r.entityID] = struct{}{}
-			merged = orInto(merged, r.bitmap)
-		}
-		return merged
+// scdHostCount returns how many hosts of filterMask are in hosts. A nil hosts
+// is empty and a nil filterMask keeps every host.
+func scdHostCount(hosts, filterMask *roaring.Bitmap) int {
+	var count uint64
+	switch {
+	case hosts == nil:
+	case filterMask != nil:
+		count = hosts.AndCardinality(filterMask)
+	default:
+		count = hosts.GetCardinality()
 	}
-
-	// Accumulate: OR every row that overlaps the bucket.
-	var merged *roaring.Bitmap
-	for _, r := range rows {
-		if !r.validFrom.Before(bucketEnd) || !r.validTo.After(bucketStart) {
-			continue
-		}
-		merged = orInto(merged, r.bitmap)
-	}
-	return merged
+	return int(count) //nolint:gosec // host counts fit comfortably in int
 }
 
-// orInto returns merged OR rb. When merged is nil, returns a clone of rb so
-// subsequent ORs on merged don't mutate the source row's cached bitmap. Once
-// merged is non-nil, future ORs mutate merged in place (cheap; we own it).
-func orInto(merged, rb *roaring.Bitmap) *roaring.Bitmap {
-	if rb == nil || rb.IsEmpty() {
-		return merged
+// scdHexLiteral returns s as a MySQL string literal spelled in hex digits, so
+// no content of s can end the literal.
+func scdHexLiteral(s string) string {
+	return `_utf8mb4 X'` + hex.EncodeToString([]byte(s)) + `'`
+}
+
+// scdValidToIndexMaxWindow and scdValidToIndexMinEntities bound the snapshot
+// reads with an entity IN list that forEachSCDRow sends through the valid_to
+// index. Measured on 30 days of hourly CVE data for 10,000 hosts and 12,000
+// CVEs, a 25-entity list over 14 days costs the same either way; a shorter
+// window or a longer list favors the index.
+const (
+	scdValidToIndexMaxWindow   = 14 * 24 * time.Hour
+	scdValidToIndexMinEntities = 25
+)
+
+// forEachSCDRow streams the rows of dataset whose validity overlaps (from, to)
+// and calls fn once per row as it arrives. fn must clone a bitmap it keeps.
+//
+// entityIDs: nil matches every entity; empty non-nil matches nothing and runs
+// no query; otherwise only the listed entities are passed to fn.
+func (ds *Datastore) forEachSCDRow(
+	ctx context.Context,
+	dataset string,
+	from, to time.Time,
+	entityIDs []string,
+	snapshot bool,
+	fn func(entityID string, bitmap *roaring.Bitmap, validFrom, validTo time.Time),
+) error {
+	if entityIDs != nil && len(entityIDs) == 0 {
+		return nil
 	}
-	if merged == nil {
-		return rb.Clone()
+	allow := scdAllowSet(entityIDs)
+	inList := entityIDs != nil && allow == nil
+
+	// Left alone, MySQL enters through (dataset, entity_id, valid_from), which
+	// cannot bound valid_to: it reads the dataset's rows since the start of
+	// retention however short the window is. The valid_to index reads only
+	// the rows ending inside the window or later. It spans every dataset and
+	// every entity though, so it is left out where the default plan reads
+	// less: accumulate datasets, which hold one row per sample, and entity IN
+	// lists that are short or span a long window.
+	var indexHint string
+	if snapshot && (!inList || (to.Sub(from) <= scdValidToIndexMaxWindow && len(entityIDs) >= scdValidToIndexMinEntities)) {
+		indexHint = ` FORCE INDEX (idx_valid_to_dataset)`
 	}
-	merged.Or(rb)
-	return merged
+
+	query := `
+		SELECT entity_id, host_bitmap, encoding_type, valid_from, valid_to
+		FROM host_scd_data` + indexHint + `
+		WHERE dataset = ?
+			AND valid_from < ?
+			AND valid_to   > ?`
+	args := []any{dataset, to, from}
+	if inList {
+		query += ` AND entity_id IN (?)`
+		args = append(args, entityIDs)
+	}
+	return ds.streamSCDRows(ctx, query, args, allow, fn)
+}
+
+// scdAllowSet returns the set a read checks each row's entity against in Go
+// when entityIDs is too long to send as an IN list, and nil otherwise.
+func scdAllowSet(entityIDs []string) map[string]struct{} {
+	if len(entityIDs) <= scdEntityInListMax {
+		return nil
+	}
+	allow := make(map[string]struct{}, len(entityIDs))
+	for _, id := range entityIDs {
+		allow[id] = struct{}{}
+	}
+	return allow
+}
+
+// streamSCDRows runs a query selecting the scdRow columns and calls fn once
+// per row as it arrives, skipping entities missing from a non-nil allow. fn
+// must clone a bitmap it keeps.
+func (ds *Datastore) streamSCDRows(
+	ctx context.Context,
+	query string,
+	args []any,
+	allow map[string]struct{},
+	fn func(entityID string, bitmap *roaring.Bitmap, validFrom, validTo time.Time),
+) error {
+	expanded, expandedArgs, err := sqlx.In(query, args...)
+	if err != nil {
+		return ctxerr.Wrap(ctx, err, "expand SCD query args")
+	}
+	expanded = ds.rebind(expanded)
+
+	// sqlclosecheck can't see through the QueryerContext interface to verify
+	// the deferred Close below.
+	rows, err := ds.reader(ctx).QueryxContext(ctx, expanded, expandedArgs...) //nolint:sqlclosecheck
+	if err != nil {
+		return ctxerr.Wrap(ctx, err, "get SCD data")
+	}
+	defer rows.Close()
+
+	var r scdRow
+	for rows.Next() {
+		if err := rows.StructScan(&r); err != nil {
+			return ctxerr.Wrap(ctx, err, "scan SCD row")
+		}
+		if allow != nil {
+			if _, ok := allow[r.EntityID]; !ok {
+				continue
+			}
+		}
+		rb, err := chart.DecodeBitmap(chart.Blob{Bytes: r.HostBitmap, Encoding: r.EncodingType})
+		if err != nil {
+			return ctxerr.Wrapf(ctx, err, "decode bitmap for entity %q", r.EntityID)
+		}
+		fn(r.EntityID, rb, r.ValidFrom, r.ValidTo)
+	}
+	if err := rows.Err(); err != nil {
+		return ctxerr.Wrap(ctx, err, "iterate SCD rows")
+	}
+	return nil
 }
 
 // CleanupSCDData deletes closed SCD rows whose valid_to is older than the

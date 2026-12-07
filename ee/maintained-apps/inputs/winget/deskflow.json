@@ -1,0 +1,11 @@
+{
+  "name": "Deskflow",
+  "slug": "deskflow/windows",
+  "package_identifier": "Deskflow.Deskflow",
+  "unique_identifier": "Deskflow",
+  "program_publisher": "Deskflow Devs",
+  "installer_arch": "x64",
+  "installer_type": "msi",
+  "installer_scope": "machine",
+  "default_categories": ["Productivity"]
+}

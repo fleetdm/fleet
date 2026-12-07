@@ -267,6 +267,14 @@ func (s *integrationTestSuite) TestHostsCount() {
 	)
 	assert.Equal(t, 1, resp.Count)
 
+	// the count by label accepts the list's sort keys and ignores its page
+	resp = countHostsResponse{}
+	s.DoJSON(
+		"GET", "/api/latest/fleet/hosts/count", req, http.StatusOK, &resp,
+		"label_id", fmt.Sprint(label.ID), "order_key", "issues", "page", "1",
+	)
+	assert.Equal(t, 1, resp.Count)
+
 	// there are 3 hosts, whos names end with ...local0, ...local1, ...local2
 	// query by host name
 
@@ -329,10 +337,16 @@ func (s *integrationTestSuite) TestHostsCount() {
 	// but it is still validated for a correct value when provided (as that happens in a middleware before the handler)
 	s.DoJSON("GET", "/api/latest/fleet/hosts/count", nil, http.StatusBadRequest, &resp, "low_disk_space", "123456")
 
+	// the count accepts the list's sort keys
+	s.DoJSON("GET", "/api/latest/fleet/hosts/count", nil, http.StatusOK, &resp, "order_key", "issues")
+	require.Equal(t, len(hosts), resp.Count)
+
 	// filter by MDM criteria without any host having such information
 	s.DoJSON("GET", "/api/latest/fleet/hosts/count", nil, http.StatusOK, &resp, "mdm_id", fmt.Sprint(999))
 	require.Equal(t, 0, resp.Count)
 	s.DoJSON("GET", "/api/latest/fleet/hosts/count", nil, http.StatusOK, &resp, "mdm_enrollment_status", "manual")
+	require.Equal(t, 0, resp.Count)
+	s.DoJSON("GET", "/api/latest/fleet/hosts/count", nil, http.StatusOK, &resp, "connected_to_fleet", "true", "fleet_id", "0")
 	require.Equal(t, 0, resp.Count)
 
 	// set MDM information on a host
@@ -632,6 +646,9 @@ func (s *integrationTestSuite) TestListHosts() {
 	assert.Nil(t, resp.Software)
 	assert.Nil(t, resp.MDMSolution)
 	assert.Nil(t, resp.MunkiIssue)
+	resp = listHostsResponse{}
+	s.DoJSON("GET", "/api/latest/fleet/hosts", nil, http.StatusOK, &resp, "connected_to_fleet", "true", "fleet_id", "0")
+	require.Empty(t, resp.Hosts)
 	// and same by munki issue id
 	resp = listHostsResponse{}
 	s.DoJSON("GET", "/api/latest/fleet/hosts", nil, http.StatusOK, &resp, "munki_issue_id", fmt.Sprint(999))
@@ -1660,7 +1677,7 @@ func (s *integrationTestSuite) TestHostEndpointsAcceptIdentifiers() {
 		{path: "/api/latest/fleet/hosts/%s/macadmins", wantStatus: http.StatusOK},
 		{path: "/api/latest/fleet/hosts/%s/software", wantStatus: http.StatusOK},
 		{path: "/api/latest/fleet/hosts/%s/encryption_key", wantStatus: http.StatusBadRequest},
-		{path: "/api/latest/fleet/hosts/%s/recovery_lock_password", wantStatus: http.StatusUnprocessableEntity},
+		{path: "/api/latest/fleet/hosts/%s/recovery_lock_password", wantStatus: http.StatusPaymentRequired},
 		{path: "/api/latest/fleet/hosts/%s/certificates", wantStatus: http.StatusOK},
 		{path: "/api/latest/fleet/hosts/%s/configuration_profiles", wantStatus: http.StatusBadRequest, unknownHostStatus: http.StatusBadRequest},
 		{path: "/api/latest/fleet/hosts/%s/activities", wantStatus: http.StatusOK},
@@ -2542,6 +2559,7 @@ func (s *integrationTestSuite) TestHostDeviceURL() {
 		s.DoJSON("GET", fmt.Sprintf("/api/latest/fleet/hosts/%d/device_url", host.ID), nil, http.StatusForbidden, &resp)
 	})
 }
+
 func (s *integrationTestSuite) TestAndroidHostRefetchNotSupported() {
 	t := s.T()
 

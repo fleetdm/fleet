@@ -49,7 +49,6 @@ module.exports.policies = {
   'view-software-management': true,
   'deliver-mdm-demo-email': true,
   'view-support': true,
-  'view-integrations': true,
   'deliver-talk-to-us-form-submission': true,
   'get-human-interpretation-from-osquery-sql': true,
   'customers/view-new-license': true,
@@ -81,7 +80,6 @@ module.exports.policies = {
   'deliver-whitepaper-download-request': true,
   'deliver-partner-registration-submission': true,
   'view-partners': true,
-  'deliver-webinar-access-request': true,
   'view-download': true,
   'view-endpoint-governance': true,
   'view-security-and-control': true,
@@ -96,4 +94,5 @@ module.exports.policies = {
   'view-cybersecurity': true,
   'view-windows': true,
   'view-apple': true,
+  'view-compare': true,
 };

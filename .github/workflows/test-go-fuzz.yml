@@ -2,7 +2,7 @@ name: Go fuzz tests
 
 on:
   schedule:
-    - cron: "35 3 * * *"
+    - cron: "35 3 * * 1-5"
   workflow_dispatch:
 
 permissions: {}

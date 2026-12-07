@@ -111,6 +111,7 @@ func TestValidateSqlInput(t *testing.T) {
 		{"/Applications/DCV Viewer.app", true},
 		{"C:\\Program Files\\TeamViewer", true},
 		{"com.google.Chrome", true},
+		{"Qalculate!", true},
 		{"' OR '1'='1", false},
 		{"' OR 1=1--", false},
 		{"'; DROP TABLE users; --", false},

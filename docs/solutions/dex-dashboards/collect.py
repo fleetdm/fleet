@@ -295,7 +295,12 @@ def collect(fleet, keep=None, workers=None, per_page=20, checkpoint=None, deadli
         hosts, software = [], {}
         for h in d.get("hosts") or []:
             row = {k: h.get(k) for k in HOST_FIELDS}
+            # Fleet 5 sends only fleet_id/fleet_name; older servers only team_id/team_name.
+            row["team_id"] = h.get("fleet_id", h.get("team_id"))
+            row["team_name"] = h.get("fleet_name", h.get("team_name"))
             row["failing_policies"] = (h.get("issues") or {}).get("failing_policies_count")
+            # Fleet Premium only; Fleet Free leaves it out.
+            row["critical_vulns"] = (h.get("issues") or {}).get("critical_vulnerabilities_count")
             row["mdm_status"] = (h.get("mdm") or {}).get("enrollment_status")
             hosts.append(row)
             software[str(h["id"])] = compact_software(h.get("software"), keep)

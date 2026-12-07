@@ -66,6 +66,16 @@
   moreInfoUrl: "https://docs.google.com/spreadsheets/d/1IWfQtSkOQgm_JIQZ0i2y3A8aaK5vQW1ayWRk6-4FOp0/edit?gid=0#gid=0" 
   dri: "noahtalerman"
 -
+  task: "Check for new Android MDM features"
+  startedOn: "2026-11-30"
+  frequency: "Monthly"
+  description: "1. Compare the Android policy fields (`androidmanagement/v1`) in the `google.golang.org/api` version in Fleet's `go.mod` with the latest release. Don't rely on Google's release notes, which miss some changes. 2. If fields were added or removed, file a story to bump `google.golang.org/api`."
+  moreInfoUrl: "https://pkg.go.dev/google.golang.org/api/androidmanagement/v1"
+  dri: "leanngove"
+  autoIssue:
+    labels: [ ":product", "#g-byod" ]
+    repo: "fleet"
+-
   task: "User story review"
   startedOn: "2025-01-16"
   frequency: "Weekly"
@@ -107,18 +117,18 @@
   frequency: "Triweekly"
   description: "After kickoff: 1. Check for API design PRs on estimated stories that were not brought into the release cycle, then @-mention the product designer to request documentation changes be reverted. 2. Check for unmerged API design PRs on the release docs branch (filter: is:pr is:open base:docs-vX.X.X). For stories that made it into the release cycle, merge the PR. For stories that did not make it in, close the PR and @-mention the author."
   moreInfoUrl: ""
-  dri: "rachaelshaw"
+  dri: "noahtalerman"
 -
   task: "Create release documentation PR"
   startedOn: "2025-10-31"
   frequency: "Triweekly"
   description: "1. Close any draft PRs (to auto-generated docs) for released features. 2. Prepare documentation PR to `main`. 3. @-mention release DRI"
   moreInfoUrl: ""
-  dri: "rachaelshaw"
+  dri: "noahtalerman"
 -
   task: "Update release documentation branches"
   startedOn: "2025-10-31"
   frequency: "Triweekly"
   description: "After a release documentation PR is merged to `main`, merge the latest from `main` into each upcoming release docs branch."
   moreInfoUrl: ""
-  dri: "rachaelshaw"
+  dri: "noahtalerman"

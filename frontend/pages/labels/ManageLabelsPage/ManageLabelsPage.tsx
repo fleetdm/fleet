@@ -6,7 +6,7 @@ import Button from "components/buttons/Button";
 import DataError from "components/DataError";
 import MainContent from "components/MainContent";
 import PageDescription from "components/PageDescription";
-import Spinner from "components/Spinner";
+import PageLoadingSpinner from "components/PageLoadingSpinner";
 import { notify } from "components/ToastNotification";
 import { AppContext } from "context/app";
 import useGitOpsMode from "hooks/useGitOpsMode";
@@ -96,7 +96,7 @@ const ManageLabelsPage = ({ router }: IManageLabelsPageProps): JSX.Element => {
 
   const renderTable = useCallback(() => {
     if (isLoading || !currentUser || !labels) {
-      return <Spinner />;
+      return <PageLoadingSpinner />;
     }
     if (error) {
       return <DataError />;

@@ -10,8 +10,26 @@
   },
   {
     "software": {
+      "name": ["/^Linear \\d+(\\.\\d+)*$/"],
+      "source": ["programs"]
+    },
+    "filter": {
+      "skip": true
+    }
+  },
+  {
+    "software": {
       "name": ["codex"],
       "source": ["homebrew_packages"]
+    },
+    "filter": {
+      "skip": true
+    }
+  },
+  {
+    "software": {
+      "name": ["ninja"],
+      "source": ["homebrew_packages", "python_packages", "pacman_packages", "chocolatey_packages"]
     },
     "filter": {
       "skip": true
@@ -36,6 +54,16 @@
     "filter": {
       "product": ["vault"],
       "vendor": ["hashicorp"]
+    }
+  },
+  {
+    "software": {
+      "name": ["openvpn"],
+      "source": ["homebrew_packages"]
+    },
+    "filter": {
+      "product": ["openvpn"],
+      "vendor": ["openvpn"]
     }
   },
   {
@@ -378,6 +406,24 @@
   {
     "software": {
       "name": ["teamcity"],
+      "source": ["homebrew_packages"]
+    },
+    "filter": {
+      "skip": true
+    }
+  },
+  {
+    "software": {
+      "name": ["mako"],
+      "source": ["homebrew_packages"]
+    },
+    "filter": {
+      "skip": true
+    }
+  },
+  {
+    "software": {
+      "name": ["omni"],
       "source": ["homebrew_packages"]
     },
     "filter": {

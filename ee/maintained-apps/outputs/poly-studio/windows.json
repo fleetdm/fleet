@@ -1,0 +1,23 @@
+{
+  "versions": [
+    {
+      "version": "5.2.0.741",
+      "queries": {
+        "exists": "SELECT 1 FROM programs WHERE name = 'Poly Studio' AND publisher = 'HP Inc.';",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'Poly Studio' AND publisher = 'HP Inc.' AND version_compare(version, '5.2.0.741') < 0);",
+        "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'poly studio.exe');"
+      },
+      "installer_url": "https://swupdate.lens.poly.com/lens-desktop-windows/5.2.0.741/0/PolyStudio-5.2.0.741-x64.msi",
+      "install_script_ref": "22e48c46",
+      "uninstall_script_ref": "749006c0",
+      "sha256": "faadcc953929ec08aa466f2e8bc1569a3259963ca39880ca4f966ece1e2a6d6b",
+      "default_categories": [
+        "Communication"
+      ]
+    }
+  ],
+  "refs": {
+    "22e48c46": "$logFile = \"${env:TEMP}/fleet-install-software.log\"\n\n# MSI exit codes that indicate success. 3010 = ERROR_SUCCESS_REBOOT_REQUIRED,\n# 1641 = ERROR_SUCCESS_REBOOT_INITIATED. Treat these as success rather than failure.\n$successCodes = @(0, 3010, 1641)\n\ntry {\n\n$installProcess = Start-Process msiexec.exe `\n  -ArgumentList \"/quiet /norestart /lv `\"${logFile}`\" /i `\"${env:INSTALLER_PATH}`\"\" `\n  -PassThru -Verb RunAs -Wait\n\nGet-Content $logFile -Tail 500\n\nif ($successCodes -contains $installProcess.ExitCode) {\n  Exit 0\n}\n\nExit $installProcess.ExitCode\n\n} catch {\n  Write-Host \"Error: $_\"\n  Exit 1\n}\n",
+    "749006c0": "# The Poly Studio MSI is a chainer that installs two other MSIs and doesn't stay\n# registered itself, so uninstall those by their own upgrade codes. Poly Lens\n# Desktop uses the same Lens Control Service, so leave it when Poly Lens is installed.\n$ErrorActionPreference = 'Stop'\n$inst = New-Object -ComObject \"WindowsInstaller.Installer\"\n$timeoutSeconds = 300  # 5 minute timeout per product\n\n$polyStudioUpgradeCode = '{F2DF66E0-0805-11EB-ADC1-0242AC120002}'\n$lensControlServiceUpgradeCode = '{8CADC38F-F0FB-43AF-9AB1-187665C977AE}'\n\n# MSI exit codes that indicate success. 3010 = ERROR_SUCCESS_REBOOT_REQUIRED,\n# 1641 = ERROR_SUCCESS_REBOOT_INITIATED. Treat these as success rather than failure.\n$successCodes = @(0, 3010, 1641)\n\nfunction Uninstall-Related([string]$upgradeCode) {\n    foreach ($product_code in $inst.RelatedProducts($upgradeCode)) {\n        $process = Start-Process msiexec -ArgumentList @(\"/quiet\", \"/x\", $product_code, \"/norestart\") -PassThru\n\n        $completed = $process.WaitForExit($timeoutSeconds * 1000)\n        if (-not $completed) {\n            Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue\n            Exit 1603  # ERROR_UNINSTALL_FAILURE\n        }\n\n        if ($successCodes -notcontains $process.ExitCode) {\n            Write-Output \"Uninstall for $($product_code) exited $($process.ExitCode)\"\n            Exit $process.ExitCode\n        }\n        Write-Output \"Uninstalled $product_code\"\n    }\n}\n\nUninstall-Related $polyStudioUpgradeCode\n\n$polyLens = Get-ItemProperty -Path @(\n    'HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*',\n    'HKLM:\\SOFTWARE\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*'\n) -ErrorAction SilentlyContinue | Where-Object {\n    $_.DisplayName -like 'Poly Lens*' -and $_.DisplayName -ne 'Poly Lens Control Service'\n}\nif ($polyLens) {\n    Write-Output \"Keeping Poly Lens Control Service, which $(@($polyLens)[0].DisplayName) also uses.\"\n} else {\n    Uninstall-Related $lensControlServiceUpgradeCode\n}\n\nExit 0\n"
+  }
+}

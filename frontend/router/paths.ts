@@ -45,13 +45,6 @@ export default {
 
   // Dashboard pages
   DASHBOARD: `${URL_PREFIX}/dashboard`,
-  DASHBOARD_LINUX: `${URL_PREFIX}/dashboard/linux`,
-  DASHBOARD_MAC: `${URL_PREFIX}/dashboard/mac`,
-  DASHBOARD_WINDOWS: `${URL_PREFIX}/dashboard/windows`,
-  DASHBOARD_CHROME: `${URL_PREFIX}/dashboard/chrome`,
-  DASHBOARD_IOS: `${URL_PREFIX}/dashboard/ios`,
-  DASHBOARD_IPADOS: `${URL_PREFIX}/dashboard/ipados`,
-  DASHBOARD_ANDROID: `${URL_PREFIX}/dashboard/android`,
 
   /**
    * Admin pages

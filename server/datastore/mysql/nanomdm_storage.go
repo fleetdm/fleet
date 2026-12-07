@@ -14,6 +14,7 @@ import (
 	abmctx "github.com/fleetdm/fleet/v4/server/contexts/apple_bm"
 	"github.com/fleetdm/fleet/v4/server/contexts/ctxerr"
 	"github.com/fleetdm/fleet/v4/server/fleet"
+	apple_mdm "github.com/fleetdm/fleet/v4/server/mdm/apple"
 	"github.com/fleetdm/fleet/v4/server/mdm/assets"
 	nanodep_client "github.com/fleetdm/fleet/v4/server/mdm/nanodep/client"
 	nanodep_mysql "github.com/fleetdm/fleet/v4/server/mdm/nanodep/storage/mysql"
@@ -415,7 +416,19 @@ func (s *NanoMDMStorage) SetDiskEncryptionKeyRotationFailed(ctx context.Context,
 // nanomdm_mysql.MySQLStorage. It does call
 // nanomdm_mysql.MySQLStorage.ClearQueue, but expands on its behavior.
 func (s *NanoMDMStorage) ClearQueue(r *mdm.Request) error {
-	err := common_mysql.WithRetryTxx(r.Context, s.db, func(tx sqlx.ExtContext) error {
+	// nanomdm clears the queue on every Authenticate in case the device unenrolled. A renewal's
+	// Authenticate comes from a device that stays enrolled and still runs what it deferred, such
+	// as a NotNow SetRecoveryLock.
+	renewal, err := s.isRenewalAuthenticate(r)
+	if err != nil {
+		return err
+	}
+	if renewal {
+		s.logger.InfoContext(r.Context, "keeping the command queue for a renewal", "host_uuid", r.ID)
+		return nil
+	}
+
+	err = common_mysql.WithRetryTxx(r.Context, s.db, func(tx sqlx.ExtContext) error {
 		if err := s.ds.ClearMDMUpcomingActivitiesDB(r.Context, tx, r.ID); err != nil {
 			return err
 		}
@@ -432,6 +445,22 @@ func (s *NanoMDMStorage) ClearQueue(r *mdm.Request) error {
 	// is no longer queued, which the next rotation request treats as stale, whereas
 	// a cleared marker with its command still queued would allow a second rotation.
 	return clearHostDiskEncryptionKeyRotationByHostUUIDDB(r.Context, s.db, r.ID)
+}
+
+// isRenewalAuthenticate reports whether r is the Authenticate of an identity renewal, decided the way
+// MDMAppleCheckinAndCommandService.Authenticate decides it: a renewal is pending for the enrollment
+// and the device's certificate isn't from a new enrollment.
+func (s *NanoMDMStorage) isRenewalAuthenticate(r *mdm.Request) (bool, error) {
+	if apple_mdm.CertIsFromNewEnrollment(r.Certificate) {
+		return false, nil
+	}
+	var pending bool
+	if err := sqlx.GetContext(r.Context, s.db, &pending,
+		`SELECT EXISTS (SELECT 1 FROM nano_cert_auth_associations WHERE id = ? AND renew_command_uuid IS NOT NULL)`,
+		r.ID); err != nil {
+		return false, ctxerr.Wrap(r.Context, err, "checking for a pending renewal")
+	}
+	return pending, nil
 }
 
 // NewMDMAppleDEPStorage returns a MySQL nanodep storage that uses the Datastore

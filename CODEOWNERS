@@ -47,6 +47,7 @@ go.mod @fleetdm/go
 /cmd/maintained-apps/validate/
 /orbit/ @sharon-fdm @lucasmrod @lukeheath
 /pkg/mdm/profilevalidation/outputs/ @fleetdm/go
+/pkg/profilegenerator/ @fleetdm/go
 
 # Orbit paths owned by other teams (medium risk: Sharon + Lucas + team TL/EM)
 /orbit/pkg/bitlocker/          @sharon-fdm @lucasmrod @juan-fdz-hawa @getvictor
@@ -100,18 +101,22 @@ go.mod @fleetdm/go
 #
 # (see website/config/custom.js for DRIs of other paths not listed here)
 ##############################################################################################
-/docs                                                   @rachaelshaw
+/docs                                                   @noahtalerman
 # « docs/solutions: DRI (ddribeiro) is configured in website/config/custom.js (githubRepoDRIByPath), not here.
 #   This entry intentionally has no owners, so no one is a required reviewer and /docs above doesn't apply.
 /docs/solutions
 /docs/solutions/dex-dashboards                          @allenhouchins # « Required review for the DEX dashboard scripts, which customers run with their Fleet API token. An exception to the custom.js rule above.
-/docs/Configuration                                     @rachaelshaw
+# « docs/mdm-commands.yml: auto-approvers (mikermcneil, noahtalerman) are configured in website/config/custom.js (githubRepoMaintainersByPath).
+#   This entry intentionally has no owners, so no one is a required reviewer and /docs above doesn't apply.
+/docs/mdm-commands.yml
+# « Configuration and REST API docs: no required reviewer, so anyone at Fleet can approve.
+#   noahtalerman (interim API design DRI) is auto-requested for review via githubRepoDRIByPath in website/config/custom.js.
+/docs/Configuration
 /docs/Contributing                                      @lukeheath @georgekarrv @sharon-fdm # « Contributing docs are owned by the EMs only — don't add per-path individual owners here (see https://github.com/fleetdm/fleet/issues/46731)
-/docs/API/rest-api.md                                   @rachaelshaw # « REST API reference documentation
-/docs/API/global-audit-logs.md                          @rachaelshaw
-/docs/API/host-audit-logs.md                            @rachaelshaw
-/docs/Contributing/reference/api-for-contributors.md    @rachaelshaw
-/docs/Contributing/reference/configuration-for-contributors.md @rachaelshaw
+/docs/API/rest-api.md
+/docs/API/global-audit-logs.md                          @noahtalerman
+/docs/API/host-audit-logs.md                            @noahtalerman
+/docs/Contributing/reference/configuration-for-contributors.md @noahtalerman
 /docs/Get\ started/why-fleet.md                         @mike-j-thomas
 /render.yaml                                            @rfairburn @fsahinler
 /it-and-security                                        @allenhouchins

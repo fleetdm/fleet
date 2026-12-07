@@ -65,6 +65,8 @@ func createUserEndpoint(ctx context.Context, request interface{}, svc fleet.Serv
 
 var errMailerRequiredForMFA = badRequest("Email must be set up to enable Fleet MFA")
 
+var errMailerRequiredForEmailChange = badRequest("Email must be set up to change a user's email")
+
 func validateAPIEndpointRefs(ctx context.Context, refs *[]fleet.APIEndpointRef) error {
 	if refs == nil {
 		// Absent (nil pointer): no change.
@@ -162,17 +164,20 @@ func (svc *Service) CreateUser(ctx context.Context, p fleet.UserPayload) (*fleet
 		if err != nil {
 			return nil, nil, ctxerr.Wrap(ctx, err, "fetching teams in attempt to verify team exists")
 		}
-		teamIDs := map[uint]struct{}{}
+		teamNames := map[uint]string{}
 		for _, team := range teamsSummary {
-			teamIDs[team.ID] = struct{}{}
+			teamNames[team.ID] = team.Name
 		}
-		for _, userTeam := range teams {
-			_, ok := teamIDs[userTeam.Team.ID]
+		// teams shares its backing array with *p.Teams, so naming the fleets
+		// here also names them in the role-change activities.
+		for i := range teams {
+			name, ok := teamNames[teams[i].Team.ID]
 			if !ok {
 				return nil, nil, ctxerr.Wrap(
-					ctx, fleet.NewInvalidArgumentError("fleets.id", fmt.Sprintf("fleet with id %d does not exist", userTeam.Team.ID)),
+					ctx, fleet.NewInvalidArgumentError("fleets.id", fmt.Sprintf("fleet with id %d does not exist", teams[i].Team.ID)),
 				)
 			}
+			teams[i].Team.Name = name
 		}
 	}
 
@@ -187,17 +192,11 @@ func (svc *Service) CreateUser(ctx context.Context, p fleet.UserPayload) (*fleet
 
 	// make sure we can send email before requiring email sending to log in
 	if p.MFAEnabled != nil && *p.MFAEnabled {
-		config, err := svc.ds.AppConfig(ctx)
+		canSend, err := svc.canSendEmail(ctx)
 		if err != nil {
 			return nil, nil, err
 		}
-
-		var smtpSettings fleet.SMTPSettings
-		if config.SMTPSettings != nil {
-			smtpSettings = *config.SMTPSettings
-		}
-
-		if !svc.mailService.CanSendEmail(smtpSettings) {
+		if !canSend {
 			return nil, nil, errMailerRequiredForMFA
 		}
 	}
@@ -246,6 +245,7 @@ type fleetsPayload struct {
 
 type createAPIOnlyUserRequest struct {
 	Name         *string                 `json:"name,omitempty"`
+	Email        *string                 `json:"email,omitempty"`
 	GlobalRole   *string                 `json:"global_role,omitempty"`
 	Fleets       *[]fleetsPayload        `json:"fleets,omitempty"`
 	APIEndpoints *[]fleet.APIEndpointRef `json:"api_endpoints,omitempty"`
@@ -269,12 +269,17 @@ func createAPIOnlyUserEndpoint(ctx context.Context, request any, svc fleet.Servi
 			Err: ctxerr.New(ctx, "failed to get logged user"),
 		}, nil
 	}
-	email, err := server.GenerateRandomEmail(vc.Email())
-	if err != nil {
-		setAuthCheckedOnPreAuthErr(ctx)
-		return createUserResponse{
-			Err: ctxerr.Wrap(ctx, err, "generate user email"),
-		}, nil
+	var email string
+	if req.Email != nil {
+		email = *req.Email
+	} else {
+		email, err = server.GenerateRandomEmail(vc.Email())
+		if err != nil {
+			setAuthCheckedOnPreAuthErr(ctx)
+			return createUserResponse{
+				Err: ctxerr.Wrap(ctx, err, "generate user email"),
+			}, nil
+		}
 	}
 
 	var fleets []fleet.UserTeam
@@ -782,17 +787,11 @@ func (svc *Service) ModifyUser(ctx context.Context, userID uint, p fleet.UserPay
 			}
 
 			// make sure we can send email before requiring email sending to log in
-			config, err := svc.ds.AppConfig(ctx)
+			canSend, err := svc.canSendEmail(ctx)
 			if err != nil {
 				return nil, err
 			}
-
-			var smtpSettings fleet.SMTPSettings
-			if config.SMTPSettings != nil {
-				smtpSettings = *config.SMTPSettings
-			}
-
-			if !svc.mailService.CanSendEmail(smtpSettings) {
+			if !canSend {
 				return nil, errMailerRequiredForMFA
 			}
 		}
@@ -845,9 +844,9 @@ func (svc *Service) ModifyUser(ctx context.Context, userID uint, p fleet.UserPay
 		user.Name = *p.Name
 	}
 
-	if p.Email != nil && *p.Email != user.Email {
-		err = svc.modifyEmailAddress(ctx, user, *p.Email, p.Password)
-		if err != nil {
+	emailChanged := p.Email != nil && *p.Email != user.Email
+	if emailChanged {
+		if err := svc.validateEmailChange(ctx, user, *p.Email, p.Password); err != nil {
 			return nil, err
 		}
 	}
@@ -918,6 +917,16 @@ func (svc *Service) ModifyUser(ctx context.Context, userID uint, p fleet.UserPay
 		user.GlobalRole = nil
 	}
 
+	var emailChangeToken string
+	if emailChanged {
+		// Sent before saving so a failed send leaves nothing saved. The token is stored after the
+		// save, because a password change deletes pending email changes.
+		emailChangeToken, err = svc.sendEmailChangeLink(ctx, *p.Email)
+		if err != nil {
+			return nil, err
+		}
+	}
+
 	switch {
 	case isGlobalAdminDemotion:
 		// Use atomic check+save to prevent TOCTOU race when demoting the last admin.
@@ -938,6 +947,9 @@ func (svc *Service) ModifyUser(ctx context.Context, userID uint, p fleet.UserPay
 			// Clean up password reset requests and sessions like setNewPassword does.
 			if err := svc.ds.DeletePasswordResetRequestsForUser(ctx, user.ID); err != nil {
 				return nil, ctxerr.Wrap(ctx, err, "deleting password reset requests after password change")
+			}
+			if err := svc.ds.DeletePendingEmailChanges(ctx, user.ID); err != nil {
+				return nil, ctxerr.Wrap(ctx, err, "deleting pending email changes after password change")
 			}
 			if err := svc.ds.DestroyAllSessionsForUser(ctx, user.ID); err != nil {
 				return nil, ctxerr.Wrap(ctx, err, "destroying sessions after password change")
@@ -964,6 +976,12 @@ func (svc *Service) ModifyUser(ctx context.Context, userID uint, p fleet.UserPay
 	adminUser := authz.UserFromContext(ctx)
 	if err := fleet.LogRoleChangeActivities(ctx, svc, adminUser, oldGlobalRole, oldTeams, user, false); err != nil {
 		return nil, err
+	}
+
+	if emailChanged {
+		if err := svc.ds.PendingEmailChange(ctx, user.ID, *p.Email, emailChangeToken); err != nil {
+			return nil, err
+		}
 	}
 
 	return user, nil
@@ -1014,6 +1032,12 @@ func (svc *Service) DeleteUser(ctx context.Context, id uint) (*fleet.User, error
 	}
 
 	adminUser := authz.UserFromContext(ctx)
+	if adminUser != nil && adminUser.ID == user.ID {
+		// The actor no longer exists in users, so the activity must not reference its ID (FK).
+		deletedActor := *adminUser
+		deletedActor.Deleted = true
+		adminUser = &deletedActor
+	}
 	if err := svc.NewActivity(
 		ctx,
 		adminUser,
@@ -1080,6 +1104,9 @@ func (svc *Service) RequirePasswordReset(ctx context.Context, uid uint, require 
 		// Clear all password reset tokens for good measure.
 		if err := svc.ds.DeletePasswordResetRequestsForUser(ctx, user.ID); err != nil {
 			return nil, ctxerr.Wrap(ctx, err, "deleting password reset requests after password change")
+		}
+		if err := svc.ds.DeletePendingEmailChanges(ctx, user.ID); err != nil {
+			return nil, ctxerr.Wrap(ctx, err, "deleting pending email changes")
 		}
 	}
 
@@ -1317,7 +1344,7 @@ func isAdminOfTheModifiedTeams(currentUser *fleet.User, originalUserTeams, newUs
 	return true
 }
 
-func (svc *Service) modifyEmailAddress(ctx context.Context, user *fleet.User, email string, password *string) error {
+func (svc *Service) validateEmailChange(ctx context.Context, user *fleet.User, email string, password *string) error {
 	// password requirement handled in validation middleware
 	if password != nil {
 		err := user.ValidatePassword(*password)
@@ -1325,37 +1352,57 @@ func (svc *Service) modifyEmailAddress(ctx context.Context, user *fleet.User, em
 			return fleet.NewPermissionError("incorrect password")
 		}
 	}
-	random, err := server.GenerateRandomText(svc.config.App.TokenKeySize)
+
+	canSend, err := svc.canSendEmail(ctx)
 	if err != nil {
 		return err
+	}
+	if !canSend {
+		return errMailerRequiredForEmailChange
+	}
+
+	switch _, err := svc.ds.UserByEmail(ctx, email); {
+	case err == nil:
+		return ctxerr.Wrap(ctx, newAlreadyExistsError())
+	case errors.Is(err, sql.ErrNoRows):
+		// OK
+	default:
+		return ctxerr.Wrap(ctx, err)
+	}
+
+	switch _, err := svc.ds.InviteByEmail(ctx, email); {
+	case err == nil:
+		return ctxerr.Wrap(ctx, newAlreadyExistsError())
+	case errors.Is(err, sql.ErrNoRows):
+		// OK
+	default:
+		return ctxerr.Wrap(ctx, err)
+	}
+	return nil
+}
+
+func (svc *Service) canSendEmail(ctx context.Context) (bool, error) {
+	config, err := svc.ds.AppConfig(ctx)
+	if err != nil {
+		return false, err
+	}
+	var smtpSettings fleet.SMTPSettings
+	if config.SMTPSettings != nil {
+		smtpSettings = *config.SMTPSettings
+	}
+	return svc.mailService.CanSendEmail(smtpSettings), nil
+}
+
+func (svc *Service) sendEmailChangeLink(ctx context.Context, email string) (string, error) {
+	random, err := server.GenerateRandomText(svc.config.App.TokenKeySize)
+	if err != nil {
+		return "", err
 	}
 	token := base64.URLEncoding.EncodeToString([]byte(random))
 
-	switch _, err = svc.ds.UserByEmail(ctx, email); {
-	case err == nil:
-		return ctxerr.Wrap(ctx, newAlreadyExistsError())
-	case errors.Is(err, sql.ErrNoRows):
-		// OK
-	default:
-		return ctxerr.Wrap(ctx, err)
-	}
-
-	switch _, err = svc.ds.InviteByEmail(ctx, email); {
-	case err == nil:
-		return ctxerr.Wrap(ctx, newAlreadyExistsError())
-	case errors.Is(err, sql.ErrNoRows):
-		// OK
-	default:
-		return ctxerr.Wrap(ctx, err)
-	}
-
-	err = svc.ds.PendingEmailChange(ctx, user.ID, email, token)
-	if err != nil {
-		return err
-	}
 	config, err := svc.ds.AppConfig(ctx)
 	if err != nil {
-		return err
+		return "", err
 	}
 
 	var smtpSettings fleet.SMTPSettings
@@ -1374,7 +1421,10 @@ func (svc *Service) modifyEmailAddress(ctx context.Context, user *fleet.User, em
 			AssetURL: getAssetURL(),
 		},
 	}
-	return svc.mailService.SendEmail(ctx, changeEmail)
+	if err := svc.mailService.SendEmail(ctx, changeEmail); err != nil {
+		return "", err
+	}
+	return token, nil
 }
 
 // saves user in datastore.
@@ -1483,9 +1533,12 @@ func (svc *Service) setNewPassword(ctx context.Context, user *fleet.User, passwo
 		return ctxerr.Wrap(ctx, err, "saving changed password")
 	}
 
-	// Ensure that any existing links for password resets will no longer work.
+	// Ensure that any existing links for password resets or email changes will no longer work.
 	if err := svc.ds.DeletePasswordResetRequestsForUser(ctx, user.ID); err != nil {
 		return ctxerr.Wrap(ctx, err, "deleting password reset requests after password change")
+	}
+	if err := svc.ds.DeletePendingEmailChanges(ctx, user.ID); err != nil {
+		return ctxerr.Wrap(ctx, err, "deleting pending email changes after password change")
 	}
 
 	// Force the user to log in again with new password unless explicitly told not to.

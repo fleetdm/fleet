@@ -7,6 +7,9 @@ module.exports = {
   description: 'Identify the Fleet server asking the configuration profile generator for a profile, from its Fleet Premium license key or its registration secret.',
 
 
+  extendedDescription: 'A Fleet Premium license is counted on a registration of its own, made on its first request.',
+
+
   inputs: {
 
     req: {
@@ -27,7 +30,7 @@ module.exports = {
 
     success: {
       outputFriendlyName: 'Fleet server',
-      outputDescription: 'Either the `sub` of a Fleet Premium license (`licenseSubject`), or the Fleet Free registration (`registration`) to limit.',
+      outputDescription: 'The registration to limit (`registration`): a Fleet Premium license\'s, or a Fleet Free registration.',
       outputType: 'ref',
     },
 
@@ -56,7 +59,22 @@ module.exports = {
       }
       // "basic" is the deprecated name for Fleet Premium, and still appears on older licenses.
       if(license && _.contains(['premium', 'trial', 'basic'], license.tier)) {
-        return { licenseSubject: license.sub };
+        let credentialHash = crypto.createHash('sha256').update(fleetLicenseKey.split('.').slice(0, 2).join('.')).digest('hex');
+        let registration = await ProfileGeneratorRegistration.findOne({ tier: 'premium', credentialHash });
+        if(!registration) {
+          // Fleet asks for a profile and for its name and description at the same time, so two first requests
+          // for one license arrive together.  The one that loses the race reads the registration the other made.
+          registration = await ProfileGeneratorRegistration.create({
+            tier: 'premium',
+            credentialHash,
+            organization: _.isString(license.sub) ? license.sub : '',
+          }).fetch()
+          .tolerate('E_UNIQUE');
+          if(!registration) {
+            registration = await ProfileGeneratorRegistration.findOne({ tier: 'premium', credentialHash });
+          }
+        }
+        return { registration };
       }
     }
 
@@ -70,7 +88,10 @@ module.exports = {
       throw 'couldNotAuthenticate';
     }
     let registration = await ProfileGeneratorRegistration.findOne({
-      fleetServerSecretHash: crypto.createHash('sha256').update(fleetServerSecret).digest('hex'),
+      // Without the tier, a license key's header and payload sent as a secret would match its license's
+      // registration, with no check of the license's signature or expiry.
+      tier: 'free',
+      credentialHash: crypto.createHash('sha256').update(fleetServerSecret).digest('hex'),
     });
     if(!registration) {
       throw 'couldNotAuthenticate';

@@ -1,0 +1,1 @@
+- Fixed software showing up twice in software inventory, with its hosts split between the two entries, when it was first reported to a Fleet version older than 4.75.0. After the upgrade, installed paths for the merged software are filled in again on each host's next software report.
