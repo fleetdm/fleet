@@ -22,3 +22,10 @@ rates:
   activity.deleted_label: 1.1/day
   activity.deleted_policy: 0.8/day
   activity.created_label: 0.2/day
+# The load tests' day is ours, not measured: a global customer whose admins in each region act like this deployment's,
+# so every rate above runs in full in each region (three times the daily volume), around the clock.
+curve:
+  regions:
+    - zones: [America/New_York, America/Chicago, America/Los_Angeles]
+    - zones: [Europe/Berlin, Europe/London, Asia/Dubai]
+    - zones: [Asia/Singapore, Asia/Kolkata, Australia/Sydney]

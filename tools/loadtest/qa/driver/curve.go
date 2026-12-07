@@ -1,7 +1,6 @@
 package main
 
 import (
-	"errors"
 	"fmt"
 	"time"
 )
@@ -15,13 +14,22 @@ type curve interface {
 
 // curveConfig describes the admin day. The defaults are an assumption until a profile says otherwise.
 type curveConfig struct {
-	Zones     []string `yaml:"zones"`      // business hours count in each zone, weighted equally
-	Open      int      `yaml:"open"`       // local hour business starts
-	Close     int      `yaml:"close"`      // local hour business ends
-	OffHours  float64  `yaml:"off_hours"`  // weekday activity outside business hours, relative to business hours
-	Weekend   float64  `yaml:"weekend"`    // weekend activity, relative to business hours
-	BusyHours []int    `yaml:"busy_hours"` // weekday local hours in the first zone that run hot
-	BusyX     float64  `yaml:"busy_x"`     // a busy hour runs at this multiple of the weekday hourly average
+	Zones     []string       `yaml:"zones"`      // business hours count in each zone, weighted equally
+	Regions   []regionConfig `yaml:"regions"`    // instead of zones: several regions' days, summed (see regionConfig)
+	Open      int            `yaml:"open"`       // local hour business starts
+	Close     int            `yaml:"close"`      // local hour business ends
+	OffHours  float64        `yaml:"off_hours"`  // weekday activity outside business hours, relative to business hours
+	Weekend   float64        `yaml:"weekend"`    // weekend activity, relative to business hours
+	BusyHours []int          `yaml:"busy_hours"` // weekday local hours in the first zone that run hot
+	BusyX     float64        `yaml:"busy_x"`     // a busy hour runs at this multiple of the weekday hourly average
+}
+
+// regionConfig is one region of a global admin day. Each region has the whole business-hours shape (its zones
+// weighted equally, busy hours in its first zone) and runs at weight × the spec's rate, so three regions of weight 1
+// make three times the daily volume: a global customer whose every region is as busy as the measured one.
+type regionConfig struct {
+	Zones  []string `yaml:"zones"`
+	Weight float64  `yaml:"weight"` // default 1
 }
 
 func defaultCurveConfig() curveConfig {
@@ -38,25 +46,72 @@ func defaultCurveConfig() curveConfig {
 
 // curves builds the named curves from one config.
 func curves(cfg curveConfig) (map[string]curve, error) {
-	if len(cfg.Zones) == 0 {
-		return nil, errors.New("curve: no zones")
-	}
 	if cfg.Open < 0 || cfg.Close > 24 || cfg.Open >= cfg.Close {
 		return nil, fmt.Errorf("curve: business hours %d-%d", cfg.Open, cfg.Close)
 	}
-	zones := make([]*time.Location, 0, len(cfg.Zones))
-	for _, z := range cfg.Zones {
-		loc, err := time.LoadLocation(z)
-		if err != nil {
-			return nil, fmt.Errorf("curve: zone %q: %w", z, err)
+	regions := cfg.Regions
+	if len(regions) == 0 {
+		regions = []regionConfig{{Zones: cfg.Zones, Weight: 1}}
+	}
+	var business summedCurve
+	var first *time.Location
+	for i, r := range regions {
+		if len(r.Zones) == 0 {
+			return nil, fmt.Errorf("curve: region %d has no zones", i+1)
 		}
-		zones = append(zones, loc)
+		if r.Weight < 0 {
+			return nil, fmt.Errorf("curve: region %d weight %v", i+1, r.Weight)
+		}
+		w := r.Weight
+		if w == 0 {
+			w = 1
+		}
+		zones := make([]*time.Location, 0, len(r.Zones))
+		for _, z := range r.Zones {
+			loc, err := time.LoadLocation(z)
+			if err != nil {
+				return nil, fmt.Errorf("curve: zone %q: %w", z, err)
+			}
+			zones = append(zones, loc)
+		}
+		if first == nil {
+			first = zones[0]
+		}
+		business.parts = append(business.parts, newShaped(businessRaw(cfg, zones)))
+		business.weights = append(business.weights, w)
+	}
+	var bh curve = &business
+	if len(business.parts) == 1 && business.weights[0] == 1 {
+		bh = business.parts[0]
 	}
 	return map[string]curve{
 		"flat":           flatCurve{},
-		"business_hours": newShaped(businessRaw(cfg, zones)),
-		"nightly":        newShaped(nightlyRaw(zones[0])),
+		"business_hours": bh,
+		"nightly":        newShaped(nightlyRaw(first)),
 	}, nil
+}
+
+// summedCurve adds regions' curves, each normalized on its own, so its weekly mean is the sum of the weights.
+type summedCurve struct {
+	parts   []*shapedCurve
+	weights []float64
+}
+
+func (s *summedCurve) factor(t time.Time) float64 {
+	var v float64
+	for i, p := range s.parts {
+		v += s.weights[i] * p.factor(t)
+	}
+	return v
+}
+
+// max is the sum of the parts' peaks: an upper bound whatever the clocks do, which is all thinning needs.
+func (s *summedCurve) max() float64 {
+	var v float64
+	for i, p := range s.parts {
+		v += s.weights[i] * p.max()
+	}
+	return v
 }
 
 type flatCurve struct{}

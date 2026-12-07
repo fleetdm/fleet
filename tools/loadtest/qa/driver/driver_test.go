@@ -68,6 +68,60 @@ func TestBusyHours(t *testing.T) {
 	assert.Less(t, c.factor(sat), c.factor(wed(12)), "weekends are quiet")
 }
 
+func TestRegionsSum(t *testing.T) {
+	regions := []regionConfig{
+		{Zones: []string{"America/New_York", "America/Los_Angeles"}},
+		{Zones: []string{"Europe/Berlin"}},
+		{Zones: []string{"Asia/Singapore"}, Weight: 0.5},
+	}
+	cfg := defaultCurveConfig()
+	cfg.Regions = regions
+	cs, err := curves(cfg)
+	require.NoError(t, err)
+	global := cs["business_hours"]
+
+	var single []curve
+	for _, r := range regions {
+		one := defaultCurveConfig()
+		one.Zones = r.Zones
+		c, err := curves(one)
+		require.NoError(t, err)
+		single = append(single, c["business_hours"])
+	}
+	var sum float64
+	n := 0
+	start := time.Date(2026, 7, 6, 0, 0, 0, 0, time.UTC) // summer: the regions' clocks change on different dates
+	for ts := start; ts.Before(start.Add(7 * 24 * time.Hour)); ts = ts.Add(time.Minute) {
+		f := global.factor(ts)
+		want := single[0].factor(ts) + single[1].factor(ts) + 0.5*single[2].factor(ts)
+		require.InDelta(t, want, f, 1e-9, ts)
+		require.LessOrEqual(t, f, global.max()+1e-9, ts)
+		sum += f
+		n++
+	}
+	assert.InDelta(t, 2.5, sum/float64(n), 0.05, "each region adds its weight to the weekly mean")
+
+	// Nobody's business day is over: the quietest weekday hour stays well above a single region's night.
+	wedNight := time.Date(2026, 7, 8, 3, 30, 0, 0, time.UTC) // 11:30 in Singapore, 05:30 in Berlin, 23:30 in New York
+	assert.Greater(t, global.factor(wedNight), 2*single[0].factor(wedNight))
+
+	cfg.Regions = []regionConfig{{}}
+	_, err = curves(cfg)
+	assert.Error(t, err, "a region needs zones")
+}
+
+func TestProfileLoads(t *testing.T) {
+	prof, err := loadProfile("../profiles/large-fleet.yaml")
+	require.NoError(t, err)
+	cs, err := curves(prof.curveConfig())
+	require.NoError(t, err)
+	start := time.Date(2026, 1, 5, 0, 0, 0, 0, time.UTC)
+	r, err := parseRate("1/day")
+	require.NoError(t, err)
+	assert.InDelta(t, 7*float64(len(prof.Curve.Regions)), expected(r, cs["business_hours"], start, start.Add(7*24*time.Hour)), 0.2,
+		"the load tests' profile runs every rate in full in each region")
+}
+
 func TestNextArrivalMatchesExpected(t *testing.T) {
 	cs, err := curves(defaultCurveConfig())
 	require.NoError(t, err)
@@ -532,4 +586,91 @@ func TestTripWhilePausedAndResumeNotice(t *testing.T) {
 		kinds = append(kinds, e.Kind)
 	}
 	assert.Equal(t, []string{"pause", "warn", "resume", "trip", "pause", "resume", "pause", "resume"}, kinds)
+}
+
+func TestAutoResumeAfterRecovery(t *testing.T) {
+	posts := make(chan string, 20)
+	srv := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		var body map[string]string
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		posts <- body["text"]
+	}))
+	defer srv.Close()
+	next := func() string {
+		select {
+		case p := <-posts:
+			return p
+		case <-time.After(5 * time.Second):
+			return ""
+		}
+	}
+
+	var buf bytes.Buffer
+	stop := filepath.Join(t.TempDir(), "STOP")
+	g := &guard{stop: &fileMarker{path: stop}, notifyURL: srv.URL, events: newEventLog("test", &buf),
+		logger: slog.New(slog.DiscardHandler), api: &api{base: "https://lt.example.com"},
+		recoverAfter: 30 * time.Minute, maxTrips: 2}
+	ctx := t.Context()
+	healthyFor := func(d time.Duration) {
+		g.mu.Lock()
+		g.healthy = time.Now().Add(-d)
+		g.mu.Unlock()
+	}
+	paused := func() bool { p, _ := g.paused(ctx); return p }
+
+	// A trip says it will resume by itself, and does once Fleet has been healthy long enough.
+	g.trip(ctx, "healthz failing")
+	assert.Contains(t, next(), "resumes by itself once Fleet has been healthy for 30m0s (trip 1 of 2 allowed in 24 h)")
+	g.maybeResume(ctx)
+	assert.True(t, paused(), "not healthy since the trip")
+	healthyFor(10 * time.Minute)
+	g.maybeResume(ctx)
+	assert.True(t, paused(), "not healthy long enough")
+	healthyFor(time.Hour)
+	g.unhealthy() // a tripping check over budget starts the healthy period again
+	g.maybeResume(ctx)
+	assert.True(t, paused())
+	healthyFor(31 * time.Minute)
+	g.maybeResume(ctx)
+	assert.NoFileExists(t, stop)
+	assert.False(t, paused())
+	assert.Contains(t, next(), "resumed by itself: Fleet has been healthy for 30m0s")
+
+	// Someone takes over the marker during a trip: it's theirs to remove.
+	g.trip(ctx, "memory over budget")
+	assert.Contains(t, next(), "trip 2 of 2")
+	require.NoError(t, os.WriteFile(stop, []byte("andrey: looking into it\n"), 0o600))
+	healthyFor(time.Hour)
+	g.maybeResume(ctx)
+	assert.FileExists(t, stop)
+	assert.True(t, paused())
+	require.NoError(t, os.Remove(stop))
+	assert.False(t, paused())
+	assert.Contains(t, next(), "resumed: "+stop+" was removed")
+
+	// The person's resume starts the count over; one trip past the limit waits for a person.
+	for i := 1; i <= 2; i++ {
+		g.trip(ctx, "healthz failing")
+		assert.Contains(t, next(), fmt.Sprintf("trip %d of 2", i))
+		healthyFor(time.Hour)
+		g.maybeResume(ctx)
+		assert.False(t, paused())
+		assert.Contains(t, next(), "resumed by itself")
+	}
+	g.trip(ctx, "healthz failing")
+	assert.Contains(t, next(), "That's 3 trips in 24 h, so it stays paused until someone removes "+stop)
+	healthyFor(time.Hour)
+	g.maybeResume(ctx)
+	assert.FileExists(t, stop)
+	assert.True(t, paused())
+
+	var auto int
+	for line := range bytes.SplitSeq(bytes.TrimSpace(buf.Bytes()), []byte("\n")) {
+		var e event
+		require.NoError(t, json.Unmarshal(line, &e))
+		if e.Kind == "resume" && e.Detail["auto"] == true {
+			auto++
+		}
+	}
+	assert.Equal(t, 3, auto)
 }

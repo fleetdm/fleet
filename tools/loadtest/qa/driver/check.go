@@ -275,6 +275,9 @@ func (r *checkRunner) evaluate(ctx context.Context, mc *metricCheck, now time.Ti
 		}
 	}
 	r.events.write(ev)
+	if mc.trip && ev.Verdict == "breach" {
+		r.guard.unhealthy() // not recovered yet, even before the breach holds
+	}
 
 	if ev.Verdict != "breach" || mc.streak != mc.breachN {
 		return

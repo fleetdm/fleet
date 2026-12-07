@@ -56,6 +56,8 @@ func run() error {
 		flRegion     = flag.String("aws_region", "us-east-2", "AWS region of the load test")
 		flLogJSON    = flag.Bool("log_json", false, "log as JSON lines on stderr (for CloudWatch Logs Insights)")
 		flNetProbe   = flag.String("net_probe_url", "https://sts.amazonaws.com/", "a non-Fleet URL that tells a lost network from Fleet not answering (empty: off)")
+		flRecover    = flag.Duration("auto_resume", 30*time.Minute, "after its own trip, resume once Fleet has been healthy this long (0: only when someone removes the stop marker)")
+		flMaxTrips   = flag.Int("auto_resume_trips", 3, "trips within 24 h that still resume by themselves; one more waits for a person")
 	)
 	flag.Parse()
 	if *flSummary != "" {
@@ -160,7 +162,7 @@ func run() error {
 		net: newNetProbe(*flNetProbe),
 	}
 
-	g := &guard{onTrip: *flOnTrip, api: a, net: e.net, events: events, logger: logger}
+	g := &guard{onTrip: *flOnTrip, api: a, net: e.net, events: events, logger: logger, recoverAfter: *flRecover, maxTrips: *flMaxTrips}
 	if *flStopFile != "" {
 		if g.stop, err = newStopMarker(ctx, *flStopFile, *flRegion); err != nil {
 			return err

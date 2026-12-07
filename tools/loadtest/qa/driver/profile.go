@@ -75,6 +75,9 @@ func (p *profile) curveConfig() curveConfig {
 	if len(o.Zones) > 0 {
 		c.Zones = o.Zones
 	}
+	if len(o.Regions) > 0 {
+		c.Regions = o.Regions
+	}
 	if o.Open != 0 || o.Close != 0 {
 		c.Open, c.Close = o.Open, o.Close
 	}

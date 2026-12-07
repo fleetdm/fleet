@@ -22,24 +22,36 @@ import (
 // removes the marker. Only Fleet's own symptoms trip; database load alone doesn't (it's watched elsewhere and at
 // this population it's high through every vulnerabilities run). A wire that fires while someone else's marker is
 // already there isn't a trip: whoever paused it (a redeploy, say) expects Fleet to look down.
+//
+// After its own trip the driver resumes by itself once Fleet has been healthy for recoverAfter (every healthz reading
+// fine, no tripping check over budget), so an instance that recovers keeps its workload while nobody's watching. It
+// removes the marker only if it still holds the line the trip wrote: a person's marker is a person's to remove. More
+// than maxTrips trips in tripWindow means the workload itself may be what breaks Fleet, so it waits for a person.
 type guard struct {
 	stop      stopMarker // nil: no marker, trips pause until the driver restarts
 	onTrip    string     // shell command run once per trip
 	notifyURL string     // webhook (Slack incoming-webhook shape) told about each trip and the resume after it
-	api       *api
-	net       *netProbe
-	events    *eventLog
-	logger    *slog.Logger
+	// recoverAfter is how long Fleet must stay healthy after a trip before the workload resumes by itself (0: never).
+	recoverAfter time.Duration
+	maxTrips     int // trips in tripWindow that still resume by themselves
+	api          *api
+	net          *netProbe
+	events       *eventLog
+	logger       *slog.Logger
 
 	mu         sync.Mutex
 	tripped    string
 	isPaused   bool
 	pausedAt   time.Time
-	notified   string    // the trip reason the webhook was told about, so the resume is announced too
-	suppressed bool      // a wire fired during this pause and was logged, not tripped
-	markerErr  bool      // the last marker read failed (logged once)
-	unmarked   bool      // a trip couldn't write the marker, so only a restart resumes
-	recent     []outcome // the last actions' outcomes
+	notified   string      // the trip reason the webhook was told about, so the resume is announced too
+	suppressed bool        // a wire fired during this pause and was logged, not tripped
+	trips      []time.Time // this driver's trips in the last tripWindow
+	tripLine   string      // the line the last trip wrote to the marker
+	held       bool        // too many trips, or someone changed the marker: only a person resumes
+	healthy    time.Time   // since when Fleet has looked healthy (zero: it doesn't now)
+	markerErr  bool        // the last marker read failed (logged once)
+	unmarked   bool        // a trip couldn't write the marker, so only a restart resumes
+	recent     []outcome   // the last actions' outcomes
 	hzFails    int
 	hz         []healthzReading // the last two hours, for the healthz.p99 check
 }
@@ -76,6 +88,7 @@ const (
 	healthzEvery = time.Minute
 	healthzSlow  = 2 * time.Second
 	healthzTrip  = 3
+	tripWindow   = 24 * time.Hour
 )
 
 // paused reports whether actions should be skipped now, and why. It writes pause and resume events on changes. A
@@ -118,7 +131,9 @@ func (g *guard) paused(ctx context.Context) (bool, string) {
 				g.api.base, g.markerName(), time.Since(g.pausedAt).Round(time.Minute), g.notified)
 			go g.notify(ctx, text)
 		}
+		// A person resumed it, so they've looked: the trip count starts over.
 		g.isPaused, g.recent, g.hzFails, g.notified, g.suppressed = false, nil, 0, "", false
+		g.trips, g.tripLine, g.held = nil, "", false
 		g.events.write(event{Kind: "resume"})
 	}
 	return reason != "", reason
@@ -208,7 +223,7 @@ func (g *guard) watchHealthz(ctx context.Context) {
 		}
 		if gap := wallSince(last); gap > 3*healthzEvery {
 			g.mu.Lock()
-			g.hzFails = 0
+			g.hzFails, g.healthy = 0, time.Time{}
 			g.mu.Unlock()
 			g.events.write(event{Kind: "warn", Error: fmt.Sprintf("driver was suspended for %s (the machine slept?)", gap.Round(time.Second))})
 		}
@@ -222,6 +237,7 @@ func (g *guard) watchHealthz(ctx context.Context) {
 			return
 		}
 		if err != nil && status == 0 && g.net.offline(ctx) {
+			g.unhealthy() // can't see Fleet, so it can't count as healthy
 			if !offline {
 				g.events.write(event{Kind: "warn", Error: "driver offline: no network, healthz not counted: " + err.Error()})
 			}
@@ -237,14 +253,70 @@ func (g *guard) watchHealthz(ctx context.Context) {
 		g.hz = slices.DeleteFunc(g.hz, func(h healthzReading) bool { return time.Since(h.at) > 2*time.Hour })
 		if err != nil || status != http.StatusOK || took >= healthzSlow {
 			g.hzFails++
+			g.healthy = time.Time{}
 		} else {
 			g.hzFails = 0
+			if g.healthy.IsZero() {
+				g.healthy = start
+			}
 		}
 		fails := g.hzFails
 		g.mu.Unlock()
 		if fails >= healthzTrip {
 			g.trip(ctx, fmt.Sprintf("healthz failing or >= %s %d times in a row (last: %d in %s)", healthzSlow, fails, status, took.Round(time.Millisecond)))
+			continue
 		}
+		g.maybeResume(ctx)
+	}
+}
+
+// unhealthy restarts the healthy period: a tripping check is over budget, or Fleet can't be seen.
+func (g *guard) unhealthy() {
+	g.mu.Lock()
+	g.healthy = time.Time{}
+	g.mu.Unlock()
+}
+
+// maybeResume resumes the workload after the driver's own trip once Fleet has been healthy for recoverAfter.
+func (g *guard) maybeResume(ctx context.Context) {
+	g.mu.Lock()
+	ready := g.recoverAfter > 0 && g.tripped != "" && !g.held && !g.healthy.IsZero() && time.Since(g.healthy) >= g.recoverAfter
+	line, reason, healthy := g.tripLine, g.tripped, g.healthy
+	g.mu.Unlock()
+	if !ready {
+		return
+	}
+	if g.stop != nil && line != "" {
+		removed, err := g.stop.removeIf(ctx, line)
+		if err != nil {
+			g.logger.WarnContext(ctx, "can't remove the stop marker to resume, trying again next minute", "err", err)
+			return
+		}
+		if !removed {
+			g.mu.Lock()
+			g.held = true
+			g.mu.Unlock()
+			g.events.write(event{Kind: "warn", Error: fmt.Sprintf("not resuming by itself: %s no longer holds this driver's trip, so it's someone's pause now", g.markerName())})
+			return
+		}
+	}
+	g.mu.Lock()
+	if g.tripped != reason { // a person resumed it meanwhile
+		g.mu.Unlock()
+		return
+	}
+	paused := time.Since(g.pausedAt).Round(time.Minute)
+	notified := g.notified
+	g.tripped, g.unmarked, g.tripLine, g.healthy = "", false, "", time.Time{}
+	g.isPaused, g.recent, g.hzFails, g.notified, g.suppressed = false, nil, 0, "", false
+	g.mu.Unlock()
+	g.events.write(event{Kind: "resume", Error: "tripped on: " + reason, Detail: map[string]any{
+		"auto": true, "paused_min": int(paused.Minutes()), "healthy_min": int(time.Since(healthy).Minutes()),
+	}})
+	g.logger.InfoContext(ctx, "resumed by itself: Fleet recovered", "paused", paused, "tripped_on", reason)
+	if notified != "" && g.notifyURL != "" {
+		go g.notify(ctx, fmt.Sprintf("Load-test activity driver on %s resumed by itself: Fleet has been healthy for %s. It was paused for %s after tripping on: %s.",
+			g.api.base, g.recoverAfter.Round(time.Minute), paused, reason))
 	}
 }
 
@@ -264,12 +336,20 @@ func (g *guard) trip(ctx context.Context, reason string) {
 		}
 		return
 	}
-	g.tripped = reason
+	g.tripped, g.healthy = reason, time.Time{}
+	now := time.Now()
+	g.trips = append(slices.DeleteFunc(g.trips, func(t time.Time) bool { return now.Sub(t) > tripWindow }), now)
+	n := len(g.trips)
+	auto := g.recoverAfter > 0 && n <= g.maxTrips
+	g.held = g.recoverAfter > 0 && !auto
 	g.mu.Unlock()
 
-	g.events.write(event{Kind: "trip", Error: reason})
+	g.events.write(event{Kind: "trip", Error: reason, Detail: map[string]any{"trips_24h": n, "auto_resume": auto}})
 	if g.stop != nil {
-		line := fmt.Sprintf("%s driver: %s", time.Now().UTC().Format("2006-01-02T15:04Z"), reason)
+		line := fmt.Sprintf("%s driver: %s", now.UTC().Format("2006-01-02T15:04Z"), reason)
+		g.mu.Lock()
+		g.tripLine = line
+		g.mu.Unlock()
 		if err := g.stop.create(ctx, line); err != nil {
 			g.logger.ErrorContext(ctx, "write the stop marker; the workload stays paused until the driver restarts", "err", err)
 			g.mu.Lock()
@@ -287,8 +367,16 @@ func (g *guard) trip(ctx context.Context, reason string) {
 		g.mu.Lock()
 		g.notified = reason
 		g.mu.Unlock()
-		go g.notify(ctx, fmt.Sprintf("Load-test activity driver tripped on %s: %s. The workload is paused until %s is removed.",
-			g.api.base, reason, where))
+		text := fmt.Sprintf("Load-test activity driver tripped on %s: %s. The workload is paused until %s is removed.", g.api.base, reason, where)
+		switch {
+		case auto:
+			text = fmt.Sprintf("Load-test activity driver tripped on %s: %s. The workload is paused; it resumes by itself once Fleet has been healthy for %s (trip %d of %d allowed in 24 h), or when %s is removed.",
+				g.api.base, reason, g.recoverAfter.Round(time.Minute), n, g.maxTrips, where)
+		case g.recoverAfter > 0:
+			text = fmt.Sprintf("Load-test activity driver tripped on %s: %s. That's %d trips in 24 h, so it stays paused until someone removes %s.",
+				g.api.base, reason, n, where)
+		}
+		go g.notify(ctx, text)
 	}
 }
 

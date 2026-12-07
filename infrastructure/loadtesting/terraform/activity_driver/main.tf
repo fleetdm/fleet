@@ -275,7 +275,7 @@ resource "aws_iam_role_policy" "task" {
       {
         Sid      = "StopMarker"
         Effect   = "Allow"
-        Action   = ["s3:GetObject", "s3:PutObject"]
+        Action   = ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"] # delete: resuming by itself after its own trip
         Resource = "${aws_s3_bucket.driver.arn}/STOP"
       },
       {

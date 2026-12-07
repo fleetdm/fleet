@@ -25,6 +25,9 @@ type stopMarker interface {
 	get(ctx context.Context) (string, bool, error)
 	// create writes the marker unless it exists.
 	create(ctx context.Context, line string) error
+	// removeIf removes the marker if its first line is still line. It reports false, and leaves the marker, when
+	// someone has replaced it; a missing marker counts as removed.
+	removeIf(ctx context.Context, line string) (bool, error)
 	String() string
 }
 
@@ -72,6 +75,22 @@ func (m *fileMarker) create(_ context.Context, line string) error {
 		err = cerr
 	}
 	return err
+}
+
+func (m *fileMarker) removeIf(ctx context.Context, line string) (bool, error) {
+	cur, exists, err := m.get(ctx)
+	switch {
+	case err != nil:
+		return false, err
+	case !exists:
+		return true, nil
+	case cur != line:
+		return false, nil
+	}
+	if err := os.Remove(m.path); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return false, err
+	}
+	return true, nil
 }
 
 // s3Marker reads the object at most every s3MarkerEvery, because the workload asks before every action.
@@ -126,6 +145,39 @@ func (m *s3Marker) create(ctx context.Context, line string) error {
 	m.readAt = time.Time{} // read it again next time
 	m.mu.Unlock()
 	return nil
+}
+
+// removeIf reads the object afresh and deletes it only if it's the same object (If-Match on its ETag), so a marker
+// someone writes in between survives.
+func (m *s3Marker) removeIf(ctx context.Context, line string) (bool, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.readAt = time.Time{} // whatever happens, read it again next time
+	out, err := m.client.GetObject(ctx, &s3.GetObjectInput{Bucket: aws.String(m.bucket), Key: aws.String(m.key)})
+	var nsk *s3types.NoSuchKey
+	switch {
+	case errors.As(err, &nsk):
+		return true, nil
+	case err != nil:
+		return false, fmt.Errorf("read %s: %w", m, err)
+	}
+	b, err := io.ReadAll(io.LimitReader(out.Body, 4096))
+	out.Body.Close()
+	if err != nil {
+		return false, fmt.Errorf("read %s: %w", m, err)
+	}
+	if firstLine(b) != line {
+		return false, nil
+	}
+	_, err = m.client.DeleteObject(ctx, &s3.DeleteObjectInput{Bucket: aws.String(m.bucket), Key: aws.String(m.key), IfMatch: out.ETag})
+	if err != nil {
+		if strings.Contains(err.Error(), "PreconditionFailed") {
+			return false, nil
+		}
+		return false, fmt.Errorf("delete %s: %w", m, err)
+	}
+	m.line, m.exists, m.readAt = "", false, time.Now()
+	return true, nil
 }
 
 func firstLine(b []byte) string {

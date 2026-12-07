@@ -50,6 +50,19 @@ curve:                            # optional; overrides the defaults below field
 Curves: `business_hours` (above, normalized so a week averages the spec's rate), `flat`, and `nightly`
 (01:00–05:00 in the first zone).
 
+`regions` instead of `zones` makes a global day: each region gets the whole business-hours shape (its zones weighted
+equally, busy hours in its first zone) at `weight` (default 1) times the spec's rate, and the regions add up. Three
+regions of weight 1 run three times the daily volume, around the clock. `large-fleet.yaml` does this (Americas,
+EMEA, APAC): a global customer whose admins in every region act like the measured deployment's.
+
+```yaml
+curve:
+  regions:
+    - zones: [America/New_York, America/Chicago, America/Los_Angeles]
+    - zones: [Europe/Berlin, Europe/London, Asia/Dubai]
+    - zones: [Asia/Singapore, Asia/Kolkata, Australia/Sydney]
+```
+
 ## Verbs
 
 | Verb | What it does | `with` |
@@ -145,16 +158,22 @@ few cents a day in Logs Insights scans at 10k hosts.
 ## Pausing and trips
 
 While the `-stop_file` exists, every arrival is skipped. The driver creates the file on a trip and runs `-on_trip`
-once (with `DRIVER_TRIP_REASON` in its environment); it resumes only when someone removes the file. It trips on
-Fleet's own symptoms:
+once (with `DRIVER_TRIP_REASON` in its environment). It trips on Fleet's own symptoms:
 
 - `/healthz` failing or taking 2 s or more 3 minutes in a row;
 - 10 of the last 20 actions getting a 5xx or no response;
 - a check metric with `trip: true` whose breach holds.
 
+After its own trip, the driver resumes by itself once Fleet has been healthy for `-auto_resume` (default 30m): every
+healthz reading OK and under 2 s, and no check with `trip: true` over budget. It removes the marker only if it still
+holds the line the trip wrote, so to keep the workload paused, write your own reason over it. More than
+`-auto_resume_trips` (default 3) trips within 24 hours means the workload may be what breaks Fleet, so the next trip
+waits for a person; a person removing the marker starts the count over. `-auto_resume 0` turns it off: only removing
+the marker resumes.
+
 A wire that fires while the workload is already paused by someone else's marker (a redeploy, say) doesn't trip: it's
-one `warn` event, with no `-on_trip` run and no notification. After a trip that notified, removing the marker posts a
-"resumed" message to the same webhook.
+one `warn` event, with no `-on_trip` run and no notification. With `-notify_url_env`, a trip posts its reason and
+whether it will resume by itself, and the resume after it (by itself or by hand) posts too.
 
 A request that gets no response at all counts against Fleet only while `-net_probe_url` (a non-Fleet URL) answers:
 when the driver's own machine has no network (a laptop asleep or off the network), healthz readings aren't counted and

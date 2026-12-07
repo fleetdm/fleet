@@ -63,8 +63,9 @@ live until the task restarts. Without a bundle, W-GITOPS-01 is dropped at start 
 ## Operate
 
 - **Pause / resume:** the workload is paused while `s3://<bucket>/STOP` exists (`terraform output stop_marker`). A
-  trip creates it with the reason as its first line; checks keep reading while paused. Recover by hand, then
-  `aws s3 rm` it.
+  trip creates it with the reason as its first line; checks keep reading while paused. The driver removes its own
+  trip's marker once Fleet has been healthy for 30 minutes (a 4th trip in 24 h waits for a person). To pause by hand,
+  or to hold a trip, write your own reason to it; `aws s3 rm` it to resume.
 - **Stop:** `terraform apply ... -var desired_count=0`.
 - **Events:** Logs Insights on the driver's log group, e.g.
   `filter kind = "action" | stats count() by id, verdict` or `filter kind = "check" and verdict = "breach"`.
