@@ -556,23 +556,17 @@ software:
       categories:
         - Utilities
     - slug: imazing-profile-editor/darwin # iMazing Profile Editor for macOS
-      self_service: true
+      self_service: false
       labels_include_any:
         - Macs with iMazing Profile Editor installed
-      categories:
-        - Developer tools
     - slug: suspicious-package/darwin # Suspicious Package for macOS
-      self_service: true
+      self_service: false
       labels_include_any:
         - Macs with Suspicious Package installed
-      categories:
-        - Developer tools
     - slug: windows-app/darwin # Windows App for macOS
-      self_service: true
+      self_service: false
       labels_include_any:
         - Macs with Windows App installed
-      categories:
-        - Productivity
     # Windows apps
     - slug: 1password/windows # 1Password for Windows
       self_service: true
