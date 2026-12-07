@@ -2218,6 +2218,9 @@ func TestSetOrbitWindowsMDMEnrollmentAccount(t *testing.T) {
 		userSID   = "S-1-5-21-3465137791-141957962-587370870-1001"
 		entraSID  = "S-1-12-1-85815709-1155633605-3274422454-2494856917"
 	)
+	// The largest identifier authority (2^48-1) and 15 of the largest sub-authority (2^32-1): as long as account_sid allows.
+	longestSID := "S-1-281474976710655" + strings.Repeat("-4294967295", 15)
+	require.Len(t, longestSID, 184)
 
 	for _, tc := range []struct {
 		name           string
@@ -2260,10 +2263,20 @@ func TestSetOrbitWindowsMDMEnrollmentAccount(t *testing.T) {
 		{name: "no SID", platform: "windows", wantBadRequest: true, wantErr: true},
 		{name: "account name", platform: "windows", accountSID: `NT AUTHORITY\SYSTEM`, wantBadRequest: true, wantErr: true},
 		{name: "SID with a suffix", platform: "windows", accountSID: systemSID + "\n", wantBadRequest: true, wantErr: true},
+		{name: "longest SID", platform: "windows", accountSID: longestSID, wantStored: true},
 		{
-			name: "SID that's too long", platform: "windows", accountSID: "S-1-5" + strings.Repeat("-1", 16),
+			name: "SID with too many sub-authorities", platform: "windows", accountSID: "S-1-5" + strings.Repeat("-1", 16),
 			wantBadRequest: true, wantErr: true,
 		},
+		{
+			name: "identifier authority with too many digits", platform: "windows", accountSID: "S-1-1234567890123456-18",
+			wantBadRequest: true, wantErr: true,
+		},
+		{
+			name: "sub-authority with too many digits", platform: "windows", accountSID: "S-1-5-12345678901",
+			wantBadRequest: true, wantErr: true,
+		},
+		{name: "identifier authority in hex", platform: "windows", accountSID: "S-1-0x0000000000FF-18", wantBadRequest: true, wantErr: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ds := new(mock.Store)

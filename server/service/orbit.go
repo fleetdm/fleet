@@ -2176,7 +2176,9 @@ func postOrbitWindowsMDMEnrollmentAccountEndpoint(ctx context.Context, request a
 	return fleet.OrbitPostWindowsMDMEnrollmentAccountResponse{}, nil
 }
 
-var windowsSIDRegexp = regexp.MustCompile(`^S-1-\d{1,14}(-\d{1,10}){1,15}$`)
+// windowsSIDRegexp matches a SID string with every part in decimal: revision 1, a 48-bit identifier authority (at most 15 digits),
+// and 1 to 15 32-bit sub-authorities (at most 10 digits each). The longest match is 184 characters, the size of account_sid.
+var windowsSIDRegexp = regexp.MustCompile(`^S-1-\d{1,15}(-\d{1,10}){1,15}$`)
 
 func (svc *Service) SetOrbitWindowsMDMEnrollmentAccount(ctx context.Context, accountSID string) error {
 	// this is not a user-authenticated endpoint
