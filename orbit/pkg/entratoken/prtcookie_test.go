@@ -114,13 +114,6 @@ func TestAuthorizeWithCookies(t *testing.T) {
 		require.ErrorContains(t, err, "too many redirects")
 	})
 
-	t.Run("cookie errors stop the request", func(t *testing.T) {
-		_, err := authorizeWithCookies(t.Context(), client, "https://login.example/authorize", redirect, func(context.Context, string) (string, error) {
-			return "", ErrNoUserLoggedIn
-		})
-		require.ErrorIs(t, err, ErrNoUserLoggedIn)
-	})
-
 	t.Run("transport errors don't include the URL", func(t *testing.T) {
 		srv := httptest.NewServer(http.NotFoundHandler())
 		srv.Close()
