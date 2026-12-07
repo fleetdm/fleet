@@ -5,7 +5,7 @@
       "queries": {
         "exists": "SELECT 1 FROM programs WHERE name = 'Synology Drive Client' AND publisher = 'Synology';",
         "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'Synology Drive Client' AND publisher = 'Synology' AND version_compare(version, '8.2.1.20062') < 0);",
-        "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'synology drive client.exe');"
+        "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'cloud-drive-ui.exe');"
       },
       "installer_url": "https://global.synologydownload.com/download/Utility/SynologyDriveClient/4.2.1-20062/Windows/Installer/x86_64/Synology%20Drive%20Client-4.2.1-20062-x64.msi",
       "install_script_ref": "22e48c46",

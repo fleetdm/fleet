@@ -3,8 +3,8 @@
     {
       "version": "8.2.2.58",
       "queries": {
-        "exists": "SELECT 1 FROM programs WHERE name LIKE 'RealVNC Connect %' AND publisher = 'RealVNC';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name LIKE 'RealVNC Connect %' AND publisher = 'RealVNC' AND version_compare(version, '8.2.2.58') < 0);",
+        "exists": "SELECT 1 FROM programs WHERE name LIKE 'RealVNC Connect %' AND name NOT LIKE 'RealVNC Connect Viewer %' AND publisher = 'RealVNC';",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name LIKE 'RealVNC Connect %' AND name NOT LIKE 'RealVNC Connect Viewer %' AND publisher = 'RealVNC' AND version_compare(version, '8.2.2.58') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'rvncconnect.exe');"
       },
       "installer_url": "https://downloads.realvnc.com/download/file/realvnc-connect/RealVNC-Connect-8.2.2-Windows.msi",

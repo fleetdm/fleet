@@ -3,6 +3,7 @@
   "slug": "synology-drive-client/windows",
   "package_identifier": "Synology.DriveClient",
   "unique_identifier": "Synology Drive Client",
+  "open_process_names": ["cloud-drive-ui.exe"],
   "installer_arch": "x64",
   "installer_type": "msi",
   "installer_scope": "machine",

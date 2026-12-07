@@ -3,8 +3,8 @@
     {
       "version": "3.5.0",
       "queries": {
-        "exists": "SELECT 1 FROM programs WHERE name = 'Stirling PDF' AND publisher = 'Stirling PDF Inc.';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'Stirling PDF' AND publisher = 'Stirling PDF Inc.' AND version_compare(version, '3.5.0') < 0);",
+        "exists": "SELECT 1 FROM programs WHERE name = 'Stirling PDF' AND publisher IN ('Stirling PDF Inc.', 'Stirling PDF Inc', 'Stirling-Software');",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'Stirling PDF' AND publisher IN ('Stirling PDF Inc.', 'Stirling PDF Inc', 'Stirling-Software') AND version_compare(version, '3.5.0') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'stirling-pdf.exe');"
       },
       "installer_url": "https://github.com/Stirling-Tools/Stirling-PDF/releases/download/v3.5.0/Stirling-PDF-windows-x86_64.msi",
