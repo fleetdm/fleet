@@ -683,18 +683,7 @@ export const buildHostVitals = ({
     });
   }
 
-  // IP addresses
-  if (!isMdmOnlyAppleHost && !isAndroidHost) {
-    vitals.push({
-      sortKey: "Private IP address",
-      element: (
-        <DataSet
-          key="private-ip-address"
-          title="Private IP address"
-          value={<TooltipTruncatedText value={vitalsData.primary_ip} />}
-        />
-      ),
-    });
+  if (!isAndroidHost) {
     vitals.push({
       sortKey: "Public IP address",
       element: (
@@ -709,6 +698,20 @@ export const buildHostVitals = ({
         />
       ),
     });
+  }
+
+  if (!isMdmOnlyAppleHost && !isAndroidHost) {
+    vitals.push({
+      sortKey: "Private IP address",
+      element: (
+        <DataSet
+          key="private-ip-address"
+          title="Private IP address"
+          value={<TooltipTruncatedText value={vitalsData.primary_ip} />}
+        />
+      ),
+    });
+
     vitals.push({
       sortKey: "MAC address",
       element: (

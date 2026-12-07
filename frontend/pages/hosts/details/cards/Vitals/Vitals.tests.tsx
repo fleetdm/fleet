@@ -144,6 +144,7 @@ describe("Vitals Card component", () => {
       mdm: createMockHostMdmData({
         enrollment_status: "On (personal)",
       }),
+      public_ip: "203.0.113.1",
     });
 
     render(<Vitals vitalsData={mockHost} mdm={mockHost.mdm} />);
@@ -154,7 +155,8 @@ describe("Vitals Card component", () => {
     expect(screen.getByText("iPhone 11")).toBeInTheDocument();
     expect(screen.queryByText("Serial number")).not.toBeInTheDocument();
     expect(screen.queryByText("Private IP address")).not.toBeInTheDocument();
-    expect(screen.queryByText("Public IP address")).not.toBeInTheDocument();
+    expect(screen.queryByText("Public IP address")).toBeInTheDocument();
+    expect(screen.getAllByText("203.0.113.1")[0]).toBeInTheDocument();
   });
 
   it("renders Enrollment ID and Hardware model for personally enrolled iPad hosts", () => {
@@ -167,6 +169,7 @@ describe("Vitals Card component", () => {
       mdm: createMockHostMdmData({
         enrollment_status: "On (personal)",
       }),
+      public_ip: "203.0.113.1",
     });
 
     render(<Vitals vitalsData={mockHost} mdm={mockHost.mdm} />);
@@ -179,7 +182,8 @@ describe("Vitals Card component", () => {
     ).toBeInTheDocument();
     expect(screen.queryByText("Serial number")).not.toBeInTheDocument();
     expect(screen.queryByText("Private IP address")).not.toBeInTheDocument();
-    expect(screen.queryByText("Public IP address")).not.toBeInTheDocument();
+    expect(screen.queryByText("Public IP address")).toBeInTheDocument();
+    expect(screen.getAllByText("203.0.113.1")[0]).toBeInTheDocument();
   });
 
   it("renders Serial number and Hardware model for non-personally enrolled iOS hosts", () => {
@@ -192,6 +196,7 @@ describe("Vitals Card component", () => {
       mdm: createMockHostMdmData({
         enrollment_status: "On (manual)",
       }),
+      public_ip: "203.0.113.1",
     });
 
     render(<Vitals vitalsData={mockHost} mdm={mockHost.mdm} />);
@@ -202,7 +207,8 @@ describe("Vitals Card component", () => {
     expect(screen.getAllByText("123-456-789")[0]).toBeInTheDocument();
     expect(screen.queryByText("Enrollment ID")).not.toBeInTheDocument();
     expect(screen.queryByText("Private IP address")).not.toBeInTheDocument();
-    expect(screen.queryByText("Public IP address")).not.toBeInTheDocument();
+    expect(screen.queryByText("Public IP address")).toBeInTheDocument();
+    expect(screen.getAllByText("203.0.113.1")[0]).toBeInTheDocument();
   });
 
   it("renders Enrollment ID and Hardware model for non-personally enrolled iPad hosts", () => {
@@ -215,6 +221,7 @@ describe("Vitals Card component", () => {
       mdm: createMockHostMdmData({
         enrollment_status: "On (automatic)",
       }),
+      public_ip: "203.0.113.1",
     });
 
     render(<Vitals vitalsData={mockHost} mdm={mockHost.mdm} />);
@@ -227,7 +234,8 @@ describe("Vitals Card component", () => {
     expect(screen.getAllByText("123-456-789")[0]).toBeInTheDocument();
     expect(screen.queryByText("Enrollment ID")).not.toBeInTheDocument();
     expect(screen.queryByText("Private IP address")).not.toBeInTheDocument();
-    expect(screen.queryByText("Public IP address")).not.toBeInTheDocument();
+    expect(screen.queryByText("Public IP address")).toBeInTheDocument();
+    expect(screen.getAllByText("203.0.113.1")[0]).toBeInTheDocument();
   });
 
   it("render Hardware model, IP addresses, and EnrollmentID for all non android and ios/ipad hosts that have enrolled their personal mdm devices", () => {
@@ -706,6 +714,7 @@ describe("Card vitals cap", () => {
       "MDM server URL",
       "MDM status",
       "Operating system",
+      "Public IP address",
       "Serial number",
       "Timezone",
     ]);
@@ -722,6 +731,7 @@ describe("Card vitals cap", () => {
       "MDM server URL",
       "MDM status",
       "Operating system",
+      "Public IP address",
       "Serial number",
       "Timezone",
     ]);
@@ -736,10 +746,10 @@ describe("Card vitals cap", () => {
 
     expect(rendered).toHaveLength(CAP);
     expect(isAlphabetical(rendered)).toBe(true);
-    // 8 built-in vitals plus the first 4 custom ones fill the two rows; the
-    // remaining 6 move behind "View all".
-    expect(rendered).toContain("zz vital d");
-    expect(rendered).not.toContain("zz vital e");
+    // 9 built-in vitals plus the first 3 custom ones fill the two rows; the
+    // remaining 7 move behind "View all".
+    expect(rendered).toContain("zz vital c");
+    expect(rendered).not.toContain("zz vital d");
   });
 
   it("shows a tooltip with the full value when a custom vital is too long to fit", async () => {
@@ -1060,6 +1070,7 @@ describe("Agent data", () => {
             geometry: { type: "Point", coordinates: [-93.2, 44.9] },
           },
           last_restarted_at: "2023-01-01T00:00:00Z",
+          public_ip: "203.0.113.1",
         })}
       />
     );
@@ -1069,7 +1080,6 @@ describe("Agent data", () => {
       "Memory",
       "Processor type",
       "Private IP address",
-      "Public IP address",
       "MAC address",
       "Last restarted",
       "Location",
@@ -1079,6 +1089,8 @@ describe("Agent data", () => {
       expect(screen.queryByText(title)).not.toBeInTheDocument()
     );
     expect(screen.getByText("Hardware model")).toBeInTheDocument();
+    expect(screen.getByText("Public IP address")).toBeInTheDocument();
+    expect(screen.getAllByText("203.0.113.1")[0]).toBeInTheDocument();
   });
 });
 
