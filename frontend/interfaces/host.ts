@@ -306,11 +306,24 @@ export interface IPolicyHostResponse {
   status?: string;
 }
 
+export const LocationSource = {
+  Device: "device",
+  PublicIp: "public_ip",
+} as const;
+export type LocationSource = typeof LocationSource[keyof typeof LocationSource];
+
+export const GeometryType = {
+  Point: "point",
+} as const;
+export type GeometryType = typeof GeometryType[keyof typeof GeometryType];
+
 export interface IGeoLocation {
+  source: LocationSource;
   country_iso: string;
   city_name: string;
+  region_iso?: string;
   geometry?: {
-    type: string;
+    type: GeometryType;
     coordinates: number[];
   };
 }

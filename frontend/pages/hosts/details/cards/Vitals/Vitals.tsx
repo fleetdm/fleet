@@ -5,6 +5,7 @@ import React, { useEffect, useRef, useState } from "react";
 import Button from "components/buttons/Button";
 import Card from "components/Card";
 import CardHeader from "components/CardHeader";
+import CustomLink from "components/CustomLink";
 import DataSet from "components/DataSet";
 import { HumanTimeDiffWithFleetLaunchCutoff } from "components/HumanTimeDiffWithDateTip";
 import Icon from "components/Icon/Icon";
@@ -12,7 +13,12 @@ import TooltipTruncatedText from "components/TooltipTruncatedText";
 import TooltipWrapper from "components/TooltipWrapper";
 import TooltipWrapperArchLinuxRolling from "components/TooltipWrapperArchLinuxRolling";
 import { IHostCustomVital } from "interfaces/custom_host_vitals";
-import { IHostMdmData, IMunkiData } from "interfaces/host";
+import {
+  IGeoLocation,
+  IHostMdmData,
+  IMunkiData,
+  LocationSource,
+} from "interfaces/host";
 import {
   isPersonalEnrollment,
   wasBYODEnrolled,
@@ -39,17 +45,19 @@ import {
   internationalTimeFormat,
 } from "utilities/helpers";
 
-import { getCityCountryLocation } from "../../modals/LocationModal/LocationModal";
-
 import buildAndroidHostVitals, {
   stripAndroidOSPatchLevel,
 } from "./androidVitals";
+import {
+  buildGoogleMapsLinkFromGeo,
+  getCityCountryLocation,
+} from "./utilities";
 
 /** Everything buildHostVitals needs to render the pre-existing host vitals.
  * Shared with the "View all" modal so both surfaces build the same rows from
  * one implementation. */
 export interface IHostVitalsSources {
-  vitalsData: { [key: string]: any };
+  vitalsData: { [key: string]: any; geolocation?: IGeoLocation };
   munki?: IMunkiData | null;
   mdm?: IHostMdmData;
   /** The OS version the host is required to reach, resolved per host by the
@@ -59,12 +67,6 @@ export interface IHostVitalsSources {
   /** The deadline for osUpdateMinimumVersion, following the same states. */
   osUpdateDeadline?: string | null;
   /**
-   * Opens the Location modal. Presence of this handler also makes the
-   * Location row interactive — omit it for read-only contexts (e.g., the
-   * My device page) so the row renders as plain text instead of a link.
-   */
-  toggleLocationModal?: () => void;
-  /**
    * Opens the MDM status modal. Presence of this handler also makes the
    * MDM status row interactive — omit it for read-only contexts (e.g.,
    * the My device page) so the row renders as plain text instead of a link.
@@ -72,6 +74,7 @@ export interface IHostVitalsSources {
   toggleMDMStatusModal?: () => void;
   customHostVitals?: IHostCustomVital[];
   onEditCustomHostVital?: (vital: IHostCustomVital) => void;
+  onMyDevicePage?: boolean;
 }
 
 interface IVitalsProps extends IHostVitalsSources {
@@ -172,10 +175,10 @@ export const buildHostVitals = ({
   mdm,
   osUpdateMinimumVersion,
   osUpdateDeadline,
-  toggleLocationModal,
   toggleMDMStatusModal,
   customHostVitals,
   onEditCustomHostVital,
+  onMyDevicePage,
 }: IHostVitalsSources): VitalForSort[] => {
   const isIosOrIpadosHost = isIPadOrIPhone(vitalsData.platform);
   const isMdmOnlyAppleHost = isAppleMdmOnlyPlatform(vitalsData.platform);
@@ -473,23 +476,13 @@ export const buildHostVitals = ({
 
   // Location
   const geolocation = vitalsData.geolocation;
-  const isAdeIDevice =
-    isIosOrIpadosHost && mdm?.enrollment_status === "On (automatic)";
+  const locationUrl = geolocation && buildGoogleMapsLinkFromGeo(geolocation);
 
-  if (!isAppleTVHost && (isAdeIDevice ? toggleLocationModal : geolocation)) {
-    const label = isAdeIDevice
-      ? "Show location"
-      : getCityCountryLocation(geolocation);
-    const truncatedLabel = (
-      <TooltipTruncatedText value={label} fixedPositionStrategy />
-    );
-    const locationValue = toggleLocationModal ? (
-      <Button variant="link" onClick={toggleLocationModal}>
-        {truncatedLabel}
-      </Button>
-    ) : (
-      truncatedLabel
-    );
+  if (geolocation && locationUrl) {
+    const label =
+      geolocation.source === LocationSource.Device
+        ? "Reported by device"
+        : getCityCountryLocation(geolocation);
     vitals.push({
       sortKey: "Location",
       element: (
@@ -497,7 +490,19 @@ export const buildHostVitals = ({
           className={`${baseClass}__location`}
           key="location"
           title="Location"
-          value={locationValue}
+          value={
+            <TooltipTruncatedText
+              value={
+                onMyDevicePage ? (
+                  label
+                ) : (
+                  <CustomLink newTab url={locationUrl} text={label} />
+                )
+              }
+              tooltip={label}
+              fixedPositionStrategy
+            />
+          }
         />
       ),
     });
@@ -838,11 +843,11 @@ const Vitals = ({
   osUpdateMinimumVersion,
   osUpdateDeadline,
   className,
-  toggleLocationModal,
   toggleMDMStatusModal,
   toggleVitalsModal,
   customHostVitals,
   onEditCustomHostVital,
+  onMyDevicePage,
 }: IVitalsProps) => {
   const isIosOrIpadosHost = isIPadOrIPhone(vitalsData.platform);
   // Unlike the Enrollment ID row, this keys off the *current* enrollment status on
@@ -871,10 +876,10 @@ const Vitals = ({
     mdm,
     osUpdateMinimumVersion,
     osUpdateDeadline,
-    toggleLocationModal,
     toggleMDMStatusModal,
     customHostVitals,
     onEditCustomHostVital,
+    onMyDevicePage,
   });
 
   const sortedVitals = sortHostVitals(allVitals);

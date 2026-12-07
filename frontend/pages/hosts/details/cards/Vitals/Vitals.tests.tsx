@@ -7,7 +7,7 @@ import createMockHost, { createMockHostGeolocation } from "__mocks__/hostMock";
 import { createMockHostMdmData } from "__mocks__/mdmMock";
 import { useCheckTruncatedElement } from "hooks/useCheckTruncatedElement";
 import { IHostCustomVital } from "interfaces/custom_host_vitals";
-import { IHost } from "interfaces/host";
+import { GeometryType, IHost, LocationSource } from "interfaces/host";
 import { MdmEnrollmentStatus } from "interfaces/mdm";
 import { HostPlatform } from "interfaces/platform";
 import { createCustomRenderer } from "test/test-utils";
@@ -346,88 +346,136 @@ describe("Vitals Card component", () => {
 });
 
 describe("Location vital", () => {
-  // ADE = iOS/iPadOS host with mdm.enrollment_status === "On (automatic)";
-  // matches the definition in Vitals.tsx.
   const renderLocationVital = ({
-    ade = false,
-    withToggle = false,
+    onMyDevicePage = false,
     hostOverrides,
   }: {
-    ade?: boolean;
-    withToggle?: boolean;
+    onMyDevicePage?: boolean;
     hostOverrides?: Parameters<typeof createMockHost>[0];
   } = {}) => {
-    const baseOverrides = ade
-      ? {
-          platform: "ios" as const,
-          mdm: createMockHostMdmData({ enrollment_status: "On (automatic)" }),
-        }
-      : {
-          platform: "darwin" as const,
-          geolocation: createMockHostGeolocation(),
-        };
+    const mockHost = createMockHost({
+      platform: "darwin",
+      geolocation: createMockHostGeolocation(),
+      ...hostOverrides,
+    });
 
-    const mockHost = createMockHost({ ...baseOverrides, ...hostOverrides });
-    const toggleLocationModal = withToggle ? jest.fn() : undefined;
-
-    const utils = render(
+    return render(
       <Vitals
         vitalsData={mockHost}
         mdm={mockHost.mdm}
-        toggleLocationModal={toggleLocationModal}
+        onMyDevicePage={onMyDevicePage}
       />
     );
-
-    return { ...utils, toggleLocationModal };
   };
 
-  it("renders city/country as a clickable button when toggleLocationModal is provided", () => {
-    renderLocationVital({ withToggle: true });
+  const getLocationLink = (text: string) => screen.getByText(text).closest("a");
 
-    expect(screen.getByText("Location")).toBeInTheDocument();
-    expect(
-      screen.getByRole("button", { name: "Minneapolis, US" })
-    ).toBeInTheDocument();
-  });
-
-  it("invokes toggleLocationModal when the city/country button is clicked", () => {
-    const { toggleLocationModal } = renderLocationVital({ withToggle: true });
-
-    screen.getByRole("button", { name: "Minneapolis, US" }).click();
-
-    expect(toggleLocationModal).toHaveBeenCalledTimes(1);
-  });
-
-  it("renders city/country as plain text when toggleLocationModal is not provided (e.g., My device page)", () => {
-    renderLocationVital();
-
-    expect(screen.getByText("Location")).toBeInTheDocument();
-    expect(screen.getByText("Minneapolis, US")).toBeInTheDocument();
-    expect(
-      screen.queryByRole("button", { name: "Minneapolis, US" })
-    ).not.toBeInTheDocument();
-  });
-
-  it("backfills the Location row onto an iOS/iPadOS card that is short a priority vital", () => {
-    // Dropping Timezone leaves only 7 priority vitals, so the card has one
-    // slot left for the backfill to fill.
+  it("links an IP-based location to a Google Maps search for the displayed text, in a new tab", () => {
     renderLocationVital({
-      ade: true,
-      withToggle: true,
-      hostOverrides: { timezone: null },
+      hostOverrides: {
+        geolocation: createMockHostGeolocation({
+          city_name: "New York",
+          region_iso: "NY",
+        }),
+      },
     });
 
     expect(screen.getByText("Location")).toBeInTheDocument();
-    expect(
-      screen.getByRole("button", { name: "Show location" })
-    ).toBeInTheDocument();
+    const link = getLocationLink("New York, NY");
+    expect(link).toHaveAttribute(
+      "href",
+      "https://www.google.com/maps?q=New%20York%2C%20NY"
+    );
+    expect(link).toHaveAttribute("target", "_blank");
   });
 
-  it("hides the Location row for ADE-enrolled iDevices when toggleLocationModal is not provided", () => {
-    renderLocationVital({ ade: true });
+  it("shows city, region code, and country outside the US", () => {
+    renderLocationVital({
+      hostOverrides: {
+        geolocation: createMockHostGeolocation({
+          city_name: "Paris",
+          region_iso: "IDF",
+          country_iso: "FR",
+        }),
+      },
+    });
 
-    expect(screen.queryByText("Location")).not.toBeInTheDocument();
+    expect(getLocationLink("Paris, IDF, FR")).toHaveAttribute(
+      "href",
+      "https://www.google.com/maps?q=Paris%2C%20IDF%2C%20France"
+    );
+  });
+
+  it("leaves out missing values and searches for the country by name with a country-only GeoIP database", () => {
+    renderLocationVital({
+      hostOverrides: {
+        geolocation: createMockHostGeolocation({
+          city_name: "",
+          country_iso: "PH",
+        }),
+      },
+    });
+
+    expect(getLocationLink("PH")).toHaveAttribute(
+      "href",
+      "https://www.google.com/maps?q=Philippines"
+    );
+  });
+
+  it("encodes non-ASCII location text in the search link", () => {
+    renderLocationVital({
+      hostOverrides: {
+        geolocation: createMockHostGeolocation({
+          city_name: "São Paulo",
+          country_iso: "BR",
+        }),
+      },
+    });
+
+    expect(getLocationLink("São Paulo, BR")).toHaveAttribute(
+      "href",
+      `https://www.google.com/maps?q=${encodeURIComponent("São Paulo, Brazil")}`
+    );
+  });
+
+  it("links a device-reported location to the pin at its coordinates", () => {
+    const geolocation = createMockHostGeolocation({
+      source: LocationSource.Device,
+      city_name: "",
+      country_iso: "",
+    });
+    const [first, second] = geolocation.geometry?.coordinates ?? [];
+    renderLocationVital({ hostOverrides: { geolocation } });
+
+    const link = getLocationLink("Reported by device");
+    expect(link).toHaveAttribute(
+      "href",
+      `https://www.google.com/maps?q=${first},${second}`
+    );
+    expect(link).toHaveAttribute("target", "_blank");
+  });
+
+  it("shows the location the same way on iOS hosts, with no Show location button", () => {
+    renderLocationVital({
+      hostOverrides: {
+        platform: "ios",
+        mdm: createMockHostMdmData({ enrollment_status: "On (automatic)" }),
+        geolocation: createMockHostGeolocation({
+          source: LocationSource.Device,
+        }),
+      },
+    });
+
+    expect(screen.getByText("Reported by device").closest("a")).not.toBeNull();
     expect(screen.queryByText("Show location")).not.toBeInTheDocument();
+  });
+
+  it("renders the location as plain text on My device", () => {
+    renderLocationVital({ onMyDevicePage: true });
+
+    expect(screen.getByText("Location")).toBeInTheDocument();
+    expect(screen.getByText("Minneapolis")).toBeInTheDocument();
+    expect(screen.queryByRole("link")).not.toBeInTheDocument();
   });
 
   it("hides the Location row when the host has no geolocation", () => {
@@ -436,7 +484,7 @@ describe("Location vital", () => {
     expect(screen.queryByText("Location")).not.toBeInTheDocument();
   });
 
-  it("renders an empty Location value when geolocation is present but city/country are empty strings", () => {
+  it("hides the Location row when the IP-based location has no values", () => {
     renderLocationVital({
       hostOverrides: {
         geolocation: createMockHostGeolocation({
@@ -446,52 +494,63 @@ describe("Location vital", () => {
       },
     });
 
-    expect(screen.getByText("Location")).toBeInTheDocument();
-    expect(screen.queryByRole("button")).not.toBeInTheDocument();
+    expect(screen.queryByText("Location")).not.toBeInTheDocument();
+  });
+
+  it("hides the Location row when a device-reported location has no coordinates", () => {
+    renderLocationVital({
+      hostOverrides: {
+        geolocation: createMockHostGeolocation({
+          source: LocationSource.Device,
+          geometry: undefined,
+        }),
+      },
+    });
+
+    expect(screen.queryByText("Location")).not.toBeInTheDocument();
   });
 
   describe("when the location is too long to fit", () => {
     const LONG_CITY =
       "Llanfairpwllgwyngyllgogerychwyrndrobwllllantysiliogogogoch";
 
-    const hoverLongLocation = async ({
-      withToggle,
-    }: {
-      withToggle: boolean;
-    }) => {
+    const hoverLongLocation = async (onMyDevicePage: boolean) => {
       mockedUseCheckTruncatedElement.mockReturnValue(true);
       const user = userEvent.setup();
       renderLocationVital({
-        withToggle,
+        onMyDevicePage,
         hostOverrides: {
-          geolocation: createMockHostGeolocation({ city_name: LONG_CITY }),
+          geolocation: createMockHostGeolocation({
+            city_name: LONG_CITY,
+            country_iso: "GB",
+          }),
         },
       });
 
-      await user.hover(screen.getByText(`${LONG_CITY}, US`));
+      await user.hover(screen.getByText(`${LONG_CITY}, GB`));
     };
 
     it("shows a tooltip with the full location on host details", async () => {
-      await hoverLongLocation({ withToggle: true });
+      await hoverLongLocation(false);
 
       expect(await screen.findByRole("tooltip")).toHaveTextContent(
-        `${LONG_CITY}, US`
+        `${LONG_CITY}, GB`
       );
     });
 
     it("shows a tooltip with the full location on My device", async () => {
-      await hoverLongLocation({ withToggle: false });
+      await hoverLongLocation(true);
 
       expect(await screen.findByRole("tooltip")).toHaveTextContent(
-        `${LONG_CITY}, US`
+        `${LONG_CITY}, GB`
       );
     });
 
     it("shows no tooltip when the location fits", async () => {
       const user = userEvent.setup();
-      renderLocationVital({ withToggle: true });
+      renderLocationVital();
 
-      await user.hover(screen.getByText("Minneapolis, US"));
+      await user.hover(screen.getByText("Minneapolis"));
 
       expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
     });
@@ -1065,9 +1124,10 @@ describe("Agent data", () => {
           platform: "tvos",
           batteries: [{ cycle_count: 10, health: "Normal" }],
           geolocation: {
+            source: LocationSource.PublicIp,
             country_iso: "US",
             city_name: "Minneapolis",
-            geometry: { type: "Point", coordinates: [-93.2, 44.9] },
+            geometry: { type: GeometryType.Point, coordinates: [-93.2, 44.9] },
           },
           last_restarted_at: "2023-01-01T00:00:00Z",
           public_ip: "203.0.113.1",
@@ -1082,13 +1142,17 @@ describe("Agent data", () => {
       "Private IP address",
       "MAC address",
       "Last restarted",
-      "Location",
       "Battery condition",
       "Disk space available",
     ].forEach((title) =>
       expect(screen.queryByText(title)).not.toBeInTheDocument()
     );
     expect(screen.getByText("Hardware model")).toBeInTheDocument();
+    expect(screen.getByText("Location")).toBeInTheDocument();
+    expect(screen.getByText("Minneapolis").closest("a")).toHaveAttribute(
+      "href",
+      "https://www.google.com/maps?q=Minneapolis"
+    );
     expect(screen.getByText("Public IP address")).toBeInTheDocument();
     expect(screen.getAllByText("203.0.113.1")[0]).toBeInTheDocument();
   });
