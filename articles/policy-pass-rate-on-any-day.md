@@ -20,8 +20,8 @@ The Policies dashboard keeps the history Fleet doesn't.
 
 Fleet keeps each computer's latest result for every policy. The dashboard saves every policy's counts once a day, and the last run of a day wins. Pick any date since the dashboard started and you see the pass rate as it stood then. A day without a run shows the last run before it.
 
-<!-- Numbers and screenshots come from the Dec 7, 2026 snapshot of Fleet's Workstations fleet. If you reshoot, re-pull the numbers in the same session. -->
-![Policy pass rate over time on Fleet's work computers](../website/assets/images/articles/12-days-of-dex-policies-pass-rate-746x504@2x.png)
+<!-- Numbers and screenshots come from the Dec 7, 2026 snapshot of Fleet's Workstations fleet. If you reshoot, re-pull the numbers in the same session. Over-time charts are captured with All fleets selected, because the Dec 3 to 6 history recorded every computer as Unassigned and the Workstations view has gaps on those days. -->
+![Policy pass rate over time across Fleet's computers](../website/assets/images/articles/12-days-of-dex-policies-pass-rate-746x504@2x.png)
 
 On Fleet's own work computers, 95% of policy results were passing, and the history goes back to October 26, the day we set the dashboard up. It keeps up to a year.
 
