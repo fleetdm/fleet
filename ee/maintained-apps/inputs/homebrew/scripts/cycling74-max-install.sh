@@ -218,13 +218,17 @@ fi
 detach_dmg "$MOUNT_POINT"
 # copy to the applications folder
 quit_and_track_application 'com.cycling74.Max' || exit 1
-if [ -d "$APPDIR/Max.app" ]; then
-	mv "$APPDIR/Max.app" "$TMPDIR/Max.app.bkp" || exit $?
+rm -rf "$APPDIR/.Max.app.fleet-new"
+if ! cp -R "$TMPDIR/Max.app" "$APPDIR/.Max.app.fleet-new"; then
+	rm -rf "$APPDIR/.Max.app.fleet-new"
+	exit 1
 fi
-if ! cp -R "$TMPDIR/Max.app" "$APPDIR"; then
-	# remove the partial copy so a failed install isn't inventoried as the new
-	# version, then restore the previous version if there was one
-	rm -rf "$APPDIR/Max.app"
+if [ -d "$APPDIR/Max.app" ] && ! mv "$APPDIR/Max.app" "$TMPDIR/Max.app.bkp"; then
+	rm -rf "$APPDIR/.Max.app.fleet-new"
+	exit 1
+fi
+if ! mv "$APPDIR/.Max.app.fleet-new" "$APPDIR/Max.app"; then
+	rm -rf "$APPDIR/.Max.app.fleet-new"
 	if [ -d "$TMPDIR/Max.app.bkp" ]; then
 		mv "$TMPDIR/Max.app.bkp" "$APPDIR/Max.app"
 	fi

@@ -190,13 +190,17 @@ relaunch_application() {
 ditto -x -k "$INSTALLER_PATH" "$TMPDIR" || exit 1
 # copy to the applications folder
 quit_and_track_application 'com.todesktop.230313mzl4w4u92' || exit 1
-if [ -d "$APPDIR/Grok Build.app" ]; then
-	sudo mv "$APPDIR/Grok Build.app" "$TMPDIR/Grok Build.app.bkp" || exit $?
+sudo rm -rf "$APPDIR/.Grok Build.app.fleet-new"
+if ! sudo cp -R "$TMPDIR/Grok Build.app" "$APPDIR/.Grok Build.app.fleet-new"; then
+	sudo rm -rf "$APPDIR/.Grok Build.app.fleet-new"
+	exit 1
 fi
-if ! sudo cp -R "$TMPDIR/Grok Build.app" "$APPDIR"; then
-	# remove the partial copy so a failed install isn't inventoried as the new
-	# version, then restore the previous version if there was one
-	sudo rm -rf "$APPDIR/Grok Build.app"
+if [ -d "$APPDIR/Grok Build.app" ] && ! sudo mv "$APPDIR/Grok Build.app" "$TMPDIR/Grok Build.app.bkp"; then
+	sudo rm -rf "$APPDIR/.Grok Build.app.fleet-new"
+	exit 1
+fi
+if ! sudo mv "$APPDIR/.Grok Build.app.fleet-new" "$APPDIR/Grok Build.app"; then
+	sudo rm -rf "$APPDIR/.Grok Build.app.fleet-new"
 	if [ -d "$TMPDIR/Grok Build.app.bkp" ]; then
 		sudo mv "$TMPDIR/Grok Build.app.bkp" "$APPDIR/Grok Build.app"
 	fi
