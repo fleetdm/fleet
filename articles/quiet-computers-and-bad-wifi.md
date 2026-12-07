@@ -8,7 +8,7 @@
 - **See Wi-Fi the way people feel it.** Macs report signal strength every 10 minutes, sorted from excellent to unusable.
 - **Noise matters as much as signal.** A strong signal with too much background noise is still a bad connection, and the dashboard shows both.
 - **Know how traffic leaves each Mac.** It shows whether the default route runs through a VPN tunnel, goes direct, or has nowhere to go.
-- **Catch the problems nobody reports.** On Fleet's own computers, 10 Macs were on weak Wi-Fi most days, the kind of problem that rarely turns into a ticket.
+- **Catch the problems nobody reports.** On Fleet's own computers, 6 Macs were on weak Wi-Fi most days, the kind of problem that rarely turns into a ticket.
 
 <a purpose="cta-button" href="/guides/build-dex-dashboards-with-fleet-and-claude">Find your quiet computers</a>
 
@@ -30,26 +30,26 @@ Connectivity touches all three. A computer that can't reach Fleet can't be secur
 
 Every computer has a last check-in time: the last time its agent talked to Fleet. The dashboard sorts every computer by it, from within the last hour to more than 30 days ago.
 
-<!-- Numbers and screenshots come from the Nov 19, 2026 snapshot of Fleet's Workstations fleet. If you reshoot, re-pull the numbers in the same session. -->
-![Last check-in for Fleet's work computers](../website/assets/images/articles/12-days-of-dex-connectivity-last-check-in-547x449@2x.png)
+<!-- Numbers and screenshots come from the Dec 7, 2026 snapshot of Fleet's Workstations fleet. If you reshoot, re-pull the numbers in the same session. -->
+![Last check-in for Fleet's work computers](../website/assets/images/articles/12-days-of-dex-connectivity-last-check-in-557x459@2x.png)
 
-On Fleet's own work computers, 76 of 94 had reported within 24 hours, and 16 hadn't checked in for 7 days or more. Some of those are laptops in a drawer. Some are computers that should be retired from Fleet altogether. Either way, they're the first place to look before the next patch goes out.
+On Fleet's own work computers, 71 of 84 had reported within 24 hours, and 3 hadn't checked in for 7 days or more. Some of those are laptops in a drawer. Some are computers that should be retired from Fleet altogether. Either way, they're the first place to look before the next patch goes out.
 
 ## Wi-Fi under the Macs
 
 On macOS, a DEX report reads Wi-Fi conditions every 10 minutes. The dashboard grades signal strength the way network engineers do: excellent at -50 dBm or better, good to -65, fair to -75, poor to -85, and unusable below that.
 
-![Wi-Fi signal across Fleet's work Macs](../website/assets/images/articles/12-days-of-dex-connectivity-wi-fi-signal-548x449@2x.png)
+![Wi-Fi signal across Fleet's work Macs](../website/assets/images/articles/12-days-of-dex-connectivity-wi-fi-signal-557x459@2x.png)
 
 Signal strength is only half the story. Signal-to-noise is the signal minus the background noise, and under 15 dB the connection is degraded even when the bars look full. The dashboard also shows the band, since 2.4 GHz is slower and more crowded than 5 or 6 GHz.
 
-A Mac counts as having weak Wi-Fi when its signal is fair or worse, and "most days" when that's true on most of the last 7 days with a reading. That's the difference between one bad afternoon in a coffee shop and a desk that sits in a dead zone.
+A Mac counts as having weak Wi-Fi when its signal is fair or worse, and "most days" when that's true on 3 or more of the last 7 days with a reading. That's the difference between one bad afternoon in a coffee shop and a desk that sits in a dead zone.
 
 ## Network path
 
 The dashboard also shows how each Mac's traffic leaves: through a VPN tunnel, directly over its primary interface, or nowhere at all.
 
-![Network path: VPN tunnel, direct, or disconnected](../website/assets/images/articles/12-days-of-dex-connectivity-network-path-547x449@2x.png)
+![Network path: VPN tunnel, direct, or disconnected](../website/assets/images/articles/12-days-of-dex-connectivity-network-path-557x459@2x.png)
 
 That's useful for more than troubleshooting. If your security model depends on a VPN, this is a daily check on how many Macs are actually using it.
 
