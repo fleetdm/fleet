@@ -152,6 +152,10 @@ Fleet's own symptoms:
 - 10 of the last 20 actions getting a 5xx or no response;
 - a check metric with `trip: true` whose breach holds.
 
+A wire that fires while the workload is already paused by someone else's marker (a redeploy, say) doesn't trip: it's
+one `warn` event, with no `-on_trip` run and no notification. After a trip that notified, removing the marker posts a
+"resumed" message to the same webhook.
+
 A request that gets no response at all counts against Fleet only while `-net_probe_url` (a non-Fleet URL) answers:
 when the driver's own machine has no network (a laptop asleep or off the network), healthz readings aren't counted and
 failed actions are logged as skipped ("driver offline"). A gap of more than three healthz intervals (the machine slept)

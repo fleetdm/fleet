@@ -20,24 +20,28 @@ import (
 // guard decides whether the workload runs. The stop marker pauses it (whoever wrote it: this driver, a watcher, a
 // person), and the driver's own wires write it on a trip. Recovery is by hand: the workload resumes when someone
 // removes the marker. Only Fleet's own symptoms trip; database load alone doesn't (it's watched elsewhere and at
-// this population it's high through every vulnerabilities run).
+// this population it's high through every vulnerabilities run). A wire that fires while someone else's marker is
+// already there isn't a trip: whoever paused it (a redeploy, say) expects Fleet to look down.
 type guard struct {
 	stop      stopMarker // nil: no marker, trips pause until the driver restarts
 	onTrip    string     // shell command run once per trip
-	notifyURL string     // webhook (Slack incoming-webhook shape) told about each trip
+	notifyURL string     // webhook (Slack incoming-webhook shape) told about each trip and the resume after it
 	api       *api
 	net       *netProbe
 	events    *eventLog
 	logger    *slog.Logger
 
-	mu        sync.Mutex
-	tripped   string
-	isPaused  bool
-	markerErr bool      // the last marker read failed (logged once)
-	unmarked  bool      // a trip couldn't write the marker, so only a restart resumes
-	recent    []outcome // the last actions' outcomes
-	hzFails   int
-	hz        []healthzReading // the last two hours, for the healthz.p99 check
+	mu         sync.Mutex
+	tripped    string
+	isPaused   bool
+	pausedAt   time.Time
+	notified   string    // the trip reason the webhook was told about, so the resume is announced too
+	suppressed bool      // a wire fired during this pause and was logged, not tripped
+	markerErr  bool      // the last marker read failed (logged once)
+	unmarked   bool      // a trip couldn't write the marker, so only a restart resumes
+	recent     []outcome // the last actions' outcomes
+	hzFails    int
+	hz         []healthzReading // the last two hours, for the healthz.p99 check
 }
 
 // outcome is one action's result as the broken-actions wire sees it.
@@ -106,13 +110,25 @@ func (g *guard) paused(ctx context.Context) (bool, string) {
 	}
 	switch {
 	case reason != "" && !g.isPaused:
-		g.isPaused = true
+		g.isPaused, g.pausedAt = true, time.Now()
 		g.events.write(event{Kind: "pause", Error: reason})
 	case reason == "" && g.isPaused:
-		g.isPaused, g.recent, g.hzFails = false, nil, 0
+		if g.notified != "" && g.notifyURL != "" {
+			text := fmt.Sprintf("Load-test activity driver on %s resumed: %s was removed after a %s pause. It had tripped on: %s.",
+				g.api.base, g.markerName(), time.Since(g.pausedAt).Round(time.Minute), g.notified)
+			go g.notify(ctx, text)
+		}
+		g.isPaused, g.recent, g.hzFails, g.notified, g.suppressed = false, nil, 0, "", false
 		g.events.write(event{Kind: "resume"})
 	}
 	return reason != "", reason
+}
+
+func (g *guard) markerName() string {
+	if g.stop == nil {
+		return "(none: restart the driver to resume)"
+	}
+	return g.stop.String()
 }
 
 // record counts an action's outcome toward the broken-actions wire.
@@ -233,18 +249,26 @@ func (g *guard) watchHealthz(ctx context.Context) {
 }
 
 func (g *guard) trip(ctx context.Context, reason string) {
+	paused, why := g.paused(ctx)
 	g.mu.Lock()
 	if g.tripped != "" {
 		g.mu.Unlock()
+		return
+	}
+	if paused {
+		first := !g.suppressed
+		g.suppressed = true
+		g.mu.Unlock()
+		if first {
+			g.events.write(event{Kind: "warn", Error: fmt.Sprintf("not tripping, already paused (%s): %s", why, reason)})
+		}
 		return
 	}
 	g.tripped = reason
 	g.mu.Unlock()
 
 	g.events.write(event{Kind: "trip", Error: reason})
-	where := "(none: restart the driver to resume)"
 	if g.stop != nil {
-		where = g.stop.String()
 		line := fmt.Sprintf("%s driver: %s", time.Now().UTC().Format("2006-01-02T15:04Z"), reason)
 		if err := g.stop.create(ctx, line); err != nil {
 			g.logger.ErrorContext(ctx, "write the stop marker; the workload stays paused until the driver restarts", "err", err)
@@ -253,35 +277,39 @@ func (g *guard) trip(ctx context.Context, reason string) {
 			g.mu.Unlock()
 		}
 	}
+	g.paused(ctx) // record the pause now, so its length and the resume after it are measured from the trip
+	where := g.markerName()
 	g.logger.ErrorContext(ctx, "trip: workload paused until the stop marker is removed", "reason", reason, "stop_marker", where)
 	if g.onTrip != "" {
 		go g.runOnTrip(ctx, reason)
 	}
 	if g.notifyURL != "" {
-		go g.notify(ctx, reason, where)
+		g.mu.Lock()
+		g.notified = reason
+		g.mu.Unlock()
+		go g.notify(ctx, fmt.Sprintf("Load-test activity driver tripped on %s: %s. The workload is paused until %s is removed.",
+			g.api.base, reason, where))
 	}
 }
 
-// notify posts the trip to a webhook that takes {"text": ...} (a Slack incoming webhook).
-func (g *guard) notify(ctx context.Context, reason, where string) {
+// notify posts text to a webhook that takes {"text": ...} (a Slack incoming webhook).
+func (g *guard) notify(ctx context.Context, text string) {
 	nctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
 	defer cancel()
-	text := fmt.Sprintf("Load-test activity driver tripped on %s: %s. The workload is paused until %s is removed.",
-		g.api.base, reason, where)
 	req, err := http.NewRequestWithContext(nctx, http.MethodPost, g.notifyURL, bytes.NewReader(mustJSON(map[string]string{"text": text})))
 	if err != nil {
-		g.logger.ErrorContext(ctx, "trip notification", "err", err)
+		g.logger.ErrorContext(ctx, "notification", "err", err)
 		return
 	}
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := fleethttp.NewClient(fleethttp.WithTimeout(30 * time.Second)).Do(req) //nolint:gosec // the operator's own webhook
 	if err != nil {
-		g.logger.ErrorContext(ctx, "trip notification", "err", err)
+		g.logger.ErrorContext(ctx, "notification", "err", err)
 		return
 	}
 	resp.Body.Close()
 	if resp.StatusCode >= 300 {
-		g.logger.ErrorContext(ctx, "trip notification", "status", resp.StatusCode)
+		g.logger.ErrorContext(ctx, "notification", "status", resp.StatusCode)
 	}
 }
 

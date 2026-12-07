@@ -471,3 +471,65 @@ func TestTripReasonNamesBrokenSpecs(t *testing.T) {
 		"(W-LIVEQ-01 ×8: address must start with https:// for remote connections; "+
 		"W-LABEL-01 ×2: POST /api/latest/fleet/spec/labels: 502)", g.tripped)
 }
+
+func TestTripWhilePausedAndResumeNotice(t *testing.T) {
+	posts := make(chan string, 10)
+	srv := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		var body map[string]string
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		posts <- body["text"]
+	}))
+	defer srv.Close()
+	next := func() string {
+		select {
+		case p := <-posts:
+			return p
+		case <-time.After(5 * time.Second):
+			return ""
+		}
+	}
+
+	var buf bytes.Buffer
+	stop := filepath.Join(t.TempDir(), "STOP")
+	g := &guard{stop: &fileMarker{path: stop}, notifyURL: srv.URL, events: newEventLog("test", &buf),
+		logger: slog.New(slog.DiscardHandler), api: &api{base: "https://lt.example.com"}}
+
+	// Someone pauses it for a redeploy, and healthz fails through it: no trip, no post, one warn.
+	require.NoError(t, os.WriteFile(stop, []byte("redeploy\n"), 0o600))
+	g.trip(t.Context(), "healthz failing")
+	g.trip(t.Context(), "healthz failing")
+	assert.Empty(t, g.tripped)
+	require.NoError(t, os.Remove(stop))
+	p, _ := g.paused(t.Context())
+	assert.False(t, p)
+
+	// A real trip posts, and the resume after it posts too.
+	g.trip(t.Context(), "10 of the last 20 actions got a 5xx")
+	assert.FileExists(t, stop)
+	assert.Contains(t, next(), "tripped on https://lt.example.com: 10 of the last 20 actions got a 5xx")
+	require.NoError(t, os.Remove(stop))
+	p, _ = g.paused(t.Context())
+	assert.False(t, p)
+	assert.Contains(t, next(), "resumed: "+stop+" was removed")
+
+	// A manual pause after that resumes without a post.
+	require.NoError(t, os.WriteFile(stop, []byte("person\n"), 0o600))
+	p, _ = g.paused(t.Context())
+	assert.True(t, p)
+	require.NoError(t, os.Remove(stop))
+	p, _ = g.paused(t.Context())
+	assert.False(t, p)
+	select {
+	case extra := <-posts:
+		t.Fatalf("unexpected post: %s", extra)
+	case <-time.After(300 * time.Millisecond):
+	}
+
+	var kinds []string
+	for line := range bytes.SplitSeq(bytes.TrimSpace(buf.Bytes()), []byte("\n")) {
+		var e event
+		require.NoError(t, json.Unmarshal(line, &e))
+		kinds = append(kinds, e.Kind)
+	}
+	assert.Equal(t, []string{"pause", "warn", "resume", "trip", "pause", "resume", "pause", "resume"}, kinds)
+}
