@@ -34,8 +34,8 @@ func fleetOf(h hostInfo) uint {
 
 // softwareInstall is an admin pushing a package to a few hosts from their host pages
 // (POST /hosts/{id}/software/{title_id}/install, one per host): a title that's available to the first host and not
-// installed there, then the same title on other online hosts of its fleet. A host that refuses it (out of scope,
-// already pending) is counted, not an error.
+// installed there, then the same title on other online hosts of its fleet and platform. A host that refuses it (out
+// of scope, already pending) is counted, not an error.
 type softwareInstall struct {
 	min, max int
 	tries    int
@@ -83,7 +83,7 @@ func (v *softwareInstall) run(ctx context.Context, e *env) result {
 			continue
 		}
 		title := missing[randIntN(len(missing))]
-		targets := sameFleet(e, h, v.min+randIntN(v.max-v.min+1), func(hostInfo) bool { return true })
+		targets := sameFleet(e, h, v.min+randIntN(v.max-v.min+1), func(t hostInfo) bool { return t.Platform == h.Platform })
 		var worst int
 		var worstErr error
 		var slowest time.Duration
