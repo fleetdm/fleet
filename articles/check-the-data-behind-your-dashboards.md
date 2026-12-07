@@ -69,11 +69,11 @@ Every other dashboard in this series asks you to make a decision. This one tells
 - **Get a demo:** [Talk to us](/contact) about the data Fleet collects across macOS, Windows, and Linux.
 
 ---
-*This is day 10 of [12 days of DEX](/articles/dex-overview-one-page-for-every-computer). Next: from a number on a dashboard to a fix in Fleet.*
+*This is day 10 of [12 days of DEXmas](/articles/dex-overview-one-page-for-every-computer). Next: from a number on a dashboard to a fix in Fleet.*
 
 <meta name="articleTitle" value="Before you trust a dashboard, check the data behind it">
 <meta name="authorFullName" value="Allen Houchins">
 <meta name="authorGitHubUsername" value="allenhouchins">
 <meta name="publishedOn" value="2026-12-18">
 <meta name="category" value="articles">
-<meta name="description" value="Day 10 of 12 days of DEX: check data freshness behind every DEX dashboard, find clipped reports, and see security posture and Fleet agent versions.">
+<meta name="description" value="Day 10 of 12 days of DEXmas: check data freshness behind every DEX dashboard, find clipped reports, and see security posture and Fleet agent versions.">
