@@ -18,6 +18,7 @@ import (
 	chart_api "github.com/fleetdm/fleet/v4/server/chart/api"
 	"github.com/fleetdm/fleet/v4/server/config"
 	"github.com/fleetdm/fleet/v4/server/contexts/ctxerr"
+	"github.com/fleetdm/fleet/v4/server/cryptohealth"
 	"github.com/fleetdm/fleet/v4/server/contexts/license"
 	"github.com/fleetdm/fleet/v4/server/contexts/viewer"
 	"github.com/fleetdm/fleet/v4/server/datastore/mysql"
@@ -3446,7 +3447,5 @@ func cronCryptoHealth(
 	ds fleet.Datastore,
 	logger *slog.Logger,
 ) error {
-	logger.InfoContext(ctx, "running crypto health scan")
-	logger.InfoContext(ctx, "crypto health scan completed")
-	return nil
+	return cryptohealth.Scan(ctx, ds, logger)
 }
