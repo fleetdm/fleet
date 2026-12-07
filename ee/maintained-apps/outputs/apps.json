@@ -8920,6 +8920,13 @@
       "description": "Spotify is a music streaming app."
     },
     {
+      "name": "Spring Tools for Eclipse",
+      "slug": "springtoolsforeclipse/darwin",
+      "platform": "darwin",
+      "unique_identifier": "org.springframework.boot.ide.branding.springtools",
+      "description": "Spring Tools for Eclipse (formerly Spring Tool Suite) is an Eclipse-based IDE for building Spring Boot applications."
+    },
+    {
       "name": "Spyder",
       "slug": "spyder/windows",
       "platform": "windows",

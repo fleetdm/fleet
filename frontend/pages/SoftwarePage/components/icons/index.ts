@@ -1000,6 +1000,7 @@ import SplashtopStreamer from "./png/SplashtopStreamer.png";
 import Splice from "./png/Splice.png";
 import Spokenly from "./png/Spokenly.png";
 import Spotify from "./png/Spotify.png";
+import SpringToolsForEclipse from "./png/SpringToolsForEclipse.png";
 import Spyder from "./png/Spyder.png";
 import Sqlectron from "./png/Sqlectron.png";
 import SqlproForMssql from "./png/SqlproForMssql.png";
@@ -2252,6 +2253,9 @@ export const SOFTWARE_NAME_TO_ICON_MAP = {
   splice: Splice,
   spokenly: Spokenly,
   spotify: Spotify,
+  "spring tools for eclipse": SpringToolsForEclipse,
+  springtoolsforeclipse: SpringToolsForEclipse,
+  springtoolsuite4: SpringToolsForEclipse,
   "sproutcube shortcat": Shortcat,
   spyder: Spyder,
   "sql server management studio": SqlServerManagementStudio,
