@@ -485,8 +485,14 @@ export const buildHostVitals = ({
   const hasGeolocation = !!geolocation && typeof geolocation === "object";
   // The server decides ADE by DEP assignment, which enrollment_status doesn't
   // always reflect, and sends Lost Mode coordinates with no city or country.
+  // A GeoIP lookup that resolved nothing has no geometry, or [0, 0] from the
+  // city database, so it must not count as a Lost Mode location.
+  const [lat, lng] =
+    (hasGeolocation && geolocation.geometry?.coordinates) || [];
+  const hasCoordinates =
+    Number.isFinite(lat) && Number.isFinite(lng) && !(lat === 0 && lng === 0);
   const hasLostModeLocation =
-    isIosOrIpadosHost && hasGeolocation && !getCityCountryLocation(geolocation);
+    isIosOrIpadosHost && hasCoordinates && !getCityCountryLocation(geolocation);
   const isAdeIDevice =
     (isIosOrIpadosHost && mdm?.enrollment_status === "On (automatic)") ||
     hasLostModeLocation;

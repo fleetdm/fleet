@@ -461,6 +461,32 @@ describe("Location vital", () => {
     expect(screen.queryByRole("link")).not.toBeInTheDocument();
   });
 
+  it.each([
+    ["no geometry", undefined],
+    ["zero coordinates", { type: "Point", coordinates: [0, 0] }],
+  ])(
+    "shows no Show location button for an iDevice whose GeoIP lookup resolved nothing (%s)",
+    (_, geometry) => {
+      renderLocationVital({
+        withToggle: true,
+        hostOverrides: {
+          platform: "ios",
+          mdm: createMockHostMdmData({ enrollment_status: "On (manual)" }),
+          geolocation: createMockHostGeolocation({
+            city_name: "",
+            country_iso: "",
+            geometry,
+          }),
+        },
+      });
+
+      expect(
+        screen.queryByRole("button", { name: "Show location" })
+      ).not.toBeInTheDocument();
+      expect(screen.queryByRole("link")).not.toBeInTheDocument();
+    }
+  );
+
   it("hides the Location row on Apple TV", () => {
     renderLocationVital({
       withToggle: true,
