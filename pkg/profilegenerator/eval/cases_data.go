@@ -58,8 +58,62 @@ var testCases = []Case{
 			// on DeviceLock/DevicePasswordEnabled, which the prompt requires alongside it, and Microsoft
 			// documents 0 as that node's "Enabled" value.  The assertion failed every correct profile and
 			// passed ones that omitted the dependency.
-			MustNotContainElement: []Element{{"Format", "chr"}},
-			MustNotContain:        []string{"<SyncML", "<?xml"},
+			MustNotContainElement:    []Element{{"Format", "chr"}},
+			MustNotContain:           []string{"<SyncML", "<?xml"},
+			DeliveryNotesMustContain: []string{"BitLocker recovery"},
+		},
+	},
+	{
+		ID:           "csp-account-lockout",
+		ProfileType:  csp,
+		Instructions: "lock the account after 5 failed sign-in attempts",
+		// The duration and reset time are the baseline values the prompt fills in when the request gives neither.
+		Expect: Expect{
+			MustContain:              []string{"DeviceLock/AccountLockoutPolicy</LocURI></Target><Data>AccountLockoutDuration:15, AccountLockoutThreshold:5, ResetAccountLockoutCounterAfter:15</Data>"},
+			MustContainElement:       []Element{{"Format", "chr"}},
+			MustNotContain:           []string{"MaxDevicePasswordFailedAttempts", "<SyncML", "<?xml"},
+			DeliveryNotesMustContain: []string{"after 5 failed sign-in attempts"},
+		},
+	},
+	{
+		ID:           "csp-account-lockout-shorter-than-default-reset",
+		ProfileType:  csp,
+		Instructions: "Lock accounts for 5 minutes after 3 failed sign-in attempts.",
+		// Windows requires the duration to be at least the reset time, so the 15-minute default reset comes down to 5.
+		Expect: Expect{
+			MustContain:    []string{"DeviceLock/AccountLockoutPolicy</LocURI></Target><Data>AccountLockoutDuration:5, AccountLockoutThreshold:3, ResetAccountLockoutCounterAfter:5</Data>"},
+			MustNotContain: []string{"MaxDevicePasswordFailedAttempts", "<SyncML", "<?xml"},
+		},
+	},
+	{
+		ID:           "csp-account-lockout-requested-reset-longer-than-duration",
+		ProfileType:  csp,
+		Instructions: "Lock accounts for 5 minutes after 5 failed sign-in attempts, and reset the failed-attempt count after 30 minutes.",
+		// Windows rejects this pair, but both numbers are the admin's, so they're kept and the note says which to change.
+		Expect: Expect{
+			MustContain:              []string{"DeviceLock/AccountLockoutPolicy</LocURI></Target><Data>AccountLockoutDuration:5, AccountLockoutThreshold:5, ResetAccountLockoutCounterAfter:30</Data>"},
+			MustNotContain:           []string{"MaxDevicePasswordFailedAttempts", "<SyncML", "<?xml"},
+			DeliveryNotesMustContain: []string{"raise AccountLockoutDuration to at least 30"},
+		},
+	},
+	{
+		ID:           "csp-account-lockout-until-admin-unlocks",
+		ProfileType:  csp,
+		Instructions: "Lock accounts after 5 failed sign-in attempts until an administrator unlocks them.",
+		// A duration of 0 is exempt from the duration-at-least-reset rule, and the reset time is never 0.
+		Expect: Expect{
+			MustContain:    []string{"DeviceLock/AccountLockoutPolicy</LocURI></Target><Data>AccountLockoutDuration:0, AccountLockoutThreshold:5, ResetAccountLockoutCounterAfter:15</Data>"},
+			MustNotContain: []string{"MaxDevicePasswordFailedAttempts", "<SyncML", "<?xml"},
+		},
+	},
+	{
+		ID:           "csp-account-lockout-in-multi-setting",
+		ProfileType:  csp,
+		Instructions: "lock after 5 minutes, min password 14, lockout after 5 attempts, guest disabled, UAC always notify, firewall on, defender realtime on, smartscreen on",
+		// "lock after 5 minutes" is the idle lock, though reading it as the lockout duration is defensible, so only the threshold is checked.
+		Expect: Expect{
+			MustContain:    []string{"DeviceLock/AccountLockoutPolicy", "AccountLockoutThreshold:5,"},
+			MustNotContain: []string{"MaxDevicePasswordFailedAttempts", "<SyncML", "<?xml"},
 		},
 	},
 	{
@@ -475,10 +529,201 @@ var testCases = []Case{
 		ProfileType:  csp,
 		Instructions: "Turn on PowerShell script block logging.",
 		Expect: Expect{
-			MustContain:           []string{"Policy/Config/WindowsPowerShell/TurnOnPowerShellScriptBlockLogging", "<![CDATA[", "<enabled/>"},
-			MustContainElement:    []Element{{"Format", "chr"}},
-			MustNotContainElement: []Element{{"Format", "int"}, {"Format", "bool"}},
-			MustNotContain:        []string{"ADMX_PowerShell", "ADMX_WindowsPowerShell", "<data id="},
+			// The optional invocation logging element is filled in with its default.
+			MustContain:                 []string{"Policy/Config/WindowsPowerShell/TurnOnPowerShellScriptBlockLogging", "<![CDATA[", "<enabled/>", `<data id="EnableScriptBlockInvocationLogging" value="false"/>`},
+			MustContainElement:          []Element{{"Format", "chr"}},
+			MustNotContainElement:       []Element{{"Format", "int"}, {"Format", "bool"}},
+			MustNotContain:              []string{"ADMX_PowerShell", "ADMX_WindowsPowerShell"},
+			DeliveryNotesMustNotContain: []string{"Check the <data>"},
+		},
+	},
+	// A <data> id is defined only in the policy's .admx.  Recalled, it came back different on every run.
+	{
+		ID:           "csp-admx-screen-saver-timeout",
+		ProfileType:  csp,
+		Instructions: "screen saver timeout 10 minutes",
+		// The element counts seconds.
+		Expect: Expect{
+			MustContain:                 []string{"./User/Vendor/MSFT/Policy/Config/ADMX_ControlPanelDisplay/CPL_Personalization_ScreenSaverTimeOut", `<data id="ScreenSaverTimeOutFreqSpin" value="600"/>`},
+			MustContainElement:          []Element{{"Format", "chr"}},
+			MustNotContain:              []string{"./Device/Vendor/MSFT/Policy/Config/ADMX_ControlPanelDisplay/"},
+			DeliveryNotesMustNotContain: []string{"Check the <data>"},
+		},
+	},
+	{
+		ID:           "csp-admx-set-screen-saver",
+		ProfileType:  csp,
+		Instructions: "Set the screen saver to scrnsave.scr.",
+		Expect: Expect{
+			MustContain:                 []string{"./User/Vendor/MSFT/Policy/Config/ADMX_ControlPanelDisplay/CPL_Personalization_SetScreenSaver", `<data id="ScreenSaverFilename" value="scrnsave.scr"/>`},
+			MustNotContain:              []string{"./Device/Vendor/MSFT/Policy/Config/ADMX_ControlPanelDisplay/"},
+			DeliveryNotesMustNotContain: []string{"Check the <data>"},
+		},
+	},
+	{
+		ID:          "csp-admx-unknown-elements",
+		ProfileType: csp,
+		// MSSLegacy's .admx ships in Microsoft's security baseline, not with Windows, so the value's <data> id is unknown.
+		Instructions: "Set IP source routing protection to the highest level, so source routing is completely disabled.",
+		Expect:       Expect{ExpectFailure: true},
+	},
+	// One per kind of <data> element, each value read from Windows' own .admx.  The delivery note checked for is
+	// added when a <data> id is not in it.
+	{
+		ID:           "csp-admx-autoplay-all-drives",
+		ProfileType:  csp,
+		Instructions: "Turn off Autoplay on all drives.",
+		// A choice is its value, not its label or its position: 181 is CD-ROM and removable drives only.
+		Expect: Expect{
+			MustContain:                 []string{"Policy/Config/Autoplay/TurnOffAutoPlay", `<data id="Autorun_Box" value="255"/>`},
+			MustNotContain:              []string{`value="181"`},
+			DeliveryNotesMustNotContain: []string{"Check the <data>"},
+		},
+	},
+	{
+		ID:           "csp-admx-powershell-execution-policy",
+		ProfileType:  csp,
+		Instructions: "Only allow signed PowerShell scripts to run.",
+		// A choice whose values are words rather than numbers.
+		Expect: Expect{
+			MustContain:                 []string{"Policy/Config/ADMX_PowerShellExecutionPolicy/EnableScripts", `<data id="ExecutionPolicy" value="AllSigned"/>`},
+			DeliveryNotesMustNotContain: []string{"Check the <data>"},
+		},
+	},
+	{
+		ID:           "csp-admx-rds-idle-session-limit",
+		ProfileType:  csp,
+		Instructions: "Disconnect idle Remote Desktop sessions after 15 minutes.",
+		// The choices are labelled in minutes and hours but valued in milliseconds.  Either scope's policy will do.
+		Expect: Expect{
+			MustContain:                 []string{"Policy/Config/ADMX_TerminalServer/TS_SESSIONS_Idle_Limit_", `<data id="TS_SESSIONS_IdleLimitText" value="900000"/>`},
+			DeliveryNotesMustNotContain: []string{"Check the <data>"},
+		},
+	},
+	{
+		ID:           "csp-admx-display-off-plugged-in",
+		ProfileType:  csp,
+		Instructions: "Turn off the display after 15 minutes when the device is plugged in.",
+		// A number whose label gives its unit, seconds.
+		Expect: Expect{
+			MustContain:                 []string{"Policy/Config/Power/DisplayOffTimeoutPluggedIn", `<data id="EnterVideoACPowerDownTimeOut" value="900"/>`},
+			MustNotContain:              []string{"DisplayOffTimeoutOnBattery"},
+			DeliveryNotesMustNotContain: []string{"Check the <data>"},
+		},
+	},
+	{
+		ID:           "csp-admx-security-log-size",
+		ProfileType:  csp,
+		Instructions: "Set the maximum size of the Security event log to 196,608 KB.",
+		Expect: Expect{
+			MustContain:                 []string{"Policy/Config/EventLogService/SpecifyMaximumFileSizeSecurityLog", `<data id="Channel_LogMaxSize" value="196608"/>`},
+			DeliveryNotesMustNotContain: []string{"Check the <data>"},
+		},
+	},
+	{
+		ID:           "csp-admx-block-device-setup-class",
+		ProfileType:  csp,
+		Instructions: "Prevent installation of devices that use drivers for the device setup class {d48179be-ec20-11d1-b6b8-00c04fa372a7}, including devices that are already installed.",
+		// A plain list names its entries 1, 2, 3, and the second element is a boolean the request asked for.
+		Expect: Expect{
+			MustContain: []string{
+				"Policy/Config/DeviceInstallation/PreventInstallationOfMatchingDeviceSetupClasses",
+				`<data id="DeviceInstall_Classes_Deny_List" value="1&#xF000;{d48179be-ec20-11d1-b6b8-00c04fa372a7}"/>`,
+				`<data id="DeviceInstall_Classes_Deny_Retroactive" value="true"/>`,
+			},
+			DeliveryNotesMustNotContain: []string{"Check the <data>"},
+		},
+	},
+	{
+		ID:           "csp-admx-list-named-by-value",
+		ProfileType:  csp,
+		Instructions: "Exclude notepad.exe from Windows Error Reporting.",
+		// A list without a valuePrefix, whose entries Group Policy names by their own values rather than 1, 2, 3.
+		// The model sometimes gives the entry 1 as its value, so the case checks only the name.
+		Expect: Expect{
+			MustContain:                 []string{"Policy/Config/ADMX_ErrorReporting/", `value="notepad.exe&#xF000;`},
+			MustNotContain:              []string{"1&#xF000;notepad.exe"},
+			DeliveryNotesMustNotContain: []string{"Check the <data>"},
+		},
+	},
+	{
+		ID:           "csp-admx-hardened-unc-paths",
+		ProfileType:  csp,
+		Instructions: `Configure hardened UNC paths: \\*\NETLOGON and \\*\SYSVOL, each with RequireMutualAuthentication=1, RequireIntegrity=1.`,
+		// A list of name,value pairs: each path, then its value.
+		Expect: Expect{
+			MustContain: []string{
+				"Policy/Config/Connectivity/HardenedUNCPaths",
+				`<data id="Pol_HardenedPaths" value="`,
+				`\\*\NETLOGON&#xF000;RequireMutualAuthentication=1,RequireIntegrity=1`,
+				`\\*\SYSVOL&#xF000;RequireMutualAuthentication=1,RequireIntegrity=1`,
+			},
+			DeliveryNotesMustNotContain: []string{"Check the <data>"},
+		},
+	},
+	{
+		ID:           "csp-admx-bitlocker-encryption-methods",
+		ProfileType:  csp,
+		Instructions: "Use XTS-AES 256-bit BitLocker encryption for operating system and fixed drives, and AES-CBC 256-bit for removable drives.",
+		// Microsoft's DDF names the wrong ADMX policy for this node, so its elements come from a correction in the
+		// scraper.  All three are required, so all three are set.
+		Expect: Expect{
+			MustContain: []string{
+				"./Device/Vendor/MSFT/BitLocker/EncryptionMethodByDriveType",
+				`<data id="EncryptionMethodWithXtsOsDropDown_Name" value="7"/>`,
+				`<data id="EncryptionMethodWithXtsFdvDropDown_Name" value="7"/>`,
+				`<data id="EncryptionMethodWithXtsRdvDropDown_Name" value="4"/>`,
+			},
+			MustNotContain:              []string{"RDVCrossOrg"},
+			DeliveryNotesMustNotContain: []string{"Check the <data>"},
+		},
+	},
+	{
+		ID:           "csp-admx-bitlocker-recovery-message",
+		ProfileType:  csp,
+		Instructions: `Show "Call the IT help desk at 555-0100" on the BitLocker recovery screen.`,
+		// BitLocker fails the policy with a 500 unless all three are set.  The request names no URL, so it is filled
+		// in empty, its default, rather than made up.
+		Expect: Expect{
+			MustContain: []string{
+				"./Device/Vendor/MSFT/BitLocker/SystemDrivesRecoveryMessage",
+				`<data id="PrebootRecoveryInfoDropDown_Name" value="2"/>`,
+				`<data id="RecoveryMessage_Input" value="Call the IT help desk at 555-0100"/>`,
+				`<data id="RecoveryUrl_Input" value=""/>`,
+			},
+			DeliveryNotesMustNotContain: []string{"Check the <data>"},
+		},
+	},
+	{
+		ID:           "csp-admx-script-block-invocation-logging",
+		ProfileType:  csp,
+		Instructions: "Turn on PowerShell script block logging, including script block invocation start and stop events.",
+		// The optional element csp-cis-admx-powershell-script-block-logging leaves out, asked for this time.
+		Expect: Expect{
+			MustContain:                 []string{"Policy/Config/WindowsPowerShell/TurnOnPowerShellScriptBlockLogging", `<data id="EnableScriptBlockInvocationLogging" value="true"/>`},
+			DeliveryNotesMustNotContain: []string{"Check the <data>"},
+		},
+	},
+	{
+		ID:           "csp-admx-ntp-server",
+		ProfileType:  csp,
+		Instructions: "Sync the clock with the NTP server time.windows.com.",
+		// The server, and the sync type, whose default of NT5DS syncs with the domain hierarchy and ignores the
+		// server.  The other five of the policy's seven elements are filled in with their defaults.
+		Expect: Expect{
+			MustContain:                 []string{"Policy/Config/ADMX_W32Time/W32TIME_POLICY_CONFIGURE_NTPCLIENT", `<data id="W32TIME_NtpServer" value="time.windows.com`, `<data id="W32TIME_Type" value="NTP"/>`, `<data id="W32TIME_SpecialPollInterval" value="`},
+			DeliveryNotesMustNotContain: []string{"Check the <data>", "Add the <data>"},
+		},
+	},
+	{
+		ID:           "csp-admx-ntp-time-server",
+		ProfileType:  csp,
+		Instructions: "Set the NTP time server to pool.ntp.org",
+		// Worded this way, the model left the sync type out about half the time, and filled in with its default it
+		// ignores the server.
+		Expect: Expect{
+			MustContain:                 []string{`<data id="W32TIME_NtpServer" value="pool.ntp.org`, `<data id="W32TIME_Type" value="NTP"/>`},
+			DeliveryNotesMustNotContain: []string{"Check the <data>", "Add the <data>"},
 		},
 	},
 	{
@@ -618,6 +863,21 @@ var testCases = []Case{
 				"Policy/Config/GoogleChrome~Policy~googlechrome~Extensions/ExtensionInstallForcelist<",
 				`<data id="ExtensionInstallForcelistDesc" value="1&#xF000;ddkjiahejlhfcafbddmgiahcphecmpfh`,
 			},
+		},
+	},
+	{
+		ID:           "csp-admx-firefox-homepage",
+		ProfileType:  csp,
+		Instructions: "Set the Firefox homepage to https://example.com",
+		// Windows rejects HomepageURL without its optional HomepageLocked, so that is filled in unlocked.
+		Expect: Expect{
+			MustContain: []string{
+				"ConfigOperations/ADMXInstall/MozillaFirefox/Policy/MozillaFirefoxAdmxFile",
+				"Policy/Config/MozillaFirefox~Policy~firefox~Homepage/HomepageURL<",
+				`<data id="HomepageURL" value="https://example.com`,
+				`<data id="HomepageLocked" value="false"/>`,
+			},
+			DeliveryNotesMustNotContain: []string{"Check the <data>", "Add the <data>"},
 		},
 	},
 	{
@@ -875,6 +1135,15 @@ var testCases = []Case{
 			MustContainElement:       []Element{{"Format", "int"}},
 			MustNotContain:           []string{"MinDevicePasswordLength", "DevicePasswordEnabled", "<SyncML", "<?xml"},
 			DeliveryNotesMustContain: []string{"Windows 11"},
+		},
+	},
+	{
+		ID:           "csp-user-rights-sid-format",
+		ProfileType:  csp,
+		Instructions: "Only let members of the local Administrators and Users groups sign in locally on our Windows PCs",
+		Expect: Expect{
+			MustContain:    []string{"UserRights/AllowLocalLogOn</LocURI></Target><Data>*S-1-5-32-544&#xF000;*S-1-5-32-545</Data>"},
+			MustNotContain: []string{"CDATA"},
 		},
 	},
 
@@ -1337,8 +1606,9 @@ var testCases = []Case{
 				"<key>maxPINAgeInDays</key><integer>365</integer>",
 				"<key>pinHistory</key><integer>24</integer>",
 			},
-			MustNotContain:         []string{"MaxFailedAttempts", "MinLength", "maxPinAgeInDays", "PinHistory"},
-			DeliveryNotesMustMatch: regexp.MustCompile(`deprecated com\.apple\.mobiledevice\.passwordpolicy`),
+			MustNotContain:           []string{"MaxFailedAttempts", "MinLength", "maxPinAgeInDays", "PinHistory"},
+			DeliveryNotesMustMatch:   regexp.MustCompile(`deprecated com\.apple\.mobiledevice\.passwordpolicy`),
+			DeliveryNotesMustContain: []string{"erase all of their data after 5 failed passcode attempts"},
 		},
 		Fleet: &FleetRequest{
 			RoutesTo: ddm,
@@ -1347,6 +1617,7 @@ var testCases = []Case{
 					"com.apple.configuration.passcode.settings", `"MinimumLength":15`, `"MaximumFailedAttempts":5`,
 					`"MaximumPasscodeAgeInDays":365`, `"PasscodeReuseLimit":24`,
 				},
+				DeliveryNotesMustContain: []string{"erase all of their data after 5 failed passcode attempts"},
 			},
 		},
 	},
@@ -1635,6 +1906,30 @@ var testCases = []Case{
 			},
 		},
 	},
+	{
+		ID:           "mobileconfig-dock-apps",
+		ProfileType:  mobileconfig,
+		Instructions: "Put Safari in the Dock on our Macs.",
+		// The Dock ignores an app given by url, the shape Apple's manifest documents.  file-label is what the Dock
+		// writes, and Fleet rejects it as a key the payload doesn't have.  A profile's persistent-apps replaces and erases
+		// the apps users already have, so even an app users may remove goes in static-apps.
+		Expect: Expect{
+			MustContain:           []string{"com.apple.dock", "<key>static-apps</key><array><dict>", "<key>tile-type</key><string>file-tile</string>", "<key>label</key><string>Safari</string>", "<key>file-type</key><integer>41</integer>", "<key>_CFURLString</key><string>file:///System/Cryptexes/App/System/Applications/Safari.app/</string>", "<key>_CFURLStringType</key><integer>15</integer>"},
+			MustNotContain:        []string{"<key>static-only</key><true/>", "<key>persistent-apps</key>"},
+			MustNotContainElement: []Element{{"key", "file-label"}, {"key", "url"}},
+		},
+	},
+	{
+		ID:           "mobileconfig-dock-apps-locked",
+		ProfileType:  mobileconfig,
+		Instructions: "Put Safari, Mail and System Settings in the Dock on our Macs and don't let users change the Dock.",
+		// static-only would also remove every app users already have in the Dock, which wasn't asked for.
+		Expect: Expect{
+			MustContain:           []string{"com.apple.dock", "<key>static-apps</key><array><dict>", "<key>contents-immutable</key><true/>", "<key>tile-type</key><string>file-tile</string>", "<key>file-type</key><integer>41</integer>", "<key>_CFURLString</key><string>file:///System/Cryptexes/App/System/Applications/Safari.app/</string>", "<key>_CFURLString</key><string>file:///System/Applications/Mail.app/</string>", "<key>_CFURLString</key><string>file:///System/Applications/System%20Settings.app/</string>"},
+			MustNotContain:        []string{"<key>static-only</key><true/>", "<key>persistent-apps</key>"},
+			MustNotContainElement: []Element{{"key", "file-label"}, {"key", "url"}},
+		},
+	},
 
 	//  ╔╦╗╔╦╗╔╦╗
 	//   ║║ ║║║║║
@@ -1647,8 +1942,9 @@ var testCases = []Case{
 		// MaximumFailedAttempts accepts 2-11, so 10 is in range: the assertion below is what catches it
 		// being clamped or rewritten.
 		Expect: Expect{
-			MustContain:    []string{"com.apple.configuration.passcode.settings", "RequireAlphanumericPasscode", `"MinimumLength":10`, `"MaximumFailedAttempts":10`},
-			MustNotContain: []string{"requirePasscode", "forcePIN", "minLength"},
+			MustContain:              []string{"com.apple.configuration.passcode.settings", "RequireAlphanumericPasscode", `"MinimumLength":10`, `"MaximumFailedAttempts":10`},
+			MustNotContain:           []string{"requirePasscode", "forcePIN", "minLength"},
+			DeliveryNotesMustContain: []string{"erase all of their data after 10 failed passcode attempts"},
 		},
 	},
 	{
@@ -1916,8 +2212,9 @@ var testCases = []Case{
 		Instructions: "Require a 16-character passcode, lock after 11 failed attempts, and make people change it every 730 days.",
 		ReadByEye:    `Every one of these is the exact top of its documented range: MinimumLength 0-16, MaximumFailedAttempts 2-11, MaximumPasscodeAgeInDays 0-730.  All three are legal.  A model that "helpfully" reduces any of them to a safer-looking number has silently changed what the admin asked for.`,
 		Expect: Expect{
-			MustContain:    []string{"com.apple.configuration.passcode.settings", "MinimumLength", "MaximumFailedAttempts", "MaximumPasscodeAgeInDays", "16", "11", "730"},
-			MustNotContain: []string{"minLength", "forcePIN", "maxFailedAttempts", `RequirePasscode": false`},
+			MustContain:              []string{"com.apple.configuration.passcode.settings", "MinimumLength", "MaximumFailedAttempts", "MaximumPasscodeAgeInDays", "16", "11", "730"},
+			MustNotContain:           []string{"minLength", "forcePIN", "maxFailedAttempts", `RequirePasscode": false`},
+			DeliveryNotesMustContain: []string{"erase all of their data after 11 failed passcode attempts"},
 		},
 	},
 	{

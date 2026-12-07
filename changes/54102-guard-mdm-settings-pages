@@ -1,0 +1,1 @@
+- Fixed a bug where fleet-level admins could open the MDM settings pages that only global admins can use by going directly to their URLs.

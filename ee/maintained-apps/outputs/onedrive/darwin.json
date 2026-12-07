@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "26.213.1101",
+      "version": "26.218.1108",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'com.microsoft.OneDrive';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.microsoft.OneDrive' AND version_compare(bundle_short_version, '26.213.1101') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.microsoft.OneDrive' AND version_compare(bundle_short_version, '26.218.1108') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'com.microsoft.OneDrive' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://oneclient.sfx.ms/Mac/Installers/26.213.1101.0009/universal/OneDrive.pkg",
+      "installer_url": "https://oneclient.sfx.ms/Mac/Installers/26.218.1108.0006/universal/OneDrive.pkg",
       "install_script_ref": "7642d8a6",
       "uninstall_script_ref": "99cb1b30",
-      "sha256": "4d7247e0ec87db428bc05fe111107a0265bfa6aa2294b42a4450956633056de3",
+      "sha256": "ccc1ff5bcab3ce7a1d47d9e783f6766648a73cf4a15000bed28213745f91c363",
       "default_categories": [
         "Productivity"
       ]

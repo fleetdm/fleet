@@ -248,22 +248,31 @@ module.exports = {
       return result;
     }
 
-    // The model cannot count bytes, and the prompt's rule on Identifier does not stop it writing one over the 64
-    // Apple allows: the longest declaration type is 59 on its own.  An MDM accepts that and the device rejects it.
-    // The replacement ends in a random segment, so two declarations of one type that both needed one stay apart:
-    // an MDM that keys declarations on Identifier, as Fleet does, rejects the second.
+    // The model writes the same Identifier whenever it is asked for the same declaration type, and an MDM that keys
+    // declarations on Identifier, as Fleet does, rejects the second.  So every Identifier but one the admin named ends
+    // in a random segment.  The model cannot count bytes either, so one that leaves no room for the segment within the
+    // 64 Apple allows is derived from the type instead: the longest declaration type is 59 bytes on its own.
     if(profileType === 'ddm') {
       let declaration = JSON.parse(profile);
       let {Type, Identifier} = declaration;
-      if(!_.isString(Identifier) || Identifier === '' || Buffer.byteLength(Identifier, 'utf8') > 64) {
-        let identifierPrefix = 'com.example.';
+      let identifierFits = _.isString(Identifier) && Identifier !== '' && Buffer.byteLength(Identifier, 'utf8') <= 64;
+      // A word such as "passcode", the type itself, or the start of a longer name such as the type can be in the
+      // instructions without the admin naming it as the Identifier.  A sentence's closing period still ends a name.
+      let wasIdentifierNamedByAdmin = identifierFits && Identifier !== Type && _.contains(Identifier, '.') &&
+        new RegExp(`(?:^|[^\\w.-])${_.escapeRegExp(Identifier)}(?![\\w-]|\\.[\\w-])`).test(naturalLanguageInstructions);
+      if(!wasIdentifierNamedByAdmin) {
         let identifierToken = require('crypto').randomBytes(4).toString('hex');
-        let typeSegment = Type
-        .replace(/^com\.apple\.(configuration\.)?/, '')
-        .replace(/[^A-Za-z0-9.-]/g, '')
-        .slice(0, 64 - identifierPrefix.length - '.'.length - identifierToken.length)
-        .replace(/^\.+|\.+$/g, '') || 'declaration';
-        profile = JSON.stringify(Object.assign({Type, Identifier: `${identifierPrefix}${typeSegment}.${identifierToken}`}, _.omit(declaration, ['Type', 'Identifier'])), null, 2);
+        let identifierStem = Identifier;
+        if(!identifierFits || Buffer.byteLength(`${Identifier}.${identifierToken}`, 'utf8') > 64) {
+          let identifierPrefix = 'com.example.';
+          let typeSegment = Type
+          .replace(/^com\.apple\.(configuration\.)?/, '')
+          .replace(/[^A-Za-z0-9.-]/g, '')
+          .slice(0, 64 - identifierPrefix.length - '.'.length - identifierToken.length)
+          .replace(/^\.+|\.+$/g, '') || 'declaration';
+          identifierStem = `${identifierPrefix}${typeSegment}`;
+        }
+        profile = JSON.stringify(Object.assign({Type, Identifier: `${identifierStem}.${identifierToken}`}, _.omit(declaration, ['Type', 'Identifier'])), null, 2);
       }
     }
 
@@ -297,10 +306,29 @@ module.exports = {
         deliveryNotes: result.generatedProfile.deliveryNotes || '',
       });
       result.generatedProfile.deliveryNotes = _.compact([result.generatedProfile.deliveryNotes].concat(lifecycleNotes)).join(' ');
+
+      // Apple's schema says only that the device "erases or locks", so the model describes the failed-attempt limit
+      // as a lock.  Said whatever platforms the instructions name, since a profile reaches every Apple host it is
+      // scoped to, and first, since it is the one note that costs data.
+      let maxFailedAttempts;
+      if(profileType === 'ddm') {
+        let declaration = JSON.parse(result.generatedProfile.profile);
+        maxFailedAttempts = declaration.Type === 'com.apple.configuration.passcode.settings' && _.isPlainObject(declaration.Payload) ? declaration.Payload.MaximumFailedAttempts : undefined;
+      } else {
+        maxFailedAttempts = (String(result.generatedProfile.profile).match(/<key>maxFailedAttempts<\/key>\s*<integer>\s*(\d+)\s*<\/integer>/) || [])[1];
+      }
+      if(maxFailedAttempts !== undefined) {
+        result.generatedProfile.deliveryNotes = _.compact([
+          `iPhones and iPads erase all of their data after ${maxFailedAttempts} failed passcode attempts. Macs lock instead.`,
+          result.generatedProfile.deliveryNotes,
+        ]).join(' ');
+      }
     }
 
     if(profileType === 'csp') {
-      result.generatedProfile.deliveryNotes = _.compact([result.generatedProfile.deliveryNotes].concat(notesOnWindowsNodesThatMayDoNothing(result.generatedProfile.profile))).join(' ');
+      let withAdmxDataDefaults = await sails.helpers.addAdmxDataDefaultsToWindowsProfile.with({ profile: result.generatedProfile.profile });
+      result.generatedProfile.profile = withAdmxDataDefaults.profile;
+      result.generatedProfile.deliveryNotes = _.compact([result.generatedProfile.deliveryNotes].concat(notesOnWindowsNodesThatMayDoNothing(result.generatedProfile.profile), withAdmxDataDefaults.deliveryNotes)).join(' ');
       let withAdmxInstalls = await sails.helpers.addAdmxInstallCommandsToWindowsProfile.with({ profile: result.generatedProfile.profile });
       result.generatedProfile.profile = withAdmxInstalls.profile;
       result.generatedProfile.additionalProfiles = withAdmxInstalls.admxInstallProfiles || [];
@@ -345,16 +373,20 @@ module.exports = {
       }
       result.generatedProfile.deliveryNotes = _.compact([result.generatedProfile.deliveryNotes, passwordPolicyNote, tenantNote]).join(' ');
 
-      // Microsoft documents that the wallpaper lock only holds once an image is set too, and a request to lock
-      // the wallpaper rarely names one, so the lock is generated alone and the admin is told what it still needs.
       let commandItems = String(result.generatedProfile.profile).match(/<Item>[\s\S]*?<\/Item>/g) || [];
-      let setsNode = (locUriPattern, dataPattern)=>{
-        return _.any(commandItems, (item)=>{
-          let locUri = ((item.match(/<LocURI>\s*([\s\S]*?)\s*<\/LocURI>/) || [])[1] || '');
-          let data = ((item.match(/<Data>([\s\S]*?)<\/Data>/) || [])[1] || '').replace(/^\s*<!\[CDATA\[([\s\S]*)\]\]>\s*$/, '$1');
-          return locUriPattern.test(locUri) && dataPattern.test(data);
+      let dataSetAt = (locUriPattern)=>{
+        let itemsAtLocUri = _.filter(commandItems, (item)=>{
+          return locUriPattern.test((item.match(/<LocURI>\s*([\s\S]*?)\s*<\/LocURI>/) || [])[1] || '');
+        });
+        return _.map(itemsAtLocUri, (item)=>{
+          return ((item.match(/<Data>([\s\S]*?)<\/Data>/) || [])[1] || '').replace(/^\s*<!\[CDATA\[([\s\S]*)\]\]>\s*$/, '$1');
         });
       };
+      let setsNode = (locUriPattern, dataPattern)=>{
+        return _.any(dataSetAt(locUriPattern), (data)=>{ return dataPattern.test(data); });
+      };
+      // Microsoft documents that the wallpaper lock only holds once an image is set too, and a request to lock
+      // the wallpaper rarely names one, so the lock is generated alone and the admin is told what it still needs.
       let locksWallpaperWithoutAnImage = setsNode(/\/Policy\/Config\/ADMX_ControlPanelDisplay\/CPL_Personalization_NoDesktopBackgroundUI$/i, /<enabled\s*\/>/i) &&
         !setsNode(/\/Policy\/Config\/ADMX_Desktop\/Wallpaper$/i, /<enabled\s*\/>/i) &&
         !setsNode(/\/Personalization\/DesktopImageUrl$/i, /\S/);
@@ -362,6 +394,40 @@ module.exports = {
         result.generatedProfile.deliveryNotes = _.compact([
           result.generatedProfile.deliveryNotes,
           'Users can still change the wallpaper until an image is set too: enable ADMX_Desktop/Wallpaper with the path of a .bmp or .jpg already on each host, or, on Windows Enterprise and Education, set Personalization/DesktopImageUrl to an https URL.',
+        ]).join(' ');
+      }
+
+      // Instructions rarely give all three lockout values, so the admin is shown the ones the profile ended up with.
+      // Microsoft's description of the node leaves out its format, and the device rejects a value in any other.
+      let accountLockoutNotes = _.map(dataSetAt(/\/Policy\/Config\/DeviceLock\/AccountLockoutPolicy$/i), (data)=>{
+        let lockoutValues = (data.trim().match(/^AccountLockoutDuration:(\d+),\s*AccountLockoutThreshold:(\d+),\s*ResetAccountLockoutCounterAfter:(\d+)$/) || []).slice(1).map(Number);
+        let [duration, threshold, resetAfter] = lockoutValues;
+        let isWithinWindowsRanges = lockoutValues.length === 3 && threshold <= 999 && duration <= 99999 && resetAfter >= 1 && resetAfter <= 99999;
+        if(!isWithinWindowsRanges) {
+          return 'Check the value of AccountLockoutPolicy: Windows takes AccountLockoutDuration:<minutes>, AccountLockoutThreshold:<attempts>, ResetAccountLockoutCounterAfter:<minutes>, with 0 to 999 attempts, a reset time of 1 to 99999 minutes, and a duration of either 0, which keeps accounts locked until an administrator unlocks them, or 1 to 99999 minutes and at least the reset time.';
+        }
+        // The model keeps a duration and reset time the request gives, and which one to change is the admin's call:
+        // a longer lockout and a shorter count window trade off differently.  Rejected even with a threshold of 0.
+        if(duration > 0 && duration < resetAfter) {
+          return `Change AccountLockoutPolicy before deploying it: Windows rejects a lockout duration (${duration} minutes) shorter than the reset time (${resetAfter} minutes), so raise AccountLockoutDuration to at least ${resetAfter} or lower ResetAccountLockoutCounterAfter to at most ${duration}.`;
+        }
+        let reach = setsAccountPasswordPolicy ? 'Account lockout has the same Windows requirement.' : `Account lockout settings ${ACCOUNT_PASSWORD_POLICY_REACH}.`;
+        if(threshold === 0) {
+          return `Account lockout is off, so accounts don't lock however many failed sign-in attempts there are. ${reach}`;
+        }
+        return `Accounts lock ${duration === 0 ? 'until an administrator unlocks them' : `for ${duration} minutes`} after ${threshold} failed sign-in attempts, and the count of failed attempts goes back to 0 after ${resetAfter} minutes without one. Values the instructions left out were filled in from Microsoft's security baseline. ${reach} Removing this profile doesn't turn account lockout off, because Windows rejects the removal. To turn it off, set AccountLockoutThreshold to 0 in this profile instead.`;
+      });
+      result.generatedProfile.deliveryNotes = _.compact([result.generatedProfile.deliveryNotes].concat(accountLockoutNotes)).join(' ');
+
+      // Microsoft's description says the device is wiped, but a PC goes into BitLocker recovery instead.  First, since
+      // it locks everyone out of the device rather than one account.
+      let maxFailedUnlockAttempts = _.find(dataSetAt(/\/Policy\/Config\/DeviceLock\/MaxDevicePasswordFailedAttempts$/i), (data)=>{
+        return /^\s*0*[1-9]\d*\s*$/.test(data);
+      });
+      if(maxFailedUnlockAttempts !== undefined) {
+        result.generatedProfile.deliveryNotes = _.compact([
+          `After ${Number(maxFailedUnlockAttempts)} failed attempts to unlock it, a Windows PC restarts into BitLocker recovery and can't be used until someone enters its recovery key. A PC without BitLocker isn't affected. To lock only the account instead, ask for an account lockout policy.`,
+          result.generatedProfile.deliveryNotes,
         ]).join(' ');
       }
     }
@@ -436,7 +502,8 @@ function windowsProfileWrittenFromCommands(rawResult) {
 
 /**
  * Notes on the nodes a Windows profile sets that deploy cleanly and may still do nothing, which nothing else in the
- * profile says: a node Microsoft deprecated, and the Store policy, which Windows Pro ignores.
+ * profile says: a node Microsoft deprecated, the Store policy, which Windows Pro ignores, and a <data> id that the
+ * policy's ADMX template does not define or that no template Windows ships can confirm.
  *
  * Read from the profile rather than from the commands, so a profile the model wrote itself gets them too.
  *
@@ -470,6 +537,37 @@ function notesOnWindowsNodesThatMayDoNothing(profile) {
   // Microsoft's editions table leaves Pro out, and the reference does not carry editions.
   if(_.any(itemsSet, (item)=>{ return /\/ADMX_WindowsStore\/RemoveWindowsStore_[12]$/i.test(item.locUri) && /<enabled\s*\/>/i.test(item.data); })) {
     notes.push('Turning off the Microsoft Store works only on Windows Enterprise, Education, and IoT Enterprise. On Windows Pro, the Store stays available, and blocking it there takes an AppLocker rule.');
+  }
+  let admxBackedNodesByLocUri = _.indexBy(_.filter(nodes, 'admxBacked'), (node)=>{ return comparableLocUri(node.locUri); });
+  let dataIdsIn = (fragment)=>{
+    return _.compact(_.map(fragment.match(/<data\b(?:[^>"']|"[^"]*"|'[^']*')*>/gi) || [], (dataElement)=>{
+      let idMatch = dataElement.match(/\sid\s*=\s*(?:"([^"]*)"|'([^']*)'|&quot;(.*?)&quot;)/i) || [];
+      return idMatch[1] || idMatch[2] || idMatch[3];
+    }));
+  };
+  let unknownDataIds = [];
+  let uncheckedDataIds = [];
+  for (let item of itemsSet) {
+    let node = admxBackedNodesByLocUri[comparableLocUri(item.locUri)];
+    if(!node) {
+      continue;
+    }
+    for (let dataId of dataIdsIn(item.data)) {
+      let nodeAndId = `${item.locUri.split('/').slice(-2).join('/')}: ${dataId}`;
+      if(!node.admxElements) {
+        uncheckedDataIds.push(nodeAndId);
+      } else if(!_.contains(_.pluck(node.admxElements, 'id'), dataId)) {
+        unknownDataIds.push(nodeAndId);
+      }
+    }
+  }
+  unknownDataIds = _.uniq(unknownDataIds);
+  if(unknownDataIds.length > 0) {
+    notes.push(`Check the <data> id${unknownDataIds.length > 1 ? 's' : ''} ${unknownDataIds.join(', ')}: not in Windows' ADMX templates, so the device will reject ${unknownDataIds.length > 1 ? 'their policies' : 'its policy'}.`);
+  }
+  uncheckedDataIds = _.uniq(uncheckedDataIds);
+  if(uncheckedDataIds.length > 0) {
+    notes.push(`Check the <data> id${uncheckedDataIds.length > 1 ? 's' : ''} ${uncheckedDataIds.join(', ')}: ${uncheckedDataIds.length > 1 ? 'their policies aren\'t' : 'its policy isn\'t'} in Windows' ADMX templates, so ${uncheckedDataIds.length > 1 ? 'they' : 'it'} couldn't be checked.`);
   }
   return notes;
 }

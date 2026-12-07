@@ -13,14 +13,22 @@ $exeFilePath = "${env:INSTALLER_PATH}"
 try {
 
 # Each release installs to its own "FreeCAD <major>.<minor>" directory, so take
-# the directories to match from the registry rather than assuming one.
+# the directories to match from the registry rather than assuming one. Some
+# releases register an empty InstallLocation; use the uninstaller's folder then.
 $installDirs = @(Get-ChildItem -Path @(
         'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall',
         'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall'
     ) -ErrorAction SilentlyContinue |
     ForEach-Object { Get-ItemProperty $_.PSPath -ErrorAction SilentlyContinue } |
-    Where-Object { $_.DisplayName -like 'FreeCAD*' -and $_.InstallLocation } |
-    ForEach-Object { $_.InstallLocation.TrimEnd('\') })
+    Where-Object { $_.DisplayName -like 'FreeCAD*' } |
+    ForEach-Object {
+        if ($_.InstallLocation) {
+            $_.InstallLocation.TrimEnd('\')
+        } elseif ($_.UninstallString -match '^\s*"?([^"]+)\\[^\\"]+\.exe') {
+            $dir = $matches[1]
+            if (Test-Path -LiteralPath (Join-Path $dir 'bin\FreeCAD.exe') -PathType Leaf) { $dir }
+        }
+    })
 
 $getRunning = {
     @(Get-Process -ErrorAction SilentlyContinue | Where-Object {
@@ -40,8 +48,13 @@ foreach ($proc in $running) {
 $running | Wait-Process -Timeout 30 -ErrorAction SilentlyContinue
 
 # Wait-Process reports a timeout as a non-terminating error, so confirm the app
-# really stopped rather than letting setup abort on its open files.
-$stillRunning = & $getRunning
+# really stopped rather than letting setup abort on its open files. A stopped
+# process can stay listed for a moment after it exits.
+for ($i = 0; $i -lt 10; $i++) {
+    $stillRunning = @(& $getRunning | Where-Object { try { -not $_.HasExited } catch { $true } })
+    if (-not $stillRunning.Count) { break }
+    Start-Sleep -Seconds 1
+}
 if ($stillRunning.Count) {
     Write-Host "Error: FreeCAD is still running ($(($stillRunning | ForEach-Object { "$($_.Name) ($($_.Id))" }) -join ', ')). Quit it and try again."
     Exit 1

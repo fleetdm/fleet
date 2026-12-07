@@ -10,6 +10,7 @@ module.exports = {
     entraTenantId: {
       type: 'string',
       required: true,
+      regex: /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i,
     },
     fleetServerSecret: {
       type: 'string',
@@ -24,6 +25,9 @@ module.exports = {
 
 
   fn: async function ({entraTenantId, fleetServerSecret}) {
+
+    // Records are matched on the exact tenant ID string, so normalize its case.
+    entraTenantId = entraTenantId.toLowerCase();
 
     let informationAboutThisTenant = await MicrosoftComplianceTenant.findOne({entraTenantId: entraTenantId, fleetServerSecret: fleetServerSecret});
     if(!informationAboutThisTenant) {

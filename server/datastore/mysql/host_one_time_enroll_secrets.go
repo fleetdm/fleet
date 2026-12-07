@@ -202,7 +202,7 @@ func (ds *Datastore) MintWindowsMDMOneTimeEnrollSecret(ctx context.Context, enro
 }
 
 func (ds *Datastore) QueueWindowsMDMEnrollSecretPush(
-	ctx context.Context, enrollmentID uint, mdmDeviceID string, pushCmd, installCmd *fleet.MDMWindowsCommand,
+	ctx context.Context, enrollmentID uint, pushCmd, installCmd *fleet.MDMWindowsCommand,
 ) (bool, error) {
 	var queued bool
 	err := ds.withRetryTxx(ctx, func(tx sqlx.ExtContext) error {
@@ -224,7 +224,7 @@ func (ds *Datastore) QueueWindowsMDMEnrollSecretPush(
 			if cmd == nil {
 				continue
 			}
-			if err := ds.mdmWindowsInsertCommandForHostsDB(ctx, tx, []string{mdmDeviceID}, cmd); err != nil {
+			if err := ds.mdmWindowsInsertCommandForEnrollmentIDsDB(ctx, tx, []uint{enrollmentID}, cmd); err != nil {
 				return err
 			}
 		}
@@ -281,7 +281,7 @@ type windowsOneTimeEnrollSecretMintResult struct {
 
 // mintWindowsMDMOneTimeEnrollSecretsDB gives each existing enrollment in enrollmentIDs a live secret, reusing an unconsumed one
 // where there is one. Reuse is what keeps the installer command line and the profile carrying the same secret, and what keeps
-// repeat calls harmless: Fleet re-enqueues the fleetd install on every session-start alert while fleetd looks absent.
+// repeat calls harmless: Fleet retries the fleetd install while fleetd looks absent.
 //
 // When the enrollment is already linked to a host, which it always is on an administrator resend, the secret is bound to that
 // host. That is what enforces that only that host can use it.

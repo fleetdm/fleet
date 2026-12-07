@@ -1044,7 +1044,7 @@ func (e *CommonEndpointer[H]) HEAD(path string, f H, v interface{}) {
 
 func (e *CommonEndpointer[H]) handleEndpoint(path string, f H, v interface{}, verb string) {
 	endpoint := e.makeEndpoint(f, v, path)
-	e.HandleHTTPHandler(path, endpoint, verb)
+	e.handle(path, func(string) http.Handler { return endpoint }, verb, reflect.TypeOf(v))
 }
 
 func (e *CommonEndpointer[H]) makeEndpoint(f H, v any, path string) http.Handler {
@@ -1214,6 +1214,10 @@ func getNameFromPathAndVerb(verb, path, startAt string) string {
 }
 
 func (e *CommonEndpointer[H]) HandlePathHandler(path string, pathHandler func(path string) http.Handler, verb string) {
+	e.handle(path, pathHandler, verb, nil)
+}
+
+func (e *CommonEndpointer[H]) handle(path string, pathHandler func(path string) http.Handler, verb string, request reflect.Type) {
 	versions := e.Versions
 	if e.startingAtVersion != "" {
 		startIndex := -1
@@ -1254,6 +1258,7 @@ func (e *CommonEndpointer[H]) HandlePathHandler(path string, pathHandler func(pa
 		Path:     path,
 		Versions: slices.Clone(versions), // versions can share e.Versions' backing array
 		Prefix:   e.usePathPrefix,
+		Request:  request,
 	}
 	handler := pathHandler(route.Template())
 	e.Router.Handle(route, handler)

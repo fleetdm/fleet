@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "15.20-2",
+      "version": "15.20-3",
       "queries": {
         "exists": "SELECT 1 FROM programs WHERE TRIM(name) = 'PostgreSQL 15' AND publisher = 'PostgreSQL Global Development Group';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE TRIM(name) = 'PostgreSQL 15' AND publisher = 'PostgreSQL Global Development Group' AND version_compare(version, '15.20-2') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE TRIM(name) = 'PostgreSQL 15' AND publisher = 'PostgreSQL Global Development Group' AND version_compare(version, '15.20-3') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'postgresql 15.exe');"
       },
-      "installer_url": "https://get.enterprisedb.com/postgresql/postgresql-15.20-2-windows-x64.exe",
+      "installer_url": "https://get.enterprisedb.com/postgresql/postgresql-15.20-3-windows-x64.exe",
       "install_script_ref": "016c3005",
       "uninstall_script_ref": "e520dad0",
-      "sha256": "cf75744d19cf8c41d05a845295ae7f6de4e42dd190dd4ee2b06e8a80f311595f",
+      "sha256": "a6c823e824605abdea41f27995aa35525beeb918261b50022cbb81c18a49c7c5",
       "default_categories": [
         "Developer tools"
       ]

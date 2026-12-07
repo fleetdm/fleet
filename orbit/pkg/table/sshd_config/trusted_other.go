@@ -8,5 +8,5 @@ import (
 )
 
 func resolveTrusted(string) (string, fs.FileInfo, error) {
-	return "", nil, errors.New("sshd_config is only supported on macOS and Linux")
+	return "", nil, errors.New("fleetd_sshd_config is only supported on macOS and Linux")
 }

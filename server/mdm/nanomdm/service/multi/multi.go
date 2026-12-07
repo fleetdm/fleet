@@ -20,7 +20,6 @@ import (
 type MultiService struct {
 	logger log.Logger
 	svcs   []service.CheckinAndCommandService
-	ctx    context.Context
 }
 
 func New(logger log.Logger, svcs ...service.CheckinAndCommandService) *MultiService {
@@ -30,7 +29,6 @@ func New(logger log.Logger, svcs ...service.CheckinAndCommandService) *MultiServ
 	return &MultiService{
 		logger: logger,
 		svcs:   svcs,
-		ctx:    context.Background(),
 	}
 }
 
@@ -56,10 +54,11 @@ func (ms *MultiService) runOthers(ctx context.Context, r errorRunner) {
 	wg.Wait()
 }
 
-// RequestWithContext returns a clone of r and sets its context to ctx.
+// RequestWithContext returns a clone of r whose context keeps r's values but
+// is not canceled when r's context is.
 func (ms *MultiService) RequestWithContext(r *mdm.Request) *mdm.Request {
 	r2 := r.Clone()
-	r2.Context = ms.ctx
+	r2.Context = context.WithoutCancel(r.Context)
 	return r2
 }
 

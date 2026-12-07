@@ -7,7 +7,7 @@ Every one of those pickers is a GUI over a published schema. Apple's payload key
 ## Prerequisites
 
 - Fleet, with your configuration in a Git repository. An agent needs that reviewable, schema-legible structure to act against, something a GUI can't give it (see [why AI-powered device management requires GitOps](https://fleetdm.com/articles/why-ai-powered-device-management-requires-gitops)). Start with the [GitOps YAML reference](https://fleetdm.com/docs/configuration/yaml-files), which documents every key you can manage as code. To scaffold a new repo, run `fleetctl new`. To convert an existing Fleet instance, follow [Migrating to GitOps using fleetctl](https://fleetdm.com/guides/migrating-to-gitops-using-fleetctl).
-- An AI coding agent that can run shell commands. Claude Code, Codex, Cursor, and GitHub Copilot all work.
+- An AI coding agent that can run shell commands. Claude Code, Codex, Grok Build, and GitHub Copilot all work.
 - MDM turned on for each platform you manage. See [Apple](https://fleetdm.com/guides/apple-mdm-setup), [Windows](https://fleetdm.com/guides/windows-mdm-setup), and [Android](https://fleetdm.com/guides/android-mdm-setup) setup.
 - [Fleet Premium](https://fleetdm.com/pricing) if you plan to scope profiles to labels.
 

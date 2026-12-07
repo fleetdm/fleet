@@ -93,6 +93,18 @@ The **Self-service** web clip, where the end user's Google sign-in starts, also 
 
 Android hosts don't need an endpoint for this. Fleet finds them in Google by itself.
 
+## Vanta
+
+If you would like to [connect Fleet to Vanta](https://fleetdm.com/guides/connect-fleet-to-vanta), the following endpoints need to be exposed to fleetdm.com:
+
+- `/api/v1/fleet/me` and `/api/v1/fleet/config`: Allows fleetdm.com to verify the API token when you connect your Fleet instance.
+- `/api/v1/fleet/users`: Allows fleetdm.com to read your Fleet users every hour.
+- `/api/v1/fleet/hosts` and `/api/v1/fleet/hosts/*`: Allows fleetdm.com to read your hosts every hour.
+
+Vanta never connects to your Fleet server. All requests come from fleetdm.com, which then sends the data to Vanta.
+
+To limit exposure, allow only `GET` requests on these paths. Every request needs the token of the API-only user you created for Vanta, so limit that user to these five endpoints.
+
 ## SCEP proxy
 
 If you would like to use Fleet as a SCEP proxy, the following endpoint needs to be exposed:

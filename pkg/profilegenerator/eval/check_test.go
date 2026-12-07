@@ -89,6 +89,12 @@ func TestCheck(t *testing.T) {
 			want:        []string{"Identifier is a copy of Type"},
 		},
 		{
+			name:        "declaration Identifier copied from Type with a random segment added",
+			profile:     `{"Type":"com.apple.configuration.x","Identifier":"com.apple.configuration.x.1a2b3c4d"}`,
+			profileType: ddm,
+			want:        []string{"Identifier is a copy of Type"},
+		},
+		{
 			name:        "declaration Identifier over 64 bytes",
 			profile:     `{"Type":"t","Identifier":"` + strings.Repeat("é", 33) + `"}`,
 			profileType: ddm,

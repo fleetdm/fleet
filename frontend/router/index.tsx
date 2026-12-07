@@ -552,45 +552,53 @@ const routes = (
                 </Route>
               </Route>
             </Route>
-            <Route
-              path="integrations/mdm/windows"
-              component={LazyWindowsMdmPage}
-            />
-            <Route path="integrations/mdm/apple" component={LazyAppleMdmPage} />
-            <Route
-              path="integrations/mdm/android"
-              component={LazyAndroidMdmPage}
-            />
-            <Route
-              path="integrations/mdm/android-zero-touch"
-              component={LazyAndroidZeroTouchPage}
-            />
-            {/* This redirect is used to handle old apple automatic enrollments page */}
-            <Redirect
-              from="integrations/automatic-enrollment/apple"
-              to="integrations/mdm/ab"
-            />
-            {/* Redirect old /abm URL to /ab */}
-            <Redirect from="integrations/mdm/abm" to="integrations/mdm/ab" />
-            <Route
-              path="integrations/mdm/ab"
-              component={LazyAppleBusinessManagerPage}
-            />
-            <Route
-              path="integrations/automatic-enrollment/windows"
-              component={LazyWindowsEnrollmentPage}
-            />
-            <Route
-              path="integrations/mdm/microsoft-graph"
-              component={LazyMicrosoftGraphPage}
-            />
-            {/* This redirect is used to handle old vpp setup page */}
-            <Redirect from="integrations/vpp/setup" to="integrations/mdm/vpp" />
-            <Route path="integrations/mdm/vpp" component={LazyVppPage} />
-            <Redirect
-              from="integrations/conditional-access/okta"
-              to="integrations/conditional-access"
-            />
+            <Route component={AuthGlobalAdminRoutes}>
+              <Route
+                path="integrations/mdm/windows"
+                component={LazyWindowsMdmPage}
+              />
+              <Route
+                path="integrations/mdm/apple"
+                component={LazyAppleMdmPage}
+              />
+              <Route
+                path="integrations/mdm/android"
+                component={LazyAndroidMdmPage}
+              />
+              <Route
+                path="integrations/mdm/android-zero-touch"
+                component={LazyAndroidZeroTouchPage}
+              />
+              {/* This redirect is used to handle old apple automatic enrollments page */}
+              <Redirect
+                from="integrations/automatic-enrollment/apple"
+                to="integrations/mdm/ab"
+              />
+              {/* Redirect old /abm URL to /ab */}
+              <Redirect from="integrations/mdm/abm" to="integrations/mdm/ab" />
+              <Route
+                path="integrations/mdm/ab"
+                component={LazyAppleBusinessManagerPage}
+              />
+              <Route
+                path="integrations/automatic-enrollment/windows"
+                component={LazyWindowsEnrollmentPage}
+              />
+              <Route
+                path="integrations/mdm/microsoft-graph"
+                component={LazyMicrosoftGraphPage}
+              />
+              {/* This redirect is used to handle old vpp setup page */}
+              <Redirect
+                from="integrations/vpp/setup"
+                to="integrations/mdm/vpp"
+              />
+              <Route path="integrations/mdm/vpp" component={LazyVppPage} />
+              <Redirect
+                from="integrations/conditional-access/okta"
+                to="integrations/conditional-access"
+              />
+            </Route>
             <Route component={ExcludeInSandboxRoutes}>
               <Route component={AuthGlobalAdminRoutes}>
                 <Route path="users/new/human" component={LazyCreateUserPage} />
