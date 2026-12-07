@@ -118,7 +118,9 @@ FROM (
 	FROM
 		upcoming_activities
 	WHERE
-		host_id IN (?)
+		host_id IN (?) AND
+		-- a host held for Windows zero-touch setup runs nothing until its end user signs in with the IdP
+		` + windowsZeroTouchNotHeld("upcoming_activities.host_id") + `
 		%s
 ) candidates
 WHERE

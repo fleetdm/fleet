@@ -5356,6 +5356,9 @@ func TestProcessIncomingMDMCmdsDevDetailLinkage(t *testing.T) {
 			assert.Equal(t, testHardwareID, mdmHardwareID)
 			return true, nil
 		}
+		ds.GetWindowsZeroTouchHostFunc = func(_ context.Context, _ uint) (*fleet.WindowsZeroTouchHost, error) {
+			return nil, newNotFoundError()
+		}
 		return svcImpl, ds, opts, ctx
 	}
 
@@ -6440,6 +6443,9 @@ func TestWindowsMDMDeferredEnrolledActivity(t *testing.T) {
 		ds.MDMWindowsClaimEnrolledActivityFunc = func(_ context.Context, mdmHardwareID string, _ time.Time) (bool, error) {
 			assert.Equal(t, testHardwareID, mdmHardwareID)
 			return true, nil
+		}
+		ds.GetWindowsZeroTouchHostFunc = func(_ context.Context, _ uint) (*fleet.WindowsZeroTouchHost, error) {
+			return nil, newNotFoundError()
 		}
 		return e
 	}

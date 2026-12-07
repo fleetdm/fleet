@@ -1525,6 +1525,9 @@ func TestDirectIngestMDMWindows(t *testing.T) {
 	ds.GetHostAutopilotDeviceFunc = func(ctx context.Context, hostID uint) (*fleet.HostAutopilotDevice, error) {
 		return nil, &notFoundErrorForTest{}
 	}
+	ds.GetWindowsZeroTouchHostFunc = func(ctx context.Context, hostID uint) (*fleet.WindowsZeroTouchHost, error) {
+		return nil, &notFoundErrorForTest{}
+	}
 	cases := []struct {
 		name                 string
 		data                 []map[string]string
@@ -6113,7 +6116,7 @@ func TestDirectIngestMDMWindowsKeepsAutopilotMarker(t *testing.T) {
 	assert.True(t, gotAutomatic, "an Autopilot host that re-enrolls out of OOBE must still read as automatic")
 }
 
-func TestDirectIngestMDMWindowsSystemEnrollmentIsAutomatic(t *testing.T) {
+func TestDirectIngestMDMWindowsZeroTouchIsAutomatic(t *testing.T) {
 	t.Parallel()
 
 	fleetRow := map[string]string{
@@ -6129,16 +6132,15 @@ func TestDirectIngestMDMWindowsSystemEnrollmentIsAutomatic(t *testing.T) {
 	cases := []struct {
 		name          string
 		row           map[string]string
-		device        *fleet.MDMWindowsEnrolledDevice
+		zeroTouch     *fleet.WindowsZeroTouchHost
 		wantAutomatic bool
 	}{
-		{name: "fleet enrollment tied to SYSTEM", row: fleetRow, device: &fleet.MDMWindowsEnrolledDevice{AccountSID: fleet.WindowsSystemAccountSID},
+		{name: "held for its sign-in", row: fleetRow, zeroTouch: &fleet.WindowsZeroTouchHost{Status: fleet.WindowsZeroTouchAwaitingSignIn},
 			wantAutomatic: true},
-		{name: "fleet enrollment tied to the account that made it", row: fleetRow, device: &fleet.MDMWindowsEnrolledDevice{}},
-		{name: "fleet enrollment moved to another account", row: fleetRow, device: &fleet.MDMWindowsEnrolledDevice{AccountSID: "S-1-5-21-1-2-3-1001"}},
-		{name: "fleet enrollment not linked yet", row: fleetRow},
-		{name: "another MDM with a stale SYSTEM enrollment row", row: otherMDMRow,
-			device: &fleet.MDMWindowsEnrolledDevice{AccountSID: fleet.WindowsSystemAccountSID}},
+		{name: "set up", row: fleetRow, zeroTouch: &fleet.WindowsZeroTouchHost{Status: fleet.WindowsZeroTouchCompleted}, wantAutomatic: true},
+		{name: "not zero-touch", row: fleetRow},
+		{name: "zero-touch host enrolled in another MDM", row: otherMDMRow,
+			zeroTouch: &fleet.WindowsZeroTouchHost{Status: fleet.WindowsZeroTouchCompleted}},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -6146,11 +6148,11 @@ func TestDirectIngestMDMWindowsSystemEnrollmentIsAutomatic(t *testing.T) {
 			ds.GetHostAutopilotDeviceFunc = func(ctx context.Context, hostID uint) (*fleet.HostAutopilotDevice, error) {
 				return nil, &notFoundErrorForTest{}
 			}
-			ds.MDMWindowsGetEnrolledDeviceWithHostUUIDFunc = func(ctx context.Context, hostUUID string) (*fleet.MDMWindowsEnrolledDevice, error) {
-				if c.device == nil {
-					return nil, common_mysql.NotFound("MDMWindowsEnrolledDevice")
+			ds.GetWindowsZeroTouchHostFunc = func(ctx context.Context, hostID uint) (*fleet.WindowsZeroTouchHost, error) {
+				if c.zeroTouch == nil {
+					return nil, &notFoundErrorForTest{}
 				}
-				return c.device, nil
+				return c.zeroTouch, nil
 			}
 			var gotEnrolled, gotAutomatic bool
 			ds.SetOrUpdateMDMDataFunc = func(ctx context.Context, hostID uint, isServer, enrolled bool, serverURL string,
@@ -6166,6 +6168,19 @@ func TestDirectIngestMDMWindowsSystemEnrollmentIsAutomatic(t *testing.T) {
 			assert.Equal(t, c.wantAutomatic, gotAutomatic)
 		})
 	}
+
+	t.Run("a failed lookup fails the ingestion", func(t *testing.T) {
+		ds := new(mock.Store)
+		ds.GetHostAutopilotDeviceFunc = func(ctx context.Context, hostID uint) (*fleet.HostAutopilotDevice, error) {
+			return nil, &notFoundErrorForTest{}
+		}
+		ds.GetWindowsZeroTouchHostFunc = func(ctx context.Context, hostID uint) (*fleet.WindowsZeroTouchHost, error) {
+			return nil, errors.New("database is down")
+		}
+		host := &fleet.Host{ID: 1, UUID: "host-uuid", Platform: "windows"}
+		require.Error(t, directIngestMDMWindows(t.Context(), slog.New(slog.DiscardHandler), host, ds, []map[string]string{fleetRow}))
+		require.False(t, ds.SetOrUpdateMDMDataFuncInvoked, "a wrong label must not be written")
+	})
 }
 
 // The Windows enrollment default fleet is assigned only to hosts created at or after their enrollment row.

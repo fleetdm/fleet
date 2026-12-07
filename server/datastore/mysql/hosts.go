@@ -437,6 +437,7 @@ var hostRefs = []string{
 	"notifications_end_user",
 	"host_policy_automation_run_counts",
 	"host_mdm_uuid_owners",
+	"windows_zero_touch_hosts",
 }
 
 // NOTE: The following tables are explicity excluded from hostRefs list and accordingly are not
@@ -2769,6 +2770,11 @@ func rejectOrbitEnrollmentOverHostDB(ctx context.Context, tx sqlx.ExtContext, en
 			return err
 		}
 	}
+	if enrollConfig.OneTimeEnrollSecretID == nil && matched.NodeKeySet {
+		if err := rejectSharedSecretOverWindowsZeroTouchHoldDB(ctx, tx, matched.ID); err != nil {
+			return err
+		}
+	}
 	if !androidSecret && enrollConfig.RejectSharedSecretForAndroidMDMHosts {
 		reason := fleet.EnrollmentRejectedSharedSecretForMDMManagedHost
 		if enrollConfig.OneTimeEnrollSecretID != nil {
@@ -2916,6 +2922,10 @@ func (ds *Datastore) EnrollOrbit(ctx context.Context, opts ...fleet.DatastoreEnr
 				if _, err := tx.ExecContext(ctx, `DELETE FROM host_mdm WHERE host_id = ?`, enrolledHostInfo.ID); err != nil {
 					return ctxerr.Wrap(ctx, err, "orbit enroll error clearing host_mdm entry on platform change re-enrollment")
 				}
+				// The sign-in screen that would end the hold is gone with Windows.
+				if _, err := tx.ExecContext(ctx, `DELETE FROM windows_zero_touch_hosts WHERE host_id = ?`, enrolledHostInfo.ID); err != nil {
+					return ctxerr.Wrap(ctx, err, "orbit enroll error clearing windows zero-touch hold on platform change re-enrollment")
+				}
 			}
 
 		case errors.Is(err, sql.ErrNoRows):
@@ -3016,6 +3026,12 @@ func (ds *Datastore) EnrollOrbit(ctx context.Context, opts ...fleet.DatastoreEnr
 		if enrollConfig.OneTimeEnrollSecretID != nil {
 			if err := consumeHostOneTimeEnrollSecret(ctx, tx, *enrollConfig.OneTimeEnrollSecretID, fleet.EnrollmentPlaneOrbit, host.ID,
 				agentEnrolled); err != nil {
+				return err
+			}
+		}
+
+		if enrollConfig.WindowsZeroTouchHold != fleet.WindowsZeroTouchEnrollHoldNone {
+			if err := holdWindowsZeroTouchHostDB(ctx, tx, host.ID, enrollConfig.WindowsZeroTouchHold); err != nil {
 				return err
 			}
 		}

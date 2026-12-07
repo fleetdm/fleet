@@ -226,7 +226,23 @@ type DatastoreEnrollOrbitConfig struct {
 	Created *bool
 	// AgentEnrolledBefore, when non-nil, is set to true if the matched hosts row already had an orbit or osquery node key.
 	AgentEnrolledBefore *bool
+
+	// WindowsZeroTouchHold holds the host for Windows zero-touch setup, in the enrollment transaction.
+	WindowsZeroTouchHold WindowsZeroTouchEnrollHold
 }
+
+// WindowsZeroTouchEnrollHold is how an orbit enrollment holds the host for Windows zero-touch setup.
+type WindowsZeroTouchEnrollHold string
+
+const (
+	// WindowsZeroTouchEnrollHoldNone doesn't hold the host.
+	WindowsZeroTouchEnrollHoldNone WindowsZeroTouchEnrollHold = ""
+	// WindowsZeroTouchEnrollHoldNew holds a new host, or a host whose last setup ended. A host that's setting up keeps setting up.
+	WindowsZeroTouchEnrollHoldNew WindowsZeroTouchEnrollHold = "new"
+	// WindowsZeroTouchEnrollHoldAfterReset also holds a host that's setting up again. Used when the host acknowledged a Reset from Fleet, which
+	// forgets its end user, and hasn't enrolled in Windows MDM again yet.
+	WindowsZeroTouchEnrollHoldAfterReset WindowsZeroTouchEnrollHold = "after_reset"
+)
 
 // DatastoreEnrollOrbitOption is a functional option for configuring datastore Orbit enrollment
 type DatastoreEnrollOrbitOption func(*DatastoreEnrollOrbitConfig)
@@ -244,6 +260,13 @@ func WithEnrollOrbitCreated(created *bool) DatastoreEnrollOrbitOption {
 func WithEnrollOrbitAgentEnrolledBefore(enrolled *bool) DatastoreEnrollOrbitOption {
 	return func(c *DatastoreEnrollOrbitConfig) {
 		c.AgentEnrolledBefore = enrolled
+	}
+}
+
+// WithEnrollOrbitWindowsZeroTouchHold holds the host for Windows zero-touch setup.
+func WithEnrollOrbitWindowsZeroTouchHold(hold WindowsZeroTouchEnrollHold) DatastoreEnrollOrbitOption {
+	return func(c *DatastoreEnrollOrbitConfig) {
+		c.WindowsZeroTouchHold = hold
 	}
 }
 
