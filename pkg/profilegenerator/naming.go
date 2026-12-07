@@ -43,8 +43,9 @@ type NameAndDescription struct {
 }
 
 // NameAndDescribe names and describes the profile an IT admin's instructions ask for, quickly enough to show while the
-// profile itself is generated.  An error is a failed request to the model, a timeout, or an answer that can't be used;
-// an *llm.Error says whether the model answered.
+// profile itself is generated.  An error is instructions that are empty or too long, checked before the model is asked,
+// a failed request to the model, a timeout, or an answer that can't be used; an *llm.Error says whether the model
+// answered.
 func (g *Generator) NameAndDescribe(ctx context.Context, platform Platform, instructions string) (*NameAndDescription, error) {
 	if err := checkInstructions(ctx, instructions); err != nil {
 		return nil, err

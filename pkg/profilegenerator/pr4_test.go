@@ -74,6 +74,15 @@ func TestGenerateAndroid(t *testing.T) {
 	assert.Nil(t, result.Profile)
 }
 
+// Not in the JavaScript tests: a regenerated schema whose refs have a cycle fails rather than expanding forever.
+func TestAndroidSchemaWithARefCycle(t *testing.T) {
+	_, err := renderAndroidSchema([]byte(`{"Policy": {"properties": {"a": {"$ref": "A"}}}, "A": {"properties": {"b": {"$ref": "A"}}}}`))
+	require.ErrorContains(t, err, "cycle")
+	rendered, err := renderAndroidSchema([]byte(`{"Policy": {"properties": {"a": {"$ref": "A", "description": "An A."}, "n": {"type": "integer", "format": "int64"}}}, "A": {"properties": {"b": {"type": "array", "items": {"type": "string"}}}}}`))
+	require.NoError(t, err)
+	assert.Equal(t, "a: { -- An A.\n  b: [string]\n}\nn: int64 as a quoted string", rendered)
+}
+
 func TestAndroidSystemPromptIsCachedAndTheSameForEveryRequest(t *testing.T) {
 	var systemPrompts []string
 	for _, instructions := range []string{"Turn off AirDrop", "Require a passcode with at least 8 characters", "Turn off the camera on BYOD phones"} {

@@ -17,11 +17,18 @@ import (
 
 var unspecifiedEnumValue = regexp.MustCompile(`_UNSPECIFIED$`)
 
+// maxAndroidSchemaDepth is far deeper than Google nests a Policy, which is a few levels.
+const maxAndroidSchemaDepth = 32
+
 // androidSchema is Google's Android Management API Policy, rendered as one tree rooted at Policy with every $ref
 // expanded in place, so each field appears at the exact path it is written at.  Left as $refs, the model has to
 // resolve them itself, and a nested key put at the wrong level is silently discarded by Google rather than rejected.
-var androidSchema = sync.OnceValues(func() (string, error) {
-	schemasByName, err := jsjson.Parse(schema.AndroidPolicy())
+// Google's refs have no cycles, so a nesting deeper than maxAndroidSchemaDepth is a regenerated schema that has one,
+// which would otherwise expand forever.
+var androidSchema = sync.OnceValues(func() (string, error) { return renderAndroidSchema(schema.AndroidPolicy()) })
+
+func renderAndroidSchema(data []byte) (string, error) {
+	schemasByName, err := jsjson.Parse(data)
 	if err != nil {
 		return "", fmt.Errorf("reading the Android policy schema: %w", err)
 	}
@@ -42,6 +49,9 @@ var androidSchema = sync.OnceValues(func() (string, error) {
 			continue
 		}
 		next := item.(toExpand)
+		if next.depth > maxAndroidSchemaDepth {
+			return "", fmt.Errorf("the Android policy schema nests %s more than %d levels deep, so its refs have a cycle", next.schemaName, maxAndroidSchemaDepth)
+		}
 		indent := strings.Repeat("  ", next.depth)
 		properties := field(field(schemasByName, next.schemaName), "properties")
 		var expanded []any
@@ -80,7 +90,7 @@ var androidSchema = sync.OnceValues(func() (string, error) {
 		pending = append(expanded, pending...)
 	}
 	return strings.Join(lines, "\n"), nil
-})
+}
 
 // androidValueType is what a field takes.  *_UNSPECIFIED is Google's "not set" value: writing it is the same as leaving
 // the field out, so listing it only gives the model a way to produce a profile that does nothing.
@@ -110,12 +120,12 @@ func androidValueType(valueSchema jsjson.Value) string {
 // androidPrompts is the system and user prompts that generate an Android policy.  The system prompt is the same for
 // every request, so it can be cached.
 func androidPrompts(instructions string) (system, user string, err error) {
-	schema, err := androidSchema()
+	rendered, err := androidSchema()
 	if err != nil {
 		return "", "", err
 	}
 	rules := slices.Concat(sharedRules, []string{sharedRuleEscapeNewlines}, androidRules, fleetRules, deliveryNotesRules)
-	system = systemPromptFor(androidProfileDescription, androidReferences, androidSchemaDescription, schema, rules, lighterResponseShape)
+	system = systemPromptFor(androidProfileDescription, androidReferences, androidSchemaDescription, rendered, rules, lighterResponseShape)
 	return system, userPromptFor(androidProfileDescription, instructions, nil), nil
 }
 

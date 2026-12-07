@@ -73,7 +73,8 @@ var FleetdmComModels = Models{
 	Android:           ModelSettings{Model: "claude-sonnet-5-5", Effort: llm.EffortLow, DisableThinking: true},
 	// Naming has to finish well inside Fleet's 10 seconds, so it uses the small model.
 	NameAndDescription: ModelSettings{Model: "claude-haiku-5-5", Effort: llm.EffortLow, DisableThinking: true},
-	PolicyAutofill:     ModelSettings{Model: "claude-haiku-4-5"},
+	// The model fleetdm.com's policy autofill uses, which isn't one the profile generator's models were chosen with.
+	PolicyAutofill: ModelSettings{Model: "claude-haiku-4-5"},
 }
 
 // BYOModels is the settings for a customer's own models: low for naming, lookups, and policy autofill, and high for
@@ -169,8 +170,9 @@ const (
 	retryDelay  = time.Second
 )
 
-// Generate generates a profile for a platform from an IT admin's instructions.  An error is a failed request to the
-// model, or a bug; an *llm.Error says whether the model answered.
+// Generate generates a profile for a platform from an IT admin's instructions.  An error is instructions that are
+// empty or longer than MaxInstructionsLength (ErrInstructionsTooLong), a failed request to the model, or a bug; an
+// *llm.Error says whether the model answered.
 func (g *Generator) Generate(ctx context.Context, platform Platform, instructions string) (*Result, error) {
 	if err := checkInstructions(ctx, instructions); err != nil {
 		return nil, err
