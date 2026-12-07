@@ -682,6 +682,7 @@ func TestEnrollOrbitWindowsEUATokenLink(t *testing.T) {
 		oneTimeSecrets      bool
 		oneTimeSecret       *fleet.HostOneTimeEnrollSecret
 		enrollUser          string
+		withoutPlatform     bool
 		wantEndUser         string
 		wantLinked          bool
 	}{
@@ -699,6 +700,11 @@ func TestEnrollOrbitWindowsEUATokenLink(t *testing.T) {
 		{
 			name: "one-time enroll secrets on and the secret of an enrollment without a user: end user not signed in", oneTimeSecrets: true,
 			oneTimeSecret: enrollmentSecret, enrollUser: "",
+		},
+		{
+			// The captured platform is only compared when the host reports one, so the secret alone doesn't make the host Windows.
+			name: "one-time enroll secrets on and the enrollment's secret from a host reporting no platform: end user not signed in",
+			oneTimeSecrets: true, oneTimeSecret: enrollmentSecret, enrollUser: "enrollee@example.com", withoutPlatform: true,
 		},
 	} {
 		t.Run("end user authentication required with "+tc.name, func(t *testing.T) {
@@ -749,9 +755,14 @@ func TestEnrollOrbitWindowsEUATokenLink(t *testing.T) {
 				return nil, newNotFoundError()
 			}
 
-			_, err := svc.EnrollOrbit(t.Context(), hostInfo, "secret", token)
+			enrolling := hostInfo
+			if tc.withoutPlatform {
+				enrolling.Platform = ""
+			}
+			_, err := svc.EnrollOrbit(t.Context(), enrolling, "secret", token)
 			if !tc.idpStored && tc.wantEndUser == "" {
 				require.True(t, fleet.IsOrbitIDPAuthRequired(err), "got %v", err)
+				require.False(t, ds.GetMDMIdPAccountByEmailFuncInvoked)
 				require.False(t, ds.AssociateHostMDMIdPAccountFuncInvoked)
 				return
 			}
