@@ -600,6 +600,13 @@ func TestRunMDMCommandValidations(t *testing.T) {
 	linuxSingleHost := []*fleet.Host{{ID: 1, TeamID: ptr.Uint(1), UUID: "a", Platform: "linux"}}
 	windowsSingleHost := []*fleet.Host{{ID: 1, TeamID: ptr.Uint(1), UUID: "a", Platform: "windows"}}
 	macosSingleHost := []*fleet.Host{{ID: 1, TeamID: ptr.Uint(1), UUID: "a", Platform: "darwin"}}
+	macosHosts := func(n int) []*fleet.Host {
+		hosts := make([]*fleet.Host, n)
+		for i := range hosts {
+			hosts[i] = &fleet.Host{ID: uint(i + 1), TeamID: new(uint(1)), UUID: fmt.Sprintf("h%d", i), Platform: "darwin"}
+		}
+		return hosts
+	}
 
 	ds.GetHostMDMFunc = func(ctx context.Context, hostID uint) (*fleet.HostMDM, error) {
 		if hostID == 0xf1337 {
@@ -629,6 +636,11 @@ func TestRunMDMCommandValidations(t *testing.T) {
 		{"mdm not configured (windows)", windowsSingleHost, false, "Windows MDM isn't turned on."},
 		{"mdm not configured (macos)", macosSingleHost, false, "macOS MDM isn't turned on."},
 		{"invalid base64 encoding", macosSingleHost, true, "unable to decode base64 command"},
+		// Apple commands are capped at maxAppleMDMCommandHosts because larger batches can outlive
+		// the load balancer timeout and return 502 although the command ran:
+		// https://github.com/fleetdm/fleet/issues/57709
+		{"apple host limit reached", macosHosts(maxAppleMDMCommandHosts), true, "unable to decode base64 command"},
+		{"apple host limit exceeded", macosHosts(maxAppleMDMCommandHosts + 1), true, "Can't run an Apple MDM command on more than 2000 hosts at once."},
 	}
 
 	for _, c := range cases {
