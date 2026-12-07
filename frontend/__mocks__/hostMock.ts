@@ -144,7 +144,7 @@ export const createMockHostGeolocation = (
     city_name: "Minneapolis",
     geometry: {
       type: GeometryType.Point,
-      coordinates: [-93.2602, 44.9844], // [lng, lat]
+      coordinates: [44.9844, -93.2602], // [lat, lng]
     },
     ...overrides,
   };
