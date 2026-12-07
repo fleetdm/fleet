@@ -49,7 +49,7 @@ Each card answers one question:
 - **Analytics:** whether the data behind all of this is complete and fresh.
 - **Experience score:** one score from 0 to 100 for each computer, built from the other dashboards.
 
-<!-- Numbers and screenshots both come from the Dec 7, 2026 snapshot of Fleet's Workstations fleet. If you reshoot, re-pull the numbers in the same session. -->
+<!-- Numbers and screenshots both come from the Dec 7, 2026 snapshot of Fleet's Workstations fleet. If you reshoot, re-pull the numbers in the same session. Over-time charts are captured with All fleets selected, because the Dec 3 to 6 history recorded every computer as Unassigned and the Workstations view has gaps on those days. -->
 On Fleet's own work computers, the overview showed 12 computers that need hardware action and 3 that hadn't checked in for more than a week. Neither number needed a spreadsheet.
 
 ## Built from data Fleet already has
