@@ -24,22 +24,22 @@ AI tools pile up fast. Dustin Davis, who leads client platform engineering at Pi
 >
 > Dustin Davis, Pinterest
 
-<!-- Day 6 numbers and screenshots come from the Nov 30, 2026 refresh of the AI governance dashboard (Workstations fleet), because agent usage needed fleetd 1.64.0 to fill in. Every other day uses the Nov 19 snapshot. -->
-On Fleet's own work computers, coding agents ran 1,209 sessions on 43 computers in the last 7 days. Claude Code accounted for 1,173 of them, Codex for 30, and Copilot CLI for 6. An inventory tells you what's installed. Usage tells you which tools matter.
+<!-- Day 6 numbers and screenshots come from the Dec 7, 2026 snapshot of the AI governance dashboard (Workstations fleet), the same snapshot every other day uses. Agent usage needs fleetd 1.64.0 or later. -->
+On Fleet's own work computers, coding agents ran 1,777 sessions on 51 computers in the last 7 days. Claude Code accounted for 1,748 of them, Codex for 25, and Copilot CLI for 4. An inventory tells you what's installed. Usage tells you which tools matter.
 
-The flip side is just as useful. Of the 64 work computers with Claude Code installed, 23 ran no sessions that week, and neither did 10 of the 14 with Codex. The dashboard calls those seats to reclaim, the same idea as [day 2](/articles/find-software-seats-nobody-opens), applied to AI.
+The flip side is just as useful. Of the 65 work computers with Claude Code installed, 17 ran no sessions that week, and neither did 10 of the 14 with Codex. The dashboard calls those seats to reclaim, the same idea as [day 2](/articles/find-software-seats-nobody-opens), applied to AI.
 
-![Installed, no sessions: coding agents on Fleet's work computers with no sessions in 7 days](../website/assets/images/articles/12-days-of-dex-ai-governance-installed-no-sessions-736x421@2x.png)
+![Installed, no sessions: coding agents on Fleet's work computers with no sessions in 7 days](../website/assets/images/articles/12-days-of-dex-ai-governance-installed-no-sessions-746x431@2x.png)
 
 ## Sessions, tokens, and models
 
 With fleetd 1.64.0 or later, the dashboard reads coding agent sessions for Claude Code, Codex, Gemini CLI, Copilot CLI, and Cursor in every user's home folder. A session counts on the day it was last active, under the last model its main agent used, including its sub-agents' tokens. Cursor doesn't record models or token counts, so it shows up in sessions only.
 
-![Sessions by model on Fleet's work computers, last 7 days](../website/assets/images/articles/12-days-of-dex-ai-governance-sessions-by-model-547x594@2x.png)
+![Sessions by model on Fleet's work computers, last 7 days](../website/assets/images/articles/12-days-of-dex-ai-governance-sessions-by-model-557x604@2x.png)
 
-On our computers, 42% of last week's sessions ran on Claude Opus 5.5, followed by Claude Haiku 5.5 and Claude Sonnet 5.5. The output tokens chart shows the same mix over time, model by model.
+On our computers, 42% of last week's sessions ran on Claude Opus 5.5, followed by Claude Haiku 5.5 and Claude Sonnet 5.5. The output tokens chart shows the mix over time, model by model, and there Claude Opus 5.5 produces most of the output, ahead of Claude Fable 5.2 and Claude Opus 4.8.
 
-![Output tokens per day by model on Fleet's work computers](../website/assets/images/articles/12-days-of-dex-ai-governance-output-tokens-per-day-1288x508@2x.png)
+![Output tokens per day by model on Fleet's work computers](../website/assets/images/articles/12-days-of-dex-ai-governance-output-tokens-per-day-1314x534@2x.png)
 
 Model and token counts matter for more than curiosity. Nick Fohs, senior manager of enterprise security at Reddit, made the cost case:
 
@@ -51,9 +51,9 @@ Model and token counts matter for more than curiosity. Nick Fohs, senior manager
 
 The same session data shows how each agent is signed in: with a company account, a personal account, an API key, a cloud provider, or GitHub. A company account is an email at one of your identity provider's domains. That's the line between work that's covered by your company's agreements and work that isn't.
 
-![How coding agents sign in on Fleet's work computers](../website/assets/images/articles/12-days-of-dex-ai-governance-how-agents-sign-in-736x421@2x.png)
+![How coding agents sign in on Fleet's work computers](../website/assets/images/articles/12-days-of-dex-ai-governance-how-agents-sign-in-746x431@2x.png)
 
-On our computers, company sign-ins outnumbered personal ones 41 to 3. Those 3 are the conversation worth having.
+On our computers, company sign-ins outnumbered personal ones 49 to 4. Those 4 are the conversation worth having.
 
 ## Totals, not people
 
@@ -75,7 +75,7 @@ Jason Walton, VP of information security at Schrödinger, added the reason to de
 
 A decision on a dashboard only matters if something enforces it. The "Enforce it in Fleet" panel gives you the Fleet policies that match your choices. The baseline policy fails on any computer where an AI agent runs with permission checks off. Restricting a product or a model, or requiring company sign-ins, adds a policy for each.
 
-![Enforce it in Fleet: policies ready to copy as YAML](../website/assets/images/articles/12-days-of-dex-ai-governance-enforce-it-in-fleet-736x609@2x.png)
+![Enforce it in Fleet: policies ready to copy as YAML](../website/assets/images/articles/12-days-of-dex-ai-governance-enforce-it-in-fleet-746x624@2x.png)
 
 Copy them as YAML, add them to your GitOps policies file, and automate a script or a ticket when one fails. The policy lives in code, gets reviewed in a pull request, and applies to every computer you manage.
 
