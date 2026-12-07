@@ -8,7 +8,7 @@
 - **Five signals decide the verdict.** CPU age, battery health, sustained memory strain, OS support, and warranty dates, across macOS, Windows, and Linux.
 - **Repair before you replace.** A newer computer with a worn battery gets a repair, not a new laptop, which saves budget and a lot of manufacturing carbon.
 - **One bad day doesn't count.** Memory strain has to show up across several days before it changes a verdict, so a single heavy afternoon won't put a laptop on the list.
-- **A short list for budget season.** On Fleet's own work computers, 5 of 79 scored computers are refresh candidates and 3 more need a closer look.
+- **A short list for budget season.** On Fleet's own work computers, 7 of 82 scored computers are refresh candidates and 5 more need a closer look.
 
 <a purpose="cta-button" href="/guides/build-dex-dashboards-with-fleet-and-claude">Build your refresh shortlist</a>
 
@@ -50,7 +50,7 @@ On Macs, the dashboard watches how hard the computer leans on swap. A single hea
 
 Windows 10 counts as a signal on its own. If you store warranty end dates in a [custom host vital](/guides/custom-host-vitals), the dashboard adds a warranty runway chart showing what expires when.
 
-![Warranty runway, from an AppleCare expiration custom host vital](../website/assets/images/articles/12-days-of-dex-hardware-lifecycle-warranty-runway-547x547@2x.png)
+![Warranty runway, from an AppleCare expiration custom host vital](../website/assets/images/articles/12-days-of-dex-hardware-lifecycle-warranty-runway-557x586@2x.png)
 
 ## Five verdicts
 
@@ -64,12 +64,12 @@ Every computer that checked in during the last 30 days lands in one group:
 
 Computers that haven't checked in for 30 days are listed separately and aren't scored, since their data is stale. Virtual machines and cloud servers are left out too.
 
-![Computers by age, colored by verdict](../website/assets/images/articles/12-days-of-dex-hardware-lifecycle-computers-by-age-547x547@2x.png)
+![Computers by age, colored by verdict](../website/assets/images/articles/12-days-of-dex-hardware-lifecycle-computers-by-age-557x586@2x.png)
 
 ## Bring the shortlist to budget planning
 
-<!-- Numbers and screenshots both come from the Nov 19, 2026 snapshot of Fleet's Workstations fleet. If you reshoot, re-pull the numbers in the same session. -->
-On Fleet's own work computers, 5 of the 79 scored computers came up as refresh candidates and 3 more as worth investigating. Everything else could wait.
+<!-- Numbers and screenshots both come from the Dec 7, 2026 snapshot of Fleet's Workstations fleet. If you reshoot, re-pull the numbers in the same session. -->
+On Fleet's own work computers, 7 of the 82 scored computers came up as refresh candidates and 5 more as worth investigating. Everything else could wait.
 
 That's a very different conversation from "replace a third of the fleet because it turned four." It's a list with a reason next to every name, which is exactly what a budget owner wants to see.
 
