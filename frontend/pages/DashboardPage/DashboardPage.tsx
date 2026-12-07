@@ -442,6 +442,10 @@ const DashboardPage = ({ router, location }: IDashboardProps): JSX.Element => {
     setSoftwarePageIndex(0);
   };
 
+  useEffect(() => {
+    setSoftwarePageIndex(0);
+  }, [teamIdForApi]);
+
   let refetchActivities = () => {
     /* noop */
   };
