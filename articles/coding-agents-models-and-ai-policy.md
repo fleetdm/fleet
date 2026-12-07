@@ -89,11 +89,11 @@ AI policy doesn't have to be a PDF nobody reads. When the data, the decision, an
 - **Get a demo:** [Talk to us](/contact) about governing AI tools across macOS, Windows, and Linux.
 
 ---
-*This is day 6 of [12 days of DEX](/articles/dex-overview-one-page-for-every-computer). Next: the computers that went quiet and the Macs stuck on bad Wi-Fi.*
+*This is day 6 of [12 days of DEXmas](/articles/dex-overview-one-page-for-every-computer). Next: the computers that went quiet and the Macs stuck on bad Wi-Fi.*
 
 <meta name="articleTitle" value="Which coding agents your teams use, which models they run, and what's allowed">
 <meta name="authorFullName" value="Allen Houchins">
 <meta name="authorGitHubUsername" value="allenhouchins">
 <meta name="publishedOn" value="2026-12-14">
 <meta name="category" value="articles">
-<meta name="description" value="Day 6 of 12 days of DEX: see coding agent sessions and tokens by model and sign-in, then set and enforce an AI policy with Fleet.">
+<meta name="description" value="Day 6 of 12 days of DEXmas: see coding agent sessions and tokens by model and sign-in, then set and enforce an AI policy with Fleet.">
