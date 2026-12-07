@@ -28,9 +28,28 @@ type fakeClient struct {
 	generations  []any
 	lookups      []llm.Request
 	generateReqs []llm.Request
+	// routerReply is the Apple router's answer: text, an error, or routerNeverAnswers.
+	routerReply any
+	routerReqs  []llm.Request
 }
 
-func (c *fakeClient) Prompt(_ context.Context, req llm.Request) (*llm.Response, error) {
+// routerNeverAnswers is a router that's still thinking when it's given up on.
+var routerNeverAnswers = struct{}{}
+
+func (c *fakeClient) Prompt(ctx context.Context, req llm.Request) (*llm.Response, error) {
+	if req.TextAnswer {
+		c.routerReqs = append(c.routerReqs, req)
+		switch reply := c.routerReply.(type) {
+		case error:
+			return nil, reply
+		case string:
+			return &llm.Response{Text: reply}, nil
+		case struct{}:
+			<-ctx.Done()
+			return nil, ctx.Err()
+		}
+		return &llm.Response{}, nil
+	}
 	if strings.Contains(req.CachedSystemPrompt, "Windows CSP node a profile can set") {
 		c.lookups = append(c.lookups, req)
 		if c.lookupErr != nil {

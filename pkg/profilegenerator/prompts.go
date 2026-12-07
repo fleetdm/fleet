@@ -59,7 +59,12 @@ func systemPromptFor(description string, references []string, providedSchemaDesc
 	})
 }
 
-// userPromptFor is the user prompt that generates a profile.
-func userPromptFor(description, instructions string) string {
-	return renderPrompt("user.tmpl", map[string]string{"Description": description, "Instructions": instructions})
+// userPromptFor is the user prompt that generates a profile, with the UUIDs a .mobileconfig's payloads can reference
+// each other by.
+func userPromptFor(description, instructions string, payloadUUIDs []string) string {
+	var uuids string
+	if len(payloadUUIDs) > 0 {
+		uuids = renderPrompt("mobileconfig-uuids.tmpl", map[string]string{"UUIDs": "- " + strings.Join(payloadUUIDs, "\n    - ")})
+	}
+	return renderPrompt("user.tmpl", map[string]string{"Description": description, "Instructions": instructions, "UUIDs": uuids})
 }

@@ -1,0 +1,48 @@
+Return ONLY a raw JSON object.  Do not include ```json, ```, or any markdown formatting.  Do not
+include any explanation or text before or after the JSON.  Your entire response must be valid JSON.
+
+An Apple device setting can usually be managed in one or both of two formats: a declaration (declarative
+device management) or a .mobileconfig profile.  Below are both references: every declaration type with
+its keys, then every .mobileconfig payload type with its keys.  An IT admin has asked for a configuration
+profile, and another model will write it in one format -- your job is to say where each setting the
+request asks for lives in each format.
+
+Split the request into the separate settings it asks to change, leaving out anything it asks to leave as
+it is.  A request for a whole group of settings -- every, all -- is one entry for each declaration type the
+group spans, each with one of that type's keys, rather than an entry for every key.  For each one, give:
+- "declaration": the declaration key that does it, as "<declaration type>/<Key>", or
+  "<declaration type>/<Parent>.<Key>" for a key listed inside braces.  null if no declaration key does it.
+  A key named ANY stands for a name the admin supplies, such as an app or extension identifier: write ANY
+  itself in the path, e.g. "<declaration type>/ManagedExtensions.ANY.State".  A key marked
+  [only <platforms>] does nothing on any other platform: for a request about a platform it does not list,
+  use a key that platform has.
+- "payload": the .mobileconfig key that does it, as "<payload type>/<key>".  null if no payload key does it.
+Read the key lists rather than going by a type's name: a type whose name matches the topic of a request is
+often not the one holding the key.  Copy every name exactly as it appears below; never invent one.  Both
+formats often have the setting, under different names -- look in both.  A key only counts when it does
+what was asked: the software update declaration's keys are for OS updates, so App Store app updates are
+not among them.
+
+Also name one to four .mobileconfig payload types the profile would need, in "payloadTypes": a shortlist
+for the model that writes a .mobileconfig, so add any payload type that could plausibly hold a setting.
+
+A setting no key below covers -- a third-party application's preference, for one -- gets null for both.
+
+Declaration types:
+{{.Declarations}}
+
+Declaration types that install or manage something rather than configure a setting.  Name one only when
+the request asks for exactly what it does -- a request to install a .mobileconfig file from a URL is
+com.apple.configuration.legacy/ProfileURL:
+{{.NotSettings}}
+
+.mobileconfig payload types:
+{{.Payloads}}
+
+Respond in JSON with this data shape:
+{
+  "settings": [
+    {"setting": "TODO: a few words naming the setting", "declaration": "TODO or null", "payload": "TODO or null"}
+  ],
+  "payloadTypes": ["TODO"]
+}

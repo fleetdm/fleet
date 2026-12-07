@@ -4,6 +4,8 @@ package profilegenerator
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"errors"
 	"log/slog"
 	"slices"
@@ -13,12 +15,17 @@ import (
 	"github.com/fleetdm/fleet/v4/pkg/profilegenerator/internal/jstext"
 	"github.com/fleetdm/fleet/v4/pkg/profilegenerator/llm"
 	"github.com/fleetdm/fleet/v4/server/contexts/ctxerr"
+	"github.com/google/uuid"
 )
 
 // Platform is what a profile is generated for.  Each platform's profile type is decided by the generator.
 type Platform string
 
-const PlatformWindows Platform = "windows"
+const (
+	// PlatformApple is generated as a declaration or a .mobileconfig, whichever Apple publishes the settings in.
+	PlatformApple   Platform = "apple"
+	PlatformWindows Platform = "windows"
+)
 
 // ModelSettings is how one kind of request is sent to the model.
 type ModelSettings struct {
@@ -33,17 +40,29 @@ type Models struct {
 	WindowsAreaLookup ModelSettings
 	// Windows generates a Windows profile.
 	Windows ModelSettings
+	// AppleRouter decides whether an Apple profile is a declaration or a .mobileconfig.
+	AppleRouter ModelSettings
+	// Mobileconfig generates a .mobileconfig.
+	Mobileconfig ModelSettings
+	// DDM generates a declaration.
+	DDM ModelSettings
 }
 
 // FleetdmComModels is fleetdm.com's tuned settings.
 //
 // Each profile type is generated with the cheapest configuration measured to clear the test suite's 95% bar and its
 // latency budget.  Sonnet 5.5 at low effort was the only model to clear both for every type when models were
-// compared, and turning its thinking off roughly halves the slowest Windows generations without losing accuracy.  The
-// area lookup is a lookup rather than a judgement, so it uses the small model.
+// compared.  Turning its thinking off roughly halves the slowest Windows and .mobileconfig generations without losing
+// accuracy; declarations are short enough that thinking does not make them slow.  The area lookup is a lookup rather
+// than a judgement, so it uses the small model.  The Apple router uses Sonnet because Haiku routed 91-93% of the test
+// cases correctly, missing keys it had been shown in an index this long, where Sonnet routed 96%, for about 0.8 seconds
+// more.
 var FleetdmComModels = Models{
 	WindowsAreaLookup: ModelSettings{Model: "claude-haiku-5-5", Effort: llm.EffortLow, DisableThinking: true},
 	Windows:           ModelSettings{Model: "claude-sonnet-5-5", Effort: llm.EffortLow, DisableThinking: true},
+	AppleRouter:       ModelSettings{Model: "claude-sonnet-5-5", DisableThinking: true},
+	Mobileconfig:      ModelSettings{Model: "claude-sonnet-5-5", Effort: llm.EffortLow, DisableThinking: true},
+	DDM:               ModelSettings{Model: "claude-sonnet-5-5", Effort: llm.EffortLow},
 }
 
 // Generator generates profiles with one provider's models.
@@ -51,11 +70,22 @@ type Generator struct {
 	client llm.Client
 	models Models
 	logger *slog.Logger
+	// newUUID and newToken make a .mobileconfig's PayloadUUIDs and the random segment that keeps its identifiers
+	// unique.  Tests replace them.
+	newUUID  func() string
+	newToken func() string
 }
 
 // New returns a generator that sends its requests with client.
 func New(client llm.Client, models Models, logger *slog.Logger) *Generator {
-	return &Generator{client: client, models: models, logger: logger}
+	return &Generator{client: client, models: models, logger: logger, newUUID: uuid.NewString, newToken: randomToken}
+}
+
+// randomToken is 4 random bytes in hex.
+func randomToken() string {
+	b := make([]byte, 4)
+	_, _ = rand.Read(b)
+	return hex.EncodeToString(b)
 }
 
 // Result is a generation's outcome.  A profile that couldn't be generated is a Result, not an error: the model
@@ -73,6 +103,11 @@ type Result struct {
 	// the profile type asked for.
 	ContentDidNotMatchProfileType bool
 
+	// Route is how an Apple request was routed.
+	Route *AppleRoute
+	// ApplePayloadTypesProvided is the payload types a .mobileconfig's model was shown in detail, empty when it was
+	// shown every one.
+	ApplePayloadTypesProvided []string
 	// WindowsCSPAreasProvided is the CSP areas whose nodes the model was shown, in the order they were picked, so a
 	// profile written from the wrong areas can be told from one written from the right areas badly.
 	WindowsCSPAreasProvided []string
@@ -91,8 +126,9 @@ type GeneratedProfile struct {
 	AdditionalProfiles []AdditionalProfile `json:"additionalProfiles"`
 }
 
-// Timings splits a slow generation into a slow lookup or a slow generation.
+// Timings splits a slow generation into slow routing, a slow lookup, or a slow generation.
 type Timings struct {
+	Routing       time.Duration
 	Configuration time.Duration
 	Generation    time.Duration
 }
@@ -110,10 +146,13 @@ func (g *Generator) Generate(ctx context.Context, platform Platform, instruction
 	if instructions == "" {
 		return nil, ctxerr.New(ctx, "instructions are required")
 	}
-	if platform != PlatformWindows {
-		return nil, ctxerr.Errorf(ctx, "unsupported platform %q", platform)
+	switch platform {
+	case PlatformApple:
+		return g.generateApple(ctx, instructions)
+	case PlatformWindows:
+		return g.generateWindows(ctx, instructions)
 	}
-	return g.generateWindows(ctx, instructions)
+	return nil, ctxerr.Errorf(ctx, "unsupported platform %q", platform)
 }
 
 func (g *Generator) generateWindows(ctx context.Context, instructions string) (*Result, error) {
@@ -137,15 +176,7 @@ func (g *Generator) generateWindows(ctx context.Context, instructions string) (*
 	configuredAt := time.Now()
 
 	result := &Result{ProfileType: ProfileTypeCSP, WindowsCSPAreasProvided: areas, ADMXTemplatesProvided: admxTemplates}
-	rawResult, err := g.prompt(ctx, g.models.Windows, llm.Request{SystemPrompt: system, Prompt: user, RetryBefore: startedAt.Add(retryWithin + retryDelay)})
-	if llmErr, ok := errors.AsType[*llm.Error](err); ok && llmErr.Category == llm.CategoryRefused {
-		// A refusal is the model declining to answer at all, which the admin sees the same way as the model declining
-		// to write this particular profile.
-		refusal := jsjson.NewObject()
-		refusal.Set("couldNotGenerateProfile", jsjson.Value{Kind: jsjson.Bool, Bool: true})
-		rawResult, err = &refusal, nil
-		result.Refused = true
-	}
+	rawResult, err := g.generateProfile(ctx, g.models.Windows, llm.Request{SystemPrompt: system, Prompt: user}, startedAt, result)
 	if err != nil {
 		return nil, ctxerr.Wrap(ctx, err, "generating a Windows profile")
 	}
@@ -156,28 +187,8 @@ func (g *Generator) generateWindows(ctx context.Context, instructions string) (*
 	if response.Kind == jsjson.Object && !isTruthy(field(response, "couldNotGenerateProfile")) {
 		response = withWindowsProfileWrittenFromCommands(reference, response)
 	}
-	if response.Kind != jsjson.Object && response.Kind != jsjson.Array ||
-		isTruthy(field(response, "couldNotGenerateProfile")) ||
-		!isTruthy(field(response, "configurationProfile")) ||
-		!isTruthy(field(response, "profileFilename")) ||
-		!isTruthy(field(response, "settingsEnforced")) {
-		if reason := field(response, "reasonWhyAProfileCouldNotBeGenerated"); isTruthy(reason) {
-			result.Reason = jsjson.ToString(reason)
-			if reason.Kind == jsjson.String {
-				result.Reason = withoutLinks(reason.String)
-			}
-		}
-		return result, nil
-	}
-
-	profile := jsjson.ToString(field(response, "configurationProfile"))
-	profile = withDoubleEscapedLineBreaksRepaired(profile, ProfileTypeCSP)
-	// The type is promised to whoever asked for it, so content of another type is a failed generation rather than a
-	// profile.
-	if !doesContentMatchProfileType(profile, ProfileTypeCSP) {
-		// The instructions themselves stay out of the log: admins put passwords and enrollment tokens in them.
-		g.logger.WarnContext(ctx, "a generated csp profile did not look like one, so it was treated as a failed generation", "instructions_length", jstext.Len(instructions))
-		result.ContentDidNotMatchProfileType = true
+	profile, ok := g.usableProfile(ctx, response, ProfileTypeCSP, instructions, result)
+	if !ok {
 		return result, nil
 	}
 	if reason := windowsCSPItCannotWrite(profile); reason != "" {
@@ -214,6 +225,53 @@ func (g *Generator) generateWindows(ctx context.Context, instructions string) (*
 	generated.DeliveryNotes = joinNotes(bitLockerRecoveryNote(generated.Profile), generated.DeliveryNotes)
 	result.Profile = generated
 	return result, nil
+}
+
+// generateProfile sends the request that generates a profile, and reads the model's answer.  A refusal is the model
+// declining to answer at all, which the admin sees the same way as the model declining to write this particular
+// profile, so it is answered as one, with the refusal marked on result.
+func (g *Generator) generateProfile(ctx context.Context, settings ModelSettings, req llm.Request, startedAt time.Time, result *Result) (*jsjson.Value, error) {
+	// A rate limit or an overloaded API usually clears within a second, and one retry fits in the latency budget only
+	// early on.
+	req.RetryBefore = startedAt.Add(retryWithin + retryDelay)
+	rawResult, err := g.prompt(ctx, settings, req)
+	if llmErr, ok := errors.AsType[*llm.Error](err); ok && llmErr.Category == llm.CategoryRefused {
+		refusal := jsjson.NewObject()
+		refusal.Set("couldNotGenerateProfile", jsjson.Value{Kind: jsjson.Bool, Bool: true})
+		result.Refused = true
+		return &refusal, nil
+	}
+	return rawResult, err
+}
+
+// usableProfile is the profile in a response, or false with result saying why there's none.  A response missing any
+// of the fields a profile needs isn't a usable profile, whatever else it holds.
+func (g *Generator) usableProfile(ctx context.Context, response jsjson.Value, profileType ProfileType, instructions string, result *Result) (string, bool) {
+	if response.Kind != jsjson.Object && response.Kind != jsjson.Array ||
+		isTruthy(field(response, "couldNotGenerateProfile")) ||
+		!isTruthy(field(response, "configurationProfile")) ||
+		!isTruthy(field(response, "profileFilename")) ||
+		!isTruthy(field(response, "settingsEnforced")) {
+		if reason := field(response, "reasonWhyAProfileCouldNotBeGenerated"); isTruthy(reason) {
+			result.Reason = jsjson.ToString(reason)
+			if reason.Kind == jsjson.String {
+				result.Reason = withoutLinks(reason.String)
+			}
+		}
+		return "", false
+	}
+
+	profile := jsjson.ToString(field(response, "configurationProfile"))
+	profile = withDoubleEscapedLineBreaksRepaired(profile, profileType)
+	// The type is promised to whoever asked for it, so content of another type is a failed generation rather than a
+	// profile: a .mobileconfig handed back as a declaration is rejected by an MDM, or worse, accepted.
+	if !doesContentMatchProfileType(profile, profileType) {
+		// The instructions themselves stay out of the log: admins put passwords and enrollment tokens in them.
+		g.logger.WarnContext(ctx, "a generated profile did not look like its profile type, so it was treated as a failed generation", "profile_type", profileType, "instructions_length", jstext.Len(instructions))
+		result.ContentDidNotMatchProfileType = true
+		return "", false
+	}
+	return profile, true
 }
 
 // prompt sends one request with a kind of request's model settings, and reads the model's answer.
