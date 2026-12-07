@@ -20,9 +20,14 @@ The second half of the AI governance dashboard answers those, and lets you write
 
 AI tools pile up fast. Dustin Davis, who leads client platform engineering at Pinterest, described his fleet at Fleet's Virtual Summit:
 
-> "All of our devices at least have Claude Desktop, Claude Code, Codex, Cursor, and probably something else I'm missing."
->
-> Dustin Davis, Pinterest
+<div purpose="attribution-quote">
+
+*All of our devices at least have Claude Desktop, Claude Code, Codex, Cursor, and probably something else I'm missing.*
+
+**Dustin Davis**
+
+Pinterest
+</div>
 
 <!-- Day 6 numbers and screenshots come from the Dec 7, 2026 snapshot of the AI governance dashboard (Workstations fleet), the same snapshot every other day uses. Agent usage needs fleetd 1.64.0 or later. Over-time charts are captured with All fleets selected, because the Dec 3 to 6 history recorded every computer as Unassigned and the Workstations view has gaps on those days. -->
 On Fleet's own work computers, coding agents ran 1,777 sessions on 51 computers in the last 7 days. Claude Code accounted for 1,748 of them, Codex for 25, and Copilot CLI for 4. An inventory tells you what's installed. Usage tells you which tools matter.
@@ -43,9 +48,14 @@ On our computers, 42% of last week's sessions ran on Claude Opus 5.5, followed b
 
 Model and token counts matter for more than curiosity. Nick Fohs, senior manager of enterprise security at Reddit, made the cost case:
 
-> "People also want to see the efficacy of the agents. If you're just burning tokens on error processes, your business is wasting money."
->
-> Nick Fohs, Reddit
+<div purpose="attribution-quote">
+
+*People also want to see the efficacy of the agents. If you're just burning tokens on error processes, your business is wasting money.*
+
+**Nick Fohs**
+
+Reddit
+</div>
 
 ## Company account or personal one
 
@@ -65,9 +75,14 @@ The AI policy section turns what you see into a decision. Pick a posture for the
 
 Only people who can edit the dashboard can change these decisions, and every change is logged with who made it and when. John Marcante, CIO in residence at Deloitte and former global CIO of Vanguard, listed the questions every company should be able to answer:
 
-> "Can we see which agents are operating? Do we know what they're allowed to do? Who's accountable for the outcome?"
->
-> John Marcante, CIO in residence, Deloitte
+<div purpose="attribution-quote">
+
+*Can we see which agents are operating? Do we know what they're allowed to do? Who's accountable for the outcome?*
+
+**John Marcante**
+
+CIO in residence, Deloitte
+</div>
 
 Jason Walton, VP of information security at Schrödinger, added the reason to decide early: "It's so much easier to never give something to somebody than take it away later."
 
