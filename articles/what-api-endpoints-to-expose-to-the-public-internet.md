@@ -59,6 +59,11 @@ If you would like to use Fleet's Windows MDM features, the following endpoints n
   - See the [section 3.4 on the MS-MDE2 specification](https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-wstep/4766a85d-0d18-4fa1-a51f-e5cb98b752ea) for more details.
 - `/api/mdm/microsoft/tos`: Presents end users with the Terms of Service agreement during out-of-the-box Windows setup. Required for automatic enrollment.
 
+If you use the [Windows zero-touch setup](https://fleetdm.com/guides/windows-zero-touch-without-entra-or-autopilot), the following endpoints also need to be exposed:
+
+- `/mdm/sso`, `/api/*/fleet/mdm/sso`, `/mdm/sso/callback`, `/api/*/fleet/mdm/sso/callback`, and `/assets/*`: Allows end users to authenticate with your IdP at the Windows sign-in screen.
+- `/api/fleet/orbit/*`: Allows fleetd to get its zero-touch setup instructions and report when setup is complete.
+
 ### iOS and iPadOS
 
 If you would like to use Fleet's iOS/iPadOS MDM features, the following endpoints need to be exposed:
