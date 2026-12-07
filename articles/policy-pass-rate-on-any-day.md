@@ -65,11 +65,11 @@ A pass rate is a snapshot. A pass rate on any day you pick is evidence. The seco
 - **Get a demo:** [Talk to us](/contact) about policies and patching across macOS, Windows, and Linux.
 
 ---
-*This is day 9 of [12 days of DEX](/articles/dex-overview-one-page-for-every-computer). Next: how to check the data behind every dashboard.*
+*This is day 9 of [12 days of DEXmas](/articles/dex-overview-one-page-for-every-computer). Next: how to check the data behind every dashboard.*
 
 <meta name="articleTitle" value="Your policy pass rate on any past day, not just today">
 <meta name="authorFullName" value="Allen Houchins">
 <meta name="authorGitHubUsername" value="allenhouchins">
 <meta name="publishedOn" value="2026-12-17">
 <meta name="category" value="articles">
-<meta name="description" value="Day 9 of 12 days of DEX: see your Fleet policy pass rate on any past day, split patch policies from the rest, and focus on critical policies.">
+<meta name="description" value="Day 9 of 12 days of DEXmas: see your Fleet policy pass rate on any past day, split patch policies from the rest, and focus on critical policies.">
