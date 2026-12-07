@@ -20,9 +20,14 @@ Fleet already knows when each computer last talked to it, and on Macs it can rea
 
 At Fleet's Virtual Summit, Dave Hannigan, formerly of Nubank, described the three questions behind every device decision:
 
-> "Security, usability, and availability: those are the three lenses you look at every decision you're making through."
->
-> Dave Hannigan, board member, Zero Hash, formerly of Nubank
+<div purpose="attribution-quote">
+
+*Security, usability, and availability: those are the three lenses you look at every decision you're making through.*
+
+**Dave Hannigan**
+
+board member, Zero Hash, formerly of Nubank
+</div>
 
 Connectivity touches all three. A computer that can't reach Fleet can't be secured, and one on a bad connection isn't usable. This dashboard covers availability and usability: who's reachable, and who's struggling.
 
