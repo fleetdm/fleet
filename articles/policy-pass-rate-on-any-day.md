@@ -64,8 +64,6 @@ A pass rate is a snapshot. A pass rate on any day you pick is evidence. The seco
 - **Build your own:** [Build DEX dashboards with Fleet and Claude](/guides/build-dex-dashboards-with-fleet-and-claude) sets up Policies and the other eight dashboards.
 - **Get a demo:** [Talk to us](/contact) about policies and patching across macOS, Windows, and Linux.
 
----
-*This is day 9 of [12 days of DEXmas](/articles/dex-overview-one-page-for-every-computer). Next: how to check the data behind every dashboard.*
 
 <meta name="articleTitle" value="Your policy pass rate on any past day, not just today">
 <meta name="authorFullName" value="Allen Houchins">
