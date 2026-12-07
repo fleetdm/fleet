@@ -99,6 +99,13 @@ export default (
       },
       withParams: { type: "query", names: ["fleet_id"] },
     },
+    {
+      name: "CryptoHealth",
+      location: {
+        regex: new RegExp(`^${URL_PREFIX}/crypto-health`),
+        pathname: PATHS.CRYPTO_HEALTH,
+      },
+    },
   ];
 
   if (isNoAccess) {

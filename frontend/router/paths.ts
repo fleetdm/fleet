@@ -46,6 +46,9 @@ export default {
   // Dashboard pages
   DASHBOARD: `${URL_PREFIX}/dashboard`,
 
+  // CryptoHealth page
+  CRYPTO_HEALTH: `${URL_PREFIX}/crypto-health`,
+
   /**
    * Admin pages
    */

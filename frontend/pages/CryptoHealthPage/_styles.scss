@@ -1,0 +1,85 @@
+.crypto-health-page {
+  &__wrapper {
+    max-width: 800px;
+    margin: 0 auto;
+  }
+
+  &__title {
+    font-size: $large;
+    font-weight: $bold;
+    margin-bottom: $pad-large;
+  }
+
+  &__content {
+    display: flex;
+    flex-direction: column;
+    gap: $pad-large;
+  }
+
+  &__grade-card {
+    text-align: center;
+  }
+
+  &__grade-section {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: $pad-small;
+  }
+
+  &__grade-letter {
+    font-size: 96px;
+    font-weight: $bold;
+    line-height: 1;
+  }
+
+  &__grade-label {
+    font-size: $medium;
+    color: $ui-fleet-black-75;
+  }
+
+  &__scan-date {
+    font-size: $x-small;
+    color: $ui-fleet-black-50;
+  }
+
+  &__stats-heading {
+    font-size: $large;
+    font-weight: $bold;
+    margin-bottom: $pad-medium;
+  }
+
+  &__stats-table {
+    width: 100%;
+    border-collapse: collapse;
+
+    tr {
+      border-bottom: 1px solid $ui-fleet-black-10;
+
+      &:last-child {
+        border-bottom: none;
+      }
+    }
+
+    td {
+      padding: $pad-small 0;
+    }
+  }
+
+  &__stat-label {
+    color: $ui-fleet-black-75;
+  }
+
+  &__stat-value {
+    text-align: right;
+    font-weight: $bold;
+  }
+
+  &__empty-card {
+    text-align: center;
+  }
+
+  &__empty-text {
+    color: $ui-fleet-black-75;
+  }
+}

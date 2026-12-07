@@ -390,4 +390,7 @@ export default {
   // custom host vitals endpoints
   CUSTOM_HOST_VITALS: `/${API_VERSION}/fleet/custom_host_vitals`,
   RELEASE_AB_HOSTS: `/${API_VERSION}/fleet/hosts/release_ab`,
+
+  // CryptoHealth endpoints
+  CRYPTO_HEALTH_RESULTS: `/${API_VERSION}/fleet/cryptohealth/results`,
 };

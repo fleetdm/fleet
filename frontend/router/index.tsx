@@ -152,6 +152,12 @@ const LazyPolicyDetailsPage = lazyPage(
 const LazyDashboardPage = lazyPage(
   () => import(/* webpackChunkName: "dashboard" */ "pages/DashboardPage")
 );
+const LazyCryptoHealthPage = lazyPage(
+  () =>
+    import(
+      /* webpackChunkName: "crypto-health" */ "pages/CryptoHealthPage"
+    )
+);
 const LazyOrgSettingsPage = lazyPage(
   () => import(/* webpackChunkName: "admin" */ "pages/admin/OrgSettingsPage")
 );
@@ -507,6 +513,7 @@ const routes = (
           <Route path="dashboard" component={LazyDashboardPage} />
           {/* The dashboard no longer filters by platform; keep old links working. */}
           <Redirect from="dashboard/:platform" to="dashboard" />
+          <Route path="crypto-health" component={LazyCryptoHealthPage} />
           <Route path="settings" component={AuthAnyAdminRoutes}>
             <IndexRedirect to="organization/info" />
             <Route component={LazySettingsWrapper}>
