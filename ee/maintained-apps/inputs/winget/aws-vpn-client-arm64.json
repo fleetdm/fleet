@@ -1,0 +1,11 @@
+{
+  "name": "AWS Client VPN (ARM64)",
+  "slug": "aws-vpn-client-arm64/windows",
+  "package_identifier": "Amazon.AWSVPNClient",
+  "unique_identifier": "AWS VPN Client",
+  "open_process_names": ["AWS VPN Client.exe"],
+  "installer_arch": "arm64",
+  "installer_type": "msi",
+  "installer_scope": "machine",
+  "default_categories": ["Productivity"]
+}

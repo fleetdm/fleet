@@ -240,6 +240,13 @@
       "description": "Advanced Renamer is a batch file renaming utility."
     },
     {
+      "name": "Affinity (ARM64)",
+      "slug": "affinity-arm64/windows",
+      "platform": "windows",
+      "unique_identifier": "Affinity",
+      "description": "Affinity (ARM64) is the native ARM64 build of Affinity, an image editing and design software."
+    },
+    {
       "name": "Affinity Designer 2",
       "slug": "affinity-designer/darwin",
       "platform": "darwin",
@@ -737,6 +744,13 @@
       "description": "Aptakube is a modern, lightweight, multi-cluster Kubernetes graphical user interface."
     },
     {
+      "name": "Arc (ARM64)",
+      "slug": "arc-arm64/windows",
+      "platform": "windows",
+      "unique_identifier": "Arc",
+      "description": "Arc (ARM64) is the native ARM64 build of Arc, a productivity-focused browser."
+    },
+    {
       "name": "Arc",
       "slug": "arc/darwin",
       "platform": "darwin",
@@ -889,6 +903,13 @@
       "platform": "windows",
       "unique_identifier": "Session Manager Plugin",
       "description": "AWS Session Manager Plugin lets the AWS CLI start and end sessions to managed instances."
+    },
+    {
+      "name": "AWS Client VPN (ARM64)",
+      "slug": "aws-vpn-client-arm64/windows",
+      "platform": "windows",
+      "unique_identifier": "AWS VPN Client",
+      "description": "AWS Client VPN (ARM64) is the native ARM64 build of AWS Client VPN, a managed client-based VPN service to securely access AWS resources."
     },
     {
       "name": "AWS Client VPN",
@@ -1183,6 +1204,13 @@
       "platform": "windows",
       "unique_identifier": "Bitwarden",
       "description": "Bitwarden is an open-source password management service."
+    },
+    {
+      "name": "Bitwig Studio (ARM64)",
+      "slug": "bitwig-studio-arm64/windows",
+      "platform": "windows",
+      "unique_identifier": "Bitwig Studio",
+      "description": "Bitwig Studio (ARM64) is the native ARM64 build of Bitwig Studio, a digital audio workstation."
     },
     {
       "name": "Bitwig Studio",
@@ -1605,6 +1633,13 @@
       "description": "Chatbox is a desktop client for working with multiple AI models."
     },
     {
+      "name": "ChatGPT Desktop (ARM64)",
+      "slug": "chatgpt-arm64/windows",
+      "platform": "windows",
+      "unique_identifier": "ChatGPT",
+      "description": "ChatGPT Desktop (ARM64) is the native ARM64 build of ChatGPT Desktop, OpenAI's official desktop app for ChatGPT and Codex on Windows, providing AI-powered conversations, coding help, and assistance."
+    },
+    {
       "name": "ChatGPT Atlas",
       "slug": "chatgpt-atlas/darwin",
       "platform": "darwin",
@@ -1904,6 +1939,13 @@
       "platform": "darwin",
       "unique_identifier": "com.eltima.cloudmounter",
       "description": "Eltima CloudMounter is a mounts cloud storages as local discs."
+    },
+    {
+      "name": "CMake (ARM64)",
+      "slug": "cmake-app-arm64/windows",
+      "platform": "windows",
+      "unique_identifier": "CMake",
+      "description": "CMake (ARM64) is the native ARM64 build of CMake, a family of tools to build, test and package software."
     },
     {
       "name": "CMake",
@@ -2221,6 +2263,13 @@
       "description": "CustomShortcuts is a tool to customise menu item keyboard shortcuts."
     },
     {
+      "name": "Cyberduck CLI (ARM64)",
+      "slug": "cyberduck-cli-arm64/windows",
+      "platform": "windows",
+      "unique_identifier": "Cyberduck CLI",
+      "description": "Cyberduck CLI (ARM64) is the native ARM64 build of Cyberduck CLI, a command-line file transfer tool for cloud storage and servers."
+    },
+    {
       "name": "Cyberduck CLI",
       "slug": "cyberduck-cli/windows",
       "platform": "windows",
@@ -2359,6 +2408,13 @@
       "platform": "darwin",
       "unique_identifier": "teleportlabs.com.Dayflow",
       "description": "Dayflow is a tool to generate a timeline of your day, automatically."
+    },
+    {
+      "name": "DB Browser for SQLite (ARM64)",
+      "slug": "db-browser-for-sqlite-arm64/windows",
+      "platform": "windows",
+      "unique_identifier": "DB Browser for SQLite",
+      "description": "DB Browser for SQLite (ARM64) is the native ARM64 build of DB Browser for SQLite, a high quality, visual, open source tool designed for people who want to create, search, and edit SQLite or SQLCipher databases."
     },
     {
       "name": "DB Browser for SQLite",
@@ -2711,6 +2767,13 @@
       "description": "Drivers for DisplayLink docks, adapters and monitors."
     },
     {
+      "name": "dnGrep (ARM64)",
+      "slug": "dngrep-arm64/windows",
+      "platform": "windows",
+      "unique_identifier": "dnGrep",
+      "description": "dnGrep (ARM64) is the native ARM64 build of dnGrep, a search tool for finding text across files with regex, XPath, and phonetic matching."
+    },
+    {
       "name": "dnGrep",
       "slug": "dngrep/windows",
       "platform": "windows",
@@ -2849,6 +2912,13 @@
       "platform": "windows",
       "unique_identifier": "dRofus",
       "description": "dRofus is a planning and data-management tool for building and construction projects."
+    },
+    {
+      "name": "Dropbox (ARM64)",
+      "slug": "dropbox-arm64/windows",
+      "platform": "windows",
+      "unique_identifier": "Dropbox",
+      "description": "Dropbox (ARM64) is the native ARM64 build of Dropbox, a client for the Dropbox cloud storage service."
     },
     {
       "name": "Dropbox",
@@ -3852,6 +3922,13 @@
       "description": "Git (ARM64) is the native ARM64 build of Git, a free and open source distributed version control system."
     },
     {
+      "name": "Git Extensions (ARM64)",
+      "slug": "git-extensions-arm64/windows",
+      "platform": "windows",
+      "unique_identifier": "Git Extensions",
+      "description": "Git Extensions (ARM64) is the native ARM64 build of Git Extensions, a graphical user interface for Git that integrates with Windows Explorer and Visual Studio."
+    },
+    {
       "name": "Git Extensions",
       "slug": "git-extensions/windows",
       "platform": "windows",
@@ -3878,6 +3955,13 @@
       "platform": "windows",
       "unique_identifier": "GitHub CLI",
       "description": "GitHub CLI is a command-line tool that brings pull requests, issues, and other GitHub features to the terminal."
+    },
+    {
+      "name": "GitHub Copilot (ARM64)",
+      "slug": "github-copilot-app-arm64/windows",
+      "platform": "windows",
+      "unique_identifier": "GitHub Copilot",
+      "description": "GitHub Copilot (ARM64) is the native ARM64 build of GitHub Copilot, a native desktop app for working with the GitHub Copilot AI coding agent."
     },
     {
       "name": "GitHub Copilot",
@@ -3969,6 +4053,13 @@
       "platform": "windows",
       "unique_identifier": "GNU Privacy Guard",
       "description": "GNU Privacy Guard is an implementation of the OpenPGP standard for encrypting and signing data and communications."
+    },
+    {
+      "name": "Go (ARM64)",
+      "slug": "go-arm64/windows",
+      "platform": "windows",
+      "unique_identifier": "Go Programming Language",
+      "description": "Go (ARM64) is the native ARM64 build of Go, an open-source programming language for building secure, scalable systems."
     },
     {
       "name": "Go",
@@ -4559,6 +4650,13 @@
       "description": "IINA is a modern, free and open-source media player for macOS."
     },
     {
+      "name": "ImageGlass (ARM64)",
+      "slug": "imageglass-arm64/windows",
+      "platform": "windows",
+      "unique_identifier": "ImageGlass",
+      "description": "ImageGlass (ARM64) is the native ARM64 build of ImageGlass, a lightweight, open-source image viewer that supports over 80 image formats."
+    },
+    {
       "name": "ImageGlass",
       "slug": "imageglass/windows",
       "platform": "windows",
@@ -4902,6 +5000,13 @@
       "description": "KeePass is a free and open source password manager."
     },
     {
+      "name": "KeePassXC (ARM64)",
+      "slug": "keepassxc-arm64/windows",
+      "platform": "windows",
+      "unique_identifier": "KeePassXC",
+      "description": "KeePassXC (ARM64) is the native ARM64 build of KeePassXC, a cross-platform password manager for securely storing passwords and other sensitive data."
+    },
+    {
       "name": "KeePassXC",
       "slug": "keepassxc/darwin",
       "platform": "darwin",
@@ -5173,6 +5278,13 @@
       "platform": "windows",
       "unique_identifier": "Level Screen Recorder (Machine - MSI)",
       "description": "Level Screen Recorder is a desktop capture tool that records agent screen activity during customer interactions."
+    },
+    {
+      "name": "LibreOffice (ARM64)",
+      "slug": "libreoffice-arm64/windows",
+      "platform": "windows",
+      "unique_identifier": "LibreOffice",
+      "description": "LibreOffice (ARM64) is the native ARM64 build of LibreOffice, a free cross-platform office suite."
     },
     {
       "name": "LibreOffice",
@@ -5763,6 +5875,13 @@
       "description": "Microsoft ODBC Driver 17 for SQL Server lets applications connect to SQL Server and Azure SQL Database through the ODBC interface."
     },
     {
+      "name": "Microsoft ODBC Driver 18 for SQL Server (ARM64)",
+      "slug": "microsoft-odbc-driver-18-arm64/windows",
+      "platform": "windows",
+      "unique_identifier": "Microsoft ODBC Driver 18 for SQL Server (ARM64)",
+      "description": "Microsoft ODBC Driver 18 for SQL Server (ARM64) is the native ARM64 build of Microsoft ODBC Driver 18 for SQL Server, which lets applications connect to SQL Server and Azure SQL Database through the ODBC interface."
+    },
+    {
       "name": "Microsoft ODBC Driver 18 for SQL Server",
       "slug": "microsoft-odbc-driver-18/windows",
       "platform": "windows",
@@ -6330,6 +6449,13 @@
       "description": "Nitro PDF Pro is a PDF editor for creating, converting, editing, signing, and securing PDF documents."
     },
     {
+      "name": "Node.js 22 (ARM64)",
+      "slug": "nodejs-22-arm64/windows",
+      "platform": "windows",
+      "unique_identifier": "Node.js",
+      "description": "Node.js 22 (ARM64) is the native ARM64 build of Node.js 22, the 22.x long-term support release line of the Node.js JavaScript runtime."
+    },
+    {
       "name": "Node.js 22",
       "slug": "nodejs-22/windows",
       "platform": "windows",
@@ -6337,11 +6463,25 @@
       "description": "Node.js 22 is the 22.x long-term support release line of the Node.js JavaScript runtime."
     },
     {
+      "name": "Node.js 24 (ARM64)",
+      "slug": "nodejs-24-arm64/windows",
+      "platform": "windows",
+      "unique_identifier": "Node.js",
+      "description": "Node.js 24 (ARM64) is the native ARM64 build of Node.js 24, the 24.x long-term support release line of the Node.js JavaScript runtime."
+    },
+    {
       "name": "Node.js 24",
       "slug": "nodejs-24/windows",
       "platform": "windows",
       "unique_identifier": "Node.js",
       "description": "Node.js 24 is the 24.x long-term support release line of the Node.js JavaScript runtime."
+    },
+    {
+      "name": "Node.js (ARM64)",
+      "slug": "nodejs-arm64/windows",
+      "platform": "windows",
+      "unique_identifier": "Node.js",
+      "description": "Node.js (ARM64) is the native ARM64 build of Node.js, a cross-platform JavaScript runtime environment for running JavaScript outside the browser."
     },
     {
       "name": "Node.js",
@@ -6876,6 +7016,13 @@
       "description": "Pacifist is an extract files and folders from package files, disk images, and archives."
     },
     {
+      "name": "Paint.NET (ARM64)",
+      "slug": "paint-dot-net-arm64/windows",
+      "platform": "windows",
+      "unique_identifier": "Paint.NET",
+      "description": "Paint.NET (ARM64) is the native ARM64 build of Paint.NET, an image and photo editor with support for layers, effects, and a range of image formats."
+    },
+    {
       "name": "Paint.NET",
       "slug": "paint-dot-net/windows",
       "platform": "windows",
@@ -7371,6 +7518,13 @@
       "platform": "windows",
       "unique_identifier": "GraphPad Prism",
       "description": "GraphPad Prism is a statistical analysis and graphing software."
+    },
+    {
+      "name": "Prisma Browser (ARM64)",
+      "slug": "prisma-browser-arm64/windows",
+      "platform": "windows",
+      "unique_identifier": "Prisma Access Browser",
+      "description": "Prisma Browser (ARM64) is the native ARM64 build of Prisma Browser, a SASE-native browser that empowers secure work."
     },
     {
       "name": "Prisma Browser",
@@ -7891,6 +8045,13 @@
       "description": "Remote Buddy is a tool to control apps and web videos from your phone."
     },
     {
+      "name": "Remote Desktop Manager (ARM64)",
+      "slug": "remote-desktop-manager-arm64/windows",
+      "platform": "windows",
+      "unique_identifier": "Remote Desktop Manager",
+      "description": "Remote Desktop Manager (ARM64) is the native ARM64 build of Remote Desktop Manager, an app that centralises all remote connections on a single platform."
+    },
+    {
       "name": "Remote Desktop Manager",
       "slug": "remote-desktop-manager/darwin",
       "platform": "darwin",
@@ -8064,6 +8225,13 @@
       "platform": "darwin",
       "unique_identifier": "app.rowel.desktop",
       "description": "Rowel is an offline-first password manager, formerly known as Swifty."
+    },
+    {
+      "name": "Royal TSX (ARM64)",
+      "slug": "royal-tsx-arm64/windows",
+      "platform": "windows",
+      "unique_identifier": "Royal TS V7",
+      "description": "Royal TSX (ARM64) is the native ARM64 build of Royal TSX, a remote management solution."
     },
     {
       "name": "Royal TSX",
@@ -8575,6 +8743,13 @@
       "platform": "windows",
       "unique_identifier": "Global VPN Client",
       "description": "SonicWall Global VPN Client is an IPsec VPN client for secure remote access to SonicWall-protected networks."
+    },
+    {
+      "name": "SonicWall NetExtender (ARM64)",
+      "slug": "sonicwall-netextender-arm64/windows",
+      "platform": "windows",
+      "unique_identifier": "SonicWall NetExtender",
+      "description": "SonicWall NetExtender (ARM64) is the native ARM64 build of SonicWall NetExtender, an SSL VPN client that provides secure remote access to SonicWall-protected networks."
     },
     {
       "name": "SonicWall NetExtender",
@@ -9151,6 +9326,13 @@
       "description": "Tailscale is mesh VPN based on WireGuard."
     },
     {
+      "name": "Tailscale (ARM64)",
+      "slug": "tailscale-arm64/windows",
+      "platform": "windows",
+      "unique_identifier": "Tailscale",
+      "description": "Tailscale (ARM64) is the native ARM64 build of Tailscale, a mesh VPN based on WireGuard."
+    },
+    {
       "name": "Tailscale",
       "slug": "tailscale/windows",
       "platform": "windows",
@@ -9464,6 +9646,13 @@
       "platform": "windows",
       "unique_identifier": "TortoiseHg",
       "description": "TortoiseHg is a graphical client and Windows Explorer extension for the Mercurial version control system."
+    },
+    {
+      "name": "TortoiseSVN (ARM64)",
+      "slug": "tortoisesvn-arm64/windows",
+      "platform": "windows",
+      "unique_identifier": "TortoiseSVN",
+      "description": "TortoiseSVN (ARM64) is the native ARM64 build of TortoiseSVN, an Apache Subversion (SVN) client for Windows, implemented as a File Explorer shell extension with overlay icons and context menu commands."
     },
     {
       "name": "TortoiseSVN",
@@ -10166,6 +10355,13 @@
       "description": "Willow Voice is an AI-powered voice dictation and writing assistant."
     },
     {
+      "name": "WinDirStat (ARM64)",
+      "slug": "windirstat-arm64/windows",
+      "platform": "windows",
+      "unique_identifier": "WinDirStat",
+      "description": "WinDirStat (ARM64) is the native ARM64 build of WinDirStat, a disk usage statistics viewer and cleanup tool for Windows."
+    },
+    {
       "name": "WinDirStat",
       "slug": "windirstat/windows",
       "platform": "windows",
@@ -10178,6 +10374,13 @@
       "platform": "darwin",
       "unique_identifier": "com.apptorium.WindowKeys",
       "description": "WindowKeys is an app for window-tiling keyboard shortcuts."
+    },
+    {
+      "name": "Windows App (ARM64)",
+      "slug": "windows-app-arm64/windows",
+      "platform": "windows",
+      "unique_identifier": "Windows App",
+      "description": "Windows App (ARM64) is the native ARM64 build of Windows App, a client for connecting to remote Windows devices, Cloud PCs, and virtual desktops."
     },
     {
       "name": "Windows App",
@@ -10234,6 +10437,13 @@
       "platform": "windows",
       "unique_identifier": "WinZip",
       "description": "WinZip is a file compression utility for creating, extracting, and encrypting ZIP and other archives."
+    },
+    {
+      "name": "WireGuard (ARM64)",
+      "slug": "wireguard-arm64/windows",
+      "platform": "windows",
+      "unique_identifier": "WireGuard",
+      "description": "WireGuard (ARM64) is the native ARM64 build of WireGuard, a fast, modern VPN that uses state-of-the-art cryptography."
     },
     {
       "name": "WireGuard",
@@ -10584,6 +10794,13 @@
       "platform": "windows",
       "unique_identifier": "Zoom Rooms",
       "description": "Zoom is a leading video communication platform for meetings, webinars, and collaboration."
+    },
+    {
+      "name": "Zoom VDI Universal Plugin (ARM64)",
+      "slug": "zoom-vdi-universal-plugin-arm64/windows",
+      "platform": "windows",
+      "unique_identifier": "Zoom VDI Universal Plugin(ARM64)",
+      "description": "Zoom VDI Universal Plugin (ARM64) is the native ARM64 build of Zoom VDI Universal Plugin, an endpoint media plug-in that offloads Zoom audio and video processing to the local device in virtual desktop environments."
     },
     {
       "name": "Zoom VDI Universal Plugin",

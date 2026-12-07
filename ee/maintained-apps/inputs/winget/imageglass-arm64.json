@@ -1,0 +1,13 @@
+{
+  "name": "ImageGlass (ARM64)",
+  "slug": "imageglass-arm64/windows",
+  "package_identifier": "DuongDieuPhap.ImageGlass",
+  "unique_identifier": "ImageGlass",
+  "open_process_names": ["ImageGlass.exe"],
+  "installer_arch": "arm64",
+  "installer_type": "msix",
+  "installer_scope": "user",
+  "install_script_path": "ee/maintained-apps/inputs/winget/scripts/imageglass_install.ps1",
+  "uninstall_script_path": "ee/maintained-apps/inputs/winget/scripts/imageglass_uninstall.ps1",
+  "default_categories": ["Productivity"]
+}
