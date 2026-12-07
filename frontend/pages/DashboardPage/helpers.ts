@@ -42,6 +42,22 @@ const ACTIVITY_ROWS = 10;
 export const snapToGridRows = (height: number): number =>
   Math.ceil((height + GRID_GAP) / GRID_ROW_HEIGHT) * GRID_ROW_HEIGHT - GRID_GAP;
 
+/**
+ * Whether the software card holds its place in the grid. `showCard` is state
+ * set a render after the fetch settles, so the results are checked directly
+ * too: dropping the card for that one render reflows the grid and replays
+ * the entrance of the cards around it.
+ */
+export const shouldShowSoftwareCard = ({
+  isFetching,
+  hasResults,
+  showCard,
+}: {
+  isFetching: boolean;
+  hasResults: boolean;
+  showCard: boolean;
+}): boolean => isFetching || hasResults || showCard;
+
 export type DashboardGridCard =
   | "exposure"
   | "software"
