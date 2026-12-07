@@ -86,8 +86,6 @@ You can't write a sensible AI policy for tools you can't see. This dashboard is 
 - **Build your own:** [Build DEX dashboards with Fleet and Claude](/guides/build-dex-dashboards-with-fleet-and-claude) sets up AI governance and the other eight dashboards.
 - **Get a demo:** [Talk to us](/contact) about governing AI tools across macOS, Windows, and Linux.
 
----
-*This is day 5 of [12 days of DEXmas](/articles/dex-overview-one-page-for-every-computer). Next: which coding agents your teams use, which models they run, and what's allowed.*
 
 <meta name="articleTitle" value="Every AI tool, MCP server, and risky setting on your computers">
 <meta name="authorFullName" value="Allen Houchins">
