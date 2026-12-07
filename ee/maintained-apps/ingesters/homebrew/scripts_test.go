@@ -252,36 +252,122 @@ func TestInstallScriptPkgWithChoicesPropagatesExitCode(t *testing.T) {
 	require.Contains(t, script, `installer -pkg "$TMPDIR/Foo-1.0.pkg" -target /`)
 }
 
-// TestInstallScriptAppCopyPropagatesAndRestores is the cp -R equivalent: a
-// failing copy must exit non-zero and restore the app it moved aside, so a
-// failed install neither reports success nor leaves the host without a working
-// app.
-func TestInstallScriptAppCopyPropagatesAndRestores(t *testing.T) {
-	cask := &brewCask{
-		Artifacts: []*brewArtifact{
-			{App: []optjson.StringOr[*brewAppTarget]{{String: "Foo.app"}}},
-		},
+// TestInstallScriptAppSwapKeepsAppInPlace runs the generated app swap against
+// a temporary applications folder. The installed app must stay at its path
+// until the new copy is complete, and every failure must exit non-zero, leave
+// the previous version in place, and remove the staged copy, so a failed
+// install neither reports success nor leaves the host without a working app.
+func TestInstallScriptAppSwapKeepsAppInPlace(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("requires bash")
+	}
+	bash, err := exec.LookPath("bash")
+	if err != nil {
+		t.Skip("bash not found")
 	}
 
 	script, err := installScriptForApp(inputApp{
 		Token:            "foo",
 		UniqueIdentifier: "com.example.Foo",
 		InstallerFormat:  "dmg",
-	}, cask)
+	}, &brewCask{Artifacts: []*brewArtifact{{App: []optjson.StringOr[*brewAppTarget]{{String: "Suite/Foo Bar.app"}}}}})
 	require.NoError(t, err)
-	// A failed move-aside must not fall through to a copy that merges stale files into the old app.
-	require.Contains(t, script, `mv "$APPDIR/Foo.app" "$TMPDIR/Foo.app.bkp" || exit $?`)
-	// On copy failure the partial copy is removed (even on a fresh install with
-	// no backup), the previous version is restored, and the script exits non-zero.
-	require.Contains(t, script, `if ! cp -R "$TMPDIR/Foo.app" "$APPDIR"; then
-	# remove the partial copy so a failed install isn't inventoried as the new
-	# version, then restore the previous version if there was one
-	rm -rf "$APPDIR/Foo.app"
-	if [ -d "$TMPDIR/Foo.app.bkp" ]; then
-		mv "$TMPDIR/Foo.app.bkp" "$APPDIR/Foo.app"
-	fi
-	exit 1
-fi`)
+	i := strings.Index(script, "# copy to the applications folder")
+	require.Positive(t, i)
+	block := script[i:]
+	// The copy must finish before the installed app is moved aside.
+	require.Less(t, strings.Index(block, "cp -R"), strings.Index(block, `mv "$APPDIR/Foo Bar.app"`))
+
+	// fail names the command (cp, aside or swap) that fails. cp records whether
+	// the installed app was still in place when the copy ran, and a failing cp
+	// leaves a partial copy behind, as an interrupted copy would.
+	run := func(t *testing.T, installed, leftover bool, fail string) (appDir, tmpDir, out string, err error) {
+		dir := t.TempDir()
+		appDir = filepath.Join(dir, "Applications")
+		tmpDir = filepath.Join(dir, "installer")
+		require.NoError(t, os.MkdirAll(filepath.Join(appDir), 0o755))
+		require.NoError(t, os.MkdirAll(filepath.Join(tmpDir, "Suite", "Foo Bar.app"), 0o755))
+		require.NoError(t, os.WriteFile(filepath.Join(tmpDir, "Suite", "Foo Bar.app", "version"), []byte("new"), 0o644))
+		if installed {
+			require.NoError(t, os.MkdirAll(filepath.Join(appDir, "Foo Bar.app"), 0o755))
+			require.NoError(t, os.WriteFile(filepath.Join(appDir, "Foo Bar.app", "version"), []byte("old"), 0o644))
+		}
+		if leftover {
+			require.NoError(t, os.MkdirAll(filepath.Join(appDir, ".Foo Bar.app.fleet-new", "stale"), 0o755))
+		}
+		stubs := `quit_and_track_application() { :; }
+relaunch_application() { echo "relaunched $2"; }
+cp() {
+  [[ -d "$APPDIR/Foo Bar.app" ]] && echo "copied while installed"
+  if [[ "$FAIL" == cp ]]; then
+    mkdir -p "${@: -1}" && touch "${@: -1}/partial"
+    return 1
+  fi
+  command cp "$@"
+}
+mv() {
+  if [[ "$FAIL" == aside && "$1" == "$APPDIR/Foo Bar.app" ]] || [[ "$FAIL" == swap && "$1" == *.fleet-new ]]; then
+    echo "mv: rename $1 to $2: Operation not permitted" >&2
+    return 1
+  fi
+  command mv "$@"
+}
+`
+		cmd := exec.Command(bash, "-c", stubs+block)
+		cmd.Env = append(os.Environ(), "APPDIR="+appDir+"/", "TMPDIR="+tmpDir, "FAIL="+fail)
+		b, err := cmd.CombinedOutput()
+		return appDir, tmpDir, string(b), err
+	}
+	version := func(t *testing.T, appDir string) string {
+		b, err := os.ReadFile(filepath.Join(appDir, "Foo Bar.app", "version"))
+		if os.IsNotExist(err) {
+			return ""
+		}
+		require.NoError(t, err)
+		return string(b)
+	}
+	entries := func(t *testing.T, appDir string) []string {
+		des, err := os.ReadDir(appDir)
+		require.NoError(t, err)
+		var names []string
+		for _, de := range des {
+			names = append(names, de.Name())
+		}
+		return names
+	}
+
+	for _, installed := range []bool{true, false} {
+		t.Run("installed="+strconv.FormatBool(installed), func(t *testing.T) {
+			appDir, tmpDir, out, err := run(t, installed, true, "")
+			require.NoError(t, err, out)
+			require.Equal(t, "new", version(t, appDir))
+			require.Equal(t, []string{"Foo Bar.app"}, entries(t, appDir), "the staged copy, stale leftovers included, is gone")
+			require.Contains(t, out, "relaunched "+appDir+"//Foo Bar.app")
+			if installed {
+				require.Contains(t, out, "copied while installed")
+				b, err := os.ReadFile(filepath.Join(tmpDir, "Foo Bar.app.bkp", "version"))
+				require.NoError(t, err)
+				require.Equal(t, "old", string(b))
+			}
+
+			for _, fail := range []string{"cp", "aside", "swap"} {
+				if fail == "aside" && !installed {
+					continue
+				}
+				appDir, _, out, err := run(t, installed, false, fail)
+				var exitErr *exec.ExitError
+				require.ErrorAs(t, err, &exitErr, fail+": "+out)
+				require.Equal(t, 1, exitErr.ExitCode(), fail+": "+out)
+				require.NotContains(t, out, "relaunched", fail)
+				if installed {
+					require.Equal(t, "old", version(t, appDir), fail)
+					require.Equal(t, []string{"Foo Bar.app"}, entries(t, appDir), fail)
+				} else {
+					require.Empty(t, entries(t, appDir), fail)
+				}
+			}
+		})
+	}
 }
 
 // TestInstallScriptZipExtractStopsOnFailure runs a generated zip install script
@@ -1512,7 +1598,7 @@ func TestInstallScriptRelaunchRetriesAndLogs(t *testing.T) {
 		// bundle to open, so it must fall back to the bundle ID rather than
 		// opening whichever app the last artifact copied.
 		"apps in two artifacts": {"zip", []*brewArtifact{app("Foo.app"), app("Foo Helper.app")}, []string{"-b", "com.example.Foo"}},
-		// 'cp -R "$TMPDIR/Suite/Foo.app" "$APPDIR"' lands on /Applications/Foo.app.
+		// A nested artifact path installs under the bundle's basename.
 		"nested app path": {"zip", []*brewArtifact{app("Suite/Foo.app")}, []string{"/Applications//Foo.app"}},
 		"pkg":             {"pkg", []*brewArtifact{{Pkg: []optjson.StringOr[*brewPkgChoices]{{String: "Foo-1.0.pkg"}}}}, []string{"-b", "com.example.Foo"}},
 	} {
@@ -1667,24 +1753,42 @@ func TestHeredocInert(t *testing.T) {
 // double-quoted mv/cp/rm sinks must appear as literal text, not command
 // substitution.
 func TestInstallScriptNeutralizesCommandSubstitutionInAppPath(t *testing.T) {
-	cask := &brewCask{
-		Artifacts: []*brewArtifact{
-			{App: []optjson.StringOr[*brewAppTarget]{{String: `Foo$(touch /tmp/pwned).app`}}},
-		},
-	}
+	// The second payload has no slash, so it reaches the "$APPDIR" side whole
+	// rather than as the basename of a nested path.
+	for _, payload := range []string{`Foo$(touch /tmp/pwned).app`, `Foo$(id).app`} {
+		script, err := installScriptForApp(inputApp{
+			Token:            "foo",
+			UniqueIdentifier: "com.example.Foo",
+			InstallerFormat:  "dmg",
+		}, &brewCask{Artifacts: []*brewArtifact{{App: []optjson.StringOr[*brewAppTarget]{{String: payload}}}}})
+		require.NoError(t, err)
+		i := strings.Index(script, "# copy to the applications folder")
+		require.Positive(t, i)
+		block := script[i:]
+		// The payload survives verbatim but backslash-escaped, so the shell treats
+		// it as a filename rather than running it.
+		escaped := strings.ReplaceAll(payload, "$", `\$`)
+		require.Contains(t, block, `cp -R "$TMPDIR/`+escaped+`"`)
+		require.Contains(t, block, `"$APPDIR/.`+escaped[strings.LastIndex(escaped, "/")+1:]+`.fleet-new"`)
+		// The unescaped (executable) form must not appear anywhere.
+		require.Equal(t, strings.Count(block, "$("), strings.Count(block, `\$(`), block)
 
-	script, err := installScriptForApp(inputApp{
-		Token:            "foo",
-		UniqueIdentifier: "com.example.Foo",
-		InstallerFormat:  "dmg",
-	}, cask)
-	require.NoError(t, err)
-	// The payload survives verbatim but backslash-escaped, so the shell treats it
-	// as a filename rather than running `touch`.
-	require.Contains(t, script, `mv "$APPDIR/Foo\$(touch /tmp/pwned).app" "$TMPDIR/Foo\$(touch /tmp/pwned).app.bkp" || exit $?`)
-	require.Contains(t, script, `rm -rf "$APPDIR/Foo\$(touch /tmp/pwned).app"`)
-	// The unescaped (executable) form must not appear anywhere.
-	require.NotContains(t, script, `"$APPDIR/Foo$(touch /tmp/pwned).app"`)
+		if runtime.GOOS == "windows" {
+			continue
+		}
+		bash, err := exec.LookPath("bash")
+		if err != nil {
+			continue
+		}
+		stubs := `quit_and_track_application() { :; }
+relaunch_application() { :; }
+touch() { echo "ran touch"; }
+id() { echo "ran id"; }
+` + rootCommandStubs
+		out, err := exec.Command(bash, "-c", stubs+block).CombinedOutput()
+		require.NoError(t, err, string(out))
+		require.NotContains(t, string(out), "ran ")
+	}
 }
 
 // TestInstallScriptNeutralizesCommandSubstitutionInPkg is the pkg-filename
