@@ -15,7 +15,7 @@
 
 Ask an IT team how its computers are doing and you'll usually get a pause, then a stack of exports. Hardware age lives in one place, patch status in another, and nobody can say which apps people actually open.
 
-Fleet can already collect these answers. This series puts them where people can see them.
+Fleet can already collect these answers from all of your devices. This series puts them where people can see them.
 
 ## What it's like to work here starts with the computer
 
