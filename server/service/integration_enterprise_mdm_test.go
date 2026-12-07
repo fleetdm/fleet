@@ -934,6 +934,118 @@ func (s *integrationEnterpriseTestSuite) TestLinuxDiskEncryption() {
 	require.Equal(t, "the mome raths outgrabe", keyResponse.EncryptionKey.DecryptedValue)
 }
 
+func (s *integrationEnterpriseTestSuite) TestLinuxDiskEncryptionVerifyDuringEscrow() {
+	t := s.T()
+	ctx := t.Context()
+
+	s.Do("POST", "/api/latest/fleet/disk_encryption", updateDiskEncryptionRequest{EnableDiskEncryption: new(true)}, http.StatusNoContent)
+	t.Cleanup(func() {
+		s.Do("POST", "/api/latest/fleet/disk_encryption", updateDiskEncryptionRequest{EnableDiskEncryption: new(false)}, http.StatusNoContent)
+	})
+
+	newLinuxHost := func(suffix string) *fleet.Host {
+		h, err := s.ds.NewHost(ctx, &fleet.Host{
+			// due for its hourly detail batch
+			DetailUpdatedAt: time.Now().Add(-2 * time.Hour),
+			LabelUpdatedAt:  time.Now(),
+			PolicyUpdatedAt: time.Now(),
+			SeenTime:        time.Now(),
+			NodeKey:         new(t.Name() + suffix),
+			OsqueryHostID:   new(t.Name() + suffix),
+			UUID:            t.Name() + suffix,
+			Hostname:        t.Name() + suffix + ".local",
+			Platform:        "ubuntu",
+			OSVersion:       "Ubuntu 22.04",
+		})
+		require.NoError(t, err)
+		orbitKey := setOrbitEnrollment(t, h, s.ds)
+		h.OrbitNodeKey = &orbitKey
+		require.NoError(t, s.ds.SetOrUpdateHostDisksEncryption(ctx, h.ID, true, nil))
+		require.NoError(t, s.ds.SetOrUpdateHostOrbitInfo(ctx, h.ID, fleet.MinOrbitLUKSVersion, sql.NullString{}, sql.NullBool{}))
+		return h
+	}
+	requireKey := func(h *fleet.Host, passphrase string) {
+		var keyResp getHostEncryptionKeyResponse
+		s.DoJSON("GET", fmt.Sprintf("/api/latest/fleet/hosts/%d/encryption_key", h.ID), nil, http.StatusOK, &keyResp)
+		require.Equal(t, passphrase, keyResp.EncryptionKey.DecryptedValue)
+	}
+
+	// The user's passphrase sits in slot 0; fleetd adds its own key in slot 1.
+	const userSlotSalt = "Xz5fLqv2Hk3t0b9JmR1yWc8dPa4sUe7nGo6iTh2lKfQ="
+	const fleetSlotSalt = "c0Vr3mZp8yQx1nB6wL4aTj9uHs2kDf7gEi5oMt0lNqA="
+	const passphrase = "whale makes pail rise" // #nosec G101 - test data
+
+	// another host's escrowed key must survive everything below
+	other := newLinuxHost("other")
+	s.Do("POST", "/api/fleet/orbit/luks_data", fleet.OrbitPostLUKSRequest{ // #nosec G101 - test data
+		OrbitNodeKey: *other.OrbitNodeKey,
+		Passphrase:   "the mome raths outgrabe",
+		Salt:         fleetSlotSalt,
+		KeySlot:      new(uint(1)),
+	}, http.StatusNoContent)
+	requireKey(other, "the mome raths outgrabe")
+
+	host := newLinuxHost("host")
+	deviceToken := "luks-verify-during-escrow" // #nosec G101 - test data
+	createDeviceTokenForHost(t, s.ds, host.ID, deviceToken)
+	res := s.DoRawNoAuth("POST", fmt.Sprintf("/api/latest/fleet/device/%s/mdm/linux/trigger_escrow", deviceToken), nil, http.StatusNoContent)
+	res.Body.Close()
+
+	s.lq.On("QueriesForHost", host.ID).Return(map[string]string{}, nil)
+	// runBatch models one osquery check-in: read the batch, let escrowDuringBatch run while osquery
+	// executes it, then write back a result for every detail query, with luks_verify reporting slots.
+	runBatch := func(escrowDuringBatch func(), slots []map[string]string) {
+		var dqResp getDistributedQueriesResponse
+		s.DoJSON("POST", "/api/osquery/distributed/read", getDistributedQueriesRequest{NodeKey: *host.NodeKey}, http.StatusOK, &dqResp)
+		require.Contains(t, dqResp.Queries, "fleet_detail_query_luks_verify")
+
+		escrowDuringBatch()
+
+		rows, err := json.Marshal(slots)
+		require.NoError(t, err)
+		results := make(map[string]json.RawMessage)
+		for name := range dqResp.Queries {
+			if strings.HasPrefix(name, hostDetailQueryPrefix) {
+				results[name] = json.RawMessage(`[]`)
+			}
+		}
+		results["fleet_detail_query_luks_verify"] = rows
+		s.Do("POST", "/api/osquery/distributed/write", submitDistributedQueryResultsRequestShim{
+			NodeKey:  *host.NodeKey,
+			Results:  results,
+			Statuses: map[string]any{},
+			Messages: map[string]string{},
+			Stats:    map[string]*fleet.Stats{},
+		}, http.StatusOK)
+	}
+	preEscrowSlots := []map[string]string{{"salt": userSlotSalt, "key_slot": "0"}}
+
+	// The batch was requested before fleetd escrowed its key, so its slots predate the new one.
+	runBatch(func() {
+		s.Do("POST", "/api/fleet/orbit/luks_data", fleet.OrbitPostLUKSRequest{
+			OrbitNodeKey: *host.OrbitNodeKey,
+			Passphrase:   passphrase,
+			Salt:         fleetSlotSalt,
+			KeySlot:      new(uint(1)),
+		}, http.StatusNoContent)
+		// osquery takes a while to run the batch, and hosts.detail_updated_at keeps whole seconds,
+		// so place the escrow a couple of seconds before the results arrive instead of sleeping.
+		mysqltest.ExecAdhocSQL(t, s.ds, func(q sqlx.ExtContext) error {
+			_, err := q.ExecContext(ctx, `UPDATE host_disk_encryption_keys SET updated_at = DATE_SUB(updated_at, INTERVAL 2 SECOND) WHERE host_id = ?`, host.ID)
+			return err
+		})
+	}, preEscrowSlots)
+	requireKey(host, passphrase)
+	requireKey(other, "the mome raths outgrabe")
+
+	// The previous batch was ingested after the key was stored, so a batch that still lacks its slot means the key
+	// is gone from the disk.
+	s.Do("POST", fmt.Sprintf("/api/latest/fleet/hosts/%d/refetch", host.ID), nil, http.StatusOK)
+	runBatch(func() {}, preEscrowSlots)
+	s.Do("GET", fmt.Sprintf("/api/latest/fleet/hosts/%d/encryption_key", host.ID), nil, http.StatusNotFound)
+	requireKey(other, "the mome raths outgrabe")
+}
+
 func (s *integrationEnterpriseTestSuite) TestMDMWindowsUpdates() {
 	t := s.T()
 
