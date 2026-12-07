@@ -23,6 +23,7 @@ Each entry under `queries` in a pack becomes one report. Use this mapping to che
 | `snapshot: true` | `logging: snapshot` |
 | `removed: false` | `logging: differential_ignore_removals` |
 | Neither `snapshot` nor `removed` set | `logging: differential` |
+| `value` | No equivalent. To keep it, add it to `description`. |
 
 Pack results always go to your osquery log destination, so set `automations_enabled: true` on each report to keep that behavior.
 
@@ -30,15 +31,15 @@ Pack results always go to your osquery log destination, so set `automations_enab
 
 ## Convert the pack with AI
 
-1. Open your AI assistant and paste in the prompt below, followed by the contents of your pack file.
-2. Copy the YAML it returns into a new file in your GitOps repository, like `lib/incident-response.reports.yml`.
+1. Open your AI assistant and paste in the prompt below. Replace `<file name>` with your pack's file name, like `incident-response.conf`, then paste the contents of the pack file after it.
+2. Copy the YAML it returns into a new file in your GitOps repository. If you created your repository with `fleetctl new`, reports live in `platforms/<platform>/reports/`, so for reports that run on every platform, use a file like `platforms/all/reports/incident-response.yml`.
 
 ```
 Convert this osquery pack into a YAML list of Fleet reports, using the format at
 https://fleetdm.com/docs/configuration/yaml-files#reports.
 
 For each entry under "queries":
-- name: the pack name, a dash, then the query key (for example, "incident-response - launchd")
+- name: the pack's file name without its extension, a dash, then the query key (for example, "incident-response - launchd")
 - query, description, interval: copy as-is
 - platform: use the query's platform, or the pack's if the query has none. Map "posix" to "darwin,linux" and leave platform out for "all".
 - min_osquery_version: copy from "version", if present
@@ -47,7 +48,7 @@ For each entry under "queries":
 
 List any discovery queries, shard settings, or other fields you couldn't convert after the YAML.
 
-Here is the pack:
+Here is the pack, from the file <file name>:
 ```
 
 For example, this pack entry:
@@ -82,18 +83,27 @@ Becomes this report:
 
 ## Apply the reports
 
-Reference the new file from `default.yml` (for all hosts) or from a fleet's file in `fleets/`:
+Reference the new file from `default.yml` to run the reports on all hosts:
 
 ```yaml
 reports:
-  - path: ../lib/incident-response.reports.yml
+  - path: ./platforms/all/reports/incident-response.yml
 ```
 
-Then preview the change before you apply it:
+Or reference it from a fleet's file in `fleets/`. Paths are relative to the file that references them, so start with `../`:
+
+```yaml
+reports:
+  - path: ../platforms/all/reports/incident-response.yml
+```
+
+Then preview the change before you apply it. The simplest way is to open a pull request in your GitOps repository, so your GitOps workflow runs a dry run. To run it yourself, pass `default.yml` and every file in `fleets/`:
 
 ```bash
-fleetctl gitops -f default.yml --dry-run
+fleetctl gitops -f default.yml -f fleets/workstations.yml -f fleets/personal-mobile-devices.yml --dry-run
 ```
+
+> **Warning:** Include every file in `fleets/`. For example, if your repository has `fleets/unassigned.yml` and you leave it out, Fleet resets the Unassigned fleet's settings.
 
 If the dry run succeeds, merge your change so your GitOps workflow applies it, or run the same command without `--dry-run`.
 
