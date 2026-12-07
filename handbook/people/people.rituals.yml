@@ -10,8 +10,8 @@
 - task: "Schedule weekly update"
   startedOn: "2026-01-23"
   frequency: "Weekly"
-  description: "Every Friday at 6PM, the Apprentice will post a short update in #general."
-  moreInfoUrl: "https://fleetdm.com/handbook/people#schedule-the-weekly-update"
+  description: "Every Friday at 6pm CT, the Apprentice will post a short update in #general."
+  moreInfoUrl: "https://fleetdm.com/handbook/people#send-the-weekly-update"
   dri: "SFriendLee"
   autoIssue:
     labels: [":help-people"]
