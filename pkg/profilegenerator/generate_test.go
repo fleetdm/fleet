@@ -199,6 +199,7 @@ func TestGenerateWindowsKeepsLinksOutOfDeclineReasons(t *testing.T) {
 		result := generateWindows(t, &fakeClient{generations: []any{map[string]any{"couldNotGenerateProfile": true, "reasonWhyAProfileCouldNotBeGenerated": reason}}}, "Configure Edge")
 		assert.Nil(t, result.Profile)
 		assert.Equal(t, want, result.Reason)
+		assert.False(t, result.Refused)
 	}
 }
 
@@ -375,6 +376,7 @@ func TestGenerateWindowsRetries(t *testing.T) {
 	result := generateWindows(t, client, "Turn off the camera")
 	assert.Nil(t, result.Profile)
 	assert.Empty(t, result.Reason)
+	assert.True(t, result.Refused)
 	assert.Len(t, client.generateReqs, 1)
 }
 

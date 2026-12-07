@@ -66,6 +66,9 @@ type Result struct {
 	Profile *GeneratedProfile
 	// Reason is why no profile was generated, when the model said.
 	Reason string
+	// Refused is the model declining to answer at all.  fleetdm.com returns it to Fleet the same way as any other
+	// profile that couldn't be generated.
+	Refused bool
 	// ContentDidNotMatchProfileType is a generation that went wrong rather than a decline: the model's profile wasn't
 	// the profile type asked for.
 	ContentDidNotMatchProfileType bool
@@ -141,6 +144,7 @@ func (g *Generator) generateWindows(ctx context.Context, instructions string) (*
 		refusal := jsjson.NewObject()
 		refusal.Set("couldNotGenerateProfile", jsjson.Value{Kind: jsjson.Bool, Bool: true})
 		rawResult, err = &refusal, nil
+		result.Refused = true
 	}
 	if err != nil {
 		return nil, ctxerr.Wrap(ctx, err, "generating a Windows profile")
