@@ -1090,6 +1090,10 @@ func (svc *Service) RequirePasswordReset(ctx context.Context, uid uint, require 
 	if user.SSOEnabled {
 		return nil, ctxerr.New(ctx, "password reset for single sign on user not allowed")
 	}
+	if user.APIOnly {
+		// There's no password to reset: the flag would only lock the user out until an admin clears it.
+		return nil, ctxerr.Wrap(ctx, fleet.NewInvalidArgumentError("id", "API-only users don't have a password to reset"))
+	}
 	if err := svc.ds.SetUserAdminForcedPasswordReset(ctx, user.ID, require); err != nil {
 		return nil, ctxerr.Wrap(ctx, err, "setting admin forced password reset")
 	}

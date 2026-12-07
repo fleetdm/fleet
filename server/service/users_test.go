@@ -857,14 +857,13 @@ func testUsersChangePassword(t *testing.T, ds *mysql.Datastore) {
 	}
 }
 
-// The user RequirePasswordReset loads may be stale (read from a replica). Saving it back would restore an old role or an empty
-// API endpoint allowlist, which means unrestricted access.
+// The user RequirePasswordReset loads may be stale (read from a replica), and saving it back could restore an old role.
 func TestRequirePasswordResetDoesNotSaveLoadedUser(t *testing.T) {
 	ds := new(mock.Store)
 	svc, ctx := newTestService(t, ds, nil, nil)
 
 	ds.UserByIDFunc = func(ctx context.Context, id uint) (*fleet.User, error) {
-		return &fleet.User{ID: id, APIOnly: true, GlobalRole: new(fleet.RoleAdmin)}, nil
+		return &fleet.User{ID: id, GlobalRole: new(fleet.RoleAdmin)}, nil
 	}
 	ds.SaveUserFunc = func(ctx context.Context, user *fleet.User) error {
 		t.Error("SaveUser must not be called")
@@ -888,6 +887,19 @@ func TestRequirePasswordResetDoesNotSaveLoadedUser(t *testing.T) {
 		assert.Equal(t, required, gotRequired)
 	}
 	assert.False(t, ds.SaveUserFuncInvoked)
+}
+
+func TestRequirePasswordResetRejectsAPIOnlyUser(t *testing.T) {
+	ds := new(mock.Store)
+	svc, ctx := newTestService(t, ds, nil, nil)
+	ds.UserByIDFunc = func(ctx context.Context, id uint) (*fleet.User, error) {
+		return &fleet.User{ID: id, APIOnly: true, GlobalRole: new(fleet.RoleAdmin)}, nil
+	}
+
+	_, err := svc.RequirePasswordReset(test.UserContext(ctx, test.UserAdmin), 42, true)
+	var invalid *fleet.InvalidArgumentError
+	require.ErrorAs(t, err, &invalid)
+	assert.False(t, ds.SetUserAdminForcedPasswordResetFuncInvoked)
 }
 
 func testUsersRequirePasswordReset(t *testing.T, ds *mysql.Datastore) {

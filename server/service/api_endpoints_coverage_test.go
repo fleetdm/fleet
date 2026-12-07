@@ -70,6 +70,7 @@ var catalogExclusions = []catalogExclusion{
 	{method: http.MethodPatch, path: "/api/v1/fleet/users/api_only/:id", reason: "blocklisted"},
 	{method: http.MethodPost, path: "/api/v1/fleet/invites", reason: "blocklisted"},
 	{method: http.MethodPatch, path: "/api/v1/fleet/invites/:id", reason: "blocklisted"},
+	{method: http.MethodGet, path: "/api/v1/fleet/hosts/:id/device_url", reason: "blocklisted"},
 
 	{method: http.MethodGet, path: "/api/v1/fleet/scripts/batch/:batch_execution_id/host-results", reason: "deprecated alias of /scripts/batch/:batch_execution_id/host_results"},
 

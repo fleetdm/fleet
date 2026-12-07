@@ -1101,11 +1101,8 @@ func (s *integrationEnterpriseTestSuite) TestAPIOnlyUserEndpointMiddleware() {
 	})
 }
 
-// require_password_reset is grantable because it can't change the target's allowlist or role. A restricted user may call it on
-// itself, so check both a peer and itself.
-func (s *integrationEnterpriseTestSuite) TestAPIOnlyUserRequirePasswordResetKeepsAllowlist() {
+func (s *integrationEnterpriseTestSuite) TestAPIOnlyUserRequirePasswordReset() {
 	t := s.T()
-	ctx := t.Context()
 	defer func() { s.token = s.getTestAdminToken() }()
 
 	grant := []map[string]any{
@@ -1123,22 +1120,23 @@ func (s *integrationEnterpriseTestSuite) TestAPIOnlyUserRequirePasswordResetKeep
 		require.NotEmpty(t, resp.Token)
 		return resp.User.ID, resp.Token
 	}
-	requireAllowlistKept := func(userID uint) {
-		user, err := s.ds.UserByID(ctx, userID)
-		require.NoError(t, err)
-		assert.Len(t, user.APIEndpoints, len(grant))
-		assert.Equal(t, fleet.RoleAdmin, *user.GlobalRole)
-	}
 
+	passwordUser, err := s.ds.NewUser(t.Context(), &fleet.User{
+		Name:       "require-reset-target",
+		Email:      "require-reset-target@example.com",
+		Password:   []byte(test.GoodPassword),
+		GlobalRole: new(fleet.RoleObserver),
+	})
+	require.NoError(t, err)
 	callerID, callerToken := createAPIOnlyUser("api-only-require-reset-caller")
 	peerID, _ := createAPIOnlyUser("api-only-require-reset-peer")
 
 	s.token = callerToken
-	s.Do("POST", fmt.Sprintf("/api/latest/fleet/users/%d/require_password_reset", peerID), map[string]any{"require": true}, http.StatusOK)
-	requireAllowlistKept(peerID)
-
-	s.Do("POST", fmt.Sprintf("/api/latest/fleet/users/%d/require_password_reset", callerID), map[string]any{"require": false}, http.StatusOK)
-	requireAllowlistKept(callerID)
+	s.Do("POST", fmt.Sprintf("/api/latest/fleet/users/%d/require_password_reset", passwordUser.ID), map[string]any{"require": true}, http.StatusOK)
+	for _, apiOnlyID := range []uint{peerID, callerID} {
+		s.Do("POST", fmt.Sprintf("/api/latest/fleet/users/%d/require_password_reset", apiOnlyID), map[string]any{"require": true},
+			http.StatusUnprocessableEntity)
+	}
 
 	res := s.Do("GET", "/api/latest/fleet/config", nil, http.StatusForbidden)
 	body, err := io.ReadAll(res.Body)
