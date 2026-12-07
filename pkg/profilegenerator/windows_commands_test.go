@@ -224,3 +224,10 @@ func TestWindowsProfileExplainsInvalidWiFiNetworks(t *testing.T) {
 	assert.Equal(t, []EnforcedSetting{{Name: "WiFi/Profile/1.5", Value: "WPA2Personal"}}, built.SettingsEnforced)
 	assert.NotContains(t, built.Profile, "sharedKey")
 }
+
+// fleetdm.com's framework turns a number JSON can't hold into 0 before the builder sees it.
+func TestWindowsProfileTakesNumbersJSONCantHoldAsZero(t *testing.T) {
+	built := buildCommands(t, `[{"verb": "Replace", "locURI": "./Device/Vendor/MSFT/Policy/Config/Camera/AllowCamera", "data": 1e400}]`, false)
+	assert.Empty(t, built.UnusableCommands)
+	assert.Contains(t, built.Profile, "<Data>0</Data>")
+}

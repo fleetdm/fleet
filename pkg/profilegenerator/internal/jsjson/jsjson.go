@@ -499,3 +499,27 @@ func ToString(v Value) string {
 	}
 	return "[object Object]"
 }
+
+// JSONCompatible is v with every number JSON can't hold, Infinity or NaN, as 0, which is what fleetdm.com's framework
+// does to a JSON value it passes to a helper.
+func JSONCompatible(v Value) Value {
+	switch v.Kind {
+	case Number:
+		if math.IsInf(v.Number, 0) || math.IsNaN(v.Number) {
+			v.Number = 0
+		}
+	case Array:
+		items := make([]Value, len(v.Items))
+		for i, item := range v.Items {
+			items[i] = JSONCompatible(item)
+		}
+		v.Items = items
+	case Object:
+		compatible := NewObject()
+		for _, key := range v.Keys {
+			compatible.Set(key, JSONCompatible(v.Fields[key]))
+		}
+		return compatible
+	}
+	return v
+}

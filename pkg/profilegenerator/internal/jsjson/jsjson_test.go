@@ -183,3 +183,11 @@ func TestToString(t *testing.T) {
 		assert.Equal(t, want, ToString(v), in)
 	}
 }
+
+// The expected value is what fleetdm.com's framework (rttc) makes of the same JSON.
+func TestJSONCompatible(t *testing.T) {
+	v, err := Parse([]byte(`[{"a":1e400,"b":-1e400,"c":[1e400,1.5],"d":{"e":-1e400},"f":"x"}]`))
+	require.NoError(t, err)
+	assert.Equal(t, `[{"a":0,"b":0,"c":[0,1.5],"d":{"e":0},"f":"x"}]`, Stringify(JSONCompatible(v), ""))
+	assert.True(t, math.IsInf(v.Items[0].Fields["a"].Number, 1), "the original is unchanged")
+}

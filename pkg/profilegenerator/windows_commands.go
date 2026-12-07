@@ -69,6 +69,7 @@ func buildWindowsProfileFromCommands(reference *windowsReference, commands []jsj
 	var items []windowsCommandItem
 	isAtomic := atomic
 	for _, command := range commands {
+		command = jsjson.JSONCompatible(command)
 		verbValue, hasVerb := command.Get("verb")
 		wifi, hasWifi := command.Get("wifi")
 		var verb string
