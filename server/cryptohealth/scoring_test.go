@@ -164,6 +164,87 @@ func TestComputeGrade(t *testing.T) {
 	}
 }
 
+func TestAnalyzeCertificates_WeakDSAKey(t *testing.T) {
+	future := time.Now().Add(365 * 24 * time.Hour).Format(time.RFC3339)
+	rows := []fleet.HostQueryResultRow{
+		{HostID: 1, Hostname: "h1", Columns: map[string]string{
+			"not_valid_after": future, "signing_algorithm": "sha256", "key_algorithm": "dsaEncryption", "key_strength": "1024", "self_signed": "0",
+		}},
+		// DSA with strong key should NOT be flagged
+		{HostID: 2, Hostname: "h2", Columns: map[string]string{
+			"not_valid_after": future, "signing_algorithm": "sha256", "key_algorithm": "dsaEncryption", "key_strength": "2048", "self_signed": "0",
+		}},
+	}
+	sr := AnalyzeCertificates(rows)
+	assert.Equal(t, 1, sr.WeakKey)
+}
+
+func TestAnalyzeCertificates_EmptyKeyStrength(t *testing.T) {
+	future := time.Now().Add(365 * 24 * time.Hour).Format(time.RFC3339)
+	rows := []fleet.HostQueryResultRow{
+		{HostID: 1, Hostname: "h1", Columns: map[string]string{
+			"not_valid_after": future, "signing_algorithm": "sha256", "key_algorithm": "rsaEncryption", "key_strength": "", "self_signed": "0",
+		}},
+	}
+	sr := AnalyzeCertificates(rows)
+	assert.Equal(t, 0, sr.WeakKey)
+}
+
+func TestAnalyzeCertificates_NonNumericKeyStrength(t *testing.T) {
+	future := time.Now().Add(365 * 24 * time.Hour).Format(time.RFC3339)
+	rows := []fleet.HostQueryResultRow{
+		{HostID: 1, Hostname: "h1", Columns: map[string]string{
+			"not_valid_after": future, "signing_algorithm": "sha256", "key_algorithm": "rsaEncryption", "key_strength": "unknown", "self_signed": "0",
+		}},
+	}
+	sr := AnalyzeCertificates(rows)
+	assert.Equal(t, 0, sr.WeakKey)
+}
+
+func TestAnalyzeCertificates_EmptySigningAlgorithm(t *testing.T) {
+	future := time.Now().Add(365 * 24 * time.Hour).Format(time.RFC3339)
+	rows := []fleet.HostQueryResultRow{
+		{HostID: 1, Hostname: "h1", Columns: map[string]string{
+			"not_valid_after": future, "signing_algorithm": "", "key_algorithm": "rsa", "key_strength": "2048", "self_signed": "0",
+		}},
+	}
+	sr := AnalyzeCertificates(rows)
+	assert.Equal(t, 0, sr.WeakAlgorithm)
+}
+
+func TestPct(t *testing.T) {
+	assert.Equal(t, 0.0, pct(0, 0))
+	assert.Equal(t, 50.0, pct(1, 2))
+	assert.Equal(t, 100.0, pct(10, 10))
+	assert.InDelta(t, 33.33, pct(1, 3), 0.01)
+}
+
+func TestComputeGrade_BoundaryConditions(t *testing.T) {
+	tests := []struct {
+		name     string
+		sr       ScanResult
+		expected string
+	}{
+		// Boundary: expiring90 exactly 5% with no other issues => B (not A)
+		{"5pct expiring 90d", ScanResult{TotalCerts: 100, ExpiringSoon90: 5}, "B"},
+		// Boundary: weak exactly 2% with no expired => C (not B)
+		{"2pct weak exact", ScanResult{TotalCerts: 100, WeakAlgorithm: 2}, "C"},
+		// WeakKey counts in pctWeak
+		{"weak key only", ScanResult{TotalCerts: 100, WeakKey: 2}, "C"},
+		// Mixed weak: algorithm + key
+		{"mixed weak 5pct", ScanResult{TotalCerts: 100, WeakAlgorithm: 3, WeakKey: 2}, "D"},
+		// D boundary: expired < 5% and weak < 10%
+		{"D boundary", ScanResult{TotalCerts: 100, Expired: 4, WeakAlgorithm: 9}, "D"},
+		// ExpiringSoon30 contributes to pctExpiring90 total
+		{"expiring30 adds to 90", ScanResult{TotalCerts: 100, ExpiringSoon30: 3, ExpiringSoon90: 2}, "B"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			assert.Equal(t, tc.expected, computeGrade(&tc.sr))
+		})
+	}
+}
+
 func TestParseTime(t *testing.T) {
 	tests := []struct {
 		input   string

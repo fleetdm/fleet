@@ -478,6 +478,23 @@ CREATE TABLE `cron_stats` (
 /*!40101 SET character_set_client = @saved_cs_client */;
 /*!40101 SET @saved_cs_client     = @@character_set_client */;
 /*!50503 SET character_set_client = utf8mb4 */;
+CREATE TABLE `crypto_health_scans` (
+  `id` int unsigned NOT NULL AUTO_INCREMENT,
+  `grade` varchar(2) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `total_hosts` int NOT NULL DEFAULT '0',
+  `total_certs` int NOT NULL DEFAULT '0',
+  `expired` int NOT NULL DEFAULT '0',
+  `expiring_soon_30` int NOT NULL DEFAULT '0',
+  `expiring_soon_90` int NOT NULL DEFAULT '0',
+  `weak_algorithm` int NOT NULL DEFAULT '0',
+  `weak_key` int NOT NULL DEFAULT '0',
+  `self_signed` int NOT NULL DEFAULT '0',
+  `created_at` timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!50503 SET character_set_client = utf8mb4 */;
 CREATE TABLE `custom_host_vitals` (
   `id` int unsigned NOT NULL AUTO_INCREMENT,
   `name` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
