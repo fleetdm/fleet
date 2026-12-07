@@ -586,7 +586,7 @@ It's a classic.
 #### Link with a tooltip
 
 Adding a tooltip to your link is a great way to provide additional information.
-- **Markdown:** `[This is link with a tooltip](https://domain.com/example.md "You're awesome!")`
+- **Markdown:** `[This is a link with a tooltip](https://domain.com/example.md "You're awesome!")`
 - **Rendered output:** [This is link with a tooltip](https://domain.com/example.md "You're awesome!")
 
 
