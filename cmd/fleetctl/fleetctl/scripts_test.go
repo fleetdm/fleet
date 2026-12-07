@@ -288,7 +288,7 @@ Oh no!
 			name:       "output is printed unescaped",
 			scriptPath: generateValidPath,
 			scriptResult: &fleet.HostScriptResult{
-				ExitCode: ptr.Int64(1),
+				ExitCode: new(int64(1)),
 				Output:   `a<b> && c+d "q" it's`,
 			},
 			expectOutput: `
