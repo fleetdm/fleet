@@ -2894,10 +2894,15 @@ func testHostsSearchLimit(t *testing.T, ds *Datastore) {
 	assert.Len(t, hosts, 10)
 
 	// Omitted hosts don't use up the limit: omitting the 10 newest returns the
-	// other 5. "foö" also takes the non-ASCII wildcard UNION, which must omit
-	// them too.
+	// other 5. "foö" also takes the non-ASCII wildcard match, which must omit
+	// them too. Ids of no host make the list longer than half of MySQL's 65,535
+	// placeholders, so it must be bound once.
+	omit := slices.Clone(ids[5:])
+	for id := uint(1_000_000); len(omit) < 40_000; id++ {
+		omit = append(omit, id)
+	}
 	for _, query := range []string{"foo", "foö"} {
-		hosts, err = ds.SearchHosts(ctx, filter, query, false, ids[5:]...)
+		hosts, err = ds.SearchHosts(ctx, filter, query, false, omit...)
 		require.NoError(t, err)
 		got := make([]uint, 0, len(hosts))
 		for _, h := range hosts {
