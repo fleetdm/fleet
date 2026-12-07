@@ -313,7 +313,7 @@ export const LocationSource = {
 export type LocationSource = typeof LocationSource[keyof typeof LocationSource];
 
 export const GeometryType = {
-  Point: "point",
+  Point: "Point",
 } as const;
 export type GeometryType = typeof GeometryType[keyof typeof GeometryType];
 
