@@ -294,6 +294,7 @@ import DelineaConnectionManager from "./png/DelineaConnectionManager.png";
 import DellCommandUpdate from "./png/DellCommandUpdate.png";
 import DellDisplayAndPeripheralManager from "./png/DellDisplayAndPeripheralManager.png";
 import Descript from "./png/Descript.png";
+import Deskflow from "./png/Deskflow.png";
 import Deskpad from "./png/Deskpad.png";
 import Desktime from "./png/Desktime.png";
 import DevinDesktop from "./png/DevinDesktop.png";
@@ -324,6 +325,7 @@ import Dockview from "./png/Dockview.png";
 import Dot from "./png/Dot.png";
 import Dotpeek from "./png/Dotpeek.png";
 import Dottrace from "./png/Dottrace.png";
+import DoubleCommander from "./png/DoubleCommander.png";
 import Doughnut from "./png/Doughnut.png";
 import Downie from "./png/Downie.png";
 import DraftableDesktop from "./png/DraftableDesktop.png";
@@ -401,6 +403,7 @@ import Firefox from "./png/Firefox.png";
 import FirefoxDeveloperEdition from "./png/FirefoxDeveloperEdition.png";
 import FirefoxNightly from "./png/FirefoxNightly.png";
 import Fission from "./png/Fission.png";
+import Flameshot from "./png/Flameshot.png";
 import FleetDesktop from "./png/FleetDesktop.png";
 import Flexoptix from "./png/Flexoptix.png";
 import Flexwhere from "./png/Flexwhere.png";
@@ -433,6 +436,7 @@ import Front from "./png/Front.png";
 import Fsmonitor from "./png/Fsmonitor.png";
 import Funter from "./png/Funter.png";
 import GalaxyModeler from "./png/GalaxyModeler.png";
+import Ganttproject from "./png/Ganttproject.png";
 import GarminBasecamp from "./png/GarminBasecamp.png";
 import GarminExpress from "./png/GarminExpress.png";
 import Gather from "./png/Gather.png";
@@ -448,6 +452,7 @@ import Gimp from "./png/Gimp.png";
 import Git from "./png/Git.png";
 import GitExtensions from "./png/GitExtensions.png";
 import Gitfinder from "./png/Gitfinder.png";
+import GithubCli from "./png/GithubCli.png";
 import GitHubCopilot from "./png/GitHubCopilot.png";
 import GithubCopilotForXcode from "./png/GithubCopilotForXcode.png";
 import GitHubDesktop from "./png/GitHubDesktop.png";
@@ -491,6 +496,7 @@ import Handy from "./png/Handy.png";
 import HarmonySase from "./png/HarmonySase.png";
 import Hazel from "./png/Hazel.png";
 import Hazeover from "./png/Hazeover.png";
+import Headlamp from "./png/Headlamp.png";
 import Heidisql from "./png/Heidisql.png";
 import Herdr from "./png/Herdr.png";
 import HexFiend from "./png/HexFiend.png";
@@ -690,6 +696,7 @@ import Mobirise from "./png/Mobirise.png";
 import Mockoon from "./png/Mockoon.png";
 import ModernCsv from "./png/ModernCsv.png";
 import MongoDbCompass from "./png/MongoDbCompass.png";
+import MongodbDatabaseTools from "./png/MongodbDatabaseTools.png";
 import Monitorcontrol from "./png/Monitorcontrol.png";
 import MonotypeFonts from "./png/MonotypeFonts.png";
 import Moom from "./png/Moom.png";
@@ -713,17 +720,21 @@ import NameMangler from "./png/NameMangler.png";
 import Naps2 from "./png/Naps2.png";
 import NdiTools from "./png/NdiTools.png";
 import Neofinder from "./png/Neofinder.png";
+import Neovim from "./png/Neovim.png";
 import NessusAgent from "./png/NessusAgent.png";
 import NetBird from "./png/NetBird.png";
 import Netiquette from "./png/Netiquette.png";
 import Netnewswire from "./png/Netnewswire.png";
 import Netron from "./png/Netron.png";
 import Netspot from "./png/Netspot.png";
+import Networkmanager from "./png/Networkmanager.png";
+import NewRelicInfrastructureAgent from "./png/NewRelicInfrastructureAgent.png";
 import Nextcloud from "./png/Nextcloud.png";
 import NextcloudTalk from "./png/NextcloudTalk.png";
 import Nightfall from "./png/Nightfall.png";
 import NitroPdfPro from "./png/NitroPdfPro.png";
 import Nodejs from "./png/Nodejs.png";
+import Nomacs from "./png/Nomacs.png";
 import Nordlayer from "./png/Nordlayer.png";
 import Nordpass from "./png/Nordpass.png";
 import NordVpn from "./png/NordVpn.png";
@@ -783,8 +794,10 @@ import Pacifist from "./png/Pacifist.png";
 import PaintDotNet from "./png/PaintDotNet.png";
 import PaleMoon from "./png/PaleMoon.png";
 import Paletro from "./png/Paletro.png";
+import Pandoc from "./png/Pandoc.png";
 import ParallelsDesktop from "./png/ParallelsDesktop.png";
 import Parsec from "./png/Parsec.png";
+import PasswordSafe from "./png/PasswordSafe.png";
 import Pastebot from "./png/Pastebot.png";
 import Pcoipclient from "./png/Pcoipclient.png";
 import Pd from "./png/Pd.png";
@@ -1248,6 +1261,7 @@ export const SOFTWARE_NAME_TO_ICON_MAP = {
   "amadeus pro": AmadeusPro,
   amadine: Amadine,
   "amazon chime": AmazonChime,
+  "amazon cloudwatch agent": AwsCli,
   "amazon corretto 11": AmazonCorretto21,
   "amazon corretto 17": AmazonCorretto21,
   "amazon corretto 21": AmazonCorretto21,
@@ -1486,6 +1500,7 @@ export const SOFTWARE_NAME_TO_ICON_MAP = {
   "dell command update": DellCommandUpdate,
   "dell display and peripheral manager": DellDisplayAndPeripheralManager,
   descript: Descript,
+  deskflow: Deskflow,
   deskpad: Deskpad,
   desktime: Desktime,
   devin: DevinDesktop,
@@ -1518,6 +1533,7 @@ export const SOFTWARE_NAME_TO_ICON_MAP = {
   dot: Dot,
   dotpeek: Dotpeek,
   dottrace: Dottrace,
+  "double commander": DoubleCommander,
   doughnut: Doughnut,
   downie: Downie,
   "draftable desktop": DraftableDesktop,
@@ -1602,6 +1618,7 @@ export const SOFTWARE_NAME_TO_ICON_MAP = {
   "firefox developer edition": FirefoxDeveloperEdition,
   "firefox nightly": FirefoxNightly,
   fission: Fission,
+  flameshot: Flameshot,
   "fleet desktop": FleetDesktop,
   "flexoptix app": Flexoptix,
   flexwhere: Flexwhere,
@@ -1627,6 +1644,7 @@ export const SOFTWARE_NAME_TO_ICON_MAP = {
   fsmonitor: Fsmonitor,
   funter: Funter,
   "galaxy modeler": GalaxyModeler,
+  ganttproject: Ganttproject,
   "garmin basecamp": GarminBasecamp,
   "garmin express": GarminExpress,
   "gather town": Gather,
@@ -1643,6 +1661,7 @@ export const SOFTWARE_NAME_TO_ICON_MAP = {
   git: Git,
   "git extensions": GitExtensions,
   gitfinder: Gitfinder,
+  "github cli": GithubCli,
   "github copilot": GitHubCopilot,
   "github copilot for xcode": GithubCopilotForXcode,
   "github desktop": GitHubDesktop,
@@ -1691,6 +1710,7 @@ export const SOFTWARE_NAME_TO_ICON_MAP = {
   "harmony sase": HarmonySase,
   hazel: Hazel,
   hazeover: Hazeover,
+  headlamp: Headlamp,
   heidisql: Heidisql,
   herdr: Herdr,
   "hex fiend": HexFiend,
@@ -1901,6 +1921,8 @@ export const SOFTWARE_NAME_TO_ICON_MAP = {
   mockoon: Mockoon,
   "modern csv": ModernCsv,
   "mongodb compass": MongoDbCompass,
+  "mongodb database tools": MongodbDatabaseTools,
+  "mongodb tools": MongodbDatabaseTools,
   monitorcontrol: Monitorcontrol,
   "monotype fonts": MonotypeFonts,
   moom: Moom,
@@ -1928,17 +1950,21 @@ export const SOFTWARE_NAME_TO_ICON_MAP = {
   naps2: Naps2,
   "ndi tools": NdiTools,
   neofinder: Neofinder,
+  neovim: Neovim,
   "nessus agent": NessusAgent,
   netbird: NetBird,
   netiquette: Netiquette,
   netnewswire: Netnewswire,
   netron: Netron,
   netspot: Netspot,
+  networkmanager: Networkmanager,
+  "new relic infrastructure agent": NewRelicInfrastructureAgent,
   nextcloud: Nextcloud,
   "nextcloud talk desktop": NextcloudTalk,
   nightfall: Nightfall,
   "nitro pdf pro": NitroPdfPro,
   "node.js": Nodejs,
+  nomacs: Nomacs,
   "nord vpn": NordVpn,
   nordlayer: Nordlayer,
   nordpass: Nordpass,
@@ -2002,8 +2028,10 @@ export const SOFTWARE_NAME_TO_ICON_MAP = {
   "paint.net": PaintDotNet,
   "pale moon": PaleMoon,
   paletro: Paletro,
+  pandoc: Pandoc,
   "parallels desktop": ParallelsDesktop,
   parsec: Parsec,
+  "password safe": PasswordSafe,
   pastebot: Pastebot,
   pd: Pd,
   "pdf expert": PdfExpert,
