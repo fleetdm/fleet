@@ -5492,7 +5492,7 @@ func (ds *Datastore) MDMResetEnrollment(ctx context.Context, hostUUID string, sc
 
 			_, err = tx.ExecContext(
 				ctx,
-				"UPDATE nano_enrollments SET hardware_attested = false WHERE id = ? AND enabled = 1",
+				"UPDATE nano_enrollments SET hardware_attested = false WHERE id = ?",
 				hostUUID,
 			)
 			if err != nil {
@@ -5516,10 +5516,11 @@ func (ds *Datastore) MDMResetEnrollment(ctx context.Context, hostUUID string, sc
 
 		// reset the enrolled_from_migration value. We only get to this
 		// stage if the host is enrolling with Fleet, SCEP renewals are
-		// short-circuited before this.
+		// short-circuited before this. Not filtered on enabled: nanomdm
+		// disables the enrollment on Authenticate until its TokenUpdate.
 		_, err = tx.ExecContext(
 			ctx,
-			"UPDATE nano_enrollments SET enrolled_from_migration = 0 WHERE id = ? AND enabled = 1",
+			"UPDATE nano_enrollments SET enrolled_from_migration = 0 WHERE id = ?",
 			hostUUID,
 		)
 		if err != nil {

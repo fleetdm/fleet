@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "02.09.02.62",
+      "version": "02.09.02.63",
       "queries": {
         "exists": "SELECT 1 FROM programs WHERE name = 'Bambu Studio' AND publisher = 'Bambulab';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'Bambu Studio' AND publisher = 'Bambulab' AND version_compare(version, '02.09.02.62') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'Bambu Studio' AND publisher = 'Bambulab' AND version_compare(version, '02.09.02.63') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'bambu-studio.exe');"
       },
-      "installer_url": "https://github.com/bambulab/BambuStudio/releases/download/v02.09.02.62/Bambu_Studio_win-v02.09.02.62-20261124164959.exe",
+      "installer_url": "https://github.com/bambulab/BambuStudio/releases/download/v02.09.02.62/Bambu_Studio_win-v02.09.02.63.exe",
       "install_script_ref": "88dda0b9",
       "uninstall_script_ref": "cb82eb15",
-      "sha256": "f2c038305625c59c3cdf1cb30da7e8625e9bf1b132cc1be7c58a9e1e3903d022",
+      "sha256": "38df5b8c47a352ba577416ef4079545d6d33a59af4e7eb3659003b7ffcdbec70",
       "default_categories": [
         "Productivity"
       ]

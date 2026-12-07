@@ -89,6 +89,8 @@ type catalogBlocklistRule struct {
 //     account with a chosen role.
 //   - External identity bindings — binding an identity the holder controls
 //     to an unrestricted api_only user grants that user's access.
+//   - Endpoints that return a credential for routes the allowlist doesn't
+//     cover, such as a host's device token for the /device/:token routes.
 //
 // If you are intentionally exposing a new endpoint that matches one of these
 // patterns, justify the change in a security review and update the rules.
@@ -98,11 +100,23 @@ var catalogBlocklistRules = []catalogBlocklistRule{
 	{"POST", regexp.MustCompile(`^/api/v1/fleet/invites(?:/.*)?$`), "invite creation = mint user with chosen role"},
 	{"PATCH", regexp.MustCompile(`^/api/v1/fleet/invites(?:/.*)?$`), "invite modification = change role on a pending user"},
 	{"PUT", regexp.MustCompile(`^/api/v1/fleet/users/api_only/[^/]+/external_identities$`), "binding an external identity = sign in as another api_only user"},
+	{"GET", regexp.MustCompile(`^/api/v1/fleet/hosts/[^/]+/device_url$`), "returns the host's device token, which authenticates /device/:token routes outside the allowlist"},
+}
+
+// The rules match broadly so that new routes are blocked by default. These routes match a rule but can't be used to escape the
+// allowlist, so they may be granted.
+var catalogBlocklistExemptions = map[string]struct{}{
+	// Only forces another user to reset their password; creates no user or token. It returns the target user, so the grant
+	// also lets the holder read any user it can write, even without GET /users/:id.
+	"POST /api/v1/fleet/users/:id/require_password_reset": {},
 }
 
 func findBlocklistViolations(endpoints []fleet.APIEndpoint) []string {
 	var msgs []string
 	for _, ep := range endpoints {
+		if _, ok := catalogBlocklistExemptions[ep.Method+" "+ep.Path]; ok {
+			continue
+		}
 		for _, r := range catalogBlocklistRules {
 			if strings.EqualFold(ep.Method, r.method) && r.path.MatchString(ep.Path) {
 				msgs = append(msgs, "  "+ep.Method+" "+ep.Path+" — "+r.reason)
@@ -138,6 +152,7 @@ func TestCatalogBlocklist(t *testing.T) {
 			{Method: "POST", Path: "/api/v1/fleet/invites"},
 			{Method: "PATCH", Path: "/api/v1/fleet/invites/:id"},
 			{Method: "PUT", Path: "/api/v1/fleet/users/api_only/:id/external_identities"},
+			{Method: "GET", Path: "/api/v1/fleet/hosts/:id/device_url"},
 		}
 		for _, ex := range examples {
 			t.Run(ex.Method+" "+ex.Path, func(t *testing.T) {
@@ -148,13 +163,14 @@ func TestCatalogBlocklist(t *testing.T) {
 	})
 
 	t.Run("rules do not flag legitimate catalog entries", func(t *testing.T) {
-		// Sanity check: read-only entries on the same resources stay allowed.
+		// Entries on the same resources the rules must not flag, including exemptions.
 		ok := []fleet.APIEndpoint{
 			{Method: "GET", Path: "/api/v1/fleet/users"},
 			{Method: "GET", Path: "/api/v1/fleet/users/:id"},
 			{Method: "GET", Path: "/api/v1/fleet/users/api_only/:id/external_identities"},
 			{Method: "GET", Path: "/api/v1/fleet/sessions/:id"},
 			{Method: "DELETE", Path: "/api/v1/fleet/sessions/:id"},
+			{Method: "POST", Path: "/api/v1/fleet/users/:id/require_password_reset"},
 		}
 		violations := findBlocklistViolations(ok)
 		require.Empty(t, violations, "expected these entries to pass: %v", violations)

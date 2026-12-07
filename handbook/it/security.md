@@ -781,7 +781,7 @@ We use Google Drive and related applications for internal and external collabora
 | Question | Answer                                                                                                                                                 |
 | ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Does your service system/application write/export logs to a SIEM or cloud-based log management solution?    |   Yes, Fleet Cloud service logs are written to AWS Cloudwatch |
-| How are logs managed (stored, secured, retained)?    |   Alerting triggers manual review of the logs on an as-needed basis. Logs are retained for a period of 30 days by default. Logging access is enabled by IAM rules within AWS.   |
+| How are logs managed (stored, secured, retained)?    |   Alerting triggers manual review of the logs on an as-needed basis. Logs are retained for a period of 365 days by default. Logging access is enabled by IAM rules within AWS.   |
 | Can Fleet customers access service logs?    |    Logs will not be accessible by default, but can be provided upon request. |
 
 

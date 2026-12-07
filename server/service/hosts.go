@@ -2078,9 +2078,17 @@ func (svc *Service) getHostDetails(ctx context.Context, host *fleet.Host, opts f
 				return nil, err
 			}
 
-			profs, err := svc.ds.GetHostMDMWindowsProfiles(ctx, host.UUID)
+			// Profiles are keyed by UUID, so a host sharing its UUID with the owner, possibly in another fleet, must not show them.
+			ownerID, err := svc.ds.GetWindowsMDMUUIDOwner(ctx, host.UUID)
 			if err != nil {
-				return nil, ctxerr.Wrap(ctx, err, "get host mdm windows profiles")
+				return nil, ctxerr.Wrap(ctx, err, "get windows mdm owner of host uuid")
+			}
+			var profs []fleet.HostMDMWindowsProfile
+			if ownerID == 0 || ownerID == host.ID {
+				profs, err = svc.ds.GetHostMDMWindowsProfiles(ctx, host.UUID)
+				if err != nil {
+					return nil, ctxerr.Wrap(ctx, err, "get host mdm windows profiles")
+				}
 			}
 			if profs == nil {
 				profs = []fleet.HostMDMWindowsProfile{}
@@ -4930,11 +4938,16 @@ func (svc *Service) AddLabelsToHost(ctx context.Context, id uint, labelNames []s
 		return nil
 	}
 
+	before, err := svc.hostLabelIDs(ctx, host.ID)
+	if err != nil {
+		return err
+	}
+
 	if err := svc.ds.AddLabelsToHost(ctx, host.ID, labelIDs); err != nil {
 		return ctxerr.Wrap(ctx, err, "add labels to host")
 	}
 
-	return svc.emitEditedLabelActivities(ctx, labelNames, tmID)
+	return svc.emitHostLabelActivities(ctx, host, labelNames, true, before)
 }
 
 func removeLabelsFromHostEndpoint(ctx context.Context, request interface{}, svc fleet.Service) (fleet.Errorer, error) {
@@ -4970,23 +4983,48 @@ func (svc *Service) RemoveLabelsFromHost(ctx context.Context, id uint, labelName
 		return nil
 	}
 
+	before, err := svc.hostLabelIDs(ctx, host.ID)
+	if err != nil {
+		return err
+	}
+
 	if err := svc.ds.RemoveLabelsFromHost(ctx, host.ID, labelIDs); err != nil {
 		return ctxerr.Wrap(ctx, err, "remove labels from host")
 	}
 
-	return svc.emitEditedLabelActivities(ctx, labelNames, tmID)
+	return svc.emitHostLabelActivities(ctx, host, labelNames, false, before)
 }
 
-// emitEditedLabelActivities emits an edited_label activity per label affected
-// by an add/remove-labels-on-host call. labelNames are assumed already
-// validated against the host's team scope.
-func (svc *Service) emitEditedLabelActivities(ctx context.Context, labelNames []string, hostTeamID uint) error {
+// hostLabelIDs returns the IDs of the labels the host is in. It reads from the
+// primary so that a membership change made just before is not missed.
+func (svc *Service) hostLabelIDs(ctx context.Context, hostID uint) (map[uint]struct{}, error) {
+	labels, err := svc.ds.ListLabelsForHost(ctxdb.RequirePrimary(ctx, true), hostID)
+	if err != nil {
+		return nil, ctxerr.Wrap(ctx, err, "list labels for host")
+	}
+	ids := make(map[uint]struct{}, len(labels))
+	for _, l := range labels {
+		ids[l.ID] = struct{}{}
+	}
+	return ids, nil
+}
+
+// emitHostLabelActivities emits an edited_label activity per label in an
+// add/remove-labels-on-host call, and an added_label_to_host (or
+// removed_label_from_host) activity for each label whose membership actually
+// changed. before holds the host's label IDs from before the call, and
+// labelNames are assumed already validated against the host's team scope.
+func (svc *Service) emitHostLabelActivities(ctx context.Context, host *fleet.Host, labelNames []string, added bool, before map[uint]struct{}) error {
 	if len(labelNames) == 0 {
 		return nil
 	}
 	vc, ok := viewer.FromContext(ctx)
 	if !ok {
 		return fleet.ErrNoContext
+	}
+	var hostTeamID uint
+	if host.TeamID != nil {
+		hostTeamID = *host.TeamID
 	}
 	labels, err := svc.ds.LabelsByName(ctx, labelNames, fleet.TeamFilter{
 		User:   authz.UserFromContext(ctx),
@@ -5023,6 +5061,30 @@ func (svc *Service) emitEditedLabelActivities(ctx context.Context, labelNames []
 			FleetName: fleetName,
 		}); err != nil {
 			return ctxerr.Wrap(ctx, err, "create activity for edited label")
+		}
+
+		// Adding a label the host already has, or removing one it doesn't have,
+		// changes nothing.
+		if _, had := before[l.ID]; had == added {
+			continue
+		}
+
+		var hostActivity fleet.ActivityDetails = fleet.ActivityTypeRemovedLabelFromHost{
+			HostID:          host.ID,
+			HostDisplayName: host.DisplayName(),
+			LabelID:         l.ID,
+			LabelName:       l.Name,
+		}
+		if added {
+			hostActivity = fleet.ActivityTypeAddedLabelToHost{
+				HostID:          host.ID,
+				HostDisplayName: host.DisplayName(),
+				LabelID:         l.ID,
+				LabelName:       l.Name,
+			}
+		}
+		if err := svc.NewActivity(ctx, vc.User, hostActivity); err != nil {
+			return ctxerr.Wrap(ctx, err, "create activity for host label change")
 		}
 	}
 	return nil

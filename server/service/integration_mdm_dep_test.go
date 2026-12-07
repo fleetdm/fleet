@@ -4352,7 +4352,7 @@ func (s *integrationMDMTestSuite) TestBlockedEndpointsForABOnlyACMEConfig() {
 	require.NoError(t, err)
 
 	// setup host so we can do device authenticated endpoints
-	host, err := s.ds.NewHost(t.Context(), &fleet.Host{TeamID: &team.ID})
+	host, err := s.ds.NewHost(t.Context(), &fleet.Host{TeamID: &team.ID, Platform: "darwin"})
 	require.NoError(t, err)
 
 	// Mint a fresh device auth token

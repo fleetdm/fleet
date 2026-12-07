@@ -872,10 +872,11 @@ software:
 `)
 
 	// Apply both files to create the CA, team, and certificate template.
-	fleetctltest.RunAppForTest(t, []string{
+	out := fleetctltest.RunAppForTest(t, []string{
 		"gitops", "--config", fleetctlConfig.Name(),
 		"-f", globalFileWithCA, "-f", teamFileWithCert,
 	})
+	require.Contains(t, out, `[+] added certificate authority "TestSCEP" (custom_scep_proxy)`)
 
 	// Verify the CA was created via GitOps.
 	groupedCAs, err := s.DS.GetGroupedCertificateAuthorities(t.Context(), false)
@@ -946,10 +947,22 @@ reports:
 software:
 `)
 
-	fleetctltest.RunAppForTest(t, []string{
+	// A dry run lists the delete, which a real run defers until the fleets are applied, and changes nothing.
+	out = fleetctltest.RunAppForTest(t, []string{
+		"gitops", "--config", fleetctlConfig.Name(),
+		"-f", globalFileWithoutCA, "-f", teamFileWithoutCert, "--dry-run",
+	})
+	require.Contains(t, out, `[-] would've deleted certificate authority "TestSCEP" (custom_scep_proxy)`)
+	groupedCAs, err = s.DS.GetGroupedCertificateAuthorities(t.Context(), false)
+	require.NoError(t, err)
+	require.Len(t, groupedCAs.CustomScepProxy, 1)
+
+	out = fleetctltest.RunAppForTest(t, []string{
 		"gitops", "--config", fleetctlConfig.Name(),
 		"-f", globalFileWithoutCA, "-f", teamFileWithoutCert,
 	})
+	require.Equal(t, 1, strings.Count(out, `[-] deleted certificate authority "TestSCEP" (custom_scep_proxy)`))
+	require.Equal(t, 1, strings.Count(out, "certificate authority \""))
 
 	// Verify CA and certificate template are deleted.
 	groupedCAs, err = s.DS.GetGroupedCertificateAuthorities(t.Context(), false)
@@ -979,8 +992,8 @@ func (s *enterpriseIntegrationGitopsTestSuite) TestReplaceCAUsedByCertificateTem
 	scepCA := func(name string) string {
 		return fmt.Sprintf("      - name: %s\n        url: %s\n        challenge: challenge\n", name, scepURL)
 	}
-	// apply runs GitOps with the given CAs and a fleet certificate template that uses templateCA.
-	apply := func(certificateAuthorities, templateCA string) {
+	// apply runs GitOps with the given CAs and a fleet certificate template that uses templateCA, and returns the output.
+	apply := func(certificateAuthorities, templateCA string, flags ...string) string {
 		globalFile := s.writeConfigFile(t, fmt.Sprintf(`
 agent_options:
 controls:
@@ -1010,7 +1023,7 @@ policies:
 reports:
 software:
 `, templateCA))
-		fleetctltest.RunAppForTest(t, []string{"gitops", "--config", fleetctlConfig.Name(), "-f", globalFile, "-f", teamFile})
+		return fleetctltest.RunAppForTest(t, append([]string{"gitops", "--config", fleetctlConfig.Name(), "-f", globalFile, "-f", teamFile}, flags...))
 	}
 	templateCAName := func() string {
 		team, err := s.DS.TeamByName(ctx, "CA Replace Team")
@@ -1044,7 +1057,7 @@ software:
 
 	// WIFI becomes a DigiCert CA. The custom SCEP CA has to be deleted before its name can be taken, which takes its template with it, and
 	// then the fleet config adds the template back on the other CA. Each pass records an edit of the fleet's certificates.
-	apply(fmt.Sprintf(`    digicert:
+	moved := fmt.Sprintf(`    digicert:
       - name: WIFI
         url: %s
         api_token: digicert_api_token
@@ -1053,7 +1066,17 @@ software:
         certificate_user_principal_names: ["digicert_upn"]
         certificate_seat_id: digicert_seat_id
     custom_scep_proxy:
-`, digiCertServer.URL)+scepCA("OTHER"), "OTHER")
+`, digiCertServer.URL) + scepCA("OTHER")
+	// The dry run says that the custom SCEP CA would be deleted, and changes nothing.
+	out := apply(moved, "OTHER", "--dry-run")
+	require.Contains(t, out, `[-] would've deleted certificate authority "WIFI" (custom_scep_proxy)`)
+	require.Contains(t, out, `[+] would've added certificate authority "WIFI" (digicert)`)
+	require.Equal(t, "WIFI", templateCAName())
+	// The real run deletes the custom SCEP CA in its first pass, so its later pass for the deletes doesn't list it again.
+	out = apply(moved, "OTHER")
+	require.Equal(t, 1, strings.Count(out, `[-] deleted certificate authority "WIFI" (custom_scep_proxy)`))
+	require.Equal(t, 1, strings.Count(out, `[+] added certificate authority "WIFI" (digicert)`))
+	require.Equal(t, 2, strings.Count(out, "certificate authority \""))
 	groupedCAs, err := s.DS.GetGroupedCertificateAuthorities(ctx, false)
 	require.NoError(t, err)
 	require.Len(t, groupedCAs.DigiCert, 1)
@@ -1061,9 +1084,15 @@ software:
 	require.Len(t, groupedCAs.CustomScepProxy, 1)
 	require.Equal(t, "OTHER", groupedCAs.CustomScepProxy[0].Name)
 	require.Equal(t, "OTHER", templateCAName())
-	mu.Lock()
-	defer mu.Unlock()
-	require.Equal(t, []string{"CA Replace Team", "CA Replace Team"}, edited)
+	func() {
+		mu.Lock()
+		defer mu.Unlock()
+		require.Equal(t, []string{"CA Replace Team", "CA Replace Team"}, edited)
+	}()
+
+	// Applying the same CAs again lists no CA change.
+	out = apply(moved, "OTHER")
+	require.NotContains(t, out, "certificate authority \"")
 }
 
 func (s *enterpriseIntegrationGitopsTestSuite) writeConfigFile(t *testing.T, content string) string {
@@ -5322,7 +5351,7 @@ reports:
 
 // TestGitOpsFleetMaintainedAppFileReferences applies Fleet-maintained apps through
 // path and paths references and asserts the applied state matches what an inline
-// declaration produces, including that the later of two duplicate declarations wins.
+// declaration produces, and that duplicate declarations of the same app are rejected.
 func (s *enterpriseIntegrationGitopsTestSuite) TestGitOpsFleetMaintainedAppFileReferences() {
 	t := s.T()
 	ctx := context.Background()
@@ -5386,7 +5415,7 @@ reports:
 	writeLib("dup2.yml", fmt.Sprintf("- slug: %s\n  self_service: false\n", slugA))
 
 	teamFile := filepath.Join(baseDir, "team.yml")
-	apply := func(softwareBody string) {
+	writeTeamFile := func(softwareBody string) {
 		cfg := fmt.Sprintf(`
 controls:
 software:
@@ -5400,9 +5429,19 @@ settings:
 reports:
 `, softwareBody, teamName)
 		require.NoError(t, os.WriteFile(teamFile, []byte(cfg), 0o644))
+	}
+	apply := func(softwareBody string) {
+		writeTeamFile(softwareBody)
 		s.assertRealRunOutput(t, fleetctltest.RunAppForTest(t, []string{
 			"gitops", "--config", fleetctlConfig.Name(), "-f", globalFile, "-f", teamFile,
 		}))
+	}
+	applyWithError := func(softwareBody string) error {
+		writeTeamFile(softwareBody)
+		_, err := fleetctltest.RunAppNoChecks([]string{
+			"gitops", "--config", fleetctlConfig.Name(), "-f", globalFile, "-f", teamFile,
+		})
+		return err
 	}
 
 	type applied struct {
@@ -5434,13 +5473,16 @@ reports:
 	require.Len(t, got, 2)
 	require.ElementsMatch(t, []applied{{Slug: slugA, SelfService: true}, {Slug: slugB}}, got)
 
-	// The same app declared in two referenced files applies without error, and the
-	// later file wins, matching what two inline declarations produce.
-	apply("    - path: lib/dup1.yml\n    - path: lib/dup2.yml")
-	require.Equal(t, []applied{{Slug: slugA, SelfService: false}}, installers(team.ID))
+	// The same app declared in two referenced files is rejected, matching what two
+	// inline declarations produce, and the previously applied state is left untouched.
+	want := installers(team.ID)
+	err = applyWithError("    - path: lib/dup1.yml\n    - path: lib/dup2.yml")
+	require.ErrorContains(t, err, "duplicate fleet_maintained_apps slugs: ["+slugA+"]")
+	require.ElementsMatch(t, want, installers(team.ID))
 
-	apply(fmt.Sprintf("    - slug: %s\n      self_service: true\n    - slug: %s\n      self_service: false", slugA, slugA))
-	require.Equal(t, []applied{{Slug: slugA, SelfService: false}}, installers(team.ID))
+	err = applyWithError(fmt.Sprintf("    - slug: %s\n      self_service: true\n    - slug: %s\n      self_service: false", slugA, slugA))
+	require.ErrorContains(t, err, "duplicate fleet_maintained_apps slugs: ["+slugA+"]")
+	require.ElementsMatch(t, want, installers(team.ID))
 }
 
 // TestGitOpsAppStoreAppFileReferences is the App Store counterpart to
