@@ -4,6 +4,7 @@
   "package_identifier": "UrBackup.UrBackup.Client",
   "unique_identifier": "UrBackup Client",
   "program_publisher": "Martin Raiber",
+  "open_process_names": ["urbackupclient.exe"],
   "installer_arch": "x64",
   "installer_type": "msi",
   "installer_scope": "machine",

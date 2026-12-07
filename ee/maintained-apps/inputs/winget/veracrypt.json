@@ -5,6 +5,7 @@
   "unique_identifier": "VeraCrypt",
   "program_publisher": "AM Crypto",
   "fuzzy_match_name": true,
+  "open_process_names": ["veracrypt.exe", "veracrypt format.exe", "veracryptexpander.exe"],
   "installer_arch": "x64",
   "installer_type": "msi",
   "installer_scope": "machine",

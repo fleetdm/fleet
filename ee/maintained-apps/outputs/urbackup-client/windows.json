@@ -5,7 +5,7 @@
       "queries": {
         "exists": "SELECT 1 FROM programs WHERE name = 'UrBackup Client' AND publisher = 'Martin Raiber';",
         "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'UrBackup Client' AND publisher = 'Martin Raiber' AND version_compare(version, '2.5.32') < 0);",
-        "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'urbackup client.exe');"
+        "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'urbackupclient.exe');"
       },
       "installer_url": "https://hndl.urbackup.org/Client/2.5.32/UrBackup%20Client%202.5.32(x64).msi",
       "install_script_ref": "22e48c46",

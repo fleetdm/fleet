@@ -5,7 +5,7 @@
       "queries": {
         "exists": "SELECT 1 FROM programs WHERE name LIKE 'VeraCrypt %' AND publisher = 'AM Crypto';",
         "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name LIKE 'VeraCrypt %' AND publisher = 'AM Crypto' AND version_compare(version, '1.26.31') < 0);",
-        "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'veracrypt.exe');"
+        "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) IN ('veracrypt.exe','veracrypt format.exe','veracryptexpander.exe'));"
       },
       "installer_url": "https://github.com/veracrypt/VeraCrypt/releases/download/VeraCrypt_1.26.31/VeraCrypt_Setup_x64_1.26.31.msi",
       "install_script_ref": "ac86ad1e",
