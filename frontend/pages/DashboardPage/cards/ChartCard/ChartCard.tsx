@@ -1,4 +1,3 @@
-import { format, parseISO } from "date-fns";
 import { isEqual } from "lodash";
 import React, { useContext, useEffect, useState, useMemo } from "react";
 import { useQuery } from "react-query";
@@ -37,6 +36,9 @@ import CheckerboardViz from "./CheckerboardViz";
 import DataCollectionDisabledState from "./DataCollectionDisabledState";
 import {
   buildInitialChartFilters,
+  DAILY_RESOLUTION,
+  fillMissingDays,
+  formatChartPoints,
   hasActiveHostFilters,
   hasActiveSoftwareFilters,
   hostFilterLines,
@@ -51,6 +53,11 @@ const baseClass = "chart-card";
 // All charts are currently fixed at a 30-day window. When the server supports
 // configurable ranges we'll add UI and request-param plumbing for this.
 const CHART_DAYS = 30;
+
+// Vulnerability exposure is drawn with one point per day. At this resolution
+// the server returns the days it has time to compute, spread over the range,
+// so on a large instance the chart can have fewer than CHART_DAYS points.
+const CVE_RESOLUTION_HOURS = 24;
 
 // A single consolidated tooltip summarizing every active filter, grouped into
 // "Hosts" and "Software" sections. Each section is omitted when it has no
@@ -233,9 +240,10 @@ const ChartCard = ({
       : {};
 
     return {
-      // Add an extra day to ensure we get the full # of calendar days
-      // represented in the chart, regardless of timezone.
-      days: CHART_DAYS + 1,
+      // Sub-daily points get an extra day to ensure we get the full # of
+      // calendar days represented in the chart, regardless of timezone.
+      days: isCVE ? CHART_DAYS : CHART_DAYS + 1,
+      resolution: isCVE ? CVE_RESOLUTION_HOURS : undefined,
       tz_offset: new Date().getTimezoneOffset(),
       fleet_id: currentTeamId,
       label_ids: chartFilters.labelIDs.length
@@ -284,22 +292,10 @@ const ChartCard = ({
     }
   );
 
-  const formattedData: IFormattedDataPoint[] = useMemo(() => {
-    if (!chartData?.data) return [];
-    const totalHosts = chartData.total_hosts;
-    return chartData.data.map((point) => {
-      const date = parseISO(point.timestamp);
-      return {
-        timestamp: point.timestamp,
-        label: format(date, "MMM d, h:mm a"),
-        value: point.value,
-        percentage: totalHosts
-          ? Math.round((point.value / totalHosts) * 100)
-          : 0,
-        total: totalHosts,
-      };
-    });
-  }, [chartData]);
+  const formattedData: IFormattedDataPoint[] = useMemo(
+    () => formatChartPoints(chartData),
+    [chartData]
+  );
 
   const renderChart = () => {
     if (!datasetCollectionEnabled && datasetConfigKey !== undefined) {
@@ -340,7 +336,16 @@ const ChartCard = ({
         return <CheckerboardViz {...vizProps} />;
       case "line":
       default:
-        return <LineChartViz {...vizProps} />;
+        return (
+          <LineChartViz
+            {...vizProps}
+            data={
+              chartData?.resolution === DAILY_RESOLUTION
+                ? fillMissingDays(formattedData, chartData.days)
+                : formattedData
+            }
+          />
+        );
     }
   };
 

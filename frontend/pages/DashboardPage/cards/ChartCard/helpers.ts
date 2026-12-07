@@ -1,3 +1,4 @@
+import { addHours, format, parseISO } from "date-fns";
 import { isEmpty } from "lodash";
 
 import {
@@ -11,9 +12,12 @@ import {
 import {
   CVE_SOFTWARE_CATEGORIES,
   ALL_CVE_SOFTWARE_CATEGORY_VALUES,
+  IFormattedDataPoint,
+  ILineChartPoint,
   IVulnExposureFilterDefaults,
 } from "interfaces/charts";
 import { PLATFORM_DISPLAY_NAMES } from "interfaces/platform";
+import { IChartResponse } from "services/entities/charts";
 
 import type { IChartFilterState } from "./ChartFilterModal";
 import { isEpssActive } from "./ChartFilterModal/SoftwareFilters/helpers";
@@ -186,4 +190,71 @@ export const softwareFilterLines = (filters: IChartFilterState): string[] => {
     lines.push("Advanced filters");
   }
   return lines;
+};
+
+// The API's resolution label for one point per day.
+export const DAILY_RESOLUTION = "daily";
+
+/** Shapes the API's points for the visualizations. */
+export const formatChartPoints = (
+  chartData?: IChartResponse
+): IFormattedDataPoint[] => {
+  if (!chartData?.data) return [];
+  const isDaily = chartData.resolution === DAILY_RESOLUTION;
+  const totalHosts = chartData.total_hosts;
+  return chartData.data.map((point) => {
+    const counts = {
+      value: point.value,
+      percentage: totalHosts ? Math.round((point.value / totalHosts) * 100) : 0,
+      total: totalHosts,
+    };
+    const start = parseISO(point.timestamp);
+    if (!isDaily) {
+      return {
+        timestamp: point.timestamp,
+        label: format(start, "MMM d, h:mm a"),
+        ...counts,
+      };
+    }
+    // A daily point's timestamp is the start of its day at the viewer's
+    // current UTC offset. Across a DST change that is 11 PM of the day before,
+    // so the point is placed at the middle of its day instead.
+    const midday = addHours(start, 12);
+    return {
+      timestamp: midday.toISOString(),
+      label: format(midday, "MMM d"),
+      ...counts,
+    };
+  });
+};
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * Gives a daily chart one slot per day of its range. On a large instance the
+ * server reads the days in an order that spreads them over the range and
+ * returns the ones it had time for, always including the last. A missing day
+ * becomes a gap for the line to cross, so each point stays at its own date.
+ */
+export const fillMissingDays = (
+  points: IFormattedDataPoint[],
+  days: number
+): ILineChartPoint[] => {
+  if (points.length === 0 || points.length >= days) return points;
+  const last = parseISO(points[points.length - 1].timestamp);
+  const slots: ILineChartPoint[] = Array.from({ length: days }, (_, i) => {
+    const day = addHours(last, -24 * (days - 1 - i));
+    return {
+      timestamp: day.toISOString(),
+      label: format(day, "MMM d"),
+      value: null,
+    };
+  });
+  points.forEach((point) => {
+    const daysBack = Math.round(
+      (last.getTime() - parseISO(point.timestamp).getTime()) / DAY_MS
+    );
+    if (daysBack >= 0 && daysBack < days) slots[days - 1 - daysBack] = point;
+  });
+  return slots;
 };

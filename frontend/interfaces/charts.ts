@@ -74,6 +74,15 @@ export interface IFormattedDataPoint {
   total?: number;
 }
 
+/** A day of a daily chart's range that the server had no time to compute. */
+export interface IChartGap {
+  timestamp: string;
+  label: string;
+  value: null;
+}
+
+export type ILineChartPoint = IFormattedDataPoint | IChartGap;
+
 export type TooltipFormatter = ({
   value,
   total,

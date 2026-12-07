@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"math"
 	"net/http"
+	"slices"
 	"time"
 
 	"github.com/RoaringBitmap/roaring"
@@ -29,6 +30,13 @@ const (
 	// chartRequestTimeout bounds the storage work of one chart request so it
 	// fails before the server's write timeout instead of running unbounded.
 	chartRequestTimeout = 30 * time.Second
+
+	// chartDailyPointsBudget is how long a request keeps adding days to a
+	// chart read one day at a time. Past it the request returns the days it
+	// has, so large instances get a chart with fewer points instead of a
+	// timeout. It starts at the first day read: the time resolving the filters
+	// took says nothing about what a day costs.
+	chartDailyPointsBudget = 10 * time.Second
 )
 
 // Service is the chart bounded context service implementation.
@@ -41,7 +49,8 @@ type Service struct {
 	hostCache *hostFilterCache
 	logger    *slog.Logger
 
-	requestTimeout time.Duration
+	requestTimeout    time.Duration
+	dailyPointsBudget time.Duration
 }
 
 // NewService creates a new chart service.
@@ -55,7 +64,8 @@ func NewService(authz platform_authz.Authorizer, store types.Datastore, viewerPr
 		hostCache: newHostFilterCache(hostFilterCacheTTL),
 		logger:    logger,
 
-		requestTimeout: chartRequestTimeout,
+		requestTimeout:    chartRequestTimeout,
+		dailyPointsBudget: chartDailyPointsBudget,
 	}
 }
 
@@ -151,7 +161,8 @@ func (s *Service) GetChartData(ctx context.Context, metric string, opts api.Requ
 	}
 	bucketSize := time.Duration(hours) * time.Hour
 
-	startDate, endDate := computeBucketRange(time.Now(), bucketSize, opts.Days, opts.TZOffsetMinutes)
+	now := time.Now()
+	startDate, endDate := computeBucketRange(now, bucketSize, opts.Days, opts.TZOffsetMinutes)
 
 	storageCtx, cancel := context.WithTimeout(ctx, s.requestTimeout)
 	defer cancel()
@@ -204,7 +215,12 @@ func (s *Service) GetChartData(ctx context.Context, metric string, opts api.Requ
 		}
 	}
 
-	data, err := s.store.GetSCDData(storageCtx, metric, startDate, endDate, bucketSize, dataset.SampleStrategy(), filterMask, entityIDs)
+	var data []api.DataPoint
+	if dataset.SampleStrategy() == api.SampleStrategySnapshot && bucketSize == 24*time.Hour {
+		data, err = s.dailySnapshotPoints(ctx, storageCtx, metric, startDate, opts.Days, filterMask, entityIDs)
+	} else {
+		data, err = s.store.GetSCDData(storageCtx, metric, startDate, endDate, bucketSize, dataset.SampleStrategy(), filterMask, entityIDs)
+	}
 	if err != nil {
 		return nil, chartStorageError(ctx, storageCtx, err)
 	}
@@ -232,6 +248,68 @@ func (s *Service) GetChartData(ctx context.Context, metric string, opts api.Requ
 		},
 		Data: data,
 	}, nil
+}
+
+// dailySnapshotPoints returns the daily buckets GetSCDData would for a
+// snapshot dataset, read one day at a time. A day's point needs only the rows
+// live at the end of that day, where the range read loads every row of the
+// window. It stops reading days once it has used its budget, so the result
+// holds between one and `days` points, oldest first and always ending today.
+// The days are read in spreadDays order, so the points of a request that ran
+// out of time still span the whole range.
+func (s *Service) dailySnapshotPoints(
+	ctx, storageCtx context.Context,
+	dataset string,
+	startDate time.Time,
+	days int,
+	filterMask *roaring.Bitmap,
+	entityIDs []string,
+) ([]api.DataPoint, error) {
+	const day = 24 * time.Hour
+	begin := time.Now()
+	points := make([]api.DataPoint, 0, days)
+	for _, i := range spreadDays(days) {
+		dayStart := startDate.Add(time.Duration(i) * day)
+		value, err := s.store.GetSCDSnapshotAt(storageCtx, dataset, dayStart.Add(day), filterMask, entityIDs)
+		if err != nil {
+			// The request deadline cut off a later read: the days read so far are still a chart.
+			if len(points) > 0 && ctx.Err() == nil && storageCtx.Err() != nil {
+				break
+			}
+			return nil, err
+		}
+		points = append(points, api.DataPoint{Timestamp: dayStart, Value: value})
+		if time.Since(begin) >= s.dailyPointsBudget {
+			break
+		}
+	}
+	slices.SortFunc(points, func(a, b api.DataPoint) int { return a.Timestamp.Compare(b.Timestamp) })
+	return points, nil
+}
+
+// spreadDays orders the days 1..n so that however many of them are read, they
+// cover the range about evenly: the last day (today), the first, then the
+// middle of every remaining gap, newer gaps first.
+func spreadDays(n int) []int {
+	order := make([]int, 0, n)
+	order = append(order, n)
+	if n == 1 {
+		return order
+	}
+	order = append(order, 1)
+	type gap struct{ lo, hi int }
+	gaps := []gap{{1, n}}
+	for len(gaps) > 0 {
+		g := gaps[0]
+		gaps = gaps[1:]
+		if g.hi-g.lo < 2 {
+			continue
+		}
+		mid := (g.lo + g.hi) / 2
+		order = append(order, mid)
+		gaps = append(gaps, gap{mid, g.hi}, gap{g.lo, mid})
+	}
+	return order
 }
 
 // chartStorageError turns an error caused by the request deadline into a 422,
