@@ -62,7 +62,7 @@ const selectFileNamed = async (container: HTMLElement, name: string) => {
 };
 
 const TARGET_BANNER_COPY = /If multiple versions target the same host, Fleet will deploy the one that was added first\./i;
-const IPA_DUAL_PLATFORM_COPY = /Fleet adds this app for both iOS and iPadOS\. Edit each platform separately\. Changes to one don't apply to the other\./i;
+const IPA_DUAL_PLATFORM_COPY = /iOS apps are added for iOS and iPadOS, and each is edited separately\. tvOS apps are added for tvOS only\./i;
 
 describe("PackageForm", () => {
   describe("Target section on the single-package Add flow", () => {
@@ -75,26 +75,25 @@ describe("PackageForm", () => {
       expect(screen.queryByText("Self service")).not.toBeInTheDocument();
     });
 
-    it("renders the Target section with the first-added banner once a file is selected", () => {
+    it("renders the Target section without the first-added banner once a file is selected", () => {
       // `defaultSoftware` seeds initialFormData.software (the form casts it to
       // File internally), which is the same signal the Add flow raises when
       // the user picks a file. Uses the ISoftwarePackage mock to satisfy the
       // prop's declared type.
       renderForm({ defaultSoftware: createMockSoftwarePackage() });
-      expect(screen.getByText(TARGET_BANNER_COPY)).toBeInTheDocument();
+      // A new title has no other version yet, so the install-order banner is hidden.
+      expect(screen.queryByText(TARGET_BANNER_COPY)).not.toBeInTheDocument();
       expect(screen.getByLabelText("All hosts")).toBeInTheDocument();
       expect(screen.getByLabelText("Custom")).toBeInTheDocument();
       expect(screen.getByText("Self service")).toBeInTheDocument();
     });
 
-    it("omits the first-added banner on the Edit flow", () => {
+    it("shows the first-added banner on the Edit flow", () => {
       renderForm({
         isEditingSoftware: true,
         defaultSoftware: createMockSoftwarePackage(),
       });
-      // Target selector is present on Edit, but the banner is not — the
-      // install-order copy only applies to Add flows.
-      expect(screen.queryByText(TARGET_BANNER_COPY)).not.toBeInTheDocument();
+      expect(screen.getByText(TARGET_BANNER_COPY)).toBeInTheDocument();
       expect(screen.getByLabelText("All hosts")).toBeInTheDocument();
       expect(screen.getByLabelText("Custom")).toBeInTheDocument();
     });
@@ -116,6 +115,33 @@ describe("PackageForm", () => {
         screen.queryByText(IPA_DUAL_PLATFORM_COPY)
       ).not.toBeInTheDocument();
     });
+  });
+
+  describe("Self service on the .ipa Edit flow", () => {
+    it("hides Self service for a tvOS app and keeps the Target section", () => {
+      renderForm({
+        isEditingSoftware: true,
+        defaultSoftware: createMockSoftwarePackageIos({
+          name: "MyTVApp.ipa",
+          platform: "tvos",
+        }),
+      });
+      expect(screen.queryByText("Self service")).not.toBeInTheDocument();
+      expect(screen.getByLabelText("All hosts")).toBeInTheDocument();
+      expect(screen.getByLabelText("Custom")).toBeInTheDocument();
+    });
+
+    it.each(["ios", "ipados"])(
+      "shows Self service for an %s app",
+      (platform) => {
+        renderForm({
+          isEditingSoftware: true,
+          defaultSoftware: createMockSoftwarePackageIos({ platform }),
+        });
+        expect(screen.getByText("Self service")).toBeInTheDocument();
+        expect(screen.getByLabelText("All hosts")).toBeInTheDocument();
+      }
+    );
   });
 
   describe("Advanced options section", () => {

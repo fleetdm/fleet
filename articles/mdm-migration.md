@@ -14,7 +14,7 @@ This guide provides instructions for migrating devices from your current MDM sol
 
 ## Migrate hosts
 
-> During MDM migration, Fleet doesn't run the full setup experience. The [managed local account](https://fleetdm.com/guides/setup-experience#managed-local-account) is not created. Only Fleet's agent is installed.
+> During MDM migration, Fleet doesn't run the full setup experience. The [managed local account](https://fleetdm.com/guides/setup-experience#managed-account) is not created. Only Fleet's agent is installed.
 >
 > Whether the [bootstrap package](https://fleetdm.com/guides/setup-experience#bootstrap-package) installs depends on how the host enrolls:
 >
@@ -35,9 +35,9 @@ First, [enroll your hosts](https://fleetdm.com/guides/enroll-hosts) to Fleet by 
 
 ### Step 2: Assign hosts in Apple Business (AB) to Fleet
 
-1. In AB, unassign your hosts from your current MDM solution by selecting **Inventory** > **Devices** then **Select** and then selecting **Select All**. Then, select **Actions** > **Unassign device management**.
+1. In AB, unassign your hosts from your current MDM solution by selecting **Devices** > **Inventory** then **Select** and then selecting **Select All**. Then, select **Actions** > **Unassign device management**.
 
-2. Assign these hosts to Fleet: select **Inventory** > **Devices** then **Select** and then selecting **Select All**. Then, select **Actions** > **Assign device management** and select your Fleet server in the dropdown.
+2. Assign these hosts to Fleet: select **Devices** > **Inventory** then **Select** and then selecting **Select All**. Then, select **Actions** > **Assign device management** and select your Fleet server in the dropdown.
 
 ### Step 3: Choose migration workflow and migrate hosts
 

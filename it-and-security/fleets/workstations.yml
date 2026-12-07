@@ -549,6 +549,24 @@ software:
         - Macs with Adobe Acrobat Pro installed
       categories:
         - Productivity
+    - slug: imazing/darwin # iMazing for macOS
+      self_service: true
+      labels_include_any:
+        - Macs with iMazing installed
+      categories:
+        - Utilities
+    - slug: imazing-profile-editor/darwin # iMazing Profile Editor for macOS
+      self_service: false
+      labels_include_any:
+        - Macs with iMazing Profile Editor installed
+    - slug: suspicious-package/darwin # Suspicious Package for macOS
+      self_service: false
+      labels_include_any:
+        - Macs with Suspicious Package installed
+    - slug: windows-app/darwin # Windows App for macOS
+      self_service: false
+      labels_include_any:
+        - Macs with Windows App installed
     # Windows apps
     - slug: 1password/windows # 1Password for Windows
       self_service: true
@@ -583,6 +601,7 @@ software:
       labels_include_any:
         - "x86-based Windows hosts"
     - slug: zoom/windows # Zoom for Windows (x86)
+      display_name: "Zoom"
       self_service: true
       setup_experience: true
       categories:

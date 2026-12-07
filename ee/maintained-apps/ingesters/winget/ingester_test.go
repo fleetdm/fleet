@@ -51,24 +51,6 @@ func TestWingetVersionManifestDirs(t *testing.T) {
 	assert.Equal(t, "16.0.19929.20062", got[1].GetName())
 }
 
-func TestFilterVersionPrefix(t *testing.T) {
-	dir := func(name string) *github.RepositoryContent {
-		return &github.RepositoryContent{Name: &name, Type: new("dir")}
-	}
-	in := []*github.RepositoryContent{dir("26.13.1"), dir("24.22.1"), dir("240.1"), dir("24"), dir("2.4.0")}
-
-	names := func(dirs []*github.RepositoryContent) []string {
-		var out []string
-		for _, d := range dirs {
-			out = append(out, d.GetName())
-		}
-		return out
-	}
-	assert.Equal(t, []string{"24.22.1", "24"}, names(filterVersionPrefix(in, "24")))
-	assert.Equal(t, names(in), names(filterVersionPrefix(in, "")))
-	assert.Empty(t, filterVersionPrefix(in, "22"))
-}
-
 func TestFuzzyMatchUnmarshalJSON(t *testing.T) {
 	tests := []struct {
 		name        string
@@ -458,6 +440,55 @@ func TestIngestValidations(t *testing.T) {
 			},
 		},
 		{
+			name:                "use display version when listed",
+			wantPatchedContains: "version_compare(version, '1.0.150.0')",
+			inputApp: inputApp{
+				Name:                        "Foo",
+				UniqueIdentifier:            "Foo",
+				PackageIdentifier:           "Foo",
+				InstallerArch:               "x64",
+				Slug:                        "foo/windows",
+				InstallScriptPath:           path.Join(tempDir, "install_script.ps1"),
+				UninstallScriptPath:         path.Join(tempDir, "uninstall_script.ps1"),
+				InstallerType:               "msi",
+				InstallerScope:              "machine",
+				UseDisplayVersionWhenListed: true,
+			},
+			cfg: serverConfig{
+				productCode:       "{ABCDEF}",
+				installerType:     "msi",
+				installerScope:    "machine",
+				installerArch:     "x64",
+				installerProdCode: "{ACBDEF}",
+				upgradeCode:       "{ABCDEF}",
+				displayVersion:    "1.0.150.0",
+			},
+		},
+		{
+			name:                "use display version when listed falls back to package version",
+			wantPatchedContains: "version_compare(version, '1.0')",
+			inputApp: inputApp{
+				Name:                        "Foo",
+				UniqueIdentifier:            "Foo",
+				PackageIdentifier:           "Foo",
+				InstallerArch:               "x64",
+				Slug:                        "foo/windows",
+				InstallScriptPath:           path.Join(tempDir, "install_script.ps1"),
+				UninstallScriptPath:         path.Join(tempDir, "uninstall_script.ps1"),
+				InstallerType:               "msi",
+				InstallerScope:              "machine",
+				UseDisplayVersionWhenListed: true,
+			},
+			cfg: serverConfig{
+				productCode:       "{ABCDEF}",
+				installerType:     "msi",
+				installerScope:    "machine",
+				installerArch:     "x64",
+				installerProdCode: "{ACBDEF}",
+				upgradeCode:       "{ABCDEF}",
+			},
+		},
+		{
 			name:    "enricher failure stops ingestion",
 			wantErr: "enriching manifest",
 			inputApp: inputApp{
@@ -698,6 +729,33 @@ func TestIngestValidations(t *testing.T) {
 				UninstallScriptPath: path.Join(tempDir, "uninstall_script.ps1"),
 				InstallerType:       "msi",
 				InstallerScope:      "machine",
+			},
+			cfg: serverConfig{
+				productCode:       "{ABCDEF}",
+				installerType:     "msi",
+				installerScope:    "machine",
+				installerArch:     "x64",
+				installerProdCode: "{ACBDEF}",
+				upgradeCode:       "{ABCDEF}",
+			},
+		},
+		{
+			name:        "devin desktop patched query flags legacy windsurf",
+			wantExists:  "SELECT 1 FROM programs WHERE name = 'Devin' AND publisher = 'Codeium';",
+			wantPatched: "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE publisher = 'Codeium' AND (name = 'Windsurf' OR (name = 'Devin' AND version_compare(version, '1.0') < 0)));",
+			wantOpen:    "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) IN ('devin.exe','windsurf.exe'));",
+			inputApp: inputApp{
+				Name:                "Devin Desktop",
+				UniqueIdentifier:    "Devin",
+				PackageIdentifier:   "Foo",
+				ProgramPublisher:    "Codeium",
+				InstallerArch:       "x64",
+				Slug:                "devin-desktop/windows",
+				InstallScriptPath:   path.Join(tempDir, "install_script.ps1"),
+				UninstallScriptPath: path.Join(tempDir, "uninstall_script.ps1"),
+				InstallerType:       "msi",
+				InstallerScope:      "machine",
+				OpenProcessNames:    []string{"Devin.exe", "Windsurf.exe"},
 			},
 			cfg: serverConfig{
 				productCode:       "{ABCDEF}",
@@ -1030,28 +1088,77 @@ func TestIngestOneVersionWalk(t *testing.T) {
 		require.ErrorContains(t, err, "504")
 		require.True(t, isTransientGitHubError(err), "the caller must recognize this error and skip the app")
 	})
+}
 
-	t.Run("version prefix skips dirs outside the release line", func(t *testing.T) {
-		// A 500 on 2.0 fails the ingest if that dir is fetched at all.
-		srv := newTwoVersionServer(t, http.StatusInternalServerError)
-		t.Cleanup(srv.Close)
+func TestIngestLocaleFallback(t *testing.T) {
+	ctx := context.Background()
+	var requested []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		writeYAMLContent := func(v any) {
+			bytes, err := yaml.Marshal(v)
+			if err != nil {
+				t.Errorf("marshaling fixture: %v", err)
+				return
+			}
+			str := string(bytes)
+			content := &github.RepositoryContent{Name: new("Foo"), Content: &str}
+			if err := json.NewEncoder(w).Encode(content); err != nil {
+				t.Errorf("encoding fixture: %v", err)
+			}
+		}
 
-		in := input
-		in.VersionPrefix = "1"
-		out, err := newIngester(srv).ingestOne(ctx, in)
-		require.NoError(t, err)
-		require.Equal(t, "1.0", out.Version)
+		requested = append(requested, r.URL.Path)
+		switch r.URL.Path {
+		case "/repos/microsoft/winget-pkgs/contents/manifests/f/Foo":
+			content := []github.RepositoryContent{{Name: new("1.0"), Type: new("dir")}}
+			if err := json.NewEncoder(w).Encode(content); err != nil {
+				t.Errorf("encoding fixture: %v", err)
+			}
+
+		case "/repos/microsoft/winget-pkgs/contents/manifests/f/Foo/1.0/Foo.installer.yaml":
+			writeYAMLContent(installerManifest{
+				ProductCode:    "{ABCDEF}",
+				InstallerType:  "msi",
+				Scope:          "machine",
+				PackageVersion: "1.0",
+				Installers: []installer{
+					{Architecture: "x64", InstallerType: "msi", ProductCode: "{ABCDEF}", Scope: "machine"},
+				},
+			})
+
+		case "/repos/microsoft/winget-pkgs/contents/manifests/f/Foo/1.0/Foo.locale.en-US.yaml":
+			w.WriteHeader(http.StatusNotFound)
+			_, _ = w.Write([]byte(`{"message": "Not Found"}`))
+
+		case "/repos/microsoft/winget-pkgs/contents/manifests/f/Foo/1.0/Foo.locale.en.yaml":
+			writeYAMLContent(localeManifest{PackageName: "foo", Publisher: "Bar, Inc."})
+
+		default:
+			w.WriteHeader(http.StatusBadRequest)
+			t.Errorf("unexpected path %s", r.URL.Path)
+		}
+	}))
+	t.Cleanup(srv.Close)
+
+	gc := github.NewClient(srv.Client())
+	u, err := url.Parse(srv.URL + "/")
+	require.NoError(t, err)
+	gc.BaseURL = u
+	i := &wingetIngester{logger: slog.New(slog.DiscardHandler), githubClient: gc}
+
+	out, err := i.ingestOne(ctx, inputApp{
+		Name:              "Foo",
+		UniqueIdentifier:  "Foo",
+		PackageIdentifier: "Foo",
+		Slug:              "foo/windows",
+		InstallerArch:     "x64",
+		InstallerType:     "msi",
+		InstallerScope:    "machine",
 	})
-
-	t.Run("version prefix with no matching dirs fails", func(t *testing.T) {
-		srv := newTwoVersionServer(t, http.StatusOK)
-		t.Cleanup(srv.Close)
-
-		in := input
-		in.VersionPrefix = "3"
-		_, err := newIngester(srv).ingestOne(ctx, in)
-		require.ErrorContains(t, err, "no version manifest directories found")
-	})
+	require.NoError(t, err)
+	require.Equal(t, "1.0", out.Version)
+	require.Contains(t, out.Queries.Exists, "publisher = 'Bar, Inc.'")
+	require.Contains(t, requested, "/repos/microsoft/winget-pkgs/contents/manifests/f/Foo/1.0/Foo.locale.en.yaml")
 }
 
 func TestIngestNestedInstallerType(t *testing.T) {

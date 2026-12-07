@@ -18,6 +18,10 @@ This handbook page details processes specific to working [with](#contact-us) and
 - To **make a request** of the Marketing department, [create an issue](https://github.com/fleetdm/confidential/issues/new?assignees=&labels=%3Ahelp-marketing&projects=&template=1-custom-request.md&title=Request%3A+_______________________) and a team member will get back to you within one business day. (If urgent, at-mention a [team member](#team) in the [:help-marketing](https://fleetdm.slack.com/archives/C01ALP02RB5) Slack channel.)
   - Please use **issue comments and GitHub mentions** to communicate follow-ups or answer questions related to your request.
   - Any Fleet team member can [view the kanban board](https://github.com/orgs/fleetdm/projects/94) for this department, including pending tasks and the status of new requests.
+- To **request content**, like a guide, article, blog post, or sales collateral, [create an issue with the `:mktg-content` label](https://github.com/fleetdm/confidential/issues/new?labels=%3Amktg-content&title=Content%20request%3A+) in the fleetdm/confidential repository. In the issue, include:
+  - **What you need:** the type of content, the topic, who it's for, and any source material or examples.
+  - **When you need it by:** the date, and what it's for (for example, a customer meeting or an event).
+  - Any Fleet team member can track content requests on the [Content planning board](https://github.com/orgs/fleetdm/projects/114).
 
 
 ### Press boilerplate text
@@ -97,9 +101,14 @@ The Marketing department is directly responsible for achieving revenue pipeline�
 
 ### Prepare "Let's get you set up!" meeting notes
 
-Before each group call, copy the attendees from the "Let's get you set up! (group office hours)" calendar event and paste them into the correct section of the ["Let's get you set up!" meeting notes](https://docs.google.com/document/d/1rlvueDlTqiz0cyH426nVL6LXpv9MWDUtXW6YiMT3oK8/edit?tab=t.0#heading=h.l967l3n9mjnd), be sure to use the format listed in the doc.
-On Thursdays, marketing reviews the names and accounts for upcoming meetings and checks how many hosts each account has. If an account has more than 500 hosts, post a message in the #help-gtm-ops Slack channel.
+Before each group call, copy the attendees from the "Let's get you set up! (group office hours)" calendar event and paste them into the correct section of the ["Let's get you set up!" meeting notes](https://docs.google.com/document/d/1QklSvkIrAKP3WolGXiTd0puJwn-vJENeoq_bitAORYg/edit?tab=t.0), be sure to use the format listed in the doc.
+On Thursdays, marketing reviews the names and accounts for upcoming meetings and checks how many hosts each account has. If an account has more than 500 hosts, post a message in the [#g-first-impressions Slack channel](https://fleetdm.slack.com/archives/C097P4TAPRR).
 Add notes in the meeting document if you cannot find a Salesforce account for an attendee, and include any other relevant information needed for the call to run smoothly.
+
+
+### Route a non-ICP prospect to "Let's get you set up!"
+
+When a prospect is not an ICP fit (for example, an organization with only a few dozen hosts), send them to the "Let's get you set up!" group office hours instead of booking time with sales: [https://calendly.com/fleetdm/chat](https://calendly.com/fleetdm/chat)
 
 
 ### Monitor the #help-marketing Slack channel
@@ -131,7 +140,7 @@ Fleet's Head of Marketing is directly responsible for the accuracy of event loca
 
 ### Review competitor exclusion list
 
-Paid ads should never spend money on companies that compete with Fleet. Every active LinkedIn ad set applies the competitor exclusion list, and the list itself stays current (see ["Update list of competitors"](https://fleetdm.com/handbook/marketing#update-list-of-competitors)). Each quarter, the GTM Engineer, the CEO, the CTO, and the Head of GTM Architecture review it together:
+Paid ads should never spend money on companies that compete with Fleet. Every active LinkedIn ad set applies the competitor exclusion list, and the list itself stays current (see ["Update list of competitors"](https://fleetdm.com/handbook/marketing#update-list-of-competitors)). Each quarter, the GTM Engineer, the CEO, the CTO review it together:
 
 1. For each competitor on the competitor exclusion list, search the company name in the [dynamic company list segment builder](https://www.linkedin.com/campaignmanager/accounts/509911695/companies/?businessId=personal&companyNameSearch=tanium&crmFilters=%7B%22openOpportunityCountFilter%22%3A%22ALL%22%2C%22pipelineValueFilter%22%3A%22ALL%22%2C%22revenueWonFilter%22%3A%22ALL%22%2C%22closedLostValueFilter%22%3A%22ALL%22%7D&lookbackWindow=LAST_30_DAYS) in LinkedIn Campaign Manager (the example link searches "tanium"; change `companyNameSearch` to the competitor's name).
 2. Confirm that the competitor received no paid impressions, clicks, or engagements over the last 30 days.
@@ -144,7 +153,7 @@ When a new competitor or category of competitors is identified (for example, thr
 
 1. Update [Competition](https://docs.google.com/spreadsheets/d/1zwr59MpruIw4dsV-Qbk8xFbMrbHAV3qaRJDWM7-YrwU/edit?gid=611626809#gid=611626809) (Fleet's feature chart / competitors database) with the players in the new category and make sure all details are filled out for each product, including subsidiaries, parent companies, and the category each competes in.
 2. Ask the GTM Engineer to update ads so that Fleet doesn't accidentally advertise to those competitors: update [this spreadsheet used for uploading to LI ads](https://docs.google.com/spreadsheets/d/1VqG87Jxtwn7dX94yJW2E2338zBtVrg9hLXSiBLtFhPA/edit?gid=1226811520#gid=1226811520) and reupload it to the [matched audience for competitors](https://www.linkedin.com/campaignmanager/accounts/509911695/audiences/matched/88570054/matched-companies?businessId=personal).
-3. Ask the Head of GTM Architecture to update Salesforce so that Fleet doesn't accidentally take calls with those competitors, as if they were prospective customers.
+3. Update Salesforce so that Fleet doesn't accidentally take calls with those competitors, as if they were prospective customers.
 
 
 ### Promote a workshop on LinkedIn
@@ -165,12 +174,12 @@ When a new competitor or category of competitors is identified (for example, thr
 
 ### Settle event strategy
 
-Events are settled in advance to provide ample time for strategy and planning. This includes any event that Fleet pays to attend or sponsor. The Content Specialist, Head of Strategic Growth, and Head of People will meet weekly to settle upcoming events and manage the execution of planned events using the ["🎪 Events" spreadsheet](https://docs.google.com/spreadsheets/d/1YQXAX2Q_WnGkAwMYjMbQpV3nbCj7gOBbv7Y0u4twxzQ/edit) (private Google doc) and the [Event planning agenda](https://docs.google.com/document/d/190wBBkf8pPMX4lLsjfnTv4KL7n0lffT1aJwvAM9--Jg/edit?tab=t.0).
+Events are settled in advance to provide ample time for strategy and planning. This includes any event that Fleet pays to attend or sponsor. The Content Specialist and Head of People will meet weekly to settle upcoming events and manage the execution of planned events using the ["🎪 Events" spreadsheet](https://docs.google.com/spreadsheets/d/1YQXAX2Q_WnGkAwMYjMbQpV3nbCj7gOBbv7Y0u4twxzQ/edit) (private Google doc) and the [Event planning agenda](https://docs.google.com/document/d/190wBBkf8pPMX4lLsjfnTv4KL7n0lffT1aJwvAM9--Jg/edit?tab=t.0).
 
 
 > DRIs:
 > 
-> The Head of Strategic Growth is the DRI for planning GitOps workshops.
+> The [Technical Education Lead](https://fleetdm.com/handbook/it#team) is the DRI for planning GitOps workshops.
 > The [Content Specialist](https://fleetdm.com/handbook/marketing#team) is the DRI for event execution.
 > The [Head of People](https://fleetdm.com/handbook/marketing#team) serves as the DRI for managing the event process.
 
@@ -207,6 +216,42 @@ To keep finance's projections accurate:
 1. When an event is confirmed or its costs change, the Marketing Coordinator updates column W in the [event spreadsheet](https://docs.google.com/spreadsheets/d/1YQXAX2Q_WnGkAwMYjMbQpV3nbCj7gOBbv7Y0u4twxzQ/edit?pli=1&gid=692710204#gid=692710204).
 2. Finance updates actual spend in the Budgets tab every month, after the books close.
 3. If a change in plans affects the quarterly budget, ping the CFO in the [#help-marketing](https://fleetdm.slack.com/archives/C01ALP02RB5) channel so the Budgets tab can be updated.
+
+
+### Offer NFR license keys at an event
+
+At some events, Fleet offers attendees a free not-for-resale (NFR) Fleet Premium license key. Attendees sign up with a Google Form, and Fleeties send each person a key after the event. This is different from [NFR instances](https://fleetdm.com/handbook/company/go-to-market-operations#nfr-instances) for partners.
+
+All event NFR license keys are valid for 2 years and cover 10 devices.
+
+#### Create the signup form
+
+1. In the event's Google Drive folder, click **New** > **Google Forms** > **Blank form**, and name it "[Event name] NFR signup." For more help, see Google's guide to [creating a form](https://support.google.com/docs/answer/6281888).
+2. Add these questions. Make first name, last name, and email required, so every key has someone to go to. For help, see Google's guide to [question types](https://support.google.com/docs/answer/7322334).
+
+   | Question | Type |
+   |----------|------|
+   | First name | Short answer |
+   | Last name | Short answer |
+   | Slack handle in the event's community Slack (for example, MacAdmins Slack) | Short answer |
+   | Email | Short answer, with **Response validation** set to **Email address** (in the question's ⋮ menu) |
+   | LinkedIn | Short answer |
+   | I would like to schedule a demo | Multiple choice: "Yes" and "No" |
+   | Comments (optional) | Paragraph |
+   | T-shirt size (only if Fleet is sending shirts) | Dropdown, with the sizes you have |
+   | Mailing address for T-shirt (only if Fleet is sending shirts) | Paragraph |
+
+3. Link the responses to a spreadsheet: click **Responses** > **Summary** > **⋮** > **Select destination for responses** > **Create a new spreadsheet** > **Create**. Then move the sheet into the event's folder. For more help, see Google's guide to [choosing where to save responses](https://support.google.com/docs/answer/2917686).
+4. In the sheet, add three columns after the form's columns: "Fleetie notes," "License key," and "Key sent?" Keep the sheet shared only with Fleeties, since it holds license keys and personal details.
+5. Make sure people outside Fleet can respond. Fleet's Google Workspace may limit forms to Fleet accounts by default. Check the form's publish settings (see Google's guide to [publishing and sharing a form](https://support.google.com/docs/answer/2839588)), then open the form's link in a private browser window to confirm that it loads without a Fleet sign-in.
+6. Make a QR code from the form's link. Share it at the booth, on a slide in any Fleet talk, and in the event's Slack channel.
+
+#### Send license keys
+
+1. During the event, add context from your conversations (current MDM, renewal dates, demo interest) to the "Fleetie notes" column.
+2. After the event, a [Solutions Consultant (SC)](https://fleetdm.com/handbook/sales#team) generates a key for each signup (2 years, 10 devices) at [fleetdm.com/admin/generate-license](https://fleetdm.com/admin/generate-license), using the person's first and last name as the organization, and pastes it in the "License key" column.
+3. The SC sends each person their key in a Slack DM, or by email if they don't have a Slack account. Then the SC fills in "Key sent?" with "yes" and their name.
+4. Route demo requests and anyone with useful "Fleetie notes" through the [field event follow-up](https://fleetdm.com/handbook/company/go-to-market-operations#field-event-follow-up) process.
 
 
 ### Settle content strategy
@@ -505,5 +550,5 @@ Please see [handbook/company/communications#events](https://fleetdm.com/handbook
 ##### Video
 Please see [handbook/company/communications#video](https://fleetdm.com/handbook/company/communications#video)
 
-<meta name="maintainedBy" value="ireedy">
+<meta name="maintainedBy" value="allenhouchins">
 <meta name="title" value="🫧 Marketing">

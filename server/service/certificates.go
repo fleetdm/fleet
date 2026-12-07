@@ -9,7 +9,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/fleetdm/fleet/v4/pkg/removednames"
 	"github.com/fleetdm/fleet/v4/server/authz"
 	"github.com/fleetdm/fleet/v4/server/contexts/ctxerr"
 	hostctx "github.com/fleetdm/fleet/v4/server/contexts/host"
@@ -278,7 +277,7 @@ func (svc *Service) GetDeviceCertificateTemplate(ctx context.Context, id uint) (
 	var endUsersMemo []fleet.HostEndUser
 
 	subjectName, ok, err := svc.expandCertVar(ctx, certificate, certificate.SubjectName,
-		"Could not replace certificate variables", host, &endUsersMemo)
+		"Could not replace certificate variables", host, &endUsersMemo, escapeDNValue)
 	if err != nil {
 		return nil, err
 	}
@@ -289,7 +288,7 @@ func (svc *Service) GetDeviceCertificateTemplate(ctx context.Context, id uint) (
 
 	if certificate.SubjectAlternativeName != "" {
 		san, ok, err := svc.expandCertVar(ctx, certificate, certificate.SubjectAlternativeName,
-			"Could not replace certificate variables in subject_alternative_name", host, &endUsersMemo)
+			"Could not replace certificate variables in subject_alternative_name", host, &endUsersMemo, escapeSANValue)
 		if err != nil {
 			return nil, err
 		}
@@ -444,9 +443,8 @@ func (svc *Service) resolveTeamNamesForSpecs(ctx context.Context, specs []*fleet
 			continue
 		}
 
-		if strings.EqualFold(spec.Team, fleet.ReservedNameNoTeam) {
-			return nil, fleet.NewInvalidArgumentError("specs.fleet",
-				removednames.Message(fmt.Sprintf("%q", fleet.ReservedNameNoTeam), fmt.Sprintf("%q", fleet.DisplayNameNoTeam)))
+		if reason, removed := removedFleetName(spec.Team, false); removed {
+			return nil, fleet.NewInvalidArgumentError("specs.fleet", reason)
 		}
 		if spec.Team == "" || fleet.IsUnassignedFleetName(spec.Team) {
 			teamNameToID[spec.Team] = 0

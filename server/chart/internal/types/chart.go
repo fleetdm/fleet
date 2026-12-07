@@ -101,13 +101,13 @@ type Datastore interface {
 	// GetSCDData returns per-bucket distinct-host counts for a dataset over the
 	// given range at the given bucket size. Aggregation within a bucket depends
 	// on the sample strategy:
-	//   - Accumulate: OR every row that overlaps the bucket ("hosts observed at
-	//     any point during the bucket").
-	//   - Snapshot: for each entity, pick the row active at bucketEnd, then OR
-	//     across entities ("state as of the end of the bucket").
+	//   - Accumulate: OR every row whose midpoint falls in the bucket ("hosts
+	//     observed at any point during the bucket").
+	//   - Snapshot: OR every row active at bucketEnd ("state as of the end of
+	//     the bucket").
 	// filterMask is always applied via bitmap AND — callers build it via
 	// GetHostIDsForFilter + chart.NewBitmap, usually through a cache.
-	// The entity filter is applied via entity_id IN.
+	// The entity filter is applied via entity_id IN, or in Go for long lists.
 	GetSCDData(
 		ctx context.Context,
 		dataset string,
@@ -117,6 +117,18 @@ type Datastore interface {
 		filterMask *roaring.Bitmap,
 		entityIDs []string,
 	) ([]api.DataPoint, error)
+
+	// GetSCDSnapshotAt returns the distinct-host count of a snapshot dataset
+	// at one instant: the hosts in the rows live at `at`. filterMask and
+	// entityIDs apply as in GetSCDData. It reads only the rows live at the
+	// instant, so a caller can build a chart one point at a time.
+	GetSCDSnapshotAt(
+		ctx context.Context,
+		dataset string,
+		at time.Time,
+		filterMask *roaring.Bitmap,
+		entityIDs []string,
+	) (int, error)
 
 	// GetHostIDsForFilter returns the host IDs that match the given host filter.
 	GetHostIDsForFilter(ctx context.Context, hostFilter *HostFilter) ([]uint, error)

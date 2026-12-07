@@ -197,6 +197,9 @@ func TestCreatingCertificateAuthorities(t *testing.T) {
 			// check for
 			return nil, errors.New("mock error to avoid NewActivity panic")
 		}
+		ds.ListCertificateAuthoritiesFunc = func(ctx context.Context) ([]*fleet.CertificateAuthoritySummary, error) {
+			return nil, nil
+		}
 		authorizer, err := authz.NewAuthorizer()
 		require.NoError(t, err)
 
@@ -255,7 +258,7 @@ func TestCreatingCertificateAuthorities(t *testing.T) {
 		incoming := fleet.GroupedCertificateAuthorities{
 			DigiCert: []fleet.DigiCertCA{{Name: "DigicertWIFI", URL: digicertURL}},
 		}
-		err = svc.BatchApplyCertificateAuthorities(ctx, incoming, fleet.BatchApplyCertificateAuthoritiesOpts{ViaGitOps: true})
+		_, err = svc.BatchApplyCertificateAuthorities(ctx, incoming, fleet.BatchApplyCertificateAuthoritiesOpts{ViaGitOps: true})
 		require.EqualError(t, err, "Server private key must be configured. Learn more: https://fleetdm.com/learn-more-about/fleet-server-private-key")
 	})
 
@@ -264,11 +267,11 @@ func TestCreatingCertificateAuthorities(t *testing.T) {
 		ds.GetGroupedCertificateAuthoritiesFunc = func(ctx context.Context, includeSecrets bool) (*fleet.GroupedCertificateAuthorities, error) {
 			return &fleet.GroupedCertificateAuthorities{}, nil
 		}
-		ds.BatchApplyCertificateAuthoritiesFunc = func(ctx context.Context, ops fleet.CertificateAuthoritiesBatchOperations) error {
+		ds.BatchApplyCertificateAuthoritiesFunc = func(ctx context.Context, ops fleet.CertificateAuthoritiesBatchOperations) ([]uint, error) {
 			require.Empty(t, ops.Add)
 			require.Empty(t, ops.Update)
 			require.Empty(t, ops.Delete)
-			return nil
+			return nil, nil
 		}
 		authorizer, err := authz.NewAuthorizer()
 		require.NoError(t, err)
@@ -280,7 +283,7 @@ func TestCreatingCertificateAuthorities(t *testing.T) {
 		svc.config.Server.PrivateKey = ""
 		ctx := viewer.NewContext(context.Background(), viewer.Viewer{User: &fleet.User{GlobalRole: new(fleet.RoleAdmin)}})
 
-		err = svc.BatchApplyCertificateAuthorities(ctx, fleet.GroupedCertificateAuthorities{}, fleet.BatchApplyCertificateAuthoritiesOpts{ViaGitOps: true})
+		_, err = svc.BatchApplyCertificateAuthorities(ctx, fleet.GroupedCertificateAuthorities{}, fleet.BatchApplyCertificateAuthoritiesOpts{ViaGitOps: true})
 		require.NoError(t, err)
 		require.True(t, ds.BatchApplyCertificateAuthoritiesFuncInvoked)
 	})
@@ -488,6 +491,19 @@ func TestCreatingCertificateAuthorities(t *testing.T) {
 		require.NotNil(t, createdCA.Password)
 		assert.Equal(t, createNDESSCEPRequest.NDESSCEPProxy.Password, *createdCA.Password)
 		verifyNilFieldsForType(t, createdCA)
+	})
+
+	t.Run("Create NDES SCEP CA - an NDES CA already exists", func(t *testing.T) {
+		svc, ctx := baseSetupForCATests()
+		ds := svc.ds.(*mock.Store)
+		ds.ListCertificateAuthoritiesFunc = func(context.Context) ([]*fleet.CertificateAuthoritySummary, error) {
+			return []*fleet.CertificateAuthoritySummary{{ID: 1, Name: "NDES", Type: string(fleet.CATypeNDESSCEPProxy)}}, nil
+		}
+		_, err := svc.NewCertificateAuthority(ctx, fleet.CertificateAuthorityPayload{NDESSCEPProxy: &fleet.NDESSCEPProxyCA{
+			URL: "https://ndes.example.com", AdminURL: "https://ndes-admin.example.com", Username: "ndes_user", Password: "ndes_password",
+		}})
+		require.EqualError(t, err, "Couldn't add certificate authority. Only a single NDES CA can be added.")
+		require.False(t, ds.NewCertificateAuthorityFuncInvoked)
 	})
 
 	t.Run("Create Smallstep SCEP CA - Happy path", func(t *testing.T) {

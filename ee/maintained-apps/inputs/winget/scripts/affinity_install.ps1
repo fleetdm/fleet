@@ -8,8 +8,8 @@
 
 $softwareName = "Affinity"
 $taskName = "fleet-install-$softwareName.msix"
-$scriptPath = "$env:PUBLIC\install-$softwareName.ps1"
-$exitCodeFile = "$env:PUBLIC\install-exitcode-$softwareName.txt"
+$taskRunning = 267009  # SCHED_S_TASK_RUNNING
+$stageDir = $null
 
 try {
 
@@ -96,55 +96,71 @@ try {
 
   Write-Host "Registering MSIX for logged-on user '$userName' via scheduled task..."
 
-  $userScript = @"
-`$msixPath = "$msixPath"
-`$exitCodeFile = "$exitCodeFile"
+  # The task runs elevated as that user, so stage its script in a new folder only SYSTEM
+  # and Administrators can write to. Add-AppxPackage reads the package as that user, who
+  # can't read Fleet's installer directory, so stage a copy of the package there too.
+  $sid = (New-Object System.Security.Principal.NTAccount($userName)).Translate(
+    [System.Security.Principal.SecurityIdentifier]).Value
+  $security = New-Object System.Security.AccessControl.DirectorySecurity
+  $security.SetAccessRuleProtection($true, $false)
+  foreach ($grant in @(@("S-1-5-18", "FullControl"), @("S-1-5-32-544", "FullControl"), @($sid, "ReadAndExecute"))) {
+    $security.AddAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule(
+      (New-Object System.Security.Principal.SecurityIdentifier($grant[0])), $grant[1],
+      "ContainerInherit, ObjectInherit", "None", "Allow")))
+  }
+  $stageDir = Join-Path $env:ProgramData ("fleet-affinity-" + [guid]::NewGuid().ToString("N"))
+  [void][System.IO.Directory]::CreateDirectory($stageDir, $security)
+  $stagedMsix = Join-Path $stageDir (Split-Path $msixPath -Leaf)
+  Copy-Item -LiteralPath $msixPath -Destination $stagedMsix -Force -ErrorAction Stop
+  $scriptPath = Join-Path $stageDir "install-$softwareName.ps1"
+
+  $userScript = @'
+param([string]$MsixPath)
 try {
-  Add-AppxPackage -Path `$msixPath -ErrorAction Stop | Out-String | Write-Host
-  Set-Content -Path `$exitCodeFile -Value 0
+  Add-AppxPackage -Path $MsixPath -ErrorAction Stop | Out-String | Write-Host
 } catch {
-  Write-Host "Add-AppxPackage failed: `$(`$_.Exception.Message)"
-  Set-Content -Path `$exitCodeFile -Value 1
+  Write-Host "Add-AppxPackage failed: $($_.Exception.Message)"
+  exit 1
 }
-"@
+'@
 
   Set-Content -Path $scriptPath -Value $userScript -Force
 
   $action = New-ScheduledTaskAction -Execute "powershell.exe" `
-    -Argument "-WindowStyle Hidden -ExecutionPolicy Bypass -File `"$scriptPath`""
-  $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries
+    -Argument "-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$scriptPath`" `"$stagedMsix`""
+  $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
   $principal = New-ScheduledTaskPrincipal -UserId $userName -RunLevel Highest
   $task = New-ScheduledTask -Action $action -Settings $settings -Principal $principal
   Register-ScheduledTask -TaskName $taskName -InputObject $task -User $userName -Force | Out-Null
-  Start-ScheduledTask -TaskName $taskName
 
   $startDate = Get-Date
-  $state = (Get-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue).State
-  while ($state -ne "Running") {
-    Start-Sleep -Seconds 1
-    if ((New-Timespan -Start $startDate).TotalSeconds -gt 30) {
-      Write-Host "Per-user registration task did not start within 30s; provisioned install is still valid."
+  $lastRun = (Get-ScheduledTaskInfo -TaskName $taskName -ErrorAction Stop).LastRunTime
+  Start-ScheduledTask -TaskName $taskName
+
+  # Wait for a result rather than for the "Running" state, which a fast task can
+  # enter and leave between polls. A task that's still queued hasn't updated
+  # LastRunTime yet.
+  $code = $null
+  Start-Sleep -Seconds 2
+  while ($true) {
+    $info = Get-ScheduledTaskInfo -TaskName $taskName -ErrorAction Stop
+    $state = (Get-ScheduledTask -TaskName $taskName -ErrorAction Stop).State
+    if ($info.LastRunTime -ne $lastRun -and $state -ne "Running" -and $info.LastTaskResult -ne $taskRunning) {
+      $code = $info.LastTaskResult
       break
     }
-    $state = (Get-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue).State
-  }
-
-  while ($state -eq "Running") {
-    Start-Sleep -Seconds 2
-    if ((New-Timespan -Start $startDate).TotalSeconds -gt 90) {
+    if ((New-TimeSpan -Start $startDate).TotalSeconds -gt 90) {
+      Stop-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue
       Write-Host "Per-user registration task did not complete within 90s; provisioned install is still valid."
       break
     }
-    $state = (Get-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue).State
+    Start-Sleep -Seconds 2
   }
 
-  if (Test-Path $exitCodeFile) {
-    $code = (Get-Content $exitCodeFile -ErrorAction SilentlyContinue | Select-Object -First 1).Trim()
-    if ($code -eq "0") {
-      Write-Host "Per-user registration completed for '$userName'."
-    } else {
-      Write-Host "Per-user registration did not complete cleanly (exit code: $code). Provisioned install is still valid."
-    }
+  if ($code -eq 0) {
+    Write-Host "Per-user registration completed for '$userName'."
+  } elseif ($null -ne $code) {
+    Write-Host "Per-user registration did not complete cleanly (exit code: $code). Provisioned install is still valid."
   }
 
   Start-Sleep -Seconds 5
@@ -155,6 +171,7 @@ try {
   Exit 1
 } finally {
   Unregister-ScheduledTask -TaskName $taskName -Confirm:$false -ErrorAction SilentlyContinue | Out-Null
-  Remove-Item -Path $scriptPath -Force -ErrorAction SilentlyContinue
-  Remove-Item -Path $exitCodeFile -Force -ErrorAction SilentlyContinue
+  if ($stageDir -and (Test-Path -LiteralPath $stageDir)) {
+    Remove-Item -LiteralPath $stageDir -Recurse -Force -ErrorAction SilentlyContinue
+  }
 }

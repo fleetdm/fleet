@@ -26,7 +26,9 @@ import { isPersonalEnrollment } from "interfaces/mdm";
 import {
   isAndroid,
   isAppleDevice,
-  isMobilePlatform,
+  isAppleMdmOnlyPlatform,
+  isAppleTV,
+  isNonQueryablePlatform,
   isWindows,
 } from "interfaces/platform";
 import { ROLLING_ARCH_LINUX_VERSIONS } from "interfaces/software";
@@ -139,7 +141,7 @@ const lastSeenTime = (
   seenTime: string,
   platform?: string
 ): string => {
-  if (platform && isMobilePlatform(platform)) {
+  if (platform && isNonQueryablePlatform(platform)) {
     return "Last seen: Not supported";
   }
   if (status !== "online") {
@@ -161,7 +163,13 @@ const allHostTableHeaders = (teamId?: number): IHostTableColumnConfig[] => [
         indeterminate: props.indeterminate,
         onChange: () => cellProps.toggleAllRowsSelected(),
       };
-      return <Checkbox {...checkboxProps} enableEnterToCheck />;
+      return (
+        <Checkbox
+          {...checkboxProps}
+          ariaLabel="Select all hosts on this page"
+          enableEnterToCheck
+        />
+      );
     },
     Cell: (cellProps: ISelectionCellProps) => {
       const props = cellProps.row.getToggleRowSelectedProps();
@@ -169,7 +177,13 @@ const allHostTableHeaders = (teamId?: number): IHostTableColumnConfig[] => [
         value: props.checked,
         onChange: () => cellProps.row.toggleRowSelected(),
       };
-      return <Checkbox {...checkboxProps} enableEnterToCheck />;
+      return (
+        <Checkbox
+          {...checkboxProps}
+          ariaLabel={`Select ${cellProps.row.original.display_name}`}
+          enableEnterToCheck
+        />
+      );
     },
     disableHidden: true,
   },
@@ -384,7 +398,7 @@ const allHostTableHeaders = (teamId?: number): IHostTableColumnConfig[] => [
         gigs_total_disk_space,
         gigs_all_disk_space,
       } = cellProps.row.original;
-      if (platform === "chrome") {
+      if (platform === "chrome" || isAppleTV(platform)) {
         return NotSupported;
       }
       return (
@@ -406,10 +420,7 @@ const allHostTableHeaders = (teamId?: number): IHostTableColumnConfig[] => [
     accessor: "cpu_type",
     id: "cpu_type",
     Cell: (cellProps: IHostTableStringCellProps) => {
-      if (
-        cellProps.row.original.platform === "ios" ||
-        cellProps.row.original.platform === "ipados"
-      ) {
+      if (isAppleMdmOnlyPlatform(cellProps.row.original.platform)) {
         return NotSupported;
       }
       return <TextCell value={cellProps.cell.value} />;
@@ -424,10 +435,7 @@ const allHostTableHeaders = (teamId?: number): IHostTableColumnConfig[] => [
     accessor: "memory",
     id: "memory",
     Cell: (cellProps: IHostTableNumberCellProps) => {
-      if (
-        cellProps.row.original.platform === "ios" ||
-        cellProps.row.original.platform === "ipados"
-      ) {
+      if (isAppleMdmOnlyPlatform(cellProps.row.original.platform)) {
         return NotSupported;
       }
       return (
@@ -495,7 +503,7 @@ const allHostTableHeaders = (teamId?: number): IHostTableColumnConfig[] => [
     id: "issues",
     sortDescFirst: true,
     Cell: (cellProps: IIssuesCellProps) => {
-      if (isMobilePlatform(cellProps.row.original.platform)) {
+      if (isNonQueryablePlatform(cellProps.row.original.platform)) {
         return NotSupported;
       }
       return (
@@ -568,7 +576,7 @@ const allHostTableHeaders = (teamId?: number): IHostTableColumnConfig[] => [
     accessor: "hostname",
     id: "hostname",
     Cell: (cellProps: IHostTableStringCellProps) => (
-      <TooltipTruncatedTextCell value={cellProps.cell.value} />
+      <TooltipTruncatedTextCell value={cellProps.cell.value} className="w400" />
     ),
   },
   // Computer name
@@ -583,7 +591,7 @@ const allHostTableHeaders = (teamId?: number): IHostTableColumnConfig[] => [
     accessor: "computer_name",
     id: "computer_name",
     Cell: (cellProps: IHostTableStringCellProps) => (
-      <TextCell value={cellProps.cell.value} />
+      <TooltipTruncatedTextCell value={cellProps.cell.value} className="w400" />
     ),
   },
   // Private IP address
@@ -598,7 +606,7 @@ const allHostTableHeaders = (teamId?: number): IHostTableColumnConfig[] => [
     accessor: "primary_ip",
     id: "primary_ip",
     Cell: (cellProps: IHostTableStringCellProps) => {
-      if (isMobilePlatform(cellProps.row.original.platform)) {
+      if (isNonQueryablePlatform(cellProps.row.original.platform)) {
         return NotSupported;
       }
       return <TextCell value={cellProps.cell.value} />;
@@ -620,7 +628,7 @@ const allHostTableHeaders = (teamId?: number): IHostTableColumnConfig[] => [
     accessor: "public_ip",
     id: "public_ip",
     Cell: (cellProps: IHostTableStringCellProps) => {
-      if (isMobilePlatform(cellProps.row.original.platform)) {
+      if (isNonQueryablePlatform(cellProps.row.original.platform)) {
         return NotSupported;
       }
       return (
@@ -658,7 +666,7 @@ const allHostTableHeaders = (teamId?: number): IHostTableColumnConfig[] => [
         fleet_desktop_version,
       } = cellProps.row.original;
 
-      if (isMobilePlatform(platform)) {
+      if (isNonQueryablePlatform(platform)) {
         return NotSupported;
       }
 
@@ -721,7 +729,7 @@ const allHostTableHeaders = (teamId?: number): IHostTableColumnConfig[] => [
     accessor: "seen_time",
     id: "seen_time",
     Cell: (cellProps: IHostTableStringCellProps) => {
-      if (isMobilePlatform(cellProps.row.original.platform)) {
+      if (isNonQueryablePlatform(cellProps.row.original.platform)) {
         return NotSupported;
       }
       return (
@@ -738,7 +746,7 @@ const allHostTableHeaders = (teamId?: number): IHostTableColumnConfig[] => [
     Header: (cellProps: IHostTableHeaderProps) => {
       const titleWithToolTip = (
         <TooltipWrapper
-          tipContent="Only supported on macOS, Windows, and Linux, where Fleet's agent can measure system uptime."
+          tipContent="Only supported on macOS, Windows, Linux, and ChromeOS where Fleet's agent can measure system uptime."
           tooltipClass="host-table-header-tooltip"
           fixedPositionStrategy
         >
@@ -757,7 +765,7 @@ const allHostTableHeaders = (teamId?: number): IHostTableColumnConfig[] => [
     Cell: (cellProps: IHostTableStringCellProps) => {
       const { platform, last_restarted_at } = cellProps.row.original;
 
-      if (isMobilePlatform(platform) || platform === "chrome") {
+      if (isNonQueryablePlatform(platform)) {
         return NotSupported;
       }
       return (

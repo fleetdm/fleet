@@ -171,6 +171,11 @@ func (svc *Service) AddFleetMaintainedApp(
 		version = meta.Version
 	}
 
+	bundleIdentifier, err := maintained_apps.InstallerBundleIdentifier(ctx, svc.ds, app, teamID, nil)
+	if err != nil {
+		return 0, ctxerr.Wrap(ctx, err, "resolving installer bundle identifier")
+	}
+
 	payload := &fleet.UploadSoftwareInstallerPayload{
 		InstallerFile:         installerTFR,
 		Title:                 appName,
@@ -181,7 +186,7 @@ func (svc *Service) AddFleetMaintainedApp(
 		Platform:              app.Platform,
 		Source:                app.Source(),
 		Extension:             extension,
-		BundleIdentifier:      app.BundleIdentifier(),
+		BundleIdentifier:      bundleIdentifier,
 		UpgradeCode:           app.UpgradeCode,
 		StorageID:             app.SHA256,
 		FleetMaintainedAppID:  maintainedAppID,
@@ -261,10 +266,7 @@ func (svc *Service) AddFleetMaintainedApp(
 	}
 
 	if automaticInstall && payload.AddedAutomaticInstallPolicy != nil {
-		policyAct := fleet.ActivityTypeCreatedPolicy{
-			ID:   payload.AddedAutomaticInstallPolicy.ID,
-			Name: payload.AddedAutomaticInstallPolicy.Name,
-		}
+		policyAct := createdAutomaticInstallPolicyActivity(payload.AddedAutomaticInstallPolicy, teamName)
 
 		if err := svc.NewActivity(ctx, authz.UserFromContext(ctx), policyAct); err != nil {
 			svc.logger.WarnContext(ctx, "failed to create activity for create automatic install policy for FMA", "err", err)

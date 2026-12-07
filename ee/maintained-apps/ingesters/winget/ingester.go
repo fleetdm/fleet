@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 
 	maintained_apps "github.com/fleetdm/fleet/v4/ee/maintained-apps"
 	external_refs "github.com/fleetdm/fleet/v4/ee/maintained-apps/ingesters/winget/external_refs"
@@ -47,6 +48,9 @@ func IngestApps(ctx context.Context, logger *slog.Logger, inputsPath string, slu
 		githubClient: githubClient,
 		ghClientOpts: opts,
 		logger:       logger,
+		// Vendor installers can be over 1 GB, so there's no whole-response timeout.
+		vendorClient: fleethttp.NewClient(fleethttp.WithNoTimeout(), fleethttp.WithResponseHeaderTimeout(time.Minute)),
+		outputPath:   maintained_apps.OutputPath,
 	}
 
 	for _, f := range files {
@@ -81,8 +85,8 @@ func IngestApps(ctx context.Context, logger *slog.Logger, inputsPath string, slu
 			return nil, ctxerr.NewWithData(ctx, "missing name for app", map[string]any{"file_name": f.Name()})
 		}
 
-		if input.PackageIdentifier == "" {
-			return nil, ctxerr.NewWithData(ctx, "missing package identifier for app", map[string]any{"file_name": f.Name()})
+		if err := validateSource(input); err != nil {
+			return nil, ctxerr.WrapWithData(ctx, err, "invalid app input", map[string]any{"file_name": f.Name()})
 		}
 
 		if slugFilter != "" && !strings.Contains(input.Slug, slugFilter) {
@@ -94,9 +98,9 @@ func IngestApps(ctx context.Context, logger *slog.Logger, inputsPath string, slu
 		outApp, err := i.ingestOne(ctx, input)
 		if err != nil {
 			// skip throttled apps; they'll be retried on the next scheduled run
-			if isTransientGitHubError(err) {
+			if isTransientGitHubError(err) || isTransientVendorError(err) {
 				skippedApps++
-				logger.WarnContext(ctx, "skipping app: GitHub rate-limited its ingestion; it will be retried on the next scheduled run",
+				logger.WarnContext(ctx, "skipping app: its upstream source rate-limited or failed transiently; it will be retried on the next scheduled run",
 					"name", input.Name, "err", err)
 				continue
 			}
@@ -107,7 +111,7 @@ func IngestApps(ctx context.Context, logger *slog.Logger, inputsPath string, slu
 	}
 
 	if skippedApps > 0 {
-		logger.WarnContext(ctx, "some winget apps were skipped due to GitHub rate limiting", "count", skippedApps)
+		logger.WarnContext(ctx, "some winget apps were skipped due to upstream rate limiting or transient errors", "count", skippedApps)
 	}
 
 	return manifestApps, nil
@@ -131,6 +135,9 @@ type wingetIngester struct {
 	githubClient *github.Client
 	ghClientOpts *github.RepositoryContentGetOptions
 	logger       *slog.Logger
+	vendorClient *http.Client
+	// outputPath holds the current outputs, so an unchanged vendor installer isn't downloaded again.
+	outputPath string
 }
 
 // wingetVersionManifestDirs keeps only subdirectory entries whose names look like winget
@@ -161,23 +168,8 @@ func wingetVersionManifestDirs(contents []*github.RepositoryContent) []*github.R
 	return out
 }
 
-// filterVersionPrefix keeps the version dirs in the release line named by prefix, matching
-// whole dot-separated segments so "24" keeps "24.22.1" but not "240.1". An empty prefix
-// keeps everything.
-func filterVersionPrefix(dirs []*github.RepositoryContent, prefix string) []*github.RepositoryContent {
-	if prefix == "" {
-		return dirs
-	}
-	var out []*github.RepositoryContent
-	for _, d := range dirs {
-		if name := d.GetName(); name == prefix || strings.HasPrefix(name, prefix+".") {
-			out = append(out, d)
-		}
-	}
-	return out
-}
-
-func (i *wingetIngester) ingestOne(ctx context.Context, input inputApp) (*maintained_apps.FMAManifestApp, error) {
+// wingetManifests reads the newest installer and en-US locale manifests for the app's winget package.
+func (i *wingetIngester) wingetManifests(ctx context.Context, input inputApp) (installerManifest, localeManifest, error) {
 	// this is the path within the winget GitHub repo where the manifests are located
 	dirPath := path.Join(
 		"manifests",
@@ -192,14 +184,13 @@ func (i *wingetIngester) ingestOne(ctx context.Context, input inputApp) (*mainta
 		i.ghClientOpts,
 	)
 	if err != nil {
-		return nil, fmt.Errorf("get data from winget repo: %w", err)
+		return installerManifest{}, localeManifest{}, fmt.Errorf("get data from winget repo: %w", err)
 	}
 
-	versionDirs := filterVersionPrefix(wingetVersionManifestDirs(repoContents), input.VersionPrefix)
+	versionDirs := wingetVersionManifestDirs(repoContents)
 	if len(versionDirs) == 0 {
-		return nil, ctxerr.NewWithData(ctx, "no version manifest directories found under package path", map[string]any{
-			"path":           dirPath,
-			"version_prefix": input.VersionPrefix,
+		return installerManifest{}, localeManifest{}, ctxerr.NewWithData(ctx, "no version manifest directories found under package path", map[string]any{
+			"path": dirPath,
 		})
 	}
 
@@ -238,36 +229,44 @@ func (i *wingetIngester) ingestOne(ctx context.Context, input inputApp) (*mainta
 				i.logger.DebugContext(ctx, "installer manifest not found, trying next version", "version", vName, "err", err)
 				continue
 			}
-			return nil, ctxerr.Wrap(ctx, err, "getting winget installer manifest file contents")
+			return installerManifest{}, localeManifest{}, ctxerr.Wrap(ctx, err, "getting winget installer manifest file contents")
 		}
 
 		contents, err := fileContents.GetContent()
 		if err != nil {
-			return nil, ctxerr.Wrap(ctx, err, "extracting installer manifest file contents")
+			return installerManifest{}, localeManifest{}, ctxerr.Wrap(ctx, err, "extracting installer manifest file contents")
 		}
 
 		if err := yaml.Unmarshal([]byte(contents), &m); err != nil {
-			return nil, ctxerr.Wrap(ctx, err, "unmarshaling winget manifest")
+			return installerManifest{}, localeManifest{}, ctxerr.Wrap(ctx, err, "unmarshaling winget manifest")
 		}
 
-		localeManifestPath := path.Join(dirPath, vName, fmt.Sprintf("%s.locale.en-US.yaml", input.PackageIdentifier))
-		fileContents, _, _, err = i.githubClient.Repositories.GetContents(ctx,
-			"microsoft",
-			"winget-pkgs",
-			localeManifestPath,
-			i.ghClientOpts,
-		)
+		// Most packages ship an en-US locale; a few (Microsoft.365Copilot) ship only "en".
+		for _, locale := range []string{"en-US", "en"} {
+			localeManifestPath := path.Join(dirPath, vName, fmt.Sprintf("%s.locale.%s.yaml", input.PackageIdentifier, locale))
+			fileContents, _, _, err = i.githubClient.Repositories.GetContents(ctx,
+				"microsoft",
+				"winget-pkgs",
+				localeManifestPath,
+				i.ghClientOpts,
+			)
+			if ghErr, ok := errors.AsType[*github.ErrorResponse](err); ok && locale != "en" &&
+				ghErr.Response != nil && ghErr.Response.StatusCode == http.StatusNotFound {
+				continue
+			}
+			break
+		}
 		if err != nil {
-			return nil, ctxerr.Wrap(ctx, err, "getting winget manifest locale file contents")
+			return installerManifest{}, localeManifest{}, ctxerr.Wrap(ctx, err, "getting winget manifest locale file contents")
 		}
 
 		contents, err = fileContents.GetContent()
 		if err != nil {
-			return nil, ctxerr.Wrap(ctx, err, "getting locale manifest contents")
+			return installerManifest{}, localeManifest{}, ctxerr.Wrap(ctx, err, "getting locale manifest contents")
 		}
 
 		if err := yaml.Unmarshal([]byte(contents), &l); err != nil {
-			return nil, ctxerr.Wrap(ctx, err, "unmarshaling winget locale manifest")
+			return installerManifest{}, localeManifest{}, ctxerr.Wrap(ctx, err, "unmarshaling winget locale manifest")
 		}
 
 		versionFound = true
@@ -275,9 +274,22 @@ func (i *wingetIngester) ingestOne(ctx context.Context, input inputApp) (*mainta
 	}
 
 	if !versionFound {
-		return nil, ctxerr.NewWithData(ctx, "no valid version manifest found for app", map[string]any{
+		return installerManifest{}, localeManifest{}, ctxerr.NewWithData(ctx, "no valid version manifest found for app", map[string]any{
 			"path": dirPath,
 		})
+	}
+
+	return m, l, nil
+}
+
+func (i *wingetIngester) ingestOne(ctx context.Context, input inputApp) (*maintained_apps.FMAManifestApp, error) {
+	fetchManifests := i.wingetManifests
+	if input.LatestInstallerURL != "" {
+		fetchManifests = i.vendorManifests
+	}
+	m, l, err := fetchManifests(ctx, input)
+	if err != nil {
+		return nil, err
 	}
 
 	var out maintained_apps.FMAManifestApp
@@ -486,15 +498,17 @@ func (i *wingetIngester) ingestOne(ctx context.Context, input inputApp) (*mainta
 	// breaks version_compare ordering. When opted in, compare against the
 	// DisplayVersion so the patch policy flags outdated installs correctly.
 	patchVersion := out.Version
-	if input.UseDisplayVersionForPatch {
+	if input.UseDisplayVersionForPatch || input.UseDisplayVersionWhenListed {
 		displayVersion := firstDisplayVersion(selectedInstaller.AppsAndFeaturesEntries)
 		if displayVersion == "" {
 			displayVersion = firstDisplayVersion(m.AppsAndFeaturesEntries)
 		}
-		if displayVersion == "" {
+		switch {
+		case displayVersion != "":
+			patchVersion = displayVersion
+		case input.UseDisplayVersionForPatch:
 			return nil, ctxerr.New(ctx, "use_display_version_for_patch is set but no DisplayVersion found in winget manifest")
 		}
-		patchVersion = displayVersion
 	}
 
 	// create patch policy
@@ -506,14 +520,22 @@ func (i *wingetIngester) ingestOne(ctx context.Context, input inputApp) (*mainta
 	if err != nil {
 		return nil, ctxerr.Wrap(ctx, err, "creating patch policy")
 	}
+	// Devin Desktop upgrades the machine-wide Windsurf install in place (same Inno AppId), so a
+	// host still registering "Windsurf" is outdated. The exists query stays on "Devin" so that
+	// automatic install also targets those hosts.
+	if input.Slug == "devin-desktop/windows" {
+		out.Queries.Patched = fmt.Sprintf(
+			"SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE publisher = 'Codeium' AND (name = 'Windsurf' OR (name = 'Devin' AND version_compare(version, '%s') < 0)));",
+			escapeSQLParam(patchVersion))
+	}
 
 	out.Queries.Open, err = windowsOpenQuery(out.Name, input.OpenProcessNames, input.OpenProcessNamePrefix)
 	if err != nil {
 		return nil, ctxerr.Wrap(ctx, err, "creating open query")
 	}
 	// These executables also ship inside other software (every Python build runs python.exe,
-	// Adobe Creative Cloud runs its own node.exe), so match only this app's install dir:
-	// another copy running shouldn't block its updates.
+	// Adobe Creative Cloud runs its own node.exe, Zoom Workplace runs zoom.exe), so match only
+	// this app's install dir: another copy running shouldn't block its updates.
 	switch input.Slug {
 	case "nodejs/windows", "nodejs-22/windows", "nodejs-24/windows":
 		out.Queries.Open = `SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'node.exe' AND LOWER(path) LIKE '%\nodejs\node.exe');`
@@ -523,6 +545,8 @@ func (i *wingetIngester) ingestOne(ctx context.Context, input inputApp) (*mainta
 		out.Queries.Open = `SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) IN ('python.exe','pythonw.exe') AND LOWER(path) LIKE '%\python313-arm64\%');`
 	case "python-3.14/windows":
 		out.Queries.Open = `SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) IN ('python.exe','pythonw.exe') AND LOWER(path) LIKE '%\python314\%');`
+	case "zoom-vdi-universal-plugin/windows":
+		out.Queries.Open = `SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) IN ('zoom.exe','cpthost.exe','airhost.exe','aomhost64.exe') AND LOWER(path) LIKE '%\zoomvdiuniversalplugin\%');`
 	}
 
 	// arm64 builds can't run on x64 hosts, so their policies must pass there. The open
@@ -729,9 +753,11 @@ type inputApp struct {
 	// PackageIdentifier is the identifier used by winget. It's composed of a vendor part (e.g.
 	// AgileBits) and an app part (e.g. 1Password), joined by a "."
 	PackageIdentifier string `json:"package_identifier"`
-	// VersionPrefix limits the package to one release line (e.g. "24" for Node.js 24) when
-	// winget has no per-line package and publishes several lines under one identifier.
-	VersionPrefix string `json:"version_prefix"`
+	// LatestInstallerURL replaces winget as the source for apps whose winget package
+	// stopped updating: a vendor link that redirects to the current versioned msi or exe.
+	// The version is the installer's ProductVersion, and a new release is picked up when
+	// the redirect target changes. Set it instead of PackageIdentifier.
+	LatestInstallerURL string `json:"latest_installer_url"`
 	// The value matching programs.name for the primary app package in osquery
 	UniqueIdentifier    string     `json:"unique_identifier"`
 	InstallScriptPath   string     `json:"install_script_path"`
@@ -759,6 +785,11 @@ type inputApp struct {
 	// from the marketing version in a way that breaks version_compare ordering
 	// (e.g. python.org installers report "3.14.5150.0" for version "3.14.5").
 	UseDisplayVersionForPatch bool `json:"use_display_version_for_patch"`
+	// UseDisplayVersionWhenListed is UseDisplayVersionForPatch for apps whose registry
+	// version only sometimes differs: winget lists a DisplayVersion only when it
+	// differs from PackageVersion, so a manifest without one keeps PackageVersion.
+	// (MySQL Workbench's 26.10.0.1 hotfix registers 26.10.1.)
+	UseDisplayVersionWhenListed bool `json:"use_display_version_when_listed"`
 	// Whether to use "no_check" instead of the app's hash (e.g. for non-pinned download URLs)
 	IgnoreHash bool `json:"ignore_hash"`
 	// IgnoreUpgradeCode leaves the MSI UpgradeCode out of the manifest, for apps that mint

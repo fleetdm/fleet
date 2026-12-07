@@ -22,55 +22,20 @@ When communicating with future or current customers, hand-offs [between departme
 
 ### 🤝Enterprise
 
-The goal of the 🤝Enterprise group is to provide the best possible customer experience for organizations with 700+ hosts.
+The goal of the 🤝Enterprise group is to provide the best possible customer experience for organizations with 500+ hosts.
 
 | Responsibility                    | Human(s)                  |
 |:----------------------------------|:--------------------------|
-| Revenue DRI                       | [Chaz MacLaughlin](https://www.linkedin.com/in/chazmaclaughlin/) _([@chazmac6](https://github.com/chazmac6))_
-| Solutions Consultant (SC)         | [Allen Houchins](https://www.linkedin.com/in/allenhouchins/) _([@allenhouchins](https://github.com/allenhouchins))_ <br> [Harrison Ravazzolo](https://www.linkedin.com/in/harrison-ravazzolo/) _([@harrisonravazzolo](https://github.com/harrisonravazzolo))_ <br> [Mitch Francese](https://www.linkedin.com/in/mitchell-francese/) _([@tux234](https://github.com/tux234))_ <br> [Dave Siederer](https://www.linkedin.com/in/siederer/) _([@ds0x](https://github.com/ds0x))_ <br> [Henry Stamerjohann](https://www.linkedin.com/in/henry-st/) _([@headmin](https://github.com/headmin))_
-| Account Executive (AE)           | [Patricia Ambrus](https://www.linkedin.com/in/pambrus/) _([@ambrusps](https://github.com/ambrusps))_ <br> [Anthony Snyder](https://www.linkedin.com/in/anthonysnyder8/) _([@anthonysnyder8](https://github.com/AnthonySnyder8))_  <br> [Nick Blee](https://www.linkedin.com/in/nickablee/) _([@NickBlee](https://github.com/NickBlee))_ <br> [Manny Mendoza](https://www.linkedin.com/in/mannymendoza1/) _([@mmendm](https://github.com/mmendm))_ 
-| Solutions Specialist              | [Thomas Salomon](https://www.linkedin.com/in/thomassalomon4/) _([@ThomasSalomon4](https://github.com/ThomasSalomon4))_ <br> [Maribell Morales](https://www.linkedin.com/in/maribell-morales-056647139/) _([@maribell-fleetdm](https://github.com/maribell-fleetdm))_ <br> [James Sorrenti](https://www.linkedin.com/in/jsorrenti/) _([@jamessorrenti](https://github.com/jamessorrenti))_ <br> [Lewis Barajas](https://www.linkedin.com/in/lewisbarajas/) _([@lewisbarajas](https://github.com/lewisbarajas))_ 
-| Pipeline DRI                      | [Mike McNeil](https://www.linkedin.com/in/mikermcneil/) _([@mikermcneil](https://github.com/mikermcneil))_
-| Customer Success DRI              | [Zay Hanlon](https://www.linkedin.com/in/zayhanlon/) _([@zayhanlon](https://github.com/zayhanlon))_
-| Customer Success Manager (CSM)    | [Michael Pinto](https://www.linkedin.com/in/michael-pinto-a06b4515a/) _([@pintomi1989](https://github.com/pintomi1989)_) <br> [Joshua Roskos](https://www.linkedin.com/in/jroskos/) _([@kc9wwh](https://github.com/kc9wwh))_ 
-| Customer Support Engineer (CSE)       | <sup><sub> _See [Customer_Success](https://fleetdm.com/handbook/customer-success)_
-
-> The [Slack channel](https://fleetdm.slack.com/archives/C08BTMFTUCR), [kanban release board](https://github.com/orgs/fleetdm/projects/81/views/1), and [GitHub label](https://github.com/fleetdm/confidential/labels/%3Ahelp-gtm-ops) for this GTM group is `:help-gtm-ops`.
+| DRI                               | [Chaz MacLaughlin](https://www.linkedin.com/in/chazmaclaughlin/) _([@chazmac6](https://github.com/chazmac6))_
 
 
 ### 🌐 Buy online
 
-The goal of the 🌐 Buy online group is to provide the best possible customer experience for organizations and contributors with less than 700 hosts that prefer a more self-service experience.
+The goal of the 🌐 Buy online group is to provide the best possible customer experience for organizations and contributors with less than 500 hosts that prefer a more self-service experience.
 
 | Responsibility                    | Human(s)                  |
 |:----------------------------------|:--------------------------|
-| DRI                               | [Sam Pfluger](https://www.linkedin.com/in/sampfluger88/) _([@sampfluger88](https://github.com/sampfluger88))_
-
-
-## Customer support service level objectives (SLAs)
-
-**Fleet Free:**
-
-| Impact level | Definition | Preferred contact | Response time |
-|:---|:---|:---|:---|
-| All inquiries | Any request regardless of impact level or severity | Osquery #fleet Slack channel | No guaranteed resolution |
-
-> **Note:** If you're using Fleet Free, you can also access community support by [opening a bug](https://github.com/fleetdm/fleet/issues/new?assignees=&labels=bug%2C%3Areproduce&projects=&template=bug-report.md&title=) in the [Fleet GitHub](https://github.com/fleetdm/fleet/) repository.
-
-**Fleet Premium:**
-
-| Impact level | Definition | Preferred contact | Response time |
-|:-----|:----|:----|:-----|
-| Emergency (P0) | Your production instance of Fleet is unavailable or completely unusable. For example, if Fleet is showing 502 errors for all users. | Expedited phone/chat/email support during business hours. </br></br>Email the contact address provided in your Fleet contract or chat with us via your dedicated private Slack channel | **≤4 hours** |
-| High (P1) | Fleet is highly degraded with significant business impact. | Expedited phone/chat/email support during business hours. </br></br>Email the contact address provided in your Fleet contract or chat with us via your dedicated private Slack channel | **≤4 business hours** |
-| Medium (P2) | Something is preventing normal Fleet operation, and there may or may not be minor business impact. | Standard email/chat support | ≤1 business day | 
-| Low (P3) | Questions or clarifications around features, documentation, deployments, or "how to's". | Standard email/chat support | 1-2 business days | 
-
-> **Note:** Fleet business hours for support are Monday-Friday, 6AM-4PM Pacific Time, excluding current U.S. federal holidays during which responses may be delayed for Medium and Low impact issues. Refer to your welcome email for contact and support info. 
-
-**Emergency (P0) request communications:**
-
-![Screen Shot 2022-12-05 at 10 22 43 AM](https://user-images.githubusercontent.com/114112018/205676145-38491aa2-288d-4a6c-a611-a96b5a87a0f0.png)
+| DRI                               | [First impressions product group](https://fleetdm.com/handbook/company/product-groups#first-impressions)
 
 
 ## GTM territory assignments
@@ -80,21 +45,21 @@ For current territory assignments, see the ["GTM territory assignments" spreadsh
 
 ## Go-To-Market tools
 
-Go-To-Market tools at Fleet will be vetted by the Head of GTM Architecture, onboarded by IT, and made available to all necessary stakeholders.
+Go-To-Market tools at Fleet will be vetted by the [First impressions product group](https://fleetdm.com/handbook/company/product-groups#first-impressions), onboarded by IT, and made available to all necessary stakeholders.
 
-Any GTM tool, automation, or functionality that someone wants to explore using in Sales, Marketing, or Customer Success, including any tool we want to integrate with Salesforce or use its data in Salesforce, must first be evaluated and approved by the Head of GTM Architecture before being used by anyone at the company. This includes demos of GTM tools — any demo of a tool used in Sales, Marketing, Customer Success, or that integrates with/uses data from Salesforce must be kicked off by the Head of GTM Architecture.
+Any GTM tool, automation, or functionality that someone wants to explore using in Sales, Marketing, or Customer Success, including any tool we want to integrate with Salesforce or use its data in Salesforce, must first be evaluated and approved by the [First impressions product group](https://fleetdm.com/handbook/company/product-groups#first-impressions) before being used by anyone at the company. This includes demos of GTM tools — any demo of a tool used in Sales, Marketing, Customer Success, or that integrates with/uses data from Salesforce must be kicked off by the [First impressions product group](https://fleetdm.com/handbook/company/product-groups#first-impressions).
 
-To request approval for a new GTM tool/functionality, [create a GitHub issue](https://github.com/fleetdm/confidential/issues/new?assignees=sampfluger88&template=1-custom-request.md&labels=%3Ahelp-gtm-ops) and include a user story describing the goal of the added tool/automation.
+To request approval for a new GTM tool/functionality, [create a GitHub issue](https://github.com/fleetdm/confidential/issues/new?assignees=&template=1-custom-request.md&labels=%23g-first-impressions) and include a user story describing the goal of the added tool/automation.
 
 
 ## GTM ops SLAs
 
 | Request type | Priority | Intake | DRI | Escalation path | SLA |
 |:---|:---|:---|:---|:---|:---|
-| Revenue/pipeline blocking error (e.g. error trying to generate a quote for a customer or prospect) | BUG - P0 | #help-gtm-ops | Sam | Sam => UTTR | 1 business hour |
-| Large GTM system changes (requires changes in 2+ systems, e.g. territory change request === Salesforce + website + Calendly) | TOP | #help-gtm-ops | Sam | Sam | 10 business days |
-| Changes to functionality in 1 system (changes to functionality that would require a user story, e.g. new closed-lost reasons) | TOP | #help-gtm-ops | Sam | Sam => UTTR | 2 business days |
-| Adhoc enrichment/import/data correction | TOP | #help-gtm-ops | Sam | Sam => Eric => UTTR | 1 business day |
+| Revenue/pipeline blocking error (e.g. error trying to generate a quote for a customer or prospect) | BUG - P0 | [#g-first-impressions](https://fleetdm.slack.com/archives/C097P4TAPRR) | [First impressions product group](https://fleetdm.com/handbook/company/product-groups#first-impressions) | [First impressions product group](https://fleetdm.com/handbook/company/product-groups#first-impressions) => UTTR | 1 business hour |
+| Large GTM system changes (requires changes in 2+ systems, e.g. territory change request === Salesforce + website + Calendly) | TOP | [#g-first-impressions](https://fleetdm.slack.com/archives/C097P4TAPRR) | [First impressions product group](https://fleetdm.com/handbook/company/product-groups#first-impressions) | [First impressions product group](https://fleetdm.com/handbook/company/product-groups#first-impressions) | 10 business days |
+| Changes to functionality in 1 system (changes to functionality that would require a user story, e.g. new closed-lost reasons) | TOP | [#g-first-impressions](https://fleetdm.slack.com/archives/C097P4TAPRR) | [First impressions product group](https://fleetdm.com/handbook/company/product-groups#first-impressions) | [First impressions product group](https://fleetdm.com/handbook/company/product-groups#first-impressions) => UTTR | 2 business days |
+| Adhoc enrichment/import/data correction | TOP | [#g-first-impressions](https://fleetdm.slack.com/archives/C097P4TAPRR) | [First impressions product group](https://fleetdm.com/handbook/company/product-groups#first-impressions) | [First impressions product group](https://fleetdm.com/handbook/company/product-groups#first-impressions) => UTTR | 1 business day |
 
 
 ## GTM strategy
@@ -480,7 +445,7 @@ Use the following steps to send Fleet's vendor collateral to a prospect or custo
 
 > 🧑‍🚀 Attention Fleeties:
 >
-> Can't find what you're looking for in Google Drive? 🧐 Reach out in the [🚂 :help-gtm-ops Slack channel](https://fleetdm.slack.com/archives/C08BTMFTUCR) for help. Any collateral documents (e.g. SOC2, Pen test, etc.) you send to a prospect or customer should be downloaded from the [🗃️ Vendor collateral folder](https://drive.google.com/drive/folders/18_Q7Q9Qwu7a8uFyHIS9QZo7iVA0B9YED?usp=drive_link) in Google Drive. If it's not in the "🗃️ Vendor collateral folder", it's not ready to be sent out.
+> Can't find what you're looking for in Google Drive? 🧐 Reach out in the [#g-first-impressions Slack channel](https://fleetdm.slack.com/archives/C097P4TAPRR) for help. Any collateral documents (e.g. SOC2, Pen test, etc.) you send to a prospect or customer should be downloaded from the [🗃️ Vendor collateral folder](https://drive.google.com/drive/folders/18_Q7Q9Qwu7a8uFyHIS9QZo7iVA0B9YED?usp=drive_link) in Google Drive. If it's not in the "🗃️ Vendor collateral folder", it's not ready to be sent out.
 
 
 ## Slide decks
@@ -490,8 +455,13 @@ The goal of a slide deck is not necessarily to walk every customer through it.  
 **Prerequisite:** Fleet's slide decks use the [Inter typeface](https://rsms.me/inter/). Install it on your computer before you edit or present a deck so the text renders correctly.
 
 ### First meeting decks
+
 - [Fleet for IT engineers and IT admins](https://drive.google.com/file/d/1NPGhLHf5_bv5gBmYFlW0sXKXPFgxqbdJ/view?usp=drive_link)
-- [Device management for Europe](https://docs.google.com/presentation/d/1_3Vyn32r9sfpKSfqelZq68u4ayXqE-opXZoJab6hhBU/edit?slide=id.g3d4265576de_4_433#slide=id.g3d4265576de_4_433)
+  > - At Fleet, we download and use a fresh copy of this deck _every time before a first call_.
+  > - Read skipped slides closely and use them to personalize for:
+  >   - Europe vs. outside of Europe
+  >   - Initially focused on Windows vs. Apple vs. Linux
+  >   - By vertical/industry
 
 ### PDFs to send
 - [Leave behind (PDF)](https://fleetdm.com/pdfs/fleet-ai-device-management-patching-and-governance-for-every-os.pdf)
@@ -499,6 +469,15 @@ The goal of a slide deck is not necessarily to walk every customer through it.  
 - [Fleet for partners (PDF)](https://docs.google.com/presentation/d/1iNvn5EYnkklKxguYzrOh6ZNvZee53OqAlF3rc_Da_Us/edit?slide=id.g3871afd58d8_0_0#slide=id.g3871afd58d8_0_0)
 - [Zero touch, $0 (PDF)](https://drive.google.com/file/d/1Vm2e1JXxe1MNrxm08YSeikFuYgq2mnTC/view)
 
+### Update a PDF
+
+Each PDF above is exported from a Keynote file, so you can make changes yourself without waiting for the design team.
+
+1. Download the Keynote file from the [Keynote source folder](https://drive.google.com/drive/folders/1fs8Da68Zirgr6gGcZ6zDOQOlMKgocq8a) (internal), make your changes, and upload the updated Keynote file back to the same folder.
+2. In Keynote, select **File** > **Export To** > **PDF**. Set **Image Quality** to **Best** and leave **Include skipped slides** unchecked.
+3. Rename the exported PDF to match the current filename exactly (for example, `fleet-fast-track.pdf`). Links on fleetdm.com and in past emails point to that filename, so a new name breaks them.
+4. Upload the PDF to [`website/assets/pdfs/`](https://github.com/fleetdm/fleet/tree/main/website/assets/pdfs) on GitHub (**Add file** > **Upload files**). Uploading a file with the same name replaces the old one. Open a pull request and request a review from Mike T or Eric Shaw (see [Making a pull request](https://fleetdm.com/handbook/company/writing#making-a-pull-request)).
+5. After the pull request merges, open the PDF's fleetdm.com URL in a private browser window to confirm the new version is live. A regular window may show the old, cached version.
 
 ## Go-To-Market runbook
 
@@ -508,7 +487,7 @@ The goal of a slide deck is not necessarily to walk every customer through it.  
 
 > ***TL;DR: It's not working, Who should I call and what can I check?***
 > 
-> DRI: @Sampfluger88 (`@`-mention the DRI in [#help-gtm-ops](https://fleetdm.slack.com/archives/C08BTMFTUCR))
+> DRI: @Sampfluger88 (`@`-mention the DRI in [#g-first-impressions](https://fleetdm.slack.com/archives/C097P4TAPRR))
 > - Does the Eventbrite page have an "order form" attached? If so, remove it! « This breaks the flow by adding another required form submission not tied to the `New Attendee Registered` action. Attendee name and email will be returned as "Info Requested".
 > - Does the SFDC campaign exist?
 > - Is the `Event_key` populated correctly on the corresponding SFDC campaign?
@@ -1233,5 +1212,5 @@ We use [Bunny.net](https://dash.bunny.net/stream) for video hosting. Credentials
 > **Note for webinars:** You can append a `t=xxs` parameter to the embed code URL to make the video start at a specific timestamp (e.g., `t=90s` to start at 1 minute 30 seconds). This parameter is **not** saved in Bunny.net — it must be added manually each time you use the embed code.
 
 
-<meta name="maintainedBy" value="sampfluger88">
+<meta name="maintainedBy" value="eashaw">
 <meta name="title" value="🚂 Go-To-Market operations">

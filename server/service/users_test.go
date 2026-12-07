@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	activity_api "github.com/fleetdm/fleet/v4/server/activity/api"
 	"github.com/fleetdm/fleet/v4/server/authz"
 	"github.com/fleetdm/fleet/v4/server/contexts/ctxerr"
 	"github.com/fleetdm/fleet/v4/server/contexts/license"
@@ -16,6 +17,7 @@ import (
 	"github.com/fleetdm/fleet/v4/server/datastore/mysql"
 	"github.com/fleetdm/fleet/v4/server/datastore/mysql/mysqltest"
 	"github.com/fleetdm/fleet/v4/server/fleet"
+	"github.com/fleetdm/fleet/v4/server/mail"
 	"github.com/fleetdm/fleet/v4/server/mock"
 	"github.com/fleetdm/fleet/v4/server/ptr"
 	"github.com/fleetdm/fleet/v4/server/test"
@@ -57,6 +59,10 @@ func TestUserAuth(t *testing.T) {
 	}
 
 	ds.DeletePasswordResetRequestsForUserFunc = func(ctx context.Context, userID uint) error {
+		return nil
+	}
+
+	ds.DeletePendingEmailChangesFunc = func(ctx context.Context, userID uint) error {
 		return nil
 	}
 
@@ -1811,7 +1817,7 @@ func TestModifyUserAPIOnlyStatusProtection(t *testing.T) {
 }
 
 func TestPasswordChangeClearsTokensAndSessions(t *testing.T) {
-	t.Run("ModifyUser with new password clears reset tokens and sessions", func(t *testing.T) {
+	t.Run("ModifyUser with new password clears reset tokens, email changes, and sessions", func(t *testing.T) {
 		adminUser := newAdminTestUser(nil)
 		err := adminUser.SetPassword(test.GoodPassword, 10, 10)
 		require.NoError(t, err)
@@ -1833,6 +1839,12 @@ func TestPasswordChangeClearsTokensAndSessions(t *testing.T) {
 			return nil
 		}
 
+		var deletedEmailChangesForUserID uint
+		ds.DeletePendingEmailChangesFunc = func(ctx context.Context, userID uint) error {
+			deletedEmailChangesForUserID = userID
+			return nil
+		}
+
 		var destroyedSessionsForUserID uint
 		ds.DestroyAllSessionsForUserFunc = func(ctx context.Context, userID uint) error {
 			destroyedSessionsForUserID = userID
@@ -1847,12 +1859,13 @@ func TestPasswordChangeClearsTokensAndSessions(t *testing.T) {
 
 		assert.True(t, ds.DeletePasswordResetRequestsForUserFuncInvoked, "DeletePasswordResetRequestsForUser should be called")
 		assert.Equal(t, adminUser.ID, deletedPasswordResetForUserID, "should delete password reset tokens for the correct user")
+		assert.Equal(t, adminUser.ID, deletedEmailChangesForUserID, "should delete pending email changes for the correct user")
 
 		assert.True(t, ds.DestroyAllSessionsForUserFuncInvoked, "DestroyAllSessionsForUser should be called")
 		assert.Equal(t, adminUser.ID, destroyedSessionsForUserID, "should destroy sessions for the correct user")
 	})
 
-	t.Run("ChangePassword clears reset tokens and sessions", func(t *testing.T) {
+	t.Run("ChangePassword clears reset tokens, email changes, and sessions", func(t *testing.T) {
 		adminUser := newAdminTestUser(nil)
 		err := adminUser.SetPassword(test.GoodPassword, 10, 10)
 		require.NoError(t, err)
@@ -1869,6 +1882,12 @@ func TestPasswordChangeClearsTokensAndSessions(t *testing.T) {
 			return nil
 		}
 
+		var deletedEmailChangesForUserID uint
+		ds.DeletePendingEmailChangesFunc = func(ctx context.Context, userID uint) error {
+			deletedEmailChangesForUserID = userID
+			return nil
+		}
+
 		var destroyedSessionsForUserID uint
 		ds.DestroyAllSessionsForUserFunc = func(ctx context.Context, userID uint) error {
 			destroyedSessionsForUserID = userID
@@ -1880,6 +1899,7 @@ func TestPasswordChangeClearsTokensAndSessions(t *testing.T) {
 
 		assert.True(t, ds.DeletePasswordResetRequestsForUserFuncInvoked, "DeletePasswordResetRequestsForUser should be called")
 		assert.Equal(t, adminUser.ID, deletedPasswordResetForUserID, "should delete password reset tokens for the correct user")
+		assert.Equal(t, adminUser.ID, deletedEmailChangesForUserID, "should delete pending email changes for the correct user")
 
 		assert.True(t, ds.DestroyAllSessionsForUserFuncInvoked, "DestroyAllSessionsForUser should be called")
 		assert.Equal(t, adminUser.ID, destroyedSessionsForUserID, "should destroy sessions for the correct user")
@@ -1969,6 +1989,12 @@ func TestPasswordChangeClearsTokensAndSessions(t *testing.T) {
 			return nil
 		}
 
+		var deletedEmailChangesForUserID uint
+		ds.DeletePendingEmailChangesFunc = func(ctx context.Context, userID uint) error {
+			deletedEmailChangesForUserID = userID
+			return nil
+		}
+
 		ds.ListSessionsForUserFunc = func(ctx context.Context, userID uint) ([]*fleet.Session, error) {
 			return []*fleet.Session{currentSession, otherSession}, nil
 		}
@@ -1984,6 +2010,7 @@ func TestPasswordChangeClearsTokensAndSessions(t *testing.T) {
 
 		assert.True(t, ds.DeletePasswordResetRequestsForUserFuncInvoked, "DeletePasswordResetRequestsForUser should be called")
 		assert.Equal(t, targetUser.ID, deletedPasswordResetForUserID, "should delete password reset tokens for the correct user")
+		assert.Equal(t, targetUser.ID, deletedEmailChangesForUserID, "should delete pending email changes for the correct user")
 
 		assert.False(t, ds.DestroyAllSessionsForUserFuncInvoked, "DestroyAllSessionsForUser should NOT be called")
 		assert.True(t, ds.ListSessionsForUserFuncInvoked, "ListSessionsForUser should be called")
@@ -2125,4 +2152,94 @@ func TestListUsersComputesStatus(t *testing.T) {
 	require.Equal(t, fleet.UserStatusInactive, lr.Users[3].Status)
 	// ...and team 2 was still stripped from the response.
 	require.Empty(t, lr.Users[3].Teams)
+}
+
+func TestModifyUserEmailChangeMailFailures(t *testing.T) {
+	adminUser := newAdminTestUser(nil)
+	setup := func(t *testing.T, smtpConfigured bool, opts *TestServerOpts) (*mock.Store, fleet.Service, context.Context, *[]string) {
+		ds := new(mock.Store)
+		svc, ctx := newTestService(t, ds, nil, nil, opts)
+		ctx = viewer.NewContext(ctx, viewer.Viewer{User: adminUser})
+
+		var activities []string
+		opts.ActivityMock.NewActivityFunc = func(_ context.Context, _ *activity_api.User, activity activity_api.ActivityDetails) error {
+			activities = append(activities, activity.ActivityName())
+			return nil
+		}
+		ds.AppConfigFunc = func(ctx context.Context) (*fleet.AppConfig, error) {
+			return &fleet.AppConfig{SMTPSettings: &fleet.SMTPSettings{SMTPConfigured: smtpConfigured}}, nil
+		}
+		stored := fleet.User{ID: 2, Email: "target@example.com", GlobalRole: new(fleet.RoleObserver)}
+		ds.UserByIDFunc = func(ctx context.Context, id uint) (*fleet.User, error) {
+			u := stored
+			return &u, nil
+		}
+		ds.UserByEmailFunc = func(ctx context.Context, email string) (*fleet.User, error) {
+			return nil, &notFoundErr{}
+		}
+		ds.InviteByEmailFunc = func(ctx context.Context, email string) (*fleet.Invite, error) {
+			return nil, &notFoundErr{}
+		}
+		ds.SaveUserFunc = func(ctx context.Context, u *fleet.User) error {
+			stored = *u
+			return nil
+		}
+		ds.PendingEmailChangeFunc = func(ctx context.Context, userID uint, newEmail, token string) error { return nil }
+		return ds, svc, ctx, &activities
+	}
+	payload := fleet.UserPayload{
+		Email:      new("target-new@example.com"),
+		GlobalRole: new(fleet.RoleMaintainer),
+	}
+
+	t.Run("fails before saving anything when email isn't set up", func(t *testing.T) {
+		ds, svc, ctx, activities := setup(t, false, &TestServerOpts{})
+
+		_, err := svc.ModifyUser(ctx, 2, payload)
+		require.ErrorIs(t, err, errMailerRequiredForEmailChange)
+		assert.False(t, ds.SaveUserFuncInvoked)
+		assert.False(t, ds.PendingEmailChangeFuncInvoked)
+		assert.Empty(t, *activities)
+	})
+
+	t.Run("saves nothing when the email can't be sent", func(t *testing.T) {
+		cases := []struct {
+			name    string
+			payload fleet.UserPayload
+		}{
+			{"with a role change", payload},
+			{"with a password change", fleet.UserPayload{Email: new("target-new@example.com"), NewPassword: new(test.GoodPassword2)}},
+		}
+		for _, c := range cases {
+			t.Run(c.name, func(t *testing.T) {
+				failingMailer := &mockMailService{SendEmailFn: func(e fleet.Email) error { return errors.New("mail server unreachable") }}
+				ds, svc, ctx, activities := setup(t, true, &TestServerOpts{MailService: failingMailer})
+
+				_, err := svc.ModifyUser(ctx, 2, c.payload)
+				require.Error(t, err)
+				assert.True(t, failingMailer.Invoked)
+				assert.False(t, ds.SaveUserFuncInvoked)
+				assert.False(t, ds.PendingEmailChangeFuncInvoked)
+				assert.Empty(t, *activities)
+			})
+		}
+	})
+
+	t.Run("stores the token that was emailed", func(t *testing.T) {
+		var emailedToken, storedToken string
+		mailer := &mockMailService{SendEmailFn: func(e fleet.Email) error {
+			emailedToken = e.Mailer.(*mail.ChangeEmailMailer).Token
+			return nil
+		}}
+		ds, svc, ctx, _ := setup(t, true, &TestServerOpts{MailService: mailer})
+		ds.PendingEmailChangeFunc = func(ctx context.Context, userID uint, newEmail, token string) error {
+			storedToken = token
+			return nil
+		}
+
+		_, err := svc.ModifyUser(ctx, 2, payload)
+		require.NoError(t, err)
+		require.NotEmpty(t, emailedToken)
+		assert.Equal(t, emailedToken, storedToken)
+	})
 }

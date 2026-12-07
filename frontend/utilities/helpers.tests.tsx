@@ -1,6 +1,7 @@
 import { render, screen } from "@testing-library/react";
 import React from "react";
 
+import createMockTeam from "__mocks__/teamMock";
 import type { IRegistrationFormData } from "interfaces/registration_form_data";
 import { getPastDate, getFutureDate } from "test/test-utils";
 
@@ -13,9 +14,41 @@ import helpers, {
   internationalTimeOnlyFormat,
   formatSelectedTargetsForApi,
   formatFleet5RemovalMessage,
+  generateRole,
+  ROLE_VARIOUS,
 } from "./helpers";
 
 describe("helpers utilities", () => {
+  describe("generateRole function", () => {
+    it.each([
+      ["admin", "Admin"],
+      ["maintainer", "Maintainer"],
+      ["observer", "Observer"],
+      ["observer_plus", "Observer+"],
+      ["technician", "Technician"],
+      ["gitops", "GitOps"],
+    ] as const)(
+      "returns the shared role when a user is %s on every fleet",
+      (role, expected) => {
+        const teams = [
+          createMockTeam({ id: 1, role }),
+          createMockTeam({ id: 2, role }),
+        ];
+
+        expect(generateRole(teams, null)).toEqual(expected);
+      }
+    );
+
+    it("returns Various when a user has different roles across fleets", () => {
+      const teams = [
+        createMockTeam({ id: 1, role: "admin" }),
+        createMockTeam({ id: 2, role: "observer" }),
+      ];
+
+      expect(generateRole(teams, null)).toEqual(ROLE_VARIOUS);
+    });
+  });
+
   describe("getHostOSDisplayName function", () => {
     it.each([
       ["macOS", "14.1.2", "macOS 14.1.2"],
@@ -228,14 +261,14 @@ describe("helpers utilities", () => {
   });
 
   describe("formatFleet5RemovalMessage function", () => {
-    const guideURL = "https://fleetdm.com/learn-more-about/fleet-5-migration";
+    const guideURL = "https://fleetdm.com/learn-more-about/fleet-5-upgrade";
 
     it("returns null for any other message", () => {
       expect(formatFleet5RemovalMessage("Couldn't add. Learn more")).toBeNull();
     });
 
-    it("links the guide and keeps the text around it", () => {
-      render(
+    it("ends with a Learn more link to the guide, after any trailing text", () => {
+      const { container } = render(
         <div>
           {formatFleet5RemovalMessage(
             `The "$FLEET_VAR_HOST_END_USER_EMAIL_IDP" variable is not available anymore. What to use instead: ${guideURL} Trailing note.`
@@ -243,14 +276,12 @@ describe("helpers utilities", () => {
         </div>
       );
 
-      expect(screen.getByRole("link", { name: guideURL })).toHaveAttribute(
-        "href",
-        guideURL
+      const link = screen.getByRole("link", { name: "Learn more" });
+      expect(link).toHaveAttribute("href", guideURL);
+      expect(link).toHaveAttribute("target", "_blank");
+      expect(container).toHaveTextContent(
+        /^The "\$FLEET_VAR_HOST_END_USER_EMAIL_IDP" variable is not available anymore\. Trailing note\. Learn more$/
       );
-      expect(
-        screen.getByText(/variable is not available anymore/)
-      ).toBeInTheDocument();
-      expect(screen.getByText(/Trailing note\./)).toBeInTheDocument();
     });
   });
 });

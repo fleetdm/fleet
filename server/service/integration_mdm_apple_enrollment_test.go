@@ -146,14 +146,13 @@ func (s *integrationMDMTestSuite) TestPersonalEnrollmentFlagFromDevice() {
 		return hostMDM.IsPersonalEnrollment
 	}
 
-	t.Run("a company-owned host stays company-owned", func(t *testing.T) {
+	t.Run("a company-owned host can't re-enroll as personal", func(t *testing.T) {
 		host, device := enrollMac(s.server.URL + apple_mdm.MDMPath)
 		require.False(t, isPersonal(host))
 
-		// The device repeats Authenticate and TokenUpdate, with its own identity, to the URL a personal profile has.
+		// The device repeats Authenticate, with its own identity, to the URL a personal profile has.
 		device.EnrollInfo.MDMURL = s.server.URL + apple_mdm.MDMPath + "?" + apple_mdm.FleetPersonalEnrollmentKey + "=1"
-		require.NoError(t, device.Authenticate())
-		require.NoError(t, device.TokenUpdate(false))
+		require.ErrorContains(t, device.Authenticate(), "403")
 
 		require.False(t, isPersonal(host))
 		var permissions int
@@ -185,15 +184,54 @@ func (s *integrationMDMTestSuite) TestPersonalEnrollmentFlagFromDevice() {
 		require.True(t, isPersonal(host))
 	})
 
-	t.Run("a company-owned host stays company-owned over the air", func(t *testing.T) {
+	t.Run("a company-owned host can't re-enroll as personal over the air", func(t *testing.T) {
 		corporate := mdmtest.NewTestMDMClientAppleOTA(s.server.URL, secret, "MacBookPro16,1")
 		host := enrollOTA(corporate)
 		require.False(t, isPersonal(host))
 
 		personal := mdmtest.NewTestMDMClientAppleOTA(s.server.URL, secret, "MacBookPro16,1", mdmtest.WithOTAPersonal())
 		personal.UUID, personal.SerialNumber = corporate.UUID, corporate.SerialNumber
-		host = enrollOTA(personal)
+		require.ErrorContains(t, personal.Enroll(), "403")
 		require.False(t, isPersonal(host))
+	})
+
+	abmToken, err := s.ds.InsertABMToken(ctx, &fleet.ABMToken{OrganizationName: "personal-flag-org", EncryptedToken: []byte(uuid.NewString()), RenewAt: time.Now().Add(24 * time.Hour)})
+	require.NoError(t, err)
+	assignInAppleBusiness := func(serial string) {
+		host, err := s.ds.NewHost(ctx, &fleet.Host{
+			Hostname: serial, OsqueryHostID: new(serial), NodeKey: new(serial), UUID: serial, HardwareSerial: serial, Platform: "darwin",
+		})
+		require.NoError(t, err)
+		require.NoError(t, s.ds.UpsertMDMAppleHostDEPAssignments(ctx, []fleet.Host{*host}, abmToken.ID, nil))
+	}
+	requireNotEnrolled := func(udid string) {
+		var enrolled, permissions int
+		mysqltest.ExecAdhocSQL(t, s.ds, func(q sqlx.ExtContext) error {
+			if err := sqlx.GetContext(ctx, q, &enrolled, `SELECT COUNT(*) FROM nano_enrollments WHERE device_id = ? AND enabled = 1`, udid); err != nil {
+				return err
+			}
+			return sqlx.GetContext(ctx, q, &permissions, `SELECT COUNT(*) FROM host_mdm_apple_enrollment_permissions WHERE host_uuid = ?`, udid)
+		})
+		require.Zero(t, enrolled)
+		require.Zero(t, permissions)
+	}
+
+	t.Run("an Apple Business-assigned Mac can't enroll as personal over the air", func(t *testing.T) {
+		device := mdmtest.NewTestMDMClientAppleOTA(s.server.URL, secret, "MacBookPro16,1", mdmtest.WithOTAPersonal())
+		assignInAppleBusiness(device.SerialNumber)
+		require.ErrorContains(t, device.Enroll(), "403")
+		requireNotEnrolled(device.UUID)
+	})
+
+	t.Run("an Apple Business-assigned Mac can't enroll with a personal profile", func(t *testing.T) {
+		device := mdmtest.NewTestMDMClientAppleDirect(mdmtest.AppleEnrollInfo{
+			SCEPChallenge: s.scepChallenge,
+			SCEPURL:       s.server.URL + apple_mdm.SCEPPath,
+			MDMURL:        s.server.URL + apple_mdm.MDMPath + "?" + apple_mdm.FleetPersonalEnrollmentKey + "=1",
+		}, "MacBookPro16,1")
+		assignInAppleBusiness(device.SerialNumber)
+		require.ErrorContains(t, device.Enroll(), "403")
+		requireNotEnrolled(device.UUID)
 	})
 }
 
@@ -238,6 +276,53 @@ func (s *integrationMDMTestSuite) TestDeviceChannelIDCannotTakeUserChannelID() {
 		})
 		require.Zero(t, n, table)
 	}
+}
+
+func (s *integrationMDMTestSuite) TestAuthenticateOnUserChannel() {
+	t := s.T()
+	ctx := t.Context()
+
+	device := mdmtest.NewTestMDMClientAppleDirect(mdmtest.AppleEnrollInfo{
+		SCEPChallenge: s.scepChallenge,
+		SCEPURL:       s.server.URL + apple_mdm.SCEPPath,
+		MDMURL:        s.server.URL + apple_mdm.MDMPath,
+	}, "MacBookPro16,1")
+	require.NoError(t, device.Enroll())
+	require.NoError(t, device.UserEnroll())
+	host, err := s.ds.HostByIdentifier(ctx, device.UUID)
+	require.NoError(t, err)
+	s.Do("POST", fmt.Sprintf("/api/latest/fleet/hosts/%d/lock", host.ID), nil, http.StatusOK)
+
+	type hostState struct {
+		HardwareSerial string `db:"hardware_serial"`
+		IsPersonal     bool   `db:"is_personal_enrollment"`
+		LockRef        string `db:"lock_ref"`
+	}
+	readHostState := func() hostState {
+		var st hostState
+		mysqltest.ExecAdhocSQL(t, s.ds, func(q sqlx.ExtContext) error {
+			return sqlx.GetContext(ctx, q, &st, `
+				SELECT h.hardware_serial, hm.is_personal_enrollment, COALESCE(hma.lock_ref, '') AS lock_ref
+				FROM hosts h
+				JOIN host_mdm hm ON hm.host_id = h.id
+				LEFT JOIN host_mdm_actions hma ON hma.host_id = h.id
+				WHERE h.id = ?`, host.ID)
+		})
+		return st
+	}
+	before := readHostState()
+	require.NotEmpty(t, before.LockRef)
+
+	device.SerialNumber = mdmtest.RandSerialNumber()
+	device.EnrollInfo.MDMURL = s.server.URL + apple_mdm.MDMPath + "?" + apple_mdm.FleetPersonalEnrollmentKey + "=1"
+	require.ErrorContains(t, device.UserChannelAuthenticate(), "400")
+
+	require.Equal(t, before, readHostState())
+	var n int
+	mysqltest.ExecAdhocSQL(t, s.ds, func(q sqlx.ExtContext) error {
+		return sqlx.GetContext(ctx, q, &n, `SELECT COUNT(*) FROM nano_devices WHERE id = ?`, device.UUID+":"+device.UserUUID)
+	})
+	require.Zero(t, n)
 }
 
 func (s *integrationMDMTestSuite) TestGetBootstrapToken() {
@@ -378,9 +463,9 @@ func (s *integrationMDMTestSuite) TestAppleGetAppleMDM() {
 	require.Equal(t, "abc", tok.AppleID)
 	require.Equal(t, defaultOrgName, tok.OrganizationName)
 	require.Equal(t, s.server.URL+"/mdm/apple/mdm", tok.MDMServerURL)
-	require.Equal(t, fleet.TeamNameNoTeam, tok.MacOSTeam.Name)
-	require.Equal(t, fleet.TeamNameNoTeam, tok.IOSTeam.Name)
-	require.Equal(t, fleet.TeamNameNoTeam, tok.IPadOSTeam.Name)
+	require.Equal(t, fleet.DisplayNameNoTeam, tok.MacOSTeam.Name)
+	require.Equal(t, fleet.DisplayNameNoTeam, tok.IOSTeam.Name)
+	require.Equal(t, fleet.DisplayNameNoTeam, tok.IPadOSTeam.Name)
 
 	// for tmOrgName
 	tok = s.getABMTokenByName(tmOrgName, tokensResp.Tokens)
@@ -389,9 +474,9 @@ func (s *integrationMDMTestSuite) TestAppleGetAppleMDM() {
 	require.Equal(t, "abc", tok.AppleID)
 	require.Equal(t, tmOrgName, tok.OrganizationName)
 	require.Equal(t, s.server.URL+"/mdm/apple/mdm", tok.MDMServerURL)
-	require.Equal(t, fleet.TeamNameNoTeam, tok.MacOSTeam.Name)
-	require.Equal(t, fleet.TeamNameNoTeam, tok.IOSTeam.Name)
-	require.Equal(t, fleet.TeamNameNoTeam, tok.IPadOSTeam.Name)
+	require.Equal(t, fleet.DisplayNameNoTeam, tok.MacOSTeam.Name)
+	require.Equal(t, fleet.DisplayNameNoTeam, tok.IOSTeam.Name)
+	require.Equal(t, fleet.DisplayNameNoTeam, tok.IPadOSTeam.Name)
 
 	s.DoJSON("GET", "/api/latest/fleet/ab_tokens/count", nil, http.StatusOK, &countTokensResp)
 	assert.Equal(t, 2, countTokensResp.Count)
@@ -452,9 +537,9 @@ func (s *integrationMDMTestSuite) TestAppleGetAppleMDM() {
 	require.Equal(t, "abc", tok.AppleID)
 	require.Equal(t, tmOrgName, tok.OrganizationName)
 	require.Equal(t, s.server.URL+"/mdm/apple/mdm", tok.MDMServerURL)
-	require.Equal(t, fleet.TeamNameNoTeam, tok.MacOSTeam.Name)
-	require.Equal(t, fleet.TeamNameNoTeam, tok.IOSTeam.Name)
-	require.Equal(t, fleet.TeamNameNoTeam, tok.IPadOSTeam.Name)
+	require.Equal(t, fleet.DisplayNameNoTeam, tok.MacOSTeam.Name)
+	require.Equal(t, fleet.DisplayNameNoTeam, tok.IOSTeam.Name)
+	require.Equal(t, fleet.DisplayNameNoTeam, tok.IPadOSTeam.Name)
 }
 
 func (s *integrationMDMTestSuite) getABMTokenByName(orgName string, tokens []*fleet.ABMToken) *fleet.ABMToken {

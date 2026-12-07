@@ -11,9 +11,9 @@ import Card from "components/Card";
 import DataError from "components/DataError";
 import MainContent from "components/MainContent";
 import PageDescription from "components/PageDescription";
+import PageLoadingSpinner from "components/PageLoadingSpinner";
 import PremiumFeatureMessage from "components/PremiumFeatureMessage";
 import SidePanelPage from "components/SidePanelPage";
-import Spinner from "components/Spinner";
 import { notify } from "components/ToastNotification";
 import { AppContext } from "context/app";
 import { getErrorReason, hasStatusKey } from "interfaces/errors";
@@ -21,8 +21,8 @@ import { Platform, PLATFORM_DISPLAY_NAMES } from "interfaces/platform";
 import { getPatchPolicyFlags } from "pages/SoftwarePage/components/forms/SoftwareDeploySelector";
 import SoftwareIcon from "pages/SoftwarePage/components/icons/SoftwareIcon";
 import PATHS from "router/paths";
+import policiesAPI from "services/entities/policies";
 import softwareAPI from "services/entities/software";
-import teamPoliciesAPI from "services/entities/team_policies";
 import { DEFAULT_USE_QUERY_OPTIONS } from "utilities/constants";
 import { getPathWithQueryParams } from "utilities/url";
 
@@ -214,12 +214,12 @@ const FleetMaintainedAppDetailsPage = ({
       softwareFmaTitleId = addedSoftwareTitleId;
 
       if (formData.patch) {
-        await teamPoliciesAPI.create({
+        await policiesAPI.create({
           fleet_id: parseInt(teamId, 10),
           type: "patch",
-          patch_software_title_id: addedSoftwareTitleId,
+          software_title_id: addedSoftwareTitleId,
           ...(formData.patchOption !== "manual" && {
-            software_title_id: addedSoftwareTitleId,
+            automation_type: "software",
           }),
           ...getPatchPolicyFlags(
             formData.patchOption,
@@ -258,7 +258,7 @@ const FleetMaintainedAppDetailsPage = ({
     }
 
     if (isLoadingFleetApp) {
-      return <Spinner />;
+      return <PageLoadingSpinner />;
     }
 
     if (isErrorFleetApp) {

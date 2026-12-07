@@ -292,7 +292,22 @@ Entity A's VPP token will be assigned to the above fleets.
 
 For international organizations that manage hosts across multiple countries, the best practice is to have one AB and VPP connection per country. Apple Business and VPP tokens are tied to a specific country or region.
 
-The default fleets for each country's AB token will look like this:
+How you organize fleets depends on whether each country needs a different baseline configuration.
+
+#### Same baseline in every country
+
+Keep hosts in the same fleets. Set the same default fleets for each country's AB token:
+- macOS: 💻 Workstations
+- iOS: 📱🏢 Company-owned iPhones
+- iPadOS: 🔳🏢 Company-owned iPads
+
+Assign each country's VPP token to the above fleets. When you add an App Store app, choose the VPP token that has the app's licenses.
+
+Personal (BYOD) hosts enrolled with Account-driven User Enrollment (ADUE) can only get app licenses from VPP tokens in the Apple Business that owns the host's Managed Apple Account. For example, a host with a Managed Apple Account from your US Apple Business can't install an app that uses your Japan VPP token. If you manage personal hosts in several countries, keep each country's personal hosts in their own fleet.
+
+#### Different baseline per country
+
+Create separate fleets for each country. The default fleets for each country's AB token will look like this:
 - macOS: 💻 Country A - Workstations
 - iOS: 📱🏢 Country A - Company-owned iPhones
 - iPadOS: 🔳🏢 Country A - Company-owned iPads
@@ -369,6 +384,29 @@ This means you **do not need to delete** an Apple Business host from Fleet befor
 > This automatic state clearing does not apply to hosts undergoing Apple Business MDM migration. During migration, the host's existing state (labels, pending activity) is preserved to ensure a seamless transition from your previous MDM solution.
 
 > For AB hosts, you do not need to delete the host from Fleet before re-enrolling. Fleet automatically clears pending and completed commands, scripts, software installs, and labels when the host re-enrolls. See [Re-enrolling AB hosts](#re-enrolling-ab-hosts).
+
+### Re-enrolling after a logic board replacement
+
+When a Mac's logic board is replaced, the Mac keeps its serial number but gets a new hardware UUID. If the Mac is assigned to Fleet in Apple Business (AB), automatic enrollment fails during Setup Assistant with this error:
+
+`Conflict: This device's serial number belongs to a host that's already enrolled. Delete the host or turn off MDM, then try again.`
+
+Deleting the host in Fleet doesn't fix this on its own. While the Mac is still assigned to Fleet in AB, Fleet re-creates the host right away with its previous enrollment.
+
+To re-enroll the Mac:
+
+1. In AB, select **Devices > Inventory**, select the Mac, then select **Unassign Device Management**. Confirm, and wait for the activity to finish.
+
+   > **Warning:** Use **Unassign Device Management**, not **Release from Organization** in AB or **Release from Apple Business** in Fleet. Releasing a Mac removes it from AB, so you have to erase it and add it back with Apple Configurator, and you can't manage its Activation Lock from AB. Apple also recommends not releasing devices that are sent to Apple for repair. [Learn more about releasing devices](https://support.apple.com/guide/business/axmec4d28461/web).
+
+2. Wait for Fleet's next sync with AB, so Fleet sees the Mac is no longer assigned to it. By default, Fleet syncs with AB every minute ([`mdm.apple_dep_sync_periodicity`](https://fleetdm.com/docs/configuration/fleet-server-configuration#mdm-apple-dep-sync-periodicity)).
+3. In Fleet, go to **Hosts**, find the Mac by its serial number, and delete it.
+4. In AB, select the Mac again, select **Assign Device Management**, and choose your Fleet server.
+5. Wait for the next sync. The Mac appears in Fleet with **MDM status** set to "Pending".
+6. If the Mac hasn't finished Setup Assistant, restart it and go through Setup Assistant again.
+7. If the **Remote Management** pane doesn't appear, erase the Mac and start Setup Assistant again.
+
+A fix that removes the need for these steps is tracked in [#60985](https://github.com/fleetdm/fleet/issues/60985).
 
 <meta name="category" value="guides">
 <meta name="authorGitHubUsername" value="zhumo">
