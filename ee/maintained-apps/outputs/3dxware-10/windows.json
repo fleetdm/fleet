@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "10.9.15.753",
+      "version": "10.9.16.13",
       "queries": {
         "exists": "SELECT 1 FROM programs WHERE name = '3Dconnexion 3DxWare 10' AND publisher = '3Dconnexion';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = '3Dconnexion 3DxWare 10' AND publisher = '3Dconnexion' AND version_compare(version, '10.9.15.753') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = '3Dconnexion 3DxWare 10' AND publisher = '3Dconnexion' AND version_compare(version, '10.9.16.13') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = '3dxhome.exe');"
       },
-      "installer_url": "https://download.3dconnexion.com/drivers/win/10-9-15_F7834BDD/3DxWare64_v10-9-15_b753.exe",
+      "installer_url": "https://download.3dconnexion.com/drivers/win/10-9-16_A701EA31/3DxWare64_v10-9-16_b13.exe",
       "install_script_ref": "001b5b56",
       "uninstall_script_ref": "a1ebfbeb",
-      "sha256": "7069cf075a97d38cbfb87677b0c13a4ef9bfb817241d45de86efd087393af4c0",
+      "sha256": "969408798cb9c70df7acf2ffeec068f16a88a288e429a52a2e54048ee857c4f8",
       "default_categories": [
         "Utilities"
       ]

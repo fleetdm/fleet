@@ -456,6 +456,7 @@ const PolicyForm = ({
     try {
       await policiesAPI.update(policyIdForEdit as number, {
         automation_type: "software",
+        force_patch: true,
       });
       queryClient.invalidateQueries(["policy", policyIdForEdit]);
       notify.success("Automation added.");
@@ -735,11 +736,11 @@ const PolicyForm = ({
         >
           <TooltipWrapper
             tipContent={
-              <p>
+              <>
                 If automations are turned on, this information is included. If
                 Okta conditional access is configured, end users can never
                 bypass critical policies.
-              </p>
+              </>
             }
           >
             Critical

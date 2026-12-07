@@ -99,7 +99,7 @@ Then target that label when you add the profile, as shown below.
 
 1. Save your declaration as a `.json` file in your repository.
 
-2. Reference it under `controls.apple_settings.configuration_profiles` in your team YAML, scoped to the label:
+2. Reference it under `controls.apple_settings.configuration_profiles` in your fleet's YAML file, scoped to the label:
 
 ```yaml
 controls:

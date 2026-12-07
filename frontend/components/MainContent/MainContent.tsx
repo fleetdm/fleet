@@ -1,5 +1,6 @@
 import classnames from "classnames";
-import React, { ReactNode, useContext } from "react";
+import React, { ReactNode, useContext, useEffect, useState } from "react";
+import { useQueryClient } from "react-query";
 
 import LicenseExpirationBanner from "components/LicenseExpirationBanner";
 import AndroidEnterpriseDeletedMessage from "components/MDM/AndroidEnterpriseDeletedMessage";
@@ -7,6 +8,7 @@ import AppleBMRenewalMessage from "components/MDM/AppleBMRenewalMessage";
 import AppleBMTermsMessage from "components/MDM/AppleBMTermsMessage";
 import AppleBMTokenInvalidMessage from "components/MDM/AppleBMTokenInvalidMessage";
 import ApplePNCertRenewalMessage from "components/MDM/ApplePNCertRenewalMessage";
+import PageLoadingSpinner from "components/PageLoadingSpinner";
 import { AppContext } from "context/app";
 import { hasLicenseExpired } from "utilities/helpers";
 
@@ -31,9 +33,19 @@ interface IMainContentProps {
    * This can be used to apply styles directly onto the main content div
    */
   className?: string;
+  /** The page styles its own entrance (see `main-content-enter` in
+   * _styles.scss) instead of fading in as a whole. For card layouts like the
+   * dashboard. */
+  staggeredEntrance?: boolean;
 }
 
 const baseClass = "main-content";
+
+// How long a page waits for its first data before playing the entrance anyway.
+const ENTER_HOLD_CAP_MS = 3000;
+// A short quiet period so a query that starts right after another finishes
+// doesn't end the hold early.
+const ENTER_SETTLE_MS = 150;
 
 /**
  * A component that controls the layout and styling of the main content region
@@ -43,8 +55,48 @@ const MainContent = ({
   children,
   className,
   pageHasBanner = false,
+  staggeredEntrance = false,
 }: IMainContentProps): JSX.Element => {
-  const classes = classnames(baseClass, className);
+  // Each page holds its content invisible (but mounted, so its queries run)
+  // until data settles, then fades it in (see _styles.scss). This replaces
+  // the jumps of sections popping in one by one as their requests finish.
+  const [enterState, setEnterState] = useState<"hold" | "enter">("hold");
+  const queryClient = useQueryClient();
+  useEffect(() => {
+    if (enterState !== "hold") return undefined;
+    const enter = () => setEnterState("enter");
+    let sawFetch = false;
+    let settle: number | undefined;
+    // Reads the cache directly: useIsFetching can miss a fetch that finishes
+    // before React commits the render it triggered, leaving the count stuck.
+    const check = () => {
+      if (queryClient.isFetching() > 0) {
+        sawFetch = true;
+        window.clearTimeout(settle);
+        settle = undefined;
+      } else if (settle === undefined) {
+        // Pages whose data is already cached never fetch; don't make them wait.
+        settle = window.setTimeout(
+          enter,
+          sawFetch ? ENTER_SETTLE_MS : ENTER_SETTLE_MS * 2
+        );
+      }
+    };
+    check();
+    const unsubscribe = queryClient.getQueryCache().subscribe(check);
+    const cap = setTimeout(enter, ENTER_HOLD_CAP_MS);
+    return () => {
+      unsubscribe();
+      window.clearTimeout(settle);
+      clearTimeout(cap);
+    };
+  }, [queryClient, enterState]);
+
+  const classes = classnames(baseClass, className, {
+    [`${baseClass}--holding`]: enterState === "hold",
+    [`${baseClass}--enter`]: enterState === "enter",
+    [`${baseClass}--staggered`]: staggeredEntrance,
+  });
   const {
     config,
     hostCount,
@@ -130,6 +182,7 @@ const MainContent = ({
 
   return (
     <div className={classes}>
+      {enterState === "hold" && <PageLoadingSpinner />}
       {appWideBanner}
       {typeof children === "function" ? children(mainContentConfig) : children}
     </div>

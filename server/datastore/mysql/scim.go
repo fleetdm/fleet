@@ -217,7 +217,7 @@ func scimUserByUserNameOrEmail(ctx context.Context, q sqlx.QueryerContext, logge
 }
 
 // ScimUserByHostID retrieves a SCIM user associated with a host ID
-func (ds *Datastore) ScimUserByHostID(ctx context.Context, hostID uint) (*fleet.ScimUser, error) {
+func (ds *Datastore) ScimUserByHostID(ctx context.Context, hostID uint) (*fleet.HostScimUser, error) {
 	user, err := getScimUserLiteByHostID(ctx, ds.reader(ctx), hostID)
 	if err != nil {
 		return nil, err
@@ -242,17 +242,22 @@ func (ds *Datastore) ScimUserByHostID(ctx context.Context, hostID uint) (*fleet.
 
 // returns the ScimUser for the host, without emails and groups filled (only
 // the scim_users table attributes).
-func getScimUserLiteByHostID(ctx context.Context, q sqlx.QueryerContext, hostID uint) (*fleet.ScimUser, error) {
+func getScimUserLiteByHostID(ctx context.Context, q sqlx.QueryerContext, hostID uint) (*fleet.HostScimUser, error) {
+	// Only the Entra join ingest links a host from that row, and the paths that supersede the row delete its link in the same transaction,
+	// so while the row exists the link rests on it. Read in this statement, not a separate one, so the flag describes the same link.
 	const query = `
 		SELECT
-			su.id, su.external_id, su.user_name, su.given_name, su.family_name, su.department, su.active, su.updated_at
+			su.id, su.external_id, su.user_name, su.given_name, su.family_name, su.department, su.active, su.updated_at,
+			EXISTS (
+				SELECT 1 FROM host_emails he WHERE he.host_id = host_scim_user.host_id AND he.source = ?
+			) AS device_reported_host_link
 		FROM scim_users su
 		JOIN host_scim_user ON su.id = host_scim_user.scim_user_id
 		WHERE host_scim_user.host_id = ?
 		ORDER BY su.id LIMIT 1
 	`
-	var user fleet.ScimUser
-	err := sqlx.GetContext(ctx, q, &user, query, hostID)
+	var user fleet.HostScimUser
+	err := sqlx.GetContext(ctx, q, &user, query, fleet.DeviceMappingEntraJoin, hostID)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, notFound("scim user for host").WithID(hostID)
@@ -953,6 +958,9 @@ func (ds *Datastore) CreateScimGroup(ctx context.Context, group *fleet.ScimGroup
 			group.DisplayName,
 		)
 		if err != nil {
+			if IsDuplicate(err) {
+				return ctxerr.Wrap(ctx, alreadyExists("ScimGroup", group.DisplayName), "insert scim group")
+			}
 			return ctxerr.Wrap(ctx, err, "insert scim group")
 		}
 
@@ -1225,6 +1233,9 @@ func updateScimGroupAttributes(ctx context.Context, tx sqlx.ExtContext, group *f
 		group.ID,
 	)
 	if err != nil {
+		if IsDuplicate(err) {
+			return ctxerr.Wrap(ctx, alreadyExists("ScimGroup", group.DisplayName), "update scim group")
+		}
 		return ctxerr.Wrap(ctx, err, "update scim group")
 	}
 
@@ -2104,14 +2115,16 @@ func triggerResendProfilesUsingVariables(ctx context.Context, tx sqlx.ExtContext
 `
 
 	var windowsRowsAffected int64
+	var appleRollupsToRefresh []appleStatusRollup
 	for _, update := range []struct {
-		query     string
-		isWindows bool
+		query       string
+		isWindows   bool
+		appleRollup *appleStatusRollup
 	}{
-		{appleUpdateStatusQuery, false},
-		{windowsUpdateStatusQuery, true},
-		{declarationUpdateStatusQuery, false},
-		{androidUpdateStatusQuery, false},
+		{appleUpdateStatusQuery, false, &appleProfilesStatusRollup},
+		{windowsUpdateStatusQuery, true, nil},
+		{declarationUpdateStatusQuery, false, &appleDeclarationsStatusRollup},
+		{androidUpdateStatusQuery, false, nil},
 	} {
 		updateStmt, args, err := sqlx.Named(update.query, namedParams)
 		if err != nil {
@@ -2129,6 +2142,25 @@ func triggerResendProfilesUsingVariables(ctx context.Context, tx sqlx.ExtContext
 		}
 		if update.isWindows {
 			windowsRowsAffected, _ = res.RowsAffected()
+		}
+		if n, _ := res.RowsAffected(); n > 0 && update.appleRollup != nil {
+			appleRollupsToRefresh = append(appleRollupsToRefresh, *update.appleRollup)
+		}
+	}
+
+	if len(appleRollupsToRefresh) > 0 {
+		stmt, args, err := sqlx.In(`SELECT uuid FROM hosts WHERE id IN (?)`, hostIDs)
+		if err != nil {
+			return ctxerr.Wrap(ctx, err, "prepare apple hosts lookup for status rollup")
+		}
+		var hostUUIDs []string
+		if err := sqlx.SelectContext(ctx, tx, &hostUUIDs, stmt, args...); err != nil {
+			return ctxerr.Wrap(ctx, err, "select apple hosts for status rollup")
+		}
+		for _, r := range appleRollupsToRefresh {
+			if err := r.refreshDB(ctx, tx, hostUUIDs, true); err != nil {
+				return ctxerr.Wrap(ctx, err, "update apple status rollup for variable resend")
+			}
 		}
 	}
 
@@ -2223,7 +2255,8 @@ func triggerResendCAProfilesUsingVariables(ctx context.Context, tx sqlx.ExtConte
 		if len(caNames[t.caType]) == 0 {
 			continue
 		}
-		if err := resendCAProfilesDB(ctx, tx, t.dataVar, caNames[t.caType], hostIDs); err != nil {
+		// hostIDs is never empty here, so the rollup is refreshed in the transaction and no hosts are returned.
+		if _, err := resendCAProfilesDB(ctx, tx, t.dataVar, caNames[t.caType], hostIDs); err != nil {
 			return err
 		}
 	}
@@ -2231,8 +2264,9 @@ func triggerResendCAProfilesUsingVariables(ctx context.Context, tx sqlx.ExtConte
 }
 
 // resendCAProfilesDB resends the Apple profiles that get a certificate from one of the named CAs, through the profile variable with the
-// dataVar prefix, to hostIDs, or to every host that has them when hostIDs is empty.
-func resendCAProfilesDB(ctx context.Context, tx sqlx.ExtContext, dataVar fleet.FleetVarName, caNames []string, hostIDs []uint) error {
+// dataVar prefix, to hostIDs, or to every host that has them when hostIDs is empty. With hostIDs, the Apple profiles status rollup
+// is refreshed in tx; without, the affected teams' host UUIDs are returned for the caller to refresh after commit.
+func resendCAProfilesDB(ctx context.Context, tx sqlx.ExtContext, dataVar fleet.FleetVarName, caNames []string, hostIDs []uint) ([]string, error) {
 	dataVars := make(map[string]struct{}, len(caNames))
 	for _, name := range caNames {
 		dataVars[string(dataVar)+name] = struct{}{}
@@ -2259,7 +2293,7 @@ func resendCAProfilesDB(ctx context.Context, tx sqlx.ExtContext, dataVar fleet.F
 	}
 	selectStmt, selectArgs, err := sqlx.In(selectStmt, selectArgs...)
 	if err != nil {
-		return ctxerr.Wrap(ctx, err, "prepare select CA profiles for resend")
+		return nil, ctxerr.Wrap(ctx, err, "prepare select CA profiles for resend")
 	}
 	type caProfile struct {
 		ProfileUUID  string `db:"profile_uuid"`
@@ -2268,7 +2302,7 @@ func resendCAProfilesDB(ctx context.Context, tx sqlx.ExtContext, dataVar fleet.F
 	}
 	var profiles []caProfile
 	if err := sqlx.SelectContext(ctx, tx, &profiles, selectStmt, selectArgs...); err != nil {
-		return ctxerr.Wrap(ctx, err, "select CA profiles for resend")
+		return nil, ctxerr.Wrap(ctx, err, "select CA profiles for resend")
 	}
 	// Keep only the profiles that actually get their certificate from one of the CAs being resent
 	profiles = slices.DeleteFunc(profiles, func(p caProfile) bool {
@@ -2278,7 +2312,7 @@ func resendCAProfilesDB(ctx context.Context, tx sqlx.ExtContext, dataVar fleet.F
 		})
 	})
 	if len(profiles) == 0 {
-		return nil
+		return nil, nil
 	}
 
 	if len(hostIDs) > 0 {
@@ -2305,15 +2339,20 @@ func resendCAProfilesDB(ctx context.Context, tx sqlx.ExtContext, dataVar fleet.F
 				hmap.operation_type = ? AND
 				hmap.status IS NOT NULL`, hostIDs, profileUUIDs, fleet.MDMOperationTypeInstall)
 		if err != nil {
-			return ctxerr.Wrap(ctx, err, "prepare resend CA profiles")
+			return nil, ctxerr.Wrap(ctx, err, "prepare resend CA profiles")
 		}
 		if _, err := tx.ExecContext(ctx, updateStmt, updateArgs...); err != nil {
-			return ctxerr.Wrap(ctx, err, "resend CA profiles")
+			return nil, ctxerr.Wrap(ctx, err, "resend CA profiles")
 		}
-		return nil
+		hostsStmt, hostsArgs, err := sqlx.In(`SELECT uuid FROM hosts WHERE id IN (?)`, hostIDs)
+		if err != nil {
+			return nil, ctxerr.Wrap(ctx, err, "prepare hosts lookup for CA profiles resend")
+		}
+		return nil, refreshAppleProfilesStatusRollupForHostsQueryDB(ctx, tx, hostsStmt, hostsArgs...)
 	}
 
 	// One profile at a time, driven by its team's hosts, since host_mdm_apple_profiles has no index by profile alone.
+	teamIDs := make(map[uint]struct{})
 	for _, p := range profiles {
 		if _, err := tx.ExecContext(ctx, `
 			UPDATE
@@ -2330,10 +2369,30 @@ func resendCAProfilesDB(ctx context.Context, tx sqlx.ExtContext, dataVar fleet.F
 				hmap.profile_uuid = ? AND
 				hmap.operation_type = ? AND
 				hmap.status IS NOT NULL`, ptr.UintOrNilIfZero(p.TeamID), p.ProfileUUID, fleet.MDMOperationTypeInstall); err != nil {
-			return ctxerr.Wrap(ctx, err, "resend CA profile to all hosts")
+			return nil, ctxerr.Wrap(ctx, err, "resend CA profile to all hosts")
 		}
+		teamIDs[p.TeamID] = struct{}{}
 	}
-	return nil
+	var hostUUIDs []string
+	for teamID := range teamIDs {
+		var uuids []string
+		if err := sqlx.SelectContext(ctx, tx, &uuids, `SELECT uuid FROM hosts WHERE team_id <=> ?`, ptr.UintOrNilIfZero(teamID)); err != nil {
+			return nil, ctxerr.Wrap(ctx, err, "select team hosts for CA profiles resend")
+		}
+		hostUUIDs = append(hostUUIDs, uuids...)
+	}
+	return hostUUIDs, nil
+}
+
+// refreshAppleProfilesStatusRollupForHostsQueryDB refreshes the Apple profiles status rollup of the hosts whose UUIDs the
+// query returns, after their profile rows were reset to be resent.
+func refreshAppleProfilesStatusRollupForHostsQueryDB(ctx context.Context, tx sqlx.ExtContext, query string, args ...any) error {
+	var hostUUIDs []string
+	if err := sqlx.SelectContext(ctx, tx, &hostUUIDs, query, args...); err != nil {
+		return ctxerr.Wrap(ctx, err, "select hosts for apple profiles status rollup")
+	}
+	// The resend only updates rows, so no rollup row can be orphaned.
+	return ctxerr.Wrap(ctx, appleProfilesStatusRollup.refreshDB(ctx, tx, hostUUIDs, true), "update apple profiles status rollup for CA profiles resend")
 }
 
 // triggerResendDeviceNamesForIDPChange re-queues host-name enforcement rows so the
@@ -2440,7 +2499,7 @@ func queueManagedConfigResendJobs(ctx context.Context, tx sqlx.ExtContext, hostI
 	var androidAppTeamIDs []uint
 	var appleAppTeamIDs []uint
 	for _, app := range affectedApps {
-		if app.Platform == fleet.IOSPlatform || app.Platform == fleet.IPadOSPlatform {
+		if app.Platform.SupportsManagedAppConfiguration() {
 			appleAppTeamIDs = append(appleAppTeamIDs, app.AppTeamID)
 			continue
 		}

@@ -38,7 +38,7 @@ These flaws are listed here publicly for two reasons. The first is so that peopl
 
 All invitations to meetings are welcome, and quickly considering them is a top priority for the CEO. However, please do not add events to the CEO's calendar, even if the CEO asks you to set up a meeting or add him to a call. **Events added directly to the CEO's calendar will be declined and removed.**
 
-To request time with the CEO, @-mention the Executive Assistant (`@Savannah Friend`) in the [#help-ea](https://fleetdm.slack.com/archives/C08HKQ84UCD) Slack channel. Internal meetings can sometimes be moved to make room. External meetings, blocked time, travel, and personal commitments can rarely be moved.
+To request time with the CEO, @-mention the Executive Assistant (`@Sampfluger88`) in the [#help-ea](https://fleetdm.slack.com/archives/C08HKQ84UCD) Slack channel. Internal meetings can sometimes be moved to make room. External meetings, blocked time, travel, and personal commitments can rarely be moved.
 
 - **Why the extra step?** There are not enough hours in the day for the CEO to accept every request to meet, so [we have to prioritize](https://www.fleetdm.com/handbook/ceo#process-the-ceos-calendar).
 - **Self-service scheduling:** Unlike other team members, who you can schedule with by simply dropping an event on their calendar unless requested directly from Mike, please do not directly schedule a meeting onto the CEO's calendar without using this process to confirm with the Executive Assistant first.
@@ -47,7 +47,7 @@ To request time with the CEO, @-mention the Executive Assistant (`@Savannah Frie
 
 ### Request the CEO on-site
 
-To summon the CEO to meet in-person with a customer or prospect, join a team on-site, give a talk at a conference, etc., @-mention the Executive Assistant (`@Savannah Friend`) in the [#help-ea](https://fleetdm.slack.com/archives/C08HKQ84UCD) Slack channel and provide the following information:
+To summon the CEO to meet in-person with a customer or prospect, join a team on-site, give a talk at a conference, etc., @-mention the Executive Assistant (`@Sampfluger88`) in the [#help-ea](https://fleetdm.slack.com/archives/C08HKQ84UCD) Slack channel and provide the following information:
 1. **Who is the Fleet DRI?** Who is responsible for communicating with the internal and external stakeholders? The requester will be the assumed DRI unless otherwise specified.
 1. **Who is attending?** Anyone who is, or might be attending, both Fleeties or otherwise.
 1. **What is the CEO's role?** What does the company gain by having the *CEO* there? What's the strategy and why? Is he having dinner with a customer to gain knowledge on how they use the product? Is he attending a conference to give a talk to promote Fleet's newest feature? Who else could provide the same value if the CEO is unavailable?
@@ -177,12 +177,18 @@ Every job description page ends with a call to action that directs candidates to
 
 ### Communicating with applicants 
 
-At Fleet, we use the contact form to communicate with future team members. The DRI for receiving applications is the Head of People, whose team uses a confirmation message to acknowledge applications, then updates the HRIS sheet. In the initial response, candidates are advised that the contact form is the best way to apply or follow up and are encouraged to apply again for future roles if they don’t hear back within about a week.
+At Fleet, we use the contact form to communicate with future team members. The DRI for receiving applications is the Head of People, whose team uses a confirmation message to acknowledge applications, then adds them to the Fleet hiring dashboard so [hiring managers can review them](https://fleetdm.com/handbook/company/leadership#hiring-a-new-team-member). In the initial response, candidates are advised that the contact form is the best way to apply or follow up and are encouraged to apply again for future roles if they don’t hear back within about a week.
 
 
 > **Recommending someone for an [open position](https://fleetdm.com/handbook/company#open-positions) at Fleet?**
 >
 > [Add their info to the spreadsheet](https://docs.google.com/spreadsheets/d/1Ujw1Et4IT6vG6i59dy31uB9UdV6EM6DDrWvKNOWA0bY/edit?gid=0#gid=0) and leave a Google Doc comment @-mentioning the hiring manager and [Head of People](https://fleetdm.com/handbook/people#team). 
+
+### Interviewing at Fleet
+
+1. Prepare interview questions, even if you are in an interview with multiple people from Fleet.
+2. Make sure you understand what that role is before the call. Your job as an interviewer is to make sure this person is the best possible fit out of all the candidates we could get for this role they're being hired for at Fleet. That's impossible and counterproductive if you don't understand what that role is, and what it entails, in visceral detail. Prepare by reading the job description. You're never interviewing someone for culture fit, no matter what. You were picked as an interviewer because someone thought you were one of the most important people to assess this at Fleet.
+3. Say no a lot.
 
 Department-specific interviewing instructions:
 - [Engineering](https://fleetdm.com/handbook/engineering#interview-a-developer-candidate)
@@ -257,7 +263,7 @@ Do you need to create a completely new role at Fleet? Use these steps to open up
     - `department`: The department of the proposed position.
     - `hiringManagerName`: The full name of this proposed position's hiring manager.
     - `hiringManagerGithubUsername`: The GitHub username of the proposed position's hiring manager. This is used to add the hiring manager as the open position page's maintainer.
-    - `hiringManagerLinkedInUrl`: The url of the hiring manager's LinkedIn profile. People applying for this position will be asked to reach out to the manager on LinkedIn.
+    - `hiringManagerLinkedInUrl`: The URL of the hiring manager's LinkedIn profile. People applying for this position will be asked to reach out to the manager on LinkedIn.
     - `responsibilities`: A Markdown list of the responsibilities of this proposed position.
     - `experience`: A Markdown list of the experience that applicants should have when applying for the proposed position.
   - If needed, you can override the default compensation range ($48,000 - $480,000) in the open position template page by adding a `onTargetEarnings` value to the open position. If provided, `onTargetEarnings` values should be a string containing the salary range for the proposed position.
@@ -300,11 +306,27 @@ A completed open position entry should look something like this:
 
 ## Hiring a new team member
 
-Use this section to fill an already approved position.  At Fleet, the [Head of People](https://fleetdm.com/handbook/people) is the DRI for setting the interview process and coordinating hiring for all open positions: scheduling interviews, moving candidates through stages, keeping hiring managers and interviewers on track, handing candidates off, and creating each candidate's 🛸 Why hire document. Interview steps vary by role, but every position has a candidate tracker, provided by the Head of People, that is the source of truth for where candidates are in the process. Before an offer is made, every successful candidate will have interviewed with the Head of People and the CEO.
+Use this section to fill an already approved position.  At Fleet, the [Head of People](https://fleetdm.com/handbook/people) is the DRI for setting the interview process and coordinating hiring for all open positions: candidate communication, scheduling interviews, keeping hiring managers and interviewers on track, handing candidates off, and creating each candidate's 🛸 Why hire document. Hiring managers decide which inbound applicants enter the interview process. Interview steps vary by role, but every position has a candidate tracker located in the [Fleet hiring dashboard](https://claude.ai/artifact/98Q2GyL2d3jFhpJHgnuMqY), provided by the Head of People, that is the source of truth for where candidates are in the process. Before an offer is made, every successful candidate will have interviewed with the Head of People and the CEO.
 
-To start the interview process, the Head of People will create a copy of the [🛸 Why hire document (internal Google doc)](https://docs.google.com/document/d/1Hoq7qeZT683JErYeqPYs0v2mIoQCw2lvWOepsZn9IDg/edit?tab=t.d2akkisfwhxy/copy) for each candidate. All feedback will be kept in the candidate's 🛸 Why hire document as they move through the process. 
+People who apply on fleetdm.com appear in the [Fleet hiring dashboard](https://claude.ai/artifact/98Q2GyL2d3jFhpJHgnuMqY). Hiring managers decide who enters the interview process, then work with the Head of People to move candidates through it.
 
-> **To move an approved candidate into the final hiring stage**, [create a pre-onboarding issue](https://github.com/fleetdm/confidential/issues/new?template=pre-onboarding.md) and complete the hiring manager tasks. This final step includes reference checks and CEO interview, and may influence the final hiring decision.
+**Every week**
+
+1. Open the [Fleet hiring dashboard](https://claude.ai/artifact/98Q2GyL2d3jFhpJHgnuMqY) and choose "Applications" in "View".
+2. Choose your position in "Role".
+3. Check that "Reviewing as" shows your name.
+4. In "To review", look at each applicant's LinkedIn profile, location and notes, then choose one of these:
+   - **Add to pipeline**: you'd like to interview them. For Software Engineer applicants, the CTO also chooses the hiring manager.
+   - **Pass**: not a fit.
+   - **Save for later**: not right now, but worth remembering. Add a short reason.
+
+Review applicants at least once a week so candidates aren't left waiting.
+
+Applicants in [countries where Fleet can't hire](https://fleetdm.com/handbook/company/leadership#hiring) are filtered out automatically, so they won't appear in "To review".
+
+To start the interview process, the Head of People will schedule the first interview and create a copy of the [🛸 Why hire document (internal Google doc)](https://docs.google.com/document/d/1Hoq7qeZT683JErYeqPYs0v2mIoQCw2lvWOepsZn9IDg/edit?tab=t.d2akkisfwhxy/copy) for each candidate. All feedback will be kept in the candidate's 🛸 Why hire document as they move through the process. 
+
+> **To request a CEO interview for an approved candidate**, [create a pre-onboarding issue](https://github.com/fleetdm/confidential/issues/new?template=pre-onboarding.md) and complete the hiring manager tasks. This step includes confirming references have been called and the CEO interview, and may influence the final hiring decision.
 
 
 ## Create a 30-60-90 day plan
@@ -465,7 +487,6 @@ Certain members of the executive team are asked for press involvement from time 
 | Zay Hanlon               | <img width="800" alt="ZayHanlonBioPic" src="https://github.com/user-attachments/assets/41eb92bb-7061-4ab4-be8d-4c60712e9d6d" /> | SVP of Customer Success at Fleet Device Management. Before Fleet, Zay was at Cisco, supporting Fortune 500 companies using their Cloud Security product suite, and at Kaseya, where she built out the structure for Mid-market customer success supporting 10,000 MSP customers and $42M of revenue. Zay's passion for solving problems in tech, rather than using her Biology background from Penn State, began at Kaseya in 2015. |
 | Tina Ong                 | <img width="800" alt="TinaOngBioPic" src="https://github.com/user-attachments/assets/97b832d1-baff-4798-8db3-48e91997b0a5" /> | Chief Financial Officer at Fleet Device Management. Before Fleet, Tina served as CFO at Nucleus Security. As CFO at Signal Sciences (acquired by Fastly for $775M in 2020), she helped guide the web application security company through its acquisition and subsequently served as Head of Security Finance at Fastly. Earlier in her career, Tina held finance and business operations leadership roles at TeleSign and the Singapore Economic Development Board. |
 | Chaz MacLaughlin         | <img width="800" alt="ChazMacLaughlinBioPic" src="https://github.com/user-attachments/assets/8fe1c3a1-f6a4-4404-81ed-72dba5956d1a" /> | Senior Vice President of Global Sales at Fleet Device Management. Before Fleet, Chaz served as CRO at Nucleus Security, VP of Sales at Lucidum, and VP of Corporate Sales at Signal Sciences (acquired by Fastly), driving partner-first revenue growth across the cybersecurity sector. As Director of Sales West at MobileIron (acquired by Ivanti), he helped build the partner-led go-to-market motion that established the company as a pioneer in enterprise mobility management. Earlier in his career, Chaz served as Regional Director Southwest at Imperva. |
-| Alex Mitchell            | <img width="800" alt="AlexMitchellBioPic" src="https://fleetdm.com/images/alex-mitchell-800x800@2x.png" /> | Head of Strategic Growth at Fleet Device Management. An engineer‑turned‑operator, Alex has held strategy, product, and go‑to‑market leadership roles at Planview, uStudio, Sprint, and Alcatel‑Lucent's Motive division, working across enterprise SaaS, telecom, and connected‑device software. He holds an MBA from Northwestern University's Kellogg School of Management and BS Electrical Engineering from the University of Kansas. |
 | Luke Heath          | <img alt="Luke Heath bio photo" width="460" src="https://github.com/user-attachments/assets/24afb40f-d33c-4e05-9672-e64dd03761a5" /> | Chief Technology Officer at Fleet Device Management. Luke spends a lot of time thinking about people and computers, and how the two can best get along. He joined Fleet in 2021 and was named CTO in March 2024. Before Fleet, Luke founded Heath Software, an Austin-based agency providing design and development services to startups and Fortune 500 companies including TIAA. Earlier in his career, he led engineering at TreeHouse and worked as an independent consultant for clients including Microsoft, Reuters, Samsung, SanDisk, and Paramount. Luke got his start in IT in 1998, providing technical support at AOL. |
 | Noah Talerman          | <img width="800" alt="Noah Talerman bio photo" src="https://fleetdm.com/images/noah-talerman-800x800@2x.jpg" /> | Head of Product Design and first hire at Fleet Device Management. |
 | Isabell Reedy | <img alt="Isabell Reedy bio photo" width="800" src="https://github.com/user-attachments/assets/cba833a1-d69c-4f71-9b9e-2cca78661750" /> | Head of People at Fleet Device Management. Isabell joined Fleet in 2023 as a Business Operations Engineer before moving into Finance Strategy, where she co-led the work behind Fleet's $27M Series B. She was named Head of People in 2025, where she owns people strategy, culture, and Fleet's digital workspace. Before Fleet, Isabell spent nearly five years at the Australian Embassy in Washington D.C. supporting strategic security engagements between Australia and the US, building on earlier roles across the Australian government and defence sector. |

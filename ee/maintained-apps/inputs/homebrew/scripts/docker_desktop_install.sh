@@ -11,7 +11,7 @@ cleanup() {
   local mp="${MOUNT_POINT:-}"
   if [[ -n "$mp" ]]; then
     if mount | grep -q " on $mp "; then
-      hdiutil detach "$mp" >/dev/null 2>&1 || { sleep 2; hdiutil detach "$mp" >/dev/null 2>&1; } || hdiutil detach -force "$mp" >/dev/null 2>&1 || true
+      detach_dmg "$mp" >/dev/null 2>&1
     fi
     rmdir "$mp" >/dev/null 2>&1 || true
   fi
@@ -26,6 +26,28 @@ app_process_running() {
     grep -qixF -- "$bundle_id" <<< "$(defaults read "$app/Contents/Info" CFBundleIdentifier 2>/dev/null)" && return 0
   done < <(ps -axo comm= | sed -n 's|^ *\(.*\.app\)/Contents/MacOS/.*|\1|p' | sort -u)
   return 1
+}
+
+attach_dmg() {
+  local major minor
+  IFS=. read -r major minor _ <<< "$(sw_vers -productVersion)"
+  if [[ "$major" -gt 27 || ( "$major" -eq 27 && "$minor" -ge 2 ) ]]; then
+    { yes || true; } | diskutil image attach --plist --readOnly --mountOptions nobrowse --mountPoint "$2" "$1"
+  else
+    { yes || true; } | hdiutil attach -plist -nobrowse -readonly -mountpoint "$2" "$1"
+  fi
+}
+
+detach_dmg() {
+  local mount_point="$1" disk major minor
+  IFS=. read -r major minor _ <<< "$(sw_vers -productVersion)"
+  if [[ "$major" -gt 27 || ( "$major" -eq 27 && "$minor" -ge 2 ) ]]; then
+    disk=$(diskutil info -plist "$mount_point" 2>/dev/null | plutil -extract ParentWholeDisk raw -o - - 2>/dev/null) || disk=""
+    diskutil eject "$mount_point" || { sleep 2; diskutil eject "$mount_point"; } ||
+      { [[ "$disk" =~ ^disk[0-9]+$ ]] && diskutil unmount force "$mount_point" && diskutil eject "$disk"; } || true
+  else
+    hdiutil detach "$mount_point" || { sleep 2; hdiutil detach "$mount_point"; } || hdiutil detach -force "$mount_point" || true
+  fi
 }
 
 quit_and_track_application() {
@@ -174,12 +196,12 @@ remove_from_user_home() { # remove_from_user_home <home directory> <parent dir u
 
 # extract contents
 MOUNT_POINT=$(mktemp -d /tmp/dmg_mount_XXXXXX)
-if ! hdiutil attach -plist -nobrowse -readonly -mountpoint "$MOUNT_POINT" "$INSTALLER_PATH"; then
+if ! attach_dmg "$INSTALLER_PATH" "$MOUNT_POINT"; then
   echo "Failed to mount DMG '$INSTALLER_PATH'." >&2
   exit 1
 fi
 sudo cp -R "$MOUNT_POINT"/* "$TMPDIR"
-hdiutil detach "$MOUNT_POINT" || { sleep 2; hdiutil detach "$MOUNT_POINT"; } || hdiutil detach -force "$MOUNT_POINT" || true
+detach_dmg "$MOUNT_POINT"
 MOUNT_POINT=""
 # copy to the applications folder
 # Quitting Docker Desktop with a staged self-update triggers its install-on-quit
@@ -194,13 +216,21 @@ SECONDS=0
 while pgrep -f 'com\.docker\.install' >/dev/null 2>&1 && (( SECONDS < 30 )); do
   sleep 1
 done
-if [ -d "$APPDIR/Docker.app" ]; then
-	sudo mv "$APPDIR/Docker.app" "$TMPDIR/Docker.app.bkp"
-fi
 # Remove stale self-updater leftovers; osquery's apps table picks them up by
 # bundle_identifier and patch policies report Docker as out of date.
 sudo rm -rf "$APPDIR/Docker.app.back"
-sudo cp -R "$TMPDIR/Docker.app" "$APPDIR"
+# Swap bundles with renames, not a copy: the Dock unpins an app that's missing
+# for more than a few seconds, and copying the 2 GB Docker.app takes longer.
+if [ -d "$APPDIR/Docker.app" ]; then
+	sudo mv "$APPDIR/Docker.app" "$TMPDIR/Docker.app.bkp"
+fi
+if ! sudo mv "$TMPDIR/Docker.app" "$APPDIR/Docker.app"; then
+	sudo rm -rf "$APPDIR/Docker.app"
+	if [ -d "$TMPDIR/Docker.app.bkp" ]; then
+		sudo mv "$TMPDIR/Docker.app.bkp" "$APPDIR/Docker.app"
+	fi
+	exit 1
+fi
 # Docker Desktop manages its own CLI symlinks: on every launch it compares each
 # /usr/local/bin link byte-for-byte with /Applications/Docker.app/Contents/Resources/bin/<name>
 # and asks the user for an admin password to rewrite any that differ. Earlier versions of

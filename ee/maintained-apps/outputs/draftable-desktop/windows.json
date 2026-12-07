@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "26.11.0",
+      "version": "26.11.1",
       "queries": {
         "exists": "SELECT 1 FROM programs WHERE name = 'Draftable Desktop' AND publisher = 'Draftable';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'Draftable Desktop' AND publisher = 'Draftable' AND version_compare(version, '26.11.0') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'Draftable Desktop' AND publisher = 'Draftable' AND version_compare(version, '26.11.1') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'draftable desktop.exe');"
       },
-      "installer_url": "https://dl.draftable.com/desktop/DraftableDesktopSystem-26.11.0.msi",
+      "installer_url": "https://dl.draftable.com/desktop/DraftableDesktopSystem-26.11.1.msi",
       "install_script_ref": "22e48c46",
       "uninstall_script_ref": "b5d06c95",
-      "sha256": "4781d041bc1c8301dfaf875442e40b2d4a0b07edeacdbb6bbbf836a8f9d46025",
+      "sha256": "239f31facab9de7443b6c1d31f96ca5045cdee072f8fc3e4a65fe3837f56e286",
       "default_categories": [
         "Productivity"
       ],
