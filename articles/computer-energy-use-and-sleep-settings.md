@@ -20,8 +20,8 @@ Fleet's agent can read what the computers actually report. The Sustainability da
 
 Apple silicon Macs, laptops and desktops alike, keep a running total of the energy the whole system has used since boot. A DEX report reads it every hour, and each refresh turns the difference since the last reading into kWh, spread over the days it covers.
 
-<!-- Numbers and screenshots come from the Dec 7, 2026 snapshot of Fleet's Workstations fleet. If you reshoot, re-pull the numbers in the same session. -->
-![Energy used per day across Fleet's work Macs](../website/assets/images/articles/12-days-of-dex-sustainability-energy-per-day-746x504@2x.png)
+<!-- Numbers and screenshots come from the Dec 7, 2026 snapshot of Fleet's Workstations fleet. If you reshoot, re-pull the numbers in the same session. Over-time charts are captured with All fleets selected, because the Dec 3 to 6 history recorded every computer as Unassigned and the Workstations view has gaps on those days. -->
+![Energy used per day across Fleet's Macs](../website/assets/images/articles/12-days-of-dex-sustainability-energy-per-day-746x504@2x.png)
 
 On Fleet's own work Macs, that came to 45.6 kWh over the last 7 days. Windows and Linux don't keep an energy total a query can read, so the dashboard shows what they do report: Windows laptops' battery draw while unplugged, and package power on Linux computers with AMD APUs.
 
