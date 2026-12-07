@@ -116,8 +116,11 @@ const (
 Please do not add any text outside of the JSON or wrap it in a code fence.  Never use newline characters within double quotes.`
 )
 
-// retryDelay is a var so tests don't wait a second.
-var retryDelay = time.Second
+// retryDelay is a var so tests don't wait a second, and newRetryTimer so they can make the timer fire late.
+var (
+	retryDelay    = time.Second
+	newRetryTimer = time.NewTimer
+)
 
 // Timeouts come from the caller's context, and redirects are never followed, so the key can't be sent to another
 // host.  The size cap is send's rather than the client's, which drops an oversized response before its status is
@@ -225,7 +228,8 @@ func send(ctx context.Context, httpClient *http.Client, method, requestURL strin
 		return nil, transportError(ctx, err, resp.StatusCode)
 	}
 	if len(respBody) > maxResponseBytes {
-		return nil, &Error{Category: CategoryUnreadable, StatusCode: resp.StatusCode, ModelAnswered: resp.StatusCode == http.StatusOK}
+		// Only a generation is answered by a model; a GET is a model lookup.
+		return nil, &Error{Category: CategoryUnreadable, StatusCode: resp.StatusCode, ModelAnswered: method == http.MethodPost && resp.StatusCode == http.StatusOK}
 	}
 	if resp.StatusCode >= 300 && resp.StatusCode < 400 {
 		return nil, &Error{Category: CategoryUnreachable, StatusCode: resp.StatusCode}
@@ -253,12 +257,16 @@ func withRetry(ctx context.Context, retryBefore time.Time, attempt func() (*Resp
 	if llmErr.Category == CategoryNoCredits || !worthRetrying || !time.Now().Add(retryDelay).Before(retryBefore) {
 		return resp, err
 	}
-	timer := time.NewTimer(retryDelay)
+	timer := newRetryTimer(retryDelay)
 	defer timer.Stop()
 	select {
 	case <-ctx.Done():
 		return nil, &Error{Category: CategoryUnreachable, cause: ctx.Err()}
 	case <-timer.C:
+	}
+	// A timer can fire late, and a retry that starts after the window would finish after the caller stopped waiting.
+	if !time.Now().Before(retryBefore) {
+		return resp, err
 	}
 	return attempt()
 }
