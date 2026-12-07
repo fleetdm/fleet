@@ -19,7 +19,7 @@ Fleet already collects most of those answers. This series puts them where people
 
 ## What it's like to work here starts with the computer
 
-Digital employee experience is a simple idea with an awkward name: the computer someone works on every day shapes how that day goes. A slow laptop, a patch that never lands, or Wi-Fi that drops during every call adds up to a worse job, even if nobody files a ticket about it.
+Digital employee experience is a simple idea with an awkward name: the computer someone works on every day shapes how that day goes. A slow laptop, a patch that never lands, or Wi-Fi that drops during every call adds up to a poor user experience, even if nobody files a ticket about it.
 
 At Fleet's Virtual Summit, Cisco CIO Fletcher Previn put it this way:
 
