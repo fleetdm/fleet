@@ -1,7 +1,5 @@
 ## Fleet 5.0.0 (Dec 08, 2026)
 
-### Changes that may require action
-
 > Fleet 5 includes breaking changes. Review [Upgrade to Fleet 5](https://fleetdm.com/guides/upgrade-to-fleet-5) before you upgrade.
 
 #### Before you upgrade
