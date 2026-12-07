@@ -216,13 +216,17 @@ fi
 detach_dmg "$MOUNT_POINT"
 # copy to the applications folder
 quit_and_track_application 'com.t3tools.t3code' || exit 1
-if [ -d "$APPDIR/T3 Code (Beta).app" ]; then
-	sudo mv "$APPDIR/T3 Code (Beta).app" "$TMPDIR/T3 Code (Beta).app.bkp" || exit $?
+sudo rm -rf "$APPDIR/.T3 Code (Beta).app.fleet-new"
+if ! sudo cp -R "$TMPDIR/T3 Code (Beta).app" "$APPDIR/.T3 Code (Beta).app.fleet-new"; then
+	sudo rm -rf "$APPDIR/.T3 Code (Beta).app.fleet-new"
+	exit 1
 fi
-if ! sudo cp -R "$TMPDIR/T3 Code (Beta).app" "$APPDIR"; then
-	# remove the partial copy so a failed install isn't inventoried as the new
-	# version, then restore the previous version if there was one
-	sudo rm -rf "$APPDIR/T3 Code (Beta).app"
+if [ -d "$APPDIR/T3 Code (Beta).app" ] && ! sudo mv "$APPDIR/T3 Code (Beta).app" "$TMPDIR/T3 Code (Beta).app.bkp"; then
+	sudo rm -rf "$APPDIR/.T3 Code (Beta).app.fleet-new"
+	exit 1
+fi
+if ! sudo mv "$APPDIR/.T3 Code (Beta).app.fleet-new" "$APPDIR/T3 Code (Beta).app"; then
+	sudo rm -rf "$APPDIR/.T3 Code (Beta).app.fleet-new"
 	if [ -d "$TMPDIR/T3 Code (Beta).app.bkp" ]; then
 		sudo mv "$TMPDIR/T3 Code (Beta).app.bkp" "$APPDIR/T3 Code (Beta).app"
 	fi
