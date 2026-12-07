@@ -20,7 +20,7 @@ The branch conflicts with `main`. Two of the conflicts need rework, not just a m
 | IT's way past the screen | Ctrl+Shift+X only brings back the Windows sign-in screen, for the managed local admin if there is one | Decided |
 | Managed local admin | Optional | Decided |
 | A required install fails | Block the device | Decided |
-| Device profiles | Setup waits for them; a failed one doesn't block | Waiting is decided; the 15-minute limit is proposed |
+| Device profiles | Setup waits for them; a failed one doesn't block | Decided; a profile still pending after 3 hours fails setup, as Autopilot's ESP does |
 | BitLocker | Not before the IdP sign-in | Decided |
 | Setting | None; the files on the device turn it on | Decided |
 | No IdP connected | The sign-in page says that IT needs to connect one, and setup continues once they do | Decided; the wording is proposed |
@@ -38,7 +38,7 @@ The branch conflicts with `main`. Two of the conflicts need rework, not just a m
 **Goals:**
 
 - A device with the provisioning files goes from the box to a managed desktop with one IdP sign-in and one password choice.
-- Nothing is delivered to the device before the IdP sign-in, and device-wide software, scripts and profiles are done before the desktop. A
+- Nothing is delivered to the device before the IdP sign-in, and device-wide software and profiles are done before the desktop. A
   profile that fails or takes too long doesn't keep the end user from it.
 - A host stays in MDM whichever local users are deleted.
 - Each part merges to `main` without changing anything for existing customers.
@@ -183,17 +183,20 @@ Nothing turns on until IT installs a package from group 6. Existing fleetd never
 does nothing. A new
 fleetd on an older server gets no zero-touch config and takes the gate down.
 
-The contract in group 3 is the wire format that server and fleetd share: the enroll flag, the orbit config object, the bound and completed
-requests, and the `scripts` list in the setup status, which fleetd needs to know that every script finished.
+The contract in group 3 is the wire format that server and fleetd share: the enroll flag, the orbit config object, and the enrollment
+account and result requests. Setup scripts aren't part of it: setup experience scripts are deprecated, and a script is packaged as software
+instead.
 
 ### D10. Wait for device profiles
 
-The draft PR waits only for software and scripts. macOS and Autopilot also wait for profiles, so zero-touch does too, with the same rule for
+The draft PR waits only for software. macOS and Autopilot also wait for profiles, so zero-touch does too, with the same rule for
 failures: a failed profile counts as done and never blocks, also when the fleet requires all software.
 
 Verifying counts as done, as on macOS. Autopilot waits for verified or failed, which can take much longer for certificates. The server puts
 the profiles in the setup status, in the field that macOS already uses, and queues missing ones the way the Autopilot release check does.
-The server also applies the time limit, because it knows when the host was released.
+A profile still pending 3 hours after setup started fails setup, like Autopilot's ESP timeout: the end user sees "Setup couldn't finish"
+and doesn't get in without the profile. fleetd applies the limit on its own clock. The server keeps listing the profiles for 24 hours after
+the release, well past the limit, because a profile it stopped listing would look done to fleetd.
 
 ### D11. A reset device goes through zero-touch again
 

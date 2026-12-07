@@ -18,15 +18,19 @@ decide this once and save it.
 
 ### Requirement: Run the setup experience at the sign-in screen
 After the release, fleetd SHALL start the setup experience, show its progress in the web view, and offer the password step only when Fleet
-says that every software install and script finished and that no device profile is pending.
+says that every software install finished and that no device profile is pending.
 
 #### Scenario: Everything succeeds
-- **WHEN** all software and scripts finished, and every device profile is verifying or verified
+- **WHEN** all software installs finished, and every device profile is verifying or verified
 - **THEN** the progress page closes and the password step appears
 
 #### Scenario: Profiles are still pending
-- **WHEN** software and scripts finished and a device profile is still pending
-- **THEN** the progress page stays until the profile is done or the time limit is reached
+- **WHEN** software installs finished and a device profile is still pending
+- **THEN** the progress page stays until the profile is done
+
+#### Scenario: A profile is still pending after 3 hours
+- **WHEN** a device profile is still pending 3 hours after setup started
+- **THEN** setup fails with "Setup couldn't finish. Contact your IT team.", and the end user doesn't get to the password step
 
 #### Scenario: A profile fails
 - **WHEN** a device profile fails

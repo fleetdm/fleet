@@ -9,7 +9,7 @@ GitHub #57796, milestone 5.1.0. A working implementation is in draft PR #60106, 
 - A new device with Fleet's provisioning files enrolls in Fleet and in Windows MDM while Windows setup is still running. Fleet holds the
   host: no profiles, scripts or software until the end user signs in.
 - Windows setup ends at the sign-in screen, which shows Fleet's sign-in page instead of the normal sign-in options. The end user signs in
-  with the company's identity provider (IdP), the fleet's settings, software and scripts are applied there, and the end user then chooses a
+  with the company's identity provider (IdP), the fleet's settings and software are applied there, and the end user then chooses a
   local password and reaches the desktop.
 - If a required software install fails, the device stays at the sign-in screen.
 - Ctrl+Shift+X brings back the normal Windows sign-in screen, so that IT can sign in with the managed local admin, if there is one. It

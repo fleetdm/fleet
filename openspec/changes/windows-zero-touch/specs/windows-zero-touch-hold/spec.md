@@ -63,7 +63,7 @@ sign-in that started with that host's current token.
 
 ### Requirement: Setup experience starts at the release
 The server SHALL allow the setup experience on a released host however long ago the host enrolled, for 24 hours after the release. Its
-status SHALL list every script and say whether all software is required.
+status SHALL say whether all software is required.
 
 #### Scenario: Device sat in a drawer
 - **WHEN** the end user signs in three days after the device enrolled
@@ -71,8 +71,8 @@ status SHALL list every script and say whether all software is required.
 
 ### Requirement: Setup waits for device profiles
 The server SHALL report a released host's device-scoped profiles in the setup status, including ones it hasn't queued yet. Verifying,
-verified and failed SHALL count as done. Profiles held because they're user-scoped SHALL NOT be waited for. Profiles SHALL stop blocking
-setup 15 minutes after the release (the limit is proposed), and SHALL NOT block a host that isn't enrolled in Windows MDM.
+verified and failed SHALL count as done. Profiles held because they're user-scoped SHALL NOT be waited for. The server SHALL list the
+profiles for 24 hours after the release, and SHALL NOT block a host that isn't enrolled in Windows MDM.
 
 #### Scenario: Profile not queued yet
 - **WHEN** the host was just released and its fleet's profiles haven't been queued
@@ -83,8 +83,8 @@ setup 15 minutes after the release (the limit is proposed), and SHALL NOT block 
 - **THEN** setup doesn't wait for it
 
 #### Scenario: Profile never finishes
-- **WHEN** a device profile is still pending 15 minutes after the release
-- **THEN** it no longer blocks setup, and Fleet keeps delivering it
+- **WHEN** a device profile is still pending 3 hours after the release
+- **THEN** the server still lists it as pending, so fleetd fails setup instead of letting the end user in
 
 #### Scenario: Not enrolled in MDM
 - **WHEN** the device was offline during Windows setup and isn't enrolled in Windows MDM

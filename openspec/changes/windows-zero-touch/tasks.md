@@ -19,8 +19,8 @@ Each group is one pull request off `main`, unless it says otherwise. "Draft PR" 
 
 ## 3. Contract and SYSTEM binding
 
-- [ ] 3.1 Add the wire format: the enroll flag, the `windows_zero_touch` orbit config object, the enrollment account and completed
-  requests, the `scripts` list in the setup status, and the `client` methods
+- [ ] 3.1 Add the wire format: the enroll flag, the `windows_zero_touch` orbit config object, the enrollment account and result
+  requests, and the `client` methods
 - [ ] 3.2 Migration: `mdm_windows_enrollments.account_sid`
 - [ ] 3.3 Server: record the reported account, stop reading the login status as a person for enrollments on SYSTEM, and hold
   user-scoped profiles with their own detail
@@ -47,7 +47,7 @@ Each group is one pull request off `main`, unless it says otherwise. "Draft PR" 
   status for 4.7
 - [ ] 4.12 Datastore and integration tests for every scenario in `windows-zero-touch-hold`
 - [ ] 4.13 Changes entry for the story
-- [ ] 4.14 Device profiles in the setup status (D10): queue missing ones, leave out held user-scoped ones, stop after the time limit, and
+- [ ] 4.14 Device profiles in the setup status (D10): queue missing ones, leave out held user-scoped ones, list them for 24 hours after the release, and
   skip hosts that aren't enrolled in Windows MDM
 - [ ] 4.15 Accept a report of SYSTEM only from a host with a zero-touch record, so that no other host can use it to keep user-scoped
   profiles away
@@ -101,7 +101,7 @@ Each group is one pull request off `main`, unless it says otherwise. "Draft PR" 
 - [ ] 8.8 Released fleetd with the new server, and new fleetd with a released server
 - [ ] 8.9 No IdP connected: the message shows on the device; after connecting one, the same screen signs in without a restart
 - [ ] 8.10 Classic enrollments aren't held: the zero-touch package on a device already set up, and a regular package during Windows setup
-- [ ] 8.11 A slow profile delays the password step, a failing one doesn't block it, and a stuck one stops blocking after the time limit
+- [ ] 8.11 A slow profile delays the password step, a failing one doesn't block it, and a stuck one fails setup after 3 hours
 
 ## 9. Docs and follow-ups
 
