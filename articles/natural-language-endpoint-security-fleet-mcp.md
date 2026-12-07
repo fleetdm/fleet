@@ -9,7 +9,7 @@
 - **Hunt threats before a CVE exists.** When a public exploit drops with no CVE assigned and your scanner returns empty, describe the artifacts in plain English and scan every affected host in minutes instead of waiting on a vendor advisory.
 - **Scope a CVE's blast radius without the spreadsheet.** Ask how many systems are exposed and which team they belong to; the agent chains the lookups, scopes to the team, and calls out the hosts that were offline when it scanned.
 - **The boundaries are the point.** The server shows every line of SQL, runs read-only, keeps a human in the loop for anything that changes state, and refuses to fake what its underlying API can't honestly do.
-- **Running in about five minutes, on tools you already use.** Clone the repo, add your Fleet URL and API token, and the Fleet tools show up inside Claude Desktop, Claude Code, Cursor, or a Slack bot.
+- **Running in about five minutes, on tools you already use.** Clone the repo, add your Fleet URL and API token, and the Fleet tools show up inside Claude Desktop, Claude Code, Grok Build, or a Slack bot.
 
 <a purpose="cta-button" href="https://github.com/karmine05/fleet-mcp">Try fleet-mcp</a>
 
@@ -38,7 +38,7 @@ A security engineer who's been doing this for years can do all of that in their 
 
 ## What fleet-mcp actually is
 
-A small Go server. Two transports (stdio and SSE). One job: turn Fleet's REST surface into a catalog of typed tools that obey the Model Context Protocol, so any MCP-compatible AI client (Claude Desktop, Claude Code, Cursor, or a custom Slack bot) can call them natively without re-implementing Fleet's API for the nth time.
+A small Go server. Two transports (stdio and SSE). One job: turn Fleet's REST surface into a catalog of typed tools that obey the Model Context Protocol, so any MCP-compatible AI client (Claude Desktop, Claude Code, Grok Build, or a custom Slack bot) can call them natively without re-implementing Fleet's API for the nth time.
 
 ![Architecture: AI client (Claude Desktop, Cursor, Claude Code, Slack bot, custom agent) talks MCP to fleet-mcp, which talks REST to Fleet and its agent on every enrolled host.](../website/assets/images/articles/natural-language-endpoint-security-fleet-mcp-architecture-800x380@2x.png)
 
@@ -125,7 +125,7 @@ cd fleet-mcp
 cp .env.example .env
 # edit .env with your Fleet base URL + API token
 go build -o fleet-mcp .
-./fleet-mcp              # SSE on :8080/sse for Cursor / Claude Code
+./fleet-mcp              # SSE on :8080/sse for Grok Build / Claude Code
 # or
 ./fleet-mcp -transport stdio   # for Claude Desktop
 ```

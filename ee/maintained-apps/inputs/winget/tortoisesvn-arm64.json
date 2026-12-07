@@ -1,0 +1,14 @@
+{
+  "name": "TortoiseSVN (ARM64)",
+  "slug": "tortoisesvn-arm64/windows",
+  "package_identifier": "TortoiseSVN.TortoiseSVN",
+  "unique_identifier": "TortoiseSVN",
+  "open_process_names": ["TortoiseProc.exe", "TortoiseMerge.exe", "TortoiseIDiff.exe", "TortoiseUDiff.exe", "TortoiseBlame.exe"],
+  "fuzzy_match_name": true,
+  "exists_query": "SELECT 1 FROM programs WHERE name LIKE 'TortoiseSVN %' AND publisher = 'TortoiseSVN' AND upgrade_code = '{E1CD09D4-0DB3-4247-8BBC-16129FCB50C7}';",
+  "use_display_version_for_patch": true,
+  "installer_arch": "arm64",
+  "installer_type": "msi",
+  "installer_scope": "machine",
+  "default_categories": ["Developer tools"]
+}

@@ -1314,8 +1314,22 @@ func (ds *Datastore) applyHostFilters(
 	if opt.PolicyIDFilter == nil {
 		policyMembershipJoin = ""
 	} else if opt.PolicyResponseFilter == nil {
-		policyMembershipJoin = "LEFT " + policyMembershipJoin
+		// A deleted policy's results outlive it until the policy_membership_cleanup schedule removes them. Skipping them
+		// here, not in the WHERE clause, keeps the NULL row that a host whose only results they are matches on. NOT IN
+		// is evaluated once, while a correlated EXISTS runs for every result row and made this query ~2.5x slower.
+		policyMembershipJoin = `LEFT JOIN policy_membership pm ON (h.id = pm.host_id
+			AND pm.policy_id NOT IN (SELECT pol.id FROM policies pol WHERE pol.pending_deletion = 1))`
 	}
+
+	// The title/installer/vpp/status cross-checks below probe the target fleet's
+	// inventory and expose the result as 400 vs 200, so a viewer who can't read
+	// that inventory must not run them. whereFilterHostsByTeams already clamps
+	// their host result to 0, so we skip the probes and let the query return
+	// the same empty result as policy_id or software_title_id would. An absent
+	// TeamFilter probes the Unassigned (global_or_team_id = 0) inventory, which
+	// only a global role can read.
+	canAccessTeamFilter := filter.User != nil && (filter.User.HasAnyGlobalRole() ||
+		(opt.TeamFilter != nil && filter.User.HasAnyRoleInTeam(*opt.TeamFilter)))
 
 	softwareStatusJoin := ""
 	softwareFilter := "TRUE"
@@ -1324,7 +1338,7 @@ func (ds *Datastore) applyHostFilters(
 		whereParams = append(whereParams, *opt.SoftwareVersionIDFilter)
 	} else if opt.SoftwareTitleIDFilter != nil {
 		// Reject a version or package filter that isn't one of the title's in the fleet
-		if opt.AppStoreAppVersionIDFilter != nil {
+		if opt.AppStoreAppVersionIDFilter != nil && canAccessTeamFilter {
 			_, err := ds.GetVPPAppByTeamAndTitleID(ctx, opt.TeamFilter, *opt.SoftwareTitleIDFilter, *opt.AppStoreAppVersionIDFilter)
 			if err != nil {
 				if fleet.IsNotFound(err) {
@@ -1335,7 +1349,7 @@ func (ds *Datastore) applyHostFilters(
 				return "", nil, ctxerr.Wrap(ctx, err, "get app store app version for title")
 			}
 		}
-		if opt.SoftwareInstallerIDFilter != nil {
+		if opt.SoftwareInstallerIDFilter != nil && canAccessTeamFilter {
 			_, err := ds.GetSoftwareInstallerMetadataByTeamTitleAndInstallerID(ctx, opt.TeamFilter, *opt.SoftwareTitleIDFilter, *opt.SoftwareInstallerIDFilter, false)
 			if err != nil {
 				if fleet.IsNotFound(err) {
@@ -1349,7 +1363,8 @@ func (ds *Datastore) applyHostFilters(
 
 		// software (version) ID filter is mutually exclusive with software title ID
 		// so we're reusing the same filter to avoid adding unnecessary conditions.
-		if opt.SoftwareStatusFilter != nil {
+		switch {
+		case opt.SoftwareStatusFilter != nil && canAccessTeamFilter:
 			installerID, vppID, inHouseID, err := ds.installerAvailableForInstallForTeamAndTitleID(ctx, opt.TeamFilter, *opt.SoftwareTitleIDFilter)
 			switch {
 			case err != nil:
@@ -1365,7 +1380,7 @@ func (ds *Datastore) applyHostFilters(
 						Message: "app_store_app_version_id does not apply to this software_title_id (title is a software installer package)",
 					}, "mismatched child id for title")
 				}
-				installerJoin, installerParams, err := ds.softwareInstallerJoin(*opt.SoftwareTitleIDFilter, opt.SoftwareInstallerIDFilter, *opt.SoftwareStatusFilter)
+				installerJoin, installerParams, err := ds.softwareInstallerJoin(*opt.SoftwareTitleIDFilter, opt.SoftwareInstallerIDFilter, ptr.ValOrZero(opt.TeamFilter), *opt.SoftwareStatusFilter)
 				if err != nil {
 					return "", nil, ctxerr.Wrap(ctx, err, "software installer join")
 				}
@@ -1380,7 +1395,7 @@ func (ds *Datastore) applyHostFilters(
 						Message: "software_installer_id does not apply to this software_title_id (title is a VPP app)",
 					}, "mismatched child id for title")
 				}
-				vppAppJoin, vppAppParams, err := ds.vppAppJoin(ctx, *vppID, opt.AppStoreAppVersionIDFilter, *opt.SoftwareStatusFilter)
+				vppAppJoin, vppAppParams, err := ds.vppAppJoin(ctx, *vppID, opt.AppStoreAppVersionIDFilter, ptr.ValOrZero(opt.TeamFilter), *opt.SoftwareStatusFilter)
 				if err != nil {
 					return "", nil, ctxerr.Wrap(ctx, err, "vpp app join")
 				}
@@ -1405,7 +1420,16 @@ func (ds *Datastore) applyHostFilters(
 				// no installer found, return as was done before
 				softwareFilter = "FALSE"
 			}
-		} else {
+
+		case opt.SoftwareStatusFilter != nil:
+			// status (or child id composed with status) can only be checked by
+			// probing the target fleet's inventory, which this viewer can't
+			// read. The post-block installer/vpp EXISTS checks skip when
+			// status is set, so a title-only fallback would silently drop the
+			// status filter and return hosts regardless of install state.
+			softwareFilter = "FALSE"
+
+		default:
 			softwareFilter = "EXISTS (SELECT 1 FROM host_software hs INNER JOIN software sw ON hs.software_id = sw.id WHERE hs.host_id = h.id AND sw.title_id = ?)"
 			whereParams = append(whereParams, *opt.SoftwareTitleIDFilter)
 		}
@@ -1483,7 +1507,7 @@ func (ds *Datastore) applyHostFilters(
 				LEFT JOIN nano_enrollments ne ON ne.id = h.uuid AND ne.enabled = 1 AND ne.type IN ('Device', 'User Enrollment (Device)')
 				LEFT JOIN mdm_windows_enrollments mwe ON mwe.host_uuid = h.uuid AND mwe.device_state = ? AND ` + hostIsWindowsMDMOwner + `
 				LEFT JOIN android_devices ad ON ad.host_id = h.id`
-		whereParams = append(whereParams, microsoft_mdm.MDMDeviceStateEnrolled)
+		joinParams = append(joinParams, microsoft_mdm.MDMDeviceStateEnrolled)
 	}
 
 	mdmAppleProfilesStatusJoin := ""
@@ -1734,7 +1758,7 @@ func filterHostsByMDM(sql string, opt fleet.HostListOptions, params []interface{
 
 func filterHostsByConnectedToFleet(sql string, opt fleet.HostListOptions, params []any) (string, []any) {
 	if opt.ConnectedToFleetFilter != nil && *opt.ConnectedToFleetFilter {
-		sql += "AND (ne.id IS NOT NULL OR mwe.host_uuid IS NOT NULL)"
+		sql += " AND (ne.id IS NOT NULL OR mwe.host_uuid IS NOT NULL)"
 	}
 	return sql, params
 }
@@ -1764,7 +1788,9 @@ func filterHostsByOS(sql string, opt fleet.HostListOptions, params []interface{}
 
 func filterHostsByPolicy(sql string, opt fleet.HostListOptions, params []interface{}) (string, []interface{}) {
 	if opt.PolicyIDFilter != nil && opt.PolicyResponseFilter != nil {
-		sql += ` AND pm.policy_id = ? AND pm.passes = ?`
+		// A deleted policy's results outlive it until the policy_membership_cleanup schedule removes them.
+		sql += ` AND pm.policy_id = ? AND pm.passes = ?
+			AND EXISTS (SELECT 1 FROM policies pol WHERE pol.id = pm.policy_id AND pol.pending_deletion = 0)`
 		params = append(params, *opt.PolicyIDFilter, *opt.PolicyResponseFilter)
 	} else if opt.PolicyIDFilter != nil && opt.PolicyResponseFilter == nil {
 		sql += ` AND (pm.policy_id = ? OR pm.policy_id IS NULL) AND pm.passes IS NULL`
@@ -2248,8 +2274,8 @@ func (ds *Datastore) CountHosts(ctx context.Context, filter fleet.TeamFilter, op
 	// Ignore pagination in count.
 	opt.Page = 0
 	opt.PerPage = 0
-	// We don't need the issue counts of each host for counting hosts.
-	opt.DisableIssues = true
+	// Counting hosts needs their issue counts only when the sort key and its cursor read them.
+	opt.DisableIssues = opt.ListOptions.OrderKey != "issues"
 	// device_mapping is never selected when counting, so skip its (expensive) subquery.
 	opt.DeviceMapping = false
 
@@ -3835,17 +3861,27 @@ func (ds *Datastore) SearchHosts(ctx context.Context, filter fleet.TeamFilter, m
 		// Apply the team filter so that LIMIT 10 below only counts hosts the caller can access —
 		// without it, 10 high-ID hosts on inaccessible teams could crowd out all accessible results.
 		matchingHosts := "SELECT h.id FROM hosts h WHERE " + platformFilter + " AND " + ds.whereFilterHostsByTeams(filter, "h")
-		var args []interface{}
 		// TODO: should search columns include display_name (requires join to host_display_names)?
-		searchHostsQuery, args := hostSearchLike(matchingHosts, args, matchQuery, hostSearchColumns...)
+		searchHostsQuery, args := hostSearchLike(matchingHosts, nil, matchQuery, hostSearchColumns...)
 		if len(matchQuery) > 2 && hasNonASCIIRegex(matchQuery) {
-			union, wildCardArgs := hostSearchLikeAny(matchingHosts, args, matchQuery, wildCardableHostSearchColumns...)
-			searchHostsQuery += " UNION " + union
+			// ORed into hostSearchLike's condition rather than a UNION, which would bind the omitted ids twice.
+			wildCard, wildCardArgs := hostSearchLikeAny("", args, matchQuery, wildCardableHostSearchColumns...)
+			searchHostsQuery = strings.TrimSuffix(searchHostsQuery, ")") + " OR " + strings.TrimPrefix(wildCard, " AND ") + ")"
 			args = wildCardArgs
 		}
+		// Omitted hosts, usually the ones the caller already selected, must not use up the 10 results either.
+		// Bound once: MySQL takes at most 65,535 placeholders.
+		if len(omit) > 0 {
+			searchHostsQuery += " AND h.id NOT IN (?)"
+			args = append(args, omit)
+		}
 		searchHostsQuery += " ORDER BY id DESC LIMIT 10"
+		searchHostsQuery, args, err := sqlx.In(searchHostsQuery, args...)
+		if err != nil {
+			return nil, ctxerr.Wrap(ctx, err, "building host search query")
+		}
 		searchHostsQuery = ds.reader(ctx).Rebind(searchHostsQuery)
-		err := sqlx.SelectContext(ctx, ds.reader(ctx), &matchingHostIDs, searchHostsQuery, args...)
+		err = sqlx.SelectContext(ctx, ds.reader(ctx), &matchingHostIDs, searchHostsQuery, args...)
 		if err != nil {
 			return nil, ctxerr.Wrap(ctx, err, "searching hosts")
 		}
@@ -3860,7 +3896,8 @@ func (ds *Datastore) SearchHosts(ctx context.Context, filter fleet.TeamFilter, m
 		args = append(args, matchingHostIDs)
 		query += " h.id IN (?) AND "
 	}
-	if len(omit) > 0 {
+	// A search already left the omitted hosts out of matchingHostIDs.
+	if len(omit) > 0 && len(matchQuery) == 0 {
 		args = append(args, omit)
 		query += " h.id NOT IN (?) AND "
 	}
@@ -4421,8 +4458,7 @@ func (ds *Datastore) FailingPoliciesCount(ctx context.Context, host *fleet.Host)
 			COALESCE(SUM((1 - pm.passes) * (1 - p.hidden)), 0) AS unhidden
 		FROM policy_membership pm
 		JOIN policies p ON p.id = pm.policy_id
-		WHERE pm.host_id = ? AND pm.passes IS NOT NULL
-	`
+		WHERE pm.host_id = ? AND pm.passes IS NOT NULL AND p.pending_deletion = 0`
 
 	var r struct {
 		Total    uint `db:"total"`
@@ -4455,6 +4491,7 @@ func (ds *Datastore) ListPoliciesForHost(ctx context.Context, host *fleet.Host) 
 	) pl_agg ON pl_agg.policy_id = p.id
 	WHERE (p.team_id IS NULL OR p.team_id = COALESCE((SELECT team_id FROM hosts WHERE id = ?), 0))
 	AND (p.platforms IS NULL OR p.platforms = '' OR FIND_IN_SET(?, p.platforms) != 0)
+	AND p.pending_deletion = 0
 	AND` + policyLabelScopeWhere + `
 	ORDER BY FIELD(response, 'fail', '', 'pass'), p.name`
 

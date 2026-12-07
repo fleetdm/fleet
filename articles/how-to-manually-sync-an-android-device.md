@@ -15,8 +15,8 @@ For testing, if you have physical access to the Android host, you can sync manua
 
 Fully managed hosts, including hosts enrolled with [zero-touch](https://fleetdm.com/guides/android-zero-touch-enrollment), don't have a work profile. Android Device Policy manages the whole device instead.
 
-1. Go to **Settings > Google > Work**.
-2. Select **Device Policy**, then select **Sync**.
+1. Go to **Settings > Google > All services**, then select **Device Policy**.
+2. Select the three dots in the upper right corner, then select **Sync policies**.
 
 Menu names can vary by manufacturer and Android version. If you can't find these options, restart the host, which also triggers a sync.
 

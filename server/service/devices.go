@@ -244,6 +244,8 @@ func getDeviceHostEndpoint(ctx context.Context, request interface{}, svc fleet.S
 			resp.DisplayText = ""
 			resp.DisplayName = ""
 			resp.HostMDMAppleDeviceVitals = fleet.HostMDMAppleDeviceVitals{}
+			resp.PublicIP = ""
+			resp.Geolocation = nil
 
 			// Scrub sensitive data from the license response
 			scrubbedLicense := *license

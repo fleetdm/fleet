@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "3.33.17",
+      "version": "3.33.23",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'com.todesktop.230313mzl4w4u92';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.todesktop.230313mzl4w4u92' AND version_compare(bundle_short_version, '3.33.17') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.todesktop.230313mzl4w4u92' AND version_compare(bundle_short_version, '3.33.23') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'com.todesktop.230313mzl4w4u92' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://downloads.cursor.com/production/b4e9523beb0e43cb5d43c9f131b378ae54351879/darwin/arm64/Cursor-darwin-arm64.zip",
+      "installer_url": "https://downloads.cursor.com/production/2e11a4762cfadb754c867325465bb36973a214ed/darwin/arm64/Cursor-darwin-arm64.zip",
       "install_script_ref": "523255a5",
       "uninstall_script_ref": "49630b70",
-      "sha256": "3f8d932218b6bb6f55498742f39b49cdb68643ad7e032789250677a5d8136b47",
+      "sha256": "42587543ac30d04887ce697d45f2583040c3a80ee7aeaaaca5fef2c7bda100d6",
       "default_categories": [
         "Developer tools"
       ]
