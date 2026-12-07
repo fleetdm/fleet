@@ -104,7 +104,7 @@ Each weekday, a new article opens one dashboard. We'll add links here as they go
 - **Get a demo:** [Talk to us](/contact) about what Fleet can show you about your own computers.
 
 ---
-*Follow along with #12DaysOfDEX, or [get a demo](/contact) to see Fleet on your own fleet.*
+*Follow along over the next 11 days, or [get a demo](/contact) to see Fleet on your own fleet.*
 
 <meta name="articleTitle" value="One page that shows how every computer is doing">
 <meta name="authorFullName" value="Allen Houchins">
