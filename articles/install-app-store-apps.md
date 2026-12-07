@@ -98,11 +98,11 @@ To check an app before you add it, look at the ID at the end of its Microsoft St
 
 5. To remove the app, expand the app's version and click the trash can (delete) icon. If the app has more than one version, delete each version.
 
-## Configure automatic updates for an app (iOS / iPadOS / tvOS only)
+## Update apps
 
 ### Apple (VPP)
 
-You can configure automatic updates for iOS and iPadOS apps:
+You can configure automatic updates for iOS, iPadOS, and tvOS apps:
 
 1. In Fleet, head to the **Software** page and select a fleet in the fleets dropdown.
 
