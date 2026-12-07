@@ -6,7 +6,7 @@
 
 - **Know your real patch speed.** The Patch velocity dashboard starts the clock when Apple or Microsoft ships an update and stops it when each computer reports the new version.
 - **The target comes from outside your fleet.** The newest macOS comes from SOFA, Windows builds from Microsoft's Security Update Guide, and apps from your patch policies, so "up to date" means up to date with the world.
-- **See where coverage stands right now.** On Fleet's own work computers, 71% of app installs run the newest version and 64% of OS installs are on the latest update for their release.
+- **See where coverage stands right now.** On Fleet's own work computers, 77% of app installs run the newest version and 84% of OS installs are on the latest update for their release.
 - **Find the computers dragging the tail.** A short list shows the few computers behind on the most apps or slowest to apply updates, usually from offline stretches or restarts put off.
 - **It errs slow, never fast.** Only computers seen completing an update are timed, so the real picture is never better than the one you're shown.
 
@@ -42,16 +42,16 @@ Each run checks those sources again, so the share on the newest version drops th
 
 The centerpiece is a coverage curve: after a new version ships, what share of computers had it as each day passed. It's the shape of your rollout, and it tells you more than any single percentage.
 
-![Coverage after a new version ships](../website/assets/images/articles/12-days-of-dex-patch-velocity-coverage-curve-1288x571@2x.png)
+![Coverage after a new version ships](../website/assets/images/articles/12-days-of-dex-patch-velocity-coverage-curve-1354x639@2x.png)
 
-<!-- Numbers and screenshots both come from the Nov 19, 2026 snapshot of Fleet's Workstations fleet. If you reshoot, re-pull the numbers in the same session. -->
-On Fleet's own work computers, 1,014 of 1,432 app installs ran the newest version, and 49 of 77 OS installs were on the latest update for their release.
+<!-- Numbers and screenshots both come from the Dec 7, 2026 snapshot of Fleet's Workstations fleet. If you reshoot, re-pull the numbers in the same session. -->
+On Fleet's own work computers, 1,156 of 1,500 app installs ran the newest version, and 64 of 76 OS installs were on the latest update for their release.
 
-![Share of app and OS installs on the newest version over time](../website/assets/images/articles/12-days-of-dex-patch-velocity-installs-up-to-date-547x614@2x.png)
+![Share of app and OS installs on the newest version over time](../website/assets/images/articles/12-days-of-dex-patch-velocity-installs-up-to-date-557x624@2x.png)
 
 Below the curve, an app-by-app table shows the share of installs on the newest version, and a list of macOS updates waiting to install shows which Macs have an update queued but not applied.
 
-![Average days to update, by app](../website/assets/images/articles/12-days-of-dex-patch-velocity-days-to-update-1288x427@2x.png)
+![Average days to update, by app](../website/assets/images/articles/12-days-of-dex-patch-velocity-days-to-update-1314x457@2x.png)
 
 ## The computers dragging the tail
 
