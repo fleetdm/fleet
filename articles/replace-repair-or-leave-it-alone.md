@@ -20,15 +20,25 @@ Fleet already knows the CPU, battery condition, and OS on every computer. The Ha
 
 At Fleet's Virtual Summit, Mohammed Saqr of Block summed up why this matters:
 
-> "One thing I live and die by is lifecycle management."
->
-> Mohammed Saqr, Block
+<div purpose="attribution-quote">
+
+*One thing I live and die by is lifecycle management.*
+
+**Mohammed Saqr**
+
+Block
+</div>
 
 Lifecycle management is about getting the right computer to the right person at the right time, not about replacing on a calendar. John Marcante, CIO in residence at Deloitte and former global CIO of Vanguard, framed it the same way:
 
-> "We're not just managing devices. We're getting equipment in the hands of people at the right time, when they need it, the right equipment."
->
-> John Marcante, CIO in residence, Deloitte
+<div purpose="attribution-quote">
+
+*We're not just managing devices. We're getting equipment in the hands of people at the right time, when they need it, the right equipment.*
+
+**John Marcante**
+
+CIO in residence, Deloitte
+</div>
 
 A purchase date tells you when a computer arrived. It doesn't tell you whether it's struggling.
 
