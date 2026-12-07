@@ -337,7 +337,7 @@ const DashboardPage = ({ router, location }: IDashboardProps): JSX.Element => {
     isViewingVulnerableSoftware &&
     (!software?.software || software?.software.length === 0);
 
-  const { isFetching: isSoftwareCountFetching } = useQuery<
+  useQuery<
     ISoftwareVersionsResponse,
     Error,
     number,
@@ -680,7 +680,6 @@ const DashboardPage = ({ router, location }: IDashboardProps): JSX.Element => {
 
   const showSoftware = shouldShowSoftwareCard({
     isFetching: isSoftwareFetching,
-    isCountFetching: isSoftwareCountFetching,
     hasResults: !!software?.software?.length,
     showCard: showSoftwareCard,
   });

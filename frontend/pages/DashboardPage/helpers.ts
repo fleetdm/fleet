@@ -44,21 +44,19 @@ export const snapToGridRows = (height: number): number =>
 
 /**
  * Whether the software card holds its place in the grid. `showCard` is state
- * set a render after a fetch settles, so the fetch results are checked
- * directly too: dropping the card for that one render reflows the grid and
- * replays the entrance of the cards around it.
+ * set a render after the fetch settles, so the results are checked directly
+ * too: dropping the card for that one render reflows the grid and replays
+ * the entrance of the cards around it.
  */
 export const shouldShowSoftwareCard = ({
   isFetching,
-  isCountFetching,
   hasResults,
   showCard,
 }: {
   isFetching: boolean;
-  isCountFetching: boolean;
   hasResults: boolean;
   showCard: boolean;
-}): boolean => isFetching || isCountFetching || hasResults || showCard;
+}): boolean => isFetching || hasResults || showCard;
 
 export type DashboardGridCard =
   | "exposure"

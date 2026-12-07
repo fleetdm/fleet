@@ -42,7 +42,6 @@ describe("snapToGridRows", () => {
 describe("shouldShowSoftwareCard", () => {
   const settled = {
     isFetching: false,
-    isCountFetching: false,
     hasResults: false,
     showCard: false,
   };
@@ -51,11 +50,8 @@ describe("shouldShowSoftwareCard", () => {
     expect(shouldShowSoftwareCard({ ...settled, hasResults: true })).toBe(true);
   });
 
-  it("keeps the card while either request is in flight", () => {
+  it("keeps the card while the request is in flight", () => {
     expect(shouldShowSoftwareCard({ ...settled, isFetching: true })).toBe(true);
-    expect(shouldShowSoftwareCard({ ...settled, isCountFetching: true })).toBe(
-      true
-    );
   });
 
   it("follows showCard once everything has settled", () => {
