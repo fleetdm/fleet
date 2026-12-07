@@ -227,7 +227,7 @@ def ai_tools(fleet, fleets):
             seen.add(r["id"])
             results, was_clipped = report_results(fleet, r["id"])
             clipped = clipped or was_clipped
-            for row in rep.get("results") or []:
+            for row in results:
                 hid = str(row.get("host_id"))
                 if hid in per_host:
                     continue
