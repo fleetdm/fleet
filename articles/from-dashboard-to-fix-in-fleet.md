@@ -20,7 +20,7 @@ The DEX dashboards try to close that gap. Wherever a finding has an obvious fix,
 
 On the Sustainability dashboard, the "Fix sleep settings" panel turns a finding into a file. Pick the sleep and display timeouts you want, in minutes, then copy a macOS configuration profile, a Windows profile, or a Linux script for GNOME.
 
-![Fix sleep settings: pick timeouts, then copy a profile or script](../website/assets/images/articles/12-days-of-dex-sustainability-fix-sleep-settings-1288x450@2x.png)
+![Fix sleep settings: pick timeouts, then copy a profile or script](../website/assets/images/articles/12-days-of-dex-sustainability-fix-sleep-settings-1314x480@2x.png)
 
 Add it in Fleet, test it on one computer, and roll it out to the rest.
 
@@ -28,7 +28,7 @@ Add it in Fleet, test it on one computer, and roll it out to the rest.
 
 On the AI governance dashboard, every decision you make becomes something Fleet can enforce. The "Enforce it in Fleet" panel gives you the matching Fleet policies, starting with one that fails whenever an AI agent runs with its permission checks turned off.
 
-![Enforce it in Fleet: policies ready to copy as YAML](../website/assets/images/articles/12-days-of-dex-ai-governance-enforce-it-in-fleet-736x609@2x.png)
+![Enforce it in Fleet: policies ready to copy as YAML](../website/assets/images/articles/12-days-of-dex-ai-governance-enforce-it-in-fleet-746x624@2x.png)
 
 Akira Okamoto, director of IT infrastructure at Veeva, described where this is heading at Fleet's Virtual Summit:
 
@@ -42,10 +42,10 @@ Copy the policies as YAML, add them to your GitOps policies file, and automate a
 
 The Patch velocity dashboard ends with "What would speed this up," a short list of changes worked out from your own fleet's data.
 
-<!-- Numbers and screenshots come from the Nov 19, 2026 snapshot of Fleet's Workstations fleet. If you reshoot, re-pull the numbers in the same session. -->
-![What would speed this up, worked out from Fleet's own data](../website/assets/images/articles/12-days-of-dex-patch-velocity-what-would-speed-this-up-1288x559@2x.png)
+<!-- Numbers and screenshots come from the Dec 7, 2026 snapshot of Fleet's Workstations fleet. If you reshoot, re-pull the numbers in the same session. -->
+![What would speed this up, worked out from Fleet's own data](../website/assets/images/articles/12-days-of-dex-patch-velocity-what-would-speed-this-up-1354x698@2x.png)
 
-On our own computers, it pointed to five slow computers that averaged 3.9 days to apply updates against 1.1 days for everyone else, four apps worth updating automatically, and 13 computers holding 38% of all outdated installs. Each line names the fix: follow up, automate, or set a deadline.
+On our own computers, it pointed to five slow computers that averaged 4.1 days to apply updates against 1.3 days for the fleet as a whole, four apps worth updating automatically, and 15 computers holding 46% of all outdated installs. Each line names the fix: follow up, automate, or set a deadline.
 
 ## Lists for the meetings that decide money
 
