@@ -14344,18 +14344,17 @@ func testListHostsSortedPagesMatchFullList(t *testing.T, ds *Datastore) {
 			t.Run(lister.name+" "+c.name, func(t *testing.T) {
 				var nonEmpty bool
 				for _, key := range slices.Sorted(maps.Keys(lister.orderKeys)) {
+					if c.opt.DisableIssues && strings.Contains(lister.orderKeys[key], "host_issues.") {
+						continue // sorting by issues needs the issues join
+					}
+					if !c.opt.DeviceMapping && strings.Contains(lister.orderKeys[key], "dm.") {
+						continue // the label list only joins dm when loading device mapping
+					}
 					for _, dir := range []fleet.OrderDirection{fleet.OrderAscending, fleet.OrderDescending} {
 						opt := c.opt
 						opt.ListOptions = fleet.ListOptions{OrderKey: key, OrderDirection: dir, MatchQuery: c.opt.MatchQuery}
 						all, err := list(c.filter, opt)
-						if err != nil {
-							// Its tie-break reads hdn, which every display_name sort must join.
-							require.NotEqual(t, "display_name", key, err)
-							opt.PerPage = perPage
-							_, pageErr := list(c.filter, opt)
-							require.Error(t, pageErr, key)
-							continue
-						}
+						require.NoError(t, err, "%s %v", key, dir)
 						nonEmpty = nonEmpty || len(all) > 0
 						for page := range uint(len(all)/perPage + 2) {
 							opt.ListOptions.Page, opt.PerPage, opt.IncludeMetadata = page, perPage, page%2 == 1
