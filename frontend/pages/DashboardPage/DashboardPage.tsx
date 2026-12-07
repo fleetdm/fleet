@@ -119,7 +119,7 @@ const DashboardPage = ({ router, location }: IDashboardProps): JSX.Element => {
     JSX.Element | string | null
   >("");
   const [softwareNavTabIndex, setSoftwareNavTabIndex] = useState(1);
-  const [softwarePageIndex, setSoftwarePageIndex] = useState(0);
+  const [softwarePageIndex, setSoftwarePageIndex] = useState(314);
   const [showMdmCard, setShowMdmCard] = useState(true);
   const [showSoftwareCard, setShowSoftwareCard] = useState(false);
   const [showAddHostsModal, setShowAddHostsModal] = useState(false);

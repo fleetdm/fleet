@@ -49,7 +49,6 @@ export interface ISoftwareApiParams {
   max_cvss_score?: number;
   min_cvss_score?: number;
   exploit?: boolean;
-  /** Omits CVE details (descriptions, CVSS, EPSS…), keeping only CVE IDs. */
   without_vulnerability_details?: boolean;
   /** Comma-separated software sources. */
   source?: string;
