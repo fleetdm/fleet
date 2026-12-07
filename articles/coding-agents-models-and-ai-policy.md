@@ -24,7 +24,7 @@ AI tools pile up fast. Dustin Davis, who leads client platform engineering at Pi
 >
 > Dustin Davis, Pinterest
 
-<!-- Day 6 numbers and screenshots come from the Dec 7, 2026 snapshot of the AI governance dashboard (Workstations fleet), the same snapshot every other day uses. Agent usage needs fleetd 1.64.0 or later. -->
+<!-- Day 6 numbers and screenshots come from the Dec 7, 2026 snapshot of the AI governance dashboard (Workstations fleet), the same snapshot every other day uses. Agent usage needs fleetd 1.64.0 or later. Over-time charts are captured with All fleets selected, because the Dec 3 to 6 history recorded every computer as Unassigned and the Workstations view has gaps on those days. -->
 On Fleet's own work computers, coding agents ran 1,777 sessions on 51 computers in the last 7 days. Claude Code accounted for 1,748 of them, Codex for 25, and Copilot CLI for 4. An inventory tells you what's installed. Usage tells you which tools matter.
 
 The flip side is just as useful. Of the 65 work computers with Claude Code installed, 17 ran no sessions that week, and neither did 10 of the 14 with Codex. The dashboard calls those seats to reclaim, the same idea as [day 2](/articles/find-software-seats-nobody-opens), applied to AI.
@@ -39,7 +39,7 @@ With fleetd 1.64.0 or later, the dashboard reads coding agent sessions for Claud
 
 On our computers, 42% of last week's sessions ran on Claude Opus 5.5, followed by Claude Haiku 5.5 and Claude Sonnet 5.5. The output tokens chart shows the mix over time, model by model, and there Claude Opus 5.5 produces most of the output, ahead of Claude Fable 5.2 and Claude Opus 4.8.
 
-![Output tokens per day by model on Fleet's work computers](../website/assets/images/articles/12-days-of-dex-ai-governance-output-tokens-per-day-1314x534@2x.png)
+![Output tokens per day by model across Fleet's computers](../website/assets/images/articles/12-days-of-dex-ai-governance-output-tokens-per-day-1314x534@2x.png)
 
 Model and token counts matter for more than curiosity. Nick Fohs, senior manager of enterprise security at Reddit, made the cost case:
 
