@@ -357,7 +357,7 @@ const getEmptyCellTooltip = (
       <>
         {softwareName ? <b>{softwareName}</b> : "App Store app"} can be
         installed on the host. <br />
-        Select <b>Actions &gt; Install</b> to install.
+        Select <b>Install</b> to install.
       </>
     );
   }
@@ -375,9 +375,8 @@ const getEmptyCellTooltip = (
     <>
       {softwareName ? <b>{softwareName}</b> : "Software"} can be{" "}
       {isScriptPackage ? "run" : "installed"} on the host.
-      <br /> Select <b>
-        Actions &gt; {isScriptPackage ? "Run" : "Install"}
-      </b> to {isScriptPackage ? "run" : "install"}.
+      <br /> Select <b>{isScriptPackage ? "Run" : "Install"}</b> to{" "}
+      {isScriptPackage ? "run" : "install"}.
     </>
   );
 };
