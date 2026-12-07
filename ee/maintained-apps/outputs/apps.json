@@ -6953,6 +6953,13 @@
       "description": "Pd (Pure Data) is a visual programming language for creating interactive computer music and multimedia works."
     },
     {
+      "name": "PDF Arranger",
+      "slug": "pdf-arranger/windows",
+      "platform": "windows",
+      "unique_identifier": "PDF Arranger",
+      "description": "PDF Arranger is a tool for merging, splitting, rotating, and rearranging pages in PDF documents."
+    },
+    {
       "name": "PDF Expert",
       "slug": "pdf-expert/darwin",
       "platform": "darwin",
@@ -7422,11 +7429,25 @@
       "description": "Processing is a flexible software sketchbook and a language for learning how to code."
     },
     {
+      "name": "Processing",
+      "slug": "processing/windows",
+      "platform": "windows",
+      "unique_identifier": "Processing",
+      "description": "Processing is a flexible software sketchbook and a language for learning how to code."
+    },
+    {
       "name": "ProcessSpy",
       "slug": "processspy/darwin",
       "platform": "darwin",
       "unique_identifier": "com.itone.ProcessSpy",
       "description": "ProcessSpy is a process monitor."
+    },
+    {
+      "name": "ProjectLibre",
+      "slug": "projectlibre/windows",
+      "platform": "windows",
+      "unique_identifier": "ProjectLibre",
+      "description": "ProjectLibre is an open-source project management application and alternative to Microsoft Project."
     },
     {
       "name": "ProNotes",
@@ -7539,6 +7560,13 @@
       "platform": "windows",
       "unique_identifier": "Proxyman",
       "description": "Proxyman is a high-performance app that enables developers to view HTTP/HTTPS requests and responses."
+    },
+    {
+      "name": "PRTG Desktop",
+      "slug": "prtg-desktop/windows",
+      "platform": "windows",
+      "unique_identifier": "PRTG Desktop",
+      "description": "PRTG Desktop is a desktop client for monitoring and managing PRTG Network Monitor servers."
     },
     {
       "name": "Pulsar",
@@ -7905,6 +7933,13 @@
       "description": "Remote Desktop Manager is an app that centralises all remote connections on a single platform."
     },
     {
+      "name": "RenderDoc",
+      "slug": "renderdoc/windows",
+      "platform": "windows",
+      "unique_identifier": "RenderDoc",
+      "description": "RenderDoc is a graphics debugger for capturing and inspecting frames from Vulkan, Direct3D, and OpenGL applications."
+    },
+    {
       "name": "Reqable",
       "slug": "reqable/darwin",
       "platform": "darwin",
@@ -8162,6 +8197,13 @@
       "platform": "windows",
       "unique_identifier": "Safe Exam Browser",
       "description": "Safe Exam Browser is a web browser environment to carry out e-assessments safely."
+    },
+    {
+      "name": "saml2aws",
+      "slug": "saml2aws/windows",
+      "platform": "windows",
+      "unique_identifier": "saml2aws",
+      "description": "saml2aws is a command-line tool for logging in to AWS with a SAML identity provider."
     },
     {
       "name": "Sandboxie-Plus",
@@ -8549,10 +8591,24 @@
       "description": "SnapMotion is an extract images from videos."
     },
     {
+      "name": "Snowflake CLI",
+      "slug": "snowflake-cli/windows",
+      "platform": "windows",
+      "unique_identifier": "Snowflake CLI",
+      "description": "Snowflake CLI is a command-line tool for developing and managing Snowflake workloads."
+    },
+    {
       "name": "SnowSQL",
       "slug": "snowflake-snowsql/darwin",
       "platform": "darwin",
       "unique_identifier": "net.snowflake.snowsql",
+      "description": "SnowSQL is a command-line client for connecting to Snowflake."
+    },
+    {
+      "name": "SnowSQL",
+      "slug": "snowflake-snowsql/windows",
+      "platform": "windows",
+      "unique_identifier": "Snowflake SnowSQL",
       "description": "SnowSQL is a command-line client for connecting to Snowflake."
     },
     {
@@ -8561,6 +8617,13 @@
       "platform": "darwin",
       "unique_identifier": "com.electron.sococo",
       "description": "Sococo is an online workplace client."
+    },
+    {
+      "name": "Sonic Pi",
+      "slug": "sonic-pi/windows",
+      "platform": "windows",
+      "unique_identifier": "Sonic Pi",
+      "description": "Sonic Pi is a live-coding music synthesizer for creating and performing music with code."
     },
     {
       "name": "Sonic Visualiser",
@@ -8757,6 +8820,13 @@
       "platform": "windows",
       "unique_identifier": "SQL Server Management Studio 22",
       "description": "SQL Server Management Studio (SSMS) is an integrated environment for managing SQL Server and Azure SQL infrastructure. It provides tools to configure, monitor, and administer database instances, and to build and run queries and scripts."
+    },
+    {
+      "name": "Sqlcmd Tools",
+      "slug": "sqlcmd/windows",
+      "platform": "windows",
+      "unique_identifier": "Sqlcmd Tools",
+      "description": "Sqlcmd Tools is a command-line utility for running queries against SQL Server and Azure SQL."
     },
     {
       "name": "Sqlectron",
@@ -9690,6 +9760,13 @@
       "description": "Upscayl is an AI image upscaler."
     },
     {
+      "name": "UrBackup Client",
+      "slug": "urbackup-client/windows",
+      "platform": "windows",
+      "unique_identifier": "UrBackup Client",
+      "description": "UrBackup Client backs up files and disk images to an UrBackup server."
+    },
+    {
       "name": "Usage",
       "slug": "usage-app/darwin",
       "platform": "darwin",
@@ -9737,6 +9814,13 @@
       "platform": "darwin",
       "unique_identifier": "co.180g.Vellum",
       "description": "Vellum is an ebook creation software."
+    },
+    {
+      "name": "VeraCrypt",
+      "slug": "veracrypt/windows",
+      "platform": "windows",
+      "unique_identifier": "VeraCrypt",
+      "description": "VeraCrypt is an open-source disk encryption tool for creating encrypted volumes and encrypting drives."
     },
     {
       "name": "Vernier Spectral Analysis",
@@ -10194,6 +10278,13 @@
       "description": "Windows App is a client for connecting to remote Windows devices, Cloud PCs, and virtual desktops."
     },
     {
+      "name": "Windows Exporter",
+      "slug": "windows-exporter/windows",
+      "platform": "windows",
+      "unique_identifier": "windows_exporter",
+      "description": "Windows Exporter is a Prometheus exporter that collects Windows system metrics."
+    },
+    {
       "name": "Windscribe",
       "slug": "windscribe/windows",
       "platform": "windows",
@@ -10397,6 +10488,13 @@
       "description": "XnViewMP is a photo viewer, image manager, image resiser and more."
     },
     {
+      "name": "XPipe",
+      "slug": "xpipe/windows",
+      "platform": "windows",
+      "unique_identifier": "XPipe",
+      "description": "XPipe is a connection hub for managing SSH, containers, and remote shells from one place."
+    },
+    {
       "name": "XQuartz",
       "slug": "xquartz/darwin",
       "platform": "darwin",
@@ -10465,6 +10563,13 @@
       "platform": "windows",
       "unique_identifier": "Yubico Authenticator",
       "description": "Yubico Authenticator is an application for generating TOTP and HOTP codes."
+    },
+    {
+      "name": "Yubico PIV Tool",
+      "slug": "yubico-piv-tool/windows",
+      "platform": "windows",
+      "unique_identifier": "Yubico PIV Tool (x64)",
+      "description": "Yubico PIV Tool is a command-line tool for managing the PIV application on YubiKeys."
     },
     {
       "name": "Yubikey Manager",

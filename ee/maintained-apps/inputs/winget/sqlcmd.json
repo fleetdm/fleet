@@ -1,0 +1,11 @@
+{
+  "name": "Sqlcmd Tools",
+  "slug": "sqlcmd/windows",
+  "package_identifier": "Microsoft.Sqlcmd",
+  "unique_identifier": "Sqlcmd Tools",
+  "open_process_names": ["sqlcmd.exe"],
+  "installer_arch": "x64",
+  "installer_type": "msi",
+  "installer_scope": "machine",
+  "default_categories": ["Developer tools"]
+}

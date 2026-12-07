@@ -1,0 +1,11 @@
+{
+  "name": "Yubico PIV Tool",
+  "slug": "yubico-piv-tool/windows",
+  "package_identifier": "Yubico.PIVTool",
+  "unique_identifier": "Yubico PIV Tool (x64)",
+  "open_process_names": ["yubico-piv-tool.exe"],
+  "installer_arch": "x64",
+  "installer_type": "msi",
+  "installer_scope": "machine",
+  "default_categories": ["Security"]
+}

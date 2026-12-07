@@ -1,0 +1,13 @@
+{
+  "name": "VeraCrypt",
+  "slug": "veracrypt/windows",
+  "package_identifier": "IDRIX.VeraCrypt",
+  "unique_identifier": "VeraCrypt",
+  "program_publisher": "AM Crypto",
+  "fuzzy_match_name": true,
+  "installer_arch": "x64",
+  "installer_type": "msi",
+  "installer_scope": "machine",
+  "install_script_path": "ee/maintained-apps/inputs/winget/scripts/veracrypt_install.ps1",
+  "default_categories": ["Security"]
+}
