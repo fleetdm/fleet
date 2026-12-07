@@ -907,19 +907,40 @@ var fetchOSVersionsHardCap = 2000
 
 // osVersionsPlatform keeps a Linux distribution's platform (e.g. "ubuntu"),
 // which the OS versions endpoint filters on, instead of folding it into "linux".
-func osVersionsPlatform(p string) string {
+func osVersionsPlatform(p string) (string, error) {
 	p = strings.ToLower(strings.TrimSpace(p))
-	if p != "linux" && isLinuxPlatform(p) {
-		return p
+	switch p {
+	case "fedora", "alpine":
+		// In linuxPlatforms for host matching, but the endpoint rejects them, and
+		// folding them into "linux" would count hosts the caller didn't ask about.
+		return "", fmt.Errorf("OS versions can't be filtered by platform %q: use \"linux\" and match on os_name", p)
 	}
-	return normalizePlatform(p)
+	if p != "linux" && isLinuxPlatform(p) {
+		return p, nil
+	}
+	return normalizePlatform(p), nil
 }
+
+// unassignedFleetName is the display name of the pseudo-fleet (ID 0) for hosts
+// that aren't in a fleet. GET /fleets doesn't list it.
+const unassignedFleetName = "unassigned"
 
 // ListOSVersions returns Fleet's aggregated OS version counts (the data behind
 // the OS updates page), sorted by host count descending.
 func (fc *FleetClient) ListOSVersions(ctx context.Context, teamName, platform string) (*OSVersionsResult, error) {
+	var platformParam string
+	if strings.TrimSpace(platform) != "" {
+		var err error
+		if platformParam, err = osVersionsPlatform(platform); err != nil {
+			return nil, err
+		}
+	}
+
 	var teamIDStr string
-	if teamName != "" {
+	switch {
+	case strings.EqualFold(strings.TrimSpace(teamName), unassignedFleetName):
+		teamIDStr = "0"
+	case teamName != "":
 		teamIDs, err := fc.resolveTeamNames(ctx, []string{teamName})
 		if err != nil {
 			return nil, fmt.Errorf("failed to resolve fleet: %w", err)
@@ -939,8 +960,8 @@ func (fc *FleetClient) ListOSVersions(ctx context.Context, teamName, platform st
 	if teamIDStr != "" {
 		params.Set("fleet_id", teamIDStr)
 	}
-	if strings.TrimSpace(platform) != "" {
-		params.Set("platform", osVersionsPlatform(platform))
+	if platformParam != "" {
+		params.Set("platform", platformParam)
 	}
 
 	resp, err := fc.makeFleetRequest(ctx, "GET", "/api/v1/fleet/os_versions?"+params.Encode(), nil)
@@ -954,9 +975,14 @@ func (fc *FleetClient) ListOSVersions(ctx context.Context, teamName, platform st
 	}
 
 	var result struct {
-		Count           int         `json:"count"`
-		CountsUpdatedAt *string     `json:"counts_updated_at"`
-		OSVersions      []OSVersion `json:"os_versions"`
+		Count           int     `json:"count"`
+		CountsUpdatedAt *string `json:"counts_updated_at"`
+		OSVersions      []struct {
+			OSVersion
+			// Fleet 4 keys. The standalone server can point at a Fleet 4 instance.
+			LegacyName    string `json:"name_only"`
+			LegacyVersion string `json:"version"`
+		} `json:"os_versions"`
 	}
 	if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
 		return nil, fmt.Errorf("failed to decode OS versions response: %w", err)
@@ -964,14 +990,20 @@ func (fc *FleetClient) ListOSVersions(ctx context.Context, teamName, platform st
 
 	res := &OSVersionsResult{
 		Total:      result.Count,
-		OSVersions: result.OSVersions,
+		OSVersions: make([]OSVersion, 0, len(result.OSVersions)),
 		Truncated:  result.Count > len(result.OSVersions),
+	}
+	for _, v := range result.OSVersions {
+		if v.OSName == "" {
+			v.OSName = v.LegacyName
+		}
+		if v.OSVersion.OSVersion == "" {
+			v.OSVersion.OSVersion = v.LegacyVersion
+		}
+		res.OSVersions = append(res.OSVersions, v.OSVersion)
 	}
 	if res.Truncated {
 		fc.logger.WarnContext(ctx, "OS versions fetch hit hard cap, result truncated; tighten filters or raise fetchOSVersionsHardCap", "cap", fetchOSVersionsHardCap, "total", result.Count)
-	}
-	if res.OSVersions == nil {
-		res.OSVersions = make([]OSVersion, 0)
 	}
 	if result.CountsUpdatedAt != nil {
 		res.CountsUpdatedAt = *result.CountsUpdatedAt

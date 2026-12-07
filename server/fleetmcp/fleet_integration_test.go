@@ -1567,3 +1567,101 @@ func TestGetOSVersionsTool_PerPageTrimsRowsNotTotals(t *testing.T) {
 		t.Errorf("hosts_with_os_version = %v, want 10", out.HostsWithOSVersion)
 	}
 }
+
+func TestListOSVersions_UnassignedFleet(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// Unassigned isn't a real fleet, so it must not be looked up in GET /fleets.
+		if r.URL.Path != "/api/v1/fleet/os_versions" {
+			t.Errorf("unexpected path %q", r.URL.Path)
+		}
+		if got := r.URL.Query().Get("fleet_id"); got != "0" {
+			t.Errorf("fleet_id = %q, want 0", got)
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"count": 0, "os_versions": []OSVersion{}})
+	}))
+	defer srv.Close()
+
+	if _, err := newTestClient(srv.URL).ListOSVersions(t.Context(), " unassigned ", ""); err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+}
+
+func TestListOSVersions_RejectsPlatformsFleetDoesNotStore(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		t.Errorf("unexpected request to %q", r.URL.Path)
+	}))
+	defer srv.Close()
+
+	for _, platform := range []string{"fedora", "Alpine"} {
+		_, err := newTestClient(srv.URL).ListOSVersions(t.Context(), "", platform)
+		if err == nil || !strings.Contains(err.Error(), `use "linux"`) {
+			t.Errorf("platform %q: got error %v, want one pointing to linux", platform, err)
+		}
+	}
+}
+
+func TestListOSVersions_Fleet4ResponseKeys(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"count": 2, "os_versions": [
+			{"name": "macOS 15.1", "name_only": "macOS", "version": "15.1", "platform": "darwin", "hosts_count": 3},
+			{"os_name": "macOS", "os_version": "26.0", "platform": "darwin", "hosts_count": 5}
+		]}`))
+	}))
+	defer srv.Close()
+
+	res, err := newTestClient(srv.URL).ListOSVersions(t.Context(), "", "")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	want := []OSVersion{
+		{OSName: "macOS", OSVersion: "26.0", Platform: "darwin", HostsCount: 5},
+		{OSName: "macOS", OSVersion: "15.1", Platform: "darwin", HostsCount: 3},
+	}
+	if !slices.Equal(res.OSVersions, want) {
+		t.Errorf("got %+v, want %+v", res.OSVersions, want)
+	}
+}
+
+func TestGetOSVersionsTool_Page(t *testing.T) {
+	var calls atomic.Int32
+	srv := osVersionsTestServer(t, 5, "darwin", &calls)
+	defer srv.Close()
+
+	c := newInProcessMCPClient(t, NewEmbeddedMCPServer(newTestClient(srv.URL)))
+	listToolNames(t, c) // initializes the client
+
+	for _, tc := range []struct {
+		page string
+		want []string
+	}{
+		{"0", []string{"27.0.001", "27.0.002"}},
+		{"2", []string{"27.0.005"}},
+		{"3", []string{}},
+		{"9223372036854775807", []string{}},
+		{"-1", []string{"27.0.001", "27.0.002"}},
+	} {
+		res := callTool(t, t.Context(), c, "get_os_versions", map[string]any{"fleet": "💻 Workstations", "platform": "macos", "per_page": "2", "page": tc.page})
+		if res.IsError {
+			t.Fatalf("page %s: unexpected tool error: %v", tc.page, res.Content)
+		}
+		text, ok := res.Content[0].(mcp.TextContent)
+		if !ok {
+			t.Fatalf("page %s: unexpected content type %T", tc.page, res.Content[0])
+		}
+		var out struct {
+			Total      int         `json:"total"`
+			Returned   int         `json:"returned"`
+			OSVersions []OSVersion `json:"os_versions"`
+		}
+		if err := json.Unmarshal([]byte(text.Text), &out); err != nil {
+			t.Fatalf("page %s: decode: %v", tc.page, err)
+		}
+		got := make([]string, 0, len(out.OSVersions))
+		for _, v := range out.OSVersions {
+			got = append(got, v.OSVersion)
+		}
+		if !slices.Equal(got, tc.want) || out.Returned != len(tc.want) || out.Total != 5 {
+			t.Errorf("page %s: got %v returned=%d total=%d, want %v returned=%d total=5", tc.page, got, out.Returned, out.Total, tc.want, len(tc.want))
+		}
+	}
+}
