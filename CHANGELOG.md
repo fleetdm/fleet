@@ -130,6 +130,7 @@
 
 ### IT Admins
 
+- Added an AI-native configuration profile builder to the **Add configuration profile** page. Describe the settings you want in plain English and Fleet generates a validated profile for Apple and Windows, including ADMX. The builder isn't shown in GitOps mode or when AI features are turned off.
 - Added links to the AI profile builder on the macOS, iOS, iPadOS, and Windows tabs of **Controls > OS updates** (Fleet Premium), and made the builder open with Windows selected when it is linked to with `platform=windows`.
 - Redesigned the dashboard: moved activity to the top of the page, grouped vulnerability exposure with vulnerable software and hosts enrolled with hosts online, changed vulnerability exposure to a line chart, and added numbered pagination to vulnerable software.
 - Added Reset for Windows hosts, in the host Actions menu, as `POST /api/v1/fleet/hosts/:id/reset`, and as `fleetctl mdm reset`. Reset erases the host so it can be given to another end user, and keeps the provisioning packages it was set up with. Fleet clears the previous end user when the host comes back, and logs a failed reset when Windows rolls back an interrupted one.
