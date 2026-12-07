@@ -1235,7 +1235,7 @@ Set-Cookie: __Host-FLEETSSOSESSIONID=slI727JZ+j0FvyBRLyD/gri1rxtwpaZT; Path=/; M
 
 `Max-Age` matches `auth.sso_session_validity_period`, which defaults to 15 minutes.
 
-For a Windows host held for Windows zero-touch setup, only a request with the host's current `sign_in_token` starts the sign-in, and the callback releases the host and records the IdP account as its end user. A request without the token, with a token that was used or replaced, or for another host returns `401`. If no IdP is connected for end user authentication, a request with the right token returns `409`, with a message the sign-in page shows to the end user.
+For a Windows host held for Windows zero-touch setup, only a request with the host's current `sign_in_token` starts the sign-in, and the callback ends the host's hold and records the IdP account as its end user. A request without the token, with a token that was used or replaced, or for another host returns `401`. If no IdP is connected for end user authentication, a request with the right token returns `409`, with a message the sign-in page shows to the end user.
 
 ### Complete SSO during DEP or Account Driven enrollment
 
@@ -4191,10 +4191,10 @@ Any other `status` returns `400`.
 
 `windows_zero_touch` is included only for a Windows host set up with Windows zero-touch (_Available in Fleet Premium_). fleetd asks for it when it enrolls, with `windows_zero_touch` set to `true` in its enroll request. Fleet holds a new host until its end user signs in with the IdP: no configuration profiles or software are sent to it, except a lock or unlock.
 
-- `status`: `awaiting_sign_in` while the host is held, `released` once the end user signed in with the IdP and setup runs, `completed` or `failed` once setup ended (see [Report the result of Windows zero-touch setup](#report-the-result-of-windows-zero-touch-setup)), or `canceled` when Fleet ended the hold because Windows MDM was turned off or the license isn't Premium anymore.
+- `status`: `awaiting_sign_in` while the host is held, `setting_up` once the end user signed in with the IdP and setup runs, `completed` or `failed` once setup ended (see [Report the result of Windows zero-touch setup](#report-the-result-of-windows-zero-touch-setup)), or `canceled` when Fleet ended the hold because Windows MDM was turned off or the license isn't Premium anymore.
 - `sign_in_url`: Fleet's sign-in page for this host, set while the host is held. It carries the host's sign-in token, so it's a secret.
 - `allowed_origins`: the only origins the sign-in screen may load: Fleet and the IdP.
-- `end_user`: set once the host is released. `idp_username` and `full_name` are the IdP account that signed in, which fleetd creates the local Windows account from.
+- `end_user`: set once the end user signed in with the IdP. `idp_username` and `full_name` are the IdP account that signed in, which fleetd creates the local Windows account from.
 
 ### Get script execution result by execution ID
 

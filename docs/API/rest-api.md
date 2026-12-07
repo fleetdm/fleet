@@ -5044,7 +5044,7 @@ Entries in `mdm.profiles` that represent an Android certificate carry a `certifi
 
 > Note: `mdm.windows_zero_touch` is included only for Windows hosts set up with Windows zero-touch (_Available in Fleet Premium_). Its `status` is one of the following:
 > - `"awaiting_sign_in"`: Fleet holds the host's configuration profiles and software until the end user signs in with the identity provider (IdP) at the Windows sign-in screen. A lock or unlock still runs.
-> - `"released"`: the end user signed in with the IdP, and the host's setup runs.
+> - `"setting_up"`: the end user signed in with the IdP, and the host's setup runs.
 > - `"completed"`: setup finished, and the end user signed in to Windows.
 > - `"failed"`: setup couldn't finish, because a required software install failed, or setup ran for more than 3 hours while the fleet requires every software install to succeed. The end user can't sign in, and Fleet canceled the setup steps that were still pending.
 > - `"canceled"`: Fleet ended the hold before the end user signed in, because Windows MDM was turned off or the license isn't Premium anymore.
