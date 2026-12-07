@@ -270,13 +270,17 @@ detach_dmg "$MOUNT_POINT"
 # copy to the applications folder
 quit_and_track_application 'com.samschott.maestral' || exit 1
 stop_processes_in_bundle "${APPDIR%/}/Maestral.app" || exit 1
-if [ -d "$APPDIR/Maestral.app" ]; then
-	mv "$APPDIR/Maestral.app" "$TMPDIR/Maestral.app.bkp" || exit $?
+rm -rf "$APPDIR/.Maestral.app.fleet-new"
+if ! cp -R "$TMPDIR/Maestral.app" "$APPDIR/.Maestral.app.fleet-new"; then
+	rm -rf "$APPDIR/.Maestral.app.fleet-new"
+	exit 1
 fi
-if ! cp -R "$TMPDIR/Maestral.app" "$APPDIR"; then
-	# remove the partial copy so a failed install isn't inventoried as the new
-	# version, then restore the previous version if there was one
-	rm -rf "$APPDIR/Maestral.app"
+if [ -d "$APPDIR/Maestral.app" ] && ! mv "$APPDIR/Maestral.app" "$TMPDIR/Maestral.app.bkp"; then
+	rm -rf "$APPDIR/.Maestral.app.fleet-new"
+	exit 1
+fi
+if ! mv "$APPDIR/.Maestral.app.fleet-new" "$APPDIR/Maestral.app"; then
+	rm -rf "$APPDIR/.Maestral.app.fleet-new"
 	if [ -d "$TMPDIR/Maestral.app.bkp" ]; then
 		mv "$TMPDIR/Maestral.app.bkp" "$APPDIR/Maestral.app"
 	fi
