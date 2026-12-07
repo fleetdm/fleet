@@ -446,29 +446,30 @@ func (r OrbitPostWindowsMDMEnrollmentAccountResponse) Error() error { return r.E
 func (r OrbitPostWindowsMDMEnrollmentAccountResponse) Status() int  { return http.StatusNoContent }
 
 /////////////////////////////////////////////////////////////////////////////////
-// Post Orbit Windows zero-touch setup completed
+// Post Orbit Windows zero-touch result
 /////////////////////////////////////////////////////////////////////////////////
 
-// OrbitPostWindowsZeroTouchCompletedRequest is sent by fleetd once Windows zero-touch setup finished and the end user signed in to
-// Windows.
-type OrbitPostWindowsZeroTouchCompletedRequest struct {
-	OrbitNodeKey string `json:"orbit_node_key"`
+// OrbitPostWindowsZeroTouchResultRequest is sent by fleetd when Windows zero-touch setup ends on the host. Fleet accepts only
+// WindowsZeroTouchCompleted for now: setup finished and the end user signed in to Windows.
+type OrbitPostWindowsZeroTouchResultRequest struct {
+	OrbitNodeKey string                 `json:"orbit_node_key"`
+	Status       WindowsZeroTouchStatus `json:"status"`
 }
 
-func (r *OrbitPostWindowsZeroTouchCompletedRequest) SetOrbitNodeKey(nodeKey string) {
+func (r *OrbitPostWindowsZeroTouchResultRequest) SetOrbitNodeKey(nodeKey string) {
 	r.OrbitNodeKey = nodeKey
 }
 
-func (r *OrbitPostWindowsZeroTouchCompletedRequest) OrbitHostNodeKey() string {
+func (r *OrbitPostWindowsZeroTouchResultRequest) OrbitHostNodeKey() string {
 	return r.OrbitNodeKey
 }
 
-type OrbitPostWindowsZeroTouchCompletedResponse struct {
+type OrbitPostWindowsZeroTouchResultResponse struct {
 	Err error `json:"error,omitempty"`
 }
 
-func (r OrbitPostWindowsZeroTouchCompletedResponse) Error() error { return r.Err }
-func (r OrbitPostWindowsZeroTouchCompletedResponse) Status() int  { return http.StatusNoContent }
+func (r OrbitPostWindowsZeroTouchResultResponse) Error() error { return r.Err }
+func (r OrbitPostWindowsZeroTouchResultResponse) Status() int  { return http.StatusNoContent }
 
 /////////////////////////////////////////////////////////////////////////////////
 // Get Orbit software install details
