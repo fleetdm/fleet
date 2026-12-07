@@ -30,7 +30,7 @@ That's the job here: confirm the telemetry is in place before anyone acts on wha
 
 The top of the dashboard rolls every source into five areas: hardware and health, software, network, security, and Fleet's agent. Each shows the share of fresh readings across its sources and the computers that should report them.
 
-<!-- Numbers and screenshots come from the Dec 7, 2026 snapshot of Fleet's Workstations fleet. If you reshoot, re-pull the numbers in the same session. -->
+<!-- Numbers and screenshots come from the Dec 7, 2026 snapshot of Fleet's Workstations fleet. If you reshoot, re-pull the numbers in the same session. Over-time charts are captured with All fleets selected, because the Dec 3 to 6 history recorded every computer as Unassigned and the Workstations view has gaps on those days. -->
 ![Coverage by area on Fleet's work computers](../website/assets/images/articles/12-days-of-dex-analytics-coverage-by-area-1354x382@2x.png)
 
 On Fleet's own work computers, every area was at 97% or better.
