@@ -281,6 +281,8 @@ type EscrowLUKSDataFunc func(ctx context.Context, passphrase string, salt string
 
 type EscrowWindowsManagedLocalAccountPasswordFunc func(ctx context.Context, password string, clientError string) error
 
+type SetOrbitWindowsMDMEnrollmentAccountFunc func(ctx context.Context, accountSID string) error
+
 type AddLabelsToHostFunc func(ctx context.Context, id uint, labels []string) error
 
 type RemoveLabelsFromHostFunc func(ctx context.Context, id uint, labels []string) error
@@ -1391,6 +1393,9 @@ type Service struct {
 
 	EscrowWindowsManagedLocalAccountPasswordFunc        EscrowWindowsManagedLocalAccountPasswordFunc
 	EscrowWindowsManagedLocalAccountPasswordFuncInvoked bool
+
+	SetOrbitWindowsMDMEnrollmentAccountFunc        SetOrbitWindowsMDMEnrollmentAccountFunc
+	SetOrbitWindowsMDMEnrollmentAccountFuncInvoked bool
 
 	AddLabelsToHostFunc        AddLabelsToHostFunc
 	AddLabelsToHostFuncInvoked bool
@@ -3383,6 +3388,13 @@ func (s *Service) EscrowWindowsManagedLocalAccountPassword(ctx context.Context, 
 	s.EscrowWindowsManagedLocalAccountPasswordFuncInvoked = true
 	s.mu.Unlock()
 	return s.EscrowWindowsManagedLocalAccountPasswordFunc(ctx, password, clientError)
+}
+
+func (s *Service) SetOrbitWindowsMDMEnrollmentAccount(ctx context.Context, accountSID string) error {
+	s.mu.Lock()
+	s.SetOrbitWindowsMDMEnrollmentAccountFuncInvoked = true
+	s.mu.Unlock()
+	return s.SetOrbitWindowsMDMEnrollmentAccountFunc(ctx, accountSID)
 }
 
 func (s *Service) AddLabelsToHost(ctx context.Context, id uint, labels []string) error {

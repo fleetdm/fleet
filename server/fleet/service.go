@@ -522,6 +522,9 @@ type Service interface {
 	// and the device-reported reason is recorded on it.
 	EscrowWindowsManagedLocalAccountPassword(ctx context.Context, password string, clientError string) error
 
+	// SetOrbitWindowsMDMEnrollmentAccount records the account that fleetd moved the host's Windows MDM enrollment to.
+	SetOrbitWindowsMDMEnrollmentAccount(ctx context.Context, accountSID string) error
+
 	// AddLabelsToHost adds the given label names to the host's label membership.
 	//
 	// If a host is already a member of one of the labels then this operation will only
