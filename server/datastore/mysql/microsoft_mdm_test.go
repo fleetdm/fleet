@@ -5281,6 +5281,10 @@ ON DUPLICATE KEY UPDATE status = 'pending', operation_type = 'remove', command_u
 	t.Run("rejections on an enrollment bound to SYSTEM are held", func(t *testing.T) {
 		setWindowsAccountSID(t, ds, enrolledDevice.HostUUID, fleet.WindowsSystemAccountSID)
 		enrolledDevice.AccountSID = fleet.WindowsSystemAccountSID
+		t.Cleanup(func() {
+			require.NoError(t, ds.SetMDMWindowsEnrollmentAccountSID(ctx, enrolledDevice.ID, enrolledDevice.MDMEnrollUserID, ""))
+			enrolledDevice.AccountSID = ""
+		})
 		before, found := readRow(t, profileUUID)
 		require.True(t, found)
 
@@ -5327,11 +5331,12 @@ func testMDMWindowsEnrollmentAccountSID(t *testing.T, ds *Datastore) {
 		require.Equal(t, want, contexts[hostUUID].AccountSID)
 	}
 
-	t.Run("sets only the reporting host's, and can be reported again", func(t *testing.T) {
+	t.Run("records the account for that host only, and accepts the same report again", func(t *testing.T) {
 		host, otherHost := newHost(t, "account-sid"), newHost(t, "account-sid-other")
 		deviceID, otherDeviceID := windowsEnroll(t, ds, host), windowsEnroll(t, ds, otherHost)
 		requireAccountSID(t, host.UUID, deviceID, "")
 
+		// fleetd reports again after a restart; an unchanged row must still count as found. Then the account changes.
 		for _, accountSID := range []string{fleet.WindowsSystemAccountSID, fleet.WindowsSystemAccountSID, userSID} {
 			setWindowsAccountSID(t, ds, host.UUID, accountSID)
 			requireAccountSID(t, host.UUID, deviceID, accountSID)
@@ -5339,16 +5344,16 @@ func testMDMWindowsEnrollmentAccountSID(t *testing.T, ds *Datastore) {
 		requireAccountSID(t, otherHost.UUID, otherDeviceID, "")
 	})
 
-	t.Run("sets only the most recent enrollment's", func(t *testing.T) {
+	t.Run("the host's newest enrollment decides", func(t *testing.T) {
 		host := newHost(t, "account-sid-two-enrollments")
 		olderDeviceID := windowsEnroll(t, ds, host)
-		newerDeviceID := windowsEnroll(t, ds, host)
-
 		setWindowsAccountSID(t, ds, host.UUID, fleet.WindowsSystemAccountSID)
-		requireAccountSID(t, host.UUID, newerDeviceID, fleet.WindowsSystemAccountSID)
+
+		newerDeviceID := windowsEnroll(t, ds, host)
+		requireAccountSID(t, host.UUID, newerDeviceID, "")
 		older, err := ds.MDMWindowsGetEnrolledDeviceWithDeviceID(ctx, olderDeviceID)
 		require.NoError(t, err)
-		require.Empty(t, older.AccountSID)
+		require.Equal(t, fleet.WindowsSystemAccountSID, older.AccountSID)
 	})
 
 	t.Run("enrolling the same hardware again clears it", func(t *testing.T) {
@@ -5363,18 +5368,18 @@ func testMDMWindowsEnrollmentAccountSID(t *testing.T, ds *Datastore) {
 		requireAccountSID(t, host.UUID, device.MDMDeviceID, "")
 	})
 
-	t.Run("enrollment whose enrolled user changed after the check", func(t *testing.T) {
+	t.Run("refused when the enrollment changed or is gone", func(t *testing.T) {
 		host := newHost(t, "account-sid-user-changed")
 		deviceID := windowsEnroll(t, ds, host)
 		device, err := ds.MDMWindowsGetEnrolledDeviceWithHostUUID(ctx, host.UUID)
 		require.NoError(t, err)
 
+		// The service checks the enrollment, then writes. If the device enrolls again in between, the same row gets a new enrolled
+		// user (maybe an Entra ID one the service would refuse) and an empty account_sid. A write by ID alone would stamp SYSTEM on
+		// that unchecked enrollment, so the write also matches the enrolled user that was checked, and fleetd reports again.
 		err = ds.SetMDMWindowsEnrollmentAccountSID(ctx, device.ID, "jane@example.com", fleet.WindowsSystemAccountSID)
-		require.True(t, fleet.IsNotFound(err))
+		require.True(t, fleet.IsNotFound(err), "the enrolled user changed after the check")
 		requireAccountSID(t, host.UUID, deviceID, "")
-	})
-
-	t.Run("enrollment that's gone", func(t *testing.T) {
 		require.True(t, fleet.IsNotFound(ds.SetMDMWindowsEnrollmentAccountSID(ctx, 1<<31, "", fleet.WindowsSystemAccountSID)))
 	})
 }

@@ -1258,25 +1258,16 @@ func systemBoundContext(hostUUID string) fleet.WindowsEnrollmentUserContext {
 }
 
 func TestReconcileWindowsProfilesHoldsUserScopedProfilesOnSystemBoundEnrollments(t *testing.T) {
-	userContexts := map[string]fleet.WindowsEnrollmentUserContext{"host-a": systemBoundContext("host-a")}
-
-	t.Run("user-scoped profile is held", func(t *testing.T) {
-		result, _ := runWindowsUserScopeTick(t, userScopedSyncML, userContexts)
-
-		require.Empty(t, result.enqueuedHosts, "the reported user is SYSTEM, so the profile would reach no person")
-		row := result.upsertFor("host-a")
-		require.NotNil(t, row)
-		require.Nil(t, row.Status)
-		require.Equal(t, fleet.WindowsUserScopeHoldDetailSystem, row.Detail)
-		require.Empty(t, row.CommandUUID)
+	result, _ := runWindowsUserScopeTick(t, userScopedSyncML, map[string]fleet.WindowsEnrollmentUserContext{
+		"host-a": systemBoundContext("host-a"),
 	})
 
-	t.Run("device-scoped profile is delivered", func(t *testing.T) {
-		result, _ := runWindowsUserScopeTick(t, string(windowsTestProfileSyncML("Experience/AllowCortana")), userContexts)
-
-		require.Equal(t, []string{"host-a"}, result.enqueuedHosts)
-		require.Nil(t, result.upsertFor("host-a"))
-	})
+	require.Empty(t, result.enqueuedHosts, "the reported user is SYSTEM, so the profile would reach no person")
+	row := result.upsertFor("host-a")
+	require.NotNil(t, row)
+	require.Nil(t, row.Status)
+	require.Equal(t, fleet.WindowsUserScopeHoldDetailSystem, row.Detail)
+	require.Empty(t, row.CommandUUID)
 }
 
 func TestReconcileWindowsProfilesHeldModifyKeepsInstalledChecksum(t *testing.T) {
@@ -1394,9 +1385,10 @@ func TestReconcileWindowsProfilesDeviceScopedUnaffectedByUserContext(t *testing.
 	result, ds := runWindowsUserScopeTick(t, deviceScopedSyncML, map[string]fleet.WindowsEnrollmentUserContext{
 		"host-a": entraContext("host-a", &others),
 		"host-b": programmaticContext("host-b"),
+		"host-c": systemBoundContext("host-c"),
 	})
 
-	require.ElementsMatch(t, []string{"host-a", "host-b"}, result.enqueuedHosts,
+	require.ElementsMatch(t, []string{"host-a", "host-b", "host-c"}, result.enqueuedHosts,
 		"device-scoped profiles deliver regardless of user context")
 	require.False(t, ds.GetMDMWindowsUserContextByHostUUIDFuncInvoked,
 		"fleets without user-scoped profiles must not pay for the enrollment lookup")
