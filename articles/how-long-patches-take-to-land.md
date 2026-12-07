@@ -22,9 +22,14 @@ A snapshot of who's behind hides the pattern underneath it. A fleet that's 95% c
 
 Akira Okamoto, director of IT infrastructure at Veeva, described the gap at Fleet's Virtual Summit:
 
-> "In the past, we've lacked the transparency on what devices are running end-of-life software or haven't been patching."
->
-> Akira Okamoto, Director of IT Infrastructure, Veeva
+<div purpose="attribution-quote">
+
+*In the past, we've lacked the transparency on what devices are running end-of-life software or haven't been patching.*
+
+**Akira Okamoto**
+
+Director of IT Infrastructure, Veeva
+</div>
 
 ## Where the clock starts and stops
 
@@ -59,9 +64,14 @@ Every rollout has a tail, and it's usually the same few computers. The dashboard
 
 It's a pattern to chase, not a verdict. Most of the time the cause is a laptop that spent a week offline or a restart someone kept putting off. Dustin Davis, who leads client platform engineering at Pinterest, described how fast the expectations have moved:
 
-> On Chrome's relaunch policy: "We used to have that at like seven days. That's now like 12 hours."
->
-> Dustin Davis, Pinterest
+<div purpose="attribution-quote">
+
+*We used to have that at like seven days. That's now like 12 hours.*
+
+**Dustin Davis**
+
+Pinterest, on Chrome's relaunch policy
+</div>
 
 John Marcante, CIO in residence at Deloitte, put the target plainly: "The ability to patch and remediate in minutes rather than days, because honestly, days are too long today."
 
