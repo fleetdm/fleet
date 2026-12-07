@@ -371,59 +371,45 @@ func testTeamsGetSetDelete(t *testing.T, ds *Datastore) {
 }
 
 func testTeamsUsers(t *testing.T, ds *Datastore) {
+	ctx := t.Context()
 	users := createTestUsers(t, ds)
 	user1 := fleet.User{Name: users[0].Name, Email: users[0].Email, ID: users[0].ID}
 	user2 := fleet.User{Name: users[1].Name, Email: users[1].Email, ID: users[1].ID}
 
-	team1, err := ds.NewTeam(context.Background(), &fleet.Team{Name: "team1"})
+	team1, err := ds.NewTeam(ctx, &fleet.Team{Name: "team1"})
 	require.NoError(t, err)
-	team2, err := ds.NewTeam(context.Background(), &fleet.Team{Name: "team2"})
+	team2, err := ds.NewTeam(ctx, &fleet.Team{Name: "team2"})
 	require.NoError(t, err)
 
-	team1, err = ds.TeamWithExtras(context.Background(), team1.ID)
+	staleTeam1, err := ds.TeamWithExtras(ctx, team1.ID)
 	require.NoError(t, err)
-	assert.Len(t, team1.Users, 0)
+	assert.Empty(t, staleTeam1.Users)
 
 	team1Users := []fleet.TeamUser{
-		{User: user1, Role: "maintainer"},
-		{User: user2, Role: "observer"},
+		{User: user1, Role: fleet.RoleMaintainer},
+		{User: user2, Role: fleet.RoleObserver},
 	}
-	team1.Users = team1Users
-	team1, err = ds.SaveTeam(context.Background(), team1)
+	_, err = ds.UpdateTeamUsers(ctx, team1.ID, team1Users, nil)
 	require.NoError(t, err)
 
-	team1, err = ds.TeamWithExtras(context.Background(), team1.ID)
+	staleTeam1.Name = "team1 renamed"
+	_, err = ds.SaveTeam(ctx, staleTeam1)
 	require.NoError(t, err)
-	require.ElementsMatch(t, team1Users, team1.Users)
-	// Ensure team 2 not effected
-	team2, err = ds.TeamWithExtras(context.Background(), team2.ID)
+	team1, err = ds.TeamWithExtras(ctx, team1.ID)
+	require.NoError(t, err)
+	assert.Equal(t, "team1 renamed", team1.Name)
+	assert.ElementsMatch(t, team1Users, team1.Users)
+
+	team1.Users = []fleet.TeamUser{{User: user2, Role: fleet.RoleMaintainer}}
+	_, err = ds.SaveTeam(ctx, team1)
+	require.NoError(t, err)
+	team1, err = ds.TeamWithExtras(ctx, team1.ID)
+	require.NoError(t, err)
+	assert.ElementsMatch(t, team1Users, team1.Users)
+
+	team2, err = ds.TeamWithExtras(ctx, team2.ID)
 	require.NoError(t, err)
 	assert.Len(t, team2.Users, 0)
-
-	team1Users = []fleet.TeamUser{
-		{User: user2, Role: "maintainer"},
-	}
-	team1.Users = team1Users
-	team1, err = ds.SaveTeam(context.Background(), team1)
-	require.NoError(t, err)
-	team1, err = ds.TeamWithExtras(context.Background(), team1.ID)
-	require.NoError(t, err)
-	assert.ElementsMatch(t, team1Users, team1.Users)
-
-	team2Users := []fleet.TeamUser{
-		{User: user2, Role: "observer"},
-	}
-	team2.Users = team2Users
-	team1, err = ds.SaveTeam(context.Background(), team1)
-	require.NoError(t, err)
-	team1, err = ds.TeamWithExtras(context.Background(), team1.ID)
-	require.NoError(t, err)
-	assert.ElementsMatch(t, team1Users, team1.Users)
-	team2, err = ds.SaveTeam(context.Background(), team2)
-	require.NoError(t, err)
-	team2, err = ds.TeamWithExtras(context.Background(), team2.ID)
-	require.NoError(t, err)
-	assert.ElementsMatch(t, team2Users, team2.Users)
 }
 
 func testTeamsUpdateUsers(t *testing.T, ds *Datastore) {
@@ -528,17 +514,15 @@ func testTeamsList(t *testing.T, ds *Datastore) {
 	require.NoError(t, ds.AddHostsToTeam(context.Background(), fleet.NewAddHostsToTeamParams(&team1.ID, []uint{host1.ID})))
 	require.NoError(t, ds.AddHostsToTeam(context.Background(), fleet.NewAddHostsToTeamParams(&team2.ID, []uint{host2.ID, host3.ID})))
 
-	team1.Users = []fleet.TeamUser{
+	_, err = ds.UpdateTeamUsers(t.Context(), team1.ID, []fleet.TeamUser{
 		{User: user1, Role: "maintainer"},
 		{User: user2, Role: "observer"},
-	}
-	_, err = ds.SaveTeam(context.Background(), team1)
+	}, nil)
 	require.NoError(t, err)
 
-	team2.Users = []fleet.TeamUser{
+	_, err = ds.UpdateTeamUsers(t.Context(), team2.ID, []fleet.TeamUser{
 		{User: user1, Role: "maintainer"},
-	}
-	_, err = ds.SaveTeam(context.Background(), team2)
+	}, nil)
 	require.NoError(t, err)
 
 	teams, err = ds.ListTeams(context.Background(), fleet.TeamFilter{User: &user1}, fleet.ListOptions{})
