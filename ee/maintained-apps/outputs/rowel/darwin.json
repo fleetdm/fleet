@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "1.2.2",
+      "version": "1.2.3",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'app.rowel.desktop';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'app.rowel.desktop' AND version_compare(bundle_short_version, '1.2.2') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'app.rowel.desktop' AND version_compare(bundle_short_version, '1.2.3') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'app.rowel.desktop' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://github.com/fwdai/rowel/releases/download/v1.2.2/Rowel_1.2.2_universal.dmg",
+      "installer_url": "https://github.com/fwdai/rowel/releases/download/v1.2.3/Rowel_1.2.3_universal.dmg",
       "install_script_ref": "175732f8",
       "uninstall_script_ref": "f0b4a91f",
-      "sha256": "e9217db2d3fa086fa6a238c3458ea52cbc5d97234604413f4b56d2bc0fc0b572",
+      "sha256": "73aa7c7d0146d20a67e5f8dee0fb671e491b4bb9bc862424e432fe26efb316ce",
       "default_categories": [
         "Security"
       ]
