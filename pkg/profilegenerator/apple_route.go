@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"context"
 	"errors"
-	"fmt"
 	"regexp"
 	"slices"
 	"strconv"
@@ -15,6 +14,7 @@ import (
 	"github.com/fleetdm/fleet/v4/pkg/profilegenerator/internal/jsjson"
 	"github.com/fleetdm/fleet/v4/pkg/profilegenerator/internal/jstext"
 	"github.com/fleetdm/fleet/v4/pkg/profilegenerator/llm"
+	"github.com/fleetdm/fleet/v4/server/contexts/ctxerr"
 )
 
 // appleRouterTimeout is how long the router's answer is waited for.  It sits in front of the generation, inside the same
@@ -31,7 +31,7 @@ type AppleRoute struct {
 	Declined    bool
 	// Reason is why a declined request can't be one profile.
 	Reason string
-	// DecidedBecause is why the router chose what it did, for an eval's failure message.
+	// DecidedBecause is why the format was chosen from the router model's mapping, for an eval's failure message.
 	DecidedBecause string
 	Settings       []RoutedSetting
 	PlatformsNamed []string
@@ -209,7 +209,7 @@ func (g *Generator) routeApple(ctx context.Context, schemas *appleSchemas, instr
 	startedAt := time.Now()
 	system, err := appleRouterSystemPrompt()
 	if err != nil {
-		return nil, fmt.Errorf("building the Apple router prompt: %w", err)
+		return nil, ctxerr.Wrap(ctx, err, "building the Apple router prompt")
 	}
 	routerCtx, cancel := context.WithTimeout(ctx, appleRouterTimeout)
 	defer cancel()

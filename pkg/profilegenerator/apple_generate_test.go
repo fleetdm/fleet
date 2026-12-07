@@ -1,6 +1,7 @@
 package profilegenerator
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
@@ -8,6 +9,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -491,4 +493,52 @@ func TestAppleKeyAvailability(t *testing.T) {
 	assert.True(t, isRemovedOnAPlatformThatMatters(macOSOnly, nil))
 	assert.False(t, isRemovedOnAPlatformThatMatters(macOSOnly, []string{"iOS"}))
 	assert.False(t, isRemovedOnAPlatformThatMatters(nil, nil))
+}
+
+// Not in the JavaScript tests: a Generator is shared by concurrent requests, which share the schema and prompt caches.
+func TestGenerateAppleConcurrently(t *testing.T) {
+	generator := testGenerator(appleConcurrentClient{})
+	generator.newUUID = func() string { return "00000000-0000-4000-8000-000000000000" }
+	generator.newToken = func() string { return "a1b2c3d4" }
+	instructions := []string{"Require a passcode with at least 8 characters", "Turn off AirDrop"}
+	results := make([]*Result, 8)
+	errs := make([]error, 8)
+	var wg sync.WaitGroup
+	for i := range results {
+		wg.Go(func() {
+			results[i], errs[i] = generator.Generate(t.Context(), PlatformApple, instructions[i%2])
+		})
+	}
+	wg.Wait()
+	for i, result := range results {
+		require.NoError(t, errs[i])
+		require.NotNil(t, result.Profile, result.Reason)
+		assert.Equal(t, results[i%2].Profile, result.Profile)
+	}
+	assert.Equal(t, ProfileTypeDDM, results[0].ProfileType)
+	assert.Equal(t, ProfileTypeMobileconfig, results[1].ProfileType)
+}
+
+// appleConcurrentClient routes a passcode request to a declaration and anything else to a .mobileconfig shown the whole
+// schema, so both whole-schema prompts are built at once.
+type appleConcurrentClient struct{}
+
+func (appleConcurrentClient) Prompt(_ context.Context, req llm.Request) (*llm.Response, error) {
+	isPasscode := strings.Contains(req.Prompt, "passcode")
+	if req.TextAnswer {
+		if isPasscode {
+			return &llm.Response{Text: routesToADeclaration}, nil
+		}
+		return &llm.Response{}, nil
+	}
+	answer := settingsResponse("airdrop.mobileconfig", nil, payload("com.apple.applicationaccess", map[string]any{"allowAirDrop": false}))
+	if isPasscode {
+		answer = responseWith(`{"Type": "com.apple.configuration.passcode.settings", "Identifier": "com.example.passcode", "Payload": {"MinimumLength": 8}}`)
+	}
+	b, err := json.Marshal(answer)
+	return &llm.Response{JSON: b}, err
+}
+
+func (appleConcurrentClient) CheckSettings(context.Context, ...string) (map[string]llm.Category, error) {
+	return nil, nil
 }
