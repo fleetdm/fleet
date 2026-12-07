@@ -62,7 +62,7 @@ If certificate authority (CA) variables (ex. `$FLEET_VAR_DIGICERT_DATA_<CA_NAME>
 | Apple (macOS, iOS, and iPadOS) configuration profiles | ✅ (only `$FLEET_VAR_HOST_*` in declarations (`.json`)) | ✅ (not in `PayloadDisplayName`) | ✅ (not in certificate authority payloads) |
 | Windows configuration profiles (`.xml`) | ✅ | ✅ | ✅ |
 | Android configuration profiles (`.json`) | ✅ (only `$FLEET_VAR_HOST_*`) | ❌ | ✅ |
-| iOS and iPadOS [managed app configuration](https://fleetdm.com/guides/install-app-store-apps#managed-configuration) | ✅ (only `$FLEET_VAR_HOST_*`) | ❌ | ❌ ([coming soon](https://github.com/fleetdm/fleet/issues/59460)) |
+| iOS and iPadOS [managed app configuration](https://fleetdm.com/guides/install-app-store-apps#managed-configuration) | ✅ (only `$FLEET_VAR_HOST_*`) | ✅ (not validated, [coming soon](https://github.com/fleetdm/fleet/issues/56700)) | ❌ ([coming soon](https://github.com/fleetdm/fleet/issues/59460)) |
 | Android [managed app configuration](https://fleetdm.com/guides/install-app-store-apps#managed-configuration) | ✅ (only `$FLEET_VAR_HOST_*`) | ❌ | ✅ |
 | [Host name templates](https://fleetdm.com/guides/rename-hosts-with-a-naming-template) (macOS, iOS, and iPadOS) | ✅ (only `$FLEET_VAR_HOST_*`) | ✅ | ✅ |
 | DigiCert and EJBCA certificate authority fields | ✅ (only `$FLEET_VAR_HOST_*`) | ❌ | ❌ |
@@ -70,6 +70,8 @@ If certificate authority (CA) variables (ex. `$FLEET_VAR_DIGICERT_DATA_<CA_NAME>
 `$FLEET_VAR_HOST_*` are the host and IdP variables: `$FLEET_VAR_HOST_HARDWARE_SERIAL`, `$FLEET_VAR_HOST_UUID`, `$FLEET_VAR_HOST_PLATFORM`, and the `$FLEET_VAR_HOST_END_USER_IDP_*` variables.
 
 Fleet shows an error when you save a script, profile, or configuration that uses a variable where it isn't supported, with two exceptions. Fleet doesn't block custom host vitals in iOS and iPadOS managed app configurations, or custom variables in Android configuration profiles and managed app configurations. In these places, Fleet sends the variable to the host as written, without its value.
+
+Fleet doesn't validate custom variables in iOS and iPadOS managed app configurations when you save them. Validation is [coming soon](https://github.com/fleetdm/fleet/issues/56700).
 
 
 <meta name="category" value="guides">
