@@ -107,7 +107,7 @@ IKEv2 is one of four new VPN declaration types (`network.vpn.ikev2`, `network.vp
 ## Further reading
 
 - [`com.apple.configuration.network.vpn.ikev2` declaration reference](https://developer.apple.com/documentation/devicemanagement/networkvpnikev2)
-- [Credential asset schema (`credential.userpassword.yaml`)](https://github.com/apple/device-management/blob/main/declarative/declarations/assets/credential.userpassword.yaml)
+- [Credential asset schema (`credential.userpassword.yaml`)](https://github.com/apple/device-management/blob/release/declarative/declarations/assets/credential.userpassword.yaml)
 - [WWDC 2026: what IT admins need to know](https://fleetdm.com/guides/wwdc-2026-what-it-admins-need-to-know)
 
 <meta name="articleTitle" value="Deploy VPN with declarative device management (DDM) in Fleet">
