@@ -980,6 +980,12 @@ type PackagingConfig struct {
 	S3 S3Config `yaml:"s3"`
 }
 
+// CryptoHealthConfig defines configs related to the CryptoHealth sidecar process.
+type CryptoHealthConfig struct {
+	Enabled bool `yaml:"enabled"`
+	Port    int  `yaml:"port"`
+}
+
 // FleetConfig stores the application configuration. Each subcategory is
 // broken up into it's own struct, defined above. When editing any of these
 // structs, Manager.addConfigs and Manager.LoadConfig should be
@@ -1021,6 +1027,7 @@ type FleetConfig struct {
 	GoogleConditionalAccess    GoogleConditionalAccessConfig    `yaml:"google_conditional_access"`
 	ConditionalAccess          ConditionalAccessConfig          `yaml:"conditional_access"`
 	WebSocket                  WebSocketConfig                  `yaml:"websocket"`
+	CryptoHealth               CryptoHealthConfig               `yaml:"cryptohealth"`
 
 	// Deprecated: "packaging" fields were used for "Fleet Sandbox" which doesn't exist anymore.
 	Packaging PackagingConfig
@@ -2363,6 +2370,10 @@ func (man Manager) addConfigs() {
 	man.addConfigDuration("websocket.osquery_config_poll_interval", 10*time.Minute,
 		"Fallback osquery config poll interval of connected agents, when websocket.osquery_config_enabled is set")
 
+	// CryptoHealth sidecar
+	man.addConfigBool("cryptohealth.enabled", false, "Enable the CryptoHealth child process")
+	man.addConfigInt("cryptohealth.port", 8641, "Port for the CryptoHealth HTTP server")
+
 	for _, e := range removednames.Filter(removednames.KindConfigKey, 0) {
 		man.addConfigString(e.Old, "", "Removed in Fleet 5") // need to register it to see the --flag format come through and show the Fleet 5 message.
 		man.hideConfig(e.Old)
@@ -2781,6 +2792,10 @@ func (man Manager) LoadConfig() (FleetConfig, error) {
 
 			OsqueryConfigEnabled:      man.getConfigBool("websocket.osquery_config_enabled"),
 			OsqueryConfigPollInterval: man.getConfigDuration("websocket.osquery_config_poll_interval"),
+		},
+		CryptoHealth: CryptoHealthConfig{
+			Enabled: man.getConfigBool("cryptohealth.enabled"),
+			Port:    man.getConfigInt("cryptohealth.port"),
 		},
 	}
 

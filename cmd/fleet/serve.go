@@ -56,6 +56,7 @@ import (
 	chart_bootstrap "github.com/fleetdm/fleet/v4/server/chart/bootstrap"
 	configpkg "github.com/fleetdm/fleet/v4/server/config"
 	"github.com/fleetdm/fleet/v4/server/contexts/ctxerr"
+	cryptohealthsup "github.com/fleetdm/fleet/v4/server/cryptohealth"
 	licensectx "github.com/fleetdm/fleet/v4/server/contexts/license"
 	"github.com/fleetdm/fleet/v4/server/datastore/azure"
 	"github.com/fleetdm/fleet/v4/server/datastore/cached_mysql"
@@ -1126,6 +1127,20 @@ func runServeCmd(cmd *cobra.Command, configManager configpkg.Manager, debug, dev
 		}
 	}
 
+	var cryptoHealthSupervisor *cryptohealthsup.Supervisor
+	if config.CryptoHealth.Enabled {
+		cryptoHealthSupervisor = cryptohealthsup.New(
+			"", // empty = auto-detect binary location
+			config.CryptoHealth.Port,
+			logger,
+		)
+		if err := cryptoHealthSupervisor.Start(ctx); err != nil {
+			logger.ErrorContext(ctx, "failed to start CryptoHealth supervisor", "err", err)
+			// Non-fatal: Fleet continues without CryptoHealth.
+			cryptoHealthSupervisor = nil
+		}
+	}
+
 	if config.Prometheus.BasicAuth.Username != "" && config.Prometheus.BasicAuth.Password != "" {
 		rootMux.Handle("/metrics", basicAuthHandler(
 			config.Prometheus.BasicAuth.Username,
@@ -1264,6 +1279,13 @@ func runServeCmd(cmd *cobra.Command, configManager configpkg.Manager, debug, dev
 			if loggerProvider != nil {
 				if err := loggerProvider.Shutdown(ctx); err != nil {
 					logger.ErrorContext(ctx, "failed to shutdown OTEL logger provider", "err", err)
+				}
+			}
+			// Stop CryptoHealth before the HTTP server so its port is
+			// freed while Fleet is still draining connections.
+			if cryptoHealthSupervisor != nil {
+				if err := cryptoHealthSupervisor.Stop(); err != nil {
+					logger.ErrorContext(ctx, "cryptohealth stop error", "err", err)
 				}
 			}
 			// srv.Shutdown ignores hijacked connections; close the agent

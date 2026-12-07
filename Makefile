@@ -238,6 +238,9 @@ fleet-static: .prefix .pre-build .pre-fleet
 fleet-dev: GO_BUILD_RACE_ENABLED_VAR=true
 fleet-dev: fleet
 
+cryptohealth: .prefix
+	cd cryptohealth && CGO_ENABLED=0 go build -o ../build/cryptohealth .
+
 fleetctl: .prefix .pre-build .pre-fleetctl
 	# Race requires cgo
 	$(eval CGO_ENABLED := $(shell [[ "${GO_BUILD_RACE_ENABLED_VAR}" = "true" ]] && echo 1 || echo 0))
