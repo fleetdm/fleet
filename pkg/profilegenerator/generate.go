@@ -25,6 +25,7 @@ const (
 	// PlatformApple is generated as a declaration or a .mobileconfig, whichever Apple publishes the settings in.
 	PlatformApple   Platform = "apple"
 	PlatformWindows Platform = "windows"
+	PlatformAndroid Platform = "android"
 )
 
 // ModelSettings is how one kind of request is sent to the model.
@@ -46,6 +47,12 @@ type Models struct {
 	Mobileconfig ModelSettings
 	// DDM generates a declaration.
 	DDM ModelSettings
+	// Android generates an Android policy.
+	Android ModelSettings
+	// NameAndDescription names and describes a profile while it is generated.
+	NameAndDescription ModelSettings
+	// PolicyAutofill describes an osquery policy from its SQL.
+	PolicyAutofill ModelSettings
 }
 
 // FleetdmComModels is fleetdm.com's tuned settings.
@@ -63,6 +70,28 @@ var FleetdmComModels = Models{
 	AppleRouter:       ModelSettings{Model: "claude-sonnet-5-5", DisableThinking: true},
 	Mobileconfig:      ModelSettings{Model: "claude-sonnet-5-5", Effort: llm.EffortLow, DisableThinking: true},
 	DDM:               ModelSettings{Model: "claude-sonnet-5-5", Effort: llm.EffortLow},
+	Android:           ModelSettings{Model: "claude-sonnet-5-5", Effort: llm.EffortLow, DisableThinking: true},
+	// Naming has to finish well inside Fleet's 10 seconds, so it uses the small model.
+	NameAndDescription: ModelSettings{Model: "claude-haiku-5-5", Effort: llm.EffortLow, DisableThinking: true},
+	PolicyAutofill:     ModelSettings{Model: "claude-haiku-4-5"},
+}
+
+// BYOModels is the settings for a customer's own models: low for naming, lookups, and policy autofill, and high for
+// the Apple router and every generation, all at low effort.  Thinking is on or off as on fleetdm.com.
+func BYOModels(low, high string) Models {
+	withModel := func(settings ModelSettings, model string) ModelSettings {
+		return ModelSettings{Model: model, Effort: llm.EffortLow, DisableThinking: settings.DisableThinking}
+	}
+	return Models{
+		WindowsAreaLookup:  withModel(FleetdmComModels.WindowsAreaLookup, low),
+		Windows:            withModel(FleetdmComModels.Windows, high),
+		AppleRouter:        withModel(FleetdmComModels.AppleRouter, high),
+		Mobileconfig:       withModel(FleetdmComModels.Mobileconfig, high),
+		DDM:                withModel(FleetdmComModels.DDM, high),
+		Android:            withModel(FleetdmComModels.Android, high),
+		NameAndDescription: withModel(FleetdmComModels.NameAndDescription, low),
+		PolicyAutofill:     withModel(FleetdmComModels.PolicyAutofill, low),
+	}
 }
 
 // Generator generates profiles with one provider's models.
@@ -143,14 +172,16 @@ const (
 // Generate generates a profile for a platform from an IT admin's instructions.  An error is a failed request to the
 // model, or a bug; an *llm.Error says whether the model answered.
 func (g *Generator) Generate(ctx context.Context, platform Platform, instructions string) (*Result, error) {
-	if instructions == "" {
-		return nil, ctxerr.New(ctx, "instructions are required")
+	if err := checkInstructions(ctx, instructions); err != nil {
+		return nil, err
 	}
 	switch platform {
 	case PlatformApple:
 		return g.generateApple(ctx, instructions)
 	case PlatformWindows:
 		return g.generateWindows(ctx, instructions)
+	case PlatformAndroid:
+		return g.generateAndroid(ctx, instructions)
 	}
 	return nil, ctxerr.Errorf(ctx, "unsupported platform %q", platform)
 }
