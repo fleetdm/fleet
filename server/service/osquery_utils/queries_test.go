@@ -1525,6 +1525,9 @@ func TestDirectIngestMDMWindows(t *testing.T) {
 	ds.GetHostAutopilotDeviceFunc = func(ctx context.Context, hostID uint) (*fleet.HostAutopilotDevice, error) {
 		return nil, &notFoundErrorForTest{}
 	}
+	ds.GetWindowsZeroTouchHostFunc = func(ctx context.Context, hostID uint) (*fleet.WindowsZeroTouchHost, error) {
+		return nil, &notFoundErrorForTest{}
+	}
 	cases := []struct {
 		name                 string
 		data                 []map[string]string
@@ -6111,6 +6114,73 @@ func TestDirectIngestMDMWindowsKeepsAutopilotMarker(t *testing.T) {
 
 	assert.True(t, gotEnrolled)
 	assert.True(t, gotAutomatic, "an Autopilot host that re-enrolls out of OOBE must still read as automatic")
+}
+
+func TestDirectIngestMDMWindowsZeroTouchIsAutomatic(t *testing.T) {
+	t.Parallel()
+
+	fleetRow := map[string]string{
+		"discovery_service_url": "https://example.com/api/mdm/microsoft/discovery",
+		"provider_id":           fleet.WellKnownMDMFleet,
+		"installation_type":     "Client",
+	}
+	otherMDMRow := map[string]string{
+		"discovery_service_url": "https://other-mdm.example.com/discovery",
+		"provider_id":           "Some_ID",
+		"installation_type":     "Client",
+	}
+	cases := []struct {
+		name          string
+		row           map[string]string
+		zeroTouch     *fleet.WindowsZeroTouchHost
+		wantAutomatic bool
+	}{
+		{name: "held for its sign-in", row: fleetRow, zeroTouch: &fleet.WindowsZeroTouchHost{Status: fleet.WindowsZeroTouchAwaitingSignIn},
+			wantAutomatic: true},
+		{name: "set up", row: fleetRow, zeroTouch: &fleet.WindowsZeroTouchHost{Status: fleet.WindowsZeroTouchCompleted}, wantAutomatic: true},
+		{name: "not zero-touch", row: fleetRow},
+		{name: "zero-touch host enrolled in another MDM", row: otherMDMRow,
+			zeroTouch: &fleet.WindowsZeroTouchHost{Status: fleet.WindowsZeroTouchCompleted}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			ds := new(mock.Store)
+			ds.GetHostAutopilotDeviceFunc = func(ctx context.Context, hostID uint) (*fleet.HostAutopilotDevice, error) {
+				return nil, &notFoundErrorForTest{}
+			}
+			ds.GetWindowsZeroTouchHostFunc = func(ctx context.Context, hostID uint) (*fleet.WindowsZeroTouchHost, error) {
+				if c.zeroTouch == nil {
+					return nil, &notFoundErrorForTest{}
+				}
+				return c.zeroTouch, nil
+			}
+			var gotEnrolled, gotAutomatic bool
+			ds.SetOrUpdateMDMDataFunc = func(ctx context.Context, hostID uint, isServer, enrolled bool, serverURL string,
+				installedFromDep bool, name string, fleetEnrollmentRef string, personalType fleet.PersonalEnrollmentType,
+			) error {
+				gotEnrolled, gotAutomatic = enrolled, installedFromDep
+				return nil
+			}
+
+			host := &fleet.Host{ID: 1, UUID: "host-uuid", Platform: "windows"}
+			require.NoError(t, directIngestMDMWindows(t.Context(), slog.New(slog.DiscardHandler), host, ds, []map[string]string{c.row}))
+			assert.True(t, gotEnrolled)
+			assert.Equal(t, c.wantAutomatic, gotAutomatic)
+		})
+	}
+
+	t.Run("a failed lookup fails the ingestion", func(t *testing.T) {
+		ds := new(mock.Store)
+		ds.GetHostAutopilotDeviceFunc = func(ctx context.Context, hostID uint) (*fleet.HostAutopilotDevice, error) {
+			return nil, &notFoundErrorForTest{}
+		}
+		ds.GetWindowsZeroTouchHostFunc = func(ctx context.Context, hostID uint) (*fleet.WindowsZeroTouchHost, error) {
+			return nil, errors.New("database is down")
+		}
+		host := &fleet.Host{ID: 1, UUID: "host-uuid", Platform: "windows"}
+		require.Error(t, directIngestMDMWindows(t.Context(), slog.New(slog.DiscardHandler), host, ds, []map[string]string{fleetRow}))
+		require.False(t, ds.SetOrUpdateMDMDataFuncInvoked, "a wrong label must not be written")
+	})
 }
 
 // The Windows enrollment default fleet is assigned only to hosts created at or after their enrollment row.

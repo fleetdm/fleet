@@ -20,6 +20,10 @@ const (
 	// WindowsZeroTouchCanceled means Fleet ended setup early because zero-touch can't work anymore, for example because Windows MDM
 	// was turned off. fleetd brings back the normal sign-in screen.
 	WindowsZeroTouchCanceled WindowsZeroTouchStatus = "canceled"
+	// WindowsZeroTouchFailed means setup didn't finish after the release: a required software install failed, or setup ran past
+	// WindowsZeroTouchSetupTimeLimit while the fleet requires all software. The end user can't sign in, and Fleet canceled the steps
+	// that were still pending.
+	WindowsZeroTouchFailed WindowsZeroTouchStatus = "failed"
 )
 
 // WindowsZeroTouchTransitionFrom returns the statuses a host can move to status from, or nil if none can. Only a held host can be
@@ -28,7 +32,7 @@ func WindowsZeroTouchTransitionFrom(status WindowsZeroTouchStatus) []WindowsZero
 	switch status {
 	case WindowsZeroTouchReleased, WindowsZeroTouchCanceled:
 		return []WindowsZeroTouchStatus{WindowsZeroTouchAwaitingSignIn}
-	case WindowsZeroTouchCompleted:
+	case WindowsZeroTouchCompleted, WindowsZeroTouchFailed:
 		return []WindowsZeroTouchStatus{WindowsZeroTouchReleased}
 	}
 	return nil
@@ -64,8 +68,14 @@ type HostMDMWindowsZeroTouch struct {
 	Status WindowsZeroTouchStatus `json:"status"`
 }
 
-// WindowsZeroTouchSetupProfilesTimeLimit is how long after the release a device profile can keep zero-touch setup waiting.
-const WindowsZeroTouchSetupProfilesTimeLimit = 15 * time.Minute
+// WindowsZeroTouchSetupTimeLimit is how long zero-touch setup can run after the release, as on Autopilot's ESP. fleetd then fails
+// setup if the fleet requires all software, and otherwise lets the end user in while the steps still running go on.
+const WindowsZeroTouchSetupTimeLimit = 3 * time.Hour
+
+// WindowsZeroTouchSetupWindow is how long after the release a zero-touch host's setup experience can start and lists its device
+// profiles. It's well past WindowsZeroTouchSetupTimeLimit, which fleetd measures on its own clock: profiles that stopped
+// being listed would look done to fleetd.
+const WindowsZeroTouchSetupWindow = 24 * time.Hour
 
 // WindowsZeroTouchNoIdPMessage is shown on the sign-in screen of a held host when no IdP is connected for end user authentication.
 const WindowsZeroTouchNoIdPMessage = "Your IT team needs to connect an identity provider (IdP) in Fleet before you can sign in. Once they do, " +

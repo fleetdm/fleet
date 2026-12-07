@@ -14,7 +14,8 @@ func Up_20261204210610(tx *sql.Tx) error {
 		return nil
 	}
 
-	// 184 is the longest a SID can be as a string.
+	// 184 fits any SID string in decimal: "S-1-", a 48-bit identifier authority (15 digits), and 15 32-bit sub-authorities
+	// ("-" and 10 digits each).
 	if _, err := tx.Exec(`ALTER TABLE mdm_windows_enrollments ADD COLUMN account_sid VARCHAR(184) NOT NULL DEFAULT ''`); err != nil {
 		return fmt.Errorf("adding account_sid to mdm_windows_enrollments: %w", err)
 	}

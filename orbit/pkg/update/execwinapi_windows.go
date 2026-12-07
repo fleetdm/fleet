@@ -316,6 +316,14 @@ func BindFleetMDMEnrollmentToSystem() (string, error) {
 		return "", err
 	}
 	defer account.key.Close()
+	// Only an enrollment tied to a local or domain account is moved. Entra ID user SIDs (S-1-12-1-...) and anything else
+	// unexpected are left alone, because Fleet would refuse the report after the device was already changed.
+	for _, v := range []enrollmentAccountValue{enrollment, account} {
+		if v.current != fleet.WindowsSystemAccountSID && !strings.HasPrefix(v.current, "S-1-5-21-") {
+			log.Debug().Str("value", v.name).Str("sid", v.current).Msg("Windows MDM enrollment isn't tied to a local account, not moving it")
+			return "", nil
+		}
+	}
 
 	// Both values are read before either is written, so a missing one leaves the enrollment as it was. If the second write fails,
 	// the next call finishes the move.
