@@ -335,22 +335,15 @@ func (ds *Datastore) ResolveCVEChartEntities(ctx context.Context, filter types.C
 
 	set := make(map[string]struct{})
 
-	swMetaJoin, osMetaJoin := "", ""
-	if metaClause != "" {
-		swMetaJoin = "JOIN cve_meta cm ON cm.cve = sc.cve"
-		osMetaJoin = "JOIN cve_meta cm ON cm.cve = osv.cve"
-	}
-
 	// Software-side: skip entirely when no matcher falls in the selected
 	// categories (e.g. only the OS category is selected).
 	if swClause, swArgs, ok := softwareMatcherClause(cats); ok {
 		args := slices.Concat(swArgs, metaArgs)
-		swQuery := `
+		swQuery := narrowByCVEMeta(`
 			SELECT DISTINCT sc.cve
 			FROM software_cve sc
 			JOIN software s  ON s.id = sc.software_id
-			` + swMetaJoin + `
-			WHERE ` + swClause + metaClause
+			WHERE `+swClause, metaClause)
 		expanded, expandedArgs, err := sqlx.In(swQuery, args...)
 		if err != nil {
 			return nil, ctxerr.Wrap(ctx, err, "expand resolve-CVE software args")
@@ -363,11 +356,7 @@ func (ds *Datastore) ResolveCVEChartEntities(ctx context.Context, filter types.C
 
 	// OS-side: only when the OS category is selected (or no category filter).
 	if cats == nil || containsCategory(cats, api.CVECategoryOS) {
-		osQuery := `
-			SELECT DISTINCT osv.cve
-			FROM operating_system_vulnerabilities osv
-			` + osMetaJoin + `
-			WHERE 1=1` + metaClause
+		osQuery := narrowByCVEMeta(`SELECT DISTINCT osv.cve FROM operating_system_vulnerabilities osv`, metaClause)
 		expanded, expandedArgs, err := sqlx.In(osQuery, metaArgs...)
 		if err != nil {
 			return nil, ctxerr.Wrap(ctx, err, "expand resolve-CVE OS args")
@@ -385,6 +374,22 @@ func (ds *Datastore) ResolveCVEChartEntities(ctx context.Context, filter types.C
 	}
 
 	return setToSlice(set), nil
+}
+
+// narrowByCVEMeta applies the cve_meta predicate (as cveMetaPredicate returns
+// it) to a query of distinct CVEs. The CVEs are deduplicated first because one
+// is linked to many software or OS versions: joining cve_meta before DISTINCT
+// looks its row up once per link, millions of times on a large instance,
+// instead of once per CVE.
+func narrowByCVEMeta(distinctCVEs, metaClause string) string {
+	if metaClause == "" {
+		return distinctCVEs
+	}
+	return `
+		SELECT linked.cve
+		FROM (` + distinctCVEs + `) linked
+		JOIN cve_meta cm ON cm.cve = linked.cve
+		WHERE 1=1` + metaClause
 }
 
 // softwareMatcherClause builds the OR-chained software matcher subclause for the
