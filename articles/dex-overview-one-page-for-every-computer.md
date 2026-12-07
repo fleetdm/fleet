@@ -5,11 +5,11 @@
 ## Key takeaways
 
 - **Answer "how are our computers doing?" at a glance.** The DEX overview sums up nine digital employee experience (DEX) dashboards on one page, each with today's number and a 30-day trend.
-- **Nothing new runs on your computers.** The dashboards use data Fleet already collects, plus 15 reports you add once.
+- **Nothing new to install.** The dashboards use data Fleet already collects, plus 15 reports you add once.
 - **The page rebuilds itself every day.** A Claude Code routine reads the Fleet API with a read-only token and publishes the dashboards. There's no server, database, or BI tool to run.
 - **One view across every platform.** Each dashboard covers macOS, Windows, and Linux, with a toggle to show one platform at a time.
-- **We ran it on our own computers first.** Every number in this series comes from Fleet's own work computers.
-- **Twelve days, one question each.** Over the next 11 days, each article opens one dashboard and shows what it found.
+- **We ran it on our own computers first.** Every number in this series comes from Fleet's own computers.
+- **Twelve days, one question each.** Over the next 11 weekdays, each article opens one dashboard and shows what it found.
 
 <a purpose="cta-button" href="/guides/build-dex-dashboards-with-fleet-and-claude">See how it's built</a>
 
@@ -77,7 +77,7 @@ When you're working a problem, you want the answer now, in the place you're alre
 
 ## We ran it on our own computers first
 
-Every screenshot in this series comes from Fleet's own work computers, the same Macs, Windows PCs, and Linux laptops our team uses every day. Some of what we found was reassuring. Some of it gave us a to-do list.
+Every screenshot in this series comes from Fleet's own computers, mostly the Macs, Windows PCs, and Linux laptops our team uses every day. Some of what we found was reassuring. Some of it gave us a to-do list.
 
 That's the point. A dashboard that only shows good news isn't telling you much.
 
@@ -111,4 +111,4 @@ Each weekday, a new article opens one dashboard. We'll add links here as they go
 <meta name="authorGitHubUsername" value="allenhouchins">
 <meta name="publishedOn" value="2026-12-07">
 <meta name="category" value="articles">
-<meta name="description" value="Day 1 of 12 days of DEX: one page that sums up hardware, software, patching, AI tools, connectivity, energy, and policies across every computer.">
+<meta name="description" value="Day 1 of 12 days of DEX: one page, built from Fleet data, that sums up hardware, software, patching, AI tools, connectivity, energy, and policies.">
