@@ -13,7 +13,7 @@ try {
 
 $installProcess = Start-Process msiexec.exe `
   -ArgumentList "/quiet /norestart /lv `"${logFile}`" ALLUSERS=1 /i `"${env:INSTALLER_PATH}`"" `
-  -PassThru -Verb RunAs -Wait
+  -PassThru -Verb RunAs -Wait -ErrorAction Stop
 
 Get-Content $logFile -Tail 500
 

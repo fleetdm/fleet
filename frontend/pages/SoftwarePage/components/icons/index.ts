@@ -1922,6 +1922,7 @@ export const SOFTWARE_NAME_TO_ICON_MAP = {
   "modern csv": ModernCsv,
   "mongodb compass": MongoDbCompass,
   "mongodb database tools": MongodbDatabaseTools,
+  "mongodb tools": MongodbDatabaseTools,
   monitorcontrol: Monitorcontrol,
   "monotype fonts": MonotypeFonts,
   moom: Moom,
