@@ -12,12 +12,18 @@ import android.telephony.TelephonyManager
  * over Wi-Fi, which is what an admin asking "is this device roaming?" wants.
  */
 object RoamingReader {
-    /** Returns null on devices without telephony (Wi-Fi-only tablets), where roaming doesn't apply. */
+    /**
+     * Returns null on devices without telephony (Wi-Fi-only tablets), where roaming doesn't apply, and while the radio
+     * is out of service, so Fleet keeps the last value.
+     */
     fun read(context: Context): Boolean? {
         if (!context.packageManager.hasSystemFeature(PackageManager.FEATURE_TELEPHONY)) {
             return null
         }
         val telephonyManager = context.getSystemService(TelephonyManager::class.java) ?: return null
+        // Out of service (airplane mode, no coverage) always reads as not roaming. The network operator is only set
+        // while the radio is registered, and unlike getServiceState it needs no permission.
+        if (telephonyManager.networkOperator.isNullOrEmpty()) return null
         return telephonyManager.isNetworkRoaming
     }
 }

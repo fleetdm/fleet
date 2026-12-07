@@ -59,6 +59,9 @@ class DeviceVitalsWorker(context: Context, workerParams: WorkerParameters) : Cor
         private const val MAX_RETRY_ATTEMPTS = 3
         internal val NETWORK_CHANGE_DEBOUNCE: Duration = Duration.ofSeconds(5)
 
+        // TelephonyManager only keeps a weak reference to a registered callback, so the process must hold it.
+        private var serviceStateCallback: TelephonyCallback? = null
+
         /**
          * Reports as soon as roaming or the SIM's carrier changes, rather than waiting for the next periodic run.
          * Watching the phone's service state rather than the cellular data network catches changes while data goes
@@ -89,7 +92,7 @@ class DeviceVitalsWorker(context: Context, workerParams: WorkerParameters) : Cor
                     enqueueReport(appContext)
                 }
             }
-            val serviceStateCallback = object : TelephonyCallback(), TelephonyCallback.ServiceStateListener {
+            val callback = object : TelephonyCallback(), TelephonyCallback.ServiceStateListener {
                 override fun onServiceStateChanged(serviceState: ServiceState) {
                     // Out of service (airplane mode, no coverage, still registering after a boot) always reads as not
                     // roaming, which would flip Fleet to "No" and back.
@@ -102,7 +105,8 @@ class DeviceVitalsWorker(context: Context, workerParams: WorkerParameters) : Cor
             // This runs while the app starts, so a failure here would stop the agent's other work too; the
             // periodic report still covers these vitals.
             try {
-                telephonyManager.registerTelephonyCallback(appContext.mainExecutor, serviceStateCallback)
+                telephonyManager.registerTelephonyCallback(appContext.mainExecutor, callback)
+                serviceStateCallback = callback
                 appContext.getSystemService(SubscriptionManager::class.java)
                     ?.addOnSubscriptionsChangedListener(appContext.mainExecutor, subscriptionsListener)
             } catch (e: Exception) {

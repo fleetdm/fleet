@@ -28,8 +28,10 @@ class RoamingReaderTest {
         shadowOf(context.packageManager).setSystemFeature(PackageManager.FEATURE_TELEPHONY, available)
     }
 
-    private fun setNetworkRoaming(roaming: Boolean) {
-        shadowOf(context.getSystemService(TelephonyManager::class.java)).setIsNetworkRoaming(roaming)
+    private fun setNetworkRoaming(roaming: Boolean, inService: Boolean = true) {
+        val telephonyManager = shadowOf(context.getSystemService(TelephonyManager::class.java))
+        telephonyManager.setIsNetworkRoaming(roaming)
+        telephonyManager.setNetworkOperator(if (inService) "310260" else "")
     }
 
     @Test
@@ -44,6 +46,13 @@ class RoamingReaderTest {
         setTelephony(true)
         setNetworkRoaming(false)
         assertEquals(false, RoamingReader.read(context))
+    }
+
+    @Test
+    fun `leaves roaming out while the radio is out of service`() {
+        setTelephony(true)
+        setNetworkRoaming(false, inService = false)
+        assertNull(RoamingReader.read(context))
     }
 
     @Test

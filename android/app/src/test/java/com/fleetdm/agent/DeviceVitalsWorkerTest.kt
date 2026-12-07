@@ -61,6 +61,7 @@ class DeviceVitalsWorkerTest {
 
         shadowOf(context.packageManager).setSystemFeature(PackageManager.FEATURE_TELEPHONY, true)
         shadowOf(context.getSystemService(TelephonyManager::class.java)).setIsNetworkRoaming(true)
+        shadowOf(context.getSystemService(TelephonyManager::class.java)).setNetworkOperator("310260")
     }
 
     @After
@@ -89,6 +90,16 @@ class DeviceVitalsWorkerTest {
     fun `skips the report when there's nothing to read`() = runTest {
         // No telephony, and Robolectric's default network has no addresses.
         shadowOf(context.packageManager).setSystemFeature(PackageManager.FEATURE_TELEPHONY, false)
+
+        assertEquals(ListenableWorker.Result.success(), runWorker())
+        assertEquals("only the setup enrollment and report reached the server", 2, mockWebServer.requestCount)
+    }
+
+    @Test
+    fun `does not send not-roaming while the radio is out of service`() = runTest {
+        val telephonyManager = shadowOf(context.getSystemService(TelephonyManager::class.java))
+        telephonyManager.setIsNetworkRoaming(false)
+        telephonyManager.setNetworkOperator("")
 
         assertEquals(ListenableWorker.Result.success(), runWorker())
         assertEquals("only the setup enrollment and report reached the server", 2, mockWebServer.requestCount)

@@ -75,7 +75,9 @@ down() {
 	# shellcheck disable=SC1090
 	. "$STATE_FILE"
 	if [ -n "${HOST_ID:-}" ]; then
-		fleet_api DELETE "/api/latest/fleet/hosts/$HOST_ID" >/dev/null && log "deleted host $HOST_ID"
+		fleet_api DELETE "/api/latest/fleet/hosts/$HOST_ID" >/dev/null ||
+			die "couldn't delete host $HOST_ID; run --down again, or delete $STATE_FILE if the host is already gone"
+		log "deleted host $HOST_ID"
 	fi
 	if [ "${STARTED_EMULATOR:-false}" = true ]; then
 		adb emu kill >/dev/null 2>&1 && log "stopped the emulator"
@@ -208,6 +210,8 @@ main() {
 
 	log "installing the debug app and tests"
 	(cd "$ANDROID_DIR" && ./gradlew -q installDebug installDebugAndroidTest)
+	# A node key left from an earlier run would report to that run's host.
+	adb shell pm clear "$APP_ID" >/dev/null
 
 	create_host
 	enroll_and_report false
