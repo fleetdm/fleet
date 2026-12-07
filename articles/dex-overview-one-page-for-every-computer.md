@@ -111,4 +111,4 @@ Each weekday, a new article opens one dashboard. We'll add links here as they go
 <meta name="authorGitHubUsername" value="allenhouchins">
 <meta name="publishedOn" value="2026-12-07">
 <meta name="category" value="articles">
-<meta name="description" value="Day 1 of 12 days of DEX: one page, built from Fleet data, that sums up hardware, software, patching, AI tools, connectivity, energy, and policies.">
+<meta name="description" value="Day 1 of 12 days of DEXmas: one page, built from Fleet data, that sums up hardware, software, patching, AI tools, connectivity, energy, and policies.">
