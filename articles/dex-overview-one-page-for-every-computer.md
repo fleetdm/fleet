@@ -23,9 +23,14 @@ Digital employee experience is a simple idea with an awkward name: the computer 
 
 At Fleet's Virtual Summit, Cisco CIO Fletcher Previn put it this way:
 
-> "The shortest path to engaging people is what's in their hand or what's on the desk. Those kinds of quality-of-life issues are what answer the question: what is it like to work here?"
->
-> Fletcher Previn, CIO, Cisco
+<div purpose="attribution-quote">
+
+*The shortest path to engaging people is what's in their hand or what's on the desk. Those kinds of quality-of-life issues are what answer the question: what is it like to work here?*
+
+**Fletcher Previn**
+
+CIO, Cisco
+</div>
 
 That question deserves a better answer than a pause and a stack of exports.
 
@@ -103,8 +108,6 @@ Each weekday, a new article opens one dashboard. We'll add links here as they go
 - **Build your own:** [Build DEX dashboards with Fleet and Claude](/guides/build-dex-dashboards-with-fleet-and-claude) walks through the reports, the API-only user, and the routine. [Build DEX dashboards with GitHub Actions](/guides/build-dex-dashboards-with-github-actions) runs the same scripts in a workflow instead.
 - **Get a demo:** [Talk to us](/contact) about what Fleet can show you about your own computers.
 
----
-*Follow along with the 12 days of DEXmas series, or [get a demo](/contact) to get these answers for your own fleet.*
 
 <meta name="articleTitle" value="One page that shows how every computer is doing">
 <meta name="authorFullName" value="Allen Houchins">
