@@ -1,5 +1,6 @@
 import getPlatformHostCounts, {
   getDashboardGridLayout,
+  shouldShowSoftwareCard,
   snapToGridRows,
 } from "./helpers";
 
@@ -34,6 +35,27 @@ describe("snapToGridRows", () => {
     expect(snapToGridRows(384)).toBe(384);
     expect(snapToGridRows(385)).toBe(464);
     expect(snapToGridRows(503)).toBe(544);
+  });
+});
+
+describe("shouldShowSoftwareCard", () => {
+  const settled = {
+    isFetching: false,
+    hasResults: false,
+    showCard: false,
+  };
+
+  it("keeps the card on the render after its results arrive, before showCard catches up", () => {
+    expect(shouldShowSoftwareCard({ ...settled, hasResults: true })).toBe(true);
+  });
+
+  it("keeps the card while the request is in flight", () => {
+    expect(shouldShowSoftwareCard({ ...settled, isFetching: true })).toBe(true);
+  });
+
+  it("follows showCard once everything has settled", () => {
+    expect(shouldShowSoftwareCard({ ...settled, showCard: true })).toBe(true);
+    expect(shouldShowSoftwareCard(settled)).toBe(false);
   });
 });
 
