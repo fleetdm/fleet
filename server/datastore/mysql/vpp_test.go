@@ -89,6 +89,7 @@ func TestVPP(t *testing.T) {
 		{"MicrosoftStoreAppTitle", testMicrosoftStoreAppTitle},
 		{"MicrosoftStoreAppConflicts", testMicrosoftStoreAppConflicts},
 		{"AppStoreAppScriptsOnlyOnWindows", testAppStoreAppScriptsOnlyOnWindows},
+		{"SetTeamVPPAppsMicrosoftStore", testSetTeamVPPAppsMicrosoftStore},
 	}
 
 	for _, c := range cases {
@@ -6525,4 +6526,143 @@ func testAppStoreAppScriptsOnlyOnWindows(t *testing.T, ds *Datastore) {
 		require.Nil(t, versions[0].PreInstallQuery, platform)
 		require.Nil(t, versions[0].PostInstallScript, platform)
 	}
+}
+
+func testSetTeamVPPAppsMicrosoftStore(t *testing.T, ds *Datastore) {
+	ctx := t.Context()
+	team, err := ds.NewTeam(ctx, &fleet.Team{Name: "store gitops"})
+	require.NoError(t, err)
+
+	// The batch inserts the app's metadata, then sets its versions with the default scripts filled in
+	const pfn = "OpenAI.ChatGPT-Desktop_2p2nqsd0c76g0"
+	app := &fleet.VPPApp{Name: "ChatGPT", BundleIdentifier: pfn, AdamID: storeTestAdamID, Platform: fleet.WindowsPlatform}
+	require.NoError(t, ds.BatchInsertVPPApps(ctx, []*fleet.VPPApp{app}))
+	titleIDs := map[string]uint{app.VPPAppID.String(): app.TitleID}
+
+	// Label validation returns an empty scope for no labels, which is what the batch passes
+	stable := fleet.VPPAppTeam{
+		VPPAppID: app.VPPAppID, VersionName: "Stable", InstallDuringSetup: new(false), ValidatedLabels: &fleet.LabelIdentsWithScope{},
+		InstallScript: new("install default"), UninstallScript: new("uninstall default"),
+	}
+	beta := fleet.VPPAppTeam{
+		VPPAppID: app.VPPAppID, VersionName: "Beta", InstallDuringSetup: new(false), SelfService: true, ValidatedLabels: &fleet.LabelIdentsWithScope{},
+		InstallScript: new("install beta"), UninstallScript: new("uninstall beta"), PostInstallScript: new("Write-Host done"),
+	}
+	set := func(versions ...fleet.VPPAppTeam) {
+		t.Helper()
+		_, err := ds.SetTeamVPPApps(ctx, &team.ID, versions, titleIDs)
+		require.NoError(t, err)
+	}
+	readVersions := func() map[string]*fleet.VPPAppStoreApp {
+		t.Helper()
+		versions, err := ds.GetAppStoreAppVersionsByTeamAndTitleID(ctx, team.ID, app.TitleID)
+		require.NoError(t, err)
+		byName := make(map[string]*fleet.VPPAppStoreApp, len(versions))
+		for _, v := range versions {
+			byName[v.VersionName] = v
+		}
+		return byName
+	}
+	version := func(v map[string]*fleet.VPPAppStoreApp, name string) *fleet.VPPAppStoreApp {
+		t.Helper()
+		got := v[name]
+		require.NotNil(t, got, name)
+		return got
+	}
+	// An empty pre-install query reads the same as none, and any write of a version without one stores NULL, so a
+	// version that still holds '' wasn't written.
+	markUnwritten := func() {
+		t.Helper()
+		ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+			_, err := q.ExecContext(ctx, `UPDATE vpp_apps_teams SET pre_install_query = '' WHERE global_or_team_id = ? AND pre_install_query IS NULL`, team.ID)
+			return err
+		})
+	}
+	written := func(versionID uint) bool {
+		t.Helper()
+		var query *string
+		ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+			return sqlx.GetContext(ctx, q, &query, `SELECT pre_install_query FROM vpp_apps_teams WHERE id = ?`, versionID)
+		})
+		return query == nil
+	}
+	requireScripts := func(want fleet.VPPAppTeam, got *fleet.VPPAppStoreApp) {
+		t.Helper()
+		require.Equal(t, want.InstallScript, got.InstallScript)
+		require.Equal(t, want.UninstallScript, got.UninstallScript)
+		// The reader returns an unset post-install script or pre-install query as ""
+		require.Equal(t, ptr.ValOrZero(want.PostInstallScript), ptr.ValOrZero(got.PostInstallScript))
+		require.Equal(t, ptr.ValOrZero(want.PreInstallQuery), ptr.ValOrZero(got.PreInstallQuery))
+	}
+
+	set(stable, beta)
+	v := readVersions()
+	require.Len(t, v, 2)
+	stableID, betaID := version(v, "Stable").VPPAppsTeamsID, version(v, "Beta").VPPAppsTeamsID
+	requireScripts(stable, version(v, "Stable"))
+	requireScripts(beta, version(v, "Beta"))
+	require.Nil(t, version(v, "Beta").VPPTokenID)
+
+	// Both versions are on one programs title keyed on the package family name
+	var title struct {
+		Source           string  `db:"source"`
+		ApplicationID    *string `db:"application_id"`
+		BundleIdentifier *string `db:"bundle_identifier"`
+	}
+	ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+		return sqlx.GetContext(ctx, q, &title, `SELECT source, application_id, bundle_identifier FROM software_titles WHERE id = ?`, app.TitleID)
+	})
+	require.Equal(t, "programs", title.Source)
+	require.Equal(t, new(pfn), title.ApplicationID)
+	require.Nil(t, title.BundleIdentifier)
+
+	// An identical re-apply writes nothing
+	markUnwritten()
+	set(stable, beta)
+	require.False(t, written(stableID))
+	require.False(t, written(betaID))
+	v = readVersions()
+	require.Equal(t, stableID, version(v, "Stable").VPPAppsTeamsID)
+	require.Equal(t, betaID, version(v, "Beta").VPPAppsTeamsID)
+
+	// Changing one script or the query of Beta writes Beta only
+	for _, tc := range []struct {
+		name   string
+		change func(*fleet.VPPAppTeam)
+	}{
+		{"install_script", func(a *fleet.VPPAppTeam) { a.InstallScript = new("install beta v2") }},
+		{"uninstall_script", func(a *fleet.VPPAppTeam) { a.UninstallScript = new("uninstall beta v2") }},
+		{"post_install_script removed", func(a *fleet.VPPAppTeam) { a.PostInstallScript = nil }},
+		{"pre_install_query", func(a *fleet.VPPAppTeam) { a.PreInstallQuery = new("SELECT 1;") }},
+	} {
+		t.Log(tc.name)
+		markUnwritten()
+		tc.change(&beta)
+		set(stable, beta)
+		v = readVersions()
+		requireScripts(beta, version(v, "Beta"))
+		requireScripts(stable, version(v, "Stable"))
+		require.False(t, written(stableID))
+		require.Equal(t, betaID, version(v, "Beta").VPPAppsTeamsID)
+	}
+
+	// Removing Beta cancels its pending install and leaves Stable's queued
+	hostStable := newStoreTestHost(t, ds, "stable", &team.ID)
+	hostBeta := newStoreTestHost(t, ds, "beta", &team.ID)
+	stableExec := storeInstall(t, ds, hostStable.ID, stableID, fleet.HostSoftwareInstallOptions{})
+	betaExec := storeInstall(t, ds, hostBeta.ID, betaID, fleet.HostSoftwareInstallOptions{})
+	set(stable)
+	v = readVersions()
+	require.Len(t, v, 1)
+	require.Equal(t, stableID, version(v, "Stable").VPPAppsTeamsID)
+
+	row := storeTestReadHSI(t, ds, betaExec)
+	require.True(t, row.Canceled)
+	require.Equal(t, "canceled_install", *row.Status)
+	queued, _ := storeTestQueueState(t, ds, betaExec)
+	require.False(t, queued)
+
+	require.Equal(t, "pending_install", *storeTestReadHSI(t, ds, stableExec).Status)
+	queued, _ = storeTestQueueState(t, ds, stableExec)
+	require.True(t, queued)
 }

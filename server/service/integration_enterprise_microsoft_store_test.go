@@ -526,13 +526,3 @@ func (s *integrationEnterpriseTestSuite) TestMicrosoftStoreAppsActivities() {
 		"fleet_id", fmt.Sprint(env.fleetA.ID))
 	assertActivity(fleet.ActivityDeletedAppStoreApp{}.ActivityName())
 }
-
-func (s *integrationEnterpriseTestSuite) TestMicrosoftStoreAppsGitOpsBatchRejectsWindows() {
-	t := s.T()
-	env := s.msStoreSetup(t)
-
-	// A25: GitOps batch rejects a windows entry.
-	res := s.Do("POST", "/api/latest/fleet/software/app_store_apps/batch",
-		map[string]any{"fleet_name": env.fleetA.Name, "app_store_apps": []map[string]any{{"app_store_id": msChatGPTID, "platform": "windows"}}}, http.StatusUnprocessableEntity)
-	res.Body.Close()
-}

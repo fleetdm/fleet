@@ -18,6 +18,7 @@ import (
 	"github.com/fleetdm/fleet/v4/pkg/optjson"
 	"github.com/fleetdm/fleet/v4/server/dev_mode"
 	"github.com/fleetdm/fleet/v4/server/fleet"
+	"github.com/fleetdm/fleet/v4/server/mdm/msstore"
 	"github.com/fleetdm/fleet/v4/server/ptr"
 	"github.com/fleetdm/fleet/v4/server/service"
 	"github.com/ghodss/yaml"
@@ -415,6 +416,16 @@ func (MockClient) ListSoftwareTitles(query string) ([]fleet.SoftwareTitleListRes
 				ID:           12,
 				Name:         "My Multi-Version App",
 				AppStoreApps: []fleet.AppStoreAppListItem{{AppStoreID: "4444333322", Platform: fleet.IOSPlatform}},
+			},
+			{
+				ID:           14,
+				Name:         "My Windows Store App",
+				AppStoreApps: []fleet.AppStoreAppListItem{{AppStoreID: "9NBLGGH4NNS1", Platform: fleet.WindowsPlatform}},
+			},
+			{
+				ID:           15,
+				Name:         "My Windows Store Versions",
+				AppStoreApps: []fleet.AppStoreAppListItem{{AppStoreID: "9WZDNCRFJ3TJ", Platform: fleet.WindowsPlatform}},
 			},
 		}, nil
 	case "available_for_install=1&fleet_id=0&order_key=name":
@@ -958,6 +969,50 @@ func (MockClient) GetSoftwareTitleByID(ID uint, teamID *uint) (*fleet.SoftwareTi
 					PatchDeadline:                true,
 					ContinuousAutomationsEnabled: true,
 				},
+			}},
+		}, nil
+	case 14:
+		if *teamID != 1 {
+			return nil, errors.New("team ID mismatch")
+		}
+		return &fleet.SoftwareTitle{
+			ID: 14,
+			AppStoreApps: []*fleet.VPPAppStoreApp{{
+				AdamID:            "9NBLGGH4NNS1",
+				Platform:          fleet.WindowsPlatform,
+				VersionName:       fleet.DefaultAppStoreAppVersionName,
+				InstallScript:     new("winget install --id $MICROSOFT_STORE_ID"),
+				UninstallScript:   new(msstore.DefaultUninstallScript),
+				PreInstallQuery:   new("SELECT 1 FROM os_version WHERE platform = 'windows';"),
+				PostInstallScript: new("Get-AppxPackage $PACKAGE_ID"),
+			}},
+		}, nil
+	case 15:
+		if *teamID != 1 {
+			return nil, errors.New("team ID mismatch")
+		}
+		return &fleet.SoftwareTitle{
+			ID: 15,
+			AppStoreApps: []*fleet.VPPAppStoreApp{{
+				AdamID:            "9WZDNCRFJ3TJ",
+				Platform:          fleet.WindowsPlatform,
+				VPPAppsTeamsID:    40,
+				VersionName:       "Pilot",
+				SelfService:       true,
+				InstallScript:     new("pilot install $MICROSOFT_STORE_ID"),
+				UninstallScript:   new("pilot uninstall $PACKAGE_ID"),
+				PreInstallQuery:   new("SELECT 1 FROM pilot;"),
+				PostInstallScript: new("pilot postinstall"),
+			}, {
+				// Default scripts and empty fields, as the API returns them, write no files.
+				AdamID:            "9WZDNCRFJ3TJ",
+				Platform:          fleet.WindowsPlatform,
+				VPPAppsTeamsID:    41,
+				VersionName:       "Broad",
+				InstallScript:     new(msstore.DefaultInstallScript),
+				UninstallScript:   new(msstore.DefaultUninstallScript),
+				PreInstallQuery:   new(""),
+				PostInstallScript: new(""),
 			}},
 		}, nil
 	default:
@@ -2628,6 +2683,25 @@ func TestGenerateSoftware(t *testing.T) {
 	} else {
 		t.Fatalf("Expected Test version configuration file not found")
 	}
+
+	// Microsoft Store scripts are written as stored, with their variables in place.
+	for name, contents := range map[string]any{
+		"lib/some-team/scripts/my-windows-store-app-windows-9nblggh4nns1-install.ps1":                    "winget install --id $MICROSOFT_STORE_ID",
+		"lib/some-team/scripts/my-windows-store-app-windows-9nblggh4nns1-postinstall.ps1":                "Get-AppxPackage $PACKAGE_ID",
+		"lib/some-team/queries/my-windows-store-app-windows-9nblggh4nns1-preinstallquery.yml":            []map[string]any{{"query": "SELECT 1 FROM os_version WHERE platform = 'windows';"}},
+		"lib/some-team/scripts/my-windows-store-versions-windows-9wzdncrfj3tj-pilot-install.ps1":         "pilot install $MICROSOFT_STORE_ID",
+		"lib/some-team/scripts/my-windows-store-versions-windows-9wzdncrfj3tj-pilot-uninstall.ps1":       "pilot uninstall $PACKAGE_ID",
+		"lib/some-team/scripts/my-windows-store-versions-windows-9wzdncrfj3tj-pilot-postinstall.ps1":     "pilot postinstall",
+		"lib/some-team/queries/my-windows-store-versions-windows-9wzdncrfj3tj-pilot-preinstallquery.yml": []map[string]any{{"query": "SELECT 1 FROM pilot;"}},
+	} {
+		require.Contains(t, cmd.FilesToWrite, name)
+		require.Equal(t, contents, cmd.FilesToWrite[name], name)
+	}
+	// Default scripts and empty fields write no files.
+	for name := range cmd.FilesToWrite {
+		require.NotContains(t, name, "my-windows-store-versions-windows-9wzdncrfj3tj-broad")
+	}
+	require.NotContains(t, cmd.FilesToWrite, "lib/some-team/scripts/my-windows-store-app-windows-9nblggh4nns1-uninstall.ps1")
 }
 
 // TestGenerateSoftwareScriptPackages tests that script packages (.sh and .ps1)
@@ -4523,4 +4597,135 @@ func TestGenerateGitopsKeyResolvesComments(t *testing.T) {
 	require.NoError(t, err, buf.String())
 	require.Contains(t, buf.String(), "password: # TODO: Add your EST password here")
 	require.NotContains(t, buf.String(), "GITOPS_COMMENT")
+}
+
+type MockClientStoreVersionCollision struct {
+	MockClient
+}
+
+func (c *MockClientStoreVersionCollision) ListSoftwareTitles(string) ([]fleet.SoftwareTitleListResult, error) {
+	return []fleet.SoftwareTitleListResult{
+		{ID: 50, Name: "Example", AppStoreApps: []fleet.AppStoreAppListItem{{AppStoreID: "9NBLGGH4NNS1", Platform: fleet.WindowsPlatform}}},
+	}, nil
+}
+
+func (c *MockClientStoreVersionCollision) GetSetupExperienceSoftware(string, uint) ([]fleet.SoftwareTitleListResult, error) {
+	return nil, nil
+}
+
+func (c *MockClientStoreVersionCollision) GetSoftwareTitleByID(id uint, _ *uint) (*fleet.SoftwareTitle, error) {
+	version := func(vppAppsTeamsID uint, name string) *fleet.VPPAppStoreApp {
+		return &fleet.VPPAppStoreApp{
+			AdamID:         "9NBLGGH4NNS1",
+			Platform:       fleet.WindowsPlatform,
+			VPPAppsTeamsID: vppAppsTeamsID,
+			VersionName:    name,
+			InstallScript:  new("install " + name),
+		}
+	}
+	return &fleet.SoftwareTitle{ID: id, AppStoreApps: []*fleet.VPPAppStoreApp{
+		version(1, "stablea-3"),
+		version(2, "Stable/"),
+		version(3, "stablea"),
+	}}, nil
+}
+
+func TestGenerateSoftwareStoreVersionFilenameCollision(t *testing.T) {
+	fleetClient := &MockClientStoreVersionCollision{}
+	appConfig, err := fleetClient.GetAppConfig()
+	require.NoError(t, err)
+	cmd := &GenerateGitopsCommand{
+		Client:       fleetClient,
+		CLI:          cli.NewContext(cli.NewApp(), nil, nil),
+		Messages:     Messages{},
+		FilesToWrite: make(map[string]any),
+		AppConfig:    appConfig,
+		SoftwareList: make(map[uint]Software),
+		ScriptList:   make(map[uint]string),
+	}
+
+	res, err := cmd.generateSoftware("team.yml", 1, "some-team", false)
+	require.NoError(t, err)
+	apps := res["app_store_apps"].([]map[string]any)
+	require.Len(t, apps, 1)
+	versions := versionsOf(apps[0])
+	require.Len(t, versions, 3)
+
+	paths := make(map[string]struct{}, len(versions))
+	for _, v := range versions {
+		path := v["install_script"].(map[string]any)["path"].(string)
+		paths[path] = struct{}{}
+		fileName := strings.TrimPrefix(path, "../")
+		assert.Equal(t, "install "+v["name"].(string), cmd.FilesToWrite[fileName], v["name"])
+	}
+	assert.Len(t, paths, 3, "each version writes its own script file")
+}
+
+type MockClientStoreNameCollision struct {
+	MockClient
+}
+
+func (c *MockClientStoreNameCollision) ListSoftwareTitles(string) ([]fleet.SoftwareTitleListResult, error) {
+	return []fleet.SoftwareTitleListResult{
+		{ID: 60, Name: "Zoom", HashSHA256: new("zoom-hash"), Packages: []fleet.SoftwarePackageListItem{{Name: "zoom.msi", Platform: "windows"}}},
+		{ID: 61, Name: "Zoom", AppStoreApps: []fleet.AppStoreAppListItem{{AppStoreID: "XP99J3KP4XZ4VV", Platform: fleet.WindowsPlatform}}},
+		{ID: 62, Name: "Zoom", AppStoreApps: []fleet.AppStoreAppListItem{{AppStoreID: "9WZDNCRFJ3TJ", Platform: fleet.WindowsPlatform}}},
+	}, nil
+}
+
+func (c *MockClientStoreNameCollision) GetSetupExperienceSoftware(string, uint) ([]fleet.SoftwareTitleListResult, error) {
+	return nil, nil
+}
+
+func (c *MockClientStoreNameCollision) GetSoftwareTitleByID(id uint, _ *uint) (*fleet.SoftwareTitle, error) {
+	store := func(adamID string) *fleet.SoftwareTitle {
+		return &fleet.SoftwareTitle{ID: id, AppStoreApps: []*fleet.VPPAppStoreApp{{
+			AdamID:        adamID,
+			Platform:      fleet.WindowsPlatform,
+			VersionName:   fleet.DefaultAppStoreAppVersionName,
+			InstallScript: new("store install " + adamID),
+		}}}
+	}
+	switch id {
+	case 60:
+		return &fleet.SoftwareTitle{ID: id, Packages: []fleet.SoftwareInstaller{{
+			Name:          "zoom.msi",
+			Platform:      "windows",
+			InstallScript: "package install",
+		}}}, nil
+	case 61:
+		return store("XP99J3KP4XZ4VV"), nil
+	case 62:
+		return store("9WZDNCRFJ3TJ"), nil
+	}
+	return nil, errors.New("unknown title")
+}
+
+func TestGenerateSoftwareStoreTitleNameCollision(t *testing.T) {
+	fleetClient := &MockClientStoreNameCollision{}
+	appConfig, err := fleetClient.GetAppConfig()
+	require.NoError(t, err)
+	cmd := &GenerateGitopsCommand{
+		Client:       fleetClient,
+		CLI:          cli.NewContext(cli.NewApp(), nil, nil),
+		Messages:     Messages{},
+		FilesToWrite: make(map[string]any),
+		AppConfig:    appConfig,
+		SoftwareList: make(map[uint]Software),
+		ScriptList:   make(map[uint]string),
+	}
+
+	res, err := cmd.generateSoftware("team.yml", 1, "some-team", false)
+	require.NoError(t, err)
+
+	assert.Equal(t, map[string]any{
+		"lib/some-team/scripts/zoom-windows-install.ps1":                "package install",
+		"lib/some-team/scripts/zoom-windows-xp99j3kp4xz4vv-install.ps1": "store install XP99J3KP4XZ4VV",
+		"lib/some-team/scripts/zoom-windows-9wzdncrfj3tj-install.ps1":   "store install 9WZDNCRFJ3TJ",
+	}, cmd.FilesToWrite)
+
+	apps := res["app_store_apps"].([]map[string]any)
+	require.Len(t, apps, 2)
+	assert.Equal(t, "../lib/some-team/scripts/zoom-windows-xp99j3kp4xz4vv-install.ps1", apps[0]["install_script"].(map[string]any)["path"])
+	assert.Equal(t, "../lib/some-team/scripts/zoom-windows-9wzdncrfj3tj-install.ps1", apps[1]["install_script"].(map[string]any)["path"])
 }

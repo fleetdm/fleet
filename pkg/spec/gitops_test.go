@@ -3,6 +3,7 @@ package spec
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -15,6 +16,7 @@ import (
 	"github.com/fleetdm/fleet/v4/server/fleet"
 	"github.com/fleetdm/fleet/v4/server/ptr"
 	"github.com/ghodss/yaml"
+	"github.com/hashicorp/go-multierror"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -7101,7 +7103,7 @@ software:
       versions:
         - name: Production
 `,
-			expectedError: `Couldn't add software ("12345"). self_service, labels, categories, configuration, and auto-update settings can be specified only in each version when the app has versions.`,
+			expectedError: `Couldn't add software ("12345"). self_service, labels, categories, configuration, auto-update settings, scripts, and queries can be specified only in each version when the app has versions.`,
 		},
 		{
 			name:          "eleven_versions_fail",
@@ -7323,4 +7325,285 @@ func TestGitOpsPatchDeadlineSettings(t *testing.T) {
 		_, err := GitOpsFromFile(path, base, premiumAppConfig(), nopLogf)
 		require.ErrorContains(t, err, "'software' cannot be set on global file")
 	})
+}
+
+func TestMicrosoftStoreAppScripts(t *testing.T) {
+	appConfig := &fleet.EnrichedAppConfig{}
+	appConfig.License = &fleet.LicenseInfo{Tier: fleet.TierPremium}
+
+	setup := func(t *testing.T, software string, extraFiles map[string]string) (string, string) {
+		dir := t.TempDir()
+		files := map[string]string{
+			"scripts/install.ps1":   "Write-Host $FLEET_SECRET_STORE_TOKEN",
+			"scripts/uninstall.ps1": "Write-Host uninstall",
+			"scripts/post.ps1":      "Write-Host post",
+			"queries/pre.yml":       "- name: pre\n  query: SELECT 1;\n",
+		}
+		maps.Copy(files, extraFiles)
+		for name, content := range files {
+			require.NoError(t, os.MkdirAll(filepath.Join(dir, filepath.Dir(name)), 0o755))
+			require.NoError(t, os.WriteFile(filepath.Join(dir, name), []byte(content), 0o644))
+		}
+		config := getTeamConfig([]string{"software"}) + "software:\n  app_store_apps:\n" + software
+		path := filepath.Join(dir, "fleet.yml")
+		require.NoError(t, os.WriteFile(path, []byte(config), 0o644))
+		return path, dir
+	}
+	const allScripts = `      install_script:
+        path: ./scripts/install.ps1
+      uninstall_script:
+        path: ./scripts/uninstall.ps1
+      pre_install_query:
+        path: ./queries/pre.yml
+      post_install_script:
+        path: ./scripts/post.ps1
+`
+
+	t.Run("single_version_scripts_resolve_and_gather_secrets", func(t *testing.T) {
+		t.Setenv("FLEET_SECRET_STORE_TOKEN", "token")
+		path, dir := setup(t, `    - app_store_id: "9nblggh4nns1"
+      platform: windows
+`+allScripts, nil)
+		result, err := GitOpsFromFile(path, dir, appConfig, nopLogf)
+		require.NoError(t, err)
+		require.Len(t, result.Software.AppStoreApps, 1)
+		app := result.Software.AppStoreApps[0]
+		assert.Equal(t, "9NBLGGH4NNS1", app.AppStoreID)
+		versions := app.ListVersions()
+		require.Len(t, versions, 1)
+		assert.Equal(t, filepath.Join(dir, "scripts/install.ps1"), versions[0].InstallScript.Path)
+		assert.Equal(t, filepath.Join(dir, "scripts/uninstall.ps1"), versions[0].UninstallScript.Path)
+		assert.Equal(t, filepath.Join(dir, "queries/pre.yml"), versions[0].PreInstallQuery.Path)
+		assert.Equal(t, filepath.Join(dir, "scripts/post.ps1"), versions[0].PostInstallScript.Path)
+		assert.Equal(t, "token", result.FleetSecrets["FLEET_SECRET_STORE_TOKEN"])
+	})
+
+	t.Run("versions_carry_their_own_scripts", func(t *testing.T) {
+		t.Setenv("FLEET_SECRET_STORE_TOKEN", "token")
+		path, dir := setup(t, `    - app_store_id: "9NBLGGH4NNS1"
+      platform: windows
+      versions:
+        - name: Production
+          install_script:
+            path: ./scripts/install.ps1
+        - name: Test
+          post_install_script:
+            path: ./scripts/post.ps1
+`, nil)
+		result, err := GitOpsFromFile(path, dir, appConfig, nopLogf)
+		require.NoError(t, err)
+		versions := result.Software.AppStoreApps[0].ListVersions()
+		require.Len(t, versions, 2)
+		assert.Equal(t, filepath.Join(dir, "scripts/install.ps1"), versions[0].InstallScript.Path)
+		assert.Empty(t, versions[0].PostInstallScript.Path)
+		assert.Empty(t, versions[1].InstallScript.Path)
+		assert.Equal(t, filepath.Join(dir, "scripts/post.ps1"), versions[1].PostInstallScript.Path)
+		assert.Equal(t, "token", result.FleetSecrets["FLEET_SECRET_STORE_TOKEN"])
+	})
+
+	t.Run("path_referenced_entry_resolves_against_its_file", func(t *testing.T) {
+		t.Setenv("FLEET_SECRET_STORE_TOKEN", "token")
+		path, dir := setup(t, "    - path: ./lib/apps.yml\n", map[string]string{
+			"lib/apps.yml": `- app_store_id: "9nblggh4nns1"
+  platform: windows
+  versions:
+    - name: Production
+      install_script:
+        path: ../scripts/install.ps1
+      pre_install_query:
+        path: ../queries/pre.yml
+`,
+		})
+		result, err := GitOpsFromFile(path, dir, appConfig, nopLogf)
+		require.NoError(t, err)
+		app := result.Software.AppStoreApps[0]
+		assert.Equal(t, "9NBLGGH4NNS1", app.AppStoreID)
+		assert.Equal(t, filepath.Join(dir, "scripts/install.ps1"), app.Versions[0].InstallScript.Path)
+		assert.Equal(t, filepath.Join(dir, "queries/pre.yml"), app.Versions[0].PreInstallQuery.Path)
+		assert.Equal(t, "token", result.FleetSecrets["FLEET_SECRET_STORE_TOKEN"])
+	})
+
+	t.Run("unset_secret_in_store_script_fails", func(t *testing.T) {
+		path, dir := setup(t, `    - app_store_id: "9NBLGGH4NNS1"
+      platform: windows
+      install_script:
+        path: ./scripts/install.ps1
+`, map[string]string{"scripts/install.ps1": "Write-Host $FLEET_SECRET_NOT_SET_FOR_STORE_TEST"})
+		_, err := GitOpsFromFile(path, dir, appConfig, nopLogf)
+		require.ErrorContains(t, err, fmt.Sprintf(`Couldn't apply (app_store_id "9NBLGGH4NNS1"). failed to lookup environment secrets for %s`, filepath.Join(dir, "scripts/install.ps1")))
+		require.ErrorContains(t, err, `environment variable "FLEET_SECRET_NOT_SET_FOR_STORE_TEST" not set`)
+	})
+
+	t.Run("unknown_platform_skips_script_rule", func(t *testing.T) {
+		path, dir := setup(t, `    - app_store_id: "1091189122"
+      platform: macos
+`+allScripts, nil)
+		_, err := GitOpsFromFile(path, dir, appConfig, nopLogf)
+		require.NoError(t, err)
+	})
+
+	t.Run("apple_app_without_platform_is_unchanged", func(t *testing.T) {
+		path, dir := setup(t, `    - app_store_id: "1091189122"
+      self_service: true
+`, nil)
+		result, err := GitOpsFromFile(path, dir, appConfig, nopLogf)
+		require.NoError(t, err)
+		app := result.Software.AppStoreApps[0]
+		assert.Equal(t, "1091189122", app.AppStoreID)
+		assert.Empty(t, app.Platform)
+		assert.True(t, app.SelfService)
+	})
+
+	t.Run("policy_app_store_id_matches_store_app_case_insensitively", func(t *testing.T) {
+		dir := t.TempDir()
+		config := getTeamConfig([]string{"software", "policies"}) + `software:
+  app_store_apps:
+    - app_store_id: "9nblggh4nns1"
+      platform: windows
+policies:
+  - name: Install the app
+    query: SELECT 1;
+    install_software:
+      app_store_id: "9nblGGH4nns1"
+`
+		path := filepath.Join(dir, "fleet.yml")
+		require.NoError(t, os.WriteFile(path, []byte(config), 0o644))
+		result, err := GitOpsFromFile(path, dir, appConfig, nopLogf)
+		require.NoError(t, err)
+		require.Len(t, result.Policies, 1)
+		assert.Equal(t, "9NBLGGH4NNS1", result.Policies[0].InstallSoftware.Other.AppStoreID)
+	})
+
+	invalidCases := []struct {
+		name     string
+		software string
+		files    map[string]string
+		// expected is a list of exact error lines; {dir} is replaced with the test directory.
+		expected []string
+	}{
+		{
+			name: "store_id_without_platform",
+			software: `    - app_store_id: "9NBLGGH4NNS1"
+`,
+			expected: []string{`Couldn't apply (app_store_id "9NBLGGH4NNS1"). platform is required for Microsoft Store apps.`},
+		},
+		{
+			name: "install_script_on_ios",
+			software: `    - app_store_id: "1091189122"
+      platform: ios
+      install_script:
+        path: ./scripts/install.ps1
+`,
+			expected: []string{`Couldn't apply (app_store_id "1091189122"). install_script isn't supported for iOS apps, because scripts aren't supported on mobile.`},
+		},
+		{
+			name: "pre_install_query_on_ipados",
+			software: `    - app_store_id: "1091189122"
+      platform: ipados
+      pre_install_query:
+        path: ./queries/pre.yml
+`,
+			expected: []string{`Couldn't apply (app_store_id "1091189122"). pre_install_query isn't supported for iPadOS apps, because queries aren't supported on mobile.`},
+		},
+		{
+			name: "script_on_apple_app_without_platform_names_macos",
+			software: `    - app_store_id: "1091189122"
+      uninstall_script:
+        path: ./scripts/uninstall.ps1
+`,
+			expected: []string{`Couldn't apply (app_store_id "1091189122"). uninstall_script isn't supported for macOS App Store apps. To customize how a macOS app installs and uninstalls, add it as a custom package (packages) or Fleet-maintained app (fleet_maintained_apps) instead.`},
+		},
+		{
+			name: "script_on_each_android_version",
+			software: `    - app_store_id: "com.example.app"
+      platform: android
+      versions:
+        - name: Production
+          post_install_script:
+            path: ./scripts/post.ps1
+        - name: Test
+          post_install_script:
+            path: ./scripts/post.ps1
+`,
+			expected: []string{
+				`Couldn't apply (app_store_id "com.example.app"). post_install_script isn't supported for Android apps, because scripts aren't supported on mobile.`,
+				`Couldn't apply (app_store_id "com.example.app"). post_install_script isn't supported for Android apps, because scripts aren't supported on mobile.`,
+			},
+		},
+		{
+			name: "configuration_on_windows",
+			software: `    - app_store_id: "9NBLGGH4NNS1"
+      platform: windows
+      versions:
+        - name: Production
+          configuration:
+            path: ./config.json
+`,
+			expected: []string{`Couldn't apply (app_store_id "9NBLGGH4NNS1"). Microsoft Store apps don't support configurations.`},
+		},
+		{
+			name: "location_on_windows",
+			software: `    - app_store_id: "9NBLGGH4NNS1"
+      platform: windows
+      location: ca
+`,
+			expected: []string{`Couldn't apply (app_store_id "9NBLGGH4NNS1"). location isn't supported for Microsoft Store apps.`},
+		},
+		{
+			name: "app_level_script_next_to_versions",
+			software: `    - app_store_id: "9NBLGGH4NNS1"
+      platform: windows
+      install_script:
+        path: ./scripts/install.ps1
+      versions:
+        - name: Production
+`,
+			expected: []string{`Couldn't add software ("9NBLGGH4NNS1"). self_service, labels, categories, configuration, auto-update settings, scripts, and queries can be specified only in each version when the app has versions.`},
+		},
+		{
+			name: "missing_script_and_query_files",
+			software: `    - app_store_id: "9NBLGGH4NNS1"
+      platform: windows
+      uninstall_script:
+        path: ./scripts/missing.ps1
+      pre_install_query:
+        path: ./queries/missing.yml
+`,
+			expected: []string{
+				`Couldn't apply (app_store_id "9NBLGGH4NNS1"). Unable to read uninstall_script file {dir}/scripts/missing.ps1.`,
+				`Couldn't apply (app_store_id "9NBLGGH4NNS1"). Unable to read pre_install_query file {dir}/queries/missing.yml.`,
+			},
+		},
+		{
+			name: "missing_file_in_path_referenced_entry",
+			software: `    - path: ./lib/apps.yml
+`,
+			files: map[string]string{"lib/apps.yml": `- app_store_id: "9NBLGGH4NNS1"
+  platform: windows
+  versions:
+    - name: Production
+      post_install_script:
+        path: ./missing.ps1
+`},
+			expected: []string{`Couldn't apply (app_store_id "9NBLGGH4NNS1"). Unable to read post_install_script file {dir}/lib/missing.ps1.`},
+		},
+	}
+	for _, c := range invalidCases {
+		t.Run(c.name, func(t *testing.T) {
+			path, dir := setup(t, c.software, c.files)
+			_, err := GitOpsFromFile(path, dir, appConfig, nopLogf)
+			require.Error(t, err)
+			var merr *multierror.Error
+			require.ErrorAs(t, err, &merr)
+			var got []string
+			for _, e := range merr.Errors {
+				got = append(got, e.Error())
+			}
+			var want []string
+			for _, e := range c.expected {
+				want = append(want, strings.ReplaceAll(e, "{dir}", dir))
+			}
+			assert.Equal(t, want, got)
+		})
+	}
 }

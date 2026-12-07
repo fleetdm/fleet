@@ -587,13 +587,17 @@ func (ds *Datastore) SetTeamVPPApps(ctx context.Context, teamID *uint, incomingA
 SELECT
 	vat.adam_id, vat.platform, vat.self_service, vat.install_during_setup, vat.id, vat.created_at added_at, vat.name version_name,
 	vat.update_schedule_enabled auto_update_enabled, vat.start_time auto_update_window_start, vat.end_time auto_update_window_end,
-	stdn.display_name
+	stdn.display_name,
+	isc.contents install_script, usc.contents uninstall_script, psc.contents post_install_script, vat.pre_install_query
 FROM
 	vpp_apps_teams vat
 LEFT JOIN vpp_apps va
 	ON va.adam_id = vat.adam_id AND va.platform = vat.platform
 LEFT JOIN software_title_display_names stdn
 	ON stdn.software_title_id = va.title_id AND stdn.team_id = vat.global_or_team_id
+LEFT JOIN script_contents isc ON isc.id = vat.install_script_content_id AND vat.platform = 'windows'
+LEFT JOIN script_contents usc ON usc.id = vat.uninstall_script_content_id AND vat.platform = 'windows'
+LEFT JOIN script_contents psc ON psc.id = vat.post_install_script_content_id AND vat.platform = 'windows'
 WHERE
 	vat.global_or_team_id = ?
 ORDER BY vat.id
@@ -3344,7 +3348,7 @@ type appStoreAppChanges struct {
 // For Android, when the incoming configuration is being cleared, it also rewrites
 // incomingApp.Configuration to `{}` so the caller writes the sentinel downstream.
 func (ds *Datastore) hasAppStoreAppChanged(ctx context.Context, teamID *uint, incomingApp *fleet.VPPAppTeam, existingApp fleet.VPPAppTeam, isExistingApp bool) (appStoreAppChanges, error) {
-	var categoriesChanged, labelsChanged, installDuringSetupChanged, displayNameChanged, configurationChanged, autoUpdateChanged bool
+	var categoriesChanged, labelsChanged, installDuringSetupChanged, displayNameChanged, configurationChanged, autoUpdateChanged, scriptsChanged bool
 
 	if isExistingApp {
 		existingLabels, err := ds.getExistingLabels(ctx, incomingApp.AppTeamID)
@@ -3395,6 +3399,14 @@ func (ds *Datastore) hasAppStoreAppChanged(ctx context.Context, teamID *uint, in
 		installDuringSetupChanged = incomingApp.InstallDuringSetup != nil &&
 			existingApp.InstallDuringSetup != nil &&
 			*incomingApp.InstallDuringSetup != *existingApp.InstallDuringSetup
+
+		if incomingApp.Platform == fleet.WindowsPlatform {
+			// An empty script or query is stored as none, so nil and empty are equal.
+			scriptsChanged = ptr.ValOrZero(incomingApp.InstallScript) != ptr.ValOrZero(existingApp.InstallScript) ||
+				ptr.ValOrZero(incomingApp.UninstallScript) != ptr.ValOrZero(existingApp.UninstallScript) ||
+				ptr.ValOrZero(incomingApp.PostInstallScript) != ptr.ValOrZero(existingApp.PostInstallScript) ||
+				ptr.ValOrZero(incomingApp.PreInstallQuery) != ptr.ValOrZero(existingApp.PreInstallQuery)
+		}
 	}
 
 	// New app added with setup experience enabled
@@ -3403,7 +3415,7 @@ func (ds *Datastore) hasAppStoreAppChanged(ctx context.Context, teamID *uint, in
 	}
 
 	if !isExistingApp || existingApp.VersionName != incomingApp.VersionName || existingApp.SelfService != incomingApp.SelfService || labelsChanged ||
-		categoriesChanged || displayNameChanged || configurationChanged || installDuringSetupChanged || autoUpdateChanged {
+		categoriesChanged || displayNameChanged || configurationChanged || installDuringSetupChanged || autoUpdateChanged || scriptsChanged {
 		return appStoreAppChanges{Any: true, Labels: labelsChanged, InstallDuringSetup: installDuringSetupChanged}, nil
 	}
 

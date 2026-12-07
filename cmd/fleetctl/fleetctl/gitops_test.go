@@ -10588,3 +10588,133 @@ reports:
 	// Set force_patch, the policy should install its own app.
 	require.Equal(t, uint(80), softwareTitleIDsByPolicyName["Force patch policy"])
 }
+
+func TestGitOpsMicrosoftStoreAppScripts(t *testing.T) {
+	license := &fleet.LicenseInfo{Tier: fleet.TierPremium, Expiration: time.Now().Add(24 * time.Hour)}
+	_, ds := testing_utils.RunServerWithMockedDS(t, &service.TestServerOpts{License: license})
+	setupEmptyGitOpsMocks(ds)
+
+	writeFleet := func(t *testing.T, apps string) (string, string) {
+		dir := t.TempDir()
+		require.NoError(t, os.MkdirAll(filepath.Join(dir, "scripts"), 0o755))
+		require.NoError(t, os.WriteFile(filepath.Join(dir, "scripts", "install.ps1"), []byte("Write-Host $FLEET_SECRET_STORE_SCRIPT"), 0o644))
+		require.NoError(t, os.WriteFile(filepath.Join(dir, "scripts", "query.yml"), []byte("- name: pre\n  query: SELECT 1;\n"), 0o644))
+		path := filepath.Join(dir, "fleet.yml")
+		require.NoError(t, os.WriteFile(path, []byte(`
+name: Store apps
+settings:
+  secrets:
+    - secret: "ABC"
+reports:
+policies:
+agent_options:
+controls:
+software:
+  app_store_apps:
+`+apps), 0o644))
+		return path, dir
+	}
+
+	t.Run("windows_scripts_parse_per_version", func(t *testing.T) {
+		t.Setenv("FLEET_SECRET_STORE_SCRIPT", "value")
+		path, dir := writeFleet(t, `    - app_store_id: "9plm9xgg6vks"
+      platform: windows
+      versions:
+        - name: Production
+          install_script:
+            path: ./scripts/install.ps1
+          pre_install_query:
+            path: ./scripts/query.yml
+        - name: Test
+`)
+		appConfig := &fleet.EnrichedAppConfig{}
+		appConfig.License = license
+		parsed, err := spec.GitOpsFromFile(path, dir, appConfig, func(string, ...any) {})
+		require.NoError(t, err)
+		require.Len(t, parsed.Software.AppStoreApps, 1)
+		app := parsed.Software.AppStoreApps[0]
+		require.Equal(t, "9PLM9XGG6VKS", app.AppStoreID)
+		require.Len(t, app.Versions, 2)
+		require.Equal(t, filepath.Join(dir, "scripts", "install.ps1"), app.Versions[0].InstallScript.Path)
+		require.Equal(t, filepath.Join(dir, "scripts", "query.yml"), app.Versions[0].PreInstallQuery.Path)
+		require.Empty(t, app.Versions[1].InstallScript.Path)
+		require.Equal(t, "value", parsed.FleetSecrets["FLEET_SECRET_STORE_SCRIPT"])
+	})
+
+	cases := []struct {
+		name     string
+		apps     string
+		expected string
+	}{
+		{
+			name: "store_id_without_platform",
+			apps: `    - app_store_id: "9PLM9XGG6VKS"
+`,
+			expected: `Couldn't apply (app_store_id "9PLM9XGG6VKS"). platform is required for Microsoft Store apps.`,
+		},
+		{
+			name: "script_on_ios",
+			apps: `    - app_store_id: "1091189122"
+      platform: ios
+      install_script:
+        path: ./scripts/install.ps1
+`,
+			expected: `Couldn't apply (app_store_id "1091189122"). install_script isn't supported for iOS apps, because scripts aren't supported on mobile.`,
+		},
+		{
+			name: "query_on_macos_version",
+			apps: `    - app_store_id: "1091189122"
+      platform: darwin
+      versions:
+        - name: Production
+          pre_install_query:
+            path: ./scripts/query.yml
+`,
+			expected: `Couldn't apply (app_store_id "1091189122"). pre_install_query isn't supported for macOS App Store apps. To customize how a macOS app installs and uninstalls, add it as a custom package (packages) or Fleet-maintained app (fleet_maintained_apps) instead.`,
+		},
+		{
+			name: "configuration_on_windows",
+			apps: `    - app_store_id: "9PLM9XGG6VKS"
+      platform: windows
+      configuration:
+        path: ./config.json
+`,
+			expected: `Couldn't apply (app_store_id "9PLM9XGG6VKS"). Microsoft Store apps don't support configurations.`,
+		},
+		{
+			name: "location_on_windows",
+			apps: `    - app_store_id: "9PLM9XGG6VKS"
+      platform: windows
+      location: ca
+`,
+			expected: `Couldn't apply (app_store_id "9PLM9XGG6VKS"). location isn't supported for Microsoft Store apps.`,
+		},
+		{
+			name: "app_level_script_next_to_versions",
+			apps: `    - app_store_id: "9PLM9XGG6VKS"
+      platform: windows
+      uninstall_script:
+        path: ./scripts/install.ps1
+      versions:
+        - name: Production
+`,
+			expected: `self_service, labels, categories, configuration, auto-update settings, scripts, and queries can be specified only in each version when the app has versions.`,
+		},
+		{
+			name: "missing_script_file",
+			apps: `    - app_store_id: "9PLM9XGG6VKS"
+      platform: windows
+      post_install_script:
+        path: ./scripts/missing.ps1
+`,
+			expected: `Couldn't apply (app_store_id "9PLM9XGG6VKS"). Unable to read post_install_script file {dir}/scripts/missing.ps1.`,
+		},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			path, dir := writeFleet(t, c.apps)
+			_, err := runAppNoChecks([]string{"gitops", "-f", path, "--dry-run"})
+			require.ErrorContains(t, err, strings.ReplaceAll(c.expected, "{dir}", dir))
+		})
+	}
+}
