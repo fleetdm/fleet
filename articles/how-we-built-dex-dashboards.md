@@ -80,8 +80,6 @@ Every dashboard in this series answered a question IT leaders get asked about th
 - **Read the code:** the reports and scripts are in [`docs/solutions/dex-dashboards`](https://github.com/fleetdm/fleet/tree/main/docs/solutions/dex-dashboards) in Fleet's repository.
 - **Get a demo:** [Talk to us](/contact) about what Fleet can show you about your own computers.
 
----
-*This is the last day of [12 days of DEXmas](/articles/dex-overview-one-page-for-every-computer). Thanks for following along.*
 
 <meta name="articleTitle" value="How we built nine DEX dashboards without a server, a database, or a BI tool">
 <meta name="authorFullName" value="Allen Houchins">
