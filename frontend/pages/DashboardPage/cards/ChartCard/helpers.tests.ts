@@ -3,6 +3,8 @@ import { ALL_CVE_SOFTWARE_CATEGORY_VALUES } from "interfaces/charts";
 
 import {
   buildInitialChartFilters,
+  fillMissingDays,
+  formatChartPoints,
   hostFilterLines,
   severityDefaultSentence,
   softwareFilterLines,
@@ -208,5 +210,117 @@ describe("hostFilterLines", () => {
     expect(line).toBe(
       "macOS, Windows, Linux, ChromeOS, iOS, iPadOS, and Android"
     );
+  });
+});
+
+describe("formatChartPoints", () => {
+  const response = (resolution: string, timestamps: string[]) => ({
+    metric: "cve",
+    visualization: "line",
+    total_hosts: 200,
+    resolution,
+    days: timestamps.length,
+    filters: {},
+    data: timestamps.map((timestamp) => ({ timestamp, value: 50 })),
+  });
+
+  it("returns no points before the chart has loaded", () => {
+    expect(formatChartPoints(undefined)).toEqual([]);
+  });
+
+  it("labels sub-daily points with their time of day", () => {
+    const timestamp = new Date(2026, 2, 8, 15).toISOString();
+    expect(formatChartPoints(response("3-hour", [timestamp]))).toEqual([
+      {
+        timestamp,
+        label: "Mar 8, 3:00 PM",
+        value: 50,
+        percentage: 25,
+        total: 200,
+      },
+    ]);
+  });
+
+  it("labels daily points with their day only", () => {
+    const points = formatChartPoints(
+      response("daily", [
+        new Date(2026, 2, 7).toISOString(),
+        new Date(2026, 2, 8).toISOString(),
+      ])
+    );
+    expect(points.map((p) => p.label)).toEqual(["Mar 7", "Mar 8"]);
+  });
+
+  it("keeps a daily point on its day when a DST change puts its start an hour early", () => {
+    // The server aligns days with the viewer's current UTC offset, so the days
+    // before a spring DST change start at 11 PM local time the evening before.
+    const [point] = formatChartPoints(
+      response("daily", [new Date(2026, 2, 7, 23).toISOString()])
+    );
+    expect(point.label).toBe("Mar 8");
+    expect(new Date(point.timestamp).getDate()).toBe(8);
+  });
+});
+
+describe("fillMissingDays", () => {
+  const DAY_MS = 24 * 60 * 60 * 1000;
+  const today = new Date(2026, 2, 10);
+  // Daily points `daysBack` days before Mar 10, 24 hours apart as the server
+  // returns them.
+  const points = (daysBack: number[]) =>
+    formatChartPoints({
+      metric: "cve",
+      visualization: "line",
+      total_hosts: 200,
+      resolution: "daily",
+      days: 10,
+      filters: {},
+      data: daysBack.map((back) => ({
+        timestamp: new Date(today.getTime() - back * DAY_MS).toISOString(),
+        value: 100 - back,
+      })),
+    });
+
+  it("returns nothing when there are no points", () => {
+    expect(fillMissingDays([], 10)).toEqual([]);
+  });
+
+  it("returns the points as they are when every day is there", () => {
+    const all = points([2, 1, 0]);
+    expect(fillMissingDays(all, 3)).toBe(all);
+  });
+
+  it("gives every day of the range a slot, with gaps for the missing days", () => {
+    const filled = fillMissingDays(points([9, 5, 0]), 10);
+
+    expect(filled.map((p) => p.value)).toEqual([
+      91,
+      null,
+      null,
+      null,
+      95,
+      null,
+      null,
+      null,
+      null,
+      100,
+    ]);
+    // Each slot is a day later than the one before it.
+    filled.slice(1).forEach((slot, i) => {
+      expect(
+        new Date(slot.timestamp).getTime() -
+          new Date(filled[i].timestamp).getTime()
+      ).toBe(DAY_MS);
+    });
+    expect(filled[9].label).toBe("Mar 10");
+    expect(filled[8].label).toBe("Mar 9");
+  });
+
+  it("puts a lone point on the last day of the range", () => {
+    const filled = fillMissingDays(points([0]), 10);
+
+    expect(filled).toHaveLength(10);
+    expect(filled.filter((p) => p.value !== null)).toEqual(points([0]));
+    expect(filled[9].value).toBe(100);
   });
 });
