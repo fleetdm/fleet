@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "2.2.12",
+      "version": "2.2.13",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'com.eatbiscult.biscult';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.eatbiscult.biscult' AND version_compare(bundle_short_version, '2.2.12') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.eatbiscult.biscult' AND version_compare(bundle_short_version, '2.2.13') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'com.eatbiscult.biscult' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://github.com/agata/dl.biscuit/releases/download/2.2.12/Biscuit-2.2.12-arm64.dmg",
+      "installer_url": "https://github.com/agata/dl.biscuit/releases/download/2.2.13/Biscuit-2.2.13-arm64.dmg",
       "install_script_ref": "7512e577",
       "uninstall_script_ref": "6a1bd815",
-      "sha256": "d6764005c644afea607e51cd28893e9c34d7ce0a76e20e9045296e5d7cb9e993",
+      "sha256": "d2294c2ba607aab1389d9e6df8d8495f25f6b4f7065c0dd5117ad5511a305d83",
       "default_categories": [
         "Productivity"
       ]

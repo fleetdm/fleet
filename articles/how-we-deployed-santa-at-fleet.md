@@ -81,7 +81,7 @@ Here's a snippet from our [Santa rules configuration profile](https://github.com
 
 **Step 3. Collect Santa Events**
 
-Collect Santa denied logs: https://github.com/fleetdm/fleet/blob/main/it-and-security/lib/macos/queries/collect-santa-denied-logs.yml
+Collect Santa denied logs: https://github.com/fleetdm/fleet/blob/main/it-and-security/lib/macos/reports/collect-santa-denied-logs.yml
 
 Here we are collecting every time a device attempts to open a blocklisted app. These logs can then be collected in our SIEM or used to fire a webhook to alert us via Slack.
 
