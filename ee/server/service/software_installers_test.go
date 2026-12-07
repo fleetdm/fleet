@@ -4141,10 +4141,12 @@ func TestValidateFleetVariablesOnInstallerScripts(t *testing.T) {
 
 func TestUpdateSoftwareInstallerScriptEditedFlags(t *testing.T) {
 	const (
-		titleID         = uint(42)
-		installerID     = uint(7)
-		storedInstall   = "#!/bin/sh\ninstall\n"
-		storedUninstall = "#!/bin/sh\nuninstall\n"
+		titleID           = uint(42)
+		installerID       = uint(7)
+		storedInstall     = "#!/bin/sh\ninstall\n"
+		storedUninstall   = "#!/bin/sh\nuninstall\n"
+		manifestInstall   = "#!/bin/sh\nmanifest install\n"
+		manifestUninstall = "#!/bin/sh\nmanifest uninstall\n"
 	)
 
 	// setup returns the service plus a reader for whatever payload reached the
@@ -4175,10 +4177,31 @@ func TestUpdateSoftwareInstallerScriptEditedFlags(t *testing.T) {
 			UninstallScriptEdited: uninstallEdited,
 		}
 
+		manifestServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			assert.NoError(t, json.NewEncoder(w).Encode(ma.FMAManifestFile{
+				Versions: []*ma.FMAManifestApp{{
+					Version:            "2.0",
+					InstallerURL:       "https://example.com/app." + extension,
+					InstallScriptRef:   "installscript",
+					UninstallScriptRef: "uninstallscript",
+				}},
+				Refs: map[string]string{
+					"installscript":   manifestInstall,
+					"uninstallscript": manifestUninstall,
+				},
+			}))
+		}))
+		t.Cleanup(manifestServer.Close)
+		dev_mode.SetOverride("FLEET_DEV_MAINTAINED_APPS_BASE_URL", manifestServer.URL, t)
+		dev_mode.SetOverride("FLEET_DEV_MAINTAINED_APPS_FALLBACK_BASE_URL", manifestServer.URL, t)
+
 		ds.ValidateEmbeddedSecretsFunc = func(context.Context, []string) error { return nil }
 		ds.ValidateReferencedCustomHostVitalsFunc = func(context.Context, []string) error { return nil }
 		ds.SoftwareTitleByIDFunc = func(context.Context, uint, *uint, fleet.TeamFilter) (*fleet.SoftwareTitle, error) {
 			return &fleet.SoftwareTitle{ID: titleID, Name: "App", SoftwareInstallersCount: 1}, nil
+		}
+		ds.GetMaintainedAppByIDFunc = func(context.Context, uint, *uint) (*fleet.MaintainedApp, error) {
+			return &fleet.MaintainedApp{ID: fmaID, Name: "App", Slug: "app/darwin", Platform: "darwin"}, nil
 		}
 		ds.GetSoftwareInstallerMetadataByTeamAndTitleIDFunc = func(context.Context, *uint, uint, bool) (*fleet.SoftwareInstaller, error) {
 			return installer, nil
@@ -4273,6 +4296,7 @@ func TestUpdateSoftwareInstallerScriptEditedFlags(t *testing.T) {
 		})
 
 		require.NotNil(t, saved())
+		require.Equal(t, manifestInstall, *saved().InstallScript)
 		require.False(t, saved().InstallScriptEdited)
 		require.False(t, saved().UninstallScriptEdited)
 	})
@@ -4285,8 +4309,45 @@ func TestUpdateSoftwareInstallerScriptEditedFlags(t *testing.T) {
 		})
 
 		require.NotNil(t, saved())
-		require.Equal(t, storedInstall, *saved().InstallScript)
+		require.Equal(t, manifestInstall, *saved().InstallScript)
 		require.False(t, saved().InstallScriptEdited)
+	})
+
+	t.Run("clearing an edited uninstall script returns it to Fleet management", func(t *testing.T) {
+		svc, ctx, saved := setup(t, false, true)
+
+		update(t, svc, ctx, &fleet.UpdateSoftwareInstallerPayload{
+			UninstallScript: new(""),
+		})
+
+		require.NotNil(t, saved())
+		require.Equal(t, manifestUninstall, *saved().UninstallScript)
+		require.False(t, saved().InstallScriptEdited)
+		require.False(t, saved().UninstallScriptEdited)
+	})
+
+	t.Run("clearing an edited uninstall script works without a package default", func(t *testing.T) {
+		svc, ctx, saved := setup(t, false, true, "dmg")
+
+		update(t, svc, ctx, &fleet.UpdateSoftwareInstallerPayload{
+			UninstallScript: new(""),
+		})
+
+		require.NotNil(t, saved())
+		require.Equal(t, manifestUninstall, *saved().UninstallScript)
+		require.False(t, saved().UninstallScriptEdited)
+	})
+
+	t.Run("clearing an edited uninstall script leaves an edited install script marked", func(t *testing.T) {
+		svc, ctx, saved := setup(t, true, true)
+
+		update(t, svc, ctx, &fleet.UpdateSoftwareInstallerPayload{
+			UninstallScript: new(""),
+		})
+
+		require.NotNil(t, saved())
+		require.True(t, saved().InstallScriptEdited)
+		require.False(t, saved().UninstallScriptEdited)
 	})
 }
 

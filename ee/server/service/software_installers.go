@@ -702,10 +702,32 @@ func (svc *Service) UpdateSoftwareInstaller(ctx context.Context, payload *fleet.
 	isScriptPackage := fleet.IsScriptPackage(existingInstaller.Extension)
 	releaseInstallScriptToFleet := existingInstaller.FleetMaintainedAppID != nil &&
 		existingInstaller.InstallScriptEdited && payload.InstallScript != nil && *payload.InstallScript == ""
+	releaseUninstallScriptToFleet := existingInstaller.FleetMaintainedAppID != nil &&
+		existingInstaller.UninstallScriptEdited && payload.UninstallScript != nil && *payload.UninstallScript == ""
+	// Mark as changed so the edited flags get cleared even when the manifest script matches the stored one.
 	if releaseInstallScriptToFleet {
-		// Ownership changed even when a package type has no generated default and the
-		// stored script content therefore stays unchanged until the next FMA update.
 		dirty["InstallScriptManagement"] = true
+	}
+	if releaseUninstallScriptToFleet {
+		dirty["UninstallScriptManagement"] = true
+	}
+	if releaseInstallScriptToFleet || releaseUninstallScriptToFleet {
+		// Fill in the scripts from the latest manifest, same as the FMA auto-update.
+		var maintainedApp *fleet.MaintainedApp
+		maintainedApp, err = svc.ds.GetMaintainedAppByID(ctx, *existingInstaller.FleetMaintainedAppID, payload.TeamID)
+		if err != nil {
+			return nil, ctxerr.Wrap(ctx, err, "getting maintained app by id")
+		}
+		maintainedApp, err = maintained_apps.Hydrate(ctx, maintainedApp, "", payload.TeamID, nil)
+		if err != nil {
+			return nil, ctxerr.Wrap(ctx, err, "hydrating maintained app from manifest")
+		}
+		if releaseInstallScriptToFleet {
+			payload.InstallScript = &maintainedApp.InstallScript
+		}
+		if releaseUninstallScriptToFleet {
+			payload.UninstallScript = &maintainedApp.UninstallScript
+		}
 	}
 
 	// default pre-install query is blank, so blanking out the query doesn't have a semantic meaning we have to take care of
@@ -726,11 +748,6 @@ func (svc *Service) UpdateSoftwareInstaller(ctx context.Context, payload *fleet.
 		} else {
 			installScript := file.Dos2UnixNewlines(*payload.InstallScript)
 			installScript = getInstallScript(existingInstaller.Extension, existingInstaller.PackageIDs(), installScript)
-			if installScript == "" && releaseInstallScriptToFleet {
-				// Some package types (for example .dmg) have no generic default install script.
-				// Keep the currently-working script until the FMA updater replaces it from the manifest.
-				installScript = existingInstaller.InstallScript
-			}
 			if installScript == "" {
 				return nil, &fleet.BadRequestError{
 					Message: fmt.Sprintf("Couldn't edit. Install script is required for .%s packages.", strings.ToLower(existingInstaller.Extension)),
@@ -939,10 +956,10 @@ func (svc *Service) UpdateSoftwareInstaller(ctx context.Context, payload *fleet.
 				payload.SelfService = &existingInstaller.SelfService
 			}
 
-			// Clearing an edited Fleet-maintained install script hands ownership back to Fleet.
+			// Clearing an edited Fleet-maintained install or uninstall script hands ownership back to Fleet.
 			// Other edits remain sticky so auto-update continues preserving administrator content.
 			payload.InstallScriptEdited = (existingInstaller.InstallScriptEdited || dirty["InstallScript"]) && !releaseInstallScriptToFleet
-			payload.UninstallScriptEdited = existingInstaller.UninstallScriptEdited || dirty["UninstallScript"]
+			payload.UninstallScriptEdited = (existingInstaller.UninstallScriptEdited || dirty["UninstallScript"]) && !releaseUninstallScriptToFleet
 
 			// Get the hosts that are NOT in label scope currently (before the update happens)
 			var hostsNotInScope map[uint]struct{}
