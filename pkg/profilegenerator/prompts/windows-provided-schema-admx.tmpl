@@ -3,19 +3,8 @@
 A group marked "(<App> template)" is a third-party application's policies, from the ADMX template it
 publishes, rather than part of Windows.  Its LocURI follows the Policy CSP pattern with the group name as
 the area, ~ characters included: ./Device/Vendor/MSFT/Policy/Config/GoogleChrome~Policy~googlechrome~Startup/HomepageLocation,
-or under ./User/ for one marked @User.  Each one is DFFormat chr, is set with <Replace>, and never takes a
-bare value: its "data" is always a policy fragment.  Its line shows the fragment that enables
-it -- copy that into "data", keep a <data> element for each value the request gives
-and drop the rest, and replace each {placeholder}, braces included, with the value.  A <data> element
-followed by * must be kept whenever the policy is enabled.  To turn a policy off, the fragment is <disabled/>
-alone.
-
-Encode each value by the kind its placeholder names: text as given; number as digits within its range;
-boolean as true or false; a choice (a=label|b=label) as the value before the = sign -- never the label,
-and never its position in the list; multiText as its strings joined by &#xF000;; a list as name/value pairs
-joined by &#xF000; -- for a plain list, name the entries 1, 2, 3 (1&#xF000;first&#xF000;2&#xF000;second);
-for a list of name,value, use the names the request gives.  The fragment is parsed as XML, so write & < > "
-inside a value as &amp; &lt; &gt; &quot;.
+or under ./User/ for one marked @User.  Each one is an ADMX-backed node, DFFormat chr, and is set with
+<Replace>.
 
 These nodes exist only once the template is installed on the device.  The command that installs it is added
 to the profile automatically after you return it.

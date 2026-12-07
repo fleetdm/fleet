@@ -345,7 +345,8 @@ func TestGenerateWindowsNotesAWallpaperLockNeedsAnImage(t *testing.T) {
 
 	// But not when the profile also sets an image, either way.
 	for _, image := range []string{userPolicy("ADMX_Desktop", "Wallpaper", `<enabled/><data id="WallpaperName" value="C:\Wallpaper\corp.jpg"/>`), desktopImageURL("https://example.com/wallpaper.jpg")} {
-		assert.Empty(t, notesFor(wallpaperLock+image))
+		// The image's own ADMX defaults can still be noted.
+		assert.NotContains(t, notesFor(wallpaperLock+image), "Users can still change the wallpaper")
 	}
 	// Even when the image URL is blank.
 	for _, blank := range []string{"", "<![CDATA[ ]]>"} {
@@ -460,4 +461,174 @@ func (concurrentClient) Prompt(_ context.Context, req llm.Request) (*llm.Respons
 
 func (concurrentClient) CheckSettings(context.Context, ...string) (map[string]llm.Category, error) {
 	return nil, nil
+}
+
+// systemPromptFor is the system prompt a Windows generation is sent when the area lookup names these areas.
+func windowsSystemPromptFor(t *testing.T, areas []string, instructions string) string {
+	t.Helper()
+	client := &fakeClient{lookupAreas: areas, generations: []any{map[string]any{"couldNotGenerateProfile": true}}}
+	generateWindows(t, client, instructions)
+	require.Len(t, client.generateReqs, 1)
+	return client.generateReqs[0].SystemPrompt
+}
+
+func TestWindowsPromptGivesTheAccountLockoutFormat(t *testing.T) {
+	prompt := windowsSystemPromptFor(t, []string{"DeviceLock"}, "Lock the account after 5 failed sign-in attempts")
+	assert.Contains(t, prompt, "AccountLockoutPolicy's value is exactly AccountLockoutDuration:<minutes>, AccountLockoutThreshold:<attempts>, ResetAccountLockoutCounterAfter:<minutes>")
+	assert.Contains(t, prompt, "Never use MaxDevicePasswordFailedAttempts for it")
+	assert.Regexp(t, `a duration other than 0 to be at least the reset time[^\n]* the reset time is never 0`, prompt)
+	assert.Contains(t, prompt, "Never change a number the request gives, even when the request's own duration is shorter than its reset time")
+}
+
+func TestWindowsPromptShowsADMXFragments(t *testing.T) {
+	prompt := windowsSystemPromptFor(t, []string{"ADMX_ControlPanelDisplay", "MSSLegacy"}, "screen saver timeout 10 minutes")
+	assert.Regexp(t, `(?m)^ {2}CPL_Personalization_ScreenSaverTimeOut chr @User <enabled/><data id="ScreenSaverTimeOutFreqSpin" value="\{number 0-599940: Seconds:\}"/> -- `, prompt)
+	assert.Regexp(t, `(?m)^ {2}CPL_Personalization_NoDesktopBackgroundUI chr @User <enabled/> -- `, prompt)
+	assert.Regexp(t, `(?m)^ {2}IPSourceRoutingProtectionLevel chr admx -- `, prompt)
+	assert.Contains(t, prompt, "Encode each value by the kind its placeholder names")
+
+	// Lists named by their own values.
+	prompt = windowsSystemPromptFor(t, []string{"ADMX_ErrorReporting", "DeviceInstallation"}, "Exclude notepad.exe from error reporting")
+	assert.Contains(t, prompt, `<data id="WerExlusionList" value="{list of value,value: List of applications to be excluded}"/>`)
+	assert.Contains(t, prompt, `<data id="DeviceInstall_Classes_Deny_List" value="{list: `)
+	assert.Contains(t, prompt, "for a list of value,value, name each entry by its own value")
+
+	// A text element's max length.
+	prompt = windowsSystemPromptFor(t, []string{"BitLocker CSP"}, "Show a help desk number on the BitLocker recovery screen")
+	assert.Contains(t, prompt, `<data id="RecoveryMessage_Input" value="{text max 900: Custom recovery message option:}"/><data id="RecoveryUrl_Input" value="{text max 500: Custom recovery URL option:}"/>`)
+
+	// A time server needs the NTP sync type, whose default ignores it.
+	assert.Contains(t, windowsSystemPromptFor(t, []string{"ADMX_W32Time"}, "Set the NTP time server to pool.ntp.org"), "A request that names a time server sets W32TIME_Type to NTP")
+
+	// The elements with no default to be filled in with.
+	prompt = windowsSystemPromptFor(t, []string{"MozillaFirefox~Policy~firefox~Homepage"}, "Set the Firefox homepage to https://example.com")
+	assert.Regexp(t, `<data id="HomepageURL" value="\{text: URL:\}"/>\*<data id="HomepageLocked" value="\{boolean: Don't allow the homepage to be changed\.\}"/> -- `, prompt)
+	assert.Contains(t, prompt, "drop the rest, which are set to their Group Policy defaults")
+}
+
+func TestGenerateWindowsNotesADMXDataIDs(t *testing.T) {
+	const screenSaverTimeOut = "./User/Vendor/MSFT/Policy/Config/ADMX_ControlPanelDisplay/CPL_Personalization_ScreenSaverTimeOut"
+	const setScreenSaver = "./User/Vendor/MSFT/Policy/Config/ADMX_ControlPanelDisplay/CPL_Personalization_SetScreenSaver"
+	notesFor := func(answer map[string]any) string {
+		result := generateWindows(t, &fakeClient{generations: []any{answer}}, "Turn off the camera")
+		require.NotNil(t, result.Profile, result.Reason)
+		return result.Profile.DeliveryNotes
+	}
+
+	// An id Windows' ADMX template for the policy doesn't define.
+	assert.Equal(t, "Check the <data> id ADMX_ControlPanelDisplay/CPL_Personalization_ScreenSaverTimeOut: ScreenSaverTimeOutPrompt: not in Windows' ADMX templates, so the device will reject its policy.", notesFor(commandsResponse("screen-saver.xml", "",
+		replace(screenSaverTimeOut, `<enabled/><data id="ScreenSaverTimeOutPrompt" value="600"/>`),
+		replace(setScreenSaver, `<enabled/><data id="ScreenSaverFilename" value="scrnsave.scr"/>`),
+	)))
+	// Escaped rather than wrapped in CDATA.
+	assert.Equal(t, "Check the <data> id ADMX_ControlPanelDisplay/CPL_Personalization_ScreenSaverTimeOut: ScreenSaverTimeOutPolicy_Value: not in Windows' ADMX templates, so the device will reject its policy.",
+		notesFor(responseWith(policy(screenSaverTimeOut, "chr", "&lt;enabled/&gt;&lt;data id=&quot;ScreenSaverTimeOutPolicy_Value&quot; value=&quot;600&quot;/&gt;"))))
+	// Whatever its attributes' order, quotes, or spacing.
+	assert.Equal(t, "Check the <data> ids ADMX_ControlPanelDisplay/CPL_Personalization_ScreenSaverTimeOut: ScreenSaverTimeOutPrompt, ADMX_ControlPanelDisplay/CPL_Personalization_SetScreenSaver: ScreenSaverFilename_Name: not in Windows' ADMX templates, so the device will reject their policies.", notesFor(commandsResponse("screen-saver.xml", "",
+		replace(screenSaverTimeOut, `<enabled/><data value="600" id='ScreenSaverTimeOutPrompt'/>`),
+		replace(setScreenSaver, `<enabled/><data id = "ScreenSaverFilename_Name" value="scrnsave.scr"/>`),
+	)))
+	// On an ADMX-backed policy Windows' templates leave out.
+	assert.Equal(t, "Check the <data> id MSSLegacy/IPSourceRoutingProtectionLevel: DisableIPSourceRoutingProtection: its policy isn't in Windows' ADMX templates, so it couldn't be checked.", notesFor(commandsResponse("source-routing.xml", "",
+		replace("./Device/Vendor/MSFT/Policy/Config/MSSLegacy/IPSourceRoutingProtectionLevel", `<enabled/><data id="DisableIPSourceRoutingProtection" value="2"/>`),
+	)))
+	// But not for nodes that do what they say.
+	assert.Empty(t, notesFor(commandsResponse("store.xml", "",
+		replace("./Device/Vendor/MSFT/Policy/Config/ADMX_WindowsStore/RemoveWindowsStore_2", "<disabled/>"),
+		replace("./Device/Vendor/MSFT/Policy/Config/Camera/AllowCamera", 0),
+		replace("./Device/Vendor/MSFT/Policy/Config/MSSLegacy/IPSourceRoutingProtectionLevel", "<disabled/>"),
+	)))
+}
+
+func TestGenerateWindowsFillsInADMXDefaults(t *testing.T) {
+	const firefoxHomepageURL = "./Device/Vendor/MSFT/Policy/Config/MozillaFirefox~Policy~firefox~Homepage/HomepageURL"
+	const ntpClient = "./Device/Vendor/MSFT/Policy/Config/ADMX_W32Time/W32TIME_POLICY_CONFIGURE_NTPCLIENT"
+	generate := func(answer map[string]any, instructions string) *GeneratedProfile {
+		result := generateWindows(t, &fakeClient{generations: []any{answer}}, instructions)
+		require.NotNil(t, result.Profile, result.Reason)
+		return result.Profile
+	}
+
+	// With the default of a template's policy, naming no default that changes nothing.
+	profile := generate(responseWith(policy(firefoxHomepageURL, "chr", `<![CDATA[<enabled/><data id="HomepageURL" value="https://example.com"/>]]>`)), "Set the Firefox homepage to https://example.com")
+	assert.Contains(t, profile.Profile, `<![CDATA[<enabled/><data id="HomepageURL" value="https://example.com"/><data id="HomepageLocked" value="false"/>]]>`)
+	assert.NotContains(t, profile.DeliveryNotes, "Group Policy default")
+
+	// Naming each default that sets something.
+	profile = generate(commandsResponse("ntp.xml", "", replace(ntpClient, `<enabled/><data id="W32TIME_NtpServer" value="time.windows.com,0x9"/>`)), "Turn off the camera")
+	assert.Contains(t, profile.Profile, `<data id="W32TIME_NtpServer" value="time.windows.com,0x9"/><data id="W32TIME_Type" value="NT5DS"/><data id="W32TIME_CrossSiteSyncFlags" value="2"/>`)
+	assert.Equal(t, "Windows rejects an ADMX policy that leaves out any of its values, so the ones not asked for are set to their Group Policy defaults: W32TIME_Type = NT5DS, W32TIME_CrossSiteSyncFlags = 2, W32TIME_ResolvePeerBackoffMinutes = 15, W32TIME_ResolvePeerBackoffMaxTimes = 7, W32TIME_SpecialPollInterval = 1024, W32TIME_NtpClientEventLogFlags = 0.", profile.DeliveryNotes)
+
+	// Escaping what it adds to a fragment the model escaped rather than wrapped in CDATA.
+	profile = generate(responseWith(policy(firefoxHomepageURL, "chr", "&lt;enabled/&gt;&lt;data id=&quot;HomepageURL&quot; value=&quot;https://example.com&quot;/&gt;")), "Set the Firefox homepage to https://example.com")
+	assert.Contains(t, profile.Profile, `value=&quot;https://example.com&quot;/&gt;&lt;data id="HomepageLocked" value="false"/&gt;</Data>`)
+
+	// Naming an element with no default for the admin to add.
+	profile = generate(commandsResponse("lock-screen.xml", "", replace("./Device/Vendor/MSFT/Policy/Config/ADMX_ControlPanelDisplay/CPL_Personalization_ForceDefaultLockScreen", `<enabled/><data id="LockScreenOverlaysDisabled" value="true"/>`)), "Turn off the camera")
+	assert.NotContains(t, profile.Profile, "LockScreenImage")
+	assert.Equal(t, "Add the <data> element ADMX_ControlPanelDisplay/CPL_Personalization_ForceDefaultLockScreen: LockScreenImage: it has no default, and the device rejects an ADMX policy that leaves one out.", profile.DeliveryNotes)
+
+	// But not to a policy that is complete, disabled, or names an id it doesn't define.
+	complete := policy(firefoxHomepageURL, "chr", `<![CDATA[<enabled/><data id="HomepageURL" value="https://example.com"/><data id="HomepageLocked" value="true"/>]]>`)
+	disabled := policy(ntpClient, "chr", "<![CDATA[<disabled/>]]>")
+	misnamed := policy("./User/Vendor/MSFT/Policy/Config/ADMX_ControlPanelDisplay/CPL_Personalization_ScreenSaverTimeOut", "chr", `<![CDATA[<enabled/><data id="ScreenSaverTimeOutPrompt" value="600"/>]]>`)
+	profile = generate(responseWith(complete+disabled+misnamed), "Set the Firefox homepage to https://example.com")
+	assert.Contains(t, profile.Profile, `value="true"/>]]>`)
+	assert.Contains(t, profile.Profile, "<![CDATA[<disabled/>]]>")
+	assert.Contains(t, profile.Profile, `value="600"/>]]>`)
+	assert.NotRegexp(t, `Group Policy default|Add the <data>`, profile.DeliveryNotes)
+}
+
+func TestGenerateWindowsNotesWhatFailedSignInAttemptsDo(t *testing.T) {
+	accountLockout := func(data string) string {
+		return policy("./Device/Vendor/MSFT/Policy/Config/DeviceLock/AccountLockoutPolicy", "chr", data)
+	}
+	notesFor := func(profile string, deliveryNotes ...string) string {
+		result := generateWindows(t, &fakeClient{generations: []any{responseWith(profile, deliveryNotes...)}}, "Lock the account after 5 failed sign-in attempts")
+		require.NotNil(t, result.Profile, result.Reason)
+		return result.Profile.DeliveryNotes
+	}
+
+	notes := notesFor(accountLockout("AccountLockoutDuration:15, AccountLockoutThreshold:5, ResetAccountLockoutCounterAfter:15"), "A note from the model.")
+	assert.Regexp(t, `^A note from the model\. Accounts lock for 15 minutes after 5 failed sign-in attempts, and the count of failed attempts goes back to 0 after 15 minutes without one\.`, notes)
+	assert.Contains(t, notes, "Account lockout settings apply only on Windows 11, version 22H2 or 23H2 with KB5053657")
+	assert.Regexp(t, `Removing this profile doesn't turn account lockout off(?s:.*) set AccountLockoutThreshold to 0 in this profile instead\.$`, notes)
+
+	assert.Regexp(t, `^Accounts lock until an administrator unlocks them after 3 failed sign-in attempts`, notesFor(accountLockout("AccountLockoutDuration:0, AccountLockoutThreshold:3, ResetAccountLockoutCounterAfter:30")))
+
+	notes = notesFor(accountLockout("AccountLockoutDuration:15, AccountLockoutThreshold:0, ResetAccountLockoutCounterAfter:15"))
+	assert.Regexp(t, `^Account lockout is off`, notes)
+	assert.NotContains(t, notes, "Removing this profile")
+
+	// Alongside the note on the account password policy, without repeating the Windows versions.
+	notes = notesFor(policy("./Device/Vendor/MSFT/Policy/Config/DeviceLock/MinimumPasswordLength", "int", 14) + accountLockout("AccountLockoutDuration:15, AccountLockoutThreshold:5, ResetAccountLockoutCounterAfter:15"))
+	assert.Regexp(t, `^These are Windows' password policy settings for user accounts(?s:.*) Accounts lock for 15 minutes after 5 failed sign-in attempts(?s:.*) Account lockout has the same Windows requirement\.`, notes)
+	assert.Equal(t, 1, strings.Count(notes, "KB5053657"))
+
+	// A value outside the format or limits Windows takes.
+	for _, data := range []string{
+		"<AccountLockoutThreshold>5</AccountLockoutThreshold>",
+		"BadLogonAttempts=10",
+		"AccountLockoutThreshold:5",
+		"AccountLockoutDuration:15, AccountLockoutThreshold:1000, ResetAccountLockoutCounterAfter:15",
+		"AccountLockoutDuration:15, AccountLockoutThreshold:5, ResetAccountLockoutCounterAfter:0",
+	} {
+		notes = notesFor(accountLockout(data))
+		assert.Regexp(t, `^Check the value of AccountLockoutPolicy: Windows takes AccountLockoutDuration:<minutes>, AccountLockoutThreshold:<attempts>, ResetAccountLockoutCounterAfter:<minutes>(?s:.*) a duration of either 0, which keeps accounts locked until an administrator unlocks them, or 1 to 99999 minutes and at least the reset time\.$`, notes, data)
+		assert.NotContains(t, notes, "Accounts lock", data)
+	}
+
+	// The two ways to fix a duration shorter than the reset time, even with lockout off.
+	for _, data := range []string{"AccountLockoutDuration:5, AccountLockoutThreshold:5, ResetAccountLockoutCounterAfter:30", "AccountLockoutDuration:5, AccountLockoutThreshold:0, ResetAccountLockoutCounterAfter:30"} {
+		assert.Equal(t, "Change AccountLockoutPolicy before deploying it: Windows rejects a lockout duration (5 minutes) shorter than the reset time (30 minutes), so raise AccountLockoutDuration to at least 30 or lower ResetAccountLockoutCounterAfter to at most 5.", notesFor(accountLockout(data)), data)
+	}
+
+	// The BitLocker recovery a failed-attempt limit forces on a PC, ahead of the model's own note.
+	deviceLock := func(name string, data int) string {
+		return policy("./Device/Vendor/MSFT/Policy/Config/DeviceLock/"+name, "int", data)
+	}
+	assert.Regexp(t, `^After 10 failed attempts to unlock it, a Windows PC restarts into BitLocker recovery(?s:.*) ask for an account lockout policy\. A note from the model\.$`,
+		notesFor("<Atomic>"+deviceLock("DevicePasswordEnabled", 0)+deviceLock("MaxDevicePasswordFailedAttempts", 10)+"</Atomic>", "A note from the model."))
+	// But not when the failed-attempt limit is off.
+	assert.Empty(t, notesFor("<Atomic>"+deviceLock("DevicePasswordEnabled", 0)+deviceLock("MaxDevicePasswordFailedAttempts", 0)+"</Atomic>"))
 }

@@ -391,10 +391,13 @@ func nodeLineParts(node *cspNode) []string {
 			parts = append(parts, part)
 		}
 	}
-	// A template's policy takes <data> elements rather than a single value, so its line shows the fragment that
+	// An ADMX-backed policy takes <data> elements rather than a single value, so its line shows the fragment that
 	// enables it.
 	if node.ADMXElements != nil {
 		parts = append(parts, admxFragment(node.ADMXElements))
+	} else if node.ADMXBacked {
+		// Its .admx wasn't in Windows' templates, so which <data> elements it takes isn't known.
+		parts = append(parts, "admx")
 	}
 	// What the node does, only where its values don't already say.  First sentence only, since longer lines have
 	// pulled the model towards whichever node shares a word with the request.
@@ -413,7 +416,7 @@ func nodeLineParts(node *cspNode) []string {
 	return parts
 }
 
-// admxFragment is the fragment that enables a template's policy, with a {placeholder} for each value, e.g.
+// admxFragment is the fragment that enables an ADMX-backed policy, Windows' own or a template's, with a {placeholder} for each value, e.g.
 // <enabled/><data id="HomepageLocation" value="{text: Home page URL}"/>.  Each placeholder carries the element's label,
 // the text beside it in the Group Policy editor, which is often the only thing saying what an element is for.
 func admxFragment(elements []admxElement) string {
@@ -435,9 +438,19 @@ func admxFragment(elements []admxElement) string {
 				shape = "number " + optionalNumber(element.Min) + "-" + optionalNumber(element.Max)
 			}
 		case "list":
-			shape = "list"
-			if element.ExplicitValue {
+			// What names a list's entries take: the request's, their own values, or 1, 2, 3.
+			switch {
+			case element.ExplicitValue:
 				shape = "list of name,value"
+			case element.NamedByValue:
+				shape = "list of value,value"
+			default:
+				shape = "list"
+			}
+		case "text":
+			shape = "text"
+			if element.MaxLength != nil {
+				shape = "text max " + jsjson.NumberString(*element.MaxLength)
 			}
 		default:
 			shape = element.Type
@@ -447,7 +460,8 @@ func admxFragment(elements []admxElement) string {
 			label = ": " + jstext.Trunc(element.Label, 60, "...")
 		}
 		b.WriteString(`<data id="` + element.ID + `" value="{` + shape + label + `}"/>`)
-		if element.Required {
+		// The model must keep an element with no default, since nothing fills it in.
+		if element.DefaultValue == nil {
 			b.WriteString("*")
 		}
 	}
@@ -503,7 +517,11 @@ func (index windowsAreaIndex) windowsPrompts(instructions string, provided []str
 	var schemaDescription, schema string
 	if len(provided) > 0 {
 		schema, admxTemplatesProvided = index.windowsSchema(provided)
-		schemaDescription = renderPrompt("windows-provided-schema.tmpl", nil)
+		// Every element type encodes its value differently, which is where a fragment goes wrong.
+		takesADMXValues := slices.ContainsFunc(provided, func(area string) bool {
+			return slices.ContainsFunc(index.nodesByArea[area], func(node *cspNode) bool { return len(node.ADMXElements) > 0 })
+		})
+		schemaDescription = renderPrompt("windows-provided-schema.tmpl", map[string]bool{"ADMXValues": takesADMXValues})
 		if len(admxTemplatesProvided) > 0 {
 			schemaDescription += renderPrompt("windows-provided-schema-admx.tmpl", nil)
 		}
@@ -514,13 +532,19 @@ func (index windowsAreaIndex) windowsPrompts(instructions string, provided []str
 		}
 		rules = append(rules, windowsRules...)
 		if slices.Contains(provided, "DeviceLock") {
-			rules = append(rules, windowsRuleDeviceLockPasswords)
+			rules = append(rules, windowsRuleDeviceLockPasswords, windowsRuleAccountLockout)
 		}
 		if slices.Contains(provided, "PassportForWork CSP") {
 			rules = append(rules, windowsRulePassportForWork)
 		}
+		if slices.Contains(provided, "ADMX_W32Time") || slices.Contains(provided, "MixedReality") {
+			rules = append(rules, windowsRuleTimeServer)
+		}
 		if slices.Contains(provided, "ADMX_ControlPanelDisplay") {
 			rules = append(rules, windowsRuleWallpaperLock)
+		}
+		if slices.Contains(provided, "UserRights") {
+			rules = append(rules, windowsRuleUserRights)
 		}
 	}
 	allRules := slices.Concat(sharedRules, rules, fleetRules, windowsFleetRules, deliveryNotesRules)

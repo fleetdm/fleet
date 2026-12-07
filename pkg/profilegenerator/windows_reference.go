@@ -27,7 +27,10 @@ type cspNode struct {
 	MustBeWrappedInAtomic bool              `json:"mustBeWrappedInAtomic"`
 	Deprecated            bool              `json:"deprecated"`
 	ADMXTemplate          string            `json:"admxTemplate"`
-	ADMXElements          []admxElement     `json:"admxElements"`
+	// ADMXBacked is a Windows policy backed by an ADMX template.  Its ADMXElements are nil when the template wasn't
+	// found, so which <data> elements it takes isn't known.
+	ADMXBacked   bool          `json:"admxBacked"`
+	ADMXElements []admxElement `json:"admxElements"`
 }
 
 type cspAllowedValue struct {
@@ -50,8 +53,14 @@ type admxElement struct {
 	// The remaining fields describe the element's value, and are only rendered into the prompt.
 	Min           *float64 `json:"min"`
 	Max           *float64 `json:"max"`
+	MaxLength     *float64 `json:"maxLength"`
 	Required      bool     `json:"required"`
 	ExplicitValue bool     `json:"explicitValue"`
+	// NamedByValue is a list whose entries are named by their own values.
+	NamedByValue bool `json:"namedByValue"`
+	// DefaultValue is what the Group Policy editor starts the element at, or nil for one that can only come from the
+	// request.
+	DefaultValue *string `json:"defaultValue"`
 }
 
 type admxElementItem struct {

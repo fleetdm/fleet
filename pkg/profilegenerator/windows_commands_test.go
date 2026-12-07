@@ -165,6 +165,20 @@ func TestWindowsProfileKeepsValuesWellFormed(t *testing.T) {
 	assert.Contains(t, built.Profile, "<Data><![CDATA[<enabled/>]]></Data>")
 }
 
+func TestWindowsProfileWritesUserRightsEscapedRatherThanInCDATA(t *testing.T) {
+	built := buildCommands(t, `[
+		{"verb": "Replace", "locURI": "./Device/Vendor/MSFT/Policy/Config/UserRights/AllowLocalLogOn", "data": "*S-1-5-32-544&#xF000;R&D"},
+		{"verb": "Replace", "locURI": "./Device/Vendor/MSFT/Policy/Config/UserRights/DenyLocalLogOn", "data": "<![CDATA[R&D]]>"},
+		{"verb": "Replace", "locURI": "./Device/Vendor/MSFT/Policy/Config/UserRights/BackupFilesAndDirectories", "data": "*S-1-5-32-544&#xF000;*S-1-5-32-551"}
+	]`, false)
+	assert.Empty(t, built.UnusableCommands)
+	assert.Empty(t, wellFormedCommands(built.Profile))
+	assert.NotContains(t, built.Profile, "CDATA")
+	assert.Contains(t, built.Profile, "<Data>*S-1-5-32-544&#xF000;R&amp;D</Data>")
+	assert.Contains(t, built.Profile, "<Data>R&amp;D</Data>")
+	assert.Contains(t, built.Profile, "<Data>*S-1-5-32-544&#xF000;*S-1-5-32-551</Data>")
+}
+
 func TestWindowsProfileAddsWiFiNetworks(t *testing.T) {
 	built := buildCommands(t, `[
 		{"verb": "Add", "wifi": {"ssid": "A Network", "security": "WPA2Personal", "passphrase": "aaaaaaapassword"}},

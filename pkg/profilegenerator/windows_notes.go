@@ -3,8 +3,10 @@ package profilegenerator
 import (
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 
+	"github.com/fleetdm/fleet/v4/pkg/profilegenerator/internal/jsjson"
 	"github.com/fleetdm/fleet/v4/pkg/profilegenerator/internal/jstext"
 	"github.com/fleetdm/fleet/v4/pkg/profilegenerator/schema"
 )
@@ -110,6 +112,44 @@ func notesOnWindowsNodesThatMayDoNothing(reference *windowsReference, profile st
 		return removeWindowsStore.MatchString(item.locURI) && enabledFragment.MatchString(item.data)
 	}) {
 		notes = append(notes, "Turning off the Microsoft Store works only on Windows Enterprise, Education, and IoT Enterprise. On Windows Pro, the Store stays available, and blocking it there takes an AppLocker rule.")
+	}
+
+	// A <data> id the policy's ADMX template doesn't define, or that no template Windows ships can confirm.
+	admxBackedNodes := map[string]*cspNode{}
+	for i := range reference.nodes {
+		if reference.nodes[i].ADMXBacked {
+			admxBackedNodes[comparableLocURI(reference.nodes[i].LocURI)] = &reference.nodes[i]
+		}
+	}
+	var unknownDataIDs, uncheckedDataIDs []string
+	for _, item := range items {
+		node := admxBackedNodes[comparableLocURI(item.locURI)]
+		if node == nil {
+			continue
+		}
+		for _, id := range dataIDsIn(item.data, true) {
+			nodeAndID := lastTwoSegments(item.locURI) + ": " + id
+			switch {
+			case node.ADMXElements == nil:
+				uncheckedDataIDs = append(uncheckedDataIDs, nodeAndID)
+			case !slices.ContainsFunc(node.ADMXElements, func(element admxElement) bool { return element.ID == id }):
+				unknownDataIDs = append(unknownDataIDs, nodeAndID)
+			}
+		}
+	}
+	switch unknownDataIDs = uniqueStrings(unknownDataIDs); len(unknownDataIDs) {
+	case 0:
+	case 1:
+		notes = append(notes, fmt.Sprintf("Check the <data> id %s: not in Windows' ADMX templates, so the device will reject its policy.", unknownDataIDs[0]))
+	default:
+		notes = append(notes, fmt.Sprintf("Check the <data> ids %s: not in Windows' ADMX templates, so the device will reject their policies.", strings.Join(unknownDataIDs, ", ")))
+	}
+	switch uncheckedDataIDs = uniqueStrings(uncheckedDataIDs); len(uncheckedDataIDs) {
+	case 0:
+	case 1:
+		notes = append(notes, fmt.Sprintf("Check the <data> id %s: its policy isn't in Windows' ADMX templates, so it couldn't be checked.", uncheckedDataIDs[0]))
+	default:
+		notes = append(notes, fmt.Sprintf("Check the <data> ids %s: their policies aren't in Windows' ADMX templates, so they couldn't be checked.", strings.Join(uncheckedDataIDs, ", ")))
 	}
 	return notes
 }
@@ -238,9 +278,9 @@ func addADMXInstallCommands(reference *windowsReference, profile string) (withAD
 		switch len(unknownDataIDs) {
 		case 0:
 		case 1:
-			notes = append(notes, fmt.Sprintf("Check the <data> id %s: not in the vendor's ADMX template.", unknownDataIDs[0]))
+			notes = append(notes, fmt.Sprintf("Check the <data> id %s: not in the vendor's ADMX template, so the device will reject its policy.", unknownDataIDs[0]))
 		default:
-			notes = append(notes, fmt.Sprintf("Check the <data> ids %s: not in the vendor's ADMX template.", strings.Join(unknownDataIDs, ", ")))
+			notes = append(notes, fmt.Sprintf("Check the <data> ids %s: not in the vendor's ADMX template, so the device will reject their policies.", strings.Join(unknownDataIDs, ", ")))
 		}
 		return notes
 	}
@@ -373,17 +413,17 @@ const (
 	deviceLockPasswordEffect   = "apply to a PIN as well as a password, and applying them makes every local account change its password at next sign-in"
 )
 
+// setsDeviceLockNode is whether a profile sets any of these DeviceLock nodes, named in lowercase.
+func setsDeviceLockNode(profile string, nodes []string) bool {
+	return slices.ContainsFunc(deviceLockLocURIEnd.FindAllStringSubmatch(profile, -1), func(match []string) bool {
+		return slices.Contains(nodes, strings.ToLower(match[1]))
+	})
+}
+
 // windowsPasswordPolicyNote says which of the DeviceLock area's two sets of password nodes a profile used, or is
 // empty.
 func windowsPasswordPolicyNote(profile, instructions string) string {
-	var nodesSet []string
-	for _, match := range deviceLockLocURIEnd.FindAllStringSubmatch(profile, -1) {
-		nodesSet = append(nodesSet, strings.ToLower(match[1]))
-	}
-	setsAny := func(nodes []string) bool {
-		return slices.ContainsFunc(nodesSet, func(node string) bool { return slices.Contains(nodes, node) })
-	}
-	setsAccountPasswordPolicy, setsDeviceLockPassword := setsAny(accountPasswordPolicyNodes), setsAny(deviceLockPasswordNodes)
+	setsAccountPasswordPolicy, setsDeviceLockPassword := setsDeviceLockNode(profile, accountPasswordPolicyNodes), setsDeviceLockNode(profile, deviceLockPasswordNodes)
 	switch {
 	case setsAccountPasswordPolicy && setsDeviceLockPassword:
 		return fmt.Sprintf("This profile sets both Windows' password policy for user accounts and the device lock's password settings. The account settings %s. The device lock settings %s.", accountPasswordPolicyReach, deviceLockPasswordEffect)
@@ -430,4 +470,79 @@ func wallpaperNote(profile string) string {
 		return "Users can still change the wallpaper until an image is set too: enable ADMX_Desktop/Wallpaper with the path of a .bmp or .jpg already on each host, or, on Windows Enterprise and Education, set Personalization/DesktopImageUrl to an https URL."
 	}
 	return ""
+}
+
+// dataSetAt is the <Data> of each item a profile sets at a LocURI, without a CDATA wrapper.
+func dataSetAt(profile string, locURIPattern interface{ MatchString(string) bool }) []string {
+	var data []string
+	for _, item := range plainItem.FindAllString(profile, -1) {
+		if locURIPattern.MatchString(firstSubmatch(plainItemLocURI, item)) {
+			data = append(data, withoutCDATAWrapper(firstSubmatch(plainItemData, item)))
+		}
+	}
+	return data
+}
+
+var (
+	accountLockoutPolicy    = jstext.MustCompileRegexp(`(?i)/Policy/Config/DeviceLock/AccountLockoutPolicy$`)
+	accountLockoutValues    = jstext.MustCompileRegexp(`^AccountLockoutDuration:(\d+),\s*AccountLockoutThreshold:(\d+),\s*ResetAccountLockoutCounterAfter:(\d+)$`)
+	maxFailedUnlockAttempts = jstext.MustCompileRegexp(`(?i)/Policy/Config/DeviceLock/MaxDevicePasswordFailedAttempts$`)
+	positiveWholeNumber     = jstext.MustCompileRegexp(`^\s*0*[1-9]\d*\s*$`)
+)
+
+// accountLockoutNotes are the account lockout values a profile ended up with, or what to change in them.
+//
+// Instructions rarely give all three lockout values, so the admin is shown the ones the profile ended up with.
+// Microsoft's description of the node leaves out its format, and the device rejects a value in any other.
+func accountLockoutNotes(profile string) []string {
+	var notes []string
+	for _, data := range dataSetAt(profile, accountLockoutPolicy) {
+		match := accountLockoutValues.FindStringSubmatch(jstext.Trim(data))
+		var duration, threshold, resetAfter float64
+		if match != nil {
+			duration, threshold, resetAfter = parseWholeNumber(match[1]), parseWholeNumber(match[2]), parseWholeNumber(match[3])
+		}
+		if match == nil || threshold > 999 || duration > 99999 || resetAfter < 1 || resetAfter > 99999 {
+			notes = append(notes, "Check the value of AccountLockoutPolicy: Windows takes AccountLockoutDuration:<minutes>, AccountLockoutThreshold:<attempts>, ResetAccountLockoutCounterAfter:<minutes>, with 0 to 999 attempts, a reset time of 1 to 99999 minutes, and a duration of either 0, which keeps accounts locked until an administrator unlocks them, or 1 to 99999 minutes and at least the reset time.")
+			continue
+		}
+		// The model keeps a duration and reset time the request gives, and which one to change is the admin's call: a
+		// longer lockout and a shorter count window trade off differently.  Rejected even with a threshold of 0.
+		if duration > 0 && duration < resetAfter {
+			notes = append(notes, fmt.Sprintf("Change AccountLockoutPolicy before deploying it: Windows rejects a lockout duration (%[1]s minutes) shorter than the reset time (%[2]s minutes), so raise AccountLockoutDuration to at least %[2]s or lower ResetAccountLockoutCounterAfter to at most %[1]s.", jsjson.NumberString(duration), jsjson.NumberString(resetAfter)))
+			continue
+		}
+		reach := "Account lockout settings " + accountPasswordPolicyReach + "."
+		if setsDeviceLockNode(profile, accountPasswordPolicyNodes) {
+			reach = "Account lockout has the same Windows requirement."
+		}
+		if threshold == 0 {
+			notes = append(notes, "Account lockout is off, so accounts don't lock however many failed sign-in attempts there are. "+reach)
+			continue
+		}
+		locks := "for " + jsjson.NumberString(duration) + " minutes"
+		if duration == 0 {
+			locks = "until an administrator unlocks them"
+		}
+		notes = append(notes, fmt.Sprintf("Accounts lock %s after %s failed sign-in attempts, and the count of failed attempts goes back to 0 after %s minutes without one. Values the instructions left out were filled in from Microsoft's security baseline. %s Removing this profile doesn't turn account lockout off, because Windows rejects the removal. To turn it off, set AccountLockoutThreshold to 0 in this profile instead.", locks, jsjson.NumberString(threshold), jsjson.NumberString(resetAfter), reach))
+	}
+	return notes
+}
+
+// bitLockerRecoveryNote says a failed-attempt limit forces BitLocker recovery, or is empty.
+//
+// Microsoft's description says the device is wiped, but a PC goes into BitLocker recovery instead.
+func bitLockerRecoveryNote(profile string) string {
+	for _, data := range dataSetAt(profile, maxFailedUnlockAttempts) {
+		if positiveWholeNumber.MatchString(data) {
+			return fmt.Sprintf("After %s failed attempts to unlock it, a Windows PC restarts into BitLocker recovery and can't be used until someone enters its recovery key. A PC without BitLocker isn't affected. To lock only the account instead, ask for an account lockout policy.", jsjson.NumberString(parseWholeNumber(jstext.Trim(data))))
+		}
+	}
+	return ""
+}
+
+// parseWholeNumber is Number(digits) in JavaScript, which is approximate past 2^53.
+func parseWholeNumber(digits string) float64 {
+	n, _ := strconv.ParseFloat(digits, 64)
+	return n
 }

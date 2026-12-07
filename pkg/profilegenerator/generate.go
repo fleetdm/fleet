@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"slices"
 	"time"
 
 	"github.com/fleetdm/fleet/v4/pkg/profilegenerator/internal/jsjson"
@@ -189,7 +190,9 @@ func (g *Generator) generateWindows(ctx context.Context, instructions string) (*
 	if notes := field(response, "deliveryNotes"); isTruthy(notes) {
 		generated.DeliveryNotes = jsjson.ToString(notes)
 	}
-	generated.DeliveryNotes = joinNotes(append([]string{generated.DeliveryNotes}, notesOnWindowsNodesThatMayDoNothing(reference, generated.Profile)...)...)
+	var defaultNotes []string
+	generated.Profile, defaultNotes = withADMXDataDefaults(reference, generated.Profile)
+	generated.DeliveryNotes = joinNotes(slices.Concat([]string{generated.DeliveryNotes}, notesOnWindowsNodesThatMayDoNothing(reference, generated.Profile), defaultNotes)...)
 	withInstalls, err := addADMXInstallCommands(reference, generated.Profile)
 	if err != nil {
 		return nil, ctxerr.Wrap(ctx, err, "adding ADMX install commands")
@@ -202,6 +205,9 @@ func (g *Generator) generateWindows(ctx context.Context, instructions string) (*
 	generated.DeliveryNotes = withChromeHomepageNote(generated.Profile, generated.DeliveryNotes)
 	generated.DeliveryNotes = joinNotes(generated.DeliveryNotes, windowsPasswordPolicyNote(generated.Profile, instructions), windowsHelloTenantNote(generated.Profile))
 	generated.DeliveryNotes = joinNotes(generated.DeliveryNotes, wallpaperNote(generated.Profile))
+	generated.DeliveryNotes = joinNotes(append([]string{generated.DeliveryNotes}, accountLockoutNotes(generated.Profile)...)...)
+	// First, since it locks everyone out of the device rather than one account.
+	generated.DeliveryNotes = joinNotes(bitLockerRecoveryNote(generated.Profile), generated.DeliveryNotes)
 	result.Profile = generated
 	return result, nil
 }

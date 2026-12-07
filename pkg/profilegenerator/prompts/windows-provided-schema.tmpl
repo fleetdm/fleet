@@ -19,14 +19,28 @@ another node that does the same thing.  `range=[a-b]` is the node's allowed nume
 is a node the setting depends on, which belongs in the profile alongside it.  The format on each line is
 the node's declared DFFormat (`node` is an interior node that holds children, not a value): give a value legal for it, rather than reasoning about the value's type from its name.
 
-A node in an `ADMX_` area is always ADMX-backed, whatever its description says.  Any other Policy CSP node
-listed as `chr` with no values is either a text setting or an ADMX-backed policy, and it is ADMX-backed when
-its description says it turns something on or off -- it enables, disables, prevents, allows, or turns off a
-feature.  An ADMX-backed node's "data" is <enabled/> to apply what the description says and
-<disabled/> to stop applying it, never 1 or 0.  Otherwise the node's "data" is the text the
-request calls for.
+An ADMX-backed node never takes a bare value, 1 or 0 included, but a policy fragment, and its line shows the
+fragment that enables it: <enabled/> to apply what the description says, then a <data> element for each
+value the policy takes, with a {placeholder} for the value.  Copy the fragment into "data", keep a <data>
+element for each value the request gives and drop the rest, which are set to their Group Policy defaults
+for you, and replace each {placeholder}, braces included, with the value.  A <data> element followed by * has
+no default, so keep it whenever the policy is enabled.  To stop applying a policy, the fragment is <disabled/>
+alone.  Never write a <data> element its line does not show: nothing catches an id the policy does not define
+before the device does.  `admx` marks an
+ADMX-backed node whose values are not known: its fragment is <enabled/> or <disabled/> alone, and if the
+request needs a value set on it, return the "couldNotGenerateProfile" shape and name the node.  Any other
+`chr` node's "data" is the text the request calls for.
 
-This is authoritative for the groups below and settles their node names, paths, formats and values.  It
+{{if .ADMXValues}}Encode each value by the kind its placeholder names: text as given, within its max length if it shows one;
+number as digits within its range; boolean as true or false; a choice (a=label|b=label) as the value
+before the = sign -- never the label, and never its position in the list; multiText as its strings joined
+by &#xF000;; a list as name/value pairs
+joined by &#xF000; -- for a plain list, name the entries 1, 2, 3 (1&#xF000;first&#xF000;2&#xF000;second);
+for a list of value,value, name each entry by its own value (first&#xF000;first&#xF000;second&#xF000;second);
+for a list of name,value, use the names the request gives.  The fragment is parsed as XML, so write & < > "
+inside a value as &amp; &lt; &gt; &quot;.
+
+{{end}}This is authoritative for the groups below and settles their node names, paths, formats and values.  It
 is not the whole CSP reference, and what is missing decides between two different answers.  If no node here
 enforces what was asked, return the "couldNotGenerateProfile" shape and name what you were looking for,
 rather than recalling a node from a group you were not given.  But if a node here does enforce it and the

@@ -53,6 +53,8 @@ var (
 	wrappedInCDATA     = regexp.MustCompile(`^[` + jstext.Space + `]*<!\[CDATA\[((?s:.*))\]\]>[` + jstext.Space + `]*$`)
 	startOfLine        = regexp.MustCompile(`(?m)^`)
 	serverToTrust      = regexp.MustCompile(`<ServerNames>[^<]|<TrustedRootCA`)
+	userRightsNode     = regexp.MustCompile(`(?i)/Policy/Config/UserRights/[^/]+$`)
+	escapedSeparator   = regexp.MustCompile(`(?i)&amp;#xF000;`)
 )
 
 // buildWindowsProfileFromCommands writes a Windows CSP profile from the commands chosen for it, taking each node's
@@ -195,7 +197,13 @@ func buildWindowsProfileFromCommands(reference *windowsReference, commands []jsj
 		}
 		lines = append(lines, "    <Target>", "      <LocURI>"+escapeXML(item.locURI)+"</LocURI>", "    </Target>")
 		if item.data != nil {
-			lines = append(lines, "    <Data>"+syncMLData(*item.data, item.format)+"</Data>")
+			data := syncMLData(*item.data, item.format)
+			// UserRights values are flat lists of accounts, never XML, and their &#xF000; separator only reaches Windows
+			// as a character reference, which CDATA would keep as literal text.
+			if userRightsNode.MatchString(item.locURI) {
+				data = escapedSeparator.ReplaceAllString(escapeXML(withoutCDATAWrapper(jsjson.ToString(*item.data))), "&#xF000;")
+			}
+			lines = append(lines, "    <Data>"+data+"</Data>")
 		}
 		rendered = append(rendered, strings.Join(append(lines, "  </Item>", "</"+item.verb+">"), "\n"))
 	}
