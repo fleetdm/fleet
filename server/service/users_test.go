@@ -896,10 +896,22 @@ func TestRequirePasswordResetRejectsAPIOnlyUser(t *testing.T) {
 		return &fleet.User{ID: id, APIOnly: true, GlobalRole: new(fleet.RoleAdmin)}, nil
 	}
 
-	_, err := svc.RequirePasswordReset(test.UserContext(ctx, test.UserAdmin), 42, true)
+	var setTo []bool
+	ds.SetUserAdminForcedPasswordResetFunc = func(ctx context.Context, userID uint, required bool) error {
+		setTo = append(setTo, required)
+		return nil
+	}
+	adminCtx := test.UserContext(ctx, test.UserAdmin)
+
+	_, err := svc.RequirePasswordReset(adminCtx, 42, true)
 	var invalid *fleet.InvalidArgumentError
 	require.ErrorAs(t, err, &invalid)
-	assert.False(t, ds.SetUserAdminForcedPasswordResetFuncInvoked)
+	assert.Empty(t, setTo)
+
+	user, err := svc.RequirePasswordReset(adminCtx, 42, false)
+	require.NoError(t, err)
+	assert.False(t, user.AdminForcedPasswordReset)
+	assert.Equal(t, []bool{false}, setTo)
 }
 
 func testUsersRequirePasswordReset(t *testing.T, ds *mysql.Datastore) {

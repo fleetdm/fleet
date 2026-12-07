@@ -1138,6 +1138,13 @@ func (s *integrationEnterpriseTestSuite) TestAPIOnlyUserRequirePasswordReset() {
 			http.StatusUnprocessableEntity)
 	}
 
+	// POST /users/admin creates API-only users with the flag set by default; clearing it must keep working.
+	require.NoError(t, s.ds.SetUserAdminForcedPasswordReset(t.Context(), peerID, true))
+	s.Do("POST", fmt.Sprintf("/api/latest/fleet/users/%d/require_password_reset", peerID), map[string]any{"require": false}, http.StatusOK)
+	peer, err := s.ds.UserByID(t.Context(), peerID)
+	require.NoError(t, err)
+	require.False(t, peer.AdminForcedPasswordReset)
+
 	res := s.Do("GET", "/api/latest/fleet/config", nil, http.StatusForbidden)
 	body, err := io.ReadAll(res.Body)
 	require.NoError(t, err)
