@@ -5,7 +5,7 @@
 ## Key takeaways
 
 - **See all of it, not just the apps you approved.** The AI governance dashboard inventories desktop apps, command-line agents, editor plugins, browser extensions, MCP servers, and agent instruction files on every computer.
-- **MCP servers are the new integrations list.** On Fleet's own computers, AI tools connect to 77 MCP servers, each one a door to data or actions.
+- **MCP servers are the new integrations list.** On Fleet's own computers, AI tools connect to 79 MCP servers, each one a door to data or actions.
 - **Risk shows up as settings, not software.** The dashboard flags configurations such as agents started with permission checks turned off and credentials stored in MCP config files.
 - **Visibility without surveillance.** It never shows command lines, launch arguments, environment values, or usernames, and file paths start at `~`.
 - **Start with visibility, then decide.** Knowing what's there comes before any policy, and tomorrow's article covers the policy side.
@@ -36,14 +36,14 @@ The dashboard reads fleetd's `ai_tools` table every hour on macOS, Windows, and 
 - Live connections to AI services
 - Agent instruction files, such as `AGENTS.md` and `CLAUDE.md`
 
-![How AI tools run: browser extensions, desktop apps, terminals, MCP configs, and editors](../website/assets/images/articles/12-days-of-dex-ai-governance-how-ai-tools-run-548x681@2x.png)
+![How AI tools run: browser extensions, desktop apps, terminals, MCP configs, and editors](../website/assets/images/articles/12-days-of-dex-ai-governance-how-ai-tools-run-557x662@2x.png)
 
 A product counts once per computer, however many ways it's installed. It counts as active when the report saw it running or connected, when Fleet's software inventory shows its app was opened, or when its coding agent ran a session there.
 
-<!-- Numbers and screenshots both come from the Nov 19, 2026 snapshot of Fleet's Workstations fleet. If you reshoot, re-pull the numbers in the same session. -->
-On Fleet's own computers, that added up to 35 distinct AI products.
+<!-- Numbers and screenshots both come from the Dec 7, 2026 snapshot of Fleet's Workstations fleet. If you reshoot, re-pull the numbers in the same session. -->
+On Fleet's own computers, that added up to 33 distinct AI products.
 
-![Active computers by AI product on Fleet's computers](../website/assets/images/articles/12-days-of-dex-ai-governance-active-by-product-547x681@2x.png)
+![Active computers by AI product on Fleet's computers](../website/assets/images/articles/12-days-of-dex-ai-governance-active-by-product-557x662@2x.png)
 
 ## MCP servers: what your AI tools can reach
 
@@ -55,7 +55,7 @@ Mohammed Saqr of Block asked the question every IT team should be asking:
 >
 > Mohammed Saqr, Block
 
-The dashboard answers it with a list of every MCP server your AI tools connect to, and how many computers use each one. On Fleet's own computers, that list has 77 entries.
+The dashboard answers it with a list of every MCP server your AI tools connect to, and how many computers use each one. On Fleet's own computers, that list has 79 entries.
 
 ## The settings worth a conversation
 
