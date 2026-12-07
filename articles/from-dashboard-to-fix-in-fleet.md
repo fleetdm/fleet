@@ -32,9 +32,14 @@ On the AI governance dashboard, every decision you make becomes something Fleet 
 
 Akira Okamoto, director of IT infrastructure at Veeva, described where this is heading at Fleet's Virtual Summit:
 
-> "Instead of giving that user months to remediate themselves, just try to start applying auto remediations."
->
-> Akira Okamoto, Director of IT Infrastructure, Veeva
+<div purpose="attribution-quote">
+
+*Instead of giving that user months to remediate themselves, just try to start applying auto remediations.*
+
+**Akira Okamoto**
+
+Director of IT Infrastructure, Veeva
+</div>
 
 Copy the policies as YAML, add them to your GitOps policies file, and automate a script or a ticket when one fails.
 
