@@ -81,11 +81,11 @@ The next urgent patch is coming. Knowing how long the last ten took, and which c
 - **Get a demo:** [Talk to us](/contact) about patching macOS, Windows, and Linux with Fleet.
 
 ---
-*This is day 4 of [12 days of DEX](/articles/dex-overview-one-page-for-every-computer). Next: every AI tool, MCP server, and risky setting on your computers.*
+*This is day 4 of [12 days of DEXmas](/articles/dex-overview-one-page-for-every-computer). Next: every AI tool, MCP server, and risky setting on your computers.*
 
 <meta name="articleTitle" value="How many days does an update take to reach every computer?">
 <meta name="authorFullName" value="Allen Houchins">
 <meta name="authorGitHubUsername" value="allenhouchins">
 <meta name="publishedOn" value="2026-12-10">
 <meta name="category" value="articles">
-<meta name="description" value="Day 4 of 12 days of DEX: time how long each macOS, Windows, Linux, and app update takes to reach every computer, and find the ones dragging the tail.">
+<meta name="description" value="Day 4 of 12 days of DEXmas: time how long each macOS, Windows, Linux, and app update takes to reach every computer, and find what drags the tail.">
