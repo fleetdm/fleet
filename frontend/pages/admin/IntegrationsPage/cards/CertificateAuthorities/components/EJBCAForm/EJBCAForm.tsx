@@ -8,6 +8,7 @@ import useFormValidation, { IFormErrors } from "hooks/useFormValidation";
 import { ICertificateAuthorityPartial } from "interfaces/certificates";
 import { MAX_ENTITY_CHAR_LENGTH } from "utilities/constants";
 import { monthDayYearFormat } from "utilities/date_format";
+import { formatFleet5RemovalMessage } from "utilities/helpers";
 
 import {
   MAX_P12_SIZE_BYTES,
@@ -148,6 +149,18 @@ const EJBCAForm = ({
     clearFieldError("clientP12");
   };
 
+  const getEJBCAFieldProps = (
+    field: Parameters<typeof getTextFieldProps>[0]
+  ) => {
+    const props = getTextFieldProps(field);
+    return {
+      ...props,
+      error: props.error
+        ? formatFleet5RemovalMessage(props.error, "default") ?? props.error
+        : props.error,
+    };
+  };
+
   // Saving while the file is still being read would submit the form without it.
   const submitUnlessReading = (formData: IEJBCAFormData) =>
     isReadingP12.current ? undefined : onSubmit(formData);
@@ -165,7 +178,7 @@ const EJBCAForm = ({
     <form className={baseClass} onSubmit={handleSubmit(submitUnlessReading)}>
       <InputField
         label="Name"
-        {...getTextFieldProps("name")}
+        {...getEJBCAFieldProps("name")}
         helpText="Letters, numbers, and underscores only. Fleet will create configuration profile variables with the name as suffix (e.g. $FLEET_VAR_EJBCA_DATA_WIFI_CERTIFICATE)."
         placeholder="WIFI_CERTIFICATE"
         disabled={isSubmitting}
@@ -173,7 +186,7 @@ const EJBCAForm = ({
       />
       <InputField
         label="URL"
-        {...getTextFieldProps("url")}
+        {...getEJBCAFieldProps("url")}
         helpText="EJBCA instance URL."
         placeholder="https://ejbca.example.com:8443"
         disabled={isSubmitting}
@@ -199,7 +212,7 @@ const EJBCAForm = ({
       {(!isEditing || p12File) && (
         <InputField
           label="Client certificate password"
-          {...getTextFieldProps("password")}
+          {...getEJBCAFieldProps("password")}
           type="password"
           helpText="Password of the .p12 file."
           disabled={isSubmitting}
@@ -207,7 +220,7 @@ const EJBCAForm = ({
       )}
       <InputField
         label="Trust CA bundle"
-        {...getTextFieldProps("trustCABundle")}
+        {...getEJBCAFieldProps("trustCABundle")}
         type="textarea"
         inputClassName={`${baseClass}__trust-ca-bundle`}
         helpText="PEM-encoded CA certificates that sign the HTTPS certificate of your EJBCA server. If you leave it empty, Fleet trusts public CAs. (optional)"
@@ -216,7 +229,7 @@ const EJBCAForm = ({
       />
       <InputField
         label="CA name"
-        {...getTextFieldProps("caName")}
+        {...getEJBCAFieldProps("caName")}
         helpText="Name of the CA in EJBCA that issues the certificates."
         placeholder="ManagementCA"
         disabled={isSubmitting}
@@ -224,7 +237,7 @@ const EJBCAForm = ({
       />
       <InputField
         label="Certificate profile name"
-        {...getTextFieldProps("certificateProfileName")}
+        {...getEJBCAFieldProps("certificateProfileName")}
         helpText="Name of the certificate profile in EJBCA."
         placeholder="ENDUSER"
         disabled={isSubmitting}
@@ -232,7 +245,7 @@ const EJBCAForm = ({
       />
       <InputField
         label="End entity profile name"
-        {...getTextFieldProps("endEntityProfileName")}
+        {...getEJBCAFieldProps("endEntityProfileName")}
         helpText="Name of the end entity profile in EJBCA."
         placeholder="WIFI_DEVICES"
         disabled={isSubmitting}
@@ -240,7 +253,7 @@ const EJBCAForm = ({
       />
       <InputField
         label="Certificate common name (CN)"
-        {...getTextFieldProps("commonName")}
+        {...getEJBCAFieldProps("commonName")}
         helpText="Certificates delivered to your hosts will have this CN in the subject."
         placeholder="$FLEET_VAR_HOST_HARDWARE_SERIAL"
         disabled={isSubmitting}
@@ -248,7 +261,7 @@ const EJBCAForm = ({
       />
       <InputField
         label="End entity username"
-        {...getTextFieldProps("usernameTemplate")}
+        {...getEJBCAFieldProps("usernameTemplate")}
         helpText="EJBCA creates an end entity with this username for each host. If you leave it empty, Fleet uses the CN. (optional)"
         placeholder="$FLEET_VAR_HOST_HARDWARE_SERIAL"
         disabled={isSubmitting}
@@ -256,7 +269,7 @@ const EJBCAForm = ({
       />
       <InputField
         label="User principal name (UPN)"
-        {...getTextFieldProps("userPrincipalName")}
+        {...getEJBCAFieldProps("userPrincipalName")}
         helpText="Certificates delivered to your hosts will have this UPN attribute in Subject Alternative Name (SAN). (optional)"
         placeholder="$FLEET_VAR_HOST_HARDWARE_SERIAL"
         disabled={isSubmitting}

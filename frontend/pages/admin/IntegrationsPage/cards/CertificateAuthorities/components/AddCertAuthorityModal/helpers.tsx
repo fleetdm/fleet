@@ -358,7 +358,7 @@ export const getEJBCAErrorMessage = (
           <React.Fragment key={reason}>
             {reason.startsWith(PRIVATE_KEY_NOT_CONFIGURED_REASON)
               ? PRIVATE_KEY_NOT_CONFIGURED_ERROR
-              : reason}{" "}
+              : formatFleet5RemovalMessage(reason) ?? reason}{" "}
           </React.Fragment>
         );
       })}
