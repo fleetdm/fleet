@@ -31,7 +31,7 @@ func TestStableFraction(t *testing.T) {
 		v := stableFraction(u, "k")
 		require.GreaterOrEqual(t, v, 0.0)
 		require.Less(t, v, 1.0)
-		require.Equal(t, v, stableFraction(u, "k"))
+		require.InDelta(t, v, stableFraction(u, "k"), 0)
 	}
 	u := uuid.NewString()
 	assert.NotEqual(t, stableFraction(u, "a"), stableFraction(u, "b"))
@@ -52,7 +52,8 @@ func TestInstallPermafailCohort(t *testing.T) {
 	for _, u := range hosts[:100] {
 		require.False(t, inInstallPermafailCohort(u, 0))
 		require.True(t, inInstallPermafailCohort(u, 1))
-		require.Equal(t, inInstallPermafailCohort(u, 0.3), inInstallPermafailCohort(u, 0.3))
+		inCohort := inInstallPermafailCohort(u, 0.3)
+		require.Equal(t, inCohort, inInstallPermafailCohort(u, 0.3))
 	}
 }
 
@@ -66,7 +67,7 @@ func TestRunPolicySticky(t *testing.T) {
 			name := fmt.Sprintf("fleet_policy_query_%d", p)
 			first := len(a.runPolicy(name, "SELECT 1 FROM os_version"))
 			for range 5 {
-				require.Equal(t, first, len(a.runPolicy(name, "SELECT 1 FROM os_version")))
+				require.Len(t, a.runPolicy(name, "SELECT 1 FROM os_version"), first)
 			}
 			passes += first
 		}
@@ -92,7 +93,7 @@ func TestHostSeed(t *testing.T) {
 	a, b := hostSeed{seed: 42, index: 7}, hostSeed{seed: 42, index: 7}
 	require.Equal(t, a.uuid("host-uuid"), b.uuid("host-uuid"))
 	require.Equal(t, a.str("serial", serialCharset, 12), b.str("serial", serialCharset, 12))
-	require.Equal(t, a.fraction("mdm"), b.fraction("mdm"))
+	require.InDelta(t, a.fraction("mdm"), b.fraction("mdm"), 0)
 
 	_, err := uuid.Parse(a.uuid("host-uuid"))
 	require.NoError(t, err)
@@ -105,12 +106,13 @@ func TestHostSeed(t *testing.T) {
 	}
 
 	// Neighbouring hosts, and the same host index in another container, are different hosts.
-	seen := map[string]bool{}
+	seen := map[string]struct{}{}
 	for seed := int64(1); seed <= 20; seed++ {
 		for index := 1; index <= 500; index++ {
 			u := hostSeed{seed: seed, index: index}.uuid("host-uuid")
-			require.False(t, seen[u], "duplicate UUID for seed %d index %d", seed, index)
-			seen[u] = true
+			_, dup := seen[u]
+			require.False(t, dup, "duplicate UUID for seed %d index %d", seed, index)
+			seen[u] = struct{}{}
 		}
 	}
 }
@@ -134,7 +136,8 @@ func TestSelectKernelsStableForSeed(t *testing.T) {
 	}
 	for index := 1; index <= 50; index++ {
 		id := hostSeed{seed: 9, index: index}
-		require.Equal(t, selectKernels(id.rng("kernels"), kernels), selectKernels(id.rng("kernels"), kernels))
+		first := selectKernels(id.rng("kernels"), kernels)
+		require.Equal(t, first, selectKernels(id.rng("kernels"), kernels))
 	}
 }
 
@@ -340,7 +343,7 @@ func TestOnlineWindows(t *testing.T) {
 	assert.InDelta(t, 0.3, float64(staleCount)/hosts, 0.03)
 
 	// About 70% x 73% of hosts are online at any hour of the day.
-	for h := 0; h < 24; h++ {
+	for h := range 24 {
 		at := start.Add(time.Duration(h) * time.Hour)
 		online := 0
 		for _, a := range agents {
@@ -358,7 +361,7 @@ func TestOnlineWindows(t *testing.T) {
 		a = agents[1]
 	}
 	minutesOnline := 0
-	for m := 0; m < 24*60; m++ {
+	for m := range 24 * 60 {
 		at := start.Add(time.Duration(m) * time.Minute)
 		if a.online(at) {
 			minutesOnline++

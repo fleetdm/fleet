@@ -102,7 +102,7 @@ var (
 
 	installerMetadataCache installer_cache.Metadata
 
-	linuxRandomBuildNumber = randomString(8)
+	linuxRandomBuildNumber string
 )
 
 func loadMacOSVulnerableSoftware() {
@@ -1138,8 +1138,8 @@ func newAgent(
 	}
 
 	// AI agent sessions come from fleetd tables, so only fleetd hosts report them.
-	if deviceAuthToken != nil && rand.Float64() < aiSessions.prob { //nolint:gosec // ignore weak randomizer
-		agent.aiSessions = newAISessionsSim(aiSessions, agentOS, rand.Int63(), time.Now()) //nolint:gosec // ignore weak randomizer
+	if deviceAuthToken != nil && id.fraction("ai-sessions") < aiSessions.prob {
+		agent.aiSessions = newAISessionsSim(aiSessions, agentOS, id.rng("ai-sessions").Int63(), time.Now())
 	}
 
 	// Windows MDM agents can be woken on demand by the server, so give them a wake channel for the MDM loop.
@@ -1266,7 +1266,7 @@ func (a *agent) runLoop(i int, onlyAlreadyEnrolled bool) {
 		a.seedEnrollmentProfile()
 		a.stats.IncrementMDMEnrollments()
 
-		if rand.Float64() < a.mdmUserProb {
+		if a.id.fraction("mdm-user") < a.mdmUserProb {
 			a.macMDMClient.GenerateUserIdentity()
 			mdmEnrollWithRetry("macOS user channel", a.stats.IncrementMDMUserErrors, a.macMDMClient.UserTokenUpdate)
 			a.setMDMUserEnrolled()
@@ -2617,7 +2617,7 @@ func (a *agent) execScripts(execIDs []string, orbitClient *fleetclient.OrbitClie
 }
 
 func (a *agent) scriptExitCode() int {
-	if rand.Float64() < a.scriptExecFailProb {
+	if rand.Float64() < a.scriptExecFailProb { //nolint:gosec // ignore weak randomizer
 		return 1
 	}
 	return 0
@@ -2691,8 +2691,8 @@ func (a *agent) installSoftwareItem(installerID string, orbitClient *fleetclient
 			payload.InstallScriptOutput = ptr.String("Installed on osquery-perf (always fail)")
 			failed = true
 		} else if a.installPermafail {
-			payload.InstallScriptExitCode = ptr.Int(1)
-			payload.InstallScriptOutput = ptr.String("Installed on osquery-perf (this host always fails)")
+			payload.InstallScriptExitCode = new(1)
+			payload.InstallScriptOutput = new("Installed on osquery-perf (this host always fails)")
 			failed = true
 		} else if a.softwareInstaller.installFailureProb > 0.0 && rand.Float64() <= a.softwareInstaller.installFailureProb {
 			payload.InstallScriptExitCode = ptr.Int(1)
@@ -3258,10 +3258,10 @@ func applyHostBehavior(fs *flag.FlagSet, preset string) error {
 	if !ok {
 		return fmt.Errorf("unknown --host_behavior %q", preset)
 	}
-	explicit := map[string]bool{}
-	fs.Visit(func(f *flag.Flag) { explicit[f.Name] = true })
+	explicit := map[string]struct{}{}
+	fs.Visit(func(f *flag.Flag) { explicit[f.Name] = struct{}{} })
 	for _, v := range values {
-		if explicit[v[0]] {
+		if _, ok := explicit[v[0]]; ok {
 			continue
 		}
 		if err := fs.Set(v[0], v[1]); err != nil {
@@ -3298,7 +3298,7 @@ func (a *agent) dbSoftwareIndices(platform string, poolSize int) []uint32 {
 	}
 	if a.cachedSoftwareIndices == nil {
 		count := min(softwaredb.RandomSoftwareCount(platform), poolSize)
-		perm := rand.Perm(poolSize)
+		perm := rand.Perm(poolSize) //nolint:gosec // ignore weak randomizer
 		a.cachedSoftwareIndices = make([]uint32, count)
 		for i := range count {
 			a.cachedSoftwareIndices[i] = uint32(perm[i]) //nolint:gosec // perm[i] is bounded by poolSize
@@ -4023,7 +4023,7 @@ func (a *agent) runPolicy(name, query string) []map[string]string {
 		return []map[string]string{}
 	}
 
-	roll := rand.Float64()
+	roll := rand.Float64() //nolint:gosec // ignore weak randomizer
 	if a.stickyPolicies {
 		roll = a.stickyPolicyRoll(name, time.Now())
 	}
@@ -4294,7 +4294,7 @@ func (a *agent) diskSpace() []map[string]string {
 func (a *agent) diskEncryption() []map[string]string {
 	// A Mac that escrowed a FileVault key is encrypted; otherwise 50% of results have
 	// encryption enabled.
-	a.DiskEncryptionEnabled = a.fileVaultKey.Load() != nil || rand.Intn(2) == 1
+	a.DiskEncryptionEnabled = a.fileVaultKey.Load() != nil || rand.Intn(2) == 1 //nolint:gosec // ignore weak randomizer
 	if a.DiskEncryptionEnabled {
 		return []map[string]string{{"1": "1"}}
 	}
@@ -5422,6 +5422,8 @@ func main() {
 		log.Fatal(err)
 	}
 	rand.Seed(*randSeed)
+	// Drawn from the seed so restarted Linux hosts keep their unique software titles and versions.
+	linuxRandomBuildNumber = hostSeed{seed: *randSeed}.str("linux-build-number", stringVals, 8)
 
 	seedSet := false
 	flag.Visit(func(f *flag.Flag) { seedSet = seedSet || f.Name == "seed" })
@@ -5561,8 +5563,8 @@ func main() {
 		tmpl  *template.Template
 		hosts int
 	}
-	var tmpls []requestedTemplate
 	requestedTemplates := strings.Split(*osTemplates, ",")
+	tmpls := make([]requestedTemplate, 0, len(requestedTemplates))
 	tmplsTotalHostCount := 0
 	for _, nm := range requestedTemplates {
 		numberOfHosts := 0

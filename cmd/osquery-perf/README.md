@@ -54,6 +54,7 @@ again instead of enrolling new hosts. Two things don't survive a restart:
 - Hosts using HTTP message signatures can't re-enroll, because Fleet won't issue a second
   host identity certificate for the same host. Use `--http_message_signature_prob 0` for
   hosts you plan to restart.
+- Android hosts aren't covered: they get new device IDs and enroll as new hosts.
 
 Every container needs its own seed, or two containers simulate the same hosts. In the load
 test infrastructure, the `stable_host_identities` input of the osquery-perf workflow runs each

@@ -215,10 +215,10 @@ func (a *agent) newPerHostCertSpecs() []simulatedCert {
 	users := a.hostUsers()
 	specs := make([]simulatedCert, 0, count+1)
 	for i := range count {
-		r := rand.New(rand.NewSource(rand.Int63())) //nolint:gosec // load testing, not security-sensitive
-		notBefore := time.Now().Add(-time.Duration(rand.Intn(10)+1) * certDay)
+		r := rand.New(rand.NewSource(rand.Int63()))                            //nolint:gosec // load testing, not security-sensitive
+		notBefore := time.Now().Add(-time.Duration(rand.Intn(10)+1) * certDay) //nolint:gosec // ignore weak randomizer
 		// notAfter in [-1d, +99d], so some are expired
-		notAfter := time.Now().Add(-1 * certDay).Add(time.Duration(rand.Intn(100)) * certDay)
+		notAfter := time.Now().Add(-1 * certDay).Add(time.Duration(rand.Intn(100)) * certDay) //nolint:gosec // ignore weak randomizer
 		specs = append(specs, newPerHostCertSpec(r, i, users, notBefore, notAfter))
 	}
 	// Model a device certificate present in both the machine store and a user's store (same SHA1, two scopes),
