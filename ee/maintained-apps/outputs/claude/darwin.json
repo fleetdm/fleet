@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "18.35363.0",
+      "version": "18.35363.2",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'com.anthropic.claudefordesktop';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.anthropic.claudefordesktop' AND version_compare(bundle_short_version, '18.35363.0') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.anthropic.claudefordesktop' AND version_compare(bundle_short_version, '18.35363.2') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'com.anthropic.claudefordesktop' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://downloads.claude.ai/releases/darwin/universal/18.35363.0/Claude-a0139420853e30026650186c4e4b89bcad9e6f90.zip",
+      "installer_url": "https://downloads.claude.ai/releases/darwin/universal/18.35363.2/Claude-46c892d3651cef29a7cebafbbdd8b13e91f4be30.zip",
       "install_script_ref": "09581dce",
       "uninstall_script_ref": "bd8b2f31",
-      "sha256": "82e00f3ab3b3da276f4ee0b9347b2a60d6be8fb8dbcdf2ed26a6d3a7b8151e08",
+      "sha256": "ca154fdcc5547f2520c9a6235fb994d2f4cc259207fcbe350f319b1289eb23ae",
       "default_categories": [
         "Developer tools"
       ]

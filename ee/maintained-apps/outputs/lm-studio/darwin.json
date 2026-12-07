@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "0.4.29+2",
+      "version": "0.4.30+2",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'ai.elementlabs.lmstudio';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'ai.elementlabs.lmstudio' AND version_compare(REPLACE(bundle_short_version, '+', '.'), '0.4.29.2') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'ai.elementlabs.lmstudio' AND version_compare(REPLACE(bundle_short_version, '+', '.'), '0.4.30.2') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'ai.elementlabs.lmstudio' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://installers.lmstudio.ai/darwin/arm64/0.4.29-2/LM-Studio-0.4.29-2-arm64.dmg",
+      "installer_url": "https://installers.lmstudio.ai/darwin/arm64/0.4.30-2/LM-Studio-0.4.30-2-arm64.dmg",
       "install_script_ref": "4c010f00",
       "uninstall_script_ref": "54a4ba80",
-      "sha256": "8120d709888370e86e46791b8445482e28615dab5f3e8972a9a22e0f90fcdb14",
+      "sha256": "01469936fcd393196c1b8a83b2cf5b220b4f668c0e5ee8fc99f5a02cf37ce666",
       "default_categories": [
         "Developer tools"
       ]
