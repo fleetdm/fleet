@@ -1314,7 +1314,11 @@ func (ds *Datastore) applyHostFilters(
 	if opt.PolicyIDFilter == nil {
 		policyMembershipJoin = ""
 	} else if opt.PolicyResponseFilter == nil {
-		policyMembershipJoin = "LEFT " + policyMembershipJoin
+		// A deleted policy's results outlive it until the policy_membership_cleanup schedule removes them. Skipping them
+		// here, not in the WHERE clause, keeps the NULL row that a host whose only results they are matches on. NOT IN
+		// is evaluated once, while a correlated EXISTS runs for every result row and made this query ~2.5x slower.
+		policyMembershipJoin = `LEFT JOIN policy_membership pm ON (h.id = pm.host_id
+			AND pm.policy_id NOT IN (SELECT pol.id FROM policies pol WHERE pol.pending_deletion = 1))`
 	}
 
 	// The title/installer/vpp/status cross-checks below probe the target fleet's
@@ -1784,7 +1788,9 @@ func filterHostsByOS(sql string, opt fleet.HostListOptions, params []interface{}
 
 func filterHostsByPolicy(sql string, opt fleet.HostListOptions, params []interface{}) (string, []interface{}) {
 	if opt.PolicyIDFilter != nil && opt.PolicyResponseFilter != nil {
-		sql += ` AND pm.policy_id = ? AND pm.passes = ?`
+		// A deleted policy's results outlive it until the policy_membership_cleanup schedule removes them.
+		sql += ` AND pm.policy_id = ? AND pm.passes = ?
+			AND EXISTS (SELECT 1 FROM policies pol WHERE pol.id = pm.policy_id AND pol.pending_deletion = 0)`
 		params = append(params, *opt.PolicyIDFilter, *opt.PolicyResponseFilter)
 	} else if opt.PolicyIDFilter != nil && opt.PolicyResponseFilter == nil {
 		sql += ` AND (pm.policy_id = ? OR pm.policy_id IS NULL) AND pm.passes IS NULL`
@@ -3855,17 +3861,27 @@ func (ds *Datastore) SearchHosts(ctx context.Context, filter fleet.TeamFilter, m
 		// Apply the team filter so that LIMIT 10 below only counts hosts the caller can access —
 		// without it, 10 high-ID hosts on inaccessible teams could crowd out all accessible results.
 		matchingHosts := "SELECT h.id FROM hosts h WHERE " + platformFilter + " AND " + ds.whereFilterHostsByTeams(filter, "h")
-		var args []interface{}
 		// TODO: should search columns include display_name (requires join to host_display_names)?
-		searchHostsQuery, args := hostSearchLike(matchingHosts, args, matchQuery, hostSearchColumns...)
+		searchHostsQuery, args := hostSearchLike(matchingHosts, nil, matchQuery, hostSearchColumns...)
 		if len(matchQuery) > 2 && hasNonASCIIRegex(matchQuery) {
-			union, wildCardArgs := hostSearchLikeAny(matchingHosts, args, matchQuery, wildCardableHostSearchColumns...)
-			searchHostsQuery += " UNION " + union
+			// ORed into hostSearchLike's condition rather than a UNION, which would bind the omitted ids twice.
+			wildCard, wildCardArgs := hostSearchLikeAny("", args, matchQuery, wildCardableHostSearchColumns...)
+			searchHostsQuery = strings.TrimSuffix(searchHostsQuery, ")") + " OR " + strings.TrimPrefix(wildCard, " AND ") + ")"
 			args = wildCardArgs
 		}
+		// Omitted hosts, usually the ones the caller already selected, must not use up the 10 results either.
+		// Bound once: MySQL takes at most 65,535 placeholders.
+		if len(omit) > 0 {
+			searchHostsQuery += " AND h.id NOT IN (?)"
+			args = append(args, omit)
+		}
 		searchHostsQuery += " ORDER BY id DESC LIMIT 10"
+		searchHostsQuery, args, err := sqlx.In(searchHostsQuery, args...)
+		if err != nil {
+			return nil, ctxerr.Wrap(ctx, err, "building host search query")
+		}
 		searchHostsQuery = ds.reader(ctx).Rebind(searchHostsQuery)
-		err := sqlx.SelectContext(ctx, ds.reader(ctx), &matchingHostIDs, searchHostsQuery, args...)
+		err = sqlx.SelectContext(ctx, ds.reader(ctx), &matchingHostIDs, searchHostsQuery, args...)
 		if err != nil {
 			return nil, ctxerr.Wrap(ctx, err, "searching hosts")
 		}
@@ -3880,7 +3896,8 @@ func (ds *Datastore) SearchHosts(ctx context.Context, filter fleet.TeamFilter, m
 		args = append(args, matchingHostIDs)
 		query += " h.id IN (?) AND "
 	}
-	if len(omit) > 0 {
+	// A search already left the omitted hosts out of matchingHostIDs.
+	if len(omit) > 0 && len(matchQuery) == 0 {
 		args = append(args, omit)
 		query += " h.id NOT IN (?) AND "
 	}
@@ -4441,8 +4458,7 @@ func (ds *Datastore) FailingPoliciesCount(ctx context.Context, host *fleet.Host)
 			COALESCE(SUM((1 - pm.passes) * (1 - p.hidden)), 0) AS unhidden
 		FROM policy_membership pm
 		JOIN policies p ON p.id = pm.policy_id
-		WHERE pm.host_id = ? AND pm.passes IS NOT NULL
-	`
+		WHERE pm.host_id = ? AND pm.passes IS NOT NULL AND p.pending_deletion = 0`
 
 	var r struct {
 		Total    uint `db:"total"`
@@ -4475,6 +4491,7 @@ func (ds *Datastore) ListPoliciesForHost(ctx context.Context, host *fleet.Host) 
 	) pl_agg ON pl_agg.policy_id = p.id
 	WHERE (p.team_id IS NULL OR p.team_id = COALESCE((SELECT team_id FROM hosts WHERE id = ?), 0))
 	AND (p.platforms IS NULL OR p.platforms = '' OR FIND_IN_SET(?, p.platforms) != 0)
+	AND p.pending_deletion = 0
 	AND` + policyLabelScopeWhere + `
 	ORDER BY FIELD(response, 'fail', '', 'pass'), p.name`
 
