@@ -31,7 +31,9 @@ That question deserves a better answer than a pause and a stack of exports.
 
 ## Nine questions, one page
 
-The DEX overview gives each dashboard one card, with today's key number and the last 30 days underneath. Click a card to open the dashboard and the computers behind the number.
+Fleet already has the data. What we're working out is the best way to show it to each audience: dashboards for leadership and support teams, and real-time answers for admins who need to act fast and want to keep working in the tools their team already uses. This series explores what those dashboards could look like.
+
+The DEX overview gives each dashboard one card, with today's key number and the last 30 days underneath. Each card opens the dashboard and the computers behind the number.
 
 ![The DEX overview's summary for Fleet's work computers](../website/assets/images/articles/12-days-of-dex-overview-summary-1314x447@2x.png)
 
