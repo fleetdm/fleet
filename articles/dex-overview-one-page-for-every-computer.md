@@ -103,8 +103,6 @@ Each weekday, a new article opens one dashboard. We'll add links here as they go
 - **Build your own:** [Build DEX dashboards with Fleet and Claude](/guides/build-dex-dashboards-with-fleet-and-claude) walks through the reports, the API-only user, and the routine. [Build DEX dashboards with GitHub Actions](/guides/build-dex-dashboards-with-github-actions) runs the same scripts in a workflow instead.
 - **Get a demo:** [Talk to us](/contact) about what Fleet can show you about your own computers.
 
----
-*Follow along with the 12 days of DEXmas series, or [get a demo](/contact) to get these answers for your own fleet.*
 
 <meta name="articleTitle" value="One page that shows how every computer is doing">
 <meta name="authorFullName" value="Allen Houchins">
