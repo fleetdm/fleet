@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "1.24.7",
+      "version": "1.24.8",
       "queries": {
         "exists": "SELECT 1 FROM programs WHERE name LIKE 'Chatbox %' AND name NOT LIKE 'Chatbox CE %' AND publisher = 'Mediocre Company';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name LIKE 'Chatbox %' AND name NOT LIKE 'Chatbox CE %' AND publisher = 'Mediocre Company' AND version_compare(version, '1.24.7') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name LIKE 'Chatbox %' AND name NOT LIKE 'Chatbox CE %' AND publisher = 'Mediocre Company' AND version_compare(version, '1.24.8') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'chatbox.exe');"
       },
-      "installer_url": "https://download.chatboxai.app/releases/Chatbox-1.24.7-Setup.exe",
+      "installer_url": "https://download.chatboxai.app/releases/Chatbox-1.24.8-Setup.exe",
       "install_script_ref": "dd2de847",
       "uninstall_script_ref": "ba694131",
-      "sha256": "2dbed9b591afa395b9d9bb3b1f388f450ac95ebf58bb670a1e518526059ace1d",
+      "sha256": "2103a9d0c216d3a7562b47d6aeb2580a6ed75c47cdc2b494e98891527819db2f",
       "default_categories": [
         "Productivity"
       ]
