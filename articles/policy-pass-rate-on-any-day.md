@@ -49,9 +49,14 @@ Further down, every policy gets one bar that adds up to 100% of the computers it
 
 Policy history is useful for more than audits. Fletcher Previn, CIO at Cisco, described what changes when policy lives in code:
 
-> "When the policy is code, you can very easily show everybody exactly what's being enforced. That lowers the anxiety level, also for employees."
->
-> Fletcher Previn, CIO, Cisco
+<div purpose="attribution-quote">
+
+*When the policy is code, you can very easily show everybody exactly what's being enforced. That lowers the anxiety level, also for employees.*
+
+**Fletcher Previn**
+
+CIO, Cisco
+</div>
 
 Dustin Davis of Pinterest put the pressure plainly: "The best practices are becoming kind of bare minimum, not just best practice." When the bar keeps rising, a record of where you stood each day is how you show you've kept up.
 
