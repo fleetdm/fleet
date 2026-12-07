@@ -31,7 +31,6 @@ func (svc *Service) GetOrbitSetupExperienceStatus(ctx context.Context, orbitNode
 		}
 		// fleetd keeps the Windows zero-touch sign-in screen locked until setup finished, and while a required install failed.
 		if host.Platform == "windows" {
-			payload.Scripts = status.Scripts
 			if payload.RequireAllSoftware, err = svc.IsAllSetupExperienceSoftwareRequired(ctx, host); err != nil {
 				return nil, ctxerr.Wrap(ctx, err, "check whether all setup experience software is required")
 			}
