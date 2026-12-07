@@ -4413,6 +4413,17 @@ func testListAndroidHostsForAppReconcile(t *testing.T, ds *Datastore) {
 	require.Equal(t, "com.example.setup", setupApps[0].AdamID)
 	require.Equal(t, appTeamID, setupApps[0].VPPAppTeamID)
 
+	// read the setup experience apps with more host IDs than one statement can hold, with the Unassigned host first and
+	// then last, they should be the apps read for the three hosts
+	for _, manyHostIDs := range [][]uint{
+		withMissingHostIDs(unassignedHost.Host.ID, fleetHost.Host.ID, unenrolledHost.Host.ID),
+		withMissingHostIDs(fleetHost.Host.ID, unenrolledHost.Host.ID, unassignedHost.Host.ID),
+	} {
+		manySetupAppsByHostID, err := ds.ListHostMDMAndroidVPPAppsFromSetupExperience(ctx, manyHostIDs)
+		require.NoError(t, err)
+		require.Equal(t, setupAppsByHostID, manySetupAppsByHostID)
+	}
+
 	// verify the Unassigned host's pending install, it should still be returned
 	ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
 		_, err := q.ExecContext(ctx, `UPDATE host_vpp_software_installs SET verification_at = NOW(6) WHERE command_uuid = 'setup-unassigned'`)
@@ -4468,6 +4479,14 @@ func testHostAndroidSoftwareInstallsLifecycle(t *testing.T, ds *Datastore) {
 	for _, install := range installsByHostID[host.Host.ID] {
 		require.Equal(t, fleet.AndroidSoftwareInstallStatusRequestFailed, install.Status, install.AdamID)
 	}
+
+	// read both hosts' rows with more host IDs than one statement can hold, they should be the rows read for the two hosts
+	installsByHostID, err = ds.ListHostAndroidSoftwareInstalls(ctx, []uint{host.Host.ID, otherHost.Host.ID})
+	require.NoError(t, err)
+	require.Len(t, installsByHostID, 2)
+	manyInstallsByHostID, err := ds.ListHostAndroidSoftwareInstalls(ctx, withMissingHostIDs(host.Host.ID, otherHost.Host.ID))
+	require.NoError(t, err)
+	require.Equal(t, installsByHostID, manyInstallsByHostID)
 
 	// read the other host's row, it should be untouched
 	installsByHostID, err = ds.ListHostAndroidSoftwareInstalls(ctx, []uint{otherHost.Host.ID})
@@ -5652,4 +5671,14 @@ func testAndroidFleetDefaultPolicies(t *testing.T, ds *Datastore) {
 	checksums, err = ds.GetAndroidFleetDefaultPolicyChecksums(ctx)
 	require.NoError(t, err)
 	assert.Empty(t, checksums)
+}
+
+func withMissingHostIDs(first uint, rest ...uint) []uint {
+	const missingCount = 65_536 // one more than the 65,535 placeholders MySQL allows in one statement
+	hostIDs := make([]uint, 0, 1+missingCount+len(rest))
+	hostIDs = append(hostIDs, first)
+	for i := range uint(missingCount) {
+		hostIDs = append(hostIDs, 1_000_000_000+i)
+	}
+	return append(hostIDs, rest...)
 }
