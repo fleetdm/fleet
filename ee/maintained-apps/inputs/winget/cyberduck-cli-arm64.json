@@ -1,0 +1,11 @@
+{
+  "name": "Cyberduck CLI (ARM64)",
+  "slug": "cyberduck-cli-arm64/windows",
+  "package_identifier": "Iterate.CyberduckCLI",
+  "unique_identifier": "Cyberduck CLI",
+  "open_process_names": ["duck.exe"],
+  "installer_arch": "arm64",
+  "installer_type": "msi",
+  "installer_scope": "machine",
+  "default_categories": ["Developer tools"]
+}
