@@ -10,22 +10,6 @@ type ConditionalAccessMicrosoftIntegration struct {
 	SetupDone bool `db:"setup_done"`
 }
 
-// ConditionalAccessMicrosoftIntegrationLookup is the cached result of loading the integration. A
-// nil Integration records that none is configured.
-type ConditionalAccessMicrosoftIntegrationLookup struct {
-	Integration *ConditionalAccessMicrosoftIntegration
-}
-
-// Clone implements Cloner.
-func (l *ConditionalAccessMicrosoftIntegrationLookup) Clone() (Cloner, error) {
-	clone := &ConditionalAccessMicrosoftIntegrationLookup{}
-	if l.Integration != nil {
-		integration := *l.Integration
-		clone.Integration = &integration
-	}
-	return clone, nil
-}
-
 // AuthzType implements authz.AuthzTyper.
 func (c *ConditionalAccessMicrosoftIntegration) AuthzType() string {
 	return "conditional_access_microsoft"

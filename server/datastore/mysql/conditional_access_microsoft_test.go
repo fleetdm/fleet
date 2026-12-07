@@ -481,4 +481,32 @@ func testConditionalAccessDeviceIDSignedOwner(t *testing.T, ds *Datastore) {
 	_, err = ds.CreateHostConditionalAccessStatus(ctx, shared1.ID, sharedEntraID, "", true)
 	require.ErrorAs(t, err, &conflictErr)
 	assertDeviceID(other.ID, sharedEntraID)
+
+	// Once Fleet records which of those hosts owns the UUID's Windows MDM state, that host owns
+	// the enrollment's device ID.
+	require.NoError(t, claimWindowsMDMUUIDOwnerDB(ctx, ds.writer(ctx), sharedUUID, shared2.ID, windowsMDMOwnerClaimedByLink))
+	_, err = ds.CreateHostConditionalAccessStatus(ctx, shared1.ID, sharedEntraID, "", true)
+	require.ErrorAs(t, err, &conflictErr)
+	changed, err = ds.CreateHostConditionalAccessStatus(ctx, shared2.ID, sharedEntraID, "", true)
+	require.NoError(t, err)
+	require.True(t, changed)
+	assertDeviceID(shared2.ID, sharedEntraID)
+	assertDeviceID(other.ID, "")
+
+	// When an enrollment and an Autopilot record name different hosts, the enrollment's host owns
+	// the device ID, so the two can't keep taking it from each other.
+	enrollmentHost := newTestHostWithPlatform(t, ds, "enrollment-host", "windows", nil)
+	autopilotHost := newTestHostWithPlatform(t, ds, "autopilot-host", "windows", nil)
+	contestedID := uuid.NewString()
+	enroll(enrollmentHost.UUID, contestedID)
+	addAutopilotRecord(autopilotHost.ID, contestedID)
+	_, err = ds.CreateHostConditionalAccessStatus(ctx, autopilotHost.ID, contestedID, "", true)
+	require.ErrorAs(t, err, &conflictErr)
+	changed, err = ds.CreateHostConditionalAccessStatus(ctx, enrollmentHost.ID, contestedID, "", true)
+	require.NoError(t, err)
+	require.True(t, changed)
+	_, err = ds.CreateHostConditionalAccessStatus(ctx, autopilotHost.ID, contestedID, "", true)
+	require.ErrorAs(t, err, &conflictErr)
+	assertDeviceID(enrollmentHost.ID, contestedID)
+	assertDeviceID(autopilotHost.ID, "")
 }

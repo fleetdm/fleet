@@ -267,10 +267,11 @@ func (ds *Datastore) CreateHostConditionalAccessStatus(ctx context.Context, host
 }
 
 // signedEntraDeviceIDOwnersDB returns the hosts Microsoft signed deviceID for: the Entra device ID in a
-// host's Windows MDM enrollment (from the enrollment's Entra token) or in its Windows Autopilot record.
-// Only hosts with an agent count, so the placeholder hosts Autopilot sync creates don't block the real
-// host. An enrollment whose host UUID several hosts report is ignored, because any of them could be
-// the impostor.
+// host's Windows MDM enrollment (from the enrollment's Entra token) or, if no enrollment names a host,
+// in its Windows Autopilot record. Enrollments win because Autopilot sync can link a record to a host
+// by serial alone. Only hosts with an agent count, so the placeholder hosts Autopilot sync creates
+// don't block the real host. An enrollment whose host UUID several hosts report counts only for the
+// host that owns the UUID's Windows MDM state, if any.
 func signedEntraDeviceIDOwnersDB(ctx context.Context, tx sqlx.QueryerContext, deviceID string) ([]uint, error) {
 	entraID, ok := fleet.ParseNonNilUUID(deviceID)
 	if !ok {
@@ -282,15 +283,22 @@ SELECT h.id FROM mdm_windows_enrollments e
 JOIN hosts h ON h.uuid = e.host_uuid AND h.platform = 'windows'
 WHERE e.entra_device_id = ? AND e.host_uuid != ''
 	AND (h.osquery_host_id IS NOT NULL OR h.orbit_node_key IS NOT NULL)
-	AND NOT EXISTS (SELECT 1 FROM hosts h2 WHERE h2.uuid = h.uuid AND h2.id != h.id)
-UNION
+	AND (`+hostIsWindowsMDMOwner+` OR NOT EXISTS (SELECT 1 FROM hosts h2 WHERE h2.uuid = h.uuid AND h2.id != h.id))`,
+		entraID[:],
+	); err != nil {
+		return nil, ctxerr.Wrap(ctx, err, "get hosts whose Windows MDM enrollment has the Entra device ID")
+	}
+	if len(owners) > 0 {
+		return owners, nil
+	}
+	if err := sqlx.SelectContext(ctx, tx, &owners, `
 SELECT h.id FROM host_autopilot_devices had
 JOIN hosts h ON h.id = had.host_id
 WHERE had.entra_device_id = ? AND had.deleted_at IS NULL
 	AND (h.osquery_host_id IS NOT NULL OR h.orbit_node_key IS NOT NULL)`,
-		entraID[:], entraID.String(),
+		entraID.String(),
 	); err != nil {
-		return nil, ctxerr.Wrap(ctx, err, "get hosts Microsoft signed the Entra device ID for")
+		return nil, ctxerr.Wrap(ctx, err, "get hosts whose Windows Autopilot record has the Entra device ID")
 	}
 	return owners, nil
 }

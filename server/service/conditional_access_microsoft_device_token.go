@@ -58,7 +58,11 @@ func (svc *Service) entraDeviceTokenRequest(ctx context.Context, host *fleet.Hos
 	}
 	integration, err := svc.conditionalAccessMicrosoftForHost(ctx, host)
 	if err != nil {
-		return nil, ctxerr.Wrap(ctx, err, "get conditional access integration")
+		// The token request is optional, so a failed lookup mustn't keep the rest of the config
+		// from the host.
+		svc.logger.ErrorContext(ctx, "get conditional access integration, skipping Entra device token request",
+			"host_id", host.ID, "err", err)
+		return nil, nil
 	}
 	if integration == nil {
 		return nil, nil

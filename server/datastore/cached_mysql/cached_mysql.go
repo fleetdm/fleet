@@ -76,10 +76,6 @@ const (
 	// instances almost immediately.
 	eulaMetadataKey               = "EULAMetadata:%s"
 	defaultEULAMetadataExpiration = 1 * time.Second
-
-	// Every macOS and Windows orbit config fetch reads the integration, and most servers have none.
-	conditionalAccessMicrosoftKey               = "ConditionalAccessMicrosoft"
-	defaultConditionalAccessMicrosoftExpiration = 1 * time.Second
 )
 
 // MaxConfigInputTTL is the longest default expiration among the cached items
@@ -104,7 +100,6 @@ func MaxOrbitConfigInputTTL() time.Duration {
 		defaultAppConfigExpiration,
 		defaultTeamAgentOptionsExpiration,
 		defaultTeamMDMConfigExpiration,
-		defaultConditionalAccessMicrosoftExpiration,
 	)
 }
 
@@ -166,8 +161,6 @@ type cachedMysql struct {
 	mdmConfigAssetExp       time.Duration
 	fmaNamesByIdentifierExp time.Duration
 	eulaMetadataExp         time.Duration
-
-	conditionalAccessMicrosoftExp time.Duration
 }
 
 type Option func(*cachedMysql)
@@ -232,12 +225,6 @@ func WithFMANamesByIdentifierExpiration(d time.Duration) Option {
 	}
 }
 
-func WithConditionalAccessMicrosoftExpiration(d time.Duration) Option {
-	return func(o *cachedMysql) {
-		o.conditionalAccessMicrosoftExp = d
-	}
-}
-
 func WithEULAMetadataExpiration(d time.Duration) Option {
 	return func(o *cachedMysql) {
 		o.eulaMetadataExp = d
@@ -259,8 +246,6 @@ func New(ds fleet.Datastore, opts ...Option) fleet.Datastore {
 		mdmConfigAssetExp:       defaultMDMConfigAssetExpiration,
 		fmaNamesByIdentifierExp: defaultFMANamesByIdentifierExpiration,
 		eulaMetadataExp:         defaultEULAMetadataExpiration,
-
-		conditionalAccessMicrosoftExp: defaultConditionalAccessMicrosoftExpiration,
 	}
 	for _, fn := range opts {
 		fn(c)
@@ -629,48 +614,6 @@ func (ds *cachedMysql) ClearRemovedFleetMaintainedApps(ctx context.Context, slug
 	ds.c.Delete(fmaNamesByIdentifierKey)
 
 	return nil
-}
-
-func (ds *cachedMysql) ConditionalAccessMicrosoftGet(ctx context.Context) (*fleet.ConditionalAccessMicrosoftIntegration, error) {
-	if x, found := ds.c.Get(ctx, conditionalAccessMicrosoftKey); found {
-		if lookup, ok := x.(*fleet.ConditionalAccessMicrosoftIntegrationLookup); ok {
-			if lookup.Integration == nil {
-				return nil, common_mysql.NotFound("ConditionalAccessMicrosoftIntegration")
-			}
-			return lookup.Integration, nil
-		}
-	}
-
-	integration, err := ds.Datastore.ConditionalAccessMicrosoftGet(ctx)
-	switch {
-	case fleet.IsNotFound(err):
-		ds.c.Set(ctx, conditionalAccessMicrosoftKey, &fleet.ConditionalAccessMicrosoftIntegrationLookup{}, ds.conditionalAccessMicrosoftExp)
-		return nil, err
-	case err != nil:
-		return nil, err
-	}
-
-	ds.c.Set(ctx, conditionalAccessMicrosoftKey, &fleet.ConditionalAccessMicrosoftIntegrationLookup{Integration: integration},
-		ds.conditionalAccessMicrosoftExp)
-	return integration, nil
-}
-
-func (ds *cachedMysql) ConditionalAccessMicrosoftCreateIntegration(ctx context.Context, tenantID, proxyServerSecret string) error {
-	err := ds.Datastore.ConditionalAccessMicrosoftCreateIntegration(ctx, tenantID, proxyServerSecret)
-	ds.c.Delete(conditionalAccessMicrosoftKey)
-	return err
-}
-
-func (ds *cachedMysql) ConditionalAccessMicrosoftMarkSetupDone(ctx context.Context) error {
-	err := ds.Datastore.ConditionalAccessMicrosoftMarkSetupDone(ctx)
-	ds.c.Delete(conditionalAccessMicrosoftKey)
-	return err
-}
-
-func (ds *cachedMysql) ConditionalAccessMicrosoftDelete(ctx context.Context) error {
-	err := ds.Datastore.ConditionalAccessMicrosoftDelete(ctx)
-	ds.c.Delete(conditionalAccessMicrosoftKey)
-	return err
 }
 
 func (ds *cachedMysql) MDMGetEULAMetadata(ctx context.Context, platform fleet.MDMEULAPlatform) (*fleet.MDMEULA, error) {

@@ -1145,7 +1145,7 @@ type MicrosoftCompliancePartnerConfig struct {
 	// ProxyURI is the URI of the Microsoft Compliance Partner proxy (for development/testing).
 	ProxyURI string `yaml:"proxy_uri"`
 	// ClientID is the client ID of Fleet's multi-tenant Entra app, the audience of the
-	// device ID tokens reported by macOS hosts.
+	// device ID tokens reported by macOS and Windows hosts.
 	ClientID string `yaml:"client_id"`
 }
 
