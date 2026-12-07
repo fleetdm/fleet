@@ -81,11 +81,11 @@ Every dashboard in this series answered a question IT leaders get asked about th
 - **Get a demo:** [Talk to us](/contact) about what Fleet can show you about your own computers.
 
 ---
-*This is the last day of [12 days of DEX](/articles/dex-overview-one-page-for-every-computer). Thanks for following along. #12DaysOfDEX*
+*This is the last day of [12 days of DEXmas](/articles/dex-overview-one-page-for-every-computer). Thanks for following along. #12DaysOfDEX*
 
 <meta name="articleTitle" value="How we built nine DEX dashboards without a server, a database, or a BI tool">
 <meta name="authorFullName" value="Allen Houchins">
 <meta name="authorGitHubUsername" value="allenhouchins">
 <meta name="publishedOn" value="2026-12-22">
 <meta name="category" value="articles">
-<meta name="description" value="Day 12 of 12 days of DEX: how a Claude Code routine, 15 Fleet reports, and a read-only API token build nine DEX dashboards, and how to build your own.">
+<meta name="description" value="Day 12 of 12 days of DEXmas: how a Claude Code routine, 15 Fleet reports, and a read-only token build nine DEX dashboards, and how to build your own.">
