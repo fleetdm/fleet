@@ -31,9 +31,14 @@ The scripts compute every number. Claude reads the saved settings, checks the co
 
 That split is deliberate. Claude is good at running a process reliably and reporting when something fails. Plain code is better at arithmetic you need to trust. Bart Reardon, tech lead for macOS and Linux at CSIRO, described how much easier this kind of work has become:
 
-> "Make me a dashboard that tells me this about that data. It is so easy to do that now."
->
-> Bart Reardon, CSIRO
+<div purpose="attribution-quote">
+
+*Make me a dashboard that tells me this about that data. It is so easy to do that now.*
+
+**Bart Reardon**
+
+CSIRO
+</div>
 
 ## Locked down by default
 
@@ -55,9 +60,14 @@ That last point answers the question we hear most often: this isn't a new Fleet 
 
 Brock Walters, platform architect at Treeline, explained why that openness matters at Fleet's Virtual Summit:
 
-> "Fleet's code base is entirely open. You wouldn't be able to do that kind of exhaustive checking with any other solution like this that I know of."
->
-> Brock Walters, Platform Architect, Treeline
+<div purpose="attribution-quote">
+
+*Fleet's code base is entirely open. You wouldn't be able to do that kind of exhaustive checking with any other solution like this that I know of.*
+
+**Brock Walters**
+
+Platform Architect, Treeline
+</div>
 
 <!-- TODO: include only if Faire approves. -->
 Some teams are already taking the reports in their own direction. Faire told us they're "using them to collect data from our Canary devices and already have a proof of concept dashboard in Datadog."
