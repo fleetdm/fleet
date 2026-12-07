@@ -525,7 +525,7 @@ type Service interface {
 	// SetOrbitWindowsMDMEnrollmentAccount records the account that fleetd moved the host's Windows MDM enrollment to.
 	SetOrbitWindowsMDMEnrollmentAccount(ctx context.Context, accountSID string) error
 
-	// SetOrbitWindowsZeroTouchResult records how Windows zero-touch setup ended on the host. Only completed is accepted.
+	// SetOrbitWindowsZeroTouchResult records how Windows zero-touch setup ended on the host: completed or failed.
 	SetOrbitWindowsZeroTouchResult(ctx context.Context, status WindowsZeroTouchStatus) error
 
 	// AddLabelsToHost adds the given label names to the host's label membership.
@@ -1552,7 +1552,7 @@ type Service interface {
 	IsAllSetupExperienceSoftwareRequired(ctx context.Context, host *Host) (bool, error)
 
 	// WindowsZeroTouchSetupProfiles returns the status of the device profiles that Windows zero-touch setup waits for, for a host
-	// released in the last WindowsZeroTouchSetupProfilesTimeLimit. Profiles that aren't queued yet are queued first.
+	// released in the last WindowsZeroTouchSetupWindow. Profiles that aren't queued yet are queued first.
 	WindowsZeroTouchSetupProfiles(ctx context.Context, host *Host) ([]*SetupExperienceConfigurationProfileResult, error)
 
 	///////////////////////////////////////////////////////////////////////////////

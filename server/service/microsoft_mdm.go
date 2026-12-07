@@ -3255,84 +3255,17 @@ func (svc *Service) handleESPRelease(ctx context.Context, device *fleet.MDMWindo
 		if err != nil {
 			return nil, err
 		}
-		// We re-list statuses here rather than reusing Stage 3's `results`: that variable is scoped inside the
-		// `if !timedOut` block and isn't visible here, AND the timeout path skipped Stage 3 entirely so there's
-		// nothing to reuse on that branch. Hoisting the variable out to share it would tangle the two paths; one
-		// extra DB read per finalize keeps this block self-contained.
-		statuses, err := svc.ds.ListSetupExperienceResultsByHostUUID(ctx, seHostUUID, 0)
-		if err != nil {
-			return nil, ctxerr.Wrap(ctx, err, "list setup experience results for cancel")
-		}
 		host, err := loadHost()
 		if err != nil {
 			return nil, err
 		}
-		for _, s := range statuses {
-			if s.Status != fleet.SetupExperienceStatusPending && s.Status != fleet.SetupExperienceStatusRunning {
-				continue
-			}
-			var executionID string
-			switch {
-			case s.HostSoftwareInstallsExecutionID != nil:
-				executionID = *s.HostSoftwareInstallsExecutionID
-			case s.NanoCommandUUID != nil:
-				executionID = *s.NanoCommandUUID
-			case s.ScriptExecutionID != nil:
-				executionID = *s.ScriptExecutionID
-			default:
-				continue
-			}
-			// Tolerate notFound: a previous attempt may have cancelled the upcoming_activities row before crashing
-			// before the status table update, or another path (manual cancel, re-enrollment cleanup) may have removed
-			// it concurrently. In either case the queue is already in the desired state.
-			if _, err := svc.ds.CancelHostUpcomingActivity(ctx, host.ID, executionID); err != nil && !fleet.IsNotFound(err) {
-				return nil, ctxerr.Wrap(ctx, err, "cancel upcoming setup experience activity")
-			}
-		}
-		// CancelPendingSetupExperienceSteps is idempotent (status filter excludes terminal rows) so a retry on the
-		// next session is safe.
-		if err := svc.ds.CancelPendingSetupExperienceSteps(ctx, seHostUUID); err != nil {
-			return nil, ctxerr.Wrap(ctx, err, "cancel pending setup experience steps")
-		}
-
-		// Emit canceled_setup_experience for every timeout, which cancels whatever was still pending. It references the
-		// first pending/running software item (in flight when the timeout fired), or empty fields if none was queued.
-		// Gated on timedOut alone (not !hasSoftwareFailure): no duplication, since the require_all=true failure case
-		// emits upstream in maybeCancelPendingSetupExperienceSteps and blocks before any timeout, while the
-		// require_all=false failure case emits nowhere else.
-		if timedOut {
-			host, err := loadHost()
-			if err != nil {
-				return nil, err
-			}
-			var softwareTitle string
-			var softwareTitleID uint
-			for _, s := range statuses {
-				if (s.Status == fleet.SetupExperienceStatusPending || s.Status == fleet.SetupExperienceStatusRunning) && s.IsForSoftware() {
-					softwareTitle = s.Name
-					if s.SoftwareTitleID != nil {
-						softwareTitleID = *s.SoftwareTitleID
-					}
-					break
-				}
-			}
-			var softwareDisplayName *string
-			if softwareTitleID != 0 {
-				dn, dnErr := svc.ds.GetSoftwareTitleDisplayName(ctx, host.TeamID, softwareTitleID)
-				if dnErr != nil {
-					svc.logger.WarnContext(ctx, "failed to look up software display name for canceled setup experience timeout activity", "err", dnErr)
-				}
-				softwareDisplayName = dn
-			}
-			if err := svc.NewActivity(ctx, nil, fleet.ActivityTypeCanceledSetupExperience{
-				HostID:              host.ID,
-				HostDisplayName:     host.DisplayName(),
-				SoftwareTitle:       softwareTitle,
-				SoftwareDisplayName: ptr.ValOrZero(softwareDisplayName),
-				SoftwareTitleID:     softwareTitleID,
-			}); err != nil {
-				return nil, ctxerr.Wrap(ctx, err, "creating canceled setup experience activity on timeout")
-			}
+		// Emit canceled_setup_experience for every timeout, which cancels whatever was still pending. Gated on timedOut alone
+		// (not !hasSoftwareFailure): no duplication, since the require_all=true failure case emits upstream in
+		// maybeCancelPendingSetupExperienceSteps and blocks before any timeout, while the require_all=false failure case emits
+		// nowhere else.
+		if _, err := svc.cancelWindowsSetupExperience(ctx, host.ID, host.TeamID, host.DisplayName(), seHostUUID,
+			func(bool, []*fleet.SetupExperienceStatusResult) bool { return timedOut }); err != nil {
+			return nil, err
 		}
 	}
 
@@ -3467,6 +3400,70 @@ func (svc *Service) handleESPUserReleaseRetry(ctx context.Context, device *fleet
 		}
 		return cmds, nil
 	}
+}
+
+// cancelWindowsSetupExperience cancels the host's pending and running setup experience steps, in the upcoming activities queue and
+// in the status table, and records canceled_setup_experience if recordActivity, called with whether a step was canceled and every
+// step as it was before, returns true. The activity references the first canceled software item, or has empty fields if there's none. It reports whether a step
+// was canceled.
+func (svc *Service) cancelWindowsSetupExperience(ctx context.Context, hostID uint, teamID *uint, hostDisplayName, seHostUUID string,
+	recordActivity func(canceled bool, steps []*fleet.SetupExperienceStatusResult) bool,
+) (bool, error) {
+	statuses, err := svc.ds.ListSetupExperienceResultsByHostUUID(ctx, seHostUUID, 0)
+	if err != nil {
+		return false, ctxerr.Wrap(ctx, err, "list setup experience results for cancel")
+	}
+	var canceled bool
+	var firstSoftware *fleet.SetupExperienceStatusResult
+	for _, s := range statuses {
+		if s.Status != fleet.SetupExperienceStatusPending && s.Status != fleet.SetupExperienceStatusRunning {
+			continue
+		}
+		canceled = true
+		if firstSoftware == nil && s.IsForSoftware() {
+			firstSoftware = s
+		}
+		var executionID string
+		switch {
+		case s.HostSoftwareInstallsExecutionID != nil:
+			executionID = *s.HostSoftwareInstallsExecutionID
+		case s.NanoCommandUUID != nil:
+			executionID = *s.NanoCommandUUID
+		case s.ScriptExecutionID != nil:
+			executionID = *s.ScriptExecutionID
+		default:
+			continue
+		}
+		// Tolerate notFound: a previous attempt may have cancelled the upcoming_activities row before crashing before the status
+		// table update, or another path (manual cancel, re-enrollment cleanup) may have removed it concurrently. In either case
+		// the queue is already in the desired state.
+		if _, err := svc.ds.CancelHostUpcomingActivity(ctx, hostID, executionID); err != nil && !fleet.IsNotFound(err) {
+			return false, ctxerr.Wrap(ctx, err, "cancel upcoming setup experience activity")
+		}
+	}
+	// CancelPendingSetupExperienceSteps is idempotent (status filter excludes terminal rows) so a retry is safe.
+	if err := svc.ds.CancelPendingSetupExperienceSteps(ctx, seHostUUID); err != nil {
+		return false, ctxerr.Wrap(ctx, err, "cancel pending setup experience steps")
+	}
+	if !recordActivity(canceled, statuses) {
+		return canceled, nil
+	}
+	act := fleet.ActivityTypeCanceledSetupExperience{HostID: hostID, HostDisplayName: hostDisplayName}
+	if firstSoftware != nil {
+		act.SoftwareTitle = firstSoftware.Name
+		if firstSoftware.SoftwareTitleID != nil {
+			act.SoftwareTitleID = *firstSoftware.SoftwareTitleID
+			dn, err := svc.ds.GetSoftwareTitleDisplayName(ctx, teamID, act.SoftwareTitleID)
+			if err != nil {
+				svc.logger.WarnContext(ctx, "failed to look up software display name for canceled setup experience activity", "err", err)
+			}
+			act.SoftwareDisplayName = ptr.ValOrZero(dn)
+		}
+	}
+	if err := svc.NewActivity(ctx, nil, act); err != nil {
+		return false, ctxerr.Wrap(ctx, err, "creating canceled setup experience activity")
+	}
+	return canceled, nil
 }
 
 // BlockInStatusPage values per Microsoft DMClient CSP docs (bit flags): 1=Reset PC, 2=Try Again, 4=Continue Anyway.

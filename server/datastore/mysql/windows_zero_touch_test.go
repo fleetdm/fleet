@@ -125,7 +125,7 @@ func testWindowsZeroTouchHoldAtEnrollment(t *testing.T, ds *Datastore) {
 	})
 
 	t.Run("a host whose setup ended is held again", func(t *testing.T) {
-		for _, status := range []fleet.WindowsZeroTouchStatus{fleet.WindowsZeroTouchCompleted, fleet.WindowsZeroTouchCanceled} {
+		for _, status := range []fleet.WindowsZeroTouchStatus{fleet.WindowsZeroTouchCompleted, fleet.WindowsZeroTouchCanceled, fleet.WindowsZeroTouchFailed} {
 			_, err := ds.writer(ctx).ExecContext(ctx, `UPDATE windows_zero_touch_hosts SET status = ?, sign_in_token = NULL WHERE host_id = ?`,
 				status, host.ID)
 			require.NoError(t, err)
@@ -206,9 +206,11 @@ func testWindowsZeroTouchStatusTransitions(t *testing.T, ds *Datastore) {
 	changed, err = ds.SetWindowsZeroTouchHostStatus(ctx, host.ID, fleet.WindowsZeroTouchCompleted)
 	require.NoError(t, err)
 	require.True(t, changed)
-	changed, err = ds.SetWindowsZeroTouchHostStatus(ctx, host.ID, fleet.WindowsZeroTouchCompleted)
-	require.NoError(t, err)
-	require.False(t, changed)
+	for _, status := range []fleet.WindowsZeroTouchStatus{fleet.WindowsZeroTouchCompleted, fleet.WindowsZeroTouchFailed} {
+		changed, err = ds.SetWindowsZeroTouchHostStatus(ctx, host.ID, status)
+		require.NoError(t, err)
+		require.False(t, changed, "setup that ended can't end again: %s", status)
+	}
 	zt, err = ds.GetWindowsZeroTouchHost(ctx, host.ID)
 	require.NoError(t, err)
 	require.Equal(t, fleet.WindowsZeroTouchCompleted, zt.Status)

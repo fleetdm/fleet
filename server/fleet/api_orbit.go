@@ -449,8 +449,8 @@ func (r OrbitPostWindowsMDMEnrollmentAccountResponse) Status() int  { return htt
 // Post Orbit Windows zero-touch result
 /////////////////////////////////////////////////////////////////////////////////
 
-// OrbitPostWindowsZeroTouchResultRequest is sent by fleetd when Windows zero-touch setup ends on the host. Fleet accepts only
-// WindowsZeroTouchCompleted for now: setup finished and the end user signed in to Windows.
+// OrbitPostWindowsZeroTouchResultRequest is sent by fleetd when Windows zero-touch setup ends on the host: WindowsZeroTouchCompleted
+// once the end user signed in to Windows, or WindowsZeroTouchFailed when setup couldn't finish.
 type OrbitPostWindowsZeroTouchResultRequest struct {
 	OrbitNodeKey string                 `json:"orbit_node_key"`
 	Status       WindowsZeroTouchStatus `json:"status"`

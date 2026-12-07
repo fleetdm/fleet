@@ -6,7 +6,9 @@ import (
 	"testing"
 	"time"
 
+	activity_api "github.com/fleetdm/fleet/v4/server/activity/api"
 	"github.com/fleetdm/fleet/v4/server/contexts/ctxdb"
+	hostctx "github.com/fleetdm/fleet/v4/server/contexts/host"
 	"github.com/fleetdm/fleet/v4/server/contexts/license"
 	"github.com/fleetdm/fleet/v4/server/fleet"
 	"github.com/fleetdm/fleet/v4/server/mock"
@@ -168,7 +170,12 @@ func TestWindowsZeroTouchSetupProfiles(t *testing.T) {
 		{name: "Windows MDM is off", status: fleet.WindowsZeroTouchReleased, releasedAgo: time.Minute, mdmOff: true},
 		{name: "another host owns the enrollment", status: fleet.WindowsZeroTouchReleased, releasedAgo: time.Minute, otherOwner: true},
 		{name: "released moments ago", status: fleet.WindowsZeroTouchReleased, releasedAgo: time.Minute, wantProfiles: true},
-		{name: "past the time limit", status: fleet.WindowsZeroTouchReleased, releasedAgo: fleet.WindowsZeroTouchSetupProfilesTimeLimit},
+		// fleetd fails setup at the time limit, on its own clock, so the profiles must still be listed then.
+		{
+			name: "past the profiles time limit", status: fleet.WindowsZeroTouchReleased,
+			releasedAgo: fleet.WindowsZeroTouchSetupTimeLimit + time.Minute, wantProfiles: true,
+		},
+		{name: "past the setup window", status: fleet.WindowsZeroTouchReleased, releasedAgo: fleet.WindowsZeroTouchSetupWindow},
 		{name: "not enrolled in Windows MDM", status: fleet.WindowsZeroTouchReleased, releasedAgo: time.Minute, notInMDM: true},
 		{name: "held", status: fleet.WindowsZeroTouchAwaitingSignIn},
 		{name: "completed", status: fleet.WindowsZeroTouchCompleted, releasedAgo: time.Minute},
@@ -241,4 +248,91 @@ func TestWindowsZeroTouchSetupProfiles(t *testing.T) {
 			}, profiles)
 		})
 	}
+}
+
+func TestSetOrbitWindowsZeroTouchResultFailed(t *testing.T) {
+	const teamID = uint(5)
+	host := &fleet.Host{ID: 1, UUID: "host-uuid", OsqueryHostID: new("osquery-id"), Platform: "windows", TeamID: new(teamID), Hostname: "zt"}
+	pendingInstall := func() *fleet.SetupExperienceStatusResult {
+		return &fleet.SetupExperienceStatusResult{
+			Name: "Chrome", Status: fleet.SetupExperienceStatusPending, SoftwareInstallerID: new(uint(3)),
+			SoftwareTitleID: new(uint(9)), HostSoftwareInstallsExecutionID: new("install-exec"),
+		}
+	}
+	failedInstall := &fleet.SetupExperienceStatusResult{Name: "Zoom", Status: fleet.SetupExperienceStatusFailure, SoftwareInstallerID: new(uint(4))}
+
+	for _, tc := range []struct {
+		name       string
+		status     fleet.WindowsZeroTouchStatus
+		steps      []*fleet.SetupExperienceStatusResult
+		wantCancel bool
+		// wantActivity is the software title of the recorded canceled_setup_experience, or nil if none is recorded.
+		wantActivity *string
+	}{
+		{name: "an install was still pending", status: fleet.WindowsZeroTouchReleased,
+			steps: []*fleet.SetupExperienceStatusResult{pendingInstall()}, wantCancel: true, wantActivity: new("Chrome")},
+		{name: "a device profile was still pending", status: fleet.WindowsZeroTouchReleased, wantCancel: true, wantActivity: new("")},
+		// Fleet already canceled the rest and recorded the activity when the required install failed.
+		{name: "a required install failed", status: fleet.WindowsZeroTouchReleased,
+			steps: []*fleet.SetupExperienceStatusResult{failedInstall}, wantCancel: true},
+		{name: "already failed", status: fleet.WindowsZeroTouchFailed, steps: []*fleet.SetupExperienceStatusResult{pendingInstall()}},
+		{name: "held", status: fleet.WindowsZeroTouchAwaitingSignIn, steps: []*fleet.SetupExperienceStatusResult{pendingInstall()}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ds := new(mock.Store)
+			opts := &TestServerOpts{License: &fleet.LicenseInfo{Tier: fleet.TierPremium}, SkipCreateTestUsers: true}
+			svc, ctx := newTestService(t, ds, nil, nil, opts)
+			ctx = hostctx.NewContext(ctx, host)
+			var activities []fleet.ActivityTypeCanceledSetupExperience
+			opts.ActivityMock.NewActivityFunc = func(_ context.Context, _ *activity_api.User, activity activity_api.ActivityDetails) error {
+				a, ok := activity.(fleet.ActivityTypeCanceledSetupExperience)
+				require.True(t, ok)
+				activities = append(activities, a)
+				return nil
+			}
+			ds.GetWindowsZeroTouchHostFunc = func(ctx context.Context, hostID uint) (*fleet.WindowsZeroTouchHost, error) {
+				return &fleet.WindowsZeroTouchHost{HostID: hostID, Status: tc.status}, nil
+			}
+			ds.ListSetupExperienceResultsByHostUUIDFunc = func(ctx context.Context, hostUUID string, _ uint) ([]*fleet.SetupExperienceStatusResult, error) {
+				require.Equal(t, "osquery-id", hostUUID)
+				return tc.steps, nil
+			}
+			var canceledExecIDs []string
+			ds.CancelHostUpcomingActivityFunc = func(ctx context.Context, hostID uint, executionID string) (fleet.ActivityDetails, error) {
+				canceledExecIDs = append(canceledExecIDs, executionID)
+				return nil, nil
+			}
+			ds.CancelPendingSetupExperienceStepsFunc = func(ctx context.Context, hostUUID string) error { return nil }
+			ds.GetSoftwareTitleDisplayNameFunc = func(ctx context.Context, teamID *uint, titleID uint) (*string, error) { return nil, nil }
+			ds.SetWindowsZeroTouchHostStatusFunc = func(ctx context.Context, hostID uint, status fleet.WindowsZeroTouchStatus) (bool, error) {
+				require.Equal(t, fleet.WindowsZeroTouchFailed, status)
+				return tc.status == fleet.WindowsZeroTouchReleased, nil
+			}
+
+			require.NoError(t, svc.SetOrbitWindowsZeroTouchResult(ctx, fleet.WindowsZeroTouchFailed))
+			require.True(t, ds.SetWindowsZeroTouchHostStatusFuncInvoked, "the status change is repeatable")
+			require.Equal(t, tc.wantCancel, ds.CancelPendingSetupExperienceStepsFuncInvoked)
+			if tc.wantCancel && len(tc.steps) > 0 && tc.steps[0].Status == fleet.SetupExperienceStatusPending {
+				require.Equal(t, []string{"install-exec"}, canceledExecIDs)
+			}
+			if tc.wantActivity == nil {
+				require.Empty(t, activities)
+				return
+			}
+			require.Len(t, activities, 1)
+			require.Equal(t, host.ID, activities[0].HostID)
+			require.Equal(t, *tc.wantActivity, activities[0].SoftwareTitle)
+		})
+	}
+
+	t.Run("other statuses are refused", func(t *testing.T) {
+		ds := new(mock.Store)
+		svc, ctx := newTestService(t, ds, nil, nil)
+		ctx = hostctx.NewContext(ctx, host)
+		for _, status := range []fleet.WindowsZeroTouchStatus{"", fleet.WindowsZeroTouchCanceled, fleet.WindowsZeroTouchReleased} {
+			var badRequest *fleet.BadRequestError
+			require.ErrorAs(t, svc.SetOrbitWindowsZeroTouchResult(ctx, status), &badRequest, status)
+		}
+		require.False(t, ds.SetWindowsZeroTouchHostStatusFuncInvoked)
+	})
 }

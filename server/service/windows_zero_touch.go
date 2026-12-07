@@ -178,14 +178,48 @@ func (svc *Service) SetOrbitWindowsZeroTouchResult(ctx context.Context, status f
 	if !ok {
 		return newOsqueryError("internal error: missing host from request context")
 	}
-	if status != fleet.WindowsZeroTouchCompleted {
+	switch status {
+	case fleet.WindowsZeroTouchCompleted:
+	case fleet.WindowsZeroTouchFailed:
+		if err := svc.cancelFailedWindowsZeroTouchSetup(ctx, host); err != nil {
+			return err
+		}
+	default:
 		return &fleet.BadRequestError{Message: fmt.Sprintf("unsupported windows zero-touch result status %q", status)}
 	}
-	// Only a released host completes. For any other host the request does nothing, so fleetd can repeat it.
-	if _, err := svc.ds.SetWindowsZeroTouchHostStatus(ctx, host.ID, fleet.WindowsZeroTouchCompleted); err != nil {
-		return ctxerr.Wrap(ctx, err, "set windows zero-touch host completed")
+	// Only a released host completes or fails. For any other host the request does nothing, so fleetd can repeat it.
+	if _, err := svc.ds.SetWindowsZeroTouchHostStatus(ctx, host.ID, status); err != nil {
+		return ctxerr.Wrap(ctx, err, "set windows zero-touch host status")
 	}
 	return nil
+}
+
+// cancelFailedWindowsZeroTouchSetup cancels the setup steps still pending on a released host whose setup failed, and records
+// canceled_setup_experience, as Autopilot's ESP does at its time limit. It runs before the status change, so a request that fails
+// halfway is finished when fleetd repeats it.
+func (svc *Service) cancelFailedWindowsZeroTouchSetup(ctx context.Context, host *fleet.Host) error {
+	zt, err := svc.ds.GetWindowsZeroTouchHost(ctx, host.ID)
+	if err != nil {
+		if fleet.IsNotFound(err) {
+			return nil
+		}
+		return ctxerr.Wrap(ctx, err, "get windows zero-touch host")
+	}
+	if zt.Status != fleet.WindowsZeroTouchReleased {
+		return nil
+	}
+	seHostUUID, err := fleet.HostUUIDForSetupExperience(host)
+	if err != nil {
+		return ctxerr.Wrap(ctx, err, "get setup experience host uuid")
+	}
+	// When a required install failed, Fleet already canceled the rest and recorded the activity for it.
+	_, err = svc.cancelWindowsSetupExperience(ctx, host.ID, host.TeamID, host.DisplayName(), seHostUUID,
+		func(canceled bool, steps []*fleet.SetupExperienceStatusResult) bool {
+			return canceled || !slices.ContainsFunc(steps, func(s *fleet.SetupExperienceStatusResult) bool {
+				return s.Status == fleet.SetupExperienceStatusFailure
+			})
+		})
+	return err
 }
 
 func (svc *Service) WindowsZeroTouchSetupProfiles(ctx context.Context, host *fleet.Host) ([]*fleet.SetupExperienceConfigurationProfileResult, error) {
@@ -197,7 +231,7 @@ func (svc *Service) WindowsZeroTouchSetupProfiles(ctx context.Context, host *fle
 		return nil, ctxerr.Wrap(ctx, err, "get windows zero-touch host")
 	}
 	if zt == nil || zt.Status != fleet.WindowsZeroTouchReleased || zt.ReleasedAt == nil ||
-		svc.clock.Now().Sub(*zt.ReleasedAt) >= fleet.WindowsZeroTouchSetupProfilesTimeLimit {
+		svc.clock.Now().Sub(*zt.ReleasedAt) >= fleet.WindowsZeroTouchSetupWindow {
 		return nil, nil
 	}
 	// Without Windows MDM, nothing delivers the profiles.
