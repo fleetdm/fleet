@@ -6869,6 +6869,20 @@
       "description": "PDF Pals is an AI Chat with PDFs."
     },
     {
+      "name": "PDF-XChange Editor",
+      "slug": "pdf-xchange-editor/windows",
+      "platform": "windows",
+      "unique_identifier": "PDF-XChange Editor",
+      "description": "PDF-XChange Editor is a PDF editor for viewing, annotating, editing, and signing PDF files."
+    },
+    {
+      "name": "PDF24 Creator",
+      "slug": "pdf24-creator/windows",
+      "platform": "windows",
+      "unique_identifier": "PDF24 Creator",
+      "description": "PDF24 Creator is a free PDF toolkit for creating, converting, merging, and compressing PDF files."
+    },
+    {
       "name": "PDFsam Basic",
       "slug": "pdfsam-basic/darwin",
       "platform": "darwin",
@@ -7163,6 +7177,13 @@
       "description": "Power Automate is a Microsoft application for building and running automated workflows across desktop and web applications."
     },
     {
+      "name": "Power BI Report Builder",
+      "slug": "power-bi-report-builder/windows",
+      "platform": "windows",
+      "unique_identifier": "Power BI Report Builder",
+      "description": "Power BI Report Builder is a tool for authoring paginated reports that you publish to the Power BI service."
+    },
+    {
       "name": "Power BI",
       "slug": "power-bi/windows",
       "platform": "windows",
@@ -7244,6 +7265,13 @@
       "slug": "prism/darwin",
       "platform": "darwin",
       "unique_identifier": "com.GraphPad.Prism",
+      "description": "GraphPad Prism is a statistical analysis and graphing software."
+    },
+    {
+      "name": "GraphPad Prism",
+      "slug": "prism/windows",
+      "platform": "windows",
+      "unique_identifier": "GraphPad Prism",
       "description": "GraphPad Prism is a statistical analysis and graphing software."
     },
     {
@@ -7492,6 +7520,13 @@
       "description": "Python 3.14 is a high-level, general-purpose programming language used for web development, data analysis, automation, scripting, and scientific computing."
     },
     {
+      "name": "Qalculate!",
+      "slug": "qalculate/windows",
+      "platform": "windows",
+      "unique_identifier": "Qalculate!",
+      "description": "Qalculate! is a free and open-source multi-purpose calculator with support for units, symbolic calculations, and plotting."
+    },
+    {
       "name": "QEMU",
       "slug": "qemu/windows",
       "platform": "windows",
@@ -7546,6 +7581,13 @@
       "platform": "darwin",
       "unique_identifier": "com.jinghaoshe.qspace.pro",
       "description": "QSpace Pro is a better Finder alternative."
+    },
+    {
+      "name": "Quarto",
+      "slug": "quarto/windows",
+      "platform": "windows",
+      "unique_identifier": "Quarto",
+      "description": "Quarto is an open-source scientific and technical publishing system for creating documents, presentations, and websites."
     },
     {
       "name": "Quip",
@@ -7658,6 +7700,13 @@
       "platform": "windows",
       "unique_identifier": "Readest",
       "description": "Readest is an ebook reader."
+    },
+    {
+      "name": "RealVNC Connect",
+      "slug": "realvnc-connect/windows",
+      "platform": "windows",
+      "unique_identifier": "RealVNC Connect",
+      "description": "RealVNC Connect is a remote access app for controlling computers and providing support over the internet or a local network."
     },
     {
       "name": "REAPER",
@@ -8078,6 +8127,13 @@
       "platform": "darwin",
       "unique_identifier": "com.apptorium.ScreenFocus-dm",
       "description": "ScreenFocus is a tool to manage multiple screens."
+    },
+    {
+      "name": "ScreenToGif",
+      "slug": "screentogif/windows",
+      "platform": "windows",
+      "unique_identifier": "ScreenToGif",
+      "description": "ScreenToGif is a free and open-source tool for recording the screen, webcam, or sketchboard and editing the recording as a GIF or video."
     },
     {
       "name": "Scribe",
@@ -8521,6 +8577,13 @@
       "description": "Spectra is an OpenSpec document management desktop app."
     },
     {
+      "name": "Speedtest by Ookla",
+      "slug": "speedtest/windows",
+      "platform": "windows",
+      "unique_identifier": "Speedtest by Ookla",
+      "description": "Speedtest by Ookla is an app that measures internet connection download speed, upload speed, and latency."
+    },
+    {
       "name": "Spitfire Audio",
       "slug": "spitfire-audio/darwin",
       "platform": "darwin",
@@ -8724,6 +8787,13 @@
       "description": "Stillcolor is a tool to disable temporal dithering on Apple Silicon Macs."
     },
     {
+      "name": "Stirling PDF",
+      "slug": "stirling-pdf/windows",
+      "platform": "windows",
+      "unique_identifier": "Stirling PDF",
+      "description": "Stirling PDF is a free and open-source PDF toolkit for editing, converting, merging, and signing PDF files."
+    },
+    {
       "name": "Stretchly",
       "slug": "stretchly/windows",
       "platform": "windows",
@@ -8890,6 +8960,13 @@
       "platform": "darwin",
       "unique_identifier": "com.github.xor-gate.syncthing-macosx",
       "description": "Syncthing is a real time file synchronisation software."
+    },
+    {
+      "name": "Synology Drive Client",
+      "slug": "synology-drive-client/windows",
+      "platform": "windows",
+      "unique_identifier": "Synology Drive Client",
+      "description": "Synology Drive Client is an app that syncs and backs up files between your computer and a Synology NAS."
     },
     {
       "name": "Syntax Highlight",
@@ -9079,6 +9156,13 @@
       "platform": "darwin",
       "unique_identifier": "com.googlecode.mactlmgr.tlu",
       "description": "TeX Live Utility is a graphical user interface for TeX Live Manager."
+    },
+    {
+      "name": "Texmaker",
+      "slug": "texmaker/windows",
+      "platform": "windows",
+      "unique_identifier": "Texmaker",
+      "description": "Texmaker is a free LaTeX editor with an integrated PDF viewer."
     },
     {
       "name": "TeXShop",
@@ -9275,6 +9359,13 @@
       "platform": "windows",
       "unique_identifier": "TortoiseGit",
       "description": "TortoiseGit is a Windows shell interface to Git, providing overlay icons showing file status and a powerful context menu for Git. Requires Git for Windows to be installed."
+    },
+    {
+      "name": "TortoiseHg",
+      "slug": "tortoisehg/windows",
+      "platform": "windows",
+      "unique_identifier": "TortoiseHg",
+      "description": "TortoiseHg is a graphical client and Windows Explorer extension for the Mercurial version control system."
     },
     {
       "name": "TortoiseSVN",
@@ -10285,11 +10376,25 @@
       "description": "YubiKey Manager is an application for configuring any YubiKey. YubiKey Manager won't get security updates or bug fixes. It's End of Life: <a target=\"_blank\" href=\"https://www.yubico.com/support/download/yubikey-manager/\">https://www.yubico.com/support/download/yubikey-manager</a>"
     },
     {
+      "name": "YubiKey Manager CLI",
+      "slug": "yubikey-manager-cli/windows",
+      "platform": "windows",
+      "unique_identifier": "YubiKey Manager CLI",
+      "description": "YubiKey Manager CLI is a command-line tool for configuring YubiKey security keys."
+    },
+    {
       "name": "Zappy",
       "slug": "zappy/darwin",
       "platform": "darwin",
       "unique_identifier": "com.blackbeltlabs.Zappy",
       "description": "Zappy is a screen capture tool for remote teams."
+    },
+    {
+      "name": "Zeal",
+      "slug": "zeal/windows",
+      "platform": "windows",
+      "unique_identifier": "Zeal",
+      "description": "Zeal is an offline documentation browser for software developers."
     },
     {
       "name": "Zed",

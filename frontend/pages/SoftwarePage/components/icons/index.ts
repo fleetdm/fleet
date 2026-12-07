@@ -788,9 +788,11 @@ import Parsec from "./png/Parsec.png";
 import Pastebot from "./png/Pastebot.png";
 import Pcoipclient from "./png/Pcoipclient.png";
 import Pd from "./png/Pd.png";
+import Pdf24Creator from "./png/Pdf24Creator.png";
 import PdfExpert from "./png/PdfExpert.png";
 import PdfPals from "./png/PdfPals.png";
 import PdfsamBasic from "./png/PdfsamBasic.png";
+import PdfXchangeEditor from "./png/PdfXchangeEditor.png";
 import Pearcleaner from "./png/Pearcleaner.png";
 import PgAdmin4 from "./png/PgAdmin4.png";
 import PhoenixSlides from "./png/PhoenixSlides.png";
@@ -826,6 +828,7 @@ import Postico from "./png/Postico.png";
 import Postman from "./png/Postman.png";
 import PowerAutomate from "./png/PowerAutomate.png";
 import PowerBi from "./png/PowerBi.png";
+import PowerBiReportBuilder from "./png/PowerBiReportBuilder.png";
 import PowerMonitor from "./png/PowerMonitor.png";
 import Powerphotos from "./png/Powerphotos.png";
 import Powershell from "./png/Powershell.png";
@@ -857,11 +860,13 @@ import PyCharm from "./png/PyCharm.png";
 import PyCharmCe from "./png/PyCharmCe.png";
 import Python313 from "./png/Python313.png";
 import Python314 from "./png/Python314.png";
+import Qalculate from "./png/Qalculate.png";
 import Qemu from "./png/Qemu.png";
 import Qgis from "./png/Qgis.png";
 import Qlab from "./png/Qlab.png";
 import Qlmarkdown from "./png/Qlmarkdown.png";
 import QspacePro from "./png/QspacePro.png";
+import Quarto from "./png/Quarto.png";
 import Quip from "./png/Quip.png";
 import R from "./png/R.png";
 import RadioSilence from "./png/RadioSilence.png";
@@ -873,6 +878,7 @@ import RaspberryPiImager from "./png/RaspberryPiImager.png";
 import Raycast from "./png/Raycast.png";
 import ReadAI from "./png/ReadAI.png";
 import Readest from "./png/Readest.png";
+import RealvncConnect from "./png/RealvncConnect.png";
 import RealVncServer from "./png/RealVncServer.png";
 import Reaper from "./png/Reaper.png";
 import Recents from "./png/Recents.png";
@@ -923,6 +929,7 @@ import Screenflick from "./png/Screenflick.png";
 import Screenflow from "./png/Screenflow.png";
 import Screenfocus from "./png/Screenfocus.png";
 import ScreenStudio from "./png/ScreenStudio.png";
+import Screentogif from "./png/Screentogif.png";
 import Scribe from "./png/Scribe.png";
 import Scribus from "./png/Scribus.png";
 import Scrivener from "./png/Scrivener.png";
@@ -973,6 +980,7 @@ import Soundsource from "./png/Soundsource.png";
 import Sourcetree from "./png/Sourcetree.png";
 import Spamsieve from "./png/Spamsieve.png";
 import SpectraApp from "./png/SpectraApp.png";
+import Speedtest from "./png/Speedtest.png";
 import SpitfireAudio from "./png/SpitfireAudio.png";
 import SplashtopBusiness from "./png/SplashtopBusiness.png";
 import SplashtopStreamer from "./png/SplashtopStreamer.png";
@@ -996,6 +1004,7 @@ import Steam from "./png/Steam.png";
 import Steermouse from "./png/Steermouse.png";
 import Stellarium from "./png/Stellarium.png";
 import Stillcolor from "./png/Stillcolor.png";
+import StirlingPdf from "./png/StirlingPdf.png";
 import Stretchly from "./png/Stretchly.png";
 import SublimeMerge from "./png/SublimeMerge.png";
 import SublimeText from "./png/SublimeText.png";
@@ -1018,6 +1027,7 @@ import Sync from "./png/Sync.png";
 import Syncmate from "./png/Syncmate.png";
 import Syncovery from "./png/Syncovery.png";
 import SyncthingApp from "./png/SyncthingApp.png";
+import SynologyDriveClient from "./png/SynologyDriveClient.png";
 import SyntaxHighlight from "./png/SyntaxHighlight.png";
 import T3Code from "./png/T3Code.png";
 import Tabby from "./png/Tabby.png";
@@ -1035,6 +1045,7 @@ import TeleportConnect from "./png/TeleportConnect.png";
 import Terminal from "./png/Terminal.png";
 import Termius from "./png/Termius.png";
 import TexLiveUtility from "./png/TexLiveUtility.png";
+import Texmaker from "./png/Texmaker.png";
 import Texshop from "./png/Texshop.png";
 import TextExpander from "./png/TextExpander.png";
 import Thaw from "./png/Thaw.png";
@@ -1056,6 +1067,7 @@ import TopazVideoAi from "./png/TopazVideoAi.png";
 import Topnotch from "./png/Topnotch.png";
 import TorBrowser from "./png/TorBrowser.png";
 import Tortoisegit from "./png/Tortoisegit.png";
+import Tortoisehg from "./png/Tortoisehg.png";
 import Tortoisesvn from "./png/Tortoisesvn.png";
 import Tower from "./png/Tower.png";
 import Tradingview from "./png/Tradingview.png";
@@ -1164,6 +1176,7 @@ import YtMusic from "./png/YtMusic.png";
 import YubicoAuthenticator from "./png/YubicoAuthenticator.png";
 import YubikeyManager from "./png/YubikeyManager.png";
 import Zappy from "./png/Zappy.png";
+import Zeal from "./png/Zeal.png";
 import Zed from "./png/Zed.png";
 import Zen from "./png/Zen.png";
 import Zeplin from "./png/Zeplin.png";
@@ -2008,6 +2021,8 @@ export const SOFTWARE_NAME_TO_ICON_MAP = {
   pd: Pd,
   "pdf expert": PdfExpert,
   "pdf pals": PdfPals,
+  "pdf-xchange editor": PdfXchangeEditor,
+  "pdf24 creator": Pdf24Creator,
   "pdfsam basic": PdfsamBasic,
   pearcleaner: Pearcleaner,
   "pgadmin 4": PgAdmin4,
@@ -2045,6 +2060,7 @@ export const SOFTWARE_NAME_TO_ICON_MAP = {
   postman: Postman,
   "power automate": PowerAutomate,
   "power bi": PowerBi,
+  "power bi report builder": PowerBiReportBuilder,
   "power monitor": PowerMonitor,
   powerphotos: Powerphotos,
   powershell: Powershell,
@@ -2076,11 +2092,13 @@ export const SOFTWARE_NAME_TO_ICON_MAP = {
   "pycharm ce": PyCharmCe,
   "python 3.13": Python313,
   "python 3.14": Python314,
+  "qalculate!": Qalculate,
   qemu: Qemu,
   qgis: Qgis,
   "qgis ltr": Qgis,
   qlab: Qlab,
   "qspace pro": QspacePro,
+  quarto: Quarto,
   quip: Quip,
   "r for macos": R,
   "r for windows": R,
@@ -2093,6 +2111,7 @@ export const SOFTWARE_NAME_TO_ICON_MAP = {
   raycast: Raycast,
   "read ai": ReadAI,
   readest: Readest,
+  "realvnc connect": RealvncConnect,
   "realvnc connect viewer": VncViewer,
   "realvnc server": RealVncServer,
   "realvnc viewer": VncViewer,
@@ -2147,6 +2166,7 @@ export const SOFTWARE_NAME_TO_ICON_MAP = {
   screenflick: Screenflick,
   screenflow: Screenflow,
   screenfocus: Screenfocus,
+  screentogif: Screentogif,
   scribe: Scribe,
   scribus: Scribus,
   scrivener: Scrivener,
@@ -2197,6 +2217,7 @@ export const SOFTWARE_NAME_TO_ICON_MAP = {
   sourcetree: Sourcetree,
   spamsieve: Spamsieve,
   spectra: SpectraApp,
+  speedtest: Speedtest,
   "spitfire audio": SpitfireAudio,
   "splashtop business": SplashtopBusiness,
   "splashtop streamer": SplashtopStreamer,
@@ -2221,6 +2242,7 @@ export const SOFTWARE_NAME_TO_ICON_MAP = {
   steermouse: Steermouse,
   stellarium: Stellarium,
   stillcolor: Stillcolor,
+  "stirling pdf": StirlingPdf,
   "stream deck": ElgatoStreamDeck,
   stretchly: Stretchly,
   "sublime merge": SublimeMerge,
@@ -2244,6 +2266,7 @@ export const SOFTWARE_NAME_TO_ICON_MAP = {
   syncmate: Syncmate,
   syncovery: Syncovery,
   syncthing: SyncthingApp,
+  "synology drive client": SynologyDriveClient,
   "syntax highlight": SyntaxHighlight,
   "t3 code": T3Code,
   tabby: Tabby,
@@ -2265,6 +2288,7 @@ export const SOFTWARE_NAME_TO_ICON_MAP = {
   terminal: Terminal,
   termius: Termius,
   "tex live utility": TexLiveUtility,
+  texmaker: Texmaker,
   texshop: Texshop,
   textexpander: TextExpander,
   thaw: Thaw,
@@ -2285,6 +2309,7 @@ export const SOFTWARE_NAME_TO_ICON_MAP = {
   topnotch: Topnotch,
   "tor browser": TorBrowser,
   tortoisegit: Tortoisegit,
+  tortoisehg: Tortoisehg,
   tortoisesvn: Tortoisesvn,
   tower: Tower,
   "tradingview desktop": Tradingview,
@@ -2401,6 +2426,7 @@ export const SOFTWARE_NAME_TO_ICON_MAP = {
   "yubico authenticator": YubicoAuthenticator,
   "yubikey manager": YubikeyManager,
   zappy: Zappy,
+  zeal: Zeal,
   zed: Zed,
   zen: Zen,
   zeplin: Zeplin,

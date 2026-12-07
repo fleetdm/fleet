@@ -1,0 +1,12 @@
+{
+  "name": "RealVNC Connect",
+  "slug": "realvnc-connect/windows",
+  "package_identifier": "RealVNC.RealVNCConnct",
+  "unique_identifier": "RealVNC Connect",
+  "fuzzy_match_name": true,
+  "open_process_names": ["rvncconnect.exe"],
+  "installer_arch": "x64",
+  "installer_type": "msi",
+  "installer_scope": "machine",
+  "default_categories": ["Support"]
+}
