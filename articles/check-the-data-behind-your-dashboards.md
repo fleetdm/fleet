@@ -68,8 +68,6 @@ Every other dashboard in this series asks you to make a decision. This one tells
 - **Build your own:** [Build DEX dashboards with Fleet and Claude](/guides/build-dex-dashboards-with-fleet-and-claude) sets up Analytics and the other eight dashboards.
 - **Get a demo:** [Talk to us](/contact) about the data Fleet collects across macOS, Windows, and Linux.
 
----
-*This is day 10 of [12 days of DEXmas](/articles/dex-overview-one-page-for-every-computer). Next: from a number on a dashboard to a fix in Fleet.*
 
 <meta name="articleTitle" value="Before you trust a dashboard, check the data behind it">
 <meta name="authorFullName" value="Allen Houchins">
