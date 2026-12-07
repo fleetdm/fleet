@@ -22,9 +22,14 @@ Software gets installed for good reasons. Someone needed it for a project, a new
 
 At Fleet's Virtual Summit, Dave Hannigan, formerly of Nubank, described the habit that fixes this:
 
-> "You have to really challenge every renewal that comes up. Are you using this tool? You'll find a lot of money that can fund the new things."
->
-> Dave Hannigan, board member, Zero Hash, formerly of Nubank
+<div purpose="attribution-quote">
+
+*You have to really challenge every renewal that comes up. Are you using this tool? You'll find a lot of money that can fund the new things.*
+
+**Dave Hannigan**
+
+board member, Zero Hash, formerly of Nubank
+</div>
 
 <!-- Numbers and screenshots both come from the Dec 7, 2026 snapshot of Fleet's Workstations fleet. If you reshoot, re-pull the numbers in the same session. -->
 On Fleet's own work computers, 777 of 1,830 installed app seats hadn't been opened in 90 days. That's 42% of what we'd be paying for if every one of those apps were licensed per seat.
@@ -63,9 +68,14 @@ The reclaim list is built for the meeting where seat counts get decided. Instead
 
 It's also useful outside renewals. Adam Anklewicz, who manages IT systems engineering at Thumbtack, described why usage data matters to an engineering org:
 
-> "We're an engineering org. So we need to understand how our end users are using their Macs."
->
-> Adam Anklewicz, Manager, IT Systems Engineering, Thumbtack
+<div purpose="attribution-quote">
+
+*We're an engineering org. So we need to understand how our end users are using their Macs.*
+
+**Adam Anklewicz**
+
+Manager, IT Systems Engineering, Thumbtack
+</div>
 
 Knowing which tools people actually reach for tells you what to standardize, what to support better, and what nobody will miss.
 
