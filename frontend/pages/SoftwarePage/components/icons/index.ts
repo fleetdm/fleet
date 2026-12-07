@@ -1997,6 +1997,7 @@ export const SOFTWARE_NAME_TO_ICON_MAP = {
   networkmanager: Networkmanager,
   "new relic infrastructure agent": NewRelicInfrastructureAgent,
   nextcloud: Nextcloud,
+  "nextcloud talk": NextcloudTalk,
   "nextcloud talk desktop": NextcloudTalk,
   nightfall: Nightfall,
   "nitro pdf pro": NitroPdfPro,
