@@ -212,7 +212,7 @@ func (c *anthropicClient) Prompt(ctx context.Context, req Request) (*Response, e
 	}
 	body, headers := c.buildRequest(req, info)
 	return withRetry(ctx, req.RetryBefore, func() (*Response, error) {
-		return c.prompt(ctx, body, headers)
+		return c.prompt(ctx, req, body, headers)
 	})
 }
 
@@ -224,7 +224,7 @@ func (c *anthropicClient) buildRequest(req Request, info *anthropicModelInfo) (a
 	body := anthropicRequest{
 		Model:     req.Model,
 		MaxTokens: maxTokens,
-		Messages:  []anthropicMessage{{Role: "user", Content: req.Prompt + jsonPromptSuffix}},
+		Messages:  []anthropicMessage{{Role: "user", Content: promptText(req)}},
 	}
 	switch {
 	case req.CachedSystemPrompt != "":
@@ -295,7 +295,7 @@ func anthropicThinkingOff(model string, info *anthropicModelInfo) string {
 	return ""
 }
 
-func (c *anthropicClient) prompt(ctx context.Context, body anthropicRequest, headers map[string]string) (*Response, error) {
+func (c *anthropicClient) prompt(ctx context.Context, req Request, body anthropicRequest, headers map[string]string) (*Response, error) {
 	resp, err := send(ctx, c.httpClient, http.MethodPost, c.baseURL+"/v1/messages", body, headers)
 	if err != nil {
 		return nil, err
@@ -316,19 +316,12 @@ func (c *anthropicClient) prompt(ctx context.Context, body anthropicRequest, hea
 		if block.Type != "text" {
 			continue
 		}
-		parsed, ok := extractJSON(block.Text)
-		if !ok {
-			return nil, &Error{Category: CategoryUnreadable, StatusCode: resp.statusCode, ModelAnswered: true}
-		}
-		return &Response{
-			JSON: parsed,
-			Usage: Usage{
-				InputTokens:      answer.Usage.InputTokens,
-				OutputTokens:     answer.Usage.OutputTokens,
-				CacheReadTokens:  answer.Usage.CacheReadInputTokens,
-				CacheWriteTokens: answer.Usage.CacheCreationInputTokens,
-			},
-		}, nil
+		return answerFrom(req, block.Text, Usage{
+			InputTokens:      answer.Usage.InputTokens,
+			OutputTokens:     answer.Usage.OutputTokens,
+			CacheReadTokens:  answer.Usage.CacheReadInputTokens,
+			CacheWriteTokens: answer.Usage.CacheCreationInputTokens,
+		}, resp.statusCode)
 	}
 	return nil, &Error{Category: CategoryUnreadable, StatusCode: resp.statusCode, ModelAnswered: true}
 }
