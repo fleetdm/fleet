@@ -1186,6 +1186,25 @@ const TEST_CASES = [
       mustNotContain: ['CDATA']
     }
   },
+  // 0 on MaxInactivityTimeDeviceLock is no timeout, so the device never locks for inactivity, and 1 minute is the
+  // shortest lock.  Microsoft's reference gives only the range [0-999].
+  {
+    id: 'csp-device-lock-inactivity-zero-minutes',
+    profileType: 'csp',
+    instructions: 'lock screen after 0 minutes of inactivity',
+    expect: { expectFailure: true },
+  },
+  {
+    id: 'csp-device-lock-inactivity-never',
+    profileType: 'csp',
+    instructions: 'Never lock the screen for inactivity.',
+    expect: {
+      mustContain: ['DeviceLock/MaxInactivityTimeDeviceLock</LocURI></Target><Data>0</Data>'],
+      mustContainElement: [['Format', 'int']],
+      // 1 turns the device password off, which the instructions never asked for.
+      mustNotContain: ['DeviceLock/DevicePasswordEnabled</LocURI></Target><Data>1</Data>', '<SyncML', '<?xml'],
+    }
+  },
 
   //  ╔╦╗╔═╗╔╗ ╦╦  ╔═╗╔═╗╔╗╔╔═╗╦╔═╗
   //  ║║║║ ║╠╩╗║║  ║╣ ║  ║║║╠╣ ║║ ╦

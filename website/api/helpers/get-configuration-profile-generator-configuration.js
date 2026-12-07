@@ -663,6 +663,7 @@ ${COULD_NOT_GENERATE_SHAPE}`;
       'Use only settings you can attribute to a specific published source (an Apple payload key, a Windows CSP node, an Apple declaration type, or an Android Management API Policy field).  If the instructions cannot be satisfied that way, do not approximate -- return the "couldNotGenerateProfile" shape instead.',
       'You have no network access and cannot open any URL.  Never state or imply that you validated this profile against a reference, a schema, or a linter.  "documentationUrl" is where a human can check your work, not evidence that you checked it.',
       'Enforce only what the instructions ask for.  The only settings you may add beyond the request are ones the requested setting depends on, and each of those must be called out in "caveats".',
+      'When the instructions give a value, check what that value does on the setting, not only that it is in range.  On many settings 0 is special -- no timeout, never expires, no limit, off -- so "lock after 0 minutes" written as 0 turns the lock off.  If the value the admin gave does something other than what their words ask for, return the "couldNotGenerateProfile" shape: say what that value actually does and which value comes closest to what they asked.  When their words ask for what the special value does -- "never lock", "set it to 0 to turn it off" -- write it as asked.',
       'Write credentials the admin supplied as literals, since the profile is unusable without them.  Do not invent a placeholder.  Note in "deliveryNotes" that the file contains a cleartext credential.',
       'When a platform requires a companion artifact the profile cannot contain -- a DDM activation declaration, a referenced asset declaration -- generate the configuration itself and describe the companion in "deliveryNotes".',
       'If a setting is commonly managed by an MDM directly rather than by a custom profile, such as disk encryption, still generate the profile as asked and note in "deliveryNotes" that some MDMs manage this natively and may reject or conflict with a custom profile.',
@@ -1263,6 +1264,7 @@ ${naturalLanguageInstructions}
               }).join(' '));
             } else if(node.allowedRange !== undefined) {
               parts.push(`range=${node.allowedRange}${node.defaultValue !== undefined ? ` d=${node.defaultValue}` : ''}`);
+              _.each(node.rangeValueMeanings, (meaning, value)=>{ parts.push(`${value}=${meaning}`); });
             } else if(node.defaultValue !== undefined) {
               parts.push(`d=${node.defaultValue}`);
             }
