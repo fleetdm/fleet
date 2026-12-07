@@ -235,8 +235,15 @@ func (s *integrationMDMTestSuite) TestWindowsZeroTouchHold() {
 		require.Len(t, profiles, 1)
 		require.Contains(t, []fleet.MDMDeliveryStatus{fleet.MDMDeliveryVerifying, fleet.MDMDeliveryVerified}, profiles[0].Status)
 
-		s.Do("POST", "/api/fleet/orbit/windows_zero_touch/completed",
-			fleet.OrbitPostWindowsZeroTouchCompletedRequest{OrbitNodeKey: nodeKey}, http.StatusNoContent)
+		reportResult := func(status fleet.WindowsZeroTouchStatus, wantStatus int) {
+			s.Do("POST", "/api/fleet/orbit/windows_zero_touch/result",
+				fleet.OrbitPostWindowsZeroTouchResultRequest{OrbitNodeKey: nodeKey, Status: status}, wantStatus)
+		}
+		for _, status := range []fleet.WindowsZeroTouchStatus{"", fleet.WindowsZeroTouchCanceled, "failed"} {
+			reportResult(status, http.StatusBadRequest)
+		}
+		require.Equal(t, fleet.WindowsZeroTouchReleased, hostStatus(host.ID))
+		reportResult(fleet.WindowsZeroTouchCompleted, http.StatusNoContent)
 		require.Equal(t, fleet.WindowsZeroTouchCompleted, hostStatus(host.ID))
 		require.Equal(t, fleet.WindowsZeroTouchCompleted, orbitConfig(nodeKey).WindowsZeroTouch.Status)
 		require.Empty(t, setupProfiles(nodeKey))

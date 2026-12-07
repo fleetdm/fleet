@@ -135,9 +135,9 @@ func (s *fakeSystem) setupAccountPasswordChanges() int {
 }
 
 type fakeClient struct {
-	initCalls      int
-	status         *fleet.SetupExperienceStatusPayload
-	completedCalls int
+	initCalls int
+	status    *fleet.SetupExperienceStatusPayload
+	results   []fleet.WindowsZeroTouchStatus
 	// accountReports are the SIDs reported for the MDM enrollment, including the reports that failed with accountReportErr.
 	accountReports   []string
 	accountReportErr error
@@ -155,7 +155,10 @@ func (c *fakeClient) ReportWindowsMDMEnrollmentAccount(sid string) error {
 	c.accountReports = append(c.accountReports, sid)
 	return c.accountReportErr
 }
-func (c *fakeClient) ReportWindowsZeroTouchCompleted() error { c.completedCalls++; return nil }
+func (c *fakeClient) ReportWindowsZeroTouchResult(status fleet.WindowsZeroTouchStatus) error {
+	c.results = append(c.results, status)
+	return nil
+}
 
 type harness struct {
 	t          *testing.T
@@ -389,7 +392,7 @@ func TestRunnerFullSetup(t *testing.T) {
 	require.True(t, h.sys.removed)
 	require.True(t, h.sys.viewAccountGone)
 	require.True(t, h.sys.shiftF10Allowed)
-	require.Equal(t, 1, h.client.completedCalls)
+	require.Equal(t, []fleet.WindowsZeroTouchStatus{fleet.WindowsZeroTouchCompleted}, h.client.results)
 	require.Equal(t, SignInState{Phase: PhaseDone}, h.signInState())
 	require.Equal(t, []string{"password", "deleted"}, h.sys.setupAccountEvents)
 	require.Len(t, h.client.accountReports, 1, "the enrollment is reported once")
@@ -416,7 +419,7 @@ func TestRunnerCanceled(t *testing.T) {
 	// The gate comes down. With no MDM enrollment yet, fleetd keeps checking so it can move one to SYSTEM later.
 	require.False(t, h.step())
 	require.True(t, h.sys.removed)
-	require.Equal(t, 0, h.client.completedCalls, "a canceled setup isn't reported as completed")
+	require.Empty(t, h.client.results, "a canceled setup isn't reported as completed")
 	require.Equal(t, statusEndedEarly, h.signInState().Status)
 	h.sys.enrollmentID = "ENROLLMENT-2"
 	require.True(t, h.step())
@@ -437,7 +440,7 @@ func TestRunnerFleetDoesNotHoldHost(t *testing.T) {
 	require.Equal(t, PhaseDone, h.phase())
 	require.True(t, h.step(), "finished without moving the enrollment, which Fleet would refuse")
 	require.True(t, h.sys.removed)
-	require.Equal(t, 0, h.client.completedCalls)
+	require.Empty(t, h.client.results)
 	require.Zero(t, h.sys.bindCalls)
 	require.Empty(t, h.client.accountReports)
 	// Its regular setup experience runs after the restart, now that Decide says no.
@@ -739,7 +742,7 @@ func TestRunnerBreakOut(t *testing.T) {
 			require.True(t, h.step())
 			require.True(t, h.sys.removed)
 			require.True(t, h.sys.viewAccountGone)
-			require.Zero(t, h.client.completedCalls)
+			require.Empty(t, h.client.results)
 			require.Zero(t, h.restarts)
 			require.NoFileExists(t, filepath.Join(h.root, dirName, BreakOutFile))
 			require.Equal(t, []string{fleet.WindowsSystemAccountSID}, h.client.accountReports)
@@ -768,7 +771,7 @@ func TestRunnerBreakOut(t *testing.T) {
 		h.config(&fleet.OrbitWindowsZeroTouch{Status: fleet.WindowsZeroTouchAwaitingSignIn})
 		require.True(t, h.step())
 		require.Equal(t, []string{fleet.WindowsSystemAccountSID}, h.client.accountReports)
-		require.Zero(t, h.client.completedCalls)
+		require.Empty(t, h.client.results)
 	})
 }
 
@@ -1069,7 +1072,7 @@ func TestRunnerBreakOutAfterEndUserSignedIn(t *testing.T) {
 	require.Equal(t, PhaseDone, h.phase())
 	h.sys.inSetup = false
 	h.step()
-	require.Equal(t, 1, h.client.completedCalls)
+	require.Equal(t, []fleet.WindowsZeroTouchStatus{fleet.WindowsZeroTouchCompleted}, h.client.results)
 	require.Equal(t, SignInState{Phase: PhaseDone}, h.signInState())
 }
 
@@ -1122,7 +1125,7 @@ func TestRunnerEndEarlyRestartsFleetd(t *testing.T) {
 			require.True(t, h.step())
 			require.Equal(t, tc.wantSignIn, h.signInState())
 			require.Equal(t, tc.wantRestarts, h.restarts)
-			require.Zero(t, h.client.completedCalls)
+			require.Empty(t, h.client.results)
 			require.True(t, h.sys.removed)
 		})
 	}

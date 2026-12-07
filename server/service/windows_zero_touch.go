@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"fmt"
 	"net/url"
 	"slices"
 	"sync"
@@ -161,20 +162,24 @@ func (svc *Service) idpOrigins(ctx context.Context, settings *fleet.SSOProviderS
 	return origins
 }
 
-func postOrbitWindowsZeroTouchCompletedEndpoint(ctx context.Context, request any, svc fleet.Service) (fleet.Errorer, error) {
-	if err := svc.SetOrbitWindowsZeroTouchCompleted(ctx); err != nil {
-		return fleet.OrbitPostWindowsZeroTouchCompletedResponse{Err: err}, nil
+func postOrbitWindowsZeroTouchResultEndpoint(ctx context.Context, request any, svc fleet.Service) (fleet.Errorer, error) {
+	req := request.(*fleet.OrbitPostWindowsZeroTouchResultRequest)
+	if err := svc.SetOrbitWindowsZeroTouchResult(ctx, req.Status); err != nil {
+		return fleet.OrbitPostWindowsZeroTouchResultResponse{Err: err}, nil
 	}
-	return fleet.OrbitPostWindowsZeroTouchCompletedResponse{}, nil
+	return fleet.OrbitPostWindowsZeroTouchResultResponse{}, nil
 }
 
-func (svc *Service) SetOrbitWindowsZeroTouchCompleted(ctx context.Context) error {
+func (svc *Service) SetOrbitWindowsZeroTouchResult(ctx context.Context, status fleet.WindowsZeroTouchStatus) error {
 	// this is not a user-authenticated endpoint
 	svc.authz.SkipAuthorization(ctx)
 
 	host, ok := hostctx.FromContext(ctx)
 	if !ok {
 		return newOsqueryError("internal error: missing host from request context")
+	}
+	if status != fleet.WindowsZeroTouchCompleted {
+		return &fleet.BadRequestError{Message: fmt.Sprintf("unsupported windows zero-touch result status %q", status)}
 	}
 	// Only a released host completes. For any other host the request does nothing, so fleetd can repeat it.
 	if _, err := svc.ds.SetWindowsZeroTouchHostStatus(ctx, host.ID, fleet.WindowsZeroTouchCompleted); err != nil {

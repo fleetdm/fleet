@@ -525,8 +525,8 @@ type Service interface {
 	// SetOrbitWindowsMDMEnrollmentAccount records the account that fleetd moved the host's Windows MDM enrollment to.
 	SetOrbitWindowsMDMEnrollmentAccount(ctx context.Context, accountSID string) error
 
-	// SetOrbitWindowsZeroTouchCompleted records that Windows zero-touch setup finished and the end user signed in to Windows.
-	SetOrbitWindowsZeroTouchCompleted(ctx context.Context) error
+	// SetOrbitWindowsZeroTouchResult records how Windows zero-touch setup ended on the host. Only completed is accepted.
+	SetOrbitWindowsZeroTouchResult(ctx context.Context, status WindowsZeroTouchStatus) error
 
 	// AddLabelsToHost adds the given label names to the host's label membership.
 	//

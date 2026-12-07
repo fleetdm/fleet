@@ -1255,11 +1255,11 @@ func (oc *OrbitClient) ReportWindowsMDMEnrollmentAccount(accountSID string) erro
 	return oc.authenticatedRequest(verb, path, &fleet.OrbitPostWindowsMDMEnrollmentAccountRequest{AccountSID: accountSID}, &resp)
 }
 
-// ReportWindowsZeroTouchCompleted tells Fleet that Windows zero-touch setup finished on this host.
-func (oc *OrbitClient) ReportWindowsZeroTouchCompleted() error {
-	verb, path := "POST", "/api/fleet/orbit/windows_zero_touch/completed"
-	var resp fleet.OrbitPostWindowsZeroTouchCompletedResponse
-	return oc.authenticatedRequest(verb, path, &fleet.OrbitPostWindowsZeroTouchCompletedRequest{}, &resp)
+// ReportWindowsZeroTouchResult tells Fleet how Windows zero-touch setup ended on this host.
+func (oc *OrbitClient) ReportWindowsZeroTouchResult(status fleet.WindowsZeroTouchStatus) error {
+	verb, path := "POST", "/api/fleet/orbit/windows_zero_touch/result"
+	var resp fleet.OrbitPostWindowsZeroTouchResultResponse
+	return oc.authenticatedRequest(verb, path, &fleet.OrbitPostWindowsZeroTouchResultRequest{Status: status}, &resp)
 }
 
 func (oc *OrbitClient) InitiateSetupExperience() (fleet.SetupExperienceInitResult, error) {

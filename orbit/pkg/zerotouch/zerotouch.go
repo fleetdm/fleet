@@ -149,7 +149,7 @@ type Client interface {
 	InitiateSetupExperience() (fleet.SetupExperienceInitResult, error)
 	GetSetupExperienceStatus(resetFailedSetupSteps bool) (*fleet.SetupExperienceStatusPayload, error)
 	ReportWindowsMDMEnrollmentAccount(accountSID string) error
-	ReportWindowsZeroTouchCompleted() error
+	ReportWindowsZeroTouchResult(status fleet.WindowsZeroTouchStatus) error
 }
 
 // System is what zero-touch needs from Windows.
@@ -704,7 +704,7 @@ func (r *Runner) finish(cfg *fleet.OrbitWindowsZeroTouch, received bool) (bool, 
 		r.cleanedUp = true
 	}
 	if !r.state.CompletedReported && !r.state.ended() {
-		if err := r.client.ReportWindowsZeroTouchCompleted(); err != nil {
+		if err := r.client.ReportWindowsZeroTouchResult(fleet.WindowsZeroTouchCompleted); err != nil {
 			return false, fmt.Errorf("report completion: %w", err)
 		}
 		r.state.CompletedReported = true
