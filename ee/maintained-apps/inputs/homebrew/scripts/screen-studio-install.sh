@@ -188,15 +188,19 @@ relaunch_application() {
 unzip "$INSTALLER_PATH" -d "$TMPDIR" || exit 1
 # copy to the applications folder
 quit_and_track_application 'com.timpler.screenstudio' || exit 1
-if [ -d "$APPDIR/Screen Studio.app" ]; then
-	mv "$APPDIR/Screen Studio.app" "$TMPDIR/Screen Studio.app.bkp" || exit $?
-fi
+rm -rf "$APPDIR/.Screen Studio.app.fleet-new"
 # The vendor zip stores one of the app's model files with owner-only
 # permissions, so make the app readable by non-root users after copying it.
-if ! cp -R "$TMPDIR/Screen Studio.app" "$APPDIR" || ! chmod -R go+rX "$APPDIR/Screen Studio.app"; then
-	# remove the partial copy so a failed install isn't inventoried as the new
-	# version, then restore the previous version if there was one
-	rm -rf "$APPDIR/Screen Studio.app"
+if ! cp -R "$TMPDIR/Screen Studio.app" "$APPDIR/.Screen Studio.app.fleet-new" || ! chmod -R go+rX "$APPDIR/.Screen Studio.app.fleet-new"; then
+	rm -rf "$APPDIR/.Screen Studio.app.fleet-new"
+	exit 1
+fi
+if [ -d "$APPDIR/Screen Studio.app" ] && ! mv "$APPDIR/Screen Studio.app" "$TMPDIR/Screen Studio.app.bkp"; then
+	rm -rf "$APPDIR/.Screen Studio.app.fleet-new"
+	exit 1
+fi
+if ! mv "$APPDIR/.Screen Studio.app.fleet-new" "$APPDIR/Screen Studio.app"; then
+	rm -rf "$APPDIR/.Screen Studio.app.fleet-new"
 	if [ -d "$TMPDIR/Screen Studio.app.bkp" ]; then
 		mv "$TMPDIR/Screen Studio.app.bkp" "$APPDIR/Screen Studio.app"
 	fi
