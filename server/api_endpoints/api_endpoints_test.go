@@ -97,9 +97,18 @@ var catalogBlocklistRules = []catalogBlocklistRule{
 	{"PATCH", regexp.MustCompile(`^/api/v1/fleet/invites(?:/.*)?$`), "invite modification = change role on a pending user"},
 }
 
+// The rules match broadly so that new routes are blocked by default. These routes match a rule but can't be used to escape the
+// allowlist, so they may be granted.
+var catalogBlocklistExemptions = map[string]struct{}{
+	"POST /api/v1/fleet/users/:id/require_password_reset": {}, // only forces another user to reset their password; creates no user or token
+}
+
 func findBlocklistViolations(endpoints []fleet.APIEndpoint) []string {
 	var msgs []string
 	for _, ep := range endpoints {
+		if _, ok := catalogBlocklistExemptions[ep.Method+" "+ep.Path]; ok {
+			continue
+		}
 		for _, r := range catalogBlocklistRules {
 			if strings.EqualFold(ep.Method, r.method) && r.path.MatchString(ep.Path) {
 				msgs = append(msgs, "  "+ep.Method+" "+ep.Path+" — "+r.reason)
@@ -150,6 +159,7 @@ func TestCatalogBlocklist(t *testing.T) {
 			{Method: "GET", Path: "/api/v1/fleet/users/:id"},
 			{Method: "GET", Path: "/api/v1/fleet/sessions/:id"},
 			{Method: "DELETE", Path: "/api/v1/fleet/sessions/:id"},
+			{Method: "POST", Path: "/api/v1/fleet/users/:id/require_password_reset"},
 		}
 		violations := findBlocklistViolations(ok)
 		require.Empty(t, violations, "expected these entries to pass: %v", violations)

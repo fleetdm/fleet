@@ -85,6 +85,7 @@ type Datastore interface {
 	UserOrDeletedUserByID(ctx context.Context, id uint) (*User, error)
 	SaveUser(ctx context.Context, user *User) error
 	SaveUsers(ctx context.Context, users []*User) error
+	SetUserAdminForcedPasswordReset(ctx context.Context, userID uint, required bool) error
 	// DeleteUser permanently deletes the user identified by the provided ID.
 	DeleteUser(ctx context.Context, id uint) error
 	// DeleteUserIfNotLastAdmin atomically checks that the user being deleted

@@ -1090,11 +1090,10 @@ func (svc *Service) RequirePasswordReset(ctx context.Context, uid uint, require 
 	if user.SSOEnabled {
 		return nil, ctxerr.New(ctx, "password reset for single sign on user not allowed")
 	}
-	// Require reset on next login
-	user.AdminForcedPasswordReset = require
-	if err := svc.saveUser(ctx, user); err != nil {
-		return nil, ctxerr.Wrap(ctx, err, "saving user")
+	if err := svc.ds.SetUserAdminForcedPasswordReset(ctx, user.ID, require); err != nil {
+		return nil, ctxerr.Wrap(ctx, err, "setting admin forced password reset")
 	}
+	user.AdminForcedPasswordReset = require
 
 	if require {
 		// Clear all of the existing sessions

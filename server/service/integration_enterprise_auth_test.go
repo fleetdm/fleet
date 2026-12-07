@@ -1101,6 +1101,51 @@ func (s *integrationEnterpriseTestSuite) TestAPIOnlyUserEndpointMiddleware() {
 	})
 }
 
+// require_password_reset is grantable because it can't change the target's allowlist or role. A restricted user may call it on
+// itself, so check both a peer and itself.
+func (s *integrationEnterpriseTestSuite) TestAPIOnlyUserRequirePasswordResetKeepsAllowlist() {
+	t := s.T()
+	ctx := t.Context()
+	defer func() { s.token = s.getTestAdminToken() }()
+
+	grant := []map[string]any{
+		{"method": "POST", "path": "/api/v1/fleet/users/:id/require_password_reset"},
+		{"method": "GET", "path": "/api/v1/fleet/version"},
+	}
+	createAPIOnlyUser := func(name string) (uint, string) {
+		s.token = s.getTestAdminToken()
+		var resp struct {
+			User  fleet.User `json:"user"`
+			Token string     `json:"token"`
+		}
+		s.DoJSON("POST", "/api/latest/fleet/users/api_only",
+			map[string]any{"name": name, "global_role": "admin", "api_endpoints": grant}, http.StatusOK, &resp)
+		require.NotEmpty(t, resp.Token)
+		return resp.User.ID, resp.Token
+	}
+	requireAllowlistKept := func(userID uint) {
+		user, err := s.ds.UserByID(ctx, userID)
+		require.NoError(t, err)
+		assert.Len(t, user.APIEndpoints, len(grant))
+		assert.Equal(t, fleet.RoleAdmin, *user.GlobalRole)
+	}
+
+	callerID, callerToken := createAPIOnlyUser("api-only-require-reset-caller")
+	peerID, _ := createAPIOnlyUser("api-only-require-reset-peer")
+
+	s.token = callerToken
+	s.Do("POST", fmt.Sprintf("/api/latest/fleet/users/%d/require_password_reset", peerID), map[string]any{"require": true}, http.StatusOK)
+	requireAllowlistKept(peerID)
+
+	s.Do("POST", fmt.Sprintf("/api/latest/fleet/users/%d/require_password_reset", callerID), map[string]any{"require": false}, http.StatusOK)
+	requireAllowlistKept(callerID)
+
+	res := s.Do("GET", "/api/latest/fleet/config", nil, http.StatusForbidden)
+	body, err := io.ReadAll(res.Body)
+	require.NoError(t, err)
+	require.Contains(t, string(body), auth.EndpointRestrictionDeniedMessage)
+}
+
 func (s *integrationEnterpriseTestSuite) TestAPIOnlyUserDeleteReportGrants() {
 	t := s.T()
 	defer func() { s.token = s.getTestAdminToken() }()

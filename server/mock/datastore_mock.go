@@ -86,6 +86,8 @@ type SaveUserFunc func(ctx context.Context, user *fleet.User) error
 
 type SaveUsersFunc func(ctx context.Context, users []*fleet.User) error
 
+type SetUserAdminForcedPasswordResetFunc func(ctx context.Context, userID uint, required bool) error
+
 type DeleteUserFunc func(ctx context.Context, id uint) error
 
 type DeleteUserIfNotLastAdminFunc func(ctx context.Context, id uint) error
@@ -2773,6 +2775,9 @@ type DataStore struct {
 
 	SaveUsersFunc        SaveUsersFunc
 	SaveUsersFuncInvoked bool
+
+	SetUserAdminForcedPasswordResetFunc        SetUserAdminForcedPasswordResetFunc
+	SetUserAdminForcedPasswordResetFuncInvoked bool
 
 	DeleteUserFunc        DeleteUserFunc
 	DeleteUserFuncInvoked bool
@@ -6883,6 +6888,13 @@ func (s *DataStore) SaveUsers(ctx context.Context, users []*fleet.User) error {
 	s.SaveUsersFuncInvoked = true
 	s.mu.Unlock()
 	return s.SaveUsersFunc(ctx, users)
+}
+
+func (s *DataStore) SetUserAdminForcedPasswordReset(ctx context.Context, userID uint, required bool) error {
+	s.mu.Lock()
+	s.SetUserAdminForcedPasswordResetFuncInvoked = true
+	s.mu.Unlock()
+	return s.SetUserAdminForcedPasswordResetFunc(ctx, userID, required)
 }
 
 func (s *DataStore) DeleteUser(ctx context.Context, id uint) error {
