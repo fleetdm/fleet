@@ -78,8 +78,6 @@ Software spend rarely gets cut in one big decision. It gets trimmed one renewal 
 - **Build your own:** [Build DEX dashboards with Fleet and Claude](/guides/build-dex-dashboards-with-fleet-and-claude) sets up Software usage and the other eight dashboards.
 - **Get a demo:** [Talk to us](/contact) about what Fleet's software inventory can show you.
 
----
-*This is day 2 of [12 days of DEXmas](/articles/dex-overview-one-page-for-every-computer). Tomorrow: which laptops to replace, repair, or leave alone.*
 
 <meta name="articleTitle" value="Find the software seats nobody opens before your next renewal">
 <meta name="authorFullName" value="Allen Houchins">
