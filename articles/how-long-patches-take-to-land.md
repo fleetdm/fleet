@@ -90,6 +90,7 @@ The next urgent patch is coming. Knowing how long the last ten took, and which c
 - **Build your own:** [Build DEX dashboards with Fleet and Claude](/guides/build-dex-dashboards-with-fleet-and-claude) sets up Patch velocity and the other eight dashboards.
 - **Get a demo:** [Talk to us](/contact) about patching macOS, Windows, and Linux with Fleet.
 
+*This is day 4 of [12 days of DEXmas](/articles/dex-overview-one-page-for-every-computer). Next: every AI tool, MCP server, and risky setting on your computers.*
 
 <meta name="articleTitle" value="How many days does an update take to reach every computer?">
 <meta name="authorFullName" value="Allen Houchins">
