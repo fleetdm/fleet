@@ -390,4 +390,4 @@ The overview's link stays the same, and each old dashboard's link opens a page t
 <meta name="authorGitHubUsername" value="allenhouchins">
 <meta name="publishedOn" value="2026-11-20">
 <meta name="category" value="guides">
-<meta name="description" value="Build nine daily DEX dashboards in one artifact from Fleet data with a Claude Code routine, from hardware lifecycle and patching to AI governance and policies.">
+<meta name="description" value="Build nine daily DEX dashboards from Fleet data with a Claude Code routine, from hardware lifecycle and patching to AI governance and policies.">
