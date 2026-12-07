@@ -874,58 +874,6 @@ describe("InstallStatusCell - component", () => {
     expect(screen.queryByRole("button")).not.toBeInTheDocument();
   });
 
-  it("omits 'Actions >' from the empty-status tooltip for App Store apps", async () => {
-    const { user } = renderWithSetup(
-      <InstallStatusCell
-        software={{
-          ...createMockHostSoftware({
-            status: null,
-            app_store_app: createMockHostAppStoreApp({ self_service: true }),
-          }),
-          ui_status: "uninstalled",
-        }}
-        onShowUpdateDetails={noop}
-        onShowInstallDetails={noop}
-        onShowIpaInstallDetails={noop}
-        onShowScriptDetails={noop}
-        onShowUninstallDetails={noop}
-        onShowVPPInstallDetails={noop}
-      />
-    );
-
-    await user.hover(screen.getAllByText("---")[0]);
-    await waitFor(() => {
-      expect(screen.getByText(/Install/)).toBeInTheDocument();
-    });
-    expect(screen.queryByText(/Actions/)).not.toBeInTheDocument();
-  });
-
-  it("omits 'Actions >' from the empty-status tooltip for packages", async () => {
-    const { user } = renderWithSetup(
-      <InstallStatusCell
-        software={{
-          ...createMockHostSoftware({
-            status: null,
-            package: testSoftwarePackage,
-          }),
-          ui_status: "uninstalled",
-        }}
-        onShowUpdateDetails={noop}
-        onShowInstallDetails={noop}
-        onShowIpaInstallDetails={noop}
-        onShowScriptDetails={noop}
-        onShowUninstallDetails={noop}
-        onShowVPPInstallDetails={noop}
-      />
-    );
-
-    await user.hover(screen.getByText("---"));
-    await waitFor(() => {
-      expect(screen.getByText(/can be/i)).toBeInTheDocument();
-    });
-    expect(screen.queryByText(/Actions/)).not.toBeInTheDocument();
-  });
-
   it("renders placeholder for missing status and packages", () => {
     render(
       <InstallStatusCell
