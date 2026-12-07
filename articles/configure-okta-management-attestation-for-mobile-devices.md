@@ -13,6 +13,7 @@ Check these before you start:
 - Fleet with MDM turned on and configured for the platforms you'll manage (iOS, iPadOS, and Android).
 - Admin access to the Okta Admin Console.
 - For iOS: Volume Purchasing (VPP) connected in Fleet so you can add Okta Verify. See [install App Store apps](https://fleetdm.com/guides/install-app-store-apps).
+- For personal (BYOD) iPhones and iPads: Account-driven User Enrollment set up in Fleet. See [Account-driven User Enrollment](https://fleetdm.com/guides/enroll-personal-byod-ios-ipad-hosts-with-managed-apple-account).
 - Your Fleet enrollment URL and enroll secret.
 
 > **Note:** The secret key is generated per platform. Create a separate app hint in Okta for iOS and for Android.
@@ -22,13 +23,13 @@ Check these before you start:
 ### Create the platform in Okta
 
 1. In the Admin Console, go to **Security > Device integrations**.
-2. Click the **Endpoint management** tab.
-3. Click **Add platform**.
-4. Select **iOS**, then click **Next**.
+2. Click the **Endpoint management** tab (**Management attestation** in some orgs).
+3. Click **Add platform** (**Create app hint** in some orgs).
+4. Select **iOS**, then click **Next** if shown.
 5. Generate a new secret key or enter a custom one that meets the minimum requirements. Save the key securely to use later in Fleet.
-6. For **Device management provider**, enter Fleet Device Management.
+6. For **Device management provider**, enter a name of up to 20 characters, such as `Fleet`.
 7. For **Enrollment link**, enter `https://<your-fleet-url>/enroll?enroll_secret=<your-enrollment-token>&byod=true`, replacing the values with your own.
-8. Select **Yes, trust this app hint for Management Attestation now**, then click **Save**.
+8. Under **Trust this app hint for management attestation?**, select **Yes, trust this app hint for Management Attestation now** (it defaults to **Not now**), then click **Save**.
 
 > **Warning:** The secret key value is shown only once. If you generate a new secret key later, update your Fleet app configuration with the new key or attestation will fail.
 
@@ -38,7 +39,7 @@ Okta Verify uses managed app configuration to pass the secret key that marks the
 
 1. Select the fleet to configure.
 2. Add Okta Verify as a VPP app. See [install App Store apps](https://fleetdm.com/guides/install-app-store-apps).
-3. Open the app details. Under **Library**, select the latest version of the app, then click the pencil icon to edit the app configuration.
+3. Under **Library**, select the app, open the default version's dropdown, and click the pencil icon to edit the app configuration.
 4. Under **Configuration**, paste the following block:
 
 ```xml
@@ -48,11 +49,11 @@ Okta Verify uses managed app configuration to pass the secret key that marks the
   <key>managementHint</key>
   <string>your-okta-secret-key</string>
   <key>OktaVerify.OrgUrl</key>
-  <string>your-okta-url</string>
+  <string>https://your-org.okta.com</string>
 </dict>
 ```
 
-> **Note:** Fleet recommends storing the secret key as a `$FLEET_SECRET_*` variable instead of pasting it in plain text. See [secrets in scripts and configuration profiles](https://fleetdm.com/guides/secrets-in-scripts-and-configuration-profiles).
+> **Note:** Custom variables (`$FLEET_SECRET_*`) aren't supported in managed app configurations, so enter the secret key directly. See [Fleet variables](https://fleetdm.com/guides/fleet-variables).
 
 Other keys for configuring Okta Verify are available depending on your enrollment type. See Okta's [managed app configurations for iOS](https://help.okta.com/oie/en-us/content/topics/identity-engine/devices/managed-app-configs-ios.htm). If the app configuration changes, Fleet will automatically redeploy the application.
 
@@ -65,6 +66,8 @@ Create the configuration file, then reference its path from your app's YAML:
   platform: ios
   setup_experience: true
   auto_update_enabled: true
+  auto_update_window_start: "00:00"
+  auto_update_window_end: "04:00"
   configuration:
     path: ../lib/software/okta-verify-config.xml
 ```
@@ -78,7 +81,7 @@ In Fleet, use the following configuration payload for Okta Verify:
 ```json
 {
   "managedConfiguration": {
-    "domainName": "your-okta-url",
+    "domainName": "https://your-org.okta.com",
     "managementHint": "your-okta-secret-key",
     "OktaVerify.SerialNumber": "$FLEET_VAR_HOST_HARDWARE_SERIAL"
   }
@@ -89,8 +92,8 @@ Other keys are available for the Android payload. See Okta's [managed app config
 
 ## Require managed devices in Okta
 
-1. In the Okta Admin Console, go to **Security > Authentication policies** and select the policy for the apps you want to protect.
-2. Add a rule for iOS and Android platforms that requires the device to be managed.
+1. In the Okta Admin Console, go to **Security > Authentication policies**, select **App sign-in**, and select the policy for the apps you want to protect.
+2. Add a rule for iOS and Android platforms that requires the device to be managed. Then add a rule below it that denies access from other iOS and Android devices, or confirm the catch-all rule does.
 3. Optionally, add a device assurance policy (for example, minimum OS version) to the rule.
 4. Save, then test with an enrolled device and an unenrolled device.
 
