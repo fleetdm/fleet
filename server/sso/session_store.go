@@ -69,7 +69,7 @@ type SSORequestData struct {
 	DeviceSerial string `json:"device_serial,omitempty"`
 	DeviceUDID   string `json:"device_udid,omitempty"`
 	// WindowsZeroTouchSignInToken is the sign-in token of a host held for Windows zero-touch setup, which the callback checks
-	// again before it releases the host.
+	// again before it ends the host's hold.
 	WindowsZeroTouchSignInToken string `json:"windows_zero_touch_sign_in_token,omitempty"`
 }
 

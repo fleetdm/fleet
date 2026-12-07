@@ -237,9 +237,9 @@ type WindowsZeroTouchEnrollHold string
 const (
 	// WindowsZeroTouchEnrollHoldNone doesn't hold the host.
 	WindowsZeroTouchEnrollHoldNone WindowsZeroTouchEnrollHold = ""
-	// WindowsZeroTouchEnrollHoldNew holds a new host, or a host whose last setup ended. A released host stays released.
+	// WindowsZeroTouchEnrollHoldNew holds a new host, or a host whose last setup ended. A host that's setting up keeps setting up.
 	WindowsZeroTouchEnrollHoldNew WindowsZeroTouchEnrollHold = "new"
-	// WindowsZeroTouchEnrollHoldAfterReset also holds a released host again. Used when the host acknowledged a Reset from Fleet, which
+	// WindowsZeroTouchEnrollHoldAfterReset also holds a host that's setting up again. Used when the host acknowledged a Reset from Fleet, which
 	// forgets its end user, and hasn't enrolled in Windows MDM again yet.
 	WindowsZeroTouchEnrollHoldAfterReset WindowsZeroTouchEnrollHold = "after_reset"
 )

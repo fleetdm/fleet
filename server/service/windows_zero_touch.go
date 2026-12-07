@@ -64,7 +64,7 @@ func (svc *Service) windowsZeroTouchOrbitConfig(ctx context.Context, host *fleet
 			cfg.AllowedOrigins = append(cfg.AllowedOrigins, originOf(mdmURL))
 		}
 		cfg.AllowedOrigins = append(cfg.AllowedOrigins, svc.idpOrigins(ctx, &appConfig.MDM.EndUserAuthentication.SSOProviderSettings)...)
-	case fleet.WindowsZeroTouchReleased:
+	case fleet.WindowsZeroTouchSettingUp:
 		account, err := svc.ds.GetMDMIdPAccountByHostUUID(ctx, host.UUID)
 		if err != nil {
 			return nil, false, ctxerr.Wrap(ctx, err, "get idp account of windows zero-touch host")
@@ -187,14 +187,14 @@ func (svc *Service) SetOrbitWindowsZeroTouchResult(ctx context.Context, status f
 	default:
 		return &fleet.BadRequestError{Message: fmt.Sprintf("unsupported windows zero-touch result status %q", status)}
 	}
-	// Only a released host completes or fails. For any other host the request does nothing, so fleetd can repeat it.
+	// Only a host that's setting up completes or fails. For any other host the request does nothing, so fleetd can repeat it.
 	if _, err := svc.ds.SetWindowsZeroTouchHostStatus(ctx, host.ID, status); err != nil {
 		return ctxerr.Wrap(ctx, err, "set windows zero-touch host status")
 	}
 	return nil
 }
 
-// cancelFailedWindowsZeroTouchSetup cancels the setup steps still pending on a released host whose setup failed, and records
+// cancelFailedWindowsZeroTouchSetup cancels the setup steps still pending on a host whose setup failed, and records
 // canceled_setup_experience, as Autopilot's ESP does at its time limit. It runs before the status change, so a request that fails
 // halfway is finished when fleetd repeats it.
 func (svc *Service) cancelFailedWindowsZeroTouchSetup(ctx context.Context, host *fleet.Host) error {
@@ -205,7 +205,7 @@ func (svc *Service) cancelFailedWindowsZeroTouchSetup(ctx context.Context, host 
 		}
 		return ctxerr.Wrap(ctx, err, "get windows zero-touch host")
 	}
-	if zt.Status != fleet.WindowsZeroTouchReleased {
+	if zt.Status != fleet.WindowsZeroTouchSettingUp {
 		return nil
 	}
 	seHostUUID, err := fleet.HostUUIDForSetupExperience(host)
@@ -230,8 +230,8 @@ func (svc *Service) WindowsZeroTouchSetupProfiles(ctx context.Context, host *fle
 	if err != nil && !fleet.IsNotFound(err) {
 		return nil, ctxerr.Wrap(ctx, err, "get windows zero-touch host")
 	}
-	if zt == nil || zt.Status != fleet.WindowsZeroTouchReleased || zt.ReleasedAt == nil ||
-		svc.clock.Now().Sub(*zt.ReleasedAt) >= fleet.WindowsZeroTouchSetupWindow {
+	if zt == nil || zt.Status != fleet.WindowsZeroTouchSettingUp || zt.HoldEndedAt == nil ||
+		svc.clock.Now().Sub(*zt.HoldEndedAt) >= fleet.WindowsZeroTouchSetupWindow {
 		return nil, nil
 	}
 	// Without Windows MDM, nothing delivers the profiles.
@@ -259,9 +259,9 @@ func (svc *Service) WindowsZeroTouchSetupProfiles(ctx context.Context, host *fle
 		return nil, ctxerr.Wrap(ctx, err, "get windows mdm enrollment of zero-touch host")
 	}
 
-	// Queue the profiles the reconciler hasn't yet, so a host released moments ago waits for them too.
+	// Queue the profiles the reconciler hasn't yet, so a host whose end user signed in moments ago waits for them too.
 	if err := ReconcileWindowsProfilesForEnrollingHost(ctx, svc.ds, svc.logger, host.UUID); err != nil {
-		return nil, ctxerr.Wrap(ctx, err, "reconcile profiles of released windows zero-touch host")
+		return nil, ctxerr.Wrap(ctx, err, "reconcile profiles of windows zero-touch host setting up")
 	}
 	// The primary has the rows just queued. A replica without them would let fleetd finish setup before they're delivered.
 	profiles, err := svc.ds.GetHostMDMWindowsProfiles(ctxdb.RequirePrimary(ctx, true), host.UUID)

@@ -1219,7 +1219,7 @@ func (svc *Service) notHeldForWindowsZeroTouch(ctx context.Context, hostUUID str
 // the host has no link.
 //
 // For a host held for Windows zero-touch setup, the sign-in decides who the
-// device belongs to, so it replaces any link and releases the host.
+// device belongs to, so it replaces any link and ends the host's hold.
 func (svc *Service) bindHostToIdPAccountFromSSO(ctx context.Context, hostUUID, windowsZeroTouchSignInToken string,
 	acct *fleet.MDMIdPAccount,
 ) error {
@@ -1227,7 +1227,7 @@ func (svc *Service) bindHostToIdPAccountFromSSO(ctx context.Context, hostUUID, w
 	var previousAcctUUID string
 	if windowsZeroTouchSignInToken != "" {
 		var err error
-		previousAcctUUID, err = svc.releaseWindowsZeroTouchHost(ctx, hostUUID, windowsZeroTouchSignInToken, acct)
+		previousAcctUUID, err = svc.signInWindowsZeroTouchHost(ctx, hostUUID, windowsZeroTouchSignInToken, acct)
 		if err != nil {
 			return err
 		}
@@ -1285,9 +1285,9 @@ func (svc *Service) bindHostToIdPAccountFromSSO(ctx context.Context, hostUUID, w
 	return nil
 }
 
-// releaseWindowsZeroTouchHost records the IdP account as the end user of the host held for Windows zero-touch setup and
-// releases the host, if the sign-in token is still the host's. It returns the account the host was linked to before.
-func (svc *Service) releaseWindowsZeroTouchHost(ctx context.Context, hostUUID, signInToken string, acct *fleet.MDMIdPAccount) (string, error) {
+// signInWindowsZeroTouchHost records the IdP account as the end user of the host held for Windows zero-touch setup and
+// ends its hold, if the sign-in token is still the host's. It returns the account the host was linked to before.
+func (svc *Service) signInWindowsZeroTouchHost(ctx context.Context, hostUUID, signInToken string, acct *fleet.MDMIdPAccount) (string, error) {
 	zt, err := svc.ds.GetWindowsZeroTouchHostByHostUUID(ctx, hostUUID)
 	if err != nil && !fleet.IsNotFound(err) {
 		return "", ctxerr.Wrap(ctx, err, "get windows zero-touch host")
@@ -1295,15 +1295,15 @@ func (svc *Service) releaseWindowsZeroTouchHost(ctx context.Context, hostUUID, s
 	if zt == nil {
 		return "", ctxerr.Wrap(ctx, fleet.NewAuthFailedError("no windows zero-touch host awaits this sign-in"))
 	}
-	released, previousAcctUUID, err := svc.ds.ReleaseWindowsZeroTouchHost(ctx, zt.HostID, signInToken, acct.UUID)
+	signedIn, previousAcctUUID, err := svc.ds.SignInWindowsZeroTouchHost(ctx, zt.HostID, signInToken, acct.UUID)
 	if err != nil {
-		return "", ctxerr.Wrap(ctx, err, "release windows zero-touch host")
+		return "", ctxerr.Wrap(ctx, err, "sign in windows zero-touch host")
 	}
-	if !released {
+	if !signedIn {
 		// The token was used or replaced since the sign-in started.
 		return "", ctxerr.Wrap(ctx, fleet.NewAuthFailedError("the windows zero-touch sign-in token is no longer valid"))
 	}
-	svc.logger.InfoContext(ctx, "released windows zero-touch host after the end user's sign-in", "host_id", zt.HostID)
+	svc.logger.InfoContext(ctx, "ended windows zero-touch hold after the end user's sign-in", "host_id", zt.HostID)
 	if err := svc.ds.MaybeAssociateHostWithScimUser(ctx, zt.HostID); err != nil {
 		svc.logger.ErrorContext(ctx, "associate windows zero-touch host with scim user", "err", err, "host_id", zt.HostID)
 	}

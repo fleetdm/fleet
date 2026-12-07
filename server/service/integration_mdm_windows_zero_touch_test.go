@@ -224,13 +224,13 @@ func (s *integrationMDMTestSuite) TestWindowsZeroTouchHold() {
 		}))
 		acct, err = s.ds.GetMDMIdPAccountByEmail(ctx, "zero.touch@example.com")
 		require.NoError(t, err)
-		released, _, err := s.ds.ReleaseWindowsZeroTouchHost(ctx, host.ID, token, acct.UUID)
+		signedIn, _, err := s.ds.SignInWindowsZeroTouchHost(ctx, host.ID, token, acct.UUID)
 		require.NoError(t, err)
-		require.True(t, released)
+		require.True(t, signedIn)
 
 		cfg := orbitConfig(nodeKey)
 		require.NotNil(t, cfg.WindowsZeroTouch)
-		require.Equal(t, fleet.WindowsZeroTouchReleased, cfg.WindowsZeroTouch.Status)
+		require.Equal(t, fleet.WindowsZeroTouchSettingUp, cfg.WindowsZeroTouch.Status)
 		require.Empty(t, cfg.WindowsZeroTouch.SignInURL)
 		require.Equal(t, &fleet.OrbitWindowsZeroTouchEndUser{IdPUsername: "zero.touch", FullName: "Zero Touch"}, cfg.WindowsZeroTouch.EndUser)
 		require.Equal(t, []string{scriptExecID}, cfg.Notifications.PendingScriptExecutionIDs)
@@ -255,7 +255,7 @@ func (s *integrationMDMTestSuite) TestWindowsZeroTouchHold() {
 		for _, status := range []fleet.WindowsZeroTouchStatus{"", fleet.WindowsZeroTouchCanceled} {
 			reportResult(status, http.StatusBadRequest)
 		}
-		require.Equal(t, fleet.WindowsZeroTouchReleased, hostStatus(host.ID))
+		require.Equal(t, fleet.WindowsZeroTouchSettingUp, hostStatus(host.ID))
 		reportResult(fleet.WindowsZeroTouchCompleted, http.StatusNoContent)
 		require.Equal(t, fleet.WindowsZeroTouchCompleted, hostStatus(host.ID))
 		// Setup that ended doesn't fail afterward.
@@ -331,7 +331,7 @@ func (s *integrationMDMTestSuite) TestWindowsZeroTouchHold() {
 		require.NotEqual(t, requiresSignInScript, noSignInScript)
 	})
 
-	t.Run("the IdP sign-in releases the host", func(t *testing.T) {
+	t.Run("the IdP sign-in ends the hold", func(t *testing.T) {
 		if _, ok := os.LookupEnv("SAML_IDP_TEST"); !ok {
 			t.Skip("SSO tests are disabled")
 		}
@@ -361,7 +361,7 @@ func (s *integrationMDMTestSuite) TestWindowsZeroTouchHold() {
 			fmt.Sprintf(`{"host_uuid": %q, "idp_email": "sso_user@example.com"}`, host.UUID), 0)
 		cfg := orbitConfig(nodeKey).WindowsZeroTouch
 		require.NotNil(t, cfg)
-		require.Equal(t, fleet.WindowsZeroTouchReleased, cfg.Status)
+		require.Equal(t, fleet.WindowsZeroTouchSettingUp, cfg.Status)
 		require.NotNil(t, cfg.EndUser)
 		require.Equal(t, "sso_user", cfg.EndUser.IdPUsername)
 

@@ -447,7 +447,7 @@ func TestInitiateMDMSSOWindowsZeroTouch(t *testing.T) {
 	const hostUUID = "zero-touch-uuid"
 	const token = "the-sign-in-token"
 	held := &fleet.WindowsZeroTouchHost{HostID: 1, Status: fleet.WindowsZeroTouchAwaitingSignIn, SignInToken: new(token)}
-	released := &fleet.WindowsZeroTouchHost{HostID: 1, Status: fleet.WindowsZeroTouchReleased}
+	settingUp := &fleet.WindowsZeroTouchHost{HostID: 1, Status: fleet.WindowsZeroTouchSettingUp}
 
 	testCases := []struct {
 		name          string
@@ -464,7 +464,7 @@ func TestInitiateMDMSSOWindowsZeroTouch(t *testing.T) {
 			wantErr: requireAuthFailed,
 		},
 		{
-			name: "a used token is refused", zeroTouchHost: released, token: token, idpConfigured: true,
+			name: "a used token is refused", zeroTouchHost: settingUp, token: token, idpConfigured: true,
 			wantErr: requireAuthFailed,
 		},
 		{
@@ -480,7 +480,7 @@ func TestInitiateMDMSSOWindowsZeroTouch(t *testing.T) {
 			name: "a prompt doesn't start a held host's sign-in without the token", zeroTouchHost: held, idpConfigured: true, prompted: true,
 			wantErr: requireAuthFailed,
 		},
-		{name: "a prompt still starts the sign-in once the hold ended", zeroTouchHost: released, idpConfigured: true, prompted: true},
+		{name: "a prompt still starts the sign-in once the hold ended", zeroTouchHost: settingUp, idpConfigured: true, prompted: true},
 		{
 			name: "no IdP gets its own error once the token checks out", zeroTouchHost: held, token: token,
 			wantErr: func(t *testing.T, err error) {
@@ -541,7 +541,7 @@ func TestBindHostToIdPAccountFromSSOWindowsZeroTouch(t *testing.T) {
 	const token = "the-sign-in-token"
 	acct := &fleet.MDMIdPAccount{UUID: "acct-uuid", Email: "end.user@example.com"}
 
-	newZeroTouchBindTestService := func(t *testing.T, released bool) (*Service, *mock.Store, *[]fleet.ActivityDetails) {
+	newZeroTouchBindTestService := func(t *testing.T, signedIn bool) (*Service, *mock.Store, *[]fleet.ActivityDetails) {
 		svc, ds := newMDMSSOTestService(t, mdmSSOTestAppConfig("https://fleet.example.com", true), config.TestConfig())
 		var activities []fleet.ActivityDetails
 		svc.Service.(*svcmock.Service).NewActivityFunc = func(_ context.Context, _ *fleet.User, activity fleet.ActivityDetails) error {
@@ -551,24 +551,24 @@ func TestBindHostToIdPAccountFromSSOWindowsZeroTouch(t *testing.T) {
 		ds.GetWindowsZeroTouchHostByHostUUIDFunc = func(_ context.Context, _ string) (*fleet.WindowsZeroTouchHost, error) {
 			return &fleet.WindowsZeroTouchHost{HostID: 7, Status: fleet.WindowsZeroTouchAwaitingSignIn, SignInToken: new(token)}, nil
 		}
-		ds.ReleaseWindowsZeroTouchHostFunc = func(_ context.Context, hostID uint, signInToken, idpAcctUUID string) (bool, string, error) {
+		ds.SignInWindowsZeroTouchHostFunc = func(_ context.Context, hostID uint, signInToken, idpAcctUUID string) (bool, string, error) {
 			require.Equal(t, uint(7), hostID)
 			require.Equal(t, token, signInToken)
 			require.Equal(t, acct.UUID, idpAcctUUID)
-			return released, "", nil
+			return signedIn, "", nil
 		}
 		ds.MaybeAssociateHostWithScimUserFunc = func(_ context.Context, _ uint) error { return nil }
 		ds.AssociateHostMDMIdPAccountFromSSOFunc = func(_ context.Context, _, _ string, _ bool) (string, error) {
-			t.Fatal("the release records the end user")
+			t.Fatal("the sign-in records the end user")
 			return "", nil
 		}
 		return svc, ds, &activities
 	}
 
-	t.Run("the sign-in releases the host and records its end user", func(t *testing.T) {
+	t.Run("the sign-in ends the hold and records its end user", func(t *testing.T) {
 		svc, ds, activities := newZeroTouchBindTestService(t, true)
 		require.NoError(t, svc.bindHostToIdPAccountFromSSO(t.Context(), hostUUID, token, acct))
-		require.True(t, ds.ReleaseWindowsZeroTouchHostFuncInvoked)
+		require.True(t, ds.SignInWindowsZeroTouchHostFuncInvoked)
 		require.True(t, ds.MaybeAssociateHostWithScimUserFuncInvoked)
 		require.Equal(t, []fleet.ActivityDetails{fleet.ActivityTypeBoundHostToIdPAccount{HostUUID: hostUUID, IdPEmail: acct.Email}}, *activities)
 	})
@@ -584,7 +584,7 @@ func TestBindHostToIdPAccountFromSSOWindowsZeroTouch(t *testing.T) {
 		svc, ds, activities := newZeroTouchBindTestService(t, true)
 		seedEndUserAuthPrompt(t, svc, hostUUID)
 		requireAuthFailed(t, svc.bindHostToIdPAccountFromSSO(t.Context(), hostUUID, "", acct))
-		require.False(t, ds.ReleaseWindowsZeroTouchHostFuncInvoked)
+		require.False(t, ds.SignInWindowsZeroTouchHostFuncInvoked)
 		require.Empty(t, *activities)
 	})
 
@@ -594,7 +594,7 @@ func TestBindHostToIdPAccountFromSSOWindowsZeroTouch(t *testing.T) {
 			return nil, &notFoundError{}
 		}
 		requireAuthFailed(t, svc.bindHostToIdPAccountFromSSO(t.Context(), hostUUID, token, acct))
-		require.False(t, ds.ReleaseWindowsZeroTouchHostFuncInvoked)
+		require.False(t, ds.SignInWindowsZeroTouchHostFuncInvoked)
 		require.Empty(t, *activities)
 	})
 }
