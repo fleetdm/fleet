@@ -64,11 +64,11 @@ Sustainability doesn't have to start with a big program. It can start with a lis
 - **Get a demo:** [Talk to us](/contact) about managing settings across macOS, Windows, and Linux.
 
 ---
-*This is day 8 of [12 days of DEX](/articles/dex-overview-one-page-for-every-computer). Next: your policy pass rate on any past day.*
+*This is day 8 of [12 days of DEXmas](/articles/dex-overview-one-page-for-every-computer). Next: your policy pass rate on any past day.*
 
 <meta name="articleTitle" value="How much energy your computers use, and why they won't sleep">
 <meta name="authorFullName" value="Allen Houchins">
 <meta name="authorGitHubUsername" value="allenhouchins">
 <meta name="publishedOn" value="2026-12-16">
 <meta name="category" value="articles">
-<meta name="description" value="Day 8 of 12 days of DEX: measure energy on Apple silicon Macs, estimate carbon, find computers that never sleep, and fix sleep settings with Fleet.">
+<meta name="description" value="Day 8 of 12 days of DEXmas: measure energy on Apple silicon Macs, estimate carbon, find computers that never sleep, and fix sleep settings with Fleet.">
