@@ -79,8 +79,8 @@ To take the device out of lost mode remotely, send the [`STOP_LOST_MODE`](https:
 ### Find a lost iOS/iPadOS host
 
 1. Navigate to the **Hosts** page by clicking the "Hosts" tab in the main navigation header. Find the locked device. You can search by name, hostname, UUID, serial number, or private IP address in the search box in the upper right corner.
-2. Click the host to open the **Host details** page
-3. Under **Vitals**, click **Show location**, then click **Open in Google Maps**. This will open a new tab with the device's location shown in Google Maps.
+2. Click the host to open the **Host details** page.
+3. Under **Vitals**, click the **Location** link. If you don't see **Location**, click **View all**. Once the host is locked, **Location** shows "Reported by device" and the link opens the device's exact location in Google Maps. Until then, it shows an approximate location based on the host's public IP address.
 4. While the device is locked, you can refetch device location data by clicking **Refetch**.
 
 You can also manually send the [`DeviceLocation`](https://developer.apple.com/documentation/devicemanagement/device-location-command) command using a [custom command](https://fleetdm.com/guides/mdm-commands). This command will only work if the device is locked and in [Lost Mode](https://support.apple.com/en-gb/guide/security/secc46f3562c/web#sec49d5c5c50).
