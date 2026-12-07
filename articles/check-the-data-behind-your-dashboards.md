@@ -20,9 +20,14 @@ The Analytics dashboard is the one that checks the others.
 
 Nick Fohs, senior manager of enterprise security at Reddit, described the foundation at Fleet's Virtual Summit:
 
-> "Just getting the telemetry in place and figuring out what happened or what's going on."
->
-> Nick Fohs, Reddit
+<div purpose="attribution-quote">
+
+*Just getting the telemetry in place and figuring out what happened or what's going on.*
+
+**Nick Fohs**
+
+Reddit
+</div>
 
 That's the job here: confirm the telemetry is in place before anyone acts on what it says.
 
