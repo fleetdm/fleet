@@ -139,7 +139,7 @@ Cap free-text inputs' `maxLength` to the backend column length (check `server/da
 
 ## GitOps mode gating
 
-Gating components (`AdvancedOptionsFields`, `FileUploader`, `FileDetails`, `PackageForm`, `PackageAdvancedOptions`, and anything that composes them) disable their editors/inputs only when BOTH `gitopsCompatible` AND `gitOpsModeEnabled` are `true`. `gitopsCompatible` defaults to `false`, so a caller whose form IS backed by GitOps YAML must pass it explicitly alongside `gitOpsModeEnabled={gitOpsModeEnabled}`. Forgetting `gitopsCompatible` silently leaves the component editable in GitOps mode.
+Gating components disable their editors when BOTH `gitopsCompatible` AND `gitOpsModeEnabled` are `true`. Defaults vary per component (some default `gitopsCompatible` to `true`, others to `false`), check the signature, don't assume. A few components (e.g. `PackageForm`) read `gitOpsModeEnabled` internally via `useGitOpsMode(...)` and don't accept it as a prop; passing it is a TS error. When wiring a GitOps-backed form, set `gitopsCompatible` explicitly and only pass `gitOpsModeEnabled` if the component's prop type takes it.
 
 ## Lists & rows
 User-typed free-text fields (`name`, `title`, `label`, `description`) inside an `UploadList` `ListItemComponent`, a `__row` flex container with sibling actions/badges, or a `TableContainer` open-text cell — wrap the value in `<TooltipTruncatedText value={...} />` and give the immediate parent `flex: 1; min-width: 0`.
