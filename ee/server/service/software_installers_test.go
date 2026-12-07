@@ -25,6 +25,7 @@ import (
 	ma "github.com/fleetdm/fleet/v4/ee/maintained-apps"
 	"github.com/fleetdm/fleet/v4/pkg/file"
 	"github.com/fleetdm/fleet/v4/pkg/fleethttp"
+	"github.com/fleetdm/fleet/v4/pkg/optjson"
 	"github.com/fleetdm/fleet/v4/server/authz"
 	"github.com/fleetdm/fleet/v4/server/config"
 	authz_ctx "github.com/fleetdm/fleet/v4/server/contexts/authz"
@@ -257,9 +258,7 @@ func TestInstallUninstallAuth(t *testing.T) {
 	svc := newTestService(t, ds)
 
 	ds.AppConfigFunc = func(ctx context.Context) (*fleet.AppConfig, error) {
-		return &fleet.AppConfig{
-			ServerSettings: fleet.ServerSettings{ScriptsDisabled: true},
-		}, nil
+		return &fleet.AppConfig{}, nil
 	}
 	ds.HostFunc = func(ctx context.Context, id uint) (*fleet.Host, error) {
 		return &fleet.Host{
@@ -361,11 +360,7 @@ func TestUninstallSoftwareTitle(t *testing.T) {
 	}
 
 	ds.AppConfigFunc = func(ctx context.Context) (*fleet.AppConfig, error) {
-		return &fleet.AppConfig{
-			ServerSettings: fleet.ServerSettings{
-				ScriptsDisabled: true,
-			},
-		}, nil
+		return &fleet.AppConfig{}, nil
 	}
 
 	host.ScriptsEnabled = ptr.Bool(false)
@@ -2945,6 +2940,82 @@ func TestBatchSetSoftwareInstallersDryRunEmptyShortCircuit(t *testing.T) {
 	}
 }
 
+func TestBatchSetSoftwareInstallersDryRunNewFleet(t *testing.T) {
+	t.Parallel()
+
+	kvs := &redismock.KeyValueStore{
+		SetFunc: func(ctx context.Context, key string, value string, expireTime time.Duration) error {
+			t.Errorf("unexpected keyValueStore.Set call: key=%s", key)
+			return nil
+		},
+	}
+
+	ds := new(mock.Store)
+	ds.TeamByNameFunc = func(ctx context.Context, name string) (*fleet.Team, error) {
+		return nil, &notFoundError{}
+	}
+	ds.GetMaintainedAppBySlugFunc = func(ctx context.Context, slug string, teamID *uint) (*fleet.MaintainedApp, error) {
+		return nil, &notFoundError{}
+	}
+	// A nil team ID means Unassigned, so a fleet that doesn't exist yet must never
+	// be checked against Unassigned's installers or categories.
+	ds.GetSoftwareInstallersPendingDeletionFunc = func(ctx context.Context, tmID *uint, incoming []fleet.SoftwareTitleIdentifier) ([]fleet.DeletedSoftwarePackage, error) {
+		return nil, nil
+	}
+	ds.ListSoftwareCategoriesFunc = func(ctx context.Context, teamID uint) ([]fleet.SoftwareCategory, error) {
+		return nil, nil
+	}
+
+	svc := newTestService(t, ds)
+	svc.keyValueStore = kvs
+	svc.logger = slog.New(slog.NewTextHandler(io.Discard, nil))
+
+	ctx := viewer.NewContext(t.Context(), viewer.Viewer{
+		User: &fleet.User{GlobalRole: new(fleet.RoleAdmin)},
+	})
+
+	cases := []struct {
+		name     string
+		payloads []*fleet.SoftwareInstallerPayload
+		wantErr  string
+	}{
+		{"unknown Fleet-maintained app", []*fleet.SoftwareInstallerPayload{{Slug: new("not-a-real-app/darwin")}}, "isn't a supported Fleet-maintained app"},
+		{"invalid URL", []*fleet.SoftwareInstallerPayload{{URL: "not a url"}}, `URL ("not a url") is invalid`},
+		{"always_download with hash", []*fleet.SoftwareInstallerPayload{{URL: "https://example.com/app.pkg", SHA256: "abc", AlwaysDownload: true}}, "cannot be used with 'hash_sha256'"},
+		{"valid payload", []*fleet.SoftwareInstallerPayload{{URL: "https://example.com/app.pkg", Categories: optjson.SetSlice([]string{"Browsers"})}}, ""},
+		{"empty payload", nil, ""},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			ds.GetSoftwareInstallersPendingDeletionFuncInvoked = false
+			ds.ListSoftwareCategoriesFuncInvoked = false
+
+			requestUUID, err := svc.BatchSetSoftwareInstallers(ctx, "New fleet", c.payloads, true)
+			if c.wantErr != "" {
+				require.ErrorContains(t, err, c.wantErr)
+			} else {
+				require.NoError(t, err)
+			}
+			require.Empty(t, requestUUID)
+			require.False(t, ds.GetSoftwareInstallersPendingDeletionFuncInvoked, "must not list Unassigned's installers")
+			require.False(t, ds.ListSoftwareCategoriesFuncInvoked, "must not list Unassigned's categories")
+		})
+	}
+
+	t.Run("real run still fails", func(t *testing.T) {
+		_, err := svc.BatchSetSoftwareInstallers(ctx, "New fleet", nil, false)
+		require.True(t, fleet.IsNotFound(err))
+	})
+
+	t.Run("fleet-scoped user can't validate for a new fleet", func(t *testing.T) {
+		teamCtx := viewer.NewContext(t.Context(), viewer.Viewer{
+			User: &fleet.User{Teams: []fleet.UserTeam{{ID: 1, Role: fleet.RoleAdmin}}},
+		})
+		_, err := svc.BatchSetSoftwareInstallers(teamCtx, "New fleet", nil, true)
+		checkAuthErr(t, true, err)
+	})
+}
+
 func TestSelfServiceInstallAllSoftwareTitles(t *testing.T) {
 	ctx := t.Context()
 	host := &fleet.Host{ID: 1, Platform: "darwin"}
@@ -3555,6 +3626,7 @@ func TestNormalizeSetupExperiencePlatforms(t *testing.T) {
 		name      string
 		input     []string
 		extension string
+		platform  string
 		want      []string
 		wantErr   string
 	}{
@@ -3577,13 +3649,17 @@ func TestNormalizeSetupExperiencePlatforms(t *testing.T) {
 		{name: "ipa ipados", input: []string{"ipados"}, extension: "ipa", want: []string{"ipados"}},
 		{name: "ipa both platforms", input: []string{"ios", "ipados"}, extension: "ipa", want: []string{"ios", "ipados"}},
 		{name: "ipa darwin rejected", input: []string{"darwin"}, extension: "ipa", wantErr: `platform "darwin" is not a valid "setup_experience_platform" value for a .ipa package`},
+		{name: "ios ipa tvos rejected", input: []string{"tvos"}, extension: "ipa", platform: "ios", wantErr: `platform "tvos" is not a valid "setup_experience_platform" value for a .ipa package (allowed: ios, ipados)`},
+		{name: "tvos ipa tvos", input: []string{"tvos"}, extension: "ipa", platform: "tvos", want: []string{"tvos"}},
+		{name: "tvos ipa ios rejected", input: []string{"ios"}, extension: "ipa", platform: "tvos", wantErr: `platform "ios" is not a valid "setup_experience_platform" value for a .ipa package (allowed: tvos)`},
+		{name: "tvos ipa ipados rejected", input: []string{"tvos", "ipados"}, extension: "ipa", platform: "tvos", wantErr: `platform "ipados" is not a valid "setup_experience_platform" value for a .ipa package (allowed: tvos)`},
 		{name: "ps1 unsupported entirely", input: []string{"darwin"}, extension: "ps1", wantErr: `setup_experience_platform is not supported for a .ps1 package`},
 		{name: "exe unsupported entirely", input: []string{"windows"}, extension: "exe", wantErr: `setup_experience_platform is not supported for a .exe package`},
 	}
 
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			got, err := normalizeSetupExperiencePlatforms(c.input, c.extension)
+			got, err := normalizeSetupExperiencePlatforms(c.input, c.extension, c.platform)
 			if c.wantErr != "" {
 				require.Error(t, err)
 				require.Contains(t, err.Error(), c.wantErr)
@@ -3613,11 +3689,15 @@ func TestSetupExperiencePlatformsForBareIPABoolean(t *testing.T) {
 	cases := []struct {
 		name           string
 		extension      string
+		platform       string
 		setupPlatforms *[]string
 		installFlag    *bool
 		want           *[]string
 	}{
-		{name: "bare true on ipa pins to ios", extension: "ipa", installFlag: new(true), want: &[]string{"ios"}},
+		{name: "bare true on ipa pins to ios", extension: "ipa", platform: "ios", installFlag: new(true), want: &[]string{"ios"}},
+		{name: "bare true on the ipados row pins to ios", extension: "ipa", platform: "ipados", installFlag: new(true), want: &[]string{"ios"}},
+		{name: "bare true on a tvos ipa pins to tvos", extension: "ipa", platform: "tvos", installFlag: new(true), want: &[]string{"tvos"}},
+		{name: "bare false on a tvos ipa passes through", extension: "ipa", platform: "tvos", installFlag: new(false), want: nil},
 		{name: "explicit list wins over boolean", extension: "ipa", setupPlatforms: explicit, installFlag: new(true), want: explicit},
 		{name: "bare false passes through", extension: "ipa", installFlag: new(false), want: nil},
 		{name: "nothing set passes through", extension: "ipa", want: nil},
@@ -3626,7 +3706,7 @@ func TestSetupExperiencePlatformsForBareIPABoolean(t *testing.T) {
 
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			got := setupExperiencePlatformsForBareIPABoolean(c.extension, c.setupPlatforms, c.installFlag)
+			got := setupExperiencePlatformsForBareIPABoolean(c.extension, c.platform, c.setupPlatforms, c.installFlag)
 			if c.want == nil {
 				require.Nil(t, got)
 				return

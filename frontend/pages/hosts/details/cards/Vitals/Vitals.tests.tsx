@@ -603,13 +603,16 @@ describe("View all vitals button", () => {
     ).not.toBeInTheDocument();
   });
 
-  it("does not render the button for non-iOS/iPadOS hosts even when toggleVitalsModal is provided", () => {
-    renderVitalsCard({ platform: "darwin", withToggle: true });
+  it.each(["darwin", "tvos"] as const)(
+    "does not render the button for non-iOS/iPadOS hosts (%s) even when toggleVitalsModal is provided",
+    (platform) => {
+      renderVitalsCard({ platform, withToggle: true });
 
-    expect(
-      screen.queryByRole("button", { name: "View all" })
-    ).not.toBeInTheDocument();
-  });
+      expect(
+        screen.queryByRole("button", { name: "View all" })
+      ).not.toBeInTheDocument();
+    }
+  );
 
   it.each(["On (personal)", "On (manual - personal)"] as const)(
     "does not render the button for a personal (BYOD) iOS host (%s) even when toggleVitalsModal is provided",
@@ -737,6 +740,21 @@ describe("Card vitals cap", () => {
     // remaining 6 move behind "View all".
     expect(rendered).toContain("zz vital d");
     expect(rendered).not.toContain("zz vital e");
+  });
+
+  it("shows a tooltip with the full value when a custom vital is too long to fit", async () => {
+    const longValue = "ASSET-2026-HQ-FLOOR3-RACK12-SLOT07-SN-C02ZK4XYMD6M";
+    mockedUseCheckTruncatedElement.mockReturnValue(true);
+    const user = userEvent.setup();
+    renderCard("darwin", {
+      customHostVitals: [
+        { custom_host_vital_id: 1, name: "Asset tag", value: longValue },
+      ],
+    });
+
+    await user.hover(screen.getByText(longValue));
+
+    expect(await screen.findByRole("tooltip")).toHaveTextContent(longValue);
   });
 
   it("does not cap a surface without a 'View all' button, which would strand the hidden vitals", () => {
@@ -915,7 +933,7 @@ describe("Disk encryption data", () => {
       enabled: true,
       status: "On",
       message:
-        "The disk is encrypted. If recently turned on, encryption could take awhile.",
+        "The disk is encrypted. If recently turned on, encryption could take a while.",
     },
   ])(
     "renders the $platform '$status' tooltip without forced line breaks",
@@ -1029,10 +1047,43 @@ describe("Agent data", () => {
     await user.hover(screen.getByText(new RegExp(fleetdChromeVersion, "i")));
     expect(screen.queryByText("Osquery")).not.toBeInTheDocument();
   });
+
+  it("hides the vitals that don't apply to tvOS hosts", () => {
+    render(
+      <Vitals
+        vitalsData={createMockHost({
+          platform: "tvos",
+          batteries: [{ cycle_count: 10, health: "Normal" }],
+          geolocation: {
+            country_iso: "US",
+            city_name: "Minneapolis",
+            geometry: { type: "Point", coordinates: [-93.2, 44.9] },
+          },
+          last_restarted_at: "2023-01-01T00:00:00Z",
+        })}
+      />
+    );
+
+    [
+      "Agent",
+      "Memory",
+      "Processor type",
+      "Private IP address",
+      "Public IP address",
+      "MAC address",
+      "Last restarted",
+      "Location",
+      "Battery condition",
+      "Disk space available",
+    ].forEach((title) =>
+      expect(screen.queryByText(title)).not.toBeInTheDocument()
+    );
+    expect(screen.getByText("Hardware model")).toBeInTheDocument();
+  });
 });
 
 describe("Last restarted vital", () => {
-  it.each(["darwin", "windows", "ubuntu"])(
+  it.each(["darwin", "windows", "ubuntu", "chrome"])(
     "renders Last restarted for supported platform: %s",
     (platform) => {
       const mockHost = createMockHost({
@@ -1046,7 +1097,7 @@ describe("Last restarted vital", () => {
     }
   );
 
-  it.each(["chrome", "ios", "ipados", "android"])(
+  it.each(["ios", "ipados", "tvos", "android"])(
     "does not render Last restarted for unsupported platform: %s",
     (platform) => {
       const mockHost = createMockHost({
@@ -1078,6 +1129,18 @@ describe("Disk space field visibility", () => {
       gigs_disk_space_available: -1,
       percent_disk_space_available: 0,
       platform: "android",
+    });
+
+    render(<Vitals vitalsData={mockHost} />);
+
+    expect(screen.queryByText("Disk space available")).not.toBeInTheDocument();
+  });
+
+  it("hides disk space field for tvOS hosts", () => {
+    const mockHost = createMockHost({
+      gigs_disk_space_available: 0,
+      percent_disk_space_available: 0,
+      platform: "tvos",
     });
 
     render(<Vitals vitalsData={mockHost} />);
@@ -1186,7 +1249,8 @@ describe("Custom host vitals", () => {
     it("shows the required version and deadline", async () => {
       const mockHost = createMockHost({
         platform: "darwin",
-        os_version: "macOS 26.5",
+        os_name: "macOS",
+        os_version: "26.5",
       });
 
       const { user } = renderWithRequirement(
@@ -1214,7 +1278,8 @@ describe("Custom host vitals", () => {
     it("shows Pending while the target is still being resolved", async () => {
       const mockHost = createMockHost({
         platform: "darwin",
-        os_version: "macOS 26.5",
+        os_name: "macOS",
+        os_version: "26.5",
       });
 
       const { user } = renderWithRequirement(
@@ -1238,13 +1303,41 @@ describe("Custom host vitals", () => {
     it("renders no tooltip when there's no requirement", () => {
       const mockHost = createMockHost({
         platform: "darwin",
-        os_version: "macOS 26.5",
+        os_name: "macOS",
+        os_version: "26.5",
       });
 
       renderWithRequirement(<Vitals vitalsData={mockHost} />);
 
       expect(screen.getByText("macOS 26.5")).toBeVisible();
       expect(screen.queryByText(/Minimum version required/i)).toBeNull();
+    });
+  });
+
+  describe("Operating system", () => {
+    it.each([
+      [
+        "a Windows host",
+        "Windows 11 Pro 24H2",
+        "10.0.26100.1742",
+        "Windows 11 Pro 24H2 10.0.26100.1742",
+      ],
+      ["the empty value before the host reports it", "", "", "---"],
+    ])("shows %s", (_label, osName, osVersion, expected) => {
+      const mockHost = createMockHost({
+        platform: "windows",
+        os_name: osName,
+        os_version: osVersion,
+      });
+
+      render(
+        <Vitals
+          vitalsData={normalizeEmptyValues(pick(mockHost, HOST_VITALS_DATA))}
+        />
+      );
+
+      const osDataSet = screen.getByText("Operating system").parentElement;
+      expect(osDataSet).toHaveTextContent(`Operating system${expected}`);
     });
   });
 });
@@ -1278,7 +1371,8 @@ describe("Android vitals", () => {
     createMockHost({
       platform: "android",
       mdm: companyOwnedMdm(),
-      os_version: "Android 16 (2026-05-01)",
+      os_name: "Android",
+      os_version: "16 (2026-05-01)",
       adb_enabled: true,
       passcode_protected: true,
       play_protect_enabled: true,
@@ -1678,7 +1772,7 @@ describe("Android vitals", () => {
     // The server folds it into os_version, and it has its own vital now, so
     // showing it here would just repeat it.
     const { container } = renderAndroidCard(
-      createMockAndroidHost({ os_version: "Android 16 (2026-01-01)" })
+      createMockAndroidHost({ os_version: "16 (2026-01-01)" })
     );
 
     expect(getVitalValue(container, "Operating system")).toBe("Android 16");
@@ -1686,7 +1780,7 @@ describe("Android vitals", () => {
 
   it("leaves an Android version that reports no patch level alone", () => {
     const { container } = renderAndroidCard(
-      createMockAndroidHost({ os_version: "Android 16" })
+      createMockAndroidHost({ os_version: "16" })
     );
 
     expect(getVitalValue(container, "Operating system")).toBe("Android 16");
@@ -1695,7 +1789,8 @@ describe("Android vitals", () => {
   it("does not strip a parenthetical from a non-Android OS version", () => {
     const mockHost = createMockHost({
       platform: "darwin",
-      os_version: "macOS 26.5 (25F74)",
+      os_name: "macOS",
+      os_version: "26.5 (25F74)",
     });
 
     const { container } = renderAndroidCard(mockHost);

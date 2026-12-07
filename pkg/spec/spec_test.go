@@ -10,8 +10,6 @@ import (
 
 	"github.com/fleetdm/fleet/v4/pkg/removednames"
 	"github.com/fleetdm/fleet/v4/pkg/testutils"
-	"github.com/fleetdm/fleet/v4/server/fleet"
-	"github.com/fleetdm/fleet/v4/server/platform/endpointer"
 	"github.com/hashicorp/go-multierror"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -208,6 +206,12 @@ func TestExpandEnv(t *testing.T) {
 			"<Add>test&amp;123</Add>",
 			nil,
 		},
+		{map[string]string{}, `# set $FLEET_SECRET_ in CI`, `# set $FLEET_SECRET_ in CI`, nil},
+		{
+			map[string]string{"foo": "1"},
+			`$FLEET_SECRET_$foo`, ``,
+			checkMultiErrors(t, `environment variables with "FLEET_SECRET_" prefix are only allowed in profiles and scripts: "FLEET_SECRET_"`),
+		},
 	} {
 		// save the current env before clearing it.
 		testutils.SaveEnv(t)
@@ -241,6 +245,18 @@ func TestLookupEnvSecrets(t *testing.T) {
 			checkMultiErrors(t, "environment variable \"FLEET_SECRET_foo\" not set"),
 		},
 		{map[string]string{"FLEET_SECRET_foo": "test&123"}, `<Add>$FLEET_SECRET_foo</Add>`, map[string]string{"FLEET_SECRET_foo": "test&123"}, nil},
+		{
+			map[string]string{"FLEET_SECRET_foo": "1"},
+			"<!-- Set $FLEET_SECRET_ in CI. -->\n<Data>$FLEET_SECRET_foo</Data>",
+			map[string]string{"FLEET_SECRET_foo": "1"},
+			nil,
+		},
+		{
+			map[string]string{"foo": "1"},
+			`$FLEET_SECRET_$foo`,
+			map[string]string{},
+			checkMultiErrors(t, "environment variable \"FLEET_SECRET_\" not set"),
+		},
 	} {
 		// save the current env before clearing it.
 		testutils.SaveEnv(t)
@@ -269,7 +285,8 @@ func TestExpandEnvBytesIncludingSecrets(t *testing.T) {
 	input := []byte(`API Key: $FLEET_SECRET_API_KEY
 Normal: $NORMAL_VAR  
 Fleet Var: $FLEET_VAR_HOST
-Missing: $FLEET_SECRET_MISSING`)
+Missing: $FLEET_SECRET_MISSING
+Bare: $FLEET_SECRET_ in CI`)
 
 	result, err := ExpandEnvBytesIncludingSecrets(input)
 	require.NoError(t, err)
@@ -277,7 +294,8 @@ Missing: $FLEET_SECRET_MISSING`)
 	expected := `API Key: secret123
 Normal: normalvalue  
 Fleet Var: $FLEET_VAR_HOST
-Missing: $FLEET_SECRET_MISSING`
+Missing: $FLEET_SECRET_MISSING
+Bare: $FLEET_SECRET_ in CI`
 
 	assert.Equal(t, expected, string(result))
 
@@ -329,10 +347,10 @@ func TestExpandEnvJSONDocument(t *testing.T) {
 	t.Run("FLEET_SECRET_ left as placeholder when ignored", func(t *testing.T) {
 		os.Clearenv()
 		t.Setenv("FLEET_SECRET_PWD", `whatever`)
-		input := []byte(`{"pwd":"$FLEET_SECRET_PWD"}`)
+		input := []byte(`{"pwd":"$FLEET_SECRET_PWD","note":"set $FLEET_SECRET_ in CI"}`)
 		got, err := ExpandEnvBytesIgnoreSecrets(input)
 		require.NoError(t, err)
-		assert.JSONEq(t, `{"pwd":"$FLEET_SECRET_PWD"}`, string(got))
+		assert.JSONEq(t, `{"pwd":"$FLEET_SECRET_PWD","note":"set $FLEET_SECRET_ in CI"}`, string(got))
 	})
 
 	t.Run("FLEET_VAR_ left for server regardless of format", func(t *testing.T) {
@@ -431,40 +449,6 @@ func TestGetExclusionZones(t *testing.T) {
 	})
 }
 
-func TestRewriteNewToOldKeys(t *testing.T) {
-	t.Run("accepts old keys", func(t *testing.T) {
-		raw := json.RawMessage(`{"name":"test","team":"myteam"}`)
-		result, _, err := rewriteNewToOldKeys(raw, fleet.QuerySpec{})
-		require.NoError(t, err)
-
-		var qs fleet.QuerySpec
-		require.NoError(t, json.Unmarshal(result, &qs))
-		assert.Equal(t, "test", qs.Name)
-		assert.Equal(t, "myteam", qs.TeamName)
-	})
-
-	t.Run("accepts new keys", func(t *testing.T) {
-		raw := json.RawMessage(`{"name":"test","fleet":"myteam"}`)
-		result, _, err := rewriteNewToOldKeys(raw, fleet.QuerySpec{})
-		require.NoError(t, err)
-
-		var qs fleet.QuerySpec
-		require.NoError(t, json.Unmarshal(result, &qs))
-		assert.Equal(t, "test", qs.Name)
-		assert.Equal(t, "myteam", qs.TeamName)
-	})
-
-	t.Run("errors if both old and new keys provided", func(t *testing.T) {
-		raw := json.RawMessage(`{"name":"test","team":"old","fleet":"new"}`)
-		_, _, err := rewriteNewToOldKeys(raw, fleet.QuerySpec{})
-		require.Error(t, err)
-		var conflictErr *endpointer.AliasConflictError
-		require.ErrorAs(t, err, &conflictErr)
-		assert.Equal(t, "team", conflictErr.Old)
-		assert.Equal(t, "fleet", conflictErr.New)
-	})
-}
-
 func TestGroupFromBytesTeamKinds(t *testing.T) {
 	removedMessage := func(kind removednames.Kind, name string) string {
 		entry, ok := removednames.Find(kind, name, "")
@@ -533,6 +517,28 @@ spec:
     name: macOS
 `),
 			removedMessage(removednames.KindSpecKind, "team"),
+		},
+		{
+			"kind: user_roles",
+			[]byte(`
+apiVersion: v1
+kind: user_roles
+spec:
+  roles:
+    admin@example.com:
+      global_role: admin
+`),
+			removedMessage(removednames.KindSpecKind, "user_roles"),
+		},
+		{
+			"kind: pack",
+			[]byte(`
+apiVersion: v1
+kind: pack
+spec:
+  name: pack1
+`),
+			removedMessage(removednames.KindSpecKind, "pack"),
 		},
 	}
 

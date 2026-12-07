@@ -19,6 +19,7 @@ import { formatWeekdayList } from "interfaces/patch_deadline_settings";
 import {
   AppleDisplayPlatform,
   isAndroid,
+  isAppleTV,
   isIPadOrIPhone,
   isMobilePlatform,
   PLATFORM_DISPLAY_NAMES,
@@ -69,7 +70,7 @@ const getProfilesPlatformDisplayName = (
 ) => {
   switch (platform) {
     case "apple":
-      return "macOS, iOS, and iPadOS";
+      return "macOS, iOS, iPadOS, and tvOS";
     case "android":
       return "Android";
     case "windows":
@@ -188,11 +189,13 @@ const makeVersionSuffix = (
   platform: string | undefined,
   versionName: string | undefined
 ): string =>
-  versionName && isMobilePlatform(platform || "") ? ` (${versionName})` : "";
+  versionName && (isMobilePlatform(platform || "") || isAppleTV(platform || ""))
+    ? ` (${versionName})`
+    : "";
 
 const TAGGED_TEMPLATES = {
   liveQueryActivityTemplate: (activity: IActivity) => {
-    const { targets_count: count, query_name: queryName, stats } =
+    const { targets_count: count, report_name: queryName, stats } =
       activity.details || {};
 
     const impactDescription = stats
@@ -689,11 +692,20 @@ const TAGGED_TEMPLATES = {
     );
   },
   setHostGoogleDeviceId: (activity: IActivity) => {
+    const googleEmail = activity.details?.google_email;
     return (
       <>
         {" "}
         marked <b>{activity.details?.host_display_name}</b> as company-owned in
-        Google.
+        Google
+        {googleEmail ? (
+          <>
+            {" "}
+            when <b>{googleEmail}</b> signed in.
+          </>
+        ) : (
+          "."
+        )}
       </>
     );
   },
@@ -777,6 +789,14 @@ const TAGGED_TEMPLATES = {
         {" "}
         viewed the managed local account on{" "}
         <b>{activity.details?.host_display_name}</b>.
+      </>
+    );
+  },
+  viewedHostUnlockPin: (activity: IActivity) => {
+    return (
+      <>
+        {" "}
+        viewed the unlock PIN for <b>{activity.details?.host_display_name}</b>.
       </>
     );
   },
@@ -1007,28 +1027,20 @@ const TAGGED_TEMPLATES = {
   editedWindowsProfile: (activity: IActivity, isPremiumTier: boolean) => {
     return getEditedProfileMessage(activity, isPremiumTier, "windows");
   },
-  enabledDiskEncryption: (activity: IActivity) => {
-    const suffix = getHostTeamAssignmentSuffix(activity.details?.fleet_name);
-    return <> enforced disk encryption for hosts {suffix}.</>;
-  },
-  disabledEncryption: (activity: IActivity) => {
-    const suffix = getHostTeamAssignmentSuffix(activity.details?.fleet_name);
-    return <>removed disk encryption enforcement for hosts {suffix}.</>;
-  },
   editedDiskEncryptionSettings: (activity: IActivity) => {
     // this activity's platform detail is "macos" | "windows" | "linux" — the
     // settings-key naming, not the osquery-style "darwin" of other activities
-    const platform = activity.details?.platform as string | undefined;
+    const platform = activity.details?.platform as string | null | undefined;
     const displayNames: Record<string, string> = {
       macos: "macOS",
       windows: "Windows",
       linux: "Linux",
     };
-    // an unexpected value renders as-is and a missing one as "unknown", so
-    // either degrades visibly rather than leaving a gap in the sentence
+    // a null platform means the activity was recorded before Fleet 4.92, when
+    // one setting covered every platform. An unexpected value renders as-is.
     const platformDisplay = platform
       ? displayNames[platform] ?? platform
-      : "unknown";
+      : "all";
     const suffix = getHostTeamAssignmentSuffix(activity.details?.fleet_name);
     return (
       <>
@@ -1063,9 +1075,7 @@ const TAGGED_TEMPLATES = {
       key.includes("_name")
     );
 
-    const activityType = lowerCase(activity.type)
-      .replace(" saved", "")
-      .replace("team", "fleet");
+    const activityType = lowerCase(activity.type).replace(" saved", "");
 
     return !entityName || typeof entityName !== "string" ? (
       `${activityType}.`
@@ -1518,10 +1528,25 @@ const TAGGED_TEMPLATES = {
       </>
     );
   },
+  resetHost: (activity: IActivity) => {
+    return (
+      <>
+        {" "}
+        reset <b>{activity.details?.host_display_name}</b>.
+      </>
+    );
+  },
   failedWipe: (activity: IActivity) => {
     return (
       <>
         Wipe failed on <b>{activity.details?.host_display_name}</b>.
+      </>
+    );
+  },
+  failedReset: (activity: IActivity) => {
+    return (
+      <>
+        Reset failed on <b>{activity.details?.host_display_name}</b>.
       </>
     );
   },
@@ -1968,6 +1993,15 @@ const TAGGED_TEMPLATES = {
   deletedMSEntraConditionalAccess: () => (
     <> deleted Microsoft Entra conditional access configuration.</>
   ),
+  addedConditionalAccessGoogle: () => (
+    <> configured Google conditional access.</>
+  ),
+  editedConditionalAccessGoogle: () => (
+    <> edited Google conditional access configuration.</>
+  ),
+  deletedConditionalAccessGoogle: () => (
+    <> deleted Google conditional access configuration.</>
+  ),
   addedConditionalAccessOkta: () => <> configured Okta conditional access.</>,
   deletedConditionalAccessOkta: () => (
     <> deleted Okta conditional access configuration.</>
@@ -2132,7 +2166,7 @@ const TAGGED_TEMPLATES = {
     return (
       <>
         {" "}
-        created a report <b>{activity.details?.query_name}</b>
+        created a report <b>{activity.details?.report_name}</b>
         {teamText}.
       </>
     );
@@ -2154,7 +2188,7 @@ const TAGGED_TEMPLATES = {
     return (
       <>
         {" "}
-        edited the report <b>{activity.details?.query_name}</b>
+        edited the report <b>{activity.details?.report_name}</b>
         {teamText}.
       </>
     );
@@ -2176,7 +2210,7 @@ const TAGGED_TEMPLATES = {
     return (
       <>
         {" "}
-        deleted the report <b>{activity.details?.query_name}</b>
+        deleted the report <b>{activity.details?.report_name}</b>
         {teamText}.
       </>
     );
@@ -2411,6 +2445,20 @@ const TAGGED_TEMPLATES = {
       </>
     );
   },
+  addedLabelToHost: (activity: IActivity) => (
+    <>
+      {" "}
+      added the label <b>{activity.details?.label_name}</b> to{" "}
+      <b>{activity.details?.host_display_name}</b>.
+    </>
+  ),
+  removedLabelFromHost: (activity: IActivity) => (
+    <>
+      {" "}
+      removed the label <b>{activity.details?.label_name}</b> from{" "}
+      <b>{activity.details?.host_display_name}</b>.
+    </>
+  ),
 
   createdCustomVariable: (activity: IActivity) => {
     const { custom_variable_name } = activity.details || {};
@@ -2475,6 +2523,9 @@ const TAGGED_TEMPLATES = {
         break;
       case "ipados":
         platformText = "iPadOS";
+        break;
+      case "tvos":
+        platformText = "tvOS";
         break;
       default:
         platformText = capitalize(platform); // e.g. Windows, Android
@@ -2787,6 +2838,9 @@ const getDetail = (activity: IActivity, isPremiumTier: boolean) => {
     case ActivityType.EditedIpadosMinVersion: {
       return TAGGED_TEMPLATES.editedAppleosMinVersion("iPadOS", activity);
     }
+    case ActivityType.EditedTvosMinVersion: {
+      return TAGGED_TEMPLATES.editedAppleosMinVersion("tvOS", activity);
+    }
     case ActivityType.EnabledMacosUpdateNewHosts: {
       return TAGGED_TEMPLATES.enabledAppleosUpdateNewHosts("macOS", activity);
     }
@@ -2799,7 +2853,7 @@ const getDetail = (activity: IActivity, isPremiumTier: boolean) => {
     case ActivityType.RetrievedHostMyDeviceURL: {
       return TAGGED_TEMPLATES.retrievedHostMyDeviceURL(activity);
     }
-    case ActivityType.ViewedHostRecoveryLockPassword: {
+    case ActivityType.ReadHostRecoveryLockPassword: {
       return TAGGED_TEMPLATES.viewedHostRecoveryLockPassword(activity);
     }
     case ActivityType.SetHostRecoveryLockPassword: {
@@ -2828,6 +2882,9 @@ const getDetail = (activity: IActivity, isPremiumTier: boolean) => {
     }
     case ActivityType.ViewedManagedLocalAccount: {
       return TAGGED_TEMPLATES.viewedManagedLocalAccount(activity);
+    }
+    case ActivityType.ViewedHostUnlockPin: {
+      return TAGGED_TEMPLATES.viewedHostUnlockPin(activity);
     }
     case ActivityType.CreatedManagedLocalAccount: {
       return TAGGED_TEMPLATES.createdManagedLocalAccount(activity);
@@ -2912,14 +2969,6 @@ const getDetail = (activity: IActivity, isPremiumTier: boolean) => {
     }
     case ActivityType.EditedWindowsProfile: {
       return TAGGED_TEMPLATES.editedWindowsProfile(activity, isPremiumTier);
-    }
-    // Note: This activity is generated for all platforms.
-    case ActivityType.EnabledMacDiskEncryption: {
-      return TAGGED_TEMPLATES.enabledDiskEncryption(activity);
-    }
-    // Note: This activity is generated for all platforms.
-    case ActivityType.DisabledMacDiskEncryption: {
-      return TAGGED_TEMPLATES.disabledEncryption(activity);
     }
     case ActivityType.EditedDiskEncryptionSettings: {
       return TAGGED_TEMPLATES.editedDiskEncryptionSettings(activity);
@@ -3038,8 +3087,14 @@ const getDetail = (activity: IActivity, isPremiumTier: boolean) => {
     case ActivityType.WipedHost: {
       return TAGGED_TEMPLATES.wipedHost(activity);
     }
+    case ActivityType.ResetHost: {
+      return TAGGED_TEMPLATES.resetHost(activity);
+    }
     case ActivityType.FailedWipe: {
       return TAGGED_TEMPLATES.failedWipe(activity);
+    }
+    case ActivityType.FailedReset: {
+      return TAGGED_TEMPLATES.failedReset(activity);
     }
     case ActivityType.CreatedDeclarationProfile: {
       return TAGGED_TEMPLATES.createdDeclarationProfile(
@@ -3141,6 +3196,15 @@ const getDetail = (activity: IActivity, isPremiumTier: boolean) => {
     case ActivityType.DeletedMSEntraConditionalAccess: {
       return TAGGED_TEMPLATES.deletedMSEntraConditionalAccess();
     }
+    case ActivityType.AddedConditionalAccessGoogle: {
+      return TAGGED_TEMPLATES.addedConditionalAccessGoogle();
+    }
+    case ActivityType.EditedConditionalAccessGoogle: {
+      return TAGGED_TEMPLATES.editedConditionalAccessGoogle();
+    }
+    case ActivityType.DeletedConditionalAccessGoogle: {
+      return TAGGED_TEMPLATES.deletedConditionalAccessGoogle();
+    }
     case ActivityType.AddedConditionalAccessOkta: {
       return TAGGED_TEMPLATES.addedConditionalAccessOkta();
     }
@@ -3213,6 +3277,12 @@ const getDetail = (activity: IActivity, isPremiumTier: boolean) => {
     }
     case ActivityType.DeletedLabel: {
       return TAGGED_TEMPLATES.deletedLabel(activity);
+    }
+    case ActivityType.AddedLabelToHost: {
+      return TAGGED_TEMPLATES.addedLabelToHost(activity);
+    }
+    case ActivityType.RemovedLabelFromHost: {
+      return TAGGED_TEMPLATES.removedLabelFromHost(activity);
     }
     case ActivityType.EscrowedDiskEncryptionKey: {
       return TAGGED_TEMPLATES.escrowedDiskEncryptionKey(activity);
@@ -3380,6 +3450,10 @@ const GlobalActivityItem = ({
       case ActivityType.UserMFARequested:
         // The template carries its own "Somebody"/"Somebody using <email>"
         // subject, so no actor-name prefix should be rendered.
+        return null;
+      case ActivityType.FailedWipe:
+      case ActivityType.FailedReset:
+        // The template is a full sentence reported by the host.
         return null;
       // these activities have more complicated logic to
       // determine if we display the actor name so we will handle that in the
