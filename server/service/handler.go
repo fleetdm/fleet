@@ -955,8 +955,8 @@ func attachFleetAPIRoutes(r *endpointer.Router, svc fleet.Service, config config
 	oeWindowsMDM.POST("/api/fleet/orbit/windows_mdm/enrollment_account", postOrbitWindowsMDMEnrollmentAccountEndpoint, fleet.OrbitPostWindowsMDMEnrollmentAccountRequest{})
 
 	// Not gated on Windows MDM: setup can finish after Windows MDM was turned off.
-	oe.POST("/api/fleet/orbit/windows_zero_touch/completed", postOrbitWindowsZeroTouchCompletedEndpoint,
-		fleet.OrbitPostWindowsZeroTouchCompletedRequest{})
+	oe.POST("/api/fleet/orbit/windows_zero_touch/result", postOrbitWindowsZeroTouchResultEndpoint,
+		fleet.OrbitPostWindowsZeroTouchResultRequest{})
 	oe.POST("/api/fleet/orbit/luks_data", postOrbitLUKSEndpoint, fleet.OrbitPostLUKSRequest{})
 	oe.POST("/api/fleet/orbit/entra_device_token", postOrbitEntraDeviceTokenEndpoint, fleet.OrbitPostEntraDeviceTokenRequest{})
 

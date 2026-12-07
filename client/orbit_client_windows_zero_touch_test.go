@@ -28,9 +28,11 @@ func TestWindowsZeroTouchReports(t *testing.T) {
 			wantBody: map[string]string{"orbit_node_key": "node-key", "account_sid": "S-1-5-18"},
 		},
 		{
-			name: "setup completed", path: "/api/fleet/orbit/windows_zero_touch/completed",
-			report:   (*OrbitClient).ReportWindowsZeroTouchCompleted,
-			wantBody: map[string]string{"orbit_node_key": "node-key"},
+			name: "setup completed", path: "/api/fleet/orbit/windows_zero_touch/result",
+			report: func(oc *OrbitClient) error {
+				return oc.ReportWindowsZeroTouchResult(fleet.WindowsZeroTouchCompleted)
+			},
+			wantBody: map[string]string{"orbit_node_key": "node-key", "status": "completed"},
 		},
 	} {
 		for _, response := range []struct {

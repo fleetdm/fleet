@@ -283,7 +283,7 @@ type EscrowWindowsManagedLocalAccountPasswordFunc func(ctx context.Context, pass
 
 type SetOrbitWindowsMDMEnrollmentAccountFunc func(ctx context.Context, accountSID string) error
 
-type SetOrbitWindowsZeroTouchCompletedFunc func(ctx context.Context) error
+type SetOrbitWindowsZeroTouchResultFunc func(ctx context.Context, status fleet.WindowsZeroTouchStatus) error
 
 type AddLabelsToHostFunc func(ctx context.Context, id uint, labels []string) error
 
@@ -1401,8 +1401,8 @@ type Service struct {
 	SetOrbitWindowsMDMEnrollmentAccountFunc        SetOrbitWindowsMDMEnrollmentAccountFunc
 	SetOrbitWindowsMDMEnrollmentAccountFuncInvoked bool
 
-	SetOrbitWindowsZeroTouchCompletedFunc        SetOrbitWindowsZeroTouchCompletedFunc
-	SetOrbitWindowsZeroTouchCompletedFuncInvoked bool
+	SetOrbitWindowsZeroTouchResultFunc        SetOrbitWindowsZeroTouchResultFunc
+	SetOrbitWindowsZeroTouchResultFuncInvoked bool
 
 	AddLabelsToHostFunc        AddLabelsToHostFunc
 	AddLabelsToHostFuncInvoked bool
@@ -3407,11 +3407,11 @@ func (s *Service) SetOrbitWindowsMDMEnrollmentAccount(ctx context.Context, accou
 	return s.SetOrbitWindowsMDMEnrollmentAccountFunc(ctx, accountSID)
 }
 
-func (s *Service) SetOrbitWindowsZeroTouchCompleted(ctx context.Context) error {
+func (s *Service) SetOrbitWindowsZeroTouchResult(ctx context.Context, status fleet.WindowsZeroTouchStatus) error {
 	s.mu.Lock()
-	s.SetOrbitWindowsZeroTouchCompletedFuncInvoked = true
+	s.SetOrbitWindowsZeroTouchResultFuncInvoked = true
 	s.mu.Unlock()
-	return s.SetOrbitWindowsZeroTouchCompletedFunc(ctx)
+	return s.SetOrbitWindowsZeroTouchResultFunc(ctx, status)
 }
 
 func (s *Service) AddLabelsToHost(ctx context.Context, id uint, labels []string) error {
