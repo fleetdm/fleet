@@ -23,9 +23,14 @@ Digital employee experience is a simple idea with an awkward name: the computer 
 
 At Fleet's Virtual Summit, Cisco CIO Fletcher Previn put it this way:
 
-> "The shortest path to engaging people is what's in their hand or what's on the desk. Those kinds of quality-of-life issues are what answer the question: what is it like to work here?"
->
-> Fletcher Previn, CIO, Cisco
+<div purpose="attribution-quote">
+
+*The shortest path to engaging people is what's in their hand or what's on the desk. Those kinds of quality-of-life issues are what answer the question: what is it like to work here?*
+
+**Fletcher Previn**
+
+CIO, Cisco
+</div>
 
 That question deserves a better answer than a pause and a stack of exports.
 
