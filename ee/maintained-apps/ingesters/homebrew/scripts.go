@@ -135,15 +135,24 @@ func uninstallScriptForApp(app inputApp, cask *brewCask) string {
 	appSignaled := uninstallSignalsApp(cask, app.UniqueIdentifier)
 	appStopped := app.UniqueIdentifier == "" || appQuit || appSignaled
 
-	// The input's pre/post-uninstall scripts wrap the cask's uninstall stanza.
-	// A cask without one still gets them, around the whole removal.
-	hasUninstallStanza := slices.ContainsFunc(cask.Artifacts, func(a *brewArtifact) bool { return len(a.Uninstall) > 0 })
+	// The input's pre/post-uninstall scripts wrap the cask's uninstall stanzas,
+	// once around all of them. A cask without one still gets them, around the
+	// whole removal.
+	isUninstall := func(a *brewArtifact) bool { return len(a.Uninstall) > 0 }
+	firstUninstall := slices.IndexFunc(cask.Artifacts, isUninstall)
+	lastUninstall := firstUninstall
+	for i, a := range cask.Artifacts {
+		if isUninstall(a) {
+			lastUninstall = i
+		}
+	}
+	hasUninstallStanza := firstUninstall >= 0
 	if !hasUninstallStanza && len(cask.PreUninstallScripts) > 0 {
 		sb.Write(strings.Join(cask.PreUninstallScripts, "\n"))
 	}
 
 	var rmDirs []string
-	for _, artifact := range cask.Artifacts {
+	for i, artifact := range cask.Artifacts {
 		switch {
 		case len(artifact.App) > 0:
 			sb.AddVariable("APPDIR", `"/Applications/"`)
@@ -185,14 +194,14 @@ func uninstallScriptForApp(app inputApp, cask *brewCask) string {
 			}
 		case len(artifact.Uninstall) > 0:
 			sortUninstall(artifact.Uninstall)
-			if len(cask.PreUninstallScripts) > 0 {
+			if i == firstUninstall && len(cask.PreUninstallScripts) > 0 {
 				sb.Write(strings.Join(cask.PreUninstallScripts, "\n"))
 			}
 			for _, u := range artifact.Uninstall {
 				processUninstallArtifact(u, sb, app.UniqueIdentifier, &appStopped, appSignaled)
 				rmDirs = append(rmDirs, stanzaNames(u.RmDir)...)
 			}
-			if len(cask.PostUninstallScripts) > 0 {
+			if i == lastUninstall && len(cask.PostUninstallScripts) > 0 {
 				sb.Write(strings.Join(cask.PostUninstallScripts, "\n"))
 			}
 		case len(artifact.Zap) > 0:

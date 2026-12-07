@@ -318,6 +318,51 @@ describe('configuration profile generation pipeline', function() {
       assert.doesNotMatch(configuration.systemPrompt, /\/MSFT\/(AppLocker|DMClient)\//);
     });
 
+    it('gives the account lockout format, and keeps the failed-attempt limit for wiping the device', async function() {
+      windowsAreasTheLookupNames = ['DeviceLock'];
+      let configuration = await sails.helpers.getConfigurationProfileGeneratorConfiguration.with({ profileType: 'csp', naturalLanguageInstructions: 'Lock the account after 5 failed sign-in attempts' });
+      assert.match(configuration.systemPrompt, /AccountLockoutPolicy's value is exactly AccountLockoutDuration:<minutes>, AccountLockoutThreshold:<attempts>, ResetAccountLockoutCounterAfter:<minutes>/);
+      assert.match(configuration.systemPrompt, /Never use MaxDevicePasswordFailedAttempts for it/);
+      assert.match(configuration.systemPrompt, /a duration other than 0 to be at least the reset time[^\n]* the reset time is never 0/);
+      assert.match(configuration.systemPrompt, /Never change a number the request gives, even when the request's own duration is shorter than its reset time/);
+    });
+
+    it('shows the fragment an ADMX-backed policy takes, and marks one whose <data> ids are not known', async function() {
+      windowsAreasTheLookupNames = ['ADMX_ControlPanelDisplay', 'MSSLegacy'];
+      let configuration = await sails.helpers.getConfigurationProfileGeneratorConfiguration.with({ profileType: 'csp', naturalLanguageInstructions: 'screen saver timeout 10 minutes' });
+      assert.match(configuration.systemPrompt, /^ {2}CPL_Personalization_ScreenSaverTimeOut chr @User <enabled\/><data id="ScreenSaverTimeOutFreqSpin" value="\{number 0-599940: Seconds:\}"\/> -- /m);
+      assert.match(configuration.systemPrompt, /^ {2}CPL_Personalization_NoDesktopBackgroundUI chr @User <enabled\/> -- /m);
+      assert.match(configuration.systemPrompt, /^ {2}IPSourceRoutingProtectionLevel chr admx -- /m);
+      assert.match(configuration.systemPrompt, /Encode each value by the kind its placeholder names/);
+    });
+
+    it('shows which ADMX lists name their entries by value', async function() {
+      windowsAreasTheLookupNames = ['ADMX_ErrorReporting', 'DeviceInstallation'];
+      let configuration = await sails.helpers.getConfigurationProfileGeneratorConfiguration.with({ profileType: 'csp', naturalLanguageInstructions: 'Exclude notepad.exe from error reporting' });
+      assert.match(configuration.systemPrompt, /<data id="WerExlusionList" value="\{list of value,value: List of applications to be excluded\}"\/>/);
+      assert.match(configuration.systemPrompt, /<data id="DeviceInstall_Classes_Deny_List" value="\{list: /);
+      assert.match(configuration.systemPrompt, /for a list of value,value, name each entry by its own value/);
+    });
+
+    it('shows a text element\'s max length', async function() {
+      windowsAreasTheLookupNames = ['BitLocker CSP'];
+      let configuration = await sails.helpers.getConfigurationProfileGeneratorConfiguration.with({ profileType: 'csp', naturalLanguageInstructions: 'Show a help desk number on the BitLocker recovery screen' });
+      assert.match(configuration.systemPrompt, /<data id="RecoveryMessage_Input" value="\{text max 900: Custom recovery message option:\}"\/><data id="RecoveryUrl_Input" value="\{text max 500: Custom recovery URL option:\}"\/>/);
+    });
+
+    it('says a time server needs the NTP sync type, whose default ignores it', async function() {
+      windowsAreasTheLookupNames = ['ADMX_W32Time'];
+      let configuration = await sails.helpers.getConfigurationProfileGeneratorConfiguration.with({ profileType: 'csp', naturalLanguageInstructions: 'Set the NTP time server to pool.ntp.org' });
+      assert.match(configuration.systemPrompt, /A request that names a time server sets W32TIME_Type to NTP/);
+    });
+
+    it('marks the ADMX elements that have no default to be filled in with', async function() {
+      windowsAreasTheLookupNames = ['MozillaFirefox~Policy~firefox~Homepage'];
+      let configuration = await sails.helpers.getConfigurationProfileGeneratorConfiguration.with({ profileType: 'csp', naturalLanguageInstructions: 'Set the Firefox homepage to https://example.com' });
+      assert.match(configuration.systemPrompt, /<data id="HomepageURL" value="\{text: URL:\}"\/>\*<data id="HomepageLocked" value="\{boolean: Don't allow the homepage to be changed\.\}"\/> -- /);
+      assert.match(configuration.systemPrompt, /drop the rest, which are set to their Group Policy defaults/);
+    });
+
   });
 
   describe('refuses a Windows profile that writes to a CSP the reference leaves out', function() {
@@ -382,12 +427,94 @@ describe('configuration profile generation pipeline', function() {
       }
     });
 
+    it('naming a <data> id Windows\' ADMX template for the policy does not define', async function() {
+      generationOutcomes = [{ profileFilename: 'screen-saver.xml', deliveryNotes: '', commands: [
+        { verb: 'Replace', locURI: './User/Vendor/MSFT/Policy/Config/ADMX_ControlPanelDisplay/CPL_Personalization_ScreenSaverTimeOut', data: '<enabled/><data id="ScreenSaverTimeOutPrompt" value="600"/>' },
+        { verb: 'Replace', locURI: './User/Vendor/MSFT/Policy/Config/ADMX_ControlPanelDisplay/CPL_Personalization_SetScreenSaver', data: '<enabled/><data id="ScreenSaverFilename" value="scrnsave.scr"/>' },
+      ] }];
+      assert.strictEqual((await generate('csp')).generatedProfile.deliveryNotes, 'Check the <data> id ADMX_ControlPanelDisplay/CPL_Personalization_ScreenSaverTimeOut: ScreenSaverTimeOutPrompt: not in Windows\' ADMX templates, so the device will reject its policy.');
+    });
+
+    it('naming a <data> id the model escaped rather than wrapped in CDATA', async function() {
+      generationOutcomes = [responseWith(policy('./User/Vendor/MSFT/Policy/Config/ADMX_ControlPanelDisplay/CPL_Personalization_ScreenSaverTimeOut', 'chr', '&lt;enabled/&gt;&lt;data id=&quot;ScreenSaverTimeOutPolicy_Value&quot; value=&quot;600&quot;/&gt;'))];
+      assert.strictEqual((await generate('csp')).generatedProfile.deliveryNotes, 'Check the <data> id ADMX_ControlPanelDisplay/CPL_Personalization_ScreenSaverTimeOut: ScreenSaverTimeOutPolicy_Value: not in Windows\' ADMX templates, so the device will reject its policy.');
+    });
+
+    it('naming a <data> id whatever its attributes\' order, quotes, or spacing', async function() {
+      generationOutcomes = [{ profileFilename: 'screen-saver.xml', deliveryNotes: '', commands: [
+        { verb: 'Replace', locURI: './User/Vendor/MSFT/Policy/Config/ADMX_ControlPanelDisplay/CPL_Personalization_ScreenSaverTimeOut', data: '<enabled/><data value="600" id=\'ScreenSaverTimeOutPrompt\'/>' },
+        { verb: 'Replace', locURI: './User/Vendor/MSFT/Policy/Config/ADMX_ControlPanelDisplay/CPL_Personalization_SetScreenSaver', data: '<enabled/><data id = "ScreenSaverFilename_Name" value="scrnsave.scr"/>' },
+      ] }];
+      assert.strictEqual((await generate('csp')).generatedProfile.deliveryNotes, 'Check the <data> ids ADMX_ControlPanelDisplay/CPL_Personalization_ScreenSaverTimeOut: ScreenSaverTimeOutPrompt, ADMX_ControlPanelDisplay/CPL_Personalization_SetScreenSaver: ScreenSaverFilename_Name: not in Windows\' ADMX templates, so the device will reject their policies.');
+    });
+
+    it('naming a <data> id on an ADMX-backed policy that Windows\' templates leave out', async function() {
+      generationOutcomes = [{ profileFilename: 'source-routing.xml', deliveryNotes: '', commands: [
+        { verb: 'Replace', locURI: './Device/Vendor/MSFT/Policy/Config/MSSLegacy/IPSourceRoutingProtectionLevel', data: '<enabled/><data id="DisableIPSourceRoutingProtection" value="2"/>' },
+      ] }];
+      assert.strictEqual((await generate('csp')).generatedProfile.deliveryNotes, 'Check the <data> id MSSLegacy/IPSourceRoutingProtectionLevel: DisableIPSourceRoutingProtection: its policy isn\'t in Windows\' ADMX templates, so it couldn\'t be checked.');
+    });
+
     it('but not for nodes that do what they say', async function() {
       generationOutcomes = [{ profileFilename: 'store.xml', deliveryNotes: '', commands: [
         { verb: 'Replace', locURI: './Device/Vendor/MSFT/Policy/Config/ADMX_WindowsStore/RemoveWindowsStore_2', data: '<disabled/>' },
         { verb: 'Replace', locURI: './Device/Vendor/MSFT/Policy/Config/Camera/AllowCamera', data: 0 },
+        { verb: 'Replace', locURI: './Device/Vendor/MSFT/Policy/Config/MSSLegacy/IPSourceRoutingProtectionLevel', data: '<disabled/>' },
       ] }];
       assert.strictEqual((await generate('csp')).generatedProfile.deliveryNotes, '');
+    });
+
+  });
+
+  describe('fills in the ADMX elements an enabled policy leaves out', function() {
+
+    let policy = (locUri, data)=>{
+      return `<Replace><Item><Meta><Format xmlns="syncml:metinf">chr</Format></Meta><Target><LocURI>${locUri}</LocURI></Target><Data>${data}</Data></Item></Replace>`;
+    };
+    const FIREFOX_HOMEPAGE_URL = './Device/Vendor/MSFT/Policy/Config/MozillaFirefox~Policy~firefox~Homepage/HomepageURL';
+    const NTP_CLIENT = './Device/Vendor/MSFT/Policy/Config/ADMX_W32Time/W32TIME_POLICY_CONFIGURE_NTPCLIENT';
+
+    it('with the default of a template\'s policy, naming no default that changes nothing', async function() {
+      generationOutcomes = [responseWith(policy(FIREFOX_HOMEPAGE_URL, '<![CDATA[<enabled/><data id="HomepageURL" value="https://example.com"/>]]>'))];
+      let result = await generate('csp', true, 'Set the Firefox homepage to https://example.com');
+      assert.match(result.generatedProfile.profile, /<!\[CDATA\[<enabled\/><data id="HomepageURL" value="https:\/\/example\.com"\/><data id="HomepageLocked" value="false"\/>\]\]>/);
+      assert.doesNotMatch(result.generatedProfile.deliveryNotes, /Group Policy default/);
+    });
+
+    it('naming each default that sets something, by its label for a choice', async function() {
+      generationOutcomes = [{ profileFilename: 'ntp.xml', deliveryNotes: '', commands: [
+        { verb: 'Replace', locURI: NTP_CLIENT, data: '<enabled/><data id="W32TIME_NtpServer" value="time.windows.com,0x9"/>' },
+      ] }];
+      let result = await generate('csp');
+      assert.match(result.generatedProfile.profile, /<data id="W32TIME_NtpServer" value="time\.windows\.com,0x9"\/><data id="W32TIME_Type" value="NT5DS"\/><data id="W32TIME_CrossSiteSyncFlags" value="2"\/>/);
+      assert.strictEqual(result.generatedProfile.deliveryNotes, 'Windows rejects an ADMX policy that leaves out any of its values, so the ones not asked for are set to their Group Policy defaults: W32TIME_Type = NT5DS, W32TIME_CrossSiteSyncFlags = 2, W32TIME_ResolvePeerBackoffMinutes = 15, W32TIME_ResolvePeerBackoffMaxTimes = 7, W32TIME_SpecialPollInterval = 1024, W32TIME_NtpClientEventLogFlags = 0.');
+    });
+
+    it('escaping what it adds to a fragment the model escaped rather than wrapped in CDATA', async function() {
+      generationOutcomes = [responseWith(policy(FIREFOX_HOMEPAGE_URL, '&lt;enabled/&gt;&lt;data id=&quot;HomepageURL&quot; value=&quot;https://example.com&quot;/&gt;'))];
+      let result = await generate('csp', true, 'Set the Firefox homepage to https://example.com');
+      assert.match(result.generatedProfile.profile, /value=&quot;https:\/\/example\.com&quot;\/&gt;&lt;data id="HomepageLocked" value="false"\/&gt;<\/Data>/);
+    });
+
+    it('and names an element with no default for the admin to add', async function() {
+      generationOutcomes = [{ profileFilename: 'lock-screen.xml', deliveryNotes: '', commands: [
+        { verb: 'Replace', locURI: './Device/Vendor/MSFT/Policy/Config/ADMX_ControlPanelDisplay/CPL_Personalization_ForceDefaultLockScreen', data: '<enabled/><data id="LockScreenOverlaysDisabled" value="true"/>' },
+      ] }];
+      let result = await generate('csp');
+      assert.doesNotMatch(result.generatedProfile.profile, /LockScreenImage/);
+      assert.strictEqual(result.generatedProfile.deliveryNotes, 'Add the <data> element ADMX_ControlPanelDisplay/CPL_Personalization_ForceDefaultLockScreen: LockScreenImage: it has no default, and the device rejects an ADMX policy that leaves one out.');
+    });
+
+    it('but not to a policy that is complete, disabled, or names an id it does not define', async function() {
+      let complete = policy(FIREFOX_HOMEPAGE_URL, '<![CDATA[<enabled/><data id="HomepageURL" value="https://example.com"/><data id="HomepageLocked" value="true"/>]]>');
+      let disabled = policy(NTP_CLIENT, '<![CDATA[<disabled/>]]>');
+      let misnamed = policy('./User/Vendor/MSFT/Policy/Config/ADMX_ControlPanelDisplay/CPL_Personalization_ScreenSaverTimeOut', '<![CDATA[<enabled/><data id="ScreenSaverTimeOutPrompt" value="600"/>]]>');
+      generationOutcomes = [responseWith(complete + disabled + misnamed)];
+      let result = await generate('csp', true, 'Set the Firefox homepage to https://example.com');
+      assert.match(result.generatedProfile.profile, /value="true"\/>\]\]>/);
+      assert.match(result.generatedProfile.profile, /<!\[CDATA\[<disabled\/>\]\]>/);
+      assert.match(result.generatedProfile.profile, /value="600"\/>\]\]>/);
+      assert.doesNotMatch(result.generatedProfile.deliveryNotes, /Group Policy default|Add the <data>/);
     });
 
   });
@@ -647,6 +774,76 @@ describe('configuration profile generation pipeline', function() {
 
   });
 
+  describe('notes what a Windows profile does after failed sign-in attempts', function() {
+
+    let deviceLockPolicy = (name, format, data)=>{
+      return `<Replace><Item><Meta><Format xmlns="syncml:metinf">${format}</Format></Meta><Target><LocURI>./Device/Vendor/MSFT/Policy/Config/DeviceLock/${name}</LocURI></Target><Data>${data}</Data></Item></Replace>`;
+    };
+    let accountLockout = (data)=>{
+      return deviceLockPolicy('AccountLockoutPolicy', 'chr', data);
+    };
+    let generateWindows = async (profile, deliveryNotes = '')=>{
+      generationOutcomes = [Object.assign(responseWith(profile), { deliveryNotes })];
+      return await generate('csp', false, 'Lock the account after 5 failed sign-in attempts');
+    };
+
+    it('listing the account lockout values, after the model\'s own note', async function() {
+      let result = await generateWindows(accountLockout('AccountLockoutDuration:15, AccountLockoutThreshold:5, ResetAccountLockoutCounterAfter:15'), 'A note from the model.');
+      assert.match(result.generatedProfile.deliveryNotes, /^A note from the model\. Accounts lock for 15 minutes after 5 failed sign-in attempts, and the count of failed attempts goes back to 0 after 15 minutes without one\./);
+      assert.match(result.generatedProfile.deliveryNotes, /Account lockout settings apply only on Windows 11, version 22H2 or 23H2 with KB5053657/);
+      assert.match(result.generatedProfile.deliveryNotes, /Removing this profile doesn't turn account lockout off[\s\S]* set AccountLockoutThreshold to 0 in this profile instead\.$/);
+    });
+
+    it('saying when accounts stay locked until an administrator unlocks them', async function() {
+      let result = await generateWindows(accountLockout('AccountLockoutDuration:0, AccountLockoutThreshold:3, ResetAccountLockoutCounterAfter:30'));
+      assert.match(result.generatedProfile.deliveryNotes, /^Accounts lock until an administrator unlocks them after 3 failed sign-in attempts/);
+    });
+
+    it('saying when the profile turns account lockout off', async function() {
+      let result = await generateWindows(accountLockout('AccountLockoutDuration:15, AccountLockoutThreshold:0, ResetAccountLockoutCounterAfter:15'));
+      assert.match(result.generatedProfile.deliveryNotes, /^Account lockout is off/);
+      assert.doesNotMatch(result.generatedProfile.deliveryNotes, /Removing this profile/);
+    });
+
+    it('alongside the note on the account password policy, without repeating the Windows versions', async function() {
+      let result = await generateWindows(deviceLockPolicy('MinimumPasswordLength', 'int', 14) + accountLockout('AccountLockoutDuration:15, AccountLockoutThreshold:5, ResetAccountLockoutCounterAfter:15'));
+      assert.match(result.generatedProfile.deliveryNotes, /^These are Windows' password policy settings for user accounts[\s\S]* Accounts lock for 15 minutes after 5 failed sign-in attempts[\s\S]* Account lockout has the same Windows requirement\./);
+      assert.strictEqual(result.generatedProfile.deliveryNotes.match(/KB5053657/g).length, 1);
+    });
+
+    it('asking for a value outside the format or limits Windows takes to be checked', async function() {
+      for (let data of [
+        '<AccountLockoutThreshold>5</AccountLockoutThreshold>',
+        'BadLogonAttempts=10',
+        'AccountLockoutThreshold:5',
+        'AccountLockoutDuration:15, AccountLockoutThreshold:1000, ResetAccountLockoutCounterAfter:15',
+        'AccountLockoutDuration:15, AccountLockoutThreshold:5, ResetAccountLockoutCounterAfter:0',
+      ]) {
+        let result = await generateWindows(accountLockout(data));
+        assert.match(result.generatedProfile.deliveryNotes, /^Check the value of AccountLockoutPolicy: Windows takes AccountLockoutDuration:<minutes>, AccountLockoutThreshold:<attempts>, ResetAccountLockoutCounterAfter:<minutes>[\s\S]* a duration of either 0, which keeps accounts locked until an administrator unlocks them, or 1 to 99999 minutes and at least the reset time\.$/, data);
+        assert.doesNotMatch(result.generatedProfile.deliveryNotes, /Accounts lock/, data);
+      }
+    });
+
+    it('naming the two ways to fix a duration shorter than the reset time, even with lockout off', async function() {
+      for (let data of ['AccountLockoutDuration:5, AccountLockoutThreshold:5, ResetAccountLockoutCounterAfter:30', 'AccountLockoutDuration:5, AccountLockoutThreshold:0, ResetAccountLockoutCounterAfter:30']) {
+        let result = await generateWindows(accountLockout(data));
+        assert.strictEqual(result.generatedProfile.deliveryNotes, 'Change AccountLockoutPolicy before deploying it: Windows rejects a lockout duration (5 minutes) shorter than the reset time (30 minutes), so raise AccountLockoutDuration to at least 30 or lower ResetAccountLockoutCounterAfter to at most 5.', data);
+      }
+    });
+
+    it('with the BitLocker recovery a failed-attempt limit forces on a PC, ahead of the model\'s own note', async function() {
+      let result = await generateWindows(`<Atomic>${deviceLockPolicy('DevicePasswordEnabled', 'int', 0)}${deviceLockPolicy('MaxDevicePasswordFailedAttempts', 'int', 10)}</Atomic>`, 'A note from the model.');
+      assert.match(result.generatedProfile.deliveryNotes, /^After 10 failed attempts to unlock it, a Windows PC restarts into BitLocker recovery[\s\S]* ask for an account lockout policy\. A note from the model\.$/);
+    });
+
+    it('but not when the failed-attempt limit is off', async function() {
+      let result = await generateWindows(`<Atomic>${deviceLockPolicy('DevicePasswordEnabled', 'int', 0)}${deviceLockPolicy('MaxDevicePasswordFailedAttempts', 'int', 0)}</Atomic>`);
+      assert.strictEqual(result.generatedProfile.deliveryNotes, '');
+    });
+
+  });
+
   describe('notes that a Windows Hello for Business profile applies only to its tenant', function() {
 
     let tenantId = 'AAAAAAAA-BBBB-4CCC-8DDD-EEEEEEEEEEEE';
@@ -692,7 +889,7 @@ describe('configuration profile generation pipeline', function() {
     it('but not when the profile also sets an image, either way', async function() {
       for (let image of [userPolicy('ADMX_Desktop', 'Wallpaper', '<enabled/><data id="WallpaperName" value="C:\\Wallpaper\\corp.jpg"/>'), desktopImageUrl('https://example.com/wallpaper.jpg')]) {
         let result = await generateWindows(wallpaperLock + image);
-        assert.strictEqual(result.generatedProfile.deliveryNotes, '');
+        assert.doesNotMatch(result.generatedProfile.deliveryNotes, /Users can still change the wallpaper/);
       }
     });
 

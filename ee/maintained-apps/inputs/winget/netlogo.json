@@ -1,0 +1,12 @@
+{
+  "name": "NetLogo",
+  "slug": "netlogo/windows",
+  "package_identifier": "CCL.NetLogo",
+  "unique_identifier": "NetLogo",
+  "fuzzy_match_name": true,
+  "open_process_names": ["netlogo.exe", "netlogo 3d.exe"],
+  "installer_arch": "x64",
+  "installer_type": "msi",
+  "installer_scope": "machine",
+  "default_categories": ["Developer tools"]
+}

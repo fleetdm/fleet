@@ -6,7 +6,7 @@ Moving to post-quantum cryptography starts with knowing where RSA and elliptic-c
 
 - Fleet with fleetd installed on your hosts
 - An admin or maintainer role in Fleet, globally or on the fleets you want to report on
-- fleetd 1.64.0 or later on macOS and Linux hosts, for the `sshd_config` table
+- fleetd 1.64.0 or later on macOS and Linux hosts, for the `fleetd_sshd_config` table (named `sshd_config` in fleetd 1.64.0)
 - Optional: a Fleet GitOps repository, to save the reports as code
 
 ## Find certificates with RSA and elliptic-curve keys
@@ -66,16 +66,18 @@ Save both as reports, the same way as the certificates report.
 
 ## Check SSH server key exchange
 
-The [`sshd_config`](https://fleetdm.com/tables/sshd_config) table reports the SSH server's effective configuration, including compiled-in defaults and `Include` files. This report shows whether each host's SSH server offers hybrid post-quantum key exchange (`mlkem768x25519-sha256` or `sntrup761x25519-sha512`).
+The [`fleetd_sshd_config`](https://fleetdm.com/tables/fleetd_sshd_config) table reports the SSH server's effective configuration, including compiled-in defaults and `Include` files. This report shows whether each host's SSH server offers hybrid post-quantum key exchange (`mlkem768x25519-sha256` or `sntrup761x25519-sha512`).
 
 ```sql
 SELECT
   CASE WHEN value LIKE '%mlkem768x25519%' OR value LIKE '%sntrup761x25519%'
     THEN 'yes' ELSE 'no' END AS post_quantum_kex,
   value AS kex_algorithms
-FROM sshd_config
+FROM fleetd_sshd_config
 WHERE keyword = 'kexalgorithms';
 ```
+
+> **Note:** fleetd 1.64.0 named this table `sshd_config`. Later fleetd versions renamed it to `fleetd_sshd_config`, because osquery 5.25.0 adds its own `sshd_config` table with different columns that replaces fleetd's. On hosts running fleetd 1.64.0 with osquery older than 5.25.0, replace `fleetd_sshd_config` with `sshd_config` in these queries.
 
 Set the platforms to macOS and Linux. Hosts that return `no` either run an OpenSSH version older than 9.0 or have a `KexAlgorithms` line in their SSH server config that leaves the post-quantum options out.
 
@@ -131,7 +133,7 @@ If you manage Fleet with GitOps, save the reports in a file instead of creating 
      interval: 86400
    - name: SSH server post-quantum key exchange
      description: Whether the SSH server offers hybrid post-quantum key exchange.
-     query: SELECT CASE WHEN value LIKE '%mlkem768x25519%' OR value LIKE '%sntrup761x25519%' THEN 'yes' ELSE 'no' END AS post_quantum_kex, value AS kex_algorithms FROM sshd_config WHERE keyword = 'kexalgorithms';
+     query: SELECT CASE WHEN value LIKE '%mlkem768x25519%' OR value LIKE '%sntrup761x25519%' THEN 'yes' ELSE 'no' END AS post_quantum_kex, value AS kex_algorithms FROM fleetd_sshd_config WHERE keyword = 'kexalgorithms';
      platform: darwin,linux
      interval: 86400
    ```
@@ -159,9 +161,9 @@ Saved reports collect results on their interval, so give them up to a day before
 
 Their keys probably live in an SSH agent or on hardware, not in `~/.ssh`. Check their `~/.ssh/config` for an `IdentityAgent` line.
 
-**`sshd_config` returns no rows**
+**`fleetd_sshd_config` returns an error or no rows**
 
-The host is running fleetd older than 1.64.0, or OpenSSH server isn't installed. Update fleetd, or check for `sshd` on the host.
+The host is running fleetd 1.64.0, which names the table `sshd_config`, or an older fleetd without it, or OpenSSH server isn't installed. Update fleetd, or check for `sshd` on the host.
 
 **Thousands of certificate rows per host**
 
