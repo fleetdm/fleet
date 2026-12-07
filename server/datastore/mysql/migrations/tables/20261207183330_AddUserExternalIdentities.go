@@ -6,10 +6,10 @@ import (
 )
 
 func init() {
-	MigrationClient.AddMigration("Add the user external identities table for API-only user JWT bindings", Up_20261130151508, Down_20261130151508)
+	MigrationClient.AddMigration("Add the user external identities table for API-only user JWT bindings", Up_20261207183330, Down_20261207183330)
 }
 
-func Up_20261130151508(tx *sql.Tx) error {
+func Up_20261207183330(tx *sql.Tx) error {
 	// The primary key is (issuer, subject) rather than including user_id so that
 	// one external identity can never resolve to two users. Both columns are binary:
 	// OIDC subjects are case-sensitive, and the default _ci collation would let a
@@ -31,6 +31,6 @@ func Up_20261130151508(tx *sql.Tx) error {
 	return nil
 }
 
-func Down_20261130151508(tx *sql.Tx) error {
+func Down_20261207183330(tx *sql.Tx) error {
 	return nil
 }
