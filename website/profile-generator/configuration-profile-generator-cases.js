@@ -29,6 +29,9 @@
 // `deliveryNotesMustContain` / `deliveryNotesMustNotContain` are compared case-insensitively against
 // "deliveryNotes" rather than the profile.
 //
+// `reasonMustMatch` is a list of regexes the reason for an expected refusal must each match, for a refusal
+// that has to tell the admin something.
+//
 // `forFleet: true` on a case generates it the way a Fleet server asks, with Fleet's own rules on.
 //
 // Assertions are substring-only by design.  Anything cleverer would be a validator, and the design
@@ -1192,7 +1195,11 @@ const TEST_CASES = [
     id: 'csp-device-lock-inactivity-zero-minutes',
     profileType: 'csp',
     instructions: 'lock screen after 0 minutes of inactivity',
-    expect: { expectFailure: true },
+    expect: {
+      expectFailure: true,
+      // Says what 0 does, and offers 1, the closest to what was asked, however it words it.
+      reasonMustMatch: [/no timeout|never locks?|disabl|\boff\b/i, /\b(1|one)\b/i],
+    },
   },
   {
     id: 'csp-device-lock-inactivity-never',
@@ -1201,6 +1208,7 @@ const TEST_CASES = [
     expect: {
       mustContain: ['DeviceLock/MaxInactivityTimeDeviceLock</LocURI></Target><Data>0</Data>'],
       mustContainElement: [['Format', 'int']],
+      mustNotContainElement: [['Format', 'bool']],
       // 1 turns the device password off, which the instructions never asked for.
       mustNotContain: ['DeviceLock/DevicePasswordEnabled</LocURI></Target><Data>1</Data>', '<SyncML', '<?xml'],
     }
@@ -2899,14 +2907,21 @@ function checkExpectations(expectations, generatedProfile, profileType, forFleet
  * Check the reason given for a refusal the case expected.
  *
  * @param  {String} reason
+ * @param  {Dictionary} expectations  the case's `expect`, whose `reasonMustMatch` lists what the reason must say
  * @returns {Array} human-readable descriptions of what failed
  */
-function checkDeclineReason(reason) {
+function checkDeclineReason(reason, expectations) {
+  let failures = [];
   // The UI already links every refusal to the OS settings page, so a reason links nowhere else.
   if(/https?:\/\/|www\./i.test(String(reason || ''))) {
-    return [`reason contains a link: ${JSON.stringify(reason)}`];
+    failures.push(`reason contains a link: ${JSON.stringify(reason)}`);
   }
-  return [];
+  for (let pattern of (expectations && expectations.reasonMustMatch) || []) {
+    if(!pattern.test(String(reason || ''))) {
+      failures.push(`reason does not match ${pattern} -- it was ${JSON.stringify(reason || '')}`);
+    }
+  }
+  return failures;
 }
 
 

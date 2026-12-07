@@ -283,7 +283,7 @@ function assertGeneration({testCase, expectations, outcome, repeatIdx, checkLate
       whatTheLookupProvided +
       generationForFailureMessage
     );
-    let declineFailures = checkDeclineReason(generationResult.reasonWhyAProfileCouldNotBeGenerated);
+    let declineFailures = checkDeclineReason(generationResult.reasonWhyAProfileCouldNotBeGenerated, expectations);
     assert.strictEqual(declineFailures.length, 0, declineFailures.join('\n'));
     if(checkLatencyOfDeclines) {
       assert(elapsedMs <= MAX_ELAPSED_MS, `declined as expected, but took ${timeTaken}, over the ${MAX_ELAPSED_MS}ms budget`);
