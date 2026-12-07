@@ -69,6 +69,7 @@ func TestSoftwareInstallers(t *testing.T) {
 		{"SoftwareInstallerReplicaLag", testSoftwareInstallerReplicaLag},
 		{"SoftwareTitleDisplayName", testSoftwareTitleDisplayName},
 		{"AddSoftwareTitleToMatchingSoftware", testAddSoftwareTitleToMatchingSoftware},
+		{"InstallerTitleMatchesInventoryByBundleID", testInstallerTitleMatchesInventoryByBundleID},
 		{"FleetMaintainedAppInstallerUpdates", testFleetMaintainedAppInstallerUpdates},
 		{"ListFleetMaintainedAppActiveInstallers", testListFleetMaintainedAppActiveInstallers},
 		{"HasFMAInstallerVersion", testHasFMAInstallerVersion},
@@ -184,6 +185,14 @@ func TestGetExistingSoftwareInstallerTitleID(t *testing.T) {
 				Title:            "Unknown App",
 				Source:           "apps",
 				BundleIdentifier: "com.example.unknown",
+			},
+		},
+		{
+			name: "bundle identifier not found, same-name title has a different one",
+			payload: &fleet.UploadSoftwareInstallerPayload{
+				Title:            "Stored App Name",
+				Source:           "apps",
+				BundleIdentifier: "com.example.other",
 			},
 		},
 		{
@@ -3543,6 +3552,8 @@ func testGetOrGenerateSoftwareInstallerTitleID(t *testing.T, ds *Datastore) {
 		expectedName        string
 		expectedSource      string
 		expectedUpgradeCode *string
+		expectedBundleID    *string
+		expectNewTitleFor   string // name of a same-name existing title the payload must not resolve to
 	}{
 		{
 			name: "title that already exists, no bundle identifier in payload",
@@ -3559,7 +3570,10 @@ func testGetOrGenerateSoftwareInstallerTitleID(t *testing.T, ds *Datastore) {
 				Source:           "apps",
 				BundleIdentifier: "com.existing.bundle",
 			},
-			expectedSource: "apps",
+			expectedName:      "Existing Title",
+			expectedSource:    "apps",
+			expectedBundleID:  new("com.existing.bundle"),
+			expectNewTitleFor: "existing.title",
 		},
 		{
 			name: "title that already exists but doesn't have a bundle identifier",
@@ -3576,7 +3590,10 @@ func testGetOrGenerateSoftwareInstallerTitleID(t *testing.T, ds *Datastore) {
 				Source:           "apps",
 				BundleIdentifier: "com.new.bundleid",
 			},
-			expectedSource: "apps",
+			expectedName:      "Existing Title Without Bundle",
+			expectedSource:    "apps",
+			expectedBundleID:  new("com.new.bundleid"),
+			expectNewTitleFor: "Existing Title Without Bundle",
 		},
 		{
 			name: "title that doesn't exist, no bundle identifier in payload",
@@ -3602,7 +3619,8 @@ func testGetOrGenerateSoftwareInstallerTitleID(t *testing.T, ds *Datastore) {
 				Source:           "apps",
 				BundleIdentifier: "existing.title",
 			},
-			expectedSource: "apps",
+			expectedSource:   "apps",
+			expectedBundleID: new("existing.title"),
 		},
 		{
 			name: "title that already exists with bundle identifier, different source",
@@ -3693,17 +3711,29 @@ func testGetOrGenerateSoftwareInstallerTitleID(t *testing.T, ds *Datastore) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			var existingTitleID uint
+			if tt.expectNewTitleFor != "" {
+				ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+					return sqlx.GetContext(ctx, q, &existingTitleID,
+						`SELECT id FROM software_titles WHERE unique_identifier = ? AND source = ?`, tt.expectNewTitleFor, tt.payload.Source)
+				})
+			}
+
 			id, err := ds.getOrGenerateSoftwareInstallerTitleID(ctx, ds.writer(ctx), tt.payload)
 			require.NoError(t, err)
 			require.NotEmpty(t, id)
+			if tt.expectNewTitleFor != "" {
+				require.NotEqual(t, existingTitleID, id)
+			}
 
 			var actual struct {
-				Name        string  `db:"name"`
-				Source      string  `db:"source"`
-				UpgradeCode *string `db:"upgrade_code"`
+				Name             string  `db:"name"`
+				Source           string  `db:"source"`
+				UpgradeCode      *string `db:"upgrade_code"`
+				BundleIdentifier *string `db:"bundle_identifier"`
 			}
 			ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
-				err := sqlx.GetContext(ctx, q, &actual, `SELECT name, source, upgrade_code FROM software_titles WHERE id = ?`, id)
+				err := sqlx.GetContext(ctx, q, &actual, `SELECT name, source, upgrade_code, bundle_identifier FROM software_titles WHERE id = ?`, id)
 				require.NoError(t, err)
 				return nil
 			})
@@ -3712,6 +3742,9 @@ func testGetOrGenerateSoftwareInstallerTitleID(t *testing.T, ds *Datastore) {
 			}
 			require.Equal(t, tt.expectedSource, actual.Source)
 			require.Equal(t, tt.expectedUpgradeCode, actual.UpgradeCode)
+			if tt.expectedBundleID != nil {
+				require.Equal(t, tt.expectedBundleID, actual.BundleIdentifier)
+			}
 		})
 	}
 }
@@ -10500,4 +10533,81 @@ func testBatchSetSoftwareInstallersSwapFMASharingTitle(t *testing.T, ds *Datasto
 	// Add Firefox ESR to Unassigned, which has no Firefox, it should be allowed.
 	_, err = ds.BatchSetSoftwareInstallers(ctx, nil, []*fleet.UploadSoftwareInstallerPayload{mkFMA(nil, firefoxESR, "ff-154", "154.0")})
 	require.NoError(t, err)
+}
+
+func testInstallerTitleMatchesInventoryByBundleID(t *testing.T, ds *Datastore) {
+	ctx := t.Context()
+	user := test.NewUser(t, ds, "Alice", "alice@example.com", true)
+
+	// Same-name titles that don't carry the installers' bundle identifiers: one without a bundle
+	// identifier, one with a different one.
+	host1 := test.NewHost(t, ds, "host1", "", "host1key", "host1uuid", time.Now())
+	_, err := ds.UpdateHostSoftware(ctx, host1.ID, []fleet.Software{
+		{Name: "Commander One", Version: "3.0", Source: "apps"},
+		{Name: "Other App", Version: "1.0", Source: "apps", BundleIdentifier: "com.example.other.legacy"},
+	})
+	require.NoError(t, err)
+
+	var noBundleTitleID, otherBundleTitleID uint
+	ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+		if err := sqlx.GetContext(ctx, q, &noBundleTitleID,
+			`SELECT id FROM software_titles WHERE name = 'Commander One' AND bundle_identifier IS NULL`); err != nil {
+			return err
+		}
+		return sqlx.GetContext(ctx, q, &otherBundleTitleID,
+			`SELECT id FROM software_titles WHERE bundle_identifier = 'com.example.other.legacy'`)
+	})
+
+	addInstaller := func(title, bundleID string) uint {
+		t.Helper()
+		_, titleID, err := ds.MatchOrCreateSoftwareInstaller(ctx, &fleet.UploadSoftwareInstallerPayload{
+			Title:            title,
+			Source:           "apps",
+			Platform:         "darwin",
+			BundleIdentifier: bundleID,
+			Filename:         title + ".dmg",
+			Extension:        "dmg",
+			StorageID:        bundleID,
+			Version:          "3.18",
+			UserID:           user.ID,
+			ValidatedLabels:  &fleet.LabelIdentsWithScope{},
+		})
+		require.NoError(t, err)
+		return titleID
+	}
+	cmdTitleID := addInstaller("Commander One", "com.eltima.cmd1")
+	otherTitleID := addInstaller("Other App", "com.example.other")
+	require.NotEqual(t, noBundleTitleID, cmdTitleID)
+	require.NotEqual(t, otherBundleTitleID, otherTitleID)
+
+	// The app is installed after the installer was added, so its inventory row is new.
+	host2 := test.NewHost(t, ds, "host2", "", "host2key", "host2uuid", time.Now())
+	_, err = ds.UpdateHostSoftware(ctx, host2.ID, []fleet.Software{
+		{Name: "Commander One", Version: "3.18", Source: "apps", BundleIdentifier: "com.eltima.cmd1"},
+		{Name: "Other App", Version: "2.0", Source: "apps", BundleIdentifier: "com.example.other"},
+	})
+	require.NoError(t, err)
+	require.NoError(t, ds.SyncHostsSoftware(ctx, time.Now()))
+	require.NoError(t, ds.SyncHostsSoftwareTitles(ctx, time.Now()))
+
+	for bundleID, wantTitleID := range map[string]uint{"com.eltima.cmd1": cmdTitleID, "com.example.other": otherTitleID} {
+		var gotTitleID uint
+		ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+			return sqlx.GetContext(ctx, q, &gotTitleID, `SELECT title_id FROM software WHERE bundle_identifier = ?`, bundleID)
+		})
+		require.Equal(t, wantTitleID, gotTitleID, bundleID)
+	}
+
+	title, err := ds.SoftwareTitleByID(ctx, cmdTitleID, new(uint(0)), fleet.TeamFilter{})
+	require.NoError(t, err)
+	require.Len(t, title.Versions, 1)
+	require.Equal(t, "3.18", title.Versions[0].Version)
+
+	// Adding the installer again (as after removing and re-adding an FMA) keeps resolving to the
+	// title that inventory uses.
+	resolved, err := ds.GetExistingSoftwareInstallerTitleID(ctx, &fleet.UploadSoftwareInstallerPayload{
+		Title: "Commander One", Source: "apps", BundleIdentifier: "com.eltima.cmd1",
+	})
+	require.NoError(t, err)
+	require.Equal(t, cmdTitleID, resolved)
 }

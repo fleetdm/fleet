@@ -1127,14 +1127,14 @@ func (s *integrationEnterpriseTestSuite) TestBatchSetSoftwareInstallersMSIReuseP
 	mu.Unlock()
 }
 
-func (s *integrationEnterpriseTestSuite) TestBatchSetSoftwareInstallersKeepsTitleAttachedByName() {
+func (s *integrationEnterpriseTestSuite) TestBatchSetSoftwareInstallersSkipsSameNameTitleWithoutBundleID() {
 	t := s.T()
 	ctx := t.Context()
 
 	tm, err := s.ds.NewTeam(ctx, &fleet.Team{Name: t.Name()})
 	require.NoError(t, err)
 
-	// A title from inventory with no bundle ID. The lookup prefers a title with the package's bundle ID, so drop any left by other tests.
+	// A title from inventory with no bundle ID and the package's name. Drop any titles left by other tests.
 	var titleID uint
 	mysqltest.ExecAdhocSQL(t, s.ds, func(q sqlx.ExtContext) error {
 		if _, err := q.ExecContext(ctx, `DELETE FROM software_titles WHERE name = 'DummyApp' OR bundle_identifier = 'com.example.dummy'`); err != nil {
@@ -1162,13 +1162,21 @@ func (s *integrationEnterpriseTestSuite) TestBatchSetSoftwareInstallersKeepsTitl
 		return result.DeletedPackages
 	}
 
-	// The apply attaches the package to the inventory title by name.
+	// The package has a bundle ID, so it gets its own title rather than the same-name one: host
+	// inventory matches it to a title by bundle ID only.
 	require.Empty(t, batchDeleted(pkg, false))
-	var installerTitleID uint
+	var installerTitle struct {
+		ID               uint    `db:"id"`
+		BundleIdentifier *string `db:"bundle_identifier"`
+	}
 	mysqltest.ExecAdhocSQL(t, s.ds, func(q sqlx.ExtContext) error {
-		return sqlx.GetContext(ctx, q, &installerTitleID, `SELECT title_id FROM software_installers WHERE global_or_team_id = ?`, tm.ID)
+		return sqlx.GetContext(ctx, q, &installerTitle, `
+			SELECT st.id, st.bundle_identifier FROM software_installers si
+			JOIN software_titles st ON st.id = si.title_id
+			WHERE si.global_or_team_id = ?`, tm.ID)
 	})
-	require.Equal(t, titleID, installerTitleID)
+	require.NotEqual(t, titleID, installerTitle.ID)
+	require.Equal(t, new("com.example.dummy"), installerTitle.BundleIdentifier)
 
 	// Batching it again reports nothing, dry run or not.
 	for _, dryRun := range []bool{true, false} {
@@ -1178,7 +1186,7 @@ func (s *integrationEnterpriseTestSuite) TestBatchSetSoftwareInstallersKeepsTitl
 	// Removing the package from the payload still reports it.
 	deleted := batchDeleted([]*fleet.SoftwareInstallerPayload{}, true)
 	require.Len(t, deleted, 1)
-	require.Equal(t, titleID, deleted[0].TitleID)
+	require.Equal(t, installerTitle.ID, deleted[0].TitleID)
 }
 
 func (s *integrationEnterpriseTestSuite) TestBatchSetSoftwareInstallersConditionalDownload() {
