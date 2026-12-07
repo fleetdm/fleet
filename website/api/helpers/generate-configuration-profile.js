@@ -371,7 +371,12 @@ module.exports = {
       if(passportForWorkTenantIds.length > 0) {
         tenantNote = `These Windows Hello for Business settings apply only to devices joined to the Microsoft Entra tenant ${passportForWorkTenantIds.join(' or ')}, so scope this profile to those devices.`;
       }
-      result.generatedProfile.deliveryNotes = _.compact([result.generatedProfile.deliveryNotes, passwordPolicyNote, tenantNote]).join(' ');
+      // Asked to block USB storage, an admin doesn't expect CD/DVD drives and phones to go too.
+      let removableStorageNote;
+      if(/\/ADMX_RemovableStorage\/RemovableStorageClasses_DenyAll_Access_[12]\s*<\/LocURI>/i.test(String(result.generatedProfile.profile))) {
+        removableStorageNote = 'This blocks all removable storage, not only USB drives: CD/DVD drives, floppy and tape drives, and phones and cameras connected as storage are blocked too.';
+      }
+      result.generatedProfile.deliveryNotes = _.compact([result.generatedProfile.deliveryNotes, passwordPolicyNote, tenantNote, removableStorageNote]).join(' ');
 
       let commandItems = String(result.generatedProfile.profile).match(/<Item>[\s\S]*?<\/Item>/g) || [];
       let dataSetAt = (locUriPattern)=>{

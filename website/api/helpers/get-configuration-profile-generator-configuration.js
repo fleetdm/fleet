@@ -717,6 +717,7 @@ ${COULD_NOT_GENERATE_SHAPE}`;
           'Microsoft Edge has no CSP nodes of its own.  The Policy CSP\'s Browser area configures Edge Legacy, which current Windows no longer has, so a profile that uses it does nothing.  For any request about Microsoft Edge, return the "couldNotGenerateProfile" shape.',
           'Never write to the AppLocker CSP.  Windows merges its rules with every other AppLocker policy on the device: a rule set that only denies also blocks every app of that kind that no rule allows, and one that allows everything undoes an allow-list the device already has.  For any request that needs an AppLocker rule -- allowing or blocking an app, script, or installer -- return the "couldNotGenerateProfile" shape.',
           'No Windows setting turns off or blocks the Microsoft Copilot app.  WindowsAI/TurnOffWindowsCopilot is deprecated and does not apply to it, and WindowsAI/RemoveMicrosoftCopilotApp only uninstalls it once, from a device that also has Microsoft 365 Copilot and where the user neither installed it nor opened it in the last 28 days, and users can reinstall it.  So for a request to turn off, disable, block, or remove Copilot that does not name a node, return the "couldNotGenerateProfile" shape and say so, adding that stopping the app from running takes an AppLocker rule, which cannot be generated here.  When the request names the node to set -- TurnOffWindowsCopilot, RemoveMicrosoftCopilotApp, or another WindowsAI node -- set it as asked rather than declining.  Other Copilot settings still generate, such as which app the Copilot key opens: SetCopilotHardwareKey takes the app\'s Application User Model ID (AUMID), PackageFamilyName!ApplicationId.',
+          'A request to block USB storage, USB drives, or removable storage that says nothing about reading or writing means no access at all: set ADMX_RemovableStorage/RemovableStorageClasses_DenyAll_Access_2 to <enabled/>.  A note that it blocks every removable storage class, not only USB drives, is added to "deliveryNotes" for you, so do not write one.  Storage/RemovableDiskDenyWriteAccess only stops writing, so users can still read the drive: use it only when the request asks to stop writing or to make drives read-only.  Never use the DeviceInstallation policies for storage, since a device setup class or ID blocks keyboards, mice, and docks too and leaves drives already installed working, and never use System/AllowStorageCard, which covers SD cards only.',
           'Percent-encode any character in a LocURI path segment that is not URI-legal.  An SSID named "Cool Network" is Cool%20Network in the LocURI, while the value inside the payload keeps its literal spaces.',
           // Type integrity.  The largest source of silent failure.
           ...(isWrittenFromSettings ? [
@@ -1177,6 +1178,12 @@ ${naturalLanguageInstructions}
       // PassportForWork rule), so the model is shown them too.
       if(_.contains(windowsCspAreasProvided, 'PassportForWork CSP') && !_.contains(windowsCspAreasProvided, 'DeviceLock')) {
         windowsCspAreasProvided.push('DeviceLock');
+      }
+
+      // A USB storage block needs ADMX_RemovableStorage's deny-all policy (see the USB storage rule), which the lookup
+      // leaves out about one time in six, and then the model falls back to Storage's write-only block.
+      if(/\b(usb|removable)\b/i.test(naturalLanguageInstructions) && !_.contains(windowsCspAreasProvided, 'ADMX_RemovableStorage')) {
+        windowsCspAreasProvided.push('ADMX_RemovableStorage');
       }
 
       // Record which templates' policies the model is being shown, for the caller.

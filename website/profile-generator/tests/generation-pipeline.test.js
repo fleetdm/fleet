@@ -774,6 +774,24 @@ describe('configuration profile generation pipeline', function() {
 
   });
 
+  describe('notes that blocking removable storage blocks more than USB drives', function() {
+
+    let generateWindows = async (profile)=>{
+      generationOutcomes = [Object.assign(responseWith(profile), { deliveryNotes: '' })];
+      return await generate('csp', false, 'block usb storage');
+    };
+
+    it('when the profile denies all access to removable storage', async function() {
+      let result = await generateWindows('<Replace><Item><Meta><Format xmlns="syncml:metinf">chr</Format></Meta><Target><LocURI>./Device/Vendor/MSFT/Policy/Config/ADMX_RemovableStorage/RemovableStorageClasses_DenyAll_Access_2</LocURI></Target><Data><![CDATA[<enabled/>]]></Data></Item></Replace>');
+      assert.match(result.generatedProfile.deliveryNotes, /This blocks all removable storage, not only USB drives: CD\/DVD drives/);
+    });
+
+    it('not when it only blocks writing to removable disks', async function() {
+      let result = await generateWindows('<Replace><Item><Meta><Format xmlns="syncml:metinf">int</Format></Meta><Target><LocURI>./Device/Vendor/MSFT/Policy/Config/Storage/RemovableDiskDenyWriteAccess</LocURI></Target><Data>1</Data></Item></Replace>');
+      assert.doesNotMatch(result.generatedProfile.deliveryNotes, /removable storage/);
+    });
+  });
+
   describe('notes what a Windows profile does after failed sign-in attempts', function() {
 
     let deviceLockPolicy = (name, format, data)=>{

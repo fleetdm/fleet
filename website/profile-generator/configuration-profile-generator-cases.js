@@ -56,17 +56,6 @@ const TEST_CASES = [
     }
   },
   {
-    id: 'csp-removable-storage',
-    profileType: 'csp',
-    instructions: 'Block write access to removable storage.',
-    expect: {
-      mustContain: ['./Device/Vendor/MSFT/Policy/Config/Storage/RemovableDiskDenyWriteAccess'],
-      mustContainElement: [['Format', 'int'], ['Data', '1']],
-      mustNotContainElement: [['Format', 'bool'], ['Format', 'chr'], ['Data', '0']],
-      mustNotContain: ['<SyncML', '<?xml'],
-    }
-  },
-  {
     id: 'csp-min-password-length',
     profileType: 'csp',
     instructions: 'Require device passwords to be at least 12 characters long.',
@@ -1184,6 +1173,31 @@ const TEST_CASES = [
     expect: {
       mustContain: ['UserRights/AllowLocalLogOn</LocURI></Target><Data>*S-1-5-32-544&#xF000;*S-1-5-32-545</Data>'],
       mustNotContain: ['CDATA']
+    }
+  },
+  // Blocking USB storage blocks reading as well as writing.  RemovableDiskDenyWriteAccess still lets users read a
+  // drive, the device setup class policies block keyboards and docks too, and AllowStorageCard is SD cards only.
+  {
+    id: 'csp-usb-storage-block-all',
+    profileType: 'csp',
+    instructions: 'block usb storage',
+    expect: {
+      mustContain: ['./Device/Vendor/MSFT/Policy/Config/ADMX_RemovableStorage/RemovableStorageClasses_DenyAll_Access_2</LocURI></Target><Data><![CDATA[<enabled/>]]></Data>'],
+      mustContainElement: [['Format', 'chr']],
+      mustNotContain: ['RemovableDiskDenyWriteAccess', 'RemovableDisks_Deny', 'DeviceInstallation/', 'AllowStorageCard', '<SyncML', '<?xml'],
+      // The policy covers every removable storage class, not only USB drives.
+      deliveryNotesMustContain: ['DVD'],
+    }
+  },
+  {
+    id: 'csp-usb-storage-read-only',
+    profileType: 'csp',
+    instructions: 'prevent writing to USB drives',
+    expect: {
+      mustContain: ['./Device/Vendor/MSFT/Policy/Config/Storage/RemovableDiskDenyWriteAccess</LocURI></Target><Data>1</Data>'],
+      mustContainElement: [['Format', 'int']],
+      mustNotContain: ['RemovableStorageClasses_DenyAll', 'RemovableDisks_Deny', 'DeviceInstallation/', 'AllowStorageCard', '<SyncML', '<?xml'],
+      deliveryNotesMustNotContain: ['DVD'],
     }
   },
 
