@@ -68,6 +68,7 @@ import MdmSolutionModal from "./components/MdmSolutionModal";
 import getPlatformHostCounts, {
   DashboardGridCard,
   getDashboardGridLayout,
+  shouldShowSoftwareCard,
   snapToGridRows,
 } from "./helpers";
 
@@ -442,6 +443,10 @@ const DashboardPage = ({ router, location }: IDashboardProps): JSX.Element => {
     setSoftwarePageIndex(0);
   };
 
+  useEffect(() => {
+    setSoftwarePageIndex(0);
+  }, [teamIdForApi]);
+
   let refetchActivities = () => {
     /* noop */
   };
@@ -677,7 +682,11 @@ const DashboardPage = ({ router, location }: IDashboardProps): JSX.Element => {
     return () => observer.disconnect();
   }, [showMdmCard, isMdmFetching]);
 
-  const showSoftware = isSoftwareFetching || showSoftwareCard;
+  const showSoftware = shouldShowSoftwareCard({
+    isFetching: isSoftwareFetching,
+    hasResults: !!software?.software?.length,
+    showCard: showSoftwareCard,
+  });
   const showActivity = !isAnyTeamSelected && !!isOnGlobalTeam;
 
   const gridLayout = getDashboardGridLayout({

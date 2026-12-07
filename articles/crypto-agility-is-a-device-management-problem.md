@@ -13,7 +13,7 @@
 
 <a purpose="cta-button" href="https://fleetdm.com/infrastructure-as-code">See config-as-code in Fleet</a>
 
-When Amazon, Anthropic, Apple, Cloudflare, Google, Microsoft, OpenAI, and Oracle [urged organizations to speed up the move to post-quantum cryptography](https://fleetdm.com/articles/post-quantum-joint-statement-what-it-means-for-your-devices), most of the coverage focused on algorithms and timelines. Those matter. But for the people who manage devices, the harder question is how the new algorithms get onto thousands of hosts, and how fast the next change can follow.
+When Amazon, Anthropic, Apple, Cloudflare, Google, Meta, Microsoft, OpenAI, and Oracle [urged organizations to speed up the move to post-quantum cryptography](https://fleetdm.com/articles/post-quantum-joint-statement-what-it-means-for-your-devices), most of the coverage focused on algorithms and timelines. Those matter. But for the people who manage devices, the harder question is how the new algorithms get onto thousands of hosts, and how fast the next change can follow.
 
 That's crypto agility: the ability to change the cryptography your systems use without rebuilding them. It sounds like an engineering property of software. In practice, most of it is decided by how well you manage devices.
 

@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "1.218.0",
+      "version": "1.219.0",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'com.duckduckgo.macos.browser';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.duckduckgo.macos.browser' AND version_compare(bundle_short_version, '1.218.0') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.duckduckgo.macos.browser' AND version_compare(bundle_short_version, '1.219.0') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'com.duckduckgo.macos.browser' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://staticcdn.duckduckgo.com/macos-desktop-browser/duckduckgo-1.218.0.888.dmg",
+      "installer_url": "https://staticcdn.duckduckgo.com/macos-desktop-browser/duckduckgo-1.219.0.895.dmg",
       "install_script_ref": "5f339213",
       "uninstall_script_ref": "f0a2d231",
-      "sha256": "d84cbac916870f3a62233b7930cdb76d346898cd8f57d8dd83e06f6e8cc8bc83",
+      "sha256": "e11681fa5a97f95afdcd6dcb45bc3e1cef4cd4079593a6205dfc1271bc493041",
       "default_categories": [
         "Browsers"
       ]

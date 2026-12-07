@@ -2933,6 +2933,8 @@ func (s *integrationEnterpriseTestSuite) TestSoftwareMultiplePackagesPerTitle() 
 	require.False(t, *lt.Packages[0].SelfService)
 	require.NotNil(t, lt.Packages[1].SelfService)
 	require.True(t, *lt.Packages[1].SelfService)
+	require.Equal(t, hashOf(contentA), lt.Packages[0].HashSHA256)
+	require.Equal(t, hashOf(contentB), lt.Packages[1].HashSHA256)
 
 	// The list packages[] must omit the host-only last_install/last_uninstall fields.
 	listRes := s.Do("GET", "/api/latest/fleet/software/titles", nil, http.StatusOK,

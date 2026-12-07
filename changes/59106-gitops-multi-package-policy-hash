@@ -1,0 +1,1 @@
+- Fixed GitOps not generating or applying a second or additional package of a software title by hash in a policy's software automation.

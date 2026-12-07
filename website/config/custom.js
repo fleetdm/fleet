@@ -142,7 +142,7 @@ module.exports.custom = {
     'cmd/fleetctl/fleetctl/templates/new/.claude/skills/fleet-gitops': 'allenhouchins',
 
     // 🫧 Articles and release notes
-    'articles': 'mike-j-thomas',
+    'articles': 'allenhouchins',
     'articles/fleet-usage-statistics.md': 'noahtalerman', //« Usage stats guide (more specific than the 'articles' catch-all above)
     'CHANGELOG.md': 'lukeheath',
 

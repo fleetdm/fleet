@@ -86,6 +86,8 @@ type SaveUserFunc func(ctx context.Context, user *fleet.User) error
 
 type SaveUsersFunc func(ctx context.Context, users []*fleet.User) error
 
+type SetUserAdminForcedPasswordResetFunc func(ctx context.Context, userID uint, required bool) error
+
 type DeleteUserFunc func(ctx context.Context, id uint) error
 
 type DeleteUserIfNotLastAdminFunc func(ctx context.Context, id uint) error
@@ -95,6 +97,8 @@ type SaveUserIfNotLastAdminFunc func(ctx context.Context, user *fleet.User) erro
 type PendingEmailChangeFunc func(ctx context.Context, userID uint, newEmail string, token string) error
 
 type ConfirmPendingEmailChangeFunc func(ctx context.Context, userID uint, token string) (string, error)
+
+type DeletePendingEmailChangesFunc func(ctx context.Context, userID uint) error
 
 type UserSettingsFunc func(ctx context.Context, userID uint) (*fleet.UserSettings, error)
 
@@ -423,6 +427,8 @@ type FindPasswordResetByTokenFunc func(ctx context.Context, token string) (*flee
 type ResetPasswordFunc func(ctx context.Context, token string, user *fleet.User) error
 
 type CleanupExpiredPasswordResetRequestsFunc func(ctx context.Context) error
+
+type CleanupExpiredEmailChangesFunc func(ctx context.Context) error
 
 type SessionByKeyFunc func(ctx context.Context, key string) (*fleet.Session, error)
 
@@ -1538,7 +1544,7 @@ type MDMWindowsGetEnrolledDeviceWithDeviceIDFunc func(ctx context.Context, mdmDe
 
 type MDMWindowsGetEnrolledDeviceWithHardwareIDFunc func(ctx context.Context, mdmHardwareID string) (*fleet.MDMWindowsEnrolledDevice, error)
 
-type MDMWindowsEnqueuePollScheduleCommandFunc func(ctx context.Context, mdmDeviceID string, enrollmentID uint, cmd *fleet.MDMWindowsCommand, relaxed bool) error
+type MDMWindowsEnqueuePollScheduleCommandFunc func(ctx context.Context, enrollmentID uint, cmd *fleet.MDMWindowsCommand, relaxed bool) error
 
 type SetMDMWindowsEnrollmentLoginStatusFunc func(ctx context.Context, enrollmentID uint, status *fleet.WindowsMDMLoginStatus) error
 
@@ -1582,7 +1588,7 @@ type MDMWindowsInsertCommandForHostsFunc func(ctx context.Context, hostUUIDs []s
 
 type MDMWindowsInsertCommandForHostUUIDsFunc func(ctx context.Context, hostUUIDs []string, cmd *fleet.MDMWindowsCommand) error
 
-type MDMWindowsInsertCommandsForHostFunc func(ctx context.Context, hostUUIDOrDeviceID string, cmds []*fleet.MDMWindowsCommand) error
+type MDMWindowsInsertCommandsForEnrollmentFunc func(ctx context.Context, enrollmentID uint, cmds []*fleet.MDMWindowsCommand) error
 
 type MDMWindowsBulkInsertCommandsFunc func(ctx context.Context, cmds []*fleet.MDMWindowsCommand) error
 
@@ -2178,7 +2184,7 @@ type WindowsMDMEnrollSecretUsedByOrbitFunc func(ctx context.Context, enrollmentI
 
 type MintWindowsMDMOneTimeEnrollSecretFunc func(ctx context.Context, enrollmentID uint) error
 
-type QueueWindowsMDMEnrollSecretPushFunc func(ctx context.Context, enrollmentID uint, mdmDeviceID string, pushCmd *fleet.MDMWindowsCommand, installCmd *fleet.MDMWindowsCommand) (bool, error)
+type QueueWindowsMDMEnrollSecretPushFunc func(ctx context.Context, enrollmentID uint, pushCmd *fleet.MDMWindowsCommand, installCmd *fleet.MDMWindowsCommand) (bool, error)
 
 type DeleteUnusedWindowsMDMOneTimeEnrollSecretsFunc func(ctx context.Context, enrollmentID uint) error
 
@@ -2564,9 +2570,9 @@ type GetOrCreateFleetChallengeForCertificateTemplateFunc func(ctx context.Contex
 
 type GetCurrentTimeFunc func(ctx context.Context) (time.Time, error)
 
-type GetWindowsMDMCommandsForResendingFunc func(ctx context.Context, deviceID string, failedCommandIds []string) ([]*fleet.MDMWindowsCommand, error)
+type GetWindowsMDMCommandsForResendingFunc func(ctx context.Context, enrollmentID uint, failedCommandIds []string) ([]*fleet.MDMWindowsCommand, error)
 
-type ResendWindowsMDMCommandFunc func(ctx context.Context, mdmDeviceId string, newCmd *fleet.MDMWindowsCommand, oldCmd *fleet.MDMWindowsCommand) error
+type ResendWindowsMDMCommandFunc func(ctx context.Context, enrolledDevice *fleet.MDMWindowsEnrolledDevice, newCmd *fleet.MDMWindowsCommand, oldCmd *fleet.MDMWindowsCommand) error
 
 type GetHostVPPInstallByCommandUUIDFunc func(ctx context.Context, commandUUID string) (*fleet.HostVPPSoftwareInstallLite, error)
 
@@ -2770,6 +2776,9 @@ type DataStore struct {
 	SaveUsersFunc        SaveUsersFunc
 	SaveUsersFuncInvoked bool
 
+	SetUserAdminForcedPasswordResetFunc        SetUserAdminForcedPasswordResetFunc
+	SetUserAdminForcedPasswordResetFuncInvoked bool
+
 	DeleteUserFunc        DeleteUserFunc
 	DeleteUserFuncInvoked bool
 
@@ -2784,6 +2793,9 @@ type DataStore struct {
 
 	ConfirmPendingEmailChangeFunc        ConfirmPendingEmailChangeFunc
 	ConfirmPendingEmailChangeFuncInvoked bool
+
+	DeletePendingEmailChangesFunc        DeletePendingEmailChangesFunc
+	DeletePendingEmailChangesFuncInvoked bool
 
 	UserSettingsFunc        UserSettingsFunc
 	UserSettingsFuncInvoked bool
@@ -3276,6 +3288,9 @@ type DataStore struct {
 
 	CleanupExpiredPasswordResetRequestsFunc        CleanupExpiredPasswordResetRequestsFunc
 	CleanupExpiredPasswordResetRequestsFuncInvoked bool
+
+	CleanupExpiredEmailChangesFunc        CleanupExpiredEmailChangesFunc
+	CleanupExpiredEmailChangesFuncInvoked bool
 
 	SessionByKeyFunc        SessionByKeyFunc
 	SessionByKeyFuncInvoked bool
@@ -5014,8 +5029,8 @@ type DataStore struct {
 	MDMWindowsInsertCommandForHostUUIDsFunc        MDMWindowsInsertCommandForHostUUIDsFunc
 	MDMWindowsInsertCommandForHostUUIDsFuncInvoked bool
 
-	MDMWindowsInsertCommandsForHostFunc        MDMWindowsInsertCommandsForHostFunc
-	MDMWindowsInsertCommandsForHostFuncInvoked bool
+	MDMWindowsInsertCommandsForEnrollmentFunc        MDMWindowsInsertCommandsForEnrollmentFunc
+	MDMWindowsInsertCommandsForEnrollmentFuncInvoked bool
 
 	MDMWindowsBulkInsertCommandsFunc        MDMWindowsBulkInsertCommandsFunc
 	MDMWindowsBulkInsertCommandsFuncInvoked bool
@@ -6875,6 +6890,13 @@ func (s *DataStore) SaveUsers(ctx context.Context, users []*fleet.User) error {
 	return s.SaveUsersFunc(ctx, users)
 }
 
+func (s *DataStore) SetUserAdminForcedPasswordReset(ctx context.Context, userID uint, required bool) error {
+	s.mu.Lock()
+	s.SetUserAdminForcedPasswordResetFuncInvoked = true
+	s.mu.Unlock()
+	return s.SetUserAdminForcedPasswordResetFunc(ctx, userID, required)
+}
+
 func (s *DataStore) DeleteUser(ctx context.Context, id uint) error {
 	s.mu.Lock()
 	s.DeleteUserFuncInvoked = true
@@ -6908,6 +6930,13 @@ func (s *DataStore) ConfirmPendingEmailChange(ctx context.Context, userID uint, 
 	s.ConfirmPendingEmailChangeFuncInvoked = true
 	s.mu.Unlock()
 	return s.ConfirmPendingEmailChangeFunc(ctx, userID, token)
+}
+
+func (s *DataStore) DeletePendingEmailChanges(ctx context.Context, userID uint) error {
+	s.mu.Lock()
+	s.DeletePendingEmailChangesFuncInvoked = true
+	s.mu.Unlock()
+	return s.DeletePendingEmailChangesFunc(ctx, userID)
 }
 
 func (s *DataStore) UserSettings(ctx context.Context, userID uint) (*fleet.UserSettings, error) {
@@ -8056,6 +8085,13 @@ func (s *DataStore) CleanupExpiredPasswordResetRequests(ctx context.Context) err
 	s.CleanupExpiredPasswordResetRequestsFuncInvoked = true
 	s.mu.Unlock()
 	return s.CleanupExpiredPasswordResetRequestsFunc(ctx)
+}
+
+func (s *DataStore) CleanupExpiredEmailChanges(ctx context.Context) error {
+	s.mu.Lock()
+	s.CleanupExpiredEmailChangesFuncInvoked = true
+	s.mu.Unlock()
+	return s.CleanupExpiredEmailChangesFunc(ctx)
 }
 
 func (s *DataStore) SessionByKey(ctx context.Context, key string) (*fleet.Session, error) {
@@ -11957,11 +11993,11 @@ func (s *DataStore) MDMWindowsGetEnrolledDeviceWithHardwareID(ctx context.Contex
 	return s.MDMWindowsGetEnrolledDeviceWithHardwareIDFunc(ctx, mdmHardwareID)
 }
 
-func (s *DataStore) MDMWindowsEnqueuePollScheduleCommand(ctx context.Context, mdmDeviceID string, enrollmentID uint, cmd *fleet.MDMWindowsCommand, relaxed bool) error {
+func (s *DataStore) MDMWindowsEnqueuePollScheduleCommand(ctx context.Context, enrollmentID uint, cmd *fleet.MDMWindowsCommand, relaxed bool) error {
 	s.mu.Lock()
 	s.MDMWindowsEnqueuePollScheduleCommandFuncInvoked = true
 	s.mu.Unlock()
-	return s.MDMWindowsEnqueuePollScheduleCommandFunc(ctx, mdmDeviceID, enrollmentID, cmd, relaxed)
+	return s.MDMWindowsEnqueuePollScheduleCommandFunc(ctx, enrollmentID, cmd, relaxed)
 }
 
 func (s *DataStore) SetMDMWindowsEnrollmentLoginStatus(ctx context.Context, enrollmentID uint, status *fleet.WindowsMDMLoginStatus) error {
@@ -12111,11 +12147,11 @@ func (s *DataStore) MDMWindowsInsertCommandForHostUUIDs(ctx context.Context, hos
 	return s.MDMWindowsInsertCommandForHostUUIDsFunc(ctx, hostUUIDs, cmd)
 }
 
-func (s *DataStore) MDMWindowsInsertCommandsForHost(ctx context.Context, hostUUIDOrDeviceID string, cmds []*fleet.MDMWindowsCommand) error {
+func (s *DataStore) MDMWindowsInsertCommandsForEnrollment(ctx context.Context, enrollmentID uint, cmds []*fleet.MDMWindowsCommand) error {
 	s.mu.Lock()
-	s.MDMWindowsInsertCommandsForHostFuncInvoked = true
+	s.MDMWindowsInsertCommandsForEnrollmentFuncInvoked = true
 	s.mu.Unlock()
-	return s.MDMWindowsInsertCommandsForHostFunc(ctx, hostUUIDOrDeviceID, cmds)
+	return s.MDMWindowsInsertCommandsForEnrollmentFunc(ctx, enrollmentID, cmds)
 }
 
 func (s *DataStore) MDMWindowsBulkInsertCommands(ctx context.Context, cmds []*fleet.MDMWindowsCommand) error {
@@ -14197,11 +14233,11 @@ func (s *DataStore) MintWindowsMDMOneTimeEnrollSecret(ctx context.Context, enrol
 	return s.MintWindowsMDMOneTimeEnrollSecretFunc(ctx, enrollmentID)
 }
 
-func (s *DataStore) QueueWindowsMDMEnrollSecretPush(ctx context.Context, enrollmentID uint, mdmDeviceID string, pushCmd *fleet.MDMWindowsCommand, installCmd *fleet.MDMWindowsCommand) (bool, error) {
+func (s *DataStore) QueueWindowsMDMEnrollSecretPush(ctx context.Context, enrollmentID uint, pushCmd *fleet.MDMWindowsCommand, installCmd *fleet.MDMWindowsCommand) (bool, error) {
 	s.mu.Lock()
 	s.QueueWindowsMDMEnrollSecretPushFuncInvoked = true
 	s.mu.Unlock()
-	return s.QueueWindowsMDMEnrollSecretPushFunc(ctx, enrollmentID, mdmDeviceID, pushCmd, installCmd)
+	return s.QueueWindowsMDMEnrollSecretPushFunc(ctx, enrollmentID, pushCmd, installCmd)
 }
 
 func (s *DataStore) DeleteUnusedWindowsMDMOneTimeEnrollSecrets(ctx context.Context, enrollmentID uint) error {
@@ -15548,18 +15584,18 @@ func (s *DataStore) GetCurrentTime(ctx context.Context) (time.Time, error) {
 	return s.GetCurrentTimeFunc(ctx)
 }
 
-func (s *DataStore) GetWindowsMDMCommandsForResending(ctx context.Context, deviceID string, failedCommandIds []string) ([]*fleet.MDMWindowsCommand, error) {
+func (s *DataStore) GetWindowsMDMCommandsForResending(ctx context.Context, enrollmentID uint, failedCommandIds []string) ([]*fleet.MDMWindowsCommand, error) {
 	s.mu.Lock()
 	s.GetWindowsMDMCommandsForResendingFuncInvoked = true
 	s.mu.Unlock()
-	return s.GetWindowsMDMCommandsForResendingFunc(ctx, deviceID, failedCommandIds)
+	return s.GetWindowsMDMCommandsForResendingFunc(ctx, enrollmentID, failedCommandIds)
 }
 
-func (s *DataStore) ResendWindowsMDMCommand(ctx context.Context, mdmDeviceId string, newCmd *fleet.MDMWindowsCommand, oldCmd *fleet.MDMWindowsCommand) error {
+func (s *DataStore) ResendWindowsMDMCommand(ctx context.Context, enrolledDevice *fleet.MDMWindowsEnrolledDevice, newCmd *fleet.MDMWindowsCommand, oldCmd *fleet.MDMWindowsCommand) error {
 	s.mu.Lock()
 	s.ResendWindowsMDMCommandFuncInvoked = true
 	s.mu.Unlock()
-	return s.ResendWindowsMDMCommandFunc(ctx, mdmDeviceId, newCmd, oldCmd)
+	return s.ResendWindowsMDMCommandFunc(ctx, enrolledDevice, newCmd, oldCmd)
 }
 
 func (s *DataStore) GetHostVPPInstallByCommandUUID(ctx context.Context, commandUUID string) (*fleet.HostVPPSoftwareInstallLite, error) {

@@ -85,6 +85,7 @@ type Datastore interface {
 	UserOrDeletedUserByID(ctx context.Context, id uint) (*User, error)
 	SaveUser(ctx context.Context, user *User) error
 	SaveUsers(ctx context.Context, users []*User) error
+	SetUserAdminForcedPasswordReset(ctx context.Context, userID uint, required bool) error
 	// DeleteUser permanently deletes the user identified by the provided ID.
 	DeleteUser(ctx context.Context, id uint) error
 	// DeleteUserIfNotLastAdmin atomically checks that the user being deleted
@@ -96,10 +97,13 @@ type Datastore interface {
 	SaveUserIfNotLastAdmin(ctx context.Context, user *User) error
 	// PendingEmailChange creates a record with a pending email change for a user identified by uid. The change record
 	// is keyed by a unique token. The token is emailed to the user with a link that they can use to confirm the change.
+	// It replaces any change the user had pending.
 	PendingEmailChange(ctx context.Context, userID uint, newEmail, token string) error
 	// ConfirmPendingEmailChange will confirm new email address identified by token is valid. The new email will be
-	// written to user record. userID is the ID of the user whose e-mail is being changed.
+	// written to user record. userID is the ID of the user whose e-mail is being changed. Expired changes can't be
+	// confirmed.
 	ConfirmPendingEmailChange(ctx context.Context, userID uint, token string) (string, error)
+	DeletePendingEmailChanges(ctx context.Context, userID uint) error
 
 	UserSettings(ctx context.Context, userID uint) (*UserSettings, error)
 
@@ -644,6 +648,7 @@ type Datastore interface {
 	ResetPassword(ctx context.Context, token string, user *User) error
 	// CleanupExpiredPasswordResetRequests deletes any password reset requests that have expired.
 	CleanupExpiredPasswordResetRequests(ctx context.Context) error
+	CleanupExpiredEmailChanges(ctx context.Context) error
 
 	///////////////////////////////////////////////////////////////////////////////
 	// SessionStore is the abstract interface that all session backends must conform to.
@@ -1159,6 +1164,8 @@ type Datastore interface {
 
 	ListGlobalPolicies(ctx context.Context, opts ListOptions, platform string) ([]*Policy, error)
 	PoliciesByID(ctx context.Context, ids []uint) (map[uint]*Policy, error)
+	// DeleteGlobalPolicies deletes the policies from every read at once; CleanupPendingPolicyMembership removes their
+	// rows later.
 	DeleteGlobalPolicies(ctx context.Context, ids []uint) ([]uint, error)
 	CountPolicies(ctx context.Context, teamID *uint, matchQuery string, automationType PolicyAutomationType, platform string) (int, error)
 	CountMergedTeamPolicies(ctx context.Context, teamID uint, matchQuery string, automationType PolicyAutomationType, platform string) (int, error)
@@ -1286,12 +1293,15 @@ type Datastore interface {
 	// CountPoliciesInScope counts the policies ListPoliciesInScope returns.
 	CountPoliciesInScope(ctx context.Context, teamID *uint, mergeInherited bool, matchQuery string, filter PolicyListFilter) (int, error)
 
+	// DeleteTeamPolicies deletes the fleet's policies from every read at once; CleanupPendingPolicyMembership removes
+	// their rows later.
 	DeleteTeamPolicies(ctx context.Context, teamID uint, ids []uint) ([]uint, error)
 	TeamPolicy(ctx context.Context, teamID uint, policyID uint) (*Policy, error)
 
 	// CleanupPolicyMembership removes the results of hosts that policies updated in the last 24 hours no longer target.
 	CleanupPolicyMembership(ctx context.Context, now time.Time) error
-	// CleanupPendingPolicyMembership runs the policy result cleanups that policy changes requested.
+	// CleanupPendingPolicyMembership removes deleted policies and runs the policy result cleanups that policy changes
+	// requested.
 	CleanupPendingPolicyMembership(ctx context.Context) error
 	// IsPolicyFailing checks if a policy is currently failing for a given host.
 	IsPolicyFailing(ctx context.Context, policyID, hostID uint) (bool, error)
@@ -2732,7 +2742,7 @@ type Datastore interface {
 
 	// MDMWindowsEnqueuePollScheduleCommand enqueues the DMClient poll-schedule Replace command and records the intended relaxed state for the
 	// enrollment.
-	MDMWindowsEnqueuePollScheduleCommand(ctx context.Context, mdmDeviceID string, enrollmentID uint, cmd *MDMWindowsCommand, relaxed bool) error
+	MDMWindowsEnqueuePollScheduleCommand(ctx context.Context, enrollmentID uint, cmd *MDMWindowsCommand, relaxed bool) error
 
 	// SetMDMWindowsEnrollmentLoginStatus records the com.microsoft/MDM/LoginStatus value the device reported for this enrollment.
 	SetMDMWindowsEnrollmentLoginStatus(ctx context.Context, enrollmentID uint, status *WindowsMDMLoginStatus) error
@@ -2815,10 +2825,9 @@ type Datastore interface {
 	// MDMWindowsInsertCommandForHostUUIDs is a fire-and-forget enqueue of a single command to multiple hosts identified by UUID.
 	MDMWindowsInsertCommandForHostUUIDs(ctx context.Context, hostUUIDs []string, cmd *MDMWindowsCommand) error
 
-	// MDMWindowsInsertCommandsForHost atomically inserts a batch of Windows MDM commands targeting a single host
-	// (identified by host UUID or MDM device ID). All commands succeed or none do, in one transaction. Used by
-	// the ESP finalize path so a partial-insert + fresh-UUID retry can't leave orphan rows in the queue.
-	MDMWindowsInsertCommandsForHost(ctx context.Context, hostUUIDOrDeviceID string, cmds []*MDMWindowsCommand) error
+	// MDMWindowsInsertCommandsForEnrollment atomically inserts a batch of Windows MDM commands for one enrollment. All commands succeed
+	// or none do, in one transaction, so a partial-insert + fresh-UUID retry can't leave orphan rows in the queue.
+	MDMWindowsInsertCommandsForEnrollment(ctx context.Context, enrollmentID uint, cmds []*MDMWindowsCommand) error
 
 	MDMWindowsBulkInsertCommands(ctx context.Context, cmds []*MDMWindowsCommand) error
 
@@ -4111,7 +4120,7 @@ type Datastore interface {
 	// QueueWindowsMDMEnrollSecretPush makes sure the Windows MDM enrollment has a live one-time enroll secret, reusing an unconsumed
 	// one, and queues pushCmd, which delivers it, plus installCmd when not nil, in one transaction. It does nothing and returns false
 	// when WindowsMDMEnrollSecretPushed reports the live secret as pushed.
-	QueueWindowsMDMEnrollSecretPush(ctx context.Context, enrollmentID uint, mdmDeviceID string, pushCmd, installCmd *MDMWindowsCommand) (bool, error)
+	QueueWindowsMDMEnrollSecretPush(ctx context.Context, enrollmentID uint, pushCmd, installCmd *MDMWindowsCommand) (bool, error)
 
 	// DeleteUnusedWindowsMDMOneTimeEnrollSecrets deletes the unused one-time enroll secrets not bound to a host that were minted for
 	// the Windows MDM enrollment.
@@ -4589,14 +4598,14 @@ type Datastore interface {
 	GetCurrentTime(ctx context.Context) (time.Time, error)
 
 	// GetWindowsMDMCommandsForResending retrieves Windows MDM commands that failed to be delivered
-	// and need to be resent based on their command IDs.
+	// and need to be resent based on their command IDs, from the given enrollment's queue.
 	//
 	// Returns a slice of MDMWindowsCommand pointers containing the commands to be resent.
-	GetWindowsMDMCommandsForResending(ctx context.Context, deviceID string, failedCommandIds []string) ([]*MDMWindowsCommand, error)
+	GetWindowsMDMCommandsForResending(ctx context.Context, enrollmentID uint, failedCommandIds []string) ([]*MDMWindowsCommand, error)
 
-	// ResendWindowsMDMCommand marks the specified Windows MDM command for resend
+	// ResendWindowsMDMCommand marks the specified Windows MDM command for resend on the given enrollment
 	// by inserting a new command entry, command queue, but also updates the host profile reference.
-	ResendWindowsMDMCommand(ctx context.Context, mdmDeviceId string, newCmd *MDMWindowsCommand, oldCmd *MDMWindowsCommand) error
+	ResendWindowsMDMCommand(ctx context.Context, enrolledDevice *MDMWindowsEnrolledDevice, newCmd *MDMWindowsCommand, oldCmd *MDMWindowsCommand) error
 
 	// GetHostVPPInstallByCommandUUID retrieves the Apple VPP app install record
 	// for the given command UUID.

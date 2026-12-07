@@ -42,13 +42,46 @@ policy surface, and read the diff before committing.`,
   fn: async function ({dry}) {
 
     let path = require('path');
+    let fs = require('fs');
+    let os = require('os');
+    let crypto = require('crypto');
+    let childProcess = require('child_process');
     let LEARN_BASE_URL = 'https://learn.microsoft.com/en-us/windows/client-management/mdm';
+
+    // Windows' own ADMX templates, the only place the <data> elements of its ADMX-backed policies are defined.
+    // Microsoft publishes a new package with each feature update, on a page titled "Administrative Templates
+    // (.admx) for Windows 11 <version>"; to move to one, update both values.
+    let WINDOWS_ADMX_PACKAGE = {
+      url: 'https://download.microsoft.com/download/9159cafd-e6a0-4053-bb43-289376d5f1a7/Administrative%20Templates%20(.admx)%20for%20Windows%2011%20Sep%202026%20Update.msi',
+      sha256: 'fc12f24bb87f0d27d4c5a50a3dc1fef59df2bed25ef364ea97afe63a38b6b66c',
+    };
+
+    // Where Microsoft's DDF names the wrong ADMX policy for a node, the policy it should have named.  A DDF
+    // reference has no registry key to catch this with, as the Policy CSP pages' mapping tables do.
+    let ADMX_POLICIES_MICROSOFT_MISNAMES = {
+      // Named RDVDenyWriteAccess_Name, removable drives' write access, rather than the encryption methods it sets.
+      './Device/Vendor/MSFT/BitLocker/EncryptionMethodByDriveType': 'EncryptionMethodWithXts_Name',
+    };
+
+    // Where Microsoft's .adml gives an element another's label, the right one: the generator reads a label as
+    // what its element is for.  App-V's file and registry exclusions have each other's.
+    let ADMX_ELEMENT_LABELS_MICROSOFT_SWAPPED = {
+      './Device/Vendor/MSFT/Policy/Config/AppVirtualization/AllowRoamingFileExclusions': {'Integration_Roaming_File_Exclusions_Prompt': 'Roaming File Exclusions'},
+      './Device/Vendor/MSFT/Policy/Config/AppVirtualization/AllowRoamingRegistryExclusions': {'Integration_Roaming_Registry_Exclusions_Prompt': 'Roaming Registry Exclusions'},
+    };
+
+    // Policies whose checkboxes the generator fills in unchecked rather than as the Group Policy editor starts them.
+    // Each box here removes an app, and the editor starts seven checked, so filling those in would remove apps the
+    // request never named.
+    let ADMX_POLICIES_WITH_CHECKBOXES_TO_LEAVE_UNCHECKED = [
+      './Device/Vendor/MSFT/Policy/Config/ApplicationManagement/RemoveDefaultMicrosoftStorePackages',
+    ];
 
     // Every node the profile generator's own test cases depend on, plus one from each shape of DDF page
     // (TenantLockdown's has no MgmtTree wrapper, WiFi's has dynamic nodes in both scopes), plus three retired
-    // Policy nodes.  These are the assertions that were failing before this file existed, so if the parser
-    // stops finding any of them it has regressed in exactly the way that matters, whatever the total node
-    // count says.
+    // Policy nodes, plus ADMX-backed policies with and without <data> elements.  These are the assertions that
+    // were failing before this file existed, so if the parser stops finding any of them it has regressed in
+    // exactly the way that matters, whatever the total node count says.
     let NODES_THAT_MUST_PARSE = {
       './Device/Vendor/MSFT/Policy/Config/DeviceLock/DevicePasswordEnabled': {format: 'int'},
       './Device/Vendor/MSFT/Policy/Config/DeviceLock/MinDevicePasswordLength': {format: 'int'},
@@ -74,6 +107,11 @@ policy surface, and read the diff before committing.`,
       './Device/Vendor/MSFT/Policy/Config/ApplicationManagement/AllowStore': {format: 'int', deprecated: true},
       './User/Vendor/MSFT/Policy/Config/WindowsAI/TurnOffWindowsCopilot': {format: 'int', deprecated: true},
       './Device/Vendor/MSFT/Policy/Config/DataUsage/SetCost3G': {format: 'chr', deprecated: true},
+      './User/Vendor/MSFT/Policy/Config/ADMX_ControlPanelDisplay/CPL_Personalization_ScreenSaverTimeOut': {format: 'chr', admxDataIds: ['ScreenSaverTimeOutFreqSpin']},
+      './Device/Vendor/MSFT/Policy/Config/ADMX_AuditSettings/IncludeCmdLine': {format: 'chr', admxDataIds: []},
+      './Device/Vendor/MSFT/BitLocker/EncryptionMethodByDriveType': {format: 'chr', admxDataIds: ['EncryptionMethodWithXtsOsDropDown_Name', 'EncryptionMethodWithXtsFdvDropDown_Name', 'EncryptionMethodWithXtsRdvDropDown_Name'], admxDefaults: {'EncryptionMethodWithXtsOsDropDown_Name': '6', 'EncryptionMethodWithXtsRdvDropDown_Name': '3'}},
+      './Device/Vendor/MSFT/Policy/Config/ADMX_W32Time/W32TIME_POLICY_CONFIGURE_NTPCLIENT': {format: 'chr', admxDefaults: {'W32TIME_NtpServer': 'time.windows.com,0x9', 'W32TIME_Type': 'NT5DS', 'W32TIME_SpecialPollInterval': '1024'}},
+      './Device/Vendor/MSFT/Policy/Config/ApplicationManagement/RemoveDefaultMicrosoftStorePackages': {format: 'chr', admxDefaults: {BingNews: 'false'}},
     };
 
     // A scrape that half-works is worse than one that fails, because it writes a file that looks fine and
@@ -84,6 +122,9 @@ policy surface, and read the diff before committing.`,
     let MINIMUM_PLAUSIBLE_NODE_COUNT = 2500;
     let MINIMUM_PLAUSIBLE_OTHER_CSP_COUNT = 60;
     let MINIMUM_PLAUSIBLE_OTHER_CSP_NODE_COUNT = 1800;
+    // ~2,090 nodes are ADMX-backed, and Windows' templates define ~2,050 of them.
+    let MINIMUM_PLAUSIBLE_ADMX_BACKED_NODE_COUNT = 1800;
+    let MINIMUM_PLAUSIBLE_ADMX_ELEMENTS_NODE_COUNT = 1800;
 
     let tableOfContents = await getTableOfContents(LEARN_BASE_URL);
     let areaSlugs = getPolicyAreaSlugs(tableOfContents);
@@ -202,15 +243,258 @@ policy surface, and read the diff before committing.`,
     }
 
     let allNodes = nodesWithAPath.concat(otherCspNodesWithAPath);
+
+    // Microsoft's reference names the .admx file and policy behind each ADMX-backed node, but not the <data>
+    // elements the policy takes, which only the .admx defines.  Given nothing, the generator wrote ids from
+    // memory, and a wrong one is accepted everywhere until the device sees it.  So they are read from Windows'
+    // own templates, shaped the way regenerate-windows-admx-templates records a third-party app's.
+    let nodesNamingAnAdmxPolicy = _.filter(allNodes, 'admxPolicy');
+    let unmatchedAdmxPolicies = [];
+    let workDir = fs.mkdtempSync(path.join(os.tmpdir(), 'windows-admx-'));
+    try {
+      sails.log(`Downloading ${WINDOWS_ADMX_PACKAGE.url}...`);
+      let response = await fetch(WINDOWS_ADMX_PACKAGE.url);// eslint-disable-line no-undef
+      if(!response.ok) {
+        throw new Error(`Downloading Windows' ADMX templates from ${WINDOWS_ADMX_PACKAGE.url} failed with status ${response.status}.`);
+      }
+      let packageBytes = Buffer.from(await response.arrayBuffer());
+      let packageSha256 = crypto.createHash('sha256').update(packageBytes).digest('hex');
+      if(packageSha256 !== WINDOWS_ADMX_PACKAGE.sha256) {
+        throw new Error(
+          `Windows' ADMX template package at ${WINDOWS_ADMX_PACKAGE.url} has sha256 ${packageSha256}, not the pinned ` +
+          `${WINDOWS_ADMX_PACKAGE.sha256}.  Microsoft replaced the file behind that URL: check its download page, then ` +
+          `update WINDOWS_ADMX_PACKAGE.`
+        );
+      }
+      let packagePath = path.join(workDir, 'package.msi');
+      fs.writeFileSync(packagePath, packageBytes);
+      try {
+        childProcess.execFileSync('msiextract', ['-C', workDir, packagePath], {stdio: 'ignore'});
+      } catch (err) {
+        throw new Error(
+          `Could not extract Windows' ADMX templates with msiextract, which comes with msitools: \`brew install msitools\` ` +
+          `on macOS, \`apt-get install msitools\` on Debian or Ubuntu.  Full error: ${err.message}`
+        );
+      }
+      // The package installs to Program Files/Microsoft Group Policy/<release>/PolicyDefinitions.
+      let policyDefinitionsEntry = _.find(fs.readdirSync(workDir, {recursive: true}), (entry)=>{ return path.basename(entry) === 'PolicyDefinitions'; });
+      if(!policyDefinitionsEntry) {
+        throw new Error(`Windows' ADMX template package has no PolicyDefinitions folder, so Microsoft has changed how it is laid out.`);
+      }
+      let policyDefinitionsDir = path.join(workDir, policyDefinitionsEntry);
+      let policyDefinitionsEntries = fs.readdirSync(policyDefinitionsDir);
+      let enUsDir = path.join(policyDefinitionsDir, _.find(policyDefinitionsEntries, (entry)=>{ return entry.toLowerCase() === 'en-us'; }) || 'en-US');
+      let enUsEntries = fs.existsSync(enUsDir) ? fs.readdirSync(enUsDir) : [];
+
+      // Most of the files are UTF-8, but a few ship as UTF-16LE with a BOM.
+      let readTemplateFile = (filePath)=>{
+        let bytes = fs.readFileSync(filePath);
+        let text = (bytes[0] === 0xFF && bytes[1] === 0xFE) ? bytes.slice(2).toString('utf16le') : bytes.toString('utf8');
+        return text.replace(/^\uFEFF/, '').replace(/\r\n/g, '\n');
+      };
+      let attributesOf = (attributeText)=>{
+        let attributes = {};
+        let attributeRegExp = /([\w:]+)\s*=\s*"([^"]*)"/g;
+        let attributeMatch;
+        while ((attributeMatch = attributeRegExp.exec(attributeText || '')) !== null) {
+          attributes[attributeMatch[1]] = decodeEntities(attributeMatch[2]);
+        }
+        return attributes;
+      };
+
+      // Without backslashes or spaces: the pages' markdown drops the backslash before a {GUID} segment.
+      let comparableRegistryKey = (key)=>{ return String(key).replace(/^\s*(?:HKLM|HKCU|HKEY_LOCAL_MACHINE|HKEY_CURRENT_USER)\\/i, '').replace(/[\\\s]/g, '').toLowerCase(); };
+
+      let elementsByPolicyNameByAdmxFile = {};
+      for (let lowercaseAdmxFile of _.uniq(_.map(nodesNamingAnAdmxPolicy, (node)=>{ return node.admxPolicy.file.toLowerCase(); }))) {
+        let admxFile = _.find(policyDefinitionsEntries, (entry)=>{ return entry.toLowerCase() === lowercaseAdmxFile; });
+        if(!admxFile) {
+          continue;
+        }
+        let admxText = readTemplateFile(path.join(policyDefinitionsDir, admxFile));
+        let admlFile = _.find(enUsEntries, (entry)=>{ return entry.toLowerCase() === lowercaseAdmxFile.replace(/\.admx$/, '.adml'); });
+        let admlText = admlFile ? readTemplateFile(path.join(enUsDir, admlFile)) : '';
+
+        let strings = {};
+        let stringRegExp = /<string\s+id="([^"]+)"\s*>([\s\S]*?)<\/string>/g;
+        let match;
+        while ((match = stringRegExp.exec(admlText)) !== null) {
+          strings[match[1]] = decodeEntities(match[2]).trim();
+        }
+        // An element's label is the text beside its box in the Group Policy editor -- often the only thing that
+        // gives its unit, as in "Seconds:".
+        let labelsByPresentationId = {};
+        // The control also holds the value the Group Policy editor starts its element at.
+        let controlsByPresentationId = {};
+        let presentationRegExp = /<presentation\s+id="([^"]+)"\s*>([\s\S]*?)<\/presentation>/g;
+        while ((match = presentationRegExp.exec(admlText)) !== null) {
+          let labels = {};
+          let controls = {};
+          let controlRegExp = /<(\w+)\b((?:[^>"]|"[^"]*")*?)(?:\/>|>([\s\S]*?)<\/\1>)/g;
+          let control;
+          while ((control = controlRegExp.exec(match[2])) !== null) {
+            let controlAttributes = attributesOf(control[2]);
+            let refId = controlAttributes.refId;
+            if(!refId) {
+              continue;
+            }
+            let inner = control[3] || '';
+            let label = (inner.match(/<label\b[^>]*>([\s\S]*?)<\/label>/) || [])[1] || inner.replace(/<[^>]+>[\s\S]*?<\/[^>]+>/g, ' ').replace(/<[^>]+>/g, ' ');
+            labels[refId] = decodeEntities(label).replace(/\s+/g, ' ').trim();
+            controls[refId] = {type: control[1], attributes: controlAttributes, inner};
+          }
+          labelsByPresentationId[match[1]] = labels;
+          controlsByPresentationId[match[1]] = controls;
+        }
+
+        let elementsByPolicyName = {};
+        let policyRegExp = /<policy\b((?:[^>"]|"[^"]*")*?)(?:\/>|>([\s\S]*?)<\/policy>)/g;
+        while ((match = policyRegExp.exec(admxText)) !== null) {
+          let policyAttributes = attributesOf(match[1]);
+          let presentationId = (String(policyAttributes.presentation || '').match(/^\$\(presentation\.([^)]+)\)$/) || [])[1];
+          let labels = labelsByPresentationId[presentationId] || {};
+          let controls = controlsByPresentationId[presentationId] || {};
+          let registryKeys = _.compact([policyAttributes.key]);
+          let elements = [];
+          let elementsBody = (String(match[2] || '').match(/<elements>([\s\S]*?)<\/elements>/) || [])[1] || '';
+          let elementRegExp = /<(text|decimal|longDecimal|boolean|enum|list|multiText)\b((?:[^>"]|"[^"]*")*?)(?:\/>|>([\s\S]*?)<\/\1>)/g;
+          let elementMatch;
+          while ((elementMatch = elementRegExp.exec(elementsBody)) !== null) {
+            let elementAttributes = attributesOf(elementMatch[2]);
+            if(elementAttributes.key) {
+              registryKeys.push(elementAttributes.key);
+            }
+            let element = {
+              type: elementMatch[1],
+              id: elementAttributes.id,
+              label: labels[elementAttributes.id] || undefined,
+              required: elementAttributes.required === 'true' || undefined,
+            };
+            // Written out even when the .admx leaves them to the ADMX schema's defaults of 0 and 9999, since
+            // Windows enforces those all the same.
+            if(element.type === 'decimal' || element.type === 'longDecimal') {
+              element.min = elementAttributes.minValue !== undefined ? Number(elementAttributes.minValue) : 0;
+              element.max = elementAttributes.maxValue !== undefined ? Number(elementAttributes.maxValue) : 9999;
+            }
+            if(element.type === 'text' && elementAttributes.maxLength !== undefined) {
+              element.maxLength = Number(elementAttributes.maxLength);
+            }
+            if(element.type === 'list') {
+              element.explicitValue = elementAttributes.explicitValue === 'true' || undefined;
+              // The MDM writes whatever names it is sent, so the generator has to send the ones Group Policy
+              // would: without a valuePrefix, that is each entry's own value rather than 1, 2, 3.
+              element.namedByValue = (!element.explicitValue && elementAttributes.valuePrefix === undefined) || undefined;
+              if(elementAttributes.valuePrefix) {
+                throw new Error(`${policyAttributes.name} in ${lowercaseAdmxFile} has a list, ${elementAttributes.id}, whose entries are named ${elementAttributes.valuePrefix}1, ${elementAttributes.valuePrefix}2, and so on, which the generator's prompt has no way to show.  Teach the scraper and the prompt that naming before regenerating.`);
+              }
+            }
+            if(element.type === 'enum') {
+              element.items = [];
+              let itemRegExp = /<item\b((?:[^>"]|"[^"]*")*?)>([\s\S]*?)<\/item>/g;
+              let itemMatch;
+              // A choice's <valueList> holds more registry writes, as <item>s of their own that are not choices.
+              let itemsBody = (elementMatch[3] || '').replace(/<valueList\b[\s\S]*?<\/valueList>/g, ' ');
+              while ((itemMatch = itemRegExp.exec(itemsBody)) !== null) {
+                let valueBody = (itemMatch[2].match(/<value>([\s\S]*?)<\/value>/) || [])[1] || '';
+                let value = (valueBody.match(/<(?:decimal|longDecimal)\s+value="([^"]*)"/) || [])[1];
+                if(value === undefined) {
+                  value = decodeEntities((valueBody.match(/<string>([\s\S]*?)<\/string>/) || [])[1] || '');
+                }
+                let displayName = attributesOf(itemMatch[1]).displayName;
+                let labelReference = (String(displayName || '').match(/^\$\(string\.([^)]+)\)$/) || [])[1];
+                element.items.push({value, label: labelReference ? strings[labelReference] : displayName});
+              }
+            }
+            // An enabled policy without a <data> element for each of its elements fails on the device, so the
+            // generator fills in any the request leaves out with the value the Group Policy editor starts it at.
+            // Defaults when the .adml says nothing come from the ADMX schema: an unchecked box, a number of 1, and
+            // empty text or list unless the element is required.  A required text and a drop-down without a
+            // defaultItem have none, so the request has to give them.
+            let elementControl = controls[elementAttributes.id] || {attributes: {}, inner: ''};
+            if(element.type === 'boolean') {
+              element.defaultValue = elementControl.attributes.defaultChecked === 'true' ? 'true' : 'false';
+            } else if(element.type === 'decimal' || element.type === 'longDecimal') {
+              let defaultNumber = elementControl.attributes.defaultValue !== undefined ? Number(elementControl.attributes.defaultValue) : 1;
+              element.defaultValue = defaultNumber >= element.min && defaultNumber <= element.max ? String(defaultNumber) : undefined;
+            } else if(element.type === 'enum') {
+              let defaultItem = elementControl.attributes.defaultItem !== undefined ? element.items[Number(elementControl.attributes.defaultItem)] : undefined;
+              element.defaultValue = defaultItem ? defaultItem.value : undefined;
+            } else if(element.type === 'text') {
+              // A textBox gives its default as <defaultValue>, a comboBox as <default>.
+              let defaultText = (elementControl.inner.match(/<(defaultValue|default)>([\s\S]*?)<\/\1>/) || [])[2];
+              element.defaultValue = defaultText !== undefined ? decodeEntities(defaultText) : (element.required ? undefined : '');
+            } else {
+              element.defaultValue = element.required ? undefined : '';
+            }
+            elements.push(_.omit(element, _.isUndefined));
+          }
+          elementsByPolicyName[policyAttributes.name] = {elements, registryKeys};
+        }
+        elementsByPolicyNameByAdmxFile[lowercaseAdmxFile] = elementsByPolicyName;
+      }
+
+      for (let node of nodesNamingAnAdmxPolicy) {
+        let elementsByPolicyName = elementsByPolicyNameByAdmxFile[node.admxPolicy.file.toLowerCase()];
+        if(!elementsByPolicyName) {
+          unmatchedAdmxPolicies.push(`${node.locUri} -- ${node.admxPolicy.file} is not in the package`);
+          continue;
+        }
+        let wantedPolicyName = ADMX_POLICIES_MICROSOFT_MISNAMES[node.locUri] || node.admxPolicy.name;
+        let policyName = _.find(Object.keys(elementsByPolicyName), (name)=>{ return name.toLowerCase() === wantedPolicyName.toLowerCase(); });
+        if(policyName === undefined) {
+          unmatchedAdmxPolicies.push(`${node.locUri} -- ${node.admxPolicy.file} has no policy named ${wantedPolicyName}`);
+          continue;
+        }
+        // Microsoft's mapping tables are copied between policies by hand, and a wrong one would hand the
+        // generator another policy's ids with full confidence.  The registry key it names is the check.
+        if(node.admxPolicy.registryKey && !_.contains(_.map(elementsByPolicyName[policyName].registryKeys, comparableRegistryKey), comparableRegistryKey(node.admxPolicy.registryKey))) {
+          unmatchedAdmxPolicies.push(`${node.locUri} -- its page says ${node.admxPolicy.registryKey}, but ${policyName} in ${node.admxPolicy.file} writes ${elementsByPolicyName[policyName].registryKeys.join(', ')}`);
+          continue;
+        }
+        let correctedLabels = ADMX_ELEMENT_LABELS_MICROSOFT_SWAPPED[node.locUri] || {};
+        let leavesCheckboxesUnchecked = _.contains(ADMX_POLICIES_WITH_CHECKBOXES_TO_LEAVE_UNCHECKED, node.locUri);
+        node.admxElements = _.map(elementsByPolicyName[policyName].elements, (element)=>{
+          return _.extend({}, element, correctedLabels[element.id] ? {label: correctedLabels[element.id]} : {}, leavesCheckboxesUnchecked && element.type === 'boolean' ? {defaultValue: 'false'} : {});
+        });
+      }
+    } finally {
+      fs.rmSync(workDir, {recursive: true, force: true});
+    }
+    for (let node of nodesNamingAnAdmxPolicy) {
+      delete node.admxPolicy;
+    }
+    for (let node of _.filter(allNodes, (node)=>{ return node.admxBacked && !_.contains(nodesNamingAnAdmxPolicy, node); })) {
+      unmatchedAdmxPolicies.push(`${node.locUri} -- its page names no ADMX policy`);
+    }
+    let admxBackedNodeCount = _.filter(allNodes, 'admxBacked').length;
+    let admxElementsNodeCount = _.filter(allNodes, 'admxElements').length;
+    sails.log(`Read the <data> elements of ${admxElementsNodeCount} of ${admxBackedNodeCount} ADMX-backed nodes from Windows' ADMX templates.`);
+    for (let unmatched of unmatchedAdmxPolicies) {
+      sails.log(`  No elements for ${unmatched}`);
+    }
+    if(admxBackedNodeCount < MINIMUM_PLAUSIBLE_ADMX_BACKED_NODE_COUNT || admxElementsNodeCount < MINIMUM_PLAUSIBLE_ADMX_ELEMENTS_NODE_COUNT) {
+      throw new Error(
+        `Refusing to overwrite the committed node file: this run found ${admxBackedNodeCount} ADMX-backed nodes and read ` +
+        `<data> elements for ${admxElementsNodeCount}, below the ${MINIMUM_PLAUSIBLE_ADMX_BACKED_NODE_COUNT}/${MINIMUM_PLAUSIBLE_ADMX_ELEMENTS_NODE_COUNT} floor.  ` +
+        `Either the pages' ADMX mapping tables or the template package changed shape, so the parser needs updating.`
+      );
+    }
+
     let missing = [];
     for (let expectedLocUri of Object.keys(NODES_THAT_MUST_PARSE)) {
       let found = _.find(allNodes, {locUri: expectedLocUri});
+      let expectedAdmxDataIds = NODES_THAT_MUST_PARSE[expectedLocUri].admxDataIds;
+      let expectedAdmxDefaults = NODES_THAT_MUST_PARSE[expectedLocUri].admxDefaults;
       if(!found) {
         missing.push(`${expectedLocUri} -- not found at all`);
       } else if(found.format !== NODES_THAT_MUST_PARSE[expectedLocUri].format) {
         missing.push(`${expectedLocUri} -- parsed format "${found.format}", expected "${NODES_THAT_MUST_PARSE[expectedLocUri].format}"`);
       } else if(NODES_THAT_MUST_PARSE[expectedLocUri].deprecated && !found.deprecated) {
         missing.push(`${expectedLocUri} -- not parsed as deprecated`);
+      } else if(expectedAdmxDataIds && (!found.admxElements || !_.isEqual(_.pluck(found.admxElements, 'id'), expectedAdmxDataIds))) {
+        missing.push(`${expectedLocUri} -- ADMX <data> ids ${JSON.stringify(_.pluck(found.admxElements, 'id'))}, expected ${JSON.stringify(expectedAdmxDataIds)}`);
+      } else if(expectedAdmxDefaults && !_.isEqual(_.pick(_.object(_.pluck(found.admxElements || [], 'id'), _.pluck(found.admxElements || [], 'defaultValue')), _.keys(expectedAdmxDefaults)), expectedAdmxDefaults)) {
+        missing.push(`${expectedLocUri} -- ADMX defaults ${JSON.stringify(_.object(_.pluck(found.admxElements || [], 'id'), _.pluck(found.admxElements || [], 'defaultValue')))}, expected ${JSON.stringify(expectedAdmxDefaults)}`);
       }
     }
 
@@ -251,6 +535,7 @@ policy surface, and read the diff before committing.`,
       json: {
         generatedAt: (new Date()).toISOString(),
         source: `${LEARN_BASE_URL}/`,
+        admxTemplateSource: WINDOWS_ADMX_PACKAGE.url,
         cspsWithoutNodeReference: _.sortBy(cspsWithoutNodeReference, 'page'),
         nodes: sortedNodes,
       },
@@ -524,6 +809,19 @@ function parseAreaPage(pageHtml) {
     let allowedValuesPropertyAt = _.findIndex(cells, (cell)=>{ return cell.replace(/:$/, '') === 'Allowed Values'; });
     let rangeMatch = allowedValuesPropertyAt === -1 ? null : cells.slice(allowedValuesPropertyAt + 1, allowedValuesPropertyAt + 4).join(' ').match(/Range:\s*(\[[^\]]+\])/);
 
+    // Not the "Group policy mapping" table: a native node has one too, naming an .admx it shares a setting with.
+    let admxMappingAt = _.findIndex(cells, (cell)=>{ return cell.replace(/:$/, '') === 'ADMX mapping'; });
+    let admxPolicy;
+    if(admxMappingAt !== -1) {
+      let mappingCells = cells.slice(admxMappingAt + 1);
+      let policyNameAt = _.findIndex(mappingCells, (cell, cellIdx)=>{ return cell === 'Name' && mappingCells[cellIdx + 1] !== 'Value'; });
+      let admxFileAt = _.indexOf(mappingCells, 'ADMX File Name');
+      let registryKeyAt = _.indexOf(mappingCells, 'Registry Key Name');
+      if(policyNameAt !== -1 && admxFileAt !== -1) {
+        admxPolicy = {name: mappingCells[policyNameAt + 1], file: mappingCells[admxFileAt + 1], registryKey: registryKeyAt !== -1 ? mappingCells[registryKeyAt + 1] : undefined};
+      }
+    }
+
     let dependsOnUri = propertyNamed('Dependency URI');
     nodes.push({
       csp: 'Policy',
@@ -544,6 +842,8 @@ function parseAreaPage(pageHtml) {
       // than a silent no-op, which makes it worth the byte it costs.
       mustBeWrappedInAtomic: _.contains(sectionHtml, 'must be wrapped in an Atomic command'),
       deprecated: isDeprecated || undefined,
+      admxBacked: (admxMappingAt !== -1 || _.any(cells, (cell)=>{ return /^This is an ADMX-backed policy\b/.test(cell); })) || undefined,
+      admxPolicy,
     });
   }
 
@@ -702,6 +1002,10 @@ function parseDdfPage(pageHtml) {
         } else if(allowedValuesMatch && allowedValuesMatch[1] === 'Range') {
           allowedRange = textOf(firstMatch(allowedValuesMatch[2], /<MSFT:Value>([\s\S]*?)<\/MSFT:Value>/));
         }
+        // e.g. <MSFT:AdmxBacked Area="..." Name="EncryptionMethodWithXts_Name" File="VolumeEncryption.admx" />
+        let admxBackedAttributes = allowedValuesMatch && allowedValuesMatch[1] === 'ADMX' ? firstMatch(allowedValuesMatch[2], /<MSFT:AdmxBacked\b([^>]*)>/) : undefined;
+        let admxPolicyName = admxBackedAttributes !== undefined ? textOf(firstMatch(admxBackedAttributes, /\bName="([^"]*)"/)) : undefined;
+        let admxFile = admxBackedAttributes !== undefined ? textOf(firstMatch(admxBackedAttributes, /\bFile="([^"]*)"/)) : undefined;
 
         let accessTypeFragment = firstMatch(properties, /<AccessType>([\s\S]*?)<\/AccessType>/) || '';
         let accessTypes = _.uniq(_.map(accessTypeFragment.match(/<(Add|Delete|Exec|Get|Replace)\s*\/>/g) || [], (tag)=>{ return tag.replace(/[<>/\s]/g, ''); })).sort();
@@ -735,6 +1039,8 @@ function parseDdfPage(pageHtml) {
           dependsOn: dependsOnUri ? {locUri: dependsOnUri, allowedValue: dependencyAllowedValue} : undefined,
           mustBeWrappedInAtomic: /<MSFT:AtomicRequired\s*\/>/.test(properties),
           deprecated: /<MSFT:Deprecated\b/.test(properties) || undefined,
+          admxBacked: admxBackedAttributes !== undefined || undefined,
+          admxPolicy: admxPolicyName && admxFile ? {name: admxPolicyName, file: admxFile} : undefined,
         });
       }
     }

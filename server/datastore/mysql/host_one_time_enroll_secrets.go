@@ -202,7 +202,7 @@ func (ds *Datastore) MintWindowsMDMOneTimeEnrollSecret(ctx context.Context, enro
 }
 
 func (ds *Datastore) QueueWindowsMDMEnrollSecretPush(
-	ctx context.Context, enrollmentID uint, mdmDeviceID string, pushCmd, installCmd *fleet.MDMWindowsCommand,
+	ctx context.Context, enrollmentID uint, pushCmd, installCmd *fleet.MDMWindowsCommand,
 ) (bool, error) {
 	var queued bool
 	err := ds.withRetryTxx(ctx, func(tx sqlx.ExtContext) error {
@@ -224,7 +224,7 @@ func (ds *Datastore) QueueWindowsMDMEnrollSecretPush(
 			if cmd == nil {
 				continue
 			}
-			if err := ds.mdmWindowsInsertCommandForHostsDB(ctx, tx, []string{mdmDeviceID}, cmd); err != nil {
+			if err := ds.mdmWindowsInsertCommandForEnrollmentIDsDB(ctx, tx, []uint{enrollmentID}, cmd); err != nil {
 				return err
 			}
 		}

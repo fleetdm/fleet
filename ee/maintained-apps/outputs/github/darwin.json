@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "3.7.1",
+      "version": "3.7.2",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'com.github.GitHubClient';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.github.GitHubClient' AND version_compare(bundle_short_version, '3.7.1') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.github.GitHubClient' AND version_compare(bundle_short_version, '3.7.2') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'com.github.GitHubClient' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://desktop.githubusercontent.com/releases/3.7.1-534cde99/GitHubDesktop-arm64.zip",
+      "installer_url": "https://desktop.githubusercontent.com/releases/3.7.2-c8f8c5f2/GitHubDesktop-arm64.zip",
       "install_script_ref": "3133738e",
       "uninstall_script_ref": "dc8e7f55",
-      "sha256": "3706e508bb16d96f4c23c1e760d0867ede27d35ead00545d9a9e206ee83049f5",
+      "sha256": "70151c833e6459afe01cbddd92679a1b0452dbf74219da0a1e5d8e2d3dd6c632",
       "default_categories": [
         "Developer tools"
       ]

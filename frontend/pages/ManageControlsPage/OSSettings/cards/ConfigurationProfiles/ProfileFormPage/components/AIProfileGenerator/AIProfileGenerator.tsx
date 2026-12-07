@@ -199,7 +199,7 @@ const PromptBox = ({ value, onChange, readOnly, action }: IPromptBoxProps) => {
         ref={inputRef}
         aria-label="Instructions"
         className={`${baseClass}__prompt-input`}
-        placeholder="Eg., disable the camera on Firefox."
+        placeholder="Eg., disable the camera"
         value={value}
         readOnly={readOnly}
         onChange={(e) => onChange?.(e.target.value)}

@@ -58,6 +58,16 @@
   },
   {
     "software": {
+      "name": ["openvpn"],
+      "source": ["homebrew_packages"]
+    },
+    "filter": {
+      "product": ["openvpn"],
+      "vendor": ["openvpn"]
+    }
+  },
+  {
+    "software": {
       "name": ["pass"],
       "source": ["homebrew_packages"]
     },
@@ -438,6 +448,16 @@
     "filter": {
       "product": ["visual_studio_live_share"],
       "vendor": ["microsoft"]
+    }
+  },
+  {
+    "software": {
+      "name": ["ritwickdey.liveserver"],
+      "source": ["vscode_extensions"]
+    },
+    "filter": {
+      "product": ["live_server"],
+      "vendor": ["ritwickdey"]
     }
   },
   {

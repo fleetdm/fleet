@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "1.0.14",
+      "version": "1.0.15",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'ch.protonmeet.desktop';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'ch.protonmeet.desktop' AND version_compare(bundle_short_version, '1.0.14') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'ch.protonmeet.desktop' AND version_compare(bundle_short_version, '1.0.15') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'ch.protonmeet.desktop' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://proton.me/download/meet/macos/1.0.14/ProtonMeet-desktop.dmg",
+      "installer_url": "https://proton.me/download/meet/macos/1.0.15/ProtonMeet-desktop.dmg",
       "install_script_ref": "a5d12b1c",
       "uninstall_script_ref": "85fa4f26",
-      "sha256": "864645e613ed69336693a962485cca6a05d266c088e36fc51b52ea4c08d3c626",
+      "sha256": "c08e0e9e5a3c6e569d51a1bdf5dcddad7aa660b670540f18648f944a47aa2771",
       "default_categories": [
         "Productivity"
       ]

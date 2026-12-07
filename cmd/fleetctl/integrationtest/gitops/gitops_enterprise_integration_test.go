@@ -5351,7 +5351,7 @@ reports:
 
 // TestGitOpsFleetMaintainedAppFileReferences applies Fleet-maintained apps through
 // path and paths references and asserts the applied state matches what an inline
-// declaration produces, including that the later of two duplicate declarations wins.
+// declaration produces, and that duplicate declarations of the same app are rejected.
 func (s *enterpriseIntegrationGitopsTestSuite) TestGitOpsFleetMaintainedAppFileReferences() {
 	t := s.T()
 	ctx := context.Background()
@@ -5415,7 +5415,7 @@ reports:
 	writeLib("dup2.yml", fmt.Sprintf("- slug: %s\n  self_service: false\n", slugA))
 
 	teamFile := filepath.Join(baseDir, "team.yml")
-	apply := func(softwareBody string) {
+	writeTeamFile := func(softwareBody string) {
 		cfg := fmt.Sprintf(`
 controls:
 software:
@@ -5429,9 +5429,19 @@ settings:
 reports:
 `, softwareBody, teamName)
 		require.NoError(t, os.WriteFile(teamFile, []byte(cfg), 0o644))
+	}
+	apply := func(softwareBody string) {
+		writeTeamFile(softwareBody)
 		s.assertRealRunOutput(t, fleetctltest.RunAppForTest(t, []string{
 			"gitops", "--config", fleetctlConfig.Name(), "-f", globalFile, "-f", teamFile,
 		}))
+	}
+	applyWithError := func(softwareBody string) error {
+		writeTeamFile(softwareBody)
+		_, err := fleetctltest.RunAppNoChecks([]string{
+			"gitops", "--config", fleetctlConfig.Name(), "-f", globalFile, "-f", teamFile,
+		})
+		return err
 	}
 
 	type applied struct {
@@ -5463,13 +5473,16 @@ reports:
 	require.Len(t, got, 2)
 	require.ElementsMatch(t, []applied{{Slug: slugA, SelfService: true}, {Slug: slugB}}, got)
 
-	// The same app declared in two referenced files applies without error, and the
-	// later file wins, matching what two inline declarations produce.
-	apply("    - path: lib/dup1.yml\n    - path: lib/dup2.yml")
-	require.Equal(t, []applied{{Slug: slugA, SelfService: false}}, installers(team.ID))
+	// The same app declared in two referenced files is rejected, matching what two
+	// inline declarations produce, and the previously applied state is left untouched.
+	want := installers(team.ID)
+	err = applyWithError("    - path: lib/dup1.yml\n    - path: lib/dup2.yml")
+	require.ErrorContains(t, err, "duplicate fleet_maintained_apps slugs: ["+slugA+"]")
+	require.ElementsMatch(t, want, installers(team.ID))
 
-	apply(fmt.Sprintf("    - slug: %s\n      self_service: true\n    - slug: %s\n      self_service: false", slugA, slugA))
-	require.Equal(t, []applied{{Slug: slugA, SelfService: false}}, installers(team.ID))
+	err = applyWithError(fmt.Sprintf("    - slug: %s\n      self_service: true\n    - slug: %s\n      self_service: false", slugA, slugA))
+	require.ErrorContains(t, err, "duplicate fleet_maintained_apps slugs: ["+slugA+"]")
+	require.ElementsMatch(t, want, installers(team.ID))
 }
 
 // TestGitOpsAppStoreAppFileReferences is the App Store counterpart to
