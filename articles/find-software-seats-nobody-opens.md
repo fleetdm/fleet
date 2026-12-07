@@ -79,11 +79,11 @@ Software spend rarely gets cut in one big decision. It gets trimmed one renewal 
 - **Get a demo:** [Talk to us](/contact) about what Fleet's software inventory can show you.
 
 ---
-*This is day 2 of [12 days of DEX](/articles/dex-overview-one-page-for-every-computer). Tomorrow: which laptops to replace, repair, or leave alone.*
+*This is day 2 of [12 days of DEXmas](/articles/dex-overview-one-page-for-every-computer). Tomorrow: which laptops to replace, repair, or leave alone.*
 
 <meta name="articleTitle" value="Find the software seats nobody opens before your next renewal">
 <meta name="authorFullName" value="Allen Houchins">
 <meta name="authorGitHubUsername" value="allenhouchins">
 <meta name="publishedOn" value="2026-12-08">
 <meta name="category" value="articles">
-<meta name="description" value="Day 2 of 12 days of DEX: see which installed apps nobody opens across macOS, Windows, and Linux, and bring a reclaim list to your next renewal.">
+<meta name="description" value="Day 2 of 12 days of DEXmas: see which installed apps nobody opens across macOS, Windows, and Linux, and bring a reclaim list to your next renewal.">
