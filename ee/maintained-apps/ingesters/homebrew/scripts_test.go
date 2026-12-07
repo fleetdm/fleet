@@ -285,7 +285,7 @@ func TestInstallScriptAppSwapKeepsAppInPlace(t *testing.T) {
 		dir := t.TempDir()
 		appDir = filepath.Join(dir, "Applications")
 		tmpDir = filepath.Join(dir, "installer")
-		require.NoError(t, os.MkdirAll(filepath.Join(appDir), 0o755))
+		require.NoError(t, os.MkdirAll(appDir, 0o755))
 		require.NoError(t, os.MkdirAll(filepath.Join(tmpDir, "Suite", "Foo Bar.app"), 0o755))
 		require.NoError(t, os.WriteFile(filepath.Join(tmpDir, "Suite", "Foo Bar.app", "version"), []byte("new"), 0o644))
 		if installed {
