@@ -7,6 +7,7 @@ This guide is for devices that don't join Microsoft Entra ID during setup. If yo
 ## Prerequisites
 
 - A Fleet server and the enroll secret for the fleet you want new devices to join. Find it on the **Hosts** page: select the fleet, then select **Add hosts**.
+- Fleet Premium 5.1.0 or later, with [Windows MDM turned on](https://fleetdm.com/guides/windows-mdm-setup), your IdP connected, and end user authentication turned on for the fleet. See [Step 1 of the Windows zero touch guide](https://fleetdm.com/guides/windows-zero-touch-without-entra-or-autopilot#step-1-set-up-the-fleet-for-new-computers).
 - [`fleetctl`](https://fleetdm.com/guides/fleetctl#installing-fleetctl) installed. Building an MSI on macOS or Linux also requires [Docker](https://docs.docker.com/get-docker).
 - A Windows 10 or 11 computer with [Windows Configuration Designer](https://www.microsoft.com/store/apps/9nblggh4tx22) installed from the Microsoft Store.
 - A USB drive.
@@ -16,15 +17,11 @@ This guide is for devices that don't join Microsoft Entra ID during setup. If yo
 
 ## Build fleetd
 
-On the **Hosts** page, select the fleet, select **Add hosts**, then select the **Windows** tab. Leave **Type** set to **Workstation** and copy the command. Add `--disable-setup-experience` and `--bypass-end-user-auth` to it, then run it:
+On the **Hosts** page, select the fleet, select **Add hosts**, then select the **Windows** tab. Leave **Type** set to **Workstation** and copy the command, then run it:
 
 ```bash
-fleetctl package --type=msi --enable-scripts --fleet-desktop --disable-setup-experience --bypass-end-user-auth --fleet-url=https://fleet.example.com --enroll-secret=YOUR_ENROLL_SECRET
+fleetctl package --type=msi --enable-scripts --fleet-desktop --fleet-url=https://fleet.example.com --enroll-secret=YOUR_ENROLL_SECRET
 ```
-
-No web browser is available while Windows applies the package, so fleetd can't open web pages during setup. `--disable-setup-experience` stops fleetd from opening the setup experience page, and `--bypass-end-user-auth` lets it enroll without the end user authentication page.
-
-> **Note:** `--bypass-end-user-auth` works when the Fleet server's [`mdm.allow_orbit_end_user_auth_bypass`](https://fleetdm.com/docs/configuration/fleet-server-configuration#mdm-allow-orbit-end-user-auth-bypass) option is `true`, the default.
 
 `fleetctl` writes `fleet-osquery.msi` to the current directory. Copy it to the Windows computer that runs Windows Configuration Designer, into an otherwise empty folder.
 
@@ -74,7 +71,7 @@ Do this for each new device:
    - Press Shift+F10 to open a command prompt (Fn+Shift+F10 on some laptops) and run `shutdown /s /t 0`.
    - Hold the power button until the device turns off. A quick press may put the device to sleep instead.
 
-The device is ready to ship. When the end user powers it on, they finish Windows setup as usual, and fleetd is already installed.
+The device is ready to ship. When the end user powers it on, they sign in with your identity provider (IdP), and Fleet sets up the device before they reach the desktop. Learn more in the [Windows zero touch guide](https://fleetdm.com/guides/windows-zero-touch-without-entra-or-autopilot).
 
 > **Note:** If you can't verify enrollment before you ship, for example because you don't have access to Fleet, the device still enrolls on its own. As soon as the end user connects it to Wi-Fi, fleetd checks in and completes enrollment, and anything you've set to install or configure automatically starts then.
 
@@ -92,10 +89,6 @@ A Hyper-V virtual machine is a fast way to repeat these steps while you test, wi
 
 ## Troubleshoot
 
-**"Get an app to open this 'https' link" appears during setup**
-
-fleetd tried to open a web page, and no browser is available yet. Build fleetd again with `--disable-setup-experience` and `--bypass-end-user-auth` (see [Build fleetd](#build-fleetd)), build a new package, and apply it again.
-
 **Nothing happens when you insert the USB drive**
 
 Press the Windows key five times. If Windows still doesn't find the package, check that the `.ppkg` file is at the root of the drive, not in a folder, and that the device is still on the first setup screen.
@@ -112,7 +105,7 @@ The most common cause is a **CommandLine** that doesn't match the MSI's file nam
 
 **fleetd is running, but the host doesn't appear in Fleet**
 
-Check that the device can reach your Fleet server, and that the MSI was built with the enroll secret for the fleet you expect. From another computer, `fleetctl debug connection https://fleet.example.com` tests the TLS connection fleetd uses. If the fleet requires end user authentication, check that you built fleetd with `--bypass-end-user-auth` and that the server's `mdm.allow_orbit_end_user_auth_bypass` option is `true`.
+Check that the device can reach your Fleet server, and that the MSI was built with the enroll secret for the fleet you expect. From another computer, `fleetctl debug connection https://fleet.example.com` tests the TLS connection fleetd uses.
 
 ## Further reading
 
