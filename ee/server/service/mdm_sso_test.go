@@ -493,7 +493,7 @@ func TestInitiateMDMSSOWindowsZeroTouch(t *testing.T) {
 			name: "no IdP without a token stays a bad request", prompted: true,
 			wantErr: func(t *testing.T, err error) {
 				var noIdP *fleet.WindowsZeroTouchNoIdPError
-				require.False(t, errors.As(err, &noIdP))
+				require.NotErrorAs(t, err, &noIdP)
 				var badRequest *fleet.BadRequestError
 				require.ErrorAs(t, err, &badRequest)
 			},
