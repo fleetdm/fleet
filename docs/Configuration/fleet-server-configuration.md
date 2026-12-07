@@ -2478,7 +2478,16 @@ in curly braces (`{...}`).
 
 Template expressions are evaluated using [expr](https://expr-lang.org/) and have
 access to the log data via the `log` variable. Fields can be accessed using dot
-notation, such as `log.name` and `log.decorations.hostname`.
+notation, such as `log.name` and `log.decorations.host_uuid`.
+
+Values are inserted into the subject as they are. NATS splits subjects on `.`,
+treats `*` and `>` as wildcards, and rejects subjects with whitespace, so a value
+containing these characters changes the subject or prevents the log from being
+published. To route by host, use `log.decorations.host_uuid` rather than
+`log.decorations.hostname`: hostnames often contain dots (`laptop.local`) and
+change when a host is renamed. Values reported by hosts, such as hostname and
+host UUID, can be set by anyone with administrator access to the host, so don't
+rely on them to prove which host sent a log.
 
 #### Example log
 ```json
@@ -2488,7 +2497,7 @@ notation, such as `log.name` and `log.decorations.hostname`.
     "host_uuid": "85c1244f-9176-2445-8ceb-d6569dc1b417",
     "hostname": "webserver"
   },
-  "name": "pack/Global/process_events",
+  "name": "pack/Global/Running processes",
   "snapshot": [
     {"pid": "1234", "name": "nginx", "cmdline": "/usr/sbin/nginx"}
   ]
@@ -2496,11 +2505,11 @@ notation, such as `log.name` and `log.decorations.hostname`.
 ```
 
 #### Example subject templates
-| Description         | Template                                          | Result                       |
-|---------------------|---------------------------------------------------|------------------------------|
-| Route by hostname   | `results.{log.decorations.hostname}`              | `results.webserver`          |
-| Extract report name  | `results.{log.name \| split("/") \| last()}`      | `results.process_events`     |
-| Action and hostname | `results.{log.action}.{log.decorations.hostname}` | `results.snapshot.webserver` |
+| Description          | Template                                                            | Result                                                  |
+|----------------------|---------------------------------------------------------------------|---------------------------------------------------------|
+| Route by host        | `results.{log.decorations.host_uuid}`                               | `results.85c1244f-9176-2445-8ceb-d6569dc1b417`          |
+| Extract report name  | `results.{log.name \| split("/") \| last() \| replace(" ", "_")}`   | `results.Running_processes`                             |
+| Action and host      | `results.{log.action}.{log.decorations.host_uuid}`                  | `results.snapshot.85c1244f-9176-2445-8ceb-d6569dc1b417` |
 
 ### nats_server
 
