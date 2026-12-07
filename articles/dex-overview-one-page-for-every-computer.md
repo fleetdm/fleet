@@ -33,9 +33,9 @@ That question deserves a better answer than a pause and a stack of exports.
 
 The DEX overview gives each dashboard one card, with today's key number and the last 30 days underneath. Click a card to open the dashboard and the computers behind the number.
 
-![The DEX overview's summary for Fleet's work computers](../website/assets/images/articles/12-days-of-dex-overview-summary-995x300@2x.png)
+![The DEX overview's summary for Fleet's work computers](../website/assets/images/articles/12-days-of-dex-overview-summary-1314x447@2x.png)
 
-![Overview cards for Patch velocity, Software usage, and Sustainability, each with a 30-day trend](../website/assets/images/articles/12-days-of-dex-overview-cards-1292x548@2x.png)
+![Overview cards for Patch velocity, Software usage, and Sustainability, each with a 30-day trend](../website/assets/images/articles/12-days-of-dex-overview-cards-1322x579@2x.png)
 
 Each card answers one question:
 
@@ -49,8 +49,8 @@ Each card answers one question:
 - **Analytics:** whether the data behind all of this is complete and fresh.
 - **Experience score:** one score from 0 to 100 for each computer, built from the other dashboards.
 
-<!-- Numbers and screenshots both come from the Nov 19, 2026 snapshot of Fleet's Workstations fleet. If you reshoot, re-pull the numbers in the same session. -->
-On Fleet's own work computers, the overview showed 8 computers that need hardware action and 16 that hadn't checked in for more than a week. Neither number needed a spreadsheet.
+<!-- Numbers and screenshots both come from the Dec 7, 2026 snapshot of Fleet's Workstations fleet. If you reshoot, re-pull the numbers in the same session. -->
+On Fleet's own work computers, the overview showed 12 computers that need hardware action and 3 that hadn't checked in for more than a week. Neither number needed a spreadsheet.
 
 ## Built from data Fleet already has
 
