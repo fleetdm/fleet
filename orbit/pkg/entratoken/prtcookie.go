@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"net/url"
 	"strings"
 )
 
@@ -33,11 +32,11 @@ func cookieHeader(cookies []cookieInfo) string {
 }
 
 // authorizeWithCookies sends the authorize request with the cookies getCookies returns for each
-// URL. client must not follow redirects: the cookies are only sent to the authorize endpoint, and
-// the request stops at the redirect to redirectURI. Errors never include the redirect URL or the
-// cookies, which are credentials.
+// URL. The cookies are only sent to the authorize endpoint, and the request stops at the redirect
+// to redirectURI. Errors never include the URLs or the cookies, which carry the host's nonce, the
+// authorization code and credentials.
 func authorizeWithCookies(
-	ctx context.Context, client *http.Client, authorizeURL, redirectURI string,
+	ctx context.Context, transport http.RoundTripper, authorizeURL, redirectURI string,
 	getCookies func(ctx context.Context, uri string) (string, error),
 ) (*authorizeResponse, error) {
 	reqURL := authorizeURL
@@ -53,12 +52,10 @@ func authorizeWithCookies(
 		if cookie != "" {
 			req.Header.Set("Cookie", cookie)
 		}
-		resp, err := client.Do(req)
+		// The transport, unlike http.Client, doesn't follow redirects or quote the URL or the
+		// Location header in its errors.
+		resp, err := transport.RoundTrip(req)
 		if err != nil {
-			// *url.Error carries the URL, with the host's nonce.
-			if urlErr, ok := errors.AsType[*url.Error](err); ok {
-				err = urlErr.Err
-			}
 			return nil, fmt.Errorf("authorize request: %w", err)
 		}
 		body, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
@@ -74,7 +71,7 @@ func authorizeWithCookies(
 			return &authorizeResponse{redirectURL: location}, nil
 		}
 		next, err := req.URL.Parse(location)
-		if err != nil || next.Scheme != req.URL.Scheme || next.Host != req.URL.Host || next.Path != req.URL.Path {
+		if err != nil || next.User != nil || next.Scheme != req.URL.Scheme || next.Host != req.URL.Host || next.Path != req.URL.Path {
 			return nil, errors.New("authorize: unexpected redirect")
 		}
 		reqURL = next.String()

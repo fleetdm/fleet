@@ -10,7 +10,6 @@ import (
 	"runtime"
 	"sync"
 	"syscall"
-	"time"
 	"unsafe"
 
 	"github.com/fleetdm/fleet/v4/pkg/fleethttp"
@@ -39,9 +38,9 @@ func GetIDTokenAsLoggedInUser(ctx context.Context, r Request) (string, error) {
 	if err := r.Validate(); err != nil {
 		return "", err
 	}
-	client := fleethttp.NewClient(fleethttp.WithFollowRedir(false), fleethttp.WithTimeout(15*time.Second))
+	transport := fleethttp.NewTransport()
 	token, err := getIDToken(ctx, r, func(ctx context.Context, authorizeURL string) (*authorizeResponse, error) {
-		return authorizeWithCookies(ctx, client, authorizeURL, r.RedirectURI, userPRTCookies)
+		return authorizeWithCookies(ctx, transport, authorizeURL, r.RedirectURI, userPRTCookies)
 	})
 	if err != nil {
 		return "", err
@@ -162,7 +161,7 @@ func newCookieInfoManager() (*cookieInfoManager, error) {
 	hr, _, _ := procCoCreateInstance.Call(
 		uintptr(unsafe.Pointer(&clsidCookieInfoManager)), 0, windows.CLSCTX_INPROC_SERVER,
 		uintptr(unsafe.Pointer(&iidCookieInfoManager)), uintptr(unsafe.Pointer(&obj)))
-	if hr != 0 || obj == nil {
+	if uint32(hr) != 0 || obj == nil {
 		return nil, fmt.Errorf("create cookie info manager: HRESULT 0x%08X", uint32(hr))
 	}
 	return &cookieInfoManager{obj: obj}, nil
@@ -189,7 +188,7 @@ func (m *cookieInfoManager) cookiesForURI(uri string) ([]cookieInfo, error) {
 	var infos *proofOfPossessionCookieInfo
 	hr, _, _ := syscall.SyscallN(m.obj.vtbl[3], uintptr(unsafe.Pointer(m.obj)),
 		uintptr(unsafe.Pointer(uriPtr)), uintptr(unsafe.Pointer(&count)), uintptr(unsafe.Pointer(&infos)))
-	if hr != 0 {
+	if uint32(hr) != 0 {
 		return nil, fmt.Errorf("get cookie info: HRESULT 0x%08X", uint32(hr))
 	}
 	if infos == nil {
@@ -222,7 +221,7 @@ type dsregJoinInfo struct {
 // isn't joined.
 func aadJoin() (aadJoinInfo, error) {
 	var info *dsregJoinInfo
-	if hr, _, _ := procNetGetAadJoinInformation.Call(0, uintptr(unsafe.Pointer(&info))); hr != 0 {
+	if hr, _, _ := procNetGetAadJoinInformation.Call(0, uintptr(unsafe.Pointer(&info))); uint32(hr) != 0 {
 		return aadJoinInfo{}, fmt.Errorf("get Entra join information: HRESULT 0x%08X", uint32(hr))
 	}
 	if info == nil {

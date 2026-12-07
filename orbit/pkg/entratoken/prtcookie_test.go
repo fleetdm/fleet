@@ -26,7 +26,7 @@ func TestCookieHeader(t *testing.T) {
 
 func TestAuthorizeWithCookies(t *testing.T) {
 	const redirect = "msauth.com.fleetdm.orbit://auth"
-	client := fleethttp.NewClient(fleethttp.WithFollowRedir(false))
+	transport := fleethttp.NewTransport()
 
 	// The server answers the first request with a redirect that adds sso_nonce, then with the code
 	// if the request carries the cookie for that URL.
@@ -68,7 +68,7 @@ func TestAuthorizeWithCookies(t *testing.T) {
 			w.WriteHeader(http.StatusFound)
 		})
 		var requested []string
-		resp, err := authorizeWithCookies(t.Context(), client, srv.URL+"/tenant/oauth2/v2.0/authorize?client_id=x", redirect, cookiesFor(&requested))
+		resp, err := authorizeWithCookies(t.Context(), transport, srv.URL+"/tenant/oauth2/v2.0/authorize?client_id=x", redirect, cookiesFor(&requested))
 		require.NoError(t, err)
 		require.Equal(t, redirect+"?code=abc", resp.redirectURL)
 		require.Len(t, requested, 2)
@@ -83,7 +83,7 @@ func TestAuthorizeWithCookies(t *testing.T) {
 			_, _ = w.Write([]byte("AADSTS50058: no session"))
 		})
 		var requested []string
-		resp, err := authorizeWithCookies(t.Context(), client, srv.URL+"/authorize", redirect, cookiesFor(&requested))
+		resp, err := authorizeWithCookies(t.Context(), transport, srv.URL+"/authorize", redirect, cookiesFor(&requested))
 		require.NoError(t, err)
 		_, err = extractCode(resp, redirect)
 		require.ErrorContains(t, err, "AADSTS50058")
@@ -96,7 +96,7 @@ func TestAuthorizeWithCookies(t *testing.T) {
 				w.WriteHeader(http.StatusFound)
 			})
 			var requested []string
-			_, err := authorizeWithCookies(t.Context(), client, srv.URL+"/authorize", redirect, cookiesFor(&requested))
+			_, err := authorizeWithCookies(t.Context(), transport, srv.URL+"/authorize", redirect, cookiesFor(&requested))
 			require.ErrorContains(t, err, "unexpected redirect")
 			require.NotContains(t, err.Error(), location)
 			require.Len(t, requested, 2)
@@ -110,15 +110,47 @@ func TestAuthorizeWithCookies(t *testing.T) {
 		}))
 		t.Cleanup(srv.Close)
 		var requested []string
-		_, err := authorizeWithCookies(t.Context(), client, srv.URL+"/authorize", redirect, cookiesFor(&requested))
+		_, err := authorizeWithCookies(t.Context(), transport, srv.URL+"/authorize", redirect, cookiesFor(&requested))
 		require.ErrorContains(t, err, "too many redirects")
+	})
+
+	t.Run("doesn't send cookies to a redirect with credentials", func(t *testing.T) {
+		srv := newServer(t, func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Location", "http://user:pass@"+r.Host+"/authorize?sso_nonce=n2")
+			w.WriteHeader(http.StatusFound)
+		})
+		var requested []string
+		_, err := authorizeWithCookies(t.Context(), transport, srv.URL+"/authorize", redirect, cookiesFor(&requested))
+		require.ErrorContains(t, err, "unexpected redirect")
+		require.Len(t, requested, 2)
+	})
+
+	t.Run("malformed redirects don't leak the code or nonce", func(t *testing.T) {
+		for _, location := range []string{
+			redirect + "?code=SECRET#%zz",
+			redirect + "?code=SECRET\tx",
+			"/authorize?nonce=host-nonce&sso_nonce=n2#%zz",
+		} {
+			srv := newServer(t, func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Location", location)
+				w.WriteHeader(http.StatusFound)
+			})
+			var requested []string
+			resp, err := authorizeWithCookies(t.Context(), transport, srv.URL+"/authorize", redirect, cookiesFor(&requested))
+			if err == nil {
+				_, err = extractCode(resp, redirect)
+			}
+			require.Error(t, err)
+			require.NotContains(t, err.Error(), "SECRET")
+			require.NotContains(t, err.Error(), "nonce")
+		}
 	})
 
 	t.Run("transport errors don't include the URL", func(t *testing.T) {
 		srv := httptest.NewServer(http.NotFoundHandler())
 		srv.Close()
 		var requested []string
-		_, err := authorizeWithCookies(t.Context(), client, srv.URL+"/authorize?nonce=host-nonce&sso_nonce=n1", redirect, cookiesFor(&requested))
+		_, err := authorizeWithCookies(t.Context(), transport, srv.URL+"/authorize?nonce=host-nonce&sso_nonce=n1", redirect, cookiesFor(&requested))
 		require.Error(t, err)
 		require.NotContains(t, err.Error(), "nonce")
 		require.NotContains(t, err.Error(), srv.URL)

@@ -299,20 +299,6 @@ func TestExtractWindowsBuildVersion(t *testing.T) {
 	}
 }
 
-// assertConditionalAccessDeviceID checks the device ID stored for the host, verified or not; an
-// empty deviceID means the host has none.
-func assertConditionalAccessDeviceID(t *testing.T, ds *Datastore, hostID uint, deviceID string) {
-	t.Helper()
-	var got []string
-	require.NoError(t, sqlx.SelectContext(t.Context(), ds.writer(t.Context()), &got,
-		`SELECT device_id FROM microsoft_compliance_partner_host_statuses WHERE host_id = ?`, hostID))
-	if deviceID == "" {
-		require.Empty(t, got)
-		return
-	}
-	require.Equal(t, []string{deviceID}, got)
-}
-
 func testConditionalAccessDeviceIDOneHost(t *testing.T, ds *Datastore) {
 	ctx := t.Context()
 
@@ -321,7 +307,17 @@ func testConditionalAccessDeviceIDOneHost(t *testing.T, ds *Datastore) {
 	win1 := newTestHostWithPlatform(t, ds, "win1", "windows", nil)
 	win2 := newTestHostWithPlatform(t, ds, "win2", "windows", nil)
 	var conflictErr *fleet.ConflictError
-	assertDeviceID := func(hostID uint, deviceID string) { assertConditionalAccessDeviceID(t, ds, hostID, deviceID) }
+	// Reads the table directly, since unverified device IDs don't load.
+	assertDeviceID := func(hostID uint, deviceID string) {
+		var got []string
+		require.NoError(t, sqlx.SelectContext(ctx, ds.writer(ctx), &got,
+			`SELECT device_id FROM microsoft_compliance_partner_host_statuses WHERE host_id = ?`, hostID))
+		if deviceID == "" {
+			require.Empty(t, got)
+			return
+		}
+		require.Equal(t, []string{deviceID}, got)
+	}
 
 	changed, err := ds.CreateHostConditionalAccessStatus(ctx, mac1.ID, "macDeviceID", "user1@example.com", true)
 	require.NoError(t, err)

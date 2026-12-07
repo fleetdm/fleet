@@ -132,7 +132,8 @@ func extractCode(resp *authorizeResponse, redirectURI string) (string, error) {
 	if resp.redirectURL != "" {
 		u, err := url.Parse(resp.redirectURL)
 		if err != nil {
-			return "", fmt.Errorf("parse redirect URL: %w", err)
+			// The parse error quotes the URL, which carries the code.
+			return "", errors.New("authorize: invalid redirect URL")
 		}
 		q := u.Query()
 		if code := q.Get("code"); code != "" {
@@ -171,7 +172,8 @@ func redeemCode(ctx context.Context, r Request, code string) (string, error) {
 	}
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 
-	resp, err := fleethttp.NewClient(fleethttp.WithTimeout(30 * time.Second)).Do(req)
+	// Not following redirects keeps the code from being re-sent elsewhere by a 307 or 308.
+	resp, err := fleethttp.NewClient(fleethttp.WithTimeout(30*time.Second), fleethttp.WithFollowRedir(false)).Do(req)
 	if err != nil {
 		return "", fmt.Errorf("token request: %w", err)
 	}
