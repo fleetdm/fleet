@@ -20,22 +20,22 @@ The Policies dashboard keeps the history Fleet doesn't.
 
 Fleet keeps each computer's latest result for every policy. The dashboard saves every policy's counts once a day, and the last run of a day wins. Pick any date since the dashboard started and you see the pass rate as it stood then. A day without a run shows the last run before it.
 
-<!-- Numbers and screenshots come from the Nov 19, 2026 snapshot of Fleet's Workstations fleet. If you reshoot, re-pull the numbers in the same session. -->
-![Policy pass rate over time on Fleet's work computers](../website/assets/images/articles/12-days-of-dex-policies-pass-rate-736x494@2x.png)
+<!-- Numbers and screenshots come from the Dec 7, 2026 snapshot of Fleet's Workstations fleet. If you reshoot, re-pull the numbers in the same session. -->
+![Policy pass rate over time on Fleet's work computers](../website/assets/images/articles/12-days-of-dex-policies-pass-rate-746x504@2x.png)
 
-On Fleet's own work computers, 91% of policy results were passing, and the history goes back to October 26, the day we set the dashboard up. It keeps up to a year.
+On Fleet's own work computers, 95% of policy results were passing, and the history goes back to October 26, the day we set the dashboard up. It keeps up to a year.
 
 ## Patch policies are a different animal
 
 Patch policies are the ones Fleet keeps for Fleet-maintained apps, and they pass when the app is on its latest version. That means they fail, by design, the day a new version ships, and pass again as computers update. Mixing them into the same pass rate as disk encryption hides both signals.
 
-![Patch policies and other policies, shown apart](../website/assets/images/articles/12-days-of-dex-policies-by-type-1288x354@2x.png)
+![Patch policies and other policies, shown apart](../website/assets/images/articles/12-days-of-dex-policies-by-type-1314x388@2x.png)
 
-The difference on our own computers was clear. Our 39 patch policies had an 81% pass rate. Our 52 other policies had a 96% pass rate.
+The difference on our own computers was clear. Our 40 patch policies had an 89% pass rate. Our 52 other policies had a 98% pass rate.
 
-It also explains a number that looks alarming at first: only 8 of our 78 work computers passed every single policy on the day we looked. With dozens of patch policies, almost every computer is waiting on at least one app update at any moment.
+It also explains a number that looks alarming at first: only 18 of our 81 work computers passed every single policy on the day we looked. With dozens of patch policies, most computers are waiting on at least one app update at any moment.
 
-![Computers passing every policy over time](../website/assets/images/articles/12-days-of-dex-policies-passing-every-policy-736x494@2x.png)
+![Computers passing every policy over time](../website/assets/images/articles/12-days-of-dex-policies-passing-every-policy-746x504@2x.png)
 
 ## Critical only
 
