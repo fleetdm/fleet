@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "3.65.1",
+      "version": "3.65.2",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'com.formlabs.PreForm';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.formlabs.PreForm' AND version_compare(bundle_short_version, '3.65.1') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.formlabs.PreForm' AND version_compare(bundle_short_version, '3.65.2') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'com.formlabs.PreForm' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://downloads.formlabs.com/PreForm/Release/3.65.1/PreForm_mac_3.65.1_release_releaser_672_166012.dmg",
+      "installer_url": "https://downloads.formlabs.com/PreForm/Release/3.65.2/PreForm_mac_3.65.2_release_releaser_676_168766.dmg",
       "install_script_ref": "824acaef",
       "uninstall_script_ref": "70e42059",
-      "sha256": "8ca4df4de59cfbba9537d5820240dd662637603fa6742ae5f49e38f01bbe45b0",
+      "sha256": "0762efeb5c6523f9da7d3bde9b7e490aaa774c1372e4cd132206562f2b773ee0",
       "default_categories": [
         "Productivity"
       ]

@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "1.32.8",
+      "version": "1.32.9",
       "queries": {
         "exists": "SELECT 1 FROM programs WHERE name LIKE 'Linear %' AND publisher = 'Linear Orbit, Inc.';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name LIKE 'Linear %' AND publisher = 'Linear Orbit, Inc.' AND version_compare(version, '1.32.8') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name LIKE 'Linear %' AND publisher = 'Linear Orbit, Inc.' AND version_compare(version, '1.32.9') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'linear.exe');"
       },
-      "installer_url": "https://releases.linear.app/Linear%20Setup%201.32.8.exe",
+      "installer_url": "https://releases.linear.app/Linear%20Setup%201.32.9.exe",
       "install_script_ref": "166c7345",
       "uninstall_script_ref": "b1906016",
-      "sha256": "45dab04337a9331f5b9f25fafb7c15bb91bce571e078ccae4bd6f8968e10354a",
+      "sha256": "0c8c39984285644e2c33e1ca3faafd1aa3cc5da31ed807ee7969c764fd56c65b",
       "default_categories": [
         "Productivity"
       ]

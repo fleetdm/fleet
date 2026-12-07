@@ -1,0 +1,1 @@
+- Fixed creating or editing a manual label with more than 32,767 hosts via the API failing, and label creation leaving an empty label behind when adding its hosts failed.

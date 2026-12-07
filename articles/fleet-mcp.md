@@ -1,6 +1,6 @@
 # Fleet MCP server
 
-Fleet's [Model Context Protocol (MCP)](https://modelcontextprotocol.io/) server lets AI tools like Claude Code, Claude Desktop, and Cursor interact directly with your Fleet instance: looking up hosts, running live reports, checking policies, and investigating CVEs.
+Fleet's [Model Context Protocol (MCP)](https://modelcontextprotocol.io/) server lets AI tools like Claude Code, Claude Desktop, and Grok Build interact directly with your Fleet instance: looking up hosts, running live reports, checking policies, and investigating CVEs.
 
 In Fleet Premium, the MCP server is built into the Fleet server, so there's nothing extra to deploy. You can also run it as a standalone service. This guide sets up the built-in MCP server.
 
@@ -207,4 +207,4 @@ Raise your AI tool's tool timeout above the Fleet server's `FLEET_LIVE_QUERY_RES
 <meta name="authorGitHubUsername" value="noahtalerman">
 <meta name="category" value="guides">
 <meta name="publishedOn" value="2026-04-29">
-<meta name="description" value="Connect AI tools like Claude and Cursor to your Fleet instance using the Fleet MCP server.">
+<meta name="description" value="Connect AI tools like Claude and Grok Build to your Fleet instance using the Fleet MCP server.">

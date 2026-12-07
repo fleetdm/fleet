@@ -242,7 +242,7 @@ later, and \`[iOS supervised]\` means it does nothing on an iPhone or iPad that 
           }
           inlineText = `${labelText}{${renderedElementKeys.join(', ')}}`;
         } else if(arrayElement) {
-          let elementConstraint = renderKey(arrayElement, depth, supportedOS).constraint;
+          let elementConstraint = renderKey(arrayElement, depth, supportedOS).constraint || constraint;
           inlineText = `${labelText}${elementConstraint ? `:${elementConstraint}` : ''}`;
         } else if(key.subkeys && key.subkeys.length > 0) {
           // A dictionary: the bare name rather than the label, since its braces already give its shape.
@@ -686,6 +686,12 @@ ${COULD_NOT_GENERATE_SHAPE}`;
         `When the instructions say the devices are not supervised -- personal or BYOD devices, for one -- and every ${whatIsMarked} or key that does what was asked is marked \`supervised\` for their platform, it would do nothing on them: return the "couldNotGenerateProfile" shape and say it only works on supervised devices, rather than substituting a different setting.  In every other case, use a ${whatIsMarked} or key marked \`supervised\` as usual and write no note about it: one is added to "deliveryNotes" for you.`,
       ] : [];
     };
+    // Apple's description says only that the device "erases or locks", and the declaration schema leaves out even
+    // that, so the model calls the limit a lock.  Each profile type names only its own key, since a declaration
+    // that borrows a .mobileconfig key name sets nothing.
+    let failedAttemptLimitRule = (keyName)=>{
+      return `${keyName} erases all data on an iPhone or iPad once the limit is reached, and only a Mac locks.  Still set it when the instructions ask to lock people out after failed attempts, but never describe it as only a lock, wherever you describe what the profile does.  A note warning that iPhones and iPads are erased is added to "deliveryNotes" for you, so do not write one.`;
+    };
 
     let promptConfigByProfileType = {
 
@@ -722,11 +728,11 @@ ${COULD_NOT_GENERATE_SHAPE}`;
           'Never infer a boolean value from the node name.  DeviceLock/DevicePasswordEnabled takes 0 for enabled and 1 for disabled.  Always state what the value you chose actually does in "valueMeaning".',
           ...(isWrittenFromSettings ? [
             'For a node that is not in the provided list, also give its DFFormat as "format".  If you cannot recall it with confidence, do not guess -- return the "couldNotGenerateProfile" shape and name the node you were unsure about.',
-            'ADMX-backed Policy CSP nodes are never int.  Their "data" is a policy fragment: "<enabled/>" or "<disabled/>", plus a nested <data id="..." value="..."/> element for each sub-option the admin actually asked for and none for the ones they did not.  Writing 1 or 0 to one of these nodes deploys cleanly and enforces nothing.',
+            'ADMX-backed Policy CSP nodes are never int.  Their "data" is a policy fragment: "<enabled/>" or "<disabled/>", plus a nested <data id="..." value="..."/> element for each sub-option the admin asked for.  Leave out the ones they did not: each is set to its Group Policy default for you.  Writing 1 or 0 to one of these nodes deploys cleanly and enforces nothing.  Take every <data> id from the fragment the provided list shows for that node, never from memory: an id the policy does not define deploys just the same, and the device does not know it.  For an ADMX-backed node the list shows without a fragment, or does not show at all, write <enabled/> or <disabled/> alone, and if the request needs a value set on it, return the "couldNotGenerateProfile" shape and name the node.',
           ] : [
             'State the node\'s declared DFFormat verbatim in "allowedValues", next to the format you emitted, so a reviewer can compare the two side by side.',
             'If you cannot recall a node\'s documented DFFormat with confidence, do not guess -- return the "couldNotGenerateProfile" shape and name the node you were unsure about.',
-            'ADMX-backed Policy CSP nodes are never int.  They declare DFFormat chr and take a policy fragment as their value: <Format>chr</Format> with <Data><![CDATA[<enabled/>]]></Data> or <![CDATA[<disabled/>]]>, plus a nested <data id="..." value="..."/> element for each sub-option the admin actually asked for and none for the ones they did not.  Writing 1 or 0 to one of these nodes deploys cleanly and enforces nothing.',
+            'ADMX-backed Policy CSP nodes are never int.  They declare DFFormat chr and take a policy fragment as their value: <Format>chr</Format> with <Data><![CDATA[<enabled/>]]></Data> or <![CDATA[<disabled/>]]>, plus a nested <data id="..." value="..."/> element for each sub-option the admin asked for.  Leave out the ones they did not: each is set to its Group Policy default for you.  Writing 1 or 0 to one of these nodes deploys cleanly and enforces nothing.  Take every <data> id from the fragment the provided list shows for that node, never from memory: an id the policy does not define deploys just the same, and the device does not know it.  For an ADMX-backed node the list shows without a fragment, or does not show at all, write <enabled/> or <disabled/> alone, and if the request needs a value set on it, return the "couldNotGenerateProfile" shape and name the node.',
           ]),
           'Never derive the area segment of a Policy CSP LocURI from the name of the .admx file that backs it.  Most ADMX-backed areas are named ADMX_<AdmxFileName>, but plenty are not: PowerShell script block logging lives under WindowsPowerShell, not ADMX_PowerShellExecutionPolicy or ADMX_PowerShell, even though PowerShellExecutionPolicy.admx is the backing file.  Use the area exactly as the published node lists it, and if you cannot recall it, return the "couldNotGenerateProfile" shape rather than constructing one that looks right.',
           // Verb and dependencies.
@@ -771,6 +777,12 @@ ${COULD_NOT_GENERATE_SHAPE}`;
           ...(applePayloadTypesProvided.length === 0 || _.contains(applePayloadTypesProvided, 'com.apple.TCC.configuration-profile-policy') ? [
             'fleetd, Fleet\'s agent (also called orbit), is not an app bundle, so a Privacy Preferences Policy Control entry for it identifies it by path, never by bundle ID.  For each service granted or denied to it, write four entries, one for each of its executables: /opt/orbit/bin/orbit/macos/stable/orbit, /opt/orbit/bin/orbit/macos/edge/orbit, /opt/orbit/bin/orbit/macos/stable/Fleet, and /opt/orbit/bin/orbit/macos/edge/Fleet.  Each has IdentifierType path and the CodeRequirement `identifier "com.fleetdm.orbit" and anchor apple generic and certificate 1[field.1.2.840.113635.100.6.2.6] /* exists */ and certificate leaf[field.1.2.840.113635.100.6.1.13] /* exists */ and certificate leaf[subject.OU] = "8VBZ3948LU"`.',
           ] : []),
+          // Apple's manifest gives tile-data a url and a file-type of 0, 1, or 3, but the Dock installs that and never
+          // shows the app.  This is the shape the Dock itself writes, with Apple's label in place of file-label.
+          ...(applePayloadTypesProvided.length === 0 || _.contains(applePayloadTypesProvided, 'com.apple.dock') ? [
+            'An app in the Dock is a dict with tile-type file-tile and a tile-data dict holding exactly three keys: label, the app\'s name; file-type 41; and file-data, a dict of _CFURLString, the app\'s file URL with a trailing slash and spaces written as %20, and _CFURLStringType 15.  Apple\'s built-in apps are in /System/Applications (file:///System/Applications/System%20Settings.app/), and other installed apps are in /Applications.  Safari is the exception: /Applications/Safari.app is a link, which the Dock shows with an alias arrow, so use where it actually is, file:///System/Cryptexes/App/System/Applications/Safari.app/.  Write file-type 41 even though the provided list gives 0, 1, or 3, and never give an app a url: the Dock ignores it.  file-label is not a key of this payload.',
+            'Put apps in static-apps, which adds them in front of the apps users already have and keeps users from removing them.  Never use persistent-apps: a profile\'s list replaces the apps users have in the Dock and erases their own list.  When the request doesn\'t ask to stop users removing the apps, say in "deliveryNotes" that users can\'t remove them.  Set static-only only when the request asks for a Dock with nothing but the listed apps, since it removes every other app from the Dock.',
+          ] : []),
           // Document shape.
           ...(isWrittenFromSettings ? [
             'Return the payloads and the settings each one sets, not the property list.  The .mobileconfig is written from "payloads" and "profileSettings" after you return it, with PayloadType, PayloadUUID, PayloadIdentifier, PayloadVersion, and PayloadDisplayName added to every dict, so never write XML and never set those keys yourself.',
@@ -812,6 +824,7 @@ ${COULD_NOT_GENERATE_SHAPE}`;
           'A key marked `[only <platforms>]` does nothing on any other platform.  When the request names a platform the key does not list, do not use the key.  When the request names no platform, use it as you would any other key: a device it does nothing on ignores it.',
           'A payload type or key marked deprecated still works, and one marked removed does nothing on that OS version and later.  Prefer a key that is neither.  When the only key for a setting is deprecated or removed, use it anyway and never decline because of it: a note about it is added to "deliveryNotes" for you, so do not write one.',
           ...appleSupervisionRules('payload type'),
+          failedAttemptLimitRule('maxFailedAttempts'),
 
 
         ],
@@ -853,6 +866,7 @@ This is the complete set.  A declaration type or key that does not appear here d
           // Availability.
           'A key marked `[only <platforms>]` does nothing on any other platform.  When the request names a platform the key does not list, do not use the key.  When the request names no platform, use it as you would any other key: a device it does nothing on ignores it.',
           ...appleSupervisionRules('declaration type'),
+          failedAttemptLimitRule('MaximumFailedAttempts'),
         ],
       },
 
@@ -1179,12 +1193,12 @@ ${naturalLanguageInstructions}
         // documentation, not a constraint.
         let schemaLines = [];
 
-        // An ingested template's policy takes a fragment of <data> elements rather than a single value, so
-        // its line shows that fragment, with a {placeholder} for each value.  Listing the elements as
-        // id=kind instead left the model writing the bare value as <Data>, the way every Policy CSP node
-        // above it takes one.  Each placeholder carries the element's label, the text beside it in the Group
-        // Policy editor, which is often the only thing saying what an element is for.
-        // Create a helper function that renders a template policy's elements as the fragment that enables it, e.g., <enabled/><data id="HomepageLocation" value="{text: Home page URL}"/>.
+        // An ADMX-backed policy, Windows' own or a template's, takes a fragment of <data> elements rather than a
+        // single value, so its line shows that fragment, with a {placeholder} for each value.  Listing the
+        // elements as id=kind instead left the model writing the bare value as <Data>, the way every Policy CSP
+        // node above it takes one.  Each placeholder carries the element's label, the text beside it in the
+        // Group Policy editor, which is often the only thing saying what an element is for.
+        // Create a helper function that renders an ADMX-backed policy's elements as the fragment that enables it, e.g., <enabled/><data id="HomepageLocation" value="{text: Home page URL}"/>.
         let renderAdmxFragment = (elements)=>{
           return '<enabled/>' + _.map(elements, (element)=>{
             let shape;
@@ -1195,15 +1209,18 @@ ${naturalLanguageInstructions}
               // Show a number element's allowed range when it has one, e.g., {number 0-100}.
               shape = (element.min !== undefined || element.max !== undefined) ? `number ${element.min !== undefined ? element.min : ''}-${element.max !== undefined ? element.max : ''}` : 'number';
             } else if(element.type === 'list') {
-              // Show whether a list takes values alone or name,value pairs.
-              shape = element.explicitValue ? 'list of name,value' : 'list';
+              // Show what names a list's entries take: the request's, their own values, or 1, 2, 3.
+              shape = element.explicitValue ? 'list of name,value' : element.namedByValue ? 'list of value,value' : 'list';
+            } else if(element.type === 'text' && element.maxLength !== undefined) {
+              // Show a text element's length limit when it has one, e.g., {text max 500}.
+              shape = `text max ${element.maxLength}`;
             } else {
               // Show any other element by its type, e.g., {text} or {boolean}.
               shape = element.type;
             }
             let label = element.label ? `: ${_.trunc(element.label, {length: 60})}` : '';
-            // Return the element as a <data> element with a {placeholder} value, followed by * when the element is required.
-            return `<data id="${element.id}" value="{${shape}${label}}"/>${element.required ? '*' : ''}`;
+            // Return the element as a <data> element with a {placeholder} value, followed by * when it has no default to be filled in with.
+            return `<data id="${element.id}" value="{${shape}${label}}"/>${element.defaultValue === undefined ? '*' : ''}`;
           }).join('');
         };
 
@@ -1259,9 +1276,12 @@ ${naturalLanguageInstructions}
                 parts.push(`needs ${dependencyLocUri.split('/').slice(-2).join('/')}${dependencyValue !== undefined ? `=${dependencyValue}` : ''}`);
               });
             }
-            // Add the fragment that enables a template's policy, since it takes <data> elements rather than a single value.
+            // Add the fragment that enables an ADMX-backed policy, since it takes <data> elements rather than a single value.
             if(node.admxElements) {
               parts.push(renderAdmxFragment(node.admxElements));
+            } else if(node.admxBacked) {
+              // Its .admx was not in Windows' templates, so which <data> elements it takes is not known.
+              parts.push('admx');
             }
             // What the node does, only where its values do not already say: NotifyMalicious and
             // NotifyPasswordReuse both read "0=Disabled 1=Enabled", and MaxDevicePasswordFailedAttempts has no
@@ -1281,6 +1301,10 @@ ${naturalLanguageInstructions}
           }
         }
 
+        // Every element type encodes its value differently, which is where a fragment goes wrong.
+        let someProvidedNodeTakesAdmxValues = _.any(windowsCspAreasProvided, (areaName)=>{
+          return _.any(nodesByArea[areaName], (node)=>{ return !_.isEmpty(node.admxElements); });
+        });
         promptConfig.providedSchemaDescription =
 `Provided context: the Windows CSP nodes this request looks like it needs, straight from Microsoft's
 published reference.  Each group is either a Policy CSP area or a whole standalone CSP, named "<Name> CSP".
@@ -1304,12 +1328,28 @@ is a node the setting depends on, which belongs in the profile alongside it.  Th
 the node's declared DFFormat (\`node\` is an interior node that holds children, not a value): ${isWrittenFromSettings ?
   'give a value legal for it' : 'emit it\nverbatim and make <Data> legal for it'}, rather than reasoning about the value's type from its name.
 
-A node in an \`ADMX_\` area is always ADMX-backed, whatever its description says.  Any other Policy CSP node
-listed as \`chr\` with no values is either a text setting or an ADMX-backed policy, and it is ADMX-backed when
-its description says it turns something on or off -- it enables, disables, prevents, allows, or turns off a
-feature.  ${isWrittenFromSettings ?
-  'An ADMX-backed node\'s "data" is <enabled/> to apply what the description says and\n<disabled/> to stop applying it, never 1 or 0.  Otherwise the node\'s "data" is the text the\nrequest calls for.' :
-  'An ADMX-backed node\'s <Data> is <![CDATA[<enabled/>]]> to apply what the description says and\n<![CDATA[<disabled/>]]> to stop applying it, never 1 or 0.  Otherwise the node\'s <Data> is the text the\nrequest calls for.'}
+An ADMX-backed node never takes a bare value, 1 or 0 included, but a policy fragment, and its line shows the
+fragment that enables it: <enabled/> to apply what the description says, then a <data> element for each
+value the policy takes, with a {placeholder} for the value.  ${isWrittenFromSettings ?
+  'Copy the fragment into "data", keep a <data>' :
+  'Copy the fragment into <Data><![CDATA[...]]></Data>, keep a <data>'}
+element for each value the request gives and drop the rest, which are set to their Group Policy defaults
+for you, and replace each {placeholder}, braces included, with the value.  A <data> element followed by * has
+no default, so keep it whenever the policy is enabled.  To stop applying a policy, the fragment is <disabled/>
+alone.  Never write a <data> element its line does not show: nothing catches an id the policy does not define
+before the device does.  \`admx\` marks an
+ADMX-backed node whose values are not known: its fragment is <enabled/> or <disabled/> alone, and if the
+request needs a value set on it, return the "couldNotGenerateProfile" shape and name the node.  Any other
+\`chr\` node's ${isWrittenFromSettings ? '"data"' : '<Data>'} is the text the request calls for.${someProvidedNodeTakesAdmxValues ? `
+
+Encode each value by the kind its placeholder names: text as given, within its max length if it shows one;
+number as digits within its range; boolean as true or false; a choice (a=label|b=label) as the value
+before the = sign -- never the label, and never its position in the list; multiText as its strings joined
+by &#xF000;; a list as name/value pairs
+joined by &#xF000; -- for a plain list, name the entries 1, 2, 3 (1&#xF000;first&#xF000;2&#xF000;second);
+for a list of value,value, name each entry by its own value (first&#xF000;first&#xF000;second&#xF000;second);
+for a list of name,value, use the names the request gives.  The fragment is parsed as XML, so write & < > "
+inside a value as &amp; &lt; &gt; &quot;.` : ''}
 
 This is authoritative for the groups below and settles their node names, paths, formats and values.  It
 is not the whole CSP reference, and what is missing decides between two different answers.  If no node here
@@ -1325,29 +1365,14 @@ Every group that exists, with its node count, is listed after the detail.  Use i
 a setting you cannot find lives somewhere that was not provided -- the names alone do not tell you what
 is in a group, and a group's name is often not what you would guess.`;
 
-        // Written out here rather than left to the ADMX-backed rule in the CSP rules, because that rule is
-        // about Windows' own ADMX-backed nodes and says nothing about how each element's value is encoded --
-        // which is where a third-party policy goes wrong, since every element type encodes differently.
         if(admxTemplatesProvided.length > 0) {
           promptConfig.providedSchemaDescription += `
 
 A group marked "(<App> template)" is a third-party application's policies, from the ADMX template it
 publishes, rather than part of Windows.  Its LocURI follows the Policy CSP pattern with the group name as
 the area, ~ characters included: ./Device/Vendor/MSFT/Policy/Config/GoogleChrome~Policy~googlechrome~Startup/HomepageLocation,
-or under ./User/ for one marked @User.  Each one is DFFormat chr, is set with <Replace>, and never takes a
-bare value: ${isWrittenFromSettings ?
-  'its "data" is always a policy fragment.  Its line shows the fragment that enables\nit -- copy that into "data", keep a <data> element for each value the request gives' :
-  'its <Data> is always a CDATA-wrapped policy fragment.  Its line shows the fragment that enables\nit -- copy that into <Data><![CDATA[...]]></Data>, keep a <data> element for each value the request gives'}
-and drop the rest, and replace each {placeholder}, braces included, with the value.  A <data> element
-followed by * must be kept whenever the policy is enabled.  To turn a policy off, the fragment is <disabled/>
-alone.
-
-Encode each value by the kind its placeholder names: text as given; number as digits within its range;
-boolean as true or false; a choice (a=label|b=label) as the value before the = sign -- never the label,
-and never its position in the list; multiText as its strings joined by &#xF000;; a list as name/value pairs
-joined by &#xF000; -- for a plain list, name the entries 1, 2, 3 (1&#xF000;first&#xF000;2&#xF000;second);
-for a list of name,value, use the names the request gives.  The fragment is parsed as XML, so write & < > "
-inside a value as &amp; &lt; &gt; &quot;.
+or under ./User/ for one marked @User.  Each one is an ADMX-backed node, DFFormat chr, and is set with
+<Replace>.
 
 These nodes exist only once the template is installed on the device.  The command that installs it is added
 to the profile automatically after you return it.`;
@@ -1355,31 +1380,54 @@ to the profile automatically after you return it.`;
 
         promptConfig.providedSchema = `${schemaLines.join('\n')}\n\nAll groups: ${_.map(Object.keys(nodesByArea).sort(), (areaName)=>{ return `${areaName}(${nodesByArea[areaName].length})`; }).join(' ')}`;
 
+        let generalCspRules = promptConfig.rules;
         // Ahead of the existing rules on purpose.  Several of those tell the model how to decide a format
         // or a polarity from memory -- sound advice when nothing was provided, and a licence to override
         // the provided data if it is left to rank itself against them.
         promptConfig.rules = [
           'Every node name, LocURI, format and allowed value in the provided list is authoritative.  Where the list and your own recollection differ, the list is right and you are wrong -- copy the path, the format and the value from it character for character.  The rules below about choosing a format or working out what a value means apply only to a setting the list does not cover.',
-        ].concat(admxTemplatesProvided.length > 0 ? [
+        ];
+        if (admxTemplatesProvided.length > 0) {
           // The template is ~250-450KB of XML, far past what a response can hold, so the model cannot write
           // the install command -- and what it writes in trying is a truncated or invented template.
-          'Never write a ConfigOperations/ADMXInstall item, and never reproduce any part of a template.  The install command for each third-party template a profile uses is added after you return it.',
-        ] : []).concat(promptConfig.rules).concat(_.contains(windowsCspAreasProvided, 'DeviceLock') ? [
+          promptConfig.rules = promptConfig.rules.concat('Never write a ConfigOperations/ADMXInstall item, and never reproduce any part of a template.  The install command for each third-party template a profile uses is added after you return it.');
+        }
+
+        // Add the general CSP rules after the initial general rule and initial ADMX rule.
+        promptConfig.rules = promptConfig.rules.concat(generalCspRules);
+
+        // Node specific instructions
+        if (_.contains(windowsCspAreasProvided, 'DeviceLock')) {
           // Both sets sit in one area under lookalike names, and only one of them is the account password policy.
-          'The DeviceLock area holds two separate sets of password nodes, and they are not interchangeable.  MinimumPasswordLength, PasswordComplexity, PasswordHistorySize, MaximumPasswordAge and MinimumPasswordAge are Windows\' own password policy for user accounts.  Use them for any request about what a password must be -- its length, complexity, history or age -- however it names the password: "password", "account password", "login password" and "device password" all mean this.  They do not depend on DevicePasswordEnabled, so set them without it.  The one node they can need is RelaxMinimumPasswordLengthLimits: Windows holds MinimumPasswordLength to 14 unless that node is also set to 1, so set it when the requested length is above 14 and leave it out otherwise.  Say in "caveats" that they apply only from Windows 11, version 22H2 or 23H2 with KB5053657, and version 24H2.  DevicePasswordEnabled and the nodes that need it (MinDevicePasswordLength, AlphanumericDevicePasswordRequired, MinDevicePasswordComplexCharacters and the rest) are the device lock, whose rules apply to a PIN as well as a password.  Use them for password requirements only when the request names a PIN, the device lock, or Windows 10, which the account nodes do not reach.  A request for something only the device lock has -- requiring a password to unlock the device at all, locking after idle time, acting on failed attempts -- still uses its nodes.  Never set nodes from both sets for the same requirement.  A note saying which set the profile used, and how to ask for the other, is added to "deliveryNotes" for you, so do not write one.',
-          // Written from commands, the builder puts them in this order itself.
-          ...(isWrittenFromSettings ? [] : [
-            'Write DeviceLock/DevicePasswordEnabled first and DeviceLock/AlphanumericDevicePasswordRequired next, ahead of every other node.  Setting either one resets MinDevicePasswordLength and MinDevicePasswordComplexCharacters, so a value written before them is lost.',
-          ]),
-        ] : []).concat(_.contains(windowsCspAreasProvided, 'PassportForWork CSP') ? [
+          let deviceLockRules = ['The DeviceLock area holds two separate sets of password nodes, and they are not interchangeable.  MinimumPasswordLength, PasswordComplexity, PasswordHistorySize, MaximumPasswordAge and MinimumPasswordAge are Windows\' own password policy for user accounts.  Use them for any request about what a password must be -- its length, complexity, history or age -- however it names the password: "password", "account password", "login password" and "device password" all mean this.  They do not depend on DevicePasswordEnabled, so set them without it.  The one node they can need is RelaxMinimumPasswordLengthLimits: Windows holds MinimumPasswordLength to 14 unless that node is also set to 1, so set it when the requested length is above 14 and leave it out otherwise.  Say in "caveats" that they apply only from Windows 11, version 22H2 or 23H2 with KB5053657, and version 24H2.  DevicePasswordEnabled and the nodes that need it (MinDevicePasswordLength, AlphanumericDevicePasswordRequired, MinDevicePasswordComplexCharacters and the rest) are the device lock, whose rules apply to a PIN as well as a password.  Use them for password requirements only when the request names a PIN, the device lock, or Windows 10, which the account nodes do not reach.  A request for something only the device lock has -- requiring a password to unlock the device at all, locking after idle time, wiping the device or forcing BitLocker recovery after failed attempts -- still uses its nodes.  Never set nodes from both sets for the same requirement.  A note saying which set the profile used, and how to ask for the other, is added to "deliveryNotes" for you, so do not write one.'];
+          // Microsoft's description of AccountLockoutPolicy leaves out its format, and the device rejects any other.
+          // MaxDevicePasswordFailedAttempts is the lookalike: on a PC it forces BitLocker recovery.
+          deviceLockRules = deviceLockRules.concat('Locking accounts after failed sign-in attempts, however the request words it ("lock the account after 5 failed attempts", "lockout after 5 attempts", "account lockout"), is AccountLockoutPolicy alone.  Never use MaxDevicePasswordFailedAttempts for it: on a PC that node forces BitLocker recovery, which locks everyone out of the whole device, so use it only when the request asks to wipe the device or force BitLocker recovery.  AccountLockoutPolicy\'s value is exactly AccountLockoutDuration:<minutes>, AccountLockoutThreshold:<attempts>, ResetAccountLockoutCounterAfter:<minutes>, all three in that order and nothing else, e.g. AccountLockoutDuration:15, AccountLockoutThreshold:5, ResetAccountLockoutCounterAfter:15.  Use each number the request gives exactly as given, and fill in any it leaves out from Microsoft\'s security baseline: 10 attempts, a 15-minute duration and a 15-minute reset time.  Windows requires a duration other than 0 to be at least the reset time, so when a number you filled in would break that, raise a filled-in duration to the reset time or lower a filled-in reset time to the duration.  Never change a number the request gives, even when the request\'s own duration is shorter than its reset time.  A threshold of 0 turns account lockout off.  Use a duration of 0, which keeps accounts locked until an administrator unlocks them, only when the request asks for that, and keep its reset time as the request gives it or 15: the reset time is never 0.  A note listing the values and the Windows versions they apply to, or saying which number to change, is added to "deliveryNotes" for you, so do not write one.');
+          if (!isWrittenFromSettings) {
+            // Written from commands, the builder puts them in this order itself.
+            deviceLockRules = deviceLockRules.concat('Write DeviceLock/DevicePasswordEnabled first and DeviceLock/AlphanumericDevicePasswordRequired next, ahead of every other node.  Setting either one resets MinDevicePasswordLength and MinDevicePasswordComplexCharacters, so a value written before them is lost.');
+          }
+
+          promptConfig.rules = promptConfig.rules.concat(deviceLockRules);
+        }
+        if (_.contains(windowsCspAreasProvided, 'PassportForWork CSP')) {
           // {TenantId} is the Entra tenant the device is joined to.  Neither the generator nor Fleet knows it for every
           // host, and the placeholder deploys without complaint and enforces nothing.
-          'Every PassportForWork node under {TenantId} -- UsePassportForWork, the PINComplexity nodes, EnablePinRecovery and the rest -- applies only to devices joined to that Microsoft Entra tenant, and {TenantId} must be replaced with the tenant\'s ID: a GUID, written without braces.  Use these nodes only when the instructions give the tenant ID.  Otherwise never write one, and never write a placeholder in place of the ID.  Without a tenant ID, a PIN rule the device lock also has -- a minimum length, a numeric or alphanumeric PIN, history, expiration -- uses the device lock\'s nodes, with DevicePasswordEnabled set to 0.  Anything else under {TenantId} returns the "couldNotGenerateProfile" shape, saying that the instructions need to include the Microsoft Entra tenant ID.  PassportForWork nodes outside {TenantId}, such as Biometrics and DynamicLock, need no tenant ID.  Notes about the tenant and the device lock are added to "deliveryNotes" for you, so do not write one.',
-        ] : []).concat(_.contains(windowsCspAreasProvided, 'ADMX_ControlPanelDisplay') ? [
+          promptConfig.rules = promptConfig.rules.concat('Every PassportForWork node under {TenantId} -- UsePassportForWork, the PINComplexity nodes, EnablePinRecovery and the rest -- applies only to devices joined to that Microsoft Entra tenant, and {TenantId} must be replaced with the tenant\'s ID: a GUID, written without braces.  Use these nodes only when the instructions give the tenant ID.  Otherwise never write one, and never write a placeholder in place of the ID.  Without a tenant ID, a PIN rule the device lock also has -- a minimum length, a numeric or alphanumeric PIN, history, expiration -- uses the device lock\'s nodes, with DevicePasswordEnabled set to 0.  Anything else under {TenantId} returns the "couldNotGenerateProfile" shape, saying that the instructions need to include the Microsoft Entra tenant ID.  PassportForWork nodes outside {TenantId}, such as Biometrics and DynamicLock, need no tenant ID.  Notes about the tenant and the device lock are added to "deliveryNotes" for you, so do not write one.');
+        }
+        if (_.contains(windowsCspAreasProvided, 'ADMX_W32Time') || _.contains(windowsCspAreasProvided, 'MixedReality')) {
+          // Left out, the type is filled in with its default, which deploys cleanly and never uses the server.
+          promptConfig.rules = promptConfig.rules.concat('A request that names a time server sets W32TIME_Type to NTP alongside W32TIME_NtpServer, in ADMX_W32Time/W32TIME_POLICY_CONFIGURE_NTPCLIENT or MixedReality/ConfigureNtpClient: its default, NT5DS, syncs with the domain hierarchy and ignores the server.');
+        }
+        if (_.contains(windowsCspAreasProvided, 'ADMX_ControlPanelDisplay')) {
           // The lock fully holds only with an image set too, which a request to lock the wallpaper rarely gives, and
           // left to itself the model declines rather than generate the lock alone.
-          'A request to lock the desktop wallpaper or stop users changing it is ADMX_ControlPanelDisplay/CPL_Personalization_NoDesktopBackgroundUI, enabled, under ./User/ -- even when the request names no image, and its being @User is no reason to decline.  Set an image alongside it only when the request gives one, and never invent one.  A note saying the lock needs an image is added to "deliveryNotes" for you, so do not write one.',
-        ] : []);
+          promptConfig.rules = promptConfig.rules.concat('A request to lock the desktop wallpaper or stop users changing it is ADMX_ControlPanelDisplay/CPL_Personalization_NoDesktopBackgroundUI, enabled, under ./User/ -- even when the request names no image, and its being @User is no reason to decline.  Set an image alongside it only when the request gives one, and never invent one.  A note saying the lock needs an image is added to "deliveryNotes" for you, so do not write one.');
+        }
+        if (_.contains(windowsCspAreasProvided, 'UserRights')) {
+          // A UserRights value replaces the right's holders outright, so a malformed one leaves the right with no one.
+          promptConfig.rules = promptConfig.rules.concat('Every UserRights node\'s value is the list of accounts and groups that hold that right, and nothing else.  Each entry is a security identifier prefixed with * (*S-1-5-32-544) or an account or group name, and entries are separated by &#xF000;, written as those eight characters: *S-1-5-32-544&#xF000;*S-1-5-32-545.  Never separate entries with a semicolon, comma, space, tab or newline, and never wrap the list in XML, CDATA or <GroupConfiguration>, which belongs to LocalUsersAndGroups/Configure.  Write Windows\' built-in groups as their well-known SIDs rather than their names, which change with the display language: Administrators *S-1-5-32-544, Users *S-1-5-32-545, Guests *S-1-5-32-546, Backup Operators *S-1-5-32-551, Remote Desktop Users *S-1-5-32-555, Authenticated Users *S-1-5-11, Everyone *S-1-1-0, Local account *S-1-5-113.  The list replaces every account that held the right before, so name in "caveats" any account the request leaves out that held it by default.  For AllowLocalLogOn and AllowLogOnThroughRemoteDesktop, also say in "caveats" that a list without Administrators can lock every administrator out of the device.');
+        }
         // The URL stays useful as somewhere a human can check the work, but it is no longer where the
         // model is being told to get the settings from.
         promptConfig.references = [

@@ -1,6 +1,6 @@
 # Limit AI agents to compliant devices with conditional access
 
-AI coding agents like Claude Code, Codex, GitHub Copilot CLI, and Cursor sign in as the user. When that sign-in goes through your identity provider (IdP), Fleet's [conditional access](https://fleetdm.com/guides/conditional-access) blocks it on hosts that aren't managed by Fleet or are failing your policies. This guide puts each agent behind your IdP and adds policies that catch the ways agents skip it, like plaintext API keys and MCP tokens. It also gives you scripts to stop agents on a host and restore them later.
+AI coding agents like Claude Code, Codex, GitHub Copilot CLI, and Grok Build sign in as the user. When that sign-in goes through your identity provider (IdP), Fleet's [conditional access](https://fleetdm.com/guides/conditional-access) blocks it on hosts that aren't managed by Fleet or are failing your policies. This guide puts each agent behind your IdP and adds policies that catch the ways agents skip it, like plaintext API keys and MCP tokens. It also gives you scripts to stop agents on a host and restore them later.
 
 How it works:
 
@@ -38,7 +38,7 @@ WITH agents(agent, suffix) AS (
     ('Claude Code', '/.claude'),
     ('Codex', '/.codex'),
     ('Copilot CLI', '/.copilot'),
-    ('Cursor', '/.cursor'),
+    ('Grok Build', '/.cursor'),
     ('Gemini CLI', '/.gemini'),
     ('Windsurf', '/.codeium/windsurf')
 ),
@@ -64,7 +64,7 @@ To block agents you haven't approved, add a policy that fails when one is found.
 ```sql
 SELECT 1 WHERE NOT EXISTS (
   SELECT 1 FROM paths p JOIN file f ON f.path = p.path
-  WHERE p.agent NOT IN ('Claude Code', 'Cursor')
+  WHERE p.agent NOT IN ('Claude Code', 'Grok Build')
 );
 ```
 
@@ -98,7 +98,7 @@ For each policy, head to **Policies**, select the fleet, select **Add policy**, 
 
 ### No plaintext AI or MCP credentials
 
-This policy works on macOS, Windows, and Linux. It checks shell profiles, agent settings (Claude Code, Codex, Copilot CLI, and Gemini CLI), and MCP configs (Claude Desktop, Cursor, and VS Code) for Anthropic, OpenAI, GitHub, GitLab, and Slack keys:
+This policy works on macOS, Windows, and Linux. It checks shell profiles, agent settings (Claude Code, Codex, Copilot CLI, and Gemini CLI), and MCP configs (Claude Desktop, Grok Build, and VS Code) for Anthropic, OpenAI, GitHub, GitLab, and Slack keys:
 
 ```sql
 WITH files(suffix) AS (
@@ -185,7 +185,7 @@ Use these scripts to stop agents on a host, for example during an incident, and 
 - [`stop-ai-agents.sh`](https://github.com/fleetdm/fleet/blob/main/docs/solutions/all/scripts/stop-ai-agents.sh) and [`restore-ai-agents.sh`](https://github.com/fleetdm/fleet/blob/main/docs/solutions/all/scripts/restore-ai-agents.sh) for macOS and Linux
 - [`stop-ai-agents.ps1`](https://github.com/fleetdm/fleet/blob/main/docs/solutions/all/scripts/stop-ai-agents.ps1) and [`restore-ai-agents.ps1`](https://github.com/fleetdm/fleet/blob/main/docs/solutions/all/scripts/restore-ai-agents.ps1) for Windows
 
-The stop script renames the `claude`, `codex`, `copilot`, `cursor-agent`, and `gemini` commands and the Cursor app with a `.fleet-disabled` suffix, then stops any that are running. The restore script removes the suffix. On Linux, the stop script quits Cursor but doesn't rename it.
+The stop script renames the `claude`, `codex`, `copilot`, `cursor-agent`, and `gemini` commands and the Grok Build app (`Cursor.app`) with a `.fleet-disabled` suffix, then stops any that are running. The restore script removes the suffix. On Linux, the stop script quits Grok Build but doesn't rename it.
 
 1. Head to **Controls** > **Scripts**, select the fleet, and upload all four scripts.
 2. To stop agents on a host, head to **Hosts**, select the host, and select **Actions** > **Run script**. Run `stop-ai-agents.sh` or `stop-ai-agents.ps1`.
@@ -193,7 +193,7 @@ The stop script renames the `claude`, `codex`, `copilot`, `cursor-agent`, and `g
 
 To stop agents automatically when a host fails a policy, head to **Policies**, select the fleet, and select the edit icon in the policy's **Automation** column. Set **Automation** to **Run script**, pick the stop script, and select **Save**. A policy runs one automation, so use a separate policy from the ones you set to **Conditional access** in Step 5.
 
-> **Note:** The scripts stop running agents and keep them from starting the usual way, but they don't block them. A renamed app or command still runs if the user opens it directly, like the Cursor app from Finder. A user who owns an install, like `~/.local/bin/claude`, can also rename it back or reinstall the agent. Conditional access keeps them from signing in again.
+> **Note:** The scripts stop running agents and keep them from starting the usual way, but they don't block them. A renamed app or command still runs if the user opens it directly, like the Grok Build app from Finder. A user who owns an install, like `~/.local/bin/claude`, can also rename it back or reinstall the agent. Conditional access keeps them from signing in again.
 
 ## Further reading
 
@@ -206,4 +206,4 @@ To stop agents automatically when a host fails a policy, head to **Policies**, s
 <meta name="authorGitHubUsername" value="kitzy">
 <meta name="category" value="guides">
 <meta name="publishedOn" value="2026-12-02">
-<meta name="description" value="Block AI agents like Claude Code, Codex, and Cursor from reaching company data unless the host is managed by Fleet and passing policies.">
+<meta name="description" value="Block AI agents like Claude Code, Codex, and Grok Build from reaching company data unless the host is managed by Fleet and passing policies.">
