@@ -1,19 +1,12 @@
 # Windows zero touch without Entra or Autopilot
 
-The best way to do [Autopilot without Autopilot](https://fleetdm.com/articles/autopilot-without-autopilot) is a Fleet factory image ([coming soon](https://github.com/fleetdm/fleet/issues/57617)). It signs the end user in with your identity provider (IdP) and installs their software before they reach the Windows desktop. Fleet builds the Windows image for you and sends it to your PC maker (OEM), and the OEM ships computers straight to your end users. Watch a [preview](https://www.youtube.com/watch?v=RHd214noYKs) of what end users see.
+Zero touch with Fleet signs the end user in with your identity provider (IdP) and installs their software before they reach the Windows desktop. It doesn't use Windows Autopilot, so it doesn't need Microsoft Entra ID. Watch a [preview](https://www.youtube.com/watch?v=dhcDhM1-Vbg) of what end users see.
 
-You can do zero touch today with a [provisioning package](https://fleetdm.com/guides/preinstall-fleets-agent-on-windows-with-a-provisioning-package): a partner preinstalls Fleet's agent (fleetd), and new computers enroll in Fleet the first time they're online.
+You prepare each computer with a [provisioning package](https://fleetdm.com/guides/preinstall-fleets-agent-on-windows-with-a-provisioning-package) and an `Unattend.xml` file, or a partner does it for you. You can also capture a prepared computer as an image to keep deploying it, or give the image to your OEM to flash computers quickly. A Fleet factory image is [coming soon](https://github.com/fleetdm/fleet/issues/57617).
 
 ## What's new
 
-With a [provisioning package](https://fleetdm.com/guides/preinstall-fleets-agent-on-windows-with-a-provisioning-package), the end user creates their own Windows account during setup, and software installs after they sign in. With a Fleet factory image, all of that happens first:
-
-| | Provisioning package | Fleet factory image |
-|---|---|---|
-| Who prepares the computer | Your partner applies the package | Your OEM loads Fleet's image at the factory |
-| IdP sign-in | Not available | Before the first Windows sign-in |
-| Setup experience software | Installs after the first sign-in | Installs before the first sign-in |
-| Windows account | Created by the end user | Created by Fleet from the end user's IdP account |
+Before Fleet 5.1.0, a provisioning package only installed Fleet's agent (fleetd). The end user created their own Windows account during setup, and software installed after they signed in. Now the package also signs the end user in with your IdP and installs their software before they reach the desktop.
 
 ## Still no Entra ID
 
@@ -23,9 +16,10 @@ With Fleet, the computer arrives with fleetd already on it, so it knows where to
 
 ## Prerequisites
 
-- Fleet Premium 5.2.0 (January 2027) or later, with [Windows MDM turned on](https://fleetdm.com/guides/windows-mdm-setup).
-- Your IdP connected in **Settings > Integrations > Identity provider (IdP)**.
-- Windows 11 Pro computers ordered through your OEM's custom factory image program.
+- Fleet Premium 5.1.0 or later, with [Windows MDM turned on](https://fleetdm.com/guides/windows-mdm-setup).
+- Your IdP connected in **Settings > Integrations > Identity provider (IdP)**. If you haven't connected an IdP, end users see an error during setup.
+- Windows 11 Pro, Enterprise, or Education computers. Windows Home can't turn on MDM.
+- Everything in the provisioning package guide's [prerequisites](https://fleetdm.com/guides/preinstall-fleets-agent-on-windows-with-a-provisioning-package#prerequisites).
 
 ## Step 1: Set up the fleet for new computers
 
@@ -38,17 +32,55 @@ Choose the fleet new computers should join, then set up what happens on first bo
 
 Learn more in the [Windows and Linux setup experience guide](https://fleetdm.com/guides/windows-linux-setup-experience).
 
-## Step 2: Fleet provides your image
+## Step 2: Build the provisioning package
 
-Fleet builds a Windows 11 image with fleetd set up for that fleet, tests it, and sends it to your OEM.
+Follow the provisioning package guide from [Create the provisioning package](https://fleetdm.com/guides/preinstall-fleets-agent-on-windows-with-a-provisioning-package#create-the-provisioning-package) through [Export the package](https://fleetdm.com/guides/preinstall-fleets-agent-on-windows-with-a-provisioning-package#export-the-package).
 
-> **Note:** Fleet is working on turning the factory image into a provisioning package. Today, computers get the Windows version the image was built with. With a provisioning package, they'll keep the up-to-date Windows version your OEM ships.
+## Step 3: Create an Unattend.xml file
 
-## Step 3: Order computers
+An `Unattend.xml` file tells Windows setup which pages to skip during out of box experience (OOBE). To author one, use [Windows System Image Manager](https://learn.microsoft.com/en-us/windows-hardware/customize/desktop/wsim/windows-system-image-manager-technical-reference), which is part of the Windows Assessment and Deployment Kit (ADK).
 
-Order computers from your OEM as usual. The OEM loads the image at the factory and ships each computer straight to the end user.
+This example hides four Windows setup pages.
 
-Changes you make to the fleet in Step 1, like adding software, apply to every new computer that enrolls right away. You don't need a new image.
+| Setting | Page Windows hides |
+|---|---|
+| `HideEULAPage` | Microsoft Software License Terms |
+| `HideOEMRegistrationScreen` | OEM registration |
+| `HideOnlineAccountScreens` | Sign in with a Microsoft account |
+| `ProtectYourPC` | Help protect your computer and improve Windows automatically |
+
+```xml
+<?xml version="1.0" encoding="utf-8"?>
+<unattend xmlns="urn:schemas-microsoft-com:unattend">
+  <settings pass="oobeSystem">
+    <component name="Microsoft-Windows-Shell-Setup" processorArchitecture="amd64" publicKeyToken="31bf3856ad364e35" language="neutral" versionScope="nonSxS">
+      <OOBE>
+        <HideEULAPage>true</HideEULAPage>
+        <HideOEMRegistrationScreen>true</HideOEMRegistrationScreen>
+        <HideOnlineAccountScreens>true</HideOnlineAccountScreens>
+        <ProtectYourPC>3</ProtectYourPC>
+      </OOBE>
+    </component>
+  </settings>
+</unattend>
+```
+
+See Microsoft's [OOBE settings](https://learn.microsoft.com/en-us/windows-hardware/customize/desktop/unattend/microsoft-windows-shell-setup-oobe) for every page you can hide and the other values each setting accepts.
+
+> **Note:** Don't hide the Join Wireless Network page (`HideWirelessSetupInOOBE`) unless the computers connect with Ethernet. End users need a network connection to sign in.
+
+## Step 4: Put the files on the computers
+
+Copy the files to each computer before the end user turns it on:
+
+1. Copy the `.ppkg` file to `C:\ProgramData\Microsoft\Provisioning\`.
+2. Copy `Unattend.xml` to `C:\Windows\Panther\Unattend\`.
+
+If your OEM or partner prepares the computers, give them both files and these locations.
+
+## Optional: Make an image
+
+After you place the files on a computer, you can capture it as an image to keep deploying the same setup. Your OEM can also load the image at the factory to flash computers quickly. Changes you make to the fleet in Step 1, like adding software, apply to every new computer that enrolls right away. You don't need a new image.
 
 ## What end users see
 
