@@ -115,15 +115,6 @@ SELECT
 SELECT email FROM users
 ```
 
-## conditional_access_microsoft_device_id_windows
-
-- Platforms: windows
-
-- Query:
-```sql
-SELECT subject AS device_id FROM certificates WHERE issuer LIKE 'net + windows + MS-Organization-Access%' LIMIT 1;
-```
-
 ## disk_encryption_darwin
 
 - Platforms: darwin

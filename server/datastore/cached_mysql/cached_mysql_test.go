@@ -364,6 +364,79 @@ func TestCachedEULAMetadata(t *testing.T) {
 	}, 3*time.Second, 50*time.Millisecond)
 }
 
+func TestCachedConditionalAccessMicrosoft(t *testing.T) {
+	t.Parallel()
+
+	mockedDS := new(mock.Store)
+	ds := New(mockedDS, WithConditionalAccessMicrosoftExpiration(time.Second))
+	ctx := t.Context()
+
+	var stored *fleet.ConditionalAccessMicrosoftIntegration
+	reads := 0
+	mockedDS.ConditionalAccessMicrosoftGetFunc = func(ctx context.Context) (*fleet.ConditionalAccessMicrosoftIntegration, error) {
+		reads++
+		if stored == nil {
+			return nil, common_mysql.NotFound("ConditionalAccessMicrosoftIntegration")
+		}
+		clone := *stored
+		return &clone, nil
+	}
+	mockedDS.ConditionalAccessMicrosoftCreateIntegrationFunc = func(ctx context.Context, tenantID, proxyServerSecret string) error {
+		stored = &fleet.ConditionalAccessMicrosoftIntegration{TenantID: tenantID, ProxyServerSecret: proxyServerSecret}
+		return nil
+	}
+	mockedDS.ConditionalAccessMicrosoftMarkSetupDoneFunc = func(ctx context.Context) error {
+		stored.SetupDone = true
+		return nil
+	}
+	mockedDS.ConditionalAccessMicrosoftDeleteFunc = func(ctx context.Context) error {
+		stored = nil
+		return nil
+	}
+
+	// "not configured" is cached too: it is the common answer
+	_, err := ds.ConditionalAccessMicrosoftGet(ctx)
+	require.True(t, fleet.IsNotFound(err))
+	_, err = ds.ConditionalAccessMicrosoftGet(ctx)
+	require.True(t, fleet.IsNotFound(err))
+	require.Equal(t, 1, reads)
+
+	// writes through the cached store invalidate the entry
+	require.NoError(t, ds.ConditionalAccessMicrosoftCreateIntegration(ctx, "tenant", "secret"))
+	integration, err := ds.ConditionalAccessMicrosoftGet(ctx)
+	require.NoError(t, err)
+	require.Equal(t, "tenant", integration.TenantID)
+	require.False(t, integration.SetupDone)
+	require.Equal(t, 2, reads)
+
+	// served from the cache, and mutating the result must not poison it
+	integration.TenantID = "changed"
+	integration, err = ds.ConditionalAccessMicrosoftGet(ctx)
+	require.NoError(t, err)
+	require.Equal(t, "tenant", integration.TenantID)
+	require.Equal(t, 2, reads)
+
+	require.NoError(t, ds.ConditionalAccessMicrosoftMarkSetupDone(ctx))
+	integration, err = ds.ConditionalAccessMicrosoftGet(ctx)
+	require.NoError(t, err)
+	require.True(t, integration.SetupDone)
+	require.Equal(t, 3, reads)
+
+	require.NoError(t, ds.ConditionalAccessMicrosoftDelete(ctx))
+	_, err = ds.ConditionalAccessMicrosoftGet(ctx)
+	require.True(t, fleet.IsNotFound(err))
+	require.Equal(t, 4, reads)
+
+	// a write on another instance is only seen once the entry expires
+	stored = &fleet.ConditionalAccessMicrosoftIntegration{TenantID: "other-instance"}
+	_, err = ds.ConditionalAccessMicrosoftGet(ctx)
+	require.True(t, fleet.IsNotFound(err))
+	require.Eventually(t, func() bool {
+		integration, err := ds.ConditionalAccessMicrosoftGet(ctx)
+		return err == nil && integration.TenantID == "other-instance"
+	}, 3*time.Second, 50*time.Millisecond)
+}
+
 func TestCachedTeamAgentOptions(t *testing.T) {
 	t.Parallel()
 

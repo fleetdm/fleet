@@ -295,10 +295,7 @@ func (svc *Service) EnrollOsquery(ctx context.Context, enrollSecret, hostIdentif
 		ctx,
 		svc.config,
 		appConfig,
-		features,
-		osquery_utils.Integrations{
-			ConditionalAccessMicrosoft: false, // here we are just using a few ingestion functions, so no need to set.
-		}, nil, // Ok ... the following queries do not need the Team's MDM config
+		features, nil, // Ok ... the following queries do not need the Team's MDM config
 	)
 	save := false
 	if r, ok := hostDetails["os_version"]; ok {
@@ -1346,9 +1343,6 @@ func (svc *Service) loadHostDetailQueryConfig(ctx context.Context, host *fleet.H
 		svc.config,
 		appConfig,
 		features,
-		osquery_utils.Integrations{
-			ConditionalAccessMicrosoft: svc.hostRequiresConditionalAccessMicrosoftIngestion(ctx, host),
-		},
 		mdmTeamConfig,
 	)
 
@@ -1433,24 +1427,6 @@ func (svc *Service) detailQueriesForHost(ctx context.Context, host *fleet.Host) 
 	}
 
 	return queries, discovery, nil
-}
-
-func (svc *Service) hostRequiresConditionalAccessMicrosoftIngestion(ctx context.Context, host *fleet.Host) bool {
-	if host.Platform != "darwin" && host.Platform != "windows" {
-		return false
-	}
-
-	conditionalAccessConfigured, conditionalAccessEnabledForTeam, err := svc.conditionalAccessConfiguredAndEnabledForTeam(ctx, host.TeamID)
-	if err != nil {
-		svc.logger.ErrorContext(
-			ctx, "load conditional access configured and enabled, skipping ingestion",
-			"host_id", host.ID,
-			"err", err,
-		)
-		return false
-	}
-
-	return conditionalAccessConfigured && conditionalAccessEnabledForTeam
 }
 
 func (svc *Service) shouldUpdate(lastUpdated time.Time, interval time.Duration, hostID uint) bool {
@@ -3678,49 +3654,53 @@ func (svc *Service) processScriptsForNewlyFailingPolicies(
 	return nil
 }
 
-func (svc *Service) conditionalAccessConfiguredAndEnabledForTeam(ctx context.Context, hostTeamID *uint) (configured bool, enabledForTeam bool, err error) {
+// conditionalAccessConfiguredAndEnabledForTeam returns the integration if it is fully configured (nil
+// otherwise), and whether conditional access is enabled for the team.
+func (svc *Service) conditionalAccessConfiguredAndEnabledForTeam(ctx context.Context, hostTeamID *uint) (
+	integration *fleet.ConditionalAccessMicrosoftIntegration, enabledForTeam bool, err error,
+) {
 	// Conditional access is a Fleet Premium feature. Gate on the current license
 	// tier so that an integration left over from a previous Premium license
 	// (e.g. after a downgrade or expiry) doesn't keep the feature active.
 	if !license.IsPremium(ctx) {
-		return false, false, nil
+		return nil, false, nil
 	}
 
 	// Check if the integration is fully configured.
-	integration, err := svc.ds.ConditionalAccessMicrosoftGet(ctx)
+	integration, err = svc.ds.ConditionalAccessMicrosoftGet(ctx)
 	if err != nil {
 		if fleet.IsNotFound(err) {
-			return false, false, nil
+			return nil, false, nil
 		}
-		return false, false, ctxerr.Wrap(ctx, err, "failed to load the integration")
+		return nil, false, ctxerr.Wrap(ctx, err, "failed to load the integration")
 	}
 	if !integration.SetupDone {
-		return false, false, nil
+		return nil, false, nil
 	}
 
 	if hostTeamID == nil {
 		// Configuration for "No team" is stored in the main appconfig.
 		cfg, err := svc.ds.AppConfig(ctx)
 		if err != nil {
-			return false, false, ctxerr.Wrap(ctx, err, "failed to load appconfig")
+			return nil, false, ctxerr.Wrap(ctx, err, "failed to load appconfig")
 		}
 		var conditionalAccessEnabled bool
 		if cfg.Integrations.ConditionalAccessEnabled.Set {
 			conditionalAccessEnabled = cfg.Integrations.ConditionalAccessEnabled.Value
 		}
-		return true, conditionalAccessEnabled, nil
+		return integration, conditionalAccessEnabled, nil
 	}
 
 	// Host belongs to a team, thus we load the team configuration.
 	team, err := svc.ds.TeamLite(ctx, *hostTeamID)
 	if err != nil {
-		return false, false, ctxerr.Wrap(ctx, err, "failed to load team config")
+		return nil, false, ctxerr.Wrap(ctx, err, "failed to load team config")
 	}
 	var teamConditionalAccessEnabled bool
 	if team.Config.Integrations.ConditionalAccessEnabled.Set {
 		teamConditionalAccessEnabled = team.Config.Integrations.ConditionalAccessEnabled.Value
 	}
-	return true, teamConditionalAccessEnabled, nil
+	return integration, teamConditionalAccessEnabled, nil
 }
 
 func (svc *Service) processConditionalAccessForNewlyFailingPolicies(
@@ -3736,12 +3716,12 @@ func (svc *Service) processConditionalAccessForNewlyFailingPolicies(
 		return nil
 	}
 
-	configured, enabledForTeam, err := svc.conditionalAccessConfiguredAndEnabledForTeam(ctx, hostTeamID)
+	integration, enabledForTeam, err := svc.conditionalAccessConfiguredAndEnabledForTeam(ctx, hostTeamID)
 	if err != nil {
 		return ctxerr.Wrap(ctx, err, "failed to check for conditional access configuration")
 	}
 
-	if !configured || !enabledForTeam {
+	if integration == nil || !enabledForTeam {
 		// Nothing to do, feature not configured or not enabled for this host's team.
 		return nil
 	}

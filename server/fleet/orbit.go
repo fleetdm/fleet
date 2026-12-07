@@ -116,7 +116,7 @@ type OrbitConfig struct {
 	// persistent WebSocket to the server as a check-in notification channel
 	// (ADR-0011). Absent (nil) means disabled; old orbit versions ignore it.
 	WebSocketTransport *OrbitWebSocketTransportConfig `json:"websocket_transport,omitempty"`
-	// EntraDeviceTokenRequest, when set, asks fleetd on macOS to get an Entra ID token
+	// EntraDeviceTokenRequest, when set, asks fleetd on macOS or Windows to get an Entra ID token
 	// proving the device's Entra device ID and post it to the server, for the Microsoft
 	// "Conditional access" integration. Its values only change with the integration.
 	EntraDeviceTokenRequest *OrbitEntraDeviceTokenRequest `json:"entra_device_token_request,omitempty"`

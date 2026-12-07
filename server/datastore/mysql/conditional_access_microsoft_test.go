@@ -2,9 +2,12 @@ package mysql
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	"github.com/fleetdm/fleet/v4/server/fleet"
+	"github.com/google/uuid"
+	"github.com/jmoiron/sqlx"
 	"github.com/stretchr/testify/require"
 )
 
@@ -18,6 +21,7 @@ func TestConditionalAccess(t *testing.T) {
 		{"Setup", testConditionalAccessSetup},
 		{"Hosts", testConditionalAccessHosts},
 		{"DeviceIDOneHost", testConditionalAccessDeviceIDOneHost},
+		{"DeviceIDSignedOwner", testConditionalAccessDeviceIDSignedOwner},
 	}
 
 	for _, c := range cases {
@@ -298,6 +302,20 @@ func TestExtractWindowsBuildVersion(t *testing.T) {
 	}
 }
 
+// assertConditionalAccessDeviceID checks the device ID stored for the host, verified or not; an
+// empty deviceID means the host has none.
+func assertConditionalAccessDeviceID(t *testing.T, ds *Datastore, hostID uint, deviceID string) {
+	t.Helper()
+	var got []string
+	require.NoError(t, sqlx.SelectContext(t.Context(), ds.writer(t.Context()), &got,
+		`SELECT device_id FROM microsoft_compliance_partner_host_statuses WHERE host_id = ?`, hostID))
+	if deviceID == "" {
+		require.Empty(t, got)
+		return
+	}
+	require.Equal(t, []string{deviceID}, got)
+}
+
 func testConditionalAccessDeviceIDOneHost(t *testing.T, ds *Datastore) {
 	ctx := t.Context()
 
@@ -306,15 +324,7 @@ func testConditionalAccessDeviceIDOneHost(t *testing.T, ds *Datastore) {
 	win1 := newTestHostWithPlatform(t, ds, "win1", "windows", nil)
 	win2 := newTestHostWithPlatform(t, ds, "win2", "windows", nil)
 	var conflictErr *fleet.ConflictError
-	assertDeviceID := func(hostID uint, deviceID string) {
-		status, err := ds.LoadHostConditionalAccessStatus(ctx, hostID)
-		if deviceID == "" {
-			require.True(t, fleet.IsNotFound(err), err)
-			return
-		}
-		require.NoError(t, err)
-		require.Equal(t, deviceID, status.DeviceID)
-	}
+	assertDeviceID := func(hostID uint, deviceID string) { assertConditionalAccessDeviceID(t, ds, hostID, deviceID) }
 
 	changed, err := ds.CreateHostConditionalAccessStatus(ctx, mac1.ID, "macDeviceID", "user1@example.com", true)
 	require.NoError(t, err)
@@ -337,6 +347,10 @@ func testConditionalAccessDeviceIDOneHost(t *testing.T, ds *Datastore) {
 	changed, err = ds.CreateHostConditionalAccessStatus(ctx, win1.ID, "winDeviceID", "", false)
 	require.NoError(t, err)
 	require.True(t, changed)
+	// Fleet only reports verified device IDs, so an unverified one (e.g. written by an older Fleet
+	// server against an upgraded database) loads as no status.
+	_, err = ds.LoadHostConditionalAccessStatus(ctx, win1.ID)
+	require.True(t, fleet.IsNotFound(err), err)
 	_, err = ds.CreateHostConditionalAccessStatus(ctx, win2.ID, "winDeviceID", "", false)
 	require.ErrorAs(t, err, &conflictErr)
 	assertDeviceID(win2.ID, "")
@@ -366,4 +380,105 @@ func testConditionalAccessDeviceIDOneHost(t *testing.T, ds *Datastore) {
 	require.NoError(t, err)
 	require.True(t, changed)
 	assertDeviceID(win2.ID, "macDeviceID")
+}
+
+func testConditionalAccessDeviceIDSignedOwner(t *testing.T, ds *Datastore) {
+	ctx := t.Context()
+
+	owner := newTestHostWithPlatform(t, ds, "owner", "windows", nil)
+	autopilotOwner := newTestHostWithPlatform(t, ds, "autopilot-owner", "windows", nil)
+	other := newTestHostWithPlatform(t, ds, "other", "windows", nil)
+	otherMac := newTestHostWithPlatform(t, ds, "other-mac", "darwin", nil)
+	var conflictErr *fleet.ConflictError
+	assertDeviceID := func(hostID uint, deviceID string) { assertConditionalAccessDeviceID(t, ds, hostID, deviceID) }
+	enroll := func(hostUUID, entraDeviceID string) {
+		insertWindowsEnrolledDevice(t, ctx, ds, windowsEnrollmentFixture{hostUUID: hostUUID, entraDeviceID: entraDeviceID})
+	}
+	addAutopilotRecord := func(hostID uint, entraDeviceID string) {
+		_, err := ds.writer(ctx).ExecContext(ctx,
+			`INSERT INTO host_autopilot_devices (host_id, autopilot_device_id, entra_device_id) VALUES (?, ?, ?)`,
+			hostID, uuid.NewString(), entraDeviceID)
+		require.NoError(t, err)
+	}
+
+	// A device ID Microsoft signed into another host's Entra MDM enrollment can't be claimed,
+	// even by the first verified claim.
+	enrolledID := uuid.NewString()
+	enroll(owner.UUID, enrolledID)
+	_, err := ds.CreateHostConditionalAccessStatus(ctx, other.ID, enrolledID, "", true)
+	require.ErrorAs(t, err, &conflictErr)
+	_, err = ds.CreateHostConditionalAccessStatus(ctx, otherMac.ID, enrolledID, "user@example.com", true)
+	require.ErrorAs(t, err, &conflictErr)
+	assertDeviceID(other.ID, "")
+	assertDeviceID(otherMac.ID, "")
+	changed, err := ds.CreateHostConditionalAccessStatus(ctx, owner.ID, enrolledID, "", true)
+	require.NoError(t, err)
+	require.True(t, changed)
+	assertDeviceID(owner.ID, enrolledID)
+
+	// The same applies to the device ID in another host's Autopilot record, compared ignoring case.
+	autopilotID := uuid.NewString()
+	addAutopilotRecord(autopilotOwner.ID, autopilotID)
+	_, err = ds.CreateHostConditionalAccessStatus(ctx, other.ID, autopilotID, "", true)
+	require.ErrorAs(t, err, &conflictErr)
+	assertDeviceID(other.ID, "")
+
+	// The owner takes its device ID over from a host whose verified claim came first, such as one
+	// that claimed it before the owner enrolled.
+	_, err = ds.writer(ctx).ExecContext(ctx, `UPDATE host_autopilot_devices SET entra_device_id = '' WHERE host_id = ?`, autopilotOwner.ID)
+	require.NoError(t, err)
+	changed, err = ds.CreateHostConditionalAccessStatus(ctx, other.ID, autopilotID, "", true)
+	require.NoError(t, err)
+	require.True(t, changed)
+	_, err = ds.writer(ctx).ExecContext(ctx, `UPDATE host_autopilot_devices SET entra_device_id = ? WHERE host_id = ?`,
+		strings.ToUpper(autopilotID), autopilotOwner.ID)
+	require.NoError(t, err)
+	changed, err = ds.CreateHostConditionalAccessStatus(ctx, autopilotOwner.ID, autopilotID, "", true)
+	require.NoError(t, err)
+	require.True(t, changed)
+	assertDeviceID(autopilotOwner.ID, autopilotID)
+	assertDeviceID(other.ID, "")
+
+	// Records that don't make another host the owner don't block the claim: one on a placeholder
+	// host Autopilot sync created before the device enrolled, a soft-deleted one, one on a deleted
+	// host's enrollment, and one whose host UUID several hosts report.
+	placeholderEntraID := uuid.NewString()
+	require.NoError(t, ds.IngestWindowsAutopilotDevices(ctx, []*fleet.HostAutopilotDevice{{
+		AutopilotDeviceID: uuid.NewString(),
+		EntraDeviceID:     placeholderEntraID,
+		HardwareSerial:    "PLACEHOLDER-SERIAL",
+		TenantID:          uuid.NewString(),
+	}}))
+	changed, err = ds.CreateHostConditionalAccessStatus(ctx, other.ID, placeholderEntraID, "", true)
+	require.NoError(t, err)
+	require.True(t, changed)
+
+	// Nor does a record Autopilot sync soft-deleted because the device left Autopilot.
+	removedHost := newTestHostWithPlatform(t, ds, "removed-from-autopilot", "windows", nil)
+	removedEntraID := uuid.NewString()
+	addAutopilotRecord(removedHost.ID, removedEntraID)
+	require.NoError(t, ds.BatchSoftDeleteHostAutopilotDevices(ctx, []uint{removedHost.ID}))
+	changed, err = ds.CreateHostConditionalAccessStatus(ctx, other.ID, removedEntraID, "", true)
+	require.NoError(t, err)
+	require.True(t, changed)
+
+	deletedEntraID := uuid.NewString()
+	enroll(uuid.NewString(), deletedEntraID)
+	changed, err = ds.CreateHostConditionalAccessStatus(ctx, other.ID, deletedEntraID, "", true)
+	require.NoError(t, err)
+	require.True(t, changed)
+
+	sharedUUID := uuid.NewString()
+	shared1 := newTestHostWithPlatform(t, ds, "shared1", "windows", nil)
+	shared2 := newTestHostWithPlatform(t, ds, "shared2", "windows", nil)
+	_, err = ds.writer(ctx).ExecContext(ctx, `UPDATE hosts SET uuid = ? WHERE id IN (?, ?)`, sharedUUID, shared1.ID, shared2.ID)
+	require.NoError(t, err)
+	sharedEntraID := uuid.NewString()
+	enroll(sharedUUID, sharedEntraID)
+	changed, err = ds.CreateHostConditionalAccessStatus(ctx, other.ID, sharedEntraID, "", true)
+	require.NoError(t, err)
+	require.True(t, changed)
+	_, err = ds.CreateHostConditionalAccessStatus(ctx, shared1.ID, sharedEntraID, "", true)
+	require.ErrorAs(t, err, &conflictErr)
+	assertDeviceID(other.ID, sharedEntraID)
 }

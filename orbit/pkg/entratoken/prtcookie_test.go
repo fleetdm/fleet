@@ -1,0 +1,153 @@
+package entratoken
+
+import (
+	"context"
+	"encoding/base64"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"strings"
+	"testing"
+
+	"github.com/fleetdm/fleet/v4/pkg/fleethttp"
+	"github.com/stretchr/testify/require"
+)
+
+func TestCookieHeader(t *testing.T) {
+	require.Empty(t, cookieHeader(nil))
+	require.Equal(t,
+		"x-ms-RefreshTokenCredential=prt; x-ms-DeviceCredential=dev",
+		cookieHeader([]cookieInfo{
+			{name: "x-ms-RefreshTokenCredential", data: "prt; path=/; domain=login.microsoftonline.com; secure; httponly"},
+			{name: "x-ms-DeviceCredential", data: "dev"},
+		}),
+	)
+}
+
+func TestAuthorizeWithCookies(t *testing.T) {
+	const redirect = "msauth.com.fleetdm.orbit://auth"
+	client := fleethttp.NewClient(fleethttp.WithFollowRedir(false))
+
+	// The server answers the first request with a redirect that adds sso_nonce, then with the code
+	// if the request carries the cookie for that URL.
+	newServer := func(t *testing.T, final func(w http.ResponseWriter, r *http.Request)) *httptest.Server {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Query().Get("sso_nonce") == "" {
+				q := r.URL.Query()
+				q.Set("sso_nonce", "n1")
+				w.Header().Set("Location", r.URL.Path+"?"+q.Encode())
+				w.WriteHeader(http.StatusFound)
+				return
+			}
+			if r.Header.Get("Cookie") != "x-ms-RefreshTokenCredential=for-n1" {
+				w.WriteHeader(http.StatusBadRequest)
+				return
+			}
+			final(w, r)
+		}))
+		t.Cleanup(srv.Close)
+		return srv
+	}
+	cookiesFor := func(requested *[]string) func(context.Context, string) (string, error) {
+		return func(_ context.Context, uri string) (string, error) {
+			*requested = append(*requested, uri)
+			u, err := url.Parse(uri)
+			if err != nil {
+				return "", err
+			}
+			if n := u.Query().Get("sso_nonce"); n != "" {
+				return "x-ms-RefreshTokenCredential=for-" + n, nil
+			}
+			return "x-ms-RefreshTokenCredential=first", nil
+		}
+	}
+
+	t.Run("follows sso_nonce and stops at the redirect URI", func(t *testing.T) {
+		srv := newServer(t, func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Location", redirect+"?code=abc")
+			w.WriteHeader(http.StatusFound)
+		})
+		var requested []string
+		resp, err := authorizeWithCookies(t.Context(), client, srv.URL+"/tenant/oauth2/v2.0/authorize?client_id=x", redirect, cookiesFor(&requested))
+		require.NoError(t, err)
+		require.Equal(t, redirect+"?code=abc", resp.redirectURL)
+		require.Len(t, requested, 2)
+		require.Contains(t, requested[1], "sso_nonce=n1")
+		code, err := extractCode(resp, redirect)
+		require.NoError(t, err)
+		require.Equal(t, "abc", code)
+	})
+
+	t.Run("returns the page when there is no redirect", func(t *testing.T) {
+		srv := newServer(t, func(w http.ResponseWriter, r *http.Request) {
+			_, _ = w.Write([]byte("AADSTS50058: no session"))
+		})
+		var requested []string
+		resp, err := authorizeWithCookies(t.Context(), client, srv.URL+"/authorize", redirect, cookiesFor(&requested))
+		require.NoError(t, err)
+		_, err = extractCode(resp, redirect)
+		require.ErrorContains(t, err, "AADSTS50058")
+	})
+
+	t.Run("doesn't send cookies to another path or host", func(t *testing.T) {
+		for _, location := range []string{"/other", "https://example.com/authorize?sso_nonce=n1"} {
+			srv := newServer(t, func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Location", location)
+				w.WriteHeader(http.StatusFound)
+			})
+			var requested []string
+			_, err := authorizeWithCookies(t.Context(), client, srv.URL+"/authorize", redirect, cookiesFor(&requested))
+			require.ErrorContains(t, err, "unexpected redirect")
+			require.NotContains(t, err.Error(), location)
+			require.Len(t, requested, 2)
+		}
+	})
+
+	t.Run("gives up after a few sso_nonce redirects", func(t *testing.T) {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Location", r.URL.Path+"?sso_nonce=again")
+			w.WriteHeader(http.StatusFound)
+		}))
+		t.Cleanup(srv.Close)
+		var requested []string
+		_, err := authorizeWithCookies(t.Context(), client, srv.URL+"/authorize", redirect, cookiesFor(&requested))
+		require.ErrorContains(t, err, "too many redirects")
+	})
+
+	t.Run("cookie errors stop the request", func(t *testing.T) {
+		_, err := authorizeWithCookies(t.Context(), client, "https://login.example/authorize", redirect, func(context.Context, string) (string, error) {
+			return "", ErrNoUserLoggedIn
+		})
+		require.ErrorIs(t, err, ErrNoUserLoggedIn)
+	})
+
+	t.Run("transport errors don't include the URL", func(t *testing.T) {
+		srv := httptest.NewServer(http.NotFoundHandler())
+		srv.Close()
+		var requested []string
+		_, err := authorizeWithCookies(t.Context(), client, srv.URL+"/authorize?nonce=host-nonce&sso_nonce=n1", redirect, cookiesFor(&requested))
+		require.Error(t, err)
+		require.NotContains(t, err.Error(), "nonce")
+		require.NotContains(t, err.Error(), srv.URL)
+	})
+}
+
+func TestCheckJoinedDeviceID(t *testing.T) {
+	token := func(payload string) string {
+		return "h." + base64.RawURLEncoding.EncodeToString([]byte(payload)) + ".s"
+	}
+	const deviceID = "2cb673e2-b0ec-4500-864d-b5f0a70754e1"
+	signed := token(`{"deviceid":"` + deviceID + `","tid":"` + testTenantID + `"}`)
+
+	// Registered (not joined) devices and devices joined to another tenant can't be checked.
+	require.NoError(t, checkJoinedDeviceID(signed, aadJoinInfo{}))
+	require.NoError(t, checkJoinedDeviceID(signed, aadJoinInfo{deviceID: "other", tenantID: "other-tenant"}))
+
+	require.NoError(t, checkJoinedDeviceID(signed, aadJoinInfo{deviceID: strings.ToUpper(deviceID), tenantID: strings.ToUpper(testTenantID)}))
+	err := checkJoinedDeviceID(signed, aadJoinInfo{deviceID: "5080d39e-d146-58c3-bd4f-1acaa9546c59", tenantID: testTenantID})
+	require.ErrorContains(t, err, "not the device ID this device is joined with")
+
+	for _, bad := range []string{"", "a.b", "a.!!.c", token(`{"tid":"` + testTenantID + `"}`)} {
+		require.Error(t, checkJoinedDeviceID(bad, aadJoinInfo{deviceID: deviceID, tenantID: testTenantID}))
+	}
+}

@@ -1,10 +1,11 @@
 // Package entratoken gets an Entra ID token carrying the device's Entra device ID.
 //
-// The authorize request goes through Apple's URL loading system so the Microsoft
+// On macOS the authorize request goes through Apple's URL loading system so the Microsoft
 // Enterprise SSO extension (Company Portal) can attach the device's Platform SSO
 // credentials. The extension only does so for processes whose signing identifier is in
 // its AppAllowList, and only in the session of the user that registered the device, so
-// the resulting token proves the request came from that device.
+// the resulting token proves the request came from that device. On Windows it carries the
+// logged-in user's PRT SSO cookies, which Windows binds to the device.
 package entratoken
 
 import (
@@ -23,8 +24,8 @@ import (
 	"github.com/google/uuid"
 )
 
-// DefaultRedirectURI must be registered on the Entra app under the "iOS / macOS" platform.
-// Nothing opens it: the extension returns the authorization code in the response.
+// DefaultRedirectURI must be registered on the Entra app under the "iOS / macOS" platform; Entra
+// accepts it from Windows too. Nothing opens it: the authorization code is read from the response.
 const DefaultRedirectURI = "msauth.com.fleetdm.orbit://auth"
 
 const (
@@ -85,7 +86,11 @@ func GetIDToken(ctx context.Context, r Request) (string, error) {
 	if !nonceIsForHost(r.Nonce, hostID) {
 		return "", errNonceForAnotherHost
 	}
+	return getIDToken(ctx, r, authorize)
+}
 
+// getIDToken gets an authorization code with authorizeFn and redeems it for the ID token.
+func getIDToken(ctx context.Context, r Request, authorizeFn func(context.Context, string) (*authorizeResponse, error)) (string, error) {
 	q := url.Values{}
 	q.Set("client_id", r.ClientID)
 	q.Set("response_type", "code")
@@ -100,7 +105,7 @@ func GetIDToken(ctx context.Context, r Request) (string, error) {
 	// Leave time for redeeming the code if the authorize request is slow.
 	authorizeCtx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
-	resp, err := authorize(authorizeCtx, authorizeURL)
+	resp, err := authorizeFn(authorizeCtx, authorizeURL)
 	if err != nil {
 		return "", err
 	}

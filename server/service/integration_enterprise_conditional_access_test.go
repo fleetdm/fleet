@@ -545,10 +545,11 @@ func (s *integrationEnterpriseTestSuite) TestConditionalAccessPolicies() {
 	require.Nil(t, h1s.Compliant)
 
 	distributedResp := submitDistributedQueryResultsResponse{}
-	s.DoJSON("POST", "/api/osquery/distributed/write", genDistributedReqWithEntraIDDetailsForWindows(windowsHost1, "entraDeviceIDWindows"), http.StatusOK, &distributedResp)
+	windowsDeviceID := uuid.NewString()
+	require.NotNil(t, s.reportEntraDeviceToken(signer, windowsHost1, windowsDeviceID, "", http.StatusOK))
 	wh1s, err := s.ds.LoadHostConditionalAccessStatus(ctx, windowsHost1.ID)
 	require.NoError(t, err)
-	require.Equal(t, "entraDeviceIDWindows", wh1s.DeviceID)
+	require.Equal(t, windowsDeviceID, wh1s.DeviceID)
 	require.Empty(t, wh1s.UserPrincipalName)
 	require.Nil(t, wh1s.Managed)
 	require.Nil(t, wh1s.Compliant)
@@ -639,7 +640,7 @@ func (s *integrationEnterpriseTestSuite) TestConditionalAccessPolicies() {
 
 	wh1s, err = s.ds.LoadHostConditionalAccessStatus(ctx, windowsHost1.ID)
 	require.NoError(t, err)
-	require.Equal(t, "entraDeviceIDWindows", wh1s.DeviceID)
+	require.Equal(t, windowsDeviceID, wh1s.DeviceID)
 	require.Empty(t, wh1s.UserPrincipalName)
 	require.NotNil(t, wh1s.Managed)
 	require.False(t, *wh1s.Managed) // not MDM enrolled
@@ -707,7 +708,7 @@ func (s *integrationEnterpriseTestSuite) TestConditionalAccessPolicies() {
 
 	wh1s, err = s.ds.LoadHostConditionalAccessStatus(ctx, windowsHost1.ID)
 	require.NoError(t, err)
-	require.Equal(t, "entraDeviceIDWindows", wh1s.DeviceID)
+	require.Equal(t, windowsDeviceID, wh1s.DeviceID)
 	require.Empty(t, wh1s.UserPrincipalName)
 	require.NotNil(t, wh1s.Managed)
 	require.True(t, *wh1s.Managed) // now should be MDM enrolled
@@ -756,7 +757,7 @@ func (s *integrationEnterpriseTestSuite) TestConditionalAccessPolicies() {
 
 	wh1s, err = s.ds.LoadHostConditionalAccessStatus(ctx, windowsHost1.ID)
 	require.NoError(t, err)
-	require.Equal(t, "entraDeviceIDWindows", wh1s.DeviceID)
+	require.Equal(t, windowsDeviceID, wh1s.DeviceID)
 	require.Empty(t, wh1s.UserPrincipalName)
 	require.NotNil(t, wh1s.Managed)
 	require.True(t, *wh1s.Managed)
@@ -798,7 +799,7 @@ func (s *integrationEnterpriseTestSuite) TestConditionalAccessPolicies() {
 
 	wh1s, err = s.ds.LoadHostConditionalAccessStatus(ctx, windowsHost1.ID)
 	require.NoError(t, err)
-	require.Equal(t, "entraDeviceIDWindows", wh1s.DeviceID)
+	require.Equal(t, windowsDeviceID, wh1s.DeviceID)
 	require.Empty(t, wh1s.UserPrincipalName)
 	require.NotNil(t, wh1s.Managed)
 	require.True(t, *wh1s.Managed)
@@ -928,160 +929,6 @@ func (s *integrationEnterpriseTestSuite) TestConditionalAccessPolicies() {
 	require.Equal(t, "entraUserPrincipalName3", h2s.UserPrincipalName)
 	require.Nil(t, h2s.Managed)
 	require.Nil(t, h2s.Compliant)
-}
-
-func (s *integrationEnterpriseTestSuite) TestConditionalAccessPoliciesEntraResultsProcessedFirst() {
-	t := s.T()
-
-	// Setup integration.
-	mockedConditionalAccessMicrosoftProxyInstance.getResponse = &conditional_access_microsoft_proxy.GetResponse{
-		TenantID:        testEntraTenantID,
-		SetupDone:       false,
-		AdminConsentURL: "https://example.com",
-	}
-	mockedConditionalAccessMicrosoftProxyInstance.createResponse = &conditional_access_microsoft_proxy.CreateResponse{
-		TenantID: testEntraTenantID,
-		Secret:   "secret",
-	}
-	var r conditionalAccessMicrosoftCreateResponse
-	s.DoJSON("POST", "/api/latest/fleet/conditional-access/microsoft", conditionalAccessMicrosoftCreateRequest{
-		MicrosoftTenantID: testEntraTenantID,
-	}, http.StatusOK, &r)
-	mockedConditionalAccessMicrosoftProxyInstance.getResponse = &conditional_access_microsoft_proxy.GetResponse{
-		TenantID:  testEntraTenantID,
-		SetupDone: true,
-	}
-	var c conditionalAccessMicrosoftConfirmResponse
-	s.DoJSON("POST", "/api/latest/fleet/conditional-access/microsoft/confirm", conditionalAccessMicrosoftConfirmRequest{}, http.StatusOK, &c)
-	require.True(t, c.ConfigurationCompleted)
-
-	t1, err := s.ds.NewTeam(context.Background(), &fleet.Team{
-		Name:        "team1",
-		Description: "desc team1",
-	})
-	require.NoError(t, err)
-
-	// Create two conditional access policies.
-	var pr fleet.CreatePolicyResponse
-	s.DoJSON("POST", "/api/latest/fleet/policies", fleet.CreatePolicyRequest{
-		TeamID:         new(t1.ID),
-		Query:          "SELECT 1;",
-		Name:           "Compliance check 1",
-		AutomationType: new(fleet.PolicyAutomationConditionalAccess),
-		Platform:       "darwin,windows",
-	}, http.StatusOK, &pr)
-	cp1 := pr.Policy
-	pr = fleet.CreatePolicyResponse{}
-	s.DoJSON("POST", "/api/latest/fleet/policies", fleet.CreatePolicyRequest{
-		TeamID:         new(t1.ID),
-		Query:          "SELECT 2;",
-		Name:           "Compliance check 2",
-		AutomationType: new(fleet.PolicyAutomationConditionalAccess),
-		Platform:       "darwin,windows",
-	}, http.StatusOK, &pr)
-	cp2 := pr.Policy
-
-	ctx := context.Background()
-	newHost := func(name string, teamID *uint) *fleet.Host {
-		h, err := s.ds.NewHost(ctx, &fleet.Host{
-			DetailUpdatedAt: time.Now(),
-			LabelUpdatedAt:  time.Now(),
-			PolicyUpdatedAt: time.Now(),
-			SeenTime:        time.Now().Add(-1 * time.Minute),
-			OsqueryHostID:   new(t.Name() + name),
-			NodeKey:         new(t.Name() + name),
-			UUID:            uuid.New().String(),
-			Hostname:        fmt.Sprintf("%s.%s.local", name, t.Name()),
-			Platform:        "windows",
-			TeamID:          teamID,
-		})
-		require.NoError(t, err)
-		return h
-	}
-
-	h1 := newHost("h1", &t1.ID)
-	orbitKey := setOrbitEnrollment(t, h1, s.ds)
-	h1.OrbitNodeKey = &orbitKey
-
-	// Enable feature on team.
-	var tmResp teamResponse
-	s.DoJSON("PATCH", fmt.Sprintf("/api/latest/fleet/fleets/%d", t1.ID), map[string]any{
-		"integrations": map[string]any{
-			"conditional_access_enabled": true,
-		},
-	}, http.StatusOK, &tmResp)
-
-	var (
-		compliantValue *bool
-		deviceIDValue  *string
-	)
-	setDone := make(chan struct{})
-	// override value to reduce test time.
-	conditionalAccessSetWaitTime = 250 * time.Millisecond
-	mockedConditionalAccessMicrosoftProxyInstance.setComplianceStatusFunc = func(
-		ctx context.Context,
-		tenantID string, secret string,
-		deviceID string,
-		userPrincipalName string,
-		mdmEnrolled bool,
-		deviceName, osName, osVersion string,
-		compliant bool,
-		lastCheckInTime time.Time,
-	) (*conditional_access_microsoft_proxy.SetComplianceStatusResponse, error) {
-		deviceIDValue = &deviceID
-		compliantValue = &compliant
-		// The Windows API is synchronous, so the message status isn't polled.
-		close(setDone)
-		return &conditional_access_microsoft_proxy.SetComplianceStatusResponse{}, nil
-	}
-
-	// Check that before the distributed/write there's no device information.
-	_, err = s.ds.LoadHostConditionalAccessStatus(ctx, h1.ID)
-	require.Error(t, err)
-	require.True(t, fleet.IsNotFound(err))
-
-	// Host sends policy results AND entra device information in the same distributed/write
-	rawJSON := fmt.Sprintf(`{
-		"node_key": "%[1]s",
-		"queries": {
-			"%[2]s": [{"1": "1"}],
-			"%[5]s": [],
-			"%[3]s": [{"device_id": "%[4]s"}]
-		},
-		"messages": {},
-		"statuses": {
-			"%[2]s": 0,
-			"%[5]s": 0,
-			"%[3]s": 0
-		}
-	}`, *h1.NodeKey,
-		hostPolicyQueryPrefix+fmt.Sprint(cp1.ID),
-		hostDetailQueryPrefix+"conditional_access_microsoft_device_id_windows", "entraDeviceID",
-		hostPolicyQueryPrefix+fmt.Sprint(cp2.ID),
-	)
-	s.DoRaw("POST", "/api/osquery/distributed/write", []byte(rawJSON), http.StatusOK)
-
-	// Test that the device ID was ingested prior to the policy evaluation
-	// meaning that on the one single distributed write it will send the compliant request to Entra.
-	select {
-	case <-setDone:
-		time.Sleep(1 * time.Second)
-		require.NotNil(t, compliantValue)
-		require.False(t, *compliantValue)
-		require.NotNil(t, deviceIDValue)
-		require.Equal(t, "entraDeviceID", *deviceIDValue)
-	case <-time.After(10 * time.Second):
-		t.Fatal("timeout waiting for compliance to be set")
-	}
-
-	h1s, err := s.ds.LoadHostConditionalAccessStatus(ctx, h1.ID)
-	require.NoError(t, err)
-	require.Equal(t, "entraDeviceID", h1s.DeviceID)
-	require.Empty(t, h1s.UserPrincipalName)
-	require.NotNil(t, h1s.Managed)
-	require.False(t, *h1s.Managed) // not MDM enrolled
-	require.NotNil(t, h1s.Compliant)
-	require.False(t, *h1s.Compliant) // one policy is failing
 }
 
 func (s *integrationEnterpriseTestSuite) TestAppConfigOktaConditionalAccess() {
@@ -2085,23 +1932,20 @@ func (s *integrationEnterpriseTestSuite) TestConditionalAccessMicrosoftEntraDevi
 		require.Equal(t, deviceID, status.DeviceID)
 	}
 
-	// Only macOS hosts get the request.
-	var cfg fleet.OrbitConfig
-	s.DoJSON("POST", "/api/fleet/orbit/config", json.RawMessage(fmt.Sprintf(`{"orbit_node_key": %q}`, *win.OrbitNodeKey)), http.StatusOK, &cfg)
-	require.Nil(t, cfg.EntraDeviceTokenRequest)
-	postToken(win, testEntraDeviceTokenClaims(testEntraTenantID, testEntraClientID, testEntraDeviceID, "user@example.com",
-		entraDeviceNonce(testConditionalAccessProxySecret, win.UUID), time.Now()), http.StatusBadRequest)
-	assertDeviceID(win, "")
-
 	// mac2 reporting a token minted with mac1's nonce (e.g. relayed from mac1) is rejected.
 	mac1Nonce := entraDeviceNonce(testConditionalAccessProxySecret, mac1.UUID)
 	postToken(mac2, testEntraDeviceTokenClaims(testEntraTenantID, testEntraClientID, testEntraDeviceID, "user@example.com", mac1Nonce, time.Now()), http.StatusBadRequest)
 	assertDeviceID(mac2, "")
 
-	// mac2 submitting results for the Windows detail query is ignored.
+	// Only macOS and Windows hosts are asked for a token, and only their tokens are accepted.
+	linux := newHost("linux", "ubuntu")
+	require.Nil(t, s.reportEntraDeviceToken(signer, linux, uuid.NewString(), "", http.StatusBadRequest))
+	assertDeviceID(linux, "")
+
+	// Results for the certificate detail query Fleet used to send Windows hosts are ignored.
 	var distributedResp submitDistributedQueryResultsResponse
-	s.DoJSON("POST", "/api/osquery/distributed/write", genDistributedReqWithEntraIDDetailsForWindows(mac2, testEntraDeviceID3), http.StatusOK, &distributedResp)
-	assertDeviceID(mac2, "")
+	s.DoJSON("POST", "/api/osquery/distributed/write", genDistributedReqWithEntraIDDetailsForWindows(win, testEntraDeviceID3), http.StatusOK, &distributedResp)
+	assertDeviceID(win, "")
 
 	// Tokens for another tenant or app, or too old, are rejected.
 	postToken(mac1, testEntraDeviceTokenClaims(otherTestEntraTenantID, testEntraClientID, testEntraDeviceID, "user@example.com", mac1Nonce, time.Now()), http.StatusBadRequest)
@@ -2144,8 +1988,16 @@ func (s *integrationEnterpriseTestSuite) TestConditionalAccessMicrosoftEntraDevi
 		entraDeviceNonce(testConditionalAccessProxySecret, mac2.UUID), time.Now()), http.StatusConflict)
 	assertDeviceID(mac2, "")
 
-	// A Windows host in another fleet can't claim it either, so its passing policy results don't
-	// update mac1's device in Entra.
+	// Windows hosts report their device ID the same way. Fleet doesn't send Entra a user for Windows
+	// hosts, so the token's isn't stored.
+	require.NotNil(t, s.reportEntraDeviceToken(signer, win, testEntraDeviceID3, "user3@example.com", http.StatusOK))
+	status, err = s.ds.LoadHostConditionalAccessStatus(ctx, win.ID)
+	require.NoError(t, err)
+	require.Equal(t, testEntraDeviceID3, status.DeviceID)
+	require.Empty(t, status.UserPrincipalName)
+
+	// A Windows host in another fleet can't claim mac1's device ID either, so its passing policy
+	// results don't update mac1's device in Entra.
 	teamB, err := s.ds.NewTeam(ctx, &fleet.Team{Name: t.Name() + "-b"})
 	require.NoError(t, err)
 	s.DoJSON("PATCH", fmt.Sprintf("/api/latest/fleet/fleets/%d", teamB.ID), map[string]any{
@@ -2174,7 +2026,8 @@ func (s *integrationEnterpriseTestSuite) TestConditionalAccessMicrosoftEntraDevi
 		return &conditional_access_microsoft_proxy.SetComplianceStatusResponse{MessageID: "messageID"}, nil
 	}
 
-	s.DoJSON("POST", "/api/osquery/distributed/write", genDistributedReqWithEntraIDDetailsForWindows(winB, testEntraDeviceID2), http.StatusOK, &distributedResp)
+	postToken(winB, testEntraDeviceTokenClaims(testEntraTenantID, testEntraClientID, testEntraDeviceID2, "",
+		entraDeviceNonce(testConditionalAccessProxySecret, winB.UUID), time.Now()), http.StatusConflict)
 	assertDeviceID(winB, "")
 	assertDeviceID(mac1, testEntraDeviceID2)
 	s.DoJSON("POST", "/api/osquery/distributed/write", genDistributedReqWithPolicyResults(winB, map[uint]*bool{pr.Policy.ID: new(true)}), http.StatusOK, &distributedResp)
@@ -2184,22 +2037,14 @@ func (s *integrationEnterpriseTestSuite) TestConditionalAccessMicrosoftEntraDevi
 		return slices.Contains(sentDeviceIDs, testEntraDeviceID2)
 	}, time.Second, 50*time.Millisecond)
 
-	// If a Windows host reports a device ID before the macOS host it belongs to, the macOS host's
-	// verified token takes it over.
-	s.DoJSON("POST", "/api/osquery/distributed/write", genDistributedReqWithEntraIDDetailsForWindows(winB, testEntraDeviceID3), http.StatusOK, &distributedResp)
-	assertDeviceID(winB, testEntraDeviceID3)
-	require.NotNil(t, s.reportEntraDeviceToken(signer, mac2, testEntraDeviceID3, "user3@example.com", http.StatusOK))
-	assertDeviceID(mac2, testEntraDeviceID3)
-	assertDeviceID(winB, "")
-	s.DoJSON("POST", "/api/osquery/distributed/write", genDistributedReqWithEntraIDDetailsForWindows(winB, testEntraDeviceID3), http.StatusOK, &distributedResp)
-	assertDeviceID(winB, "")
-
 	// Disabling the feature stops the request and the ingestion.
 	s.DoJSON("PATCH", fmt.Sprintf("/api/latest/fleet/fleets/%d", team.ID), map[string]any{
 		"integrations": map[string]any{"conditional_access_enabled": false},
 	}, http.StatusOK, &tmResp)
 	require.Nil(t, s.reportEntraDeviceToken(signer, mac2, testEntraDeviceID2, "user2@example.com", http.StatusBadRequest))
-	assertDeviceID(mac2, testEntraDeviceID3)
+	require.Nil(t, s.reportEntraDeviceToken(signer, win, uuid.NewString(), "", http.StatusBadRequest))
+	assertDeviceID(mac2, "")
+	assertDeviceID(win, testEntraDeviceID3)
 }
 
 // newGoogleCATestKey returns a service account key JSON with a fresh RSA key.
