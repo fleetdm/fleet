@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 	"unicode"
 
 	"github.com/fleetdm/fleet/v4/server/fleet"
@@ -115,11 +116,24 @@ func SetupHasSteps(status *fleet.SetupExperienceStatusPayload) bool {
 	return status != nil && len(status.Software) > 0
 }
 
-// SetupResult reads the setup experience status: running while any software install or device profile is pending or running,
+// SetupResult reads the setup experience status: running while any software install or device profile isn't done yet,
 // failed if a software install failed and the fleet requires every one to succeed (Fleet then cancels the rest), finished
-// otherwise. A failed profile doesn't block setup, as on macOS. Fleet lists only device profiles, and stops listing them once
-// they kept setup waiting for its time limit.
-func SetupResult(status *fleet.SetupExperienceStatusPayload) setupResult {
+// otherwise. A device profile is done once it's verified or failed, as on Autopilot's ESP: on Windows only a certificate profile is
+// ever verifying, and that means the device took it but may not have its certificate yet. A failed profile doesn't block setup.
+// Setup still running after fleet.WindowsZeroTouchSetupTimeLimit fails if the fleet requires all software, as on Autopilot's ESP, and
+// finishes otherwise: the end user gets in, and the steps still running go on in the background.
+func SetupResult(status *fleet.SetupExperienceStatusPayload, setupRunFor time.Duration) setupResult {
+	result := setupStepsResult(status)
+	if result == setupRunning && setupRunFor >= fleet.WindowsZeroTouchSetupTimeLimit {
+		if status.RequireAllSoftware {
+			return setupFailed
+		}
+		return setupFinished
+	}
+	return result
+}
+
+func setupStepsResult(status *fleet.SetupExperienceStatusPayload) setupResult {
 	if status == nil {
 		return setupFinished
 	}
@@ -130,7 +144,7 @@ func SetupResult(status *fleet.SetupExperienceStatusPayload) setupResult {
 		}
 	}
 	for _, p := range status.ConfigurationProfiles {
-		if p != nil && p.Status == fleet.MDMDeliveryPending {
+		if p != nil && p.Status != fleet.MDMDeliveryVerified && p.Status != fleet.MDMDeliveryFailed {
 			return setupRunning
 		}
 	}

@@ -110,6 +110,8 @@ type State struct {
 	BrokeOut bool `json:"broke_out,omitempty"`
 	// CompletedReported is set once Fleet knows setup finished.
 	CompletedReported bool `json:"completed_reported,omitempty"`
+	// FailedReported is set once Fleet knows setup failed, so it canceled the steps still pending.
+	FailedReported bool `json:"failed_reported,omitempty"`
 	// BoundEnrollmentID is the Windows MDM enrollment fleetd moved to SYSTEM and reported to Fleet.
 	BoundEnrollmentID string `json:"bound_enrollment_id,omitempty"`
 	// SetupAccountDeleted is set once the account from unattend.xml is gone, after Windows setup.
@@ -256,6 +258,9 @@ type Runner struct {
 	reportNextAttempt time.Time
 	// reportingEnrollmentID is the enrollment that reportDelay and reportNextAttempt are for.
 	reportingEnrollmentID string
+	// failedReportDelay and failedReportNextAttempt pace reports of a failed setup that Fleet refused or didn't get.
+	failedReportDelay       time.Duration
+	failedReportNextAttempt time.Time
 }
 
 // Options configure a Runner.
@@ -420,6 +425,7 @@ func (r *Runner) step(now time.Time) (bool, error) {
 	case PhaseSetupFailed:
 		// The end user is told to contact IT. It stays until someone presses Ctrl+Shift+X, or the hold ends in Fleet (Windows
 		// MDM turned off, or Premium ended), which the checks above handle.
+		r.reportSetupFailed(now)
 		return false, r.keepBroker()
 	case PhaseReady:
 		return false, r.ready()
@@ -583,7 +589,7 @@ func (r *Runner) setup(now time.Time) error {
 	if err != nil {
 		return fmt.Errorf("get setup experience status: %w", err)
 	}
-	result := SetupResult(status)
+	result := SetupResult(status, now.Sub(r.state.SetupStartedAt))
 	if result == setupFinished && r.state.SetupEnabled && !SetupHasSteps(status) && now.Sub(r.state.SetupStartedAt) < setupItemsWait {
 		// Fleet queued steps, so an empty status this soon is a stale read: the gate stays until the steps show up.
 		return nil
@@ -592,7 +598,7 @@ func (r *Runner) setup(now time.Time) error {
 	case setupRunning:
 		return nil
 	case setupFailed:
-		log.Info().Msg("windows zero-touch: a required setup step failed")
+		log.Info().Msg("windows zero-touch: a required setup step failed, or setup ran past its time limit with all software required")
 		if err := r.writeSignInState(SignInState{Phase: PhaseSetupFailed, Status: statusSetupFailed}); err != nil {
 			return err
 		}
@@ -872,6 +878,25 @@ func (r *Runner) bindMDMEnrollment(cfg *fleet.OrbitWindowsZeroTouch, received bo
 	log.Info().Str("enrollment_id", id).Msg("windows zero-touch: mdm enrollment moved to system")
 	r.reportDelay, r.reportNextAttempt = 0, time.Time{}
 	r.state.BoundEnrollmentID = id
+	if err := r.writeState(r.state); err != nil {
+		log.Error().Err(err).Msg("windows zero-touch: save state")
+	}
+}
+
+// reportSetupFailed tells Fleet that setup failed, once, so that Fleet cancels the steps still pending and IT sees it. Errors are
+// logged and retried.
+func (r *Runner) reportSetupFailed(now time.Time) {
+	if r.state.FailedReported || now.Before(r.failedReportNextAttempt) {
+		return
+	}
+	if err := r.client.ReportWindowsZeroTouchResult(fleet.WindowsZeroTouchFailed); err != nil {
+		r.failedReportDelay = min(max(2*r.failedReportDelay, reportRetryMinDelay), reportRetryMaxDelay)
+		r.failedReportNextAttempt = now.Add(r.failedReportDelay)
+		log.Error().Err(err).Dur("retry_in", r.failedReportDelay).Msg("windows zero-touch: report setup failed")
+		return
+	}
+	r.failedReportDelay, r.failedReportNextAttempt = 0, time.Time{}
+	r.state.FailedReported = true
 	if err := r.writeState(r.state); err != nil {
 		log.Error().Err(err).Msg("windows zero-touch: save state")
 	}

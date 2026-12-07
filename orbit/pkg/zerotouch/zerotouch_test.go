@@ -141,6 +141,8 @@ type fakeClient struct {
 	// accountReports are the SIDs reported for the MDM enrollment, including the reports that failed with accountReportErr.
 	accountReports   []string
 	accountReportErr error
+	// resultErr fails result reports, which are still recorded in results.
+	resultErr error
 }
 
 func (c *fakeClient) InitiateSetupExperience() (fleet.SetupExperienceInitResult, error) {
@@ -157,7 +159,7 @@ func (c *fakeClient) ReportWindowsMDMEnrollmentAccount(sid string) error {
 }
 func (c *fakeClient) ReportWindowsZeroTouchResult(status fleet.WindowsZeroTouchStatus) error {
 	c.results = append(c.results, status)
-	return nil
+	return c.resultErr
 }
 
 type harness struct {
@@ -511,15 +513,28 @@ func TestRunnerRequiredInstallFailed(t *testing.T) {
 			{Name: "Chrome", Status: fleet.SetupExperienceStatusCancelled},
 		},
 	}
+	h.client.resultErr = errors.New("fleet unreachable")
 	h.step()
 	require.Equal(t, PhaseSetupFailed, h.phase())
 	require.Equal(t, PhaseSetupFailed, h.signInState().Phase)
 	require.Empty(t, h.signInState().Username, "no password step")
 
-	// A restart resumes where it was.
+	// Fleet is told, so it cancels the steps still pending, also when the first report didn't get through. Retries back off.
+	failed := fleet.WindowsZeroTouchFailed
+	h.step()
+	require.Equal(t, []fleet.WindowsZeroTouchStatus{failed}, h.client.results)
+	h.step()
+	require.Equal(t, []fleet.WindowsZeroTouchStatus{failed}, h.client.results, "no retry before the delay")
+	h.client.resultErr = nil
+	h.step()
+	h.step()
+	require.Equal(t, []fleet.WindowsZeroTouchStatus{failed, failed}, h.client.results, "reported once it got through")
+
+	// A restart resumes where it was, without reporting again.
 	h.runner = h.newRunner()
 	h.step()
 	require.Equal(t, PhaseSetupFailed, h.phase())
+	require.Len(t, h.client.results, 2)
 
 	h.config(&fleet.OrbitWindowsZeroTouch{Status: fleet.WindowsZeroTouchCanceled})
 	h.step()
@@ -554,9 +569,9 @@ func TestSetupResult(t *testing.T) {
 		for _, s := range statuses {
 			p.Software = append(p.Software, &fleet.SetupExperienceStatusResult{Status: s})
 		}
-		return SetupResult(p)
+		return SetupResult(p, time.Minute)
 	}
-	assert.Equal(t, setupFinished, SetupResult(nil))
+	assert.Equal(t, setupFinished, SetupResult(nil, time.Minute))
 	assert.Equal(t, setupFinished, result(false))
 	assert.Equal(t, setupRunning, result(false, fleet.SetupExperienceStatusSuccess, fleet.SetupExperienceStatusPending))
 	assert.Equal(t, setupRunning, result(true, fleet.SetupExperienceStatusFailure, fleet.SetupExperienceStatusRunning))
@@ -564,20 +579,54 @@ func TestSetupResult(t *testing.T) {
 	assert.Equal(t, setupFailed, result(true, fleet.SetupExperienceStatusSuccess, fleet.SetupExperienceStatusFailure))
 	assert.Equal(t, setupFinished, result(true, fleet.SetupExperienceStatusSuccess))
 
+	t.Run("time limit", func(t *testing.T) {
+		running := &fleet.SetupExperienceStatusPayload{RequireAllSoftware: true, Software: []*fleet.SetupExperienceStatusResult{
+			{Status: fleet.SetupExperienceStatusRunning},
+		}}
+		runningNotRequired := &fleet.SetupExperienceStatusPayload{Software: []*fleet.SetupExperienceStatusResult{
+			{Status: fleet.SetupExperienceStatusRunning},
+		}}
+		done := &fleet.SetupExperienceStatusPayload{Software: []*fleet.SetupExperienceStatusResult{
+			{Status: fleet.SetupExperienceStatusSuccess},
+		}}
+		limit := fleet.WindowsZeroTouchSetupTimeLimit
+		assert.Equal(t, setupRunning, SetupResult(running, limit-time.Second))
+		assert.Equal(t, setupFailed, SetupResult(running, limit))
+		assert.Equal(t, setupRunning, SetupResult(runningNotRequired, limit-time.Second))
+		assert.Equal(t, setupFinished, SetupResult(runningNotRequired, limit), "without all software required, the end user gets in")
+		assert.Equal(t, setupFinished, SetupResult(done, limit))
+		assert.Equal(t, setupFinished, SetupResult(nil, limit))
+	})
+
 	t.Run("device profiles", func(t *testing.T) {
 		for _, tc := range []struct {
 			name     string
 			require  bool
 			statuses []fleet.MDMDeliveryStatus
+			runFor   time.Duration
 			want     setupResult
 		}{
 			{name: "pending", statuses: []fleet.MDMDeliveryStatus{fleet.MDMDeliveryVerified, fleet.MDMDeliveryPending}, want: setupRunning},
+			{
+				name: "pending at the time limit with all software required", require: true,
+				statuses: []fleet.MDMDeliveryStatus{fleet.MDMDeliveryVerified, fleet.MDMDeliveryPending},
+				runFor:   fleet.WindowsZeroTouchSetupTimeLimit, want: setupFailed,
+			},
+			{
+				name: "pending at the time limit", statuses: []fleet.MDMDeliveryStatus{fleet.MDMDeliveryVerified, fleet.MDMDeliveryPending},
+				runFor: fleet.WindowsZeroTouchSetupTimeLimit, want: setupFinished,
+			},
+			{
+				name: "done at the time limit", statuses: []fleet.MDMDeliveryStatus{fleet.MDMDeliveryVerified, fleet.MDMDeliveryFailed},
+				runFor: fleet.WindowsZeroTouchSetupTimeLimit, want: setupFinished,
+			},
 			{name: "failed", statuses: []fleet.MDMDeliveryStatus{fleet.MDMDeliveryFailed}, want: setupFinished},
 			{
 				name: "failed with all software required", require: true,
 				statuses: []fleet.MDMDeliveryStatus{fleet.MDMDeliveryFailed}, want: setupFinished,
 			},
-			{name: "verifying", statuses: []fleet.MDMDeliveryStatus{fleet.MDMDeliveryVerifying, fleet.MDMDeliveryVerified}, want: setupFinished},
+			{name: "verifying", statuses: []fleet.MDMDeliveryStatus{fleet.MDMDeliveryVerifying, fleet.MDMDeliveryVerified}, want: setupRunning},
+			{name: "verified", statuses: []fleet.MDMDeliveryStatus{fleet.MDMDeliveryVerified, fleet.MDMDeliveryVerified}, want: setupFinished},
 			{name: "none", want: setupFinished},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
@@ -588,7 +637,7 @@ func TestSetupResult(t *testing.T) {
 				for _, st := range tc.statuses {
 					p.ConfigurationProfiles = append(p.ConfigurationProfiles, &fleet.SetupExperienceConfigurationProfileResult{Status: st})
 				}
-				assert.Equal(t, tc.want, SetupResult(p))
+				assert.Equal(t, tc.want, SetupResult(p, tc.runFor))
 			})
 		}
 	})
