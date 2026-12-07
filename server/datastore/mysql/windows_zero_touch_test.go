@@ -45,9 +45,7 @@ func newZeroTouchTestHost(t *testing.T, ds *Datastore, name string) *fleet.Host 
 }
 
 func holdZeroTouchTestHost(t *testing.T, ds *Datastore, hostID uint) string {
-	started, err := holdWindowsZeroTouchHostDB(t.Context(), ds.writer(t.Context()), hostID, false)
-	require.NoError(t, err)
-	require.True(t, started)
+	require.NoError(t, holdWindowsZeroTouchHostDB(t.Context(), ds.writer(t.Context()), hostID, fleet.WindowsZeroTouchEnrollHoldNew))
 	zt, err := ds.GetWindowsZeroTouchHost(t.Context(), hostID)
 	require.NoError(t, err)
 	require.NotNil(t, zt.SignInToken)
@@ -64,18 +62,15 @@ func newZeroTouchTestIdPAccount(t *testing.T, ds *Datastore, email string) *flee
 func testWindowsZeroTouchHoldAtEnrollment(t *testing.T, ds *Datastore) {
 	ctx := t.Context()
 	hardwareUUID := uuid.NewString()
-	enroll := func(hold, afterReset bool) (*fleet.Host, bool) {
-		var started bool
+	enroll := func(hold fleet.WindowsZeroTouchEnrollHold) *fleet.Host {
 		opts := []fleet.DatastoreEnrollOrbitOption{
 			fleet.WithEnrollOrbitHostInfo(fleet.OrbitHostInfo{HardwareUUID: hardwareUUID, HardwareSerial: "zt-serial", Platform: "windows"}),
 			fleet.WithEnrollOrbitNodeKey(uuid.NewString()),
-		}
-		if hold {
-			opts = append(opts, fleet.WithEnrollOrbitWindowsZeroTouchHold(afterReset, &started))
+			fleet.WithEnrollOrbitWindowsZeroTouchHold(hold),
 		}
 		h, err := ds.EnrollOrbit(ctx, opts...)
 		require.NoError(t, err)
-		return h, started
+		return h
 	}
 	tokenOf := func(hostID uint) string {
 		zt, err := ds.GetWindowsZeroTouchHost(ctx, hostID)
@@ -86,25 +81,21 @@ func testWindowsZeroTouchHoldAtEnrollment(t *testing.T, ds *Datastore) {
 		return *zt.SignInToken
 	}
 
-	host, started := enroll(false, false)
-	require.False(t, started)
+	host := enroll(fleet.WindowsZeroTouchEnrollHoldNone)
 	_, err := ds.GetWindowsZeroTouchHost(ctx, host.ID)
 	require.True(t, fleet.IsNotFound(err), "fleetd that doesn't ask isn't held")
 
-	host, started = enroll(true, false)
-	require.True(t, started)
+	host = enroll(fleet.WindowsZeroTouchEnrollHoldNew)
 	token := tokenOf(host.ID)
 	require.Len(t, token, 44)
 
 	t.Run("enrolling again during setup keeps the hold and the token", func(t *testing.T) {
-		again, started := enroll(true, false)
+		again := enroll(fleet.WindowsZeroTouchEnrollHoldNew)
 		require.Equal(t, host.ID, again.ID)
-		require.False(t, started)
 		require.Equal(t, token, tokenOf(host.ID))
 
-		_, started = enroll(true, true)
-		require.False(t, started, "a reset during setup keeps the hold too")
-		require.Equal(t, token, tokenOf(host.ID))
+		enroll(fleet.WindowsZeroTouchEnrollHoldAfterReset)
+		require.Equal(t, token, tokenOf(host.ID), "a reset during setup keeps the hold too")
 	})
 
 	acct := newZeroTouchTestIdPAccount(t, ds, "zt-enroll@example.com")
@@ -113,14 +104,12 @@ func testWindowsZeroTouchHoldAtEnrollment(t *testing.T, ds *Datastore) {
 	require.True(t, released)
 
 	t.Run("a released host keeps its status unless it was reset", func(t *testing.T) {
-		_, started := enroll(true, false)
-		require.False(t, started)
+		enroll(fleet.WindowsZeroTouchEnrollHoldNew)
 		zt, err := ds.GetWindowsZeroTouchHost(ctx, host.ID)
 		require.NoError(t, err)
 		require.Equal(t, fleet.WindowsZeroTouchReleased, zt.Status)
 
-		_, started = enroll(true, true)
-		require.True(t, started)
+		enroll(fleet.WindowsZeroTouchEnrollHoldAfterReset)
 		require.NotEqual(t, token, tokenOf(host.ID), "a new hold gets a new token")
 	})
 
@@ -129,8 +118,7 @@ func testWindowsZeroTouchHoldAtEnrollment(t *testing.T, ds *Datastore) {
 			_, err := ds.writer(ctx).ExecContext(ctx, `UPDATE windows_zero_touch_hosts SET status = ?, sign_in_token = NULL WHERE host_id = ?`,
 				status, host.ID)
 			require.NoError(t, err)
-			_, started := enroll(true, false)
-			require.True(t, started, status)
+			enroll(fleet.WindowsZeroTouchEnrollHoldNew)
 			tokenOf(host.ID)
 		}
 	})
@@ -350,7 +338,7 @@ func testWindowsZeroTouchReimagedToAnotherPlatform(t *testing.T, ds *Datastore) 
 			fleet.WithEnrollOrbitNodeKey(uuid.NewString()),
 		}
 		if hold {
-			opts = append(opts, fleet.WithEnrollOrbitWindowsZeroTouchHold(false, nil))
+			opts = append(opts, fleet.WithEnrollOrbitWindowsZeroTouchHold(fleet.WindowsZeroTouchEnrollHoldNew))
 		}
 		h, err := ds.EnrollOrbit(ctx, opts...)
 		require.NoError(t, err)

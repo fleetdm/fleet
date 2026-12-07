@@ -25,7 +25,6 @@ func (s *integrationMDMTestSuite) TestWindowsZeroTouchHold() {
 	t := s.T()
 	ctx := t.Context()
 	const deviceLocURI = "./Device/Vendor/MSFT/Policy/Config/Experience/AllowCortana"
-	zeroTouchHostAdded := fleet.ActivityTypeZeroTouchHostAdded{}.ActivityName()
 
 	// The provisioning folder carries the enroll secret of a fleet that requires end user authentication.
 	newFleet := func(name string, endUserAuth bool) (*fleet.Team, string) {
@@ -166,7 +165,6 @@ func (s *integrationMDMTestSuite) TestWindowsZeroTouchHold() {
 		host, err := s.ds.LoadHostByOrbitNodeKey(ctx, nodeKey)
 		require.NoError(t, err)
 		require.Empty(t, hostStatus(host.ID))
-		require.Zero(t, s.countHostActivitiesOfType(host.ID, zeroTouchHostAdded))
 	})
 
 	t.Run("a held host gets nothing until its end user signs in", func(t *testing.T) {
@@ -176,14 +174,11 @@ func (s *integrationMDMTestSuite) TestWindowsZeroTouchHold() {
 		host, nodeKey := enrollHeld(req)
 		require.Equal(t, euaFleet.ID, *host.TeamID, "a fleet that requires end user authentication doesn't refuse the host")
 		require.Equal(t, fleet.WindowsZeroTouchAwaitingSignIn, hostStatus(host.ID))
-		s.lastActivityOfTypeMatches(zeroTouchHostAdded,
-			fmt.Sprintf(`{"host_id": %d, "host_serial": %q, "host_display_name": %q}`, host.ID, req.HardwareSerial, host.DisplayName()), 0)
 		token := signInToken(nodeKey)
 
 		// fleetd enrolls again during setup, for example after a restart.
 		nodeKey = orbitEnroll(req, http.StatusOK)
 		require.Equal(t, token, signInToken(nodeKey))
-		require.Equal(t, 1, s.countHostActivitiesOfType(host.ID, zeroTouchHostAdded))
 
 		d := mdmtest.NewTestMDMClientWindowsProgramatic(s.server.URL, nodeKey)
 		require.NoError(t, d.Enroll())
@@ -273,7 +268,6 @@ func (s *integrationMDMTestSuite) TestWindowsZeroTouchHold() {
 		reportedOsquery(host.ID)
 		nodeKey = orbitEnroll(req, http.StatusOK)
 		require.Equal(t, fleet.WindowsZeroTouchCompleted, orbitConfig(nodeKey).WindowsZeroTouch.Status)
-		require.Equal(t, 1, s.countHostActivitiesOfType(host.ID, zeroTouchHostAdded))
 	})
 
 	t.Run("a managed host isn't held", func(t *testing.T) {
@@ -291,7 +285,6 @@ func (s *integrationMDMTestSuite) TestWindowsZeroTouchHold() {
 			require.Nil(t, orbitConfig(nodeKey).WindowsZeroTouch, secret)
 			require.Empty(t, hostStatus(host.ID), secret)
 		}
-		require.Zero(t, s.countHostActivitiesOfType(host.ID, zeroTouchHostAdded))
 	})
 
 	t.Run("a held host can be locked", func(t *testing.T) {
