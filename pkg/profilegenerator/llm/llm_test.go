@@ -261,6 +261,12 @@ func TestResponsesOverTheSizeCapAreRejected(t *testing.T) {
 			assert.True(t, llmErr.ModelAnswered, "%s, Content-Length %t", provider, withContentLength)
 		}
 	}
+
+	// A model lookup isn't a model's answer, however large.  The Anthropic check carries on past an unreadable record.
+	_, srv := newFakeProvider(t, fakeResponse{status: http.StatusOK, body: `{"id": "some-model", "pad": "` + pad + `"}`, withContentLength: true})
+	_, err := newTestClient(ProviderOpenAI, srv.URL).CheckSettings(t.Context(), "some-model")
+	llmErr := requireCategory(t, err, CategoryUnreadable)
+	assert.False(t, llmErr.ModelAnswered)
 }
 
 func TestDeadlineFromCallerContext(t *testing.T) {
@@ -322,6 +328,21 @@ func TestRetry(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestNoRetryWhenTheWaitOutlastsTheWindow(t *testing.T) {
+	shortRetryDelay(t)
+	old := newRetryTimer
+	newRetryTimer = func(d time.Duration) *time.Timer { return time.NewTimer(d + 200*time.Millisecond) }
+	t.Cleanup(func() { newRetryTimer = old })
+
+	attempts := 0
+	_, err := withRetry(t.Context(), time.Now().Add(100*time.Millisecond), func() (*Response, error) {
+		attempts++
+		return nil, &Error{Category: CategoryRateLimited, StatusCode: http.StatusTooManyRequests}
+	})
+	requireCategory(t, err, CategoryRateLimited)
+	assert.Equal(t, 1, attempts)
 }
 
 // Every failure, with a provider body that echoes the key and the prompt, must not carry either.
