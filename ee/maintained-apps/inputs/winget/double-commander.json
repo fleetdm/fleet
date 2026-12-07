@@ -1,0 +1,11 @@
+{
+  "name": "Double Commander",
+  "slug": "double-commander/windows",
+  "package_identifier": "alexx2000.DoubleCommander",
+  "unique_identifier": "Double Commander",
+  "open_process_names": ["doublecmd.exe"],
+  "installer_arch": "x64",
+  "installer_type": "msi",
+  "installer_scope": "machine",
+  "default_categories": ["Utilities"]
+}

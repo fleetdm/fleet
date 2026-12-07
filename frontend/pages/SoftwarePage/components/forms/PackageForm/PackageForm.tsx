@@ -86,7 +86,7 @@ const getGraphicName = (ext: string) => {
 };
 
 export const IPA_DUAL_PLATFORM_BANNER_COPY =
-  "Fleet adds this app for both iOS and iPadOS. Edit each platform separately. Changes to one don't apply to the other.";
+  "iOS apps are added for iOS and iPadOS, and each is edited separately. tvOS apps are added for tvOS only.";
 
 const renderIpaDualPlatformBanner = () => (
   <InfoBanner
@@ -122,7 +122,11 @@ const renderFileTypeMessage = () => {
       <TooltipWrapper tipContent="Supports .pkg, .sh, and .py">
         macOS
       </TooltipWrapper>
-      , <TooltipWrapper tipContent="Supports .ipa">iOS/iPadOS</TooltipWrapper>,{" "}
+      ,{" "}
+      <TooltipWrapper tipContent="Supports .ipa">
+        iOS/iPadOS/tvOS
+      </TooltipWrapper>
+      ,{" "}
       <TooltipWrapper tipContent="Supports .msi, .exe, .ps1">
         Windows
       </TooltipWrapper>
@@ -487,6 +491,10 @@ const PackageForm = ({
   const isTarballPackage = ext === "tar.gz";
   const isScriptPackage = isScriptOnlyPackageType(ext);
   const isIpaPackage = ext === "ipa";
+  // The platform of an .ipa is only known once Fleet has read the archive.
+  const isTvosPackage =
+    isEditingSoftware &&
+    (defaultSoftware as ISoftwarePackage | undefined)?.platform === "tvos";
   // We currently don't support replacing a tarball package, and FMAs use the
   // page-level Versions modal to switch versions rather than a file replace.
   const canEditFile =
@@ -543,8 +551,11 @@ const PackageForm = ({
   // shows whenever a package is being staged — on Edit, in the
   // multi-package Add modal, and on the single-package Add page once a file
   // is chosen — because every package on a title needs its own label scope.
+  // Apple TVs have no self-service, and the options are self-service only.
   const showSoftwareOptionsSelector =
-    !gitOpsModeEnabled && (isEditingSoftware || !!formData.software);
+    !gitOpsModeEnabled &&
+    !isTvosPackage &&
+    (isEditingSoftware || !!formData.software);
   const showTargetLabelSelector =
     !gitOpsModeEnabled &&
     (isEditingSoftware || multiPackageContext || !!formData.software);
@@ -564,16 +575,26 @@ const PackageForm = ({
 
   const renderTargetLabelSelector = () => (
     <>
-      {!isEditingSoftware && !isIpaPackage && (
-        <InfoBanner
-          icon="info"
-          iconColor="ui-fleet-black-50"
-          className={`${baseClass}__multi-package-banner`}
-        >
-          If multiple versions target the same host, Fleet will deploy the one
-          that was added first.
-        </InfoBanner>
-      )}
+      {/* Fleet-maintained apps and .ipa titles can't have multiple versions. */}
+      {(isEditingSoftware || multiPackageContext) &&
+        !isIpaPackage &&
+        !isFleetMaintainedApp && (
+          <InfoBanner
+            icon="info"
+            iconColor="ui-fleet-black-50"
+            className={`${baseClass}__multi-package-banner`}
+          >
+            If multiple versions target the same host, Fleet will deploy the one
+            that was added first.
+            <br />
+            Want to roll out a new version to multiple hosts?{" "}
+            <CustomLink
+              url={`${LEARN_MORE_ABOUT_BASE_LINK}/roll-out-new-package-version`}
+              text="Learn how"
+              newTab
+            />
+          </InfoBanner>
+        )}
       <DropdownTargetLabelSelector
         selectedTargetType={formData.targetType}
         selectedCustomTarget={formData.customTarget}
@@ -619,9 +640,10 @@ const PackageForm = ({
         {multiPackageContext && gitOpsModeEnabled && (
           <GitOpsCustomPackageBanner />
         )}
-        {/* One .ipa upload creates separate iOS and iPadOS titles that must be
-            edited independently. Warn on Add; hide in GitOps mode (read-only)
-            and on Edit (the user is already inside a single-platform title). */}
+        {/* An iOS .ipa upload creates separate iOS and iPadOS titles that must
+            be edited independently. Warn on Add; hide in GitOps mode
+            (read-only) and on Edit (the user is already inside a
+            single-platform title). */}
         {isIpaPackage &&
           !isEditingSoftware &&
           !gitOpsModeEnabled &&
