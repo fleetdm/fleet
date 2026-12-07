@@ -216,13 +216,21 @@ SECONDS=0
 while pgrep -f 'com\.docker\.install' >/dev/null 2>&1 && (( SECONDS < 30 )); do
   sleep 1
 done
-if [ -d "$APPDIR/Docker.app" ]; then
-	sudo mv "$APPDIR/Docker.app" "$TMPDIR/Docker.app.bkp"
-fi
 # Remove stale self-updater leftovers; osquery's apps table picks them up by
 # bundle_identifier and patch policies report Docker as out of date.
 sudo rm -rf "$APPDIR/Docker.app.back"
-sudo cp -R "$TMPDIR/Docker.app" "$APPDIR"
+# Swap bundles with renames, not a copy: the Dock unpins an app that's missing
+# for more than a few seconds, and copying the 2 GB Docker.app takes longer.
+if [ -d "$APPDIR/Docker.app" ]; then
+	sudo mv "$APPDIR/Docker.app" "$TMPDIR/Docker.app.bkp"
+fi
+if ! sudo mv "$TMPDIR/Docker.app" "$APPDIR/Docker.app"; then
+	sudo rm -rf "$APPDIR/Docker.app"
+	if [ -d "$TMPDIR/Docker.app.bkp" ]; then
+		sudo mv "$TMPDIR/Docker.app.bkp" "$APPDIR/Docker.app"
+	fi
+	exit 1
+fi
 # Docker Desktop manages its own CLI symlinks: on every launch it compares each
 # /usr/local/bin link byte-for-byte with /Applications/Docker.app/Contents/Resources/bin/<name>
 # and asks the user for an admin password to rewrite any that differ. Earlier versions of
