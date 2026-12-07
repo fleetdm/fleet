@@ -4139,7 +4139,7 @@ CREATE TABLE `windows_mdm_responses` (
 /*!50503 SET character_set_client = utf8mb4 */;
 CREATE TABLE `windows_zero_touch_hosts` (
   `host_id` int unsigned NOT NULL,
-  `status` varchar(20) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `status` enum('awaiting_sign_in','setting_up','completed','failed','canceled') CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
   `sign_in_token` varchar(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL,
   `hold_ended_at` datetime(6) DEFAULT NULL,
   `created_at` datetime(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
