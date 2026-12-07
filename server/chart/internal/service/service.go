@@ -32,8 +32,10 @@ const (
 	chartRequestTimeout = 30 * time.Second
 
 	// chartDailyPointsBudget is how long a request keeps adding days to a
-	// chart read one day at a time. A request past it returns the days it has,
-	// so large instances get a chart with fewer points instead of a timeout.
+	// chart read one day at a time. Past it the request returns the days it
+	// has, so large instances get a chart with fewer points instead of a
+	// timeout. It starts at the first day read: the time resolving the filters
+	// took says nothing about what a day costs.
 	chartDailyPointsBudget = 10 * time.Second
 )
 
@@ -215,7 +217,7 @@ func (s *Service) GetChartData(ctx context.Context, metric string, opts api.Requ
 
 	var data []api.DataPoint
 	if dataset.SampleStrategy() == api.SampleStrategySnapshot && bucketSize == 24*time.Hour {
-		data, err = s.dailySnapshotPoints(ctx, storageCtx, now, metric, startDate, opts.Days, filterMask, entityIDs)
+		data, err = s.dailySnapshotPoints(ctx, storageCtx, metric, startDate, opts.Days, filterMask, entityIDs)
 	} else {
 		data, err = s.store.GetSCDData(storageCtx, metric, startDate, endDate, bucketSize, dataset.SampleStrategy(), filterMask, entityIDs)
 	}
@@ -251,13 +253,12 @@ func (s *Service) GetChartData(ctx context.Context, metric string, opts api.Requ
 // dailySnapshotPoints returns the daily buckets GetSCDData would for a
 // snapshot dataset, read one day at a time. A day's point needs only the rows
 // live at the end of that day, where the range read loads every row of the
-// window. It stops reading days once the request, started at begin, has used
-// its budget, so the result holds between one and `days` points, oldest first
-// and always ending today. The days are read in spreadDays order, so the
-// points of a request that ran out of time still span the whole range.
+// window. It stops reading days once it has used its budget, so the result
+// holds between one and `days` points, oldest first and always ending today.
+// The days are read in spreadDays order, so the points of a request that ran
+// out of time still span the whole range.
 func (s *Service) dailySnapshotPoints(
 	ctx, storageCtx context.Context,
-	begin time.Time,
 	dataset string,
 	startDate time.Time,
 	days int,
@@ -265,6 +266,7 @@ func (s *Service) dailySnapshotPoints(
 	entityIDs []string,
 ) ([]api.DataPoint, error) {
 	const day = 24 * time.Hour
+	begin := time.Now()
 	points := make([]api.DataPoint, 0, days)
 	for _, i := range spreadDays(days) {
 		dayStart := startDate.Add(time.Duration(i) * day)

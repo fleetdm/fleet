@@ -470,6 +470,24 @@ func TestGetChartDataDailySnapshot(t *testing.T) {
 		require.Less(t, time.Since(resp.Data[0].Timestamp), day)
 	})
 
+	t.Run("resolving the filter does not use up the budget", func(t *testing.T) {
+		ds := &mockDatastore{}
+		svc := newCVEService(ds)
+		failOnRangeRead(t, ds)
+		svc.dailyPointsBudget = 100 * time.Millisecond
+		ds.resolveCVEEntitiesFn = func(context.Context, types.CVEChartFilter) ([]string, error) {
+			time.Sleep(2 * svc.dailyPointsBudget)
+			return []string{"CVE-A"}, nil
+		}
+		ds.getSCDSnapshotAtFunc = func(context.Context, string, time.Time, *roaring.Bitmap, []string) (int, error) {
+			return 5, nil
+		}
+
+		resp, err := svc.GetChartData(premiumCtx(t), "cve", api.RequestOpts{Days: 7, Resolution: 24})
+		require.NoError(t, err)
+		require.Len(t, resp.Data, 7)
+	})
+
 	t.Run("the deadline on a later read returns the days already computed", func(t *testing.T) {
 		ds := &mockDatastore{}
 		svc := newCVEService(ds)

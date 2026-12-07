@@ -243,14 +243,15 @@ request returns a 422 asking the user to narrow the filters.
 only the rows live at the end of that day, so `dailySnapshotPoints` reads those
 alone with `GetSCDSnapshotAt`, one day per query. It reads today first, then the
 oldest day, then the middle of each remaining gap (`spreadDays`), so the points
-it has always span the whole range. Once the request has run for
-`chartDailyPointsBudget` (10 seconds) it starts no further day and responds with
-the days it has; `days` stays the range requested. Today is always read, and the
-30-second deadline still applies: if it cuts off a later read the days already
-read are returned, and if it cuts off today the request is a 422. The dashboard's
-vulnerability exposure chart asks for this resolution, so a large instance shows
-a 30-day chart with fewer points instead of timing out, and the same instance
-shows more points once MySQL has the rows cached.
+it has always span the whole range. Once it has spent `chartDailyPointsBudget`
+(10 seconds) reading days it starts no further day and responds with the days it
+has; `days` stays the range requested. The budget starts at the first day read,
+so resolving the filters does not use it up. Today is always read, and the
+30-second deadline still applies to the whole request: if it cuts off a later
+read the days already read are returned, and if it cuts off today the request is
+a 422. The dashboard's vulnerability exposure chart asks for this resolution, so
+a large instance shows a 30-day chart with fewer points instead of timing out,
+and the same instance shows more points once MySQL has the rows cached.
 
 Two things in the reads are there for MySQL's planner, not for correctness:
 
