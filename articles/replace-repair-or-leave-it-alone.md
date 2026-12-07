@@ -82,8 +82,6 @@ The best refresh budget goes to the people whose computers are actually holding 
 - **Build your own:** [Build DEX dashboards with Fleet and Claude](/guides/build-dex-dashboards-with-fleet-and-claude) sets up Hardware lifecycle and the other eight dashboards.
 - **Get a demo:** [Talk to us](/contact) about the hardware data Fleet collects across macOS, Windows, and Linux.
 
----
-*This is day 3 of [12 days of DEXmas](/articles/dex-overview-one-page-for-every-computer). Tomorrow: how many days an update really takes to land.*
 
 <meta name="articleTitle" value="Replace, repair, or leave it alone: refresh laptops by evidence, not age">
 <meta name="authorFullName" value="Allen Houchins">
