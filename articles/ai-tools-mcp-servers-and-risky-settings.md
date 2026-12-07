@@ -20,9 +20,14 @@ Fleet's agent can see all of it. The AI governance dashboard shows what it finds
 
 At Fleet's Virtual Summit, John Marcante, CIO in residence at Deloitte, shared a number that should worry anyone responsible for endpoints:
 
-> "Only one out of five has any kind of governance over agentic AI. That should alarm us."
->
-> John Marcante, CIO in residence, Deloitte
+<div purpose="attribution-quote">
+
+*Only one out of five has any kind of governance over agentic AI. That should alarm us.*
+
+**John Marcante**
+
+CIO in residence, Deloitte
+</div>
 
 Part of the problem is that AI tools don't look like traditional software. They arrive as extensions, plugins, and packages, and their most important behavior lives in config files that no software inventory was built to read.
 
@@ -51,9 +56,14 @@ MCP servers are how AI tools connect to data and take actions: a ticketing syste
 
 Mohammed Saqr of Block asked the question every IT team should be asking:
 
-> "Can the MDM really tell us what's being injected, what's being added?"
->
-> Mohammed Saqr, Block
+<div purpose="attribution-quote">
+
+*Can the MDM really tell us what's being injected, what's being added?*
+
+**Mohammed Saqr**
+
+Block
+</div>
 
 The dashboard answers it with a list of every MCP server your AI tools connect to, and how many computers use each one. On Fleet's own computers, that list has 79 entries.
 
@@ -63,9 +73,14 @@ The risk findings come from the table's own risk flags, such as an agent started
 
 Jason Walton, VP of information security at Schrödinger and a long-time Fleet customer, described how his team uses findings like these:
 
-> "We've used Fleet to chase down: hey, I see that you're running OpenCode. Can you explain to me your use case? Maybe it's valid. Maybe we need to bring that into our environment."
->
-> Jason Walton, VP of Information Security, Schrödinger
+<div purpose="attribution-quote">
+
+*We've used Fleet to chase down: hey, I see that you're running OpenCode. Can you explain to me your use case? Maybe it's valid. Maybe we need to bring that into our environment.*
+
+**Jason Walton**
+
+VP of Information Security, Schrödinger
+</div>
 
 That's the right tone. A finding is a reason to talk to someone, not a reason to block them. Some settings do deserve a firmer line, though. Asked about running agents with every permission check turned off, Walton was direct: "Do you understand the implications of YOLO mode? Don't use it."
 
