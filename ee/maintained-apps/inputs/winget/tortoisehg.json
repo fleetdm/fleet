@@ -1,0 +1,12 @@
+{
+  "name": "TortoiseHg",
+  "slug": "tortoisehg/windows",
+  "package_identifier": "TortoiseHg.TortoiseHg",
+  "unique_identifier": "TortoiseHg",
+  "fuzzy_match_name": "TortoiseHg % (x64)",
+  "open_process_names": ["thgw.exe", "thg.exe"],
+  "installer_arch": "x64",
+  "installer_type": "msi",
+  "installer_scope": "machine",
+  "default_categories": ["Developer tools"]
+}
