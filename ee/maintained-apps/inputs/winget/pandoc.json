@@ -1,0 +1,13 @@
+{
+  "name": "Pandoc",
+  "slug": "pandoc/windows",
+  "package_identifier": "JohnMacFarlane.Pandoc",
+  "unique_identifier": "Pandoc",
+  "fuzzy_match_name": true,
+  "open_process_names": ["pandoc.exe"],
+  "installer_arch": "x64",
+  "installer_type": "msi",
+  "installer_scope": "machine",
+  "install_script_path": "ee/maintained-apps/inputs/winget/scripts/pandoc_install.ps1",
+  "default_categories": ["Productivity"]
+}

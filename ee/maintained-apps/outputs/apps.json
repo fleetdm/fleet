@@ -478,6 +478,13 @@
       "description": "Amazon Chime is a communications service that lets you meet, chat, and place business calls inside and outside your organization."
     },
     {
+      "name": "Amazon CloudWatch Agent",
+      "slug": "amazon-cloudwatch-agent/windows",
+      "platform": "windows",
+      "unique_identifier": "Amazon CloudWatch Agent",
+      "description": "Amazon CloudWatch Agent is a service that collects system metrics and logs from servers and sends them to Amazon CloudWatch."
+    },
+    {
       "name": "Amazon Corretto 11",
       "slug": "amazon-corretto-11/windows",
       "platform": "windows",
@@ -2515,6 +2522,13 @@
       "description": "Descript is an audio and video editor."
     },
     {
+      "name": "Deskflow",
+      "slug": "deskflow/windows",
+      "platform": "windows",
+      "unique_identifier": "Deskflow",
+      "description": "Deskflow is a free and open-source keyboard and mouse sharing app that lets you control multiple computers with one set of input devices."
+    },
+    {
       "name": "DeskPad",
       "slug": "deskpad/darwin",
       "platform": "darwin",
@@ -2772,6 +2786,13 @@
       "platform": "windows",
       "unique_identifier": "JetBrains dotTrace",
       "description": "dotTrace is a performance profiler for .NET applications."
+    },
+    {
+      "name": "Double Commander",
+      "slug": "double-commander/windows",
+      "platform": "windows",
+      "unique_identifier": "Double Commander",
+      "description": "Double Commander is a free and open-source, cross-platform file manager with two side-by-side panels."
     },
     {
       "name": "Doughnut",
@@ -3488,6 +3509,13 @@
       "description": "Fission is an audio editor."
     },
     {
+      "name": "Flameshot",
+      "slug": "flameshot/windows",
+      "platform": "windows",
+      "unique_identifier": "Flameshot",
+      "description": "Flameshot is a free and open-source screenshot tool with built-in annotation and editing."
+    },
+    {
       "name": "Fleet Desktop",
       "slug": "fleet-desktop/darwin",
       "platform": "darwin",
@@ -3691,6 +3719,13 @@
       "description": "Galaxy Modeler is a visual schema design tool for GraphQL data modeling."
     },
     {
+      "name": "GanttProject",
+      "slug": "ganttproject/windows",
+      "platform": "windows",
+      "unique_identifier": "GanttProject",
+      "description": "GanttProject is a free and open-source project scheduling and management app that builds Gantt charts and resource load charts."
+    },
+    {
       "name": "Garmin BaseCamp",
       "slug": "garmin-basecamp/windows",
       "platform": "windows",
@@ -3836,6 +3871,13 @@
       "platform": "darwin",
       "unique_identifier": "ag.zigz.GitFinder",
       "description": "GitFinder is a git client with Finder integration."
+    },
+    {
+      "name": "GitHub CLI",
+      "slug": "github-cli/windows",
+      "platform": "windows",
+      "unique_identifier": "GitHub CLI",
+      "description": "GitHub CLI is a command-line tool that brings pull requests, issues, and other GitHub features to the terminal."
     },
     {
       "name": "GitHub Copilot",
@@ -4256,6 +4298,13 @@
       "platform": "darwin",
       "unique_identifier": "com.pointum.hazeover",
       "description": "HazeOver is a windows manager and desktop organiser."
+    },
+    {
+      "name": "Headlamp",
+      "slug": "headlamp/windows",
+      "platform": "windows",
+      "unique_identifier": "Headlamp (Machine)",
+      "description": "Headlamp is an extensible Kubernetes web UI for viewing and managing clusters."
     },
     {
       "name": "HeidiSQL",
@@ -5952,6 +6001,13 @@
       "description": "MongoDB Compass is an interactive tool for analyzing MongoDB data."
     },
     {
+      "name": "MongoDB Database Tools",
+      "slug": "mongodb-database-tools/windows",
+      "platform": "windows",
+      "unique_identifier": "MongoDB Tools",
+      "description": "MongoDB Database Tools is a collection of command-line utilities for importing, exporting, backing up, and restoring MongoDB data."
+    },
+    {
       "name": "MonitorControl",
       "slug": "monitorcontrol/darwin",
       "platform": "darwin",
@@ -6162,6 +6218,13 @@
       "description": "NeoFinder is a digital media asset manager."
     },
     {
+      "name": "Neovim",
+      "slug": "neovim/windows",
+      "platform": "windows",
+      "unique_identifier": "Neovim",
+      "description": "Neovim is a hyperextensible, Vim-based text editor."
+    },
+    {
       "name": "Nessus Agent",
       "slug": "nessus-agent/windows",
       "platform": "windows",
@@ -6209,6 +6272,20 @@
       "platform": "darwin",
       "unique_identifier": "com.etwok.netspotwifi",
       "description": "NetSpot is a WiFi site survey software and WiFi scanner."
+    },
+    {
+      "name": "NETworkManager",
+      "slug": "networkmanager/windows",
+      "platform": "windows",
+      "unique_identifier": "NETworkManager",
+      "description": "NETworkManager is a free and open-source tool for managing networks and troubleshooting network problems."
+    },
+    {
+      "name": "New Relic Infrastructure Agent",
+      "slug": "new-relic-infrastructure-agent/windows",
+      "platform": "windows",
+      "unique_identifier": "New Relic Infrastructure Agent",
+      "description": "New Relic Infrastructure Agent is a service that collects host metrics, inventory, and logs and reports them to New Relic."
     },
     {
       "name": "Nextcloud Talk Desktop",
@@ -6272,6 +6349,13 @@
       "platform": "windows",
       "unique_identifier": "Node.js",
       "description": "Node.js is a cross-platform JavaScript runtime environment for running JavaScript outside the browser."
+    },
+    {
+      "name": "nomacs",
+      "slug": "nomacs/windows",
+      "platform": "windows",
+      "unique_identifier": "nomacs - Image Lounge",
+      "description": "nomacs is a free and open-source image viewer that supports common image formats and RAW files."
     },
     {
       "name": "NordLayer",
@@ -6820,6 +6904,13 @@
       "description": "Paletro is a command palette in any application."
     },
     {
+      "name": "Pandoc",
+      "slug": "pandoc/windows",
+      "platform": "windows",
+      "unique_identifier": "Pandoc",
+      "description": "Pandoc is a universal document converter that translates between markup formats such as Markdown, HTML, LaTeX, and Word."
+    },
+    {
       "name": "Parallels Desktop",
       "slug": "parallels/darwin",
       "platform": "darwin",
@@ -6832,6 +6923,13 @@
       "platform": "darwin",
       "unique_identifier": "tv.parsec.www",
       "description": "Parsec is a remote desktop app for low-latency streaming and remote access to computers."
+    },
+    {
+      "name": "Password Safe",
+      "slug": "password-safe/windows",
+      "platform": "windows",
+      "unique_identifier": "Password Safe",
+      "description": "Password Safe is a free and open-source password manager that stores credentials in an encrypted database."
     },
     {
       "name": "Pastebot",
