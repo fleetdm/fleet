@@ -83,11 +83,11 @@ The best refresh budget goes to the people whose computers are actually holding 
 - **Get a demo:** [Talk to us](/contact) about the hardware data Fleet collects across macOS, Windows, and Linux.
 
 ---
-*This is day 3 of [12 days of DEX](/articles/dex-overview-one-page-for-every-computer). Tomorrow: how many days an update really takes to land.*
+*This is day 3 of [12 days of DEXmas](/articles/dex-overview-one-page-for-every-computer). Tomorrow: how many days an update really takes to land.*
 
 <meta name="articleTitle" value="Replace, repair, or leave it alone: refresh laptops by evidence, not age">
 <meta name="authorFullName" value="Allen Houchins">
 <meta name="authorGitHubUsername" value="allenhouchins">
 <meta name="publishedOn" value="2026-12-09">
 <meta name="category" value="articles">
-<meta name="description" value="Day 3 of 12 days of DEX: sort computers into refresh, repair, investigate, watch, or defer by CPU age, battery health, memory strain, and OS support.">
+<meta name="description" value="Day 3 of 12 days of DEXmas: sort computers into refresh, repair, investigate, watch, or defer by CPU age, battery, memory strain, and OS support.">
