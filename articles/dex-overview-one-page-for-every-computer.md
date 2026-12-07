@@ -56,7 +56,7 @@ On Fleet's own work computers, the overview showed 12 computers that need hardwa
 
 ## Built from data Fleet already has
 
-Once a day, a [Claude Code routine](https://code.claude.com/docs/en/routines) runs a set of Python scripts from Fleet's repository. They read your computers, their software, and the 15 DEX reports through the Fleet API, then publish each dashboard as a private Claude artifact.
+Once a day, a [Claude Code routine](https://code.claude.com/docs/en/routines) runs a set of [Python scripts from Fleet's repository](https://github.com/fleetdm/fleet/tree/main/docs/solutions/dex-dashboards). They read your computers, their software, and the 15 DEX reports through the Fleet API, then publish each dashboard as a private Claude artifact.
 
 A few design choices keep it trustworthy:
 
