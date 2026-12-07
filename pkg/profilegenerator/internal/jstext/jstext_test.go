@@ -1,10 +1,13 @@
 package jstext
 
 import (
+	"math"
 	"regexp"
+	"strconv"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestSpaceAndIsSpaceAgree(t *testing.T) {
@@ -69,4 +72,80 @@ func TestUTF16Lengths(t *testing.T) {
 	assert.Equal(t, "abc...", Trunc("abcdefgh", 6, "..."))
 	assert.Equal(t, "abcdef", Trunc("abcdefgh", 6, ""))
 	assert.Equal(t, "...", Trunc("abcdefgh", 3, "..."))
+}
+
+// The expected values are what Node returns.
+func TestKebabCase(t *testing.T) {
+	for in, want := range map[string]string{
+		"Restrictions Profile": "restrictions-profile",
+		"camera.mobileconfig":  "camera-mobileconfig",
+		"XMLHttpRequest":       "xml-http-request",
+		"fooBar":               "foo-bar",
+		"Foo-Bar_baz":          "foo-bar-baz",
+		"HTTPServer2Go":        "http-server-2-go",
+		"éclair Café":          "eclair-cafe",
+		"ÆØÅ straße":           "ae-oa-strasse",
+		"a1b2C3":               "a-1-b-2-c-3",
+		"  --  ":               "",
+		"":                     "",
+		"DNS-over-HTTPS (DoH)": "dns-over-https-do-h",
+		"ABCDef":               "abc-def",
+		"ABC":                  "abc",
+		"abcDEF":               "abc-def",
+		"Ünïcödé":              "unicode",
+		"日本語 profile":          "profile",
+	} {
+		assert.Equal(t, want, KebabCase(in), in)
+	}
+}
+
+func TestNumber(t *testing.T) {
+	for in, want := range map[string]string{
+		"1": "1", "  2 ": "2", "1e3": "1000", "0x1F": "31", "0o17": "15", "0b11": "3", "-0x1": "NaN", "+5": "5",
+		".5": "0.5", "5.": "5", "Infinity": "Infinity", "-Infinity": "-Infinity", "1_000": "NaN", "": "0", "  ": "0",
+		"abc": "NaN", "007": "7", "1e400": "Infinity", "\u00a012\u2028": "12", "+.e1": "NaN", "12px": "NaN", "-0": "0",
+	} {
+		got := Number(in)
+		switch {
+		case math.IsNaN(got):
+			assert.Equal(t, want, "NaN", in)
+		case math.IsInf(got, 1):
+			assert.Equal(t, want, "Infinity", in)
+		case math.IsInf(got, -1):
+			assert.Equal(t, want, "-Infinity", in)
+		case got == 0:
+			// String(-0) is "0".
+			assert.Equal(t, want, "0", in)
+		default:
+			assert.Equal(t, want, strconv.FormatFloat(got, 'f', -1, 64), in)
+		}
+	}
+}
+
+func TestParseDate(t *testing.T) {
+	for in, want := range map[string]string{
+		"2026-12-25":                "2026-12-25T00:00:00.000Z",
+		"2026-12-25T10:00:00Z":      "2026-12-25T10:00:00.000Z",
+		"2026-12-25T10:00Z":         "2026-12-25T10:00:00.000Z",
+		"2026-12-25T10:00:00.123Z":  "2026-12-25T10:00:00.123Z",
+		"2026-12-25T10:00:00+05:30": "2026-12-25T04:30:00.000Z",
+		"2026":                      "2026-01-01T00:00:00.000Z",
+		"2026-12":                   "2026-12-01T00:00:00.000Z",
+		"2026-02-30":                "2026-03-02T00:00:00.000Z",
+		"2026-13-01":                "",
+		"+012026-01-01":             "+012026-01-01T00:00:00.000Z",
+		"2026-12-25T24:00:00Z":      "2026-12-26T00:00:00.000Z",
+		"2026-12-25 10:00:00Z":      "2026-12-25T10:00:00.000Z",
+		"2026-12-25T10:00:00.1234Z": "2026-12-25T10:00:00.123Z",
+		"2026-12-25t10:00:00z":      "2026-12-25T10:00:00.000Z",
+		"2026-12-25T10:00:60Z":      "",
+	} {
+		got, ok := ParseDate(in)
+		if want == "" {
+			assert.False(t, ok, in)
+			continue
+		}
+		require.True(t, ok, in)
+		assert.Equal(t, want, ISOString(got), in)
+	}
 }

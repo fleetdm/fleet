@@ -177,6 +177,8 @@ func TestToString(t *testing.T) {
 		`[1,null,[2,3],"x"]`: "1,,2,3,x",
 		`{"a":1}`:            "[object Object]",
 		`[]`:                 "",
+		`1e400`:              "Infinity",
+		`-1e400`:             "-Infinity",
 	} {
 		v, err := Parse([]byte(in))
 		require.NoError(t, err)
@@ -188,6 +190,7 @@ func TestToString(t *testing.T) {
 func TestJSONCompatible(t *testing.T) {
 	v, err := Parse([]byte(`[{"a":1e400,"b":-1e400,"c":[1e400,1.5],"d":{"e":-1e400},"f":"x"}]`))
 	require.NoError(t, err)
-	assert.Equal(t, `[{"a":0,"b":0,"c":[0,1.5],"d":{"e":0},"f":"x"}]`, Stringify(JSONCompatible(v), ""))
+	want := `[{"a":0,"b":0,"c":[0,1.5],"d":{"e":0},"f":"x"}]`
+	assert.Equal(t, want, Stringify(JSONCompatible(v), ""))
 	assert.True(t, math.IsInf(v.Items[0].Fields["a"].Number, 1), "the original is unchanged")
 }

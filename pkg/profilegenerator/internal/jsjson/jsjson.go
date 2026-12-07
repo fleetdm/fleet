@@ -484,6 +484,15 @@ func ToString(v Value) string {
 	case Bool:
 		return strconv.FormatBool(v.Bool)
 	case Number:
+		// JSON.stringify writes these as null, and String() by name.
+		switch {
+		case math.IsNaN(v.Number):
+			return "NaN"
+		case math.IsInf(v.Number, 1):
+			return "Infinity"
+		case math.IsInf(v.Number, -1):
+			return "-Infinity"
+		}
 		return NumberString(v.Number)
 	case String:
 		return v.String
@@ -523,3 +532,31 @@ func JSONCompatible(v Value) Value {
 	}
 	return v
 }
+
+// OrderedKeys is an object's keys in JavaScript's order, as Object.keys returns them: array indexes first, ascending,
+// then the rest in the order they were added.
+func (v Value) OrderedKeys() []string { return orderedKeys(v.Keys) }
+
+// Clone is a copy of an object that can be changed without changing v.
+func (v Value) Clone() Value {
+	if v.Kind != Object {
+		return v
+	}
+	clone := NewObject()
+	for _, key := range v.Keys {
+		clone.Set(key, v.Fields[key])
+	}
+	return clone
+}
+
+// Delete removes an object's member.
+func (v *Value) Delete(key string) {
+	if _, ok := v.Fields[key]; !ok {
+		return
+	}
+	delete(v.Fields, key)
+	v.Keys = slices.DeleteFunc(v.Keys, func(k string) bool { return k == key })
+}
+
+// KeyOrder is keys, added to an object in this order, in the order JavaScript enumerates them.
+func KeyOrder(keys []string) []string { return orderedKeys(slices.Clone(keys)) }
