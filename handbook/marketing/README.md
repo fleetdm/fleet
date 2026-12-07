@@ -222,7 +222,7 @@ To keep finance's projections accurate:
 
 At some events, Fleet offers attendees a free not-for-resale (NFR) Fleet Premium license key. Attendees sign up with a Google Form, and Fleeties send each person a key after the event. This is different from [NFR instances](https://fleetdm.com/handbook/company/go-to-market-operations#nfr-instances) for partners.
 
-Before the event, agree with the event DRI on the number of hosts and the expiration date for the keys.
+All event NFR license keys are valid for 2 years and cover 10 devices.
 
 #### Create the signup form
 
@@ -249,7 +249,7 @@ Before the event, agree with the event DRI on the number of hosts and the expira
 #### Send license keys
 
 1. During the event, add context from your conversations (current MDM, renewal dates, demo interest) to the "Fleetie notes" column.
-2. After the event, a [Solutions Consultant (SC)](https://fleetdm.com/handbook/sales#team) generates a key for each signup at [fleetdm.com/admin/generate-license](https://fleetdm.com/admin/generate-license), using the person's first and last name as the organization, and pastes it in the "License key" column.
+2. After the event, a [Solutions Consultant (SC)](https://fleetdm.com/handbook/sales#team) generates a key for each signup (2 years, 10 devices) at [fleetdm.com/admin/generate-license](https://fleetdm.com/admin/generate-license), using the person's first and last name as the organization, and pastes it in the "License key" column.
 3. The SC sends each person their key in a Slack DM, or by email if they don't have a Slack account. Then the SC fills in "Key sent?" with "yes" and their name.
 4. Route demo requests and anyone with useful "Fleetie notes" through the [field event follow-up](https://fleetdm.com/handbook/company/go-to-market-operations#field-event-follow-up) process.
 
