@@ -33,7 +33,8 @@
 # The script discovers AWS resources by naming convention from the Terraform workspace name,
 # then collects CloudWatch metrics averaged over the window [end - interval, end]. An
 # instance that has been torn down is found from its CloudWatch metrics instead, so a past
-# window can still be collected while CloudWatch keeps the data.
+# window can still be collected. Windows that start more than 63 days ago are refused:
+# CloudWatch keeps only hourly data after that.
 #
 # Exit status: 0 when every threshold passes, 2 when any fails (the verdict says which),
 # 1 on usage or discovery errors. Deadlocks fail at 5 or more per hour; Fleet server errors fail
@@ -291,10 +292,23 @@ fi
 # on sub-5-minute intervals).
 MAX_POINTS=$(( INTERVAL_SECONDS / 300 ))
 
-# Resolution for the outage signals (tasks running vs desired). CloudWatch keeps 1-minute
-# data for 15 days, 5-minute data until 63 days, then hourly, and a request finer than
-# what's kept returns nothing. A request is also capped at 1,440 datapoints.
+# CloudWatch keeps 1-minute data for 15 days, 5-minute data until 63 days, then hourly, and
+# a request whose period isn't a multiple of what's kept returns nothing. Most checks need
+# 5-minute data, so an older window would come back almost empty and could still pass.
 WINDOW_AGE_DAYS=$(( ($(date -u +%s) - START_EPOCH) / 86400 ))
+if (( WINDOW_AGE_DAYS >= 63 )); then
+  echo "Error: the window starts $WINDOW_AGE_DAYS days ago. CloudWatch keeps 5-minute data for 63 days and only hourly data after that, which the checks can't use." >&2
+  exit 1
+fi
+
+# Period for the whole-window aggregates: the window, rounded up to a period CloudWatch still has.
+WINDOW_PERIOD=$INTERVAL_SECONDS
+if (( WINDOW_AGE_DAYS >= 15 )); then
+  WINDOW_PERIOD=$(( (INTERVAL_SECONDS + 299) / 300 * 300 ))
+fi
+
+# Resolution for the outage signals (tasks running vs desired). A request is capped at 1,440
+# datapoints.
 if (( WINDOW_AGE_DAYS < 15 && INTERVAL_SECONDS / 60 <= 1440 )); then
   FINE_PERIOD=60
 elif (( WINDOW_AGE_DAYS < 63 && INTERVAL_SECONDS / 300 <= 1440 )); then
@@ -356,7 +370,7 @@ collect_metric() {
   local stats=("$@")
 
   local result fine
-  result=$(get_metric "$ns" "$metric" "$dims" "$INTERVAL_SECONDS" "${stats[@]}")
+  result=$(get_metric "$ns" "$metric" "$dims" "$WINDOW_PERIOD" "${stats[@]}")
   fine=$(get_metric "$ns" "$metric" "$dims" 300 SampleCount)
 
   local dp_count
@@ -538,7 +552,8 @@ def stop_kind:
 # stopped tasks after about an hour, so this is what still shows a crash loop afterwards,
 # even once the instance is torn down. Periods where desired changed or a deployment ran
 # don't count, and neither does the period after a change while new tasks start, so a
-# deliberate scale or redeploy isn't an outage. A dip counts as a whole period.
+# deliberate scale or redeploy isn't an outage. A dip counts as a whole period, cut to the
+# window: CloudWatch rounds the start down, so the first period can begin before it.
 # A day of 1-minute data for several services is too big for shell arguments, so the
 # datapoints go through files.
 collect_task_availability() {
@@ -560,12 +575,12 @@ collect_task_availability() {
         desired_min: $dm[.Timestamp].Minimum, desired_max: $dm[.Timestamp].Maximum,
         deploys: ($xm[.Timestamp] // 1)}]' > "$dir/points-$i.json"
   done
-  jq -s --argjson period "$FINE_PERIOD" '
+  jq -s --argjson period "$FINE_PERIOD" --argjson ws "$START_EPOCH" --argjson we "$END_EPOCH" "$JQ_TS_EPOCH"'
     (add // []) as $p |
     [$p | group_by(.t)[] | {
-      t: .[0].t, running: (map(.running) | add),
+      t: .[0].t, e: (.[0].t | ts_epoch), running: (map(.running) | add),
       desired_min: (map(.desired_min) | add), desired_max: (map(.desired_max) | add),
-      deploys: (map(.deploys) | max)}] | sort_by(.t) as $s |
+      deploys: (map(.deploys) | max)}] | sort_by(.e) as $s |
     [range(0; $s | length) as $i | $s[$i] + {
       steady: ($s[$i].desired_min == $s[$i].desired_max and $s[$i].deploys <= 1 and $s[$i].desired_max > 0
                and ($i == 0 or $s[$i - 1].desired_max == $s[$i].desired_max))}] as $all |
@@ -573,7 +588,9 @@ collect_task_availability() {
     if ($all | length) == 0 then null else {
       desired: ([$all[].desired_max] | max),
       running_min: (if ($st | length) > 0 then ([$st[].running] | min) else null end),
-      below_desired_minutes: ([$st[] | select(.running < .desired_max)] | length * $period / 60),
+      below_desired_minutes: ([$st[] | select(.running < .desired_max)
+        | ([.e + $period, $we] | min) - ([.e, $ws] | max) | if . > 0 then . else 0 end]
+        | add // 0 | . / 60 | round),
       worst_deficit_pct: ([$st[] | (.desired_max - .running) / .desired_max * 100] | max // 0 | . * 100 | round / 100),
       steady_periods: ($st | length),
       periods: ($all | length),
@@ -878,7 +895,7 @@ elif [[ "$ECS_LIVE" == false ]]; then
   # AuroraReplicaLag, which tells the writer apart.
   while IFS= read -r inst; do
     [[ -z "$inst" ]] && continue
-    lag=$(get_metric "AWS/RDS" "AuroraReplicaLag" "Name=DBInstanceIdentifier,Value=$inst" "$INTERVAL_SECONDS" SampleCount \
+    lag=$(get_metric "AWS/RDS" "AuroraReplicaLag" "Name=DBInstanceIdentifier,Value=$inst" "$WINDOW_PERIOD" SampleCount \
       | jq '[.Datapoints[].SampleCount] | add // 0')
     if [[ "$lag" == "0" ]]; then
       RDS_WRITER_INSTANCE="$inst"
@@ -893,10 +910,10 @@ elif [[ "$ECS_LIVE" == false ]]; then
     # Older than list-metrics looks back: try the infra module's instance names.
     for n in one two three four five; do
       inst="${PREFIX}-$n"
-      cpu=$(get_metric "AWS/RDS" "CPUUtilization" "Name=DBInstanceIdentifier,Value=$inst" "$INTERVAL_SECONDS" SampleCount \
+      cpu=$(get_metric "AWS/RDS" "CPUUtilization" "Name=DBInstanceIdentifier,Value=$inst" "$WINDOW_PERIOD" SampleCount \
         | jq '[.Datapoints[].SampleCount] | add // 0')
       [[ "$cpu" == "0" ]] && continue
-      lag=$(get_metric "AWS/RDS" "AuroraReplicaLag" "Name=DBInstanceIdentifier,Value=$inst" "$INTERVAL_SECONDS" SampleCount \
+      lag=$(get_metric "AWS/RDS" "AuroraReplicaLag" "Name=DBInstanceIdentifier,Value=$inst" "$WINDOW_PERIOD" SampleCount \
         | jq '[.Datapoints[].SampleCount] | add // 0')
       if [[ "$lag" == "0" ]]; then RDS_WRITER_INSTANCE="$inst"; else RDS_READER_INSTANCES+=("$inst"); fi
     done
@@ -970,7 +987,7 @@ if [[ -z "$REDIS_REPLICATION_GROUP" && "$ECS_LIVE" == false ]]; then
   if [[ ${#REDIS_NODE_IDS[@]} -eq 0 ]]; then
     # Older than list-metrics looks back: try the infra module's node names.
     for n in 001 002 003 004 005; do
-      cpu=$(get_metric "AWS/ElastiCache" "EngineCPUUtilization" "Name=CacheClusterId,Value=${PREFIX}-$n" "$INTERVAL_SECONDS" SampleCount \
+      cpu=$(get_metric "AWS/ElastiCache" "EngineCPUUtilization" "Name=CacheClusterId,Value=${PREFIX}-$n" "$WINDOW_PERIOD" SampleCount \
         | jq '[.Datapoints[].SampleCount] | add // 0')
       [[ "$cpu" != "0" ]] && REDIS_NODE_IDS+=("${PREFIX}-$n")
     done
@@ -1018,7 +1035,7 @@ if [[ -z "$ALB_CANDIDATES" ]]; then
 fi
 alb_best=-1
 for candidate in $ALB_CANDIDATES; do
-  reqs=$(get_metric "AWS/ApplicationELB" "RequestCount" "Name=LoadBalancer,Value=$candidate" "$INTERVAL_SECONDS" Sum \
+  reqs=$(get_metric "AWS/ApplicationELB" "RequestCount" "Name=LoadBalancer,Value=$candidate" "$WINDOW_PERIOD" Sum \
     | jq '[.Datapoints[].Sum] | add // 0')
   if awk -v a="$reqs" -v b="$alb_best" 'BEGIN { exit !(a > b) }'; then
     alb_best="$reqs"
@@ -1672,7 +1689,7 @@ if [[ -n "$ALB_ARN_SUFFIX" ]]; then
     --dimensions "Name=LoadBalancer,Value=$ALB_ARN_SUFFIX" \
     --start-time "$START_TIME" \
     --end-time "$END_TIME" \
-    --period "$INTERVAL_SECONDS" \
+    --period "$WINDOW_PERIOD" \
     --extended-statistics p95 p99 \
     --region "$REGION" \
     --output json 2>/dev/null || echo '{"Datapoints":[]}')
@@ -1767,7 +1784,7 @@ if [[ -n "$ALB_ARN_SUFFIX" ]]; then
   alb_all="[]"
   for candidate in $ALB_CANDIDATES; do
     lb_sums=$(for m in RequestCount HTTPCode_Target_5XX_Count HTTPCode_ELB_5XX_Count HTTPCode_ELB_4XX_Count RejectedConnectionCount; do
-      get_metric "AWS/ApplicationELB" "$m" "Name=LoadBalancer,Value=$candidate" "$INTERVAL_SECONDS" Sum \
+      get_metric "AWS/ApplicationELB" "$m" "Name=LoadBalancer,Value=$candidate" "$WINDOW_PERIOD" Sum \
         | jq --arg m "$m" '{($m): ([.Datapoints[].Sum] | add // 0)}'
     done | jq -s --arg lb "$candidate" 'add | {load_balancer: $lb, requests: .RequestCount,
       http_5xx: .HTTPCode_Target_5XX_Count, elb_5xx: .HTTPCode_ELB_5XX_Count, elb_4xx: .HTTPCode_ELB_4XX_Count,

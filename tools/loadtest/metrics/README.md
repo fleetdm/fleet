@@ -182,7 +182,9 @@ sums them.
 ### Collecting after teardown
 
 A torn-down instance is found from its CloudWatch metrics, so its windows can still be collected:
-1-minute data for 15 days, then 5-minute data until 63 days. Stopped tasks, ECS service events
+1-minute data for 15 days, then 5-minute data until 63 days. After that CloudWatch keeps only
+hourly data, which the checks can't use, so the collector refuses a window that starts more than
+63 days ago (on any instance, running or not). Stopped tasks, ECS service events
 and task uptime come only from the live ECS API, so those checks are skipped and the synopsis
 says so. Teardown also deletes the Fleet log group, so there are no log error counts or cron
 timings (`cron_collection.status` is `no_log_group`). After two weeks CloudWatch no longer lists the metrics, so the collector assumes the
