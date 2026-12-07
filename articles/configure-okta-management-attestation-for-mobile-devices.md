@@ -55,7 +55,7 @@ Okta Verify uses managed app configuration to pass the secret key that marks the
 </dict>
 ```
 
-> **Note:** Custom variables (`$FLEET_SECRET_*`) aren't supported in managed app configurations yet, so enter the secret key directly. Support is coming soon for [iOS and iPadOS](https://github.com/fleetdm/fleet/issues/56700) and [Android](https://github.com/fleetdm/fleet/issues/55612).
+> **Note:** To keep the secret key out of the configuration, store it as a [custom variable](https://fleetdm.com/guides/secrets-in-scripts-and-configuration-profiles) (`$FLEET_SECRET_*`).
 
 Other keys for configuring Okta Verify are available depending on your enrollment type. See Okta's [managed app configurations for iOS](https://help.okta.com/oie/en-us/content/topics/identity-engine/devices/managed-app-configs-ios.htm). If the app configuration changes, Fleet will automatically redeploy the application.
 
@@ -85,6 +85,8 @@ Use the following configuration payload for Okta Verify:
   }
 }
 ```
+
+> **Note:** Custom variables (`$FLEET_SECRET_*`) aren't supported in Android managed app configurations yet ([coming soon](https://github.com/fleetdm/fleet/issues/55612)), so enter the secret key directly.
 
 Other keys are available for the Android payload. See Okta's [managed app configurations for Android](https://help.okta.com/oie/en-us/content/topics/identity-engine/devices/managed-app-configs-android.htm) and Fleet's [Variables](https://fleetdm.com/guides/fleet-variables) guide.
 
