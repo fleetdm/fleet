@@ -74,9 +74,16 @@ Create the configuration file, then reference its path from your app's YAML:
 
 ## Configure Android devices
 
-The steps for Android are mostly the same as for iOS. Create a new app hint for Android in the Okta Admin Console, following the platform steps above and selecting **Android** in place of iOS.
+The steps for Android are mostly the same as for iOS. Create a new app hint for Android in the Okta Admin Console, following the platform steps above and selecting **Android** in place of iOS. For **Enrollment link**, use your Fleet Android enrollment link from **Hosts > Add hosts > Android**.
 
-In Fleet, use the following configuration payload for Okta Verify:
+In Fleet, add Okta Verify (`com.okta.android.auth`) as an Android app. See [install App Store apps](https://fleetdm.com/guides/install-app-store-apps).
+
+- **Work profile:** end users install Okta Verify from the managed Google Play Store in their work profile.
+- **Fully managed:** add Okta Verify under **Controls > Setup experience > Install software** to install it during setup.
+
+Okta Verify needs a browser to add the account. If it shows "No compatible browser detected," add Google Chrome (`com.android.chrome`) as an Android app and install it from the managed Google Play Store.
+
+Use the following configuration payload for Okta Verify:
 
 ```json
 {
