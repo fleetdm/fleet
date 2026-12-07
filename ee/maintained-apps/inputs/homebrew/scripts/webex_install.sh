@@ -234,13 +234,17 @@ fi
 detach_dmg "$MOUNT_POINT"
 # copy to the applications folder
 quit_and_track_application 'Cisco-Systems.Spark' || exit 1
-if [ -d "$APPDIR/Webex.app" ]; then
-	mv "$APPDIR/Webex.app" "$TMPDIR/Webex.app.bkp" || exit $?
+rm -rf "$APPDIR/.Webex.app.fleet-new"
+if ! cp -R "$TMPDIR/Webex.app" "$APPDIR/.Webex.app.fleet-new"; then
+	rm -rf "$APPDIR/.Webex.app.fleet-new"
+	exit 1
 fi
-if ! cp -R "$TMPDIR/Webex.app" "$APPDIR"; then
-	# remove the partial copy so a failed install isn't inventoried as the new
-	# version, then restore the previous version if there was one
-	rm -rf "$APPDIR/Webex.app"
+if [ -d "$APPDIR/Webex.app" ] && ! mv "$APPDIR/Webex.app" "$TMPDIR/Webex.app.bkp"; then
+	rm -rf "$APPDIR/.Webex.app.fleet-new"
+	exit 1
+fi
+if ! mv "$APPDIR/.Webex.app.fleet-new" "$APPDIR/Webex.app"; then
+	rm -rf "$APPDIR/.Webex.app.fleet-new"
 	if [ -d "$TMPDIR/Webex.app.bkp" ]; then
 		mv "$TMPDIR/Webex.app.bkp" "$APPDIR/Webex.app"
 	fi
