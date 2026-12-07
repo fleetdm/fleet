@@ -217,15 +217,19 @@ fi
 detach_dmg "$MOUNT_POINT"
 # copy to the applications folder
 quit_and_track_application 'com.novabench.client' || exit 1
-if [ -d "$APPDIR/Novabench.app" ]; then
-	mv "$APPDIR/Novabench.app" "$TMPDIR/Novabench.app.bkp" || exit $?
-fi
+rm -rf "$APPDIR/.Novabench.app.fleet-new"
 # The vendor DMG stores the app with owner-only permissions, so make it
 # readable by non-root users after copying it.
-if ! cp -R "$TMPDIR/Novabench.app" "$APPDIR" || ! chmod -R go+rX "$APPDIR/Novabench.app"; then
-	# remove the partial copy so a failed install isn't inventoried as the new
-	# version, then restore the previous version if there was one
-	rm -rf "$APPDIR/Novabench.app"
+if ! cp -R "$TMPDIR/Novabench.app" "$APPDIR/.Novabench.app.fleet-new" || ! chmod -R go+rX "$APPDIR/.Novabench.app.fleet-new"; then
+	rm -rf "$APPDIR/.Novabench.app.fleet-new"
+	exit 1
+fi
+if [ -d "$APPDIR/Novabench.app" ] && ! mv "$APPDIR/Novabench.app" "$TMPDIR/Novabench.app.bkp"; then
+	rm -rf "$APPDIR/.Novabench.app.fleet-new"
+	exit 1
+fi
+if ! mv "$APPDIR/.Novabench.app.fleet-new" "$APPDIR/Novabench.app"; then
+	rm -rf "$APPDIR/.Novabench.app.fleet-new"
 	if [ -d "$TMPDIR/Novabench.app.bkp" ]; then
 		mv "$TMPDIR/Novabench.app.bkp" "$APPDIR/Novabench.app"
 	fi
