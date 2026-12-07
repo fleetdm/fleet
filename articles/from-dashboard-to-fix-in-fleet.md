@@ -51,6 +51,9 @@ On our own computers, it pointed to five slow computers that averaged 4.1 days t
 
 Some fixes aren't settings. They're decisions in a budget or renewal meeting. Software usage groups every app into remove, right-size at renewal, or keep, and the reclaim list copies as CSV. Hardware lifecycle sorts every computer into refresh, repair, investigate, watch, or defer. Every trend chart has a "Copy as CSV" button for the slide that needs it.
 
+<!-- Captured from the Dec 7, 2026 snapshot with All fleets selected, because the Dec 3 to 6 history recorded every computer as Unassigned and the Workstations view has gaps on those days. -->
+![Hardware lifecycle: computers that need action over time, and where the older computers sit by age, processor, and warranty](../website/assets/images/articles/12-days-of-dex-hardware-lifecycle-over-time-1354x1078@2x.png)
+
 ## Ship the fix as code
 
 The fixes that last are the ones that live in code. Mohammed Saqr of Block described his team's rule for managing devices at Fleet's Virtual Summit: "Managing configs through code, and only through code."
