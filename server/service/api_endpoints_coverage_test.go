@@ -68,6 +68,7 @@ var catalogExclusions = []catalogExclusion{
 	{method: http.MethodPost, path: "/api/v1/fleet/users/api_only", reason: "blocklisted"},
 	{method: http.MethodPatch, path: "/api/v1/fleet/users/:id", reason: "blocklisted"},
 	{method: http.MethodPatch, path: "/api/v1/fleet/users/api_only/:id", reason: "blocklisted"},
+	{method: http.MethodPut, path: "/api/v1/fleet/users/api_only/:id/external_identities", reason: "blocklisted"},
 	{method: http.MethodPost, path: "/api/v1/fleet/invites", reason: "blocklisted"},
 	{method: http.MethodPatch, path: "/api/v1/fleet/invites/:id", reason: "blocklisted"},
 	{method: http.MethodGet, path: "/api/v1/fleet/hosts/:id/device_url", reason: "blocklisted"},
