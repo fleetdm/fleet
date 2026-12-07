@@ -58,8 +58,6 @@ Fleet 5 includes breaking changes. Please review [Upgrade to Fleet 5](https://fl
 
 ## Changes
 
-- CIS Benchmark policies are now free and live in [`docs/solutions/cis/`](https://github.com/fleetdm/fleet/tree/main/docs/solutions/cis), updated to the latest CIS benchmarks. macOS 26 is added, and macOS 13 and 14 are removed. Some policy names changed to match the new CIS wording. If your GitOps repo has copies of these policies, renamed policies are deleted and recreated, and start with no results, when you copy in the new files. Run `fleetctl gitops --dry-run` first to see which policies change.
-
 > Fleet 5 includes breaking changes. Review [Upgrade to Fleet 5](https://fleetdm.com/guides/upgrade-to-fleet-5) before you upgrade.
 
 #### Before you upgrade
@@ -204,6 +202,7 @@ Fleet 5 includes breaking changes. Please review [Upgrade to Fleet 5](https://fl
 
 ### Security Engineers
 
+- CIS Benchmark policies are now free and live in [`docs/solutions/cis/`](https://github.com/fleetdm/fleet/tree/main/docs/solutions/cis), updated to the latest CIS benchmarks. macOS 26 is added, and macOS 13 and 14 are removed. Some policy names changed to match the new CIS wording. If your GitOps repo has copies of these policies, renamed policies are deleted and recreated, and start with no results, when you copy in the new files. Run `fleetctl gitops --dry-run` first to see which policies change.
 - Added AI sessions (Fleet Premium): Fleet collects AI coding agent sessions and their tool calls from hosts running fleetd, and shows them in a new "AI sessions" card on the Host details page (admins and maintainers only).
 - Added a "Store host AI sessions" option under **Settings > Organization settings > Advanced options** (`server_settings.ai_sessions_disabled`) and the `osquery.ai_session_max_tool_calls` and `osquery.ai_session_max_tool_calls_per_refresh` server options.
 - Changed Go toolchain installs (Homebrew `go` and `go@*`, Arch Linux `go`, and the Windows Go installer) to be checked against the Go vulnerability database instead of NVD. This fixes the false positive CVE-2023-49292 on Homebrew Go, which was matched to the unrelated `ecies/go` library, and reports Go standard library and toolchain CVEs as soon as the Go team publishes them.
