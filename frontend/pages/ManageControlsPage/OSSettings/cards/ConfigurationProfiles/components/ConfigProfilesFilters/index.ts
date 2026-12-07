@@ -1,2 +1,2 @@
 export { default } from "./ConfigProfilesFilters";
-export type { ConfigProfilesTypeFilter } from "./ConfigProfilesFilters";
+export type { IConfigProfilesLabelFilters } from "../ConfigProfilesFilterModal/ConfigProfilesFilterModal";

@@ -316,7 +316,7 @@ describe("ConfigurationProfiles search and filters", () => {
 
   // Records each profiles request's query params and answers with Firewall
   // unless the request is filtered.
-  const setupProfilesHandler = ({ hasNextResults = false } = {}) => {
+  const setupProfilesHandler = () => {
     const requests: URLSearchParams[] = [];
     mockServer.use(
       http.get(baseUrl("/configuration_profiles"), ({ request }) => {
@@ -328,10 +328,7 @@ describe("ConfigurationProfiles search and filters", () => {
           params.has("exclude_label_ids");
         return HttpResponse.json({
           profiles: filtered ? [] : [firewall],
-          meta: {
-            has_next_results: hasNextResults,
-            has_previous_results: false,
-          },
+          meta: { has_next_results: false, has_previous_results: false },
         });
       }),
       http.get(baseUrl("/assets"), () =>
@@ -380,7 +377,6 @@ describe("ConfigurationProfiles search and filters", () => {
     expect(params.get("label_ids")).toBe("7,9");
     expect(params.get("exclude_label_ids")).toBe("20");
     expect(screen.queryByText("Wi-Fi certificate")).not.toBeInTheDocument();
-    expect(screen.getByText("Custom label filter")).toBeInTheDocument();
   });
 
   it("filters assets by the URL's search query", async () => {
@@ -391,32 +387,26 @@ describe("ConfigurationProfiles search and filters", () => {
     expect(screen.queryByText("Firewall")).not.toBeInTheDocument();
   });
 
-  it("shows the URL's single label in the label dropdown", async () => {
+  it("shows a Filtered pill only when label filters are set", async () => {
     setupProfilesHandler();
-    renderPremium({ locationQuery: { label_ids: "7" } });
+    const { unmount } = renderPremium({ locationQuery: { query: "fire" } });
 
-    expect(await screen.findByText("Engineering")).toBeInTheDocument();
-  });
-
-  it("filters by the URL's type", async () => {
-    setupProfilesHandler();
-    const { unmount } = renderPremium({ locationQuery: { type: "asset" } });
-
-    expect(await screen.findByText("Wi-Fi certificate")).toBeInTheDocument();
-    expect(screen.queryByText("Firewall")).not.toBeInTheDocument();
+    expect(
+      await screen.findByText("No items match the current search criteria")
+    ).toBeInTheDocument();
+    expect(screen.queryByText("Filtered")).not.toBeInTheDocument();
     unmount();
 
-    renderPremium({ locationQuery: { type: "profile" } });
+    renderPremium({ locationQuery: { label_ids: "7" } });
 
-    expect(await screen.findByText("Firewall")).toBeInTheDocument();
-    expect(screen.queryByText("Wi-Fi certificate")).not.toBeInTheDocument();
+    expect(await screen.findByText("Filtered")).toBeInTheDocument();
   });
 
   it("puts the search query in the URL and returns to the first page", async () => {
     setupProfilesHandler();
     const { user, router } = renderPremium({
       currentPage: 2,
-      locationQuery: { type: "profile" },
+      locationQuery: { label_ids: "7" },
     });
 
     await user.type(
@@ -426,62 +416,63 @@ describe("ConfigurationProfiles search and filters", () => {
 
     await waitFor(() =>
       expect(router.replace).toHaveBeenCalledWith(
-        `${LIST_PATH}?fleet_id=0&query=fire&type=profile`
+        `${LIST_PATH}?fleet_id=0&query=fire&label_ids=7`
       )
     );
   });
 
-  it("puts the picked label in the URL, replacing other label filters", async () => {
+  it("puts labels picked in the gear's modal in the URL", async () => {
     setupProfilesHandler();
     const { user, router } = renderPremium({
-      locationQuery: { label_ids: "1,2", exclude_label_ids: "3" },
+      currentPage: 2,
+      locationQuery: { query: "fire" },
     });
 
     expect(
       await screen.findByText("No items match the current search criteria")
     ).toBeInTheDocument();
-    await user.click(screen.getByRole("combobox", { name: "Filter by label" }));
-    await user.click(await screen.findByText("Engineering"));
+    await user.click(
+      screen.getByRole("button", { name: "Configure profile filters" })
+    );
+    const includeField = screen
+      .getByText("Include labels")
+      .closest(".form-field");
+    await user.type(
+      includeField?.querySelector("input") as HTMLInputElement,
+      "Engineering"
+    );
+    await user.click(
+      screen.getByText("Engineering", {
+        selector: ".Select-option, .Select-option *",
+      })
+    );
+    await user.click(screen.getByRole("button", { name: "Apply" }));
 
     expect(router.replace).toHaveBeenCalledWith(
-      `${LIST_PATH}?fleet_id=0&label_ids=7`
+      `${LIST_PATH}?fleet_id=0&query=fire&label_ids=7`
     );
-  });
-
-  it("puts the type in the URL", async () => {
-    setupProfilesHandler();
-    const { user, router } = renderPremium();
-
-    expect(await screen.findByText("Firewall")).toBeInTheDocument();
-    await user.click(screen.getByRole("combobox", { name: "Filter by type" }));
-    await user.click(await screen.findByText("Assets"));
-
-    expect(router.replace).toHaveBeenCalledWith(
-      `${LIST_PATH}?fleet_id=0&type=asset`
-    );
+    expect(screen.queryByText("Include labels")).not.toBeInTheDocument();
   });
 
   it("keeps the filters when paging", async () => {
-    setupProfilesHandler({ hasNextResults: true });
+    mockServer.use(
+      http.get(baseUrl("/configuration_profiles"), () =>
+        HttpResponse.json({
+          profiles: [firewall],
+          meta: { has_next_results: true, has_previous_results: false },
+        })
+      ),
+      emptyAssetsHandler
+    );
     const { user, router } = renderPremium({
-      locationQuery: { type: "profile" },
+      locationQuery: { label_ids: "7" },
     });
 
     await user.click(await screen.findByRole("button", { name: /next/i }));
 
     expect(router.push).toHaveBeenCalledWith(
-      `${LIST_PATH}?fleet_id=0&type=profile&page=1`
+      `${LIST_PATH}?fleet_id=0&label_ids=7&page=1`
     );
-  });
-
-  it("shows assets when profiles fail to load", async () => {
-    mockServer.use(
-      http.get(baseUrl("/configuration_profiles"), () => HttpResponse.error()),
-      http.get(baseUrl("/assets"), () => HttpResponse.json({ assets: [asset] }))
-    );
-    renderPremium({ locationQuery: { type: "asset" } });
-
-    expect(await screen.findByText("Wi-Fi certificate")).toBeInTheDocument();
   });
 
   it("hides the filters when there are no profiles or assets", async () => {

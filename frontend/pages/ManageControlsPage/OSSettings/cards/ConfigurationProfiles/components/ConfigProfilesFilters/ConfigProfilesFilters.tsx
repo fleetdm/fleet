@@ -1,68 +1,37 @@
-import React from "react";
+import React, { useState } from "react";
 import { useQuery } from "react-query";
-import { SingleValue } from "react-select-5";
 
-import DropdownWrapper, {
-  CustomOptionType,
-} from "components/forms/fields/DropdownWrapper/DropdownWrapper";
+import Button from "components/buttons/Button";
 import SearchField from "components/forms/fields/SearchField";
+import TooltipWrapper from "components/TooltipWrapper";
 import labelsAPI, { getCustomLabels } from "services/entities/labels";
+
+import ConfigProfilesFilterModal, {
+  IConfigProfilesLabelFilters,
+} from "../ConfigProfilesFilterModal/ConfigProfilesFilterModal";
 
 const baseClass = "config-profiles-filters";
 
-const ALL_LABELS_VALUE = "all";
-// Shown when the URL's label filters can't be expressed as a single choice,
-// e.g. several labels or excluded labels from a link on another page.
-const CUSTOM_LABELS_VALUE = "custom";
-
-// Sizes the label dropdown to its longest option at 13px, plus room for the
-// filter icon, chevron, and padding, so names don't truncate.
-const AVG_CHAR_WIDTH_PX = 7.5;
-const DROPDOWN_CHROME_WIDTH_PX = 72;
-const MIN_LABEL_DROPDOWN_WIDTH_PX = 150;
-const MAX_LABEL_DROPDOWN_WIDTH_PX = 320;
-
-const getLabelDropdownWidth = (labelNames: string[]) => {
-  const longest = Math.max(...labelNames.map((name) => name.length));
-  const width = longest * AVG_CHAR_WIDTH_PX + DROPDOWN_CHROME_WIDTH_PX;
-  return Math.min(
-    MAX_LABEL_DROPDOWN_WIDTH_PX,
-    Math.max(MIN_LABEL_DROPDOWN_WIDTH_PX, Math.ceil(width))
-  );
-};
-
-export type ConfigProfilesTypeFilter = "all" | "profile" | "asset";
-
-const TYPE_FILTER_OPTIONS: CustomOptionType[] = [
-  { value: "all", label: "All types" },
-  { value: "profile", label: "Profiles" },
-  { value: "asset", label: "Assets" },
-];
-
 interface IConfigProfilesFiltersProps {
   currentTeamId: number;
-  showTypeFilter: boolean;
   searchQuery: string;
-  typeFilter: ConfigProfilesTypeFilter;
   labelIds: number[];
   excludeLabelIds: number[];
   onSearchQueryChange: (query: string) => void;
-  onTypeFilterChange: (type: ConfigProfilesTypeFilter) => void;
-  onLabelIdChange: (labelId: number | undefined) => void;
+  onLabelFiltersChange: (filters: IConfigProfilesLabelFilters) => void;
 }
 
 const ConfigProfilesFilters = ({
   currentTeamId,
-  showTypeFilter,
   searchQuery,
-  typeFilter,
   labelIds,
   excludeLabelIds,
   onSearchQueryChange,
-  onTypeFilterChange,
-  onLabelIdChange,
+  onLabelFiltersChange,
 }: IConfigProfilesFiltersProps) => {
-  const { data: labels } = useQuery(
+  const [showFilterModal, setShowFilterModal] = useState(false);
+
+  const { data: labels = [] } = useQuery(
     [{ scope: "labelsSummary", team_id: currentTeamId }],
     () =>
       labelsAPI
@@ -71,76 +40,49 @@ const ConfigProfilesFilters = ({
     { refetchOnWindowFocus: false }
   );
 
-  const labelOptions: CustomOptionType[] = [
-    { value: ALL_LABELS_VALUE, label: "All labels" },
-    ...(labels ?? []).map((label) => ({
-      value: String(label.id),
-      label: label.name,
-    })),
-  ];
+  const hasLabelFilters = labelIds.length > 0 || excludeLabelIds.length > 0;
 
-  const getLabelValue = () => {
-    if (!labelIds.length && !excludeLabelIds.length) {
-      return ALL_LABELS_VALUE;
-    }
-    const singleLabel =
-      labelIds.length === 1 && !excludeLabelIds.length
-        ? labelOptions.find((option) => option.value === String(labelIds[0]))
-        : undefined;
-    if (singleLabel) {
-      return singleLabel.value;
-    }
-    labelOptions.push({
-      value: CUSTOM_LABELS_VALUE,
-      label: "Custom label filter",
-      isDisabled: true,
-    });
-    return CUSTOM_LABELS_VALUE;
-  };
-  const labelValue = getLabelValue();
+  // Labels from a link may not exist in this fleet; show their IDs instead.
+  const labelNames = (ids: number[]) =>
+    ids
+      .map((id) => labels.find((label) => label.id === id)?.name ?? `#${id}`)
+      .join(", ");
 
-  const labelDropdownWidth = getLabelDropdownWidth(
-    labelOptions.map((option) => String(option.label))
+  const renderFilterTooltip = () => (
+    <>
+      {labelIds.length > 0 && <div>Include labels: {labelNames(labelIds)}</div>}
+      {excludeLabelIds.length > 0 && (
+        <div>Exclude labels: {labelNames(excludeLabelIds)}</div>
+      )}
+    </>
   );
-
-  const onTypeChange = (option: SingleValue<CustomOptionType>) => {
-    if (!option) return;
-    onTypeFilterChange(option.value as ConfigProfilesTypeFilter);
-  };
-
-  const onLabelChange = (option: SingleValue<CustomOptionType>) => {
-    if (!option) return;
-    onLabelIdChange(
-      option.value === ALL_LABELS_VALUE ? undefined : Number(option.value)
-    );
-  };
 
   return (
     <div className={baseClass}>
-      {showTypeFilter && (
-        <DropdownWrapper
-          name="config-profiles-type-filter"
-          ariaLabel="Filter by type"
-          options={TYPE_FILTER_OPTIONS}
-          value={typeFilter}
-          onChange={onTypeChange}
-          variant="table-filter"
-          className={`${baseClass}__type`}
-        />
+      {hasLabelFilters && (
+        <TooltipWrapper
+          tipContent={renderFilterTooltip()}
+          position="top"
+          underline={false}
+          showArrow
+          tipOffset={8}
+        >
+          <button
+            type="button"
+            className={`${baseClass}__filter-pill`}
+            onClick={() => setShowFilterModal(true)}
+          >
+            Filtered
+          </button>
+        </TooltipWrapper>
       )}
-      <div
-        className={`${baseClass}__label`}
-        style={{ width: labelDropdownWidth }}
-      >
-        <DropdownWrapper
-          name="config-profiles-label-filter"
-          ariaLabel="Filter by label"
-          options={labelOptions}
-          value={labelValue}
-          onChange={onLabelChange}
-          variant="table-filter"
-        />
-      </div>
+      <Button
+        type="button"
+        variant="subdued"
+        icon="settings"
+        ariaLabel="Configure profile filters"
+        onClick={() => setShowFilterModal(true)}
+      />
       <div className={`${baseClass}__search`}>
         <SearchField
           placeholder="Search by name"
@@ -148,6 +90,17 @@ const ConfigProfilesFilters = ({
           onChange={onSearchQueryChange}
         />
       </div>
+      {showFilterModal && (
+        <ConfigProfilesFilterModal
+          labels={labels}
+          filters={{ labelIds, excludeLabelIds }}
+          onApply={(filters) => {
+            onLabelFiltersChange(filters);
+            setShowFilterModal(false);
+          }}
+          onCancel={() => setShowFilterModal(false)}
+        />
+      )}
     </div>
   );
 };

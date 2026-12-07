@@ -27,7 +27,7 @@ import { IOSSettingsCommonProps } from "../../OSSettingsNavItems";
 import AddAssetModal from "./components/AddAssetModal";
 import AssetListItem from "./components/AssetListItem";
 import ConfigProfilesFilters, {
-  ConfigProfilesTypeFilter,
+  IConfigProfilesLabelFilters,
 } from "./components/ConfigProfilesFilters";
 import ConfigProfileStatusModal from "./components/ConfigProfileStatusModal";
 import DeleteAssetModal from "./components/DeleteAssetModal";
@@ -38,8 +38,6 @@ import ResendConfigProfileModal from "./components/ResendConfigProfileModal";
 const PROFILES_PER_PAGE = 10;
 
 const baseClass = "configuration-profiles";
-
-const TYPE_FILTERS: ConfigProfilesTypeFilter[] = ["all", "profile", "asset"];
 
 const parseIdList = (value?: string) =>
   (value ?? "")
@@ -98,15 +96,10 @@ const ConfigurationProfiles = ({
   const searchQuery = locationQuery.query ?? "";
   const labelIds = parseIdList(locationQuery.label_ids);
   const excludeLabelIds = parseIdList(locationQuery.exclude_label_ids);
-  const typeFilter =
-    TYPE_FILTERS.find((t) => t === locationQuery.type) ?? "all";
   const hasLabelFilter = labelIds.length > 0 || excludeLabelIds.length > 0;
-  const hasActiveFilters =
-    searchQuery !== "" || hasLabelFilter || typeFilter !== "all";
+  const hasActiveFilters = searchQuery !== "" || hasLabelFilter;
   // Assets have no label targets, so a label filter excludes them.
-  const showAssets =
-    assetsEnabled && typeFilter !== "profile" && !hasLabelFilter;
-  const showProfiles = typeFilter !== "asset";
+  const showAssets = assetsEnabled && !hasLabelFilter;
 
   const selectedProfile = useRef<IMdmProfile | null>(null);
   const selectedAsset = useRef<IMdmAsset | null>(null);
@@ -140,7 +133,7 @@ const ConfigurationProfiles = ({
         exclude_label_ids: excludeLabelIds.join(","),
       }),
     {
-      enabled: mdmEnabled && showProfiles,
+      enabled: mdmEnabled,
       keepPreviousData: true,
       refetchOnWindowFocus: false,
     }
@@ -240,7 +233,6 @@ const ConfigurationProfiles = ({
     query: searchQuery || undefined,
     label_ids: labelIds.join(",") || undefined,
     exclude_label_ids: excludeLabelIds.join(",") || undefined,
-    type: typeFilter === "all" ? undefined : typeFilter,
   };
   const getListPath = (params: Partial<typeof listQueryParams>, page: number) =>
     getPathWithQueryParams(PATHS.CONTROLS_CUSTOM_SETTINGS, {
@@ -266,15 +258,10 @@ const ConfigurationProfiles = ({
     updateFilters({ query: value.trim() || undefined });
   };
 
-  const onTypeFilterChange = (type: ConfigProfilesTypeFilter) => {
-    updateFilters({ type: type === "all" ? undefined : type });
-  };
-
-  // The dropdown picks one included label and clears any other label filters.
-  const onLabelIdChange = (labelId: number | undefined) => {
+  const onLabelFiltersChange = (filters: IConfigProfilesLabelFilters) => {
     updateFilters({
-      label_ids: labelId === undefined ? undefined : String(labelId),
-      exclude_label_ids: undefined,
+      label_ids: filters.labelIds.join(",") || undefined,
+      exclude_label_ids: filters.excludeLabelIds.join(",") || undefined,
     });
   };
 
@@ -298,14 +285,11 @@ const ConfigurationProfiles = ({
   };
 
   const renderProfileList = () => {
-    if (
-      (showProfiles && isLoadingProfiles) ||
-      (assetsEnabled && isLoadingAssets)
-    ) {
+    if (isLoadingProfiles || (assetsEnabled && isLoadingAssets)) {
       return <Spinner />;
     }
 
-    if (showProfiles && isErrorProfiles) {
+    if (isErrorProfiles) {
       return <DataError />;
     }
 
@@ -325,7 +309,7 @@ const ConfigurationProfiles = ({
           asset,
         })
       ),
-      ...(showProfiles ? profiles ?? [] : []).map(
+      ...(profiles ?? []).map(
         (profile): IConfigProfilesListItem => ({
           key: profile.profile_uuid,
           kind: "profile",
@@ -394,13 +378,10 @@ const ConfigurationProfiles = ({
           }
         />
         <Pagination
-          disableNext={
-            !showProfiles || isPreviousData || !meta?.has_next_results
-          }
+          disableNext={isPreviousData || !meta?.has_next_results}
           disablePrev={isPreviousData || !meta?.has_previous_results}
           hidePagination={
-            !showProfiles ||
-            (!meta?.has_next_results && !meta?.has_previous_results)
+            !meta?.has_next_results && !meta?.has_previous_results
           }
           onNextPage={onNextPage}
           onPrevPage={onPrevPage}
@@ -485,14 +466,11 @@ const ConfigurationProfiles = ({
           {!isEmptyUnfiltered && (
             <ConfigProfilesFilters
               currentTeamId={currentTeamId}
-              showTypeFilter={assetsEnabled}
               searchQuery={searchQuery}
-              typeFilter={typeFilter}
               labelIds={labelIds}
               excludeLabelIds={excludeLabelIds}
               onSearchQueryChange={onSearchQueryChange}
-              onTypeFilterChange={onTypeFilterChange}
-              onLabelIdChange={onLabelIdChange}
+              onLabelFiltersChange={onLabelFiltersChange}
             />
           )}
           {renderProfileList()}
