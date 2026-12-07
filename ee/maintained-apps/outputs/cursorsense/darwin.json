@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "2.5.1",
+      "version": "2.5.2",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'jp.plentycom.CursorSense.app';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'jp.plentycom.CursorSense.app' AND version_compare(bundle_version, '2.5.1') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'jp.plentycom.CursorSense.app' AND version_compare(bundle_version, '2.5.2') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'jp.plentycom.CursorSense.app' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://plentycom.jp/ctrl/files_cs/CursorSense2.5.1.dmg",
+      "installer_url": "https://plentycom.jp/ctrl/files_cs/CursorSense2.5.2.dmg",
       "install_script_ref": "5fadb192",
       "uninstall_script_ref": "4b8d5f58",
-      "sha256": "772f3b3a2fd626c15891b22a3b2a5c51058b10f7570e42e3422f8d14a2c7736a",
+      "sha256": "0afa7f2dbc9d2875033834c0878eb63ebc9036201e56499accb0bc700546df40",
       "default_categories": [
         "Productivity"
       ]
