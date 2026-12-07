@@ -63,6 +63,7 @@ Sustainability doesn't have to start with a big program. It can start with a lis
 - **Build your own:** [Build DEX dashboards with Fleet and Claude](/guides/build-dex-dashboards-with-fleet-and-claude) sets up Sustainability and the other eight dashboards.
 - **Get a demo:** [Talk to us](/contact) about managing settings across macOS, Windows, and Linux.
 
+*This is day 8 of [12 days of DEXmas](/articles/dex-overview-one-page-for-every-computer). Next: your policy pass rate on any past day.*
 
 <meta name="articleTitle" value="How much energy your computers use, and why they won't sleep">
 <meta name="authorFullName" value="Allen Houchins">
