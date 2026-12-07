@@ -1,0 +1,1 @@
+- Removed an unused database table that stored certificate authority settings before Fleet 4.74.

@@ -25,11 +25,12 @@ defaults:
     shell: bash
 
 # Limit permissions of GITHUB_TOKEN.
-permissions:
-  contents: read
+permissions: {}
 
 jobs:
   fleet-gitops:
+    permissions:
+      contents: read
     timeout-minutes: 30
     runs-on: ubuntu-latest
     steps:
@@ -51,6 +52,28 @@ jobs:
         with:
           secrets-json: ${{ secrets.DOGFOOD_GITOPS_SECRETS_JSON }}
 
+      # Temporary until fleetctl 5.0.0 is released: Fleet 5 refuses fleetctl 4, which the gitops action falls back to.
+      # Remove these steps and FLEETCTL_INSTALL_DIR below once fleetctl 5.0.0 is on GitHub releases.
+      - name: Checkout fleetctl 5 RC
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: rc-major-fleet-v5.0.0
+          path: fleet-rc
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: actions/setup-go@4b73464bb391d4059bd26b0524d20df3927bd417 # v6.3.0
+        with:
+          go-version-file: fleet-rc/go.mod
+          cache-dependency-path: fleet-rc/go.sum
+
+      - name: Build fleetctl 5 RC
+        working-directory: fleet-rc
+        run: |
+          go build -trimpath \
+            -ldflags "-X github.com/fleetdm/fleet/v4/server/version.version=5.0.0-rc" \
+            -o "$HOME/.fleetctl/fleetctl" ./cmd/fleetctl
+
       - name: Apply latest configuration to Fleet
         uses: ./.github/actions/gitops
         with:
@@ -58,6 +81,8 @@ jobs:
         env:
           FLEET_GITOPS_DIR: ${{ github.workspace }}/it-and-security
           FLEET_URL: https://dogfood.fleetdm.com
+          # The action's fleetctl 4 download goes here, so the RC build in $HOME/.fleetctl (on PATH) is used.
+          FLEETCTL_INSTALL_DIR: ${{ runner.temp }}/unused-fleetctl
           FLEET_API_TOKEN: ${{ env.DOGFOOD_API_TOKEN }}
           DOGFOOD_APPLE_BM_DEFAULT_TEAM: "💻 Workstations"
           DOGFOOD_MACOS_MIGRATION_WEBHOOK_URL: ${{ env.DOGFOOD_MACOS_MIGRATION_WEBHOOK_URL }}

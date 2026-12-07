@@ -15,9 +15,12 @@
     "url": "https://github.com/fleetdm/fleet/issues"
   },
   "homepage": "https://fleetdm.com",
+  "engines": {
+    "node": ">=22"
+  },
   "dependencies": {
     "axios": "1.20.0",
-    "tar": "7.5.22"
+    "tar": "8.0.2"
   },
   "keywords": [
     "osquery",

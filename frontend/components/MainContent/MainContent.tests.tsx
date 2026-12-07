@@ -26,6 +26,7 @@ const renderMainContent = ({
   isPremiumTier = true,
 } = {}) => {
   const render = createCustomRenderer({
+    withBackendMock: true,
     context: {
       // Every banner but the APNs one sits inside MainContent's premium gate.
       app: {
@@ -108,6 +109,7 @@ describe("MainContent license host limit banner", () => {
     isPremiumTier?: boolean;
   }) => {
     const render = createCustomRenderer({
+      withBackendMock: true,
       context: {
         app: {
           isPremiumTier,
