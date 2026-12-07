@@ -1561,6 +1561,46 @@ func testDeleteLabel(t *testing.T, db *Datastore) {
 	err = db.DeleteLabel(ctx, l2.ID)
 	require.Error(t, err)
 	require.True(t, fleet.IsForeignKey(err))
+	require.ErrorContains(t, err, "the operation violates a foreign key constraint on software labels: "+l2.Name)
+
+	// a label referenced only by an App Store app or an in-house app names software too
+	vppLabel, err := db.NewLabel(ctx, &fleet.Label{Name: t.Name() + "vpp", Query: "SELECT 1"})
+	require.NoError(t, err)
+	test.CreateInsertGlobalVPPToken(t, db)
+	vppApp, err := db.InsertVPPAppWithTeam(ctx, &fleet.VPPApp{
+		Name: "vpp1", BundleIdentifier: "com.app.vpp1",
+		VPPAppID: fleet.VPPAppID{AdamID: "adam_vpp1", Platform: fleet.MacOSPlatform},
+	}, nil, nil)
+	require.NoError(t, err)
+	ExecAdhocSQL(t, db, func(q sqlx.ExtContext) error {
+		_, err := q.ExecContext(ctx, `INSERT INTO vpp_app_team_labels (vpp_app_team_id, label_id) VALUES (?, ?)`, vppApp.AppTeamID, vppLabel.ID)
+		return err
+	})
+	err = db.DeleteLabel(ctx, vppLabel.ID)
+	require.True(t, fleet.IsForeignKey(err), err)
+	require.ErrorContains(t, err, "the operation violates a foreign key constraint on software labels: "+vppLabel.Name)
+
+	inHouseLabel, err := db.NewLabel(ctx, &fleet.Label{Name: t.Name() + "inhouse", Query: "SELECT 1"})
+	require.NoError(t, err)
+	inHouseAppID, _, err := db.MatchOrCreateSoftwareInstaller(ctx, &fleet.UploadSoftwareInstallerPayload{
+		UserID:           u.ID,
+		Title:            "Acme",
+		Filename:         "acme.ipa",
+		BundleIdentifier: "com.acme.app",
+		StorageID:        uuid.NewString(),
+		Platform:         string(fleet.IOSPlatform),
+		Extension:        "ipa",
+		Version:          "1.0",
+		ValidatedLabels:  &fleet.LabelIdentsWithScope{},
+	})
+	require.NoError(t, err)
+	ExecAdhocSQL(t, db, func(q sqlx.ExtContext) error {
+		_, err := q.ExecContext(ctx, `INSERT INTO in_house_app_labels (in_house_app_id, label_id) VALUES (?, ?)`, inHouseAppID, inHouseLabel.ID)
+		return err
+	})
+	err = db.DeleteLabel(ctx, inHouseLabel.ID)
+	require.True(t, fleet.IsForeignKey(err), err)
+	require.ErrorContains(t, err, "the operation violates a foreign key constraint on software labels: "+inHouseLabel.Name)
 
 	// A label is deleted by its ID, so another label with the same name is left alone, whether it's on another fleet or
 	// was created in the same fleet after the label was renamed.
