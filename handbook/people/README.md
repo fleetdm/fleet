@@ -75,7 +75,7 @@ Here's how:
 
 - **First "All hands" of the quarter**
   - Audit the "Strategy" slide.
-  - Audit the "Goals" slide
+  - Audit the "Goals" slide.
 
 The day before the All hands, the Head of People and the CEO will review and prepare slides that reflect the CEO's vision and focus. 
 
