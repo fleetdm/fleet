@@ -44,7 +44,7 @@ The centerpiece is a coverage curve: after a new version ships, what share of co
 
 ![Coverage after a new version ships](../website/assets/images/articles/12-days-of-dex-patch-velocity-coverage-curve-1354x639@2x.png)
 
-<!-- Numbers and screenshots both come from the Dec 7, 2026 snapshot of Fleet's Workstations fleet. If you reshoot, re-pull the numbers in the same session. -->
+<!-- Numbers and screenshots both come from the Dec 7, 2026 snapshot of Fleet's Workstations fleet. If you reshoot, re-pull the numbers in the same session. Over-time charts are captured with All fleets selected, because the Dec 3 to 6 history recorded every computer as Unassigned and the Workstations view has gaps on those days. -->
 On Fleet's own work computers, 1,156 of 1,500 app installs ran the newest version, and 64 of 76 OS installs were on the latest update for their release.
 
 ![Share of app and OS installs on the newest version over time](../website/assets/images/articles/12-days-of-dex-patch-velocity-installs-up-to-date-557x624@2x.png)
