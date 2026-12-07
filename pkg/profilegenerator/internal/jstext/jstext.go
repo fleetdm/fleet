@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"math/big"
 	"regexp"
 	"strconv"
 	"strings"
@@ -190,11 +191,13 @@ func Number(s string) float64 {
 	}
 	if match := jsRadix.FindStringSubmatch(s); match != nil {
 		base := map[byte]int{'x': 16, 'X': 16, 'o': 8, 'O': 8, 'b': 2, 'B': 2}[match[1][0]]
-		n, err := strconv.ParseUint(match[2], base, 64)
-		if err != nil {
+		// Any length, rounded to the nearest float64 the way JavaScript rounds it, and Infinity past the largest.
+		n, ok := new(big.Int).SetString(match[2], base)
+		if !ok {
 			return math.NaN()
 		}
-		return float64(n)
+		f, _ := new(big.Float).SetInt(n).Float64()
+		return f
 	}
 	return math.NaN()
 }
@@ -258,7 +261,10 @@ func KebabCase(s string) string {
 	return strings.Join(words, "-")
 }
 
-var isoDate = regexp.MustCompile(`^([+-][0-9]{6}|[0-9]{4})(?:-([0-9]{2})(?:-([0-9]{2}))?)?(?:[Tt ]([0-9]{2}):([0-9]{2})(?::([0-9]{2})(?:\.([0-9]+))?)?([Zz]|[+-][0-9]{2}:[0-9]{2})?)?$`)
+var isoDate = regexp.MustCompile(`^([+-][0-9]{6}|[0-9]{4})(?:-([0-9]{2})(?:-([0-9]{2}))?)?(?:[Tt ]([0-9]{2}):([0-9]{2})(?::([0-9]{2})(?:\.([0-9]+))?)?([Zz]|[+-][0-9]{2}:?[0-9]{2})?)?$`)
+
+// maxDateMillis is how far from 1970 a JavaScript date can be.
+const maxDateMillis = 8.64e15
 
 // ParseDate is new Date(s) in JavaScript for an ISO 8601 date or date and time, with a time without an offset in UTC,
 // as on a server that runs in UTC.  JavaScript's looser forms, like "Dec 25, 2026", aren't read.
@@ -285,13 +291,21 @@ func ParseDate(s string) (time.Time, bool) {
 	}
 	offset := 0
 	if zone := m[8]; zone != "" && zone != "Z" && zone != "z" {
-		offset = (number(zone[1:3], 0)*60 + number(zone[4:6], 0)) * 60
+		offsetHours, offsetMinutes := number(zone[1:3], 0), number(zone[len(zone)-2:], 0)
+		if offsetHours > 23 || offsetMinutes > 59 {
+			return time.Time{}, false
+		}
+		offset = (offsetHours*60 + offsetMinutes) * 60
 		if zone[0] == '-' {
 			offset = -offset
 		}
 	}
 	// Days past the end of a month roll over into the next one, as in JavaScript.
-	return time.Date(year, time.Month(month), day, hour, minute, second, millis*int(time.Millisecond), time.UTC).Add(-time.Duration(offset) * time.Second), true
+	date := time.Date(year, time.Month(month), day, hour, minute, second, millis*int(time.Millisecond), time.UTC).Add(-time.Duration(offset) * time.Second)
+	if math.Abs(float64(date.UnixMilli())) > maxDateMillis {
+		return time.Time{}, false
+	}
+	return date, true
 }
 
 // ISOString is date.toISOString() in JavaScript.
