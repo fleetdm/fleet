@@ -10,7 +10,7 @@ import (
 )
 
 func init() {
-	MigrationClient.AddMigration(Up_20261126170810, Down_20261126170810)
+	MigrationClient.AddMigration("Move ChatGpt to codex bundle ID", Up_20261126170810, Down_20261126170810)
 }
 
 // Up_20261126170810 moves ChatGPT installers onto the com.openai.codex title. OpenAI rebuilt
@@ -104,7 +104,8 @@ func Up_20261126170810(tx *sql.Tx) error {
 		// would be undone by the next GitOps run. A fleet has one patch policy per title, so an
 		// existing one on the target is a conflict as well.
 		var conflict bool
-		if err := tx.QueryRow(`
+		if err := tx.QueryRow(
+			`
 			SELECT
 				EXISTS (SELECT 1 FROM software_installers WHERE global_or_team_id = ? AND title_id = ?)
 				OR EXISTS (SELECT 1 FROM software_installers si
