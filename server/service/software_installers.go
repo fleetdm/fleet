@@ -680,6 +680,18 @@ func logDeprecatedSoftwarePath(ctx context.Context, deprecatedPath, path string)
 	}
 }
 
+// logDeprecatedQueryParam warns that a request used a deprecated query-param name
+// that is kept working as an alias for the new one.
+func logDeprecatedQueryParam(ctx context.Context, deprecated, replacement string) {
+	if platform_logging.TopicEnabled(platform_logging.DeprecatedFieldTopic) {
+		logging.WithLevel(ctx, slog.LevelWarn)
+		logging.WithExtras(ctx,
+			"deprecated_parameter", deprecated,
+			"deprecation_warning", fmt.Sprintf("The %q parameter is deprecated. Use %q instead.", deprecated, replacement),
+		)
+	}
+}
+
 func (svc *Service) DeleteSoftwareInstaller(ctx context.Context, titleID uint, teamID *uint, installerID *uint, appStoreAppVersionID *uint) error {
 	// skipauth: No authorization check needed due to implementation returning
 	// only license error.

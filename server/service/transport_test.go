@@ -760,3 +760,58 @@ func TestUserListOptionsFromRequest(t *testing.T) {
 		)
 	}
 }
+
+func TestHostListOptionsSoftwarePackageIDAlias(t *testing.T) {
+	cases := []struct {
+		name    string
+		query   string
+		wantID  *uint
+		wantErr string
+	}{
+		{
+			name:   "software_package_id alone",
+			query:  "software_title_id=5&software_package_id=7",
+			wantID: ptr.Uint(7),
+		},
+		{
+			name:   "software_installer_id alone still works",
+			query:  "software_title_id=5&software_installer_id=7",
+			wantID: ptr.Uint(7),
+		},
+		{
+			name:    "both names in one request",
+			query:   "software_title_id=5&software_package_id=7&software_installer_id=7",
+			wantErr: "Conflicting parameters: cannot specify both `software_installer_id` (deprecated) and `software_package_id`",
+		},
+		{
+			name:    "software_package_id without software_title_id",
+			query:   "software_package_id=7",
+			wantErr: "Missing software_title_id (it must be present when software_package_id is specified)",
+		},
+		{
+			name:    "software_installer_id without software_title_id keeps its own error",
+			query:   "software_installer_id=7",
+			wantErr: "Missing software_title_id (it must be present when software_installer_id is specified)",
+		},
+		{
+			name:    "invalid software_package_id",
+			query:   "software_title_id=5&software_package_id=abc",
+			wantErr: "Invalid software_package_id: abc",
+		},
+	}
+
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			u, err := url.Parse("/foo?" + c.query)
+			require.NoError(t, err)
+			opt, err := hostListOptionsFromRequest(&http.Request{URL: u})
+			if c.wantErr != "" {
+				require.Error(t, err)
+				require.Contains(t, err.Error(), c.wantErr)
+				return
+			}
+			require.NoError(t, err)
+			require.Equal(t, c.wantID, opt.SoftwareInstallerIDFilter)
+		})
+	}
+}

@@ -215,14 +215,28 @@ func hostListOptionsFromRequest(r *http.Request) (fleet.HostListOptions, error) 
 	}
 
 	softwareInstallerID := r.URL.Query().Get("software_installer_id")
+	softwarePackageID := r.URL.Query().Get("software_package_id")
+	if softwareInstallerID != "" && softwarePackageID != "" {
+		return hopt, ctxerr.Wrap(r.Context(), badRequest(
+			"Conflicting parameters: cannot specify both `software_installer_id` (deprecated) and `software_package_id` in the same request"))
+	}
 	if softwareInstallerID != "" {
-		id, err := strconv.ParseUint(softwareInstallerID, 10, 32)
+		logDeprecatedQueryParam(r.Context(), "software_installer_id", "software_package_id")
+	}
+	rawPackageID := softwarePackageID
+	paramName := "software_package_id"
+	if rawPackageID == "" && softwareInstallerID != "" {
+		rawPackageID = softwareInstallerID
+		paramName = "software_installer_id"
+	}
+	if rawPackageID != "" {
+		id, err := strconv.ParseUint(rawPackageID, 10, 32)
 		if err != nil {
-			return hopt, ctxerr.Wrap(r.Context(), badRequest(fmt.Sprintf("Invalid software_installer_id: %s", softwareInstallerID)))
+			return hopt, ctxerr.Wrap(r.Context(), badRequest(fmt.Sprintf("Invalid %s: %s", paramName, rawPackageID)))
 		}
 		if hopt.SoftwareTitleIDFilter == nil {
 			return hopt, ctxerr.Wrap(r.Context(), badRequest(
-				"Missing software_title_id (it must be present when software_installer_id is specified)"))
+				fmt.Sprintf("Missing software_title_id (it must be present when %s is specified)", paramName)))
 		}
 		sid := uint(id)
 		hopt.SoftwareInstallerIDFilter = &sid
