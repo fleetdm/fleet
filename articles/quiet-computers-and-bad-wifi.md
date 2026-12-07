@@ -67,11 +67,11 @@ The best connectivity fix is the one that happens before someone gives up and wo
 - **Get a demo:** [Talk to us](/contact) about what Fleet's agent can tell you about every computer.
 
 ---
-*This is day 7 of [12 days of DEX](/articles/dex-overview-one-page-for-every-computer). Next: how much energy your computers use, and why they won't sleep.*
+*This is day 7 of [12 days of DEXmas](/articles/dex-overview-one-page-for-every-computer). Next: how much energy your computers use, and why they won't sleep.*
 
 <meta name="articleTitle" value="Find the computers that went quiet and the Macs stuck on bad Wi-Fi">
 <meta name="authorFullName" value="Allen Houchins">
 <meta name="authorGitHubUsername" value="allenhouchins">
 <meta name="publishedOn" value="2026-12-15">
 <meta name="category" value="articles">
-<meta name="description" value="Day 7 of 12 days of DEX: find computers that stopped checking in to Fleet, and see Wi-Fi signal, noise, and network path on every Mac.">
+<meta name="description" value="Day 7 of 12 days of DEXmas: find computers that stopped checking in to Fleet, and see Wi-Fi signal, noise, and network path on every Mac.">
