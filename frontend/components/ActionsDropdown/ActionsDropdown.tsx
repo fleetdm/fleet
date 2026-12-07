@@ -467,6 +467,21 @@ const ActionsDropdown = ({
         isOptionDisabled={(option) => !!option.disabled}
         menuPlacement={menuPlacement ?? (insideTable ? "auto" : "bottom")}
         menuPortalTarget={insideTable ? document.body : undefined}
+        // react-select repositions a portaled menu on window scroll but not on
+        // nested scroll containers. Close it when any ancestor scrolls so the
+        // menu never strands over empty space.
+        closeMenuOnScroll={
+          insideTable
+            ? (e: Event) => {
+                const { target } = e;
+                return (
+                  target instanceof Element &&
+                  !!wrapperRef.current &&
+                  target.contains(wrapperRef.current)
+                );
+              }
+            : undefined
+        }
         {...{ variant }} // Allows CustomDropdownIndicator to be ui-fleet-black-75 for variant: "subdued"
       />
     </div>

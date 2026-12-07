@@ -1,4 +1,4 @@
-import { screen } from "@testing-library/react";
+import { fireEvent, screen } from "@testing-library/react";
 import React from "react";
 
 import TableLayoutContext from "components/TableContainer/TableLayoutContext";
@@ -118,6 +118,31 @@ describe("Actions dropdown", () => {
     await user.click(screen.getByText("Edit"));
 
     expect(mockOnChange).toHaveBeenCalledWith("edit-query");
+  });
+
+  it("closes the portaled menu when an ancestor scroll container scrolls", async () => {
+    const { user } = renderWithSetup(
+      <div data-testid="scroll-container" style={{ overflow: "auto" }}>
+        <TableLayoutContext.Provider value={{ insideTable: true }}>
+          <ActionsDropdown
+            options={DROPDOWN_OPTIONS}
+            placeholder={PLACEHOLDER}
+            onChange={ON_CHANGE}
+          />
+        </TableLayoutContext.Provider>
+      </div>
+    );
+
+    await user.click(screen.getByText("Actions"));
+    expect(
+      document.querySelector(".actions-dropdown-select__menu-portal")
+    ).not.toBeNull();
+
+    fireEvent.scroll(screen.getByTestId("scroll-container"));
+
+    expect(
+      document.querySelector(".actions-dropdown-select__menu-portal")
+    ).toBeNull();
   });
 
   it("closes the dropdown when clicking outside", async () => {

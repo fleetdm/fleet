@@ -1,0 +1,1 @@
+- Fixed self-service table's More menu being covered by the horizontal scrollbar in Safari and Fleet Desktop, and no longer tracking its row when the table scrolls horizontally.
