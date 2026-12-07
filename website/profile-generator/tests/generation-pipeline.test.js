@@ -786,6 +786,11 @@ describe('configuration profile generation pipeline', function() {
       assert.match(result.generatedProfile.deliveryNotes, /This blocks all removable storage, not only USB drives: CD\/DVD drives/);
     });
 
+    it('not when it turns the policy off', async function() {
+      let result = await generateWindows('<Replace><Item><Meta><Format xmlns="syncml:metinf">chr</Format></Meta><Target><LocURI>./Device/Vendor/MSFT/Policy/Config/ADMX_RemovableStorage/RemovableStorageClasses_DenyAll_Access_2</LocURI></Target><Data><![CDATA[<disabled/>]]></Data></Item></Replace>');
+      assert.doesNotMatch(result.generatedProfile.deliveryNotes, /removable storage/);
+    });
+
     it('not when it only blocks writing to removable disks', async function() {
       let result = await generateWindows('<Replace><Item><Meta><Format xmlns="syncml:metinf">int</Format></Meta><Target><LocURI>./Device/Vendor/MSFT/Policy/Config/Storage/RemovableDiskDenyWriteAccess</LocURI></Target><Data>1</Data></Item></Replace>');
       assert.doesNotMatch(result.generatedProfile.deliveryNotes, /removable storage/);

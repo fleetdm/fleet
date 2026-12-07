@@ -371,12 +371,7 @@ module.exports = {
       if(passportForWorkTenantIds.length > 0) {
         tenantNote = `These Windows Hello for Business settings apply only to devices joined to the Microsoft Entra tenant ${passportForWorkTenantIds.join(' or ')}, so scope this profile to those devices.`;
       }
-      // Asked to block USB storage, an admin doesn't expect CD/DVD drives and phones to go too.
-      let removableStorageNote;
-      if(/\/ADMX_RemovableStorage\/RemovableStorageClasses_DenyAll_Access_[12]\s*<\/LocURI>/i.test(String(result.generatedProfile.profile))) {
-        removableStorageNote = 'This blocks all removable storage, not only USB drives: CD/DVD drives, floppy and tape drives, and phones and cameras connected as storage are blocked too.';
-      }
-      result.generatedProfile.deliveryNotes = _.compact([result.generatedProfile.deliveryNotes, passwordPolicyNote, tenantNote, removableStorageNote]).join(' ');
+      result.generatedProfile.deliveryNotes = _.compact([result.generatedProfile.deliveryNotes, passwordPolicyNote, tenantNote]).join(' ');
 
       let commandItems = String(result.generatedProfile.profile).match(/<Item>[\s\S]*?<\/Item>/g) || [];
       let dataSetAt = (locUriPattern)=>{
@@ -390,6 +385,13 @@ module.exports = {
       let setsNode = (locUriPattern, dataPattern)=>{
         return _.any(dataSetAt(locUriPattern), (data)=>{ return dataPattern.test(data); });
       };
+      // Asked to block USB storage, an admin doesn't expect CD/DVD drives and phones to go too.
+      if(setsNode(/\/Policy\/Config\/ADMX_RemovableStorage\/RemovableStorageClasses_DenyAll_Access_[12]$/i, /<enabled\s*\/>/i)) {
+        result.generatedProfile.deliveryNotes = _.compact([
+          result.generatedProfile.deliveryNotes,
+          'This blocks all removable storage, not only USB drives: CD/DVD drives, floppy and tape drives, and phones and cameras connected as storage are blocked too.',
+        ]).join(' ');
+      }
       // Microsoft documents that the wallpaper lock only holds once an image is set too, and a request to lock
       // the wallpaper rarely names one, so the lock is generated alone and the admin is told what it still needs.
       let locksWallpaperWithoutAnImage = setsNode(/\/Policy\/Config\/ADMX_ControlPanelDisplay\/CPL_Personalization_NoDesktopBackgroundUI$/i, /<enabled\s*\/>/i) &&
