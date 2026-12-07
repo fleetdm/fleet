@@ -58,6 +58,8 @@ Fleet 5 includes breaking changes. Please review [Upgrade to Fleet 5](https://fl
 
 ## Changes
 
+- CIS Benchmark policies are now free and live in [`docs/solutions/cis/`](https://github.com/fleetdm/fleet/tree/main/docs/solutions/cis), updated to the latest CIS benchmarks. macOS 26 is added, and macOS 13 and 14 are removed. Some policy names changed to match the new CIS wording. If your GitOps repo has copies of these policies, renamed policies are deleted and recreated, and start with no results, when you copy in the new files. Run `fleetctl gitops --dry-run` first to see which policies change.
+
 TODO
 
 ## Ready to upgrade?
