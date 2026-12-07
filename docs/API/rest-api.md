@@ -10711,7 +10711,7 @@ _Available in Fleet Premium._
 
 Cancels a pending MDM command (lock, wipe, or clear passcode) for the specified Apple host. The command will not be delivered to the host if it hasn't been sent yet.
 
-Only Apple (macOS, iOS, iPadOS, tvOS) `DeviceLock`, `EraseDevice`, `ClearPasscode`, and `EnableLostMode` command types can be canceled. Commands that have already been acknowledged or errored can't be canceled. Canceling a pending command isn't supported yet for Windows or Android hosts.
+Only Apple (macOS, iOS, iPadOS) `DeviceLock`, `EraseDevice`, `ClearPasscode`, and `EnableLostMode` command types can be canceled. For tvOS hosts, only `EraseDevice` can be canceled, because Apple TVs don't support lock, clear passcode, or Lost Mode. Commands that have already been acknowledged or errored can't be canceled. Canceling a pending command isn't supported yet for Windows or Android hosts.
 
 `DELETE /api/v1/fleet/hosts/:id/commands/:command_uuid`
 
