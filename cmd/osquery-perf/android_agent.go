@@ -856,6 +856,8 @@ func (a *androidAgent) sendAgentVitals() error {
 
 	switch resp.StatusCode {
 	case http.StatusOK:
+		// Read the body to EOF so the connection is reused on the next report.
+		_, _ = io.Copy(io.Discard, resp.Body)
 		return nil
 	case http.StatusNotFound:
 		return errAgentVitalsUnsupported
