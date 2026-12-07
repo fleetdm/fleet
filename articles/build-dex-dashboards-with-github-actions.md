@@ -1,6 +1,6 @@
 # Build DEX dashboards with GitHub Actions
 
-The [DEX dashboards](https://fleetdm.com/guides/build-dex-dashboards-with-fleet-and-claude) turn Fleet data into nine digital employee experience dashboards and an overview. That guide runs them as a Claude Code routine and publishes Claude artifacts. This guide runs the same scripts in a GitHub Actions workflow instead, keeps each dashboard's history on a branch in your repository, and serves the pages with GitHub Pages. You don't need a Claude account.
+The [DEX dashboards](https://fleetdm.com/guides/build-dex-dashboards-with-fleet-and-claude) turn Fleet data into nine digital employee experience dashboards and an overview. That guide runs them as a Claude Code routine and publishes them as one Claude artifact. This guide runs the same scripts in a GitHub Actions workflow instead, keeps each dashboard's history on a branch in your repository, and serves the pages with GitHub Pages. You don't need a Claude account.
 
 ## How it works
 
@@ -80,6 +80,7 @@ An [environment](https://docs.github.com/en/actions/managing-workflow-runs-and-d
    - `DEX_WARRANTY_VITAL`: the custom host vital that holds warranty end dates. The default is `AppleCare warranty expiration`.
    - `DEX_GRID_INTENSITY`: grams of CO2 per kWh, for computers with no GeoIP country.
    - `DEX_COMPANY_DOMAINS`: comma-separated email domains that count as company sign-ins for coding agents. Without it, AI governance uses your identity provider's email domains, leaving out personal email providers such as gmail.com.
+   - `DEX_TITLE`: the name at the top of the overview and in the browser tab. The default is `DEX dashboards`.
    - `DEX_WORKERS`: how many requests go to Fleet at once. The default is 8. Lower it if your Fleet server is busy during runs.
    - `DEX_SCORING_FILE`: the path, in your repository, of a JSON file with your experience score settings. GitHub Pages can't save settings on the Experience score page, so try changes under **Scoring settings**, select **Download settings**, and commit the file. Without it, the page uses Fleet's default scoring.
 
@@ -119,10 +120,10 @@ These limits come from GitHub. The dashboards stay well inside them on most flee
 
 | What | Limit | How the dashboards fit |
 |:--|:--|:--|
-| [Pages site size](https://docs.github.com/en/pages/getting-started-with-github-pages/github-pages-limits) | 1 GB | A few MB on a small fleet. The pages carry today's data only, with no histories. |
+| [Pages site size](https://docs.github.com/en/pages/getting-started-with-github-pages/github-pages-limits) | 1 GB | A few MB on a small fleet, and about 45 MB at 50,000 computers. The pages carry today's data only, compressed, with no histories. |
 | Pages bandwidth | 100 GB a month, soft limit | Only a concern if many people open the pages every day on a large fleet. |
 | Pages deployment | Times out after 10 minutes | Deploying a few MB takes well under a minute. |
-| [File size in Git](https://docs.github.com/en/repositories/working-with-files/managing-large-files/about-large-files-on-github) | Warning at 50 MB, blocked at 100 MB | The scripts split any history over about 8 MB into part files. |
+| [File size in Git](https://docs.github.com/en/repositories/working-with-files/managing-large-files/about-large-files-on-github) | Warning at 50 MB, blocked at 100 MB | The scripts split any history over 15 MB into part files. Histories stay plain JSON here, so Git stores each run's change as a small delta. |
 | Repository size | Under 1 GB recommended, under 5 GB strongly recommended | Each run commits the day's histories to `dex-data`, so the branch grows every run. Each history keeps up to a year of data. |
 | [Actions artifacts](https://docs.github.com/en/actions/reference/limits) | 500 MB on Free, 1 GB on Pro, 2 GB on Team | The workflow keeps its artifacts for one day. |
 | Job time | 6 hours on GitHub-hosted runners | The Build job stops after 2 hours. |

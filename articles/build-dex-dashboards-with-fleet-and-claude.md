@@ -12,14 +12,14 @@ Fleet already knows what hardware your computers run, which apps people open, an
 - Experience score: one score from 0 to 100 for each computer, built from the other dashboards, with a page for each computer and a side-by-side comparison with another computer, the average for its model or OS version, or the average for all computers. Admins choose what counts toward the score and how much, on the page itself.
 - Policies: which Fleet policies your computers pass and fail, on the latest run or on any day in the past year. You can see patch policies on their own or with the rest, and narrow any view to critical policies.
 
-An overview page sums up all nine, with today's key numbers and a 30-day trend for each, and links to every dashboard.
+An overview page sums up all nine, with today's key numbers and a 30-day trend for each. All ten pages live in one artifact, with tabs across the top to move between them.
 
-A daily [Claude Code routine](https://code.claude.com/docs/en/routines) reads the Fleet API and publishes each dashboard as a private Claude artifact. You don't run a server or a database. Every dashboard covers macOS, Windows, and Linux, with a toggle to show one platform at a time and a light or dark theme that follows your system setting until you pick one.
+A daily [Claude Code routine](https://code.claude.com/docs/en/routines) reads the Fleet API and publishes the dashboards as one private Claude artifact. You don't run a server or a database. Every dashboard covers macOS, Windows, and Linux, with a toggle to show one platform at a time and a light or dark theme that follows your system setting until you pick one.
 
 ## How it works
 
 - A cloud environment holds a read-only Fleet API token and can reach only your Fleet server.
-- Once a day, the routine runs a set of Python scripts from Fleet's repository. They read your hosts, their software, and 15 DEX reports, then build the nine pages and the overview. Devices assigned to Fleet in Apple Business that haven't enrolled yet are left out, since Fleet has only their serial number and model.
+- Once a day, the routine runs a set of Python scripts from Fleet's repository. They read your hosts, their software, and the DEX reports, then build the nine pages and the overview. Devices assigned to Fleet in Apple Business that haven't enrolled yet are left out, since Fleet has only their serial number and model.
 - Each dashboard stores a small history file next to its page. Every run reads the history back and adds a day. Patch velocity uses it to time how long each new version takes to reach every computer. Hardware lifecycle uses it to tell sustained memory strain on a Mac from a single bad day. Sustainability uses it to turn each Mac's running energy total into kWh per day. Each page also charts its key numbers over time, for up to a year, and the overview reads the same daily counts, so its numbers match each dashboard's. Experience score keeps each computer's signals, not its score, so when an admin changes the scoring, every past day is scored again. All of this gets more useful over the first few weeks.
 
 ## Tradeoffs
@@ -29,7 +29,7 @@ These dashboards replace a business intelligence (BI) tool with a scheduled Clau
 ### Strengths
 
 - There's nothing to host. You don't run or patch a server, database, or BI tool. Each dashboard keeps its own history in a file next to its page.
-- The scripts compute every number. Claude reads the artifacts and the saved experience score settings, checks the code's hash, runs the scripts, and publishes the pages. It doesn't calculate, summarize, or write anything that appears on a dashboard.
+- The scripts compute every number. Claude reads the artifact's history files and the saved experience score settings, checks the code's hash, runs the scripts, and publishes the pages. It doesn't calculate, summarize, or write anything that appears on a dashboard.
 - Access is read-only. The API-only user can call five read endpoints and nothing else. The token stays in the cloud environment, which can reach only your Fleet server and three public release feeds. The feeds never get the token.
 - Version targets come from outside your fleet. The newest macOS comes from SOFA, the Mac admins' public feed of Apple's releases. The newest Windows build comes from Microsoft's Security Update Guide. Fleet's agent versions come from Fleet's update server, and app versions from your patch policies. Each run checks them again, so the share of computers on the newest version drops the day a release ships and climbs as computers update.
 - The dashboards are easy to change. The scripts are plain Python and HTML with no dependencies. Ask Claude Code to add a chart or a whole dashboard, review the change, then ship it by updating the hash.
@@ -38,9 +38,9 @@ These dashboards replace a business intelligence (BI) tool with a scheduled Clau
 ### Limitations
 
 - The data is a snapshot, not live. Each dashboard is only as fresh as its last run. The Fleet API returns current state, not history, so trend charts and Patch velocity's timing start on the day you set this up.
-- Fleet data passes through Claude. The routine's session handles every page and history file, host names included, and the pages are stored as Claude artifacts. Check that this fits your organization's data-handling commitments.
+- Fleet data passes through Claude. The routine's session handles every page and history file, host names included, and the pages are stored as a Claude artifact. Check that this fits your organization's data-handling commitments.
 - Viewers see every fleet. Anyone who can open a dashboard sees all the computers the API-only user can read. The fleet filter changes the view, not who can see what.
-- Size has limits. The scripts are tested with a simulated fleet of 10,000 computers. Each run downloads every computer's software list from Fleet, about 0.6 MB per computer, and requests each computer's details, so bigger fleets mean longer runs and more load on your Fleet server. Past 10,000 computers, use a data pipeline instead (see "Choose how often it runs").
+- Size has limits. The scripts are tested with simulated fleets of up to 100,000 computers. Bigger fleets mean longer runs and more load on your Fleet server, so they run less often: once a day past 5,000 computers (see "Choose how often it runs"). Past 100,000 computers, use a data pipeline instead.
 - Runs depend on Claude. Routines, cloud environments, and artifacts are Claude features, and each run uses Claude usage on your plan. The prompt tells the routine to stop and report a failure instead of working around it. You find out from the Slack alert or the routine's run log.
 - You maintain it. The dashboards aren't part of Fleet. When the scripts change, you review the update and change the routine's hash yourself (see "Update the dashboards").
 - Some signals are estimates. For example, a computer's age comes from its model or CPU release year, Windows app usage from prefetch records, Linux app usage from file access times, and carbon from each country's average grid intensity. Only Macs report an energy total, so Windows and Linux show single power readings instead of kWh. Each page's **How this is measured** section explains its rules.
@@ -49,6 +49,7 @@ These dashboards replace a business intelligence (BI) tool with a scheduled Clau
 
 - Fleet Premium 4.85.0 or later, which can limit an API-only user to specific endpoints.
 - For more than 1,000 computers, Fleet 4.93.0 or later. Earlier versions keep at most 1,000 rows per report, so reports leave computers out.
+- For more than 25,000 computers, Fleet 4.94.0 or later, which sends stored report results a page at a time instead of all at once.
 - A global admin account in Fleet, to add the reports and create the API-only user.
 - A Claude account that can use Claude Code [routines](https://code.claude.com/docs/en/routines), [cloud environments](https://code.claude.com/docs/en/cloud-environments), and artifacts.
 - Claude Code on your computer, for the one-time setup.
@@ -62,7 +63,7 @@ These dashboards replace a business intelligence (BI) tool with a scheduled Clau
 
 ## Step 1: Add the DEX reports
 
-The dashboards read 15 reports, all in [`dex-reports.yml`](https://github.com/fleetdm/fleet/blob/main/docs/solutions/dex-dashboards/dex-reports.yml):
+The dashboards read 18 reports, all in [`dex-reports.yml`](https://github.com/fleetdm/fleet/blob/main/docs/solutions/dex-dashboards/dex-reports.yml):
 
 | Report | Platforms | What reads it |
 |:--|:--|:--|
@@ -81,8 +82,13 @@ The dashboards read 15 reports, all in [`dex-reports.yml`](https://github.com/fl
 | `DEX - Sustainability - Mac sleep settings` | macOS | Sustainability, for sleep and display sleep timers, what's keeping a Mac awake, and how often it sleeps. |
 | `DEX - Sustainability - Windows power` | Windows | Sustainability, for battery draw while unplugged, the power plan's sleep and display-off timeouts, Fast Startup, and sleep events. |
 | `DEX - Sustainability - Linux power` | Linux | Sustainability, for systemd and GNOME sleep settings, batteries, and power sensors. |
+| `DEX - Software - Tracked apps (macOS)` | macOS | On fleets of more than 5,000 computers, Software usage, Patch velocity, AI governance, and Experience score, for each computer's apps, versions, and when each was last opened. |
+| `DEX - Software - Tracked apps (Windows)` | Windows | The same, for installed programs. |
+| `DEX - Software - Tracked apps (Linux)` | Linux | The same, for the desktop apps the dashboards count. It needs osquery 5.19.0 or later. |
 
 Experience score also uses Device health, OS health (for crash reports), Security posture, Wi-Fi signal quality, and the three Windows security reports.
+
+The three tracked apps reports matter on fleets of more than 5,000 computers. Each packs a computer's apps into one small row, so a run doesn't download every computer's whole software inventory, the biggest load the dashboards put on Fleet. On smaller fleets the scripts read the inventory instead and ignore these reports, so you can leave them out. They run once a day.
 
 Analytics also checks every report for missing or stale results. Where no report covers a platform, the dashboards use Fleet's built-in host data, such as check-in times, disk encryption, and policy results.
 
@@ -95,7 +101,7 @@ reports:
 
 The path is relative to the file it's in. This example is for a file in `fleets/`. In `default.yml`, use `./lib/all/reports/dex-reports.yml`.
 
-- **UI:** create the 15 reports from `dex-reports.yml` in the Fleet UI, with the same names, SQL, and platforms.
+- **UI:** create the 18 reports from `dex-reports.yml` in the Fleet UI, with the same names, SQL, and platforms.
 
 Keep the report names exactly as written. The scripts find each report by name, in any fleet or in **All fleets**.
 
@@ -111,8 +117,8 @@ The scripts only read data. Create an API-only user that can read only what they
 
 | Endpoint | Why the dashboards need it |
 |:--|:--|
-| [List hosts](https://fleetdm.com/docs/rest-api/rest-api#list-hosts) (`GET /api/v1/fleet/hosts`) | Hardware, OS version, uptime, disk space, check-in times, disk encryption, MDM enrollment, failing policies, critical vulnerability counts, and each host's software with its last-opened time. |
-| [Get host](https://fleetdm.com/docs/rest-api/rest-api#get-host) (`GET /api/v1/fleet/hosts/:id`) | Battery health (macOS and Windows), custom host vitals such as warranty dates, each computer's policy results, its country from GeoIP, and the department and email domain of its end user from your identity provider. |
+| [List hosts](https://fleetdm.com/docs/rest-api/rest-api#list-hosts) (`GET /api/v1/fleet/hosts`) | Hardware, OS version, uptime, disk space, check-in times, disk encryption, MDM enrollment, critical vulnerability counts, each computer's policy results, the department and email domain of its end user from your identity provider, and on fleets of up to 5,000 computers, each host's software with its last-opened time. |
+| [Get host](https://fleetdm.com/docs/rest-api/rest-api#get-host) (`GET /api/v1/fleet/hosts/:id`) | Battery health (macOS and Windows), custom host vitals such as warranty dates, its country from GeoIP, and its model's marketing name. On fleets of more than 2,000 computers, these are read once a week per computer. |
 | [List fleets](https://fleetdm.com/docs/rest-api/rest-api#list-fleets) (`GET /api/v1/fleet/fleets`) | Finds the DEX reports in each fleet. |
 | [List reports](https://fleetdm.com/docs/rest-api/rest-api#list-reports) (`GET /api/v1/fleet/reports`) | Looks up each DEX report by name. |
 | [Get report data](https://fleetdm.com/docs/rest-api/rest-api#get-report-data) (`GET /api/v1/fleet/reports/:id/report`) | Reads the stored DEX report results. |
@@ -142,6 +148,7 @@ FLEET_API_TOKEN=<api-only-user-token>
 3. Optional: if your warranty dates are in a custom host vital with another name, add `DEX_WARRANTY_VITAL=<vital name>`. The default is `AppleCare warranty expiration`.
 4. Optional: to estimate carbon for computers with no GeoIP country, add `DEX_GRID_INTENSITY=<grams of CO2 per kWh>`. Without it, Sustainability uses the figure for your most common country.
 5. Optional: to set which email domains count as company sign-ins for coding agents, add `DEX_COMPANY_DOMAINS=<domain>,<domain>`. Without it, AI governance uses the domains of the end users Fleet has from your identity provider, leaving out personal email providers such as gmail.com.
+6. Optional: to give the dashboards another name, add `DEX_TITLE=<name>`. It's the overview's title and the artifact's name. The default is `DEX dashboards`. You can change it any time; the next run picks it up.
 
 > **Warning:** Anyone who can use an environment can read its environment variables. Keep this environment to yourself.
 
@@ -171,10 +178,10 @@ Set up the Fleet DEX dashboards from the files in this folder.
 - Slack alerts: send failure DMs to Slack member ID <your Slack member ID>
 
 1. Run `python3 bundle.py --out <dir>`, where <dir> is a new temporary directory outside this folder that you choose. It prints a sha256 hash. Don't change any files in this folder.
-2. Publish ten new private artifacts from placeholder-overview.html, placeholder-experience.html, placeholder-lifecycle.html, placeholder-software.html, placeholder-patch.html, placeholder-ai.html, placeholder-connectivity.html, placeholder-analytics.html, placeholder-sustainability.html, and placeholder-policies.html in that output directory. On the Hardware lifecycle artifact, also publish dex-dashboards.json as src/dex-dashboards.json with content type application/json. Publish the AI governance artifact with these capabilities, so its policy decisions are saved and only editors can change them: {"db": {"rules": [{"path": "governance", "read": "view", "write": "admin"}, {"path": "governance-log", "read": "view", "write": "admin"}]}, "user": {"scopes": ["profile"]}, "downloads": true}. Publish the Experience score artifact with these capabilities, so its scoring settings are saved and only editors can change them: {"db": {"rules": [{"path": "scoring", "read": "view", "write": "admin"}, {"path": "scoring-log", "read": "view", "write": "admin"}]}, "user": {"scopes": ["profile"]}, "downloads": true}. Publish the other eight with these capabilities, so each viewer's theme choice is saved: {"db": {}, "user": {}}. Note the ten artifact URLs.
-3. Read routine-prompt.md. Take the text between "PROMPT START" and "PROMPT END", and fill in {{LIFECYCLE_URL}}, {{SOFTWARE_URL}}, {{PATCH_URL}}, {{AI_URL}}, {{CONNECTIVITY_URL}}, {{ANALYTICS_URL}}, {{SUSTAINABILITY_URL}}, {{POLICIES_URL}}, {{EXPERIENCE_URL}}, {{OVERVIEW_URL}}, and {{BUNDLE_SHA256}}. Replace {{IF_THE_RUN_FAILS}} with the Slack block (and my member ID) if I asked for Slack alerts above, otherwise with the block for no Slack.
+2. Publish one new private artifact from placeholder.html in that output directory, with dex-dashboards.json as src/dex-dashboards.json (content type application/json), and these capabilities, so policy decisions and scoring settings are saved, only editors can change them, and each viewer's theme choice is saved: {"db": {"rules": [{"path": "governance", "read": "view", "write": "admin"}, {"path": "governance-log", "read": "view", "write": "admin"}, {"path": "scoring", "read": "view", "write": "admin"}, {"path": "scoring-log", "read": "view", "write": "admin"}]}, "user": {"scopes": ["profile"]}, "downloads": true}. Note its URL.
+3. Read routine-prompt.md. Take the text between "PROMPT START" and "PROMPT END", and fill in {{ARTIFACT_URL}} and {{BUNDLE_SHA256}}. Replace {{IF_THE_RUN_FAILS}} with the Slack block (and my member ID) if I asked for Slack alerts above, otherwise with the block for no Slack.
 4. Create a disabled routine named "DEX dashboards (daily rebuild)" with that prompt: the environment above, a daily schedule at the run time above converted to UTC, the Sonnet model, no repository, and the tools Bash, Read, Write, ToolSearch, Artifact, and ArtifactData. A new routine gets every connector on my account by default, so remove them all. If I asked for Slack alerts, keep only the Slack connector and allow its slack_send_message tool. If you can't find my Slack connector, create the routine without it and tell me.
-5. Run the routine once. When it finishes, read its run log. If it published all ten artifacts, enable the routine and send me the overview's link. If it didn't, show me the error and leave the routine disabled.
+5. Run the routine once. When it finishes, read its run log. If every publish batch went through, enable the routine and send me the artifact's link. If not, show me the error and leave the routine disabled.
 
 Never ask me for the Fleet API token. It lives only in the cloud environment.
 ```
@@ -187,16 +194,16 @@ Claude may ask you to confirm the schedule, model, or repository before it creat
 
 ### Choose how often it runs
 
-The routine runs once a day by default. You can run it more often on a smaller fleet. Each run reads every computer from Fleet: its software list (about 0.6 MB per computer) and one details request per computer. Pick the most frequent schedule your fleet size allows:
+The routine runs once a day by default. You can run it more often on a smaller fleet. Up to 5,000 computers, each run reads every computer's software list from Fleet (about 0.6 MB per computer) and one details request per computer. Past 5,000, it reads apps from the tracked apps reports and each computer's details once a week instead, which is why one run a day reaches much further. Pick the most frequent schedule your fleet size allows:
 
 | Computers | How often | Cron expression |
 |:--|:--|:--|
 | Up to 2,000 | Every 4 hours | `7 */4 * * *` |
 | 2,001 to 5,000 | Every 12 hours | `7 */12 * * *` |
-| 5,001 to 10,000 | Once a day | `7 14 * * *`, or any one time a day |
-| More than 10,000 | Use a data pipeline instead | |
+| 5,001 to 100,000 | Once a day, with the tracked apps reports from step 1 | `7 14 * * *`, or any one time a day |
+| More than 100,000 | Use a data pipeline instead | |
 
-Each row keeps the load on your Fleet server near the same daily total: about 10,000 to 12,000 computer reads and 6 to 7 GB of software data a day. Claude usage is roughly the same for each run whatever the fleet size, so running every 4 hours uses about six times the Claude usage of running once a day.
+Up to 5,000 computers, each row keeps the load on your Fleet server near the same daily total: about 10,000 to 12,000 computer reads and 6 to 7 GB of software data a day. Past 5,000, a run reads a few KB of apps per computer instead of about 0.6 MB. Claude usage is roughly the same for each run whatever the fleet size, so running every 4 hours uses about six times the Claude usage of running once a day.
 
 To change the schedule:
 
@@ -209,7 +216,9 @@ Routines can't run more than once an hour. Trend charts and day-by-day signals, 
 On a large fleet, keep these in mind:
 
 - A run that takes longer than one 10-minute command saves what it collected and continues in the next command. The routine prompt handles this, up to 10 commands per run.
-- A page or history that's bigger than about 8 MB is split into part files, because an artifact file can't be larger than 16 MB. Pages load their parts before they draw.
+- Each page's data and history are stored compressed, about a fifth of their size, and split into parts when they'd pass the artifact's 16 MB file limit. Pages load their files before they draw.
+- On a fleet of more than 2,000 computers, battery health, warranty dates, and country come from each computer's details, which are read once a week per computer, up to 10,000 a run. A setup that grows past 2,000 computers, or moves to this version, reads them over its first few runs, and until then some computers show none.
+- One publish carries at most 64 MB, so on a large fleet the routine publishes the pages in batches. All the files together must stay under 256 MB, the most one artifact version holds. Above about 44,000 computers, Patching times updates from fewer than the last 90 days (40 days at 100,000) to stay inside these limits.
 - The scripts send up to 8 requests to Fleet at once. If your Fleet server is busy during runs, add `DEX_WORKERS=4` to the cloud environment's variables.
 - Tables show their first 200 rows, with a button to show more.
 
@@ -223,7 +232,7 @@ The overview's Experience score card picks up saved settings on the routine's ne
 
 ## Verify
 
-1. Open the overview. Each card shows today's numbers and opens its dashboard in the same tab. Each dashboard shows today's date next to **Updated**, and the tabs across the top of every page open the overview and the other dashboards. Some tabs use a short name, such as **Experience** for Experience score and **Patching** for Patch velocity.
+1. Open the artifact. Its main page is the overview. Each card shows today's numbers and opens its dashboard. Each dashboard shows today's date next to **Updated**, and the tabs across the top of every page open the overview and the other dashboards. Some tabs use a short name, such as **Experience** for Experience score and **Patching** for Patch velocity. To link straight to one dashboard, add its tab name after a `#`, for example `<artifact URL>#patching`.
 2. On Patch velocity, the summary says "Timing starts with the next release." Until a new version ships and computers pick it up, it shows the share of installs on the newest version instead. Under **macOS updates waiting to install**, updates that were already queued on the first run show a "+" after their waiting time, since the page can't tell when they were queued.
 3. Under **Over time**, each chart says "Not enough history yet," and the overview's cards say the trend starts after a second day. The charts fill in after the second daily run.
 4. On AI governance, pick a posture under **AI policy**. The change log shows your name and the time. People who can only view the dashboard see the policy but can't change it.
@@ -239,7 +248,7 @@ Claude artifacts are hosted on claude.ai, so their links are claude.ai addresses
 
 ### Option 1: Link to the overview from your domain
 
-Point an address on your domain, or a short link in your organization's link shortener, at the overview artifact's URL, for example with a redirect rule at your DNS or web host. People still sign in to Claude, and the artifacts' sharing settings still decide who can open them. Nothing about the routine changes.
+Point an address on your domain, or a short link in your organization's link shortener, at the artifact's URL, for example with a redirect rule at your DNS or web host. People still sign in to Claude, and the artifact's sharing settings still decide who can open it. Nothing about the routine changes.
 
 ### Option 2: Host the pages yourself
 
@@ -255,7 +264,7 @@ To set it up:
 2. In Claude Code, ask Claude to edit the routine's prompt: add `--site "$W/site"` to the run.py command in step 4, and add a step after step 6 that uploads `$W/site` with your host's tool. For example, for an Amazon S3 bucket behind CloudFront: `aws s3 sync "$W/site" s3://<bucket>/dex --delete`.
 3. Run the routine once and open the site. `index.html` is the overview, and each dashboard is in its own folder.
 
-The site holds no history files. Each run's history stays on the artifacts, so the artifacts keep working, and you can stop uploading at any time. Its pages link to each other by relative path.
+The site holds no history files. Each run's history stays on the artifact, so the artifact keeps working, and you can stop uploading at any time. Its pages link to each other by relative path.
 
 To build the pages without Claude, run the same scripts in a GitHub Actions workflow: see [Build DEX dashboards with GitHub Actions](https://fleetdm.com/guides/build-dex-dashboards-with-github-actions).
 
@@ -287,7 +296,7 @@ The code in `src/dex-dashboards.json` doesn't match the hash in the routine's pr
 
 **"history for lifecycle is missing"**
 
-The routine couldn't read a history file, so it stopped instead of starting over. Run it again. If it keeps happening, check that each artifact still has `data/history.json`.
+The routine couldn't read a history file, so it stopped instead of starting over. Run it again. If it keeps happening, check that the artifact still has a `<page>/data/history.gz.txt` for each dashboard, for example `lifecycle/data/history.gz.txt`. An artifact last built before December 2026 has `history.json` instead.
 
 **The run log shows "CONTINUE"**
 
@@ -301,7 +310,7 @@ The page's part files are missing from the artifact. Run the routine again. If i
 
 The routine read a history that's split into parts, but not the parts. Run it again. If it keeps happening, update the routine's prompt from the current `routine-prompt.md`.
 
-**"FATAL: ... over the 16 MB artifact file limit" or "over what one publish carries"**
+**"FATAL: ... over the 16 MB artifact file limit", "over what one publish carries", or "over what one artifact version holds"**
 
 The fleet is too large for these dashboards. Use a data pipeline instead (see "Choose how often it runs").
 
@@ -346,11 +355,27 @@ Windows records recently run programs only while its prefetch feature (the SysMa
 When Fleet updates these scripts, or you change them:
 
 1. Run `git pull` in `fleet-dex`, and review what changed.
-2. Ask Claude Code to run `bundle.py` again, publish the new `dex-dashboards.json` to the Hardware lifecycle artifact as `src/dex-dashboards.json`, and replace the hash in the routine's prompt with the new one.
-3. If `routine-prompt.md` changed, ask Claude Code to fill it in again with your artifact URLs, the new hash, and your failure block, and to replace the routine's prompt with it.
-4. If the update adds a dashboard, also ask Claude Code to publish it from its placeholder page with `empty-history.json` as `data/history.json` and the capabilities the setup prompt in step 5 gives it, and to update the routine's prompt from the new `routine-prompt.md`, adding any tool the new prompt uses that the routine doesn't have yet, such as ArtifactData. The routine stops when some dashboards have history and others don't, so the new one needs an empty history file to start from. The overview is the exception: it keeps no history, so publish it from `placeholder-overview.html` without one.
+2. Ask Claude Code to run `bundle.py` again, publish the new `dex-dashboards.json` to the artifact as `src/dex-dashboards.json`, and replace the hash in the routine's prompt with the new one.
+3. If `routine-prompt.md` changed, ask Claude Code to fill it in again with your artifact URL, the new hash, and your failure block, and to replace the routine's prompt with it.
 
 The history files stay where they are, so the dashboards keep their history.
+
+### Move from one artifact per dashboard to one artifact
+
+Setups from before December 2026 published each dashboard, and the overview, as its own artifact. Moving to one artifact keeps every history, so the charts don't start over, and keeps the AI policy, scoring settings, and their change logs. Open Claude Code in `docs/solutions/dex-dashboards` after `git pull`, and paste this prompt:
+
+```
+Move my DEX dashboards from ten artifacts to one. My routine's prompt lists the ten artifact URLs; read them from it. Don't run the routine until step 5.
+
+1. Run `python3 bundle.py --out <dir> --artifact <overview URL>`, where <dir> is a new temporary directory outside this folder. Note the sha256 it prints.
+2. On the overview artifact, publish placeholder.html from <dir>, with dex-dashboards.json as src/dex-dashboards.json, and the capabilities that step 5 of the setup prompt in the guide gives the artifact.
+3. For each of the nine dashboards, list its artifact's files, read every file under data/ whose name starts with "history", and publish them on the overview artifact under <page>/data/ with the same file names, where <page> is lifecycle, software, patch, ai, connectivity, analytics, sustainability, policies, or experience. Then list the overview artifact's files and check that each copied file has the same sha256 as its original. Stop and show me any that don't.
+4. Copy the saved settings with ArtifactData: governance/policy and every document in governance-log from the AI governance artifact, and scoring/config and every document in scoring-log from the Experience score artifact, to the same collections and ids on the overview artifact. Read them back and check that the counts match.
+5. Fill in routine-prompt.md again with the overview URL as {{ARTIFACT_URL}}, the new hash, and my failure block, replace the routine's prompt with it, and run the routine once. When it finishes, check its run log: every batch published, and no history was reported missing.
+6. Only then, publish moved-<page>.html from <dir> on each of the nine old dashboard artifacts, so their links point to the same page in the new one. Leave their data files in place as a backup.
+```
+
+The overview's link stays the same, and each old dashboard's link opens a page that points to the dashboard in the new artifact.
 
 ## Further reading
 
@@ -365,4 +390,4 @@ The history files stay where they are, so the dashboards keep their history.
 <meta name="authorGitHubUsername" value="allenhouchins">
 <meta name="publishedOn" value="2026-11-20">
 <meta name="category" value="guides">
-<meta name="description" value="Build nine daily DEX dashboards from Fleet data with a Claude Code routine, from hardware lifecycle and patching to AI governance and policies.">
+<meta name="description" value="Build nine daily DEX dashboards in one artifact from Fleet data with a Claude Code routine, from hardware lifecycle and patching to AI governance and policies.">

@@ -941,7 +941,7 @@ async function saveDraft() {
   try {
     const by = USER ? await USER.id() : null;
     await DB.doc("scoring/config").set({ settings: next, updated_at: at, updated_by: by });
-    await DB.collection("scoring-log").add({ at, by, changes: changes.slice(0, 40), more: Math.max(0, changes.length - 40) });
+    await addLogEntry(DB, "scoring-log", { at, by, changes: changes.slice(0, 40), more: Math.max(0, changes.length - 40) });
     SAVED = next;
     SAVED_META = { at, by };
     setDraft(null);

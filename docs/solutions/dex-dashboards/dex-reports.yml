@@ -497,3 +497,92 @@
   automations_enabled: false
   logging: snapshot
   interval: 3600
+- name: DEX - Software - Tracked apps (macOS)
+  description: The apps the DEX dashboards count, packed into one row per host, so collecting them doesn't need each host's full software inventory. Apps in /Applications that aren't Apple's, plus AI desktop apps anywhere. Names and versions match Fleet's software inventory. The collector reads it instead of the inventory on fleets of more than 5,000 computers.
+  query: |
+    SELECT
+      COUNT(*) AS app_count,
+      json_group_array(json_array(name, version, bundle_identifier, last_opened_time, path)) AS apps
+    FROM (
+      SELECT
+        COALESCE(NULLIF(display_name, ''), NULLIF(bundle_name, ''), NULLIF(NULLIF(bundle_executable, ''), 'run.sh'),
+          CASE WHEN lower(name) LIKE '%.app' THEN substr(name, 1, length(name) - 4) ELSE name END) AS name,
+        COALESCE(NULLIF(bundle_short_version, ''), bundle_version) AS version,
+        bundle_identifier, last_opened_time, path
+      FROM apps
+      WHERE path NOT LIKE '%.app/Contents/%'
+    )
+    WHERE (path LIKE '/Applications/%' AND bundle_identifier NOT LIKE 'com.apple.%')
+      OR name IN ('Antigravity', 'AnythingLLM', 'ChatGPT', 'ChatGPT Atlas', 'ChatGPT Classic', 'Claude',
+        'Comet', 'Cursor', 'Dia', 'GPT4All', 'Jan', 'LM Studio', 'Msty', 'Ollama', 'Perplexity',
+        'Trae', 'Windsurf');
+  platform: darwin
+  automations_enabled: false
+  logging: snapshot
+  interval: 86400
+- name: DEX - Software - Tracked apps (Windows)
+  description: Installed programs, except Windows' own components from Microsoft, packed into one row per host with the last time each ran (from prefetch, matched by install folder the way Fleet does). Names and versions match Fleet's software inventory. The collector reads it instead of the inventory on fleets of more than 5,000 computers.
+  query: |
+    WITH pf AS MATERIALIZED (
+      SELECT
+        MAX(last_run_time) AS last_run,
+        lower(REGEX_MATCH(accessed_files, "VOLUME[^\\]+([^,]+" || REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(filename, '\', '\\'), '.', '\.'), '*', '\*'), '+', '\+'), '?', '\?'), '[', '\['), ']', '\]'), '{', '\{'), '}', '\}'), '(', '\('), ')', '\)'), '|', '\|') || ")", 1)) AS exe
+      FROM prefetch
+      GROUP BY exe
+    ),
+    prog AS (
+      SELECT name, version, publisher, install_location,
+        CASE WHEN install_location LIKE '_:%' THEN rtrim(lower(substr(install_location, 3)), '\') ELSE '' END AS dir
+      FROM programs
+      WHERE COALESCE(name, '') != '' AND (COALESCE(publisher, '') NOT LIKE '%Microsoft%'
+        OR name LIKE 'Microsoft 365%' OR name LIKE 'Microsoft Office%' OR name LIKE 'Microsoft Teams%'
+        OR name LIKE 'Microsoft Visio%' OR name LIKE 'Microsoft Project%' OR name LIKE 'Microsoft Visual Studio%'
+        OR name LIKE 'Microsoft Power BI%' OR name LIKE 'Microsoft SQL Server Management%'
+        OR name LIKE '%Visual Studio Code%' OR name IN ('Teams', 'MSTeams'))
+    )
+    SELECT
+      COUNT(*) AS app_count,
+      json_group_array(json_array(name, version, publisher, install_location, last_opened)) AS apps
+    FROM (
+      SELECT name, version, publisher, install_location,
+        (SELECT MAX(last_run) FROM pf
+         WHERE prog.dir NOT IN ('', '\windows\system32') AND substr(pf.exe, 1, length(prog.dir) + 1) = prog.dir || '\') AS last_opened
+      FROM prog
+    );
+  platform: windows
+  automations_enabled: false
+  logging: snapshot
+  interval: 86400
+- name: DEX - Software - Tracked apps (Linux)
+  description: The desktop apps the DEX dashboards count, from deb and rpm packages, packed into one row per host with the last access time of each package's programs. The collector reads it instead of the inventory on fleets of more than 5,000 computers. Needs osquery 5.19.0 or later.
+  query: |
+    SELECT
+      COUNT(*) AS app_count,
+      json_group_array(json_array(name, version, source, last_opened)) AS apps
+    FROM (
+      SELECT name, version, 'deb_packages' AS source,
+        (SELECT MAX(f.atime) FROM deb_package_files d CROSS JOIN file f USING (path)
+         WHERE d.package = deb_packages.name AND f.type = 'regular' AND regex_match(f.mode, '[1357]', 0)) AS last_opened
+      FROM deb_packages
+      WHERE name IN ('1password', 'brave-browser', 'chromium', 'chromium-browser', 'claude-desktop', 'code',
+        'cursor', 'dbeaver-ce', 'discord', 'docker-desktop', 'firefox', 'gimp', 'github-desktop',
+        'google-chrome-stable', 'inkscape', 'insomnia', 'keepassxc', 'libreoffice-core',
+        'microsoft-edge-stable', 'obsidian', 'postman', 'remmina', 'signal-desktop', 'slack',
+        'slack-desktop', 'spotify-client', 'sublime-text', 'teams-for-linux', 'thunderbird',
+        'virtualbox', 'vlc', 'warp-terminal', 'wireshark', 'zoom')
+      UNION ALL
+      SELECT name, version, 'rpm_packages' AS source,
+        (SELECT MAX(f.atime) FROM rpm_package_files r CROSS JOIN file f USING (path)
+         WHERE r.package = rpm_packages.name AND regex_match(r.mode, '[1357]', 0) AND f.type = 'regular') AS last_opened
+      FROM rpm_packages
+      WHERE name IN ('1password', 'brave-browser', 'chromium', 'chromium-browser', 'claude-desktop', 'code',
+        'cursor', 'dbeaver-ce', 'discord', 'docker-desktop', 'firefox', 'gimp', 'github-desktop',
+        'google-chrome-stable', 'inkscape', 'insomnia', 'keepassxc', 'libreoffice-core',
+        'microsoft-edge-stable', 'obsidian', 'postman', 'remmina', 'signal-desktop', 'slack',
+        'slack-desktop', 'spotify-client', 'sublime-text', 'teams-for-linux', 'thunderbird',
+        'virtualbox', 'vlc', 'warp-terminal', 'wireshark', 'zoom')
+    );
+  platform: linux
+  automations_enabled: false
+  logging: snapshot
+  interval: 86400

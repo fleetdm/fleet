@@ -8,7 +8,7 @@ a snapshot for debugging:
   collect.py --out snapshot.json
 
 Endpoints used (API-only user allowlist):
-  GET /api/v1/fleet/hosts            List hosts (populate_software)
+  GET /api/v1/fleet/hosts            List hosts (policies, end users, and on smaller fleets software)
   GET /api/v1/fleet/hosts/:id        Get host (exclude_software)
   GET /api/v1/fleet/fleets           List fleets
   GET /api/v1/fleet/reports          List reports
@@ -16,6 +16,17 @@ Endpoints used (API-only user allowlist):
 
 DEX_WORKERS (default 8) sets how many requests run at once: host details use
 all of them, host pages and reports half each.
+
+Software: on a fleet of more than DEX_SOFTWARE_REPORT_HOSTS computers (5,000) with the
+"DEX - Software - Tracked apps" reports set up, each computer's apps come from those
+reports, one small row per computer, instead of its whole software inventory from
+List hosts. DEX_SOFTWARE=report or fleet picks one source either way.
+
+Host details: Get host is the only source of battery health, custom host vitals, GeoIP
+country, and the marketing model name, which change slowly. A fleet of more than
+DEX_DETAIL_ALL computers (2,000) fetches them for each computer every DEX_DETAIL_DAYS
+(7), at most DEX_DETAIL_MAX (10,000) a run, and reuses the last values in between.
+Smaller fleets fetch them for every computer on every run.
 """
 import argparse
 import concurrent.futures
@@ -64,6 +75,17 @@ HOST_FIELDS = [
     "disk_encryption_enabled", "orbit_version", "osquery_version", "fleet_desktop_version",
 ]
 SOFTWARE_COLUMNS = ["name", "version", "source", "bundle_identifier", "last_opened_at", "path", "vendor"]
+SOFTWARE_REPORTS = {
+    "darwin": "DEX - Software - Tracked apps (macOS)",
+    "windows": "DEX - Software - Tracked apps (Windows)",
+    "linux": "DEX - Software - Tracked apps (Linux)",
+}
+SOFTWARE_REPORT_HOSTS = int(os.environ.get("DEX_SOFTWARE_REPORT_HOSTS") or 5000)
+DETAIL_ALL = int(os.environ.get("DEX_DETAIL_ALL") or 2000)
+DETAIL_DAYS = float(os.environ.get("DEX_DETAIL_DAYS") or 7)
+DETAIL_MAX = int(os.environ.get("DEX_DETAIL_MAX") or 10000)
+# Rows per Get report data request, on Fleet 4.94.0 and later. Earlier versions send every row at once.
+REPORT_PAGE = 5000
 
 
 def die(msg):
@@ -134,6 +156,22 @@ def compact_software(sw, keep=None):
     return out
 
 
+def report_results(fleet, report_id):
+    """Every stored row of one report, a page at a time where Fleet supports it, and
+    whether Fleet clipped the report."""
+    rows, page, clipped = [], 0, False
+    while True:
+        rep = fleet.get(f"/api/v1/fleet/reports/{report_id}/report",
+                        {"per_page": REPORT_PAGE, "page": page, "order_key": "id", "order_direction": "asc"})
+        clipped = clipped or bool(rep.get("report_clipped"))
+        got = rep.get("results") or []
+        rows += got
+        # Before 4.94.0 Fleet ignores per_page, sends everything, and leaves out meta.
+        if "meta" not in rep or not (rep.get("meta") or {}).get("has_next_results"):
+            return rows, clipped
+        page += 1
+
+
 def report_rows(fleet, fleets, name, info=None, many=False):
     """Latest row per host, keyed by host ID as a string, from every copy of a report: global and per fleet.
     With many=True, each host gets {"last_fetched", "rows"} with every row from its latest results.
@@ -151,9 +189,9 @@ def report_rows(fleet, fleets, name, info=None, many=False):
                 continue
             seen.add(r["id"])
             info["found"] = True
-            rep = fleet.get(f"/api/v1/fleet/reports/{r['id']}/report")
-            info["clipped"] = info["clipped"] or bool(rep.get("report_clipped"))
-            for row in rep.get("results") or []:
+            results, clipped = report_results(fleet, r["id"])
+            info["clipped"] = info["clipped"] or clipped
+            for row in results:
                 hid = str(row.get("host_id"))
                 prev = rows.get(hid)
                 fetched = row.get("last_fetched") or ""
@@ -187,8 +225,8 @@ def ai_tools(fleet, fleets):
             if r.get("name") != AI_TOOLS_ROWS_REPORT or r["id"] in seen:
                 continue
             seen.add(r["id"])
-            rep = fleet.get(f"/api/v1/fleet/reports/{r['id']}/report")
-            clipped = clipped or bool(rep.get("report_clipped"))
+            results, was_clipped = report_results(fleet, r["id"])
+            clipped = clipped or was_clipped
             for row in rep.get("results") or []:
                 hid = str(row.get("host_id"))
                 if hid in per_host:
@@ -207,16 +245,43 @@ def awaiting_enrollment(h):
     return h.get("mdm_status") == "Pending" and not h.get("osquery_version")
 
 
-def detail(fleet, h):
-    """Get host adds custom host vitals (e.g. warranty dates), battery health,
-    each policy's result, and the country from GeoIP, when the Fleet server has
-    a GeoIP database. The policies themselves come back under "_policy_info"."""
-    g = fleet.get(f"/api/v1/fleet/hosts/{h['id']}", {"exclude_software": "true"}).get("host") or {}
-    policies = [p for p in g.get("policies") or [] if p.get("id") is not None]
+def iso_time(v):
+    """An osquery Unix time as Fleet's API shows it, or None when it's missing or unset (-1)."""
+    try:
+        t = float(v)
+    except (TypeError, ValueError):
+        return None
+    return dt.datetime.fromtimestamp(t, dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ") if t > 0 else None
+
+
+def report_software(row, platform):
+    """One computer's software rows, in SOFTWARE_COLUMNS order, from its tracked apps report row."""
+    try:
+        apps = json.loads(row.get("apps") or "[]")
+    except ValueError:
+        return []
+    out = []
+    for a in apps:
+        if platform == "darwin":
+            name, version, bid, last, path = (a + [None] * 5)[:5]
+            out.append([name or "", version or "", "apps", bid or "", iso_time(last), path or "", ""])
+        elif platform == "windows":
+            name, version, vendor, path, last = (a + [None] * 5)[:5]
+            out.append([name or "", version or "", "programs", "", iso_time(last), (path or "").strip('"'), vendor or ""])
+        else:
+            name, version, source, last = (a + [None] * 4)[:4]
+            out.append([name or "", version or "", source or "", "", iso_time(last), "", ""])
+    return out
+
+
+def listed_details(h):
+    """The host details List hosts returns with populate_policies and populate_end_users:
+    each policy's result, and the end user's department and email domains."""
+    policies = [p for p in h.get("policies") or [] if p.get("id") is not None]
     # Only the department and the email domain of the end user from the identity
     # provider, never who they are: AI governance groups agent usage by department
     # and tells company sign-ins from personal ones by domain.
-    idp = [u for u in g.get("end_users") or [] if u.get("idp_username") or u.get("idp_department")]
+    idp = [u for u in h.get("end_users") or [] if u.get("idp_username") or u.get("idp_department")]
     return {
         "department": next((u["idp_department"] for u in idp if u.get("idp_department")), ""),
         "idp_domains": sorted({u["idp_username"].rsplit("@", 1)[1].lower() for u in idp if "@" in (u.get("idp_username") or "")}),
@@ -230,12 +295,23 @@ def detail(fleet, h):
             # A patch policy's query names the app it checks, which Patch velocity matches to its apps.
             **({"query": p.get("query") or ""} if p.get("type") == "patch" else {}),
             "fleet_id": p.get("fleet_id", p.get("team_id"))} for p in policies},
+    }
+
+
+# The Get host fields the pages read, kept between runs in the detail cache.
+CACHED_DETAILS = ("vitals", "batteries", "country", "hardware_marketing_name")
+
+
+def detail(fleet, h):
+    """Get host adds custom host vitals (e.g. warranty dates), battery health, the
+    marketing model name, and the country from GeoIP, when the Fleet server has a
+    GeoIP database."""
+    g = fleet.get(f"/api/v1/fleet/hosts/{h['id']}", {"exclude_software": "true"}).get("host") or {}
+    return {
         "vitals": {v.get("name"): v.get("value") for v in g.get("custom_host_vitals") or []},
-        "batteries": g.get("batteries") or [],
+        "batteries": [{"health": b.get("health"), "cycle_count": b.get("cycle_count")} for b in g.get("batteries") or []],
         "country": (g.get("geolocation") or {}).get("country_iso") or "",
         "hardware_marketing_name": g.get("hardware_marketing_name") or "",
-        "os_update_minimum_version": g.get("os_update_minimum_version") or "",
-        "os_update_deadline": g.get("os_update_deadline") or "",
     }
 
 
@@ -262,11 +338,38 @@ def write_json(path, obj):
     os.replace(tmp, path)
 
 
-def collect(fleet, keep=None, workers=None, per_page=20, checkpoint=None, deadline=None):
+def software_from_reports(fleet, fleets, keep):
+    """({host ID: software rows}, whether any tracked apps report exists) from the
+    "DEX - Software - Tracked apps" reports."""
+    software, found = {}, False
+    for plat, name in SOFTWARE_REPORTS.items():
+        info = {}
+        for hid, row in report_rows(fleet, fleets, name, info).items():
+            rows = report_software(row, plat)
+            software[hid] = [r for r in rows if not keep or keep(r[2], r[0], r[5], r[3])]
+        found = found or info["found"]
+    return software, found
+
+
+def stale(entry, now):
+    t = parse_time(entry.get("t"))
+    return t is None or (now - t).total_seconds() >= DETAIL_DAYS * 86400
+
+
+def parse_time(s):
+    try:
+        return dt.datetime.strptime(s, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=dt.timezone.utc)
+    except (TypeError, ValueError):
+        return None
+
+
+def collect(fleet, keep=None, workers=None, per_page=None, checkpoint=None, deadline=None, detail_cache=None):
     """Return the snapshot, or None when the deadline (a time.monotonic() value) passes first.
 
     With a checkpoint directory, each finished page of hosts (with their software
     and details) and the reports are saved there, so the next call skips them.
+    detail_cache is the last run's "detail_cache" from the snapshot: the Get host
+    fields of each computer, with when they were fetched.
     """
     workers = workers or int(os.environ.get("DEX_WORKERS") or 8)
     if checkpoint:
@@ -277,6 +380,29 @@ def collect(fleet, keep=None, workers=None, per_page=20, checkpoint=None, deadli
     fl = fleet.get("/api/v1/fleet/fleets", {"per_page": 500}, optional=True) or {}
     fleets = fl.get("fleets") or fl.get("teams") or []
 
+    mode = (os.environ.get("DEX_SOFTWARE") or "auto").lower()
+    report_software_rows, use_reports = {}, False
+    if mode != "fleet":
+        sw_file = os.path.join(checkpoint, "software.json") if checkpoint else None
+        if sw_file and os.path.exists(sw_file):
+            with open(sw_file) as f:
+                report_software_rows, found = json.load(f), True
+        else:
+            report_software_rows, found = software_from_reports(fleet, fleets, keep)
+            if sw_file:
+                write_json(sw_file, report_software_rows)
+        if mode == "report" and not found:
+            die("DEX_SOFTWARE=report, but none of the \"DEX - Software - Tracked apps\" reports exist in Fleet.")
+        use_reports = mode == "report" or len(report_software_rows) > SOFTWARE_REPORT_HOSTS
+        if not use_reports:
+            report_software_rows = {}
+    per_page = per_page or (100 if use_reports else 20)
+
+    cache = dict(detail_cache or {})
+    # Small fleets refresh every computer's details each run, as the cache is new or small.
+    refresh_all = len(cache) <= DETAIL_ALL
+    refreshed = 0
+
     done, last = {}, None
     if checkpoint:
         for name in os.listdir(os.path.join(checkpoint, "pages")):
@@ -284,15 +410,17 @@ def collect(fleet, keep=None, workers=None, per_page=20, checkpoint=None, deadli
                 with open(os.path.join(checkpoint, "pages", name)) as f:
                     page = json.load(f)
                 done[page["page"]] = page
+                refreshed += len(page.get("cache") or {})
                 if page["last"]:
                     last = page["page"] if last is None else min(last, page["page"])
 
     def fetch_page(n):
-        d = fleet.get("/api/v1/fleet/hosts", {
-            "per_page": per_page, "page": n, "order_key": "id",
-            "populate_software": "without_vulnerability_details",
-        })
-        hosts, software = [], {}
+        params = {"per_page": per_page, "page": n, "order_key": "id",
+                  "populate_policies": "true", "populate_end_users": "true"}
+        if not use_reports:
+            params["populate_software"] = "without_vulnerability_details"
+        d = fleet.get("/api/v1/fleet/hosts", params)
+        hosts, software, listed = [], {}, {}
         for h in d.get("hosts") or []:
             row = {k: h.get(k) for k in HOST_FIELDS}
             # Fleet 5 sends only fleet_id/fleet_name; older servers only team_id/team_name.
@@ -303,8 +431,10 @@ def collect(fleet, keep=None, workers=None, per_page=20, checkpoint=None, deadli
             row["critical_vulns"] = (h.get("issues") or {}).get("critical_vulnerabilities_count")
             row["mdm_status"] = (h.get("mdm") or {}).get("enrollment_status")
             hosts.append(row)
-            software[str(h["id"])] = compact_software(h.get("software"), keep)
-        return hosts, software
+            hid = str(h["id"])
+            software[hid] = report_software_rows.get(hid, []) if use_reports else compact_software(h.get("software"), keep)
+            listed[hid] = listed_details(h)
+        return hosts, software, listed
 
     report_pool = concurrent.futures.ThreadPoolExecutor(max_workers=max(1, workers // 2))
     report_file = os.path.join(checkpoint, "reports.json") if checkpoint else None
@@ -328,29 +458,35 @@ def collect(fleet, keep=None, workers=None, per_page=20, checkpoint=None, deadli
                 next_page += 1
             if not pending_pages and not pending_details:
                 break
-            waiting = list(pending_pages.values()) + [f for fs in pending_details.values() for f in fs[2].values()]
+            waiting = list(pending_pages.values()) + [f for fs in pending_details.values() for f in fs[3].values()]
             concurrent.futures.wait(waiting, timeout=5, return_when=concurrent.futures.FIRST_COMPLETED)
             for n, f in list(pending_pages.items()):
                 if not f.done():
                     continue
                 del pending_pages[n]
-                hosts, software = f.result()
+                hosts, software, listed = f.result()
                 if len(hosts) < per_page:
                     last = n if last is None else min(last, n)
                 hosts = [h for h in hosts if not awaiting_enrollment(h)]
-                software = {k: v for k, v in software.items() if k in {str(h["id"]) for h in hosts}}
-                computers = [h for h in hosts if h["platform"] and h["platform"] not in NOT_COMPUTERS]
-                pending_details[n] = (hosts, software, {str(h["id"]): detail_pool.submit(detail, fleet, h) for h in computers})
-            for n, (hosts, software, futs) in list(pending_details.items()):
+                ids = {str(h["id"]) for h in hosts}
+                software = {k: v for k, v in software.items() if k in ids}
+                listed = {k: v for k, v in listed.items() if k in ids}
+                futs = {}
+                for h in hosts:
+                    hid = str(h["id"])
+                    if not h["platform"] or h["platform"] in NOT_COMPUTERS:
+                        continue
+                    if (refresh_all or hid not in cache or stale(cache[hid], started)) and refreshed < DETAIL_MAX:
+                        futs[hid] = detail_pool.submit(detail, fleet, h)
+                        refreshed += 1
+                pending_details[n] = (hosts, software, listed, futs)
+            for n, (hosts, software, listed, futs) in list(pending_details.items()):
                 if all(f.done() for f in futs.values()):
                     del pending_details[n]
-                    details, policy_info = {}, {}
-                    for hid, f in futs.items():
-                        d = f.result()
-                        policy_info.update(d.pop("_policy_info"))
-                        details[hid] = d
+                    stamp = started.strftime("%Y-%m-%dT%H:%M:%SZ")
+                    fresh = {hid: {"t": stamp, **f.result()} for hid, f in futs.items()}
                     page = {"page": n, "last": len(hosts) < per_page, "hosts": hosts, "software": software,
-                            "details": details, "policies": policy_info}
+                            "listed": listed, "cache": fresh}
                     done[n] = page
                     if checkpoint:
                         write_json(os.path.join(checkpoint, "pages", f"{n:06d}.json"), page)
@@ -370,12 +506,20 @@ def collect(fleet, keep=None, workers=None, per_page=20, checkpoint=None, deadli
 
     if last is None or any(n not in done for n in range(last + 1)) or reports is None:
         return None
-    hosts, software, details, policies = [], {}, {}, {}
+    hosts, software, listed, policies = [], {}, {}, {}
     for n in range(last + 1):
         hosts += done[n]["hosts"]
         software.update(done[n]["software"])
-        details.update(done[n]["details"])
-        policies.update(done[n]["policies"])
+        listed.update(done[n]["listed"])
+        cache.update(done[n]["cache"])
+    computers = {str(h["id"]) for h in hosts if h["platform"] and h["platform"] not in NOT_COMPUTERS}
+    cache = {hid: e for hid, e in cache.items() if hid in computers}
+    details = {}
+    for hid in computers:
+        d = dict(listed.get(hid) or {})
+        policies.update(d.pop("_policy_info", {}))
+        e = cache.get(hid) or {}
+        details[hid] = {**d, **{k: e[k] for k in CACHED_DETAILS if k in e}}
     return {
         "schema": 1,
         "generated_at": started.strftime("%Y-%m-%dT%H:%M:%SZ"),
@@ -385,7 +529,11 @@ def collect(fleet, keep=None, workers=None, per_page=20, checkpoint=None, deadli
         "hosts": hosts,
         "software_columns": SOFTWARE_COLUMNS,
         "software": software,
+        "software_source": {"source": "report" if use_reports else "fleet",
+                            "computers_with_rows": sum(1 for hid in computers if software.get(hid))},
         "host_details": details,
+        "detail_cache": cache,
+        "details_fetched": sum(len(done[n]["cache"]) for n in range(last + 1)),
         "policies": policies,
         **reports,
     }
@@ -400,7 +548,9 @@ def from_env():
 
 def summary(snap):
     n_sw = sum(len(v) for v in snap["software"].values())
-    return (f"hosts={len(snap['hosts'])} software_rows={n_sw} device_health={len(snap['device_health'])} "
+    src = snap.get("software_source") or {}
+    return (f"hosts={len(snap['hosts'])} software_rows={n_sw} software_from={src.get('source')} "
+            f"details_fetched={snap.get('details_fetched')} device_health={len(snap['device_health'])} "
             f"os_health={len(snap['os_health'])} ai_tools={len(snap['ai_tools']['hosts'])} "
             f"dex_reports={sum(1 for v in snap['report_info'].values() if v['found'])}")
 
@@ -408,7 +558,7 @@ def summary(snap):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", required=True)
-    ap.add_argument("--per-page", type=int, default=20)
+    ap.add_argument("--per-page", type=int)
     args = ap.parse_args()
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
     import build

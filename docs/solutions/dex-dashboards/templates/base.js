@@ -29,20 +29,28 @@ function mount(id, ...kids) {
   return el;
 }
 
-// On a big fleet the page's data is split into part files next to the page.
-// build.py wraps the page script in dexReady() only then, so it draws after they load.
+// A data file is gzip-compressed JSON, base64-encoded so the artifact serves it as text.
+async function dexFetch(path) {
+  const r = await fetch(path);
+  if (!r.ok) throw new Error(`${path} returned ${r.status}`);
+  const text = (await r.text()).trim();
+  const bytes = Uint8Array.fromBase64 ? Uint8Array.fromBase64(text) : Uint8Array.from(atob(text), (c) => c.charCodeAt(0));
+  const json = new Blob([bytes]).stream().pipeThrough(new DecompressionStream("gzip"));
+  return JSON.parse(await new Response(json).text());
+}
+
+// A dashboard's data lives in files under data/, which build.py lists in __parts__,
+// and build.py wraps the page script in dexReady() so it draws after they load.
 function dexReady(draw) {
   const parts = DATA.__parts__ || [];
   const wrap = document.querySelector(".wrap");
-  const note = h("p", { class: "hint", role: "status" }, `Loading ${parts.length} data files…`);
+  const note = h("p", { class: "hint", role: "status" }, "Loading data…");
   wrap.prepend(note);
-  Promise.all(parts.map((p) => fetch(p).then((r) => {
-    if (!r.ok) throw new Error(`${p} returned ${r.status}`);
-    return r.json();
-  }))).then((loaded) => {
+  Promise.all(parts.map(dexFetch)).then((loaded) => {
     for (const part of loaded) {
       const { key, merge, value } = part;
-      if (merge === "list") DATA[key] = (DATA[key] || []).concat(value);
+      if (merge === "head") Object.assign(DATA, value);
+      else if (merge === "list") DATA[key] = (DATA[key] || []).concat(value);
       else if (merge === "dict") DATA[key] = Object.assign(DATA[key] || {}, value);
       else DATA[key] = value;
     }
@@ -103,8 +111,8 @@ function hostLink(id, name) {
   return h("a", { href: hostUrl(id), target: "_blank", rel: "noopener", class: "cell-main", onclick: (e) => e.stopPropagation() }, name);
 }
 
-// Artifact links are full claude.ai URLs. Each artifact runs in its own frame, so _top
-// replaces the whole tab instead of loading claude.ai inside the frame, which it refuses.
+// Links between dashboards are relative. A full claude.ai URL opens with _top, because
+// claude.ai refuses to load inside an artifact's frame.
 function pageLink(href, attrs, ...kids) {
   return h("a", { href, ...(/^https?:/i.test(href || "") ? { target: "_top" } : {}), ...attrs }, ...kids);
 }
@@ -258,6 +266,17 @@ function renderTop(fleets, onChange, counts = {}, unsupported = {}) {
       h("span", {}, `Updated ${fmt.date(DATA.generated_at)}, ${DATA.generated_at.slice(11, 16)} UTC · `, h("a", { href: DATA.fleet_url, target: "_blank", rel: "noopener" }, host))));
 }
 const inPlatform = (p) => !PLATFORM || p === PLATFORM;
+
+// Every page shares one artifact database, which holds at most 25,000 documents. A change
+// log adds one per saved change, so keep only its newest entries.
+const LOG_KEEP = 500;
+async function addLogEntry(db, name, entry) {
+  await db.collection(name).add(entry);
+  try {
+    const snap = await db.collection(name).orderBy("at", "desc").limit(LOG_KEEP + 50).get();
+    for (const d of snap.docs.slice(LOG_KEEP)) await db.doc(`${name}/${d.id}`).delete();
+  } catch { /* trimming is best effort; the next save tries again */ }
+}
 
 // Light, dark, or the viewer's system setting. "System" leaves the theme to
 // the viewer's own setting and prefers-color-scheme. The viewer owns

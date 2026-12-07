@@ -2,20 +2,24 @@
 """Build a DEX dashboard page from a collect.py snapshot.
 
   build.py --page lifecycle|software|patch|... --snapshot snap.json \
-           --templates DIR --history in/history.json --out DIR
+           --templates DIR --history in/history.gz.txt --out DIR
   build.py --page overview --snapshot snap.json --templates DIR --out DIR \
-           --page-history lifecycle=DIR/data/history.json ...
+           --page-history lifecycle=DIR/data/history.gz.txt ...
 
 run.py builds every page in one process; this command line builds one, for
 debugging. The history carries state between runs (strain days, version
-first-seen dates); leave --history out on the first run. A page's data, or a
-history, too big for one file is split into parts under data/, which the page
-fetches and history.json lists. The overview keeps no history: it reads the
-histories the other pages just wrote.
+first-seen dates); leave --history out on the first run. A dashboard's data and
+history are compressed files under data/ (see encode()), split into parts when
+big: the page fetches its data files, and the history lists its parts. A history
+from before compression (history.json) still loads. The overview keeps no history:
+it reads the histories the other pages just wrote.
 """
 import argparse
+import base64
 import copy
 import datetime as dt
+import gzip
+import hashlib
 import html
 import json
 import os
@@ -26,6 +30,11 @@ STALE_DAYS = 30
 WARRANTY_VITAL = os.environ.get("DEX_WARRANTY_VITAL", "AppleCare warranty expiration")
 PATCH_SLA_DAYS = 14
 PATCH_TIMED_DAYS = 90
+# Fewer days of timed updates on a fleet so large that 90 would pass PATCH_HOST_DAYS
+# computer-days (about 44,000 computers; 40 days at 100,000), so the patch history
+# still fits in one publish.
+PATCH_HOST_DAYS = int(os.environ.get("DEX_PATCH_HOST_DAYS") or 4_000_000)
+PATCH_MIN_DAYS = 30
 # A queued macOS update still waiting after this many days is likely stuck.
 QUEUED_STUCK_DAYS = 7
 IDLE_DAYS = 90
@@ -269,24 +278,48 @@ def load_json(path, default):
         return json.load(f)
 
 
-# Claude artifacts take at most 16 MB per page or file. A page's data, or a
-# history, that's bigger than this moves into part files of about this size.
-PART_BYTES = int(os.environ.get("DEX_PART_BYTES") or 8_000_000)
+# Claude artifacts take at most 16 MB per file. Data files are JSON compressed with
+# gzip, then base64-encoded so the artifact serves them as text (it refuses gzip
+# files): about a fifth the size of the JSON. Data bigger than PART_BYTES of JSON is
+# split into parts; any part that still encodes to more than ENCODED_LIMIT is split
+# smaller.
+PART_BYTES = int(os.environ.get("DEX_PART_BYTES") or 40_000_000)
 FILE_LIMIT = 16_000_000
+ENCODED_LIMIT = 15_000_000
+GZ = ".gz.txt"
+# Histories kept in Git (the GitHub Actions setup) stay plain JSON: Git stores each
+# run's change to a JSON file as a small delta, but a compressed file as a new file.
+HISTORY_JSON = (os.environ.get("DEX_HISTORY_FORMAT") or "").lower() == "json"
+HISTORY_SUFFIX = ".json" if HISTORY_JSON else GZ
 
 
 def dumps(obj):
     return json.dumps(obj, separators=(",", ":"))
 
 
-def split_parts(obj, prefix, limit=None):
+def encode(obj):
+    # mtime=0 so the same data always encodes to the same file.
+    return base64.b64encode(gzip.compress(dumps(obj).encode(), 9, mtime=0)).decode("ascii")
+
+
+def decode(text):
+    return json.loads(gzip.decompress(base64.b64decode(text)))
+
+
+def read_data(path):
+    """A data file in either format: compressed (.gz.txt) or, from before, plain JSON."""
+    if not os.path.exists(path) or os.path.getsize(path) == 0:
+        return None
+    with open(path) as f:
+        return decode(f.read()) if path.endswith(GZ) else json.load(f)
+
+
+def split_parts(obj, limit):
     """Keep obj whole when its JSON fits in limit bytes. Otherwise move its biggest
-    top-level values into parts named "<prefix>-1.json", "<prefix>-2.json", and so on,
-    splitting long lists and dicts across parts. Returns (head, {name: part}); head
-    lists the part names under "__parts__" in the order merge_part() applies them."""
-    limit = limit or PART_BYTES
+    top-level values into parts, splitting long lists and dicts across parts.
+    Returns (head, [part, ...]) in the order merge_part() applies them."""
     if len(dumps(obj)) <= limit:
-        return obj, {}
+        return obj, []
     head = dict(obj)
     sizes = sorted(((len(dumps(v)), k) for k, v in obj.items()), reverse=True)
     parts, chunk, chunk_size = [], [], 0
@@ -316,9 +349,20 @@ def split_parts(obj, prefix, limit=None):
             if size > limit:
                 raise ValueError(f"{key} is {size} bytes and can't be split")
             parts.append({"key": key, "merge": "value", "value": value})
-    names = [f"{prefix}-{i}.json" for i in range(1, len(parts) + 1)]
-    head["__parts__"] = names
-    return head, dict(zip(names, parts))
+    return head, parts
+
+
+def encode_files(obj, layout, enc=encode):
+    """{published name: encoded text} for obj, each file under ENCODED_LIMIT.
+    layout(head, parts) names the files and returns {name: object}."""
+    limit = PART_BYTES
+    while True:
+        files = {name: enc(o) for name, o in layout(*split_parts(obj, limit)).items()}
+        if all(len(t) <= ENCODED_LIMIT for t in files.values()):
+            return files
+        if limit < 1_000_000:
+            raise ValueError("data won't split into files under the artifact's file size limit")
+        limit //= 2
 
 
 def merge_part(target, part):
@@ -331,33 +375,47 @@ def merge_part(target, part):
         target[key] = value
 
 
+def find_history(folder):
+    """A page's history file in folder, compressed or from before: None when there's none."""
+    for name in ("history" + GZ, "history.json"):
+        path = os.path.join(folder, name)
+        if os.path.exists(path) and os.path.getsize(path) > 0:
+            return path
+    return None
+
+
 def load_history(path):
-    """A page's history and the part names its last run wrote. Parts sit next to
-    history.json, under the names it lists."""
-    head = load_json(path, {})
+    """(history, files it was read from, page files the last run wrote), with files as
+    published paths ("data/history.gz.txt"). Parts sit next to the history file, under
+    the names it lists."""
+    head = read_data(path) or {}
     names = head.pop("__parts__", [])
     page_parts = head.pop("__page_parts__", [])
     for name in names:
-        part = load_json(os.path.join(os.path.dirname(path), os.path.basename(name)), None)
+        part = read_data(os.path.join(os.path.dirname(path), os.path.basename(name)))
         if part is None:
             sys.exit(f"FATAL: {path} lists {name}, which is missing. Read it from the artifact too.")
         merge_part(head, part)
-    return head, names, page_parts
+    return head, ["data/" + os.path.basename(path), *names], page_parts
 
 
 def save_history(hist, data_dir, page_parts):
-    """Write history.json, and parts when it's big, into data_dir. Returns the published
-    paths written, "data/history.json" first."""
-    head, parts = split_parts(hist, "data/history")
-    if page_parts:
-        head = {**head, "__page_parts__": page_parts}
+    """Write the history, in parts when it's big, into data_dir. Returns the published
+    paths written, "data/history.gz.txt" (or .json) first."""
+    def layout(head, parts):
+        names = [f"data/history-{i}{HISTORY_SUFFIX}" for i in range(1, len(parts) + 1)]
+        head = {**head, **({"__parts__": names} if names else {}), **({"__page_parts__": page_parts} if page_parts else {})}
+        return {"data/history" + HISTORY_SUFFIX: head, **dict(zip(names, parts))}
+    files = encode_files(hist, layout, dumps if HISTORY_JSON else encode)
     os.makedirs(data_dir, exist_ok=True)
-    written = []
-    for name, obj in [("data/history.json", head), *parts.items()]:
+    for name, text in files.items():
         with open(os.path.join(data_dir, os.path.basename(name)), "w") as f:
-            json.dump(obj, f, separators=(",", ":"))
-        written.append(name)
-    return written
+            f.write(text)
+    return list(files)
+
+
+def history_digest(hist):
+    return hashlib.sha256(dumps(hist).encode()).hexdigest()
 
 
 def trim_daily(daily, keep_days, today):
@@ -967,8 +1025,9 @@ def build_patch(snap, hist):
         if hid not in current:
             del state[hid]
 
-    # The page times updates from the last 90 days. Untimed updates only feed today's count.
-    first_day = today_i - PATCH_TIMED_DAYS
+    # The page times updates from the last timed_days. Untimed updates only feed today's count.
+    timed_days = min(PATCH_TIMED_DAYS, max(PATCH_MIN_DAYS, PATCH_HOST_DAYS // max(1, len(current))))
+    first_day = today_i - timed_days
     for key in list(events):
         kept = [e for e in events[key] if e[1] == today_i or (e[2] is not None and e[1] >= first_day)]
         if kept:
@@ -1087,7 +1146,7 @@ def build_patch(snap, hist):
     return {
         "generated_at": snap["generated_at"], "fleet_url": snap["fleet_url"],
         "history_since": hist["since"], "sla_days": PATCH_SLA_DAYS, "stale_days": STALE_DAYS,
-        "min_installs": MIN_INSTALLS, "hosts": host_map(hosts, active),
+        "timed_days": timed_days, "min_installs": MIN_INSTALLS, "hosts": host_map(hosts, active),
         "titles": titles, "betas": betas,
         "lags": {fp: sorted(c.items()) for fp, c in lags.items()},
         "os_lags": {fp: sorted(c.items()) for fp, c in os_lags.items()},
@@ -2284,11 +2343,16 @@ DEFAULT_SCORING = {
             "checkin": {"weight": 0, "bands": [[1, 100], [7, 60], [None, 0]]}}},
     },
 }
-# The signal history is capped at about this many characters, so it fits in two
-# part files: a year of days on a small fleet, about 54 days at 10,000 computers.
-EXP_MAX_CHARS = int(os.environ.get("DEX_EXP_CHARS") or 12_000_000)
+# The signal history keeps a year of days when it fits, and never less than
+# EXP_MIN_DAYS. It's capped at about EXP_MAX_BYTES once compressed, and at
+# EXP_HOST_DAYS computer-days, which bounds the time spent rescoring it each run:
+# a year up to about 13,000 computers, 50 days at 100,000.
+EXP_MAX_BYTES = int(os.environ.get("DEX_EXP_BYTES") or 30_000_000)
+EXP_HOST_DAYS = int(os.environ.get("DEX_EXP_HOST_DAYS") or 5_000_000)
 EXP_MIN_DAYS, EXP_MAX_DAYS = 35, 366
 SCORING_FILE = os.environ.get("DEX_SCORING_FILE") or ""
+# The artifact's name, shown as the overview's title and in the browser tab.
+TITLE = os.environ.get("DEX_TITLE") or "DEX dashboards"
 EXP_FACT_APPS = 12
 
 
@@ -2575,7 +2639,11 @@ def build_experience(snap, hist, pages, page_hists, scoring=None, scoring_source
         s = codes.get(hid, "")[:(n_days - 1) * S]
         s += blank * (n_days - 1 - len(s) // S)
         codes[hid] = s + blocks.get(hid, blank)
-    window = min(EXP_MAX_DAYS, max(EXP_MIN_DAYS, EXP_MAX_CHARS // max(1, len(blocks) * S)))
+    per_day = max(1, len(blocks) * S)
+    chars = sum(len(c) for c in codes.values())
+    ratio = chars / max(1, len(encode(codes))) if chars else 1
+    window = min(EXP_MAX_DAYS, max(EXP_MIN_DAYS, min(int(EXP_MAX_BYTES * ratio) // per_day,
+                                                     EXP_HOST_DAYS // max(1, len(blocks)))))
     if n_days > window:
         drop = n_days - window
         codes = {hid: s[drop * S:] for hid, s in codes.items()}
@@ -2678,15 +2746,17 @@ NAV_PAGES = ("overview", "experience", "ai", "connectivity", "lifecycle", "patch
              "policies", "analytics")
 
 
-def nav_links(here, links, site=False):
-    """Each page's link from page `here`: its artifact URL, else a relative path. A --site
-    copy always links by relative path, with the overview at the root."""
-    def rel(p):
-        if not site:
-            return f"../{p}/"
-        up = "" if here == "overview" else "../"
-        return f"{up}index.html" if p == "overview" else f"{up}{p}/index.html"
-    return {p: (None if site else links.get(p)) or rel(p) for p in NAV_PAGES}
+def nav_links(here):
+    """Each page's link from page `here`. All pages live in one artifact (or one site):
+    the overview at the root, each dashboard in its own folder. Links name index.html,
+    because some web hosts don't serve a folder's index.html for "page/"."""
+    up = "" if here == "overview" else "../"
+    return {p: f"{up}index.html" if p == "overview" else f"{up}{p}/index.html" for p in NAV_PAGES}
+
+
+# A dashboard in its own folder is a second HTML page in the artifact. Claude adds the
+# document head only to the artifact's main page, so the others need their own.
+DOC_HEAD = '<!doctype html>\n<meta charset="utf-8">\n<meta name="viewport" content="width=device-width,initial-scale=1">\n'
 
 
 def build_overview(snap, page_hists):
@@ -2730,34 +2800,51 @@ def build_overview(snap, page_hists):
     return {"generated_at": snap["generated_at"], "fleet_url": snap["fleet_url"], "hosts": hosts, "pages": pages}
 
 
+# The overview's data is small and stays in its page; the dashboards fetch theirs.
+INLINE_PAGES = {"overview"}
+
+
+def page_files(data):
+    """{published name: encoded text}: a dashboard's data as files under data/. The
+    first holds what's left after the biggest values move to the others."""
+    def layout(head, parts):
+        objs = [{"key": None, "merge": "head", "value": head}, *parts]
+        return {f"data/page-{i}{GZ}": o for i, o in enumerate(objs, 1)}
+    return encode_files(data, layout)
+
+
 def render(templates, page, data):
-    """The page's HTML and {published path: part} for data that doesn't fit inline.
-    With parts, the page script waits for dexReady() to fetch them."""
+    """The page's HTML and {published path: encoded text} for its data files. A
+    dashboard's script waits for dexReady() to fetch them."""
     def read(name):
         with open(os.path.join(templates, name)) as f:
             return f.read()
     page_html = read(f"{page}.html")
-    head, parts = split_parts(data, "data/page")
-    if parts:
+    if page in INLINE_PAGES:
+        head, files = data, {}
+    else:
+        files = page_files(data)
+        head = {"__parts__": list(files)}
         start = page_html.index("<script>", page_html.index("/*__BASE_JS__*/")) + len("<script>")
         end = page_html.index("</script>", start)
         page_html = page_html[:start] + "\ndexReady(function () {" + page_html[start:end] + "});\n" + page_html[end:]
     blob = dumps(head).replace("</", "<\\/")
     return (page_html
+            .replace("{{DEX_TITLE}}", html.escape(TITLE))
             .replace("/*__BASE_CSS__*/", read("base.css"))
             .replace("/*__BASE_JS__*/", read("base.js"))
-            .replace("/*__DATA__*/null", blob)), parts
+            .replace("/*__DATA__*/null", blob)), files
 
 
-def write_page(out_dir, html_text, parts):
-    """Write index.html and its data parts into out_dir. Returns the parts' published paths."""
+def write_page(out_dir, html_text, files):
+    """Write index.html and its data files into out_dir. Returns the files' published paths."""
     os.makedirs(os.path.join(out_dir, "data"), exist_ok=True)
     with open(os.path.join(out_dir, "index.html"), "w") as f:
         f.write(html_text)
-    for name, part in parts.items():
+    for name, text in files.items():
         with open(os.path.join(out_dir, name), "w") as f:
-            json.dump(part, f, separators=(",", ":"))
-    return list(parts)
+            f.write(text)
+    return list(files)
 
 
 def main():
@@ -2765,17 +2852,15 @@ def main():
     ap.add_argument("--page", required=True, choices=sorted(BUILDERS) + ["experience", "overview"])
     ap.add_argument("--snapshot", required=True)
     ap.add_argument("--templates", required=True)
-    ap.add_argument("--history", help="the page's history.json; leave out on the first run")
-    ap.add_argument("--out", required=True, help="writes index.html, data/history.json, and any data parts here")
+    ap.add_argument("--history", help="the page's history file; leave out on the first run")
+    ap.add_argument("--out", required=True, help="writes index.html and its data files here")
     ap.add_argument("--page-history", action="append", default=[],
-                    help="overview and experience: page=path to that page's history.json")
+                    help="overview and experience: page=path to that page's history file")
     ap.add_argument("--scoring", help="experience only: a JSON file of scoring settings (default: DEX_SCORING_FILE)")
-    ap.add_argument("--link", action="append", default=[], help="page=URL of that page's artifact")
     args = ap.parse_args()
     snap = load_json(args.snapshot, None)
     if not snap or snap.get("schema") != 1:
         sys.exit("FATAL: snapshot missing or wrong schema")
-    links = dict(x.split("=", 1) for x in args.link)
     if args.page == "overview":
         data = build_overview(snap, {p: load_history(path)[0] for p, path in (x.split("=", 1) for x in args.page_history)})
     elif args.page == "experience":
@@ -2789,7 +2874,7 @@ def main():
     else:
         hist = load_history(args.history)[0] if args.history else {}
         data = BUILDERS[args.page](snap, hist)
-    data["page"], data["links"] = args.page, nav_links(args.page, links)
+    data["page"], data["links"] = args.page, nav_links(args.page)
     html_text, parts = render(args.templates, args.page, data)
     written = write_page(args.out, html_text, parts)
     if args.page != "overview":

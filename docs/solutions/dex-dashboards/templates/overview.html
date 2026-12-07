@@ -1,4 +1,4 @@
-<title>Overview</title>
+<title>{{DEX_TITLE}}</title>
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -34,7 +34,7 @@
   <header class="top" id="top"></header>
   <div class="title-row">
     <div>
-      <h1>Overview</h1>
+      <h1>{{DEX_TITLE}}</h1>
       <p class="subtitle">How your computers are doing across every dashboard: the experience score, hardware, software, patching, AI tools, connectivity, energy, and policies. Each card sums up one dashboard. Open it for the computers behind the numbers.</p>
     </div>
   </div>
@@ -56,6 +56,12 @@
 /*__BASE_JS__*/
 </script>
 <script>
+// A link to the artifact can open one dashboard: "#hardware" or "#lifecycle" (tab label or page name).
+{
+  const want = decodeURIComponent(location.hash.slice(1)).toLowerCase();
+  const hit = want && NAV.find(([p, label]) => p !== "overview" && (p === want || label.toLowerCase() === want));
+  if (hit && DATA.links[hit[0]]) location.replace(DATA.links[hit[0]]);
+}
 const splitKey = (k) => { const i = k.lastIndexOf("|"); return [k.slice(0, i), k.slice(i + 1)]; };
 const selected = (k) => { const [f, p] = splitKey(k); return inFleet(f) && inPlatform(p); };
 const fleets = [...new Set(Object.keys(DATA.hosts).map((k) => splitKey(k)[0]))].sort();

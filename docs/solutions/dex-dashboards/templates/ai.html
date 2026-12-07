@@ -673,7 +673,7 @@ function savePolicy(change) {
     render();
     try {
       await DB.doc("governance/policy").set({ ...next, updated_at: at, updated_by: by });
-      await DB.collection("governance-log").add({ at, by, ...change });
+      await addLogEntry(DB, "governance-log", { at, by, ...change });
       POLICY_ERROR = "";
     } catch (e) {
       POLICY_ERROR = e && e.code === "quota_exceeded" ? "The change log is full. Ask the dashboard's owner to clear old entries." : "That change wasn't saved. You may not have edit access to this dashboard.";
