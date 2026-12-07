@@ -1,6 +1,7 @@
 package fleet
 
 import (
+	"encoding/json"
 	"fmt"
 	"io"
 	"os"
@@ -508,4 +509,23 @@ func TestHostSoftwareInstallOptionsIsFleetInitiated(t *testing.T) {
 			require.Equal(t, c.want, c.opts.IsFleetInitiated())
 		})
 	}
+}
+
+func TestSoftwarePackageListItemMarshalJSONEmitsIDAlias(t *testing.T) {
+	t.Parallel()
+
+	pkg := SoftwarePackageListItem{
+		InstallerID: 42,
+		Name:        "example.pkg",
+	}
+
+	data, err := json.Marshal(pkg)
+	require.NoError(t, err)
+
+	var decoded map[string]any
+	require.NoError(t, json.Unmarshal(data, &decoded))
+
+	require.Equal(t, float64(42), decoded["id"], "id alias should match installer_id")
+	require.Equal(t, float64(42), decoded["installer_id"], "installer_id should still be present")
+	require.Equal(t, "example.pkg", decoded["name"])
 }

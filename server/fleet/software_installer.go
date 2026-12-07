@@ -1089,6 +1089,20 @@ type SoftwarePackageListItem struct {
 	InstallDuringSetup       *bool                    `json:"install_during_setup,omitempty"`
 }
 
+// MarshalJSON emits `id` alongside `installer_id` with the same value so callers
+// can migrate off the deprecated `installer_id` key.
+func (s SoftwarePackageListItem) MarshalJSON() ([]byte, error) {
+	// the alias type has no methods, so marshaling it avoids infinite recursion
+	type alias SoftwarePackageListItem
+	return json.Marshal(struct {
+		ID uint `json:"id"`
+		alias
+	}{
+		ID:    s.InstallerID,
+		alias: alias(s),
+	})
+}
+
 type SoftwarePackageSpec struct {
 	URL                string                `json:"url"`
 	SelfService        bool                  `json:"self_service"`
