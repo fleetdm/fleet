@@ -14975,6 +14975,8 @@ Get a list of all software.
       ],
       "packages": [
           {
+              "installer_id": 36817,
+              "hash_sha256": "7febdea95a9383a9ae2acc21740da373d47a44bd36671f16e9ffeafb55850f8f",
               "name": "Slack-4.50.128-macOS.pkg",
               "automatic_install_policies": null,
               "version": "4.50.128",
@@ -14983,6 +14985,8 @@ Get a list of all software.
               "package_url": ""
           },
           {
+              "installer_id": 36901,
+              "hash_sha256": "1c6e82dec528a714c383b46bd9ecf48d34fa9a521e7c9b76e2910427ecf484e0",
               "name": "Slack-4.51.133-macOS.pkg",
               "automatic_install_policies": null,
               "version": "4.51.133",
