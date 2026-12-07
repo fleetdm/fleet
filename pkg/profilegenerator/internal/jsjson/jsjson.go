@@ -6,13 +6,14 @@ package jsjson
 import (
 	"bytes"
 	"cmp"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"math"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
+	"unicode/utf16"
 	"unicode/utf8"
 )
 
@@ -64,79 +65,240 @@ func (v *Value) Set(key string, field Value) {
 // NewObject is an empty object.
 func NewObject() Value { return Value{Kind: Object, Fields: map[string]Value{}} }
 
-// Parse reads JSON as JSON.parse does: a repeated key keeps its first position and takes its last value, and every
-// number becomes a float64.
+// Parse reads JSON as JSON.parse does: a repeated key keeps its first position and takes its last value, every
+// number becomes a float64, and an escaped lone surrogate, such as \ud800, is kept.  Go strings can't hold a lone
+// surrogate as a character, so it is kept as its three-byte encoding, which Stringify writes back as the escape.
 func Parse(data []byte) (Value, error) {
-	dec := json.NewDecoder(bytes.NewReader(data))
-	dec.UseNumber()
-	v, err := parseValue(dec)
+	p := parser{data: data}
+	p.skipSpace()
+	v, err := p.value(0)
 	if err != nil {
 		return Value{}, err
 	}
-	if len(bytes.TrimLeft(data[dec.InputOffset():], " \t\r\n")) > 0 {
-		return Value{}, errors.New("unexpected data after the JSON value")
+	p.skipSpace()
+	if p.pos < len(p.data) {
+		return Value{}, p.errorf("unexpected data after the JSON value")
 	}
 	return v, nil
 }
 
-func parseValue(dec *json.Decoder) (Value, error) {
-	tok, err := dec.Token()
-	if err != nil {
-		return Value{}, err
+// maxDepth bounds nesting, where JSON.parse would run out of stack.
+const maxDepth = 10000
+
+type parser struct {
+	data []byte
+	pos  int
+}
+
+func (p *parser) errorf(format string, args ...any) error {
+	return fmt.Errorf("invalid JSON at offset %d: %s", p.pos, fmt.Sprintf(format, args...))
+}
+
+func (p *parser) skipSpace() {
+	for p.pos < len(p.data) && strings.IndexByte(" \t\n\r", p.data[p.pos]) >= 0 {
+		p.pos++
 	}
-	switch t := tok.(type) {
-	case nil:
+}
+
+func (p *parser) consume(literal string) bool {
+	if bytes.HasPrefix(p.data[p.pos:], []byte(literal)) {
+		p.pos += len(literal)
+		return true
+	}
+	return false
+}
+
+func (p *parser) value(depth int) (Value, error) {
+	if depth > maxDepth {
+		return Value{}, p.errorf("nested too deeply")
+	}
+	if p.pos >= len(p.data) {
+		return Value{}, p.errorf("unexpected end of input")
+	}
+	switch c := p.data[p.pos]; {
+	case c == '{':
+		return p.object(depth)
+	case c == '[':
+		return p.array(depth)
+	case c == '"':
+		s, err := p.string()
+		return Value{Kind: String, String: s}, err
+	case p.consume("true"):
+		return Value{Kind: Bool, Bool: true}, nil
+	case p.consume("false"):
+		return Value{Kind: Bool}, nil
+	case p.consume("null"):
 		return Value{Kind: Null}, nil
-	case bool:
-		return Value{Kind: Bool, Bool: t}, nil
-	case string:
-		return Value{Kind: String, String: t}, nil
-	case json.Number:
-		f, err := strconv.ParseFloat(string(t), 64)
-		// JavaScript rounds an out-of-range number to Infinity, which JSON.stringify then writes as null.
-		if err != nil && !errors.Is(err, strconv.ErrRange) {
+	case c == '-' || c >= '0' && c <= '9':
+		return p.number()
+	}
+	return Value{}, p.errorf("unexpected character %q", p.data[p.pos])
+}
+
+func (p *parser) object(depth int) (Value, error) {
+	p.pos++
+	obj := NewObject()
+	p.skipSpace()
+	if p.consume("}") {
+		return obj, nil
+	}
+	for {
+		p.skipSpace()
+		if p.pos >= len(p.data) || p.data[p.pos] != '"' {
+			return Value{}, p.errorf("expected a string key")
+		}
+		key, err := p.string()
+		if err != nil {
 			return Value{}, err
 		}
-		return Value{Kind: Number, Number: f}, nil
-	case json.Delim:
-		switch t {
-		case '[':
-			arr := Value{Kind: Array}
-			for dec.More() {
-				item, err := parseValue(dec)
-				if err != nil {
-					return Value{}, err
-				}
-				arr.Items = append(arr.Items, item)
-			}
-			if _, err := dec.Token(); err != nil {
-				return Value{}, err
-			}
-			return arr, nil
-		case '{':
-			obj := NewObject()
-			for dec.More() {
-				keyTok, err := dec.Token()
-				if err != nil {
-					return Value{}, err
-				}
-				key, ok := keyTok.(string)
-				if !ok {
-					return Value{}, fmt.Errorf("object key %v is not a string", keyTok)
-				}
-				field, err := parseValue(dec)
-				if err != nil {
-					return Value{}, err
-				}
-				obj.Set(key, field)
-			}
-			if _, err := dec.Token(); err != nil {
-				return Value{}, err
-			}
+		p.skipSpace()
+		if !p.consume(":") {
+			return Value{}, p.errorf("expected ':'")
+		}
+		p.skipSpace()
+		field, err := p.value(depth + 1)
+		if err != nil {
+			return Value{}, err
+		}
+		obj.Set(key, field)
+		p.skipSpace()
+		if p.consume("}") {
 			return obj, nil
 		}
+		if !p.consume(",") {
+			return Value{}, p.errorf("expected ',' or '}'")
+		}
 	}
-	return Value{}, fmt.Errorf("unexpected JSON token %v", tok)
+}
+
+func (p *parser) array(depth int) (Value, error) {
+	p.pos++
+	arr := Value{Kind: Array}
+	p.skipSpace()
+	if p.consume("]") {
+		return arr, nil
+	}
+	for {
+		p.skipSpace()
+		item, err := p.value(depth + 1)
+		if err != nil {
+			return Value{}, err
+		}
+		arr.Items = append(arr.Items, item)
+		p.skipSpace()
+		if p.consume("]") {
+			return arr, nil
+		}
+		if !p.consume(",") {
+			return Value{}, p.errorf("expected ',' or ']'")
+		}
+	}
+}
+
+var jsonNumber = regexp.MustCompile(`^-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?`)
+
+func (p *parser) number() (Value, error) {
+	literal := jsonNumber.Find(p.data[p.pos:])
+	if literal == nil {
+		return Value{}, p.errorf("invalid number")
+	}
+	f, err := strconv.ParseFloat(string(literal), 64)
+	// JavaScript rounds an out-of-range number to Infinity, which JSON.stringify then writes as null.
+	if err != nil && !errors.Is(err, strconv.ErrRange) {
+		return Value{}, p.errorf("invalid number")
+	}
+	p.pos += len(literal)
+	return Value{Kind: Number, Number: f}, nil
+}
+
+func (p *parser) string() (string, error) {
+	p.pos++
+	var b strings.Builder
+	for {
+		if p.pos >= len(p.data) {
+			return "", p.errorf("unterminated string")
+		}
+		c := p.data[p.pos]
+		switch {
+		case c == '"':
+			p.pos++
+			return b.String(), nil
+		case c < 0x20:
+			return "", p.errorf("control character in string")
+		case c == '\\':
+			if err := p.escape(&b); err != nil {
+				return "", err
+			}
+		default:
+			// Invalid UTF-8 becomes U+FFFD, as it does when JavaScript decodes the bytes.
+			r, size := utf8.DecodeRune(p.data[p.pos:])
+			b.WriteRune(r)
+			p.pos += size
+		}
+	}
+}
+
+func (p *parser) escape(b *strings.Builder) error {
+	p.pos++
+	if p.pos >= len(p.data) {
+		return p.errorf("unterminated escape")
+	}
+	c := p.data[p.pos]
+	p.pos++
+	if simple := strings.IndexByte(`"\/bfnrt`, c); simple >= 0 {
+		b.WriteByte("\"\\/\b\f\n\r\t"[simple])
+		return nil
+	}
+	if c != 'u' {
+		return p.errorf("invalid escape")
+	}
+	unit, err := p.hex4()
+	if err != nil {
+		return err
+	}
+	if utf16.IsSurrogate(rune(unit)) && unit < 0xdc00 && bytes.HasPrefix(p.data[p.pos:], []byte(`\u`)) {
+		save := p.pos
+		p.pos += 2
+		low, err := p.hex4()
+		if err == nil && low >= 0xdc00 && low <= 0xdfff {
+			b.WriteRune(utf16.DecodeRune(rune(unit), rune(low)))
+			return nil
+		}
+		p.pos = save
+	}
+	if utf16.IsSurrogate(rune(unit)) {
+		writeLoneSurrogate(b, unit)
+		return nil
+	}
+	b.WriteRune(rune(unit))
+	return nil
+}
+
+func (p *parser) hex4() (uint16, error) {
+	if p.pos+4 > len(p.data) {
+		return 0, p.errorf("invalid \\u escape")
+	}
+	n, err := strconv.ParseUint(string(p.data[p.pos:p.pos+4]), 16, 16)
+	if err != nil || bytes.ContainsAny(p.data[p.pos:p.pos+4], "+-_") {
+		return 0, p.errorf("invalid \\u escape")
+	}
+	p.pos += 4
+	return uint16(n), nil
+}
+
+// writeLoneSurrogate writes a surrogate's three-byte encoding, which isn't valid UTF-8, so nothing else produces it.
+func writeLoneSurrogate(b *strings.Builder, unit uint16) {
+	b.WriteByte(0xe0 | byte(unit>>12))
+	b.WriteByte(0x80 | byte((unit>>6)&0x3f))
+	b.WriteByte(0x80 | byte(unit&0x3f))
+}
+
+// loneSurrogateAt is the lone surrogate s starts with, if it starts with one's three-byte encoding.
+func loneSurrogateAt(s string) (uint16, bool) {
+	if len(s) < 3 || s[0] != 0xed || s[1] < 0xa0 || s[1] > 0xbf || s[2]&0xc0 != 0x80 {
+		return 0, false
+	}
+	return uint16(s[0]&0x0f)<<12 | uint16(s[1]&0x3f)<<6 | uint16(s[2]&0x3f), true
 }
 
 // Stringify writes a value as JSON.stringify(value, null, indent) does.  An empty indent writes it on one line.
@@ -237,6 +399,12 @@ func isArrayIndex(key string) bool {
 func writeString(b *strings.Builder, s string) {
 	b.WriteByte('"')
 	for len(s) > 0 {
+		// JSON.stringify escapes a lone surrogate, and Parse keeps one as its three-byte encoding.
+		if unit, ok := loneSurrogateAt(s); ok {
+			fmt.Fprintf(b, `\u%04x`, unit)
+			s = s[3:]
+			continue
+		}
 		r, size := utf8.DecodeRuneInString(s)
 		switch {
 		case r == '"':

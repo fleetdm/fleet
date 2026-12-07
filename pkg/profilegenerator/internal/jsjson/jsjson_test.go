@@ -2,6 +2,7 @@ package jsjson
 
 import (
 	"math"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -86,6 +87,21 @@ func TestParseRejectsWhatJSONParseRejects(t *testing.T) {
 		`{'a':1}`,
 		`NaN`,
 		`01`,
+		`"\u12"`,
+		`"\u12G4"`,
+		`"\x"`,
+		`"\u+123"`,
+		"\"a\x01\"",
+		`{"a" 1}`,
+		`-`,
+		`1.`,
+		`.5`,
+		`1e`,
+		`tru`,
+		`nul`,
+		`-01`,
+		`"abc`,
+		strings.Repeat("[", maxDepth+2),
 	} {
 		_, err := Parse([]byte(in))
 		assert.Error(t, err, in)
@@ -130,4 +146,22 @@ func TestSetAddsNewKeysLast(t *testing.T) {
 	assert.Equal(t, "2", Stringify(got, ""))
 	_, ok = Value{Kind: Array}.Get("a")
 	assert.False(t, ok)
+}
+
+// JSON.parse keeps an escaped lone surrogate, and JSON.stringify writes it back as the escape.  The expected values are
+// what Node returns.
+func TestLoneSurrogatesAreKept(t *testing.T) {
+	for _, in := range []string{
+		`{"\ud800":1,"\ud801":2}`,
+		`{"\ud83d":{"\udc00":"\ud800A"}}`,
+	} {
+		v, err := Parse([]byte(in))
+		require.NoError(t, err, in)
+		assert.Equal(t, in, Stringify(v, ""), in)
+	}
+
+	v, err := Parse([]byte(`["a\udc00b","😀","\ud83d","\ud83dx","\ude00\ud83d","\ud83d😀","𐀀","Aé"]`))
+	require.NoError(t, err)
+	assert.Equal(t, `["a\udc00b","😀","\ud83d","\ud83dx","\ude00\ud83d","\ud83d😀","𐀀","Aé"]`, Stringify(v, ""))
+	assert.Len(t, v.Items[0].String, 5, "a lone surrogate is held as three bytes")
 }
