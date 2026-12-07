@@ -161,6 +161,20 @@ type SoftwareInstaller struct {
 	UninstallScriptEdited bool `json:"-" db:"uninstall_script_edited"`
 }
 
+// MarshalJSON emits `id` alongside `installer_id` with the same value so callers
+// can migrate off the deprecated `installer_id` key.
+func (s SoftwareInstaller) MarshalJSON() ([]byte, error) {
+	// the alias type has no methods, so marshaling it avoids infinite recursion
+	type alias SoftwareInstaller
+	return json.Marshal(struct {
+		ID uint `json:"id"`
+		alias
+	}{
+		ID:    s.InstallerID,
+		alias: alias(s),
+	})
+}
+
 // SoftwarePackageResponse is the response type used when applying software by batch.
 type SoftwarePackageResponse struct {
 	// TeamID is the ID of the team.
@@ -192,6 +206,20 @@ type SoftwarePackageResponse struct {
 	LocalIconHash string `json:"-" db:"-"`
 	// LocalIconPath is the path to the icon specified in YAML
 	LocalIconPath string `json:"-" db:"-"`
+}
+
+// MarshalJSON emits `package_id` alongside `installer_id` with the same value so
+// callers can migrate off the deprecated `installer_id` key.
+func (p SoftwarePackageResponse) MarshalJSON() ([]byte, error) {
+	// the alias type has no methods, so marshaling it avoids infinite recursion
+	type alias SoftwarePackageResponse
+	return json.Marshal(struct {
+		PackageID uint `json:"package_id"`
+		alias
+	}{
+		PackageID: p.InstallerID,
+		alias:     alias(p),
+	})
 }
 
 func (p SoftwarePackageResponse) GetTeamID() uint {

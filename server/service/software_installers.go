@@ -83,6 +83,9 @@ type updateSoftwareInstallerRequest struct {
 }
 
 type uploadSoftwareInstallerResponse struct {
+	// Package and SoftwarePackage carry the same installer; SoftwarePackage is the
+	// deprecated alias.
+	Package         *fleet.SoftwareInstaller `json:"package,omitempty"`
 	SoftwarePackage *fleet.SoftwareInstaller `json:"software_package,omitempty"`
 	Err             error                    `json:"error,omitempty"`
 }
@@ -376,7 +379,7 @@ func updateSoftwareInstallerEndpoint(ctx context.Context, request interface{}, s
 		return uploadSoftwareInstallerResponse{Err: err}, nil
 	}
 
-	return getSoftwareInstallerResponse{SoftwareInstaller: installer}, nil
+	return getSoftwareInstallerResponse{Package: installer, SoftwareInstaller: installer}, nil
 }
 
 func (svc *Service) UpdateSoftwareInstaller(ctx context.Context, payload *fleet.UpdateSoftwareInstallerPayload) (*fleet.SoftwareInstaller, error) {
@@ -592,7 +595,7 @@ func uploadSoftwareInstallerEndpoint(ctx context.Context, request interface{}, s
 		return uploadSoftwareInstallerResponse{Err: err}, nil
 	}
 
-	return &uploadSoftwareInstallerResponse{SoftwarePackage: installer}, nil
+	return &uploadSoftwareInstallerResponse{Package: installer, SoftwarePackage: installer}, nil
 }
 
 // decodeStagedUploadFields reads the upload_id and filename parts that stand in
@@ -772,6 +775,9 @@ func (svc *Service) GetSoftwareInstallerMetadata(ctx context.Context, _ bool, _ 
 }
 
 type getSoftwareInstallerResponse struct {
+	// Package and SoftwareInstaller carry the same installer; SoftwareInstaller is
+	// the deprecated alias.
+	Package           *fleet.SoftwareInstaller `json:"package,omitempty"`
 	SoftwareInstaller *fleet.SoftwareInstaller `json:"software_installer,omitempty"`
 	Err               error                    `json:"error,omitempty"`
 }

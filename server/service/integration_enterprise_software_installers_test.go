@@ -5118,3 +5118,86 @@ func (s *integrationEnterpriseTestSuite) TestStagedUploadUnavailable() {
 	s.uploadSoftwareInstaller(t, &fleet.UploadSoftwareInstallerPayload{StagedUploadID: uuid.NewString(), Filename: "ruby.deb"},
 		http.StatusBadRequest, "Direct upload isn't available")
 }
+
+func (s *integrationEnterpriseTestSuite) TestPackageFieldNameAliases() {
+	t := s.T()
+	ctx := context.Background()
+
+	team, err := s.ds.NewTeam(ctx, &fleet.Team{Name: t.Name() + "team"})
+	require.NoError(t, err)
+
+	content := "#!/bin/bash\necho 'alias test'\n"
+
+	rawMultipart := func(method, path string) []byte {
+		fr, err := fleet.NewTempFileReader(strings.NewReader(content), func() string { return t.TempDir() })
+		require.NoError(t, err)
+		defer fr.Close()
+		var body bytes.Buffer
+		w := multipart.NewWriter(&body)
+		fw, err := w.CreateFormFile("software", "alias.sh")
+		require.NoError(t, err)
+		_, err = io.Copy(fw, fr)
+		require.NoError(t, err)
+		require.NoError(t, w.WriteField("fleet_id", fmt.Sprintf("%d", team.ID)))
+		require.NoError(t, w.Close())
+		headers := map[string]string{
+			"Content-Type":  w.FormDataContentType(),
+			"Accept":        "application/json",
+			"Authorization": fmt.Sprintf("Bearer %s", s.token),
+		}
+		r := s.DoRawWithHeaders(method, path, body.Bytes(), http.StatusOK, headers)
+		defer r.Body.Close()
+		raw, err := io.ReadAll(r.Body)
+		require.NoError(t, err)
+		return raw
+	}
+
+	// POST returns both `package` and `software_package` wrappers with the same
+	// installer, and the installer carries `id` alongside `installer_id`.
+	postBody := rawMultipart("POST", "/api/latest/fleet/software/package")
+	var postMap map[string]any
+	require.NoError(t, json.Unmarshal(postBody, &postMap))
+	pkg, ok := postMap["package"].(map[string]any)
+	require.True(t, ok, "POST response missing `package` wrapper")
+	legacyPkg, ok := postMap["software_package"].(map[string]any)
+	require.True(t, ok, "POST response missing deprecated `software_package` wrapper")
+	require.Equal(t, pkg["id"], pkg["installer_id"], "id alias should match installer_id inside package")
+	require.NotNil(t, pkg["id"])
+	require.Equal(t, pkg["id"], legacyPkg["id"], "both wrappers carry the same installer")
+	require.Equal(t, pkg["installer_id"], legacyPkg["installer_id"])
+
+	installerID := uint(pkg["installer_id"].(float64))
+	titleID := uint(pkg["title_id"].(float64))
+
+	// GET /software/titles/:id lists packages with both `id` and `installer_id`.
+	var titleResp getSoftwareTitleResponse
+	s.DoJSON("GET", fmt.Sprintf("/api/latest/fleet/software/titles/%d", titleID), getSoftwareTitleRequest{},
+		http.StatusOK, &titleResp, "fleet_id", fmt.Sprintf("%d", team.ID))
+	require.Len(t, titleResp.SoftwareTitle.Packages, 1)
+	require.Equal(t, installerID, titleResp.SoftwareTitle.Packages[0].InstallerID)
+
+	// Round-trip the title response through JSON to confirm the wire shape.
+	rawTitle := s.Do("GET", fmt.Sprintf("/api/latest/fleet/software/titles/%d", titleID), nil,
+		http.StatusOK, "fleet_id", fmt.Sprintf("%d", team.ID))
+	defer rawTitle.Body.Close()
+	rawTitleBody, err := io.ReadAll(rawTitle.Body)
+	require.NoError(t, err)
+	var titleMap map[string]any
+	require.NoError(t, json.Unmarshal(rawTitleBody, &titleMap))
+	titleObj := titleMap["software_title"].(map[string]any)
+	packages := titleObj["packages"].([]any)
+	require.Len(t, packages, 1)
+	first := packages[0].(map[string]any)
+	require.Equal(t, first["id"], first["installer_id"], "id alias should match installer_id in packages[]")
+
+	// PATCH returns both `package` and `software_installer` wrappers.
+	patchBody := rawMultipart("PATCH", fmt.Sprintf("/api/latest/fleet/software/titles/%d/packages/%d", titleID, installerID))
+	var patchMap map[string]any
+	require.NoError(t, json.Unmarshal(patchBody, &patchMap))
+	patchPkg, ok := patchMap["package"].(map[string]any)
+	require.True(t, ok, "PATCH response missing `package` wrapper")
+	legacyInstaller, ok := patchMap["software_installer"].(map[string]any)
+	require.True(t, ok, "PATCH response missing deprecated `software_installer` wrapper")
+	require.Equal(t, patchPkg["id"], patchPkg["installer_id"], "id alias should match installer_id inside package")
+	require.Equal(t, patchPkg["id"], legacyInstaller["id"])
+}

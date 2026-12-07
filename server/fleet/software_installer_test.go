@@ -529,3 +529,40 @@ func TestSoftwarePackageListItemMarshalJSONEmitsIDAlias(t *testing.T) {
 	require.Equal(t, float64(42), decoded["installer_id"], "installer_id should still be present")
 	require.Equal(t, "example.pkg", decoded["name"])
 }
+
+func TestSoftwareInstallerMarshalJSONEmitsIDAlias(t *testing.T) {
+	t.Parallel()
+
+	installer := SoftwareInstaller{
+		InstallerID: 7,
+		Name:        "example.pkg",
+	}
+
+	data, err := json.Marshal(installer)
+	require.NoError(t, err)
+
+	var decoded map[string]any
+	require.NoError(t, json.Unmarshal(data, &decoded))
+
+	require.Equal(t, float64(7), decoded["id"], "id alias should match installer_id")
+	require.Equal(t, float64(7), decoded["installer_id"], "installer_id should still be present")
+	require.Equal(t, "example.pkg", decoded["name"])
+}
+
+func TestSoftwarePackageResponseMarshalJSONEmitsPackageIDAlias(t *testing.T) {
+	t.Parallel()
+
+	resp := SoftwarePackageResponse{
+		InstallerID: 99,
+		URL:         "https://example.com/pkg",
+	}
+
+	data, err := json.Marshal(resp)
+	require.NoError(t, err)
+
+	var decoded map[string]any
+	require.NoError(t, json.Unmarshal(data, &decoded))
+
+	require.Equal(t, float64(99), decoded["package_id"], "package_id alias should match installer_id")
+	require.Equal(t, float64(99), decoded["installer_id"], "installer_id should still be present")
+}
