@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "6.18.0.9152",
+      "version": "6.20.1.9213",
       "queries": {
         "exists": "SELECT 1 FROM programs WHERE name = 'Cato Client' AND publisher = 'Cato Networks';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'Cato Client' AND publisher = 'Cato Networks' AND version_compare(version, '6.18.0.9152') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'Cato Client' AND publisher = 'Cato Networks' AND version_compare(version, '6.20.1.9213') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'catoclient.exe');"
       },
-      "installer_url": "https://clients.catonetworks.com/windows/6.18.0.9152/setup.msi",
+      "installer_url": "https://clients.catonetworks.com/windows/6.20.1.9213/setup.msi",
       "install_script_ref": "22e48c46",
       "uninstall_script_ref": "429b15d2",
-      "sha256": "720639c6b1e686a85ddaf3b6911026f063b3cc7375d5a13fbf40400ca2b26e44",
+      "sha256": "139d04b46f8630bc7abeb453c52701ee57efb83407c5df26c9ed482c2ebdbab2",
       "default_categories": [
         "Security"
       ],

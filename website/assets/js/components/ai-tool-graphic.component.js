@@ -1,7 +1,7 @@
 /**
  * <ai-tool-graphic>
  * -----------------------------------------------------------------------------
- * Animated mockups of Slack, Microsoft Teams, Claude Code, Cursor, GitHub
+ * Animated mockups of Slack, Microsoft Teams, Claude Code, Grok Build, GitHub
  * Copilot, and Codex working with Fleet, with buttons to switch between them.
  *
  * @type {Component}
@@ -206,11 +206,11 @@ parasails.registerComponent('aiToolGraphic', {
       <button type="button" purpose="ai-tool-button" :class="{selected: selectedAiTool === 'teams'}" :aria-pressed="selectedAiTool === 'teams' ? 'true' : 'false'" @click="clickSelectAiTool('teams')" v-if="!hideTeams"><img alt="" src="/images/ai-demo/icon-microsoft-teams-logo-16x16.svg">Teams</button>
       <button type="button" purpose="ai-tool-button" :class="{selected: selectedAiTool === 'github-copilot'}" :aria-pressed="selectedAiTool === 'github-copilot' ? 'true' : 'false'" @click="clickSelectAiTool('github-copilot')"><img alt="" src="/images/ai-demo/icon-microsoft-copilot-logo-16x16@2x.png">Copilot</button>
       <button type="button" purpose="ai-tool-button" :class="{selected: selectedAiTool === 'claude'}" :aria-pressed="selectedAiTool === 'claude' ? 'true' : 'false'" @click="clickSelectAiTool('claude')"><img alt="" src="/images/ai-demo/icon-claude-logo-16x16.svg">Claude</button>
-      <button type="button" purpose="ai-tool-button" :class="{selected: selectedAiTool === 'cursor'}" :aria-pressed="selectedAiTool === 'cursor' ? 'true' : 'false'" @click="clickSelectAiTool('cursor')"><img alt="" src="/images/ai-demo/icon-cursor-logo-16x16.svg">Cursor</button>
+      <button type="button" purpose="ai-tool-button" :class="{selected: selectedAiTool === 'cursor'}" :aria-pressed="selectedAiTool === 'cursor' ? 'true' : 'false'" @click="clickSelectAiTool('cursor')"><img alt="" src="/images/ai-demo/icon-cursor-logo-16x16.svg">Grok Build</button>
       <button type="button" purpose="ai-tool-button" :class="{selected: selectedAiTool === 'codex'}" :aria-pressed="selectedAiTool === 'codex' ? 'true' : 'false'" @click="clickSelectAiTool('codex')"><img alt="" src="/images/ai-demo/icon-codex-logo-16x16.svg">Codex</button>
     </div>
     <div purpose="ai-demo-stage" ref="demoStage">
-      <div purpose="cursor-animation" role="img" aria-label="A Cursor agent connected to Fleet. An admin asks what it takes to meet CIS Level 2 on their Macs. Cursor checks with Fleet and reports that 2,184 of 2,350 Macs pass Level 1, that Level 2 adds 38 settings, and that the biggest gaps are iCloud Drive sync, telemetry limits, and unneeded services, then offers to propose changes to close those gaps. The admin says yes, and Cursor writes the changes and opens a pull request that proposes 3 new profiles and 38 policies for their review." :class="{'reduced-motion': demoReducedMotion, 'popped-out': demoEnding, 'popping-in': demoPoppingIn}" v-if="selectedAiTool === 'cursor'">
+      <div purpose="cursor-animation" role="img" aria-label="A Grok Build agent connected to Fleet. An admin asks what it takes to meet CIS Level 2 on their Macs. Grok Build checks with Fleet and reports that 2,184 of 2,350 Macs pass Level 1, that Level 2 adds 38 settings, and that the biggest gaps are iCloud Drive sync, telemetry limits, and unneeded services, then offers to propose changes to close those gaps. The admin says yes, and Grok Build writes the changes and opens a pull request that proposes 3 new profiles and 38 policies for their review." :class="{'reduced-motion': demoReducedMotion, 'popped-out': demoEnding, 'popping-in': demoPoppingIn}" v-if="selectedAiTool === 'cursor'">
         <div purpose="cursor-window" aria-hidden="true">
           <div purpose="cursor-sidebar">
             <div purpose="cursor-window-controls">
@@ -290,7 +290,7 @@ parasails.registerComponent('aiToolGraphic', {
                     <span purpose="cursor-add"><img alt="" src="/images/ai-demo/icon-cursor-plus-14x14.svg"></span>
                     <span purpose="cursor-input-text" v-if="demoComposerText">{{demoComposerText}}<span purpose="ai-demo-caret"></span></span>
                     <span purpose="cursor-placeholder" v-else>Send follow-up</span>
-                    <span purpose="cursor-model">Cursor Grok 4.6 Medium</span>
+                    <span purpose="cursor-model">Grok 4.6 Medium</span>
                     <img alt="" src="/images/ai-demo/icon-cursor-mic-15x15.svg">
                     <span purpose="cursor-send"><img alt="" src="/images/ai-demo/icon-cursor-audio-lines-14x14.svg"></span>
                   </div>
