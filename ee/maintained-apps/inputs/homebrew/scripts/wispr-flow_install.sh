@@ -14,6 +14,28 @@ app_process_running() {
   return 1
 }
 
+attach_dmg() {
+  local major minor
+  IFS=. read -r major minor _ <<< "$(sw_vers -productVersion)"
+  if [[ "$major" -gt 27 || ( "$major" -eq 27 && "$minor" -ge 2 ) ]]; then
+    { yes || true; } | diskutil image attach --plist --readOnly --mountOptions nobrowse --mountPoint "$2" "$1"
+  else
+    { yes || true; } | hdiutil attach -plist -nobrowse -readonly -mountpoint "$2" "$1"
+  fi
+}
+
+detach_dmg() {
+  local mount_point="$1" disk major minor
+  IFS=. read -r major minor _ <<< "$(sw_vers -productVersion)"
+  if [[ "$major" -gt 27 || ( "$major" -eq 27 && "$minor" -ge 2 ) ]]; then
+    disk=$(diskutil info -plist "$mount_point" 2>/dev/null | plutil -extract ParentWholeDisk raw -o - - 2>/dev/null) || disk=""
+    diskutil eject "$mount_point" || { sleep 2; diskutil eject "$mount_point"; } ||
+      { [[ "$disk" =~ ^disk[0-9]+$ ]] && diskutil unmount force "$mount_point" && diskutil eject "$disk"; } || true
+  else
+    hdiutil detach "$mount_point" || { sleep 2; hdiutil detach "$mount_point"; } || hdiutil detach -force "$mount_point" || true
+  fi
+}
+
 app_pids() {
   local bundle_id="$1" uid out pid puid exe
   uid=$(id -u "$2") || return 1
@@ -186,20 +208,20 @@ relaunch_application() {
 
 
 MOUNT_POINT=$(mktemp -d /tmp/dmg_mount_XXXXXX)
-yes | hdiutil attach -plist -nobrowse -readonly -mountpoint "$MOUNT_POINT" "$INSTALLER_PATH" || exit 1
-if ! sudo cp -R "$MOUNT_POINT"/* "$TMPDIR"; then
-	hdiutil detach "$MOUNT_POINT" || { sleep 2; hdiutil detach "$MOUNT_POINT"; } || hdiutil detach -force "$MOUNT_POINT" || true
+attach_dmg "$INSTALLER_PATH" "$MOUNT_POINT" || exit 1
+if ! cp -R "$MOUNT_POINT"/* "$TMPDIR"; then
+	detach_dmg "$MOUNT_POINT"
 	exit 1
 fi
-hdiutil detach "$MOUNT_POINT" || { sleep 2; hdiutil detach "$MOUNT_POINT"; } || hdiutil detach -force "$MOUNT_POINT" || true
+detach_dmg "$MOUNT_POINT"
 quit_and_track_application 'com.electron.wispr-flow' || exit 1
 if [ -d "$APPDIR/Wispr Flow.app" ]; then
-	sudo mv "$APPDIR/Wispr Flow.app" "$TMPDIR/Wispr Flow.app.bkp" || exit $?
+	mv "$APPDIR/Wispr Flow.app" "$TMPDIR/Wispr Flow.app.bkp" || exit $?
 fi
-if ! sudo cp -R "$TMPDIR/Wispr Flow.app" "$APPDIR"; then
-	sudo rm -rf "$APPDIR/Wispr Flow.app"
+if ! cp -R "$TMPDIR/Wispr Flow.app" "$APPDIR"; then
+	rm -rf "$APPDIR/Wispr Flow.app"
 	if [ -d "$TMPDIR/Wispr Flow.app.bkp" ]; then
-		sudo mv "$TMPDIR/Wispr Flow.app.bkp" "$APPDIR/Wispr Flow.app"
+		mv "$TMPDIR/Wispr Flow.app.bkp" "$APPDIR/Wispr Flow.app"
 	fi
 	exit 1
 fi
@@ -209,7 +231,7 @@ if [[ -z "$target_user" || "$target_user" == "root" || "$target_user" == "loginw
   target_user=$(defaults read /Library/Preferences/com.apple.loginwindow lastUserName 2>/dev/null)
 fi
 if [[ -n "$target_user" && "$target_user" != "root" && "$target_user" != "_mbsetupuser" ]] && id -u "$target_user" >/dev/null 2>&1; then
-  if sudo chown -R "$target_user":staff "$APPDIR/Wispr Flow.app" && sudo chmod -R u+w "$APPDIR/Wispr Flow.app"; then
+  if chown -R "$target_user":staff "$APPDIR/Wispr Flow.app" && chmod -R u+w "$APPDIR/Wispr Flow.app"; then
     echo "Assigned ownership of Wispr Flow.app to '$target_user' so Wispr Flow can auto-update."
   else
     echo "Failed to assign ownership of Wispr Flow.app to '$target_user'; Wispr Flow will prompt the user to fix ownership before it can auto-update."

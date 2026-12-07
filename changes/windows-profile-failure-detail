@@ -1,0 +1,2 @@
+- Fixed an issue where a Windows host's MDM response was not recorded when a custom variable used by one of its commands had since been deleted.
+- Fixed Windows configuration profile failure details to show each setting's LocURI as written in the profile.

@@ -75,7 +75,7 @@ const ConfirmInviteForm = ({
         label="Password"
         type="password"
         placeholder="Password"
-        helpText="Must include 12 characters, at least 1 number (e.g. 0 - 9), and at least 1 symbol (e.g. &*#)"
+        helpText="Must include 12 characters, at least 1 number (e.g. 0 - 9), and at least 1 symbol (e.g. &*#)."
         {...getTextFieldProps("password")}
         ignore1password={false}
         disabled={isSubmitting}

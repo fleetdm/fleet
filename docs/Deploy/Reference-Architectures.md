@@ -423,7 +423,7 @@ Some AWS services used in the provider reference architecture are billed as pay-
 
 ###### S3 configuration for AWS deployments
 
-When using IAM Roles for Service Accounts (IRSA) with Amazon Elastic Kubernetes Service (EKS) or Elastic Container Service (ECS) task roles, do not set any `endpoint_url` S3 configuration. It overrides all AWS API calls (not just S3) and breaks token-based authentication. Use `region` instead. Also set `region` explicitly; if omitted, Fleet defaults to `us-east-1` for region discovery. See the [S3 configuration reference](https://fleetdm.com/docs/configuration/fleet-server-configuration#s3_software_installers_endpoint_url) for details.
+When using IAM Roles for Service Accounts (IRSA) with Amazon Elastic Kubernetes Service (EKS) or Elastic Container Service (ECS) task roles, do not set any `endpoint_url` S3 configuration. It overrides all AWS API calls (not just S3) and breaks token-based authentication. Use `region` instead. Also set `region` explicitly; if omitted, Fleet defaults to `us-east-1` for region discovery. See the [S3 configuration reference](https://fleetdm.com/docs/configuration/fleet-server-configuration#s-3-software-installers-endpoint-url) for details.
 
 ###### AWS Terraform CI/CD IAM permissions
 The following permissions are the minimum required to apply AWS terraform resources:
@@ -476,6 +476,8 @@ GCP reference architecture can be found in [the Fleet repository](https://github
 - Cloud Run (Fleet backend)
 - Cloud SQL MySQL 8.0 (Fleet database)
 - Memorystore Redis (Fleet cache & live report orchestrator)
+
+As a best practice, store temporary files on disk. See [Deploy Fleet on GCP](https://fleetdm.com/guides/deploy-fleet-on-gcp#store-temporary-files-on-disk).
 
 GCP support for add/install software and file carve features is coming soon. Get [community support](https://chat.osquery.io/c/fleet).
 

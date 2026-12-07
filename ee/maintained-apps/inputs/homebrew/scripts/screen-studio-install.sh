@@ -189,16 +189,16 @@ unzip "$INSTALLER_PATH" -d "$TMPDIR" || exit 1
 # copy to the applications folder
 quit_and_track_application 'com.timpler.screenstudio' || exit 1
 if [ -d "$APPDIR/Screen Studio.app" ]; then
-	sudo mv "$APPDIR/Screen Studio.app" "$TMPDIR/Screen Studio.app.bkp" || exit $?
+	mv "$APPDIR/Screen Studio.app" "$TMPDIR/Screen Studio.app.bkp" || exit $?
 fi
 # The vendor zip stores one of the app's model files with owner-only
 # permissions, so make the app readable by non-root users after copying it.
-if ! sudo cp -R "$TMPDIR/Screen Studio.app" "$APPDIR" || ! sudo chmod -R go+rX "$APPDIR/Screen Studio.app"; then
+if ! cp -R "$TMPDIR/Screen Studio.app" "$APPDIR" || ! chmod -R go+rX "$APPDIR/Screen Studio.app"; then
 	# remove the partial copy so a failed install isn't inventoried as the new
 	# version, then restore the previous version if there was one
-	sudo rm -rf "$APPDIR/Screen Studio.app"
+	rm -rf "$APPDIR/Screen Studio.app"
 	if [ -d "$TMPDIR/Screen Studio.app.bkp" ]; then
-		sudo mv "$TMPDIR/Screen Studio.app.bkp" "$APPDIR/Screen Studio.app"
+		mv "$TMPDIR/Screen Studio.app.bkp" "$APPDIR/Screen Studio.app"
 	fi
 	exit 1
 fi

@@ -220,6 +220,8 @@ type DatastoreEnrollOrbitConfig struct {
 
 	// Created, when non-nil, is set to true if enrollment inserted a new hosts row.
 	Created *bool
+	// AgentEnrolledBefore, when non-nil, is set to true if the matched hosts row already had an orbit or osquery node key.
+	AgentEnrolledBefore *bool
 }
 
 // DatastoreEnrollOrbitOption is a functional option for configuring datastore Orbit enrollment
@@ -230,6 +232,14 @@ type DatastoreEnrollOrbitOption func(*DatastoreEnrollOrbitConfig)
 func WithEnrollOrbitCreated(created *bool) DatastoreEnrollOrbitOption {
 	return func(c *DatastoreEnrollOrbitConfig) {
 		c.Created = created
+	}
+}
+
+// WithEnrollOrbitAgentEnrolledBefore sets *enrolled to true when enrollment matched a hosts row that orbit or osquery had
+// already enrolled as.
+func WithEnrollOrbitAgentEnrolledBefore(enrolled *bool) DatastoreEnrollOrbitOption {
+	return func(c *DatastoreEnrollOrbitConfig) {
+		c.AgentEnrolledBefore = enrolled
 	}
 }
 

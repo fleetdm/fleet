@@ -1,6 +1,6 @@
 name: Check for new Go patch release
 
-# Checks daily whether a new Go patch release is available for the Go version
+# Checks every weekday whether a new Go patch release is available for the Go version
 # used in the main go.mod. If so, it runs `make update-go version=<NEW_VERSION>`,
 # opens an automated PR with the changes, and creates two tracking issues on the
 # #g-orchestration board: one for updating Go in the Fleet server and one for
@@ -9,7 +9,7 @@ name: Check for new Go patch release
 on:
   workflow_dispatch:
   schedule:
-    - cron: '0 7 * * *' # Nightly 7AM UTC
+    - cron: '0 7 * * 1-5' # Weekdays 7AM UTC
 
 # This workflow only runs on schedule and workflow_dispatch, so use a stable
 # group to serialize runs (a newly queued run cancels an in-progress one).
