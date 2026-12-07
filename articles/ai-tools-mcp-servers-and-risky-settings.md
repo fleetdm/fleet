@@ -87,11 +87,11 @@ You can't write a sensible AI policy for tools you can't see. This dashboard is 
 - **Get a demo:** [Talk to us](/contact) about governing AI tools across macOS, Windows, and Linux.
 
 ---
-*This is day 5 of [12 days of DEX](/articles/dex-overview-one-page-for-every-computer). Next: which coding agents your teams use, which models they run, and what's allowed.*
+*This is day 5 of [12 days of DEXmas](/articles/dex-overview-one-page-for-every-computer). Next: which coding agents your teams use, which models they run, and what's allowed.*
 
 <meta name="articleTitle" value="Every AI tool, MCP server, and risky setting on your computers">
 <meta name="authorFullName" value="Allen Houchins">
 <meta name="authorGitHubUsername" value="allenhouchins">
 <meta name="publishedOn" value="2026-12-11">
 <meta name="category" value="articles">
-<meta name="description" value="Day 5 of 12 days of DEX: inventory AI apps, agents, plugins, extensions, and MCP servers on every computer, and flag settings that put data at risk.">
+<meta name="description" value="Day 5 of 12 days of DEXmas: inventory AI apps, agents, plugins, extensions, and MCP servers on each computer, and flag settings that put data at risk.">
