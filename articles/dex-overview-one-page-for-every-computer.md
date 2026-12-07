@@ -64,6 +64,15 @@ A few design choices keep it trustworthy:
 
 These dashboards aren't part of Fleet. You set them up from the [guide](/guides/build-dex-dashboards-with-fleet-and-claude) and maintain them yourself, on Fleet Premium 4.85.0 or later.
 
+## Dashboards for leadership, live answers for admins
+
+A dashboard is a good fit for a regular look: a page leadership can open, or one the help desk keeps up while they work. It's a snapshot from this morning's run.
+
+When you're working a problem, you want the answer now, in the place you're already working:
+
+- **Ask in Slack or Teams.** Fleet's MCP server lets an AI tool query Fleet directly. Ask "Which Macs haven't checked in for a week?" in a channel and get an answer from Fleet's live data. Start with [Set up Claude in Slack and Microsoft Teams](/guides/claude-in-slack-and-teams), or [connect your own AI tool](/guides/connect-your-ai-tool-to-fleet).
+- **Look in Fleet.** Host details, software inventory, policies, and reports all show current results in Fleet itself.
+
 ## We ran it on our own computers first
 
 Every screenshot in this series comes from Fleet's own work computers, the same Macs, Windows PCs, and Linux laptops our team uses every day. Some of what we found was reassuring. Some of it gave us a to-do list.
