@@ -7945,9 +7945,9 @@ func TestHostDetailResponseGeolocation(t *testing.T) {
 		wantDeviceRead bool
 		deviceStatus   string
 	}{
-		{name: "ADE iPhone with a device location uses it", platform: "ios", depAssignment: adeAssignment, deviceLocation: true, want: deviceGeo, wantDeviceRead: true},
-		{name: "ADE iPhone with a device location but wiped uses public ip", platform: "ios", depAssignment: adeAssignment, deviceLocation: true, want: publicIPGeo, wantDeviceRead: false, deviceStatus: string(fleet.DeviceStatusWiped)},
-		{name: "ADE iPad without a device location keeps the public IP", platform: "ipados", depAssignment: adeAssignment, want: publicIPGeo, wantDeviceRead: true},
+		{name: "locked ADE iPhone with a device location uses it", platform: "ios", depAssignment: adeAssignment, deviceLocation: true, want: deviceGeo, wantDeviceRead: true, deviceStatus: string(fleet.DeviceStatusLocked)},
+		{name: "ADE iPhone with a device location but not locked uses public ip", platform: "ios", depAssignment: adeAssignment, deviceLocation: true, want: publicIPGeo, wantDeviceRead: false, deviceStatus: string(fleet.DeviceStatusWiped)},
+		{name: "ADE iPad without a device location keeps the public IP", platform: "ipados", depAssignment: adeAssignment, want: publicIPGeo, wantDeviceRead: true, deviceStatus: string(fleet.DeviceStatusLocked)},
 		{name: "non-ADE iPhone ignores a device location", platform: "ios", deviceLocation: true, want: publicIPGeo},
 		{name: "macOS uses the public IP", platform: "darwin", depAssignment: adeAssignment, deviceLocation: true, want: publicIPGeo},
 	} {
