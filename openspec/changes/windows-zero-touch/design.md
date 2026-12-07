@@ -20,7 +20,7 @@ The branch conflicts with `main`. Two of the conflicts need rework, not just a m
 | IT's way past the screen | Ctrl+Shift+X only brings back the Windows sign-in screen, for the managed local admin if there is one | Decided |
 | Managed local admin | Optional | Decided |
 | A required install fails | Block the device | Decided |
-| Device profiles | Setup waits for them; a failed one doesn't block | Decided; a profile still pending after 3 hours fails setup, as Autopilot's ESP does |
+| Device profiles | Setup waits for them; a failed one doesn't block | Decided; after 3 hours setup fails if the fleet requires all software, and continues otherwise |
 | BitLocker | Not before the IdP sign-in | Decided |
 | Setting | None; the files on the device turn it on | Decided |
 | No IdP connected | The sign-in page says that IT needs to connect one, and setup continues once they do | Decided; the wording is proposed |
@@ -86,16 +86,20 @@ without a restart. Removing the IdP isn't blocked: waiting devices show the mess
 
 ### D3. Hold on the server, not on the device
 
-`windows_zero_touch_hosts` has one row per host with the status `awaiting_sign_in`, `released`, `completed` or `canceled`. The row is
+`windows_zero_touch_hosts` has one row per host with the status `awaiting_sign_in`, `setting_up`, `completed`, `failed` or `canceled`. The row is
 written in the enrollment transaction. While the host is held, the profile reconciler leaves it out, its upcoming activities aren't
-activated except a lock or unlock, and its setup experience doesn't start. The release and the start of the queue happen in one transaction.
+activated except a lock or unlock, and its setup experience doesn't start. The sign-in ends the hold and starts the queue in one transaction.
+
+The word "release" isn't used: on macOS it means the end of setup experience (`apple_enable_release_device_manually`, `force_release`),
+while the zero-touch hold ends at the start of setup. After the sign-in the status is `setting_up`, and `hold_ended_at` records when the
+hold ended, by the sign-in or because Fleet canceled it.
 **Alternative rejected:** an empty fleet that hosts are moved out of, which the proof of concept used. It needs a move for each host and
 shows the wrong fleet meanwhile.
 
 ### D4. A single-use sign-in token
 
 The sign-in URL that fleetd gets carries a random token for that hold. It's checked when the sign-in starts and again in the SAML callback,
-and cleared on any status change. The host UUID alone can't release a host.
+and cleared on any status change. The host UUID alone can't end a host's hold.
 
 ### D5. Ctrl+Shift+X only brings back the Windows sign-in screen
 
@@ -167,7 +171,7 @@ the others.
 |---|---|---|---|
 | 2. Native sign-in components, CI, TUF release | 16 files, +2,426 | Nothing | Applies; type-checks for Windows (GNU target) |
 | 3. Contract and SYSTEM binding | about 13 files, +260 | Nothing | Binding code applies and builds; its column and endpoint weren't split out |
-| 4. Server hold, sign-in, release | about 38 files, +1,500 | Group 3 | Doesn't build yet: new migration signature and the reworked reconciler |
+| 4. Server hold and sign-in | about 38 files, +1,500 | Group 3 | Doesn't build yet: new migration signature and the reworked reconciler |
 | 5. fleetd | 15 files, +2,860 | Group 3 | With the contract: one text conflict, builds for x64 and ARM64, unit tests pass |
 | 6. Packaging and provisioning folder | 6 files, +163, plus the new folder | Group 2 in TUF to run, nothing to compile | Builds; template tests pass |
 | 7. Frontend | about 10 files, +150, without Cancel and the setting | Group 4 | Not tried |
@@ -192,11 +196,19 @@ instead.
 The draft PR waits only for software. macOS and Autopilot also wait for profiles, so zero-touch does too, with the same rule for
 failures: a failed profile counts as done and never blocks, also when the fleet requires all software.
 
-Verifying counts as done, as on macOS. Autopilot waits for verified or failed, which can take much longer for certificates. The server puts
+A profile is done once it's verified or failed, as on Autopilot's ESP. On macOS, verifying means the certificate is already on the device,
+but on Windows only a proxied SCEP profile is ever verifying, and it means the device took the profile and enrolls with the CA afterward:
+the certificate may not exist yet. The SCEP status probe usually settles it within a minute, and a certificate that never arrives fails
+after the 1-hour grace period, which doesn't block. The server puts
 the profiles in the setup status, in the field that macOS already uses, and queues missing ones the way the Autopilot release check does.
-A profile still pending 3 hours after setup started fails setup, like Autopilot's ESP timeout: the end user sees "Setup couldn't finish"
-and doesn't get in without the profile. fleetd applies the limit on its own clock. The server keeps listing the profiles for 24 hours after
-the release, well past the limit, because a profile it stopped listing would look done to fleetd.
+Setup that's still running 3 hours after it started, on a software install or a device profile, ends, like Autopilot's ESP timeout.
+fleetd applies the limit on its own clock. If the fleet requires all software, setup fails: the end user sees "Setup couldn't finish" and
+doesn't get in, and fleetd reports `failed` on the result endpoint. Otherwise the end user goes on to the password step and the steps still
+running go on in the background. ESP shows a "Continue anyway" screen in that case; zero-touch simply continues until product decides
+otherwise. When fleetd reports `failed`, Fleet cancels the setup steps still pending, records `canceled_setup_experience` as the ESP does at
+its time limit (not when a required install failed, since Fleet recorded that already), and shows the host's zero-touch status as `failed`.
+The server keeps listing the profiles for 24 hours after the sign-in, well past the limit, because a profile it stopped listing would look
+done to fleetd.
 
 ### D11. A reset device goes through zero-touch again
 
@@ -207,8 +219,10 @@ devices, removes provisioning data and isn't expected to bring zero-touch back.
 
 How isn't known yet, so group 10 starts with an investigation on a VM. What we know: a .ppkg copied into `C:\Recovery\Customizations` never
 ran, Windows documents `C:\Recovery\AutoApply\unattend.xml` for answer files after a reset, and OEM images that use extensibility points
-make Windows ignore the AutoApply folder. The hold spec already covers the server side: a host whose setup ended is held again with a new
-token, and one that was still waiting keeps its hold and token. Open for product: whether "Keep my files" starts zero-touch again (proposed:
+make Windows ignore the AutoApply folder. The hold spec covers the server side: a host whose setup ended is held again with a new token,
+one that was still waiting keeps its hold and token, and one that's setting up is held again only after it acknowledged Fleet's Reset.
+**Known limitation:** the server only knows about a reset from the acknowledgment of Fleet's Reset command. After Reset this PC on the
+device, or a Reset whose acknowledgment never reached Fleet, the host has reported osquery before, so it isn't held again. Open for product: whether "Keep my files" starts zero-touch again (proposed:
 no, because the user accounts are kept), and whether one-time enroll secrets, which refuse a reset device today, are fixed here.
 
 ## Risks / Trade-offs

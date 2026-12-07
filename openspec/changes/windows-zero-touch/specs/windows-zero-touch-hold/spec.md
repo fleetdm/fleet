@@ -39,30 +39,30 @@ unlocking the host SHALL still work. Windows MDM enrollment and the managed loca
 
 #### Scenario: Software queued
 - **WHEN** an admin installs software on a held host
-- **THEN** the install waits in upcoming activities and starts after the release
+- **THEN** the install waits in upcoming activities and starts after the IdP sign-in
 
 #### Scenario: Lost before the sign-in
 - **WHEN** an admin locks a held host
 - **THEN** the lock runs
 
-### Requirement: Only the host's own IdP sign-in releases it
-The server SHALL send each held host's fleetd a sign-in URL with a random single-use token, and SHALL release the host only after an IdP
+### Requirement: Only the host's own IdP sign-in ends its hold
+The server SHALL send each held host's fleetd a sign-in URL with a random single-use token, and SHALL end the host's hold only after an IdP
 sign-in that started with that host's current token.
 
 #### Scenario: End user signs in
 - **WHEN** the end user completes the IdP sign-in from the sign-in screen
-- **THEN** the IdP account is recorded as the host's end user, the status becomes `released`, queued work starts, and fleetd is told
+- **THEN** the IdP account is recorded as the host's end user, the status becomes `setting_up`, queued work starts, and fleetd is told
 
 #### Scenario: Only the host UUID is known
 - **WHEN** someone starts a sign-in with a held host's UUID and no token or a wrong one
-- **THEN** the host isn't released and no end user is recorded
+- **THEN** the host stays held and no end user is recorded
 
 #### Scenario: Token used before
-- **WHEN** a sign-in starts with the token of a host that was already released
+- **WHEN** a sign-in starts with the token of a host whose hold already ended
 - **THEN** it's refused
 
-### Requirement: Setup experience starts at the release
-The server SHALL allow the setup experience on a released host however long ago the host enrolled, for 24 hours after the release. Its
+### Requirement: Setup experience starts at the IdP sign-in
+The server SHALL allow the setup experience on a host that's setting up however long ago the host enrolled, for 24 hours after the IdP sign-in. Its
 status SHALL say whether all software is required.
 
 #### Scenario: Device sat in a drawer
@@ -70,12 +70,12 @@ status SHALL say whether all software is required.
 - **THEN** the setup experience runs
 
 ### Requirement: Setup waits for device profiles
-The server SHALL report a released host's device-scoped profiles in the setup status, including ones it hasn't queued yet. Verifying,
-verified and failed SHALL count as done. Profiles held because they're user-scoped SHALL NOT be waited for. The server SHALL list the
-profiles for 24 hours after the release, and SHALL NOT block a host that isn't enrolled in Windows MDM.
+The server SHALL report the device-scoped profiles of a host that's setting up in the setup status, including ones it hasn't queued yet. Verified and
+failed SHALL count as done; verifying SHALL NOT, because a Windows certificate profile is verifying before its certificate exists. Profiles held because they're user-scoped SHALL NOT be waited for. The server SHALL list the
+profiles for 24 hours after the IdP sign-in, and SHALL NOT block a host that isn't enrolled in Windows MDM.
 
 #### Scenario: Profile not queued yet
-- **WHEN** the host was just released and its fleet's profiles haven't been queued
+- **WHEN** the end user just signed in and the fleet's profiles haven't been queued
 - **THEN** they count as pending
 
 #### Scenario: User-scoped profile
@@ -83,7 +83,7 @@ profiles for 24 hours after the release, and SHALL NOT block a host that isn't e
 - **THEN** setup doesn't wait for it
 
 #### Scenario: Profile never finishes
-- **WHEN** a device profile is still pending 3 hours after the release
+- **WHEN** a device profile is still pending 3 hours after the IdP sign-in
 - **THEN** the server still lists it as pending, so fleetd fails setup instead of letting the end user in
 
 #### Scenario: Not enrolled in MDM
@@ -128,15 +128,3 @@ or API.
 #### Scenario: Moved to another fleet
 - **WHEN** an admin moves a held host to another fleet
 - **THEN** the host stays held, and after the IdP sign-in it gets what its new fleet has
-
-### Requirement: Activities are per host
-The server SHALL create a `zero_touch_host_added` activity when a host is held for the first time or again after a reset. There SHALL be
-no activity for turning zero-touch on or off.
-
-#### Scenario: New zero-touch host
-- **WHEN** a host is held at its first enrollment
-- **THEN** one `zero_touch_host_added` activity appears in the global feed and in the host's activity
-
-#### Scenario: Enrolls again during setup
-- **WHEN** the same host enrolls again while it's held
-- **THEN** no second activity is created

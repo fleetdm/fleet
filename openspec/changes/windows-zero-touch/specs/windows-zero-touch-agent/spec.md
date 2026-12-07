@@ -17,20 +17,25 @@ decide this once and save it.
 - **THEN** setup continues from that step
 
 ### Requirement: Run the setup experience at the sign-in screen
-After the release, fleetd SHALL start the setup experience, show its progress in the web view, and offer the password step only when Fleet
+After the IdP sign-in, fleetd SHALL start the setup experience, show its progress in the web view, and offer the password step only when Fleet
 says that every software install finished and that no device profile is pending.
 
 #### Scenario: Everything succeeds
-- **WHEN** all software installs finished, and every device profile is verifying or verified
+- **WHEN** all software installs finished, and every device profile is verified or failed
 - **THEN** the progress page closes and the password step appears
 
 #### Scenario: Profiles are still pending
 - **WHEN** software installs finished and a device profile is still pending
 - **THEN** the progress page stays until the profile is done
 
-#### Scenario: A profile is still pending after 3 hours
-- **WHEN** a device profile is still pending 3 hours after setup started
-- **THEN** setup fails with "Setup couldn't finish. Contact your IT team.", and the end user doesn't get to the password step
+#### Scenario: Setup is still running after 3 hours and the fleet requires all software
+- **WHEN** a software install or a device profile is still pending 3 hours after setup started, and the fleet requires all software
+- **THEN** setup fails with "Setup couldn't finish. Contact your IT team.", the end user doesn't get to the password step, and fleetd
+  reports the failure to Fleet
+
+#### Scenario: Setup is still running after 3 hours and the fleet doesn't require all software
+- **WHEN** a software install or a device profile is still pending 3 hours after setup started, and the fleet doesn't require all software
+- **THEN** the password step appears, and the steps still running go on in the background
 
 #### Scenario: A profile fails
 - **WHEN** a device profile fails
@@ -112,8 +117,8 @@ fleetd SHALL take the gate down when Fleet's config says the host's setup was ca
 when Fleet is too old for it, when its saved state can't be read,
 and when the WebView2 runtime is missing.
 
-#### Scenario: Released after the IdP sign-in
-- **WHEN** Fleet's config says the host was released
+#### Scenario: Setting up after the IdP sign-in
+- **WHEN** Fleet's config says the host is setting up
 - **THEN** the gate stays up through setup, until the end user has chosen a password and signed in
 
 #### Scenario: Fleet can't be reached

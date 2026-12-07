@@ -29,17 +29,17 @@ Each group is one pull request off `main`, unless it says otherwise. "Draft PR" 
 - [ ] 3.5 fleetd: `BindFleetMDMEnrollmentToSystem`, with no caller yet
 - [ ] 3.6 Datastore and service tests, with existing user-scope tests unchanged
 
-## 4. Server: hold, sign-in and release
+## 4. Server: hold and sign-in
 
 - [ ] 4.1 Migration: `windows_zero_touch_hosts`, with a current timestamp and the title that `AddMigration` now takes
 - [ ] 4.2 Hold at enrollment, in the enrollment transaction: fleetd asks, Windows MDM on, Premium. No setting
 - [ ] 4.3 Write the profile hold again for the reconciler's `host_mdm_uuid_owners` query, and check the query plan
-- [ ] 4.4 Hold upcoming activities except lock and unlock, and start the queue at the release
-- [ ] 4.5 Sign-in token, checked at the start of the sign-in and in the SAML callback; record the end user; release
-- [ ] 4.6 Setup experience: not while held, and allowed for 24 hours after the release
+- [ ] 4.4 Hold upcoming activities except lock and unlock, and start the queue at the IdP sign-in
+- [ ] 4.5 Sign-in token, checked at the start of the sign-in and in the SAML callback; record the end user; end the hold (`setting_up`)
+- [ ] 4.6 Setup experience: not while held, and allowed for 24 hours after the IdP sign-in
 - [ ] 4.7 End the hold when Windows MDM is turned off or Premium is gone. If the fleet requires end user authentication, take only the gate
   down and keep holding profiles, scripts and software. Keep the hold when the host moves to another fleet
-- [ ] 4.8 `zero_touch_host_added` activity, in the code and in the audit log reference
+- [x] 4.8 No `zero_touch_host_added` activity in the first release
 - [ ] 4.9 Own error when a held host starts a sign-in and no IdP is connected, so the page can tell it from other failures
 - [ ] 4.10 Leave out the setting: app config, fleets, GitOps, `generate-gitops`, its test data, the IdP checks, and the enabled and disabled
   activities
@@ -47,7 +47,7 @@ Each group is one pull request off `main`, unless it says otherwise. "Draft PR" 
   status for 4.7
 - [ ] 4.12 Datastore and integration tests for every scenario in `windows-zero-touch-hold`
 - [ ] 4.13 Changes entry for the story
-- [ ] 4.14 Device profiles in the setup status (D10): queue missing ones, leave out held user-scoped ones, list them for 24 hours after the release, and
+- [ ] 4.14 Device profiles in the setup status (D10): queue missing ones, leave out held user-scoped ones, list them for 24 hours after the IdP sign-in, and
   skip hosts that aren't enrolled in Windows MDM
 - [ ] 4.15 Accept a report of SYSTEM only from a host with a zero-touch record, so that no other host can use it to keep user-scoped
   profiles away
@@ -83,7 +83,7 @@ Each group is one pull request off `main`, unless it says otherwise. "Draft PR" 
 ## 7. Frontend
 
 - [ ] 7.1 Show the host's zero-touch state as a tag on host details
-- [ ] 7.2 Show the `zero_touch_host_added` activity in the global feed and on the host
+- [x] 7.2 No `zero_touch_host_added` activity in the first release
 - [ ] 7.3 Sign-in page: show the message about the missing IdP for 4.9's error. The Sign in button retries (1.1)
 - [ ] 7.4 Leave out the setting and the cancel action, modal and activity
 
@@ -101,7 +101,7 @@ Each group is one pull request off `main`, unless it says otherwise. "Draft PR" 
 - [ ] 8.8 Released fleetd with the new server, and new fleetd with a released server
 - [ ] 8.9 No IdP connected: the message shows on the device; after connecting one, the same screen signs in without a restart
 - [ ] 8.10 Classic enrollments aren't held: the zero-touch package on a device already set up, and a regular package during Windows setup
-- [ ] 8.11 A slow profile delays the password step, a failing one doesn't block it, and a stuck one fails setup after 3 hours
+- [ ] 8.11 A slow profile delays the password step, a failing one doesn't block it, and a stuck profile or install fails setup after 3 hours when all software is required, and lets the end user in otherwise
 
 ## 9. Docs and follow-ups
 

@@ -13,19 +13,19 @@ GitHub #57796, milestone 5.1.0. A working implementation is in draft PR #60106, 
   local password and reaches the desktop.
 - If a required software install fails, the device stays at the sign-in screen.
 - Ctrl+Shift+X brings back the normal Windows sign-in screen, so that IT can sign in with the managed local admin, if there is one. It
-  doesn't release what Fleet is holding.
+  doesn't end what Fleet is holding.
 - fleetd moves the Windows MDM enrollment to the SYSTEM account, so deleting a user can't remove the device from MDM.
 - `unattend.xml` has to create a local account. fleetd changes its password to a random one it doesn't save, then deletes the account when
   the sign-in screen appears.
 - `fleetctl` generates a folder with everything IT puts on the device: the installer, `unattend.xml`, an install script and a README.
 - There is no setting. Zero-touch applies to a device that has the provisioning files. If no IdP is connected, the sign-in page says that IT
   needs to connect one, and setup continues once they do.
-- Each zero-touch host gets a `zero_touch_host_added` activity.
 - A device set up with zero-touch goes through it again after the Reset action in Fleet or Reset this PC with "Remove everything", so it
   can go to the next person, or start over after Ctrl+Shift+X before the IdP sign-in.
 
 ### Not in the first release
 
+- A `zero_touch_host_added` activity when Fleet starts holding a host.
 - User-scoped profiles on these hosts (#56911). They stay pending with an explanation.
 - Moving a later MDM enrollment to SYSTEM. fleetd does it only until setup is finished.
 - Signing in to Windows with the IdP password after setup (#57799).
@@ -45,7 +45,7 @@ No breaking changes.
 - `windows-mdm-system-binding`: fleetd moves Fleet's Windows MDM enrollment to SYSTEM, and the server holds user-scoped profiles for such
   enrollments.
 - `windows-zero-touch-hold`: the server holds a host from its enrollment during Windows setup until the IdP sign-in, checks that sign-in,
-  releases the host, and records activities.
+  and ends the hold.
 - `windows-sign-in-screen`: the native components on the Windows sign-in screen, which are Fleet's credential provider and the locked-down
   web view, with their build, signing and release.
 - `windows-zero-touch-agent`: fleetd drives setup on the device: the gate, the setup experience, the key combination, the `unattend.xml`
