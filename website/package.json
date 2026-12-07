@@ -41,7 +41,7 @@
     "request": {
       "form-data": "2.5.6"
     },
-    "websocket-driver": "0.7.5",
+    "websocket-driver": "0.8.3",
     "body-parser": "1.20.9",
     "qs": "6.17.1",
     "postcss": "8.5.23",
