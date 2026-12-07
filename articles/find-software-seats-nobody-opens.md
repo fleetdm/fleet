@@ -5,7 +5,7 @@
 ## Key takeaways
 
 - **Walk into renewal with a list, not a hunch.** The Software usage dashboard groups every app by how many of its seats sit unopened, so each renewal starts with evidence.
-- **An install is not a user.** On Fleet's own work computers, 44% of installed app seats haven't been opened in 90 days.
+- **An install is not a user.** On Fleet's own work computers, 42% of installed app seats haven't been opened in 90 days.
 - **It reads real usage on every platform.** macOS records when each app was last opened, Windows keeps a record of recently run programs, and Linux shows when common desktop apps were last used.
 - **The list knows what isn't a seat.** Tools IT deploys everywhere, helpers, updaters, and web shortcuts are listed separately and left out of the totals.
 - **Three groups, three conversations.** Mostly idle apps are candidates to remove, half-used apps get right-sized at renewal, and the rest are healthy.
@@ -26,10 +26,10 @@ At Fleet's Virtual Summit, Dave Hannigan, formerly of Nubank, described the habi
 >
 > Dave Hannigan, board member, Zero Hash, formerly of Nubank
 
-<!-- Numbers and screenshots both come from the Nov 19, 2026 snapshot of Fleet's Workstations fleet. If you reshoot, re-pull the numbers in the same session. -->
-On Fleet's own work computers, 786 of 1,789 installed app seats hadn't been opened in 90 days. That's 44% of what we'd be paying for if every one of those apps were licensed per seat.
+<!-- Numbers and screenshots both come from the Dec 7, 2026 snapshot of Fleet's Workstations fleet. If you reshoot, re-pull the numbers in the same session. -->
+On Fleet's own work computers, 777 of 1,830 installed app seats hadn't been opened in 90 days. That's 42% of what we'd be paying for if every one of those apps were licensed per seat.
 
-![Idle seats by vendor on Fleet's work computers](../website/assets/images/articles/12-days-of-dex-software-usage-idle-seats-by-vendor-736x518@2x.png)
+![Idle seats by vendor on Fleet's work computers](../website/assets/images/articles/12-days-of-dex-software-usage-idle-seats-by-vendor-746x528@2x.png)
 
 ## How "opened" is measured
 
@@ -53,7 +53,7 @@ Below the charts, the reclaim list groups every app by how much of it sits unuse
 
 Apps are grouped by vendor, from the bundle identifier on macOS and the publisher on Windows, so you can see everything you buy from one company in one place. Click a vendor to filter the list.
 
-![How long idle seats have gone unopened](../website/assets/images/articles/12-days-of-dex-software-usage-idle-duration-736x518@2x.png)
+![How long idle seats have gone unopened](../website/assets/images/articles/12-days-of-dex-software-usage-idle-duration-746x528@2x.png)
 
 The dashboard also keeps tools IT deploys everywhere, such as Fleet Desktop, Nudge, Santa, and Okta Verify, out of the totals. Nobody "opens" a security agent, and counting it would bury the real signal.
 
