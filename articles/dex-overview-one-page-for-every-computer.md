@@ -6,7 +6,7 @@
 
 - **Answer "how are our computers doing?" at a glance.** The DEX overview sums up nine digital employee experience (DEX) dashboards on one page, each with today's number and a 30-day trend.
 - **Nothing new to install.** The dashboards use data Fleet already collects, plus 15 reports you add once.
-- **The page rebuilds itself every day.** A Claude Code routine reads the Fleet API with a read-only token and publishes the dashboards. There's no server, database, or BI tool to run.
+- **The page rebuilds itself every day.** A Claude Code routine or a GitHub Actions workflow reads the Fleet API with a read-only token and publishes the dashboards. There's no server, database, or BI tool to run.
 - **One view across every platform.** Each dashboard covers macOS, Windows, and Linux, with a toggle to show one platform at a time.
 - **We ran it on our own computers first.** Every number in this series comes from Fleet's own computers.
 - **Twelve days, one question each.** Over the next 11 weekdays, each article opens one dashboard and shows what it found.
@@ -56,7 +56,7 @@ On Fleet's own work computers, the overview showed 12 computers that need hardwa
 
 ## Built from data Fleet already has
 
-Once a day, a [Claude Code routine](https://code.claude.com/docs/en/routines) runs a set of [Python scripts from Fleet's repository](https://github.com/fleetdm/fleet/tree/main/docs/solutions/dex-dashboards). They read your computers, their software, and the 15 DEX reports through the Fleet API, then publish each dashboard as a private Claude artifact.
+Once a day, a [Claude Code routine](https://code.claude.com/docs/en/routines) runs a set of [Python scripts from Fleet's repository](https://github.com/fleetdm/fleet/tree/main/docs/solutions/dex-dashboards). They read your computers, their software, and the 15 DEX reports through the Fleet API, then publish each dashboard as a private Claude artifact. If you'd rather not use Claude, the same scripts run in a [GitHub Actions workflow](/guides/build-dex-dashboards-with-github-actions) that publishes the pages with GitHub Pages.
 
 A few design choices keep it trustworthy:
 
@@ -64,7 +64,7 @@ A few design choices keep it trustworthy:
 - **Scripts compute every number.** Claude runs the scripts and publishes the pages. It doesn't calculate, summarize, or write anything that appears on a dashboard.
 - **History builds up over time.** Fleet's API returns current state, so each dashboard keeps a small history file and adds a day on every run. Trend charts start the day you set it up.
 
-These dashboards aren't part of Fleet. You set them up from the [guide](/guides/build-dex-dashboards-with-fleet-and-claude) and maintain them yourself, on Fleet Premium 4.85.0 or later.
+These dashboards aren't part of Fleet. You set them up from the [Claude guide](/guides/build-dex-dashboards-with-fleet-and-claude) or the [GitHub Actions guide](/guides/build-dex-dashboards-with-github-actions) and maintain them yourself, on Fleet Premium 4.85.0 or later.
 
 ## Dashboards for leadership, live answers for admins
 
@@ -100,7 +100,7 @@ Each weekday, a new article opens one dashboard. We'll add links here as they go
 
 ## See it live
 
-- **Build your own:** [Build DEX dashboards with Fleet and Claude](/guides/build-dex-dashboards-with-fleet-and-claude) walks through the reports, the API-only user, and the routine.
+- **Build your own:** [Build DEX dashboards with Fleet and Claude](/guides/build-dex-dashboards-with-fleet-and-claude) walks through the reports, the API-only user, and the routine. [Build DEX dashboards with GitHub Actions](/guides/build-dex-dashboards-with-github-actions) runs the same scripts in a workflow instead.
 - **Get a demo:** [Talk to us](/contact) about what Fleet can show you about your own computers.
 
 ---
