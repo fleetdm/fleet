@@ -22,6 +22,7 @@ import (
 
 	maintained_apps "github.com/fleetdm/fleet/v4/ee/maintained-apps"
 	"github.com/fleetdm/fleet/v4/pkg/file"
+	"github.com/fleetdm/fleet/v4/pkg/patch_policy"
 	"github.com/fleetdm/fleet/v4/server/fleet"
 	mdm_maintained_apps "github.com/fleetdm/fleet/v4/server/mdm/maintainedapps"
 )
@@ -622,10 +623,19 @@ func appsExistsWhereClause(existsQuery string) string {
 
 var patchedQueryVersionRegex = regexp.MustCompile(`(?i)\bversion_compare\(\s*version\s*,\s*'([^']+)'\s*\)\s*<\s*0\s*\)\s*;?\s*$`)
 
+// The text patch_policy.ScopeToWindowsARM puts around an ARM64 FMA's patched query.
+var windowsARMScopePrefix, windowsARMScopeSuffix, _ = strings.Cut(patch_policy.ScopeToWindowsARM("\x00"), "\x00")
+
 // patchedQueryVersion returns the version a Windows patch policy compares
 // programs.version against, or "" if the query has another shape.
 func patchedQueryVersion(patchedQuery string) string {
-	m := patchedQueryVersionRegex.FindStringSubmatch(patchedQuery)
+	query := strings.TrimSpace(patchedQuery)
+	if rest, ok := strings.CutPrefix(query, windowsARMScopePrefix); ok {
+		if inner, ok := strings.CutSuffix(rest, windowsARMScopeSuffix); ok {
+			query = inner
+		}
+	}
+	m := patchedQueryVersionRegex.FindStringSubmatch(query)
 	if m == nil {
 		return ""
 	}

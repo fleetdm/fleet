@@ -1,11 +1,11 @@
-# Uninstall Windows App (MSIX, PackageFamilyName MicrosoftCorporationII.Windows365_8wekyb3d8bbwe).
+# Uninstall Windows App (MSIX).
 #
 # The removal cmdlets can report errors for removals that succeed, and Windows finishes
 # removing the package in the background after they return. So the script removes
 # best-effort, then waits for the package to be gone and exits 1603 only if it's still
 # there when the wait runs out. Already absent counts as success.
 
-$packageFamilyName = $PACKAGE_ID
+$packageFamilyName = 'MicrosoftCorporationII.Windows365_8wekyb3d8bbwe'
 # Under Fleet's 5-minute script timeout, so a failure exits 1603 instead of being killed.
 $timeoutSeconds = 240
 $start = Get-Date
@@ -74,7 +74,7 @@ try {
     if ((New-TimeSpan -Start $start).TotalSeconds -gt $timeoutSeconds) { break }
   }
 
-  do {
+  while ($true) {
     try {
       if (-not (Test-PackagePresent -pfn $packageFamilyName)) {
         Write-Host "Windows App ($packageFamilyName) is no longer present."
@@ -83,8 +83,9 @@ try {
     } catch {
       Write-Host "Checking for Windows App failed, retrying: $($_.Exception.Message)"
     }
+    if ((New-TimeSpan -Start $start).TotalSeconds -ge $timeoutSeconds) { break }
     Start-Sleep -Seconds 5
-  } while ((New-TimeSpan -Start $start).TotalSeconds -lt $timeoutSeconds)
+  }
 
   Write-Host "Windows App ($packageFamilyName) is still present after removal attempts."
   Exit 1603
