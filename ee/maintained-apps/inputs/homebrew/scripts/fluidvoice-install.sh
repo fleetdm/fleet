@@ -220,13 +220,17 @@ fi
 detach_dmg "$MOUNT_POINT"
 # copy to the applications folder
 quit_and_track_application 'com.FluidApp.app' || exit 1
-if [ -d "$APPDIR/FluidVoice.app" ]; then
-	mv "$APPDIR/FluidVoice.app" "$TMPDIR/FluidVoice.app.bkp" || exit $?
+rm -rf "$APPDIR/.FluidVoice.app.fleet-new"
+if ! cp -R "$TMPDIR/FluidVoice.app" "$APPDIR/.FluidVoice.app.fleet-new"; then
+	rm -rf "$APPDIR/.FluidVoice.app.fleet-new"
+	exit 1
 fi
-if ! cp -R "$TMPDIR/FluidVoice.app" "$APPDIR"; then
-	# remove the partial copy so a failed install isn't inventoried as the new
-	# version, then restore the previous version if there was one
-	rm -rf "$APPDIR/FluidVoice.app"
+if [ -d "$APPDIR/FluidVoice.app" ] && ! mv "$APPDIR/FluidVoice.app" "$TMPDIR/FluidVoice.app.bkp"; then
+	rm -rf "$APPDIR/.FluidVoice.app.fleet-new"
+	exit 1
+fi
+if ! mv "$APPDIR/.FluidVoice.app.fleet-new" "$APPDIR/FluidVoice.app"; then
+	rm -rf "$APPDIR/.FluidVoice.app.fleet-new"
 	if [ -d "$TMPDIR/FluidVoice.app.bkp" ]; then
 		mv "$TMPDIR/FluidVoice.app.bkp" "$APPDIR/FluidVoice.app"
 	fi

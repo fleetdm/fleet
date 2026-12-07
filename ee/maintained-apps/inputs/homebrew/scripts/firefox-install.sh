@@ -247,11 +247,17 @@ detach_dmg "$MOUNT_POINT"
 FIREFOX_PROFILES=$(firefox_profiles_in_use 'org.mozilla.firefox')
 quit_and_track_application 'org.mozilla.firefox' || exit 1
 restore_firefox_session_once 'org.mozilla.firefox' "$FIREFOX_PROFILES"
-if [ -d "$APPDIR/Firefox.app" ]; then
-	mv "$APPDIR/Firefox.app" "$TMPDIR/Firefox.app.bkp" || exit $?
+rm -rf "$APPDIR/.Firefox.app.fleet-new"
+if ! cp -R "$TMPDIR/Firefox.app" "$APPDIR/.Firefox.app.fleet-new"; then
+	rm -rf "$APPDIR/.Firefox.app.fleet-new"
+	exit 1
 fi
-if ! cp -R "$TMPDIR/Firefox.app" "$APPDIR"; then
-	rm -rf "$APPDIR/Firefox.app"
+if [ -d "$APPDIR/Firefox.app" ] && ! mv "$APPDIR/Firefox.app" "$TMPDIR/Firefox.app.bkp"; then
+	rm -rf "$APPDIR/.Firefox.app.fleet-new"
+	exit 1
+fi
+if ! mv "$APPDIR/.Firefox.app.fleet-new" "$APPDIR/Firefox.app"; then
+	rm -rf "$APPDIR/.Firefox.app.fleet-new"
 	if [ -d "$TMPDIR/Firefox.app.bkp" ]; then
 		mv "$TMPDIR/Firefox.app.bkp" "$APPDIR/Firefox.app"
 	fi
