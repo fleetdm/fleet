@@ -41,6 +41,8 @@ If certificate authority (CA) variables (ex. `$FLEET_VAR_DIGICERT_DATA_<CA_NAME>
 
 > Profiles that use IdP variables will trigger a resend when the IdP user is removed from the host, but will fail sending a new profile due to missing variables, leaving the old one on the device. Once the host has a new IdP user it will be resent again with fresh values.
 
+> Apple TVs (tvOS) enroll without end user authentication, so no IdP user is linked to them at enrollment. Profiles that use IdP variables fail on an Apple TV unless an admin links an IdP user to the host with the [Update human-device mapping](https://fleetdm.com/docs/rest-api/rest-api#update-human-device-mapping) API endpoint.
+
 
 <meta name="category" value="guides">
 <meta name="authorGitHubUsername" value="marko-lisica">

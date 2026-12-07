@@ -6,6 +6,8 @@ To use automatic enrollment (aka zero-touch) features on macOS, iOS, and iPadOS,
 
 To turn on MDM features on other platforms, head to the [Windows MDM setup](https://fleetdm.com/guides/windows-mdm-setup) or [Android MDM setup](https://fleetdm.com/guides/android-mdm-setup) guides. Migrating from another MDM solution? See the [macOS](https://fleetdm.com/guides/mdm-migration), [Windows](https://fleetdm.com/guides/windows-mdm-setup#automatic-windows-mdm-migration), and [Android BYOD](https://fleetdm.com/guides/android-byod-mdm-migration) migration guides.
 
+To manage Apple TVs after you finish setup, see [Manage Apple TVs with Fleet](https://fleetdm.com/guides/manage-apple-tvs-with-fleet).
+
 ## Turn on Apple MDM
 
 Apple uses Apple Push Notification service (APNs) APNs to authenticate and manage interactions between Fleet and hosts.
