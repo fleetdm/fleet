@@ -161,6 +161,7 @@ import Bluewallet from "./png/Bluewallet.png";
 import Blurscreen from "./png/Blurscreen.png";
 import Boltai from "./png/Boltai.png";
 import BomeNetwork from "./png/BomeNetwork.png";
+import Bonjour from "./png/Bonjour.png";
 import Boom3D from "./png/Boom3D.png";
 import Boop from "./png/Boop.png";
 import BoostNote from "./png/BoostNote.png";
@@ -229,6 +230,7 @@ import ClockifyDesktop from "./png/ClockifyDesktop.png";
 import Clop from "./png/Clop.png";
 import Cloudmounter from "./png/Cloudmounter.png";
 import CmakeApp from "./png/CmakeApp.png";
+import CmtraceOpen from "./png/CmtraceOpen.png";
 import Cmux from "./png/Cmux.png";
 import Coconutbattery from "./png/Coconutbattery.png";
 import Codeedit from "./png/Codeedit.png";
@@ -485,10 +487,12 @@ import GrammarlyDesktop from "./png/GrammarlyDesktop.png";
 import Grandperspective from "./png/Grandperspective.png";
 import Granola from "./png/Granola.png";
 import Graphviz from "./png/Graphviz.png";
+import Greenfoot from "./png/Greenfoot.png";
 import Grepwin from "./png/Grepwin.png";
 import Grids from "./png/Grids.png";
 import GrokBot from "./png/GrokBot.png";
 import GrooveOmniDialer from "./png/GrooveOmniDialer.png";
+import Gsudo from "./png/Gsudo.png";
 import Gyazo from "./png/Gyazo.png";
 import Hammerspoon from "./png/Hammerspoon.png";
 import HandbrakeApp from "./png/HandbrakeApp.png";
@@ -545,6 +549,7 @@ import Install4J from "./png/Install4J.png";
 import Intellidock from "./png/Intellidock.png";
 import IntelliJIdea from "./png/IntelliJIdea.png";
 import IntelliJIdeaCe from "./png/IntelliJIdeaCe.png";
+import IntuneDebugToolkit from "./png/IntuneDebugToolkit.png";
 import Irfanview from "./png/Irfanview.png";
 import Ironpython from "./png/Ironpython.png";
 import Isobuster from "./png/Isobuster.png";
@@ -553,6 +558,7 @@ import ITerm from "./png/ITerm.png";
 import Itsycal from "./png/Itsycal.png";
 import Itunes from "./png/Itunes.png";
 import JabraDirect from "./png/JabraDirect.png";
+import Jabref from "./png/Jabref.png";
 import Jami from "./png/Jami.png";
 import Jamovi from "./png/Jamovi.png";
 import Jasp from "./png/Jasp.png";
@@ -562,6 +568,7 @@ import Jiggler from "./png/Jiggler.png";
 import JitsiMeet from "./png/JitsiMeet.png";
 import Joplin from "./png/Joplin.png";
 import JordanbairdIce from "./png/JordanbairdIce.png";
+import Jpegview from "./png/Jpegview.png";
 import JuliaApp from "./png/JuliaApp.png";
 import JumpDesktop from "./png/JumpDesktop.png";
 import K6 from "./png/K6.png";
@@ -588,8 +595,10 @@ import Klokki from "./png/Klokki.png";
 import Knime from "./png/Knime.png";
 import Knockknock from "./png/Knockknock.png";
 import KopiaUI from "./png/KopiaUI.png";
+import Kreya from "./png/Kreya.png";
 import Krisp from "./png/Krisp.png";
 import Krita from "./png/Krita.png";
+import Ksnip from "./png/Ksnip.png";
 import Lapce from "./png/Lapce.png";
 import LassoApp from "./png/LassoApp.png";
 import LastPass from "./png/LastPass.png";
@@ -621,6 +630,7 @@ import Loop from "./png/Loop.png";
 import Loopback from "./png/Loopback.png";
 import Losslesscut from "./png/Losslesscut.png";
 import LowProfile from "./png/LowProfile.png";
+import Ltspice from "./png/Ltspice.png";
 import LuLu from "./png/LuLu.png";
 import Lunacy from "./png/Lunacy.png";
 import Lunar from "./png/Lunar.png";
@@ -724,6 +734,7 @@ import Neovim from "./png/Neovim.png";
 import NessusAgent from "./png/NessusAgent.png";
 import NetBird from "./png/NetBird.png";
 import Netiquette from "./png/Netiquette.png";
+import Netlogo from "./png/Netlogo.png";
 import Netnewswire from "./png/Netnewswire.png";
 import Netron from "./png/Netron.png";
 import Netspot from "./png/Netspot.png";
@@ -782,6 +793,7 @@ import Openinterminal from "./png/Openinterminal.png";
 import Openlens from "./png/Openlens.png";
 import Openmtp from "./png/Openmtp.png";
 import Openrefine from "./png/Openrefine.png";
+import Openvpn from "./png/Openvpn.png";
 import OpenvpnConnect from "./png/OpenvpnConnect.png";
 import Opera from "./png/Opera.png";
 import OptimusPlayer from "./png/OptimusPlayer.png";
@@ -795,6 +807,7 @@ import PaintDotNet from "./png/PaintDotNet.png";
 import PaleMoon from "./png/PaleMoon.png";
 import Paletro from "./png/Paletro.png";
 import Pandoc from "./png/Pandoc.png";
+import ParallelsClient from "./png/ParallelsClient.png";
 import ParallelsDesktop from "./png/ParallelsDesktop.png";
 import Parsec from "./png/Parsec.png";
 import PasswordSafe from "./png/PasswordSafe.png";
@@ -1370,6 +1383,7 @@ export const SOFTWARE_NAME_TO_ICON_MAP = {
   blurscreen: Blurscreen,
   "boltai 2": Boltai,
   "bome network": BomeNetwork,
+  bonjour: Bonjour,
   "boom 3d": Boom3D,
   boop: Boop,
   "boost note": BoostNote,
@@ -1443,6 +1457,7 @@ export const SOFTWARE_NAME_TO_ICON_MAP = {
   clop: Clop,
   cloudflare: Cloudflare,
   cmake: CmakeApp,
+  "cmtrace open": CmtraceOpen,
   cmux: Cmux,
   coconutbattery: Coconutbattery,
   code: VisualStudioCode,
@@ -1712,11 +1727,13 @@ export const SOFTWARE_NAME_TO_ICON_MAP = {
   granola: Granola,
   "graphpad prism": Prism,
   graphviz: Graphviz,
+  greenfoot: Greenfoot,
   grepwin: Grepwin,
   grids: Grids,
   "grok bot": GrokBot,
   "grok build": Cursor,
   "groove omnidialer": GrooveOmniDialer,
+  gsudo: Gsudo,
   hammerspoon: Hammerspoon,
   handbrake: HandbrakeApp,
   handy: Handy,
@@ -1775,6 +1792,7 @@ export const SOFTWARE_NAME_TO_ICON_MAP = {
   intellidock: Intellidock,
   "intellij idea": IntelliJIdea,
   "intellij idea ce": IntelliJIdeaCe,
+  "intune debug toolkit": IntuneDebugToolkit,
   irfanview: Irfanview,
   "ironpython 3": Ironpython,
   isobuster: Isobuster,
@@ -1783,6 +1801,7 @@ export const SOFTWARE_NAME_TO_ICON_MAP = {
   itsycal: Itsycal,
   itunes: Itunes,
   "jabra direct": JabraDirect,
+  jabref: Jabref,
   jami: Jami,
   jamovi: Jamovi,
   jasp: Jasp,
@@ -1791,6 +1810,7 @@ export const SOFTWARE_NAME_TO_ICON_MAP = {
   jiggler: Jiggler,
   "jitsi meet": JitsiMeet,
   joplin: Joplin,
+  jpegview: Jpegview,
   julia: JuliaApp,
   "jump desktop": JumpDesktop,
   k6: K6,
@@ -1817,8 +1837,10 @@ export const SOFTWARE_NAME_TO_ICON_MAP = {
   "knime analytics platform": Knime,
   knockknock: Knockknock,
   kopiaui: KopiaUI,
+  kreya: Kreya,
   krisp: Krisp,
   krita: Krita,
+  ksnip: Ksnip,
   lapce: Lapce,
   lasso: LassoApp,
   "last window quits": LastWindowQuits,
@@ -1850,6 +1872,7 @@ export const SOFTWARE_NAME_TO_ICON_MAP = {
   loopback: Loopback,
   losslesscut: Losslesscut,
   "low profile": LowProfile,
+  ltspice: Ltspice,
   lulu: LuLu,
   lunacy: Lunacy,
   lunar: Lunar,
@@ -1967,6 +1990,7 @@ export const SOFTWARE_NAME_TO_ICON_MAP = {
   "nessus agent": NessusAgent,
   netbird: NetBird,
   netiquette: Netiquette,
+  netlogo: Netlogo,
   netnewswire: Netnewswire,
   netron: Netron,
   netspot: Netspot,
@@ -2028,6 +2052,7 @@ export const SOFTWARE_NAME_TO_ICON_MAP = {
   openlens: Openlens,
   openmtp: Openmtp,
   openrefine: Openrefine,
+  openvpn: Openvpn,
   "openvpn connect": OpenvpnConnect,
   opera: Opera,
   "optimus player": OptimusPlayer,
@@ -2042,6 +2067,7 @@ export const SOFTWARE_NAME_TO_ICON_MAP = {
   "pale moon": PaleMoon,
   paletro: Paletro,
   pandoc: Pandoc,
+  "parallels client": ParallelsClient,
   "parallels desktop": ParallelsDesktop,
   parsec: Parsec,
   "password safe": PasswordSafe,

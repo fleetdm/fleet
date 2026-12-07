@@ -1,0 +1,10 @@
+{
+  "name": "Bonjour",
+  "slug": "bonjour/windows",
+  "package_identifier": "Apple.Bonjour",
+  "unique_identifier": "Bonjour",
+  "installer_arch": "x64",
+  "installer_type": "msi",
+  "installer_scope": "machine",
+  "default_categories": ["Utilities"]
+}

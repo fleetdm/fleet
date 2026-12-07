@@ -1,0 +1,10 @@
+{
+  "name": "Greenfoot",
+  "slug": "greenfoot/windows",
+  "package_identifier": "GreenfootTeam.Greenfoot",
+  "unique_identifier": "Greenfoot",
+  "installer_arch": "x64",
+  "installer_type": "msi",
+  "installer_scope": "machine",
+  "default_categories": ["Developer tools"]
+}

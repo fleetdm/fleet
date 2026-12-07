@@ -1283,6 +1283,13 @@
       "description": "Bome Network is a tool to create MIDI connections between computers."
     },
     {
+      "name": "Bonjour",
+      "slug": "bonjour/windows",
+      "platform": "windows",
+      "unique_identifier": "Bonjour",
+      "description": "Bonjour is Apple's zero-configuration networking service for discovering printers and shared services on a local network."
+    },
+    {
       "name": "Boom 3D",
       "slug": "boom-3d/darwin",
       "platform": "darwin",
@@ -1918,6 +1925,13 @@
       "platform": "windows",
       "unique_identifier": "CMake",
       "description": "CMake is a family of tools to build, test and package software."
+    },
+    {
+      "name": "CMTrace Open",
+      "slug": "cmtrace-open/windows",
+      "platform": "windows",
+      "unique_identifier": "CMTrace Open",
+      "description": "CMTrace Open is an open-source log viewer for Configuration Manager and Intune log files."
     },
     {
       "name": "cmux",
@@ -4202,6 +4216,13 @@
       "description": "Graphviz is open-source graph visualization software for representing structural information as diagrams."
     },
     {
+      "name": "Greenfoot",
+      "slug": "greenfoot/windows",
+      "platform": "windows",
+      "unique_identifier": "Greenfoot",
+      "description": "Greenfoot is an educational environment for learning Java by building games and simulations."
+    },
+    {
       "name": "grepWin",
       "slug": "grepwin/windows",
       "platform": "windows",
@@ -4244,6 +4265,13 @@
       "description": "Groove OmniDialer is an outbound sales dialer for making and managing calls."
     },
     {
+      "name": "gsudo",
+      "slug": "gsudo/windows",
+      "platform": "windows",
+      "unique_identifier": "gsudo",
+      "description": "gsudo is a sudo equivalent for Windows that runs commands with elevated permissions."
+    },
+    {
       "name": "Nota Gyazo GIF",
       "slug": "gyazo/darwin",
       "platform": "darwin",
@@ -4276,6 +4304,13 @@
       "slug": "handy/darwin",
       "platform": "darwin",
       "unique_identifier": "com.pais.handy",
+      "description": "Handy is a speech to text application."
+    },
+    {
+      "name": "Handy",
+      "slug": "handy/windows",
+      "platform": "windows",
+      "unique_identifier": "Handy",
       "description": "Handy is a speech to text application."
     },
     {
@@ -4699,6 +4734,13 @@
       "description": "Microsoft Intune Company Portal is the app for accessing company resources and managing devices in a secure environment."
     },
     {
+      "name": "Intune Debug Toolkit",
+      "slug": "intune-debug-toolkit/windows",
+      "platform": "windows",
+      "unique_identifier": "Intune Debug Toolkit",
+      "description": "Intune Debug Toolkit is a set of tools for troubleshooting Microsoft Intune policies and apps on Windows devices."
+    },
+    {
       "name": "IrfanView",
       "slug": "irfanview/windows",
       "platform": "windows",
@@ -4760,6 +4802,13 @@
       "platform": "windows",
       "unique_identifier": "Jabra Direct",
       "description": "Jabra Direct is an app to optimise and personalise your Jabra headset."
+    },
+    {
+      "name": "JabRef",
+      "slug": "jabref/windows",
+      "platform": "windows",
+      "unique_identifier": "JabRef",
+      "description": "JabRef is an open-source reference manager for BibTeX and BibLaTeX bibliographies."
     },
     {
       "name": "Jami",
@@ -4844,6 +4893,13 @@
       "platform": "darwin",
       "unique_identifier": "com.jordanbaird.Ice",
       "description": "Ice is a menu bar manager."
+    },
+    {
+      "name": "JPEGView",
+      "slug": "jpegview/windows",
+      "platform": "windows",
+      "unique_identifier": "JPEGView",
+      "description": "JPEGView is a lightweight image viewer and editor for common image formats."
     },
     {
       "name": "Julia",
@@ -5056,6 +5112,13 @@
       "description": "KopiaUI is a backup and restore tool."
     },
     {
+      "name": "Kreya",
+      "slug": "kreya/windows",
+      "platform": "windows",
+      "unique_identifier": "Kreya",
+      "description": "Kreya is a desktop client for testing gRPC, REST, and WebSocket APIs."
+    },
+    {
       "name": "Krisp",
       "slug": "krisp/darwin",
       "platform": "darwin",
@@ -5075,6 +5138,13 @@
       "platform": "windows",
       "unique_identifier": "Krita_x64",
       "description": "Krita is a free and open-source digital painting application."
+    },
+    {
+      "name": "ksnip",
+      "slug": "ksnip/windows",
+      "platform": "windows",
+      "unique_identifier": "ksnip",
+      "description": "ksnip is a screenshot tool with annotation features."
     },
     {
       "name": "Lapce",
@@ -5348,6 +5418,13 @@
       "platform": "darwin",
       "unique_identifier": "com.ninxsoft.lowprofile",
       "description": "Low Profile is a utility to help inspect Apple Configuration Profile payloads."
+    },
+    {
+      "name": "LTspice",
+      "slug": "ltspice/windows",
+      "platform": "windows",
+      "unique_identifier": "LTspice",
+      "description": "LTspice is a SPICE circuit simulator with schematic capture and waveform viewing."
     },
     {
       "name": "LuLu",
@@ -6253,6 +6330,13 @@
       "description": "Netiquette is a network monitor."
     },
     {
+      "name": "NetLogo",
+      "slug": "netlogo/windows",
+      "platform": "windows",
+      "unique_identifier": "NetLogo",
+      "description": "NetLogo is a programmable modeling environment for simulating natural and social phenomena."
+    },
+    {
       "name": "NetNewsWire",
       "slug": "netnewswire/darwin",
       "platform": "darwin",
@@ -6292,6 +6376,13 @@
       "slug": "nextcloud-talk/darwin",
       "platform": "darwin",
       "unique_identifier": "com.nextcloud.talk.mac",
+      "description": "Nextcloud Talk Desktop is an official Nextcloud Talk Desktop client."
+    },
+    {
+      "name": "Nextcloud Talk Desktop",
+      "slug": "nextcloud-talk/windows",
+      "platform": "windows",
+      "unique_identifier": "Nextcloud Talk (Machine - MSI)",
       "description": "Nextcloud Talk Desktop is an official Nextcloud Talk Desktop client."
     },
     {
@@ -6813,6 +6904,13 @@
       "description": "OpenVPN Connect is the official OpenVPN client."
     },
     {
+      "name": "OpenVPN",
+      "slug": "openvpn/windows",
+      "platform": "windows",
+      "unique_identifier": "OpenVPN",
+      "description": "OpenVPN is an open-source VPN client for connecting to OpenVPN servers."
+    },
+    {
       "name": "Opera",
       "slug": "opera/darwin",
       "platform": "darwin",
@@ -6909,6 +7007,13 @@
       "platform": "windows",
       "unique_identifier": "Pandoc",
       "description": "Pandoc is a universal document converter that translates between markup formats such as Markdown, HTML, LaTeX, and Word."
+    },
+    {
+      "name": "Parallels Client",
+      "slug": "parallels-client/windows",
+      "platform": "windows",
+      "unique_identifier": "Parallels Client 64-bit",
+      "description": "Parallels Client connects to applications and desktops published by Parallels RAS."
     },
     {
       "name": "Parallels Desktop",
