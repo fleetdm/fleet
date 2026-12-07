@@ -7141,9 +7141,17 @@ func (ds *Datastore) UpdateHost(ctx context.Context, host *fleet.Host) error {
 func (ds *Datastore) OSVersion(ctx context.Context, osVersionID uint, teamFilter *fleet.TeamFilter) (
 	*fleet.OSVersion, *time.Time, error,
 ) {
-	counts, updatedAt, err := ds.executeOSVersionQuery(ctx, teamFilter)
+	jsonValue, updatedAt, err := ds.executeOSVersionQuery(ctx, teamFilter)
 	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, nil, notFound("OSVersion")
+		}
 		return nil, nil, err
+	}
+
+	counts, err := ds.unmarshalOSVersions(jsonValue)
+	if err != nil {
+		return nil, nil, ctxerr.Wrap(ctx, err)
 	}
 
 	// filter by os version id
@@ -7188,7 +7196,7 @@ func (ds *Datastore) OSVersions(
 		return nil, errors.New("invalid usage: cannot filter by version without name")
 	}
 
-	counts, updatedAt, err := ds.executeOSVersionQuery(ctx, teamFilter)
+	jsonValue, updatedAt, err := ds.executeOSVersionQuery(ctx, teamFilter)
 	if err != nil {
 		return nil, err
 	}
@@ -7196,6 +7204,11 @@ func (ds *Datastore) OSVersions(
 	res := &fleet.OSVersions{
 		CountsUpdatedAt: updatedAt,
 		OSVersions:      []fleet.OSVersion{},
+	}
+
+	counts, err := ds.unmarshalOSVersions(jsonValue)
+	if err != nil {
+		return nil, ctxerr.Wrap(ctx, err)
 	}
 
 	// filter by platform, name, and version
@@ -7241,10 +7254,8 @@ func (ds *Datastore) OSVersions(
 	return res, nil
 }
 
-// executeOSVersionQuery returns the stored OS version counts the filter allows, along with when the
-// oldest of them was updated.
 func (ds *Datastore) executeOSVersionQuery(ctx context.Context, teamFilter *fleet.TeamFilter) (
-	[]fleet.OSVersion, time.Time, error,
+	*json.RawMessage, time.Time, error,
 ) {
 	query := `
     SELECT
@@ -7268,31 +7279,19 @@ func (ds *Datastore) executeOSVersionQuery(ctx context.Context, teamFilter *flee
 		query += " AND id = ? AND global_stats = ?"
 		args = append(args, 0, true)
 	}
-	// A user with several teams and no global role matches one row per team.
-	var rows []struct {
+	var row struct {
 		JSONValue *json.RawMessage `db:"json_value"`
 		UpdatedAt time.Time        `db:"updated_at"`
 	}
-	if err := sqlx.SelectContext(ctx, ds.reader(ctx), &rows, query, args...); err != nil {
+	err := sqlx.GetContext(ctx, ds.reader(ctx), &row, query, args...)
+	if err != nil {
+		if err == sql.ErrNoRows {
+			return nil, time.Time{}, ctxerr.Wrap(ctx, notFound("OSVersion"))
+		}
 		return nil, time.Time{}, err
 	}
-	if len(rows) == 0 {
-		return nil, time.Time{}, ctxerr.Wrap(ctx, notFound("OSVersion"))
-	}
 
-	var counts []fleet.OSVersion
-	updatedAt := rows[0].UpdatedAt
-	for _, row := range rows {
-		versions, err := ds.unmarshalOSVersions(row.JSONValue)
-		if err != nil {
-			return nil, time.Time{}, ctxerr.Wrap(ctx, err)
-		}
-		counts = append(counts, versions...)
-		if row.UpdatedAt.Before(updatedAt) {
-			updatedAt = row.UpdatedAt
-		}
-	}
-	return counts, updatedAt, nil
+	return row.JSONValue, row.UpdatedAt, nil
 }
 
 // storedOSVersion is an OS version entry as aggregated_stats stores it. Its keys are not the API's, so rows written

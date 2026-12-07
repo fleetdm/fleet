@@ -10281,24 +10281,6 @@ func testOSVersions(t *testing.T, ds *Datastore) {
 	require.NoError(t, err)
 	require.Equal(t, &expected[1], osVersion)
 
-	// A user on teams 1 and 2 with no global role gets both teams' counts combined.
-	userTeams1And2 := &fleet.User{Teams: []fleet.UserTeam{
-		{Team: *team1, Role: fleet.RoleObserver},
-		{Team: *team2, Role: fleet.RoleAdmin},
-	}}
-	osVersions, err = ds.OSVersions(ctx, &fleet.TeamFilter{User: userTeams1And2, IncludeObserver: true}, nil, nil, nil)
-	require.NoError(t, err)
-	expected = []fleet.OSVersion{
-		{HostsCount: 2, Name: "Ubuntu 20.4.0", NameOnly: "Ubuntu", Version: "20.4.0", Platform: "ubuntu", OSVersionID: 5},
-		{HostsCount: 3, Name: "macOS 12.2.1", NameOnly: "macOS", Version: "12.2.1", Platform: "darwin", OSVersionID: 2},
-		{HostsCount: 3, Name: "macOS 12.3.0", NameOnly: "macOS", Version: "12.3.0", Platform: "darwin", OSVersionID: 3},
-	}
-	require.Equal(t, expected, osVersions.OSVersions)
-
-	osVersion, _, err = ds.OSVersion(ctx, 2, &fleet.TeamFilter{User: userTeams1And2, IncludeObserver: true})
-	require.NoError(t, err)
-	require.Equal(t, &expected[1], osVersion)
-
 	// Wrong team
 	_, _, err = ds.OSVersion(ctx, 3, &fleet.TeamFilter{User: userTeam1})
 	require.True(t, fleet.IsNotFound(err))
