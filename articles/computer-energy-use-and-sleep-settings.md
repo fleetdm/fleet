@@ -20,25 +20,25 @@ Fleet's agent can read what the computers actually report. The Sustainability da
 
 Apple silicon Macs, laptops and desktops alike, keep a running total of the energy the whole system has used since boot. A DEX report reads it every hour, and each refresh turns the difference since the last reading into kWh, spread over the days it covers.
 
-<!-- Numbers and screenshots come from the Nov 19, 2026 snapshot of Fleet's Workstations fleet. If you reshoot, re-pull the numbers in the same session. -->
-![Energy used per day across Fleet's work Macs](../website/assets/images/articles/12-days-of-dex-sustainability-energy-per-day-736x494@2x.png)
+<!-- Numbers and screenshots come from the Dec 7, 2026 snapshot of Fleet's Workstations fleet. If you reshoot, re-pull the numbers in the same session. -->
+![Energy used per day across Fleet's work Macs](../website/assets/images/articles/12-days-of-dex-sustainability-energy-per-day-746x504@2x.png)
 
-On Fleet's own work Macs, that came to 40.3 kWh over the last 7 days. Windows and Linux don't keep an energy total a query can read, so the dashboard shows what they do report: Windows laptops' battery draw while unplugged, and package power on Linux computers with AMD APUs.
+On Fleet's own work Macs, that came to 45.6 kWh over the last 7 days. Windows and Linux don't keep an energy total a query can read, so the dashboard shows what they do report: Windows laptops' battery draw while unplugged, and package power on Linux computers with AMD APUs.
 
 ## A carbon number you can explain
 
-Carbon is kWh times the carbon intensity of electricity in each computer's country, from Fleet's GeoIP lookup. It uses national averages, not the time of day or the local grid, and the dashboard says so. For our work Macs, the estimate came to about 15 kg over the same week.
+Carbon is kWh times the carbon intensity of electricity in each computer's country, from Fleet's GeoIP lookup. It uses national averages, not the time of day or the local grid, and the dashboard says so. For our work Macs, the estimate came to about 18 kg over the same week.
 
 ## What keeps computers awake
 
 <!-- TODO: add a customer quote here if Customer Success finds one with sustainability or ESG reporting goals. -->
 The easiest energy savings come from computers that never sleep. On Fleet's own work computers, 18 had sleep turned off entirely. The dashboard shows the settings behind that, by platform.
 
-![Settings that keep computers awake, by platform](../website/assets/images/articles/12-days-of-dex-sustainability-sleep-settings-736x631@2x.png)
+![Settings that keep computers awake, by platform](../website/assets/images/articles/12-days-of-dex-sustainability-sleep-settings-746x642@2x.png)
 
-It also shows which apps are holding computers awake. On our Macs, the most common were Claude and Zoom, followed by caffeinate, the command-line tool people use to keep a Mac awake on purpose.
+It also shows which apps are holding computers awake. On our Macs, the most common were Claude and caffeinate, the command-line tool people use to keep a Mac awake on purpose, followed by Zoom.
 
-![Apps keeping Fleet's Macs awake](../website/assets/images/articles/12-days-of-dex-sustainability-kept-awake-736x470@2x.png)
+![Apps keeping Fleet's Macs awake](../website/assets/images/articles/12-days-of-dex-sustainability-kept-awake-746x642@2x.png)
 
 ## Fix sleep settings in a few clicks
 
@@ -50,9 +50,9 @@ John Marcante, CIO in residence at Deloitte, summed up what most IT leaders want
 
 Making a new computer is where most of its lifetime carbon comes from. That's why the dashboard tracks battery health: a laptop with a worn battery and a healthy CPU needs a repair, not a replacement.
 
-![Battery condition across Fleet's laptops](../website/assets/images/articles/12-days-of-dex-sustainability-battery-condition-736x558@2x.png)
+![Battery condition across Fleet's laptops](../website/assets/images/articles/12-days-of-dex-sustainability-battery-condition-746x568@2x.png)
 
-A battery needs service when it's under 80% of its design capacity or past 1,000 cycles, and counts as worn from 80% to 89%. Of the 75 Mac laptops in our snapshot, 57 were normal, 16 were worn, and 2 needed service.
+A battery needs service when it's under 80% of its design capacity or past 1,000 cycles, and counts as worn from 80% to 89%. Of the 77 Mac laptops in our snapshot, 59 were normal, 15 were worn, and 3 needed service.
 
 ## Small settings, real savings
 
