@@ -252,15 +252,24 @@ quit_and_track_application 'com.microsoft.edgemac' || exit 1
 # Clean up any existing backup files before creating a new one
 cleanup_backup_files
 
-# Remove existing app if present (like Homebrew does)
-if [ -d "$APPDIR/Microsoft Edge.app" ]; then
-	rm -rf "$APPDIR/Microsoft Edge.app"
+# Copy beside the installed app, then swap the two with renames, so Edge isn't
+# missing from /Applications long enough for the Dock to unpin it.
+rm -rf "$APPDIR/.Microsoft Edge.app.fleet-new"
+if ! cp -R "$TMPDIR/Microsoft Edge.app" "$APPDIR/.Microsoft Edge.app.fleet-new"; then
+	rm -rf "$APPDIR/.Microsoft Edge.app.fleet-new"
+	echo "Installation failed"
+	exit 1
 fi
-
-# Install the new app
-if ! cp -R "$TMPDIR/Microsoft Edge.app" "$APPDIR"; then
-	# remove the partial copy so a failed install isn't inventoried as the new version
-	rm -rf "$APPDIR/Microsoft Edge.app"
+if [ -d "$APPDIR/Microsoft Edge.app" ] && ! mv "$APPDIR/Microsoft Edge.app" "$TMPDIR/Microsoft Edge.app.bkp"; then
+	rm -rf "$APPDIR/.Microsoft Edge.app.fleet-new"
+	echo "Installation failed"
+	exit 1
+fi
+if ! mv "$APPDIR/.Microsoft Edge.app.fleet-new" "$APPDIR/Microsoft Edge.app"; then
+	rm -rf "$APPDIR/.Microsoft Edge.app.fleet-new"
+	if [ -d "$TMPDIR/Microsoft Edge.app.bkp" ]; then
+		mv "$TMPDIR/Microsoft Edge.app.bkp" "$APPDIR/Microsoft Edge.app"
+	fi
 	echo "Installation failed"
 	exit 1
 fi

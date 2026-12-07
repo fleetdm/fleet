@@ -126,14 +126,17 @@ fi
 
 quit_app_at_path "$APP_PATH"
 
-rm -rf "$TMPDIR/QGIS-LTR.app.bkp"
-if [[ -d "$APP_PATH" ]]; then
-  mv "$APP_PATH" "$TMPDIR/QGIS-LTR.app.bkp" || exit $?
+rm -rf "$TMPDIR/QGIS-LTR.app.bkp" "$APPDIR/.QGIS-LTR.app.fleet-new"
+if ! cp -R "$MOUNT_POINT/QGIS.app" "$APPDIR/.QGIS-LTR.app.fleet-new"; then
+  rm -rf "$APPDIR/.QGIS-LTR.app.fleet-new"
+  exit 1
 fi
-if ! cp -R "$MOUNT_POINT/QGIS.app" "$APP_PATH"; then
-  # remove the partial copy so a failed install isn't inventoried as the new
-  # version, then restore the previous version if there was one
-  rm -rf "$APP_PATH"
+if [[ -d "$APP_PATH" ]] && ! mv "$APP_PATH" "$TMPDIR/QGIS-LTR.app.bkp"; then
+  rm -rf "$APPDIR/.QGIS-LTR.app.fleet-new"
+  exit 1
+fi
+if ! mv "$APPDIR/.QGIS-LTR.app.fleet-new" "$APP_PATH"; then
+  rm -rf "$APPDIR/.QGIS-LTR.app.fleet-new"
   if [[ -d "$TMPDIR/QGIS-LTR.app.bkp" ]]; then
     mv "$TMPDIR/QGIS-LTR.app.bkp" "$APP_PATH"
   fi

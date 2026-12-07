@@ -232,13 +232,19 @@ if ! quit_and_track_application 'info.puredata.pd.pd-gui'; then
   detach_dmg "$MOUNT_POINT"
   exit 1
 fi
-if [ -d "$APPDIR/$APP_NAME" ]; then
-	mv "$APPDIR/$APP_NAME" "$TMPDIR/$APP_NAME.bkp" || exit $?
+rm -rf "$APPDIR/.$APP_NAME.fleet-new"
+if ! cp -R "$APP_BUNDLE" "$APPDIR/.$APP_NAME.fleet-new"; then
+  rm -rf "$APPDIR/.$APP_NAME.fleet-new"
+  detach_dmg "$MOUNT_POINT"
+  exit 1
 fi
-if ! cp -R "$APP_BUNDLE" "$APPDIR"; then
-  # remove the partial copy so a failed install isn't inventoried as the new
-  # version, then restore the previous version if there was one
-  rm -rf "$APPDIR/$APP_NAME"
+if [ -d "$APPDIR/$APP_NAME" ] && ! mv "$APPDIR/$APP_NAME" "$TMPDIR/$APP_NAME.bkp"; then
+  rm -rf "$APPDIR/.$APP_NAME.fleet-new"
+  detach_dmg "$MOUNT_POINT"
+  exit 1
+fi
+if ! mv "$APPDIR/.$APP_NAME.fleet-new" "$APPDIR/$APP_NAME"; then
+  rm -rf "$APPDIR/.$APP_NAME.fleet-new"
   if [ -d "$TMPDIR/$APP_NAME.bkp" ]; then
     mv "$TMPDIR/$APP_NAME.bkp" "$APPDIR/$APP_NAME"
   fi

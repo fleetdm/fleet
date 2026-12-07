@@ -253,16 +253,19 @@ reopen_quit_apps() {
 		relaunch_application "$OLD_BUNDLE_ID"
 	fi
 }
-if [ -d "$APPDIR/MindManager.app" ]; then
-	if ! mv "$APPDIR/MindManager.app" "$TMPDIR/MindManager.app.bkp"; then
-		reopen_quit_apps 1
-		exit 1
-	fi
+rm -rf "$APPDIR/.MindManager.app.fleet-new"
+if ! cp -R "$TMPDIR/MindManager.app" "$APPDIR/.MindManager.app.fleet-new"; then
+	rm -rf "$APPDIR/.MindManager.app.fleet-new"
+	reopen_quit_apps 1
+	exit 1
 fi
-if ! cp -R "$TMPDIR/MindManager.app" "$APPDIR"; then
-	# remove the partial copy so a failed install isn't inventoried as the new
-	# version, then restore the previous version if there was one
-	rm -rf "$APPDIR/MindManager.app"
+if [ -d "$APPDIR/MindManager.app" ] && ! mv "$APPDIR/MindManager.app" "$TMPDIR/MindManager.app.bkp"; then
+	rm -rf "$APPDIR/.MindManager.app.fleet-new"
+	reopen_quit_apps 1
+	exit 1
+fi
+if ! mv "$APPDIR/.MindManager.app.fleet-new" "$APPDIR/MindManager.app"; then
+	rm -rf "$APPDIR/.MindManager.app.fleet-new"
 	restored=0
 	if [ -d "$TMPDIR/MindManager.app.bkp" ] && mv "$TMPDIR/MindManager.app.bkp" "$APPDIR/MindManager.app"; then
 		restored=1
