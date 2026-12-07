@@ -101,10 +101,10 @@ func (s *integrationMDMTestSuite) TestWindowsZeroTouchHold() {
 	hostStatus := func(hostID uint) fleet.WindowsZeroTouchStatus {
 		var resp getHostResponse
 		s.DoJSON("GET", fmt.Sprintf("/api/latest/fleet/hosts/%d", hostID), nil, http.StatusOK, &resp)
-		if resp.Host.MDM.WindowsZeroTouch == nil {
+		if resp.Host.MDM.ZeroTouchStatus == nil {
 			return ""
 		}
-		return resp.Host.MDM.WindowsZeroTouch.Status
+		return *resp.Host.MDM.ZeroTouchStatus
 	}
 	initiateSignIn := func(hostUUID, token string, wantStatus int) *http.Response {
 		return s.DoRawNoAuth("POST", "/api/v1/fleet/mdm/sso", jsonMustMarshal(t, initiateMDMSSORequest{
@@ -176,8 +176,12 @@ func (s *integrationMDMTestSuite) TestWindowsZeroTouchHold() {
 		require.Equal(t, fleet.WindowsZeroTouchAwaitingSignIn, hostStatus(host.ID))
 		token := signInToken(nodeKey)
 
-		// fleetd enrolls again during setup, for example after a restart.
-		nodeKey = orbitEnroll(req, http.StatusOK)
+		// Once fleetd enrolled, the shared secret can't enroll as the host again, so nobody else gets its sign-in token.
+		for _, zeroTouch := range []bool{true, false} {
+			req.WindowsZeroTouch = zeroTouch
+			orbitEnroll(req, http.StatusUnauthorized)
+		}
+		req.WindowsZeroTouch = true
 		require.Equal(t, token, signInToken(nodeKey))
 
 		d := mdmtest.NewTestMDMClientWindowsProgramatic(s.server.URL, nodeKey)

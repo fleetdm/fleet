@@ -20,6 +20,25 @@ func windowsZeroTouchNotHeld(hostIDColumn string) string {
 
 const windowsZeroTouchHostColumns = `host_id, status, sign_in_token, hold_ended_at, created_at, updated_at`
 
+// rejectSharedSecretOverWindowsZeroTouchHoldDB refuses a shared enroll secret for a host that's waiting for its end user's IdP sign-in
+// once its fleetd has enrolled. The host's orbit config carries its sign-in token, so anyone else with the shared secret and the host's
+// UUID could otherwise enroll as the host and sign in first. A device back from an acknowledged reset lost its fleetd, so it's let in.
+func rejectSharedSecretOverWindowsZeroTouchHoldDB(ctx context.Context, tx sqlx.ExtContext, hostID uint) error {
+	var held bool
+	if err := sqlx.GetContext(ctx, tx, &held, `SELECT EXISTS (SELECT 1 FROM windows_zero_touch_hosts WHERE host_id = ? AND status = ?)`,
+		hostID, fleet.WindowsZeroTouchAwaitingSignIn); err != nil {
+		return ctxerr.Wrap(ctx, err, "check windows zero-touch hold for enrollment")
+	}
+	if !held {
+		return nil
+	}
+	if _, reset, err := windowsResetAckDB(ctx, tx, hostID); err != nil || reset {
+		return err
+	}
+	return ctxerr.Wrap(ctx, &fleet.EnrollmentRejectedError{Reason: fleet.EnrollmentRejectedWindowsZeroTouchHostEnrolled, HostID: &hostID},
+		"shared enroll secret presented for an enrolled windows zero-touch host")
+}
+
 // holdWindowsZeroTouchHostDB holds a host that asked for zero-touch at its orbit enrollment. A host that enrolls again during setup
 // keeps its hold and token, so a sign-in page that's already open keeps working. The caller asks only for a host in Windows setup (see
 // WindowsZeroTouchHoldAllowed), so a host whose last setup ended was set up again from the start, and is held again with a new token.

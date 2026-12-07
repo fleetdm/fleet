@@ -63,11 +63,6 @@ func (h *WindowsZeroTouchHost) SignInTokenMatches(token string) bool {
 	return subtle.ConstantTimeCompare([]byte(*h.SignInToken), []byte(token)) == 1
 }
 
-// HostMDMWindowsZeroTouch is a zero-touch host's setup status in the host API.
-type HostMDMWindowsZeroTouch struct {
-	Status WindowsZeroTouchStatus `json:"status"`
-}
-
 // WindowsZeroTouchSetupTimeLimit is how long zero-touch setup can run after the sign-in, as on Autopilot's ESP. fleetd then fails
 // setup if the fleet requires all software, and otherwise lets the end user in while the steps still running go on.
 const WindowsZeroTouchSetupTimeLimit = 3 * time.Hour

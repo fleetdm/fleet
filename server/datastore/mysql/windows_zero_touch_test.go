@@ -1,6 +1,7 @@
 package mysql
 
 import (
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -31,6 +32,7 @@ func TestWindowsZeroTouch(t *testing.T) {
 		{"ByHostUUIDPrefersTheHeldHost", testWindowsZeroTouchByHostUUIDPrefersTheHeldHost},
 		{"SetupStartsWhenTheHoldEnds", testWindowsZeroTouchSetupStartsWhenTheHoldEnds},
 		{"HoldAllowed", testWindowsZeroTouchHoldAllowed},
+		{"SharedSecretRefusedOnceEnrolled", testWindowsZeroTouchSharedSecretRefusedOnceEnrolled},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -90,12 +92,14 @@ func testWindowsZeroTouchHoldAtEnrollment(t *testing.T, ds *Datastore) {
 	require.Len(t, token, 44)
 
 	t.Run("enrolling again during setup keeps the hold and the token", func(t *testing.T) {
+		// fleetd lost its node key, so nothing else enrolled as the host in between.
+		ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+			_, err := q.ExecContext(ctx, `UPDATE hosts SET orbit_node_key = NULL WHERE id = ?`, host.ID)
+			return err
+		})
 		again := enroll(fleet.WindowsZeroTouchEnrollHoldNew)
 		require.Equal(t, host.ID, again.ID)
 		require.Equal(t, token, tokenOf(host.ID))
-
-		enroll(fleet.WindowsZeroTouchEnrollHoldAfterReset)
-		require.Equal(t, token, tokenOf(host.ID), "a reset during setup keeps the hold too")
 	})
 
 	acct := newZeroTouchTestIdPAccount(t, ds, "zt-enroll@example.com")
@@ -345,10 +349,22 @@ func testWindowsZeroTouchReimagedToAnotherPlatform(t *testing.T, ds *Datastore) 
 		return h
 	}
 	host := enroll("windows", true)
-	_, err := ds.GetWindowsZeroTouchHost(ctx, host.ID)
-	require.NoError(t, err)
+	token := holdTokenOf(t, ds, host.ID)
 
-	// Its work would wait for a Windows sign-in that no longer exists.
+	// Otherwise claiming another platform would end the hold of a device waiting for its sign-in.
+	_, err := ds.EnrollOrbit(ctx,
+		fleet.WithEnrollOrbitHostInfo(fleet.OrbitHostInfo{HardwareUUID: hardwareUUID, HardwareSerial: "zt-reimage", Platform: "ubuntu"}),
+		fleet.WithEnrollOrbitNodeKey(uuid.NewString()),
+	)
+	rejected, ok := errors.AsType[*fleet.EnrollmentRejectedError](err)
+	require.True(t, ok, err)
+	require.Equal(t, fleet.EnrollmentRejectedWindowsZeroTouchHostEnrolled, rejected.Reason)
+
+	acct := newZeroTouchTestIdPAccount(t, ds, "zt-reimage@example.com")
+	signedIn, _, err := ds.SignInWindowsZeroTouchHost(ctx, host.ID, token, acct.UUID)
+	require.NoError(t, err)
+	require.True(t, signedIn)
+	// Its work would wait for a Windows setup that no longer exists.
 	reimaged := enroll("ubuntu", false)
 	require.Equal(t, host.ID, reimaged.ID)
 	_, err = ds.GetWindowsZeroTouchHost(ctx, host.ID)
@@ -477,4 +493,82 @@ func testWindowsZeroTouchHoldAllowed(t *testing.T, ds *Datastore) {
 	_, err = ds.SetWindowsZeroTouchHostStatus(ctx, host.ID, fleet.WindowsZeroTouchCompleted)
 	require.NoError(t, err)
 	require.False(t, allowed(*host.OsqueryHostID), "a host whose setup finished")
+}
+
+func testWindowsZeroTouchSharedSecretRefusedOnceEnrolled(t *testing.T, ds *Datastore) {
+	ctx := t.Context()
+	hardwareUUID := uuid.NewString()
+	var lastNodeKey string
+	enroll := func(hold fleet.WindowsZeroTouchEnrollHold) (*fleet.Host, error) {
+		lastNodeKey = uuid.NewString()
+		return ds.EnrollOrbit(ctx,
+			fleet.WithEnrollOrbitHostInfo(fleet.OrbitHostInfo{HardwareUUID: hardwareUUID, HardwareSerial: "zt-shared", Platform: "windows"}),
+			fleet.WithEnrollOrbitNodeKey(lastNodeKey),
+			fleet.WithEnrollOrbitWindowsZeroTouchHold(hold),
+		)
+	}
+	requireRefused := func(t *testing.T, err error) {
+		t.Helper()
+		rejected, ok := errors.AsType[*fleet.EnrollmentRejectedError](err)
+		require.True(t, ok, err)
+		require.Equal(t, fleet.EnrollmentRejectedWindowsZeroTouchHostEnrolled, rejected.Reason)
+	}
+
+	host, err := enroll(fleet.WindowsZeroTouchEnrollHoldNew)
+	require.NoError(t, err)
+	firstNodeKey := lastNodeKey
+	token := holdTokenOf(t, ds, host.ID)
+
+	t.Run("another enrollment is refused while the host waits for its sign-in", func(t *testing.T) {
+		for _, hold := range []fleet.WindowsZeroTouchEnrollHold{fleet.WindowsZeroTouchEnrollHoldNew, fleet.WindowsZeroTouchEnrollHoldNone} {
+			_, err := enroll(hold)
+			requireRefused(t, err)
+		}
+		loaded, err := ds.LoadHostByOrbitNodeKey(ctx, firstNodeKey)
+		require.NoError(t, err, "the first enrollment keeps the host")
+		require.Equal(t, host.ID, loaded.ID)
+		require.Equal(t, token, holdTokenOf(t, ds, host.ID))
+	})
+
+	t.Run("a device back from an acknowledged reset enrolls", func(t *testing.T) {
+		enrolled, err := ds.MDMWindowsGetEnrolledDeviceWithDeviceID(ctx, windowsEnroll(t, ds, host))
+		require.NoError(t, err)
+		resetUUID := uuid.NewString()
+		require.NoError(t, ds.WipeHostViaWindowsMDM(ctx, host, &fleet.MDMWindowsCommand{
+			CommandUUID: resetUUID, RawCommand: []byte(`<Exec></Exec>`),
+			TargetLocURI: fleet.WindowsRemoteWipeLocURI(fleet.WindowsRemoteWipePersistProvisionedData),
+		}))
+		_, err = enroll(fleet.WindowsZeroTouchEnrollHoldAfterReset)
+		requireRefused(t, err)
+
+		_, err = ds.MDMWindowsSaveResponse(ctx, enrolled, buildWipeResponse(t, enrolled, resetUUID, "200"), []string{})
+		require.NoError(t, err)
+		again, err := enroll(fleet.WindowsZeroTouchEnrollHoldAfterReset)
+		require.NoError(t, err)
+		require.Equal(t, host.ID, again.ID)
+		require.Equal(t, token, holdTokenOf(t, ds, host.ID), "a reset during setup keeps the hold")
+	})
+
+	t.Run("a host that's setting up isn't refused", func(t *testing.T) {
+		other := newZeroTouchTestHost(t, ds, "zt-shared-setting-up")
+		otherToken := holdZeroTouchTestHost(t, ds, other.ID)
+		acct := newZeroTouchTestIdPAccount(t, ds, "zt-shared@example.com")
+		signedIn, _, err := ds.SignInWindowsZeroTouchHost(ctx, other.ID, otherToken, acct.UUID)
+		require.NoError(t, err)
+		require.True(t, signedIn)
+		_, err = ds.EnrollOrbit(ctx,
+			fleet.WithEnrollOrbitHostInfo(fleet.OrbitHostInfo{HardwareUUID: other.UUID, Platform: "windows"}),
+			fleet.WithEnrollOrbitNodeKey(uuid.NewString()),
+		)
+		require.NoError(t, err)
+	})
+}
+
+func holdTokenOf(t *testing.T, ds *Datastore, hostID uint) string {
+	t.Helper()
+	zt, err := ds.GetWindowsZeroTouchHost(t.Context(), hostID)
+	require.NoError(t, err)
+	require.Equal(t, fleet.WindowsZeroTouchAwaitingSignIn, zt.Status)
+	require.NotNil(t, zt.SignInToken)
+	return *zt.SignInToken
 }
