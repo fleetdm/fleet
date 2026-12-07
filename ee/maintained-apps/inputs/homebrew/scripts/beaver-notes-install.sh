@@ -223,13 +223,17 @@ if ! quit_and_track_application 'com.danielerolli.beaver-notes'; then
 	relaunch_application 'com.beavernotes.beaver-notes' "$APPDIR/Beaver Notes.app"
 	exit 1
 fi
-if [ -d "$APPDIR/Beaver Notes.app" ]; then
-	mv "$APPDIR/Beaver Notes.app" "$TMPDIR/Beaver Notes.app.bkp" || exit $?
+rm -rf "$APPDIR/.Beaver Notes.app.fleet-new"
+if ! cp -R "$TMPDIR/Beaver Notes.app" "$APPDIR/.Beaver Notes.app.fleet-new"; then
+	rm -rf "$APPDIR/.Beaver Notes.app.fleet-new"
+	exit 1
 fi
-if ! cp -R "$TMPDIR/Beaver Notes.app" "$APPDIR"; then
-	# remove the partial copy so a failed install isn't inventoried as the new
-	# version, then restore the previous version if there was one
-	rm -rf "$APPDIR/Beaver Notes.app"
+if [ -d "$APPDIR/Beaver Notes.app" ] && ! mv "$APPDIR/Beaver Notes.app" "$TMPDIR/Beaver Notes.app.bkp"; then
+	rm -rf "$APPDIR/.Beaver Notes.app.fleet-new"
+	exit 1
+fi
+if ! mv "$APPDIR/.Beaver Notes.app.fleet-new" "$APPDIR/Beaver Notes.app"; then
+	rm -rf "$APPDIR/.Beaver Notes.app.fleet-new"
 	if [ -d "$TMPDIR/Beaver Notes.app.bkp" ]; then
 		mv "$TMPDIR/Beaver Notes.app.bkp" "$APPDIR/Beaver Notes.app"
 	fi
