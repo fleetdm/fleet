@@ -525,6 +525,8 @@ type ListOSVersionsByCVEFunc func(ctx context.Context, cve string, teamID *uint)
 
 type ListSoftwareByCVEFunc func(ctx context.Context, cve string, teamID *uint) (result []*fleet.VulnerableSoftware, updatedAt time.Time, err error)
 
+type GetLatestCryptoHealthScanFunc func(ctx context.Context) (*fleet.CryptoHealthScan, error)
+
 type NewTeamPolicyFunc func(ctx context.Context, teamID uint, p fleet.NewTeamPolicyPayload) (*fleet.Policy, error)
 
 type ListTeamPoliciesFunc func(ctx context.Context, teamID uint, opts fleet.ListOptions, iopts fleet.ListOptions, mergeInherited bool, automationType fleet.PolicyAutomationType, platform string) (teamPolicies []*fleet.Policy, inheritedPolicies []*fleet.Policy, err error)
@@ -1757,6 +1759,9 @@ type Service struct {
 
 	ListSoftwareByCVEFunc        ListSoftwareByCVEFunc
 	ListSoftwareByCVEFuncInvoked bool
+
+	GetLatestCryptoHealthScanFunc        GetLatestCryptoHealthScanFunc
+	GetLatestCryptoHealthScanFuncInvoked bool
 
 	NewTeamPolicyFunc        NewTeamPolicyFunc
 	NewTeamPolicyFuncInvoked bool
@@ -4237,6 +4242,13 @@ func (s *Service) ListSoftwareByCVE(ctx context.Context, cve string, teamID *uin
 	s.ListSoftwareByCVEFuncInvoked = true
 	s.mu.Unlock()
 	return s.ListSoftwareByCVEFunc(ctx, cve, teamID)
+}
+
+func (s *Service) GetLatestCryptoHealthScan(ctx context.Context) (*fleet.CryptoHealthScan, error) {
+	s.mu.Lock()
+	s.GetLatestCryptoHealthScanFuncInvoked = true
+	s.mu.Unlock()
+	return s.GetLatestCryptoHealthScanFunc(ctx)
 }
 
 func (s *Service) NewTeamPolicy(ctx context.Context, teamID uint, p fleet.NewTeamPolicyPayload) (*fleet.Policy, error) {

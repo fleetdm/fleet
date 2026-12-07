@@ -4771,6 +4771,12 @@ type Datastore interface {
 	SetAppleSCEPChallengeIssuedCert(ctx context.Context, challenge string, certSerial int64) error
 	// CleanupAppleSCEPChallenges deletes SCEP challenges consumed more than 7 days ago, and unconsumed ones expired more than 7 days ago.
 	CleanupAppleSCEPChallenges(ctx context.Context) error
+
+	///////////////////////////////////////////////////////////////////////////////
+	// CryptoHealth
+
+	SaveCryptoHealthScan(ctx context.Context, scan *CryptoHealthScan) error
+	GetLatestCryptoHealthScan(ctx context.Context) (*CryptoHealthScan, error)
 }
 
 type AndroidDatastore interface {

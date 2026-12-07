@@ -57,6 +57,21 @@ func Scan(ctx context.Context, ds fleet.Datastore, logger *slog.Logger) error {
 		"self_signed", scan.SelfSigned,
 		"grade", scan.Grade,
 	)
+
+	if err := ds.SaveCryptoHealthScan(ctx, &fleet.CryptoHealthScan{
+		Grade:          scan.Grade,
+		TotalHosts:     scan.TotalHosts,
+		TotalCerts:     scan.TotalCerts,
+		Expired:        scan.Expired,
+		ExpiringSoon30: scan.ExpiringSoon30,
+		ExpiringSoon90: scan.ExpiringSoon90,
+		WeakAlgorithm:  scan.WeakAlgorithm,
+		WeakKey:        scan.WeakKey,
+		SelfSigned:     scan.SelfSigned,
+	}); err != nil {
+		return ctxerr.Wrap(ctx, err, "save crypto health scan")
+	}
+
 	return nil
 }
 

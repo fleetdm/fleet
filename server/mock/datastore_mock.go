@@ -2680,6 +2680,10 @@ type SetAppleSCEPChallengeIssuedCertFunc func(ctx context.Context, challenge str
 
 type CleanupAppleSCEPChallengesFunc func(ctx context.Context) error
 
+type SaveCryptoHealthScanFunc func(ctx context.Context, scan *fleet.CryptoHealthScan) error
+
+type GetLatestCryptoHealthScanFunc func(ctx context.Context) (*fleet.CryptoHealthScan, error)
+
 type DataStore struct {
 	AppConfigFunc        AppConfigFunc
 	AppConfigFuncInvoked bool
@@ -6664,6 +6668,12 @@ type DataStore struct {
 
 	CleanupAppleSCEPChallengesFunc        CleanupAppleSCEPChallengesFunc
 	CleanupAppleSCEPChallengesFuncInvoked bool
+
+	SaveCryptoHealthScanFunc        SaveCryptoHealthScanFunc
+	SaveCryptoHealthScanFuncInvoked bool
+
+	GetLatestCryptoHealthScanFunc        GetLatestCryptoHealthScanFunc
+	GetLatestCryptoHealthScanFuncInvoked bool
 
 	mu sync.Mutex
 }
@@ -15962,4 +15972,18 @@ func (s *DataStore) CleanupAppleSCEPChallenges(ctx context.Context) error {
 	s.CleanupAppleSCEPChallengesFuncInvoked = true
 	s.mu.Unlock()
 	return s.CleanupAppleSCEPChallengesFunc(ctx)
+}
+
+func (s *DataStore) SaveCryptoHealthScan(ctx context.Context, scan *fleet.CryptoHealthScan) error {
+	s.mu.Lock()
+	s.SaveCryptoHealthScanFuncInvoked = true
+	s.mu.Unlock()
+	return s.SaveCryptoHealthScanFunc(ctx, scan)
+}
+
+func (s *DataStore) GetLatestCryptoHealthScan(ctx context.Context) (*fleet.CryptoHealthScan, error) {
+	s.mu.Lock()
+	s.GetLatestCryptoHealthScanFuncInvoked = true
+	s.mu.Unlock()
+	return s.GetLatestCryptoHealthScanFunc(ctx)
 }

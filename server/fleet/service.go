@@ -922,6 +922,11 @@ type Service interface {
 	ListSoftwareByCVE(ctx context.Context, cve string, teamID *uint) (result []*VulnerableSoftware, updatedAt time.Time, err error)
 
 	// /////////////////////////////////////////////////////////////////////////////
+	// CryptoHealth
+
+	GetLatestCryptoHealthScan(ctx context.Context) (*CryptoHealthScan, error)
+
+	// /////////////////////////////////////////////////////////////////////////////
 	// Team Policies
 
 	NewTeamPolicy(ctx context.Context, teamID uint, p NewTeamPolicyPayload) (*Policy, error)
