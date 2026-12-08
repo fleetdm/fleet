@@ -466,6 +466,38 @@ describe("ChartCard", () => {
       });
     });
 
+    // Apply must not turn "no host filter" into a host mode with no hosts.
+    it.each([
+      { label: "with no change", pickSpecificHosts: false },
+      {
+        label: "after opening Specific hosts without picking one",
+        pickSpecificHosts: true,
+      },
+    ])(
+      "keeps the Filtered pill off when Apply is clicked $label",
+      async ({ pickSpecificHosts }) => {
+        useCveHandler();
+        const { user } = renderPremium();
+
+        await selectDataset(user, "Vulnerability exposure");
+
+        await user.click(
+          screen.getByRole("button", { name: /Configure chart filters/i })
+        );
+        if (pickSpecificHosts) {
+          await user.click(
+            screen.getByRole("tab", { name: /Specific hosts/i })
+          );
+        }
+        await user.click(screen.getByRole("button", { name: /^Apply$/i }));
+
+        await waitFor(() => {
+          expect(screen.queryByText("Settings")).not.toBeInTheDocument();
+        });
+        expect(screen.queryByText("Filtered")).not.toBeInTheDocument();
+      }
+    );
+
     it("opens the Advanced section when the modal is reached from the pill", async () => {
       useCveHandler();
       const { user } = renderPremium();
