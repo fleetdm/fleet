@@ -427,7 +427,9 @@ const ChartFilterModal = ({
           <div key={host.id} className={`${baseClass}__results-row`}>
             <Checkbox
               name={`host-${host.id}`}
-              ariaLabel={`Select ${host.display_name}`}
+              ariaLabel={`Select ${
+                host.display_name || host.hostname || `Host ${host.id}`
+              }`}
               value={selectedHostIds.has(host.id)}
               onChange={() => toggleHost(host)}
             >

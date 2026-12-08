@@ -441,12 +441,9 @@ describe("ChartFilterModal accessible names", () => {
   it("names the Labels and Platforms dropdowns", () => {
     renderModal({ initialTab: "hosts" });
 
-    expect(
-      screen.getByRole("combobox", { name: "Labels" })
-    ).toBeInTheDocument();
-    expect(
-      screen.getByRole("combobox", { name: "Platforms" })
-    ).toBeInTheDocument();
+    const [labels, platforms] = screen.getAllByRole("combobox");
+    expect(labels).toHaveAccessibleName("Labels");
+    expect(platforms).toHaveAccessibleName("Platforms");
   });
 
   it("names each host checkbox after its host", async () => {
@@ -460,6 +457,28 @@ describe("ChartFilterModal accessible names", () => {
 
     expect(
       await screen.findByRole("checkbox", { name: "Select web-01" })
+    ).toBeInTheDocument();
+  });
+
+  it("falls back to the hostname, then the host id, in the checkbox name", async () => {
+    const noName = createMockHost({ id: 7, display_name: "", hostname: "" });
+    const noDisplayName = createMockHost({
+      id: 8,
+      display_name: "",
+      hostname: "mac-8",
+    });
+    mockServer.use(
+      http.get(baseUrl("/hosts"), () =>
+        HttpResponse.json({ hosts: [noName, noDisplayName], software: null })
+      )
+    );
+    renderModal({ initialTab: "hosts" });
+
+    expect(
+      await screen.findByRole("checkbox", { name: "Select Host 7" })
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("checkbox", { name: "Select mac-8" })
     ).toBeInTheDocument();
   });
 });
