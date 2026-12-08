@@ -1580,7 +1580,8 @@ func ingestMDMAppleDeviceFromCheckinDB(
 			enrolledHostInfo); err != nil {
 			return err
 		}
-		if agentClaimedAppleHost(enrolledHostInfo, mdmHost.UUID) {
+		takenFromAgent := agentClaimedAppleHost(enrolledHostInfo, mdmHost.UUID)
+		if takenFromAgent {
 			if err := takeAppleHostFromAgentDB(ctx, tx, logger, enrolledHostInfo, mdmHost.UUID, mdmHost.HardwareSerial); err != nil {
 				return err
 			}
@@ -1594,8 +1595,8 @@ func ingestMDMAppleDeviceFromCheckinDB(
 		if err := updateMDMAppleHostDB(ctx, tx, enrolledHostInfo.ID, mdmHost, appCfg, personalType); err != nil {
 			return err
 		}
-		if enrolledHostInfo.Platform != mdmHost.Platform && fleet.IsAppleTVPlatform(mdmHost.Platform) {
-			// An Apple TV synced before tvOS was a platform was created as a macOS host, with its label.
+		// An Apple TV synced before tvOS was a platform was created as a macOS host, with its label.
+		if takenFromAgent || (enrolledHostInfo.Platform != mdmHost.Platform && fleet.IsAppleTVPlatform(mdmHost.Platform)) {
 			return upsertMDMAppleHostLabelMembershipDB(ctx, tx, logger, fleet.Host{ID: enrolledHostInfo.ID, Platform: mdmHost.Platform})
 		}
 		return nil
@@ -1684,11 +1685,36 @@ func takeAppleHostFromAgentDB(ctx context.Context, tx sqlx.ExtContext, logger *s
 	if err := deleteAllPolicyMemberships(ctx, tx, matched.ID); err != nil {
 		return ctxerr.Wrap(ctx, err, "clear agent policy results of apple host")
 	}
+	// What the agent reported about its own machine, which isn't this device. The built-in labels come back with the
+	// device's platform once the host is updated.
+	for _, table := range appleHostRefsTakenFromAgent {
+		if _, err := tx.ExecContext(ctx, fmt.Sprintf("DELETE FROM %s WHERE host_id = ?", table), matched.ID); err != nil {
+			return ctxerr.Wrapf(ctx, err, "clear agent %s of apple host", table)
+		}
+	}
+	never := common_mysql.GetDefaultNonZeroTime()
+	if _, err := tx.ExecContext(ctx, `UPDATE hosts SET label_updated_at = ?, policy_updated_at = ?, detail_updated_at = ? WHERE id = ?`,
+		never, never, never, matched.ID); err != nil {
+		return ctxerr.Wrap(ctx, err, "reset agent report times of apple host")
+	}
 	logger.WarnContext(ctx, "Apple MDM enrollment took a host an agent had enrolled as with the device's serial",
 		"host_id", matched.ID, "serial", serial, "agent_uuid", matched.UUID, "device_uuid", uuid,
 		"apple_business_assigned", matched.AppleBusinessAssigned)
 	return nil
 }
+
+// appleHostRefsTakenFromAgent are the tables cleared when an Apple MDM device takes a host from an agent: what an MDM
+// re-enrollment clears, and what it keeps because the re-enrolling device is the same machine.
+var appleHostRefsTakenFromAgent = append(slices.Clone(appleHostRefsForMDMReset),
+	"host_software",
+	"host_software_installed_paths",
+	"host_users",
+	"host_orbit_info",
+	"host_additional",
+	"scheduled_query_stats",
+	"query_results",
+	"host_disk_encryption_keys",
+)
 
 // moveHostToAppleBusinessDefaultFleetDB moves a host to the default fleet for its platform of the Apple Business token
 // it's assigned through, or to no fleet when the token has none.

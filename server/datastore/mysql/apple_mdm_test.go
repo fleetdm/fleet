@@ -15562,6 +15562,7 @@ func testRejectAppleMDMCheckin(t *testing.T, ds *Datastore) {
 
 func testAppleMDMCheckinTakesHostFromAgent(t *testing.T, ds *Datastore) {
 	ctx := t.Context()
+	createBuiltinLabels(t, ds)
 	agentFleet, err := ds.NewTeam(ctx, &fleet.Team{Name: "agent fleet"})
 	require.NoError(t, err)
 	abFleet, err := ds.NewTeam(ctx, &fleet.Team{Name: "apple business fleet"})
@@ -15676,6 +15677,45 @@ func testAppleMDMCheckinTakesHostFromAgent(t *testing.T, ds *Datastore) {
 		// the device's own fleetd still enrolls
 		own := agentEnroll(t, udid, "", serial)
 		require.Equal(t, agent.ID, own.ID)
+	})
+
+	t.Run("what the agent reported is cleared", func(t *testing.T) {
+		serial, udid := "SERIAL-"+uuid.NewString()[:8], uuid.NewString()
+		agent := agentEnroll(t, uuid.NewString(), "", serial)
+		dynamic, err := ds.NewLabel(ctx, &fleet.Label{Name: "dynamic-" + uuid.NewString()[:8], Query: "SELECT 1"})
+		require.NoError(t, err)
+		reported := time.Now().UTC().Truncate(time.Second)
+		agentHost, err := ds.Host(ctx, agent.ID)
+		require.NoError(t, err)
+		require.NoError(t, ds.RecordLabelQueryExecutions(ctx, agentHost, map[uint]*bool{dynamic.ID: new(true)}, reported, false))
+		_, err = ds.UpdateHostSoftware(ctx, agent.ID, []fleet.Software{{Name: "agent-app", Version: "1.0", Source: "apps"}})
+		require.NoError(t, err)
+		_, err = ds.SetOrUpdateHostDiskEncryptionKey(ctx, &fleet.Host{ID: agent.ID, Platform: "darwin"}, "agent-key", "", nil)
+		require.NoError(t, err)
+
+		// the device is an iPhone, whatever platform the agent reported
+		require.NoError(t, ds.MDMAppleUpsertHost(ctx, &fleet.Host{
+			UUID: udid, HardwareSerial: serial, HardwareModel: "iPhone14,5", Platform: "ios",
+		}, fleet.PersonalEnrollmentTypeNone, attested))
+		requireTaken(t, load(t, agent.ID), udid)
+
+		count := func(stmt string) int {
+			var n int
+			ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error { return sqlx.GetContext(ctx, q, &n, stmt, agent.ID) })
+			return n
+		}
+		require.Zero(t, count(`SELECT COUNT(*) FROM host_software WHERE host_id = ?`))
+		require.Zero(t, count(`SELECT COUNT(*) FROM host_disk_encryption_keys WHERE host_id = ?`))
+		var labels []string
+		ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+			return sqlx.SelectContext(ctx, q, &labels,
+				`SELECT l.name FROM label_membership lm JOIN labels l ON l.id = lm.label_id WHERE lm.host_id = ? ORDER BY l.name`, agent.ID)
+		})
+		require.Equal(t, []string{fleet.BuiltinLabelNameAllHosts, fleet.BuiltinLabelIOS}, labels)
+		host, err := ds.Host(ctx, agent.ID)
+		require.NoError(t, err)
+		require.True(t, host.LabelUpdatedAt.Before(reported))
+		require.True(t, host.PolicyUpdatedAt.Before(reported))
 	})
 
 	t.Run("device whose serial isn't attested", func(t *testing.T) {
