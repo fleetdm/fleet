@@ -259,7 +259,11 @@ WHERE notification_uuid = ? AND software_title_id IN (?)
 }
 
 func (ds *Datastore) GetPatchNotification(ctx context.Context, notificationUUID string) (*fleet.PatchNotification, error) {
-	const selectStmt = `SELECT notification_uuid, install_at FROM patch_notifications WHERE notification_uuid = ?`
+	const selectStmt = `
+SELECT pn.notification_uuid, pn.install_at, neu.next_attempt_at
+FROM patch_notifications pn
+	LEFT JOIN notifications_end_user neu ON neu.uuid = pn.notification_uuid
+WHERE pn.notification_uuid = ?`
 
 	var patchNotification fleet.PatchNotification
 	// reads the primary because the display that sets the deadline can be seconds old
