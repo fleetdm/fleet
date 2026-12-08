@@ -2125,17 +2125,26 @@ func TestGetOrbitConfigWindowsManagedLocalAccount(t *testing.T) {
 	}
 
 	// Enabling the setting provisions the whole fleet: a host long past its ESP is asked to create the account just like
-	// one that just enrolled. This guards against the notification being re-scoped to the ESP.
-	t.Run("set regardless of setup experience state", func(t *testing.T) {
+	// one that just enrolled. This guards against the notification being re-scoped to the ESP. A host held for Windows
+	// zero-touch setup gets it too: the hold covers profiles, scripts and software.
+	t.Run("set regardless of setup experience state or a zero-touch hold", func(t *testing.T) {
 		for _, awaiting := range []fleet.WindowsMDMAwaitingConfiguration{
 			fleet.WindowsMDMAwaitingConfigurationPending,
 			fleet.WindowsMDMAwaitingConfigurationActive,
 			fleet.WindowsMDMAwaitingConfigurationNone,
 		} {
-			_, svc, ctx := setupSvc(t, fleet.TierPremium, true, awaiting, false)
-			cfg, err := svc.GetOrbitConfig(withMLACapability(ctx))
-			require.NoError(t, err)
-			assert.True(t, cfg.Notifications.CreateWindowsManagedLocalAccount, "awaiting_configuration=%v", awaiting)
+			for _, held := range []bool{false, true} {
+				ds, svc, ctx := setupSvc(t, fleet.TierPremium, true, awaiting, false)
+				if held {
+					ds.GetWindowsZeroTouchHostFunc = func(ctx context.Context, hostID uint) (*fleet.WindowsZeroTouchHost, error) {
+						return &fleet.WindowsZeroTouchHost{HostID: hostID, Status: fleet.WindowsZeroTouchAwaitingSignIn, SignInToken: new("token")}, nil
+					}
+				}
+				cfg, err := svc.GetOrbitConfig(withMLACapability(ctx))
+				require.NoError(t, err)
+				require.Equal(t, held, cfg.WindowsZeroTouch != nil)
+				assert.True(t, cfg.Notifications.CreateWindowsManagedLocalAccount, "awaiting_configuration=%v held=%v", awaiting, held)
+			}
 		}
 	})
 
