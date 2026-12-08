@@ -11,7 +11,6 @@ jobs:
     runs-on: ubuntu-26.04
     permissions:
       contents: read
-      pull-requests: write
 
     steps:
       - name: Harden Runner
@@ -176,8 +175,7 @@ jobs:
               }
             });
 
-            // Store results for comment step
-            core.setOutput('newIssuesCount', newIssues.length);
+            // Store results for summary step
             core.setOutput('newIssuesJson', JSON.stringify(newIssues));
             
             if (newIssues.length > 0) {
@@ -204,70 +202,71 @@ jobs:
               console.log('No new or regressed Scorecard checks found');
             }
 
-      - name: Comment on PR with results
-        if: steps.compare.outputs.newIssuesCount > 0
+      - name: Summary
+        if: always()
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         env:
           NEW_ISSUES_JSON: ${{ steps.compare.outputs.newIssuesJson }}
+          COMPARE_OUTCOME: ${{ steps.compare.outcome }}
         with:
           script: |
-            const newIssues = JSON.parse(process.env.NEW_ISSUES_JSON);
-            
-            let comment = '## 🔒 OpenSSF Scorecard Changes Detected\n\n';
-            comment += `This PR introduces ${newIssues.length} new or regressed security/quality check(s):\n\n`;
+            if (process.env.COMPARE_OUTCOME !== 'success') {
+              const summary = '## 🔒 OpenSSF Scorecard\n\nScorecard comparison did not complete successfully.\n';
+              await core.summary.addRaw(summary).write();
+              console.log(summary);
+              core.setFailed('Scorecard comparison did not complete successfully');
+              return;
+            }
+
+            const newIssues = JSON.parse(process.env.NEW_ISSUES_JSON || '[]');
+            if (newIssues.length === 0) {
+              const summary = '## 🔒 OpenSSF Scorecard\n\n✓ No new or regressed Scorecard checks found.\n';
+              await core.summary.addRaw(summary).write();
+              console.log(summary);
+              return;
+            }
+
+            let summary = '## 🔒 OpenSSF Scorecard Changes Detected\n\n';
+            summary += `This PR introduces ${newIssues.length} new or regressed security/quality check(s):\n\n`;
 
             newIssues.forEach((issue, index) => {
-              comment += `### ${index + 1}. ${issue.name}\n`;
+              summary += `### ${index + 1}. ${issue.name}\n`;
               
               if (issue.isNew) {
-                comment += `**Status**: ✨ NEW\n`;
-                comment += `**Score**: ${issue.prScore}\n`;
-                comment += `**Reason**: ${issue.reason}\n`;
+                summary += `**Status**: ✨ NEW\n`;
+                summary += `**Score**: ${issue.prScore}\n`;
+                summary += `**Reason**: ${issue.reason}\n`;
               } else if (issue.detailsAdded) {
-                comment += `**Status**: ⚠️ MORE ISSUES DETECTED\n`;
-                comment += `**Score**: ${issue.prScore} (unchanged)\n`;
-                comment += `**Issue Count**: ${issue.baseDetailCount} → ${issue.prDetailCount} (+${issue.newDetailsCount} new)\n`;
-                comment += `**Reason**: ${issue.reason}\n`;
+                summary += `**Status**: ⚠️ MORE ISSUES DETECTED\n`;
+                summary += `**Score**: ${issue.prScore} (unchanged)\n`;
+                summary += `**Issue Count**: ${issue.baseDetailCount} → ${issue.prDetailCount} (+${issue.newDetailsCount} new)\n`;
+                summary += `**Reason**: ${issue.reason}\n`;
                 
                 if (issue.newDetails && issue.newDetails.length > 0) {
-                  comment += `\n**Sample of new issues**:\n`;
+                  summary += `\n**Sample of new issues**:\n`;
                   issue.newDetails.forEach(detail => {
-                    comment += `- ${detail}\n`;
+                    summary += `- ${detail}\n`;
                   });
                 }
               } else if (issue.isRegression) {
-                comment += `**Status**: ⚠️ REGRESSED\n`;
-                comment += `**Score**: ${issue.baseScore} → ${issue.prScore}\n`;
-                comment += `**Reason**: ${issue.reason}\n`;
+                summary += `**Status**: ⚠️ REGRESSED\n`;
+                summary += `**Score**: ${issue.baseScore} → ${issue.prScore}\n`;
+                summary += `**Reason**: ${issue.reason}\n`;
                 
                 if (issue.prDetails && issue.prDetails.length > 0) {
-                  comment += `\n**Current details**:\n`;
+                  summary += `\n**Current details**:\n`;
                   issue.prDetails.forEach(detail => {
-                    comment += `- ${detail}\n`;
+                    summary += `- ${detail}\n`;
                   });
                 }
               }
               
-              comment += '\n';
+              summary += '\n';
             });
 
-            comment += '\n---\n';
-            comment += 'See the [OpenSSF Scorecard documentation](https://github.com/ossf/scorecard/blob/main/docs/checks.md) for details on each check.\n';
+            summary += '\n---\n';
+            summary += 'See the [OpenSSF Scorecard documentation](https://github.com/ossf/scorecard/blob/main/docs/checks.md) for details on each check.\n';
 
-            await github.rest.issues.createComment({
-              issue_number: context.issue.number,
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              body: comment
-            });
-
-      - name: Summary
-        if: always()
-        run: |
-          if [ "${{ steps.compare.outputs.newIssuesCount }}" -gt "0" ]; then
-            echo "❌ Scorecard found ${{ steps.compare.outputs.newIssuesCount }} new or regressed security checks in this PR"
-            echo "See the PR comment above for details"
-            exit 1
-          else
-            echo "✓ No new Scorecard issues detected"
-          fi
+            await core.summary.addRaw(summary).write();
+            console.log(summary);
+            core.setFailed(`Scorecard found ${newIssues.length} new or regressed security checks in this PR`);
