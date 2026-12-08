@@ -360,6 +360,7 @@ import EclipseTemurinJre8 from "./png/EclipseTemurinJre8.png";
 import EclipseTemurinJre11 from "./png/EclipseTemurinJre11.png";
 import EclipseTemurinJre17 from "./png/EclipseTemurinJre17.png";
 import EclipseTemurinJre21 from "./png/EclipseTemurinJre21.png";
+import Edrawings from "./png/Edrawings.png";
 import Egnyte from "./png/Egnyte.png";
 import EgnyteWebedit from "./png/EgnyteWebedit.png";
 import Electronmail from "./png/Electronmail.png";
@@ -1624,6 +1625,7 @@ export const SOFTWARE_NAME_TO_ICON_MAP = {
   "eclipse temurin jre 21": EclipseTemurinJre21,
   "eclipse temurin jre 8": EclipseTemurinJre8,
   edge: MicrosoftEdge,
+  edrawings: Edrawings,
   edrawmax: WondershareEdrawmax,
   egnyte: Egnyte,
   "egnyte webedit": EgnyteWebedit,

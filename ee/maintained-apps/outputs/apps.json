@@ -3131,6 +3131,13 @@
       "description": "Eclipse Temurin JRE 8 is the free, open-source OpenJDK 8 Java runtime from the Eclipse Adoptium project."
     },
     {
+      "name": "eDrawings",
+      "slug": "edrawings/windows",
+      "platform": "windows",
+      "unique_identifier": "eDrawings",
+      "description": "eDrawings is a free viewer from SOLIDWORKS for opening, measuring, and marking up 3D models and 2D drawings, including SOLIDWORKS, DWG, and DXF files."
+    },
+    {
       "name": "Egnyte WebEdit",
       "slug": "egnyte-webedit/windows",
       "platform": "windows",
