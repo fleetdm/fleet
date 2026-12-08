@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"strings"
 )
 
@@ -39,19 +40,24 @@ func authorizeWithCookies(
 	ctx context.Context, transport http.RoundTripper, authorizeURL, redirectURI string,
 	getCookies func(ctx context.Context, uri string) (string, error),
 ) (*authorizeResponse, error) {
+	app, err := url.Parse(redirectURI)
+	if err != nil {
+		return nil, errors.New("invalid redirect URI")
+	}
 	reqURL := authorizeURL
 	for range maxSSONonceRedirects + 1 {
 		cookie, err := getCookies(ctx, reqURL)
 		if err != nil {
 			return nil, fmt.Errorf("get PRT SSO cookie: %w", err)
 		}
+		if err := checkPRTCookie(cookie); err != nil {
+			return nil, err
+		}
 		req, err := http.NewRequestWithContext(ctx, http.MethodGet, reqURL, nil)
 		if err != nil {
 			return nil, fmt.Errorf("create authorize request: %w", err)
 		}
-		if cookie != "" {
-			req.Header.Set("Cookie", cookie)
-		}
+		req.Header.Set("Cookie", cookie)
 		// The transport, unlike http.Client, doesn't follow redirects or quote the URL or the
 		// Location header in its errors.
 		resp, err := transport.RoundTrip(req)
@@ -67,16 +73,50 @@ func authorizeWithCookies(
 		if location == "" {
 			return &authorizeResponse{body: body}, nil
 		}
-		if strings.HasPrefix(location, redirectURI+"?") {
+		next, err := req.URL.Parse(location)
+		if err != nil {
+			return nil, errors.New("authorize: unexpected redirect")
+		}
+		// Entra adds a trailing slash to the redirect URI.
+		if next.User == nil && next.Scheme == app.Scheme && next.Host == app.Host &&
+			strings.TrimSuffix(next.Path, "/") == strings.TrimSuffix(app.Path, "/") {
 			return &authorizeResponse{redirectURL: location}, nil
 		}
-		next, err := req.URL.Parse(location)
-		if err != nil || next.User != nil || next.Scheme != req.URL.Scheme || next.Host != req.URL.Host || next.Path != req.URL.Path {
-			return nil, errors.New("authorize: unexpected redirect")
+		if next.User != nil || next.Scheme != req.URL.Scheme || next.Host != req.URL.Host || next.Path != req.URL.Path {
+			// Only the destination: the query and fragment can carry the nonce or the code.
+			return nil, fmt.Errorf("authorize: unexpected redirect to %s://%s%s", next.Scheme, next.Host, next.Path)
 		}
 		reqURL = next.String()
 	}
 	return nil, errors.New("authorize: too many redirects")
+}
+
+// checkPRTCookie fails if the Cookie header has no user PRT cookie. Without one, Entra only
+// answers login_required, which hides the cause. A joined device can still get its device
+// cookie, and a user without a PRT can get the PRT cookie with a placeholder value instead of
+// the JWT. The error names the cookies but never their values, which are credentials.
+func checkPRTCookie(header string) error {
+	var names []string
+	placeholder := false
+	for part := range strings.SplitSeq(header, ";") {
+		name, value, _ := strings.Cut(strings.TrimSpace(part), "=")
+		if strings.HasPrefix(name, "x-ms-RefreshTokenCredential") {
+			if strings.Count(value, ".") == 2 {
+				return nil
+			}
+			placeholder = true
+		}
+		if name != "" {
+			names = append(names, name)
+		}
+	}
+	if placeholder {
+		return errors.New("the logged-in user's PRT SSO cookie is a placeholder: the user has no PRT")
+	}
+	if len(names) == 0 {
+		return errors.New("no PRT SSO cookie for the logged-in user")
+	}
+	return fmt.Errorf("no PRT SSO cookie for the logged-in user (got %s)", strings.Join(names, ", "))
 }
 
 type aadJoinInfo struct{ deviceID, tenantID string }

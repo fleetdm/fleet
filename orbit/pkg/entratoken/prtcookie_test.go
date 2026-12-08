@@ -39,7 +39,7 @@ func TestAuthorizeWithCookies(t *testing.T) {
 				w.WriteHeader(http.StatusFound)
 				return
 			}
-			if r.Header.Get("Cookie") != "x-ms-RefreshTokenCredential=for-n1" {
+			if r.Header.Get("Cookie") != "x-ms-RefreshTokenCredential=h.for-n1.s" {
 				w.WriteHeader(http.StatusBadRequest)
 				return
 			}
@@ -56,26 +56,29 @@ func TestAuthorizeWithCookies(t *testing.T) {
 				return "", err
 			}
 			if n := u.Query().Get("sso_nonce"); n != "" {
-				return "x-ms-RefreshTokenCredential=for-" + n, nil
+				return "x-ms-RefreshTokenCredential=h.for-" + n + ".s", nil
 			}
-			return "x-ms-RefreshTokenCredential=first", nil
+			return "x-ms-RefreshTokenCredential=h.first.s", nil
 		}
 	}
 
 	t.Run("follows sso_nonce and stops at the redirect URI", func(t *testing.T) {
-		srv := newServer(t, func(w http.ResponseWriter, r *http.Request) {
-			w.Header().Set("Location", redirect+"?code=abc")
-			w.WriteHeader(http.StatusFound)
-		})
-		var requested []string
-		resp, err := authorizeWithCookies(t.Context(), transport, srv.URL+"/tenant/oauth2/v2.0/authorize?client_id=x", redirect, cookiesFor(&requested))
-		require.NoError(t, err)
-		require.Equal(t, redirect+"?code=abc", resp.redirectURL)
-		require.Len(t, requested, 2)
-		require.Contains(t, requested[1], "sso_nonce=n1")
-		code, err := extractCode(resp, redirect)
-		require.NoError(t, err)
-		require.Equal(t, "abc", code)
+		// Entra adds a trailing slash to the redirect URI.
+		for _, location := range []string{redirect + "?code=abc", redirect + "/?code=abc"} {
+			srv := newServer(t, func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Location", location)
+				w.WriteHeader(http.StatusFound)
+			})
+			var requested []string
+			resp, err := authorizeWithCookies(t.Context(), transport, srv.URL+"/tenant/oauth2/v2.0/authorize?client_id=x", redirect, cookiesFor(&requested))
+			require.NoError(t, err, location)
+			require.Equal(t, location, resp.redirectURL)
+			require.Len(t, requested, 2)
+			require.Contains(t, requested[1], "sso_nonce=n1")
+			code, err := extractCode(resp, redirect)
+			require.NoError(t, err)
+			require.Equal(t, "abc", code)
+		}
 	})
 
 	t.Run("returns the page when there is no redirect", func(t *testing.T) {
@@ -90,16 +93,53 @@ func TestAuthorizeWithCookies(t *testing.T) {
 	})
 
 	t.Run("doesn't send cookies to another path or host", func(t *testing.T) {
-		for _, location := range []string{"/other", "https://example.com/authorize?sso_nonce=n1"} {
+		for _, tc := range []struct{ location, target string }{
+			{"/other?sso_nonce=n1", "/other"},
+			{"https://example.com/authorize?sso_nonce=n1", "https://example.com/authorize"},
+		} {
 			srv := newServer(t, func(w http.ResponseWriter, r *http.Request) {
-				w.Header().Set("Location", location)
+				w.Header().Set("Location", tc.location)
 				w.WriteHeader(http.StatusFound)
 			})
+			target := tc.target
+			if strings.HasPrefix(target, "/") {
+				target = srv.URL + target
+			}
 			var requested []string
 			_, err := authorizeWithCookies(t.Context(), transport, srv.URL+"/authorize", redirect, cookiesFor(&requested))
-			require.ErrorContains(t, err, "unexpected redirect")
-			require.NotContains(t, err.Error(), location)
+			// The destination helps diagnose the redirect; the query can carry the nonce or code.
+			require.ErrorContains(t, err, "unexpected redirect to "+target)
+			require.NotContains(t, err.Error(), "sso_nonce")
 			require.Len(t, requested, 2)
+		}
+	})
+
+	t.Run("no cookie stops the request", func(t *testing.T) {
+		var calls int
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { calls++ }))
+		t.Cleanup(srv.Close)
+		noCookie := func(context.Context, string) (string, error) { return "", nil }
+		_, err := authorizeWithCookies(t.Context(), transport, srv.URL+"/authorize", redirect, noCookie)
+		require.ErrorContains(t, err, "no PRT SSO cookie")
+		require.Zero(t, calls)
+
+		// Only the names: the values are credentials.
+		deviceOnly := func(context.Context, string) (string, error) { return "x-ms-DeviceCredential=SECRET", nil }
+		_, err = authorizeWithCookies(t.Context(), transport, srv.URL+"/authorize", redirect, deviceOnly)
+		require.ErrorContains(t, err, "no PRT SSO cookie for the logged-in user (got x-ms-DeviceCredential)")
+		require.NotContains(t, err.Error(), "SECRET")
+		require.Zero(t, calls)
+
+		// Without a PRT, Windows can still return the PRT cookie, with a placeholder value.
+		for _, cookie := range []string{
+			"x-ms-RefreshTokenCredential=",
+			`x-ms-RefreshTokenCredential=""; x-ms-DeviceCredential=SECRET`,
+		} {
+			placeholder := func(context.Context, string) (string, error) { return cookie, nil }
+			_, err = authorizeWithCookies(t.Context(), transport, srv.URL+"/authorize", redirect, placeholder)
+			require.ErrorContains(t, err, "the logged-in user's PRT SSO cookie is a placeholder")
+			require.NotContains(t, err.Error(), "SECRET")
+			require.Zero(t, calls)
 		}
 	})
 

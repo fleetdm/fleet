@@ -4,9 +4,13 @@
 package entratoken
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	"io"
+	"net/url"
+	"os"
 	"runtime"
 	"sync"
 	"syscall"
@@ -19,8 +23,6 @@ import (
 var (
 	modole32                      = windows.NewLazySystemDLL("ole32.dll")
 	procCoCreateInstance          = modole32.NewProc("CoCreateInstance")
-	modadvapi32                   = windows.NewLazySystemDLL("advapi32.dll")
-	procImpersonateLoggedOnUser   = modadvapi32.NewProc("ImpersonateLoggedOnUser")
 	modnetapi32                   = windows.NewLazySystemDLL("netapi32.dll")
 	procNetGetAadJoinInformation  = modnetapi32.NewProc("NetGetAadJoinInformation")
 	procNetFreeAadJoinInformation = modnetapi32.NewProc("NetFreeAadJoinInformation")
@@ -32,19 +34,39 @@ var (
 
 const dsregDeviceJoin = 1
 
-// GetIDTokenAsLoggedInUser gets the token with the PRT SSO cookies of the user logged in to
-// Windows. Orbit runs as SYSTEM, whose own cookies lack the user's refresh token.
+// GetIDTokenAsLoggedInUser runs this executable's entra-device-token command as the logged-in
+// user, so the cookie API runs in that user's session. There it also returns the PRT SSO cookie
+// of a work account the user added to Windows, which is how a device becomes Entra registered.
 func GetIDTokenAsLoggedInUser(ctx context.Context, r Request) (string, error) {
 	if err := r.Validate(); err != nil {
 		return "", err
 	}
-	transport := fleethttp.NewTransport()
-	token, err := getIDToken(ctx, r, func(ctx context.Context, authorizeURL string) (*authorizeResponse, error) {
-		return authorizeWithCookies(ctx, transport, authorizeURL, r.RedirectURI, userPRTCookies)
-	})
+	userToken, err := loggedInUserToken()
 	if err != nil {
 		return "", err
 	}
+	defer userToken.Close()
+	executable, err := os.Executable()
+	if err != nil {
+		return "", fmt.Errorf("get executable: %w", err)
+	}
+
+	stdout, stderr, err := runAsUser(ctx, userToken, executable, []string{
+		"entra-device-token",
+		"--tenant-id", r.TenantID,
+		"--client-id", r.ClientID,
+		"--redirect-uri", r.RedirectURI,
+		"--nonce", r.Nonce,
+	})
+	if err != nil {
+		return "", fmt.Errorf("run entra-device-token: %w: %s", err, lastLine(string(stderr)))
+	}
+	token, err := tokenFromOutput(string(stdout), string(stderr))
+	if err != nil {
+		return "", err
+	}
+
+	// Checked here, as SYSTEM, because the user controls the child process.
 	join, err := aadJoin()
 	if err != nil {
 		return "", err
@@ -55,64 +77,146 @@ func GetIDTokenAsLoggedInUser(ctx context.Context, r Request) (string, error) {
 	return token, nil
 }
 
-// prtCookieMu keeps one impersonating call at a time.
-var prtCookieMu sync.Mutex
+// maxChildOutput bounds what orbit keeps of the child's output, which the user controls.
+const maxChildOutput = 64 << 10
 
-// userPRTCookies returns the Cookie header with the logged-in user's PRT SSO cookies for uri.
-func userPRTCookies(ctx context.Context, uri string) (string, error) {
-	// A call stuck in COM keeps the lock, so later calls fail here instead of each parking a thread.
-	if !prtCookieMu.TryLock() {
-		return "", errors.New("a previous PRT SSO cookie request is still running")
+// runAsUser runs executable as the user of token, in that user's session, and returns its stdout
+// and stderr. os/exec can't set the desktop, and a child started in another session without
+// one can fail to initialize.
+func runAsUser(ctx context.Context, token windows.Token, executable string, args []string) (stdout, stderr []byte, err error) {
+	sa := windows.SecurityAttributes{Length: uint32(unsafe.Sizeof(windows.SecurityAttributes{})), InheritHandle: 1}
+	var outR, outW, errR, errW windows.Handle
+	if err := windows.CreatePipe(&outR, &outW, &sa, 0); err != nil {
+		return nil, nil, fmt.Errorf("create stdout pipe: %w", err)
 	}
-	type result struct {
-		cookie string
-		err    error
+	if err := windows.CreatePipe(&errR, &errW, &sa, 0); err != nil {
+		_ = windows.CloseHandle(outR)
+		_ = windows.CloseHandle(outW)
+		return nil, nil, fmt.Errorf("create stderr pipe: %w", err)
 	}
-	ch := make(chan result, 1)
+	outFile := os.NewFile(uintptr(outR), "stdout")
+	defer outFile.Close()
+	errFile := os.NewFile(uintptr(errR), "stderr")
+	defer errFile.Close()
+	// The parent must close its write ends, or reading never reaches EOF.
+	writeEnds := []windows.Handle{outW, errW}
+	writeEndsOpen := true
+	closeWriteEnds := func() {
+		if writeEndsOpen {
+			writeEndsOpen = false
+			_ = windows.CloseHandle(outW)
+			_ = windows.CloseHandle(errW)
+		}
+	}
+	defer closeWriteEnds()
+
+	// Only the write ends are inherited, not every inheritable handle orbit has open.
+	attrs, err := windows.NewProcThreadAttributeList(1)
+	if err != nil {
+		return nil, nil, fmt.Errorf("create attribute list: %w", err)
+	}
+	defer attrs.Delete()
+	if err := attrs.Update(windows.PROC_THREAD_ATTRIBUTE_HANDLE_LIST, unsafe.Pointer(&writeEnds[0]), uintptr(len(writeEnds))*unsafe.Sizeof(writeEnds[0])); err != nil {
+		return nil, nil, fmt.Errorf("set inherited handles: %w", err)
+	}
+
+	var env *uint16
+	if err := windows.CreateEnvironmentBlock(&env, token, false); err != nil {
+		return nil, nil, fmt.Errorf("create user environment: %w", err)
+	}
+	defer func() { _ = windows.DestroyEnvironmentBlock(env) }()
+
+	app, err := windows.UTF16PtrFromString(executable)
+	if err != nil {
+		return nil, nil, fmt.Errorf("encode executable: %w", err)
+	}
+	cmdLine, err := windows.UTF16PtrFromString(windows.ComposeCommandLine(append([]string{executable}, args...)))
+	if err != nil {
+		return nil, nil, fmt.Errorf("encode command line: %w", err)
+	}
+	si := windows.StartupInfoEx{ProcThreadAttributeList: attrs.List()}
+	si.Cb = uint32(unsafe.Sizeof(si))
+	si.Flags = windows.STARTF_USESTDHANDLES | windows.STARTF_USESHOWWINDOW
+	si.ShowWindow = windows.SW_HIDE
+	si.StdOutput = outW
+	si.StdErr = errW
+	si.Desktop = windows.StringToUTF16Ptr(`winsta0\default`)
+	var pi windows.ProcessInformation
+	err = windows.CreateProcessAsUser(token, app, cmdLine, nil, nil, true,
+		windows.CREATE_UNICODE_ENVIRONMENT|windows.CREATE_NO_WINDOW|windows.EXTENDED_STARTUPINFO_PRESENT,
+		env, nil, &si.StartupInfo, &pi)
+	closeWriteEnds()
+	if err != nil {
+		return nil, nil, fmt.Errorf("create process as user: %w", err)
+	}
+	defer windows.CloseHandle(pi.Process) //nolint:errcheck
+	_ = windows.CloseHandle(pi.Thread)
+
+	var outBuf, errBuf bytes.Buffer
+	var wg sync.WaitGroup
+	for _, p := range []struct {
+		dst *bytes.Buffer
+		src *os.File
+	}{{&outBuf, outFile}, {&errBuf, errFile}} {
+		wg.Go(func() {
+			_, _ = io.Copy(p.dst, io.LimitReader(p.src, maxChildOutput))
+			// Keep draining, so a child writing more doesn't block.
+			_, _ = io.Copy(io.Discard, p.src)
+		})
+	}
+	done := make(chan struct{})
 	go func() {
-		// The thread is never unlocked, so Go ends it with the goroutine instead of reusing a
-		// thread that may still be impersonating the user.
-		defer prtCookieMu.Unlock()
-		runtime.LockOSThread()
-		cookie, err := userPRTCookiesOnThread(uri)
-		ch <- result{cookie, err}
+		wg.Wait()
+		close(done)
 	}()
 	select {
-	case res := <-ch:
-		return res.cookie, res.err
+	case <-done:
 	case <-ctx.Done():
-		return "", ctx.Err()
+		_ = windows.TerminateProcess(pi.Process, 1)
+		return nil, nil, ctx.Err()
 	}
+
+	if _, err := windows.WaitForSingleObject(pi.Process, windows.INFINITE); err != nil {
+		return nil, nil, fmt.Errorf("wait for process: %w", err)
+	}
+	var code uint32
+	if err := windows.GetExitCodeProcess(pi.Process, &code); err != nil {
+		return nil, nil, fmt.Errorf("get exit code: %w", err)
+	}
+	if code != 0 {
+		return outBuf.Bytes(), errBuf.Bytes(), fmt.Errorf("exit code %d", code)
+	}
+	return outBuf.Bytes(), errBuf.Bytes(), nil
 }
 
-func userPRTCookiesOnThread(uri string) (string, error) {
+// authorize sends the authorize request with the PRT SSO cookies of the user running this
+// process. It runs in the entra-device-token command, as the logged-in user.
+func authorize(ctx context.Context, authorizeURL string) (*authorizeResponse, error) {
+	u, err := url.Parse(authorizeURL)
+	if err != nil {
+		return nil, errors.New("invalid authorize URL")
+	}
+	return authorizeWithCookies(ctx, fleethttp.NewTransport(), authorizeURL, u.Query().Get("redirect_uri"), currentUserPRTCookies)
+}
+
+// currentUserPRTCookies returns the Cookie header with this process's user's PRT SSO cookies for
+// uri.
+func currentUserPRTCookies(_ context.Context, uri string) (string, error) {
+	// COM is initialized per thread, so keep this goroutine on one.
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
 	// S_FALSE (COM already initialized on the thread) is returned as an error.
 	if err := windows.CoInitializeEx(0, windows.COINIT_MULTITHREADED); err != nil && !errors.Is(err, syscall.Errno(windows.S_FALSE)) {
 		return "", fmt.Errorf("initialize COM: %w", err)
 	}
 	defer windows.CoUninitialize()
 
-	userToken, err := loggedInUserToken()
-	if err != nil {
-		return "", err
-	}
-	defer userToken.Close()
-
-	// Create the object before impersonating, so a COM registration in the user's registry hive
-	// can't load the user's code into this SYSTEM process.
 	mgr, err := newCookieInfoManager()
 	if err != nil {
 		return "", err
 	}
 	defer mgr.release()
-
-	if r, _, err := procImpersonateLoggedOnUser.Call(uintptr(userToken)); r == 0 {
-		return "", fmt.Errorf("impersonate logged-in user: %w", err)
-	}
 	cookies, err := mgr.cookiesForURI(uri)
-	if revertErr := windows.RevertToSelf(); revertErr != nil {
-		return "", fmt.Errorf("revert impersonation: %w", revertErr)
-	}
 	if err != nil {
 		return "", err
 	}
