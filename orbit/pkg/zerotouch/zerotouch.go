@@ -842,6 +842,9 @@ func (r *Runner) removeLeftovers() error {
 	if err := os.RemoveAll(filepath.Join(r.dir, ViewDir)); err != nil {
 		errs = append(errs, fmt.Errorf("remove view directory: %w", err))
 	}
+	if err := os.Remove(filepath.Join(r.dir, AccountFile)); err != nil && !errors.Is(err, os.ErrNotExist) {
+		errs = append(errs, fmt.Errorf("remove %s: %w", AccountFile, err))
+	}
 	if r.removeDownloadedComponents != nil {
 		if err := r.removeDownloadedComponents(); err != nil {
 			errs = append(errs, fmt.Errorf("remove downloaded sign-in screen components: %w", err))

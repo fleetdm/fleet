@@ -70,6 +70,7 @@ jobs:
             "./orbit/pkg/table/bitlocker_key_protectors/..."
             "./orbit/pkg/table/cis_audit/..."
             "./orbit/pkg/table/windowsupdatetable/..."
+            "./orbit/pkg/zerotouch/..."
           )
           Write-Host "Running Windows-specific Go tests for packages:"
           $packages | ForEach-Object { Write-Host "  $_" }

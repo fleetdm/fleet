@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 	"time"
 
@@ -397,7 +398,8 @@ func TestRunnerFullSetup(t *testing.T) {
 	h.step()
 	require.Len(t, h.sys.brokers, 3)
 
-	// The end user chooses a password and signs in.
+	// The end user chooses a password and signs in. The credential provider recorded the account it created.
+	require.NoError(t, os.WriteFile(filepath.Join(h.root, dirName, AccountFile), []byte(`{"username":"jane.doe2"}`), 0o600))
 	h.sys.consoleUser = `DESKTOP-1\jane.doe2`
 	h.step()
 	require.Equal(t, PhaseDone, h.phase())
@@ -417,6 +419,7 @@ func TestRunnerFullSetup(t *testing.T) {
 	require.True(t, h.sys.shiftF10Allowed)
 	require.Equal(t, 1, h.componentsRemoved)
 	require.NoDirExists(t, filepath.Join(h.root, dirName, ViewDir))
+	require.NoFileExists(t, filepath.Join(h.root, dirName, AccountFile))
 	require.Equal(t, []fleet.WindowsZeroTouchStatus{fleet.WindowsZeroTouchCompleted}, h.client.results)
 	require.Equal(t, SignInState{Phase: PhaseDone}, h.signInState())
 	require.Equal(t, []string{"password", "deleted"}, h.sys.setupAccountEvents)
@@ -1242,8 +1245,8 @@ func TestRunnerStateCantBeAccessed(t *testing.T) {
 	})
 
 	t.Run("gate can't be recorded as down", func(t *testing.T) {
-		if os.Geteuid() == 0 {
-			t.Skip("root can write a read-only directory")
+		if os.Geteuid() == 0 || runtime.GOOS == "windows" {
+			t.Skip("root, and anyone on Windows, can write a read-only directory")
 		}
 		h := newHarness(t)
 		h.toSignIn()
