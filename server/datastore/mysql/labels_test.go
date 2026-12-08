@@ -682,15 +682,15 @@ func testLabelsListHostsInLabelInaccessibleFleetSoftwareStatus(t *testing.T, db 
 		LabelUpdatedAt:  time.Now(),
 		PolicyUpdatedAt: time.Now(),
 		SeenTime:        time.Now(),
-		OsqueryHostID:   ptr.String("fs-56929-l-host"),
-		NodeKey:         ptr.String("fs-56929-l-host"),
+		OsqueryHostID:   new("fs-56929-l-host"),
+		NodeKey:         new("fs-56929-l-host"),
 		UUID:            "fs-56929-l-host",
 		Hostname:        "fs-56929-l-host.local",
 		Platform:        "darwin",
 	})
 	require.NoError(t, err)
 	require.NoError(t, db.AddHostsToTeam(ctx, fleet.NewAddHostsToTeamParams(&accessibleTeam.ID, []uint{host.ID})))
-	require.NoError(t, db.RecordLabelQueryExecutions(ctx, host, map[uint]*bool{label.ID: ptr.Bool(true)}, time.Now(), false))
+	require.NoError(t, db.RecordLabelQueryExecutions(ctx, host, map[uint]*bool{label.ID: new(true)}, time.Now(), false))
 
 	observer := &fleet.User{Teams: []fleet.UserTeam{{Team: *accessibleTeam, Role: fleet.RoleObserver}}}
 	filter := fleet.TeamFilter{User: observer, IncludeObserver: true}
