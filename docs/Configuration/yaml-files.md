@@ -974,7 +974,7 @@ The `ai_provider` section lets you [use your own AI provider](https://fleetdm.co
 - `provider` is the AI provider. Valid values: `anthropic` and `openai` (default: `""`).
 - `api_key` is the provider's API key. Required for `anthropic` and `openai`.
 - `models` sets the model ID for each tier. Both are required for `anthropic` and `openai`. Fleet sends `low` effort with both models. Models that don't support effort are used without it.
-  - `low` is used for configuration profile names and descriptions, and policy autofill (default: `""`).
+  - `low` is used for configuration profile names and descriptions, lookups during configuration profile generation, and policy autofill (default: `""`).
   - `high` is used for configuration profile generation (default: `""`).
 
 Can only be configured for "All fleets" (`org_settings`).
@@ -990,7 +990,7 @@ org_settings:
     api_key: $AI_PROVIDER_API_KEY
     models:
       low: claude-haiku-5-5
-      high: claude-opus-5-5
+      high: claude-sonnet-5-5
 ```
 
 ### features
