@@ -61,6 +61,9 @@ func NodeModulesDirs(home string) []string {
 	return nodeModulesDirsFor(runtime.GOOS, home)
 }
 
+// maxNodeVersions bounds the Node versions read per version manager.
+const maxNodeVersions = 32
+
 func nodeModulesDirsFor(goos, home string) []string {
 	dirs := []string{
 		filepath.Join(home, ".npm-global", "lib", "node_modules"),
@@ -89,9 +92,10 @@ func nodeModulesDirsFor(goos, home string) []string {
 		}
 	}
 	for _, pattern := range versioned {
-		if matches, _ := filepath.Glob(pattern); matches != nil {
-			dirs = append(dirs, matches...)
-		}
+		matches, _ := filepath.Glob(pattern)
+		// The version directories are the user's to create, and every npm
+		// agent is probed in each one.
+		dirs = append(dirs, matches[:min(len(matches), maxNodeVersions)]...)
 	}
 	return dirs
 }

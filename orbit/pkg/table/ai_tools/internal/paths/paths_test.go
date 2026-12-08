@@ -1,8 +1,10 @@
 package paths
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -35,4 +37,18 @@ func TestNodeModulesDirsSystemPrefixes(t *testing.T) {
 	t.Setenv("ProgramFiles", filepath.Join("X:", "Program Files"))
 	require.Contains(t, nodeModulesDirsFor("windows", "/home/u"),
 		filepath.Join("X:", "Program Files", "nodejs", "node_modules"))
+}
+
+func TestNodeModulesDirsBoundedPerManager(t *testing.T) {
+	home := t.TempDir()
+	for i := range maxNodeVersions + 20 {
+		require.NoError(t, os.MkdirAll(filepath.Join(home, ".nvm", "versions", "node", fmt.Sprintf("v%03d", i), "lib", "node_modules"), 0o755))
+	}
+	n := 0
+	for _, d := range nodeModulesDirsFor("linux", home) {
+		if strings.Contains(d, ".nvm") {
+			n++
+		}
+	}
+	require.Equal(t, maxNodeVersions, n)
 }

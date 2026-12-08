@@ -366,7 +366,9 @@ func agentBinDirsFor(goos, home string) []string {
 			filepath.Join(home, "Library", "pnpm", "bin"))
 	default:
 		dirs = append(dirs, "/usr/local/bin", "/opt/homebrew/bin", "/usr/bin",
-			"/snap/bin", "/home/linuxbrew/.linuxbrew/bin",
+			// Not /home/linuxbrew/.linuxbrew/bin: Homebrew on Linux gives that
+			// tree to the user who installed it, so it is no system dir.
+			"/snap/bin",
 			filepath.Join(home, ".local", "share", "pnpm"),
 			filepath.Join(home, ".local", "share", "pnpm", "bin"))
 	}

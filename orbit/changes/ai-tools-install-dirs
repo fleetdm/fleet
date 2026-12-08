@@ -1,1 +1,1 @@
-* Fixed the fleetd `ai_tools` table not reporting AI agents installed by Scoop, WinGet, nvm-windows, Volta, fnm, pnpm, asdf, mise, Snap, or Linuxbrew, and npm packages under `/usr/lib/node_modules`.
+* Fixed the fleetd `ai_tools` table not reporting AI agents installed by Scoop, WinGet, nvm-windows, Volta, fnm, pnpm, asdf, mise, or Snap, and npm packages under `/usr/lib/node_modules`.

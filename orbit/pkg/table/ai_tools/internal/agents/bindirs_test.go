@@ -22,7 +22,7 @@ func TestAgentBinDirsCoverPackageManagers(t *testing.T) {
 			filepath.Join("X:", "Program Files", "nodejs"),
 		},
 		"linux": {
-			"/usr/bin", "/snap/bin", "/home/linuxbrew/.linuxbrew/bin",
+			"/usr/bin", "/snap/bin",
 			filepath.Join(home, ".volta", "bin"),
 			filepath.Join(home, ".local", "share", "pnpm"),
 			filepath.Join(home, ".local", "share", "pnpm", "bin"),
@@ -42,6 +42,7 @@ func TestAgentBinDirsCoverPackageManagers(t *testing.T) {
 		}
 		for _, d := range got {
 			require.NotContains(t, d, "chocolatey", "user-creatable machine dir")
+			require.NotContains(t, d, "linuxbrew", "owned by the installing user")
 		}
 		// Every platform keeps the per-user dirs native installers share.
 		require.Contains(t, got, filepath.Join(home, ".local", "bin"), goos)
