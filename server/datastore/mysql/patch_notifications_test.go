@@ -455,6 +455,7 @@ func testPatchNotificationInstallAt(t *testing.T, ds *Datastore) {
 	})
 	read, err = ds.GetPatchNotification(ctx, notificationUUID)
 	require.NoError(t, err)
+	require.NotNil(t, read)
 	require.NotNil(t, read.NextAttemptAt)
 	require.WithinDuration(t, sentAt, *read.NextAttemptAt, time.Millisecond)
 
