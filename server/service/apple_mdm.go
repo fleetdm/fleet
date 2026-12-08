@@ -23,6 +23,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/fleetdm/fleet/v4/pkg/file"
 	shared_mdm "github.com/fleetdm/fleet/v4/pkg/mdm"
@@ -240,6 +241,9 @@ func (svc *Service) parseAndValidateAppleConfigProfile(ctx context.Context, team
 
 	cp, err := fleet.NewMDMAppleConfigProfile([]byte(expanded), &teamID)
 	if err != nil {
+		if errors.Is(err, mobileconfig.ErrEmptyPayloadDisplayName) {
+			return nil, nil, "", ctxerr.Wrap(ctx, &fleet.BadRequestError{Message: "The file's PayloadDisplayName can't be empty."})
+		}
 		return nil, nil, "", ctxerr.Wrap(ctx, &fleet.BadRequestError{
 			Message: fmt.Sprintf("failed to parse config profile: %s", err.Error()),
 		})
@@ -255,6 +259,9 @@ func (svc *Service) parseAndValidateAppleConfigProfile(ctx context.Context, team
 	}
 	if name != "" {
 		cp.Name = name
+	} else if utf8.RuneCountInString(cp.Name) > fleet.MaxProfileNameLength {
+		return nil, nil, "", ctxerr.Wrap(ctx, fleet.NewInvalidArgumentError("name",
+			fmt.Sprintf("The file's PayloadDisplayName can't be longer than %d characters.", fleet.MaxProfileNameLength)))
 	}
 	if err := fleet.ValidateMDMProfileName(cp.Name); err != nil {
 		return nil, nil, "", ctxerr.Wrap(ctx, err)

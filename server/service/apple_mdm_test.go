@@ -853,6 +853,68 @@ func TestNewMDMAppleConfigProfileCustomHostVitalErrors(t *testing.T) {
 	})
 }
 
+func TestNewMDMAppleConfigProfilePayloadDisplayNameErrors(t *testing.T) {
+	svc, ctx, ds, _ := setupAppleMDMService(t, &fleet.LicenseInfo{Tier: fleet.TierPremium})
+	ctx = viewer.NewContext(ctx, viewer.Viewer{User: &fleet.User{GlobalRole: new(fleet.RoleAdmin)}})
+	ds.GetGroupedCertificateAuthoritiesFunc = func(ctx context.Context, includeSecrets bool) (*fleet.GroupedCertificateAuthorities, error) {
+		return &fleet.GroupedCertificateAuthorities{}, nil
+	}
+	var savedName string
+	ds.NewMDMAppleConfigProfileFunc = func(ctx context.Context, cp fleet.MDMAppleConfigProfile, usesVars []fleet.FleetVarName) (*fleet.MDMAppleConfigProfile, error) {
+		savedName = cp.Name
+		return &cp, nil
+	}
+	ds.BulkSetPendingMDMHostProfilesFunc = func(ctx context.Context, hids, tids []uint, puuids, uuids []string,
+	) (updates fleet.MDMProfilesUpdates, err error) {
+		return fleet.MDMProfilesUpdates{}, nil
+	}
+
+	add := func(displayName, name string) error {
+		savedName = ""
+		_, err := svc.NewMDMAppleConfigProfile(ctx, 0, mcBytesForTest(displayName, "test.identifier", "UUID"), nil, fleet.LabelsIncludeAll, nil, name, "", false, false)
+		return err
+	}
+	tooLong := strings.Repeat("é", fleet.MaxProfileNameLength+1)
+
+	t.Run("empty PayloadDisplayName is named even when a name is given", func(t *testing.T) {
+		err := add("", "Given name")
+		var badReq *fleet.BadRequestError
+		require.ErrorAs(t, err, &badReq)
+		require.Equal(t, "The file's PayloadDisplayName can't be empty.", badReq.Message)
+	})
+
+	t.Run("too long PayloadDisplayName is named when no name is given", func(t *testing.T) {
+		err := add(tooLong, "")
+		var invalidArgErr *fleet.InvalidArgumentError
+		require.ErrorAs(t, err, &invalidArgErr)
+		require.Equal(t, []map[string]string{{
+			"name":   "name",
+			"reason": "The file's PayloadDisplayName can't be longer than 255 characters.",
+		}}, invalidArgErr.Invalid())
+	})
+
+	t.Run("too long PayloadDisplayName is ignored when a name is given", func(t *testing.T) {
+		require.NoError(t, add(tooLong, "Given name"))
+		require.Equal(t, "Given name", savedName)
+	})
+
+	t.Run("too long given name keeps the name length message", func(t *testing.T) {
+		err := add("Short", tooLong)
+		var invalidArgErr *fleet.InvalidArgumentError
+		require.ErrorAs(t, err, &invalidArgErr)
+		require.Equal(t, []map[string]string{{
+			"name":   "name",
+			"reason": fleet.MaxProfileNameLengthErrMsg + ".",
+		}}, invalidArgErr.Invalid())
+	})
+
+	t.Run("PayloadDisplayName at the limit counts runes, not bytes", func(t *testing.T) {
+		atLimit := strings.Repeat("é", fleet.MaxProfileNameLength)
+		require.NoError(t, add(atLimit, ""))
+		require.Equal(t, atLimit, savedName)
+	})
+}
+
 func TestNewMDMAppleDeclarationCustomHostVitalErrors(t *testing.T) {
 	svc, ctx, ds, _ := setupAppleMDMService(t, &fleet.LicenseInfo{Tier: fleet.TierPremium})
 	ctx = viewer.NewContext(ctx, viewer.Viewer{User: &fleet.User{GlobalRole: new(fleet.RoleAdmin)}})
