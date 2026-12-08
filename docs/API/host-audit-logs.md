@@ -591,7 +591,7 @@ This activity contains the following fields:
 
 ### canceled_setup_experience
 
-Generated when macOS setup experience is canceled due to software install failure.
+Generated when the setup experience on macOS or Windows is canceled: a required software install failed, Windows Autopilot setup ran for more than 3 hours, or Windows zero-touch setup ran for more than 3 hours while the fleet requires every software install to succeed. "software_title" and "software_title_id" are the software that was still installing, or empty if none was.
 
 This activity contains the following fields:
 - "host_id": ID of the host.
