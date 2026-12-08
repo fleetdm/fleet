@@ -771,12 +771,12 @@ func TestHostListOptionsSoftwarePackageIDAlias(t *testing.T) {
 		{
 			name:   "software_package_id alone",
 			query:  "software_title_id=5&software_package_id=7",
-			wantID: ptr.Uint(7),
+			wantID: new(uint(7)),
 		},
 		{
 			name:   "software_installer_id alone still works",
 			query:  "software_title_id=5&software_installer_id=7",
-			wantID: ptr.Uint(7),
+			wantID: new(uint(7)),
 		},
 		{
 			name:    "both names in one request",

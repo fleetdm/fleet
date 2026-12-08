@@ -525,8 +525,8 @@ func TestSoftwarePackageListItemMarshalJSONEmitsIDAlias(t *testing.T) {
 	var decoded map[string]any
 	require.NoError(t, json.Unmarshal(data, &decoded))
 
-	require.Equal(t, float64(42), decoded["id"], "id alias should match installer_id")
-	require.Equal(t, float64(42), decoded["installer_id"], "installer_id should still be present")
+	require.InDelta(t, 42, decoded["id"], 0, "id alias should match installer_id")
+	require.InDelta(t, 42, decoded["installer_id"], 0, "installer_id should still be present")
 	require.Equal(t, "example.pkg", decoded["name"])
 }
 
@@ -544,8 +544,8 @@ func TestSoftwareInstallerMarshalJSONEmitsIDAlias(t *testing.T) {
 	var decoded map[string]any
 	require.NoError(t, json.Unmarshal(data, &decoded))
 
-	require.Equal(t, float64(7), decoded["id"], "id alias should match installer_id")
-	require.Equal(t, float64(7), decoded["installer_id"], "installer_id should still be present")
+	require.InDelta(t, 7, decoded["id"], 0, "id alias should match installer_id")
+	require.InDelta(t, 7, decoded["installer_id"], 0, "installer_id should still be present")
 	require.Equal(t, "example.pkg", decoded["name"])
 }
 
@@ -563,6 +563,6 @@ func TestSoftwarePackageResponseMarshalJSONEmitsPackageIDAlias(t *testing.T) {
 	var decoded map[string]any
 	require.NoError(t, json.Unmarshal(data, &decoded))
 
-	require.Equal(t, float64(99), decoded["package_id"], "package_id alias should match installer_id")
-	require.Equal(t, float64(99), decoded["installer_id"], "installer_id should still be present")
+	require.InDelta(t, 99, decoded["package_id"], 0, "package_id alias should match installer_id")
+	require.InDelta(t, 99, decoded["installer_id"], 0, "installer_id should still be present")
 }
