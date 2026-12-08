@@ -16107,7 +16107,7 @@ Get a list of all software.
 ```json
 {
   "counts_updated_at": "2026-06-04T12:34:56Z",
-  "count": 3,
+  "count": 4,
   "software_titles": [
     {
       "id": 2792,
@@ -16162,6 +16162,69 @@ Get a list of all software.
       "app_store_app": null,
       "bundle_identifier": "com.tinyspeck.slackmacgap",
       "hash_sha256": "f7e4cba7676dacb03ac4cdbe5a99cc1d80ef751c484a13c6a7cf6a93de4a494e",
+      "display_name": ""
+    },
+    {
+      "id": 3215,
+      "name": "Maccy",
+      "icon_url": null,
+      "source": "apps",
+      "ai_tool": false,
+      "extension_for": "",
+      "browser": "",
+      "hosts_count": 12,
+      "versions_count": 1,
+      "versions": [
+          {
+              "id": 708342,
+              "version": "2.6.1",
+              "vulnerabilities": null
+          }
+      ],
+      "packages": [
+          {
+              "name": "Maccy.app.zip",
+              "automatic_install_policies": [
+                  {
+                      "id": 87,
+                      "name": "macOS - Maccy up to date",
+                      "type": "patch",
+                      "patch_when_closed": true
+                  }
+              ],
+              "version": "2.6.1",
+              "platform": "darwin",
+              "self_service": false,
+              "package_url": "",
+              "patch_policy": {
+                  "id": 87,
+                  "name": "macOS - Maccy up to date",
+                  "patch_when_closed": true,
+                  "notify_before_patching": false,
+                  "patch_deadline": false,
+                  "continuous_automations_enabled": true
+              }
+          }
+      ],
+      "software_package": {
+          "name": "Maccy.app.zip",
+          "automatic_install_policies": [
+              {
+                  "id": 87,
+                  "name": "macOS - Maccy up to date",
+                  "type": "patch",
+                  "patch_when_closed": true
+              }
+          ],
+          "version": "2.6.1",
+          "platform": "darwin",
+          "self_service": false,
+          "last_install": null,
+          "last_uninstall": null,
+          "package_url": ""
+      },
+      "app_store_app": null,
+      "bundle_identifier": "org.p0deje.Maccy",
       "display_name": ""
     },
     {
@@ -16224,6 +16287,10 @@ Get a list of all software.
 Each entry in `versions` includes `release` when set. For `rpm_packages`, it's the package release (for example, `1.212.el6`). For `go_binaries`, it's the version of the Go toolchain the binary was built with (for example, `go1.26.1`). Fleet uses it to detect Go standard library vulnerabilities, so the same binary version built with two toolchains is listed as two versions.
 
 A software title can have more than one package. The `packages` array lists all packages added for the title. `software_package` is kept for backwards compatibility and contains the oldest (first added) package; it's `null` when no package is available.
+
+When `fleet_id` is specified, each package's `automatic_install_policies` lists the policies that install it. A patch policy (`"type": "patch"`) also includes `patch_when_closed`, `notify_before_patching`, and `patch_deadline` when they're `true`. If all three are omitted, Fleet patches as soon as the policy fails.
+
+`patch_policy` is included on Fleet-maintained app packages when the software title has a patch policy, including a patch policy that doesn't install the software (end user initiated). It's omitted otherwise.
 
 ### List software versions
 
