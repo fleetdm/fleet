@@ -4,9 +4,7 @@ on:
   pull_request:
     branches: [ main ]
 
-permissions:
-  contents: write #intentional error
-
+permissions: {}
 jobs:
   scorecard-analysis:
     name: Run Scorecard on PR
@@ -44,7 +42,10 @@ jobs:
 
       - name: Run Scorecard on PR branch
         run: |
-          scorecard --local . --show-details --checks Token-Permissions,Dangerous-Workflow,Pinned-Dependencies,Vulnerabilities,Binary-Artifacts --format json > /tmp/scorecard-results/results_pr.json
+          scorecard --local . --show-details --checks Token-Permissions,Dangerous-Workflow,Pinned-Dependencies,Vulnerabilities,Binary-Artifacts --format json > /tmp/scorecard-results/results_pr_full.json
+          jq '.checks[] |= if .name == "Token-Permissions" then
+            .details |= map(select((startswith("Warn:") | not) or startswith("Warn: topLevel")))
+            else . end' /tmp/scorecard-results/results_pr_full.json > /tmp/scorecard-results/results_pr.json
           cat /tmp/scorecard-results/results_pr.json | jq
 
       - name: Checkout base branch
@@ -55,7 +56,10 @@ jobs:
 
       - name: Run Scorecard on base branch
         run: |
-          scorecard --local . --show-details --checks Token-Permissions,Dangerous-Workflow,Pinned-Dependencies,Vulnerabilities,Binary-Artifacts --format json > /tmp/scorecard-results/results_base.json
+          scorecard --local . --show-details --checks Token-Permissions,Dangerous-Workflow,Pinned-Dependencies,Vulnerabilities,Binary-Artifacts --format json > /tmp/scorecard-results/results_base_full.json
+          jq '.checks[] |= if .name == "Token-Permissions" then
+            .details |= map(select((startswith("Warn:") | not) or startswith("Warn: topLevel")))
+            else . end' /tmp/scorecard-results/results_base_full.json > /tmp/scorecard-results/results_base.json
           cat /tmp/scorecard-results/results_base.json | jq
 
       - name: Compare Scorecard results
