@@ -69,6 +69,9 @@ type SoftwareInstallerURL struct {
 // SoftwareInstaller represents a software installer package that can be used to install software on
 // hosts in Fleet.
 type SoftwareInstaller struct {
+	// ID mirrors InstallerID so callers can migrate off the deprecated
+	// `installer_id` key. Datastore methods call HydrateIDAlias after scan.
+	ID uint `json:"id" db:"-"`
 	// TeamID is the ID of the team. A value of nil means it is scoped to hosts that are assigned to
 	// no team.
 	TeamID *uint `json:"fleet_id" db:"team_id"`
@@ -161,18 +164,13 @@ type SoftwareInstaller struct {
 	UninstallScriptEdited bool `json:"-" db:"uninstall_script_edited"`
 }
 
-// MarshalJSON emits `id` alongside `installer_id` with the same value so callers
-// can migrate off the deprecated `installer_id` key.
-func (s SoftwareInstaller) MarshalJSON() ([]byte, error) {
-	// the alias type has no methods, so marshaling it avoids infinite recursion
-	type alias SoftwareInstaller
-	return json.Marshal(struct {
-		ID uint `json:"id"`
-		alias
-	}{
-		ID:    s.InstallerID,
-		alias: alias(s),
-	})
+// HydrateIDAlias mirrors InstallerID into ID so JSON responses carry the new
+// `id` key. Datastore methods call this after scan.
+func (s *SoftwareInstaller) HydrateIDAlias() {
+	if s == nil {
+		return
+	}
+	s.ID = s.InstallerID
 }
 
 // SoftwarePackageResponse is the response type used when applying software by batch.
@@ -182,6 +180,9 @@ type SoftwarePackageResponse struct {
 	TeamID *uint `json:"fleet_id" db:"team_id"`
 	// TitleID is the id of the software title associated with the software installer.
 	TitleID *uint `json:"title_id" db:"title_id"`
+	// PackageID mirrors InstallerID so callers can migrate off the deprecated
+	// `installer_id` key. Hydrated by callers that build this struct.
+	PackageID uint `json:"package_id" db:"-"`
 	// InstallerID is the row ID of the specific software_installers entry this
 	// response describes. Zero for in-house apps, which come from a different
 	// table. GitOps uses this to pin a policy to the exact package the YAML
@@ -208,18 +209,13 @@ type SoftwarePackageResponse struct {
 	LocalIconPath string `json:"-" db:"-"`
 }
 
-// MarshalJSON emits `package_id` alongside `installer_id` with the same value so
-// callers can migrate off the deprecated `installer_id` key.
-func (p SoftwarePackageResponse) MarshalJSON() ([]byte, error) {
-	// the alias type has no methods, so marshaling it avoids infinite recursion
-	type alias SoftwarePackageResponse
-	return json.Marshal(struct {
-		PackageID uint `json:"package_id"`
-		alias
-	}{
-		PackageID: p.InstallerID,
-		alias:     alias(p),
-	})
+// HydrateIDAlias mirrors InstallerID into PackageID so JSON responses carry the
+// new `package_id` key. Callers that build this struct invoke this.
+func (p *SoftwarePackageResponse) HydrateIDAlias() {
+	if p == nil {
+		return
+	}
+	p.PackageID = p.InstallerID
 }
 
 func (p SoftwarePackageResponse) GetTeamID() uint {
@@ -1102,7 +1098,9 @@ type SoftwarePackageOrApp struct {
 // SoftwarePackageListItem is the trimmed list-response package shape; it omits the
 // host-only last_install/last_uninstall fields that SoftwarePackageOrApp carries.
 type SoftwarePackageListItem struct {
-	// InstallerID is the per-package id used to pin a policy to a specific package.
+	// ID is the per-package id. Mirrors InstallerID so callers can migrate off
+	// the deprecated `installer_id` key.
+	ID                       uint                     `json:"id"`
 	InstallerID              uint                     `json:"installer_id"`
 	HashSHA256               string                   `json:"hash_sha256"`
 	Name                     string                   `json:"name"`
@@ -1115,20 +1113,6 @@ type SoftwarePackageListItem struct {
 	FleetMaintainedAppID     *uint                    `json:"fleet_maintained_app_id"`
 	FleetMaintainedVersions  []FleetMaintainedVersion `json:"fleet_maintained_versions,omitempty"`
 	InstallDuringSetup       *bool                    `json:"install_during_setup,omitempty"`
-}
-
-// MarshalJSON emits `id` alongside `installer_id` with the same value so callers
-// can migrate off the deprecated `installer_id` key.
-func (s SoftwarePackageListItem) MarshalJSON() ([]byte, error) {
-	// the alias type has no methods, so marshaling it avoids infinite recursion
-	type alias SoftwarePackageListItem
-	return json.Marshal(struct {
-		ID uint `json:"id"`
-		alias
-	}{
-		ID:    s.InstallerID,
-		alias: alias(s),
-	})
 }
 
 type SoftwarePackageSpec struct {

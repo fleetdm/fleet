@@ -7,6 +7,7 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/fleetdm/fleet/v4/server/ptr"
 	"github.com/stretchr/testify/require"
@@ -515,6 +516,7 @@ func TestSoftwarePackageListItemMarshalJSONEmitsIDAlias(t *testing.T) {
 	t.Parallel()
 
 	pkg := SoftwarePackageListItem{
+		ID:          42,
 		InstallerID: 42,
 		Name:        "example.pkg",
 	}
@@ -537,6 +539,7 @@ func TestSoftwareInstallerMarshalJSONEmitsIDAlias(t *testing.T) {
 		InstallerID: 7,
 		Name:        "example.pkg",
 	}
+	installer.HydrateIDAlias()
 
 	data, err := json.Marshal(installer)
 	require.NoError(t, err)
@@ -556,6 +559,7 @@ func TestSoftwarePackageResponseMarshalJSONEmitsPackageIDAlias(t *testing.T) {
 		InstallerID: 99,
 		URL:         "https://example.com/pkg",
 	}
+	resp.HydrateIDAlias()
 
 	data, err := json.Marshal(resp)
 	require.NoError(t, err)
@@ -565,4 +569,68 @@ func TestSoftwarePackageResponseMarshalJSONEmitsPackageIDAlias(t *testing.T) {
 
 	require.InDelta(t, 99, decoded["package_id"], 0, "package_id alias should match installer_id")
 	require.InDelta(t, 99, decoded["installer_id"], 0, "installer_id should still be present")
+}
+
+// legacyPackageListItem mirrors SoftwarePackageListItem field-for-field but
+// WITHOUT the new ID alias field. It approximates the pre-alias encode cost for
+// the benchmark below. Keep in sync with SoftwarePackageListItem.
+type legacyPackageListItem struct {
+	InstallerID              uint                     `json:"installer_id"`
+	HashSHA256               string                   `json:"hash_sha256"`
+	Name                     string                   `json:"name"`
+	AutomaticInstallPolicies []AutomaticInstallPolicy `json:"automatic_install_policies"`
+	Version                  string                   `json:"version"`
+	Platform                 string                   `json:"platform"`
+	SelfService              *bool                    `json:"self_service,omitempty"`
+	PackageURL               *string                  `json:"package_url"`
+	UploadedAt               time.Time                `json:"uploaded_at"`
+	FleetMaintainedAppID     *uint                    `json:"fleet_maintained_app_id"`
+	FleetMaintainedVersions  []FleetMaintainedVersion `json:"fleet_maintained_versions,omitempty"`
+	InstallDuringSetup       *bool                    `json:"install_during_setup,omitempty"`
+}
+
+func BenchmarkSoftwarePackageListItemMarshal(b *testing.B) {
+	const N = 2000 // ~1000 titles * 2 packages each, catalog-sized
+
+	pkgs := make([]SoftwarePackageListItem, N)
+	legacy := make([]legacyPackageListItem, N)
+	for i := range N {
+		pkgs[i] = SoftwarePackageListItem{
+			ID:          uint(i + 1),
+			InstallerID: uint(i + 1),
+			HashSHA256:  "abc123def456",
+			Name:        "example.pkg",
+			Version:     "1.2.3",
+			Platform:    "darwin",
+			UploadedAt:  time.Now(),
+		}
+		legacy[i] = legacyPackageListItem{
+			InstallerID: uint(i + 1),
+			HashSHA256:  "abc123def456",
+			Name:        "example.pkg",
+			Version:     "1.2.3",
+			Platform:    "darwin",
+			UploadedAt:  time.Now(),
+		}
+	}
+
+	b.Run("legacy_no_alias", func(b *testing.B) {
+		b.ReportAllocs()
+		for b.Loop() {
+			_, err := json.Marshal(legacy)
+			if err != nil {
+				b.Fatal(err)
+			}
+		}
+	})
+
+	b.Run("with_id_alias", func(b *testing.B) {
+		b.ReportAllocs()
+		for b.Loop() {
+			_, err := json.Marshal(pkgs)
+			if err != nil {
+				b.Fatal(err)
+			}
+		}
+	})
 }
