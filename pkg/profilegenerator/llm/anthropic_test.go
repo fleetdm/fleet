@@ -119,7 +119,7 @@ func TestAnthropicSettingsFollowModelCapabilities(t *testing.T) {
 		{name: "no capabilities: Haiku 4.5 rules", model: "claude-haiku-4-5-20251001", capabilities: `null`},
 		{name: "no capabilities: Sonnet 5.5 rules", model: "claude-sonnet-5-5", capabilities: `null`, wantEffort: true, wantThinking: "between_tools", wantFallback: true},
 		{name: "no capabilities: other models", model: "claude-opus-5-5", capabilities: `null`, wantEffort: true, wantThinking: "disabled"},
-		// fleetdm.com only sends the fallback with the exact model ID.
+		// The fallback is only sent with the exact model ID.
 		{name: "dated Sonnet 5.5 snapshot gets no fallback", model: "claude-sonnet-5-5-20261001", capabilities: `null`, wantEffort: true, wantThinking: "disabled"},
 		{name: "lookup failed: rules", model: "claude-haiku-4-5", lookupFails: true},
 	}
@@ -314,7 +314,7 @@ func TestAnthropicRecordedResponses(t *testing.T) {
 		})
 	}
 
-	// The capabilities each model reports give the same settings fleetdm.com sends by model name.
+	// The capabilities each model reports give the same settings as going by model name.
 	for _, tc := range []struct {
 		model        string
 		wantEffort   bool
