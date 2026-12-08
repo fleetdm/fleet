@@ -454,6 +454,7 @@ func TestInitiateMDMSSOWindowsZeroTouch(t *testing.T) {
 		zeroTouchHost *fleet.WindowsZeroTouchHost
 		token         string
 		idpConfigured bool
+		badMetadata   bool
 		// prompted is whether Fleet asked the host's end user to sign in at orbit enrollment.
 		prompted bool
 		wantErr  func(t *testing.T, err error)
@@ -490,6 +491,16 @@ func TestInitiateMDMSSOWindowsZeroTouch(t *testing.T) {
 			},
 		},
 		{
+			name: "an IdP that can't start the sign-in isn't reported as missing", zeroTouchHost: held, token: token, idpConfigured: true,
+			badMetadata: true,
+			wantErr: func(t *testing.T, err error) {
+				var noIdP *fleet.WindowsZeroTouchNoIdPError
+				require.NotErrorAs(t, err, &noIdP)
+				var authFailed *fleet.AuthFailedError
+				require.NotErrorAs(t, err, &authFailed)
+			},
+		},
+		{
 			name: "no IdP without a token stays a bad request", prompted: true,
 			wantErr: func(t *testing.T, err error) {
 				var noIdP *fleet.WindowsZeroTouchNoIdPError
@@ -505,7 +516,11 @@ func TestInitiateMDMSSOWindowsZeroTouch(t *testing.T) {
 	}
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			svc, ds := newMDMSSOTestService(t, mdmSSOTestAppConfig("https://fleet.example.com", tc.idpConfigured), config.TestConfig())
+			appConfig := mdmSSOTestAppConfig("https://fleet.example.com", tc.idpConfigured)
+			if tc.badMetadata {
+				appConfig.MDM.EndUserAuthentication.Metadata = "not metadata"
+			}
+			svc, ds := newMDMSSOTestService(t, appConfig, config.TestConfig())
 			if tc.prompted {
 				seedEndUserAuthPrompt(t, svc, hostUUID)
 			}
