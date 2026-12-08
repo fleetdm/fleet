@@ -1,6 +1,6 @@
 # Find the software seats nobody opens before your next renewal
 
-*Your renewal quote counts installs. This dashboard counts opens.*
+*Your renewal quote counts licenses. Fleet counts installs and opens.*
 
 ## Key takeaways
 
