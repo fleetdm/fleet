@@ -126,11 +126,11 @@ if [[ -z "$NEW_APP" ]]; then
 fi
 APP_NAME=$(basename "$NEW_APP")
 
+rm -rf "$TMPDIR/$APP_NAME.bkp" "$APPDIR/.$APP_NAME.fleet-new" || exit 1
 for app in "$APPDIR"/QGIS-final-*.app; do
   [[ -d "$app" ]] && quit_app_at_path "$app"
 done
 
-rm -rf "$TMPDIR/$APP_NAME.bkp" "$APPDIR/.$APP_NAME.fleet-new" || exit 1
 if ! cp -R "$NEW_APP" "$APPDIR/.$APP_NAME.fleet-new"; then
   rm -rf "$APPDIR/.$APP_NAME.fleet-new"
   exit 1

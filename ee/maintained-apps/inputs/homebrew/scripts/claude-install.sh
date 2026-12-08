@@ -192,8 +192,8 @@ relaunch_application() {
 # extract contents
 unzip "$INSTALLER_PATH" -d "$TMPDIR" || exit 1
 # copy to the applications folder
-quit_and_track_application 'com.anthropic.claudefordesktop' || exit 1
 rm -rf "$APPDIR/.Claude.app.fleet-new" || exit 1
+quit_and_track_application 'com.anthropic.claudefordesktop' || exit 1
 if ! cp -R "$TMPDIR/Claude.app" "$APPDIR/.Claude.app.fleet-new"; then
 	rm -rf "$APPDIR/.Claude.app.fleet-new"
 	exit 1

@@ -247,6 +247,10 @@ remove_stale_updater_bundles() {
 }
 
 # copy to the applications folder
+if ! rm -rf "$APPDIR/.Microsoft Edge.app.fleet-new"; then
+	echo "Installation failed"
+	exit 1
+fi
 quit_and_track_application 'com.microsoft.edgemac' || exit 1
 
 # Clean up any existing backup files before creating a new one
@@ -254,10 +258,6 @@ cleanup_backup_files
 
 # Copy beside the installed app, then swap the two with renames, so Edge isn't
 # missing from /Applications long enough for the Dock to unpin it.
-if ! rm -rf "$APPDIR/.Microsoft Edge.app.fleet-new"; then
-	echo "Installation failed"
-	exit 1
-fi
 if ! cp -R "$TMPDIR/Microsoft Edge.app" "$APPDIR/.Microsoft Edge.app.fleet-new"; then
 	rm -rf "$APPDIR/.Microsoft Edge.app.fleet-new"
 	echo "Installation failed"

@@ -193,6 +193,7 @@ is_app_owner() {
 # extract contents
 ditto -x -k "$INSTALLER_PATH" "$TMPDIR" || exit 1
 # copy to the applications folder
+rm -rf "$APPDIR/.ChatGPT.app.fleet-new" || exit 1
 # ChatGPT reports com.openai.codex since OpenAI rebuilt it on the Codex app;
 # older installs report com.openai.chat. Quit only the app being replaced, so a
 # running ChatGPT Classic or Codex.app with the other ID stays open.
@@ -210,7 +211,6 @@ fi
 if ! is_app_owner "$target_user"; then
 	target_user=$(defaults read /Library/Preferences/com.apple.loginwindow lastUserName 2>/dev/null)
 fi
-rm -rf "$APPDIR/.ChatGPT.app.fleet-new" || exit 1
 if ! cp -R "$TMPDIR/ChatGPT.app" "$APPDIR/.ChatGPT.app.fleet-new"; then
 	rm -rf "$APPDIR/.ChatGPT.app.fleet-new"
 	exit 1

@@ -195,11 +195,8 @@ if [[ -n "$min_os" && "$(printf '%s\n' "$min_os" "$os" | sort -V | head -n1)" !=
 fi
 
 # copy to the applications folder
+rm -rf "$APPDIR/.Homebrew.app.fleet-new" || exit 1
 quit_and_track_application 'sh.brew.app' || exit 1
-if ! rm -rf "$APPDIR/.Homebrew.app.fleet-new"; then
-	relaunch_application 'sh.brew.app'
-	exit 1
-fi
 if ! cp -R "$TMPDIR/Homebrew.app" "$APPDIR/.Homebrew.app.fleet-new"; then
 	rm -rf "$APPDIR/.Homebrew.app.fleet-new"
 	relaunch_application 'sh.brew.app'

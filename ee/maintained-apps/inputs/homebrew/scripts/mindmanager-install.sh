@@ -223,6 +223,7 @@ if [[ ! "$NEW_BUNDLE_ID" =~ ^com\.mindjet\.mindmanager\.[0-9]+$ ]]; then
 	exit 1
 fi
 # copy to the applications folder
+rm -rf "$APPDIR/.MindManager.app.fleet-new" || exit 1
 quit_and_track_application "$NEW_BUNDLE_ID" || exit 1
 NEW_WAS_RUNNING_VAR="APP_WAS_RUNNING_${NEW_BUNDLE_ID//[^[:alnum:]_]/_}"
 NEW_WAS_RUNNING="${!NEW_WAS_RUNNING_VAR}"
@@ -253,10 +254,6 @@ reopen_quit_apps() {
 		relaunch_application "$OLD_BUNDLE_ID"
 	fi
 }
-if ! rm -rf "$APPDIR/.MindManager.app.fleet-new"; then
-	reopen_quit_apps 1
-	exit 1
-fi
 if ! cp -R "$TMPDIR/MindManager.app" "$APPDIR/.MindManager.app.fleet-new"; then
 	rm -rf "$APPDIR/.MindManager.app.fleet-new"
 	reopen_quit_apps 1

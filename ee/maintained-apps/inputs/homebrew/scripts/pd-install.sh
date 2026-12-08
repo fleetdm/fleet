@@ -228,11 +228,11 @@ if [ -z "$APP_BUNDLE" ]; then
 fi
 APP_NAME=$(basename "$APP_BUNDLE")
 # copy to the applications folder
-if ! quit_and_track_application 'info.puredata.pd.pd-gui'; then
+if ! rm -rf "$APPDIR/.$APP_NAME.fleet-new"; then
   detach_dmg "$MOUNT_POINT"
   exit 1
 fi
-if ! rm -rf "$APPDIR/.$APP_NAME.fleet-new"; then
+if ! quit_and_track_application 'info.puredata.pd.pd-gui'; then
   detach_dmg "$MOUNT_POINT"
   exit 1
 fi

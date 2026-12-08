@@ -124,8 +124,8 @@ if [ -z "$SRC" ]; then
 	echo "WezTerm.app not found in the installer."
 	exit 1
 fi
-quit_and_track_wezterm || exit 1
 rm -rf "$APPDIR/.WezTerm.app.fleet-new" || exit 1
+quit_and_track_wezterm || exit 1
 if ! cp -R "$SRC" "$APPDIR/.WezTerm.app.fleet-new"; then
 	rm -rf "$APPDIR/.WezTerm.app.fleet-new"
 	exit 1
