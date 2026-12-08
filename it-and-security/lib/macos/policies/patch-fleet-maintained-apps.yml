@@ -301,6 +301,7 @@
   resolution: "Download the latest version from Self-service or check for updates using iMazing's built-in update functionality. You can also delete iMazing if you are no longer using it."
   type: patch
   fleet_maintained_app_slug: imazing/darwin
+  install_software: true
   patch_when_closed: true
   labels_include_any:
     - Macs with iMazing installed
@@ -309,6 +310,7 @@
   resolution: "Fleet installs the latest version of iMazing Profile Editor automatically the next time iMazing Profile Editor is closed. To update sooner, use iMazing Profile Editor's built-in update functionality. You can also delete iMazing Profile Editor if you are no longer using it."
   type: patch
   fleet_maintained_app_slug: imazing-profile-editor/darwin
+  install_software: true
   patch_when_closed: true
   labels_include_any:
     - Macs with iMazing Profile Editor installed
@@ -317,6 +319,7 @@
   resolution: "Fleet installs the latest version of Suspicious Package automatically the next time Suspicious Package is closed. To update sooner, use Suspicious Package's built-in update functionality. You can also delete Suspicious Package if you are no longer using it."
   type: patch
   fleet_maintained_app_slug: suspicious-package/darwin
+  install_software: true
   patch_when_closed: true
   labels_include_any:
     - Macs with Suspicious Package installed
@@ -325,6 +328,7 @@
   resolution: "Fleet installs the latest version of Windows App automatically the next time Windows App is closed. To update sooner, use Windows App's built-in update functionality. You can also delete Windows App if you are no longer using it."
   type: patch
   fleet_maintained_app_slug: windows-app/darwin
+  install_software: true
   patch_when_closed: true
   labels_include_any:
     - Macs with Windows App installed
