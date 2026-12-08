@@ -228,7 +228,7 @@ Fleet reports a Windows host's compliance only after fleetd sends the host's Ent
 
 ### Duplicate hosts
 
-An Entra device ID can belong to only one host in Fleet. If the same device shows up as two hosts, for example after you re-enroll it, replace its motherboard, or rebuild a VM from the same disk, Fleet keeps reporting the host that reported the device ID first. That's usually the old host. The device's current host isn't reported until you delete the old host in Fleet.
+An Entra device ID can belong to only one host in Fleet. If the same device shows up as two hosts, for example after you re-enroll it, replace its motherboard, or rebuild a VM from the same disk, Fleet keeps reporting the host that reported the device ID first. The other host's compliance isn't reported until you delete the old host in Fleet.
 
 ## Disable
 
@@ -252,7 +252,8 @@ Fleet also updates Intune on its own once it has verified the host's Entra devic
 
 ### Windows
 
-Users connect their hosts to Entra by signing in to Windows with their work account (Entra joined), or by adding it in [**Settings > Accounts > Access work or school**](https://support.microsoft.com/en-us/account-billing/join-your-work-device-to-your-work-or-school-network-ef4d6adb-5095-4e51-829e-5457430f3973) (Entra registered).
+Users enroll their hosts to Entra via the [Settings > Access work or school workflow](
+https://support.microsoft.com/en-us/account-billing/join-your-work-device-to-your-work-or-school-network-ef4d6adb-5095-4e51-829e-5457430f3973).
 
 Fleet reports a Windows host's compliance to Intune while a user with their work account on the host is logged in. That's a user who signs in to Windows with their work account, or a user who signs in with a local account and added their work account in **Settings > Accounts > Access work or school**. Fleet reports the host within a few minutes of that user logging in.
 
