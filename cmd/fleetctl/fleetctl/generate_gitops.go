@@ -2416,7 +2416,10 @@ func generateSoftwareForValidation(client generateGitopsClient, appConfig *fleet
 			}
 
 		case len(sw.AppStoreApps) > 0:
-			appStoreApps = append(appStoreApps, map[string]any{"app_store_id": sw.AppStoreApps[0].AppStoreID})
+			appStoreApps = append(appStoreApps, map[string]any{
+				"app_store_id": sw.AppStoreApps[0].AppStoreID,
+				"platform":     sw.AppStoreApps[0].Platform,
+			})
 			vppApps = append(vppApps, fleet.VPPAppResponse{
 				TitleID:    &titleID,
 				AppStoreID: sw.AppStoreApps[0].AppStoreID,

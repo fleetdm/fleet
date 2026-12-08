@@ -4933,6 +4933,21 @@ func TestGenerateSoftwareStoreVersionFilenameCollision(t *testing.T) {
 	assert.Len(t, paths, 3, "each version writes its own script file")
 }
 
+func TestGenerateSoftwareForValidationStorePlatform(t *testing.T) {
+	fleetClient := &MockClientStoreVersionCollision{}
+	appConfig, err := fleetClient.GetAppConfig()
+	require.NoError(t, err)
+
+	spec, _, vppApps, err := generateSoftwareForValidation(fleetClient, appConfig, 1)
+	require.NoError(t, err)
+	apps := spec["app_store_apps"].([]map[string]any)
+	require.Len(t, apps, 1)
+	// gitops validation rejects a Store ID without a platform
+	assert.Equal(t, fleet.WindowsPlatform, apps[0]["platform"])
+	require.Len(t, vppApps, 1)
+	assert.Equal(t, fleet.WindowsPlatform, vppApps[0].Platform)
+}
+
 type MockClientStoreNameCollision struct {
 	MockClient
 }
