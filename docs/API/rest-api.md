@@ -15846,7 +15846,7 @@ labels_exclude_any="QA"
 
 _Available in Fleet Premium._
 
-Update a package to install on macOS, Windows, Linux, iOS, or iPadOS hosts.
+Update a package to install on macOS, Windows, Linux, iOS, iPadOS, or tvOS hosts.
 
 > You need to send a request of type `multipart/form-data`.
 

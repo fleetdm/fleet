@@ -2,9 +2,9 @@
 
 _Available in Fleet Premium_
 
-In Fleet, you can customize the out-of-the-box macOS, Windows, Linux, iOS, iPadOS, and Android setup. 
+In Fleet, you can customize the out-of-the-box macOS, Windows, Linux, iOS, iPadOS, tvOS, and Android setup. 
 
-This guide covers macOS, iOS, iPadOS, and Android. Learn more about Windows and Linux in a [separate guide](https://fleetdm.com/guides/windows-linux-setup-experience).
+This guide covers macOS, iOS, iPadOS, tvOS, and Android. Learn more about Windows and Linux in a [separate guide](https://fleetdm.com/guides/windows-linux-setup-experience).
 
 macOS setup features require [connecting Fleet to Apple Business (AB)](https://fleetdm.com/guides/macos-mdm-setup#apple-business-manager-abm).
 
@@ -279,13 +279,13 @@ You can install software during first time macOS, iOS, iPadOS, tvOS, Android, an
 
 Currently, for macOS hosts, software is only installed on hosts that automatically enroll to Fleet via Apple Business (AB).
 
-On Windows and Linux hosts, Fleet checks policies before installing setup experience software. If the host already passes the software's associated policies, the install is skipped. Learn more in the [Windows and Linux setup experience guide](https://fleetdm.com/guides/windows-linux-setup-experience#policies-are-checked-before-install). On macOS, iOS, iPadOS, and Android, software is always installed.
+On Windows and Linux hosts, Fleet checks policies before installing setup experience software. If the host already passes the software's associated policies, the install is skipped. Learn more in the [Windows and Linux setup experience guide](https://fleetdm.com/guides/windows-linux-setup-experience#policies-are-checked-before-install). On macOS, iOS, iPadOS, tvOS, and Android, software is always installed.
 
 Add setup experience software:
 
 1. Click on the **Controls** tab in the main navigation bar,  then **Setup experience** > **4. Install software**.
 
-2. Click **Add software**, then select or search for the software you want installed during the setup experience. On tvOS, only App Store apps can be selected.
+2. Click **Add software**, then select or search for the software you want installed during the setup experience. On tvOS, you can select App Store apps and `.ipa` apps built for tvOS.
 
 3. Press **Save** to save your selection.
 
@@ -472,4 +472,4 @@ Fleet only deploys [swiftDialog](https://github.com/swiftDialog/swiftDialog) dur
 <meta name="authorFullName" value="Noah Talerman">
 <meta name="publishedOn" value="2026-04-15">
 <meta name="articleTitle" value="Setup experience">
-<meta name="description" value="Customize the out-of-the-box macOS, Windows, Linux, iOS, iPadOS, and Android setup">
+<meta name="description" value="Customize the out-of-the-box macOS, Windows, Linux, iOS, iPadOS, tvOS, and Android setup">

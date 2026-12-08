@@ -55,7 +55,7 @@ OS version enforcement options are declared within the [controls](https://fleetd
 + [tvos_updates](https://fleetdm.com/docs/configuration/yaml-files#tvos-updates)
 + [windows_updates](https://fleetdm.com/docs/configuration/yaml-files#windows-updates)
 
-### Apple (macOS, iOS, and iPadOS) examples
+### Apple (macOS, iOS, iPadOS, and tvOS) examples
 _Examples also work with ios_updates, ipados_updates, and tvos_updates._
 
 Custom version with an absolute deadline:
