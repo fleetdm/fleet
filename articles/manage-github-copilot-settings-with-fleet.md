@@ -312,6 +312,6 @@ Run the script again from the host's details page and check the output. The poli
 <meta name="articleTitle" value="Manage GitHub Copilot settings with Fleet">
 <meta name="authorFullName" value="Kitzy">
 <meta name="authorGitHubUsername" value="kitzy">
-<meta name="publishedOn" value="2026-12-09">
+<meta name="publishedOn" value="2026-12-08">
 <meta name="category" value="guides">
 <meta name="description" value="Deploy GitHub Copilot managed settings with Fleet to control MCP servers and bypass mode, keep hosts in line, and review Copilot use.">
