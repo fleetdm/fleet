@@ -2,30 +2,51 @@
 package envelope
 
 import (
-	"bytes"
 	"crypto"
+	"crypto/hmac"
 	"crypto/rsa"
+	"crypto/sha256"
 	"crypto/x509"
+	"encoding/asn1"
 	"errors"
+	"fmt"
 	"io"
 
+	"github.com/smallstep/pkcs7"
 	"github.com/smallstep/scep"
 )
 
+var (
+	errMalformed         = errors.New("malformed PKI envelope")
+	errUnsupportedCipher = errors.New("unsupported content cipher in PKI envelope")
+)
+
 // Decrypt decrypts the pkiEnvelope of msg with key, like msg.DecryptPKIEnvelope, except that when key can't unwrap the
-// envelope's content key, the content is decrypted with a random key of the length its cipher needs.
+// envelope's content key, the content is decrypted with a stand-in key of the length its cipher needs. It returns an
+// error unless the envelope holds a certificate request.
 func Decrypt(msg *scep.PKIMessage, cert *x509.Certificate, key *rsa.PrivateKey) (err error) {
 	defer func() {
 		if recover() != nil {
-			err = errors.New("malformed PKI envelope")
+			err = errMalformed
 		}
 	}()
 
-	keyLen, err := contentKeyLen(msg.Raw)
+	// PKIMessage doesn't export the envelope, so it is read again the way msg.DecryptPKIEnvelope reads it.
+	signed, err := pkcs7.Parse(msg.Raw)
 	if err != nil {
 		return err
 	}
-	return msg.DecryptPKIEnvelope(cert, contentKeyDecrypter{key: key, keyLen: keyLen})
+	keyLen, err := contentKeyLen(signed.Content)
+	if err != nil {
+		return err
+	}
+	if err := msg.DecryptPKIEnvelope(cert, contentKeyDecrypter{key: key, keyLen: keyLen}); err != nil {
+		return err
+	}
+	if msg.CSRReqMessage == nil {
+		return errors.New("PKI envelope holds no certificate request")
+	}
+	return nil
 }
 
 type contentKeyDecrypter struct {
@@ -36,47 +57,184 @@ type contentKeyDecrypter struct {
 func (d contentKeyDecrypter) Public() crypto.PublicKey { return d.key.Public() }
 
 func (d contentKeyDecrypter) Decrypt(rand io.Reader, ciphertext []byte, opts crypto.DecrypterOpts) ([]byte, error) {
-	if pkcs1v15, ok := opts.(*rsa.PKCS1v15DecryptOptions); ok { //nolint:staticcheck // SCEP clients wrap content keys with PKCS #1 v1.5.
-		withKeyLen := *pkcs1v15
-		withKeyLen.SessionKeyLen = d.keyLen
-		return d.key.Decrypt(rand, ciphertext, &withKeyLen)
+	contentKey := d.fallbackKey(ciphertext)
+	if _, ok := opts.(*rsa.OAEPOptions); ok {
+		if unwrapped, err := d.key.Decrypt(rand, ciphertext, opts); err == nil && len(unwrapped) == d.keyLen {
+			return unwrapped, nil
+		}
+		return contentKey, nil
 	}
-
-	contentKey := make([]byte, d.keyLen)
-	if _, err := io.ReadFull(rand, contentKey); err != nil {
+	// contentKey is left as it is unless ciphertext unwraps to a key of the same length.
+	if err := rsa.DecryptPKCS1v15SessionKey(rand, d.key, ciphertext, contentKey); err != nil { //nolint:staticcheck // SCEP clients wrap content keys with PKCS #1 v1.5.
 		return nil, err
-	}
-	if unwrapped, err := d.key.Decrypt(rand, ciphertext, opts); err == nil && len(unwrapped) == d.keyLen {
-		return unwrapped, nil
 	}
 	return contentKey, nil
 }
 
-// contentCiphers are the content-encryption algorithms that github.com/smallstep/pkcs7 decrypts, as DER-encoded
-// object identifiers, with their key lengths.
-var contentCiphers = []struct {
-	oid    []byte
-	keyLen int
-}{
-	{[]byte{0x06, 0x05, 0x2b, 0x0e, 0x03, 0x02, 0x07}, 8},                          // DES-CBC
-	{[]byte{0x06, 0x08, 0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x03, 0x07}, 24},       // DES-EDE3-CBC
-	{[]byte{0x06, 0x09, 0x60, 0x86, 0x48, 0x01, 0x65, 0x03, 0x04, 0x01, 0x02}, 16}, // AES-128-CBC
-	{[]byte{0x06, 0x09, 0x60, 0x86, 0x48, 0x01, 0x65, 0x03, 0x04, 0x01, 0x06}, 16}, // AES-128-GCM
-	{[]byte{0x06, 0x09, 0x60, 0x86, 0x48, 0x01, 0x65, 0x03, 0x04, 0x01, 0x2a}, 32}, // AES-256-CBC
-	{[]byte{0x06, 0x09, 0x60, 0x86, 0x48, 0x01, 0x65, 0x03, 0x04, 0x01, 0x2e}, 32}, // AES-256-GCM
+// fallbackKey returns the content key to use when ciphertext doesn't unwrap. It is derived from the private key, so
+// it is the same for every request with the same ciphertext, on every server.
+func (d contentKeyDecrypter) fallbackKey(ciphertext []byte) []byte {
+	secret := sha256.Sum256(d.key.D.FillBytes(make([]byte, d.key.Size())))
+	mac := hmac.New(sha256.New, secret[:])
+	fmt.Fprintf(mac, "%d:", d.keyLen)
+	mac.Write(ciphertext)
+	return mac.Sum(nil)[:d.keyLen]
 }
 
-// contentKeyLen returns the key length of the first content cipher that message names. It searches the raw bytes
-// because devices may send BER with indefinite lengths, which encoding/asn1 can't parse.
-func contentKeyLen(message []byte) (int, error) {
-	first, keyLen := len(message), 0
+// contentCiphers are the content-encryption algorithms that github.com/smallstep/pkcs7 decrypts, with their key
+// lengths.
+var contentCiphers = []struct {
+	oid    asn1.ObjectIdentifier
+	keyLen int
+}{
+	{pkcs7.OIDEncryptionAlgorithmDESCBC, 8},
+	{pkcs7.OIDEncryptionAlgorithmDESEDE3CBC, 24},
+	{pkcs7.OIDEncryptionAlgorithmAES128CBC, 16},
+	{pkcs7.OIDEncryptionAlgorithmAES128GCM, 16},
+	{pkcs7.OIDEncryptionAlgorithmAES256CBC, 32},
+	{pkcs7.OIDEncryptionAlgorithmAES256GCM, 32},
+}
+
+// contentKeyLen returns the key length of the content cipher of envelope, a CMS ContentInfo holding EnvelopedData.
+func contentKeyLen(envelope []byte) (int, error) {
+	oid, err := contentCipher(envelope)
+	if err != nil {
+		return 0, err
+	}
 	for _, c := range contentCiphers {
-		if i := bytes.Index(message[:first], c.oid); i >= 0 {
-			first, keyLen = i, c.keyLen
+		if oid.Equal(c.oid) {
+			return c.keyLen, nil
 		}
 	}
-	if keyLen == 0 {
-		return 0, errors.New("unsupported content cipher in PKI envelope")
+	return 0, errUnsupportedCipher
+}
+
+// BER identifier octets.
+const (
+	berInteger   = 0x02
+	berOID       = 0x06
+	berSequence  = 0x30
+	berSet       = 0x31
+	berExplicit0 = 0xa0
+)
+
+// contentCipher returns the contentEncryptionAlgorithm of envelope. It reads BER, as pkcs7.Parse does, because devices
+// may send indefinite and long-form lengths, which encoding/asn1 rejects.
+func contentCipher(envelope []byte) (asn1.ObjectIdentifier, error) {
+	b := envelope
+	for _, step := range []struct {
+		id    byte
+		enter bool
+	}{
+		{berSequence, true},  // ContentInfo
+		{berOID, false},      // contentType
+		{berExplicit0, true}, // content
+		{berSequence, true},  // EnvelopedData
+		{berInteger, false},  // version
+		{berSet, false},      // recipientInfos
+		{berSequence, true},  // encryptedContentInfo
+		{berOID, false},      // contentType
+		{berSequence, true},  // contentEncryptionAlgorithm
+	} {
+		contents, rest, err := berElement(b, step.id)
+		if err != nil {
+			return nil, err
+		}
+		b = rest
+		if step.enter {
+			b = contents
+		}
 	}
-	return keyLen, nil
+
+	contents, _, err := berElement(b, berOID)
+	if err != nil {
+		return nil, err
+	}
+	der, err := asn1.Marshal(asn1.RawValue{Tag: asn1.TagOID, Bytes: contents})
+	if err != nil {
+		return nil, errMalformed
+	}
+	var oid asn1.ObjectIdentifier
+	if _, err := asn1.Unmarshal(der, &oid); err != nil {
+		return nil, errMalformed
+	}
+	return oid, nil
+}
+
+// berElement splits the element at the start of b, which must have identifier octet id, into its contents and the
+// bytes that follow it.
+func berElement(b []byte, id byte) (contents, rest []byte, err error) {
+	if len(b) == 0 || b[0] != id {
+		return nil, nil, errMalformed
+	}
+	n, body, err := berHeader(b)
+	if err != nil {
+		return nil, nil, err
+	}
+	if n >= 0 {
+		return body[:n], body[n:], nil
+	}
+
+	// Indefinite-length contents run to the end-of-contents octets that close them, past those of nested elements.
+	rest = body
+	for depth := 1; depth > 0; {
+		if len(rest) >= 2 && rest[0] == 0 && rest[1] == 0 {
+			rest, depth = rest[2:], depth-1
+			continue
+		}
+		m, inner, err := berHeader(rest)
+		if err != nil {
+			return nil, nil, err
+		}
+		if m < 0 {
+			rest, depth = inner, depth+1
+		} else {
+			rest = inner[m:]
+		}
+	}
+	return body[:len(body)-len(rest)-2], rest, nil
+}
+
+// berHeader reads the identifier and length octets at the start of b. It returns the length of the contents, or -1
+// for an indefinite length, and the bytes that follow the octets.
+func berHeader(b []byte) (int, []byte, error) {
+	if len(b) < 2 {
+		return 0, nil, errMalformed
+	}
+	constructed := b[0]&0x20 != 0
+	if b[0]&0x1f == 0x1f {
+		// A high tag number follows in base-128 digits, all but the last with the top bit set.
+		b = b[1:]
+		for len(b) > 0 && b[0]&0x80 != 0 {
+			b = b[1:]
+		}
+	}
+	if len(b) < 2 {
+		return 0, nil, errMalformed
+	}
+	lengthOctet := b[1]
+	b = b[2:]
+
+	n := int(lengthOctet)
+	switch {
+	case lengthOctet == 0x80:
+		if !constructed {
+			return 0, nil, errMalformed
+		}
+		return -1, b, nil
+	case lengthOctet > 0x80:
+		k := int(lengthOctet & 0x7f)
+		if k > 4 || k > len(b) {
+			return 0, nil, errMalformed
+		}
+		n = 0
+		for _, c := range b[:k] {
+			n = n<<8 | int(c)
+		}
+		b = b[k:]
+	}
+	if n < 0 || n > len(b) {
+		return 0, nil, errMalformed
+	}
+	return n, b, nil
 }

@@ -4,7 +4,7 @@ import (
 	"bytes"
 	"crypto"
 	"crypto/cipher"
-	"crypto/des"
+	"crypto/des" //nolint:gosec // SCEP clients may encrypt with DES-EDE3-CBC.
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/sha256"
@@ -47,7 +47,7 @@ func TestDecrypt(t *testing.T) {
 		setPKCS7Algorithms(t, pkcs7.EncryptionAlgorithmDESCBC, pkcs7.OIDEncryptionAlgorithmRSA)
 		msg := r.pkcsReq(t, caCert, func(ed *envelopedData) {
 			key, iv := randomBytes(t, 24), randomBytes(t, des.BlockSize)
-			block, err := des.NewTripleDESCipher(key)
+			block, err := des.NewTripleDESCipher(key) //nolint:gosec // SCEP clients may encrypt with DES-EDE3-CBC.
 			require.NoError(t, err)
 			content := padDES(r.csr.Raw)
 			cipher.NewCBCEncrypter(block, iv).CryptBlocks(content, content)
@@ -163,6 +163,109 @@ func TestDecryptUnsupportedCipher(t *testing.T) {
 	require.ErrorContains(t, envelope.Decrypt(msg, caCert, caKey), "unsupported content cipher")
 }
 
+func TestDecryptRepeatedRequest(t *testing.T) {
+	caCert, caKey, err := depot.NewSCEPCACertKey()
+	require.NoError(t, err)
+	r := newRequester(t)
+	pub := caCert.PublicKey.(*rsa.PublicKey)
+	wrapOAEP := func(key []byte) []byte {
+		wrapped, err := rsa.EncryptOAEP(sha256.New(), rand.Reader, pub, key, nil)
+		require.NoError(t, err)
+		return wrapped
+	}
+
+	for _, tc := range []struct {
+		name         string
+		keyTransport asn1.ObjectIdentifier
+		wrapped      []byte
+	}{
+		{"PKCS #1 v1.5, not a wrapped key", pkcs7.OIDEncryptionAlgorithmRSA, randomBelow(t, pub.N)},
+		{"PKCS #1 v1.5, key of another length", pkcs7.OIDEncryptionAlgorithmRSA, wrapPKCS1v15(t, caCert, randomBytes(t, 16))},
+		{"RSAES-OAEP, not a wrapped key", pkcs7.OIDEncryptionAlgorithmRSAESOAEP, randomBelow(t, pub.N)},
+		{"RSAES-OAEP, key of another length", pkcs7.OIDEncryptionAlgorithmRSAESOAEP, wrapOAEP(randomBytes(t, 16))},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			setPKCS7Algorithms(t, pkcs7.EncryptionAlgorithmDESCBC, tc.keyTransport)
+			// Two blocks of DES-CBC content fail in several ways, depending on the key that decrypts them.
+			raw := r.sign(t, r.envelope(t, caCert, func(ed *envelopedData) {
+				ed.EncryptedContentInfo.EncryptedContent = asn1.RawValue{Class: asn1.ClassContextSpecific, Tag: 0, Bytes: randomBytes(t, 16)}
+				ed.RecipientInfos[0].EncryptedKey = tc.wrapped
+			}))
+			first := envelope.Decrypt(parsePKIMessage(t, raw), caCert, caKey)
+			require.Error(t, first)
+			for range 100 {
+				require.EqualError(t, envelope.Decrypt(parsePKIMessage(t, raw), caCert, caKey), first.Error())
+			}
+		})
+	}
+}
+
+func TestDecryptCertRep(t *testing.T) {
+	caCert, caKey, err := depot.NewSCEPCACertKey()
+	require.NoError(t, err)
+	r := newRequester(t)
+	setPKCS7Algorithms(t, pkcs7.EncryptionAlgorithmAES128CBC, pkcs7.OIDEncryptionAlgorithmRSA)
+
+	certs, err := pkcs7.DegenerateCertificate(r.cert.Raw)
+	require.NoError(t, err)
+	env, err := pkcs7.Encrypt(certs, []*x509.Certificate{caCert})
+	require.NoError(t, err)
+	raw := r.signAs(t, env, scep.CertRep,
+		pkcs7.Attribute{Type: scepOID(3), Value: scep.SUCCESS},
+		pkcs7.Attribute{Type: scepOID(6), Value: randomBytes(t, 16)},
+	)
+
+	require.NoError(t, parsePKIMessage(t, raw).DecryptPKIEnvelope(caCert, caKey))
+	require.Error(t, envelope.Decrypt(parsePKIMessage(t, raw), caCert, caKey))
+}
+
+func TestDecryptBER(t *testing.T) {
+	caCert, caKey, err := depot.NewSCEPCACertKey()
+	require.NoError(t, err)
+	r := newRequester(t)
+	setPKCS7Algorithms(t, pkcs7.EncryptionAlgorithmAES128CBC, pkcs7.OIDEncryptionAlgorithmRSA)
+	cipherOID, err := asn1.Marshal(pkcs7.OIDEncryptionAlgorithmAES128CBC)
+	require.NoError(t, err)
+
+	env := r.envelope(t, caCert, nil)
+	for name, raw := range map[string][]byte{
+		"BER envelope":                    r.sign(t, toBER(t, env, nil)),
+		"content split inside the cipher": toBER(t, r.sign(t, env), cipherOID),
+	} {
+		t.Run(name, func(t *testing.T) {
+			require.False(t, bytes.Contains(raw, cipherOID))
+			msg := parsePKIMessage(t, raw)
+			require.NoError(t, envelope.Decrypt(msg, caCert, caKey))
+			require.Equal(t, r.csr.Raw, msg.CSRReqMessage.CSR.Raw)
+		})
+	}
+}
+
+func TestDecryptCASerialNumber(t *testing.T) {
+	caCert, caKey, err := depot.NewSCEPCACertKey()
+	require.NoError(t, err)
+	template := *caCert
+	// The serial number's encoding contains an encoded DES-CBC object identifier.
+	template.SerialNumber = new(big.Int).SetBytes([]byte{0x01, 0x06, 0x05, 0x2b, 0x0e, 0x03, 0x02, 0x07})
+	der, err := x509.CreateCertificate(rand.Reader, &template, &template, caKey.Public(), caKey)
+	require.NoError(t, err)
+	caCert, err = x509.ParseCertificate(der)
+	require.NoError(t, err)
+	r := newRequester(t)
+
+	for name, keyTransport := range map[string]asn1.ObjectIdentifier{
+		"PKCS #1 v1.5": pkcs7.OIDEncryptionAlgorithmRSA,
+		"RSAES-OAEP":   pkcs7.OIDEncryptionAlgorithmRSAESOAEP,
+	} {
+		t.Run(name, func(t *testing.T) {
+			setPKCS7Algorithms(t, pkcs7.EncryptionAlgorithmAES128CBC, keyTransport)
+			msg := r.pkcsReq(t, caCert, nil)
+			require.NoError(t, envelope.Decrypt(msg, caCert, caKey))
+			require.Equal(t, r.csr.Raw, msg.CSRReqMessage.CSR.Raw)
+		})
+	}
+}
+
 type issuerAndSerial struct {
 	IssuerName   asn1.RawValue
 	SerialNumber *big.Int
@@ -216,6 +319,11 @@ func newRequester(t *testing.T) requester {
 // and signs the result as a PKCSReq.
 func (r requester) pkcsReq(t *testing.T, caCert *x509.Certificate, edit func(*envelopedData)) *scep.PKIMessage {
 	t.Helper()
+	return parsePKIMessage(t, r.sign(t, r.envelope(t, caCert, edit)))
+}
+
+func (r requester) envelope(t *testing.T, caCert *x509.Certificate, edit func(*envelopedData)) []byte {
+	t.Helper()
 	der, err := pkcs7.Encrypt(r.csr.Raw, []*x509.Certificate{caCert})
 	require.NoError(t, err)
 	if edit != nil {
@@ -232,17 +340,36 @@ func (r requester) pkcsReq(t *testing.T, caCert *x509.Certificate, edit func(*en
 		der, err = asn1.Marshal(ci)
 		require.NoError(t, err)
 	}
+	return der
+}
 
-	sd, err := pkcs7.NewSignedData(der)
+func (r requester) sign(t *testing.T, envelope []byte) []byte {
+	t.Helper()
+	return r.signAs(t, envelope, scep.PKCSReq)
+}
+
+func (r requester) signAs(t *testing.T, envelope []byte, messageType scep.MessageType, attributes ...pkcs7.Attribute) []byte {
+	t.Helper()
+	sd, err := pkcs7.NewSignedData(envelope)
 	require.NoError(t, err)
-	scepOID := func(n int) asn1.ObjectIdentifier { return asn1.ObjectIdentifier{2, 16, 840, 1, 113733, 1, 9, n} }
-	require.NoError(t, sd.AddSigner(r.cert, r.key, pkcs7.SignerInfoConfig{ExtraSignedAttributes: []pkcs7.Attribute{
+	require.NoError(t, sd.AddSigner(r.cert, r.key, pkcs7.SignerInfoConfig{ExtraSignedAttributes: append([]pkcs7.Attribute{
 		{Type: scepOID(7), Value: "transaction"},
-		{Type: scepOID(2), Value: scep.PKCSReq},
+		{Type: scepOID(2), Value: messageType},
 		{Type: scepOID(5), Value: randomBytes(t, 16)},
-	}}))
+	}, attributes...)}))
 	raw, err := sd.Finish()
 	require.NoError(t, err)
+	return raw
+}
+
+// scepOID returns the object identifier of a SCEP attribute: 2 messageType, 3 pkiStatus, 5 senderNonce,
+// 6 recipientNonce, 7 transactionID.
+func scepOID(n int) asn1.ObjectIdentifier {
+	return asn1.ObjectIdentifier{2, 16, 840, 1, 113733, 1, 9, n}
+}
+
+func parsePKIMessage(t *testing.T, raw []byte) *scep.PKIMessage {
+	t.Helper()
 	msg, err := scep.ParsePKIMessage(raw)
 	require.NoError(t, err)
 	return msg
@@ -282,4 +409,40 @@ func randomBelow(t *testing.T, n *big.Int) []byte {
 func padDES(b []byte) []byte {
 	n := des.BlockSize - len(b)%des.BlockSize
 	return append(bytes.Clone(b), bytes.Repeat([]byte{byte(n)}, n)...) //nolint:gosec // n is between 1 and des.BlockSize.
+}
+
+// toBER re-encodes a DER element with indefinite lengths for constructed elements and long-form lengths for object
+// identifiers. An OCTET STRING that contains split is encoded as two segments, divided inside split.
+func toBER(t *testing.T, der, split []byte) []byte {
+	t.Helper()
+	var v asn1.RawValue
+	rest, err := asn1.Unmarshal(der, &v)
+	require.NoError(t, err)
+	require.Empty(t, rest)
+
+	universal := v.Class == asn1.ClassUniversal
+	switch {
+	case v.IsCompound:
+		out := []byte{v.FullBytes[0], 0x80}
+		for children := v.Bytes; len(children) > 0; {
+			var child asn1.RawValue
+			children, err = asn1.Unmarshal(children, &child)
+			require.NoError(t, err)
+			out = append(out, toBER(t, child.FullBytes, split)...)
+		}
+		return append(out, 0, 0)
+	case universal && v.Tag == asn1.TagOID:
+		require.Less(t, len(v.Bytes), 0x80)
+		return append([]byte{v.FullBytes[0], 0x81}, v.FullBytes[1:]...)
+	case universal && v.Tag == asn1.TagOctetString && split != nil && bytes.Contains(v.Bytes, split):
+		i := bytes.Index(v.Bytes, split) + len(split)/2
+		out := []byte{0x24, 0x80}
+		for _, segment := range [][]byte{v.Bytes[:i], v.Bytes[i:]} {
+			der, err := asn1.Marshal(segment)
+			require.NoError(t, err)
+			out = append(out, der...)
+		}
+		return append(out, 0, 0)
+	}
+	return v.FullBytes
 }
