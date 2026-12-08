@@ -1,0 +1,115 @@
+package mysql
+
+import (
+	"context"
+
+	"github.com/fleetdm/fleet/v4/ee/pkg/hostidentity/types"
+	"github.com/fleetdm/fleet/v4/server/fleet"
+	"github.com/jmoiron/sqlx"
+)
+
+// agentEnrollment is what an orbit or osquery enrollment presents to the guards that decide whether it may enroll.
+type agentEnrollment struct {
+	Plane          fleet.EnrollmentPlane
+	HardwareUUID   string
+	HardwareSerial string
+	// OsqueryIdentifier is what the enrolled host has as its osquery identifier.
+	OsqueryIdentifier string
+	// OneTimeEnrollSecretID is nil when the enrollment presented a shared enroll secret.
+	OneTimeEnrollSecretID *uint
+	// AndroidSecret is whether that one-time secret was minted for an Android host.
+	AndroidSecret bool
+	// IdentityCert is the host identity certificate that signed the enrollment request, if one did.
+	IdentityCert *types.HostIdentityCertificate
+
+	RejectSharedSecretForAppleMDMHosts   bool
+	RejectSharedSecretForWindowsMDMHosts bool
+	RejectSharedSecretForAndroidMDMHosts bool
+}
+
+func (e agentEnrollment) sharedSecret() bool {
+	return e.OneTimeEnrollSecretID == nil
+}
+
+// androidDeviceIDReason is why an enrollment presenting an Android device's ID without that device's secret is refused.
+func (e agentEnrollment) androidDeviceIDReason() string {
+	if e.sharedSecret() {
+		return fleet.EnrollmentRejectedSharedSecretForMDMManagedHost
+	}
+	return fleet.EnrollmentRejectedUUIDOfAnotherMDMHost
+}
+
+// orbitAgentEnrollment is the enrollment an orbit enroll request presents. androidSecret is whether its one-time secret, if
+// it has one, was minted for an Android host.
+func orbitAgentEnrollment(enrollConfig *fleet.DatastoreEnrollOrbitConfig, androidSecret bool) agentEnrollment {
+	// Orbit uses the hardware UUID as osquery's identifier unless it sends another.
+	osqueryIdentifier := enrollConfig.HostInfo.OsqueryIdentifier
+	if osqueryIdentifier == "" {
+		osqueryIdentifier = enrollConfig.HostInfo.HardwareUUID
+	}
+	return agentEnrollment{
+		Plane:                                fleet.EnrollmentPlaneOrbit,
+		HardwareUUID:                         enrollConfig.HostInfo.HardwareUUID,
+		HardwareSerial:                       enrollConfig.HostInfo.HardwareSerial,
+		OsqueryIdentifier:                    osqueryIdentifier,
+		OneTimeEnrollSecretID:                enrollConfig.OneTimeEnrollSecretID,
+		AndroidSecret:                        androidSecret,
+		IdentityCert:                         enrollConfig.IdentityCert,
+		RejectSharedSecretForAppleMDMHosts:   enrollConfig.RejectSharedSecretForAppleMDMHosts,
+		RejectSharedSecretForWindowsMDMHosts: enrollConfig.RejectSharedSecretForWindowsMDMHosts,
+		RejectSharedSecretForAndroidMDMHosts: enrollConfig.RejectSharedSecretForAndroidMDMHosts,
+	}
+}
+
+// rejectAgentEnrollmentOverHostDB returns an EnrollmentRejectedError when the enrollment may not land on the host it
+// matched. One-time secrets of any platform are checked by the callers, when they consume them.
+func rejectAgentEnrollmentOverHostDB(ctx context.Context, tx sqlx.ExtContext, e agentEnrollment, matched *enrolledHostInfo) error {
+	if err := checkEnrollmentHoldsHostIdentityCert(ctx, tx, matched.ID, e.IdentityCert); err != nil {
+		return err
+	}
+	if e.sharedSecret() && e.RejectSharedSecretForAppleMDMHosts {
+		if err := rejectSharedSecretForMDMManagedAppleHost(ctx, matched.ID, matched.hostEnrollmentFacts); err != nil {
+			return err
+		}
+	}
+	if e.sharedSecret() && e.RejectSharedSecretForWindowsMDMHosts {
+		if err := rejectSharedSecretForMDMManagedWindowsHost(ctx, tx, matched.ID, matched.Platform, e.Plane); err != nil {
+			return err
+		}
+	}
+	if e.sharedSecret() && e.RejectSharedSecretForAndroidMDMHosts {
+		if err := rejectSharedSecretForMDMManagedAndroidHost(ctx, matched.ID, matched.Platform); err != nil {
+			return err
+		}
+	}
+	if !e.AndroidSecret && e.RejectSharedSecretForAndroidMDMHosts {
+		if err := rejectAndroidDeviceIdentifiers(ctx, tx, e.androidDeviceIDReason(), e.HardwareUUID, e.OsqueryIdentifier); err != nil {
+			return err
+		}
+	}
+	if !matched.HasUUID {
+		return rejectUUIDOfAnotherMDMHost(ctx, tx, e.HardwareUUID, matched.ID)
+	}
+	return nil
+}
+
+// rejectAgentEnrollmentAsNewHostDB returns an EnrollmentRejectedError when the enrollment, which matched no host, may not
+// create one.
+func rejectAgentEnrollmentAsNewHostDB(ctx context.Context, tx sqlx.ExtContext, e agentEnrollment) error {
+	if e.sharedSecret() && e.RejectSharedSecretForAppleMDMHosts {
+		if err := rejectSharedSecretForMDMManagedAppleSerial(ctx, tx, e.HardwareSerial, e.HardwareUUID); err != nil {
+			return err
+		}
+	}
+	if e.sharedSecret() && e.RejectSharedSecretForWindowsMDMHosts {
+		if err := rejectSharedSecretForMDMLinkedWindowsUUID(ctx, tx, e.HardwareUUID); err != nil {
+			return err
+		}
+	}
+	if !e.AndroidSecret && e.RejectSharedSecretForAndroidMDMHosts {
+		if err := rejectAndroidDeviceIdentifiers(ctx, tx, e.androidDeviceIDReason(), e.HardwareUUID, e.OsqueryIdentifier); err != nil {
+			return err
+		}
+	}
+	return rejectUUIDOfAnotherMDMHost(ctx, tx, e.HardwareUUID, 0)
+}
