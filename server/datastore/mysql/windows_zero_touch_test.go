@@ -259,6 +259,23 @@ func testWindowsZeroTouchHoldsUpcomingActivities(t *testing.T, ds *Datastore) {
 	require.NoError(t, err)
 	require.Len(t, ready, 1, "the sign-in starts the queue")
 	require.Equal(t, script.ExecutionID, ready[0].ExecutionID)
+
+	// Software waits the same way.
+	swHost := newZeroTouchTestHost(t, ds, "zt-activities-software")
+	swToken := holdZeroTouchTestHost(t, ds, swHost.ID)
+	user := test.NewUser(t, ds, "Admin", "zt-activities-admin@example.com", true)
+	installerID := newSetupExperienceInstaller(t, ds, user.ID, "zt-held-app", "windows", "msi", "programs", nil)
+	installUUID, err := ds.InsertSoftwareInstallRequest(ctx, swHost.ID, installerID, fleet.HostSoftwareInstallOptions{})
+	require.NoError(t, err)
+	readyInstalls, err := ds.ListReadyToExecuteSoftwareInstalls(ctx, swHost.ID)
+	require.NoError(t, err)
+	require.Empty(t, readyInstalls, "queued, but not sent while the host is held")
+	signedIn, _, err = ds.SignInWindowsZeroTouchHost(ctx, swHost.ID, swToken, acct.UUID)
+	require.NoError(t, err)
+	require.True(t, signedIn)
+	readyInstalls, err = ds.ListReadyToExecuteSoftwareInstalls(ctx, swHost.ID)
+	require.NoError(t, err)
+	require.Equal(t, []string{installUUID}, readyInstalls)
 }
 
 func testWindowsZeroTouchHeldHostCanBeLockedAndUnlocked(t *testing.T, ds *Datastore) {
