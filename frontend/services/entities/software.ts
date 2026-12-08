@@ -876,7 +876,7 @@ export default {
     )}?${buildQueryStringFromParams({
       alt: "media",
       fleet_id: teamId,
-      installer_id: installerId,
+      package_id: installerId,
     })}`;
 
     return sendRequest("POST", path);

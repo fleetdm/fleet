@@ -210,7 +210,7 @@ describe("EditIconModal", () => {
         data: { displayName: "New Name" }, // whitespace was trimmed
         // Multi-package titles require installer_id on every PATCH; the modal
         // targets `packages[0]`.
-        installerId: softwarePackage.installer_id,
+        installerId: softwarePackage.id,
         softwareId: 123,
         teamId: 456,
       });
@@ -244,7 +244,7 @@ describe("EditIconModal", () => {
 
       expect(editSoftwarePackageSpy).toHaveBeenCalledWith({
         data: { displayName: "" },
-        installerId: softwarePackage.installer_id,
+        installerId: softwarePackage.id,
         softwareId: 123,
         teamId: 456,
       });
@@ -261,7 +261,7 @@ describe("EditIconModal", () => {
 
       const MULTI_PACKAGE_PROPS = {
         ...MOCK_PROPS,
-        software: createMockSoftwarePackage({ installer_id: 42 }),
+        software: createMockSoftwarePackage({ id: 42 }),
       };
 
       const render = createCustomRenderer({ withBackendMock: true });

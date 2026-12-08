@@ -286,7 +286,7 @@ const SoftwareTitleDetailsPage = ({
         const resp = await softwareAPI.getSoftwarePackageToken(
           softwareId,
           teamIdForApi,
-          target.installer_id
+          target.id
         );
         if (!resp.token) {
           throw new Error("No download token returned");
@@ -538,7 +538,7 @@ const SoftwareTitleDetailsPage = ({
     // FMAs expand a single package into one badged "active" row plus dimmed
     // rollback rows for every cached version. Custom packages render exactly
     // one row each. With multi-package titles we run this per `pkg` so each
-    // top-level entry stays addressable by its own `installer_id`.
+    // top-level entry stays addressable by its own `id`.
     const renderPackageRows = (pkg: ISoftwarePackage) => {
       if (!pkg) return null;
       const { labels, kind } = pickLabels(pkg);
@@ -564,7 +564,7 @@ const SoftwareTitleDetailsPage = ({
       });
       return rows.map((row) => (
         <LibraryItemAccordion
-          key={`${pkg.installer_id}-${row.id}`}
+          key={`${pkg.id}-${row.id}`}
           filename={row.filename ?? pkg.name}
           version={row.version}
           addedAt={row.uploaded_at}
@@ -599,12 +599,12 @@ const SoftwareTitleDetailsPage = ({
               ? () => setShowVersionsModal(true)
               : undefined
           }
-          onLabelCountClick={() => openEditModal(pkg.installer_id)}
-          onLabelsClick={() => openEditModal(pkg.installer_id)}
-          onEditClick={() => openEditModal(pkg.installer_id)}
+          onLabelCountClick={() => openEditModal(pkg.id)}
+          onLabelsClick={() => openEditModal(pkg.id)}
+          onEditClick={() => openEditModal(pkg.id)}
           onDownloadClick={() => onDownloadInstaller(pkg)}
-          onTrashClick={() => openDeleteModal(pkg.installer_id)}
-          onSelfServiceClick={() => openEditModal(pkg.installer_id)}
+          onTrashClick={() => openDeleteModal(pkg.id)}
+          onSelfServiceClick={() => openEditModal(pkg.id)}
           onAutoInstallClick={() => {
             // Single linked policy: jump straight to it (mirrors the chip's
             // "Select to open policy" shortcut). Multiple: open the modal
@@ -738,7 +738,7 @@ const SoftwareTitleDetailsPage = ({
           {useVersionsLayout && renderAppStoreVersionsHeader()}
           <LibraryItemAccordionList>
             {/* Row order = API response order. The API returns `packages[]`
-                sorted by `installer_id` ascending, so the top row is the
+                sorted by `id` ascending, so the top row is the
                 first-added package (smallest id = collision fallback).
                 `app_store_apps[]` is returned in `created_at` order, so the
                 top version is first-added (collision fallback). The UI does
@@ -786,10 +786,7 @@ const SoftwareTitleDetailsPage = ({
     title: ISoftwareTitleDetails
   ): ISoftwarePackage | null => {
     if (selectedInstallerId === null) return null;
-    return (
-      title.packages?.find((p) => p.installer_id === selectedInstallerId) ??
-      null
-    );
+    return title.packages?.find((p) => p.id === selectedInstallerId) ?? null;
   };
 
   const closeDeleteModal = () => {
@@ -824,9 +821,7 @@ const SoftwareTitleDetailsPage = ({
         teamId={teamIdForApi}
         // Don't send installer_id for in-house apps because delete only accepts it for custom packages.
         installerId={
-          isAppleMdmOnlySoftwareSource(title.source)
-            ? undefined
-            : selected?.installer_id
+          isAppleMdmOnlySoftwareSource(title.source) ? undefined : selected?.id
         }
         versionId={isVersionDelete ? selectedVersionId ?? undefined : undefined}
         isLastVersion={isLastVersion}
@@ -898,7 +893,7 @@ const SoftwareTitleDetailsPage = ({
       <EditSoftwareModal
         softwareId={softwareId}
         teamId={currentTeamId ?? APP_CONTEXT_NO_TEAM_ID}
-        installerId={selected?.installer_id}
+        installerId={selected?.id}
         softwareInstaller={selected ?? meta.softwareInstaller}
         refetchSoftwareTitle={refetchSoftwareTitle}
         onExit={closeLibraryEditModal}
