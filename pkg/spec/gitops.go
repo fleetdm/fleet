@@ -445,6 +445,9 @@ type GitOpsOrgSettings struct {
 	// rather than under controls to match every other credential in GitOps: it is applied through its own endpoint,
 	// exactly like certificate_authorities above.
 	MicrosoftGraphCredentials any `json:"microsoft_graph_credentials"`
+	// YaraRules shadows fleet.AppConfig.YaraRules: GitOps takes a path to each rule file,
+	// which the client reads and turns into the name and contents the API expects.
+	YaraRules []fleet.YaraRuleSpec `json:"yara_rules"`
 }
 
 // GitOpsOrgInfo extends fleet.OrgInfo with gitops-only path keys for uploading
