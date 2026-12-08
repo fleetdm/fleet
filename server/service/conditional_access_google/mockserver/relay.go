@@ -30,6 +30,7 @@ const (
 // The error codes of the relay's connection routes.
 const (
 	errInvalidRequest    = "invalid_request"
+	errInvalidOrigin     = "invalid_origin"
 	errUnknownConnection = "unknown_connection"
 	errAlreadyConnected  = "already_connected"
 	errProofInvalid      = "proof_invalid"
@@ -66,8 +67,6 @@ type pendingSignIn struct {
 }
 
 func (s *Server) relayRoutes() {
-	// The route Fleet servers register with until they connect on a proof.
-	s.mux.HandleFunc("POST "+relayPath, s.simulate(s.handleCreateRegistration, failRelay))
 	s.mux.HandleFunc("POST "+connectPath, s.simulate(s.handleConnect, failRelay))
 	s.mux.HandleFunc("POST "+connectFinishPath, s.simulate(s.handleConnectFinish, failRelay))
 	s.mux.HandleFunc("POST "+connectStatusPath, s.simulate(s.handleConnectStatus, failRelay))
@@ -86,39 +85,6 @@ func bearer(r *http.Request) string {
 	return secret
 }
 
-func (s *Server) handleCreateRegistration(w http.ResponseWriter, r *http.Request) {
-	origin := strings.TrimRight(r.Header.Get("Origin"), "/")
-	if origin == "" {
-		http.Error(w, "missing Origin header", http.StatusBadRequest)
-		return
-	}
-	var req struct {
-		CustomerID string `json:"googleCustomerId"`
-	}
-	if err := decodeJSON(r, &req); err != nil {
-		http.Error(w, err.Error(), http.StatusBadRequest)
-		return
-	}
-	if req.CustomerID == "" {
-		http.Error(w, "missing googleCustomerId", http.StatusBadRequest)
-		return
-	}
-
-	s.mu.Lock()
-	existing := s.registrations[req.CustomerID]
-	if existing != nil && existing.origin != origin {
-		s.mu.Unlock()
-		http.Error(w, "customer already registered from "+existing.origin, http.StatusConflict)
-		return
-	}
-	reg := &registration{customerID: req.CustomerID, origin: origin, secret: randomHex(15)}
-	s.registrations[req.CustomerID] = reg
-	s.mu.Unlock()
-
-	s.logger.InfoContext(r.Context(), "registered fleet server", "customer_id", req.CustomerID, "origin", origin)
-	writeJSON(w, http.StatusOK, map[string]string{"fleetServerSecret": reg.secret})
-}
-
 // handleConnect answers the same whether the customer is registered or not, and touches
 // no other connection.
 func (s *Server) handleConnect(w http.ResponseWriter, r *http.Request) {
@@ -126,8 +92,14 @@ func (s *Server) handleConnect(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		CustomerID string `json:"googleCustomerId"`
 	}
-	if err := decodeJSON(r, &req); err != nil || origin == "" || !customerIDPattern.MatchString(req.CustomerID) {
+	if err := decodeJSON(r, &req); err != nil || !customerIDPattern.MatchString(req.CustomerID) {
 		relayError(w, http.StatusBadRequest, errInvalidRequest)
+		return
+	}
+	// fleetdm.com also refuses a URL that isn't in its canonical form, which a dev server's
+	// URL isn't.
+	if origin == "" {
+		relayError(w, http.StatusBadRequest, errInvalidOrigin)
 		return
 	}
 	now := s.cfg.Now()

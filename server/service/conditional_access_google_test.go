@@ -3,6 +3,8 @@ package service
 import (
 	"context"
 	"errors"
+	"net/http"
+	"slices"
 	"testing"
 
 	activity_api "github.com/fleetdm/fleet/v4/server/activity/api"
@@ -21,14 +23,27 @@ import (
 type disconnectingGoogleCARelay struct {
 	*mockedGoogleConditionalAccessClient
 	disconnect context.CancelFunc
+	// duringFinish runs while fleetdm.com handles a finish.
+	duringFinish func()
 }
 
-func (r *disconnectingGoogleCARelay) Register(ctx context.Context, serverURL, customerID string) (*conditional_access_google.Registration, error) {
+func (r *disconnectingGoogleCARelay) StartConnection(ctx context.Context, serverURL, customerID string) (*conditional_access_google.Connection, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
 	defer r.disconnect()
-	return r.mockedGoogleConditionalAccessClient.Register(ctx, serverURL, customerID)
+	return r.mockedGoogleConditionalAccessClient.StartConnection(ctx, serverURL, customerID)
+}
+
+func (r *disconnectingGoogleCARelay) FinishConnection(ctx context.Context, serverURL, customerID, secret, assertion string) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	defer r.disconnect()
+	if r.duringFinish != nil {
+		r.duringFinish()
+	}
+	return r.mockedGoogleConditionalAccessClient.FinishConnection(ctx, serverURL, customerID, secret, assertion)
 }
 
 func (r *disconnectingGoogleCARelay) Deregister(ctx context.Context, serverURL, customerID, secret string) error {
@@ -55,6 +70,16 @@ type googleCADisconnectTest struct {
 	saveSecretErr error
 	// activityErr fails logging an activity.
 	activityErr error
+	// beforePromote runs as the unconfirmed secret is confirmed.
+	beforePromote func()
+	// baseCtx is the admin's context, which each request derives from.
+	baseCtx context.Context
+}
+
+// newRequest starts a new request, since the previous one's client disconnected.
+func (g *googleCADisconnectTest) newRequest(t *testing.T) {
+	g.ctx, g.relay.disconnect = context.WithCancel(g.baseCtx)
+	t.Cleanup(g.relay.disconnect)
 }
 
 // newGoogleCADisconnectTest starts from a connected integration when customerID is set.
@@ -71,7 +96,7 @@ func newGoogleCADisconnectTest(t *testing.T, customerID string) *googleCADisconn
 		g.row = &fleet.ConditionalAccessGoogleIntegration{
 			ProxyServerSecret: "secret-" + customerID, State: fleet.ConditionalAccessGoogleStateConnected,
 		}
-		g.key = []byte(`{"client_email":"sa@example.com"}`)
+		g.key = []byte(newGoogleCATestKey(t, "sa@example.com"))
 	}
 	g.settings = appConfig.Integrations.GoogleConditionalAccess
 
@@ -97,12 +122,28 @@ func newGoogleCADisconnectTest(t *testing.T, customerID string) *googleCADisconn
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		if g.saveSecretErr != nil && row.Registered() {
+		if g.saveSecretErr != nil && row.ProxyServerSecret != "" {
 			return g.saveSecretErr
 		}
 		saved := *row
 		g.row = &saved
 		return nil
+	}
+	ds.SetGoogleConditionalAccessIntegrationStateFunc = func(
+		ctx context.Context, secret string, fromStates []fleet.ConditionalAccessGoogleState,
+		toState fleet.ConditionalAccessGoogleState, errorMessage *string,
+	) (bool, error) {
+		if err := ctx.Err(); err != nil {
+			return false, err
+		}
+		if g.beforePromote != nil {
+			g.beforePromote()
+		}
+		if g.row == nil || g.row.ProxyServerSecret != secret || !slices.Contains(fromStates, g.row.State) {
+			return false, nil
+		}
+		g.row = &fleet.ConditionalAccessGoogleIntegration{ProxyServerSecret: secret, State: toState, ErrorMessage: errorMessage}
+		return true, nil
 	}
 	ds.GetAllMDMConfigAssetsByNameFunc = func(context.Context, []fleet.MDMAssetName, sqlx.QueryerContext) (map[fleet.MDMAssetName]fleet.MDMConfigAsset, error) {
 		if g.key == nil {
@@ -157,13 +198,13 @@ func newGoogleCADisconnectTest(t *testing.T, customerID string) *googleCADisconn
 		return nil
 	}
 	g.svc = svc
-	g.ctx, g.relay.disconnect = context.WithCancel(viewer.NewContext(ctx, viewer.Viewer{User: test.UserAdmin}))
-	t.Cleanup(g.relay.disconnect)
+	g.baseCtx = viewer.NewContext(ctx, viewer.Viewer{User: test.UserAdmin})
+	g.newRequest(t)
 	return g
 }
 
 func TestGoogleConditionalAccessClientDisconnects(t *testing.T) {
-	const key = `{"client_email":"sa2@example.com"}`
+	key := newGoogleCATestKey(t, "sa2@example.com")
 	connected := func(customerID string) *fleet.ConditionalAccessGoogleIntegration {
 		return &fleet.ConditionalAccessGoogleIntegration{
 			ProxyServerSecret: "secret-" + customerID, State: fleet.ConditionalAccessGoogleStateConnected,
@@ -176,11 +217,13 @@ func TestGoogleConditionalAccessClientDisconnects(t *testing.T) {
 		require.Equal(t, connected("C02cajzvg"), g.row)
 		_, registers, deregisters, _ := g.relay.calls()
 		require.Equal(t, []string{"C02cajzvg"}, registers)
+		finishes, _, _ := g.relay.connectCalls()
+		require.Equal(t, []string{"C02cajzvg"}, finishes)
 		require.Empty(t, deregisters)
 		require.Equal(t, []string{fleet.ActivityTypeAddedConditionalAccessIntegrationGoogle{}.ActivityName()}, g.activities)
 	})
 
-	t.Run("a registration that can't be saved is dropped", func(t *testing.T) {
+	t.Run("a connection whose secret can't be saved is dropped", func(t *testing.T) {
 		g := newGoogleCADisconnectTest(t, "")
 		g.saveSecretErr = errors.New("save failed")
 		err := g.svc.ConnectGoogleConditionalAccess(g.ctx, "C02cajzvg", "admin@example.com", []byte(key))
@@ -189,6 +232,9 @@ func TestGoogleConditionalAccessClientDisconnects(t *testing.T) {
 		require.Equal(t, []string{"C02cajzvg"}, deregisters)
 		require.Equal(t, []string{"secret-C02cajzvg"}, g.relay.deregisterSecrets())
 		require.False(t, g.row.Registered())
+		require.Empty(t, g.row.ProxyServerSecret)
+		finishes, _, _ := g.relay.connectCalls()
+		require.Empty(t, finishes)
 		require.Empty(t, g.activities)
 	})
 
@@ -216,8 +262,8 @@ func TestGoogleConditionalAccessClientDisconnects(t *testing.T) {
 
 	// The rest of an app config update runs on the canceled request, so these check the
 	// integration's state rather than the update's result.
-	const connectConfig = `{"integrations": {"google_conditional_access": {
-		"customer_id": "C02cajzvg", "admin_email": "admin@example.com", "api_key_json": ` + googleCATestKey + `}}}`
+	connectConfig := `{"integrations": {"google_conditional_access": {
+		"customer_id": "C02cajzvg", "admin_email": "admin@example.com", "api_key_json": ` + key + `}}}`
 
 	t.Run("a config update saves the registration", func(t *testing.T) {
 		g := newGoogleCADisconnectTest(t, "")
@@ -249,16 +295,486 @@ func TestGoogleConditionalAccessClientDisconnects(t *testing.T) {
 	})
 }
 
+func TestGoogleConditionalAccessConnect(t *testing.T) {
+	key := newGoogleCATestKey(t, "sa@example.com")
+	const proofRefused = "Google didn't accept this service account for the customer ID. Check the customer ID, and check " +
+		"that the service account's domain-wide delegation includes https://www.googleapis.com/auth/cloud-identity.devices.readonly."
+	settings := `{"integrations": {"google_conditional_access": {"customer_id": "C02cajzvg", "admin_email": "admin@example.com"}}}`
+	added := []string{fleet.ActivityTypeAddedConditionalAccessIntegrationGoogle{}.ActivityName()}
+	firstSecret := "secret-C02cajzvg" //nolint:gosec // the fake relay's secret
+
+	// connectFailing leaves a connection whose finish failed with finishErr.
+	connectFailing := func(t *testing.T, finishErr error) *googleCADisconnectTest {
+		g := newGoogleCADisconnectTest(t, "")
+		g.relay.finishErr = finishErr
+		err := g.svc.ConnectGoogleConditionalAccess(g.ctx, "C02cajzvg", "admin@example.com", []byte(key))
+		var gwErr *fleet.GatewayError
+		require.ErrorAs(t, err, &gwErr)
+		g.relay.mu.Lock()
+		g.relay.finishErr = nil
+		g.relay.mu.Unlock()
+		g.newRequest(t)
+		return g
+	}
+	// failedConnect leaves a connection whose finish fleetdm.com refused.
+	failedConnect := func(t *testing.T) *googleCADisconnectTest {
+		return connectFailing(t, &conditional_access_google.RelayStatusError{
+			Code: http.StatusForbidden, ErrorCode: conditional_access_google.RelayErrorProofRefused,
+		})
+	}
+	// unansweredConnect leaves a connection whose finish got no answer from fleetdm.com.
+	unansweredConnect := func(t *testing.T) *googleCADisconnectTest {
+		return connectFailing(t, errors.New("send request: context deadline exceeded"))
+	}
+	resend := func(t *testing.T, g *googleCADisconnectTest) {
+		g.newRequest(t)
+		_, err := g.svc.ModifyAppConfig(g.ctx, []byte(settings), fleet.ApplySpecOptions{})
+		require.NoError(t, err)
+	}
+	// leftovers are the two ways a failed connect keeps its secret.
+	leftovers := map[string]func(t *testing.T) *googleCADisconnectTest{
+		"a finish without an answer": unansweredConnect,
+		"a refused connection":       failedConnect,
+	}
+	relayDown := &conditional_access_google.RelayStatusError{Code: http.StatusServiceUnavailable}
+
+	t.Run("a failed finish is recorded by what fleetdm.com answered", func(t *testing.T) {
+		coded := func(status int, code string) error {
+			return &conditional_access_google.RelayStatusError{Code: status, ErrorCode: code}
+		}
+		pending, failed := fleet.ConditionalAccessGoogleStatePending, fleet.ConditionalAccessGoogleStateRegistrationFailed
+		for _, tc := range []struct {
+			finishErr error
+			state     fleet.ConditionalAccessGoogleState
+			secret    string
+			// message is the admin's message, empty when the relay's own error is shown.
+			message string
+		}{
+			// No answer, or one that isn't a refusal, doesn't say the proof was judged.
+			{finishErr: errors.New("send request: context deadline exceeded"), state: pending, secret: firstSecret},
+			{finishErr: relayDown, state: pending, secret: firstSecret},
+			{finishErr: coded(http.StatusInternalServerError, "server_error"), state: pending, secret: firstSecret},
+			{
+				finishErr: coded(http.StatusConflict, conditional_access_google.RelayErrorAlreadyConnected),
+				state:     failed, secret: firstSecret,
+				message: "This Google customer ID is already connected to another Fleet server. " +
+					"If that server is gone, contact Fleet support.",
+			},
+			{
+				finishErr: coded(http.StatusForbidden, conditional_access_google.RelayErrorProofRefused),
+				state:     failed, secret: firstSecret, message: proofRefused,
+			},
+			{
+				finishErr: coded(http.StatusBadRequest, conditional_access_google.RelayErrorProofInvalid),
+				state:     failed, secret: firstSecret,
+				message: "fleetdm.com couldn't use this server's proof. Check the server's clock and try again.",
+			},
+			{
+				finishErr: coded(http.StatusNotFound, conditional_access_google.RelayErrorUnknownConnection),
+				state:     failed, secret: firstSecret, message: "The connection attempt expired. Try again.",
+			},
+			// fleetdm.com dropped the connection, so its secret isn't kept.
+			{
+				finishErr: coded(http.StatusBadGateway, conditional_access_google.RelayErrorGoogleUnavailable),
+				state:     failed, message: "fleetdm.com couldn't reach Google to check this server's proof. Try again.",
+			},
+		} {
+			g := newGoogleCADisconnectTest(t, "")
+			g.relay.finishErr = tc.finishErr
+			err := g.svc.ConnectGoogleConditionalAccess(g.ctx, "C02cajzvg", "admin@example.com", []byte(key))
+			var gwErr *fleet.GatewayError
+			require.ErrorAs(t, err, &gwErr, tc.finishErr)
+			if tc.message == "" {
+				require.Contains(t, gwErr.Error(), "Couldn't register with fleetdm.com", tc.finishErr)
+			} else {
+				require.Equal(t, tc.message, gwErr.Error(), tc.finishErr)
+			}
+			require.Equal(t, &fleet.ConditionalAccessGoogleIntegration{
+				ProxyServerSecret: tc.secret, State: tc.state, ErrorMessage: new(gwErr.Error()),
+			}, g.row, tc.finishErr)
+			require.Equal(t, "C02cajzvg", g.settings.CustomerID, tc.finishErr)
+			require.Empty(t, g.activities, tc.finishErr)
+			// The read-only check ran before fleetdm.com was called.
+			_, _, readOnlyChecks := g.relay.connectCalls()
+			require.Equal(t, []string{"admin@example.com/C02cajzvg"}, readOnlyChecks, tc.finishErr)
+		}
+	})
+
+	t.Run("the next connect promotes a connection fleetdm.com completed, without a new proof", func(t *testing.T) {
+		g := failedConnect(t)
+		g.relay.connectionStatus = conditional_access_google.ConnectionConnected
+
+		require.NoError(t, g.svc.ConnectGoogleConditionalAccess(g.ctx, "C02cajzvg", "admin@example.com", []byte(key)))
+		require.Equal(t, &fleet.ConditionalAccessGoogleIntegration{
+			ProxyServerSecret: firstSecret, State: fleet.ConditionalAccessGoogleStateConnected,
+		}, g.row)
+		finishes, statusChecks, _ := g.relay.connectCalls()
+		require.Equal(t, []string{"C02cajzvg"}, finishes, "only the first attempt's proof")
+		require.Equal(t, []string{firstSecret}, statusChecks)
+		_, registers, deregisters, _ := g.relay.calls()
+		require.Equal(t, []string{"C02cajzvg"}, registers)
+		require.Empty(t, deregisters)
+		require.Equal(t, added, g.activities)
+	})
+
+	t.Run("the next connect drops a connection fleetdm.com didn't complete and starts again", func(t *testing.T) {
+		for _, status := range []conditional_access_google.ConnectionState{conditional_access_google.ConnectionPending, ""} {
+			g := failedConnect(t)
+			g.relay.connectionStatus = status
+			g.relay.registerSecret = "secret-2"
+
+			require.NoError(t, g.svc.ConnectGoogleConditionalAccess(g.ctx, "C02cajzvg", "admin@example.com", []byte(key)), status)
+			require.Equal(t, &fleet.ConditionalAccessGoogleIntegration{
+				ProxyServerSecret: "secret-2", State: fleet.ConditionalAccessGoogleStateConnected,
+			}, g.row)
+			if status == conditional_access_google.ConnectionPending {
+				require.Equal(t, []string{firstSecret}, g.relay.deregisterSecrets())
+			} else {
+				// fleetdm.com has nothing for the secret, so there is nothing to drop.
+				require.Empty(t, g.relay.deregisterSecrets())
+			}
+			finishes, _, _ := g.relay.connectCalls()
+			require.Len(t, finishes, 2)
+			require.Equal(t, added, g.activities)
+		}
+	})
+
+	t.Run("the next connect keeps the unconfirmed secret while fleetdm.com can't settle it", func(t *testing.T) {
+		for name, tc := range map[string]struct {
+			outage  func(g *googleCADisconnectTest)
+			deletes int
+		}{
+			"no status": {outage: func(g *googleCADisconnectTest) { g.relay.statusErr = relayDown }},
+			// Still pending there, its finish may arrive after a new connection replaced its secret.
+			"no delete of a connection still pending there": {
+				outage: func(g *googleCADisconnectTest) {
+					g.relay.connectionStatus = conditional_access_google.ConnectionPending
+					g.relay.deregisterErr = relayDown
+				},
+				deletes: 1,
+			},
+		} {
+			g := failedConnect(t)
+			tc.outage(g)
+			before := *g.row
+
+			err := g.svc.ConnectGoogleConditionalAccess(g.ctx, "C02cajzvg", "admin@example.com", []byte(key))
+			var gwErr *fleet.GatewayError
+			require.ErrorAs(t, err, &gwErr, name)
+			require.Equal(t, &before, g.row, name)
+			_, registers, _, _ := g.relay.calls()
+			require.Len(t, registers, 1, name)
+			require.Len(t, g.relay.deregisterSecrets(), tc.deletes, name)
+		}
+	})
+
+	t.Run("a resend promotes a finish without an answer that fleetdm.com completed", func(t *testing.T) {
+		g := unansweredConnect(t)
+		checks, _, _, _ := g.relay.calls()
+		g.relay.connectionStatus = conditional_access_google.ConnectionConnected
+
+		resend(t, g)
+		require.Equal(t, &fleet.ConditionalAccessGoogleIntegration{
+			ProxyServerSecret: firstSecret, State: fleet.ConditionalAccessGoogleStateConnected,
+		}, g.row)
+		finishes, statusChecks, _ := g.relay.connectCalls()
+		require.Len(t, finishes, 1, "no new proof")
+		require.Equal(t, []string{firstSecret}, statusChecks)
+		checksAfter, _, _, _ := g.relay.calls()
+		require.Equal(t, checks, checksAfter, "Google isn't asked")
+		require.Equal(t, added, g.activities)
+	})
+
+	t.Run("a resend asks once about a finish without an answer that fleetdm.com didn't complete", func(t *testing.T) {
+		for _, status := range []conditional_access_google.ConnectionState{conditional_access_google.ConnectionPending, ""} {
+			g := unansweredConnect(t)
+			message := g.row.ErrorMessage
+			checks, _, _, _ := g.relay.calls()
+			g.relay.connectionStatus = status
+
+			resend(t, g)
+			require.Equal(t, &fleet.ConditionalAccessGoogleIntegration{
+				ProxyServerSecret: firstSecret, State: fleet.ConditionalAccessGoogleStateRegistrationFailed, ErrorMessage: message,
+			}, g.row, status)
+			// A connection still pending may be another attempt's, about to finish, so it's
+			// left to expire.
+			require.Empty(t, g.relay.deregisterSecrets(), status)
+
+			// The outcome is known now, so the next resend asks nobody.
+			resend(t, g)
+			finishes, statusChecks, _ := g.relay.connectCalls()
+			require.Len(t, finishes, 1, status)
+			require.Equal(t, []string{firstSecret}, statusChecks, status)
+			checksAfter, registers, _, _ := g.relay.calls()
+			require.Equal(t, checks, checksAfter, status)
+			require.Len(t, registers, 1, status)
+			require.Empty(t, g.activities, status)
+		}
+	})
+
+	t.Run("a resend asks again while fleetdm.com can't answer the status", func(t *testing.T) {
+		g := unansweredConnect(t)
+		g.relay.statusErr = relayDown
+		before := *g.row
+
+		resend(t, g)
+		require.Equal(t, &before, g.row)
+		resend(t, g)
+		_, statusChecks, _ := g.relay.connectCalls()
+		require.Equal(t, []string{firstSecret, firstSecret}, statusChecks)
+		require.Empty(t, g.relay.deregisterSecrets())
+	})
+
+	t.Run("a resend after a refusal calls neither Google nor fleetdm.com", func(t *testing.T) {
+		g := failedConnect(t)
+		checks, _, _, _ := g.relay.calls()
+		before := *g.row
+
+		resend(t, g)
+		require.Equal(t, &before, g.row)
+		finishes, statusChecks, _ := g.relay.connectCalls()
+		require.Len(t, finishes, 1)
+		require.Empty(t, statusChecks)
+		checksAfter, registers, deregisters, _ := g.relay.calls()
+		require.Equal(t, checks, checksAfter)
+		require.Len(t, registers, 1)
+		require.Empty(t, deregisters)
+		require.Empty(t, g.activities)
+	})
+
+	t.Run("a resend after google_unavailable starts again with one new proof", func(t *testing.T) {
+		g := connectFailing(t, &conditional_access_google.RelayStatusError{
+			Code: http.StatusBadGateway, ErrorCode: conditional_access_google.RelayErrorGoogleUnavailable,
+		})
+		g.relay.registerSecret = "secret-2"
+
+		resend(t, g)
+		require.Equal(t, &fleet.ConditionalAccessGoogleIntegration{
+			ProxyServerSecret: "secret-2", State: fleet.ConditionalAccessGoogleStateConnected,
+		}, g.row)
+		finishes, statusChecks, readOnlyChecks := g.relay.connectCalls()
+		require.Len(t, finishes, 2)
+		require.Empty(t, statusChecks)
+		require.Len(t, readOnlyChecks, 2)
+		require.Equal(t, added, g.activities)
+	})
+
+	t.Run("removing the integration needs fleetdm.com to drop the secret a failed connect left", func(t *testing.T) {
+		for name, leftover := range leftovers {
+			g := leftover(t)
+			g.relay.deregisterErr = relayDown
+			before := *g.row
+
+			// fleetdm.com may hold a registration for it, and without its secret nobody could
+			// remove it.
+			err := g.svc.DeleteGoogleConditionalAccess(g.ctx)
+			var gwErr *fleet.GatewayError
+			require.ErrorAs(t, err, &gwErr, name)
+			require.Equal(t, &before, g.row, name)
+			require.NotNil(t, g.settings, name)
+			require.NotNil(t, g.key, name)
+
+			g.relay.deregisterErr = nil
+			g.newRequest(t)
+			require.NoError(t, g.svc.DeleteGoogleConditionalAccess(g.ctx), name)
+			require.Equal(t, &fleet.ConditionalAccessGoogleIntegration{State: fleet.ConditionalAccessGoogleStateDeleted}, g.row, name)
+			require.Equal(t, []string{firstSecret, firstSecret}, g.relay.deregisterSecrets(), name)
+			require.Nil(t, g.settings, name)
+			require.Empty(t, g.activities, name)
+		}
+	})
+
+	t.Run("a customer change needs fleetdm.com to drop the secret a failed connect left", func(t *testing.T) {
+		changes := map[string]func(g *googleCADisconnectTest) error{
+			"endpoint": func(g *googleCADisconnectTest) error {
+				return g.svc.UpdateGoogleConditionalAccess(g.ctx, new("C03other"), nil, nil)
+			},
+			"config update": func(g *googleCADisconnectTest) error {
+				_, err := g.svc.ModifyAppConfig(g.ctx,
+					[]byte(`{"integrations": {"google_conditional_access": {"customer_id": "C03other"}}}`), fleet.ApplySpecOptions{})
+				return err
+			},
+		}
+		type scenario struct {
+			name     string
+			leftover func(t *testing.T) *googleCADisconnectTest
+			change   func(g *googleCADisconnectTest) error
+		}
+		var scenarios []scenario
+		for leftoverName, leftover := range leftovers {
+			for changeName, change := range changes {
+				scenarios = append(scenarios, scenario{leftoverName + ", " + changeName, leftover, change})
+			}
+		}
+		for _, sc := range scenarios {
+			name, change := sc.name, sc.change
+			g := sc.leftover(t)
+			g.relay.deregisterErr = relayDown
+			before := *g.row
+
+			var gwErr *fleet.GatewayError
+			require.ErrorAs(t, change(g), &gwErr, name)
+			require.Equal(t, &before, g.row, name)
+			require.Equal(t, "C02cajzvg", g.settings.CustomerID, name)
+			_, started, _, _ := g.relay.calls()
+			require.Equal(t, []string{"C02cajzvg"}, started, name)
+
+			g.relay.deregisterErr = nil
+			g.newRequest(t)
+			// This client stays connected, so the config update gets to save the settings.
+			g.relay.disconnect = func() {}
+			require.NoError(t, change(g), name)
+			require.Equal(t, &fleet.ConditionalAccessGoogleIntegration{
+				ProxyServerSecret: "secret-C03other", State: fleet.ConditionalAccessGoogleStateConnected,
+			}, g.row, name)
+			require.Equal(t, "C03other", g.settings.CustomerID, name)
+			_, registers, deregisters, _ := g.relay.calls()
+			require.Equal(t, []string{"C02cajzvg", "C03other"}, registers, name)
+			require.Equal(t, []string{"C02cajzvg", "C02cajzvg"}, deregisters, name)
+			_, statusChecks, _ := g.relay.connectCalls()
+			require.Empty(t, statusChecks, "the previous customer's connection isn't resolved: "+name)
+			require.Equal(t, added, g.activities, name)
+		}
+	})
+
+	t.Run("a missing read-only scope fails before fleetdm.com is called", func(t *testing.T) {
+		g := newGoogleCADisconnectTest(t, "")
+		// Google's answer for a scope that isn't in the delegation, a sentence with its period.
+		g.relay.readOnlyCheckErr = errors.New("unauthorized_client: Client is unauthorized to retrieve access tokens using this " +
+			"method, or client not authorized for any of the scopes requested.")
+		err := g.svc.ConnectGoogleConditionalAccess(g.ctx, "C02cajzvg", "admin@example.com", []byte(key))
+		var invalid *fleet.InvalidArgumentError
+		require.ErrorAs(t, err, &invalid)
+		require.ErrorContains(t, err, "unauthorized_client")
+		require.ErrorContains(t, err, "the scopes requested. Add https://www.googleapis.com/auth/cloud-identity.devices.readonly to")
+		_, registers, _, _ := g.relay.calls()
+		require.Empty(t, registers)
+		require.Nil(t, g.row)
+		require.Nil(t, g.settings)
+	})
+
+	t.Run("a connected integration doesn't need the read-only scope for a key change", func(t *testing.T) {
+		g := newGoogleCADisconnectTest(t, "C02cajzvg")
+		g.relay.readOnlyCheckErr = errors.New("unauthorized_client: Client is unauthorized")
+		require.NoError(t, g.svc.UpdateGoogleConditionalAccess(g.ctx, nil, nil, []byte(newGoogleCATestKey(t, "sa3@example.com"))))
+		_, _, readOnlyChecks := g.relay.connectCalls()
+		require.Empty(t, readOnlyChecks)
+		require.Equal(t, fleet.ConditionalAccessGoogleStateConnected, g.row.State)
+	})
+
+	t.Run("a promote that lost to another attempt drops the registration", func(t *testing.T) {
+		g := newGoogleCADisconnectTest(t, "")
+		g.beforePromote = func() { g.row.ProxyServerSecret = "secret-other" }
+		err := g.svc.ConnectGoogleConditionalAccess(g.ctx, "C02cajzvg", "admin@example.com", []byte(key))
+		var conflict *fleet.ConflictError
+		require.ErrorAs(t, err, &conflict)
+		require.Contains(t, conflict.Error(), "Try again")
+		require.Equal(t, []string{firstSecret}, g.relay.deregisterSecrets())
+		require.Equal(t, "secret-other", g.row.ProxyServerSecret)
+		require.False(t, g.row.Registered())
+		require.Empty(t, g.activities)
+	})
+
+	t.Run("a connection another attempt confirmed first stays registered", func(t *testing.T) {
+		g := newGoogleCADisconnectTest(t, "")
+		g.beforePromote = func() { g.row.State = fleet.ConditionalAccessGoogleStateConnected }
+		require.NoError(t, g.svc.ConnectGoogleConditionalAccess(g.ctx, "C02cajzvg", "admin@example.com", []byte(key)))
+		require.Empty(t, g.relay.deregisterSecrets())
+		require.Equal(t, &fleet.ConditionalAccessGoogleIntegration{
+			ProxyServerSecret: firstSecret, State: fleet.ConditionalAccessGoogleStateConnected,
+		}, g.row)
+	})
+
+	t.Run("a resend whose delegation check fails records it without connecting", func(t *testing.T) {
+		g := connectFailing(t, &conditional_access_google.RelayStatusError{
+			Code: http.StatusBadGateway, ErrorCode: conditional_access_google.RelayErrorGoogleUnavailable,
+		})
+		g.relay.checkErr = errors.New("unauthorized_client")
+		resend(t, g)
+		require.Empty(t, g.row.ProxyServerSecret)
+		require.False(t, g.row.Registered())
+		require.Contains(t, *g.row.ErrorMessage, "unauthorized_client")
+		_, registers, _, _ := g.relay.calls()
+		require.Len(t, registers, 1)
+	})
+
+	t.Run("a failed finish leaves the row another attempt replaced", func(t *testing.T) {
+		for _, finishErr := range []error{
+			&conditional_access_google.RelayStatusError{
+				Code: http.StatusNotFound, ErrorCode: conditional_access_google.RelayErrorUnknownConnection,
+			},
+			&conditional_access_google.RelayStatusError{
+				Code: http.StatusBadGateway, ErrorCode: conditional_access_google.RelayErrorGoogleUnavailable,
+			},
+			errors.New("send request: context deadline exceeded"),
+		} {
+			g := newGoogleCADisconnectTest(t, "")
+			other := fleet.ConditionalAccessGoogleIntegration{
+				ProxyServerSecret: "secret-other", State: fleet.ConditionalAccessGoogleStateConnected,
+			}
+			g.relay.duringFinish = func() {
+				row := other
+				g.row = &row
+			}
+			g.relay.finishErr = finishErr
+
+			err := g.svc.ConnectGoogleConditionalAccess(g.ctx, "C02cajzvg", "admin@example.com", []byte(key))
+			var gwErr *fleet.GatewayError
+			require.ErrorAs(t, err, &gwErr, finishErr)
+			require.Equal(t, &other, g.row, finishErr)
+		}
+	})
+
+	t.Run("a proof that can't be signed is recorded against the connection", func(t *testing.T) {
+		g := newGoogleCADisconnectTest(t, "")
+		err := g.svc.ConnectGoogleConditionalAccess(g.ctx, "C02cajzvg", "admin@example.com", []byte(newGoogleCATestKey(t, "")))
+		require.ErrorContains(t, err, "client_email")
+		require.Equal(t, firstSecret, g.row.ProxyServerSecret)
+		require.Equal(t, fleet.ConditionalAccessGoogleStateRegistrationFailed, g.row.State)
+		require.NotNil(t, g.row.ErrorMessage)
+		require.Contains(t, *g.row.ErrorMessage, "Couldn't sign the proof for fleetdm.com")
+		finishes, _, _ := g.relay.connectCalls()
+		require.Empty(t, finishes)
+	})
+
+	t.Run("a server URL fleetdm.com doesn't accept is reported as the server URL's problem", func(t *testing.T) {
+		g := newGoogleCADisconnectTest(t, "")
+		g.relay.registerErr = &conditional_access_google.RelayStatusError{
+			Code: http.StatusBadRequest, ErrorCode: conditional_access_google.RelayErrorInvalidOrigin,
+		}
+		err := g.svc.ConnectGoogleConditionalAccess(g.ctx, "C02cajzvg", "admin@example.com", []byte(key))
+		var gwErr *fleet.GatewayError
+		require.ErrorAs(t, err, &gwErr)
+		require.Contains(t, gwErr.Error(), "server URL")
+		require.NotContains(t, gwErr.Error(), conditional_access_google.RelayErrorInvalidOrigin)
+		require.Equal(t, &fleet.ConditionalAccessGoogleIntegration{
+			State: fleet.ConditionalAccessGoogleStateRegistrationFailed, ErrorMessage: new(gwErr.Error()),
+		}, g.row)
+		finishes, _, _ := g.relay.connectCalls()
+		require.Empty(t, finishes)
+	})
+}
+
 type fakeGoogleCARelay struct {
-	registers   []string // "customerID serverURL"
+	registers   []string // "customerID serverURL" of each StartConnection
+	finishes    []string // "customerID serverURL"
 	deregisters []string // "customerID serverURL"
 	// deregisterErr fails Deregister without recording the call.
 	deregisterErr error
 }
 
-func (f *fakeGoogleCARelay) Register(_ context.Context, serverURL, customerID string) (*conditional_access_google.Registration, error) {
+func (f *fakeGoogleCARelay) StartConnection(_ context.Context, serverURL, customerID string) (*conditional_access_google.Connection, error) {
 	f.registers = append(f.registers, customerID+" "+serverURL)
-	return &conditional_access_google.Registration{FleetServerSecret: "secret-" + customerID}, nil
+	return &conditional_access_google.Connection{FleetServerSecret: "secret-" + customerID, Nonce: "nonce"}, nil
+}
+
+func (f *fakeGoogleCARelay) FinishConnection(_ context.Context, serverURL, customerID, _, _ string) error {
+	f.finishes = append(f.finishes, customerID+" "+serverURL)
+	return nil
+}
+
+func (f *fakeGoogleCARelay) ConnectionStatus(context.Context, string, string) (conditional_access_google.ConnectionState, error) {
+	return "", &notFoundError{}
 }
 
 func (f *fakeGoogleCARelay) Deregister(_ context.Context, serverURL, customerID, _ string) error {
@@ -353,6 +869,12 @@ func newGoogleCAAppConfigTest(t *testing.T) *googleCAAppConfigTest {
 		g.rows = append(g.rows, *row)
 		return nil
 	}
+	ds.SetGoogleConditionalAccessIntegrationStateFunc = func(
+		_ context.Context, secret string, _ []fleet.ConditionalAccessGoogleState, toState fleet.ConditionalAccessGoogleState, _ *string,
+	) (bool, error) {
+		g.rows = append(g.rows, fleet.ConditionalAccessGoogleIntegration{ProxyServerSecret: secret, State: toState})
+		return true, nil
+	}
 	ds.GetAllMDMConfigAssetsByNameFunc = func(ctx context.Context, names []fleet.MDMAssetName, _ sqlx.QueryerContext) (map[fleet.MDMAssetName]fleet.MDMConfigAsset, error) {
 		if g.storedKey == nil {
 			return nil, &notFoundError{}
@@ -379,7 +901,9 @@ func newGoogleCAAppConfigTest(t *testing.T) *googleCAAppConfigTest {
 		ConditionalAccessGoogleClient: &GoogleConditionalAccessClient{
 			Relay: g.relay,
 			CloudIdentity: func(_ context.Context, creds conditional_access_google.Credentials) (conditional_access_google.CloudIdentity, error) {
-				g.checkedKeys = append(g.checkedKeys, string(creds.ServiceAccountKey))
+				if !creds.ReadOnly {
+					g.checkedKeys = append(g.checkedKeys, string(creds.ServiceAccountKey))
+				}
 				return fakeGoogleCACloudIdentity{unmanaged: &g.unmanaged, delegationErr: g.delegationErr}, nil
 			},
 		},
@@ -478,6 +1002,8 @@ func TestModifyAppConfigGoogleConditionalAccessRemoval(t *testing.T) {
 
 	t.Run("customer change leaves with the old URL and registers with the new one", func(t *testing.T) {
 		g := newGoogleCAAppConfigTest(t)
+		// The new registration signs a proof with the stored key.
+		g.storedKey = []byte(newGoogleCATestKey(t, "sa@example.com"))
 
 		_, err := g.svc.ModifyAppConfig(g.ctx, []byte(`{
 			"server_settings": {"server_url": "https://new.example.com"},
@@ -486,6 +1012,7 @@ func TestModifyAppConfigGoogleConditionalAccessRemoval(t *testing.T) {
 		require.NoError(t, err)
 		require.Equal(t, []string{"C02cajzvg https://old.example.com"}, g.relay.deregisters)
 		require.Equal(t, []string{"C03other https://new.example.com"}, g.relay.registers)
+		require.Equal(t, []string{"C03other https://new.example.com"}, g.relay.finishes)
 		require.Empty(t, g.unmanaged)
 	})
 }
@@ -582,12 +1109,15 @@ func TestModifyAppConfigGoogleConditionalAccessKey(t *testing.T) {
 		g.ds.GetGoogleConditionalAccessIntegrationFunc = func(ctx context.Context) (*fleet.ConditionalAccessGoogleIntegration, error) {
 			return nil, &notFoundError{}
 		}
+		// Connecting signs a proof, so the key must hold a real private key.
+		signingKey := newGoogleCATestKey(t, "sa2@example.com")
 
-		_, err := g.svc.ModifyAppConfig(g.ctx, withKey(newKey), gitops)
+		_, err := g.svc.ModifyAppConfig(g.ctx, withKey(signingKey), gitops)
 		require.NoError(t, err)
-		require.Equal(t, []string{newKey}, g.checkedKeys)
-		require.JSONEq(t, newKey, string(g.storedKey))
+		require.Equal(t, []string{signingKey}, g.checkedKeys)
+		require.JSONEq(t, signingKey, string(g.storedKey))
 		require.Equal(t, []string{"C02cajzvg https://old.example.com"}, g.relay.registers)
+		require.Equal(t, []string{"C02cajzvg https://old.example.com"}, g.relay.finishes)
 		require.Equal(t, fleet.ConditionalAccessGoogleStateConnected, g.rows[len(g.rows)-1].State)
 		require.Empty(t, g.config.Integrations.GoogleConditionalAccess.APIKeyJSON)
 	})

@@ -99,30 +99,6 @@ const (
 	RelayErrorGoogleUnavailable = "google_unavailable"
 )
 
-type registerRequest struct {
-	CustomerID string `json:"googleCustomerId"`
-}
-
-// Registration holds the per-server secret.
-type Registration struct {
-	FleetServerSecret string `json:"fleetServerSecret"`
-}
-
-func (r *relay) Register(ctx context.Context, serverURL, customerID string) (*Registration, error) {
-	var resp Registration
-	// Errors carry only fleetdm.com's answer: the caller names the operation.
-	if err := r.send(ctx, relayCall{
-		method: http.MethodPost, path: registrationPath, serverURL: serverURL,
-		body: registerRequest{CustomerID: customerID},
-	}, &resp); err != nil {
-		return nil, err
-	}
-	if resp.FleetServerSecret == "" {
-		return nil, errors.New("empty fleetServerSecret in response")
-	}
-	return &resp, nil
-}
-
 type startConnectionRequest struct {
 	CustomerID string `json:"googleCustomerId"`
 }
@@ -201,6 +177,18 @@ func RelayErrorCode(err error) string {
 		return se.ErrorCode
 	}
 	return ""
+}
+
+// RelayRefused reports whether err is one of the codes fleetdm.com refuses a connection
+// with. Any other failure, including a code this server doesn't know, leaves open whether
+// fleetdm.com completed the connection.
+func RelayRefused(err error) bool {
+	switch RelayErrorCode(err) {
+	case RelayErrorInvalidRequest, RelayErrorInvalidOrigin, RelayErrorUnknownConnection, RelayErrorAlreadyConnected,
+		RelayErrorProofInvalid, RelayErrorProofRefused:
+		return true
+	}
+	return false
 }
 
 type deregisterRequest struct {
