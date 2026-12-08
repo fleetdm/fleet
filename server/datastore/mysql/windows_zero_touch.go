@@ -87,6 +87,10 @@ func (ds *Datastore) WindowsZeroTouchHoldAllowed(ctx context.Context, hostInfo f
 	case err != nil:
 		return false, ctxerr.Wrap(ctx, err, "match host for windows zero-touch hold")
 	}
+	// Autopilot sets up its own devices: a host it registered is never a zero-touch device.
+	if matched.PendingAutopilot {
+		return false, nil
+	}
 	// fleetd enrolls again during setup, for example after a restart, and keeps its status.
 	var status fleet.WindowsZeroTouchStatus
 	err = sqlx.GetContext(ctx, ds.reader(ctx), &status, `SELECT status FROM windows_zero_touch_hosts WHERE host_id = ?`, matched.ID)

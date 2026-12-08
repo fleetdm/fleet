@@ -474,6 +474,14 @@ func testWindowsZeroTouchHoldAllowed(t *testing.T, ds *Datastore) {
 	require.False(t, allowed(uuid.NewString()), "a new host with another host's UUID")
 	require.False(t, allowedWithUUID(uuid.NewString(), "   "), "a new host with a blank UUID")
 
+	seedWindowsBuiltinLabels(t, ds)
+	require.NoError(t, ds.IngestWindowsAutopilotDevices(ctx, []*fleet.HostAutopilotDevice{autopilotDevice("ZT-AUTOPILOT", "")}))
+	ok, err := ds.WindowsZeroTouchHoldAllowed(ctx, fleet.OrbitHostInfo{
+		HardwareSerial: "ZT-AUTOPILOT", HardwareUUID: uuid.NewString(), Platform: "windows",
+	}, false)
+	require.NoError(t, err)
+	require.False(t, ok, "a host that Autopilot registered")
+
 	setLastEnrolledAt := func(at time.Time) {
 		ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
 			_, err := q.ExecContext(ctx, `UPDATE hosts SET last_enrolled_at = ? WHERE id = ?`, at, host.ID)
