@@ -76,7 +76,9 @@ func installScriptForApp(app inputApp, cask *brewCask) (string, error) {
 				// large bundles take longer than that to copy. Copying rather than
 				// renaming the extracted bundle into place keeps root's cp -R
 				// ownership and umask instead of whatever the extraction left.
-				sb.Writef(`rm -rf "$APPDIR/.%[2]s.fleet-new"
+				// A leftover staging dir that can't be removed would make cp -R
+				// nest the new bundle inside it, so stop there.
+				sb.Writef(`rm -rf "$APPDIR/.%[2]s.fleet-new" || exit 1
 if ! cp -R "$TMPDIR/%[1]s" "$APPDIR/.%[2]s.fleet-new"; then
 	rm -rf "$APPDIR/.%[2]s.fleet-new"
 	exit 1

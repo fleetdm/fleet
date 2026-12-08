@@ -217,7 +217,7 @@ fi
 detach_dmg "$MOUNT_POINT"
 # copy to the applications folder
 quit_and_track_application 'com.novabench.client' || exit 1
-rm -rf "$APPDIR/.Novabench.app.fleet-new"
+rm -rf "$APPDIR/.Novabench.app.fleet-new" || exit 1
 # The vendor DMG stores the app with owner-only permissions, so make it
 # readable by non-root users after copying it.
 if ! cp -R "$TMPDIR/Novabench.app" "$APPDIR/.Novabench.app.fleet-new" || ! chmod -R go+rX "$APPDIR/.Novabench.app.fleet-new"; then
