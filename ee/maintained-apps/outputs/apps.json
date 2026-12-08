@@ -5245,6 +5245,13 @@
       "description": "ksnip is a screenshot tool with annotation features."
     },
     {
+      "name": "Langflow",
+      "slug": "langflow/windows",
+      "platform": "windows",
+      "unique_identifier": "Langflow",
+      "description": "Langflow is a visual builder for AI agents and workflows."
+    },
+    {
       "name": "Lapce",
       "slug": "lapce/darwin",
       "platform": "darwin",
@@ -6729,6 +6736,13 @@
       "description": "Novabench is a benchmark tool to quickly test and compare the computer's performance."
     },
     {
+      "name": "NSwagStudio",
+      "slug": "nswagstudio/windows",
+      "platform": "windows",
+      "unique_identifier": "NSwagStudio",
+      "description": "NSwagStudio is a tool for generating OpenAPI specifications and API client code."
+    },
+    {
       "name": "Nucleo",
       "slug": "nucleo/darwin",
       "platform": "darwin",
@@ -7021,6 +7035,13 @@
       "platform": "windows",
       "unique_identifier": "OpenRefine",
       "description": "OpenRefine is a tool for working with messy data (previously Google Refine)."
+    },
+    {
+      "name": "OpenSSL Light",
+      "slug": "openssl-light/windows",
+      "platform": "windows",
+      "unique_identifier": "OpenSSL Light",
+      "description": "OpenSSL Light is a build of the OpenSSL command-line tool and runtime libraries for Windows."
     },
     {
       "name": "OpenVPN Connect",
@@ -7399,6 +7420,13 @@
       "platform": "darwin",
       "unique_identifier": "com.plugdata.plugdata",
       "description": "PlugData is a visual programming environment for audio."
+    },
+    {
+      "name": "Podman CLI",
+      "slug": "podman-cli/windows",
+      "platform": "windows",
+      "unique_identifier": "Podman CLI",
+      "description": "Podman CLI is a command-line tool for running and managing containers."
     },
     {
       "name": "Podman Desktop",
@@ -7842,6 +7870,13 @@
       "description": "PuTTY (ARM64) is the native ARM64 build of PuTTY, a free, open-source SSH and Telnet client for Windows."
     },
     {
+      "name": "PuTTY CAC",
+      "slug": "putty-cac/windows",
+      "platform": "windows",
+      "unique_identifier": "PuTTY CAC",
+      "description": "PuTTY CAC is a PuTTY fork that supports SSH authentication with smart cards and certificates."
+    },
+    {
       "name": "PuTTY",
       "slug": "putty/windows",
       "platform": "windows",
@@ -7896,6 +7931,13 @@
       "platform": "windows",
       "unique_identifier": "Python 3.14.5 (64-bit)",
       "description": "Python 3.14 is a high-level, general-purpose programming language used for web development, data analysis, automation, scripting, and scientific computing."
+    },
+    {
+      "name": "Python Install Manager",
+      "slug": "python-install-manager/windows",
+      "platform": "windows",
+      "unique_identifier": "Python Install Manager",
+      "description": "Python Install Manager is a tool for installing and managing Python runtimes."
     },
     {
       "name": "Qalculate!",
@@ -8423,6 +8465,13 @@
       "description": "RunJS is a JavaScript playground that auto-evaluates as code is typed."
     },
     {
+      "name": "Rust (MSVC)",
+      "slug": "rust-msvc/windows",
+      "platform": "windows",
+      "unique_identifier": "Rust",
+      "description": "Rust (MSVC) is the Rust compiler and toolchain for the Microsoft Visual C++ ABI."
+    },
+    {
       "name": "RustDesk",
       "slug": "rustdesk/darwin",
       "platform": "darwin",
@@ -8442,6 +8491,13 @@
       "platform": "windows",
       "unique_identifier": "RustRover",
       "description": "Rust IDE by JetBrains."
+    },
+    {
+      "name": "RVTools",
+      "slug": "rvtools/windows",
+      "platform": "windows",
+      "unique_identifier": "RVTools",
+      "description": "RVTools is a tool for reporting on VMware vSphere environments."
     },
     {
       "name": "SABnzbd",
@@ -8855,6 +8911,13 @@
       "platform": "darwin",
       "unique_identifier": "com.jeremyvizzini.snapmotion-paddle",
       "description": "SnapMotion is an extract images from videos."
+    },
+    {
+      "name": "Snoop",
+      "slug": "snoop/windows",
+      "platform": "windows",
+      "unique_identifier": "Snoop",
+      "description": "Snoop is a tool for inspecting the visual tree of running WPF applications."
     },
     {
       "name": "Snowflake CLI",
@@ -9319,6 +9382,13 @@
       "description": "Superkey is a tool to search and click text anywhere on screen."
     },
     {
+      "name": "SuperPuTTY",
+      "slug": "superputty/windows",
+      "platform": "windows",
+      "unique_identifier": "SuperPuTTY",
+      "description": "SuperPuTTY is a tabbed window manager for PuTTY SSH and terminal sessions."
+    },
+    {
       "name": "Superset",
       "slug": "superset/darwin",
       "platform": "darwin",
@@ -9604,6 +9674,13 @@
       "platform": "windows",
       "unique_identifier": "Termius",
       "description": "Termius is a SSH client."
+    },
+    {
+      "name": "Testfully",
+      "slug": "testfully/windows",
+      "platform": "windows",
+      "unique_identifier": "Testfully",
+      "description": "Testfully is an API testing and monitoring tool."
     },
     {
       "name": "TeX Live Utility",
@@ -10731,6 +10808,13 @@
       "platform": "windows",
       "unique_identifier": "Wrike for Windows (64 bit)",
       "description": "Wrike is a project management app."
+    },
+    {
+      "name": "Windows Subsystem for Linux",
+      "slug": "wsl/windows",
+      "platform": "windows",
+      "unique_identifier": "Windows Subsystem for Linux",
+      "description": "Windows Subsystem for Linux is a Microsoft feature for running Linux distributions on Windows."
     },
     {
       "name": "XCA",
