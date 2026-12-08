@@ -100,11 +100,12 @@ var noToolHome = map[string]struct{}{
 func unknownToolHomes(home string) []toolHomeCandidate {
 	known := map[string]struct{}{}
 	for _, k := range knownToolHomes {
-		known[filepath.Join(home, filepath.FromSlash(k.dir))] = struct{}{}
+		known[strings.ToLower(filepath.Join(home, filepath.FromSlash(k.dir)))] = struct{}{}
 	}
 	var out []toolHomeCandidate
 	add := func(dir, label string) {
-		if _, ok := known[dir]; !ok && len(out) < maxToolHomeCandidates {
+		// Lowercased: macOS and Windows would list ~/.Claude for ~/.claude.
+		if _, ok := known[strings.ToLower(dir)]; !ok && len(out) < maxToolHomeCandidates {
 			out = append(out, toolHomeCandidate{dir, label})
 		}
 	}
