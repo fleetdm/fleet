@@ -171,7 +171,7 @@ To run a script on many hosts at once, see [batch script execution](https://flee
 
 ### GitOps
 
-1. Save the scripts in `lib/claude/` and the profiles in `platforms/macos/configuration-profiles/`, where `fleets/workstations.yml` from `fleetctl new` already picks up `.mobileconfig` files.
+1. Add the scripts and profiles to your GitOps repository. In a repository created with `fleetctl new`, `fleets/workstations.yml` already picks up any `.mobileconfig` in `platforms/macos/configuration-profiles/`. The examples below keep the scripts in `lib/claude/`, because one `.sh` script covers both macOS and Linux. If you save them somewhere else, change the paths to match.
 2. Add the scripts to the existing `controls.scripts` list in your fleet file, for example `fleets/workstations.yml`:
 
    ```yaml
