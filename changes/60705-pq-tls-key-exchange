@@ -1,0 +1,1 @@
+- Fleet server now offers the hybrid post-quantum key exchange X25519MLKEM768 in both `server_tls_compatibility` TLS profiles; classical curves remain supported.
