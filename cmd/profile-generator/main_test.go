@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"strings"
 	"sync"
 	"testing"
@@ -121,6 +122,10 @@ func TestDeclinesAndFailures(t *testing.T) {
 			&fakeClient{router: "", generation: &llm.Error{Category: llm.CategoryRateLimited, StatusCode: 429}},
 			1, map[string]any{"outcome": "failed", "errorCategory": "rate_limited", "modelAnswered": false},
 		},
+		"a bug, after the model may have answered": {
+			&fakeClient{router: "", generation: errors.New("boom")},
+			1, map[string]any{"outcome": "failed", "errorCategory": "internal", "modelAnswered": true},
+		},
 		"answered with something unusable": {
 			&fakeClient{router: "", generation: &llm.Error{Category: llm.CategoryUnreadable, ModelAnswered: true}},
 			1, map[string]any{"outcome": "failed", "errorCategory": "unreadable", "modelAnswered": true},
@@ -173,5 +178,6 @@ func TestModels(t *testing.T) {
 	// Flags that don't make sense together are a usage error, with nothing on stdout.
 	stdout.Reset()
 	assert.Equal(t, 2, run(t.Context(), []string{"--low", "small"}, strings.NewReader(`{}`), &stdout, &stderr, func(string) string { return "k" }, nil))
+	assert.Equal(t, 2, run(t.Context(), []string{"evall"}, strings.NewReader(`{}`), &stdout, &stderr, func(string) string { return "k" }, nil))
 	assert.Empty(t, stdout.String())
 }

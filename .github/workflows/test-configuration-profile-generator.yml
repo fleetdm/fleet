@@ -67,7 +67,8 @@ jobs:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
           changed=$(git diff --name-only "$BASE_SHA"...HEAD)
-          if grep -qE '^(website/|\.github/workflows/test-configuration-profile-generator\.yml$)' <<< "$changed"; then
+          # The website files this workflow's paths list.
+          if grep -qE '^(website/profile-generator/|website/api/controllers/profile-generator/|website/api/helpers/profile-generator/|website/api/helpers/(get-configuration-profile-generator-configuration|generate-configuration-profile|add-admx-install-commands-to-windows-profile|build-mobileconfig-from-payload-settings|build-windows-profile-from-commands|build-wlan-profile-xml|route-apple-configuration-profile-request|add-lifecycle-notes-to-apple-profile|get-apple-schema-lifecycle|get-apple-platforms-named|ai/prompt)\.js$|website/api/controllers/get-llm-generated-configuration-profile\.js$|website/api/models/ProfileGeneratorRegistration\.js$|website/config/profile-generator-limits\.js$|website/\.mocharc\.json$|\.github/workflows/test-configuration-profile-generator\.yml$)' <<< "$changed"; then
             echo "javascript=true" >> "$GITHUB_OUTPUT"
           fi
           if grep -qE '^(pkg/profilegenerator/|cmd/profile-generator/|\.github/workflows/test-configuration-profile-generator\.yml$)' <<< "$changed"; then
@@ -136,6 +137,7 @@ jobs:
       contents: read
     name: Test profile generator (Go)
     runs-on: ubuntu-latest
+    timeout-minutes: 60
 
     steps:
       - name: Harden Runner

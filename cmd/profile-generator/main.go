@@ -14,7 +14,7 @@
 // A generated profile's result is {profileType, profile, profileFilename, deliveryNotes, items, additionalProfiles}, and
 // a name and description's is {name, description}.  modelAnswered is false only when no answer came from the model, so
 // a caller that gives back requests the model never answered can tell which.  It exits 1 for failed and invalidInput,
-// and 0 otherwise.  Logs go to stderr, never stdout.
+// 2 for a command line it can't use, and 0 otherwise.  Logs go to stderr, never stdout.
 //
 // The API key comes from ANTHROPIC_API_KEY or OPENAI_API_KEY.  Without --low and --high, the tuned models are used.
 //
@@ -41,6 +41,13 @@ import (
 
 // maxRequestBytes is far more than a request with 2000 characters of instructions takes.
 const maxRequestBytes = 64 << 10
+
+// The error categories the CLI adds to the llm package's.
+const (
+	categoryWrongProfileType llm.Category = "wrong_profile_type"
+	categoryTimeout          llm.Category = "timeout"
+	categoryInternal         llm.Category = "internal"
+)
 
 type newClientFunc func(llm.Provider, string) (llm.Client, error)
 
@@ -87,6 +94,10 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 	if err := flags.Parse(args); err != nil {
 		return 2
 	}
+	if flags.NArg() > 0 {
+		fmt.Fprintf(stderr, "unexpected argument %q\n", flags.Arg(0))
+		return 2
+	}
 	if (*low == "") != (*high == "") {
 		fmt.Fprintln(stderr, "--low and --high go together")
 		return 2
@@ -100,7 +111,7 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 			return 2
 		}
 		answered := false
-		return write(stdout, stderr, response{Outcome: "failed", ErrorCategory: llm.CategoryInvalidKey, ModelAnswered: &answered}, 1)
+		return write(stdout, stderr, response{Outcome: "failed", ErrorCategory: llm.CategoryInvalidKey, ModelAnswered: &answered})
 	}
 
 	if isEval {
@@ -109,7 +120,8 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 			return 2
 		}
 		cases := slices.DeleteFunc(slices.Clone(eval.Cases()), func(c eval.Case) bool {
-			return *caseIDs != "" && !slices.Contains(strings.Split(*caseIDs, ","), c.ID) || *platform != "" && string(c.Platform) != *platform
+			return *caseIDs != "" && !slices.ContainsFunc(strings.Split(*caseIDs, ","), func(id string) bool { return strings.TrimSpace(id) == c.ID }) ||
+				*platform != "" && string(c.Platform) != *platform
 		})
 		if len(cases) == 0 {
 			fmt.Fprintln(stderr, "no cases match --case and --platform")
@@ -121,7 +133,7 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 		}
 		return 0
 	}
-	return write(stdout, stderr, respond(ctx, generator, stdin), 0)
+	return write(stdout, stderr, respond(ctx, generator, stdin))
 }
 
 func newGenerator(provider llm.Provider, low, high string, getenv func(string) string, newClient newClientFunc, logger *slog.Logger) (*profilegenerator.Generator, error) {
@@ -144,8 +156,8 @@ func newGenerator(provider llm.Provider, low, high string, getenv func(string) s
 	return profilegenerator.New(client, models, logger), nil
 }
 
-// write writes the response, and exits 1 for a failure or invalid input, or the code given.
-func write(stdout, stderr io.Writer, resp response, code int) int {
+// write writes the response, and is the exit code: 1 for a failure or invalid input, and 0 otherwise.
+func write(stdout, stderr io.Writer, resp response) int {
 	encoder := json.NewEncoder(stdout)
 	encoder.SetEscapeHTML(false)
 	if err := encoder.Encode(resp); err != nil {
@@ -155,7 +167,7 @@ func write(stdout, stderr io.Writer, resp response, code int) int {
 	if resp.Outcome == "failed" || resp.Outcome == "invalidInput" {
 		return 1
 	}
-	return code
+	return 0
 }
 
 func respond(ctx context.Context, generator *profilegenerator.Generator, stdin io.Reader) response {
@@ -201,7 +213,7 @@ func respond(ctx context.Context, generator *profilegenerator.Generator, stdin i
 		return failure(err)
 	case result.ContentDidNotMatchProfileType:
 		// A generation that went wrong rather than a decline.
-		return response{Outcome: "failed", ErrorCategory: "wrong_profile_type", ModelAnswered: &answered}
+		return response{Outcome: "failed", ErrorCategory: categoryWrongProfileType, ModelAnswered: &answered}
 	case result.Refused:
 		return response{Outcome: "refused", ModelAnswered: &answered}
 	case result.Profile == nil:
@@ -220,13 +232,13 @@ func failure(err error) response {
 	if errors.Is(err, profilegenerator.ErrInstructionsTooLong) {
 		return invalidInput(fmt.Sprintf("Instructions must be %d characters or fewer.", profilegenerator.MaxInstructionsLength))
 	}
-	resp := response{Outcome: "failed", ErrorCategory: "internal"}
+	resp := response{Outcome: "failed", ErrorCategory: categoryInternal}
 	answered := true
 	if llmErr, ok := errors.AsType[*llm.Error](err); ok {
 		resp.ErrorCategory, answered = llmErr.Category, llmErr.ModelAnswered
 	}
 	if errors.Is(err, profilegenerator.ErrNamingTimedOut) {
-		resp.ErrorCategory = "timeout"
+		resp.ErrorCategory = categoryTimeout
 	}
 	resp.ModelAnswered = &answered
 	return resp
