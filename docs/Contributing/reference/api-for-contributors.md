@@ -4966,6 +4966,8 @@ See the [Google documentation for enterprises.delete](https://developers.google.
 
 The Fleet server calls these endpoints on fleetdm.com to generate configuration profiles with AI. They back [Autofill configuration profile name and description](https://fleetdm.com/docs/rest-api/rest-api#autofill-configuration-profile-name-and-description) and [Autofill configuration profile content](https://fleetdm.com/docs/rest-api/rest-api#autofill-configuration-profile-content).
 
+fleetdm.com runs the generator from the latest Fleet release, so changes to `pkg/profilegenerator` reach these endpoints when that release ships, not when they merge.
+
 ### Authentication
 
 Every generation request authenticates in one of two ways:
