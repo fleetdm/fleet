@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/fleetdm/fleet/tools/hangar/internal/processes"
+	"github.com/fleetdm/fleet/tools/hangar/internal/reservations"
 	"github.com/fleetdm/fleet/tools/hangar/internal/settings"
 )
 
@@ -278,7 +279,7 @@ type env struct {
 }
 
 func s2Ports() settings.ServerPorts {
-	return settings.ServerPorts{Server: 8380, MySQL: 3606, Redis: 6679, S3: 9300, S3Console: 9301}
+	return settings.ServerPorts{Server: 8380, MySQL: 3606, Redis: 6679, S3: 9300, S3Console: 9301, APNsMock: 8388}
 }
 
 func newEnv(t *testing.T) *env {
@@ -323,8 +324,10 @@ func newEnv(t *testing.T) *env {
 	return e
 }
 
+// portsJSON is p as the reservations file holds it, without the ports that
+// aren't part of the file format.
 func portsJSON(p settings.ServerPorts) string {
-	b, _ := json.Marshal(p)
+	b, _ := json.Marshal(reservations.PortsOf(p))
 	return string(b)
 }
 

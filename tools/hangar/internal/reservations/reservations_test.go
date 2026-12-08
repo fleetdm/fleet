@@ -9,8 +9,6 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
-
-	"github.com/fleetdm/fleet/tools/hangar/internal/settings"
 )
 
 // Shaped like a shared reservations file, including fields Hangar ignores.
@@ -57,7 +55,7 @@ func TestReadFixture(t *testing.T) {
 	if s2.Worktree != "/w/task" || s2.PreviousWorktree == nil || *s2.PreviousWorktree != "/w/prev" {
 		t.Fatalf("s2 worktrees: %+v", s2)
 	}
-	if want := (settings.ServerPorts{Server: 8090, MySQL: 3326, Redis: 6389, S3: 9020, S3Console: 9011}); s2.Ports != want {
+	if want := (Ports{Server: 8090, MySQL: 3326, Redis: 6389, S3: 9020, S3Console: 9011}); s2.Ports != want {
 		t.Fatalf("s2 ports: %+v", s2.Ports)
 	}
 	if s2.ComposeProject != "fleet-s2" || s2.CreatedAt != "1762950000.123" {
@@ -128,7 +126,7 @@ func same(a, b Reservation) bool {
 func s2(worktree string) Reservation {
 	prev := "/w/prev"
 	return Reservation{Worktree: worktree, PreviousWorktree: &prev, ComposeProject: "fleet-s2",
-		Ports: settings.ServerPorts{Server: 8090, MySQL: 3326, Redis: 6389, S3: 9020, S3Console: 9011}}
+		Ports: Ports{Server: 8090, MySQL: 3326, Redis: 6389, S3: 9020, S3Console: 9011}}
 }
 
 func TestReserveReleasePreservesSharedFile(t *testing.T) {

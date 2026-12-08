@@ -24,17 +24,32 @@ import (
 type Reservation struct {
 	Worktree         string
 	PreviousWorktree *string
-	Ports            settings.ServerPorts
+	Ports            Ports
 	ComposeProject   string
 	CreatedAt        string
 }
 
+// Ports is a reservation's ports. Its keys are fixed by the file format, which
+// other tools share, so ports added to settings.ServerPorts stay out of it.
+type Ports struct {
+	Server    uint16 `json:"server"`
+	MySQL     uint16 `json:"mysql"`
+	Redis     uint16 `json:"redis"`
+	S3        uint16 `json:"s3"`
+	S3Console uint16 `json:"s3_console"`
+}
+
+// PortsOf returns the reservation ports of a slot's ports.
+func PortsOf(p settings.ServerPorts) Ports {
+	return Ports{Server: p.Server, MySQL: p.MySQL, Redis: p.Redis, S3: p.S3, S3Console: p.S3Console}
+}
+
 // entry is the on-disk shape, in the file's key order.
 type entry struct {
-	Worktree         string               `json:"worktree"`
-	PreviousWorktree *string              `json:"previous_worktree"`
-	Ports            settings.ServerPorts `json:"ports"`
-	ComposeProject   string               `json:"compose_project"`
+	Worktree         string  `json:"worktree"`
+	PreviousWorktree *string `json:"previous_worktree"`
+	Ports            Ports   `json:"ports"`
+	ComposeProject   string  `json:"compose_project"`
 	// Always false here; kept so every entry has the format's full shape.
 	Bound bool `json:"bound"`
 	// Float Unix seconds; the raw text is enough for identity.

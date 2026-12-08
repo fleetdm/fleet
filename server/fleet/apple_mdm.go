@@ -20,7 +20,6 @@ import (
 	"github.com/fleetdm/fleet/v4/pkg/optjson"
 	"github.com/fleetdm/fleet/v4/server/mdm"
 	"github.com/fleetdm/fleet/v4/server/mdm/apple/mobileconfig"
-	"github.com/fleetdm/fleet/v4/server/mdm/nanodep/godep"
 )
 
 const ADUEEnrollmentChallengeExpiration = 1 * time.Hour
@@ -151,58 +150,6 @@ type MDMAppleDEPKeyPair struct {
 	PrivateKey []byte `json:"private_key"`
 }
 
-// MDMAppleInstaller holds installer packages for Apple devices.
-type MDMAppleInstaller struct {
-	// ID is the unique identifier of the installer in Fleet.
-	ID uint `json:"id" db:"id"`
-	// Name is the name of the installer (usually the package file name).
-	Name string `json:"name" db:"name"`
-	// Size is the size of the installer package.
-	Size int64 `json:"size" db:"size"`
-	// Manifest is the manifest of the installer. Generated from the installer
-	// contents and ready to use in `InstallEnterpriseApplication` commands.
-	Manifest string `json:"manifest" db:"manifest"`
-	// Installer is the actual installer contents.
-	Installer []byte `json:"-" db:"installer"`
-	// URLToken is a random token used for authentication to protect access to installers.
-	// Applications deployede via InstallEnterpriseApplication must be publicly accessible,
-	// this hard to guess token provides some protection.
-	URLToken string `json:"url_token" db:"url_token"`
-	// URL is the full URL where the installer is served.
-	URL string `json:"url"`
-}
-
-// AuthzType implements authz.AuthzTyper.
-func (m MDMAppleInstaller) AuthzType() string {
-	return "mdm_apple_installer"
-}
-
-// MDMAppleDevice represents an MDM enrolled Apple device.
-type MDMAppleDevice struct {
-	// ID is the device hardware UUID.
-	ID string `json:"id" db:"id"`
-	// SerialNumber is the serial number of the Apple device.
-	SerialNumber string `json:"serial_number" db:"serial_number"`
-	// Enabled indicates whether the device is currently enrolled.
-	// It's set to false when a device unenrolls from Fleet.
-	Enabled bool `json:"enabled" db:"enabled"`
-}
-
-// AuthzType implements authz.AuthzTyper.
-func (m MDMAppleDevice) AuthzType() string {
-	return "mdm_apple_device"
-}
-
-// MDMAppleDEPDevice represents an Apple device in Apple Business (AB).
-type MDMAppleDEPDevice struct {
-	godep.Device
-}
-
-// AuthzType implements authz.AuthzTyper.
-func (m MDMAppleDEPDevice) AuthzType() string {
-	return "mdm_apple_dep_device"
-}
-
 // These following types are copied from nanomdm.
 
 // EnrolledAPIResult is a per-enrollment API result.
@@ -245,7 +192,7 @@ type MDMAppleConfigProfile struct {
 	ProfileID uint `db:"profile_id" json:"profile_id"`
 	// TeamID is the id of the team with which the configuration is associated. A nil team id
 	// represents a configuration profile that is not associated with any team.
-	TeamID *uint `db:"team_id" json:"team_id" renameto:"fleet_id"`
+	TeamID *uint `db:"team_id" json:"fleet_id"`
 	// Identifier corresponds to the payload identifier of the associated mobileconfig payload.
 	// Fleet requires that Identifier must be unique in combination with the Name and TeamID.
 	Identifier string `db:"identifier" json:"identifier"`
@@ -765,7 +712,7 @@ type MDMCustomEnrollmentProfileItem struct {
 
 // MDMAppleSettingsPayload is the authorization subject for updating disk encryption settings of a fleet (or "No fleet").
 type MDMAppleSettingsPayload struct {
-	TeamID               *uint `json:"team_id" renameto:"fleet_id"`
+	TeamID               *uint `json:"fleet_id"`
 	EnableDiskEncryption *bool `json:"enable_disk_encryption"`
 }
 
@@ -777,17 +724,18 @@ func (p MDMAppleSettingsPayload) AuthzType() string {
 // MDMAppleSetupPayload describes the payload accepted by the endpoint to
 // update specific MDM macos setup values for a team (or no team).
 type MDMAppleSetupPayload struct {
-	TeamID                                            *uint   `json:"team_id" renameto:"fleet_id"`
+	TeamID                                            *uint   `json:"fleet_id"`
 	EnableEndUserAuthentication                       *bool   `json:"enable_end_user_authentication"`
-	EnableReleaseDeviceManually                       *bool   `json:"enable_release_device_manually" renameto:"apple_enable_release_device_manually"`
-	ManualAgentInstall                                *bool   `json:"manual_agent_install" renameto:"macos_manual_agent_install"`
+	EnableReleaseDeviceManually                       *bool   `json:"apple_enable_release_device_manually" removedkey:"enable_release_device_manually"`
+	ManualAgentInstall                                *bool   `json:"macos_manual_agent_install" removedkey:"manual_agent_install"`
 	RequireAllSoftware                                *bool   `json:"macos_require_all_software" removedkey:"require_all_software_macos"`
 	RequireAllSoftwareWindows                         *bool   `json:"windows_require_all_software" removedkey:"require_all_software_windows"`
 	MacOSEnableBootstrapPackageDuringManualEnrollment *bool   `json:"macos_enable_bootstrap_package_during_manual_enrollment"`
 	MacOSEnableBootstrapPackageDuringMigration        *bool   `json:"macos_enable_bootstrap_package_during_migration"`
 	LockEndUserInfo                                   *bool   `json:"lock_end_user_info"`
-	EnableManagedLocalAccount                         *bool   `json:"enable_managed_local_account" renameto:"enable_create_local_admin_account"`
-	EndUserLocalAccountType                           *string `json:"end_user_local_account_type"`
+	EnableManagedLocalAccount                         *bool   `json:"macos_managed_local_account_enabled" removedkey:"enable_managed_local_account,enable_create_local_admin_account"`
+	EndUserLocalAccountType                           *string `json:"macos_end_user_local_account_type" removedkey:"end_user_local_account_type"`
+	EnableManagedLocalAccountWindows                  *bool   `json:"windows_managed_local_account_enabled"`
 }
 
 // AuthzType implements authz.AuthzTyper.
@@ -798,14 +746,24 @@ func (p MDMAppleSetupPayload) AuthzType() string {
 // Validate validates the MDMAppleSetupPayload and updates the provided MacOSSetup with the new values if they are valid.
 // It returns an error if any of the values are invalid, and a boolean indicating whether any updates were made to the MacOSSetup.
 func (p MDMAppleSetupPayload) Validate(macOSSetupConfig *MacOSSetup) (didUpdate bool, err error) {
-	if p.EndUserLocalAccountType != nil {
-		if !IsValidPrimaryAccountType(*p.EndUserLocalAccountType) {
-			return false, NewInvalidArgumentError("end_user_local_account_type", `only "admin", "standard", and "none" are supported`)
-		}
-		if PrimaryAccountType(*p.EndUserLocalAccountType).RequiresLocalAdminAccount() && (!macOSSetupConfig.EnableManagedLocalAccount.Valid || !macOSSetupConfig.EnableManagedLocalAccount.Value) {
-			return false, NewInvalidArgumentError("enable_create_local_admin_account", fmt.Sprintf(`enable_create_local_admin_account is required to be enabled when using %q for the end_user_local_account_type`, *p.EndUserLocalAccountType))
-		}
+	if p.EndUserLocalAccountType != nil && !IsValidPrimaryAccountType(*p.EndUserLocalAccountType) {
+		return false, NewInvalidArgumentError("macos_end_user_local_account_type", `only "admin", "standard", and "none" are supported`)
+	}
 
+	// Check the pair as it will be saved, so turning the account off alone can't strand a stored account type that
+	// needs it. The caller has already applied EnableManagedLocalAccount. Only when the request touches the pair, so an
+	// already invalid stored pair doesn't block unrelated settings.
+	if p.EndUserLocalAccountType != nil || p.EnableManagedLocalAccount != nil {
+		accountType := macOSSetupConfig.EndUserLocalAccountType.Value
+		if p.EndUserLocalAccountType != nil {
+			accountType = *p.EndUserLocalAccountType
+		}
+		if PrimaryAccountType(accountType).RequiresLocalAdminAccount() && !macOSSetupConfig.EnableManagedLocalAccount.Value {
+			return false, NewInvalidArgumentError("macos_managed_local_account_enabled", fmt.Sprintf(`macos_managed_local_account_enabled is required to be enabled when using %q for the macos_end_user_local_account_type`, accountType))
+		}
+	}
+
+	if p.EndUserLocalAccountType != nil {
 		if !macOSSetupConfig.EndUserLocalAccountType.Valid || macOSSetupConfig.EndUserLocalAccountType.Value != *p.EndUserLocalAccountType {
 			macOSSetupConfig.EndUserLocalAccountType = optjson.SetString(*p.EndUserLocalAccountType)
 			didUpdate = true
@@ -840,8 +798,21 @@ type HostDEPAssignment struct {
 	AssignProfileResponse *DEPAssignProfileResponseStatus `db:"assign_profile_response" json:"assign_profile_response,omitempty"`
 	// ResponseUpdatedAt is the timestamp when AssignProfileResponse was last updated.
 	ResponseUpdatedAt *time.Time `db:"response_updated_at" json:"response_updated_at,omitempty"`
+	// ThrottledRetryAfter is when Apple allows a THROTTLED assignment to be retried, or nil if Apple
+	// didn't say, in which case Fleet retries after a fixed cooldown.
+	ThrottledRetryAfter *time.Time `db:"throttled_retry_after" json:"throttled_retry_after"`
 	// HardwareSerial is omitted from JSON to avoid overpopulating old responses.
 	HardwareSerial string `db:"hardware_serial" json:"-"`
+	// DeviceFamily is the device_family Apple Business reported for the device, nil if Fleet hasn't recorded it.
+	DeviceFamily *string `db:"device_family" json:"-"`
+}
+
+// DEPDeviceFamilyAppleTV is the device_family Apple Business reports for Apple TVs.
+const DEPDeviceFamilyAppleTV = "AppleTV"
+
+// IsAppleTV reports whether Apple Business reported the device as an Apple TV.
+func (h *HostDEPAssignment) IsAppleTV() bool {
+	return h != nil && h.DeviceFamily != nil && *h.DeviceFamily == DEPDeviceFamilyAppleTV
 }
 
 func (h *HostDEPAssignment) IsDEPAssignedToFleet() bool {
@@ -928,7 +899,7 @@ type NanoUser struct {
 // or no team.
 type MDMAppleSetupAssistant struct {
 	ID         uint            `json:"-" db:"id"`
-	TeamID     *uint           `json:"team_id" renameto:"fleet_id" db:"team_id"`
+	TeamID     *uint           `json:"fleet_id" db:"team_id"`
 	Name       string          `json:"name" db:"name"`
 	Profile    json.RawMessage `json:"enrollment_profile" db:"profile"`
 	UploadedAt time.Time       `json:"uploaded_at" db:"uploaded_at"`
@@ -981,7 +952,7 @@ type MDMAppleDeclaration struct {
 
 	// TeamID is the id of the team with which the declaration is associated. A nil team id
 	// represents a declaration that is not associated with any team.
-	TeamID *uint `db:"team_id" json:"team_id" renameto:"fleet_id"`
+	TeamID *uint `db:"team_id" json:"fleet_id"`
 
 	// Identifier corresponds to the "Identifier" key of the associated declaration.
 	// Fleet requires that Identifier must be unique in combination with the Name and TeamID.
@@ -1105,19 +1076,25 @@ const (
 	MDMAppleDeclarationIdentifierMaxLen = 64
 )
 
+const (
+	MDMAppleDeclarationForbiddenTypeErrMsgSuffix = " is a forbidden declaration type."
+	MDMAppleDeclarationStatusSubscriptionErrMsg  = "Declaration profile can't include status subscription type. To get host's vitals, please use queries and policies."
+	MDMAppleDeclarationSoftwareManagementErrMsg  = "Declaration profile can't include software management types. To manage software, please use the Software tab."
+)
+
 func (r *MDMAppleRawDeclaration) ValidateUserProvided() error {
 	var err error
 
 	if _, forbidden := ForbiddenDeclTypes[r.Type]; forbidden {
-		return NewInvalidArgumentError(r.Type, r.Type+" is a forbidden declaration type.")
+		return NewInvalidArgumentError(r.Type, r.Type+MDMAppleDeclarationForbiddenTypeErrMsgSuffix)
 	}
 
 	if r.Type == "com.apple.configuration.management.status-subscriptions" {
-		return NewInvalidArgumentError(r.Type, "Declaration profile can't include status subscription type. To get host's vitals, please use queries and policies.")
+		return NewInvalidArgumentError(r.Type, MDMAppleDeclarationStatusSubscriptionErrMsg)
 	}
 
 	if r.Type == "com.apple.configuration.package" {
-		return NewInvalidArgumentError(r.Type, "Declaration profile can't include software management types. To manage software, please use the Software tab.")
+		return NewInvalidArgumentError(r.Type, MDMAppleDeclarationSoftwareManagementErrMsg)
 	}
 
 	if !strings.HasPrefix(r.Type, MDMAppleConfigurationTypePrefix) && !strings.HasPrefix(r.Type, MDMAppleManagementTypePrefix) {
@@ -1661,8 +1638,8 @@ func IsPrefixedIdentifier(modelIdentifier string, prefix string) (bool, string, 
 }
 
 // IsMacAppleSilicon determines whether the device is an Apple Silicon Mac. If the model identifier
-// starts with iPhone, iPod, or iPad, it returns false with no error; however, other non-Mac Apple
-// devices like AppleTV will return an error.
+// belongs to one of the non-Mac Apple platforms Fleet manages (iPhone, iPod, iPad, AppleTV), it
+// returns false with no error; unrecognized identifiers return an error.
 func IsMacAppleSilicon(modelIdentifier string) (bool, error) {
 	isMac, family, major, err := IsMacIdentifier(modelIdentifier)
 	if err != nil {
@@ -1721,6 +1698,19 @@ func IsA11ChipDevice(modelIdentifier string) (bool, error) {
 	}
 
 	return major >= threshold, nil
+}
+
+// appleTVAttestationMajorThreshold is the model identifier major version of the first Apple TV that supports hardware
+// attestation: AppleTV11,1 (Apple TV 4K, 2nd generation).
+const appleTVAttestationMajorThreshold = 11
+
+// IsAttestationCapableAppleTV reports whether the model identifier is an Apple TV that supports hardware attestation.
+func IsAttestationCapableAppleTV(modelIdentifier string) (bool, error) {
+	isAppleTV, _, major, err := IsPrefixedIdentifier(modelIdentifier, "AppleTV")
+	if err != nil {
+		return false, err
+	}
+	return isAppleTV && major >= appleTVAttestationMajorThreshold, nil
 }
 
 // MDMAppleAccountDrivenUserEnrollDeviceInfo is a more minimal version of DeviceInfo sent on Account
@@ -1894,7 +1884,10 @@ type HostRecoveryLockPasswordPayload struct {
 }
 
 type HostRecoveryLockPending struct {
-	HasCurrentPassword       bool             `db:"has_current_password"` // Whether or not encrypted_password contains a value
+	HasCurrentPassword bool `db:"has_current_password"` // Whether or not encrypted_password contains a value
+	// SetsNewPassword is true when the pending install delivers a new password outside a rotation: a first set,
+	// or a set after re-enrollment, which keeps the last known password as current.
+	SetsNewPassword          bool             `db:"sets_new_password"`
 	PendingSetCommandUUID    *string          `db:"pending_set_command_uuid"`
 	PendingVerifyCommandUUID *string          `db:"pending_verify_command_uuid"`
 	OperationType            MDMOperationType `db:"operation_type"`
@@ -1967,6 +1960,9 @@ type DDMAsset struct {
 	TeamID     *uint      `db:"team_id" json:"-"` // Retrieve team ID for logic, but do not return it in JSON.
 }
 
+// ErrDDMAssetNotFound marks a declaration that references an asset that hasn't been uploaded.
+var ErrDDMAssetNotFound = errors.New("declaration references an asset that doesn't exist")
+
 // DownloadableDDMAsset is a service struct that contains the DDMAsset for logic checks, and the raw JSON for serving back to the caller.
 type DownloadableDDMAsset struct {
 	DDMAsset
@@ -2023,7 +2019,7 @@ type RawDDMAssetPayloadReference struct {
 // DDMAssetAuthz is used to check user authorization to read/write an
 // DDM asset.
 type DDMAssetAuthz struct {
-	TeamID *uint `json:"team_id" renameto:"fleet_id"` // required for authorization by team
+	TeamID *uint `json:"fleet_id"` // required for authorization by team
 }
 
 // AuthzType implements authz.AuthzTyper.

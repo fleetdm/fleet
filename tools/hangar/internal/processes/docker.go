@@ -244,7 +244,9 @@ func (m *Manager) setComposeState(id, state string, userStopped, stamp bool) {
 
 // dockerComposeDownFor runs compose down for a managed docker row. signalStop
 // has already checked the hold, registered the op, and waited out a running up.
-func (m *Manager) dockerComposeDownFor(id, cwd, project string) error {
+// run is the row being stopped: each spawn makes a new ProcInfo, and compose
+// down takes a while, so id can be started again (and even finish) meanwhile.
+func (m *Manager) dockerComposeDownFor(id string, run *ProcInfo, cwd, project string) error {
 	stdout, stderr, exitCode, runErr := m.runCompose(context.Background(), cwd, project, "down")
 
 	final := "failed"
@@ -252,23 +254,21 @@ func (m *Manager) dockerComposeDownFor(id, cwd, project string) error {
 		final = "done"
 	}
 	m.stateMu.Lock()
-	if _, respawned := m.live[id]; respawned {
+	if _, respawned := m.live[id]; respawned || m.procs[id] != run {
 		m.stateMu.Unlock()
 		return nil
 	}
-	if info := m.procs[id]; info != nil {
-		for _, line := range append(splitLines(stdout), splitLines(stderr)...) {
-			info.RecentLog = append(info.RecentLog, line)
-		}
-		if len(info.RecentLog) > logTailCap {
-			info.RecentLog = info.RecentLog[len(info.RecentLog)-logTailCap:]
-		}
-		info.State = final
-		info.ExitCode = exitCode
-		ended := nowMS()
-		info.EndedAtMS = &ended
-		info.WasUserStopped = true
+	for _, line := range append(splitLines(stdout), splitLines(stderr)...) {
+		run.RecentLog = append(run.RecentLog, line)
 	}
+	if len(run.RecentLog) > logTailCap {
+		run.RecentLog = run.RecentLog[len(run.RecentLog)-logTailCap:]
+	}
+	run.State = final
+	run.ExitCode = exitCode
+	ended := nowMS()
+	run.EndedAtMS = &ended
+	run.WasUserStopped = true
 	m.stateMu.Unlock()
 	m.emitState(id, final, exitCode, nil)
 	return nil

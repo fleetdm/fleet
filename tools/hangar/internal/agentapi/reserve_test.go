@@ -23,7 +23,7 @@ func TestReserveLifecycle(t *testing.T) {
 	}
 	res, err := reservations.Read(e.resPath)
 	if err != nil || res["s2"].Worktree != e.task || res["s2"].PreviousWorktree == nil ||
-		*res["s2"].PreviousWorktree != e.prev || res["s2"].Ports != s2Ports() || res["s2"].ComposeProject != "hangar-test-s2" {
+		*res["s2"].PreviousWorktree != e.prev || res["s2"].Ports != reservations.PortsOf(s2Ports()) || res["s2"].ComposeProject != "hangar-test-s2" {
 		t.Fatalf("reservation = %+v, %v", res["s2"], err)
 	}
 

@@ -317,7 +317,7 @@ func (a *API) reserve(slotID, worktree string) (reservations.Reservation, error)
 		var err error
 		res, created, err = reservations.Reserve(a.opts.ReservationsPath, slotID, reservations.Reservation{
 			Worktree: filepath.Clean(worktree), PreviousWorktree: slot.WorktreePath,
-			Ports: slot.Ports, ComposeProject: slot.ComposeProject,
+			Ports: reservations.PortsOf(slot.Ports), ComposeProject: slot.ComposeProject,
 		})
 		var other *reservations.OtherSlotError
 		switch {

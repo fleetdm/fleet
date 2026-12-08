@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"maps"
 	"os/exec"
 	"strings"
 	"sync"
@@ -153,6 +154,20 @@ func (m *Manager) flushLogWriter(channel string) {
 	}
 }
 
+// Done returns a channel that's closed once id's current run has fully
+// terminated (final state recorded). Call it right after Start; for an id that
+// isn't running the channel is already closed.
+func (m *Manager) Done(id string) <-chan struct{} {
+	m.stateMu.Lock()
+	defer m.stateMu.Unlock()
+	if inv := m.live[id]; inv != nil {
+		return inv.done
+	}
+	ch := make(chan struct{})
+	close(ch)
+	return ch
+}
+
 func (m *Manager) collectPidRecords() []PidRecord {
 	m.stateMu.Lock()
 	defer m.stateMu.Unlock()
@@ -254,6 +269,8 @@ func (m *Manager) StartInvocation(id string, a StartArgs) (Invocation, error) {
 		State:       "running",
 		StartedAtMS: &now,
 		RecentLog:   []string{},
+		EnvKeys:     envKeys(a.Env),
+		Meta:        maps.Clone(a.Meta),
 	}
 
 	m.stateMu.Lock()
@@ -271,6 +288,20 @@ func (m *Manager) StartInvocation(id string, a StartArgs) (Invocation, error) {
 
 	go m.waitAndFinalize(inv, cmd, &wg)
 	return Invocation{ID: id, Seq: inv.seq, inv: inv}, nil
+}
+
+// envKeys lists env's non-empty keys once each, in first-seen order.
+func envKeys(env []EnvPair) []string {
+	keys := []string{}
+	seen := map[string]struct{}{}
+	for _, p := range env {
+		if _, dup := seen[p.Key]; p.Key == "" || dup {
+			continue
+		}
+		seen[p.Key] = struct{}{}
+		keys = append(keys, p.Key)
+	}
+	return keys
 }
 
 func spawn(a StartArgs) (*exec.Cmd, io.Reader, io.Reader, error) {
@@ -460,7 +491,7 @@ func (m *Manager) signalStop(id, owner string, bypass bool) error {
 		if cwd == "" {
 			return nil
 		}
-		return m.dockerComposeDownFor(id, cwd, project)
+		return m.dockerComposeDownFor(id, info, cwd, project)
 	}
 	return nil
 }

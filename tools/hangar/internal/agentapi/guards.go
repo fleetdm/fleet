@@ -60,7 +60,7 @@ func (a *API) check(slotID, worktree string, assigned bool, createdAt string) (a
 		return admitted{}, refuse(http.StatusForbidden, "%s is reserved by %s", slotID, res.Worktree)
 	case createdAt != "" && res.CreatedAt != createdAt:
 		return admitted{}, refuse(http.StatusConflict, "%s's reservation changed since the job started", slotID)
-	case res.Ports != slot.Ports || res.ComposeProject != slot.ComposeProject:
+	case res.Ports != reservations.PortsOf(slot.Ports) || res.ComposeProject != slot.ComposeProject:
 		return admitted{}, refuse(http.StatusForbidden, "%s's ports or compose project no longer match its reservation", slotID)
 	case !slot.Enabled:
 		return admitted{}, refuse(http.StatusForbidden, "%s is disabled", slotID)
