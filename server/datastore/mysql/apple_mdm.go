@@ -1642,10 +1642,15 @@ func rejectAppleMDMCheckinDB(ctx context.Context, q sqlx.QueryerContext, logger 
 	return nil
 }
 
-// agentClaimedAppleHost reports whether an Apple MDM device with uuid matched a host only an agent has enrolled as, by
-// the device's serial but not its UUID. The host's identifiers are then the agent's own report, and not this device's.
+// agentClaimedAppleHost reports whether an Apple MDM device with uuid matched a host only an agent has enrolled as, under
+// a UUID that isn't the device's. The host's identifiers are then the agent's own report, and not this device's. That
+// covers a match by the device's serial, and by the device's UUID used as the agent's osquery identifier. A host matched
+// by the identifier without a UUID of its own can't be told apart from the device's own osquery, so it isn't covered.
 func agentClaimedAppleHost(matched *enrolledHostInfo, uuid string) bool {
-	return matched.MatchedBy == hostMatchedByAppleSerial && matched.State() == hostEnrollmentStateAgentOnly && !strings.EqualFold(matched.UUID, uuid)
+	if matched.State() != hostEnrollmentStateAgentOnly || strings.EqualFold(matched.UUID, uuid) {
+		return false
+	}
+	return matched.MatchedBy == hostMatchedByAppleSerial || matched.HasUUID
 }
 
 // takeAppleHostFromAgentDB gives an Apple MDM device the host an agent claimed with the device's serial

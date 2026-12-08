@@ -15627,6 +15627,43 @@ func testAppleMDMCheckinTakesHostFromAgent(t *testing.T, ds *Datastore) {
 		requireTaken(t, load(t, agent.ID), udid)
 	})
 
+	t.Run("agent enrolled with the device's UUID as its osquery identifier", func(t *testing.T) {
+		serial, agentUUID, udid := "SERIAL-"+uuid.NewString()[:8], uuid.NewString(), uuid.NewString()
+		agent := agentEnroll(t, agentUUID, udid, "")
+		require.NoError(t, ds.SetOrUpdateDeviceAuthToken(ctx, agent.ID, uuid.NewString()))
+
+		mdmCheckin(t, udid, serial)
+		row := load(t, agent.ID)
+		requireTaken(t, row, udid)
+		require.Equal(t, &agentFleet.ID, row.TeamID, "manual enrollment keeps the host's fleet")
+
+		// Once the device enrolls in MDM, the agent can't get the host back with the same identifier.
+		host, err := ds.Host(ctx, agent.ID)
+		require.NoError(t, err)
+		nanoEnroll(t, ds, host, false)
+		_, err = ds.EnrollOrbit(ctx,
+			fleet.WithEnrollOrbitMDMEnabled(true),
+			fleet.WithEnrollOrbitHostInfo(fleet.OrbitHostInfo{HardwareUUID: agentUUID, OsqueryIdentifier: udid, Platform: "darwin"}),
+			fleet.WithEnrollOrbitNodeKey(uuid.NewString()),
+		)
+		var rejected *fleet.EnrollmentRejectedError
+		require.ErrorAs(t, err, &rejected)
+		require.Equal(t, fleet.EnrollmentRejectedUUIDOfAnotherMDMHost, rejected.Reason)
+		require.Equal(t, &agent.ID, rejected.HostID)
+		_, err = ds.EnrollOsquery(ctx,
+			fleet.WithEnrollOsqueryMDMEnabled(true),
+			fleet.WithEnrollOsqueryHostID(udid),
+			fleet.WithEnrollOsqueryHardwareUUID(agentUUID),
+			fleet.WithEnrollOsqueryNodeKey(uuid.NewString()),
+		)
+		require.ErrorAs(t, err, &rejected)
+		requireTaken(t, load(t, agent.ID), udid)
+
+		// the device's own fleetd still enrolls
+		own := agentEnroll(t, udid, "", serial)
+		require.Equal(t, agent.ID, own.ID)
+	})
+
 	t.Run("assigned in Apple Business", func(t *testing.T) {
 		serial, udid := "SERIAL-"+uuid.NewString()[:8], uuid.NewString()
 		agent := agentEnroll(t, uuid.NewString(), "", serial)
