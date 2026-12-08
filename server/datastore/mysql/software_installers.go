@@ -715,6 +715,51 @@ func setOrUpdateSoftwareInstallerLabelsDB(ctx context.Context, tx sqlx.ExtContex
 	return nil
 }
 
+// syncFMAVersionLabels gives the fleet-maintained app's other cached versions in the same fleet the labels of
+// sourceInstallerID, since labels are set per app but stored per version.
+func syncFMAVersionLabels(ctx context.Context, tx sqlx.ExtContext, sourceInstallerID uint) error {
+	var staleIDs []uint
+	if err := sqlx.SelectContext(ctx, tx, &staleIDs, `
+		SELECT other.id
+		FROM software_installers src
+		JOIN software_installers other ON other.global_or_team_id = src.global_or_team_id AND other.title_id = src.title_id
+			AND other.fleet_maintained_app_id = src.fleet_maintained_app_id AND other.id != src.id
+		WHERE src.id = ?
+			AND COALESCE((SELECT GROUP_CONCAT(label_id, ':', exclude, ':', require_all ORDER BY label_id)
+				FROM software_installer_labels WHERE software_installer_id = other.id), '') !=
+			COALESCE((SELECT GROUP_CONCAT(label_id, ':', exclude, ':', require_all ORDER BY label_id)
+				FROM software_installer_labels WHERE software_installer_id = src.id), '')
+		FOR SHARE OF other`,
+		sourceInstallerID); err != nil {
+		return ctxerr.Wrap(ctx, err, "find FMA versions with other labels")
+	}
+	if len(staleIDs) == 0 {
+		return nil
+	}
+
+	stmt, args, err := sqlx.In(`DELETE FROM software_installer_labels WHERE software_installer_id IN (?)`, staleIDs)
+	if err != nil {
+		return ctxerr.Wrap(ctx, err, "build delete FMA version labels query")
+	}
+	if _, err := tx.ExecContext(ctx, stmt, args...); err != nil {
+		return ctxerr.Wrap(ctx, err, "delete FMA version labels")
+	}
+
+	stmt, args, err = sqlx.In(`
+		INSERT INTO software_installer_labels (software_installer_id, label_id, exclude, require_all)
+		SELECT si.id, sil.label_id, sil.exclude, sil.require_all
+		FROM software_installers si
+		JOIN software_installer_labels sil ON sil.software_installer_id = ?
+		WHERE si.id IN (?)`, sourceInstallerID, staleIDs)
+	if err != nil {
+		return ctxerr.Wrap(ctx, err, "build copy FMA version labels query")
+	}
+	if _, err := tx.ExecContext(ctx, stmt, args...); err != nil {
+		return ctxerr.Wrap(ctx, err, "copy FMA version labels")
+	}
+	return nil
+}
+
 func (ds *Datastore) UpdateInstallerSelfServiceFlag(ctx context.Context, selfService bool, id uint) error {
 	_, err := ds.writer(ctx).ExecContext(ctx, `UPDATE software_installers SET self_service = ? WHERE id = ?`, selfService, id)
 	if err != nil {
@@ -1254,6 +1299,9 @@ func (ds *Datastore) SaveInstallerUpdates(ctx context.Context, payload *fleet.Up
 		if payload.ValidatedLabels != nil {
 			if err := setOrUpdateSoftwareInstallerLabelsDB(ctx, tx, payload.InstallerID, *payload.ValidatedLabels, softwareTypeInstaller); err != nil {
 				return ctxerr.Wrap(ctx, err, "upsert software installer labels")
+			}
+			if err := syncFMAVersionLabels(ctx, tx, payload.InstallerID); err != nil {
+				return ctxerr.Wrap(ctx, err, "sync FMA version labels")
 			}
 		}
 
@@ -4014,6 +4062,12 @@ WHERE global_or_team_id = ? AND title_id = ? AND NOT (fleet_maintained_app_id <=
 				}
 			}
 
+			if installer.FleetMaintainedAppID != nil {
+				if err := syncFMAVersionLabels(ctx, tx, installerID); err != nil {
+					return ctxerr.Wrapf(ctx, err, "sync labels of cached versions for installer with name %q", installer.Filename)
+				}
+			}
+
 			if len(installer.CategoryIDs) == 0 {
 				// delete all categories if there are any
 				_, err := tx.ExecContext(ctx, deleteAllInstallerCategories, installerID)
@@ -4400,13 +4454,14 @@ FOR SHARE OF si`
 	}
 
 	if isFMA {
-		// Nothing for the full path to activate, evict, re-point, re-pin, or clean up. Custom rows and another
+		// Nothing for the full path to activate, evict, re-point, re-pin, relabel, or clean up. Custom rows and another
 		// app's versions on the title are cleaned up even when inactive.
 		var state struct {
 			Pin      string `db:"pin"`
 			Versions int    `db:"versions"`
 			Others   int    `db:"others"`
 			Policies int    `db:"policies"`
+			Drifted  int    `db:"drifted"`
 		}
 		if err := sqlx.GetContext(ctx, tx, &state, `
 SELECT
@@ -4415,12 +4470,16 @@ SELECT
 	(SELECT COUNT(*) FROM software_installers WHERE global_or_team_id = ? AND id != ?
 		AND ((title_id = ? AND (is_active = 1 OR NOT (fleet_maintained_app_id <=> ?))) OR (fleet_maintained_app_id = ? AND is_active = 1))) others,
 	(SELECT COUNT(*) FROM policies p JOIN software_installers si ON si.id = p.software_installer_id
-		WHERE si.global_or_team_id = ? AND si.title_id = ? AND si.id != ?) policies`,
+		WHERE si.global_or_team_id = ? AND si.title_id = ? AND si.id != ?) policies,
+	(SELECT COUNT(*) FROM software_installers si WHERE si.global_or_team_id = ? AND si.title_id = ? AND si.id != ?
+		AND si.fleet_maintained_app_id = ?
+		AND COALESCE((SELECT GROUP_CONCAT(label_id, ':', exclude, ':', require_all ORDER BY label_id)
+			FROM software_installer_labels WHERE software_installer_id = si.id), '') != ?) drifted`,
 			globalOrTeamID, titleID, globalOrTeamID, titleID, globalOrTeamID, id, titleID, *p.FleetMaintainedAppID, *p.FleetMaintainedAppID,
-			globalOrTeamID, titleID, id); err != nil {
+			globalOrTeamID, titleID, id, globalOrTeamID, titleID, id, *p.FleetMaintainedAppID, strings.Join(labels, ",")); err != nil {
 			return 0, ctxerr.Wrap(ctx, err, "load FMA state")
 		}
-		if state.Pin != p.RollbackVersion || state.Versions > maxCachedFMAVersions || state.Others > 0 || state.Policies > 0 {
+		if state.Pin != p.RollbackVersion || state.Versions > maxCachedFMAVersions || state.Others > 0 || state.Policies > 0 || state.Drifted > 0 {
 			return 0, nil
 		}
 	}

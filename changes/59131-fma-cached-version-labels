@@ -1,0 +1,1 @@
+- Fixed label changes on a Fleet-maintained app not reaching its cached versions, which blocked deleting the old label. Deleting a label that software still uses now returns an error saying software uses the label.
