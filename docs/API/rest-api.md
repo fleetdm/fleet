@@ -16784,6 +16784,8 @@ Content-Length: 124567
 
 ### Delete software icon
 
+((Admin)) ((Maintainer)) ((GitOps))
+
 _Available in Fleet Premium._
 
 Delete a custom icon added via [Update software icon](#update-software-icon). This will revert to using the software title's built-in icon.
@@ -16893,8 +16895,6 @@ You can add more than one version of the same app to a fleet. Fleet always insta
 | auto_update_window_end | string | body | Update window end time (local time of the device) when automatic updates will take place for iOS/iPadOS App Store (VPP) apps, formatted as HH:MM. Required if `auto_update_enabled` is `true`. |
 
 Only one of `labels_include_all`, `labels_include_any` or `labels_exclude_any` can be specified. If none are specified, all hosts are targeted.
-
-An Apple App Store app can be added to a fleet from only one VPP token per platform. Fleet uses that VPP token for all requests to Apple related to the app in that fleet, like assigning licenses. To add the app from a different VPP token, delete the app from the fleet and add it again.
 
 `configuration` supports all fields from [Android application policy](https://developers.google.com/android/management/reference/rest/v1/enterprises.policies#ApplicationPolicy) except `packageName` and `installType`. Configuration keys vary by app. Refer to the app vendor's documentation for available managed configuration options. For example, see [Zoom's Android managed configuration](https://support.zoom.com/hc/en/article?id=zm_kb&sysparm_article=KB0064790) or [GlobalProtect's Android configuration](https://docs.paloaltonetworks.com/globalprotect/10-1/globalprotect-admin/mobile-endpoint-management/manage-the-globalprotect-app-using-other-third-party-mdms/configure-the-globalprotect-app-for-android).
 
@@ -17286,7 +17286,7 @@ _Available in Fleet Premium._
 | Name            | Type    | In   | Description                                      |
 | ----            | ------- | ---- | --------------------------------------------     |
 | software_title_id   | integer | path | **Required**. The ID of the software title. |
-| package_id | integer | path | **Required**. The ID of the package to download. This is the `id` of the package in the `packages` array returned by [Get software title](#get-software-title). |
+| package_id | integer | path | **Required**. The ID of the package to download. This is the `id` of the package in the `packages` array returned by [Get software](#get-software). |
 | fleet_id | integer | query | **Required**. The fleet ID. Downloads a software package added to the specified fleet. |
 | alt             | string | query | **Required**. If specified and set to `"media"`, downloads the specified software package. |
 
