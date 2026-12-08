@@ -262,8 +262,10 @@ type Runner struct {
 	// setupAccountPasswordChanged is set once this run changed the setup account's password. It isn't saved: Windows can
 	// apply unattend.xml again after a restart.
 	setupAccountPasswordChanged bool
-	// cleanedUp is set once this run removed the sign-in screen components.
-	cleanedUp bool
+	// cleanedUp is set once this run removed the sign-in screen components, and leftoversRemoved once it deleted the files
+	// they no longer need.
+	cleanedUp        bool
+	leftoversRemoved bool
 	// reportDelay and reportNextAttempt pace reports of the MDM enrollment's account that Fleet refused or didn't get.
 	reportDelay       time.Duration
 	reportNextAttempt time.Time
@@ -348,6 +350,11 @@ func NewRunner(opts Options, client Client, sys System) (*Runner, error) {
 	}
 	r.state = st
 	return r, nil
+}
+
+// ComponentsNeeded reports whether setup still needs the sign-in screen components, so fleetd keeps them updated.
+func (r *Runner) ComponentsNeeded() bool {
+	return r.state.Phase != PhaseDone
 }
 
 // Start runs setup in a goroutine, from fleetd's start: the sign-in screen's gate goes up even if Fleet can't be reached.
@@ -765,6 +772,13 @@ func (r *Runner) finish(cfg *fleet.OrbitWindowsZeroTouch, received bool) (bool, 
 			return false, err
 		}
 	}
+	// After the report: a file that stays locked (a view process that hasn't exited) mustn't keep Fleet waiting.
+	if !r.leftoversRemoved {
+		if err := r.removeLeftovers(); err != nil {
+			return false, err
+		}
+		r.leftoversRemoved = true
+	}
 	if !r.state.SetupAccountDeleted {
 		return false, nil
 	}
@@ -818,7 +832,13 @@ func (r *Runner) removeComponents() error {
 	if err := os.Remove(filepath.Join(r.dir, BreakOutFile)); err != nil && !errors.Is(err, os.ErrNotExist) {
 		errs = append(errs, fmt.Errorf("remove break-out file: %w", err))
 	}
-	// sign-in.json stays: a LogonUI that still has the credential provider loaded reads it until the next restart.
+	return errors.Join(errs...)
+}
+
+// removeLeftovers deletes the files the sign-in screen no longer needs. sign-in.json stays: a LogonUI that still has the
+// credential provider loaded reads it until the next restart.
+func (r *Runner) removeLeftovers() error {
+	var errs []error
 	if err := os.RemoveAll(filepath.Join(r.dir, ViewDir)); err != nil {
 		errs = append(errs, fmt.Errorf("remove view directory: %w", err))
 	}

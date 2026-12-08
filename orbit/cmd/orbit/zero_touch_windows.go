@@ -67,7 +67,11 @@ func startWindowsZeroTouch(rootDir, fleetURL string, client zerotouch.Client, up
 				updateRunner.RemoveRunnerOptTarget(update.WindowsSignInTargetName)
 			}
 			// The target's path is bin/<target>/<platform>/<channel>/<file>.
-			return os.RemoveAll(filepath.Dir(filepath.Dir(filepath.Dir(targetPath))))
+			dir := filepath.Dir(filepath.Dir(filepath.Dir(targetPath)))
+			if filepath.Base(dir) != update.WindowsSignInTargetName {
+				return fmt.Errorf("unexpected sign-in components directory %s", dir)
+			}
+			return os.RemoveAll(dir)
 		},
 	}, client, sys)
 	if err != nil {
@@ -76,8 +80,8 @@ func startWindowsZeroTouch(rootDir, fleetURL string, client zerotouch.Client, up
 	if r == nil {
 		return nil
 	}
-	// Only while setup runs: a finished device doesn't need the components updated.
-	if updateRunner != nil && !updateRunner.HasRunnerOptTarget(update.WindowsSignInTargetName) {
+	// Only while setup needs them: they're removed once the sign-in screen is done with them.
+	if updateRunner != nil && r.ComponentsNeeded() && !updateRunner.HasRunnerOptTarget(update.WindowsSignInTargetName) {
 		updateRunner.AddRunnerOptTarget(update.WindowsSignInTargetName)
 		updateRunner.SetTargetInfo(update.WindowsSignInTargetName, target)
 		if err := updateRunner.StoreLocalHash(update.WindowsSignInTargetName); err != nil {

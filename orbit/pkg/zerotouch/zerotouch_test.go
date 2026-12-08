@@ -173,8 +173,9 @@ type harness struct {
 	runner     *Runner
 	now        time.Time
 	restarts   int
-	// componentsRemoved counts the removals of the downloaded sign-in screen components.
-	componentsRemoved int
+	// componentsRemoved counts the removals of the downloaded sign-in screen components, which fail with componentsRemoveErr.
+	componentsRemoved   int
+	componentsRemoveErr error
 }
 
 func (s *fakeSystem) WebViewRuntimeInstalled() bool { return !s.noWebView }
@@ -209,6 +210,9 @@ func (h *harness) newRunner() *Runner {
 		SetupPageURL: func() (string, error) { return "https://fleet.example.com/device/token?setup_only=1", nil },
 		Restart:      func(string) { h.restarts++ },
 		RemoveDownloadedComponents: func() error {
+			if h.componentsRemoveErr != nil {
+				return h.componentsRemoveErr
+			}
 			h.componentsRemoved++
 			return nil
 		},
@@ -398,6 +402,14 @@ func TestRunnerFullSetup(t *testing.T) {
 	h.step()
 	require.Equal(t, PhaseDone, h.phase())
 
+	// A leftover file that stays locked doesn't hold back the completion report, and its removal is retried.
+	h.componentsRemoveErr = errors.New("file in use")
+	h.now = h.now.Add(statusCheckInterval)
+	_, err = h.runner.step(h.now)
+	require.Error(t, err)
+	require.Equal(t, []fleet.WindowsZeroTouchStatus{fleet.WindowsZeroTouchCompleted}, h.client.results)
+	h.componentsRemoveErr = nil
+
 	done := h.step()
 	require.True(t, done)
 	require.True(t, h.sys.removed)
@@ -429,9 +441,13 @@ func TestRunnerCanceled(t *testing.T) {
 	require.Equal(t, PhaseDone, h.phase())
 	require.True(t, h.viewConfig().Close)
 
-	// The gate comes down. With no MDM enrollment yet, fleetd keeps checking so it can move one to SYSTEM later.
+	// The gate comes down. With no MDM enrollment yet, fleetd keeps checking so it can move one to SYSTEM later, without
+	// keeping the removed components updated.
 	require.False(t, h.step())
 	require.True(t, h.sys.removed)
+	restarted := h.newRunner()
+	require.NotNil(t, restarted)
+	require.False(t, restarted.ComponentsNeeded())
 	require.Equal(t, 1, h.componentsRemoved)
 	require.NoDirExists(t, filepath.Join(h.root, dirName, ViewDir))
 	require.Empty(t, h.client.results, "a canceled setup isn't reported as completed")
@@ -1012,6 +1028,7 @@ func TestRunnerRestartResumes(t *testing.T) {
 			require.Equal(t, tc.phase, h.phase())
 			require.Equal(t, signIn, h.signInState())
 			require.Len(t, h.sys.brokers, brokers+1, "a broker is back on the sign-in screen")
+			require.True(t, h.runner.ComponentsNeeded())
 			require.LessOrEqual(t, h.client.initCalls, 1, "the setup experience isn't started again")
 			require.Zero(t, h.restarts)
 		})
