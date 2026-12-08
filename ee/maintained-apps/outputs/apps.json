@@ -324,6 +324,13 @@
       "description": "AirBuddy is an AirPods companion app."
     },
     {
+      "name": "Aircall Workspace",
+      "slug": "aircall-workspace/windows",
+      "platform": "windows",
+      "unique_identifier": "Aircall Workspace",
+      "description": "Aircall Workspace is a cloud phone and contact center workspace for sales and support teams."
+    },
+    {
       "name": "Aircall",
       "slug": "aircall/darwin",
       "platform": "darwin",
@@ -3208,6 +3215,13 @@
       "description": "Elgato Camera Hub is an elgato FACECAM configuration tool."
     },
     {
+      "name": "Elgato Camera Hub",
+      "slug": "elgato-camera-hub/windows",
+      "platform": "windows",
+      "unique_identifier": "Elgato Camera Hub",
+      "description": "Elgato Camera Hub is an app for configuring Elgato webcams and camera settings."
+    },
+    {
       "name": "Elgato Capture Device Utility",
       "slug": "elgato-capture-device-utility/darwin",
       "platform": "darwin",
@@ -4053,6 +4067,13 @@
       "platform": "darwin",
       "unique_identifier": "com.glean.desktop",
       "description": "Glean is a workplace search and AI assistant that finds information across company apps."
+    },
+    {
+      "name": "GLPI Agent",
+      "slug": "glpi-agent/windows",
+      "platform": "windows",
+      "unique_identifier": "GLPI Agent",
+      "description": "GLPI Agent is an inventory and deployment agent for the GLPI IT asset management platform."
     },
     {
       "name": "Glyphs",
@@ -5103,6 +5124,13 @@
       "platform": "darwin",
       "unique_identifier": "com.aone.keka",
       "description": "Keka is a file archiver."
+    },
+    {
+      "name": "Kensington Konnect",
+      "slug": "kensington-konnect/windows",
+      "platform": "windows",
+      "unique_identifier": "Kensington Konnect™ (Keyboards)",
+      "description": "Kensington Konnect is an app for customizing Kensington keyboards."
     },
     {
       "name": "Keyboard Cowboy",
@@ -8199,6 +8227,13 @@
       "description": "Remote Desktop Manager is an app that centralises all remote connections on a single platform."
     },
     {
+      "name": "Remote Utilities Viewer",
+      "slug": "remote-utilities-viewer/windows",
+      "platform": "windows",
+      "unique_identifier": "Remote Utilities - Viewer",
+      "description": "Remote Utilities Viewer is a remote desktop client for connecting to computers running Remote Utilities Host."
+    },
+    {
       "name": "RenderDoc",
       "slug": "renderdoc/windows",
       "platform": "windows",
@@ -9067,6 +9102,13 @@
       "description": "Splice is a tool to browse and preview sounds from Splice’s entire catalog."
     },
     {
+      "name": "Splunk Universal Forwarder",
+      "slug": "splunk-universal-forwarder/windows",
+      "platform": "windows",
+      "unique_identifier": "UniversalForwarder",
+      "description": "Splunk Universal Forwarder is an agent that forwards logs and data to Splunk."
+    },
+    {
       "name": "Spokenly",
       "slug": "spokenly/darwin",
       "platform": "darwin",
@@ -9256,6 +9298,13 @@
       "description": "Stretchly is a break time reminder app."
     },
     {
+      "name": "Stylus Labs Write",
+      "slug": "stylus-labs-write/windows",
+      "platform": "windows",
+      "unique_identifier": "Write",
+      "description": "Stylus Labs Write is a handwriting and note-taking app for pen input."
+    },
+    {
       "name": "Sublime Merge",
       "slug": "sublime-merge/darwin",
       "platform": "darwin",
@@ -9417,6 +9466,13 @@
       "description": "Syncthing is a real time file synchronisation software."
     },
     {
+      "name": "Synology Active Backup for Business Agent",
+      "slug": "synology-active-backup-for-business-agent/windows",
+      "platform": "windows",
+      "unique_identifier": "Synology Active Backup for Business Agent",
+      "description": "Synology Active Backup for Business Agent is an agent that backs up Windows computers to a Synology NAS."
+    },
+    {
       "name": "Synology Drive Client",
       "slug": "synology-drive-client/windows",
       "platform": "windows",
@@ -9520,6 +9576,13 @@
       "platform": "windows",
       "unique_identifier": "Tailscale",
       "description": "Tailscale is mesh VPN based on WireGuard."
+    },
+    {
+      "name": "Talkdesk",
+      "slug": "talkdesk/windows",
+      "platform": "windows",
+      "unique_identifier": "Talkdesk",
+      "description": "Talkdesk is a cloud contact center app for customer service teams."
     },
     {
       "name": "Taskade",
@@ -10082,6 +10145,13 @@
       "description": "UTM is a virtual machines UI using QEMU."
     },
     {
+      "name": "UVtools",
+      "slug": "uvtools/windows",
+      "platform": "windows",
+      "unique_identifier": "UVtools",
+      "description": "UVtools is a tool for viewing and editing resin 3D printer files."
+    },
+    {
       "name": "Vagrant",
       "slug": "vagrant/windows",
       "platform": "windows",
@@ -10423,6 +10493,13 @@
       "platform": "darwin",
       "unique_identifier": "com.bookry.wavebox",
       "description": "Wavebox is a web browser."
+    },
+    {
+      "name": "Wazuh Agent",
+      "slug": "wazuh-agent/windows",
+      "platform": "windows",
+      "unique_identifier": "Wazuh Agent",
+      "description": "Wazuh Agent is a security monitoring agent for the Wazuh platform."
     },
     {
       "name": "Wealthfolio",
@@ -11025,6 +11102,13 @@
       "platform": "windows",
       "unique_identifier": "Zoom VDI Universal Plugin(64bit)",
       "description": "Zoom VDI Universal Plugin is an endpoint media plug-in that offloads Zoom audio and video processing to the local device in virtual desktop environments."
+    },
+    {
+      "name": "Zoom VDI Workplace",
+      "slug": "zoom-vdi-workplace/windows",
+      "platform": "windows",
+      "unique_identifier": "Zoom VDI Workplace (64-bit)",
+      "description": "Zoom VDI Workplace is the Zoom client for virtual desktop infrastructure environments."
     },
     {
       "name": "Zoom",

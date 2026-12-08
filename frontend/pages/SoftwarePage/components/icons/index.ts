@@ -462,6 +462,7 @@ import Gitify from "./png/Gitify.png";
 import GitKraken from "./png/GitKraken.png";
 import GitupApp from "./png/GitupApp.png";
 import Glean from "./png/Glean.png";
+import GlpiAgent from "./png/GlpiAgent.png";
 import Glyphs from "./png/Glyphs.png";
 import Gnupg from "./png/Gnupg.png";
 import Go2Shell from "./png/Go2Shell.png";
@@ -582,6 +583,7 @@ import KeeperPasswordManager from "./png/KeeperPasswordManager.png";
 import Keepingyouawake from "./png/Keepingyouawake.png";
 import Keeweb from "./png/Keeweb.png";
 import Keka from "./png/Keka.png";
+import KensingtonKonnect from "./png/KensingtonKonnect.png";
 import Keyboardcleantool from "./png/Keyboardcleantool.png";
 import KeyboardCowboy from "./png/KeyboardCowboy.png";
 import KeyboardMaestro from "./png/KeyboardMaestro.png";
@@ -923,6 +925,7 @@ import Reflector from "./png/Reflector.png";
 import RemindersMenubar from "./png/RemindersMenubar.png";
 import RemoteBuddy from "./png/RemoteBuddy.png";
 import RemoteDesktopManager from "./png/RemoteDesktopManager.png";
+import RemoteUtilitiesViewer from "./png/RemoteUtilitiesViewer.png";
 import Renderdoc from "./png/Renderdoc.png";
 import Reqable from "./png/Reqable.png";
 import Requestly from "./png/Requestly.png";
@@ -1021,6 +1024,7 @@ import SpitfireAudio from "./png/SpitfireAudio.png";
 import SplashtopBusiness from "./png/SplashtopBusiness.png";
 import SplashtopStreamer from "./png/SplashtopStreamer.png";
 import Splice from "./png/Splice.png";
+import SplunkUniversalForwarder from "./png/SplunkUniversalForwarder.png";
 import Spokenly from "./png/Spokenly.png";
 import Spotify from "./png/Spotify.png";
 import SpringToolsForEclipse from "./png/SpringToolsForEclipse.png";
@@ -1044,6 +1048,7 @@ import Stellarium from "./png/Stellarium.png";
 import Stillcolor from "./png/Stillcolor.png";
 import StirlingPdf from "./png/StirlingPdf.png";
 import Stretchly from "./png/Stretchly.png";
+import StylusLabsWrite from "./png/StylusLabsWrite.png";
 import SublimeMerge from "./png/SublimeMerge.png";
 import SublimeText from "./png/SublimeText.png";
 import Supercollider from "./png/Supercollider.png";
@@ -1065,6 +1070,7 @@ import Sync from "./png/Sync.png";
 import Syncmate from "./png/Syncmate.png";
 import Syncovery from "./png/Syncovery.png";
 import SyncthingApp from "./png/SyncthingApp.png";
+import SynologyActiveBackupForBusinessAgent from "./png/SynologyActiveBackupForBusinessAgent.png";
 import SynologyDriveClient from "./png/SynologyDriveClient.png";
 import SyntaxHighlight from "./png/SyntaxHighlight.png";
 import T3Code from "./png/T3Code.png";
@@ -1075,6 +1081,7 @@ import TableauReader from "./png/TableauReader.png";
 import TablePlus from "./png/TablePlus.png";
 import Tabtab from "./png/Tabtab.png";
 import Tailscale from "./png/Tailscale.png";
+import Talkdesk from "./png/Talkdesk.png";
 import Taskade from "./png/Taskade.png";
 import Taskbar from "./png/Taskbar.png";
 import Teacode from "./png/Teacode.png";
@@ -1135,6 +1142,7 @@ import Upscayl from "./png/Upscayl.png";
 import UrbackupClient from "./png/UrbackupClient.png";
 import UsageApp from "./png/UsageApp.png";
 import Utm from "./png/Utm.png";
+import Uvtools from "./png/Uvtools.png";
 import Vagrant from "./png/Vagrant.png";
 import Vanilla from "./png/Vanilla.png";
 import VcRedistX64 from "./png/VcRedistX64.png";
@@ -1715,6 +1723,7 @@ export const SOFTWARE_NAME_TO_ICON_MAP = {
   gitkraken: GitKraken,
   gitup: GitupApp,
   glean: Glean,
+  "glpi agent": GlpiAgent,
   glyphs: Glyphs,
   "gnu privacy guard": Gnupg,
   go: Go,
@@ -1842,6 +1851,8 @@ export const SOFTWARE_NAME_TO_ICON_MAP = {
   keepingyouawake: Keepingyouawake,
   keeweb: Keeweb,
   keka: Keka,
+  "kensington konnect": KensingtonKonnect,
+  "kensington konnect™ (keyboards)": KensingtonKonnect,
   "keyboard cowboy": KeyboardCowboy,
   "keyboard maestro": KeyboardMaestro,
   keyboardcleantool: Keyboardcleantool,
@@ -2205,6 +2216,8 @@ export const SOFTWARE_NAME_TO_ICON_MAP = {
   "reminders menubar": RemindersMenubar,
   "remote buddy": RemoteBuddy,
   "remote desktop manager": RemoteDesktopManager,
+  "remote utilities - viewer": RemoteUtilitiesViewer,
+  "remote utilities viewer": RemoteUtilitiesViewer,
   renderdoc: Renderdoc,
   reqable: Reqable,
   requestly: Requestly,
@@ -2306,6 +2319,7 @@ export const SOFTWARE_NAME_TO_ICON_MAP = {
   "splashtop business": SplashtopBusiness,
   "splashtop streamer": SplashtopStreamer,
   splice: Splice,
+  "splunk universal forwarder": SplunkUniversalForwarder,
   spokenly: Spokenly,
   spotify: Spotify,
   "spring tools for eclipse": SpringToolsForEclipse,
@@ -2333,6 +2347,7 @@ export const SOFTWARE_NAME_TO_ICON_MAP = {
   "stirling pdf": StirlingPdf,
   "stream deck": ElgatoStreamDeck,
   stretchly: Stretchly,
+  "stylus labs write": StylusLabsWrite,
   "sublime merge": SublimeMerge,
   "sublime text": SublimeText,
   "super productivity": SuperProductivity,
@@ -2354,6 +2369,7 @@ export const SOFTWARE_NAME_TO_ICON_MAP = {
   syncmate: Syncmate,
   syncovery: Syncovery,
   syncthing: SyncthingApp,
+  "synology active backup for business agent": SynologyActiveBackupForBusinessAgent,
   "synology drive client": SynologyDriveClient,
   "syntax highlight": SyntaxHighlight,
   "t3 code": T3Code,
@@ -2364,6 +2380,7 @@ export const SOFTWARE_NAME_TO_ICON_MAP = {
   tableplus: TablePlus,
   tabtab: Tabtab,
   tailscale: Tailscale,
+  talkdesk: Talkdesk,
   taskade: Taskade,
   taskbar: Taskbar,
   teacode: Teacode,
@@ -2421,12 +2438,14 @@ export const SOFTWARE_NAME_TO_ICON_MAP = {
   unclutter: Unclutter,
   unicodechecker: Unicodechecker,
   "unity hub": UnityHub,
+  universalforwarder: SplunkUniversalForwarder,
   unnaturalscrollwheels: UnnaturalScrollWheels,
   updf: Updf,
   upscayl: Upscayl,
   "urbackup client": UrbackupClient,
   usage: UsageApp,
   utm: Utm,
+  uvtools: Uvtools,
   vagrant: Vagrant,
   vanilla: Vanilla,
   vellum: Vellum,
@@ -2531,6 +2550,7 @@ export const SOFTWARE_NAME_TO_ICON_MAP = {
   "zoom outlook plugin": ZoomOutlookPlugin,
   "zoom rooms": ZoomRooms,
   "zoom vdi universal plugin": Zoom,
+  "zoom vdi workplace": Zoom,
   zotero: Zotero,
   zulip: Zulip,
   zwift: Zwift,
