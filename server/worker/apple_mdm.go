@@ -93,6 +93,60 @@ type appleMDMArgs struct {
 	FromMDMMigration       bool       `json:"from_mdm_migration,omitempty"`        // indicates if the task is part of an MDM migration
 }
 
+func (args *appleMDMArgs) withReleaseProgress(progress releaseProgress) *appleMDMArgs {
+	args.ReleaseDeviceAttempt = progress.Attempt
+	args.ReleaseDeviceStartedAt = &progress.StartedAt
+	return args
+}
+
+// releaseProgress is the state carried from one re-enqueued job to the next.
+type releaseProgress struct {
+	Attempt   int
+	StartedAt time.Time
+}
+
+func (args *appleMDMArgs) releaseProgress() releaseProgress {
+	progress := releaseProgress{
+		Attempt: args.ReleaseDeviceAttempt,
+	}
+
+	if args.ReleaseDeviceStartedAt != nil {
+		progress.StartedAt = *args.ReleaseDeviceStartedAt
+	}
+
+	return progress
+}
+
+func (p releaseProgress) next(now time.Time) releaseProgress {
+	if p.StartedAt.IsZero() {
+		p.StartedAt = now
+	}
+	p.Attempt++
+	return p
+}
+
+const (
+	// the maximum number of attempts, if hit we release no matter how fast we hit it.
+	maxAttempts = 30
+	// the minimum number of attempts we try before releasing after reaching max wait time
+	minAttempts = 10
+	// the max time we wait before force releasing, when reaching minAttempts
+	maxWaitTime = 15 * time.Minute
+)
+
+// Force release once we've waited long enough, or on the hard cap in case of clock skew.
+func (p releaseProgress) mustForceRelease(now time.Time) bool {
+	if p.Attempt >= maxAttempts {
+		return true
+	}
+
+	if p.Attempt >= minAttempts && now.Sub(p.StartedAt) >= maxWaitTime {
+		return true
+	}
+
+	return false
+}
+
 // Run executes the apple_mdm job.
 func (a *AppleMDM) Run(ctx context.Context, argsJSON json.RawMessage) error {
 	appCfg, err := a.Datastore.AppConfig(ctx)
@@ -323,7 +377,8 @@ func (a *AppleMDM) runPostDEPEnrollment(ctx context.Context, args appleMDMArgs) 
 	if isMacOS(args.Platform) {
 		// sso_enabled is only evaluated when there is an enroll reference, so a missing reference shows up
 		// here as sso_enabled=false even if end user authentication is turned on.
-		a.Log.InfoContext(ctx, "post-DEP enrollment account configuration decision",
+		a.Log.InfoContext(
+			ctx, "post-DEP enrollment account configuration decision",
 			"host_uuid", args.HostUUID,
 			"send_account_configuration", sendAccountConfiguration,
 			"from_mdm_migration", args.FromMDMMigration,
@@ -450,63 +505,82 @@ func (a *AppleMDM) getIdPDisplayName(ctx context.Context, acct *fleet.MDMIdPAcco
 // dialog UI window during the setup process, and automatically releases the
 // device once all pending setup tasks are done.
 func (a *AppleMDM) runPostDEPReleaseDevice(ctx context.Context, args appleMDMArgs) error {
-	// Edge cases:
-	//   - if the device goes offline for a long time, should we go ahead and
-	//   release after a while?
-	//   - if some commands/profiles failed (a final state), should we go ahead
-	//   and release?
-	//   - if the device keeps moving team, or profiles keep being added/removed
-	//   from its team, it's possible that its profiles will never settle and
-	//   always have pending statuses. Same as going offline, should we release
-	//   after a while?
-	//
-	// We opted "yes" to all those, and we want to release after a few minutes,
-	// not hours, so we'll allow only a couple retries.
-
-	const (
-		maxWaitTime         = 15 * time.Minute
-		minAttempts         = 10
-		maxAttempts         = 30
-		nextAttemptMinDelay = 30 * time.Second
+	progress := args.releaseProgress().next(time.Now().UTC())
+	log := a.Log.With(
+		"task", AppleMDMPostDEPReleaseDeviceTask,
+		"host_uuid", args.HostUUID,
+		"release_attempt", progress.Attempt,
+		"release_started_at", progress.StartedAt.Format(time.RFC3339),
 	)
 
-	args.ReleaseDeviceAttempt++
-	if args.ReleaseDeviceStartedAt == nil {
-		now := time.Now().UTC()
-		args.ReleaseDeviceStartedAt = &now
-	}
-
-	a.Log.DebugContext(
+	log.DebugContext(
 		ctx,
-		fmt.Sprintf("awaiting commands %v and profiles to settle for host %s", args.EnrollmentCommands, args.HostUUID),
-		"task", "runPostDEPReleaseDevice",
-		"attempt", args.ReleaseDeviceAttempt,
-		"started_at", args.ReleaseDeviceStartedAt.Format(time.RFC3339),
+		fmt.Sprintf("awaiting commands %v and profiles to settle", args.EnrollmentCommands),
 	)
 
-	// if we've reached the minimum number of attempts and the maximum time to
-	// wait, we release the device even if some commands or profiles are still
-	// pending. We also release in case it reached the maximum number of
-	// attempts, to prevent an issue with clock skew where the wait delay does
-	// not appear to be reached.
-	if (args.ReleaseDeviceAttempt >= minAttempts && time.Since(*args.ReleaseDeviceStartedAt) >= maxWaitTime) ||
-		(args.ReleaseDeviceAttempt >= maxAttempts) {
-		a.Log.InfoContext(ctx, "releasing device after too many attempts or too long wait", "host_uuid", args.HostUUID, "attempts", args.ReleaseDeviceAttempt)
-		if err := apple_mdm.SendDeviceConfigured(ctx, a.Commander, a.Log, args.HostUUID); err != nil {
-			return ctxerr.Wrapf(ctx, err, "release device after %d attempts", args.ReleaseDeviceAttempt)
-		}
-		return nil
+	if progress.mustForceRelease(time.Now()) {
+		return a.releaseDevice(ctx, log, args.HostUUID, releaseForced)
 	}
 
-	reenqueueTask := func() error {
-		// re-enqueue the same job, but now
-		// ReleaseDeviceAttempt/ReleaseDeviceStartedAt have been incremented/set,
-		// and run it not before a delay so it doesn't run again until the next
-		// worker cycle.
-		_, err := QueueJobWithDelay(ctx, a.Datastore, appleMDMJobName, args, nextAttemptMinDelay)
-		return err
+	blockers, err := a.findReleaseBlockers(ctx, log, args)
+	if err != nil {
+		return ctxerr.Wrap(ctx, err, "finding release blockers")
+	}
+	if blockers.any() {
+		log.InfoContext(ctx, "device not ready for release", "blockers", blockers)
+		return a.requeueRelease(ctx, *args.withReleaseProgress(progress))
 	}
 
+	return a.releaseDevice(ctx, log, args.HostUUID, releaseSettled)
+}
+
+type releaseReason string
+
+const (
+	releaseSettled releaseReason = "settled"
+	releaseForced  releaseReason = "forced"
+)
+
+func (a *AppleMDM) releaseDevice(ctx context.Context, log *slog.Logger, hostUUID string, reason releaseReason) error {
+	log.InfoContext(ctx, "releasing device", "reason", reason)
+	if err := apple_mdm.SendDeviceConfigured(ctx, a.Commander, a.Log, hostUUID); err != nil {
+		return ctxerr.Wrapf(ctx, err, "release device (%s)", reason)
+	}
+	return nil
+}
+
+// releaseBlockers lists what keeps a device in Setup Assistant. Discovery
+// stops at the first blocker, so usually only one field is set.
+type releaseBlockers struct {
+	PendingCommands   []string
+	PendingProfiles   []string
+	MissingProfiles   int
+	PendingSetupItems []uint
+}
+
+func (b releaseBlockers) any() bool {
+	return len(b.PendingCommands) > 0 || len(b.PendingProfiles) > 0 ||
+		b.MissingProfiles > 0 || len(b.PendingSetupItems) > 0
+}
+
+func (b releaseBlockers) LogValue() slog.Value {
+	var attrs []slog.Attr
+	if len(b.PendingCommands) > 0 {
+		attrs = append(attrs, slog.Any("pending_commands", b.PendingCommands))
+	}
+	if len(b.PendingProfiles) > 0 {
+		attrs = append(attrs, slog.Any("pending_profiles", b.PendingProfiles))
+	}
+	if b.MissingProfiles > 0 {
+		attrs = append(attrs, slog.Int("missing_profiles", b.MissingProfiles))
+	}
+	if len(b.PendingSetupItems) > 0 {
+		attrs = append(attrs, slog.Any("pending_setup_items", b.PendingSetupItems))
+	}
+	return slog.GroupValue(attrs...)
+}
+
+func (a *AppleMDM) findReleaseBlockers(ctx context.Context, log *slog.Logger, args appleMDMArgs) (releaseBlockers, error) {
 	// used to cross reference against the setup experience statuses below
 	notNowCmdUUIDs := make(map[string]any)
 
@@ -517,7 +591,7 @@ func (a *AppleMDM) runPostDEPReleaseDevice(ctx context.Context, args appleMDMArg
 
 		res, err := a.Datastore.GetMDMAppleCommandResults(ctx, cmdUUID, args.HostUUID)
 		if err != nil {
-			return ctxerr.Wrap(ctx, err, "failed to get MDM command results")
+			return releaseBlockers{}, ctxerr.Wrap(ctx, err, "failed to get MDM command results")
 		}
 
 		var completed bool
@@ -538,23 +612,21 @@ func (a *AppleMDM) runPostDEPReleaseDevice(ctx context.Context, args appleMDMArg
 		if !completed {
 			// DEP enrollment commands are not done being delivered to that device,
 			// cannot release it now.
-			if err := reenqueueTask(); err != nil {
-				return fmt.Errorf("failed to re-enqueue task: %w", err)
-			}
-			return nil
+			return releaseBlockers{PendingCommands: []string{cmdUUID}}, nil
 		}
-		a.Log.DebugContext(
+		log.DebugContext(
 			ctx,
-			fmt.Sprintf("command %s has completed", cmdUUID),
-			"task", "runPostDEPReleaseDevice",
+			"command has completed",
+			"command_uuid", cmdUUID,
 		)
 	}
 
 	// all DEP-enrollment commands are done, check the host's profiles
 	profs, err := a.Datastore.GetHostMDMAppleProfiles(ctx, args.HostUUID)
 	if err != nil {
-		return ctxerr.Wrap(ctx, err, "failed to get host MDM profiles")
+		return releaseBlockers{}, ctxerr.Wrap(ctx, err, "failed to get host MDM profiles")
 	}
+	blockingProfiles := []string{}
 	for _, prof := range profs {
 		// NOTE: DDM profiles (declarations) are ignored because while a device is
 		// awaiting to be released, it cannot process a DDM session (at least
@@ -574,38 +646,37 @@ func (a *AppleMDM) runPostDEPReleaseDevice(ctx context.Context, args appleMDMArg
 		// if it has any pending profiles, then its profiles are not done being
 		// delivered (installed or removed).
 		if prof.Status == nil || *prof.Status == fleet.MDMDeliveryPending {
-			if err := reenqueueTask(); err != nil {
-				return fmt.Errorf("failed to re-enqueue task: %w", err)
-			}
-			return nil
+			blockingProfiles = append(blockingProfiles, prof.Identifier)
+			continue
 		}
-		a.Log.DebugContext(
+		log.DebugContext(
 			ctx,
-			fmt.Sprintf("profile %s has been deployed", prof.Identifier),
-			"task", "runPostDEPReleaseDevice",
+			"profile has been deployed",
+			"profile_identifier", prof.Identifier,
 		)
 	}
 
-	profilesMissingInstallation, _, err := apple_mdm.PendingProfilesForHost(ctx, a.Datastore, args.HostUUID) // Get profiles that are missing to be installed on this host
+	if len(blockingProfiles) > 0 {
+		return releaseBlockers{PendingProfiles: blockingProfiles}, nil
+	}
+
+	// Get profiles that are missing to be installed on this host
+	profilesMissingInstallation, _, err := apple_mdm.PendingProfilesForHost(ctx, a.Datastore, args.HostUUID)
 	if err != nil {
-		return ctxerr.Wrap(ctx, err, "failed to list profiles missing installation")
+		return releaseBlockers{}, ctxerr.Wrap(ctx, err, "failed to list profiles missing installation")
 	}
 	profilesMissingInstallation = fleet.FilterOutUserScopedProfiles(profilesMissingInstallation)
 
 	if len(profilesMissingInstallation) > 0 {
-		a.Log.InfoContext(ctx, "re-enqueuing due to profiles missing installation", "host_uuid", args.HostUUID)
-		// requeue the task if some profiles are still missing.
-		if err := reenqueueTask(); err != nil {
-			return ctxerr.Wrap(ctx, err, "failed to re-enqueue task")
-		}
-		return nil
+		return releaseBlockers{MissingProfiles: len(profilesMissingInstallation)}, nil
 	}
 
 	if !isMacOS(args.Platform) {
 		setupExperienceStatuses, err := a.Datastore.ListSetupExperienceResultsByHostUUID(ctx, args.HostUUID, ptr.ValOrZero(args.TeamID))
 		if err != nil {
-			return ctxerr.Wrap(ctx, err, "retrieving setup experience status results for host pending DEP release")
+			return releaseBlockers{}, ctxerr.Wrap(ctx, err, "retrieving setup experience status results for host pending DEP release")
 		}
+		blockingSetupItemIDs := []uint{}
 		for _, status := range setupExperienceStatuses {
 			// skip items that had the command response of "NotNow" as those setup exp statuses will be pending/running
 			// and we have decided to not block the device release for NotNow status so we dont want to reenqueue these.
@@ -616,21 +687,29 @@ func (a *AppleMDM) runPostDEPReleaseDevice(ctx context.Context, args appleMDMArg
 			}
 
 			if status.Status == fleet.SetupExperienceStatusPending || status.Status == fleet.SetupExperienceStatusRunning {
-				a.Log.InfoContext(ctx, "re-enqueuing due to setup experience items still pending or running", "host_uuid", args.HostUUID, "status_id", status.ID)
-				if err := reenqueueTask(); err != nil {
-					return ctxerr.Wrap(ctx, err, "failed to re-enqueue task due to pending setup experience items")
-				}
-				return nil
+				blockingSetupItemIDs = append(blockingSetupItemIDs, status.ID)
+				continue
 			}
+		}
+
+		if len(blockingSetupItemIDs) > 0 {
+			return releaseBlockers{PendingSetupItems: blockingSetupItemIDs}, nil
 		}
 	}
 
-	// release the device
-	a.Log.InfoContext(ctx, "releasing device, all DEP enrollment commands and profiles have completed", "host_uuid", args.HostUUID)
-	if err := apple_mdm.SendDeviceConfigured(ctx, a.Commander, a.Log, args.HostUUID); err != nil {
-		return ctxerr.Wrap(ctx, err, "release device")
-	}
-	return nil
+	return releaseBlockers{}, nil
+}
+
+func (a *AppleMDM) requeueRelease(ctx context.Context, args appleMDMArgs) error {
+	const (
+		nextAttemptMinDelay = 30 * time.Second
+	)
+	// re-enqueue the same job, but now
+	// ReleaseDeviceAttempt/ReleaseDeviceStartedAt have been incremented/set,
+	// and run it not before a delay so it doesn't run again until the next
+	// worker cycle.
+	_, err := QueueJobWithDelay(ctx, a.Datastore, appleMDMJobName, args, nextAttemptMinDelay)
+	return ctxerr.Wrap(ctx, err, "failed to re-enqueue dep release device")
 }
 
 func (a *AppleMDM) installFleetd(ctx context.Context, hostUUID string) (string, error) {
