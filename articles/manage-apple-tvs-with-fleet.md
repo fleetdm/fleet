@@ -19,8 +19,8 @@ Fleet manages Apple TVs (tvOS) the same way it manages iPhones and iPads: over M
 | Automatic enrollment through Apple Business | Manual enrollment |
 | [Configuration profiles and declarations](https://fleetdm.com/guides/custom-os-settings) | Lock and Lost Mode |
 | [OS updates](https://fleetdm.com/guides/enforce-os-updates) | Self-service software |
-| [App Store apps](https://fleetdm.com/guides/install-app-store-apps) | Reports |
-| [Setup experience software](https://fleetdm.com/guides/setup-experience#install-software) (App Store apps) | Policies |
+| [App Store apps](https://fleetdm.com/guides/install-app-store-apps) and [`.ipa` apps](https://fleetdm.com/guides/deploy-software-packages) | Reports |
+| [Setup experience software](https://fleetdm.com/guides/setup-experience#install-software) (App Store apps and `.ipa` apps) | Policies |
 | [Wipe](https://fleetdm.com/guides/lock-wipe-hosts) | Scripts |
 | Turn off MDM | |
 | [Host name templates](https://fleetdm.com/guides/rename-hosts-with-a-naming-template) | |
@@ -50,6 +50,8 @@ Add configuration profiles and declarations to the Apple TV fleet the same way y
 ## Install apps
 
 To install App Store apps on Apple TVs, add the tvOS version of the app to the fleet. Learn how in the [App Store apps guide](https://fleetdm.com/guides/install-app-store-apps).
+
+To install an `.ipa` app built for tvOS, add it as a custom package. Learn how in the [deploy software guide](https://fleetdm.com/guides/deploy-software-packages).
 
 To install apps while an Apple TV goes through Setup Assistant, go to **Controls > Setup experience > 4. Install software**, select the **tvOS** tab, and add them. Learn more in the [setup experience guide](https://fleetdm.com/guides/setup-experience#install-software).
 
