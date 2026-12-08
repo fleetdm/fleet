@@ -51,7 +51,7 @@ jobs:
       - name: Checkout base branch
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: main
+          ref: ${{ github.base_ref }}
           persist-credentials: false
 
       - name: Run Scorecard on base branch
@@ -153,21 +153,16 @@ jobs:
                   prDetails: newDetails
                 });
               }
-              // For checks with details (like Vulnerabilities), compare non-Info detail counts
-              // This catches cases where details change even if score stays the same
-              else if (prCheck.details && baseCheck.details && 
-                       prCheck.details.length > baseCheck.details.length) {
+              // For checks with details (like Vulnerabilities), compare non-Info details
+              // independently to catch cases where details change even if score stays the same
+              else if (prCheck.details && baseCheck.details) {
                 // Filter out Info-level details before comparing
                 const prDetailsSignificant = filterInfoDetails(prCheck.details);
                 const baseDetailsSignificant = filterInfoDetails(baseCheck.details);
                 
-                // Only flag as regression if significant (non-Info) details increased
-                if (prDetailsSignificant.length > baseDetailsSignificant.length) {
-                  const newDetails = findNewDetails(prDetailsSignificant, baseDetailsSignificant);
-                  if (newDetails.length === 0) {
-                    return;
-                  }
-
+                // Check if any new non-Info findings were added
+                const newDetails = findNewDetails(prDetailsSignificant, baseDetailsSignificant);
+                if (newDetails.length > 0) {
                   newIssues.push({
                     name: checkName,
                     prScore: prCheck.score,
