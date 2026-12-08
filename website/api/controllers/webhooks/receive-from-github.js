@@ -448,7 +448,7 @@ ${issueSummary}`;
         // and remove it from PRs that NO LONGER ONLY contain changes to the handbook.
         let isHandbookPR = false;
         if(repo === 'fleet'){
-          isHandbookPR = await sails.helpers.githubAutomations.getIsPrOnlyHandbookChanges.with({prNumber: prNumber});
+          isHandbookPR = await sails.helpers.githubAutomations.getIsPrOnlyHandbookChanges.with({prNumber: prNumber, changedPaths: changedPaths});
         }//ﬁ
         if(isHandbookPR && !existingLabels.includes('#handbook')) {
           // [?] https://docs.github.com/en/rest/issues/labels#add-labels-to-an-issue
@@ -497,6 +497,7 @@ ${issueSummary}`;
         let isAutoApprovalExpected = await sails.helpers.githubAutomations.getIsPrPreapproved.with({
           repo: repo,
           prNumber: prNumber,
+          changedPaths: changedPaths,
           githubUserToCheck: sender.login,
           isGithubUserMaintainerOrDoesntMatter: GITHUB_USERNAMES_OF_BOTS_AND_MAINTAINERS.includes(sender.login.toLowerCase())
         });
@@ -526,6 +527,7 @@ ${issueSummary}`;
           let isAutoApprovalExpectedIfSmaller = await sails.helpers.githubAutomations.getIsPrPreapproved.with({
             repo: repo,
             prNumber: prNumber,
+            changedPaths: changedPaths,
             githubUserToCheck: sender.login,
             isGithubUserMaintainerOrDoesntMatter: GITHUB_USERNAMES_OF_BOTS_AND_MAINTAINERS.includes(sender.login.toLowerCase()),
             ignoreSizeLimit: true,
