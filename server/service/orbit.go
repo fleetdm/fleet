@@ -471,7 +471,8 @@ func (svc *Service) EnrollOrbit(ctx context.Context, hostInfo fleet.OrbitHostInf
 		}
 		isEndUserAuthRequired = team.Config.MDM.MacOSSetup.EnableEndUserAuthentication
 	}
-	windowsZeroTouch := hostInfo.WindowsZeroTouch && hostInfo.Platform == "windows" && hostInfo.HardwareUUID != "" &&
+	// MySQL matches a whitespace-only UUID to an empty one, so it counts as missing.
+	windowsZeroTouch := hostInfo.WindowsZeroTouch && hostInfo.Platform == "windows" && strings.TrimSpace(hostInfo.HardwareUUID) != "" &&
 		appConfig.MDM.WindowsEnabledAndConfigured && license.IsPremium(ctx)
 
 	var hostCreated, agentEnrolledBefore bool

@@ -155,16 +155,20 @@ func (s *integrationMDMTestSuite) TestWindowsZeroTouchHold() {
 		return cmds
 	}
 
-	t.Run("a host that doesn't ask for zero-touch is unchanged", func(t *testing.T) {
+	t.Run("a host that doesn't ask for zero-touch or has no hardware UUID is unchanged", func(t *testing.T) {
 		req := newDevice("not-zero-touch", euaSecret, false)
 		require.Contains(t, orbitEnroll(req, http.StatusUnauthorized), "END_USER_AUTH_REQUIRED")
 
+		blankUUID := newDevice("blank-uuid", otherSecret, true)
+		blankUUID.HardwareUUID = " "
 		req.EnrollSecret = otherSecret
-		nodeKey := orbitEnroll(req, http.StatusOK)
-		require.Nil(t, orbitConfig(nodeKey).WindowsZeroTouch)
-		host, err := s.ds.LoadHostByOrbitNodeKey(ctx, nodeKey)
-		require.NoError(t, err)
-		require.Empty(t, hostStatus(host.ID))
+		for _, req := range []fleet.EnrollOrbitRequest{req, blankUUID} {
+			nodeKey := orbitEnroll(req, http.StatusOK)
+			require.Nil(t, orbitConfig(nodeKey).WindowsZeroTouch, req.Hostname)
+			host, err := s.ds.LoadHostByOrbitNodeKey(ctx, nodeKey)
+			require.NoError(t, err)
+			require.Empty(t, hostStatus(host.ID), req.Hostname)
+		}
 	})
 
 	t.Run("a held host gets nothing until its end user signs in", func(t *testing.T) {
