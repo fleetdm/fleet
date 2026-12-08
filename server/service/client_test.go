@@ -16,6 +16,7 @@ import (
 	"github.com/fleetdm/fleet/v4/pkg/optjson"
 	"github.com/fleetdm/fleet/v4/pkg/spec"
 	"github.com/fleetdm/fleet/v4/server/fleet"
+	"github.com/fleetdm/fleet/v4/server/mdm/apple/mobileconfig"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -873,6 +874,15 @@ func TestGetProfilesContents(t *testing.T) {
 			},
 			expectError: true,
 			wantErr:     "Couldn't edit windows_settings.configuration_profiles (bar.xml): Windows configuration profiles can only have <Replace> or <Add> top level elements",
+		},
+		{
+			name:    "with a profile that has no XML declaration",
+			baseDir: tempDir,
+			macSetupFiles: [][2]string{
+				{"bar.mobileconfig", strings.TrimPrefix(string(darwinProfile), `<?xml version="1.0" encoding="UTF-8"?>`+"\n")},
+			},
+			expectError: true,
+			wantErr:     "Couldn't edit apple_settings.configuration_profiles (bar.mobileconfig): " + mobileconfig.NoXMLDeclarationErrMsg,
 		},
 		{
 			name:    "with unsupported extension",
