@@ -9,7 +9,7 @@ When communicating with future or current customers, hand-offs [between departme
 
 
 > Use this "🚂 Go-To-Market operations" page to write down philosophies and show how the different pieces of the GTM process fit together.
-> Use the dedicated departmental handbook pages for [🫧 Marketing](https://fleetdm.com/handbook/marketing), 💻 [IT](https://fleetdm.com/handbook/it), [🐋 Sales](https://fleetdm.com/handbook/sales), [🌦️ Customer Success](https://fleetdm.com/handbook/customer-success), and [💸 Finance](https://fleetdm.com/handbook/finance) to keep track of specific responsibilities and recurring rituals designed to be read and used within those departments.
+> Use the dedicated departmental handbook pages for [🫧 Product Marketing](https://fleetdm.com/handbook/marketing), 💻 [IT](https://fleetdm.com/handbook/it), [🐋 Sales](https://fleetdm.com/handbook/sales), [🌦️ Customer Success](https://fleetdm.com/handbook/customer-success), and [💸 Finance](https://fleetdm.com/handbook/finance) to keep track of specific responsibilities and recurring rituals designed to be read and used within those departments.
 
 
 ## Current GTM motions
@@ -47,7 +47,7 @@ For current territory assignments, see the ["GTM territory assignments" spreadsh
 
 Go-To-Market tools at Fleet will be vetted by the [First impressions product group](https://fleetdm.com/handbook/company/product-groups#first-impressions), onboarded by IT, and made available to all necessary stakeholders.
 
-Any GTM tool, automation, or functionality that someone wants to explore using in Sales, Marketing, or Customer Success, including any tool we want to integrate with Salesforce or use its data in Salesforce, must first be evaluated and approved by the [First impressions product group](https://fleetdm.com/handbook/company/product-groups#first-impressions) before being used by anyone at the company. This includes demos of GTM tools — any demo of a tool used in Sales, Marketing, Customer Success, or that integrates with/uses data from Salesforce must be kicked off by the [First impressions product group](https://fleetdm.com/handbook/company/product-groups#first-impressions).
+Any GTM tool, automation, or functionality that someone wants to explore using in Sales, Product Marketing, or Customer Success, including any tool we want to integrate with Salesforce or use its data in Salesforce, must first be evaluated and approved by the [First impressions product group](https://fleetdm.com/handbook/company/product-groups#first-impressions) before being used by anyone at the company. This includes demos of GTM tools — any demo of a tool used in Sales, Product Marketing, Customer Success, or that integrates with/uses data from Salesforce must be kicked off by the [First impressions product group](https://fleetdm.com/handbook/company/product-groups#first-impressions).
 
 To request approval for a new GTM tool/functionality, [create a GitHub issue](https://github.com/fleetdm/confidential/issues/new?assignees=&template=1-custom-request.md&labels=%23g-first-impressions) and include a user story describing the goal of the added tool/automation.
 
@@ -113,7 +113,7 @@ Here are some topics for social media posts:
 
 > **Is there a post that you would like to see on the company page?**
 >
-> Original posts on LinkedIn by Fleet employees [can be promoted using the Fleet company page](https://fleetdm.com/handbook/marketing#promote-a-workshop-on-linkedin). If you think your post would make sense in front of a bigger audience, reach out in the [#help-marketing channel](https://fleetdm.slack.com/archives/C01ALP02RB5) linking the team to your personal LinkedIn post (only original posts please, re-posts and quotes of other posts can not be promoted). Include any context in the Slack message and keep an eye on your inbox. The Marketing team will request permission to use the post in a promoted post.   
+> Original posts on LinkedIn by Fleet employees [can be promoted using the Fleet company page](https://fleetdm.com/handbook/marketing#promote-a-workshop-on-linkedin). If you think your post would make sense in front of a bigger audience, reach out in the [#help-marketing channel](https://fleetdm.slack.com/archives/C01ALP02RB5) linking the team to your personal LinkedIn post (only original posts please, re-posts and quotes of other posts can not be promoted). Include any context in the Slack message and keep an eye on your inbox. The Product Marketing team will request permission to use the post in a promoted post.   
 
 
 ##### Fleet on LinkedIn

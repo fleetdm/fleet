@@ -465,13 +465,34 @@ func (s *integrationTestSuite) TestGlobalPoliciesProprietary() {
 	s.DoJSON("GET", listHostsURL, nil, http.StatusOK, &listHostsResp)
 	require.Empty(t, listHostsResp.Hosts)
 
-	deletePolicyParams := fleet.DeletePoliciesRequest{IDs: []uint{policiesResponse.Policies[0].ID}}
+	policyID := policiesResponse.Policies[0].ID
+	require.NoError(t, errOnly(s.ds.RecordPolicyQueryExecutions(t.Context(), h1.Host, map[uint]*bool{policyID: new(false)}, time.Now(), false, nil)))
+	policyRowsAndFailingCount := func() (policyRows, failing int) {
+		mysqltest.ExecAdhocSQL(t, s.ds, func(q sqlx.ExtContext) error {
+			if err := sqlx.GetContext(t.Context(), q, &policyRows, `SELECT
+				(SELECT COUNT(*) FROM policies WHERE id = ?) + (SELECT COUNT(*) FROM policy_membership WHERE policy_id = ?)`,
+				policyID, policyID); err != nil {
+				return err
+			}
+			return sqlx.GetContext(t.Context(), q, &failing, `SELECT failing_policies_count FROM host_issues WHERE host_id = ?`, h1.ID)
+		})
+		return policyRows, failing
+	}
+	policyRows, failing := policyRowsAndFailingCount()
+	require.Equal(t, 2, policyRows)
+	require.Equal(t, 1, failing)
+
+	deletePolicyParams := fleet.DeletePoliciesRequest{IDs: []uint{policyID}}
 	deletePolicyResp := fleet.DeletePoliciesResponse{}
 	s.DoJSON("POST", "/api/latest/fleet/policies/delete", deletePolicyParams, http.StatusOK, &deletePolicyResp)
 
 	policiesResponse = fleet.ListPoliciesResponse{}
 	s.DoJSON("GET", "/api/latest/fleet/policies", nil, http.StatusOK, &policiesResponse)
 	require.Empty(t, policiesResponse.Policies)
+	// The delete triggers the cleanup schedule, which removes the policy's rows and recomputes the host's count.
+	policyRows, failing = policyRowsAndFailingCount()
+	require.Zero(t, policyRows)
+	require.Zero(t, failing)
 }
 
 // TestGlobalPoliciesBrowsing tests that team users can browse (read) global policies (see #3722).
@@ -757,6 +778,7 @@ func (s *integrationTestSuite) TestHostWithNoPoliciesClearsPolicyCounts() {
 		PolicyUpdatedAt: time.Now(),
 		SeenTime:        time.Now(),
 		NodeKey:         new("foobar"),
+		OsqueryHostID:   new("foobar"),
 		UUID:            "foobar",
 		Hostname:        "com.foobar.local",
 		Platform:        "linux",
