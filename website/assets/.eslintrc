@@ -69,7 +69,8 @@
     "AndroidEnterprise": false,
     "RenderProofOfValue": false,
     "ProfileGeneratorRegistration": false,
-    "GoogleConditionalAccessServer": false
+    "GoogleConditionalAccessServer": false,
+    "GoogleConditionalAccessPendingConnection": false
     // ...and any other backend globals (e.g. `"Organization": false`)
     // - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
   }
