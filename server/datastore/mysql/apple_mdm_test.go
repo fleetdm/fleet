@@ -15615,11 +15615,23 @@ func testAppleMDMCheckinTakesHostFromAgent(t *testing.T, ds *Datastore) {
 		serial, agentUUID, udid := "SERIAL-"+uuid.NewString()[:8], uuid.NewString(), uuid.NewString()
 		agent := agentEnroll(t, agentUUID, "", serial)
 		require.NoError(t, ds.SetOrUpdateDeviceAuthToken(ctx, agent.ID, uuid.NewString()))
+		// what an agent request in flight, or a cached host, holds when the device takes the host
+		stale, err := ds.Host(ctx, agent.ID)
+		require.NoError(t, err)
+		require.NotNil(t, stale.OrbitNodeKey)
 
 		mdmCheckin(t, udid, serial)
 		row := load(t, agent.ID)
 		requireTaken(t, row, udid)
 		require.Equal(t, &agentFleet.ID, row.TeamID, "manual enrollment keeps the host's fleet")
+
+		// Saving it afterwards doesn't bring back the agent's UUID or node keys.
+		stale.Hostname = "stale-save"
+		require.NoError(t, ds.UpdateHost(ctx, stale))
+		requireTaken(t, load(t, agent.ID), udid)
+		saved, err := ds.Host(ctx, agent.ID)
+		require.NoError(t, err)
+		require.NotEqual(t, "stale-save", saved.Hostname)
 
 		// The agent enrolling again gets a host of its own and leaves the device's alone.
 		again := agentEnroll(t, agentUUID, "", serial)
