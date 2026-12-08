@@ -4258,9 +4258,11 @@ func (ds *Datastore) AddHostsToTeam(ctx context.Context, params *fleet.AddHostsT
 		if err != nil {
 			return err
 		}
-		// activate per committed batch: a later batch's failure must not strand hosts whose queue was already canceled
+		// Activate per committed batch so a later batch's failure can't strand hosts whose queue was already canceled.
+		// The transfer is committed, so an activation failure is logged rather than returned; returning it would make
+		// the caller skip post-transfer reconciliation.
 		if _, err := ds.activateNextUpcomingActivityForBatchOfHosts(ctx, batchAffectedHostIDs); err != nil {
-			return ctxerr.Wrap(ctx, err, "AddHostsToTeam activate next activities")
+			ds.logger.ErrorContext(ctx, "AddHostsToTeam activate next activities", "err", err)
 		}
 	}
 	return nil
