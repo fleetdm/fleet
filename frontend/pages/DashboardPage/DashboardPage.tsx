@@ -297,6 +297,7 @@ const DashboardPage = ({ router, location }: IDashboardProps): JSX.Element => {
         orderKey: SOFTWARE_DEFAULT_SORT_HEADER,
         teamId: teamIdForApi,
         vulnerable: isViewingVulnerableSoftware,
+        without_vulnerability_details: true,
       },
     ],
     ({ queryKey }) =>
@@ -442,6 +443,10 @@ const DashboardPage = ({ router, location }: IDashboardProps): JSX.Element => {
     setSoftwareNavTabIndex(index);
     setSoftwarePageIndex(0);
   };
+
+  useEffect(() => {
+    setSoftwarePageIndex(0);
+  }, [teamIdForApi]);
 
   let refetchActivities = () => {
     /* noop */

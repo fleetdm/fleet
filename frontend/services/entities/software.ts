@@ -49,6 +49,7 @@ export interface ISoftwareApiParams {
   max_cvss_score?: number;
   min_cvss_score?: number;
   exploit?: boolean;
+  without_vulnerability_details?: boolean;
   /** Comma-separated software sources. */
   source?: string;
   /** Comma-separated extension_for values, each narrowing its own source. */
