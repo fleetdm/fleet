@@ -2253,7 +2253,7 @@ func (svc *Service) clearPasscodeAndroid(ctx context.Context, host *fleet.Host, 
 	}
 
 	// The device rejects an empty password (INVALID_VALUE) while a policy requires a passcode.
-	hasPasscodeProfile, err := svc.ds.HostHasAndroidPasscodeProfile(ctx, host.UUID)
+	hasPasscodeProfile, err := svc.ds.HostHasAndroidPasscodeProfile(ctxdb.RequirePrimary(ctx, true), host.UUID)
 	if err != nil {
 		return nil, ctxerr.Wrap(ctx, err, "checking android passcode profile")
 	}

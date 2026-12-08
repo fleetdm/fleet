@@ -5658,68 +5658,101 @@ func testAndroidFleetDefaultPolicies(t *testing.T, ds *Datastore) {
 func testHostHasAndroidPasscodeProfile(t *testing.T, ds *Datastore) {
 	ctx := t.Context()
 
-	team, err := ds.NewTeam(ctx, &fleet.Team{Name: "passcode-fleet"})
+	hostFleet, err := ds.NewTeam(ctx, &fleet.Team{Name: "host-fleet"})
+	require.NoError(t, err)
+	otherFleet, err := ds.NewTeam(ctx, &fleet.Team{Name: "other-fleet"})
+	require.NoError(t, err)
+	label, err := ds.NewLabel(ctx, &fleet.Label{Name: "passcode-label", Query: "select 1"})
 	require.NoError(t, err)
 
-	newProfile := func(name, payload string, teamID *uint) *fleet.MDMAndroidConfigProfile {
-		prof := &fleet.MDMAndroidConfigProfile{Name: name, RawJSON: []byte(payload), TeamID: teamID}
+	newProfile := func(name, payload string, teamID uint, labels ...*fleet.Label) *fleet.MDMAndroidConfigProfile {
+		prof := &fleet.MDMAndroidConfigProfile{Name: name, RawJSON: []byte(payload), TeamID: &teamID}
+		for _, l := range labels {
+			prof.LabelsIncludeAll = append(prof.LabelsIncludeAll, fleet.ConfigurationProfileLabel{LabelName: l.Name, LabelID: l.ID})
+		}
 		prof, err := ds.NewMDMAndroidConfigProfile(ctx, *prof, nil)
 		require.NoError(t, err)
 		return prof
 	}
-	nonPasscodeProfile := newProfile("non-passcode", `{"maximumTimeToLock": "1234"}`, nil)
-	passwordPoliciesProfile := newProfile("password-policies",
-		`{"passwordPolicies": [{"passwordMinimumLength": 6, "passwordQuality": "NUMERIC"}]}`, nil)
-	passwordRequirementsProfile := newProfile("password-requirements",
-		`{"passwordRequirements": {"passwordMinimumLength": 6, "passwordQuality": "NUMERIC"}}`, &team.ID)
+	const (
+		passwordPoliciesJSON     = `{"passwordPolicies": [{"passwordMinimumLength": 6, "passwordQuality": "NUMERIC"}]}`
+		passwordRequirementsJSON = `{"passwordRequirements": {"passwordMinimumLength": 6, "passwordQuality": "NUMERIC"}}`
+	)
+	// Profiles delivered through host rows live in another fleet, so only the rows can make them count.
+	nonPasscodeProfile := newProfile("non-passcode", `{"maximumTimeToLock": "1234"}`, otherFleet.ID)
+	passwordPoliciesProfile := newProfile("password-policies", passwordPoliciesJSON, otherFleet.ID)
+	passwordRequirementsProfile := newProfile("password-requirements", passwordRequirementsJSON, otherFleet.ID)
 
-	setRow := func(hostUUID, profileUUID string, operation fleet.MDMOperationType, status *fleet.MDMDeliveryStatus) {
+	newHost := func(teamID *uint) *fleet.AndroidHost {
+		host, err := ds.NewAndroidHost(ctx, createAndroidHost(uuid.NewString()), false)
+		require.NoError(t, err)
+		if teamID != nil {
+			require.NoError(t, ds.AddHostsToTeam(ctx, fleet.NewAddHostsToTeamParams(teamID, []uint{host.Host.ID})))
+		}
+		return host
+	}
+	setRow := func(hostUUID, profileUUID string, operation fleet.MDMOperationType, status *fleet.MDMDeliveryStatus, canReverify bool) {
 		ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
-			_, err := q.ExecContext(ctx, `INSERT INTO host_mdm_android_profiles (host_uuid, profile_uuid, status, operation_type)
-				VALUES (?, ?, ?, ?) ON DUPLICATE KEY UPDATE status = VALUES(status), operation_type = VALUES(operation_type)`,
-				hostUUID, profileUUID, status, operation)
+			_, err := q.ExecContext(ctx, `INSERT INTO host_mdm_android_profiles (host_uuid, profile_uuid, status, operation_type, can_reverify)
+				VALUES (?, ?, ?, ?, ?)`, hostUUID, profileUUID, status, operation, canReverify)
 			return err
 		})
 	}
-
-	cases := []struct {
-		name      string
-		profile   *fleet.MDMAndroidConfigProfile
-		operation fleet.MDMOperationType
-		status    *fleet.MDMDeliveryStatus
-		want      bool
-	}{
-		{"non-passcode profile", nonPasscodeProfile, fleet.MDMOperationTypeInstall, &fleet.MDMDeliveryVerified, false},
-		{"passwordPolicies pending with NULL status", passwordPoliciesProfile, fleet.MDMOperationTypeInstall, nil, true},
-		{"passwordPolicies pending", passwordPoliciesProfile, fleet.MDMOperationTypeInstall, &fleet.MDMDeliveryPending, true},
-		{"passwordPolicies verifying", passwordPoliciesProfile, fleet.MDMOperationTypeInstall, &fleet.MDMDeliveryVerifying, true},
-		{"passwordPolicies verified", passwordPoliciesProfile, fleet.MDMOperationTypeInstall, &fleet.MDMDeliveryVerified, true},
-		{"passwordPolicies failed", passwordPoliciesProfile, fleet.MDMOperationTypeInstall, &fleet.MDMDeliveryFailed, false},
-		{"passwordPolicies being removed", passwordPoliciesProfile, fleet.MDMOperationTypeRemove, &fleet.MDMDeliveryPending, false},
-		{"passwordRequirements verified", passwordRequirementsProfile, fleet.MDMOperationTypeInstall, &fleet.MDMDeliveryVerified, true},
+	hasProfile := func(hostUUID string) bool {
+		got, err := ds.HostHasAndroidPasscodeProfile(ctx, hostUUID)
+		require.NoError(t, err)
+		return got
 	}
-	for _, c := range cases {
-		t.Run(c.name, func(t *testing.T) {
-			host, err := ds.NewAndroidHost(ctx, createAndroidHost(uuid.NewString()), false)
-			require.NoError(t, err)
-			otherHost, err := ds.NewAndroidHost(ctx, createAndroidHost(uuid.NewString()), false)
-			require.NoError(t, err)
 
-			got, err := ds.HostHasAndroidPasscodeProfile(ctx, host.UUID)
-			require.NoError(t, err)
-			require.False(t, got)
+	t.Run("host rows", func(t *testing.T) {
+		cases := []struct {
+			name        string
+			profile     *fleet.MDMAndroidConfigProfile
+			operation   fleet.MDMOperationType
+			status      *fleet.MDMDeliveryStatus
+			canReverify bool
+			want        bool
+		}{
+			{"non-passcode profile", nonPasscodeProfile, fleet.MDMOperationTypeInstall, &fleet.MDMDeliveryVerified, false, false},
+			{"passwordPolicies pending with NULL status", passwordPoliciesProfile, fleet.MDMOperationTypeInstall, nil, false, true},
+			{"passwordPolicies pending", passwordPoliciesProfile, fleet.MDMOperationTypeInstall, &fleet.MDMDeliveryPending, false, true},
+			{"passwordPolicies verifying", passwordPoliciesProfile, fleet.MDMOperationTypeInstall, &fleet.MDMDeliveryVerifying, false, true},
+			{"passwordPolicies verified", passwordPoliciesProfile, fleet.MDMOperationTypeInstall, &fleet.MDMDeliveryVerified, false, true},
+			{"passwordPolicies failed for non-compliance", passwordPoliciesProfile, fleet.MDMOperationTypeInstall, &fleet.MDMDeliveryFailed, true, true},
+			{"passwordPolicies failed", passwordPoliciesProfile, fleet.MDMOperationTypeInstall, &fleet.MDMDeliveryFailed, false, true},
+			{"passwordPolicies being removed", passwordPoliciesProfile, fleet.MDMOperationTypeRemove, &fleet.MDMDeliveryPending, false, false},
+			{"passwordRequirements verified", passwordRequirementsProfile, fleet.MDMOperationTypeInstall, &fleet.MDMDeliveryVerified, false, true},
+		}
+		for _, c := range cases {
+			t.Run(c.name, func(t *testing.T) {
+				host := newHost(&hostFleet.ID)
+				otherHost := newHost(&hostFleet.ID)
+				require.False(t, hasProfile(host.UUID))
 
-			setRow(host.UUID, c.profile.ProfileUUID, c.operation, c.status)
-			// Another host's passcode profile doesn't count for this one.
-			setRow(otherHost.UUID, passwordPoliciesProfile.ProfileUUID, fleet.MDMOperationTypeInstall, &fleet.MDMDeliveryVerified)
+				setRow(host.UUID, c.profile.ProfileUUID, c.operation, c.status, c.canReverify)
+				// Another host's passcode profile doesn't count for this one.
+				setRow(otherHost.UUID, passwordPoliciesProfile.ProfileUUID, fleet.MDMOperationTypeInstall, &fleet.MDMDeliveryVerified, false)
 
-			got, err = ds.HostHasAndroidPasscodeProfile(ctx, host.UUID)
-			require.NoError(t, err)
-			require.Equal(t, c.want, got)
+				require.Equal(t, c.want, hasProfile(host.UUID))
+				require.True(t, hasProfile(otherHost.UUID))
+			})
+		}
+	})
 
-			got, err = ds.HostHasAndroidPasscodeProfile(ctx, otherHost.UUID)
-			require.NoError(t, err)
-			require.True(t, got)
-		})
-	}
+	t.Run("fleet default policy without host rows", func(t *testing.T) {
+		labelFleet, err := ds.NewTeam(ctx, &fleet.Team{Name: "labeled-passcode-fleet"})
+		require.NoError(t, err)
+		newProfile("labeled-passcode", passwordPoliciesJSON, labelFleet.ID, label)
+		newProfile("labeled-fleet-non-passcode", `{"maximumTimeToLock": "1234"}`, labelFleet.ID)
+		require.False(t, hasProfile(newHost(&labelFleet.ID).UUID), "a label-scoped passcode profile isn't in the default policy")
+
+		require.False(t, hasProfile(newHost(nil).UUID), "Unassigned has no passcode profile yet")
+		newProfile("unassigned-passcode", passwordRequirementsJSON, 0)
+		require.True(t, hasProfile(newHost(nil).UUID), "Unassigned label-less passcode profile")
+
+		require.True(t, hasProfile(newHost(&otherFleet.ID).UUID), "label-less passcode profile in the host's fleet")
+
+		// hostFleet has no profiles of its own, so neither Unassigned's nor otherFleet's count.
+		require.False(t, hasProfile(newHost(&hostFleet.ID).UUID))
+	})
 }

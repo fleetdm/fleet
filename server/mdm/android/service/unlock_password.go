@@ -106,6 +106,16 @@ func generateUnlockPassword(policies []*androidmanagement.PasswordRequirements) 
 	return "", errors.New("couldn't generate an unlock password without an ordered or repeating sequence")
 }
 
+// passwordPoliciesRequirePasscode reports whether any of the policies requires a passcode.
+func passwordPoliciesRequirePasscode(policies []*androidmanagement.PasswordRequirements) bool {
+	for _, p := range policies {
+		if p != nil && p.PasswordQuality != "" && p.PasswordQuality != "PASSWORD_QUALITY_UNSPECIFIED" {
+			return true
+		}
+	}
+	return false
+}
+
 func mergeUnlockPasswordPolicies(policies []*androidmanagement.PasswordRequirements) unlockPasswordSpec {
 	spec := unlockPasswordSpec{kind: unlockPasswordNumeric, length: unlockPasswordDefaultLength}
 	for _, p := range policies {

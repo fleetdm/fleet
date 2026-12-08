@@ -1245,6 +1245,16 @@ func (svc *Service) ClearAndroidPasscode(ctx context.Context, hostID uint) (stri
 		return "", err
 	}
 
+	// The device rejects an empty password (INVALID_VALUE) while a policy requires a passcode, and Fleet's
+	// profile rows can lag what the device enforces, so the device's own applied policies get the final say.
+	device, err := svc.androidAPIClient.EnterprisesDevicesGet(ctx, deviceName)
+	if err != nil {
+		svc.logger.WarnContext(ctx, "android clear-passcode: couldn't read applied password policies",
+			"host_id", host.ID, "err", err)
+	} else if device != nil && passwordPoliciesRequirePasscode(device.AppliedPasswordPolicies) {
+		return "", fleet.NewInvalidArgumentError("host_id", fleet.CantClearPasscodeRequiredByProfileMessage)
+	}
+
 	op, err := svc.androidAPIClient.EnterprisesDevicesIssueCommand(ctx, deviceName, &androidmanagement.Command{
 		Type:        string(android.MDMAndroidCommandTypeResetPassword),
 		NewPassword: "", // explicit empty: clears the passcode
