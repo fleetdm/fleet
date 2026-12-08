@@ -1,0 +1,65 @@
+<div id="hardware-index" v-cloak>
+  <div purpose="hero">
+    <div purpose="hero-content">
+      <h1>Hardware</h1>
+      <p purpose="hero-intro">The devices companies use, what they run, and how they’re managed.</p>
+    </div>
+    <div purpose="search">
+      <label purpose="search-box">
+        <img purpose="search-icon" src="/images/icon-search-16x16@2x.png" alt="">
+        <input type="search" placeholder="Search makers and devices" v-model="query" aria-label="Search makers and devices" autocomplete="off">
+      </label>
+      <div purpose="search-results" v-if="query.trim().length >= 2">
+        <a purpose="search-result" v-for="result in results" :key="result.url" :href="result.url"><span purpose="search-label">{{result.label}}</span><span purpose="search-kind">{{result.kind}}</span></a>
+        <p purpose="search-empty" v-if="!results.length">No matches</p>
+      </div>
+    </div>
+    <div purpose="prototype-banner">
+      <span>Prototype built from the market research YAML. <a href="/hardware/missing-assets">See missing assets</a></span>
+      <button purpose="debug-toggle" type="button" :class="{ on: debugMode }" :aria-pressed="debugMode ? 'true' : 'false'" @click="clickToggleDebugMode()"><span purpose="debug-switch"></span>Debug mode</button>
+    </div>
+  </div>
+
+  <div purpose="page-container">
+    <div purpose="page-content">
+
+      <div purpose="section">
+        <h2>Browse by type</h2>
+        <div purpose="class-grid">
+          <% for (let group of classGroups) { %>
+          <div purpose="class-group">
+            <h3 purpose="class-name"><%= group.name %></h3>
+            <div purpose="type-links">
+              <% for (let link of group.links) { let frame = link.drawingUrl ? '<img purpose="type-drawing" src="' + link.drawingUrl + '" alt="">' : '<span purpose="missing-asset" class="index-size" title="No drawing for this kind of device yet. Drawings are assets/images/hardware-drawing-*.svg, matched to form factors in get-drawing-url.js.">?</span>'; %>
+              <a purpose="type-link" href="<%= link.url %>">
+                <span purpose="type-frame"><%- frame %></span>
+                <span purpose="type-name"><%= link.name %><% if (link.isThin) { %> <span purpose="prototype-flag" title="Thin page: only <%= link.devicePageCount %> device page<%= link.devicePageCount === 1 ? '' : 's' %> (fewer than 5). Review whether this type page has enough on it to stand on its own.">thin</span><% } %></span>
+              </a>
+              <% } %>
+            </div>
+          </div>
+          <% } %>
+        </div>
+      </div>
+
+      <div purpose="section" class="makers">
+        <h2>All makers A–Z</h2>
+        <% let allLetters = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split(''); if (makersByLetter['#']) { allLetters.unshift('#'); } %>
+        <nav purpose="letter-bar" aria-label="Makers by letter">
+          <% for (let letter of allLetters) { %><% if (makersByLetter[letter]) { %><a href="#letter-<%= letter %>" :class="{ selected: selectedLetter === '<%= letter %>' }" @click.prevent="clickLetter('<%= letter %>')"><%= letter %></a><% } else { %><span purpose="empty-letter"><%= letter %></span><% } %><% } %>
+        </nav>
+        <% for (let letter of letters) { %>
+        <div purpose="letter-group" id="letter-<%= letter %>" v-show="selectedLetter === '<%= letter %>'">
+          <h3><%= letter %></h3>
+          <div purpose="maker-list">
+            <% for (let maker of makersByLetter[letter]) { %><a href="<%= maker.url %>"><%= maker.name %></a><% } %>
+          </div>
+        </div>
+        <% } %>
+      </div>
+
+    </div>
+  </div>
+  <cloud-city></cloud-city>
+</div>
+<%- /* Expose server-rendered data as window.SAILS_LOCALS :: */ exposeLocalsToBrowser() %>

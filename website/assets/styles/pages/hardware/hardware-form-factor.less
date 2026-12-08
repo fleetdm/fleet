@@ -1,0 +1,516 @@
+#hardware-form-factor {
+
+  h1, h2, h3 {
+    text-wrap: balance;
+    color: @core-fleet-black;
+    margin: 0;
+  }
+  p {
+    text-wrap: pretty;
+    margin: 0;
+  }
+  a:not(.btn) {
+    color: @core-fleet-black;
+  }
+
+  // Placeholders: dashed boxes so gaps are easy to spot while clicking around.
+  [purpose='missing-asset'] {
+    cursor: help;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+    flex-shrink: 0;
+    border: 2px dashed @core-vibrant-red;
+    border-radius: 8px;
+    color: @core-vibrant-red;
+    font-size: 11px;
+    font-weight: @bold;
+    line-height: 1.2;
+    padding: 4px;
+    &.hero-size {
+      width: 160px;
+      height: 104px;
+    }
+    &.card-size {
+      width: 80px;
+      height: 52px;
+    }
+    &.logo-size {
+      width: 48px;
+      height: 32px;
+    }
+  }
+  [purpose='missing-copy'] {
+    border: 2px dashed @core-vibrant-red;
+    border-radius: 8px;
+    color: @core-vibrant-red;
+    font-size: 14px;
+    line-height: 20px;
+    padding: 12px 16px;
+    margin-top: 16px;
+    code {
+      color: @core-vibrant-red;
+    }
+  }
+  [purpose='prototype-flag'] {
+    cursor: help;
+    display: inline-block;
+    font-size: 10px;
+    font-weight: @bold;
+    line-height: 14px;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+    color: @core-vibrant-red;
+    border: 1px solid @core-vibrant-red;
+    border-radius: 4px;
+    padding: 0 4px;
+    margin-left: 4px;
+    vertical-align: middle;
+  }
+
+  // Hero: full-width tinted band.
+  [purpose='hero-band'] {
+    background: linear-gradient(180deg, #FFF 0%, #EBF0F3 100%);
+    padding: 64px 0 120px;
+  }
+  [purpose='hero'] {
+    max-width: 1200px;
+    margin: 0 auto;
+    padding: 0 64px;
+    display: flex;
+    flex-direction: column;
+    gap: 24px;
+  }
+  [purpose='breadcrumbs'] {
+    font-size: 14px;
+    line-height: 20px;
+    color: @core-fleet-black-50;
+    a {
+      color: @core-fleet-black-50;
+      text-decoration: none;
+    }
+  }
+  [purpose='hero-heading'] {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+  }
+  [purpose='hero-title-row'] {
+    display: flex;
+    align-items: center;
+    gap: 24px;
+    padding: 1px 0;
+  }
+  [purpose='hero-drawing'] {
+    width: 160px;
+    height: auto;
+    flex-shrink: 0;
+  }
+  h1 {
+    font-size: 48px;
+    font-weight: 800;
+    line-height: 57.6px;
+  }
+  [purpose='hero-intro'] {
+    max-width: 800px;
+    font-size: 16px;
+    line-height: 24px;
+    color: @core-fleet-black-75;
+  }
+
+  // Content
+  [purpose='page-container'] {
+    padding: 120px 64px;
+  }
+  [purpose='page-content'] {
+    max-width: @content-max-width;
+    margin-left: auto;
+    margin-right: auto;
+    display: flex;
+    flex-direction: column;
+    gap: @section-120;
+  }
+  [purpose='section'] {
+    display: flex;
+    flex-direction: column;
+    gap: 48px;
+    h2 {
+      font-size: 32px;
+      font-weight: 800;
+      line-height: 38.4px;
+    }
+    h3 {
+      font-size: 24px;
+      font-weight: 800;
+      line-height: 28.8px;
+    }
+  }
+  [purpose='section-heading'] {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    p {
+      max-width: 800px;
+      font-size: 16px;
+      line-height: 24px;
+      color: @core-fleet-black-75;
+    }
+  }
+  [purpose='section-body'] {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 24px;
+  }
+
+  // Product line cards
+  [purpose='cards'] {
+    width: 100%;
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 16px;
+  }
+  [purpose='card'] {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 12px;
+    background-color: #fff;
+    border: 1px solid @core-fleet-black-10;
+    border-radius: 8px;
+    padding: 16px;
+    text-decoration: none;
+    // Same hover as the customer story cards on /customers.
+    &:hover {
+      text-decoration: none;
+      cursor: pointer;
+      box-shadow: 0px 4px 16px rgba(0, 0, 0, 0.1);
+    }
+  }
+  [purpose='card-frame'] {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 100%;
+    height: 96px;
+    background-color: @ui-off-white;
+    border-radius: 8px;
+  }
+  [purpose='card-drawing'] {
+    width: 80px;
+    height: 52px;
+  }
+  [purpose='card-text'] {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    width: 100%;
+    overflow-wrap: break-word;
+  }
+  [purpose='card-name'] {
+    font-weight: @bold;
+    font-size: 14px;
+    line-height: 21px;
+    color: @core-fleet-black;
+  }
+  [purpose='card-meta'] {
+    font-size: 12px;
+    line-height: 18px;
+    color: @core-fleet-black-50;
+  }
+  [purpose='show-all'] {
+    .btn-reset();
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 16px;
+    line-height: 24px;
+    color: @core-fleet-black-75;
+    span {
+      text-decoration: underline;
+      text-underline-offset: 4px;
+      text-decoration-color: @core-fleet-black-25;
+    }
+    &:hover {
+      color: @core-fleet-black;
+      span {
+        text-decoration-color: @core-fleet-black;
+      }
+    }
+    img {
+      width: 16px;
+      height: 16px;
+      margin: 2px;
+    }
+  }
+
+  // Where you'll find them
+  [purpose='places'] {
+    display: flex;
+    flex-direction: column;
+    max-width: 800px;
+  }
+  [purpose='place'] {
+    display: flex;
+    flex-direction: column;
+    gap: 24px;
+    padding: 48px 0;
+    &:first-child {
+      padding-top: 0;
+    }
+    &:last-child {
+      padding-bottom: 0;
+    }
+    & + [purpose='place'] {
+      border-top: 1px solid @core-fleet-black-10;
+    }
+  }
+  [purpose='place-names'] {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  [purpose='place-segment'] {
+    margin: 0;
+    font-size: 14px;
+    line-height: 20px;
+    color: @core-fleet-black-50;
+  }
+  [purpose='place-name'] {
+    margin: 0;
+    font-size: 18px;
+    line-height: 27px;
+    font-weight: @bold;
+    color: @core-fleet-black;
+  }
+  [purpose='place-description'], [purpose='place-example'] {
+    margin: 0;
+    font-size: 16px;
+    line-height: 24px;
+  }
+  [purpose='place-description'] {
+    color: @core-fleet-black-75;
+  }
+  [purpose='place-example'] {
+    font-style: italic;
+    color: @core-fleet-black-50;
+  }
+
+  // Management tiles
+  [purpose='tiles-group'] {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+  }
+  [purpose='tools-list'] + [purpose='small-note'] {
+    margin-top: 16px;
+  }
+
+  [purpose='small-note'] {
+    font-size: 14px;
+    line-height: 20px;
+    color: @core-fleet-black-75;
+  }
+
+  // Other form factors in the class
+  [purpose='related'] {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px 32px;
+    a {
+      font-size: 16px;
+      line-height: 24px;
+      color: @core-fleet-black-75;
+      &:hover {
+        color: @core-fleet-black;
+      }
+    }
+  }
+
+  // Bottom CTA
+  [purpose='bottom-cta'] {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 48px;
+    text-align: center;
+    // Extra space on top of the section gap, so the closing CTA stands apart.
+    margin-top: @section-64;
+    @media (max-width: 1199px) {
+      margin-top: @section-64-lg;
+    }
+    @media (max-width: 991px) {
+      margin-top: @section-64-md;
+    }
+    @media (max-width: 767px) {
+      margin-top: @section-64-sm;
+    }
+    [purpose='section-heading'] {
+      align-items: center;
+    }
+    h2 {
+      font-size: 32px;
+      font-weight: 800;
+      line-height: 38.4px;
+    }
+    p {
+      max-width: 560px;
+      text-wrap: balance;
+    }
+    .btn {
+      height: 36px;
+      padding: 8px 16px;
+      font-size: 14px;
+      font-weight: @bold;
+      line-height: 21px;
+      border-radius: 8px;
+    }
+  }
+
+  @media (max-width: 991px) {
+    [purpose='hero'] {
+      padding: 0 32px;
+    }
+    [purpose='page-container'] {
+      padding: 96px 32px;
+    }
+  }
+  @media (max-width: 767px) {
+    [purpose='hero-band'] {
+      padding: 48px 0 80px;
+    }
+    [purpose='page-container'] {
+      padding: 80px 24px;
+    }
+    [purpose='hero'] {
+      padding: 0 24px;
+    }
+    h1 {
+      font-size: 36px;
+      line-height: 43.2px;
+    }
+    [purpose='hero-title-row'] {
+      gap: 16px;
+    }
+    [purpose='section'] {
+      gap: 32px;
+    }
+    [purpose='cards'] {
+      grid-template-columns: repeat(2, 1fr);
+    }
+    [purpose='card'] {
+      min-height: 0;
+    }
+  }
+  @media (max-width: 575px) {
+    [purpose='hero'] {
+      padding: 0 16px;
+    }
+    [purpose='page-container'] {
+      padding: 64px 16px;
+    }
+    [purpose='cards'] {
+      grid-template-columns: 1fr;
+    }
+    [purpose='section'] h2, [purpose='bottom-cta'] h2 {
+      font-size: 28px;
+      line-height: 33.6px;
+    }
+  }
+
+  // Section gaps: one step down the section scale (@section-120).
+  @media (max-width: 1199px) {
+    [purpose='page-content'] {
+      gap: @section-120-lg;
+    }
+  }
+  @media (max-width: 991px) {
+    [purpose='page-content'] {
+      gap: @section-120-md;
+    }
+  }
+  @media (max-width: 767px) {
+    [purpose='page-content'] {
+      gap: @section-120-sm;
+    }
+  }
+  @media (max-width: 575px) {
+    [purpose='page-content'] {
+      gap: @section-120-xs;
+    }
+  }
+
+  // Wide layout: 4 columns at full width, 3 once the content column narrows (smaller sizes are set above).
+  @media (min-width: 768px) and (max-width: 1199px) {
+    [purpose='cards'] {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+  }
+
+  // Match the site's landing pages: 64px from the last content to the cloud city footer.
+  [purpose='page-container'] {
+    padding-bottom: @section-64;
+    @media (max-width: 1199px) {
+      padding-bottom: @section-64-lg;
+    }
+    @media (max-width: 991px) {
+      padding-bottom: @section-64-md;
+    }
+    @media (max-width: 767px) {
+      padding-bottom: @section-64-sm;
+    }
+    @media (max-width: 575px) {
+      padding-bottom: @section-64-xs;
+    }
+  }
+
+  // Hero: text on the left, the drawing in its own frame on the right (matches the device and maker heroes).
+  [purpose='hero-row'] {
+    display: flex;
+    align-items: center;
+    gap: 64px;
+  }
+  [purpose='hero-text'] {
+    flex: 1 1 0;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 24px;
+  }
+  [purpose='drawing-card'] {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    width: 400px;
+    height: 320px;
+    padding: 32px;
+    background-color: @ui-off-white;
+    border: 1px solid @core-fleet-black-10;
+    border-radius: 16px;
+    [purpose='hero-drawing'] {
+      width: 240px;
+      height: auto;
+    }
+    @media (max-width: 1199px) {
+      width: 320px;
+      height: 256px;
+      [purpose='hero-drawing'] {
+        width: 200px;
+      }
+    }
+    @media (max-width: 991px) {
+      width: 100%;
+      height: 240px;
+    }
+  }
+  @media (max-width: 991px) {
+    [purpose='hero-row'] {
+      flex-direction: column;
+      align-items: stretch;
+      gap: 40px;
+    }
+  }
+}
+

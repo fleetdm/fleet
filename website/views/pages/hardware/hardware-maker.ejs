@@ -1,0 +1,80 @@
+<div id="hardware-maker" v-cloak>
+
+  <div purpose="hero">
+    <div purpose="hero-content">
+      <p purpose="breadcrumbs"><a href="/hardware">Hardware</a> / <%= maker.name %></p>
+      <div purpose="hero-row">
+        <div purpose="hero-text">
+          <h1><%= maker.name %></h1>
+          <% if (maker.description) { %><p purpose="hero-intro"><%= maker.description %></p><% } else { %><div purpose="missing-copy">Missing maker description (new <code>description</code> field in vendors.yml)</div><% } %>
+        </div>
+        <div purpose="logo-card">
+          <% if (logoUrl) { %><img src="<%= logoUrl %>" alt="<%= maker.name %>"><% } else { %><div purpose="missing-asset" class="logo-card-size" title="The website has no logo for this maker yet. Add it to assets/images as logo-{maker}-{width}x{height}@2x.png.">Missing maker logo</div><% } %>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div purpose="page-container">
+    <div purpose="page-content">
+
+      <div purpose="product-lines">
+        <h2><%= maker.name %> devices by type</h2>
+        <% for (let group of groups) { %>
+        <div purpose="group">
+          <h3><% if (group.formFactorUrl) { %><a href="<%= group.formFactorUrl %>"><%= group.heading %></a><% } else { %><%= group.heading %><% } %></h3>
+          <% if (group.intro) { %><p purpose="group-intro"><%= group.intro %></p><% } else { %><div purpose="missing-copy">Missing form factor intro (proposed <code>form_factor_intros</code> field)</div><% } %>
+          <div purpose="cards">
+            <% for (let card of group.cards) { %>
+            <a purpose="card" href="<%= card.url %>">
+              <div purpose="card-frame"><% if (card.drawingUrl) { %><img purpose="card-drawing" src="<%= card.drawingUrl %>" alt=""><% } else { %><div purpose="missing-asset" class="card-size" title="No drawing for this kind of device yet. Drawings are assets/images/hardware-drawing-*.svg, matched to form factors in get-drawing-url.js.">Missing drawing</div><% } %></div>
+              <span purpose="card-text">
+                <span purpose="card-name"><%= card.name %></span>
+                <span purpose="card-meta"><%= card.models.length > 3 ? card.models.length + ' models' : card.models.join(', ') %></span>
+                <span purpose="card-meta"><%= card.operatingSystems.join(', ') %></span>
+              </span>
+            </a>
+            <% } %>
+          </div>
+        </div>
+        <% } %>
+      </div>
+
+      <%
+        let hasOtherMdms = toolRows.length > 1;
+        let toolsAreOnlyOption = !hasOtherMdms && makerTools.length > 0;
+      %>
+      <div purpose="management">
+        <div purpose="section-heading">
+          <h2>How <%= maker.name %> devices are managed</h2>
+          <% if (hasOtherMdms) { %>
+          <p>These device management tools work with <%= maker.name %> devices.<% if (makerTools.length) { %> <%= maker.name %> also makes its own tools for setting them up and keeping them updated.<% } %></p>
+          <% } else if (toolsAreOnlyOption) { %>
+          <p>Device management tools don't manage <%= maker.name %> devices. You add, update, and monitor them in <%= makerTools.join(', ') %>.</p>
+          <% } %>
+        </div>
+        <div purpose="tiles-group">
+          <%- partial('../../partials/hardware-tools.partial.ejs', { toolRows, makerTools }) %>
+        </div>
+      </div>
+
+      <% if (otherMakers.length) { %>
+      <div purpose="related-makers">
+        <h3><%= otherMakersHeading %></h3>
+        <p purpose="link-row"><% for (let other of otherMakers) { %><a href="<%= other.url %>"><%= other.name %></a><% } %></p>
+      </div>
+      <% } %>
+
+      <div purpose="bottom-cta">
+        <div purpose="section-heading">
+          <h2>Manage <%= maker.name %> devices with Fleet</h2>
+          <p>Fleet is open-source device management for macOS, Windows, Linux, ChromeOS, iOS, iPadOS, and Android.</p>
+        </div>
+        <a class="btn btn-primary btn-sm" href="/contact?talkToUs">Get a demo</a>
+      </div>
+
+    </div>
+  </div>
+  <cloud-city></cloud-city>
+</div>
+<%- /* Expose server-rendered data as window.SAILS_LOCALS :: */ exposeLocalsToBrowser() %>

@@ -1,0 +1,92 @@
+<div id="hardware-form-factor" v-cloak>
+  <div purpose="hero-band">
+    <div purpose="hero">
+      <p purpose="breadcrumbs"><a href="/hardware">Hardware</a>&nbsp;&nbsp;/&nbsp;&nbsp;<%= formFactor.name %></p>
+      <div purpose="hero-row">
+        <div purpose="hero-text">
+          <h1><%= formFactor.name %><% if (formFactor.isThin) { %> <span purpose="prototype-flag" title="Thin page: only <%= formFactor.devicePageCount %> device page<%= formFactor.devicePageCount === 1 ? '' : 's' %> (fewer than 5). Review whether this type page has enough on it to stand on its own.">thin</span><% } %></h1>
+          <% if (formFactor.description) { %><p purpose="hero-intro"><%= formFactor.description %></p><% } else { %>
+          <div purpose="hero-intro">
+            <p><%= formFactor.plain %></p>
+            <div purpose="missing-copy">Placeholder: this is the data's classification rule (<code>form_factors.<%= formFactor.id %>.plain</code>). Needs a reader-facing description.</div>
+          </div>
+          <% } %>
+        </div>
+        <div purpose="drawing-card">
+          <% if (drawingUrl) { %><img purpose="hero-drawing" src="<%= drawingUrl %>" alt=""><% } else { %><div purpose="missing-asset" class="hero-size" title="No drawing for this kind of device yet. Drawings are assets/images/hardware-drawing-*.svg, matched to form factors in get-drawing-url.js.">Missing drawing</div><% } %>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div purpose="page-container">
+    <div purpose="page-content">
+
+      <div purpose="section">
+        <h2><%= productLinesHeading %></h2>
+        <div purpose="section-body">
+          <div purpose="cards">
+            <% cards.forEach((card, index)=>{ %>
+            <a purpose="card" href="<%= card.url %>" <% if (index >= 12) { %>v-if="showAll"<% } %>>
+              <div purpose="card-frame"><% if (card.drawingUrl) { %><img purpose="card-drawing" src="<%= card.drawingUrl %>" alt=""><% } else { %><div purpose="missing-asset" class="card-size" title="No drawing for this kind of device yet. Drawings are assets/images/hardware-drawing-*.svg, matched to form factors in get-drawing-url.js.">Missing drawing</div><% } %></div>
+              <span purpose="card-text">
+                <span purpose="card-name"><%= card.name %></span>
+                <% if (card.models.length) { %><span purpose="card-meta"><%= card.models.length > 3 ? card.models.length + ' models' : card.models.join(', ') %></span><% } %>
+                <span purpose="card-meta"><%= card.operatingSystems.join(', ') %></span>
+              </span>
+            </a>
+            <% }) %>
+          </div>
+          <% if (cards.length > 12) { %><button purpose="show-all" v-if="!showAll" @click="showAll = true"><span>Show all <%= cards.length %> <%= formFactor.nameInSentence %></span><img src="/images/chevron-down-75-16x16@2x.png" alt=""></button><% } %>
+        </div>
+      </div>
+
+      <% if (subSegments.length) { %>
+      <div purpose="section">
+        <h2>Where you’ll find them</h2>
+        <div purpose="places">
+          <% subSegments.forEach((sub)=>{ %>
+          <div purpose="place">
+            <div purpose="place-names"><p purpose="place-segment"><%= sub.segmentName %></p><h3 purpose="place-name"><%= sub.name %></h3></div>
+            <% if (sub.plain) { %><p purpose="place-description"><%= sub.plain %></p><% } %>
+            <% if (sub.situation) { %><p purpose="place-example"><%= sub.situation %></p><% } %>
+          </div>
+          <% }) %>
+        </div>
+      </div>
+      <% } %>
+
+      <div purpose="section">
+        <div purpose="section-heading">
+          <h2>How <%= formFactor.nameInSentence %> are managed</h2>
+          <p>These device management tools work with <%= formFactor.nameInSentence %>.</p>
+        </div>
+        <div purpose="tiles-group">
+          <%- partial('../../partials/hardware-tools.partial.ejs', { toolRows, makerTools: [] }) %>
+        </div>
+      </div>
+
+      <% if (siblings.length) { %>
+      <div purpose="section">
+        <h3>Other <%= formFactorClassName.toLowerCase() %></h3>
+        <div purpose="related">
+          <% for (let sibling of siblings) { %>
+          <a href="<%= sibling.url %>"><%= sibling.name %></a>
+          <% } %>
+        </div>
+      </div>
+      <% } %>
+
+      <div purpose="bottom-cta">
+        <div purpose="section-heading">
+          <h2>Manage <%= formFactor.nameInSentence %> with Fleet</h2>
+          <p>Fleet is open-source device management for macOS, Windows, Linux, ChromeOS, iOS, iPadOS, and Android.</p>
+        </div>
+        <a class="btn btn-primary" href="/contact?talkToUs">Get a demo</a>
+      </div>
+
+    </div>
+  </div>
+  <cloud-city></cloud-city>
+</div>
+<%- /* Expose server-rendered data as window.SAILS_LOCALS :: */ exposeLocalsToBrowser() %>

@@ -1,0 +1,54 @@
+<div id="hardware-missing-assets" v-cloak>
+  <div purpose="page-container">
+    <div purpose="page-content">
+
+      <div purpose="hero">
+        <p purpose="breadcrumbs"><a href="/hardware">Hardware</a> / Missing assets</p>
+        <h1>Missing assets</h1>
+        <p purpose="hero-intro">Prototype report. What the hardware pages still need, worked out from the data and the images already on the site. Today: <%= counts.linesWithPages %> device pages, <%= counts.makersWithPages %> maker pages, <%= counts.formFactorsWithPages %> form factor pages. Product photos in the data: <%= counts.productPhotos %>.</p>
+      </div>
+
+      <div purpose="section">
+        <h2>Review flags</h2>
+        <p>Questions to settle before launch. The pages show these as red tags in debug mode.</p>
+        <h3>Dropped: Fleet doesn't manage them (<%= droppedLineCount %> device pages; <%= _.filter(droppedFormFactors, 'isWholeType').length %> whole types)</h3>
+        <p>These product lines don't list Fleet and don't run an OS Fleet manages, so they get no pages (agreed in the Dec 4 review; rule in <code>get-data.js</code>). Lines on iOS, Android, ChromeOS and other Fleet-managed OSes stay even when the data doesn't list Fleet.</p>
+        <table purpose="report">
+          <tr><th>Type</th><th>Device lines dropped</th><th>What they run</th></tr>
+          <% for (let row of droppedFormFactors) { %><tr><td><% if (row.isWholeType) { %><%= row.name %> (whole type)<% } else { %><a href="<%= row.url %>"><%= row.name %></a><% } %></td><td><%= row.lineCount %></td><td><%= row.operatingSystems.join(', ') %></td></tr><% } %>
+        </table>
+        <h3>Thin type pages (<%= thinFormFactors.length %> of <%= counts.formFactorsWithPages %> types)</h3>
+        <p>Fewer than 5 device pages. Does each have enough on it to stand on its own?</p>
+        <p purpose="link-list"><% for (let row of thinFormFactors) { %><a href="<%= row.url %>"><%= row.name %> (<%= row.devicePageCount %>)</a><% } %></p>
+        <h3>Fleet not in the data (<%= devicePagesWithoutFleet %> of <%= counts.linesWithPages %> device pages)</h3>
+        <p>These device pages don't list Fleet in <code>managed_with.mdm</code>, so the Fleet tile is tagged "not in data". It includes every iOS, iPadOS, Android and ChromeOS-only line, though Fleet manages those platforms.</p>
+      </div>
+
+      <div purpose="section">
+        <h2>Drawings (<%= missingDrawings.length %> form factors)</h2>
+        <p>Types with device pages but no drawing. These pages show a placeholder in debug mode.</p>
+        <table purpose="report">
+          <tr><th>Type</th><th>Device pages</th><th>Examples</th></tr>
+          <% for (let row of missingDrawings) { %>
+          <tr><td><a href="<%= row.url %>"><%= row.name %></a></td><td><%= row.lineCount %></td><td><% row.examples.forEach((example, index)=>{ %><%= index ? ', ' : '' %><a href="<%= example.url %>"><%= example.name %></a><% }) %></td></tr>
+          <% } %>
+        </table>
+      </div>
+
+      <div purpose="section">
+        <h2>Maker logos (<%= missingMakerLogos.length %> of <%= counts.makersWithPages %>)</h2>
+        <p purpose="link-list"><% for (let maker of missingMakerLogos) { %><a href="<%= maker.url %>"><%= maker.name %></a><% } %></p>
+      </div>
+
+      <div purpose="section">
+        <h2>Copy</h2>
+        <p><strong>Maker descriptions:</strong> <%= missingMakerDescriptions.length %> of <%= counts.makersWithPages %> missing.</p>
+        <p><strong>Form factor descriptions:</strong> <%= missingFormFactorDescriptions.length %> of <%= counts.formFactorsWithPages %> missing.</p>
+        <p purpose="link-list"><% for (let formFactor of missingFormFactorDescriptions) { %><a href="<%= formFactor.url %>"><%= formFactor.name %></a><% } %></p>
+        <p><strong>Form factor intros on maker pages:</strong> <%= counts.missingIntroCount %> missing.</p>
+      </div>
+
+    </div>
+  </div>
+</div>
+<%- /* Expose server-rendered data as window.SAILS_LOCALS :: */ exposeLocalsToBrowser() %>

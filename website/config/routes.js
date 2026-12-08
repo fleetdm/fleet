@@ -509,6 +509,25 @@ module.exports.routes = {
     }
   },
 
+  // Hardware pages (prototype for #59348). Order matters: fixed paths before :makerId.
+  'GET /hardware': {
+    action: 'hardware/view-hardware-index',
+    locals: {
+      pageTitleForMeta: 'Hardware',
+      pageDescriptionForMeta: 'The devices companies use, what they run, and how they\'re managed.',
+    }
+  },
+  'GET /hardware/missing-assets': {
+    action: 'hardware/view-hardware-missing-assets',
+    locals: {
+      pageTitleForMeta: 'Hardware: missing assets (prototype)',
+      pageDescriptionForMeta: 'TODO',
+    }
+  },
+  'GET /hardware/type/:formFactorId': { action: 'hardware/view-hardware-form-factor' },
+  'GET /hardware/:makerId': { action: 'hardware/view-hardware-maker' },
+  'GET /hardware/:makerId/:lineId': { action: 'hardware/view-hardware-device' },
+
   'GET /customers': {
     action: 'view-customers',
     locals: {
