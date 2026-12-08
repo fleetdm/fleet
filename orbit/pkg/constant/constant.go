@@ -45,6 +45,9 @@ const (
 	// AgentPublisher is the Manufacturer of fleetd's MSI and the company name of its Windows executables. Installed apps
 	// shows it as the publisher, which tells fleetd's "Fleet" entry apart from other apps with that name.
 	AgentPublisher = "Fleet Device Management (fleetdm.com)"
+	// WindowsCredentialProviderCLSID is the COM class of the credential provider and filter that Windows zero-touch setup
+	// registers. fleetd's uninstall unregisters it too: left registered without fleetd, it keeps the sign-in screen locked.
+	WindowsCredentialProviderCLSID = "{1432F3C6-8A31-4495-B9CB-18FF99EBC971}" //nolint:gosec // G101 false positive: a class ID
 	// FleetTLSClientCertificateFileName is the name of the TLS client certificate file
 	// used when connecting to the Fleet server.
 	FleetTLSClientCertificateFileName = "fleet_client.crt"
