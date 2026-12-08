@@ -59,11 +59,84 @@ func scanWorkspaces(h homes.Home, dirs []fsutil.WalkedDir) []Workspace {
 		}
 	}
 
+	// A tool the catalog has never heard of still keeps a home under a
+	// dot-directory. One shaped like an agent's (two or more of skills,
+	// instructions, MCP config, loop config, state) is reported by shape alone.
+	for _, c := range unknownToolHomes(h.Dir) {
+		if d, ok := fsutil.ListDir(c.dir); ok && isStrong(detectMarkers(d)) {
+			emit(d, c.label)
+		}
+	}
+
 	for _, d := range dirs {
 		// Only evaluate dirs that look promising to keep cost down.
 		if d.Project && hasQuickHint(d) {
 			emit(d, "")
 		}
+	}
+	return out
+}
+
+type toolHomeCandidate struct{ dir, label string }
+
+// Bounds on the dot-directory scan: per home, and per parent directory.
+const (
+	maxToolHomeCandidates = 200
+	maxToolHomeChildren   = 16
+)
+
+// noToolHome are dot-directories that hold caches, package stores or other
+// tools' data rather than one tool's home. ".config" is expanded separately.
+var noToolHome = map[string]struct{}{
+	".cache": {}, ".config": {}, ".local": {}, ".npm": {}, ".git": {}, ".trash": {},
+	".ssh": {}, ".gnupg": {}, ".cargo": {}, ".rustup": {}, ".nvm": {}, ".docker": {},
+}
+
+// unknownToolHomes lists the directories that may be an unlisted tool's home:
+// every ~/.name, the directories one level inside it (Pi uses ~/.pi/agent),
+// and every ~/.config/name. The label is the tool's name, taken from the
+// directory. Links are never followed: a home is the user's to rearrange, and
+// the scan runs as root.
+func unknownToolHomes(home string) []toolHomeCandidate {
+	known := map[string]struct{}{}
+	for _, k := range knownToolHomes {
+		known[filepath.Join(home, filepath.FromSlash(k.dir))] = struct{}{}
+	}
+	var out []toolHomeCandidate
+	add := func(dir, label string) {
+		if _, ok := known[dir]; !ok && len(out) < maxToolHomeCandidates {
+			out = append(out, toolHomeCandidate{dir, label})
+		}
+	}
+	children := func(parent string, limit int, visit func(name string)) {
+		entries, err := os.ReadDir(parent)
+		if err != nil {
+			return
+		}
+		n := 0
+		for _, e := range entries {
+			if !e.IsDir() { // false for a symlink, whatever it points at
+				continue
+			}
+			if n++; n > limit {
+				return
+			}
+			visit(e.Name())
+		}
+	}
+
+	children(home, maxToolHomeCandidates, func(name string) {
+		if _, skip := noToolHome[strings.ToLower(name)]; skip || !strings.HasPrefix(name, ".") || name == "." {
+			return
+		}
+		label := strings.TrimPrefix(name, ".")
+		dir := filepath.Join(home, name)
+		add(dir, label)
+		children(dir, maxToolHomeChildren, func(sub string) { add(filepath.Join(dir, sub), label) })
+	})
+	config := filepath.Join(home, ".config")
+	if fi, err := os.Lstat(config); err == nil && fi.IsDir() {
+		children(config, maxToolHomeCandidates, func(name string) { add(filepath.Join(config, name), name) })
 	}
 	return out
 }
