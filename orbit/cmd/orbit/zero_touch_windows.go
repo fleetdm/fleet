@@ -5,6 +5,7 @@ package main
 import (
 	"fmt"
 	"os"
+	"path/filepath"
 	"runtime"
 	"strings"
 
@@ -34,7 +35,7 @@ func startWindowsZeroTouch(rootDir, fleetURL string, client zerotouch.Client, up
 	if runtime.GOARCH == "arm64" {
 		target = update.WindowsSignInArm64Target
 	}
-	_, _, componentsDir := update.LocalTargetPaths(rootDir, update.WindowsSignInTargetName, target)
+	targetPath, _, componentsDir := update.LocalTargetPaths(rootDir, update.WindowsSignInTargetName, target)
 
 	orbitPath, err := os.Executable()
 	if err != nil {
@@ -61,6 +62,13 @@ func startWindowsZeroTouch(rootDir, fleetURL string, client zerotouch.Client, up
 		Restart:       restart,
 
 		DisableSetupExperience: disableSetupExperience,
+		RemoveDownloadedComponents: func() error {
+			if updateRunner != nil {
+				updateRunner.RemoveRunnerOptTarget(update.WindowsSignInTargetName)
+			}
+			// The target's path is bin/<target>/<platform>/<channel>/<file>.
+			return os.RemoveAll(filepath.Dir(filepath.Dir(filepath.Dir(targetPath))))
+		},
 	}, client, sys)
 	if err != nil {
 		return err

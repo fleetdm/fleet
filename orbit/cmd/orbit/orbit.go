@@ -1511,10 +1511,10 @@ func orbitAction(c *cli.Context) error {
 		},
 	)
 
-	// Windows zero-touch starts before any call that waits on Fleet: the sign-in screen's gate goes up and the setup
-	// account's password stops working also while Fleet is slow or unreachable. On every Windows device: the runner also
-	// resumes cleanup that a restart interrupted, even if fleetd was reinstalled without the zero-touch flag since. It does
-	// nothing on a device that never ran zero-touch.
+	// Windows zero-touch starts before the calls that wait on Fleet's answers (the update checks above give up offline): the
+	// sign-in screen's gate goes up and the setup account's password stops working also while Fleet is slow or unreachable.
+	// On every Windows device: the runner also resumes cleanup that a restart interrupted, even if fleetd was reinstalled
+	// without the zero-touch flag since. It does nothing on a device that never ran zero-touch.
 	if runtime.GOOS == "windows" {
 		setupPageURL := func() (string, error) {
 			token, err := trw.Read()

@@ -14,6 +14,7 @@ import (
 	"time"
 	"unsafe"
 
+	"github.com/fleetdm/fleet/v4/orbit/pkg/constant"
 	"github.com/fleetdm/fleet/v4/orbit/pkg/update"
 	"github.com/rs/zerolog/log"
 	"golang.org/x/sys/windows"
@@ -21,7 +22,7 @@ import (
 )
 
 // CredentialProviderCLSID is the COM class of Fleet's credential provider and its filter (one class, both interfaces).
-const CredentialProviderCLSID = "{1432F3C6-8A31-4495-B9CB-18FF99EBC971}"
+const CredentialProviderCLSID = constant.WindowsCredentialProviderCLSID
 
 const (
 	credentialProvidersKey       = `SOFTWARE\Microsoft\Windows\CurrentVersion\Authentication\Credential Providers\`

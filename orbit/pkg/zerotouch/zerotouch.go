@@ -75,6 +75,8 @@ const (
 	// setupItemsWait is how long after starting the setup experience an empty status still means its steps aren't visible
 	// yet (a read replica behind the write that queued them), not that there's nothing to do.
 	setupItemsWait = time.Minute
+	// setupElapsedSaveInterval is how often the time setup has run is saved, for the next run after a restart.
+	setupElapsedSaveInterval = time.Minute
 
 	// A broker that exits soon after it started (the view keeps crashing) is started again after a growing delay.
 	brokerQuickExit     = time.Minute
@@ -96,12 +98,13 @@ type State struct {
 	// Username and FullName are the end user's local account, from the IdP account Fleet linked at the sign-in.
 	Username string `json:"username,omitempty"`
 	FullName string `json:"full_name,omitempty"`
-	// SetupStarted is set once fleetd started the setup experience after the sign-in. SetupStartedAt and SetupEnabled are
-	// when, and whether Fleet queued steps for it: an empty status right after the start doesn't mean setup finished, also
-	// after a restart.
-	SetupStarted   bool      `json:"setup_started,omitempty"`
-	SetupStartedAt time.Time `json:"setup_started_at,omitzero"`
-	SetupEnabled   bool      `json:"setup_enabled,omitempty"`
+	// SetupStarted is set once fleetd started the setup experience after the sign-in, and SetupEnabled is whether Fleet
+	// queued steps for it: an empty status right after the start doesn't mean setup finished, also after a restart.
+	SetupStarted bool `json:"setup_started,omitempty"`
+	SetupEnabled bool `json:"setup_enabled,omitempty"`
+	// SetupElapsed is how long setup had run when last saved. Each run counts on its monotonic clock, not the wall clock,
+	// which can jump on a new device, for example at its first time sync after a restart.
+	SetupElapsed time.Duration `json:"setup_elapsed,omitempty"`
 	// EndedEarly is set when setup ended before the end user's first sign-in, without Ctrl+Shift+X: Fleet canceled it, Fleet
 	// doesn't hold the host, or the sign-in screen can't work on this device.
 	EndedEarly bool `json:"ended_early,omitempty"`
@@ -225,7 +228,8 @@ type Runner struct {
 	fleetURL      string
 	restart       func(reason string)
 
-	disableSetupExperience bool
+	disableSetupExperience     bool
+	removeDownloadedComponents func() error
 
 	mu     sync.Mutex
 	config *fleet.OrbitWindowsZeroTouch
@@ -246,8 +250,15 @@ type Runner struct {
 	setupInit *fleet.SetupExperienceInitResult
 	// setupInitAt is when this run started the setup experience.
 	setupInitAt time.Time
+	// setupClock is when this run started counting setup time, and setupClockBase how long setup had run by then.
+	setupClock     time.Time
+	setupClockBase time.Duration
 	// viewAccountReady is set once this run prepared the view account.
 	viewAccountReady bool
+	// providerInstalled is set once this run installed the credential provider, and cleared when it's removed.
+	providerInstalled bool
+	// waitingForFleetLogged is set once this run logged that Fleet's status doesn't let the sign-in step go on yet.
+	waitingForFleetLogged bool
 	// setupAccountPasswordChanged is set once this run changed the setup account's password. It isn't saved: Windows can
 	// apply unattend.xml again after a restart.
 	setupAccountPasswordChanged bool
@@ -278,6 +289,8 @@ type Options struct {
 	Restart func(reason string)
 	// DisableSetupExperience skips the setup experience after the IdP sign-in, as fleetd's flag of that name does.
 	DisableSetupExperience bool
+	// RemoveDownloadedComponents deletes the sign-in screen components' TUF target and stops its updates, once setup is over.
+	RemoveDownloadedComponents func() error
 }
 
 // Decide reports whether zero-touch setup runs on this device: fleetd was built for it (requested) and Windows setup
@@ -323,7 +336,8 @@ func NewRunner(opts Options, client Client, sys System) (*Runner, error) {
 		fleetURL:      opts.FleetURL,
 		restart:       opts.Restart,
 
-		disableSetupExperience: opts.DisableSetupExperience,
+		disableSetupExperience:     opts.DisableSetupExperience,
+		removeDownloadedComponents: opts.RemoveDownloadedComponents,
 	}
 	st, err := readState(r.dir)
 	if err != nil {
@@ -463,6 +477,13 @@ func (r *Runner) prepare() error {
 		}
 		r.viewAccountReady = true
 	}
+	// Once per run, before a view starts: installing resets the view directory's access, which a running view needs.
+	var installErr error
+	if !r.providerInstalled {
+		if installErr = r.sys.InstallCredentialProvider(componentsDir, r.dir); installErr == nil {
+			r.providerInstalled = true
+		}
+	}
 	// Ctrl+Shift+X must work whenever the gate may be up, also if installing it failed halfway or preparing never finishes.
 	// Not while the prewarm runs: it holds the broker lock, and only one of them can hold the hotkey.
 	if r.sys.SignInScreenUp() && (r.prewarm == nil || r.prewarm.Exited()) {
@@ -470,8 +491,8 @@ func (r *Runner) prepare() error {
 			log.Error().Err(err).Msg("windows zero-touch: start the sign-in broker")
 		}
 	}
-	if err := r.sys.InstallCredentialProvider(componentsDir, r.dir); err != nil {
-		return fmt.Errorf("install credential provider: %w", err)
+	if installErr != nil {
+		return fmt.Errorf("install credential provider: %w", installErr)
 	}
 	if !r.prewarmed {
 		// Best effort: without it the sign-in page shows up later.
@@ -506,10 +527,13 @@ func (r *Runner) signIn(cfg *fleet.OrbitWindowsZeroTouch) error {
 			return err
 		}
 		return r.keepBroker()
-	case cfg.Status == fleet.WindowsZeroTouchSettingUp || cfg.Status == fleet.WindowsZeroTouchCompleted:
-		if cfg.EndUser == nil || cfg.EndUser.IdPUsername == "" {
-			return errors.New("setting up without an end user")
-		}
+	case cfg.Status == fleet.WindowsZeroTouchCompleted || cfg.Status == fleet.WindowsZeroTouchFailed:
+		// Only fleetd reports these, from later phases, so its saved state is behind Fleet's and setup can't resume. Keeping the
+		// gate would lock everyone out.
+		log.Error().Str("status", string(cfg.Status)).
+			Msg("windows zero-touch: Fleet says setup already ended, taking the sign-in screen gate down")
+		return r.endEarly()
+	case cfg.Status == fleet.WindowsZeroTouchSettingUp && cfg.EndUser != nil && cfg.EndUser.IdPUsername != "":
 		username, err := r.chooseUsername(cfg.EndUser.IdPUsername)
 		if err != nil {
 			return err
@@ -522,7 +546,13 @@ func (r *Runner) signIn(cfg *fleet.OrbitWindowsZeroTouch) error {
 		log.Info().Str("username", username).Msg("windows zero-touch: end user signed in, starting setup")
 		return r.setPhase(PhaseSetup)
 	}
-	return nil
+	// Setting up without the end user's IdP account yet (Fleet links it at the sign-in), or a status this fleetd doesn't know:
+	// wait for Fleet, with Ctrl+Shift+X still working.
+	if !r.waitingForFleetLogged {
+		log.Info().Str("status", string(cfg.Status)).Msg("windows zero-touch: waiting for Fleet to tell who signed in")
+		r.waitingForFleetLogged = true
+	}
+	return r.keepBroker()
 }
 
 func (r *Runner) setup(now time.Time) error {
@@ -534,7 +564,7 @@ func (r *Runner) setup(now time.Time) error {
 			return fmt.Errorf("write setup experience status: %w", err)
 		}
 		st := r.state
-		st.SetupStarted, st.SetupStartedAt = true, now
+		st.SetupStarted = true
 		if err := r.writeState(st); err != nil {
 			return err
 		}
@@ -560,11 +590,12 @@ func (r *Runner) setup(now time.Time) error {
 			return fmt.Errorf("write setup experience status: %w", err)
 		}
 		st := r.state
-		st.SetupStarted, st.SetupStartedAt, st.SetupEnabled = true, r.setupInitAt, r.setupInit.Enabled
+		st.SetupStarted, st.SetupEnabled = true, r.setupInit.Enabled
 		if err := r.writeState(st); err != nil {
 			return err
 		}
 		r.state = st
+		r.setupClock, r.setupClockBase = r.setupInitAt, 0
 	}
 	pageURL, err := r.setupPageURL()
 	if err != nil {
@@ -585,12 +616,19 @@ func (r *Runner) setup(now time.Time) error {
 		return nil
 	}
 	r.lastStatusCheck = now
+	elapsed := r.setupElapsed(now)
+	if elapsed-r.state.SetupElapsed >= setupElapsedSaveInterval {
+		r.state.SetupElapsed = elapsed
+		if err := r.writeState(r.state); err != nil {
+			log.Error().Err(err).Msg("windows zero-touch: save state")
+		}
+	}
 	status, err := r.client.GetSetupExperienceStatus(false)
 	if err != nil {
 		return fmt.Errorf("get setup experience status: %w", err)
 	}
-	result := SetupResult(status, now.Sub(r.state.SetupStartedAt))
-	if result == setupFinished && r.state.SetupEnabled && !SetupHasSteps(status) && now.Sub(r.state.SetupStartedAt) < setupItemsWait {
+	result := SetupResult(status, elapsed)
+	if result == setupFinished && r.state.SetupEnabled && !SetupHasSteps(status) && elapsed < setupItemsWait {
 		// Fleet queued steps, so an empty status this soon is a stale read: the gate stays until the steps show up.
 		return nil
 	}
@@ -606,6 +644,14 @@ func (r *Runner) setup(now time.Time) error {
 	default:
 		return r.setPhase(PhaseReady)
 	}
+}
+
+// setupElapsed is how long setup has run, across restarts. The time fleetd wasn't running isn't counted.
+func (r *Runner) setupElapsed(now time.Time) time.Duration {
+	if r.setupClock.IsZero() {
+		r.setupClock, r.setupClockBase = now, r.state.SetupElapsed
+	}
+	return r.setupClockBase + now.Sub(r.setupClock)
 }
 
 func (r *Runner) ready() error {
@@ -686,6 +732,7 @@ func (r *Runner) gateDownUnsaved(saveErr error) error {
 	if err := r.sys.RemoveCredentialProvider(); err != nil {
 		return errors.Join(saveErr, fmt.Errorf("remove credential provider: %w", err))
 	}
+	r.providerInstalled = false
 	return saveErr
 }
 
@@ -718,10 +765,18 @@ func (r *Runner) finish(cfg *fleet.OrbitWindowsZeroTouch, received bool) (bool, 
 			return false, err
 		}
 	}
+	if !r.state.SetupAccountDeleted {
+		return false, nil
+	}
+	// Only now, since the setup account is deleted once Windows setup ended: Shift+F10 stays off during Windows setup, also
+	// when zero-touch ended early.
+	if err := r.sys.AllowShiftF10(); err != nil {
+		return false, fmt.Errorf("allow shift+f10: %w", err)
+	}
 	// Fleet refuses SYSTEM from a host it doesn't set up with zero-touch. A device whose setup ended early may not have an MDM
 	// enrollment until someone signs in and fleetd enrolls it.
 	moved := r.state.BoundEnrollmentID != "" || (received && cfg == nil)
-	if !moved || !r.state.SetupAccountDeleted {
+	if !moved {
 		return false, nil
 	}
 	r.state.Finished = true
@@ -754,15 +809,23 @@ func (r *Runner) removeComponents() error {
 	}
 	if err := r.sys.RemoveCredentialProvider(); err != nil {
 		errs = append(errs, fmt.Errorf("remove credential provider: %w", err))
+	} else {
+		r.providerInstalled = false
 	}
 	if err := r.sys.DeleteViewAccount(); err != nil {
 		errs = append(errs, fmt.Errorf("delete view account: %w", err))
 	}
-	if err := r.sys.AllowShiftF10(); err != nil {
-		errs = append(errs, fmt.Errorf("allow shift+f10: %w", err))
-	}
 	if err := os.Remove(filepath.Join(r.dir, BreakOutFile)); err != nil && !errors.Is(err, os.ErrNotExist) {
 		errs = append(errs, fmt.Errorf("remove break-out file: %w", err))
+	}
+	// sign-in.json stays: a LogonUI that still has the credential provider loaded reads it until the next restart.
+	if err := os.RemoveAll(filepath.Join(r.dir, ViewDir)); err != nil {
+		errs = append(errs, fmt.Errorf("remove view directory: %w", err))
+	}
+	if r.removeDownloadedComponents != nil {
+		if err := r.removeDownloadedComponents(); err != nil {
+			errs = append(errs, fmt.Errorf("remove downloaded sign-in screen components: %w", err))
+		}
 	}
 	return errors.Join(errs...)
 }
