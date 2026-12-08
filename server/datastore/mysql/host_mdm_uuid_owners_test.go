@@ -356,6 +356,9 @@ func testWindowsMDMEmptyUUIDNeverMatchesUnlinkedEnrollment(t *testing.T, ds *Dat
 
 			_, err = ds.MDMWindowsGetEnrolledDeviceWithHostUUID(ctx, h.UUID)
 			assert.True(t, fleet.IsNotFound(err), "host UUID %q: %v", h.UUID, err)
+			// The query doesn't rely on the check before it.
+			_, err = mdmWindowsGetEnrolledDeviceWithHostUUIDDB(ctx, ds.writer(ctx), h.UUID)
+			assert.True(t, fleet.IsNotFound(err), "host UUID %q: %v", h.UUID, err)
 		}
 
 		// MySQL doesn't see a tab as empty, but it is no more a UUID than a space.
