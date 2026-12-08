@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "7.0.4",
+      "version": "7.1.2",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'com.jinghaoshe.qspace.pro';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.jinghaoshe.qspace.pro' AND version_compare(bundle_short_version, '7.0.4') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.jinghaoshe.qspace.pro' AND version_compare(bundle_short_version, '7.1.2') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'com.jinghaoshe.qspace.pro' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://cdn.awehunt.com/qs/rel/QSpace%20Pro_V7.0.4.dmg",
+      "installer_url": "https://cdn.awehunt.com/qs/rel/QSpace%20Pro_V7.1.2.dmg",
       "install_script_ref": "412342c9",
       "uninstall_script_ref": "4a8dd76a",
-      "sha256": "4a4461872930bbe73c8ff8361ccc4034a0d723fceaaa618ad1b65fc6efbb9fd6",
+      "sha256": "b448ddf64f2cab9d7211d92e211b439899c221f905c1014b9862eb8d87f20490",
       "default_categories": [
         "Productivity"
       ]

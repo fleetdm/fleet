@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "2026.3.0.1",
+      "version": "2026.3.1",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'com.jetbrains.goland';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.jetbrains.goland' AND version_compare(bundle_short_version, '2026.3.0.1') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.jetbrains.goland' AND version_compare(bundle_short_version, '2026.3.1') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'com.jetbrains.goland' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://download.jetbrains.com/go/goland-2026.3.0.1-aarch64.dmg",
+      "installer_url": "https://download.jetbrains.com/go/goland-2026.3.1-aarch64.dmg",
       "install_script_ref": "a2512b59",
       "uninstall_script_ref": "64fa69b7",
-      "sha256": "423537fd95b77c3b2443c272edc23ace7ae4a21576a6427a1211dfb9da1cd132",
+      "sha256": "352fcc04f48ff02c555135eaab302c0c933a68a9fb7c8b5c050a29505db50262",
       "default_categories": [
         "Developer tools"
       ]

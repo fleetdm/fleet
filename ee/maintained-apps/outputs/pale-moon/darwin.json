@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "35.0.3",
+      "version": "35.1.0",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'org.mozilla.pale moon';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'org.mozilla.pale moon' AND version_compare(bundle_short_version, '35.0.3') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'org.mozilla.pale moon' AND version_compare(bundle_short_version, '35.1.0') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'org.mozilla.pale moon' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://rm-us.palemoon.org/release/palemoon-35.0.3.arm64.dmg",
+      "installer_url": "https://rm-us.palemoon.org/release/palemoon-35.1.0.arm64.dmg",
       "install_script_ref": "ec82ff72",
       "uninstall_script_ref": "8a64c13c",
-      "sha256": "b4de335b8e5325037a5fd1beb46824b736722335c75616d65f04fdf74d6b13db",
+      "sha256": "f658034aee97fe1a6e8fe7578a90f746b5dd97a060c567054028d17ca3db5922",
       "default_categories": [
         "Browsers"
       ]
