@@ -1,8 +1,5 @@
 package profilegenerator
 
-// The Android prompt text, copied from fleetdm.com's get-configuration-profile-generator-configuration.js.  Keep it the
-// same as the website's until fleetdm.com uses this package.
-
 const androidProfileDescription = `Android Management API Policy in JSON format that enforces OS settings on Android devices`
 
 var androidReferences = []string{

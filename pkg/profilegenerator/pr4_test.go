@@ -15,9 +15,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// Ported from fleetdm.com's generation-pipeline.test.js and cached-prompt-prefixes.test.js (Android), and its
-// http-contract.test.js (name and description), with every model call stubbed.
-
 // answerClient answers every request with the same answer: a value to send as JSON, an error, or neverAnswers.
 type answerClient struct {
 	answer   any
@@ -56,7 +53,7 @@ func TestGenerateAndroid(t *testing.T) {
 	assert.Equal(t, `{"cameraDisabled": true}`, result.Profile.Profile)
 	assert.Equal(t, "Mind the deprecation.", result.Profile.DeliveryNotes)
 
-	// Not in the JavaScript tests: how the model is asked.
+	// How the model is asked.
 	req := client.requests[0]
 	assert.Equal(t, "claude-sonnet-5-5", req.Model)
 	assert.Equal(t, llm.EffortLow, req.Effort)
@@ -74,7 +71,7 @@ func TestGenerateAndroid(t *testing.T) {
 	assert.Nil(t, result.Profile)
 }
 
-// Not in the JavaScript tests: a regenerated schema whose refs have a cycle fails rather than expanding forever.
+// A regenerated schema whose refs have a cycle fails rather than expanding forever.
 func TestAndroidSchemaWithARefCycle(t *testing.T) {
 	_, err := renderAndroidSchema([]byte(`{"Policy": {"properties": {"a": {"$ref": "A"}}}, "A": {"properties": {"b": {"$ref": "A"}}}}`))
 	require.ErrorContains(t, err, "cycle")
@@ -101,7 +98,7 @@ func TestNameAndDescribe(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, &NameAndDescription{Name: "Disable AirDrop", Description: "Turns AirDrop off."}, named)
 
-	// Not in the JavaScript tests: how the model is asked, for each platform.
+	// How the model is asked, for each platform.
 	req := client.requests[0]
 	assert.Equal(t, llm.Request{Model: "claude-haiku-5-5", Effort: llm.EffortLow, DisableThinking: true, SystemPrompt: req.SystemPrompt, Prompt: "Here are the instructions from an IT admin:\n```\nTurn off AirDrop\n```"}, req)
 	assert.Contains(t, req.SystemPrompt, "Never name a key, payload type, declaration type, or file format")
@@ -155,7 +152,6 @@ func TestNameAndDescribeGivesUpOnASlowModel(t *testing.T) {
 	assert.False(t, llmErr.ModelAnswered)
 }
 
-// Not in the JavaScript tests: fleetdm.com's controller has none.
 func TestInterpretPolicy(t *testing.T) {
 	client := &answerClient{answer: map[string]string{"risks": "Outdated macOS.", "whatWillHappenDuringMaintenance": "We will update macOS."}}
 	interpretation, err := testGenerator(client).InterpretPolicy(t.Context(), "SELECT 1 FROM os_version WHERE major >= 14;")
@@ -166,7 +162,7 @@ func TestInterpretPolicy(t *testing.T) {
 	assert.Empty(t, req.SystemPrompt)
 	assert.Contains(t, req.Prompt, "Here is the query:\n```\nSELECT 1 FROM os_version WHERE major >= 14;\n```")
 
-	// A field left out or null is empty, as Fleet reads fleetdm.com's answer.
+	// A field left out or null is empty, as Fleet's policy autofill reads it today.
 	interpretation, err = testGenerator(&answerClient{answer: map[string]any{"risks": "Outdated macOS.", "whatWillHappenDuringMaintenance": nil}}).InterpretPolicy(t.Context(), "SELECT 1;")
 	require.NoError(t, err)
 	assert.Equal(t, &PolicyInterpretation{Risks: "Outdated macOS."}, interpretation)
@@ -197,7 +193,7 @@ func TestBYOModels(t *testing.T) {
 		assert.Equal(t, "high-model", settings.Model)
 		assert.Equal(t, llm.EffortLow, settings.Effort)
 	}
-	// Thinking is on or off as on fleetdm.com: on only for declarations and policy autofill, which don't turn it off.
+	// Thinking is on or off as in FleetdmComModels: on only for declarations and policy autofill, which don't turn it off.
 	for _, settings := range slices.Concat(low, high) {
 		assert.Equal(t, settings != models.DDM && settings != models.PolicyAutofill, settings.DisableThinking, settings)
 	}

@@ -61,12 +61,12 @@ var FleetdmComModels = Models{
 	Android:           ModelSettings{Model: "claude-sonnet-5-5", Effort: llm.EffortLow, DisableThinking: true},
 	// Naming has to finish well inside Fleet's 10 seconds, so it uses the small model.
 	NameAndDescription: ModelSettings{Model: "claude-haiku-5-5", Effort: llm.EffortLow, DisableThinking: true},
-	// The model fleetdm.com's policy autofill uses, which isn't one the profile generator's models were chosen with.
+	// Policy autofill's model, which isn't one the profile generator's models were chosen with.
 	PolicyAutofill: ModelSettings{Model: "claude-haiku-4-5"},
 }
 
 // BYOModels is the settings for a customer's own models: low for naming, lookups, and policy autofill, and high for
-// the Apple router and every generation, all at low effort.  Thinking is on or off as on fleetdm.com.
+// the Apple router and every generation, all at low effort.  Thinking is on or off as in FleetdmComModels.
 func BYOModels(low, high string) Models {
 	withModel := func(settings ModelSettings, model string) ModelSettings {
 		return ModelSettings{Model: model, Effort: llm.EffortLow, DisableThinking: settings.DisableThinking}

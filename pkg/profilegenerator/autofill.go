@@ -14,9 +14,8 @@ type PolicyInterpretation struct {
 	WhatWillProbablyHappenDuringMaintenance string `json:"whatWillProbablyHappenDuringMaintenance"`
 }
 
-// InterpretPolicy describes an osquery policy's risks and resolution from its SQL, with fleetdm.com's policy autofill
-// prompt.  fleetdm.com answers a failed request with a message in both fields; here it is an error, an *llm.Error that
-// says whether the model answered, so the caller decides what to show.
+// InterpretPolicy describes an osquery policy's risks and resolution from its SQL.  A failed request is an error, an
+// *llm.Error that says whether the model answered, so the caller decides what to show.
 func (g *Generator) InterpretPolicy(ctx context.Context, sql string) (*PolicyInterpretation, error) {
 	if sql == "" {
 		return nil, ctxerr.New(ctx, "sql is required")
@@ -37,8 +36,8 @@ func (g *Generator) InterpretPolicy(ctx context.Context, sql string) (*PolicyInt
 	}
 	// The prompt asks for whatWillHappenDuringMaintenance, which gets a more decisive answer from the model than the
 	// name Fleet's API uses.
-	// A field the model left out or set to null is empty, as Fleet reads fleetdm.com's answer, and one that isn't text is
-	// unusable.
+	// A field the model left out or set to null is empty, as Fleet's policy autofill reads it today, and one that isn't
+	// text is unusable.
 	interpretation := &PolicyInterpretation{}
 	for name, value := range map[string]*string{"risks": &interpretation.Risks, "whatWillHappenDuringMaintenance": &interpretation.WhatWillProbablyHappenDuringMaintenance} {
 		text, ok := answer.Get(name)
