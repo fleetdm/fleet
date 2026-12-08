@@ -982,18 +982,18 @@
       "description": "Badgeify is a tool to add apps to the menu bar."
     },
     {
-      "name": "balenaEtcher",
+      "name": "Etcher",
       "slug": "balenaetcher/darwin",
       "platform": "darwin",
       "unique_identifier": "io.balena.etcher",
-      "description": "balenaEtcher is a tool to flash OS images to SD cards & USB drives."
+      "description": "Etcher is a tool to flash OS images to SD cards & USB drives."
     },
     {
-      "name": "balenaEtcher",
+      "name": "Etcher",
       "slug": "balenaetcher/windows",
       "platform": "windows",
       "unique_identifier": "balenaEtcher",
-      "description": "balenaEtcher is a tool to flash OS images to SD cards & USB drives."
+      "description": "Etcher is a tool to flash OS images to SD cards & USB drives."
     },
     {
       "name": "Balsamiq Wireframes",
@@ -1610,13 +1610,6 @@
       "platform": "windows",
       "unique_identifier": "Certify Certificate Manager",
       "description": "Certify The Web is a certificate manager for requesting and auto-renewing free SSL/TLS certificates on Windows servers."
-    },
-    {
-      "name": "Chalk",
-      "slug": "chalk/darwin",
-      "platform": "darwin",
-      "unique_identifier": "fr.chachatelier.pierre.Chalk",
-      "description": "Chalk is a calculator software."
     },
     {
       "name": "Charles",
