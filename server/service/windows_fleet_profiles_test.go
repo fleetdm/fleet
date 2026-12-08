@@ -224,11 +224,14 @@ func TestPushEnrollSecretToOrphanedEnrollment(t *testing.T) {
 			return alreadyPushed, nil
 		}
 		ds.QueueWindowsMDMEnrollSecretPushFunc = func(
-			ctx context.Context, enrollmentID uint, pushCmd, installCmd *fleet.MDMWindowsCommand,
+			ctx context.Context, enrollmentID uint, admxCmd, pushCmd, installCmd *fleet.MDMWindowsCommand,
 		) (bool, error) {
 			require.Equal(t, orphaned.ID, enrollmentID)
 			st.pushed, st.installed = pushCmd, installCmd
-			st.queued = []*fleet.MDMWindowsCommand{pushCmd}
+			st.queued = []*fleet.MDMWindowsCommand{admxCmd, pushCmd}
+			if installCmd != nil {
+				st.queued = append(st.queued, installCmd)
+			}
 			return true, nil
 		}
 		ds.AppConfigFunc = func(ctx context.Context) (*fleet.AppConfig, error) {
