@@ -6,5 +6,6 @@
   "slug": "chalk/darwin",
   "default_categories": [
     "Productivity"
-  ]
+  ],
+  "frozen": true
 }
