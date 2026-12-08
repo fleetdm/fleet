@@ -232,7 +232,6 @@ func TestToolHomeEvidenceAlwaysMergesIntoCatalogRow(t *testing.T) {
 
 func TestAgentBinDirsCoverPackageManagers(t *testing.T) {
 	home := filepath.Join("h", "u")
-	t.Setenv("ProgramData", filepath.Join("X:", "ProgramData"))
 	t.Setenv("ProgramFiles", filepath.Join("X:", "Program Files"))
 	cases := map[string][]string{
 		"windows": {
@@ -242,7 +241,6 @@ func TestAgentBinDirsCoverPackageManagers(t *testing.T) {
 			filepath.Join(home, "AppData", "Local", "Volta", "bin"),
 			filepath.Join(home, "AppData", "Local", "pnpm"),
 			filepath.Join(home, "AppData", "Local", "pnpm", "bin"),
-			filepath.Join("X:", "ProgramData", "chocolatey", "bin"),
 			filepath.Join("X:", "Program Files", "nodejs"),
 		},
 		"linux": {
@@ -263,6 +261,9 @@ func TestAgentBinDirsCoverPackageManagers(t *testing.T) {
 		got := agentBinDirsFor(goos, home)
 		for _, d := range want {
 			require.Contains(t, got, d, goos)
+		}
+		for _, d := range got {
+			require.NotContains(t, d, "chocolatey", "user-creatable machine dir")
 		}
 		// Every platform keeps the per-user dirs native installers share.
 		require.Contains(t, got, filepath.Join(home, ".local", "bin"), goos)

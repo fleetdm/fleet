@@ -353,9 +353,11 @@ func agentBinDirsFor(goos, home string) []string {
 			filepath.Join(local, "Volta", "bin"),
 			filepath.Join(local, "pnpm"),
 			filepath.Join(local, "pnpm", "bin"),
-			filepath.Join(paths.WindowsDir("ProgramData", "ProgramData"), "chocolatey", "bin"),
 			// nvm-windows points this at the active Node version, whose npm
-			// shims sit beside node.exe.
+			// shims sit beside node.exe. Only admin-writable machine dirs belong
+			// here: any user can create C:\ProgramData\chocolatey before
+			// Chocolatey is installed, and a binary planted there would be
+			// reported for every account.
 			filepath.Join(paths.WindowsDir("ProgramFiles", "Program Files"), "nodejs"),
 		)
 	case "darwin":
