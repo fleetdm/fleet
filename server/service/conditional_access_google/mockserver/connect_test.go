@@ -207,11 +207,16 @@ func TestConnectStartRefusesBadRequests(t *testing.T) {
 		require.Equal(t, http.StatusBadRequest, relayStatus(t, err), id)
 		require.Equal(t, cag.RelayErrorInvalidRequest, cag.RelayErrorCode(err), id)
 	}
+	// A request without an Origin has its own code, as on fleetdm.com.
 	status, b := e.do(t, "POST", "/api/v1/google-conditional-access/connect", "", nil, map[string]string{"googleCustomerId": customer})
 	require.Equal(t, http.StatusBadRequest, status)
-	require.JSONEq(t, `{"error":"invalid_request"}`, string(b))
+	require.JSONEq(t, `{"error":"invalid_origin"}`, string(b))
 	require.Empty(t, e.mock.State().Pending)
 
+	// The old create route is gone.
+	status, _ = e.do(t, "POST", "/api/v1/google-conditional-access", "", map[string]string{"Origin": "https://fleet.example.com"},
+		map[string]string{"googleCustomerId": customer})
+	require.Equal(t, http.StatusNotFound, status)
 }
 
 func TestConnectFinishOneAttempt(t *testing.T) {

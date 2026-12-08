@@ -2,7 +2,6 @@ package mockserver_test
 
 import (
 	"bytes"
-	"context"
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/x509"
@@ -91,19 +90,10 @@ func (f *fakeFleet) lastCall(t *testing.T) fleetCall {
 type env struct {
 	mock  *mockserver.Server
 	srv   *httptest.Server
-	relay connectRelay
+	relay cag.Relay
 	http  *http.Client
 	// googleURL is the Google surface the relay checks proofs with.
 	googleURL string
-}
-
-// connectRelay is the relay client with the connection calls, which the Relay interface
-// carries once the Fleet server connects on a proof.
-type connectRelay interface {
-	cag.Relay
-	StartConnection(ctx context.Context, serverURL, customerID string) (*cag.Connection, error)
-	FinishConnection(ctx context.Context, serverURL, customerID, secret, assertion string) error
-	ConnectionStatus(ctx context.Context, serverURL, secret string) (cag.ConnectionState, error)
 }
 
 func newEnv(t *testing.T, cfg mockserver.Config) *env {
@@ -121,7 +111,7 @@ func newEnv(t *testing.T, cfg mockserver.Config) *env {
 	return &env{
 		mock:      m,
 		srv:       srv,
-		relay:     cag.NewRelay(srv.URL, cag.AllowHTTP()).(connectRelay),
+		relay:     cag.NewRelay(srv.URL, cag.AllowHTTP()),
 		http:      fleethttp.NewClient(fleethttp.WithFollowRedir(false)),
 		googleURL: googleURL,
 	}
@@ -679,12 +669,14 @@ func TestSimulatedFailures(t *testing.T) {
 	require.NotEmpty(t, gErr.Error.Status)
 	require.Empty(t, e.mock.State().Calls)
 
-	// The relay fails with fleetdm.com's error code, not Google's JSON.
+	// The relay fails with plain text and no error code, as fleetdm.com does when it
+	// didn't get to answer.
 	_, err = e.relay.StartConnection(ctx, "https://fleet.example.com", customer)
 	se, ok := errors.AsType[*cag.RelayStatusError](err)
 	require.True(t, ok, "%v", err)
 	require.Contains(t, []int{http.StatusTooManyRequests, http.StatusInternalServerError}, se.Code)
-	require.Contains(t, []string{"rate_limited", "server_error"}, se.ErrorCode)
+	require.Contains(t, se.RespErr, "simulated")
+	require.Empty(t, se.ErrorCode)
 	require.Empty(t, e.mock.State().Pending)
 
 	// The admin routes are spared.
