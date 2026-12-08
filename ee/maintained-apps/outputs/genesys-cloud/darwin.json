@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "2.57.67",
+      "version": "2.58.68",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'com.inin.purecloud.directory';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.inin.purecloud.directory' AND version_compare(bundle_short_version, '2.57.67') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.inin.purecloud.directory' AND version_compare(bundle_short_version, '2.58.68') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'com.inin.purecloud.directory' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://app.mypurecloud.com/directory-mac/build-assets/2.57.67-222/genesys-cloud-mac-2.57.67.dmg",
+      "installer_url": "https://app.mypurecloud.com/directory-mac/build-assets/2.58.68-223/genesys-cloud-mac-2.58.68.dmg",
       "install_script_ref": "2b10ad3e",
       "uninstall_script_ref": "2d2f12f9",
-      "sha256": "c78ed77ee3511509dba9bf50ac9f33e8e401922f79fe815e4f6782f8e80f6592",
+      "sha256": "7e0d15f157f7382a8e7e0db3e5382fe0a6328f7a461e3c9df11ef78b91ebf1a3",
       "default_categories": [
         "Communication"
       ]

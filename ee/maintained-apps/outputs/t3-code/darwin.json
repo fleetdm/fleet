@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "0.1.14",
+      "version": "0.1.15",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'com.t3tools.t3code';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.t3tools.t3code' AND version_compare(bundle_short_version, '0.1.14') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.t3tools.t3code' AND version_compare(bundle_short_version, '0.1.15') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'com.t3tools.t3code' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://github.com/pingdotgg/t3code/releases/download/v0.1.14/T3-Code-0.1.14-arm64.dmg",
+      "installer_url": "https://github.com/pingdotgg/t3code/releases/download/v0.1.15/T3-Code-0.1.15-arm64.dmg",
       "install_script_ref": "f0c6a8ed",
       "uninstall_script_ref": "ed84eb49",
-      "sha256": "4b81fb43d00d960cec2f18440b865b8a4a18cefb3a2360242eb32dfb12d61893",
+      "sha256": "0118dfb9db9d5fded222062569e766ffd37374907fba001500fde722c8217d4a",
       "default_categories": [
         "Developer tools"
       ]

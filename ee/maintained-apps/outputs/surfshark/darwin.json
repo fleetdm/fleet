@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "4.31.0",
+      "version": "4.31.1",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'com.surfshark.vpnclient.macos.direct';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.surfshark.vpnclient.macos.direct' AND version_compare(bundle_short_version, '4.31.0') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.surfshark.vpnclient.macos.direct' AND version_compare(bundle_short_version, '4.31.1') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'com.surfshark.vpnclient.macos.direct' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://downloads.surfshark.com/macOS/stable/4.31.0/4704/Surfshark.dmg",
+      "installer_url": "https://downloads.surfshark.com/macOS/stable/4.31.1/4707/Surfshark.dmg",
       "install_script_ref": "f9c522c6",
       "uninstall_script_ref": "d724c162",
-      "sha256": "19f148e6d38000632c50fcb2bfd13adeade304c68287d4d6ece5aceb26e8b5a6",
+      "sha256": "2e6fd121e8b791c282fd2ed99fbc328ff68d56bd50f57e02bf03b7eef377a296",
       "default_categories": [
         "Productivity"
       ]

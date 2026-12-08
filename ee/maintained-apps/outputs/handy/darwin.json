@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "0.10.2",
+      "version": "0.10.3",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'com.pais.handy';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.pais.handy' AND version_compare(bundle_short_version, '0.10.2') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.pais.handy' AND version_compare(bundle_short_version, '0.10.3') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'com.pais.handy' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://github.com/cjpais/Handy/releases/download/v0.10.2/Handy_0.10.2_aarch64.dmg",
+      "installer_url": "https://github.com/cjpais/Handy/releases/download/v0.10.3/Handy_0.10.3_aarch64.dmg",
       "install_script_ref": "a06d9f47",
       "uninstall_script_ref": "6e83416e",
-      "sha256": "b8b893fbf9e8262abb0e363cb0ac6715cc69eac2fd6ffd8c0785278083a0e3ca",
+      "sha256": "b3309a06ff4ed8b9347761051207827a430181038ba9d2f6f589b09032a25a83",
       "default_categories": [
         "Productivity"
       ]
