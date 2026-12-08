@@ -18,7 +18,7 @@ It covers Claude Code on macOS, Windows, and Linux, and Claude Desktop on macOS 
 
 Claude Code reads `managed-settings.json` from a system directory. No setting in a user's `~/.claude/settings.json` or in a project can override it.
 
-On macOS hosts enrolled in Fleet MDM, you can deploy the same policy as a configuration profile instead. See [Use a configuration profile on macOS](#use-a-configuration-profile-on-macos).
+On macOS hosts enrolled in Fleet MDM, you can deploy the same policy as a configuration profile instead. See [Use a configuration profile on macOS](https://fleetdm.com/guides/manage-claude-code-and-claude-desktop-settings#use-a-configuration-profile-on-macos).
 
 | OS | Path |
 | --- | --- |
