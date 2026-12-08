@@ -48,6 +48,41 @@ func scanApps(homesList []homes.Home) []App {
 		scanDir(filepath.Join(h.Dir, ".local", "share", "applications"), "user")
 	}
 
+	// An AppImage is one self-contained file the user downloads and runs; it
+	// registers no .desktop entry unless a separate launcher integrates it.
+	// Cursor ships this way.
+	scanAppImages := func(dir, scope string) {
+		entries, err := os.ReadDir(dir)
+		if err != nil {
+			return
+		}
+		for _, e := range entries {
+			if !e.Type().IsRegular() || !strings.HasSuffix(strings.ToLower(e.Name()), ".appimage") {
+				continue
+			}
+			ka, ok := matchKnown(e.Name())
+			if _, dup := seen[ka.name]; !ok || dup {
+				continue
+			}
+			seen[ka.name] = struct{}{}
+			p := filepath.Join(dir, e.Name())
+			out = append(out, App{
+				Name:           ka.name,
+				DisplayName:    strings.TrimSuffix(e.Name(), filepath.Ext(e.Name())),
+				Path:           p,
+				PlatformSource: "desktop-file",
+				Scope:          scope,
+				execPath:       p,
+			})
+		}
+	}
+	scanAppImages("/opt", "system")
+	for _, h := range homesList {
+		for _, d := range appImageDirs {
+			scanAppImages(filepath.Join(h.Dir, d), "user")
+		}
+	}
+
 	// Ollama commonly installs as a service binary with no .desktop entry.
 	for _, b := range []string{"/usr/local/bin/ollama", "/usr/bin/ollama"} {
 		_, dup := seen["ollama"]
@@ -58,6 +93,9 @@ func scanApps(homesList []homes.Home) []App {
 	}
 	return out
 }
+
+// appImageDirs are where a user keeps downloaded AppImages, relative to home.
+var appImageDirs = []string{"Applications", "AppImages", ".local/bin", "Desktop", "Downloads"}
 
 func parseDesktop(path string) (name, exec string) {
 	b, err := fsutil.ReadFileBounded(path)
