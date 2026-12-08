@@ -140,8 +140,7 @@ func (svc *Service) linkWindowsEnrollmentFromEUAToken(ctx context.Context, host 
 			return
 		}
 		reportedSerial := ptr.ValOrZero(device.HardwareSerial)
-		if reportedSerial != "" && !fleet.IsPlaceholderHardwareSerial(hostInfo.HardwareSerial) &&
-			!strings.EqualFold(reportedSerial, hostInfo.HardwareSerial) {
+		if reportedSerial != "" && !strings.EqualFold(reportedSerial, hostInfo.HardwareSerial) {
 			svc.logger.WarnContext(ctx, "windows mdm: not linking an EUA token's enrollment to a host with another serial",
 				"device_id", device.MDMDeviceID, "host_id", host.ID)
 			return

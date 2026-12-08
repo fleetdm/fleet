@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "2026.3.1",
+      "version": "2026.3.2",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'com.tableausoftware.tableauprep';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.tableausoftware.tableauprep') OR EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.tableausoftware.tableauprep' AND version_compare(bundle_short_version, '2026.3.1') >= 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.tableausoftware.tableauprep') OR EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.tableausoftware.tableauprep' AND version_compare(bundle_short_version, '2026.3.2') >= 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'com.tableausoftware.tableauprep' AND a.bundle_executable != '');"
       },
       "installer_url": "https://downloads.tableau.com/esdalt/tableau_prep/2026.3.2/TableauPrep-2026-3-2-arm64.dmg",
       "install_script_ref": "24753eda",
       "uninstall_script_ref": "35b2ccc1",
-      "sha256": "0502cc83c37568ec0993ce643aed90721396077acc5e00bbd9263814e01a848c",
+      "sha256": "240bcb0fbbdd1f9871d42246f97e732e40f95d87381f126bcd15cc3434e82dee",
       "default_categories": [
         "Productivity"
       ]
