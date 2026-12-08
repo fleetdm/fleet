@@ -233,8 +233,10 @@ func (d *Datastore) MDMWindowsDeleteEnrolledDeviceOnReenrollment(ctx context.Con
 
 // MDMAppleUpsertHost invalidates the host an Apple MDM device enrolled as: when it takes a host from an agent, it clears
 // the agent's node keys, which a cached entry would otherwise keep authenticating until its TTL.
-func (d *Datastore) MDMAppleUpsertHost(ctx context.Context, mdmHost *fleet.Host, personalType fleet.PersonalEnrollmentType) error {
-	if err := d.Datastore.MDMAppleUpsertHost(ctx, mdmHost, personalType); err != nil {
+func (d *Datastore) MDMAppleUpsertHost(ctx context.Context, mdmHost *fleet.Host, personalType fleet.PersonalEnrollmentType,
+	opts ...fleet.MDMAppleIngestOption,
+) error {
+	if err := d.Datastore.MDMAppleUpsertHost(ctx, mdmHost, personalType, opts...); err != nil {
 		return err
 	}
 	if mdmHost.ID != 0 {
@@ -245,9 +247,9 @@ func (d *Datastore) MDMAppleUpsertHost(ctx context.Context, mdmHost *fleet.Host,
 
 // IngestMDMAppleDeviceFromOTAEnrollment invalidates the host like MDMAppleUpsertHost.
 func (d *Datastore) IngestMDMAppleDeviceFromOTAEnrollment(ctx context.Context, teamID *uint, idpUUID string,
-	deviceInfo fleet.MDMAppleMachineInfo, personalType fleet.PersonalEnrollmentType,
+	deviceInfo fleet.MDMAppleMachineInfo, personalType fleet.PersonalEnrollmentType, opts ...fleet.MDMAppleIngestOption,
 ) (string, error) {
-	previousAcctUUID, err := d.Datastore.IngestMDMAppleDeviceFromOTAEnrollment(ctx, teamID, idpUUID, deviceInfo, personalType)
+	previousAcctUUID, err := d.Datastore.IngestMDMAppleDeviceFromOTAEnrollment(ctx, teamID, idpUUID, deviceInfo, personalType, opts...)
 	if err != nil || !d.hostCacheEnabled {
 		return previousAcctUUID, err
 	}

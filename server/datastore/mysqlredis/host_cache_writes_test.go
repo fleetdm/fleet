@@ -207,7 +207,7 @@ func TestWritePathInvalidation(t *testing.T) {
 				name: "MDMAppleUpsertHost",
 				id:   11,
 				setupMock: func(ds *mock.Store) {
-					ds.MDMAppleUpsertHostFunc = func(_ context.Context, mdmHost *fleet.Host, _ fleet.PersonalEnrollmentType) error {
+					ds.MDMAppleUpsertHostFunc = func(_ context.Context, mdmHost *fleet.Host, _ fleet.PersonalEnrollmentType, _ ...fleet.MDMAppleIngestOption) error {
 						mdmHost.ID = 11
 						return nil
 					}
@@ -222,7 +222,7 @@ func TestWritePathInvalidation(t *testing.T) {
 				id:   12,
 				setupMock: func(ds *mock.Store) {
 					ds.IngestMDMAppleDeviceFromOTAEnrollmentFunc = func(_ context.Context, _ *uint, _ string, _ fleet.MDMAppleMachineInfo,
-						_ fleet.PersonalEnrollmentType,
+						_ fleet.PersonalEnrollmentType, _ ...fleet.MDMAppleIngestOption,
 					) (string, error) {
 						return "", nil
 					}

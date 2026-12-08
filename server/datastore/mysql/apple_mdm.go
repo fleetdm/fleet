@@ -1534,13 +1534,19 @@ WHERE
 	return results, nil
 }
 
-func (ds *Datastore) MDMAppleUpsertHost(ctx context.Context, mdmHost *fleet.Host, personalType fleet.PersonalEnrollmentType) error {
+func (ds *Datastore) MDMAppleUpsertHost(ctx context.Context, mdmHost *fleet.Host, personalType fleet.PersonalEnrollmentType,
+	opts ...fleet.MDMAppleIngestOption,
+) error {
+	var cfg fleet.MDMAppleIngestConfig
+	for _, opt := range opts {
+		opt(&cfg)
+	}
 	appCfg, err := ds.AppConfig(ctx)
 	if err != nil {
 		return ctxerr.Wrap(ctx, err, "mdm apple upsert host get app config")
 	}
 	return ds.withRetryTxx(ctx, func(tx sqlx.ExtContext) error {
-		return ingestMDMAppleDeviceFromCheckinDB(ctx, tx, mdmHost, ds.logger, appCfg, personalType)
+		return ingestMDMAppleDeviceFromCheckinDB(ctx, tx, mdmHost, ds.logger, appCfg, personalType, cfg.SerialAttested)
 	})
 }
 
@@ -1551,6 +1557,7 @@ func ingestMDMAppleDeviceFromCheckinDB(
 	logger *slog.Logger,
 	appCfg *fleet.AppConfig,
 	personalType fleet.PersonalEnrollmentType,
+	serialAttested bool,
 ) error {
 	if mdmHost.HardwareSerial == "" {
 		return ctxerr.New(ctx, "ingest mdm apple host from checkin expected device serial number but got empty string")
@@ -1569,7 +1576,8 @@ func ingestMDMAppleDeviceFromCheckinDB(
 		return ctxerr.Wrap(ctx, err, "get mdm apple host by serial number or udid")
 
 	default:
-		if err := rejectAppleMDMCheckinDB(ctx, tx, logger, mdmHost.UUID, mdmHost.HardwareSerial, accountDriven, enrolledHostInfo); err != nil {
+		if err := rejectAppleMDMCheckinDB(ctx, tx, logger, mdmHost.UUID, mdmHost.HardwareSerial, accountDriven, serialAttested,
+			enrolledHostInfo); err != nil {
 			return err
 		}
 		if agentClaimedAppleHost(enrolledHostInfo, mdmHost.UUID) {
@@ -1610,7 +1618,7 @@ func matchAppleMDMCheckinHost(ctx context.Context, q sqlx.QueryerContext, uuid, 
 // matched. The check-in wrapper runs it to answer the device, since errors from Fleet's check-in service never reach the
 // device, and the check-in upsert runs it again in its transaction.
 func rejectAppleMDMCheckinDB(ctx context.Context, q sqlx.QueryerContext, logger *slog.Logger, uuid, serial string,
-	accountDriven bool, matched *enrolledHostInfo,
+	accountDriven, serialAttested bool, matched *enrolledHostInfo,
 ) error {
 	if accountDriven {
 		taken, err := accountDrivenEnrollmentIDTaken(ctx, q, uuid)
@@ -1621,6 +1629,14 @@ func rejectAppleMDMCheckinDB(ctx context.Context, q sqlx.QueryerContext, logger 
 			logger.InfoContext(ctx, "refusing MDM check-in: enrollment ID matches another host", "enrollment_id", uuid)
 			return ctxerr.Wrap(ctx, errAccountDrivenEnrollmentIDTaken())
 		}
+	}
+
+	// Taking a host from an agent rests on Apple vouching for the device's serial and UDID. Without that, the device's
+	// claim is as unproven as the agent's.
+	if agentClaimedAppleHost(matched, uuid) && !serialAttested {
+		logger.InfoContext(ctx, "refusing MDM check-in: host an agent enrolled as, and the device's serial isn't attested",
+			"host_id", matched.ID, "serial", serial, "claimed_uuid", uuid, "agent_uuid", matched.UUID)
+		return ctxerr.Wrap(ctx, errAppleHostClaimedByAgent())
 	}
 
 	// A host matched by the self-reported serial gets its UUID rewritten by updateMDMAppleHostDB, so the serial
@@ -1693,7 +1709,7 @@ func moveHostToAppleBusinessDefaultFleetDB(ctx context.Context, tx sqlx.ExtConte
 	return nil
 }
 
-func (ds *Datastore) RejectAppleMDMCheckin(ctx context.Context, uuid, serial string, accountDriven bool) error {
+func (ds *Datastore) RejectAppleMDMCheckin(ctx context.Context, uuid, serial string, accountDriven, serialAttested bool) error {
 	if uuid == "" {
 		return nil
 	}
@@ -1706,7 +1722,13 @@ func (ds *Datastore) RejectAppleMDMCheckin(ctx context.Context, uuid, serial str
 	case err != nil:
 		return ctxerr.Wrap(ctx, err, "match host for apple mdm check-in")
 	}
-	return rejectAppleMDMCheckinDB(ctx, q, ds.logger, uuid, serial, accountDriven, matched)
+	return rejectAppleMDMCheckinDB(ctx, q, ds.logger, uuid, serial, accountDriven, serialAttested, matched)
+}
+
+func errAppleHostClaimedByAgent() error {
+	return &fleet.ConflictError{
+		Message: "This device's serial number belongs to another host. Delete that host, then try again.",
+	}
 }
 
 func errSerialEnrolledUnderAnotherUUID() error {
@@ -2137,7 +2159,12 @@ func (ds *Datastore) IngestMDMAppleDeviceFromOTAEnrollment(
 	idpUUID string,
 	deviceInfo fleet.MDMAppleMachineInfo,
 	personalType fleet.PersonalEnrollmentType,
+	opts ...fleet.MDMAppleIngestOption,
 ) (string, error) {
+	var cfg fleet.MDMAppleIngestConfig
+	for _, opt := range opts {
+		opt(&cfg)
+	}
 	var previousAcctUUID string
 	err := ds.withRetryTxx(ctx, func(tx sqlx.ExtContext) error {
 		previousAcctUUID = ""
@@ -2163,6 +2190,11 @@ func (ds *Datastore) IngestMDMAppleDeviceFromOTAEnrollment(
 		case err != nil:
 			return ctxerr.Wrap(ctx, err, "match host for OTA enrollment")
 		case agentClaimedAppleHost(matched, deviceInfo.UDID):
+			if !cfg.SerialAttested {
+				ds.logger.InfoContext(ctx, "refusing OTA enrollment: host an agent enrolled as, and the device's serial isn't attested",
+					"host_id", matched.ID, "serial", deviceInfo.Serial, "claimed_uuid", deviceInfo.UDID, "agent_uuid", matched.UUID)
+				return ctxerr.Wrap(ctx, errAppleHostClaimedByAgent())
+			}
 			if err := takeAppleHostFromAgentDB(ctx, tx, ds.logger, matched, deviceInfo.UDID, deviceInfo.Serial); err != nil {
 				return err
 			}

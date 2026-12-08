@@ -15509,12 +15509,12 @@ func testRejectAppleMDMCheckin(t *testing.T, ds *Datastore) {
 		require.NoError(t, err)
 		nanoEnroll(t, ds, enrolled, false)
 
-		requireConflict(ds.RejectAppleMDMCheckin(ctx, "other-uuid", "enrolled-serial", false))
+		requireConflict(ds.RejectAppleMDMCheckin(ctx, "other-uuid", "enrolled-serial", false, false))
 
 		// the enrolled device itself, a serial nobody has, and a check-in without a serial
-		require.NoError(t, ds.RejectAppleMDMCheckin(ctx, "enrolled-uuid", "enrolled-serial", false))
-		require.NoError(t, ds.RejectAppleMDMCheckin(ctx, "other-uuid", "unknown-serial", false))
-		require.NoError(t, ds.RejectAppleMDMCheckin(ctx, "other-uuid", "", false))
+		require.NoError(t, ds.RejectAppleMDMCheckin(ctx, "enrolled-uuid", "enrolled-serial", false, false))
+		require.NoError(t, ds.RejectAppleMDMCheckin(ctx, "other-uuid", "unknown-serial", false, false))
+		require.NoError(t, ds.RejectAppleMDMCheckin(ctx, "other-uuid", "", false, false))
 
 		// a device with a host of its own is matched by its UUID
 		_, err = ds.NewHost(ctx, &fleet.Host{
@@ -15522,14 +15522,14 @@ func testRejectAppleMDMCheckin(t *testing.T, ds *Datastore) {
 			UUID: "own-uuid", HardwareSerial: "enrolled-serial", Platform: "darwin",
 		})
 		require.NoError(t, err)
-		require.NoError(t, ds.RejectAppleMDMCheckin(ctx, "own-uuid", "enrolled-serial", false))
+		require.NoError(t, ds.RejectAppleMDMCheckin(ctx, "own-uuid", "enrolled-serial", false, false))
 
 		// once MDM is turned off, the serial is free
 		ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
 			_, err := q.ExecContext(ctx, `UPDATE nano_enrollments SET enabled = 0 WHERE device_id = ?`, enrolled.UUID)
 			return err
 		})
-		require.NoError(t, ds.RejectAppleMDMCheckin(ctx, "other-uuid", "enrolled-serial", false))
+		require.NoError(t, ds.RejectAppleMDMCheckin(ctx, "other-uuid", "enrolled-serial", false, false))
 	})
 
 	t.Run("account-driven enrollment ID", func(t *testing.T) {
@@ -15550,7 +15550,7 @@ func testRejectAppleMDMCheckin(t *testing.T, ds *Datastore) {
 			"windows-uuid": true, "enrollment-id": false, "lookalike-id": true, "unknown-id": false,
 		} {
 			// the serial an account-driven enrollment claims is never matched
-			err := ds.RejectAppleMDMCheckin(ctx, id, "windows-serial", true)
+			err := ds.RejectAppleMDMCheckin(ctx, id, "windows-serial", true, false)
 			if taken {
 				requireConflict(err)
 			} else {
@@ -15579,10 +15579,12 @@ func testAppleMDMCheckinTakesHostFromAgent(t *testing.T, ds *Datastore) {
 		require.NoError(t, err)
 		return h
 	}
+	// Taking a host from an agent needs the device's serial to be Apple-attested, as an ADE or OTA enrollment's is.
+	attested := fleet.WithMDMAppleSerialAttested(true)
 	mdmCheckin := func(t *testing.T, udid, serial string) {
 		require.NoError(t, ds.MDMAppleUpsertHost(ctx, &fleet.Host{
 			UUID: udid, HardwareSerial: serial, HardwareModel: "MacBookPro18,3", Platform: "darwin",
-		}, fleet.PersonalEnrollmentTypeNone))
+		}, fleet.PersonalEnrollmentTypeNone, attested))
 	}
 	type hostRow struct {
 		UUID          string  `db:"uuid"`
@@ -15676,6 +15678,24 @@ func testAppleMDMCheckinTakesHostFromAgent(t *testing.T, ds *Datastore) {
 		require.Equal(t, agent.ID, own.ID)
 	})
 
+	t.Run("device whose serial isn't attested", func(t *testing.T) {
+		serial, agentUUID, udid := "SERIAL-"+uuid.NewString()[:8], uuid.NewString(), uuid.NewString()
+		agent := agentEnroll(t, agentUUID, "", serial)
+		before := load(t, agent.ID)
+		var conflict *fleet.ConflictError
+
+		require.ErrorAs(t, ds.RejectAppleMDMCheckin(ctx, udid, serial, false, false), &conflict)
+		require.NoError(t, ds.RejectAppleMDMCheckin(ctx, udid, serial, false, true))
+		err := ds.MDMAppleUpsertHost(ctx, &fleet.Host{
+			UUID: udid, HardwareSerial: serial, HardwareModel: "MacBookPro18,3", Platform: "darwin",
+		}, fleet.PersonalEnrollmentTypeNone)
+		require.ErrorAs(t, err, &conflict)
+		_, err = ds.IngestMDMAppleDeviceFromOTAEnrollment(ctx, &abFleet.ID, "",
+			fleet.MDMAppleMachineInfo{UDID: udid, Serial: serial, Product: "MacBookPro18,3"}, fleet.PersonalEnrollmentTypeNone)
+		require.ErrorAs(t, err, &conflict)
+		require.Equal(t, before, load(t, agent.ID))
+	})
+
 	t.Run("assigned in Apple Business", func(t *testing.T) {
 		serial, udid := "SERIAL-"+uuid.NewString()[:8], uuid.NewString()
 		agent := agentEnroll(t, uuid.NewString(), "", serial)
@@ -15714,7 +15734,7 @@ func testAppleMDMCheckinTakesHostFromAgent(t *testing.T, ds *Datastore) {
 
 	otaEnroll := func(t *testing.T, udid, serial string, teamID *uint) {
 		_, err := ds.IngestMDMAppleDeviceFromOTAEnrollment(ctx, teamID, "",
-			fleet.MDMAppleMachineInfo{UDID: udid, Serial: serial, Product: "MacBookPro18,3"}, fleet.PersonalEnrollmentTypeNone)
+			fleet.MDMAppleMachineInfo{UDID: udid, Serial: serial, Product: "MacBookPro18,3"}, fleet.PersonalEnrollmentTypeNone, attested)
 		require.NoError(t, err)
 	}
 
