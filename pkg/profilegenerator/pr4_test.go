@@ -128,6 +128,17 @@ func TestNameAndDescribe(t *testing.T) {
 	assert.Equal(t, strings.Repeat("😀", 255), named.Name)
 	assert.Equal(t, 1023, utf8.RuneCountInString(named.Description))
 
+	// A lone surrogate the model escaped is one code point, as in JavaScript, so a name of 255 keeps its last letter and
+	// one of 256 isn't cut inside the surrogate.
+	for name, want := range map[string]string{
+		strings.Repeat("a", 253) + `\ud800b`:  strings.Repeat("a", 253) + "\xed\xa0\x80b",
+		strings.Repeat("a", 254) + `\ud800bc`: strings.Repeat("a", 254) + "\xed\xa0\x80",
+	} {
+		named, err = testGenerator(&answerClient{answer: json.RawMessage(`{"name": "` + name + `", "description": "d"}`)}).NameAndDescribe(t.Context(), PlatformWindows, "Block removable storage")
+		require.NoError(t, err)
+		assert.Equal(t, want, named.Name)
+	}
+
 	// Instructions that are too long are rejected without asking the model.
 	client = &answerClient{answer: map[string]string{"name": "n", "description": "d"}}
 	_, err = testGenerator(client).NameAndDescribe(t.Context(), PlatformApple, strings.Repeat("é", 2001))

@@ -293,6 +293,19 @@ func writeLoneSurrogate(b *strings.Builder, unit uint16) {
 	b.WriteByte(0x80 | byte(unit&0x3f))
 }
 
+// CodePointWidth is how many bytes the code point s starts with takes, counting a lone surrogate Parse kept as one code
+// point, as JavaScript does.  It is 0 for an empty s.
+func CodePointWidth(s string) int {
+	if s == "" {
+		return 0
+	}
+	if _, ok := loneSurrogateAt(s); ok {
+		return 3
+	}
+	_, width := utf8.DecodeRuneInString(s)
+	return width
+}
+
 // loneSurrogateAt is the lone surrogate s starts with, if it starts with one's three-byte encoding.
 func loneSurrogateAt(s string) (uint16, bool) {
 	if len(s) < 3 || s[0] != 0xed || s[1] < 0xa0 || s[1] > 0xbf || s[2]&0xc0 != 0x80 {

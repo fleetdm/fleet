@@ -90,7 +90,7 @@ func (g *Generator) NameAndDescribe(ctx context.Context, platform Platform, inst
 }
 
 func firstCodePoints(s string, n int) string {
-	for i := range s {
+	for i := 0; i < len(s); i += jsjson.CodePointWidth(s[i:]) {
 		if n == 0 {
 			return s[:i]
 		}
