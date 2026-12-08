@@ -134,7 +134,7 @@ func TestTriggerHostStatusWebhookTeam(t *testing.T) {
 	require.NoError(t, TriggerHostStatusWebhook(context.Background(), ds, slog.New(slog.DiscardHandler)))
 	assert.Equal(
 		t,
-		`{"data":{"days_unseen":2,"fleet_id":1,"host_ids":[1,2,3,4,5,6],"team_id":1,"total_hosts":10,"unseen_hosts":6},"text":"More than 60.00% of your hosts have not checked into Fleet for more than 2 days. You've been sent this message because the Host status webhook is enabled in your Fleet instance."}`,
+		`{"data":{"days_unseen":2,"fleet_id":1,"host_ids":[1,2,3,4,5,6],"total_hosts":10,"unseen_hosts":6},"text":"More than 60.00% of your hosts have not checked into Fleet for more than 2 days. You've been sent this message because the Host status webhook is enabled in your Fleet instance."}`,
 		requestBody,
 	)
 	assert.Equal(t, 1, count)
@@ -149,4 +149,57 @@ func TestTriggerHostStatusWebhookTeam(t *testing.T) {
 	require.NoError(t, TriggerHostStatusWebhook(context.Background(), ds, slog.New(slog.DiscardHandler)))
 	assert.Equal(t, "", requestBody)
 	assert.Equal(t, 1, count)
+}
+
+func TestTriggerHostStatusWebhookMasksDestinationURL(t *testing.T) {
+	for _, tc := range failingDestinationCases(t) {
+		t.Run(tc.name, func(t *testing.T) {
+			ds := new(mock.Store)
+			ds.AppConfigFunc = func(context.Context) (*fleet.AppConfig, error) {
+				return &fleet.AppConfig{
+					WebhookSettings: fleet.WebhookSettings{
+						HostStatusWebhook: fleet.HostStatusWebhookSettings{
+							Enable:         true,
+							DestinationURL: tc.destinationURL,
+							HostPercentage: 10,
+							DaysCount:      2,
+						},
+					},
+				}, nil
+			}
+			ds.TotalAndUnseenHostsSinceFunc = func(ctx context.Context, teamID *uint, daysCount int) (int, []uint, error) {
+				return 10, []uint{1, 2}, nil
+			}
+			ds.TeamsSummaryFunc = func(ctx context.Context) ([]*fleet.TeamSummary, error) {
+				return nil, nil
+			}
+
+			err := TriggerHostStatusWebhook(t.Context(), ds, slog.New(slog.DiscardHandler))
+			require.Error(t, err)
+			assert.NotContains(t, err.Error(), destinationTokenValue)
+			assert.Contains(t, err.Error(), "token=MASKED")
+		})
+	}
+}
+
+const destinationTokenValue = "SECRETVALUE"
+
+type failingDestinationCase struct {
+	name           string
+	destinationURL string
+}
+
+func failingDestinationCases(t *testing.T) []failingDestinationCase {
+	errorServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusInternalServerError)
+	}))
+	t.Cleanup(errorServer.Close)
+
+	closedServer := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	closedServer.Close()
+
+	return []failingDestinationCase{
+		{name: "error response", destinationURL: errorServer.URL + "/hook?token=" + destinationTokenValue},
+		{name: "connection refused", destinationURL: closedServer.URL + "/hook?token=" + destinationTokenValue},
+	}
 }

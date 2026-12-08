@@ -78,18 +78,20 @@ func (s *integrationTestSuite) TestLabels() {
 			s.DoJSON("POST", "/api/latest/fleet/labels", &fleet.LabelPayload{Name: strings.ToUpper(n), Query: "select 1"}, http.StatusUnprocessableEntity, &createResp)
 		}
 
-		// try to create a label with an invalid platform
-		s.DoJSON(
-			"POST",
-			"/api/latest/fleet/labels",
-			&fleet.LabelPayload{
-				Name:     "amazing label",
-				Query:    "select 1",
-				Platform: "bados",
-			},
-			http.StatusUnprocessableEntity,
-			&createResp,
-		)
+		// try to create a label with an invalid platform; ubuntu and centos were replaced by linux
+		for _, platform := range []string{"bados", "ubuntu", "centos"} {
+			s.DoJSON(
+				"POST",
+				"/api/latest/fleet/labels",
+				&fleet.LabelPayload{
+					Name:     "amazing label",
+					Query:    "select 1",
+					Platform: platform,
+				},
+				http.StatusUnprocessableEntity,
+				&createResp,
+			)
+		}
 
 		// create a label with the generic "linux" platform (matches all Linux distros)
 		s.DoJSON(
@@ -134,11 +136,17 @@ func (s *integrationTestSuite) TestLabels() {
 
 		// create a valid manual label
 		createResp = fleet.CreateLabelResponse{}
-		s.DoJSON("POST", "/api/latest/fleet/labels", &fleet.LabelPayload{Name: t.Name() + "manual", Hosts: []string{manualHosts[0].UUID, manualHosts[1].Hostname, *manualHosts[2].NodeKey}}, http.StatusOK, &createResp)
+		s.DoJSON("POST", "/api/latest/fleet/labels", &fleet.LabelPayload{Name: t.Name() + "manual", Hosts: []string{manualHosts[0].UUID, manualHosts[1].UUID, manualHosts[2].UUID}}, http.StatusOK, &createResp)
 		assert.NotZero(t, createResp.Label.ID)
 		assert.Equal(t, t.Name()+"manual", createResp.Label.Name)
 		assert.ElementsMatch(t, []uint{manualHosts[0].ID, manualHosts[1].ID, manualHosts[2].ID}, createResp.Label.HostIDs)
 		manualLbl1 := createResp.Label.Label
+
+		// hostname, node key and osquery host ID aren't manual label host identifiers
+		hostnameResp := fleet.CreateLabelResponse{}
+		s.DoJSON("POST", "/api/latest/fleet/labels", &fleet.LabelPayload{Name: t.Name() + "hostname", Hosts: []string{manualHosts[1].Hostname, *manualHosts[1].NodeKey, *manualHosts[1].OsqueryHostID}}, http.StatusOK, &hostnameResp)
+		assert.Empty(t, hostnameResp.Label.HostIDs)
+		s.Do("DELETE", fmt.Sprintf("/api/latest/fleet/labels/id/%d", hostnameResp.Label.ID), nil, http.StatusOK)
 
 		// get the label
 		getResp = fleet.GetLabelResponse{}
@@ -423,10 +431,10 @@ func (s *integrationTestSuite) TestLabels() {
 			"computer_name", "primary_ip_id", "distributed_interval", "logger_tls_period",
 			"config_tls_refresh", "primary_ip", "primary_mac", "label_updated_at",
 			"last_enrolled_at", "refetch_requested", "refetch_critical_queries_until",
-			"team_id", "policy_updated_at", "public_ip",
+			"fleet_id", "policy_updated_at", "public_ip",
 			"gigs_disk_space_available", "percent_disk_space_available",
 			"gigs_total_disk_space", "seen_time", "software_updated_at",
-			"last_restarted_at", "timezone", "team_name",
+			"last_restarted_at", "timezone", "fleet_name",
 			"failing_policies_count", "critical_vulnerabilities_count",
 			"total_issues_count",
 			"issues", // supported as alias for "total_issues_count"
@@ -479,21 +487,10 @@ func (s *integrationTestSuite) TestLabels() {
 		// delete a non-existing label by id
 		s.DoJSON("DELETE", fmt.Sprintf("/api/latest/fleet/labels/id/%d", lbl2.ID+1), nil, http.StatusNotFound, &delIDResp)
 
-		// delete a label by name
-		var delResp fleet.DeleteLabelResponse
-		s.DoJSON("DELETE", fmt.Sprintf("/api/latest/fleet/labels/%s", url.PathEscape(lbl2.Name)), nil, http.StatusOK, &delResp)
-
-		// delete a non-existing label by name
-		s.DoJSON("DELETE", fmt.Sprintf("/api/latest/fleet/labels/%s", url.PathEscape(lbl2.Name)), nil, http.StatusNotFound, &delResp)
-
-		// delete a built-in label by name (case-insensitive)
-		for n := range builtinsMap {
-			for _, variant := range []string{n, strings.ToLower(n), strings.ToUpper(n)} {
-				res = s.Do("DELETE", fmt.Sprintf("/api/latest/fleet/labels/%s", url.PathEscape(variant)), nil, http.StatusUnprocessableEntity)
-				errMsg = extractServerErrorText(res.Body)
-				require.Contains(t, errMsg, "cannot delete built-in label")
-			}
-		}
+		// labels can only be deleted by ID
+		s.Do("DELETE", fmt.Sprintf("/api/latest/fleet/labels/%s", url.PathEscape(lbl2.Name)), nil, http.StatusGone)
+		s.DoJSON("DELETE", fmt.Sprintf("/api/latest/fleet/labels/id/%d", lbl2.ID), nil, http.StatusOK, &delIDResp)
+		s.DoJSON("DELETE", fmt.Sprintf("/api/latest/fleet/labels/id/%d", lbl2.ID), nil, http.StatusNotFound, &delIDResp)
 		listResp = fleet.ListLabelsResponse{}
 		s.DoJSON("GET", "/api/latest/fleet/labels", nil, http.StatusOK, &listResp)
 		var remainingBuiltIns int
@@ -507,8 +504,7 @@ func (s *integrationTestSuite) TestLabels() {
 		// delete a manual label by id
 		s.DoJSON("DELETE", fmt.Sprintf("/api/latest/fleet/labels/id/%d", manualLbl1.ID), nil, http.StatusOK, &delIDResp)
 
-		// delete a manual label by name
-		s.DoJSON("DELETE", fmt.Sprintf("/api/latest/fleet/labels/%s", url.PathEscape(manualLbl2.Name)), nil, http.StatusOK, &delResp)
+		s.DoJSON("DELETE", fmt.Sprintf("/api/latest/fleet/labels/id/%d", manualLbl2.ID), nil, http.StatusOK, &delIDResp)
 
 		// list labels, only the built-ins remain
 		s.DoJSON("GET", "/api/latest/fleet/labels", nil, http.StatusOK, &listResp, "per_page", strconv.Itoa(builtInsCount+1))
@@ -546,9 +542,6 @@ func (s *integrationTestSuite) TestLabels() {
 		for name := range builtinsMap {
 			id, ok := idsByName[name]
 			require.True(t, ok)
-
-			// attempt to delete by name
-			s.DoJSON("DELETE", fmt.Sprintf("/api/latest/fleet/labels/%s", url.PathEscape(name)), nil, http.StatusUnprocessableEntity, &delResp)
 
 			// attempt to delete by id
 			s.DoJSON("DELETE", fmt.Sprintf("/api/latest/fleet/labels/id/%d", id), nil, http.StatusUnprocessableEntity, &delIDResp)
@@ -982,11 +975,11 @@ func (s *integrationTestSuite) TestLabels() {
 			"hardware_vendor", "hardware_model", "hardware_version", "hardware_serial",
 			"computer_name", "primary_ip_id", "distributed_interval", "logger_tls_period",
 			"config_tls_refresh", "primary_ip", "primary_mac", "label_updated_at",
-			"last_enrolled_at", "refetch_critical_queries_until", "team_id",
+			"last_enrolled_at", "refetch_critical_queries_until", "fleet_id",
 			"policy_updated_at", "public_ip",
 			"gigs_disk_space_available", "percent_disk_space_available",
 			"gigs_total_disk_space", "seen_time", "software_updated_at",
-			"last_restarted_at", "timezone", "team_name",
+			"last_restarted_at", "timezone", "fleet_name",
 			"failing_policies_count", "critical_vulnerabilities_count",
 			"total_issues_count", "issues",
 			"device_mapping",
@@ -1032,13 +1025,13 @@ func (s *integrationTestSuite) TestLabels() {
 		})
 
 		// Cursor pagination (`after`) injects the order_key into the WHERE
-		// clause; SELECT-list aliases like team_name would error there. Verify
-		// that paging through team_name with a cursor returns the expected
+		// clause; SELECT-list aliases like fleet_name would error there. Verify
+		// that paging through fleet_name with a cursor returns the expected
 		// hosts and does not error.
-		t.Run("team_name with after cursor", func(t *testing.T) {
+		t.Run("fleet_name with after cursor", func(t *testing.T) {
 			var resp listHostsResponse
 			s.DoJSON("GET", labelHostsURL, nil, http.StatusOK, &resp,
-				"order_key", "team_name", "order_direction", "asc",
+				"order_key", "fleet_name", "order_direction", "asc",
 				"after", teamA.Name, "per_page", "10")
 			require.Len(t, resp.Hosts, 2)
 			assert.Equal(t, sortHosts[1].ID, resp.Hosts[0].ID)
@@ -1110,20 +1103,6 @@ func (s *integrationTestSuite) TestListHostsByLabel() {
 	require.NoError(t, err)
 	require.NoError(t, s.ds.AddHostsToTeam(context.Background(), fleet.NewAddHostsToTeamParams(&team.ID, []uint{host.ID})))
 
-	// Add pack
-	_, err = s.ds.NewPack(
-		context.Background(), &fleet.Pack{
-			Name: t.Name(),
-			Hosts: []fleet.Target{
-				{
-					Type:     fleet.TargetHost,
-					TargetID: hosts[0].ID,
-				},
-			},
-		},
-	)
-	require.NoError(t, err)
-
 	// Add policy
 	qr, err := s.ds.NewQuery(
 		context.Background(), &fleet.Query{
@@ -1136,11 +1115,13 @@ func (s *integrationTestSuite) TestListHostsByLabel() {
 	)
 	require.NoError(t, err)
 
-	gpParams := fleet.GlobalPolicyRequest{
-		QueryID:    &qr.ID,
-		Resolution: "some global resolution",
+	gpParams := fleet.CreatePolicyRequest{
+		Name:        qr.Name,
+		Query:       qr.Query,
+		Description: qr.Description,
+		Resolution:  "some global resolution",
 	}
-	gpResp := fleet.GlobalPolicyResponse{}
+	gpResp := fleet.CreatePolicyResponse{}
 	s.DoJSON("POST", "/api/latest/fleet/policies", gpParams, http.StatusOK, &gpResp)
 	require.NotNil(t, gpResp.Policy)
 	require.NoError(
@@ -1231,23 +1212,25 @@ func (s *integrationTestSuite) TestLabelSpecs() {
 		require.Equal(t, fleet.LabelTypeBuiltIn, spec.LabelType)
 	}
 
-	// apply an invalid label spec - invalid platform
-	s.DoJSON(
-		"POST",
-		"/api/latest/fleet/spec/labels",
-		fleet.ApplyLabelSpecsRequest{
-			Specs: []*fleet.LabelSpec{
-				{
-					Name:                name,
-					Query:               "select 1",
-					Platform:            "bados",
-					LabelMembershipType: fleet.LabelMembershipTypeDynamic,
+	// apply an invalid label spec - invalid platform; ubuntu and centos were replaced by linux
+	for _, platform := range []string{"bados", "ubuntu", "centos"} {
+		s.DoJSON(
+			"POST",
+			"/api/latest/fleet/spec/labels",
+			fleet.ApplyLabelSpecsRequest{
+				Specs: []*fleet.LabelSpec{
+					{
+						Name:                name,
+						Query:               "select 1",
+						Platform:            platform,
+						LabelMembershipType: fleet.LabelMembershipTypeDynamic,
+					},
 				},
 			},
-		},
-		http.StatusUnprocessableEntity,
-		&applyResp,
-	)
+			http.StatusUnprocessableEntity,
+			&applyResp,
+		)
+	}
 
 	// apply a valid label spec - generic "linux" platform
 	s.DoJSON(
@@ -1312,7 +1295,7 @@ func (s *integrationTestSuite) TestLabelSpecs() {
 			{
 				Name:                name,
 				Query:               "select 1",
-				Platform:            "centos",
+				Platform:            "darwin",
 				LabelMembershipType: fleet.LabelMembershipTypeDynamic,
 			},
 		},
@@ -1577,6 +1560,79 @@ func (s *integrationTestSuite) TestAddingRemovingManualLabels() {
 	require.Len(t, hostLabels1, 1)
 	require.Equal(t, "All Hosts", hostLabels1[0])
 
+	// added_label_to_host and removed_label_from_host are only created for
+	// memberships that actually change, while edited_label is created for every
+	// requested label.
+	hostLabelActivities := func(afterID uint) (edited, added, removed []string) {
+		var resp listActivitiesResponse
+		s.DoJSON("GET", "/api/latest/fleet/activities", nil, http.StatusOK, &resp, "order_key", "id", "order_direction", "desc", "per_page", "20")
+		for _, a := range resp.Activities {
+			if a.ID <= afterID || a.Details == nil {
+				continue
+			}
+			var details struct {
+				HostID    uint   `json:"host_id"`
+				LabelName string `json:"label_name"`
+			}
+			require.NoError(t, json.Unmarshal(*a.Details, &details))
+			switch a.Type {
+			case fleet.ActivityTypeEditedLabel{}.ActivityName():
+				edited = append(edited, details.LabelName)
+			case fleet.ActivityTypeAddedLabelToHost{}.ActivityName():
+				require.Equal(t, host1.ID, details.HostID)
+				added = append(added, details.LabelName)
+			case fleet.ActivityTypeRemovedLabelFromHost{}.ActivityName():
+				require.Equal(t, host1.ID, details.HostID)
+				removed = append(removed, details.LabelName)
+			}
+		}
+		return edited, added, removed
+	}
+	bothLabels := []string{manualLabel1.Name, manualLabel2.Name}
+
+	lastID := s.lastActivityMatches("", "", 0)
+	s.DoJSON("POST", fmt.Sprintf("/api/latest/fleet/hosts/%d/labels", host1.ID), addLabelsToHostRequest{
+		Labels: bothLabels,
+	}, http.StatusOK, &addLabelsToHostResp)
+	edited, added, removed := hostLabelActivities(lastID)
+	require.ElementsMatch(t, bothLabels, edited)
+	require.ElementsMatch(t, bothLabels, added)
+	require.Empty(t, removed)
+
+	// Adding the same labels again changes nothing.
+	lastID = s.lastActivityMatches("", "", 0)
+	s.DoJSON("POST", fmt.Sprintf("/api/latest/fleet/hosts/%d/labels", host1.ID), addLabelsToHostRequest{
+		Labels: bothLabels,
+	}, http.StatusOK, &addLabelsToHostResp)
+	edited, added, removed = hostLabelActivities(lastID)
+	require.ElementsMatch(t, bothLabels, edited)
+	require.Empty(t, added)
+	require.Empty(t, removed)
+
+	// Removing one label the host is in.
+	lastID = s.lastActivityMatches("", "", 0)
+	s.DoJSON("DELETE", fmt.Sprintf("/api/latest/fleet/hosts/%d/labels", host1.ID), fleet.RemoveLabelsFromHostRequest{
+		Labels: []string{manualLabel1.Name},
+	}, http.StatusOK, &removeLabelsFromHostResp)
+	edited, added, removed = hostLabelActivities(lastID)
+	require.ElementsMatch(t, []string{manualLabel1.Name}, edited)
+	require.Empty(t, added)
+	require.ElementsMatch(t, []string{manualLabel1.Name}, removed)
+
+	// Removing both labels only changes the one the host is still in.
+	lastID = s.lastActivityMatches("", "", 0)
+	s.DoJSON("DELETE", fmt.Sprintf("/api/latest/fleet/hosts/%d/labels", host1.ID), fleet.RemoveLabelsFromHostRequest{
+		Labels: bothLabels,
+	}, http.StatusOK, &removeLabelsFromHostResp)
+	edited, added, removed = hostLabelActivities(lastID)
+	require.ElementsMatch(t, bothLabels, edited)
+	require.Empty(t, added)
+	require.ElementsMatch(t, []string{manualLabel2.Name}, removed)
+
+	hostLabels1 = getHostLabels(host1)
+	require.Len(t, hostLabels1, 1)
+	require.Equal(t, "All Hosts", hostLabels1[0])
+
 	// Add to non-existent host
 	s.DoJSON("POST", fmt.Sprintf("/api/latest/fleet/hosts/%d/labels", 999), addLabelsToHostRequest{
 		Labels: []string{manualLabel1.Name, manualLabel2.Name},
@@ -1714,21 +1770,21 @@ func (s *integrationTestSuite) TestLabelScopePremiumGate() {
 	s.DoJSON("POST", "/api/latest/fleet/labels", fleet.LabelPayload{Name: uuid.NewString(), Query: "SELECT 1"}, http.StatusOK, &lblResp)
 	lbl := lblResp.Label
 
-	// All policy label scope fields on GlobalPolicyRequest are tagged
+	// All policy label scope fields on CreatePolicyRequest are tagged
 	// `premium:"true"`, so the endpoint decoder rejects with 400 before reaching
 	// the service handler.
-	for _, req := range []fleet.GlobalPolicyRequest{
+	for _, req := range []fleet.CreatePolicyRequest{
 		{Name: "premium-include-all-" + t.Name(), Query: "SELECT 1", LabelsIncludeAll: []string{lbl.Name}},
 		{Name: "premium-include-any-" + t.Name(), Query: "SELECT 1", LabelsIncludeAny: []string{lbl.Name}},
 		{Name: "premium-exclude-all-" + t.Name(), Query: "SELECT 1", LabelsExcludeAll: []string{lbl.Name}},
 		{Name: "premium-exclude-any-" + t.Name(), Query: "SELECT 1", LabelsExcludeAny: []string{lbl.Name}},
 	} {
-		s.DoJSON("POST", "/api/latest/fleet/policies", req, http.StatusBadRequest, &fleet.GlobalPolicyResponse{})
+		s.DoJSON("POST", "/api/latest/fleet/policies", req, http.StatusBadRequest, &fleet.CreatePolicyResponse{})
 	}
 
 	// A policy without any label scope can still be created on free-tier.
-	var freeOK fleet.GlobalPolicyResponse
-	s.DoJSON("POST", "/api/latest/fleet/policies", fleet.GlobalPolicyRequest{
+	var freeOK fleet.CreatePolicyResponse
+	s.DoJSON("POST", "/api/latest/fleet/policies", fleet.CreatePolicyRequest{
 		Name:  "free-no-labels-" + t.Name(),
 		Query: "SELECT 1",
 	}, http.StatusOK, &freeOK)
@@ -1741,16 +1797,16 @@ func (s *integrationTestSuite) TestLabelScopePremiumGate() {
 		{LabelsExcludeAll: []string{lbl.Name}},
 		{LabelsExcludeAny: []string{lbl.Name}},
 	} {
-		s.DoJSON("PATCH", fmt.Sprintf("/api/latest/fleet/policies/%d", freeOK.Policy.ID), fleet.ModifyGlobalPolicyRequest{
+		s.DoJSON("PATCH", fmt.Sprintf("/api/latest/fleet/policies/%d", freeOK.Policy.ID), fleet.ModifyPolicyRequest{
 			ModifyPolicyPayload: payload,
-		}, http.StatusBadRequest, &fleet.ModifyGlobalPolicyResponse{})
+		}, http.StatusBadRequest, &fleet.ModifyPolicyResponse{})
 	}
 
 	for _, payload := range []fleet.QueryPayload{
 		{Name: new("q-any-" + t.Name()), Query: new("SELECT 1"), Logging: new(fleet.LoggingSnapshot), LabelsIncludeAny: []string{lbl.Name}},
 		{Name: new("q-all-" + t.Name()), Query: new("SELECT 1"), Logging: new(fleet.LoggingSnapshot), LabelsIncludeAll: []string{lbl.Name}},
 	} {
-		s.DoJSON("POST", "/api/latest/fleet/queries", payload, http.StatusPaymentRequired, &fleet.CreateQueryResponse{})
+		s.DoJSON("POST", "/api/latest/fleet/reports", payload, http.StatusPaymentRequired, &fleet.CreateQueryResponse{})
 	}
 
 	// PolicySpec label fields don't carry the `premium:"true"` middleware tag,
@@ -1767,7 +1823,7 @@ func (s *integrationTestSuite) TestLabelScopePremiumGate() {
 	}
 
 	// Same for QuerySpec.
-	s.DoJSON("POST", "/api/latest/fleet/spec/queries", fleet.ApplyQuerySpecsRequest{
+	s.DoJSON("POST", "/api/latest/fleet/spec/reports", fleet.ApplyQuerySpecsRequest{
 		Specs: []*fleet.QuerySpec{{
 			Name:             "qspec-premium-gate-" + t.Name(),
 			Query:            "SELECT 1",

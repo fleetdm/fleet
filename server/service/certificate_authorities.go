@@ -180,8 +180,8 @@ type batchApplyCertificateAuthoritiesRequest struct {
 	SkipDeletes            bool                                `json:"skip_deletes"`
 }
 
-// TODO(hca): do we need to return anything to facilitate logging by the gitops client?
 type batchApplyCertificateAuthoritiesResponse struct {
+	fleet.CertificateAuthorityChanges
 	Err error `json:"error,omitempty"`
 }
 
@@ -190,7 +190,7 @@ func (r batchApplyCertificateAuthoritiesResponse) Error() error { return r.Err }
 func batchApplyCertificateAuthoritiesEndpoint(ctx context.Context, request interface{}, svc fleet.Service) (fleet.Errorer, error) {
 	req := request.(*batchApplyCertificateAuthoritiesRequest)
 
-	err := svc.BatchApplyCertificateAuthorities(ctx, req.CertificateAuthorities, fleet.BatchApplyCertificateAuthoritiesOpts{
+	changes, err := svc.BatchApplyCertificateAuthorities(ctx, req.CertificateAuthorities, fleet.BatchApplyCertificateAuthoritiesOpts{
 		DryRun:      req.DryRun,
 		ViaGitOps:   true,
 		SkipDeletes: req.SkipDeletes,
@@ -199,19 +199,19 @@ func batchApplyCertificateAuthoritiesEndpoint(ctx context.Context, request inter
 		return &batchApplyCertificateAuthoritiesResponse{Err: err}, nil
 	}
 
-	return &batchApplyCertificateAuthoritiesResponse{}, nil
+	return &batchApplyCertificateAuthoritiesResponse{CertificateAuthorityChanges: changes}, nil
 }
 
-func (svc *Service) BatchApplyCertificateAuthorities(ctx context.Context, incoming fleet.GroupedCertificateAuthorities, opts fleet.BatchApplyCertificateAuthoritiesOpts) error {
+func (svc *Service) BatchApplyCertificateAuthorities(ctx context.Context, incoming fleet.GroupedCertificateAuthorities, opts fleet.BatchApplyCertificateAuthoritiesOpts) (fleet.CertificateAuthorityChanges, error) {
 	if err := svc.authz.Authorize(ctx, &fleet.CertificateAuthority{}, fleet.ActionWrite); err != nil {
-		return err
+		return fleet.CertificateAuthorityChanges{}, err
 	}
 
 	if incoming.IsEmpty() {
-		return nil
+		return fleet.CertificateAuthorityChanges{}, nil
 	}
 
-	return fleet.ErrMissingLicense
+	return fleet.CertificateAuthorityChanges{}, fleet.ErrMissingLicense
 }
 
 type getCertificateAuthoritiesSpecRequest struct {

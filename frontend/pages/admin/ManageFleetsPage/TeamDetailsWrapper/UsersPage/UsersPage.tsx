@@ -4,7 +4,7 @@ import { useQuery } from "react-query";
 import CustomLink from "components/CustomLink";
 import TableDataError from "components/DataError";
 import PageDescription from "components/PageDescription";
-import Spinner from "components/Spinner";
+import PageLoadingSpinner from "components/PageLoadingSpinner";
 import TableContainer from "components/TableContainer";
 import TableCount from "components/TableContainer/TableCount";
 import { notify } from "components/ToastNotification";
@@ -111,7 +111,7 @@ const UsersPage = ({ location, router }: ITeamSubnavProps): JSX.Element => {
     () => teamsAPI.loadAll(),
     {
       enabled: isRouteOk,
-      select: (data: ILoadTeamsResponse) => data.teams,
+      select: (data: ILoadTeamsResponse) => data.fleets,
     }
   );
 
@@ -284,7 +284,7 @@ const UsersPage = ({ location, router }: ITeamSubnavProps): JSX.Element => {
             ) {
               // If user edits self and removes "admin" role,
               // redirect to home
-              const selectedTeam = formData.teams.filter(
+              const selectedTeam = formData.fleets.filter(
                 (thisTeam) => thisTeam.id === teamIdForApi
               );
               if (selectedTeam && selectedTeam[0].role !== "admin") {
@@ -344,7 +344,7 @@ const UsersPage = ({ location, router }: ITeamSubnavProps): JSX.Element => {
   );
 
   if (!isRouteOk) {
-    return <Spinner />;
+    return <PageLoadingSpinner />;
   }
 
   const userIds = teamUsers ? teamUsers.map((user) => user.id) : [];
@@ -421,7 +421,7 @@ const UsersPage = ({ location, router }: ITeamSubnavProps): JSX.Element => {
           defaultEmail={userEditing?.email}
           defaultGlobalRole={userEditing?.global_role || null}
           defaultTeamRole={userEditing?.role}
-          defaultTeams={userEditing?.teams}
+          defaultTeams={userEditing?.fleets}
           availableTeams={teams || []}
           isPremiumTier={isPremiumTier || false}
           smtpConfigured={smtpConfigured}
