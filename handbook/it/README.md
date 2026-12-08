@@ -24,7 +24,7 @@ This page details processes specific to working [with](#contact-us) and [within]
 
 ## Responsibilities
 
-The IT department is directly responsible for dogfooding, internal frameworks and schemas, equipment management, and internal IT support. For Content Specialist responsibilities, see the [Marketing](https://fleetdm.com/handbook/marketing#team) page.
+The IT department is directly responsible for dogfooding, internal frameworks and schemas, equipment management, and internal IT support. For Content Specialist responsibilities, see the [Product Marketing](https://fleetdm.com/handbook/marketing#team) page.
 
 
 ### Register a domain for Fleet
