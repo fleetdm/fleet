@@ -212,8 +212,7 @@ func TestPushEnrollSecretToOrphanedEnrollment(t *testing.T) {
 	type state struct {
 		pushed    *fleet.MDMWindowsCommand
 		installed *fleet.MDMWindowsCommand
-		// queued is every command queued for the push, in the order the device receives them.
-		queued []*fleet.MDMWindowsCommand
+		queued    []*fleet.MDMWindowsCommand
 	}
 	newService := func(t *testing.T, windowsOneTimeEnrollSecrets, alreadyPushed bool) (*Service, *mock.Store, *state) {
 		st := &state{}
@@ -259,8 +258,6 @@ func TestPushEnrollSecretToOrphanedEnrollment(t *testing.T) {
 			"the secret is resolved at delivery")
 		require.Nil(t, st.installed, "fleetd enrolled this device itself, so Fleet never installs it")
 
-		// Windows runs the commands in the order they appear, and it can't set the policy before the ADMX that declares it is
-		// ingested.
 		var queued strings.Builder
 		for _, cmd := range st.queued {
 			queued.Write(cmd.RawCommand)
@@ -272,7 +269,6 @@ func TestPushEnrollSecretToOrphanedEnrollment(t *testing.T) {
 		require.NotEqual(t, -1, policyAt)
 		require.Less(t, admxAt, policyAt, "the ADMX is ingested before the policy write: %s", raw)
 
-		// The push counts as delivered by the status of its command UUID, so that status has to be the value write's.
 		cmds, err := fleet.UnmarshallMultiTopLevelXMLProfile(st.pushed.RawCommand)
 		require.NoError(t, err)
 		var tracked []string

@@ -220,7 +220,6 @@ func (ds *Datastore) QueueWindowsMDMEnrollSecretPush(
 		if err != nil || pushed {
 			return err
 		}
-		// Pending commands go out in insertion order, so the device ingests the ADMX before it sets the policy it declares.
 		for _, cmd := range []*fleet.MDMWindowsCommand{admxCmd, pushCmd, installCmd} {
 			if cmd == nil {
 				continue
@@ -249,10 +248,9 @@ func (ds *Datastore) WindowsMDMEnrollSecretPushed(ctx context.Context, enrollmen
 }
 
 // windowsMDMEnrollSecretPushedDB reports whether a push of the enrollment's live secret is in flight or delivered: a command
-// targeting pushLocURI, queued since the secret was minted, is still waiting for the device or returned a 2xx. The push command
-// is the value write alone, so its status is the write's. A failed push can then be sent again, which is harmless because the mint
-// reuses the live secret. windows_mdm_commands.created_at has only second precision, so the secret's creation time is truncated to the
-// second before comparing.
+// targeting pushLocURI, queued since the secret was minted, is still waiting for the device or returned a 2xx. A failed push can
+// be sent again, which is harmless because the mint reuses the live secret. windows_mdm_commands.created_at has only second
+// precision, so the secret's creation time is truncated to the second before comparing.
 func windowsMDMEnrollSecretPushedDB(ctx context.Context, q sqlx.QueryerContext, enrollmentID uint, pushLocURI string) (bool, error) {
 	var pushed bool
 	if err := sqlx.GetContext(ctx, q, &pushed, `

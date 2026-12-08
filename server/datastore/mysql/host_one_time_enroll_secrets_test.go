@@ -964,7 +964,6 @@ func testOneTimeEnrollSecretWindowsMint(t *testing.T, ds *Datastore) {
 	queued, err := ds.QueueWindowsMDMEnrollSecretPush(ctx, pushed.ID, admxCmd("admx-1"), pushCmd("push-1"), nil)
 	require.NoError(t, err)
 	require.True(t, queued)
-	// The device can set the policy only once the ADMX that declares it is ingested.
 	requirePending(pushed.ID, "admx-1", "push-1")
 	queued, err = ds.QueueWindowsMDMEnrollSecretPush(ctx, pushed.ID, admxCmd("admx-2"), pushCmd("push-2"), nil)
 	require.NoError(t, err)
