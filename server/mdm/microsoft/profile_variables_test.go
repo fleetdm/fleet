@@ -62,9 +62,9 @@ func TestPreprocessWindowsProfileContentsForDeployment(t *testing.T) {
 			return []uint{42}, nil
 		}
 
-		ds.ScimUserByHostIDFunc = func(ctx context.Context, hostID uint) (*fleet.ScimUser, error) {
+		ds.ScimUserByHostIDFunc = func(ctx context.Context, hostID uint) (*fleet.HostScimUser, error) {
 			if hostID == 42 {
-				return scimUser, nil
+				return &fleet.HostScimUser{ScimUser: *scimUser}, nil
 			}
 
 			return nil, fmt.Errorf("no scim user for host id %d", hostID)
@@ -327,8 +327,8 @@ func TestPreprocessWindowsProfileContentsForDeployment(t *testing.T) {
 			processingError: "There are no IdP groups for this host. Fleet couldn't populate $FLEET_VAR_HOST_END_USER_IDP_GROUPS.",
 			setup: func() {
 				scimUser.Groups = []fleet.ScimUserGroup{}
-				ds.ScimUserByHostIDFunc = func(ctx context.Context, hostID uint) (*fleet.ScimUser, error) {
-					return scimUser, nil
+				ds.ScimUserByHostIDFunc = func(ctx context.Context, hostID uint) (*fleet.HostScimUser, error) {
+					return &fleet.HostScimUser{ScimUser: *scimUser}, nil
 				}
 			},
 		},
@@ -340,8 +340,8 @@ func TestPreprocessWindowsProfileContentsForDeployment(t *testing.T) {
 			processingError: "There is no IdP department for this host. Fleet couldn't populate $FLEET_VAR_HOST_END_USER_IDP_DEPARTMENT.",
 			setup: func() {
 				scimUser.Department = nil
-				ds.ScimUserByHostIDFunc = func(ctx context.Context, hostID uint) (*fleet.ScimUser, error) {
-					return scimUser, nil
+				ds.ScimUserByHostIDFunc = func(ctx context.Context, hostID uint) (*fleet.HostScimUser, error) {
+					return &fleet.HostScimUser{ScimUser: *scimUser}, nil
 				}
 			},
 		},
@@ -353,8 +353,8 @@ func TestPreprocessWindowsProfileContentsForDeployment(t *testing.T) {
 			processingError: "There is no IdP external ID for this host. Fleet couldn't populate $FLEET_VAR_HOST_END_USER_IDP_EXTERNAL_ID.",
 			setup: func() {
 				scimUser.ExternalID = nil
-				ds.ScimUserByHostIDFunc = func(ctx context.Context, hostID uint) (*fleet.ScimUser, error) {
-					return scimUser, nil
+				ds.ScimUserByHostIDFunc = func(ctx context.Context, hostID uint) (*fleet.HostScimUser, error) {
+					return &fleet.HostScimUser{ScimUser: *scimUser}, nil
 				}
 			},
 		},

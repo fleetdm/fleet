@@ -18,6 +18,7 @@ module.exports = {
     let path = require('path');
     let YAML = require('yaml');
     let util = require('util');
+    let { marked } = require('marked');
     // FUTURE: If we ever need to gather source files from other places or branches, etc, see git history of this file circa 2021-05-19 for an example of a different strategy we might use to do that.
     let topLvlRepoPath = path.resolve(sails.config.appPath, '../');
 
@@ -1725,6 +1726,39 @@ module.exports = {
           let lineNumberForEdittingThisCommand = linesInYamlFile.indexOf(lineWithThisCommandsNameKey) + 1;
           command.lineNumberInYaml = lineNumberForEdittingThisCommand; // Set the line number for edits.
 
+
+          if(command.faq !== undefined) {
+            if(!_.isArray(command.faq)) {
+              throw new Error(`Could not build MDM command library configuration from YAML. A command (${command.name}) has an invalid faq value. To resolve, change the faq value to be an array of objects with "question" and "answer" values and try running this script again.`);
+            }
+            for(let faqItem of command.faq) {
+              if(!_.isObject(faqItem) || !_.isString(faqItem.question) || !faqItem.question.trim() || !_.isString(faqItem.answer) || !faqItem.answer.trim()) {
+                throw new Error(`Could not build MDM command library configuration from YAML. A command (${command.name}) has an FAQ item that is missing a "question" or "answer" value. To resolve, make sure every item in this command's faq has a question and an answer, and try running this script again.`);
+              }
+              // Questions are rendered as plain text (in the accordion header and structured data), so drop any Markdown code formatting. This happens before the mustache check, since removing backticks can join braces (e.g. {`{x}`}).
+              faqItem.question = faqItem.question.replace(/`/g, '').trim();
+              // The page is mounted by Vue, so mustache syntax would be interpreted as a template expression.
+              if(faqItem.question.match(/{{|}}/) || faqItem.answer.match(/{{|}}/)) {
+                throw new Error(`Could not build MDM command library configuration from YAML. An FAQ item for a command (${command.name}) contains Vue template syntax ({{ or }}). To resolve, remove the curly braces from the "${faqItem.question}" FAQ item and try running this script again.`);
+              }
+              // Raw HTML would be rendered as-is, so XML element names (e.g. <LocURI>) need to be wrapped in backticks.
+              // Use marked's lexer instead of a regex, so escaped backticks (\`) can't hide a tag and code spans ending in a backslash aren't misread.
+              let answerHasRawHtml = false;
+              // [?]: https://marked.js.org/using_pro#walk-tokens
+              marked.walkTokens(marked.lexer(faqItem.answer), (token)=>{
+                if(token.type === 'html') {
+                  answerHasRawHtml = true;
+                }
+              });
+              if(answerHasRawHtml) {
+                throw new Error(`Could not build MDM command library configuration from YAML. An FAQ answer for a command (${command.name}) contains HTML or an unescaped XML tag. To resolve, wrap any XML element names in backticks in the answer for "${faqItem.question}" and try running this script again.`);
+              }
+              faqItem.answerHtml = await sails.helpers.strings.toHtml.with({mdString: faqItem.answer, addIdsToHeadings: false});
+              // A plain-text version of the answer for the FAQPage structured data.
+              faqItem.answerText = _.unescape(faqItem.answerHtml.replace(/<[^>]+>/g, ' ')).replace(/\s+/g, ' ').replace(/\s([.,;:!?)])/g, '$1').replace(/\(\s/g, '(').trim();
+              delete faqItem.answer;
+            }
+          }//ﬁ
 
           // Note: The command descriptions are escaped because they include references to XML tags (e.g., <Data>) that can cause issues with Vue.
           command.description = _.escape(command.description);

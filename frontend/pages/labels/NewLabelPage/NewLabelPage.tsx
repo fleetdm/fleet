@@ -193,8 +193,14 @@ const NewLabelPage = ({
   const {
     data: targetsSearchResults,
     isLoading: isLoadingTargetsSearchResults,
+    isPreviousData: isPreviousTargetsSearchResults,
     isError: isErrorTargetsSearchResults,
-  } = useQuery<ITargetsSearchResponse, Error, IHost[], ITargetsQueryKey[]>(
+  } = useQuery<
+    ITargetsSearchResponse,
+    Error,
+    ITargetsSearchResponse,
+    ITargetsQueryKey[]
+  >(
     [
       {
         scope: "labels-targets-search",
@@ -210,8 +216,11 @@ const NewLabelPage = ({
       });
     },
     {
-      select: (data) => data.hosts,
+      ...DEFAULT_USE_QUERY_OPTIONS,
+      select: (data) => data,
       enabled: type === "manual" && !!targetsSearchQuery,
+      // Keeps the last results under the loading overlay while typing.
+      keepPreviousData: true,
     }
   );
 
@@ -499,8 +508,7 @@ const NewLabelPage = ({
       targetedHosts: targetedHosts.filter((h) => h.id !== row.original.id),
     }));
   };
-  const resultsTableConfig = generateTableHeaders();
-  const selectedHostsTableConfig = generateTableHeaders(onHostRemove);
+  const tableConfig = generateTableHeaders();
 
   const renderVariableFields = () => {
     switch (type) {
@@ -600,16 +608,19 @@ const NewLabelPage = ({
             label={LABEL_TARGET_HOSTS_INPUT_LABEL}
             placeholder={LABEL_TARGET_HOSTS_INPUT_PLACEHOLDER}
             searchText={targetsSearchQuery}
-            searchResultsTableConfig={resultsTableConfig}
-            selectedHostsTableConifg={selectedHostsTableConfig}
+            tableConfig={tableConfig}
             isTargetsLoading={
-              isLoadingTargetsSearchResults || isDebouncingTargetsSearch
+              isLoadingTargetsSearchResults ||
+              isPreviousTargetsSearchResults ||
+              isDebouncingTargetsSearch
             }
             hasFetchError={isErrorTargetsSearchResults}
-            searchResults={targetsSearchResults ?? []}
+            searchResults={targetsSearchResults?.hosts ?? []}
+            searchResultsTotal={targetsSearchResults?.total_hosts}
             targetedHosts={targetedHosts}
             setSearchText={onChangeSearchQuery}
             handleRowSelect={onHostSelect}
+            handleRowRemove={onHostRemove}
           />
         );
       default:

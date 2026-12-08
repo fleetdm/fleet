@@ -8,14 +8,14 @@ Fleet can automatically rename macOS, iOS, and iPadOS hosts as they enroll, so y
 ## Prerequisites
 
 - A Fleet Premium license
-- Global admin, team admin, or team maintainer access
+- Global admin, fleet admin, or fleet maintainer access
 - MDM turned on and configured for the hosts you want to rename
 - Hosts enrolled to Fleet with MDM turned on (macOS, iOS, and iPadOS only; other platforms aren't supported)
 
 
 ## Set the template
 
-1. In the Fleet UI, select the team you want to apply the template to (or **No team**).
+1. In the Fleet UI, select the fleet you want to apply the template to (or **Unassigned**).
 2. Head to **Controls > OS settings > Host names**.
 3. In **Name template**, enter the name you want hosts to have. Combine fixed text with variables to make each host's name unique, for example: `iPad $FLEET_VAR_HOST_HARDWARE_SERIAL`.
 4. Click **Save**.
@@ -41,7 +41,7 @@ If an end user renames a host on the device, Fleet detects it the next time the 
 | `$FLEET_VAR_HOST_END_USER_IDP_EXTERNAL_ID` | The end user's immutable IdP user ID (SCIM `externalId`) |
 | `$FLEET_VAR_HOST_END_USER_IDP_FULLNAME` | The end user's full name from the IdP |
 
-You can also reference [secret variables](https://fleetdm.com/guides/secrets-in-scripts-and-configuration-profiles) and [custom host vitals](https://fleetdm.com/guides/custom-host-vitals) in a template.
+You can also reference [secret variables](https://fleetdm.com/guides/secrets-in-scripts-and-configuration-profiles) and [custom host vitals](https://fleetdm.com/guides/custom-host-vitals) in a template. Only global admins, global maintainers, and GitOps users can add secret variables (`$FLEET_SECRET_*`) to a template.
 
 > **Note:** A template can be at most 255 characters. Apple limits a device name to 63 bytes, so keep the fixed text short enough that the resolved name fits once variables expand. Fleet rejects a template whose fixed text alone already exceeds the limit.
 
@@ -49,7 +49,7 @@ You can also reference [secret variables](https://fleetdm.com/guides/secrets-in-
 ## Verify the change
 
 1. Go to **Hosts** and select a host the template applies to.
-2. Open the host's **OS settings**.
+2. Open the host's **Controls** tab.
 3. Check the **Host name** row for its enforcement status:
    - **Enforcing**: Fleet has sent the rename command and is waiting for the host to check in.
    - **Verifying**: The host applied the command; Fleet is confirming the new name.
@@ -66,7 +66,7 @@ You can also reference [secret variables](https://fleetdm.com/guides/secrets-in-
 
 ## Manage with GitOps
 
-If you manage controls with GitOps, set `name_template` under `controls` for a team (or under `controls` at the top level for **No team**):
+If you manage controls with GitOps, set `name_template` under `controls` in a fleet's YAML file (or in `fleets/unassigned.yml` for **Unassigned**):
 
 ```yaml
 controls:

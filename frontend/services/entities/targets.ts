@@ -27,6 +27,7 @@ export interface ITargetsSearchParams {
 
 export interface ITargetsSearchResponse {
   hosts: IHost[];
+  total_hosts: number;
 }
 
 export interface ITargetsCountParams {

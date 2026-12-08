@@ -267,6 +267,14 @@ func (s *integrationTestSuite) TestHostsCount() {
 	)
 	assert.Equal(t, 1, resp.Count)
 
+	// the count by label accepts the list's sort keys and ignores its page
+	resp = countHostsResponse{}
+	s.DoJSON(
+		"GET", "/api/latest/fleet/hosts/count", req, http.StatusOK, &resp,
+		"label_id", fmt.Sprint(label.ID), "order_key", "issues", "page", "1",
+	)
+	assert.Equal(t, 1, resp.Count)
+
 	// there are 3 hosts, whos names end with ...local0, ...local1, ...local2
 	// query by host name
 
@@ -329,10 +337,16 @@ func (s *integrationTestSuite) TestHostsCount() {
 	// but it is still validated for a correct value when provided (as that happens in a middleware before the handler)
 	s.DoJSON("GET", "/api/latest/fleet/hosts/count", nil, http.StatusBadRequest, &resp, "low_disk_space", "123456")
 
+	// the count accepts the list's sort keys
+	s.DoJSON("GET", "/api/latest/fleet/hosts/count", nil, http.StatusOK, &resp, "order_key", "issues")
+	require.Equal(t, len(hosts), resp.Count)
+
 	// filter by MDM criteria without any host having such information
 	s.DoJSON("GET", "/api/latest/fleet/hosts/count", nil, http.StatusOK, &resp, "mdm_id", fmt.Sprint(999))
 	require.Equal(t, 0, resp.Count)
 	s.DoJSON("GET", "/api/latest/fleet/hosts/count", nil, http.StatusOK, &resp, "mdm_enrollment_status", "manual")
+	require.Equal(t, 0, resp.Count)
+	s.DoJSON("GET", "/api/latest/fleet/hosts/count", nil, http.StatusOK, &resp, "connected_to_fleet", "true", "fleet_id", "0")
 	require.Equal(t, 0, resp.Count)
 
 	// set MDM information on a host
@@ -632,6 +646,9 @@ func (s *integrationTestSuite) TestListHosts() {
 	assert.Nil(t, resp.Software)
 	assert.Nil(t, resp.MDMSolution)
 	assert.Nil(t, resp.MunkiIssue)
+	resp = listHostsResponse{}
+	s.DoJSON("GET", "/api/latest/fleet/hosts", nil, http.StatusOK, &resp, "connected_to_fleet", "true", "fleet_id", "0")
+	require.Empty(t, resp.Hosts)
 	// and same by munki issue id
 	resp = listHostsResponse{}
 	s.DoJSON("GET", "/api/latest/fleet/hosts", nil, http.StatusOK, &resp, "munki_issue_id", fmt.Sprint(999))
@@ -2030,6 +2047,7 @@ func (s *integrationTestSuite) TestSearchHosts() {
 	var searchResp searchHostsResponse
 	s.DoJSON("POST", "/api/latest/fleet/hosts/search", searchHostsRequest{}, http.StatusOK, &searchResp)
 	require.Len(t, searchResp.Hosts, len(hosts)) // no request params
+	require.Equal(t, len(hosts), searchResp.TotalHosts)
 	for _, h := range searchResp.Hosts {
 		switch h.ID {
 		case hosts[0].ID:
@@ -2053,10 +2071,12 @@ func (s *integrationTestSuite) TestSearchHosts() {
 	searchResp = searchHostsResponse{}
 	s.DoJSON("POST", "/api/latest/fleet/hosts/search", searchHostsRequest{ExcludedHostIDs: []uint{hosts[1].ID}}, http.StatusOK, &searchResp)
 	require.Len(t, searchResp.Hosts, len(hosts)-1) // one omitted host id
+	require.Equal(t, len(hosts)-1, searchResp.TotalHosts)
 
 	searchResp = searchHostsResponse{}
 	s.DoJSON("POST", "/api/latest/fleet/hosts/search", searchHostsRequest{MatchQuery: "foo.local1"}, http.StatusOK, &searchResp)
 	require.Len(t, searchResp.Hosts, 1)
+	require.Equal(t, 1, searchResp.TotalHosts)
 	require.Contains(t, searchResp.Hosts[0].Hostname, "foo.local1")
 
 	// Update software and check that the software_updated_at is updated for the host returned by the search.

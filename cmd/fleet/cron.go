@@ -1388,8 +1388,9 @@ func newAppleMDMWorkerSchedule(
 	return s, nil
 }
 
-// newPolicyMembershipCleanupSchedule runs the policy result cleanups that policy changes requested.
-func newPolicyMembershipCleanupSchedule(
+// newPolicyCleanupSchedule runs the policy result cleanups that policy changes requested, and removes deleted
+// policies.
+func newPolicyCleanupSchedule(
 	ctx context.Context,
 	instanceID string,
 	ds fleet.Datastore,
@@ -1530,6 +1531,12 @@ func newCleanupsAndAggregationSchedule(
 			},
 		),
 		schedule.WithJob(
+			"cleanup_expired_email_changes",
+			func(ctx context.Context) error {
+				return ds.CleanupExpiredEmailChanges(ctx)
+			},
+		),
+		schedule.WithJob(
 			"cleanup_expired_bitlocker_pin_requests",
 			func(ctx context.Context) error {
 				return ds.CleanupExpiredBitLockerPINRequests(ctx)
@@ -1586,6 +1593,14 @@ func newCleanupsAndAggregationSchedule(
 			"windows_profiles_status_reconcile",
 			func(ctx context.Context) error {
 				return ds.ReconcileWindowsProfilesStatus(ctx)
+			},
+		),
+		schedule.WithJob(
+			// Self-healing safety net for the per-host Apple profile and declaration status rollups. This reconciles any drift and
+			// removes orphan rows.
+			"apple_mdm_status_rollups_reconcile",
+			func(ctx context.Context) error {
+				return ds.ReconcileAppleMDMStatusRollups(ctx)
 			},
 		),
 		schedule.WithJob(

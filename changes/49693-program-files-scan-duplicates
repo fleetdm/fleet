@@ -1,0 +1,1 @@
+- Fixed Windows hosts listing executables of already installed programs, Windows component executables (Internet Explorer, Windows Media Player, Defender tools other than `MsMpEng.exe`) and uninstallers from the Program Files scan as software.

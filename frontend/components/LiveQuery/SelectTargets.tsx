@@ -29,6 +29,7 @@ import targetsAPI, {
   ITargetsSearchResponse,
 } from "services/entities/targets";
 import teamsAPI, { ILoadTeamsResponse } from "services/entities/teams";
+import { DEFAULT_USE_QUERY_OPTIONS } from "utilities/constants";
 import { formatSelectedTargetsForApi } from "utilities/helpers";
 import permissions from "utilities/permissions";
 
@@ -178,7 +179,12 @@ const SelectTargets = ({
     data: searchResults,
     isFetching: isFetchingSearchResults,
     error: errorSearchResults,
-  } = useQuery<ITargetsSearchResponse, Error, IHost[], ITargetsQueryKey[]>(
+  } = useQuery<
+    ITargetsSearchResponse,
+    Error,
+    ITargetsSearchResponse,
+    ITargetsQueryKey[]
+  >(
     [
       {
         scope: "targetsSearch", // TODO: shared scope?
@@ -197,8 +203,11 @@ const SelectTargets = ({
       });
     },
     {
-      select: (data) => data.hosts,
+      ...DEFAULT_USE_QUERY_OPTIONS,
+      select: (data) => data,
       enabled: !!debouncedSearchText,
+      // Keeps the last results under the loading overlay while typing.
+      keepPreviousData: true,
       // staleTime: 5000, // TODO: try stale time if further performance optimizations are needed
     }
   );
@@ -541,8 +550,7 @@ const SelectTargets = ({
     );
   }
 
-  const resultsTableConfig = generateTableHeaders();
-  const selectedHostsTableConfig = generateTableHeaders(handleRowRemove);
+  const tableConfig = generateTableHeaders();
 
   const shouldDisableForObserver = (teamId: number): boolean => {
     if (isLivePolicy) return true;
@@ -611,15 +619,16 @@ const SelectTargets = ({
       </div>
       <TargetsInput
         autofocus
-        searchResultsTableConfig={resultsTableConfig}
-        selectedHostsTableConifg={selectedHostsTableConfig}
+        tableConfig={tableConfig}
         searchText={searchTextHosts}
-        searchResults={searchResults || []}
+        searchResults={searchResults?.hosts || []}
+        searchResultsTotal={searchResults?.total_hosts}
         isTargetsLoading={isFetchingSearchResults || isDebouncing}
         targetedHosts={targetedHosts}
         hasFetchError={!!errorSearchResults}
         setSearchText={setSearchTextHosts}
         handleRowSelect={handleRowSelect}
+        handleRowRemove={handleRowRemove}
         disablePagination
       />
       <div className={`${baseClass}__targets-button-wrap`}>

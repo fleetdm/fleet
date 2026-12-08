@@ -1,7 +1,6 @@
 package service
 
 import (
-	"bytes"
 	"cmp"
 	"context"
 	"database/sql"
@@ -18,6 +17,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -51,7 +51,7 @@ import (
 
 func hostDetailResponseForHost(ctx context.Context, svc fleet.Service, host *fleet.HostDetail) (*fleet.HostDetailResponse, error) {
 	var isADEEnrolledIDevice bool
-	if host.Platform == "ipados" || host.Platform == "ios" {
+	if fleet.IsAppleMobilePlatform(host.Platform) {
 		ac, err := svc.AppConfigObfuscated(ctx)
 		if err != nil {
 			return nil, err
@@ -67,18 +67,19 @@ func hostDetailResponseForHost(ctx context.Context, svc fleet.Service, host *fle
 		}
 	}
 
-	// For ADE-enrolled iDevices, we get geolocation data via the MDM protocol
-	// and store it in Fleet.
-	var geoLoc *fleet.GeoLocation
-	if isADEEnrolledIDevice {
+	// For ADE-enrolled iDevices, we get a more precise location via the MDM protocol if in lost mode and location is queried
+	// and store it in Fleet, if not found use the known public ip
+	geoLoc := svc.LookupGeoIP(ctx, host.PublicIP)
+	if isADEEnrolledIDevice && (host.MDM.DeviceStatus == nil || *host.MDM.DeviceStatus == string(fleet.DeviceStatusLocked)) {
 		var err error
-		geoLoc, err = svc.GetHostLocationData(ctx, host.ID)
+		hostLocationData, err := svc.GetHostLocationData(ctx, host.ID)
 		if err != nil && !fleet.IsNotFound(err) {
 			return nil, err
 		}
-	} else {
-		// For other types of hosts, use the MaxMind geoIP data (if it's enabled)
-		geoLoc = svc.LookupGeoIP(ctx, host.PublicIP)
+
+		if hostLocationData != nil {
+			geoLoc = hostLocationData
+		}
 	}
 
 	return &fleet.HostDetailResponse{
@@ -100,8 +101,11 @@ func (svc *Service) GetHostLocationData(ctx context.Context, hostID uint) (*flee
 	}
 
 	ret.Geometry = &fleet.Geometry{
+		Type:        fleet.PointGeometryType,
 		Coordinates: []float64{locData.Latitude, locData.Longitude},
 	}
+
+	ret.Source = fleet.DeviceLocationSource
 
 	return &ret, nil
 }
@@ -848,8 +852,9 @@ type searchHostsRequest struct {
 }
 
 type searchHostsResponse struct {
-	Hosts []*fleet.HostResponse `json:"hosts"`
-	Err   error                 `json:"error,omitempty"`
+	Hosts      []*fleet.HostResponse `json:"hosts"`
+	TotalHosts int                   `json:"total_hosts"`
+	Err        error                 `json:"error,omitempty"`
 }
 
 func (r searchHostsResponse) Error() error { return r.Err }
@@ -861,6 +866,10 @@ func searchHostsEndpoint(ctx context.Context, request interface{}, svc fleet.Ser
 	if err != nil {
 		return searchHostsResponse{Err: err}, nil
 	}
+	totalHosts, err := svc.CountSearchHosts(ctx, req.MatchQuery, req.QueryID, req.ExcludedHostIDs, req.ExcludeMobileHosts)
+	if err != nil {
+		return searchHostsResponse{Err: err}, nil
+	}
 
 	results := []*fleet.HostResponse{}
 
@@ -869,7 +878,8 @@ func searchHostsEndpoint(ctx context.Context, request interface{}, svc fleet.Ser
 	}
 
 	return searchHostsResponse{
-		Hosts: results,
+		Hosts:      results,
+		TotalHosts: totalHosts,
 	}, nil
 }
 
@@ -905,6 +915,29 @@ func (svc *Service) SearchHosts(ctx context.Context, matchQuery string, queryID 
 	results = append(results, hosts...)
 
 	return results, nil
+}
+
+func (svc *Service) CountSearchHosts(ctx context.Context, matchQuery string, queryID *uint, excludedHostIDs []uint, excludeMobileHosts bool) (int, error) {
+	if err := svc.authz.Authorize(ctx, &fleet.Host{}, fleet.ActionList); err != nil {
+		return 0, err
+	}
+
+	vc, ok := viewer.FromContext(ctx)
+	if !ok {
+		return 0, fleet.ErrNoContext
+	}
+
+	filter := fleet.TeamFilter{User: vc.User}
+	if queryID != nil {
+		query, err := svc.ds.Query(ctx, *queryID)
+		if err != nil {
+			return 0, err
+		}
+		filter.IncludeObserver = query.ObserverCanRun
+		filter.ObserverTeamID = query.TeamID
+	}
+
+	return svc.ds.CountSearchHosts(ctx, filter, matchQuery, excludeMobileHosts, excludedHostIDs...)
 }
 
 /////////////////////////////////////////////////////////////////////////////////
@@ -1740,7 +1773,7 @@ func (svc *Service) RefetchHost(ctx context.Context, id uint) error {
 		return ctxerr.Wrap(ctx, err, "save host")
 	}
 
-	if host != nil && (host.Platform == "ios" || host.Platform == "ipados") {
+	if host != nil && fleet.IsAppleMDMOnlyPlatform(host.Platform) {
 		// Get MDM commands already sent
 		commands, err := svc.ds.GetHostMDMCommands(ctx, host.ID)
 		if err != nil {
@@ -1827,7 +1860,8 @@ func (svc *Service) RefetchHost(ctx context.Context, id uint) error {
 			// DeviceInformation is last because the refetch response clears the refetch_requested flag
 			fullUUID := fleet.RefetchDeviceCommandUUIDPrefix + cmdUUID
 			err = trackAndSend(fleet.RefetchDeviceCommandUUIDPrefix, fullUUID, "refetch host with MDM", func() error {
-				return svc.mdmAppleCommander.DeviceInformation(ctx, []string{host.UUID}, fullUUID, hostMDM.IsPersonalEnrollment)
+				keySet := apple_mdm.DeviceInformationKeySetForHost(host.Platform, hostMDM.IsPersonalEnrollment)
+				return svc.mdmAppleCommander.DeviceInformation(ctx, []string{host.UUID}, fullUUID, keySet)
 			})
 			if err != nil {
 				return err
@@ -1844,7 +1878,8 @@ func (svc *Service) RefetchHost(ctx context.Context, id uint) error {
 			return ctxerr.Wrap(ctx, err, "refetch host: get host location data")
 		}
 
-		if adeData.IsDEPAssignedToFleet() && lwStatus.IsLocked() {
+		// Apple TV has no lost mode, so there is no location to ask for.
+		if !fleet.IsAppleTVPlatform(host.Platform) && adeData.IsDEPAssignedToFleet() && lwStatus.IsLocked() {
 			err = svc.mdmAppleCommander.DeviceLocation(ctx, []string{host.UUID}, cmdUUID)
 			if err != nil {
 				return ctxerr.Wrap(ctx, err, "refetch host: get location with MDM")
@@ -1899,7 +1934,7 @@ func (svc *Service) getHostDetails(ctx context.Context, host *fleet.Host, opts f
 	// byodDeviceInformationQueryKeys in server/mdm/apple/commander.go), so
 	// there's nothing to load.
 	isPersonalEnrollment := host.MDM.EnrollmentStatus != nil && fleet.IsPersonalEnrollmentStatus(*host.MDM.EnrollmentStatus)
-	if fleet.IsAppleMobilePlatform(host.Platform) && !isPersonalEnrollment {
+	if fleet.IsAppleMDMOnlyPlatform(host.Platform) && !isPersonalEnrollment {
 		if err := svc.ds.LoadHostMDMAppleDeviceVitals(ctx, host); err != nil {
 			return nil, ctxerr.Wrap(ctx, err, "load host mdm apple device vitals")
 		}
@@ -2030,7 +2065,7 @@ func (svc *Service) getHostDetails(ctx context.Context, host *fleet.Host, opts f
 			// Mobile-only Enabled gate so /hosts/{id} matches /hosts (nesm
 			// join filters enabled=1) for checked-out mobile enrollments.
 			// macOS keeps surfacing LastMDMSeenTime regardless.
-			if !fleet.IsAppleMobilePlatform(host.Platform) || appleNanoDetails.Enabled {
+			if !fleet.IsAppleMDMOnlyPlatform(host.Platform) || appleNanoDetails.Enabled {
 				mdmLastCheckedIn = appleNanoDetails.LastMDMSeenTime
 			}
 			mdmLastEnrollment = appleNanoDetails.LastMDMEnrollmentTime
@@ -2076,9 +2111,17 @@ func (svc *Service) getHostDetails(ctx context.Context, host *fleet.Host, opts f
 				return nil, err
 			}
 
-			profs, err := svc.ds.GetHostMDMWindowsProfiles(ctx, host.UUID)
+			// Profiles are keyed by UUID, so a host sharing its UUID with the owner, possibly in another fleet, must not show them.
+			ownerID, err := svc.ds.GetWindowsMDMUUIDOwner(ctx, host.UUID)
 			if err != nil {
-				return nil, ctxerr.Wrap(ctx, err, "get host mdm windows profiles")
+				return nil, ctxerr.Wrap(ctx, err, "get windows mdm owner of host uuid")
+			}
+			var profs []fleet.HostMDMWindowsProfile
+			if ownerID == 0 || ownerID == host.ID {
+				profs, err = svc.ds.GetHostMDMWindowsProfiles(ctx, host.UUID)
+				if err != nil {
+					return nil, ctxerr.Wrap(ctx, err, "get host mdm windows profiles")
+				}
 			}
 			if profs == nil {
 				profs = []fleet.HostMDMWindowsProfile{}
@@ -2114,7 +2157,7 @@ func (svc *Service) getHostDetails(ctx context.Context, host *fleet.Host, opts f
 				profiles = append(profiles, ct.ToHostMDMProfile())
 			}
 
-		case "darwin", "ios", "ipados":
+		case "darwin", "ios", "ipados", "tvos":
 			if ac.MDM.EnabledAndConfigured {
 				profs, err := svc.ds.GetHostMDMAppleProfiles(ctx, host.UUID)
 				if err != nil {
@@ -2348,28 +2391,30 @@ func (svc *Service) getOSUpdateForHostDetails(ctx context.Context, host *fleet.H
 		return nil, nil, nil
 	}
 
-	macOSUpdates := appConfig.MDM.MacOSUpdates
-	iOSUpdates := appConfig.MDM.IOSUpdates
-	iPadOSUpdates := appConfig.MDM.IPadOSUpdates
-
+	mdmSettings := appConfig.MDM
 	if host.TeamID != nil {
 		team, err := svc.ds.TeamLite(ctx, *host.TeamID)
 		if err != nil {
 			return nil, nil, ctxerr.Wrap(ctx, err, "get team for host")
 		}
-		macOSUpdates = team.Config.MDM.MacOSUpdates
-		iOSUpdates = team.Config.MDM.IOSUpdates
-		iPadOSUpdates = team.Config.MDM.IPadOSUpdates
+		mdmSettings = fleet.MDM{
+			MacOSUpdates:  team.Config.MDM.MacOSUpdates,
+			IOSUpdates:    team.Config.MDM.IOSUpdates,
+			IPadOSUpdates: team.Config.MDM.IPadOSUpdates,
+			TvOSUpdates:   team.Config.MDM.TvOSUpdates,
+		}
 	}
 
 	var relevantOSUpdates fleet.AppleOSUpdateSettings
 	switch host.Platform {
 	case "darwin":
-		relevantOSUpdates = macOSUpdates
+		relevantOSUpdates = mdmSettings.MacOSUpdates
 	case "ios":
-		relevantOSUpdates = iOSUpdates
+		relevantOSUpdates = mdmSettings.IOSUpdates
 	case "ipados":
-		relevantOSUpdates = iPadOSUpdates
+		relevantOSUpdates = mdmSettings.IPadOSUpdates
+	case "tvos":
+		relevantOSUpdates = mdmSettings.TvOSUpdates
 	}
 
 	if !relevantOSUpdates.Configured() {
@@ -3345,10 +3390,10 @@ func (svc *Service) HostDeviceURL(ctx context.Context, hostID uint) (string, err
 		return "", ctxerr.Wrap(ctx, err, "get host for device url")
 	}
 
-	// Android and ChromeOS have no My device page, so a URL for them would only
-	// lead to an error. "CrOS" is the legacy ChromeOS platform value.
+	// Android, ChromeOS and tvOS have no My device page, so a URL for them would
+	// only lead to an error. "CrOS" is the legacy ChromeOS platform value.
 	switch host.Platform {
-	case "android", "chrome", "CrOS":
+	case "android", "chrome", "CrOS", "tvos":
 		return "", &fleet.BadRequestError{Message: fleet.MyDeviceURLUnsupportedPlatformMessage}
 	}
 
@@ -3760,66 +3805,91 @@ func (r hostsReportResponse) HijackRender(ctx context.Context, w http.ResponseWr
 		}
 	}
 
-	var buf bytes.Buffer
-	if err := gocsv.Marshal(r.Hosts, &buf); err != nil {
+	out := &hostsReportCSVWriter{w: w, columns: r.Columns}
+	if err := gocsv.MarshalCSV(r.Hosts, out); err != nil {
 		logging.WithErr(ctx, err)
-		encodeError(ctx, ctxerr.New(ctx, "failed to generate CSV file"), w)
-		return
+		// Once rows are streaming (e.g. the client went away mid-download) the 200 is already sent.
+		if out.csv == nil {
+			encodeError(ctx, ctxerr.New(ctx, "failed to generate CSV file"), w)
+		}
 	}
+}
 
-	// read back the CSV to reorder and (optionally) filter columns
-	recs, err := csv.NewReader(&buf).ReadAll()
+// hostsReportHeader is every report column, in gocsv's order, as gocsv derives it from the csv tags.
+var hostsReportHeader = sync.OnceValues(func() ([]string, error) {
+	header, err := gocsv.MarshalString([]*fleet.HostResponse{})
 	if err != nil {
-		logging.WithErr(ctx, err)
-		encodeError(ctx, ctxerr.New(ctx, "failed to generate CSV file"), w)
-		return
+		return nil, err
 	}
+	return csv.NewReader(strings.NewReader(header)).Read()
+})
 
-	returnAll := len(r.Columns) == 0
+// hostsReportCSVWriter receives every column gocsv marshals and writes only the requested ones, in
+// order, straight to the response, instead of buffering the whole CSV and parsing it back.
+type hostsReportCSVWriter struct {
+	w       http.ResponseWriter
+	columns []string
+	csv     *csv.Writer
+	pick    []int
+	row     []string
+}
 
-	var outRows [][]string
-	if returnAll {
+func (cw *hostsReportCSVWriter) Write(record []string) error {
+	if cw.csv == nil {
+		pick, err := hostsReportColumnIndexes(record, cw.columns)
+		if err != nil {
+			return err
+		}
+		cw.pick, cw.row = pick, make([]string, len(pick))
+		cw.w.Header().Add("Content-Disposition", fmt.Sprintf(`attachment; filename="Hosts %s.csv"`, time.Now().Format("2006-01-02")))
+		cw.w.Header().Set("Content-Type", "text/csv")
+		cw.w.Header().Set("X-Content-Type-Options", "nosniff")
+		cw.w.WriteHeader(http.StatusOK)
+		cw.csv = csv.NewWriter(cw.w)
+	}
+	for i, ix := range cw.pick {
+		cell := record[ix]
+		// The report used to be parsed back with encoding/csv, which turns CRLF inside a field into LF.
+		if strings.Contains(cell, "\r\n") {
+			cell = strings.ReplaceAll(cell, "\r\n", "\n")
+		}
+		cw.row[i] = sanitizeCSVFormula(cell)
+	}
+	return cw.csv.Write(cw.row)
+}
+
+func (cw *hostsReportCSVWriter) Flush() {
+	if cw.csv != nil {
+		cw.csv.Flush()
+	}
+}
+
+func (cw *hostsReportCSVWriter) Error() error {
+	if cw.csv == nil {
+		return nil
+	}
+	return cw.csv.Error()
+}
+
+func hostsReportColumnIndexes(header, columns []string) ([]int, error) {
+	byName := make(map[string]int, len(header))
+	for i, name := range header {
+		byName[name] = i
+	}
+	if len(columns) == 0 {
+		recs := [][]string{slices.Clone(header)}
 		applyCSVColumnPlacements(recs)
-		outRows = recs
-	} else if len(recs) > 0 {
-		// map the header names to their field index
-		hdrs := make(map[string]int, len(recs[0]))
-		for i, hdr := range recs[0] {
-			hdrs[hdr] = i
-		}
-
-		outRows = make([][]string, len(recs))
-		for i, rec := range recs {
-			for _, col := range r.Columns {
-				colIx, ok := hdrs[col]
-				if !ok {
-					// invalid column name - it would be nice to catch this in the
-					// endpoint before processing the results, but it would require
-					// duplicating the list of columns from the Host's struct tags to a
-					// map and keep this in sync, for what is essentially a programmer
-					// mistake that should be caught and corrected early.
-					encodeError(ctx, &fleet.BadRequestError{Message: fmt.Sprintf("invalid column name: %q", col)}, w)
-					return
-				}
-				outRows[i] = append(outRows[i], rec[colIx])
-			}
-		}
+		columns = recs[0]
 	}
-
-	for _, row := range outRows {
-		for i, cell := range row {
-			row[i] = sanitizeCSVFormula(cell)
+	pick := make([]int, 0, len(columns))
+	for _, col := range columns {
+		ix, ok := byName[col]
+		if !ok {
+			return nil, &fleet.BadRequestError{Message: fmt.Sprintf("invalid column name: %q", col)}
 		}
+		pick = append(pick, ix)
 	}
-
-	w.Header().Add("Content-Disposition", fmt.Sprintf(`attachment; filename="Hosts %s.csv"`, time.Now().Format("2006-01-02")))
-	w.Header().Set("Content-Type", "text/csv")
-	w.Header().Set("X-Content-Type-Options", "nosniff")
-	w.WriteHeader(http.StatusOK)
-
-	if err := csv.NewWriter(w).WriteAll(outRows); err != nil {
-		logging.WithErr(ctx, err)
-	}
+	return pick, nil
 }
 
 // sanitizeCSVFormula neutralizes values that spreadsheet applications would
@@ -3939,11 +4009,19 @@ func hostsReportEndpoint(ctx context.Context, request interface{}, svc fleet.Ser
 		// enable device_mapping retrieval, as no column means all columns
 		req.Opts.DeviceMapping = true
 	}
+	header, err := hostsReportHeader()
+	if err != nil {
+		return hostsReportResponse{Err: ctxerr.Wrap(ctx, err, "hosts report columns")}, nil
+	}
+	if _, err := hostsReportColumnIndexes(header, cols); err != nil {
+		if az, ok := authzctx.FromContext(ctx); ok {
+			az.SetChecked()
+		}
+		return hostsReportResponse{Err: ctxerr.Wrap(ctx, err)}, nil
+	}
+	req.Opts.SelectFields = fleet.HostCSVColumnFields(cols)
 
-	var (
-		hosts []*fleet.Host
-		err   error
-	)
+	var hosts []*fleet.Host
 
 	if req.LabelID == nil {
 		hosts, err = svc.ListHosts(ctx, req.Opts)
@@ -4031,13 +4109,13 @@ func (svc *Service) OSVersions(
 
 	if platform != nil {
 		switch *platform {
-		case "darwin", "windows", "chrome", "ios", "ipados", "android":
+		case "darwin", "windows", "chrome", "ios", "ipados", "tvos", "android":
 			// valid platform
 		default:
 			// "linux" matches every Linux operating system, and a Linux distribution's platform (e.g.
 			// "ubuntu") only its own.
 			if !fleet.IsLinux(*platform) {
-				return nil, count, nil, fleet.NewInvalidArgumentError("platform", `Invalid platform: must be one of "darwin", "windows", "linux", "chrome", "ios", "ipados", "android", or a Linux distribution's platform (e.g. "ubuntu").`)
+				return nil, count, nil, fleet.NewInvalidArgumentError("platform", `Invalid platform: must be one of "darwin", "windows", "linux", "chrome", "ios", "ipados", "tvos", "android", or a Linux distribution's platform (e.g. "ubuntu").`)
 			}
 		}
 	}
@@ -4893,11 +4971,16 @@ func (svc *Service) AddLabelsToHost(ctx context.Context, id uint, labelNames []s
 		return nil
 	}
 
+	before, err := svc.hostLabelIDs(ctx, host.ID)
+	if err != nil {
+		return err
+	}
+
 	if err := svc.ds.AddLabelsToHost(ctx, host.ID, labelIDs); err != nil {
 		return ctxerr.Wrap(ctx, err, "add labels to host")
 	}
 
-	return svc.emitEditedLabelActivities(ctx, labelNames, tmID)
+	return svc.emitHostLabelActivities(ctx, host, labelNames, true, before)
 }
 
 func removeLabelsFromHostEndpoint(ctx context.Context, request interface{}, svc fleet.Service) (fleet.Errorer, error) {
@@ -4933,23 +5016,48 @@ func (svc *Service) RemoveLabelsFromHost(ctx context.Context, id uint, labelName
 		return nil
 	}
 
+	before, err := svc.hostLabelIDs(ctx, host.ID)
+	if err != nil {
+		return err
+	}
+
 	if err := svc.ds.RemoveLabelsFromHost(ctx, host.ID, labelIDs); err != nil {
 		return ctxerr.Wrap(ctx, err, "remove labels from host")
 	}
 
-	return svc.emitEditedLabelActivities(ctx, labelNames, tmID)
+	return svc.emitHostLabelActivities(ctx, host, labelNames, false, before)
 }
 
-// emitEditedLabelActivities emits an edited_label activity per label affected
-// by an add/remove-labels-on-host call. labelNames are assumed already
-// validated against the host's team scope.
-func (svc *Service) emitEditedLabelActivities(ctx context.Context, labelNames []string, hostTeamID uint) error {
+// hostLabelIDs returns the IDs of the labels the host is in. It reads from the
+// primary so that a membership change made just before is not missed.
+func (svc *Service) hostLabelIDs(ctx context.Context, hostID uint) (map[uint]struct{}, error) {
+	labels, err := svc.ds.ListLabelsForHost(ctxdb.RequirePrimary(ctx, true), hostID)
+	if err != nil {
+		return nil, ctxerr.Wrap(ctx, err, "list labels for host")
+	}
+	ids := make(map[uint]struct{}, len(labels))
+	for _, l := range labels {
+		ids[l.ID] = struct{}{}
+	}
+	return ids, nil
+}
+
+// emitHostLabelActivities emits an edited_label activity per label in an
+// add/remove-labels-on-host call, and an added_label_to_host (or
+// removed_label_from_host) activity for each label whose membership actually
+// changed. before holds the host's label IDs from before the call, and
+// labelNames are assumed already validated against the host's team scope.
+func (svc *Service) emitHostLabelActivities(ctx context.Context, host *fleet.Host, labelNames []string, added bool, before map[uint]struct{}) error {
 	if len(labelNames) == 0 {
 		return nil
 	}
 	vc, ok := viewer.FromContext(ctx)
 	if !ok {
 		return fleet.ErrNoContext
+	}
+	var hostTeamID uint
+	if host.TeamID != nil {
+		hostTeamID = *host.TeamID
 	}
 	labels, err := svc.ds.LabelsByName(ctx, labelNames, fleet.TeamFilter{
 		User:   authz.UserFromContext(ctx),
@@ -4986,6 +5094,30 @@ func (svc *Service) emitEditedLabelActivities(ctx context.Context, labelNames []
 			FleetName: fleetName,
 		}); err != nil {
 			return ctxerr.Wrap(ctx, err, "create activity for edited label")
+		}
+
+		// Adding a label the host already has, or removing one it doesn't have,
+		// changes nothing.
+		if _, had := before[l.ID]; had == added {
+			continue
+		}
+
+		var hostActivity fleet.ActivityDetails = fleet.ActivityTypeRemovedLabelFromHost{
+			HostID:          host.ID,
+			HostDisplayName: host.DisplayName(),
+			LabelID:         l.ID,
+			LabelName:       l.Name,
+		}
+		if added {
+			hostActivity = fleet.ActivityTypeAddedLabelToHost{
+				HostID:          host.ID,
+				HostDisplayName: host.DisplayName(),
+				LabelID:         l.ID,
+				LabelName:       l.Name,
+			}
+		}
+		if err := svc.NewActivity(ctx, vc.User, hostActivity); err != nil {
+			return ctxerr.Wrap(ctx, err, "create activity for host label change")
 		}
 	}
 	return nil
