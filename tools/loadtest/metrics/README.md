@@ -175,7 +175,8 @@ the slow ones. It isn't a threshold: deploys produce them too.
 
 When an instance has several load balancers (the infra module has a public one and an internal
 `-int` one that carries the hosts), the collector uses the one that served the most requests in
-the window for latency and traffic and records it as `alb.load_balancer`. osquery-perf runs as one service per container
+the window for latency and traffic and records it as `alb.load_balancer`. Only `fleet-<ws>`, `fleet-<ws>-int`
+and `fleet-<ws>-internal` count, so a workspace like `493loadtest-3` never leaks into `493loadtest`. osquery-perf runs as one service per container
 when `stable_host_identities` is on (`osquery_perf_0`, `osquery_perf_1`, ...), and the collector
 sums them.
 

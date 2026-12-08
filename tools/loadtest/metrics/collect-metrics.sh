@@ -799,6 +799,8 @@ PREFIX="fleet-${WORKSPACE}"
 # ---------------------------------------------------------------------------
 # Discovery: find actual resource names
 # ---------------------------------------------------------------------------
+# Match whole names, never prefixes or substrings: workspace 493loadtest must not pick up
+# 493loadtest-3's resources, live or in CloudWatch.
 echo "Discovering resources..."
 
 # ECS clusters — try both naming patterns
@@ -810,13 +812,6 @@ for candidate in "${PREFIX}-backend" "${PREFIX}"; do
     break
   fi
 done
-
-if [[ -z "$ECS_CLUSTER" ]]; then
-  echo "Warning: Could not find ECS cluster for workspace '$WORKSPACE'. Trying tag-based discovery..." >&2
-  ECS_CLUSTER=$(aws ecs list-clusters --region "$REGION" --output json \
-    | jq -r --arg ws "$WORKSPACE" '.clusterArns[] | select(contains($ws))' \
-    | head -1 | xargs -I{} basename {})
-fi
 
 # A torn-down instance has no cluster left, but CloudWatch keeps its Container Insights
 # metrics, and list-metrics sees them for two weeks. Collect from those and skip what only
@@ -903,9 +898,9 @@ elif [[ "$ECS_LIVE" == false ]]; then
       RDS_READER_INSTANCES+=("$inst")
     fi
   done < <(aws cloudwatch list-metrics --namespace AWS/RDS --metric-name CPUUtilization --region "$REGION" --output json 2>/dev/null \
-    | jq -r --arg a "${PREFIX}-" --arg b "fleetdm-${WORKSPACE}-mysql-" \
+    | jq -r --arg a "${PREFIX}" --arg b "fleetdm-${WORKSPACE}-mysql" \
       '[.Metrics[].Dimensions[] | select(.Name == "DBInstanceIdentifier") | .Value
-        | select(startswith($a) or startswith($b))] | unique | .[]' || true)
+        | select(test("^(" + $a + "|" + $b + ")-(one|two|three|four|five)$"))] | unique | .[]' || true)
   if [[ -z "$RDS_WRITER_INSTANCE" && ${#RDS_READER_INSTANCES[@]} -eq 0 ]]; then
     # Older than list-metrics looks back: try the infra module's instance names.
     for n in one two three four five; do
@@ -1025,13 +1020,14 @@ echo "  apns-mock Redis: ${APNS_REDIS_REPLICATION_GROUP:-<not found>} (${APNS_RE
 ALB_ARN_SUFFIX=""
 ALB_TG_ARN_SUFFIX=""
 ALB_CANDIDATES=$(aws elbv2 describe-load-balancers --region "$REGION" --output json 2>/dev/null \
-  | jq -r --arg ws "$WORKSPACE" '.LoadBalancers[] | select(.LoadBalancerName | contains($ws)) | .LoadBalancerArn
-    | capture("(?<s>(app|net)/.*)").s' || true)
+  | jq -r --arg p "$PREFIX" '.LoadBalancers[] | select(.LoadBalancerName | IN($p, $p + "-int", $p + "-internal"))
+    | .LoadBalancerArn | capture("(?<s>(app|net)/.*)").s' || true)
 if [[ -z "$ALB_CANDIDATES" ]]; then
+  # The dimension is app/<name>/<id>.
   ALB_CANDIDATES=$(aws cloudwatch list-metrics --namespace AWS/ApplicationELB --metric-name RequestCount \
     --region "$REGION" --output json 2>/dev/null \
-    | jq -r --arg p "app/${PREFIX}" '[.Metrics[].Dimensions[] | select(.Name == "LoadBalancer") | .Value
-      | select(startswith($p + "/") or startswith($p + "-"))] | unique | .[]' || true)
+    | jq -r --arg p "$PREFIX" '[.Metrics[].Dimensions[] | select(.Name == "LoadBalancer") | .Value
+      | select(split("/")[1] | IN($p, $p + "-int", $p + "-internal"))] | unique | .[]' || true)
 fi
 alb_best=-1
 for candidate in $ALB_CANDIDATES; do
@@ -1067,16 +1063,16 @@ fi
 FLEET_LOG_GROUP=""
 for candidate in "/ecs/${PREFIX}-backend/fleet" "/ecs/${PREFIX}/fleet" "${PREFIX}"; do
   if aws logs describe-log-groups --log-group-name-prefix "$candidate" --region "$REGION" \
-       --query "logGroups[0].logGroupName" --output text 2>/dev/null | grep -q "^${candidate}"; then
+       --query "logGroups[0].logGroupName" --output text 2>/dev/null | grep -qxF "$candidate"; then
     FLEET_LOG_GROUP="$candidate"
     break
   fi
 done
 if [[ -z "$FLEET_LOG_GROUP" ]]; then
-  # Broad search: find log groups containing the workspace name and "fleet",
+  # Broad search: a log group with fleet-<ws> or fleet-<ws>-backend as a path segment,
   # excluding Container Insights groups (which are metrics, not application logs).
   FLEET_LOG_GROUP=$(aws logs describe-log-groups --region "$REGION" --output json 2>/dev/null \
-    | jq -r --arg ws "$WORKSPACE" '.logGroups[].logGroupName | select(contains($ws)) | select(contains("fleet")) | select(contains("containerinsights") | not)' \
+    | jq -r --arg p "$PREFIX" '.logGroups[].logGroupName | select(split("/") | any(. == $p or . == $p + "-backend")) | select(contains("containerinsights") | not)' \
     | head -1)
 fi
 echo "  Fleet Log Group: ${FLEET_LOG_GROUP:-<not found>}"
@@ -1087,14 +1083,14 @@ APNS_LOG_GROUP=""
 if [[ -n "$APNS_MOCK_SERVICE" ]]; then
   candidate="${PREFIX}-apple-apns-mock"
   if aws logs describe-log-groups --log-group-name-prefix "$candidate" --region "$REGION" \
-       --query "logGroups[0].logGroupName" --output text 2>/dev/null | grep -q "^${candidate}"; then
+       --query "logGroups[0].logGroupName" --output text 2>/dev/null | grep -qxF "$candidate"; then
     APNS_LOG_GROUP="$candidate"
   fi
-  # Fallback: broad search for any log group containing workspace name and "apns-mock",
-  # excluding Container Insights groups (which are metrics, not application logs).
+  # Fallback: broad search for a log group with fleet-<ws>-apple-apns-mock or fleet-<ws>-apns-mock
+  # as a path segment, excluding Container Insights groups (which are metrics, not application logs).
   if [[ -z "$APNS_LOG_GROUP" ]]; then
     APNS_LOG_GROUP=$(aws logs describe-log-groups --region "$REGION" --output json 2>/dev/null \
-      | jq -r --arg ws "$WORKSPACE" '.logGroups[].logGroupName | select(contains($ws)) | select(contains("apns-mock") or contains("apple-apns-mock")) | select(contains("containerinsights") | not)' \
+      | jq -r --arg p "$PREFIX" '.logGroups[].logGroupName | select(split("/") | any(. == $p + "-apple-apns-mock" or . == $p + "-apns-mock")) | select(contains("containerinsights") | not)' \
       | head -1)
   fi
 fi
