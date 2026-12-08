@@ -100,7 +100,7 @@ With the first scope, the service account can list your devices and mark them as
 
 Fleet checks the delegation with Google before it saves anything. When it works, Fleet says "Successfully connected to Google." and the card reads **Google conditional access connected**.
 
-When you connect, fleetdm.com also checks with Google that your Google Workspace delegated the service account. Your Fleet server signs a request for a Google token that can only read your device list. The request is valid for 2 minutes. fleetdm.com sends it to Google, uses the token once to check that Google lists devices for your customer ID, and revokes the token. fleetdm.com doesn't read your devices, and it doesn't store or log the request or the token. It keeps the service account's client ID.
+Learn [what fleetdm.com checks when you connect](https://fleetdm.com/guides/how-fleets-android-mdm-connects-to-google#google-conditional-access).
 
 To change the customer ID or the admin email later, or to replace the key, select **Edit** on the card. You don't need to delete the integration.
 
