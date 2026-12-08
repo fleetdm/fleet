@@ -22,6 +22,7 @@ import (
 	"github.com/fleetdm/fleet/v4/server/contexts/capabilities"
 	"github.com/fleetdm/fleet/v4/server/contexts/ctxdb"
 	hostctx "github.com/fleetdm/fleet/v4/server/contexts/host"
+	"github.com/fleetdm/fleet/v4/server/contexts/license"
 	"github.com/fleetdm/fleet/v4/server/contexts/viewer"
 	"github.com/fleetdm/fleet/v4/server/datastore/mysql/mysqltest"
 	"github.com/fleetdm/fleet/v4/server/fleet"
@@ -3073,6 +3074,60 @@ func TestEnrollOrbitChecksResetWhateverPlatformReported(t *testing.T) {
 	_, err := f.svc.EnrollOrbit(f.ctx, info, "shared-secret", "")
 	require.NoError(t, err)
 	require.Equal(t, []string{info.HardwareUUID}, checked)
+}
+
+func TestEnrollOrbitWindowsZeroTouchHold(t *testing.T) {
+	cases := []struct {
+		name          string
+		platform      string
+		windowsMDM    bool
+		premium       bool
+		reset         bool
+		wantHold      fleet.WindowsZeroTouchEnrollHold
+		checksAllowed bool
+	}{
+		{name: "held", platform: "windows", windowsMDM: true, premium: true, wantHold: fleet.WindowsZeroTouchEnrollHoldNew, checksAllowed: true},
+		{name: "back from a reset", platform: "windows", windowsMDM: true, premium: true, reset: true,
+			wantHold: fleet.WindowsZeroTouchEnrollHoldAfterReset},
+		{name: "Windows MDM off", platform: "windows", premium: true},
+		{name: "Fleet Free", platform: "windows", windowsMDM: true},
+		{name: "not Windows", platform: "darwin", windowsMDM: true, premium: true},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			f := newOneTimeEnrollFixture(t, false)
+			f.ds.AppConfigFunc = func(ctx context.Context) (*fleet.AppConfig, error) {
+				ac := &fleet.AppConfig{}
+				ac.MDM.EnabledAndConfigured = true
+				ac.MDM.WindowsEnabledAndConfigured = c.windowsMDM
+				return ac, nil
+			}
+			f.ds.ClearEndUserAfterWindowsResetFunc = func(ctx context.Context, opts ...fleet.DatastoreEnrollOrbitOption) (bool, error) {
+				return c.reset, nil
+			}
+			f.ds.WindowsZeroTouchHoldAllowedFunc = func(ctx context.Context, hostInfo fleet.OrbitHostInfo, mdmEnabled bool) (bool, error) {
+				return true, nil
+			}
+			f.ds.MaybeAssociateHostWithScimUserFunc = func(ctx context.Context, hostID uint) error { return nil }
+			var gotHold fleet.WindowsZeroTouchEnrollHold
+			f.ds.EnrollOrbitFunc = func(ctx context.Context, opts ...fleet.DatastoreEnrollOrbitOption) (*fleet.Host, error) {
+				gotHold = orbitEnrollConfig(opts).WindowsZeroTouchHold
+				return &fleet.Host{ID: 42, UUID: f.row.HardwareUUID, Platform: c.platform}, nil
+			}
+			ctx := f.ctx
+			if c.premium {
+				ctx = license.NewContext(ctx, &fleet.LicenseInfo{Tier: fleet.TierPremium})
+			}
+			info := f.orbitInfo()
+			info.Platform = c.platform
+			info.WindowsZeroTouch = true
+
+			_, err := f.svc.EnrollOrbit(ctx, info, "shared-secret", "")
+			require.NoError(t, err)
+			assert.Equal(t, c.wantHold, gotHold)
+			assert.Equal(t, c.checksAllowed, f.ds.WindowsZeroTouchHoldAllowedFuncInvoked)
+		})
+	}
 }
 
 func TestRecordOrbitConfigFallbackChanges(t *testing.T) {
