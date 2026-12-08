@@ -2610,17 +2610,24 @@ if [[ -n "$FLEET_SERVICE" && "$ECS_LIVE" == true ]]; then
       --region "$REGION" --output json 2>/dev/null \
       | jq -e '[.taskDefinition.containerDefinitions[].environment[]? | select(.name == "FLEET_S3_SOFTWARE_INSTALLERS_CLOUDFRONT_URL" and .value != "")] | length > 0' >/dev/null; then
     egress_cdn=true
-    egress_notes+=("installers are served from CloudFront: the access logs don't see their bytes")
+    egress_notes+=("installers are served from CloudFront: the access logs don't see their bytes, so repeats aren't estimated")
   fi
 fi
 
+# Repeats are unknown, not $0, when Fleet's logs see none of the downloads the access logs
+# saw (no debug logging), or behind CloudFront, where the average download is a redirect.
 EGRESS=$(jq -n --argjson alb "$egress_alb" --argjson hosts "$egress_hosts" --argjson hours "$egress_hours" \
   --argjson price "$CDN_PRICE_PER_GB" --argjson cdn "$egress_cdn" \
   --argjson notes "$(printf '%s\n' ${egress_notes[@]+"${egress_notes[@]}"} | jq -R . | jq -s 'map(select(. != ""))')" '
   def r2: . * 100 | round / 100;
   ($alb.bytes // null) as $bytes
   | (if $alb != null and ($alb.requests // 0) > 0 then $alb.bytes / $alb.requests else null end) as $avg
-  | (if $hosts != null and $avg != null then $hosts.repeating_downloads * $avg else null end) as $rbytes
+  | ($hosts != null and ($hosts.downloads // 0) == 0 and ($alb.requests // 0) > 0) as $no_host_logs
+  | (if $hosts != null and $avg != null and ($cdn or $no_host_logs | not)
+     then $hosts.repeating_downloads * $avg else null end) as $rbytes
+  | (if $no_host_logs
+     then $notes + ["Fleet logs show no installer downloads but the access logs show \($alb.requests) (debug logging off?): repeats not estimated"]
+     else $notes end) as $notes
   | {
       installer_downloads: $alb,
       hosts: $hosts,
