@@ -2,7 +2,7 @@ import React from "react";
 
 import ActivityItem from "components/ActivityItem";
 import { ActivityType } from "interfaces/activity";
-import { isMobilePlatform } from "interfaces/platform";
+import { isAppleTV, isMobilePlatform } from "interfaces/platform";
 import {
   getInstallUninstallStatusPredicate,
   getInstallUninstallStatusPredicatePassive,
@@ -16,16 +16,18 @@ const baseClass = "installed-software-activity-item";
 
 // Mirror of GlobalActivityItem's makeVersionSuffix so the host activity feed
 // reads the same "<App> (Version name)" copy as the dashboard. macOS VPP
-// activities carry version_name ("Default version") too; scope the mobile
-// suffix so macOS copy stays unchanged. Windows MS Store app activities opt
-// in via the flag: every version there is admin-named and belongs in copy.
+// activities carry version_name ("Default version") too; scope the suffix to
+// the versioned platforms so macOS copy stays unchanged. Windows MS Store app
+// activities opt in via the flag: every version there is admin-named and
+// belongs in copy.
 const makeVersionSuffix = (
   platform: string | undefined,
   versionName: string | undefined,
   isAppStoreAppActivity = false
 ): string => {
   if (!versionName) return "";
-  if (isMobilePlatform(platform || "")) return ` (${versionName})`;
+  if (isMobilePlatform(platform || "") || isAppleTV(platform || ""))
+    return ` (${versionName})`;
   if (isAppStoreAppActivity && platform === "windows")
     return ` (${versionName})`;
   return "";

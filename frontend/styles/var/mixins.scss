@@ -558,3 +558,16 @@ $max-width: 2560px;
     }
   }
 }
+
+// One block of a staggered page entrance: fades in and rises, later rows
+// after earlier ones and, within a row, left to right. `backwards` hides the
+// block during its delay without leaving a transform behind afterwards (a
+// leftover transform would trap position: fixed descendants such as modals).
+@mixin main-content-enter($row, $column: 0) {
+  $delay: $row * 100ms + $column * 40ms;
+
+  @media (prefers-reduced-motion: no-preference) {
+    animation: main-content-enter 750ms cubic-bezier(0.2, 0.8, 0.2, 1) $delay
+      backwards;
+  }
+}

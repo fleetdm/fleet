@@ -19,6 +19,7 @@ import { formatWeekdayList } from "interfaces/patch_deadline_settings";
 import {
   AppleDisplayPlatform,
   isAndroid,
+  isAppleTV,
   isIPadOrIPhone,
   isMobilePlatform,
   PLATFORM_DISPLAY_NAMES,
@@ -70,7 +71,7 @@ const getProfilesPlatformDisplayName = (
 ) => {
   switch (platform) {
     case "apple":
-      return "macOS, iOS, and iPadOS";
+      return "macOS, iOS, iPadOS, and tvOS";
     case "android":
       return "Android";
     case "windows":
@@ -192,7 +193,8 @@ const makeVersionSuffix = (
   isAppStoreAppActivity = false
 ): string => {
   if (!versionName) return "";
-  if (isMobilePlatform(platform || "")) return ` (${versionName})`;
+  if (isMobilePlatform(platform || "") || isAppleTV(platform || ""))
+    return ` (${versionName})`;
   if (isAppStoreAppActivity && platform === "windows")
     return ` (${versionName})`;
   return "";
@@ -2474,6 +2476,20 @@ const TAGGED_TEMPLATES = {
       </>
     );
   },
+  addedLabelToHost: (activity: IActivity) => (
+    <>
+      {" "}
+      added the label <b>{activity.details?.label_name}</b> to{" "}
+      <b>{activity.details?.host_display_name}</b>.
+    </>
+  ),
+  removedLabelFromHost: (activity: IActivity) => (
+    <>
+      {" "}
+      removed the label <b>{activity.details?.label_name}</b> from{" "}
+      <b>{activity.details?.host_display_name}</b>.
+    </>
+  ),
 
   createdCustomVariable: (activity: IActivity) => {
     const { custom_variable_name } = activity.details || {};
@@ -2538,6 +2554,9 @@ const TAGGED_TEMPLATES = {
         break;
       case "ipados":
         platformText = "iPadOS";
+        break;
+      case "tvos":
+        platformText = "tvOS";
         break;
       default:
         platformText = capitalize(platform); // e.g. Windows, Android
@@ -2849,6 +2868,9 @@ const getDetail = (activity: IActivity, isPremiumTier: boolean) => {
     }
     case ActivityType.EditedIpadosMinVersion: {
       return TAGGED_TEMPLATES.editedAppleosMinVersion("iPadOS", activity);
+    }
+    case ActivityType.EditedTvosMinVersion: {
+      return TAGGED_TEMPLATES.editedAppleosMinVersion("tvOS", activity);
     }
     case ActivityType.EnabledMacosUpdateNewHosts: {
       return TAGGED_TEMPLATES.enabledAppleosUpdateNewHosts("macOS", activity);
@@ -3288,6 +3310,12 @@ const getDetail = (activity: IActivity, isPremiumTier: boolean) => {
     }
     case ActivityType.DeletedLabel: {
       return TAGGED_TEMPLATES.deletedLabel(activity);
+    }
+    case ActivityType.AddedLabelToHost: {
+      return TAGGED_TEMPLATES.addedLabelToHost(activity);
+    }
+    case ActivityType.RemovedLabelFromHost: {
+      return TAGGED_TEMPLATES.removedLabelFromHost(activity);
     }
     case ActivityType.EscrowedDiskEncryptionKey: {
       return TAGGED_TEMPLATES.escrowedDiskEncryptionKey(activity);

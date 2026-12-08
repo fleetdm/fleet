@@ -21,6 +21,8 @@ import {
   isMsStoreApp,
   NO_VERSION_OR_HOST_DATA_SOURCES,
   SCRIPT_PACKAGE_SOURCES,
+  isAppleMdmOnlySoftware,
+  isAppleMdmOnlySoftwareSource,
 } from "interfaces/software";
 
 import {
@@ -89,7 +91,7 @@ export const getActionButtonState = ({
   // Microsoft Store (Windows) app_store_apps install via fleetd scripts, not
   // MDM, so they take the script-package path for gating and uninstall.
   const isMdmManagedAppStore =
-    ["ipados", "ios"].includes(platform) ||
+    isAppleMdmOnlySoftware(platform) ||
     (!!appStoreApp && !isMsStoreApp(appStoreApp));
 
   // Pending states take priority
@@ -294,9 +296,7 @@ export const HostInstallerActionCell = ({
   const uninstallScriptAvailable =
     !sourceMayLackUninstallScript || !!pkg?.has_uninstall_script;
 
-  const isIpaPackage =
-    (software.source === "ios_apps" || software.source === "ipados_apps") &&
-    !!pkg;
+  const isIpaPackage = isAppleMdmOnlySoftwareSource(software.source) && !!pkg;
 
   const msStoreApp = isMsStoreApp(app_store_app) ? app_store_app : null;
 

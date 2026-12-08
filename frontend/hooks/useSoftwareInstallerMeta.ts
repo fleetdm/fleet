@@ -8,7 +8,7 @@ import {
   ISoftwarePackage,
   IAppStoreApp,
   isSoftwarePackage,
-  isIpadOrIphoneSoftwareSource,
+  isAppleMdmOnlySoftwareSource,
   isMsStoreApp as isMsStoreAppRow,
   InstallerType,
 } from "interfaces/software";
@@ -69,14 +69,15 @@ export const useSoftwareInstaller = (
     const cardInfo = getInstallerCardInfo(softwareTitle);
     const { softwareInstaller, source } = cardInfo;
 
-    const isIosOrIpadosApp = isIpadOrIphoneSoftwareSource(source);
+    const isIosOrIpadosApp = isAppleMdmOnlySoftwareSource(source);
 
     const installerType: InstallerType = isSoftwarePackage(softwareInstaller)
       ? "package"
       : "app-store";
 
     const isAndroidPlayStoreApp =
-      "platform" in softwareInstaller && isAndroid(softwareInstaller.platform);
+      "platform" in softwareInstaller &&
+      isAndroid(softwareInstaller.platform ?? "");
 
     const isAndroidPlayStoreWebApp =
       isAndroidPlayStoreApp && "app_store_id" in softwareInstaller

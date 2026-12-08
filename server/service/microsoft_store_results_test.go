@@ -211,15 +211,15 @@ func TestMicrosoftStoreRetryNilSafety(t *testing.T) {
 	host := &fleet.Host{ID: 1}
 	neither := &fleet.HostSoftwareInstallerResult{PolicyID: new(storeResultPolicyID), AttemptNumber: new(1)}
 
-	ds.GetSoftwareInstallResultsFunc = func(ctx context.Context, installUUID string) (*fleet.HostSoftwareInstallerResult, error) {
-		return neither, nil
-	}
-	attempt, err := svc.getSoftwareInstallerAttemptNumber(t.Context(), host, "install-uuid")
+	attempt, err := svc.getSoftwareInstallerAttemptNumber(t.Context(), host, neither)
 	require.NoError(t, err)
 	require.Nil(t, attempt)
 
+	shouldRetry, err := svc.shouldRetryPolicyAutomationSoftwareInstall(t.Context(), host, neither)
+	require.NoError(t, err)
+	require.False(t, shouldRetry)
+
 	require.Error(t, svc.retrySoftwareInstall(t.Context(), host, neither, false))
-	require.Error(t, svc.retryPolicyAutomationSoftwareInstall(t.Context(), host, neither))
 	require.False(t, ds.InsertSoftwareInstallRequestFuncInvoked)
 	require.False(t, ds.InsertMicrosoftStoreAppInstallRequestFuncInvoked)
 }

@@ -1590,31 +1590,43 @@ func TestUpdateAppStoreAppActivityToken(t *testing.T) {
 
 func TestUpdateAppStoreAppActivityKeepsStoredSettings(t *testing.T) {
 	t.Parallel()
-	ctx := viewer.NewContext(t.Context(), viewer.Viewer{User: &fleet.User{GlobalRole: new(fleet.RoleAdmin)}})
 
-	ds := new(mock.Store)
-	svc := newTestService(t, ds)
-	calls := 0
-	ds.GetAppStoreAppVersionsByTeamAndTitleIDFunc = func(context.Context, uint, uint) ([]*fleet.VPPAppStoreApp, error) {
-		calls++
-		app := &fleet.VPPAppStoreApp{AdamID: "100", Platform: fleet.IOSPlatform, Name: "Canva", VPPAppsTeamsID: 1}
-		if calls == 1 {
-			app.Configuration = json.RawMessage(`<dict></dict>`)
-			app.LabelsIncludeAny = []fleet.SoftwareScopeLabel{{LabelID: 3, LabelName: "Staging"}}
-		}
-		// later reads simulate a lagging replica that still shows no labels or configuration
-		return []*fleet.VPPAppStoreApp{app}, nil
-	}
-	ds.InsertVPPAppWithTeamFunc = func(_ context.Context, app *fleet.VPPApp, _ *uint, _ *uint) (*fleet.VPPApp, error) {
-		return &fleet.VPPApp{AppTeamID: 1}, nil
-	}
-	ds.GetVPPTokenFunc = func(context.Context, uint) (*fleet.VPPTokenDB, error) { return nil, nil }
+	for _, tc := range []struct {
+		platform    fleet.InstallableDevicePlatform
+		selfService bool
+	}{
+		{fleet.IOSPlatform, true},
+		{fleet.TVOSPlatform, false},
+	} {
+		t.Run(string(tc.platform), func(t *testing.T) {
+			t.Parallel()
+			ctx := viewer.NewContext(t.Context(), viewer.Viewer{User: &fleet.User{GlobalRole: new(fleet.RoleAdmin)}})
 
-	// A partial edit (no labels, no configuration) still reports the stored ones, taken from the pre-update read.
-	_, act, err := svc.UpdateAppStoreApp(ctx, 5, nil, fleet.AppStoreAppUpdatePayload{SelfService: new(true)})
-	require.NoError(t, err)
-	require.Equal(t, []fleet.ActivitySoftwareLabel{{ID: 3, Name: "Staging"}}, act.LabelsIncludeAny)
-	require.JSONEq(t, `"<dict></dict>"`, string(act.Configuration))
+			ds := new(mock.Store)
+			svc := newTestService(t, ds)
+			calls := 0
+			ds.GetAppStoreAppVersionsByTeamAndTitleIDFunc = func(context.Context, uint, uint) ([]*fleet.VPPAppStoreApp, error) {
+				calls++
+				app := &fleet.VPPAppStoreApp{AdamID: "100", Platform: tc.platform, Name: "Canva", VPPAppsTeamsID: 1}
+				if calls == 1 {
+					app.Configuration = json.RawMessage(`<dict></dict>`)
+					app.LabelsIncludeAny = []fleet.SoftwareScopeLabel{{LabelID: 3, LabelName: "Staging"}}
+				}
+				// later reads simulate a lagging replica that still shows no labels or configuration
+				return []*fleet.VPPAppStoreApp{app}, nil
+			}
+			ds.InsertVPPAppWithTeamFunc = func(_ context.Context, app *fleet.VPPApp, _ *uint, _ *uint) (*fleet.VPPApp, error) {
+				return &fleet.VPPApp{AppTeamID: 1}, nil
+			}
+			ds.GetVPPTokenFunc = func(context.Context, uint) (*fleet.VPPTokenDB, error) { return nil, nil }
+
+			// A partial edit (no labels, no configuration) still reports the stored ones, taken from the pre-update read.
+			_, act, err := svc.UpdateAppStoreApp(ctx, 5, nil, fleet.AppStoreAppUpdatePayload{SelfService: new(tc.selfService)})
+			require.NoError(t, err)
+			require.Equal(t, []fleet.ActivitySoftwareLabel{{ID: 3, Name: "Staging"}}, act.LabelsIncludeAny)
+			require.JSONEq(t, `"<dict></dict>"`, string(act.Configuration))
+		})
+	}
 }
 
 const batchVPPTeamName = "📱 Mobile"
@@ -3952,7 +3964,7 @@ func TestBatchAssociateVPPAppsMicrosoftStore(t *testing.T) {
 	t.Run("an unsupported platform lists Windows", func(t *testing.T) {
 		fx, _ := setup(t, false, nil)
 		err := fx.apply(false, fleet.VPPBatchPayload{AppStoreID: "100", Platform: fleet.InstallableDevicePlatform("linux"), InstallScript: new("x")})
-		require.Equal(t, "platform must be one of 'ios', 'ipados', 'darwin', 'android', or 'windows'", vppErrMessage(t, err))
+		require.Equal(t, "platform must be one of 'ios', 'ipados', 'tvos', 'darwin', 'android', or 'windows'", vppErrMessage(t, err))
 	})
 }
 
@@ -3964,4 +3976,21 @@ func TestAppStoreAppScriptFieldsErrorNamesFirstInvalidScript(t *testing.T) {
 		err := appStoreAppScriptFieldsError("Couldn't add software.", "", fleet.WindowsPlatform, tooLarge, nil, nil, tooLarge)
 		require.Equal(t, "Couldn't add software. install_script validation failed: "+fleet.RunScriptSavedMaxLenErrMsg, vppErrMessage(t, err))
 	}
+}
+
+func TestVPPBatchPayloadPlatformsTvOS(t *testing.T) {
+	apple := []fleet.InstallableDevicePlatform{fleet.MacOSPlatform, fleet.IOSPlatform, fleet.IPadOSPlatform}
+
+	got := vppBatchPayloadPlatforms(fleet.VPPBatchPayload{AppStoreID: "1234567"})
+	require.Equal(t, append(slices.Clone(apple), fleet.TVOSPlatform), got)
+
+	got = vppBatchPayloadPlatforms(fleet.VPPBatchPayload{AppStoreID: "1234567", SelfService: true})
+	require.Equal(t, apple, got)
+
+	got = vppBatchPayloadPlatforms(fleet.VPPBatchPayload{AppStoreID: "1234567", SelfService: true, Platform: fleet.TVOSPlatform})
+	require.Equal(t, []fleet.InstallableDevicePlatform{fleet.TVOSPlatform}, got)
+
+	require.Error(t, validateVPPBatchPayloadPlatform(fleet.TVOSPlatform, "1234567", true))
+	require.NoError(t, validateVPPBatchPayloadPlatform(fleet.TVOSPlatform, "1234567", false))
+	require.NoError(t, validateVPPBatchPayloadPlatform(fleet.IPadOSPlatform, "1234567", true))
 }

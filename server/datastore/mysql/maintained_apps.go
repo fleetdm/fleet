@@ -171,11 +171,21 @@ func (ds *Datastore) ReconcileMaintainedAppSoftwareNames(ctx context.Context) er
 // byte-exact, disagree with the UPDATE's own predicate, and re-select case-only differences
 // on every run.
 //
-// additional_identifier is 1 for ios_apps and 2 for ipados_apps, so requiring 0 keeps a macOS
+// additional_identifier is 1 for ios_apps, 2 for ipados_apps and 3 for tvos_apps, so requiring 0 keeps a macOS
 // app's canonical name off its iOS and iPadOS sibling titles, which are distinct products
 // that happen to share a bundle identifier. `software` has no such column, so it excludes
 // those sources directly.
 const (
+	// supersededDarwinApps are discontinued macOS apps whose bundle identifier a current app now
+	// reports (see darwinIdentifierOverrides in the maintained apps sync). The catalog still
+	// lists them for the fleets that added them, but they no longer name software, by identifier
+	// or through their installers: that software is the current app.
+	//
+	// Codex: OpenAI rebuilt ChatGPT on it, so com.openai.codex software is ChatGPT.
+	//
+	// TODO: remove once the catalog drops codex-app/darwin.
+	supersededDarwinApps = `('codex-app/darwin')`
+
 	// title_id -> name, for titles linked to a single app via their installer. GROUP BY also
 	// collapses a title's per-team installer rows to avoid fan-out.
 	catalogNamesByTitle = `
@@ -183,6 +193,7 @@ const (
 		FROM software_installers si
 		JOIN fleet_maintained_apps fma
 			ON fma.id = si.fleet_maintained_app_id AND fma.platform = 'darwin'
+			AND fma.slug NOT IN ` + supersededDarwinApps + `
 		WHERE si.title_id IS NOT NULL
 		GROUP BY si.title_id
 		HAVING COUNT(DISTINCT fma.name) = 1`
@@ -191,7 +202,7 @@ const (
 	catalogNamesByIdentifier = `
 		SELECT unique_identifier, MIN(name) AS name
 		FROM fleet_maintained_apps
-		WHERE platform = 'darwin'
+		WHERE platform = 'darwin' AND slug NOT IN ` + supersededDarwinApps + `
 		GROUP BY unique_identifier
 		HAVING COUNT(DISTINCT name) = 1`
 
@@ -222,7 +233,7 @@ const (
 		FROM (` + catalogNamesByIdentifier + `) fma
 		STRAIGHT_JOIN software s
 			ON s.bundle_identifier = fma.unique_identifier
-			AND s.source NOT IN ('ios_apps', 'ipados_apps')
+			AND s.source NOT IN ('ios_apps', 'ipados_apps', 'tvos_apps')
 		WHERE s.name <> fma.name
 		LIMIT ?`
 
@@ -675,14 +686,7 @@ func (ds *Datastore) ListAvailableFleetMaintainedApps(ctx context.Context, teamI
 func (ds *Datastore) GetFMANamesByIdentifier(ctx context.Context) (map[string]string, error) {
 	// Only identifiers mapping to one FMA name; shared ones (Firefox/ESR) have no
 	// single canonical name, so callers fall back to the osquery-reported name.
-	query := `
-		SELECT unique_identifier, MIN(name) AS name
-		FROM fleet_maintained_apps
-		WHERE platform = 'darwin'
-		GROUP BY unique_identifier
-		HAVING COUNT(DISTINCT name) = 1`
-
-	rows, err := ds.reader(ctx).QueryContext(ctx, query)
+	rows, err := ds.reader(ctx).QueryContext(ctx, catalogNamesByIdentifier)
 	if err != nil {
 		return nil, ctxerr.Wrap(ctx, err, "query FMA names by identifier")
 	}

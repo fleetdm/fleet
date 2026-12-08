@@ -1721,6 +1721,17 @@ func TestCPEFromSoftwareIntegration(t *testing.T) {
 			cpe: "cpe:2.3:a:microsoft:python_extension:2024.2.1:*:*:*:*:visual_studio_code:*:*",
 		},
 		{
+			// Without a translation, the Live Server extension didn't match ritwickdey:live_server,
+			// so its CVEs (like CVE-2025-65717) were never reported.
+			software: fleet.Software{
+				Name:    "ritwickdey.liveserver",
+				Source:  "vscode_extensions",
+				Version: "5.7.10",
+				Vendor:  "Ritwick Dey",
+			},
+			cpe: "cpe:2.3:a:ritwickdey:live_server:5.7.10:*:*:*:*:visual_studio_code:*:*",
+		},
+		{
 			software: fleet.Software{
 				Name:    "ms-toolsai.jupyter",
 				Source:  "vscode_extensions",
@@ -2041,6 +2052,17 @@ func TestCPEFromSoftwareIntegration(t *testing.T) {
 			}, cpe: "cpe:2.3:a:hashicorp:vault:1.4.0:*:*:*:*:macos:*:*",
 		},
 		{
+			// Without a translation, Homebrew's "openvpn" formula matched aviatrix:openvpn (the
+			// Aviatrix VPN Client) instead of openvpn:openvpn.
+			software: fleet.Software{
+				Name:             "openvpn",
+				Source:           "homebrew_packages",
+				Version:          "2.6.13",
+				Vendor:           "",
+				BundleIdentifier: "",
+			}, cpe: "cpe:2.3:a:openvpn:openvpn:2.6.13:*:*:*:*:macos:*:*",
+		},
+		{
 			software: fleet.Software{
 				Name:             "pass",
 				Source:           "homebrew_packages",
@@ -2159,6 +2181,22 @@ func TestCPEFromSoftwareIntegration(t *testing.T) {
 		{
 			software: fleet.Software{
 				Name:    "Firefox ESR.app",
+				Source:  "apps",
+				Version: "128.14.0",
+			},
+			cpe: "cpe:2.3:a:mozilla:firefox:128.14.0:*:*:*:esr:macos:*:*",
+		},
+		{
+			software: fleet.Software{
+				Name:    "Firefox",
+				Source:  "apps",
+				Version: "137.0.2",
+			},
+			cpe: "cpe:2.3:a:mozilla:firefox:137.0.2:*:*:*:*:macos:*:*",
+		},
+		{
+			software: fleet.Software{
+				Name:    "Firefox ESR",
 				Source:  "apps",
 				Version: "128.14.0",
 			},

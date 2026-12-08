@@ -11,8 +11,8 @@ import MainContent from "components/MainContent";
 import AndroidLatestVersionWithTooltip from "components/MDM/AndroidLatestVersionWithTooltip";
 import MsStoreLatestVersionWithTooltip from "components/MDM/MsStoreLatestVersionWithTooltip";
 import PageDescription from "components/PageDescription";
+import PageLoadingSpinner from "components/PageLoadingSpinner";
 import SectionHeader from "components/SectionHeader";
-import Spinner from "components/Spinner";
 import TeamsHeader from "components/TeamsHeader";
 import { notify } from "components/ToastNotification";
 import TooltipWrapper from "components/TooltipWrapper";
@@ -27,7 +27,7 @@ import {
   IAppStoreApp,
   IAppStoreAppVersion,
   isAndroidSoftwareSource,
-  isIpadOrIphoneSoftwareSource,
+  isAppleMdmOnlySoftwareSource,
   isMsStoreApp,
   ISoftwareInstallPolicyUI,
   ISoftwarePackage,
@@ -237,7 +237,7 @@ const SoftwareTitleDetailsPage = ({
   const canActivateMultipleVersions =
     !!isPremiumTier &&
     !!softwareTitle?.app_store_apps?.length &&
-    (isIpadOrIphoneSoftwareSource(softwareTitle.source) ||
+    (isAppleMdmOnlySoftwareSource(softwareTitle.source) ||
       isAndroidSoftwareSource(softwareTitle.source) ||
       isMsStoreApp(softwareTitle.app_store_apps[0]));
 
@@ -393,7 +393,7 @@ const SoftwareTitleDetailsPage = ({
       if (!appStore) return null;
       const { labels, kind } = pickLabels(appStore);
       const isAndroidPlayStoreApp = appStore.platform === "android";
-      const isIosOrIpadosApp = isIpadOrIphoneSoftwareSource(title.source);
+      const isIosOrIpadosApp = isAppleMdmOnlySoftwareSource(title.source);
       return (
         <LibraryItemAccordion
           filename={getDisplayedSoftwareName(
@@ -441,7 +441,7 @@ const SoftwareTitleDetailsPage = ({
     const renderAppStoreVersionRow = (version: IAppStoreAppVersion) => {
       const { labels, kind } = pickLabels(version);
       const isAndroidPlayStoreApp = version.platform === "android";
-      const isIosOrIpadosApp = isIpadOrIphoneSoftwareSource(title.source);
+      const isIosOrIpadosApp = isAppleMdmOnlySoftwareSource(title.source);
       return (
         <LibraryItemAccordion
           key={version.id}
@@ -571,7 +571,7 @@ const SoftwareTitleDetailsPage = ({
         installerResult?.meta.isLatestFmaVersion ?? false;
       const isScriptPackage =
         installerResult?.cardInfo.isScriptPackage ?? false;
-      const isIosOrIpadosApp = isIpadOrIphoneSoftwareSource(title.source);
+      const isIosOrIpadosApp = isAppleMdmOnlySoftwareSource(title.source);
       const perPackagePolicies = mergePolicies({
         automaticInstallPolicies: pkg.automatic_install_policies,
         patchPolicy: pkg.patch_policy,
@@ -795,7 +795,7 @@ const SoftwareTitleDetailsPage = ({
           source={title.source}
           isLoading={isSoftwareTitleLoading}
           teamIdForApi={teamIdForApi}
-          isIPadOSOrIOSApp={isIpadOrIphoneSoftwareSource(title.source)}
+          isIPadOSOrIOSApp={isAppleMdmOnlySoftwareSource(title.source)}
           isAvailableForInstall={isAvailableForInstall}
           countsUpdatedAt={title.counts_updated_at}
         />
@@ -853,7 +853,7 @@ const SoftwareTitleDetailsPage = ({
         teamId={teamIdForApi}
         // Don't send installer_id for in-house apps because delete only accepts it for custom packages.
         installerId={
-          isIpadOrIphoneSoftwareSource(title.source)
+          isAppleMdmOnlySoftwareSource(title.source)
             ? undefined
             : selected?.installer_id
         }
@@ -1038,7 +1038,7 @@ const SoftwareTitleDetailsPage = ({
 
   const renderContent = () => {
     if (isSoftwareTitleLoading) {
-      return <Spinner />;
+      return <PageLoadingSpinner />;
     }
 
     if (isSoftwareTitleError) {

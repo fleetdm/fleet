@@ -12,8 +12,10 @@ import InfoBanner from "components/InfoBanner";
 import { DropdownTargetLabelSelector } from "components/TargetLabelSelector";
 import { ITextFieldProps, TextFieldName } from "hooks/useFormValidation";
 import { ILabelSummary } from "interfaces/label";
+import { isAppleTV, isIPadOrIPhone } from "interfaces/platform";
 import {
   IAppStoreAppVersion,
+  isAppleMdmOnlySoftware,
   isMsStoreApp,
   SoftwareCategory,
 } from "interfaces/software";
@@ -67,7 +69,7 @@ export interface IVersionFormData {
 export const EMPTY_XML_SCAFFOLD = "<dict>\n  \n</dict>";
 export const EMPTY_JSON_SCAFFOLD = "{}";
 export const getEmptyConfigScaffold = (platform: string): string => {
-  if (platform === "ios" || platform === "ipados") return EMPTY_XML_SCAFFOLD;
+  if (isAppleMdmOnlySoftware(platform)) return EMPTY_XML_SCAFFOLD;
   if (platform === "windows") return "";
   return EMPTY_JSON_SCAFFOLD;
 };
@@ -286,9 +288,10 @@ interface IVersionFormFieldsProps {
   commitFields: (changes: Partial<IVersionFormData>) => void;
   getError: (name: string) => string | undefined;
   /** Platform of the title's App Store app. Drives configuration mode
-   * (XML for iOS/iPadOS, JSON for Android) and gates the auto-update
-   * and self-service sections (iOS/iPadOS only). */
-  platform: "ios" | "ipados" | "android" | string;
+   * (XML for iOS/iPadOS/tvOS, JSON for Android) and gates the auto-update
+   * section (iOS/iPadOS/tvOS) and the self-service section (iOS/iPadOS only:
+   * an Apple TV has no end user surface to install from). */
+  platform: "ios" | "ipados" | "tvos" | "android" | string;
   /** Display name of the app, used in the auto-update help text. */
   appDisplayName: string;
   labels: ILabelSummary[];
@@ -322,13 +325,16 @@ const VersionFormFields = ({
   isWebApp = false,
   disabled = false,
 }: IVersionFormFieldsProps) => {
-  const isIosOrIpados = platform === "ios" || platform === "ipados";
+  const isAppleApp = isAppleMdmOnlySoftware(platform);
   const isWindowsStore = platform === "windows";
   const [showAdvancedOptions, setShowAdvancedOptions] = useState(false);
-  const editorMode = isIosOrIpados ? "xml" : "json";
   // Windows store apps don't carry a managed configuration or auto-update
   // window; the Self-service + Categories controls still apply.
-  const showSelfServiceControls = isIosOrIpados || isWindowsStore;
+  const supportsSelfService = isIPadOrIPhone(platform) || isWindowsStore;
+  // tvOS has no self-service toggle, so its categories are always editable.
+  const showCategories =
+    isAppleTV(platform) || (supportsSelfService && formData.selfService);
+  const editorMode = isAppleApp ? "xml" : "json";
   const showConfigurationEditor = !isWebApp && !isWindowsStore;
 
   const configFieldProps = getTextFieldProps("configuration");
@@ -381,15 +387,19 @@ const VersionFormFields = ({
     });
   };
 
+  const configHelpSentence = isAppleApp
+    ? "Updating the configuration will update the app on all hosts in scope."
+    : "Customize end user experience, grant permissions, or enable auto updates. Changes update the app on all hosts in scope.";
+
   const configHelpText = (
     <>
-      Updating the configuration will update the app on all hosts in scope.{" "}
+      {configHelpSentence}{" "}
       <CustomLink
         newTab
         text="Learn more"
         url={`${LEARN_MORE_ABOUT_BASE_LINK}/${
-          isIosOrIpados
-            ? "ios-software-managed-configuration"
+          isAppleApp
+            ? "app-managed-configuration"
             : "android-software-managed-configuration"
         }`}
       />
@@ -421,7 +431,7 @@ const VersionFormFields = ({
         />
       )}
 
-      {showSelfServiceControls && (
+      {supportsSelfService && (
         <Slider
           value={formData.selfService}
           onChange={() => commitFields({ selfService: !formData.selfService })}
@@ -431,11 +441,14 @@ const VersionFormFields = ({
         />
       )}
 
-      {showSelfServiceControls && formData.selfService && (
+      {showCategories && (
         <CategoriesSelector
           onSelectCategory={onSelectCategory}
           selectedCategories={formData.categories}
-          onClickPreviewEndUserExperience={onClickPreviewEndUserExperience}
+          // The preview shows self-service, which tvOS doesn't have.
+          onClickPreviewEndUserExperience={
+            isAppleTV(platform) ? undefined : onClickPreviewEndUserExperience
+          }
           teamId={teamId}
           label="Category"
           previewButtonLabel="View end user experience"
@@ -443,7 +456,7 @@ const VersionFormFields = ({
         />
       )}
 
-      {isIosOrIpados && (
+      {isAppleApp && (
         <FormField name="auto-updates" label="Auto updates">
           <div className={`${baseClass}__auto-updates`}>
             <p className={`${baseClass}__auto-updates-help`}>
