@@ -176,8 +176,19 @@ func runAsUser(ctx context.Context, token windows.Token, executable string, args
 		return nil, nil, ctx.Err()
 	}
 
-	if _, err := windows.WaitForSingleObject(pi.Process, windows.INFINITE); err != nil {
-		return nil, nil, fmt.Errorf("wait for process: %w", err)
+	// The child can close its output and keep running, so keep honoring ctx until it exits.
+	for {
+		event, err := windows.WaitForSingleObject(pi.Process, 100)
+		if err != nil {
+			return nil, nil, fmt.Errorf("wait for process: %w", err)
+		}
+		if event == windows.WAIT_OBJECT_0 {
+			break
+		}
+		if ctx.Err() != nil {
+			_ = windows.TerminateProcess(pi.Process, 1)
+			return nil, nil, ctx.Err()
+		}
 	}
 	var code uint32
 	if err := windows.GetExitCodeProcess(pi.Process, &code); err != nil {

@@ -36,6 +36,10 @@ func TestRunAsUserChild(t *testing.T) {
 		os.Exit(0)
 	case "hang":
 		time.Sleep(time.Hour)
+	case "close-and-hang":
+		os.Stdout.Close()
+		os.Stderr.Close()
+		time.Sleep(time.Hour)
 	}
 }
 
@@ -80,5 +84,21 @@ func TestRunAsUser(t *testing.T) {
 		_, _, err := run(ctx, "hang")
 		require.ErrorIs(t, err, context.DeadlineExceeded)
 		require.Less(t, time.Since(start), 30*time.Second)
+	})
+
+	t.Run("stops a child that closed its output when the context ends", func(t *testing.T) {
+		ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+		defer cancel()
+		errc := make(chan error, 1)
+		go func() {
+			_, _, err := run(ctx, "close-and-hang")
+			errc <- err
+		}()
+		select {
+		case err := <-errc:
+			require.ErrorIs(t, err, context.DeadlineExceeded)
+		case <-time.After(30 * time.Second):
+			t.Fatal("runAsUser kept waiting for the child after the context ended")
+		}
 	})
 }
