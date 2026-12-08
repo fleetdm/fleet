@@ -322,6 +322,13 @@ func resolveInstall(home, p, versionsDir string) (path, version string) {
 }
 
 func agentBinDirs(home string, _ paths.Roots) []string {
+	return agentBinDirsFor(runtime.GOOS, home)
+}
+
+// agentBinDirsFor lists where an agent binary or its package-manager shim can
+// sit: the per-user tool dirs every platform shares, then each platform's
+// package managers and system dirs.
+func agentBinDirsFor(goos, home string) []string {
 	dirs := []string{
 		filepath.Join(home, ".local", "bin"),
 		filepath.Join(home, "bin"),
@@ -331,11 +338,31 @@ func agentBinDirs(home string, _ paths.Roots) []string {
 		filepath.Join(home, ".opencode", "bin"),
 		filepath.Join(home, ".npm-global", "bin"),
 		filepath.Join(home, "go", "bin"),
+		filepath.Join(home, ".volta", "bin"),
+		filepath.Join(home, ".asdf", "shims"),
+		filepath.Join(home, ".local", "share", "mise", "shims"),
 	}
-	if runtime.GOOS == "windows" {
-		dirs = append(dirs, filepath.Join(home, "AppData", "Roaming", "npm"))
-	} else {
-		dirs = append(dirs, "/usr/local/bin", "/opt/homebrew/bin", "/usr/bin")
+	switch goos {
+	case "windows":
+		local := filepath.Join(home, "AppData", "Local")
+		dirs = append(dirs,
+			filepath.Join(home, "AppData", "Roaming", "npm"),
+			filepath.Join(home, "scoop", "shims"),
+			filepath.Join(local, "Microsoft", "WinGet", "Links"),
+			filepath.Join(local, "Volta", "bin"),
+			filepath.Join(local, "pnpm"),
+			filepath.Join(paths.WindowsDir("ProgramData", "ProgramData"), "chocolatey", "bin"),
+			// nvm-windows points this at the active Node version, whose npm
+			// shims sit beside node.exe.
+			filepath.Join(paths.WindowsDir("ProgramFiles", "Program Files"), "nodejs"),
+		)
+	case "darwin":
+		dirs = append(dirs, "/usr/local/bin", "/opt/homebrew/bin", "/usr/bin",
+			filepath.Join(home, "Library", "pnpm"))
+	default:
+		dirs = append(dirs, "/usr/local/bin", "/opt/homebrew/bin", "/usr/bin",
+			"/snap/bin", "/home/linuxbrew/.linuxbrew/bin",
+			filepath.Join(home, ".local", "share", "pnpm"))
 	}
 	return dirs
 }

@@ -7,6 +7,7 @@
 package paths
 
 import (
+	"os"
 	"path/filepath"
 	"runtime"
 )
@@ -39,22 +40,58 @@ func For(home string) Roots {
 	return r
 }
 
+// WindowsDir returns a machine-wide Windows directory from its environment
+// variable, falling back to its conventional name on the system drive.
+func WindowsDir(env, fallback string) string {
+	if d := os.Getenv(env); d != "" {
+		return d
+	}
+	drive := os.Getenv("SystemDrive")
+	if drive == "" {
+		drive = "C:"
+	}
+	return filepath.Join(drive+`\`, fallback)
+}
+
 // NodeModulesDirs returns the global node_modules directories that may hold
 // npm-installed tools for this home: per-user npm and bun prefixes, every
-// nvm-managed Node version, and the system-wide prefixes. Directories are not
-// checked for existence.
+// version a Node version manager (nvm, nvm-windows, fnm) installed, and the
+// system-wide prefixes. Directories are not checked for existence.
 func NodeModulesDirs(home string) []string {
+	return nodeModulesDirsFor(runtime.GOOS, home)
+}
+
+func nodeModulesDirsFor(goos, home string) []string {
 	dirs := []string{
 		filepath.Join(home, ".npm-global", "lib", "node_modules"),
 		filepath.Join(home, ".bun", "install", "global", "node_modules"),
 	}
-	if runtime.GOOS == "windows" {
-		dirs = append(dirs, filepath.Join(home, "AppData", "Roaming", "npm", "node_modules"))
-	} else {
-		dirs = append(dirs, "/usr/local/lib/node_modules", "/opt/homebrew/lib/node_modules")
+	// One directory per installed Node version.
+	var versioned []string
+	switch goos {
+	case "windows":
+		dirs = append(dirs,
+			filepath.Join(home, "AppData", "Roaming", "npm", "node_modules"),
+			filepath.Join(WindowsDir("ProgramFiles", "Program Files"), "nodejs", "node_modules"),
+		)
+		versioned = []string{
+			filepath.Join(home, "AppData", "Roaming", "nvm", "*", "node_modules"),
+			filepath.Join(home, "AppData", "Local", "nvm", "*", "node_modules"),
+			filepath.Join(home, "AppData", "Roaming", "fnm", "node-versions", "*", "installation", "node_modules"),
+		}
+	default:
+		dirs = append(dirs, "/usr/local/lib/node_modules", "/opt/homebrew/lib/node_modules", "/usr/lib/node_modules")
+		versioned = []string{
+			filepath.Join(home, ".nvm", "versions", "node", "*", "lib", "node_modules"),
+			filepath.Join(home, ".local", "share", "fnm", "node-versions", "*", "installation", "lib", "node_modules"),
+			filepath.Join(home, ".fnm", "node-versions", "*", "installation", "lib", "node_modules"),
+			filepath.Join(home, "Library", "Application Support", "fnm", "node-versions", "*", "installation", "lib", "node_modules"),
+		}
 	}
-	if matches, _ := filepath.Glob(filepath.Join(home, ".nvm", "versions", "node", "*", "lib", "node_modules")); matches != nil {
-		dirs = append(dirs, matches...)
+	for _, pattern := range versioned {
+		if matches, _ := filepath.Glob(pattern); matches != nil {
+			dirs = append(dirs, matches...)
+		}
 	}
 	return dirs
 }
