@@ -183,61 +183,22 @@ As an example, you can create a policy to "block access to Office 365 on macOS d
 
 Make sure to assign the "Fleet conditional access" group to the Entra policy.
 
-## Supported Windows hosts
-
-By default, Fleet only reports a Windows host to Entra if it can confirm the host's Entra device ID. This stops end users from reporting compliance for another device. [Learn more](#stopped-reporting-a-device-id).
-
-Supported by default:
-
-- Hosts enrolled with [automatic enrollment](https://fleetdm.com/guides/windows-mdm-setup#automatic-enrollment) or [Windows Autopilot](https://fleetdm.com/guides/windows-mdm-setup#windows-autopilot).
-- Hosts where the end user turned on MDM by signing in to **Settings > Accounts > Access work or school**.
-- Hosts joined or hybrid joined to Entra.
-
-Supported only if you set [`microsoft_compliance_partner.windows_trusted_device_id_only`](https://fleetdm.com/docs/configuration/fleet-server-configuration#microsoft-compliance-partner-windows-trusted-device-id-only) to `false`:
-
-- Hosts enrolled by installing fleetd ([manual enrollment](https://fleetdm.com/guides/windows-mdm-setup#manual-enrollment)) that aren't joined to Entra, including hosts set up with a provisioning package or an OEM zero-touch service.
-
-With the option on, Entra policies that require a compliant device block these hosts. Join them to Entra to support them. With the option off, an end user on these hosts can make Fleet report their status under another device's Entra ID.
-
-To find hosts that won't work by default, add this [policy](https://fleetdm.com/securing/what-are-fleet-policies). Hosts that fail it are only supported with the option off.
-
-```sql
-SELECT 1 WHERE EXISTS (
-  SELECT 1 FROM registry
-  WHERE key LIKE 'HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Control\CloudDomainJoin\JoinInfo\%'
-) OR EXISTS (
-  SELECT 1 FROM registry
-  WHERE key LIKE 'HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Enrollments\%'
-  GROUP BY key
-  HAVING MAX(name = 'ProviderID' AND data = 'Fleet') = 1
-    AND MAX(name = 'AADResourceID' AND data != '') = 1
-);
-```
-
-Some supported hosts still aren't reported. [Learn why](#supported-host-not-reported).
-
 ## Troubleshooting
 
-### Supported host not reported
+### Fleet doesn't report a Windows host's compliance to Intune
 
-A host where the end user turned on MDM in **Access work or school** isn't reported if:
+Fleet reports a Windows host's compliance only after fleetd sends the host's Entra device ID. Check that:
 
-- **It turned on MDM before Fleet 4.94.0.**
-- **Your Entra app doesn't send the `deviceid` claim.** This can happen if you connected Fleet to Entra before 4.94.0. Fleet logs `Entra access token has no deviceid claim` when the host turns on MDM. To add the claim, follow step 20 in [Connect Fleet to Microsoft Entra ID](https://fleetdm.com/guides/windows-mdm-setup#step-2-connect-fleet-to-microsoft-entra-id).
-- **The end user reconnected their work account after MDM was turned on.** Entra issued a new device ID.
+- The host has fleetd 1.66.0 or later. Fleet doesn't report compliance for hosts with earlier versions of fleetd.
+- The logged-in user has their work account on the host. They either sign in to Windows with it (Entra joined), or they added it in **Settings > Accounts > Access work or school** (Entra registered). fleetd uses that account's Entra sign-in to prove the device ID, so it can't report it while nobody is logged in, or while the logged-in user has no work account on the host.
+- Windows has a current Entra sign-in for that account. As the logged-in user, run `dsregcmd /status` in a Command Prompt. On an Entra joined host, `AzureAdJoined` and `AzureAdPrt` are both `YES`. On an Entra registered host, `WorkplaceJoined` is `YES` and `WorkplaceTenantId` is your Entra tenant ID. If they aren't, sign out of Windows and back in, or remove the work account and add it again.
+- No other host in Fleet has the same Entra device ID. See [Duplicate hosts](#duplicate-hosts).
+- The host can reach `https://login.microsoftonline.com` directly or through a proxy set in the `HTTPS_PROXY` environment variable. fleetd doesn't use proxy auto-configuration (PAC) files or the WinHTTP proxy setting.
+- If several users are logged in at once, the user at the console has their work account on the host. fleetd uses the console user, or the first other active session when nobody is at the console.
 
-To fix it, turn MDM off and on again.
+### Duplicate hosts
 
-### Stopped reporting a device ID
-
-Fleet stops reporting a device ID if the host loses its trusted certificate for it or reports a different one. Fleet then adds a **Fleet stopped reporting Microsoft Entra device ID** activity to the host and logs a warning.
-
-Entra keeps the last status Fleet reported for that device, which might be compliant. To block it:
-
-1. In Entra, go to **Devices > All devices** and search for the device ID from the activity.
-2. If the device isn't this host, or is this host's old device from before it rejoined Entra, select it and select **Disable**.
-
-If the host now reports a new device ID, it keeps access through the new one. If the host has no trusted certificate and the device is this host, see [Supported Windows hosts](#supported-windows-hosts) and [Supported host not reported](#supported-host-not-reported).
+An Entra device ID can belong to only one host in Fleet. If the same device shows up as two hosts, for example after you replace its motherboard or rebuild a VM from the same disk, Fleet keeps reporting the host that reported the device ID first. The other host's compliance isn't reported until you delete the old host in Fleet.
 
 ## Disable
 
@@ -262,7 +223,7 @@ On that scenario, after hitting "Continue" the user will be redirected to https:
 Users enroll their hosts to Entra via the [Settings > Access work or school workflow](
 https://support.microsoft.com/en-us/account-billing/join-your-work-device-to-your-work-or-school-network-ef4d6adb-5095-4e51-829e-5457430f3973).
 
-Some Windows hosts aren't supported by default. [Learn more](#supported-windows-hosts).
+Fleet reports a Windows host's compliance to Intune while a user with their work account on the host is logged in. That's a user who signs in to Windows with their work account, or a user who signs in with a local account and added their work account in **Settings > Accounts > Access work or school**. Fleet reports the host within a few minutes of that user logging in.
 
 ### Access blocked experience
 
