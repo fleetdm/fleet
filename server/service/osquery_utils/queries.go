@@ -4853,8 +4853,6 @@ func maybeUpdateLastRestartedAt(now time.Time, host *fleet.Host) {
 	host.LastRestartedAt = newLastRestartedAt
 }
 
-// hostHasLiveAutopilotRecord reports whether the host was created by the Windows Autopilot sync and its device is still
-// registered, which is what distinguishes an Autopilot enrollment from an ordinary Windows one.
 // HostSetUpWithWindowsZeroTouch reports whether Fleet holds, or held, the host for Windows zero-touch setup. Such a host is set up
 // without its end user, like an Autopilot one, so its MDM enrollment is automatic.
 func HostSetUpWithWindowsZeroTouch(ctx context.Context, ds fleet.Datastore, hostID uint) (bool, error) {
@@ -4869,6 +4867,8 @@ func HostSetUpWithWindowsZeroTouch(ctx context.Context, ds fleet.Datastore, host
 	}
 }
 
+// hostHasLiveAutopilotRecord reports whether the host was created by the Windows Autopilot sync and its device is still
+// registered, which is what distinguishes an Autopilot enrollment from an ordinary Windows one.
 func hostHasLiveAutopilotRecord(ctx context.Context, ds fleet.Datastore, hostID uint) (bool, error) {
 	_, err := ds.GetHostAutopilotDevice(ctx, hostID)
 	switch {
