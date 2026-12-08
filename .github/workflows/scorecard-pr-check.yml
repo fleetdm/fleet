@@ -108,6 +108,12 @@ jobs:
               });
             }
 
+            // Helper function to find details that were added in the PR
+            function findNewDetails(prDetails, baseDetails) {
+              const baseSet = new Set(baseDetails);
+              return prDetails.filter(detail => !baseSet.has(detail));
+            }
+
             // Helper function to filter out Info-level details
             function filterInfoDetails(details) {
               return details.filter(detail => !detail.startsWith('Info:'));
@@ -136,6 +142,7 @@ jobs:
               else if (prCheck.score < baseCheck.score) {
                 const significantDetails = filterInfoDetails(prCheck.details);
                 const baseDetailsSignificant = filterInfoDetails(baseCheck.details);
+                const newDetails = findNewDetails(significantDetails, baseDetailsSignificant);
                 newIssues.push({
                   name: checkName,
                   prScore: prCheck.score,
@@ -143,7 +150,7 @@ jobs:
                   prDetailCount: significantDetails.length,
                   baseDetailCount: baseDetailsSignificant.length,
                   reason: prCheck.reason,
-                  prDetails: significantDetails
+                  prDetails: newDetails
                 });
               }
               // For checks with details (like Vulnerabilities), compare non-Info detail counts
@@ -156,11 +163,16 @@ jobs:
                 
                 // Only flag as regression if significant (non-Info) details increased
                 if (prDetailsSignificant.length > baseDetailsSignificant.length) {
+                  const newDetails = findNewDetails(prDetailsSignificant, baseDetailsSignificant);
+                  if (newDetails.length === 0) {
+                    return;
+                  }
+
                   newIssues.push({
                     name: checkName,
                     prScore: prCheck.score,
                     baseScore: baseCheck.score,
-                    prDetails: prDetailsSignificant,
+                    prDetails: newDetails,
                     prDetailCount: prDetailsSignificant.length,
                     baseDetailCount: baseDetailsSignificant.length,
                     reason: prCheck.reason
@@ -180,7 +192,7 @@ jobs:
                 console.log(`    Non-Info detail count: ${issue.baseDetailCount ?? 'N/A'} → ${issue.prDetailCount}`);
                 console.log(`    Reason: ${issue.reason}`);
                 if (issue.prDetails.length > 0) {
-                  console.log('    Current details:');
+                  console.log('    Relevant details:');
                   issue.prDetails.forEach(detail => {
                     console.log(`      • ${detail}`);
                   });
@@ -245,7 +257,7 @@ jobs:
               summary += `**Reason**: ${issue.reason}\n`;
 
               if (details.length > 0) {
-                summary += '\n**Current details**:\n';
+                summary += '\n**Relevant details**:\n';
                 details.forEach(detail => {
                   summary += `- ${detail}\n`;
                 });
