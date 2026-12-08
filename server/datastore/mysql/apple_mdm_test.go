@@ -15718,6 +15718,39 @@ func testAppleMDMCheckinTakesHostFromAgent(t *testing.T, ds *Datastore) {
 		require.True(t, host.PolicyUpdatedAt.Before(reported))
 	})
 
+	t.Run("agent with a host identity certificate", func(t *testing.T) {
+		serial, agentUUID, udid := "SERIAL-"+uuid.NewString()[:8], uuid.NewString(), uuid.NewString()
+		agent := agentEnroll(t, agentUUID, "", serial)
+		ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+			res, err := q.ExecContext(ctx, `INSERT INTO host_identity_scep_serials () VALUES ()`)
+			if err != nil {
+				return err
+			}
+			certSerial, err := res.LastInsertId()
+			if err != nil {
+				return err
+			}
+			_, err = q.ExecContext(ctx, `
+				INSERT INTO host_identity_scep_certificates (serial, host_id, name, not_valid_before, not_valid_after, certificate_pem, public_key_raw)
+				VALUES (?, ?, ?, ?, ?, ?, ?)`,
+				certSerial, agent.ID, agentUUID, time.Now().Add(-time.Hour), time.Now().Add(24*time.Hour), "-----BEGIN CERTIFICATE-----", []byte{0x04})
+			return err
+		})
+
+		mdmCheckin(t, udid, serial)
+		requireTaken(t, load(t, agent.ID), udid)
+		var unrevoked int
+		ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+			return sqlx.GetContext(ctx, q, &unrevoked,
+				`SELECT COUNT(*) FROM host_identity_scep_certificates WHERE host_id = ? AND revoked = 0`, agent.ID)
+		})
+		require.Zero(t, unrevoked)
+
+		// the device's own fleetd enrolls without the agent's certificate
+		own := agentEnroll(t, udid, "", serial)
+		require.Equal(t, agent.ID, own.ID)
+	})
+
 	t.Run("device whose serial isn't attested", func(t *testing.T) {
 		serial, agentUUID, udid := "SERIAL-"+uuid.NewString()[:8], uuid.NewString(), uuid.NewString()
 		agent := agentEnroll(t, agentUUID, "", serial)

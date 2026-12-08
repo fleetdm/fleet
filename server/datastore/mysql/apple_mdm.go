@@ -1692,6 +1692,12 @@ func takeAppleHostFromAgentDB(ctx context.Context, tx sqlx.ExtContext, logger *s
 			return ctxerr.Wrapf(ctx, err, "clear agent %s of apple host", table)
 		}
 	}
+	// The agent's host identity certificate would otherwise make every enrollment over the host prove it holds that
+	// certificate, which the device's own fleetd can't.
+	if _, err := tx.ExecContext(ctx, `UPDATE host_identity_scep_certificates SET revoked = 1 WHERE host_id = ? AND revoked = 0`,
+		matched.ID); err != nil {
+		return ctxerr.Wrap(ctx, err, "revoke agent host identity certificates of apple host")
+	}
 	never := common_mysql.GetDefaultNonZeroTime()
 	if _, err := tx.ExecContext(ctx, `UPDATE hosts SET label_updated_at = ?, policy_updated_at = ?, detail_updated_at = ? WHERE id = ?`,
 		never, never, never, matched.ID); err != nil {
