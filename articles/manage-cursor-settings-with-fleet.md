@@ -264,15 +264,23 @@ Fleet sends the macOS profile to hosts automatically. Scripts run only when you 
 
 Each policy below passes when the host has your settings. A host that fails gets the script automatically.
 
-1. Run `cursor-mcp-hook.sh` on a macOS test host and `cursor-mcp-hook.ps1` on a Windows test host.
-2. Get the SHA-256 hash of the hook script each one wrote:
+1. Run `cursor-mcp-hook.sh` on a macOS test host, `cursor-mcp-hook.ps1` on a Windows test host, and `cursor-settings.sh` on a Linux test host.
+2. Get the SHA-256 hash of each file they wrote:
    - On macOS, run `shasum -a 256 "/Library/Application Support/Cursor/hooks/mcp-allowlist.sh"`.
    - On Windows, run `(Get-FileHash 'C:\ProgramData\Cursor\hooks\mcp-allowlist.ps1').Hash.ToLower()`.
+   - On Linux, run `sha256sum ~/.cursor/policy.json`.
    The Linux hook script is the same file as on macOS, so it has the same hash.
-3. Add the policies to the existing `policies` list in your fleet file, replacing `<sha256-sh>` and `<sha256-ps1>` with those hashes:
+3. Add the policies to the existing `policies` list in your fleet file, replacing `<sha256-sh>`, `<sha256-ps1>`, and `<sha256-json>` with those hashes:
 
    ```yaml
    policies:
+     - name: Cursor policies applied (Linux)
+       platform: linux
+       description: Checks that every user has the Cursor policy file from Git.
+       resolution: Fleet reapplies the policy file automatically. To do it yourself, run cursor-settings.sh from Fleet.
+       query: "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM file d WHERE d.path LIKE '/home/%' AND d.type = 'directory' AND NOT EXISTS (SELECT 1 FROM hash h WHERE h.path = rtrim(d.path, '/') || '/.cursor/policy.json' AND h.sha256 = '<sha256-json>'));"
+       run_script:
+         path: ../lib/cursor/cursor-settings.sh
      - name: Cursor policies applied (Windows)
        platform: windows
        description: Checks that the Cursor policies from Git are in the registry.
@@ -305,7 +313,7 @@ Each policy below passes when the host has your settings. A host that fails gets
 
 To do the same in the Fleet UI, go to **Policies**, select your fleet, and select **Add policy** for each query. Then select **Manage automations > Run script**, check each policy, and pick its script.
 
-> **Note:** Changing the allowlist in a hook script changes its hash, so update the hash in the policy at the same time. Hosts then fail the policy and pick up the new hook. The Windows registry policy checks only that each value exists, so when you change a value in `cursor-settings.ps1`, run the script on your Windows hosts with batch execution. Fleet runs the script when a policy newly fails, and makes up to three attempts if the script fails. See [Automatically run scripts](https://fleetdm.com/guides/policy-automation-run-script).
+> **Note:** Changing the allowlist in a hook script or in `cursor-settings.sh` changes the hash of the file it writes, so update the hash in the policy at the same time. Hosts then fail the policy and pick up the new file. The Windows registry policy checks only that each value exists, so when you change a value in `cursor-settings.ps1`, run the script on your Windows hosts with batch execution. Fleet runs the script when a policy newly fails, and makes up to three attempts if the script fails. See [Automatically run scripts](https://fleetdm.com/guides/policy-automation-run-script).
 
 ## What your users see
 
