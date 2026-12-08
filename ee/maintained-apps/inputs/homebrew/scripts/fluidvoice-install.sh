@@ -220,7 +220,7 @@ fi
 detach_dmg "$MOUNT_POINT"
 # copy to the applications folder
 quit_and_track_application 'com.FluidApp.app' || exit 1
-rm -rf "$APPDIR/.FluidVoice.app.fleet-new"
+rm -rf "$APPDIR/.FluidVoice.app.fleet-new" || exit 1
 if ! cp -R "$TMPDIR/FluidVoice.app" "$APPDIR/.FluidVoice.app.fleet-new"; then
 	rm -rf "$APPDIR/.FluidVoice.app.fleet-new"
 	exit 1

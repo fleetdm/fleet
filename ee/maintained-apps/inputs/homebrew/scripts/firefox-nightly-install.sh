@@ -247,7 +247,7 @@ detach_dmg "$MOUNT_POINT"
 FIREFOX_PROFILES=$(firefox_profiles_in_use 'org.mozilla.nightly')
 quit_and_track_application 'org.mozilla.nightly' || exit 1
 restore_firefox_session_once 'org.mozilla.nightly' "$FIREFOX_PROFILES"
-rm -rf "$APPDIR/.Firefox Nightly.app.fleet-new"
+rm -rf "$APPDIR/.Firefox Nightly.app.fleet-new" || exit 1
 if ! cp -R "$TMPDIR/Firefox Nightly.app" "$APPDIR/.Firefox Nightly.app.fleet-new"; then
 	rm -rf "$APPDIR/.Firefox Nightly.app.fleet-new"
 	exit 1

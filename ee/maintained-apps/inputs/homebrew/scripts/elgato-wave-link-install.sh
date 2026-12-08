@@ -220,7 +220,7 @@ quit_and_track_application 'com.elgato.WaveLink3' || exit 1
 # Wave Link 2 (com.elgato.WaveLink) installs to the same path, so quit it
 # before it's replaced.
 quit_and_track_application 'com.elgato.WaveLink' || exit 1
-rm -rf "$APPDIR/.Elgato Wave Link.app.fleet-new"
+rm -rf "$APPDIR/.Elgato Wave Link.app.fleet-new" || exit 1
 if ! cp -R "$TMPDIR/Elgato Wave Link.app" "$APPDIR/.Elgato Wave Link.app.fleet-new"; then
 	rm -rf "$APPDIR/.Elgato Wave Link.app.fleet-new"
 	exit 1
