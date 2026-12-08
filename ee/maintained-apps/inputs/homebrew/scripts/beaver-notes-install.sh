@@ -223,7 +223,7 @@ if ! quit_and_track_application 'com.danielerolli.beaver-notes'; then
 	relaunch_application 'com.beavernotes.beaver-notes' "$APPDIR/Beaver Notes.app"
 	exit 1
 fi
-rm -rf "$APPDIR/.Beaver Notes.app.fleet-new"
+rm -rf "$APPDIR/.Beaver Notes.app.fleet-new" || exit 1
 if ! cp -R "$TMPDIR/Beaver Notes.app" "$APPDIR/.Beaver Notes.app.fleet-new"; then
 	rm -rf "$APPDIR/.Beaver Notes.app.fleet-new"
 	exit 1
