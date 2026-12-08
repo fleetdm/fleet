@@ -5255,7 +5255,7 @@ func hostStoreAppInstalls(ds *Datastore, ctx context.Context, hostID uint, globa
 	}
 	stmt := `
 WITH store_rows AS (
-	SELECT va.title_id, va.adam_id, r.execution_id, r.uninstall, r.status, r.upcoming, r.created_at, r.updated_at, r.ord
+	SELECT va.title_id, va.adam_id, r.vpp_app_team_id, r.execution_id, r.uninstall, r.status, r.upcoming, r.created_at, r.updated_at, r.ord
 	FROM (
 		SELECT
 			siua.vpp_app_team_id,
@@ -5303,10 +5303,12 @@ SELECT
 FROM ranked l
 	LEFT JOIN ranked li ON li.adam_id = l.adam_id AND li.uninstall = 0 AND li.rn_kind = 1
 	LEFT JOIN ranked lu ON lu.adam_id = l.adam_id AND lu.uninstall = 1 AND lu.rn_kind = 1
-	-- the first-added version on the host's fleet, as hostVPPInstalls does for installs of another fleet's version
+	-- the row's own version when it's on the host's fleet, else the first-added one, as hostVPPInstalls does
 	JOIN vpp_apps_teams vat_fleet ON vat_fleet.id = (
-		SELECT MIN(v.id) FROM vpp_apps_teams v
+		SELECT v.id FROM vpp_apps_teams v
 		WHERE v.adam_id = l.adam_id AND v.platform = 'windows' AND v.global_or_team_id = :global_or_team_id
+		ORDER BY v.id = l.vpp_app_team_id DESC, v.id
+		LIMIT 1
 	)
 WHERE l.rn = 1 ` + selfServiceFilter
 

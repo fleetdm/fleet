@@ -32,6 +32,7 @@ func TestMicrosoftStoreInstalls(t *testing.T) {
 		{"Retention", testStoreRetention},
 		{"HostSoftwareWithoutMDM", testStoreHostSoftwareWithoutMDM},
 		{"HostSoftwareInstalledVersions", testStoreHostSoftwareInstalledVersions},
+		{"HostSoftwareSelfServiceLaterVersion", testStoreHostSoftwareSelfServiceLaterVersion},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -839,4 +840,39 @@ func testStoreHostSoftwareInstalledVersions(t *testing.T, ds *Datastore) {
 			require.Equal(t, "programs", sw[0].InstalledVersions[0].Source)
 		})
 	}
+}
+
+func testStoreHostSoftwareSelfServiceLaterVersion(t *testing.T, ds *Datastore) {
+	ctx := t.Context()
+	team, v1 := newStoreTestApp(t, ds, "fleet", false)
+	h := newStoreTestHost(t, ds, "h", &team.ID)
+	v2, err := ds.InsertVPPAppWithTeam(ctx, &fleet.VPPApp{
+		Name: "ChatGPT", BundleIdentifier: "OpenAI.ChatGPT-Desktop_2p2nqsd0c76g0",
+		AdamID: storeTestAdamID, Platform: fleet.WindowsPlatform, VersionName: "Beta",
+		SelfService:   true,
+		InstallScript: new("install $MICROSOFT_STORE_ID"), UninstallScript: new("uninstall $PACKAGE_ID"),
+	}, &team.ID, nil)
+	require.NoError(t, err)
+	require.NotEqual(t, v1.AppTeamID, v2.AppTeamID)
+
+	// scope the first-added version to a label the host isn't in, so the host gets the self-service one
+	label, err := ds.NewLabel(ctx, &fleet.Label{Name: "store-v1-only", Query: "select 1"})
+	require.NoError(t, err)
+	ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+		_, err := q.ExecContext(ctx, `INSERT INTO vpp_app_team_labels (vpp_app_team_id, label_id, exclude) VALUES (?, ?, 0)`, v1.AppTeamID, label.ID)
+		return err
+	})
+
+	// a self-service install of that version is listed even though the first-added version isn't self-service
+	execID := storeInstall(t, ds, h.ID, v2.AppTeamID, fleet.HostSoftwareInstallOptions{SelfService: true})
+	sw, _, err := ds.ListHostSoftware(ctx, h, fleet.HostSoftwareTitleListOptions{
+		SelfServiceOnly: true, IncludeAvailableForInstall: true, IsMDMEnrolled: false,
+		ListOptions: fleet.ListOptions{PerPage: 10},
+	})
+	require.NoError(t, err)
+	require.Len(t, sw, 1)
+	require.Equal(t, v1.TitleID, sw[0].ID)
+	require.NotNil(t, sw[0].AppStoreApp)
+	require.NotNil(t, sw[0].AppStoreApp.LastInstall)
+	require.Equal(t, execID, sw[0].AppStoreApp.LastInstall.InstallUUID)
 }
