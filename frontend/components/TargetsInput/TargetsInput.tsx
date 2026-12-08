@@ -109,14 +109,22 @@ const TargetsInput = ({
     },
   ];
 
+  const matchingSelectedHostCount = targetedHosts.filter(
+    hostSearchMatcher(searchText)
+  ).length;
+  const totalSearchResults =
+    searchResultsTotal === undefined
+      ? undefined
+      : searchResultsTotal + matchingSelectedHostCount;
+
   const searchLimitMessage =
     !isTargetsLoading &&
     searchResults.length === 10 &&
-    searchResultsTotal !== undefined &&
-    searchResultsTotal > searchResults.length ? (
+    totalSearchResults !== undefined &&
+    totalSearchResults > searchRows.length ? (
       <p className={`${baseClass}__search-limit`}>
-        Showing {searchResults.length} of{" "}
-        {searchResultsTotal.toLocaleString("en-US")} hosts. Refine your search
+        Showing {searchRows.length} of{" "}
+        {totalSearchResults.toLocaleString("en-US")} hosts. Refine your search
         or use a label instead.
       </p>
     ) : null;

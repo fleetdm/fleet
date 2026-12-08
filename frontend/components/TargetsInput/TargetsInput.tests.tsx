@@ -393,6 +393,32 @@ describe("TargetsInput", () => {
     }
   );
 
+  it("includes matching selected hosts in the search limit hint counts", () => {
+    const hosts = Array.from({ length: 10 }, (_, i) =>
+      createMockHost({ id: i + 10, display_name: `Host ${i + 1}` })
+    );
+    render(
+      <TargetsInput
+        searchText="host"
+        searchResults={hosts}
+        searchResultsTotal={2341}
+        isTargetsLoading={false}
+        hasFetchError={false}
+        targetedHosts={[SELECTED_HOST]}
+        tableConfig={[{ Header: "Name", accessor: "display_name" }]}
+        setSearchText={noop}
+        handleRowSelect={noop}
+        handleRowRemove={noop}
+      />
+    );
+
+    expect(
+      screen.getByText(
+        "Showing 11 of 2,342 hosts. Refine your search or use a label instead."
+      )
+    ).toBeInTheDocument();
+  });
+
   it("sorts the OS column by the name and version it shows", async () => {
     const testHosts: IHost[] = [
       createMockHost({ id: 1, os_name: "Ubuntu", os_version: "22.04" }),

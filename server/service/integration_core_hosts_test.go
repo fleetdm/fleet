@@ -2131,6 +2131,29 @@ func (s *integrationTestSuite) TestSearchHosts() {
 	require.Empty(t, searchResp.Hosts)
 }
 
+func (s *integrationTestSuite) TestSearchHostsLimit() {
+	t := s.T()
+
+	platforms := make([]string, 15)
+	for i := range platforms {
+		platforms[i] = "linux"
+	}
+	hosts := s.createHosts(t, platforms...)
+
+	var searchResp searchHostsResponse
+	s.DoJSON("POST", "/api/latest/fleet/hosts/search", searchHostsRequest{MatchQuery: "foo.local"}, http.StatusOK, &searchResp)
+	require.Len(t, searchResp.Hosts, 10)
+	require.Equal(t, 15, searchResp.TotalHosts)
+
+	searchResp = searchHostsResponse{}
+	s.DoJSON("POST", "/api/latest/fleet/hosts/search", searchHostsRequest{
+		MatchQuery:      "foo.local",
+		ExcludedHostIDs: []uint{hosts[0].ID},
+	}, http.StatusOK, &searchResp)
+	require.Len(t, searchResp.Hosts, 10)
+	require.Equal(t, 14, searchResp.TotalHosts)
+}
+
 func (s *integrationTestSuite) TestHostDeviceToken() {
 	t := s.T()
 	type response struct {
