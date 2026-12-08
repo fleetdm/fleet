@@ -522,7 +522,7 @@ ${issueSummary}`;
         // for the author explaining why, so they know to split it up (or ask for a review) instead of waiting.
         // (Only once per PR: the hidden marker keeps later pushes and edits from posting it again.)
         let numChangedFiles = issueOrPr.changed_files;// « exact count from the webhook payload  (changedPaths above is capped at 100)
-        if (!isAutoApprovalExpected && numChangedFiles >= 100 && issueOrPr.user.login !== 'fleet-release') {
+        if (['opened', 'ready_for_review'].includes(action) && !isAutoApprovalExpected && numChangedFiles >= 100 && issueOrPr.user.login !== 'fleet-release') {
           let isAutoApprovalExpectedIfSmaller = await sails.helpers.githubAutomations.getIsPrPreapproved.with({
             repo: repo,
             prNumber: prNumber,
