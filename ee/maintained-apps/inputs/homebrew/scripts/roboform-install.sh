@@ -14,6 +14,28 @@ app_process_running() {
 }
 
 
+attach_dmg() {
+  local major minor
+  IFS=. read -r major minor _ <<< "$(sw_vers -productVersion)"
+  if [[ "$major" -gt 27 || ( "$major" -eq 27 && "$minor" -ge 2 ) ]]; then
+    { yes || true; } | diskutil image attach --plist --readOnly --mountOptions nobrowse --mountPoint "$2" "$1"
+  else
+    { yes || true; } | hdiutil attach -plist -nobrowse -readonly -mountpoint "$2" "$1"
+  fi
+}
+
+detach_dmg() {
+  local mount_point="$1" disk major minor
+  IFS=. read -r major minor _ <<< "$(sw_vers -productVersion)"
+  if [[ "$major" -gt 27 || ( "$major" -eq 27 && "$minor" -ge 2 ) ]]; then
+    disk=$(diskutil info -plist "$mount_point" 2>/dev/null | plutil -extract ParentWholeDisk raw -o - - 2>/dev/null) || disk=""
+    diskutil eject "$mount_point" || { sleep 2; diskutil eject "$mount_point"; } ||
+      { [[ "$disk" =~ ^disk[0-9]+$ ]] && diskutil unmount force "$mount_point" && diskutil eject "$disk"; } || true
+  else
+    hdiutil detach "$mount_point" || { sleep 2; hdiutil detach "$mount_point"; } || hdiutil detach -force "$mount_point" || true
+  fi
+}
+
 app_pids() {
   local bundle_id="$1" uid out pid puid exe
   uid=$(id -u "$2") || return 1
@@ -187,16 +209,16 @@ relaunch_application() {
 
 # extract contents
 MOUNT_POINT=$(mktemp -d /tmp/dmg_mount_XXXXXX)
-yes | hdiutil attach -plist -nobrowse -readonly -mountpoint "$MOUNT_POINT" "$INSTALLER_PATH" || exit 1
+attach_dmg "$INSTALLER_PATH" "$MOUNT_POINT" || exit 1
 # The disk image's RoboForm.app is an installer that unpacks the real app from
 # a zip in its resources, so install the real app from that zip.
 APP_ZIP=$(compgen -G "$MOUNT_POINT/RoboForm.app/Contents/Resources/roboform-mac-*.zip" | head -n 1)
-if [[ -z "$APP_ZIP" ]] || ! sudo ditto -x -k "$APP_ZIP" "$TMPDIR"; then
+if [[ -z "$APP_ZIP" ]] || ! ditto -x -k "$APP_ZIP" "$TMPDIR"; then
 	echo "Couldn't extract RoboForm.app from the disk image."
-	hdiutil detach "$MOUNT_POINT" || { sleep 2; hdiutil detach "$MOUNT_POINT"; } || hdiutil detach -force "$MOUNT_POINT" || true
+	detach_dmg "$MOUNT_POINT"
 	exit 1
 fi
-hdiutil detach "$MOUNT_POINT" || { sleep 2; hdiutil detach "$MOUNT_POINT"; } || hdiutil detach -force "$MOUNT_POINT" || true
+detach_dmg "$MOUNT_POINT"
 # copy to the applications folder
 quit_and_track_application 'com.sibersystems.RoboFormMac' || exit 1
 # RoboForm 9 reports com.SiberSystems.RoboForm from the same path.
@@ -205,14 +227,14 @@ if ! quit_and_track_application 'com.SiberSystems.RoboForm'; then
 	exit 1
 fi
 if [ -d "$APPDIR/RoboForm.app" ]; then
-	sudo mv "$APPDIR/RoboForm.app" "$TMPDIR/RoboForm.app.bkp" || exit $?
+	mv "$APPDIR/RoboForm.app" "$TMPDIR/RoboForm.app.bkp" || exit $?
 fi
-if ! sudo cp -R "$TMPDIR/RoboForm.app" "$APPDIR"; then
+if ! cp -R "$TMPDIR/RoboForm.app" "$APPDIR"; then
 	# remove the partial copy so a failed install isn't inventoried as the new
 	# version, then restore the previous version if there was one
-	sudo rm -rf "$APPDIR/RoboForm.app"
+	rm -rf "$APPDIR/RoboForm.app"
 	if [ -d "$TMPDIR/RoboForm.app.bkp" ]; then
-		sudo mv "$TMPDIR/RoboForm.app.bkp" "$APPDIR/RoboForm.app"
+		mv "$TMPDIR/RoboForm.app.bkp" "$APPDIR/RoboForm.app"
 	fi
 	exit 1
 fi

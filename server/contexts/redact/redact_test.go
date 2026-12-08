@@ -61,3 +61,13 @@ func TestRecordWithoutContext(t *testing.T) {
 	Record(ctx, "s3cr3t")
 	require.Equal(t, []byte("s3cr3t"), ScrubJSON(ctx, []byte("s3cr3t")))
 }
+
+func TestWriter(t *testing.T) {
+	var sb strings.Builder
+	w := Writer(&sb, []string{"sk-live-abc", "sk-live-abc-longer", `x"y`, ""})
+	msg := fmt.Sprintf("invalid PayloadType: sk-live-abc-longer, sk-live-abc and %q\n", `x"y`)
+	n, err := fmt.Fprint(w, msg)
+	require.NoError(t, err)
+	require.Equal(t, len(msg), n)
+	require.Equal(t, "invalid PayloadType: [redacted], [redacted] and \"[redacted]\"\n", sb.String())
+}
