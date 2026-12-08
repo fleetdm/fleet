@@ -3093,14 +3093,10 @@ SELECT
 	bahr.host_id
 FROM
 	batch_activity_host_results bahr
-LEFT JOIN
-	host_script_results hsr ON bahr.host_execution_id = hsr.execution_id -- I think?
+INNER JOIN
+	upcoming_activities ua ON bahr.host_execution_id = ua.execution_id
 WHERE
 	bahr.batch_execution_id = ?
-AND
-	hsr.canceled = 0
-AND
-	hsr.exit_code IS NULL
 AND
 	bahr.error IS NULL`
 
