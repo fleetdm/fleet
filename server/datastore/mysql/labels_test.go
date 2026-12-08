@@ -1569,7 +1569,7 @@ func testDeleteLabel(t *testing.T, db *Datastore) {
 	test.CreateInsertGlobalVPPToken(t, db)
 	vppApp, err := db.InsertVPPAppWithTeam(ctx, &fleet.VPPApp{
 		Name: "vpp1", BundleIdentifier: "com.app.vpp1",
-		VPPAppID: fleet.VPPAppID{AdamID: "adam_vpp1", Platform: fleet.MacOSPlatform},
+		AdamID: "adam_vpp1", Platform: fleet.MacOSPlatform,
 	}, nil, nil)
 	require.NoError(t, err)
 	ExecAdhocSQL(t, db, func(q sqlx.ExtContext) error {
