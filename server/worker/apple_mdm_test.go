@@ -1017,8 +1017,10 @@ func TestAppleMDM(t *testing.T) {
 
 		tm, err := ds.NewTeam(ctx, &fleet.Team{Name: "release-wait"})
 		require.NoError(t, err)
-		hWaiting := createEnrolledHost(t, 1, &tm.ID, true, "darwin")
-		hReleased := createEnrolledHost(t, 2, nil, true, "darwin")
+		hWaiting := createEnrolledHost(t, 1, &tm.ID, true, "ios")
+		hReleased := createEnrolledHost(t, 2, nil, true, "ios")
+		// macOS doesn't use upcoming activities in this flow, so they don't hold its release
+		hMac := createEnrolledHost(t, 3, nil, true, "darwin")
 
 		mdmWorker := &AppleMDM{
 			Datastore: ds,
@@ -1030,14 +1032,15 @@ func TestAppleMDM(t *testing.T) {
 
 		// an install queued behind another activity has no MDM command yet; the other
 		// host awaits a command that is neither queued nor upcoming
-		waitingExecID, releasedExecID := uuid.NewString(), uuid.NewString()
+		waitingExecID, releasedExecID, macExecID := uuid.NewString(), uuid.NewString(), uuid.NewString()
 		mysqltest.ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
 			_, err := q.ExecContext(ctx, `INSERT INTO upcoming_activities (host_id, activity_type, execution_id, payload)
-				VALUES (?, 'vpp_app_install', ?, '{}')`, hWaiting.ID, waitingExecID)
+				VALUES (?, 'vpp_app_install', ?, '{}'), (?, 'vpp_app_install', ?, '{}')`, hWaiting.ID, waitingExecID, hMac.ID, macExecID)
 			return err
 		})
-		require.NoError(t, QueueAppleMDMJob(ctx, ds, slogLog, AppleMDMPostDEPReleaseDeviceTask, hWaiting.UUID, "darwin", &tm.ID, "", false, true, waitingExecID))
-		require.NoError(t, QueueAppleMDMJob(ctx, ds, slogLog, AppleMDMPostDEPReleaseDeviceTask, hReleased.UUID, "darwin", nil, "", false, true, releasedExecID))
+		require.NoError(t, QueueAppleMDMJob(ctx, ds, slogLog, AppleMDMPostDEPReleaseDeviceTask, hWaiting.UUID, "ios", &tm.ID, "", false, true, waitingExecID))
+		require.NoError(t, QueueAppleMDMJob(ctx, ds, slogLog, AppleMDMPostDEPReleaseDeviceTask, hReleased.UUID, "ios", nil, "", false, true, releasedExecID))
+		require.NoError(t, QueueAppleMDMJob(ctx, ds, slogLog, AppleMDMPostDEPReleaseDeviceTask, hMac.UUID, "darwin", nil, "", false, true, macExecID))
 
 		runReleaseJobs := func() []*fleet.Job {
 			jobs, err := ds.GetQueuedJobs(ctx, 10, time.Now().UTC().Add(time.Minute))
@@ -1064,6 +1067,7 @@ func TestAppleMDM(t *testing.T) {
 		jobs := runReleaseJobs()
 		require.Empty(t, hostCommandTypes(hWaiting))
 		require.Equal(t, []string{"DeviceConfigured"}, hostCommandTypes(hReleased))
+		require.Equal(t, []string{"DeviceConfigured"}, hostCommandTypes(hMac))
 		require.Len(t, jobs, 1)
 		require.Contains(t, string(*jobs[0].Args), hWaiting.UUID)
 
@@ -1082,7 +1086,7 @@ func TestAppleMDM(t *testing.T) {
 		mysqltest.SetTestABMAssets(t, ds, testOrgName)
 		defer mysqltest.TruncateTables(t, ds)
 
-		h := createEnrolledHost(t, 1, nil, true, "darwin")
+		h := createEnrolledHost(t, 1, nil, true, "ios")
 		execID := uuid.NewString()
 		mysqltest.ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
 			_, err := q.ExecContext(ctx, `INSERT INTO upcoming_activities (host_id, activity_type, execution_id, payload)
@@ -1110,7 +1114,7 @@ func TestAppleMDM(t *testing.T) {
 			Commander: apple_mdm.NewMDMAppleCommander(mdmStorage, mockPusher{}),
 		})
 
-		require.NoError(t, QueueAppleMDMJob(ctx, ds, slogLog, AppleMDMPostDEPReleaseDeviceTask, h.UUID, "darwin", nil, "", false, true, execID))
+		require.NoError(t, QueueAppleMDMJob(ctx, ds, slogLog, AppleMDMPostDEPReleaseDeviceTask, h.UUID, "ios", nil, "", false, true, execID))
 		jobs, err := ds.GetQueuedJobs(ctx, 1, time.Now().UTC().Add(time.Minute))
 		require.NoError(t, err)
 		require.Len(t, jobs, 1)

@@ -530,9 +530,10 @@ func (a *AppleMDM) runPostDEPReleaseDevice(ctx context.Context, args appleMDMArg
 		// reconciler dropped the install of a profile that no longer applies),
 		// so the device will never answer it and it must not hold the release.
 		// The exception is an install still waiting in the host's upcoming
-		// activities: it has no MDM command until it's activated.
+		// activities: it has no MDM command until it's activated. Only non-macOS
+		// hosts use upcoming activities in this flow, so macOS skips the lookup.
 		completed := len(res) == 0
-		if completed {
+		if completed && !isMacOS(args.Platform) {
 			if hostID == nil {
 				h, err := a.Datastore.HostLiteByIdentifier(primaryCtx, args.HostUUID)
 				if err != nil {
