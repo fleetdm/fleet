@@ -370,7 +370,7 @@ describe("ConfigurationProfiles search and filters", () => {
     });
 
     expect(
-      await screen.findByText("No items match the current search criteria")
+      await screen.findByText("No profiles match your filters")
     ).toBeInTheDocument();
     const params = requests[requests.length - 1];
     expect(params.get("query")).toBe("wi-fi");
@@ -392,7 +392,7 @@ describe("ConfigurationProfiles search and filters", () => {
     const { unmount } = renderPremium({ locationQuery: { query: "fire" } });
 
     expect(
-      await screen.findByText("No items match the current search criteria")
+      await screen.findByText("No profiles match your filters")
     ).toBeInTheDocument();
     expect(screen.queryByText("Filtered")).not.toBeInTheDocument();
     unmount();
@@ -429,7 +429,7 @@ describe("ConfigurationProfiles search and filters", () => {
     });
 
     expect(
-      await screen.findByText("No items match the current search criteria")
+      await screen.findByText("No profiles match your filters")
     ).toBeInTheDocument();
     await user.click(
       screen.getByRole("button", { name: "Configure profile filters" })

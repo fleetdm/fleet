@@ -322,7 +322,7 @@ const ConfigurationProfiles = ({
       return (
         <EmptyState
           variant="list"
-          header="No items match the current search criteria"
+          header="No profiles match your filters"
           info="Try a different search or filter."
         />
       );

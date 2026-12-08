@@ -78,7 +78,7 @@ const ConfigProfilesFilters = ({
       )}
       <Button
         type="button"
-        variant="subdued"
+        variant="secondary"
         icon="settings"
         ariaLabel="Configure profile filters"
         onClick={() => setShowFilterModal(true)}
