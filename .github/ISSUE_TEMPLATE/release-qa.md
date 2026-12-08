@@ -311,6 +311,9 @@ Reference: https://fleetdm.com/pricing
 - [ ] Disk encryption
 - [ ] OS updates
 - [ ] Certificate Authorities
+- [ ] Managed local account
+- [ ] Conditional access
+- [ ] Reset
 - [ ] Fleet Free
 
 <table>
@@ -322,7 +325,7 @@ Reference: https://fleetdm.com/pricing
 <td>
 
 1. With Windows MDM turned on and the Setup experience configured (end user authentication, hidden `_fleetadmin` user, and software installs), enroll a Windows 11 host and verify MDM is turned on and the configured software installs.
-2. Verify able to run MDM commands on Windows 11 hosts from the CLI.
+2. Verify able to run MDM commands on Windows 11 hosts from the CLI, and that each command appears in the global and host activity feeds.
 3. Repeat steps with a Windows 10 host.
 
 </td>
@@ -335,12 +338,20 @@ Reference: https://fleetdm.com/pricing
 
 **Full configuration**
 
-1. Configure a fleet with setup experience items (enable EUA, add FMA & Custom package software), add a configuration profile, enable OS updates, enable hidden `_fleetadmin` user, and disk encryption (BitLocker).
-2. Enroll an Auto-Pilot host via OOBE and verify the ESP completes and all configured items apply.
+1. In **Settings > Integrations > MDM > Windows**, set a default fleet for new Windows MDM enrollments, and upload a Windows end user license agreement (EULA).
+2. Configure that fleet with setup experience items (enable EUA, add FMA & Custom package software), add a configuration profile, enable OS updates, enable hidden `_fleetadmin` user, and disk encryption (BitLocker).
+3. Before enrolling, verify the device registered in Autopilot appears in Fleet as a pending host.
+4. Enroll the Autopilot host via OOBE and verify the EULA is shown as the terms page, the ESP completes, and all configured items apply.
+5. Verify the host lands in the default fleet and replaces the pending host, with no duplicate host created.
+
+**Software failure**
+
+6. In the same fleet, add a setup experience software item that fails to install and turn on "Cancel setup if software fails". Enroll an Autopilot host and verify the ESP shows the failure screen and prompts a restart.
+7. Turn off "Cancel setup if software fails", enroll again, and verify the ESP shows the software error and setup continues.
 
 **Blank enrollment**
 
-3. Enroll an Auto-Pilot host into the "Unassigned" fleet with nothing configured and verify the ESP completes.
+8. Enroll an Autopilot host into the "Unassigned" fleet with nothing configured and verify the ESP completes.
 
 </td>
 </tr>
@@ -360,8 +371,11 @@ Reference: https://fleetdm.com/pricing
 <td>Verify OS settings functionality.</td>
 <td>
 
-1. Verify Profiles upload/download/delete.
+1. Verify Profiles upload/download/delete. Deleting a profile shows a warning that some Windows settings may not be cleanly removed.
 2. Verify Profiles are delivered to host and applied.
+3. Upload a user-scoped (`./User/...`) profile. Verify it stays "Pending" until a user signs in to the host, then shows "Verified".
+4. Edit an existing profile in place and verify the updated profile is delivered to the host.
+5. Generate a Windows profile with the AI profile builder on the **Add configuration profile** page, upload it, and verify it's delivered to the host.
 
 </td>
 </tr>
@@ -373,9 +387,10 @@ Reference: https://fleetdm.com/pricing
 
 1. Verify able to configure Disk encryption (Windows). Do not enable BitLocker PIN required yet.
 2. Verify host enrolled with Disk encryption enforced successfully encrypts.
-3. On Fleet, enable BitLocker PIN required for the fleet containing this host.
-4. On host, create a standard level local user.
-5. Verify local non-admin user can set the BitLocker PIN to satisfy the Fleet requirement.
+3. Verify the BitLocker recovery key is escrowed and can be viewed from Host details. On an upgraded instance, also verify a key escrowed before the upgrade can still be viewed.
+4. On Fleet, enable BitLocker PIN required for the fleet containing this host.
+5. On host, create a standard level local user.
+6. Verify the local non-admin user can set the BitLocker PIN from the **My device** page to satisfy the Fleet requirement.
 
 </td>
 </tr>
@@ -385,7 +400,8 @@ Reference: https://fleetdm.com/pricing
 <td>Verify OS updates flow (Windows).</td>
 <td>
 
-1. Configure OS updates (Windows).
+1. Configure OS updates (Windows) with a deadline and grace period, and verify the settings are delivered to the host.
+2. Upload a custom Windows OS update configuration profile and verify it's delivered to the host.
 
 </td>
 </tr>
@@ -401,6 +417,44 @@ Reference: https://fleetdm.com/pricing
     3. Okta Dynamic SCEP
     4. SmallStep
     5. Custom SCEP
+2. On a Windows host, verify the certificates list on Host details shows each certificate with the correct scope (System or User).
+
+</td>
+</tr>
+
+<tr>
+<td>Managed local account</td>
+<td>Verify the managed local admin account on Windows.</td>
+<td>
+
+1. With the managed local admin account turned on for the fleet, enroll a Windows host and verify the account is created.
+2. From Host details > Actions > Show managed account, verify the password is shown and can be used to sign in to the host.
+3. Rotate the password and verify the new password is shown and works on the host.
+
+</td>
+</tr>
+
+<tr>
+<td>Conditional access</td>
+<td>Verify conditional access on Windows hosts.</td>
+<td>
+
+1. Configure Okta conditional access for Windows and deploy the Okta conditional access profiles to a Windows host.
+2. Make the host fail a policy marked for conditional access and verify the end user is blocked from signing in to an Okta-protected app.
+3. Make the policy pass and verify the end user can sign in again.
+4. Repeat with Microsoft Entra conditional access.
+
+</td>
+</tr>
+
+<tr>
+<td>Reset</td>
+<td>Verify Windows Reset.</td>
+<td>
+
+1. From Host details > Actions, Reset a Windows host.
+2. Verify the host is erased, keeps the provisioning packages it was set up with, and can re-enroll.
+3. Verify an Entra-enrolled host that was reset or wiped re-enrolls through Entra without being deleted from Fleet first.
 
 </td>
 </tr>
@@ -420,6 +474,9 @@ Run basic checks for the product group area while using a Fleet Free license.
    - Automatic MDM migration
    - Disk encryption
    - OS updates
+   - Conditional access
+   - Reset
+   - Managed local account password rotation
 - No UI, API, or workflow errors occur when using Free-only functionality.
 
 Reference: https://fleetdm.com/pricing
