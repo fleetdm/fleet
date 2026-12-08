@@ -3,44 +3,38 @@
 package eval
 
 import (
-	"fmt"
 	"regexp"
 
 	"github.com/fleetdm/fleet/v4/pkg/profilegenerator"
 )
 
-// Every case runs the way a Fleet server asks, with Fleet's own rules on.  The website's cases also run the way its
-// public page asks, which isn't ported.
 const (
+	apple        = profilegenerator.PlatformApple
+	windows      = profilegenerator.PlatformWindows
+	android      = profilegenerator.PlatformAndroid
 	mobileconfig = profilegenerator.ProfileTypeMobileconfig
 	ddm          = profilegenerator.ProfileTypeDDM
 	csp          = profilegenerator.ProfileTypeCSP
-	android      = profilegenerator.ProfileTypeAndroid
 )
 
-// RouteDecline is a FleetRequest.RoutesTo for a request the Apple router should decline.
+// RouteDecline is a Case.RoutesTo for a request the Apple router should decline.
 const RouteDecline profilegenerator.ProfileType = "decline"
 
-// Case is one request and what its generated profile must look like.
+// Case is one request, as a Fleet server sends it, and what its generated profile must look like.
 type Case struct {
-	ID          string
-	ProfileType profilegenerator.ProfileType
-	// Canary cases are the quick check that the prompt still works at all.
+	ID       string
+	Platform profilegenerator.Platform
+	// RoutesTo is the profile type the Apple router should pick for an Apple case, or RouteDecline.  It is empty when
+	// the case expects a decline at generation, where either profile type is fine.
+	RoutesTo profilegenerator.ProfileType
+	// Canary cases are the quick check that the prompt still works at all.  The eval runner marks their failures, so a
+	// broken prompt stands out from one case's flakiness.
 	Canary       bool
 	Instructions string
 	Expect       Expect
-	// ReadByEye is what a person has to check, because no substring assertion can.
+	// ReadByEye is what a person has to check, because no substring assertion can.  The eval runner prints it with each
+	// result.
 	ReadByEye string
-	// Fleet is how an Apple case runs when it doesn't route to its own profile type with its own expectations.
-	Fleet *FleetRequest
-}
-
-// FleetRequest overrides how an Apple case runs as a Fleet request, which sends a platform rather than a profile type.
-type FleetRequest struct {
-	// RoutesTo is the profile type the Apple router should pick, or RouteDecline.
-	RoutesTo profilegenerator.ProfileType
-	// Expect must be set when RoutesTo is another profile type.
-	Expect *Expect
 }
 
 // Element is an XML element, matched with any attributes and surrounding whitespace.
@@ -77,37 +71,4 @@ type Expect struct {
 	ExpectFailure bool
 }
 
-// Cases is every test case.
 func Cases() []Case { return testCases }
-
-// FleetExpectations is what a case's request must produce, and for an Apple case, the profile type the Apple router
-// should pick.  The route is empty when there is nothing to check: the case isn't Apple, or it expects a decline anyway.
-func (c Case) FleetExpectations() (routesTo profilegenerator.ProfileType, expect Expect) {
-	if c.ProfileType != mobileconfig && c.ProfileType != ddm {
-		return "", c.Expect
-	}
-	if !c.Expect.ExpectFailure {
-		routesTo = c.ProfileType
-	}
-	expect = c.Expect
-	if c.Fleet != nil {
-		if c.Fleet.RoutesTo != "" {
-			routesTo = c.Fleet.RoutesTo
-		}
-		switch {
-		case c.Fleet.Expect != nil:
-			expect = *c.Fleet.Expect
-		case routesTo == RouteDecline:
-			expect = Expect{ExpectFailure: true}
-		}
-	}
-	return routesTo, expect
-}
-
-// validate is the check the website runs when its cases load.
-func (c Case) validate() error {
-	if c.Fleet != nil && c.Fleet.RoutesTo != "" && c.Fleet.RoutesTo != c.ProfileType && c.Fleet.RoutesTo != RouteDecline && c.Fleet.Expect == nil {
-		return fmt.Errorf("the case %s routes to %s as a Fleet request, so it needs a Fleet.Expect for that format", c.ID, c.Fleet.RoutesTo)
-	}
-	return nil
-}

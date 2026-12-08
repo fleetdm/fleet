@@ -8,16 +8,6 @@ import (
 	"github.com/fleetdm/fleet/v4/pkg/profilegenerator/internal/jstext"
 )
 
-// ProfileType is the kind of document a generated profile is.
-type ProfileType string
-
-const (
-	ProfileTypeMobileconfig ProfileType = "mobileconfig"
-	ProfileTypeDDM          ProfileType = "ddm"
-	ProfileTypeCSP          ProfileType = "csp"
-	ProfileTypeAndroid      ProfileType = "android"
-)
-
 var (
 	lineBreakAfterMarkup  = regexp.MustCompile(`>\\n`)
 	lineBreakBeforeMarkup = regexp.MustCompile(`\\n([ \t]*<)`)
