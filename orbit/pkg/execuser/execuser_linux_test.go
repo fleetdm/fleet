@@ -278,14 +278,15 @@ func TestGetUserXAuthority(t *testing.T) {
 		require.Error(t, err)
 	})
 
-	t.Run("falls back to any display", func(t *testing.T) {
+	t.Run("ignores other displays", func(t *testing.T) {
+		// A nested session's cookie must not override the default ~/.Xauthority of :0.
 		writeProc("13", "DISPLAY=:1\x00XAUTHORITY="+otherCookie)
-		got, err := getUserXAuthority(procRoot, uid, ":0")
-		require.NoError(t, err)
-		require.Equal(t, otherCookie, got)
+		writeProc("15", "XAUTHORITY="+otherCookie)
+		_, err := getUserXAuthority(procRoot, uid, ":0")
+		require.Error(t, err)
 	})
 
-	t.Run("prefers matching display", func(t *testing.T) {
+	t.Run("uses matching display", func(t *testing.T) {
 		writeProc("14", "DISPLAY=:0\x00XAUTHORITY="+sddmCookie)
 		// Non-PID entries are ignored.
 		writeProc("self", "DISPLAY=:0\x00XAUTHORITY="+otherCookie)

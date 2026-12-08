@@ -445,8 +445,11 @@ func getUserX11Display(userID string) (string, error) {
 	return "", fmt.Errorf("DISPLAY not found in any process for user %s", userID)
 }
 
-// getUserXAuthority returns the XAUTHORITY of a process owned by the given user,
-// preferring one whose DISPLAY matches display. procRoot is /proc outside of tests.
+// getUserXAuthority returns the XAUTHORITY of a process owned by the given user
+// whose DISPLAY is display. procRoot is /proc outside of tests.
+//
+// Processes on other displays are not used: their cookie can belong to a different
+// X server, and passing it would override a working default (~/.Xauthority).
 func getUserXAuthority(procRoot string, userID string, display string) (string, error) {
 	uid, err := strconv.ParseUint(userID, 10, 32)
 	if err != nil {
@@ -458,7 +461,6 @@ func getUserXAuthority(procRoot string, userID string, display string) (string, 
 		return "", fmt.Errorf("read %s: %w", procRoot, err)
 	}
 
-	var fallback string
 	for _, entry := range entries {
 		if !entry.IsDir() {
 			continue
@@ -476,23 +478,18 @@ func getUserXAuthority(procRoot string, userID string, display string) (string, 
 		}
 
 		environPath := filepath.Join(procRoot, entry.Name(), "environ")
+		processDisplay, err := readEnvFromProcFile(environPath, "DISPLAY")
+		if err != nil || processDisplay != display {
+			continue
+		}
 		xauthority, err := readEnvFromProcFile(environPath, "XAUTHORITY")
 		if err != nil || !isUsableXAuthority(xauthority) {
 			continue
 		}
-		processDisplay, err := readEnvFromProcFile(environPath, "DISPLAY")
-		if err == nil && processDisplay == display {
-			return xauthority, nil
-		}
-		if fallback == "" {
-			fallback = xauthority
-		}
+		return xauthority, nil
 	}
 
-	if fallback == "" {
-		return "", fmt.Errorf("XAUTHORITY not found in any process for user %s", userID)
-	}
-	return fallback, nil
+	return "", fmt.Errorf("XAUTHORITY not found in any process for user %s on display %q", userID, display)
 }
 
 // isUsableXAuthority reports whether path, read from a user-controlled process
