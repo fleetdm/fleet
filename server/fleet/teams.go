@@ -177,6 +177,8 @@ type TeamPayloadMDM struct {
 	IOSUpdates *AppleOSUpdateSettings `json:"ios_updates"`
 	// IPadOSUpdates defines the OS update settings for iPadOS devices.
 	IPadOSUpdates *AppleOSUpdateSettings `json:"ipados_updates"`
+	// TvOSUpdates defines the OS update settings for tvOS devices.
+	TvOSUpdates *AppleOSUpdateSettings `json:"tvos_updates"`
 	// WindowsUpdates defines the OS update settings for Windows devices.
 	WindowsUpdates *WindowsUpdates `json:"windows_updates"`
 
@@ -190,6 +192,19 @@ type TeamPayloadMDM struct {
 	// on the team PATCH endpoint; configuration profiles are managed through their own endpoints.
 	WindowsSettings *TeamPayloadWindowsSettings `json:"windows_settings"`
 	LinuxSettings   *TeamPayloadLinuxSettings   `json:"linux_settings"`
+}
+
+// AppleOSUpdatesConfigured reports whether the payload configures OS updates for any Apple platform.
+func (m *TeamPayloadMDM) AppleOSUpdatesConfigured() bool {
+	if m == nil {
+		return false
+	}
+	for _, s := range []*AppleOSUpdateSettings{m.MacOSUpdates, m.IOSUpdates, m.IPadOSUpdates, m.TvOSUpdates} {
+		if s != nil && s.Configured() {
+			return true
+		}
+	}
+	return false
 }
 
 // TeamPayloadMacOSSetup is setup_experience on the team PATCH endpoint. EnableEndUserAuthentication shadows the plain
@@ -590,6 +605,7 @@ type TeamMDM struct {
 	MacOSUpdates               AppleOSUpdateSettings `json:"macos_updates"`
 	IOSUpdates                 AppleOSUpdateSettings `json:"ios_updates"`
 	IPadOSUpdates              AppleOSUpdateSettings `json:"ipados_updates"`
+	TvOSUpdates                AppleOSUpdateSettings `json:"tvos_updates"`
 	WindowsUpdates             WindowsUpdates        `json:"windows_updates"`
 	MacOSSettings              MacOSSettings         `json:"apple_settings" removedkey:"macos_settings" renamescope:"mdm"`
 	MacOSSetup                 MacOSSetup            `json:"setup_experience" removedkey:"macos_setup" renamescope:"mdm"`
@@ -729,6 +745,8 @@ type TeamSpecMDM struct {
 	IOSUpdates AppleOSUpdateSettings `json:"ios_updates"`
 	// IPadOSUpdates defines the OS update settings for iPadOS devices.
 	IPadOSUpdates AppleOSUpdateSettings `json:"ipados_updates"`
+	// TvOSUpdates defines the OS update settings for tvOS devices.
+	TvOSUpdates AppleOSUpdateSettings `json:"tvos_updates"`
 	// WindowsUpdates defines the OS update settings for Windows devices.
 	WindowsUpdates WindowsUpdates `json:"windows_updates"`
 
@@ -805,10 +823,6 @@ func (t *TeamConfig) Copy() *TeamConfig {
 	if t.WebhookSettings.HostActivitiesWebhook != nil {
 		hostActivitiesCopy := *t.WebhookSettings.HostActivitiesWebhook
 		clone.WebhookSettings.HostActivitiesWebhook = &hostActivitiesCopy
-	}
-	if len(t.WebhookSettings.FailingPoliciesWebhook.PolicyIDs) > 0 {
-		clone.WebhookSettings.FailingPoliciesWebhook.PolicyIDs = make([]uint, len(t.WebhookSettings.FailingPoliciesWebhook.PolicyIDs))
-		copy(clone.WebhookSettings.FailingPoliciesWebhook.PolicyIDs, t.WebhookSettings.FailingPoliciesWebhook.PolicyIDs)
 	}
 
 	// Deep copy integrations

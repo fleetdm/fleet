@@ -77,8 +77,9 @@ export interface IPolicy {
   updated_at: string;
   // A critical policy cannot be "resolved later" if Okta conditional access is enabled for it
   critical: boolean;
-  calendar_events_enabled: boolean;
-  conditional_access_enabled: boolean;
+  /** Only in host policy lists; the policy endpoints return `automation_type`. */
+  calendar_events_enabled?: boolean;
+  conditional_access_enabled?: boolean;
   /** Hidden from end users in Fleet Desktop. Absent on device (My device) policies. */
   hidden?: boolean;
   type: string;
@@ -87,6 +88,7 @@ export interface IPolicy {
   resend_configuration_profile?: IPolicyResendConfigurationProfile;
   patch_software?: IPolicySoftwareToInstall;
   continuous_automations_enabled?: boolean;
+  force_patch?: boolean;
   patch_when_closed?: boolean;
   notify_before_patching?: boolean;
   patch_deadline?: boolean;
@@ -159,6 +161,7 @@ export interface IPolicyFormData {
   id?: number;
   hidden?: boolean;
   continuous_automations_enabled?: boolean;
+  force_patch?: boolean;
   patch_when_closed?: boolean;
   notify_before_patching?: boolean;
   patch_deadline?: boolean;

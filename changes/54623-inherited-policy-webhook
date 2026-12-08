@@ -1,0 +1,1 @@
+- Fixed the "Manage automations" modal offering "Send webhook" or "Create ticket" to fleet admins for inherited "All fleets" policies. Only global admins can change these automations, so the option is now disabled for fleet admins.

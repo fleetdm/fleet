@@ -130,13 +130,16 @@ func (t *tables) get(ctx context.Context) (*snapshot, error) {
 // own deadline, so a host whose hive can't be read doesn't attempt a raw volume read per query.
 // The exception is the caller going away, which says nothing about the hive.
 func (t *tables) load(ctx context.Context) error {
-	lctx, cancel := context.WithTimeoutCause(ctx, t.timeout, errLoadTooSlow)
+	deadline := time.Now().Add(t.timeout)
+	lctx, cancel := context.WithDeadline(ctx, deadline)
 	defer cancel()
 
 	snap, err := t.parse(lctx)
 	switch {
 	case err == nil:
-	case errors.Is(err, context.DeadlineExceeded) && errors.Is(context.Cause(lctx), errLoadTooSlow):
+	// The clock decides: when the caller's deadline is due at the same moment, its timer can cancel
+	// lctx first, and the cancel cause is then the caller's.
+	case errors.Is(err, context.DeadlineExceeded) && !time.Now().Before(deadline):
 		err = errLoadTooSlow
 	case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
 		return err

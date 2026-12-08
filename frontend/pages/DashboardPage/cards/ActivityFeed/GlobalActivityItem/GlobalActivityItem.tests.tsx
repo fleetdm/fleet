@@ -275,6 +275,24 @@ describe("Activity Feed", () => {
     expect(screen.getByText(/deadline: 2026-09-01/)).toBeInTheDocument();
   });
 
+  it("renders an edited_tvos_min_version activity", () => {
+    const activity = createMockActivity({
+      type: ActivityType.EditedTvosMinVersion,
+      details: {
+        fleet_id: 1,
+        fleet_name: "Conference rooms",
+        minimum_version: "26.4",
+        deadline: "2026-12-01",
+      },
+    });
+    render(<GlobalActivityItem activity={activity} isPremiumTier />);
+
+    expect(
+      screen.getByText(/updated the minimum tvOS version/)
+    ).toBeInTheDocument();
+    expect(screen.getByText("26.4")).toBeInTheDocument();
+  });
+
   it("renders an edited_macos_min_version activity for the latest target", () => {
     // "latest" is a mode rather than a version, so the sentence must not call it
     // a minimum, and there's no deadline to report.
@@ -1266,7 +1284,7 @@ describe("Activity Feed", () => {
       screen.getByText((content, node) => {
         return (
           node?.innerHTML ===
-          "<b>Test User </b> edited the configuration profile <b>Test Profile</b> for macOS, iOS, and iPadOS hosts assigned to the <b>Workstations</b> fleet."
+          "<b>Test User </b> edited the configuration profile <b>Test Profile</b> for macOS, iOS, iPadOS, and tvOS hosts assigned to the <b>Workstations</b> fleet."
         );
       })
     ).toBeInTheDocument();
@@ -1285,7 +1303,7 @@ describe("Activity Feed", () => {
       screen.getByText((content, node) => {
         return (
           node?.innerHTML ===
-          "<b>Test User </b> edited configuration profiles for macOS, iOS, and iPadOS hosts assigned to the <b>Workstations</b> fleet via fleetctl."
+          "<b>Test User </b> edited configuration profiles for macOS, iOS, iPadOS, and tvOS hosts assigned to the <b>Workstations</b> fleet via fleetctl."
         );
       })
     ).toBeInTheDocument();
@@ -1345,7 +1363,7 @@ describe("Activity Feed", () => {
       screen.getByText((content, node) => {
         return (
           node?.innerHTML ===
-          "<b>Test User </b> edited the declaration (DDM) profile <b>Test Declaration</b> for macOS, iOS, and iPadOS hosts assigned to the <b>Workstations</b> fleet."
+          "<b>Test User </b> edited the declaration (DDM) profile <b>Test Declaration</b> for macOS, iOS, iPadOS, and tvOS hosts assigned to the <b>Workstations</b> fleet."
         );
       })
     ).toBeInTheDocument();
@@ -2317,19 +2335,41 @@ describe("Activity Feed", () => {
       screen.getByText("deleted multiple reports", { exact: false })
     ).toBeInTheDocument();
   });
-  // test for wipe activity
-  it("renders a 'wiped_host' type activity for a team", () => {
+  it.each([
+    [ActivityType.WipedHost, "wiped"],
+    [ActivityType.ResetHost, "reset"],
+    [ActivityType.FailedReset, "Reset failed on"],
+  ])("renders a '%s' type activity", (type, verb) => {
     const activity = createMockActivity({
-      type: ActivityType.WipedHost,
+      type,
       details: {
         host_display_name: "Foo Host",
       },
     });
     render(<GlobalActivityItem activity={activity} isPremiumTier />);
 
-    expect(screen.getByText("wiped", { exact: false })).toBeInTheDocument();
+    expect(screen.getByText(verb, { exact: false })).toBeInTheDocument();
     expect(screen.getByText("Foo Host", { exact: false })).toBeInTheDocument();
   });
+
+  it.each([ActivityType.FailedWipe, ActivityType.FailedReset])(
+    "renders a '%s' type activity without the Fleet actor",
+    (type) => {
+      const activity = createMockActivity({
+        type,
+        fleet_initiated: true,
+        details: {
+          host_display_name: "Foo Host",
+        },
+      });
+      render(<GlobalActivityItem activity={activity} isPremiumTier />);
+
+      expect(screen.queryByText("Fleet")).not.toBeInTheDocument();
+      expect(
+        screen.getByText("failed on", { exact: false })
+      ).toBeInTheDocument();
+    }
+  );
 
   it("renders a 'deleted_host' type activity for manual deletion", () => {
     const activity = createMockActivity({
@@ -3307,6 +3347,38 @@ describe("Activity Feed", () => {
     expect(screen.getByText("Workstations")).toBeInTheDocument();
   });
 
+  it("renders an added_label_to_host activity", () => {
+    const activity = createMockActivity({
+      type: ActivityType.AddedLabelToHost,
+      details: {
+        host_id: 1,
+        host_display_name: "Anna's MacBook Pro",
+        label_id: 2,
+        label_name: "Workstations",
+      },
+    });
+    render(<GlobalActivityItem activity={activity} isPremiumTier />);
+    expect(screen.getByText("added the label to .")).toBeInTheDocument();
+    expect(screen.getByText("Workstations")).toBeInTheDocument();
+    expect(screen.getByText("Anna's MacBook Pro")).toBeInTheDocument();
+  });
+
+  it("renders a removed_label_from_host activity", () => {
+    const activity = createMockActivity({
+      type: ActivityType.RemovedLabelFromHost,
+      details: {
+        host_id: 1,
+        host_display_name: "Anna's MacBook Pro",
+        label_id: 2,
+        label_name: "Workstations",
+      },
+    });
+    render(<GlobalActivityItem activity={activity} isPremiumTier />);
+    expect(screen.getByText("removed the label from .")).toBeInTheDocument();
+    expect(screen.getByText("Workstations")).toBeInTheDocument();
+    expect(screen.getByText("Anna's MacBook Pro")).toBeInTheDocument();
+  });
+
   it.each([
     [ActivityType.AddedSelfServiceCategory, "added", "to"],
     [ActivityType.EditedSelfServiceCategory, "edited", "in"],
@@ -3830,5 +3902,22 @@ describe("opt-in configuration profile activities", () => {
       expect(container).toHaveTextContent("to Monday and Friday at 17:00.");
       expect(container).not.toHaveTextContent("Fooday");
     });
+  });
+});
+
+describe("viewed_host_unlock_pin activity", () => {
+  it("renders the actor and the host display name", () => {
+    const activity = createMockActivity({
+      type: ActivityType.ViewedHostUnlockPin,
+      actor_full_name: "Test User",
+      details: { host_display_name: "Test Samsung" },
+    });
+    const { container } = render(
+      <GlobalActivityItem activity={activity} isPremiumTier />
+    );
+
+    expect(container).toHaveTextContent(
+      "Test User viewed the unlock PIN for Test Samsung."
+    );
   });
 });

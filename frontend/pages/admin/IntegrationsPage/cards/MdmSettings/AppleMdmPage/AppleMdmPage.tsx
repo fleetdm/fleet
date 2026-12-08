@@ -6,7 +6,7 @@ import { InjectedRouter } from "react-router";
 import BackButton from "components/BackButton";
 import DataError from "components/DataError";
 import MainContent from "components/MainContent";
-import Spinner from "components/Spinner";
+import PageLoadingSpinner from "components/PageLoadingSpinner";
 import { notify } from "components/ToastNotification";
 import { AppContext } from "context/app";
 import { IMdmApple, getMdmServerUrl } from "interfaces/mdm";
@@ -105,7 +105,7 @@ const AppleMdmPage = ({ router }: { router: InjectedRouter }) => {
           />
         </div>
         <h1>Apple Push Certificate Portal</h1>
-        {showSpinner && <Spinner />}
+        {showSpinner && <PageLoadingSpinner />}
         {showError && <DataError verticalPaddingSize="pad-xxxlarge" />}
         {showContent &&
           (!appleAPNInfo ? (

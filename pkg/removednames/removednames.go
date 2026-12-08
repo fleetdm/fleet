@@ -10,14 +10,14 @@ import (
 const GuideURL = "https://fleetdm.com/learn-more-about/fleet-5-upgrade"
 
 // pathPrefix is the start of every KindPath entry. Entries keep it so they are full paths, and messages for removed endpoints drop it.
-// A device-facing path outside the Fleet API has its own full path and shows it in full.
+// A path outside the Fleet API has its own full path and shows it in full.
 const pathPrefix = "/api/_version_/fleet"
 
 // Kind is the kind of thing a removed name was.
 type Kind string
 
 const (
-	KindPath          Kind = "path"           // URL path template, starting with /api/_version_/fleet (or a full device-facing path)
+	KindPath          Kind = "path"           // URL path template, starting with /api/_version_/fleet (or a full path outside the Fleet API)
 	KindQueryParam    Kind = "query_param"    // URL query parameter
 	KindJSONKey       Kind = "json_key"       // key in a JSON request or response body
 	KindFormField     Kind = "form_field"     // multipart form field
@@ -64,6 +64,8 @@ type Entry struct {
 	// parameter, form field, JSON key, sort key, or target type, KeyFormat for a YAML key, NounFormat for a flag, command, environment
 	// variable, flag value, SAML attribute, or Fleet variable, and ReplacedFormat for the rest.
 	Format Format
+	// Bool marks a KindConfigKey that was a boolean option, so its bare flag form (--name, without a value) still parses.
+	Bool bool
 }
 
 // Message returns the error message for the removed name, for example

@@ -16,6 +16,7 @@ import (
 	"github.com/fleetdm/fleet/v4/server/ptr"
 	"github.com/fleetdm/fleet/v4/server/test"
 	"github.com/jmoiron/sqlx"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
@@ -853,6 +854,8 @@ func testUpdateCertificateAuthorityByID(t *testing.T, ds *Datastore) {
 
 func testEditResendsProfiles(t *testing.T, ds *Datastore) {
 	ctx := t.Context()
+	ds.testSynchronousAppleRollupDispatch = true
+	t.Cleanup(func() { ds.testSynchronousAppleRollupDispatch = false })
 
 	team, err := ds.NewTeam(ctx, &fleet.Team{Name: "team"})
 	require.NoError(t, err)
@@ -1002,7 +1005,19 @@ func testEditResendsProfiles(t *testing.T, ds *Datastore) {
 				forceSetAppleHostProfileStatus(t, ds, teamHost.UUID, p, fleet.MDMOperationTypeInstall, fleet.MDMDeliveryVerified)
 			}
 
+			require.NoError(t, ds.ReconcileAppleMDMStatusRollups(ctx))
+
 			require.NoError(t, c.edit())
+
+			// The rollup is refreshed after commit, so it must already reflect the resend.
+			rollupStatus := func(hostUUID string) string {
+				var status string
+				require.NoError(t, sqlx.GetContext(ctx, ds.reader(ctx), &status,
+					`SELECT status FROM host_mdm_apple_profiles_status WHERE host_uuid = ?`, hostUUID))
+				return status
+			}
+			assert.Equal(t, string(pendingIf(c.wantResend || c.wantEJBCAResend || c.wantUpperCaseResend)), rollupStatus(host.UUID))
+			assert.Equal(t, string(pendingIf(c.wantResend || c.wantEJBCAResend)), rollupStatus(teamHost.UUID))
 
 			assertHostProfileStatus(t, ds, host.UUID,
 				hostProfileStatus{prof.ProfileUUID, pendingIf(c.wantResend)},

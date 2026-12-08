@@ -23,9 +23,11 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/fleetdm/fleet/v4/pkg/optjson"
 	"github.com/fleetdm/fleet/v4/server/datastore/mysql"
 	"github.com/fleetdm/fleet/v4/server/datastore/mysql/mysqltest"
 	"github.com/fleetdm/fleet/v4/server/fleet"
@@ -462,28 +464,30 @@ func (s *integrationEnterpriseTestSuite) TestConditionalAccessPolicies() {
 	})
 	require.NoError(t, err)
 
-	var pr fleet.TeamPolicyResponse
-	s.DoJSON("POST", fmt.Sprintf("/api/latest/fleet/fleets/%d/policies", t1.ID), fleet.TeamPolicyRequest{
-		Query:                    "SELECT 1;",
-		Name:                     "Compliance check 1",
-		Platform:                 "darwin,windows",
-		ConditionalAccessEnabled: true,
+	var pr fleet.CreatePolicyResponse
+	s.DoJSON("POST", "/api/latest/fleet/policies", fleet.CreatePolicyRequest{
+		TeamID:         new(t1.ID),
+		Query:          "SELECT 1;",
+		Name:           "Compliance check 1",
+		Platform:       "darwin,windows",
+		AutomationType: new(fleet.PolicyAutomationConditionalAccess),
 	}, http.StatusOK, &pr)
 	cp1 := pr.Policy
-	pr = fleet.TeamPolicyResponse{}
-	s.DoJSON("POST", fmt.Sprintf("/api/latest/fleet/fleets/%d/policies", t1.ID), fleet.TeamPolicyRequest{
-		Query:                    "SELECT 2;",
-		Name:                     "Compliance check 2",
-		ConditionalAccessEnabled: true,
-		Platform:                 "darwin,windows",
+	pr = fleet.CreatePolicyResponse{}
+	s.DoJSON("POST", "/api/latest/fleet/policies", fleet.CreatePolicyRequest{
+		TeamID:         new(t1.ID),
+		Query:          "SELECT 2;",
+		Name:           "Compliance check 2",
+		AutomationType: new(fleet.PolicyAutomationConditionalAccess),
+		Platform:       "darwin,windows",
 	}, http.StatusOK, &pr)
 	cp2 := pr.Policy
-	pr = fleet.TeamPolicyResponse{}
-	s.DoJSON("POST", fmt.Sprintf("/api/latest/fleet/fleets/%d/policies", t1.ID), fleet.TeamPolicyRequest{
-		Query:                    "SELECT 3;",
-		Name:                     "Other policy",
-		Platform:                 "darwin,windows",
-		ConditionalAccessEnabled: false,
+	pr = fleet.CreatePolicyResponse{}
+	s.DoJSON("POST", "/api/latest/fleet/policies", fleet.CreatePolicyRequest{
+		TeamID:   new(t1.ID),
+		Query:    "SELECT 3;",
+		Name:     "Other policy",
+		Platform: "darwin,windows",
 	}, http.StatusOK, &pr)
 	p3 := pr.Policy
 
@@ -826,22 +830,23 @@ func (s *integrationEnterpriseTestSuite) TestConditionalAccessPolicies() {
 	require.True(t, acResp.Integrations.ConditionalAccessEnabled.Set)
 	require.True(t, acResp.Integrations.ConditionalAccessEnabled.Value)
 
-	pr = fleet.TeamPolicyResponse{}
-	s.DoJSON("POST", fmt.Sprintf("/api/latest/fleet/fleets/%d/policies", fleet.PolicyNoTeamID), fleet.TeamPolicyRequest{
-		Query:                    "SELECT 1;",
-		Name:                     "Compliance check 1",
-		ConditionalAccessEnabled: true,
-		Platform:                 "darwin,windows",
+	pr = fleet.CreatePolicyResponse{}
+	s.DoJSON("POST", "/api/latest/fleet/policies", fleet.CreatePolicyRequest{
+		TeamID:         new(fleet.PolicyNoTeamID),
+		Query:          "SELECT 1;",
+		Name:           "Compliance check 1",
+		AutomationType: new(fleet.PolicyAutomationConditionalAccess),
+		Platform:       "darwin,windows",
 	}, http.StatusOK, &pr)
 	cp1 = pr.Policy
-	pr = fleet.TeamPolicyResponse{}
-	s.DoJSON("POST", fmt.Sprintf("/api/latest/fleet/fleets/%d/policies", fleet.PolicyNoTeamID), fleet.TeamPolicyRequest{
-		Query:                    "SELECT 2;",
-		Name:                     "Other 1",
-		ConditionalAccessEnabled: false,
+	pr = fleet.CreatePolicyResponse{}
+	s.DoJSON("POST", "/api/latest/fleet/policies", fleet.CreatePolicyRequest{
+		TeamID: new(fleet.PolicyNoTeamID),
+		Query:  "SELECT 2;",
+		Name:   "Other 1",
 	}, http.StatusOK, &pr)
 	p2 := pr.Policy
-	pr = fleet.TeamPolicyResponse{}
+	pr = fleet.CreatePolicyResponse{}
 
 	// Enroll to MDM to update managed status.
 	err = s.ds.SetOrUpdateMDMData(ctx,
@@ -958,20 +963,22 @@ func (s *integrationEnterpriseTestSuite) TestConditionalAccessPoliciesEntraResul
 	require.NoError(t, err)
 
 	// Create two conditional access policies.
-	var pr fleet.TeamPolicyResponse
-	s.DoJSON("POST", fmt.Sprintf("/api/latest/fleet/fleets/%d/policies", t1.ID), fleet.TeamPolicyRequest{
-		Query:                    "SELECT 1;",
-		Name:                     "Compliance check 1",
-		ConditionalAccessEnabled: true,
-		Platform:                 "darwin,windows",
+	var pr fleet.CreatePolicyResponse
+	s.DoJSON("POST", "/api/latest/fleet/policies", fleet.CreatePolicyRequest{
+		TeamID:         new(t1.ID),
+		Query:          "SELECT 1;",
+		Name:           "Compliance check 1",
+		AutomationType: new(fleet.PolicyAutomationConditionalAccess),
+		Platform:       "darwin,windows",
 	}, http.StatusOK, &pr)
 	cp1 := pr.Policy
-	pr = fleet.TeamPolicyResponse{}
-	s.DoJSON("POST", fmt.Sprintf("/api/latest/fleet/fleets/%d/policies", t1.ID), fleet.TeamPolicyRequest{
-		Query:                    "SELECT 2;",
-		Name:                     "Compliance check 2",
-		ConditionalAccessEnabled: true,
-		Platform:                 "darwin,windows",
+	pr = fleet.CreatePolicyResponse{}
+	s.DoJSON("POST", "/api/latest/fleet/policies", fleet.CreatePolicyRequest{
+		TeamID:         new(t1.ID),
+		Query:          "SELECT 2;",
+		Name:           "Compliance check 2",
+		AutomationType: new(fleet.PolicyAutomationConditionalAccess),
+		Platform:       "darwin,windows",
 	}, http.StatusOK, &pr)
 	cp2 := pr.Policy
 
@@ -1076,6 +1083,128 @@ func (s *integrationEnterpriseTestSuite) TestConditionalAccessPoliciesEntraResul
 	require.False(t, *h1s.Managed) // not MDM enrolled
 	require.NotNil(t, h1s.Compliant)
 	require.False(t, *h1s.Compliant) // one policy is failing
+}
+
+func (s *integrationEnterpriseTestSuite) TestConditionalAccessPoliciesEntraUserNotFound() {
+	t := s.T()
+	ctx := t.Context()
+	signer := newTestEntraSigner(t)
+
+	mockedConditionalAccessMicrosoftProxyInstance.getResponse = &conditional_access_microsoft_proxy.GetResponse{
+		TenantID:        testEntraTenantID,
+		SetupDone:       false,
+		AdminConsentURL: "https://example.com",
+	}
+	mockedConditionalAccessMicrosoftProxyInstance.createResponse = &conditional_access_microsoft_proxy.CreateResponse{
+		TenantID: testEntraTenantID,
+		Secret:   "secret",
+	}
+	var r conditionalAccessMicrosoftCreateResponse
+	s.DoJSON("POST", "/api/latest/fleet/conditional-access/microsoft", conditionalAccessMicrosoftCreateRequest{
+		MicrosoftTenantID: testEntraTenantID,
+	}, http.StatusOK, &r)
+	mockedConditionalAccessMicrosoftProxyInstance.getResponse = &conditional_access_microsoft_proxy.GetResponse{
+		TenantID:  testEntraTenantID,
+		SetupDone: true,
+	}
+	var c conditionalAccessMicrosoftConfirmResponse
+	s.DoJSON("POST", "/api/latest/fleet/conditional-access/microsoft/confirm", conditionalAccessMicrosoftConfirmRequest{}, http.StatusOK, &c)
+	require.True(t, c.ConfigurationCompleted)
+
+	t1, err := s.ds.NewTeam(ctx, &fleet.Team{Name: t.Name()})
+	require.NoError(t, err)
+	var tmResp teamResponse
+	s.DoJSON("PATCH", fmt.Sprintf("/api/latest/fleet/fleets/%d", t1.ID), map[string]any{
+		"integrations": map[string]any{"conditional_access_enabled": true},
+	}, http.StatusOK, &tmResp)
+
+	var pr fleet.CreatePolicyResponse
+	s.DoJSON("POST", "/api/latest/fleet/policies", fleet.CreatePolicyRequest{
+		TeamID:         new(t1.ID),
+		Query:          "SELECT 1;",
+		Name:           "Compliance check",
+		Platform:       "darwin",
+		AutomationType: new(fleet.PolicyAutomationConditionalAccess),
+	}, http.StatusOK, &pr)
+	cp := pr.Policy
+
+	h := test.NewHost(t, s.ds, t.Name(), "", uuid.NewString(), uuid.NewString(), time.Now(), test.WithTeamID(t1.ID))
+	orbitKey := setOrbitEnrollment(t, h, s.ds)
+	h.OrbitNodeKey = &orbitKey
+	deviceID := uuid.NewString()
+	require.NotNil(t, s.reportEntraDeviceToken(signer, h, deviceID, "deleted@example.com", http.StatusOK))
+
+	var statusCode atomic.Int32
+	pushedUPNs := make(chan string, 10)
+	mockedConditionalAccessMicrosoftProxyInstance.setComplianceStatusFunc = func(
+		ctx context.Context,
+		tenantID string, secret string,
+		deviceID string,
+		userPrincipalName string,
+		mdmEnrolled bool,
+		deviceName, osName, osVersion string,
+		compliant bool,
+		lastCheckInTime time.Time,
+	) (*conditional_access_microsoft_proxy.SetComplianceStatusResponse, error) {
+		pushedUPNs <- userPrincipalName
+		// Wrapped the same way Proxy.SetComplianceStatus wraps it.
+		return nil, fmt.Errorf("set compliance status response failed: %w",
+			&conditional_access_microsoft_proxy.StatusError{Code: int(statusCode.Load()), RespErr: http.StatusText(int(statusCode.Load()))})
+	}
+
+	submitFailingPolicy := func() {
+		var resp submitDistributedQueryResultsResponse
+		s.DoJSON("POST", "/api/osquery/distributed/write",
+			genDistributedReqWithPolicyResults(h, map[uint]*bool{cp.ID: new(false)}), http.StatusOK, &resp)
+	}
+	requirePush := func(upn string) {
+		select {
+		case got := <-pushedUPNs:
+			require.Equal(t, upn, got)
+		case <-time.After(10 * time.Second):
+			t.Fatal("timeout waiting for compliance push")
+		}
+	}
+	failedActivityName := fleet.ActivityTypeFailedAutomationConditionalAccess{}.ActivityName()
+	requireFailures := func(n int) {
+		require.Eventually(t, func() bool {
+			return s.countHostActivitiesOfType(h.ID, failedActivityName) == n
+		}, 10*time.Second, 100*time.Millisecond)
+	}
+
+	// Other errors are retried on the next policy evaluation.
+	statusCode.Store(http.StatusInternalServerError)
+	submitFailingPolicy()
+	requirePush("deleted@example.com")
+	requireFailures(1)
+	submitFailingPolicy()
+	requirePush("deleted@example.com")
+	requireFailures(2)
+
+	// A user that doesn't exist in Entra fails once, and isn't retried while the host's state stays the same.
+	statusCode.Store(http.StatusNotFound)
+	submitFailingPolicy()
+	requirePush("deleted@example.com")
+	requireFailures(3)
+	require.Eventually(t, func() bool {
+		st, err := s.ds.LoadHostConditionalAccessStatus(ctx, h.ID)
+		require.NoError(t, err)
+		return st.Compliant != nil && !*st.Compliant && st.Managed != nil && !*st.Managed
+	}, 10*time.Second, 100*time.Millisecond)
+
+	submitFailingPolicy()
+	select {
+	case upn := <-pushedUPNs:
+		t.Fatalf("unexpected compliance push for %s", upn)
+	case <-time.After(2 * time.Second):
+	}
+	require.Equal(t, 3, s.countHostActivitiesOfType(h.ID, failedActivityName))
+
+	// A different user is pushed again.
+	require.NotNil(t, s.reportEntraDeviceToken(signer, h, deviceID, "new@example.com", http.StatusOK))
+	submitFailingPolicy()
+	requirePush("new@example.com")
+	requireFailures(4)
 }
 
 func (s *integrationEnterpriseTestSuite) TestAppConfigOktaConditionalAccess() {
@@ -1827,63 +1956,68 @@ func (s *integrationEnterpriseTestSuite) TestConditionalAccessPlatformValidation
 	//
 
 	// conditional_access_enabled=true with platform="linux" should fail
-	res := s.Do("POST", fmt.Sprintf("/api/latest/fleet/fleets/%d/policies", team1.ID), map[string]any{
-		"name":                       "ca-linux",
-		"query":                      "SELECT 1;",
-		"platform":                   "linux",
-		"conditional_access_enabled": true,
+	res := s.Do("POST", "/api/latest/fleet/policies", map[string]any{
+		"fleet_id":        team1.ID,
+		"name":            "ca-linux",
+		"query":           "SELECT 1;",
+		"platform":        "linux",
+		"automation_type": "conditional_access",
 	}, http.StatusBadRequest)
 	errMsg := extractServerErrorText(res.Body)
 	require.Contains(t, errMsg, `"conditional_access_enabled" is only valid on "darwin" and "windows" policies`)
 	res.Body.Close()
 
 	// conditional_access_enabled=true with empty platform (all platforms) should fail
-	res = s.Do("POST", fmt.Sprintf("/api/latest/fleet/fleets/%d/policies", team1.ID), map[string]any{
-		"name":                       "ca-all-platforms",
-		"query":                      "SELECT 1;",
-		"platform":                   "",
-		"conditional_access_enabled": true,
+	res = s.Do("POST", "/api/latest/fleet/policies", map[string]any{
+		"fleet_id":        team1.ID,
+		"name":            "ca-all-platforms",
+		"query":           "SELECT 1;",
+		"platform":        "",
+		"automation_type": "conditional_access",
 	}, http.StatusBadRequest)
 	errMsg = extractServerErrorText(res.Body)
 	require.Contains(t, errMsg, `"conditional_access_enabled" is only valid on "darwin" and "windows" policies`)
 	res.Body.Close()
 
 	// conditional_access_enabled=true with platform="darwin" should succeed
-	var pr fleet.TeamPolicyResponse
-	s.DoJSON("POST", fmt.Sprintf("/api/latest/fleet/fleets/%d/policies", team1.ID), fleet.TeamPolicyRequest{
-		Name:                     "ca-darwin",
-		Query:                    "SELECT 1;",
-		Platform:                 "darwin",
-		ConditionalAccessEnabled: true,
+	var pr fleet.CreatePolicyResponse
+	s.DoJSON("POST", "/api/latest/fleet/policies", fleet.CreatePolicyRequest{
+		TeamID:         new(team1.ID),
+		Name:           "ca-darwin",
+		Query:          "SELECT 1;",
+		Platform:       "darwin",
+		AutomationType: new(fleet.PolicyAutomationConditionalAccess),
 	}, http.StatusOK, &pr)
 	darwinPolicyID := pr.Policy.ID
 
 	// conditional_access_enabled=true with platform="windows" should succeed
-	pr = fleet.TeamPolicyResponse{}
-	s.DoJSON("POST", fmt.Sprintf("/api/latest/fleet/fleets/%d/policies", team1.ID), fleet.TeamPolicyRequest{
-		Name:                     "ca-windows",
-		Query:                    "SELECT 2;",
-		Platform:                 "windows",
-		ConditionalAccessEnabled: true,
+	pr = fleet.CreatePolicyResponse{}
+	s.DoJSON("POST", "/api/latest/fleet/policies", fleet.CreatePolicyRequest{
+		TeamID:         new(team1.ID),
+		Name:           "ca-windows",
+		Query:          "SELECT 2;",
+		Platform:       "windows",
+		AutomationType: new(fleet.PolicyAutomationConditionalAccess),
 	}, http.StatusOK, &pr)
 	windowsPolicyID := pr.Policy.ID
 
 	// conditional_access_enabled=true with platform="darwin,windows" should succeed
-	pr = fleet.TeamPolicyResponse{}
-	s.DoJSON("POST", fmt.Sprintf("/api/latest/fleet/fleets/%d/policies", team1.ID), fleet.TeamPolicyRequest{
-		Name:                     "ca-darwin-windows",
-		Query:                    "SELECT 3;",
-		Platform:                 "darwin,windows",
-		ConditionalAccessEnabled: true,
+	pr = fleet.CreatePolicyResponse{}
+	s.DoJSON("POST", "/api/latest/fleet/policies", fleet.CreatePolicyRequest{
+		TeamID:         new(team1.ID),
+		Name:           "ca-darwin-windows",
+		Query:          "SELECT 3;",
+		Platform:       "darwin,windows",
+		AutomationType: new(fleet.PolicyAutomationConditionalAccess),
 	}, http.StatusOK, &pr)
 
 	// conditional_access_enabled=false with platform="linux" should succeed (no restriction when disabled)
-	pr = fleet.TeamPolicyResponse{}
-	s.DoJSON("POST", fmt.Sprintf("/api/latest/fleet/fleets/%d/policies", team1.ID), fleet.TeamPolicyRequest{
-		Name:                     "no-ca-linux",
-		Query:                    "SELECT 4;",
-		Platform:                 "linux",
-		ConditionalAccessEnabled: false,
+	pr = fleet.CreatePolicyResponse{}
+	s.DoJSON("POST", "/api/latest/fleet/policies", fleet.CreatePolicyRequest{
+		TeamID:   new(team1.ID),
+		Name:     "no-ca-linux",
+		Query:    "SELECT 4;",
+		Platform: "linux",
 	}, http.StatusOK, &pr)
 	linuxPolicyID := pr.Policy.ID
 
@@ -1892,21 +2026,21 @@ func (s *integrationEnterpriseTestSuite) TestConditionalAccessPlatformValidation
 	//
 
 	// Modify a darwin policy to enable conditional_access_enabled — should succeed (already darwin)
-	patchResp := &fleet.ModifyTeamPolicyResponse{}
-	s.DoJSON("PATCH", fmt.Sprintf("/api/latest/fleet/fleets/%d/policies/%d", team1.ID, darwinPolicyID), fleet.ModifyTeamPolicyRequest{
-		ConditionalAccessEnabled: new(true),
+	patchResp := &fleet.ModifyPolicyResponse{}
+	s.DoJSON("PATCH", fmt.Sprintf("/api/latest/fleet/policies/%d", darwinPolicyID), fleet.ModifyPolicyRequest{
+		AutomationType: optjson.Any[fleet.PolicyAutomation]{Set: true, Valid: true, Value: fleet.PolicyAutomationConditionalAccess},
 	}, http.StatusOK, patchResp)
 
 	// Modify a linux policy to enable conditional_access_enabled — should fail
-	res = s.Do("PATCH", fmt.Sprintf("/api/latest/fleet/fleets/%d/policies/%d", team1.ID, linuxPolicyID), map[string]any{
-		"conditional_access_enabled": true,
+	res = s.Do("PATCH", fmt.Sprintf("/api/latest/fleet/policies/%d", linuxPolicyID), map[string]any{
+		"automation_type": "conditional_access",
 	}, http.StatusBadRequest)
 	errMsg = extractServerErrorText(res.Body)
 	require.Contains(t, errMsg, `"conditional_access_enabled" is only valid on "darwin" and "windows" policies`)
 	res.Body.Close()
 
 	// Modify a darwin conditional_access policy to change platform to linux — should fail
-	res = s.Do("PATCH", fmt.Sprintf("/api/latest/fleet/fleets/%d/policies/%d", team1.ID, darwinPolicyID), map[string]any{
+	res = s.Do("PATCH", fmt.Sprintf("/api/latest/fleet/policies/%d", darwinPolicyID), map[string]any{
 		"platform": "linux",
 	}, http.StatusBadRequest)
 	errMsg = extractServerErrorText(res.Body)
@@ -1914,8 +2048,8 @@ func (s *integrationEnterpriseTestSuite) TestConditionalAccessPlatformValidation
 	res.Body.Close()
 
 	// Modify a windows conditional_access policy to change platform to darwin — should succeed
-	patchResp = &fleet.ModifyTeamPolicyResponse{}
-	s.DoJSON("PATCH", fmt.Sprintf("/api/latest/fleet/fleets/%d/policies/%d", team1.ID, windowsPolicyID), fleet.ModifyTeamPolicyRequest{
+	patchResp = &fleet.ModifyPolicyResponse{}
+	s.DoJSON("PATCH", fmt.Sprintf("/api/latest/fleet/policies/%d", windowsPolicyID), fleet.ModifyPolicyRequest{
 		Platform: new("darwin"),
 	}, http.StatusOK, patchResp)
 
@@ -1924,8 +2058,8 @@ func (s *integrationEnterpriseTestSuite) TestConditionalAccessPlatformValidation
 	//
 
 	// Create a global policy
-	createGlobal := &fleet.GlobalPolicyResponse{}
-	s.DoJSON("POST", "/api/latest/fleet/policies", &fleet.GlobalPolicyRequest{
+	createGlobal := &fleet.CreatePolicyResponse{}
+	s.DoJSON("POST", "/api/latest/fleet/policies", &fleet.CreatePolicyRequest{
 		Name:     "global-policy-ca-test",
 		Query:    "SELECT 1;",
 		Platform: "darwin",
@@ -1934,10 +2068,10 @@ func (s *integrationEnterpriseTestSuite) TestConditionalAccessPlatformValidation
 
 	// Try to enable conditional_access_enabled on a global policy — should fail
 	res = s.Do("PATCH", fmt.Sprintf("/api/latest/fleet/policies/%d", globalPolicyID), map[string]any{
-		"conditional_access_enabled": true,
+		"automation_type": "conditional_access",
 	}, http.StatusBadRequest)
 	errMsg = extractServerErrorText(res.Body)
-	require.Contains(t, errMsg, `"All fleets" policy cannot have conditional_access_enabled set`)
+	require.Contains(t, errMsg, fmt.Sprintf(`%q policies can only have automation_type %q`, fleet.DisplayNameAllTeams, fleet.PolicyAutomationWebhookOrTicket))
 	res.Body.Close()
 
 	//
@@ -2140,12 +2274,13 @@ func (s *integrationEnterpriseTestSuite) TestConditionalAccessMicrosoftEntraDevi
 	s.DoJSON("PATCH", fmt.Sprintf("/api/latest/fleet/fleets/%d", teamB.ID), map[string]any{
 		"integrations": map[string]any{"conditional_access_enabled": true},
 	}, http.StatusOK, &tmResp)
-	var pr fleet.TeamPolicyResponse
-	s.DoJSON("POST", fmt.Sprintf("/api/latest/fleet/fleets/%d/policies", teamB.ID), fleet.TeamPolicyRequest{
-		Query:                    "SELECT 1;",
-		Name:                     t.Name() + " compliance check",
-		Platform:                 "windows",
-		ConditionalAccessEnabled: true,
+	var pr fleet.CreatePolicyResponse
+	s.DoJSON("POST", "/api/latest/fleet/policies", fleet.CreatePolicyRequest{
+		TeamID:         new(teamB.ID),
+		Query:          "SELECT 1;",
+		Name:           t.Name() + " compliance check",
+		Platform:       "windows",
+		AutomationType: new(fleet.PolicyAutomationConditionalAccess),
 	}, http.StatusOK, &pr)
 	winB := newHost("winB", "windows")
 	require.NoError(t, s.ds.AddHostsToTeam(ctx, fleet.NewAddHostsToTeamParams(&teamB.ID, []uint{winB.ID})))
