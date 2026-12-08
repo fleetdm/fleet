@@ -5,6 +5,7 @@ on:
     branches: [ main ]
 
 permissions: {}
+
 jobs:
   scorecard-analysis:
     name: Run Scorecard on PR
@@ -231,6 +232,27 @@ jobs:
 
             newIssues.forEach((issue, index) => {
               summary += `### ${index + 1}. ${issue.name}\n`;
+
+              const detailsToAnnotate = issue.detailsAdded
+                ? issue.newDetails || []
+                : issue.prDetails || [];
+              detailsToAnnotate.forEach(detail => {
+                const location = detail.match(/: ([^:\n]+):(\d+)(?:-\d+)?(?::|$)/);
+                if (!location) {
+                  return;
+                }
+
+                const file = location[1].trim();
+                if (!file || file.startsWith('/') || file.split('/').includes('..')) {
+                  return;
+                }
+
+                core.error(detail, {
+                  file,
+                  startLine: Number(location[2]),
+                  title: `Scorecard regression: ${issue.name}`
+                });
+              });
               
               if (issue.isNew) {
                 summary += `**Status**: ✨ NEW\n`;
