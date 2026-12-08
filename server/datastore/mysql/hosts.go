@@ -3859,7 +3859,7 @@ func (ds *Datastore) CountSearchHosts(ctx context.Context, filter fleet.TeamFilt
 	}
 
 	var query string
-	var args []interface{}
+	var args []any
 	if len(matchQuery) > 0 {
 		matchingHosts := "SELECT h.id FROM hosts h WHERE " + platformFilter + " AND " + ds.whereFilterHostsByTeams(filter, "h")
 		query, args = hostSearchLike(matchingHosts, nil, matchQuery, hostSearchColumns...)
