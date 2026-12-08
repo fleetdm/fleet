@@ -369,9 +369,14 @@ func main() {
 				lastPing                time.Time
 				lastDesktopSummaryCheck time.Time
 				lastGeneration          int64
+				wasConnected            bool
 				migrationPending        bool
 				jitter                  = fallbackJitter()
 				pinToast                *bitLockerPINToast
+				// The tray's last summary, to leave the offline state without
+				// fetching a new one.
+				traySummary  *fleet.DesktopSummary
+				trayFreeTier bool
 			)
 			// Orbit relays its WebSocket state and desktop notifications here;
 			// see desktopstate.
@@ -391,6 +396,24 @@ func main() {
 				pinToast = newBitLockerPINToast(markerPath, loginID)
 			}
 
+			// reconnected is called when the server is reachable again after
+			// failed pings (or orbit connects while they fail): the summary
+			// keeps its schedule instead of catching up.
+			reconnected := func(now time.Time) {
+				if traySummary == nil {
+					// Nothing to show yet: fetch now.
+					lastDesktopSummaryCheck = time.Time{}
+					return
+				}
+				lastDesktopSummaryCheck = skipMissedSummaries(lastDesktopSummaryCheck, now)
+				if menuManager.IsOfflineIndicatorDisplayed() {
+					menuManager.SetConnected(traySummary, trayFreeTier)
+					if !trayFreeTier {
+						menuManager.UpdateFailingPolicies(trayFailingPoliciesCount(*traySummary))
+					}
+				}
+			}
+
 			for {
 				<-pingTicker.C
 
@@ -402,38 +425,51 @@ func main() {
 				// Consumed here: a click forces one attempt, not a retry on every
 				// tick while the server is unreachable.
 				forced := fleetDesktopCheckTrigger.Swap(false)
-				offlineShown := menuManager.IsOfflineIndicatorDisplayed()
 				state := desktopstate.Read(statePath, now)
 				prevGeneration := lastGeneration
-				if state != nil && state.Connected {
+				connected := state != nil && state.Connected
+				if wasConnected && !connected {
+					lastDesktopSummaryCheck = skipMissedSummaries(lastDesktopSummaryCheck, now)
+				}
+				wasConnected = connected
+				if connected {
 					// Orbit's WebSocket is up: no need to ping, and the server
 					// tells orbit when the summary changes.
+					if pingErrCount > 0 || menuManager.IsOfflineIndicatorDisplayed() {
+						reconnected(now)
+					}
 					pingErrCount = 0
-					if !connectedSummaryDue(state, now, lastDesktopSummaryCheck, lastGeneration, jitter, forced, offlineShown, migrationPending) {
+					if !connectedSummaryDue(state, now, lastDesktopSummaryCheck, lastGeneration, jitter, forced, migrationPending) {
 						continue
 					}
 					lastGeneration = state.Generation
 					jitter = fallbackJitter()
 				} else {
-					if !pingDue(now, lastPing, pingErrCount, forced) {
-						continue
-					}
-					lastPing = now
-					if err := client.Ping(); err != nil {
-						log.Error().Err(err).Int("count", pingErrCount).Msg("ping failed")
-						pingErrCount++
-						// Several failures in a row, so one bad request doesn't
-						// show the offline indicator: about 5 minutes.
-						if pingErrCount >= offlineAfterFailedPings {
-							menuManager.SetOffline()
+					if pingDue(now, lastPing, pingErrCount, forced) {
+						lastPing = now
+						if err := client.Ping(); err != nil {
+							log.Error().Err(err).Int("count", pingErrCount).Msg("ping failed")
+							pingErrCount++
+							// Several failures in a row, so one bad request doesn't
+							// show the offline indicator: about 5 minutes.
+							if pingErrCount >= offlineAfterFailedPings {
+								menuManager.SetOffline()
+							}
+							continue
 						}
+						if pingErrCount > 0 {
+							reconnected(now)
+						}
+						// Successfully connected to Fleet.
+						pingErrCount = 0
+					} else if pingErrCount > 0 {
 						continue
 					}
 
-					// Successfully connected to Fleet.
-					pingErrCount = 0
-
-					if !legacySummaryDue(now, lastDesktopSummaryCheck, forced, offlineShown) {
+					// Also checked on ticks without a ping: after an outage the
+					// pings of all hosts are aligned, and the summaries must not
+					// follow them.
+					if !legacySummaryDue(now, lastDesktopSummaryCheck, forced) {
 						continue
 					}
 				}
@@ -450,7 +486,8 @@ func main() {
 					case errors.Is(err, fleetclient.ErrMissingLicense):
 						// Policy reporting in Fleet Desktop requires a license,
 						// so we just show the "My device" item as usual.
-						menuManager.SetConnected(&fleet.DesktopSummary{}, true)
+						traySummary, trayFreeTier = &fleet.DesktopSummary{}, true
+						menuManager.SetConnected(traySummary, trayFreeTier)
 					case errors.Is(err, fleetclient.ErrUnauthenticated):
 						log.Debug().Err(err).Msg("get desktop summary auth failure")
 						// This usually happens every ~1 hour when the token expires.
@@ -464,7 +501,8 @@ func main() {
 					continue
 				}
 
-				menuManager.SetConnected(&sum.DesktopSummary, false)
+				traySummary, trayFreeTier = &sum.DesktopSummary, false
+				menuManager.SetConnected(traySummary, trayFreeTier)
 				menuManager.UpdateFailingPolicies(trayFailingPoliciesCount(sum.DesktopSummary))
 
 				if runtime.GOOS == "windows" {

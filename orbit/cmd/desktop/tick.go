@@ -28,6 +28,23 @@ const (
 	tickSlack = time.Second
 )
 
+// skipMissedSummaries moves lastSummary forward by whole legacy intervals, to
+// the latest such time not after now. Called when Fleet Desktop reaches the
+// server again after failed pings, or stops relying on orbit: every host
+// does so at the same moment after an outage or a server restart, and
+// catching up on the fetches missed meanwhile would send them all in the same
+// tick. Skipping them keeps each host's own phase, which is already spread.
+func skipMissedSummaries(lastSummary, now time.Time) time.Time {
+	if lastSummary.IsZero() {
+		return lastSummary
+	}
+	missed := now.Sub(lastSummary) / legacySummaryInterval
+	if missed <= 0 {
+		return lastSummary
+	}
+	return lastSummary.Add(missed * legacySummaryInterval)
+}
+
 // pingDue reports whether Fleet Desktop, not relying on orbit, should ping
 // the server on this tick.
 func pingDue(now, lastPing time.Time, failedPings int, forced bool) bool {
@@ -43,14 +60,14 @@ func pingDue(now, lastPing time.Time, failedPings int, forced bool) bool {
 
 // connectedSummaryDue reports whether Fleet Desktop, relying on a connected
 // orbit (state), should fetch its summary on this tick: after a desktop
-// notification, on a forced refresh (menu click), while the offline icon
-// shows, or on the server's fallback interval scaled by jitter.
+// notification, on a forced refresh (menu click), or on the server's fallback
+// interval scaled by jitter.
 //
 // While an MDM migration is pending, the summary keeps its legacy interval:
 // each fetch also re-shows the migration dialog when due and detects a
 // completed migration.
-func connectedSummaryDue(state *desktopstate.State, now, lastSummary time.Time, lastGeneration int64, jitter float64, forced, offlineShown, migrationPending bool) bool {
-	if forced || offlineShown || lastSummary.IsZero() || state.Generation != lastGeneration {
+func connectedSummaryDue(state *desktopstate.State, now, lastSummary time.Time, lastGeneration int64, jitter float64, forced, migrationPending bool) bool {
+	if forced || lastSummary.IsZero() || state.Generation != lastGeneration {
 		return true
 	}
 	fallback := legacySummaryInterval
@@ -63,9 +80,9 @@ func connectedSummaryDue(state *desktopstate.State, now, lastSummary time.Time, 
 }
 
 // legacySummaryDue reports whether Fleet Desktop, not relying on orbit,
-// should fetch its summary after a successful ping.
-func legacySummaryDue(now, lastSummary time.Time, forced, offlineShown bool) bool {
-	return forced || offlineShown || lastSummary.IsZero() || now.Sub(lastSummary) >= legacySummaryInterval
+// should fetch its summary while the server is reachable.
+func legacySummaryDue(now, lastSummary time.Time, forced bool) bool {
+	return forced || lastSummary.IsZero() || now.Sub(lastSummary) >= legacySummaryInterval
 }
 
 // fallbackJitter spreads the fallback summary fetches of connected hosts by

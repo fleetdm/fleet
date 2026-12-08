@@ -43,36 +43,56 @@ func TestConnectedSummaryDue(t *testing.T) {
 		lastGeneration int64
 		jitter         float64
 		forced         bool
-		offlineShown   bool
 		migration      bool
 		want           bool
 	}{
-		{"idle", recent, 7, 1, false, false, false, false},
-		{"never fetched", time.Time{}, 7, 1, false, false, false, true},
-		{"notified", recent, 6, 1, false, false, false, true},
-		{"generation reset by an orbit restart", recent, 8, 1, false, false, false, true},
-		{"forced", recent, 7, 1, true, false, false, true},
-		{"offline icon shown", recent, 7, 1, false, true, false, true},
-		{"fallback due", now.Add(-10 * time.Minute), 7, 1, false, false, false, true},
-		{"fallback not due with jitter", now.Add(-10 * time.Minute), 7, 1.5, false, false, false, false},
-		{"fallback due with jitter", now.Add(-5 * time.Minute), 7, 0.5, false, false, false, true},
-		{"jitter never below the legacy interval", now.Add(-4 * time.Minute), 7, 0.5, false, false, false, false},
-		{"migration pending: legacy interval", now.Add(-legacySummaryInterval), 7, 1.5, false, false, true, true},
-		{"migration pending: not due yet", now.Add(-4 * time.Minute), 7, 1, false, false, true, false},
+		{"idle", recent, 7, 1, false, false, false},
+		{"never fetched", time.Time{}, 7, 1, false, false, true},
+		{"notified", recent, 6, 1, false, false, true},
+		{"generation reset by an orbit restart", recent, 8, 1, false, false, true},
+		{"forced", recent, 7, 1, true, false, true},
+		{"fallback due", now.Add(-10 * time.Minute), 7, 1, false, false, true},
+		{"fallback not due with jitter", now.Add(-10 * time.Minute), 7, 1.5, false, false, false},
+		{"fallback due with jitter", now.Add(-5 * time.Minute), 7, 0.5, false, false, true},
+		{"jitter never below the legacy interval", now.Add(-4 * time.Minute), 7, 0.5, false, false, false},
+		{"migration pending: legacy interval", now.Add(-legacySummaryInterval), 7, 1.5, false, true, true},
+		{"migration pending: not due yet", now.Add(-4 * time.Minute), 7, 1, false, true, false},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			assert.Equal(t, c.want, connectedSummaryDue(state, now, c.lastSummary, c.lastGeneration, c.jitter, c.forced, c.offlineShown, c.migration))
+			assert.Equal(t, c.want, connectedSummaryDue(state, now, c.lastSummary, c.lastGeneration, c.jitter, c.forced, c.migration))
 		})
 	}
 }
 
 func TestLegacySummaryDue(t *testing.T) {
 	now := time.Now()
-	assert.True(t, legacySummaryDue(now, time.Time{}, false, false))
-	assert.False(t, legacySummaryDue(now, now.Add(-time.Minute), false, false))
-	assert.True(t, legacySummaryDue(now, now.Add(-time.Minute), true, false))
-	assert.True(t, legacySummaryDue(now, now.Add(-time.Minute), false, true))
-	assert.True(t, legacySummaryDue(now, now.Add(-legacySummaryInterval), false, false))
+	assert.True(t, legacySummaryDue(now, time.Time{}, false))
+	assert.False(t, legacySummaryDue(now, now.Add(-time.Minute), false))
+	assert.True(t, legacySummaryDue(now, now.Add(-time.Minute), true))
+	assert.True(t, legacySummaryDue(now, now.Add(-legacySummaryInterval), false))
+}
+
+func TestSkipMissedSummaries(t *testing.T) {
+	now := time.Now()
+	for _, c := range []struct {
+		name        string
+		lastSummary time.Time
+		want        time.Time
+	}{
+		{"never fetched", time.Time{}, time.Time{}},
+		{"none missed", now.Add(-4 * time.Minute), now.Add(-4 * time.Minute)},
+		{"one missed", now.Add(-7 * time.Minute), now.Add(-2 * time.Minute)},
+		{"many missed, phase kept", now.Add(-23 * time.Minute), now.Add(-3 * time.Minute)},
+		{"exactly due", now.Add(-legacySummaryInterval), now},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			got := skipMissedSummaries(c.lastSummary, now)
+			assert.True(t, c.want.Equal(got), "want %v, got %v", c.want, got)
+			if !got.IsZero() {
+				assert.False(t, legacySummaryDue(now, got, false), "a skipped fetch isn't due right away")
+			}
+		})
+	}
 }
 
 func TestFallbackJitter(t *testing.T) {
