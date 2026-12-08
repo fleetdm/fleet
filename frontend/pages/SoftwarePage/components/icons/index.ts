@@ -1636,7 +1636,6 @@ export const SOFTWARE_NAME_TO_ICON_MAP = {
   "ente auth": EnteAuth,
   "epic games launcher": EpicGames,
   equinox: Equinox,
-  etcher: BalenaEtcher,
   etrecheck: Etrecheckpro,
   evernote: Evernote,
   exifrenamer: Exifrenamer,
