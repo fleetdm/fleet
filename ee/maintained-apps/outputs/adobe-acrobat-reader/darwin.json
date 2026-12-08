@@ -1,13 +1,13 @@
 {
   "versions": [
     {
-      "version": "26.003.22182",
+      "version": "26.003.22210",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'com.adobe.Reader' OR (bundle_identifier = 'com.adobe.Acrobat.Pro' AND EXISTS (SELECT 1 FROM plist WHERE path = '/Library/Application Support/Adobe/Acrobat/DC/SupportFiles/Preferences/com.adobe.acrobat.scainstaller.plist' AND key = 'bIsSingleClientApp' AND value IN ('1', 'true')));",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.adobe.Reader' AND version_compare(bundle_short_version, '26.003.22182') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.adobe.Reader' AND version_compare(bundle_short_version, '26.003.22210') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'com.adobe.Reader' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://ardownload2.adobe.com/pub/adobe/reader/mac/AcrobatDC/2600322182/AcroRdrDC_2600322182_MUI.dmg",
+      "installer_url": "https://ardownload2.adobe.com/pub/adobe/reader/mac/AcrobatDC/2600322210/AcroRdrDC_2600322210_MUI.dmg",
       "install_script_ref": "5137bf68",
       "uninstall_script_ref": "082dee0f",
       "sha256": "no_check",

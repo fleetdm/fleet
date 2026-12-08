@@ -1,4 +1,4 @@
-# Marketing
+# Product Marketing
 
 This handbook page details processes specific to working [with](#contact-us) and [within](#responsibilities) this department.
 
@@ -15,7 +15,7 @@ This handbook page details processes specific to working [with](#contact-us) and
 
 ## Contact us
 
-- To **make a request** of the Marketing department, [create an issue](https://github.com/fleetdm/confidential/issues/new?assignees=&labels=%3Ahelp-marketing&projects=&template=1-custom-request.md&title=Request%3A+_______________________) and a team member will get back to you within one business day. (If urgent, at-mention a [team member](#team) in the [:help-marketing](https://fleetdm.slack.com/archives/C01ALP02RB5) Slack channel.)
+- To **make a request** of the Product Marketing department, [create an issue](https://github.com/fleetdm/confidential/issues/new?assignees=&labels=%3Ahelp-marketing&projects=&template=1-custom-request.md&title=Request%3A+_______________________) and a team member will get back to you within one business day. (If urgent, at-mention a [team member](#team) in the [:help-marketing](https://fleetdm.slack.com/archives/C01ALP02RB5) Slack channel.)
   - Please use **issue comments and GitHub mentions** to communicate follow-ups or answer questions related to your request.
   - Any Fleet team member can [view the kanban board](https://github.com/orgs/fleetdm/projects/94) for this department, including pending tasks and the status of new requests.
 - To **request content**, like a guide, article, blog post, or sales collateral, [create an issue with the `:mktg-content` label](https://github.com/fleetdm/confidential/issues/new?labels=%3Amktg-content&title=Content%20request%3A+) in the fleetdm/confidential repository. In the issue, include:
@@ -96,7 +96,7 @@ This view displays the website's efficiency by tracking the rate at which users 
 
 ## Responsibilities
 
-The Marketing department is directly responsible for achieving revenue pipeline targets, increasing market awareness about Fleet, customer training curriculums, prospect enablement, and nurturing the Fleet community through participation in video, sponsored events, and other [programs](https://fleetdm.com/handbook/company/communications#programs).
+The Product Marketing department is directly responsible for achieving revenue pipeline targets, increasing market awareness about Fleet, customer training curriculums, prospect enablement, and nurturing the Fleet community through participation in video, sponsored events, and other [programs](https://fleetdm.com/handbook/company/communications#programs).
 
 
 ### Prepare "Let's get you set up!" meeting notes
@@ -159,7 +159,7 @@ When a new competitor or category of competitors is identified (for example, thr
 ### Promote a workshop on LinkedIn
 
 1. Create an ad set under ["Drives"](https://www.linkedin.com/campaignmanager/accounts/509911695/campaigns?campaignGroupIds=%5B678398233%5D). Name it with an ISO date prefix, the type of workshop, and the city (e.g., "2026-10-03 - Apple certified (Denver)").
-2. Set the goal to "Engagement" and don't set an end date. Marketing turns off the ad set manually when it's no longer needed.
+2. Set the goal to "Engagement" and don't set an end date. Product Marketing turns off the ad set manually when it's no longer needed.
 3. Click "Next."
 4. Under "What you're marketing," clear all selections so it shows "No specified offering."
 5. Under "Saved audiences," select "See all audiences" and load "anyone.local." This audience includes customers, because customers should see workshop ads too.
@@ -209,7 +209,7 @@ Once events have been settled for the upcoming quarter, Fleet does not make chan
 
 #### Track program spend
 
-Marketing program spend (events, sponsorships, digital ads, PR, and miscellaneous costs like website swag fulfillment) is budgeted each quarter. The single source of truth for the current budget is the "Budgets" tab in the [OKR spreadsheet](https://docs.google.com/spreadsheets/d/1Hso0LxqwrRVINCyW_n436bNHmoqhoLhC8bcbvLPOs9A/edit?pli=1&gid=1137119307#gid=1137119307). Event budgets include all related costs: travel, swag, sponsorship, and venue.
+Product Marketing program spend (events, sponsorships, digital ads, PR, and miscellaneous costs like website swag fulfillment) is budgeted each quarter. The single source of truth for the current budget is the "Budgets" tab in the [OKR spreadsheet](https://docs.google.com/spreadsheets/d/1Hso0LxqwrRVINCyW_n436bNHmoqhoLhC8bcbvLPOs9A/edit?pli=1&gid=1137119307#gid=1137119307). Event budgets include all related costs: travel, swag, sponsorship, and venue.
 
 To keep finance's projections accurate:
 
@@ -360,7 +360,7 @@ Swag requests are received in the form of issues and will be fulfilled based on 
 
 ### Engage with the community
 
-Public conversations on social media create valuable opportunities for contributors to answer technical questions and collect feedback.Here are some links that filter relevant conversations on each platform:
+Public conversations on social media create valuable opportunities for contributors to answer technical questions and collect feedback. Here are some links that filter relevant conversations on each platform:
 
 - [LinkedIn](https://www.linkedin.com/search/results/content/?datePosted=%22past-week%22&keywords=osquery%20OR%20%22fleet%20device%20management%22%20OR%20%22fleetdm%22%20OR%20%22github.com%2Ffleetdm%2Ffleet%22%20OR%20%22fleetdm.com%22&origin=FACETED_SEARCH&sid=oxR)
 - [Twitter](https://twitter.com/search?q=%22osquery%22%20OR%20%22github.com%2Fosquery%2Fosquery%22%20OR%20%22github.com%2Ffleetdm%2Ffleet%22%20OR%20%22github.com%2Fkolide%2Ffleet%22%20OR%20%22fleetdm%22%20OR%20%22fleet%20device%20management%22%20OR%20%22nanomdm%22%20OR%20%22micromdm%22%20OR%20%22swiftDialog%22&src=typed_query&f=live)
@@ -551,4 +551,4 @@ Please see [handbook/company/communications#events](https://fleetdm.com/handbook
 Please see [handbook/company/communications#video](https://fleetdm.com/handbook/company/communications#video)
 
 <meta name="maintainedBy" value="allenhouchins">
-<meta name="title" value="🫧 Marketing">
+<meta name="title" value="🫧 Product Marketing">
