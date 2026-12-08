@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "1.43.3",
+      "version": "1.44.2",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'com.gather.Gather';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.gather.Gather' AND version_compare(bundle_short_version, '1.43.3') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.gather.Gather' AND version_compare(bundle_short_version, '1.44.2') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'com.gather.Gather' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://github.com/gathertown/gather-town-desktop-releases/releases/download/v1.43.3/Gather-1.43.3-arm64-mac.zip",
+      "installer_url": "https://github.com/gathertown/gather-town-desktop-releases/releases/download/v1.44.2/Gather-1.44.2-arm64-mac.zip",
       "install_script_ref": "4edf04a3",
       "uninstall_script_ref": "db057b96",
-      "sha256": "a2a4c1cc398ec01f7c370ac1ee9ae6b9ac65fa9ce8053fdfc10abd82376adcdd",
+      "sha256": "b6418847fe6f7daeded513af704c53dc0f067d52662fac87843f0982b288c3b3",
       "default_categories": [
         "Developer tools"
       ]

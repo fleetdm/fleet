@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "0.6.0",
+      "version": "0.7.0",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'sh.brew.app';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'sh.brew.app' AND version_compare(bundle_short_version, '0.6.0') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'sh.brew.app' AND version_compare(bundle_short_version, '0.7.0') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'sh.brew.app' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://github.com/Homebrew/BrewUI/releases/download/v0.6.0/Homebrew-0.6.0.zip",
+      "installer_url": "https://github.com/Homebrew/BrewUI/releases/download/v0.7.0/Homebrew-0.7.0.zip",
       "install_script_ref": "dfcb938b",
       "uninstall_script_ref": "0194a806",
-      "sha256": "07892b0cc2023182111fe0d993f0e9b2daf4c1ced9c8f49283dec2617b51da92",
+      "sha256": "ec69d617632697feb490b01ac5ca5961fdee7b44b84c771a669ad49d9b79dd10",
       "default_categories": [
         "Developer tools"
       ]
