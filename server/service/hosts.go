@@ -2266,6 +2266,12 @@ func (svc *Service) getHostDetails(ctx context.Context, host *fleet.Host, opts f
 	suppressAndroidBYODWipeStatus(host)
 	if host.FleetPlatform() == "android" {
 		host.MDM.UnlockPINAvailable = new(mdmActions.IsAndroidUnlockPINAvailable())
+
+		hasPasscodeProfile, err := svc.ds.HostHasAndroidPasscodeProfile(ctx, host.UUID)
+		if err != nil {
+			return nil, ctxerr.Wrap(ctx, err, "check android passcode profile")
+		}
+		host.MDM.ClearPasscodeAllowed = new(!hasPasscodeProfile)
 	}
 
 	// Populate wipe/lock/clear_passcode allowed flags for manually-enrolled Apple hosts.

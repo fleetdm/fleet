@@ -38,6 +38,7 @@ var (
 	CantLockPersonalHostsMessage                 = "Couldn't lock. This command isn't available for personal hosts."
 	CantClearPasscodePersonalHostsMessage        = "Unlock token is not available for this device. Unable to issue ClearPasscode command."
 	CantClearPasscodeAccessRightsMessage         = "Clear passcode permissions are disabled for this host. Unable to issue ClearPasscode command."
+	CantClearPasscodeRequiredByProfileMessage    = "This host has a profile that requires a passcode, so you can't clear it. To see profiles, go to Controls > OS settings > Configuration profiles."
 	CantLockManualIOSIpadOSHostsMessage          = "Couldn't lock. This command isn't available for manually enrolled iOS/iPadOS hosts."
 	CantLockTvOSHostsMessage                     = "Couldn't lock. Apple TVs don't support lock."
 	CantUnlockTvOSHostsMessage                   = "Couldn't unlock. Apple TVs don't support lock."

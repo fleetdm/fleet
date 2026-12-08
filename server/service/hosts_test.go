@@ -748,6 +748,9 @@ func mockHostDetailsDatastore(ds *mock.Store) {
 	ds.LoadHostMDMAppleDeviceVitalsFunc = func(ctx context.Context, host *fleet.Host) error {
 		return nil
 	}
+	ds.HostHasAndroidPasscodeProfileFunc = func(ctx context.Context, hostUUID string) (bool, error) {
+		return false, nil
+	}
 	ds.LoadHostMDMAndroidDeviceVitalsFunc = func(ctx context.Context, host *fleet.Host) error {
 		return nil
 	}
@@ -939,6 +942,38 @@ func TestHostDetailsAppleEnrollmentAllowedFlags(t *testing.T) {
 			require.Equal(t, !tc.personal, *hostDetail.MDM.WipeAllowed)
 			require.Equal(t, !tc.personal, *hostDetail.MDM.LockAllowed)
 			require.Equal(t, !tc.personal, *hostDetail.MDM.ClearPasscodeAllowed)
+		})
+	}
+}
+
+func TestHostDetailsAndroidClearPasscodeAllowed(t *testing.T) {
+	ds := new(mock.Store)
+	svc := &Service{ds: ds}
+	mockHostDetailsDatastore(ds)
+	ds.LoadHostMDMAndroidDeviceVitalsFunc = func(ctx context.Context, host *fleet.Host) error { return nil }
+
+	cases := []struct {
+		name               string
+		platform           string
+		hasPasscodeProfile bool
+		want               *bool
+	}{
+		{"android with passcode profile", "android", true, new(false)},
+		{"android without passcode profile", "android", false, new(true)},
+		{"darwin is left unset", "darwin", true, nil},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			ds.HostHasAndroidPasscodeProfileFuncInvoked = false
+			ds.HostHasAndroidPasscodeProfileFunc = func(ctx context.Context, hostUUID string) (bool, error) {
+				require.Equal(t, "passcode-host-uuid", hostUUID)
+				return tc.hasPasscodeProfile, nil
+			}
+			host := &fleet.Host{ID: 6, Platform: tc.platform, UUID: "passcode-host-uuid"}
+			hostDetail, err := svc.getHostDetails(test.UserContext(t.Context(), test.UserAdmin), host, fleet.HostDetailOptions{ExcludeSoftware: true})
+			require.NoError(t, err)
+			require.Equal(t, tc.want, hostDetail.MDM.ClearPasscodeAllowed)
+			require.Equal(t, tc.platform == "android", ds.HostHasAndroidPasscodeProfileFuncInvoked)
 		})
 	}
 }

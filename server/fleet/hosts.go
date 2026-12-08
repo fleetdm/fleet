@@ -808,7 +808,8 @@ type MDMHostData struct {
 	// non-Apple-MDM hosts and Apple hosts for which the enrollment permissions
 	// are not yet known (pre-existing manually-enrolled hosts whose stored rights
 	// are defaulted to MDMAccessRightAll on the first SCEP cycle). They are only
-	// populated by getHostDetails, not by list-hosts endpoints.
+	// populated by getHostDetails, not by list-hosts endpoints. Android hosts get
+	// only ClearPasscodeAllowed, which is false when a profile requires a passcode.
 	WipeAllowed          *bool `json:"wipe_allowed,omitempty" db:"-" csv:"-"`
 	LockAllowed          *bool `json:"lock_allowed,omitempty" db:"-" csv:"-"`
 	ClearPasscodeAllowed *bool `json:"clear_passcode_allowed,omitempty" db:"-" csv:"-"`
