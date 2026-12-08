@@ -719,7 +719,7 @@ At the **🎁🗣 Feature Fest** meeting, the Feature prioritization DRI weighs 
 - A request is _prioritized_ when the Feature prioritization DRI decides it is a priority.
 - A request is _put to the side_ when the business perceives competing priorities as more pressing in the immediate moment.
 
-If a feature is not prioritized during a 🎁🗣 Feature Fest meeting, it only means the feature has been rejected _at that time_. Requestors will be notified by the Feature prioritization DRI. To have it reconsidered, add a comment explaining why, with new evidence like an updated Gong snippet, and then add the `:product` label back. Without new evidence, it won't be reconsidered.
+If a feature is not prioritized during a 🎁🗣 Feature Fest meeting, it only means the feature has been rejected _at that time_. Requestors will be notified by the Feature prioritization DRI. To have it reconsidered, add a comment explaining why, with new evidence like an updated Gong snippet, and then add the `:product` label back.
 
 > If a feature request has an urgent Fleet need and can't wait until the next feature fest, @ mention the Head of Product Design in the relevant [product group's](https://fleetdm.com/handbook/company/product-groups#current-product-groups) Slack channel with a link to the request's GitHub issue. It's up to the HPD to decide whether it is immediately prioritized to go through drafting or put to the side. If prioritized, the HPD will decide to de-prioritize one or more feature requests to make room in the current design cycle and notify requesters.
 
