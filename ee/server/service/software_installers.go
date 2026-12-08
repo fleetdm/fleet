@@ -3240,6 +3240,10 @@ func (svc *Service) softwareInstallerPayloadFromMaintainedApp(ctx context.Contex
 	if err != nil {
 		return err
 	}
+	var latest *fleet.MaintainedApp
+	if hydrateVersion == "" {
+		latest = new(*app)
+	}
 
 	if usesCaret {
 		if !versionMatchesMajor(app.Version, majorVersionString) {
@@ -3280,6 +3284,23 @@ func (svc *Service) softwareInstallerPayloadFromMaintainedApp(ctx context.Contex
 			app.Categories = installer.Categories
 			app.PatchQuery = installer.PatchQuery
 			app.AppOpenQuery = installer.AppOpenQuery
+		}
+	}
+
+	// A cached version's own manifest scripts can name its installer file, so they beat
+	// the newest manifest's unless the manifest still publishes that version.
+	if (payload.InstallScript == "" || payload.UninstallScript == "") && (latest == nil || latest.Version != app.Version) {
+		if latest == nil {
+			latest = new(*app)
+			if _, err := maintained_apps.Hydrate(ctx, latest, "", teamID, nil); err != nil {
+				return err
+			}
+		}
+		if latest.Version == app.Version || app.InstallScript == "" {
+			app.InstallScript = latest.InstallScript
+		}
+		if latest.Version == app.Version || app.UninstallScript == "" {
+			app.UninstallScript = latest.UninstallScript
 		}
 	}
 
