@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "3.6.5.0",
+      "version": "3.6.7.0",
       "queries": {
         "exists": "SELECT 1 FROM programs WHERE name = 'iMazing' AND publisher = 'DigiDNA';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'iMazing' AND publisher = 'DigiDNA' AND version_compare(version, '3.6.5.0') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'iMazing' AND publisher = 'DigiDNA' AND version_compare(version, '3.6.7.0') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'imazing.exe');"
       },
-      "installer_url": "https://downloads.imazing.com/windows/iMazing/3.6.5/iMazing_3.6.5.exe",
+      "installer_url": "https://downloads.imazing.com/windows/iMazing/3.6.7/iMazing_3.6.7.exe",
       "install_script_ref": "145b29b1",
       "uninstall_script_ref": "a8fdf759",
-      "sha256": "25e62eaca004913f7e666a5346cd0e427585526fdd263df7b0b08383d94fbdde",
+      "sha256": "ce854a74a24327d6af0be38882e3a4e0977e4563c4703625e492d57a79893ba8",
       "default_categories": [
         "Developer tools"
       ]

@@ -3,6 +3,7 @@ import { noop } from "lodash";
 import React from "react";
 
 import { createMockCertificateAuthorityPartial } from "__mocks__/certificatesMock";
+import ToastNotification from "components/ToastNotification";
 import { renderWithSetup } from "test/test-utils";
 
 import EJBCAForm, { EMPTY_EJBCA_FORM_DATA } from "./EJBCAForm";
@@ -114,6 +115,32 @@ describe("EJBCAForm", () => {
       { timeout: 5000 }
     );
     expect(screen.getByText(passwordError)).toBeVisible();
+  });
+
+  it("links the guide in a Fleet 5 removed variable error, next to the field and in the toast", async () => {
+    const guideURL = "https://fleetdm.com/learn-more-about/fleet-5-upgrade";
+    renderWithSetup(
+      <>
+        <ToastNotification />
+        <EJBCAForm
+          serverErrors={{
+            commonName: `The "$FLEET_VAR_HOST_END_USER_EMAIL_IDP" variable is not available anymore. What to use instead: ${guideURL}`,
+          }}
+          submitBtnText="Add CA"
+          onSubmit={noop}
+          onCancel={noop}
+        />
+      </>
+    );
+
+    await waitFor(() =>
+      expect(screen.getAllByRole("link", { name: "Learn more" })).toHaveLength(
+        2
+      )
+    );
+    const links = screen.getAllByRole("link", { name: "Learn more" });
+    expect(links.filter((link) => link.closest("label"))).toHaveLength(1);
+    links.forEach((link) => expect(link).toHaveAttribute("href", guideURL));
   });
 
   describe("when editing", () => {

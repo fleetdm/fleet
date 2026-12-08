@@ -5,12 +5,15 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"testing"
 
 	"github.com/fleetdm/fleet/v4/server/contexts/ctxerr"
 	"github.com/fleetdm/fleet/v4/server/contexts/logging"
+	"github.com/fleetdm/fleet/v4/server/contexts/redact"
 	platform_http "github.com/fleetdm/fleet/v4/server/platform/http"
 	"github.com/go-sql-driver/mysql"
 	"github.com/stretchr/testify/assert"
@@ -300,4 +303,112 @@ func TestEncodeErrorUUIDMatchesLoggedError(t *testing.T) {
 	var got JsonError
 	require.NoError(t, json.Unmarshal(recorder.Body.Bytes(), &got))
 	require.Equal(t, wrapped.UUID(), got.UUID)
+}
+
+// TestEncodeErrorSetsJSONContentType: every error body is JSON, so the response
+// must say so instead of leaving Go to sniff text/plain.
+func TestEncodeErrorSetsJSONContentType(t *testing.T) {
+	t.Parallel()
+
+	for _, tt := range []struct {
+		name          string
+		err           error
+		domainEncoder DomainErrorEncoder
+		status        int
+	}{
+		{
+			name:   "unauthorized",
+			err:    platform_http.NewUserMessageError(errors.New("auth required"), http.StatusUnauthorized),
+			status: http.StatusUnauthorized,
+		},
+		{
+			name:   "bad request status coder",
+			err:    platform_http.NewUserMessageError(errors.New("bad input"), http.StatusBadRequest),
+			status: http.StatusBadRequest,
+		},
+		{
+			name:   "bad request",
+			err:    &platform_http.BadRequestError{Message: "bad input"},
+			status: http.StatusBadRequest,
+		},
+		{
+			name: "domain encoder",
+			err:  errors.New("domain error"),
+			domainEncoder: func(_ context.Context, err error, w http.ResponseWriter, enc *json.Encoder, jsonErr *JsonError) bool {
+				jsonErr.Message = err.Error()
+				w.WriteHeader(http.StatusConflict)
+				enc.Encode(jsonErr) //nolint:errcheck
+				return true
+			},
+			status: http.StatusConflict,
+		},
+		{
+			name:   "generic",
+			err:    errors.New("boom"),
+			status: http.StatusInternalServerError,
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			recorder := httptest.NewRecorder()
+			EncodeError(t.Context(), tt.err, recorder, tt.domainEncoder)
+
+			res := recorder.Result()
+			defer res.Body.Close()
+			require.Equal(t, tt.status, res.StatusCode)
+			require.Equal(t, "application/json; charset=utf-8", res.Header.Get("Content-Type"))
+		})
+	}
+}
+
+func TestEncodeErrorRedactsExpandedSecrets(t *testing.T) {
+	t.Parallel()
+
+	ctx := redact.NewContext(t.Context())
+	redact.Record(ctx, "S3CR3T-SENTINEL")
+
+	for name, domainEncoder := range map[string]DomainErrorEncoder{
+		"generic": nil,
+		"domain": func(_ context.Context, err error, w http.ResponseWriter, enc *json.Encoder, jsonErr *JsonError) bool {
+			jsonErr.Message = err.Error()
+			w.WriteHeader(http.StatusTeapot)
+			enc.Encode(jsonErr) //nolint:errcheck
+			return true
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			recorder := httptest.NewRecorder()
+			err := &platform_http.BadRequestError{Message: "failed to parse config profile: invalid PayloadType: S3CR3T-SENTINEL"}
+			EncodeError(ctx, err, recorder, domainEncoder)
+
+			require.NotContains(t, recorder.Body.String(), "S3CR3T-SENTINEL")
+			require.Contains(t, recorder.Body.String(), "invalid PayloadType: "+redact.Placeholder)
+		})
+	}
+}
+
+func TestEncodeErrorHidesNetOpErrorAddress(t *testing.T) {
+	t.Parallel()
+
+	opErr := &net.OpError{
+		Op:     "read",
+		Net:    "tcp",
+		Source: &net.TCPAddr{IP: net.ParseIP("10.20.30.40"), Port: 8080},
+		Addr:   &net.TCPAddr{IP: net.ParseIP("203.0.113.9"), Port: 64180},
+		Err:    os.ErrDeadlineExceeded,
+	}
+	recorder := httptest.NewRecorder()
+	EncodeError(t.Context(), ctxerr.Wrap(t.Context(), opErr, "decode request"), recorder, nil)
+
+	require.Equal(t, http.StatusRequestTimeout, recorder.Code)
+	body := recorder.Body.String()
+	for _, leaked := range []string{"10.20.30.40", "203.0.113.9", "read tcp", "i/o timeout"} {
+		require.NotContains(t, body, leaked)
+	}
+
+	var got JsonError
+	require.NoError(t, json.Unmarshal(recorder.Body.Bytes(), &got))
+	require.Equal(t, "Request Timeout", got.Message)
+	require.Equal(t, "The request timed out.", got.Errors[0]["reason"])
 }

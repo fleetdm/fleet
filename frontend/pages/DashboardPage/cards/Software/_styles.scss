@@ -18,6 +18,55 @@
   .tab-nav .table-container__header {
     display: none;
   }
+  // The dashboard card shows vulnerable software only, so the All/Vulnerable tabs are hidden.
+  .react-tabs__tab-list {
+    display: none;
+  }
+  // Drop the tab bar's spacing so the table sits right under the header.
+  .react-tabs,
+  .react-tabs__tab-panel {
+    margin-top: 0;
+  }
+  // Hug the pagination so it sits flush with the card's bottom padding and
+  // lines up with the activity feed's pagination in the next column.
+  .data-table-block__footer {
+    height: auto;
+    min-height: 0;
+  }
+  .pagination--numbered {
+    margin-top: $pad-medium;
+  }
+  // The card has a fixed grid height; stretch the table's wrappers so the
+  // pagination sits at the bottom, level with the activity feed's.
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+
+  > div,
+  .tab-nav,
+  .react-tabs,
+  .react-tabs__tab-panel--selected,
+  .table-container,
+  .table-container__data-table-block,
+  .table-container__data-table-block > div,
+  .data-table-block {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+  }
+  // The bordered table hugs its rows (even a short last page); the space
+  // goes above the pagination instead.
+  .data-table__wrapper {
+    flex: 0 0 auto;
+    // Keep the border inside the card's content width so the table lines up
+    // with the charts' edges.
+    box-sizing: border-box;
+  }
+  .data-table-block__footer {
+    margin-top: auto;
+  }
   &__empty-software {
     margin: $pad-large auto 0;
 

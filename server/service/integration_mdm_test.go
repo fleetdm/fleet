@@ -206,7 +206,6 @@ func (s *integrationMDMTestSuite) SetupSuite() {
 	appConf.MDM.WindowsEnabledAndConfigured = true
 	appConf.MDM.AppleBMEnabledAndConfigured = true
 	appConf.MDM.AndroidEnabledAndConfigured = true
-	appConf.MDM.MacOSSetup.BootstrapPackage.Set = false
 	err = s.ds.SaveAppConfig(context.Background(), appConf)
 	require.NoError(s.T(), err)
 
@@ -1415,8 +1414,11 @@ func (s *integrationMDMTestSuite) createAppleMobileHostThenEnrollMDM(platform st
 	t := s.T()
 
 	model := "iPhone14,6"
-	if platform == "ipados" {
+	switch platform {
+	case "ipados":
 		model = "iPad13,18"
+	case "tvos":
+		model = "AppleTV14,1"
 	}
 
 	// create a host with minimal information and the serial, no uuid/osquery id
@@ -1505,7 +1507,7 @@ func enrollWindowsHostInMDMViaOrbit(t *testing.T, host *fleet.Host, ds fleet.Dat
 	mdmDevice := mdmtest.NewTestMDMClientWindowsProgramatic(fleetServerURL, *host.OrbitNodeKey)
 	err := mdmDevice.Enroll()
 	require.NoError(t, err)
-	_, err = ds.UpdateMDMWindowsEnrollmentsHostUUID(context.Background(), host.UUID, mdmDevice.DeviceID)
+	_, err = ds.UpdateMDMWindowsEnrollmentsHostUUID(t.Context(), host.ID, host.UUID, mdmDevice.DeviceID)
 	require.NoError(t, err)
 	err = ds.SetOrUpdateMDMData(context.Background(), host.ID, false, true, fleetServerURL, false, fleet.WellKnownMDMFleet, "", fleet.PersonalEnrollmentTypeNone)
 	require.NoError(t, err)
@@ -1836,7 +1838,7 @@ func (s *integrationMDMTestSuite) uploadBootstrapPackage(
 	require.NoError(t, err)
 
 	// add the team_id field
-	err = w.WriteField("team_id", fmt.Sprint(pkg.TeamID))
+	err = w.WriteField("fleet_id", fmt.Sprint(pkg.TeamID))
 	require.NoError(t, err)
 
 	w.Close()
@@ -2333,10 +2335,11 @@ func (s *integrationMDMTestSuite) newSecurityTokenMsg(encodedBinToken string, de
 }
 
 func (s *integrationMDMTestSuite) checkMDMProfilesSummaries(t *testing.T, teamID *uint, expectedSummary fleet.MDMProfilesSummary) {
-	// The Windows profiles summary reads the maintained host_mdm_windows_profiles_status rollup. Some tests simulate device reports
-	// by writing host_mdm_windows_profiles directly, bypassing the write paths that maintain the rollup, so reconcile it before
+	// The Windows and apple profiles summary reads the maintained host_mdm_windows_profiles_status and host_mdm_apple_(profiles/declarations)_status rollup. Some tests simulate device reports
+	// by writing host_mdm_windows_profiles and host_mdm_apple_(profiles/declarations) directly, bypassing the write paths that maintain the rollup, so reconcile it before
 	// reading.
 	require.NoError(t, s.ds.ReconcileWindowsProfilesStatus(t.Context()))
+	require.NoError(t, s.ds.ReconcileAppleMDMStatusRollups(t.Context()))
 
 	var queryParams []string
 	if teamID != nil {
