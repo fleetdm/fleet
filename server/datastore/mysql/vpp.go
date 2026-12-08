@@ -3176,7 +3176,8 @@ func (ds *Datastore) GetVPPAppsToInstallDuringSetupExperience(ctx context.Contex
 SELECT
 	id,
 	adam_id,
-	platform
+	platform,
+	vpp_token_id
 FROM
 	vpp_apps_teams vat
 WHERE

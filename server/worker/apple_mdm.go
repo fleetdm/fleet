@@ -255,6 +255,16 @@ func (a *AppleMDM) runPostDEPEnrollment(ctx context.Context, args appleMDMArgs) 
 				awaitCmdUUIDs = append(awaitCmdUUIDs, bootstrapCmdUUID)
 			}
 		}
+
+		// Setup experience doesn't run during an MDM migration, but App Store apps must still be
+		// sent before DeviceConfigured or macOS removes the ones the previous MDM installed.
+		if args.FromMDMMigration && license.IsPremium(ctx) {
+			appCmdUUIDs, err := a.installSetupExperienceAppStoreAppsForMigration(ctx, args.HostUUID, args.TeamID)
+			if err != nil {
+				return ctxerr.Wrap(ctx, err, "installing App Store apps during MDM migration")
+			}
+			awaitCmdUUIDs = append(awaitCmdUUIDs, appCmdUUIDs...)
+		}
 	} else {
 		commandUUIDs, err := a.installSetupExperienceAppsOnIosIpadOS(ctx, args.HostUUID, ptr.ValOrZero(args.TeamID))
 		if err != nil {
@@ -790,6 +800,54 @@ func (a *AppleMDM) installSetupExperienceAppsOnIosIpadOS(ctx context.Context, ho
 	}
 
 	return commandUUIDs, nil
+}
+
+// installSetupExperienceAppStoreAppsForMigration sends the macOS App Store apps that install during setup
+// to a host migrating from another MDM. A failed app is logged and skipped so it can't block the release.
+func (a *AppleMDM) installSetupExperienceAppStoreAppsForMigration(ctx context.Context, hostUUID string, teamID *uint) ([]string, error) {
+	apps, err := a.Datastore.GetVPPAppsToInstallDuringSetupExperience(ctx, teamID, string(fleet.MacOSPlatform))
+	if err != nil {
+		return nil, ctxerr.Wrap(ctx, err, "listing App Store apps to install during setup")
+	}
+	if len(apps) == 0 {
+		return nil, nil
+	}
+
+	host, err := a.Datastore.HostByUUID(ctx, hostUUID)
+	if err != nil {
+		return nil, ctxerr.Wrap(ctx, err, "retrieving host by UUID")
+	}
+
+	var cmdUUIDs []string
+	// Several versions of an app can be flagged; like setup experience, install only the first added.
+	seen := make(map[string]struct{}, len(apps))
+	for _, app := range apps {
+		if _, ok := seen[app.AdamID]; ok {
+			continue
+		}
+		seen[app.AdamID] = struct{}{}
+
+		// Activated one by one, only the first is sent until it reports back, which can be after the
+		// release fallback; queue them all and activate them as one batch below.
+		opts := fleet.HostSoftwareInstallOptions{ForSetupExperience: true, DeferActivation: true}
+		cmdUUID, err := a.installSoftwareFromVPP(ctx, host, &fleet.VPPApp{VPPAppTeam: app}, true, opts)
+		if err != nil {
+			a.Log.ErrorContext(ctx, "failed to send App Store app install during MDM migration",
+				"host_uuid", hostUUID, "adam_id", app.AdamID, "err", err)
+			continue
+		}
+		cmdUUIDs = append(cmdUUIDs, cmdUUID)
+	}
+
+	if len(cmdUUIDs) > 0 {
+		// Failing the job here would queue a second, untracked set of installs on retry; keep these
+		// on the release wait list instead, so the release fallback still bounds the wait.
+		if err := a.Datastore.ActivateNextUpcomingActivityForHost(ctx, host.ID, ""); err != nil {
+			a.Log.ErrorContext(ctx, "failed to activate App Store app installs during MDM migration",
+				"host_uuid", hostUUID, "err", err)
+		}
+	}
+	return cmdUUIDs, nil
 }
 
 func (a *AppleMDM) installSoftwareFromVPP(ctx context.Context, host *fleet.Host, vppApp *fleet.VPPApp, appleDevice bool, opts fleet.HostSoftwareInstallOptions) (string, error) {
