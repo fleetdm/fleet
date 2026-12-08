@@ -1852,7 +1852,6 @@ export const SOFTWARE_NAME_TO_ICON_MAP = {
   keeweb: Keeweb,
   keka: Keka,
   "kensington konnect": KensingtonKonnect,
-  "kensington konnect™ (keyboards)": KensingtonKonnect,
   "keyboard cowboy": KeyboardCowboy,
   "keyboard maestro": KeyboardMaestro,
   keyboardcleantool: Keyboardcleantool,
@@ -2627,6 +2626,9 @@ const matchStrictNameSourceToIcon = ({
       return Zoom;
     case name === "microsoft.companyportal":
       return IntuneCompanyPortal;
+    // Stylus Labs Write registers as just "Write", too generic for a loose key.
+    case name === "write" && source === "programs":
+      return StylusLabsWrite;
     default:
       return null;
   }
