@@ -72,7 +72,11 @@ func Scan(homesList []homes.Home, snap *proc.Snapshot) []App {
 		}
 		k, ok := knownByName(out[i].Name)
 		if !ok {
-			continue
+			// An app matched by vendor has no catalog entry; its process is
+			// named after the app itself.
+			k = knownApp{name: out[i].Name, processNames: []string{
+				out[i].Name, strings.ReplaceAll(out[i].Name, "-", " "),
+			}}
 		}
 		if k.apiPort > 0 {
 			out[i].ServesLocalAPI = 1
@@ -134,7 +138,63 @@ func matchKnown(tokens ...string) (knownApp, bool) {
 			}
 		}
 	}
+	return matchVendor(tokens)
+}
+
+// aiVendorTokens name AI vendors and model families rather than products, so
+// an app the catalog doesn't list ("DeepSeek Harness", "Qwen Studio") is still
+// reported. Each must be unambiguous as a whole word: "gemini", "gpt",
+// "copilot", "harness" and "agent" also name unrelated software.
+var aiVendorTokens = []string{
+	"deepseek", "openai", "anthropic", "qwen", "doubao",
+	"mistralai", "mistral ai", "huggingface", "hugging face", "openrouter",
+	"llama", "llm",
+	"microsoft copilot", "microsoft.copilot", "github copilot",
+}
+
+// matchVendor reports an app whose identifying strings carry an AI vendor
+// token. It is named after the first such string, because the catalog has no
+// name for it.
+func matchVendor(tokens []string) (knownApp, bool) {
+	for _, tok := range tokens {
+		low := strings.ToLower(tok)
+		for _, v := range aiVendorTokens {
+			if !containsWordBoundary(low, v) {
+				continue
+			}
+			if name := appSlug(low); name != "" {
+				return knownApp{name: name}, true
+			}
+		}
+	}
 	return knownApp{}, false
+}
+
+// appSlug turns an app's display or file name into a stable identifier:
+// "DeepSeek Harness 1.4.2 (x64)" and "DeepSeek Harness.app" both give
+// "deepseek-harness", so an upgrade doesn't change the row's identifier.
+func appSlug(low string) string {
+	for _, ext := range []string{".app", ".desktop", ".exe"} {
+		low = strings.TrimSuffix(low, ext)
+	}
+	var b strings.Builder
+	for _, word := range strings.Fields(low) {
+		if word[0] >= '0' && word[0] <= '9' {
+			break // version and everything after it
+		}
+		for i := 0; i < len(word); i++ {
+			c := word[i]
+			if !isAlnum(c) {
+				c = '-'
+			}
+			if c == '-' && (b.Len() == 0 || strings.HasSuffix(b.String(), "-")) {
+				continue
+			}
+			b.WriteByte(c)
+		}
+		b.WriteByte('-')
+	}
+	return strings.Trim(strings.ReplaceAll(b.String(), "--", "-"), "-")
 }
 
 func knownByName(name string) (knownApp, bool) {
