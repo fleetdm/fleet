@@ -20,12 +20,15 @@ import (
 
 	"github.com/fleetdm/fleet/v4/pkg/mdm/mdmtest"
 	"github.com/fleetdm/fleet/v4/pkg/optjson"
+	"github.com/fleetdm/fleet/v4/server/config"
 	"github.com/fleetdm/fleet/v4/server/datastore/mysql/mysqltest"
 	"github.com/fleetdm/fleet/v4/server/fleet"
 	apple_mdm "github.com/fleetdm/fleet/v4/server/mdm/apple"
 	"github.com/fleetdm/fleet/v4/server/mdm/nanomdm/mdm"
 	"github.com/google/uuid"
 	"github.com/jmoiron/sqlx"
+	micromdm "github.com/micromdm/micromdm/mdm/mdm"
+	"github.com/micromdm/plist"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -93,20 +96,23 @@ func (s *integrationMDMTestSuite) TestRemovedMDMConfigKeys() {
 	require.NoError(t, err)
 
 	removedMsg := func(key string) string {
-		return `The "` + key + `" parameter is not available anymore. What to use instead: https://fleetdm.com/learn-more-about/fleet-5-migration`
+		return `The "` + key + `" parameter is not available anymore. What to use instead: https://fleetdm.com/learn-more-about/fleet-5-upgrade`
 	}
 	recoveryLockMsg := removedMsg("enable_recovery_lock_password")
 	macOSMsg := removedMsg("require_all_software_macos")
 	windowsMsg := removedMsg("require_all_software_windows")
 	windowsMDMMsg := removedMsg("windows_enabled_and_configured")
 	windowsMigrationMsg := removedMsg("windows_migration_enabled")
+	managedMsg := removedMsg("enable_managed_local_account")
+	adminMsg := removedMsg("enable_create_local_admin_account")
+	accountTypeMsg := removedMsg("end_user_local_account_type")
 
 	for _, tc := range []struct {
 		name, method, path, body, want string
 	}{
 		{"config recovery lock", "PATCH", "/api/latest/fleet/config", `{"mdm": {"enable_recovery_lock_password": true}}`, recoveryLockMsg},
 		{"config setup_experience", "PATCH", "/api/latest/fleet/config", `{"mdm": {"setup_experience": {"require_all_software_macos": true}}}`, macOSMsg},
-		{"config macos_setup", "PATCH", "/api/latest/fleet/config", `{"mdm": {"macos_setup": {"require_all_software_windows": true}}}`, windowsMsg},
+		{"config setup_experience", "PATCH", "/api/latest/fleet/config", `{"mdm": {"setup_experience": {"require_all_software_windows": true}}}`, windowsMsg},
 		{"config dry run", "PATCH", "/api/latest/fleet/config?dry_run=true", `{"mdm": {"enable_recovery_lock_password": true}}`, recoveryLockMsg},
 		{"config force", "PATCH", "/api/latest/fleet/config?force=true", `{"mdm": {"enable_recovery_lock_password": true}}`, recoveryLockMsg},
 		{
@@ -120,7 +126,7 @@ func (s *integrationMDMTestSuite) TestRemovedMDMConfigKeys() {
 			`{"org_info": {"org_name": "set by a rejected request"}, "mdm": {"windows_migration_enabled": true}}`, windowsMigrationMsg,
 		},
 		{"fleet recovery lock", "PATCH", fmt.Sprintf("/api/latest/fleet/fleets/%d", team.ID), `{"mdm": {"enable_recovery_lock_password": "yes"}}`, recoveryLockMsg},
-		{"fleet macos_setup", "PATCH", fmt.Sprintf("/api/latest/fleet/fleets/%d", team.ID), `{"mdm": {"macos_setup": {"require_all_software_macos": true}}}`, macOSMsg},
+		{"fleet setup_experience", "PATCH", fmt.Sprintf("/api/latest/fleet/fleets/%d", team.ID), `{"mdm": {"setup_experience": {"require_all_software_macos": true}}}`, macOSMsg},
 		{
 			"fleet differently cased", "PATCH", fmt.Sprintf("/api/latest/fleet/fleets/%d", team.ID),
 			`{"MDM": {"Enable_Recovery_Lock_Password": true}}`, removedMsg("Enable_Recovery_Lock_Password"),
@@ -138,6 +144,29 @@ func (s *integrationMDMTestSuite) TestRemovedMDMConfigKeys() {
 			fmt.Sprintf(`{"specs": [{"name": %q, "mdm": {"enable_recovery_lock_password": true}}]}`, team.Name), recoveryLockMsg,
 		},
 		{"setup experience", "PATCH", "/api/latest/fleet/setup_experience", `{"require_all_software_macos": true}`, macOSMsg},
+		{"config managed account", "PATCH", "/api/latest/fleet/config", `{"mdm": {"setup_experience": {"enable_managed_local_account": true}}}`, managedMsg},
+		{"config admin account", "PATCH", "/api/latest/fleet/config", `{"mdm": {"setup_experience": {"enable_create_local_admin_account": true}}}`, adminMsg},
+		{"config account type", "PATCH", "/api/latest/fleet/config", `{"mdm": {"setup_experience": {"end_user_local_account_type": "standard"}}}`, accountTypeMsg},
+		{"config windows managed account", "PATCH", "/api/latest/fleet/config", `{"mdm": {"windows_settings": {"enable_managed_local_account": false}}}`, managedMsg},
+		{
+			"fleet windows managed account", "PATCH", fmt.Sprintf("/api/latest/fleet/fleets/%d", team.ID),
+			`{"mdm": {"windows_settings": {"Enable_Managed_Local_Account": true}}}`, removedMsg("Enable_Managed_Local_Account"),
+		},
+		{
+			"fleet managed account with its replacement", "PATCH", fmt.Sprintf("/api/latest/fleet/fleets/%d", team.ID),
+			`{"mdm": {"setup_experience": {"macos_managed_local_account_enabled": true, "enable_managed_local_account": true}}}`, managedMsg,
+		},
+		{
+			"fleet spec windows managed account", "POST", "/api/latest/fleet/spec/fleets",
+			fmt.Sprintf(`{"specs": [{"name": %q, "mdm": {"windows_settings": {"enable_managed_local_account": true}}}]}`, team.Name), managedMsg,
+		},
+		{
+			"fleet spec account type", "POST", "/api/latest/fleet/spec/fleets",
+			fmt.Sprintf(`{"specs": [{"name": %q, "mdm": {"setup_experience": {"end_user_local_account_type": "none"}}}]}`, team.Name), accountTypeMsg,
+		},
+		{"setup experience managed account", "PATCH", "/api/latest/fleet/setup_experience", `{"enable_managed_local_account": true}`, managedMsg},
+		{"setup experience admin account", "PATCH", "/api/latest/fleet/setup_experience", fmt.Sprintf(`{"fleet_id": %d, "enable_create_local_admin_account": true}`, team.ID), adminMsg},
+		{"setup experience account type", "PATCH", "/api/latest/fleet/setup_experience", `{"end_user_local_account_type": "admin"}`, accountTypeMsg},
 		{"setup experience fleet", "PATCH", "/api/latest/fleet/setup_experience", fmt.Sprintf(`{"fleet_id": %d, "require_all_software_windows": true}`, team.ID), windowsMsg},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -153,6 +182,8 @@ func (s *integrationMDMTestSuite) TestRemovedMDMConfigKeys() {
 	require.False(t, acResp.MDM.MacOSSetup.RequireAllSoftware)
 	require.False(t, acResp.MDM.MacOSSetup.RequireAllSoftwareWindows)
 	require.False(t, acResp.MDM.WindowsMigrationEnabled)
+	require.False(t, acResp.MDM.MacOSSetup.EnableManagedLocalAccount.Value)
+	require.Equal(t, "admin", acResp.MDM.MacOSSetup.EndUserLocalAccountType.Value)
 	require.NotEqual(t, "set by a rejected request", acResp.OrgInfo.OrgName)
 	teamResp := getTeamResponse{}
 	s.DoJSON("GET", fmt.Sprintf("/api/latest/fleet/fleets/%d", team.ID), nil, http.StatusOK, &teamResp)
@@ -198,6 +229,12 @@ func (s *integrationMDMTestSuite) TestRemovedMDMConfigKeys() {
 	require.NotContains(t, string(body), `"require_all_software_windows"`)
 	require.NotContains(t, string(body), `"enable_recovery_lock_password"`)
 	require.NotContains(t, string(body), `"windows_enabled_and_configured"`)
+	require.Contains(t, string(body), `"macos_managed_local_account_enabled"`)
+	require.Contains(t, string(body), `"macos_end_user_local_account_type"`)
+	require.Contains(t, string(body), `"windows_managed_local_account_enabled"`)
+	require.NotContains(t, string(body), `"enable_managed_local_account"`)
+	require.NotContains(t, string(body), `"enable_create_local_admin_account"`)
+	require.NotContains(t, string(body), `"end_user_local_account_type"`)
 	require.NotContains(t, string(body), `"windows_migration_enabled"`)
 }
 
@@ -366,6 +403,36 @@ func (s *integrationMDMTestSuite) TestRecoveryLockPasswordIntegration() {
 		return setCmd
 	}
 
+	// renewSCEP queues a SCEP renewal for the host and has the device install it while it keeps
+	// deferring everything else, as a Mac that wakes with commands queued does. It returns the
+	// next command the device gets after the renewal.
+	renewSCEP := func(t *testing.T, host *fleet.Host, mdmClient *mdmtest.TestAppleMDMClient) *mdm.Command {
+		t.Helper()
+		mysqltest.ExecAdhocSQL(t, s.ds, func(q sqlx.ExtContext) error {
+			_, err := q.ExecContext(t.Context(), `UPDATE nano_cert_auth_associations
+				SET cert_not_valid_after = DATE_SUB(CURDATE(), INTERVAL 1 YEAR) WHERE id = ?`, host.UUID)
+			return err
+		})
+		apnsCert, apnsKey, err := generateCertWithAPNsTopic()
+		require.NoError(t, err)
+		fleetCfg := config.TestConfig()
+		config.SetTestMDMConfig(t, &fleetCfg, apnsCert, apnsKey, "")
+		require.NoError(t, RenewSCEPCertificates(t.Context(), slog.New(slog.DiscardHandler), s.ds, &fleetCfg, s.mdmCommander, s.acmeSvc))
+
+		cmd, err := mdmClient.Idle()
+		require.NoError(t, err)
+		for cmd != nil && cmd.Command.RequestType != "InstallProfile" {
+			cmd, err = mdmClient.NotNow(cmd.CommandUUID)
+			require.NoError(t, err)
+		}
+		require.NotNil(t, cmd, "expected the SCEP renewal InstallProfile command")
+		var renewal micromdm.CommandPayload
+		require.NoError(t, plist.Unmarshal(cmd.Raw, &renewal))
+		cmd, err = mdmClient.Renew(cmd.CommandUUID, renewal.Command.InstallProfile.Payload)
+		require.NoError(t, err)
+		return cmd
+	}
+
 	// Helper to get host details and return recovery lock password status
 	getHostRecoveryLockStatus := func(hostID uint) *fleet.HostMDMRecoveryLockPassword {
 		var getHostResp getHostResponse
@@ -531,7 +598,7 @@ func (s *integrationMDMTestSuite) TestRecoveryLockPasswordIntegration() {
 		assert.NotZero(t, getPasswordResp.RecoveryLockPassword.UpdatedAt)
 
 		// Verify activity was created for viewing password
-		s.lastActivityOfTypeMatches(fleet.ActivityTypeViewedHostRecoveryLockPassword{}.ActivityName(),
+		s.lastActivityOfTypeMatches(fleet.ActivityTypeReadHostRecoveryLockPassword{}.ActivityName(),
 			fmt.Sprintf(`{"host_id": %d, "host_display_name": %q}`, host.ID, host.DisplayName()), 0)
 
 		// Disable recovery lock password
@@ -567,11 +634,11 @@ func (s *integrationMDMTestSuite) TestRecoveryLockPasswordIntegration() {
 		var rotateResp rotateRecoveryLockPasswordResponse
 		s.DoJSON("POST", fmt.Sprintf("/api/latest/fleet/hosts/%d/recovery_lock_password/rotate", host.ID), nil, http.StatusOK, &rotateResp)
 
-		// While the rotation is in flight the row is no longer 'verified', so the API
-		// withholds the password rather than hand back one that may already be stale.
+		// While the rotation is in flight the prior password is still the one on the device.
 		s.DoJSON("GET", fmt.Sprintf("/api/latest/fleet/hosts/%d/recovery_lock_password", host.ID), nil, http.StatusOK, &getPasswordResp)
 		require.NotNil(t, getPasswordResp.RecoveryLockPassword)
-		assert.Nil(t, getPasswordResp.RecoveryLockPassword.Password, "password is withheld until the rotation verifies")
+		require.NotNil(t, getPasswordResp.RecoveryLockPassword.Password)
+		assert.Equal(t, originalPassword, *getPasswordResp.RecoveryLockPassword.Password)
 
 		// The rotation is delivered and verified the same way an initial set is
 		ackSetThenVerify(t, mdmClient)
@@ -584,6 +651,8 @@ func (s *integrationMDMTestSuite) TestRecoveryLockPasswordIntegration() {
 		// Verify activity was created for user-triggered rotation
 		s.lastActivityOfTypeMatches(fleet.ActivityTypeRotatedHostRecoveryLockPassword{}.ActivityName(),
 			fmt.Sprintf(`{"host_id": %d, "host_display_name": %q}`, host.ID, host.DisplayName()), 0)
+		// The rotation was logged when it was enqueued, not again as a set.
+		assert.Equal(t, 1, s.countHostActivitiesOfType(host.ID, fleet.ActivityTypeSetHostRecoveryLockPassword{}.ActivityName()))
 
 		// Disable recovery lock password
 		s.DoJSON("PATCH", "/api/latest/fleet/config", map[string]any{
@@ -1014,6 +1083,7 @@ func (s *integrationMDMTestSuite) TestRecoveryLockPasswordIntegration() {
 		// Verify auto-rotation activity was created (Fleet-initiated, uses same activity type as manual rotation)
 		s.lastActivityOfTypeMatches(fleet.ActivityTypeRotatedHostRecoveryLockPassword{}.ActivityName(),
 			fmt.Sprintf(`{"host_id": %d, "host_display_name": %q}`, host.ID, host.DisplayName()), 0)
+		assert.Equal(t, 1, s.countHostActivitiesOfType(host.ID, fleet.ActivityTypeSetHostRecoveryLockPassword{}.ActivityName()))
 
 		// Disable recovery lock password
 		s.DoJSON("PATCH", "/api/latest/fleet/config", map[string]any{
@@ -1024,6 +1094,69 @@ func (s *integrationMDMTestSuite) TestRecoveryLockPasswordIntegration() {
 	// =========================================================================
 	// Test: MDM re-enrollment invalidates the stored recovery lock password
 	// =========================================================================
+	setActivity := fleet.ActivityTypeSetHostRecoveryLockPassword{}.ActivityName()
+
+	t.Run("a rotation retried after a transient error isn't logged as a set", func(t *testing.T) {
+		s.DoJSON("PATCH", "/api/latest/fleet/config", map[string]any{
+			"mdm": map[string]any{"macos_recovery_lock_password_enabled": true},
+		}, http.StatusOK, &appConfigResponse{})
+
+		host, mdmClient := createAppleSiliconHost(t)
+		runRecoveryLockCron(t)
+		ackSetThenVerify(t, mdmClient)
+		require.Equal(t, 1, s.countHostActivitiesOfType(host.ID, setActivity))
+
+		s.DoJSON("POST", fmt.Sprintf("/api/latest/fleet/hosts/%d/recovery_lock_password/rotate", host.ID), nil, http.StatusOK, &rotateRecoveryLockPasswordResponse{})
+		rotateCmd, err := mdmClient.Idle()
+		require.NoError(t, err)
+		require.NotNil(t, rotateCmd)
+		require.Equal(t, "SetRecoveryLock", rotateCmd.Command.RequestType)
+		_, err = mdmClient.Err(rotateCmd.CommandUUID, []mdm.ErrorChain{{ErrorCode: 12345, ErrorDomain: "TestDomain", USEnglishDescription: "transient"}})
+		require.NoError(t, err)
+
+		// The cron resends the rotation, and the device takes it this time.
+		runRecoveryLockCron(t)
+		ackSetThenVerify(t, mdmClient)
+
+		assert.Equal(t, 1, s.countHostActivitiesOfType(host.ID, setActivity))
+
+		s.DoJSON("PATCH", "/api/latest/fleet/config", map[string]any{
+			"mdm": map[string]any{"macos_recovery_lock_password_enabled": false},
+		}, http.StatusOK, &appConfigResponse{})
+	})
+
+	t.Run("a deferred verify isn't logged until the device confirms", func(t *testing.T) {
+		s.DoJSON("PATCH", "/api/latest/fleet/config", map[string]any{
+			"mdm": map[string]any{"macos_recovery_lock_password_enabled": true},
+		}, http.StatusOK, &appConfigResponse{})
+
+		host, mdmClient := createAppleSiliconHost(t)
+		runRecoveryLockCron(t)
+		setCmd, err := mdmClient.Idle()
+		require.NoError(t, err)
+		require.NotNil(t, setCmd)
+		verifyCmd, err := mdmClient.Acknowledge(setCmd.CommandUUID)
+		require.NoError(t, err)
+		if verifyCmd == nil {
+			verifyCmd, err = mdmClient.Idle()
+			require.NoError(t, err)
+		}
+		require.NotNil(t, verifyCmd)
+		require.Equal(t, "VerifyRecoveryLock", verifyCmd.Command.RequestType)
+
+		_, err = mdmClient.NotNow(verifyCmd.CommandUUID)
+		require.NoError(t, err)
+		assert.Zero(t, s.countHostActivitiesOfType(host.ID, setActivity))
+
+		_, err = mdmClient.AcknowledgeVerifyRecoveryLock(verifyCmd.CommandUUID, true)
+		require.NoError(t, err)
+		assert.Equal(t, 1, s.countHostActivitiesOfType(host.ID, setActivity))
+
+		s.DoJSON("PATCH", "/api/latest/fleet/config", map[string]any{
+			"mdm": map[string]any{"macos_recovery_lock_password_enabled": false},
+		}, http.StatusOK, &appConfigResponse{})
+	})
+
 	t.Run("re-enrollment soft-deletes stored password and cron re-SETs", func(t *testing.T) {
 		// Enable recovery lock password.
 		s.DoJSON("PATCH", "/api/latest/fleet/config", map[string]any{
@@ -1035,6 +1168,7 @@ func (s *integrationMDMTestSuite) TestRecoveryLockPasswordIntegration() {
 		// Run cron → pending, then complete the set + verify handshake → verified.
 		runRecoveryLockCron(t)
 		originalCmdUUID := ackSetThenVerify(t, mdmClient).CommandUUID
+		require.Equal(t, 1, s.countHostActivitiesOfType(host.ID, fleet.ActivityTypeSetHostRecoveryLockPassword{}.ActivityName()))
 
 		// Host detail API reports verified.
 		rlpStatus := getHostRecoveryLockStatus(host.ID)
@@ -1082,11 +1216,83 @@ func (s *integrationMDMTestSuite) TestRecoveryLockPasswordIntegration() {
 		assert.NotEmpty(t, getPasswordResp.RecoveryLockPassword.Password)
 		assert.NotEqual(t, originalPassword, *getPasswordResp.RecoveryLockPassword.Password,
 			"a new password must be generated after re-enrollment; the original is no longer on the device")
+		// Not a rotation, so nothing logged it when it was enqueued.
+		assert.Equal(t, 2, s.countHostActivitiesOfType(host.ID, fleet.ActivityTypeSetHostRecoveryLockPassword{}.ActivityName()))
 
 		// Disable recovery lock password.
 		s.DoJSON("PATCH", "/api/latest/fleet/config", map[string]any{
 			"mdm": map[string]any{"macos_recovery_lock_password_enabled": false},
 		}, http.StatusOK, &appConfigResponse{})
+	})
+
+	t.Run("rotation deferred across a SCEP renewal is still delivered", func(t *testing.T) {
+		s.DoJSON("PATCH", "/api/latest/fleet/config", map[string]any{
+			"mdm": map[string]any{"macos_recovery_lock_password_enabled": true},
+		}, http.StatusOK, &appConfigResponse{})
+		t.Cleanup(func() {
+			s.DoJSON("PATCH", "/api/latest/fleet/config", map[string]any{
+				"mdm": map[string]any{"macos_recovery_lock_password_enabled": false},
+			}, http.StatusOK, &appConfigResponse{})
+		})
+
+		host, mdmClient := createAppleSiliconHost(t)
+		runRecoveryLockCron(t)
+		ackSetThenVerify(t, mdmClient)
+
+		var getPasswordResp getHostRecoveryLockPasswordResponse
+		s.DoJSON("GET", fmt.Sprintf("/api/latest/fleet/hosts/%d/recovery_lock_password", host.ID), nil, http.StatusOK, &getPasswordResp)
+		require.NotNil(t, getPasswordResp.RecoveryLockPassword.Password)
+		originalPassword := *getPasswordResp.RecoveryLockPassword.Password
+
+		s.DoJSON("POST", fmt.Sprintf("/api/latest/fleet/hosts/%d/recovery_lock_password/rotate", host.ID), nil, http.StatusOK, &rotateRecoveryLockPasswordResponse{})
+
+		// The Mac is asleep, so it defers the rotation.
+		cmd, err := mdmClient.Idle()
+		require.NoError(t, err)
+		require.NotNil(t, cmd)
+		require.Equal(t, "SetRecoveryLock", cmd.Command.RequestType)
+		deferredCmdUUID := cmd.CommandUUID
+		cmd, err = mdmClient.NotNow(deferredCmdUUID)
+		require.NoError(t, err)
+		require.Nil(t, cmd)
+
+		// On wake the Mac defers the rotation again and installs a SCEP renewal.
+		setCmd := renewSCEP(t, host, mdmClient)
+		require.NotNil(t, setCmd, "the renewal must not drop the deferred rotation")
+		require.Equal(t, "SetRecoveryLock", setCmd.Command.RequestType)
+		require.Equal(t, deferredCmdUUID, setCmd.CommandUUID)
+		// The rotation is from the password the Mac still holds.
+		var setPayload struct {
+			Command struct{ CurrentPassword, NewPassword string }
+		}
+		require.NoError(t, plist.Unmarshal(setCmd.Raw, &setPayload))
+		assert.Equal(t, originalPassword, setPayload.Command.CurrentPassword)
+		require.NotEmpty(t, setPayload.Command.NewPassword)
+		verifyCmd, err := mdmClient.Acknowledge(setCmd.CommandUUID)
+		require.NoError(t, err)
+		if verifyCmd == nil {
+			verifyCmd, err = mdmClient.Idle()
+			require.NoError(t, err)
+		}
+		require.NotNil(t, verifyCmd)
+		require.Equal(t, "VerifyRecoveryLock", verifyCmd.Command.RequestType)
+		var verifyPayload struct {
+			Command struct{ Password string }
+		}
+		require.NoError(t, plist.Unmarshal(verifyCmd.Raw, &verifyPayload))
+		assert.Equal(t, setPayload.Command.NewPassword, verifyPayload.Command.Password)
+		_, err = mdmClient.AcknowledgeVerifyRecoveryLock(verifyCmd.CommandUUID, true)
+		require.NoError(t, err)
+
+		rlpStatus := getHostRecoveryLockStatus(host.ID)
+		require.NotNil(t, rlpStatus.Status)
+		assert.Equal(t, fleet.RecoveryLockStatusVerified, *rlpStatus.Status)
+		s.DoJSON("GET", fmt.Sprintf("/api/latest/fleet/hosts/%d/recovery_lock_password", host.ID), nil, http.StatusOK, &getPasswordResp)
+		require.NotNil(t, getPasswordResp.RecoveryLockPassword.Password)
+		assert.Equal(t, setPayload.Command.NewPassword, *getPasswordResp.RecoveryLockPassword.Password)
+
+		// The host can be rotated again.
+		s.DoJSON("POST", fmt.Sprintf("/api/latest/fleet/hosts/%d/recovery_lock_password/rotate", host.ID), nil, http.StatusOK, &rotateRecoveryLockPasswordResponse{})
 	})
 
 	// =========================================================================
@@ -1251,10 +1457,13 @@ func (s *integrationMDMTestSuite) TestRecoveryLockPasswordIntegration() {
 
 		host, mdmClient := createAppleSiliconHost(t)
 		knownPassword, verifyCmd := mismatchAfterReenroll(t, host, mdmClient)
+		setActivities := s.countHostActivitiesOfType(host.ID, fleet.ActivityTypeSetHostRecoveryLockPassword{}.ActivityName())
 
 		// The device confirms it still has that password.
 		_, err := mdmClient.AcknowledgeVerifyRecoveryLock(verifyCmd.CommandUUID, true)
 		require.NoError(t, err)
+		// The password didn't change, so nothing new was set.
+		assert.Equal(t, setActivities, s.countHostActivitiesOfType(host.ID, fleet.ActivityTypeSetHostRecoveryLockPassword{}.ActivityName()))
 
 		rlpStatus := getHostRecoveryLockStatus(host.ID)
 		require.NotNil(t, rlpStatus.Status)
@@ -1274,6 +1483,36 @@ func (s *integrationMDMTestSuite) TestRecoveryLockPasswordIntegration() {
 		s.DoJSON("PATCH", "/api/latest/fleet/config", map[string]any{
 			"mdm": map[string]any{"macos_recovery_lock_password_enabled": false},
 		}, http.StatusOK, &appConfigResponse{})
+	})
+
+	t.Run("last known password verify deferred across a SCEP renewal is still delivered", func(t *testing.T) {
+		s.DoJSON("PATCH", "/api/latest/fleet/config", map[string]any{
+			"mdm": map[string]any{"macos_recovery_lock_password_enabled": true},
+		}, http.StatusOK, &appConfigResponse{})
+		t.Cleanup(func() {
+			s.DoJSON("PATCH", "/api/latest/fleet/config", map[string]any{
+				"mdm": map[string]any{"macos_recovery_lock_password_enabled": false},
+			}, http.StatusOK, &appConfigResponse{})
+		})
+
+		host, mdmClient := createAppleSiliconHost(t)
+		knownPassword, verifyCmd := mismatchAfterReenroll(t, host, mdmClient)
+
+		// The Mac defers the verify, then installs a SCEP renewal.
+		cmd, err := mdmClient.NotNow(verifyCmd.CommandUUID)
+		require.NoError(t, err)
+		require.Nil(t, cmd)
+		resent := renewSCEP(t, host, mdmClient)
+		require.NotNil(t, resent, "the renewal must not drop the deferred verify")
+		require.Equal(t, "VerifyRecoveryLock", resent.Command.RequestType)
+		require.Equal(t, verifyCmd.CommandUUID, resent.CommandUUID)
+		assert.Contains(t, string(resent.Raw), knownPassword, "the verify must carry the last known password")
+		_, err = mdmClient.AcknowledgeVerifyRecoveryLock(resent.CommandUUID, true)
+		require.NoError(t, err)
+
+		rlpStatus := getHostRecoveryLockStatus(host.ID)
+		require.NotNil(t, rlpStatus.Status)
+		assert.Equal(t, fleet.RecoveryLockStatusVerified, *rlpStatus.Status, rlpStatus.Detail)
 	})
 
 	t.Run("password mismatch after re-enrollment fails when the last known password does not verify", func(t *testing.T) {
@@ -1496,6 +1735,315 @@ func (s *integrationMDMTestSuite) TestRecoveryLockPasswordIntegration() {
 		s.DoJSON("PATCH", "/api/latest/fleet/config", map[string]any{
 			"mdm": map[string]any{"macos_recovery_lock_password_enabled": false},
 		}, http.StatusOK, &appConfigResponse{})
+	})
+
+	// viewPassword returns a fresh response each call: unmarshalling into a reused one
+	// overwrites the previous call's Password pointer.
+	viewPassword := func(t *testing.T, hostID uint) *recoveryLockPasswordPayload {
+		t.Helper()
+		var resp getHostRecoveryLockPasswordResponse
+		s.DoJSON("GET", fmt.Sprintf("/api/latest/fleet/hosts/%d/recovery_lock_password", hostID), nil, http.StatusOK, &resp)
+		require.NotNil(t, resp.RecoveryLockPassword)
+		status := getHostRecoveryLockStatus(hostID)
+		assert.Equal(t, resp.RecoveryLockPassword.Password != nil, status.PasswordAvailable, "host details availability must match the password lookup")
+		return resp.RecoveryLockPassword
+	}
+
+	dbAutoRotateAt := func(t *testing.T, hostUUID string) *time.Time {
+		t.Helper()
+		var at *time.Time
+		mysqltest.ExecAdhocSQL(t, s.ds, func(q sqlx.ExtContext) error {
+			return sqlx.GetContext(t.Context(), q, &at,
+				`SELECT auto_rotate_at FROM host_recovery_key_passwords WHERE host_uuid = ? AND deleted = 0`, hostUUID)
+		})
+		return at
+	}
+
+	// verifiedHostWithPassword returns a host whose recovery lock is verified, and its password.
+	verifiedHostWithPassword := func(t *testing.T) (*fleet.Host, *mdmtest.TestAppleMDMClient, string) {
+		t.Helper()
+		s.DoJSON("PATCH", "/api/latest/fleet/config", map[string]any{
+			"mdm": map[string]any{"macos_recovery_lock_password_enabled": true},
+		}, http.StatusOK, &appConfigResponse{})
+		t.Cleanup(func() {
+			s.DoJSON("PATCH", "/api/latest/fleet/config", map[string]any{
+				"mdm": map[string]any{"macos_recovery_lock_password_enabled": false},
+			}, http.StatusOK, &appConfigResponse{})
+		})
+
+		host, mdmClient := createAppleSiliconHost(t)
+		runRecoveryLockCron(t)
+		ackSetThenVerify(t, mdmClient)
+
+		pw := viewPassword(t, host.ID)
+		require.NotNil(t, pw.Password)
+		return host, mdmClient, *pw.Password
+	}
+
+	t.Run("pending rotation shows the prior password until the device accepts the new one", func(t *testing.T) {
+		host, mdmClient, prior := verifiedHostWithPassword(t)
+
+		s.DoJSON("POST", fmt.Sprintf("/api/latest/fleet/hosts/%d/recovery_lock_password/rotate", host.ID), nil, http.StatusOK, &rotateRecoveryLockPasswordResponse{})
+
+		// Pending: SetRecoveryLock queued, not yet delivered.
+		pw := viewPassword(t, host.ID)
+		require.NotNil(t, pw.Password)
+		assert.Equal(t, prior, *pw.Password)
+
+		// Verifying: the device accepted the new password, so it is shown before Fleet confirms it.
+		setCmd, err := mdmClient.Idle()
+		require.NoError(t, err)
+		require.NotNil(t, setCmd)
+		require.Equal(t, "SetRecoveryLock", setCmd.Command.RequestType)
+		verifyCmd, err := mdmClient.Acknowledge(setCmd.CommandUUID)
+		require.NoError(t, err)
+		if verifyCmd == nil {
+			verifyCmd, err = mdmClient.Idle()
+			require.NoError(t, err)
+		}
+		require.NotNil(t, verifyCmd)
+		require.Equal(t, "VerifyRecoveryLock", verifyCmd.Command.RequestType)
+
+		pw = viewPassword(t, host.ID)
+		require.NotNil(t, pw.Password)
+		accepted := *pw.Password
+		assert.NotEqual(t, prior, accepted)
+
+		_, err = mdmClient.AcknowledgeVerifyRecoveryLock(verifyCmd.CommandUUID, true)
+		require.NoError(t, err)
+
+		pw = viewPassword(t, host.ID)
+		require.NotNil(t, pw.Password)
+		assert.Equal(t, accepted, *pw.Password)
+	})
+
+	t.Run("initial install shows the pending password once the device accepts the set", func(t *testing.T) {
+		s.DoJSON("PATCH", "/api/latest/fleet/config", map[string]any{
+			"mdm": map[string]any{"macos_recovery_lock_password_enabled": true},
+		}, http.StatusOK, &appConfigResponse{})
+		t.Cleanup(func() {
+			s.DoJSON("PATCH", "/api/latest/fleet/config", map[string]any{
+				"mdm": map[string]any{"macos_recovery_lock_password_enabled": false},
+			}, http.StatusOK, &appConfigResponse{})
+		})
+
+		host, mdmClient := createAppleSiliconHost(t)
+		runRecoveryLockCron(t)
+
+		// Not yet accepted by the device: nothing to show.
+		assert.Nil(t, viewPassword(t, host.ID).Password)
+
+		setCmd, err := mdmClient.Idle()
+		require.NoError(t, err)
+		require.NotNil(t, setCmd)
+		verifyCmd, err := mdmClient.Acknowledge(setCmd.CommandUUID)
+		require.NoError(t, err)
+		if verifyCmd == nil {
+			verifyCmd, err = mdmClient.Idle()
+			require.NoError(t, err)
+		}
+		require.NotNil(t, verifyCmd)
+
+		pw := viewPassword(t, host.ID)
+		require.NotNil(t, pw.Password)
+		pending := *pw.Password
+
+		_, err = mdmClient.AcknowledgeVerifyRecoveryLock(verifyCmd.CommandUUID, true)
+		require.NoError(t, err)
+
+		pw = viewPassword(t, host.ID)
+		require.NotNil(t, pw.Password)
+		assert.Equal(t, pending, *pw.Password)
+	})
+
+	t.Run("failed rotation keeps showing the prior password", func(t *testing.T) {
+		t.Run("device rejects the new password on verify", func(t *testing.T) {
+			host, mdmClient, prior := verifiedHostWithPassword(t)
+
+			s.DoJSON("POST", fmt.Sprintf("/api/latest/fleet/hosts/%d/recovery_lock_password/rotate", host.ID), nil, http.StatusOK, &rotateRecoveryLockPasswordResponse{})
+
+			setCmd, err := mdmClient.Idle()
+			require.NoError(t, err)
+			require.NotNil(t, setCmd)
+			verifyCmd, err := mdmClient.Acknowledge(setCmd.CommandUUID)
+			require.NoError(t, err)
+			if verifyCmd == nil {
+				verifyCmd, err = mdmClient.Idle()
+				require.NoError(t, err)
+			}
+			require.NotNil(t, verifyCmd)
+			_, err = mdmClient.AcknowledgeVerifyRecoveryLock(verifyCmd.CommandUUID, false)
+			require.NoError(t, err)
+
+			rlpStatus := getHostRecoveryLockStatus(host.ID)
+			require.NotNil(t, rlpStatus.Status)
+			require.Equal(t, fleet.RecoveryLockStatusFailed, *rlpStatus.Status)
+
+			pw := viewPassword(t, host.ID)
+			require.NotNil(t, pw.Password)
+			assert.Equal(t, prior, *pw.Password)
+		})
+
+		t.Run("SetRecoveryLock errors until retries are exhausted", func(t *testing.T) {
+			host, mdmClient, prior := verifiedHostWithPassword(t)
+
+			s.DoJSON("POST", fmt.Sprintf("/api/latest/fleet/hosts/%d/recovery_lock_password/rotate", host.ID), nil, http.StatusOK, &rotateRecoveryLockPasswordResponse{})
+
+			for attempt := 0; attempt <= maxRecoveryLockRetries; attempt++ {
+				if attempt > 0 {
+					runRecoveryLockCron(t)
+				}
+				cmd, err := mdmClient.Idle()
+				require.NoError(t, err)
+				require.NotNil(t, cmd, "attempt %d should have a command queued", attempt)
+				require.Equal(t, "SetRecoveryLock", cmd.Command.RequestType)
+				_, err = mdmClient.Err(cmd.CommandUUID, []mdm.ErrorChain{
+					{ErrorCode: 12066, ErrorDomain: "MCMDMErrorDomain", LocalizedDescription: "DeviceAlreadyHasPIN"},
+				})
+				require.NoError(t, err)
+
+				pw := viewPassword(t, host.ID)
+				require.NotNil(t, pw.Password, "attempt %d", attempt)
+				assert.Equal(t, prior, *pw.Password, "attempt %d", attempt)
+			}
+
+			rlpStatus := getHostRecoveryLockStatus(host.ID)
+			require.NotNil(t, rlpStatus.Status)
+			require.Equal(t, fleet.RecoveryLockStatusFailed, *rlpStatus.Status)
+
+			pw := viewPassword(t, host.ID)
+			require.NotNil(t, pw.Password)
+			assert.Equal(t, prior, *pw.Password)
+		})
+	})
+
+	t.Run("pending removal shows the current password until the host confirms the clear", func(t *testing.T) {
+		host, mdmClient, current := verifiedHostWithPassword(t)
+
+		s.DoJSON("PATCH", "/api/latest/fleet/config", map[string]any{
+			"mdm": map[string]any{"macos_recovery_lock_password_enabled": false},
+		}, http.StatusOK, &appConfigResponse{})
+		runRecoveryLockCron(t)
+
+		rlpStatus := getHostRecoveryLockStatus(host.ID)
+		require.NotNil(t, rlpStatus.Status)
+		require.Equal(t, fleet.RecoveryLockStatusRemovingEnforcement, *rlpStatus.Status)
+
+		pw := viewPassword(t, host.ID)
+		require.NotNil(t, pw.Password)
+		assert.Equal(t, current, *pw.Password)
+		assert.Nil(t, pw.AutoRotateAt, "a password pending removal is never auto-rotated")
+
+		// Device acknowledged the clear, verify still outstanding.
+		setCmd, err := mdmClient.Idle()
+		require.NoError(t, err)
+		require.NotNil(t, setCmd)
+		require.Equal(t, "SetRecoveryLock", setCmd.Command.RequestType)
+		verifyCmd, err := mdmClient.Acknowledge(setCmd.CommandUUID)
+		require.NoError(t, err)
+		if verifyCmd == nil {
+			verifyCmd, err = mdmClient.Idle()
+			require.NoError(t, err)
+		}
+		require.NotNil(t, verifyCmd)
+
+		pw = viewPassword(t, host.ID)
+		require.NotNil(t, pw.Password)
+		assert.Equal(t, current, *pw.Password)
+
+		_, err = mdmClient.AcknowledgeVerifyRecoveryLock(verifyCmd.CommandUUID, true)
+		require.NoError(t, err)
+
+		s.DoJSON("GET", fmt.Sprintf("/api/latest/fleet/hosts/%d/recovery_lock_password", host.ID), nil, http.StatusNotFound, &getHostRecoveryLockPasswordResponse{})
+	})
+
+	t.Run("viewing during a rotation schedules a rotation only for the password shown", func(t *testing.T) {
+		// assertNoRotationScheduled views the password and checks nothing got scheduled.
+		assertNoRotationScheduled := func(t *testing.T, host *fleet.Host) {
+			t.Helper()
+			pw := viewPassword(t, host.ID)
+			assert.Nil(t, pw.AutoRotateAt)
+			assert.Nil(t, dbAutoRotateAt(t, host.UUID))
+		}
+
+		// acceptSet delivers and acknowledges the queued SetRecoveryLock, returning the verify that follows.
+		acceptSet := func(t *testing.T, mdmClient *mdmtest.TestAppleMDMClient) *mdm.Command {
+			t.Helper()
+			setCmd, err := mdmClient.Idle()
+			require.NoError(t, err)
+			require.NotNil(t, setCmd)
+			verifyCmd, err := mdmClient.Acknowledge(setCmd.CommandUUID)
+			require.NoError(t, err)
+			if verifyCmd == nil {
+				verifyCmd, err = mdmClient.Idle()
+				require.NoError(t, err)
+			}
+			require.NotNil(t, verifyCmd)
+			return verifyCmd
+		}
+
+		t.Run("viewing the accepted password schedules its rotation once verified", func(t *testing.T) {
+			host, mdmClient, _ := verifiedHostWithPassword(t)
+
+			s.DoJSON("POST", fmt.Sprintf("/api/latest/fleet/hosts/%d/recovery_lock_password/rotate", host.ID), nil, http.StatusOK, &rotateRecoveryLockPasswordResponse{})
+			// The prior password is about to be replaced, so viewing it schedules nothing.
+			assertNoRotationScheduled(t, host)
+
+			verifyCmd := acceptSet(t, mdmClient)
+			pw := viewPassword(t, host.ID)
+			require.NotNil(t, pw.AutoRotateAt)
+			assert.WithinDuration(t, time.Now().Add(time.Hour), *pw.AutoRotateAt, 2*time.Minute)
+
+			// Not due yet, and not verified: the cron leaves it alone.
+			runRecoveryLockCron(t)
+
+			_, err := mdmClient.AcknowledgeVerifyRecoveryLock(verifyCmd.CommandUUID, true)
+			require.NoError(t, err)
+			require.NotNil(t, dbAutoRotateAt(t, host.UUID), "the view during verifying must carry over once it verifies")
+
+			mysqltest.ExecAdhocSQL(t, s.ds, func(q sqlx.ExtContext) error {
+				_, err := q.ExecContext(t.Context(),
+					`UPDATE host_recovery_key_passwords SET auto_rotate_at = ? WHERE host_uuid = ?`,
+					time.Now().Add(-time.Minute), host.UUID)
+				return err
+			})
+			runRecoveryLockCron(t)
+			cmd, err := mdmClient.Idle()
+			require.NoError(t, err)
+			require.NotNil(t, cmd, "the viewed password should be rotated")
+			assert.Equal(t, "SetRecoveryLock", cmd.Command.RequestType)
+		})
+
+		t.Run("a failed verify drops the rotation scheduled while verifying", func(t *testing.T) {
+			host, mdmClient, _ := verifiedHostWithPassword(t)
+
+			s.DoJSON("POST", fmt.Sprintf("/api/latest/fleet/hosts/%d/recovery_lock_password/rotate", host.ID), nil, http.StatusOK, &rotateRecoveryLockPasswordResponse{})
+			verifyCmd := acceptSet(t, mdmClient)
+			require.NotNil(t, viewPassword(t, host.ID).AutoRotateAt)
+
+			_, err := mdmClient.AcknowledgeVerifyRecoveryLock(verifyCmd.CommandUUID, false)
+			require.NoError(t, err)
+
+			// Auto-rotation only fires on verified rows, so a kept deadline would be a promise never kept.
+			assertNoRotationScheduled(t, host)
+		})
+
+		t.Run("rotation awaiting retry after a transient error", func(t *testing.T) {
+			host, mdmClient, _ := verifiedHostWithPassword(t)
+
+			s.DoJSON("POST", fmt.Sprintf("/api/latest/fleet/hosts/%d/recovery_lock_password/rotate", host.ID), nil, http.StatusOK, &rotateRecoveryLockPasswordResponse{})
+
+			setCmd, err := mdmClient.Idle()
+			require.NoError(t, err)
+			require.NotNil(t, setCmd)
+			_, err = mdmClient.Err(setCmd.CommandUUID, []mdm.ErrorChain{
+				{ErrorCode: 12066, ErrorDomain: "MCMDMErrorDomain", LocalizedDescription: "DeviceAlreadyHasPIN"},
+			})
+			require.NoError(t, err)
+
+			// The retry state leaves status NULL with the rotation still pending.
+			assertNoRotationScheduled(t, host)
+		})
 	})
 
 	// Final cleanup: ensure recovery lock is disabled

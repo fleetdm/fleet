@@ -6,7 +6,7 @@ import React from "react";
 import { IFormattedDataPoint } from "interfaces/charts";
 import { renderWithSetup } from "test/test-utils";
 
-import CheckerboardViz from "./CheckerboardViz";
+import CheckerboardViz, { PLOT_HEIGHT } from "./CheckerboardViz";
 
 // Generate data points for a given number of days with 12 two-hour slots each
 const generateData = (
@@ -664,10 +664,10 @@ describe("CheckerboardViz", () => {
     // Mirror the component's sizing constants so expected values stay
     // tied to the same source of truth.
     const CELL_W = 16.75;
-    const CELL_H = 19;
-    const CELL_MAX_SCALE = 2;
     const COMPACT_MIN_SCALE = 0.93;
     const CELL_GAP = 2;
+    // Rows share the fixed plot height, whatever the card's width.
+    const CELL_H = (PLOT_HEIGHT - CELL_GAP * 7) / 8;
 
     const firstCellDims = (container: HTMLElement) => {
       const rect = container.querySelector("rect") as SVGRectElement;
@@ -681,7 +681,7 @@ describe("CheckerboardViz", () => {
       mockWrapperWidth = 600;
     });
 
-    it("scales cellW to fill the wrapper when ideal size is between the floor and ceiling", async () => {
+    it("stretches cellW to fill the wrapper when it's wider than the floor", async () => {
       mockWrapperWidth = 800;
       const data = generateData(30);
       const { container } = renderWithSetup(
@@ -696,8 +696,8 @@ describe("CheckerboardViz", () => {
       // 30 columns, 29 gaps → (800 - 58) / 30 ≈ 24.73
       const expected = (800 - CELL_GAP * 29) / 30;
       expect(w).toBeCloseTo(expected, 2);
-      // Cell height stays proportional to width.
-      expect(h).toBeCloseTo(w * (CELL_H / CELL_W), 2);
+      // Cells grow wider, not taller.
+      expect(h).toBeCloseTo(CELL_H, 2);
     });
 
     it("clamps cellW at the baseline floor when the wrapper is narrower than the grid", async () => {
@@ -741,8 +741,8 @@ describe("CheckerboardViz", () => {
       expect(firstCellDims(modal).w).toBeCloseTo(CELL_W * COMPACT_MIN_SCALE, 2);
     });
 
-    it("caps cellW at CELL_MAX_SCALE × baseline on wide layouts with few columns", async () => {
-      // 7 columns × very wide wrapper → idealCellW ≈ 112, far past the cap.
+    it("keeps filling the wrapper on wide layouts with few columns", async () => {
+      // 7 columns × very wide wrapper → (1200 - 12) / 7 ≈ 169.7.
       mockWrapperWidth = 1200;
       const data = generateData(7);
       const { container } = renderWithSetup(
@@ -754,8 +754,10 @@ describe("CheckerboardViz", () => {
       });
 
       const { w, h } = firstCellDims(container);
-      expect(w).toBeCloseTo(CELL_W * CELL_MAX_SCALE, 2);
-      expect(h).toBeCloseTo(CELL_H * CELL_MAX_SCALE, 2);
+      expect(w).toBeCloseTo((1200 - CELL_GAP * 6) / 7, 2);
+      // Rows still share the fixed plot height.
+      const rows = container.querySelectorAll("rect").length / 7;
+      expect(h).toBeCloseTo((PLOT_HEIGHT - CELL_GAP * (rows - 1)) / rows, 2);
     });
 
     describe("right-edge snap on overflow", () => {

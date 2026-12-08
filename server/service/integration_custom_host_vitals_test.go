@@ -41,6 +41,10 @@ func (s *integrationTestSuite) TestCustomHostVitalsCRUD() {
 	require.Len(t, listResp.CustomHostVitals, 1)
 	require.Equal(t, 1, listResp.Count)
 	require.Equal(t, "Asset tag", listResp.CustomHostVitals[0].Name)
+	require.NotEmpty(t, createResp.CustomHostVital.CreatedAt)
+	require.NotEmpty(t, createResp.CustomHostVital.UpdatedAt)
+	assert.Equal(t, listResp.CustomHostVitals[0].CreatedAt, createResp.CustomHostVital.CreatedAt)
+	assert.Equal(t, listResp.CustomHostVitals[0].UpdatedAt, createResp.CustomHostVital.UpdatedAt)
 
 	// Duplicate name is rejected with a conflict.
 	s.Do("POST", "/api/latest/fleet/custom_host_vitals", fleet.CreateCustomHostVitalRequest{Name: "Asset tag"}, http.StatusConflict)
@@ -61,6 +65,8 @@ func (s *integrationTestSuite) TestCustomHostVitalsCRUD() {
 	listResp = fleet.ListCustomHostVitalsResponse{}
 	s.DoJSON("GET", "/api/latest/fleet/custom_host_vitals", nil, http.StatusOK, &listResp, "query", "asset")
 	require.Len(t, listResp.CustomHostVitals, 1)
+	assert.Equal(t, createResp.CustomHostVital.CreatedAt, updateResp.CustomHostVital.CreatedAt)
+	assert.Equal(t, listResp.CustomHostVitals[0].UpdatedAt, updateResp.CustomHostVital.UpdatedAt)
 	listResp = fleet.ListCustomHostVitalsResponse{}
 	s.DoJSON("GET", "/api/latest/fleet/custom_host_vitals", nil, http.StatusOK, &listResp, "query", "nomatch")
 	require.Empty(t, listResp.CustomHostVitals)
