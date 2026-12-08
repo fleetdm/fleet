@@ -146,6 +146,15 @@ func (s *integrationMDMTestSuite) TestWindowsZeroTouchHold() {
 			return err
 		})
 	}
+	// The API refuses to turn MDM off while a fleet requires end user authentication, so this sets the app config directly.
+	// An expired license leaves a fleet in the same state.
+	setMDM := func(apple, windows bool) {
+		appConfig, err := s.ds.AppConfig(ctx)
+		require.NoError(t, err)
+		appConfig.MDM.EnabledAndConfigured = apple
+		appConfig.MDM.WindowsEnabledAndConfigured = windows
+		require.NoError(t, s.ds.SaveAppConfig(ctx, appConfig))
+	}
 	// syncProfiles runs the profile reconciler and one management session, and returns what Fleet sent.
 	syncProfiles := func(d *mdmtest.TestWindowsMDMClient) map[string]fleet.ProtoCmdOperation {
 		s.awaitTriggerProfileSchedule(t)
@@ -312,16 +321,8 @@ func (s *integrationMDMTestSuite) TestWindowsZeroTouchHold() {
 		requiresSignInScript := runScript(requiresSignIn.ID)
 		noSignInScript := runScript(noSignIn.ID)
 
-		// The API refuses to turn Windows MDM off while a fleet requires end user authentication, so this sets the app config directly.
-		// An expired license leaves a fleet in the same state.
-		setWindowsMDM := func(enabled bool) {
-			appConfig, err := s.ds.AppConfig(ctx)
-			require.NoError(t, err)
-			appConfig.MDM.WindowsEnabledAndConfigured = enabled
-			require.NoError(t, s.ds.SaveAppConfig(ctx, appConfig))
-		}
-		setWindowsMDM(false)
-		t.Cleanup(func() { setWindowsMDM(true) })
+		setMDM(true, false)
+		t.Cleanup(func() { setMDM(true, true) })
 
 		// fleetd takes the sign-in screen down. The fleet requires an IdP sign-in, so the host still gets nothing.
 		cfg := orbitConfig(requiresSignInKey)
@@ -353,26 +354,32 @@ func (s *integrationMDMTestSuite) TestWindowsZeroTouchHold() {
 			require.NoError(t, err)
 		})
 
-		host, nodeKey := enrollHeld(newDevice("sso", euaSecret, true))
-		token := signInToken(nodeKey)
-		res := s.loginSSOUserWithBody("sso_user", "user123#", "/api/v1/fleet/mdm/sso", http.StatusSeeOther,
-			jsonMustMarshal(t, initiateMDMSSORequest{Initiator: fleet.SSOInitiatorOrbitSetupExperience, HostUUID: host.UUID, SignInToken: token}))
-		loc, err := url.Parse(res.Header.Get("Location"))
-		require.NoError(t, err)
-		require.False(t, loc.Query().Has("error"), "the sign-in should succeed")
+		t.Cleanup(func() { setMDM(true, true) })
 
-		acct, err := s.ds.GetMDMIdPAccountByHostUUID(ctx, host.UUID)
-		require.NoError(t, err)
-		require.NotNil(t, acct)
-		require.Equal(t, "sso_user@example.com", acct.Email)
-		s.lastActivityOfTypeMatches(fleet.ActivityTypeBoundHostToIdPAccount{}.ActivityName(),
-			fmt.Sprintf(`{"host_uuid": %q, "idp_email": "sso_user@example.com"}`, host.UUID), 0)
-		cfg := orbitConfig(nodeKey).WindowsZeroTouch
-		require.NotNil(t, cfg)
-		require.Equal(t, fleet.WindowsZeroTouchSettingUp, cfg.Status)
-		require.NotNil(t, cfg.EndUser)
-		require.Equal(t, "sso_user", cfg.EndUser.IdPUsername)
+		// A server can have only Windows MDM on.
+		for _, appleMDM := range []bool{true, false} {
+			setMDM(appleMDM, true)
+			host, nodeKey := enrollHeld(newDevice(fmt.Sprintf("sso-apple-mdm-%t", appleMDM), euaSecret, true))
+			token := signInToken(nodeKey)
+			res := s.loginSSOUserWithBody("sso_user", "user123#", "/api/v1/fleet/mdm/sso", http.StatusSeeOther,
+				jsonMustMarshal(t, initiateMDMSSORequest{Initiator: fleet.SSOInitiatorOrbitSetupExperience, HostUUID: host.UUID, SignInToken: token}))
+			loc, err := url.Parse(res.Header.Get("Location"))
+			require.NoError(t, err)
+			require.False(t, loc.Query().Has("error"), "the sign-in should succeed with Apple MDM %t", appleMDM)
 
-		initiateSignIn(host.UUID, token, http.StatusUnauthorized)
+			acct, err := s.ds.GetMDMIdPAccountByHostUUID(ctx, host.UUID)
+			require.NoError(t, err)
+			require.NotNil(t, acct)
+			require.Equal(t, "sso_user@example.com", acct.Email)
+			s.lastActivityOfTypeMatches(fleet.ActivityTypeBoundHostToIdPAccount{}.ActivityName(),
+				fmt.Sprintf(`{"host_uuid": %q, "idp_email": "sso_user@example.com"}`, host.UUID), 0)
+			cfg := orbitConfig(nodeKey).WindowsZeroTouch
+			require.NotNil(t, cfg)
+			require.Equal(t, fleet.WindowsZeroTouchSettingUp, cfg.Status, "Apple MDM %t", appleMDM)
+			require.NotNil(t, cfg.EndUser)
+			require.Equal(t, "sso_user", cfg.EndUser.IdPUsername)
+
+			initiateSignIn(host.UUID, token, http.StatusUnauthorized)
+		}
 	})
 }
