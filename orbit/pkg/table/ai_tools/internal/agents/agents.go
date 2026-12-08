@@ -327,7 +327,8 @@ func agentBinDirs(home string, _ paths.Roots) []string {
 
 // agentBinDirsFor lists where an agent binary or its package-manager shim can
 // sit: the per-user tool dirs every platform shares, then each platform's
-// package managers and system dirs.
+// package managers and system dirs. pnpm put its shims in PNPM_HOME itself
+// before moving them to PNPM_HOME/bin, so both are listed.
 func agentBinDirsFor(goos, home string) []string {
 	dirs := []string{
 		filepath.Join(home, ".local", "bin"),
@@ -351,6 +352,7 @@ func agentBinDirsFor(goos, home string) []string {
 			filepath.Join(local, "Microsoft", "WinGet", "Links"),
 			filepath.Join(local, "Volta", "bin"),
 			filepath.Join(local, "pnpm"),
+			filepath.Join(local, "pnpm", "bin"),
 			filepath.Join(paths.WindowsDir("ProgramData", "ProgramData"), "chocolatey", "bin"),
 			// nvm-windows points this at the active Node version, whose npm
 			// shims sit beside node.exe.
@@ -358,11 +360,13 @@ func agentBinDirsFor(goos, home string) []string {
 		)
 	case "darwin":
 		dirs = append(dirs, "/usr/local/bin", "/opt/homebrew/bin", "/usr/bin",
-			filepath.Join(home, "Library", "pnpm"))
+			filepath.Join(home, "Library", "pnpm"),
+			filepath.Join(home, "Library", "pnpm", "bin"))
 	default:
 		dirs = append(dirs, "/usr/local/bin", "/opt/homebrew/bin", "/usr/bin",
 			"/snap/bin", "/home/linuxbrew/.linuxbrew/bin",
-			filepath.Join(home, ".local", "share", "pnpm"))
+			filepath.Join(home, ".local", "share", "pnpm"),
+			filepath.Join(home, ".local", "share", "pnpm", "bin"))
 	}
 	return dirs
 }

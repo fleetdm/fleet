@@ -241,6 +241,7 @@ func TestAgentBinDirsCoverPackageManagers(t *testing.T) {
 			filepath.Join(home, "AppData", "Local", "Microsoft", "WinGet", "Links"),
 			filepath.Join(home, "AppData", "Local", "Volta", "bin"),
 			filepath.Join(home, "AppData", "Local", "pnpm"),
+			filepath.Join(home, "AppData", "Local", "pnpm", "bin"),
 			filepath.Join("X:", "ProgramData", "chocolatey", "bin"),
 			filepath.Join("X:", "Program Files", "nodejs"),
 		},
@@ -248,12 +249,14 @@ func TestAgentBinDirsCoverPackageManagers(t *testing.T) {
 			"/usr/bin", "/snap/bin", "/home/linuxbrew/.linuxbrew/bin",
 			filepath.Join(home, ".volta", "bin"),
 			filepath.Join(home, ".local", "share", "pnpm"),
+			filepath.Join(home, ".local", "share", "pnpm", "bin"),
 			filepath.Join(home, ".asdf", "shims"),
 		},
 		"darwin": {
 			"/opt/homebrew/bin",
 			filepath.Join(home, ".volta", "bin"),
 			filepath.Join(home, "Library", "pnpm"),
+			filepath.Join(home, "Library", "pnpm", "bin"),
 		},
 	}
 	for goos, want := range cases {
