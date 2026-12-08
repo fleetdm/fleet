@@ -43,21 +43,30 @@ Use [GitHub environments](https://docs.github.com/en/actions/how-tos/deploy/conf
 1. Go to **Settings > Environments** in your GitHub repo and create two environments, for example `staging` and `production`.
 2. Under each environment's [**Deployment branches and tags**](https://docs.github.com/en/actions/reference/deployments-and-environments#deployment-branches-and-tags), restrict it to the matching branch (`staging` or `main`).
 3. Add each environment's `FLEET_URL` and `FLEET_API_TOKEN` as [environment secrets](https://docs.github.com/en/actions/security-for-github-actions/security-guides/using-secrets-in-github-actions#creating-secrets-for-an-environment), scoped to that environment only.
-4. In your GitOps workflow file, reference the environment for each job so it pulls the right secrets:
+4. In your GitOps workflow file (`.github/workflows/workflow.yml` in repositories created with `fleetctl new`), add an `environment` line to the job so it pulls the right secrets:
 
 ```yaml
 jobs:
-  deploy:
+  fleet-gitops:
     runs-on: ubuntu-latest
     environment: ${{ github.ref == 'refs/heads/main' && 'production' || 'staging' }}
     steps:
-      - uses: actions/checkout@v4
-      - name: Run fleetctl gitops
+      - name: Checkout this repository
+        uses: actions/checkout@v4
+
+      - name: Make github action script executable
+        run: chmod +x ./.github/fleet-gitops/gitops.sh
+
+      - name: Apply latest configuration to Fleet
+        uses: ./.github/fleet-gitops
+        with:
+          dry-run-only: ${{ github.event_name == 'pull_request' && 'true' || 'false' }}
         env:
           FLEET_URL: ${{ secrets.FLEET_URL }}
           FLEET_API_TOKEN: ${{ secrets.FLEET_API_TOKEN }}
-        run: fleetctl gitops --config ./default.yml
 ```
+
+The `./.github/fleet-gitops` action installs `fleetctl`, logs in with `FLEET_URL` and `FLEET_API_TOKEN`, and runs `fleetctl gitops` against `default.yml` and each file in `fleets/`.
 
 This way, a run triggered from `staging` can only ever see the staging environment's secrets, even if the workflow file has a bug.
 

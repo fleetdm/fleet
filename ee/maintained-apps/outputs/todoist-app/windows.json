@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "9.36.4",
+      "version": "9.37.0",
       "queries": {
         "exists": "SELECT 1 FROM programs WHERE name LIKE 'Todoist %' AND publisher = 'Doist';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name LIKE 'Todoist %' AND publisher = 'Doist' AND version_compare(version, '9.36.4') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name LIKE 'Todoist %' AND publisher = 'Doist' AND version_compare(version, '9.37.0') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'todoist.exe');"
       },
-      "installer_url": "https://electron-dl.todoist.net/windows/Todoist-win32-9.36.4-x64-latest.exe",
+      "installer_url": "https://electron-dl.todoist.net/windows/Todoist-win32-9.37.0-x64-latest.exe",
       "install_script_ref": "ec32679a",
       "uninstall_script_ref": "7c0aed6c",
-      "sha256": "6e98ab032384b010af3ab7500f504e9e4116c6e8dff8865bb763731cc8ef333e",
+      "sha256": "8cb5819687e213ff414ea65b6fa97e399e901570e59cd40d8401aabb356c3dcd",
       "default_categories": [
         "Productivity"
       ]

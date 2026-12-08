@@ -1,0 +1,104 @@
+name: govulncheck
+
+# Scans Go dependencies against the Go vulnerability database, which keys
+# advisories by module path. Dependabot relies on GHSA package names and misses
+# advisories filed under a subpackage path (e.g. CVE-2026-116591).
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "0 6 * * 1-5"
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+permissions: {}
+
+jobs:
+  govulncheck:
+    permissions:
+      contents: read
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Harden Runner
+        uses: step-security/harden-runner@1d88384fd173af6ecb012dfd0264a306b711241a # v2.22.4
+        with:
+          egress-policy: audit
+
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install Go
+        uses: actions/setup-go@4b73464bb391d4059bd26b0524d20df3927bd417 # v6.3.0
+        with:
+          go-version-file: "go.mod"
+
+      - name: Run govulncheck
+        id: govulncheck
+        run: |
+          go install golang.org/x/vuln/cmd/govulncheck@v1.10.0
+          # Exit code 3 means reachable vulnerabilities; anything else non-zero is a
+          # scan error, which gets a different Slack message.
+          set +e
+          govulncheck ./... | tee govulncheck.txt
+          rc=${PIPESTATUS[0]}
+          set -e
+          if [ "$rc" -eq 3 ]; then
+            echo "vulns_found=true" >> "$GITHUB_OUTPUT"
+          fi
+          exit "$rc"
+
+      - name: Build Slack message
+        id: slack_message
+        if: failure()
+        env:
+          VULNS_FOUND: ${{ steps.govulncheck.outputs.vulns_found }}
+        run: |
+          if [ "$VULNS_FOUND" != "true" ]; then
+            echo "message=⚠️ govulncheck failed to run on main, so Go dependencies were not scanned." >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          # Joined with a literal \n so the value stays on one $GITHUB_OUTPUT line
+          # and Slack renders newlines when parsing the JSON payload. Slack rejects
+          # section text over 3000 chars, so cap the list.
+          vuln_list=$(awk '
+            /^Vulnerability #/ { id = $3 }
+            /Found in:/ {
+              line = "• *" id "* in `" $3 "`"
+              if (len + length(line) + 2 > 2500) { omitted++; next }
+              out = out sep line; sep = "\\n"; len += length(line) + 2
+            }
+            END {
+              if (omitted) out = out sep "…and " omitted " more — see job logs"
+              print out
+            }' govulncheck.txt 2>/dev/null || true)
+          printf 'message=⚠️ govulncheck found reachable Go vulnerabilities on main.\\n\\n%s\n' \
+            "${vuln_list:-(no vulnerability list available — check job logs)}" >> "$GITHUB_OUTPUT"
+
+      - name: Slack notification
+        if: github.event_name == 'schedule' && failure()
+        uses: slackapi/slack-github-action@e28cf165c92ffef168d23c5c9000cffc8a25e117 # v1.24.0
+        with:
+          payload: |
+            {
+              "text": "${{ job.status }}",
+              "blocks": [
+                {
+                  "type": "section",
+                  "text": {
+                    "type": "mrkdwn",
+                    "text": "${{ steps.slack_message.outputs.message }}\nhttps://github.com/fleetdm/fleet/actions/runs/${{ github.run_id }}"
+                  }
+                }
+              ]
+            }
+        env:
+          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_G_ORCHESTRATION_WEBHOOK_URL }}
+          SLACK_WEBHOOK_TYPE: INCOMING_WEBHOOK

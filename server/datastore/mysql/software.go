@@ -693,6 +693,45 @@ func nothingChanged(current, incoming []fleet.Software) (
 	return currentMap, incomingMap, true
 }
 
+// restoreReportedNames renames the host's stored software, in memory only, to the name the host
+// reports it under. An app can be stored under its Fleet-maintained app name ("Zoom") while the
+// host reports it as "zoom.us" and the row's checksum is still the one for "zoom.us". The diff
+// of stored against reported software includes the name, so without this the app would look
+// uninstalled and installed again on every report.
+//
+// A stored row takes a reported name only when that software's checksum is the row's, which is
+// how a report is linked to a row. The stored side is the one renamed because the installed
+// paths and AI tool steps that follow match on reported names too.
+func restoreReportedNames(current, incoming []fleet.Software) error {
+	if len(current) == 0 {
+		return nil
+	}
+	stored := make(map[string]struct{}, len(current))
+	for _, s := range current {
+		stored[s.ToUniqueStr()] = struct{}{}
+	}
+	var byChecksum map[string]int
+	for _, s := range incoming {
+		if _, ok := stored[s.ToUniqueStr()]; ok {
+			continue
+		}
+		if byChecksum == nil {
+			byChecksum = make(map[string]int, len(current))
+			for i, c := range current {
+				byChecksum[c.Checksum] = i
+			}
+		}
+		checksum, err := s.ComputeRawChecksum()
+		if err != nil {
+			return err
+		}
+		if i, ok := byChecksum[string(checksum)]; ok {
+			current[i].Name = s.Name
+		}
+	}
+	return nil
+}
+
 func (ds *Datastore) ListSoftwareByHostIDShort(ctx context.Context, hostID uint) ([]fleet.Software, error) {
 	return listSoftwareByHostIDShort(ctx, ds.reader(ctx), hostID)
 }
@@ -716,6 +755,7 @@ SELECT
     s.extension_id,
     s.upgrade_code,
     s.ai_tool,
+    s.checksum,
     hs.last_opened_at,
     sm.epoch
 FROM
@@ -768,6 +808,9 @@ func (ds *Datastore) applyChangesForNewSoftwareDB(
 	currentSoftware, err := listSoftwareByHostIDShort(ctx, ds.reader(ctx), hostID)
 	if err != nil {
 		return nil, ctxerr.Wrap(ctx, err, "loading current software for host")
+	}
+	if err := restoreReportedNames(currentSoftware, incomingSoftware); err != nil {
+		return nil, ctxerr.Wrap(ctx, err, "restore reported software names")
 	}
 	r.WasCurrInstalled = currentSoftware
 
@@ -7956,7 +7999,7 @@ func (ds *Datastore) CountHostSoftwareInstallAttempts(ctx context.Context, hostI
 	return count, nil
 }
 
-func (ds *Datastore) CreateIntermediateInstallFailureRecord(ctx context.Context, result *fleet.HostSoftwareInstallResultPayload) (string, error) {
+func (ds *Datastore) CreateIntermediateInstallFailureRecord(ctx context.Context, result *fleet.HostSoftwareInstallResultPayload) (string, *fleet.HostSoftwareInstallerResult, error) {
 	// Get the original installation details first, including software title and package info
 	const getDetailsStmt = `
 		SELECT
@@ -7972,19 +8015,10 @@ func (ds *Datastore) CreateIntermediateInstallFailureRecord(ctx context.Context,
 		WHERE hsi.execution_id = ? AND hsi.host_id = ?
 	`
 
-	var details struct {
-		SoftwareInstallerID *uint     `db:"software_installer_id"`
-		UserID              *uint     `db:"user_id"`
-		PolicyID            *uint     `db:"policy_id"`
-		SelfService         bool      `db:"self_service"`
-		CreatedAt           time.Time `db:"created_at"`
-		SoftwareTitleID     *uint     `db:"software_title_id"`
-		SoftwarePackage     string    `db:"software_package"`
-		SoftwareTitle       string    `db:"software_title"`
-	}
+	var details fleet.HostSoftwareInstallerResult
 
 	if err := sqlx.GetContext(ctx, ds.reader(ctx), &details, getDetailsStmt, result.InstallUUID, result.HostID); err != nil {
-		return "", ctxerr.Wrap(ctx, err, "get original install details")
+		return "", nil, ctxerr.Wrap(ctx, err, "get original install details")
 	}
 
 	// Generate a deterministic execution ID for the failed attempt record
@@ -8054,10 +8088,10 @@ func (ds *Datastore) CreateIntermediateInstallFailureRecord(ctx context.Context,
 		return nil
 	})
 	if err != nil {
-		return "", ctxerr.Wrap(ctx, err, "create intermediate failure record")
+		return "", nil, ctxerr.Wrap(ctx, err, "create intermediate failure record")
 	}
 
-	return failedExecID, nil
+	return failedExecID, &details, nil
 }
 
 func getInstalledByFleetSoftwareTitles(ctx context.Context, qc sqlx.QueryerContext, hostID uint) ([]fleet.SoftwareTitle, error) {

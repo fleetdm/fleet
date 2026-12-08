@@ -37,7 +37,7 @@ remove_launchctl_service() {
   local booleans=("true" "false")
   local plist_status
   local paths
-  local should_sudo
+  local system_pass
 
   echo "Removing launchctl service ${service}"
 
@@ -79,8 +79,8 @@ remove_launchctl_service() {
 
   local service_label
   for service_label in "${services[@]}"; do
-    for should_sudo in "${booleans[@]}"; do
-      if [[ $should_sudo == "false" && -n "$console_uid" ]]; then
+    for system_pass in "${booleans[@]}"; do
+      if [[ $system_pass == "false" && -n "$console_uid" ]]; then
         if launchctl print "gui/${console_uid}/${service_label}" &>/dev/null; then
           launchctl bootout "gui/${console_uid}/${service_label}"
           sleep 1
@@ -89,11 +89,7 @@ remove_launchctl_service() {
         plist_status=$(launchctl list "${service_label}" 2>/dev/null)
 
         if [[ $plist_status == \{* ]]; then
-          if [[ $should_sudo == "true" ]]; then
-            sudo launchctl remove "${service_label}"
-          else
-            launchctl remove "${service_label}"
-          fi
+          launchctl remove "${service_label}"
           sleep 1
         fi
       fi
@@ -103,8 +99,8 @@ remove_launchctl_service() {
         "/Library/LaunchDaemons/${service_label}.plist"
       )
 
-      # if not using sudo, prepend the home directory to the paths
-      if [[ $should_sudo == "false" ]]; then
+      # the user pass looks under the home directory
+      if [[ $system_pass == "false" ]]; then
         local user_home="${HOME}"
         if [[ -n "$console_uid" ]]; then
           user_home="/Users/${console_user}"
@@ -116,11 +112,7 @@ remove_launchctl_service() {
 
       for path in "${paths[@]}"; do
         if [[ -e "$path" ]]; then
-          if [[ $should_sudo == "true" ]]; then
-            sudo rm -f -- "$path"
-          else
-            rm -f -- "$path"
-          fi
+          rm -f -- "$path"
         fi
       done
     done
