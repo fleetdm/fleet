@@ -4283,7 +4283,7 @@ the `software` table.
 | policy_response         | string  | query | **Requires `policy_id`**. Valid options are 'passing' or 'failing'.                                                                                                                                                                                                                                       |
 | software_version_id     | integer | query | The ID of the software version to filter hosts by.                                                                                                                                                                                                                                                                                                  |
 | software_title_id       | integer | query | The ID of the software title to filter hosts by.                                                                                                                                                                                                                                                                                                  |
-| software_package_id  | integer | query | **Requires `software_title_id`**. The ID of a specific package of the title to filter hosts by. Use for multi-package titles to filter by one package. |
+| software_installer_id | integer | query | **Requires `software_title_id`**. The ID of a specific package of the title to filter hosts by. Use for multi-package titles to filter by one installer. |
 | app_store_app_version_id | integer | query | **Requires `software_title_id`**. The ID of a specific admin-created App Store app version of the title to filter hosts by. iOS, iPadOS, and Android only. |
 | software_status       | string | query | The status of the software install to filter hosts by. One of: `pending_install`, `failed_install`, `installed`, `pending_uninstall`, `failed_uninstall`, `pending`, or `failed`. Mutually exclusive with `software_version_id`, and must be supplied if `software_title_id` is set.   |
 | os_version_id | integer | query | The ID of the operating system version to filter hosts by. |
@@ -4622,7 +4622,7 @@ Response payload with the `munki_issue_id` filter provided:
 | policy_response         | string  | query | **Requires `policy_id`**. Valid options are 'passing' or 'failing'.                                                                                                                                                                                                                                       |
 | software_version_id     | integer | query | The ID of the software version to filter hosts by.                                                                                                            |
 | software_title_id       | integer | query | The ID of the software title to filter hosts by.                                                                                                              |
-| software_package_id   | integer | query | **Requires `software_title_id`**. The ID of a specific package of the title to filter hosts by. Use for multi-package titles to filter by one package. |
+| software_installer_id   | integer | query | **Requires `software_title_id`**. The ID of a specific package of the title to filter hosts by. Use for multi-package titles to filter by one installer. |
 | app_store_app_version_id | integer | query | **Requires `software_title_id`**. The ID of a specific admin-created App Store app version of the title to filter hosts by. iOS, iPadOS, and Android only. |
 | os_version_id | integer | query | The ID of the operating system version to filter hosts by. |
 | os_name                 | string  | query | The name of the operating system to filter hosts by. `os_version` must also be specified with `os_name`                                                                                                                                                                                                                                     |
@@ -7875,7 +7875,7 @@ Some cell values are escaped so that spreadsheet applications treat them as text
 | policy_response         | string  | query | **Requires `policy_id`**. Valid options are 'passing' or 'failing'. **Note: If `policy_id` is specified _without_ including `policy_response`, this will also return hosts where the policy is not configured to run or failed to run.** |
 | software_version_id     | integer | query | The ID of the software version to filter hosts by.                                                                                                            |
 | software_title_id       | integer | query | The ID of the software title to filter hosts by.                                                                                                              |
-| software_package_id   | integer | query | **Requires `software_title_id`**. The ID of a specific package of the title to filter hosts by. Use for multi-package titles to filter by one package. |
+| software_installer_id   | integer | query | **Requires `software_title_id`**. The ID of a specific package of the title to filter hosts by. Use for multi-package titles to filter by one installer. |
 | app_store_app_version_id | integer | query | **Requires `software_title_id`**. The ID of a specific admin-created App Store app version of the title to filter hosts by. iOS, iPadOS, and Android only. |
 | os_version_id | integer | query | The ID of the operating system version to filter hosts by. |
 | os_name                 | string  | query | The name of the operating system to filter hosts by. `os_version` must also be specified with `os_name`                                                                                                                                                                                                                                     |
@@ -13566,7 +13566,8 @@ The semantics for creating a fleet policy are the same as for global policies, s
 | conditional_access_enabled | boolean | body | _Available in Fleet Premium_. Whether to block single sign-on for end users whose hosts fail this policy.                                              |
 | hidden | boolean | body | _Available in Fleet Premium_. Whether to hide this policy from the **Policies** page in Fleet Desktop. Only one of `hidden` and `conditional_access_enabled` can be `true`. |
 | software_title_id | integer | body | _Available in Fleet Premium_. ID of software title to install if the policy fails. If `software_title_id` is specified and the software has `labels_include_any` or `labels_exclude_any` defined, the policy will inherit this target in addition to specified `platform`.                                                                     |
-| software_package_id | integer | body | _Available in Fleet Premium_. ID of the specific package to install when the software title has multiple packages. If omitted, defaults to the title's first-added package. |
+| software_package_id | integer | body | _Available in Fleet Premium_. ID of the specific package to install when the software title has multiple packages. |
+| software_installer_id | integer | body | _Available in Fleet Premium_. ID of a specific package of `software_title_id` to install on failure. If omitted, defaults to the title's first-added package. |                                                                    |
 | script_id         | integer | body | _Available in Fleet Premium_. ID of script to run if the policy fails.                                                                 |
 | profile_uuid      | string  | body | _Available in Fleet Premium_. UUID of the configuration profile to resend if the policy fails. The profile must belong to the same fleet. |
 | continuous_automations_enabled | boolean | body | _Available in Fleet Premium_. If enabled, software and script automations will run every time Fleet receives a failing response from a host. If not, all automations run on a host's first failure, and when a host's response changes from pass to fail. If the install software automation does not resolve the policy after 10 attempts, Fleet will wait 24 hours before retrying. |
@@ -13816,7 +13817,8 @@ _Available in Fleet Premium_
 | conditional_access_enabled | boolean | body | _Available in Fleet Premium_. Whether to block single sign-on for end users whose hosts fail this policy.                                              |
 | hidden | boolean | body | _Available in Fleet Premium_. Whether to hide this policy from the **Policies** page in Fleet Desktop. Only one of `hidden` and `conditional_access_enabled` can be `true`. |
 | software_title_id       | integer | body | _Available in Fleet Premium_. ID of software title to install if the policy fails. Set to `null` to remove the automation.                              |
-| software_package_id     | integer | body | _Available in Fleet Premium_. ID of the specific package to install when the software title has multiple packages. If omitted, defaults to the title's first-added package. Set to `null` to clear the pinned package. |
+| software_package_id     | integer | body | _Available in Fleet Premium_. ID of the specific package to install when the software title has multiple packages. Set to `null` to clear the pinned package. |
+| software_installer_id   | integer | body | _Available in Fleet Premium_. ID of a specific package of `software_title_id` to install on failure. If omitted, defaults to the title's first-added package.                              |
 | script_id               | integer | body | _Available in Fleet Premium_. ID of script to run if the policy fails. Set to `null` to remove the automation.                                          |
 | profile_uuid            | string  | body | _Available in Fleet Premium_. UUID of the configuration profile to resend if the policy fails. Set to `null` to remove the automation. The profile must belong to the same fleet. |
 | continuous_automations_enabled | boolean | body | _Available in Fleet Premium_. If enabled, software and script automations will run every time Fleet receives a failing response from a host. If not, all automations run on a host's first failure, and when a host's response changes from pass to fail. If the install software automation does not resolve the policy after 10 attempts, Fleet will wait 24 hours before retrying. |
@@ -16059,8 +16061,7 @@ Deletes the session specified by ID. When the user associated with the session n
 - [Install self-service software by Fleet Desktop token](#install-self-service-software-by-fleet-desktop-token)
 - [Get software install result](#get-software-install-result)
 - [Download software](#download-package)
-- [Delete package](#delete-package)
-- [Delete app store app](#delete-app-store-app)
+- [Delete software](#delete-software)
 
 ### List software
 
@@ -16106,7 +16107,7 @@ Get a list of all software.
 ```json
 {
   "counts_updated_at": "2026-06-04T12:34:56Z",
-  "count": 3,
+  "count": 4,
   "software_titles": [
     {
       "id": 2792,
@@ -16161,6 +16162,69 @@ Get a list of all software.
       "app_store_app": null,
       "bundle_identifier": "com.tinyspeck.slackmacgap",
       "hash_sha256": "f7e4cba7676dacb03ac4cdbe5a99cc1d80ef751c484a13c6a7cf6a93de4a494e",
+      "display_name": ""
+    },
+    {
+      "id": 3215,
+      "name": "Maccy",
+      "icon_url": null,
+      "source": "apps",
+      "ai_tool": false,
+      "extension_for": "",
+      "browser": "",
+      "hosts_count": 12,
+      "versions_count": 1,
+      "versions": [
+          {
+              "id": 708342,
+              "version": "2.6.1",
+              "vulnerabilities": null
+          }
+      ],
+      "packages": [
+          {
+              "name": "Maccy.app.zip",
+              "automatic_install_policies": [
+                  {
+                      "id": 87,
+                      "name": "macOS - Maccy up to date",
+                      "type": "patch",
+                      "patch_when_closed": true
+                  }
+              ],
+              "version": "2.6.1",
+              "platform": "darwin",
+              "self_service": false,
+              "package_url": "",
+              "patch_policy": {
+                  "id": 87,
+                  "name": "macOS - Maccy up to date",
+                  "patch_when_closed": true,
+                  "notify_before_patching": false,
+                  "patch_deadline": false,
+                  "continuous_automations_enabled": true
+              }
+          }
+      ],
+      "software_package": {
+          "name": "Maccy.app.zip",
+          "automatic_install_policies": [
+              {
+                  "id": 87,
+                  "name": "macOS - Maccy up to date",
+                  "type": "patch",
+                  "patch_when_closed": true
+              }
+          ],
+          "version": "2.6.1",
+          "platform": "darwin",
+          "self_service": false,
+          "last_install": null,
+          "last_uninstall": null,
+          "package_url": ""
+      },
+      "app_store_app": null,
+      "bundle_identifier": "org.p0deje.Maccy",
       "display_name": ""
     },
     {
@@ -16223,6 +16287,10 @@ Get a list of all software.
 Each entry in `versions` includes `release` when set. For `rpm_packages`, it's the package release (for example, `1.212.el6`). For `go_binaries`, it's the version of the Go toolchain the binary was built with (for example, `go1.26.1`). Fleet uses it to detect Go standard library vulnerabilities, so the same binary version built with two toolchains is listed as two versions.
 
 A software title can have more than one package. The `packages` array lists all packages added for the title. `software_package` is kept for backwards compatibility and contains the oldest (first added) package; it's `null` when no package is available.
+
+When `fleet_id` is specified, each package's `automatic_install_policies` lists the policies that install it. A patch policy (`"type": "patch"`) also includes `patch_when_closed`, `notify_before_patching`, and `patch_deadline` when they're `true`. If all three are omitted, Fleet patches as soon as the policy fails.
+
+`patch_policy` is included on Fleet-maintained app packages when the software title has a patch policy, including a patch policy that doesn't install the software (end user initiated). It's omitted otherwise.
 
 ### List software versions
 
@@ -16479,7 +16547,7 @@ Returns information about the specified software. By default, `versions` are sor
             "version": "4.50.128",
             "platform": "darwin",
             "uploaded_at": "2026-06-04T17:29:09.155424Z",
-            "id": 36817,
+            "installer_id": 36817,
             "install_script": "#!/bin/sh\n\ninstaller -pkg \"$INSTALLER_PATH\" -target /\n",
             "pre_install_query": "",
             "post_install_script": "",
@@ -16512,7 +16580,7 @@ Returns information about the specified software. By default, `versions` are sor
             "version": "4.51.133",
             "platform": "darwin",
             "uploaded_at": "2026-06-10T09:14:51.482217Z",
-            "id": 36901,
+            "installer_id": 36901,
             "install_script": "#!/bin/sh\n\ninstaller -pkg \"$INSTALLER_PATH\" -target /\n",
             "pre_install_query": "",
             "post_install_script": "",
@@ -16626,24 +16694,15 @@ For Fleet-maintained apps, software package objects include three additional fie
 
 For in-house iOS apps, the `software_package` field is populated with package information.
 
-For Apple App Store, Google Play, and Microsoft Store apps, the `software_package` field is `null` and `app_store_apps` is populated with information from the store.
-
-A software title can have more than one app store app on the same fleet for iOS, iPadOS, Android, and Windows. Each one is a *version* of the app, and the `app_store_apps` array lists all of them. Fleet always installs the latest version available in the Apple App Store or Google Play, so versions don't differ by the app version that's installed. Instead, each version carries its own settings: `name`, `self_service`, `categories`, labels (`labels_include_any`, `labels_exclude_any`, `labels_include_all`), automatic update settings, and managed app configuration.
-
-`app_store_app` is kept for backwards compatibility and contains the first-added version.
-
-For iOS, iPadOS, and Android apps, each version includes `configuration`, the version's managed app configuration. It's in XML format for iOS and iPadOS apps, and JSON format for Android apps.
-
-For Microsoft Store apps (`windows`), `version` is empty, because the Microsoft Store doesn't share version numbers for most apps and Fleet always installs the latest version available in the store. Each version also includes `install_script`, `uninstall_script`, `pre_install_query`, and `post_install_script`. For example:
+For Apple App Store and Google Play apps, the `software_package` field is `null` and `app_store_app` is populated with information from the store. For example:
 
 ```json
-"app_store_apps": [
-  {
-    "id": 57,
-    "name": "Default version",
-    "app_store_id": "9PLM9XGG6VKS",
-    "platform": "windows",
-    "version": "",
+{
+  "app_store_app": {
+    "app_store_id": "361285480",
+    "platform": "darwin",
+    "name": "Keynote: Design Presentations",
+    "latest_version": "15.2.1",
     "status": {
       "installed": 13,
       "pending": 0,
@@ -16654,119 +16713,11 @@ For Microsoft Store apps (`windows`), `version` is empty, because the Microsoft 
     "labels_include_any": null,
     "labels_exclude_any": null,
     "labels_include_all": null,
-    "created_at": "2026-11-10T21:49:04.145909Z",
-    "categories": null,
-    "display_name": "",
-    "install_script": "# Installs a Microsoft Store app for all users on the host...",
-    "uninstall_script": "# Uninstalls a Microsoft Store app for all users on the host...",
-    "pre_install_query": "",
-    "post_install_script": ""
-  }
-]
-```
-
-If a host is in scope for more than one version, Fleet installs the one that was added first (the earliest `created_at`).
-
-> Install, pending, and failed counts in `app_store_apps.status` are separate for each version.
-
-For example:
-
-```json
-{
-  "app_store_apps": [
-    {
-      "id": 41,
-      "name": "Production",
-      "app_store_id": "6443476492",
-      "platform": "ios",
-      "version": "2.6.0",
-      "status": {
-        "installed": 13,
-        "pending": 0,
-        "failed": 2
-      },
-      "self_service": true,
-      "automatic_install_policies": null,
-      "labels_include_any": null,
-      "labels_exclude_any": [
-        {
-          "name": "IT team",
-          "id": 12
-        }
-      ],
-      "labels_include_all": null,
-      "auto_update_enabled": true,
-      "auto_update_window_start": "00:00",
-      "auto_update_window_end": "04:00",
-      "created_at": "2026-01-28T21:49:04.145909Z",
-      "categories": [
-        "🔐 Security"
-      ],
-      "display_name": "Cloudflare One Agent",
-      "configuration": "<dict><key>Command</key><dict><key>Configuration</key><dict>...<!-- Production config --></dict></dict></dict>"
-    },
-    {
-      "id": 42,
-      "name": "Test",
-      "app_store_id": "6443476492",
-      "platform": "ios",
-      "version": "2.6.0",
-      "status": {
-        "installed": 2,
-        "pending": 1,
-        "failed": 0
-      },
-      "self_service": false,
-      "automatic_install_policies": null,
-      "labels_include_any": [
-        {
-          "name": "IT team",
-          "id": 12
-        }
-      ],
-      "labels_exclude_any": null,
-      "labels_include_all": null,
-      "auto_update_enabled": false,
-      "auto_update_window_start": null,
-      "auto_update_window_end": null,
-      "created_at": "2026-02-03T10:14:22.882031Z",
-      "categories": null,
-      "display_name": "Cloudflare One Agent",
-      "configuration": "<dict><key>Command</key><dict><key>Configuration</key><dict>...<!-- Test config --></dict></dict></dict>"
-    }
-  ],
-  "app_store_app": {
-    "app_store_id": "6443476492",
-    "platform": "ios",
-    "name": "Cloudflare One Agent",
-    "latest_version": "2.6.0",
-    "status": {
-      "installed": 13,
-      "pending": 0,
-      "failed": 2
-    },
-    "self_service": true,
-    "automatic_install_policies": null,
-    "labels_include_any": null,
-    "labels_exclude_any": [
-      {
-        "name": "IT team",
-        "id": 12
-      }
-    ],
-    "labels_include_all": null,
     "created_at": "2026-01-28T21:49:04.145909Z",
     "categories": [
-      "🔐 Security"
+      "Productivity"
     ],
-    "display_name": "Cloudflare One Agent",
-    "configuration": "<dict><key>Command</key><dict><key>Configuration</key><dict>...<!-- Production config --></dict></dict></dict>",
-    "vpp_token": {
-      "id": 1,
-      "org_name": "Fleet Device Management Inc.",
-      "location": "Fleet Device Management Inc.",
-      "country_code": "us"
-    }
+    "display_name": "Keynote"
   }
 }
 ```
@@ -17065,7 +17016,7 @@ labels_exclude_any="QA"
 
 ```json
 {
-  "package": {
+  "software_package": {
     "team_id": 310,
     "title_id": 2792,
     "name": "Slack-4.50.128-macOS.pkg",
@@ -17073,7 +17024,7 @@ labels_exclude_any="QA"
     "version": "4.50.128",
     "platform": "darwin",
     "uploaded_at": "2026-06-04T17:43:46.125681Z",
-    "id": 36818,
+    "installer_id": 36818,
     "install_script": "#!/bin/sh\n\ninstaller -pkg \"$INSTALLER_PATH\" -target /\n",
     "pre_install_query": "",
     "post_install_script": "",
@@ -17106,14 +17057,13 @@ Update a package to install on macOS, Windows, Linux, iOS, or iPadOS hosts.
 
 > This endpoint accepts a maximum request body size of 10GB.
 
-`PATCH /api/v1/fleet/software/titles/:software_title_id/packages/:package_id`
+`PATCH /api/v1/fleet/software/titles/:id/package`
 
 #### Parameters
 
 | Name            | Type    | In   | Description                                      |
 | ----            | ------- | ---- | --------------------------------------------     |
-| software_title_id | integer | path | **Required**. The ID of the software title. |
-| package_id | integer | path | **Required**. The ID of the package. This is the `id` of the package in the `packages` array returned by [Get software title](#get-software-title). |
+| id | integer | path | ID of the software title being updated. |
 | software        | file    | body | Installer package file or custom script file. Supported packages are `.pkg`, `.msi`, `.exe`, `.deb`, `.rpm`, `.tar.gz`, `.ipa`, `.sh`, `.py`, and `.ps1`.   |
 | upload_id       | string  | body | The `upload_id` from [Create staged upload](https://fleetdm.com/docs/rest-api/rest-api#create-staged-upload). Use instead of `software` to replace the package with one uploaded directly to GCS. |
 | filename        | string  | body | The package's file name, including its extension. Required with `upload_id`. |
@@ -17145,7 +17095,7 @@ Add the `X-Fleet-Scripts-Encoded: base64` header line to parse `install_script`,
 
 #### Example
 
-`PATCH /api/v1/fleet/software/titles/1/packages/36818`
+`PATCH /api/v1/fleet/software/titles/1/package`
 
 ##### Request body
 
@@ -17165,7 +17115,7 @@ post_install_script="sudo /Applications/Falcon.app/Contents/Resources/falconctl 
 
 ```json
 {
-  "package": {
+  "software_installer": {
     "team_id": 310,
     "title_id": 2792,
     "name": "Slack-4.45.64-macOS.pkg",
@@ -17173,7 +17123,7 @@ post_install_script="sudo /Applications/Falcon.app/Contents/Resources/falconctl 
     "version": "4.45.64",
     "platform": "darwin",
     "uploaded_at": "2026-06-04T17:47:23Z",
-    "id": 36818,
+    "installer_id": 36818,
     "install_script": "#!/bin/sh\n\ninstaller -pkg \"$INSTALLER_PATH\" -target /\n",
     "pre_install_query": "",
     "post_install_script": "",
@@ -17362,11 +17312,7 @@ Returns the list of Apple App Store (VPP) apps that can be added to the specifie
 
 _Available in Fleet Premium._
 
-Add Apple App Store, Google Play, or Microsoft Store app. Apple apps must be added in Apple Business (AB) before adding them to Fleet.
-
-Fleet installs Microsoft Store apps for all users on the Windows host. Only MSIX apps are supported. Apps that use their own installer (MSI or EXE) can't be added.
-
-You can add more than one version of the same app to a fleet. Fleet always installs the latest version available in the store, so versions don't differ by the app version that's installed. Instead, each version has its own `name`, `self_service`, `categories`, labels, automatic update settings, and managed app configuration. This lets you give different groups of hosts different settings (e.g. a different VPN configuration per IdP group) without creating a separate fleet.
+Add Apple App Store or Google Play store app. Apple apps must be added in Apple Business (AB) before adding them to Fleet.
 
 `POST /api/v1/fleet/software/app_store_apps`
 
@@ -17374,23 +17320,18 @@ You can add more than one version of the same app to a fleet. Fleet always insta
 
 | Name | Type | In | Description |
 | ---- | ---- | -- | ----------- |
-| app_store_id   | string | body | **Required.** The ID of the Apple App Store, Google Play, or Microsoft Store app. For Microsoft Store apps, this is the ID at the end of the app's Microsoft Store URL (e.g. `9PLM9XGG6VKS`). |
+| app_store_id   | string | body | **Required.** The ID of the Apple App Store app or Google Play app. |
 | fleet_id       | integer | body | **Required**. The fleet ID. Adds app from the store to the specified fleet.  |
-| name | string | body | The version's name (e.g. `"Production"`). Must be unique for the software title on the fleet. |
-| platform | string | body | The platform of the app (`darwin`, `ios`, `ipados`, `android`, or `windows`). Default is `darwin`. **Required** for Microsoft Store apps (`windows`). |
-| vpp_token_id | integer | body | **Required if the fleet has more than one VPP token**. The ID of the VPP token to add the Apple App Store app from. The VPP token must be assigned to the fleet. Fleet uses this VPP token for all requests to Apple related to the app in this fleet, like assigning licenses. Not needed if the fleet has only one VPP token. Not supported for Android or Microsoft Store apps. |
+| platform | string | body | The platform of the app (`darwin`, `ios`, `ipados`, or `android`). Default is `darwin`. |
+| vpp_token_id | integer | body | **Required if the fleet has more than one VPP token**. The ID of the VPP token to add the Apple App Store app from. The VPP token must be assigned to the fleet. Fleet uses this VPP token for all requests to Apple related to the app in this fleet, like assigning licenses. Not needed if the fleet has only one VPP token. Not supported for Android apps. |
 | name | string | body | Admin-provided version name, unique per title per fleet. Defaults to `Default version` when omitted. Required if the title already has a version with the default name. |
-| self_service | boolean | body | **Required if platform is Android**. Currently supported for macOS, Windows, and Android apps. Specifies whether the app shows up in self-service and is available for install by the end user. For macOS and Windows shows up on **Fleet Desktop > My device** page, for Android in **Play Store** app in end user's work profile, and for iOS/iPadOS in [self-service web](https://fleetdm.com/learn-more-about/deploy-self-service-to-ios) app.  |
-| install_script | string | body | Script that Fleet runs to install the app. Only supported for Microsoft Store apps (`windows`). If not specified, Fleet runs the default install script. Fleet replaces `$MICROSOFT_STORE_ID` with the app's Microsoft Store ID and `$PACKAGE_ID` with its package family name. |
-| uninstall_script | string | body | Script that Fleet runs to uninstall the app. Only supported for Microsoft Store apps (`windows`). If not specified, Fleet runs the default uninstall script. Fleet replaces `$MICROSOFT_STORE_ID` with the app's Microsoft Store ID and `$PACKAGE_ID` with its package family name. |
-| pre_install_query | string | body | Query that is pre-install condition. If the query doesn't return any result, Fleet won't proceed to install. Only supported for Microsoft Store apps (`windows`). |
-| post_install_script | string | body | The contents of the script to run after install. If the specified script fails (exit code non-zero) software install will be marked as failed. Only supported for Microsoft Store apps (`windows`). |
+| self_service | boolean | body | **Required if platform is Android**. Currently supported for macOS and Android apps. Specifies whether the app shows up in self-service and is available for install by the end user. For macOS shows up on **Fleet Desktop > My device** page, for Android in **Play Store** app in end user's work profile, and for iOS/iPadOS in [self-service web](https://fleetdm.com/learn-more-about/deploy-self-service-to-ios) app.  |
 | automatic_install | boolean | body | Specifies whether to create a policy that triggers a software install only on hosts missing the software. Only supported for `darwin`. |
 | categories | array | body | Zero or more [self-service category](#list-self-service-categories) names defined on the fleet, used to group self-service software on your end users' **Fleet Desktop > My device** page. Each value must match a category that exists on the fleet. Software with no categories will still be shown under **All**. |
 | labels_include_all        | array     | body | Target hosts that have all labels, specified by label name, in the array. |
 | labels_include_any        | array     | body | Target hosts that have any label, specified by label name, in the array. |
 | labels_exclude_any | array | form | Target hosts that don't have any label, specified by label name, in the array. |
-| configuration | object | form | The version's managed app configuration. For iOS and iPadOS apps it is in XML format, and for Android Play Store apps it is in JSON format. Currently only supported for iOS, iPadOS, and Android. |
+| configuration | object | form | The app's managed configuration. For iOS and iPadOS apps it is in XML format, and for Android Play Store apps it is in JSON format. Currently only supported for iOS, iPadOS, and Android. |
 | auto_update_enabled | boolean | body | Whether to enable automatic updates for iOS/iPadOS App Store (VPP) apps. |
 | auto_update_window_start | string | body | Update window start time (local time of the device) when automatic updates will take place for iOS/iPadOS App Store (VPP) apps, formatted as HH:MM. Required if `auto_update_enabled` is `true`. |
 | auto_update_window_end | string | body | Update window end time (local time of the device) when automatic updates will take place for iOS/iPadOS App Store (VPP) apps, formatted as HH:MM. Required if `auto_update_enabled` is `true`. |
@@ -17399,9 +17340,7 @@ Only one of `labels_include_all`, `labels_include_any` or `labels_exclude_any` c
 
 An Apple App Store app can be added to a fleet from only one VPP token per platform. Fleet uses that VPP token for all requests to Apple related to the app in that fleet, like assigning licenses. To add the app from a different VPP token, delete the app from the fleet and add it again.
 
-For iOS and iPadOS apps, `configuration` is a `<dict>` whose only key is `Command`. `Command` supports `ManagementFlags`, `Configuration` (the app's managed configuration), and `Attributes` (e.g. `VPNUUID` for per-app VPN). Any other key is rejected. Learn more about [iOS and iPadOS managed configuration](https://fleetdm.com/learn-more-about/ios-software-managed-configuration).
-
-For Android, `configuration` supports all fields from [Android application policy](https://developers.google.com/android/management/reference/rest/v1/enterprises.policies#ApplicationPolicy) except `packageName` and `installType`. Configuration keys vary by app. Refer to the app vendor's documentation for available managed configuration options. For example, see [Zoom's Android managed configuration](https://support.zoom.com/hc/en/article?id=zm_kb&sysparm_article=KB0064790) or [GlobalProtect's Android configuration](https://docs.paloaltonetworks.com/globalprotect/10-1/globalprotect-admin/mobile-endpoint-management/manage-the-globalprotect-app-using-other-third-party-mdms/configure-the-globalprotect-app-for-android).
+`configuration` supports all fields from [Android application policy](https://developers.google.com/android/management/reference/rest/v1/enterprises.policies#ApplicationPolicy) except `packageName` and `installType`. Configuration keys vary by app. Refer to the app vendor's documentation for available managed configuration options. For example, see [Zoom's Android managed configuration](https://support.zoom.com/hc/en/article?id=zm_kb&sysparm_article=KB0064790) or [GlobalProtect's Android configuration](https://docs.paloaltonetworks.com/globalprotect/10-1/globalprotect-admin/mobile-endpoint-management/manage-the-globalprotect-app-using-other-third-party-mdms/configure-the-globalprotect-app-for-android).
 
 #### Example
 
@@ -17416,43 +17355,6 @@ For Android, `configuration` supports all fields from [Android application polic
   "fleet_id": 2,
   "platform": "ipados",
   "self_service": true
-}
-```
-
-##### Request body adding a Microsoft Store app
-
-```json
-{
-  "app_store_id": "9PLM9XGG6VKS",
-  "fleet_id": 2,
-  "platform": "windows",
-  "self_service": true
-}
-```
-
-##### Request body adding a version with a managed app configuration
-
-To add more than one version of the same app, call this endpoint once per version with the same `app_store_id` and `platform`, and a different `name`.
-
-```json
-{
-  "app_store_id": "546505307",
-  "fleet_id": 2,
-  "platform": "ios",
-  "name": "Test",
-  "labels_include_any": ["Test"],
-  "configuration": "<dict><key>Command</key><dict><key>Configuration</key><dict><key>example_key</key><string>example string value</string></dict></dict></dict>"
-}
-```
-
-##### Request body adding a version with per-app VPN
-
-```json
-{
-  "app_store_id": "6443476492",
-  "fleet_id": 2,
-  "platform": "ios",
-  "configuration": "<dict><key>Command</key><dict><key>Attributes</key><dict><key>VPNUUID</key><string>5C2F8F4E-2B7A-4C3D-9E1F-0A6B8D3C7E21</string></dict></dict></dict>"
 }
 ```
 
@@ -17484,22 +17386,18 @@ To add more than one version of the same app, call this endpoint once per versio
 
 _Available in Fleet Premium._
 
-Modify an Apple App Store (VPP), Google Play, or Microsoft Store app's options.
+Modify an Apple App Store (VPP) or a Google Play app's options.
 
-A software title can have more than one version of the same App Store app on a fleet. The `version_id` in the URL selects which version to update — the version's `name` is a mutable field, not its identifier.
 
-`PATCH /api/v1/fleet/software/titles/:software_title_id/app_store_apps/:version_id`
+`PATCH /api/v1/fleet/software/titles/:title_id/app_store_app`
 
 #### Parameters
 
 | Name | Type | In | Description |
 | ---- | ---- | -- | ----------- |
-| software_title_id | integer | path | **Required**. The ID of the software title. |
-| version_id | integer | path | **Required**. The ID of the App Store app version. This is the `id` of the app in the `app_store_apps` array returned by [Get software title](#get-software-title). |
-| fleet_id       | integer | body | **Required**. The fleet ID. Edits Apple App Store, Google Play, or Microsoft Store app from the specified fleet.  |
-| name | string | body | The version's name (e.g. `"Production"`). Must be unique for the software title on the fleet. |
-| self_service | boolean | body | **Required if platform is Android**. Currently supported for macOS, Windows, and Android apps. Specifies whether the app shows up in self-service and is available for install by the end user. For macOS and Windows shows up on **Fleet Desktop > My device** page, and for Android in **Play Store** app in end user's work profile.  |
+| fleet_id       | integer | body | **Required**. The fleet ID. Edits Apple App Store or Android Play store app from the specified fleet.  |
 | display_name    | string  | body | Optional override for the default `name`. |
+| self_service | boolean | body | **Required if platform is Android**. Currently supported for macOS and Android apps. Specifies whether the app shows up in self-service and is available for install by the end user. For macOS shows up on **Fleet Desktop > My device** page, and for Android in **Play Store** app in end user's work profile.  |
 | categories | array | body | Zero or more [self-service category](#list-self-service-categories) names defined on the fleet, used to group self-service software on your end users' **Fleet Desktop > My device** page. Each value must match a category that exists on the fleet. Software with no categories will still be shown under **All**. |
 | auto_update_enabled | boolean | body | Whether to enable automatic updates for iOS/iPadOS App Store (VPP) apps. |
 | auto_update_window_start | string | body | Update window start time (local time of the device) when automatic updates will take place for iOS/iPadOS App Store (VPP) apps, formatted as HH:MM. Required if `auto_update_enabled` is `true`. |
@@ -17507,21 +17405,13 @@ A software title can have more than one version of the same App Store app on a f
 | labels_include_all        | array     | body | Target hosts that have all labels, specified by label name, in the array. |
 | labels_include_any        | array     | body | Target hosts that have any label, specified by label name, in the array. |
 | labels_exclude_any | array | body | Target hosts that don't have any label, specified by label name, in the array. |
-| configuration | object | body | The version's managed app configuration. For iOS and iPadOS apps it is in XML format, and for Android Play Store apps it is in JSON format. Currently only supported for iOS, iPadOS, and Android. |
-| install_script | string | body | Script that Fleet runs to install the app. Only supported for Microsoft Store apps (`windows`). Fleet replaces `$MICROSOFT_STORE_ID` with the app's Microsoft Store ID and `$PACKAGE_ID` with its package family name. |
-| uninstall_script | string | body | Script that Fleet runs to uninstall the app. Only supported for Microsoft Store apps (`windows`). Fleet replaces `$MICROSOFT_STORE_ID` with the app's Microsoft Store ID and `$PACKAGE_ID` with its package family name. |
-| pre_install_query | string | body | Query that is pre-install condition. If the query doesn't return any result, Fleet won't proceed to install. Only supported for Microsoft Store apps (`windows`). |
-| post_install_script | string | body | The contents of the script to run after install. If the specified script fails (exit code non-zero) software install will be marked as failed. Only supported for Microsoft Store apps (`windows`). |
-
-All settings are set per version, so updating one version doesn't change any other version of the same app.
+| configuration | object | body | The app's managed configuration. For iOS and iPadOS apps it is in XML format, and for Android Play Store apps it is in JSON format. Currently only supported for iOS, iPadOS, and Android. |
 
 Only one of `labels_include_all`, `labels_include_any` or `labels_exclude_any` can be specified. If none are specified, all hosts are targeted.
 
-If a host is in scope for more than one version, Fleet installs the one that was added first. Fleet generates each version's `id` when it's added, and the response includes the `id` and a `created_at` timestamp so you can confirm which version takes precedence.
-
 #### Example
 
-`PATCH /api/v1/fleet/software/titles/3467/app_store_apps/12`
+`PATCH /api/v1/fleet/software/titles/3467/app_store_app`
 
 ##### Request body
 
@@ -17537,19 +17427,6 @@ If a host is in scope for more than one version, Fleet installs the one that was
 }
 ```
 
-##### Request body updating a specific version
-
-`PATCH /api/v1/fleet/software/titles/3467/app_store_apps/42`
-
-```json
-{
-  "team_id": 2,
-  "name": "Test",
-  "labels_include_any": ["Test"],
-  "configuration": "<dict><key>Command</key><dict><key>Configuration</key><dict>...<!-- Test config --></dict></dict></dict>"
-}
-```
-
 ##### Default response
 
 `Status: 200`
@@ -17557,27 +17434,23 @@ If a host is in scope for more than one version, Fleet installs the one that was
 ```json
 {
   "app_store_app": {
-    "id": 42,
-    "name": "Test",
+    "name": "Logic Pro",
     "display_name": "",
     "icon_url": null,
     "app_store_id": 1091189122,
     "categories": ["Browser"],
-    "version": "2.04",
+    "latest_version": "2.04",
     "self_service": true,
     "labels_include_any": [
       {
-        "name": "Test",
+        "name": "Product",
+        "id": 12
+      },
+      {
+        "name": "Marketing",
         "id": 17
       }
     ],
-    "labels_exclude_any": null,
-    "labels_include_all": null,
-    "auto_update_enabled": false,
-    "auto_update_window_start": null,
-    "auto_update_window_end": null,
-    "created_at": "2026-08-25T14:22:03Z",
-    "configuration": "<dict><key>Command</key><dict><key>Configuration</key><dict>...<!-- Test config --></dict></dict></dict>",
     "automatic_install_policies": [
       {
         "id": 345,
@@ -17914,7 +17787,7 @@ _Available in Fleet Premium._
 
 `GET /api/v1/fleet/software/install/:install_uuid/results`
 
-Get the results of a Fleet-maintained app, custom package, or Microsoft Store app install. To get uninstall results, use the [List activities](#list-activities) and [Get script result](#get-script-result) API endpoints.
+Get the results of a Fleet-maintained app or custom package install. To get uninstall results, use the [List activities](#list-activities) and [Get script result](#get-script-result) API endpoints.
 
 To get the results of an Apple App Store app install, use the [List MDM commands](#list-mdm-commands) and [Get MDM command results](#get-mdm-command-results) API endpoints. Fleet uses an MDM command to install Apple App Store apps.
 
@@ -17948,53 +17821,27 @@ When an install attempt was skipped because a patch policy has `patch_when_close
 }
 ```
 
-### Delete package
+### Delete software
 
 ((Admin)) ((Maintainer)) ((GitOps))
 
 _Available in Fleet Premium._
 
-Deletes one package from a software title. The software isn't uninstalled from hosts.
+Deletes software that's available for install. For Android hosts, the software is also uninstalled. For all other hosts, the software isn't uninstalled.
 
-`DELETE /api/v1/fleet/software/titles/:software_title_id/packages/:package_id`
-
-#### Parameters
-
-| Name            | Type    | In   | Description                                      |
-| ----            | ------- | ---- | --------------------------------------------     |
-| software_title_id | integer | path | **Required**. The ID of the software title. |
-| package_id | integer | path | **Required**. The ID of the package. This is the `id` of the package in the `packages` array returned by [Get software title](#get-software-title). |
-| fleet_id | integer | query | **Required**. The fleet ID. |
-
-#### Example
-
-`DELETE /api/v1/fleet/software/titles/24/packages/36818?fleet_id=2`
-
-##### Default response
-
-`Status: 204`
-
-### Delete app store app
-
-((Admin)) ((Maintainer)) ((GitOps))
-
-_Available in Fleet Premium._
-
-Deletes one Apple App Store (VPP), Google Play, or Microsoft Store app version from a software title. For Android hosts, the app is also uninstalled. For all other hosts, the app isn't uninstalled.
-
-`DELETE /api/v1/fleet/software/titles/:software_title_id/app_store_apps/:version_id`
+`DELETE /api/v1/fleet/software/titles/:software_title_id/available_for_install`
 
 #### Parameters
 
 | Name            | Type    | In   | Description                                      |
 | ----            | ------- | ---- | --------------------------------------------     |
-| software_title_id | integer | path | **Required**. The ID of the software title. |
-| version_id | integer | path | **Required**. The ID of the App Store app version. This is the `id` of the app in the `app_store_apps` array returned by [Get software title](#get-software-title). |
-| fleet_id | integer | query | **Required**. The fleet ID. |
+| software_title_id              | integer | path | **Required**. The ID of the software title to delete software available for install. |
+| fleet_id | integer | query | **Required**. The fleet ID. Deletes a software package added to the specified fleet. |
+| installer_id | integer | query | Deletes only the specified package. If omitted, all of the title's packages on the fleet are deleted. |
 
 #### Example
 
-`DELETE /api/v1/fleet/software/titles/3467/app_store_apps/12?fleet_id=2`
+`DELETE /api/v1/fleet/software/titles/24/available_for_install?fleet_id=2`
 
 ##### Default response
 

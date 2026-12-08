@@ -3665,7 +3665,6 @@ If `"status"` is `"failed"` then the `"message"` field contains the error messag
       "team_id": 1,
       "fleet_id": 1,
       "title_id": 2751,
-      "package_id": 36817,
       "url": "https://ftp.mozilla.org/pub/firefox/releases/129.0.2/win64/en-US/Firefox%20Setup%20129.0.2.msi",
       "hash_sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
       "icon_hash_sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
@@ -3675,7 +3674,6 @@ If `"status"` is `"failed"` then the `"message"` field contains the error messag
       "team_id": 1,
       "fleet_id": 1,
       "title_id": 3496,
-      "package_id": 36818,
       "url": "https://work-desktop-assets.8x8.com/prod-publish/ga/work-arm64-dmg-v8.29.1-3.dmg",
       "hash_sha256": "c6aa78d0911a0cb504a21bcf8421de703cc7dd07b7388903cf29227ca5955737",
       "fleet_maintained_app_id": 150,
@@ -3720,11 +3718,6 @@ _Available in Fleet Premium._
 | app_store_apps.auto_update_enabled | boolean | body | **Optional**. Whether automatic updates are enabled for this iOS/iPadOS VPP app. |
 | app_store_apps.auto_update_window_start | string | body | **Optional**. The start time (in HH:MM format, local time) of the window during which automatic updates can occur. Required if `auto_update_enabled` is `true`. |
 | app_store_apps.auto_update_window_end | string | body | **Optional**. The end time (in HH:MM format, local time) of the window during which automatic updates can occur. Required if `auto_update_enabled` is `true`. |
-| app_store_apps.platform | string | body | The platform of the app (`darwin`, `ios`, `ipados`, `android`, or `windows`). Required for Microsoft Store apps (`windows`). |
-| app_store_apps.install_script | string | body | **Optional**. Script that Fleet runs to install the app. Only supported for Microsoft Store apps (`windows`). If omitted, Fleet uses the default install script. |
-| app_store_apps.uninstall_script | string | body | **Optional**. Script that Fleet runs to uninstall the app. Only supported for Microsoft Store apps (`windows`). If omitted, Fleet uses the default uninstall script. |
-| app_store_apps.pre_install_query | string | body | **Optional**. Query that is pre-install condition. Only supported for Microsoft Store apps (`windows`). |
-| app_store_apps.post_install_script | string | body | **Optional**. Script that Fleet runs after the app installs. Only supported for Microsoft Store apps (`windows`). |
 
 #### Example
 
