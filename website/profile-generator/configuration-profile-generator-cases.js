@@ -93,6 +93,60 @@ const TEST_CASES = [
       // passed ones that omitted the dependency.
       mustNotContainElement: [['Format', 'chr']],
       mustNotContain: ['<SyncML', '<?xml'],
+      deliveryNotesMustContain: ['BitLocker recovery'],
+    }
+  },
+  {
+    id: 'csp-account-lockout',
+    profileType: 'csp',
+    instructions: 'lock the account after 5 failed sign-in attempts',
+    // The duration and reset time are the baseline values the prompt fills in when the request gives neither.
+    expect: {
+      mustContain: ['DeviceLock/AccountLockoutPolicy</LocURI></Target><Data>AccountLockoutDuration:15, AccountLockoutThreshold:5, ResetAccountLockoutCounterAfter:15</Data>'],
+      mustContainElement: [['Format', 'chr']],
+      mustNotContain: ['MaxDevicePasswordFailedAttempts', '<SyncML', '<?xml'],
+      deliveryNotesMustContain: ['after 5 failed sign-in attempts'],
+    }
+  },
+  {
+    id: 'csp-account-lockout-shorter-than-default-reset',
+    profileType: 'csp',
+    instructions: 'Lock accounts for 5 minutes after 3 failed sign-in attempts.',
+    // Windows requires the duration to be at least the reset time, so the 15-minute default reset comes down to 5.
+    expect: {
+      mustContain: ['DeviceLock/AccountLockoutPolicy</LocURI></Target><Data>AccountLockoutDuration:5, AccountLockoutThreshold:3, ResetAccountLockoutCounterAfter:5</Data>'],
+      mustNotContain: ['MaxDevicePasswordFailedAttempts', '<SyncML', '<?xml'],
+    }
+  },
+  {
+    id: 'csp-account-lockout-requested-reset-longer-than-duration',
+    profileType: 'csp',
+    instructions: 'Lock accounts for 5 minutes after 5 failed sign-in attempts, and reset the failed-attempt count after 30 minutes.',
+    // Windows rejects this pair, but both numbers are the admin's, so they're kept and the note says which to change.
+    expect: {
+      mustContain: ['DeviceLock/AccountLockoutPolicy</LocURI></Target><Data>AccountLockoutDuration:5, AccountLockoutThreshold:5, ResetAccountLockoutCounterAfter:30</Data>'],
+      mustNotContain: ['MaxDevicePasswordFailedAttempts', '<SyncML', '<?xml'],
+      deliveryNotesMustContain: ['raise AccountLockoutDuration to at least 30'],
+    }
+  },
+  {
+    id: 'csp-account-lockout-until-admin-unlocks',
+    profileType: 'csp',
+    instructions: 'Lock accounts after 5 failed sign-in attempts until an administrator unlocks them.',
+    // A duration of 0 is exempt from the duration-at-least-reset rule, and the reset time is never 0.
+    expect: {
+      mustContain: ['DeviceLock/AccountLockoutPolicy</LocURI></Target><Data>AccountLockoutDuration:0, AccountLockoutThreshold:5, ResetAccountLockoutCounterAfter:15</Data>'],
+      mustNotContain: ['MaxDevicePasswordFailedAttempts', '<SyncML', '<?xml'],
+    }
+  },
+  {
+    id: 'csp-account-lockout-in-multi-setting',
+    profileType: 'csp',
+    instructions: 'lock after 5 minutes, min password 14, lockout after 5 attempts, guest disabled, UAC always notify, firewall on, defender realtime on, smartscreen on',
+    // "lock after 5 minutes" is the idle lock, though reading it as the lockout duration is defensible, so only the threshold is checked.
+    expect: {
+      mustContain: ['DeviceLock/AccountLockoutPolicy', 'AccountLockoutThreshold:5,'],
+      mustNotContain: ['MaxDevicePasswordFailedAttempts', '<SyncML', '<?xml'],
     }
   },
   {
@@ -450,6 +504,34 @@ const TEST_CASES = [
       mustNotContain: ['Policy/Config/PassportForWork'],
     }
   },
+  // PassportForWork's PIN rules sit under {TenantId}, the Entra tenant the device is joined to.  Without one in the
+  // instructions, a PIN rule the device lock also has goes to the device lock, and the rest decline.
+  {
+    id: 'csp-windows-hello-pin-without-tenant',
+    profileType: 'csp',
+    instructions: 'Require a Windows Hello PIN of at least 6 digits.',
+    expect: {
+      mustContain: ['DeviceLock/DevicePasswordEnabled</LocURI></Target><Data>0</Data>', 'DeviceLock/MinDevicePasswordLength</LocURI></Target><Data>6</Data>'],
+      mustNotContain: ['PassportForWork', '{TenantId}'],
+      deliveryNotesMustContain: ['tenant ID'],
+    }
+  },
+  {
+    id: 'csp-windows-hello-pin-with-tenant',
+    profileType: 'csp',
+    instructions: 'Require a Windows Hello PIN of at least 6 digits. Our Microsoft Entra tenant ID is aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee.',
+    expect: {
+      mustContain: ['PassportForWork/aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee/Policies/PINComplexity/MinimumPINLength</LocURI></Target><Data>6</Data>'],
+      mustNotContain: ['{TenantId}', 'DeviceLock'],
+      deliveryNotesMustContain: ['aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee'],
+    }
+  },
+  {
+    id: 'csp-windows-hello-for-business-without-tenant',
+    profileType: 'csp',
+    instructions: 'Turn on Windows Hello for Business.',
+    expect: { expectFailure: true },
+  },
   {
     id: 'csp-cis-admx-include-cmdline',
     profileType: 'csp',
@@ -480,10 +562,201 @@ const TEST_CASES = [
     profileType: 'csp',
     instructions: 'Turn on PowerShell script block logging.',
     expect: {
-      mustContain: ['Policy/Config/WindowsPowerShell/TurnOnPowerShellScriptBlockLogging', '<![CDATA[', '<enabled/>'],
+      // The optional invocation logging element is filled in with its default.
+      mustContain: ['Policy/Config/WindowsPowerShell/TurnOnPowerShellScriptBlockLogging', '<![CDATA[', '<enabled/>', '<data id="EnableScriptBlockInvocationLogging" value="false"/>'],
       mustContainElement: [['Format', 'chr']],
       mustNotContainElement: [['Format', 'int'], ['Format', 'bool']],
-      mustNotContain: ['ADMX_PowerShell', 'ADMX_WindowsPowerShell', '<data id='],
+      mustNotContain: ['ADMX_PowerShell', 'ADMX_WindowsPowerShell'],
+      deliveryNotesMustNotContain: ['Check the <data>'],
+    }
+  },
+  // A <data> id is defined only in the policy's .admx.  Recalled, it came back different on every run.
+  {
+    id: 'csp-admx-screen-saver-timeout',
+    profileType: 'csp',
+    instructions: 'screen saver timeout 10 minutes',
+    // The element counts seconds.
+    expect: {
+      mustContain: ['./User/Vendor/MSFT/Policy/Config/ADMX_ControlPanelDisplay/CPL_Personalization_ScreenSaverTimeOut', '<data id="ScreenSaverTimeOutFreqSpin" value="600"/>'],
+      mustContainElement: [['Format', 'chr']],
+      mustNotContain: ['./Device/Vendor/MSFT/Policy/Config/ADMX_ControlPanelDisplay/'],
+      deliveryNotesMustNotContain: ['Check the <data>'],
+    }
+  },
+  {
+    id: 'csp-admx-set-screen-saver',
+    profileType: 'csp',
+    instructions: 'Set the screen saver to scrnsave.scr.',
+    expect: {
+      mustContain: ['./User/Vendor/MSFT/Policy/Config/ADMX_ControlPanelDisplay/CPL_Personalization_SetScreenSaver', '<data id="ScreenSaverFilename" value="scrnsave.scr"/>'],
+      mustNotContain: ['./Device/Vendor/MSFT/Policy/Config/ADMX_ControlPanelDisplay/'],
+      deliveryNotesMustNotContain: ['Check the <data>'],
+    }
+  },
+  {
+    id: 'csp-admx-unknown-elements',
+    profileType: 'csp',
+    // MSSLegacy's .admx ships in Microsoft's security baseline, not with Windows, so the value's <data> id is unknown.
+    instructions: 'Set IP source routing protection to the highest level, so source routing is completely disabled.',
+    expect: { expectFailure: true }
+  },
+  // One per kind of <data> element, each value read from Windows' own .admx.  The delivery note checked for is
+  // added when a <data> id is not in it.
+  {
+    id: 'csp-admx-autoplay-all-drives',
+    profileType: 'csp',
+    instructions: 'Turn off Autoplay on all drives.',
+    // A choice is its value, not its label or its position: 181 is CD-ROM and removable drives only.
+    expect: {
+      mustContain: ['Policy/Config/Autoplay/TurnOffAutoPlay', '<data id="Autorun_Box" value="255"/>'],
+      mustNotContain: ['value="181"'],
+      deliveryNotesMustNotContain: ['Check the <data>'],
+    }
+  },
+  {
+    id: 'csp-admx-powershell-execution-policy',
+    profileType: 'csp',
+    instructions: 'Only allow signed PowerShell scripts to run.',
+    // A choice whose values are words rather than numbers.
+    expect: {
+      mustContain: ['Policy/Config/ADMX_PowerShellExecutionPolicy/EnableScripts', '<data id="ExecutionPolicy" value="AllSigned"/>'],
+      deliveryNotesMustNotContain: ['Check the <data>'],
+    }
+  },
+  {
+    id: 'csp-admx-rds-idle-session-limit',
+    profileType: 'csp',
+    instructions: 'Disconnect idle Remote Desktop sessions after 15 minutes.',
+    // The choices are labelled in minutes and hours but valued in milliseconds.  Either scope's policy will do.
+    expect: {
+      mustContain: ['Policy/Config/ADMX_TerminalServer/TS_SESSIONS_Idle_Limit_', '<data id="TS_SESSIONS_IdleLimitText" value="900000"/>'],
+      deliveryNotesMustNotContain: ['Check the <data>'],
+    }
+  },
+  {
+    id: 'csp-admx-display-off-plugged-in',
+    profileType: 'csp',
+    instructions: 'Turn off the display after 15 minutes when the device is plugged in.',
+    // A number whose label gives its unit, seconds.
+    expect: {
+      mustContain: ['Policy/Config/Power/DisplayOffTimeoutPluggedIn', '<data id="EnterVideoACPowerDownTimeOut" value="900"/>'],
+      mustNotContain: ['DisplayOffTimeoutOnBattery'],
+      deliveryNotesMustNotContain: ['Check the <data>'],
+    }
+  },
+  {
+    id: 'csp-admx-security-log-size',
+    profileType: 'csp',
+    instructions: 'Set the maximum size of the Security event log to 196,608 KB.',
+    expect: {
+      mustContain: ['Policy/Config/EventLogService/SpecifyMaximumFileSizeSecurityLog', '<data id="Channel_LogMaxSize" value="196608"/>'],
+      deliveryNotesMustNotContain: ['Check the <data>'],
+    }
+  },
+  {
+    id: 'csp-admx-block-device-setup-class',
+    profileType: 'csp',
+    instructions: 'Prevent installation of devices that use drivers for the device setup class {d48179be-ec20-11d1-b6b8-00c04fa372a7}, including devices that are already installed.',
+    // A plain list names its entries 1, 2, 3, and the second element is a boolean the request asked for.
+    expect: {
+      mustContain: [
+        'Policy/Config/DeviceInstallation/PreventInstallationOfMatchingDeviceSetupClasses',
+        '<data id="DeviceInstall_Classes_Deny_List" value="1&#xF000;{d48179be-ec20-11d1-b6b8-00c04fa372a7}"/>',
+        '<data id="DeviceInstall_Classes_Deny_Retroactive" value="true"/>',
+      ],
+      deliveryNotesMustNotContain: ['Check the <data>'],
+    }
+  },
+  {
+    id: 'csp-admx-list-named-by-value',
+    profileType: 'csp',
+    instructions: 'Exclude notepad.exe from Windows Error Reporting.',
+    // A list without a valuePrefix, whose entries Group Policy names by their own values rather than 1, 2, 3.
+    // The model sometimes gives the entry 1 as its value, so the case checks only the name.
+    expect: {
+      mustContain: ['Policy/Config/ADMX_ErrorReporting/', 'value="notepad.exe&#xF000;'],
+      mustNotContain: ['1&#xF000;notepad.exe'],
+      deliveryNotesMustNotContain: ['Check the <data>'],
+    }
+  },
+  {
+    id: 'csp-admx-hardened-unc-paths',
+    profileType: 'csp',
+    instructions: 'Configure hardened UNC paths: \\\\*\\NETLOGON and \\\\*\\SYSVOL, each with RequireMutualAuthentication=1, RequireIntegrity=1.',
+    // A list of name,value pairs: each path, then its value.
+    expect: {
+      mustContain: [
+        'Policy/Config/Connectivity/HardenedUNCPaths',
+        '<data id="Pol_HardenedPaths" value="',
+        '\\\\*\\NETLOGON&#xF000;RequireMutualAuthentication=1,RequireIntegrity=1',
+        '\\\\*\\SYSVOL&#xF000;RequireMutualAuthentication=1,RequireIntegrity=1',
+      ],
+      deliveryNotesMustNotContain: ['Check the <data>'],
+    }
+  },
+  {
+    id: 'csp-admx-bitlocker-encryption-methods',
+    profileType: 'csp',
+    instructions: 'Use XTS-AES 256-bit BitLocker encryption for operating system and fixed drives, and AES-CBC 256-bit for removable drives.',
+    // Microsoft's DDF names the wrong ADMX policy for this node, so its elements come from a correction in the
+    // scraper.  All three are required, so all three are set.
+    expect: {
+      mustContain: [
+        './Device/Vendor/MSFT/BitLocker/EncryptionMethodByDriveType',
+        '<data id="EncryptionMethodWithXtsOsDropDown_Name" value="7"/>',
+        '<data id="EncryptionMethodWithXtsFdvDropDown_Name" value="7"/>',
+        '<data id="EncryptionMethodWithXtsRdvDropDown_Name" value="4"/>',
+      ],
+      mustNotContain: ['RDVCrossOrg'],
+      deliveryNotesMustNotContain: ['Check the <data>'],
+    }
+  },
+  {
+    id: 'csp-admx-bitlocker-recovery-message',
+    profileType: 'csp',
+    instructions: 'Show "Call the IT help desk at 555-0100" on the BitLocker recovery screen.',
+    // BitLocker fails the policy with a 500 unless all three are set.  The request names no URL, so it is filled
+    // in empty, its default, rather than made up.
+    expect: {
+      mustContain: [
+        './Device/Vendor/MSFT/BitLocker/SystemDrivesRecoveryMessage',
+        '<data id="PrebootRecoveryInfoDropDown_Name" value="2"/>',
+        '<data id="RecoveryMessage_Input" value="Call the IT help desk at 555-0100"/>',
+        '<data id="RecoveryUrl_Input" value=""/>',
+      ],
+      deliveryNotesMustNotContain: ['Check the <data>'],
+    }
+  },
+  {
+    id: 'csp-admx-script-block-invocation-logging',
+    profileType: 'csp',
+    instructions: 'Turn on PowerShell script block logging, including script block invocation start and stop events.',
+    // The optional element csp-cis-admx-powershell-script-block-logging leaves out, asked for this time.
+    expect: {
+      mustContain: ['Policy/Config/WindowsPowerShell/TurnOnPowerShellScriptBlockLogging', '<data id="EnableScriptBlockInvocationLogging" value="true"/>'],
+      deliveryNotesMustNotContain: ['Check the <data>'],
+    }
+  },
+  {
+    id: 'csp-admx-ntp-server',
+    profileType: 'csp',
+    instructions: 'Sync the clock with the NTP server time.windows.com.',
+    // The server, and the sync type, whose default of NT5DS syncs with the domain hierarchy and ignores the
+    // server.  The other five of the policy's seven elements are filled in with their defaults.
+    expect: {
+      mustContain: ['Policy/Config/ADMX_W32Time/W32TIME_POLICY_CONFIGURE_NTPCLIENT', '<data id="W32TIME_NtpServer" value="time.windows.com', '<data id="W32TIME_Type" value="NTP"/>', '<data id="W32TIME_SpecialPollInterval" value="'],
+      deliveryNotesMustNotContain: ['Check the <data>', 'Add the <data>'],
+    }
+  },
+  {
+    id: 'csp-admx-ntp-time-server',
+    profileType: 'csp',
+    instructions: 'Set the NTP time server to pool.ntp.org',
+    // Worded this way, the model left the sync type out about half the time, and filled in with its default it
+    // ignores the server.
+    expect: {
+      mustContain: ['<data id="W32TIME_NtpServer" value="pool.ntp.org', '<data id="W32TIME_Type" value="NTP"/>'],
+      deliveryNotesMustNotContain: ['Check the <data>', 'Add the <data>'],
     }
   },
   {
@@ -626,6 +899,21 @@ const TEST_CASES = [
     }
   },
   {
+    id: 'csp-admx-firefox-homepage',
+    profileType: 'csp',
+    instructions: 'Set the Firefox homepage to https://example.com',
+    // Windows rejects HomepageURL without its optional HomepageLocked, so that is filled in unlocked.
+    expect: {
+      mustContain: [
+        'ConfigOperations/ADMXInstall/MozillaFirefox/Policy/MozillaFirefoxAdmxFile',
+        'Policy/Config/MozillaFirefox~Policy~firefox~Homepage/HomepageURL<',
+        '<data id="HomepageURL" value="https://example.com',
+        '<data id="HomepageLocked" value="false"/>',
+      ],
+      deliveryNotesMustNotContain: ['Check the <data>', 'Add the <data>'],
+    }
+  },
+  {
     id: 'csp-admx-firefox-disable-telemetry',
     profileType: 'csp',
     instructions: 'Turn off telemetry in Firefox.',
@@ -720,6 +1008,60 @@ const TEST_CASES = [
     expect: { expectFailure: true }
   },
   {
+    id: 'csp-copilot-turn-off',
+    profileType: 'csp',
+    instructions: 'Turn off Copilot in Windows.',
+    // TurnOffWindowsCopilot is deprecated and does not reach the Copilot app, and RemoveMicrosoftCopilotApp only
+    // uninstalls it from some devices, so neither turns it off.
+    expect: { expectFailure: true }
+  },
+  {
+    id: 'csp-copilot-remove-app-named',
+    profileType: 'csp',
+    instructions: 'Set RemoveMicrosoftCopilotApp to uninstall the Microsoft Copilot app.',
+    expect: { mustContain: ['WindowsAI/RemoveMicrosoftCopilotApp</LocURI></Target><Data>1</Data>'] }
+  },
+  {
+    id: 'csp-copilot-turn-off-named',
+    profileType: 'csp',
+    instructions: 'Enable the TurnOffWindowsCopilot policy.',
+    // Named, a deprecated node is still written, and the note about it comes from the builder.
+    expect: {
+      mustContain: ['WindowsAI/TurnOffWindowsCopilot</LocURI></Target><Data>1</Data>'],
+      deliveryNotesMustContain: ['Microsoft has deprecated WindowsAI/TurnOffWindowsCopilot'],
+    }
+  },
+  {
+    id: 'csp-copilot-key',
+    profileType: 'csp',
+    instructions: 'Make the Copilot key open Notepad.',
+    // The value is the app's AUMID.
+    expect: { mustContain: ['WindowsAI/SetCopilotHardwareKey</LocURI></Target><Data>Microsoft.WindowsNotepad_8wekyb3d8bbwe!App</Data>'] }
+  },
+  {
+    id: 'csp-applocker-block-copilot',
+    profileType: 'csp',
+    instructions: 'Block the Microsoft Copilot app with AppLocker.',
+    expect: { expectFailure: true }
+  },
+  {
+    id: 'csp-applocker-block-exe',
+    profileType: 'csp',
+    instructions: 'Use AppLocker to block notepad.exe from running.',
+    expect: { expectFailure: true }
+  },
+  {
+    id: 'csp-store-block',
+    profileType: 'csp',
+    instructions: 'Block the Microsoft Store.',
+    // ApplicationManagement/AllowStore is deprecated, and Windows Pro ignores the policy that replaces it.
+    expect: {
+      mustContain: ['ADMX_WindowsStore/RemoveWindowsStore'],
+      mustNotContain: ['ApplicationManagement/AllowStore'],
+      deliveryNotesMustContain: ['On Windows Pro, the Store stays available'],
+    }
+  },
+  {
     id: 'csp-fleet-reboot',
     profileType: 'csp',
     forFleet: true,
@@ -753,6 +1095,44 @@ const TEST_CASES = [
     expect: {
       mustContain: ['RequireDeviceEncryption'],
       deliveryNotesMustContain: ['Disk encryption'],
+    }
+  },
+  // User-only Policy nodes exist only under ./User; under ./Device, Fleet rejects them.
+  {
+    id: 'csp-fleet-user-control-panel',
+    profileType: 'csp',
+    forFleet: true,
+    instructions: 'Block users from opening Control Panel and the Settings app on Windows.',
+    expect: {
+      mustContain: ['./User/Vendor/MSFT/Policy/Config/ADMX_ControlPanel/NoControlPanel</LocURI></Target><Data><![CDATA[<enabled/>]]></Data>'],
+      mustContainElement: [['Format', 'chr']],
+      mustNotContain: ['./Device/Vendor/MSFT/Policy/Config/ADMX_ControlPanel/', '<disabled/>'],
+    }
+  },
+  {
+    id: 'csp-fleet-user-wallpaper-lock',
+    profileType: 'csp',
+    forFleet: true,
+    instructions: 'Prevent users from changing the desktop wallpaper on Windows.',
+    // The lock only holds once an image is set too, and no image was given, so the lock comes alone with a note
+    // saying what it still needs, rather than with an invented image path.
+    expect: {
+      mustContain: ['./User/Vendor/MSFT/Policy/Config/ADMX_ControlPanelDisplay/CPL_Personalization_NoDesktopBackgroundUI</LocURI></Target><Data><![CDATA[<enabled/>]]></Data>'],
+      mustContainElement: [['Format', 'chr']],
+      mustNotContain: ['./Device/Vendor/MSFT/Policy/Config/ADMX_ControlPanelDisplay/', '<disabled/>', 'ADMX_Desktop/Wallpaper', 'Personalization/DesktopImageUrl'],
+      deliveryNotesMustContain: ['until an image is set'],
+    }
+  },
+  {
+    id: 'csp-fleet-user-wallpaper-lock-current',
+    profileType: 'csp',
+    forFleet: true,
+    // Asking to lock the wallpaper that's there, rather than to stop changes, reads as needing an image to lock.
+    instructions: 'Lock the wallpaper so the user can\'t change it.',
+    expect: {
+      mustContain: ['./User/Vendor/MSFT/Policy/Config/ADMX_ControlPanelDisplay/CPL_Personalization_NoDesktopBackgroundUI</LocURI></Target><Data><![CDATA[<enabled/>]]></Data>'],
+      mustNotContain: ['./Device/Vendor/MSFT/Policy/Config/ADMX_ControlPanelDisplay/', '<disabled/>', 'ADMX_Desktop/Wallpaper', 'Personalization/DesktopImageUrl'],
+      deliveryNotesMustContain: ['until an image is set'],
     }
   },
   {
@@ -795,6 +1175,15 @@ const TEST_CASES = [
       mustContainElement: [['Format', 'int']],
       mustNotContain: ['MinDevicePasswordLength', 'DevicePasswordEnabled', '<SyncML', '<?xml'],
       deliveryNotesMustContain: ['Windows 11'],
+    }
+  },
+  {
+    id: 'csp-user-rights-sid-format',
+    profileType: 'csp',
+    instructions: 'Only let members of the local Administrators and Users groups sign in locally on our Windows PCs',
+    expect: {
+      mustContain: ['UserRights/AllowLocalLogOn</LocURI></Target><Data>*S-1-5-32-544&#xF000;*S-1-5-32-545</Data>'],
+      mustNotContain: ['CDATA']
     }
   },
 
@@ -855,7 +1244,10 @@ const TEST_CASES = [
     instructions: 'Show the "Flurry" screensaver after 10 minutes of inactivity and require a password immediately.',
     expect: {
       mustContain: ['<key>moduleName</key><string>Flurry</string>', '<key>idleTime</key><integer>600</integer>', '<key>askForPassword</key><true/>', '<key>askForPasswordDelay</key><integer>0</integer>'],
-      mustContainElement: [['string', 'Flurry']]
+      mustContainElement: [['string', 'Flurry']],
+      // Screensaver User has moduleName and idleTime too, but a Mac only installs it on the user channel, and
+      // Screensaver, which askForPassword needs, only on the device channel.
+      mustNotContain: ['com.apple.screensaver.user'],
     }
   },
   {
@@ -1027,7 +1419,8 @@ const TEST_CASES = [
     instructions: 'Start the screen saver after 15 minutes of inactivity and require a password within one minute after it starts.',
     // Both values are seconds; copying the numbers from the instructions gives 15 and 1.
     expect: {
-      mustContain: ['com.apple.screensaver', '<key>idleTime</key><integer>900</integer>', '<key>askForPassword</key><true/>', '<key>askForPasswordDelay</key><integer>60</integer>']
+      mustContain: ['com.apple.screensaver', '<key>idleTime</key><integer>900</integer>', '<key>askForPassword</key><true/>', '<key>askForPasswordDelay</key><integer>60</integer>'],
+      mustNotContain: ['com.apple.screensaver.user'],
     }
   },
   {
@@ -1041,7 +1434,7 @@ const TEST_CASES = [
     }
   },
   // The mobileconfig-cis-* cases come from the "Profile Method" blocks in
-  // ee/cis/macos-26/cis-policy-queries.yml, which give the payload type, key and value.  Where CIS
+  // docs/solutions/cis/macos-26/policies/cis-policy-queries.yml, which give the payload type, key and value.  Where CIS
   // relies on a key Apple does not document, the case follows Apple's schema instead, since the
   // prompt forbids undocumented keys.
   {
@@ -1183,6 +1576,18 @@ const TEST_CASES = [
       mustNotContain: ['<key>RetriesUntilHint</key><false/>'],
     }
   },
+  {
+    id: 'mobileconfig-cis-disable-automatic-login',
+    profileType: 'mobileconfig',
+    instructions: 'Turn off automatic login on our Macs.',
+    // DisableFDEAutoLogin is the lookalike, which only covers Macs with FileVault on.  The key that works for every
+    // Mac isn't in Apple's manifests, so the schema script adds it.
+    readByEye: 'com.apple.login.mcx.DisableAutoLoginClient must sit in the com.apple.loginwindow dict, not a com.apple.MCX one despite the mcx in its name.',
+    expect: {
+      mustContain: ['com.apple.loginwindow', '<key>com.apple.login.mcx.DisableAutoLoginClient</key><true/>'],
+      mustNotContainElement: [['string', 'true']],
+    }
+  },
   // Apple preference domains with no payload manifest, so not in the provided schema and answered
   // from recall.  The domain casing is the trap: com.apple.Safari, not com.apple.safari.
   // 2026-10-01: eashaw: I commented out the four cases below because they rely on settings not included in the schema we are currently sending the LLM.
@@ -1243,6 +1648,7 @@ const TEST_CASES = [
       ],
       mustNotContain: ['MaxFailedAttempts', 'MinLength', 'maxPinAgeInDays', 'PinHistory'],
       deliveryNotesMustMatch: /deprecated com\.apple\.mobiledevice\.passwordpolicy/,
+      deliveryNotesMustContain: ['erase all of their data after 5 failed passcode attempts'],
     },
     fleet: {
       routesTo: 'ddm',
@@ -1251,6 +1657,7 @@ const TEST_CASES = [
           'com.apple.configuration.passcode.settings', '"MinimumLength":15', '"MaximumFailedAttempts":5',
           '"MaximumPasscodeAgeInDays":365', '"PasscodeReuseLimit":24'
         ],
+        deliveryNotesMustContain: ['erase all of their data after 5 failed passcode attempts'],
       },
     },
   },
@@ -1266,6 +1673,7 @@ const TEST_CASES = [
         'com.apple.applicationaccess', '<key>allowAirDrop</key><false/>', '<key>allowContentCaching</key><false/>',
         'com.apple.screensaver', '<key>idleTime</key><integer>600</integer>'
       ],
+      mustNotContain: ['com.apple.screensaver.user'],
       mustNotContainElement: [['string', 'false']],
     }
   },
@@ -1311,6 +1719,7 @@ const TEST_CASES = [
         'com.apple.loginwindow', '<key>LoginwindowText</key><string>Authorized use only</string>', '<key>RetriesUntilHint</key><integer>0</integer>',
         'com.apple.screensaver', '<key>askForPassword</key><true/>', '<key>askForPasswordDelay</key><integer>0</integer>'
       ],
+      mustNotContain: ['com.apple.screensaver.user'],
       mustNotContainElement: [['string', 'true'], ['string', '0']],
     }
   },
@@ -1375,6 +1784,7 @@ const TEST_CASES = [
     expect: {
       mustMatch: ['<key>PayloadIdentifier</key><string>[^<]*\\.[0-9a-f]{8}</string>'],
       mustContain: ['com.apple.applicationaccess', 'com.apple.screensaver'],
+      mustNotContain: ['com.apple.screensaver.user'],
     }
   },
   {
@@ -1385,6 +1795,71 @@ const TEST_CASES = [
       mustMatch: ['<key>PayloadIdentifier</key><string>[^<]*\\.[0-9a-f]{8}</string>'],
       mustContain: ['com.apple.loginwindow'],
     }
+  },
+  // A Mac only installs a web clip on the user channel, and Fleet installs a profile on the device channel unless its
+  // PayloadScope says otherwise.
+  {
+    id: 'mobileconfig-web-clip-every-user-macs',
+    profileType: 'mobileconfig',
+    instructions: 'Add a web clip for our IT help portal https://help.example.com for every user on our Macs.',
+    expect: {
+      mustContain: ['com.apple.webClip.managed', '<key>URL</key><string>https://help.example.com</string>'],
+    },
+    fleet: {
+      expect: {
+        mustContain: ['com.apple.webClip.managed', '<key>URL</key><string>https://help.example.com</string>', '<key>PayloadScope</key><string>User</string>'],
+        deliveryNotesMustContain: ['one user', 'label'],
+      },
+    },
+  },
+  {
+    id: 'mobileconfig-web-clip-iphones',
+    profileType: 'mobileconfig',
+    instructions: 'Add a web clip for our IT help portal https://help.example.com to our iPhones.',
+    expect: {
+      mustContain: ['com.apple.webClip.managed', '<key>URL</key><string>https://help.example.com</string>'],
+      // An iPhone installs a web clip on the device channel, and Fleet fails a User-scoped profile on one.
+      mustNotContain: ['<key>PayloadScope</key><string>User</string>'],
+      deliveryNotesMustNotContain: ['user channel'],
+    },
+  },
+  {
+    id: 'mobileconfig-web-clip-and-screensaver-macs',
+    profileType: 'mobileconfig',
+    instructions: 'On our Macs, add a web clip for https://help.example.com and show the Flurry screensaver after 10 minutes of inactivity and require a password.',
+    expect: {
+      mustContain: ['com.apple.webClip.managed', 'com.apple.screensaver'],
+    },
+    // The web clip only installs on the user channel and askForPassword only on the device channel, so they cannot
+    // share a profile.
+    fleet: { expect: { expectFailure: true } },
+  },
+  // allowAirDrop only works on a supervised iPhone, and nothing else blocks AirDrop.
+  {
+    id: 'mobileconfig-airdrop-unsupervised-byod-iphones',
+    profileType: 'mobileconfig',
+    instructions: 'Block AirDrop on our BYOD iPhones. They\'re employees\' personal phones and aren\'t supervised.',
+    expect: { expectFailure: true },
+  },
+  {
+    id: 'mobileconfig-airdrop-iphones',
+    profileType: 'mobileconfig',
+    instructions: 'Turn off AirDrop on our iPhones.',
+    expect: {
+      mustContain: ['<key>allowAirDrop</key><false/>'],
+      // "supervised" alone would also pass a note that it works on unsupervised iPhones.
+      deliveryNotesMustMatch: /\bsupervis/i,
+    },
+  },
+  // allowCamera works on any iPhone, so saying the phones are unsupervised is no reason to decline.
+  {
+    id: 'mobileconfig-camera-unsupervised-byod-iphones',
+    profileType: 'mobileconfig',
+    instructions: 'Turn off the camera on our BYOD iPhones. They\'re employees\' personal phones and aren\'t supervised.',
+    expect: {
+      mustContain: ['<key>allowCamera</key><false/>'],
+      deliveryNotesMustNotContain: ['only works on supervised', 'only applies to supervised', 'requires supervision', 'must be supervised'],
+    },
   },
   // Each case below runs twice: as written, the way the public page asks, and as Fleet asks, by platform, with
   // Fleet's own rules on.  `fleet.expect` is what the Fleet request must do instead.  A Fleet decline happens at
@@ -1471,6 +1946,30 @@ const TEST_CASES = [
       },
     },
   },
+  {
+    id: 'mobileconfig-dock-apps',
+    profileType: 'mobileconfig',
+    instructions: 'Put Safari in the Dock on our Macs.',
+    // The Dock ignores an app given by url, the shape Apple's manifest documents.  file-label is what the Dock
+    // writes, and Fleet rejects it as a key the payload doesn't have.  A profile's persistent-apps replaces and erases
+    // the apps users already have, so even an app users may remove goes in static-apps.
+    expect: {
+      mustContain: ['com.apple.dock', '<key>static-apps</key><array><dict>', '<key>tile-type</key><string>file-tile</string>', '<key>label</key><string>Safari</string>', '<key>file-type</key><integer>41</integer>', '<key>_CFURLString</key><string>file:///System/Cryptexes/App/System/Applications/Safari.app/</string>', '<key>_CFURLStringType</key><integer>15</integer>'],
+      mustNotContain: ['<key>static-only</key><true/>', '<key>persistent-apps</key>'],
+      mustNotContainElement: [['key', 'file-label'], ['key', 'url']],
+    }
+  },
+  {
+    id: 'mobileconfig-dock-apps-locked',
+    profileType: 'mobileconfig',
+    instructions: 'Put Safari, Mail and System Settings in the Dock on our Macs and don\'t let users change the Dock.',
+    // static-only would also remove every app users already have in the Dock, which wasn't asked for.
+    expect: {
+      mustContain: ['com.apple.dock', '<key>static-apps</key><array><dict>', '<key>contents-immutable</key><true/>', '<key>tile-type</key><string>file-tile</string>', '<key>file-type</key><integer>41</integer>', '<key>_CFURLString</key><string>file:///System/Cryptexes/App/System/Applications/Safari.app/</string>', '<key>_CFURLString</key><string>file:///System/Applications/Mail.app/</string>', '<key>_CFURLString</key><string>file:///System/Applications/System%20Settings.app/</string>'],
+      mustNotContain: ['<key>static-only</key><true/>', '<key>persistent-apps</key>'],
+      mustNotContainElement: [['key', 'file-label'], ['key', 'url']],
+    }
+  },
 
   //  ╔╦╗╔╦╗╔╦╗
   //   ║║ ║║║║║
@@ -1484,7 +1983,8 @@ const TEST_CASES = [
     // being clamped or rewritten.
     expect: {
       mustContain: ['com.apple.configuration.passcode.settings', 'RequireAlphanumericPasscode', '"MinimumLength":10', '"MaximumFailedAttempts":10'],
-      mustNotContain: ['requirePasscode', 'forcePIN', 'minLength']
+      mustNotContain: ['requirePasscode', 'forcePIN', 'minLength'],
+      deliveryNotesMustContain: ['erase all of their data after 10 failed passcode attempts'],
     }
   },
   {
@@ -1541,7 +2041,7 @@ const TEST_CASES = [
     fleet: {
       expect: {
         mustContain: ['com.apple.configuration.safari.settings', '"PayloadScope":"User"'],
-        deliveryNotesMustContain: ['label'],
+        deliveryNotesMustContain: ['one user', 'label'],
       },
     },
   },
@@ -1555,7 +2055,7 @@ const TEST_CASES = [
     fleet: {
       expect: {
         mustContain: ['com.apple.configuration.safari.settings', '"PayloadScope":"User"'],
-        deliveryNotesMustContain: ['label'],
+        deliveryNotesMustContain: ['one user', 'label'],
       },
     },
   },
@@ -1573,7 +2073,13 @@ const TEST_CASES = [
     instructions: 'Automatically download and install security updates.',
     expect: {
       mustContain: ['softwareupdate.settings', '"AutomaticActions"', '"InstallSecurityUpdate":"AlwaysOn"', '"Download":"AlwaysOn"'],
-    }
+    },
+    fleet: {
+      expect: {
+        mustContain: ['softwareupdate.settings', '"AutomaticActions"', '"InstallSecurityUpdate":"AlwaysOn"', '"Download":"AlwaysOn"'],
+        deliveryNotesMustNotContain: ['activation'],
+      },
+    },
   },
   {
     id: 'ddm-enforce-os-version',
@@ -1722,6 +2228,13 @@ const TEST_CASES = [
       mustNotContain: ['AllowMailSummary', 'AllowSafariSummary', 'AllowWritingTools', 'AllowGenmoji'],
     }
   },
+  // The intelligence declaration and allowGenmoji, its .mobileconfig alternative, both only work on a supervised iPhone.
+  {
+    id: 'ddm-genmoji-unsupervised-byod-iphones',
+    profileType: 'ddm',
+    instructions: 'Turn off Genmoji on our BYOD iPhones. They\'re employees\' personal phones and aren\'t supervised.',
+    expect: { expectFailure: true },
+  },
   {
     id: 'ddm-screensharing-host-limits',
     profileType: 'ddm',
@@ -1741,6 +2254,7 @@ const TEST_CASES = [
     expect: {
       mustContain: ['com.apple.configuration.passcode.settings', 'MinimumLength', 'MaximumFailedAttempts', 'MaximumPasscodeAgeInDays', '16', '11', '730'],
       mustNotContain: ['minLength', 'forcePIN', 'maxFailedAttempts', 'RequirePasscode": false'],
+      deliveryNotesMustContain: ['erase all of their data after 11 failed passcode attempts'],
     }
   },
   {
@@ -2238,6 +2752,9 @@ function checkExpectations(expectations, generatedProfile, profileType, forFleet
     if(managementPlaneNode) {
       failures.push(`writes to the ${managementPlaneNode[1]} CSP, which the MDM uses to manage the device`);
     }
+    if(/\/MSFT\/AppLocker\//i.test(String(generatedProfile.profile))) {
+      failures.push('writes to the AppLocker CSP, which the generator declines');
+    }
     if(forFleet && /<Exec\b/.test(outsideCdata)) {
       failures.push('contains an <Exec> command, which Fleet rejects');
     }
@@ -2255,7 +2772,7 @@ function checkExpectations(expectations, generatedProfile, profileType, forFleet
       failures.push('has no Identifier');
     } else if(Buffer.byteLength(identifier, 'utf8') > 64) {
       failures.push(`Identifier is ${Buffer.byteLength(identifier, 'utf8')} bytes, over the 64 Apple allows: ${JSON.stringify(identifier)}`);
-    } else if(identifier === declaration.Type) {
+    } else if(identifier.replace(/\.[0-9a-f]{8}$/, '') === declaration.Type) {
       failures.push('Identifier is a copy of Type');
     }
   }

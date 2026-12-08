@@ -755,6 +755,12 @@ func (p *UploadSoftwareInstallerPayload) FMADisplayName() string {
 	return p.Title
 }
 
+// FromMaintainedApp reports whether the payload was built from a Fleet-maintained app. An app added with
+// edited scripts has no FleetMaintainedAppID, but keeps its catalog name.
+func (p *UploadSoftwareInstallerPayload) FromMaintainedApp() bool {
+	return p.FleetMaintainedAppID != nil || p.FMAName != ""
+}
+
 // SoftwareInstallerLookupRow projects the columns needed to resolve an
 // installer's identity from its (filename, platform) natural key.
 type SoftwareInstallerLookupRow struct {
@@ -1070,6 +1076,7 @@ type SoftwarePackageOrApp struct {
 type SoftwarePackageListItem struct {
 	// InstallerID is the per-package id used to pin a policy to a specific package.
 	InstallerID              uint                     `json:"installer_id"`
+	HashSHA256               string                   `json:"hash_sha256"`
 	Name                     string                   `json:"name"`
 	AutomaticInstallPolicies []AutomaticInstallPolicy `json:"automatic_install_policies"`
 	Version                  string                   `json:"version"`

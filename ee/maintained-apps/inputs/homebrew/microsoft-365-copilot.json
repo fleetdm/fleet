@@ -4,5 +4,13 @@
   "token": "microsoft-copilot",
   "installer_format": "pkg",
   "slug": "microsoft-365-copilot/darwin",
-  "default_categories": ["Productivity"]
+  "default_categories": ["Productivity"],
+  "install_script_path": "ee/maintained-apps/inputs/homebrew/scripts/microsoft-365-copilot-install.sh",
+  "post_uninstall_scripts": [
+    "legacy_app=\"/Applications/Microsoft 365 Copilot.app\"",
+    "if [[ -d \"$legacy_app\" && ! -L \"$legacy_app\" ]] &&",
+    "  [[ \"$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' \"$legacy_app/Contents/Info.plist\" 2>/dev/null)\" == \"com.microsoft.m365copilot\" ]]; then",
+    "  rm -rf \"$legacy_app\"",
+    "fi"
+  ]
 }

@@ -938,10 +938,10 @@ func testOneTimeEnrollSecretWindowsMint(t *testing.T, ds *Datastore) {
 		require.Equal(t, want, got)
 	}
 	pushed := insertWindowsEnrollment(t, ds, "hw-mint-pushed", "")
-	queued, err := ds.QueueWindowsMDMEnrollSecretPush(ctx, pushed.ID, pushed.MDMDeviceID, pushCmd("push-1"), nil)
+	queued, err := ds.QueueWindowsMDMEnrollSecretPush(ctx, pushed.ID, pushCmd("push-1"), nil)
 	require.NoError(t, err)
 	require.True(t, queued)
-	queued, err = ds.QueueWindowsMDMEnrollSecretPush(ctx, pushed.ID, pushed.MDMDeviceID, pushCmd("push-2"), nil)
+	queued, err = ds.QueueWindowsMDMEnrollSecretPush(ctx, pushed.ID, pushCmd("push-2"), nil)
 	require.NoError(t, err)
 	require.False(t, queued, "the device was already sent the live secret")
 
@@ -950,7 +950,7 @@ func testOneTimeEnrollSecretWindowsMint(t *testing.T, ds *Datastore) {
 	require.NoError(t, ds.MintWindowsMDMOneTimeEnrollSecret(ctx, installed.ID))
 	requirePushed(installed.ID, false)
 	installCmd := &fleet.MDMWindowsCommand{CommandUUID: "install-1", RawCommand: []byte("<Exec/>"), TargetLocURI: "./Device/install"}
-	queued, err = ds.QueueWindowsMDMEnrollSecretPush(ctx, installed.ID, installed.MDMDeviceID, pushCmd("push-3"), installCmd)
+	queued, err = ds.QueueWindowsMDMEnrollSecretPush(ctx, installed.ID, pushCmd("push-3"), installCmd)
 	require.NoError(t, err)
 	require.True(t, queued)
 	require.Equal(t, 1, countWindowsOneTimeEnrollSecrets(t, ds, installed.ID), "the install's secret is reused")
@@ -977,7 +977,7 @@ func testOneTimeEnrollSecretWindowsMint(t *testing.T, ds *Datastore) {
 	}
 	deliver("push-3", "500")
 	requirePushed(installed.ID, false)
-	queued, err = ds.QueueWindowsMDMEnrollSecretPush(ctx, installed.ID, installed.MDMDeviceID, pushCmd("push-3b"), nil)
+	queued, err = ds.QueueWindowsMDMEnrollSecretPush(ctx, installed.ID, pushCmd("push-3b"), nil)
 	require.NoError(t, err)
 	require.True(t, queued)
 	require.Equal(t, 1, countWindowsOneTimeEnrollSecrets(t, ds, installed.ID), "the re-push carries the same secret")
@@ -996,7 +996,7 @@ func testOneTimeEnrollSecretWindowsMint(t *testing.T, ds *Datastore) {
 
 	// The install is queued in the same transaction, so its failure takes the push and the secret with it.
 	failed := insertWindowsEnrollment(t, ds, "hw-mint-failed", "")
-	_, err = ds.QueueWindowsMDMEnrollSecretPush(ctx, failed.ID, failed.MDMDeviceID, pushCmd("push-4"), installCmd)
+	_, err = ds.QueueWindowsMDMEnrollSecretPush(ctx, failed.ID, pushCmd("push-4"), installCmd)
 	require.Error(t, err, "the install command UUID is taken")
 	require.Zero(t, countWindowsOneTimeEnrollSecrets(t, ds, failed.ID))
 

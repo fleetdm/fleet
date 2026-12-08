@@ -472,6 +472,31 @@ func (s *integrationMDMTestSuite) TestAutofillConfigProfiles() {
 			"natural_language_instructions", "com.example.missing-asset")
 	})
 
+	t.Run("declaration types Fleet rejects are a decline", func(t *testing.T) {
+		generate("ddm", `{"Type": "com.apple.configuration.account.google", "Identifier": "com.example.google", "Payload": {}}`)
+		requireContentError(t, map[string]any{"natural_language_instructions": "Add our Google accounts", "platform": "apple"},
+			"natural_language_instructions", "com.apple.configuration.account.google"+fleet.MDMAppleDeclarationForbiddenTypeErrMsgSuffix)
+
+		generate("ddm", `{"Type": "com.apple.configuration.package", "Identifier": "com.example.package", "Payload": {"ManifestURL": "https://example.com/manifest.plist"}}`)
+		requireContentError(t, map[string]any{"natural_language_instructions": "Install our app", "platform": "apple"},
+			"natural_language_instructions", fleet.MDMAppleDeclarationSoftwareManagementErrMsg)
+
+		generate("ddm", `{"Type": "com.apple.configuration.management.status-subscriptions", "Identifier": "com.example.status", "Payload": {"StatusItems": [{"Name": "device.model.family"}]}}`)
+		requireContentError(t, map[string]any{"natural_language_instructions": "Report each Mac's model", "platform": "apple"},
+			"natural_language_instructions", fleet.MDMAppleDeclarationStatusSubscriptionErrMsg)
+	})
+
+	t.Run("output that fails a format check is an AI failure, not a decline", func(t *testing.T) {
+		generate("csp", `<Replace><Item><Target><LocURI>./Device/Vendor/MSFT/Policy/Config/Storage/RemovableDiskDenyWriteAccess</LocURI></Target><Data>1</Data></Item>`)
+		requireContentError(t, map[string]any{"natural_language_instructions": "Block write access to removable storage", "platform": "windows"},
+			"base", "The file should include valid XML")
+
+		generate("ddm", `{"Type": "com.apple.configuration.passcode.settings", "Identifier": "`+
+			strings.Repeat("a", fleet.MDMAppleDeclarationIdentifierMaxLen+1)+`", "Payload": {"RequirePasscode": true}}`)
+		requireContentError(t, map[string]any{"natural_language_instructions": "Require a passcode", "platform": "apple"},
+			"base", "Identifier must be 64 bytes or fewer.")
+	})
+
 	t.Run("generator declines", func(t *testing.T) {
 		// The main stand-in always answers 200, so the decline comes from a second one.
 		declineSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

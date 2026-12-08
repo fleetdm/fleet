@@ -222,10 +222,9 @@ func TestPushEnrollSecretToOrphanedEnrollment(t *testing.T) {
 			return alreadyPushed, nil
 		}
 		ds.QueueWindowsMDMEnrollSecretPushFunc = func(
-			ctx context.Context, enrollmentID uint, mdmDeviceID string, pushCmd, installCmd *fleet.MDMWindowsCommand,
+			ctx context.Context, enrollmentID uint, pushCmd, installCmd *fleet.MDMWindowsCommand,
 		) (bool, error) {
 			require.Equal(t, orphaned.ID, enrollmentID)
-			require.Equal(t, orphaned.MDMDeviceID, mdmDeviceID)
 			st.pushed, st.installed = pushCmd, installCmd
 			return true, nil
 		}

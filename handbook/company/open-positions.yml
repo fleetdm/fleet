@@ -47,7 +47,7 @@
 #     - 🎯 Oversee accounts payable, accounts receivable, payroll, and general ledger functions, ensuring accuracy and compliance at every step.
 #     - 🚀 Manage relationships with external tax advisors for accurate, timely filings and compliance across sales and payroll tax obligations.
 #     - 🔍 Own audit-readiness and manage financial statement audits end-to-end, in collaboration with external auditors.
-#     - 🌐 Collaborate extensively with internal teams such as People, Sales, and Marketing to support budgeting, forecasting, and vendor management.
+#     - 🌐 Collaborate extensively with internal teams such as People, Sales, and Product Marketing to support budgeting, forecasting, and vendor management.
 #     - 🧠 Identify opportunities to improve financial systems and tooling, implementing best practices that reduce manual work and increase visibility.
 #     - 💡 Provide ad hoc financial analysis and modeling to help the business evaluate new opportunities, partnerships, and investments.
 #   experience: |
@@ -173,10 +173,10 @@
     - 📈 Execute Fleet's channel strategy, supporting partner acquisition and achieving revenue targets through partner organizations.
     - 🎯 Facilitate and manage joint selling initiatives between channel partners and Fleet's direct sales team, ensuring seamless coordination and minimizing conflict.
     - 🚀 Support the development and launch of new partner offerings and go-to-market strategies, identifying opportunities for incremental joint revenue and ensuring partner compliance with programs and agreements.
-    - 🌐 Collaborate extensively with internal teams such as Marketing, Product Design, Customer Success, and Engineering, as well as external stakeholders, to enhance product offerings, provide partner feedback, and capture market opportunities.
+    - 🌐 Collaborate extensively with internal teams such as Product Marketing, Product Design, Customer Success, and Engineering, as well as external stakeholders, to enhance product offerings, provide partner feedback, and capture market opportunities.
     - 🧠 Understand the market dynamics, industry-specific trends, and landscapes to bring new insights and solutions that foster sustainable business growth through the channel.
     - 🦢 Work with the Product Design, Customer Success, and Engineering teams to facilitate feature development based on channel and prospect asks.
-    - 🤝 Collaborate with Marketing to help execute and track campaigns, to achieve quarterly pipeline and revenue targets.
+    - 🤝 Collaborate with Product Marketing to help execute and track campaigns, to achieve quarterly pipeline and revenue targets.
   experience: |
     - 🦉 Proven experience in channel sales or partner management, ideally within B2B SaaS or enterprise technology, with a track record of driving revenue through partnerships.
     - 🗣️ Exceptional communication, negotiation, and relationship-building skills, with the ability to influence key decision-makers and stakeholders at all levels.
@@ -219,7 +219,7 @@
     - ➕ Bonus: Direct experience with Fleet, MDM, osquery or SQL query writing, and working with Client Platform Engineering, SRE, or Security Engineering teams.
 
 - jobTitle: 🫧 GTM Engineer
-  department: Marketing
+  department: Product Marketing
   hiringManagerName: Luke Heath
   hiringManagerLinkedInUrl: https://www.linkedin.com/in/lukeheath/
   hiringManagerGithubUsername: lukeheath
@@ -365,33 +365,33 @@
 #    - 💭 3-5 years' of experience in cloud infrastructure (AWS/GCP/Azure).
 #    - 🦉 Proficient in infrastructure as code and container deployments.
 
-- jobTitle: 🚀 Quality Assurance Engineer, Automation
-  department: Engineering
-  hiringManagerName: Andrey Kizimenko
-  hiringManagerGithubUsername: AndreyKizimenko
-  hiringManagerLinkedInUrl: https://www.linkedin.com/in/andrey-kizimenko-988900214/
-  onTargetEarnings: "$80,000 - $160,000"
-  responsibilities: |
-    - ⏫ Work closely with engineering to continually improve overall quality assurance efficiency and effectiveness throughout the product design and engineering process.
-    - 🤝 Collaborate with the embedded quality assurance engineers in the [product groups](https://fleetdm.com/handbook/company/product-groups#current-product-groups) to identify test coverage needs.
-    - 🤖 Design, build, maintain, and grow Fleet's automated test suites.
-    - 📈 Own load testing in AWS to make sure Fleet performs reliably at scale.
-    - 🧭 Help Fleet scale to support large deployments by identifying performance risks early and driving them to resolution.
-    - 🐞 Identify, document, and report bugs and performance issues, and verify fixes once engineers have addressed them.
-    - 🌟 Contribute to the overall success of all [product groups](https://fleetdm.com/handbook/company/product-groups#current-product-groups) by ensuring users receive valuable new features that work as intended.
-  experience: |
-    - 💭 3-5 years' of experience in a QA automation, SDET, or performance testing role.
-    - 🎭 Experience building and maintaining automated test suites with Playwright.
-    - 📈 Experience with load and performance testing.
-    - 🧭 Strategic: You look beyond individual tests to where quality and scale matter most.
-    - 🎯 Strong attention to detail and ability to identify inconsistencies or deviations from specifications.
-    - 💡 Excellent communication and collaboration skills, with the ability to work closely with engineering and product teams.
-    - 🏃‍♂️ Familiarity with agile, continuous-flow development processes.
-    - 🤝 Collaboration: You work best in a participatory, team-based environment.
-    - 🛠️ Technical: You understand the software development processes.
-    - 🟣 Openness: You are flexible and open to new ideas and ways of working.
-    - ➕ Bonus: Experience with AWS.
-    - ➕ Bonus: Cybersecurity or IT background.
+# - jobTitle: 🚀 Quality Assurance Engineer, Automation
+#   department: Engineering
+#   hiringManagerName: Andrey Kizimenko
+#   hiringManagerGithubUsername: AndreyKizimenko
+#   hiringManagerLinkedInUrl: https://www.linkedin.com/in/andrey-kizimenko-988900214/
+#   onTargetEarnings: "$80,000 - $160,000"
+#   responsibilities: |
+#     - ⏫ Work closely with engineering to continually improve overall quality assurance efficiency and effectiveness throughout the product design and engineering process.
+#     - 🤝 Collaborate with the embedded quality assurance engineers in the [product groups](https://fleetdm.com/handbook/company/product-groups#current-product-groups) to identify test coverage needs.
+#     - 🤖 Design, build, maintain, and grow Fleet's automated test suites.
+#     - 📈 Own load testing in AWS to make sure Fleet performs reliably at scale.
+#     - 🧭 Help Fleet scale to support large deployments by identifying performance risks early and driving them to resolution.
+#     - 🐞 Identify, document, and report bugs and performance issues, and verify fixes once engineers have addressed them.
+#     - 🌟 Contribute to the overall success of all [product groups](https://fleetdm.com/handbook/company/product-groups#current-product-groups) by ensuring users receive valuable new features that work as intended.
+#   experience: |
+#     - 💭 3-5 years' of experience in a QA automation, SDET, or performance testing role.
+#     - 🎭 Experience building and maintaining automated test suites with Playwright.
+#     - 📈 Experience with load and performance testing.
+#     - 🧭 Strategic: You look beyond individual tests to where quality and scale matter most.
+#     - 🎯 Strong attention to detail and ability to identify inconsistencies or deviations from specifications.
+#     - 💡 Excellent communication and collaboration skills, with the ability to work closely with engineering and product teams.
+#     - 🏃‍♂️ Familiarity with agile, continuous-flow development processes.
+#     - 🤝 Collaboration: You work best in a participatory, team-based environment.
+#     - 🛠️ Technical: You understand the software development processes.
+#     - 🟣 Openness: You are flexible and open to new ideas and ways of working.
+#     - ➕ Bonus: Experience with AWS.
+#     - ➕ Bonus: Cybersecurity or IT background.
 
 - jobTitle: 🚀 Quality Assurance Engineer, First Impressions
   department: Engineering
@@ -568,7 +568,7 @@
 #   hiringManagerGithubUsername: chazmac6
 #   onTargetEarnings: '$95,000 - $130,000'
 #   responsibilities: |
-#     - 🎯 Partner with Sales and Marketing to support campaigns and outreach efforts aimed at growing pipeline and hitting goals.
+#     - 🎯 Partner with Sales and Product Marketing to support campaigns and outreach efforts aimed at growing pipeline and hitting goals.
 #     - 🛩️ Connect with customers—online or occasionally in person—to better understand their goals and recommend Fleet solutions that fit.
 #     - 📈 Use available tools and guidance to analyze prospect needs and identify helpful trends or signals.
 #     - ❔ Follow processes to qualify and progress opportunities to best help prospects solve problems.

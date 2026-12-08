@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "10.16.0",
+      "version": "10.17.0",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'com.nordvpn.macos';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.nordvpn.macos' AND version_compare(bundle_short_version, '10.16.0') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.nordvpn.macos' AND version_compare(bundle_short_version, '10.17.0') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'com.nordvpn.macos' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://downloads.nordcdn.com/apps/macos/generic/NordVPN-OpenVPN/10.16.0/NordVPN.pkg",
+      "installer_url": "https://downloads.nordcdn.com/apps/macos/generic/NordVPN-OpenVPN/10.17.0/NordVPN.pkg",
       "install_script_ref": "1b48b733",
       "uninstall_script_ref": "a12b46d5",
-      "sha256": "423810aafc560e47a9bf04ebc3af06f70f1a63c64554c96a9db3478702be98bb",
+      "sha256": "ddce6013c1d7a3ea2cf92bd456a2623aefa9a436cb809699f82704398c17cc37",
       "default_categories": [
         "Productivity"
       ]

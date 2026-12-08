@@ -14051,6 +14051,16 @@ func testDeleteMDMAppleConfigProfileWithPolicyAutomation(t *testing.T, ds *Datas
 		ProfileUUID: &profA.ProfileUUID,
 	})
 	require.NoError(t, err)
+	// a deleted policy lets go of its profile right away, before the cleanup that removes the policy runs
+	polB, err := ds.NewTeamPolicy(ctx, tm.ID, nil, fleet.PolicyPayload{
+		Name:        "resend B",
+		Query:       "SELECT 1;",
+		Platform:    "darwin",
+		ProfileUUID: &profB.ProfileUUID,
+	})
+	require.NoError(t, err)
+	_, err = ds.DeleteTeamPolicies(ctx, tm.ID, []uint{polB.ID})
+	require.NoError(t, err)
 
 	requireConflict := func(err error, wantMsg string) {
 		var conflictErr *fleet.ConflictError

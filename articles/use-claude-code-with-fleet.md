@@ -2,7 +2,7 @@
 
 Claude Code is an AI coding agent you can use from the Claude Desktop app or your terminal. Point it at a Fleet GitOps repository and it can write policies, reports, and configuration profiles for you, checked against Fleet's schema and Apple, Microsoft, and Google references. This guide covers signing in to Claude Desktop and using Claude Code with Fleet, whether or not you manage Fleet with GitOps.
 
-The `fleet-gitops` skill also works with Codex, GitHub Copilot, Cursor, Gemini CLI, and Kilo Code, which read it from `.agents/skills/`.
+The `fleet-gitops` skill also works with Codex, GitHub Copilot, Grok Build, Gemini CLI, and Kilo Code, which read it from `.agents/skills/`.
 
 ## Prerequisites
 

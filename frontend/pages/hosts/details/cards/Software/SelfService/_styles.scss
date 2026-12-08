@@ -69,6 +69,11 @@
 
     .data-table-block .data-table__wrapper {
       margin-top: 0;
+      // WebKit paints a native horizontal scrollbar above the root stacking
+      // context, covering the body-portaled More menu. A local stacking
+      // context keeps the scrollbar below the portaled menu. Scoped here so
+      // fixed-position tooltips on other tables aren't trapped.
+      isolation: isolate;
     }
 
     .self-service-table__status-content,

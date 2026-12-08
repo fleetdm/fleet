@@ -57,8 +57,8 @@ func installScriptForApp(app inputApp, cask *brewCask) (string, error) {
 			// Stop if it won't quit: fleetd deletes $TMPDIR after the install, which
 			// would take the moved-aside bundle the app is still running from.
 			sb.Writef("quit_and_track_application '%s' || exit 1", app.UniqueIdentifier)
-			// 'cp -R "$TMPDIR/<path>" "$APPDIR"' installs the bundle's basename, so
-			// a nested artifact path is not where the app ends up.
+			// The app is installed under the bundle's basename, so a nested
+			// artifact path is not where the app ends up.
 			var appBases []string
 			for _, appItem := range artifact.App {
 				// Only process string values (skip objects with target, those are handled by custom scripts)
@@ -69,19 +69,31 @@ func installScriptForApp(app inputApp, cask *brewCask) (string, error) {
 				// strings alongside "$APPDIR"/"$TMPDIR"; escape it so a payload like
 				// $(...) can't reach the root-privileged mv/cp/rm below.
 				appPath := shellDoubleQuoteEscape(appItem.String)
-				appBases = append(appBases, shellDoubleQuoteEscape(path.Base(appItem.String)))
-				sb.Writef(`if [ -d "$APPDIR/%[1]s" ]; then
-	mv "$APPDIR/%[1]s" "$TMPDIR/%[1]s.bkp" || exit $?
-fi`, appPath)
-				sb.Writef(`if ! cp -R "$TMPDIR/%[1]s" "$APPDIR"; then
-	# remove the partial copy so a failed install isn't inventoried as the new
-	# version, then restore the previous version if there was one
-	rm -rf "$APPDIR/%[1]s"
-	if [ -d "$TMPDIR/%[1]s.bkp" ]; then
-		mv "$TMPDIR/%[1]s.bkp" "$APPDIR/%[1]s"
+				appBase := shellDoubleQuoteEscape(path.Base(appItem.String))
+				appBases = append(appBases, appBase)
+				// Copy beside the installed app, then swap the two with renames. The
+				// Dock unpins an app that's missing for more than a few seconds, and
+				// large bundles take longer than that to copy. Copying rather than
+				// renaming the extracted bundle into place keeps root's cp -R
+				// ownership and umask instead of whatever the extraction left.
+				// A leftover staging dir that can't be removed would make cp -R
+				// nest the new bundle inside it, so stop there.
+				sb.Writef(`rm -rf "$APPDIR/.%[2]s.fleet-new" || exit 1
+if ! cp -R "$TMPDIR/%[1]s" "$APPDIR/.%[2]s.fleet-new"; then
+	rm -rf "$APPDIR/.%[2]s.fleet-new"
+	exit 1
+fi
+if [ -d "$APPDIR/%[2]s" ] && ! mv "$APPDIR/%[2]s" "$TMPDIR/%[2]s.bkp"; then
+	rm -rf "$APPDIR/.%[2]s.fleet-new"
+	exit 1
+fi
+if ! mv "$APPDIR/.%[2]s.fleet-new" "$APPDIR/%[2]s"; then
+	rm -rf "$APPDIR/.%[2]s.fleet-new"
+	if [ -d "$TMPDIR/%[2]s.bkp" ]; then
+		mv "$TMPDIR/%[2]s.bkp" "$APPDIR/%[2]s"
 	fi
 	exit 1
-fi`, appPath)
+fi`, appPath, appBase)
 			}
 			// Relaunch the app if it was running before installation. Open it by
 			// path when the cask installs a single app; with several, which one has
@@ -135,15 +147,24 @@ func uninstallScriptForApp(app inputApp, cask *brewCask) string {
 	appSignaled := uninstallSignalsApp(cask, app.UniqueIdentifier)
 	appStopped := app.UniqueIdentifier == "" || appQuit || appSignaled
 
-	// The input's pre/post-uninstall scripts wrap the cask's uninstall stanza.
-	// A cask without one still gets them, around the whole removal.
-	hasUninstallStanza := slices.ContainsFunc(cask.Artifacts, func(a *brewArtifact) bool { return len(a.Uninstall) > 0 })
+	// The input's pre/post-uninstall scripts wrap the cask's uninstall stanzas,
+	// once around all of them. A cask without one still gets them, around the
+	// whole removal.
+	isUninstall := func(a *brewArtifact) bool { return len(a.Uninstall) > 0 }
+	firstUninstall := slices.IndexFunc(cask.Artifacts, isUninstall)
+	lastUninstall := firstUninstall
+	for i, a := range cask.Artifacts {
+		if isUninstall(a) {
+			lastUninstall = i
+		}
+	}
+	hasUninstallStanza := firstUninstall >= 0
 	if !hasUninstallStanza && len(cask.PreUninstallScripts) > 0 {
 		sb.Write(strings.Join(cask.PreUninstallScripts, "\n"))
 	}
 
 	var rmDirs []string
-	for _, artifact := range cask.Artifacts {
+	for i, artifact := range cask.Artifacts {
 		switch {
 		case len(artifact.App) > 0:
 			sb.AddVariable("APPDIR", `"/Applications/"`)
@@ -174,20 +195,25 @@ func uninstallScriptForApp(app inputApp, cask *brewCask) string {
 		case len(artifact.Binary) > 0:
 			if len(artifact.Binary) == 2 {
 				target := artifact.Binary[1].Other.Target
-				if !strings.Contains(target, "$HOMEBREW_PREFIX") {
+				switch {
+				case strings.Contains(target, "$HOMEBREW_PREFIX"):
+				case strings.HasPrefix(target, "$APPDIR/"):
+					// Single quotes would stop $APPDIR from expanding, so rm got a literal path.
+					sb.RemoveFile(fmt.Sprintf(`"%s"`, escapeCaskPath(target)))
+				default:
 					sb.RemoveFile(shellSingleQuote(target))
 				}
 			}
 		case len(artifact.Uninstall) > 0:
 			sortUninstall(artifact.Uninstall)
-			if len(cask.PreUninstallScripts) > 0 {
+			if i == firstUninstall && len(cask.PreUninstallScripts) > 0 {
 				sb.Write(strings.Join(cask.PreUninstallScripts, "\n"))
 			}
 			for _, u := range artifact.Uninstall {
 				processUninstallArtifact(u, sb, app.UniqueIdentifier, &appStopped, appSignaled)
 				rmDirs = append(rmDirs, stanzaNames(u.RmDir)...)
 			}
-			if len(cask.PostUninstallScripts) > 0 {
+			if i == lastUninstall && len(cask.PostUninstallScripts) > 0 {
 				sb.Write(strings.Join(cask.PostUninstallScripts, "\n"))
 			}
 		case len(artifact.Zap) > 0:
