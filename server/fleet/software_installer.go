@@ -181,7 +181,8 @@ type SoftwarePackageResponse struct {
 	// TitleID is the id of the software title associated with the software installer.
 	TitleID *uint `json:"title_id" db:"title_id"`
 	// PackageID mirrors InstallerID so callers can migrate off the deprecated
-	// `installer_id` key. Hydrated by callers that build this struct.
+	// `installer_id` key. Hydrated by HydrateIDAlias; call it after scan or
+	// construction.
 	PackageID uint `json:"package_id" db:"-"`
 	// InstallerID is the row ID of the specific software_installers entry this
 	// response describes. Zero for in-house apps, which come from a different
@@ -1098,8 +1099,9 @@ type SoftwarePackageOrApp struct {
 // SoftwarePackageListItem is the trimmed list-response package shape; it omits the
 // host-only last_install/last_uninstall fields that SoftwarePackageOrApp carries.
 type SoftwarePackageListItem struct {
-	// ID is the per-package id. Mirrors InstallerID so callers can migrate off
-	// the deprecated `installer_id` key.
+	// ID mirrors InstallerID so callers can migrate off the deprecated
+	// `installer_id` key. No HydrateIDAlias method; callers construct this
+	// struct inline and set ID alongside InstallerID.
 	ID                       uint                     `json:"id"`
 	InstallerID              uint                     `json:"installer_id"`
 	HashSHA256               string                   `json:"hash_sha256"`

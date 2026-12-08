@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -573,7 +574,8 @@ func TestSoftwarePackageResponseMarshalJSONEmitsPackageIDAlias(t *testing.T) {
 
 // legacyPackageListItem mirrors SoftwarePackageListItem field-for-field but
 // WITHOUT the new ID alias field. It approximates the pre-alias encode cost for
-// the benchmark below. Keep in sync with SoftwarePackageListItem.
+// the benchmark below. TestLegacyPackageListItemFieldDriftCheck below fails if
+// this shadow struct drifts from the real one.
 type legacyPackageListItem struct {
 	InstallerID              uint                     `json:"installer_id"`
 	HashSHA256               string                   `json:"hash_sha256"`
@@ -587,6 +589,22 @@ type legacyPackageListItem struct {
 	FleetMaintainedAppID     *uint                    `json:"fleet_maintained_app_id"`
 	FleetMaintainedVersions  []FleetMaintainedVersion `json:"fleet_maintained_versions,omitempty"`
 	InstallDuringSetup       *bool                    `json:"install_during_setup,omitempty"`
+}
+
+// TestLegacyPackageListItemFieldDriftCheck fails if a new field lands on
+// SoftwarePackageListItem without a matching entry on legacyPackageListItem.
+// The benchmark compares the two shapes to justify the "real field" design
+// choice in the PR; silent drift would weaken that comparison.
+func TestLegacyPackageListItemFieldDriftCheck(t *testing.T) {
+	t.Parallel()
+
+	realType := reflect.TypeFor[SoftwarePackageListItem]()
+	legacyType := reflect.TypeFor[legacyPackageListItem]()
+
+	// legacyPackageListItem intentionally omits the new ID field, so it has
+	// exactly one fewer field than SoftwarePackageListItem.
+	require.Equal(t, realType.NumField()-1, legacyType.NumField(),
+		"legacyPackageListItem drifted from SoftwarePackageListItem; update the benchmark shadow or the drift check")
 }
 
 func BenchmarkSoftwarePackageListItemMarshal(b *testing.B) {

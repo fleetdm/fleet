@@ -2388,10 +2388,10 @@ func generateSoftwareForValidation(client generateGitopsClient, appConfig *fleet
 				spec := make(map[string]any)
 				installer := fleet.SoftwarePackageResponse{
 					TitleID:     &titleID,
-					PackageID:   pkg.InstallerID,
 					InstallerID: pkg.InstallerID,
 					HashSHA256:  pkg.HashSHA256,
 				}
+				installer.HydrateIDAlias()
 				if pkg.PackageURL != nil {
 					installer.URL = *pkg.PackageURL
 				}
