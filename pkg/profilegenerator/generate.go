@@ -15,11 +15,6 @@ import (
 	"github.com/fleetdm/fleet/v4/server/contexts/ctxerr"
 )
 
-// Platform is what a profile is generated for.  Each platform's profile type is decided by the generator.
-type Platform string
-
-const PlatformWindows Platform = "windows"
-
 // ModelSettings is how one kind of request is sent to the model.
 type ModelSettings struct {
 	Model           string
