@@ -71,7 +71,7 @@ If certificate authority (CA) variables (ex. `$FLEET_VAR_DIGICERT_DATA_<CA_NAME>
 
 Fleet shows an error when you save a script, profile, or configuration that uses a variable where it isn't supported, with two exceptions. Fleet doesn't block custom host vitals in iOS and iPadOS managed app configurations, or custom variables in Android configuration profiles and managed app configurations. In these places, Fleet sends the variable to the host as written, without its value.
 
-Fleet doesn't validate custom variables in iOS and iPadOS managed app configurations when you save them. Validation is [coming soon](https://github.com/fleetdm/fleet/issues/56700).
+If you use a custom variable that doesn't exist in an iOS or iPadOS managed app configuration, Fleet doesn't show an error when you save it. Instead, Fleet sends the variable to the host as written, without a value. Validation is [coming soon](https://github.com/fleetdm/fleet/issues/56700).
 
 
 <meta name="category" value="guides">
