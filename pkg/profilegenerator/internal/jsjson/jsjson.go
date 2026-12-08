@@ -500,8 +500,8 @@ func ToString(v Value) string {
 	return "[object Object]"
 }
 
-// JSONCompatible is v with every number JSON can't hold, Infinity or NaN, as 0, which is what fleetdm.com's framework
-// does to a JSON value it passes to a helper.
+// JSONCompatible is v with every number JSON can't hold, Infinity or NaN, as 0, which is what the JavaScript
+// generator's framework does to a JSON value it passes to a helper.
 func JSONCompatible(v Value) Value {
 	switch v.Kind {
 	case Number:

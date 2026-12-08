@@ -184,7 +184,7 @@ func TestToString(t *testing.T) {
 	}
 }
 
-// The expected value is what fleetdm.com's framework (rttc) makes of the same JSON.
+// The expected value is what the JavaScript generator's framework (rttc) makes of the same JSON.
 func TestJSONCompatible(t *testing.T) {
 	v, err := Parse([]byte(`[{"a":1e400,"b":-1e400,"c":[1e400,1.5],"d":{"e":-1e400},"f":"x"}]`))
 	require.NoError(t, err)

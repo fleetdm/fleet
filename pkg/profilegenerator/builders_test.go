@@ -8,8 +8,6 @@ import (
 	"github.com/fleetdm/fleet/v4/pkg/profilegenerator/internal/jstext"
 )
 
-// Helpers for the builders' tests, ported with them from fleetdm.com's profile-builders.test.js.
-
 var (
 	cdataOrDeclaration = regexp.MustCompile(`(?s)<!\[CDATA\[.*?\]\]>|<\?.*?\?>|<!DOCTYPE[^>]*>`)
 	xmlTag             = regexp.MustCompile(`<(/?)([A-Za-z_][\w.:-]*)((?:\s+[\w:.-]+\s*=\s*(?:"[^"<]*"|'[^'<]*'))*)\s*(/?)>`)
