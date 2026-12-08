@@ -336,7 +336,8 @@ type dsregJoinInfo struct {
 // isn't joined.
 func aadJoin() (aadJoinInfo, error) {
 	var info *dsregJoinInfo
-	if hr, _, _ := procNetGetAadJoinInformation.Call(0, uintptr(unsafe.Pointer(&info))); uint32(hr) != 0 {
+	// A device that is only registered returns S_FALSE, a success code, with no join information.
+	if hr, _, _ := procNetGetAadJoinInformation.Call(0, uintptr(unsafe.Pointer(&info))); int32(hr) < 0 {
 		return aadJoinInfo{}, fmt.Errorf("get Entra join information: HRESULT 0x%08X", uint32(hr))
 	}
 	if info == nil {

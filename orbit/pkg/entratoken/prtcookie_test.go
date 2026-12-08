@@ -126,18 +126,21 @@ func TestAuthorizeWithCookies(t *testing.T) {
 		// Only the names: the values are credentials.
 		deviceOnly := func(context.Context, string) (string, error) { return "x-ms-DeviceCredential=SECRET", nil }
 		_, err = authorizeWithCookies(t.Context(), transport, srv.URL+"/authorize", redirect, deviceOnly)
-		require.ErrorContains(t, err, "no PRT SSO cookie for the logged-in user (got x-ms-DeviceCredential)")
+		require.ErrorContains(t, err, "no PRT SSO cookie for the logged-in user (got x-ms-DeviceCredential: 6 chars)")
 		require.NotContains(t, err.Error(), "SECRET")
 		require.Zero(t, calls)
 
 		// Without a PRT, Windows can still return the PRT cookie, with a placeholder value.
-		for _, cookie := range []string{
-			"x-ms-RefreshTokenCredential=",
-			`x-ms-RefreshTokenCredential=""; x-ms-DeviceCredential=SECRET`,
+		for _, tc := range []struct{ header, got string }{
+			{"x-ms-RefreshTokenCredential=", "x-ms-RefreshTokenCredential: 0 chars"},
+			{
+				`x-ms-RefreshTokenCredential=""; x-ms-RefreshTokenCredential1=a.b; x-ms-DeviceCredential=SECRET`,
+				"x-ms-RefreshTokenCredential: 2 chars, x-ms-RefreshTokenCredential1: 3 chars, x-ms-DeviceCredential: 6 chars",
+			},
 		} {
-			placeholder := func(context.Context, string) (string, error) { return cookie, nil }
+			placeholder := func(context.Context, string) (string, error) { return tc.header, nil }
 			_, err = authorizeWithCookies(t.Context(), transport, srv.URL+"/authorize", redirect, placeholder)
-			require.ErrorContains(t, err, "the logged-in user's PRT SSO cookie is a placeholder")
+			require.ErrorContains(t, err, "the logged-in user's PRT SSO cookie is a placeholder: the user has no PRT (got "+tc.got+")")
 			require.NotContains(t, err.Error(), "SECRET")
 			require.Zero(t, calls)
 		}

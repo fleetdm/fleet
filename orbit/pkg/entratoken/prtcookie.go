@@ -94,9 +94,10 @@ func authorizeWithCookies(
 // checkPRTCookie fails if the Cookie header has no user PRT cookie. Without one, Entra only
 // answers login_required, which hides the cause. A joined device can still get its device
 // cookie, and a user without a PRT can get the PRT cookie with a placeholder value instead of
-// the JWT. The error names the cookies but never their values, which are credentials.
+// the JWT. The error lists the cookies' names and lengths but never their values, which are
+// credentials.
 func checkPRTCookie(header string) error {
-	var names []string
+	var got []string
 	placeholder := false
 	for part := range strings.SplitSeq(header, ";") {
 		name, value, _ := strings.Cut(strings.TrimSpace(part), "=")
@@ -107,16 +108,17 @@ func checkPRTCookie(header string) error {
 			placeholder = true
 		}
 		if name != "" {
-			names = append(names, name)
+			got = append(got, fmt.Sprintf("%s: %d chars", name, len(value)))
 		}
 	}
-	if placeholder {
-		return errors.New("the logged-in user's PRT SSO cookie is a placeholder: the user has no PRT")
-	}
-	if len(names) == 0 {
+	switch {
+	case placeholder:
+		return fmt.Errorf("the logged-in user's PRT SSO cookie is a placeholder: the user has no PRT (got %s)", strings.Join(got, ", "))
+	case len(got) == 0:
 		return errors.New("no PRT SSO cookie for the logged-in user")
+	default:
+		return fmt.Errorf("no PRT SSO cookie for the logged-in user (got %s)", strings.Join(got, ", "))
 	}
-	return fmt.Errorf("no PRT SSO cookie for the logged-in user (got %s)", strings.Join(names, ", "))
 }
 
 type aadJoinInfo struct{ deviceID, tenantID string }
