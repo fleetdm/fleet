@@ -150,5 +150,5 @@ To export the manifest, call [`GET /api/v1/fleet/hosts/report?format=csv`](https
 <meta name="authorFullName" value="Mike McNeil">
 <meta name="authorGitHubUsername" value="mikermcneil">
 <meta name="category" value="guides">
-<meta name="publishedOn" value="2026-11-30">
+<meta name="publishedOn" value="2026-12-08">
 <meta name="description" value="What IT asset disposition is, who does it, and how to retire computers securely with Fleet and an ITAD partner.">
