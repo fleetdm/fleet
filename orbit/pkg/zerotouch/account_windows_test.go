@@ -4,8 +4,8 @@ package zerotouch
 
 import (
 	"os"
-	"os/exec"
 	"testing"
+	"unsafe"
 
 	"github.com/stretchr/testify/require"
 )
@@ -22,10 +22,13 @@ func TestSetupAccountWithAnotherDescription(t *testing.T) {
 	}
 	password, err := newRandomPassword()
 	require.NoError(t, err)
-	add := exec.Command("net", "user", SetupAccountName, password, "/add", "/comment:Another app") //nolint:gosec // fixed command
-	out, err := add.CombinedOutput()
-	require.NoError(t, err, string(out))
-	t.Cleanup(func() { _ = exec.Command("net", "user", SetupAccountName, "/delete").Run() }) //nolint:gosec // fixed command
+	info := userInfo1{
+		name: utf16Ptr(SetupAccountName), password: utf16Ptr(password), priv: userPrivUser,
+		comment: utf16Ptr("Another app"), flags: ufScript,
+	}
+	r, _, _ := procNetUserAdd.Call(0, 1, uintptr(unsafe.Pointer(&info)), 0)
+	require.Equal(t, uintptr(nerrSuccess), r)
+	t.Cleanup(func() { _, _, _ = procNetUserDel.Call(0, uintptr(unsafe.Pointer(utf16Ptr(SetupAccountName)))) })
 
 	changed, err := changeSetupAccountPassword()
 	require.NoError(t, err)
