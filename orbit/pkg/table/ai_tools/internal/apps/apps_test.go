@@ -1,6 +1,7 @@
 package apps
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/fleetdm/fleet/v4/orbit/pkg/table/ai_tools/internal/proc"
@@ -143,5 +144,30 @@ func TestScanMarksVendorAppRunning(t *testing.T) {
 		if got.Running != 1 || got.PID != 9 {
 			t.Errorf("process %q not matched", procName)
 		}
+	}
+}
+
+// App names come from files any user can create, so vendor matches are
+// bounded: a catalog app is never dropped, and the rest stop at the cap.
+func TestCapVendorApps(t *testing.T) {
+	apps := []App{{Name: "claude-desktop"}}
+	for i := range maxVendorApps + 100 {
+		apps = append(apps, App{Name: "deepseek-" + string(rune('a'+i%26)) + string(rune('a'+i/26))})
+	}
+	apps = append(apps, App{Name: "ollama"})
+
+	got := capVendorApps(apps)
+	if len(got) != maxVendorApps+2 {
+		t.Fatalf("got %d apps, want %d", len(got), maxVendorApps+2)
+	}
+	if got[0].Name != "claude-desktop" || got[len(got)-1].Name != "ollama" {
+		t.Errorf("catalog apps dropped: first=%q last=%q", got[0].Name, got[len(got)-1].Name)
+	}
+}
+
+func TestAppSlugBounded(t *testing.T) {
+	k, ok := matchKnown("DeepSeek " + strings.Repeat("x", 5000))
+	if !ok || len(k.name) > 64 {
+		t.Errorf("slug len=%d ok=%v, want <= 64", len(k.name), ok)
 	}
 }

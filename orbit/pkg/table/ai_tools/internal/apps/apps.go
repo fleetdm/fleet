@@ -63,7 +63,7 @@ func knownApps() []knownApp {
 
 // Scan returns all detected AI apps with running state filled in.
 func Scan(homesList []homes.Home, snap *proc.Snapshot) []App {
-	out := scanApps(homesList) // platform-specific (build-tagged)
+	out := capVendorApps(scanApps(homesList)) // platform-specific (build-tagged)
 	for i := range out {
 		// Some discoveries carry no display name (e.g. a bare service binary);
 		// fall back to the known-app key rather than reporting a nameless row.
@@ -90,6 +90,25 @@ func Scan(homesList []homes.Home, snap *proc.Snapshot) []App {
 		} else {
 			out[i].SHA256 = fsutil.SHA256(out[i].Path)
 		}
+	}
+	return out
+}
+
+// maxVendorApps bounds the apps reported by vendor name alone. The catalog is a
+// fixed list, but a vendor match is one row, and one hash of up to
+// fsutil's size limit, per app name, and a user can create any number of
+// app bundles, .desktop files or uninstall keys named after a vendor.
+const maxVendorApps = 64
+
+func capVendorApps(apps []App) []App {
+	out, vendor := apps[:0], 0
+	for _, a := range apps {
+		if _, known := knownByName(a.Name); !known {
+			if vendor++; vendor > maxVendorApps {
+				continue
+			}
+		}
+		out = append(out, a)
 	}
 	return out
 }
@@ -194,7 +213,12 @@ func appSlug(low string) string {
 		}
 		b.WriteByte('-')
 	}
-	return strings.Trim(strings.ReplaceAll(b.String(), "--", "-"), "-")
+	slug := strings.ReplaceAll(b.String(), "--", "-")
+	// The name comes from a file the user controls; keep the identifier short.
+	if len(slug) > 64 {
+		slug = slug[:64]
+	}
+	return strings.Trim(slug, "-")
 }
 
 func knownByName(name string) (knownApp, bool) {
