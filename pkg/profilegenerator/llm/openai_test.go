@@ -249,7 +249,7 @@ func TestOpenAIAnswers(t *testing.T) {
 		{"cut off", `{"status": "incomplete", "incomplete_details": {"reason": "max_output_tokens"}, "output": [{"type": "message", "content": [{"type": "output_text", "text": "{\"name\": \"Dis"}]}]}`, CategoryUnreadable},
 		{"not JSON", `{"status": "completed", "output": [{"type": "message", "content": [{"type": "output_text", "text": "Sure!"}]}]}`, CategoryUnreadable},
 		{"no message", `{"status": "completed", "output": [{"type": "reasoning"}]}`, CategoryUnreadable},
-		{"only commentary", `{"status": "completed", "output": [{"type": "message", "phase": "commentary", "content": [{"type": "output_text", "text": "{\\"step\\": 1}"}]}]}`, CategoryUnreadable},
+		{"only commentary", `{"status": "completed", "output": [{"type": "message", "phase": "commentary", "content": [{"type": "output_text", "text": "{\"step\": 1}"}]}]}`, CategoryUnreadable},
 		{"second message ignored", `{"status": "completed", "output": [{"type": "message", "content": [{"type": "output_text", "text": "Sure"}]}, {"type": "message", "content": [{"type": "output_text", "text": "{\"a\": 1}"}]}]}`, CategoryUnreadable},
 		{"unparseable", `not json`, CategoryUnreadable},
 	}
