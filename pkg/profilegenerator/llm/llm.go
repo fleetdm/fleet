@@ -110,7 +110,7 @@ const (
 
 	defaultMaxOutputTokens = 8192
 
-	// jsonPromptSuffix is appended to every prompt.
+	// jsonPromptSuffix is appended to every prompt, as fleetdm.com's prompt helper does.
 	jsonPromptSuffix = `
 
 Please do not add any text outside of the JSON or wrap it in a code fence.  Never use newline characters within double quotes.`

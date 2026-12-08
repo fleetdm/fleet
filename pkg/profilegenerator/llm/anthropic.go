@@ -255,7 +255,7 @@ func (c *anthropicClient) buildRequest(req Request, info *anthropicModelInfo) (a
 	return body, headers
 }
 
-// Without the model's capabilities, these go by model name: Claude Haiku 4.5 doesn't accept effort.
+// Without the model's capabilities, these follow the rules fleetdm.com uses: Claude Haiku 4.5 doesn't accept effort.
 func anthropicSupportsEffort(model, effort string, info *anthropicModelInfo) bool {
 	if info == nil || info.Capabilities == nil {
 		return !strings.HasPrefix(model, "claude-haiku-4-5")
