@@ -2,7 +2,7 @@
 
 _Available in Fleet Premium_
 
-In Fleet, you can install Apple App Store apps on your macOS, iOS, and iPadOS hosts, including custom apps.
+In Fleet, you can install Apple App Store apps on your macOS, iOS, iPadOS, and tvOS hosts, including custom apps.
 
 You can also manage which Google Play Store apps are available for self-service in your end user's Android work profiles. Google only allows free Google Play Store apps. [Paid apps aren't supported](https://www.androidenterprise.community/discussions/conversations/distributing-paid-apps/653).
 
@@ -75,7 +75,6 @@ curl -X POST https://<your_fleet_server_url>/api/v1/fleet/software/web_apps \
 Fleet adds default install and uninstall scripts that install and uninstall the app for all users on the host through the Microsoft Store. In the scripts, Fleet replaces `$MICROSOFT_STORE_ID` with the app's Microsoft Store ID and `$PACKAGE_ID` with its package family name. To go back to the default scripts, delete the app and add it again.
 
 > If an app is also available as a [Fleet-maintained app](https://fleetdm.com/guides/fleet-maintained-apps), use the Fleet-maintained app. Fleet knows its version, and you can [patch it](https://fleetdm.com/guides/patching-end-user-experience).
-
 
 #### Supported Microsoft Store apps
 
@@ -371,7 +370,7 @@ You can add more than one instance (version) of the same app to a fleet. Each ve
 
 Use multiple versions to:
 
-- Give each group a different managed configuration on iOS, iPadOS, and Android. For example, a VPN app with a different VPN configuration for each department.
+- Give each group a different managed configuration on iOS, iPadOS, tvOS, and Android. For example, a VPN app with a different VPN configuration for each department.
 - Run a different install or post-install script for each group on Windows. For example, a post-install script that applies department-specific settings.
 - Make the app available in self service for some hosts and install it automatically on others.
 - [Test a change on a few hosts](#test-a-change-on-a-few-hosts-first) before you apply it to all of them.
@@ -384,7 +383,7 @@ Each host gets the settings of the version it's targeted by. If a host is target
 
 2. Click **Add version** and enter a **Name**. The name must be unique for the app in the fleet.
 
-3. Set the version's options, like **Configuration** on iOS, iPadOS, and Android, or the scripts in **Advanced options** on Windows. Then select which hosts the version targets and click **Add**.
+3. Set the version's options, like **Configuration** on iOS, iPadOS, tvOS, and Android, or the scripts in **Advanced options** on Windows. Then select which hosts the version targets and click **Add**.
 
 ### Edit or delete a version
 
@@ -406,7 +405,7 @@ To try a new configuration or script on a few hosts before all of them get it:
 
 4. When the change works as expected, apply it to the existing version, remove the label exclusion, and delete the test version.
 
-On iOS, iPadOS, and Android, Fleet sends the new configuration to hosts that already have the app. On Windows, new scripts run the next time the app is installed on a host. To run them right away, select **Reinstall** on the host's **Host details** page.
+On iOS, iPadOS, tvOS, and Android, Fleet sends the new configuration to hosts that already have the app. On Windows, new scripts run the next time the app is installed on a host. To run them right away, select **Reinstall** on the host's **Host details** page.
 
 ## Install an app
 
@@ -483,7 +482,6 @@ To prevent end users from installing apps themselves, you can block access to th
   </Item>
 </Replace>
 ```
-
 
 ## API and GitOps
 

@@ -5535,7 +5535,7 @@
         For new deployments, use another method, such as the Windows Package Manager (winget) or provisioning the package.
     - question: How do I install Microsoft Store apps for all users with Fleet?
       answer: |
-        Use a script-only package. Fleet's guide walks through installing free Microsoft Store apps for all users on Windows hosts, with install and uninstall scripts you add as a custom package and can offer in self-service. See [Add Microsoft Store apps to self service with script-only packages](https://fleetdm.com/guides/build-your-own-windows-self-service-with-winget-and-script-only-packages-guide).
+        Add the app in Fleet as a Microsoft Store app. Fleet installs free Microsoft Store apps for all users on Windows hosts, and you can offer them in self-service. See [Install app store apps](https://fleetdm.com/guides/install-app-store-apps#microsoft-store-windows).
 
         Only free apps are supported.
     - question: Which Fleet features use StoreInstall?
@@ -5598,7 +5598,7 @@
         `AddLicense` delivers a license you already have, which suits offline-licensed apps and devices that can't reach the Store. `GetLicenseFromStore` asks the device to fetch the license from the Microsoft Store itself, which needs Store connectivity.
     - question: Which Fleet features use AddLicense?
       answer: |
-        None. Fleet doesn't manage Microsoft Store licenses. For free Store apps, Fleet's [script-only package guide](https://fleetdm.com/guides/build-your-own-windows-self-service-with-winget-and-script-only-packages-guide) installs apps without a separate license step.
+        None. Fleet doesn't manage Microsoft Store licenses. Fleet installs free [Microsoft Store apps](https://fleetdm.com/guides/install-app-store-apps#microsoft-store-windows) without a separate license step.
     - question: How do I run AddLicense with Fleet?
       answer: |
         Replace `{LicenseID}` with the license's Content ID, add `<Data><License Content="..."/></Data>` with the base64 blob, keep format `xml`, and save only the `<Exec>` element. Then run `fleetctl mdm run-command --hosts=<hostname> --payload=addlicense.xml`, or use the [Run MDM command](https://fleetdm.com/docs/rest-api/rest-api#run-mdm-command) API with a unique `<CmdID>`, since the API uses it as the command ID (`fleetctl` generates one for you).
@@ -5652,7 +5652,7 @@
         For organization-purchased apps, likely not. Those licenses were managed through Microsoft Store for Business, which Microsoft retired on March 31, 2023. Test on one host before relying on it.
     - question: Does GetLicenseFromStore install the app?
       answer: |
-        No. It only retrieves the license. Install the app separately, for example with Fleet's [script-only package guide](https://fleetdm.com/guides/build-your-own-windows-self-service-with-winget-and-script-only-packages-guide) for free Store apps.
+        No. It only retrieves the license. Install the app separately, for example by adding a free Store app to Fleet as a [Microsoft Store app](https://fleetdm.com/guides/install-app-store-apps#microsoft-store-windows).
     - question: Which Fleet features use GetLicenseFromStore?
       answer: |
         None. Fleet doesn't send this command. You can send it as a custom MDM command.
@@ -5893,7 +5893,7 @@
         The user must be signed in with their Microsoft Entra identity, and the app must be assigned to them. The host needs a connection to the Microsoft Store, and Microsoft Store services must be turned on. You can hide the Store app itself and installs still work.
     - question: How do I install Microsoft Store apps with Fleet?
       answer: |
-        Use a script-only package. Fleet's guide to [adding Microsoft Store apps with script-only packages](https://fleetdm.com/guides/build-your-own-windows-self-service-with-winget-and-script-only-packages-guide) provides install and uninstall scripts. They install free Store apps for all users without winget or a signed-in user, and you can offer them in self-service (Fleet Premium).
+        Add the app in Fleet as a [Microsoft Store app](https://fleetdm.com/guides/install-app-store-apps#microsoft-store-windows) (Fleet Premium). Fleet installs free Store apps for all users without a signed-in user, and you can offer them in self-service.
 
         Paid apps aren't supported by that method, because the Store can't license them without a store account.
     - question: How do I run StoreInstall (User context) with Fleet?
@@ -6022,7 +6022,7 @@
         Send it while the user is signed in. With the API, use a unique `<CmdID>`, since Fleet keeps it as the command's ID. `fleetctl` sets a new one for you.
     - question: How do I license free Microsoft Store apps with Fleet?
       answer: |
-        You don't need a separate command. The install script in Fleet's guide to [adding Microsoft Store apps with script-only packages](https://fleetdm.com/guides/build-your-own-windows-self-service-with-winget-and-script-only-packages-guide) gets the app and its license from the Store together. It supports free apps only, and fails with a licensing message for paid ones.
+        You don't need a separate command. When you add a free app as a [Microsoft Store app](https://fleetdm.com/guides/install-app-store-apps#microsoft-store-windows), Fleet's install script gets the app and its license from the Store together. Paid apps fail to install with a licensing error.
     - question: How do I check if GetLicenseFromStore worked?
       answer: |
         Run `fleetctl get mdm-command-results --id=<command-uuid>`. A `200` means Windows accepted the request. Then open the app as that user. If the license was retrieved, it opens without a license error.
@@ -6208,7 +6208,7 @@
         Windows records the last scan error in `./User/Vendor/MSFT/EnterpriseModernAppManagement/AppManagement/LastScanError`. Fleet custom commands can't read it, so check app versions with `Get-AppxPackage` instead, for example in a Fleet script.
     - question: How do I keep Microsoft Store apps updated with Fleet?
       answer: |
-        If you installed the app with Fleet's [Microsoft Store app script](https://fleetdm.com/guides/build-your-own-windows-self-service-with-winget-and-script-only-packages-guide), select **Reinstall** in Fleet, and the Store installs the latest version.
+        If you added the app as a [Microsoft Store app](https://fleetdm.com/guides/install-app-store-apps#microsoft-store-windows), the Microsoft Store updates it automatically. To update it right away, select **Reinstall** in Fleet, and the Store installs the latest version.
 
         For Windows OS updates, use Fleet's OS update settings or the Update CSP. See [Manage Windows updates](https://fleetdm.com/guides/custom-windows-updates).
     - question: Can I stop a Store app from updating automatically?

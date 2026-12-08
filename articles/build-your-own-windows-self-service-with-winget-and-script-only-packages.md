@@ -266,7 +266,7 @@ Write that wrapper once, verify against `Get-AppxPackage` instead of the registr
 
 ## See it live
 
-- Follow the [step-by-step guide](https://fleetdm.com/guides/build-your-own-windows-self-service-with-winget-and-script-only-packages-guide) to build your first Store app tile end to end.
+- In Fleet 5.1 and later, add Microsoft Store apps to self-service without a script. Learn how in the [App Store apps guide](https://fleetdm.com/guides/install-app-store-apps#microsoft-store-windows).
 - Read the [deploy software guide](https://fleetdm.com/guides/deploy-software-packages) for the full detail on script-only packages, pre-install queries, and uninstall scripts.
 - Get a demo: [fleetdm.com/contact](https://fleetdm.com/contact).
 - Join a free GitOps workshop: [fleetdm.com/workshops](https://fleetdm.com/workshops).
