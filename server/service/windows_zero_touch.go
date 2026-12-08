@@ -166,8 +166,14 @@ func (svc *Service) idpOrigins(ctx context.Context, settings *fleet.SSOProviderS
 			}
 		}
 	}
-	// The screen may load any of the IdP's endpoints, but the sign-in starts at this one.
-	if _, err := sso.DestinationURL(metadata); err != nil {
+	// The screen may load any of the IdP's endpoints, but the sign-in starts at this one. The metadata parser checks only its scheme.
+	signIn, err := sso.DestinationURL(metadata)
+	if err == nil {
+		if u, parseErr := url.Parse(signIn); parseErr != nil || u.Host == "" {
+			err = fmt.Errorf("sign-in endpoint %q has no host", signIn)
+		}
+	}
+	if err != nil {
 		svc.logger.ErrorContext(ctx, "idp metadata for windows zero-touch has no usable sign-in endpoint",
 			"idp_name", settings.IDPName, "err", err)
 		cache(nil, fleet.WindowsZeroTouchIdPUnavailable, idpOriginsFailureTTL)
