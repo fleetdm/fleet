@@ -1368,6 +1368,9 @@ func (svc *Service) AddAppStoreApp(ctx context.Context, teamID *uint, appID flee
 		appID.InstallScript, appID.UninstallScript, appID.PreInstallQuery, appID.PostInstallScript); err != nil {
 		return nil, err
 	}
+	if err := svc.validateAppStoreAppScriptSecrets(ctx, appID.InstallScript, appID.PostInstallScript, appID.UninstallScript); err != nil {
+		return nil, err
+	}
 	if err := validateSelfServiceSupported(appID.Platform, appID.SelfService); err != nil {
 		return nil, err
 	}
@@ -1875,6 +1878,19 @@ func withUppercaseMicrosoftStoreIDs(payloads []fleet.VPPBatchPayload) []fleet.VP
 
 // appStoreAppScriptFieldsError rejects the Microsoft Store script fields on other platforms, and applies the package
 // script limits on Windows. With gitOpsAppStoreID, the error names that app in GitOps wording instead of errPrefix.
+// validateAppStoreAppScriptSecrets checks that secrets referenced by Microsoft Store app scripts exist,
+// naming the script that references a missing one. Nil scripts are skipped.
+func (svc *Service) validateAppStoreAppScriptSecrets(ctx context.Context, installScript, postInstallScript, uninstallScript *string) error {
+	var argErr *fleet.InvalidArgumentError
+	argErr = svc.validateEmbeddedSecretsOnScript(ctx, "install script", installScript, argErr)
+	argErr = svc.validateEmbeddedSecretsOnScript(ctx, "post-install script", postInstallScript, argErr)
+	argErr = svc.validateEmbeddedSecretsOnScript(ctx, "uninstall script", uninstallScript, argErr)
+	if argErr != nil {
+		return argErr
+	}
+	return nil
+}
+
 func appStoreAppScriptFieldsError(errPrefix, gitOpsAppStoreID string, platform fleet.InstallableDevicePlatform, installScript, uninstallScript, preInstallQuery, postInstallScript *string) error {
 	msg := func(sentence string) string {
 		if gitOpsAppStoreID != "" {
@@ -2149,6 +2165,9 @@ func (svc *Service) UpdateAppStoreApp(ctx context.Context, titleID uint, teamID 
 
 	if err := appStoreAppScriptFieldsError("Couldn't edit software.", "", meta.Platform,
 		payload.InstallScript, payload.UninstallScript, payload.PreInstallQuery, payload.PostInstallScript); err != nil {
+		return nil, nil, err
+	}
+	if err := svc.validateAppStoreAppScriptSecrets(ctx, payload.InstallScript, payload.PostInstallScript, payload.UninstallScript); err != nil {
 		return nil, nil, err
 	}
 	// The datastore writes these four as given, so unchanged fields carry the stored values.

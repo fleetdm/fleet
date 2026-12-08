@@ -1312,6 +1312,7 @@ func newAddAppStoreAppFixture(t *testing.T, tokens ...*fleet.VPPTokenDB) *addApp
 		return nil, common_mysql.NotFound("VPPApp")
 	}
 	ds.CheckConflictingInHouseAppExistsFunc = func(context.Context, *uint, string, string) (bool, error) { return false, nil }
+	ds.ValidateEmbeddedSecretsFunc = func(context.Context, []string) error { return nil }
 	ds.InsertVPPAppWithTeamFunc = func(_ context.Context, app *fleet.VPPApp, _ *uint, _ *uint) (*fleet.VPPApp, error) {
 		fx.inserted = app
 		added := *app
@@ -3507,6 +3508,7 @@ func TestUpdateAppStoreAppMicrosoftStore(t *testing.T) {
 			}
 			return []*fleet.VPPAppStoreApp{v}, nil
 		}
+		ds.ValidateEmbeddedSecretsFunc = func(context.Context, []string) error { return nil }
 		var inserted *fleet.VPPApp
 		ds.InsertVPPAppWithTeamFunc = func(_ context.Context, app *fleet.VPPApp, _ *uint, _ *uint) (*fleet.VPPApp, error) {
 			inserted = app
