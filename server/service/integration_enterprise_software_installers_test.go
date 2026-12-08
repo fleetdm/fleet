@@ -5200,4 +5200,16 @@ func (s *integrationEnterpriseTestSuite) TestPackageFieldNameAliases() {
 	require.True(t, ok, "PATCH response missing deprecated `software_installer` wrapper")
 	require.Equal(t, patchPkg["id"], patchPkg["installer_id"], "id alias should match installer_id inside package")
 	require.Equal(t, patchPkg["id"], legacyInstaller["id"])
+
+	// Sending both `installer_id` and `package_id` to the download and token
+	// endpoints returns 400 through the full handler + authzcheck chain. The
+	// resolver unit test runs below the middleware, so dropping SetChecked
+	// would silently regress these to 500 without this coverage.
+	bothIDs := fmt.Sprintf("fleet_id=%d&alt=media&installer_id=%d&package_id=%d", team.ID, installerID, installerID)
+
+	downloadRes := s.Do("GET", fmt.Sprintf("/api/latest/fleet/software/titles/%d/package?%s", titleID, bothIDs), nil, http.StatusBadRequest)
+	downloadRes.Body.Close()
+
+	tokenRes := s.Do("POST", fmt.Sprintf("/api/latest/fleet/software/titles/%d/package/token?%s", titleID, bothIDs), nil, http.StatusBadRequest)
+	tokenRes.Body.Close()
 }

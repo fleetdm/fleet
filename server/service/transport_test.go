@@ -2,11 +2,13 @@ package service
 
 import (
 	"fmt"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"strings"
 	"testing"
 
+	"github.com/fleetdm/fleet/v4/server/contexts/logging"
 	"github.com/fleetdm/fleet/v4/server/ptr"
 
 	"github.com/fleetdm/fleet/v4/server/fleet"
@@ -814,4 +816,28 @@ func TestHostListOptionsSoftwarePackageIDAlias(t *testing.T) {
 			require.Equal(t, c.wantID, opt.SoftwareInstallerIDFilter)
 		})
 	}
+}
+
+func TestHostListOptionsDeprecationWarningFires(t *testing.T) {
+	// The decoder helpers only receive *http.Request, so the deprecation
+	// warning goes out through r.Context(). This test asserts that MakeDecoder
+	// aligning r.Context() with the enriched ctx is actually load-bearing:
+	// without it, logging.WithExtras silently drops the attach and nothing
+	// logs for the hosts-filter deprecated name.
+	u, err := url.Parse("/foo?software_title_id=5&software_installer_id=7")
+	require.NoError(t, err)
+
+	lc := &logging.LoggingContext{}
+	ctx := logging.NewContext(t.Context(), lc)
+	r := (&http.Request{URL: u}).WithContext(ctx)
+
+	_, err = hostListOptionsFromRequest(r)
+	require.NoError(t, err)
+
+	require.Equal(t, []any{
+		"deprecated_parameter", "software_installer_id",
+		"deprecation_warning", `The "software_installer_id" parameter is deprecated. Use "software_package_id" instead.`,
+	}, lc.Extras)
+	require.NotNil(t, lc.ForceLevel)
+	require.Equal(t, slog.LevelWarn, *lc.ForceLevel)
 }
