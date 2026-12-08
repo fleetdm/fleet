@@ -387,7 +387,7 @@ Reference: https://fleetdm.com/pricing
 
 1. Verify able to configure Disk encryption (Windows). Do not enable BitLocker PIN required yet.
 2. Verify host enrolled with Disk encryption enforced successfully encrypts.
-3. Verify the BitLocker recovery key is escrowed and can be viewed from Host details. On an upgraded instance, also verify a key escrowed before the upgrade can still be viewed.
+3. Verify the BitLocker recovery key is escrowed and can be viewed from Host details.
 4. On Fleet, enable BitLocker PIN required for the fleet containing this host.
 5. On host, create a standard level local user.
 6. Verify the local non-admin user can set the BitLocker PIN from the **My device** page to satisfy the Fleet requirement.
