@@ -1878,7 +1878,7 @@ None.
 `state` is one of:
 
 - `""`: Google isn't configured. `customer_id` and `admin_email` are `""`.
-- `"pending"`: Fleet is connecting, or fleetdm.com stopped answering during the last attempt. The next attempt first asks fleetdm.com whether that one completed.
+- `"pending"`: Fleet is connecting, or fleetdm.com stopped answering during the last attempt.
 - `"connected"`: Fleet marks hosts as managed in Google.
 - `"delegation_failed"`: Google refused the service account. Fleet only calls Google when it marks or unmarks a host, so this shows up the next time a host registers, or is deleted, unenrolled, or has its Google device ID removed. Fleet then checks again every 5 minutes, and `error_message` has Google's reason. Hosts that are already marked stay marked.
 - `"registration_failed"`: Fleet couldn't reach fleetdm.com, or fleetdm.com refused the connection. `error_message` has the reason.

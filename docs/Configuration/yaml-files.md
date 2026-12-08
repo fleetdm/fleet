@@ -1443,7 +1443,7 @@ Turning on Google conditional access marks company-owned iOS, iPadOS, and Androi
 
 Fleet checks the key with Google when it changes, including in a dry run (`fleetctl gitops --dry-run`).
 
-If fleetdm.com refuses the connection, the run fails with the reason, and a run with the same settings doesn't try again. Fix the cause, then save the settings in Fleet under **Settings > Integrations > Conditional access**, or send [Update Google](https://fleetdm.com/docs/rest-api/rest-api#update-google) with an empty body.
+If fleetdm.com refuses the connection, the run fails with the reason. Runs with the same settings don't try again. Fix the cause, then save the settings in Fleet under **Settings > Integrations > Conditional access**, or send [Update Google](https://fleetdm.com/docs/rest-api/rest-api#update-google) with an empty body.
 
 To turn off Google conditional access, remove `google_conditional_access`. This deletes the key, so you need to set `api_key_json` to turn it back on. If Fleet can't reach fleetdm.com, the run fails and nothing changes. It doesn't unmark hosts in Google. Learn how to [disable Google conditional access](https://fleetdm.com/guides/google-conditional-access-integration#disable).
 

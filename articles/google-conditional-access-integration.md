@@ -21,7 +21,7 @@ How it works:
 - Network access:
   - Your Fleet server can reach `fleetdm.com`, `oauth2.googleapis.com`, and `cloudidentity.googleapis.com`. See [using a proxy](https://fleetdm.com/docs/deploy/reference-architectures#conditional-access).
   - fleetdm.com can reach `/api/*/fleet/google_conditional_access/*` on your Fleet server. See [which API endpoints to expose](https://fleetdm.com/guides/what-api-endpoints-to-expose-to-the-public-internet#conditional-access-google).
-  - Your Fleet server URL uses HTTPS and a lowercase public hostname, like `https://fleet.example.com`. fleetdm.com doesn't accept an IP address or `localhost`.
+  - Your Fleet server URL uses HTTPS and a lowercase public hostname, like `https://fleet.example.com`, not an IP address or `localhost`.
 
 > **Note:** Personal (BYOD) hosts are never marked as managed, so Google blocks them once you turn on blocking in [Step 7](#step-7-turn-on-blocking).
 
@@ -83,9 +83,9 @@ https://www.googleapis.com/auth/cloud-identity.devices,https://www.googleapis.co
 
 5. Select **Authorize**.
 
-With the first scope, the service account can list your devices and mark them as managed or unmanaged. The second scope can only read your device list. Fleet uses it when you connect, to show fleetdm.com that your Google Workspace approved this Fleet server. Neither scope can read mail, files, or users.
+With the first scope, the service account can list your devices and mark them as managed or unmanaged. The second is read-only. Fleet uses it when you connect, to prove your Google Workspace approved this Fleet server. Neither scope can read mail, files, or users.
 
-> **Note:** If you connected Google before Fleet 5.1, your delegation only has the first scope. Google conditional access keeps working. Before you connect again, edit the client ID's delegation and add the second scope. You connect again when you delete the integration and set it up again, change the customer ID, or change your Fleet server URL.
+> **Note:** If you connected Google before Fleet 5.1, it keeps working. Before you connect again (delete and set it up again, change the customer ID, or change your Fleet server URL), add the second scope to the client ID's delegation.
 
 > **Note:** Delegation can take a few minutes to become active. In rare cases, Google takes up to 24 hours.
 
@@ -104,7 +104,7 @@ Learn [what fleetdm.com checks when you connect](https://fleetdm.com/guides/how-
 
 To change the customer ID or the admin email later, or to replace the key, select **Edit** on the card. You don't need to delete the integration.
 
-> **Warning:** Fleet gives fleetdm.com your Fleet server URL when it connects, and iPhone and iPad sign-ins are sent back to that URL. If you change your Fleet server URL, delete the integration and connect again with the same settings. Hosts that are already registered stay managed, and Android hosts aren't affected. Connecting again needs both scopes from [Step 3](#step-3-delegate-access-to-the-service-account).
+> **Warning:** Fleet gives fleetdm.com your Fleet server URL when it connects, and iPhone and iPad sign-ins are sent back to that URL. If you change your Fleet server URL, delete the integration and connect again with the same settings. Hosts that are already registered stay managed, and Android hosts aren't affected.
 
 You can also connect with [GitOps](https://fleetdm.com/docs/configuration/yaml-files#google-conditional-access) or the [API](https://fleetdm.com/docs/rest-api/rest-api#connect-google). If fleetdm.com refuses the connection, a GitOps run with the same settings doesn't try again. Fix the cause, then select **Edit** and **Save** on the card, or send [Update Google](https://fleetdm.com/docs/rest-api/rest-api#update-google) with an empty body.
 
@@ -239,14 +239,14 @@ Deleting the integration in Fleet doesn't unmark devices. They stay marked as ma
 - **"Couldn't connect to Google"** with a 403 or "permission denied": The user from Step 1 is missing the **Mobile Device Management** privilege, the customer ID is wrong, or the Cloud Identity API from Step 2 isn't enabled.
 - **"Missing required private key"**: Configure the [server private key](https://fleetdm.com/learn-more-about/fleet-server-private-key), restart Fleet, and connect again.
 - **"Couldn't connect to Google with the read-only devices scope"**: The delegation from Step 3 is missing the `cloud-identity.devices.readonly` scope, or the change isn't active yet. Add the scope, wait a few minutes, and try again.
-- **"Couldn't register with fleetdm.com"**: Your Fleet server can't reach fleetdm.com, or fleetdm.com stopped answering. Try again. Fleet first asks fleetdm.com whether the earlier attempt completed.
+- **"Couldn't register with fleetdm.com"**: Your Fleet server can't reach fleetdm.com, or fleetdm.com stopped answering. Try again.
 - **"This Google customer ID is already connected to another Fleet server."**: Delete the integration on the other server first. If that server is gone, contact [Fleet support](https://fleetdm.com/support).
 - **"Google didn't accept this service account for the customer ID."**: The customer ID isn't the Google Workspace that delegated the service account, or the delegation is missing the `cloud-identity.devices.readonly` scope. Check both and connect again.
 - **"fleetdm.com couldn't use this server's proof."**: Check that your Fleet server's clock is correct and connect again.
-- **"The connection attempt expired."**: Connect again. An attempt expires after 10 minutes.
+- **"The connection attempt expired."**: Connect again.
 - **"fleetdm.com didn't accept this Fleet server's URL."**: Your Fleet server URL has to use HTTPS and a lowercase public hostname. See [Prerequisites](#prerequisites).
-- **"fleetdm.com couldn't reach Google to check this server's proof."**: Try again in a few minutes. A GitOps run with the same settings also tries again.
-- **"Couldn't delete the registration on fleetdm.com"**: Your Fleet server can't reach fleetdm.com, and nothing changed. This can happen when you delete the integration or change the customer ID. Try again.
+- **"fleetdm.com couldn't reach Google to check this server's proof."**: Try again in a few minutes.
+- **"Couldn't delete the registration on fleetdm.com"**: Your Fleet server can't reach fleetdm.com. Nothing changed. Try again.
 - **The Google card shows an error after it was connected**: Google refused Fleet's service account when Fleet last had a device to mark or unmark. The key was deleted in Google Cloud, the delegation was removed, or the admin user lost its role. Fix it in Google, or select **Edit** to upload a new key. Fleet checks again every 5 minutes and clears the error once Google accepts the service account. Devices stay managed in the meantime.
 - **iPhone or iPad: "Sign in to Gmail on this device, then open this page again."** although Gmail is signed in: Gmail doesn't have the configuration from Step 5. Check that Fleet installed Gmail and that `partner` is spelled as shown. Then ask the end user to quit and reopen Gmail.
 - **iPhone or iPad: Self-service opens with no sign-in**: The host is already registered, isn't **On (automatic)**, or the end user closed the Google page 3 times in 24 hours. A company iPhone or iPad enrolled without Apple Business shows as **On (manual)**, and Fleet doesn't register it.
