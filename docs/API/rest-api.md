@@ -3437,6 +3437,8 @@ _Available in Fleet Premium._
 | enable_disk_encryption                 | boolean | Windows hosts that are "Unassigned" will have disk encryption enabled if set to true. |
 | require_bitlocker_pin                  | boolean | End users on Windows hosts that are "Unassigned" will be required to set a BitLocker PIN if set to true. `windows_settings.enable_disk_encryption` must be set to true. When the PIN is set, it's required to unlock Windows host during startup. |
 
+Turning on `apple_settings.enable_disk_encryption`, `apple_settings.enable_escrow_disk_encryption_key`, or `windows_settings.enable_disk_encryption` (or the deprecated `enable_disk_encryption`) fails if a custom disk encryption profile already exists for "Unassigned" hosts. Learn more in [Update disk encryption](#update-disk-encryption).
+
 <br/>
 
 ##### mdm.windows_automatic_enrollment
@@ -9496,6 +9498,14 @@ For a self-service profile, labels decide which hosts can see the profile. The p
 If the response is `Status: 409 Conflict`, the body may include additional error details in the case
 of duplicate payload display name or duplicate payload identifier (macOS profiles).
 
+A profile with disk encryption settings (FileVault payloads for macOS, BitLocker settings for Windows) can't be added to a fleet that enforces disk encryption on that platform. The response is `Status: 400` with "Couldn't add profile. Disk encryption is already enforced. Turn off disk encryption enforcement first." There are three exceptions:
+
+- For macOS, a `com.apple.MCX` payload only conflicts if it sets `DestroyFVKeyOnStandby` or `dontAllowFDEEnable`.
+- For macOS, if the fleet only escrows the recovery key (`enable_escrow_disk_encryption_key` without `enable_disk_encryption`), only profiles with an `FDERecoveryKeyEscrow` payload conflict.
+- For Windows, profiles that only include these [BitLocker CSP](https://learn.microsoft.com/en-us/windows/client-management/mdm/bitlocker-csp) settings for removable drives and fixed data drives don't conflict: `RemovableDrivesRequireEncryption`, `RemovableDrivesConfigureBDE`, `RemovableDrivesEncryptionType`, `RemovableDrivesExcludedFromEncryption`, `FixedDrivesRequireEncryption`, `FixedDrivesRecoveryOptions`, and `FixedDrivesEncryptionType`.
+
+If the [`mdm.enable_custom_disk_encryption`](https://fleetdm.com/docs/configuration/fleet-server-configuration#mdm-enable-custom-disk-encryption) server setting is `false`, profiles with disk encryption settings are always rejected.
+
 #### Example
 
 Add a new configuration profile to be applied to macOS hosts
@@ -9750,6 +9760,8 @@ You can upload a new profile file to replace the contents of the existing profil
 - **Android profiles** (`.json`): There's no identifier to match, so the new file's settings can differ completely from the ones it replaces.
 
 If a `.mobileconfig` or DDM profile doesn't have the required identifier, the request is rejected.
+
+If the new file includes disk encryption settings, the same rules as [Create configuration profile](#create-configuration-profile) apply.
 
 Renaming a profile doesn't change its `profile_uuid` or which hosts it targets, and doesn't reinstall it on hosts unless the contents changed too. If another configuration profile in the same fleet already uses the new name, the request is rejected with a `409` status.
 
@@ -10176,6 +10188,8 @@ For requests with 100+ profiles, requests will take 5+ seconds.
 
 For each `profile`, `labels_exclude_any` can be combined with either `labels_include_all` or `labels_include_any`, but `labels_include_all` and `labels_include_any` cannot be combined with each other. If neither is set, all hosts on the specified platform are targeted.
 
+Profiles with disk encryption settings follow the same rules as [Create configuration profile](#create-configuration-profile), checked against the fleet's current disk encryption settings.
+
 > `display_name` is deprecated. Please use `name` instead.
 
 #### Example
@@ -10561,6 +10575,14 @@ _Available in Fleet Premium_
 | ---------------------             | ------- | -------------------------------------------------------------------------------------------------------- |
 | enable_escrow_disk_encryption_key | boolean | Specifies whether Fleet stores the disk encryption recovery key without prompting users to turn on disk encryption. Set to true when a third-party tool handles enforcement. |
 
+Turning on disk encryption for a platform fails if the fleet already has a custom disk encryption profile for that platform. The response is `Status: 400` with "Couldn't update disk encryption settings. A custom disk encryption profile already exists. Remove the custom profile first."
+
+- `macos_settings.enable_disk_encryption` conflicts with any profile with FileVault payloads. A `com.apple.MCX` payload only counts if it sets `DestroyFVKeyOnStandby` or `dontAllowFDEEnable`.
+- `macos_settings.enable_escrow_disk_encryption_key` only conflicts with profiles with an `FDERecoveryKeyEscrow` payload.
+- `windows_settings.enable_disk_encryption` conflicts with any profile with BitLocker settings, except profiles that only include removable drive and fixed data drive settings.
+- The deprecated `enable_disk_encryption` turns on all of these, so it conflicts with any of these profiles.
+
+Settings that are already on aren't checked again.
 
 #### Example
 
@@ -18669,6 +18691,9 @@ Omitting `host_activities_webhook` from a `webhook_settings` update leaves the s
 | ---------------------                   | ------- | -------------------------------------------------------------------------------------------------------|
 | enable_disk_encryption                  | boolean | Hosts that belong to this fleet will have disk encryption enabled if set to true. |
 | require_bitlocker_pin                   | boolean | End users on Windows hosts that are "Unassigned" will be required to set a BitLocker PIN if set to true. `windows_settings.enable_disk_encryption` must be set to true. When the PIN is set, it's required to unlock Windows host during startup. |
+
+Turning on `apple_settings.enable_disk_encryption`, `apple_settings.enable_escrow_disk_encryption_key`, or `windows_settings.enable_disk_encryption` (or the deprecated `enable_disk_encryption`) fails if the fleet already has a custom disk encryption profile. Learn more in [Update disk encryption](#update-disk-encryption).
+
 <br/>
 
 ##### mdm.linux_settings

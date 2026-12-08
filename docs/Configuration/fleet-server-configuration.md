@@ -4039,7 +4039,7 @@ If you have an [Apple Developer account that is enabled as an MDM vendor](https:
 
 ### mdm.enable_custom_disk_encryption
 
-> `mdm.enable_custom_filevault` is deprecated as of Fleet 4.90.0 and `mdm.enable_custom_os_updates_and_filevault` is deprecated as of Fleet 4.87.0. Both are maintained for backwards compatibility. Please use `mdm.enable_custom_disk_encryption` instead. As of Fleet 4.87.0, custom OS updates are enabled by default.
+> `mdm.enable_custom_filevault` is deprecated as of Fleet 4.90.0 and `mdm.enable_custom_os_updates_and_filevault` is deprecated as of Fleet 4.87.0. Both are maintained for backwards compatibility. Please use `mdm.enable_custom_disk_encryption` instead. As of Fleet 4.87.0, custom OS updates are enabled by default. If any of these settings is `false`, custom disk encryption profiles are blocked, even if another one is `true`.
 
 *Available in Fleet Premium.*
 
@@ -4047,11 +4047,11 @@ For macOS, allows users to add custom macOS [configuration profiles](https://fle
 
 For Windows, allows users to add custom Windows profiles for BitLocker.
 
-> Enabling this option may cause conflicts between your custom disk encryption configuration profiles and the profiles Fleet manages under the hood when [Fleet's disk encryption](https://fleetdm.com/guides/enforce-disk-encryption) is enabled.
+As of Fleet 5.2.0, this setting is on by default. Set it to `false` to block custom disk encryption profiles. In Fleet Free, they're always blocked.
 
-See the [Custom disk encryption profiles guide](https://fleetdm.com/guides/custom-disk-encryption-profiles) for step-by-step instructions.
+A custom disk encryption profile can't be used together with [Fleet's disk encryption](https://fleetdm.com/guides/enforce-disk-encryption) on the same platform. Fleet won't add a custom profile to a fleet that enforces disk encryption, and won't turn on disk encryption for a fleet that has a custom profile. Some profiles are exceptions. Learn more in the [Custom disk encryption profiles guide](https://fleetdm.com/guides/custom-disk-encryption-profiles).
 
-- Default value: `false`
+- Default value: `true`
 - Environment variable: `FLEET_MDM_ENABLE_CUSTOM_DISK_ENCRYPTION`
 - Config file format:
   ```yaml

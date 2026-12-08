@@ -597,6 +597,8 @@ _Available in Fleet Premium._
 - `enable_disk_encryption` specifies whether or not to enforce disk encryption on macOS hosts (default: `false`). _Available in Fleet Premium._
 - `enable_escrow_disk_encryption_key` specifies whether Fleet escrows the Filevault recovery key for macOS hosts (default: `false`). When set to `true`, for keys to be escrowed, `enable_disk_encryption` must be set to `true` or Filevault must be enabled by another means(such as a custom Filevault profile, or manually by users). _Available in Fleet Premium._
 
+> A fleet can't have `enable_disk_encryption` set to `true` and a configuration profile with FileVault payloads. A `com.apple.MCX` payload only counts if it sets `DestroyFVKeyOnStandby` or `dontAllowFDEEnable`. If only `enable_escrow_disk_encryption_key` is `true`, only profiles with an `FDERecoveryKeyEscrow` payload conflict. The deprecated `controls.enable_disk_encryption` counts as both. `fleetctl gitops` returns an error when a fleet has both. To switch between a custom FileVault profile and Fleet's disk encryption, make the change in two steps: remove one and run `fleetctl gitops`, then add the other and run it again.
+
 ### windows_settings
 
 - `configuration_profiles` is a list of Windows configuration profiles (.xml). See notes on [referencing and targeting confguration profiles](#referencing-and-targeting-configuration-profiles).
@@ -604,6 +606,8 @@ _Available in Fleet Premium._
   - `description` specifies an optional description for the profile.
 - `enable_disk_encryption` specifies whether or not to enforce disk encryption on Windows hosts (default: `false`). _Available in Fleet Premium._
 - `require_bitlocker_pin` specifies whether or not to require end users on Windows hosts to set a BitLocker PIN. When set, this PIN is required to unlock Windows hosts during startup. `windows_settings.enable_disk_encryption` must be set to `true`. (default: `false`). _Available in Fleet Premium._
+
+> A fleet can't have `enable_disk_encryption` set to `true` and a configuration profile with BitLocker settings, unless the profile only includes these [BitLocker CSP](https://learn.microsoft.com/en-us/windows/client-management/mdm/bitlocker-csp) settings for removable drives and fixed data drives: `RemovableDrivesRequireEncryption`, `RemovableDrivesConfigureBDE`, `RemovableDrivesEncryptionType`, `RemovableDrivesExcludedFromEncryption`, `FixedDrivesRequireEncryption`, `FixedDrivesRecoveryOptions`, and `FixedDrivesEncryptionType`. The deprecated `controls.enable_disk_encryption` counts as `enable_disk_encryption`. `fleetctl gitops` returns an error when a fleet has both. To switch between a custom BitLocker profile and Fleet's disk encryption, make the change in two steps: remove one and run `fleetctl gitops`, then add the other and run it again.
 
 ### linux_settings
 
