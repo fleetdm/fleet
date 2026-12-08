@@ -5128,8 +5128,8 @@ func (s *integrationEnterpriseTestSuite) TestPackageFieldNameAliases() {
 
 	content := "#!/bin/bash\necho 'alias test'\n"
 
-	rawMultipart := func(method, path string) []byte {
-		fr, err := fleet.NewTempFileReader(strings.NewReader(content), func() string { return t.TempDir() })
+	rawMultipart := func(method, path, fileContent string) []byte {
+		fr, err := fleet.NewTempFileReader(strings.NewReader(fileContent), func() string { return t.TempDir() })
 		require.NoError(t, err)
 		defer fr.Close()
 		var body bytes.Buffer
@@ -5154,7 +5154,7 @@ func (s *integrationEnterpriseTestSuite) TestPackageFieldNameAliases() {
 
 	// POST returns both `package` and `software_package` wrappers with the same
 	// installer, and the installer carries `id` alongside `installer_id`.
-	postBody := rawMultipart("POST", "/api/latest/fleet/software/package")
+	postBody := rawMultipart("POST", "/api/latest/fleet/software/package", content)
 	var postMap map[string]any
 	require.NoError(t, json.Unmarshal(postBody, &postMap))
 	pkg, ok := postMap["package"].(map[string]any)
@@ -5190,8 +5190,46 @@ func (s *integrationEnterpriseTestSuite) TestPackageFieldNameAliases() {
 	first := packages[0].(map[string]any)
 	require.Equal(t, first["id"], first["installer_id"], "id alias should match installer_id in packages[]")
 
+	// Upload a second package to the same title so the list endpoint returns
+	// two packages. GET /software/titles must assign `id` for every row in
+	// GetSoftwarePackagesForTitles' slice-scan, not just the first.
+	secondContent := "#!/bin/bash\necho 'alias test 2'\n"
+	secondUpload := rawMultipart("POST", "/api/latest/fleet/software/package", secondContent)
+	var secondMap map[string]any
+	require.NoError(t, json.Unmarshal(secondUpload, &secondMap))
+	secondPkg := secondMap["package"].(map[string]any)
+	secondInstallerID := uint(secondPkg["installer_id"].(float64))
+	require.NotEqual(t, installerID, secondInstallerID, "second upload should produce a distinct package")
+
+	// GET /software/titles (list) exercises GetSoftwarePackagesForTitles and
+	// returns both packages. Every package must carry `id == installer_id`.
+	rawList := s.Do("GET", "/api/latest/fleet/software/titles", nil,
+		http.StatusOK, "fleet_id", fmt.Sprintf("%d", team.ID), "available_for_install", "true")
+	defer rawList.Body.Close()
+	rawListBody, err := io.ReadAll(rawList.Body)
+	require.NoError(t, err)
+	var listMap map[string]any
+	require.NoError(t, json.Unmarshal(rawListBody, &listMap))
+	listTitles := listMap["software_titles"].([]any)
+	var foundTitle map[string]any
+	for _, tt := range listTitles {
+		ttMap := tt.(map[string]any)
+		if uint(ttMap["id"].(float64)) == titleID {
+			foundTitle = ttMap
+			break
+		}
+	}
+	require.NotNil(t, foundTitle, "title should appear on GET /software/titles")
+	listPackages := foundTitle["packages"].([]any)
+	require.Len(t, listPackages, 2, "list endpoint should return both packages")
+	for i, p := range listPackages {
+		pmap := p.(map[string]any)
+		require.Equal(t, pmap["id"], pmap["installer_id"], "packages[%d] id alias should match installer_id on list endpoint", i)
+		require.NotEqual(t, float64(0), pmap["id"], "packages[%d] id should not be zero", i)
+	}
+
 	// PATCH returns both `package` and `software_installer` wrappers.
-	patchBody := rawMultipart("PATCH", fmt.Sprintf("/api/latest/fleet/software/titles/%d/packages/%d", titleID, installerID))
+	patchBody := rawMultipart("PATCH", fmt.Sprintf("/api/latest/fleet/software/titles/%d/packages/%d", titleID, installerID), content)
 	var patchMap map[string]any
 	require.NoError(t, json.Unmarshal(patchBody, &patchMap))
 	patchPkg, ok := patchMap["package"].(map[string]any)
