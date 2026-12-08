@@ -171,15 +171,18 @@ To run a script on many hosts at once, see [batch script execution](https://flee
 
 ### GitOps
 
-1. Add the scripts and profiles to your GitOps repository. In a repository created with `fleetctl new`, `fleets/workstations.yml` already picks up any `.mobileconfig` in `platforms/macos/configuration-profiles/`. The examples below keep the scripts in `lib/claude/`, because one `.sh` script covers both macOS and Linux. If you save them somewhere else, change the paths to match.
-2. Add the scripts to the existing `controls.scripts` list in your fleet file, for example `fleets/workstations.yml`:
+1. Save the files in these folders, which follow the layout from `fleetctl new`:
+   - `claude-code-settings.mobileconfig` and `claude-desktop-settings.mobileconfig` in `platforms/macos/configuration-profiles/`
+   - `claude-code-managed-settings.ps1` and `claude-desktop-settings.ps1` in `platforms/windows/scripts/`
+   - `claude-code-managed-settings.sh` in `platforms/all/scripts/`, because one script covers both macOS and Linux
+
+   In that layout, `fleets/workstations.yml` already picks up the profiles and the Windows scripts. If your repository uses a different layout, change the paths in this guide to match.
+2. Add the macOS and Linux script to the existing `controls.scripts` list in your fleet file, for example `fleets/workstations.yml`. No glob picks up `platforms/all/scripts/`:
 
    ```yaml
    controls:
      scripts:
-       - path: ../lib/claude/claude-code-managed-settings.sh
-       - path: ../lib/claude/claude-code-managed-settings.ps1
-       - path: ../lib/claude/claude-desktop-settings.ps1
+       - path: ../platforms/all/scripts/claude-code-managed-settings.sh
    ```
 
 3. Commit your changes and open a pull request. Your CI runs a dry run. After you merge, `fleetctl gitops` uploads the scripts and the profiles.
@@ -207,28 +210,28 @@ If you deploy the Claude Code profile to your Macs, leave out the macOS policy. 
        resolution: Fleet redeploys the file automatically. To do it yourself, run claude-code-managed-settings.sh from Fleet.
        query: "SELECT 1 FROM hash WHERE path = '/Library/Application Support/ClaudeCode/managed-settings.json' AND sha256 = '<sha256>';"
        run_script:
-         path: ../lib/claude/claude-code-managed-settings.sh
+         path: ../platforms/all/scripts/claude-code-managed-settings.sh
      - name: Claude Code managed settings current (Linux)
        platform: linux
        description: Checks that the Claude Code managed settings file matches the policy in Git.
        resolution: Fleet redeploys the file automatically. To do it yourself, run claude-code-managed-settings.sh from Fleet.
        query: "SELECT 1 FROM hash WHERE path = '/etc/claude-code/managed-settings.json' AND sha256 = '<sha256>';"
        run_script:
-         path: ../lib/claude/claude-code-managed-settings.sh
+         path: ../platforms/all/scripts/claude-code-managed-settings.sh
      - name: Claude Code managed settings current (Windows)
        platform: windows
        description: Checks that the Claude Code managed settings file matches the policy in Git.
        resolution: Fleet redeploys the file automatically. To do it yourself, run claude-code-managed-settings.ps1 from Fleet.
        query: "SELECT 1 FROM hash WHERE path = 'C:\\Program Files\\ClaudeCode\\managed-settings.json' AND sha256 = '<sha256>';"
        run_script:
-         path: ../lib/claude/claude-code-managed-settings.ps1
+         path: ../platforms/windows/scripts/claude-code-managed-settings.ps1
      - name: Claude Desktop settings applied (Windows)
        platform: windows
        description: Checks that Claude Desktop's local MCP servers are turned off.
        resolution: Fleet reapplies the setting automatically. To do it yourself, run claude-desktop-settings.ps1 from Fleet.
        query: "SELECT 1 FROM registry WHERE path = 'HKEY_LOCAL_MACHINE\\SOFTWARE\\Policies\\Claude\\isLocalDevMcpEnabled' AND data = '0';"
        run_script:
-         path: ../lib/claude/claude-desktop-settings.ps1
+         path: ../platforms/windows/scripts/claude-desktop-settings.ps1
    ```
 
 To do the same in the Fleet UI, go to **Policies**, select your fleet, and select **Add policy** for each query. Then select **Manage automations > Run script**, check each policy, and pick its script.
