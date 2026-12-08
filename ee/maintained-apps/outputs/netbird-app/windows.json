@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "0.84.1",
+      "version": "0.85.0",
       "queries": {
         "exists": "SELECT 1 FROM programs WHERE name = 'NetBird' AND publisher = 'NetBird GmbH';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'NetBird' AND publisher = 'NetBird GmbH' AND version_compare(version, '0.84.1') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'NetBird' AND publisher = 'NetBird GmbH' AND version_compare(version, '0.85.0') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'netbird-ui.exe');"
       },
-      "installer_url": "https://github.com/netbirdio/netbird/releases/download/v0.84.1/netbird_installer_0.84.1_windows_amd64.msi",
+      "installer_url": "https://github.com/netbirdio/netbird/releases/download/v0.85.0/netbird_installer_0.85.0_windows_amd64.msi",
       "install_script_ref": "22e48c46",
       "uninstall_script_ref": "b8620277",
-      "sha256": "907ffe976c2be350b814de1df9f5aea5039d97aeaed1ce3a7c6e2786c2cce7e8",
+      "sha256": "c42e765c1f7531a0087a64be2238fd63274b8781dc6dc42166f2b1f3060bd1b3",
       "default_categories": [
         "Productivity"
       ],
