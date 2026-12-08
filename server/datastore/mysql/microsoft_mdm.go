@@ -299,6 +299,10 @@ func (ds *Datastore) MDMWindowsGetEnrolledDeviceByID(ctx context.Context, enroll
 }
 
 func (ds *Datastore) MDMWindowsGetEnrolledDeviceWithHostUUID(ctx context.Context, hostUUID string) (*fleet.MDMWindowsEnrolledDevice, error) {
+	// No host owns a whitespace-only UUID, so it can't identify one.
+	if isBlankHostUUID(hostUUID) {
+		return nil, ctxerr.Wrap(ctx, notFound("MDMWindowsEnrolledDevice").WithMessage(hostUUID))
+	}
 	// Only fetch the most recently enrolled entry which matches the one we enqueue commands for. An unlinked enrollment has an
 	// empty host_uuid, which a blank UUID would otherwise match.
 	stmt := `SELECT
