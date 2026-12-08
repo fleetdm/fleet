@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "1.11.1",
+      "version": "1.11.2",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'com.uaudio.ua-connect';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.uaudio.ua-connect' AND version_compare(bundle_short_version, '1.11.1') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.uaudio.ua-connect' AND version_compare(bundle_short_version, '1.11.2') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'com.uaudio.ua-connect' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://builds.uaudio.com/apps/UA_Connect/UA_Connect_1_11_1_3924_Mac.dmg",
+      "installer_url": "https://builds.uaudio.com/apps/UA_Connect/UA_Connect_1_11_2_3961_Mac.dmg",
       "install_script_ref": "2a623b1b",
       "uninstall_script_ref": "c5dd1489",
-      "sha256": "04798fd3386dd02e6419aaa5c5936bfb7002e33a01f320810e766612afd335c0",
+      "sha256": "2e0b1721efbaac421c308610abd5bdf9056ccadf788e7912a85afc35094dd7a0",
       "default_categories": [
         "Productivity"
       ]

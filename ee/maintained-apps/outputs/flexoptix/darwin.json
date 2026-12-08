@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "5.71.0-latest",
+      "version": "5.72.0-latest",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'net.flexoptix.flexoptix.app';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'net.flexoptix.flexoptix.app' AND version_compare(bundle_short_version, '5.71.0-latest') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'net.flexoptix.flexoptix.app' AND version_compare(bundle_short_version, '5.72.0-latest') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'net.flexoptix.flexoptix.app' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://flexbox.reconfigure.me/download/electron/mac/arm64/FLEXOPTIX%20App-5.71.0-latest-arm64.dmg",
+      "installer_url": "https://flexbox.reconfigure.me/download/electron/mac/arm64/FLEXOPTIX%20App-5.72.0-latest-arm64.dmg",
       "install_script_ref": "e99c8b9b",
       "uninstall_script_ref": "a9ebd729",
-      "sha256": "bbeca029f0588cb60f41052f12f7a80b4f43d07b113aeab592e0f05c0b667252",
+      "sha256": "41962b9739cf5c4d305da486f5a116cc93300875d0e0fd19da732608d42520b8",
       "default_categories": [
         "Productivity"
       ]
