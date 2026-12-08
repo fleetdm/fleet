@@ -216,7 +216,7 @@ fi
 detach_dmg "$MOUNT_POINT"
 # copy to the applications folder
 quit_and_track_application 'com.t3tools.t3code' || exit 1
-sudo rm -rf "$APPDIR/.T3 Code (Beta).app.fleet-new"
+sudo rm -rf "$APPDIR/.T3 Code (Beta).app.fleet-new" || exit 1
 if ! sudo cp -R "$TMPDIR/T3 Code (Beta).app" "$APPDIR/.T3 Code (Beta).app.fleet-new"; then
 	sudo rm -rf "$APPDIR/.T3 Code (Beta).app.fleet-new"
 	exit 1

@@ -218,7 +218,7 @@ fi
 detach_dmg "$MOUNT_POINT"
 # copy to the applications folder
 quit_and_track_application 'com.superset.desktop' || exit 1
-sudo rm -rf "$APPDIR/.Paradev.app.fleet-new"
+sudo rm -rf "$APPDIR/.Paradev.app.fleet-new" || exit 1
 if ! sudo cp -R "$TMPDIR/Paradev.app" "$APPDIR/.Paradev.app.fleet-new"; then
 	sudo rm -rf "$APPDIR/.Paradev.app.fleet-new"
 	exit 1

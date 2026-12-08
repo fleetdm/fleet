@@ -195,7 +195,7 @@ fi
 tar -xzf "$TARBALL" -C "$TMPDIR" || exit 1
 # copy to the applications folder
 quit_and_track_application 'com.valvesoftware.steam' || exit 1
-rm -rf "$APPDIR/.Steam.app.fleet-new"
+rm -rf "$APPDIR/.Steam.app.fleet-new" || exit 1
 if ! cp -R "$TMPDIR/Steam.app" "$APPDIR/.Steam.app.fleet-new"; then
 	rm -rf "$APPDIR/.Steam.app.fleet-new"
 	exit 1

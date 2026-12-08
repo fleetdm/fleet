@@ -188,7 +188,7 @@ relaunch_application() {
 unzip "$INSTALLER_PATH" -d "$TMPDIR" || exit 1
 # copy to the applications folder
 quit_and_track_application 'com.torusknot.SourceTreeNotMAS' || exit 1
-rm -rf "$APPDIR/.Sourcetree.app.fleet-new"
+rm -rf "$APPDIR/.Sourcetree.app.fleet-new" || exit 1
 # The vendor zip stores owner-only permissions, so make the app readable by
 # non-root users after copying it.
 if ! cp -R "$TMPDIR/Sourcetree.app" "$APPDIR/.Sourcetree.app.fleet-new" || ! chmod -R go+rX "$APPDIR/.Sourcetree.app.fleet-new"; then
