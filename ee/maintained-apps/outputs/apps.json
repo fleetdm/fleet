@@ -982,18 +982,18 @@
       "description": "Badgeify is a tool to add apps to the menu bar."
     },
     {
-      "name": "balenaEtcher",
+      "name": "Etcher",
       "slug": "balenaetcher/darwin",
       "platform": "darwin",
       "unique_identifier": "io.balena.etcher",
-      "description": "balenaEtcher is a tool to flash OS images to SD cards & USB drives."
+      "description": "Etcher is a tool to flash OS images to SD cards & USB drives."
     },
     {
-      "name": "balenaEtcher",
+      "name": "Etcher",
       "slug": "balenaetcher/windows",
       "platform": "windows",
-      "unique_identifier": "Etcher",
-      "description": "balenaEtcher is a tool to flash OS images to SD cards & USB drives."
+      "unique_identifier": "balenaEtcher",
+      "description": "Etcher is a tool to flash OS images to SD cards & USB drives."
     },
     {
       "name": "Balsamiq Wireframes",
