@@ -2627,6 +2627,10 @@ Modifies the Fleet's configuration with the supplied information.
     "enable_software_inventory": true,
     "additional_queries": null
   },
+  "historical_data": {
+    "uptime": true,
+    "vulnerabilities": false
+  },
   "license": {
     "tier": "free",
     "expiration": "0001-01-01T00:00:00Z"
@@ -7038,7 +7042,7 @@ If `mdm_id`, `mdm_name` or `mdm_enrollment_status` is specified, then Windows Se
 
 #### Example
 
-`GET /api/v1/fleet/hosts/report?software_version_id=123&format=csv&columns=hostname,primary_ip,platform`
+`GET /api/v1/fleet/hosts/csv?software_version_id=123&format=csv&columns=hostname,primary_ip,platform`
 
 ##### Default response
 
@@ -16185,8 +16189,6 @@ You can add more than one version of the same app to a fleet. Fleet always insta
 
 Only one of `labels_include_all`, `labels_include_any` or `labels_exclude_any` can be specified. If none are specified, all hosts are targeted.
 
-An Apple App Store app can be added to a fleet from only one VPP token per platform. Fleet uses that VPP token for all requests to Apple related to the app in that fleet, like assigning licenses. To add the app from a different VPP token, delete the app from the fleet and add it again.
-
 `configuration` supports all fields from [Android application policy](https://developers.google.com/android/management/reference/rest/v1/enterprises.policies#ApplicationPolicy) except `packageName` and `installType`. Configuration keys vary by app. Refer to the app vendor's documentation for available managed configuration options. For example, see [Zoom's Android managed configuration](https://support.zoom.com/hc/en/article?id=zm_kb&sysparm_article=KB0064790) or [GlobalProtect's Android configuration](https://docs.paloaltonetworks.com/globalprotect/10-1/globalprotect-admin/mobile-endpoint-management/manage-the-globalprotect-app-using-other-third-party-mdms/configure-the-globalprotect-app-for-android).
 
 An Apple App Store app can be added to a fleet from only one VPP token per platform. Fleet uses that VPP token for all requests to Apple related to the app in that fleet, like assigning licenses. To add the app from a different VPP token, delete the app from the fleet and add it again.
@@ -18049,14 +18051,15 @@ Omitting `host_activities_webhook` from a `webhook_settings` update leaves the s
 
 <br/>
 
-
 #### host_data_collection
 
 | Name                              | Type    | Description   |
 | ---------------------             | ------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | enable_software_inventory         | boolean  | Whether to enable software inventory for this fleet. If this key is omitted, the previously-configured value does not change. |
 
-###### Example request body
+<br/>
+
+##### Example request body
 
 ```json
 {
@@ -18082,7 +18085,9 @@ Sub-keys mirror the global `historical_data` shape and default to
 global sub-key AND this fleet's sub-key are `true`. Sub-keys omitted from
 the PATCH body retain their current stored value.
 
-###### Example request body
+<br/>
+
+##### Example request body
 
 ```json
 {
@@ -18091,7 +18096,6 @@ the PATCH body retain their current stored value.
   }
 }
 ```
-
 
 ### Add users to fleet
 
