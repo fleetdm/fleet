@@ -8,7 +8,7 @@ It covers Claude Code on macOS, Windows, and Linux, and Claude Desktop on macOS 
 
 - fleetd 1.59.0 or later on your hosts, which adds the `ai_tools` table
 - Scripts enabled on your hosts (on by default for macOS hosts enrolled in Fleet MDM, and [set up separately](https://fleetdm.com/guides/scripts#enable-scripts) for other platforms)
-- macOS hosts enrolled in Fleet MDM, to deploy the Claude Desktop profile
+- macOS hosts enrolled in Fleet MDM, to deploy configuration profiles
 - Optional, for GitOps: a repository created with `fleetctl new` ([install fleetctl](https://fleetdm.com/guides/fleetctl#installing-fleetctl) first)
 - Optional, to fix drift automatically: Fleet Premium, because script policy automations are a Premium feature
 
@@ -17,6 +17,8 @@ It covers Claude Code on macOS, Windows, and Linux, and Claude Desktop on macOS 
 ## Write the Claude Code policy
 
 Claude Code reads `managed-settings.json` from a system directory. No setting in a user's `~/.claude/settings.json` or in a project can override it.
+
+On macOS hosts enrolled in Fleet MDM, you can deploy the same policy as a configuration profile instead. See [Use a configuration profile on macOS](#use-a-configuration-profile-on-macos).
 
 | OS | Path |
 | --- | --- |
@@ -107,6 +109,83 @@ New-Item -ItemType Directory -Path $dir -Force | Out-Null
 [System.IO.File]::WriteAllText((Join-Path $dir 'managed-settings.json'), $json, (New-Object System.Text.UTF8Encoding($false)))
 ```
 
+### Use a configuration profile on macOS
+
+Claude Code also reads policy from the `com.anthropic.claudecode` managed preferences domain. It takes the same top-level keys as `managed-settings.json`. Nested settings become dictionaries and lists become arrays.
+
+On Macs enrolled in Fleet MDM, a profile has two advantages over the script:
+
+- Fleet sends it automatically and shows whether each host has it.
+- You don't need a policy to catch drift, because MDM keeps the profile in place.
+
+Use the script for Linux, Windows, and Macs that aren't enrolled in Fleet MDM.
+
+> **Warning:** Deploy the profile or the file to a Mac, not both. The profile ranks above the file, so Claude Code ignores most of the file when both are present. If a host already has the file, delete `/Library/Application Support/ClaudeCode/managed-settings.json` from it.
+
+Save this as `claude-code-settings.mobileconfig` and replace the keys with your policy:
+
+```xml
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>PayloadContent</key>
+  <array>
+    <dict>
+      <key>PayloadType</key>
+      <string>com.anthropic.claudecode</string>
+      <key>PayloadIdentifier</key>
+      <string>com.anthropic.claudecode.managed</string>
+      <key>PayloadUUID</key>
+      <string>3039A14C-89D5-4740-B65A-B48A26F20DC7</string>
+      <key>PayloadVersion</key>
+      <integer>1</integer>
+      <key>permissions</key>
+      <dict>
+        <key>deny</key>
+        <array>
+          <string>Read(./.env)</string>
+          <string>Read(./secrets/**)</string>
+        </array>
+        <key>disableBypassPermissionsMode</key>
+        <string>disable</string>
+      </dict>
+      <key>allowManagedMcpServersOnly</key>
+      <true/>
+      <key>allowedMcpServers</key>
+      <array>
+        <dict>
+          <key>serverUrl</key>
+          <string>https://api.githubcopilot.com/*</string>
+        </dict>
+      </array>
+      <key>deniedMcpServers</key>
+      <array>
+        <dict>
+          <key>serverUrl</key>
+          <string>https://*.untrusted.example.com/*</string>
+        </dict>
+      </array>
+    </dict>
+  </array>
+  <key>PayloadDisplayName</key>
+  <string>Claude Code settings</string>
+  <key>PayloadIdentifier</key>
+  <string>com.example.claude-code-settings</string>
+  <key>PayloadType</key>
+  <string>Configuration</string>
+  <key>PayloadUUID</key>
+  <string>C75BC3BF-4675-4C5E-9763-7352062213E4</string>
+  <key>PayloadVersion</key>
+  <integer>1</integer>
+</dict>
+</plist>
+```
+
+Generate new UUIDs for both `PayloadUUID` values and change `com.example` to your own identifier.
+
+> **Warning:** Claude Code refuses to start if the profile's plist is malformed. Check it with `plutil -lint claude-code-settings.mobileconfig` before you upload it.
+
 ## Write the Claude Desktop policy
 
 Claude Desktop reads policy from the `com.anthropic.claudefordesktop` preference domain on macOS and from `HKLM\SOFTWARE\Policies\Claude` on Windows. Anthropic documents only macOS and Windows. The example turns off local MCP servers with `isLocalDevMcpEnabled`.
@@ -174,14 +253,14 @@ Deploy the same files with the Fleet UI or with GitOps.
 ### Fleet UI
 
 1. Go to **Controls > Scripts**, select your fleet, and upload `claude-code-managed-settings.sh`, `claude-code-managed-settings.ps1`, and `claude-desktop-settings.ps1`.
-2. Go to **Controls > OS settings > Configuration profiles**, select **Add profile**, and upload `claude-desktop-settings.mobileconfig`.
+2. Go to **Controls > OS settings > Configuration profiles**, select **Add profile**, and upload `claude-desktop-settings.mobileconfig`. If you use the Claude Code profile, upload `claude-code-settings.mobileconfig` too.
 3. Go to **Hosts** and open a test host. Select **Actions > Run script** and pick the script for that host's platform.
 
 To run a script on many hosts at once, see [batch script execution](https://fleetdm.com/guides/scripts#batch-execute-scripts).
 
 ### GitOps
 
-1. Save the scripts in `lib/claude/` and the profile in `platforms/macos/configuration-profiles/`, where `fleets/workstations.yml` from `fleetctl new` already picks up `.mobileconfig` files.
+1. Save the scripts in `lib/claude/` and the profiles in `platforms/macos/configuration-profiles/`, where `fleets/workstations.yml` from `fleetctl new` already picks up `.mobileconfig` files.
 2. Add the scripts to the existing `controls.scripts` list in your fleet file, for example `fleets/workstations.yml`:
 
    ```yaml
@@ -192,13 +271,15 @@ To run a script on many hosts at once, see [batch script execution](https://flee
        - path: ../lib/claude/claude-desktop-settings.ps1
    ```
 
-3. Commit your changes and open a pull request. Your CI runs a dry run. After you merge, `fleetctl gitops` uploads the scripts and the profile.
+3. Commit your changes and open a pull request. Your CI runs a dry run. After you merge, `fleetctl gitops` uploads the scripts and the profiles.
 
-Fleet sends the macOS profile to hosts automatically. Scripts run only when you trigger them, so add the policies below to keep hosts in line with your files.
+Fleet sends the macOS profiles to hosts automatically. Scripts run only when you trigger them, so add the policies below to keep hosts in line with your files.
 
 ## Keep hosts in line with your policy
 
 Each policy below passes when the deployed settings match what you intend. A host that fails gets the script automatically.
+
+If you deploy the Claude Code profile to your Macs, leave out the macOS policy. Fleet already reports whether each host has the profile.
 
 1. Run each script on a test host.
 2. Get the SHA-256 hash of the file it wrote:
@@ -247,17 +328,17 @@ To do the same in the Fleet UI, go to **Policies**, select your fleet, and selec
 
 Fleet runs the scripts in the background, so users see no prompt. What changes for them:
 
-- Claude Code reads the same managed settings file in the terminal, in the IDE extensions, and in the **Code** tab in Claude Desktop. A managed key wins over the same key in a user's own settings. `/status` shows `Enterprise managed settings (file)` on the `Setting sources` line.
+- Claude Code reads the same managed settings file in the terminal, in the IDE extensions, and in the **Code** tab in Claude Desktop. A managed key wins over the same key in a user's own settings. `/status` shows `Enterprise managed settings (file)` on the `Setting sources` line, or `Enterprise managed settings (plist)` on a Mac with the profile.
 - `claude mcp add` fails for a server that isn't on your allowlist, with `Cannot add MCP server "<name>": not allowed by enterprise policy`. A server a user configured earlier disappears from `/mcp` and `claude mcp list` once your policy blocks it, with no message. Tell your users before you roll out a new restriction.
 - Have users fully quit and reopen Claude Desktop after a change. Fleet doesn't restart it for them.
 - Once any Claude Desktop policy key is set, the app hides its release channel option and stays on the Stable channel.
 
 ## Verify
 
-1. On a test host, open Claude Code and run `/status`. Confirm the `Setting sources` line includes `Enterprise managed settings (file)`.
+1. On a test host, open Claude Code and run `/status`. Confirm the `Setting sources` line includes `Enterprise managed settings (file)`, or `Enterprise managed settings (plist)` on a Mac with the profile.
 2. Run `claude mcp add --transport http test https://example.com/mcp`. Confirm it fails with `not allowed by enterprise policy`.
 3. On a Claude Desktop host, quit and reopen the app. Confirm that local MCP servers no longer load.
-4. In Fleet, open the host's details page and confirm the macOS profile shows as **Verified** and the policies pass.
+4. In Fleet, open the host's details page and confirm the macOS profiles show as **Verified** and the policies pass.
 
 ## Review AI tools on your hosts
 
@@ -297,7 +378,11 @@ Check that the file exists at the path for the host's OS and that its parent dir
 
 **Claude Code won't start after a deployment**
 
-The managed settings file isn't valid JSON. Fix the JSON in your script, update the hash in the policy, and redeploy.
+The managed settings file isn't valid JSON, or the profile's plist is malformed. Fix the JSON in your script and update the hash in the policy, or fix the profile with `plutil -lint`. Then redeploy.
+
+**A Mac ignores the managed settings file**
+
+The Mac has a Claude Code profile, which ranks above the file. Remove one of them so each Mac gets its policy from one source.
 
 **A Claude Desktop setting doesn't apply**
 
