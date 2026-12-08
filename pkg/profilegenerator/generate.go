@@ -1,5 +1,3 @@
-// Package profilegenerator generates configuration profiles from an IT admin's instructions, the way fleetdm.com's
-// generator does.
 package profilegenerator
 
 import (
@@ -39,7 +37,7 @@ type Models struct {
 	DDM ModelSettings
 }
 
-// FleetdmComModels is fleetdm.com's tuned settings.
+// FleetdmComModels is the settings tuned against the test suite.
 //
 // Each profile type is generated with the cheapest configuration measured to clear the test suite's 95% bar and its
 // latency budget.  Sonnet 5.5 at low effort was the only model to clear both for every type when models were
@@ -87,8 +85,7 @@ type Result struct {
 	Profile *GeneratedProfile
 	// Reason is why no profile was generated, when the model said.
 	Reason string
-	// Refused is the model declining to answer at all.  fleetdm.com returns it to Fleet the same way as any other
-	// profile that couldn't be generated.
+	// Refused is the model declining to answer at all.
 	Refused bool
 	// ContentDidNotMatchProfileType is a generation that went wrong rather than a decline: the model's profile wasn't
 	// the profile type asked for.
@@ -108,7 +105,7 @@ type Result struct {
 	Timings               Timings
 }
 
-// GeneratedProfile is a generated profile, as fleetdm.com returns it to Fleet.
+// GeneratedProfile is a generated profile, in the shape Fleet reads.
 type GeneratedProfile struct {
 	Profile            string              `json:"profile"`
 	ProfileFilename    string              `json:"profileFilename"`

@@ -9,8 +9,6 @@ import (
 	"github.com/stretchr/testify/assert"
 )
 
-// The expected failures are what the website's checkExpectations returns for the same input, apart from how a
-// regular expression prints.
 func TestCheck(t *testing.T) {
 	cases := []struct {
 		name          string
