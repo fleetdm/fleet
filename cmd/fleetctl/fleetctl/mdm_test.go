@@ -1761,6 +1761,9 @@ func setupDSMocks(ds *mock.Store, hostByUUID map[string]testhost, hostsByID map[
 	ds.GetHostMDMAndroidProfilesFunc = func(ctx context.Context, hostUUID string) ([]fleet.HostMDMAndroidProfile, error) {
 		return nil, nil
 	}
+	ds.HostHasAndroidPasscodeProfileFunc = func(ctx context.Context, hostUUID string) (bool, error) {
+		return false, nil
+	}
 	ds.GetHostCertificateTemplatesFunc = func(ctx context.Context, hostUUID string) ([]fleet.HostCertificateTemplate, error) {
 		return nil, nil
 	}
