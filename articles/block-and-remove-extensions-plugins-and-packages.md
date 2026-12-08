@@ -60,6 +60,6 @@ Each guide also includes a report to find specific software across your hosts, a
 <meta name="articleTitle" value="Block and remove extensions, plugins, and packages">
 <meta name="authorFullName" value="Matthew Thomas">
 <meta name="authorGitHubUsername" value="adriant172">
-<meta name="publishedOn" value="YYYY-MM-DD">
+<meta name="publishedOn" value="2026-12-08">
 <meta name="category" value="guides">
 <meta name="description" value="Find, remove, and block browser extensions, IDE plugins, and packages with Fleet, and choose the right guide for each tool.">
