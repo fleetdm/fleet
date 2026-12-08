@@ -462,14 +462,16 @@ func testWindowsZeroTouchSetupStartsWhenTheHoldEnds(t *testing.T, ds *Datastore)
 func testWindowsZeroTouchHoldAllowed(t *testing.T, ds *Datastore) {
 	ctx := t.Context()
 	host := newZeroTouchTestHost(t, ds, "zt-allowed")
-	allowed := func(osqueryID string) bool {
+	allowedWithUUID := func(osqueryID, hostUUID string) bool {
 		ok, err := ds.WindowsZeroTouchHoldAllowed(ctx, fleet.OrbitHostInfo{
-			HardwareUUID: host.UUID, OsqueryIdentifier: osqueryID, Platform: "windows",
+			HardwareUUID: hostUUID, OsqueryIdentifier: osqueryID, Platform: "windows",
 		}, false)
 		require.NoError(t, err)
 		return ok
 	}
-	require.True(t, allowed(uuid.NewString()), "a new host")
+	allowed := func(osqueryID string) bool { return allowedWithUUID(osqueryID, host.UUID) }
+	require.True(t, allowedWithUUID(uuid.NewString(), uuid.NewString()), "a new host")
+	require.False(t, allowed(uuid.NewString()), "a new host with another host's UUID")
 
 	setLastEnrolledAt := func(at time.Time) {
 		ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
@@ -479,12 +481,15 @@ func testWindowsZeroTouchHoldAllowed(t *testing.T, ds *Datastore) {
 	}
 	setLastEnrolledAt(common_mysql.GetDefaultNonZeroTime())
 	require.True(t, allowed(*host.OsqueryHostID), "a host that never reported osquery")
+	clone := test.NewHost(t, ds, "zt-allowed-clone", "", "zt-allowed-clone-key", host.UUID, time.Now(), test.WithPlatform("windows"))
+	require.False(t, allowed(*host.OsqueryHostID), "a host that never reported osquery, with another host's UUID")
 
 	setLastEnrolledAt(time.Now())
 	require.False(t, allowed(*host.OsqueryHostID), "a host that reported osquery")
 
 	token := holdZeroTouchTestHost(t, ds, host.ID)
-	require.True(t, allowed(*host.OsqueryHostID), "a held host enrolls again during setup")
+	require.True(t, allowed(*host.OsqueryHostID), "a held host enrolls again during setup, even when another host has its UUID")
+	require.NoError(t, ds.DeleteHost(ctx, clone.ID))
 	acct := newZeroTouchTestIdPAccount(t, ds, "zt-allowed@example.com")
 	signedIn, _, err := ds.SignInWindowsZeroTouchHost(ctx, host.ID, token, acct.UUID)
 	require.NoError(t, err)

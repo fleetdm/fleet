@@ -1699,7 +1699,8 @@ type Datastore interface {
 	HostPreviouslyOrbitEnrolled(ctx context.Context, hostInfo OrbitHostInfo, isMDMEnabled bool) (bool, error)
 
 	// WindowsZeroTouchHoldAllowed reports whether an orbit enrollment that asks for Windows zero-touch setup may be held: the
-	// matching host is new, never reported osquery, or is still in zero-touch setup. A reset is decided by the caller.
+	// matching host is still in zero-touch setup, or is new or never reported osquery and no other host has its UUID. A reset is
+	// decided by the caller.
 	WindowsZeroTouchHoldAllowed(ctx context.Context, hostInfo OrbitHostInfo, isMDMEnabled bool) (bool, error)
 
 	// HostAgentEnrolled reports whether orbit or osquery has enrolled as the host, which then holds a node key on either plane.
