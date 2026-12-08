@@ -108,12 +108,6 @@ jobs:
               });
             }
 
-            // Helper function to find new details
-            function findNewDetails(prDetails, baseDetails) {
-              const baseSet = new Set(baseDetails);
-              return prDetails.filter(detail => !baseSet.has(detail));
-            }
-
             // Helper function to filter out Info-level details
             function filterInfoDetails(details) {
               return details.filter(detail => !detail.startsWith('Info:'));
@@ -132,24 +126,27 @@ jobs:
                   name: checkName,
                   prScore: prCheck.score,
                   baseScore: null,
-                  isNew: true,
+                  prDetailCount: significantDetails.length,
+                  baseDetailCount: null,
                   reason: prCheck.reason,
-                  prDetails: significantDetails // Show all non-Info details
+                  prDetails: significantDetails
                 });
               }
               // If the score decreased, it's a regression
               else if (prCheck.score < baseCheck.score) {
                 const significantDetails = filterInfoDetails(prCheck.details);
+                const baseDetailsSignificant = filterInfoDetails(baseCheck.details);
                 newIssues.push({
                   name: checkName,
                   prScore: prCheck.score,
                   baseScore: baseCheck.score,
-                  isRegression: true,
+                  prDetailCount: significantDetails.length,
+                  baseDetailCount: baseDetailsSignificant.length,
                   reason: prCheck.reason,
                   prDetails: significantDetails
                 });
               }
-              // For checks with details (like Vulnerabilities), compare detail counts and content
+              // For checks with details (like Vulnerabilities), compare non-Info detail counts
               // This catches cases where details change even if score stays the same
               else if (prCheck.details && baseCheck.details && 
                        prCheck.details.length > baseCheck.details.length) {
@@ -159,18 +156,14 @@ jobs:
                 
                 // Only flag as regression if significant (non-Info) details increased
                 if (prDetailsSignificant.length > baseDetailsSignificant.length) {
-                  const newDetails = findNewDetails(prDetailsSignificant, baseDetailsSignificant);
                   newIssues.push({
                     name: checkName,
                     prScore: prCheck.score,
                     baseScore: baseCheck.score,
-                    isRegression: true,
-                    detailsAdded: true,
+                    prDetails: prDetailsSignificant,
                     prDetailCount: prDetailsSignificant.length,
                     baseDetailCount: baseDetailsSignificant.length,
-                    newDetailsCount: newDetails.length,
-                    reason: prCheck.reason,
-                    newDetails: newDetails // Show all new details
+                    reason: prCheck.reason
                   });
                 }
               }
@@ -182,21 +175,15 @@ jobs:
             if (newIssues.length > 0) {
               console.log(`Found ${newIssues.length} new or regressed Scorecard checks`);
               newIssues.forEach(issue => {
-                if (issue.isNew) {
-                  console.log(`  - NEW: ${issue.name} (score: ${issue.prScore})`);
-                  console.log(`    Reason: ${issue.reason}`);
-                } else if (issue.detailsAdded) {
-                  console.log(`  - REGRESSED: ${issue.name} (${issue.baseDetailCount} → ${issue.prDetailCount} issues)`);
-                  console.log(`    Reason: ${issue.reason}`);
-                  if (issue.newDetails && issue.newDetails.length > 0) {
-                    console.log(`    New issues detected: ${issue.newDetailsCount}`);
-                    issue.newDetails.forEach(detail => {
-                      console.log(`      • ${detail}`);
-                    });
-                  }
-                } else if (issue.isRegression) {
-                  console.log(`  - REGRESSED: ${issue.name} (${issue.baseScore} → ${issue.prScore})`);
-                  console.log(`    Reason: ${issue.reason}`);
+                console.log(`  - ${issue.name}`);
+                console.log(`    Score: ${issue.baseScore ?? 'N/A'} → ${issue.prScore}`);
+                console.log(`    Non-Info detail count: ${issue.baseDetailCount ?? 'N/A'} → ${issue.prDetailCount}`);
+                console.log(`    Reason: ${issue.reason}`);
+                if (issue.prDetails.length > 0) {
+                  console.log('    Current details:');
+                  issue.prDetails.forEach(detail => {
+                    console.log(`      • ${detail}`);
+                  });
                 }
               });
             } else {
@@ -233,10 +220,8 @@ jobs:
             newIssues.forEach((issue, index) => {
               summary += `### ${index + 1}. ${issue.name}\n`;
 
-              const detailsToAnnotate = issue.detailsAdded
-                ? issue.newDetails || []
-                : issue.prDetails || [];
-              detailsToAnnotate.forEach(detail => {
+              const details = issue.prDetails || [];
+              details.forEach(detail => {
                 const location = detail.match(/: ([^:\n]+):(\d+)(?:-\d+)?(?::|$)/);
                 if (!location) {
                   return;
@@ -250,37 +235,20 @@ jobs:
                 core.error(detail, {
                   file,
                   startLine: Number(location[2]),
-                  title: `Scorecard regression: ${issue.name}`
+                  title: `Scorecard issue: ${issue.name}`
                 });
               });
-              
-              if (issue.isNew) {
-                summary += `**Status**: ✨ NEW\n`;
-                summary += `**Score**: ${issue.prScore}\n`;
-                summary += `**Reason**: ${issue.reason}\n`;
-              } else if (issue.detailsAdded) {
-                summary += `**Status**: ⚠️ MORE ISSUES DETECTED\n`;
-                summary += `**Score**: ${issue.prScore} (unchanged)\n`;
-                summary += `**Issue Count**: ${issue.baseDetailCount} → ${issue.prDetailCount} (+${issue.newDetailsCount} new)\n`;
-                summary += `**Reason**: ${issue.reason}\n`;
-                
-                if (issue.newDetails && issue.newDetails.length > 0) {
-                  summary += `\n**Sample of new issues**:\n`;
-                  issue.newDetails.forEach(detail => {
-                    summary += `- ${detail}\n`;
-                  });
-                }
-              } else if (issue.isRegression) {
-                summary += `**Status**: ⚠️ REGRESSED\n`;
-                summary += `**Score**: ${issue.baseScore} → ${issue.prScore}\n`;
-                summary += `**Reason**: ${issue.reason}\n`;
-                
-                if (issue.prDetails && issue.prDetails.length > 0) {
-                  summary += `\n**Current details**:\n`;
-                  issue.prDetails.forEach(detail => {
-                    summary += `- ${detail}\n`;
-                  });
-                }
+
+              summary += `**Status**: ⚠️ NEW OR REGRESSED\n`;
+              summary += `**Score**: ${issue.baseScore ?? 'N/A'} → ${issue.prScore}\n`;
+              summary += `**Non-Info detail count**: ${issue.baseDetailCount ?? 'N/A'} → ${issue.prDetailCount}\n`;
+              summary += `**Reason**: ${issue.reason}\n`;
+
+              if (details.length > 0) {
+                summary += '\n**Current details**:\n';
+                details.forEach(detail => {
+                  summary += `- ${detail}\n`;
+                });
               }
               
               summary += '\n';
