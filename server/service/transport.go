@@ -214,9 +214,13 @@ func hostListOptionsFromRequest(r *http.Request) (fleet.HostListOptions, error) 
 		hopt.SoftwareTitleIDFilter = &sid
 	}
 
-	softwareInstallerID := r.URL.Query().Get("software_installer_id")
-	softwarePackageID := r.URL.Query().Get("software_package_id")
-	if softwareInstallerID != "" && softwarePackageID != "" {
+	q := r.URL.Query()
+	softwareInstallerID := q.Get("software_installer_id")
+	softwarePackageID := q.Get("software_package_id")
+	// Both keys present is a conflict even when one value is empty, so an
+	// explicit `software_installer_id=X&software_package_id=` still returns
+	// 400 instead of silently falling through to the legacy path.
+	if q.Has("software_installer_id") && q.Has("software_package_id") {
 		return hopt, ctxerr.Wrap(r.Context(), badRequest(
 			"Conflicting parameters: cannot specify both `software_installer_id` (deprecated) and `software_package_id` in the same request"))
 	}

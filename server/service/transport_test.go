@@ -786,6 +786,16 @@ func TestHostListOptionsSoftwarePackageIDAlias(t *testing.T) {
 			wantErr: "Conflicting parameters: cannot specify both `software_installer_id` (deprecated) and `software_package_id`",
 		},
 		{
+			name:    "both keys present with empty new value",
+			query:   "software_title_id=5&software_installer_id=7&software_package_id=",
+			wantErr: "Conflicting parameters: cannot specify both `software_installer_id` (deprecated) and `software_package_id`",
+		},
+		{
+			name:    "both keys present with empty old value",
+			query:   "software_title_id=5&software_installer_id=&software_package_id=7",
+			wantErr: "Conflicting parameters: cannot specify both `software_installer_id` (deprecated) and `software_package_id`",
+		},
+		{
 			name:    "software_package_id without software_title_id",
 			query:   "software_package_id=7",
 			wantErr: "Missing software_title_id (it must be present when software_package_id is specified)",
