@@ -1780,7 +1780,7 @@ If Google is already connected, this replaces the settings and the key. To chang
 | ------------------- | ------ | ---- | --------------------------------------------------------------------------- |
 | customer_id         | string | body | **Required**. Your Google customer ID, with its leading `C` (for example, `C01234abc`). Find it in the Google Admin console under **Account > Account settings**. |
 | admin_email         | string | body | **Required**. The email of the Google Workspace admin Fleet uses to mark hosts as managed. |
-| service_account_key | object | body | **Required**. The service account JSON key, with domain-wide delegation for the `https://www.googleapis.com/auth/cloud-identity.devices` scope. Fleet stores it encrypted and never returns it. |
+| service_account_key | object | body | **Required**. The service account JSON key, with domain-wide delegation for the `https://www.googleapis.com/auth/cloud-identity.devices` and `https://www.googleapis.com/auth/cloud-identity.devices.readonly` scopes. Fleet stores it encrypted and never returns it. |
 
 #### Example
 
@@ -1821,7 +1821,7 @@ If Google is already connected, this replaces the settings and the key. To chang
 
 ##### Google refused the service account
 
-Nothing is saved.
+Nothing is saved. When the delegation is missing the `https://www.googleapis.com/auth/cloud-identity.devices.readonly` scope, the reason starts with `Couldn't connect to Google with the read-only devices scope`.
 
 `Status: 422`
 
@@ -1837,9 +1837,9 @@ Nothing is saved.
 }
 ```
 
-##### fleetdm.com is unreachable
+##### fleetdm.com is unreachable or refuses the connection
 
-The settings and the key are saved, and `state` is `"registration_failed"`. To try again, send the same request, or [Update Google](#update-google) with an empty body.
+The settings and the key are saved. `state` is `"registration_failed"`, or `"pending"` when fleetdm.com started the connection and then stopped answering. `error_message` has the reason. To try again, send the same request, or [Update Google](#update-google) with an empty body.
 
 `Status: 502`
 
@@ -1878,10 +1878,10 @@ None.
 `state` is one of:
 
 - `""`: Google isn't configured. `customer_id` and `admin_email` are `""`.
-- `"pending"`: Fleet is connecting.
+- `"pending"`: Fleet is connecting, or fleetdm.com stopped answering during the last attempt. The next attempt first asks fleetdm.com whether that one completed.
 - `"connected"`: Fleet marks hosts as managed in Google.
 - `"delegation_failed"`: Google refused the service account. Fleet only calls Google when it marks or unmarks a host, so this shows up the next time a host registers, or is deleted, unenrolled, or has its Google device ID removed. Fleet then checks again every 5 minutes, and `error_message` has Google's reason. Hosts that are already marked stay marked.
-- `"registration_failed"`: Fleet couldn't register with fleetdm.com. `error_message` has the reason.
+- `"registration_failed"`: Fleet couldn't reach fleetdm.com, or fleetdm.com refused the connection. `error_message` has the reason.
 - `"deleted"`: A delete didn't finish. [Delete Google](#delete-google) again.
 
 ### Update Google
@@ -1892,7 +1892,7 @@ _Available in Fleet Premium._
 
 Changes the Google conditional access settings. Fields you leave out keep their value, so you can change the admin email without sending the key, or replace the key on its own. Fleet checks the result with Google before saving anything.
 
-Changing `admin_email` or `service_account_key` doesn't change which hosts are marked. Changing `customer_id` connects Fleet to a different Google Workspace: hosts register again there, and hosts stay marked in the previous Google Workspace.
+Changing `admin_email` or `service_account_key` doesn't change which hosts are marked. Changing `customer_id` connects Fleet to a different Google Workspace: hosts register again there, and hosts stay marked in the previous Google Workspace. Fleet first removes the previous Google Workspace's connection on fleetdm.com. If it can't reach fleetdm.com, nothing changes and the response is `Status: 502`.
 
 An empty request body tries a connection that didn't complete again.
 
@@ -3215,7 +3215,7 @@ _Available in Fleet Premium._
 | ------------ | ------ | ----------- |
 | customer_id  | string | Your Google customer ID (for example, `C01234abc`). Find it in the Google Admin console under **Account > Account settings**. |
 | admin_email  | string | The email of the Google Workspace admin Fleet uses to mark hosts as managed. |
-| api_key_json | object | The service account JSON key, with domain-wide delegation for the `https://www.googleapis.com/auth/cloud-identity.devices` scope. If omitted, Fleet keeps the key that's already uploaded. Returned as `"********"` when a key is uploaded. |
+| api_key_json | object | The service account JSON key, with domain-wide delegation for the `https://www.googleapis.com/auth/cloud-identity.devices` and `https://www.googleapis.com/auth/cloud-identity.devices.readonly` scopes. If omitted, Fleet keeps the key that's already uploaded. Returned as `"********"` when a key is uploaded. |
 
 If `integrations.google_conditional_access` is omitted or `null`, the settings don't change. To turn it off, use [Delete Google](#delete-google). You can also set it with [Connect Google](#connect-google) and [Update Google](#update-google).
 
