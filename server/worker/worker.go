@@ -70,7 +70,7 @@ type vulnArgs struct {
 	EPSSProbability     *float64   `json:"epss_probability,omitempty"`   // Premium feature only
 	CVSSScore           *float64   `json:"cvss_score,omitempty"`         // Premium feature only
 	CISAKnownExploit    *bool      `json:"cisa_known_exploit,omitempty"` // Premium feature only
-	CVEPublished        *time.Time `json:"cve_published,omitempty"`      // Premium feature only
+	CVEPublished        *time.Time `json:"cve_published,omitempty"`      // shown on Premium only; builds the NVD link on every tier
 }
 
 // Worker runs jobs. NOT SAFE FOR CONCURRENT USE.

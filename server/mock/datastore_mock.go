@@ -628,6 +628,8 @@ type InsertCVEMetaFunc func(ctx context.Context, cveMeta []fleet.CVEMeta) error
 
 type ListCVEsFunc func(ctx context.Context, maxAge time.Duration) ([]fleet.CVEMeta, error)
 
+type ListPublishedCVEsFunc func(ctx context.Context, cves []string) ([]fleet.CVEMeta, error)
+
 type ListHostSoftwareFunc func(ctx context.Context, host *fleet.Host, opts fleet.HostSoftwareTitleListOptions) ([]*fleet.HostSoftwareWithInstaller, *fleet.PaginationMetadata, error)
 
 type IsSoftwareInstallerLabelScopedFunc func(ctx context.Context, installerID uint, hostID uint) (bool, error)
@@ -3588,6 +3590,9 @@ type DataStore struct {
 
 	ListCVEsFunc        ListCVEsFunc
 	ListCVEsFuncInvoked bool
+
+	ListPublishedCVEsFunc        ListPublishedCVEsFunc
+	ListPublishedCVEsFuncInvoked bool
 
 	ListHostSoftwareFunc        ListHostSoftwareFunc
 	ListHostSoftwareFuncInvoked bool
@@ -8785,6 +8790,13 @@ func (s *DataStore) ListCVEs(ctx context.Context, maxAge time.Duration) ([]fleet
 	s.ListCVEsFuncInvoked = true
 	s.mu.Unlock()
 	return s.ListCVEsFunc(ctx, maxAge)
+}
+
+func (s *DataStore) ListPublishedCVEs(ctx context.Context, cves []string) ([]fleet.CVEMeta, error) {
+	s.mu.Lock()
+	s.ListPublishedCVEsFuncInvoked = true
+	s.mu.Unlock()
+	return s.ListPublishedCVEsFunc(ctx, cves)
 }
 
 func (s *DataStore) ListHostSoftware(ctx context.Context, host *fleet.Host, opts fleet.HostSoftwareTitleListOptions) ([]*fleet.HostSoftwareWithInstaller, *fleet.PaginationMetadata, error) {

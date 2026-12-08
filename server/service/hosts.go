@@ -4240,10 +4240,7 @@ func (svc *Service) OSVersions(
 		key := fmt.Sprintf("%s-%s", osV.NameOnly, osV.Version)
 		if vulnData, ok := vulnsMap[key]; ok {
 			osV.VulnerabilitiesCount = vulnData.Count
-			for _, v := range vulnData.Vulnerabilities {
-				v.DetailsLink = fleet.NVDDetailsLink(v.CVE, includeCVSS, ptr.ValOrZero(v.CVEPublished))
-				osV.Vulnerabilities = append(osV.Vulnerabilities, v)
-			}
+			osV.Vulnerabilities = append(osV.Vulnerabilities, vulnData.Vulnerabilities...)
 		}
 	}
 
@@ -4483,10 +4480,7 @@ func (svc *Service) populateOSVersionDetails(ctx context.Context, osVersion *fle
 
 	osVersion.Vulnerabilities = make(fleet.Vulnerabilities, 0) // avoid null in JSON
 	osVersion.VulnerabilitiesCount = vulnData.Count
-	for _, vuln := range vulnData.Vulnerabilities {
-		vuln.DetailsLink = fleet.NVDDetailsLink(vuln.CVE, includeCVSS, ptr.ValOrZero(vuln.CVEPublished))
-		osVersion.Vulnerabilities = append(osVersion.Vulnerabilities, vuln)
-	}
+	osVersion.Vulnerabilities = append(osVersion.Vulnerabilities, vulnData.Vulnerabilities...)
 
 	if fleet.IsLinux(osVersion.Platform) && includeKernels {
 		emptyKernels := make([]*fleet.Kernel, 0)

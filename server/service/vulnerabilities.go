@@ -8,9 +8,7 @@ import (
 
 	"github.com/fleetdm/fleet/v4/server/authz"
 	"github.com/fleetdm/fleet/v4/server/contexts/ctxerr"
-	"github.com/fleetdm/fleet/v4/server/contexts/license"
 	"github.com/fleetdm/fleet/v4/server/fleet"
-	"github.com/fleetdm/fleet/v4/server/ptr"
 )
 
 var freeValidVulnSortColumns = []string{
@@ -104,10 +102,6 @@ func (svc *Service) ListVulnerabilities(ctx context.Context, opt fleet.VulnListO
 		return nil, nil, err
 	}
 
-	for i, vuln := range vulns {
-		vulns[i].DetailsLink = fleet.NVDDetailsLink(vuln.CVE.CVE, opt.IsEE, ptr.ValOrZero(vuln.CVEPublished))
-	}
-
 	return vulns, meta, nil
 }
 
@@ -158,8 +152,6 @@ func getVulnerabilityEndpoint(ctx context.Context, req interface{}, svc fleet.Se
 		// Return 204 status code if the vulnerability is known to Fleet but does not match any host software/OS
 		return getVulnerabilityResponse{statusCode: http.StatusNoContent}, nil
 	}
-
-	vuln.DetailsLink = fleet.NVDDetailsLink(vuln.CVE.CVE, license.IsPremium(ctx), ptr.ValOrZero(vuln.CVEPublished))
 
 	osVersions, _, err := svc.ListOSVersionsByCVE(ctx, vuln.CVE.CVE, request.TeamID)
 	if err != nil {

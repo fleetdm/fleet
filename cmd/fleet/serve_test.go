@@ -673,8 +673,10 @@ func TestScanVulnerabilitiesFreeTier(t *testing.T) {
 		require.NotContains(t, vuln, "cisa_known_exploit")
 		require.NotContains(t, vuln, "cve_published")
 		require.Contains(t, vuln, "cve")
-		require.Contains(t, vuln, "details_link")
 		require.Contains(t, vuln, "hosts_affected")
+		var link string
+		assert.NoError(t, json.Unmarshal(vuln["details_link"], &link))
+		assert.NotEmpty(t, link)
 
 		var cve string
 		require.NoError(t, json.Unmarshal(vuln["cve"], &cve))
@@ -796,6 +798,21 @@ func TestScanVulnerabilitiesFreeTier(t *testing.T) {
 		t.Error("ListCVEs should not be called on free tier")
 		return nil, nil
 	}
+	// Every CVE but one is published by NVD; the unpublished one must not be sent.
+	var unpublishedCVE string
+	ds.ListPublishedCVEsFunc = func(ctx context.Context, cves []string) ([]fleet.CVEMeta, error) {
+		now := time.Now()
+		var meta []fleet.CVEMeta
+		for _, cve := range cves {
+			if unpublishedCVE == "" {
+				unpublishedCVE = cve
+			}
+			if cve != unpublishedCVE {
+				meta = append(meta, fleet.CVEMeta{CVE: cve, Published: &now})
+			}
+		}
+		return meta, nil
+	}
 	ds.HostVulnSummariesBySoftwareIDsFunc = func(ctx context.Context, softwareIDs []uint) ([]fleet.HostVulnerabilitySummary, error) {
 		return []fleet.HostVulnerabilitySummary{
 			{
@@ -825,6 +842,8 @@ func TestScanVulnerabilitiesFreeTier(t *testing.T) {
 	require.False(t, ds.DeleteSoftwareVulnerabilitiesFuncInvoked)
 
 	require.NotEmpty(t, webhookCVEs)
+	require.NotEmpty(t, unpublishedCVE)
+	require.NotContains(t, webhookCVEs, unpublishedCVE)
 }
 
 // A Go toolchain install's CVEs move from NVD to govulndb. The govulndb phase has to refresh

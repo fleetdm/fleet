@@ -306,7 +306,7 @@ func (j *Jira) runVuln(ctx context.Context, cli JiraClient, args jiraArgs) error
 	}
 
 	tplArgs := &jiraVulnTplArgs{
-		NVDLink:          fleet.NVDDetailsLink(vargs.CVE, license.IsPremium(ctx), vargs.CVEPublished),
+		NVDLink:          fleet.NVDDetailsLink(vargs.CVE, vargs.CVEPublished),
 		FleetURL:         j.FleetURL,
 		CVE:              vargs.CVE,
 		Hosts:            hosts,

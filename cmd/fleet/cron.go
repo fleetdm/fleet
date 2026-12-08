@@ -311,8 +311,17 @@ func scanVulnerabilities(
 		}
 		recentV, matchingMeta = utils.RecentVulns(vulns, meta)
 	} else {
-		recentV = vulns
-		matchingMeta = make(map[string]fleet.CVEMeta)
+		// Free doesn't filter by age, but still skips CVEs NVD hasn't published, as Premium does.
+		cves := make([]string, 0, len(vulns))
+		for _, v := range vulns {
+			cves = append(cves, v.GetCVE())
+		}
+		meta, err := ds.ListPublishedCVEs(automationCtx, cves)
+		if err != nil {
+			errHandler(automationCtx, logger, "could not fetch published CVEs", err)
+			return nil
+		}
+		recentV, matchingMeta = utils.RecentVulns(vulns, meta)
 	}
 
 	automationSpan.SetAttributes(attribute.Int("recent_vulns", len(recentV)))

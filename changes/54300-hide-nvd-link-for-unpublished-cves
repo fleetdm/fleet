@@ -1,1 +1,2 @@
-- Stopped linking to NVD (`details_link` is now empty, and the "Visit NVD page" link is hidden) for CVEs that NVD hasn't published, such as those matched first by OSV, OVAL, or MSRC. Applies to Fleet Premium, where NVD data is loaded; Jira and Zendesk tickets leave out the NVD line in that case.
+- Stopped linking to NVD (`details_link` is now empty, and the "Visit NVD page" link is hidden) for CVEs that NVD hasn't published, such as those matched first by OSV, OVAL, or MSRC. Applies to Fleet Free and Premium.
+- On Fleet Free, vulnerability automations (webhook, Jira, Zendesk) now skip CVEs that NVD hasn't published, as Fleet Premium already did.

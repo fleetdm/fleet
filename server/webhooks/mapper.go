@@ -76,7 +76,7 @@ func (m *Mapper) GetPayload(
 ) WebhookPayload {
 	return WebhookPayload{
 		CVE:   cve,
-		Link:  fleet.NVDDetailsLink(cve, false, nil),
+		Link:  fleet.NVDDetailsLink(cve, meta.Published),
 		Hosts: m.getHostPayloadPart(hostBaseURL, hosts),
 	}
 }

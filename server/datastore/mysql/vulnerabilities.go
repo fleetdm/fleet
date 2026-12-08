@@ -46,6 +46,7 @@ func (ds *Datastore) Vulnerability(ctx context.Context, cve string, teamID *uint
 			cm.epss_probability,
 			cm.cisa_known_exploit,
 			cm.published as cve_published,
+			cm.published as nvd_published,
 			cm.description,
 			COALESCE(vhc.host_count, 0) as hosts_count,
 			COALESCE(vhc.updated_at, NOW()) as hosts_count_updated_at
@@ -72,6 +73,7 @@ func (ds *Datastore) Vulnerability(ctx context.Context, cve string, teamID *uint
 			union_cve.cve,
 			LEAST(COALESCE(osv.created_at, NOW()), COALESCE(sc.created_at, NOW())) AS created_at,
 			COALESCE(osv.source, sc.source, 0) AS source,
+			cm.published as nvd_published,
 			COALESCE(vhc.host_count, 0) as hosts_count,
 			COALESCE(vhc.updated_at, NOW()) as hosts_count_updated_at
 		FROM (
@@ -85,6 +87,7 @@ func (ds *Datastore) Vulnerability(ctx context.Context, cve string, teamID *uint
 			FROM software_cve
 			WHERE cve = ?
 		) AS union_cve
+		LEFT JOIN cve_meta cm ON cm.cve = union_cve.cve
 		LEFT JOIN operating_system_vulnerabilities osv ON osv.cve = union_cve.cve
 		LEFT JOIN software_cve sc ON sc.cve = union_cve.cve
 		LEFT JOIN vulnerability_host_counts vhc ON vhc.cve = union_cve.cve
@@ -126,6 +129,7 @@ func (ds *Datastore) Vulnerability(ctx context.Context, cve string, teamID *uint
 		}
 		return nil, ctxerr.Wrap(ctx, notFound(fmt.Sprintf("Vulnerability for %s", msg)).WithName(cve))
 	}
+	vuln.DetailsLink = fleet.NVDDetailsLink(vuln.CVE.CVE, vuln.NVDPublished)
 
 	return &vuln, nil
 }
@@ -258,7 +262,7 @@ var vulnerabilitiesCMOrderKeys = map[string]struct{}{
 // references instead. Every sortable column is projected by the inner query
 // (cve_meta columns are included whenever they're the order key, see
 // needCMInInner), so all references go through `p` regardless of IsEE — the
-// outer `cm` join only exists for EE and only supplies `description`.
+// outer `cm` join only supplies `description` (EE) and `nvd_published`.
 var vulnerabilitiesOuterOrderKeys = common_mysql.OrderKeyAllowlist{
 	"cve":                    "p.cve",
 	"cvss_score":             "p.cvss_score",
@@ -293,6 +297,9 @@ func (ds *Datastore) ListVulnerabilities(ctx context.Context, opt fleet.VulnList
 			vulns = vulns[:len(vulns)-1]
 		}
 	}
+	for i := range vulns {
+		vulns[i].DetailsLink = fleet.NVDDetailsLink(vulns[i].CVE.CVE, vulns[i].NVDPublished)
+	}
 
 	return vulns, metaData, nil
 }
@@ -311,7 +318,8 @@ func (ds *Datastore) ListVulnerabilities(ctx context.Context, opt fleet.VulnList
 // the full-table scan previously observed.
 //
 // Outer query: enrich the paginated page with the cve_meta metadata
-// columns (EE only) and the heavy created_at / source scalar subqueries.
+// columns (EE only, plus the published date on every tier for the NVD link)
+// and the heavy created_at / source scalar subqueries.
 //
 // Sorting by created_at has to compute that MIN for every in-scope row before
 // it can paginate. The inner query does it with GROUP BY joins rather than the
@@ -408,7 +416,8 @@ func buildListVulnerabilitiesSQL(opt *fleet.VulnListOptions) (string, []any, err
 			COALESCE(
 				(SELECT source FROM software_cve WHERE cve = p.cve LIMIT 1),
 				(SELECT source FROM operating_system_vulnerabilities WHERE cve = p.cve LIMIT 1)
-			) AS source,`)
+			) AS source,
+			cm.published AS nvd_published,`)
 	if opt.IsEE {
 		outer.WriteString(`
 			cm.cvss_score,
@@ -422,11 +431,8 @@ func buildListVulnerabilitiesSQL(opt *fleet.VulnListOptions) (string, []any, err
 			p.hosts_count_updated_at
 		FROM (`)
 	outer.WriteString(innerSQL)
-	outer.WriteString(`) AS p`)
-	if opt.IsEE {
-		outer.WriteString(`
+	outer.WriteString(`) AS p
 		LEFT JOIN cve_meta cm ON cm.cve = p.cve`)
-	}
 
 	// The optimizer may not preserve the inner ORDER BY when wrapped in an
 	// outer SELECT, so restate the sort. The inner has already limited rows

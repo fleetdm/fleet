@@ -21,12 +21,11 @@ type CVE struct {
 	ResolvedInVersion **string    `json:"resolved_in_version,omitempty" db:"resolved_in_version"`
 }
 
-// NVDDetailsLink returns the NVD page for cve, or "" when NVD metadata was
-// loaded (Premium) and has no published date: other sources match CVEs NVD
-// hasn't published, and their NVD page is "CVE ID Not Found". Without loaded
-// metadata (Free) there's no way to tell, so the link is kept.
-func NVDDetailsLink(cve string, metaLoaded bool, published *time.Time) string {
-	if metaLoaded && published == nil {
+// NVDDetailsLink returns the NVD page for cve, or "" when NVD hasn't published
+// it: other sources match CVEs NVD has no record of, and their NVD page is
+// "CVE ID Not Found".
+func NVDDetailsLink(cve string, published *time.Time) string {
+	if published == nil {
 		return ""
 	}
 	return "https://nvd.nist.gov/vuln/detail/" + cve
@@ -153,6 +152,9 @@ type VulnerabilityWithMetadata struct {
 	HostsCountUpdatedAt time.Time           `db:"hosts_count_updated_at" json:"hosts_count_updated_at"`
 	CreatedAt           time.Time           `db:"created_at" json:"created_at"`
 	Source              VulnerabilitySource `db:"source" json:"-"`
+	// NVDPublished is read on every tier to build DetailsLink; CVEPublished is
+	// the Premium-only field returned to clients.
+	NVDPublished *time.Time `db:"nvd_published" json:"-"`
 }
 
 // OSVulnerabilitiesWithCount holds vulnerabilities and their total count for an OS version.

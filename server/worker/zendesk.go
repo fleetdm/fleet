@@ -310,7 +310,7 @@ func (z *Zendesk) runVuln(ctx context.Context, cli ZendeskClient, args zendeskAr
 	}
 
 	tplArgs := &zendeskVulnTplArgs{
-		NVDLink:          fleet.NVDDetailsLink(vargs.CVE, license.IsPremium(ctx), vargs.CVEPublished),
+		NVDLink:          fleet.NVDDetailsLink(vargs.CVE, vargs.CVEPublished),
 		FleetURL:         z.FleetURL,
 		CVE:              vargs.CVE,
 		Hosts:            hosts,

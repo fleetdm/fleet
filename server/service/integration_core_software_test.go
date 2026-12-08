@@ -132,8 +132,9 @@ func (s *integrationTestSuite) TestVulnerableSoftware() {
 		GenerateCPE:  "somecpe",
 		Vulnerabilities: fleet.Vulnerabilities{
 			{
+				// No cve_meta row: NVD hasn't published it, so there's no NVD link.
 				CVE:         "cve-123-123-132",
-				DetailsLink: "https://nvd.nist.gov/vuln/detail/cve-123-123-132",
+				DetailsLink: "",
 			},
 		},
 	}

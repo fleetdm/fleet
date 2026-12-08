@@ -2278,14 +2278,16 @@ func loadSoftwareListCVEs(ctx context.Context, q sqlx.QueryerContext, softwares 
 		CVE               string     `db:"cve"`
 		CreatedAt         *time.Time `db:"created_at"`
 		ResolvedInVersion *string    `db:"resolved_in_version"`
+		NVDPublished      *time.Time `db:"nvd_published"`
 	}
 	var rows []softwareCVERow
 	if err := common_mysql.BatchProcessSimple(ids, listSoftwareCVEsBatchSize, func(batch []uint) error {
 		stmt, args, err := sqlx.In(`
-			SELECT software_id, cve, created_at, resolved_in_version
-			FROM software_cve
-			WHERE software_id IN (?)
-			ORDER BY software_id, cve`, batch)
+			SELECT sc.software_id, sc.cve, sc.created_at, sc.resolved_in_version, cm.published AS nvd_published
+			FROM software_cve sc
+			LEFT JOIN cve_meta cm ON cm.cve = sc.cve
+			WHERE sc.software_id IN (?)
+			ORDER BY sc.software_id, sc.cve`, batch)
 		if err != nil {
 			return ctxerr.Wrap(ctx, err, "build software CVEs query")
 		}
@@ -2343,18 +2345,15 @@ func loadSoftwareListCVEs(ctx context.Context, q sqlx.QueryerContext, softwares 
 	for i := range rows {
 		r := &rows[i]
 		idx := indexByID[r.SoftwareID]
-		cve := fleet.CVE{CVE: r.CVE}
+		cve := fleet.CVE{CVE: r.CVE, DetailsLink: fleet.NVDDetailsLink(r.CVE, r.NVDPublished)}
 		if r.CreatedAt != nil {
 			cve.CreatedAt = *r.CreatedAt
 		}
-		if !withDetails {
-			cve.DetailsLink = fleet.NVDDetailsLink(r.CVE, false, nil)
-		} else {
+		if withDetails {
 			meta, ok := metaByCVE[r.CVE]
 			if !ok {
 				meta = noMeta
 			}
-			cve.DetailsLink = fleet.NVDDetailsLink(r.CVE, true, meta.Published)
 			cve.CVSSScore = &meta.CVSSScore
 			cve.EPSSProbability = &meta.EPSSProbability
 			cve.CISAKnownExploit = &meta.CISAKnownExploit
@@ -2418,6 +2417,9 @@ type softwareCVE struct {
 
 	// CVEPublished is the CVE published date pulled from the NVD json (premium only)
 	CVEPublished *time.Time `db:"cve_published"`
+
+	// NVDPublished is the same date, read on every tier to build the NVD link
+	NVDPublished *time.Time `db:"nvd_published"`
 
 	// Description is the CVE description field pulled from the NVD json
 	Description *string `db:"description"`
@@ -3374,7 +3376,12 @@ func (ds *Datastore) SoftwareByID(ctx context.Context, id uint, teamID *uint, in
 		LeftJoin(
 			goqu.I("software_cve").As("scv"),
 			goqu.On(goqu.I("s.id").Eq(goqu.I("scv.software_id"))),
-		)
+		).
+		LeftJoin(
+			goqu.I("cve_meta").As("c"),
+			goqu.On(goqu.I("c.cve").Eq(goqu.I("scv.cve"))),
+		).
+		SelectAppend(goqu.I("c.published").As("nvd_published"))
 
 	// join only on software_id as we'll need counts for all teams
 	// to filter down to the teams the user has access to
@@ -3387,10 +3394,6 @@ func (ds *Datastore) SoftwareByID(ctx context.Context, id uint, teamID *uint, in
 
 	if includeCVEScores {
 		q = q.
-			LeftJoin(
-				goqu.I("cve_meta").As("c"),
-				goqu.On(goqu.I("c.cve").Eq(goqu.I("scv.cve"))),
-			).
 			SelectAppend(
 				"c.cvss_score",
 				"c.epss_probability",
@@ -3460,7 +3463,7 @@ func (ds *Datastore) SoftwareByID(ctx context.Context, id uint, teamID *uint, in
 			cveID := *result.CVE
 			cve := fleet.CVE{
 				CVE:         cveID,
-				DetailsLink: fleet.NVDDetailsLink(cveID, includeCVEScores, result.CVEPublished),
+				DetailsLink: fleet.NVDDetailsLink(cveID, result.NVDPublished),
 				CreatedAt:   *result.CreatedAt,
 			}
 			if includeCVEScores {
@@ -4258,6 +4261,23 @@ func (ds *Datastore) ListCVEs(ctx context.Context, maxAge time.Duration) ([]flee
 	}
 
 	return result, nil
+}
+
+func (ds *Datastore) ListPublishedCVEs(ctx context.Context, cves []string) ([]fleet.CVEMeta, error) {
+	var result []fleet.CVEMeta
+	err := common_mysql.BatchProcessSimple(cves, 2000, func(batch []string) error {
+		stmt, args, err := sqlx.In(`SELECT cve, published FROM cve_meta WHERE cve IN (?) AND published IS NOT NULL`, batch)
+		if err != nil {
+			return ctxerr.Wrap(ctx, err, "build published CVEs query")
+		}
+		var batchResult []fleet.CVEMeta
+		if err := sqlx.SelectContext(ctx, ds.reader(ctx), &batchResult, stmt, args...); err != nil {
+			return ctxerr.Wrap(ctx, err, "list published CVEs")
+		}
+		result = append(result, batchResult...)
+		return nil
+	})
+	return result, err
 }
 
 type hostSoftware struct {
