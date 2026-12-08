@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "2.40.1",
+      "version": "2.41.0",
       "queries": {
         "exists": "SELECT 1 FROM programs WHERE name = 'Mozilla VPN' AND publisher = 'Mozilla Corporation';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'Mozilla VPN' AND publisher = 'Mozilla Corporation' AND version_compare(version, '2.40.1') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'Mozilla VPN' AND publisher = 'Mozilla Corporation' AND version_compare(version, '2.41.0') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'mozilla vpn.exe');"
       },
-      "installer_url": "https://archive.mozilla.org/pub/vpn/releases/2.40.1/windows/MozillaVPN.msi",
+      "installer_url": "https://archive.mozilla.org/pub/vpn/releases/2.41.0/windows/MozillaVPN.msi",
       "install_script_ref": "c02fc638",
       "uninstall_script_ref": "a00ee905",
-      "sha256": "f86b5c8a957630b9b8cb83de933adc9bca36ba7a057e0b936cc0623b7c51543d",
+      "sha256": "ce7aef9b08e452551d72f82cc5e3c4b1d993a8cc480a90c1984fefb63c88244f",
       "default_categories": [
         "Security"
       ],

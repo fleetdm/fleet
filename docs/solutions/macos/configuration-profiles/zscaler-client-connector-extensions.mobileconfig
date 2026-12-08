@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>PayloadContent</key>
+  <array>
+    <dict>
+      <key>PayloadType</key>
+      <string>com.apple.system-extension-policy</string>
+      <key>PayloadIdentifier</key>
+      <string>com.example.zscaler.system-extension-policy</string>
+      <key>PayloadUUID</key>
+      <string>6A1D3E62-8C0B-4B0E-9F27-3E5D1B0C7A41</string>
+      <key>PayloadVersion</key>
+      <integer>1</integer>
+      <key>AllowUserOverrides</key>
+      <false/>
+      <key>AllowedTeamIdentifiers</key>
+      <array>
+        <string>PCBCQZJ7S7</string>
+      </array>
+    </dict>
+    <dict>
+      <key>PayloadType</key>
+      <string>com.apple.servicemanagement</string>
+      <key>PayloadIdentifier</key>
+      <string>com.example.zscaler.servicemanagement</string>
+      <key>PayloadUUID</key>
+      <string>0F4C8B1E-2D7A-4C55-8E3B-9A6F1D2C4B7E</string>
+      <key>PayloadVersion</key>
+      <integer>1</integer>
+      <key>Rules</key>
+      <array>
+        <dict>
+          <key>RuleType</key>
+          <string>TeamIdentifier</string>
+          <key>RuleValue</key>
+          <string>PCBCQZJ7S7</string>
+          <key>Comment</key>
+          <string>Zscaler</string>
+        </dict>
+      </array>
+    </dict>
+  </array>
+  <key>PayloadDisplayName</key>
+  <string>Zscaler Client Connector extensions</string>
+  <key>PayloadIdentifier</key>
+  <string>com.example.zscaler.extensions</string>
+  <key>PayloadType</key>
+  <string>Configuration</string>
+  <key>PayloadUUID</key>
+  <string>B3E7A9D4-5C21-4F8E-A6B0-7D1E2F3C4A59</string>
+  <key>PayloadVersion</key>
+  <integer>1</integer>
+</dict>
+</plist>

@@ -47,20 +47,35 @@ func TestMissingCustomHostVitalsError(t *testing.T) {
 	require.Contains(t, multi.Error(), `"$FLEET_HOST_VITAL_9"`)
 }
 
-func TestCustomHostVitalUsedInfoMessageHostNameTemplate(t *testing.T) {
-	info := CustomHostVitalUsedInfo{
-		CustomHostVitalID:   5,
-		CustomHostVitalName: "FUNCTION",
-		Entity: EntityUsingCustomHostVital{
-			Type:      CustomHostVitalEntityHostNameTemplate,
-			FleetName: "Workstations",
+func TestCustomHostVitalUsedInfoMessage(t *testing.T) {
+	cases := []struct {
+		name   string
+		entity EntityUsingCustomHostVital
+		want   string
+	}{
+		{
+			name:   "host name template",
+			entity: EntityUsingCustomHostVital{Type: CustomHostVitalEntityHostNameTemplate, FleetName: "Workstations"},
+			want:   `Custom host vital "FUNCTION" (used as $FLEET_HOST_VITAL_5) is used by the host name template in the "Workstations" fleet. Please edit or clear the host name template and try again.`,
+		},
+		{
+			name:   "global label",
+			entity: EntityUsingCustomHostVital{Type: CustomHostVitalEntityLabel, Name: "Engineers"},
+			want:   `Custom host vital "FUNCTION" (used as $FLEET_HOST_VITAL_5) is used by the "Engineers" label. Please edit the label using GitOps or delete the label and try again.`,
+		},
+		{
+			name:   "fleet label",
+			entity: EntityUsingCustomHostVital{Type: CustomHostVitalEntityLabel, Name: "Engineers", FleetName: "Workstations"},
+			want:   `Custom host vital "FUNCTION" (used as $FLEET_HOST_VITAL_5) is used by the "Engineers" label in the "Workstations" fleet. Please edit the label using GitOps or delete the label and try again.`,
 		},
 	}
-	want := `Custom host vital "FUNCTION" (used as $FLEET_HOST_VITAL_5) is used by the host name template in the "Workstations" fleet. Please edit or clear the host name template and try again.`
-	require.Equal(t, want, info.Message())
-
-	err := (&CustomHostVitalUsedError{CustomHostVitalUsedInfo: info}).Error()
-	require.Equal(t, want, err)
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			info := CustomHostVitalUsedInfo{CustomHostVitalID: 5, CustomHostVitalName: "FUNCTION", Entity: tc.entity}
+			require.Equal(t, tc.want, info.Message())
+			require.Equal(t, tc.want, (&CustomHostVitalUsedError{CustomHostVitalUsedInfo: info}).Error())
+		})
+	}
 }
 
 func TestMissingCustomHostVitalValueError(t *testing.T) {
