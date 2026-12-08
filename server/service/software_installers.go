@@ -710,6 +710,26 @@ type getSoftwareInstallerRequest struct {
 	// title. Omit for single-package titles or to fall back to the first-added
 	// package.
 	InstallerID *uint `query:"installer_id,optional"`
+	// PackageID is the new name for InstallerID. One of them (not both) may be set.
+	PackageID *uint `query:"package_id,optional"`
+}
+
+// resolvePackageID picks between the installer_id and package_id aliases. Both
+// set returns 400; the old name alone logs a deprecation warning.
+func (r *getSoftwareInstallerRequest) resolvePackageID(ctx context.Context) (*uint, error) {
+	if r.InstallerID != nil && r.PackageID != nil {
+		return nil, &fleet.BadRequestError{
+			Message: "Conflicting parameters: cannot specify both `installer_id` (deprecated) and `package_id` in the same request",
+		}
+	}
+	if r.PackageID != nil {
+		return r.PackageID, nil
+	}
+	if r.InstallerID != nil {
+		logDeprecatedQueryParam(ctx, "installer_id", "package_id")
+		return r.InstallerID, nil
+	}
+	return nil, nil
 }
 
 type downloadSoftwareInstallerRequest struct {
@@ -720,7 +740,11 @@ type downloadSoftwareInstallerRequest struct {
 func getSoftwareInstallerEndpoint(ctx context.Context, request interface{}, svc fleet.Service) (fleet.Errorer, error) {
 	req := request.(*getSoftwareInstallerRequest)
 
-	payload, err := svc.DownloadSoftwareInstaller(ctx, false, req.Alt, req.TitleID, req.TeamID, req.InstallerID)
+	installerID, err := req.resolvePackageID(ctx)
+	if err != nil {
+		return orbitDownloadSoftwareInstallerResponse{Err: err}, nil
+	}
+	payload, err := svc.DownloadSoftwareInstaller(ctx, false, req.Alt, req.TitleID, req.TeamID, installerID)
 	if err != nil {
 		return orbitDownloadSoftwareInstallerResponse{Err: err}, nil
 	}
@@ -731,7 +755,11 @@ func getSoftwareInstallerEndpoint(ctx context.Context, request interface{}, svc 
 func getSoftwareInstallerTokenEndpoint(ctx context.Context, request interface{}, svc fleet.Service) (fleet.Errorer, error) {
 	req := request.(*getSoftwareInstallerRequest)
 
-	token, err := svc.GenerateSoftwareInstallerToken(ctx, req.Alt, req.TitleID, req.TeamID, req.InstallerID)
+	installerID, err := req.resolvePackageID(ctx)
+	if err != nil {
+		return getSoftwareInstallerTokenResponse{Err: err}, nil
+	}
+	token, err := svc.GenerateSoftwareInstallerToken(ctx, req.Alt, req.TitleID, req.TeamID, installerID)
 	if err != nil {
 		return getSoftwareInstallerTokenResponse{Err: err}, nil
 	}
