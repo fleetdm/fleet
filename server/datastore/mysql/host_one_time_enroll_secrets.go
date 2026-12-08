@@ -724,21 +724,11 @@ func checkHostOneTimeEnrollSecretDB(ctx context.Context, q sqlx.QueryerContext, 
 // A deleted, manually enrolled Mac is recreated only by fleetd enrolling again
 // (MDM check-in recreates iOS/iPadOS hosts only), so the insert branch stays
 // open to shared secrets for that host.
-func rejectSharedSecretForMDMManagedAppleHost(ctx context.Context, tx sqlx.ExtContext, hostID uint, platform string) error {
-	if !fleet.IsApplePlatform(platform) {
+func rejectSharedSecretForMDMManagedAppleHost(ctx context.Context, hostID uint, facts hostEnrollmentFacts) error {
+	if !fleet.IsApplePlatform(facts.Platform) {
 		return nil
 	}
-	var managed bool
-	err := sqlx.GetContext(ctx, tx, &managed, `
-		SELECT EXISTS (
-			SELECT 1 FROM hosts h JOIN nano_enrollments ne ON ne.id = h.uuid AND ne.enabled = 1 WHERE h.id = ?
-		) OR EXISTS (
-			SELECT 1 FROM host_dep_assignments hda WHERE hda.host_id = ? AND hda.deleted_at IS NULL
-		)`, hostID, hostID)
-	if err != nil {
-		return ctxerr.Wrap(ctx, err, "check MDM management of matched host")
-	}
-	if managed {
+	if facts.AppleMDMEnrolled || facts.AppleBusinessAssigned {
 		return ctxerr.Wrap(ctx, &fleet.EnrollmentRejectedError{Reason: fleet.EnrollmentRejectedSharedSecretForMDMManagedHost, HostID: &hostID},
 			"shared enroll secret presented for MDM-managed Apple host")
 	}
@@ -929,12 +919,12 @@ func (ds *Datastore) androidOneTimeSecretHost(
 		SecretUUID     string     `db:"secret_uuid"`
 		ID             *uint      `db:"id"`
 		LastEnrolledAt *time.Time `db:"last_enrolled_at"`
-		NodeKeySet     bool       `db:"node_key_set"`
+		OrbitEnrolled  bool       `db:"orbit_enrolled"`
 		HasUUID        bool       `db:"has_uuid"`
 	}
 	err := sqlx.GetContext(ctx, tx, &row, `
 		SELECT s.platform AS secret_platform, s.hardware_uuid AS secret_uuid, h.id, h.last_enrolled_at,
-			COALESCE(h.orbit_node_key IS NOT NULL, FALSE) AS node_key_set, COALESCE(h.uuid <> '', FALSE) AS has_uuid
+			COALESCE(h.orbit_node_key IS NOT NULL, FALSE) AS orbit_enrolled, COALESCE(h.uuid <> '', FALSE) AS has_uuid
 		FROM host_one_time_enroll_secrets s
 		LEFT JOIN hosts h ON h.id = s.host_id AND h.platform = 'android'
 		WHERE s.id = ?`, secretID)
@@ -964,7 +954,9 @@ func (ds *Datastore) androidOneTimeSecretHost(
 			"host_id", *row.ID, "identifier", osqueryIdentifier)
 	}
 
-	info := &enrolledHostInfo{ID: *row.ID, NodeKeySet: row.NodeKeySet, Platform: "android", HasUUID: row.HasUUID}
+	info := &enrolledHostInfo{
+		ID: *row.ID, Platform: "android", HasUUID: row.HasUUID, OrbitEnrolled: row.OrbitEnrolled,
+	}
 	if row.LastEnrolledAt != nil {
 		info.LastEnrolledAt = *row.LastEnrolledAt
 	}
