@@ -9,8 +9,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// Ported from fleetdm.com's profile-builders.test.js.
-
 func buildCommands(t *testing.T, commands string, atomic bool) windowsProfile {
 	t.Helper()
 	reference, err := loadWindowsReference()
@@ -203,8 +201,6 @@ func TestWindowsProfileReportsWiFiNetworksItCannotWrite(t *testing.T) {
 	assert.Contains(t, built.UnusableCommands[1], `The Wi-Fi network "Corp" could not be written`)
 }
 
-// Not in the JavaScript tests: the reasons for a Wi-Fi network that isn't one, which fleetdm.com's generator takes
-// from its framework's input validation.
 func TestWindowsProfileExplainsInvalidWiFiNetworks(t *testing.T) {
 	for wifi, want := range map[string]string{ //nolint:gosec // Test Wi-Fi networks, not credentials.
 		`{"security": "Open"}`:                                         `The Wi-Fi network undefined could not be written: "ssid" is required, but it was not defined.`,
@@ -225,7 +221,7 @@ func TestWindowsProfileExplainsInvalidWiFiNetworks(t *testing.T) {
 	assert.NotContains(t, built.Profile, "sharedKey")
 }
 
-// fleetdm.com's framework turns a number JSON can't hold into 0 before the builder sees it.
+// A number JSON can't hold reaches the builder as 0, as the JavaScript generator's framework passes it.
 func TestWindowsProfileTakesNumbersJSONCantHoldAsZero(t *testing.T) {
 	built := buildCommands(t, `[{"verb": "Replace", "locURI": "./Device/Vendor/MSFT/Policy/Config/Camera/AllowCamera", "data": 1e400}]`, false)
 	assert.Empty(t, built.UnusableCommands)

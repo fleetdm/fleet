@@ -1,8 +1,6 @@
 package profilegenerator
 
-// The prompt rules, copied from fleetdm.com's get-configuration-profile-generator-configuration.js with Fleet's
-// settings: Fleet's own rules on, and profiles written from the settings the model returns.  Keep them the same as the
-// website's until fleetdm.com uses this package.
+// The prompt rules, with Fleet's own rules on, and profiles written from the settings the model returns.
 
 // sharedRules apply to every profile type.  Ordered by consequence: a violation of an early rule produces a profile
 // that deploys cleanly and does nothing.
