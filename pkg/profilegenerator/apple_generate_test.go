@@ -19,9 +19,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// Ported from fleetdm.com's apple-routing.test.js, cached-prompt-prefixes.test.js, and the Apple parts of
-// generation-pipeline.test.js: what routing and the pipeline do with a model's answers, with every model call stubbed.
-
 // Settings as the router would map them, using keys that exist in the pinned schemas.
 var (
 	minimumPasscodeLength    = routerSetting("minimum passcode length", "com.apple.configuration.passcode.settings/MinimumLength", "com.apple.mobiledevice.passwordpolicy/minLength")
@@ -166,7 +163,7 @@ func TestAppleRouteUsesTheLegacyDeclarationOnlyForAMobileconfigFile(t *testing.T
 	assert.Equal(t, ProfileTypeMobileconfig, routeWith(t, "Install our Wi-Fi profile", routerMapping(installProfileFromURL)).ProfileType)
 }
 
-// Not in the JavaScript tests: how the router is asked, and what a mapping the router mangled becomes.
+// How the router is asked, and what a mapping the router mangled becomes.
 func TestAppleRouterRequest(t *testing.T) {
 	client := &fakeClient{routerReply: routesToADeclaration}
 	_, err := testGenerator(client).routeApple(t.Context(), testAppleSchemas(t), "Require a passcode ```")
@@ -338,7 +335,7 @@ func TestGenerateAppleChecksTheContentIsTheProfileType(t *testing.T) {
 	declaration := responseWith(`{"Type": "com.apple.configuration.passcode.settings", "Identifier": "passcode", "Payload": {"MinimumLength": 8}}`)
 	assert.NotNil(t, generateApple(t, &fakeClient{routerReply: routesToAMobileconfig, generations: []any{plist}}, "Turn off the camera").Profile)
 	assert.NotNil(t, generateApple(t, &fakeClient{routerReply: routesToADeclaration, generations: []any{declaration}}, "Require a passcode").Profile)
-	// Not in the JavaScript tests: a declaration handed back for a .mobileconfig, and the other way round.
+	// A declaration handed back for a .mobileconfig, and the other way round.
 	for name, client := range map[string]*fakeClient{
 		"declaration as a .mobileconfig": {routerReply: routesToAMobileconfig, generations: []any{declaration}},
 		"property list as a declaration": {routerReply: routesToADeclaration, generations: []any{plist}},
@@ -426,7 +423,7 @@ func TestGenerateAppleWarnsThatAFailedAttemptLimitErasesIPhones(t *testing.T) {
 	}
 }
 
-// Not in the JavaScript tests: what the pipeline takes from the route, and asks of the model.
+// What the pipeline takes from the route, and asks of the model.
 func TestGenerateApplePipeline(t *testing.T) {
 	// A declaration's notes say where the .mobileconfig the router found would have worked on an older OS.
 	declaration := responseWith(`{"Type": "com.apple.configuration.passcode.settings", "Identifier": "com.example.passcode", "Payload": {"MinimumLength": 8}}`, "Deploy it.")
@@ -479,8 +476,7 @@ func TestGenerateApplePipeline(t *testing.T) {
 	assert.Equal(t, llm.CategoryNoCredits, llmErr.Category)
 }
 
-// Not in the JavaScript tests: availability for a key no current schema has, such as one Apple hasn't introduced
-// anywhere.
+// Availability for a key no current schema has, such as one Apple hasn't introduced anywhere.
 func TestAppleKeyAvailability(t *testing.T) {
 	notIntroduced := &appleLifecycle{Platforms: []platformLifecycle{{Platform: "iOS", Introduced: "n/a"}, {Platform: "macOS"}}}
 	macOSOnly := &appleLifecycle{Platforms: []platformLifecycle{{Platform: "iOS", Introduced: "n/a"}, {Platform: "macOS", Introduced: "14.0", Removed: "27.0"}}}
@@ -495,7 +491,7 @@ func TestAppleKeyAvailability(t *testing.T) {
 	assert.False(t, isRemovedOnAPlatformThatMatters(nil, nil))
 }
 
-// Not in the JavaScript tests: a Generator is shared by concurrent requests, which share the schema and prompt caches.
+// A Generator is shared by concurrent requests, which share the schema and prompt caches.
 func TestGenerateAppleConcurrently(t *testing.T) {
 	generator := testGenerator(appleConcurrentClient{})
 	generator.newUUID = func() string { return "00000000-0000-4000-8000-000000000000" }

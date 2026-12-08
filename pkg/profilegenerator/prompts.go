@@ -7,9 +7,8 @@ import (
 	"text/template"
 )
 
-// The prompt templates are copied from fleetdm.com's get-configuration-profile-generator-configuration.js with Fleet's
-// settings, and must stay the same as the website's until fleetdm.com uses this package.  Each file ends with one
-// newline that isn't part of the prompt, so an editor adding one can't change it.
+// Each prompt template file ends with one newline that isn't part of the prompt, so an editor adding one can't change
+// it.
 //
 //go:embed prompts/*.tmpl
 var promptFiles embed.FS

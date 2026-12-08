@@ -17,9 +17,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// Ported from fleetdm.com's generation-pipeline.test.js and cached-prompt-prefixes.test.js: what the pipeline does
-// with a model's answer, checked without calling a model.
-
 // fakeClient answers the area lookup with lookupAreas and each generation with the next of generations, which is a
 // JSON answer, or an error to return.
 type fakeClient struct {
@@ -399,7 +396,6 @@ func TestGenerateWindowsRetries(t *testing.T) {
 	assert.Len(t, client.generateReqs, 1)
 }
 
-// Not in the JavaScript tests: what a failed lookup and a failed generation do.
 func TestGenerateWindowsFailures(t *testing.T) {
 	// A failed lookup still generates, without the node reference.
 	client := &fakeClient{lookupErr: &llm.Error{Category: llm.CategoryUnreachable}, generations: []any{commandsResponse("camera.xml", "", replace("./Device/Vendor/MSFT/Policy/Config/Camera/AllowCamera", 0))}}

@@ -285,7 +285,7 @@ func stringifyField(object jsjson.Value, key string) string {
 }
 
 // wifiNetworkFrom is the Wi-Fi network a command describes, or the reasons it doesn't describe one.  The reasons are
-// the ones fleetdm.com's generator gives, which come from its framework's input validation.
+// worded the way the JavaScript generator's framework words them for invalid input.
 func wifiNetworkFrom(wifi jsjson.Value) (wifiNetwork, string) {
 	var problems []string
 	stringInput := func(key string, required bool) string {

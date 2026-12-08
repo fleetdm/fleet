@@ -13,9 +13,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// Ported from fleetdm.com's profile-builders.test.js, apple-routing.test.js, and the Apple parts of
-// generation-pipeline.test.js, the pipeline's assertions here made of the functions it calls.
-
 func testAppleSchemas(t *testing.T) *appleSchemas {
 	t.Helper()
 	schemas, err := loadAppleSchemas()
@@ -124,10 +121,9 @@ func TestMobileconfigRequiresUniquePayloadUUIDs(t *testing.T) {
 	assert.Equal(t, []string{"The com.apple.applicationaccess payload's PayloadUUID, 12345, is not a UUID."}, built.UnusableValues)
 }
 
-// Not in the JavaScript tests.
 func TestMobileconfigJavaScriptDetails(t *testing.T) {
-	// Number-like keys come first, as Object.keys orders them, a number JSON can't hold is 0, as fleetdm.com's
-	// framework passes it, and a second payload of a type gets its own identifier suffix.
+	// Number-like keys come first, as Object.keys orders them, a number JSON can't hold is 0, as the JavaScript
+	// generator's framework passes it, and a second payload of a type gets its own identifier suffix.
 	built := buildTestMobileconfig(t, `[
 		{"payloadType": "com.google.Chrome", "settings": {"b": 1e400, "2": "x", "a": 1e21}},
 		{"payloadType": "com.google.Chrome", "settings": {}}

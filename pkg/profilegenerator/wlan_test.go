@@ -11,8 +11,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// Ported from fleetdm.com's profile-builders.test.js.
-
 func wlan(t *testing.T, network wifiNetwork) string {
 	t.Helper()
 	xml, whyNot := buildWLANProfileXML(network)

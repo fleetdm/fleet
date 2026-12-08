@@ -3,9 +3,8 @@
 // installs, and Android's management policy.  It also holds those ADMX templates themselves, which a generated profile
 // carries to install them.
 //
-// The files are copied from website/profile-generator/schema, where fleetdm.com's generator reads them, and the two
-// copies must stay the same until fleetdm.com uses this package.  Regenerate them with the website's
-// regenerate-*.js scripts and copy them here.
+// Regenerate the files with the regenerate-*.js scripts in website/ and copy them here, and to
+// website/profile-generator/schema while the website reads its own copy.
 //
 // The accessors return the embedded bytes themselves, so callers must not modify them.
 //
