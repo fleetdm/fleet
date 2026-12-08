@@ -472,6 +472,7 @@ func testWindowsZeroTouchHoldAllowed(t *testing.T, ds *Datastore) {
 	allowed := func(osqueryID string) bool { return allowedWithUUID(osqueryID, host.UUID) }
 	require.True(t, allowedWithUUID(uuid.NewString(), uuid.NewString()), "a new host")
 	require.False(t, allowed(uuid.NewString()), "a new host with another host's UUID")
+	require.False(t, allowedWithUUID(uuid.NewString(), "   "), "a new host with a blank UUID")
 
 	setLastEnrolledAt := func(at time.Time) {
 		ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
