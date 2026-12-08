@@ -122,67 +122,11 @@ Use the script for Linux, Windows, and Macs that aren't enrolled in Fleet MDM.
 
 > **Warning:** Deploy the profile or the file to a Mac, not both, unless you merge them. The profile ranks above the file, so Claude Code ignores most of the file when both are present. If a host already has the file, delete `/Library/Application Support/ClaudeCode/managed-settings.json` from it. To merge them instead, set `managedSourcesBehavior` to `merge` in the profile (Claude Code v2.1.242 or later).
 
-Save this as `claude-code-settings.mobileconfig` and replace the keys with your policy:
+Download [claude-code-settings.mobileconfig](https://github.com/fleetdm/fleet/blob/main/docs/solutions/macos/configuration-profiles/claude-code-settings.mobileconfig). It sets the same example policy as the scripts. Before you upload it:
 
-```xml
-<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0">
-<dict>
-  <key>PayloadContent</key>
-  <array>
-    <dict>
-      <key>PayloadType</key>
-      <string>com.anthropic.claudecode</string>
-      <key>PayloadIdentifier</key>
-      <string>com.anthropic.claudecode.managed</string>
-      <key>PayloadUUID</key>
-      <string>3039A14C-89D5-4740-B65A-B48A26F20DC7</string>
-      <key>PayloadVersion</key>
-      <integer>1</integer>
-      <key>permissions</key>
-      <dict>
-        <key>deny</key>
-        <array>
-          <string>Read(./.env)</string>
-          <string>Read(./secrets/**)</string>
-        </array>
-        <key>disableBypassPermissionsMode</key>
-        <string>disable</string>
-      </dict>
-      <key>allowManagedMcpServersOnly</key>
-      <true/>
-      <key>allowedMcpServers</key>
-      <array>
-        <dict>
-          <key>serverUrl</key>
-          <string>https://api.githubcopilot.com/*</string>
-        </dict>
-      </array>
-      <key>deniedMcpServers</key>
-      <array>
-        <dict>
-          <key>serverUrl</key>
-          <string>https://*.untrusted.example.com/*</string>
-        </dict>
-      </array>
-    </dict>
-  </array>
-  <key>PayloadDisplayName</key>
-  <string>Claude Code settings</string>
-  <key>PayloadIdentifier</key>
-  <string>com.example.claude-code-settings</string>
-  <key>PayloadType</key>
-  <string>Configuration</string>
-  <key>PayloadUUID</key>
-  <string>C75BC3BF-4675-4C5E-9763-7352062213E4</string>
-  <key>PayloadVersion</key>
-  <integer>1</integer>
-</dict>
-</plist>
-```
-
-Generate new UUIDs for both `PayloadUUID` values and change `com.example` to your own identifier.
+1. Replace the keys after `PayloadVersion` in the inner payload with your policy.
+2. Generate new UUIDs for both `PayloadUUID` values.
+3. Change `com.example` in the outer `PayloadIdentifier` to your own identifier.
 
 > **Warning:** Claude Code refuses to start if the profile's plist is malformed. Check it with `plutil -lint claude-code-settings.mobileconfig` before you upload it.
 
@@ -196,43 +140,10 @@ Other keys include `isDesktopExtensionEnabled`, `isClaudeCodeForDesktopEnabled`,
 
 ### macOS
 
-Save this as `claude-desktop-settings.mobileconfig`. The inner payload's `PayloadType` is the preference domain, `com.anthropic.claudefordesktop`:
+Download [claude-desktop-settings.mobileconfig](https://github.com/fleetdm/fleet/blob/main/docs/solutions/macos/configuration-profiles/claude-desktop-settings.mobileconfig). The inner payload's `PayloadType` is the preference domain, `com.anthropic.claudefordesktop`. Before you upload it:
 
-```xml
-<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0">
-<dict>
-  <key>PayloadContent</key>
-  <array>
-    <dict>
-      <key>PayloadType</key>
-      <string>com.anthropic.claudefordesktop</string>
-      <key>PayloadIdentifier</key>
-      <string>com.anthropic.claudefordesktop.managed</string>
-      <key>PayloadUUID</key>
-      <string>5B0E6B54-7C4D-4F1E-9F0B-2D8A3C6E1A41</string>
-      <key>PayloadVersion</key>
-      <integer>1</integer>
-      <key>isLocalDevMcpEnabled</key>
-      <false/>
-    </dict>
-  </array>
-  <key>PayloadDisplayName</key>
-  <string>Claude Desktop settings</string>
-  <key>PayloadIdentifier</key>
-  <string>com.example.claude-desktop-settings</string>
-  <key>PayloadType</key>
-  <string>Configuration</string>
-  <key>PayloadUUID</key>
-  <string>0C7D1E29-3B8A-4E6F-A4D2-91F5B7C03E68</string>
-  <key>PayloadVersion</key>
-  <integer>1</integer>
-</dict>
-</plist>
-```
-
-Generate new UUIDs for both `PayloadUUID` values and change `com.example` to your own identifier.
+1. Generate new UUIDs for both `PayloadUUID` values.
+2. Change `com.example` in the outer `PayloadIdentifier` to your own identifier.
 
 ### Windows
 
@@ -403,6 +314,6 @@ Check that the hash in the policy is lowercase. osquery reports `sha256` in lowe
 <meta name="articleTitle" value="Manage Claude Code and Claude Desktop settings with Fleet">
 <meta name="authorFullName" value="Kitzy">
 <meta name="authorGitHubUsername" value="kitzy">
-<meta name="publishedOn" value="2026-12-06">
+<meta name="publishedOn" value="2026-12-08">
 <meta name="category" value="guides">
 <meta name="description" value="Deploy managed settings for Claude Code and Claude Desktop with Fleet, keep them in line, and review MCP servers with the ai_tools table.">
