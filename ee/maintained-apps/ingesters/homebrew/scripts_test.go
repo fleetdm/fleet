@@ -278,9 +278,10 @@ func TestInstallScriptAppSwapKeepsAppInPlace(t *testing.T) {
 	// The copy must finish before the installed app is moved aside.
 	require.Less(t, strings.Index(block, "cp -R"), strings.Index(block, `mv "$APPDIR/Foo Bar.app"`))
 
-	// fail names the command (cp, aside or swap) that fails. cp records whether
-	// the installed app was still in place when the copy ran, and a failing cp
-	// leaves a partial copy behind, as an interrupted copy would.
+	// fail names the command (rm, cp, aside or swap) that fails. cp records
+	// whether the installed app was still in place when the copy ran, a failing
+	// cp leaves a partial copy behind, as an interrupted copy would, and a
+	// failing rm leaves the staged copy it couldn't remove.
 	run := func(t *testing.T, installed, leftover bool, fail string) (appDir, tmpDir, out string, err error) {
 		dir := t.TempDir()
 		appDir = filepath.Join(dir, "Applications")
@@ -304,6 +305,13 @@ cp() {
     return 1
   fi
   command cp "$@"
+}
+rm() {
+  if [[ "$FAIL" == rm && "${@: -1}" == *.fleet-new ]]; then
+    echo "rm: ${@: -1}: Operation not permitted" >&2
+    return 1
+  fi
+  command rm "$@"
 }
 mv() {
   if [[ "$FAIL" == aside && "$1" == "$APPDIR/Foo Bar.app" ]] || [[ "$FAIL" == swap && "$1" == *.fleet-new ]]; then
@@ -365,6 +373,21 @@ mv() {
 				} else {
 					require.Empty(t, entries(t, appDir), fail)
 				}
+			}
+
+			// A leftover that can't be removed must stop the install before the
+			// copy, or cp -R would nest the new bundle inside it.
+			appDir, _, out, err = run(t, installed, true, "rm")
+			var exitErr *exec.ExitError
+			require.ErrorAs(t, err, &exitErr, out)
+			require.Equal(t, 1, exitErr.ExitCode(), out)
+			require.NotContains(t, out, "copied while installed")
+			require.NotContains(t, out, "relaunched")
+			if installed {
+				require.Equal(t, "old", version(t, appDir))
+				require.Equal(t, []string{".Foo Bar.app.fleet-new", "Foo Bar.app"}, entries(t, appDir))
+			} else {
+				require.Equal(t, []string{".Foo Bar.app.fleet-new"}, entries(t, appDir))
 			}
 		})
 	}
