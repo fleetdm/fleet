@@ -188,7 +188,7 @@ relaunch_application() {
 unzip "$INSTALLER_PATH" -d "$TMPDIR" || exit 1
 # copy to the applications folder
 quit_and_track_application 'com.timpler.screenstudio' || exit 1
-rm -rf "$APPDIR/.Screen Studio.app.fleet-new"
+rm -rf "$APPDIR/.Screen Studio.app.fleet-new" || exit 1
 # The vendor zip stores one of the app's model files with owner-only
 # permissions, so make the app readable by non-root users after copying it.
 if ! cp -R "$TMPDIR/Screen Studio.app" "$APPDIR/.Screen Studio.app.fleet-new" || ! chmod -R go+rX "$APPDIR/.Screen Studio.app.fleet-new"; then

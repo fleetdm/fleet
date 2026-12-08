@@ -226,7 +226,7 @@ if ! quit_and_track_application 'com.SiberSystems.RoboForm'; then
 	relaunch_application 'com.sibersystems.RoboFormMac'
 	exit 1
 fi
-rm -rf "$APPDIR/.RoboForm.app.fleet-new"
+rm -rf "$APPDIR/.RoboForm.app.fleet-new" || exit 1
 if ! cp -R "$TMPDIR/RoboForm.app" "$APPDIR/.RoboForm.app.fleet-new"; then
 	rm -rf "$APPDIR/.RoboForm.app.fleet-new"
 	exit 1
