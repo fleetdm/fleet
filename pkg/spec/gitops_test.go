@@ -2832,6 +2832,21 @@ software:
 		assert.ErrorContains(t, err, "display_name is too long (max 255 characters)")
 	})
 
+	t.Run("fleet_maintained_app_duplicate_slug", func(t *testing.T) {
+		config := getTeamConfig([]string{"name", "software"})
+		config += `name: Test Team
+software:
+  fleet_maintained_apps:
+    - slug: maccy/darwin
+      self_service: true
+    - slug: maccy/darwin
+      self_service: false
+`
+		path, basePath := createTempFile(t, "", config)
+		_, err := GitOpsFromFile(path, basePath, appConfig, nopLogf)
+		assert.ErrorContains(t, err, `duplicate fleet_maintained_apps slugs: [maccy/darwin]`)
+	})
+
 	t.Run("multibyte_display_name_at_rune_limit", func(t *testing.T) {
 		// 255 multibyte characters fit the utf8mb4 varchar(255) column, so they
 		// must be accepted even though they take more than 255 bytes
@@ -4715,6 +4730,18 @@ software:
 				name: "org_settings scripts_disabled in another letter case", file: "default.yml",
 				config: scriptsDisabledFile("    Scripts_Disabled: true\n"),
 				want:   []string{`The "org_settings.server_settings.scripts_disabled" key is not available anymore.`},
+			},
+			{
+				name: "org_settings features detail_query_overrides", file: "default.yml",
+				config: orgInfoFile("  features:\n    detail_query_overrides:\n      users: null\n"),
+				want: []string{
+					`The "org_settings.features.detail_query_overrides" key is not available anymore. What to use instead: https://fleetdm.com/learn-more-about/fleet-5-upgrade`,
+				},
+			},
+			{
+				name: "fleet settings features detail_query_overrides", file: "workstations.yml",
+				config: fleetFile("", "  features:\n    Detail_Query_Overrides:\n      users: null\n"),
+				want:   []string{`The "settings.features.detail_query_overrides" key is not available anymore.`},
 			},
 			{
 				name: "org_settings report server settings", file: "default.yml",

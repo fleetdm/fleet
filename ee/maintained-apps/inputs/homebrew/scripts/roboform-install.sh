@@ -213,7 +213,7 @@ attach_dmg "$INSTALLER_PATH" "$MOUNT_POINT" || exit 1
 # The disk image's RoboForm.app is an installer that unpacks the real app from
 # a zip in its resources, so install the real app from that zip.
 APP_ZIP=$(compgen -G "$MOUNT_POINT/RoboForm.app/Contents/Resources/roboform-mac-*.zip" | head -n 1)
-if [[ -z "$APP_ZIP" ]] || ! sudo ditto -x -k "$APP_ZIP" "$TMPDIR"; then
+if [[ -z "$APP_ZIP" ]] || ! ditto -x -k "$APP_ZIP" "$TMPDIR"; then
 	echo "Couldn't extract RoboForm.app from the disk image."
 	detach_dmg "$MOUNT_POINT"
 	exit 1
@@ -226,15 +226,19 @@ if ! quit_and_track_application 'com.SiberSystems.RoboForm'; then
 	relaunch_application 'com.sibersystems.RoboFormMac'
 	exit 1
 fi
-if [ -d "$APPDIR/RoboForm.app" ]; then
-	sudo mv "$APPDIR/RoboForm.app" "$TMPDIR/RoboForm.app.bkp" || exit $?
+rm -rf "$APPDIR/.RoboForm.app.fleet-new" || exit 1
+if ! cp -R "$TMPDIR/RoboForm.app" "$APPDIR/.RoboForm.app.fleet-new"; then
+	rm -rf "$APPDIR/.RoboForm.app.fleet-new"
+	exit 1
 fi
-if ! sudo cp -R "$TMPDIR/RoboForm.app" "$APPDIR"; then
-	# remove the partial copy so a failed install isn't inventoried as the new
-	# version, then restore the previous version if there was one
-	sudo rm -rf "$APPDIR/RoboForm.app"
+if [ -d "$APPDIR/RoboForm.app" ] && ! mv "$APPDIR/RoboForm.app" "$TMPDIR/RoboForm.app.bkp"; then
+	rm -rf "$APPDIR/.RoboForm.app.fleet-new"
+	exit 1
+fi
+if ! mv "$APPDIR/.RoboForm.app.fleet-new" "$APPDIR/RoboForm.app"; then
+	rm -rf "$APPDIR/.RoboForm.app.fleet-new"
 	if [ -d "$TMPDIR/RoboForm.app.bkp" ]; then
-		sudo mv "$TMPDIR/RoboForm.app.bkp" "$APPDIR/RoboForm.app"
+		mv "$TMPDIR/RoboForm.app.bkp" "$APPDIR/RoboForm.app"
 	fi
 	exit 1
 fi

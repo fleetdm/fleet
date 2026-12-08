@@ -213,22 +213,26 @@ relaunch_application() {
 # extract contents
 MOUNT_POINT=$(mktemp -d /tmp/dmg_mount_XXXXXX)
 attach_dmg "$INSTALLER_PATH" "$MOUNT_POINT" || exit 1
-if ! sudo cp -R "$MOUNT_POINT"/* "$TMPDIR"; then
+if ! cp -R "$MOUNT_POINT"/* "$TMPDIR"; then
 	detach_dmg "$MOUNT_POINT"
 	exit 1
 fi
 detach_dmg "$MOUNT_POINT"
 # copy to the applications folder
 quit_and_track_application 'com.FluidApp.app' || exit 1
-if [ -d "$APPDIR/FluidVoice.app" ]; then
-	sudo mv "$APPDIR/FluidVoice.app" "$TMPDIR/FluidVoice.app.bkp" || exit $?
+rm -rf "$APPDIR/.FluidVoice.app.fleet-new" || exit 1
+if ! cp -R "$TMPDIR/FluidVoice.app" "$APPDIR/.FluidVoice.app.fleet-new"; then
+	rm -rf "$APPDIR/.FluidVoice.app.fleet-new"
+	exit 1
 fi
-if ! sudo cp -R "$TMPDIR/FluidVoice.app" "$APPDIR"; then
-	# remove the partial copy so a failed install isn't inventoried as the new
-	# version, then restore the previous version if there was one
-	sudo rm -rf "$APPDIR/FluidVoice.app"
+if [ -d "$APPDIR/FluidVoice.app" ] && ! mv "$APPDIR/FluidVoice.app" "$TMPDIR/FluidVoice.app.bkp"; then
+	rm -rf "$APPDIR/.FluidVoice.app.fleet-new"
+	exit 1
+fi
+if ! mv "$APPDIR/.FluidVoice.app.fleet-new" "$APPDIR/FluidVoice.app"; then
+	rm -rf "$APPDIR/.FluidVoice.app.fleet-new"
 	if [ -d "$TMPDIR/FluidVoice.app.bkp" ]; then
-		sudo mv "$TMPDIR/FluidVoice.app.bkp" "$APPDIR/FluidVoice.app"
+		mv "$TMPDIR/FluidVoice.app.bkp" "$APPDIR/FluidVoice.app"
 	fi
 	exit 1
 fi
@@ -238,7 +242,7 @@ if [[ -z "$target_user" || "$target_user" == "root" || "$target_user" == "loginw
   target_user=$(defaults read /Library/Preferences/com.apple.loginwindow lastUserName 2>/dev/null)
 fi
 if [[ -n "$target_user" && "$target_user" != "root" && "$target_user" != "_mbsetupuser" ]] && id -u "$target_user" >/dev/null 2>&1; then
-  if sudo chown -R "$target_user":staff "$APPDIR/FluidVoice.app" && sudo chmod -R u+w "$APPDIR/FluidVoice.app"; then
+  if chown -R "$target_user":staff "$APPDIR/FluidVoice.app" && chmod -R u+w "$APPDIR/FluidVoice.app"; then
     echo "Assigned ownership of FluidVoice.app to '$target_user' so FluidVoice can update itself."
   else
     echo "Failed to assign ownership of FluidVoice.app to '$target_user'; FluidVoice's in-app updates will fail."

@@ -55,7 +55,7 @@ digraph route {
 }
 ```
 
-6. **File** with `issue-template.md`, one issue per distinct root cause, title `Report [Severity]: ...`. Labels: `security`, `p0`..`p4`, `#g-<group>`. Assign the group's EM (look them up on the [product groups page](https://fleetdm.com/handbook/company/product-groups)). Add the issue to the group's board and set the :help-security card to **🥚 Ready**. Commands in `reference.md`.
+6. **File** with `issue-template.md`, one issue per distinct root cause, title `Report [Severity]: ...`. Labels: `security`, `p0`..`p4`, `#g-<group>`. Assign the group's EM (look them up on the [product groups page](https://fleetdm.com/handbook/company/product-groups)). Add the issue to the group's board and set the :help-security card to **🥚 Ready**. Commands in `reference.md`. Findings in fleetdm.com (anything under `website/`, including the proxies the Fleet server calls there) go to First impressions: label `#g-first-impressions`, never `#g-website`.
 7. **Reconcile the source.** Bugbop: status `open`, severity set to Fleet's rating, internal note with the issue URL. GitHub advisory: accept as draft, set Fleet's severity, affected range, credits, template description. Post the validated reply from `replies.md`.
 8. **Customer identity never enters `fleetdm/security`.** Codenames and `customer-<codename>` labels are fine; real names, domains, and screenshots with identifying data go in `fleetdm/confidential`, linked from the issue.
 
@@ -83,6 +83,7 @@ digraph route {
 - Dedup by title search only. Three reporters, three titles, one bug.
 - Filing with the reporter's severity. Rate it yourself; note the change in the issue.
 - A security issue with no `p*` label or no assignee. Compliance tracking and the SLA digest don't see it.
+- Labeling a fleetdm.com finding `#g-website`. Website security issues belong to First impressions (`#g-first-impressions`).
 - Filing a report that doesn't reproduce "just in case." Filing starts an SLA clock.
 - Describing the vulnerability in the public repo: PR titles, commit messages, `changes/` files, branch names. Neutral wording there; detail stays in the private issue.
 - Closing a Bugbop report as `fixed` at merge time. The reporter reads that as "shipped."

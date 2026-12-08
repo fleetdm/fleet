@@ -158,3 +158,18 @@
   query: SELECT 1 FROM apps WHERE bundle_identifier = 'com.adobe.Acrobat.Pro';
   label_membership_type: dynamic
   platform: darwin
+- name: Macs with iMazing installed
+  description: macOS hosts with iMazing installed
+  query: SELECT 1 FROM apps WHERE bundle_identifier = 'com.DigiDNA.iMazing3Mac';
+  label_membership_type: dynamic
+  platform: darwin
+- name: Macs with Suspicious Package installed
+  description: macOS hosts with Suspicious Package installed
+  query: SELECT 1 FROM apps WHERE bundle_identifier = 'com.mothersruin.SuspiciousPackageApp';
+  label_membership_type: dynamic
+  platform: darwin
+- name: Macs with Windows App installed
+  description: macOS hosts with Windows App installed
+  query: SELECT 1 FROM apps WHERE bundle_identifier = 'com.microsoft.rdc.macos';
+  label_membership_type: dynamic
+  platform: darwin

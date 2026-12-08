@@ -568,7 +568,7 @@ module "migrations" {
   depends_on = [
     module.geolite2
   ]
-  source                   = "github.com/fleetdm/fleet-terraform//addons/migrations?ref=tf-mod-addon-migrations-v2.2.2"
+  source                   = "github.com/fleetdm/fleet-terraform//addons/migrations?ref=tf-mod-addon-migrations-v2.5.0"
   ecs_cluster              = module.main.byo-vpc.byo-db.byo-ecs.service.cluster
   task_definition          = module.main.byo-vpc.byo-db.byo-ecs.task_definition.family
   task_definition_revision = module.main.byo-vpc.byo-db.byo-ecs.task_definition.revision
@@ -579,6 +579,12 @@ module "migrations" {
   min_capacity             = module.main.byo-vpc.byo-db.byo-ecs.appautoscaling_target.min_capacity
   max_capacity             = module.main.byo-vpc.byo-db.byo-ecs.appautoscaling_target.max_capacity
   vuln_service             = module.vuln-processing.vuln_service_arn
+
+  # Serve the "Fleet is updating" page while the service is scaled down for migrations.
+  # Must be evaluated before the forward (100) and catch-all 403 (200) listener rules.
+  maintenance_page_listener_arn  = module.main.byo-vpc.byo-db.alb.listeners["https"].arn
+  maintenance_page_host_headers  = ["dogfood.fleetdm.com"]
+  maintenance_page_rule_priority = 50
 }
 
 module "mdm" {

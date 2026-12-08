@@ -241,13 +241,21 @@ func (i *wingetIngester) wingetManifests(ctx context.Context, input inputApp) (i
 			return installerManifest{}, localeManifest{}, ctxerr.Wrap(ctx, err, "unmarshaling winget manifest")
 		}
 
-		localeManifestPath := path.Join(dirPath, vName, fmt.Sprintf("%s.locale.en-US.yaml", input.PackageIdentifier))
-		fileContents, _, _, err = i.githubClient.Repositories.GetContents(ctx,
-			"microsoft",
-			"winget-pkgs",
-			localeManifestPath,
-			i.ghClientOpts,
-		)
+		// Most packages ship an en-US locale; a few (Microsoft.365Copilot) ship only "en".
+		for _, locale := range []string{"en-US", "en"} {
+			localeManifestPath := path.Join(dirPath, vName, fmt.Sprintf("%s.locale.%s.yaml", input.PackageIdentifier, locale))
+			fileContents, _, _, err = i.githubClient.Repositories.GetContents(ctx,
+				"microsoft",
+				"winget-pkgs",
+				localeManifestPath,
+				i.ghClientOpts,
+			)
+			if ghErr, ok := errors.AsType[*github.ErrorResponse](err); ok && locale != "en" &&
+				ghErr.Response != nil && ghErr.Response.StatusCode == http.StatusNotFound {
+				continue
+			}
+			break
+		}
 		if err != nil {
 			return installerManifest{}, localeManifest{}, ctxerr.Wrap(ctx, err, "getting winget manifest locale file contents")
 		}
@@ -529,7 +537,11 @@ func (i *wingetIngester) ingestOne(ctx context.Context, input inputApp) (*mainta
 	// Adobe Creative Cloud runs its own node.exe, Zoom Workplace runs zoom.exe), so match only
 	// this app's install dir: another copy running shouldn't block its updates.
 	switch input.Slug {
-	case "nodejs/windows", "nodejs-22/windows", "nodejs-24/windows":
+	// Greenfoot.exe only launches its bundled javaw.exe and exits.
+	case "greenfoot/windows":
+		out.Queries.Open = `SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) IN ('greenfoot.exe','java.exe','javaw.exe') AND LOWER(path) LIKE '%\greenfoot\%');`
+	case "nodejs/windows", "nodejs-22/windows", "nodejs-24/windows",
+		"nodejs-arm64/windows", "nodejs-22-arm64/windows", "nodejs-24-arm64/windows":
 		out.Queries.Open = `SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'node.exe' AND LOWER(path) LIKE '%\nodejs\node.exe');`
 	case "python-3.13/windows":
 		out.Queries.Open = `SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) IN ('python.exe','pythonw.exe') AND LOWER(path) LIKE '%\python313\%');`
@@ -537,7 +549,7 @@ func (i *wingetIngester) ingestOne(ctx context.Context, input inputApp) (*mainta
 		out.Queries.Open = `SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) IN ('python.exe','pythonw.exe') AND LOWER(path) LIKE '%\python313-arm64\%');`
 	case "python-3.14/windows":
 		out.Queries.Open = `SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) IN ('python.exe','pythonw.exe') AND LOWER(path) LIKE '%\python314\%');`
-	case "zoom-vdi-universal-plugin/windows":
+	case "zoom-vdi-universal-plugin/windows", "zoom-vdi-universal-plugin-arm64/windows":
 		out.Queries.Open = `SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) IN ('zoom.exe','cpthost.exe','airhost.exe','aomhost64.exe') AND LOWER(path) LIKE '%\zoomvdiuniversalplugin\%');`
 	}
 
