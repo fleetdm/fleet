@@ -2,7 +2,9 @@
 #
 # Moves a Windows device from its current MDM (such as Intune) to Fleet MDM,
 # with no user interaction. Add it to Fleet as a saved script and run it on one
-# host or a batch. Before you use it, set $FleetServerUrl below.
+# host or a batch. It uses the Fleet URL and install folder that fleetd runs
+# with (ORBIT_FLEET_URL and ORBIT_ROOT_DIR). Older fleetd installs don't set
+# ORBIT_FLEET_URL; for those, set $FleetServerUrl below.
 #
 # Steps:
 #   1. Preflight checks. Nothing changes if any check fails.
@@ -10,10 +12,16 @@
 #      isn't reset.
 #   3. Ask Fleet to refetch the host, and wait until Fleet shows MDM Off.
 #   4. Enroll in Fleet MDM, then confirm the device has checked in with Fleet.
+#      When "Turn on MDM programmatically" is off in Fleet, fleetd never
+#      enrolls the host, so this step is what turns MDM on. When it's on,
+#      fleetd may enroll the host first, and the script confirms that instead.
 #
 # Requirements: Windows 10/11 (not Server), fleetd installed with scripts
 # enabled and connected to Fleet, Windows MDM turned on in Fleet, and a Fleet
-# script timeout of at least 300 seconds (the default).
+# script timeout of at least 300 seconds (the default). "Automatically migrate
+# hosts connected to another MDM solution" must be off. It's a global setting,
+# so with it on Fleet migrates every Windows host on another MDM, not only the
+# hosts you run this script on.
 #
 # Safe to rerun. The orbit node key and device token are read locally, sent
 # only to Fleet, and never printed.
@@ -21,17 +29,20 @@
 # Exit codes:
 #   0  Enrolled in Fleet and checked in. Nothing to do.
 #   1  Preflight failed (not SYSTEM, 32-bit, Windows Server, fleetd missing,
-#      URL not set, or enrolled in a different Fleet server). No changes.
+#      Fleet URL unknown, or enrolled in a different Fleet server). No changes.
 #   2  Something on the device would re-enroll it in the old MDM
 #      (AutoEnrollMDM Group Policy or ConfigMgr client). No changes.
 #   3  Fleet unreachable, device token rejected, or Windows MDM off. No changes.
 #   4  Unenroll failed. Still on the old MDM.
-#   5  An enrollment Fleet counts as MDM On is still in the registry. See output.
+#   5  An enrollment key Fleet counts as MDM On is in the registry. Found in
+#      preflight: no changes. Still there after unenroll: possibly no MDM.
+#      See output.
 #   6  No MDM: Fleet didn't show MDM Off in time. Rerun.
 #   7  No MDM: Fleet enrollment failed. Rerun, then see output.
 #   8  Enrolled in Fleet, but not checked in yet. Rerun later to confirm.
 
-$FleetServerUrl = 'https://fleet.example.com'
+# Only used when fleetd doesn't set ORBIT_FLEET_URL (older fleetd installs).
+$FleetServerUrl = ''
 # Set to $true only if ConfigMgr co-management won't re-enroll the device in Intune.
 $AllowConfigMgrClient = $false
 
@@ -102,7 +113,7 @@ function Get-FleetEnrollmentHealth {
   if (-not $e) { return 'None' }
   $acct = "HKLM:\SOFTWARE\Microsoft\Provisioning\OMADM\Accounts\$($e.Id)\Protected"
   $addr = [string](Get-ItemProperty -LiteralPath "$acct\AddrInfo" -ErrorAction SilentlyContinue).Addr
-  $u = $null; $want = [Uri]$FleetServerUrl
+  $u = $null; $want = [Uri]$fleetBase
   if ($addr -and (-not [Uri]::TryCreate($addr, 'Absolute', [ref]$u) -or $u.Host -ne $want.Host -or $u.Port -ne $want.Port)) { return 'WrongServer' }
   $conn = Get-ItemProperty -LiteralPath "$acct\ConnInfo" -ErrorAction SilentlyContinue
   if ($conn -and $null -ne $conn.LastSessionResult -and [int]$conn.LastSessionResult -eq 0) { return 'Synced' }
@@ -126,7 +137,7 @@ function Finish-FleetEnrolled([string]$how) {
   Show-Enrollments 'MDM enrollments after'
   switch ($h) {
     'Synced'      { Finish 0 "$how First management session with Fleet succeeded." }
-    'WrongServer' { Finish 1 "Enrolled in a Fleet server other than $FleetServerUrl. Check `$FleetServerUrl." }
+    'WrongServer' { Finish 1 "Enrolled in a Fleet server other than $fleetBase (from $urlSource)." }
     default       { Finish 8 "$how No successful management session with Fleet yet. Rerun later to confirm." }
   }
 }
@@ -172,27 +183,37 @@ function Invoke-Http([string]$Method, [string]$Url, [string]$Body = $null, [stri
 # fleetd rotates this token hourly, so read it fresh each time.
 function Get-DeviceToken {
   if (-not (Test-Path $deviceTokenPath)) { return $null }
-  $t = (Get-Content -Path $deviceTokenPath -Raw).Trim()
+  $t = ([string](Get-Content -Path $deviceTokenPath -Raw)).Trim()
   if ($t) { return $t } else { return $null }
 }
 
 # Fleet's record of this host, from the same device API that Fleet Desktop uses.
+# Returns Ok = $false instead of throwing (locked token file, proxy page), so
+# the polling loops retry instead of exiting with the device unmanaged.
 function Get-FleetHostView {
-  $tok = Get-DeviceToken
-  if (-not $tok) { return [pscustomobject]@{ Ok = $false; Status = 0; Error = 'device token file missing or empty' } }
-  $r = Invoke-Http GET "$fleetBase/api/latest/fleet/device/$tok`?exclude_software=true"
-  if ($r.Status -ne 200) { return [pscustomobject]@{ Ok = $false; Status = $r.Status; Error = $r.Body } }
-  $h = ($r.Body | ConvertFrom-Json).host
-  $status = $null; $name = $null
-  if ($h.mdm) { $status = $h.mdm.enrollment_status; $name = $h.mdm.name }
-  [pscustomobject]@{ Ok = $true; Status = 200; RefetchRequested = [bool]$h.refetch_requested; MdmStatus = $status; MdmName = $name }
+  try {
+    $tok = Get-DeviceToken
+    if (-not $tok) { return [pscustomobject]@{ Ok = $false; Status = 0; Error = 'device token file missing or empty' } }
+    $r = Invoke-Http GET "$fleetBase/api/latest/fleet/device/$tok`?exclude_software=true"
+    if ($r.Status -ne 200) { return [pscustomobject]@{ Ok = $false; Status = $r.Status; Error = $r.Body } }
+    $h = $null
+    try { $h = ($r.Body | ConvertFrom-Json).host } catch { }
+    if (-not $h) { return [pscustomobject]@{ Ok = $false; Status = 200; Error = 'response is not a Fleet host record (proxy or captive portal page?)' } }
+    $status = $null; $name = $null
+    if ($h.mdm) { $status = $h.mdm.enrollment_status; $name = $h.mdm.name }
+    [pscustomobject]@{ Ok = $true; Status = 200; RefetchRequested = [bool]$h.refetch_requested; MdmStatus = $status; MdmName = $name }
+  } catch {
+    [pscustomobject]@{ Ok = $false; Status = 0; Error = $_.Exception.Message }
+  }
 }
 
 function Request-Refetch {
-  $tok = Get-DeviceToken
-  if (-not $tok) { return $false }
-  $r = Invoke-Http POST "$fleetBase/api/latest/fleet/device/$tok/refetch"
-  return ($r.Status -ge 200 -and $r.Status -lt 300)
+  try {
+    $tok = Get-DeviceToken
+    if (-not $tok) { return $false }
+    $r = Invoke-Http POST "$fleetBase/api/latest/fleet/device/$tok/refetch"
+    return ($r.Status -ge 200 -and $r.Status -lt 300)
+  } catch { return $false }
 }
 
 function Fail-Unmanaged([int]$code, [string]$msg) {
@@ -214,13 +235,17 @@ try {
   if ($installType -match 'Server') {   # 'Server' and 'Server Core'
     Finish 1 'Windows Server. Fleet MDM does not enroll Windows Server hosts.'
   }
-  if (-not $FleetServerUrl -or $FleetServerUrl -match 'example\.com') {
-    Finish 1 'Set $FleetServerUrl at the top of the script to your Fleet server URL.'
+  $fleetUrl = $env:ORBIT_FLEET_URL; $urlSource = 'fleetd'
+  if (-not $fleetUrl) { $fleetUrl = $FleetServerUrl; $urlSource = '$FleetServerUrl' }
+  if (-not $fleetUrl) {
+    Finish 1 'fleetd did not provide its Fleet URL (ORBIT_FLEET_URL is not set on older fleetd installs). Set $FleetServerUrl at the top of the script.'
   }
-  $fleetBase = $FleetServerUrl.TrimEnd('/')
+  if ($fleetUrl -notmatch '^http') { $fleetUrl = "https://$fleetUrl" }   # same default fleetd applies
+  $fleetBase = $fleetUrl.TrimEnd('/')
   $discoveryUrl = "$fleetBase/api/mdm/microsoft/discovery"
+  Log "Fleet URL: $fleetBase (from $urlSource)"
 
-  $orbitDir = Join-Path $env:ProgramFiles 'Orbit'
+  $orbitDir = if ($env:ORBIT_ROOT_DIR) { $env:ORBIT_ROOT_DIR } else { Join-Path $env:ProgramFiles 'Orbit' }
   $nodeKeyPath = Join-Path $orbitDir 'secret-orbit-node-key.txt'
   $deviceTokenPath = Join-Path $orbitDir 'identifier'
 
@@ -229,13 +254,13 @@ try {
   }
 
   if (-not (Test-Path $nodeKeyPath)) { Finish 1 "Orbit node key not found at $nodeKeyPath. Is fleetd installed?" }
-  $nodeKey = (Get-Content -Path $nodeKeyPath -Raw).Trim()
+  $nodeKey = ([string](Get-Content -Path $nodeKeyPath -Raw)).Trim()
   if (-not $nodeKey) { Finish 1 "Orbit node key at $nodeKeyPath is empty." }
   if (-not (Get-DeviceToken)) { Finish 1 "fleetd device token not found at $deviceTokenPath. Is fleetd installed and running?" }
 
   $view = Get-FleetHostView
   if (-not $view.Ok) {
-    Finish 3 "Fleet device API check failed (HTTP $($view.Status)). Check that $fleetBase is reachable from the host and is the URL fleetd uses. Detail: $($view.Error)"
+    Finish 3 "Fleet device API check failed (HTTP $($view.Status)). Check that $fleetBase (from $urlSource) is reachable from the host and is the URL fleetd uses. Detail: $($view.Error)"
   }
   Log "Fleet currently reports MDM: $($view.MdmStatus) ($($view.MdmName))"
 
@@ -244,7 +269,7 @@ try {
   $disco = Invoke-Http POST $discoveryUrl '' 'application/soap+xml; charset=utf-8'
   if ($disco.Body -match "Windows MDM isn.t turned on") { Finish 3 'Windows MDM is turned off in Fleet. Turn it on in Settings > Integrations > MDM before migrating.' }
   if ($disco.Status -ne 200 -or $disco.Body -notmatch 'Envelope') {
-    Finish 3 "Unexpected response from Fleet's Windows MDM discovery endpoint (HTTP $($disco.Status)). Check `$FleetServerUrl and anything in front of Fleet (proxy, load balancer, WAF)."
+    Finish 3 "Unexpected response from Fleet's Windows MDM discovery endpoint (HTTP $($disco.Status)). Check $fleetBase (from $urlSource) and anything in front of Fleet (proxy, load balancer, WAF)."
   }
 
   $mdmPolicy = Get-ItemProperty 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\CurrentVersion\MDM' -ErrorAction SilentlyContinue
@@ -253,6 +278,13 @@ try {
   }
   if (-not $AllowConfigMgrClient -and (Get-Service -Name CcmExec -ErrorAction SilentlyContinue)) {
     Finish 2 'ConfigMgr client (CcmExec) is installed. Co-management can re-enroll the device into Intune. Remove the client or co-management first, or set $AllowConfigMgrClient = $true if you have confirmed it will not.'
+  }
+
+  # Unenroll doesn't remove a leftover key, so catching it after step 2 would
+  # leave the host with no MDM.
+  if (@(Get-Enrollments | Where-Object { $_.FleetSeesOn -and -not $_.Active }).Count -gt 0) {
+    Show-Enrollments 'MDM enrollments'
+    Finish 5 'Registry holds a leftover enrollment key that Fleet reports as MDM On (not an active enrollment, but it has a UPN and discovery URL). Fleet will refuse enrollment until it is gone. Investigate before deleting anything. No changes made.'
   }
 
   $entraBefore = Test-EntraJoined
@@ -298,13 +330,6 @@ try {
 
   if (Test-FleetEnrolled) { Finish-FleetEnrolled 'Enrolled in Fleet MDM by fleetd.' }
 
-  # A stale key that Fleet counts as MDM On blocks enrollment even when no
-  # MDM is active.
-  if (@(Get-Enrollments | Where-Object { $_.FleetSeesOn }).Count -gt 0) {
-    Show-Enrollments 'MDM enrollments'
-    Finish 5 'Registry holds an enrollment Fleet reports as MDM On (stale or failed key with a discovery URL). Fleet will refuse enrollment until it is gone. Investigate before deleting anything.'
-  }
-
   # --- 3. Wait for Fleet to show MDM Off ---
   # Fleet only accepts the enrollment once its record of the host shows no MDM.
   Log 'Step 3/4: asking Fleet to refetch and waiting for MDM Off'
@@ -316,7 +341,7 @@ try {
     Start-Sleep -Seconds 15
     if (Test-FleetEnrolled) { Log 'fleetd enrolled the host on its own.'; break }
     $view = Get-FleetHostView
-    if (-not $view.Ok) { Log "Fleet device API returned HTTP $($view.Status); retrying."; continue }
+    if (-not $view.Ok) { Log "Fleet device API check failed (HTTP $($view.Status)); retrying."; continue }
     if (-not $view.RefetchRequested -and ($null -eq $view.MdmStatus -or $view.MdmStatus -eq 'Off')) {
       Log 'Fleet reports MDM Off.'
       $eligible = $true
