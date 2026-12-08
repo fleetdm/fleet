@@ -8,7 +8,7 @@ import { createCustomRenderer, createMockRouter } from "test/test-utils";
 
 import ManageSoftwareAutomationsModal from "./ManageSoftwareAutomationsModal";
 
-const INVALID_URL_ERROR = "Destination URL is not a valid URL";
+const INVALID_URL_ERROR = "Enter a valid destination URL";
 const REQUIRED_URL_ERROR = "Please add a destination URL";
 const URL_PLACEHOLDER = "https://server.com/example";
 

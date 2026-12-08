@@ -53,7 +53,7 @@ const ActivityFeedAutomationsModal = ({
       formData.enabled &&
       !isValidURL({ url: newUrl || "", protocols: ["http", "https"] })
     ) {
-      const errorPrefix = newUrl ? `${newUrl} is not` : "Please enter";
+      const errorPrefix = newUrl ? "Enter" : "Please enter";
       errors.url = `${errorPrefix} a valid destination URL`;
     }
 

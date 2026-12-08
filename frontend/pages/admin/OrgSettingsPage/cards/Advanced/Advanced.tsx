@@ -70,7 +70,7 @@ const validateFormData = ({
       url: ssoUserURL,
     })
   ) {
-    errors.ssoUserURL = "SSO user URL is not a valid URL";
+    errors.ssoUserURL = "Enter a valid SSO user URL";
   }
 
   if (!mdmAppleServerURL) {
@@ -82,13 +82,13 @@ const validateFormData = ({
       protocols: ["http", "https"],
     })
   ) {
-    errors.mdmAppleServerURL = "Apple MDM server URL is not a valid URL";
+    errors.mdmAppleServerURL = "Enter a valid Apple MDM server URL";
   }
 
   if (!domain) {
     delete errors.domain;
   } else if (!isValidURL({ url: domain })) {
-    errors.domain = "Domain is not a valid URL";
+    errors.domain = "Enter a valid domain";
   }
 
   if (

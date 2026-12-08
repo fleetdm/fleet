@@ -79,7 +79,7 @@ export const generateFormValidations = (
           isValid: (formData: ISmallstepFormData) => {
             return isValidURL({ url: formData.scepURL });
           },
-          message: "Must be a valid URL.",
+          message: "Enter a valid URL",
         },
       ],
     },
@@ -96,7 +96,7 @@ export const generateFormValidations = (
           isValid: (formData: ISmallstepFormData) => {
             return isValidURL({ url: formData.challengeURL });
           },
-          message: "Must be a valid URL.",
+          message: "Enter a valid URL",
         },
       ],
     },
