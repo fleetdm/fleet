@@ -4,6 +4,7 @@ import (
 	"context"
 	"strings"
 
+	"github.com/fleetdm/fleet/v4/server/contexts/ctxdb"
 	"github.com/fleetdm/fleet/v4/server/contexts/ctxerr"
 	hostctx "github.com/fleetdm/fleet/v4/server/contexts/host"
 	"github.com/fleetdm/fleet/v4/server/fleet"
@@ -383,8 +384,10 @@ func (svc *Service) SetupExperienceInit(ctx context.Context) (*fleet.SetupExperi
 		return nil, ctxerr.Wrap(ctx, err, "failed to get host's UUID for the setup experience")
 	}
 
-	// A host held for Windows zero-touch setup starts its setup experience when its end user signs in with the IdP.
+	// A host held for Windows zero-touch setup starts its setup experience when its end user signs in with the IdP. fleetd asks right
+	// after its config shows the sign-in, which a replica may not have yet, and the setup experience's age guard reads it too.
 	if host.Platform == "windows" {
+		ctx = ctxdb.RequirePrimary(ctx, true)
 		zt, err := svc.ds.GetWindowsZeroTouchHost(ctx, host.ID)
 		if err != nil && !fleet.IsNotFound(err) {
 			return nil, ctxerr.Wrap(ctx, err, "get windows zero-touch host")
