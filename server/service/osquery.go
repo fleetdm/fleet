@@ -1819,7 +1819,9 @@ func (shim *submitDistributedQueryResultsRequestShim) hostNodeKey() string {
 func (shim *submitDistributedQueryResultsRequestShim) DecodeBody(_ context.Context, r io.Reader, _ url.Values, _ []*x509.Certificate) error {
 	if err := json.NewDecoder(r).Decode(shim); err != nil {
 		if errors.Is(err, os.ErrDeadlineExceeded) {
-			osqueryErr := NewOsqueryError("request body read error: "+err.Error(), false)
+			// err's text names the server's bound address, so it is only logged.
+			osqueryErr := NewOsqueryError("request body read timed out", false)
+			osqueryErr.internal = "request body read error: " + err.Error()
 			osqueryErr.StatusCode = http.StatusRequestTimeout
 			return osqueryErr
 		}

@@ -164,9 +164,11 @@ Use the following steps to schedule an interview between a candidate and the CEO
 
 3. Once you've secured a time for the interview, create a Google Calendar event with the title "¶¶ CANDIDATE_NAME (OPEN_POSITION_APPLYING_FOR) <> Mike, final interview w/ CEO".
 4. Add the "Why hire" doc to the calendar event description as the agenda (i.e. `Agenda: WHY_HIRE_DOC_FULL_URL`) and save the calendar event.
-5. Schedule a 30-minute "¶¶ Postgame" working session for the CEO to evaluate the candidate and give his recommendation.
-6. In the hiring channel for the position, apply the "green-check-mark" (✅) emoji to the CEO interview request to confirm the request has been processed.
-7. Create a reminder meeting on your calendar to join the second half of the final interview call with the CEO and candidate.
+5. Make a copy of the talent scoreboard template linked in the "Why hire" doc, rename the copy "CANDIDATE_NAME talent scoreboard", and link to it from the "Why hire" doc.
+6. Record the [Head of People](https://fleetdm.com/handbook/people)'s "GOODs," "SOME EVIDENCEs," and "FLAGs" from the "Why hire" doc into the "🤷Miscellaneous" section of the candidate's talent scoreboard.
+7. Schedule a 30-minute "¶¶ Postgame" working session for the CEO to evaluate the candidate and give his recommendation. Add yourself to the postgame event. It serves as your reminder to join the last 5 min of the interview.
+8. In the hiring channel for the position, apply the "green-check-mark" (✅) emoji to the CEO interview request to confirm the request has been processed.
+9. Join the final interview call with exactly 5 minutes left in the interview.
 
 
 ### Schedule analyst briefing
@@ -262,7 +264,7 @@ It's not enough to just "delete" a recording of a meeting in Gong.  Instead, use
 ### Communicate Fleet's potential energy to stakeholders
 
 On the first business day of every month, the Executive Assistant will send an update to the stakeholders of Fleet using the following steps:
-1. Navigate to the "[🪴🌧️🦉 Investor updates](https://docs.google.com/spreadsheets/d/10T7Q9iuHA4vpfV7qZCm6oMd5U1bLftBSobYD0RR8RkM/edit?gid=0#gid=0)" spreadsheet and confirm the data in each column matches the header of that column (e.g. the "Headcount" column actually has headcount values in it). Do this by confirming the "Remote column" value corresponds to the correct column "letter" in the "Weekly updates" tab of the "[📈 OKRs (quarterly goals) + KPIs (everyday metrics)](https://docs.google.com/spreadsheets/d/1Hso0LxqwrRVINCyW_n436bNHmoqhoLhC8bcbvLPOs9A/edit?gid=0#gid=0)" spreadsheet.
+1. Navigate to the "[🪴🌧️🦉 Investor updates](https://docs.google.com/spreadsheets/d/10T7Q9iuHA4vpfV7qZCm6oMd5U1bLftBSobYD0RR8RkM/edit?gid=0#gid=0)" spreadsheet and confirm the data in each column matches the header of that column (e.g. the "Headcount" column actually has headcount values in it). Do this by confirming the "Remote column" value corresponds to the correct column "letter" in the "🗓️ KPIs" tab of the "[📈 OKRs (quarterly goals) + KPIs (everyday metrics)](https://docs.google.com/spreadsheets/d/1Hso0LxqwrRVINCyW_n436bNHmoqhoLhC8bcbvLPOs9A/edit?gid=0#gid=0)" spreadsheet.
 2. Confirm KPI's are up-to-date. If any KPI's aren't completed, at mention the e-group member responsible and ask that the KPI's be completed ASAP in order to send the investor update. 
 3. Copy the following template into an outgoing email with the subject line: "[Investor update] Fleet, YYYY-MM".
 

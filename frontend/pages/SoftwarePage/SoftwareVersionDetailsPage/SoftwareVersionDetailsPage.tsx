@@ -8,7 +8,7 @@ import { RouteComponentProps } from "react-router";
 
 import Card from "components/Card";
 import MainContent from "components/MainContent";
-import Spinner from "components/Spinner";
+import PageLoadingSpinner from "components/PageLoadingSpinner";
 import TeamsHeader from "components/TeamsHeader";
 import { AppContext } from "context/app";
 import useTeamIdParam from "hooks/useTeamIdParam";
@@ -154,7 +154,7 @@ const SoftwareVersionDetailsPage = ({
 
   const renderContent = () => {
     if (isSoftwareVersionLoading) {
-      return <Spinner />;
+      return <PageLoadingSpinner />;
     }
 
     if (!softwareVersion && !isSoftwareVersionError) {

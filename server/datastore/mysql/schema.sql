@@ -544,11 +544,12 @@ CREATE TABLE `email_changes` (
   `user_id` int unsigned NOT NULL,
   `token` varchar(128) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL,
   `new_email` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `expires_at` timestamp(6) NOT NULL,
   PRIMARY KEY (`id`),
   UNIQUE KEY `idx_unique_email_changes_token` (`token`) USING BTREE,
   KEY `fk_email_changes_users` (`user_id`),
   CONSTRAINT `fk_email_changes_users` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE CASCADE
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+) /*!50100 TABLESPACE `innodb_system` */ ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 /*!40101 SET @saved_cs_client     = @@character_set_client */;
 /*!50503 SET character_set_client = utf8mb4 */;
@@ -3118,6 +3119,7 @@ CREATE TABLE `policies` (
   `hidden` tinyint(1) NOT NULL DEFAULT '0',
   `patch_deadline` tinyint(1) NOT NULL DEFAULT '0',
   `webhooks_and_tickets_enabled` tinyint(1) NOT NULL DEFAULT '0',
+  `pending_deletion` tinyint(1) NOT NULL DEFAULT '0',
   PRIMARY KEY (`id`),
   UNIQUE KEY `idx_policies_checksum` (`checksum`),
   UNIQUE KEY `idx_team_id_patch_software_title_id` (`team_id`,`patch_software_title_id`),

@@ -10,8 +10,8 @@ import Button from "components/buttons/Button";
 import MainContent from "components/MainContent";
 import AndroidLatestVersionWithTooltip from "components/MDM/AndroidLatestVersionWithTooltip";
 import PageDescription from "components/PageDescription";
+import PageLoadingSpinner from "components/PageLoadingSpinner";
 import SectionHeader from "components/SectionHeader";
-import Spinner from "components/Spinner";
 import TeamsHeader from "components/TeamsHeader";
 import { notify } from "components/ToastNotification";
 import TooltipWrapper from "components/TooltipWrapper";
@@ -1009,7 +1009,7 @@ const SoftwareTitleDetailsPage = ({
 
   const renderContent = () => {
     if (isSoftwareTitleLoading) {
-      return <Spinner />;
+      return <PageLoadingSpinner />;
     }
 
     if (isSoftwareTitleError) {

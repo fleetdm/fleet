@@ -163,7 +163,13 @@ const allHostTableHeaders = (teamId?: number): IHostTableColumnConfig[] => [
         indeterminate: props.indeterminate,
         onChange: () => cellProps.toggleAllRowsSelected(),
       };
-      return <Checkbox {...checkboxProps} enableEnterToCheck />;
+      return (
+        <Checkbox
+          {...checkboxProps}
+          ariaLabel="Select all hosts on this page"
+          enableEnterToCheck
+        />
+      );
     },
     Cell: (cellProps: ISelectionCellProps) => {
       const props = cellProps.row.getToggleRowSelectedProps();
@@ -171,7 +177,13 @@ const allHostTableHeaders = (teamId?: number): IHostTableColumnConfig[] => [
         value: props.checked,
         onChange: () => cellProps.row.toggleRowSelected(),
       };
-      return <Checkbox {...checkboxProps} enableEnterToCheck />;
+      return (
+        <Checkbox
+          {...checkboxProps}
+          ariaLabel={`Select ${cellProps.row.original.display_name}`}
+          enableEnterToCheck
+        />
+      );
     },
     disableHidden: true,
   },

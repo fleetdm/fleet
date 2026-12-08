@@ -1,12 +1,14 @@
 # The installer is a bootstrapper that downloads the latest Microsoft 365 Copilot MSIX
 # and, with --provision, provisions it for every user on the host. Windows registers a
-# provisioned package for the signed-in user; if it doesn't, register it for them.
+# provisioned package for the signed-in user; if it doesn't, or the user still has an
+# older copy (Windows 11 ships the app), register it for them.
 
 $exeFilePath = "${env:INSTALLER_PATH}"
 $packageName = "Microsoft.MicrosoftOfficeHub"
 $packageFamilyName = "Microsoft.MicrosoftOfficeHub_8wekyb3d8bbwe"
 $taskName = "fleet-install-microsoft-365-copilot"
 $installTimeoutSeconds = 900
+$expectedExitCodes = @(0, 1641, 3010)
 
 try {
 
@@ -27,7 +29,7 @@ try {
     Exit 1
   }
   Write-Host "Install exit code: $($process.ExitCode)"
-  if ($process.ExitCode -ne 0) {
+  if ($expectedExitCodes -notcontains $process.ExitCode) {
     # The exit code alone doesn't say what failed; the bootstrapper's log does.
     $log = Get-ChildItem "$env:TEMP", "$env:SystemRoot\Temp" -Filter "xpd_M365CopilotDesktopInstaller_*.log" -ErrorAction SilentlyContinue |
       Where-Object { $_.LastWriteTime -ge $installStart } |
@@ -44,7 +46,8 @@ try {
     Write-Host "Error: $packageName isn't provisioned after the install."
     Exit 1
   }
-  Write-Host "Provisioned $packageName $(@($provisioned)[0].Version)."
+  $provisionedVersion = @($provisioned | ForEach-Object { [version]$_.Version } | Sort-Object -Descending)[0]
+  Write-Host "Provisioned $packageName $provisionedVersion."
 
   $userName = (Get-CimInstance Win32_ComputerSystem).UserName
   if (-not $userName -or $userName -notlike "*\*") {
@@ -52,7 +55,10 @@ try {
     Exit 0
   }
 
-  $registered = { Get-AppxPackage -User $userName -Name $packageName }
+  $registered = {
+    @(Get-AppxPackage -User $userName -Name $packageName |
+      Where-Object { [version]$_.Version -ge $provisionedVersion }).Count -gt 0
+  }
   $startDate = Get-Date
   while (-not (& $registered) -and (New-TimeSpan -Start $startDate).TotalSeconds -lt 30) {
     Start-Sleep -Seconds 2
@@ -62,7 +68,7 @@ try {
     Exit 0
   }
 
-  Write-Host "Registering $packageFamilyName for '$userName' via scheduled task..."
+  Write-Host "Registering $packageFamilyName $provisionedVersion for '$userName' via scheduled task..."
   $action = New-ScheduledTaskAction -Execute "powershell.exe" `
     -Argument "-NoProfile -WindowStyle Hidden -Command `"Add-AppxPackage -RegisterByFamilyName -MainPackage '$packageFamilyName'`""
   $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
@@ -75,7 +81,7 @@ try {
   while (-not (& $registered)) {
     if ((New-TimeSpan -Start $startDate).TotalSeconds -gt 90) {
       Stop-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue
-      Write-Host "Error: Microsoft 365 Copilot wasn't registered for '$userName' within 90s."
+      Write-Host "Error: Microsoft 365 Copilot $provisionedVersion wasn't registered for '$userName' within 90s."
       Exit 1
     }
     Start-Sleep -Seconds 2
