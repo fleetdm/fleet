@@ -14,13 +14,13 @@
 
 Most software renewals start with a number from the vendor: how many seats you have. Almost none start with how many of those seats anyone opened last quarter.
 
-Fleet already sees every app installed on every computer. This dashboard adds the other half of the story.
+Fleet already collects every app installed on every computer, and when each one was last opened. This dashboard puts the two side by side.
 
 ## An install is not a user
 
 Software gets installed for good reasons. Someone needed it for a project, a new hire got the standard bundle, or a team trialed a tool and moved on. The install stays, and so does the seat on next year's invoice.
 
-At Fleet's Virtual Summit, Dave Hannigan, formerly of Nubank, described the habit that fixes this:
+At Fleet's Virtual Summit, Dave Hannigan, former CISO of Nubank, described the habit that fixes this:
 
 <div purpose="attribution-quote">
 
@@ -28,7 +28,7 @@ At Fleet's Virtual Summit, Dave Hannigan, formerly of Nubank, described the habi
 
 **Dave Hannigan**
 
-board member, Zero Hash, formerly of Nubank
+Former CISO, Nubank
 </div>
 
 <!-- Numbers and screenshots both come from the Dec 7, 2026 snapshot of Fleet's Workstations fleet. If you reshoot, re-pull the numbers in the same session. -->
@@ -79,13 +79,15 @@ Manager, IT Systems Engineering, Thumbtack
 
 Knowing which tools people actually reach for tells you what to standardize, what to support better, and what nobody will miss.
 
+The dashboard is for the renewal meeting. When you need an answer about one app right now, ask Fleet in Teams or Slack through [Fleet's MCP server](/guides/claude-in-slack-and-teams), for example "Which computers have Figma installed?" Then open a computer in Fleet to see when each app on it was last opened.
+
 ## The cheapest seat is the one you don't renew
 
 Software spend rarely gets cut in one big decision. It gets trimmed one renewal at a time, by whoever shows up with the best data. This dashboard makes sure that's you.
 
 ## See it live
 
-- **Build your own:** [Build DEX dashboards with Fleet and Claude](/guides/build-dex-dashboards-with-fleet-and-claude) sets up Software usage and the other eight dashboards.
+- **Build your own:** [Build DEX dashboards with Fleet and Claude](/guides/build-dex-dashboards-with-fleet-and-claude) sets up Software usage and the other eight dashboards. [Build DEX dashboards with GitHub Actions](/guides/build-dex-dashboards-with-github-actions) runs the same scripts in a workflow instead.
 - **Get a demo:** [Talk to us](/contact) about what Fleet's software inventory can show you.
 
 *This is day 2 of [12 days of DEXmas](/articles/dex-overview-one-page-for-every-computer). Tomorrow: which laptops to replace, repair, or leave alone.*
